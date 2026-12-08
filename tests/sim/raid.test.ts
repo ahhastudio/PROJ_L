@@ -174,4 +174,34 @@ describe('RaidSim', () => {
     expect(new RaidSim(data, 2, 77).bearing).toBe(new RaidSim(data, 2, 77).bearing);
     expect(new RaidSim(data, 2, 77).bearing).not.toBe(new RaidSim(data, 2, 78).bearing);
   });
+
+  it('leaves alive monsters with d = range from the house and x = 0 after every step', () => {
+    const stats = strong();
+    const sim = new RaidSim(data, 0, 4);
+    const check = (): void => {
+      for (const m of sim.monsters) {
+        if (!m.alive) continue;
+        expect(Math.abs(m.d - Math.hypot(m.wx, m.wy))).toBeLessThan(1e-9);
+        expect(m.x).toBe(0);
+      }
+    };
+    check();
+    sim.step(stats, DT);
+    check();
+    sim.fire(stats, FULL(sim.bearing + 1));
+    let sawLive = false;
+    for (let i = 0; i < 120 && sim.outcome === 'ongoing'; i++) {
+      sim.step(stats, DT);
+      if (sim.projectiles.some((p) => p.alive)) sawLive = true;
+      check();
+    }
+    expect(sawLive).toBe(true);
+    const breach = new RaidSim(data, 0, 4);
+    runUntilDone(breach, stats);
+    expect(breach.outcome).toBe('fail');
+    for (const m of breach.monsters) {
+      expect(Math.abs(m.d - Math.hypot(m.wx, m.wy))).toBeLessThan(1e-9);
+      expect(m.x).toBe(0);
+    }
+  });
 });
