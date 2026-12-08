@@ -12,6 +12,7 @@ import { cellMonsters, landmarkMonster, normBearing } from '../sim/field';
 import type { GameData, Monster, SimEvent } from '../sim/types';
 import { ANIM_SECONDS, createActor, type Actor } from './assets';
 import type { MonsterLookup, StandSpot } from './effects';
+import { cellLoadRange } from './field-cells';
 import { ACTOR_COLORS } from './primitive-rigs';
 import { simToWorld, type Stage } from './scene';
 import { toonMaterial } from './toon';
@@ -29,7 +30,6 @@ const CREATE_PER_FRAME = 12;
 const MAX_DYING = 32;
 const NO_ACTOR = 'barrier';
 const WARD_TYPES: ReadonlySet<string> = new Set(['gatekeeper', 'barrier']);
-const CELL_KEY = /^-?\d+:-?\d+:\d+:\d+$/;
 const LANDMARK_PREFIX = 'landmark:';
 /** 중간보스는 소굴(바위 무더기) 입구 앞, 집 쪽으로 이만큼 나와 선다. 보물상자는 받침돌 위. */
 const MINIBOSS_STAND = 7;
@@ -63,7 +63,7 @@ export class MonsterView implements MonsterLookup {
   private readonly records = new Map<string, Rec>();
   private specials: Rec[] = [];
   private doneKey: string | null = null;
-  private runOnly: Rec[] = [];
+  private readonly runOnly = new Set<Rec>();
   /** 판 덮어쓰기: key → 이번 판 몬스터, 이벤트의 monsterId → key. */
   private readonly run = new Map<string, Monster>();
   private readonly idToKey = new Map<number, string>();
@@ -134,11 +134,12 @@ export class MonsterView implements MonsterLookup {
     for (const m of monsters) {
       this.run.set(m.key, m);
       this.idToKey.set(m.id, m.key);
-      const fieldBacked = this.records.has(m.key) || (this.seed !== null && CELL_KEY.test(m.key));
-      if (!fieldBacked) {
+      // 들판 기록이 없으면(칸이 아직 안 불러졌거나 시드가 다르거나 판에만 있는 몬스터) 판 전용 기록을 만든다.
+      // 기술이 맞히는 몬스터는 늘 보이게. 나중에 그 칸이 불러지면 칸 쪽이 이 기록을 그대로 넘겨받는다.
+      if (!this.records.has(m.key)) {
         const r = newRec(null, m.type === 'demonLord' || m.key.startsWith(LANDMARK_PREFIX), m);
         this.records.set(r.key, r);
-        this.runOnly.push(r);
+        this.runOnly.add(r);
       }
       // 앞선 판에서 이미 깨진 결계로 시작하면 그 자리를 뚫어 둔다
       if (WARD_TYPES.has(m.type) && !m.alive) this.ward(m, true);
@@ -250,7 +251,7 @@ export class MonsterView implements MonsterLookup {
 
   private clearRun(): void {
     for (const r of this.runOnly) this.drop(r);
-    this.runOnly = [];
+    this.runOnly.clear();
     this.run.clear();
     this.idToKey.clear();
     this.candidatesDirty = true;
@@ -272,13 +273,16 @@ export class MonsterView implements MonsterLookup {
     if (cx === this.cellX && cy === this.cellY) return;
     this.cellX = cx;
     this.cellY = cy;
-    const reach = MARKER_RANGE + this.data.balance.packSpread;
-    const x0 = Math.floor((fx - reach) / cs), x1 = Math.floor((fx + reach) / cs);
-    const y0 = Math.floor((fy - reach) / cs), y1 = Math.floor((fy + reach) / cs);
+    // 칸 경계 기준 범위: 이 칸 안 어디에 초점이 있어도 MARKER_RANGE(+무리 퍼짐)까지 덮는다
+    const { x0, x1, y0, y1 } = cellLoadRange(cx, cy, cs, MARKER_RANGE + this.data.balance.packSpread);
     for (const [k, recs] of this.cells) {
       const [kx, ky] = k.split(',').map(Number);
       if (kx < x0 - 1 || kx > x1 + 1 || ky < y0 - 1 || ky > y1 + 1) {
-        for (const r of recs) this.drop(r);
+        for (const r of recs) {
+          // 이번 판 몬스터는 판 전용 기록으로 남긴다(기술이 맞히면 보이게)
+          if (this.run.has(r.key)) this.runOnly.add(r);
+          else this.drop(r);
+        }
         this.cells.delete(k);
       }
     }
@@ -286,12 +290,23 @@ export class MonsterView implements MonsterLookup {
       for (let y = y0; y <= y1; y++) {
         const k = `${x},${y}`;
         if (this.cells.has(k)) continue;
-        const recs = cellMonsters(this.seed, x, y, this.data).map((m) => newRec(m, false));
-        for (const r of recs) this.records.set(r.key, r);
+        const recs = cellMonsters(this.seed, x, y, this.data).map((m) => this.adopt(m));
         this.cells.set(k, recs);
       }
     }
     this.candidatesDirty = true;
+  }
+
+  /** 칸의 들판 몬스터 기록. 같은 key의 판 전용 기록이 있으면 배우째 넘겨받는다. */
+  private adopt(m: Monster): Rec {
+    const old = this.records.get(m.key);
+    if (old && this.runOnly.delete(old)) {
+      old.field = m;
+      return old;
+    }
+    const r = newRec(m, false);
+    this.records.set(r.key, r);
+    return r;
   }
 
   private rebuildCandidates(): void {
