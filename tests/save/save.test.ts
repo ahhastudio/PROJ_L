@@ -64,6 +64,7 @@ describe('save', () => {
   });
 
   it.each(['{깨진', 'null', '[]', '42', '"x"', '{"version":2}', '{"version":1,"gold":"많음"}',
+    save({ gold: '많음' }), save({ runs: 'x' }), save({ bestDistance: '9' }), save({ raidsCleared: {} }),
     '{"version":1,"gold":5,"levels":3}', '{"version":1,"gold":5,"levels":[]}',
     '{"version":1,"gold":5,"levels":null}'])(
     'structurally bad save %s gives fresh progress', (raw) => {
@@ -80,9 +81,32 @@ describe('save', () => {
     expect(p.levels).toEqual({ root: 0, other: 0, third: 2 });
   });
 
+  it('an Infinity level value becomes 0', () => {
+    const raw = JSON.stringify({ ...newProgress(), levels: { root: 1 } }).replace('"root":1', '"root":1e999');
+    expect(loadRaw(raw).levels).toEqual({ root: 0 });
+  });
+
+  it('a __proto__ key in levels is ignored and pollutes nothing', () => {
+    const raw = JSON.stringify({ ...newProgress(), levels: { root: 1 } }).replace('"root":1', '"__proto__":{"x":1},"root":1');
+    const p = loadRaw(raw);
+    expect(p.levels).toEqual({ root: 1 });
+    expect(Object.getPrototypeOf(p.levels)).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>).x).toBeUndefined();
+  });
+
+  it('missing top-level fields use defaults and keep the rest', () => {
+    const full = { ...newProgress(), gold: 50, runs: 4, levels: { root: 1 }, cleanup: { classes: ['mage'], remaining: 10 } };
+    const noRuns: Record<string, unknown> = { ...full };
+    delete noRuns.runs;
+    expect(loadRaw(JSON.stringify(noRuns))).toEqual({ ...full, runs: 0 });
+    const noCleanup: Record<string, unknown> = { ...full };
+    delete noCleanup.cleanup;
+    expect(loadRaw(JSON.stringify(noCleanup))).toEqual({ ...full, cleanup: { classes: [], remaining: 0 } });
+  });
+
   it('gold NaN/Infinity/negative becomes 0', () => {
     expect(loadRaw(save({ gold: NaN })).gold).toBe(0);            // JSON.stringify gives null
-    expect(loadRaw('{"version":1,"gold":1e999,"levels":{},"bestDistance":0}').gold).toBe(0);
+    expect(loadRaw(save({}).replace('"gold":0', '"gold":1e999')).gold).toBe(0);
     expect(loadRaw(save({ gold: -5 })).gold).toBe(0);
     expect(loadRaw(save({ gold: 12.5 })).gold).toBe(12.5);
   });
@@ -91,6 +115,7 @@ describe('save', () => {
     expect(loadRaw(save({ bestDistance: 99999 })).bestDistance).toBe(GAME_DATA.balance.roadLength);
     expect(loadRaw(save({ bestDistance: -1 })).bestDistance).toBe(0);
     expect(loadRaw(save({ bestDistance: NaN })).bestDistance).toBe(0);
+    expect(loadRaw(save({}).replace('"bestDistance":0', '"bestDistance":1e999')).bestDistance).toBe(0);
     expect(loadRaw(save({ bestDistance: 250.5 })).bestDistance).toBe(250.5);
   });
 

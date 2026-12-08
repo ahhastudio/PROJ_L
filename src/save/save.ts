@@ -68,17 +68,21 @@ function parse(raw: string, data: GameData): Progress {
   const levels: Record<string, number> = {};
   for (const def of data.nodes) {
     if (!Object.prototype.hasOwnProperty.call(o.levels, def.id)) continue;
-    const raw = (o.levels as Record<string, unknown>)[def.id];
-    levels[def.id] = typeof raw === 'number' ? cleanInt(raw, def.maxLevel) : 0;
+    const value = (o.levels as Record<string, unknown>)[def.id];
+    levels[def.id] = typeof value === 'number' ? cleanInt(value, def.maxLevel) : 0;
   }
+
+  // 없는 필드는 기본값을 쓴다(나중에 필드가 늘어도 예전 저장이 살아남는다). 있는데 형식이 틀리면 저장 전체를 버린다.
+  const num = (v: unknown, max = Infinity): number => (v === undefined ? 0 : cleanNumber(v, max));
+  const int = (v: unknown, max = Infinity): number => Math.floor(num(v, max));
 
   return {
     version: 1,
-    gold: cleanNumber(o.gold),
+    gold: num(o.gold),
     levels,
-    bestDistance: cleanNumber(o.bestDistance, data.balance.roadLength),
-    runs: cleanInt(o.runs),
-    raidsCleared: cleanInt(o.raidsCleared, data.zones.gatekeepers.length),
+    bestDistance: num(o.bestDistance, data.balance.roadLength),
+    runs: int(o.runs),
+    raidsCleared: int(o.raidsCleared, data.zones.gatekeepers.length),
     raidPending: cleanBool(o.raidPending),
     cleanup: cleanCleanup(o.cleanup, data.balance.cleanupSeconds),
     demonLordDefeated: cleanBool(o.demonLordDefeated),
