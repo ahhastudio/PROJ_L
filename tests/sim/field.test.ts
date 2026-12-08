@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
 import {
-  cellMonsters, clampToYard, corridorMonsters, landmarkMonster, monstersNear, normBearing,
+  cellMonsters, clampToYard, corridorMonsters, landmarkMonster, maxShotDistance, monstersNear, normBearing,
   sectorAt, toLocal, toWorld, zoneAt,
 } from '../../src/sim/field';
 import { resolveBearing } from '../../src/sim/aim';
@@ -178,7 +178,7 @@ describe('corridorMonsters', () => {
         expect(m.id).toBe(i);
         if (i > 0) expect(m.d).toBeGreaterThanOrEqual(ms[i - 1].d);
         expect(m.d).toBeGreaterThan(0);
-        expect(m.d).toBeLessThanOrEqual(b.roadLength);
+        expect(m.d).toBeLessThanOrEqual(maxShotDistance(b));
       });
       expect(field(ms).length).toBeGreaterThan(20);
       for (const m of field(ms)) {
@@ -221,6 +221,13 @@ describe('corridorMonsters', () => {
     expect(north[0].blocksRoad).toBe(false);
     expect(north[0].d).toBeCloseTo(data.zones.demonLordAt, 9);
     expect(corridorMonsters(7, 0, 0, Math.PI, data, progress).some((m) => m.key === 'lord')).toBe(false);
+  });
+
+  it('reaches the demon lord from the south edge of the yard', () => {
+    expect(maxShotDistance(b)).toBe(b.roadLength + b.yardRadius);
+    const lord = corridorMonsters(7, 0, -b.yardRadius, 0, data, progress).find((m) => m.key === 'lord');
+    expect(lord).toBeDefined();
+    expect(lord!.d).toBeCloseTo(data.zones.demonLordAt + b.yardRadius, 9);
   });
 
   it('includes a landmark when aimed at it, unless already done', () => {

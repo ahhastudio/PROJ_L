@@ -94,7 +94,7 @@ describe('sword wave and arrow', () => {
     const out: SimEvent[] = [];
     let steps = 0;
     while (p.alive && steps++ < 100) stepProjectile(p, [], s, b, 1, 0, out);
-    expect(p.d).toBeGreaterThanOrEqual(10000);
+    expect(p.d).toBeGreaterThanOrEqual(b.roadLength + b.yardRadius);
     expect(out.filter((e) => e.type === 'projEnd')).toHaveLength(1);
   });
   it('zero charge gives finite minimum power', () => {
