@@ -1,0 +1,65 @@
+import { CLASS_ORDER } from './types';
+import type { ClassId, GameData, PartyStats, Progress } from './types';
+
+/** 노드 효과가 바꿀 수 있는 능력치 경로. */
+export const STAT_KEYS = [
+  'chargeTime', 'sway', 'flightSpeed', 'goldMult', 'autoFire',
+  'sword.power', 'sword.halfWidth',
+  'archer.power', 'archer.halfWidth', 'archer.pierceKeep',
+  'mage.power', 'mage.halfWidth', 'mage.radius', 'mage.pierce',
+  'priest.reach', 'priest.powerSave', 'priest.undeadDps',
+  'combo.holyBlade', 'combo.fireArrow', 'combo.shatter',
+  'unlock.archer', 'unlock.mage', 'unlock.priest',
+] as const;
+export type StatKey = (typeof STAT_KEYS)[number];
+
+/** archer.pierceKeep·priest.powerSave 상한. */
+export const SAVE_CAP = 0.95;
+
+const OP_ORDER = ['add', 'mul', 'set'] as const;
+
+export function computeStats(progress: Progress, data: GameData): PartyStats {
+  const c = data.classes;
+  const v: Record<StatKey, number> = {
+    chargeTime: c.common.chargeTime, sway: c.common.sway, flightSpeed: c.common.flightSpeed,
+    goldMult: c.common.goldMult, autoFire: 0,
+    'sword.power': c.sword.power, 'sword.halfWidth': c.sword.halfWidth,
+    'archer.power': c.archer.power, 'archer.halfWidth': c.archer.halfWidth, 'archer.pierceKeep': c.archer.pierceKeep,
+    'mage.power': c.mage.power, 'mage.halfWidth': c.mage.halfWidth, 'mage.radius': c.mage.radius, 'mage.pierce': c.mage.pierce,
+    'priest.reach': c.priest.reach, 'priest.powerSave': c.priest.powerSave, 'priest.undeadDps': c.priest.undeadDps,
+    'combo.holyBlade': 0, 'combo.fireArrow': 0, 'combo.shatter': 0,
+    'unlock.archer': 0, 'unlock.mage': 0, 'unlock.priest': 0,
+  };
+
+  for (const op of OP_ORDER) {
+    for (const node of data.nodes) {
+      const level = progress.levels[node.id] ?? 0;
+      if (level < 1) continue;
+      for (const e of node.effects) {
+        if (e.op !== op) continue;
+        if (!(e.stat in v)) throw new Error(`알 수 없는 능력치: ${e.stat} (${node.id})`);
+        const key = e.stat as StatKey;
+        if (op === 'add') v[key] += e.value * level;
+        else if (op === 'mul') v[key] *= e.value ** level;
+        else v[key] = e.value;
+      }
+    }
+  }
+
+  const cleaning = progress.cleanup.remaining > 0 ? progress.cleanup.classes : [];
+  const unlocked: Record<ClassId, boolean> = {
+    sword: true, archer: v['unlock.archer'] > 0, mage: v['unlock.mage'] > 0, priest: v['unlock.priest'] > 0,
+  };
+  const active = CLASS_ORDER.filter((cls) => unlocked[cls] && !cleaning.includes(cls));
+
+  return {
+    active,
+    chargeTime: v.chargeTime, sway: v.sway, flightSpeed: v.flightSpeed, goldMult: v.goldMult,
+    autoFire: v.autoFire > 0,
+    sword: { power: v['sword.power'], halfWidth: v['sword.halfWidth'] },
+    archer: { power: v['archer.power'], halfWidth: v['archer.halfWidth'], pierceKeep: Math.min(SAVE_CAP, v['archer.pierceKeep']) },
+    mage: { power: v['mage.power'], halfWidth: v['mage.halfWidth'], radius: v['mage.radius'], pierce: v['mage.pierce'] },
+    priest: { reach: v['priest.reach'], powerSave: Math.min(SAVE_CAP, v['priest.powerSave']), undeadDps: v['priest.undeadDps'] },
+    combo: { holyBlade: v['combo.holyBlade'], fireArrow: v['combo.fireArrow'], shatter: v['combo.shatter'] },
+  };
+}

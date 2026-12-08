@@ -1,0 +1,20 @@
+{
+  "roadLength": 10000,
+  "roadHalf": 6,
+  "laneConverge": 40,
+  "minChargeMult": 0.25,
+  "launchGap": 0.4,
+  "simHz": 60,
+  "maxRunSimSeconds": 600,
+  "baseHp": 10,
+  "baseGold": 2,
+  "hpGrowthPerMeter": 0.00138,
+  "goldExponent": 0.75,
+  "bestBonusPerMeter": 0.5,
+  "cleanupSeconds": 60,
+  "fastForward": { "normalWindow": 120, "targetSeconds": 4 },
+  "raid": {
+    "startMin": 120, "startMax": 200, "walkSpeed": 4, "failLine": 5,
+    "rewardMult": 5, "countBase": 12, "countPerRaid": 8, "hpFactor": 0.6
+  }
+}
