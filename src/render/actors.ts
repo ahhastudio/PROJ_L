@@ -18,6 +18,8 @@ const SWEEP_SPOTS: [number, number, number][] = [
 ];
 /** 대형이 울타리·집 벽에서 떨어지는 여유(m). */
 const FENCE_GAP = 0.7;
+/** 동료가 선두와 이만큼(m)보다 가까우면 비켜 선다. */
+const LEADER_GAP = 0.9;
 const CHARGE_GLOW: Record<ClassId, number> = { sword: 0x9ad8ff, archer: 0xc8ff7a, mage: 0xff8a3a, priest: 0xffe27a };
 
 interface Hero { cls: ClassId; actor: Actor; glow: THREE.Sprite; flash: number; cleaning: boolean; visible: boolean; loop: Anim; }
@@ -99,6 +101,30 @@ export class Party {
     }
   }
 
+  /**
+   * 대형 자리(세계 좌표). 선두는 받은 자리 그대로(게임이 이미 마당 안으로 가둔 발사 지점이자 카메라 초점).
+   * 나머지는 울타리·집 벽 안쪽으로 가두고, 그러다 선두와 겹치면 대형의 좌우 쪽으로 비켜 세운다.
+   */
+  private spotOf(cls: ClassId, b: Balance): [number, number] {
+    if (cls === 'sword') return [this.x, this.y];
+    const [d, x] = FORMATION[cls];
+    const w = toWorld(d, x, this.x, this.y, this.bearing);
+    let c = clampToYard(w.wx, w.wy, b);
+    let dx = c.wx - this.x, dy = c.wy - this.y;
+    const gap = Math.hypot(dx, dy);
+    if (gap < LEADER_GAP) {
+      if (gap < 1e-6) {
+        // 정확히 겹치면 대형에서의 좌우 방향(발사 기준 오른쪽 벡터 × x의 부호)으로
+        const side = Math.sign(x) || 1;
+        dx = Math.cos(this.bearing) * side;
+        dy = -Math.sin(this.bearing) * side;
+      }
+      const k = gap < 1e-6 ? LEADER_GAP : LEADER_GAP / gap;     // 겹쳤을 때의 방향은 이미 단위 벡터
+      c = clampToYard(this.x + dx * k, this.y + dy * k, b);
+    }
+    return [c.wx, c.wy];
+  }
+
   /** 자리·방향·반복 동작을 지금 상태에 맞춘다. 도형 배우는 +z가 앞이라 방위에 반 바퀴를 더한다. */
   private place(): void {
     const b = this.balance;
@@ -110,10 +136,8 @@ export class Party {
         this.stage.place(h.actor.object, sx, sy, 0, sb + Math.PI);
         loop = 'sweep';
       } else {
-        const [d, x] = FORMATION[h.cls];
-        const w = toWorld(d, x, this.x, this.y, this.bearing);
-        const c = clampToYard(w.wx, w.wy, b);
-        this.stage.place(h.actor.object, c.wx, c.wy, 0, this.bearing + Math.PI);
+        const [wx, wy] = this.spotOf(h.cls, b);
+        this.stage.place(h.actor.object, wx, wy, 0, this.bearing + Math.PI);
         loop = this.charge > 0 ? 'charge' : this.moving ? 'walk' : 'idle';
       }
       if (loop !== h.loop) { h.loop = loop; h.actor.play(loop); }
