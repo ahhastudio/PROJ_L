@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import { buildHudView, type HudState } from '../../src/game-view';
+import { GAME_DATA } from '../../src/sim/data';
+import { newProgress } from '../../src/sim/progress';
+import { computeStats } from '../../src/sim/stats';
+
+const DEG = Math.PI / 180;
+
+function state(over: Partial<HudState> = {}): HudState {
+  const progress = over.progress ?? newProgress();
+  return {
+    mode: 'yard', bearing: 0, progress, stats: computeStats(progress, GAME_DATA),
+    unlocked: ['sword'], charge: 0, run: null, ...over,
+  };
+}
+
+describe('buildHudView', () => {
+  it('마당: phase yard, 차지 그대로, 기술 위치 없음, 빨리 감기 1, 습격·합동기 숨김', () => {
+    const v = buildHudView(state({ charge: 0.4, bearing: 1.1 }), GAME_DATA);
+    expect(v.phase).toBe('yard');
+    expect(v.charge).toBe(0.4);
+    expect(v.bearing).toBe(1.1);
+    expect(v.skillDistance).toBeNull();
+    expect(v.run).toBeNull();
+    expect(v.fastForward).toBe(1);
+    expect(v.raidBearing).toBeNull();
+    expect(v.union).toEqual({ unlocked: false, gauge: 0 });
+    expect(v.unlocked).toEqual(['sword']);
+  });
+
+  it('판: phase run, 맨 앞 기술 거리·처치·골드·배속, 차지 0', () => {
+    const v = buildHudView(state({ mode: 'run', charge: 0.9, run: { kills: 3, gold: 12.5, lead: 140, fastForward: 3.5 } }), GAME_DATA);
+    expect(v.phase).toBe('run');
+    expect(v.skillDistance).toBe(140);
+    expect(v.run).toEqual({ kills: 3, gold: 12.5 });
+    expect(v.fastForward).toBe(3.5);
+    expect(v.charge).toBe(0);
+  });
+
+  it('결과 패널 뒤에서는 판 기록을 그대로 보이되 빨리 감기는 끈다', () => {
+    const v = buildHudView(state({ mode: 'result', run: { kills: 3, gold: 12.5, lead: 189, fastForward: 6 } }), GAME_DATA);
+    expect(v.phase).toBe('run');
+    expect(v.run).toEqual({ kills: 3, gold: 12.5 });
+    expect(v.fastForward).toBe(1);
+  });
+
+  it('스킬트리가 열려 있으면 HUD 전체를 숨긴다', () => {
+    expect(buildHudView(state({ mode: 'tree' }), GAME_DATA).phase).toBe('hidden');
+  });
+
+  it('남은 이벤트 대상만, 방위는 라디안, 역대 최고 거리 안이면 밝게', () => {
+    const p = newProgress();
+    const [first, second] = GAME_DATA.landmarks;
+    p.landmarksDone = [first.id];
+    p.bestDistance = second.r;
+    const v = buildHudView(state({ progress: p }), GAME_DATA);
+    expect(v.landmarks).toHaveLength(GAME_DATA.landmarks.length - 1);
+    const mark = v.landmarks.find((l) => Math.abs(l.bearing - second.bearingDeg * DEG) < 1e-9 && l.kind === second.kind);
+    expect(mark?.reachable).toBe(true);
+    const far = GAME_DATA.landmarks.filter((l) => l.id !== first.id && l.r > p.bestDistance);
+    expect(v.landmarks.filter((l) => !l.reachable)).toHaveLength(far.length);
+    expect(v.bestDistance).toBe(second.r);
+  });
+
+  it('골드·정리 중 직업·남은 시간은 진행 상태에서, 성역은 성직자가 활동 중일 때만', () => {
+    const p = newProgress();
+    p.gold = 777;
+    const s0 = buildHudView(state({ progress: p }), GAME_DATA);
+    expect(s0.gold).toBe(777);
+    expect(s0.sanctuaryRadius).toBe(0);
+    expect(s0.cleaning).toEqual([]);
+
+    const stats = computeStats(p, GAME_DATA);
+    const withPriest = { ...stats, active: [...stats.active, 'priest' as const] };
+    expect(buildHudView(state({ progress: p, stats: withPriest }), GAME_DATA).sanctuaryRadius).toBe(stats.priest.reach);
+
+    p.cleanup = { classes: ['archer'], remaining: 12 };
+    const s1 = buildHudView(state({ progress: p }), GAME_DATA);
+    expect(s1.cleaning).toEqual(['archer']);
+    expect(s1.cleanupRemaining).toBe(12);
+  });
+});

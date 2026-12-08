@@ -1,12 +1,13 @@
-// 게으른 용사 진입점.
-// 지금은 확인용 장면만 보여준다(없으면 yard):
+// 게으른 용사 진입점. ?scene이 없으면 게임을 시작한다(?debug=1 또는 개발 서버면 window.__game).
+// 확인용 장면(?scene=…):
 //   마당 ?scene=yard|yard-e|yard-s|yard-w  집 둘레 네 방향에 서서 그쪽을 본다
 //   차지 줌 ?scene=zoom0|zoom50|zoom100  정북 조준, 확대 0 / 0.5 / 1
 //   추적 ?scene=vista(북 1,200m)|meadow|forest|waste|castle(북쪽 각 구간)|east-forest|south-waste|west-meadow
 //   ?scene=sanctuary  성역 원,  ?scene=ward  북 1,465m에서 1,500m 결계 고리(맞은 자리 번쩍임·뚫림)
 //   ?scene=actors|charge  배우 확인,  ?scene=field  마당 동쪽 자리에서 zoom 0.4로 들판 무리
 //   ?scene=fx(북)|fx-e(동)  실제 RunSim 발사,  ?scene=fxforest|fxwaste|fxcastle  구간 배경 위 이펙트
-// 게임 흐름은 이후 태스크에서 이 자리를 대신한다.
+//   ?scene=hud|hud-run  HUD만(&touch=1이면 터치 UI),  ?scene=tree  스킬트리 화면만
+// ?shot=1(스크린샷 도구)일 때만 window.__shotFreeze로 프레임 루프를 멈출 수 있다.
 import * as THREE from 'three';
 import { GAME_DATA } from './sim/data';
 import { corridorMonsters, toWorld } from './sim/field';
@@ -22,6 +23,8 @@ import { Effects } from './render/effects';
 import { MonsterView } from './render/monster-view';
 import { Stage } from './render/scene';
 import { World } from './render/world';
+import type { KV } from './save/save';
+import type { Game } from './game';
 
 interface Ctx { stage: Stage; world: World; rig: CameraRig; }
 /** 장면 하나: 매 프레임 카메라를 잡고 장면 속 것들을 움직인다. */
@@ -29,7 +32,7 @@ type SceneTick = (dt: number) => void;
 type SceneSetup = (ctx: Ctx) => SceneTick;
 
 declare global {
-  interface Window { __sceneReady?: boolean; __shotFreeze?: boolean; }
+  interface Window { __sceneReady?: boolean; __shotFreeze?: boolean; __game?: Game; }
 }
 
 const ALL = [...CLASS_ORDER];
@@ -300,9 +303,52 @@ const SCENES: Record<string, SceneSetup> = {
   fxcastle: fxZone(9500, 'demon'),
 };
 
+/** localStorage가 막힌 환경(사생활 보호 모드 등)에서도 시작은 된다: 그때는 이번 세션 동안만 기억한다. */
+function storage(): KV {
+  try {
+    const ls = window.localStorage;
+    const probe = '__lazyhero_probe';
+    ls.setItem(probe, '1');
+    ls.removeItem(probe);
+    return ls;
+  } catch {
+    const mem = new Map<string, string>();
+    return { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => { mem.set(k, v); }, removeItem: (k) => { mem.delete(k); } };
+  }
+}
+
+async function startGame(params: URLSearchParams): Promise<void> {
+  const { Game } = await import('./game');
+  await preloadAssets();
+  const touch = params.get('touch') === '1' || window.matchMedia?.('(pointer: coarse)').matches === true;
+  const game = new Game(
+    document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, storage(),
+    { touch, shot: params.get('shot') === '1' },
+  );
+  const dev = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV === true;
+  if (dev || params.get('debug') === '1') window.__game = game;
+  game.start();
+}
+
 async function start(): Promise<void> {
   const canvas = document.getElementById('game') as HTMLCanvasElement;
-  const name = new URLSearchParams(location.search).get('scene') ?? 'yard';
+  const params = new URLSearchParams(location.search);
+  const name = params.get('scene');
+  if (name === null) { await startGame(params); return; }
+  if (name === 'hud' || name === 'hud-run') {
+    const { mountHudDemo } = await import('./ui/hud-demo');
+    mountHudDemo(document.getElementById('ui')!, { touch: params.get('touch') === '1', phase: name === 'hud-run' ? 'run' : 'yard' });
+    return;
+  }
+  if (name === 'tree') {
+    const { mountTreeDemo } = await import('./ui/tree-demo');
+    mountTreeDemo();
+    let n = 0;
+    const ready = () => { if (++n >= 3) window.__sceneReady = true; else requestAnimationFrame(ready); };
+    requestAnimationFrame(ready);
+    return;
+  }
+  const shot = params.get('shot') === '1';
   const setup = SCENES[name];
   if (!setup) throw new Error(`알 수 없는 장면: ${name}`);
   await preloadAssets();
@@ -328,7 +374,7 @@ async function start(): Promise<void> {
     step(dt);
     stage.render();
     if (++frames === 3) window.__sceneReady = true;
-    if (!window.__shotFreeze) requestAnimationFrame(frame);     // 스크린샷 도구가 찍기 직전에 멈춘다
+    if (!(shot && window.__shotFreeze)) requestAnimationFrame(frame);     // 스크린샷 도구가 찍기 직전에 멈춘다
   };
   requestAnimationFrame(frame);
 }

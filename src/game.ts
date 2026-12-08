@@ -1,0 +1,450 @@
+// 게임 본체: 마당(걷기·조준·차지) → 판(기술 비행, 고정 간격 진행) → 결과 → 마당, 그리고 마당 ↔ 스킬트리.
+// 규칙은 src/sim, 화면은 src/render, 입력은 Input, HUD는 Hud가 맡고 여기서는 그 둘 사이를 잇기만 한다.
+// 프레임 처리기 약속: input.poll(dt)는 렌더 프레임마다 한 번, 한 번짜리 입력(발사·취소·트리)은 고정 단계 루프 밖에서 처리,
+// 실제 dt는 프레임당 0.25초까지, 판은 1/simHz 고정 단계(× 배속)로 진행하고 단계 수에 상한을 둔다.
+// 습격·집 정리 벌칙·엔딩·합동기는 이후 태스크(HUD의 습격·합동 칸은 숨겨 둔다).
+import { FixedStepper, GameFlow, MAX_FRAME_DT, chargeZoom, clampHero, startPose, walkStep, zoomSensitivity, type GameMode } from './game-flow';
+import { buildHudView } from './game-view';
+import { Input, type InputState } from './input';
+import { Party } from './render/actors';
+import { CameraRig } from './render/camera';
+import { Effects } from './render/effects';
+import { MonsterView } from './render/monster-view';
+import { Stage } from './render/scene';
+import { World } from './render/world';
+import { loadProgress, saveProgress, type KV } from './save/save';
+import { GAME_DATA } from './sim/data';
+import { corridorMonsters, normBearing, toWorld } from './sim/field';
+import { timeScale } from './sim/pacing';
+import { applyRunResult, buyNode, tickCleanup } from './sim/progress';
+import { Rng } from './sim/rng';
+import { RunSim } from './sim/run';
+import { computeStats, unlockedClasses } from './sim/stats';
+import type { ClassId, Launch, PartyStats, Progress, SimEvent } from './sim/types';
+import { Hud } from './ui/hud';
+import { ResultPanel } from './ui/result';
+import { TreeScreen } from './ui/tree';
+
+declare global {
+  interface Window { __sceneReady?: boolean; __shotFreeze?: boolean; }
+}
+
+export interface GameOptions {
+  /** 터치 기기(첫 안내 문구를 터치용으로) */
+  touch: boolean;
+  /** 스크린샷 도구: window.__shotFreeze를 따른다 */
+  shot: boolean;
+}
+
+/** 한 프레임에 돌리는 고정 단계의 상한(60Hz 기준 프레임당 sim 8초). */
+const MAX_STEPS_PER_FRAME = 480;
+/** 이 배속을 넘으면 숫자 팝업을 끈다. */
+const QUIET_SCALE = 1.5;
+/** 판이 끝난 뒤 마지막 폭발을 보여 주고 결과를 띄우기까지(실제 초). */
+const LINGER_SECONDS = 1.0;
+const LANDMARK_PREFIX = 'landmark:';
+const HINT_DESKTOP = 'WASD 이동 · 마우스로 조준 · 누르고 있으면 차지, 떼면 발사 · Tab 스킬';
+const HINT_TOUCH = '왼쪽 드래그 이동 · 오른쪽 드래그 조준 · 발사 버튼을 누르고 있으면 차지, 떼면 발사 · 스킬 버튼';
+
+/** 디버그·스크린샷 시나리오용 상태 요약. */
+export interface DebugState {
+  mode: GameMode; x: number; y: number; aim: number; viewBearing: number;
+  charging: boolean; charge: number; zoom: number;
+  runs: number; gold: number; best: number; levels: Record<string, number>; unlocked: ClassId[];
+  simTime: number | null; lead: number | null; kills: number | null; runGold: number | null;
+  scale: number | null; finished: boolean | null;
+  frames: number; steps: number; maxStepsInFrame: number; maxFrameDt: number;
+  suspended: boolean; treeOpen: boolean; resultOpen: boolean; hint: boolean; quiet: boolean;
+}
+
+interface RunState {
+  sim: RunSim;
+  launch: Launch;
+  stats: PartyStats;
+  realElapsed: number;
+  kills: number;
+  gold: number;
+  scale: number;
+  linger: number;
+  leadWx: number;
+  leadWy: number;
+  landmarks: string[];
+}
+
+export class Game {
+  readonly progress: Progress;
+  private readonly data = GAME_DATA;
+  private readonly stage: Stage;
+  private readonly world: World;
+  private readonly rig: CameraRig;
+  private readonly party: Party;
+  private readonly view: MonsterView;
+  private readonly effects: Effects;
+  private readonly hud: Hud;
+  private readonly input: Input;
+  private readonly resultPanel: ResultPanel;
+  private tree: TreeScreen | null = null;
+  private readonly flow: GameFlow;
+  private readonly stepper: FixedStepper;
+  private stats: PartyStats;
+  private unlocked: ClassId[];
+  private x: number;
+  private y: number;
+  private aim: number;
+  private viewBearing: number;
+  private zoom = 0;
+  private charge = 0;
+  private run: RunState | null = null;
+  private pendingResultClose = false;
+  private pendingTreeClose = false;
+  private hint: HTMLElement | null = null;
+  private usingTouch = false;
+  private last = -1;
+  private frames = 0;
+  private stepsTotal = 0;
+  private maxStepsInFrame = 0;
+  private maxFrameDt = 0;
+
+  constructor(canvas: HTMLCanvasElement, private readonly uiRoot: HTMLElement, private readonly kv: KV, private readonly opts: GameOptions) {
+    const b = this.data.balance;
+    this.progress = loadProgress(kv, this.data);
+    this.stats = computeStats(this.progress, this.data);
+    this.unlocked = unlockedClasses(this.progress, this.data);
+    const start = startPose(b);
+    this.x = start.wx;
+    this.y = start.wy;
+    this.aim = this.viewBearing = start.bearing;
+    this.flow = new GameFlow(b, new Rng(0x1a2b3c ^ this.progress.runs));
+    this.stepper = new FixedStepper(1 / b.simHz, MAX_STEPS_PER_FRAME);
+
+    this.stage = new Stage(canvas);
+    this.world = new World(this.stage, this.data);
+    this.rig = new CameraRig(this.stage, b.camera);
+    this.party = new Party(this.stage, b);
+    this.view = new MonsterView(this.stage, this.data, this.world);
+    this.effects = new Effects(this.stage, this.rig, this.world, this.view);
+    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt] });
+    this.resultPanel = new ResultPanel(uiRoot);
+    this.input = new Input({
+      target: canvas, uiRoot, turnSpeed: b.camera.turnSpeed,
+      sensitivity: () => zoomSensitivity(this.zoom, b.camera),
+    });
+    window.addEventListener('keydown', this.onTreeKey, true);
+    this.enterYardField();
+    this.showHint();
+  }
+
+  /** 첫 프레임을 자리 잡아 그리고 프레임 루프를 시작한다. */
+  start(): void {
+    this.tick(1 / 60);
+    this.rig.snap();
+    requestAnimationFrame(this.frame);
+  }
+
+  // ---------- 프레임 ----------
+
+  private readonly frame = (now: number): void => {
+    // 스크린샷 도구(?shot=1)가 찍는 동안은 게임을 멈추고 빈 프레임만 돈다(무거운 렌더가 화면 캡처를 굶기지 않게).
+    // 풀리면 그대로 이어서 진행한다. 다른 경우에는 이 전역을 따르지 않는다.
+    if (this.opts.shot && window.__shotFreeze) {
+      this.last = now;
+      requestAnimationFrame(this.frame);
+      return;
+    }
+    // 다음 프레임을 먼저 예약한다: 한 프레임에서 오류가 나도(페이지 오류로 드러난다) 게임이 그 자리에 얼어붙지 않는다
+    requestAnimationFrame(this.frame);
+    const dt = this.last < 0 ? 1 / 60 : Math.min(MAX_FRAME_DT, Math.max(0, (now - this.last) / 1000));
+    this.last = now;
+    this.maxFrameDt = Math.max(this.maxFrameDt, dt);
+    this.tick(dt);
+    if (this.flow.mode !== 'tree') this.stage.render();
+    if (++this.frames === 3) window.__sceneReady = true;
+  };
+
+  private tick(dt: number): void {
+    // 패널을 닫은 키·버튼의 처리기 안이 아니라 여기(다음 프레임)에서 입력을 되살린다
+    if (this.pendingResultClose) { this.pendingResultClose = false; this.returnToYard(); this.input.resume(); }
+    if (this.pendingTreeClose) { this.pendingTreeClose = false; this.closeTree(); this.input.resume(); }
+    const s = this.input.poll(dt);
+    this.usingTouch = s.usingTouch;
+    const mode = this.flow.mode;
+    if (mode === 'tree') return;          // 트리가 열린 동안 게임은 멈춘다
+    if (mode === 'yard') this.yardFrame(s, dt);
+    else if (mode === 'run') this.runFrame(dt);
+    else if (mode === 'result') this.followLead(dt);
+    tickCleanup(this.progress, dt);
+
+    this.hud.update(buildHudView({
+      mode: this.flow.mode, bearing: this.viewBearing, progress: this.progress, stats: this.stats,
+      unlocked: this.unlocked, charge: this.charge,
+      run: this.run ? { kills: this.run.kills, gold: this.run.gold, lead: this.run.sim.leadDistance(), fastForward: this.run.scale } : null,
+    }, this.data));
+    this.party.update(dt);
+    this.rig.update(dt);
+    this.world.update(this.rig.focusX, this.rig.focusY);
+    this.view.update(this.rig.focusX, this.rig.focusY, dt);
+    this.effects.update(dt);
+  }
+
+  // ---------- 마당 ----------
+
+  private yardFrame(s: InputState, dt: number): void {
+    if (s.openTree && !this.flow.charging) { this.openTree(); return; }
+    const b = this.data.balance;
+    this.aim = normBearing(this.aim + s.turn);
+    const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
+    const wantsMove = s.moveX !== 0 || s.moveY !== 0;
+    const moving = wantsMove && !this.flow.charging;
+    if (moving) {
+      const p = walkStep(this.x, this.y, this.aim, s.moveX, s.moveY, b.camera.walkSpeed, dt, b);
+      this.x = p.wx;
+      this.y = p.wy;
+    }
+    const p = clampHero(this.x, this.y, b);
+    this.x = p.wx;
+    this.y = p.wy;
+    const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire, moving || s.turn !== 0);
+    if (shot) { this.startRun({ ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio }); return; }
+    this.charge = this.flow.chargeRatio(tune);
+    this.zoom = chargeZoom(this.charge);
+    this.viewBearing = this.flow.viewBearing(this.aim, tune);
+    this.party.setCharge(this.charge);
+    this.party.setPose(this.x, this.y, this.viewBearing, moving);
+    this.rig.setYard(this.x, this.y, this.viewBearing, this.zoom);
+  }
+
+  /** 새 들판(seed = 지난 판 수 + 1): 결계 고리·성역을 되돌리고, 잡은 이벤트 대상은 빼고 보여 준다. */
+  private enterYardField(): void {
+    const p = this.progress;
+    this.world.clearWardBreaks();
+    this.world.setSanctuary(0, 0);
+    this.world.setLandmarks(p.landmarksDone);
+    this.view.setField(p.runs + 1, p.landmarksDone);
+    this.refreshParty();
+    this.effects.quiet = false;
+    this.input.setTouchButtons({ fire: true, tree: true });
+  }
+
+  private refreshParty(): void {
+    this.stats = computeStats(this.progress, this.data);
+    this.unlocked = unlockedClasses(this.progress, this.data);
+    const cleaning = this.progress.cleanup.remaining > 0 ? this.progress.cleanup.classes : [];
+    this.party.sync(this.unlocked, cleaning);
+  }
+
+  // ---------- 판 ----------
+
+  private startRun(launch: Launch): void {
+    if (!this.flow.launch()) return;
+    this.dismissHint();
+    const p = this.progress;
+    this.stats = computeStats(p, this.data);
+    const monsters = corridorMonsters(p.runs + 1, launch.ox, launch.oy, launch.bearing, this.data, p);
+    const sim = new RunSim(this.data, this.stats, monsters, launch);
+    this.view.setRun(monsters);
+    this.effects.setSwordHalfWidth(this.stats.sword.halfWidth);
+    this.stepper.reset();
+    this.charge = this.zoom = 0;
+    this.viewBearing = launch.bearing;
+    this.party.setCharge(0);
+    this.party.setPose(launch.ox, launch.oy, launch.bearing, false);
+    this.input.setTouchButtons({ fire: false, tree: false });
+    this.run = {
+      sim, launch, stats: this.stats, realElapsed: 0, kills: 0, gold: 0, scale: 1, linger: 0,
+      leadWx: launch.ox, leadWy: launch.oy, landmarks: [],
+    };
+  }
+
+  private runFrame(dt: number): void {
+    const r = this.run!;
+    const sim = r.sim;
+    r.realElapsed += dt;
+    r.scale = sim.finished ? 1 : timeScale(sim.leadDistance(), this.progress.bestDistance, r.stats.flightSpeed, r.realElapsed, this.data.balance);
+    this.effects.quiet = r.scale > QUIET_SCALE;
+    const n = this.stepper.advance(dt, r.scale);
+    this.stepsTotal += n;
+    this.maxStepsInFrame = Math.max(this.maxStepsInFrame, n);
+    const step = this.stepper.step;
+    // 이벤트는 만들어진 그 단계에서 곧바로 화면에 넘긴다(다음 판의 같은 번호 몬스터에 늦게 닿지 않게)
+    for (let i = 0; i < n && !sim.finished; i++) {
+      for (const e of sim.step(step)) this.onSimEvent(r, e);
+    }
+    this.effects.sync(sim.projectiles);
+    this.followLead(dt);
+    if (sim.finished) {
+      r.linger += dt;
+      if (r.linger >= LINGER_SECONDS) this.endRun();
+    }
+  }
+
+  private onSimEvent(r: RunState, e: SimEvent): void {
+    if (e.type === 'launch') this.party.fire(e.cls);
+    this.view.onEvent(e);
+    this.effects.onEvent(e, r.sim.projectiles);
+    if (e.type !== 'kill') return;
+    r.kills++;
+    r.gold += e.gold;
+    const m = r.sim.monsters[e.monsterId]?.id === e.monsterId ? r.sim.monsters[e.monsterId] : r.sim.monsters.find((x) => x.id === e.monsterId);
+    if (!m) return;
+    if (m.type === 'demonLord') this.hud.toast('마왕을 쓰러뜨렸다!', 4);
+    if (m.key.startsWith(LANDMARK_PREFIX)) {
+      const def = this.data.landmarks.find((l) => l.id === m.key.slice(LANDMARK_PREFIX.length));
+      if (def) {
+        r.landmarks.push(def.name);
+        this.hud.goldBurst(e.gold, def.kind === 'chest' ? `${def.name} 발견!` : `${def.name} 처치!`);
+        this.hud.toast(`처음 쓰러뜨림: ${def.name}`);
+      }
+    }
+  }
+
+  /** 카메라가 살아 있는 맨 앞 기술을 따라간다(다 끝났으면 마지막 자리). */
+  private followLead(dt: number): void {
+    const r = this.run;
+    if (!r) return;
+    let lead = null;
+    for (const p of r.sim.projectiles) if (p.alive && (!lead || p.d > lead.d)) lead = p;
+    if (lead) {
+      const w = toWorld(Math.min(lead.d, r.sim.leadDistance()), lead.x, r.launch.ox, r.launch.oy, r.launch.bearing);
+      r.leadWx = w.wx;
+      r.leadWy = w.wy;
+    }
+    this.rig.follow(r.leadWx, r.leadWy, r.launch.bearing, dt);
+  }
+
+  private endRun(): void {
+    const r = this.run!;
+    const result = r.sim.result();
+    const bonus = applyRunResult(this.progress, result, this.data);
+    saveProgress(this.kv, this.progress);
+    this.flow.finishRun();
+    r.scale = 1;
+    this.effects.quiet = false;
+    this.input.suspend();
+    this.resultPanel.show({
+      distance: result.distance, kills: result.kills, gold: result.gold, bestBonus: bonus.bestBonus, newBest: bonus.newBest,
+      landmarks: r.landmarks, demonLord: result.demonLordKilled, touch: this.opts.touch || this.usingTouch,
+    }, () => { this.pendingResultClose = true; });
+  }
+
+  private returnToYard(): void {
+    if (!this.flow.closeResult()) return;
+    this.resultPanel.hide();
+    this.run = null;
+    this.enterYardField();
+    this.rig.setYard(this.x, this.y, this.aim, 0);
+  }
+
+  // ---------- 스킬트리 ----------
+
+  private openTree(): void {
+    if (!this.flow.openTree()) return;
+    this.charge = this.zoom = 0;
+    this.party.setCharge(0);
+    this.input.suspend();
+    if (document.pointerLockElement) document.exitPointerLock();
+    if (!this.tree) {
+      this.tree = new TreeScreen({
+        parent: document.body, data: this.data, progress: this.progress,
+        onBuy: () => { saveProgress(this.kv, this.progress); this.refreshParty(); },
+        onClose: () => { this.pendingTreeClose = true; },
+      });
+    }
+    this.tree.open(this.progress);
+    this.hud.update(buildHudView({
+      mode: 'tree', bearing: this.viewBearing, progress: this.progress, stats: this.stats, unlocked: this.unlocked, charge: 0, run: null,
+    }, this.data));
+  }
+
+  private closeTree(): void {
+    this.tree?.close();
+    this.flow.closeTree();
+    this.refreshParty();
+  }
+
+  /** 트리가 열린 동안 Tab으로도 닫는다(입력 재개는 다음 프레임). */
+  private readonly onTreeKey = (e: KeyboardEvent): void => {
+    if (this.flow.mode !== 'tree' || e.code !== 'Tab') return;
+    e.preventDefault();
+    if (e.repeat || this.pendingTreeClose) return;
+    this.tree?.close();
+    this.pendingTreeClose = true;
+  };
+
+  // ---------- 첫 안내 ----------
+
+  private showHint(): void {
+    const h = document.createElement('div');
+    h.className = 'hint';
+    h.textContent = this.opts.touch ? HINT_TOUCH : HINT_DESKTOP;
+    this.uiRoot.appendChild(h);
+    this.hint = h;
+    window.addEventListener('keydown', this.dismissHint, true);
+    window.addEventListener('pointerdown', this.dismissHint, true);
+  }
+
+  private readonly dismissHint = (): void => {
+    window.removeEventListener('keydown', this.dismissHint, true);
+    window.removeEventListener('pointerdown', this.dismissHint, true);
+    const h = this.hint;
+    if (!h) return;
+    this.hint = null;
+    h.classList.add('out');
+    setTimeout(() => h.remove(), 500);
+  };
+
+  // ---------- 디버그(?debug=1 또는 개발 서버에서 window.__game) ----------
+
+  debugMode(): GameMode { return this.flow.mode; }
+
+  debugState(): DebugState {
+    const r = this.run;
+    return {
+      mode: this.flow.mode, x: this.x, y: this.y, aim: this.aim, viewBearing: this.viewBearing,
+      charging: this.flow.charging, charge: this.charge, zoom: this.zoom,
+      runs: this.progress.runs, gold: this.progress.gold, best: this.progress.bestDistance,
+      levels: { ...this.progress.levels }, unlocked: [...this.unlocked],
+      simTime: r ? r.sim.time : null, lead: r ? r.sim.leadDistance() : null, kills: r ? r.kills : null,
+      runGold: r ? r.gold : null, scale: r ? r.scale : null, finished: r ? r.sim.finished : null,
+      frames: this.frames, steps: this.stepsTotal, maxStepsInFrame: this.maxStepsInFrame, maxFrameDt: this.maxFrameDt,
+      suspended: this.input.isSuspended, treeOpen: this.tree?.isOpen ?? false, resultOpen: this.resultPanel.isOpen,
+      hint: this.hint !== null, quiet: this.effects.quiet,
+    };
+  }
+
+  debugPos(wx: number, wy: number): void {
+    const p = clampHero(wx, wy, this.data.balance);
+    this.x = p.wx;
+    this.y = p.wy;
+  }
+
+  debugBearing(b: number): void {
+    this.aim = this.viewBearing = normBearing(b);
+  }
+
+  /** 마당에서 지금 자리에서 bearing·ratio로 바로 발사(흔들림 없음). */
+  debugFire(bearing: number, ratio: number): boolean {
+    if (this.flow.mode !== 'yard') return false;
+    this.aim = normBearing(bearing);
+    this.startRun({ ox: this.x, oy: this.y, bearing: this.aim, chargeRatio: Math.min(1, Math.max(0, ratio)) });
+    return true;
+  }
+
+  debugGold(n: number): void {
+    this.progress.gold += n;
+    saveProgress(this.kv, this.progress);
+    this.tree?.refresh();
+  }
+
+  /** 살 수 있는 노드를 더 살 수 없을 때까지 산다. */
+  debugBuyAll(): number {
+    let bought = 0;
+    for (let again = true; again;) {
+      again = false;
+      for (const n of this.data.nodes) if (buyNode(this.progress, n.id, this.data)) { bought++; again = true; }
+    }
+    saveProgress(this.kv, this.progress);
+    this.refreshParty();
+    this.tree?.refresh();
+    return bought;
+  }
+}
