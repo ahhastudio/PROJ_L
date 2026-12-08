@@ -103,6 +103,16 @@ async function refusePointerLock(ctx: ScenarioCtx): Promise<void> {
 
 const untilResult = (ctx: ScenarioCtx) => waitState(ctx, '결과 패널', (s) => s.mode === 'result' && s.resultOpen);
 
+/** 결과 패널을 key로 닫으면 스킬트리가 열리고, 트리를 Space로 닫으면 마당(입력 재개). */
+async function closeResultToYard(ctx: ScenarioCtx, key = 'Space'): Promise<DebugState> {
+  await ctx.page.waitForTimeout(700);           // 패널 최소 표시 시간
+  await ctx.page.keyboard.press(key);
+  await waitState(ctx, '결과를 닫으면 스킬트리', (s) => s.mode === 'tree' && s.treeOpen && !s.resultOpen);
+  await ctx.page.waitForTimeout(500);           // 트리의 Space 보호 시간
+  await ctx.page.keyboard.press('Space');
+  return waitState(ctx, '트리를 닫으면 마당', (s) => s.mode === 'yard' && !s.suspended && !s.treeOpen);
+}
+
 // ---------------------------------------------------------------------------
 
 const gameYard: Scenario = async (ctx) => {
@@ -121,11 +131,7 @@ const gameYard: Scenario = async (ctx) => {
 const gamePitch: Scenario = async (ctx) => {
   const { page } = ctx;
   const label = () => hudText(ctx, '.hud-aim-label');
-  const closeResult = async () => {
-    await page.waitForTimeout(700);
-    await page.keyboard.press('Space');
-    await waitState(ctx, '마당으로 돌아옴', (s) => s.mode === 'yard' && !s.suspended);
-  };
+  const closeResult = () => closeResultToYard(ctx);
   await frames(ctx, 3);
   await page.evaluate(() => window.__game!.debugPitch(Math.PI / 2));
   const up = await frames(ctx, 6);
@@ -175,9 +181,7 @@ const gameBreak: Scenario = async (ctx) => {
   await snap(ctx, 'game-break');
   const r = await untilResult(ctx);
   check(ctx, r.brokenProps >= a.brokenProps, `결과 화면까지 부서진 채 (${r.brokenProps}개)`);
-  await page.waitForTimeout(700);
-  await page.keyboard.press('Space');
-  await waitState(ctx, '마당으로 돌아옴', (s) => s.mode === 'yard' && !s.suspended);
+  await closeResultToYard(ctx);
   const y = await frames(ctx, 3);
   check(ctx, y.brokenProps === 0, '새 들판(마당)에서는 소품이 모두 되돌아온다');
 };
@@ -272,11 +276,18 @@ const gameResult: Scenario = async (ctx) => {
   check(ctx, saved?.runs === 1 && (saved?.bestDistance ?? 0) > 100, `판이 끝나면 저장 (runs ${saved?.runs}, best ${saved?.bestDistance?.toFixed(0)})`);
   await frames(ctx, 3);
   await snap(ctx, 'game-result');
-  // Space로 닫기(패널 최소 표시 시간 뒤)
+  // Space로 닫기(패널 최소 표시 시간 뒤): 스킬트리가 열린다
   await page.waitForTimeout(700);
   await page.keyboard.press('Space');
-  const y = await waitState(ctx, '마당으로 돌아옴', (s) => s.mode === 'yard' && !s.suspended);
-  check(ctx, y.mode === 'yard' && !y.resultOpen && !y.charging, '결과를 닫으면 마당, 입력 재개, 차지 없음(닫은 Space가 새지 않음)');
+  const t = await waitState(ctx, '결과를 닫으면 스킬트리', (s) => s.mode === 'tree' && s.treeOpen);
+  check(ctx, !t.resultOpen && t.suspended, '결과 → 스킬트리, 트리 동안 게임 입력 멈춤');
+  await frames(ctx, 3);
+  const still = await state(page);
+  check(ctx, still.mode === 'tree', '결과를 닫은 Space가 트리까지 닫지 않는다');
+  await page.waitForTimeout(500);
+  await page.keyboard.press('Space');
+  const y = await waitState(ctx, '트리를 닫으면 마당', (s) => s.mode === 'yard' && !s.suspended);
+  check(ctx, y.mode === 'yard' && !y.treeOpen && !y.charging, '트리를 Space로 닫으면 마당, 입력 재개, 차지 없음(닫은 Space가 새지 않음)');
   await frames(ctx, 6);
   const after = await state(page);
   check(ctx, after.mode === 'yard', '닫은 뒤 저절로 발사되지 않는다');
@@ -296,11 +307,12 @@ const gameResult: Scenario = async (ctx) => {
 const gameTree: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
-  await page.evaluate(() => window.__game!.debugGold(500));
-  await page.keyboard.press('Tab');
-  const t = await waitState(ctx, 'Tab으로 스킬트리 열기', (s) => s.mode === 'tree' && s.treeOpen);
+  await page.evaluate(() => window.__game!.debugGold(1e6));
+  await page.keyboard.press('KeyT');
+  const t = await waitState(ctx, 'T로 스킬트리 열기', (s) => s.mode === 'tree' && s.treeOpen);
   check(ctx, t.suspended, '트리 동안 게임 입력 멈춤');
   check(ctx, !(await visible(ctx, '.hud-top')), '트리 동안 HUD 숨김');
+  check(ctx, await visible(ctx, '.tree-to-yard') && (await hudText(ctx, '.tree-to-yard')) === '마당으로', '하단에 [마당으로] 버튼');
   await page.waitForTimeout(500);
   await snap(ctx, 'game-tree');
   const gold0 = t.gold;
@@ -309,18 +321,33 @@ const gameTree: Scenario = async (ctx) => {
   await node.click();
   await page.locator('.tree-buy').click();
   const bought = await waitState(ctx, '구매 반영', (s) => (s.levels.sword_root ?? 0) === 1);
-  check(ctx, bought.gold < gold0, `구매로 골드가 줄었다 (${gold0} → ${bought.gold})`);
+  check(ctx, bought.gold < gold0, `구매로 레벨 1, 골드가 줄었다 (${gold0} → ${bought.gold})`);
   const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null') as { levels: Record<string, number> } | null, SAVE_KEY);
   check(ctx, saved?.levels.sword_root === 1, '구매 즉시 저장');
   const goldText = await hudText(ctx, '.tree-gold-num');
-  check(ctx, goldText === String(Math.floor(bought.gold)) || goldText.length > 0, `트리 상단 골드 표시 "${goldText}"`);
+  check(ctx, goldText.length > 0, `트리 상단 골드 표시 "${goldText}"`);
   await page.waitForTimeout(300);
   await snap(ctx, 'game-tree-buy');
-  // 궁수 해금을 살 수 있게 해서 파티에 나타나는지
-  await page.evaluate(() => window.__game!.debugGold(100000));
-  const unlocks = await page.evaluate(() => window.__game!.debugBuyAll());
+  // 다 사면 직업 해금이 곧바로 파티에 반영된다
+  await page.evaluate(() => { window.__game!.debugGold(1e14); window.__game!.debugBuyAll(); });
   const u = await state(page);
-  check(ctx, unlocks > 0 && u.unlocked.length > 1, `새 직업 해금이 파티에 반영 (${u.unlocked.join(',')})`);
+  check(ctx, u.unlocked.length === 4, `새 직업 해금이 파티에 반영 (${u.unlocked.join(',')})`);
+  await page.waitForTimeout(300);
+  await snap(ctx, 'game-tree-max');
+  // 최대 레벨 노드를 눌러도 사지지 않는다(골드 그대로)
+  const maxed = await page.evaluate(() => document.querySelector<SVGGElement>('.tree-node.k-maxed')?.dataset['id'] ?? '');
+  check(ctx, maxed !== '', `최대 레벨 노드가 있다 (${maxed})`);
+  const g1 = (await state(page)).gold;
+  await page.locator(`.tree-node[data-id="${maxed}"]`).click();
+  await page.locator('.tree-buy').click({ force: true, timeout: 5000 }).catch(() => undefined);
+  await frames(ctx, 1).catch(() => undefined);
+  const g2 = (await state(page)).gold;
+  check(ctx, g2 === g1 && (await hudText(ctx, '.tree-buy')) === '최대 레벨', `최대 레벨 노드는 구매되지 않는다 (골드 ${g1} → ${g2})`);
+  await page.evaluate(() => window.__game!.debugGold(1e15));
+  await page.waitForTimeout(200);
+  const big = await hudText(ctx, '.tree-gold-num');
+  check(ctx, /^\d\.\de15$/.test(big), `큰 골드는 1.0e15 꼴 ("${big}")`);
+  // Esc·Tab·Space·[마당으로]로 닫힌다
   await page.keyboard.press('Escape');
   const y = await waitState(ctx, 'Esc로 닫고 마당', (s) => s.mode === 'yard' && !s.suspended && !s.treeOpen);
   check(ctx, y.mode === 'yard', '트리를 닫으면 마당, 입력 재개');
@@ -329,8 +356,34 @@ const gameTree: Scenario = async (ctx) => {
   await page.keyboard.press('Tab');
   await waitState(ctx, 'Tab으로 닫기', (s) => s.mode === 'yard' && !s.suspended);
   check(ctx, true, 'Tab으로 열고 닫기');
+  await page.keyboard.press('KeyT');
+  await waitState(ctx, 'T로 다시 열기', (s) => s.mode === 'tree');
+  await page.waitForTimeout(500);
+  await page.keyboard.press('Space');
+  await waitState(ctx, 'Space로 닫기', (s) => s.mode === 'yard' && !s.suspended);
+  check(ctx, true, 'T로 열고 Space로 닫기');
   await frames(ctx, 4);
   await snap(ctx, 'game-tree-party');
+  // 저장 초기화: 확인 창을 거친다(취소하면 그대로)
+  await page.keyboard.press('KeyT');
+  await waitState(ctx, '트리 열기', (s) => s.mode === 'tree' && s.treeOpen);
+  await page.locator('.tree-reset').click();
+  check(ctx, await visible(ctx, '.tree-confirm'), '초기화 버튼은 확인 창을 띄운다');
+  await page.waitForTimeout(300);
+  await snap(ctx, 'game-tree-reset');
+  await page.locator('.tree-confirm-no').click();
+  const kept = await state(page);
+  check(ctx, !(await visible(ctx, '.tree-confirm')) && kept.gold > 1e14 && kept.unlocked.length === 4, '취소하면 아무것도 지우지 않는다');
+  await page.locator('.tree-reset').click();
+  await page.locator('.tree-confirm-yes').click();
+  const wiped = await waitState(ctx, '초기화 반영', (s) => s.gold === 0);
+  const raw = await page.evaluate((k) => localStorage.getItem(k), SAVE_KEY);
+  check(ctx, wiped.gold === 0 && wiped.runs === 0 && Object.keys(wiped.levels).length === 0 && wiped.unlocked.join() === 'sword' && raw === null,
+    `지우기: 골드 0, 레벨 없음, 파티는 검사 혼자, 저장 삭제 (${wiped.unlocked.join(',')}, 저장 ${raw === null ? '없음' : '있음'})`);
+  check(ctx, (await hudText(ctx, '.tree-gold-num')) === '0', '트리 골드도 0');
+  await page.locator('.tree-to-yard').click();
+  await waitState(ctx, '[마당으로]로 닫기', (s) => s.mode === 'yard' && !s.suspended);
+  check(ctx, true, '[마당으로] 버튼으로 마당');
 };
 
 const gameTouch: Scenario = async (ctx) => {
@@ -383,8 +436,13 @@ const gameTouch: Scenario = async (ctx) => {
   await page.waitForTimeout(700);
   await touch('touchStart', [{ x: vp.width / 2, y: vp.height / 2, id: 4 }]);
   await touch('touchEnd', []);
-  const back = await waitState(ctx, '터치로 결과 닫기', (s) => s.mode === 'yard' && !s.suspended);
-  check(ctx, back.mode === 'yard' && !back.charging, '화면을 눌러 결과를 닫고 마당으로(차지 없음)');
+  await waitState(ctx, '터치로 결과 닫기 → 스킬트리', (s) => s.mode === 'tree' && s.treeOpen);
+  const yardBtn = await page.locator('.tree-to-yard').boundingBox();
+  if (!yardBtn) { ctx.errors.push('[마당으로] 버튼이 없다'); return; }
+  await touch('touchStart', [{ x: yardBtn.x + yardBtn.width / 2, y: yardBtn.y + yardBtn.height / 2, id: 5 }]);
+  await touch('touchEnd', []);
+  const back = await waitState(ctx, '[마당으로]를 눌러 마당', (s) => s.mode === 'yard' && !s.suspended);
+  check(ctx, back.mode === 'yard' && !back.charging, '화면을 눌러 결과를 닫고 트리의 [마당으로]로 마당(차지 없음)');
   check(ctx, await visible(ctx, '.touch-fire'), '마당에서는 발사 버튼이 다시 보인다');
 };
 
@@ -416,9 +474,7 @@ const gameStall: Scenario = async (ctx) => {
   await waitState(ctx, '다시 발사', (s) => s.mode === 'run');
   check(ctx, true, '취소 뒤에도 차지·발사 정상');
   await waitState(ctx, '판 끝', (s) => s.mode === 'result');
-  await page.waitForTimeout(700);
-  await page.keyboard.press('Enter');
-  await waitState(ctx, '마당', (s) => s.mode === 'yard' && !s.suspended);
+  await closeResultToYard(ctx, 'Enter');
 
   // (3) 판 도중 5초 멈춤과 탭 숨김: 한 프레임에 0.25초(× 배속)까지만, 멈추지 않고 결과까지
   await page.evaluate((b) => window.__game!.debugFire(b, 1), PACK_BEARING);
@@ -671,9 +727,7 @@ const gameFrameFence: Scenario = async (ctx) => {
   await page.keyboard.up('Space');
   await waitState(ctx, '발사', (x) => x.mode === 'run');
   await untilResult(ctx);
-  await page.waitForTimeout(700);
-  await page.keyboard.press('Enter');
-  await waitState(ctx, '마당', (x) => x.mode === 'yard' && !x.suspended);
+  await closeResultToYard(ctx, 'Enter');
   await page.evaluate((bb) => { window.__game!.debugPos(13.3 * Math.sin(bb), 13.3 * Math.cos(bb)); window.__game!.debugBearing(bb + Math.PI); }, 130 * DEG);
   await chargeStills(ctx, 'game-fence-in', [[1, '100']], true);
   await page.keyboard.up('Space');

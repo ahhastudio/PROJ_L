@@ -216,7 +216,7 @@ describe('GameFlow 차지·발사', () => {
 });
 
 describe('GameFlow 상태 전이', () => {
-  it('yard → run → result → yard', () => {
+  it('yard → run → result → tree → yard (결과를 닫으면 스킬트리, 트리를 닫으면 마당)', () => {
     const f = new GameFlow(B, new Rng(1));
     expect(f.mode).toBe('yard');
     expect(f.launch()).toBe(true);
@@ -224,6 +224,8 @@ describe('GameFlow 상태 전이', () => {
     expect(f.finishRun()).toBe(true);
     expect(f.mode).toBe('result');
     expect(f.closeResult()).toBe(true);
+    expect(f.mode).toBe('tree');
+    expect(f.closeTree()).toBe(true);
     expect(f.mode).toBe('yard');
   });
 

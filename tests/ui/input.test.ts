@@ -294,6 +294,14 @@ describe('Input: 키보드', () => {
     expect(input.poll(0.016)).toMatchObject({ union: true, openTree: true });
     expect(input.poll(0.016)).toMatchObject({ union: false, openTree: false });
   });
+
+  it('T로도 스킬트리를 연다(누르고 있어도 한 번만)', () => {
+    const { win, input } = setup();
+    win.dispatchEvent(key('keydown', 'KeyT'));
+    expect(input.poll(0.016)).toMatchObject({ openTree: true });
+    win.dispatchEvent(key('keydown', 'KeyT', true));
+    expect(input.poll(0.016)).toMatchObject({ openTree: false });
+  });
 });
 
 describe('Input: 마우스', () => {
