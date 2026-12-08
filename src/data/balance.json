@@ -21,7 +21,7 @@
   "safeRadius": 22,
   "yardRadius": 14,
   "houseRadius": 5,
-  "camera": { "fovYard": 55, "fovZoomed": 5 },
+  "camera": { "fovYard": 55, "fovZoomed": 5, "turnSpeed": 1.8, "walkSpeed": 5 },
   "fastForward": { "normalWindow": 120, "targetSeconds": 4, "slowAfterSeconds": 25, "slowBoost": 4 },
   "raid": {
     "startMin": 120, "startMax": 200, "walkSpeed": 4, "spread": 0.35,

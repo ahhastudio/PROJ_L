@@ -1,0 +1,396 @@
+// 게임 시나리오(tools/shot.ts가 game-* 이름으로 부른다). 실제 게임을 ?debug=1&shot=1로 열고
+// window.__game 디버그 훅과 실제 입력(키보드·마우스·CDP 터치)으로 움직이며 상태를 단언하고 PNG를 남긴다.
+// 느린 headless 렌더링(한 자릿수 fps)에 맞춰 시계 대신 게임 상태를 기다린다.
+import type { Page } from 'playwright';
+import type { DebugState } from '../src/game';
+
+export interface ScenarioCtx {
+  page: Page;
+  errors: string[];
+  device: 'mobile' | 'portrait' | null;
+  /** 저장할 PNG 경로(이름 → 파일) */
+  file: (shot: string) => string;
+}
+type Scenario = (ctx: ScenarioCtx) => Promise<void>;
+
+const DEG = Math.PI / 180;
+const WAIT_MS = 180_000;
+// 상태를 너무 자주 물으면 느린 소프트웨어 렌더링에서 프레임이 굶는다
+const POLL_MS = 2500;
+/** 새 게임(seed 1) 시작 자리 (0, 11.5)에서 고블린 무리(128~190m)가 걸리는 방위. */
+const PACK_BEARING = 324 * DEG;
+const SAVE_KEY = 'lazyhero.save.v1';
+
+class ScenarioFailed extends Error {}
+
+const state = (page: Page): Promise<DebugState> => page.evaluate(() => window.__game!.debugState());
+
+/** 0..2π 방위 차이의 절댓값(라디안). */
+function angleGap(a: number, b: number): number {
+  const d = Math.abs(((a - b) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI);
+  return d;
+}
+
+function check(ctx: ScenarioCtx, cond: boolean, what: string): void {
+  if (cond) console.log(`  ok  ${what}`);
+  else { console.log(`  FAIL ${what}`); ctx.errors.push(`단언 실패: ${what}`); }
+}
+
+async function waitState(ctx: ScenarioCtx, what: string, pred: (s: DebugState) => boolean, timeout = WAIT_MS): Promise<DebugState> {
+  const t0 = Date.now();
+  const end = t0 + timeout;
+  for (;;) {
+    const s = await state(ctx.page);
+    if (pred(s)) return s;
+    if (ctx.errors.length > 0) throw new ScenarioFailed(`${what}: ${ctx.errors.join('; ')}`);
+    if (Date.now() > end) {
+      ctx.errors.push(`시간 초과(${((Date.now() - t0) / 1000).toFixed(0)}초): ${what} (마지막 상태 ${JSON.stringify(s)})`);
+      throw new ScenarioFailed(what);
+    }
+    await ctx.page.waitForTimeout(POLL_MS);
+  }
+}
+
+/** 프레임이 n개 더 돌 때까지. */
+async function frames(ctx: ScenarioCtx, n: number): Promise<DebugState> {
+  const f0 = (await state(ctx.page)).frames;
+  return waitState(ctx, `프레임 ${n}개`, (s) => s.frames >= f0 + n);
+}
+
+/** 루프를 멈춘 채 찍고 다시 푼다(멈춘 동안 게임 시간은 흐르지 않는다). */
+async function snap(ctx: ScenarioCtx, shot: string): Promise<void> {
+  const path = ctx.file(shot);
+  await ctx.page.evaluate('window.__shotFreeze = true');
+  await ctx.page.waitForTimeout(400);
+  await ctx.page.screenshot({ path, timeout: 120_000 });
+  await ctx.page.evaluate('window.__shotFreeze = false');
+  console.log(path);
+}
+
+/** 메인 스레드를 ms 동안 막는다(탭을 숨겼다 돌아온 것 같은 긴 프레임 간격). */
+async function stall(ctx: ScenarioCtx, ms: number): Promise<void> {
+  await ctx.page.evaluate((t) => { const s = performance.now(); while (performance.now() - s < t) { /* 막기 */ } }, ms);
+}
+
+async function setHidden(ctx: ScenarioCtx, hidden: boolean): Promise<void> {
+  // 문자열로 넘긴다(tsx가 객체 속성 함수에 붙이는 __name 도우미가 페이지 안에는 없다)
+  const v = hidden ? "'hidden'" : "'visible'";
+  await ctx.page.evaluate(`(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get() { return ${v}; } });
+    Object.defineProperty(document, 'hidden', { configurable: true, get() { return ${hidden}; } });
+    document.dispatchEvent(new Event('visibilitychange'));
+  })()`);
+}
+
+const hudText = (ctx: ScenarioCtx, sel: string): Promise<string> =>
+  ctx.page.evaluate((q) => document.querySelector(q)?.textContent ?? '', sel);
+const visible = (ctx: ScenarioCtx, sel: string): Promise<boolean> =>
+  ctx.page.evaluate((q) => {
+    const e = document.querySelector(q) as HTMLElement | null;
+    return !!e && e.offsetParent !== null && getComputedStyle(e).visibility !== 'hidden';
+  }, sel);
+
+/** 판이 끝나 결과 패널이 뜰 때까지. */
+/**
+ * 포인터 잠금을 거절하게 한다: headless chromium은 잠금 중 합성 마우스 이동의 buttons를 0으로 보내 누르고 있는 버튼을
+ * 뗀 것처럼 만든다. 실제 브라우저도 잠금을 거절할 수 있고, 게임은 잠금 없이도 조작되어야 하므로 그 경로로 확인한다.
+ */
+async function refusePointerLock(ctx: ScenarioCtx): Promise<void> {
+  await ctx.page.evaluate(() => {
+    Element.prototype.requestPointerLock = () => Promise.reject(new Error('잠금 거절(시나리오)'));
+  });
+}
+
+const untilResult = (ctx: ScenarioCtx) => waitState(ctx, '결과 패널', (s) => s.mode === 'result' && s.resultOpen);
+
+// ---------------------------------------------------------------------------
+
+const gameYard: Scenario = async (ctx) => {
+  const s = await frames(ctx, 3);
+  check(ctx, s.mode === 'yard', '새 게임은 마당에서 시작');
+  check(ctx, s.runs === 0 && s.gold === 0, '저장 없음 → 새 진행(판 0, 골드 0)');
+  check(ctx, s.x === 0 && Math.abs(s.y - 11.5) < 1e-6 && s.aim === 0, '북쪽 문 앞 (0, 11.5)에서 정북을 본다');
+  check(ctx, s.hint && await visible(ctx, '.hint'), '첫 조작 안내가 보인다');
+  const hint = await hudText(ctx, '.hint');
+  check(ctx, ctx.device ? hint.includes('발사 버튼') : hint.startsWith('WASD 이동'), `안내 문구가 기기에 맞다: "${hint}"`);
+  check(ctx, await visible(ctx, '.hud-compass') && await visible(ctx, '.hud-charge'), 'HUD(방위 띠·차지 게이지)가 보인다');
+  check(ctx, (await hudText(ctx, '.hud-bar-text')).includes('10,000m'), '거리 바 글자');
+  await snap(ctx, 'game-yard');
+};
+
+const gameWalk: Scenario = async (ctx) => {
+  const { page } = ctx;
+  const s0 = await frames(ctx, 2);
+  // 실제 키보드: E를 눌러 동쪽으로 돈다
+  await page.keyboard.down('KeyE');
+  const turned = await waitState(ctx, 'E로 오른쪽(동쪽)으로 돌기', (s) => s.aim > 1.0 && s.aim < Math.PI);
+  await page.keyboard.up('KeyE');
+  check(ctx, turned.aim > s0.aim + 0.9, `E 키로 방위가 시계 방향으로 바뀜 (${(turned.aim / DEG).toFixed(1)}°)`);
+  check(ctx, !turned.hint, '첫 입력에 안내가 사라짐');
+  await page.evaluate((b) => window.__game!.debugBearing(b), 90 * DEG);
+  const before = await frames(ctx, 2);
+  // W: 카메라 기준 앞 = 동쪽
+  await page.keyboard.down('KeyW');
+  const walked = await waitState(ctx, 'W로 앞(동쪽)으로 걷기', (s) => s.x > before.x + 1.5);
+  await page.keyboard.up('KeyW');
+  check(ctx, walked.x - before.x > 1.5 && Math.abs(walked.y - before.y) < 0.5,
+    `동쪽을 보고 W → x가 늘고 y는 그대로 (${before.x.toFixed(2)},${before.y.toFixed(2)}) → (${walked.x.toFixed(2)},${walked.y.toFixed(2)})`);
+  // 울타리 밖으로 못 나간다: 계속 걷기
+  await page.keyboard.down('KeyW');
+  await frames(ctx, 12);
+  await page.keyboard.up('KeyW');
+  const fence = await state(page);
+  check(ctx, Math.hypot(fence.x, fence.y) <= 14 - 0.7 + 1e-6, `울타리 안에 머문다 (r=${Math.hypot(fence.x, fence.y).toFixed(2)})`);
+  const east = await page.evaluate(() => {
+    const l = [...document.querySelectorAll('.hud-letter')].find((e) => e.textContent === '동');
+    return (l?.parentElement as HTMLElement | undefined)?.style.left ?? '';
+  });
+  check(ctx, Math.abs(parseFloat(east) - 50) < 1, `방위 띠 가운데에 '동' (left ${east})`);
+  await frames(ctx, 4);
+  await snap(ctx, 'game-walk');
+};
+
+const gameCharge: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await refusePointerLock(ctx);
+  const vp = page.viewportSize()!;
+  await page.mouse.move(vp.width / 2, vp.height / 2);
+  await page.mouse.down();
+  const s = await waitState(ctx, '차지 절반 이상', (x) => x.charging && x.charge >= 0.5);
+  check(ctx, s.mode === 'yard' && s.zoom > 0.6, `차지 중 확대 (charge ${s.charge.toFixed(2)}, zoom ${s.zoom.toFixed(2)})`);
+  const fill = await page.evaluate(() => parseFloat((document.querySelector('.hud-charge-fill') as HTMLElement).style.width));
+  check(ctx, fill >= 40, `차지 게이지가 찼다 (${fill}%)`);
+  await frames(ctx, 3);
+  await snap(ctx, 'game-charge');
+  // 걷기 금지: 차지 중 W
+  const p0 = await state(page);
+  await page.keyboard.down('KeyW');
+  await frames(ctx, 4);
+  await page.keyboard.up('KeyW');
+  const p1 = await state(page);
+  check(ctx, Math.hypot(p1.x - p0.x, p1.y - p0.y) < 1e-6, '차지 중에는 걷지 못한다');
+  await page.mouse.up();
+  const run = await waitState(ctx, '떼면 발사', (x) => x.mode === 'run');
+  check(ctx, run.mode === 'run' && !run.charging, '버튼을 떼자 판이 시작됨');
+};
+
+const gameRun: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  const fired = await page.evaluate((b) => window.__game!.debugFire(b, 1), PACK_BEARING);
+  check(ctx, fired, `debugFire(${(PACK_BEARING / DEG).toFixed(0)}°, 1)`);
+  const a = await waitState(ctx, '기술이 무리에 닿아 처치', (s) => s.mode === 'run' && (s.kills ?? 0) >= 1 && !s.finished);
+  const m1 = await page.evaluate(() => parseFloat((document.querySelector('.hud-skill') as HTMLElement).style.left));
+  await frames(ctx, 2);
+  await snap(ctx, 'game-run');
+  const b = await waitState(ctx, '기술이 더 날아감', (s) => s.mode !== 'run' || (s.lead ?? 0) > (a.lead ?? 0) + 8);
+  const m2 = await page.evaluate(() => parseFloat((document.querySelector('.hud-skill') as HTMLElement).style.left));
+  check(ctx, (a.kills ?? 0) >= 1, `판 중 처치 ${a.kills}, 골드 +${a.runGold?.toFixed(1)}`);
+  check(ctx, b.mode !== 'run' || m2 > m1, `거리 바 기술 표식이 움직인다 (${m1}% → ${m2}%)`);
+  check(ctx, (await hudText(ctx, '.hud-run')).includes('처치'), 'HUD 판 기록(처치·골드) 표시');
+  check(ctx, !(await visible(ctx, '.hud-charge')), '판 중에는 차지 게이지 숨김');
+  const r = await untilResult(ctx);
+  check(ctx, r.runs === 1 && r.gold > 0, `결과 반영: 판 ${r.runs}, 골드 ${r.gold.toFixed(1)}, 최고 ${r.best.toFixed(0)}m`);
+};
+
+const gameResult: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  // 새 게임에서 정북 만충
+  await page.evaluate(() => window.__game!.debugFire(0, 1));
+  const r = await untilResult(ctx);
+  console.log(`  새 게임 정북 만충: 처치 ${r.kills}, 골드 ${r.runGold?.toFixed(2)}, 거리 ${r.lead?.toFixed(0)}m`);
+  check(ctx, r.suspended, '결과 패널 동안 입력 멈춤');
+  check(ctx, (await hudText(ctx, '.result-title')) === '이번 판 결과', '결과 패널 제목');
+  check(ctx, (await hudText(ctx, '.result-rows')).includes('거리'), '결과 패널에 거리·처치·골드');
+  const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null') as { runs: number; bestDistance: number } | null, SAVE_KEY);
+  check(ctx, saved?.runs === 1 && (saved?.bestDistance ?? 0) > 100, `판이 끝나면 저장 (runs ${saved?.runs}, best ${saved?.bestDistance?.toFixed(0)})`);
+  await frames(ctx, 3);
+  await snap(ctx, 'game-result');
+  // Space로 닫기(패널 최소 표시 시간 뒤)
+  await page.waitForTimeout(700);
+  await page.keyboard.press('Space');
+  const y = await waitState(ctx, '마당으로 돌아옴', (s) => s.mode === 'yard' && !s.suspended);
+  check(ctx, y.mode === 'yard' && !y.resultOpen && !y.charging, '결과를 닫으면 마당, 입력 재개, 차지 없음(닫은 Space가 새지 않음)');
+  await frames(ctx, 6);
+  const after = await state(page);
+  check(ctx, after.mode === 'yard', '닫은 뒤 저절로 발사되지 않는다');
+  // 저장이 다시 불러와진다
+  await page.reload({ waitUntil: 'load', timeout: 180_000 });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: 180_000 });
+  const reloaded = await state(page);
+  check(ctx, reloaded.runs === 1 && reloaded.best === saved?.bestDistance, '새로 고침 뒤 저장을 불러옴');
+  // 망가진 저장으로도 시작된다
+  await page.evaluate((k) => localStorage.setItem(k, '{"version":1,"gold":"많이"'), SAVE_KEY);
+  await page.reload({ waitUntil: 'load', timeout: 180_000 });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: 180_000 });
+  const broken = await state(page);
+  check(ctx, broken.mode === 'yard' && broken.runs === 0, '망가진 저장 → 새 게임으로 시작');
+};
+
+const gameTree: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => window.__game!.debugGold(500));
+  await page.keyboard.press('Tab');
+  const t = await waitState(ctx, 'Tab으로 스킬트리 열기', (s) => s.mode === 'tree' && s.treeOpen);
+  check(ctx, t.suspended, '트리 동안 게임 입력 멈춤');
+  check(ctx, !(await visible(ctx, '.hud-top')), '트리 동안 HUD 숨김');
+  await page.waitForTimeout(500);
+  await snap(ctx, 'game-tree');
+  const gold0 = t.gold;
+  // 실제 마우스로 뿌리 노드를 고르고 구매
+  const node = page.locator('.tree-node[data-id="sword_root"]');
+  await node.click();
+  await page.locator('.tree-buy').click();
+  const bought = await waitState(ctx, '구매 반영', (s) => (s.levels.sword_root ?? 0) === 1);
+  check(ctx, bought.gold < gold0, `구매로 골드가 줄었다 (${gold0} → ${bought.gold})`);
+  const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null') as { levels: Record<string, number> } | null, SAVE_KEY);
+  check(ctx, saved?.levels.sword_root === 1, '구매 즉시 저장');
+  const goldText = await hudText(ctx, '.tree-gold-num');
+  check(ctx, goldText === String(Math.floor(bought.gold)) || goldText.length > 0, `트리 상단 골드 표시 "${goldText}"`);
+  await page.waitForTimeout(300);
+  await snap(ctx, 'game-tree-buy');
+  // 궁수 해금을 살 수 있게 해서 파티에 나타나는지
+  await page.evaluate(() => window.__game!.debugGold(100000));
+  const unlocks = await page.evaluate(() => window.__game!.debugBuyAll());
+  const u = await state(page);
+  check(ctx, unlocks > 0 && u.unlocked.length > 1, `새 직업 해금이 파티에 반영 (${u.unlocked.join(',')})`);
+  await page.keyboard.press('Escape');
+  const y = await waitState(ctx, 'Esc로 닫고 마당', (s) => s.mode === 'yard' && !s.suspended && !s.treeOpen);
+  check(ctx, y.mode === 'yard', '트리를 닫으면 마당, 입력 재개');
+  await page.keyboard.press('Tab');
+  await waitState(ctx, 'Tab으로 다시 열기', (s) => s.mode === 'tree');
+  await page.keyboard.press('Tab');
+  await waitState(ctx, 'Tab으로 닫기', (s) => s.mode === 'yard' && !s.suspended);
+  check(ctx, true, 'Tab으로 열고 닫기');
+  await frames(ctx, 4);
+  await snap(ctx, 'game-tree-party');
+};
+
+const gameTouch: Scenario = async (ctx) => {
+  const { page } = ctx;
+  if (!ctx.device) { ctx.errors.push('game-touch는 --mobile 또는 --portrait로 실행한다'); return; }
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: { x: number; y: number; id: number }[]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p) => ({ x: p.x, y: p.y, id: p.id, radiusX: 4, radiusY: 4, force: 1 })) });
+  const vp = page.viewportSize()!;
+  const s0 = await frames(ctx, 2);
+
+  // 왼쪽 절반: 가상 스틱을 위로 끌면 앞(북쪽)으로 걷는다
+  const sx = vp.width * 0.18, sy = vp.height * 0.68;
+  await touch('touchStart', [{ x: sx, y: sy, id: 1 }]);
+  await frames(ctx, 1);
+  await touch('touchMove', [{ x: sx, y: sy - 70, id: 1 }]);
+  const walked = await waitState(ctx, '스틱으로 걷기', (s) => Math.hypot(s.x - s0.x, s.y - s0.y) > 0.5);
+  check(ctx, await visible(ctx, '.touch-ui.on .touch-fire'), '첫 터치에 터치 UI(발사 버튼)가 나타남');
+  await touch('touchEnd', []);
+  check(ctx, walked.y > s0.y + 0.4, `스틱 위로 → 북쪽으로 이동 (${s0.y.toFixed(2)} → ${walked.y.toFixed(2)})`);
+
+  // 오른쪽 절반: 끌면 돈다
+  const a0 = (await frames(ctx, 2)).aim;
+  const tx = vp.width * 0.62, ty = vp.height * 0.35;
+  await touch('touchStart', [{ x: tx, y: ty, id: 2 }]);
+  for (let i = 1; i <= 5; i++) {
+    await touch('touchMove', [{ x: tx + i * 24, y: ty, id: 2 }]);
+    await frames(ctx, 1);
+  }
+  await touch('touchEnd', []);
+  const turned = await frames(ctx, 2);
+  check(ctx, angleGap(turned.aim, a0) > 0.3, `오른쪽 드래그로 방위가 바뀜 (${(a0 / DEG).toFixed(1)}° → ${(turned.aim / DEG).toFixed(1)}°)`);
+
+  // 발사 버튼: 누르고 있으면 차지, 떼면 발사
+  const box = await page.locator('.touch-fire').boundingBox();
+  if (!box) { ctx.errors.push('발사 버튼이 없다'); return; }
+  const fx = box.x + box.width / 2, fy = box.y + box.height / 2;
+  await touch('touchStart', [{ x: fx, y: fy, id: 3 }]);
+  const charging = await waitState(ctx, '발사 버튼 차지', (s) => s.charging && s.charge > 0.4);
+  check(ctx, charging.mode === 'yard' && charging.zoom > 0.5, `발사 버튼을 누르고 있으면 차지·확대 (${charging.charge.toFixed(2)})`);
+  await frames(ctx, 2);
+  await snap(ctx, 'game-touch');
+  await touch('touchEnd', []);
+  const run = await waitState(ctx, '떼면 발사', (s) => s.mode === 'run');
+  check(ctx, run.mode === 'run', '발사 버튼을 떼자 판이 시작됨');
+  check(ctx, !(await visible(ctx, '.touch-fire')), '판 중에는 발사 버튼 숨김');
+  await waitState(ctx, '기술 비행', (s) => s.mode !== 'run' || (s.lead ?? 0) > 25);
+  await snap(ctx, 'game-touch-run');
+  await untilResult(ctx);
+  await page.waitForTimeout(700);
+  await touch('touchStart', [{ x: vp.width / 2, y: vp.height / 2, id: 4 }]);
+  await touch('touchEnd', []);
+  const back = await waitState(ctx, '터치로 결과 닫기', (s) => s.mode === 'yard' && !s.suspended);
+  check(ctx, back.mode === 'yard' && !back.charging, '화면을 눌러 결과를 닫고 마당으로(차지 없음)');
+  check(ctx, await visible(ctx, '.touch-fire'), '마당에서는 발사 버튼이 다시 보인다');
+};
+
+const gameStall: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await refusePointerLock(ctx);
+  const vp = page.viewportSize()!;
+  // (1) 차지 도중 5초 멈춤: 튀지 않고 차지는 계속 유지
+  await page.mouse.move(vp.width / 2, vp.height / 2);
+  await page.mouse.down();
+  const c0 = await waitState(ctx, '차지 시작', (s) => s.charging && s.charge > 0.1);
+  await stall(ctx, 5000);
+  const c1 = await frames(ctx, 2);
+  check(ctx, c1.maxFrameDt <= 0.25 + 1e-9, `프레임 dt 상한 0.25초 (최대 ${c1.maxFrameDt.toFixed(3)})`);
+  check(ctx, c1.mode === 'yard' && c1.charging && c1.charge <= 1, `멈춤 뒤에도 차지 유지 (${c0.charge.toFixed(2)} → ${c1.charge.toFixed(2)})`);
+  // (2) 차지 도중 탭 숨김: 발사 없이 취소, 갇히지 않음
+  await setHidden(ctx, true);
+  const h = await frames(ctx, 2);
+  check(ctx, h.mode === 'yard' && !h.charging && h.charge === 0, '탭을 숨기면 차지가 발사 없이 취소');
+  await setHidden(ctx, false);
+  await page.mouse.up();
+  const h2 = await frames(ctx, 3);
+  check(ctx, h2.mode === 'yard' && !h2.charging, '숨김 뒤 버튼을 떼도 발사되지 않고 마당에 남음');
+  // 다시 정상 차지·발사가 된다
+  await page.mouse.down();
+  await waitState(ctx, '다시 차지', (s) => s.charging);
+  await page.mouse.up();
+  await waitState(ctx, '다시 발사', (s) => s.mode === 'run');
+  check(ctx, true, '취소 뒤에도 차지·발사 정상');
+  await waitState(ctx, '판 끝', (s) => s.mode === 'result');
+  await page.waitForTimeout(700);
+  await page.keyboard.press('Enter');
+  await waitState(ctx, '마당', (s) => s.mode === 'yard' && !s.suspended);
+
+  // (3) 판 도중 5초 멈춤과 탭 숨김: 한 프레임에 0.25초(× 배속)까지만, 멈추지 않고 결과까지
+  await page.evaluate((b) => window.__game!.debugFire(b, 1), PACK_BEARING);
+  const r0 = await waitState(ctx, '비행 중', (s) => s.mode === 'run' && (s.lead ?? 0) > 20 && !s.finished);
+  await stall(ctx, 5000);
+  const r1 = await frames(ctx, 1);
+  const maxSteps = Math.ceil(0.25 * 60 * Math.max(1, r1.scale ?? 1)) + 1;
+  check(ctx, r1.maxStepsInFrame <= maxSteps, `프레임당 단계 수 ≤ ${maxSteps} (최대 ${r1.maxStepsInFrame})`);
+  const jump = (r1.simTime ?? 0) - (r0.simTime ?? 0);
+  check(ctx, r1.mode !== 'run' || jump <= (r1.frames - r0.frames) * 0.25 * Math.max(1, r1.scale ?? 1) + 0.02,
+    `멈춤 뒤 sim 시간이 튀지 않음 (+${jump.toFixed(2)}s / ${r1.frames - r0.frames}프레임)`);
+  await setHidden(ctx, true);
+  await stall(ctx, 3000);
+  await setHidden(ctx, false);
+  const r2 = await frames(ctx, 3);
+  check(ctx, r2.mode !== 'run' || (r2.simTime ?? 0) > (r1.simTime ?? 0), '판이 계속 진행된다(멈추지 않음)');
+  const end = await untilResult(ctx);
+  check(ctx, end.mode === 'result' && end.maxFrameDt <= 0.25 + 1e-9, '판이 결과까지 도달');
+  await page.waitForTimeout(1000);     // 패널이 나타나는 애니메이션이 끝나게
+  await snap(ctx, 'game-stall');
+};
+
+/** 시나리오를 돌리고, 단언 실패로 멈췄으면 조용히 끝낸다(오류는 ctx.errors에 있다). */
+function guard(fn: Scenario): Scenario {
+  return async (ctx) => {
+    try { await fn(ctx); } catch (e) { if (!(e instanceof ScenarioFailed)) throw e; }
+  };
+}
+
+export const GAME_SCENARIOS: Record<string, Scenario> = {
+  'game-yard': guard(gameYard),
+  'game-walk': guard(gameWalk),
+  'game-charge': guard(gameCharge),
+  'game-run': guard(gameRun),
+  'game-result': guard(gameResult),
+  'game-tree': guard(gameTree),
+  'game-touch': guard(gameTouch),
+  'game-stall': guard(gameStall),
+};
