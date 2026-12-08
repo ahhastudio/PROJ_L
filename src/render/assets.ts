@@ -61,6 +61,13 @@ export function actorColor(kind: string): number {
 /** glb kind별 배우 공장과 대표 색. preloadAssets가 채운다. */
 const glbFactories = new Map<string, () => Actor>();
 const glbColors = new Map<string, number>();
+/** 이미 도형 배우를 하나라도 만든 종류. 늦게 온 glb는 이 종류에 쓰지 않는다(풀 안에서 도형·glb가 섞이지 않게). */
+const primitiveKinds = new Set<string>();
+/** 불러오는 중이거나 끝난 종류(같은 파일을 두 번 요청하지 않게). */
+const requested = new Set<string>();
+
+/** glb를 이만큼(ms) 기다려도 오지 않으면 도형 배우로 시작한다. 요청은 뒤에서 계속된다. */
+export const ASSET_TIMEOUT_MS = 5000;
 
 function assetUrl(file: string): string {
   // GitHub Pages 하위 경로(--base=./)에서도 맞도록 BASE_URL 기준
@@ -68,14 +75,36 @@ function assetUrl(file: string): string {
   return `${base.endsWith('/') ? base : `${base}/`}assets/${file}`;
 }
 
-export async function preloadAssets(): Promise<void> {
-  const kinds = Object.keys(MANIFEST).filter((k) => !glbFactories.has(k));
+export interface LoadedGltf { scene: THREE.Object3D; animations: THREE.AnimationClip[]; }
+
+/** 테스트에서 매니페스트·불러오기·시간 제한을 바꿔 끼운다. */
+export interface PreloadOptions {
+  manifest?: Record<string, ManifestEntry>;
+  load?: (url: string) => Promise<LoadedGltf>;
+  urlOf?: (kind: string, entry: ManifestEntry) => string;
+  timeoutMs?: number;
+}
+
+/**
+ * 매니페스트의 glb를 불러온다. 모두 오거나 timeoutMs가 지나면 끝난다(느린 망에서도 시작을 막지 않는다).
+ * 시간 안에 못 온 종류는 도형 배우로 시작하고, 나중에 도착하면 아직 그 종류를 하나도 만들지 않았을 때만 glb로 바뀐다.
+ */
+export async function preloadAssets(opts: PreloadOptions = {}): Promise<void> {
+  const list = opts.manifest ?? MANIFEST;
+  const kinds = Object.keys(list).filter((k) => !requested.has(k));
   if (kinds.length === 0) return;
-  const loader = new GLTFLoader();
-  await Promise.all(kinds.map(async (kind) => {
-    const entry = MANIFEST[kind];
+  let loader: GLTFLoader | null = null;
+  const load = opts.load ?? ((url: string) => (loader ??= new GLTFLoader()).loadAsync(url));
+  const urlOf = opts.urlOf ?? ((_: string, e: ManifestEntry) => assetUrl(e.url));
+  const jobs = kinds.map(async (kind) => {
+    requested.add(kind);
+    const entry = list[kind];
     try {
-      const gltf = await loader.loadAsync(assetUrl(entry.url));
+      const gltf = await load(urlOf(kind, entry));
+      if (primitiveKinds.has(kind)) {
+        console.warn(`glb가 늦게 와서 이번에는 도형 배우를 계속 씁니다: ${kind}`);
+        return;
+      }
       const template = prepareTemplate(gltf.scene, gltf.animations, entry);
       glbFactories.set(kind, () => new GlbActor(template));
       glbColors.set(kind, new THREE.Color(entry.color).getHex());
@@ -83,13 +112,28 @@ export async function preloadAssets(): Promise<void> {
       // 파일이 없거나 깨졌으면 그 종류만 도형 배우로 남는다
       console.warn(`glb를 불러오지 못해 도형 배우를 씁니다: ${kind}`, err);
     }
-  }));
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((res) => { timer = setTimeout(res, opts.timeoutMs ?? ASSET_TIMEOUT_MS); });
+  await Promise.race([Promise.all(jobs), timeout]);
+  clearTimeout(timer);
 }
 
 /** kind는 ClassId 또는 monsters.json의 키. */
 export function createActor(kind: string): Actor {
   const glb = glbFactories.get(kind);
-  return glb ? glb() : createPrimitiveActor(kind);
+  if (glb) {
+    try {
+      return glb();
+    } catch (err) {
+      // 복제가 실패하면 이 배우만 도형으로 대신한다(이미 나온 glb 배우는 그대로)
+      console.warn(`glb 배우를 만들지 못해 도형 배우를 씁니다: ${kind}`, err);
+      glbFactories.delete(kind);
+      glbColors.delete(kind);
+    }
+  }
+  primitiveKinds.add(kind);
+  return createPrimitiveActor(kind);
 }
 
 // ── glb 배우 ───────────────────────────────────────────────────────
@@ -166,6 +210,7 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
     // offset은 배우 기준(m) 방향이므로 뼈의 회전·배율을 걷어 내어 뼈 기준으로 바꾼다
     socket.position.set(s.offset[0], s.offset[1], s.offset[2]).applyQuaternion(boneQ.clone().invert()).divide(ws);
     socket.quaternion.copy(boneQ).invert();
+    socket.scale.set(1 / ws.x, 1 / ws.y, 1 / ws.z);   // 소켓에 붙는 것(차지 빛 등)이 m 크기를 지키게
     bone.add(socket);
   }
   return { model, clips };
@@ -235,8 +280,11 @@ class GlbActor implements Actor {
 
   private onFinished(action: THREE.AnimationAction): void {
     if (action !== this.current || !this.shot || this.shot === 'death') return;
-    this.shot = null;
     this.crossTo(this.action(this.loopAnim), FADE);
+    // 클립 없는 맞음(젖힘) 도중에 앞 동작 클립이 끝났으면 젖힘은 제 시간에 update가 끝낸다
+    if (this.shot === 'hit' && !this.tpl.clips.has('hit')) return;
+    this.shot = null;
+    this.pose.rotation.x = 0;
   }
 
   private revive(): void {
