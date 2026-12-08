@@ -79,4 +79,12 @@ describe('buildHudView', () => {
     expect(s1.cleaning).toEqual(['archer']);
     expect(s1.cleanupRemaining).toBe(12);
   });
+
+  it('조준점 상태: 수평 보정 띠 안이면 level, 아래로 벗어나면 ground, 위로 벗어나면 sky', () => {
+    const c = GAME_DATA.balance.camera;
+    expect(buildHudView(state(), GAME_DATA).aim).toBe('level');
+    expect(buildHudView(state({ pitch: 5 * DEG }), GAME_DATA).aim).toBe('level');
+    expect(buildHudView(state({ pitch: -(c.levelDownDeg + 1) * DEG }), GAME_DATA).aim).toBe('ground');
+    expect(buildHudView(state({ pitch: (c.levelUpDeg + 1) * DEG }), GAME_DATA).aim).toBe('sky');
+  });
 });

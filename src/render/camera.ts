@@ -19,7 +19,6 @@ const YARD_LOOK_FAR = 10000;        // zoom 1에서는 마왕성 거리
 // 세로 조준: 눈이 용사 머리 높이(피벗) 둘레를 돈다(올려다보면 눈이 내려가 용사가 화면 아래에 남는다)
 const YARD_PIVOT_UP = 1.5;
 const YARD_EYE_MIN = 0.45;          // 올려다볼 때 눈이 땅에 묻히지 않게
-const PITCH_RATE = 18;
 const FOLLOW_BACK = 10;
 const FOLLOW_UP = 4;
 const FOLLOW_LOOK_AHEAD = 18;
@@ -166,7 +165,8 @@ export class CameraRig {
   update(dt: number): void {
     this.bearing += angleDelta(this.bearing, this.targetBearing) * approach(BEARING_RATE, dt);
     this.zoom += (this.targetZoom - this.zoom) * approach(ZOOM_RATE, dt);
-    this.pitch += (this.targetPitch - this.pitch) * approach(PITCH_RATE, dt);
+    // 높낮이는 부드럽게 늦추지 않는다: 조준점(화면 가운데)이 발사에 쓰는 바로 그 값을 가리킨다
+    this.pitch = this.targetPitch;
     if (this.mode !== 'follow') {
       const k = approach(FOCUS_RATE, dt);
       this.focusX += (this.targetFocusX - this.focusX) * k;

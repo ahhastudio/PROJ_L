@@ -4,7 +4,7 @@
 // 실제 dt는 프레임당 0.25초까지, 판은 1/simHz 고정 단계(× 배속)로 진행하고 단계 수에 상한을 둔다.
 // 습격·집 정리 벌칙·엔딩·합동기는 이후 태스크(HUD의 습격·합동 칸은 숨겨 둔다).
 import {
-  FixedStepper, GameFlow, MAX_FRAME_DT, chargeZoom, clampHero, clampPitch, startPose, walkStep, zoomSensitivity, type GameMode,
+  FixedStepper, GameFlow, MAX_FRAME_DT, chargeZoom, clampHero, clampPitch, firedPitch, startPose, walkStep, zoomSensitivity, type GameMode,
 } from './game-flow';
 import { buildHudView } from './game-view';
 import { Input, type InputState } from './input';
@@ -110,10 +110,11 @@ export class Game {
   private y: number;
   private aim: number;
   private viewBearing: number;
-  /** 세로 조준(라디안, 위 +): 카메라 높낮이이자 발사 높낮이(Launch.pitch). 판이 끝나도 유지한다. */
+  /**
+   * 세로 조준(라디안, 위 +): 카메라가 보는 높낮이. 발사 높낮이는 이것을 수평 보정(firedPitch)한 값이다
+   * (보정 띠 안이면 수평). 흔들림이 없어 카메라·조준점과 발사가 같은 값을 쓴다. 판이 끝나도 유지한다.
+   */
   private pitch = 0;
-  /** 화면이 보는 높낮이(차지 흔들림 포함) */
-  private viewPitch = 0;
   private zoom = 0;
   private charge = 0;
   private run: RunState | null = null;
@@ -204,7 +205,7 @@ export class Game {
 
     this.hud.update(buildHudView({
       mode: this.flow.mode, bearing: this.viewBearing, progress: this.progress, stats: this.stats,
-      unlocked: this.unlocked, charge: this.charge,
+      unlocked: this.unlocked, charge: this.charge, pitch: this.pitch,
       run: this.run ? { kills: this.run.kills, gold: this.run.gold, lead: this.run.sim.leadDistance(), fastForward: this.run.scale } : null,
     }, this.data));
     this.party.update(dt);
@@ -237,10 +238,9 @@ export class Game {
     this.charge = this.flow.chargeRatio(tune);
     this.zoom = chargeZoom(this.charge);
     this.viewBearing = this.flow.viewBearing(this.aim, tune);
-    this.viewPitch = this.flow.viewPitch(this.pitch, tune);
     this.party.setCharge(this.charge);
     this.party.setPose(this.x, this.y, this.viewBearing, moving);
-    this.rig.setYard(this.x, this.y, this.viewBearing, this.zoom, this.viewPitch);
+    this.rig.setYard(this.x, this.y, this.viewBearing, this.zoom, this.pitch);
     this.spectacle.yard(dt, this.charge, this.flow.charging);
   }
 
@@ -490,12 +490,13 @@ export class Game {
     this.pitch = clampPitch(p, this.data.balance.camera);
   }
 
-  /** 마당에서 지금 자리에서 bearing·ratio·pitch로 바로 발사(흔들림 없음). */
+  /** 마당에서 지금 자리에서 bearing·ratio·세로 조준 pitch로 바로 발사(흔들림 없음, 수평 보정은 실제 발사와 같다). */
   debugFire(bearing: number, ratio: number, pitch = 0): boolean {
     if (this.flow.mode !== 'yard') return false;
     this.aim = normBearing(bearing);
     this.pitch = clampPitch(pitch, this.data.balance.camera);
-    this.startRun({ ox: this.x, oy: this.y, bearing: this.aim, chargeRatio: Math.min(1, Math.max(0, ratio)), pitch: this.pitch });
+    const fired = firedPitch(this.pitch, this.data.balance.camera);      // 실제 발사와 같은 수평 보정
+    this.startRun({ ox: this.x, oy: this.y, bearing: this.aim, chargeRatio: Math.min(1, Math.max(0, ratio)), pitch: fired });
     return true;
   }
 

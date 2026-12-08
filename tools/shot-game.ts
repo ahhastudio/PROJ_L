@@ -120,21 +120,49 @@ const gameYard: Scenario = async (ctx) => {
 
 const gamePitch: Scenario = async (ctx) => {
   const { page } = ctx;
+  const label = () => hudText(ctx, '.hud-aim-label');
+  const closeResult = async () => {
+    await page.waitForTimeout(700);
+    await page.keyboard.press('Space');
+    await waitState(ctx, '마당으로 돌아옴', (s) => s.mode === 'yard' && !s.suspended);
+  };
   await frames(ctx, 3);
   await page.evaluate(() => window.__game!.debugPitch(Math.PI / 2));
   const up = await frames(ctx, 6);
   check(ctx, Math.abs(up.pitch - 30 * DEG) < 1e-6, `세로 조준 위 한계 30° (${(up.pitch / DEG).toFixed(1)}°)`);
+  check(ctx, (await label()) === '▲ 하늘', `띠 밖 위: 조준점 '하늘' (${await label()})`);
   await snap(ctx, 'game-pitch-up');
   await page.evaluate(() => window.__game!.debugPitch(-Math.PI / 2));
   const down = await frames(ctx, 6);
   check(ctx, Math.abs(down.pitch + 15 * DEG) < 1e-6, `세로 조준 아래 한계 -15° (${(down.pitch / DEG).toFixed(1)}°)`);
+  check(ctx, (await label()) === '▼ 땅', `띠 밖 아래: 조준점 '땅' (${await label()})`);
   await snap(ctx, 'game-pitch-down');
-  // 3° 아래로 쏘면 발사 높이 1.2m에서 약 23m 앞 땅에 박혀 끝난다
-  await page.evaluate((p) => window.__game!.debugFire(0, 1, p), -3 * DEG);
-  const r = await untilResult(ctx);
-  const ground = 1.2 / Math.tan(3 * DEG);
-  check(ctx, Math.abs(r.best - ground) < 0.5, `아래로 쏜 판은 땅에 닿은 자리에서 끝 (최고 ${r.best.toFixed(1)}m, 예상 ${ground.toFixed(1)}m)`);
-  check(ctx, Math.abs(r.pitch + 3 * DEG) < 1e-6, '판이 끝나도 세로 조준이 남는다');
+  await page.evaluate((p) => window.__game!.debugPitch(p), 6 * DEG);
+  await frames(ctx, 4);
+  check(ctx, (await label()) === '수평', `띠 안(6°): 조준점 '수평' (${await label()})`);
+  await snap(ctx, 'game-pitch-level');
+
+  // 띠 밖 위(14°): 실제 높낮이로 날아가 천장(40m)에서 끝난다. 날아가는 모습(기울기)을 찍는다
+  await page.evaluate((p) => window.__game!.debugFire(0, 1, p), 14 * DEG);
+  await waitState(ctx, '위로 쏜 기술이 오른다', (s) => s.mode !== 'run' || (s.lead ?? 0) > 40);
+  await snap(ctx, 'game-pitch-sky-shot');
+  const sky = await untilResult(ctx);
+  const skyD = (40 - 1.2) / Math.tan(14 * DEG);
+  check(ctx, Math.abs((sky.lead ?? 0) - skyD) < 0.5, `14° 위: 하늘로 날아가 끝 (${sky.lead?.toFixed(1)}m, 예상 ${skyD.toFixed(1)}m)`);
+  await closeResult();
+
+  // 띠 밖 아래(-12°): 땅에 박혀 끝난다
+  await page.evaluate((p) => window.__game!.debugFire(0, 1, p), -12 * DEG);
+  const gr = await untilResult(ctx);
+  const grD = 1.2 / Math.tan(12 * DEG);
+  check(ctx, Math.abs((gr.lead ?? 0) - grD) < 0.3, `-12° 아래: 땅에 닿아 끝 (${gr.lead?.toFixed(2)}m, 예상 ${grD.toFixed(2)}m)`);
+  check(ctx, Math.abs(gr.pitch + 12 * DEG) < 1e-6, '판이 끝나도 세로 조준이 남는다');
+  await closeResult();
+
+  // 띠 안 아래(-5°): 수평으로 나가 첫 결계(문지기)까지 간다
+  await page.evaluate((p) => window.__game!.debugFire(0, 1, p), -5 * DEG);
+  const lv = await untilResult(ctx);
+  check(ctx, (lv.lead ?? 0) > 100, `-5°는 수평 보정: 땅에 박히지 않고 ${lv.lead?.toFixed(1)}m까지`);
 };
 
 const gameBreak: Scenario = async (ctx) => {

@@ -1,7 +1,7 @@
 // 게임 흐름의 순수한 부분(DOM·three 없음, 단위 테스트 대상):
-// 고정 간격 진행기, 마당 걷기, 차지 확대와 회전 감도, 세로 조준 한계, 차지 흔들림 확대 보정,
+// 고정 간격 진행기, 마당 걷기, 차지 확대와 회전 감도, 세로 조준 한계와 수평 보정,
 // 그리고 모드 전이와 차지·발사를 다루는 GameFlow.
-import { chargeRatio as ratioOf, swayOffset } from './sim/aim';
+import { chargeRatio as ratioOf, resolveBearing } from './sim/aim';
 import { clampToYard, normBearing } from './sim/field';
 import type { Rng } from './sim/rng';
 import type { Balance } from './sim/types';
@@ -76,23 +76,32 @@ export function chargeZoom(ratio: number): number {
   return 1 - (1 - ratio) * (1 - ratio);
 }
 
-/** 세로 조준(카메라 높낮이, 라디안, 위 +)을 balance camera의 한계 [-pitchDownDeg, +pitchUpDeg]로. 화면만 바뀐다. */
+/** 세로 조준(카메라이자 발사 높낮이의 바탕, 라디안, 위 +)을 balance camera의 한계 [-pitchDownDeg, +pitchUpDeg]로. */
 export function clampPitch(pitch: number, cam: { pitchUpDeg: number; pitchDownDeg: number }): number {
   if (!Number.isFinite(pitch)) return 0;
   return Math.min(cam.pitchUpDeg * DEG, Math.max(-cam.pitchDownDeg * DEG, pitch));
 }
 
+/** 조준선 상태: 수평으로 고정됨 / 땅에 박힘 / 하늘로 날아감. */
+export type AimState = 'level' | 'ground' | 'sky';
+
+type LevelBand = { levelUpDeg: number; levelDownDeg: number };
+
 /**
- * 차지 흔들림의 확대 보정(세계 흔들림 = swayOffset × swayAngleScale × 이 값).
- * 화면에서 보이는 흔들림이 화각이 좁아진다고 커지지 않도록 지금 확대의 회전 감도에 비례시키고,
- * 만충(확대 1)에서 1이 되게 맞춘다(그때는 sim resolveBearing과 같다). 세계 흔들림이 만충 크기를 넘지 않게
- * 1/ratio로 자른다(swayOffset이 이미 ratio를 곱하므로 ratio × 보정 ≤ 1).
+ * 수평 보정: 세로 조준이 아래 levelDownDeg ~ 위 levelUpDeg 띠 안이면 정확히 수평(0)으로 쏜다.
+ * 띠 밖(땅이나 하늘을 대놓고 겨눔)만 실제 높낮이로 나가 땅·하늘에서 끝난다. sim은 받은 높낮이를 그대로 쓴다.
  */
-export function swayZoomGain(ratio: number, cam: { fovYard: number; fovZoomed: number }): number {
-  if (!Number.isFinite(ratio) || ratio <= 0) return 0;
-  const r = Math.min(1, ratio);
-  const g = zoomSensitivity(chargeZoom(r), cam) / zoomSensitivity(1, cam);
-  return Math.min(g, 1 / r);
+export function firedPitch(aimPitch: number, cam: LevelBand): number {
+  if (!Number.isFinite(aimPitch)) return 0;
+  return aimState(aimPitch, cam) === 'level' ? 0 : aimPitch;
+}
+
+/** 세로 조준의 상태(조준점 표시용). firedPitch와 같은 띠. */
+export function aimState(aimPitch: number, cam: LevelBand): AimState {
+  if (!Number.isFinite(aimPitch)) return 'level';
+  if (aimPitch < -cam.levelDownDeg * DEG) return 'ground';
+  if (aimPitch > cam.levelUpDeg * DEG) return 'sky';
+  return 'level';
 }
 
 export type GameMode = 'yard' | 'run' | 'result' | 'tree';
@@ -101,11 +110,8 @@ export type GameMode = 'yard' | 'run' | 'result' | 'tree';
 export interface FireEdges { charging: boolean; firePressed: boolean; fireReleased: boolean; fireCancelled: boolean; }
 /** 차지 능력치(PartyStats의 일부). */
 export interface ChargeTuning { chargeTime: number; sway: number; }
-/** 마당에서 나가는 한 발: 흔들림이 반영된 방위·높낮이와 차지 비율. */
+/** 마당에서 나가는 한 발: 흔들림이 반영된 방위, 수평 보정을 거친 높낮이(흔들림 없음), 차지 비율. */
 export interface Shot { bearing: number; chargeRatio: number; pitch: number; }
-
-/** 높낮이 흔들림이 방위 흔들림과 따로 놀도록 위상을 띄운다(초). */
-const PITCH_SWAY_PHASE = 3.7;
 
 /**
  * 모드 전이(yard → run → result → yard, yard ↔ tree)와 마당의 차지·발사.
@@ -127,33 +133,27 @@ export class GameFlow {
     return this.holding ? ratioOf(this.elapsed, t.chargeTime) : 0;
   }
 
-  /** 화면이 보는 방위: 차지 중이면 조준에 흔들림(확대 보정 포함)을 더한다(그대로 발사 방위가 된다). */
+  /**
+   * 화면이 보는 방위: 차지 중이면 조준에 흔들림을 더한다(그대로 발사 방위가 된다).
+   * 흔들림 크기는 balance.swayAngleScale(이전 값의 40%)로, 어느 차지에서나 이전의 40%다.
+   */
   viewBearing(aim: number, t: ChargeTuning): number {
     if (!this.holding) return aim;
-    const r = this.chargeRatio(t);
-    const b = this.balance;
-    return normBearing(aim + swayOffset(this.elapsed + this.phase, r, t.sway) * b.swayAngleScale * swayZoomGain(r, b.camera));
-  }
-
-  /** 화면이 보는(그대로 발사되는) 높낮이: 차지 중이면 세로 조준에 작은 흔들림(방위 흔들림 × swayPitchScale)을 더한다. */
-  viewPitch(pitch: number, t: ChargeTuning): number {
-    if (!this.holding) return pitch;
-    const r = this.chargeRatio(t);
-    const b = this.balance;
-    return pitch + swayOffset(this.elapsed + this.phase + PITCH_SWAY_PHASE, r, t.sway) * b.swayAngleScale * b.swayPitchScale * swayZoomGain(r, b.camera);
+    return resolveBearing(aim, this.elapsed + this.phase, this.chargeRatio(t), t.sway, this.balance);
   }
 
   /**
    * 마당 한 프레임의 발사 입력. 떼기는 지금 차지로 발사(차지 전이면 최소 위력), 취소는 차지를 버린다.
    * 그다음 누르고 있는데 차지 중이 아니면 새 차지를 시작한다. 신호 없이 입력이 차지를 놓았으면 풀어 갇히지 않는다.
-   * active: 이번 프레임에 걷거나 돌았는지(자동 발사 대기를 다시 센다). pitch: 세로 조준(라디안, 위 +).
+   * active: 이번 프레임에 걷거나 돌았는지(자동 발사 대기를 다시 센다).
+   * pitch: 세로 조준(라디안, 위 +). 발사 높낮이는 firedPitch(수평 보정)이고 흔들림이 없어 떼는 순간과 상관없다.
    */
   yardFrame(s: FireEdges, dt: number, aim: number, t: ChargeTuning, autoFire: boolean, active: boolean, pitch = 0): Shot | null {
     if (this.mode !== 'yard') return null;
     if (this.holding) this.elapsed += dt;
     if (s.fireReleased) {
       if (!this.holding) this.startCharge();
-      const shot = { bearing: this.viewBearing(aim, t), chargeRatio: this.chargeRatio(t), pitch: this.viewPitch(pitch, t) };
+      const shot = { bearing: this.viewBearing(aim, t), chargeRatio: this.chargeRatio(t), pitch: firedPitch(pitch, this.balance.camera) };
       this.resetCharge();
       return shot;
     }
@@ -168,7 +168,7 @@ export class GameFlow {
     this.idle += dt;
     if (this.idle < AUTO_FIRE_DELAY) return null;
     this.idle = 0;
-    return { bearing: normBearing(aim), chargeRatio: 1, pitch };
+    return { bearing: normBearing(aim), chargeRatio: 1, pitch: firedPitch(pitch, this.balance.camera) };
   }
 
   resetCharge(): void {

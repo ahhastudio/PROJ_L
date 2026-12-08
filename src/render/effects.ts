@@ -64,7 +64,7 @@ export interface StandSpot { wx: number; wy: number; h: number; }
 /** 맞음·처치 이벤트의 monsterId를 몬스터와 그 배우의 세계 자리로. MonsterView가 구현한다(목록을 따로 들고 있지 않는다). */
 export interface MonsterLookup { monsterAt(id: number, out: StandSpot): Monster | undefined; }
 /** 기술 하나의 발사 좌표계. */
-interface Frame { ox: number; oy: number; bearing: number; }
+interface Frame { ox: number; oy: number; bearing: number; h0: number; slope: number; }
 
 /** 큰 수는 만·억으로 줄여 쓴다. */
 export function formatNumber(v: number): string {
@@ -281,9 +281,8 @@ export class Effects {
           this.popBudget--;
           this.ring(w.wx, w.wy, 0.12, e.radius * 0.5, e.radius * 2.2 * perTier(this.spectacle.destruction.ring, this.tier), 0.5, 0xffb040);
         }
-        // 높이 터진 폭발은 반지름만큼 아래까지의 소품만 부순다
-        const fp = projectiles.find((x) => x.id === e.projId);
-        const h = fp ? Math.max(0, projectileHeight(fp, e.d) - e.radius) : 0;
+        // 높이 터진 폭발은 반지름만큼 아래까지의 소품만 부순다(기술이 목록에서 빠졌어도 기억해 둔 탄도로)
+        const h = Math.max(0, projectileHeight(f, e.d) - e.radius);
         this.world?.breakProps(w.wx, w.wy, w.wx, w.wy, e.radius, this.onPropBreak, h, h);
         return;
       }
@@ -324,7 +323,15 @@ export class Effects {
     const seen = new Set<number>();
     for (const p of projectiles) {
       this.remember(p);
-      if (!p.alive) continue;
+      if (!p.alive) {
+        // 이번 프레임에 끝난 기술: 지난 자리에서 끝난 자리까지 마지막 구간의 소품도 부순다(모양은 아래에서 거둔다)
+        const dead = this.visuals.get(p.id);
+        if (dead && (p.d !== dead.lastD || p.x !== dead.lastX)) {
+          this.breakSegment(p, dead.lastD, dead.lastX);
+          dead.lastD = p.d; dead.lastX = p.x;
+        }
+        continue;
+      }
       seen.add(p.id);
       this.lastBearing = p.bearing;
       let v = this.visuals.get(p.id);
@@ -352,12 +359,7 @@ export class Effects {
       v.streak!.scale.set(1, 1, stretch);
       const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
       const h = projectileHeight(p, p.d);
-      if (this.world && (p.d !== v.lastD || p.x !== v.lastX)) {
-        // 지난 프레임 자리에서 지금 자리까지 기술 폭 안의 소품이 지나가는 대로 부서진다(높이 지나가면 그 아래는 남는다)
-        const a = toWorld(v.lastD, v.lastX, p.ox, p.oy, p.bearing);
-        const hw = p.cls === 'sword' ? this.swordHalfWidth : p.cls === 'archer' ? this.archerHalfWidth : this.mageHalfWidth;
-        this.world.breakProps(a.wx, a.wy, w.wx, w.wy, hw, this.onPropBreak, projectileHeight(p, v.lastD), h);
-      }
+      if (p.d !== v.lastD || p.x !== v.lastX) this.breakSegment(p, v.lastD, v.lastX);
       // 기술 모양은 실제 높이를 따라 오르내리고 높낮이만큼 기운다(수평 발사면 그대로)
       this.trailLift = h - p.h0;
       this.stage.place(v.group, w.wx, w.wy, Math.max(0, v.height + this.trailLift), p.bearing);
@@ -375,12 +377,21 @@ export class Effects {
     }
   }
 
+  /** 기술이 (lastD, lastX)에서 지금 자리까지 지나간 폭 안의 소품을 부순다(높이 지나가면 그 아래는 남는다). */
+  private breakSegment(p: Projectile, lastD: number, lastX: number): void {
+    if (!this.world) return;
+    const a = toWorld(lastD, lastX, p.ox, p.oy, p.bearing);
+    const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
+    const hw = p.cls === 'sword' ? this.swordHalfWidth : p.cls === 'archer' ? this.archerHalfWidth : this.mageHalfWidth;
+    this.world.breakProps(a.wx, a.wy, w.wx, w.wy, hw, this.onPropBreak, projectileHeight(p, lastD), projectileHeight(p, p.d));
+  }
+
   /** 기술의 발사 좌표계를 기억한다(가장 오래된 것부터 잊는다). */
   private remember(p: Projectile): void {
     const f = this.frames.get(p.id);
-    if (f && f.ox === p.ox && f.oy === p.oy && f.bearing === p.bearing) return;
+    if (f && f.ox === p.ox && f.oy === p.oy && f.bearing === p.bearing && f.h0 === p.h0 && f.slope === p.slope) return;
     this.frames.delete(p.id);
-    this.frames.set(p.id, { ox: p.ox, oy: p.oy, bearing: p.bearing });
+    this.frames.set(p.id, { ox: p.ox, oy: p.oy, bearing: p.bearing, h0: p.h0, slope: p.slope });
     if (this.frames.size > MAX_FRAMES) this.frames.delete(this.frames.keys().next().value!);
   }
 

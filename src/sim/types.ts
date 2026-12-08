@@ -7,17 +7,19 @@ export interface Balance {
   baseHp: number; baseGold: number; hpGrowthPerMeter: number; goldExponent: number;
   bestBonusPerMeter: number; cleanupSeconds: number; fireArrowRadius: number;
   cellSize: number; corridorHalf: number; swayAngleScale: number;
-  /** 차지 흔들림 중 높낮이 흔들림의 몫(방위 흔들림에 대한 배율) */
-  swayPitchScale: number;
-  /** 기술 탄도: 발사 높이(m), 이보다 높으면 하늘로 날아가 끝(m), 기술의 세로 반폭(m, 몬스터 키에 더해 닿음을 본다) */
-  shot: { launchHeight: number; ceiling: number; halfHeight: number };
+  /**
+   * 기술 탄도: 발사 높이(m), 이보다 높으면 하늘로 날아가 끝(m), 기술의 세로 반폭(m, 몬스터 키에 더해 닿음을 본다),
+   * 받아들이는 높낮이의 최대 크기(도)
+   */
+  shot: { launchHeight: number; ceiling: number; halfHeight: number; maxPitchDeg: number };
   packMin: number; packMax: number; packSpread: number; safeRadius: number;
   yardRadius: number; houseRadius: number;
   // 세로 화각(도): 마당 기본 / 차지 최대 확대, 회전(라디안/초: 방향키·가장자리), 걷기(m/s),
-  // 세로 조준(화면만): 위·아래 한계(도), 세로 감도(가로 1px당 회전에 대한 배율)
+  // 세로 조준(카메라이자 발사 높낮이): 위·아래 한계(도), 세로 감도(가로 1px당 회전에 대한 배율),
+  // 수평 보정 띠(도): 조준이 아래 levelDownDeg ~ 위 levelUpDeg 안이면 정확히 수평으로 나간다
   camera: {
     fovYard: number; fovZoomed: number; turnSpeed: number; walkSpeed: number;
-    pitchUpDeg: number; pitchDownDeg: number; pitchScale: number;
+    pitchUpDeg: number; pitchDownDeg: number; pitchScale: number; levelUpDeg: number; levelDownDeg: number;
   };
   fastForward: { normalWindow: number; targetSeconds: number; slowAfterSeconds: number; slowBoost: number };
   raid: { startMin: number; startMax: number; walkSpeed: number; spread: number;
@@ -49,7 +51,7 @@ export interface SpectacleTuning {
 }
 export interface ZoneDef { id: string; name: string; from: number; to: number; density: number; types: string[]; }
 export interface ZonesData { zones: ZoneDef[]; gatekeepers: number[]; barrierAt: number; demonLordAt: number; }
-/** height: 키(m). 기술은 그 높이가 0..height(+기술 세로 반폭) 안일 때만 닿는다. */
+/** height: 키(m). 기술은 그 높이가 0..height(+기술 세로 반폭) 안일 때만 닿는다. 길을 막는 것(blocksRoad: 결계 고리·마왕령 결계)은 높이와 상관없이 막는다. */
 export interface MonsterDef { name: string; hpMult: number; goldMult: number; radius: number; height: number; undead: boolean; blocksRoad: boolean; }
 export interface ClassesData {
   common: { chargeTime: number; sway: number; flightSpeed: number; goldMult: number };

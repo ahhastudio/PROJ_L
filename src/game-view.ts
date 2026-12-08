@@ -1,5 +1,5 @@
 // 게임 상태 → HudView(순수, 단위 테스트 대상). 습격·합동기 칸은 이후 태스크까지 숨겨 둔다.
-import type { GameMode } from './game-flow';
+import { aimState, type GameMode } from './game-flow';
 import type { ClassId, GameData, PartyStats, Progress } from './sim/types';
 import type { HudView } from './ui/hud';
 
@@ -15,6 +15,8 @@ export interface HudState {
   unlocked: ClassId[];
   /** 차지 비율 0..1(마당에서만 쓴다) */
   charge: number;
+  /** 세로 조준(라디안, 위 +; 조준점 상태용). 없으면 0 */
+  pitch?: number;
   /** 판 기록: 처치·골드·맨 앞 기술 거리·배속. 판·결과 밖이면 null */
   run: { kills: number; gold: number; lead: number; fastForward: number } | null;
 }
@@ -41,5 +43,6 @@ export function buildHudView(s: HudState, data: GameData): HudView {
     charge: s.mode === 'yard' ? s.charge : 0,
     union: { unlocked: false, gauge: 0 },
     fastForward: s.mode === 'run' && s.run ? s.run.fastForward : 1,
+    aim: aimState(s.pitch ?? 0, data.balance.camera),
   };
 }
