@@ -14,12 +14,16 @@ const HOUSE_FADE_RADIUS = 5.6;     // 시선이 집 중심에서 이 거리 안�
 const HOUSE_FADE_HEIGHT = 9;       // 카메라가 이보다 높으면 지붕 너머로 보인다
 const HOUSE_FADE_ALPHA = 0.28;
 const FADE_RATE = 8;
+// 집 몸체(지붕 처마 포함)의 반폭(m, sim 동·북). 카메라가 이 안에 들어가면(차지 숄더뷰가 집 쪽으로 물러날 때) 집을 숨긴다.
+const HOUSE_HALF_EAST = 4.7;
+const HOUSE_HALF_NORTH = 3.8;
 
 interface Fadable { mat: THREE.Material; outlines: THREE.Object3D[]; }
 
 export class Yard {
   private readonly fadables: Fadable[] = [];
   private alpha = 1;
+  private readonly house: THREE.Object3D;
 
   constructor(stage: Stage, data: GameData, models: Record<PropKind, PropModel>) {
     const R = data.balance.yardRadius;
@@ -35,6 +39,7 @@ export class Yard {
     stage.place(h, 0, 0, 0);
     h.rotation.y = Math.PI / 2;           // 모델의 문(+x)을 북(-z)으로
     stage.origin.add(h);
+    this.house = h;
     h.traverse((o) => {
       if (!(o instanceof THREE.Mesh) || o.name === 'outline') return;
       const outlines = o.children.filter((c) => c.name === 'outline');
@@ -77,9 +82,10 @@ export class Yard {
 
   /**
    * 카메라(sim 좌표 camX, camY, 높이 camH)와 초점(fx, fy) 사이를 집이 가리면 반투명하게.
-   * 카메라가 집 안에 들어가도 마찬가지(외곽선은 숨긴다).
+   * 카메라가 집 몸체 안에 들어가면 집을 아예 숨긴다(안에서 보이는 반투명 벽이 용사를 가리지 않게).
    */
   update(camX: number, camY: number, camH: number, fx: number, fy: number, dt: number): void {
+    this.house.visible = !(camH < HOUSE_FADE_HEIGHT && Math.abs(camX) < HOUSE_HALF_EAST && Math.abs(camY) < HOUSE_HALF_NORTH);
     const target = camH < HOUSE_FADE_HEIGHT && segmentNearOrigin(camX, camY, fx, fy) < HOUSE_FADE_RADIUS ? HOUSE_FADE_ALPHA : 1;
     this.alpha += (target - this.alpha) * (1 - Math.exp(-FADE_RATE * dt));
     if (Math.abs(this.alpha - target) < 0.005) this.alpha = target;

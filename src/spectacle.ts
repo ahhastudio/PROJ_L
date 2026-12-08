@@ -146,6 +146,72 @@ export class CutIn {
   }
 }
 
+// ── 발사 박자 ─────────────────────────────────────────────────────
+
+/** 공격 박자 길이(실제 초): 단계별, 단계 0도 0이 아니다. */
+export function beatSeconds(tier: number, t: SpectacleTuning): number {
+  return Math.max(0.05, finite(perTier(t.beat.seconds, tier)));
+}
+
+/** 파티 index번째(직업 순서)가 공격 동작을 시작하는 시각(박자 시작부터 실제 초). 네 명이 박자의 70% 안에 다 시작한다. */
+export function volleyDelay(index: number, beatLen: number, t: SpectacleTuning): number {
+  const gap = Math.min(Math.max(0, t.beat.stagger), (Math.max(0, beatLen) * 0.7) / 3);
+  return Math.max(0, Math.floor(index)) * gap;
+}
+
+export type BeatPhase = 'idle' | 'cut' | 'beat' | 'follow';
+
+/**
+ * 발사 박자: 컷인(있으면) → 공격 박자(마당 카메라가 용사들의 공격 동작을 붙잡는다) → 추적 카메라. 실제 시간으로 센다.
+ * 화면만 정한다: 판의 sim은 컷인이 끝난 프레임 다음부터(박자와 같은 프레임에) 평소대로 돈다. 박자는 sim 시간도 실제 시간도 늘리지 않는다.
+ */
+export class LaunchBeat {
+  phase: BeatPhase = 'idle';
+  /** 공격 박자가 시작된 뒤 흐른 실제 초 */
+  elapsed = 0;
+  private length = 0;
+  private fresh = false;
+
+  /** seconds: 박자 길이, cutting: 컷인으로 시작하는가. */
+  start(seconds: number, cutting: boolean): void {
+    this.length = Math.max(0, finite(seconds));
+    this.phase = cutting ? 'cut' : 'beat';
+    this.elapsed = 0;
+    this.fresh = !cutting;
+  }
+
+  /**
+   * 한 렌더 프레임(실제 dt). cutFrame: 이번 프레임을 컷인이 먹었는가(그 프레임은 sim도 멈춰 있다).
+   * 공격 박자가 이 프레임에 시작했으면 true.
+   */
+  update(dt: number, cutFrame: boolean): boolean {
+    const d = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    let started = false;
+    if (this.phase === 'cut') {
+      if (cutFrame) return false;
+      this.phase = 'beat';
+      this.elapsed = 0;
+      started = true;
+    } else if (this.phase === 'beat' && this.fresh) {
+      started = true;
+    }
+    this.fresh = false;
+    if (this.phase !== 'beat') return false;
+    this.elapsed += d;
+    if (this.elapsed >= this.length - 1e-9) this.phase = 'follow';
+    return started;
+  }
+
+  /** 마당 카메라가 용사들을 붙잡고 있는가(컷인 또는 공격 박자). */
+  get holdsYard(): boolean { return this.phase === 'cut' || this.phase === 'beat'; }
+
+  cancel(): void {
+    this.phase = 'idle';
+    this.elapsed = 0;
+    this.fresh = false;
+  }
+}
+
 /**
  * 큰 처치의 잠깐 멈춤(화면 시간 늘이기). 멈춘 동안 scale = slow.
  * 한 번은 maxSingle까지, 합은 토큰 통(budget, 초당 refillPerSecond 채움)으로 묶어 연쇄 처치가 판을 붙잡지 않게 한다.

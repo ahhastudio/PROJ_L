@@ -3,22 +3,17 @@
 // 눈과 시선은 초점에서의 상대 위치(화면 좌표)로 다룬다. 방위·줌은 각도·값으로 부드럽게 따라가고,
 // 모드가 바뀔 때만 이전 자리에서 새 자리로 잠깐 섞는다.
 import * as THREE from 'three';
+import { yardFrame, type FrameTuning, type Vec3, type YardFrameInput } from '../yard-frame';
 import { simToWorld, type Stage } from './scene';
 
 type Mode = 'yard' | 'follow' | 'raid' | 'static';
 
 /** aimHeight: 기술 발사 높이(m, balance.shot.launchHeight). 마당 조준선(화면 가운데)이 이 높이에서 나가는 탄도 위를 가리킨다. */
-export interface CameraTuning { fovYard: number; fovZoomed: number; aimHeight?: number; }
+export interface CameraTuning { fovYard: number; fovZoomed: number; aimHeight?: number; frame: FrameTuning; }
 
-// 마당 숄더뷰: zoom 0은 용사 오른쪽 어깨 뒤 위, zoom 1은 거의 조준선 위(용사 머리 높이)
-const YARD_RIGHT: [number, number] = [1.0, 0.3];
-const YARD_UP: [number, number] = [2.7, 1.75];
-const YARD_BACK: [number, number] = [4.6, 0.25];
+// 마당 숄더뷰 구도는 src/yard-frame.ts(용사 가슴이 화면 왼쪽 아래 자리에 머물고, 차지 확대는 달리 줌).
 const YARD_LOOK_NEAR = 40;          // zoom 0에서 조준선 위 이 거리를 본다
 const YARD_LOOK_FAR = 10000;        // zoom 1에서는 마왕성 거리
-// 세로 조준: 눈이 용사 머리 높이(피벗) 둘레를 돈다(올려다보면 눈이 내려가 용사가 화면 아래에 남는다)
-const YARD_PIVOT_UP = 1.5;
-const YARD_EYE_MIN = 0.45;          // 올려다볼 때 눈이 땅에 묻히지 않게
 const FOLLOW_BACK = 10;
 const FOLLOW_UP = 4;
 const FOLLOW_LOOK_AHEAD = 18;
@@ -94,12 +89,22 @@ export class CameraRig {
   private kickDecay = 2.5;
   private readonly v = new THREE.Vector3();
   private readonly w = new THREE.Vector3();
+  private readonly frame: FrameTuning;
+  private readonly frameIn: YardFrameInput = {
+    heroX: 0, heroZ: 0, bearing: 0, pitch: 0, tan: 1, tanYard: 1, aspect: 1, aimHeight: 1.2, lookDist: 40,
+  };
+  private readonly fe: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly fl: Vec3 = { x: 0, y: 0, z: 0 };
+  /** 모드를 바꿀 때 이전 자리를 잡아 둔 초점(섞는 동안 이전 자리는 세계에 그대로 머문다) */
+  private fromFocusX = 0;
+  private fromFocusY = 0;
 
   constructor(stage: Stage, tuning: CameraTuning) {
     this.stage = stage;
     this.tanYard = Math.tan((tuning.fovYard * DEG) / 2);
     this.tanZoomed = Math.tan((tuning.fovZoomed * DEG) / 2);
     this.aimHeight = tuning.aimHeight ?? 1.2;
+    this.frame = tuning.frame;
     this.followH = this.aimHeight;
     this.setYard(0, 0, 0, 0);
     this.snap();
@@ -188,6 +193,8 @@ export class CameraRig {
     this.mode = mode;
     this.fromEye.copy(this.eye);
     this.fromLook.copy(this.look);
+    this.fromFocusX = this.focusX;
+    this.fromFocusY = this.focusY;
     this.fromFov = this.fov;
     this.blend = 0;
   }
@@ -214,20 +221,21 @@ export class CameraRig {
     let fov = this.fovFor(0);
     if (this.mode === 'yard') {
       const z = this.zoom;
-      const s = 1 - (1 - z) * (1 - z);               // 어깨 오프셋은 줌 앞쪽에서 빨리 줄어든다
-      const right = lerp(YARD_RIGHT[0], YARD_RIGHT[1], s);
-      const back0 = lerp(YARD_BACK[0], YARD_BACK[1], s);
-      const up0 = lerp(YARD_UP[0], YARD_UP[1], s);
-      const dist = YARD_LOOK_NEAR * Math.pow(YARD_LOOK_FAR / YARD_LOOK_NEAR, z);
-      // 세로 조준: 눈을 피벗(용사 머리) 둘레로 -pitch만큼 돌리고 시선도 pitch만큼 든다
-      const arm = Math.hypot(back0, up0 - YARD_PIVOT_UP);
-      const elev = Math.atan2(up0 - YARD_PIVOT_UP, back0) - this.pitch;
-      const back = arm * Math.cos(elev);
-      const up = Math.max(YARD_EYE_MIN, YARD_PIVOT_UP + arm * Math.sin(elev));
-      // 조준선: 용사 자리 발사 높이에서 pitch로 나가는 탄도 위, dist 앞의 점을 본다(화면 가운데 = 기술이 가는 곳)
-      simToWorld(tx - fx * back + rx * right, ty - fy * back + ry * right, eye, up);
-      simToWorld(tx + fx * dist, ty + fy * dist, look, this.aimHeight + Math.tan(this.pitch) * dist);
       fov = this.fovFor(z) * this.fovScale;
+      const fin = this.frameIn;
+      fin.heroX = tx;
+      fin.heroZ = -ty;
+      fin.bearing = b;
+      fin.pitch = this.pitch;
+      fin.tan = Math.tan((fov * DEG) / 2);
+      fin.tanYard = this.tanYard;
+      fin.aspect = this.stage.camera.aspect;
+      fin.aimHeight = this.aimHeight;
+      // 조준선: 용사 자리 발사 높이에서 pitch로 나가는 탄도 위, dist 앞의 점을 본다(화면 가운데 = 기술이 가는 곳)
+      fin.lookDist = YARD_LOOK_NEAR * Math.pow(YARD_LOOK_FAR / YARD_LOOK_NEAR, z);
+      yardFrame(fin, this.frame, this.fe, this.fl);
+      eye.set(this.fe.x, this.fe.y, this.fe.z);
+      look.set(this.fl.x, this.fl.y, this.fl.z);
     } else if (this.mode === 'raid') {
       simToWorld(tx - fx * RAID_BACK, ty - fy * RAID_BACK, eye, RAID_UP);
       simToWorld(tx + fx * RAID_LOOK_AHEAD, ty + fy * RAID_LOOK_AHEAD, look, 0);
@@ -243,8 +251,10 @@ export class CameraRig {
     }
     if (this.blend < 1) {
       const t = this.blend * this.blend * (3 - 2 * this.blend);
-      this.eye.lerpVectors(this.fromEye, eye, t);
-      this.look.lerpVectors(this.fromLook, look, t);
+      // 이전 자리는 잡을 때의 초점 기준이므로 지금 초점 기준으로 옮겨 섞는다(초점이 기술을 따라 달려가도 이전 자리는 제자리)
+      const ox = this.fromFocusX - this.focusX, oz = -(this.fromFocusY - this.focusY);
+      this.eye.set(this.fromEye.x + ox, this.fromEye.y, this.fromEye.z + oz).lerp(eye, t);
+      this.look.set(this.fromLook.x + ox, this.fromLook.y, this.fromLook.z + oz).lerp(look, t);
       this.fov = lerp(this.fromFov, fov, t);
     } else {
       this.eye.copy(eye);

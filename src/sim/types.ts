@@ -20,6 +20,11 @@ export interface Balance {
   camera: {
     fovYard: number; fovZoomed: number; turnSpeed: number; walkSpeed: number;
     pitchUpDeg: number; pitchDownDeg: number; pitchScale: number; levelUpDeg: number; levelDownDeg: number;
+    /** 화면만: 마당 숄더뷰 구도(용사 가슴의 화면 자리 NDC, 깊이, 차지 확대 때 물러나는 정도). src/yard-frame.ts가 읽는다. */
+    frame: {
+      anchorX: number; anchorY: number; chestHeight: number; depth: number; dolly: number; minDepth: number; minEyeHeight: number;
+      pitchSink: number; phone: { minAspect: number; anchorX: number; anchorY: number };
+    };
   };
   fastForward: { normalWindow: number; targetSeconds: number; minScale: number; slowAfterSeconds: number; slowBoost: number };
   raid: { startMin: number; startMax: number; walkSpeed: number; spread: number;
@@ -50,6 +55,9 @@ export interface SpectacleTuning {
     refillPerSecond: number; runBudget: number; slow: number;
   };
   chain: { windowSeconds: number; full: number };
+  /** 발사 박자(실제 초): 발사(컷인이 있으면 그 뒤)부터 추적 카메라가 떠나기까지 마당 카메라가 용사들을 붙잡는 시간(단계별),
+   *  그리고 파티가 차례로 공격 동작을 하는 간격 */
+  beat: { seconds: number[]; stagger: number };
   /** 속도감은 speedBase(기본 비행 속도)에서 speedHigh(빨리 감기)까지 로그로 세진다 */
   flight: { speedBase: number; speedHigh: number; lines: number[]; fovWide: number[]; fovKick: number[]; kickDecay: number; shake: number };
   /** 모두 단계별(단계 0은 기본 파편·숫자만: scale 1, 나머지 0. groundShake는 원래 있던 땅 박힘 흔들림) */

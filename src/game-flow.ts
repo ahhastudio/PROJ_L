@@ -123,6 +123,8 @@ export class GameFlow {
   private elapsed = 0;
   private phase = 0;
   private idle = 0;
+  /** 디버그·스크린샷: 차지 경과를 이 값(초)에 붙잡는다(null이면 평소대로 흐른다) */
+  private pinned: number | null = null;
 
   constructor(private readonly balance: Balance, private readonly rng: Rng) {}
 
@@ -150,7 +152,7 @@ export class GameFlow {
    */
   yardFrame(s: FireEdges, dt: number, aim: number, t: ChargeTuning, autoFire: boolean, active: boolean, pitch = 0): Shot | null {
     if (this.mode !== 'yard') return null;
-    if (this.holding) this.elapsed += dt;
+    if (this.holding) this.elapsed = this.pinned ?? this.elapsed + dt;
     if (s.fireReleased) {
       if (!this.holding) this.startCharge();
       const shot = { bearing: this.viewBearing(aim, t), chargeRatio: this.chargeRatio(t), pitch: firedPitch(pitch, this.balance.camera) };
@@ -169,6 +171,11 @@ export class GameFlow {
     if (this.idle < AUTO_FIRE_DELAY) return null;
     this.idle = 0;
     return { bearing: normBearing(aim), chargeRatio: 1, pitch: firedPitch(pitch, this.balance.camera) };
+  }
+
+  /** 디버그·스크린샷: 차지 중 경과를 seconds에 붙잡는다(null이면 풀기). 입력 처리는 그대로다. */
+  pinCharge(seconds: number | null): void {
+    this.pinned = seconds === null || !Number.isFinite(seconds) ? null : Math.max(0, seconds);
   }
 
   resetCharge(): void {

@@ -79,6 +79,8 @@ export interface Rig {
   weapon: THREE.Object3D | null;   // 빗자루질 때 숨긴다
   broom: THREE.Object3D | null;
   extra: ((t: number, rig: Rig) => void) | null;   // 망토·꼬리 같은 부가 움직임
+  /** 차지에 따라 바뀌는 소품(시위 당김·구슬·후광): pull 0..1(쏘면 바로 0), t 초 */
+  charge: ((pull: number, t: number) => void) | null;
 }
 
 export interface HumanoidSpec {
@@ -94,7 +96,7 @@ export function newRig(style: Style): Rig {
   const hips = group(pose);
   return {
     root, pose, hips, head: null, armL: null, armR: null, handL: null, handR: null, legs: [],
-    hipsY: 0, height: 1, style, weapon: null, broom: null, extra: null,
+    hipsY: 0, height: 1, style, weapon: null, broom: null, extra: null, charge: null,
   };
 }
 
@@ -189,12 +191,34 @@ function buildArcher(): Rig {
   quiver.rotation.z = -0.35;
   add(quiver, cyl(0.08, 0.07, 0.5, 8), 0x8a5a2c, {}, 0.02);
   for (const dx of [-0.03, 0.03]) add(quiver, box(0.04, 0.08, 0.04), 0xf2f2f2, { x: dx, y: 0.29 }, 0);
-  // 왼손의 활(세로 반원)
+  // 왼손의 활: 팔을 앞으로 뻗으면 활이 서고(y 위) 등이 앞(+z)으로 휜다. 시위는 두 가닥이라 차지만큼 뒤(-z)로 당겨진다.
   const bow = group(rig.handL!, 0, 0, 0.04);
-  bow.rotation.x = Math.PI / 2;                    // 팔을 앞으로 뻗으면 활이 선다
-  add(bow, shared('bowArc', () => new THREE.TorusGeometry(0.5, 0.03, 5, 14, Math.PI)), 0x9a5a20, { rz: -Math.PI / 2, y: 0, sx: 0.55 }, 0.02);
-  add(bow, cyl(0.006, 0.006, 1.0, 3), 0xf8f0d8, { x: 0.0 }, 0);
-  tip(bow, 0.28, 0, 0);
+  bow.rotation.x = Math.PI / 2;
+  const BOW_HALF = 0.68;
+  add(bow, shared('bowArc2', () => new THREE.TorusGeometry(BOW_HALF, 0.035, 5, 16, Math.PI)), 0x9a5a20,
+    { ry: -Math.PI / 2, rz: -Math.PI / 2, sy: 0.4 }, 0.02);
+  const strings: THREE.Group[] = [];
+  for (const end of [1, -1]) {
+    const sg = group(bow, 0, end * BOW_HALF, 0);
+    add(sg, cyl(0.007, 0.007, 1, 3), 0xf8f0d8, { y: -end * 0.5 }, 0);
+    strings.push(sg);
+  }
+  // 걸어 둔 화살(차지 중에만): 시위 가운데에서 앞으로
+  const arrow = group(bow, 0, 0, 0);
+  add(arrow, cyl(0.012, 0.012, 0.8, 4), 0xc89a5a, { z: 0.4, rx: Math.PI / 2 }, 0.012);
+  add(arrow, cone(0.035, 0.1, 4), 0xe8f0ff, { z: 0.82, rx: Math.PI / 2 }, 0.012);
+  add(arrow, box(0.07, 0.005, 0.1), 0xf2f2f2, { z: 0.06 }, 0);
+  arrow.visible = false;
+  tip(bow, 0, 0, 0.3);
+  rig.charge = (pull) => {
+    const p = pull * 0.5;                     // 시위를 당긴 거리(m)
+    const len = Math.hypot(BOW_HALF, p);
+    const ang = Math.atan2(p, BOW_HALF);
+    strings[0].rotation.x = ang; strings[0].scale.y = len;
+    strings[1].rotation.x = -ang; strings[1].scale.y = len;
+    arrow.visible = pull > 0.03;
+    arrow.position.z = -p;
+  };
   rig.weapon = bow;
   broom(rig);
   return rig;
@@ -217,9 +241,11 @@ function buildMage(): Rig {
   const staff = group(rig.handR!, 0, 0, 0.05);
   add(staff, cyl(0.035, 0.04, 1.6, 6), 0x7a4a24, { y: 0.35 }, 0.02);
   add(staff, cone(0.12, 0.2, 5), 0x7a4a24, { y: 1.17, rx: Math.PI }, 0.02);
-  add(staff, ball(0.11, 10), 0xff8a3a, { y: 1.28 }, 0.02, true);
+  const orb = add(staff, ball(0.11, 10), 0xff8a3a, { y: 1.28 }, 0.02, true);
   tip(staff, 0, 1.28, 0);
   rig.weapon = staff;
+  // 구슬이 차지만큼 부풀고 맥동한다
+  rig.charge = (pull, t) => { orb.scale.setScalar(1 + pull * 1.5 + (pull > 0 ? Math.sin(t * 14) * 0.12 * pull : 0)); };
   broom(rig);
   return rig;
 }
@@ -230,7 +256,7 @@ function buildPriest(): Rig {
   const r = HERO_BODY.headR;
   hair(head, r, 0xf2c84a);
   eyes(head, r, 0x1a1418);
-  add(head, shared('halo', () => new THREE.TorusGeometry(0.2, 0.025, 5, 16)), 0xffe27a, { y: r * 2.35, rx: Math.PI / 2 }, 0, true);
+  const halo = add(head, shared('halo', () => new THREE.TorusGeometry(0.2, 0.025, 5, 16)), 0xffe27a, { y: r * 2.35, rx: Math.PI / 2 }, 0, true);
   // 긴 로브 + 금빛 테
   add(rig.hips, cone(0.46, 0.75, 12), 0xf4f0e6, { y: -0.2, rx: Math.PI }, 0.03);
   add(rig.hips, cyl(0.46, 0.46, 0.05, 12), 0xe0b030, { y: -0.56 }, 0);
@@ -240,9 +266,15 @@ function buildPriest(): Rig {
   const sceptre = group(rig.handR!, 0, 0, 0.05);
   add(sceptre, cyl(0.03, 0.03, 0.85, 6), 0xe0b030, { y: 0.2 }, 0.02);
   add(sceptre, shared('ring', () => new THREE.TorusGeometry(0.11, 0.025, 5, 12)), 0xe0b030, { y: 0.72 }, 0.02);
-  add(sceptre, ball(0.06, 8), 0xfff2a0, { y: 0.72 }, 0, true);
+  const relic = add(sceptre, ball(0.06, 8), 0xfff2a0, { y: 0.72 }, 0, true);
   tip(sceptre, 0, 0.72, 0);
   rig.weapon = sceptre;
+  // 후광과 홀의 빛이 차지만큼 커진다
+  rig.charge = (pull, t) => {
+    halo.scale.setScalar(1 + pull * 0.9);
+    halo.rotation.z = t * pull * 3;
+    relic.scale.setScalar(1 + pull * 2.2);
+  };
   broom(rig);
   return rig;
 }

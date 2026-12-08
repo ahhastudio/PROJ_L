@@ -16,16 +16,23 @@ class Pose {
   hipsY = 0; hipsX = 0; hipsYaw = 0; hipsZ = 0; headX = 0;
   aLx = 0; aLy = 0; aLz = 0; aRx = 0; aRy = 0; aRz = 0;
   leg = 0; legBias = 0;
+  /** 무기를 손에서 더 돌리는 각(라디안, x축): 팔을 들어도 칼날·지팡이가 원하는 쪽을 보게 */
+  wpn = 0;
   reset(): void {
     this.hipsY = this.hipsX = this.hipsYaw = this.hipsZ = this.headX = 0;
     this.aLx = this.aLy = this.aLz = this.aRx = this.aRy = this.aRz = 0;
-    this.leg = this.legBias = 0;
+    this.leg = this.legBias = this.wpn = 0;
   }
 }
 
-const POSE_KEYS = ['hipsY', 'hipsX', 'hipsYaw', 'hipsZ', 'headX', 'aLx', 'aLy', 'aLz', 'aRx', 'aRy', 'aRz', 'leg', 'legBias'] as const;
+const POSE_KEYS = ['hipsY', 'hipsX', 'hipsYaw', 'hipsZ', 'headX', 'aLx', 'aLy', 'aLz', 'aRx', 'aRy', 'aRz', 'leg', 'legBias', 'wpn'] as const;
 
-class PrimitiveActor implements Actor {
+/** 차지 비율을 받는 배우(도형 배우). Party가 차지 자세의 세기로 쓴다. */
+export interface ChargeableActor extends Actor { setCharge(ratio: number): void; }
+
+const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
+
+class PrimitiveActor implements ChargeableActor {
   readonly object: THREE.Object3D;
   private readonly rig: Rig;
   private loopAnim: Anim = 'idle';
@@ -35,10 +42,19 @@ class PrimitiveActor implements Actor {
   private t = Math.random() * 10;      // 배우마다 다른 박자
   private readonly target = new Pose();
   private readonly cur = new Pose();
+  /** 차지 자세의 세기(0..1, Party가 정한다)와 소품에 쓰는 부드러운 당김 */
+  private chargeLevel = 0;
+  private pull = 0;
+  private readonly weaponBaseX: number;
 
   constructor(rig: Rig) {
     this.rig = rig;
     this.object = rig.root;
+    this.weaponBaseX = rig.weapon?.rotation.x ?? 0;
+  }
+
+  setCharge(ratio: number): void {
+    this.chargeLevel = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0;
   }
 
   play(anim: Anim, loop?: boolean): void {
@@ -90,6 +106,21 @@ class PrimitiveActor implements Actor {
     if (rig.head && rig.style === 'beast') rig.head.rotation.x = c.headX - c.hipsX * 0.5;
     if (rig.armL) rig.armL.rotation.set(c.aLx, c.aLy, c.aLz);
     if (rig.armR) rig.armR.rotation.set(c.aRx, c.aRy, c.aRz);
+    if (rig.weapon && rig.style !== 'beast' && rig.style !== 'swing') rig.weapon.rotation.x = this.weaponBaseX + c.wpn;
+    // 차지 떨림: 관절 보간 뒤에 더해 무뎌지지 않게(차지가 오를수록 세게)
+    const charging = this.loopAnim === 'charge' && !this.shot;
+    if (charging) {
+      const r = this.chargeLevel;
+      const amp = (0.006 + 0.03 * r * r) * Math.min(1, this.loopT * 2);
+      rig.hips.rotation.z += Math.sin(this.t * 37) * amp;
+      rig.hips.rotation.x += Math.sin(this.t * 29 + 1) * amp * 0.5;
+      if (rig.armR) rig.armR.rotation.x += Math.sin(this.t * 53) * amp * 1.4;
+      if (rig.armL) rig.armL.rotation.x += Math.sin(this.t * 47 + 2) * amp;
+    }
+    // 소품의 당김: 차지 중엔 세기를 따라 천천히, 쏘면 바로 놓는다
+    const want = charging ? this.chargeLevel : 0;
+    this.pull += (want - this.pull) * (1 - Math.exp(-(want > this.pull ? 10 : 40) * dt));
+    rig.charge?.(this.pull, this.t);
     for (const leg of rig.legs) {
       const v = leg.phase === 0 ? c.leg + c.legBias : -c.leg - c.legBias * 0.4;
       if (leg.axis === 'x') leg.g.rotation.x = v;
@@ -121,8 +152,7 @@ class PrimitiveActor implements Actor {
         break;
       }
       case 'charge':
-        this.chargePose(p);
-        p.hipsZ += Math.sin(t * 37) * 0.012 * Math.min(1, this.loopT);   // 힘이 차오르며 떨림
+        this.chargePose(p, this.chargeLevel);
         break;
       case 'sweep': {
         const s = Math.sin(t * 5);
@@ -139,30 +169,38 @@ class PrimitiveActor implements Actor {
     }
   }
 
-  private chargePose(p: Pose): void {
+  /**
+   * 차지 자세: 직업마다 차지 0(준비)에서 1(만충)로 커진다. 숄더뷰는 등 뒤 오른쪽에서 보므로 실루엣(들어 올린 칼,
+   * 뒤로 당긴 팔, 높이 든 지팡이, 하늘로 든 두 팔)으로 읽히게 크게 잡는다.
+   */
+  private chargePose(p: Pose, r: number): void {
+    const k = r * (2 - r);                   // 앞쪽에서 빨리 자세를 잡는다
     switch (this.rig.style) {
-      case 'slash':      // 발도 자세: 몸을 낮추고 왼허리의 칼을 잡는 듯 팔을 몸 앞으로 감는다
-        p.hipsY = -0.07; p.hipsX = 0.32; p.hipsYaw = 0.55;
-        p.aRx = -0.7; p.aRz = 1.0; p.aRy = 0.3;
-        p.aLx = -0.4; p.aLz = 0.5;
-        p.leg = 0.35; p.legBias = 0.1; p.headX = -0.3;
+      case 'slash':      // 검을 오른 어깨 위로 높이 치켜들고(칼날은 위·뒤로) 몸을 비틀어 낮춘다
+        p.hipsY = mix(-0.02, -0.08, k); p.hipsX = mix(0.1, 0.22, k); p.hipsYaw = mix(-0.15, -0.55, k);
+        p.aRx = mix(-1.0, -2.95, k); p.aRz = mix(0.1, -0.35, k); p.aRy = 0;
+        p.aLx = mix(-0.7, -0.9, k); p.aLz = mix(0.3, 0.55, k);
+        p.wpn = -2.4;
+        p.leg = mix(0.25, 0.45, k); p.legBias = 0.12; p.headX = -0.1;
         break;
-      case 'bow':        // 활을 앞으로 뻗고 시위를 당긴다
-        p.hipsYaw = 0.35;
-        p.aLx = -1.55; p.aLz = -0.25;
-        p.aRx = -1.45; p.aRz = 0.6; p.aRy = -0.4;
-        p.leg = 0.2;
+      case 'bow':        // 활을 앞으로 뻗고, 시위 쪽 팔을 수평으로 점점 뒤로 당긴다
+        p.hipsYaw = mix(0.3, 0.9, k); p.hipsX = -0.05;
+        p.aLx = mix(-1.6, -1.72, k); p.aLz = mix(-0.25, -0.35, k);
+        p.aRx = -1.62; p.aRz = mix(0.15, -2.5, k); p.aRy = 0;
+        p.leg = 0.3; p.headX = -0.05;
         break;
-      case 'staff':      // 지팡이를 높이 든다
-        p.hipsX = -0.15;
-        p.aRx = -2.5; p.aRz = -0.15;
-        p.aLx = -1.0; p.aLz = 0.35;
-        p.headX = -0.2; p.leg = 0.15;
+      case 'staff':      // 지팡이를 앞에서 머리 위로 높이 들어 올린다(지팡이는 곧게 선 채), 다른 손은 앞으로
+        p.hipsX = mix(0, -0.18, k);
+        p.aRx = mix(-1.1, -2.75, k); p.aRz = mix(0, -0.25, k);
+        p.wpn = mix(1.1, 2.6, k);
+        p.aLx = mix(-0.9, -1.5, k); p.aLz = mix(0.2, 0.55, k);
+        p.headX = mix(0, -0.3, k); p.leg = mix(0.15, 0.3, k);
         break;
-      case 'pray':       // 홀을 들고 두 팔을 하늘로
-        p.aRx = -2.7; p.aRz = 0.2;
-        p.aLx = -2.6; p.aLz = -0.2;
-        p.headX = -0.35;
+      case 'pray':       // 가슴 앞에 모은 두 손을 하늘로 활짝 들어 올린다(홀도 높이)
+        p.aRx = mix(-1.25, -2.95, k); p.aRz = mix(0.55, -0.45, k);
+        p.aLx = mix(-1.25, -2.95, k); p.aLz = mix(-0.55, 0.45, k);
+        p.wpn = mix(1.25, 2.95, k);
+        p.headX = mix(0.1, -0.45, k); p.hipsX = mix(0.05, -0.12, k);
         break;
       default:
         p.aRx = -2.4; p.hipsX = -0.12;
@@ -170,31 +208,34 @@ class PrimitiveActor implements Actor {
     }
   }
 
-  /** k: 0..1. 앞 15%는 모은 자세, 15~65%는 단숨에 휘두른 자세, 나머지는 서서히 돌아온다. */
+  /** k: 0..1. 앞 15%는 만충 자세(크게 모은 자세), 15~65%는 단숨에 휘두른 자세, 나머지는 서서히 돌아온다. */
   private attackPose(k: number, p: Pose): void {
-    if (k < 0.15) { this.chargePose(p); return; }
+    if (k < 0.15) { this.chargePose(p, 1); return; }
     if (k > 0.65) return;    // 반복 동작 자세로 돌아간다
     switch (this.rig.style) {
-      case 'slash':      // 발도: 오른쪽으로 크게 가로베기, 앞으로 디디며
-        p.hipsY = -0.05; p.hipsX = 0.2; p.hipsYaw = -0.75;
-        p.aRx = -1.5; p.aRz = -1.35; p.aRy = 0;
-        p.aLx = -0.3; p.aLz = 0.6;
-        p.leg = 0.55; p.legBias = 0.15;
+      case 'slash':      // 발도: 치켜든 칼을 앞 왼쪽 아래로 크게 내리베며 앞발을 디딘다
+        p.hipsY = -0.1; p.hipsX = 0.35; p.hipsYaw = 0.65;
+        p.aRx = -0.75; p.aRz = 0.55; p.aRy = 0;
+        p.aLx = -0.2; p.aLz = 0.7;
+        p.wpn = -2.4;
+        p.leg = 0.6; p.legBias = 0.2; p.headX = 0.1;
         break;
-      case 'bow':        // 놓아 준 손이 뒤로 튄다
-        p.hipsYaw = 0.35; p.hipsX = -0.08;
-        p.aLx = -1.6; p.aLz = -0.25;
-        p.aRx = -1.1; p.aRz = -0.9;
-        p.leg = 0.2;
+      case 'bow':        // 놓아 준 손이 뒤로 튀어 벌어지고 몸이 살짝 젖혀진다
+        p.hipsYaw = 0.95; p.hipsX = -0.12;
+        p.aLx = -1.75; p.aLz = -0.35;
+        p.aRx = -1.3; p.aRz = -2.9;
+        p.leg = 0.25;
         break;
-      case 'staff':      // 지팡이를 앞으로 내지른다
-        p.hipsX = 0.28;
-        p.aRx = -1.55; p.aLx = -0.4; p.aLz = 0.5;
-        p.leg = 0.45;
+      case 'staff':      // 지팡이를 앞으로 내리꽂듯 내지른다
+        p.hipsX = 0.32; p.hipsY = -0.04;
+        p.aRx = -1.45; p.aRz = -0.1; p.wpn = 2.4;
+        p.aLx = -1.6; p.aLz = 0.35;
+        p.leg = 0.5;
         break;
-      case 'pray':       // 두 팔을 활짝
-        p.aRx = -2.9; p.aRz = -0.7; p.aLx = -2.9; p.aLz = 0.7;
-        p.headX = -0.45;
+      case 'pray':       // 든 두 팔을 앞으로 활짝 펼쳐 내민다
+        p.aRx = -1.9; p.aRz = -0.95; p.aLx = -1.9; p.aLz = 0.95;
+        p.wpn = 1.9; p.hipsX = 0.18;
+        p.headX = 0.05;
         break;
       case 'beast':
         p.hipsX = 0.3; p.headX = 0.3; p.leg = 0.5;
