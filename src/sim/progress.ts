@@ -13,12 +13,17 @@ export function nodeCost(def: NodeDef, level: number): number {
   return Math.floor(def.baseCost * def.costGrowth ** level);
 }
 
+/** 선행 조건: requires가 비었거나, 그중 하나라도 레벨 1 이상(OR). */
+export function requirementsMet(p: Progress, def: NodeDef): boolean {
+  return def.requires.length === 0 || def.requires.some((r) => (p.levels[r] ?? 0) >= 1);
+}
+
 export function canBuy(p: Progress, nodeId: string, data: GameData): boolean {
   const def = data.nodes.find((n) => n.id === nodeId);
   if (!def) return false;
   const level = p.levels[nodeId] ?? 0;
   if (level >= def.maxLevel) return false;
-  if (def.requires.length > 0 && !def.requires.some((r) => (p.levels[r] ?? 0) >= 1)) return false;
+  if (!requirementsMet(p, def)) return false;
   return p.gold >= nodeCost(def, level);
 }
 
