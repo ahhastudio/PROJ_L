@@ -109,4 +109,37 @@ describe('sword wave and arrow', () => {
     expect(fire('sword', [m()], s, 1, 1, 100).out.some((e) => e.type === 'hit')).toBe(true);
     expect(fire('sword', [m()], s, 1, 0, 100).out.some((e) => e.type === 'hit')).toBe(false);
   });
+  it('processes unsorted monsters in ascending d', () => {
+    const far = mk(40, 10);
+    const near = mk(20, 10);
+    const s = mkStats({ sword: { power: 10, halfWidth: 2.5 } });
+    const { out } = fire('sword', [far, near], s);
+    expect(near.alive).toBe(false);
+    expect(far.alive).toBe(true);
+    expect(out.find((e) => e.type === 'kill')).toMatchObject({ monsterId: near.id });
+  });
+  it('does not hit a monster exactly at d0 - slack', () => {
+    const m = mk(99, 10);
+    expect(fire('sword', [m], mkStats(), 1, 1, 100).out.some((e) => e.type === 'hit')).toBe(false);
+  });
+  it('lane converges with distance when aiming wide', () => {
+    const s = mkStats({ sword: { power: 30, halfWidth: 0.5 } });
+    const run = (m: Monster) => {
+      const p = createProjectile(1, 'sword', { aimX: 1, chargeRatio: 1 }, s, b, 0);
+      const out: SimEvent[] = [];
+      stepProjectile(p, [m], s, b, 1, 0, out);
+      return out.some((e) => e.type === 'hit');
+    };
+    expect(run(mk(20, 10, { x: 3 }))).toBe(true);
+    expect(run(mk(20, 10, { x: 0 }))).toBe(false);
+  });
+  it('a projectile with no power ends immediately', () => {
+    const s = mkStats();
+    const p = createProjectile(1, 'sword', { aimX: 0, chargeRatio: 1 }, s, b, 0);
+    p.power = 0;
+    const out: SimEvent[] = [];
+    stepProjectile(p, [mk(20, 10)], s, b, 1, 0, out);
+    expect(p.alive).toBe(false);
+    expect(out).toEqual([{ type: 'projEnd', projId: 1, d: 0, x: 0 }]);
+  });
 });

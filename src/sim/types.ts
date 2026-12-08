@@ -5,7 +5,7 @@ export interface Balance {
   roadLength: number; roadHalf: number; laneConverge: number;
   minChargeMult: number; launchGap: number; simHz: number; maxRunSimSeconds: number;
   baseHp: number; baseGold: number; hpGrowthPerMeter: number; goldExponent: number;
-  bestBonusPerMeter: number; cleanupSeconds: number;
+  bestBonusPerMeter: number; cleanupSeconds: number; fireArrowRadius: number;
   fastForward: { normalWindow: number; targetSeconds: number };
   raid: { startMin: number; startMax: number; walkSpeed: number; failLine: number;
           rewardMult: number; countBase: number; countPerRaid: number; hpFactor: number };
