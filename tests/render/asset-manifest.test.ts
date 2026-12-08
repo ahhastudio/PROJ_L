@@ -23,7 +23,7 @@ describe('asset-manifest.json', () => {
     for (const [kind, e] of entries) {
       const file = join(ASSETS, e.url);
       expect(existsSync(file), `${kind}: ${e.url}`).toBe(true);
-      const names = clipNames(file);
+      const names = clipNames(e.animUrl ? join(ASSETS, e.animUrl) : file);
       for (const [anim, clip] of Object.entries(e.clips)) {
         expect(ANIMS, `${kind}.${anim}`).toContain(anim);
         expect(names, `${kind}.${anim}`).toContain(clip);
@@ -40,6 +40,7 @@ describe('asset-manifest.json', () => {
     for (const [kind, e] of entries) {
       expect(BUILDERS[kind], kind).toBeTypeOf('function');
       expect(license).toContain(`\`${e.url}\``);
+      if (e.animUrl) expect(license).toContain(`\`${e.animUrl}\``);
     }
   });
 });

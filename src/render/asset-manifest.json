@@ -1,4 +1,263 @@
 {
+  "sword": {
+    "url": "sword.glb",
+    "animUrl": "hero-anims.glb",
+    "scale": 0.9,
+    "yaw": 0,
+    "color": "#ff3a2e",
+    "tint": {
+      "Outfit_": "#ff3a2e",
+      "Skin_MI_Hair": "#6a3a1e"
+    },
+    "clips": {
+      "idle": "Idle_Loop",
+      "walk": "Walk_Loop",
+      "hit": "Hit_Chest",
+      "death": "Death01",
+      "sweep": "Push_Loop",
+      "charge": "Sword_Idle",
+      "attack": "Sword_Attack"
+    },
+    "sockets": {
+      "face": {
+        "bone": "Head",
+        "offset": [
+          0,
+          0.075,
+          0.08
+        ]
+      }
+    },
+    "weapon": {
+      "from": "sword",
+      "bone": "hand_r",
+      "offset": [
+        0,
+        0.08,
+        0
+      ],
+      "rotation": [
+        3.1416,
+        1.5708,
+        0
+      ]
+    },
+    "broom": {
+      "from": "sword",
+      "bone": "hand_r",
+      "offset": [
+        0,
+        0.08,
+        0
+      ],
+      "rotation": [
+        3.1416,
+        0,
+        0
+      ]
+    },
+    "seconds": {
+      "attack": 0.7
+    },
+    "outline": 0.015,
+    "outlineSkip": [
+      "Eyes",
+      "Eyebrows",
+      "Superhero"
+    ]
+  },
+  "archer": {
+    "url": "archer.glb",
+    "animUrl": "hero-anims.glb",
+    "scale": 0.9,
+    "yaw": 0,
+    "color": "#36d84a",
+    "tint": {
+      "Outfit_": "#36d84a",
+      "Skin_MI_Hair": "#3a2414"
+    },
+    "clips": {
+      "idle": "Idle_Loop",
+      "walk": "Walk_Loop",
+      "hit": "Hit_Chest",
+      "death": "Death01",
+      "sweep": "Push_Loop",
+      "charge": "Pistol_Aim_Neutral",
+      "attack": "Pistol_Shoot"
+    },
+    "sockets": {
+      "face": {
+        "bone": "Head",
+        "offset": [
+          0,
+          0.075,
+          0.08
+        ]
+      }
+    },
+    "weapon": {
+      "from": "archer",
+      "bone": "hand_l",
+      "offset": [
+        0,
+        0.08,
+        0
+      ],
+      "rotation": [
+        3.1416,
+        1.5708,
+        0
+      ]
+    },
+    "broom": {
+      "from": "archer",
+      "bone": "hand_r",
+      "offset": [
+        0,
+        0.08,
+        0
+      ],
+      "rotation": [
+        3.1416,
+        0,
+        0
+      ]
+    },
+    "outline": 0.015,
+    "outlineSkip": [
+      "Eyes",
+      "Eyebrows",
+      "Superhero"
+    ]
+  },
+  "mage": {
+    "url": "mage.glb",
+    "animUrl": "hero-anims.glb",
+    "scale": 0.9,
+    "yaw": 0,
+    "color": "#a447ff",
+    "tint": {
+      "Outfit_": "#a447ff",
+      "Skin_MI_Hair": "#d8d8e0"
+    },
+    "clips": {
+      "idle": "Idle_Loop",
+      "walk": "Walk_Loop",
+      "hit": "Hit_Chest",
+      "death": "Death01",
+      "sweep": "Push_Loop",
+      "charge": "Spell_Simple_Idle_Loop",
+      "attack": "Spell_Simple_Shoot"
+    },
+    "sockets": {
+      "face": {
+        "bone": "Head",
+        "offset": [
+          0,
+          0.075,
+          0.08
+        ]
+      }
+    },
+    "weapon": {
+      "from": "mage",
+      "bone": "hand_r",
+      "offset": [
+        0,
+        0.08,
+        0
+      ],
+      "rotation": [
+        3.1416,
+        1.5708,
+        0
+      ]
+    },
+    "broom": {
+      "from": "mage",
+      "bone": "hand_r",
+      "offset": [
+        0,
+        0.08,
+        0
+      ],
+      "rotation": [
+        3.1416,
+        0,
+        0
+      ]
+    },
+    "outline": 0.015,
+    "outlineSkip": [
+      "Eyes",
+      "Eyebrows",
+      "Superhero"
+    ]
+  },
+  "priest": {
+    "url": "priest.glb",
+    "animUrl": "hero-anims.glb",
+    "scale": 0.9,
+    "yaw": 0,
+    "color": "#ffc531",
+    "tint": {
+      "Outfit_": "#ffc531",
+      "Skin_MI_Hair": "#f2c84a"
+    },
+    "clips": {
+      "idle": "Idle_Loop",
+      "walk": "Walk_Loop",
+      "hit": "Hit_Chest",
+      "death": "Death01",
+      "sweep": "Push_Loop",
+      "charge": "Idle_Torch_Loop",
+      "attack": "Spell_Simple_Shoot"
+    },
+    "sockets": {
+      "face": {
+        "bone": "Head",
+        "offset": [
+          0,
+          0.075,
+          0.08
+        ]
+      }
+    },
+    "weapon": {
+      "from": "priest",
+      "bone": "hand_l",
+      "offset": [
+        0,
+        0.08,
+        0
+      ],
+      "rotation": [
+        3.1416,
+        1.5708,
+        0
+      ]
+    },
+    "broom": {
+      "from": "priest",
+      "bone": "hand_r",
+      "offset": [
+        0,
+        0.08,
+        0
+      ],
+      "rotation": [
+        3.1416,
+        0,
+        0
+      ]
+    },
+    "outline": 0.015,
+    "outlineSkip": [
+      "Eyes",
+      "Eyebrows",
+      "Superhero"
+    ]
+  },
   "skeleton": {
     "url": "skeleton.glb",
     "scale": 0.31,
