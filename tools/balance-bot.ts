@@ -1,8 +1,9 @@
 // 밸런스 봇: 서툰 플레이어처럼 끝까지 자동으로 플레이하고 소요 시간을 잰다.
 // `npm run bot`으로 실행하면 씨앗 5개의 결과를 표로 출력한다.
 import { pathToFileURL } from 'node:url';
-import { chargeRatio, resolveAim } from '../src/sim/aim';
+import { chargeRatio, resolveBearing } from '../src/sim/aim';
 import { GAME_DATA } from '../src/sim/data';
+import { corridorMonsters } from '../src/sim/field';
 import { timeScale } from '../src/sim/pacing';
 import {
   applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, nodeCost, raidReady, tickCleanup,
@@ -10,14 +11,13 @@ import {
 import { RaidSim } from '../src/sim/raid';
 import { Rng } from '../src/sim/rng';
 import { RunSim } from '../src/sim/run';
-import { generateMonsters } from '../src/sim/spawn';
 import { computeStats, unlockedClasses } from '../src/sim/stats';
 import type {
   ClassId, GameData, Launch, Monster, NodeDef, PartyStats, Progress, RunResult,
 } from '../src/sim/types';
 
 const MAX_RUNS = 3000;
-const AIM_SPREAD = 0.25;            // 판마다 마우스 조준 범위 ±
+const AIM_SPREAD = 0.25;            // 판마다 마우스 방위 범위 ±(라디안, 정북 기준)
 const RUN_REAL_CAP = 30;            // 한 판에서 세는 실제 시간 상한(초)
 const RESULT_TREE_SECONDS = 3;      // 결과 화면 + 스킬트리
 const RESULT_TREE_SECONDS_AUTO = 1; // 자동 발사 보유 시
@@ -61,55 +61,19 @@ function buyCheapest(p: Progress, data: GameData): boolean {
   }
 }
 
-/** 몬스터 창의 앞뒤 여유(m). 폭발 반지름(최대 약 14) + 몬스터 반지름(최대 6)보다 넉넉하게. */
-const WINDOW_MARGIN = 60;
-
-/**
- * 한 판을 끝까지 돌리고 실제 시간을 잰다. 속도를 위해 RunSim에는 이번 간격에 맞을 수 있는
- * 몬스터(살아 있는 기술 주변, 그리고 성역 안의 언데드)만 넘긴다. 나머지는 규칙상 건드려질 수
- * 없으므로 결과는 전체 목록으로 돌린 것과 같다.
- */
+/** 한 판을 끝까지 돌리고 실제 시간을 잰다(몬스터 창은 RunSim이 직접 쓴다). */
 export function playRun(
   data: GameData, stats: PartyStats, all: Monster[], launch: Launch, bestDistance: number,
 ): { result: RunResult; realSeconds: number } {
   const b = data.balance;
   const dt = 1 / b.simHz;
-  const flyingCount = stats.active.filter((c) => c !== 'priest').length;
-  // 성역에 타는 언데드는 기술 위치와 상관없이 늘 넘긴다
-  let burning = stats.active.includes('priest')
-    ? all.filter((m) => m.undead && m.d <= stats.priest.reach) : [];
-  const view: Monster[] = [];
-  const sim = new RunSim(data, stats, view, launch);
-  const stepAhead = stats.flightSpeed * dt + WINDOW_MARGIN;
-  let start = 0;   // all은 d 오름차순. lo는 줄지 않으므로 앞에서부터 버린다
+  const sim = new RunSim(data, stats, all, launch);
   let real = 0;
   while (!sim.finished) {
-    let lo = Infinity;
-    let hi = 0;
-    for (const p of sim.projectiles) {
-      if (!p.alive) continue;
-      if (p.d < lo) lo = p.d;
-      if (p.d > hi) hi = p.d;
-    }
-    if (sim.projectiles.length < flyingCount) lo = 0;   // 아직 발사 전인 기술은 집에서 출발
-    lo -= WINDOW_MARGIN;
-    hi += stepAhead;
-    while (start < all.length && all[start].d < lo) start++;
-    view.length = 0;
-    if (burning.length > 0) {
-      burning = burning.filter((m) => m.alive);
-      for (const m of burning) if (m.d < lo) view.push(m);
-    }
-    for (let i = start; i < all.length && all[i].d <= hi; i++) if (all[i].alive) view.push(all[i]);
-    for (const m of burning) if (m.d > hi) view.push(m);
     real += dt / timeScale(sim.leadDistance(), bestDistance, stats.flightSpeed, real, b);
     sim.step(dt);
   }
-  const r = sim.result();
-  return {
-    result: { ...r, demonLordKilled: all.some((m) => m.type === 'demonLord' && !m.alive) },
-    realSeconds: real,
-  };
+  return { result: sim.result(), realSeconds: real };
 }
 
 export function simulatePlaythrough(data: GameData, seed: number): Playthrough {
@@ -138,17 +102,17 @@ export function simulatePlaythrough(data: GameData, seed: number): Playthrough {
   while (!p.demonLordDefeated && p.runs < MAX_RUNS) {
     // 한 판: 만충, 대충 조준
     const stats = computeStats(p, data);
-    const aimX = resolveAim(rng.range(-AIM_SPREAD, AIM_SPREAD), stats.chargeTime, 1, stats.sway);
-    const monsters = generateMonsters(rng.int(1, SEED_SPACE), data);
-    const { result, realSeconds } = playRun(data, stats, monsters, { aimX, chargeRatio: 1 }, p.bestDistance);
+    // Task 19에서 360도 맵에 맞는 조준(무리·이벤트 대상 겨냥)으로 바꾼다. 지금은 정북 근처를 대충 쏜다.
+    const bearing = resolveBearing(rng.range(-AIM_SPREAD, AIM_SPREAD), stats.chargeTime, 1, stats.sway, b);
+    const monsters = corridorMonsters(rng.int(1, SEED_SPACE), 0, 0, bearing, data, p);
+    const { result, realSeconds } = playRun(data, stats, monsters, { ox: 0, oy: 0, bearing, chargeRatio: 1 }, p.bestDistance);
     maxRunSeconds = Math.max(maxRunSeconds, realSeconds);
     if (p.runs === 0) firstRunDistance = result.distance;
     advance(stats.chargeTime + Math.min(RUN_REAL_CAP, realSeconds)
       + (stats.autoFire ? RESULT_TREE_SECONDS_AUTO : RESULT_TREE_SECONDS));
     applyRunResult(p, result, data);
 
-    // 습격: 일정 간격으로 덜 찬 차지로, 집에 가장 가까운 몬스터를 노린다
-    // (살아 있는 몬스터들의 x 평균을 노리면 좌우로 갈라진 무리를 영영 못 맞힌다)
+    // 습격: 일정 간격으로 덜 찬 차지로 쏜다
     if (raidReady(p)) {
       const rs = computeStats(p, data);
       const raid = new RaidSim(data, p.raidsCleared, rng.int(1, SEED_SPACE));
@@ -157,10 +121,8 @@ export function simulatePlaythrough(data: GameData, seed: number): Playthrough {
       let nextFire = interval;
       while (raid.outcome === 'ongoing') {
         if (raid.time + 1e-9 >= nextFire) {
-          let near: Monster | null = null;
-          for (const m of raid.monsters) if (m.alive && (!near || m.d < near.d)) near = m;
-          const mouseAim = near ? near.x / b.roadHalf : 0;
-          raid.fire(rs, { aimX: resolveAim(mouseAim, interval, ratio, rs.sway), chargeRatio: ratio });
+          // 줄 조준이 없어져 습격은 정면으로만 쏜다(Task 19에서 360도 습격과 함께 다시 짠다)
+          raid.fire(rs, { ox: 0, oy: 0, bearing: 0, chargeRatio: ratio });
           nextFire += interval;
         }
         raid.step(rs, dt);

@@ -19,7 +19,7 @@ describe('progress', () => {
   it('newProgress 기본값', () => {
     expect(newProgress()).toEqual({
       version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false,
-      cleanup: { classes: [], remaining: 0 }, demonLordDefeated: false,
+      cleanup: { classes: [], remaining: 0 }, demonLordDefeated: false, landmarksDone: [],
     });
   });
 

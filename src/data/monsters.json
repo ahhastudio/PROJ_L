@@ -8,5 +8,7 @@
   "demon":      { "name": "악마",   "hpMult": 2.2, "goldMult": 3,   "radius": 0.8, "undead": false, "blocksRoad": false },
   "gatekeeper": { "name": "문지기", "hpMult": 5,   "goldMult": 30,  "radius": 1.5, "undead": false, "blocksRoad": true },
   "barrier":    { "name": "결계",   "hpMult": 100, "goldMult": 0,   "radius": 6,   "undead": false, "blocksRoad": true },
-  "demonLord":  { "name": "마왕",   "hpMult": 120, "goldMult": 0,   "radius": 2,   "undead": false, "blocksRoad": true }
+  "demonLord":  { "name": "마왕",   "hpMult": 120, "goldMult": 0,   "radius": 60,  "undead": false, "blocksRoad": false },
+  "miniboss":   { "name": "중간보스", "hpMult": 25, "goldMult": 60,  "radius": 3,   "undead": false, "blocksRoad": false },
+  "chest":      { "name": "보물상자", "hpMult": 8,  "goldMult": 40,  "radius": 2,   "undead": false, "blocksRoad": false }
 }

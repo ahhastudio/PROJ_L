@@ -34,8 +34,8 @@ export class RaidSim {
       const def = data.monsters[type];
       const hp = monsterHp(type, gate, data) * r.hpFactors[raidIndex];
       this.monsters.push({
-        id: i, type, d: rng.range(r.startMin, r.startMax), x: rng.range(-b.roadHalf, b.roadHalf),
-        hp, maxHp: hp, gold: monsterGold(type, gate, data),
+        id: i, key: `raid:${i}`, type, d: rng.range(r.startMin, r.startMax), x: rng.range(-b.roadHalf, b.roadHalf),
+        wx: 0, wy: 0, hp, maxHp: hp, gold: monsterGold(type, gate, data),
         radius: def.radius, undead: def.undead, blocksRoad: def.blocksRoad, alive: true, burned: false,
       });
     }

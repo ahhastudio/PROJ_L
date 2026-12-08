@@ -8,7 +8,7 @@ const data = GAME_DATA;
 const b = data.balance;
 const r = b.raid;
 const DT = 1 / b.simHz;
-const FULL = { aimX: 0, chargeRatio: 1 };
+const FULL = { ox: 0, oy: 0, bearing: 0, chargeRatio: 1 };
 
 function mkStats(active: ClassId[], over: Partial<PartyStats> = {}): PartyStats {
   return {
@@ -92,7 +92,7 @@ describe('RaidSim', () => {
   it('fail result gold is the plain sum', () => {
     const sim = new RaidSim(data, 0, 1);
     const stats = mkStats(['sword'], { sword: { power: 1e9, halfWidth: 0.01 } });
-    sim.fire(stats, { aimX: 1, chargeRatio: 1 });
+    sim.fire(stats, { ox: 0, oy: 0, bearing: 0, chargeRatio: 1 });
     const events = runUntilDone(sim, stats);
     expect(sim.outcome).toBe('fail');
     const killGold = events.reduce((s, e) => (e.type === 'kill' ? s + e.gold : s), 0);
@@ -115,7 +115,7 @@ describe('RaidSim', () => {
   it('removes projectiles that fly past startMax + 50', () => {
     const stats = mkStats(['sword'], { sword: { power: 1e9, halfWidth: 0.01 } });
     const sim = new RaidSim(data, 0, 1);
-    sim.fire(stats, { aimX: 1, chargeRatio: 1 });
+    sim.fire(stats, { ox: 0, oy: 0, bearing: 0, chargeRatio: 1 });
     const events: SimEvent[] = [];
     for (let i = 0; i < 2000 && sim.outcome === 'ongoing'; i++) events.push(...sim.step(stats, DT));
     expect(events.some((e) => e.type === 'projEnd')).toBe(true);

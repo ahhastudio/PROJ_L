@@ -153,7 +153,60 @@ describe('zones·monsters', () => {
     expect(missing).toEqual([]);
   });
 
-  it('문지기·결계·마왕이 monsters에 있다', () => {
-    for (const t of ['gatekeeper', 'barrier', 'demonLord']) expect(GAME_DATA.monsters[t].blocksRoad).toBe(true);
+  it('결계 고리는 길을 막고, 마왕·중간보스·보물상자는 막지 않는다', () => {
+    for (const t of ['gatekeeper', 'barrier']) expect(GAME_DATA.monsters[t].blocksRoad).toBe(true);
+    for (const t of ['demonLord', 'miniboss', 'chest']) expect(GAME_DATA.monsters[t].blocksRoad).toBe(false);
+  });
+});
+
+describe('sectors', () => {
+  const sectors = GAME_DATA.sectors;
+  const mod = (v: number) => ((v % 360) + 360) % 360;
+
+  it('네 구역이 360도를 빈틈·겹침 없이 덮는다', () => {
+    expect(sectors.map((s) => s.id).sort()).toEqual(['east', 'north', 'south', 'west']);
+    const sorted = [...sectors].sort((a, b) => mod(a.fromDeg) - mod(b.fromDeg));
+    for (const s of sorted) expect(s.toDeg - s.fromDeg).toBeGreaterThan(0);
+    for (let i = 0; i < sorted.length; i++) {
+      expect(mod(sorted[i].toDeg)).toBe(mod(sorted[(i + 1) % sorted.length].fromDeg));
+    }
+    expect(sorted.reduce((sum, s) => sum + (s.toDeg - s.fromDeg), 0)).toBe(360);
+  });
+
+  it('0.5도 간격의 모든 방위가 정확히 한 구역에 속한다', () => {
+    for (let deg = 0; deg < 360; deg += 0.5) {
+      const owners = sectors.filter((s) => mod(deg - s.fromDeg) < s.toDeg - s.fromDeg);
+      expect(owners, `${deg}도`).toHaveLength(1);
+    }
+  });
+});
+
+describe('landmarks', () => {
+  const lms = GAME_DATA.landmarks;
+  const mod = (v: number) => ((v % 360) + 360) % 360;
+  const sectorOf = (deg: number) => GAME_DATA.sectors.find((s) => mod(deg - s.fromDeg) < s.toDeg - s.fromDeg)!.id;
+  const ringOf = (r: number) => GAME_DATA.zones.zones.find((z) => r >= z.from && r < z.to)!.id;
+
+  it('12개, id 중복 없음, 중간보스 7·보물상자 5, 이름이 있다', () => {
+    expect(lms).toHaveLength(12);
+    expect(new Set(lms.map((l) => l.id)).size).toBe(12);
+    expect(lms.filter((l) => l.kind === 'miniboss')).toHaveLength(7);
+    expect(lms.filter((l) => l.kind === 'chest')).toHaveLength(5);
+    for (const l of lms) expect(l.name.length).toBeGreaterThan(0);
+  });
+
+  it('정북 ±10도 밖, r은 15~10,000', () => {
+    for (const l of lms) {
+      const off = Math.min(mod(l.bearingDeg), 360 - mod(l.bearingDeg));
+      expect(off, l.id).toBeGreaterThan(10);
+      expect(l.r).toBeGreaterThanOrEqual(15);
+      expect(l.r).toBeLessThanOrEqual(10000);
+    }
+  });
+
+  it('초원·숲·황무지·마왕령에 3개씩, 네 구역에 3개씩', () => {
+    const count = (keys: string[]) => keys.reduce<Record<string, number>>((o, k) => ({ ...o, [k]: (o[k] ?? 0) + 1 }), {});
+    expect(count(lms.map((l) => ringOf(l.r)))).toEqual({ meadow: 3, forest: 3, waste: 3, castle: 3 });
+    expect(count(lms.map((l) => sectorOf(l.bearingDeg)))).toEqual({ north: 3, east: 3, south: 3, west: 3 });
   });
 });
