@@ -77,7 +77,10 @@ async function main(): Promise<number> {
     }
     if (errors.length === 0) {
       await page.waitForTimeout(seconds * 1000);
-      await page.screenshot({ path: outFile });
+      // 무거운 장면에서는 렌더 루프가 화면 캡처를 굶길 수 있어, 찍기 전에 루프를 멈춘다(마지막 프레임이 남는다)
+      await page.evaluate('window.__shotFreeze = true');
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: outFile, timeout: 120_000 });
       console.log(outFile);
     }
   } catch (err) {

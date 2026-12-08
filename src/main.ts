@@ -1,10 +1,10 @@
 // 게으른 용사 진입점.
 // 지금은 확인용 장면만 보여준다(없으면 yard):
-//   정지 장면 ?scene=yard|meadow|forest|waste|castle|sanctuary
-//   ?scene=actors  마당에 네 직업과 몬스터 10종을 한 줄로
-//   ?scene=charge  파티가 차지하고 차례로 발사하는 숄더뷰(반복), 성직자는 정리 중
-//   ?scene=fx      검기·화살·파이어볼이 고블린 20마리 사이를 지나가는 반복 장면(실제 RunSim)
-//   ?scene=fxforest|fxwaste|fxcastle  구간 배경 위 이펙트 확인(시뮬레이션 없이 이벤트만)
+//   마당 ?scene=yard|yard-e|yard-s|yard-w  집 둘레 네 방향에 서서 그쪽을 본다
+//   차지 줌 ?scene=zoom0|zoom50|zoom100  정북 조준, 확대 0 / 0.5 / 1
+//   추적 ?scene=vista(북 1,200m)|meadow|forest|waste|castle(북쪽 각 구간)|east-forest|south-waste|west-meadow
+//   ?scene=sanctuary  성역 원,  ?scene=ward  북 1,400m에서 1,500m 결계 고리(맞은 자리 번쩍임·뚫림)
+//   ?scene=actors|charge|fx|fxforest|fxwaste|fxcastle  배우·이펙트 확인(Task 21 전까지 옛 정북 길 좌표)
 // 게임 흐름은 이후 태스크에서 이 자리를 대신한다.
 import * as THREE from 'three';
 import { GAME_DATA } from './sim/data';
@@ -25,22 +25,80 @@ type SceneTick = (dt: number) => void;
 type SceneSetup = (ctx: Ctx) => SceneTick;
 
 declare global {
-  interface Window { __sceneReady?: boolean; }
+  interface Window { __sceneReady?: boolean; __shotFreeze?: boolean; }
 }
 
 const ALL = [...CLASS_ORDER];
 
-/** 정지 장면: 카메라만 놓는다. yard·sanctuary에는 파티가 선다. */
-function still(follow: number | null, sanctuary: number, withParty: boolean): SceneSetup {
-  return ({ stage, world, rig }) => {
-    world.setSanctuary(sanctuary, 1);
-    const party = withParty ? new Party(stage) : null;
+const DEG = Math.PI / 180;
+
+/** 마당에서 용사가 서는 자리(sim 좌표)와 조준 방위. 집(반지름 5) 바깥, 울타리(14) 안. */
+interface Spot { x: number; y: number; bearing: number; }
+const SPOTS: Record<'n' | 'e' | 's' | 'w', Spot> = {
+  n: { x: 0, y: 11.5, bearing: 0 },
+  e: { x: 11, y: -0.8, bearing: 90 * DEG },
+  s: { x: -0.8, y: -11, bearing: 180 * DEG },
+  w: { x: -11, y: 0.8, bearing: 270 * DEG },
+};
+
+/**
+ * Task 21 전까지의 임시 연결: Party는 아직 origin 아래 옛 길 좌표(x, -d)에 배우를 놓으므로,
+ * 새로 붙은 배우들을 용사 자리에 놓인 기준 그룹 밑으로 옮겨 그 자리·방위에 서게 한다.
+ */
+function partyAt(stage: Stage, spot: Spot): Party {
+  const before = new Set(stage.origin.children);
+  const party = new Party(stage);
+  const anchor = new THREE.Group();
+  stage.place(anchor, spot.x, spot.y, 0, spot.bearing);
+  for (const c of [...stage.origin.children]) if (!before.has(c)) anchor.add(c);
+  stage.origin.add(anchor);
+  return party;
+}
+
+/** 마당 숄더뷰: spot에 서서 zoom만큼 확대. sanctuary > 0이면 성역 원도. */
+function yardScene(spot: Spot, zoom: number, withParty = true): SceneSetup {
+  return ({ stage, rig }) => {
+    const party = withParty ? partyAt(stage, spot) : null;
     party?.sync(ALL, []);
     return (dt) => {
-      if (follow === null) rig.setYard(0);
-      else rig.follow(follow, 0, dt);
+      rig.setYard(spot.x, spot.y, spot.bearing, zoom);
       party?.update(dt);
     };
+  };
+}
+
+/** 기술 추적 시점: 집에서 bearingDeg 방위로 r m 떨어진 자리를 따라가는 카메라. */
+function followScene(r: number, bearingDeg: number, extra?: (world: World, t: number) => void): SceneSetup {
+  return ({ world, rig }) => {
+    const b = bearingDeg * DEG;
+    const x = r * Math.sin(b), y = r * Math.cos(b);
+    let t = 0;
+    return (dt) => {
+      t += dt;
+      rig.follow(x, y, b, dt);
+      extra?.(world, t);
+    };
+  };
+}
+
+/** 성역 원: 습격 시점(용사 뒤 위)에서 집 둘레로 넓어진 원을 본다. */
+const sanctuaryScene: SceneSetup = ({ stage, world, rig }) => {
+  world.setSanctuary(60, 1);
+  const party = partyAt(stage, SPOTS.n);
+  party.sync(ALL, []);
+  return (dt) => {
+    rig.setRaid(SPOTS.n.x, SPOTS.n.y, SPOTS.n.bearing);
+    party.update(dt);
+  };
+};
+
+/** 북 1,400m에서 1,500m 결계 고리: 정북 자리는 1.2초마다 번쩍이고, 오른쪽 조금 옆은 뚫려 있다. */
+function wardEffects(): (world: World, t: number) => void {
+  let next = 0;
+  let broken = false;
+  return (world, t) => {
+    if (!broken) { world.setWardBroken(1500, 0.045); broken = true; }
+    if (t >= next) { world.flashWard(1500, -0.02); next = t + 1.2; }
   };
 }
 
@@ -53,29 +111,31 @@ function makeMonster(id: number, type: string, d: number, x: number): Monster {
   };
 }
 
-const ACTORS_EYE = new THREE.Vector3(0, 3.2, 9);
-const ACTORS_LOOK = new THREE.Vector3(0, 1.6, -8);
+// 집 북쪽 벽 바로 앞에서 북쪽을 본다(화면 좌표, 초점은 집)
+const ACTORS_EYE = new THREE.Vector3(0, 3.4, -4.4);
+const ACTORS_LOOK = new THREE.Vector3(0, 1.6, -20);
 
 /** 마당 앞에 네 직업, 그 뒤 길 위에 몬스터 10종을 한 줄로 세운다. */
 const actorsScene: SceneSetup = ({ stage, world, rig }) => {
-  const party = new Party(stage);
+  const party = partyAt(stage, SPOTS.n);
   party.sync(ALL, []);
-  const kinds = Object.keys(GAME_DATA.monsters);
+  // 이벤트 대상(miniboss·chest)은 아직 배우가 없다(Task 21). 이 장면은 Task 18부터 그 때문에 멈춰 있었다.
+  const kinds = Object.keys(GAME_DATA.monsters).filter((k) => k !== 'miniboss' && k !== 'chest');
   const xs = [-9.5, -6.4, -5.0, -3.4, -1.6, 0.6, 3.0, 6.0, 0, 11.5];
   const ds = [9, 9, 9, 9, 9, 9.5, 9, 10.5, 0, 13];
-  const monsters = kinds.map((k, i) => makeMonster(i, k, ds[i] + (k === 'barrier' ? 9999 : 0), xs[i]));
+  const monsters = kinds.map((k, i) => makeMonster(i, k, ds[i] + 9 + (k === 'barrier' ? 9999 : 0), xs[i]));   // 울타리 밖
   const view = new MonsterView(stage, world);
   view.setMonsters(monsters);
   return (dt) => {
     rig.setStatic(ACTORS_EYE, ACTORS_LOOK);
-    view.update(rig.focusD, dt);
+    view.update(rig.focusY, dt);
     party.update(dt);
   };
 };
 
 /** 1.6초 차지 → 세 직업 차례로 발사 → 쉼, 2.6초마다 되풀이. */
 const chargeScene: SceneSetup = ({ stage, world, rig }) => {
-  const party = new Party(stage);
+  const party = partyAt(stage, SPOTS.n);
   party.sync(ALL, ['priest']);     // 성직자는 정리 중: 집 옆에서 빗자루질
   const view = new MonsterView(stage, world);
   view.setMonsters([makeMonster(0, 'goblin', 30, -2), makeMonster(1, 'goblin', 34, 1.5), makeMonster(2, 'wolf', 40, 0)]);
@@ -85,19 +145,20 @@ const chargeScene: SceneSetup = ({ stage, world, rig }) => {
     t += dt;
     const c = t % 2.6;
     if (c < dt) fired.clear();
-    party.setCharge(c < 1.6 ? c / 1.6 : 0);
+    const charge = c < 1.6 ? c / 1.6 : 0;
+    party.setCharge(charge);
     CLASS_ORDER.forEach((cls, i) => {
       if (c >= 1.6 + i * 0.12 && !fired.has(cls)) { fired.add(cls); party.fire(cls); }
     });
-    rig.setYard(0);
-    view.update(rig.focusD, dt);
+    rig.setYard(SPOTS.n.x, SPOTS.n.y, 0, charge);     // 차지하는 동안 확대된다
+    view.update(rig.focusY, dt);
     party.update(dt);
   };
 };
 
 /** 실제 RunSim: 고블린 20마리 사이로 검기·화살·파이어볼이 지나간다. 4.3초마다 새 판. */
 const fxScene: SceneSetup = ({ stage, world, rig }) => {
-  const party = new Party(stage);
+  const party = partyAt(stage, SPOTS.n);
   party.sync(ALL, []);
   const view = new MonsterView(stage, world);
   const effects = new Effects(stage, rig, world, view);
@@ -145,8 +206,8 @@ const fxScene: SceneSetup = ({ stage, world, rig }) => {
     effects.sync(sim.projectiles);
     let lead = sim.projectiles[0];
     for (const p of sim.projectiles) if (p.alive && (!lead.alive || p.d > lead.d)) lead = p;
-    rig.follow(sim.leadDistance(), lead ? lead.x : 0, dt);
-    view.update(rig.focusD, dt);
+    rig.follow(lead ? lead.x : 0, sim.leadDistance(), 0, dt);     // 정북 발사(bearing 0, 발사 지점 원점)
+    view.update(rig.focusY, dt);
     effects.update(dt);
     party.update(dt);
   };
@@ -188,20 +249,31 @@ function fxZone(at: number, type: string): SceneSetup {
         emit({ type: 'kill', monsterId: m.id, gold: 56789, by: 'sword' });
       }
       effects.sync(projectiles);
-      rig.follow(at, 0, dt);
-      view.update(rig.focusD, dt);
+      rig.follow(0, at, 0, dt);
+      view.update(rig.focusY, dt);
       effects.update(dt);
     };
   };
 }
 
 const SCENES: Record<string, SceneSetup> = {
-  yard: still(null, 0, true),
-  meadow: still(600, 0, false),
-  forest: still(2500, 0, false),
-  waste: still(5500, 0, false),
-  castle: still(9600, 0, false),
-  sanctuary: still(null, 150, true),
+  yard: yardScene(SPOTS.n, 0),
+  'yard-e': yardScene(SPOTS.e, 0),
+  'yard-s': yardScene(SPOTS.s, 0),
+  'yard-w': yardScene(SPOTS.w, 0),
+  zoom0: yardScene(SPOTS.n, 0),
+  zoom50: yardScene(SPOTS.n, 0.5),
+  zoom100: yardScene(SPOTS.n, 1),
+  vista: followScene(1200, 0),
+  meadow: followScene(600, 0),
+  forest: followScene(2500, 0),
+  waste: followScene(5500, 0),
+  castle: followScene(9600, 0),
+  'east-forest': followScene(2500, 90),
+  'south-waste': followScene(5500, 180),
+  'west-meadow': followScene(640, 270),
+  sanctuary: sanctuaryScene,
+  ward: followScene(1400, 0, wardEffects()),
   actors: actorsScene,
   charge: chargeScene,
   fx: fxScene,
@@ -219,12 +291,13 @@ async function start(): Promise<void> {
 
   const stage = new Stage(canvas);
   const world = new World(stage, GAME_DATA);
-  const rig = new CameraRig(stage);
+  world.setLandmarks([]);
+  const rig = new CameraRig(stage, GAME_DATA.balance.camera);
   const tick = setup({ stage, world, rig });
   const step = (dt: number) => {
     tick(dt);
     rig.update(dt);
-    world.update(rig.focusD);
+    world.update(rig.focusX, rig.focusY);
   };
   step(1 / 60);
   rig.snap();                      // 첫 프레임부터 자리 잡은 상태로
@@ -237,7 +310,7 @@ async function start(): Promise<void> {
     step(dt);
     stage.render();
     if (++frames === 3) window.__sceneReady = true;
-    requestAnimationFrame(frame);
+    if (!window.__shotFreeze) requestAnimationFrame(frame);     // 스크린샷 도구가 찍기 직전에 멈춘다
   };
   requestAnimationFrame(frame);
 }
