@@ -565,7 +565,9 @@ Task 1~11은 일직선 길 기준으로 완료됐다. 이 개정은 그 위에 �
 - 발사 기준 좌표: `d` = 발사 방향으로의 거리, `x` = 진행 방향 기준 오른쪽이 +. `d = wx·sin b + wy·cos b`, `x = wx·cos b − wy·sin b`.
 - 화면 좌표 대응: 북 → 화면 `-z`, 동 → 화면 `+x`.
 - 구간은 집에서의 거리 `r`로 정해지는 동심원(경계 200 / 1,500 / 4,000 / 7,500m). 경계마다 결계 고리, 9,900m에 마왕령 결계 고리, 마왕은 정북 10,000m.
-- 길 위의 줄(lane) 조준은 없다. `Launch`는 `{ bearing, chargeRatio }`.
+- 길 위의 줄(lane) 조준은 없다. `Launch`는 `{ ox, oy, bearing, chargeRatio }` — `ox`·`oy`는 발사 지점(용사가 선 곳)의 세계 좌표.
+- 발사 기준 좌표는 발사 지점이 원점이다: `d = (wx−ox)·sin b + (wy−oy)·cos b`, `x = (wx−ox)·cos b − (wy−oy)·sin b`.
+- 마당은 집을 중심으로 한 원이고 둥근 울타리가 두른다(`balance.yardRadius`, 시작값 14m). 용사는 마당 안을 걸어 다니며 원하는 방향을 조준한다. 집(`balance.houseRadius`, 시작값 5m)은 지나갈 수 없다. 몬스터는 `r < safeRadius`(시작값 22m)에 생기지 않는다.
 - `roadHalf`는 북쪽 길을 그릴 때만 쓴다.
 
 ### Task 18: 360도 규칙 — 들판, 방위 조준, 이벤트 대상
@@ -579,49 +581,51 @@ Task 1~11은 일직선 길 기준으로 완료됐다. 이 개정은 그 위에 �
 
 ```ts
 // types.ts 변경
-export interface Launch { bearing: number; chargeRatio: number; }
+export interface Launch { ox: number; oy: number; bearing: number; chargeRatio: number; }
 export interface Monster { /* 기존 필드 + */ key: string; wx: number; wy: number; }
-export interface Projectile { /* 기존 필드 + */ bearing: number; }   // laneX는 항상 0
+export interface Projectile { /* 기존 필드 + */ ox: number; oy: number; bearing: number; }   // laneX는 항상 0
 export interface SectorDef { id: string; name: string; fromDeg: number; toDeg: number; theme: string;
                              densityMult: number; hpMult: number; goldMult: number; }
 export interface LandmarkDef { id: string; kind: 'miniboss' | 'chest'; name: string;
                                bearingDeg: number; r: number; hpMult: number; goldMult: number; }
 export interface GameData { /* 기존 + */ sectors: SectorDef[]; landmarks: LandmarkDef[]; }
 export interface Balance { /* 기존 + */ cellSize: number; corridorHalf: number; swayAngleScale: number;
-                           packMin: number; packMax: number; packSpread: number; safeRadius: number; }
+                           packMin: number; packMax: number; packSpread: number; safeRadius: number;
+                           yardRadius: number; houseRadius: number; }
 export interface RunResult { /* 기존 + */ landmarksKilled: string[]; }
 export interface Progress { /* 기존 + */ landmarksDone: string[]; }
 
 // field.ts
-export function toLocal(wx: number, wy: number, bearing: number): { d: number; x: number };
-export function toWorld(d: number, x: number, bearing: number): { wx: number; wy: number };
+export function toLocal(wx: number, wy: number, ox: number, oy: number, bearing: number): { d: number; x: number };
+export function toWorld(d: number, x: number, ox: number, oy: number, bearing: number): { wx: number; wy: number };
+export function clampToYard(wx: number, wy: number, b: Balance): { wx: number; wy: number };  // 울타리 안, 집 밖으로 밀어냄
 export function normBearing(b: number): number;                       // [0, 2π)
 export function zoneAt(r: number, data: GameData): ZoneDef;           // r ≥ roadLength면 마지막 구간
 export function sectorAt(bearing: number, data: GameData): SectorDef;
 export function cellMonsters(seed: number, cx: number, cy: number, data: GameData): Monster[];
 export function monstersNear(seed: number, wx: number, wy: number, radius: number, data: GameData): Monster[];
 export function landmarkMonster(def: LandmarkDef, data: GameData): Monster;
-export function corridorMonsters(seed: number, bearing: number, data: GameData, progress: Progress): Monster[];
+export function corridorMonsters(seed: number, ox: number, oy: number, bearing: number, data: GameData, progress: Progress): Monster[];
 
 // aim.ts
 export function resolveBearing(mouseBearing: number, elapsed: number, ratio: number, sway: number, b: Balance): number;
 ```
 
 **규칙:**
-- 들판은 한 변 `cellSize`(시작값 100m)의 정사각 칸으로 나뉜다. `cellMonsters(seed, cx, cy)`는 그 칸의 무리를 결정적으로 만든다(같은 인자 → 같은 결과, 난수는 `seed`·`cx`·`cy`를 섞은 값으로 만든 `Rng`). 칸의 무리 수 기댓값 = 칸 중심의 구간 `density` × 구역 `densityMult`(소수 부분은 확률로 처리). 무리는 `packMin`~`packMax`마리가 중심에서 `packSpread` 안에 모인다. 종류는 칸 중심 구간의 `types`에서 고른다. 체력·골드는 몬스터 자신의 `r`로 `monsterHp`·`monsterGold`를 계산하고 구역 `hpMult`·`goldMult`를 곱한다. `r < safeRadius`(시작값 15)와 `r > roadLength`에는 만들지 않는다. `key`는 `"cx:cy:무리번호:순번"`, `d`·`x`는 0.
+- 들판은 한 변 `cellSize`(시작값 100m)의 정사각 칸으로 나뉜다. `cellMonsters(seed, cx, cy)`는 그 칸의 무리를 결정적으로 만든다(같은 인자 → 같은 결과, 난수는 `seed`·`cx`·`cy`를 섞은 값으로 만든 `Rng`). 칸의 무리 수 기댓값 = 칸 중심의 구간 `density` × 구역 `densityMult`(소수 부분은 확률로 처리). 무리는 `packMin`~`packMax`마리가 중심에서 `packSpread` 안에 모인다. 종류는 칸 중심 구간의 `types`에서 고른다. 체력·골드는 몬스터 자신의 `r`로 `monsterHp`·`monsterGold`를 계산하고 구역 `hpMult`·`goldMult`를 곱한다. `r < safeRadius`(시작값 22)와 `r > roadLength`에는 만들지 않는다. `key`는 `"cx:cy:무리번호:순번"`, `d`·`x`는 0.
 - `zones.json`의 `density`는 "칸 하나의 평균 무리 수"로 뜻이 바뀐다(시작값: yard 0.5, meadow 0.8, forest 1.0, waste 1.0, castle 1.2 — Task 19에서 조정).
 - `sectors.json`: 북(−45°~45°, theme `default`, 배율 1/1/1), 동(45°~135°, theme `autumn`, 밀도 0.8, 체력 1.1, 골드 1.2), 남(135°~225°, theme `swamp`, 밀도 1.4, 체력 0.8, 골드 0.8), 서(225°~315°, theme `snow`, 밀도 0.6, 체력 1.3, 골드 1.5).
-- `corridorMonsters(seed, bearing, data, progress)`: 발사선에서 좌우 `corridorHalf`(시작값 20m) 안, `0 < d <= roadLength`인 들판 몬스터를 모아 `d`·`x`를 채우고 `d` 오름차순으로 돌려준다. 여기에 더한다: (a) `zones.gatekeepers`의 각 거리와 `barrierAt`에 결계(`type` 각각 `'gatekeeper'`·`'barrier'`, `blocksRoad: true`, `x = 0`, 위치는 발사선 위, `key`는 `"ward:<거리>"`); (b) 마왕(`type 'demonLord'`, 정북 `demonLordAt`, `blocksRoad: false`)과 `progress.landmarksDone`에 없는 이벤트 대상 중 `|x| <= corridorHalf + radius`이고 `d > 0`인 것(`key`는 `"lord"`, `"landmark:<id>"`). `id`는 배열 순번.
+- `corridorMonsters(seed, ox, oy, bearing, data, progress)`: 발사 지점 `(ox, oy)`에서 방위 `bearing`으로 뻗는 발사선에서 좌우 `corridorHalf`(시작값 20m) 안, `0 < d <= roadLength`인 들판 몬스터를 모아 `d`·`x`를 채우고 `d` 오름차순으로 돌려준다. 여기에 더한다: (a) `zones.gatekeepers`의 각 거리와 `barrierAt`에 결계(`type` 각각 `'gatekeeper'`·`'barrier'`, `blocksRoad: true`, `x = 0`, 위치는 발사선이 집 중심의 그 반지름 원과 만나는 점(`d`는 그 교점까지의 거리), `key`는 `"ward:<거리>"`); (b) 마왕(`type 'demonLord'`, 정북 `demonLordAt`, `blocksRoad: false`)과 `progress.landmarksDone`에 없는 이벤트 대상 중 `|x| <= corridorHalf + radius`이고 `d > 0`인 것(`key`는 `"lord"`, `"landmark:<id>"`). `id`는 배열 순번.
 - `monsters.json`: `demonLord`의 `blocksRoad`를 false로, `radius`를 60으로. `miniboss`(radius 3, hpMult·goldMult는 `LandmarkDef`가 덮어씀), `chest`(radius 2) 추가.
 - `landmarks.json`: 12개. 고리마다 3개씩(초원·숲·황무지·마왕령), 네 구역에 고루, 정북 ±10° 안에는 두지 않는다. 중간보스 7, 보물상자 5. 이름은 한국어. 체력 = `baseHp × hpMult × exp(hpGrowthPerMeter × r)`, 골드 = `baseGold × goldMult × exp(hpGrowthPerMeter × goldExponent × r)`. 시작값: 중간보스 hpMult 25·goldMult 60, 상자 hpMult 8·goldMult 40.
-- `resolveBearing` = `normBearing(mouseBearing + swayOffset(elapsed, ratio, sway) × swayAngleScale)`. `swayAngleScale` 시작값 0.12(라디안). 기존 `resolveAim`·`laneXAt`·`laneConverge`·`Launch.aimX`와 그 테스트는 삭제한다. `createProjectile`은 `laneX = 0`, `bearing = launch.bearing`.
+- `resolveBearing` = `normBearing(mouseBearing + swayOffset(elapsed, ratio, sway) × swayAngleScale)`. `swayAngleScale` 시작값 0.12(라디안). 기존 `resolveAim`·`laneXAt`·`laneConverge`·`Launch.aimX`와 그 테스트는 삭제한다. `createProjectile`은 `laneX = 0`, `ox`·`oy`·`bearing`을 `launch`에서 복사한다.
 - `spawn.ts`: `generateMonsters`와 그 테스트를 삭제하고 `monsterHp`·`monsterGold`만 남긴다.
 - `RunSim`: 생성자 시그니처는 그대로(받은 몬스터는 이미 `d`·`x`가 채워진 발사선 몬스터). 매 간격 전체 몬스터를 훑지 않도록, `d` 정렬을 이용해 기술 주변 범위만 처리한다(폭발 반경·몬스터 반지름·성역 지속 피해를 빠뜨리지 않는다). `result().landmarksKilled`는 죽은 몬스터 중 `key`가 `"landmark:"`로 시작하는 것의 id.
 - 성역: `m.d <= reach` 판정을 유지한다(발사선 폭이 좁아 `d ≈ r`).
 - `progress.ts`: `newProgress().landmarksDone = []`; `applyRunResult`가 `landmarksKilled`를 `landmarksDone`에 중복 없이 더한다. 습격 발생 조건은 그대로(`bestDistance`와 `gatekeepers`).
 - `save.ts`: `landmarksDone`은 유효한 id만, 중복 없이. 없으면 `[]`.
 
-- [ ] **Step 1:** 실패하는 테스트 `field.test.ts`: `toWorld(toLocal(...))` 왕복이 1e-9 안에서 일치(임의 30쌍); 방위 0에서 `toLocal(0, 100, 0)` → `{d: 100, x: 0}`, 방위 π/2에서 `toLocal(100, 0, π/2)` → `{d: 100, x: 0}`, 방위 0에서 `toLocal(5, 100, 0).x === 5`; `normBearing(-0.1)`이 `2π - 0.1`, `normBearing(7)`이 `7 - 2π`; `zoneAt` 경계값(199.9 / 200 / 9,999 / 20,000); `sectorAt` 네 방향과 경계(−45°는 북, 45°는 동), 359°는 북; `cellMonsters` 같은 인자 → 동일, 다른 seed·다른 칸 → 다름; 모든 몬스터가 자기 칸 주변 `packSpread` 안이고 `safeRadius` 밖; `key` 중복 없음; 서쪽 칸 몬스터의 hp가 같은 `r`의 북쪽 기준 × 구역 `hpMult`; `monstersNear`가 반경 안의 것만, 칸 경계를 넘어 빠짐없이 돌려줌(작은 반경 + 전수 비교); `corridorMonsters`가 `d` 오름차순, 모든 들판 몬스터 `|x| <= corridorHalf`, 결계 5개(네 경계 + 마왕령)가 `blocksRoad`로 포함, 정북에서는 마왕 포함·정남에서는 미포함, 이벤트 대상의 방위로 쏘면 그 대상 포함·`landmarksDone`에 있으면 미포함, `corridorMonsters`의 들판 몬스터가 `monstersNear`로 같은 위치를 조회한 결과와 `key`·`wx`·`wy`가 일치; `resolveBearing`이 `[0, 2π)`이고 `ratio 0`이면 `normBearing(mouseBearing)`.
+- [ ] **Step 1:** 실패하는 테스트 `field.test.ts`: `toWorld(toLocal(...))` 왕복이 1e-9 안에서 일치(임의 발사 지점·방위 30쌍); 원점 발사 방위 0에서 `toLocal(0, 100, 0, 0, 0)` → `{d: 100, x: 0}`, 방위 π/2에서 `toLocal(100, 0, 0, 0, π/2)` → `{d: 100, x: 0}`, `toLocal(5, 100, 0, 0, 0).x === 5`, 발사 지점 `(3, -4)`에서 `toLocal(3, 96, 3, -4, 0)` → `{d: 100, x: 0}`; `clampToYard`가 울타리 밖 점을 `yardRadius` 원 위로, 집 안 점을 `houseRadius` 원 위로, 원점은 임의의 한 방향으로 `houseRadius`만큼 옮기고 그 사이 점은 그대로 둠; 발사 지점 `(10, 0)`·방위 0의 결계 `d`가 `sqrt(R² − 10²)`; `normBearing(-0.1)`이 `2π - 0.1`, `normBearing(7)`이 `7 - 2π`; `zoneAt` 경계값(199.9 / 200 / 9,999 / 20,000); `sectorAt` 네 방향과 경계(−45°는 북, 45°는 동), 359°는 북; `cellMonsters` 같은 인자 → 동일, 다른 seed·다른 칸 → 다름; 모든 몬스터가 자기 칸 주변 `packSpread` 안이고 `safeRadius` 밖; `key` 중복 없음; 서쪽 칸 몬스터의 hp가 같은 `r`의 북쪽 기준 × 구역 `hpMult`; `monstersNear`가 반경 안의 것만, 칸 경계를 넘어 빠짐없이 돌려줌(작은 반경 + 전수 비교); `corridorMonsters`가 `d` 오름차순, 모든 들판 몬스터 `|x| <= corridorHalf`, 결계 5개(네 경계 + 마왕령)가 `blocksRoad`로 포함, 정북에서는 마왕 포함·정남에서는 미포함, 이벤트 대상의 방위로 쏘면 그 대상 포함·`landmarksDone`에 있으면 미포함, `corridorMonsters`의 들판 몬스터가 `monstersNear`로 같은 위치를 조회한 결과와 `key`·`wx`·`wy`가 일치; `resolveBearing`이 `[0, 2π)`이고 `ratio 0`이면 `normBearing(mouseBearing)`.
 - [ ] **Step 2:** 기존 테스트 수정: `aim.test.ts`(lane 관련 삭제, `resolveBearing` 추가), `projectiles.test.ts`·`fireball.test.ts`·`combo.test.ts`(`Launch`·lane 변경 반영, lane 수렴 테스트 삭제), `spawn.test.ts`(`generateMonsters` 테스트 삭제), `run.test.ts`(`corridorMonsters` 사용; "정북으로 힘 충분 → 마왕 처치", "정남으로 쏘면 마왕 미처치이고 10,000m에서 종료", "이벤트 대상 방위로 쏴 죽이면 `landmarksKilled`에 id"), `progress-flow.test.ts`(`landmarksDone` 누적, 중복 없음), `save.test.ts`(`landmarksDone` 정리), `data.test.ts`에 추가(구역이 360°를 빈틈·겹침 없이 덮음, 이벤트 대상 12개·id 중복 없음·정북 ±10° 밖·`r`이 15~10,000). `balance.test.ts`와 `tools/balance-bot.ts`는 이 태스크에서 컴파일만 되게 최소 수정하고 `balance.test.ts`는 `describe.skip`으로 둔다(Task 19에서 되살림).
 - [ ] **Step 3:** FAIL 확인 → 구현 → `npm test`·`npm run build` PASS.
 - [ ] **Step 4:** 커밋 `feat: 360-degree field, bearing aim, landmarks`.
@@ -635,13 +639,13 @@ export function resolveBearing(mouseBearing: number, elapsed: number, ratio: num
 - `Balance.raid.spread: number`(라디안, 시작값 0.35) 추가.
 
 **규칙:**
-- 습격 몬스터는 중심 방위 ± `spread` 안, `r`은 `[startMin, startMax]`에서 시작해 집 쪽으로 `walkSpeed`로 걸어온다(`wx`·`wy` 갱신). 중심 방위는 `seed`로 정한다. 종류는 해당 고리의 `types`, 구역 배율은 적용하지 않는다.
-- 기술마다 자신의 `bearing`이 있다. 매 간격 각 기술을 진행하기 전에 살아 있는 몬스터의 `d`·`x`를 그 기술의 방위 기준으로 다시 계산한 뒤 `stepProjectile`을 부른다. `burnUndead` 전에는 `d = r`로 둔다. `r <= failLine`이면 돌파.
+- 습격 몬스터는 중심 방위 ± `spread` 안, `r`은 `[startMin, startMax]`에서 시작해 집 쪽으로 `walkSpeed`로 걸어온다(울타리에 닿으면 돌파: `raid.failLine`은 쓰지 않고 `r <= yardRadius`로 판정, `failLine` 필드는 삭제)(`wx`·`wy` 갱신). 중심 방위는 `seed`로 정한다. 종류는 해당 고리의 `types`, 구역 배율은 적용하지 않는다.
+- 기술마다 자신의 `bearing`이 있다. 매 간격 각 기술을 진행하기 전에 살아 있는 몬스터의 `d`·`x`를 그 기술의 방위 기준으로 다시 계산한 뒤 `stepProjectile`을 부른다. 몬스터의 `d`·`x`는 그 기술의 발사 지점과 방위 기준이다. `burnUndead` 전에는 `d = r`로 둔다.
 - 봇: 판마다 방위를 고른다 — 잡을 수 있는 거리(`bestDistance` 이내)의 남은 이벤트 대상이 있으면 3판에 1번은 그 방위, 나머지는 정북. 조준 오차는 `rng.range(-0.01, 0.01)` 라디안에 `resolveBearing`의 흔들림을 더한다. 습격에서는 집에 가장 가까운 몬스터의 방위를 겨냥한다. 그 밖의 봇 규칙·시간 계산은 기존과 같다.
 - 조정 목표는 Task 9와 같다(30~60분, 봇 기준 40~55분, 해금 시각 범위, 첫 판 15~200m, 5분 넘게 막히지 않음, 한 판 실제 30초 이하, 첫 습격 성공, 습격 5~30초). 추가: 봇이 마왕을 잡을 때까지 이벤트 대상을 6개 이상 잡는다; 마왕 처치 시점의 조준 흔들림(최대 각)으로 정북을 겨눴을 때 마왕(`radius 60`)을 맞힐 확률이 봇 기준 50% 이상이 되도록 `swayAngleScale`과 흔들림 노드를 조정한다.
 - 수치는 `src/data/*.json`만 고친다. 고정: 노드 id·requires·pos·branch·영향 stat 집합, 구간 경계, 결계·마왕 위치, 구역 각도, 이벤트 대상 id·위치.
 
-- [ ] **Step 1:** `raid.test.ts` 수정·추가(실패 확인): 모든 몬스터의 시작 방위가 `bearing ± spread` 안; 아무것도 안 쏘면 `(startMin − failLine) / walkSpeed` 부근에 돌파; 중심 방위로 충분한 힘을 반복 발사 → 성공; 반대 방위로만 쏘면 실패; 같은 seed → 같은 배치와 방위.
+- [ ] **Step 1:** `raid.test.ts` 수정·추가(실패 확인): 모든 몬스터의 시작 방위가 `bearing ± spread` 안; 아무것도 안 쏘면 `(startMin − yardRadius) / walkSpeed` 부근에 돌파; 중심 방위로 충분한 힘을 반복 발사 → 성공; 반대 방위로만 쏘면 실패; 같은 seed → 같은 배치와 방위.
 - [ ] **Step 2:** `RaidSim` 구현 → PASS.
 - [ ] **Step 3:** 봇 재작성, `balance.test.ts` 되살리고 추가 목표 단언. `npm run bot` 표에 이벤트 대상 처치 수와 마왕 명중률 추가.
 - [ ] **Step 4:** 수치 조정 → `npm test`·`npm run build`·`npm run bot` 통과.
@@ -656,13 +660,13 @@ export function resolveBearing(mouseBearing: number, elapsed: number, ratio: num
 - `World.setSanctuary(reach: number, progress01: number): void` — 집 중심의 원.
 - `World.setWardBroken(distance: number, bearing: number): void` / `World.flashWard(distance: number, bearing: number): void` — 결계 고리의 맞은 자리 연출.
 - `World.setLandmarks(done: string[]): void` — 남은 이벤트 대상 표시.
-- `CameraRig.setYard(bearing: number, zoom01?: number): void`, `setRaid(bearing: number, zoom01?: number): void`, `follow(wx: number, wy: number, bearing: number, dt: number): void`. `CameraRig.focusX`, `focusY`.
+- `CameraRig.setYard(wx: number, wy: number, bearing: number, zoom01?: number): void`, `setRaid(wx: number, wy: number, bearing: number, zoom01?: number): void` — 용사 위치의 어깨 뒤. 집이 카메라와 용사 사이를 가리면 집을 반투명하게 한다. `follow(wx: number, wy: number, bearing: number, dt: number): void`. `CameraRig.focusX`, `focusY`.
 - `Balance.camera: { fovYard: number; fovZoomed: number }` (시작값 55, 5).
 
 **요구:**
 - 집이 세계의 중심이고 사방이 땅이다. 구간은 동심원이며 경계에서 색과 소품이 섞인다. 구역(북 `default`, 동 `autumn`, 남 `swamp`, 서 `snow`)마다 색조와 소품 구성이 달라 방향을 돌리면 풍경이 바뀌고, 구역 경계도 부드럽게 섞인다.
 - 소품은 2차원 칸 단위로 결정적으로 배치하고 초점 주변만 만들어 재사용한다.
-- 집에서 정북으로 흙길이 마왕성까지 이어진다. 마당(집, 울타리, 텃밭)은 집 둘레에 있고 어느 방향을 봐도 어색하지 않다.
+- 집이 한가운데 있고 그 둘레가 마당이며, 반지름 `yardRadius`의 둥근 울타리가 마당을 두른다. 정북에 울타리 문이 있고 거기서 흙길이 마왕성까지 이어진다. 텃밭·빨랫줄·장작 같은 소품이 마당 곳곳에 있어 어느 쪽에 서도 어색하지 않다.
 - 크기 보정 실루엣은 제거한다. 마왕성은 정북 10,000m의 실제 모델뿐이고(먼 거리용 단순 모델 허용, 위치·크기는 실제), 마당 기본 시야에서 지평선 위의 아주 작은 형체로 보인다. `zoom01 = 1`에서 첨탑이 구분되는 실루엣으로 화면 높이의 1/6 이상.
 - 원경: 초점 주변 상세 범위 밖도 실제 위치에 단순화된 큰 덩어리로 그린다(언덕과 마을, 숲의 수관, 바위 능선과 메사, 첨탑과 용암빛 — 구역 테마 반영). 확대하면 구간들이 겹겹이 압축되어 보이고, 가까워지면 상세 소품으로 이어진다.
 - 대기 원근으로 거리감을 내되 확대 시 10km 밖 성이 식별된다. 확대해도 가까운 물체와 외곽선이 깨지지 않는다.
@@ -680,9 +684,9 @@ export function resolveBearing(mouseBearing: number, elapsed: number, ratio: num
 **Files:** Modify `src/render/actors.ts`, `effects.ts`, `assets.ts`(및 Task 11이 나눈 파일), `src/main.ts`, `tools/shot.ts`
 
 **Interfaces — Produces:**
-- `Party.setBearing(bearing: number): void` — 파티가 집 앞에서 그 방향을 보고 선다.
+- `Party.setPose(wx: number, wy: number, bearing: number, moving: boolean): void` — 선두(검사)가 그 위치에서 그 방향을 보고, 나머지는 뒤따르는 대형으로 선다. `moving`이면 걷는 동작. 정리 중인 직업은 집 옆에서 빗자루질.
 - `MonsterView.setField(seed: number, done: string[]): void` — 초점 주변 들판 몬스터(`monstersNear`)와 남은 이벤트 대상을 배우로 보여준다. `MonsterView.setRun(monsters: Monster[]): void` — 판 중에는 발사선 몬스터의 상태(체력·생사)를 `key`로 덮어쓴다. `MonsterView.update(focusX, focusY, dt)`.
-- `Effects.sync(projectiles: Projectile[])` — 기술의 세계 위치는 `toWorld(p.d, p.x, p.bearing)`.
+- `Effects.sync(projectiles: Projectile[])` — 기술의 세계 위치는 `toWorld(p.d, p.x, p.ox, p.oy, p.bearing)`.
 - 이벤트의 `d`·`x`(explode, projEnd)는 해당 기술의 `bearing`으로 세계 좌표로 바꾼다.
 
 **요구:**
@@ -698,8 +702,9 @@ export function resolveBearing(mouseBearing: number, elapsed: number, ratio: num
 
 ### Task 12·13·14·16 수정 사항 (각 태스크 본문에 우선)
 
-- **Task 12 조준:** 마우스 좌우 이동으로 방위를 돌린다. 캔버스를 처음 클릭하면 포인터 잠금을 걸어 끝없이 돌 수 있게 하고(Esc로 해제, 해제 중에는 화면 좌우 가장자리 쪽에 마우스를 두면 그쪽으로 돈다), `A`/`D`·좌우 방향키로도 돈다. 감도는 `balance.json`의 `camera.turnSpeed`. 차지 중에는 차지 비율이 `zoom01`로 들어가 확대되고, 확대 중에는 회전 감도가 시야각에 비례해 줄어든다. `Launch.bearing = resolveBearing(...)`. 디버그: `debugBearing(b)`, `debugFire(bearing, ratio)`.
-- **Task 12 판 시작:** `corridorMonsters(progress.runs + 1, bearing, data, progress)`로 `RunSim`을 만든다. `MonsterView.setField(progress.runs + 1, landmarksDone)`도 같은 seed. 판이 끝나면 seed가 바뀌어 들판이 새로 배치된다. 카메라 `follow(wx, wy, bearing, dt)`.
+- **Task 12 이동:** `W`/`A`/`S`/`D`(카메라 기준)로 마당 안을 걷는다. 속도는 `balance.json`의 `camera.walkSpeed`(시작값 5m/s). 위치는 매 프레임 `clampToYard`로 제한한다. 차지 중에는 걷지 못한다. 위치는 저장하지 않고 시작 위치는 북쪽 문 앞이다. `Launch.ox`·`oy`는 용사 위치. 자동 발사는 현재 위치·현재 방위로 쏜다. 디버그: `debugPos(wx, wy)`.
+- **Task 12 조준:** 마우스 좌우 이동으로 방위를 돌린다. 캔버스를 처음 클릭하면 포인터 잠금을 걸어 끝없이 돌 수 있게 하고(Esc로 해제, 해제 중에는 화면 좌우 가장자리 쪽에 마우스를 두면 그쪽으로 돈다), 좌우 방향키(또는 `Q`/`E`)로도 돈다. 감도는 `balance.json`의 `camera.turnSpeed`. 차지 중에는 차지 비율이 `zoom01`로 들어가 확대되고, 확대 중에는 회전 감도가 시야각에 비례해 줄어든다. `Launch.bearing = resolveBearing(...)`. 디버그: `debugBearing(b)`, `debugFire(bearing, ratio)`.
+- **Task 12 판 시작:** `corridorMonsters(progress.runs + 1, ox, oy, bearing, data, progress)`로 `RunSim`을 만든다. `MonsterView.setField(progress.runs + 1, landmarksDone)`도 같은 seed. 판이 끝나면 seed가 바뀌어 들판이 새로 배치된다. 카메라 `follow(wx, wy, bearing, dt)`.
 - **Task 12 HUD:** 상단에 방위 띠(현재 방위 중심 ±60° 표시, 북·동·남·서 글자, 마왕성 아이콘, 남은 이벤트 대상 아이콘 — 닿을 수 있는 거리면 밝게, 습격 방향 표시). 그 아래 거리 바는 "지금 방향"의 0~10,000m: 구간 경계(결계) 눈금, 역대 최고, 성역 반경, 기술 위치 마커; 정북 ±1° 안이면 끝에 마왕성 아이콘, 아니면 `세상의 끝`. 이벤트 대상을 처음 잡으면 `toast`와 큰 골드 연출.
 - **Task 13:** 변경 없음.
 - **Task 14 습격:** 경고와 함께 방위 띠에 오는 방향을 표시하고 화면 가장자리에 방향 화살표를 띄운다. 플레이어가 직접 돌아서 막는다. `shot` 시나리오는 `debugBearing(raid.bearing)`을 쓴다.
