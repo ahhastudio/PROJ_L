@@ -1,0 +1,110 @@
+import { burnUndead, createProjectile, stepProjectile } from './projectiles';
+import { Rng } from './rng';
+import { monsterGold, monsterHp } from './spawn';
+import { CLASS_ORDER } from './types';
+import type { GameData, Launch, Monster, PartyStats, Projectile, SimEvent } from './types';
+
+const EPS = 1e-9;
+const PROJECTILE_OVERSHOOT = 50;   // 시작 구역 끝을 이만큼 넘으면 기술 소멸(m)
+
+interface Scheduled { at: number; cls: 'sword' | 'archer' | 'mage'; launch: Launch; stats: PartyStats; }
+
+/** 습격: 몬스터가 집으로 걸어오는 동안 플레이어가 반복해서 쏜다. */
+export class RaidSim {
+  readonly monsters: Monster[] = [];
+  readonly projectiles: Projectile[] = [];
+  outcome: 'ongoing' | 'success' | 'fail' = 'ongoing';
+  time = 0;
+  private readonly schedule: Scheduled[] = [];
+  private sanctuaryPending = false;
+  private sanctuaryDone = false;
+  private nextProjId = 1;
+  private kills = 0;
+  private gold = 0;
+
+  constructor(private readonly data: GameData, raidIndex: number, seed: number) {
+    const rng = new Rng(seed);
+    const b = data.balance;
+    const r = b.raid;
+    const gate = data.zones.gatekeepers[raidIndex];
+    const zone = data.zones.zones.find((z) => z.from === gate)!;
+    const count = r.countBase + r.countPerRaid * raidIndex;
+    for (let i = 0; i < count; i++) {
+      const type = zone.types[rng.int(0, zone.types.length - 1)];
+      const def = data.monsters[type];
+      const hp = monsterHp(type, gate, data) * r.hpFactor;
+      this.monsters.push({
+        id: i, type, d: rng.range(r.startMin, r.startMax), x: rng.range(-b.roadHalf, b.roadHalf),
+        hp, maxHp: hp, gold: monsterGold(type, gate, data),
+        radius: def.radius, undead: def.undead, blocksRoad: def.blocksRoad, alive: true, burned: false,
+      });
+    }
+  }
+
+  /** 지금 시각부터 launchGap 간격으로 기술을 발사하도록 예약한다. */
+  fire(stats: PartyStats, launch: Launch): void {
+    let n = 0;
+    for (const cls of CLASS_ORDER) {
+      if (cls === 'priest' || !stats.active.includes(cls)) continue;
+      this.schedule.push({ at: this.time + n * this.data.balance.launchGap, cls, launch, stats });
+      n++;
+    }
+    if (!this.sanctuaryDone && stats.active.includes('priest')) {
+      this.sanctuaryDone = true;
+      this.sanctuaryPending = true;
+    }
+  }
+
+  step(stats: PartyStats, dt: number): SimEvent[] {
+    const out: SimEvent[] = [];
+    if (this.outcome !== 'ongoing') return out;
+    const b = this.data.balance;
+    const r = b.raid;
+
+    if (this.sanctuaryPending) {
+      this.sanctuaryPending = false;
+      out.push({ type: 'sanctuary', reach: stats.priest.reach });
+    }
+    for (let i = 0; i < this.schedule.length;) {
+      const s = this.schedule[i];
+      if (s.at > this.time + EPS) { i++; continue; }
+      this.schedule.splice(i, 1);
+      const p = createProjectile(this.nextProjId++, s.cls, s.launch, s.stats, b, 0);
+      this.projectiles.push(p);
+      out.push({ type: 'launch', cls: s.cls, projId: p.id });
+    }
+
+    for (const m of this.monsters) if (m.alive) m.d -= r.walkSpeed * dt;
+    if (this.monsters.some((m) => m.alive && m.d <= r.failLine)) {
+      this.time += dt;
+      this.outcome = 'fail';
+      out.push({ type: 'raidBreach' });
+      out.push({ type: 'finished' });
+      return out;
+    }
+
+    burnUndead(this.monsters, stats, dt, out);
+    for (const p of this.projectiles) {
+      stepProjectile(p, this.monsters, stats, b, dt, r.walkSpeed * dt, out);
+      if (p.alive && p.d > r.startMax + PROJECTILE_OVERSHOOT) {
+        p.alive = false;
+        out.push({ type: 'projEnd', projId: p.id, d: p.d, x: p.x });
+      }
+    }
+    this.time += dt;
+
+    for (const e of out) {
+      if (e.type === 'kill') { this.kills++; this.gold += e.gold; }
+    }
+    if (!this.monsters.some((m) => m.alive)) {
+      this.outcome = 'success';
+      out.push({ type: 'finished' });
+    }
+    return out;
+  }
+
+  result(): { kills: number; gold: number } {
+    const mult = this.outcome === 'success' ? this.data.balance.raid.rewardMult : 1;
+    return { kills: this.kills, gold: this.gold * mult };
+  }
+}
