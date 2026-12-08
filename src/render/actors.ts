@@ -20,7 +20,9 @@ const SWEEP_SPOTS: [number, number, number][] = [
 const FENCE_GAP = 0.7;
 /** 동료가 선두와 이만큼(m)보다 가까우면 비켜 선다. */
 const LEADER_GAP = 0.9;
-const CHARGE_GLOW: Record<ClassId, number> = { sword: 0x9ad8ff, archer: 0xc8ff7a, mage: 0xff8a3a, priest: 0xffe27a };
+
+/** 파티 한 명(연출이 읽는다): 보이고(visible) 정리 중이 아니면(!cleaning) 차지·발사에 참여한다. */
+export interface PartyMember { readonly cls: ClassId; readonly actor: Actor; readonly visible: boolean; readonly cleaning: boolean; }
 
 interface Hero { cls: ClassId; actor: Actor; glow: THREE.Sprite; flash: number; cleaning: boolean; visible: boolean; loop: Anim; }
 
@@ -33,6 +35,8 @@ export class Party {
   private y: number;
   private bearing = 0;
   private moving = false;
+  /** 무기 끝 차지 빛의 세기 배율(연출 단계: 처음엔 은은하게) */
+  private glowGain = 1;
 
   constructor(stage: Stage, balance: Balance) {
     this.stage = stage;
@@ -44,7 +48,7 @@ export class Party {
       actor.object.visible = false;
       stage.origin.add(actor.object);
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: glowTexture(), color: CHARGE_GLOW[cls], blending: THREE.AdditiveBlending,
+        map: glowTexture(), color: new THREE.Color(balance.spectacle.colors[cls]), blending: THREE.AdditiveBlending,
         transparent: true, depthWrite: false, fog: false,
       }));
       glow.visible = false;
@@ -80,6 +84,24 @@ export class Party {
     this.place();
   }
 
+  /** 직업 순서(CLASS_ORDER)대로 파티 전원. */
+  get members(): readonly PartyMember[] { return this.heroes; }
+
+  /** 무기 끝 차지 빛 세기 배율. */
+  setGlowGain(g: number): void {
+    this.glowGain = Math.max(0, g);
+  }
+
+  /** 만충 순간: 차지 중인 용사들의 무기 끝이 한 번 번쩍인다. */
+  pulse(): void {
+    for (const h of this.heroes) if (h.visible && !h.cleaning) h.flash = Math.max(h.flash, 0.8);
+  }
+
+  /** 모든 용사 몸에 카메라 층 layer를 더 켠다(발사 컷인 카메라가 그 층만 본다). */
+  enableLayer(layer: number): void {
+    for (const h of this.heroes) h.actor.object.traverse((o) => o.layers.enable(layer));
+  }
+
   /** 그 직업의 공격 동작(빠르게 끊어 치기)과 무기 끝 번쩍임. */
   fire(cls: ClassId): void {
     const h = this.heroes.find((x) => x.cls === cls);
@@ -94,10 +116,11 @@ export class Party {
       h.actor.update(dt);
       h.flash = Math.max(0, h.flash - dt * 4);
       const charging = !h.cleaning && this.charge > 0;
-      const s = (charging ? 0.25 + this.charge * 1.1 * (1 + Math.sin(t * 18) * 0.06) : 0) + h.flash * 1.8;
+      const g = this.glowGain;
+      const s = (charging ? (0.25 + this.charge * 1.1 * (1 + Math.sin(t * 18) * 0.06)) * g : 0) + h.flash * 1.8;
       h.glow.visible = h.visible && s > 0.01;
       h.glow.scale.setScalar(s);
-      h.glow.material.opacity = Math.min(1, (charging ? 0.35 + this.charge * 0.65 : 0) + h.flash);
+      h.glow.material.opacity = Math.min(1, (charging ? (0.35 + this.charge * 0.65) * Math.min(1, g) : 0) + h.flash);
     }
   }
 

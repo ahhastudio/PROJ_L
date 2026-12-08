@@ -1,0 +1,265 @@
+// 연출 감독: 진행 단계(src/spectacle.ts)에 따라 차지(ChargeFx)·발사 컷인(CutIn + CutInRenderer)·비행 속도감·
+// 큰 처치의 잠깐 멈춤과 번쩍임을 묶고, 화면 덧그림(ScreenFx)과 카메라(흔들림·화각)에 값을 넣는다.
+// 화면만 다룬다: sim 규칙·입력 상태는 건드리지 않는다. 컷인·멈춤은 Game이 runDt()로 받은 늘인 시간으로 sim을 돌려서 생긴다.
+import * as THREE from 'three';
+import type { ClassId, SpectacleTuning } from '../sim/types';
+import { CLASS_ORDER } from '../sim/types';
+import {
+  CutIn, HitStop, MAX_TIER, chargeLayers, cutInSeconds, flightFx, newChargeLayers, perTier, shouldCutIn,
+} from '../spectacle';
+import type { Party } from './actors';
+import type { CameraRig } from './camera';
+import { ChargeFx } from './charge-fx';
+import { CUTIN_LAYER, CutInRenderer } from './cut-in';
+import type { ImpactSink } from './effects';
+import { MAX_CUT_SLIVERS, ScreenFx, srgbColor } from './screen-fx';
+import type { Stage } from './scene';
+
+const FLASH_DECAY = 7;          // 1/초
+const HELD_FADE = 5;            // 컷인 뒤 붙잡아 둔 차지 연출이 사라지는 빠르기(1/초)
+const SPEED_RATE = 4;           // 속도선이 따라가는 빠르기(1/초)
+
+export class SpectacleView implements ImpactSink {
+  readonly cutIn: CutIn;
+  readonly hitStopper: HitStop;
+  private tierValue = 0;
+  private readonly screen: ScreenFx;
+  private readonly chargeFx: ChargeFx;
+  private readonly cutRenderer: CutInRenderer;
+  private readonly layers = newChargeLayers();
+  private readonly srgb: Record<ClassId, THREE.Color>;
+  private readonly white = new THREE.Color(1, 1, 1);
+  private flashAmt = 0;
+  private readonly flashCol = new THREE.Color(1, 1, 1);
+  private wasFull = false;
+  /** 컷인 동안(그리고 그 뒤 잠깐) 차지 연출을 붙잡아 둔다 */
+  private held = 0;
+  private heldRatio = 0;
+  private readonly cutObjects: THREE.Object3D[] = [];
+  private speed = 0;
+  private pendingKick = false;
+  private debugFreezeCut = -1;
+  /** 프레임 간격의 이동 평균(초): 느리면 비싼 일을 줄인다 */
+  private avgDt = 1 / 60;
+  private frameNo = 0;
+
+  constructor(private readonly stage: Stage, private readonly rig: CameraRig, private readonly party: Party, private readonly t: SpectacleTuning) {
+    const lin = {} as Record<ClassId, THREE.Color>;
+    this.srgb = {} as Record<ClassId, THREE.Color>;
+    for (const c of CLASS_ORDER) {
+      lin[c] = new THREE.Color(t.colors[c]);
+      this.srgb[c] = srgbColor(t.colors[c], new THREE.Color());
+    }
+    this.cutIn = new CutIn(t.cutIn);
+    this.hitStopper = new HitStop(t.hitStop);
+    this.chargeFx = new ChargeFx(stage, lin, t.charge.readySeconds);
+    party.enableLayer(CUTIN_LAYER);
+    this.cutRenderer = new CutInRenderer(stage);
+    this.screen = new ScreenFx(stage.renderer, stage.scene, this.cutRenderer.target.texture);
+    this.screen.warmUp(stage.camera, stage.scene);
+    rig.shakeScale = Math.max(0, t.shake);
+  }
+
+  get tier(): number { return this.tierValue; }
+  get cutting(): boolean { return this.cutIn.active; }
+
+  setTier(tier: number): void {
+    this.tierValue = Math.max(0, Math.min(MAX_TIER, Math.floor(tier)));
+    this.party.setGlowGain(perTier(this.t.charge.glow, this.tierValue));
+  }
+
+  // ── ImpactSink ─────────────────────────────────────────────────
+
+  hitStop(seconds: number): void {
+    this.hitStopper.request(seconds);
+  }
+
+  flash(amount: number, color: THREE.Color = this.white): void {
+    const a = amount * Math.max(0, this.t.flash);
+    if (a <= this.flashAmt) return;
+    this.flashAmt = a;
+    this.flashCol.copy(color);
+  }
+
+  // ── 마당 ───────────────────────────────────────────────────────
+
+  /** 마당 한 프레임: 차지 비율에 따라 층을 켜고, 만충 순간의 박자를 친다. */
+  yard(dt: number, ratio: number, charging: boolean): void {
+    const L = chargeLayers(this.tierValue, charging ? ratio : 0, this.t, this.layers);
+    const full = charging && ratio >= 0.999;
+    if (full && !this.wasFull) {
+      // 만충 박자: 무기 끝 번쩍임 + 발밑 파동 + 화면 번쩍임(단계 0은 아주 약하게)
+      this.party.pulse();
+      if (this.tierValue >= 1) this.chargeFx.ready();
+      this.flash(0.12 + 0.07 * this.tierValue, this.leaderColor());
+      if (this.tierValue >= this.t.unlocks.shake) this.rig.shake(0.25);
+    }
+    this.wasFull = full;
+    this.chargeFx.update(dt, this.party.members, charging, L);
+    this.rig.rumble = L.shake * this.t.charge.shakeMax;
+    this.rig.fovScale = 1 - L.focus * this.t.charge.pushIn;
+    this.lightningFlash();
+    const s = this.screen.state;
+    s.focus = L.focus;
+    s.gather = L.dust;
+    s.dark = L.sky * 0.85;
+    s.speed = 0;
+    s.pulse = full && this.tierValue >= 2 ? 0.2 + 0.15 * Math.sin(performance.now() / 70) : 0;
+    s.tint.copy(this.leaderColor());
+    s.cutCount = 0;
+    this.decayFlash(dt);
+    this.speed = 0;
+  }
+
+  /**
+   * 발사(판 시작). 컷인 조건이면 컷인을 시작하고 true(차지 자세와 연출은 컷인이 끝날 때까지 붙잡아 둔다).
+   * 아니면 곧바로 화각 차기.
+   */
+  launch(ratio: number): boolean {
+    this.wasFull = false;
+    this.heldRatio = ratio;
+    this.held = 1;
+    this.rig.fovScale = 1;
+    this.cutObjects.length = 0;
+    for (const m of this.party.members) if (m.visible && !m.cleaning && this.cutObjects.length < MAX_CUT_SLIVERS) this.cutObjects.push(m.actor.object);
+    const n = this.cutObjects.length;
+    const s = this.screen.state;
+    let k = 0;
+    for (const m of this.party.members) if (m.visible && !m.cleaning && k < MAX_CUT_SLIVERS) s.cutColors[k++].copy(this.srgb[m.cls]);
+    if (n > 0 && shouldCutIn(this.tierValue, ratio, this.t)) {
+      this.cutIn.start(cutInSeconds(this.tierValue, ratio, n, this.t), n);
+      this.flash(0.55);
+      this.pendingKick = true;
+      return true;
+    }
+    this.kick();
+    return false;
+  }
+
+  /** 발사 입력: 컷인을 건너뛴다. */
+  skip(): void {
+    this.cutIn.skip();
+  }
+
+  /**
+   * 판의 실제 dt → sim·이펙트에 쓸 늘인 dt. 컷인 동안 0(시간이 멈춘다), 큰 처치 멈춤 동안 slow배.
+   * 컷인이 막 끝났으면 화각을 찬다.
+   */
+  runDt(dt: number): number {
+    if (this.cutIn.active) {
+      const hold = this.debugFreezeCut;
+      this.cutIn.update(hold < 0 ? dt : Math.min(dt, Math.max(0, hold * this.cutIn.total - this.cutIn.elapsed)));
+      if (!this.cutIn.active) this.endCut();
+      return 0;
+    }
+    return this.hitStopper.advance(dt);
+  }
+
+  /** 판 한 프레임(그리고 결과 화면): 속도선·추적 화각·속도 흔들림·연속 처치 맥동, 컷인 조각. speed: 보이는 속도(m/s). */
+  run(dt: number, speed: number, flying: boolean, chain: number): void {
+    const s = this.screen.state;
+    const f = flightFx(this.tierValue, speed, this.t);
+    const target = flying && !this.cutIn.active ? f.lines : 0;
+    this.speed += (target - this.speed) * (1 - Math.exp(-SPEED_RATE * dt));
+    this.rig.followFovAdd = f.fovWide * (flying ? 1 : 0.5);
+    this.rig.rumble = flying && !this.cutIn.active ? f.shake * this.speed : 0;
+    this.rig.fovScale = 1;
+    // 컷인 동안 차지 연출을 붙잡아 두고, 끝나면 빠르게 사라지게
+    if (!this.cutIn.active) this.held = Math.max(0, this.held - dt * HELD_FADE);
+    const L = chargeLayers(this.tierValue, this.heldRatio * this.held, this.t, this.layers);
+    this.chargeFx.update(dt, this.party.members, this.held > 0.02, L);
+    s.focus = this.cutIn.active ? Math.max(L.focus, 0.6) : L.focus * this.held;
+    s.gather = L.dust * this.held;
+    s.dark = this.cutIn.active ? Math.max(0.55, L.sky) : L.sky * 0.85 * this.held;
+    s.speed = this.speed;
+    s.pulse = chain * (0.2 + 0.8 * this.tierValue / MAX_TIER) * 0.8;
+    s.tint.copy(this.leaderColor());
+    this.updateCutState();
+    this.decayFlash(dt);
+  }
+
+  /** 트리·결과 등: 차지 연출을 끄고 덧그림을 가라앉힌다. */
+  idle(dt: number): void {
+    this.chargeFx.hide();
+    this.rig.rumble = 0;
+    this.rig.fovScale = 1;
+    const s = this.screen.state;
+    s.focus = s.dark = s.pulse = s.gather = 0;
+    this.speed += (0 - this.speed) * (1 - Math.exp(-SPEED_RATE * dt));
+    s.speed = this.speed;
+    s.cutCount = 0;
+    this.decayFlash(dt);
+  }
+
+  /** 판이 끝나 마당으로: 남은 컷인·멈춤을 정리한다. */
+  reset(): void {
+    if (this.cutIn.active) this.endCut();
+    this.cutIn.cancel();
+    this.hitStopper.reset();
+    this.held = 0;
+    this.speed = 0;
+    this.rig.followFovAdd = 0;
+    this.screen.state.cutCount = 0;
+  }
+
+  /** 렌더 직전(프레임마다): 컷인 얼굴을 그리고 덧그림 값을 셰이더로. */
+  beforeRender(dt: number): void {
+    this.avgDt += (dt - this.avgDt) * 0.1;
+    this.frameNo++;
+    // 느린 기기(평균 24fps 미만)에서는 컷인 얼굴을 두 프레임에 한 번만 다시 그린다(그림은 남아 있다)
+    const slow = this.avgDt > 1 / 24;
+    if (this.cutIn.active && (!slow || (this.frameNo & 1) === 0 || this.cutIn.elapsed < 0.05)) {
+      this.cutRenderer.render(this.cutObjects, this.cutIn.progress);
+    }
+    this.chargeFx.economy = slow;
+    this.screen.apply(dt);
+  }
+
+  /** 디버그: 컷인 진행이 p에 이르면 거기서 멈춰 둔다(스크린샷용, 음수면 끔). */
+  debugHoldCut(p: number): void {
+    this.debugFreezeCut = p;
+  }
+
+  // ── 안쪽 ───────────────────────────────────────────────────────
+
+  private endCut(): void {
+    this.screen.state.cutCount = 0;
+    if (this.pendingKick) this.kick();
+  }
+
+  private kick(): void {
+    this.pendingKick = false;
+    const f = this.t.flight;
+    this.rig.kick(perTier(f.fovKick, this.tierValue), f.kickDecay);
+    if (this.tierValue >= 1) this.flash(0.15 + 0.05 * this.tierValue, this.leaderColor());
+    this.rig.shake(0.1 + 0.08 * this.tierValue);
+  }
+
+  private updateCutState(): void {
+    const s = this.screen.state;
+    if (!this.cutIn.active) { s.cutCount = 0; return; }
+    s.cutCount = this.cutIn.count;
+    for (let i = 0; i < MAX_CUT_SLIVERS; i++) s.cutAppear[i] = i < s.cutCount ? this.cutIn.appear(i) : 0;
+    s.cutOut = this.cutIn.out;
+  }
+
+  private lightningFlash(): void {
+    if (this.chargeFx.strike <= 0) return;
+    this.flash(0.3 * this.chargeFx.strike);
+    this.rig.shake(0.15);
+    this.chargeFx.strike = 0;
+  }
+
+  private decayFlash(dt: number): void {
+    const s = this.screen.state;
+    s.flash = this.flashAmt;
+    s.flashColor.copy(this.flashCol);
+    this.flashAmt *= Math.exp(-FLASH_DECAY * dt);
+    if (this.flashAmt < 0.005) this.flashAmt = 0;
+  }
+
+  private leaderColor(): THREE.Color {
+    for (const m of this.party.members) if (m.visible && !m.cleaning) return this.srgb[m.cls];
+    return this.srgb.sword;
+  }
+}

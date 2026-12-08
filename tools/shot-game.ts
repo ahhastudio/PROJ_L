@@ -413,6 +413,91 @@ const gameStall: Scenario = async (ctx) => {
   await snap(ctx, 'game-stall');
 };
 
+
+/** 루프가 스스로 멈출 때까지(debugFreezeOnKill) 기다렸다가 찍고 다시 푼다. */
+async function snapWhenFrozen(ctx: ScenarioCtx, shot: string): Promise<void> {
+  await ctx.page.waitForFunction(() => window.__shotFreeze === true, undefined, { timeout: WAIT_MS, polling: 200 });
+  await ctx.page.waitForTimeout(400);
+  const path = ctx.file(shot);
+  await ctx.page.screenshot({ path, timeout: 120_000 });
+  await ctx.page.evaluate('window.__shotFreeze = false');
+  console.log(path);
+}
+
+/** 실제 마우스로 차지한다(떼지 않는다). 화면 차지가 upTo(기본 만충)에 이를 때까지. */
+async function chargeFull(ctx: ScenarioCtx, upTo = 1): Promise<DebugState> {
+  await refusePointerLock(ctx);
+  const vp = ctx.page.viewportSize()!;
+  await ctx.page.mouse.move(vp.width / 2, vp.height / 2);
+  await ctx.page.mouse.down();
+  const s = await waitState(ctx, `차지 ${upTo}`, (x) => x.charging && x.charge >= upTo - 1e-9);
+  await frames(ctx, 3);
+  return s;
+}
+
+// 연출 단계 0: 새 게임 만충 — 게이지와 무기 끝 빛뿐, 놓으면 컷인 없이 바로 날아간다
+const gameFxCharge0: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  const s0 = await state(page);
+  check(ctx, s0.tier === 0, `새 게임은 연출 단계 0 (${s0.tier})`);
+  await chargeFull(ctx);
+  await snap(ctx, 'game-fx-charge-t0');
+  await page.mouse.up();
+  const r = await waitState(ctx, '발사', (x) => x.mode === 'run');
+  check(ctx, !r.cutIn, '단계 0에서는 컷인이 없다');
+};
+
+// 꼭대기 단계: 모든 노드를 사서 파티 4명 — 만충의 기운·먼지·갈라짐·집중선·하늘 어둡게, 놓으면 컷인, 그다음 비행 속도선
+const gameFxTop: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => { window.__game!.debugGold(1e12); window.__game!.debugBuyAll(); });
+  const s0 = await frames(ctx, 2);
+  check(ctx, s0.tier === 4 && s0.unlocked.length === 4, `노드를 다 사면 연출 단계 4, 파티 4명 (${s0.tier}, ${s0.unlocked.join(',')})`);
+  await chargeFull(ctx);
+  await snap(ctx, 'game-fx-charge-t4');
+  await page.evaluate(() => window.__game!.debugHoldCutIn(0.55));
+  await page.mouse.up();
+  const c = await waitState(ctx, '컷인 한가운데', (x) => x.mode === 'run' && x.cutIn && x.cutProgress >= 0.5);
+  check(ctx, (c.simTime ?? 1) === 0, `컷인 동안 sim이 멈춰 있다 (simTime ${c.simTime})`);
+  await frames(ctx, 2);
+  await snap(ctx, 'game-fx-cutin');
+  await page.evaluate(() => window.__game!.debugHoldCutIn(-1));
+  // 발사 입력으로 건너뛰기
+  await page.mouse.down();
+  await page.mouse.up();
+  const f = await waitState(ctx, '컷인이 끝나고 비행', (x) => !x.cutIn && (x.lead ?? 0) > 40);
+  check(ctx, !f.cutIn && (f.simTime ?? 0) > 0, '컷인이 끝나면 sim이 이어진다');
+  await snap(ctx, 'game-fx-flight');
+};
+
+// 단계 2, 혼자: 컷인 한 칸
+const gameFxCutin1: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => { window.__game!.debugSpectacleTier(2); window.__game!.debugHoldCutIn(0.6); });
+  await page.evaluate((b) => window.__game!.debugFire(b, 1), PACK_BEARING);
+  const c = await waitState(ctx, '컷인', (x) => x.cutIn && x.cutProgress >= 0.55);
+  check(ctx, c.tier === 2, '단계 2');
+  await frames(ctx, 2);
+  await snap(ctx, 'game-fx-cutin1');
+  await page.evaluate(() => window.__game!.debugHoldCutIn(-1));
+  await waitState(ctx, '컷인 끝', (x) => !x.cutIn);
+};
+
+// 단계 2 파괴: 처치 순간 2프레임 뒤에 멈춰 찍는다(정지 화면에서 부서짐이 읽혀야 한다)
+const gameFxDestroy: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => { window.__game!.debugSpectacleTier(2); window.__game!.debugFreezeOnKill(0, 0, 3); });
+  await page.evaluate((b) => window.__game!.debugFire(b, 1), PACK_BEARING);
+  await snapWhenFrozen(ctx, 'game-fx-destroy');
+  const s = await state(page);
+  check(ctx, (s.kills ?? 0) >= 1, `처치 (${s.kills})`);
+  await untilResult(ctx);
+};
+
 /** 시나리오를 돌리고, 단언 실패로 멈췄으면 조용히 끝낸다(오류는 ctx.errors에 있다). */
 function guard(fn: Scenario): Scenario {
   return async (ctx) => {
@@ -431,4 +516,8 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-stall': guard(gameStall),
   'game-pitch': guard(gamePitch),
   'game-break': guard(gameBreak),
+  'game-fx-charge0': guard(gameFxCharge0),
+  'game-fx-top': guard(gameFxTop),
+  'game-fx-cutin1': guard(gameFxCutin1),
+  'game-fx-destroy': guard(gameFxDestroy),
 };

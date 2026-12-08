@@ -82,6 +82,17 @@ export class CameraRig {
   private fromFov = 55;
   private blend = 1;
   private trauma = 0;
+  /** 흔들림 배율(편의 설정 spectacle.shake). shake()로 들어오는 양에 곱한다. */
+  shakeScale = 1;
+  /** 지속 미세 흔들림(m): 차지·비행 속도감. 부르는 쪽이 매 프레임 정한다(shakeScale은 부르는 쪽이 이미 곱했다). */
+  rumble = 0;
+  /** 마당 화각 배율(차지 밀어 넣기, 1보다 작으면 조금 다가간다). 화면 가운데(조준선)는 그대로다. */
+  fovScale = 1;
+  /** 추적 화각에 더하는 각(도): 빠를수록 넓게. */
+  followFovAdd = 0;
+  /** 발사 순간 넓어졌다 가라앉는 각(도) */
+  private fovKick = 0;
+  private kickDecay = 2.5;
   private readonly v = new THREE.Vector3();
   private readonly w = new THREE.Vector3();
 
@@ -143,7 +154,13 @@ export class CameraRig {
   }
 
   shake(amount: number): void {
-    this.trauma = Math.min(1, this.trauma + amount);
+    this.trauma = Math.min(1, this.trauma + amount * this.shakeScale);
+  }
+
+  /** 화각을 deg만큼 확 넓혔다가 decay(1/초)로 가라앉힌다(발사 순간). */
+  kick(deg: number, decay: number): void {
+    this.fovKick = Math.max(this.fovKick, deg);
+    this.kickDecay = decay;
   }
 
   update(dt: number): void {
@@ -161,6 +178,7 @@ export class CameraRig {
     }
     this.blend = Math.min(1, this.blend + dt / MODE_BLEND);
     this.trauma = Math.max(0, this.trauma - SHAKE_DECAY * dt);
+    this.fovKick *= Math.exp(-this.kickDecay * dt);
     this.compose();
     this.apply();
   }
@@ -209,7 +227,7 @@ export class CameraRig {
       // 조준선: 용사 자리 발사 높이에서 pitch로 나가는 탄도 위, dist 앞의 점을 본다(화면 가운데 = 기술이 가는 곳)
       simToWorld(tx - fx * back + rx * right, ty - fy * back + ry * right, eye, up);
       simToWorld(tx + fx * dist, ty + fy * dist, look, this.aimHeight + Math.tan(this.pitch) * dist);
-      fov = this.fovFor(z);
+      fov = this.fovFor(z) * this.fovScale;
     } else if (this.mode === 'raid') {
       simToWorld(tx - fx * RAID_BACK, ty - fy * RAID_BACK, eye, RAID_UP);
       simToWorld(tx + fx * RAID_LOOK_AHEAD, ty + fy * RAID_LOOK_AHEAD, look, 0);
@@ -218,6 +236,7 @@ export class CameraRig {
       const lift = this.followH - this.aimHeight;
       simToWorld(tx - fx * FOLLOW_BACK, ty - fy * FOLLOW_BACK, eye, Math.max(FOLLOW_UP * 0.5, FOLLOW_UP + lift));
       simToWorld(tx + fx * FOLLOW_LOOK_AHEAD, ty + fy * FOLLOW_LOOK_AHEAD, look, FOLLOW_LOOK_Y + lift);
+      fov = this.fovFor(0) + this.followFovAdd + this.fovKick;
     } else {
       eye.copy(this.staticEye);
       look.copy(this.staticLook);
@@ -243,7 +262,7 @@ export class CameraRig {
   private apply(): void {
     const cam = this.stage.camera;
     cam.position.copy(this.eye);
-    const s = this.trauma * this.trauma * SHAKE_MAX;
+    const s = this.trauma * this.trauma * SHAKE_MAX + Math.max(0, this.rumble);
     if (s > 0) {
       cam.position.x += (Math.random() * 2 - 1) * s;
       cam.position.y += (Math.random() * 2 - 1) * s;

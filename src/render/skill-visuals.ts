@@ -25,7 +25,7 @@ function crescentGeometry(thick: number): THREE.BufferGeometry {
 }
 
 /** 십자로 엇갈린 두 장의 꼬리 띠(+z 방향으로 length, 끝으로 갈수록 가늘고 어두워진다). */
-function trailGeometry(length: number, width: number): THREE.BufferGeometry {
+export function trailGeometry(length: number, width: number): THREE.BufferGeometry {
   const pos: number[] = [], col: number[] = [];
   const quad = (ax: number, ay: number) => {
     pos.push(-ax, -ay, 0, ax, ay, 0, 0, 0, length);
@@ -50,6 +50,8 @@ export function basic(color: number, additive: boolean, opacity = 1): THREE.Mesh
 
 export interface ProjVisual {
   cls: 'sword' | 'archer' | 'mage'; group: THREE.Group; height: number; anim: THREE.Object3D[]; lastD: number; lastX: number;
+  /** 속도감: 뒤로 길게 늘어나는 빛 꼬리(Effects가 붙인다) */
+  streak?: THREE.Mesh;
 }
 
 function makeSword(): ProjVisual {

@@ -3,7 +3,7 @@
 // 캐릭터 기준 오른쪽은 -x, 왼쪽은 +x. 움직임은 primitive-actors.ts가 맡는다.
 import * as THREE from 'three';
 import { addOutline, toonMaterial } from './toon';
-import { WEAPON_TIP } from './assets';
+import { FACE_SOCKET, WEAPON_TIP } from './assets';
 // ── 재질·형상 공유 ────────────────────────────────────────────────
 
 const mats = new Map<number, THREE.Material>();
@@ -107,6 +107,7 @@ export function humanoid(s: HumanoidSpec): Rig {
   const head = group(rig.hips, 0, s.torsoH + s.headR * 0.15, 0);
   add(head, ball(s.headR, 12), s.skin, { y: s.headR }, o);
   rig.head = head;
+  group(head, 0, s.headR * 1.0, s.headR * 0.3).name = FACE_SOCKET;
   for (const side of [1, -1]) {
     const arm = group(rig.hips, side * (s.torsoW / 2 + s.armW / 2 + 0.01), s.torsoH * 0.9, 0);
     add(arm, box(s.armW, s.armLen, s.armW), s.arms ?? s.torso, { y: -s.armLen / 2 }, o);
