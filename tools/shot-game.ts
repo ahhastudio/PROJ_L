@@ -491,13 +491,50 @@ const gameFxTop: Scenario = async (ctx) => {
   check(ctx, (c.simTime ?? 1) === 0, `컷인 동안 sim이 멈춰 있다 (simTime ${c.simTime})`);
   await frames(ctx, 2);
   await snap(ctx, 'game-fx-cutin');
-  await page.evaluate(() => window.__game!.debugHoldCutIn(-1));
-  // 발사 입력으로 건너뛰기
+  // 발사 입력으로 건너뛰기: 컷인을 붙잡아 둔 채 누른다(붙잡힌 컷인은 저절로 끝나지 않으므로 끝나면 건너뛰기 덕이다)
+  const held = await frames(ctx, 2);
+  check(ctx, held.cutIn, '붙잡힌 컷인은 저절로 끝나지 않는다');
   await page.mouse.down();
   await page.mouse.up();
-  const f = await waitState(ctx, '컷인이 끝나고 비행', (x) => !x.cutIn && (x.lead ?? 0) > 40);
+  const sk = await waitState(ctx, '건너뛰기로 컷인 끝', (x) => !x.cutIn, 30_000);
+  check(ctx, !sk.cutIn, '발사 입력으로 컷인을 건너뛴다');
+  const f = await waitState(ctx, '비행', (x) => (x.lead ?? 0) > 40);
   check(ctx, !f.cutIn && (f.simTime ?? 0) > 0, '컷인이 끝나면 sim이 이어진다');
   await snap(ctx, 'game-fx-flight');
+};
+
+// 단계 1 만충: 확대된 차지 화면에서도 단계 0과 달리 직업 색 가장자리 빛이 차오른다
+const gameFxCharge1: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => window.__game!.debugSpectacleTier(1));
+  const s0 = await state(page);
+  check(ctx, s0.tier === 1, `연출 단계 1 (${s0.tier})`);
+  await chargeFull(ctx);
+  await snap(ctx, 'game-fx-charge-t1');
+  await page.mouse.up();
+  const r = await waitState(ctx, '발사', (x) => x.mode === 'run');
+  check(ctx, !r.cutIn, '단계 1에서는 컷인이 없다');
+};
+
+// 터치: 컷인 중 화면 아무 데나 누르면 건너뛴다(--mobile)
+const gameFxTouch: Scenario = async (ctx) => {
+  const { page } = ctx;
+  if (!ctx.device) { ctx.errors.push('game-fx-touch는 --mobile 또는 --portrait로 실행한다'); return; }
+  const cdp = await page.context().newCDPSession(page);
+  const vp = page.viewportSize()!;
+  await frames(ctx, 2);
+  await page.evaluate(() => { window.__game!.debugSpectacleTier(2); window.__game!.debugHoldCutIn(0.5); });
+  await page.evaluate((b) => window.__game!.debugFire(b, 1), PACK_BEARING);
+  const c = await waitState(ctx, '컷인', (x) => x.cutIn && x.cutProgress >= 0.45);
+  check(ctx, c.cutIn, '단계 2 만충 발사에 컷인');
+  await frames(ctx, 2);
+  await snap(ctx, 'game-fx-touch-cutin');
+  const pt = [{ x: vp.width * 0.7, y: vp.height * 0.4, id: 9, radiusX: 4, radiusY: 4, force: 1 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  const sk = await waitState(ctx, '터치로 컷인 건너뛰기', (x) => !x.cutIn, 30_000);
+  check(ctx, !sk.cutIn && sk.mode === 'run', '화면을 누르자 컷인이 끝나고 판이 이어진다');
 };
 
 // 단계 2, 혼자: 컷인 한 칸
@@ -547,5 +584,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-fx-charge0': guard(gameFxCharge0),
   'game-fx-top': guard(gameFxTop),
   'game-fx-cutin1': guard(gameFxCutin1),
+  'game-fx-charge1': guard(gameFxCharge1),
+  'game-fx-touch': guard(gameFxTouch),
   'game-fx-destroy': guard(gameFxDestroy),
 };

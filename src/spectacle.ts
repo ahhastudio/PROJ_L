@@ -16,25 +16,30 @@ export function perTier(values: number[], tier: number): number {
   return values[i];
 }
 
-/** 산 노드 레벨 합 → 단계(0..4)와 연속 세기(0..1, 단계 문턱에서 tier/4). */
-export function spectacleLevel(levels: Record<string, number>, t: SpectacleTuning): { tier: number; intensity: number } {
+/** 산 노드 레벨 합 → 단계(0..4). */
+export function spectacleTier(levels: Record<string, number>, t: SpectacleTuning): number {
   let sum = 0;
   for (const k in levels) { const v = levels[k]; if (Number.isFinite(v) && v > 0) sum += v; }
   const th = t.tierLevels;
   let tier = 0;
   while (tier < MAX_TIER && sum >= th[tier + 1]) tier++;
-  if (tier >= MAX_TIER) return { tier: MAX_TIER, intensity: 1 };
-  const frac = (sum - th[tier]) / Math.max(1, th[tier + 1] - th[tier]);
-  return { tier, intensity: (tier + clamp01(frac)) / MAX_TIER };
+  return tier;
+}
+
+/** 연출이 한 판에 더할 수 있는 실제 시간(초)의 최악: 컷인 최대 길이 + 멈춤 예산. */
+export function spectacleExtraSeconds(t: SpectacleTuning): number {
+  return t.cutIn.maxSeconds + t.hitStop.runBudget;
 }
 
 /** 차지 연출 층의 세기(0..1). 흔들림(shake)은 spectacle.shake가 이미 곱해져 있다. */
 export interface ChargeLayers {
+  /** 화면 가장자리 직업 색 빛(확대된 차지 화면에서도 보이는 단계 1의 신호) */
+  edge: number;
   glow: number; aura: number; dust: number; cracks: number; shake: number; focus: number; sky: number; lightning: number;
 }
 
 export function newChargeLayers(): ChargeLayers {
-  return { glow: 0, aura: 0, dust: 0, cracks: 0, shake: 0, focus: 0, sky: 0, lightning: 0 };
+  return { edge: 0, glow: 0, aura: 0, dust: 0, cracks: 0, shake: 0, focus: 0, sky: 0, lightning: 0 };
 }
 
 /** 그 층이 켜지는 단계부터 한 단계 오를 때마다 조금 더 세진다(켜지는 단계 0.7, 그 위로 1까지). */
@@ -49,6 +54,7 @@ export function chargeLayers(tier: number, ratio: number, t: SpectacleTuning, ou
   const u = t.unlocks;
   const ease = r * r * (3 - 2 * r);
   out.glow = r * perTier(t.charge.glow, tier);
+  out.edge = (0.25 + 0.75 * ease) * (r > 0 ? 1 : 0) * layerGain(tier, u.edge);
   out.aura = ease * layerGain(tier, u.aura);
   out.dust = r * layerGain(tier, u.dust);
   out.cracks = clamp01((r - 0.3) / 0.7) * layerGain(tier, u.cracks);
@@ -84,6 +90,8 @@ export class CutIn {
   private duration = 0;
   private n = 0;
   private live = false;
+  /** skipAfter 전에 들어온 건너뛰기(버리지 않고 모아 둔다) */
+  private skipQueued = false;
 
   constructor(private readonly c: SpectacleTuning['cutIn']) {}
 
@@ -109,6 +117,7 @@ export class CutIn {
     this.n = Math.max(1, Math.floor(count));
     this.t = 0;
     this.live = true;
+    this.skipQueued = false;
   }
 
   /** 조각 i가 들어온 정도 0..1. */
@@ -121,16 +130,19 @@ export class CutIn {
     if (!this.live) return;
     const dt = Number.isFinite(realDt) && realDt > 0 ? realDt : 0;
     this.t += dt;
+    if (this.skipQueued && this.t >= this.c.skipAfter) { this.skipQueued = false; this.skip(); }
     if (this.t >= this.duration) this.live = false;
   }
 
   skip(): void {
-    if (!this.live || this.t < this.c.skipAfter) return;
+    if (!this.live) return;
+    if (this.t < this.c.skipAfter) { this.skipQueued = true; return; }
     this.duration = Math.min(this.duration, this.t + this.c.snapSeconds);
   }
 
   cancel(): void {
     this.live = false;
+    this.skipQueued = false;
   }
 }
 
@@ -141,9 +153,12 @@ export class CutIn {
 export class HitStop {
   private left = 0;
   private bucket: number;
+  /** 이번 판에 남은 멈춤 예산(초) */
+  private run: number;
 
   constructor(private readonly h: SpectacleTuning['hitStop']) {
     this.bucket = h.budget;
+    this.run = h.runBudget;
   }
 
   get scale(): number { return this.left > 0 ? this.h.slow : 1; }
@@ -152,9 +167,10 @@ export class HitStop {
     const want = Math.min(this.h.maxSingle, Math.max(0, finite(seconds)));
     const extra = want - this.left;
     // 통에 모자라면 통째로 거절한다(부스러기 멈춤이 프레임마다 이어지지 않게)
-    if (extra <= 0 || extra > this.bucket) return;
+    if (extra <= 0 || extra > this.bucket || extra > this.run) return;
     this.left += extra;
     this.bucket -= extra;
+    this.run -= extra;
   }
 
   /** realDt초를 흘리고, 그동안의 늘인 시간(멈춘 몫은 slow배)을 돌려준다. */
@@ -174,6 +190,12 @@ export class HitStop {
   reset(): void {
     this.left = 0;
     this.bucket = this.h.budget;
+  }
+
+  /** 새 판: 멈춤과 판 예산을 처음으로. */
+  resetRun(): void {
+    this.reset();
+    this.run = this.h.runBudget;
   }
 }
 
@@ -202,13 +224,59 @@ export class KillChain {
   }
 }
 
-/** 비행 속도감: 속도선 세기(0..1), 넓어지는 화각(도), 속도 흔들림(spectacle.shake 포함). speed: 화면에 보이는 속도(m/s, 배속 포함). */
-export function flightFx(tier: number, speed: number, t: SpectacleTuning): { lines: number; fovWide: number; shake: number } {
+/** 비행 속도감: 속도선 세기(0..1), 넓어지는 화각(도), 발사 순간 화각 차기(도), 속도 흔들림(spectacle.shake 포함). */
+export interface FlightFx { lines: number; fovWide: number; fovKick: number; shake: number; }
+
+export function newFlightFx(): FlightFx {
+  return { lines: 0, fovWide: 0, fovKick: 0, shake: 0 };
+}
+
+/**
+ * speed: 화면에 보이는 속도(m/s, 배속 포함). 속도 몫 k는 speedBase에서 0, speedHigh에서 1(로그, 그 위는 1).
+ * 기본 속도는 은은하게(속도선은 단계 값의 45%), 빨리 감기일수록 단계 값까지 세진다. 단계 0은 모두 0.
+ */
+export function flightFx(tier: number, speed: number, t: SpectacleTuning, out: FlightFx): FlightFx {
   const f = t.flight;
-  const k = clamp01(0.6 + 0.4 * Math.log2(1 + Math.max(0, finite(speed)) / Math.max(1, f.speedRef)));
-  return {
-    lines: clamp01(perTier(f.lines, tier) * k),
-    fovWide: perTier(f.fovWide, tier) * k,
-    shake: f.shake * k * (tier / MAX_TIER) * Math.max(0, t.shake),
-  };
+  const sp = Math.max(f.speedBase, finite(speed));
+  const k = clamp01(Math.log(sp / f.speedBase) / Math.log(Math.max(f.speedBase * 1.0001, f.speedHigh) / f.speedBase));
+  const on = tier > 0 ? 1 : 0;
+  out.lines = clamp01(perTier(f.lines, tier) * (0.45 + 0.55 * k)) * on;
+  out.fovWide = perTier(f.fovWide, tier) * (0.3 + 0.7 * k) * on;
+  out.fovKick = perTier(f.fovKick, tier) * on;
+  out.shake = f.shake * k * (tier / MAX_TIER) * Math.max(0, t.shake);
+  return out;
+}
+
+/** 파괴 연출의 단계별 크기. 단계 0은 원래 있던 파편·숫자만(scale 1, 나머지 0). */
+export interface DestructionFx {
+  /** 파편 크기 배율 */ scale: number;
+  /** 흰 번쩍임 덩어리 불투명도 배율 */ blob: number;
+  /** 충격파 고리 크기 배율 */ ring: number;
+  /** 처치 흙먼지 개수 */ dust: number;
+  /** 큰 처치 화면 번쩍임 */ flash: number;
+  /** 큰 처치 흔들림 */ shake: number;
+  /** 땅 박힘 흔들림 */ groundShake: number;
+  /** 큰 처치·우두머리 처치 멈춤(초) */ hitStop: number; bossHitStop: number;
+  /** 파편이 기술 속도의 몇 배로 휩쓸리는가 */ carry: number;
+  /** 연속 처치가 크기를 키우는 몫 */ chain: number;
+}
+
+export function newDestructionFx(): DestructionFx {
+  return { scale: 1, blob: 0, ring: 0, dust: 0, flash: 0, shake: 0, groundShake: 0, hitStop: 0, bossHitStop: 0, carry: 0, chain: 0 };
+}
+
+export function destructionFx(tier: number, t: SpectacleTuning, out: DestructionFx): DestructionFx {
+  const d = t.destruction, h = t.hitStop;
+  out.scale = perTier(d.scale, tier);
+  out.blob = perTier(d.blob, tier);
+  out.ring = perTier(d.ring, tier);
+  out.dust = perTier(d.dust, tier);
+  out.flash = perTier(d.flash, tier);
+  out.shake = perTier(d.shake, tier);
+  out.groundShake = perTier(d.groundShake, tier);
+  out.hitStop = perTier(h.seconds, tier);
+  out.bossHitStop = perTier(h.bossSeconds, tier);
+  out.carry = perTier(d.carry, tier);
+  out.chain = perTier(d.chain, tier);
+  return out;
 }

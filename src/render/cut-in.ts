@@ -8,8 +8,9 @@ import type { Stage } from './scene';
 
 /** 컷인 카메라만 보는 층(배우와 빛에 더 켠다). */
 export const CUTIN_LAYER = 5;
-const W = 1024;
-const TILE_H = 256;
+/** 칸 하나는 가로:세로 4:1. 가로 폭은 화면(그리기 버퍼) 폭을 따르되 이 범위로 자른다. */
+const MIN_W = 512;
+const MAX_W = 2048;
 const TILES = 4;
 
 /** 조각 n개일 때 화면 높이에 대한 칸 하나의 높이(screen-fx.ts 셰이더와 같은 식). */
@@ -30,9 +31,11 @@ export class CutInRenderer {
   private readonly savedSun = new THREE.Vector3();
   private readonly clear = new THREE.Color();
   private readonly box = new THREE.Box3();
+  private readonly size = new THREE.Vector2();
+  private w = 1024;
 
   constructor(private readonly stage: Stage) {
-    this.target = new THREE.WebGLRenderTarget(W, TILE_H * TILES, { depthBuffer: true });
+    this.target = new THREE.WebGLRenderTarget(this.w, (this.w / 4) * TILES, { depthBuffer: true });
     this.cam.layers.set(CUTIN_LAYER);
     // 빛도 카메라 층을 따르므로 장면의 빛에 컷인 층을 켠다
     stage.scene.traverse((o) => {
@@ -49,6 +52,11 @@ export class CutInRenderer {
     const scene = this.stage.scene;
     const n = Math.min(TILES, objects.length);
     if (n === 0) return;
+    // 그림 폭을 화면 폭 × 픽셀 비율에 맞춘다(넓은·고해상도 화면에서도 얼굴이 흐려지지 않게, 상한 있음)
+    r.getDrawingBufferSize(this.size);
+    const want = Math.min(MAX_W, Math.max(MIN_W, Math.ceil(this.size.x / 256) * 256));
+    if (want !== this.w) { this.w = want; this.target.setSize(want, (want / 4) * TILES); }
+    const W = this.w, TILE_H = W / 4;
     const prevTarget = r.getRenderTarget();
     const prevAuto = r.autoClear;
     r.getClearColor(this.clear);

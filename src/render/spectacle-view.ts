@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { ClassId, SpectacleTuning } from '../sim/types';
 import { CLASS_ORDER } from '../sim/types';
 import {
-  CutIn, HitStop, MAX_TIER, chargeLayers, cutInSeconds, flightFx, newChargeLayers, perTier, shouldCutIn,
+  CutIn, HitStop, MAX_TIER, chargeLayers, cutInSeconds, flightFx, newChargeLayers, newFlightFx, perTier, shouldCutIn,
 } from '../spectacle';
 import type { Party } from './actors';
 import type { CameraRig } from './camera';
@@ -27,6 +27,7 @@ export class SpectacleView implements ImpactSink {
   private readonly chargeFx: ChargeFx;
   private readonly cutRenderer: CutInRenderer;
   private readonly layers = newChargeLayers();
+  private readonly flight = newFlightFx();
   private readonly srgb: Record<ClassId, THREE.Color>;
   private readonly white = new THREE.Color(1, 1, 1);
   private flashAmt = 0;
@@ -90,8 +91,10 @@ export class SpectacleView implements ImpactSink {
     if (full && !this.wasFull) {
       // 만충 박자: 무기 끝 번쩍임 + 발밑 파동 + 화면 번쩍임(단계 0은 아주 약하게)
       this.party.pulse();
-      if (this.tierValue >= 1) this.chargeFx.ready();
-      this.flash(0.12 + 0.07 * this.tierValue, this.leaderColor());
+      if (this.tierValue >= 1) {
+        this.chargeFx.ready();
+        this.flash(0.12 + 0.07 * this.tierValue, this.leaderColor());
+      }
       if (this.tierValue >= this.t.unlocks.shake) this.rig.shake(0.25);
     }
     this.wasFull = full;
@@ -101,6 +104,7 @@ export class SpectacleView implements ImpactSink {
     this.lightningFlash();
     const s = this.screen.state;
     s.focus = L.focus;
+    s.edge = L.edge;
     s.gather = L.dust;
     s.dark = L.sky * 0.85;
     s.speed = 0;
@@ -120,6 +124,7 @@ export class SpectacleView implements ImpactSink {
     this.heldRatio = ratio;
     this.held = 1;
     this.rig.fovScale = 1;
+    this.hitStopper.resetRun();
     this.cutObjects.length = 0;
     for (const m of this.party.members) if (m.visible && !m.cleaning && this.cutObjects.length < MAX_CUT_SLIVERS) this.cutObjects.push(m.actor.object);
     const n = this.cutObjects.length;
@@ -138,6 +143,7 @@ export class SpectacleView implements ImpactSink {
 
   /** 발사 입력: 컷인을 건너뛴다. */
   skip(): void {
+    this.debugFreezeCut = -1;          // 스크린샷용 붙잡기도 풀어 건너뛰기가 실제로 끝나게
     this.cutIn.skip();
   }
 
@@ -158,7 +164,7 @@ export class SpectacleView implements ImpactSink {
   /** 판 한 프레임(그리고 결과 화면): 속도선·추적 화각·속도 흔들림·연속 처치 맥동, 컷인 조각. speed: 보이는 속도(m/s). */
   run(dt: number, speed: number, flying: boolean, chain: number): void {
     const s = this.screen.state;
-    const f = flightFx(this.tierValue, speed, this.t);
+    const f = flightFx(this.tierValue, speed, this.t, this.flight);
     const target = flying && !this.cutIn.active ? f.lines : 0;
     this.speed += (target - this.speed) * (1 - Math.exp(-SPEED_RATE * dt));
     this.rig.followFovAdd = f.fovWide * (flying ? 1 : 0.5);
@@ -169,10 +175,11 @@ export class SpectacleView implements ImpactSink {
     const L = chargeLayers(this.tierValue, this.heldRatio * this.held, this.t, this.layers);
     this.chargeFx.update(dt, this.party.members, this.held > 0.02, L);
     s.focus = this.cutIn.active ? Math.max(L.focus, 0.6) : L.focus * this.held;
+    s.edge = L.edge * this.held;
     s.gather = L.dust * this.held;
     s.dark = this.cutIn.active ? Math.max(0.55, L.sky) : L.sky * 0.85 * this.held;
     s.speed = this.speed;
-    s.pulse = chain * (0.2 + 0.8 * this.tierValue / MAX_TIER) * 0.8;
+    s.pulse = chain * (0.8 * this.tierValue / MAX_TIER);
     s.tint.copy(this.leaderColor());
     this.updateCutState();
     this.decayFlash(dt);
@@ -184,7 +191,7 @@ export class SpectacleView implements ImpactSink {
     this.rig.rumble = 0;
     this.rig.fovScale = 1;
     const s = this.screen.state;
-    s.focus = s.dark = s.pulse = s.gather = 0;
+    s.focus = s.dark = s.pulse = s.gather = s.edge = 0;
     this.speed += (0 - this.speed) * (1 - Math.exp(-SPEED_RATE * dt));
     s.speed = this.speed;
     s.cutCount = 0;
@@ -229,9 +236,10 @@ export class SpectacleView implements ImpactSink {
 
   private kick(): void {
     this.pendingKick = false;
+    if (this.tierValue < 1) return;     // 단계 0은 그냥 날아간다
     const f = this.t.flight;
     this.rig.kick(perTier(f.fovKick, this.tierValue), f.kickDecay);
-    if (this.tierValue >= 1) this.flash(0.15 + 0.05 * this.tierValue, this.leaderColor());
+    this.flash(0.15 + 0.05 * this.tierValue, this.leaderColor());
     this.rig.shake(0.1 + 0.08 * this.tierValue);
   }
 

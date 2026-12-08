@@ -38,16 +38,25 @@ export interface SpectacleTuning {
   /** 직업 색(#rrggbb) */
   colors: Record<ClassId, string>;
   /** 차지 연출 층이 켜지는 단계 */
-  unlocks: { aura: number; dust: number; cracks: number; shake: number; focus: number; sky: number; lightning: number };
+  unlocks: { edge: number; aura: number; dust: number; cracks: number; shake: number; focus: number; sky: number; lightning: number };
   charge: { glow: number[]; readySeconds: number; shakeMax: number; pushIn: number; lightningFrom: number };
   cutIn: {
     minTier: number; minCharge: number; baseSeconds: number; maxSeconds: number; sliverSeconds: number;
     slideSeconds: number; snapSeconds: number; skipAfter: number; stagger: number;
   };
-  hitStop: { bigRadius: number; seconds: number; bossSeconds: number; maxSingle: number; budget: number; refillPerSecond: number; slow: number };
+  /** seconds·bossSeconds는 단계별. runBudget: 한 판에서 멈춤으로 쓰는 실제 시간의 상한(초) */
+  hitStop: {
+    bigRadius: number; seconds: number[]; bossSeconds: number[]; maxSingle: number; budget: number;
+    refillPerSecond: number; runBudget: number; slow: number;
+  };
   chain: { windowSeconds: number; full: number };
-  flight: { speedRef: number; lines: number[]; fovWide: number[]; fovKick: number[]; kickDecay: number; shake: number };
-  destruction: { scale: number[]; ring: number[]; flashSeconds: number; bigShake: number; groundShake: number };
+  /** 속도감은 speedBase(기본 비행 속도)에서 speedHigh(빨리 감기)까지 로그로 세진다 */
+  flight: { speedBase: number; speedHigh: number; lines: number[]; fovWide: number[]; fovKick: number[]; kickDecay: number; shake: number };
+  /** 모두 단계별(단계 0은 기본 파편·숫자만: scale 1, 나머지 0. groundShake는 원래 있던 땅 박힘 흔들림) */
+  destruction: {
+    scale: number[]; ring: number[]; blob: number[]; dust: number[]; flash: number[]; shake: number[];
+    groundShake: number[]; carry: number[]; chain: number[]; flashSeconds: number;
+  };
 }
 export interface ZoneDef { id: string; name: string; from: number; to: number; density: number; types: string[]; }
 export interface ZonesData { zones: ZoneDef[]; gatekeepers: number[]; barrierAt: number; demonLordAt: number; }

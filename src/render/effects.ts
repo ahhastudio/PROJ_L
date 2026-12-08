@@ -8,7 +8,7 @@ import { GAME_DATA } from '../sim/data';
 import { toWorld } from '../sim/field';
 import { projectileHeight } from '../sim/projectiles';
 import type { ClassId, Monster, Projectile, SimEvent, SpectacleTuning } from '../sim/types';
-import { KillChain, MAX_TIER, perTier } from '../spectacle';
+import { KillChain, MAX_TIER, destructionFx, newDestructionFx } from '../spectacle';
 import type { CameraRig } from './camera';
 import { Debris } from './debris';
 import { ACTOR_COLORS } from './primitive-rigs';
@@ -118,7 +118,9 @@ export class Effects {
   // 연출 단계(파괴의 크기·밝기)와 연속 처치
   private spectacle: SpectacleTuning = GAME_DATA.balance.spectacle;
   private tier = 0;
-  private readonly chain = new KillChain(GAME_DATA.balance.spectacle.chain);
+  private chain = new KillChain(GAME_DATA.balance.spectacle.chain);
+  /** 지금 단계의 파괴 연출 크기(setSpectacle에서 정한다) */
+  private readonly dfx = destructionFx(0, GAME_DATA.balance.spectacle, newDestructionFx());
   private sink: ImpactSink | null = null;
   private readonly blobs: Pop[] = [];
   private readonly rings: Pop[] = [];
@@ -157,14 +159,18 @@ export class Effects {
   private warmUp(): void {
     for (const cls of ['sword', 'archer', 'mage'] as const) {
       const v = MAKERS[cls]();
+      this.ensureStreak(v);
       this.stage.origin.add(v.group);
       this.spare[cls].push(v);
     }
     this.spawn(0, -1000, -50, 0xffffff, { vx: 0, vy: 0, vz: 0, life: 0.01, s0: 0, s1: 0, grav: 0, additive: false });
     this.numbers.pop('0', 0, -1000, -50, '#fff', '#000');
     this.boom(0, -1000, 0.01, false);
-    this.blob(0, -1000, -50, 0.01, 0.01, 0.01);
-    this.ring(0, -1000, -50, 0.01, 0.01, 0.01, 0xffffff);
+    // 번쩍임·고리 풀을 미리 다 채워 판 도중에 새로 만들지 않는다
+    for (let i = 0; i < MAX_POPS; i++) {
+      this.blob(0, -1000, -50, 0.01, 0.01, 0.01);
+      this.ring(0, -1000, -50, 0.01, 0.01, 0.01, 0xffffff);
+    }
     const hidden: THREE.Object3D[] = [this.breach];
     for (const list of Object.values(this.spare)) for (const v of list) hidden.push(v.group);
     for (const o of hidden) o.visible = true;
@@ -172,11 +178,25 @@ export class Effects {
     for (const o of hidden) o.visible = false;
   }
 
+  /** 속도감 꼬리를 모양에 붙인다(한 번만). */
+  private ensureStreak(v: ProjVisual): void {
+    if (v.streak) return;
+    v.streak = new THREE.Mesh(this.streakGeo, new THREE.MeshBasicMaterial({
+      color: SKILL_COLOR[v.cls], vertexColors: true, transparent: true, depthWrite: false, fog: false,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide, opacity: 0.6,
+    }));
+    v.streak.position.y = v.cls === 'sword' ? 0.9 : 0;
+    v.streak.frustumCulled = false;
+    v.group.add(v.streak);
+  }
+
   /** 연출 단계(0..4)와 수치, 큰 처치를 알릴 곳. */
   setSpectacle(t: SpectacleTuning, tier: number, sink: ImpactSink | null): void {
+    if (t !== this.spectacle) this.chain = new KillChain(t.chain);
     this.spectacle = t;
     this.tier = Math.max(0, Math.min(MAX_TIER, tier));
     this.sink = sink;
+    destructionFx(this.tier, t, this.dfx);
   }
 
   /** 연속 처치 세기 0..1(화면 가장자리 맥동용). */
@@ -217,10 +237,10 @@ export class Effects {
           this.burstBudget--;
           const k = this.destructionScale();
           this.burst(wx, wy, y, 4 + this.tier, p ? SKILL_COLOR[p.cls] : 0xffffff, { flash: (1.6 + Math.min(m.radius, 4)) * k, size: 0.3 * k, life: 0.35 });
-          if (m.blocksRoad) {
-            // 결계·문지기를 때리면 화면이 울린다
-            this.camera.shake(0.12 + 0.04 * this.tier);
-            this.ring(wx, wy, 0.3, 2, 6 * k, 0.35, p ? SKILL_COLOR[p.cls] : 0xffffff);
+          if (m.blocksRoad && this.dfx.ring > 0) {
+            // 결계·문지기를 때리면 화면이 울린다(단계 1부터)
+            this.camera.shake(this.dfx.shake * 0.4);
+            this.ring(wx, wy, 0.3, 2, 6 * k * this.dfx.ring, 0.35, p ? SKILL_COLOR[p.cls] : 0xffffff);
           }
         }
         if (showNumber) {
@@ -236,12 +256,13 @@ export class Effects {
         if (!m || m.type === 'barrier') return;
         const sp = this.spectacle;
         const big = m.radius >= sp.hitStop.bigRadius || m.blocksRoad || m.type === 'demonLord' || m.key.startsWith(LANDMARK_KEY);
+        const d = this.dfx;
         if (big) {
           const boss = m.blocksRoad || m.type === 'demonLord' || m.key.startsWith(LANDMARK_KEY);
-          // 큰 처치: 잠깐 멈추고(상한은 HitStop이 지킨다) 화면이 울린다
-          this.sink?.hitStop(boss ? sp.hitStop.bossSeconds : sp.hitStop.seconds);
-          this.sink?.flash(boss ? 0.35 : 0.18);
-          this.camera.shake(sp.destruction.bigShake * (boss ? 1.5 : 1));
+          // 큰 처치: 잠깐 멈추고(빨리 감기 중에는 멈추지 않는다; 상한은 HitStop이 지킨다) 화면이 울린다. 단계 0은 모두 0
+          if (!this.quiet) this.sink?.hitStop(boss ? d.bossHitStop : d.hitStop);
+          this.sink?.flash(d.flash * (boss ? 1 : 0.55));
+          this.camera.shake(d.shake * (boss ? 1.5 : 1));
         }
         if (this.shardBudget <= 0 && this.popBudget <= 0 && !showNumber) return;
         const { wx, wy } = this.spot;
@@ -249,13 +270,13 @@ export class Effects {
         const size = Math.min(m.radius, 4);
         const k = this.destructionScale();
         const col = ACTOR_COLORS[m.type] ?? 0xcccccc;
-        if (this.popBudget > 0) {
+        if (this.popBudget > 0 && d.blob > 0) {
           this.popBudget--;
-          // 터지기 직전의 흰 번쩍임과 발밑 충격파, 흙먼지
-          this.blob(wx, wy, y, (0.5 + size * 0.9) * k, (0.9 + size * 1.5) * k, sp.destruction.flashSeconds + 0.04 * this.tier);
-          const rk = perTier(sp.destruction.ring, this.tier) * (1 + this.chain.level * 0.6);
+          // 터지기 직전의 흰 번쩍임과 발밑 충격파, 흙먼지(단계 1부터)
+          this.blob(wx, wy, y, (0.5 + size * 0.9) * k, (0.9 + size * 1.5) * k, sp.destruction.flashSeconds + 0.04 * this.tier, d.blob);
+          const rk = d.ring * (1 + this.chain.level * 0.6 * d.chain);
           this.ring(wx, wy, 0.15, size * 0.8, (3 + size * 3.5) * rk, 0.45, col);
-          for (let i = 0; i < 2 + this.tier; i++) {
+          for (let i = 0; i < d.dust; i++) {
             const a = Math.random() * Math.PI * 2, s = 1 + Math.random() * 2;
             this.spawn(wx, wy, 0.4, 0x9a8a72, {
               vx: Math.cos(a) * s, vy: 0.6 + Math.random(), vz: Math.sin(a) * s,
@@ -277,9 +298,9 @@ export class Effects {
         if (!f) return;
         const w = toWorld(e.d, e.x, f.ox, f.oy, f.bearing);
         this.boom(w.wx, w.wy, e.radius);
-        if (this.popBudget > 0) {
+        if (this.popBudget > 0 && this.dfx.ring > 0) {
           this.popBudget--;
-          this.ring(w.wx, w.wy, 0.12, e.radius * 0.5, e.radius * 2.2 * perTier(this.spectacle.destruction.ring, this.tier), 0.5, 0xffb040);
+          this.ring(w.wx, w.wy, 0.12, e.radius * 0.5, e.radius * 2.2 * this.dfx.ring, 0.5, 0xffb040);
         }
         // 높이 터진 폭발은 반지름만큼 아래까지의 소품만 부순다(기술이 목록에서 빠졌어도 기억해 둔 탄도로)
         const h = Math.max(0, projectileHeight(f, e.d) - e.radius);
@@ -297,8 +318,8 @@ export class Effects {
         const w = toWorld(e.d, e.x, f.ox, f.oy, f.bearing);
         if (e.reason === 'ground') {
           this.dirt(w.wx, w.wy, col);
-          this.ring(w.wx, w.wy, 0.1, 0.5, 5 * this.destructionScale(), 0.45, col);
-          this.sink?.flash(0.12);
+          if (this.dfx.ring > 0) this.ring(w.wx, w.wy, 0.1, 0.5, 5 * this.destructionScale() * this.dfx.ring, 0.45, col);
+          this.sink?.flash(this.dfx.flash * 0.35);
           return;
         }
         const y = p ? Math.max(0.3, projectileHeight(p, e.d)) : 1.0;
@@ -342,20 +363,12 @@ export class Effects {
         v.lastD = p.d; v.lastX = p.x;
         this.visuals.set(p.id, v);
         if (p.cls === 'sword') v.group.scale.set(this.swordHalfWidth, 1, 1 + this.swordHalfWidth * 0.15);
-        if (!v.streak) {
-          v.streak = new THREE.Mesh(this.streakGeo, new THREE.MeshBasicMaterial({
-            color: SKILL_COLOR[p.cls], vertexColors: true, transparent: true, depthWrite: false, fog: false,
-            blending: THREE.AdditiveBlending, side: THREE.DoubleSide, opacity: 0.6,
-          }));
-          v.streak.position.y = p.cls === 'sword' ? 0.9 : 0;
-          v.streak.frustumCulled = false;
-          v.group.add(v.streak);
-        }
+        this.ensureStreak(v);
       }
       // 속도감: 빠르고 단계가 높을수록 길게 늘어나는 꼬리(검기는 몸이 넓어 이미 x로 커져 있다)
       const stretch = this.streakLength();
       // 검기는 넓은 몸 자체가 잔상을 끌고 가므로 꼬리를 달지 않는다(넓은 띠가 흰 판처럼 보인다)
-      v.streak!.visible = p.cls !== 'sword' && stretch > 0.5;
+      v.streak!.visible = this.tier >= 1 && p.cls !== 'sword' && stretch > 0.5;
       v.streak!.scale.set(1, 1, stretch);
       const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
       const h = projectileHeight(p, p.d);
@@ -533,16 +546,16 @@ export class Effects {
 
   /** 쓰러진 몬스터 몸이 조각나 흩어진다: 몸 크기만 한 덩어리가 기술이 밀고 가는 쪽으로 더 튄다. */
   private shard(wx: number, wy: number, y: number, color: number, radius: number, scale = 1): void {
-    const a = Math.random() * Math.PI * 2, sp = (1.5 + Math.random() * 3) * (0.8 + scale * 0.35);
+    const a = Math.random() * Math.PI * 2, sp = (1.5 + Math.random() * 3) * (0.65 + scale * 0.35);
     simToWorld(wx + (Math.random() - 0.5) * radius, wy + (Math.random() - 0.5) * radius, this.sv, y + (Math.random() - 0.5) * radius);
-    const carry = this.carry() * (0.7 + Math.random() * 0.6);
+    const carry = this.carry(3) * (this.tier > 0 ? 0.7 + Math.random() * 0.6 : 1);
     simToWorld(Math.sin(this.lastBearing) * carry, Math.cos(this.lastBearing) * carry, this.fwd);
     // 단계가 높을수록 몇몇 조각은 하얗게 달아올라 눈에 띈다
     this.color.setHex(Math.random() < 0.06 * this.tier ? 0xffffff : color).multiplyScalar(0.8 + Math.random() * 0.45);
     this.debris.emit({
       x: this.sv.x, y: this.sv.y, z: this.sv.z,
-      vx: Math.cos(a) * sp + this.fwd.x, vy: (3 + Math.random() * 4) * (0.85 + scale * 0.2), vz: Math.sin(a) * sp + this.fwd.z,
-      size: (0.7 + Math.random() * 0.7) * (0.7 + radius * 0.5) * scale, color: this.color.getHex(), life: (0.9 + Math.random() * 0.5) * (0.8 + scale * 0.25),
+      vx: Math.cos(a) * sp + this.fwd.x, vy: (3 + Math.random() * 4) * (0.8 + scale * 0.2), vz: Math.sin(a) * sp + this.fwd.z,
+      size: (0.7 + Math.random() * 0.7) * (0.7 + radius * 0.5) * scale, color: this.color.getHex(), life: (0.9 + Math.random() * 0.5) * (0.75 + scale * 0.25),
     });
   }
 
@@ -566,7 +579,7 @@ export class Effects {
         size: 0.5 + Math.random() * 0.6, color: DIRT[i % DIRT.length], life: 0.9 + Math.random() * 0.5,
       });
     }
-    this.camera.shake(this.spectacle.destruction.groundShake);
+    this.camera.shake(this.dfx.groundShake);
   }
 
   /** 소품 하나가 부서졌다: 그 소품 색의 조각이 몸 높이 곳곳에서 튀어 떨어진다(초점 가까이일 때, 프레임 한도 안에서). */
@@ -577,11 +590,11 @@ export class Effects {
     if (!look) return;
     const h = look.height * p.scale;
     const k = this.destructionScale();
-    const n = Math.min(this.propDebrisBudget, Math.max(4, Math.min(16, Math.round((3 + h * 1.2) * (1 + 0.15 * this.tier)))));
+    const n = Math.min(this.propDebrisBudget, Math.max(4, Math.min(12 + this.tier, Math.round((3 + h * 1.2) * (1 + 0.15 * this.tier)))));
     this.propDebrisBudget -= n;
     const big = Math.min(2.4, Math.max(0.7, h * 0.3));
     this.tint.setRGB(p.r, p.g, p.b);
-    const carry = this.carry();
+    const carry = this.carry(4);
     simToWorld(Math.sin(this.lastBearing) * carry, Math.cos(this.lastBearing) * carry, this.fwd);
     for (let i = 0; i < n; i++) {
       // 많이 쓰인 색일수록 자주(첫 색 절반, 나머지 나눠서)
@@ -589,10 +602,10 @@ export class Effects {
       this.color.setHex(c).multiply(this.tint).multiplyScalar(0.85 + Math.random() * 0.3);
       const a = Math.random() * Math.PI * 2, r = Math.random() * p.reach;
       simToWorld(p.wx + Math.cos(a) * r, p.wy + Math.sin(a) * r, this.sv, 0.3 + Math.random() * h * 0.9);
-      const sp = (2 + Math.random() * 4) * (0.8 + k * 0.3);
+      const sp = (2 + Math.random() * 4) * (0.7 + k * 0.3);
       this.debris.emit({
         x: this.sv.x, y: this.sv.y, z: this.sv.z,
-        vx: Math.cos(a) * sp + this.fwd.x, vy: (2 + Math.random() * 5) * (0.8 + k * 0.25), vz: Math.sin(a) * sp + this.fwd.z,
+        vx: Math.cos(a) * sp + this.fwd.x, vy: (2 + Math.random() * 5) * (0.75 + k * 0.25), vz: Math.sin(a) * sp + this.fwd.z,
         size: big * (0.6 + Math.random() * 0.8) * k, color: this.color.getHex(), life: 1.1 + Math.random() * 0.7,
       });
     }
@@ -606,20 +619,20 @@ export class Effects {
 
   /** 단계와 연속 처치에 따른 파괴 크기 배율. */
   private destructionScale(): number {
-    return perTier(this.spectacle.destruction.scale, this.tier) * (1 + this.chain.level * 0.25);
+    return this.dfx.scale * (1 + this.chain.level * 0.25 * this.dfx.chain);
   }
 
   /**
    * 파편이 기술에 떠밀려 앞으로 날아가는 빠르기(m/s). 카메라가 기술 바로 뒤를 따라가므로, 이만큼 같이 날아야
    * 부서진 조각이 화면 앞에 잠깐 머문다(단계가 높을수록 더 멀리 휩쓸린다).
    */
-  private carry(): number {
-    return 3 + Math.min(this.flightSpeed, 120) * (0.25 + 0.12 * this.tier);
+  private carry(base: number): number {
+    return base + Math.min(this.flightSpeed, 120) * this.dfx.carry;
   }
 
   /** 꼬리 길이(m): 단계·속도에 따라. 단계 0은 짧게. */
   private streakLength(): number {
-    const speedK = Math.min(3, this.flightSpeed / Math.max(1, this.spectacle.flight.speedRef));
+    const speedK = Math.min(3, this.flightSpeed / Math.max(1, this.spectacle.flight.speedBase));
     return (2 + this.tier * 2.5) * (0.6 + 0.4 * speedK);
   }
 
@@ -657,11 +670,11 @@ export class Effects {
   }
 
   /** 쓰러지는 몬스터 자리의 흰 번쩍임: 몸 크기에서 부풀며 사라진다. */
-  private blob(wx: number, wy: number, y: number, s0: number, s1: number, life: number): void {
+  private blob(wx: number, wy: number, y: number, s0: number, s1: number, life: number, opacity = 1): void {
     const p = this.pop(this.blobs, false);
     simToWorld(wx, wy, p.mesh.position, y);
     p.mat.color.setRGB(1, 1, 1);
-    p.life = p.max = life; p.s0 = s0; p.s1 = s1; p.op = Math.min(1, 0.95 * this.spectacle.flash);
+    p.life = p.max = life; p.s0 = s0; p.s1 = s1; p.op = Math.min(1, 0.95 * this.spectacle.flash * opacity);
   }
 
   /** 땅 위로 퍼지는 충격파 고리(반지름 r0 → r1). */
