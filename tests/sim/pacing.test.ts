@@ -19,13 +19,13 @@ describe('timeScale', () => {
   it('fast-forwards behind the window so that stretch takes targetSeconds', () => {
     const best = 5000;
     const v = 50;
-    const expected = (best - ff.normalWindow) / (v * ff.targetSeconds);
+    const expected = Math.max(ff.minScale, (best - ff.normalWindow) / (v * ff.targetSeconds));
     expect(timeScale(0, best, v, 0, b)).toBeCloseTo(expected, 10);
     expect(timeScale(best - ff.normalWindow - 1, best, v, 0, b)).toBeCloseTo(expected, 10);
   });
 
-  it('never slows below 1 when the window is short', () => {
-    expect(timeScale(0, ff.normalWindow + 10, 100, 0, b)).toBe(1);
+  it('never drops below minScale behind the window', () => {
+    expect(timeScale(0, ff.normalWindow + 10, 100, 0, b)).toBe(ff.minScale);
   });
 
   it('multiplies by slowBoost once real elapsed passes slowAfterSeconds', () => {

@@ -21,7 +21,7 @@ export interface Balance {
     fovYard: number; fovZoomed: number; turnSpeed: number; walkSpeed: number;
     pitchUpDeg: number; pitchDownDeg: number; pitchScale: number; levelUpDeg: number; levelDownDeg: number;
   };
-  fastForward: { normalWindow: number; targetSeconds: number; slowAfterSeconds: number; slowBoost: number };
+  fastForward: { normalWindow: number; targetSeconds: number; minScale: number; slowAfterSeconds: number; slowBoost: number };
   raid: { startMin: number; startMax: number; walkSpeed: number; spread: number;
           rewardMult: number; countBase: number; countPerRaid: number; hpFactors: number[] };
   /** 화면 연출만(규칙과 무관): 진행 단계 문턱, 흔들림·번쩍임 배율, 층별 해금 단계와 세기. src/spectacle.ts가 읽는다. */
