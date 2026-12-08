@@ -8,7 +8,8 @@ const data = GAME_DATA;
 const b = data.balance;
 const r = b.raid;
 const DT = 1 / b.simHz;
-const FULL = { ox: 0, oy: 0, bearing: 0, chargeRatio: 1 };
+const FULL = (bearing: number) => ({ ox: 0, oy: 0, bearing, chargeRatio: 1 });
+const aimed = (sim: RaidSim) => FULL(sim.bearing);
 
 function mkStats(active: ClassId[], over: Partial<PartyStats> = {}): PartyStats {
   return {
@@ -23,6 +24,8 @@ function mkStats(active: ClassId[], over: Partial<PartyStats> = {}): PartyStats 
 }
 const strong = (active: ClassId[] = ['sword']): PartyStats =>
   mkStats(active, { sword: { power: 1e9, halfWidth: 6 } });
+// 한 방에 부채꼴 전체를 덮는 폭
+const wide = (): PartyStats => mkStats(['sword'], { sword: { power: 1e9, halfWidth: 1000 } });
 
 function runUntilDone(sim: RaidSim, stats: PartyStats, maxSteps = 20000): SimEvent[] {
   const all: SimEvent[] = [];
@@ -38,9 +41,9 @@ describe('RaidSim', () => {
       const zone = data.zones.zones.find((z) => z.from === data.zones.gatekeepers[i])!;
       for (const m of sim.monsters) {
         expect(zone.types).toContain(m.type);
-        expect(m.d).toBeGreaterThanOrEqual(r.startMin);
-        expect(m.d).toBeLessThanOrEqual(r.startMax);
-        expect(Math.abs(m.x)).toBeLessThanOrEqual(b.roadHalf);
+        const rr = Math.hypot(m.wx, m.wy);
+        expect(rr).toBeGreaterThanOrEqual(r.startMin - 1e-6);
+        expect(rr).toBeLessThanOrEqual(r.startMax + 1e-6);
       }
     }
   });
@@ -59,7 +62,7 @@ describe('RaidSim', () => {
 
   it('fails with a breach when nothing is fired', () => {
     const sim = new RaidSim(data, 0, 1);
-    const minD = Math.min(...sim.monsters.map((m) => m.d));
+    const minR = Math.min(...sim.monsters.map((m) => Math.hypot(m.wx, m.wy)));
     const events = runUntilDone(sim, mkStats(['sword']));
     expect(sim.outcome).toBe('fail');
     const types = events.map((e) => e.type);
@@ -67,16 +70,16 @@ describe('RaidSim', () => {
     expect(types.indexOf('raidBreach')).toBeLessThan(types.indexOf('finished'));
     expect(types[types.length - 1]).toBe('finished');
     expect(events.filter((e) => e.type === 'finished')).toHaveLength(1);
-    // breach time near (nearest start - failLine) / walkSpeed
-    const expected = (minD - r.failLine) / r.walkSpeed;
-    expect(sim.monsters.some((m) => m.d <= r.failLine)).toBe(true);
+    // breach time near (nearest start - yardRadius) / walkSpeed
+    const expected = (minR - b.yardRadius) / r.walkSpeed;
+    expect(sim.monsters.some((m) => Math.hypot(m.wx, m.wy) <= b.yardRadius)).toBe(true);
     expect(Math.abs(sim.time - expected)).toBeLessThan(2 * DT + 1e-6);
   });
 
   it('succeeds with an overwhelming shot, multiplies gold by rewardMult and then ignores steps', () => {
     const sim = new RaidSim(data, 0, 1);
-    const stats = strong();
-    sim.fire(stats, FULL);
+    const stats = wide();
+    sim.fire(stats, aimed(sim));
     const events = runUntilDone(sim, stats);
     expect(sim.outcome).toBe('success');
     expect(events[events.length - 1]).toEqual({ type: 'finished' });
@@ -92,7 +95,7 @@ describe('RaidSim', () => {
   it('fail result gold is the plain sum', () => {
     const sim = new RaidSim(data, 0, 1);
     const stats = mkStats(['sword'], { sword: { power: 1e9, halfWidth: 0.01 } });
-    sim.fire(stats, { ox: 0, oy: 0, bearing: 0, chargeRatio: 1 });
+    sim.fire(stats, aimed(sim));
     const events = runUntilDone(sim, stats);
     expect(sim.outcome).toBe('fail');
     const killGold = events.reduce((s, e) => (e.type === 'kill' ? s + e.gold : s), 0);
@@ -102,10 +105,10 @@ describe('RaidSim', () => {
   it('schedules one projectile per flying class per fire, launchGap apart', () => {
     const stats = mkStats(['sword', 'mage', 'priest']);
     const sim = new RaidSim(data, 3, 1);
-    sim.fire(stats, FULL);
+    sim.fire(stats, aimed(sim));
     const events: SimEvent[] = [];
     for (let i = 0; i < Math.round(0.5 / DT); i++) { events.push(...sim.step(stats, DT)); }
-    sim.fire(stats, FULL);
+    sim.fire(stats, aimed(sim));
     for (let i = 0; i < Math.round(2 * b.launchGap / DT) + 5; i++) events.push(...sim.step(stats, DT));
     expect(sim.projectiles).toHaveLength(2 * 2);
     expect(events.filter((e) => e.type === 'launch')).toHaveLength(4);
@@ -115,7 +118,7 @@ describe('RaidSim', () => {
   it('removes projectiles that fly past startMax + 50', () => {
     const stats = mkStats(['sword'], { sword: { power: 1e9, halfWidth: 0.01 } });
     const sim = new RaidSim(data, 0, 1);
-    sim.fire(stats, { ox: 0, oy: 0, bearing: 0, chargeRatio: 1 });
+    sim.fire(stats, aimed(sim));
     const events: SimEvent[] = [];
     for (let i = 0; i < 2000 && sim.outcome === 'ongoing'; i++) events.push(...sim.step(stats, DT));
     expect(events.some((e) => e.type === 'projEnd')).toBe(true);
@@ -129,5 +132,46 @@ describe('RaidSim', () => {
     const d = new RaidSim(data, 2, 78);
     expect(a.monsters).toEqual(c.monsters);
     expect(a.monsters).not.toEqual(d.monsters);
+  });
+
+  it('places every monster within bearing +- spread, walking in straight toward the house', () => {
+    const sim = new RaidSim(data, 1, 5);
+    expect(sim.bearing).toBeGreaterThanOrEqual(0);
+    expect(sim.bearing).toBeLessThan(2 * Math.PI);
+    const offs = sim.monsters.map((m) => {
+      expect(m.key).toBe(`raid:${m.id}`);
+      const diff = Math.atan2(Math.sin(Math.atan2(m.wx, m.wy) - sim.bearing), Math.cos(Math.atan2(m.wx, m.wy) - sim.bearing));
+      expect(Math.abs(diff)).toBeLessThanOrEqual(r.spread + 1e-9);
+      return diff;
+    });
+    expect(Math.max(...offs) - Math.min(...offs)).toBeGreaterThan(0);
+    const m0 = sim.monsters[0];
+    const r0 = Math.hypot(m0.wx, m0.wy), a0 = Math.atan2(m0.wx, m0.wy);
+    sim.step(mkStats(['sword']), DT);
+    expect(Math.hypot(m0.wx, m0.wy)).toBeCloseTo(r0 - r.walkSpeed * DT, 6);
+    expect(Math.atan2(m0.wx, m0.wy)).toBeCloseTo(a0, 9);
+  });
+
+  it('succeeds firing repeatedly toward the raid and fails firing the opposite way', () => {
+    const stats = strong();
+    const good = new RaidSim(data, 0, 9);
+    for (let i = 0; good.outcome === 'ongoing' && i < 20000; i++) {
+      if (i % 30 === 0) good.fire(stats, aimed(good));
+      good.step(stats, DT);
+    }
+    expect(good.outcome).toBe('success');
+
+    const bad = new RaidSim(data, 0, 9);
+    for (let i = 0; bad.outcome === 'ongoing' && i < 20000; i++) {
+      if (i % 30 === 0) bad.fire(stats, FULL(bad.bearing + Math.PI));
+      bad.step(stats, DT);
+    }
+    expect(bad.outcome).toBe('fail');
+    expect(bad.result().kills).toBe(0);
+  });
+
+  it('same seed gives the same bearing and layout', () => {
+    expect(new RaidSim(data, 2, 77).bearing).toBe(new RaidSim(data, 2, 77).bearing);
+    expect(new RaidSim(data, 2, 77).bearing).not.toBe(new RaidSim(data, 2, 78).bearing);
   });
 });
