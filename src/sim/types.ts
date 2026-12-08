@@ -22,6 +22,30 @@ export interface Balance {
   fastForward: { normalWindow: number; targetSeconds: number; slowAfterSeconds: number; slowBoost: number };
   raid: { startMin: number; startMax: number; walkSpeed: number; spread: number;
           rewardMult: number; countBase: number; countPerRaid: number; hpFactors: number[] };
+  /** 화면 연출만(규칙과 무관): 진행 단계 문턱, 흔들림·번쩍임 배율, 층별 해금 단계와 세기. src/spectacle.ts가 읽는다. */
+  spectacle: SpectacleTuning;
+}
+/** 단계별 배열은 길이 5(단계 0..4). 초 단위는 실제 시간. */
+export interface SpectacleTuning {
+  /** 단계 0..4가 되는 산 노드 레벨 합(오름차순, 첫 값 0) */
+  tierLevels: number[];
+  /** 화면 흔들림 배율(편의 설정: 0이면 끔) */
+  shake: number;
+  /** 번쩍임 세기 배율(편의 설정) */
+  flash: number;
+  /** 직업 색(#rrggbb) */
+  colors: Record<ClassId, string>;
+  /** 차지 연출 층이 켜지는 단계 */
+  unlocks: { aura: number; dust: number; cracks: number; shake: number; focus: number; sky: number; lightning: number };
+  charge: { glow: number[]; readySeconds: number; shakeMax: number; pushIn: number; lightningFrom: number };
+  cutIn: {
+    minTier: number; minCharge: number; baseSeconds: number; maxSeconds: number; sliverSeconds: number;
+    slideSeconds: number; snapSeconds: number; skipAfter: number; stagger: number;
+  };
+  hitStop: { bigRadius: number; seconds: number; bossSeconds: number; maxSingle: number; budget: number; refillPerSecond: number; slow: number };
+  chain: { windowSeconds: number; full: number };
+  flight: { speedRef: number; lines: number[]; fovWide: number[]; fovKick: number[]; kickDecay: number; shake: number };
+  destruction: { scale: number[]; ring: number[]; flashSeconds: number; bigShake: number; groundShake: number };
 }
 export interface ZoneDef { id: string; name: string; from: number; to: number; density: number; types: string[]; }
 export interface ZonesData { zones: ZoneDef[]; gatekeepers: number[]; barrierAt: number; demonLordAt: number; }

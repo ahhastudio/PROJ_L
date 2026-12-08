@@ -11,6 +11,7 @@ import { Input, type InputState } from './input';
 import { Party } from './render/actors';
 import { CameraRig } from './render/camera';
 import { Effects } from './render/effects';
+import { SpectacleView } from './render/spectacle-view';
 import { MonsterView } from './render/monster-view';
 import { Stage } from './render/scene';
 import { World } from './render/world';
@@ -24,6 +25,7 @@ import { Rng } from './sim/rng';
 import { RunSim } from './sim/run';
 import { computeStats, unlockedClasses } from './sim/stats';
 import type { ClassId, Launch, PartyStats, Progress, SimEvent } from './sim/types';
+import { spectacleLevel } from './spectacle';
 import { Hud } from './ui/hud';
 import { ResultPanel } from './ui/result';
 import { TreeScreen } from './ui/tree';
@@ -59,6 +61,8 @@ export interface DebugState {
   frames: number; steps: number; maxStepsInFrame: number; maxFrameDt: number;
   suspended: boolean; treeOpen: boolean; resultOpen: boolean; hint: boolean; quiet: boolean;
   brokenProps: number;
+  /** 연출 단계(0..4), 컷인 중인가와 그 진행 */
+  tier: number; cutIn: boolean; cutProgress: number;
 }
 
 interface RunState {
@@ -86,6 +90,14 @@ export class Game {
   private readonly party: Party;
   private readonly view: MonsterView;
   private readonly effects: Effects;
+  private readonly spectacle: SpectacleView;
+  /** 디버그로 고정한 연출 단계(null이면 진행에서) */
+  private debugTier: number | null = null;
+  /** 디버그: 이 반지름 이상 몬스터를 처치하면 frames 프레임 뒤 스크린샷용으로 루프를 멈춘다 */
+  private freezeOnKill: { radius: number; frames: number; kills: number } | null = null;
+  private freezeCountdown = -1;
+  /** 이번 프레임에 이펙트·몬스터 움직임에 쓰는 dt(판에서는 컷인·멈춤으로 늘인 시간) */
+  private fxDt = 0;
   private readonly hud: Hud;
   private readonly input: Input;
   private readonly resultPanel: ResultPanel;
@@ -133,6 +145,7 @@ export class Game {
     this.party = new Party(this.stage, b);
     this.view = new MonsterView(this.stage, this.data, this.world);
     this.effects = new Effects(this.stage, this.rig, this.world, this.view);
+    this.spectacle = new SpectacleView(this.stage, this.rig, this.party, b.spectacle);
     this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt] });
     this.resultPanel = new ResultPanel(uiRoot);
     this.input = new Input({
@@ -167,8 +180,12 @@ export class Game {
     this.last = now;
     this.maxFrameDt = Math.max(this.maxFrameDt, dt);
     this.tick(dt);
-    if (this.flow.mode !== 'tree') this.stage.render();
+    if (this.flow.mode !== 'tree') {
+      this.spectacle.beforeRender(dt);
+      this.stage.render();
+    }
     if (++this.frames === 3) window.__sceneReady = true;
+    if (this.freezeCountdown >= 0 && this.freezeCountdown-- === 0) window.__shotFreeze = true;
   };
 
   private tick(dt: number): void {
@@ -179,9 +196,10 @@ export class Game {
     this.usingTouch = s.usingTouch;
     const mode = this.flow.mode;
     if (mode === 'tree') return;          // 트리가 열린 동안 게임은 멈춘다
+    this.fxDt = dt;
     if (mode === 'yard') this.yardFrame(s, dt);
-    else if (mode === 'run') this.runFrame(dt);
-    else if (mode === 'result') this.followLead(dt);
+    else if (mode === 'run') this.runFrame(s, dt);
+    else if (mode === 'result') { this.followLead(dt); this.spectacle.idle(dt); }
     tickCleanup(this.progress, dt);
 
     this.hud.update(buildHudView({
@@ -192,8 +210,8 @@ export class Game {
     this.party.update(dt);
     this.rig.update(dt);
     this.world.update(this.rig.focusX, this.rig.focusY);
-    this.view.update(this.rig.focusX, this.rig.focusY, dt);
-    this.effects.update(dt);
+    this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt);
+    this.effects.update(this.fxDt);
   }
 
   // ---------- 마당 ----------
@@ -223,6 +241,7 @@ export class Game {
     this.party.setCharge(this.charge);
     this.party.setPose(this.x, this.y, this.viewBearing, moving);
     this.rig.setYard(this.x, this.y, this.viewBearing, this.zoom, this.viewPitch);
+    this.spectacle.yard(dt, this.charge, this.flow.charging);
   }
 
   /** 새 들판(seed = 지난 판 수 + 1): 결계 고리·성역을 되돌리고, 잡은 이벤트 대상은 빼고 보여 준다. */
@@ -233,6 +252,7 @@ export class Game {
     this.world.setSanctuary(0, 0);
     this.world.setLandmarks(p.landmarksDone);
     this.view.setField(p.runs + 1, p.landmarksDone);
+    this.spectacle.reset();
     this.refreshParty();
     this.effects.quiet = false;
     this.input.setTouchButtons({ fire: true, tree: true });
@@ -243,6 +263,14 @@ export class Game {
     this.unlocked = unlockedClasses(this.progress, this.data);
     const cleaning = this.progress.cleanup.remaining > 0 ? this.progress.cleanup.classes : [];
     this.party.sync(this.unlocked, cleaning);
+    this.refreshTier();
+  }
+
+  /** 연출 단계: 산 노드 레벨 합에서(디버그로 고정했으면 그 값). */
+  private refreshTier(): void {
+    const tier = this.debugTier ?? spectacleLevel(this.progress.levels, this.data.balance.spectacle).tier;
+    this.spectacle.setTier(tier);
+    this.effects.setSpectacle(this.data.balance.spectacle, tier, this.spectacle);
   }
 
   // ---------- 판 ----------
@@ -260,7 +288,10 @@ export class Game {
     this.stepper.reset();
     this.charge = this.zoom = 0;
     this.viewBearing = launch.bearing;
-    this.party.setCharge(0);
+    // 컷인이 있으면 끝날 때까지 차지 자세(와 기운)를 붙잡아 둔다
+    const cut = this.spectacle.launch(launch.chargeRatio);
+    this.party.setCharge(cut ? launch.chargeRatio : 0);
+    this.effects.setFlightSpeed(this.stats.flightSpeed);
     this.party.setPose(launch.ox, launch.oy, launch.bearing, false);
     this.input.setTouchButtons({ fire: false, tree: false });
     this.run = {
@@ -269,13 +300,20 @@ export class Game {
     };
   }
 
-  private runFrame(dt: number): void {
+  private runFrame(s: InputState, dt: number): void {
     const r = this.run!;
     const sim = r.sim;
+    // 컷인 건너뛰기(발사 입력의 누르기만 읽는다: 입력 상태는 그대로)
+    if (s.firePressed) this.spectacle.skip();
+    const wasCut = this.spectacle.cutting;
+    // 컷인 동안 0, 큰 처치 멈춤 동안 느리게: sim 고정 단계와 이펙트가 이 시간으로 간다(실제 시간 기록은 그대로)
+    const fx = this.spectacle.runDt(dt);
+    this.fxDt = fx;
+    if (wasCut && !this.spectacle.cutting) this.party.setCharge(0);
     r.realElapsed += dt;
     r.scale = sim.finished ? 1 : timeScale(sim.leadDistance(), this.progress.bestDistance, r.stats.flightSpeed, r.realElapsed, this.data.balance);
     this.effects.quiet = r.scale > QUIET_SCALE;
-    const n = this.stepper.advance(dt, r.scale);
+    const n = this.stepper.advance(fx, r.scale);
     this.stepsTotal += n;
     this.maxStepsInFrame = Math.max(this.maxStepsInFrame, n);
     const step = this.stepper.step;
@@ -283,8 +321,13 @@ export class Game {
     for (let i = 0; i < n && !sim.finished; i++) {
       for (const e of sim.step(step)) this.onSimEvent(r, e);
     }
+    const speed = r.stats.flightSpeed * r.scale;
+    this.effects.setFlightSpeed(speed);
     this.effects.sync(sim.projectiles);
-    this.followLead(dt);
+    // 컷인 동안(시간이 멈춘 사이) 카메라는 확대를 풀고 용사 어깨 뒤로 물러나 기운이 모인 파티를 보여 준다
+    if (this.spectacle.cutting) this.rig.setYard(r.launch.ox, r.launch.oy, r.launch.bearing, 0, this.pitch);
+    else this.followLead(dt);
+    this.spectacle.run(dt, speed, !sim.finished, this.effects.chainLevel);
     if (sim.finished) {
       r.linger += dt;
       if (r.linger >= LINGER_SECONDS) this.endRun();
@@ -300,6 +343,10 @@ export class Game {
     r.gold += e.gold;
     const m = r.sim.monsters[e.monsterId]?.id === e.monsterId ? r.sim.monsters[e.monsterId] : r.sim.monsters.find((x) => x.id === e.monsterId);
     if (!m) return;
+    if (this.freezeOnKill && m.radius >= this.freezeOnKill.radius && r.kills >= this.freezeOnKill.kills && this.freezeCountdown < 0) {
+      this.freezeCountdown = this.freezeOnKill.frames;
+      this.freezeOnKill = null;
+    }
     if (m.type === 'demonLord') this.hud.toast('마왕을 쓰러뜨렸다!', 4);
     if (m.key.startsWith(LANDMARK_PREFIX)) {
       const def = this.data.landmarks.find((l) => l.id === m.key.slice(LANDMARK_PREFIX.length));
@@ -424,6 +471,7 @@ export class Game {
       frames: this.frames, steps: this.stepsTotal, maxStepsInFrame: this.maxStepsInFrame, maxFrameDt: this.maxFrameDt,
       suspended: this.input.isSuspended, treeOpen: this.tree?.isOpen ?? false, resultOpen: this.resultPanel.isOpen,
       hint: this.hint !== null, quiet: this.effects.quiet, brokenProps: this.world.brokenProps,
+      tier: this.spectacle.tier, cutIn: this.spectacle.cutting, cutProgress: this.spectacle.cutIn.progress,
     };
   }
 
@@ -449,6 +497,23 @@ export class Game {
     this.pitch = clampPitch(pitch, this.data.balance.camera);
     this.startRun({ ox: this.x, oy: this.y, bearing: this.aim, chargeRatio: Math.min(1, Math.max(0, ratio)), pitch: this.pitch });
     return true;
+  }
+
+  /** 연출 단계를 고정한다(0..4, null이면 진행에서 다시). */
+  debugSpectacleTier(tier: number | null): void {
+    this.debugTier = tier;
+    this.refreshTier();
+  }
+
+  /** 컷인 진행이 p(0..1)에 이르면 거기서 멈춰 둔다(스크린샷용, 음수면 끔). */
+  debugHoldCutIn(p: number): void {
+    this.spectacle.debugHoldCut(p);
+  }
+
+  /** 스크린샷: 판 처치가 kills 이상일 때 반지름 radius 이상 몬스터를 처치하면 frames 프레임 그린 뒤 window.__shotFreeze를 켠다. */
+  debugFreezeOnKill(radius: number, frames: number, kills = 1): void {
+    this.freezeOnKill = { radius, frames: Math.max(0, Math.floor(frames)), kills };
+    this.freezeCountdown = -1;
   }
 
   debugGold(n: number): void {

@@ -18,6 +18,8 @@ export const ANIM_SECONDS: Record<'attack' | 'hit' | 'death', number> = { attack
 
 /** 무기 끝(차지 빛이 붙는 자리)의 Object3D 이름. glb 배우도 같은 이름의 소켓을 둔다. */
 export const WEAPON_TIP = 'weaponTip';
+/** 얼굴 가운데(발사 컷인 카메라가 보는 자리)의 Object3D 이름. glb 배우도 같은 이름의 소켓을 둔다. 없으면 몸 위쪽을 어림한다. */
+export const FACE_SOCKET = 'face';
 
 export interface ManifestEntry { url: string; scale: number; clips: Partial<Record<Anim, string>>; }
 const MANIFEST = manifest as Record<string, ManifestEntry>;
