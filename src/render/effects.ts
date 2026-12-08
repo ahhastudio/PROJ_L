@@ -13,6 +13,11 @@ const MAX_PARTICLES = 420;
 const MAX_SHARDS = 260;
 const MAX_NUMBERS = 40;
 const MAX_BOOMS = 10;
+// 한 프레임에 하는 일의 상한(update에서 다시 채운다). 배속 중 한 프레임에 처치가 몰려도 일의 양은 일정하다.
+// 넘친 이벤트는 숫자·파편·번쩍임만 건너뛴다(몬스터 쓰러짐은 MonsterView가 그대로 보여 준다).
+const NUMBER_BUDGET = 6;     // 숫자 팝업(캔버스 다시 그리기)
+const SHARD_BUDGET = 48;     // 처치 파편 개수
+const BURST_BUDGET = 10;     // 맞음 번쩍임·소멸 흩어짐
 const SANCTUARY_SECONDS = 0.8;
 const BREACH_SECONDS = 0.7;
 const SMOKE = new THREE.Color(0x5a4c4c);
@@ -28,6 +33,9 @@ interface Shard { life: number; max: number; p: THREE.Vector3; v: THREE.Vector3;
 interface NumberPop { sprite: THREE.Sprite; tex: THREE.CanvasTexture; ctx: CanvasRenderingContext2D; life: number; w: number; }
 interface Boom { group: THREE.Group; ball: THREE.Mesh; core: THREE.Mesh; ring: THREE.Mesh; life: number; radius: number; }
 
+/** 맞음·처치 이벤트의 몬스터를 id로 찾는다. MonsterView가 이를 구현한다(목록을 따로 들고 있지 않는다). */
+export interface MonsterLookup { monster(id: number): Monster | undefined; }
+
 /** 큰 수는 만·억으로 줄여 쓴다. */
 export function formatNumber(v: number): string {
   const n = Math.max(0, v);
@@ -37,7 +45,7 @@ export function formatNumber(v: number): string {
 }
 
 export class Effects {
-  /** true면 피해 숫자를 띄우지 않는다(배속 중). */
+  /** true면 숫자 팝업(피해·골드)을 띄우지 않는다(배속 중). */
   quiet = false;
   private readonly stage: Stage;
   private readonly camera: CameraRig;
@@ -53,7 +61,10 @@ export class Effects {
   private nextNumber = 0;
   private readonly booms: Boom[] = [];
   private nextBoom = 0;
-  private readonly monsters = new Map<number, Monster>();
+  private readonly monsters: MonsterLookup | null;
+  private numberBudget = NUMBER_BUDGET;
+  private shardBudget = SHARD_BUDGET;
+  private burstBudget = BURST_BUDGET;
   private swordHalfWidth = 3;
   private sanctuaryReach = 0;
   private sanctuaryT = -1;
@@ -65,11 +76,15 @@ export class Effects {
   private readonly sv = new THREE.Vector3();
   private readonly color = new THREE.Color();
 
-  /** world를 주면 'sanctuary' 이벤트에 성역 띠를 펼친다. */
-  constructor(stage: Stage, camera: CameraRig, world?: World) {
+  /**
+   * world를 주면 'sanctuary' 이벤트에 성역 띠를 펼친다.
+   * monsters(보통 MonsterView)로 맞음·처치 이벤트의 몬스터 자리를 찾는다. 없으면 그 이펙트는 생략.
+   */
+  constructor(stage: Stage, camera: CameraRig, world?: World, monsters?: MonsterLookup) {
     this.stage = stage;
     this.camera = camera;
     this.world = world ?? null;
+    this.monsters = monsters ?? null;
     const shardMat = toonMaterial(0xffffff);
     this.shardMesh = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(0.22, 0), shardMat, MAX_SHARDS);
     this.shardMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -108,12 +123,6 @@ export class Effects {
     for (const o of hidden) o.visible = false;
   }
 
-  /** 맞음·처치 이펙트를 몬스터 자리에 놓기 위해 이번 판 몬스터 목록을 알려 준다. */
-  setMonsters(monsters: Monster[]): void {
-    this.monsters.clear();
-    for (const m of monsters) this.monsters.set(m.id, m);
-  }
-
   /** 검기 폭(능력치 sword.halfWidth). */
   setSwordHalfWidth(halfWidth: number): void {
     this.swordHalfWidth = halfWidth;
@@ -122,28 +131,44 @@ export class Effects {
   onEvent(e: SimEvent, projectiles: Projectile[]): void {
     switch (e.type) {
       case 'hit': {
-        const m = this.monsters.get(e.monsterId);
-        const p = projectiles.find((x) => x.id === e.projId);
+        const showNumber = !this.quiet && this.numberBudget > 0;
+        if (this.burstBudget <= 0 && !showNumber) return;
+        const m = this.monsters?.monster(e.monsterId);
         if (!m) return;
+        const p = projectiles.find((x) => x.id === e.projId);
         const y = monsterMidY(m);
         const x = m.blocksRoad && p ? p.x : m.x;
-        this.burst(m.d, x, y, 4, p ? SKILL_COLOR[p.cls] : 0xffffff, { flash: 1.6 + m.radius, size: 0.3, life: 0.35 });
-        if (!this.quiet) this.popNumber(formatNumber(e.damage), m.d, x, y + 0.9, '#ffffff', '#3a1020');
+        if (this.burstBudget > 0) {
+          this.burstBudget--;
+          this.burst(m.d, x, y, 4, p ? SKILL_COLOR[p.cls] : 0xffffff, { flash: 1.6 + m.radius, size: 0.3, life: 0.35 });
+        }
+        if (showNumber) {
+          this.numberBudget--;
+          this.popNumber(formatNumber(e.damage), m.d, x, y + 0.9, '#ffffff', '#3a1020');
+        }
         return;
       }
       case 'kill': {
-        const m = this.monsters.get(e.monsterId);
+        const showNumber = !this.quiet && this.numberBudget > 0 && e.gold > 0;
+        if (this.shardBudget <= 0 && !showNumber) return;
+        const m = this.monsters?.monster(e.monsterId);
         if (!m || m.type === 'barrier') return;
-        const n = Math.round(6 + m.radius * 6);
+        const n = Math.min(this.shardBudget, Math.round(6 + m.radius * 6));
+        this.shardBudget -= n;
         const col = ACTOR_COLORS[m.type] ?? 0xcccccc;
         for (let i = 0; i < n; i++) this.shard(m.d, m.x, monsterMidY(m), col, m.radius);
-        if (e.gold > 0) this.popNumber(`+${formatNumber(e.gold)}`, m.d, m.x, monsterMidY(m) + 1.6, '#ffd84a', '#5a3200', true);
+        if (showNumber) {
+          this.numberBudget--;
+          this.popNumber(`+${formatNumber(e.gold)}`, m.d, m.x, monsterMidY(m) + 1.6, '#ffd84a', '#5a3200', true);
+        }
         return;
       }
       case 'explode':
         this.boom(e.d, e.x, e.radius);
         return;
       case 'projEnd': {
+        if (this.burstBudget <= 0) return;
+        this.burstBudget--;
         const p = projectiles.find((x) => x.id === e.projId);
         const col = p ? SKILL_COLOR[p.cls] : 0xffffff;
         this.burst(e.d, e.x, 1.0, 16, col, { speed: 4, life: 0.6, size: 0.5 });
@@ -191,6 +216,9 @@ export class Effects {
   }
 
   update(dt: number): void {
+    this.numberBudget = NUMBER_BUDGET;
+    this.shardBudget = SHARD_BUDGET;
+    this.burstBudget = BURST_BUDGET;
     this.time += dt;
     const t = this.time;
     for (const v of this.visuals.values()) this.animateVisual(v, t);
