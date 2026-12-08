@@ -1,5 +1,5 @@
 {
-  "common": { "chargeTime": 1.5, "sway": 0.35, "flightSpeed": 40, "goldMult": 1 },
+  "common": { "chargeTime": 1.5, "sway": 0.35, "flightSpeed": 60, "goldMult": 1 },
   "sword": { "power": 30, "halfWidth": 3.0 },
   "archer": { "power": 60, "halfWidth": 0.5, "pierceKeep": 0.5 },
   "mage": { "power": 40, "halfWidth": 0.5, "radius": 4, "pierce": 0 },
