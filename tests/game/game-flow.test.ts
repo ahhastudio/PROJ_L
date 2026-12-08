@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FixedStepper, GameFlow, MAX_FRAME_DT, chargeZoom, clampPitch, startPose, swayZoomGain, walkStep, zoomSensitivity,
+  FixedStepper, GameFlow, MAX_FRAME_DT, aimState, chargeZoom, clampPitch, firedPitch, startPose, walkStep, zoomSensitivity,
   type FireEdges,
 } from '../../src/game-flow';
 import { GAME_DATA } from '../../src/sim/data';
@@ -288,60 +288,88 @@ describe('세로 조준(카메라 높낮이)', () => {
   });
 });
 
-describe('차지 흔들림(확대 보정)', () => {
+describe('차지 흔들림(40%)', () => {
   const c = B.camera;
   it('swayAngleScale은 이전 값(0.12)의 40%', () => {
     expect(B.swayAngleScale).toBeCloseTo(0.12 * 0.4, 6);
   });
 
-  it('만충이면 보정 1(sim resolveBearing과 같다)', () => {
-    expect(swayZoomGain(1, c)).toBeCloseTo(1, 9);
+  it('r = 0.1..1.0 모든 차지에서 화면·세계 흔들림 진폭이 이전 식의 40% 이하', () => {
+    // 이전(c50d73b) 식: 세계 흔들림 = swayOffset × 0.12, 화면 흔들림 = 세계 ÷ zoomSensitivity(chargeZoom(r))
+    const swayStat = 0.35;
+    for (let k = 1; k <= 10; k++) {
+      const r = k / 10;
+      let maxNew = 0;
+      // 차지 비율을 r에 고정한 채(경과 시간마다 chargeTime을 맞춘다) 흔들림 위상을 훑는다
+      const g = new GameFlow(B, new Rng(11));
+      g.yardFrame(PRESS, 0, 0, { chargeTime: 1e9, sway: swayStat }, false, false);
+      for (let i = 0; i < 600; i++) {
+        g.yardFrame(HOLD, 1 / 60, 0, { chargeTime: 1e9, sway: swayStat }, false, false);
+        // 지금 경과 시간에서 비율이 정확히 r이 되는 차지 시간
+        const el = (i + 1) / 60;
+        const v = g.viewBearing(0, { chargeTime: el / r, sway: swayStat });
+        maxNew = Math.max(maxNew, Math.abs(Math.atan2(Math.sin(v), Math.cos(v))));
+      }
+      const oldWorldMax = swayStat * r * 0.12;               // |0.6 sin + 0.4 sin| ≤ 1
+      expect(maxNew).toBeGreaterThan(0);
+      expect(maxNew).toBeLessThanOrEqual(0.4 * oldWorldMax + 1e-12);
+      // 화면 기준도 같은 확대(같은 r)에서 나누므로 같은 비율
+      const z = zoomSensitivity(chargeZoom(r), c);
+      expect(maxNew / z).toBeLessThanOrEqual(0.4 * oldWorldMax / z + 1e-12);
+    }
+  });
+});
+
+describe('수평 보정(level assist)', () => {
+  const c = B.camera;
+  it('balance camera에 보정 띠(아래 약 8°, 위 약 10°)가 있고 조준 한계 안이다', () => {
+    expect(c.levelDownDeg).toBeGreaterThanOrEqual(5);
+    expect(c.levelDownDeg).toBeLessThan(c.pitchDownDeg);
+    expect(c.levelUpDeg).toBeGreaterThanOrEqual(7);
+    expect(c.levelUpDeg).toBeLessThan(c.pitchUpDeg);
   });
 
-  it('세계 흔들림은 만충 크기를 넘지 않고, 화면 흔들림은 화각이 좁아져도 차지 비율 이상 커지지 않는다', () => {
-    const full = B.swayAngleScale;                       // 흔들림 1당 만충 세계 흔들림(라디안)
-    const screenFull = full / zoomSensitivity(1, c);      // 그때 화면 기준(기본 화각 단위)
-    for (let r = 0.01; r <= 1; r += 0.01) {
-      const world = r * B.swayAngleScale * swayZoomGain(r, c);
-      expect(world).toBeLessThanOrEqual(full + 1e-12);
-      const screen = world / zoomSensitivity(chargeZoom(r), c);
-      expect(screen).toBeLessThanOrEqual(screenFull * r + 1e-9);
+  it('띠 안의 조준은 정확히 수평(0)으로 나가고 상태는 level', () => {
+    for (const deg of [0, 3, -5, c.levelUpDeg, -c.levelDownDeg, 0.01]) {
+      expect(firedPitch(deg * DEG, c)).toBe(0);
+      expect(aimState(deg * DEG, c)).toBe('level');
     }
   });
 
-  it('만충 화면 흔들림은 이전의 약 40%', () => {
-    const before = 0.12 / zoomSensitivity(1, c);
-    const after = B.swayAngleScale * swayZoomGain(1, c) / zoomSensitivity(1, c);
-    expect(after / before).toBeCloseTo(0.4, 3);
-  });
-
-  it('차지 0이면 보정 0(흔들림 없음)', () => {
-    expect(swayZoomGain(0, c)).toBe(0);
+  it('띠 밖은 실제 높낮이: 아래는 ground, 위는 sky', () => {
+    const down = -(c.levelDownDeg + 1) * DEG, up = (c.levelUpDeg + 1) * DEG;
+    expect(firedPitch(down, c)).toBeCloseTo(down);
+    expect(aimState(down, c)).toBe('ground');
+    expect(firedPitch(up, c)).toBeCloseTo(up);
+    expect(aimState(up, c)).toBe('sky');
+    expect(firedPitch(Number.NaN, c)).toBe(0);
   });
 });
 
 describe('발사 높낮이', () => {
-  it('흔들림 없이 떼면 세로 조준 그대로 발사되고, 자동 발사도 세로 조준을 쓴다', () => {
+  it('보정 띠 안의 세로 조준은 수평으로, 띠 밖은 그대로 나간다(자동 발사도 같다)', () => {
     const f = new GameFlow(B, new Rng(1));
-    f.yardFrame(PRESS, 0.5, 0, TUNE, false, false, 0.2);
-    expect(f.yardFrame(RELEASE, 0.1, 0, TUNE, false, false, 0.2)!.pitch).toBeCloseTo(0.2);
+    f.yardFrame(PRESS, 0.5, 0, TUNE, false, false, 0.1);
+    expect(f.yardFrame(RELEASE, 0.1, 0, TUNE, false, false, 0.1)!.pitch).toBe(0);
+    const out = (B.camera.levelUpDeg + 5) * DEG;
+    f.yardFrame(PRESS, 0.5, 0, TUNE, false, false, out);
+    expect(f.yardFrame(RELEASE, 0.1, 0, TUNE, false, false, out)!.pitch).toBeCloseTo(out);
     const g = new GameFlow(B, new Rng(1));
     let shot = null;
-    for (let i = 0; i < 200 && !shot; i++) shot = g.yardFrame(IDLE, 0.05, 0, TUNE, true, false, -0.1);
-    expect(shot!.pitch).toBeCloseTo(-0.1);
+    for (let i = 0; i < 200 && !shot; i++) shot = g.yardFrame(IDLE, 0.05, 0, TUNE, true, false, -0.05);
+    expect(shot!.pitch).toBe(0);
   });
 
-  it('차지 흔들림은 높낮이에도 작게(방위 흔들림 × swayPitchScale) 들어간다', () => {
-    const f = new GameFlow(B, new Rng(5));
-    f.yardFrame(PRESS, 1 / 60, 0, SWAY, false, false, 0);
-    let moved = 0;
-    for (let i = 0; i < 120; i++) {
-      f.yardFrame(HOLD, 1 / 60, 0, SWAY, false, false, 0);
-      const p = f.viewPitch(0, SWAY);
-      moved = Math.max(moved, Math.abs(p));
-      expect(Math.abs(p)).toBeLessThanOrEqual(B.swayAngleScale * B.swayPitchScale * SWAY.sway + 1e-12);
+  it('발사 높낮이는 떼는 순간과 상관없다(높낮이에는 흔들림이 없다)', () => {
+    const pitches = new Set<number>();
+    const out = -(B.camera.levelDownDeg + 2) * DEG;
+    for (let n = 1; n < 90; n += 7) {
+      const f = new GameFlow(B, new Rng(5));
+      f.yardFrame(PRESS, 1 / 60, 0, SWAY, false, false, out);
+      for (let i = 0; i < n; i++) f.yardFrame(HOLD, 1 / 60, 0, SWAY, false, false, out);
+      pitches.add(f.yardFrame(RELEASE, 1 / 60, 0, SWAY, false, false, out)!.pitch);
     }
-    expect(moved).toBeGreaterThan(0);
-    expect(B.swayPitchScale).toBeLessThan(1);
+    expect(pitches.size).toBe(1);
+    expect([...pitches][0]).toBeCloseTo(out);
   });
 });

@@ -108,6 +108,24 @@ describe('세로 조준 탄도(직선)', () => {
     expect(out.some((e) => e.type === 'hit')).toBe(true);
   });
 
+  it('결계 고리·마왕령 결계는 천장 아래 어느 높이에서도 막는다(위로 쏜 기술도 수평과 똑같이 멈춘다)', () => {
+    for (const type of ['gatekeeper', 'barrier'] as const) {
+      const def = data.monsters[type];
+      const at = 100;
+      const pitch = Math.atan((b.shot.ceiling - 5 - h0) / at);      // 결계 자리에서 천장 5m 아래, 키보다 높다
+      const run = (pt: number) => {
+        const ward = mk(at, 1e9, def.height, { type, blocksRoad: true, x: 7, radius: def.radius });
+        const { sim, events } = playAll(mkStats({ flightSpeed: 40 }), [ward], launch(pt));
+        return { dist: sim.result().distance, hit: events.some((e) => e.type === 'hit'), end: events.find((e) => e.type === 'projEnd') };
+      };
+      const level = run(0), up = run(pitch);
+      expect(up.hit, type).toBe(true);
+      expect(up.dist, type).toBeCloseTo(level.dist, 9);
+      expect(up.end, type).toMatchObject({ type: 'projEnd', d: at });
+      expect(up.end && up.end.type === 'projEnd' ? up.end.reason : 'x', type).toBeUndefined();
+    }
+  });
+
   it('폭발은 몬스터 키에서 반지름보다 높이 떨어져 있으면 닿지 않는다', () => {
     const m = mk(10, 10, 1.3);
     const out: SimEvent[] = [];

@@ -287,7 +287,7 @@ export class PropField {
     const pad = halfWidth + this.maxReach + cell;       // 칸 안 흔들린 자리까지 덮는 여유
     // 긴 축을 따라 칸 줄마다, 그 줄에서 선분이 지나는 범위 ± pad의 칸만 본다
     const alongX = Math.abs(bx - ax) >= Math.abs(by - ay);
-    const [a0, a1, b0, b1] = alongX ? [ax, bx, ay, by] : [ay, by, ax, bx];
+    const a0 = alongX ? ax : ay, a1 = alongX ? bx : by, b0 = alongX ? ay : ax, b1 = alongX ? by : bx;
     const lo = Math.min(a0, a1), hi = Math.max(a0, a1);
     let n = 0;
     for (let i = Math.floor((lo - pad) / cell); i <= Math.floor((hi + pad) / cell); i++) {

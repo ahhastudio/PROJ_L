@@ -78,7 +78,11 @@ export interface HudView {
   union: { unlocked: boolean; gauge: number };
   /** 빨리 감기 배속(1이면 숨김) */
   fastForward: number;
+  /** 조준점 상태: 수평 고정 / 땅에 박힘 / 하늘로 날아감(없으면 level) */
+  aim?: 'level' | 'ground' | 'sky';
 }
+
+const AIM_LABEL = { level: '수평', ground: '▼ 땅', sky: '▲ 하늘' } as const;
 
 /** 바뀌지 않는 설정: 거리 바의 길이와 결계 눈금 자리. */
 export interface HudConfig {
@@ -134,6 +138,8 @@ export class Hud {
   private readonly runGoldText: HTMLElement;
   private readonly fast: HTMLElement;
   private readonly crosshair: HTMLElement;
+  private readonly aimLabel: HTMLElement;
+  private aimShown: 'level' | 'ground' | 'sky' | null = null;
   private readonly bottom: HTMLElement;
   private readonly chargeFill: HTMLElement;
   private readonly slots: Record<ClassId, { box: HTMLElement; sub: HTMLElement }>;
@@ -184,6 +190,7 @@ export class Hud {
 
     this.fast = el('div', 'hud-fast', this.root);
     this.crosshair = el('div', 'hud-crosshair', this.root);
+    this.aimLabel = el('div', 'hud-aim-label', this.crosshair);
 
     // 하단: 차지 게이지 + 직업 슬롯 + 합동 게이지
     this.bottom = el('div', 'hud-bottom', this.root);
@@ -274,6 +281,13 @@ export class Hud {
 
     // 마당 전용: 조준점·차지·슬롯
     setShown(this.crosshair, yard);
+    const aim = v.aim ?? 'level';
+    if (aim !== this.aimShown) {
+      this.aimShown = aim;
+      this.crosshair.classList.toggle('aim-ground', aim === 'ground');
+      this.crosshair.classList.toggle('aim-sky', aim === 'sky');
+      setText(this.aimLabel, AIM_LABEL[aim]);
+    }
     setShown(this.bottom, yard);
     if (!yard) return;
     const c = Math.min(1, Math.max(0, Number.isFinite(v.charge) ? v.charge : 0));

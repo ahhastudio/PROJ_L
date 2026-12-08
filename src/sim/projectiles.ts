@@ -10,7 +10,8 @@ export function createProjectile(
   // 직선 탄도: 아래로 쏘면 땅(높이 0), 위로 쏘면 천장에 닿는 거리에서 끝난다. 수평이면 끝이 없다.
   const h0 = b.shot.launchHeight;
   const pitch = Number.isFinite(launch.pitch) ? launch.pitch : 0;
-  const slope = Math.tan(Math.max(-1.4, Math.min(1.4, pitch)));
+  const maxPitch = (b.shot.maxPitchDeg * Math.PI) / 180;
+  const slope = Math.tan(Math.max(-maxPitch, Math.min(maxPitch, pitch)));
   let endD = 0;
   let endReason: ProjEndReason | null = null;
   if (slope < 0) { endD = h0 / -slope; endReason = 'ground'; }
@@ -26,14 +27,17 @@ export function createProjectile(
   };
 }
 
-/** 기술이 d(발사 지점에서의 수평 거리)에 있을 때의 높이(m). */
-export function projectileHeight(p: Projectile, d: number): number {
+/** 기술(또는 그 탄도 h0·slope)이 d(발사 지점에서의 수평 거리)에 있을 때의 높이(m). */
+export function projectileHeight(p: Pick<Projectile, 'h0' | 'slope'>, d: number): number {
   return p.h0 + d * p.slope;
 }
 
-/** 기술이 d에 있을 때 그 높이가 몬스터 키 안인가(기술 세로 반폭만큼 너그럽게). 수평이면 늘 참(오늘의 판). */
+/**
+ * 기술이 d에 있을 때 그 높이가 몬스터 키 안인가(기술 세로 반폭만큼 너그럽게). 수평이면 늘 참(오늘의 판).
+ * 길을 막는 것(결계 고리·마왕령 결계)은 천장까지 어느 높이든 막는다: 기울여 쏴서 결계를 건너뛸 수 없다.
+ */
 function withinHeight(p: Projectile, m: Monster, b: Balance): boolean {
-  return p.slope === 0 || projectileHeight(p, m.d) - b.shot.halfHeight <= m.height;
+  return p.slope === 0 || m.blocksRoad || projectileHeight(p, m.d) - b.shot.halfHeight <= m.height;
 }
 
 function sanctuaryFactor(p: Projectile, m: Monster, stats: PartyStats): number {
@@ -47,10 +51,9 @@ function endProjectile(p: Projectile, out: SimEvent[], reason?: ProjEndReason): 
   out.push(reason ? { type: 'projEnd', projId: p.id, d: p.d, x: p.x, reason } : { type: 'projEnd', projId: p.id, d: p.d, x: p.x });
 }
 
-/** 이번 간격의 끝 d1을 땅·하늘 끝에서 자른다. 잘렸으면 끝 이유를 돌려준다. */
-function clipFlight(p: Projectile, d1: number): { d1: number; reason: ProjEndReason | null } {
-  if (p.endReason !== null && d1 >= p.endD) return { d1: Math.max(p.d, p.endD), reason: p.endReason };
-  return { d1, reason: null };
+/** 이번 간격의 끝 d1이 땅·하늘 끝을 넘는가. */
+function clipped(p: Projectile, d1: number): boolean {
+  return p.endReason !== null && d1 >= p.endD;
 }
 
 function killMonster(m: Monster, by: ClassId, stats: PartyStats, out: SimEvent[]): void {
@@ -73,7 +76,7 @@ export function explodeAt(
     if (!m.alive) continue;
     const reach = radius + m.radius;
     const dist = m.blocksRoad ? Math.abs(m.d - d) : Math.hypot(m.d - d, m.x - x);
-    if (dist > reach || h - m.height > radius) continue;
+    if (dist > reach || (!m.blocksRoad && h - m.height > radius)) continue;
     const mult = m.burned ? 1 + stats.combo.shatter : 1;
     m.hp -= Math.min(damage * mult, m.hp);
     touched.push(m);
@@ -139,7 +142,9 @@ export function stepProjectile(
   }
 
   const d0 = p.d;
-  const { d1, reason } = clipFlight(p, d0 + stats.flightSpeed * dt);
+  const free = d0 + stats.flightSpeed * dt;
+  const reason = clipped(p, free) ? p.endReason : null;
+  const d1 = reason ? Math.max(d0, p.endD) : free;
   if (p.cls === 'mage') {
     stepFireball(p, monsters, stats, b, d1, slack, out, reason);
     return;
