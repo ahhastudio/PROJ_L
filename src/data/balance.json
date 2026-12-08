@@ -12,6 +12,7 @@
   "goldExponent": 0.75,
   "bestBonusPerMeter": 0.5,
   "cleanupSeconds": 60,
+  "fireArrowRadius": 2,
   "fastForward": { "normalWindow": 120, "targetSeconds": 4 },
   "raid": {
     "startMin": 120, "startMax": 200, "walkSpeed": 4, "failLine": 5,
