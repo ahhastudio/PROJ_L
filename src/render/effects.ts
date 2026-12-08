@@ -20,6 +20,11 @@ import type { BrokenProp } from './props';
 import type { World } from './world';
 
 const MAX_PARTICLES = 480;
+/** 기술 모양이 무기 끝에서 나가 보이게 sim 자리와의 차이를 줄여 가는 거리(m, 화면만). */
+const LAUNCH_BLEND = 8;
+
+/** 무기 끝의 sim 자리(wx, wy)와 높이(m). */
+export interface TipSpot { wx: number; wy: number; h: number; }
 /** 처치 번쩍임(흰 덩어리)·충격파 고리 풀 크기와 한 프레임 상한. */
 const MAX_POPS = 28;
 const POP_BUDGET = 8;
@@ -89,6 +94,10 @@ export class Effects {
   private readonly booms: Boom[] = [];
   private nextBoom = 0;
   private readonly monsters: MonsterLookup | null;
+  private launchOrigin: ((cls: ClassId, out: TipSpot) => boolean) | null = null;
+  private readonly tipSpot: TipSpot = { wx: 0, wy: 0, h: 0 };
+  /** projId → 무기 끝에서 나온 차이(m)와 그때의 d */
+  private readonly launchOffsets = new Map<number, { dx: number; dy: number; dh: number; d0: number }>();
   /** projId → 발사 좌표계. sync()에서 채운다(이벤트를 처리할 때 기술이 목록에 없어도 자리를 찾는다). */
   private readonly frames = new Map<number, Frame>();
   /** 마지막으로 본 기술의 방위(처치 파편이 그쪽으로 더 튄다). */
@@ -203,6 +212,14 @@ export class Effects {
   get chainLevel(): number { return this.chain.level; }
 
   /** 지금 기술이 화면에서 나는 빠르기(m/s, 배속 포함). */
+  /**
+   * 기술이 나갈 때 그 직업 무기 끝 자리를 알려 주는 함수(Party.weaponTip). 있으면 기술 모양이 무기 끝에서 나와
+   * 처음 LAUNCH_BLEND m 동안 sim 자리(발사 지점)로 모인다. 화면만: 맞음·부수기는 sim 자리 그대로.
+   */
+  setLaunchOrigin(fn: ((cls: ClassId, out: TipSpot) => boolean) | null): void {
+    this.launchOrigin = fn;
+  }
+
   setFlightSpeed(speed: number): void {
     this.flightSpeed = Number.isFinite(speed) ? Math.max(0, speed) : 0;
   }
@@ -364,6 +381,12 @@ export class Effects {
         this.visuals.set(p.id, v);
         if (p.cls === 'sword') v.group.scale.set(this.swordHalfWidth, 1, 1 + this.swordHalfWidth * 0.15);
         this.ensureStreak(v);
+        this.launchOffsets.delete(p.id);
+        if (this.launchOrigin && p.d < LAUNCH_BLEND && this.launchOrigin(p.cls, this.tipSpot)) {
+          const w0 = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
+          const y0 = v.height + projectileHeight(p, p.d) - p.h0;
+          this.launchOffsets.set(p.id, { dx: this.tipSpot.wx - w0.wx, dy: this.tipSpot.wy - w0.wy, dh: this.tipSpot.h - y0, d0: p.d });
+        }
       }
       // 속도감: 빠르고 단계가 높을수록 길게 늘어나는 꼬리(검기는 몸이 넓어 이미 x로 커져 있다)
       const stretch = this.streakLength();
@@ -375,7 +398,15 @@ export class Effects {
       if (p.d !== v.lastD || p.x !== v.lastX) this.breakSegment(p, v.lastD, v.lastX);
       // 기술 모양은 실제 높이를 따라 오르내리고 높낮이만큼 기운다(수평 발사면 그대로)
       this.trailLift = h - p.h0;
-      this.stage.place(v.group, w.wx, w.wy, Math.max(0, v.height + this.trailLift), p.bearing);
+      let ox = 0, oy = 0, oh = 0;
+      const off = this.launchOffsets.get(p.id);
+      if (off) {
+        const u = Math.min(1, Math.max(0, (p.d - off.d0) / LAUNCH_BLEND));
+        const k = 1 - u * u * (3 - 2 * u);
+        if (k <= 0) this.launchOffsets.delete(p.id);
+        ox = off.dx * k; oy = off.dy * k; oh = off.dh * k;
+      }
+      this.stage.place(v.group, w.wx + ox, w.wy + oy, Math.max(0, v.height + this.trailLift + oh), p.bearing);
       v.group.rotation.order = 'YXZ';
       v.group.rotation.x = Math.atan(p.slope);
       this.trail(v, p);
@@ -384,6 +415,7 @@ export class Effects {
     }
     for (const [id, v] of this.visuals) {
       if (seen.has(id)) continue;
+      this.launchOffsets.delete(id);
       v.group.visible = false;
       this.spare[v.cls].push(v);
       this.visuals.delete(id);

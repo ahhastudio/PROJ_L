@@ -13,7 +13,8 @@ import { CameraRig } from './render/camera';
 import { Effects } from './render/effects';
 import { SpectacleView } from './render/spectacle-view';
 import { MonsterView } from './render/monster-view';
-import { Stage } from './render/scene';
+import * as THREE from 'three';
+import { Stage, simToWorld } from './render/scene';
 import { World } from './render/world';
 import { loadProgress, saveProgress, type KV } from './save/save';
 import { GAME_DATA } from './sim/data';
@@ -25,7 +26,8 @@ import { Rng } from './sim/rng';
 import { RunSim } from './sim/run';
 import { computeStats, unlockedClasses } from './sim/stats';
 import type { ClassId, Launch, PartyStats, Progress, SimEvent } from './sim/types';
-import { spectacleTier } from './spectacle';
+import { frameAnchor } from './yard-frame';
+import { LaunchBeat, beatSeconds, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { Hud } from './ui/hud';
 import { ResultPanel } from './ui/result';
 import { TreeScreen } from './ui/tree';
@@ -63,6 +65,10 @@ export interface DebugState {
   brokenProps: number;
   /** 연출 단계(0..4), 컷인 중인가와 그 진행 */
   tier: number; cutIn: boolean; cutProgress: number;
+  /** 발사 박자(컷인 → 공격 박자 → 추적)와 공격 박자가 흐른 실제 초 */
+  beat: BeatPhase; beatElapsed: number;
+  /** 선두 용사(발사 지점) 가슴이 화면에 비치는 자리(NDC, -1..1) */
+  heroNdc: [number, number];
 }
 
 interface RunState {
@@ -96,6 +102,13 @@ export class Game {
   /** 디버그: 이 반지름 이상 몬스터를 처치하면 frames 프레임 뒤 스크린샷용으로 루프를 멈춘다 */
   private freezeOnKill: { radius: number; frames: number; kills: number } | null = null;
   private freezeCountdown = -1;
+  /** 디버그: 발사 박자가 이 단계(그리고 공격 박자면 이만큼 흐른 뒤)에 이르면 그 프레임을 그리고 루프를 멈춘다 */
+  private freezeAtBeat: { phase: BeatPhase; after: number } | null = null;
+  /** 디버그: 프레임 dt를 이 값(초)으로 고정한다(느린 스크린샷 환경에서 박자를 프레임 단위로 재현) */
+  private debugDt: number | null = null;
+  private readonly anchor = { x: 0, y: 0 };
+  /** 발사 박자: 컷인 → 공격 박자(마당 카메라가 파티의 공격 동작을 붙잡는다) → 추적 카메라 */
+  private readonly beat = new LaunchBeat();
   /** 이번 프레임에 이펙트·몬스터 움직임에 쓰는 dt(판에서는 컷인·멈춤으로 늘인 시간) */
   private fxDt = 0;
   /** 컷인 중 화면 어디든 눌렀다(터치는 판 중 발사 버튼이 없어 발사 입력이 생기지 않는다). Input과 따로 센다. */
@@ -149,6 +162,7 @@ export class Game {
     this.view = new MonsterView(this.stage, this.data, this.world);
     this.effects = new Effects(this.stage, this.rig, this.world, this.view);
     this.spectacle = new SpectacleView(this.stage, this.rig, this.party, b.spectacle);
+    this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
     this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt] });
     this.resultPanel = new ResultPanel(uiRoot);
     this.input = new Input({
@@ -180,7 +194,7 @@ export class Game {
     }
     // 다음 프레임을 먼저 예약한다: 한 프레임에서 오류가 나도(페이지 오류로 드러난다) 게임이 그 자리에 얼어붙지 않는다
     requestAnimationFrame(this.frame);
-    const dt = this.last < 0 ? 1 / 60 : Math.min(MAX_FRAME_DT, Math.max(0, (now - this.last) / 1000));
+    const dt = this.debugDt ?? (this.last < 0 ? 1 / 60 : Math.min(MAX_FRAME_DT, Math.max(0, (now - this.last) / 1000)));
     this.last = now;
     this.maxFrameDt = Math.max(this.maxFrameDt, dt);
     this.tick(dt);
@@ -190,6 +204,11 @@ export class Game {
     }
     if (++this.frames === 3) window.__sceneReady = true;
     if (this.freezeCountdown >= 0 && this.freezeCountdown-- === 0) window.__shotFreeze = true;
+    const fb = this.freezeAtBeat;
+    if (fb && this.flow.mode === 'run' && this.beat.phase === fb.phase && (fb.phase !== 'beat' || this.beat.elapsed >= fb.after)) {
+      this.freezeAtBeat = null;
+      window.__shotFreeze = true;
+    }
   };
 
   private tick(dt: number): void {
@@ -243,6 +262,8 @@ export class Game {
     this.viewBearing = this.flow.viewBearing(this.aim, tune);
     this.party.setCharge(this.charge);
     this.party.setPose(this.x, this.y, this.viewBearing, moving);
+    const anchor = frameAnchor(this.stage.camera.aspect, b.camera.frame, this.anchor);
+    this.spectacle.setHeroAnchor(anchor.x, anchor.y);
     this.rig.setYard(this.x, this.y, this.viewBearing, this.zoom, this.pitch);
     this.spectacle.yard(dt, this.charge, this.flow.charging);
   }
@@ -291,8 +312,9 @@ export class Game {
     this.stepper.reset();
     this.charge = this.zoom = 0;
     this.viewBearing = launch.bearing;
-    // 컷인이 있으면 끝날 때까지 차지 자세(와 기운)를 붙잡아 둔다
+    // 컷인이 있으면 끝날 때까지 차지 자세(와 기운)를 붙잡아 둔다. 그다음 공격 박자, 그다음 추적.
     const cut = this.spectacle.launch(launch.chargeRatio);
+    this.beat.start(beatSeconds(this.spectacle.tier, this.data.balance.spectacle), cut);
     this.party.setCharge(cut ? launch.chargeRatio : 0);
     this.effects.setFlightSpeed(this.stats.flightSpeed);
     this.party.setPose(launch.ox, launch.oy, launch.bearing, false);
@@ -314,6 +336,13 @@ export class Game {
     const fx = this.spectacle.runDt(dt);
     this.fxDt = fx;
     if (wasCut && !this.spectacle.cutting) this.party.setCharge(0);
+    // 공격 박자: 컷인이 먹은 프레임 다음부터. 시작하는 프레임에 파티가 차례 공격을 예약한다(sim 발사가 먼저 오면 그때 휘두른다).
+    // sim은 이 프레임부터 평소대로 돈다: 박자는 화면(카메라·동작)만 늦추고 sim 시간·실제 시간을 늘리지 않는다.
+    if (this.beat.update(dt, wasCut)) {
+      const tune = this.data.balance.spectacle;
+      const len = beatSeconds(this.spectacle.tier, tune);
+      this.party.volley((i) => volleyDelay(i, len, tune));
+    }
     r.realElapsed += dt;
     r.scale = sim.finished ? 1 : timeScale(sim.leadDistance(), this.progress.bestDistance, r.stats.flightSpeed, r.realElapsed, this.data.balance);
     this.effects.quiet = r.scale > QUIET_SCALE;
@@ -328,8 +357,9 @@ export class Game {
     const speed = r.stats.flightSpeed * r.scale;
     this.effects.setFlightSpeed(speed);
     this.effects.sync(sim.projectiles);
-    // 컷인 동안(시간이 멈춘 사이) 카메라는 확대를 풀고 용사 어깨 뒤로 물러나 기운이 모인 파티를 보여 준다
-    if (this.spectacle.cutting) this.rig.setYard(r.launch.ox, r.launch.oy, r.launch.bearing, 0, this.pitch);
+    // 컷인(시간이 멈춘 사이)과 공격 박자 동안 카메라는 확대를 풀며 마당 숄더뷰로 파티를 붙잡고,
+    // 박자가 끝나면 추적 카메라로 부드럽게 넘어간다(CameraRig 모드 섞기, 그동안 기술은 이미 날아가고 있다)
+    if (this.beat.holdsYard) this.rig.setYard(r.launch.ox, r.launch.oy, r.launch.bearing, 0, this.pitch);
     else this.followLead(dt);
     this.spectacle.run(dt, speed, !sim.finished, this.effects.chainLevel);
     if (sim.finished) {
@@ -397,8 +427,11 @@ export class Game {
     if (!this.flow.closeResult()) return;
     this.resultPanel.hide();
     this.run = null;
+    this.beat.cancel();
     this.enterYardField();
+    // 결과 패널이 가리고 있던 사이에 마당 구도로 바로 돌아온다(수 km 떨어진 추적 자리에서 날아오지 않게)
     this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
+    this.rig.snap();
   }
 
   // ---------- 스킬트리 ----------
@@ -481,7 +514,18 @@ export class Game {
       suspended: this.input.isSuspended, treeOpen: this.tree?.isOpen ?? false, resultOpen: this.resultPanel.isOpen,
       hint: this.hint !== null, quiet: this.effects.quiet, brokenProps: this.world.brokenProps,
       tier: this.spectacle.tier, cutIn: this.spectacle.cutting, cutProgress: this.spectacle.cutIn.progress,
+      beat: this.beat.phase, beatElapsed: this.beat.elapsed,
+      heroNdc: this.heroNdc(),
     };
+  }
+
+  private heroNdc(): [number, number] {
+    const b = this.data.balance;
+    const ox = this.run ? this.run.launch.ox : this.x, oy = this.run ? this.run.launch.oy : this.y;
+    const v = simToWorld(ox, oy, new THREE.Vector3(), b.camera.frame.chestHeight).add(this.stage.origin.position);
+    this.stage.camera.updateMatrixWorld();
+    v.project(this.stage.camera);
+    return [v.x, v.y];
   }
 
   debugPos(wx: number, wy: number): void {
@@ -524,6 +568,21 @@ export class Game {
   debugFreezeOnKill(radius: number, frames: number, kills = 1): void {
     this.freezeOnKill = { radius, frames: Math.max(0, Math.floor(frames)), kills };
     this.freezeCountdown = -1;
+  }
+
+  /** 스크린샷: 차지 중 차지 비율을 ratio에 붙잡는다(null이면 풀기). 누르기·떼기 입력은 실제 입력 그대로. */
+  debugHoldCharge(ratio: number | null): void {
+    this.flow.pinCharge(ratio === null ? null : Math.min(1, Math.max(0, ratio)) * this.stats.chargeTime);
+  }
+
+  /** 스크린샷: 프레임 dt를 seconds로 고정한다(null이면 실제 경과). 0.25초 상한 안에서만. */
+  debugFrameDt(seconds: number | null): void {
+    this.debugDt = seconds === null || !Number.isFinite(seconds) ? null : Math.min(MAX_FRAME_DT, Math.max(0, seconds));
+  }
+
+  /** 스크린샷: 판의 발사 박자가 phase에(공격 박자면 after초가 흐른 뒤) 이르면 그 프레임을 그리고 window.__shotFreeze를 켠다. */
+  debugFreezeAtBeat(phase: BeatPhase, after = 0): void {
+    this.freezeAtBeat = { phase, after };
   }
 
   debugGold(n: number): void {

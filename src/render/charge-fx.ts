@@ -192,6 +192,7 @@ export class ChargeFx {
     this.time += dt;
     const t = this.time;
     let leaderSet = false;
+    let first = true;
     this.eye.copy(this.stage.camera.position).sub(this.stage.origin.position);
     for (const m of members) {
       const f = this.fx.get(m.cls)!;
@@ -204,13 +205,16 @@ export class ChargeFx {
       // 카메라가 그 용사 몸 가까이(차지 확대로 어깨 위)에 오면 기운 기둥 안에 들어가 화면을 덮으므로 흐리게
       const dx = this.eye.x - m.actor.object.position.x, dz = this.eye.z - m.actor.object.position.z;
       const near = Math.min(1, Math.max(0, (Math.hypot(dx, dz) - 1.4) / 2));
+      // 숄더뷰에 파티가 나란히 보이므로 기운이 겹쳐 몸을 하얗게 지우지 않게: 선두는 조금, 동료는 더 옅게
+      const veil = first ? 0.62 : 0.32;
+      first = false;
       // 기운: 차지가 오를수록 굵고 밝게
       f.aura.visible = L.aura > 0;
       f.aura.scale.set(0.6 + L.aura * 0.9 * flick, 0.5 + L.aura * 0.8, 0.6 + L.aura * 0.9 * flick);
-      f.auraMat.opacity = L.aura * 0.75 * near;
+      f.auraMat.opacity = L.aura * 0.75 * near * veil;
       f.glow.visible = L.aura > 0;
       f.glow.scale.setScalar((1.2 + L.aura * 3.4) * flick);
-      f.glow.material.opacity = L.aura * 0.7 * near;
+      f.glow.material.opacity = L.aura * 0.4 * near * veil;
       // 발밑 고리와 갈라짐
       f.ring.visible = L.cracks > 0;
       const rr = 1.2 + L.cracks * 1.6 + Math.sin(t * 9) * 0.08;

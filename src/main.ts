@@ -4,11 +4,12 @@
 //   차지 줌 ?scene=zoom0|zoom50|zoom100  정북 조준, 확대 0 / 0.5 / 1
 //   추적 ?scene=vista(북 1,200m)|meadow|forest|waste|castle(북쪽 각 구간)|east-forest|south-waste|west-meadow
 //   ?scene=sanctuary  성역 원,  ?scene=ward  북 1,465m에서 1,500m 결계 고리(맞은 자리 번쩍임·뚫림)
-//   ?scene=actors|charge  배우 확인,  ?scene=field  마당 동쪽 자리에서 zoom 0.4로 들판 무리
+//   ?scene=actors|charge  배우 확인,  ?scene=poses0|poses50|poses100|poses-side0|…  파티 넷의 차지 자세(마당 구도 또는 옆),  ?scene=field  마당 동쪽 자리에서 zoom 0.4로 들판 무리
 //   ?scene=fx(북)|fx-e(동)  실제 RunSim 발사,  ?scene=fxforest|fxwaste|fxcastle  구간 배경 위 이펙트
 //   ?scene=hud|hud-run  HUD만(&touch=1이면 터치 UI),  ?scene=tree  스킬트리 화면만
 // ?shot=1(스크린샷 도구)일 때만 window.__shotFreeze로 프레임 루프를 멈출 수 있다.
 import * as THREE from 'three';
+import { chargeZoom } from './game-flow';
 import { GAME_DATA } from './sim/data';
 import { corridorMonsters, toWorld } from './sim/field';
 import { newProgress } from './sim/progress';
@@ -147,6 +148,21 @@ const actorsScene: SceneSetup = ({ stage, world, rig }) => {
   view.setRun(monsters);
   return (dt) => {
     rig.setStatic(ACTORS_EYE, ACTORS_LOOK);
+    view.update(rig.focusX, rig.focusY, dt);
+    party.update(dt);
+  };
+};
+
+/** 차지 자세 확인: 파티 넷이 북쪽 자리에서 r만큼 차지한 실제 마당 구도, side면 옆 가까이에서 본다. */
+const POSE_SIDE_EYE = new THREE.Vector3(3.4, 1.7, -15.4);
+const POSE_SIDE_LOOK = new THREE.Vector3(-0.7, 1.0, -11.9);
+const posesScene = (r: number, side: boolean): SceneSetup => ({ stage, world, rig }) => {
+  const party = partyAt(stage, SPOTS.n);
+  party.setCharge(r);
+  const view = fieldView(stage, world);
+  return (dt) => {
+    if (side) rig.setStatic(POSE_SIDE_EYE, POSE_SIDE_LOOK);
+    else rig.setYard(SPOTS.n.x, SPOTS.n.y, SPOTS.n.bearing, chargeZoom(r));
     view.update(rig.focusX, rig.focusY, dt);
     party.update(dt);
   };
@@ -296,6 +312,12 @@ const SCENES: Record<string, SceneSetup> = {
   ward: followScene(1465, 0, wardEffects()),
   actors: actorsScene,
   charge: chargeScene,
+  poses0: posesScene(0.02, false),
+  poses50: posesScene(0.5, false),
+  poses100: posesScene(1, false),
+  'poses-side0': posesScene(0.02, true),
+  'poses-side50': posesScene(0.5, true),
+  'poses-side100': posesScene(1, true),
   field: yardScene(SPOTS.e, 0.4, EAST_SEED),
   fx: fxScene(FIELD_SEED, SPOTS.n, 6),
   'fx-e': fxScene(EAST_SEED, SPOTS.e, 5),

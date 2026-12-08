@@ -17,6 +17,8 @@ export interface ScreenFxState {
   tint: THREE.Color; flashColor: THREE.Color;
   /** 컷인 조각 수(0이면 없음), 조각별 들어온 정도·색, 빠져나가기 */
   cutCount: number; cutAppear: number[]; cutColors: THREE.Color[]; cutOut: number;
+  /** 용사 자리 비우기: 숄더뷰의 파티가 선 화면 영역(uv 가운데 x·y, 반지름 x·y)에서 가장자리 빛·집중선·빛줄기를 이만큼(0..1) 걷어 낸다 */
+  keep: number; keepRect: THREE.Vector4;
 }
 
 const VERT = /* glsl */ `
@@ -31,7 +33,8 @@ varying vec2 vUv;
 uniform vec2 uRes;
 uniform float uTime, uFocus, uSpeed, uDark, uFlash, uPulse, uGather, uEdge, uDpr, uCutN, uCutOut;
 uniform vec3 uTint, uFlashColor, uGrade;
-uniform vec4 uCutAppear;
+uniform vec4 uCutAppear, uKeepRect;
+uniform float uKeep;
 uniform vec3 uCutCol[4];
 uniform sampler2D uCutTex;
 
@@ -50,6 +53,8 @@ void main() {
   float r = length(p) / length(vec2(aspect, 1.0) * 0.5);   // 가운데 0, 모서리 1
   float ang = atan(p.y, p.x) / 6.2831853 + 0.5;
   vec4 acc = vec4(0.0);
+  // 파티가 선 자리(숄더뷰 왼쪽 아래)는 차지 덧그림을 걷어 내 용사들의 자세가 보이게
+  float keep = 1.0 - uKeep * (1.0 - smoothstep(0.55, 1.0, length((uv - uKeepRect.xy) / max(uKeepRect.zw, vec2(1e-3)))));
 
   // 하늘 어둡게·색 보정(위로 갈수록 짙게) + 직업 색 가장자리
   if (uDark > 0.0) {
@@ -63,7 +68,7 @@ void main() {
     float e = max(q.x, q.y);
     float inner = mix(0.97, 0.72, uEdge);
     float wob = 0.02 * sin(ang * 6.2831853 * 11.0 + uTime * 6.0) * uEdge;
-    float g = smoothstep(inner + wob, 1.0, e);
+    float g = smoothstep(inner + wob, 1.0, e) * keep;
     acc = addc(acc, uTint, g * (0.2 + 0.45 * uEdge));
     acc = over(acc, uTint * 0.35, g * 0.25 * uEdge);
   }
@@ -78,7 +83,7 @@ void main() {
     float dash = smoothstep(0.0, 0.03, ph) * (1.0 - smoothstep(0.08, 0.22, ph));
     float on = step(1.0 - uGather * 0.55, hash(cell * 5.53));
     float line = on * step(abs(fract(a) - 0.5), 0.1) * dash * smoothstep(0.32, 0.75, r);
-    acc = addc(acc, uTint * 1.3 + 0.15, line * uGather);
+    acc = addc(acc, uTint * 1.3 + 0.15, line * uGather * keep);
   }
 
   // 집중선(먹선): 가장자리에서 가운데로 모이는 쐐기, 매 1/14초 다시 그린다
@@ -90,8 +95,8 @@ void main() {
     float start = mix(0.98, 0.38, uFocus) + hash(cell * 3.17 + j) * 0.22;
     float w = (0.12 + 0.55 * hash(cell * 5.31 + j * 1.3)) * clamp((r - start) * 2.2, 0.0, 1.0);
     float line = step(0.4, rnd) * step(abs(fract(a) - 0.5), w * 0.5) * step(start, r);
-    acc = over(acc, vec3(0.04, 0.02, 0.05), line * min(1.0, uFocus * 1.5));
-    acc = addc(acc, uTint, uFocus * 0.45 * smoothstep(0.65, 1.2, r));
+    acc = over(acc, vec3(0.04, 0.02, 0.05), line * min(1.0, uFocus * 1.5) * keep);
+    acc = addc(acc, uTint, uFocus * 0.45 * smoothstep(0.65, 1.2, r) * keep);
   }
 
   // 속도선: 가운데에서 바깥으로 흘러가는 흰 줄
@@ -160,6 +165,7 @@ export class ScreenFx {
     tint: new THREE.Color(1, 1, 1), flashColor: new THREE.Color(1, 1, 1),
     cutCount: 0, cutAppear: [0, 0, 0, 0], cutOut: 0,
     cutColors: [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()],
+    keep: 0, keepRect: new THREE.Vector4(0.25, 0.3, 0.25, 0.35),
   };
   private readonly mesh: THREE.Mesh;
   private readonly mat: THREE.ShaderMaterial;
@@ -177,6 +183,7 @@ export class ScreenFx {
         uCutN: { value: 0 }, uCutOut: { value: 0 }, uCutAppear: { value: new THREE.Vector4() },
         uCutCol: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
         uCutTex: { value: cutTexture },
+        uKeep: { value: 0 }, uKeepRect: { value: new THREE.Vector4(0.25, 0.3, 0.25, 0.35) },
       },
       transparent: true, depthTest: false, depthWrite: false, premultipliedAlpha: true,
       blending: THREE.NormalBlending, fog: false,
@@ -211,6 +218,8 @@ export class ScreenFx {
     u.uFlash.value = Math.min(1, s.flash); u.uPulse.value = s.pulse;
     (u.uTint.value as THREE.Vector3).set(s.tint.r, s.tint.g, s.tint.b);
     (u.uFlashColor.value as THREE.Vector3).set(s.flashColor.r, s.flashColor.g, s.flashColor.b);
+    u.uKeep.value = s.keep;
+    (u.uKeepRect.value as THREE.Vector4).copy(s.keepRect);
     u.uCutN.value = s.cutCount;
     u.uCutOut.value = s.cutOut;
     (u.uCutAppear.value as THREE.Vector4).set(s.cutAppear[0], s.cutAppear[1], s.cutAppear[2], s.cutAppear[3]);

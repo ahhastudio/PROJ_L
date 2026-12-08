@@ -22,7 +22,9 @@
   "yardRadius": 14,
   "houseRadius": 5,
   "shot": { "launchHeight": 1.2, "ceiling": 40, "halfHeight": 0.5, "maxPitchDeg": 80 },
-  "camera": { "fovYard": 55, "fovZoomed": 28, "turnSpeed": 1.8, "walkSpeed": 5, "pitchUpDeg": 30, "pitchDownDeg": 15, "pitchScale": 0.8, "levelUpDeg": 10, "levelDownDeg": 8 },
+  "camera": { "fovYard": 55, "fovZoomed": 28, "turnSpeed": 1.8, "walkSpeed": 5, "pitchUpDeg": 30, "pitchDownDeg": 15, "pitchScale": 0.8, "levelUpDeg": 10, "levelDownDeg": 8,
+    "frame": { "anchorX": -0.38, "anchorY": -0.36, "chestHeight": 1.1, "depth": 5.4, "dolly": 1, "minDepth": 2.3, "minEyeHeight": 0.45, "pitchSink": 0.8,
+      "phone": { "minAspect": 2, "anchorX": -0.46, "anchorY": -0.26 } } },
   "fastForward": { "normalWindow": 50, "targetSeconds": 2, "minScale": 3, "slowAfterSeconds": 25, "slowBoost": 4 },
   "spectacle": {
     "tierLevels": [0, 2, 5, 10, 18],
@@ -34,6 +36,7 @@
     "cutIn": { "minTier": 1, "minCharge": 0.7, "baseSeconds": 0.45, "maxSeconds": 0.8, "sliverSeconds": 0.08, "slideSeconds": 0.09, "snapSeconds": 0.08, "skipAfter": 0.1, "stagger": 0.06 },
     "hitStop": { "bigRadius": 0.95, "seconds": [0, 0.02, 0.03, 0.04, 0.05], "bossSeconds": [0, 0.04, 0.06, 0.08, 0.09], "maxSingle": 0.1, "budget": 0.15, "refillPerSecond": 0.08, "runBudget": 0.4, "slow": 0.05 },
     "chain": { "windowSeconds": 0.4, "full": 12 },
+    "beat": { "seconds": [0.18, 0.28, 0.3, 0.32, 0.32], "stagger": 0.06 },
     "flight": { "speedBase": 60, "speedHigh": 600, "lines": [0, 0.3, 0.55, 0.8, 1], "fovWide": [0, 3, 6, 9, 12], "fovKick": [0, 6, 10, 14, 18], "kickDecay": 2.5, "shake": 0.06 },
     "destruction": {
       "scale": [1, 1.35, 1.7, 2.0, 2.3], "ring": [0, 0.8, 1, 1.25, 1.5], "blob": [0, 0.7, 0.85, 1, 1], "dust": [0, 2, 3, 4, 5],

@@ -18,6 +18,7 @@ import type { Stage } from './scene';
 const FLASH_DECAY = 7;          // 1/초
 const HELD_FADE = 5;            // 컷인 뒤 붙잡아 둔 차지 연출이 사라지는 빠르기(1/초)
 const SPEED_RATE = 4;           // 속도선이 따라가는 빠르기(1/초)
+const KEEP = 0.8;               // 숄더뷰 파티 자리에서 차지 덧그림을 걷어 내는 정도
 
 export class SpectacleView implements ImpactSink {
   readonly cutIn: CutIn;
@@ -63,6 +64,14 @@ export class SpectacleView implements ImpactSink {
 
   get tier(): number { return this.tierValue; }
   get cutting(): boolean { return this.cutIn.active; }
+
+  /**
+   * 숄더뷰에서 선두 용사 가슴이 놓이는 화면 자리(NDC). 파티는 그 왼쪽 위로 늘어서므로 그 둘레의 차지 덧그림을 걷어 낸다.
+   */
+  setHeroAnchor(ndcX: number, ndcY: number): void {
+    const cx = (ndcX + 1) / 2, cy = (ndcY + 1) / 2;
+    this.screen.state.keepRect.set(cx - 0.09, cy + 0.02, 0.24, 0.34);
+  }
 
   setTier(tier: number): void {
     this.tierValue = Math.max(0, Math.min(MAX_TIER, Math.floor(tier)));
@@ -111,6 +120,7 @@ export class SpectacleView implements ImpactSink {
     s.pulse = full && this.tierValue >= 2 ? 0.2 + 0.15 * Math.sin(performance.now() / 70) : 0;
     s.tint.copy(this.leaderColor());
     s.cutCount = 0;
+    s.keep = KEEP;
     this.decayFlash(dt);
     this.speed = 0;
   }
@@ -181,6 +191,7 @@ export class SpectacleView implements ImpactSink {
     s.speed = this.speed;
     s.pulse = chain * (0.8 * this.tierValue / MAX_TIER);
     s.tint.copy(this.leaderColor());
+    s.keep = this.cutIn.active ? 0 : KEEP * this.held;
     this.updateCutState();
     this.decayFlash(dt);
   }
@@ -191,7 +202,7 @@ export class SpectacleView implements ImpactSink {
     this.rig.rumble = 0;
     this.rig.fovScale = 1;
     const s = this.screen.state;
-    s.focus = s.dark = s.pulse = s.gather = s.edge = 0;
+    s.focus = s.dark = s.pulse = s.gather = s.edge = s.keep = 0;
     this.speed += (0 - this.speed) * (1 - Math.exp(-SPEED_RATE * dt));
     s.speed = this.speed;
     s.cutCount = 0;

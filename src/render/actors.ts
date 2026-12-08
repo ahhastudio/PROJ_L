@@ -5,12 +5,16 @@ import { clampToYard, toWorld } from '../sim/field';
 import { CLASS_ORDER } from '../sim/types';
 import type { Balance, ClassId } from '../sim/types';
 import { WEAPON_TIP, createActor, type Actor, type Anim } from './assets';
+import type { ChargeableActor } from './primitive-actors';
 import type { Stage } from './scene';
 import { glowTexture } from './toon';
 
-/** 대형: 선두 기준 발사 좌표(d 앞, x 오른쪽). 숄더뷰 카메라가 오른쪽 어깨 뒤에 있어 대부분 왼쪽 뒤로 비스듬히 선다. */
+/**
+ * 대형: 선두 기준 발사 좌표(d 앞, x 오른쪽). 숄더뷰는 선두를 화면 왼쪽 아래에 두므로(yard-frame.ts)
+ * 궁수·마법사는 선두 왼쪽 조금 앞(멀수록 화면이 넓다)에, 성직자는 오른쪽에 서서 모두 화면에 들고 조준선을 가리지 않는다.
+ */
 const FORMATION: Record<ClassId, [number, number]> = {
-  sword: [0, 0], archer: [-0.3, -1.8], mage: [-0.9, -3.3], priest: [-0.5, 3.0],
+  sword: [0, 0], archer: [0.4, -1.0], mage: [1.2, -1.75], priest: [2.0, -2.4],
 };
 /** 정리 중인 직업이 빗자루질하는 자리(세계 좌표, 북쪽을 향한 집 현관 양옆)와 바라보는 방위. */
 const SWEEP_SPOTS: [number, number, number][] = [
@@ -24,7 +28,13 @@ const LEADER_GAP = 0.9;
 /** 파티 한 명(연출이 읽는다): 보이고(visible) 정리 중이 아니면(!cleaning) 차지·발사에 참여한다. */
 export interface PartyMember { readonly cls: ClassId; readonly actor: Actor; readonly visible: boolean; readonly cleaning: boolean; }
 
-interface Hero { cls: ClassId; actor: Actor; glow: THREE.Sprite; flash: number; cleaning: boolean; visible: boolean; loop: Anim; }
+interface Hero {
+  cls: ClassId; actor: Actor; glow: THREE.Sprite; flash: number; cleaning: boolean; visible: boolean; loop: Anim;
+  /** 발사 박자의 차례 공격: 남은 초(음수면 예약 없음), 이번 박자에 이미 휘둘렀나 */
+  volleyIn: number; volleyDone: boolean;
+}
+
+const chargeable = (a: Actor): a is ChargeableActor => typeof (a as Partial<ChargeableActor>).setCharge === 'function';
 
 export class Party {
   private readonly stage: Stage;
@@ -37,6 +47,7 @@ export class Party {
   private moving = false;
   /** 무기 끝 차지 빛의 세기 배율(연출 단계: 처음엔 은은하게) */
   private glowGain = 1;
+  private readonly tmp = new THREE.Vector3();
 
   constructor(stage: Stage, balance: Balance) {
     this.stage = stage;
@@ -54,7 +65,7 @@ export class Party {
       glow.visible = false;
       (actor.object.getObjectByName(WEAPON_TIP) ?? actor.object).add(glow);
       actor.play('idle');
-      this.heroes.push({ cls, actor, glow, flash: 0, cleaning: false, visible: false, loop: 'idle' });
+      this.heroes.push({ cls, actor, glow, flash: 0, cleaning: false, visible: false, loop: 'idle', volleyIn: -1, volleyDone: false });
     }
     this.place();
   }
@@ -81,6 +92,7 @@ export class Party {
   /** 차지 비율 0..1. 발사에 참여하는 용사 모두가 자세를 잡고 무기 끝에 빛이 모인다. */
   setCharge(ratio: number): void {
     this.charge = Math.min(1, Math.max(0, ratio));
+    for (const h of this.heroes) if (chargeable(h.actor)) h.actor.setCharge(h.cleaning ? 0 : this.charge);
     this.place();
   }
 
@@ -102,20 +114,67 @@ export class Party {
     for (const h of this.heroes) h.actor.object.traverse((o) => o.layers.enable(layer));
   }
 
-  /** 그 직업의 공격 동작(빠르게 끊어 치기)과 무기 끝 번쩍임. */
+  /**
+   * 그 직업의 기술이 나갔다(sim 발사 이벤트): 무기 끝 번쩍임. 발사 박자의 차례 공격이 아직이면 지금 휘두르고,
+   * 이미 휘둘렀으면 번쩍임만. 박자가 없으면(확인용 장면) 그냥 공격 동작.
+   */
   fire(cls: ClassId): void {
     const h = this.heroes.find((x) => x.cls === cls);
     if (!h || h.cleaning) return;
-    h.actor.play('attack');
     h.flash = 1;
+    if (h.volleyDone) return;
+    this.strike(h);
+  }
+
+  /**
+   * 발사 박자: 발사에 참여하는 용사들이 직업 순서대로 delay(i)초 뒤에 공격 동작을 한다(실제 시간).
+   * sim 발사가 먼저 오면 그때 휘두른다(fire). 한 박자에 한 번씩.
+   */
+  volley(delay: (index: number) => number): void {
+    let i = 0;
+    for (const h of this.heroes) {
+      h.volleyDone = false;
+      h.volleyIn = h.visible && !h.cleaning ? Math.max(0, delay(i++)) : -1;
+    }
+  }
+
+  /** 무기 끝의 sim 자리(wx, wy)와 높이(m). 없으면 null. */
+  weaponTip(cls: ClassId, out: { wx: number; wy: number; h: number }): boolean {
+    const h = this.heroes.find((x) => x.cls === cls);
+    if (!h || !h.visible || h.cleaning) return false;
+    const tip = h.actor.object.getObjectByName(WEAPON_TIP);
+    if (!tip) return false;
+    h.actor.object.updateWorldMatrix(true, true);
+    // stage.origin 기준 자리는 simToWorld(wx, wy, h) = (wx, h, -wy)
+    tip.getWorldPosition(this.tmp).sub(this.stage.origin.position);
+    out.wx = this.tmp.x;
+    out.wy = -this.tmp.z;
+    out.h = this.tmp.y;
+    return true;
+  }
+
+  private strike(h: Hero): void {
+    h.volleyDone = true;
+    h.volleyIn = -1;
+    h.actor.play('attack');
   }
 
   update(dt: number): void {
     const t = performance.now() / 1000;
     for (const h of this.heroes) {
+      if (h.volleyIn >= 0 && !h.volleyDone) {
+        h.volleyIn -= dt;
+        if (h.volleyIn <= 0) { this.strike(h); h.flash = Math.max(h.flash, 0.8); }
+      }
       h.actor.update(dt);
       h.flash = Math.max(0, h.flash - dt * 4);
       const charging = !h.cleaning && this.charge > 0;
+      // 차지 세기를 자세로 받지 못하는 배우(glb 클립)는 몸 전체가 차지만큼 떨린다(도형 배우는 관절이 스스로 떤다)
+      if (!chargeable(h.actor)) {
+        const amp = charging ? (0.006 + 0.035 * this.charge * this.charge) : 0;
+        h.actor.object.rotation.z = Math.sin(t * 37 + h.cls.length) * amp;
+        h.actor.object.rotation.x = Math.sin(t * 29 + 1) * amp * 0.5;
+      }
       const g = this.glowGain;
       const s = (charging ? (0.25 + this.charge * 1.1 * (1 + Math.sin(t * 18) * 0.06)) * g : 0) + h.flash * 1.8;
       h.glow.visible = h.visible && s > 0.01;
