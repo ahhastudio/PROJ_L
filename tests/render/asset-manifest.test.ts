@@ -9,13 +9,14 @@ const ASSETS = join(import.meta.dirname, '..', '..', 'public', 'assets');
 const ANIMS: Anim[] = ['idle', 'charge', 'attack', 'hit', 'death', 'walk', 'sweep'];
 const entries = Object.entries(manifest as unknown as Record<string, ManifestEntry>);
 
-/** glb의 JSON 덩어리에서 애니메이션 이름들. */
-function clipNames(file: string): string[] {
+/** glb의 JSON 덩어리. */
+function glbJson(file: string): { animations?: { name: string }[]; nodes?: { name?: string }[] } {
   const b = readFileSync(file);
   const len = b.readUInt32LE(12);
-  const json = JSON.parse(b.subarray(20, 20 + len).toString('utf8')) as { animations?: { name: string }[] };
-  return (json.animations ?? []).map((a) => a.name);
+  return JSON.parse(b.subarray(20, 20 + len).toString('utf8'));
 }
+/** glb의 애니메이션 이름들. */
+const clipNames = (file: string) => (glbJson(file).animations ?? []).map((a) => a.name);
 
 describe('asset-manifest.json', () => {
   it('모든 항목의 glb가 public/assets에 있고, 적은 클립이 그 안에 있다', () => {
@@ -41,6 +42,14 @@ describe('asset-manifest.json', () => {
       expect(BUILDERS[kind], kind).toBeTypeOf('function');
       expect(license).toContain(`\`${e.url}\``);
       if (e.animUrl) expect(license).toContain(`\`${e.animUrl}\``);
+    }
+  });
+
+  it('소켓·쥔 무기·빗자루가 붙는 뼈 이름이 그 glb의 노드에 있다', () => {
+    for (const [kind, e] of entries) {
+      const nodes = new Set((glbJson(join(ASSETS, e.url)).nodes ?? []).map((n) => n.name));
+      const bones = [...Object.values(e.sockets ?? {}).map((s) => s.bone), e.weapon?.bone, e.broom?.bone].filter((b): b is string => !!b);
+      for (const bone of bones) expect(nodes.has(bone), `${kind}: ${bone}`).toBe(true);
     }
   });
 });

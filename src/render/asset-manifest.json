@@ -211,7 +211,7 @@
       "death": "Death01",
       "sweep": "Push_Loop",
       "charge": "Idle_Torch_Loop",
-      "attack": "Spell_Simple_Shoot"
+      "attack": "Interact"
     },
     "sockets": {
       "face": {
@@ -256,7 +256,10 @@
       "Eyes",
       "Eyebrows",
       "Superhero"
-    ]
+    ],
+    "seconds": {
+      "attack": 0.6
+    }
   },
   "skeleton": {
     "url": "skeleton.glb",
