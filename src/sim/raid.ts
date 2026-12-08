@@ -12,6 +12,7 @@ interface Scheduled { at: number; cls: 'sword' | 'archer' | 'mage'; launch: Laun
 
 /** 습격: 몬스터가 집으로 걸어오는 동안 플레이어가 반복해서 쏜다. */
 export class RaidSim {
+  /** 위치의 기준은 wx·wy. d·x는 step() 중 기술마다 쓰는 임시 값이고, step()이 끝나면 살아 있는 몬스터는 d = 집에서의 거리, x = 0. */
   readonly monsters: Monster[] = [];
   readonly projectiles: Projectile[] = [];
   /** 몰려오는 중심 방위(라디안, 0 = 정북, 시계 방향). */
@@ -41,7 +42,7 @@ export class RaidSim {
       const dist = rng.range(r.startMin, r.startMax);
       const w = toWorld(dist, 0, 0, 0, bearing);
       this.monsters.push({
-        id: i, key: `raid:${i}`, type, d: 0, x: 0,
+        id: i, key: `raid:${i}`, type, d: dist, x: 0,
         wx: w.wx, wy: w.wy, hp, maxHp: hp, gold: monsterGold(type, gate, data),
         radius: def.radius, undead: def.undead, blocksRoad: def.blocksRoad, alive: true, burned: false,
       });
@@ -89,6 +90,7 @@ export class RaidSim {
       m.wy *= k;
     }
     if (this.monsters.some((m) => m.alive && Math.hypot(m.wx, m.wy) <= b.yardRadius)) {
+      this.resetRange();
       this.time += dt;
       this.outcome = 'fail';
       out.push({ type: 'raidBreach' });
@@ -112,6 +114,7 @@ export class RaidSim {
         out.push({ type: 'projEnd', projId: p.id, d: p.d, x: p.x });
       }
     }
+    this.resetRange();
     this.time += dt;
 
     for (const e of out) {
@@ -122,6 +125,15 @@ export class RaidSim {
       out.push({ type: 'finished' });
     }
     return out;
+  }
+
+  /** 살아 있는 몬스터의 d를 집에서의 거리로, x를 0으로 되돌린다. */
+  private resetRange(): void {
+    for (const m of this.monsters) {
+      if (!m.alive) continue;
+      m.d = Math.hypot(m.wx, m.wy);
+      m.x = 0;
+    }
   }
 
   result(): { kills: number; gold: number } {
