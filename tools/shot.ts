@@ -1,10 +1,9 @@
 // 스크린샷 도구: `npm run shot -- <장면> [초]`
 // Vite 서버를 직접 띄우고 창 없는(headless) chromium 1280×720으로 ?scene=<장면>을 연 뒤,
-// [초]초 뒤 $SHOT_DIR/<장면>.png로 저장한다(SHOT_DIR 기본값: os.tmpdir()/lazyhero-shots).
+// [초]초 뒤 $SHOT_DIR/<장면>.png로 저장한다(SHOT_DIR 기본값: <프로젝트 루트>/shots).
 // 콘솔 오류가 있거나 WebGL을 만들 수 없으면 종료 코드 1. 서버와 브라우저는 언제나 닫는다.
 import { mkdirSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, type Browser } from 'playwright';
 import { createServer, type ViteDevServer } from 'vite';
@@ -31,7 +30,7 @@ async function main(): Promise<number> {
     console.error('사용법: npm run shot -- <장면> [초]');
     return 1;
   }
-  const outDir = resolve(process.env.SHOT_DIR ?? join(tmpdir(), 'lazyhero-shots'));
+  const outDir = resolve(process.env.SHOT_DIR ?? join(import.meta.dirname, '..', 'shots'));
   mkdirSync(outDir, { recursive: true });
   const outFile = join(outDir, `${name}.png`);
 

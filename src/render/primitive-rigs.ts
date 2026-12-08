@@ -1,0 +1,488 @@
+// 코드로 만든 도형 배우의 모양(뼈대와 소품): 네 직업과 몬스터 10종.
+// 모든 배우는 +z를 바라보게 만든다(몬스터는 그대로 집 쪽을, 용사는 부르는 쪽이 돌려서 길 쪽을 본다).
+// 캐릭터 기준 오른쪽은 -x, 왼쪽은 +x. 움직임은 primitive-actors.ts가 맡는다.
+import * as THREE from 'three';
+import { addOutline, toonMaterial } from './toon';
+import { WEAPON_TIP } from './assets';
+// ── 재질·형상 공유 ────────────────────────────────────────────────
+
+const mats = new Map<number, THREE.Material>();
+const glowMats = new Map<number, THREE.Material>();
+const geos = new Map<string, THREE.BufferGeometry>();
+
+function mat(color: number): THREE.Material {
+  let m = mats.get(color);
+  if (!m) { m = toonMaterial(color); mats.set(color, m); }
+  return m;
+}
+
+function glowMat(color: number): THREE.Material {
+  let m = glowMats.get(color);
+  if (!m) { m = new THREE.MeshBasicMaterial({ color }); glowMats.set(color, m); }
+  return m;
+}
+
+function shared(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
+  let g = geos.get(key);
+  if (!g) { g = make(); geos.set(key, g); }
+  return g;
+}
+
+const box = (w: number, h: number, d: number) => shared(`b${w},${h},${d}`, () => new THREE.BoxGeometry(w, h, d));
+const ball = (r: number, seg = 10) => shared(`s${r},${seg}`, () => new THREE.SphereGeometry(r, seg, Math.max(6, seg * 0.7 | 0)));
+const cyl = (rt: number, rb: number, h: number, seg = 8) =>
+  shared(`c${rt},${rb},${h},${seg}`, () => new THREE.CylinderGeometry(rt, rb, h, seg));
+const cone = (r: number, h: number, seg = 8) => shared(`k${r},${h},${seg}`, () => new THREE.ConeGeometry(r, h, seg));
+
+interface At { x?: number; y?: number; z?: number; rx?: number; ry?: number; rz?: number; sx?: number; sy?: number; sz?: number; }
+
+/** 형상 + 툰 재질 + 외곽선 메시를 parent에 붙인다. outline = 0이면 외곽선 없음, glow면 빛나는 단색. */
+function add(
+  parent: THREE.Object3D, g: THREE.BufferGeometry, color: number, at: At = {},
+  outline = 0.03, glow = false,
+): THREE.Mesh {
+  const m = new THREE.Mesh(g, glow ? glowMat(color) : mat(color));
+  m.position.set(at.x ?? 0, at.y ?? 0, at.z ?? 0);
+  m.rotation.set(at.rx ?? 0, at.ry ?? 0, at.rz ?? 0);
+  m.scale.set(at.sx ?? 1, at.sy ?? 1, at.sz ?? 1);
+  if (outline > 0) addOutline(m, outline);
+  parent.add(m);
+  return m;
+}
+
+function group(parent: THREE.Object3D, x = 0, y = 0, z = 0): THREE.Group {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  parent.add(g);
+  return g;
+}
+
+// ── 뼈대 ──────────────────────────────────────────────────────────
+
+export type Style = 'slash' | 'bow' | 'staff' | 'pray' | 'swing' | 'beast';
+
+export interface Leg { g: THREE.Group; phase: number; axis: 'x' | 'z'; }
+
+export interface Rig {
+  root: THREE.Group;         // 부르는 쪽이 옮기고 돌린다
+  pose: THREE.Group;         // 쓰러짐·가라앉음
+  hips: THREE.Group;         // 상체 흔들림·기울기
+  head: THREE.Group | null;
+  armL: THREE.Group | null;
+  armR: THREE.Group | null;
+  handL: THREE.Group | null;
+  handR: THREE.Group | null;
+  legs: Leg[];
+  hipsY: number;
+  height: number;
+  style: Style;
+  weapon: THREE.Object3D | null;   // 빗자루질 때 숨긴다
+  broom: THREE.Object3D | null;
+  extra: ((t: number, rig: Rig) => void) | null;   // 망토·꼬리 같은 부가 움직임
+}
+
+interface HumanoidSpec {
+  legLen: number; legW: number; torsoW: number; torsoH: number; torsoD: number;
+  armLen: number; armW: number; headR: number;
+  skin: number; torso: number; legs: number; arms?: number; boots?: number;
+  outline?: number; style: Style;
+}
+
+function newRig(style: Style): Rig {
+  const root = new THREE.Group();
+  const pose = group(root);
+  const hips = group(pose);
+  return {
+    root, pose, hips, head: null, armL: null, armR: null, handL: null, handR: null, legs: [],
+    hipsY: 0, height: 1, style, weapon: null, broom: null, extra: null,
+  };
+}
+
+function humanoid(s: HumanoidSpec): Rig {
+  const rig = newRig(s.style);
+  const o = s.outline ?? 0.03;
+  rig.hipsY = s.legLen;
+  rig.hips.position.y = s.legLen;
+  add(rig.hips, box(s.torsoW, s.torsoH, s.torsoD), s.torso, { y: s.torsoH / 2 }, o);
+  const head = group(rig.hips, 0, s.torsoH + s.headR * 0.15, 0);
+  add(head, ball(s.headR, 12), s.skin, { y: s.headR }, o);
+  rig.head = head;
+  for (const side of [1, -1]) {
+    const arm = group(rig.hips, side * (s.torsoW / 2 + s.armW / 2 + 0.01), s.torsoH * 0.9, 0);
+    add(arm, box(s.armW, s.armLen, s.armW), s.arms ?? s.torso, { y: -s.armLen / 2 }, o);
+    add(arm, ball(s.armW * 0.62, 8), s.skin, { y: -s.armLen }, o);
+    const hand = group(arm, 0, -s.armLen, 0);
+    if (side > 0) { rig.armL = arm; rig.handL = hand; } else { rig.armR = arm; rig.handR = hand; }
+    const leg = group(rig.pose, side * s.torsoW * 0.25, s.legLen, 0);
+    add(leg, box(s.legW, s.legLen, s.legW), s.legs, { y: -s.legLen / 2 }, o);
+    add(leg, box(s.legW * 1.1, s.legW * 0.6, s.legW * 1.5), s.boots ?? s.legs, { y: -s.legLen + s.legW * 0.3, z: s.legW * 0.2 }, o);
+    rig.legs.push({ g: leg, phase: side > 0 ? 0 : Math.PI, axis: 'x' });
+  }
+  rig.height = s.legLen + s.torsoH + s.headR * 2;
+  return rig;
+}
+
+/** 눈 한 쌍(머리 앞면). */
+function eyes(
+  head: THREE.Group, headR: number, color: number,
+  y = headR * 1.1, size = headR * 0.16, spread = headR * 0.38, z = headR * 0.88,
+): void {
+  for (const s of [1, -1]) add(head, ball(size, 6), color, { x: s * spread, y, z }, 0, color !== 0x1a1418);
+}
+
+function tip(parent: THREE.Object3D, x: number, y: number, z: number): void {
+  const t = group(parent, x, y, z);
+  t.name = WEAPON_TIP;
+}
+
+// ── 용사 ──────────────────────────────────────────────────────────
+
+const SKIN = 0xffd2b0;
+const HERO_BODY = { legLen: 0.55, legW: 0.17, torsoW: 0.46, torsoH: 0.52, torsoD: 0.28, armLen: 0.5, armW: 0.14, headR: 0.24 };
+
+/** 빗자루: 오른손에 쥐고 비스듬히 바닥으로(정리 중일 때만 보인다). */
+function broom(rig: Rig): void {
+  const b = group(rig.handR!, 0, 0, 0);
+  b.rotation.set(0.5, 0, 0);
+  add(b, cyl(0.025, 0.025, 1.2, 6), 0xb07a3c, { y: -0.35 }, 0.02);
+  add(b, cone(0.16, 0.38, 8), 0xe8c060, { y: -1.0 }, 0.02);
+  b.visible = false;
+  rig.broom = b;
+}
+
+function hair(head: THREE.Group, r: number, color: number): void {
+  add(head, ball(r * 1.04, 12), color, { y: r * 1.12, z: -r * 0.1, sy: 0.8 }, 0.025);
+}
+
+function buildSword(): Rig {
+  const rig = humanoid({ ...HERO_BODY, skin: SKIN, torso: 0x2f6fd6, legs: 0x3a3550, arms: 0x2f6fd6, boots: 0x5a3a24, style: 'slash' });
+  const head = rig.head!;
+  hair(head, HERO_BODY.headR, 0x8a4a22);
+  eyes(head, HERO_BODY.headR, 0x1a1418);
+  add(rig.hips, box(0.5, 0.08, 0.3), 0x6a3e1e, { y: 0.06 });                       // 허리띠
+  add(rig.hips, box(0.5, 0.14, 0.3), 0xd8dde8, { y: 0.48 }, 0.025);                  // 어깨 갑옷
+  add(rig.hips, box(0.06, 0.5, 0.06), 0xc8202a, { x: 0, y: 0.25, z: -0.16, rz: 0.6 }, 0); // 등 망토끈
+  add(rig.hips, box(0.42, 0.55, 0.04), 0xc8202a, { y: 0.15, z: -0.17, rx: 0.12 }, 0.025);  // 짧은 망토
+  // 칼집(왼허리) + 검(오른손)
+  add(rig.hips, box(0.07, 0.08, 0.7), 0x4a2e1a, { x: 0.27, y: 0.04, z: -0.05, rx: -0.5 }, 0.02);
+  const sword = group(rig.handR!, 0, -0.02, 0.02);
+  sword.rotation.x = Math.PI / 2 - 0.25;          // 칼날이 앞으로
+  add(sword, box(0.05, 0.16, 0.05), 0x5a3a24, { y: 0.0 }, 0.02);          // 손잡이
+  add(sword, box(0.24, 0.05, 0.07), 0xf0c040, { y: -0.1 }, 0.02);         // 날밑
+  add(sword, box(0.08, 0.85, 0.025), 0xe8f0ff, { y: -0.55 }, 0.02);       // 칼날
+  tip(sword, 0, -0.9, 0);
+  rig.weapon = sword;
+  broom(rig);
+  return rig;
+}
+
+function buildArcher(): Rig {
+  const rig = humanoid({ ...HERO_BODY, torsoW: 0.42, skin: SKIN, torso: 0x3f9a4a, legs: 0x6a5232, arms: 0x3f9a4a, boots: 0x4a3420, style: 'bow' });
+  const head = rig.head!;
+  add(head, ball(HERO_BODY.headR * 1.08, 12), 0x2f7a38, { y: HERO_BODY.headR * 1.15, z: -0.03, sy: 0.85 }, 0.025);   // 두건
+  add(head, cone(0.1, 0.35, 6), 0x2f7a38, { y: 0.32, z: -0.22, rx: -1.1 }, 0.02);                                     // 두건 꼬리
+  eyes(head, HERO_BODY.headR, 0x1a1418);
+  add(rig.hips, box(0.46, 0.07, 0.3), 0x7a5228, { y: 0.06 });
+  // 등의 화살통
+  const quiver = group(rig.hips, -0.08, 0.32, -0.2);
+  quiver.rotation.z = -0.35;
+  add(quiver, cyl(0.08, 0.07, 0.5, 8), 0x8a5a2c, {}, 0.02);
+  for (const dx of [-0.03, 0.03]) add(quiver, box(0.04, 0.08, 0.04), 0xf2f2f2, { x: dx, y: 0.29 }, 0);
+  // 왼손의 활(세로 반원)
+  const bow = group(rig.handL!, 0, 0, 0.04);
+  bow.rotation.x = Math.PI / 2;                    // 팔을 앞으로 뻗으면 활이 선다
+  add(bow, shared('bowArc', () => new THREE.TorusGeometry(0.5, 0.03, 5, 14, Math.PI)), 0x9a5a20, { rz: -Math.PI / 2, y: 0, sx: 0.55 }, 0.02);
+  add(bow, cyl(0.006, 0.006, 1.0, 3), 0xf8f0d8, { x: 0.0 }, 0);
+  tip(bow, 0.28, 0, 0);
+  rig.weapon = bow;
+  broom(rig);
+  return rig;
+}
+
+function buildMage(): Rig {
+  const rig = humanoid({ ...HERO_BODY, legLen: 0.5, skin: SKIN, torso: 0x6a3fb5, legs: 0x4a2a80, arms: 0x6a3fb5, boots: 0x3a2060, style: 'staff' });
+  const head = rig.head!;
+  const r = HERO_BODY.headR;
+  hair(head, r, 0xe8e8f0);
+  eyes(head, r, 0x1a1418);
+  // 챙 넓은 고깔모자
+  add(head, cyl(0.42, 0.42, 0.04, 14), 0x3a2470, { y: r * 1.55 }, 0.025);
+  add(head, cone(0.26, 0.62, 10), 0x4a2c90, { y: r * 1.55 + 0.3, rx: -0.15, z: -0.03 }, 0.025);
+  add(head, cyl(0.27, 0.27, 0.06, 12), 0xf0c040, { y: r * 1.6 }, 0);
+  // 로브 자락
+  add(rig.hips, cone(0.42, 0.62, 10), 0x6a3fb5, { y: -0.18, rx: Math.PI }, 0.03);
+  add(rig.hips, box(0.48, 0.07, 0.3), 0xf0c040, { y: 0.04 }, 0);
+  // 지팡이: 오른손에 세로로, 위에 빛나는 구슬
+  const staff = group(rig.handR!, 0, 0, 0.05);
+  add(staff, cyl(0.035, 0.04, 1.6, 6), 0x7a4a24, { y: 0.35 }, 0.02);
+  add(staff, cone(0.12, 0.2, 5), 0x7a4a24, { y: 1.17, rx: Math.PI }, 0.02);
+  add(staff, ball(0.11, 10), 0xff8a3a, { y: 1.28 }, 0.02, true);
+  tip(staff, 0, 1.28, 0);
+  rig.weapon = staff;
+  broom(rig);
+  return rig;
+}
+
+function buildPriest(): Rig {
+  const rig = humanoid({ ...HERO_BODY, legLen: 0.5, skin: SKIN, torso: 0xf4f0e6, legs: 0xf4f0e6, arms: 0xf4f0e6, boots: 0xc8b890, style: 'pray' });
+  const head = rig.head!;
+  const r = HERO_BODY.headR;
+  hair(head, r, 0xf2c84a);
+  eyes(head, r, 0x1a1418);
+  add(head, shared('halo', () => new THREE.TorusGeometry(0.2, 0.025, 5, 16)), 0xffe27a, { y: r * 2.35, rx: Math.PI / 2 }, 0, true);
+  // 긴 로브 + 금빛 테
+  add(rig.hips, cone(0.46, 0.75, 12), 0xf4f0e6, { y: -0.2, rx: Math.PI }, 0.03);
+  add(rig.hips, cyl(0.46, 0.46, 0.05, 12), 0xe0b030, { y: -0.56 }, 0);
+  add(rig.hips, box(0.1, 0.5, 0.02), 0xe0b030, { y: 0.24, z: 0.15 }, 0);
+  add(rig.hips, box(0.3, 0.1, 0.02), 0xe0b030, { y: 0.36, z: 0.15 }, 0);
+  // 홀: 짧은 금빛 막대 위에 고리와 빛
+  const sceptre = group(rig.handR!, 0, 0, 0.05);
+  add(sceptre, cyl(0.03, 0.03, 0.85, 6), 0xe0b030, { y: 0.2 }, 0.02);
+  add(sceptre, shared('ring', () => new THREE.TorusGeometry(0.11, 0.025, 5, 12)), 0xe0b030, { y: 0.72 }, 0.02);
+  add(sceptre, ball(0.06, 8), 0xfff2a0, { y: 0.72 }, 0, true);
+  tip(sceptre, 0, 0.72, 0);
+  rig.weapon = sceptre;
+  broom(rig);
+  return rig;
+}
+
+// ── 몬스터 ────────────────────────────────────────────────────────
+
+/** 파편 색 등에 쓰는 종류별 대표 색. */
+export const ACTOR_COLORS: Record<string, number> = {
+  sword: 0x2f6fd6, archer: 0x3f9a4a, mage: 0x6a3fb5, priest: 0xf4f0e6,
+  goblin: 0x6cbf3a, wolf: 0x8a8f9c, orc: 0x7a8f3a, spider: 0x6a3a8a, skeleton: 0xe8e2cc,
+  golem: 0x8d8a83, demon: 0xc8302a, gatekeeper: 0x5a6a8a, barrier: 0xff6ad5, demonLord: 0x3a2050,
+};
+
+function buildGoblin(): Rig {
+  const c = 0x6cbf3a;
+  const rig = humanoid({
+    legLen: 0.3, legW: 0.13, torsoW: 0.36, torsoH: 0.34, torsoD: 0.26, armLen: 0.36, armW: 0.11, headR: 0.24,
+    skin: c, torso: 0x8a5a2a, legs: c, arms: c, boots: 0x5a3a1a, style: 'swing',
+  });
+  const head = rig.head!;
+  for (const s of [1, -1]) add(head, cone(0.08, 0.32, 5), c, { x: s * 0.27, y: 0.3, rz: s * -1.25 }, 0.02);   // 뾰족 귀
+  add(head, cone(0.05, 0.14, 5), 0x4f9a2a, { y: 0.2, z: 0.24, rx: Math.PI / 2 }, 0.02);                      // 코
+  eyes(head, 0.24, 0xffe040, 0.3, 0.05, 0.1);
+  const club = group(rig.handR!, 0, 0, 0.03);
+  club.rotation.x = Math.PI / 2 - 0.4;
+  add(club, cyl(0.05, 0.1, 0.55, 6), 0x7a4a20, { y: -0.25 }, 0.02);
+  rig.weapon = club;
+  return rig;
+}
+
+function buildOrc(): Rig {
+  const c = 0x7a9a3a;
+  const rig = humanoid({
+    legLen: 0.6, legW: 0.24, torsoW: 0.75, torsoH: 0.7, torsoD: 0.45, armLen: 0.7, armW: 0.22, headR: 0.28,
+    skin: c, torso: 0x7a3a22, legs: 0x4a3424, arms: c, boots: 0x2a1c14, style: 'swing',
+  });
+  const head = rig.head!;
+  add(head, box(0.42, 0.18, 0.2), c, { y: 0.16, z: 0.16 }, 0.03);                   // 턱
+  for (const s of [1, -1]) add(head, cone(0.04, 0.16, 5), 0xf4ecd0, { x: s * 0.12, y: 0.3, z: 0.24 }, 0.015);  // 엄니
+  eyes(head, 0.28, 0xff4020, 0.36, 0.045, 0.1);
+  add(rig.hips, box(0.8, 0.18, 0.5), 0x9a9aa0, { y: 0.66 }, 0.03);                   // 어깨 철판
+  const axe = group(rig.handR!, 0, 0, 0.04);
+  axe.rotation.x = Math.PI / 2 - 0.3;
+  add(axe, cyl(0.04, 0.04, 1.0, 6), 0x5a3a20, { y: -0.4 }, 0.02);
+  add(axe, box(0.06, 0.4, 0.36), 0xb8bcc8, { y: -0.78, z: -0.18 }, 0.025);
+  rig.weapon = axe;
+  return rig;
+}
+
+function buildSkeleton(): Rig {
+  const bone = 0xe8e2cc;
+  const rig = humanoid({
+    legLen: 0.65, legW: 0.08, torsoW: 0.34, torsoH: 0.5, torsoD: 0.16, armLen: 0.55, armW: 0.07, headR: 0.2,
+    skin: bone, torso: 0x2a2228, legs: bone, arms: bone, boots: bone, style: 'swing',
+  });
+  // 갈비뼈
+  for (let i = 0; i < 4; i++) add(rig.hips, box(0.4, 0.05, 0.2), bone, { y: 0.12 + i * 0.11 }, 0.02);
+  add(rig.hips, box(0.06, 0.5, 0.06), bone, { y: 0.25, z: -0.06 }, 0.02);
+  const head = rig.head!;
+  for (const s of [1, -1]) add(head, ball(0.06, 6), 0x1a1418, { x: s * 0.08, y: 0.22, z: 0.16 }, 0);   // 눈구멍
+  add(head, ball(0.025, 6), 0x9affd0, { x: 0.08, y: 0.22, z: 0.21 }, 0, true);
+  add(head, ball(0.025, 6), 0x9affd0, { x: -0.08, y: 0.22, z: 0.21 }, 0, true);
+  add(head, box(0.2, 0.08, 0.14), bone, { y: 0.05, z: 0.06 }, 0.02);
+  const blade = group(rig.handR!, 0, 0, 0.02);
+  blade.rotation.x = Math.PI / 2 - 0.3;
+  add(blade, box(0.07, 0.7, 0.02), 0x9a7a5a, { y: -0.4 }, 0.02);      // 녹슨 칼
+  rig.weapon = blade;
+  return rig;
+}
+
+function buildGolem(): Rig {
+  const stone = 0x8d8a83;
+  const rig = humanoid({
+    legLen: 0.7, legW: 0.45, torsoW: 1.4, torsoH: 1.2, torsoD: 0.85, armLen: 1.25, armW: 0.45, headR: 0.3,
+    skin: stone, torso: stone, legs: 0x77736c, arms: 0x7f7b74, boots: 0x6a665f, outline: 0.05, style: 'swing',
+  });
+  const head = rig.head!;
+  head.position.z = 0.25;
+  head.position.y -= 0.2;
+  add(head, box(0.6, 0.45, 0.5), stone, { y: 0.3 }, 0.04);
+  add(head, box(0.42, 0.07, 0.04), 0x5af0ff, { y: 0.34, z: 0.26 }, 0, true);              // 빛나는 눈
+  add(rig.hips, box(0.35, 0.35, 0.05), 0x5af0ff, { y: 0.7, z: 0.44 }, 0, true);           // 가슴 문양
+  add(rig.hips, box(0.7, 0.18, 0.9), 0x5f8a4a, { x: -0.4, y: 1.22 }, 0.03);               // 이끼
+  for (const s of [1, -1]) add(rig.hips, box(0.6, 0.45, 0.7), 0x7a766f, { x: s * 0.85, y: 1.15 }, 0.04);   // 어깨 바위
+  for (const h of [rig.handL!, rig.handR!]) add(h, box(0.55, 0.45, 0.55), 0x77736c, { y: -0.1 }, 0.04);   // 큰 주먹
+  return rig;
+}
+
+function buildDemon(): Rig {
+  const c = 0xc8302a;
+  const rig = humanoid({
+    legLen: 0.85, legW: 0.2, torsoW: 0.62, torsoH: 0.72, torsoD: 0.36, armLen: 0.75, armW: 0.17, headR: 0.25,
+    skin: c, torso: 0x8a1a1a, legs: 0x3a1418, arms: c, boots: 0x1a0a0c, style: 'swing',
+  });
+  const head = rig.head!;
+  for (const s of [1, -1]) add(head, cone(0.07, 0.4, 6), 0x2a1a1a, { x: s * 0.16, y: 0.55, rz: s * -0.45 }, 0.02);
+  eyes(head, 0.25, 0xffe040, 0.3, 0.05, 0.1);
+  // 박쥐 날개
+  const wingShape = new THREE.Shape();
+  wingShape.moveTo(0, 0); wingShape.lineTo(1.1, 0.5); wingShape.lineTo(1.0, -0.1); wingShape.lineTo(0.75, 0.05);
+  wingShape.lineTo(0.6, -0.35); wingShape.lineTo(0.4, -0.05); wingShape.lineTo(0.2, -0.4); wingShape.closePath();
+  const wingGeo = shared('wing', () => new THREE.ExtrudeGeometry(wingShape, { depth: 0.04, bevelEnabled: false }));
+  const wings: THREE.Group[] = [];
+  for (const s of [1, -1]) {
+    const w = group(rig.hips, s * 0.15, 0.6, -0.2);
+    add(w, wingGeo, 0x3a1020, { sx: s, ry: s * 0.4 }, 0.025);
+    wings.push(w);
+  }
+  add(rig.pose, cone(0.05, 0.9, 5), 0x8a1a1a, { y: 0.7, z: -0.45, rx: -2.2 }, 0.02);     // 꼬리
+  const fork = group(rig.handR!, 0, 0, 0.03);
+  fork.rotation.x = Math.PI / 2 - 0.2;
+  add(fork, cyl(0.03, 0.03, 1.5, 5), 0x2a1a1a, { y: -0.4 }, 0.02);
+  for (const dx of [-0.1, 0, 0.1]) add(fork, cone(0.035, 0.22, 4), 0xd8d8e0, { x: dx, y: -1.25, rx: Math.PI }, 0.015);
+  rig.weapon = fork;
+  rig.extra = (t) => { wings.forEach((w, i) => { w.rotation.y = (i === 0 ? 1 : -1) * (0.15 + Math.sin(t * 6) * 0.35); }); };
+  return rig;
+}
+
+function buildGatekeeper(): Rig {
+  const steel = 0x5a6a8a;
+  const rig = humanoid({
+    legLen: 1.2, legW: 0.4, torsoW: 1.3, torsoH: 1.3, torsoD: 0.8, armLen: 1.2, armW: 0.36, headR: 0.42,
+    skin: 0x6a7a9a, torso: steel, legs: 0x4a5874, arms: steel, boots: 0x2a3244, outline: 0.06, style: 'swing',
+  });
+  const head = rig.head!;
+  add(head, cyl(0.46, 0.46, 0.75, 10), steel, { y: 0.42 }, 0.05);                             // 투구
+  add(head, box(0.7, 0.08, 0.06), 0xffc040, { y: 0.48, z: 0.45 }, 0, true);                    // 눈 틈
+  add(head, box(0.12, 0.7, 0.9), 0xd82a2a, { y: 1.05, z: -0.1 }, 0.04);                        // 투구 깃
+  for (const s of [1, -1]) add(rig.hips, ball(0.42, 8), 0x7a8aaa, { x: s * 0.8, y: 1.2 }, 0.05); // 어깨 갑옷
+  add(rig.hips, box(1.36, 0.16, 0.86), 0xc89a3a, { y: 0.1 }, 0.04);
+  // 큰 방패(왼손)
+  const shield = group(rig.handL!, 0.15, 0.1, 0.35);
+  shield.rotation.x = -0.15;
+  add(shield, box(1.2, 1.9, 0.16), 0x8a3030, {}, 0.06);
+  add(shield, box(1.3, 0.14, 0.2), 0xc8a040, { y: 0.9 }, 0.03);
+  add(shield, box(1.3, 0.14, 0.2), 0xc8a040, { y: -0.9 }, 0.03);
+  add(shield, box(0.2, 1.4, 0.2), 0xe8c050, { z: 0.06 }, 0.03);
+  add(shield, box(0.8, 0.2, 0.2), 0xe8c050, { y: 0.25, z: 0.06 }, 0.03);
+  // 철퇴(오른손)
+  const mace = group(rig.handR!, 0, 0, 0.05);
+  mace.rotation.x = Math.PI / 2 - 0.4;
+  add(mace, cyl(0.07, 0.07, 1.4, 6), 0x3a2a20, { y: -0.6 }, 0.03);
+  add(mace, shared('maceHead', () => new THREE.DodecahedronGeometry(0.35, 0)), 0x9aa0b0, { y: -1.35 }, 0.04);
+  rig.weapon = mace;
+  return rig;
+}
+
+function buildDemonLord(): Rig {
+  const dark = 0x3a2050;
+  const rig = humanoid({
+    legLen: 1.9, legW: 0.5, torsoW: 1.7, torsoH: 1.9, torsoD: 0.95, armLen: 1.8, armW: 0.45, headR: 0.55,
+    skin: 0x6a4a7a, torso: dark, legs: 0x24142e, arms: dark, boots: 0x140a18, outline: 0.08, style: 'swing',
+  });
+  const head = rig.head!;
+  add(head, ball(0.6, 12), 0x24142e, { y: 0.6, sy: 1.05 }, 0.06);                             // 투구
+  add(head, box(0.7, 0.12, 0.1), 0xff2a2a, { y: 0.62, z: 0.55 }, 0, true);                     // 붉은 눈
+  // 크게 휜 뿔(원뿔 세 마디)
+  for (const s of [1, -1]) {
+    const horn = group(head, s * 0.45, 0.95, 0);
+    horn.rotation.z = s * -0.9;
+    add(horn, cone(0.18, 0.7, 7), 0xe8dcc0, { y: 0.35 }, 0.04);
+    add(horn, cone(0.11, 0.6, 7), 0xe8dcc0, { y: 0.8, x: s * 0.2, rz: s * 0.7 }, 0.03);
+  }
+  for (let i = -2; i <= 2; i++) add(head, cone(0.07, 0.35, 4), 0xf0c040, { x: i * 0.17, y: 1.2, z: 0.25 }, 0.02);   // 왕관 가시
+  for (const s of [1, -1]) {
+    add(rig.hips, ball(0.6, 8), 0x24142e, { x: s * 1.05, y: 1.85 }, 0.06);
+    for (const k of [0, 1]) add(rig.hips, cone(0.12, 0.6, 5), 0xe8dcc0, { x: s * (1.0 + k * 0.25), y: 2.4, z: k * 0.1 - 0.05 }, 0.03);
+  }
+  add(rig.hips, box(0.5, 0.5, 0.1), 0xff2a2a, { y: 1.2, z: 0.5 }, 0, true);                      // 가슴의 붉은 보석
+  // 망토
+  const cape = group(rig.hips, 0, 1.9, -0.5);
+  add(cape, box(2.1, 3.6, 0.12), 0x7a0f1f, { y: -1.8 }, 0.05);
+  add(cape, box(2.15, 0.25, 0.16), 0x24142e, { y: 0 }, 0.04);
+  // 큰 검
+  const blade = group(rig.handR!, 0, 0, 0.08);
+  blade.rotation.x = Math.PI / 2 - 0.5;
+  add(blade, box(0.12, 0.5, 0.12), 0x24142e, { y: 0.0 }, 0.03);
+  add(blade, box(0.8, 0.14, 0.18), 0xb02030, { y: -0.3 }, 0.03);
+  add(blade, box(0.3, 3.0, 0.06), 0x8a8aa0, { y: -1.85 }, 0.04);
+  rig.weapon = blade;
+  rig.extra = (t) => { cape.rotation.x = 0.15 + Math.sin(t * 1.5) * 0.05; };
+  return rig;
+}
+
+function buildWolf(): Rig {
+  const fur = 0x8a8f9c;
+  const rig = newRig('beast');
+  rig.hipsY = 0.5;
+  rig.hips.position.y = 0.5;
+  add(rig.hips, box(0.42, 0.42, 1.0), fur, { y: 0.1 }, 0.03);
+  add(rig.hips, box(0.46, 0.46, 0.42), 0xb8bcc8, { y: 0.14, z: 0.35 }, 0.03);    // 갈기
+  const head = group(rig.hips, 0, 0.3, 0.55);
+  add(head, box(0.34, 0.32, 0.36), fur, { y: 0.05, z: 0.1 }, 0.03);
+  add(head, box(0.2, 0.17, 0.28), 0xa8adb8, { y: -0.02, z: 0.38 }, 0.025);        // 주둥이
+  add(head, box(0.07, 0.07, 0.05), 0x1a1418, { y: 0.04, z: 0.53 }, 0);
+  for (const s of [1, -1]) add(head, cone(0.07, 0.22, 4), fur, { x: s * 0.11, y: 0.3, z: 0.02 }, 0.02);
+  eyes(head, 0.18, 0xffd040, 0.12, 0.035, 0.09, 0.29);
+  rig.head = head;
+  const tail = group(rig.hips, 0, 0.22, -0.5);
+  add(tail, cone(0.09, 0.55, 6), 0x9aa0ac, { y: 0.0, z: -0.2, rx: -1.9 }, 0.02);
+  const legPos: [number, number, number][] = [[0.14, 0.38, 0], [-0.14, 0.38, Math.PI], [0.14, -0.35, Math.PI], [-0.14, -0.35, 0]];
+  for (const [x, z, phase] of legPos) {
+    const leg = group(rig.pose, x, 0.5, z);
+    add(leg, box(0.12, 0.5, 0.12), 0x6a6f7c, { y: -0.25 }, 0.025);
+    rig.legs.push({ g: leg, phase, axis: 'x' });
+  }
+  rig.height = 0.9;
+  rig.extra = (t) => { tail.rotation.y = Math.sin(t * 7) * 0.4; };
+  return rig;
+}
+
+function buildSpider(): Rig {
+  const shell = 0x5a3478;
+  const rig = newRig('beast');
+  rig.hipsY = 0.5;
+  rig.hips.position.y = 0.5;
+  add(rig.hips, ball(0.28, 10), 0x4a2a62, { z: 0.15 }, 0.03);
+  add(rig.hips, ball(0.48, 12), shell, { y: 0.12, z: -0.45, sy: 0.85 }, 0.03);
+  add(rig.hips, box(0.3, 0.06, 0.3), 0xd83030, { y: 0.52, z: -0.45, ry: Math.PI / 4 }, 0);   // 등 무늬
+  const head = group(rig.hips, 0, 0, 0.3);
+  for (let i = 0; i < 4; i++) add(head, ball(0.045, 6), 0xff3030, { x: (i - 1.5) * 0.08, y: 0.1 + (i % 2) * 0.05, z: 0.12 }, 0, true);
+  for (const s of [1, -1]) add(head, cone(0.03, 0.16, 4), 0x2a1838, { x: s * 0.08, y: -0.12, z: 0.15, rx: 2.6 }, 0.015);
+  rig.head = head;
+  for (let i = 0; i < 4; i++) {
+    for (const s of [1, -1]) {
+      const leg = group(rig.pose, s * 0.2, 0.55, 0.25 - i * 0.17);
+      leg.rotation.y = s * (0.5 - i * 0.33);
+      const knee = group(leg, s * 0.4, 0.15, 0);
+      add(leg, box(0.45, 0.07, 0.07), 0x3a2050, { x: s * 0.2, y: 0.08, rz: s * 0.35 }, 0.02);
+      add(knee, box(0.07, 0.75, 0.07), 0x3a2050, { x: s * 0.12, y: -0.35, rz: s * 0.3 }, 0.02);
+      rig.legs.push({ g: leg, phase: (i + (s > 0 ? 0 : 1)) % 2 === 0 ? 0 : Math.PI, axis: 'z' });
+    }
+  }
+  rig.height = 0.9;
+  return rig;
+}
+
+export const BUILDERS: Record<string, () => Rig> = {
+  sword: buildSword, archer: buildArcher, mage: buildMage, priest: buildPriest,
+  goblin: buildGoblin, wolf: buildWolf, orc: buildOrc, spider: buildSpider, skeleton: buildSkeleton,
+  golem: buildGolem, demon: buildDemon, gatekeeper: buildGatekeeper, demonLord: buildDemonLord,
+  barrier: () => newRig('beast'),     // 결계는 배우 없음(world의 벽을 쓴다)
+};
+

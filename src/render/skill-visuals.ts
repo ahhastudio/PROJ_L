@@ -1,0 +1,122 @@
+// 날아가는 기술의 모양: 검기(초승달), 화살(가는 빛과 꼬리), 파이어볼(불덩이와 불빛).
+// 모두 (0, y, 0)을 기술 위치로 하는 Group이고, 앞은 -z.
+import * as THREE from 'three';
+import { glowTexture } from './toon';
+
+// ── 형상 ──────────────────────────────────────────────────────────
+
+/** 앞(-z)으로 볼록한 초승달. 가로 반폭 1, 앞뒤 두께 thick(바닥 평면). */
+function crescentGeometry(thick: number): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  const n = 20, span = 1.15;
+  for (let i = 0; i <= n; i++) {
+    const a = -span + (2 * span * i) / n;
+    const x = Math.sin(a) / Math.sin(span), y = (Math.cos(a) - Math.cos(span)) / (1 - Math.cos(span));
+    if (i === 0) s.moveTo(x, y * thick * 1.6); else s.lineTo(x, y * thick * 1.6);
+  }
+  for (let i = n; i >= 0; i--) {
+    const a = -span + (2 * span * i) / n;
+    const x = Math.sin(a) / Math.sin(span) * 0.92, y = (Math.cos(a) - Math.cos(span)) / (1 - Math.cos(span));
+    s.lineTo(x, y * thick * 0.6 - thick * 0.05);
+  }
+  const g = new THREE.ShapeGeometry(s);
+  g.rotateX(-Math.PI / 2);                     // 모양의 +y가 -z(앞)로
+  return g;
+}
+
+/** 십자로 엇갈린 두 장의 꼬리 띠(+z 방향으로 length, 끝으로 갈수록 가늘고 어두워진다). */
+function trailGeometry(length: number, width: number): THREE.BufferGeometry {
+  const pos: number[] = [], col: number[] = [];
+  const quad = (ax: number, ay: number) => {
+    pos.push(-ax, -ay, 0, ax, ay, 0, 0, 0, length);
+    col.push(1, 1, 1, 1, 1, 1, 0, 0, 0);
+  };
+  quad(width, 0);
+  quad(0, width);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+
+export function basic(color: number, additive: boolean, opacity = 1): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({
+    color, transparent: true, opacity, depthWrite: false, fog: false, side: THREE.DoubleSide,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+  });
+}
+
+// ── 날아가는 기술 모양 ────────────────────────────────────────────
+
+export interface ProjVisual { cls: 'sword' | 'archer' | 'mage'; group: THREE.Group; anim: THREE.Object3D[]; lastD: number; lastX: number; }
+
+function makeSword(): ProjVisual {
+  const group = new THREE.Group();
+  const geo = crescentGeometry(0.9);
+  const tilt = new THREE.Group();
+  tilt.rotation.x = 0.75;                      // 뒤(카메라 쪽)로 눕혀 위에서 봐도 넓게 보이게
+  tilt.position.y = 0.9;
+  group.add(tilt);
+  const anim: THREE.Object3D[] = [];
+  // 잔상 두 장 + 바깥 빛 + 밝은 심
+  for (const [z, s, op] of [[1.6, 0.9, 0.2], [0.8, 0.95, 0.35]] as const) {
+    const ghost = new THREE.Mesh(geo, basic(0xd8f4ff, false, op));
+    ghost.position.z = z;
+    ghost.scale.set(s, 1, s);
+    tilt.add(ghost);
+  }
+  const halo = new THREE.Mesh(geo, basic(0x3aa0ff, false, 0.6));
+  halo.scale.set(1.06, 1, 1.25);
+  halo.position.z = 0.2;
+  tilt.add(halo);
+  const core = new THREE.Mesh(geo, basic(0xe8fcff, false, 0.95));
+  core.scale.set(0.96, 1, 0.45);
+  core.position.y = 0.02;
+  core.position.z = -0.25;
+  tilt.add(core);
+  anim.push(halo);
+  return { cls: 'sword', group, anim, lastD: 0, lastX: 0 };
+}
+
+function makeArrow(): ProjVisual {
+  const group = new THREE.Group();
+  group.position.y = 1.2;
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.3, 5), basic(0xfff8d0, false));
+  shaft.rotation.x = Math.PI / 2;
+  shaft.position.z = 0.4;
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.35, 5), basic(0xffffff, false));
+  head.rotation.x = -Math.PI / 2;
+  head.position.z = -0.4;
+  const trail = new THREE.Mesh(trailGeometry(6, 0.2), new THREE.MeshBasicMaterial({
+    color: 0xc8ff4a, vertexColors: true, transparent: true, depthWrite: false, fog: false,
+    blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  }));
+  trail.position.z = 0.2;
+  const trailCore = new THREE.Mesh(trailGeometry(2.5, 0.05), basic(0xffffff, false, 0.7));
+  trailCore.position.z = 0.2;
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xe8ff7a, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  glow.scale.setScalar(1.6);
+  glow.position.z = -0.3;
+  group.add(trail, trailCore, shaft, head, glow);
+  return { cls: 'archer', group, anim: [glow], lastD: 0, lastX: 0 };
+}
+
+function makeFireball(): ProjVisual {
+  const group = new THREE.Group();
+  group.position.y = 1.6;
+  const glowMat = (color: number, additive: boolean) => new THREE.SpriteMaterial({
+    map: glowTexture(), color, depthWrite: false, fog: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+  });
+  const outer = new THREE.Sprite(glowMat(0xff6a10, false));
+  outer.material.opacity = 0.8;
+  outer.scale.setScalar(2.4);
+  const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(0.7, 1), basic(0xff7a18, false, 0.7));
+  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 1), basic(0xfff4c0, false, 1));
+  const halo = new THREE.Sprite(glowMat(0xffb040, true));
+  halo.scale.setScalar(3.2);
+  group.add(outer, core, shell, halo);
+  return { cls: 'mage', group, anim: [shell, halo, outer], lastD: 0, lastX: 0 };
+}
+
+export const MAKERS = { sword: makeSword, archer: makeArrow, mage: makeFireball };
+

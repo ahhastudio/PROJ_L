@@ -48,6 +48,7 @@ const GROUND_HALF_WIDTH = 1600;
 const GROUND_BEHIND = 400;
 const GROUND_BEYOND = 1200;
 const YARD_CLEAR_D = 20;          // 마당 안쪽에는 길가 소품을 두지 않는다
+const BARRIER_FLASH = 0.25;       // 결계 번쩍임 길이(초)
 
 function smoothstep(a: number, b: number, v: number): number {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
@@ -119,7 +120,7 @@ interface Pool {
 export class World {
   private readonly stage: Stage;
   private readonly data: GameData;
-  private readonly root = new THREE.Group();        // d 기준으로 놓인 고정 물체들, z = focusD만큼 밀린다
+  private readonly root: THREE.Group;               // stage.origin: d 기준으로 놓인 고정 물체들, z = focusD만큼 밀린다
   private readonly props = new THREE.Group();       // 매 프레임 다시 배치하는 소품(원점 기준)
   private readonly sky: THREE.Mesh;
   private readonly silhouette: THREE.Mesh;
@@ -131,6 +132,8 @@ export class World {
   private readonly sanctuary: THREE.Mesh;
   private readonly barrierMat: THREE.MeshBasicMaterial;
   private readonly barrierTex: THREE.CanvasTexture;
+  private readonly barrierWall: THREE.Mesh;
+  private barrierFlashUntil = 0;
   private readonly lavaMats: { mat: THREE.MeshBasicMaterial; base: THREE.Color }[] = [];
   private readonly palette: Palette = { ...PALETTES.yard };
   private readonly scratchPalette: Palette = { ...PALETTES.yard };
@@ -146,7 +149,8 @@ export class World {
     this.stage = stage;
     this.data = data;
     const scene = stage.scene;
-    scene.add(this.root, this.props);
+    this.root = stage.origin;
+    scene.add(this.props);
 
     this.fog = new THREE.Fog(PALETTES.yard.horizon, PALETTES.yard.fogNear, PALETTES.yard.fogFar);
     scene.fog = this.fog;
@@ -174,6 +178,7 @@ export class World {
     const barrier = this.buildBarrier();
     this.barrierMat = barrier.mat;
     this.barrierTex = barrier.tex;
+    this.barrierWall = barrier.wall;
     const c = castle();
     c.position.z = -data.zones.demonLordAt;
     this.root.add(c);
@@ -197,7 +202,8 @@ export class World {
     this.placeProps(focusD);
 
     this.barrierTex.offset.y = (t * 0.08) % 1;
-    this.barrierMat.opacity = 0.5 + Math.sin(t * 2.2) * 0.08;
+    const flash = Math.max(0, (this.barrierFlashUntil - t) / BARRIER_FLASH);
+    this.barrierMat.opacity = Math.min(1, 0.5 + Math.sin(t * 2.2) * 0.08 + flash * 0.5);
     const pulse = 0.85 + Math.sin(t * 3) * 0.15;
     for (const { mat, base } of this.lavaMats) mat.color.setRGB(base.r * pulse, base.g * pulse * 0.92, base.b * pulse * 0.85);
     (this.sanctuary.material as THREE.MeshBasicMaterial).opacity = 0.75 + Math.sin(t * 4) * 0.12;
@@ -208,6 +214,16 @@ export class World {
     const len = Math.max(0, reach * Math.min(1, Math.max(0, progress01)));
     this.sanctuary.visible = len > 0.01;
     this.sanctuary.scale.z = Math.max(0.01, len);
+  }
+
+  /** 결계가 맞았을 때 잠깐 밝게 번쩍인다. */
+  flashBarrier(): void {
+    this.barrierFlashUntil = performance.now() / 1000 + BARRIER_FLASH;
+  }
+
+  /** 결계 벽을 보이거나 지운다(깨지면 false). 기둥은 남는다. */
+  setBarrierVisible(visible: boolean): void {
+    this.barrierWall.visible = visible;
   }
 
   // ── 색과 대기 ──────────────────────────────────────────────────
@@ -495,7 +511,7 @@ export class World {
   }
 
   /** 9,900m의 반투명 결계 벽(육각 무늬가 흐른다). */
-  private buildBarrier(): { mat: THREE.MeshBasicMaterial; tex: THREE.CanvasTexture } {
+  private buildBarrier(): { mat: THREE.MeshBasicMaterial; tex: THREE.CanvasTexture; wall: THREE.Mesh } {
     const canvas = document.createElement('canvas');
     canvas.width = 128; canvas.height = 128;
     const ctx = canvas.getContext('2d')!;
@@ -552,7 +568,7 @@ export class World {
       orb.position.set(s * (this.data.balance.roadHalf + 9), 25, -this.data.zones.barrierAt);
       this.root.add(orb);
     }
-    return { mat, tex };
+    return { mat, tex, wall };
   }
 
   /** 성 앞 용암 해자. 길은 다리처럼 그 위를 지난다. */

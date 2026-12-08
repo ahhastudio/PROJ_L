@@ -6,7 +6,7 @@ import type { Stage } from './scene';
 
 type Mode = 'yard' | 'follow' | 'raid';
 
-const YARD_EYE = new THREE.Vector3(1.1, 2.5, 3.4);     // 용사(원점) 오른쪽 어깨 뒤 위
+const YARD_EYE = new THREE.Vector3(1.0, 2.7, 4.6);     // 맨 앞 검사(d 0.8) 오른쪽 어깨 뒤 위
 const YARD_LOOK_DIST = 40;
 const YARD_LOOK_Y = 1.1;
 const YARD_MAX_YAW = 0.14;                             // aimX ±1일 때 좌우 회전(라디안)
@@ -83,6 +83,22 @@ export class CameraRig {
     this.targetFocusD = 0;
     this.targetEye.copy(RAID_EYE);
     this.targetLook.set(RAID_LOOK.x + clamp(aimX, -1, 1) * RAID_AIM_SHIFT, RAID_LOOK.y, RAID_LOOK.z);
+  }
+
+  /** 고정 시점(확인용 장면 등): eye에서 look을 본다. 떠다니는 원점은 0. */
+  setStatic(eye: THREE.Vector3, look: THREE.Vector3): void {
+    this.mode = 'raid';
+    this.targetFocusD = 0;
+    this.targetEye.copy(eye);
+    this.targetLook.copy(look);
+  }
+
+  /** 보간 없이 목표 자리로 바로 옮긴다(첫 프레임용). */
+  snap(): void {
+    this.focusD = this.targetFocusD;
+    this.eye.copy(this.targetEye);
+    this.look.copy(this.targetLook);
+    this.apply();
   }
 
   shake(amount: number): void {
