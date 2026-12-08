@@ -60,7 +60,7 @@ export interface HudView {
   bestDistance: number;
   /** 성역 반경(m), 0이면 표시 없음 */
   sanctuaryRadius: number;
-  /** 날아가는 맨 앞 기술의 거리(m), 없으면 null(마당에서는 null을 넘긴다) */
+  /** 날아가는 맨 앞 기술의 거리(m), 없으면 null. phase가 run일 때만 표시한다 */
   skillDistance: number | null;
   /** 보유 골드 */
   gold: number;
@@ -143,6 +143,7 @@ export class Hud {
   private readonly burstLayer: HTMLElement;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private lastFacesCastle: boolean | null = null;
+  private lastBearing = 0;
 
   constructor(parent: HTMLElement, private readonly cfg: HudConfig) {
     this.root = el('div', 'hud', parent);
@@ -211,14 +212,17 @@ export class Hud {
     setShown(this.root, v.phase !== 'hidden');
     if (v.phase === 'hidden') return;
     const yard = v.phase === 'yard';
+    // 깨진 방위(NaN·무한)가 오면 마지막 정상 방위를 쓴다
+    if (Number.isFinite(v.bearing)) this.lastBearing = v.bearing;
+    const bearing = this.lastBearing;
 
     // 방위 띠
     for (const t of this.ticks) {
-      const p = stripPosition(t.bearing, v.bearing);
+      const p = stripPosition(t.bearing, bearing);
       setShown(t.el, p !== null);
       if (p !== null) setLeft(t.el, p);
     }
-    this.placeMark(this.castleMark, 0, v.bearing);
+    this.placeMark(this.castleMark, 0, bearing);
     while (this.landmarkMarks.length < v.landmarks.length) {
       this.landmarkMarks.push(el('div', 'hud-mark hud-mark-landmark', this.compass));
     }
@@ -227,13 +231,13 @@ export class Hud {
       if (!l) { setShown(m, false); return; }
       if (m.dataset.kind !== l.kind) { m.dataset.kind = l.kind; m.innerHTML = ICON[l.kind]; }
       m.classList.toggle('reachable', l.reachable);
-      this.placeMark(m, l.bearing, v.bearing);
+      this.placeMark(m, l.bearing, bearing);
     });
     setShown(this.raidMark, v.raidBearing !== null);
     if (v.raidBearing !== null) {
       // 보이는 범위 밖이면 그쪽 끝 안쪽에 화살표와 함께 붙여 방향을 알린다
-      const d = bearingDelta(v.raidBearing, v.bearing);
-      const p = stripPosition(v.raidBearing, v.bearing);
+      const d = bearingDelta(v.raidBearing, bearing);
+      const p = stripPosition(v.raidBearing, bearing);
       setLeft(this.raidMark, p ?? (d < 0 ? 0.06 : 0.94));
       this.raidMark.classList.toggle('edge-left', p === null && d < 0);
       this.raidMark.classList.toggle('edge-right', p === null && d >= 0);
@@ -244,10 +248,10 @@ export class Hud {
     this.sanctuary.style.width = `${(barPosition(v.sanctuaryRadius, max) * 100).toFixed(2)}%`;
     setShown(this.best, v.bestDistance > 0);
     setLeft(this.best, barPosition(v.bestDistance, max));
-    const flying = v.skillDistance !== null;
+    const flying = v.phase === 'run' && v.skillDistance !== null && Number.isFinite(v.skillDistance);
     setShown(this.skill, flying);
     if (flying) setLeft(this.skill, barPosition(v.skillDistance ?? 0, max));
-    const castle = facesCastle(v.bearing);
+    const castle = facesCastle(bearing);
     if (castle !== this.lastFacesCastle) {
       this.lastFacesCastle = castle;
       this.barEnd.innerHTML = castle ? ICON.castle : '<span>세상의 끝</span>';
