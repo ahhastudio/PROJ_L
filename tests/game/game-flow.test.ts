@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FixedStepper, GameFlow, MAX_FRAME_DT, RaidClock, afterResult, aimState, chargeZoom, clampPitch, endingDue, firedPitch, startPose,
+  FixedStepper, GameFlow, MAX_FRAME_DT, RaidClock, afterResult, aimGuideOn, aimState, yardViewHeld, chargeZoom, clampPitch, endingDue, firedPitch, startPose,
   stepCleanup, walkStep, zoomSensitivity, type FireEdges,
 } from '../../src/game-flow';
 import { newProgress } from '../../src/sim/progress';
@@ -457,5 +457,35 @@ describe('습격·엔딩 흐름', () => {
     expect(stepCleanup(p, 5)).toEqual({ ended: true, save: true });
     expect(p.cleanup).toEqual({ classes: [], remaining: 0 });
     expect(stepCleanup(p, 1)).toEqual({ ended: false, save: false });
+  });
+});
+
+describe('습격 화면: 마당 구도·가림·조준 안내선', () => {
+  it('마당 가림(파티 과녁)은 마당·습격·공격 박자 동안, 그 밖에는 아니다', () => {
+    expect(yardViewHeld('yard', false)).toBe(true);
+    expect(yardViewHeld('raid', false)).toBe(true);
+    expect(yardViewHeld('run', true)).toBe(true);
+    expect(yardViewHeld('run', false)).toBe(false);
+    expect(yardViewHeld('result', false)).toBe(false);
+    expect(yardViewHeld('ending', false)).toBe(false);
+  });
+
+  it('조준 안내선은 마당과 습격에서 차지 중일 때만', () => {
+    expect(aimGuideOn('yard', true)).toBe(true);
+    expect(aimGuideOn('raid', true)).toBe(true);
+    expect(aimGuideOn('raid', false)).toBe(false);
+    expect(aimGuideOn('run', true)).toBe(false);
+  });
+
+  it('습격 카메라는 마당 구도로 조금 더 내려다본다(세로 조준 아래 한계 안), 연출 값은 balance에', () => {
+    const r = B.raid;
+    expect(r.lookDownDeg).toBeGreaterThan(0);
+    expect(r.lookDownDeg).toBeLessThanOrEqual(B.camera.pitchDownDeg);
+    expect(r.breachFlash).toBeGreaterThan(0);
+    expect(r.breachShake).toBeGreaterThan(0);
+    expect(B.ending.shake).toBeGreaterThan(0);
+    expect(B.ending.eye).toHaveLength(3);
+    expect(B.ending.lookHeight).toBeGreaterThan(0);
+    expect(B.ending.focusBack).toBeGreaterThan(0);
   });
 });

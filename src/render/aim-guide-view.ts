@@ -56,6 +56,9 @@ export class AimGuide {
    * 한 프레임. on: 차지 중(보인다). (wx, wy): 발사 지점, bearing: 지금 놓으면 나갈 방위, firedPitch: 수평 보정을 거친 높낮이,
    * zoom01: 차지 확대(길이), charge: 차지 비율(진하기), color: 선두 직업 색.
    */
+  /** 지금 그려지고 있나(디버그). */
+  get shown(): boolean { return this.mesh.visible; }
+
   update(on: boolean, wx: number, wy: number, bearing: number, firedPitch: number, zoom01: number, charge: number, color: string, dt: number): void {
     const want = on ? 0.45 + 0.3 * Math.min(1, Math.max(0, charge)) : 0;
     this.alpha += (want - this.alpha) * (1 - Math.exp(-(on ? 18 : 30) * Math.max(0, dt)));
