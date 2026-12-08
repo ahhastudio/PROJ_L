@@ -33,6 +33,8 @@ export interface Playthrough {
   unlockMinutes: Record<ClassId, number>;
   /** 습격 시도 순서대로 성공 여부. */
   raidResults: boolean[];
+  /** 습격 시도 순서대로 걸린 시간(초). */
+  raidSeconds: number[];
   /** 0분부터 5분마다의 최고 거리. */
   timeline: { minute: number; best: number }[];
   firstRunDistance: number;
@@ -118,6 +120,7 @@ export function simulatePlaythrough(data: GameData, seed: number): Playthrough {
   let clock = 0;
   const unlockSec: Record<ClassId, number> = { sword: 0, archer: Infinity, mage: Infinity, priest: Infinity };
   const raidResults: boolean[] = [];
+  const raidSeconds: number[] = [];
   const timeline = [{ minute: 0, best: 0 }];
   let firstRunDistance = 0;
   let firstPurchaseRun = Infinity;
@@ -144,7 +147,8 @@ export function simulatePlaythrough(data: GameData, seed: number): Playthrough {
       + (stats.autoFire ? RESULT_TREE_SECONDS_AUTO : RESULT_TREE_SECONDS));
     applyRunResult(p, result, data);
 
-    // 습격: 일정 간격으로 덜 찬 차지로, 살아 있는 몬스터들의 가운데를 노린다
+    // 습격: 일정 간격으로 덜 찬 차지로, 집에 가장 가까운 몬스터를 노린다
+    // (살아 있는 몬스터들의 x 평균을 노리면 좌우로 갈라진 무리를 영영 못 맞힌다)
     if (raidReady(p)) {
       const rs = computeStats(p, data);
       const raid = new RaidSim(data, p.raidsCleared, rng.int(1, SEED_SPACE));
@@ -153,10 +157,9 @@ export function simulatePlaythrough(data: GameData, seed: number): Playthrough {
       let nextFire = interval;
       while (raid.outcome === 'ongoing') {
         if (raid.time + 1e-9 >= nextFire) {
-          let sum = 0;
-          let n = 0;
-          for (const m of raid.monsters) if (m.alive) { sum += m.x; n++; }
-          const mouseAim = n > 0 ? sum / n / b.roadHalf : 0;
+          let near: Monster | null = null;
+          for (const m of raid.monsters) if (m.alive && (!near || m.d < near.d)) near = m;
+          const mouseAim = near ? near.x / b.roadHalf : 0;
           raid.fire(rs, { aimX: resolveAim(mouseAim, interval, ratio, rs.sway), chargeRatio: ratio });
           nextFire += interval;
         }
@@ -166,6 +169,7 @@ export function simulatePlaythrough(data: GameData, seed: number): Playthrough {
       const success = raid.outcome === 'success';
       applyRaidResult(p, success, raid.result().gold, unlockedClasses(p, data), data, rng);
       raidResults.push(success);
+      raidSeconds.push(raid.time);
     }
 
     if (buyCheapest(p, data) && firstPurchaseRun === Infinity) firstPurchaseRun = p.runs;
@@ -181,6 +185,7 @@ export function simulatePlaythrough(data: GameData, seed: number): Playthrough {
       sword: 0, archer: toMin(unlockSec.archer), mage: toMin(unlockSec.mage), priest: toMin(unlockSec.priest),
     },
     raidResults,
+    raidSeconds,
     timeline,
     firstRunDistance,
     firstPurchaseRun,
@@ -197,11 +202,12 @@ function fmtMin(m: number): string {
 }
 
 function printTable(rows: { seed: number; r: Playthrough }[]): void {
-  const header = ['seed', '총 분', '판 수', '마왕', '궁수', '마법사', '성직자', '습격', '첫 판 m', '첫 구매', '최장 판 s'];
+  const header = ['seed', '총 분', '판 수', '마왕', '궁수', '마법사', '성직자', '습격', '습격 시간 s', '첫 판 m', '첫 구매', '최장 판 s'];
   const lines = rows.map(({ seed, r }) => [
     String(seed), r.minutes.toFixed(1), String(r.runs), r.defeated ? 'O' : 'X',
     fmtMin(r.unlockMinutes.archer), fmtMin(r.unlockMinutes.mage), fmtMin(r.unlockMinutes.priest),
     r.raidResults.map((ok) => (ok ? 'O' : 'X')).join(''),
+    r.raidSeconds.map((t) => t.toFixed(0)).join(' '),
     r.firstRunDistance.toFixed(0), String(r.firstPurchaseRun), r.maxRunSeconds.toFixed(1),
   ]);
   const widths = header.map((h, i) => Math.max(h.length, ...lines.map((l) => l[i].length)));

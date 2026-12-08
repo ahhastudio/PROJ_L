@@ -22,6 +22,20 @@ describe('playRun', () => {
   });
 });
 
+describe('조준이 의미 있는 검기 폭', () => {
+  it('검기 반폭은 기본 3m 이하, 폭 노드를 모두 최대로 사도 5m 이하', () => {
+    const base = GAME_DATA.classes.sword.halfWidth;
+    expect(base).toBeLessThanOrEqual(3);
+    const p = newProgress();
+    for (const n of GAME_DATA.nodes) {
+      if (n.effects.some((e) => e.stat === 'sword.halfWidth')) p.levels[n.id] = n.maxLevel;
+    }
+    const maxed = computeStats(p, GAME_DATA).sword.halfWidth;
+    expect(maxed).toBeGreaterThan(base);
+    expect(maxed).toBeLessThanOrEqual(5 + 1e-9);
+  });
+});
+
 const SEEDS = [1, 2, 3];
 const results = new Map<number, ReturnType<typeof simulatePlaythrough>>();
 const play = (seed: number) => {
@@ -61,6 +75,15 @@ describe.each(SEEDS)('밸런스 봇 씨앗 %i', (seed) => {
     expect(raids.filter((ok) => ok)).toHaveLength(4);
     const fails = raids.filter((ok) => !ok).length;
     expect(fails).toBeLessThanOrEqual(2);
+  }, 120_000);
+
+  it('습격마다 5~30초가 걸린다', () => {
+    const secs = play(seed).raidSeconds;
+    expect(secs).toHaveLength(play(seed).raidResults.length);
+    for (const t of secs) {
+      expect(t).toBeGreaterThanOrEqual(5);
+      expect(t).toBeLessThanOrEqual(30);
+    }
   }, 120_000);
 
   it('어떤 5분 구간에서도 최고 거리가 늘어난다', () => {
