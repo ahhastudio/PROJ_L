@@ -23,7 +23,7 @@ const DETAIL_MAX = 150;
 const MARKER_RANGE = 400;
 /** 이벤트 대상·마왕은 이 거리 안이면 개수 한도와 상관없이 늘 상세 배우로 보인다. */
 const SPECIAL_RANGE = 3000;
-const MAX_MARKERS = 3000;
+const MAX_MARKERS = 6000;
 const SELECT_STEP = 4;
 const SELECT_PERIOD = 0.5;
 const CREATE_PER_FRAME = 12;
