@@ -259,9 +259,14 @@ export interface TreeScreenOptions {
   progress: Progress;
   /** 구매가 성공한 뒤(Progress는 이미 바뀜) 호출. 저장·파티 갱신은 여기서. */
   onBuy: (nodeId: string) => void;
-  /** 돌아가기 버튼·Esc로 닫힌 뒤 호출. close()를 코드로 부를 때는 부르지 않는다. */
+  /** 돌아가기·마당으로 버튼, Esc·Space로 닫힌 뒤 호출. close()를 코드로 부를 때는 부르지 않는다. */
   onClose: () => void;
+  /** 저장 초기화(확인 창에서 '지우기'를 고른 뒤). 없으면 초기화 버튼을 두지 않는다. */
+  onReset?: () => void;
 }
+
+/** 열자마자 결과 패널을 닫은 Space가 이어서 트리까지 닫지 않게 기다리는 시간(밀리초). */
+const SPACE_GUARD_MS = 400;
 
 export class TreeScreen {
   private readonly model: TreeModel;
@@ -284,8 +289,21 @@ export class TreeScreen {
   private downAt = { x: 0, y: 0 };
   private dragging = false;
   private pinchDist = 0;
+  private openedAt = 0;
+  private readonly confirmBox: HTMLElement | null = null;
   private readonly onKey = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape') { e.preventDefault(); this.requestClose(); }
+    const confirming = this.confirmBox !== null && !this.confirmBox.hidden;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (confirming) this.confirmBox!.hidden = true;
+      else this.requestClose();
+      return;
+    }
+    if (e.code !== 'Space') return;
+    // 버튼에 남은 포커스로 Space가 버튼을 누르지 않게 늘 막는다
+    e.preventDefault();
+    if (e.repeat || confirming || performance.now() - this.openedAt < SPACE_GUARD_MS) return;
+    this.requestClose();
   };
 
   constructor(o: TreeScreenOptions) {
@@ -318,7 +336,42 @@ export class TreeScreen {
       try { this.model.buySelected(); } finally { this.refresh(); }
     });
     body.append(this.map, this.panel);
-    this.root.append(top, body);
+
+    // 하단: 저장 초기화(확인 창을 거친다)와 마당으로
+    const bottom = el('footer', 'tree-bottom');
+    if (o.onReset) {
+      const onReset = o.onReset;
+      const reset = el('button', 'tree-btn tree-reset', '저장 초기화');
+      reset.type = 'button';
+      bottom.append(reset);
+      const box = el('div', 'tree-confirm');
+      box.hidden = true;
+      const card = el('div', 'tree-confirm-card');
+      card.append(el('p', 'tree-confirm-text', '저장을 지우고 처음부터 시작할까요?'),
+        el('p', 'tree-confirm-sub', '골드·스킬·기록이 모두 사라지고 되돌릴 수 없습니다.'));
+      const row = el('div', 'tree-confirm-row');
+      const yes = el('button', 'tree-btn tree-confirm-yes', '지우기');
+      const no = el('button', 'tree-btn tree-confirm-no', '취소');
+      yes.type = no.type = 'button';
+      row.append(no, yes);
+      card.append(row);
+      box.append(card);
+      reset.addEventListener('click', () => { box.hidden = false; });
+      no.addEventListener('click', () => { box.hidden = true; });
+      yes.addEventListener('click', () => {
+        box.hidden = true;
+        this.model.select(null);
+        onReset();
+        this.refresh();
+      });
+      this.confirmBox = box;
+    }
+    const toYard = el('button', 'tree-btn tree-to-yard', '마당으로');
+    toYard.type = 'button';
+    toYard.addEventListener('click', () => this.requestClose());
+    bottom.append(toYard);
+    this.root.append(top, body, bottom);
+    if (this.confirmBox) this.root.append(this.confirmBox);
     o.parent.append(this.root);
 
     this.buildGraph();
@@ -336,6 +389,8 @@ export class TreeScreen {
     this.resetPointers();
     this.root.hidden = false;
     this.opened = true;
+    this.openedAt = performance.now();
+    if (this.confirmBox) this.confirmBox.hidden = true;
     window.addEventListener('keydown', this.onKey);
     this.measure();
     this.view = initialView(this.layout, this.size);
@@ -348,6 +403,8 @@ export class TreeScreen {
     if (!this.opened) return;
     this.opened = false;
     this.resetPointers();
+    // 숨긴 버튼에 포커스가 남아 다음 Space를 받지 않게
+    if (document.activeElement instanceof HTMLElement && this.root.contains(document.activeElement)) document.activeElement.blur();
     this.root.hidden = true;
     window.removeEventListener('keydown', this.onKey);
   }

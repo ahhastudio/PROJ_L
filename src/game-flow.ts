@@ -114,7 +114,7 @@ export interface ChargeTuning { chargeTime: number; sway: number; }
 export interface Shot { bearing: number; chargeRatio: number; pitch: number; }
 
 /**
- * 모드 전이(yard → run → result → yard, yard ↔ tree)와 마당의 차지·발사.
+ * 모드 전이(yard → run → result → tree → yard, yard ↔ tree)와 마당의 차지·발사.
  * 흔들림 위상은 차지를 시작할 때 씨앗 난수로 정해 매번 다르게 흔들리되 재현 가능하다.
  */
 export class GameFlow {
@@ -187,8 +187,8 @@ export class GameFlow {
   launch(): boolean { return this.go('yard', 'run'); }
   /** 판 → 결과. */
   finishRun(): boolean { return this.go('run', 'result'); }
-  /** 결과 → 마당. */
-  closeResult(): boolean { return this.go('result', 'yard'); }
+  /** 결과 → 스킬트리(트리를 닫으면 마당). */
+  closeResult(): boolean { return this.go('result', 'tree'); }
   /** 마당 → 스킬트리. */
   openTree(): boolean { return this.go('yard', 'tree'); }
   /** 스킬트리 → 마당. */

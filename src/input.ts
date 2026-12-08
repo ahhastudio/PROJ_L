@@ -1,7 +1,7 @@
 // 입력 모음: 키보드·마우스·터치를 한 상태로 모은다. 게임 루프는 매 프레임 poll(dt)만 읽는다.
 //
 // 키보드·마우스: W/A/S/D 이동(카메라 기준), 마우스 좌우·좌우 방향키·Q/E 회전, 마우스 위아래 = 세로 조준(포인터 잠금 중), 왼쪽 버튼·스페이스 누르기 = 차지,
-//   떼기 = 발사, R·오른쪽 버튼 = 합동기, Tab = 스킬트리. 캔버스를 누르면 포인터 잠금을 요청하고(Esc로 해제),
+//   떼기 = 발사, R·오른쪽 버튼 = 합동기, Tab·T = 스킬트리. 캔버스를 누르면 포인터 잠금을 요청하고(Esc로 해제),
 //   잠금이 없을 때는 화면 좌우 가장자리에 둔 마우스 쪽으로 돈다.
 // 터치: 화면 왼쪽 절반 = 그 자리에 생기는 가상 스틱(이동), 오른쪽 절반 드래그 = 회전(세로 성분은 세로 조준), 오른쪽 아래 발사 버튼
 //   누르기 = 차지 / 떼기 = 발사(차지 중에도 다른 손가락으로 회전), 합동기·스킬 버튼. 포인터 잠금은 쓰지 않는다.
@@ -486,7 +486,7 @@ export class Input {
     this.setTouchMode(false);
     if (code === 'Space') { if (!e.repeat) this.latch.press('key'); return; }
     if (code === 'KeyR') { if (!e.repeat) this.union = true; return; }
-    if (code === 'Tab') { if (!e.repeat) this.openTree = true; return; }
+    if (code === 'Tab' || code === 'KeyT') { if (!e.repeat) this.openTree = true; return; }
     if (code in MOVE_KEYS || code in TURN_KEYS) this.keys.add(code);
   }
 

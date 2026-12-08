@@ -1,4 +1,4 @@
-// 게임 본체: 마당(걷기·조준·차지) → 판(기술 비행, 고정 간격 진행) → 결과 → 마당, 그리고 마당 ↔ 스킬트리.
+// 게임 본체: 마당(걷기·조준·차지) → 판(기술 비행, 고정 간격 진행) → 결과 → 스킬트리 → 마당, 그리고 마당 ↔ 스킬트리.
 // 규칙은 src/sim, 화면은 src/render, 입력은 Input, HUD는 Hud가 맡고 여기서는 그 둘 사이를 잇기만 한다.
 // 프레임 처리기 약속: input.poll(dt)는 렌더 프레임마다 한 번, 한 번짜리 입력(발사·취소·트리)은 고정 단계 루프 밖에서 처리,
 // 실제 dt는 프레임당 0.25초까지, 판은 1/simHz 고정 단계(× 배속)로 진행하고 단계 수에 상한을 둔다.
@@ -17,11 +17,11 @@ import { MonsterView } from './render/monster-view';
 import * as THREE from 'three';
 import { Stage, simToWorld } from './render/scene';
 import { World } from './render/world';
-import { loadProgress, saveProgress, type KV } from './save/save';
+import { loadProgress, resetProgress, saveProgress, type KV } from './save/save';
 import { GAME_DATA } from './sim/data';
 import { corridorMonsters, normBearing, toWorld } from './sim/field';
 import { timeScale } from './sim/pacing';
-import { applyRunResult, buyNode, tickCleanup } from './sim/progress';
+import { applyRunResult, buyNode, newProgress, tickCleanup } from './sim/progress';
 import { projectileHeight } from './sim/projectiles';
 import { Rng } from './sim/rng';
 import { RunSim } from './sim/run';
@@ -50,7 +50,7 @@ const QUIET_SCALE = 1.5;
 /** 판이 끝난 뒤 마지막 폭발을 보여 주고 결과를 띄우기까지(실제 초). */
 const LINGER_SECONDS = 1.0;
 const LANDMARK_PREFIX = 'landmark:';
-const HINT_DESKTOP = 'WASD 이동 · 마우스로 조준 · 누르고 있으면 차지, 떼면 발사 · Tab 스킬';
+const HINT_DESKTOP = 'WASD 이동 · 마우스로 조준 · 누르고 있으면 차지, 떼면 발사 · T 스킬';
 const HINT_TOUCH = '왼쪽 드래그 이동 · 오른쪽 드래그 조준 · 발사 버튼을 누르고 있으면 차지, 떼면 발사 · 스킬 버튼';
 
 /** 디버그·스크린샷 시나리오용 상태 요약. */
@@ -224,7 +224,7 @@ export class Game {
 
   private tick(dt: number): void {
     // 패널을 닫은 키·버튼의 처리기 안이 아니라 여기(다음 프레임)에서 입력을 되살린다
-    if (this.pendingResultClose) { this.pendingResultClose = false; this.returnToYard(); this.input.resume(); }
+    if (this.pendingResultClose) { this.pendingResultClose = false; this.leaveResult(); }
     if (this.pendingTreeClose) { this.pendingTreeClose = false; this.closeTree(); this.input.resume(); }
     const s = this.input.poll(dt);
     this.usingTouch = s.usingTouch;
@@ -448,21 +448,27 @@ export class Game {
     }, () => { this.pendingResultClose = true; });
   }
 
-  private returnToYard(): void {
+  /** 결과를 닫으면 스킬트리(입력은 멈춘 채, 트리를 닫으면 마당에서 되살린다). */
+  private leaveResult(): void {
     if (!this.flow.closeResult()) return;
     this.resultPanel.hide();
     this.run = null;
     this.beat.cancel();
     this.enterYardField();
-    // 결과 패널이 가리고 있던 사이에 마당 구도로 바로 돌아온다(수 km 떨어진 추적 자리에서 날아오지 않게)
+    // 트리 뒤에서 마당 구도로 바로 옮겨 둔다(트리를 닫았을 때 수 km 떨어진 추적 자리에서 날아오지 않게)
     this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
     this.rig.snap();
+    this.showTree();
   }
 
   // ---------- 스킬트리 ----------
 
   private openTree(): void {
-    if (!this.flow.openTree()) return;
+    if (this.flow.openTree()) this.showTree();
+  }
+
+  /** 트리 화면을 연다(모드는 이미 tree). 게임 입력은 닫힐 때까지 멈춘다. */
+  private showTree(): void {
     this.charge = this.zoom = 0;
     this.party.setCharge(0);
     this.input.suspend();
@@ -472,6 +478,7 @@ export class Game {
         parent: document.body, data: this.data, progress: this.progress,
         onBuy: () => { saveProgress(this.kv, this.progress); this.refreshParty(); },
         onClose: () => { this.pendingTreeClose = true; },
+        onReset: () => this.resetSave(),
       });
     }
     this.tree.open(this.progress);
@@ -484,6 +491,14 @@ export class Game {
     this.tree?.close();
     this.flow.closeTree();
     this.refreshParty();
+  }
+
+  /** 저장 초기화(트리의 확인 창을 거친 뒤): 저장을 지우고 새 진행으로. 같은 Progress 객체를 고쳐 쓴다(트리가 그것을 본다). */
+  private resetSave(): void {
+    resetProgress(this.kv);
+    const fresh = newProgress();
+    Object.assign(this.progress, fresh);
+    this.enterYardField();
   }
 
   /** 컷인 중의 누르기(마우스·터치·펜 무엇이든)를 건너뛰기로 기억한다. 이벤트를 막지 않으므로 Input은 그대로 받는다. */

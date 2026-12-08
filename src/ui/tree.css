@@ -85,6 +85,35 @@
 .tree-node.bought:not(.k-maxed) .body { fill: color-mix(in srgb, var(--b) 45%, #1d2130); }
 .tree-node.sel .halo { stroke: #fff; stroke-width: 3; animation: none; }
 
+/* 하단: 저장 초기화와 마당으로 */
+.tree-bottom {
+  flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 16px; background: var(--panel); border-top: 1px solid var(--line);
+}
+.tree-to-yard {
+  margin-left: auto; min-width: 180px; font-size: 16px; font-weight: 700;
+  background: #2f4a36; border-color: var(--ok);
+}
+.tree-to-yard:hover:not(:disabled) { background: #3a5c43; }
+.tree-to-yard::after { content: ' (Space)'; color: var(--dim); font-weight: 400; font-size: 13px; }
+@media (pointer: coarse) { .tree-to-yard::after { content: none; } }
+.tree-reset { font-size: 13px; color: var(--dim); background: transparent; border-color: var(--line); }
+.tree-reset:hover:not(:disabled) { color: var(--bad); background: #2a1f24; }
+.tree-confirm {
+  position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center;
+  background: rgba(6, 8, 12, 0.66);
+}
+.tree-confirm[hidden] { display: none; }
+.tree-confirm-card {
+  max-width: min(420px, 90vw); padding: 18px 22px; border-radius: 12px; background: var(--panel);
+  border: 1px solid var(--bad); text-align: center;
+}
+.tree-confirm-text { margin: 0 0 6px; font-size: 17px; font-weight: 700; }
+.tree-confirm-sub { margin: 0 0 14px; font-size: 14px; color: var(--dim); }
+.tree-confirm-row { display: flex; gap: 10px; justify-content: center; }
+.tree-confirm-yes { background: #5a2424; border-color: var(--bad); font-weight: 700; }
+.tree-confirm-yes:hover:not(:disabled) { background: #6e2c2c; }
+
 @keyframes tree-pulse { 0%, 100% { stroke-opacity: 0.25; } 50% { stroke-opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .k-affordable .halo { animation: none; stroke-opacity: 0.8; } }
 
@@ -95,4 +124,5 @@
   .tree-desc, .tree-rows, .tree-effects, .tree-reason { font-size: 13px; }
   .tree-panel-scroll { padding: 10px 12px 4px; }
   .tree-buy { margin: 6px 12px 10px; }
+  .tree-bottom { padding: 4px 12px; }
 }
