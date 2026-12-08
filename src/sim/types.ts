@@ -28,12 +28,18 @@ export interface Balance {
     };
   };
   fastForward: { normalWindow: number; targetSeconds: number; minScale: number; slowAfterSeconds: number; slowBoost: number };
-  /** warnSeconds: '습격!' 경고(실제 초, 그동안 몬스터는 서 있다), lingerSeconds: 결과가 난 뒤 결과 패널까지(실제 초) */
+  /**
+   * warnSeconds: '습격!' 경고(실제 초, 그동안 몬스터는 서 있다), lingerSeconds: 결과가 난 뒤 결과 패널까지(실제 초).
+   * 화면만: lookDownDeg 습격 카메라가 마당 구도에서 더 내려다보는 각(도), breachFlash·breachShake 들이닥칠 때 번쩍임·흔들림
+   */
   raid: { startMin: number; startMax: number; walkSpeed: number; spread: number;
           rewardMult: number; countBase: number; countPerRaid: number; hpFactors: number[];
-          warnSeconds: number; lingerSeconds: number };
-  /** 화면만: 엔딩에서 마왕성이 무너지는 시간, 엔딩 패널이 뜨기까지(실제 초) */
-  ending: { collapseSeconds: number; panelDelay: number };
+          warnSeconds: number; lingerSeconds: number; lookDownDeg: number; breachFlash: number; breachShake: number };
+  /**
+   * 화면만: 마왕성이 무너지는 시간, 엔딩 패널이 뜨기까지(실제 초), 무너지는 동안의 흔들림(1초당),
+   * 고정 시점 — 초점은 마왕성 앞 focusBack(m), 눈은 그 초점 기준 화면 좌표 eye [x, y, z](m), 시선은 마왕성 자리 높이 lookHeight(m)
+   */
+  ending: { collapseSeconds: number; panelDelay: number; shake: number; focusBack: number; eye: number[]; lookHeight: number };
   /** 화면 연출만(규칙과 무관): 진행 단계 문턱, 흔들림·번쩍임 배율, 층별 해금 단계와 세기. src/spectacle.ts가 읽는다. */
   spectacle: SpectacleTuning;
 }

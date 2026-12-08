@@ -22,9 +22,6 @@ const FOLLOW_UP = 4;
 const FOLLOW_LOOK_AHEAD = 18;
 const FOLLOW_LOOK_Y = 1;
 const FOLLOW_RATE = 9;
-const RAID_BACK = 10;
-const RAID_UP = 8;
-const RAID_LOOK_AHEAD = 28;
 const FOCUS_RATE = 12;              // 1/초, 마당·습격에서 초점(용사)을 따라가는 빠르기
 const BEARING_RATE = 18;
 const ZOOM_RATE = 14;
@@ -127,10 +124,14 @@ export class CameraRig {
     this.targetPitch = Number.isFinite(pitch) ? pitch : 0;
   }
 
-  /** 습격: 용사 뒤 높은 곳에서 조준 방향 마당 밖을 내려다본다. */
-  setRaid(wx: number, wy: number, bearing: number, zoom01 = 0): void {
+  /**
+   * 습격: 마당 숄더뷰와 같은 구도(용사 가슴이 화면 왼쪽 아래 자리, 하단 HUD 위)에서 lookDown(라디안)만큼 더 내려다본다.
+   * 마당 구도를 쓰므로 frameResult도 갱신된다.
+   */
+  setRaid(wx: number, wy: number, bearing: number, zoom01 = 0, lookDown = 0): void {
     this.setMode('raid');
     this.setTarget(wx, wy, bearing, zoom01);
+    this.targetPitch = Number.isFinite(lookDown) ? -lookDown : 0;
   }
 
   /** 기술 (wx, wy)의 뒤 10m, 위 4m에서 bearing 방향으로 부드럽게 따라간다. h: 기술 높이(m, 기본 발사 높이) — 높낮이 그대로 따라 오르내린다. */
@@ -229,7 +230,7 @@ export class CameraRig {
     const eye = this.v;
     const look = this.w;
     let fov = this.fovFor(0);
-    if (this.mode === 'yard') {
+    if (this.mode === 'yard' || this.mode === 'raid') {
       // 하늘을 겨누면 확대를 푼다(기술은 천장에서 끝나고, 좁은 화각으로 올려다보면 용사가 화면 아래로 빠진다)
       const z = this.zoom * pitchZoomCap(this.pitch, this.levelUp, SKY_ZOOM_FADE_DEG * DEG);
       fov = this.fovFor(z) * this.fovScale;
@@ -251,10 +252,6 @@ export class CameraRig {
       yardFrame(fin, this.frame, this.fe, this.fl, this.frameResult);
       eye.set(this.fe.x, this.fe.y, this.fe.z);
       look.set(this.fl.x, this.fl.y, this.fl.z);
-    } else if (this.mode === 'raid') {
-      simToWorld(tx - fx * RAID_BACK, ty - fy * RAID_BACK, eye, RAID_UP);
-      simToWorld(tx + fx * RAID_LOOK_AHEAD, ty + fy * RAID_LOOK_AHEAD, look, 0);
-      fov = this.fovFor(this.zoom);
     } else if (this.mode === 'follow') {
       const lift = this.followH - this.aimHeight;
       simToWorld(tx - fx * FOLLOW_BACK, ty - fy * FOLLOW_BACK, eye, Math.max(FOLLOW_UP * 0.5, FOLLOW_UP + lift));

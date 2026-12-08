@@ -82,6 +82,8 @@ export class MonsterView implements MonsterLookup {
   private selT = 0;
   private time = 0;
   private primed = false;
+  /** 판(습격) 몬스터만 보인다(들판 무리·이벤트 대상은 숨김) */
+  private onlyRun = false;
   private readonly spot: StandSpot = { wx: 0, wy: 0, h: 0 };
   private readonly m4 = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
@@ -145,6 +147,13 @@ export class MonsterView implements MonsterLookup {
       if (WARD_TYPES.has(m.type) && !m.alive) this.ward(m, true);
     }
     this.candidatesDirty = true;
+  }
+
+  /** 습격처럼 판 몬스터만 보이게(들판 무리·이벤트 대상을 숨긴다). 켜고 끄면 다음 update에서 다시 고른다. */
+  setOnlyRun(on: boolean): void {
+    if (on === this.onlyRun) return;
+    this.onlyRun = on;
+    this.selectDirty = true;
   }
 
   /** 이벤트의 monsterId(이번 판 목록 순번)를 key를 거쳐 배우가 서 있는 세계 자리로. */
@@ -336,6 +345,7 @@ export class MonsterView implements MonsterLookup {
       r.want = false;
       const m = this.current(r);
       if (!m || !m.alive || r.type === NO_ACTOR) continue;
+      if (this.onlyRun && !this.run.has(r.key)) continue;
       r.dist = Math.hypot(m.wx - fx, m.wy - fy);
       if (r.special) {
         if (r.dist <= SPECIAL_RANGE) { r.want = true; wanted.push(r); }

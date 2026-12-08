@@ -106,6 +106,16 @@ export function aimState(aimPitch: number, cam: LevelBand): AimState {
 }
 
 export type GameMode = 'yard' | 'run' | 'result' | 'tree' | 'raid' | 'ending';
+/** 마당 숄더뷰가 파티를 붙잡고 있어 가리는 것을 흐리게 할 때: 마당·습격, 그리고 판의 공격 박자. */
+export function yardViewHeld(mode: GameMode, beatHoldsYard: boolean): boolean {
+  return mode === 'yard' || mode === 'raid' || (mode === 'run' && beatHoldsYard);
+}
+
+/** 차지 조준 안내선을 보일 때: 마당·습격에서 차지 중. */
+export function aimGuideOn(mode: GameMode, charging: boolean): boolean {
+  return charging && (mode === 'yard' || mode === 'raid');
+}
+
 /** 결과 패널이 보여 주는 것: 판 결과 / 습격 결과. */
 export type ResultKind = 'run' | 'raid';
 

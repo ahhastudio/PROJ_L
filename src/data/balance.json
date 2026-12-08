@@ -48,7 +48,8 @@
   "raid": {
     "startMin": 120, "startMax": 200, "walkSpeed": 4, "spread": 0.35,
     "rewardMult": 5, "countBase": 12, "countPerRaid": 12, "hpFactors": [1.2, 2.0, 7.5, 30.0],
-    "warnSeconds": 2, "lingerSeconds": 1.2
+    "warnSeconds": 2, "lingerSeconds": 1.2,
+    "lookDownDeg": 9, "breachFlash": 0.6, "breachShake": 0.5
   },
-  "ending": { "collapseSeconds": 4, "panelDelay": 2.5 }
+  "ending": { "collapseSeconds": 4, "panelDelay": 2.5, "shake": 0.35, "focusBack": 420, "eye": [110, 28, 0], "lookHeight": 40 }
 }
