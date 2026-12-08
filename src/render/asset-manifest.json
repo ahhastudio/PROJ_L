@@ -1,1 +1,30 @@
-{}
+{
+  "skeleton": {
+    "url": "skeleton.glb",
+    "scale": 0.31,
+    "yaw": 0,
+    "color": "#ccb899",
+    "clips": {
+      "idle": "Skeleton_Idle",
+      "walk": "Skeleton_Running",
+      "charge": "Skeleton_Idle",
+      "sweep": "Skeleton_Running",
+      "attack": "Skeleton_Attack",
+      "death": "Skeleton_Death"
+    }
+  },
+  "spider": {
+    "url": "spider.glb",
+    "scale": 0.38,
+    "yaw": 0,
+    "color": "#414141",
+    "clips": {
+      "idle": "Spider_Idle",
+      "walk": "Spider_Walk",
+      "charge": "Spider_Idle",
+      "sweep": "Spider_Walk",
+      "attack": "Spider_Attack",
+      "death": "Spider_Death"
+    }
+  }
+}

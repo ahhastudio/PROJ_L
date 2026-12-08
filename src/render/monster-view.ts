@@ -11,10 +11,9 @@
 import * as THREE from 'three';
 import { cellMonsters, landmarkMonster, normBearing } from '../sim/field';
 import type { GameData, Monster, SimEvent } from '../sim/types';
-import { ANIM_SECONDS, createActor, type Actor } from './assets';
+import { ANIM_SECONDS, actorColor, createActor, type Actor } from './assets';
 import type { MonsterLookup, StandSpot } from './effects';
 import { cellLoadRange } from './field-cells';
-import { ACTOR_COLORS } from './primitive-rigs';
 import { simToWorld, type Stage } from './scene';
 import { toonMaterial } from './toon';
 import type { World } from './world';
@@ -369,7 +368,7 @@ export class MonsterView implements MonsterLookup {
       simToWorld(m.wx, m.wy, this.pos);
       this.m4.compose(this.pos, this.q, this.scl.set(s * 1.6, s * 2.4, s * 1.6));
       this.markers.setMatrixAt(n, this.m4);
-      this.markers.setColorAt(n, this.color.setHex(ACTOR_COLORS[r.type] ?? 0xcccccc));
+      this.markers.setColorAt(n, this.color.setHex(actorColor(r.type)));
       n++;
     };
     for (const r of this.markerRecs) put(r);

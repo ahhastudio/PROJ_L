@@ -11,7 +11,7 @@ import type { ClassId, Monster, Projectile, SimEvent, SpectacleTuning } from '..
 import { KillChain, MAX_TIER, destructionFx, newDestructionFx } from '../spectacle';
 import type { CameraRig } from './camera';
 import { Debris } from './debris';
-import { ACTOR_COLORS } from './primitive-rigs';
+import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
 import { MAKERS, basic, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
@@ -269,7 +269,7 @@ export class Effects {
         const y = this.spot.h + monsterMidY(m);
         const size = Math.min(m.radius, 4);
         const k = this.destructionScale();
-        const col = ACTOR_COLORS[m.type] ?? 0xcccccc;
+        const col = actorColor(m.type);
         if (this.popBudget > 0 && d.blob > 0) {
           this.popBudget--;
           // 터지기 직전의 흰 번쩍임과 발밑 충격파, 흙먼지(단계 1부터)

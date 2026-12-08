@@ -1,0 +1,45 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import manifest from '../../src/render/asset-manifest.json';
+import type { Anim, ManifestEntry } from '../../src/render/assets';
+import { BUILDERS } from '../../src/render/primitive-rigs';
+
+const ASSETS = join(import.meta.dirname, '..', '..', 'public', 'assets');
+const ANIMS: Anim[] = ['idle', 'charge', 'attack', 'hit', 'death', 'walk', 'sweep'];
+const entries = Object.entries(manifest as unknown as Record<string, ManifestEntry>);
+
+/** glb의 JSON 덩어리에서 애니메이션 이름들. */
+function clipNames(file: string): string[] {
+  const b = readFileSync(file);
+  const len = b.readUInt32LE(12);
+  const json = JSON.parse(b.subarray(20, 20 + len).toString('utf8')) as { animations?: { name: string }[] };
+  return (json.animations ?? []).map((a) => a.name);
+}
+
+describe('asset-manifest.json', () => {
+  it('모든 항목의 glb가 public/assets에 있고, 적은 클립이 그 안에 있다', () => {
+    expect(entries.length).toBeGreaterThan(0);
+    for (const [kind, e] of entries) {
+      const file = join(ASSETS, e.url);
+      expect(existsSync(file), `${kind}: ${e.url}`).toBe(true);
+      const names = clipNames(file);
+      for (const [anim, clip] of Object.entries(e.clips)) {
+        expect(ANIMS, `${kind}.${anim}`).toContain(anim);
+        expect(names, `${kind}.${anim}`).toContain(clip);
+      }
+      // 반복 동작과 공격·쓰러짐은 반드시 클립이 있다(맞음은 클립이 없으면 몸을 젖힌다)
+      for (const anim of ['idle', 'walk', 'charge', 'sweep', 'attack', 'death'] as const) expect(e.clips[anim], `${kind}.${anim}`).toBeTruthy();
+      expect(e.color).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(e.scale).toBeGreaterThan(0);
+    }
+  });
+
+  it('glb 종류마다 도형 배우가 있어(불러오기에 실패하면 대신 쓴다) 라이선스 표에 파일이 적혀 있다', () => {
+    const license = readFileSync(join(ASSETS, 'LICENSE.md'), 'utf8');
+    for (const [kind, e] of entries) {
+      expect(BUILDERS[kind], kind).toBeTypeOf('function');
+      expect(license).toContain(`\`${e.url}\``);
+    }
+  });
+});
