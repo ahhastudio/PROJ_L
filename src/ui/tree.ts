@@ -2,7 +2,7 @@
 // 순수 함수(layoutNodes, classifyNode, describeEffects, formatCost, clampView 등)와 DOM 없는 TreeModel은 단위 테스트 대상이고,
 // TreeScreen은 그 위에 SVG/DOM을 얹은 껍데기다.
 import './tree.css';
-import { buyNode, canBuy, nodeCost } from '../sim/progress';
+import { buyNode, canBuy, nodeCost, requirementsMet } from '../sim/progress';
 import type { Branch, GameData, NodeDef, Progress } from '../sim/types';
 import { formatNumber } from './format';
 
@@ -12,20 +12,52 @@ export const formatCost = formatNumber;
 // ---------- 배치 ----------
 
 const GAP_X = 124;
-const GAP_Y = 112;
+const GAP_Y = 150;          // 세로 이웃 사이에 이름·가격 글자 아래로도 선이 보일 만큼
 const NODE_R = 26;
 const UNLOCK_R = 36;
+const HALO = 7;             // 구매 가능 노드를 두르는 고리 두께
 const PAD = 44;
+const CHAR_W = 14;          // 이름 글자 하나의 폭(보수적 추정, 14px 굵은 한글)
+const PRICE_CHAR_W = 9;
+const MAX_NAME_CHARS = 8;   // 이보다 길면 줄여 쓴다(전체 이름은 상세 패널에)
 
 export interface NodePlace { x: number; y: number; r: number; }
 export interface Bounds { minX: number; minY: number; maxX: number; maxY: number; }
 export interface Layout { positions: Record<string, NodePlace>; edges: { from: string; to: string }[]; bounds: Bounds; }
 
-function isBigNode(def: NodeDef): boolean {
-  return def.effects.some((e) => e.stat.startsWith('unlock.')) || def.id === 'sword_root';
+/** 직업 해금 노드와 뿌리(선행이 없는 노드)는 크게. */
+export function isBigNode(def: NodeDef): boolean {
+  return def.requires.length === 0 || def.effects.some((e) => e.stat.startsWith('unlock.'));
 }
 
-/** pos 격자를 화면 좌표로(위가 y 음수). 직업 해금 노드는 크게. 경계에는 이름·가격 글자 자리를 포함한다. */
+/** 지도에 쓰는 이름: 길면 줄이고 …를 붙인다. */
+export function labelText(name: string): string {
+  const chars = [...name];
+  return chars.length > MAX_NAME_CHARS ? `${chars.slice(0, MAX_NAME_CHARS - 1).join('')}…` : name;
+}
+
+/** 노드 중심 기준 글자 기준선(SVG text의 y). */
+export function labelBaselines(r: number): { name: number; price: number } {
+  return { name: r + 22, price: r + 40 };
+}
+
+export interface LabelBox { x0: number; y0: number; x1: number; y1: number; }
+/** 노드 아래 이름·가격 글자 상자(세계 좌표, 보수적 폭). 가격은 최대 6글자(1.2e15)로 본다. */
+export function labelBoxes(def: NodeDef, place: NodePlace): { name: LabelBox; price: LabelBox } {
+  const base = labelBaselines(place.r);
+  const nameW = [...labelText(def.name)].length * CHAR_W;
+  const priceW = 6 * PRICE_CHAR_W;
+  const at = (w: number, baseline: number, up: number, down: number): LabelBox =>
+    ({ x0: place.x - w / 2, x1: place.x + w / 2, y0: place.y + baseline - up, y1: place.y + baseline + down });
+  return { name: at(nameW, base.name, 13, 4), price: at(priceW, base.price, 11, 3) };
+}
+
+/** 노드가 차지하는 원(고리 포함). */
+export function nodeCircle(place: NodePlace): { x: number; y: number; r: number } {
+  return { x: place.x, y: place.y, r: place.r + HALO };
+}
+
+/** pos 격자를 화면 좌표로(위가 y 음수). 경계에는 이름·가격 글자 자리를 포함한다. */
 export function layoutNodes(nodes: NodeDef[]): Layout {
   const positions: Record<string, NodePlace> = {};
   const edges: { from: string; to: string }[] = [];
@@ -38,7 +70,7 @@ export function layoutNodes(nodes: NodeDef[]): Layout {
     bounds.minX = Math.min(bounds.minX, x - r - PAD);
     bounds.maxX = Math.max(bounds.maxX, x + r + PAD);
     bounds.minY = Math.min(bounds.minY, y - r - PAD);
-    bounds.maxY = Math.max(bounds.maxY, y + r + PAD + 40);
+    bounds.maxY = Math.max(bounds.maxY, y + r + 48 + PAD);
     for (const from of n.requires) edges.push({ from, to: n.id });
   }
   return { positions, edges, bounds };
@@ -61,9 +93,8 @@ export function classifyNode(def: NodeDef, p: Progress, data: GameData): NodeSta
   const level = p.levels[def.id] ?? 0;
   const base = { level, maxLevel: def.maxLevel, bought: level >= 1 };
   if (level >= def.maxLevel) return { ...base, kind: 'maxed', cost: null, shortfall: 0, missing: [] };
-  const open = def.requires.length === 0 || def.requires.some((r) => (p.levels[r] ?? 0) >= 1);
   const cost = nodeCost(def, level);
-  if (!open) return { ...base, kind: 'locked', cost, shortfall: 0, missing: [...def.requires] };
+  if (!requirementsMet(p, def)) return { ...base, kind: 'locked', cost, shortfall: 0, missing: [...def.requires] };
   if (canBuy(p, def.id, data)) return { ...base, kind: 'affordable', cost, shortfall: 0, missing: [] };
   return { ...base, kind: 'too-expensive', cost, shortfall: cost - p.gold, missing: [] };
 }
@@ -236,6 +267,7 @@ export class TreeScreen {
   private readonly model: TreeModel;
   private readonly layout: Layout;
   private readonly onClose: () => void;
+  private readonly observer: ResizeObserver;
   private readonly root: HTMLDivElement;
   private readonly map: HTMLDivElement;
   private readonly world: SVGGElement;
@@ -265,6 +297,7 @@ export class TreeScreen {
     this.root.hidden = true;
     const top = el('header', 'tree-top');
     top.append(el('div', 'tree-title', '스킬 트리'));
+    top.append(this.buildZoomButtons());
     this.gold = el('div', 'tree-gold');
     top.append(this.gold);
     const close = el('button', 'tree-btn tree-close', '돌아가기');
@@ -278,18 +311,20 @@ export class TreeScreen {
     this.world = svg('g');
     s.append(this.world);
     this.map.append(s);
-    this.map.append(this.buildZoomButtons());
     this.panel = el('aside', 'tree-panel');
     this.buyBtn = el('button', 'tree-btn tree-buy', '구매');
     this.buyBtn.type = 'button';
-    this.buyBtn.addEventListener('click', () => { if (this.model.buySelected()) this.refresh(); });
+    this.buyBtn.addEventListener('click', () => {
+      try { this.model.buySelected(); } finally { this.refresh(); }
+    });
     body.append(this.map, this.panel);
     this.root.append(top, body);
     o.parent.append(this.root);
 
     this.buildGraph();
     this.bindMap();
-    new ResizeObserver(() => { if (this.opened) this.measure(); }).observe(this.map);
+    this.observer = new ResizeObserver(() => { if (this.opened) this.measure(); });
+    this.observer.observe(this.map);
   }
 
   get isOpen(): boolean { return this.opened; }
@@ -298,6 +333,7 @@ export class TreeScreen {
   open(progress?: Progress): void {
     if (progress) this.model.setProgress(progress);
     this.model.select(null);
+    this.resetPointers();
     this.root.hidden = false;
     this.opened = true;
     window.addEventListener('keydown', this.onKey);
@@ -311,8 +347,24 @@ export class TreeScreen {
   close(): void {
     if (!this.opened) return;
     this.opened = false;
+    this.resetPointers();
     this.root.hidden = true;
     window.removeEventListener('keydown', this.onKey);
+  }
+
+  /** 화면을 없앤다(리스너·관찰자 해제). 이후 쓰지 않는다. */
+  dispose(): void {
+    this.close();
+    this.observer.disconnect();
+    this.root.remove();
+  }
+
+  private resetPointers(): void {
+    this.pointers.clear();
+    this.downNode = null;
+    this.dragging = false;
+    this.pinchDist = 0;
+    this.map.classList.remove('dragging');
   }
 
   /** 골드·레벨이 밖에서 바뀌었을 때(또는 구매 직후) 화면을 다시 그린다. */
@@ -326,7 +378,7 @@ export class TreeScreen {
       const hidden = st.kind === 'locked';
       v.g.setAttribute('class', `tree-node ${BRANCH_CLASS[def.branch]} k-${st.kind}${st.bought ? ' bought' : ''}${this.model.selected === def.id ? ' sel' : ''}${isBigNode(def) ? ' big' : ''}`);
       v.lvl.textContent = hidden ? '?' : st.kind === 'maxed' ? 'MAX' : `${st.level}/${st.maxLevel}`;
-      v.name.textContent = hidden ? '???' : def.name;
+      v.name.textContent = hidden ? '???' : labelText(def.name);
       v.price.textContent = st.cost === null || hidden ? '' : formatCost(st.cost);
     }
     for (const e of this.edgeEls) {
@@ -360,11 +412,11 @@ export class TreeScreen {
       const g = svg('g');
       g.setAttribute('transform', `translate(${p.x} ${p.y})`);
       g.dataset['id'] = def.id;
-      const halo = svg('circle', 'halo'); halo.setAttribute('r', String(p.r + 7));
+      const halo = svg('circle', 'halo'); halo.setAttribute('r', String(nodeCircle(p).r));
       const body = svg('circle', 'body'); body.setAttribute('r', String(p.r));
       const lvl = svg('text', 'lvl'); lvl.setAttribute('dy', '0.35em');
-      const name = svg('text', 'name'); name.setAttribute('y', String(p.r + 17));
-      const price = svg('text', 'price'); price.setAttribute('y', String(p.r + 35));
+      const name = svg('text', 'name'); name.setAttribute('y', String(labelBaselines(p.r).name));
+      const price = svg('text', 'price'); price.setAttribute('y', String(labelBaselines(p.r).price));
       g.append(halo, body, lvl, name, price);
       nodes.append(g);
       this.nodes.set(def.id, { g, lvl, name, price });
@@ -448,7 +500,8 @@ export class TreeScreen {
     }, { passive: false });
 
     m.addEventListener('pointerdown', (e) => {
-      if ((e.target as Element).closest('.tree-zoom')) return;
+      if (e.button !== 0) return;
+      try { m.setPointerCapture(e.pointerId); } catch { /* 합성 이벤트 등: 캡처 없이 진행 */ }
       const p = this.local(e);
       this.pointers.set(e.pointerId, p);
       if (this.pointers.size === 1) {
@@ -478,7 +531,6 @@ export class TreeScreen {
       }
       if (!this.dragging && Math.hypot(p.x - this.downAt.x, p.y - this.downAt.y) > DRAG_THRESHOLD) {
         this.dragging = true;
-        m.setPointerCapture(e.pointerId);
         m.classList.add('dragging');
       }
       if (this.dragging) this.setView({ ...this.view, tx: this.view.tx + p.x - prev.x, ty: this.view.ty + p.y - prev.y });
@@ -498,6 +550,7 @@ export class TreeScreen {
     };
     m.addEventListener('pointerup', end);
     m.addEventListener('pointercancel', end);
+    m.addEventListener('lostpointercapture', end);
   }
 
   private pointerDistance(): number {

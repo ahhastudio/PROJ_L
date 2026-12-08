@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  TreeModel, classifyNode, clampView, describeEffects, formatCost, initialView, layoutNodes, zoomAt,
+  TreeModel, labelBoxes, labelText, nodeCircle, isBigNode, classifyNode, clampView, describeEffects, formatCost, initialView, layoutNodes, zoomAt,
   type View,
 } from '../../src/ui/tree';
 import { GAME_DATA } from '../../src/sim/data';
-import { newProgress } from '../../src/sim/progress';
+import { canBuy, newProgress, requirementsMet } from '../../src/sim/progress';
 import type { NodeDef } from '../../src/sim/types';
 
 const node = (id: string): NodeDef => {
@@ -202,5 +202,64 @@ describe('TreeModel', () => {
     const { model } = make();
     model.select('sword_heavy');
     expect(model.detail()!.reason).toBe('먼저 필요: ???');
+  });
+});
+
+describe('글자 배치', () => {
+  const layout = layoutNodes(GAME_DATA.nodes);
+  const overlap = (a: { x0: number; y0: number; x1: number; y1: number }, b: { x0: number; y0: number; x1: number; y1: number }) =>
+    a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  const boxHitsCircle = (b: { x0: number; y0: number; x1: number; y1: number }, c: { x: number; y: number; r: number }) => {
+    const nx = Math.max(b.x0, Math.min(c.x, b.x1)), ny = Math.max(b.y0, Math.min(c.y, b.y1));
+    return Math.hypot(nx - c.x, ny - c.y) < c.r;
+  };
+  const all = GAME_DATA.nodes.map((n) => ({ n, boxes: labelBoxes(n, layout.positions[n.id]) }));
+
+  it('긴 이름은 줄이고 짧은 이름은 그대로', () => {
+    expect(labelText('대충 휘두르기')).toBe('대충 휘두르기');
+    expect([...labelText('아주아주 길고 긴 이름이다')]).toHaveLength(8);
+    expect(labelText('아주아주 길고 긴 이름이다').endsWith('…')).toBe(true);
+  });
+  it('이름·가격 상자끼리 겹치지 않는다', () => {
+    const boxes = all.flatMap((a) => [a.boxes.name, a.boxes.price]);
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      expect(overlap(boxes[i], boxes[j]), `${i} vs ${j}`).toBe(false);
+    }
+  });
+  it('글자 상자가 어떤 노드 원(고리 포함)과도 겹치지 않는다', () => {
+    for (const a of all) for (const n of GAME_DATA.nodes) {
+      const c = nodeCircle(layout.positions[n.id]);
+      expect(boxHitsCircle(a.boxes.name, c), `${a.n.id} name vs ${n.id}`).toBe(false);
+      expect(boxHitsCircle(a.boxes.price, c), `${a.n.id} price vs ${n.id}`).toBe(false);
+    }
+  });
+  it('큰 노드는 데이터에서 정한다(해금·뿌리)', () => {
+    expect(isBigNode(node('sword_root'))).toBe(true);
+    expect(isBigNode(node('mage_unlock'))).toBe(true);
+    expect(isBigNode(node('sword_edge'))).toBe(false);
+  });
+});
+
+describe('선행 규칙은 sim과 같다', () => {
+  it('requirementsMet: 비었거나 하나라도 레벨 1', () => {
+    const p = newProgress();
+    expect(requirementsMet(p, node('sword_root'))).toBe(true);
+    expect(requirementsMet(p, node('common_aim'))).toBe(false);
+    p.levels['common_charge'] = 1;
+    expect(requirementsMet(p, node('common_aim'))).toBe(true);
+  });
+  it('여러 진행 상태에서 affordable은 canBuy와 일치하고, 부족분은 항상 양수', () => {
+    const golds = [0, 14, 15, 100, 5000, 1e9];
+    const sets: Record<string, number>[] = [
+      {}, { sword_root: 1 }, { sword_root: 10, sword_edge: 1 }, { common_charge: 1 }, { sword_root: 1, sword_edge: 10, sword_heavy: 3 },
+    ];
+    for (const levels of sets) for (const gold of golds) {
+      const p = newProgress(); p.gold = gold; Object.assign(p.levels, levels);
+      for (const def of GAME_DATA.nodes) {
+        const s = classifyNode(def, p, GAME_DATA);
+        expect(s.kind === 'affordable', `${def.id} gold ${gold}`).toBe(canBuy(p, def.id, GAME_DATA));
+        if (s.kind === 'too-expensive') expect(s.shortfall).toBeGreaterThan(0);
+      }
+    }
   });
 });
