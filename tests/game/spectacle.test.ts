@@ -1,40 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CutIn, HitStop, KillChain, chargeLayers, cutInSeconds, flightFx, newChargeLayers, shouldCutIn, spectacleLevel,
-  type SpectacleTuning,
+  CutIn, HitStop, KillChain, chargeLayers, cutInSeconds, destructionFx, flightFx, newChargeLayers, newDestructionFx, newFlightFx,
+  shouldCutIn, spectacleExtraSeconds, spectacleTier, type SpectacleTuning,
 } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
 
 const T: SpectacleTuning = GAME_DATA.balance.spectacle;
 
-describe('spectacleLevel (진행 → 연출 단계)', () => {
-  it('새 게임은 단계 0, 세기 0', () => {
-    expect(spectacleLevel({}, T)).toEqual({ tier: 0, intensity: 0 });
+describe('spectacleTier (진행 → 연출 단계)', () => {
+  it('새 게임은 단계 0', () => {
+    expect(spectacleTier({}, T)).toBe(0);
   });
 
   it('산 노드 레벨 합이 문턱을 넘을 때마다 한 단계씩, 마지막 문턱부터 4', () => {
     const lv = (n: number) => ({ a: n });
     for (let tier = 0; tier <= 4; tier++) {
-      expect(spectacleLevel(lv(T.tierLevels[tier]), T).tier).toBe(tier);
-      if (tier > 0) expect(spectacleLevel(lv(T.tierLevels[tier] - 1), T).tier).toBe(tier - 1);
+      expect(spectacleTier(lv(T.tierLevels[tier]), T)).toBe(tier);
+      if (tier > 0) expect(spectacleTier(lv(T.tierLevels[tier] - 1), T)).toBe(tier - 1);
     }
-    expect(spectacleLevel(lv(100000), T)).toEqual({ tier: 4, intensity: 1 });
-  });
-
-  it('세기는 레벨이 늘수록 줄지 않고 0..1, 단계 문턱에서 tier/4', () => {
-    let prev = -1;
-    for (let n = 0; n <= T.tierLevels[4] + 5; n++) {
-      const { intensity } = spectacleLevel({ x: n }, T);
-      expect(intensity).toBeGreaterThanOrEqual(prev);
-      expect(intensity).toBeLessThanOrEqual(1);
-      prev = intensity;
-    }
-    expect(spectacleLevel({ x: T.tierLevels[2] }, T).intensity).toBeCloseTo(0.5);
+    expect(spectacleTier(lv(100000), T)).toBe(4);
   });
 
   it('여러 노드의 레벨을 더한다(음수·NaN은 0으로)', () => {
     const half = Math.ceil(T.tierLevels[1] / 2);
-    expect(spectacleLevel({ a: half, b: half, c: -5, d: Number.NaN }, T).tier).toBe(1);
+    expect(spectacleTier({ a: half, b: half, c: -5, d: Number.NaN }, T)).toBe(1);
   });
 });
 
@@ -42,17 +31,25 @@ describe('chargeLayers (차지 연출 층의 세기)', () => {
   it('단계 0: 무기 빛만(차지에 비례), 나머지 층은 꺼짐', () => {
     const o = chargeLayers(0, 0.8, T, newChargeLayers());
     expect(o.glow).toBeGreaterThan(0);
-    expect(o.aura + o.dust + o.cracks + o.shake + o.focus + o.sky + o.lightning).toBe(0);
+    expect(o.edge + o.aura + o.dust + o.cracks + o.shake + o.focus + o.sky + o.lightning).toBe(0);
   });
 
   it('단계가 오를수록 층이 하나씩 켜지고(누적), 꼭대기에서 전부 켜진다', () => {
     const on = (tier: number) => {
       const o = chargeLayers(tier, 1, T, newChargeLayers());
-      return (['aura', 'dust', 'cracks', 'shake', 'focus', 'sky', 'lightning'] as const).filter((k) => o[k] > 0).length;
+      return (['edge', 'aura', 'dust', 'cracks', 'shake', 'focus', 'sky', 'lightning'] as const).filter((k) => o[k] > 0).length;
     };
     for (let t = 1; t <= 4; t++) expect(on(t)).toBeGreaterThanOrEqual(on(t - 1));
     expect(on(0)).toBe(0);
-    expect(on(4)).toBe(7);
+    expect(on(4)).toBe(8);
+  });
+
+  it('단계 1은 확대된 차지 화면에서도 보이는 화면 가장자리 빛(edge)이 차지만큼 찬다', () => {
+    const a = chargeLayers(1, 0.3, T, newChargeLayers()).edge;
+    const b = chargeLayers(1, 1, T, newChargeLayers()).edge;
+    expect(a).toBeGreaterThan(0);
+    expect(b).toBeGreaterThan(a);
+    expect(chargeLayers(0, 1, T, newChargeLayers()).edge).toBe(0);
   });
 
   it('차지가 0이면 모든 층이 0, 차지가 오르면 커진다', () => {
@@ -120,16 +117,30 @@ describe('CutIn (컷인 시간 흐름)', () => {
     expect(k.out).toBeGreaterThan(0);
   });
 
-  it('발사 입력으로 건너뛰면 짧게 빠져나가고 끝난다; 시작 직후의 누르기는 무시', () => {
+  it('발사 입력으로 건너뛰면 짧게 빠져나가고 끝난다', () => {
     const k = new CutIn(T.cutIn);
     k.start(0.8, 1);
-    k.skip();
-    expect(k.remaining).toBeCloseTo(0.8);
     k.update(T.cutIn.skipAfter + 0.01);
     k.skip();
     expect(k.remaining).toBeLessThanOrEqual(T.cutIn.snapSeconds + 1e-9);
     k.update(T.cutIn.snapSeconds + 0.001);
     expect(k.active).toBe(false);
+  });
+
+  it('시작 직후(skipAfter 안)의 누르기는 버리지 않고 모아 두었다가 skipAfter가 지나면 건너뛴다', () => {
+    const k = new CutIn(T.cutIn);
+    k.start(0.8, 1);
+    k.skip();
+    expect(k.remaining).toBeCloseTo(0.8);
+    k.update(T.cutIn.skipAfter + 0.001);
+    expect(k.remaining).toBeLessThanOrEqual(T.cutIn.snapSeconds + 1e-9);
+    k.update(T.cutIn.snapSeconds + 0.001);
+    expect(k.active).toBe(false);
+    // 다음 컷인은 깨끗하게 시작한다
+    k.start(0.8, 1);
+    k.update(T.cutIn.skipAfter + 0.01);
+    expect(k.active).toBe(true);
+    expect(k.remaining).toBeGreaterThan(0.5);
   });
 
   it('dt가 비정상이어도 깨지지 않는다', () => {
@@ -166,12 +177,27 @@ describe('HitStop (큰 처치의 잠깐 멈춤)', () => {
     let stopped = 0;
     const dt = 1 / 60, seconds = 5;
     for (let t = 0; t < seconds; t += dt) {
-      s.request(h.bossSeconds);
+      s.request(h.maxSingle);
       if (s.scale < 1) stopped += dt;
       s.update(dt);
     }
     expect(stopped).toBeLessThanOrEqual(h.budget + h.refillPerSecond * seconds + 2 * dt);
     expect(stopped).toBeGreaterThan(0);
+  });
+
+  it('한 판에서 멈춤이 더하는 실제 시간은 runBudget을 넘지 않고, resetRun으로 다시 찬다', () => {
+    const s = new HitStop(h);
+    let added = 0;
+    const dt = 1 / 60;
+    for (let t = 0; t < 60; t += dt) {
+      s.request(h.maxSingle);
+      added += dt - s.advance(dt) / 1;     // 늘인 시간만큼 sim이 덜 간 몫(= 더 든 실제 시간 × (1 - slow))
+    }
+    expect(added).toBeLessThanOrEqual(h.runBudget + 1e-6);
+    expect(added).toBeGreaterThan(h.runBudget * 0.5);
+    s.resetRun();
+    s.request(h.maxSingle);
+    expect(s.scale).toBeLessThan(1);
   });
 });
 
@@ -197,15 +223,59 @@ describe('KillChain (연속 처치의 세기)', () => {
 });
 
 describe('flightFx (비행 속도감)', () => {
-  it('단계 0에서도 조금, 단계와 속도가 오르면 강해지고 0..1', () => {
-    const o0 = flightFx(0, 40, T);
-    const o4 = flightFx(4, 40, T);
-    const fast = flightFx(4, 400, T);
-    expect(o4.lines).toBeGreaterThan(o0.lines);
-    expect(fast.lines).toBeGreaterThanOrEqual(o4.lines);
-    expect(fast.lines).toBeLessThanOrEqual(1);
-    expect(fast.fovWide).toBeGreaterThan(flightFx(0, 40, T).fovWide);
-    expect(flightFx(4, 40, { ...T, shake: 0 }).shake).toBe(0);
+  const f = T.flight;
+  it('단계 0은 아무것도 없다(속도선·화각·흔들림·차기 0)', () => {
+    for (const sp of [f.speedBase, f.speedHigh, f.speedHigh * 10]) {
+      const o = flightFx(0, sp, T, newFlightFx());
+      expect(o).toEqual({ lines: 0, fovWide: 0, fovKick: 0, shake: 0 });
+    }
+  });
+
+  it('기본 속도는 은은하게, 빨리 감기일수록 뚜렷하게 세지고(값이 다르다), speedHigh에서 상한', () => {
+    const base = flightFx(4, f.speedBase, T, newFlightFx());
+    const mid = flightFx(4, Math.sqrt(f.speedBase * f.speedHigh), T, newFlightFx());
+    const high = flightFx(4, f.speedHigh, T, newFlightFx());
+    const over = flightFx(4, f.speedHigh * 50, T, newFlightFx());
+    expect(base.lines).toBeGreaterThan(0);
+    expect(base.lines).toBeLessThan(0.6);
+    expect(mid.lines).toBeGreaterThan(base.lines + 0.1);
+    expect(high.lines).toBeGreaterThan(mid.lines + 0.1);
+    expect(high.lines).toBeCloseTo(1);
+    expect(over).toEqual(high);
+    expect(base.shake).toBeLessThan(high.shake);
+    expect(base.fovWide).toBeLessThan(high.fovWide);
+  });
+
+  it('단계가 오를수록 세고, shake 배율 0이면 흔들림 0', () => {
+    expect(flightFx(1, 100, T, newFlightFx()).lines).toBeLessThan(flightFx(3, 100, T, newFlightFx()).lines);
+    expect(flightFx(4, 400, { ...T, shake: 0 }, newFlightFx()).shake).toBe(0);
+  });
+});
+
+describe('destructionFx (파괴 연출의 단계별 크기)', () => {
+  it('단계 0은 기본 파편·숫자만: 번쩍임·고리·먼지·화면 번쩍임·흔들림·멈춤·휩쓸림·연속 처치 0, 크기 1', () => {
+    const o = destructionFx(0, T, newDestructionFx());
+    expect(o.scale).toBe(1);
+    for (const k of ['blob', 'ring', 'dust', 'flash', 'shake', 'hitStop', 'bossHitStop', 'carry', 'chain'] as const) expect(o[k], k).toBe(0);
+  });
+
+  it('단계가 오를수록 줄지 않고, 단계 1부터는 모두 켜진다', () => {
+    let prev = destructionFx(0, T, newDestructionFx());
+    for (let t = 1; t <= 4; t++) {
+      const o = destructionFx(t, T, newDestructionFx());
+      for (const k of ['scale', 'blob', 'ring', 'dust', 'flash', 'shake', 'hitStop', 'bossHitStop', 'carry', 'chain'] as const) {
+        expect(o[k], `${k}@${t}`).toBeGreaterThanOrEqual(prev[k]);
+        expect(o[k], `${k}@${t}`).toBeGreaterThan(0);
+      }
+      prev = o;
+    }
+  });
+});
+
+describe('spectacleExtraSeconds (연출이 한 판에 더할 수 있는 실제 시간)', () => {
+  it('컷인 최대 + 멈춤 예산, 1.3초 이하', () => {
+    expect(spectacleExtraSeconds(T)).toBeCloseTo(T.cutIn.maxSeconds + T.hitStop.runBudget);
+    expect(spectacleExtraSeconds(T)).toBeLessThanOrEqual(1.3);
   });
 });
 

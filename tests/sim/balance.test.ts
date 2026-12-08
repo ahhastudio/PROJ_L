@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
+import { spectacleExtraSeconds } from '../../src/spectacle';
 import { newProgress } from '../../src/sim/progress';
 import { RunSim } from '../../src/sim/run';
 import { corridorMonsters } from '../../src/sim/field';
@@ -94,7 +95,7 @@ describe.skip.each(SEEDS)('밸런스 봇 씨앗 %i', (seed) => {
     for (let i = 1; i < t.length; i++) expect(t[i].best, `${t[i].minute}분`).toBeGreaterThan(t[i - 1].best);
   }, 120_000);
 
-  it('어떤 판도 실제 시간 30초를 넘지 않는다', () => {
-    expect(play(seed).maxRunSeconds).toBeLessThanOrEqual(30);
+  it('어떤 판도 실제 시간 30초를 넘지 않는다(연출이 더할 수 있는 최악 — 컷인 최대 + 멈춤 예산 — 을 더해도)', () => {
+    expect(play(seed).maxRunSeconds + spectacleExtraSeconds(GAME_DATA.balance.spectacle)).toBeLessThanOrEqual(30);
   }, 120_000);
 });

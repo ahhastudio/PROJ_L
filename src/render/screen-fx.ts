@@ -12,6 +12,8 @@ export interface ScreenFxState {
   focus: number; speed: number; dark: number; flash: number; pulse: number;
   /** 화면 가장자리에서 가운데로 빨려 드는 직업 색 빛줄기(차지 먼지 층) */
   gather: number;
+  /** 단계 1: 화면 가장자리에서 안쪽으로 차오르는 직업 색 빛(차지만큼) */
+  edge: number;
   tint: THREE.Color; flashColor: THREE.Color;
   /** 컷인 조각 수(0이면 없음), 조각별 들어온 정도·색, 빠져나가기 */
   cutCount: number; cutAppear: number[]; cutColors: THREE.Color[]; cutOut: number;
@@ -27,7 +29,7 @@ void main() {
 const FRAG = /* glsl */ `
 varying vec2 vUv;
 uniform vec2 uRes;
-uniform float uTime, uFocus, uSpeed, uDark, uFlash, uPulse, uGather, uCutN, uCutOut;
+uniform float uTime, uFocus, uSpeed, uDark, uFlash, uPulse, uGather, uEdge, uDpr, uCutN, uCutOut;
 uniform vec3 uTint, uFlashColor, uGrade;
 uniform vec4 uCutAppear;
 uniform vec3 uCutCol[4];
@@ -53,6 +55,17 @@ void main() {
   if (uDark > 0.0) {
     acc = over(acc, uGrade, uDark * (0.12 + 0.72 * uv.y * uv.y) + uDark * 0.25 * smoothstep(0.6, 1.1, r));
     acc = addc(acc, uTint, uDark * 0.18 * smoothstep(0.75, 1.2, r));
+  }
+  // 가장자리 빛: 차지가 오를수록 안쪽으로 차오르고 밝아진다(가운데 조준 자리는 비운다), 살짝 일렁인다
+  if (uEdge > 0.0) {
+    // 네 변 모두에서(직사각형 거리) 안쪽으로 차오르는 테두리
+    vec2 q = abs(uv - 0.5) * 2.0;
+    float e = max(q.x, q.y);
+    float inner = mix(0.97, 0.72, uEdge);
+    float wob = 0.02 * sin(ang * 6.2831853 * 11.0 + uTime * 6.0) * uEdge;
+    float g = smoothstep(inner + wob, 1.0, e);
+    acc = addc(acc, uTint, g * (0.2 + 0.45 * uEdge));
+    acc = over(acc, uTint * 0.35, g * 0.25 * uEdge);
   }
   if (uPulse > 0.0) acc = addc(acc, uTint, uPulse * 0.4 * smoothstep(0.6, 1.15, r));
 
@@ -103,7 +116,7 @@ void main() {
     float total = n < 1.5 ? 0.42 : min(0.66, 0.16 * n + 0.1);
     float bandH = total / n;
     float slope = -0.14;
-    float ink = 7.0 / uRes.y;
+    float ink = 7.0 * uDpr / uRes.y;
     for (int i = 0; i < 4; i++) {
       if (float(i) >= n) break;
       float ap = appearOf(i);
@@ -121,7 +134,7 @@ void main() {
       vec3 col = uCutCol[i];
       float vfull = 0.5 + dy / bandH;
       // 망점(45° 격자, 들어온 쪽이 굵다)
-      vec2 g = mat2(0.7071, -0.7071, 0.7071, 0.7071) * px / 8.0;
+      vec2 g = mat2(0.7071, -0.7071, 0.7071, 0.7071) * px / (8.0 * uDpr);
       float dotR = 0.16 + 0.34 * clamp(1.0 - xs * 1.1, 0.0, 1.0);
       float dotm = step(length(fract(g) - 0.5), dotR);
       vec3 bg = mix(col * 1.1 + 0.12, col * 0.42, dotm);
@@ -134,7 +147,7 @@ void main() {
       vec4 face = texture2D(uCutTex, vec2(u, (float(i) + clamp(vfull, 0.0, 1.0)) / 4.0));
       vec3 c = mix(bg, toSRGB(face.rgb) * 1.08, step(0.5, face.a));
       // 안쪽 흰 테
-      c = mix(c, vec3(1.0), smoothstep(hh - 4.0 / uRes.y, hh - 1.0 / uRes.y, abs(dy)));
+      c = mix(c, vec3(1.0), smoothstep(hh - 4.0 * uDpr / uRes.y, hh - 1.0 * uDpr / uRes.y, abs(dy)));
       acc = over(acc, c, 1.0);
     }
   }
@@ -143,7 +156,7 @@ void main() {
 
 export class ScreenFx {
   readonly state: ScreenFxState = {
-    focus: 0, speed: 0, dark: 0, flash: 0, pulse: 0, gather: 0,
+    focus: 0, speed: 0, dark: 0, flash: 0, pulse: 0, gather: 0, edge: 0,
     tint: new THREE.Color(1, 1, 1), flashColor: new THREE.Color(1, 1, 1),
     cutCount: 0, cutAppear: [0, 0, 0, 0], cutOut: 0,
     cutColors: [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()],
@@ -158,7 +171,7 @@ export class ScreenFx {
       vertexShader: VERT, fragmentShader: FRAG,
       uniforms: {
         uRes: { value: new THREE.Vector2(1280, 720) }, uTime: { value: 0 },
-        uFocus: { value: 0 }, uGather: { value: 0 }, uSpeed: { value: 0 }, uDark: { value: 0 }, uFlash: { value: 0 }, uPulse: { value: 0 },
+        uFocus: { value: 0 }, uGather: { value: 0 }, uEdge: { value: 0 }, uDpr: { value: 1 }, uSpeed: { value: 0 }, uDark: { value: 0 }, uFlash: { value: 0 }, uPulse: { value: 0 },
         uTint: { value: new THREE.Vector3() }, uFlashColor: { value: new THREE.Vector3() },
         uGrade: { value: new THREE.Vector3(0.05, 0.02, 0.1) },
         uCutN: { value: 0 }, uCutOut: { value: 0 }, uCutAppear: { value: new THREE.Vector4() },
@@ -186,14 +199,15 @@ export class ScreenFx {
   apply(dt: number): void {
     const s = this.state;
     this.time += dt;
-    const on = s.gather > 0.001 || s.focus > 0.001 || s.speed > 0.001 || s.dark > 0.001 || s.flash > 0.001 || s.pulse > 0.001 || s.cutCount > 0;
+    const on = s.edge > 0.001 || s.gather > 0.001 || s.focus > 0.001 || s.speed > 0.001 || s.dark > 0.001 || s.flash > 0.001 || s.pulse > 0.001 || s.cutCount > 0;
     this.mesh.visible = on;
     if (!on) return;
     const u = this.mat.uniforms;
     this.renderer.getDrawingBufferSize(this.size);
     (u.uRes.value as THREE.Vector2).copy(this.size);
     u.uTime.value = this.time % 1000;
-    u.uFocus.value = s.focus; u.uGather.value = s.gather; u.uSpeed.value = s.speed; u.uDark.value = s.dark;
+    u.uFocus.value = s.focus; u.uGather.value = s.gather; u.uEdge.value = s.edge;
+    u.uDpr.value = this.renderer.getPixelRatio(); u.uSpeed.value = s.speed; u.uDark.value = s.dark;
     u.uFlash.value = Math.min(1, s.flash); u.uPulse.value = s.pulse;
     (u.uTint.value as THREE.Vector3).set(s.tint.r, s.tint.g, s.tint.b);
     (u.uFlashColor.value as THREE.Vector3).set(s.flashColor.r, s.flashColor.g, s.flashColor.b);

@@ -25,7 +25,7 @@ import { Rng } from './sim/rng';
 import { RunSim } from './sim/run';
 import { computeStats, unlockedClasses } from './sim/stats';
 import type { ClassId, Launch, PartyStats, Progress, SimEvent } from './sim/types';
-import { spectacleLevel } from './spectacle';
+import { spectacleTier } from './spectacle';
 import { Hud } from './ui/hud';
 import { ResultPanel } from './ui/result';
 import { TreeScreen } from './ui/tree';
@@ -98,6 +98,8 @@ export class Game {
   private freezeCountdown = -1;
   /** 이번 프레임에 이펙트·몬스터 움직임에 쓰는 dt(판에서는 컷인·멈춤으로 늘인 시간) */
   private fxDt = 0;
+  /** 컷인 중 화면 어디든 눌렀다(터치는 판 중 발사 버튼이 없어 발사 입력이 생기지 않는다). Input과 따로 센다. */
+  private cutTap = false;
   private readonly hud: Hud;
   private readonly input: Input;
   private readonly resultPanel: ResultPanel;
@@ -154,6 +156,7 @@ export class Game {
       sensitivity: () => zoomSensitivity(this.zoom, b.camera),
     });
     window.addEventListener('keydown', this.onTreeKey, true);
+    window.addEventListener('pointerdown', this.onCutTap, { capture: true, passive: true });
     this.enterYardField();
     this.showHint();
   }
@@ -268,7 +271,7 @@ export class Game {
 
   /** 연출 단계: 산 노드 레벨 합에서(디버그로 고정했으면 그 값). */
   private refreshTier(): void {
-    const tier = this.debugTier ?? spectacleLevel(this.progress.levels, this.data.balance.spectacle).tier;
+    const tier = this.debugTier ?? spectacleTier(this.progress.levels, this.data.balance.spectacle);
     this.spectacle.setTier(tier);
     this.effects.setSpectacle(this.data.balance.spectacle, tier, this.spectacle);
   }
@@ -304,7 +307,8 @@ export class Game {
     const r = this.run!;
     const sim = r.sim;
     // 컷인 건너뛰기(발사 입력의 누르기만 읽는다: 입력 상태는 그대로)
-    if (s.firePressed) this.spectacle.skip();
+    if (s.firePressed || this.cutTap) this.spectacle.skip();
+    this.cutTap = false;
     const wasCut = this.spectacle.cutting;
     // 컷인 동안 0, 큰 처치 멈춤 동안 느리게: sim 고정 단계와 이펙트가 이 시간으로 간다(실제 시간 기록은 그대로)
     const fx = this.spectacle.runDt(dt);
@@ -423,6 +427,11 @@ export class Game {
     this.flow.closeTree();
     this.refreshParty();
   }
+
+  /** 컷인 중의 누르기(마우스·터치·펜 무엇이든)를 건너뛰기로 기억한다. 이벤트를 막지 않으므로 Input은 그대로 받는다. */
+  private readonly onCutTap = (): void => {
+    if (this.flow.mode === 'run' && this.spectacle.cutting) this.cutTap = true;
+  };
 
   /** 트리가 열린 동안 Tab으로도 닫는다(입력 재개는 다음 프레임). */
   private readonly onTreeKey = (e: KeyboardEvent): void => {

@@ -29,13 +29,17 @@
     "shake": 1,
     "flash": 1,
     "colors": { "sword": "#ff3a2e", "archer": "#36d84a", "mage": "#a447ff", "priest": "#ffc531" },
-    "unlocks": { "aura": 1, "dust": 2, "cracks": 2, "shake": 3, "focus": 3, "sky": 4, "lightning": 4 },
+    "unlocks": { "edge": 1, "aura": 1, "dust": 2, "cracks": 2, "shake": 3, "focus": 3, "sky": 4, "lightning": 4 },
     "charge": { "glow": [0.55, 0.75, 0.9, 1, 1], "readySeconds": 0.45, "shakeMax": 0.12, "pushIn": 0.06, "lightningFrom": 0.95 },
     "cutIn": { "minTier": 2, "minCharge": 0.85, "baseSeconds": 0.45, "maxSeconds": 0.8, "sliverSeconds": 0.08, "slideSeconds": 0.09, "snapSeconds": 0.08, "skipAfter": 0.1, "stagger": 0.06 },
-    "hitStop": { "bigRadius": 0.95, "seconds": 0.04, "bossSeconds": 0.09, "maxSingle": 0.1, "budget": 0.15, "refillPerSecond": 0.08, "slow": 0.05 },
+    "hitStop": { "bigRadius": 0.95, "seconds": [0, 0.02, 0.03, 0.04, 0.05], "bossSeconds": [0, 0.04, 0.06, 0.08, 0.09], "maxSingle": 0.1, "budget": 0.15, "refillPerSecond": 0.08, "runBudget": 0.4, "slow": 0.05 },
     "chain": { "windowSeconds": 0.4, "full": 12 },
-    "flight": { "speedRef": 40, "lines": [0.15, 0.3, 0.55, 0.8, 1], "fovWide": [0, 3, 6, 9, 12], "fovKick": [4, 8, 12, 16, 20], "kickDecay": 2.5, "shake": 0.05 },
-    "destruction": { "scale": [1.15, 1.35, 1.7, 2.0, 2.3], "ring": [0.6, 0.8, 1, 1.25, 1.5], "flashSeconds": 0.12, "bigShake": 0.45, "groundShake": 0.3 }
+    "flight": { "speedBase": 40, "speedHigh": 400, "lines": [0, 0.3, 0.55, 0.8, 1], "fovWide": [0, 3, 6, 9, 12], "fovKick": [0, 6, 10, 14, 18], "kickDecay": 2.5, "shake": 0.06 },
+    "destruction": {
+      "scale": [1, 1.35, 1.7, 2.0, 2.3], "ring": [0, 0.8, 1, 1.25, 1.5], "blob": [0, 0.7, 0.85, 1, 1], "dust": [0, 2, 3, 4, 5],
+      "flash": [0, 0.12, 0.2, 0.28, 0.35], "shake": [0, 0.2, 0.3, 0.4, 0.45], "groundShake": [0.25, 0.25, 0.3, 0.3, 0.35],
+      "carry": [0, 0.37, 0.49, 0.61, 0.73], "chain": [0, 0.4, 0.6, 0.8, 1], "flashSeconds": 0.12
+    }
   },
   "raid": {
     "startMin": 120, "startMax": 200, "walkSpeed": 4, "spread": 0.35,
