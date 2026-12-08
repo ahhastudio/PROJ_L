@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
-import { corridorMonsters, monstersNear } from '../../src/sim/field';
+import { corridorMonsters, maxShotDistance, monstersNear } from '../../src/sim/field';
 import { burnUndead, createProjectile, stepProjectile } from '../../src/sim/projectiles';
 import { RunSim } from '../../src/sim/run';
 import { computeStats } from '../../src/sim/stats';
@@ -122,6 +122,24 @@ describe('RunSim', () => {
     const r = sim.result();
     expect(r.demonLordKilled).toBe(true);
     expect(Number.isFinite(r.gold)).toBe(true);
+  });
+
+  it('kills the demon lord from the south edge of the yard', () => {
+    const stats = withActive(['sword'], { sword: { power: 1e12, halfWidth: 2.5 } });
+    const launch = { ...FULL, oy: -b.yardRadius };
+    const { sim } = play(stats, road(1, 0, 0, -b.yardRadius), launch);
+    expect(sim.result().demonLordKilled).toBe(true);
+  });
+
+  it('a shot due south from the north edge flies to roadLength + yardRadius, distance capped at roadLength', () => {
+    const stats = withActive(['sword'], { sword: { power: 1e12, halfWidth: 2.5 } });
+    const launch = { ...FULL, oy: b.yardRadius, bearing: Math.PI };
+    const { sim, events } = play(stats, road(1, Math.PI, 0, b.yardRadius), launch);
+    const end = events.find((e) => e.type === 'projEnd');
+    expect(maxShotDistance(b)).toBe(b.roadLength + b.yardRadius);
+    expect(end && end.type === 'projEnd' && end.d).toBeGreaterThanOrEqual(maxShotDistance(b));
+    expect(end && end.type === 'projEnd' && end.d).toBeLessThan(maxShotDistance(b) + stats.flightSpeed / b.simHz + 1e-6);
+    expect(sim.result().distance).toBe(b.roadLength);
   });
 
   it('due south misses the demon lord and ends at the road length', () => {

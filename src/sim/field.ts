@@ -5,6 +5,11 @@ import type { Balance, GameData, LandmarkDef, Monster, Progress, SectorDef, Zone
 
 const TAU = 2 * Math.PI;
 
+/** 기술이 발사선을 따라 날아갈 수 있는 최대 거리. 마당 어디서 쏘든 정북 끝의 마왕에 닿도록 마당 반지름만큼 더한다. */
+export function maxShotDistance(b: Balance): number {
+  return b.roadLength + b.yardRadius;
+}
+
 /** 방위를 [0, 2π)로. */
 export function normBearing(b: number): number {
   const v = ((b % TAU) + TAU) % TAU;
@@ -136,14 +141,14 @@ export function landmarkMonster(def: LandmarkDef, data: GameData): Monster {
 }
 
 /**
- * 발사선 몬스터: (ox, oy)에서 bearing으로 뻗는 선의 좌우 corridorHalf 안 들판 몬스터, 결계 고리,
+ * 발사선 몬스터: (ox, oy)에서 bearing으로 maxShotDistance까지 뻗는 선의 좌우 corridorHalf 안 들판 몬스터, 결계 고리,
  * 그리고 선에 걸리는 마왕·이벤트 대상. d·x를 채우고 d 오름차순, id는 배열 순번.
  */
 export function corridorMonsters(
   seed: number, ox: number, oy: number, bearing: number, data: GameData, progress: Progress,
 ): Monster[] {
   const b = data.balance;
-  const L = b.roadLength;
+  const L = maxShotDistance(b);
   const cs = b.cellSize;
   const out: Monster[] = [];
   const place = (m: Monster): { d: number; x: number } => {

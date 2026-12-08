@@ -1,4 +1,5 @@
 import { chargeMult } from './aim';
+import { maxShotDistance } from './field';
 import { SAVE_CAP } from './stats';
 import type { Balance, ClassId, Launch, Monster, PartyStats, Projectile, SimEvent } from './types';
 
@@ -93,7 +94,7 @@ function stepFireball(
   }
   p.d = d1;
   p.x = 0;
-  if (d1 >= b.roadLength) endProjectile(p, out);
+  if (d1 >= maxShotDistance(b)) endProjectile(p, out);
 }
 
 /** 검기·화살·파이어볼을 dt초 전진시키며 닿는 몬스터에 힘을 쓴다. 몬스터와 기술을 직접 바꾼다. */
@@ -150,5 +151,5 @@ export function stepProjectile(
 
   p.d = d1;
   p.x = 0;
-  if (d1 >= b.roadLength) endProjectile(p, out);
+  if (d1 >= maxShotDistance(b)) endProjectile(p, out);
 }
