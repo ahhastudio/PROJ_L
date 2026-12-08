@@ -19,12 +19,12 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
 let nextId = 1;
 function mk(d: number, hp: number, over: Partial<Monster> = {}): Monster {
   return {
-    id: nextId++, key: `t${nextId}`, type: 't', d, x: 0, wx: 0, wy: 0, hp, maxHp: hp, gold: 3, radius: 0.5,
+    id: nextId++, key: `t${nextId}`, type: 't', d, x: 0, wx: 0, wy: 0, hp, maxHp: hp, gold: 3, radius: 0.5, height: 2,
     undead: false, blocksRoad: false, alive: true, burned: false, ...over,
   };
 }
 function flyFireball(ms: Monster[], stats: PartyStats, maxSteps = 20) {
-  const p = createProjectile(1, 'mage', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1 }, stats, b, 0);
+  const p = createProjectile(1, 'mage', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 }, stats, b, 0);
   const out: SimEvent[] = [];
   let steps = 0;
   while (p.alive && steps++ < maxSteps) stepProjectile(p, ms, stats, b, 1, 0, out);

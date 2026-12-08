@@ -8,7 +8,7 @@ const data = GAME_DATA;
 const b = data.balance;
 const r = b.raid;
 const DT = 1 / b.simHz;
-const FULL = (bearing: number) => ({ ox: 0, oy: 0, bearing, chargeRatio: 1 });
+const FULL = (bearing: number) => ({ ox: 0, oy: 0, bearing, chargeRatio: 1, pitch: 0 });
 const aimed = (sim: RaidSim) => FULL(sim.bearing);
 
 function mkStats(active: ClassId[], over: Partial<PartyStats> = {}): PartyStats {

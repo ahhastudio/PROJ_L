@@ -10,7 +10,7 @@ import type { ClassId, Launch, Monster, PartyStats, SimEvent } from '../../src/s
 
 const data = GAME_DATA;
 const b = data.balance;
-const FULL: Launch = { ox: 0, oy: 0, bearing: 0, chargeRatio: 1 };
+const FULL: Launch = { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 };
 const road = (seed: number, bearing = 0, ox = 0, oy = 0): Monster[] =>
   corridorMonsters(seed, ox, oy, bearing, data, newProgress());
 
@@ -30,7 +30,7 @@ const withActive = (active: ClassId[], over: Partial<PartyStats> = {}): PartySta
 let nextId = 1;
 function mk(d: number, hp: number, over: Partial<Monster> = {}): Monster {
   return {
-    id: nextId++, key: `t${nextId}`, type: 't', d, x: 0, wx: 0, wy: 0, hp, maxHp: hp, gold: 3, radius: 0.5,
+    id: nextId++, key: `t${nextId}`, type: 't', d, x: 0, wx: 0, wy: 0, hp, maxHp: hp, gold: 3, radius: 0.5, height: 2,
     undead: false, blocksRoad: false, alive: true, burned: false, ...over,
   };
 }
@@ -209,7 +209,7 @@ describe('RunSim monster window', () => {
   it.each([[7, 0], [8, 2.0], [9, 3.3], [10, 4.9]])('matches the windowless reference (seed %i, bearing %f)', (seed, bearing) => {
     expect(strong.active).toEqual(['sword', 'archer', 'mage', 'priest']);
     expect(strong.combo.fireArrow).toBeGreaterThan(0);
-    const launch: Launch = { ox: 4, oy: -6, bearing, chargeRatio: 1 };
+    const launch: Launch = { ox: 4, oy: -6, bearing, chargeRatio: 1, pitch: 0 };
     const want = referenceRun(strong, corridorMonsters(seed, 4, -6, bearing, data, newProgress()), launch);
     const sim = new RunSim(data, strong, corridorMonsters(seed, 4, -6, bearing, data, newProgress()), launch);
     const got: SimEvent[][] = [];

@@ -1,10 +1,10 @@
 {
   "zones": [
-    { "id": "yard", "name": "마당 앞", "from": 0, "to": 200, "density": 0.5, "types": ["goblin"] },
-    { "id": "meadow", "name": "초원", "from": 200, "to": 1500, "density": 0.8, "types": ["goblin", "wolf"] },
-    { "id": "forest", "name": "숲", "from": 1500, "to": 4000, "density": 1.0, "types": ["orc", "spider"] },
-    { "id": "waste", "name": "황무지", "from": 4000, "to": 7500, "density": 1.0, "types": ["skeleton", "golem"] },
-    { "id": "castle", "name": "마왕성", "from": 7500, "to": 10000, "density": 1.2, "types": ["demon"] }
+    { "id": "yard", "name": "마당 앞", "from": 0, "to": 200, "density": 1.0, "types": ["goblin"] },
+    { "id": "meadow", "name": "초원", "from": 200, "to": 1500, "density": 1.6, "types": ["goblin", "wolf"] },
+    { "id": "forest", "name": "숲", "from": 1500, "to": 4000, "density": 2.0, "types": ["orc", "spider"] },
+    { "id": "waste", "name": "황무지", "from": 4000, "to": 7500, "density": 2.0, "types": ["skeleton", "golem"] },
+    { "id": "castle", "name": "마왕성", "from": 7500, "to": 10000, "density": 2.4, "types": ["demon"] }
   ],
   "gatekeepers": [200, 1500, 4000, 7500],
   "barrierAt": 9900,

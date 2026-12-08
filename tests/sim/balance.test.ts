@@ -15,7 +15,7 @@ describe.skip('playRun', () => {
     for (const n of data.nodes) p.levels[n.id] = Math.round(n.maxLevel * 0.8);
     const stats = computeStats(p, data);
     expect(stats.active).toContain('priest');
-    const launch = { ox: 0, oy: 0, bearing: 0, chargeRatio: 1 };
+    const launch = { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 };
     const fast = playRun(data, stats, corridorMonsters(7, 0, 0, 0, data, p), launch, 0);
     const sim = new RunSim(data, stats, corridorMonsters(7, 0, 0, 0, data, p), launch);
     while (!sim.finished) sim.step(1 / data.balance.simHz);

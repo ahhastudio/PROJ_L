@@ -1,0 +1,28 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { Debris } from '../../src/render/debris';
+
+const spawn = { x: 0, y: 1, z: 0, vx: 1, vy: 3, vz: 0, size: 1, color: 0xff0000, life: 1 };
+
+describe('Debris (파편 풀)', () => {
+  it('살아 있는 조각은 상한을 넘지 않고(가장 오래된 것을 다시 쓴다), 수명이 다하면 모두 사라진다', () => {
+    const parent = new THREE.Group();
+    const d = new Debris(parent, 50);
+    for (let i = 0; i < 400; i++) d.emit(spawn);
+    expect(d.live).toBe(50);
+    d.update(0.5);
+    expect(d.live).toBe(50);
+    d.update(0.6);
+    expect(d.live).toBe(0);
+    const m = new THREE.Matrix4();
+    d.mesh.getMatrixAt(7, m);
+    expect(m.determinant()).toBe(0);
+  });
+
+  it('clear는 모든 조각을 거둔다', () => {
+    const d = new Debris(new THREE.Group(), 10);
+    d.emit(spawn);
+    d.clear();
+    expect(d.live).toBe(0);
+  });
+});

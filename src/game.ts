@@ -3,7 +3,9 @@
 // 프레임 처리기 약속: input.poll(dt)는 렌더 프레임마다 한 번, 한 번짜리 입력(발사·취소·트리)은 고정 단계 루프 밖에서 처리,
 // 실제 dt는 프레임당 0.25초까지, 판은 1/simHz 고정 단계(× 배속)로 진행하고 단계 수에 상한을 둔다.
 // 습격·집 정리 벌칙·엔딩·합동기는 이후 태스크(HUD의 습격·합동 칸은 숨겨 둔다).
-import { FixedStepper, GameFlow, MAX_FRAME_DT, chargeZoom, clampHero, startPose, walkStep, zoomSensitivity, type GameMode } from './game-flow';
+import {
+  FixedStepper, GameFlow, MAX_FRAME_DT, chargeZoom, clampHero, clampPitch, startPose, walkStep, zoomSensitivity, type GameMode,
+} from './game-flow';
 import { buildHudView } from './game-view';
 import { Input, type InputState } from './input';
 import { Party } from './render/actors';
@@ -17,6 +19,7 @@ import { GAME_DATA } from './sim/data';
 import { corridorMonsters, normBearing, toWorld } from './sim/field';
 import { timeScale } from './sim/pacing';
 import { applyRunResult, buyNode, tickCleanup } from './sim/progress';
+import { projectileHeight } from './sim/projectiles';
 import { Rng } from './sim/rng';
 import { RunSim } from './sim/run';
 import { computeStats, unlockedClasses } from './sim/stats';
@@ -48,13 +51,14 @@ const HINT_TOUCH = '왼쪽 드래그 이동 · 오른쪽 드래그 조준 · 발
 
 /** 디버그·스크린샷 시나리오용 상태 요약. */
 export interface DebugState {
-  mode: GameMode; x: number; y: number; aim: number; viewBearing: number;
+  mode: GameMode; x: number; y: number; aim: number; viewBearing: number; pitch: number;
   charging: boolean; charge: number; zoom: number;
   runs: number; gold: number; best: number; levels: Record<string, number>; unlocked: ClassId[];
   simTime: number | null; lead: number | null; kills: number | null; runGold: number | null;
   scale: number | null; finished: boolean | null;
   frames: number; steps: number; maxStepsInFrame: number; maxFrameDt: number;
   suspended: boolean; treeOpen: boolean; resultOpen: boolean; hint: boolean; quiet: boolean;
+  brokenProps: number;
 }
 
 interface RunState {
@@ -68,6 +72,8 @@ interface RunState {
   linger: number;
   leadWx: number;
   leadWy: number;
+  /** 맨 앞 기술의 높이(m) */
+  leadH: number;
   landmarks: string[];
 }
 
@@ -92,6 +98,10 @@ export class Game {
   private y: number;
   private aim: number;
   private viewBearing: number;
+  /** 세로 조준(라디안, 위 +): 카메라 높낮이이자 발사 높낮이(Launch.pitch). 판이 끝나도 유지한다. */
+  private pitch = 0;
+  /** 화면이 보는 높낮이(차지 흔들림 포함) */
+  private viewPitch = 0;
   private zoom = 0;
   private charge = 0;
   private run: RunState | null = null;
@@ -119,14 +129,14 @@ export class Game {
 
     this.stage = new Stage(canvas);
     this.world = new World(this.stage, this.data);
-    this.rig = new CameraRig(this.stage, b.camera);
+    this.rig = new CameraRig(this.stage, { ...b.camera, aimHeight: b.shot.launchHeight });
     this.party = new Party(this.stage, b);
     this.view = new MonsterView(this.stage, this.data, this.world);
     this.effects = new Effects(this.stage, this.rig, this.world, this.view);
     this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt] });
     this.resultPanel = new ResultPanel(uiRoot);
     this.input = new Input({
-      target: canvas, uiRoot, turnSpeed: b.camera.turnSpeed,
+      target: canvas, uiRoot, turnSpeed: b.camera.turnSpeed, pitchScale: b.camera.pitchScale,
       sensitivity: () => zoomSensitivity(this.zoom, b.camera),
     });
     window.addEventListener('keydown', this.onTreeKey, true);
@@ -192,6 +202,7 @@ export class Game {
     if (s.openTree && !this.flow.charging) { this.openTree(); return; }
     const b = this.data.balance;
     this.aim = normBearing(this.aim + s.turn);
+    this.pitch = clampPitch(this.pitch + s.pitch, b.camera);
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
     const wantsMove = s.moveX !== 0 || s.moveY !== 0;
     const moving = wantsMove && !this.flow.charging;
@@ -203,20 +214,22 @@ export class Game {
     const p = clampHero(this.x, this.y, b);
     this.x = p.wx;
     this.y = p.wy;
-    const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire, moving || s.turn !== 0);
-    if (shot) { this.startRun({ ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio }); return; }
+    const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire, moving || s.turn !== 0 || s.pitch !== 0, this.pitch);
+    if (shot) { this.startRun({ ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch }); return; }
     this.charge = this.flow.chargeRatio(tune);
     this.zoom = chargeZoom(this.charge);
     this.viewBearing = this.flow.viewBearing(this.aim, tune);
+    this.viewPitch = this.flow.viewPitch(this.pitch, tune);
     this.party.setCharge(this.charge);
     this.party.setPose(this.x, this.y, this.viewBearing, moving);
-    this.rig.setYard(this.x, this.y, this.viewBearing, this.zoom);
+    this.rig.setYard(this.x, this.y, this.viewBearing, this.zoom, this.viewPitch);
   }
 
   /** 새 들판(seed = 지난 판 수 + 1): 결계 고리·성역을 되돌리고, 잡은 이벤트 대상은 빼고 보여 준다. */
   private enterYardField(): void {
     const p = this.progress;
     this.world.clearWardBreaks();
+    this.world.restoreProps();
     this.world.setSanctuary(0, 0);
     this.world.setLandmarks(p.landmarksDone);
     this.view.setField(p.runs + 1, p.landmarksDone);
@@ -243,6 +256,7 @@ export class Game {
     const sim = new RunSim(this.data, this.stats, monsters, launch);
     this.view.setRun(monsters);
     this.effects.setSwordHalfWidth(this.stats.sword.halfWidth);
+    this.effects.setBreakWidths(this.stats.archer.halfWidth, this.stats.mage.halfWidth);
     this.stepper.reset();
     this.charge = this.zoom = 0;
     this.viewBearing = launch.bearing;
@@ -251,7 +265,7 @@ export class Game {
     this.input.setTouchButtons({ fire: false, tree: false });
     this.run = {
       sim, launch, stats: this.stats, realElapsed: 0, kills: 0, gold: 0, scale: 1, linger: 0,
-      leadWx: launch.ox, leadWy: launch.oy, landmarks: [],
+      leadWx: launch.ox, leadWy: launch.oy, leadH: this.data.balance.shot.launchHeight, landmarks: [],
     };
   }
 
@@ -304,11 +318,13 @@ export class Game {
     let lead = null;
     for (const p of r.sim.projectiles) if (p.alive && (!lead || p.d > lead.d)) lead = p;
     if (lead) {
-      const w = toWorld(Math.min(lead.d, r.sim.leadDistance()), lead.x, r.launch.ox, r.launch.oy, r.launch.bearing);
+      const d = Math.min(lead.d, r.sim.leadDistance());
+      const w = toWorld(d, lead.x, r.launch.ox, r.launch.oy, r.launch.bearing);
       r.leadWx = w.wx;
       r.leadWy = w.wy;
+      r.leadH = projectileHeight(lead, d);
     }
-    this.rig.follow(r.leadWx, r.leadWy, r.launch.bearing, dt);
+    this.rig.follow(r.leadWx, r.leadWy, r.launch.bearing, dt, r.leadH);
   }
 
   private endRun(): void {
@@ -331,7 +347,7 @@ export class Game {
     this.resultPanel.hide();
     this.run = null;
     this.enterYardField();
-    this.rig.setYard(this.x, this.y, this.aim, 0);
+    this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
   }
 
   // ---------- 스킬트리 ----------
@@ -399,7 +415,7 @@ export class Game {
   debugState(): DebugState {
     const r = this.run;
     return {
-      mode: this.flow.mode, x: this.x, y: this.y, aim: this.aim, viewBearing: this.viewBearing,
+      mode: this.flow.mode, x: this.x, y: this.y, aim: this.aim, viewBearing: this.viewBearing, pitch: this.pitch,
       charging: this.flow.charging, charge: this.charge, zoom: this.zoom,
       runs: this.progress.runs, gold: this.progress.gold, best: this.progress.bestDistance,
       levels: { ...this.progress.levels }, unlocked: [...this.unlocked],
@@ -407,7 +423,7 @@ export class Game {
       runGold: r ? r.gold : null, scale: r ? r.scale : null, finished: r ? r.sim.finished : null,
       frames: this.frames, steps: this.stepsTotal, maxStepsInFrame: this.maxStepsInFrame, maxFrameDt: this.maxFrameDt,
       suspended: this.input.isSuspended, treeOpen: this.tree?.isOpen ?? false, resultOpen: this.resultPanel.isOpen,
-      hint: this.hint !== null, quiet: this.effects.quiet,
+      hint: this.hint !== null, quiet: this.effects.quiet, brokenProps: this.world.brokenProps,
     };
   }
 
@@ -421,11 +437,17 @@ export class Game {
     this.aim = this.viewBearing = normBearing(b);
   }
 
-  /** 마당에서 지금 자리에서 bearing·ratio로 바로 발사(흔들림 없음). */
-  debugFire(bearing: number, ratio: number): boolean {
+  /** 세로 조준(라디안, 위 +; balance camera 한계로 자른다). */
+  debugPitch(p: number): void {
+    this.pitch = clampPitch(p, this.data.balance.camera);
+  }
+
+  /** 마당에서 지금 자리에서 bearing·ratio·pitch로 바로 발사(흔들림 없음). */
+  debugFire(bearing: number, ratio: number, pitch = 0): boolean {
     if (this.flow.mode !== 'yard') return false;
     this.aim = normBearing(bearing);
-    this.startRun({ ox: this.x, oy: this.y, bearing: this.aim, chargeRatio: Math.min(1, Math.max(0, ratio)) });
+    this.pitch = clampPitch(pitch, this.data.balance.camera);
+    this.startRun({ ox: this.x, oy: this.y, bearing: this.aim, chargeRatio: Math.min(1, Math.max(0, ratio)), pitch: this.pitch });
     return true;
   }
 
