@@ -9,6 +9,7 @@ export interface Balance {
   cellSize: number; corridorHalf: number; swayAngleScale: number;
   packMin: number; packMax: number; packSpread: number; safeRadius: number;
   yardRadius: number; houseRadius: number;
+  camera: { fovYard: number; fovZoomed: number };   // 세로 화각(도): 마당 기본 / 차지 최대 확대
   fastForward: { normalWindow: number; targetSeconds: number; slowAfterSeconds: number; slowBoost: number };
   raid: { startMin: number; startMax: number; walkSpeed: number; spread: number;
           rewardMult: number; countBase: number; countPerRaid: number; hpFactors: number[] };

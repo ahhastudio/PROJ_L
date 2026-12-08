@@ -6,7 +6,7 @@ import { addOutline, toonMaterial } from './toon';
 
 // ── 형상 조립 도우미 ──────────────────────────────────────────────
 
-interface Place { x?: number; y?: number; z?: number; sx?: number; sy?: number; sz?: number; rx?: number; ry?: number; rz?: number; }
+export interface Place { x?: number; y?: number; z?: number; sx?: number; sy?: number; sz?: number; rx?: number; ry?: number; rz?: number; }
 
 const tmpColor = new THREE.Color();
 const tmpMatrix = new THREE.Matrix4();
@@ -14,7 +14,7 @@ const tmpQuat = new THREE.Quaternion();
 const tmpEuler = new THREE.Euler();
 
 /** 형상 하나를 옮기고 꼭짓점 색을 입혀 합치기 좋은 형태(비색인, uv 없음)로 만든다. */
-function part(geo: THREE.BufferGeometry, color: number, p: Place = {}): THREE.BufferGeometry {
+export function part(geo: THREE.BufferGeometry, color: number, p: Place = {}): THREE.BufferGeometry {
   const g = geo.index ? geo.toNonIndexed() : geo;
   g.deleteAttribute('uv');
   tmpEuler.set(p.rx ?? 0, p.ry ?? 0, p.rz ?? 0);
@@ -37,7 +37,7 @@ function part(geo: THREE.BufferGeometry, color: number, p: Place = {}): THREE.Bu
   return g;
 }
 
-function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+export function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const g = mergeGeometries(parts, false);
   if (!g) throw new Error('형상 합치기 실패');
   g.computeBoundingSphere();
@@ -45,7 +45,7 @@ function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 }
 
 /** 밑변 width, 높이 height인 삼각 단면을 z로 depth만큼 민 지붕 형상(가운데 정렬, 바닥 y=0). */
-function prism(width: number, height: number, depth: number): THREE.BufferGeometry {
+export function prism(width: number, height: number, depth: number): THREE.BufferGeometry {
   const s = new THREE.Shape();
   s.moveTo(-width / 2, 0);
   s.lineTo(width / 2, 0);
@@ -56,23 +56,24 @@ function prism(width: number, height: number, depth: number): THREE.BufferGeomet
   return g;
 }
 
-const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
-const cyl = (rt: number, rb: number, h: number, seg = 6) => new THREE.CylinderGeometry(rt, rb, h, seg);
-const cone = (r: number, h: number, seg = 6) => new THREE.ConeGeometry(r, h, seg);
-const ico = (r: number) => new THREE.IcosahedronGeometry(r, 0);
+export const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
+export const cyl = (rt: number, rb: number, h: number, seg = 6) => new THREE.CylinderGeometry(rt, rb, h, seg);
+export const cone = (r: number, h: number, seg = 6) => new THREE.ConeGeometry(r, h, seg);
+export const ico = (r: number) => new THREE.IcosahedronGeometry(r, 0);
 
 // ── 공통 색 ───────────────────────────────────────────────────────
 
-const WOOD = 0x8a5a36;
-const WOOD_LIGHT = 0xe9d3a6;
-const LEAF = 0x5fb84a;
+export const WOOD = 0x8a5a36;
+export const WOOD_LIGHT = 0xe9d3a6;
+export const LEAF = 0x5fb84a;
 const STONE = 0x8d8a93;
 
 // ── 반복 소품(InstancedMesh 용, 꼭짓점 색) ─────────────────────────
 
 export type PropKind =
   | 'grass' | 'flowers' | 'bush' | 'roundTree' | 'pine' | 'cottage'
-  | 'rock' | 'tomb' | 'deadTree' | 'spire' | 'lava' | 'hill' | 'mesa' | 'peak' | 'pebble';
+  | 'rock' | 'tomb' | 'deadTree' | 'spire' | 'lava' | 'pebble'
+  | 'autumnTree' | 'snowPine' | 'reeds' | 'mushroom' | 'pool' | 'iceShard' | 'snowdrift';
 
 export interface PropModel {
   geometry: THREE.BufferGeometry;
@@ -188,23 +189,69 @@ function pebble(): THREE.BufferGeometry {
   ]);
 }
 
-function hill(): THREE.BufferGeometry {
+function autumnTree(): THREE.BufferGeometry {
   return merge([
-    part(new THREE.IcosahedronGeometry(1, 1), 0xffffff, { y: -0.15, sy: 0.45 }),
+    part(cyl(0.2, 0.3, 2.3), 0x6e4630, { y: 1.15 }),
+    part(ico(1.55), 0xe8742a, { y: 3.0, sy: 0.9 }),
+    part(ico(1.05), 0xf2b23a, { x: 0.8, y: 3.5, z: 0.5 }),
+    part(ico(0.9), 0xc8422a, { x: -0.7, y: 3.3, z: -0.4 }),
   ]);
 }
 
-function mesa(): THREE.BufferGeometry {
+function snowPine(): THREE.BufferGeometry {
+  const dark = 0x2d5e4c, snow = 0xf4f8ff;
   return merge([
-    part(cyl(0.8, 1, 0.55, 7), 0xffffff, { y: 0.27 }),
-    part(cyl(0.55, 0.75, 0.3, 7), 0xffffff, { x: 0.4, y: 0.6 }),
+    part(cyl(0.22, 0.3, 1.6), 0x5e4434, { y: 0.8 }),
+    part(cone(2.0, 3.0, 7), dark, { y: 2.6 }),
+    part(cone(1.75, 1.0, 7), snow, { y: 3.65 }),
+    part(cone(1.6, 2.6, 7), 0x336b56, { y: 3.9 }),
+    part(cone(1.35, 0.9, 7), snow, { y: 4.85 }),
+    part(cone(1.1, 2.2, 7), dark, { y: 5.1 }),
+    part(cone(0.75, 1.0, 7), snow, { y: 5.85 }),
   ]);
 }
 
-function peak(): THREE.BufferGeometry {
+function reeds(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 6; i++) {
+    const a = i * 2.1, r = 0.15 + (i % 3) * 0.12, h = 1.0 + (i % 2) * 0.5;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    parts.push(part(cyl(0.025, 0.035, h, 4), 0x7a8a3a, { x, y: h / 2, z, rz: (i - 2.5) * 0.06 }));
+    if (i % 2 === 0) parts.push(part(cyl(0.06, 0.06, 0.28, 5), 0x6a4426, { x, y: h + 0.05, z }));
+  }
+  return merge(parts);
+}
+
+function mushroom(): THREE.BufferGeometry {
   return merge([
-    part(cone(1, 1.6, 5), 0xffffff, { y: 0.8 }),
-    part(cone(0.6, 1.1, 5), 0xffffff, { x: 0.8, y: 0.55, ry: 0.5 }),
+    part(cyl(0.09, 0.12, 0.4, 6), 0xf1e4cc, { y: 0.2 }),
+    part(new THREE.SphereGeometry(0.32, 7, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0xc23b3b, { y: 0.36, sy: 0.7 }),
+    part(cyl(0.06, 0.08, 0.25, 6), 0xf1e4cc, { x: 0.35, y: 0.12, z: 0.1 }),
+    part(new THREE.SphereGeometry(0.18, 7, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0xd9a24a, { x: 0.35, y: 0.23, z: 0.1, sy: 0.7 }),
+  ]);
+}
+
+function pool(): THREE.BufferGeometry {
+  return merge([
+    part(cyl(2.4, 2.4, 0.04, 9), 0x3f5a4a, { y: 0.03 }),
+    part(cyl(1.7, 1.7, 0.05, 9), 0x2f4a48, { x: 0.3, y: 0.045, z: -0.2 }),
+    part(cyl(0.35, 0.35, 0.06, 6), 0x6f9a4a, { x: -1.2, y: 0.06, z: 0.6 }),
+  ]);
+}
+
+function iceShard(): THREE.BufferGeometry {
+  const c = 0xbfe6ff;
+  return merge([
+    part(cone(0.45, 2.2, 4), c, { y: 1.1, rz: 0.12 }),
+    part(cone(0.3, 1.4, 4), 0xdff4ff, { x: 0.5, y: 0.7, z: 0.2, rz: -0.35 }),
+    part(cone(0.25, 1.0, 4), 0xa6d8f5, { x: -0.4, y: 0.5, z: -0.2, rz: 0.4 }),
+  ]);
+}
+
+function snowdrift(): THREE.BufferGeometry {
+  return merge([
+    part(new THREE.IcosahedronGeometry(1, 1), 0xf4f8ff, { y: -0.15, sy: 0.4, sx: 1.4 }),
+    part(new THREE.IcosahedronGeometry(0.6, 1), 0xe6eef8, { x: 0.9, y: -0.05, z: 0.3, sy: 0.4 }),
   ]);
 }
 
@@ -221,17 +268,21 @@ export function propModels(): Record<PropKind, PropModel> {
     deadTree: { geometry: deadTree(), outline: 0.05, glow: false },
     spire: { geometry: spire(), outline: 0.08, glow: false },
     lava: { geometry: lava(), outline: 0, glow: true },
-    hill: { geometry: hill(), outline: 0, glow: false },
-    mesa: { geometry: mesa(), outline: 0, glow: false },
-    peak: { geometry: peak(), outline: 0, glow: false },
     pebble: { geometry: pebble(), outline: 0, glow: false },
+    autumnTree: { geometry: autumnTree(), outline: 0.07, glow: false },
+    snowPine: { geometry: snowPine(), outline: 0.07, glow: false },
+    reeds: { geometry: reeds(), outline: 0, glow: false },
+    mushroom: { geometry: mushroom(), outline: 0.03, glow: false },
+    pool: { geometry: pool(), outline: 0, glow: false },
+    iceShard: { geometry: iceShard(), outline: 0.04, glow: false },
+    snowdrift: { geometry: snowdrift(), outline: 0, glow: false },
   };
 }
 
 // ── 한 번만 놓이는 모델(그룹, 재질별 메시) ─────────────────────────
 
 /** 색 하나짜리 툰 메시 + 외곽선. */
-function solid(geo: THREE.BufferGeometry, color: number, p: Place = {}, outline = 0.06, emissive?: number): THREE.Mesh {
+export function solid(geo: THREE.BufferGeometry, color: number, p: Place = {}, outline = 0.06, emissive?: number): THREE.Mesh {
   const mesh = new THREE.Mesh(geo, toonMaterial(color, emissive === undefined ? {} : { emissive }));
   mesh.position.set(p.x ?? 0, p.y ?? 0, p.z ?? 0);
   mesh.rotation.set(p.rx ?? 0, p.ry ?? 0, p.rz ?? 0);
@@ -241,7 +292,7 @@ function solid(geo: THREE.BufferGeometry, color: number, p: Place = {}, outline 
 }
 
 /** 빛과 상관없이 밝은 메시(창문 불빛, 용암). */
-function glowing(geo: THREE.BufferGeometry, color: number, p: Place = {}): THREE.Mesh {
+export function glowing(geo: THREE.BufferGeometry, color: number, p: Place = {}): THREE.Mesh {
   const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color }));
   mesh.position.set(p.x ?? 0, p.y ?? 0, p.z ?? 0);
   mesh.rotation.set(p.rx ?? 0, p.ry ?? 0, p.rz ?? 0);
@@ -277,25 +328,6 @@ export function house(): THREE.Group {
   return g;
 }
 
-/** (x1,z1)→(x2,z2) 사이 울타리. 기둥 2m 간격, 가로대 2개. */
-export function fence(x1: number, z1: number, x2: number, z2: number): THREE.Mesh {
-  const len = Math.hypot(x2 - x1, z2 - z1);
-  const n = Math.max(1, Math.round(len / 2));
-  const parts: THREE.BufferGeometry[] = [];
-  for (let i = 0; i <= n; i++) {
-    const t = (i / n) * len - len / 2;
-    parts.push(part(box(0.18, 1.2, 0.18), WOOD_LIGHT, { x: t, y: 0.6 }));
-    parts.push(part(cone(0.14, 0.2, 4), WOOD_LIGHT, { x: t, y: 1.3, ry: Math.PI / 4 }));
-  }
-  parts.push(part(box(len, 0.12, 0.08), 0xd8bf8e, { y: 0.85 }));
-  parts.push(part(box(len, 0.12, 0.08), 0xd8bf8e, { y: 0.45 }));
-  const mesh = new THREE.Mesh(merge(parts), toonMaterial(0xffffff, { vertexColors: true }));
-  mesh.position.set((x1 + x2) / 2, 0, (z1 + z2) / 2);
-  mesh.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
-  addOutline(mesh, 0.035);
-  return mesh;
-}
-
 /** 텃밭: 흙두둑 세 줄과 새싹, 호박, 양배추. 원점은 가운데. */
 export function garden(): THREE.Mesh {
   const parts: THREE.BufferGeometry[] = [];
@@ -319,21 +351,6 @@ export function garden(): THREE.Mesh {
   const mesh = new THREE.Mesh(merge(parts), toonMaterial(0xffffff, { vertexColors: true }));
   addOutline(mesh, 0.03);
   return mesh;
-}
-
-/** 구간 경계의 관문(문지기 자리). 길을 가로지르는 돌기둥과 들보, 깃발. 원점은 길 가운데. */
-export function gate(halfSpan: number, banner: number): THREE.Group {
-  const g = new THREE.Group();
-  for (const s of [-1, 1]) {
-    g.add(solid(box(2.2, 1.0, 2.2), 0x6f6a72, { x: s * halfSpan, y: 0.5 }, 0.07));
-    g.add(solid(box(1.6, 9, 1.6), 0x9a949c, { x: s * halfSpan, y: 5 }, 0.07));
-    g.add(solid(box(2.0, 0.8, 2.0), 0x6f6a72, { x: s * halfSpan, y: 9.8 }, 0.07));
-    g.add(solid(box(0.12, 4.0, 1.8), banner, { x: s * (halfSpan - 0.9), y: 6.2 }, 0.04));
-    g.add(glowing(new THREE.OctahedronGeometry(0.45, 0), 0xffb347, { x: s * halfSpan, y: 10.8 }));
-  }
-  g.add(solid(box(halfSpan * 2 + 3.4, 1.2, 1.8), 0x7d7781, { y: 10.4 }, 0.08));
-  g.add(solid(box(halfSpan * 2 + 1.0, 0.6, 1.2), 0x5f5a63, { y: 9.5 }, 0.06));
-  return g;
 }
 
 /** 마왕성. 원점은 성벽 앞면 가운데 바닥. 성은 -z(먼 쪽)로 뻗는다. */
@@ -375,21 +392,4 @@ export function castle(): THREE.Group {
     g.add(solid(cone(6, 22, 6), roofC, { x, y: 81, z: -24 }, 0.3));
   }
   return g;
-}
-
-/** 지평선 위 마왕성 실루엣(평면). 높이 1 기준, 바닥 가운데가 원점. */
-export function castleSilhouetteShape(): THREE.ShapeGeometry {
-  const s = new THREE.Shape();
-  const pts: [number, number][] = [
-    [-1.2, 0], [-1.2, 0.42], [-1.08, 0.62], [-0.96, 0.42], [-0.96, 0.3], [-0.55, 0.3],
-    [-0.55, 0.5], [-0.47, 0.64], [-0.39, 0.5], [-0.39, 0.3], [-0.22, 0.3], [-0.22, 0.62],
-    [-0.12, 0.78], [-0.12, 0.62], [-0.06, 0.62], [-0.06, 0.78], [0, 1.0], [0.06, 0.78],
-    [0.06, 0.62], [0.12, 0.62], [0.12, 0.78], [0.22, 0.62], [0.22, 0.3], [0.39, 0.3],
-    [0.39, 0.5], [0.47, 0.64], [0.55, 0.5], [0.55, 0.3], [0.96, 0.3], [0.96, 0.42],
-    [1.08, 0.62], [1.2, 0.42], [1.2, 0],
-  ];
-  s.moveTo(pts[0][0], pts[0][1]);
-  for (let i = 1; i < pts.length; i++) s.lineTo(pts[i][0], pts[i][1]);
-  s.closePath();
-  return new THREE.ShapeGeometry(s);
 }
