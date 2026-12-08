@@ -58,12 +58,16 @@ function outlineMaterial(thickness: number): THREE.MeshBasicMaterial {
   return mat;
 }
 
-/** 꼭짓점을 합쳐 부드러운 법선을 만든 외곽선용 형상(모서리가 벌어지지 않게). */
+/** 꼭짓점을 합쳐 부드러운 법선을 만든 외곽선용 형상(모서리가 벌어지지 않게). 뼈대 메시면 뼈 가중치도 옮긴다. */
 function outlineGeometry(source: THREE.BufferGeometry): THREE.BufferGeometry {
   let geo = outlineGeometries.get(source);
   if (geo) return geo;
   const bare = new THREE.BufferGeometry();
   bare.setAttribute('position', source.getAttribute('position'));
+  for (const name of ['skinIndex', 'skinWeight']) {
+    const a = source.getAttribute(name);
+    if (a) bare.setAttribute(name, a);
+  }
   if (source.index) bare.setIndex(source.index);
   geo = mergeVertices(bare, 1e-3);
   geo.computeVertexNormals();
@@ -71,12 +75,20 @@ function outlineGeometry(source: THREE.BufferGeometry): THREE.BufferGeometry {
   return geo;
 }
 
-/** mesh의 자식으로 외곽선 메시를 붙인다. InstancedMesh면 인스턴스 행렬과 개수를 공유한다. */
+/**
+ * mesh의 자식으로 외곽선 메시를 붙인다. InstancedMesh면 인스턴스 행렬과 개수를 공유하고,
+ * SkinnedMesh면 같은 뼈대에 묶여 함께 움직인다(SkeletonUtils.clone이 복제본의 뼈대로 다시 묶는다).
+ */
 export function addOutline(mesh: THREE.Mesh, thickness = 0.06): void {
   const geo = outlineGeometry(mesh.geometry);
   const mat = outlineMaterial(thickness);
   let outline: THREE.Mesh;
-  if (mesh instanceof THREE.InstancedMesh) {
+  if (mesh instanceof THREE.SkinnedMesh) {
+    const skinned = new THREE.SkinnedMesh(geo, mat);
+    skinned.bind(mesh.skeleton, mesh.bindMatrix);
+    skinned.frustumCulled = mesh.frustumCulled;
+    outline = skinned;
+  } else if (mesh instanceof THREE.InstancedMesh) {
     const inst = new THREE.InstancedMesh(geo, mat, mesh.instanceMatrix.count);
     inst.instanceMatrix = mesh.instanceMatrix;
     inst.frustumCulled = false;

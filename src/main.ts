@@ -370,7 +370,7 @@ async function start(): Promise<void> {
   let last = performance.now();
   let frames = 0;
   const frame = (now: number) => {
-    const dt = Math.min(0.25, (now - last) / 1000);   // 느린 소프트웨어 렌더링에서도 거의 실시간으로
+    const dt = Math.min(0.25, Math.max(0, (now - last) / 1000));   // 느린 소프트웨어 렌더링에서도 거의 실시간으로(첫 프레임 시각이 last보다 이를 수 있어 0 아래는 자른다)
     last = now;
     step(dt);
     stage.render();
