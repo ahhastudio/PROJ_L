@@ -8,7 +8,7 @@ import { GAME_DATA } from '../sim/data';
 import { toWorld } from '../sim/field';
 import { projectileHeight } from '../sim/projectiles';
 import type { ClassId, Monster, Projectile, SimEvent, SpectacleTuning } from '../sim/types';
-import { KillChain, MAX_TIER, destructionFx, newDestructionFx } from '../spectacle';
+import { KillChain, MAX_TIER, destructionFx, launchBlend, newDestructionFx } from '../spectacle';
 import type { CameraRig } from './camera';
 import { Debris } from './debris';
 import { actorColor } from './assets';
@@ -21,7 +21,7 @@ import type { World } from './world';
 
 const MAX_PARTICLES = 480;
 /** 기술 모양이 무기 끝에서 나가 보이게 sim 자리와의 차이를 줄여 가는 거리(m, 화면만). */
-const LAUNCH_BLEND = 8;
+
 
 /** 무기 끝의 sim 자리(wx, wy)와 높이(m). */
 export interface TipSpot { wx: number; wy: number; h: number; }
@@ -97,7 +97,11 @@ export class Effects {
   private launchOrigin: ((cls: ClassId, out: TipSpot) => boolean) | null = null;
   private readonly tipSpot: TipSpot = { wx: 0, wy: 0, h: 0 };
   /** projId → 무기 끝에서 나온 차이(m)와 그때의 d */
-  private readonly launchOffsets = new Map<number, { dx: number; dy: number; dh: number; d0: number }>();
+  private readonly launchOffsets = new Map<number, { dx: number; dy: number; dh: number; d0: number; t0: number }>();
+  /** sim 발사 이벤트로 나온 기술(아직 화면에 안 보인 것): 처음 보일 때 무기 끝에서 시작한다 */
+  private readonly launched = new Set<number>();
+  /** 이펙트 시계(초, update의 dt 합) */
+  private clock = 0;
   /** projId → 발사 좌표계. sync()에서 채운다(이벤트를 처리할 때 기술이 목록에 없어도 자리를 찾는다). */
   private readonly frames = new Map<number, Frame>();
   /** 마지막으로 본 기술의 방위(처치 파편이 그쪽으로 더 튄다). */
@@ -211,15 +215,16 @@ export class Effects {
   /** 연속 처치 세기 0..1(화면 가장자리 맥동용). */
   get chainLevel(): number { return this.chain.level; }
 
-  /** 지금 기술이 화면에서 나는 빠르기(m/s, 배속 포함). */
   /**
-   * 기술이 나갈 때 그 직업 무기 끝 자리를 알려 주는 함수(Party.weaponTip). 있으면 기술 모양이 무기 끝에서 나와
-   * 처음 LAUNCH_BLEND m 동안 sim 자리(발사 지점)로 모인다. 화면만: 맞음·부수기는 sim 자리 그대로.
+   * 기술이 나갈 때 그 직업 무기 끝 자리를 알려 주는 함수(Party.weaponTip). 있으면 sim 발사 이벤트로 나온 기술은
+   * 처음 보이는 프레임에 무기 끝에서 나와(빨리 감기로 이미 멀리 가 있어도) 그 뒤 LAUNCH_BLEND m와 LAUNCH_SECONDS초 중
+   * 긴 쪽에 걸쳐 sim 자리로 모인다. 화면만: 맞음·부수기는 sim 자리 그대로.
    */
   setLaunchOrigin(fn: ((cls: ClassId, out: TipSpot) => boolean) | null): void {
     this.launchOrigin = fn;
   }
 
+  /** 지금 기술이 화면에서 나는 빠르기(m/s, 배속 포함). */
   setFlightSpeed(speed: number): void {
     this.flightSpeed = Number.isFinite(speed) ? Math.max(0, speed) : 0;
   }
@@ -236,6 +241,7 @@ export class Effects {
   }
 
   onEvent(e: SimEvent, projectiles: Projectile[]): void {
+    if (e.type === 'launch') { if (this.launched.size > 64) this.launched.clear(); this.launched.add(e.projId); return; }
     switch (e.type) {
       case 'hit': {
         const showNumber = !this.quiet && this.numberBudget > 0;
@@ -382,10 +388,11 @@ export class Effects {
         if (p.cls === 'sword') v.group.scale.set(this.swordHalfWidth, 1, 1 + this.swordHalfWidth * 0.15);
         this.ensureStreak(v);
         this.launchOffsets.delete(p.id);
-        if (this.launchOrigin && p.d < LAUNCH_BLEND && this.launchOrigin(p.cls, this.tipSpot)) {
+        const fresh = this.launched.delete(p.id);
+        if (this.launchOrigin && fresh && this.launchOrigin(p.cls, this.tipSpot)) {
           const w0 = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
           const y0 = v.height + projectileHeight(p, p.d) - p.h0;
-          this.launchOffsets.set(p.id, { dx: this.tipSpot.wx - w0.wx, dy: this.tipSpot.wy - w0.wy, dh: this.tipSpot.h - y0, d0: p.d });
+          this.launchOffsets.set(p.id, { dx: this.tipSpot.wx - w0.wx, dy: this.tipSpot.wy - w0.wy, dh: this.tipSpot.h - y0, d0: p.d, t0: this.clock });
         }
       }
       // 속도감: 빠르고 단계가 높을수록 길게 늘어나는 꼬리(검기는 몸이 넓어 이미 x로 커져 있다)
@@ -401,7 +408,7 @@ export class Effects {
       let ox = 0, oy = 0, oh = 0;
       const off = this.launchOffsets.get(p.id);
       if (off) {
-        const u = Math.min(1, Math.max(0, (p.d - off.d0) / LAUNCH_BLEND));
+        const u = launchBlend(p.d - off.d0, this.clock - off.t0);
         const k = 1 - u * u * (3 - 2 * u);
         if (k <= 0) this.launchOffsets.delete(p.id);
         ox = off.dx * k; oy = off.dy * k; oh = off.dh * k;
@@ -446,6 +453,7 @@ export class Effects {
   }
 
   update(dt: number): void {
+    this.clock += Number.isFinite(dt) && dt > 0 ? dt : 0;
     this.numberBudget = NUMBER_BUDGET;
     this.shardBudget = SHARD_BUDGET;
     this.propDebrisBudget = PROP_DEBRIS_BUDGET;

@@ -9,6 +9,7 @@ import {
 import { buildHudView } from './game-view';
 import { Input, type InputState } from './input';
 import { Party } from './render/actors';
+import { AimGuide } from './render/aim-guide-view';
 import { CameraRig } from './render/camera';
 import { Effects } from './render/effects';
 import { SpectacleView } from './render/spectacle-view';
@@ -26,7 +27,6 @@ import { Rng } from './sim/rng';
 import { RunSim } from './sim/run';
 import { computeStats, unlockedClasses } from './sim/stats';
 import type { ClassId, Launch, PartyStats, Progress, SimEvent } from './sim/types';
-import { frameAnchor } from './yard-frame';
 import { LaunchBeat, beatSeconds, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { Hud } from './ui/hud';
 import { ResultPanel } from './ui/result';
@@ -61,6 +61,12 @@ export interface DebugState {
   simTime: number | null; lead: number | null; kills: number | null; runGold: number | null;
   scale: number | null; finished: boolean | null;
   frames: number; steps: number; maxStepsInFrame: number; maxFrameDt: number;
+  /** 지금까지 판에서 쓴 가장 큰 배속(프레임당 단계 수 한도 확인용) */
+  maxRunScale: number;
+  /** 마당 구도가 실제로 쓴 용사 가슴의 화면 자리(NDC) */
+  heroAnchor: [number, number];
+  /** 무기 끝(weaponTip) 소켓을 찾은 용사(발사에 참여하는 직업) */
+  weaponTips: ClassId[];
   suspended: boolean; treeOpen: boolean; resultOpen: boolean; hint: boolean; quiet: boolean;
   brokenProps: number;
   /** 연출 단계(0..4), 컷인 중인가와 그 진행 */
@@ -87,6 +93,8 @@ interface RunState {
   landmarks: string[];
 }
 
+const NO_POINTS: readonly { x: number; y: number; h: number }[] = [];
+
 export class Game {
   readonly progress: Progress;
   private readonly data = GAME_DATA;
@@ -106,7 +114,6 @@ export class Game {
   private freezeAtBeat: { phase: BeatPhase; after: number } | null = null;
   /** 디버그: 프레임 dt를 이 값(초)으로 고정한다(느린 스크린샷 환경에서 박자를 프레임 단위로 재현) */
   private debugDt: number | null = null;
-  private readonly anchor = { x: 0, y: 0 };
   /** 발사 박자: 컷인 → 공격 박자(마당 카메라가 파티의 공격 동작을 붙잡는다) → 추적 카메라 */
   private readonly beat = new LaunchBeat();
   /** 이번 프레임에 이펙트·몬스터 움직임에 쓰는 dt(판에서는 컷인·멈춤으로 늘인 시간) */
@@ -118,6 +125,8 @@ export class Game {
   private readonly resultPanel: ResultPanel;
   private tree: TreeScreen | null = null;
   private readonly flow: GameFlow;
+  private readonly guide: AimGuide;
+  private readonly chestPts: { x: number; y: number; h: number }[] = [];
   private readonly stepper: FixedStepper;
   private stats: PartyStats;
   private unlocked: ClassId[];
@@ -141,6 +150,7 @@ export class Game {
   private frames = 0;
   private stepsTotal = 0;
   private maxStepsInFrame = 0;
+  private maxRunScale = 1;
   private maxFrameDt = 0;
 
   constructor(canvas: HTMLCanvasElement, private readonly uiRoot: HTMLElement, private readonly kv: KV, private readonly opts: GameOptions) {
@@ -162,6 +172,7 @@ export class Game {
     this.view = new MonsterView(this.stage, this.data, this.world);
     this.effects = new Effects(this.stage, this.rig, this.world, this.view);
     this.spectacle = new SpectacleView(this.stage, this.rig, this.party, b.spectacle);
+    this.guide = new AimGuide(this.stage, b.shot);
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
     this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt] });
     this.resultPanel = new ResultPanel(uiRoot);
@@ -232,7 +243,11 @@ export class Game {
     }, this.data));
     this.party.update(dt);
     this.rig.update(dt);
+    // 마당 가림: 마당·공격 박자 동안은 파티 전원을, 그 밖에는 초점을 가리지 않게
+    const holding = mode === 'yard' || (mode === 'run' && this.beat.holdsYard);
+    this.world.setYardTargets(holding ? this.party.chestPoints(this.data.balance.camera.frame.chestHeight, this.chestPts) : NO_POINTS);
     this.world.update(this.rig.focusX, this.rig.focusY);
+    this.updateGuide(dt);
     this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt);
     this.effects.update(this.fxDt);
   }
@@ -262,10 +277,19 @@ export class Game {
     this.viewBearing = this.flow.viewBearing(this.aim, tune);
     this.party.setCharge(this.charge);
     this.party.setPose(this.x, this.y, this.viewBearing, moving);
-    const anchor = frameAnchor(this.stage.camera.aspect, b.camera.frame, this.anchor);
-    this.spectacle.setHeroAnchor(anchor.x, anchor.y);
+    // 화면 효과가 비워 둘 파티 자리: 카메라가 지난 프레임에 실제로 쓴 구도(확대·마당 둘레에 따라 옮겨 간다)
+    this.spectacle.setHeroAnchor(this.rig.frameResult.anchorX, this.rig.frameResult.anchorY);
     this.rig.setYard(this.x, this.y, this.viewBearing, this.zoom, this.pitch);
     this.spectacle.yard(dt, this.charge, this.flow.charging);
+  }
+
+  /** 차지 중 조준 안내선: 지금 놓으면 나갈 탄도(흔들림이 든 방위, 수평 보정 높낮이)를 선두 직업 색으로. */
+  private updateGuide(dt: number): void {
+    const b = this.data.balance;
+    const on = this.flow.mode === 'yard' && this.flow.charging;
+    const lead = this.party.members.find((m) => m.visible && !m.cleaning);
+    const color = b.spectacle.colors[lead?.cls ?? 'sword'];
+    this.guide.update(on, this.x, this.y, this.viewBearing, firedPitch(this.pitch, b.camera), this.zoom, this.charge, color, dt);
   }
 
   /** 새 들판(seed = 지난 판 수 + 1): 결계 고리·성역을 되돌리고, 잡은 이벤트 대상은 빼고 보여 준다. */
@@ -349,6 +373,7 @@ export class Game {
     const n = this.stepper.advance(fx, r.scale);
     this.stepsTotal += n;
     this.maxStepsInFrame = Math.max(this.maxStepsInFrame, n);
+    this.maxRunScale = Math.max(this.maxRunScale, r.scale);
     const step = this.stepper.step;
     // 이벤트는 만들어진 그 단계에서 곧바로 화면에 넘긴다(다음 판의 같은 번호 몬스터에 늦게 닿지 않게)
     for (let i = 0; i < n && !sim.finished; i++) {
@@ -510,7 +535,9 @@ export class Game {
       levels: { ...this.progress.levels }, unlocked: [...this.unlocked],
       simTime: r ? r.sim.time : null, lead: r ? r.sim.leadDistance() : null, kills: r ? r.kills : null,
       runGold: r ? r.gold : null, scale: r ? r.scale : null, finished: r ? r.sim.finished : null,
-      frames: this.frames, steps: this.stepsTotal, maxStepsInFrame: this.maxStepsInFrame, maxFrameDt: this.maxFrameDt,
+      frames: this.frames, steps: this.stepsTotal, maxStepsInFrame: this.maxStepsInFrame, maxFrameDt: this.maxFrameDt, maxRunScale: this.maxRunScale,
+      heroAnchor: [this.rig.frameResult.anchorX, this.rig.frameResult.anchorY],
+      weaponTips: this.party.members.filter((m) => this.party.weaponTip(m.cls, { wx: 0, wy: 0, h: 0 })).map((m) => m.cls),
       suspended: this.input.isSuspended, treeOpen: this.tree?.isOpen ?? false, resultOpen: this.resultPanel.isOpen,
       hint: this.hint !== null, quiet: this.effects.quiet, brokenProps: this.world.brokenProps,
       tier: this.spectacle.tier, cutIn: this.spectacle.cutting, cutProgress: this.spectacle.cutIn.progress,

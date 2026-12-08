@@ -1,7 +1,9 @@
 // 마당: 한가운데 집, 둘레 둥근 울타리와 정북 문, 문에서 울타리 문까지 오솔길, 사방에 흩어진 소품.
-// 집이 카메라와 초점(용사) 사이를 가리면 반투명해진다.
+// 카메라와 파티 사이를 가리는 것(집·나무·소품·울타리 칸)은 흐려진다: 집은 반투명, 나머지는 사라진다.
+// 카메라가 몸통 안에 들어가면 아예 숨긴다. 판정은 src/yard-occlusion.ts(이력이 있어 가장자리에서 깜빡이지 않는다).
 import * as THREE from 'three';
 import type { GameData } from '../sim/types';
+import { OcclusionTrack, approachAlpha, type Point3 } from '../yard-occlusion';
 import { garden, house, type PropKind, type PropModel } from './models';
 import type { Stage } from './scene';
 import { addOutline, toonMaterial } from './toon';
@@ -13,17 +15,44 @@ const GATE_WIDTH = 3.6;
 const HOUSE_FADE_RADIUS = 5.6;     // 시선이 집 중심에서 이 거리 안을 지나면 가린다고 본다
 const HOUSE_FADE_HEIGHT = 9;       // 카메라가 이보다 높으면 지붕 너머로 보인다
 const HOUSE_FADE_ALPHA = 0.28;
-const FADE_RATE = 8;
-// 집 몸체(지붕 처마 포함)의 반폭(m, sim 동·북). 카메라가 이 안에 들어가면(차지 숄더뷰가 집 쪽으로 물러날 때) 집을 숨긴다.
-const HOUSE_HALF_EAST = 4.7;
-const HOUSE_HALF_NORTH = 3.8;
+const FADE_RATE = 10;
+/** 가림이 풀리려면 이만큼(m) 더 벗어나야 한다 */
+const HYSTERESIS = 0.5;
+/** 소품 원기둥 반지름을 몸 상자 반폭의 이만큼으로(둥근 수관·통은 상자보다 작다) */
+const PROP_RADIUS_SHARE = 0.8;
+/** 이보다 낮은 소품(꽃밭·밭)은 몸을 가리지 않는다 */
+const MIN_OCCLUDER_HEIGHT = 0.9;
+const FENCE_SECTORS = 24;
+const FENCE_HEIGHT = 1.45;
 
 interface Fadable { mat: THREE.Material; outlines: THREE.Object3D[]; }
 
+/** 흐려지는 것 하나: 그 메시의 재질들, 가림 판정, 지금 흐림 정도. */
+interface Fader {
+  root: THREE.Object3D;
+  parts: Fadable[];
+  track: OcclusionTrack;
+  alpha: number;
+  /** 가릴 때 목표 투명도(집은 반투명, 나머지는 0) */
+  faded: number;
+}
+
+function fadablesOf(root: THREE.Object3D): Fadable[] {
+  const out: Fadable[] = [];
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || o.name === 'outline') return;
+    out.push({ mat: o.material as THREE.Material, outlines: o.children.filter((c) => c.name === 'outline') });
+  });
+  return out;
+}
+
 export class Yard {
-  private readonly fadables: Fadable[] = [];
-  private alpha = 1;
-  private readonly house: THREE.Object3D;
+  private readonly faders: Fader[] = [];
+  private readonly house: Fader;
+  private readonly targets: Point3[] = [];
+  private readonly camPt: Point3 = { x: 0, y: 0, h: 0 };
+  private readonly focusPt: Point3 = { x: 0, y: 0, h: 1.1 };
+  private readonly focusList: readonly Point3[] = [this.focusPt];
 
   constructor(stage: Stage, data: GameData, models: Record<PropKind, PropModel>) {
     const R = data.balance.yardRadius;
@@ -31,6 +60,7 @@ export class Yard {
       const b = bearingDeg * DEG;
       stage.place(obj, r * Math.sin(b), r * Math.cos(b), 0, faceDeg * DEG);
       stage.origin.add(obj);
+      this.fadeIfTall(obj, stage);
     };
 
     // 집: 문이 정북(울타리 문 쪽)을 본다
@@ -39,16 +69,18 @@ export class Yard {
     stage.place(h, 0, 0, 0);
     h.rotation.y = Math.PI / 2;           // 모델의 문(+x)을 북(-z)으로
     stage.origin.add(h);
-    this.house = h;
-    h.traverse((o) => {
-      if (!(o instanceof THREE.Mesh) || o.name === 'outline') return;
-      const outlines = o.children.filter((c) => c.name === 'outline');
-      this.fadables.push({ mat: o.material as THREE.Material, outlines });
-    });
+    this.house = {
+      root: h, parts: fadablesOf(h), alpha: 1, faded: HOUSE_FADE_ALPHA,
+      track: new OcclusionTrack({ x: 0, y: 0, radius: HOUSE_FADE_RADIUS, height: HOUSE_FADE_HEIGHT }, HYSTERESIS),
+    };
 
-    // 울타리와 문
+    // 울타리(칸마다 흐릴 수 있게)와 문
     const gapHalf = (GATE_WIDTH / 2) / R;
-    stage.origin.add(ringFence(R, gapHalf));
+    const chordHalf = Math.PI * R / FENCE_SECTORS + 0.3;
+    for (const { mesh, bearing } of ringFence(R, gapHalf, FENCE_SECTORS)) {
+      stage.origin.add(mesh);
+      this.addFader(mesh, { x: R * Math.sin(bearing), y: R * Math.cos(bearing), radius: chordHalf, height: FENCE_HEIGHT });
+    }
     add(yardGate(GATE_WIDTH), R, 0);
     // 집 문(북쪽 벽 서쪽)에서 울타리 문까지 오솔길
     stage.origin.add(path([[-2.16, 3.6], [-1.9, 6.5], [-0.9, 10], [0, R], [0, R + 2]], 0.75, 0xc89a62));
@@ -66,6 +98,7 @@ export class Yard {
     const mb = mailbox();
     stage.place(mb, 2.1, R - 1.0, 0, Math.PI);
     stage.origin.add(mb);
+    this.fadeIfTall(mb, stage);
 
     const tree = (kind: PropKind, r: number, deg: number, s: number): void => {
       const m = new THREE.Mesh(models[kind].geometry, toonMaterial(0xffffff, { vertexColors: true }));
@@ -80,28 +113,74 @@ export class Yard {
     for (const [r, deg] of [[5.2, 140], [5.3, 170], [5.2, 200], [5.4, 225], [6.2, 300], [6.0, 92]]) tree('flowers', r, deg, 1.0);
   }
 
+  /** 파티가 선 자리(sim, 가슴 높이 h). 가림은 이 자리들 중 하나라도 가리는지로 본다. 비우면 초점을 쓴다. */
+  setTargets(points: readonly Point3[]): void {
+    const t = this.targets;
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      if (i < t.length) { t[i].x = p.x; t[i].y = p.y; t[i].h = p.h; } else t.push({ x: p.x, y: p.y, h: p.h });
+    }
+    t.length = points.length;
+  }
+
   /**
-   * 카메라(sim 좌표 camX, camY, 높이 camH)와 초점(fx, fy) 사이를 집이 가리면 반투명하게.
-   * 카메라가 집 몸체 안에 들어가면 집을 아예 숨긴다(안에서 보이는 반투명 벽이 용사를 가리지 않게).
+   * 카메라(sim 좌표 camX, camY, 높이 camH)와 파티(없으면 초점 fx, fy) 사이를 가리는 것을 흐린다.
+   * 집은 반투명(카메라가 몸통 안이면 숨김), 소품·나무·울타리 칸은 사라진다. 이력이 있어 가장자리에서 깜빡이지 않는다.
    */
   update(camX: number, camY: number, camH: number, fx: number, fy: number, dt: number): void {
-    this.house.visible = !(camH < HOUSE_FADE_HEIGHT && Math.abs(camX) < HOUSE_HALF_EAST && Math.abs(camY) < HOUSE_HALF_NORTH);
-    const target = camH < HOUSE_FADE_HEIGHT && segmentNearOrigin(camX, camY, fx, fy) < HOUSE_FADE_RADIUS ? HOUSE_FADE_ALPHA : 1;
-    this.alpha += (target - this.alpha) * (1 - Math.exp(-FADE_RATE * dt));
-    if (Math.abs(this.alpha - target) < 0.005) this.alpha = target;
-    const faded = this.alpha < 0.999;
-    for (const f of this.fadables) {
-      f.mat.transparent = faded;
-      f.mat.opacity = this.alpha;
-      for (const o of f.outlines) o.visible = this.alpha > 0.9;
+    const cam = this.camPt;
+    cam.x = camX; cam.y = camY; cam.h = camH;
+    let targets: readonly Point3[] = this.targets;
+    if (targets.length === 0) {
+      this.focusPt.x = fx; this.focusPt.y = fy;
+      targets = this.focusList;
     }
+    for (const f of this.faders) {
+      f.track.update(cam, targets);
+      const want = f.track.hidden || f.track.inside ? f.faded : 1;
+      this.fade(f, approachAlpha(f.alpha, want, FADE_RATE, dt));
+    }
+    // 집: 가리면 반투명, 카메라가 몸통(처마 포함 상자) 안이면 숨긴다(안에서 보이는 반투명 벽이 파티를 가리지 않게)
+    const h = this.house;
+    h.track.update(cam, targets);
+    const m = this.houseInside ? HYSTERESIS : 0;
+    this.houseInside = camH < HOUSE_FADE_HEIGHT && Math.abs(camX) < HOUSE_HALF_EAST + m && Math.abs(camY) < HOUSE_HALF_NORTH + m;
+    h.root.visible = !this.houseInside;
+    this.fade(h, approachAlpha(h.alpha, h.track.hidden ? HOUSE_FADE_ALPHA : 1, FADE_RATE, dt));
+  }
+
+  private houseInside = false;
+
+  private fade(f: Fader, alpha: number): void {
+    if (alpha === f.alpha) return;
+    f.alpha = alpha;
+    const faded = alpha < 0.999;
+    // 다 사라졌으면 그리지 않는다(투명 재질의 정렬·외곽선이 남지 않게)
+    if (f !== this.house) f.root.visible = alpha > 0.02;
+    for (const p of f.parts) {
+      p.mat.transparent = faded;
+      p.mat.depthWrite = !faded;
+      p.mat.opacity = alpha;
+      for (const o of p.outlines) o.visible = alpha > 0.9;
+    }
+  }
+
+  /** 몸이 MIN_OCCLUDER_HEIGHT보다 큰 소품을 가림 판정에 넣는다(원기둥: 몸 상자 가운데, 반폭의 PROP_RADIUS_SHARE). */
+  private fadeIfTall(obj: THREE.Object3D, stage: Stage): void {
+    obj.updateWorldMatrix(true, true);
+    const box = new THREE.Box3().setFromObject(obj);
+    if (box.isEmpty() || box.max.y - box.min.y < MIN_OCCLUDER_HEIGHT) return;
+    const o = stage.origin.position;
+    const cx = (box.min.x + box.max.x) / 2 - o.x, cz = (box.min.z + box.max.z) / 2 - o.z;
+    const radius = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2 * PROP_RADIUS_SHARE;
+    this.addFader(obj, { x: cx, y: -cz, radius, height: box.max.y - o.y });
+  }
+
+  private addFader(root: THREE.Object3D, occ: { x: number; y: number; radius: number; height: number }): void {
+    this.faders.push({ root, parts: fadablesOf(root), track: new OcclusionTrack(occ, HYSTERESIS), alpha: 1, faded: 0 });
   }
 }
 
-/** 선분 (ax, ay)–(bx, by)에서 원점까지 가장 가까운 거리. */
-function segmentNearOrigin(ax: number, ay: number, bx: number, by: number): number {
-  const dx = bx - ax, dy = by - ay;
-  const l2 = dx * dx + dy * dy;
-  const t = l2 > 0 ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / l2)) : 0;
-  return Math.hypot(ax + dx * t, ay + dy * t);
-}
+// 집 몸체(지붕 처마 포함)의 반폭(m, sim 동·북). 카메라가 이 안에 들어가면(차지 숄더뷰가 집 쪽으로 물러날 때) 집을 숨긴다.
+const HOUSE_HALF_EAST = 4.7;
+const HOUSE_HALF_NORTH = 3.8;

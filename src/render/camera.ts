@@ -3,13 +3,16 @@
 // 눈과 시선은 초점에서의 상대 위치(화면 좌표)로 다룬다. 방위·줌은 각도·값으로 부드럽게 따라가고,
 // 모드가 바뀔 때만 이전 자리에서 새 자리로 잠깐 섞는다.
 import * as THREE from 'three';
-import { yardFrame, type FrameTuning, type Vec3, type YardFrameInput } from '../yard-frame';
+import { pitchZoomCap, yardFrame, type FrameResult, type FrameTuning, type Vec3, type YardFrameInput } from '../yard-frame';
 import { simToWorld, type Stage } from './scene';
 
 type Mode = 'yard' | 'follow' | 'raid' | 'static';
 
 /** aimHeight: 기술 발사 높이(m, balance.shot.launchHeight). 마당 조준선(화면 가운데)이 이 높이에서 나가는 탄도 위를 가리킨다. */
-export interface CameraTuning { fovYard: number; fovZoomed: number; aimHeight?: number; frame: FrameTuning; }
+export interface CameraTuning { fovYard: number; fovZoomed: number; aimHeight?: number; frame: FrameTuning; levelUpDeg?: number; }
+
+/** 수평 보정 띠 위로 이만큼(도) 더 올려다보면 차지 확대가 다 풀린다(yard-frame pitchZoomCap). */
+const SKY_ZOOM_FADE_DEG = 8;
 
 // 마당 숄더뷰 구도는 src/yard-frame.ts(용사 가슴이 화면 왼쪽 아래 자리에 머물고, 차지 확대는 달리 줌).
 const YARD_LOOK_NEAR = 40;          // zoom 0에서 조준선 위 이 거리를 본다
@@ -90,10 +93,13 @@ export class CameraRig {
   private readonly v = new THREE.Vector3();
   private readonly w = new THREE.Vector3();
   private readonly frame: FrameTuning;
+  private readonly levelUp: number;
   private readonly frameIn: YardFrameInput = {
     heroX: 0, heroZ: 0, bearing: 0, pitch: 0, tan: 1, tanYard: 1, aspect: 1, aimHeight: 1.2, lookDist: 40,
   };
   private readonly fe: Vec3 = { x: 0, y: 0, z: 0 };
+  /** 마지막 마당 구도가 실제로 쓴 용사 가슴의 화면 자리(NDC)와 깊이 — 화면 효과가 파티 자리를 비워 둘 때 읽는다 */
+  readonly frameResult: FrameResult = { anchorX: -0.4, anchorY: -0.35, depth: 5 };
   private readonly fl: Vec3 = { x: 0, y: 0, z: 0 };
   /** 모드를 바꿀 때 이전 자리를 잡아 둔 초점(섞는 동안 이전 자리는 세계에 그대로 머문다) */
   private fromFocusX = 0;
@@ -105,6 +111,7 @@ export class CameraRig {
     this.tanZoomed = Math.tan((tuning.fovZoomed * DEG) / 2);
     this.aimHeight = tuning.aimHeight ?? 1.2;
     this.frame = tuning.frame;
+    this.levelUp = ((tuning.levelUpDeg ?? 10) * DEG);
     this.followH = this.aimHeight;
     this.setYard(0, 0, 0, 0);
     this.snap();
@@ -183,13 +190,16 @@ export class CameraRig {
     }
     this.blend = Math.min(1, this.blend + dt / MODE_BLEND);
     this.trauma = Math.max(0, this.trauma - SHAKE_DECAY * dt);
-    this.fovKick *= Math.exp(-this.kickDecay * dt);
+    // 발사 순간의 화각 튐은 추적에 들어간 뒤부터 가라앉는다(공격 박자 동안 마당에 머물러도 추적 시작에 읽힌다)
+    if (this.mode === 'follow') this.fovKick *= Math.exp(-this.kickDecay * dt);
     this.compose();
     this.apply();
   }
 
   private setMode(mode: Mode): void {
     if (mode === this.mode) return;
+    // 추적에서 돌아오면 남은 화각 튐은 버린다
+    if (this.mode === 'follow') this.fovKick = 0;
     this.mode = mode;
     this.fromEye.copy(this.eye);
     this.fromLook.copy(this.look);
@@ -220,7 +230,8 @@ export class CameraRig {
     const look = this.w;
     let fov = this.fovFor(0);
     if (this.mode === 'yard') {
-      const z = this.zoom;
+      // 하늘을 겨누면 확대를 푼다(기술은 천장에서 끝나고, 좁은 화각으로 올려다보면 용사가 화면 아래로 빠진다)
+      const z = this.zoom * pitchZoomCap(this.pitch, this.levelUp, SKY_ZOOM_FADE_DEG * DEG);
       fov = this.fovFor(z) * this.fovScale;
       const fin = this.frameIn;
       fin.heroX = tx;
@@ -231,9 +242,13 @@ export class CameraRig {
       fin.tanYard = this.tanYard;
       fin.aspect = this.stage.camera.aspect;
       fin.aimHeight = this.aimHeight;
+      fin.zoom = z;
+      // 눈을 마당 안에 붙잡는다(용사의 sim 자리 기준)
+      fin.worldX = this.targetX;
+      fin.worldY = this.targetY;
       // 조준선: 용사 자리 발사 높이에서 pitch로 나가는 탄도 위, dist 앞의 점을 본다(화면 가운데 = 기술이 가는 곳)
       fin.lookDist = YARD_LOOK_NEAR * Math.pow(YARD_LOOK_FAR / YARD_LOOK_NEAR, z);
-      yardFrame(fin, this.frame, this.fe, this.fl);
+      yardFrame(fin, this.frame, this.fe, this.fl, this.frameResult);
       eye.set(this.fe.x, this.fe.y, this.fe.z);
       look.set(this.fl.x, this.fl.y, this.fl.z);
     } else if (this.mode === 'raid') {

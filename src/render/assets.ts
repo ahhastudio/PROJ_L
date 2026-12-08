@@ -6,8 +6,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import manifest from './asset-manifest.json';
 import { createPrimitiveActor } from './primitive-actors';
-import { ACTOR_COLORS, BUILDERS as RIG_BUILDERS, type Rig } from './primitive-rigs';
-import { CLASS_ORDER } from '../sim/types';
+import { ACTOR_COLORS, BUILDERS as RIG_BUILDERS, bindWeaponCharge, type Rig } from './primitive-rigs';
+import { CLASS_ORDER, type ClassId } from '../sim/types';
+import { CHARGE_TURNS, boneAngles, chargeClipWeight, followCharge, type Axis } from './charge-pose';
 import { addOutline, toonMaterial } from './toon';
 
 export type Anim = 'idle' | 'charge' | 'attack' | 'hit' | 'death' | 'walk' | 'sweep';
@@ -26,8 +27,14 @@ export const WEAPON_TIP = 'weaponTip';
 /** 얼굴 가운데(발사 컷인 카메라가 보는 자리)의 Object3D 이름. glb 배우도 같은 이름의 소켓을 둔다. 없으면 몸 위쪽을 어림한다. */
 export const FACE_SOCKET = 'face';
 
-/** 뼈에 붙이는 소켓: bone 이름과 그 뼈 기준 위치(m, 배우 크기로 잰 값). */
-export interface SocketEntry { bone: string; offset: [number, number, number]; }
+/**
+ * 뼈에 붙이는 소켓: bone 이름과 그 뼈 기준 위치(m, 배우 크기로 잰 값).
+ * size(얼굴 소켓만): 컷인 칸이 담을 머리 크기(m, 머리카락 포함 높이). 없으면 도형 배우의 머리 크기(FACE_SIZE_DEFAULT).
+ */
+export interface SocketEntry { bone: string; offset: [number, number, number]; size?: number; }
+
+/** 도형 배우의 머리 크기(m, 머리카락·모자 포함 높이 어림): 컷인 구도의 기준 */
+export const FACE_SIZE_DEFAULT = 0.6;
 
 /**
  * 도형 배우(from)의 무기·빗자루를 떼어 뼈에 쥐여 준다. offset은 뼈 기준(m), rotation은 뼈 기준 오일러각(라디안).
@@ -67,6 +74,9 @@ const MANIFEST = manifest as unknown as Record<string, ManifestEntry>;
 const LOOPING: ReadonlySet<Anim> = new Set<Anim>(['idle', 'walk', 'charge', 'sweep']);
 /** 반복 동작끼리 바꿀 때의 섞는 시간(초) */
 const FADE = 0.15;
+/** 차지 자세에서 공격 클립으로 넘어가는 섞는 시간(초): 짧되 튀지 않게 */
+const ATTACK_FADE = 0.12;
+const AXES: Record<Axis, THREE.Vector3> = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
 /** 쓰러지는 클립은 death 시간의 이만큼 안에 끝내고, 나머지 시간에 가라앉으며 줄어든다. */
 const DEATH_CLIP_SHARE = 0.6;
 
@@ -135,7 +145,7 @@ export async function preloadAssets(opts: PreloadOptions = {}): Promise<PreloadR
     return prepareTemplate(gltf.scene, anims ? anims.animations : gltf.animations, entry);
   };
   const register = (kind: string, template: Template) => {
-    glbFactories.set(kind, () => new GlbActor(template));
+    glbFactories.set(kind, () => new GlbActor(template, kind));
     glbColors.set(kind, new THREE.Color(list[kind].color).getHex());
   };
 
@@ -270,6 +280,7 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
     socket.position.set(s.offset[0], s.offset[1], s.offset[2]).applyQuaternion(boneQ.clone().invert()).divide(ws);
     socket.quaternion.copy(boneQ).invert();
     socket.scale.set(1 / ws.x, 1 / ws.y, 1 / ws.z);   // 소켓에 붙는 것(차지 빛 등)이 m 크기를 지키게
+    if (s.size !== undefined) socket.userData.faceSize = s.size;
     bone.add(socket);
   }
 
@@ -304,8 +315,28 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
 const HELD_WEAPON = 'heldWeapon';
 const HELD_BROOM = 'heldBroom';
 
+/**
+ * glb 배우. 용사(CHARGE_TURNS가 있는 종류)는 setCharge로 차지 자세를 받는다: 대기·차지 클립을 차지 비율로 섞고,
+ * 그 위에 팔·허리·무기 뼈를 배우 기준으로 더 돌리며(charge-pose.ts), 높은 차지에서 떤다. 쥔 소품(시위·구슬·성물)도 차지를 따른다.
+ * 쏘면 자세는 조금 천천히 풀리고 공격 클립이 그 자세에서 섞여 들어온다.
+ */
 class GlbActor implements Actor {
   readonly object = new THREE.Group();
+  private readonly cls: ClassId | null;
+  private readonly bones: (THREE.Object3D | null)[] = [];
+  private readonly saved: THREE.Quaternion[] = [];
+  private readonly angles: number[] = [];
+  private readonly weaponFx: ((pull: number, t: number) => void) | null;
+  private chargeTarget = 0;
+  private chargeLevel = 0;
+  private pull = 0;
+  private clock = 0;
+  /** 대기·차지 클립을 차지 비율로 섞는 중인가 */
+  private blending = false;
+  private readonly qa = new THREE.Quaternion();
+  private readonly qp = new THREE.Quaternion();
+  private readonly qm = new THREE.Quaternion();
+  private readonly qr = new THREE.Quaternion();
   /** 맞았을 때 젖히고, 쓰러진 뒤 가라앉는 데 쓰는 중간 관절 */
   private readonly pose = new THREE.Group();
   private readonly mixer: THREE.AnimationMixer;
@@ -315,7 +346,7 @@ class GlbActor implements Actor {
   private shot: Anim | null = null;
   private shotT = 0;
 
-  constructor(private readonly tpl: Template) {
+  constructor(private readonly tpl: Template, kind = '') {
     const model = cloneSkinned(tpl.model);
     shareSkeletons(model);
     this.pose.add(model);
@@ -324,6 +355,20 @@ class GlbActor implements Actor {
     this.mixer.addEventListener('finished', (ev) => this.onFinished(ev.action as THREE.AnimationAction));
     this.weapon = model.getObjectByName(HELD_WEAPON) ?? null;
     this.broom = model.getObjectByName(HELD_BROOM) ?? null;
+    this.cls = kind in CHARGE_TURNS ? kind as ClassId : null;
+    if (this.cls) {
+      for (const t of CHARGE_TURNS[this.cls]) {
+        const bone = model.getObjectByName(t.bone) ?? null;
+        this.bones.push(bone);
+        this.saved.push(bone ? bone.quaternion.clone() : new THREE.Quaternion());
+      }
+    }
+    this.weaponFx = this.weapon ? bindWeaponCharge(this.weapon) : null;
+  }
+
+  /** 차지 비율 0..1(용사만 자세가 바뀐다). */
+  setCharge(ratio: number): void {
+    this.chargeTarget = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0;
   }
 
   private readonly weapon: THREE.Object3D | null;
@@ -351,10 +396,47 @@ class GlbActor implements Actor {
   }
 
   private crossTo(next: THREE.AnimationAction | null, fade: number): void {
+    if (this.blending) { this.leaveBlend(next, fade); return; }
     if (!next || next === this.current) return;
     next.reset().setEffectiveWeight(1).play();
     if (this.current) this.current.crossFadeTo(next, fade, false);
     this.current = next;
+  }
+
+  /** 대기·차지 클립 섞기를 시작한다(이미 돌고 있는 대기 클립은 이어서). 다른 반복 동작은 흐려 보낸다. */
+  private enterBlend(): void {
+    const idle = this.action('idle'), charge = this.action('charge');
+    if (!idle || !charge) { this.crossTo(charge ?? idle, FADE); return; }
+    if (!this.blending && this.current && this.current !== idle && this.current !== charge) this.current.fadeOut(FADE);
+    for (const a of [idle, charge]) {
+      const was = a.isRunning() && a.getEffectiveWeight() > 0;
+      a.stopFading();
+      a.enabled = true;
+      if (!was) { a.reset(); a.play(); }
+    }
+    this.blending = true;
+    this.current = charge;
+    this.applyBlendWeights();
+  }
+
+  /** 섞기를 끝내고 next로 fade초에 걸쳐 넘어간다(섞인 두 클립 모두 그 무게에서 흐려진다). */
+  private leaveBlend(next: THREE.AnimationAction | null, fade: number): void {
+    this.blending = false;
+    const idle = this.actions.get('idle'), charge = this.actions.get('charge');
+    for (const a of [idle, charge]) if (a && a !== next && a.isRunning()) a.fadeOut(fade);
+    if (next) {
+      const keep = next === idle || next === charge;
+      if (keep) { next.stopFading(); next.setEffectiveWeight(1); }
+      else next.reset().setEffectiveWeight(1).fadeIn(fade).play();
+    }
+    this.current = next;
+  }
+
+  private applyBlendWeights(): void {
+    const idle = this.actions.get('idle'), charge = this.actions.get('charge');
+    const w = chargeClipWeight(this.chargeLevel);
+    idle?.setEffectiveWeight(1 - w);
+    charge?.setEffectiveWeight(w);
   }
 
   play(anim: Anim, loop?: boolean): void {
@@ -363,7 +445,11 @@ class GlbActor implements Actor {
       if (revived) this.revive();
       if (anim === this.loopAnim && !revived && this.current) return;
       this.loopAnim = anim;
-      if (!this.shot) this.crossTo(this.action(anim), revived ? 0 : FADE);
+      if (this.shot) return;
+      // 용사의 차지는 대기·차지 클립 섞기로. 차지에서 대기로 돌아갈 때는 섞기를 그대로 두고 자세가 풀리는 대로 무게가 옮겨 간다.
+      if (this.cls && anim === 'charge') this.enterBlend();
+      else if (this.cls && anim === 'idle' && this.blending) this.current = this.actions.get('idle') ?? this.current;
+      else this.crossTo(this.action(anim), revived ? 0 : FADE);
       return;
     }
     if (this.shot === 'death') return;     // 쓰러지는 중에는 다른 동작을 받지 않는다
@@ -371,13 +457,20 @@ class GlbActor implements Actor {
     this.shotT = 0;
     this.pose.rotation.x = 0;              // 앞의 맞음 젖힘이 남지 않게
     const a = this.action(anim);
-    if (a === this.current) a?.reset().play();   // 같은 동작을 다시 받으면 처음부터
+    if (a && this.blending) this.leaveBlend(a, ATTACK_FADE);     // 차지 자세에서 공격으로: 튀지 않게 조금 길게 섞는다
+    else if (a === this.current) a?.reset().play();   // 같은 동작을 다시 받으면 처음부터
     else if (a) this.crossTo(a, 0.05);
+  }
+
+  /** 한 번 동작이 끝나면 반복 동작으로(차지 중이면 섞기로). */
+  private resumeLoop(): void {
+    if (this.cls && this.loopAnim === 'charge') this.enterBlend();
+    else this.crossTo(this.action(this.loopAnim), FADE);
   }
 
   private onFinished(action: THREE.AnimationAction): void {
     if (action !== this.current || !this.shot || this.shot === 'death') return;
-    this.crossTo(this.action(this.loopAnim), FADE);
+    this.resumeLoop();
     // 클립 없는 맞음(젖힘) 도중에 앞 동작 클립이 끝났으면 젖힘은 제 시간에 update가 끝낸다
     if (this.shot === 'hit' && !this.tpl.clips.has('hit')) return;
     this.shot = null;
@@ -388,6 +481,7 @@ class GlbActor implements Actor {
     this.shot = null;
     this.mixer.stopAllAction();
     this.current = null;
+    this.blending = false;
     this.pose.rotation.set(0, 0, 0);
     this.pose.position.set(0, 0, 0);
     this.pose.scale.setScalar(1);
@@ -395,7 +489,25 @@ class GlbActor implements Actor {
   }
 
   update(dt: number): void {
+    // 지난 프레임에 더한 뼈 회전을 걷어 낸다(클립이 다루지 않는 뼈에 쌓이지 않게)
+    for (let i = 0; i < this.bones.length; i++) this.bones[i]?.quaternion.copy(this.saved[i]);
+    this.clock += dt;
+    this.chargeLevel = followCharge(this.chargeLevel, this.shot === 'death' ? 0 : this.chargeTarget, dt);
+    if (this.blending) {
+      this.applyBlendWeights();
+      // 차지가 다 풀렸고 대기로 돌아왔으면 섞기를 끝낸다(차지 클립은 무게 0으로 멈춘다)
+      if (this.loopAnim !== 'charge' && this.chargeLevel <= 0) {
+        this.blending = false;
+        this.actions.get('charge')?.stop();
+        this.actions.get('idle')?.setEffectiveWeight(1);
+        this.current = this.actions.get('idle') ?? this.current;
+      }
+    }
     this.mixer.update(dt);
+    this.applyChargeTurns();
+    const want = this.chargeTarget > 0 && this.shot !== 'death' ? this.chargeLevel : 0;
+    this.pull += (want - this.pull) * (1 - Math.exp(-(want > this.pull ? 10 : 40) * dt));
+    this.weaponFx?.(this.pull, this.clock);
     if (this.broom) {
       // 빗자루질 중에는 무기 대신 빗자루를 쥔다
       const sweeping = this.loopAnim === 'sweep' && this.shot !== 'death';
@@ -408,7 +520,7 @@ class GlbActor implements Actor {
       // 맞는 클립이 없으면 몸을 뒤로 잠깐 젖힌다
       const k = Math.min(1, this.shotT / ANIM_SECONDS.hit);
       this.pose.rotation.x = -0.35 * Math.sin(Math.PI * k);
-      if (k >= 1) { this.pose.rotation.x = 0; this.shot = null; this.crossTo(this.action(this.loopAnim), FADE); }
+      if (k >= 1) { this.pose.rotation.x = 0; this.shot = null; this.resumeLoop(); }
     } else if (this.shot === 'death') {
       const k = Math.min(1, this.shotT / ANIM_SECONDS.death);
       if (!this.tpl.clips.has('death')) this.pose.rotation.x = -Math.min(1, k / DEATH_CLIP_SHARE) * 1.4;
@@ -419,6 +531,28 @@ class GlbActor implements Actor {
     } else if (!this.current || !this.tpl.clips.has(this.shot)) {
       // 클립이 없는 한 번 동작(공격 등)은 그 시간만큼 반복 동작을 이어 간다
       if (this.shotT >= this.oneShotSeconds(this.shot as 'attack' | 'hit')) this.shot = null;
+    }
+  }
+
+  /**
+   * 차지 자세: 뼈마다 배우 기준 축으로 더 돌린다. 뼈의 새 로컬 회전 = M⁻¹·R·M·로컬, M = 배우⁻¹·부모(월드 회전).
+   * 부모 뼈부터 차례로 돌려 자식은 부모가 돈 뒤의 자세에 더한다.
+   */
+  private applyChargeTurns(): void {
+    if (!this.cls) return;
+    for (let i = 0; i < this.bones.length; i++) { const b = this.bones[i]; if (b) this.saved[i].copy(b.quaternion); }
+    if (this.chargeLevel <= 0) return;
+    const turns = CHARGE_TURNS[this.cls];
+    boneAngles(this.cls, this.chargeLevel, this.clock, this.angles);
+    this.object.getWorldQuaternion(this.qa).invert();
+    for (let i = 0; i < turns.length; i++) {
+      const bone = this.bones[i];
+      if (!bone?.parent || Math.abs(this.angles[i]) < 1e-5) continue;
+      bone.parent.getWorldQuaternion(this.qp);
+      this.qm.copy(this.qa).multiply(this.qp);                       // M = 배우⁻¹·부모
+      this.qr.setFromAxisAngle(AXES[turns[i].axis], this.angles[i]);
+      this.qp.copy(this.qm).invert().multiply(this.qr).multiply(this.qm);
+      bone.quaternion.premultiply(this.qp);
     }
   }
 }
