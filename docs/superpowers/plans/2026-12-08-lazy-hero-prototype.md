@@ -25,8 +25,8 @@
 - 기존 작품의 기술 이름·연출을 쓰지 않는다. 화면에 표시되는 기술 이름: 발도 검기, 차지샷, 파이어볼, 생츄어리.
 - 화면 글자는 한국어.
 - 사운드, 스팀 연동, 설정 메뉴, 번역, 모바일 대응은 만들지 않는다.
-- 화면 확인은 스크린샷 파일로만 한다. `tools/shot.ts`가 창 없는(headless) chromium으로 PNG를 임시 폴더에 저장하고, 실행자는 그 PNG를 Read 도구로 읽어 확인한다. 창이 뜨는 브라우저(headed), 시스템 브라우저 열기, `vite --open`, 그 밖의 GUI 프로그램 실행은 금지. `npm run dev`를 띄워 둔 채로 두지 않는다. `shot.ts`는 자신이 띄운 Vite 서버와 chromium을 끝날 때 반드시 종료한다.
-- 스크린샷 저장 위치는 환경변수 `SHOT_DIR`, 기본값은 `os.tmpdir()/lazyhero-shots`. 프로젝트 폴더 안에 저장하지 않는다.
+- 화면 확인은 스크린샷 파일로만 한다. `tools/shot.ts`가 창 없는(headless) chromium으로 PNG를 프로젝트의 `shots/` 폴더에 저장하고, 실행자는 그 PNG를 Read 도구로 읽어 확인한다. 창이 뜨는 브라우저(headed), 시스템 브라우저 열기, `vite --open`, 그 밖의 GUI 프로그램 실행은 금지. `npm run dev`를 띄워 둔 채로 두지 않는다. `shot.ts`는 자신이 띄운 Vite 서버와 chromium을 끝날 때 반드시 종료한다.
+- 스크린샷 저장 위치는 환경변수 `SHOT_DIR`, 기본값은 프로젝트 폴더의 `shots/`(gitignore 대상). 사용자가 직접 열어 볼 수 있어야 한다.
 - 스펙의 **[제안]** 항목은 확정이다. 규칙을 갈아 끼우기 위한 추상화를 넣지 않는다.
 
 ## Review Focus
@@ -381,7 +381,7 @@ export class RaidSim {
 - `scene.ts`: `export class Stage { constructor(canvas: HTMLCanvasElement); scene: THREE.Scene; camera: THREE.PerspectiveCamera; render(): void; resize(): void; }` — `window` resize에 반응, 픽셀 비율 최대 2
 - `world.ts`: `export class World { constructor(stage: Stage, data: GameData); update(focusD: number): void; setSanctuary(reach: number, progress01: number): void; }` — 좌표 대응: sim `d` → 화면 `-z`, sim `x` → 화면 `x`
 - `camera.ts`: `export class CameraRig { constructor(stage: Stage); setYard(aimX: number): void; follow(d: number, x: number, dt: number): void; setRaid(aimX: number): void; shake(amount: number): void; update(dt: number): void; }`
-- `tools/shot.ts`: `npm run shot -- <이름> [초]` → Vite 서버를 띄우고 headless chromium(1280×720)으로 열어, URL 쿼리 `?scene=<이름>`으로 지정한 장면을 `[초]`초 뒤 `$SHOT_DIR/<이름>.png`로 저장. `SHOT_DIR` 기본값은 `os.tmpdir()/lazyhero-shots`. chromium은 `headless: true`로만 띄우고, 정상·오류 종료 모두에서 서버와 브라우저 프로세스를 닫는다. 저장한 PNG의 절대 경로를 출력한다. 콘솔 오류가 있으면 출력하고 종료 코드 1.
+- `tools/shot.ts`: `npm run shot -- <이름> [초]` → Vite 서버를 띄우고 headless chromium(1280×720)으로 열어, URL 쿼리 `?scene=<이름>`으로 지정한 장면을 `[초]`초 뒤 `$SHOT_DIR/<이름>.png`로 저장. `SHOT_DIR` 기본값은 프로젝트의 `shots/`. chromium은 `headless: true`로만 띄우고, 정상·오류 종료 모두에서 서버와 브라우저 프로세스를 닫는다. 저장한 PNG의 절대 경로를 출력한다. 콘솔 오류가 있으면 출력하고 종료 코드 1.
 
 **배경 요구(전부 코드로 만든 저폴리 모델, 툰 재질):**
 - 마당: 지붕 있는 집, 문, 울타리, 텃밭, 길의 시작. 숄더뷰에서 집 모서리와 마당, 길, 지평선이 보인다.
@@ -430,6 +430,30 @@ export class RaidSim {
 - [ ] **Step 3:** `npm run build`, `npm test` PASS.
 - [ ] **Step 4:** 커밋 `feat: primitive actors and skill effects`.
 
+### Task 17: 실제 축척 원경과 차지 줌  *(Task 11 다음, Task 12 전에 실행)*
+
+기획자 결정(구현 도중 추가): 맵은 집과 마왕성을 양 끝에 둔 하나의 실제 넓은 공간이어야 하고, 마당에서 마왕성은 실제 크기대로 아주 작게 보인다. 차지하면 조준이 확대되면서 성의 실루엣이 보인다. 크기를 보정한 가짜 실루엣은 쓰지 않는다.
+
+**Files:** Modify `src/render/world.ts`, `src/render/models.ts`, `src/render/camera.ts`, `src/render/scene.ts`, `src/main.ts`, `tools/shot.ts`
+
+**Interfaces — Produces:**
+- `CameraRig.setYard(aimX: number, zoom01?: number): void`, `CameraRig.setRaid(aimX: number, zoom01?: number): void` — `zoom01` 0이면 기본 시야, 1이면 최대 확대. 시야각은 `balance.json`에 추가하는 `camera: { fovYard: number; fovZoomed: number; zoomEase: number }`에서 읽는다(시작값 fovYard 55, fovZoomed 5, 확대는 `zoom01`에 대해 부드럽게 보간).
+- `Balance.camera` 타입 추가.
+
+**요구:**
+- 크기 보정 실루엣과 교차 페이드를 제거한다. 마왕성은 10,000m 지점의 실제 모델 하나뿐이며 마당에서도 그 모델이 그려진다(먼 거리에서는 단순화한 저폴리 버전으로 바꿔도 되지만 위치와 크기는 실제 그대로).
+- 원경: 카메라 주변의 상세 소품 범위 밖도 실제 위치에 단순화된 형태로 그린다. 구간마다 멀리서 읽히는 큰 덩어리(초원의 완만한 언덕과 마을, 숲의 짙은 수관 띠, 황무지의 바위 능선과 메사, 마왕성 구간의 검은 첨탑과 용암빛, 성)를 실제 d 위치에 배치하고, 가까워지면 기존 상세 소품으로 자연스럽게 이어진다. 길에서 좌우로 수백 m 이상 펼쳐져 "띠"가 아니라 넓은 땅으로 보여야 한다.
+- 거리감은 대기 원근(멀수록 하늘색으로 옅어짐)으로 내되, 10km 밖 성의 실루엣이 확대했을 때 식별될 만큼은 남긴다. far plane과 안개를 이에 맞게 조정한다.
+- 마당 기본 시야에서는 성이 지평선 위의 작은 점·몇 픽셀로 보이고, `zoom01 = 1`에서는 첨탑이 구분되는 실루엣으로 화면 높이의 1/6 이상을 차지한다. 확대 중에는 그 사이의 초원·숲·황무지·성 구간이 겹겹이 압축되어 보인다.
+- 확대해도 가까운 물체가 깨지거나(near plane) 외곽선이 과하게 두꺼워지지 않는다.
+- 판 진행 중 추적 카메라에서도 앞쪽 구간이 원경으로 먼저 보인다.
+- `?scene=zoom0`, `zoom50`, `zoom100`(마당에서 zoom01 0 / 0.5 / 1), `vista`(d 1200에서 앞을 본 추적 시점) 장면 추가.
+
+- [ ] **Step 1:** 실루엣 제거, 원경 구현, 카메라 줌 구현.
+- [ ] **Step 2:** `npm run shot`으로 `zoom0`·`zoom50`·`zoom100`·`vista`와 기존 장면 전부를 찍어 PNG를 직접 확인: zoom0에서 성이 아주 작게 실제 위치에 보임; zoom100에서 성 실루엣이 뚜렷하고 그 앞으로 구간들이 겹쳐 보임; vista에서 숲이 멀리서부터 보임; 기존 장면이 깨지지 않음.
+- [ ] **Step 3:** `npm test`·`npm run build` PASS.
+- [ ] **Step 4:** 커밋 `feat: true-scale far vista and charge zoom`.
+
 ### Task 12: 게임 흐름과 HUD
 
 **Files:** Create `src/game.ts`, `src/ui/hud.ts`, `result.ts`, `format.ts`, `ui.css` · Modify `src/main.ts` · Test `tests/ui/format.test.ts`
@@ -441,6 +465,7 @@ export class RaidSim {
 - `game.ts`: `export type GameMode = 'yard' | 'run' | 'result' | 'tree' | 'raid' | 'ending';` `export class Game { constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, kv: KV); start(): void; }` — `window.__game = game`으로 노출(스크린샷·디버그용). 디버그 메서드: `debugGold(n: number)`, `debugBuyAll()`, `debugFire(aimX: number, ratio: number)`, `debugMode(): GameMode`.
 
 **흐름:**
+- `yard`: 차지 비율을 `CameraRig.setYard(aimX, zoom01)`의 `zoom01`로 넘겨 차지할수록 조준이 확대된다(Task 17). 발사·취소 시 빠르게 원래 시야로 돌아온다. 확대 중 조준 흔들림은 화면의 흔들림으로 보인다.
 - `yard`: 마우스 x → `mouseAim`(-1..1). 왼쪽 버튼/스페이스를 누르면 차지 시작, 매 프레임 `chargeRatio`·`swayOffset`으로 게이지와 조준점 갱신, 떼면 `resolveAim`으로 `Launch`를 만들어 `run`으로. 차지 중 창 `blur` 또는 포인터 캡처 상실 시 차지 취소. 버튼을 뗀 위치가 창 밖이어도 발사되도록 `window`에서 `pointerup`을 받는다. *(Review Focus 2)*
 - `run`: `generateMonsters(progress.runs + 1)`로 `RunSim` 생성. 프레임마다 실제 경과 시간 × 배속을 누적해 `1/simHz`씩 `step`. 프레임당 누적은 실제 0.25초로 상한. *(Review Focus 3)* 배속: `leadDistance() < bestDistance - normalWindow`인 동안 `max(1, (bestDistance - normalWindow) / (flightSpeed × targetSeconds))`, 아니면 1. 판의 실제 경과가 25초를 넘으면 배속 ×4. 카메라는 살아 있는 기술 중 맨 앞을 `follow`. 이벤트는 `MonsterView`·`Effects`·`Hud`로 전달. 끝나면 `applyRunResult`, 저장, `result`.
 - `result`: 거리·처치·골드·최고 기록 갱신 표시. 클릭/스페이스로 닫음. 마왕 처치면 `ending`, 아니면 `raidReady`면 `raid`(Task 14 전에는 건너뜀), 아니면 `tree`(Task 13 전에는 `yard`).
