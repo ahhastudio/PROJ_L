@@ -8,7 +8,7 @@ export interface Balance {
   bestBonusPerMeter: number; cleanupSeconds: number; fireArrowRadius: number;
   fastForward: { normalWindow: number; targetSeconds: number; slowAfterSeconds: number; slowBoost: number };
   raid: { startMin: number; startMax: number; walkSpeed: number; failLine: number;
-          rewardMult: number; countBase: number; countPerRaid: number; hpFactor: number };
+          rewardMult: number; countBase: number; countPerRaid: number; hpFactors: number[] };
 }
 export interface ZoneDef { id: string; name: string; from: number; to: number; density: number; types: string[]; }
 export interface ZonesData { zones: ZoneDef[]; gatekeepers: number[]; barrierAt: number; demonLordAt: number; }

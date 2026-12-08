@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
 import { RaidSim } from '../../src/sim/raid';
+import { monsterGold, monsterHp } from '../../src/sim/spawn';
 import type { ClassId, PartyStats, SimEvent } from '../../src/sim/types';
 
 const data = GAME_DATA;
@@ -42,6 +43,18 @@ describe('RaidSim', () => {
         expect(Math.abs(m.x)).toBeLessThanOrEqual(b.roadHalf);
       }
     }
+  });
+
+  it('uses one hp factor per raid: hp = monsterHp(type, gate) x hpFactors[index]', () => {
+    expect(r.hpFactors).toHaveLength(data.zones.gatekeepers.length);
+    data.zones.gatekeepers.forEach((gate, i) => {
+      const sim = new RaidSim(data, i, 3);
+      for (const m of sim.monsters) {
+        expect(m.maxHp).toBeCloseTo(monsterHp(m.type, gate, data) * r.hpFactors[i], 6);
+        expect(m.hp).toBe(m.maxHp);
+        expect(m.gold).toBeCloseTo(monsterGold(m.type, gate, data), 6);
+      }
+    });
   });
 
   it('fails with a breach when nothing is fired', () => {

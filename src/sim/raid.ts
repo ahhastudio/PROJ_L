@@ -32,7 +32,7 @@ export class RaidSim {
     for (let i = 0; i < count; i++) {
       const type = zone.types[rng.int(0, zone.types.length - 1)];
       const def = data.monsters[type];
-      const hp = monsterHp(type, gate, data) * r.hpFactor;
+      const hp = monsterHp(type, gate, data) * r.hpFactors[raidIndex];
       this.monsters.push({
         id: i, type, d: rng.range(r.startMin, r.startMax), x: rng.range(-b.roadHalf, b.roadHalf),
         hp, maxHp: hp, gold: monsterGold(type, gate, data),
