@@ -6,7 +6,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import manifest from './asset-manifest.json';
 import { createPrimitiveActor } from './primitive-actors';
-import { ACTOR_COLORS, BUILDERS as RIG_BUILDERS } from './primitive-rigs';
+import { ACTOR_COLORS, BUILDERS as RIG_BUILDERS, type Rig } from './primitive-rigs';
+import { CLASS_ORDER } from '../sim/types';
 import { addOutline, toonMaterial } from './toon';
 
 export type Anim = 'idle' | 'charge' | 'attack' | 'hit' | 'death' | 'walk' | 'sweep';
@@ -82,8 +83,10 @@ const primitiveKinds = new Set<string>();
 /** 불러오는 중이거나 끝난 종류(같은 파일을 두 번 요청하지 않게). */
 const requested = new Set<string>();
 
-/** glb를 이만큼(ms) 기다려도 오지 않으면 도형 배우로 시작한다. 요청은 뒤에서 계속된다. */
-export const ASSET_TIMEOUT_MS = 5000;
+/** 용사 넷(몸 파일 넷 + 공유 애니메이션 묶음)을 이만큼(ms)까지 기다린다. 넘으면 넷 모두 도형 배우로 시작한다. */
+export const HERO_TIMEOUT_MS = 12000;
+/** 용사 종류: 넷이 한 묶음으로 glb가 되거나 모두 도형으로 남는다(파티가 섞이지 않게). */
+const HERO_KINDS: ReadonlySet<string> = new Set<string>(CLASS_ORDER);
 
 function assetUrl(file: string): string {
   // GitHub Pages 하위 경로(--base=./)에서도 맞도록 BASE_URL 기준
@@ -99,17 +102,23 @@ export interface PreloadOptions {
   load?: (url: string) => Promise<LoadedGltf>;
   /** 파일 이름 → 주소(기본: BASE_URL/assets/파일) */
   fileUrl?: (file: string) => string;
-  timeoutMs?: number;
+  /** 용사 묶음을 기다리는 시간(ms) */
+  heroTimeoutMs?: number;
 }
 
+/** preloadAssets의 결과: background는 몬스터 glb가 모두 끝났을 때(성공·실패) 풀린다. 시작은 이것을 기다리지 않는다. */
+export interface PreloadResult { background: Promise<void>; }
+
 /**
- * 매니페스트의 glb를 불러온다. 모두 오거나 timeoutMs가 지나면 끝난다(느린 망에서도 시작을 막지 않는다).
- * 시간 안에 못 온 종류는 도형 배우로 시작하고, 나중에 도착하면 아직 그 종류를 하나도 만들지 않았을 때만 glb로 바뀐다.
+ * 두 단계로 불러온다.
+ * 1) 용사 넷의 몸과 공유 애니메이션 묶음을 먼저 요청하고 heroTimeoutMs까지 기다린다. 모두 제때 오면 넷 모두 glb,
+ *    하나라도 없거나 늦으면 넷 모두 도형 배우(이번 페이지 동안). 이 단계가 끝나면 바로 돌아온다.
+ * 2) 몬스터 glb는 그다음 뒤에서 받는다(시작을 늦추지 않는다). 그 종류를 하나도 만들기 전에 오면 glb로 바뀐다.
  */
-export async function preloadAssets(opts: PreloadOptions = {}): Promise<void> {
+export async function preloadAssets(opts: PreloadOptions = {}): Promise<PreloadResult> {
   const list = opts.manifest ?? MANIFEST;
   const kinds = Object.keys(list).filter((k) => !requested.has(k));
-  if (kinds.length === 0) return;
+  for (const k of kinds) requested.add(k);
   let loader: GLTFLoader | null = null;
   const load = opts.load ?? ((url: string) => (loader ??= new GLTFLoader()).loadAsync(url));
   const fileUrl = opts.fileUrl ?? assetUrl;
@@ -120,27 +129,49 @@ export async function preloadAssets(opts: PreloadOptions = {}): Promise<void> {
     if (!f) { f = load(fileUrl(file)); files.set(file, f); }
     return f;
   };
-  const jobs = kinds.map(async (kind) => {
-    requested.add(kind);
+  const templateOf = async (kind: string): Promise<Template> => {
     const entry = list[kind];
+    const [gltf, anims] = await Promise.all([fetchFile(entry.url), entry.animUrl ? fetchFile(entry.animUrl) : null]);
+    return prepareTemplate(gltf.scene, anims ? anims.animations : gltf.animations, entry);
+  };
+  const register = (kind: string, template: Template) => {
+    glbFactories.set(kind, () => new GlbActor(template));
+    glbColors.set(kind, new THREE.Color(list[kind].color).getHex());
+  };
+
+  // 1단계: 용사 묶음(전부 아니면 전무)
+  const heroes = kinds.filter((k) => HERO_KINDS.has(k));
+  if (heroes.length > 0) {
+    const set = Promise.all(heroes.map(templateOf));
+    set.catch(() => undefined);     // 시간 초과 뒤의 실패는 조용히
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<'timeout'>((res) => { timer = setTimeout(() => res('timeout'), opts.heroTimeoutMs ?? HERO_TIMEOUT_MS); });
     try {
-      const [gltf, anims] = await Promise.all([fetchFile(entry.url), entry.animUrl ? fetchFile(entry.animUrl) : null]);
+      const r = await Promise.race([set, timeout]);
+      if (r === 'timeout') console.warn('용사 glb가 제때 오지 않아 도형 용사로 시작합니다');
+      else heroes.forEach((k, i) => register(k, r[i]));
+    } catch (err) {
+      console.warn('용사 glb를 불러오지 못해 도형 용사로 시작합니다', err);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // 2단계: 몬스터는 뒤에서
+  const background = Promise.all(kinds.filter((k) => !HERO_KINDS.has(k)).map(async (kind) => {
+    try {
+      const template = await templateOf(kind);
       if (primitiveKinds.has(kind)) {
         console.warn(`glb가 늦게 와서 이번에는 도형 배우를 계속 씁니다: ${kind}`);
         return;
       }
-      const template = prepareTemplate(gltf.scene, anims ? anims.animations : gltf.animations, entry);
-      glbFactories.set(kind, () => new GlbActor(template));
-      glbColors.set(kind, new THREE.Color(entry.color).getHex());
+      register(kind, template);
     } catch (err) {
       // 파일이 없거나 깨졌으면 그 종류만 도형 배우로 남는다
       console.warn(`glb를 불러오지 못해 도형 배우를 씁니다: ${kind}`, err);
     }
-  });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<void>((res) => { timer = setTimeout(res, opts.timeoutMs ?? ASSET_TIMEOUT_MS); });
-  await Promise.race([Promise.all(jobs), timeout]);
-  clearTimeout(timer);
+  })).then(() => undefined);
+  return { background };
 }
 
 /** kind는 ClassId 또는 monsters.json의 키. */
@@ -244,12 +275,14 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
 
   // 도형 배우의 무기·빗자루(그 안의 weaponTip 포함)를 뼈에 쥐여 준다. 복제할 때 함께 복제된다(형상·재질 공유).
   const held: [string, HeldEntry | undefined][] = [[HELD_WEAPON, e.weapon], [HELD_BROOM, e.broom]];
+  const rigs = new Map<string, Rig>();    // 무기와 빗자루를 같은 도형 배우 하나에서 떼어 온다
   for (const [name, h] of held) {
     if (!h) continue;
     const bone = scene.getObjectByName(h.bone);
     const build = RIG_BUILDERS[h.from];
     if (!bone || !build) { console.warn(`무기를 붙일 수 없습니다: ${e.url} ${h.from} ${h.bone}`); continue; }
-    const rig = build();
+    let rig = rigs.get(h.from);
+    if (!rig) { rig = build(); rigs.set(h.from, rig); }
     const item = name === HELD_WEAPON ? rig.weapon : rig.broom;
     if (!item) continue;
     item.removeFromParent();

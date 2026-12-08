@@ -352,7 +352,8 @@ async function start(): Promise<void> {
   const shot = params.get('shot') === '1';
   const setup = SCENES[name];
   if (!setup) throw new Error(`알 수 없는 장면: ${name}`);
-  await preloadAssets();
+  // 개발 장면은 몬스터 glb까지 기다려 스크린샷이 늘 같게 한다(게임 시작은 기다리지 않는다)
+  await (await preloadAssets()).background;
 
   const stage = new Stage(canvas);
   const world = new World(stage, GAME_DATA);
