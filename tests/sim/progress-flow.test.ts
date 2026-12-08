@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import { GAME_DATA } from '../../src/sim/data';
+import { Rng } from '../../src/sim/rng';
+import { applyRaidResult, applyRunResult, newProgress, raidReady, tickCleanup } from '../../src/sim/progress';
+import type { ClassId, RunResult } from '../../src/sim/types';
+
+const data = GAME_DATA;
+const gates = data.zones.gatekeepers;
+const run = (distance: number, over: Partial<RunResult> = {}): RunResult =>
+  ({ distance, kills: 0, gold: 0, demonLordKilled: false, ...over });
+const ALL: ClassId[] = ['sword', 'archer', 'mage', 'priest'];
+
+describe('applyRunResult', () => {
+  it('counts runs, adds gold and marks a pending raid only past the first gatekeeper', () => {
+    const p = newProgress();
+    applyRunResult(p, run(gates[0] - 50, { gold: 5 }), data);
+    expect(p.runs).toBe(1);
+    expect(p.raidPending).toBe(false);
+    expect(p.gold).toBeGreaterThanOrEqual(5);
+    applyRunResult(p, run(gates[0] + 50), data);
+    expect(p.raidPending).toBe(true);
+  });
+
+  it('uses the next gatekeeper after a cleared raid', () => {
+    const p = newProgress();
+    p.raidsCleared = 1;
+    applyRunResult(p, run(gates[1] - 1), data);
+    expect(p.raidPending).toBe(false);
+    applyRunResult(p, run(gates[1] + 100), data);
+    expect(p.raidPending).toBe(true);
+  });
+
+  it('never marks a raid once all four are cleared', () => {
+    const p = newProgress();
+    p.raidsCleared = 4;
+    applyRunResult(p, run(data.balance.roadLength), data);
+    expect(p.raidPending).toBe(false);
+  });
+
+  it('pays the best bonus per formula and no bonus when the best is not beaten', () => {
+    const b = data.balance;
+    const p = newProgress();
+    p.bestDistance = 100;
+    const r = applyRunResult(p, run(300, { gold: 7 }), data);
+    const expected = Math.floor(200 * b.bestBonusPerMeter * Math.exp(b.hpGrowthPerMeter * b.goldExponent * 300));
+    expect(r).toEqual({ bestBonus: expected, newBest: true });
+    expect(p.gold).toBe(7 + expected);
+    expect(p.bestDistance).toBe(300);
+    const r2 = applyRunResult(p, run(250), data);
+    expect(r2).toEqual({ bestBonus: 0, newBest: false });
+    expect(p.bestDistance).toBe(300);
+  });
+
+  it('caps best distance at the road length and records demon lord defeat', () => {
+    const p = newProgress();
+    applyRunResult(p, run(data.balance.roadLength + 500, { demonLordKilled: true }), data);
+    expect(p.bestDistance).toBe(data.balance.roadLength);
+    expect(p.demonLordDefeated).toBe(true);
+  });
+});
+
+describe('applyRaidResult and cleanup', () => {
+  it('success clears the raid and adds gold', () => {
+    const p = newProgress();
+    p.raidPending = true;
+    const picked = applyRaidResult(p, true, 40, ALL, data, new Rng(1));
+    expect(picked).toEqual([]);
+    expect(p.raidsCleared).toBe(1);
+    expect(p.raidPending).toBe(false);
+    expect(p.gold).toBe(40);
+  });
+
+  it('failure with 4 classes cleans up 2 distinct ones', () => {
+    const p = newProgress();
+    p.raidPending = true;
+    const picked = applyRaidResult(p, false, 3, ALL, data, new Rng(2));
+    expect(picked).toHaveLength(2);
+    expect(new Set(picked).size).toBe(2);
+    expect(p.cleanup).toEqual({ classes: picked, remaining: data.balance.cleanupSeconds });
+    expect(p.raidPending).toBe(true);
+    expect(p.raidsCleared).toBe(0);
+  });
+
+  it('failure with 3 classes cleans up 1', () => {
+    const p = newProgress();
+    const picked = applyRaidResult(p, false, 0, ['sword', 'archer', 'mage'], data, new Rng(3));
+    expect(picked).toHaveLength(1);
+    expect(p.cleanup.remaining).toBe(data.balance.cleanupSeconds);
+  });
+
+  it('failure with only the sword cleans up nothing', () => {
+    const p = newProgress();
+    p.raidPending = true;
+    const picked = applyRaidResult(p, false, 0, ['sword'], data, new Rng(4));
+    expect(picked).toEqual([]);
+    expect(p.cleanup).toEqual({ classes: [], remaining: 0 });
+    expect(raidReady(p)).toBe(true);
+  });
+
+  it('raid is not ready during cleanup and is after the timer runs out', () => {
+    const p = newProgress();
+    p.raidPending = true;
+    applyRaidResult(p, false, 0, ALL, data, new Rng(5));
+    expect(raidReady(p)).toBe(false);
+    tickCleanup(p, data.balance.cleanupSeconds / 2);
+    expect(raidReady(p)).toBe(false);
+    tickCleanup(p, data.balance.cleanupSeconds);
+    expect(p.cleanup.remaining).toBe(0);
+    expect(p.cleanup.classes).toEqual([]);
+    expect(raidReady(p)).toBe(true);
+  });
+
+  it('raidReady is false without a pending raid', () => {
+    expect(raidReady(newProgress())).toBe(false);
+  });
+});

@@ -1,4 +1,5 @@
-import type { GameData, NodeDef, Progress } from './types';
+import type { Rng } from './rng';
+import type { ClassId, GameData, NodeDef, Progress, RunResult } from './types';
 
 export function newProgress(): Progress {
   return {
@@ -29,4 +30,58 @@ export function buyNode(p: Progress, nodeId: string, data: GameData): boolean {
   p.gold -= nodeCost(def, level);
   p.levels[nodeId] = level + 1;
   return true;
+}
+
+const RAID_COUNT = 4;
+
+/** 한 판의 결과를 진행에 반영한다. 최고 거리를 넘으면 보너스 골드를 준다. */
+export function applyRunResult(
+  p: Progress, r: RunResult, data: GameData,
+): { bestBonus: number; newBest: boolean } {
+  const b = data.balance;
+  p.runs += 1;
+  let bestBonus = 0;
+  const distance = Math.min(r.distance, b.roadLength);
+  const newBest = distance > p.bestDistance;
+  if (newBest) {
+    bestBonus = Math.floor(
+      (distance - p.bestDistance) * b.bestBonusPerMeter
+        * Math.exp(b.hpGrowthPerMeter * b.goldExponent * distance),
+    );
+    p.bestDistance = distance;
+  }
+  p.gold += r.gold + bestBonus;
+  if (r.demonLordKilled) p.demonLordDefeated = true;
+  if (p.raidsCleared < RAID_COUNT && p.bestDistance >= data.zones.gatekeepers[p.raidsCleared]) {
+    p.raidPending = true;
+  }
+  return { bestBonus, newBest };
+}
+
+export function raidReady(p: Progress): boolean {
+  return p.raidPending && p.cleanup.remaining <= 0;
+}
+
+/** 습격 결과 반영. 실패하면 해금 직업 중 일부가 집 정리에 불려가고, 그 직업들을 돌려준다. */
+export function applyRaidResult(
+  p: Progress, success: boolean, gold: number, unlocked: ClassId[], data: GameData, rng: Rng,
+): ClassId[] {
+  p.gold += gold;
+  if (success) {
+    p.raidsCleared += 1;
+    p.raidPending = false;
+    return [];
+  }
+  const count = unlocked.length >= 4 ? 2 : unlocked.length >= 2 ? 1 : 0;
+  const pool = [...unlocked];
+  const picked: ClassId[] = [];
+  for (let i = 0; i < count; i++) picked.push(pool.splice(rng.int(0, pool.length - 1), 1)[0]);
+  p.cleanup = { classes: picked, remaining: count > 0 ? data.balance.cleanupSeconds : 0 };
+  return picked;
+}
+
+export function tickCleanup(p: Progress, dt: number): void {
+  if (p.cleanup.remaining <= 0) return;
+  p.cleanup.remaining = Math.max(0, p.cleanup.remaining - dt);
+  if (p.cleanup.remaining === 0) p.cleanup.classes = [];
 }
