@@ -2,6 +2,8 @@
 // Vite 서버를 직접 띄우고 창 없는(headless) chromium 1280×720으로 ?scene=<장면>을 연 뒤,
 // [초]초 뒤 $SHOT_DIR/<장면>.png로 저장한다(SHOT_DIR 기본값: <프로젝트 루트>/shots).
 // 콘솔 오류가 있거나 WebGL을 만들 수 없으면 종료 코드 1. 서버와 브라우저는 언제나 닫는다.
+// 선택: --mobile(휴대폰 가로 844×390, 터치 에뮬레이션) / --portrait(휴대폰 세로 390×844, 터치) — 주소에 &touch=1을 붙이고
+//   파일 이름에 -mobile / -portrait를 붙인다. --page=<파일.html>이면 index.html 대신 그 페이지를 연다.
 import { mkdirSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
 import { join, resolve } from 'node:path';
@@ -23,16 +25,26 @@ function freePort(): Promise<number> {
   });
 }
 
+/** 휴대폰 뷰포트 선택지(터치 에뮬레이션). */
+const DEVICES = {
+  mobile: { width: 844, height: 390 },
+  portrait: { width: 390, height: 844 },
+} as const;
+
 async function main(): Promise<number> {
-  const name = process.argv[2];
-  const seconds = Number(process.argv[3] ?? '1');
-  if (!name || !/^[a-z0-9_-]+$/i.test(name) || !Number.isFinite(seconds) || seconds < 0) {
-    console.error('사용법: npm run shot -- <장면> [초]');
+  const flags = process.argv.slice(2).filter((a) => a.startsWith('--'));
+  const [name, secondsArg] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+  const seconds = Number(secondsArg ?? '1');
+  const device = flags.includes('--mobile') ? 'mobile' : flags.includes('--portrait') ? 'portrait' : null;
+  const page0 = flags.find((f) => f.startsWith('--page='))?.slice('--page='.length) ?? '';
+  if (!name || !/^[a-z0-9_-]+$/i.test(name) || !Number.isFinite(seconds) || seconds < 0
+    || !/^([a-z0-9_-]+\.html)?$/i.test(page0)) {
+    console.error('사용법: npm run shot -- <장면> [초] [--mobile|--portrait] [--page=<파일.html>]');
     return 1;
   }
   const outDir = resolve(process.env.SHOT_DIR ?? join(import.meta.dirname, '..', 'shots'));
   mkdirSync(outDir, { recursive: true });
-  const outFile = join(outDir, `${name}.png`);
+  const outFile = join(outDir, `${name}${device ? `-${device}` : ''}.png`);
 
   let server: ViteDevServer | null = null;
   let browser: Browser | null = null;
@@ -45,13 +57,15 @@ async function main(): Promise<number> {
       server: { host: '127.0.0.1', port, strictPort: true, open: false, hmr: false },
     });
     await server.listen();
-    const url = `http://127.0.0.1:${port}/?scene=${encodeURIComponent(name)}`;
+    const url = `http://127.0.0.1:${port}/${page0}?scene=${encodeURIComponent(name)}${device ? '&touch=1' : ''}`;
 
     browser = await chromium.launch({
       headless: true,
       args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--use-gl=angle'],
     });
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+    const page = await browser.newPage(device
+      ? { viewport: DEVICES[device], deviceScaleFactor: 1, hasTouch: true, isMobile: true }
+      : { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
     page.on('console', (msg) => { if (msg.type() === 'error') errors.push(`console: ${msg.text()}`); });
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
 

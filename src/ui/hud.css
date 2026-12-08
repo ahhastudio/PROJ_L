@@ -1,0 +1,204 @@
+/* HUD. 기준 1280×720, 휴대폰 가로 844×390, 세로 390×844에서 겹치지 않게. */
+.hud {
+  position: absolute; inset: 0; pointer-events: none; color: #f4f1e8; z-index: 4;
+  font-family: system-ui, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
+  font-size: 14px; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  user-select: none; -webkit-user-select: none;
+}
+.hud svg { width: 100%; height: 100%; fill: currentColor; display: block; }
+.hud-off { display: none !important; }
+
+/* ---- 상단: 방위 띠 + 거리 바 ---- */
+.hud-top {
+  position: absolute; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  width: min(560px, 62vw); display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+}
+.hud-compass {
+  position: relative; height: 38px; overflow: hidden; border-radius: 6px;
+  background: linear-gradient(to bottom, rgba(10, 14, 24, 0.55), rgba(10, 14, 24, 0.35));
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
+}
+.hud-tick { position: absolute; bottom: 0; width: 1px; height: 6px; background: rgba(255, 255, 255, 0.45); }
+.hud-tick-mid { height: 9px; }
+.hud-tick-major { height: 0; background: none; }
+.hud-letter {
+  position: absolute; bottom: 1px; left: 0; transform: translateX(-50%);
+  font-weight: 800; font-size: 14px; line-height: 16px;
+}
+.hud-tick-major:first-child .hud-letter { color: #ff8f7a; }   /* 북 */
+.hud-mark { position: absolute; top: 2px; width: 18px; height: 18px; transform: translateX(-50%); }
+.hud-mark-castle { color: #ff7062; }
+.hud-mark-landmark { width: 16px; height: 16px; top: 3px; color: #cfc6b0; opacity: 0.35; }
+.hud-mark-landmark.reachable { opacity: 1; color: #ffd75e; filter: drop-shadow(0 0 4px rgba(255, 215, 94, 0.9)); }
+.hud-mark-raid {
+  width: 20px; height: 20px; top: 1px; border-radius: 50%; background: #e0302a; color: #fff;
+  display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 14px;
+  animation: hud-raid 0.8s ease-in-out infinite;
+}
+.hud-mark-raid.edge-left::before, .hud-mark-raid.edge-right::after {
+  position: absolute; top: 3px; border: 7px solid transparent; content: '';
+}
+.hud-mark-raid.edge-left::before { right: 100%; border-right: 8px solid #e0302a; }
+.hud-mark-raid.edge-right::after { left: 100%; border-left: 8px solid #e0302a; }
+.hud-compass-centre {
+  position: absolute; left: 50%; top: 0; transform: translateX(-50%);
+  border: 5px solid transparent; border-top: 7px solid #ffe7a0;
+}
+
+.hud-bar { display: flex; align-items: center; gap: 6px; height: 18px; }
+.hud-bar-home { width: 16px; height: 16px; flex: none; color: #e9dcc0; }
+.hud-bar-end { flex: none; height: 16px; display: flex; align-items: center; font-size: 11px; color: #c9c2b4; white-space: nowrap; }
+.hud-bar-end.castle { width: 18px; color: #ff7062; }
+.hud-track {
+  position: relative; flex: 1; height: 8px; border-radius: 4px;
+  background: rgba(10, 14, 24, 0.55); border: 1px solid rgba(255, 255, 255, 0.3);
+}
+.hud-sanctuary { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: rgba(255, 236, 150, 0.55); }
+.hud-ward { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #9fd0ff; opacity: 0.85; }
+.hud-best { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: #ffd75e; }
+.hud-best-label {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  font-size: 10px; color: #ffd75e; white-space: nowrap;
+}
+.hud-skill {
+  position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; transform: rotate(45deg);
+  background: #fff; border: 2px solid #ff9a3c; box-shadow: 0 0 6px #ff9a3c;
+}
+.hud-bar-text { text-align: center; font-size: 13px; font-weight: 700; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.hud-portrait-hint {
+  display: none; text-align: center; font-size: 12px; color: #ffe7a0;
+  background: rgba(10, 14, 24, 0.5); border-radius: 4px; padding: 2px 6px; align-self: center;
+}
+
+/* ---- 우측 상단: 골드 ---- */
+.hud-right {
+  position: absolute; top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
+  display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-variant-numeric: tabular-nums;
+}
+.hud-gold {
+  display: flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 800;
+  background: rgba(10, 14, 24, 0.45); border-radius: 14px; padding: 3px 10px 3px 6px;
+}
+.hud-coin {
+  width: 16px; height: 16px; border-radius: 50%; flex: none;
+  background: radial-gradient(circle at 35% 35%, #fff3b0, #f1b628 55%, #a86d0b);
+  box-shadow: 0 0 0 1px rgba(80, 50, 0, 0.6);
+}
+.hud-run { display: flex; gap: 10px; font-size: 13px; font-weight: 700; }
+.hud-run-gold { color: #ffd75e; }
+
+/* ---- 좌측 상단: 빨리 감기 ---- */
+.hud-fast {
+  position: absolute; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left));
+  font-weight: 800; font-size: 14px; color: #9fe3ff;
+  background: rgba(10, 14, 24, 0.45); border-radius: 4px; padding: 3px 8px;
+}
+
+/* ---- 조준점 ---- */
+.hud-crosshair {
+  position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px;
+  background:
+    linear-gradient(#fff, #fff) center / 2px 7px no-repeat,
+    linear-gradient(#fff, #fff) center / 7px 2px no-repeat;
+  border: 2px solid rgba(255, 255, 255, 0.7); border-radius: 50%; opacity: 0.8;
+  filter: drop-shadow(0 0 1px #000);
+}
+
+/* ---- 하단: 차지 + 슬롯 ---- */
+.hud-bottom {
+  position: absolute; bottom: max(10px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+}
+.hud-charge { display: flex; align-items: center; gap: 8px; width: min(300px, 60vw); }
+.hud-charge-label { font-size: 12px; font-weight: 700; flex: none; }
+.hud-charge-track {
+  flex: 1; height: 10px; border-radius: 5px; overflow: hidden;
+  background: rgba(10, 14, 24, 0.55); border: 1px solid rgba(255, 255, 255, 0.35);
+}
+.hud-charge-fill { height: 100%; width: 0; background: linear-gradient(to right, #ffcf5a, #ff7a2e); }
+.hud-charge-fill.full { background: linear-gradient(to right, #ffe9a0, #fff); box-shadow: 0 0 8px #fff; }
+
+.hud-slots { display: flex; gap: 6px; align-items: flex-end; }
+.hud-slot {
+  position: relative; width: 52px; height: 52px; box-sizing: border-box; border-radius: 8px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  background: rgba(10, 14, 24, 0.55); border: 2px solid var(--c, #fff);
+}
+.hud-slot-sword { --c: #8fb8ff; }
+.hud-slot-archer { --c: #8fe08a; }
+.hud-slot-mage { --c: #ff9a5a; }
+.hud-slot-priest { --c: #ffe17a; }
+.hud-slot-icon { width: 18px; height: 18px; }
+.hud-slot-icon:empty { width: 14px; height: 14px; border-radius: 50%; background: var(--c); margin: 2px; }
+.hud-slot-name { font-size: 12px; font-weight: 700; line-height: 13px; }
+.hud-slot-sub { font-size: 10px; line-height: 11px; min-height: 11px; color: #d8d2c4; }
+.hud-slot[data-state='locked'] { border-color: rgba(255, 255, 255, 0.25); opacity: 0.55; }
+.hud-slot[data-state='locked'] .hud-slot-icon { color: #bbb; }
+.hud-slot[data-state='cleaning'] { border-style: dashed; }
+.hud-slot[data-state='cleaning'] .hud-slot-icon { color: #e6c79a; }
+.hud-slot[data-state='cleaning'] .hud-slot-sub { color: #ffd2a0; font-weight: 700; }
+
+.hud-union {
+  position: relative; width: 52px; height: 52px; margin-left: 6px; border-radius: 50%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: rgba(10, 14, 24, 0.55); border: 2px solid #c79bff; box-sizing: border-box;
+}
+.hud-union-fill {
+  position: absolute; inset: 3px; border-radius: 50%;
+  background: conic-gradient(rgba(199, 155, 255, 0.75) var(--fill, 0deg), transparent 0);
+}
+.hud-union-label { position: relative; font-size: 12px; font-weight: 800; }
+.hud-union-key { position: relative; display: none; font-size: 11px; font-weight: 900; color: #fff; }
+.hud-union.full { animation: hud-pulse 0.9s ease-in-out infinite; box-shadow: 0 0 12px #c79bff; }
+.hud-union.full .hud-union-key { display: block; }
+
+/* ---- 알림·골드 연출 ---- */
+.hud-toast {
+  position: absolute; left: 50%; top: 30%; transform: translate(-50%, -8px); max-width: 80vw;
+  padding: 8px 16px; border-radius: 8px; background: rgba(10, 14, 24, 0.72); border: 1px solid rgba(255, 231, 160, 0.6);
+  font-size: 16px; font-weight: 700; text-align: center; opacity: 0; transition: opacity 0.25s, transform 0.25s;
+}
+.hud-toast.on { opacity: 1; transform: translate(-50%, 0); }
+.hud-burst-layer { position: absolute; inset: 0; }
+.hud-burst {
+  position: absolute; left: 50%; top: 58%; transform: translate(-50%, -50%); text-align: center; white-space: nowrap;
+  animation: hud-burst-in 0.4s ease-out;
+  transition: opacity 0.6s, transform 0.6s;
+}
+.hud-burst.out { opacity: 0; transform: translate(-50%, -80%); }
+.hud-burst-gold {
+  font-size: 64px; font-weight: 900; color: #ffd75e; line-height: 1;
+  text-shadow: 0 0 18px rgba(255, 190, 40, 0.9), 0 3px 0 #8a5a00, 0 4px 8px #000;
+}
+.hud-burst-label { margin-top: 6px; font-size: 18px; font-weight: 800; }
+
+@keyframes hud-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+@keyframes hud-raid { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+@keyframes hud-burst-in {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
+  60% { opacity: 1; transform: translate(-50%, -50%) scale(1.15); }
+  100% { transform: translate(-50%, -50%) scale(1); }
+}
+
+/* ---- 낮은 화면(휴대폰 가로): 위아래를 촘촘하게 ---- */
+@media (max-height: 480px) {
+  .hud-compass { height: 32px; }
+  .hud-mark { top: 1px; width: 16px; height: 16px; }
+  .hud-letter { font-size: 13px; line-height: 14px; bottom: 0; }
+  .hud-bar-text { margin-top: 6px; font-size: 12px; }
+  .hud-burst-gold { font-size: 48px; }
+  .hud-toast { top: 34%; }
+}
+
+/* ---- 좁은 세로 화면: 위는 화면 폭 전체, 골드는 그 아래, 하단은 터치 버튼 위로 ---- */
+@media (orientation: portrait) and (max-width: 700px) {
+  .hud-top { width: calc(100vw - 24px); }
+  .hud-right { top: 118px; }
+  .hud-fast { top: 118px; }
+  .hud-portrait-hint { display: block; margin-top: 2px; }
+  .hud-bottom { bottom: 196px; }
+  .hud-burst-gold { font-size: 44px; }
+  .hud-toast { top: 36%; }
+}
