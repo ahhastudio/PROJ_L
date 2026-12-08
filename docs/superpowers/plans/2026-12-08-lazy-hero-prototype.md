@@ -731,3 +731,12 @@ export function resolveBearing(mouseBearing: number, elapsed: number, ratio: num
 - [ ] **Step 3:** 연출·HUD 구현, `shot` 시나리오 `union`(포즈와 색 연기, 네 색이 합쳐지는 순간, 날아가는 모습 3장)으로 확인.
 - [ ] **Step 4:** `npm test`·`npm run build` PASS, 커밋 `feat: union finisher`.
 
+
+### Task 12 추가: 터치 조작 (기획자 결정, 작업 12에 포함)
+
+- 입력은 `src/input.ts` 한 곳으로 모은다. 게임 루프는 `InputState { moveX, moveY, turn, charging, fire, union, openTree }`만 읽고, 키보드·마우스와 터치가 같은 상태를 채운다.
+- 터치: 화면 왼쪽 절반을 누르면 그 자리에 가상 스틱이 생겨 마당 이동, 오른쪽 절반 드래그로 조준 방향 회전, 오른쪽 아래 발사 버튼을 누르고 있으면 차지·떼면 발사(차지 중에도 다른 손가락으로 조준 가능). 스킬트리 버튼은 화면 버튼으로도 둔다.
+- 터치 기기에서는 포인터 잠금을 쓰지 않는다. 터치 입력이 처음 들어오면 터치 UI를 보이고, 마우스·키보드 입력이 들어오면 숨긴다.
+- 페이지 스크롤·확대·길게 눌러 선택·당겨서 새로고침이 일어나지 않게 한다(`touch-action: none`, viewport meta, `user-select: none`).
+- HUD는 좁은 세로 화면에서도 겹치지 않게 하고, 누르는 대상은 44px 이상으로 한다. 가로 화면 권장 안내를 세로 화면에서 한 줄 보여 준다.
+- 확인: `shot` 도구에 모바일 뷰포트(예: 844×390, 터치 에뮬레이션) 옵션을 추가해 터치 UI가 보이는 스크린샷을 찍고, 터치 이벤트를 흉내 내 이동·조준·차지·발사가 되는지 자동 시나리오로 확인한다.
