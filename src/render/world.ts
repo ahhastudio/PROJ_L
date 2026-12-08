@@ -30,6 +30,9 @@ export class World {
   private readonly landmarks: LandmarkMarkers;
   private readonly yard: Yard;
   private readonly moat: THREE.MeshBasicMaterial;
+  private readonly castle: THREE.Group;
+  /** 무너지기 전 마왕성 조각들의 높이·기울기와 꼭대기 높이(성 좌표, 처음 무너뜨릴 때 잡아 둔다) */
+  private castleRest: { o: THREE.Object3D; y: number; rz: number; rx: number; top: number }[] | null = null;
   private readonly weights: Weights;
   private readonly palette = newPalette();
   private readonly dir = new THREE.Vector3();
@@ -52,6 +55,7 @@ export class World {
     c.scale.setScalar(CASTLE_SCALE);
     stage.place(c, 0, data.zones.demonLordAt);
     stage.origin.add(c);
+    this.castle = c;
     this.moat = this.buildMoat();
     this.update(0, 0);
   }
@@ -83,6 +87,35 @@ export class World {
   }
 
   /** 마당 가림 판정의 과녁(파티가 선 자리, sim·가슴 높이). 비우면 초점. */
+  /**
+   * 엔딩: 마왕성이 무너진다(t 0 → 1). 조각마다 조금씩 늦게, 점점 빠르게 땅으로 꺼지며 기운다(꼭대기의 85%만큼 꺼져
+   * 낮은 잔해 더미가 남는다). 0이면 원래대로.
+   * 화면만 바꾸고 그 밖의 상태는 없다.
+   */
+  setCastleCollapse(t: number): void {
+    const k = Math.min(1, Math.max(0, Number.isFinite(t) ? t : 0));
+    if (!this.castleRest) {
+      if (k === 0) return;
+      const c = this.castle;
+      c.updateWorldMatrix(true, true);
+      const base = c.getWorldPosition(new THREE.Vector3()).y;
+      const box = new THREE.Box3();
+      this.castleRest = c.children.map((o) => ({
+        o, y: o.position.y, rz: o.rotation.z, rx: o.rotation.x, top: (box.setFromObject(o).max.y - base) / c.scale.y,
+      }));
+    }
+    const n = this.castleRest.length;
+    this.castleRest.forEach((r, i) => {
+      // 조각마다 시작이 다르다(결정적인 섞기), 각자 남은 시간 동안 가속하며 꺼진다
+      const delay = ((i * 7919) % n) / n * 0.45;
+      const u = Math.min(1, Math.max(0, (k - delay) / (1 - delay)));
+      const side = i % 2 === 0 ? 1 : -1;
+      r.o.position.y = r.y - u * u * r.top * 0.85;
+      r.o.rotation.z = r.rz + side * u * 0.22;
+      r.o.rotation.x = r.rx + u * 0.12;
+    });
+  }
+
   setYardTargets(points: readonly { x: number; y: number; h: number }[]): void {
     this.yard.setTargets(points);
   }

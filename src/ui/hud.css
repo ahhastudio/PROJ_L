@@ -171,6 +171,32 @@
 .hud-union.full .hud-union-key { display: block; }
 
 /* ---- 알림·골드 연출 ---- */
+/* 습격: 거리 바 대신 남은 수·거리 글자, 조준점 둘레의 방향 화살표, 큰 경고 */
+.hud-top.raid .hud-bar { display: none; }
+.hud-top.raid .hud-bar-text {
+  font-size: 15px; color: #fff; background: rgba(150, 20, 16, 0.78); border: 1px solid #ff7a6a;
+  border-radius: 6px; padding: 3px 12px; align-self: center;
+}
+.hud-raid-arrow {
+  position: absolute; left: 50%; top: 50%; width: 170px; height: 170px; pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+.hud-raid-arrow::before {
+  content: ''; position: absolute; left: 50%; top: 0; margin-left: -13px;
+  border: 13px solid transparent; border-top: 0; border-bottom: 22px solid #ff3a2e;
+  filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.9));
+}
+.hud-raid-arrow span {
+  position: absolute; left: 50%; top: 24px; width: 20px; margin-left: -10px; text-align: center;
+  font-weight: 900; font-size: 15px; color: #ff3a2e; text-shadow: 0 0 3px #000, 0 0 3px #000;
+}
+.hud-alert {
+  position: absolute; left: 50%; top: 36%; transform: translate(-50%, -50%) scale(0.8); pointer-events: none;
+  font-size: 64px; font-weight: 900; color: #ff3a2e; letter-spacing: 0.08em; opacity: 0;
+  text-shadow: 0 0 6px #000, 0 3px 0 #5a0c08, 0 0 24px rgba(255, 58, 46, 0.6);
+  transition: opacity 0.2s, transform 0.2s;
+}
+.hud-alert.on { opacity: 1; transform: translate(-50%, -50%) scale(1); animation: hud-raid 0.5s ease-in-out infinite; }
 .hud-toast {
   position: absolute; left: 50%; top: 30%; transform: translate(-50%, -8px); max-width: 80vw;
   padding: 8px 16px; border-radius: 8px; background: rgba(10, 14, 24, 0.72); border: 1px solid rgba(255, 231, 160, 0.6);

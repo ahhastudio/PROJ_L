@@ -1,10 +1,11 @@
 // 게임 흐름의 순수한 부분(DOM·three 없음, 단위 테스트 대상):
 // 고정 간격 진행기, 마당 걷기, 차지 확대와 회전 감도, 세로 조준 한계와 수평 보정,
-// 그리고 모드 전이와 차지·발사를 다루는 GameFlow.
+// 그리고 모드 전이와 차지·발사를 다루는 GameFlow, 습격 시계(RaidClock), 결과 뒤 갈 곳·엔딩·집 정리 시간 규칙.
 import { chargeRatio as ratioOf, resolveBearing } from './sim/aim';
 import { clampToYard, normBearing } from './sim/field';
+import { tickCleanup } from './sim/progress';
 import type { Rng } from './sim/rng';
-import type { Balance } from './sim/types';
+import type { Balance, Progress } from './sim/types';
 
 /** 프레임 하나가 진행시키는 실제 경과의 상한(초). 탭을 숨겼다 돌아와도 한 번에 튀지 않는다. */
 export const MAX_FRAME_DT = 0.25;
@@ -104,7 +105,62 @@ export function aimState(aimPitch: number, cam: LevelBand): AimState {
   return 'level';
 }
 
-export type GameMode = 'yard' | 'run' | 'result' | 'tree';
+export type GameMode = 'yard' | 'run' | 'result' | 'tree' | 'raid' | 'ending';
+/** 결과 패널이 보여 주는 것: 판 결과 / 습격 결과. */
+export type ResultKind = 'run' | 'raid';
+
+/** 결과를 닫은 뒤 갈 곳: 판 결과이고 습격 준비가 됐으면(raidReady) 습격, 아니면 스킬트리. 습격 결과 뒤에는 늘 트리. */
+export function afterResult(kind: ResultKind, raidReady: boolean): 'raid' | 'tree' {
+  return kind === 'run' && raidReady ? 'raid' : 'tree';
+}
+
+/** 엔딩은 이번 판에 마왕을 쓰러뜨렸고, 그 전에는 쓰러뜨린 적이 없을 때 한 번만. */
+export function endingDue(demonLordKilled: boolean, defeatedBefore: boolean): boolean {
+  return demonLordKilled && !defeatedBefore;
+}
+
+export type RaidPhase = 'warn' | 'fight' | 'linger' | 'done';
+
+/**
+ * 습격의 단계(실제 시간): 경고(warnSeconds, 몬스터는 아직 서 있다) → 싸움(sim이 돈다, 쏠 수 있다)
+ * → sim 결과가 나면 잠깐 머문다(lingerSeconds, 마지막 처치·들이닥침을 보여 준다) → 끝(결과 패널).
+ */
+export class RaidClock {
+  phase: RaidPhase = 'warn';
+  private t = 0;
+
+  constructor(private readonly warnSeconds: number, private readonly lingerSeconds: number) {}
+
+  get fighting(): boolean { return this.phase === 'fight'; }
+
+  /** 한 프레임. 이번 프레임에 들어선 단계를 돌려준다(그대로면 null). */
+  update(dt: number, outcome: 'ongoing' | 'success' | 'fail'): RaidPhase | null {
+    if (this.phase === 'done') return null;
+    this.t += Number.isFinite(dt) && dt > 0 ? dt : 0;
+    if (this.phase === 'warn') return this.t >= this.warnSeconds ? this.enter('fight') : null;
+    if (this.phase === 'fight') return outcome === 'ongoing' ? null : this.enter('linger');
+    return this.t >= this.lingerSeconds ? this.enter('done') : null;
+  }
+
+  private enter(phase: RaidPhase): RaidPhase {
+    this.phase = phase;
+    this.t = 0;
+    return phase;
+  }
+}
+
+/**
+ * 집 정리 시간을 실제 시간 dt만큼 흘린다(sim의 tickCleanup). ended: 이번에 끝났다(파티 복귀),
+ * save: 저장할 때(화면의 남은 초가 바뀌었거나 끝났다 — 매 프레임 쓰지 않게).
+ */
+export function stepCleanup(p: Progress, dt: number): { ended: boolean; save: boolean } {
+  const before = p.cleanup.remaining;
+  if (!(before > 0)) return { ended: false, save: false };
+  tickCleanup(p, dt);
+  const after = p.cleanup.remaining;
+  const ended = after <= 0;
+  return { ended, save: ended || Math.ceil(after) !== Math.ceil(before) };
+}
 
 /** 발사 입력(InputState의 일부). */
 export interface FireEdges { charging: boolean; firePressed: boolean; fireReleased: boolean; fireCancelled: boolean; }
@@ -114,7 +170,8 @@ export interface ChargeTuning { chargeTime: number; sway: number; }
 export interface Shot { bearing: number; chargeRatio: number; pitch: number; }
 
 /**
- * 모드 전이(yard → run → result → tree → yard, yard ↔ tree)와 마당의 차지·발사.
+ * 모드 전이(yard → run → result → (raid → result →) tree → yard, run → ending → yard, yard ↔ tree)와
+ * 마당(그리고 습격)의 차지·발사.
  * 흔들림 위상은 차지를 시작할 때 씨앗 난수로 정해 매번 다르게 흔들리되 재현 가능하다.
  */
 export class GameFlow {
@@ -151,7 +208,7 @@ export class GameFlow {
    * pitch: 세로 조준(라디안, 위 +). 발사 높낮이는 firedPitch(수평 보정)이고 흔들림이 없어 떼는 순간과 상관없다.
    */
   yardFrame(s: FireEdges, dt: number, aim: number, t: ChargeTuning, autoFire: boolean, active: boolean, pitch = 0): Shot | null {
-    if (this.mode !== 'yard') return null;
+    if (this.mode !== 'yard' && this.mode !== 'raid') return null;
     if (this.holding) this.elapsed = this.pinned ?? this.elapsed + dt;
     if (s.fireReleased) {
       if (!this.holding) this.startCharge();
@@ -185,10 +242,14 @@ export class GameFlow {
 
   /** 마당 → 판. */
   launch(): boolean { return this.go('yard', 'run'); }
-  /** 판 → 결과. */
-  finishRun(): boolean { return this.go('run', 'result'); }
-  /** 결과 → 스킬트리(트리를 닫으면 마당). */
-  closeResult(): boolean { return this.go('result', 'tree'); }
+  /** 판 → 결과(처음 마왕을 쓰러뜨렸으면 엔딩). */
+  finishRun(ending = false): boolean { return this.go('run', ending ? 'ending' : 'result'); }
+  /** 결과 → 스킬트리(트리를 닫으면 마당) 또는 습격(afterResult가 정한다). */
+  closeResult(next: 'raid' | 'tree' = 'tree'): boolean { return this.go('result', next); }
+  /** 습격 → 결과. */
+  finishRaid(): boolean { return this.go('raid', 'result'); }
+  /** 엔딩 → 마당(계속하기). */
+  closeEnding(): boolean { return this.go('ending', 'yard'); }
   /** 마당 → 스킬트리. */
   openTree(): boolean { return this.go('yard', 'tree'); }
   /** 스킬트리 → 마당. */

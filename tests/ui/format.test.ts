@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDistance, formatNumber, formatSeconds } from '../../src/ui/format';
+import { formatDistance, formatNumber, formatPlayTime, formatSeconds } from '../../src/ui/format';
 
 describe('formatNumber', () => {
   it('1000 미만은 정수, 이상은 K·M·B·T, 그 이상은 지수', () => {
@@ -51,5 +51,17 @@ describe('formatSeconds', () => {
     expect(formatSeconds(0)).toBe('0초');
     expect(formatSeconds(-1)).toBe('0초');
     expect(formatSeconds(NaN)).toBe('0초');
+  });
+});
+
+describe('formatPlayTime', () => {
+  it('1분 미만은 초, 1시간 미만은 분·초, 그 이상은 시간·분·초(초는 버림)', () => {
+    expect(formatPlayTime(45.9)).toBe('45초');
+    expect(formatPlayTime(125)).toBe('2분 05초');
+    expect(formatPlayTime(3723.4)).toBe('1시간 02분 03초');
+  });
+  it('깨진 값은 0초', () => {
+    expect(formatPlayTime(Number.NaN)).toBe('0초');
+    expect(formatPlayTime(-3)).toBe('0초');
   });
 });

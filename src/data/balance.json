@@ -47,6 +47,8 @@
   },
   "raid": {
     "startMin": 120, "startMax": 200, "walkSpeed": 4, "spread": 0.35,
-    "rewardMult": 5, "countBase": 12, "countPerRaid": 12, "hpFactors": [1.2, 2.0, 7.5, 30.0]
-  }
+    "rewardMult": 5, "countBase": 12, "countPerRaid": 12, "hpFactors": [1.2, 2.0, 7.5, 30.0],
+    "warnSeconds": 2, "lingerSeconds": 1.2
+  },
+  "ending": { "collapseSeconds": 4, "panelDelay": 2.5 }
 }

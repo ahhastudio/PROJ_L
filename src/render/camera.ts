@@ -143,10 +143,10 @@ export class CameraRig {
     this.focusY += (wy - this.focusY) * k;
   }
 
-  /** 고정 시점(확인용 장면 등): 초점은 집(0, 0), eye에서 look을 본다(화면 좌표). */
-  setStatic(eye: THREE.Vector3, look: THREE.Vector3): void {
+  /** 고정 시점(확인용 장면·엔딩): 초점은 (focusX, focusY)(기본 집), 그 초점 기준 eye에서 look을 본다(화면 좌표). */
+  setStatic(eye: THREE.Vector3, look: THREE.Vector3, focusX = 0, focusY = 0): void {
     this.setMode('static');
-    this.setTarget(0, 0, 0, 0);
+    this.setTarget(focusX, focusY, 0, 0);
     this.staticEye.copy(eye);
     this.staticLook.copy(look);
   }
@@ -215,8 +215,8 @@ export class CameraRig {
     this.targetBearing = bearing;
     this.targetZoom = Math.min(1, Math.max(0, zoom01));
     if (this.mode !== 'follow') {
-      this.targetFocusX = this.mode === 'static' ? 0 : wx;
-      this.targetFocusY = this.mode === 'static' ? 0 : wy;
+      this.targetFocusX = wx;
+      this.targetFocusY = wy;
     }
   }
 
