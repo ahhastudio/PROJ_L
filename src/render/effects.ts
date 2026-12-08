@@ -1,17 +1,20 @@
 // 기술 이펙트: 날아가는 검기·화살·파이어볼, 맞음·처치·폭발·소멸, 성역 펼침, 습격 돌파 번쩍임, 숫자 팝업.
-// 모든 것은 stage.origin(떠다니는 원점) 아래 (x, y, -d)에 놓인다. 숫자는 캔버스 글자 스프라이트(HTML 아님).
+// 모든 것은 stage.origin(떠다니는 원점) 아래 sim 세계 좌표에 simToWorld / Stage.place로 놓인다.
+// 기술과 explode·projEnd 이벤트의 d·x는 그 기술의 발사 좌표계라 toWorld(d, x, ox, oy, bearing)로 바꾼다.
+// 숫자는 캔버스 글자 스프라이트(HTML 아님).
 import * as THREE from 'three';
+import { toWorld } from '../sim/field';
 import type { ClassId, Monster, Projectile, SimEvent } from '../sim/types';
 import type { CameraRig } from './camera';
 import { ACTOR_COLORS } from './primitive-rigs';
+import { NumberPops } from './effect-numbers';
 import { MAKERS, basic, type ProjVisual } from './skill-visuals';
-import type { Stage } from './scene';
+import { simToWorld, type Stage } from './scene';
 import { glowTexture, toonMaterial } from './toon';
 import type { World } from './world';
 
 const MAX_PARTICLES = 420;
 const MAX_SHARDS = 260;
-const MAX_NUMBERS = 40;
 const MAX_BOOMS = 10;
 // 한 프레임에 하는 일의 상한(update에서 다시 채운다). 배속 중 한 프레임에 처치가 몰려도 일의 양은 일정하다.
 // 넘친 이벤트는 숫자·파편·번쩍임만 건너뛴다(몬스터 쓰러짐은 MonsterView가 그대로 보여 준다).
@@ -21,6 +24,8 @@ const BURST_BUDGET = 10;     // 맞음 번쩍임·소멸 흩어짐
 const SANCTUARY_SECONDS = 0.8;
 const BREACH_SECONDS = 0.7;
 const SMOKE = new THREE.Color(0x5a4c4c);
+/** 목록에서 빠진 기술의 좌표계를 기억해 두는 개수(이벤트가 늦게 와도 자리를 잡게). */
+const MAX_FRAMES = 64;
 const SKILL_COLOR: Record<ClassId, number> = { sword: 0x7ad8ff, archer: 0xd8ff6a, mage: 0xff7a1a, priest: 0xffe27a };
 
 // ── 짧은 이펙트 조각들 ────────────────────────────────────────────
@@ -30,11 +35,14 @@ interface Particle {
   vx: number; vy: number; vz: number; grav: number; s0: number; s1: number; op: number;
 }
 interface Shard { life: number; max: number; p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; spin: number; s: number; }
-interface NumberPop { sprite: THREE.Sprite; tex: THREE.CanvasTexture; ctx: CanvasRenderingContext2D; life: number; w: number; }
 interface Boom { group: THREE.Group; ball: THREE.Mesh; core: THREE.Mesh; ring: THREE.Mesh; life: number; radius: number; }
 
-/** 맞음·처치 이벤트의 몬스터를 id로 찾는다. MonsterView가 이를 구현한다(목록을 따로 들고 있지 않는다). */
-export interface MonsterLookup { monster(id: number): Monster | undefined; }
+/** 배우가 서 있는 세계 자리(h는 발밑 높이). */
+export interface StandSpot { wx: number; wy: number; h: number; }
+/** 맞음·처치 이벤트의 monsterId를 몬스터와 그 배우의 세계 자리로. MonsterView가 구현한다(목록을 따로 들고 있지 않는다). */
+export interface MonsterLookup { monsterAt(id: number, out: StandSpot): Monster | undefined; }
+/** 기술 하나의 발사 좌표계. */
+interface Frame { ox: number; oy: number; bearing: number; }
 
 /** 큰 수는 만·억으로 줄여 쓴다. */
 export function formatNumber(v: number): string {
@@ -57,11 +65,16 @@ export class Effects {
   private readonly shards: Shard[] = [];
   private readonly shardMesh: THREE.InstancedMesh;
   private nextShard = 0;
-  private readonly numbers: NumberPop[] = [];
-  private nextNumber = 0;
+  private readonly numbers: NumberPops;
   private readonly booms: Boom[] = [];
   private nextBoom = 0;
   private readonly monsters: MonsterLookup | null;
+  /** projId → 발사 좌표계. sync()에서 채운다(이벤트를 처리할 때 기술이 목록에 없어도 자리를 찾는다). */
+  private readonly frames = new Map<number, Frame>();
+  /** 마지막으로 본 기술의 방위(처치 파편이 그쪽으로 더 튄다). */
+  private lastBearing = 0;
+  private readonly spot: StandSpot = { wx: 0, wy: 0, h: 0 };
+  private readonly fwd = new THREE.Vector3();
   private numberBudget = NUMBER_BUDGET;
   private shardBudget = SHARD_BUDGET;
   private burstBudget = BURST_BUDGET;
@@ -85,6 +98,7 @@ export class Effects {
     this.camera = camera;
     this.world = world ?? null;
     this.monsters = monsters ?? null;
+    this.numbers = new NumberPops(stage);
     const shardMat = toonMaterial(0xffffff);
     this.shardMesh = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(0.22, 0), shardMat, MAX_SHARDS);
     this.shardMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -113,9 +127,9 @@ export class Effects {
       this.stage.origin.add(v.group);
       this.spare[cls].push(v);
     }
-    this.spawn(-1000, 0, -50, 0xffffff, { vx: 0, vy: 0, vz: 0, life: 0.01, s0: 0, s1: 0, grav: 0, additive: false });
-    this.popNumber('0', -1000, 0, -50, '#fff', '#000');
-    this.boom(-1000, 0, 0.01, false);
+    this.spawn(0, -1000, -50, 0xffffff, { vx: 0, vy: 0, vz: 0, life: 0.01, s0: 0, s1: 0, grav: 0, additive: false });
+    this.numbers.pop('0', 0, -1000, -50, '#fff', '#000');
+    this.boom(0, -1000, 0.01, false);
     const hidden: THREE.Object3D[] = [this.breach];
     for (const list of Object.values(this.spare)) for (const v of list) hidden.push(v.group);
     for (const o of hidden) o.visible = true;
@@ -133,45 +147,60 @@ export class Effects {
       case 'hit': {
         const showNumber = !this.quiet && this.numberBudget > 0;
         if (this.burstBudget <= 0 && !showNumber) return;
-        const m = this.monsters?.monster(e.monsterId);
+        const m = this.monsters?.monsterAt(e.monsterId, this.spot);
         if (!m) return;
         const p = projectiles.find((x) => x.id === e.projId);
-        const y = monsterMidY(m);
-        const x = m.blocksRoad && p ? p.x : m.x;
+        const y = this.spot.h + monsterMidY(m);
+        let wx = this.spot.wx, wy = this.spot.wy;
+        if (m.blocksRoad && p) {
+          // 길을 막는 몬스터(문지기·결계)는 기술이 지나는 자리에서 맞는다
+          const w = toWorld(m.d, p.x, p.ox, p.oy, p.bearing);
+          wx = w.wx; wy = w.wy;
+        }
         if (this.burstBudget > 0) {
           this.burstBudget--;
-          this.burst(m.d, x, y, 4, p ? SKILL_COLOR[p.cls] : 0xffffff, { flash: 1.6 + m.radius, size: 0.3, life: 0.35 });
+          this.burst(wx, wy, y, 4, p ? SKILL_COLOR[p.cls] : 0xffffff, { flash: 1.6 + Math.min(m.radius, 4), size: 0.3, life: 0.35 });
         }
         if (showNumber) {
           this.numberBudget--;
-          this.popNumber(formatNumber(e.damage), m.d, x, y + 0.9, '#ffffff', '#3a1020');
+          this.numbers.pop(formatNumber(e.damage), wx, wy, y + 0.9, '#ffffff', '#3a1020');
         }
         return;
       }
       case 'kill': {
         const showNumber = !this.quiet && this.numberBudget > 0 && e.gold > 0;
         if (this.shardBudget <= 0 && !showNumber) return;
-        const m = this.monsters?.monster(e.monsterId);
+        const m = this.monsters?.monsterAt(e.monsterId, this.spot);
         if (!m || m.type === 'barrier') return;
-        const n = Math.min(this.shardBudget, Math.round(6 + m.radius * 6));
+        const { wx, wy } = this.spot;
+        const y = this.spot.h + monsterMidY(m);
+        const size = Math.min(m.radius, 4);
+        const n = Math.min(this.shardBudget, Math.round(6 + size * 6));
         this.shardBudget -= n;
         const col = ACTOR_COLORS[m.type] ?? 0xcccccc;
-        for (let i = 0; i < n; i++) this.shard(m.d, m.x, monsterMidY(m), col, m.radius);
+        for (let i = 0; i < n; i++) this.shard(wx, wy, y, col, size);
         if (showNumber) {
           this.numberBudget--;
-          this.popNumber(`+${formatNumber(e.gold)}`, m.d, m.x, monsterMidY(m) + 1.6, '#ffd84a', '#5a3200', true);
+          this.numbers.pop(`+${formatNumber(e.gold)}`, wx, wy, y + 1.6, '#ffd84a', '#5a3200', true);
         }
         return;
       }
-      case 'explode':
-        this.boom(e.d, e.x, e.radius);
+      case 'explode': {
+        const f = this.frameOf(e.projId, projectiles);
+        if (!f) return;
+        const w = toWorld(e.d, e.x, f.ox, f.oy, f.bearing);
+        this.boom(w.wx, w.wy, e.radius);
         return;
+      }
       case 'projEnd': {
         if (this.burstBudget <= 0) return;
+        const f = this.frameOf(e.projId, projectiles);
+        if (!f) return;
         this.burstBudget--;
         const p = projectiles.find((x) => x.id === e.projId);
         const col = p ? SKILL_COLOR[p.cls] : 0xffffff;
-        this.burst(e.d, e.x, 1.0, 16, col, { speed: 4, life: 0.6, size: 0.5 });
+        const w = toWorld(e.d, e.x, f.ox, f.oy, f.bearing);
+        this.burst(w.wx, w.wy, 1.0, 16, col, { speed: 4, life: 0.6, size: 0.5 });
         return;
       }
       case 'sanctuary':
@@ -187,12 +216,14 @@ export class Effects {
     }
   }
 
-  /** 살아 있는 기술마다 모양을 하나씩 붙이고, 끝난 기술의 모양은 거둔다. */
+  /** 살아 있는 기술마다 모양을 하나씩 붙이고(발사 방위를 향하게), 끝난 기술의 모양은 거둔다. */
   sync(projectiles: Projectile[]): void {
     const seen = new Set<number>();
     for (const p of projectiles) {
+      this.remember(p);
       if (!p.alive) continue;
       seen.add(p.id);
+      this.lastBearing = p.bearing;
       let v = this.visuals.get(p.id);
       if (!v) {
         v = this.spare[p.cls].pop() ?? MAKERS[p.cls]();
@@ -202,8 +233,8 @@ export class Effects {
         this.visuals.set(p.id, v);
         if (p.cls === 'sword') v.group.scale.set(this.swordHalfWidth, 1, 1 + this.swordHalfWidth * 0.15);
       }
-      v.group.position.x = p.x;
-      v.group.position.z = -p.d;
+      const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
+      this.stage.place(v.group, w.wx, w.wy, v.height, p.bearing);
       this.trail(v, p);
       v.lastD = p.d; v.lastX = p.x;
     }
@@ -215,6 +246,20 @@ export class Effects {
     }
   }
 
+  /** 기술의 발사 좌표계를 기억한다(가장 오래된 것부터 잊는다). */
+  private remember(p: Projectile): void {
+    const f = this.frames.get(p.id);
+    if (f && f.ox === p.ox && f.oy === p.oy && f.bearing === p.bearing) return;
+    this.frames.delete(p.id);
+    this.frames.set(p.id, { ox: p.ox, oy: p.oy, bearing: p.bearing });
+    if (this.frames.size > MAX_FRAMES) this.frames.delete(this.frames.keys().next().value!);
+  }
+
+  /** 이벤트의 projId가 가리키는 기술의 좌표계: 목록에서 찾고, 없으면 기억해 둔 것. */
+  private frameOf(projId: number, projectiles: Projectile[]): Frame | undefined {
+    return projectiles.find((x) => x.id === projId) ?? this.frames.get(projId);
+  }
+
   update(dt: number): void {
     this.numberBudget = NUMBER_BUDGET;
     this.shardBudget = SHARD_BUDGET;
@@ -224,7 +269,7 @@ export class Effects {
     for (const v of this.visuals.values()) this.animateVisual(v, t);
     this.updateParticles(dt);
     this.updateShards(dt);
-    this.updateNumbers(dt);
+    this.numbers.update(dt);
     this.updateBooms(dt);
     if (this.sanctuaryT >= 0) {
       this.sanctuaryT += dt;
@@ -257,29 +302,34 @@ export class Effects {
   /** 지난 프레임 자리에서 지금 자리까지 꼬리 알갱이를 몇 개 뿌린다(배속이어도 개수는 일정). */
   private trail(v: ProjVisual, p: Projectile): void {
     const n = v.cls === 'mage' ? 7 : v.cls === 'sword' ? 2 : 1;
+    // 꼬리 자리는 발사 좌표(d 앞, x 오른쪽)로 정하고 세계 좌표로 바꾼다
+    const at = (dd: number, xx: number) => toWorld(dd, xx, p.ox, p.oy, p.bearing);
     for (let i = 0; i < n; i++) {
       const k = Math.random();
       const d = v.lastD + (p.d - v.lastD) * k, x = v.lastX + (p.x - v.lastX) * k;
       if (v.cls === 'mage') {
         const fire = Math.random() < 0.5 ? 0xff9a2a : 0xff4a10;
-        this.spawn(d + 0.3, x + (Math.random() - 0.5) * 0.7, 1.6 + (Math.random() - 0.5) * 0.6, fire, {
-          vx: (Math.random() - 0.5) * 1.2, vy: 1.2 + Math.random(), vz: 0, life: 0.5, s0: 1.0, s1: 0.2, grav: -1, additive: false,
+        const w = at(d + 0.3, x + (Math.random() - 0.5) * 0.7);
+        this.spawn(w.wx, w.wy, 1.6 + (Math.random() - 0.5) * 0.6, fire, {
+          vx: (Math.random() - 0.5) * 1.2, vy: 1.2 + Math.random(), vz: (Math.random() - 0.5) * 1.2, life: 0.5, s0: 1.0, s1: 0.2, grav: -1, additive: false,
         });
       } else if (v.cls === 'sword') {
-        const side = (Math.random() * 2 - 1) * this.swordHalfWidth;
-        this.spawn(d - 0.4, x + side, 0.6 + Math.random() * 0.5, 0x9ae0ff, {
+        const w = at(d - 0.4, x + (Math.random() * 2 - 1) * this.swordHalfWidth);
+        this.spawn(w.wx, w.wy, 0.6 + Math.random() * 0.5, 0x9ae0ff, {
           vx: 0, vy: 0.4, vz: 0, life: 0.35, s0: 0.5, s1: 0.05, grav: 0, additive: false,
         });
       } else {
-        this.spawn(d, x, 1.2, 0xf0ff9a, { vx: 0, vy: 0, vz: 0, life: 0.3, s0: 0.35, s1: 0.05, grav: 0, additive: true });
+        const w = at(d, x);
+        this.spawn(w.wx, w.wy, 1.2, 0xf0ff9a, { vx: 0, vy: 0, vz: 0, life: 0.3, s0: 0.35, s1: 0.05, grav: 0, additive: true });
       }
     }
   }
 
   // ── 알갱이 ────────────────────────────────────────────────────
 
+  /** 세계 자리 (wx, wy)의 높이 y에 알갱이 하나. 속도(vx, vy, vz)는 화면 좌표 방향. */
   private spawn(
-    d: number, x: number, y: number, color: number,
+    wx: number, wy: number, y: number, color: number,
     o: { vx: number; vy: number; vz: number; life: number; s0: number; s1: number; grav: number; additive: boolean; op?: number },
   ): void {
     let p: Particle;
@@ -293,7 +343,7 @@ export class Effects {
       p = this.particles[this.nextParticle];        // 가장 오래된 것을 다시 쓴다
       this.nextParticle = (this.nextParticle + 1) % MAX_PARTICLES;
     }
-    p.sprite.position.set(x, y, -d);
+    simToWorld(wx, wy, p.sprite.position, y);
     p.sprite.visible = true;
     p.mat.color.setHex(color);
     p.mat.blending = o.additive ? THREE.AdditiveBlending : THREE.NormalBlending;
@@ -302,17 +352,17 @@ export class Effects {
   }
 
   /** 한 점에서 사방으로 튀는 빛 알갱이. flash를 주면 가운데에 큰 번쩍임도 하나. */
-  private burst(d: number, x: number, y: number, n: number, color: number,
+  private burst(wx: number, wy: number, y: number, n: number, color: number,
     o: { speed?: number; life?: number; size?: number; flash?: number } = {}): void {
     if (o.flash) {
-      this.spawn(d - 0.2, x, y, 0xffffff, { vx: 0, vy: 0, vz: 0, life: 0.16, s0: o.flash * 0.5, s1: o.flash, grav: 0, additive: false, op: 0.95 });
-      this.spawn(d - 0.1, x, y, color, { vx: 0, vy: 0, vz: 0, life: 0.22, s0: o.flash, s1: o.flash * 1.6, grav: 0, additive: true });
+      this.spawn(wx, wy, y, 0xffffff, { vx: 0, vy: 0, vz: 0, life: 0.16, s0: o.flash * 0.5, s1: o.flash, grav: 0, additive: false, op: 0.95 });
+      this.spawn(wx, wy, y, color, { vx: 0, vy: 0, vz: 0, life: 0.22, s0: o.flash, s1: o.flash * 1.6, grav: 0, additive: true });
     }
     const sp = o.speed ?? 3;
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, u = Math.random() * 2 - 1;
       const r = Math.sqrt(1 - u * u);
-      this.spawn(d, x, y, color, {
+      this.spawn(wx, wy, y, color, {
         vx: Math.cos(a) * r * sp, vy: u * sp * 0.6 + 1, vz: Math.sin(a) * r * sp,
         life: (o.life ?? 0.5) * (0.6 + Math.random() * 0.6), s0: o.size ?? 0.5, s1: 0.02, grav: 3, additive: false,
       });
@@ -336,14 +386,15 @@ export class Effects {
 
   // ── 파편 ──────────────────────────────────────────────────────
 
-  private shard(d: number, x: number, y: number, color: number, radius: number): void {
+  private shard(wx: number, wy: number, y: number, color: number, radius: number): void {
     const i = this.nextShard;
     this.nextShard = (this.nextShard + 1) % MAX_SHARDS;     // 넘치면 가장 오래된 파편을 다시 쓴다
     const s = this.shards[i];
     const a = Math.random() * Math.PI * 2, sp = 1.5 + Math.random() * 2.5;
-    s.p.set(x + (Math.random() - 0.5) * radius, y + (Math.random() - 0.5) * radius, -d);
-    // 기술이 밀고 가는 쪽(앞, -z)으로 더 튄다
-    s.v.set(Math.cos(a) * sp, 3 + Math.random() * 3.5, Math.sin(a) * sp * 0.6 - 2.5);
+    simToWorld(wx + (Math.random() - 0.5) * radius, wy + (Math.random() - 0.5) * radius, s.p, y + (Math.random() - 0.5) * radius);
+    // 기술이 밀고 가는 쪽(마지막 기술의 방위)으로 더 튄다
+    simToWorld(Math.sin(this.lastBearing) * 2.5, Math.cos(this.lastBearing) * 2.5, this.fwd);
+    s.v.set(Math.cos(a) * sp + this.fwd.x, 3 + Math.random() * 3.5, Math.sin(a) * sp * 0.6 + this.fwd.z);
     s.r.set(Math.random() * 6, Math.random() * 6, 0);
     s.spin = (Math.random() - 0.5) * 20;
     s.s = (0.5 + Math.random() * 0.6) * (0.6 + radius * 0.6);
@@ -371,72 +422,9 @@ export class Effects {
     if (any) this.shardMesh.instanceMatrix.needsUpdate = true;
   }
 
-  // ── 숫자 ──────────────────────────────────────────────────────
-
-  private popNumber(text: string, d: number, x: number, y: number, fill: string, stroke: string, coin = false): void {
-    let n: NumberPop;
-    if (this.numbers.length < MAX_NUMBERS) {
-      const canvas = document.createElement('canvas');
-      canvas.width = 256; canvas.height = 64;
-      const tex = new THREE.CanvasTexture(canvas);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false, sizeAttenuation: false,
-      }));
-      sprite.renderOrder = 900;
-      this.stage.origin.add(sprite);
-      n = { sprite, tex, ctx: canvas.getContext('2d')!, life: 0, w: 1 };
-      this.numbers.push(n);
-    } else {
-      n = this.numbers[this.nextNumber];
-      this.nextNumber = (this.nextNumber + 1) % MAX_NUMBERS;
-    }
-    const ctx = n.ctx;
-    ctx.clearRect(0, 0, 256, 64);
-    ctx.font = 'bold 46px sans-serif';
-    ctx.textBaseline = 'middle';
-    const tw = ctx.measureText(text).width;
-    const left = coin ? 44 : 6;
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 9;
-    ctx.strokeStyle = stroke;
-    ctx.fillStyle = fill;
-    if (coin) {
-      ctx.beginPath(); ctx.arc(24, 32, 17, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffc020'; ctx.fill(); ctx.lineWidth = 5; ctx.stroke();
-      ctx.fillStyle = '#fff2a0'; ctx.fillRect(21, 22, 6, 20);
-      ctx.lineWidth = 9; ctx.fillStyle = fill;
-    }
-    ctx.strokeText(text, left, 34);
-    ctx.fillText(text, left, 34);
-    n.tex.needsUpdate = true;
-    n.w = Math.min(256, left + tw + 8) / 256;
-    n.sprite.material.map!.repeat.set(n.w, 1);
-    n.sprite.position.set(x + (Math.random() - 0.5) * 0.8, y + Math.random() * 0.4, -d);   // 겹치지 않게 조금 흩뜨린다
-    n.sprite.visible = true;
-    n.life = 1;
-  }
-
-  private updateNumbers(dt: number): void {
-    for (const n of this.numbers) {
-      if (n.life <= 0) continue;
-      n.life -= dt;
-      if (n.life <= 0) { n.sprite.visible = false; continue; }
-      const k = 1 - n.life;
-      n.sprite.position.y += dt * 1.6;
-      const pop = k < 0.12 ? 0.6 + (k / 0.12) * 0.6 : 1.2 - Math.min(0.2, (k - 0.12));
-      // 화면에서 늘 같은 크기(거리와 상관없이 읽힌다). 카메라 바로 앞이면 지운다.
-      const h = 0.045 * pop;
-      n.sprite.scale.set(h * 4 * n.w, h, 1);
-      n.sprite.getWorldPosition(this.sv);
-      const near = smoothstep(4, 9, this.sv.distanceTo(this.stage.camera.position));
-      n.sprite.material.opacity = (k > 0.7 ? (1 - k) / 0.3 : 1) * near;
-    }
-  }
-
   // ── 폭발 ──────────────────────────────────────────────────────
 
-  private boom(d: number, x: number, radius: number, shake = true): void {
+  private boom(wx: number, wy: number, radius: number, shake = true): void {
     let b: Boom;
     if (this.booms.length < MAX_BOOMS) {
       const group = new THREE.Group();
@@ -453,14 +441,14 @@ export class Effects {
       b = this.booms[this.nextBoom];
       this.nextBoom = (this.nextBoom + 1) % MAX_BOOMS;
     }
-    b.group.position.set(x, 0, -d);
+    this.stage.place(b.group, wx, wy);
     b.group.visible = true;
     b.life = 0.55;
     b.radius = radius;
     if (shake) this.camera.shake(Math.min(0.7, 0.25 + radius * 0.06));
     for (let i = 0; i < 14; i++) {
       const a = Math.random() * Math.PI * 2, sp = radius * (1 + Math.random());
-      this.spawn(d, x, 0.8, Math.random() < 0.5 ? 0xff8a1a : 0x6a5a5a, {
+      this.spawn(wx, wy, 0.8, Math.random() < 0.5 ? 0xff8a1a : 0x6a5a5a, {
         vx: Math.cos(a) * sp, vy: 2 + Math.random() * 3, vz: Math.sin(a) * sp,
         life: 0.7, s0: 1.4, s1: 2.6, grav: 1, additive: false, op: 0.8,
       });
@@ -488,10 +476,6 @@ export class Effects {
   }
 }
 
-function smoothstep(a: number, b: number, v: number): number {
-  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-}
 
 /** 몬스터 몸 가운데쯤 높이(반경으로 어림). */
 function monsterMidY(m: Monster): number {

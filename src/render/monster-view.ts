@@ -1,0 +1,386 @@
+// 들판 몬스터 배우. 초점 둘레의 들판 무리(시드로 칸마다 정해짐)와 남은 이벤트 대상을 보여 주고,
+// 판 중에는 발사선 몬스터(RunSim 목록)의 체력·생사를 key로 덮어쓴다. 같은 몬스터는 판 전후로 같은 배우다.
+//
+// 표시 한도: 초점에서 가까운 순으로 상세 배우 DETAIL_MAX마리, 그 밖 MARKER_RANGE까지는 값싼 단순 표식(인스턴스 메시 하나).
+// 기술을 빨리 따라가도 프레임 일이 묶이도록:
+//  - 들판은 칸 단위로 캐시한다. 초점의 칸이 바뀔 때만 새로 들어온 칸을 만들고 멀어진 칸을 버린다.
+//  - 가까운 순 고르기는 초점이 SELECT_STEP 넘게 움직였거나 처치가 있었을 때만(아니면 SELECT_PERIOD마다) 다시 한다.
+//  - 새 배우 만들기는 프레임당 CREATE_PER_FRAME개까지(풀 재사용은 제한 없음). 못 만든 몬스터는 그동안 표식으로 보인다.
+// 모든 자리는 Stage.place / simToWorld로 놓는다(sim 세계 좌표).
+import * as THREE from 'three';
+import { cellMonsters, landmarkMonster, normBearing } from '../sim/field';
+import type { GameData, Monster, SimEvent } from '../sim/types';
+import { ANIM_SECONDS, createActor, type Actor } from './assets';
+import type { MonsterLookup, StandSpot } from './effects';
+import { ACTOR_COLORS } from './primitive-rigs';
+import { simToWorld, type Stage } from './scene';
+import { toonMaterial } from './toon';
+import type { World } from './world';
+
+const DETAIL_MAX = 150;
+const MARKER_RANGE = 400;
+/** 이벤트 대상·마왕은 이 거리 안이면 개수 한도와 상관없이 늘 상세 배우로 보인다. */
+const SPECIAL_RANGE = 3000;
+const MAX_MARKERS = 1200;
+const SELECT_STEP = 4;
+const SELECT_PERIOD = 0.5;
+const CREATE_PER_FRAME = 12;
+/** 동시에 쓰러지는 배우 상한. 넘치면 가장 오래된 것을 바로 거둔다(빨리 감기 때 한 프레임 처치가 몰려도). */
+const MAX_DYING = 32;
+const NO_ACTOR = 'barrier';
+const WARD_TYPES: ReadonlySet<string> = new Set(['gatekeeper', 'barrier']);
+const CELL_KEY = /^-?\d+:-?\d+:\d+:\d+$/;
+const LANDMARK_PREFIX = 'landmark:';
+/** 중간보스는 소굴(바위 무더기) 입구 앞, 집 쪽으로 이만큼 나와 선다. 보물상자는 받침돌 위. */
+const MINIBOSS_STAND = 7;
+const CHEST_STAND_HEIGHT = 0.64;
+
+interface Rec {
+  key: string;
+  type: string;
+  /** 들판·이벤트 대상 몬스터(setField). 판에만 있는 몬스터(결계·마왕·습격 등)는 null. */
+  field: Monster | null;
+  special: boolean;
+  actor: Actor | null;
+  lastWx: number;
+  lastWy: number;
+  dist: number;
+  want: boolean;
+}
+
+interface Dying { actor: Actor; kind: string; t: number; }
+
+export class MonsterView implements MonsterLookup {
+  private readonly stage: Stage;
+  private readonly data: GameData;
+  private readonly world: World | null;
+  private seed: number | null = null;
+  /** 칸 캐시: "cx,cy" → 그 칸 무리의 기록. */
+  private readonly cells = new Map<string, Rec[]>();
+  private cellX = Number.NaN;
+  private cellY = Number.NaN;
+  /** key → 기록(칸·이벤트 대상·판 전용 모두). */
+  private readonly records = new Map<string, Rec>();
+  private specials: Rec[] = [];
+  private doneKey: string | null = null;
+  private runOnly: Rec[] = [];
+  /** 판 덮어쓰기: key → 이번 판 몬스터, 이벤트의 monsterId → key. */
+  private readonly run = new Map<string, Monster>();
+  private readonly idToKey = new Map<number, string>();
+  private candidates: Rec[] = [];
+  private candidatesDirty = true;
+  private wanted: Rec[] = [];
+  private markerRecs: Rec[] = [];
+  private readonly withActor = new Set<Rec>();
+  private readonly pools = new Map<string, Actor[]>();
+  private readonly dying: Dying[] = [];
+  private readonly markers: THREE.InstancedMesh;
+  private selectDirty = true;
+  private markersDirty = true;
+  private selX = Number.NaN;
+  private selY = Number.NaN;
+  private selT = 0;
+  private time = 0;
+  private primed = false;
+  private readonly spot: StandSpot = { wx: 0, wy: 0, h: 0 };
+  private readonly m4 = new THREE.Matrix4();
+  private readonly q = new THREE.Quaternion();
+  private readonly pos = new THREE.Vector3();
+  private readonly scl = new THREE.Vector3();
+  private readonly color = new THREE.Color();
+
+  /** world를 주면 결계 고리가 맞을 때 그 자리가 번쩍이고, 깨지면 뚫린다. */
+  constructor(stage: Stage, data: GameData, world?: World) {
+    this.stage = stage;
+    this.data = data;
+    this.world = world ?? null;
+    // 단순 표식: 몬스터 색의 둥근 몸통 하나(멀어서 작게 보이는 무리용)
+    const geo = new THREE.IcosahedronGeometry(0.5, 1);
+    geo.translate(0, 0.5, 0);
+    this.markers = new THREE.InstancedMesh(geo, toonMaterial(0xffffff), MAX_MARKERS);
+    this.markers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.markers.setColorAt(0, this.color.setHex(0xffffff));
+    this.markers.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+    this.markers.frustumCulled = false;
+    this.markers.count = 0;
+    stage.origin.add(this.markers);
+  }
+
+  /** 들판: seed의 무리와 done에 없는 이벤트 대상. 판 덮어쓰기를 지운다(다음 판 준비). */
+  setField(seed: number, done: string[]): void {
+    if (seed !== this.seed) {
+      for (const recs of this.cells.values()) for (const r of recs) this.drop(r);
+      this.cells.clear();
+      this.cellX = this.cellY = Number.NaN;
+      this.seed = seed;
+    }
+    const doneKey = [...done].sort().join(',');
+    if (doneKey !== this.doneKey) {
+      // 끝난 대상은 빼고, 남은 대상의 배우는 그대로 둔다(다음 판에 다시 튀어나오지 않게)
+      this.doneKey = doneKey;
+      for (const r of this.specials) this.drop(r);
+      this.specials = this.data.landmarks.filter((l) => !done.includes(l.id)).map((l) => {
+        const r = newRec(landmarkMonster(l, this.data), true);
+        this.records.set(r.key, r);
+        return r;
+      });
+    }
+    this.clearRun();
+  }
+
+  /** 판: 발사선 몬스터(또는 습격 몬스터). key가 같은 들판 몬스터는 그 배우가 이 몬스터의 체력·생사를 따른다. */
+  setRun(monsters: Monster[]): void {
+    this.clearRun();
+    for (const m of monsters) {
+      this.run.set(m.key, m);
+      this.idToKey.set(m.id, m.key);
+      const fieldBacked = this.records.has(m.key) || (this.seed !== null && CELL_KEY.test(m.key));
+      if (!fieldBacked) {
+        const r = newRec(null, m.type === 'demonLord' || m.key.startsWith(LANDMARK_PREFIX), m);
+        this.records.set(r.key, r);
+        this.runOnly.push(r);
+      }
+      // 앞선 판에서 이미 깨진 결계로 시작하면 그 자리를 뚫어 둔다
+      if (WARD_TYPES.has(m.type) && !m.alive) this.ward(m, true);
+    }
+    this.candidatesDirty = true;
+  }
+
+  /** 이벤트의 monsterId(이번 판 목록 순번)를 key를 거쳐 배우가 서 있는 세계 자리로. */
+  monsterAt(id: number, out: StandSpot): Monster | undefined {
+    const key = this.idToKey.get(id);
+    const m = key === undefined ? undefined : this.run.get(key);
+    if (!m) return undefined;
+    this.standOf(m.key, m, out);
+    return m;
+  }
+
+  onEvent(e: SimEvent): void {
+    if (e.type !== 'hit' && e.type !== 'kill') return;
+    const key = this.idToKey.get(e.monsterId);
+    const m = key === undefined ? undefined : this.run.get(key);
+    if (!m) return;
+    if (WARD_TYPES.has(m.type)) this.ward(m, e.type === 'kill');
+    const r = this.records.get(m.key);
+    if (e.type === 'kill') this.selectDirty = true;
+    if (!r?.actor) return;
+    if (e.type === 'hit') { r.actor.play('hit'); return; }
+    const actor = r.actor;
+    r.actor = null;
+    this.withActor.delete(r);
+    if (this.dying.length >= MAX_DYING) {
+      const old = this.dying.shift()!;
+      this.release(old.kind, old.actor);
+    }
+    actor.play('death');
+    this.dying.push({ actor, kind: r.type, t: 0 });
+  }
+
+  update(focusX: number, focusY: number, dt: number): void {
+    this.time += dt;
+    this.refreshCells(focusX, focusY);
+    if (this.candidatesDirty) this.rebuildCandidates();
+    const moved = Math.hypot(focusX - this.selX, focusY - this.selY);
+    if (this.selectDirty || !(moved < SELECT_STEP) || this.time - this.selT > SELECT_PERIOD) this.select(focusX, focusY);
+
+    // 새로 고른 몬스터에 배우를 붙인다(새로 만드는 수는 프레임당 한도)
+    let budget = this.primed ? CREATE_PER_FRAME : Infinity;
+    for (const r of this.wanted) {
+      if (r.actor) continue;
+      const pool = this.pools.get(r.type);
+      if (!pool?.length) { if (budget <= 0) continue; budget--; }
+      r.actor = this.acquire(r.type);
+      this.withActor.add(r);
+      r.lastWx = Number.NaN;
+      this.markersDirty = true;
+    }
+    this.primed = true;
+    if (this.markersDirty) this.writeMarkers();
+
+    for (const r of this.withActor) {
+      const m = this.current(r)!;
+      this.standOf(r.key, m, this.spot);
+      // 습격 때처럼 자리가 바뀌면 걷고, 멈추면 선다. 모두 집(용사) 쪽을 본다(도형 배우는 +z가 앞).
+      const moving = Math.abs(m.wx - r.lastWx) + Math.abs(m.wy - r.lastWy) > 1e-4 && !Number.isNaN(r.lastWx);
+      r.actor!.play(moving ? 'walk' : 'idle');
+      r.lastWx = m.wx;
+      r.lastWy = m.wy;
+      this.stage.place(r.actor!.object, this.spot.wx, this.spot.wy, this.spot.h, Math.atan2(m.wx, m.wy));
+      r.actor!.update(dt);
+    }
+    for (let i = this.dying.length - 1; i >= 0; i--) {
+      const dd = this.dying[i];
+      dd.t += dt;
+      dd.actor.update(dt);
+      if (dd.t >= ANIM_SECONDS.death) {
+        this.release(dd.kind, dd.actor);
+        this.dying.splice(i, 1);
+      }
+    }
+  }
+
+  // ── 내부 ──────────────────────────────────────────────────────
+
+  private current(r: Rec): Monster | null {
+    return this.run.get(r.key) ?? r.field;
+  }
+
+  /** 배우가 서는 자리: 몬스터 자리, 이벤트 대상은 소굴 입구 앞·받침돌 위. */
+  private standOf(key: string, m: Monster, out: StandSpot): void {
+    out.wx = m.wx;
+    out.wy = m.wy;
+    out.h = 0;
+    if (!key.startsWith(LANDMARK_PREFIX)) return;
+    if (m.type === 'chest') { out.h = CHEST_STAND_HEIGHT; return; }
+    const r = Math.hypot(m.wx, m.wy);
+    if (m.type === 'miniboss' && r > MINIBOSS_STAND) {
+      out.wx -= (m.wx / r) * MINIBOSS_STAND;
+      out.wy -= (m.wy / r) * MINIBOSS_STAND;
+    }
+  }
+
+  /** 결계 고리의 맞은 자리(집에서 본 방위)를 번쩍이거나 뚫는다. */
+  private ward(m: Monster, broken: boolean): void {
+    if (!this.world) return;
+    const R = Math.hypot(m.wx, m.wy);
+    const bearing = normBearing(Math.atan2(m.wx, m.wy));
+    if (broken) this.world.setWardBroken(R, bearing);
+    else this.world.flashWard(R, bearing);
+  }
+
+  private clearRun(): void {
+    for (const r of this.runOnly) this.drop(r);
+    this.runOnly = [];
+    this.run.clear();
+    this.idToKey.clear();
+    this.candidatesDirty = true;
+  }
+
+  /** 기록을 버린다(배우는 풀로). */
+  private drop(r: Rec): void {
+    if (r.actor) { this.release(r.type, r.actor); r.actor = null; }
+    this.withActor.delete(r);
+    if (this.records.get(r.key) === r) this.records.delete(r.key);
+    this.candidatesDirty = true;
+  }
+
+  /** 초점의 칸이 바뀌었으면 MARKER_RANGE 안 칸을 채우고, 한 칸 넘게 벗어난 칸은 버린다. */
+  private refreshCells(fx: number, fy: number): void {
+    if (this.seed === null) return;
+    const cs = this.data.balance.cellSize;
+    const cx = Math.floor(fx / cs), cy = Math.floor(fy / cs);
+    if (cx === this.cellX && cy === this.cellY) return;
+    this.cellX = cx;
+    this.cellY = cy;
+    const reach = MARKER_RANGE + this.data.balance.packSpread;
+    const x0 = Math.floor((fx - reach) / cs), x1 = Math.floor((fx + reach) / cs);
+    const y0 = Math.floor((fy - reach) / cs), y1 = Math.floor((fy + reach) / cs);
+    for (const [k, recs] of this.cells) {
+      const [kx, ky] = k.split(',').map(Number);
+      if (kx < x0 - 1 || kx > x1 + 1 || ky < y0 - 1 || ky > y1 + 1) {
+        for (const r of recs) this.drop(r);
+        this.cells.delete(k);
+      }
+    }
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) {
+        const k = `${x},${y}`;
+        if (this.cells.has(k)) continue;
+        const recs = cellMonsters(this.seed, x, y, this.data).map((m) => newRec(m, false));
+        for (const r of recs) this.records.set(r.key, r);
+        this.cells.set(k, recs);
+      }
+    }
+    this.candidatesDirty = true;
+  }
+
+  private rebuildCandidates(): void {
+    const out: Rec[] = [];
+    for (const recs of this.cells.values()) for (const r of recs) out.push(r);
+    out.push(...this.specials, ...this.runOnly);
+    this.candidates = out;
+    this.candidatesDirty = false;
+    this.selectDirty = true;
+  }
+
+  /** 가까운 순 고르기: 상세 배우 DETAIL_MAX + 범위 안 이벤트 대상, 나머지는 표식. 빠진 배우는 풀로. */
+  private select(fx: number, fy: number): void {
+    this.selX = fx;
+    this.selY = fy;
+    this.selT = this.time;
+    this.selectDirty = false;
+    const near: Rec[] = [];
+    const wanted: Rec[] = [];
+    for (const r of this.candidates) {
+      r.want = false;
+      const m = this.current(r);
+      if (!m || !m.alive || r.type === NO_ACTOR) continue;
+      r.dist = Math.hypot(m.wx - fx, m.wy - fy);
+      if (r.special) {
+        if (r.dist <= SPECIAL_RANGE) { r.want = true; wanted.push(r); }
+      } else if (r.dist <= MARKER_RANGE) {
+        near.push(r);
+      }
+    }
+    near.sort((a, b) => a.dist - b.dist);
+    const n = Math.min(DETAIL_MAX, near.length);
+    for (let i = 0; i < n; i++) { near[i].want = true; wanted.push(near[i]); }
+    this.wanted = wanted;
+    this.markerRecs = near.length > n ? near.slice(n) : [];
+    for (const r of this.withActor) {
+      if (r.want) continue;
+      this.release(r.type, r.actor!);
+      r.actor = null;
+      this.withActor.delete(r);
+    }
+    this.markersDirty = true;
+  }
+
+  /** 표식: 범위 안이지만 상세 배우가 없는 몬스터(아직 배우를 못 받은 것 포함). */
+  private writeMarkers(): void {
+    this.markersDirty = false;
+    let n = 0;
+    const put = (r: Rec) => {
+      if (n >= MAX_MARKERS) return;
+      const m = this.current(r)!;
+      const s = Math.max(0.5, m.radius);
+      simToWorld(m.wx, m.wy, this.pos);
+      this.m4.compose(this.pos, this.q, this.scl.set(s * 1.6, s * 2.4, s * 1.6));
+      this.markers.setMatrixAt(n, this.m4);
+      this.markers.setColorAt(n, this.color.setHex(ACTOR_COLORS[r.type] ?? 0xcccccc));
+      n++;
+    };
+    for (const r of this.markerRecs) put(r);
+    for (const r of this.wanted) if (!r.actor) put(r);
+    const mk = this.markers;
+    mk.count = n;
+    if (n === 0) return;
+    mk.instanceMatrix.clearUpdateRanges();
+    mk.instanceMatrix.addUpdateRange(0, n * 16);
+    mk.instanceMatrix.needsUpdate = true;
+    mk.instanceColor!.clearUpdateRanges();
+    mk.instanceColor!.addUpdateRange(0, n * 3);
+    mk.instanceColor!.needsUpdate = true;
+  }
+
+  private acquire(kind: string): Actor {
+    const pool = this.pools.get(kind);
+    const actor = pool?.pop() ?? createActor(kind);
+    if (!actor.object.parent) this.stage.origin.add(actor.object);
+    actor.object.visible = true;
+    actor.play('idle');
+    return actor;
+  }
+
+  private release(kind: string, actor: Actor): void {
+    actor.object.visible = false;
+    let pool = this.pools.get(kind);
+    if (!pool) { pool = []; this.pools.set(kind, pool); }
+    pool.push(actor);
+  }
+}
+
+function newRec(field: Monster | null, special: boolean, runMonster?: Monster): Rec {
+  const m = field ?? runMonster!;
+  return { key: m.key, type: m.type, field, special, actor: null, lastWx: Number.NaN, lastWy: Number.NaN, dist: 0, want: false };
+}

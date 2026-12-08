@@ -115,8 +115,9 @@ export class CameraRig {
 
   /** 보간 없이 목표 자리로 바로 옮긴다(첫 프레임용). */
   snap(): void {
-    this.focusX = this.targetFocusX;
-    this.focusY = this.targetFocusY;
+    // 추적 모드는 목표 초점을 따로 두지 않으므로 기술 자리를 바로 초점으로 삼는다
+    this.focusX = this.mode === 'follow' ? this.targetX : this.targetFocusX;
+    this.focusY = this.mode === 'follow' ? this.targetY : this.targetFocusY;
     this.bearing = this.targetBearing;
     this.zoom = this.targetZoom;
     this.blend = 1;

@@ -1,5 +1,5 @@
 // 날아가는 기술의 모양: 검기(초승달), 화살(가는 빛과 꼬리), 파이어볼(불덩이와 불빛).
-// 모두 (0, y, 0)을 기술 위치로 하는 Group이고, 앞은 -z.
+// 모두 원점을 기술 위치로 하는 Group이고 앞은 -z. 부르는 쪽이 Stage.place로 높이 height에 놓고 방위로 돌린다.
 import * as THREE from 'three';
 import { glowTexture } from './toon';
 
@@ -48,7 +48,9 @@ export function basic(color: number, additive: boolean, opacity = 1): THREE.Mesh
 
 // ── 날아가는 기술 모양 ────────────────────────────────────────────
 
-export interface ProjVisual { cls: 'sword' | 'archer' | 'mage'; group: THREE.Group; anim: THREE.Object3D[]; lastD: number; lastX: number; }
+export interface ProjVisual {
+  cls: 'sword' | 'archer' | 'mage'; group: THREE.Group; height: number; anim: THREE.Object3D[]; lastD: number; lastX: number;
+}
 
 function makeSword(): ProjVisual {
   const group = new THREE.Group();
@@ -75,12 +77,11 @@ function makeSword(): ProjVisual {
   core.position.z = -0.25;
   tilt.add(core);
   anim.push(halo);
-  return { cls: 'sword', group, anim, lastD: 0, lastX: 0 };
+  return { cls: 'sword', group, height: 0, anim, lastD: 0, lastX: 0 };
 }
 
 function makeArrow(): ProjVisual {
   const group = new THREE.Group();
-  group.position.y = 1.2;
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.3, 5), basic(0xfff8d0, false));
   shaft.rotation.x = Math.PI / 2;
   shaft.position.z = 0.4;
@@ -98,12 +99,11 @@ function makeArrow(): ProjVisual {
   glow.scale.setScalar(1.6);
   glow.position.z = -0.3;
   group.add(trail, trailCore, shaft, head, glow);
-  return { cls: 'archer', group, anim: [glow], lastD: 0, lastX: 0 };
+  return { cls: 'archer', group, height: 1.2, anim: [glow], lastD: 0, lastX: 0 };
 }
 
 function makeFireball(): ProjVisual {
   const group = new THREE.Group();
-  group.position.y = 1.6;
   const glowMat = (color: number, additive: boolean) => new THREE.SpriteMaterial({
     map: glowTexture(), color, depthWrite: false, fog: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
   });
@@ -115,7 +115,7 @@ function makeFireball(): ProjVisual {
   const halo = new THREE.Sprite(glowMat(0xffb040, true));
   halo.scale.setScalar(3.2);
   group.add(outer, core, shell, halo);
-  return { cls: 'mage', group, anim: [shell, halo, outer], lastD: 0, lastX: 0 };
+  return { cls: 'mage', group, height: 1.6, anim: [shell, halo, outer], lastD: 0, lastX: 0 };
 }
 
 export const MAKERS = { sword: makeSword, archer: makeArrow, mage: makeFireball };
