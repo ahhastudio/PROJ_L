@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
-import { computeStats } from '../../src/sim/stats';
+import { computeStats, unlockedClasses } from '../../src/sim/stats';
 import { newProgress } from '../../src/sim/progress';
 import type { GameData, NodeDef, Effect } from '../../src/sim/types';
 
@@ -112,5 +112,14 @@ describe('computeStats', () => {
     p.levels = { add5: 3 };
     computeStats(p, SYNTH);
     expect(SYNTH.classes.sword.power).toBe(30);
+  });
+
+  it('unlockedClasses: 해금 노드 기준, 정리 중이어도 포함', () => {
+    const p = newProgress();
+    expect(unlockedClasses(p, SYNTH)).toEqual(['sword']);
+    p.levels = { ua: 1 };
+    p.cleanup = { classes: ['archer'], remaining: 10 };
+    expect(unlockedClasses(p, SYNTH)).toEqual(['sword', 'archer']);
+    expect(p.cleanup).toEqual({ classes: ['archer'], remaining: 10 });
   });
 });

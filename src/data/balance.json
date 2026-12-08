@@ -6,16 +6,16 @@
   "launchGap": 0.4,
   "simHz": 60,
   "maxRunSimSeconds": 600,
-  "baseHp": 10,
-  "baseGold": 2,
-  "hpGrowthPerMeter": 0.00138,
-  "goldExponent": 0.75,
-  "bestBonusPerMeter": 0.5,
+  "baseHp": 6,
+  "baseGold": 1.3,
+  "hpGrowthPerMeter": 0.0009,
+  "goldExponent": 0.45,
+  "bestBonusPerMeter": 0.33,
   "cleanupSeconds": 60,
   "fireArrowRadius": 2,
-  "fastForward": { "normalWindow": 120, "targetSeconds": 4 },
+  "fastForward": { "normalWindow": 120, "targetSeconds": 4, "slowAfterSeconds": 25, "slowBoost": 4 },
   "raid": {
     "startMin": 120, "startMax": 200, "walkSpeed": 4, "failLine": 5,
-    "rewardMult": 5, "countBase": 12, "countPerRaid": 8, "hpFactor": 0.6
+    "rewardMult": 5, "countBase": 12, "countPerRaid": 12, "hpFactor": 2.5
   }
 }

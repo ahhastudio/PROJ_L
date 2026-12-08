@@ -63,3 +63,8 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     combo: { holyBlade: v['combo.holyBlade'], fireArrow: v['combo.fireArrow'], shatter: v['combo.shatter'] },
   };
 }
+
+/** 해금된 직업 전부(정리 중인 직업 포함), CLASS_ORDER 순서. */
+export function unlockedClasses(p: Progress, data: GameData): ClassId[] {
+  return computeStats({ ...p, cleanup: { classes: [], remaining: 0 } }, data).active;
+}
