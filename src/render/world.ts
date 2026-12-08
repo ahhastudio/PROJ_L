@@ -82,6 +82,11 @@ export class World {
     this.yard.update(this.cam[0], this.cam[1], cam.position.y, focusX, focusY, dt);
   }
 
+  /** 마당 가림 판정의 과녁(파티가 선 자리, sim·가슴 높이). 비우면 초점. */
+  setYardTargets(points: readonly { x: number; y: number; h: number }[]): void {
+    this.yard.setTargets(points);
+  }
+
   /** 성역: 집 중심 반지름 reach × progress01의 원. */
   setSanctuary(reach: number, progress01: number): void {
     this.wards.setSanctuary(Math.max(0, reach * Math.min(1, Math.max(0, progress01))));

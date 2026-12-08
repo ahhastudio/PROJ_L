@@ -24,6 +24,7 @@ export interface Balance {
     frame: {
       anchorX: number; anchorY: number; chestHeight: number; depth: number; dolly: number; minDepth: number; minEyeHeight: number;
       pitchSink: number; phone: { minAspect: number; anchorX: number; anchorY: number };
+      zoomCenter: number; bound: { radius: number; minScale: number; spread: number };
     };
   };
   fastForward: { normalWindow: number; targetSeconds: number; minScale: number; slowAfterSeconds: number; slowBoost: number };

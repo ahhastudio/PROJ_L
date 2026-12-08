@@ -425,8 +425,10 @@ const gameStall: Scenario = async (ctx) => {
   const r0 = await waitState(ctx, '비행 중', (s) => s.mode === 'run' && (s.lead ?? 0) > 20 && !s.finished);
   await stall(ctx, 5000);
   const r1 = await frames(ctx, 1);
-  const maxSteps = Math.ceil(0.25 * 60 * Math.max(1, r1.scale ?? 1)) + 1;
-  check(ctx, r1.maxStepsInFrame <= maxSteps, `프레임당 단계 수 ≤ ${maxSteps} (최대 ${r1.maxStepsInFrame})`);
+  // 한 프레임은 0.25초(dt 상한) × 배속까지. 배속은 빨리 감기 최소 3배 이상일 수 있으므로 지금까지 쓴 가장 큰 배속으로 잰다
+  // (r1.scale은 멈춘 뒤 표본이라 판이 끝나 1일 수 있다)
+  const maxSteps = Math.ceil(0.25 * 60 * Math.max(1, r1.maxRunScale)) + 1;
+  check(ctx, r1.maxStepsInFrame <= maxSteps, `프레임당 단계 수 ≤ ${maxSteps} (최대 ${r1.maxStepsInFrame}, 최대 배속 ${r1.maxRunScale.toFixed(2)})`);
   const jump = (r1.simTime ?? 0) - (r0.simTime ?? 0);
   check(ctx, r1.mode !== 'run' || jump <= (r1.frames - r0.frames) * 0.25 * Math.max(1, r1.scale ?? 1) + 0.02,
     `멈춤 뒤 sim 시간이 튀지 않음 (+${jump.toFixed(2)}s / ${r1.frames - r0.frames}프레임)`);
@@ -563,7 +565,6 @@ const gameFxDestroy: Scenario = async (ctx) => {
   await untilResult(ctx);
 };
 
-/** 시나리오를 돌리고, 단언 실패로 멈췄으면 조용히 끝낸다(오류는 ctx.errors에 있다). */
 // ── 차지 구도와 공격 박자 ────────────────────────────────────────
 // 느린 headless에서도 같은 장면이 나오게: 프레임 dt를 고정하고(debugFrameDt) 차지 비율을 붙잡고(debugHoldCharge),
 // 박자의 원하는 순간에 루프가 스스로 멈추게(debugFreezeAtBeat) 한 뒤 찍는다. 누르기·떼기는 실제 키 입력(스페이스).
@@ -584,25 +585,32 @@ async function snapAtBeat(ctx: ScenarioCtx, shot: string): Promise<DebugState> {
   return s;
 }
 
-/** 차지를 0 / 50 / 100%에 붙잡아 차례로 찍고, 선두 용사가 화면 왼쪽 아래(조준선과 떨어진 곳)에 머무는지 본다. */
-async function chargeStills(ctx: ScenarioCtx, prefix: string): Promise<void> {
+/**
+ * 차지를 0 / 50 / 100%에 붙잡아 차례로 찍고, 선두 용사 가슴이 카메라가 정한 화면 자리(heroAnchor)에 있는지 본다.
+ * 그 자리는 차지가 오를수록 화면 가운데 쪽으로 당겨지되(조준선 시차를 줄이려고) 왼쪽 아래에 남는다.
+ * release면 끝에 차지 붙잡기를 푼다(누르기는 그대로).
+ */
+async function chargeStills(ctx: ScenarioCtx, prefix: string, ratios: readonly (readonly [number, string])[] = STILLS, release = false): Promise<DebugState> {
   const { page } = ctx;
-  await page.evaluate(() => { window.__game!.debugFrameDt(0.1); window.__game!.debugHoldCharge(0.02); });
+  await page.evaluate((r) => { window.__game!.debugFrameDt(0.1); window.__game!.debugHoldCharge(r); }, ratios[0][0]);
   await page.keyboard.down('Space');
   await waitState(ctx, '차지 시작', (x) => x.charging);
-  const ndc: [number, number][] = [];
-  for (const [ratio, tag] of [[0.02, '0'], [0.5, '50'], [1, '100']] as const) {
+  let s: DebugState | null = null;
+  for (const [ratio, tag] of ratios) {
     await page.evaluate((r) => window.__game!.debugHoldCharge(r), ratio);
     await waitState(ctx, `차지 ${tag}%`, (x) => x.charging && Math.abs(x.charge - ratio) < 0.01);
-    const s = await frames(ctx, 12);          // 확대·자세가 자리 잡게
-    ndc.push(s.heroNdc);
-    check(ctx, s.heroNdc[0] < -0.25 && s.heroNdc[0] > -0.85 && s.heroNdc[1] < -0.1 && s.heroNdc[1] > -0.8,
-      `차지 ${tag}%: 선두 가슴이 화면 왼쪽 아래 (${s.heroNdc.map((v) => v.toFixed(2)).join(', ')}), zoom ${s.zoom.toFixed(2)}`);
+    s = await frames(ctx, 12);          // 확대·자세가 자리 잡게
+    const [nx, ny] = s.heroNdc, [ax, ay] = s.heroAnchor;
+    // 차지 흔들림(rumble, 높은 단계에서 최대 0.12m)이 카메라를 떨게 하므로 구도 자리와의 차이는 0.1까지 본다
+    check(ctx, Math.hypot(nx - ax, ny - ay) < 0.1 && nx < -0.05 && nx > -0.9 && ny < -0.1 && ny > -0.85,
+      `차지 ${tag}%: 선두 가슴이 화면 왼쪽 아래 구도 자리 (${nx.toFixed(2)}, ${ny.toFixed(2)}; 자리 ${ax.toFixed(2)}, ${ay.toFixed(2)}), zoom ${s.zoom.toFixed(2)}`);
     await snap(ctx, `${prefix}-${tag}`);
   }
-  const drift = Math.hypot(ndc[2][0] - ndc[0][0], ndc[2][1] - ndc[0][1]);
-  check(ctx, drift < 0.05, `확대해도 용사의 화면 자리가 그대로 (0%→100% 이동 ${drift.toFixed(3)})`);
+  if (release) await page.evaluate(() => window.__game!.debugHoldCharge(null));
+  return s!;
 }
+
+const STILLS = [[0.02, '0'], [0.5, '50'], [1, '100']] as const;
 
 /** 떼고 나서: (컷인 →) 공격 박자의 한 순간과 추적 카메라 첫 프레임을 찍고 순서를 확인한다. */
 async function launchBeat(ctx: ScenarioCtx, beatShot: string, followShot: string, at: number, expectCut: boolean): Promise<void> {
@@ -616,6 +624,8 @@ async function launchBeat(ctx: ScenarioCtx, beatShot: string, followShot: string
   check(ctx, r.beat === (expectCut ? 'cut' : 'beat'), `떼자 ${expectCut ? '컷인' : '공격 박자'}부터 (${r.beat})`);
   if (expectCut) {
     check(ctx, r.cutIn && (r.simTime ?? 1) === 0, `컷인 동안 sim이 멈춰 있다 (simTime ${r.simTime})`);
+    await frames(ctx, 2);
+    await snap(ctx, beatShot.replace('beat', 'cutin'));     // 컷인 칸의 얼굴 구도
     await page.evaluate(() => window.__game!.debugHoldCutIn(-1));
   }
   const b = await snapAtBeat(ctx, beatShot);
@@ -628,7 +638,7 @@ async function launchBeat(ctx: ScenarioCtx, beatShot: string, followShot: string
   check(ctx, f.beat === 'follow', `그다음 추적 (${f.beat})`);
   const len = f.beatElapsed;
   check(ctx, len > 0.1 && len < 0.4, `공격 박자 길이 ${len.toFixed(3)}초`);
-  await page.evaluate(() => window.__game!.debugFrameDt(null));
+  await page.evaluate(() => { window.__game!.debugFrameDt(null); window.__game!.debugHoldCharge(null); });
 }
 
 // 검사 하나(새 게임, 연출 단계 0): 차지 0/50/100%, 발도 순간, 추적 첫 프레임
@@ -650,6 +660,69 @@ const gameFrameParty: Scenario = async (ctx) => {
   await launchBeat(ctx, 'game-beat-party', 'game-follow-party', 0.16, true);
 };
 
+// 울타리 곁(방위 50°, r 13)에서 바깥을 겨눈 만충: 뒤의 둥근 나무가 흐려지고 카메라는 마당 안. 이어서 안쪽을 겨눈 만충(카메라는 울타리 밖, 울타리 칸이 흐려진다).
+const gameFrameFence: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => { window.__game!.debugGold(1e12); window.__game!.debugBuyAll(); });
+  const b = 50 * DEG;
+  await page.evaluate((bb) => { window.__game!.debugPos(13 * Math.sin(bb), 13 * Math.cos(bb)); window.__game!.debugBearing(bb); }, b);
+  await chargeStills(ctx, 'game-fence-out', [[0.02, '0'], [1, '100']], true);
+  await page.keyboard.up('Space');
+  await waitState(ctx, '발사', (x) => x.mode === 'run');
+  await untilResult(ctx);
+  await page.waitForTimeout(700);
+  await page.keyboard.press('Enter');
+  await waitState(ctx, '마당', (x) => x.mode === 'yard' && !x.suspended);
+  await page.evaluate((bb) => { window.__game!.debugPos(13.3 * Math.sin(bb), 13.3 * Math.cos(bb)); window.__game!.debugBearing(bb + Math.PI); }, 130 * DEG);
+  await chargeStills(ctx, 'game-fence-in', [[1, '100']], true);
+  await page.keyboard.up('Space');
+  await waitState(ctx, '발사', (x) => x.mode === 'run');
+};
+
+// 위로 30° 올려다보며 차지 0 / 100%: 선두가 아래 HUD·차지 막대 위에 남는지(데스크톱 1280×720, 휴대폰 가로 844×390)
+const gameLookUp: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => { window.__game!.debugGold(1e12); window.__game!.debugBuyAll(); window.__game!.debugBearing(0); window.__game!.debugPitch(Math.PI / 6); });
+  const s = await chargeStills(ctx, 'game-lookup', [[0.02, '0'], [1, '100']], true);
+  // 아래 HUD(차지 막대·직업 칸, 터치 발사 단추): 선두 가슴과 가로로 겹치는 것의 윗변보다 위에 있어야 한다
+  const hudTop = await page.evaluate((hx) => {
+    let top = -1;
+    for (const sel of ['.hud-bottom', '.touch-fire', '.touch-tree']) {
+      const el = document.querySelector(sel) as HTMLElement | null;
+      if (!el || el.offsetParent === null) continue;
+      const r = el.getBoundingClientRect();
+      const x0 = (r.left / window.innerWidth) * 2 - 1, x1 = (r.right / window.innerWidth) * 2 - 1;
+      if (hx >= x0 - 0.05 && hx <= x1 + 0.05) top = Math.max(top, 1 - 2 * (r.top / window.innerHeight));
+    }
+    return top;
+  }, s.heroNdc[0]);
+  check(ctx, s.heroNdc[1] > Math.max(-0.95, hudTop), `올려다봐도 선두 가슴이 아래 HUD 위에 (가슴 ${s.heroNdc.map((v) => v.toFixed(2)).join(', ')}, 겹치는 HUD 윗변 ${hudTop.toFixed(2)})`);
+  await page.keyboard.up('Space');
+  await waitState(ctx, '발사', (x) => x.mode === 'run');
+};
+
+// 파티 넷: 네 직업 모두 무기 끝 소켓이 있고, 공격 박자 첫 프레임에 기술이 무기 끝에서 나온다(연출 단계 1로 낮춰 화면이 덜 덮이게)
+const gameLaunchTip: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => {
+    window.__game!.debugGold(1e12); window.__game!.debugBuyAll(); window.__game!.debugBearing(0); window.__game!.debugSpectacleTier(1);
+  });
+  const s0 = await frames(ctx, 2);
+  check(ctx, s0.weaponTips.length === 4, `무기 끝 소켓: ${s0.weaponTips.join(', ')}`);
+  await page.evaluate(() => { window.__game!.debugFrameDt(1 / 60); window.__game!.debugHoldCharge(0.5); });
+  await page.keyboard.down('Space');
+  await waitState(ctx, '차지', (x) => x.charging && Math.abs(x.charge - 0.5) < 0.01);
+  await page.evaluate(() => { window.__game!.debugFreezeAtBeat('beat', 0.015); window.__game!.debugHoldCharge(null); });
+  await page.keyboard.up('Space');
+  const b = await snapAtBeat(ctx, 'game-launch-tip');
+  check(ctx, b.beat === 'beat', `공격 박자 처음 (${b.beat}, ${b.beatElapsed.toFixed(3)}초)`);
+  await page.evaluate(() => { window.__game!.debugFrameDt(null); window.__game!.debugSpectacleTier(null); });
+};
+
+/** 시나리오를 돌리고, 단언 실패로 멈췄으면 조용히 끝낸다(오류는 ctx.errors에 있다). */
 function guard(fn: Scenario): Scenario {
   return async (ctx) => {
     try { await fn(ctx); } catch (e) { if (!(e instanceof ScenarioFailed)) throw e; }
@@ -675,4 +748,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-fx-destroy': guard(gameFxDestroy),
   'game-frame-sword': guard(gameFrameSword),
   'game-frame-party': guard(gameFrameParty),
+  'game-frame-fence': guard(gameFrameFence),
+  'game-lookup': guard(gameLookUp),
+  'game-launch-tip': guard(gameLaunchTip),
 };

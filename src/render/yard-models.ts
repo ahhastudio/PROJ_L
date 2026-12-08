@@ -24,28 +24,40 @@ function polar(r: number, b: number): [number, number] {
   return toXZ(r * Math.sin(b), r * Math.cos(b));
 }
 
-/** 반지름 radius의 둥근 울타리. 정북 ±gapHalf(라디안)는 문 자리로 비운다. 원점은 집. */
-export function ringFence(radius: number, gapHalf: number): THREE.Mesh {
-  const parts: THREE.BufferGeometry[] = [];
+/**
+ * 반지름 radius의 둥근 울타리를 sectors칸으로 나눈 메시들(칸마다 따로 흐리게 할 수 있게). 정북 ±gapHalf(라디안)는 문 자리로 비운다.
+ * 원점은 집. 칸 i의 가운데 방위(라디안)도 돌려준다.
+ */
+export function ringFence(radius: number, gapHalf: number, sectors = 1): { mesh: THREE.Mesh; bearing: number }[] {
   const span = Math.PI * 2 - gapHalf * 2;
   const n = Math.max(8, Math.round((span * radius) / 2));
-  let prev: [number, number] | null = null;
-  for (let i = 0; i <= n; i++) {
-    const b = gapHalf + (span * i) / n;
-    const [x, z] = polar(radius, b);
-    parts.push(part(box(0.18, 1.2, 0.18), WOOD_LIGHT, { x, y: 0.6, z, ry: yawOf(b) }));
-    parts.push(part(cone(0.14, 0.2, 4), WOOD_LIGHT, { x, y: 1.3, z, ry: Math.PI / 4 + yawOf(b) }));
-    if (prev) {
-      const dx = x - prev[0], dz = z - prev[1];
-      const len = Math.hypot(dx, dz);
-      const ry = -Math.atan2(dz, dx);
-      const mx = (x + prev[0]) / 2, mz = (z + prev[1]) / 2;
-      parts.push(part(box(len, 0.12, 0.08), 0xd8bf8e, { x: mx, y: 0.85, z: mz, ry }));
-      parts.push(part(box(len, 0.12, 0.08), 0xd8bf8e, { x: mx, y: 0.45, z: mz, ry }));
+  const S = Math.max(1, Math.min(n, sectors));
+  const out: { mesh: THREE.Mesh; bearing: number }[] = [];
+  for (let k = 0; k < S; k++) {
+    const i0 = Math.round((n * k) / S), i1 = Math.round((n * (k + 1)) / S);
+    const parts: THREE.BufferGeometry[] = [];
+    let prev: [number, number] | null = null;
+    for (let i = i0; i <= i1; i++) {
+      const b = gapHalf + (span * i) / n;
+      const [x, z] = polar(radius, b);
+      // 칸 사이 기둥은 앞 칸에만(겹치지 않게), 마지막 칸은 끝 기둥까지
+      if (i < i1 || k === S - 1) {
+        parts.push(part(box(0.18, 1.2, 0.18), WOOD_LIGHT, { x, y: 0.6, z, ry: yawOf(b) }));
+        parts.push(part(cone(0.14, 0.2, 4), WOOD_LIGHT, { x, y: 1.3, z, ry: Math.PI / 4 + yawOf(b) }));
+      }
+      if (prev) {
+        const dx = x - prev[0], dz = z - prev[1];
+        const len = Math.hypot(dx, dz);
+        const ry = -Math.atan2(dz, dx);
+        const mx = (x + prev[0]) / 2, mz = (z + prev[1]) / 2;
+        parts.push(part(box(len, 0.12, 0.08), 0xd8bf8e, { x: mx, y: 0.85, z: mz, ry }));
+        parts.push(part(box(len, 0.12, 0.08), 0xd8bf8e, { x: mx, y: 0.45, z: mz, ry }));
+      }
+      prev = [x, z];
     }
-    prev = [x, z];
+    out.push({ mesh: mesh(parts, 0.035), bearing: gapHalf + (span * (i0 + i1)) / (2 * n) });
   }
-  return mesh(parts, 0.035);
+  return out;
 }
 
 /** 울타리 문: 두 기둥과 아치, 작은 지붕. 원점은 문 가운데, 폭 width. */

@@ -4,7 +4,7 @@
 //   차지 줌 ?scene=zoom0|zoom50|zoom100  정북 조준, 확대 0 / 0.5 / 1
 //   추적 ?scene=vista(북 1,200m)|meadow|forest|waste|castle(북쪽 각 구간)|east-forest|south-waste|west-meadow
 //   ?scene=sanctuary  성역 원,  ?scene=ward  북 1,465m에서 1,500m 결계 고리(맞은 자리 번쩍임·뚫림)
-//   ?scene=actors|charge  배우 확인,  ?scene=poses0|poses50|poses100|poses-side0|…  파티 넷의 차지 자세(마당 구도 또는 옆),  ?scene=field  마당 동쪽 자리에서 zoom 0.4로 들판 무리
+//   ?scene=actors|charge  배우 확인,  ?scene=poses0|poses50|poses100|poses-side0|…|poses-attack  파티 넷의 차지 자세(마당 구도 또는 빈터 앞 비스듬히), 만충에서 놓은 공격 순간,  ?scene=field  마당 동쪽 자리에서 zoom 0.4로 들판 무리
 //   ?scene=fx(북)|fx-e(동)  실제 RunSim 발사,  ?scene=fxforest|fxwaste|fxcastle  구간 배경 위 이펙트
 //   ?scene=hud|hud-run  HUD만(&touch=1이면 터치 UI),  ?scene=tree  스킬트리 화면만
 // ?shot=1(스크린샷 도구)일 때만 window.__shotFreeze로 프레임 루프를 멈출 수 있다.
@@ -153,18 +153,43 @@ const actorsScene: SceneSetup = ({ stage, world, rig }) => {
   };
 };
 
-/** 차지 자세 확인: 파티 넷이 북쪽 자리에서 r만큼 차지한 실제 마당 구도, side면 옆 가까이에서 본다. */
-const POSE_SIDE_EYE = new THREE.Vector3(3.4, 1.7, -15.4);
-const POSE_SIDE_LOOK = new THREE.Vector3(-0.7, 1.0, -11.9);
-const posesScene = (r: number, side: boolean): SceneSetup => ({ stage, world, rig }) => {
-  const party = partyAt(stage, SPOTS.n);
+/**
+ * 차지 자세 확인: 파티 넷이 r만큼 차지한 실제 마당 구도(북쪽 자리), side면 마당 동쪽 빈터(집을 보고 선다)에서 앞쪽 비스듬히 가까이 본다.
+ * attack(초)이면 만충을 1초 붙든 뒤 놓고 넷이 공격해 그 초가 지난 장면에서 스스로 멈춘다(고정 dt, 스크린샷용).
+ */
+const POSE_OPEN: Spot = { x: 10, y: 1, bearing: 270 * DEG };
+function poseCamera(profile = false): { eye: THREE.Vector3; look: THREE.Vector3 } {
+  const b = POSE_OPEN.bearing;
+  const fx = Math.sin(b), fy = Math.cos(b), lx = -Math.cos(b), ly = Math.sin(b);
+  const mx = POSE_OPEN.x + fx * 1.0 + lx * 1.2, my = POSE_OPEN.y + fy * 1.0 + ly * 1.2;
+  // 화면 좌표(정적 카메라의 초점은 집): (동, 위, -북). profile이면 대형 왼쪽 옆에서(앞이 화면 오른쪽)
+  const ex = profile ? mx + lx * 6.5 + fx * 0.6 : mx + fx * 4.2 + lx * 1.4;
+  const ey = profile ? my + ly * 6.5 + fy * 0.6 : my + fy * 4.2 + ly * 1.4;
+  return { eye: new THREE.Vector3(ex, 1.5, -ey), look: new THREE.Vector3(mx, 1.1, -my) };
+}
+const posesScene = (r: number, side: boolean, attack = -1, profile = false): SceneSetup => ({ stage, world, rig }) => {
+  const spot = side ? POSE_OPEN : SPOTS.n;
+  const party = partyAt(stage, spot);
   party.setCharge(r);
+  if (side) party.setGlowGain(0.3);       // 가까이서 자세가 보이게 무기 끝 빛은 은은하게
   const view = fieldView(stage, world);
+  const cam = poseCamera(profile);
+  let t = 0, fired = false;
+  const STEP = 1 / 30;
   return (dt) => {
-    if (side) rig.setStatic(POSE_SIDE_EYE, POSE_SIDE_LOOK);
-    else rig.setYard(SPOTS.n.x, SPOTS.n.y, SPOTS.n.bearing, chargeZoom(r));
+    if (side) rig.setStatic(cam.eye, cam.look);
+    else rig.setYard(spot.x, spot.y, spot.bearing, chargeZoom(r));
     view.update(rig.focusX, rig.focusY, dt);
-    party.update(dt);
+    if (attack < 0) { party.update(dt); return; }
+    // 고정 dt로 진행: 만충 1초 → 놓고 넷이 공격 → attack초 뒤 멈춤
+    t += STEP;
+    if (t >= 1 && !fired) {
+      fired = true;
+      party.setCharge(0);
+      for (const cls of CLASS_ORDER) party.fire(cls);
+    }
+    party.update(STEP);
+    if (fired && t >= 1 + attack) window.__shotFreeze = true;
   };
 };
 
@@ -315,9 +340,12 @@ const SCENES: Record<string, SceneSetup> = {
   poses0: posesScene(0.02, false),
   poses50: posesScene(0.5, false),
   poses100: posesScene(1, false),
-  'poses-side0': posesScene(0.02, true),
+  'poses-side0': posesScene(0, true),
   'poses-side50': posesScene(0.5, true),
   'poses-side100': posesScene(1, true),
+  'poses-attack': posesScene(1, true, 0.18),
+  'poses-profile0': posesScene(0, true, -1, true),
+  'poses-profile100': posesScene(1, true, -1, true),
   field: yardScene(SPOTS.e, 0.4, EAST_SEED),
   fx: fxScene(FIELD_SEED, SPOTS.n, 6),
   'fx-e': fxScene(EAST_SEED, SPOTS.e, 5),

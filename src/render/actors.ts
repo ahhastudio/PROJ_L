@@ -1,4 +1,4 @@
-// 마당의 파티: 선두(검사)가 용사가 선 자리에서 조준 방위를 보고, 나머지는 그 뒤·옆에 느슨한 대형으로 선다.
+// 마당의 파티: 선두(검사)가 용사가 선 자리에서 조준 방위를 보고, 나머지는 선두 왼쪽 조금 앞에 느슨한 대형으로 선다.
 // 모두 stage.origin(떠다니는 원점) 아래 Stage.place로 놓인다. 들판 몬스터는 monster-view.ts.
 import * as THREE from 'three';
 import { clampToYard, toWorld } from '../sim/field';
@@ -11,7 +11,7 @@ import { glowTexture } from './toon';
 
 /**
  * 대형: 선두 기준 발사 좌표(d 앞, x 오른쪽). 숄더뷰는 선두를 화면 왼쪽 아래에 두므로(yard-frame.ts)
- * 궁수·마법사는 선두 왼쪽 조금 앞(멀수록 화면이 넓다)에, 성직자는 오른쪽에 서서 모두 화면에 들고 조준선을 가리지 않는다.
+ * 궁수·마법사·성직자는 선두 왼쪽으로 차례로 조금씩 앞에(멀수록 화면이 넓다) 서서 모두 화면에 들고 조준선을 가리지 않는다.
  */
 const FORMATION: Record<ClassId, [number, number]> = {
   sword: [0, 0], archer: [0.4, -1.0], mage: [1.2, -1.75], priest: [2.0, -2.4],
@@ -30,8 +30,8 @@ export interface PartyMember { readonly cls: ClassId; readonly actor: Actor; rea
 
 interface Hero {
   cls: ClassId; actor: Actor; glow: THREE.Sprite; flash: number; cleaning: boolean; visible: boolean; loop: Anim;
-  /** 발사 박자의 차례 공격: 남은 초(음수면 예약 없음), 이번 박자에 이미 휘둘렀나 */
-  volleyIn: number; volleyDone: boolean;
+  /** 발사 박자의 차례 공격: 남은 초(음수면 예약 없음), 이번 박자에 이미 휘둘렀나, 박자가 열려 있나(sim 발사를 아직 안 받음) */
+  volleyIn: number; volleyDone: boolean; volleyOpen: boolean;
 }
 
 const chargeable = (a: Actor): a is ChargeableActor => typeof (a as Partial<ChargeableActor>).setCharge === 'function';
@@ -65,7 +65,7 @@ export class Party {
       glow.visible = false;
       (actor.object.getObjectByName(WEAPON_TIP) ?? actor.object).add(glow);
       actor.play('idle');
-      this.heroes.push({ cls, actor, glow, flash: 0, cleaning: false, visible: false, loop: 'idle', volleyIn: -1, volleyDone: false });
+      this.heroes.push({ cls, actor, glow, flash: 0, cleaning: false, visible: false, loop: 'idle', volleyIn: -1, volleyDone: false, volleyOpen: false });
     }
     this.place();
   }
@@ -92,6 +92,8 @@ export class Party {
   /** 차지 비율 0..1. 발사에 참여하는 용사 모두가 자세를 잡고 무기 끝에 빛이 모인다. */
   setCharge(ratio: number): void {
     this.charge = Math.min(1, Math.max(0, ratio));
+    // 새 차지: 지난 박자의 '이미 휘두름'이 남지 않게
+    if (this.charge > 0) for (const h of this.heroes) { if (h.volleyIn < 0) { h.volleyDone = false; h.volleyOpen = false; } }
     for (const h of this.heroes) if (chargeable(h.actor)) h.actor.setCharge(h.cleaning ? 0 : this.charge);
     this.place();
   }
@@ -122,7 +124,10 @@ export class Party {
     const h = this.heroes.find((x) => x.cls === cls);
     if (!h || h.cleaning) return;
     h.flash = 1;
-    if (h.volleyDone) return;
+    // 박자 안에서 이미 휘둘렀으면 번쩍임만(그리고 박자를 닫는다). 박자 밖이면 늘 공격 동작.
+    const swung = h.volleyOpen && h.volleyDone;
+    h.volleyOpen = false;
+    if (swung) return;
     this.strike(h);
   }
 
@@ -133,9 +138,22 @@ export class Party {
   volley(delay: (index: number) => number): void {
     let i = 0;
     for (const h of this.heroes) {
+      const on = h.visible && !h.cleaning;
       h.volleyDone = false;
-      h.volleyIn = h.visible && !h.cleaning ? Math.max(0, delay(i++)) : -1;
+      h.volleyOpen = on;
+      h.volleyIn = on ? Math.max(0, delay(i++)) : -1;
     }
+  }
+
+  /** 발사에 참여하는 용사들이 선 자리(sim)와 가슴 높이 h(마당 가림 판정의 과녁). */
+  chestPoints(h: number, out: { x: number; y: number; h: number }[]): { x: number; y: number; h: number }[] {
+    out.length = 0;
+    for (const hero of this.heroes) {
+      if (!hero.visible || hero.cleaning) continue;
+      const [wx, wy] = this.spotOf(hero.cls, this.balance);
+      out.push({ x: wx, y: wy, h });
+    }
+    return out;
   }
 
   /** 무기 끝의 sim 자리(wx, wy)와 높이(m). 없으면 null. */
@@ -169,12 +187,6 @@ export class Party {
       h.actor.update(dt);
       h.flash = Math.max(0, h.flash - dt * 4);
       const charging = !h.cleaning && this.charge > 0;
-      // 차지 세기를 자세로 받지 못하는 배우(glb 클립)는 몸 전체가 차지만큼 떨린다(도형 배우는 관절이 스스로 떤다)
-      if (!chargeable(h.actor)) {
-        const amp = charging ? (0.006 + 0.035 * this.charge * this.charge) : 0;
-        h.actor.object.rotation.z = Math.sin(t * 37 + h.cls.length) * amp;
-        h.actor.object.rotation.x = Math.sin(t * 29 + 1) * amp * 0.5;
-      }
       const g = this.glowGain;
       const s = (charging ? (0.25 + this.charge * 1.1 * (1 + Math.sin(t * 18) * 0.06)) * g : 0) + h.flash * 1.8;
       h.glow.visible = h.visible && s > 0.01;

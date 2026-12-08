@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CutIn, LaunchBeat, beatSeconds, volleyDelay, type BeatPhase, type SpectacleTuning } from '../../src/spectacle';
+import { CutIn, LAUNCH_BLEND, LAUNCH_SECONDS, LaunchBeat, beatSeconds, launchBlend, volleyDelay, type BeatPhase, type SpectacleTuning } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
 
 const T: SpectacleTuning = GAME_DATA.balance.spectacle;
@@ -94,5 +94,32 @@ describe('LaunchBeat (컷인 → 공격 박자 → 추적)', () => {
     b.cancel();
     expect(b.phase).toBe('idle');
     expect(b.holdsYard).toBe(false);
+  });
+
+  it('긴 프레임(0.25초 상한) 뒤에도 박자는 적어도 한 프레임 그려진다(단계 0의 0.18초 < 0.25초)', () => {
+    const len = beatSeconds(0, T);
+    expect(len).toBeLessThan(0.25);
+    for (const cutting of [false, true]) {
+      const b = new LaunchBeat();
+      b.start(len, cutting);
+      if (cutting) b.update(0.25, true);               // 컷인이 먹은 프레임
+      expect(b.update(0.25, false)).toBe(true);         // 박자가 시작하는 긴 프레임
+      expect(b.phase).toBe('beat');
+      expect(b.holdsYard).toBe(true);                   // 이 프레임은 마당 숄더뷰로 그려진다
+      b.update(1 / 60, false);
+      expect(b.phase).toBe('follow');
+    }
+  });
+});
+
+describe('launchBlend (기술이 무기 끝에서 sim 자리로 모인다)', () => {
+  it('거리와 시간 중 늦은 쪽: 빨리 감기로 첫 프레임에 이미 멀리 가도 적어도 LAUNCH_SECONDS는 무기 끝에서 나온다', () => {
+    expect(launchBlend(0, 0)).toBe(0);
+    expect(launchBlend(LAUNCH_BLEND / 2, 10)).toBeCloseTo(0.5, 9);
+    // 한 프레임에 30m(빨리 감기) — 시간이 한 프레임뿐이면 아직 무기 끝 쪽
+    expect(launchBlend(30, 1 / 60)).toBeLessThan(0.2);
+    expect(launchBlend(30, LAUNCH_SECONDS)).toBe(1);
+    expect(launchBlend(Number.NaN, Number.NaN)).toBe(1);
+    expect(launchBlend(-5, 1)).toBe(0);
   });
 });

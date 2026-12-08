@@ -3,7 +3,7 @@
 // 바탕은 투명하다. 그 그림을 ScreenFx가 비스듬한 만화 칸 안에 붙인다. 도형 배우든 나중의 모델이든 그대로 된다.
 // 컷인이 도는 동안만 그린다.
 import * as THREE from 'three';
-import { FACE_SOCKET } from './assets';
+import { FACE_SIZE_DEFAULT, FACE_SOCKET } from './assets';
 import type { Stage } from './scene';
 
 /** 컷인 카메라만 보는 층(배우와 빛에 더 켠다). */
@@ -17,6 +17,15 @@ const TILES = 4;
 export function cutBandHeight(n: number): number {
   const total = n < 1.5 ? 0.42 : Math.min(0.66, 0.16 * n + 0.1);
   return total / Math.max(1, n);
+}
+
+/**
+ * 칸 하나가 세로로 담는 폭(m): 칸이 얇을수록 더 가까이(눈매만). 머리 크기 head(m)에 비례해 어느 모델이든
+ * 머리가 칸에서 차지하는 몫이 도형 머리(FACE_SIZE_DEFAULT)와 같다.
+ */
+export function faceSpan(bandH: number, head: number): number {
+  const h = Number.isFinite(head) && head > 0 ? head : FACE_SIZE_DEFAULT;
+  return Math.max(0.26, 0.72 * bandH / 0.42) * (h / FACE_SIZE_DEFAULT);
 }
 
 export class CutInRenderer {
@@ -105,8 +114,9 @@ export class CutInRenderer {
     this.fwd.normalize();
     this.right.crossVectors(this.fwd, this.up).normalize();
     const side = i % 2 === 0 ? 1 : -1;
-    // 칸이 얇을수록 더 가까이(눈매만): 세로로 보이는 폭(m)
-    const span = Math.max(0.26, 0.72 * bandH / 0.42);
+    // 칸이 얇을수록 더 가까이(눈매만): 세로로 보이는 폭(m). 머리 크기(얼굴 소켓의 faceSize, 매니페스트 size)에 맞춰
+    // 줄이고 늘려 어느 모델이든 얼굴이 도형 머리처럼 칸을 채운다
+    const span = faceSpan(bandH, (face?.userData.faceSize as number | undefined) ?? FACE_SIZE_DEFAULT);
     const dist = 1.05 * (1 - 0.14 * t);
     const cam = this.cam;
     cam.position.copy(this.face).addScaledVector(this.fwd, dist).addScaledVector(this.right, side * dist * 0.32);

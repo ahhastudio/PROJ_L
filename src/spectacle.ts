@@ -165,6 +165,20 @@ export type BeatPhase = 'idle' | 'cut' | 'beat' | 'follow';
  * 발사 박자: 컷인(있으면) → 공격 박자(마당 카메라가 용사들의 공격 동작을 붙잡는다) → 추적 카메라. 실제 시간으로 센다.
  * 화면만 정한다: 판의 sim은 컷인이 끝난 프레임 다음부터(박자와 같은 프레임에) 평소대로 돈다. 박자는 sim 시간도 실제 시간도 늘리지 않는다.
  */
+/** 기술 모양이 무기 끝에서 sim 자리로 모이는 거리(m)와 최소 시간(초). */
+export const LAUNCH_BLEND = 8;
+export const LAUNCH_SECONDS = 0.12;
+
+/**
+ * 무기 끝 → sim 자리 모임의 진행(0..1): 첫 자리에서 간 거리 / LAUNCH_BLEND와 지난 시간 / LAUNCH_SECONDS 중 작은 쪽.
+ * 빨리 감기로 한 프레임에 수십 m를 가도 적어도 LAUNCH_SECONDS초는 무기 끝에서 나오는 모습이 보인다.
+ */
+export function launchBlend(dist: number, seconds: number): number {
+  const a = Number.isFinite(dist) ? dist / LAUNCH_BLEND : 1;
+  const b = Number.isFinite(seconds) ? seconds / LAUNCH_SECONDS : 1;
+  return Math.min(1, Math.max(0, Math.min(a, b)));
+}
+
 export class LaunchBeat {
   phase: BeatPhase = 'idle';
   /** 공격 박자가 시작된 뒤 흐른 실제 초 */
@@ -198,7 +212,8 @@ export class LaunchBeat {
     this.fresh = false;
     if (this.phase !== 'beat') return false;
     this.elapsed += d;
-    if (this.elapsed >= this.length - 1e-9) this.phase = 'follow';
+    // 시작한 프레임에는 끝내지 않는다: 긴 프레임(최대 0.25초) 뒤에도 공격 박자가 적어도 한 장은 그려진다
+    if (!started && this.elapsed >= this.length - 1e-9) this.phase = 'follow';
     return started;
   }
 
