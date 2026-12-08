@@ -29,6 +29,12 @@
   font: inherit; font-size: 16px; font-weight: 700; cursor: pointer;
 }
 .result-hint { margin-top: 6px; font-size: 12px; opacity: 0.6; }
+.result-raid-win .result-title { color: #8dff9a; font-size: 26px; }
+.result-raid-fail .result-card { border-color: rgba(255, 110, 90, 0.75); }
+.result-raid-fail .result-title { color: #ff8a7a; font-size: 24px; }
+/* 엔딩: 무너지는 마왕성이 보이게 패널을 아래로, 화면은 거의 가리지 않는다 */
+.result-ending { align-items: flex-end; padding-bottom: 5vh; box-sizing: border-box; background: rgba(6, 9, 16, 0.1); }
+.result-ending .result-title { font-size: 26px; color: #ffd75e; }
 @media (max-height: 480px) {
   .result-card { padding: 10px 20px 10px; }
   .result-title { font-size: 17px; margin-bottom: 6px; }

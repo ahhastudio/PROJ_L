@@ -25,6 +25,16 @@ export function formatDistance(m: number): string {
   return `${String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}m`;
 }
 
+/** 플레이 시간(초, 버림): '45초', '2분 05초', '1시간 02분 03초'. 깨진 값은 '0초'. */
+export function formatPlayTime(s: number): string {
+  const t = Number.isFinite(s) && s > 0 ? Math.floor(s) : 0;
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (h > 0) return `${h}시간 ${pad(m)}분 ${pad(sec)}초`;
+  if (m > 0) return `${m}분 ${pad(sec)}초`;
+  return `${sec}초`;
+}
+
 /** 남은 시간(초)을 올림해 '45초'. */
 export function formatSeconds(s: number): string {
   return `${Number.isFinite(s) && s > 0 ? Math.ceil(s) : 0}초`;

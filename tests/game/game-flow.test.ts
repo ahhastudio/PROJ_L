@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FixedStepper, GameFlow, MAX_FRAME_DT, aimState, chargeZoom, clampPitch, firedPitch, startPose, walkStep, zoomSensitivity,
-  type FireEdges,
+  FixedStepper, GameFlow, MAX_FRAME_DT, RaidClock, afterResult, aimState, chargeZoom, clampPitch, endingDue, firedPitch, startPose,
+  stepCleanup, walkStep, zoomSensitivity, type FireEdges,
 } from '../../src/game-flow';
+import { newProgress } from '../../src/sim/progress';
 import { GAME_DATA } from '../../src/sim/data';
 import { Rng } from '../../src/sim/rng';
 
@@ -373,5 +374,88 @@ describe('발사 높낮이', () => {
     }
     expect(pitches.size).toBe(1);
     expect([...pitches][0]).toBeCloseTo(out);
+  });
+});
+
+describe('습격·엔딩 흐름', () => {
+  it('결과를 닫은 뒤: 판 결과이고 습격 준비가 됐으면 습격, 아니면 스킬트리(습격 결과 뒤에는 늘 트리)', () => {
+    expect(afterResult('run', true)).toBe('raid');
+    expect(afterResult('run', false)).toBe('tree');
+    expect(afterResult('raid', true)).toBe('tree');
+    expect(afterResult('raid', false)).toBe('tree');
+  });
+
+  it('yard → run → result → raid → result → tree → yard', () => {
+    const f = new GameFlow(B, new Rng(1));
+    f.launch();
+    f.finishRun();
+    expect(f.closeResult('raid')).toBe(true);
+    expect(f.mode).toBe('raid');
+    expect(f.finishRaid()).toBe(true);
+    expect(f.mode).toBe('result');
+    expect(f.closeResult('tree')).toBe(true);
+    expect(f.mode).toBe('tree');
+    expect(f.closeTree()).toBe(true);
+    expect(f.mode).toBe('yard');
+  });
+
+  it('습격 중에도 마당처럼 차지·발사하고, 떼자마자 다시 차지할 수 있다', () => {
+    const f = new GameFlow(B, new Rng(1));
+    f.launch(); f.finishRun(); f.closeResult('raid');
+    expect(f.yardFrame(PRESS, 0.016, 0, TUNE, false, false)).toBeNull();
+    f.yardFrame(HOLD, 1.5, 0, TUNE, false, false);
+    const shot = f.yardFrame(RELEASE, 0.016, 0.5, TUNE, false, false);
+    expect(shot?.chargeRatio).toBe(1);
+    expect(f.mode).toBe('raid');
+    f.yardFrame(PRESS, 0.016, 0.5, TUNE, false, false);
+    expect(f.charging).toBe(true);
+  });
+
+  it('엔딩: 판 → 엔딩 → 마당, 맞지 않는 전이는 거절', () => {
+    const f = new GameFlow(B, new Rng(1));
+    expect(f.closeEnding()).toBe(false);
+    expect(f.finishRaid()).toBe(false);
+    f.launch();
+    expect(f.finishRun(true)).toBe(true);
+    expect(f.mode).toBe('ending');
+    expect(f.closeResult('tree')).toBe(false);
+    expect(f.yardFrame(TAP, 0.1, 0, TUNE, true, false)).toBeNull();
+    expect(f.closeEnding()).toBe(true);
+    expect(f.mode).toBe('yard');
+  });
+
+  it('엔딩은 이번 판에 처음 마왕을 쓰러뜨렸을 때 한 번만', () => {
+    expect(endingDue(true, false)).toBe(true);
+    expect(endingDue(true, true)).toBe(false);
+    expect(endingDue(false, false)).toBe(false);
+  });
+
+  it('습격 시계: 경고(warnSeconds) → 싸움 → 결과가 나면 잠깐 머문 뒤(lingerSeconds) 끝', () => {
+    expect(B.raid.warnSeconds).toBe(2);
+    const c = new RaidClock(2, 1);
+    expect(c.phase).toBe('warn');
+    expect(c.fighting).toBe(false);
+    expect(c.update(1.9, 'ongoing')).toBeNull();
+    expect(c.update(0.2, 'ongoing')).toBe('fight');
+    expect(c.fighting).toBe(true);
+    expect(c.update(5, 'ongoing')).toBeNull();
+    expect(c.update(0.1, 'fail')).toBe('linger');
+    expect(c.fighting).toBe(false);
+    expect(c.update(0.5, 'fail')).toBeNull();
+    expect(c.update(0.6, 'fail')).toBe('done');
+    expect(c.update(1, 'fail')).toBeNull();
+    expect(c.phase).toBe('done');
+  });
+
+  it('집 정리 시간: 실제 시간으로 줄고, 남은 초가 바뀔 때와 끝날 때 저장, 끝나는 순간 한 번 ended', () => {
+    const p = newProgress();
+    expect(stepCleanup(p, 1)).toEqual({ ended: false, save: false });
+    p.cleanup = { classes: ['archer', 'mage'], remaining: 2.5 };
+    expect(stepCleanup(p, 0.3)).toEqual({ ended: false, save: false });
+    expect(p.cleanup.remaining).toBeCloseTo(2.2);
+    expect(stepCleanup(p, 0.3)).toEqual({ ended: false, save: true });
+    expect(stepCleanup(p, 5)).toEqual({ ended: true, save: true });
+    expect(p.cleanup).toEqual({ classes: [], remaining: 0 });
+    expect(stepCleanup(p, 1)).toEqual({ ended: false, save: false });
   });
 });

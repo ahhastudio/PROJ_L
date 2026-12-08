@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildHudView, type HudState } from '../../src/game-view';
+import { buildHudView, nearestRaider, type HudState } from '../../src/game-view';
+import type { Monster } from '../../src/sim/types';
 import { GAME_DATA } from '../../src/sim/data';
 import { newProgress } from '../../src/sim/progress';
 import { computeStats } from '../../src/sim/stats';
@@ -86,5 +87,43 @@ describe('buildHudView', () => {
     expect(buildHudView(state({ pitch: 5 * DEG }), GAME_DATA).aim).toBe('level');
     expect(buildHudView(state({ pitch: -(c.levelDownDeg + 1) * DEG }), GAME_DATA).aim).toBe('ground');
     expect(buildHudView(state({ pitch: (c.levelUpDeg + 1) * DEG }), GAME_DATA).aim).toBe('sky');
+  });
+});
+
+function raider(id: number, wx: number, wy: number, alive = true): Monster {
+  return {
+    id, key: `raid:${id}`, type: 'goblin', d: Math.hypot(wx, wy), x: 0, wx, wy, hp: 1, maxHp: 1, gold: 1,
+    radius: 0.5, height: 1, undead: false, blocksRoad: false, alive, burned: false,
+  };
+}
+
+describe('습격 HUD', () => {
+  it('nearestRaider: 살아 있는 몬스터 수, 용사에게서 가장 가까운 놈까지 거리와 방위', () => {
+    const ms = [raider(0, 0, 100), raider(1, 60, 11.5), raider(2, 0, 20, false)];
+    const n = nearestRaider(ms, 0, 11.5)!;
+    expect(n.left).toBe(2);
+    expect(n.distance).toBeCloseTo(60);
+    expect(n.bearing).toBeCloseTo(90 * DEG);
+    const w = nearestRaider([raider(0, -50, 11.5)], 0, 11.5)!;
+    expect(w.bearing).toBeCloseTo(270 * DEG);
+  });
+
+  it('nearestRaider: 다 쓰러졌으면 null', () => {
+    expect(nearestRaider([raider(0, 0, 50, false)], 0, 0)).toBeNull();
+    expect(nearestRaider([], 0, 0)).toBeNull();
+  });
+
+  it('습격 중: 마당 HUD(차지·슬롯)에 습격 방위와 남은 수·가장 가까운 거리', () => {
+    const v = buildHudView(state({ mode: 'raid', charge: 0.6, raid: { left: 7, distance: 84.2, bearing: 1.2 } }), GAME_DATA);
+    expect(v.phase).toBe('yard');
+    expect(v.charge).toBe(0.6);
+    expect(v.raidBearing).toBe(1.2);
+    expect(v.raid).toEqual({ left: 7, distance: 84.2 });
+  });
+
+  it('습격이 아니면 습격 칸은 비고, 엔딩 동안 HUD는 숨는다', () => {
+    expect(buildHudView(state(), GAME_DATA).raid).toBeNull();
+    expect(buildHudView(state({ mode: 'raid', raid: null }), GAME_DATA).raidBearing).toBeNull();
+    expect(buildHudView(state({ mode: 'ending' }), GAME_DATA).phase).toBe('hidden');
   });
 });

@@ -1,12 +1,14 @@
 // 게임 본체: 마당(걷기·조준·차지) → 판(기술 비행, 고정 간격 진행) → 결과 → 스킬트리 → 마당, 그리고 마당 ↔ 스킬트리.
+// 결과를 닫을 때 습격 준비가 됐으면 습격(경고 → 마당에서 연사 → 습격 결과 → 스킬트리), 처음 마왕을 쓰러뜨린 판 뒤에는 엔딩.
 // 규칙은 src/sim, 화면은 src/render, 입력은 Input, HUD는 Hud가 맡고 여기서는 그 둘 사이를 잇기만 한다.
 // 프레임 처리기 약속: input.poll(dt)는 렌더 프레임마다 한 번, 한 번짜리 입력(발사·취소·트리)은 고정 단계 루프 밖에서 처리,
 // 실제 dt는 프레임당 0.25초까지, 판은 1/simHz 고정 단계(× 배속)로 진행하고 단계 수에 상한을 둔다.
-// 습격·집 정리 벌칙·엔딩·합동기는 이후 태스크(HUD의 습격·합동 칸은 숨겨 둔다).
+// 집 정리 시간은 실제 시간으로 흐르고(트리 동안 멈춤) 남은 초가 바뀔 때마다 저장한다. 합동기는 이후 태스크(HUD 칸은 숨긴다).
 import {
-  FixedStepper, GameFlow, MAX_FRAME_DT, chargeZoom, clampHero, clampPitch, firedPitch, startPose, walkStep, zoomSensitivity, type GameMode,
+  FixedStepper, GameFlow, MAX_FRAME_DT, RaidClock, afterResult, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, startPose,
+  stepCleanup, walkStep, zoomSensitivity, type GameMode, type RaidPhase, type ResultKind,
 } from './game-flow';
-import { buildHudView } from './game-view';
+import { buildHudView, nearestRaider, type RaidInfo } from './game-view';
 import { Input, type InputState } from './input';
 import { Party } from './render/actors';
 import { AimGuide } from './render/aim-guide-view';
@@ -21,14 +23,15 @@ import { loadProgress, resetProgress, saveProgress, type KV } from './save/save'
 import { GAME_DATA } from './sim/data';
 import { corridorMonsters, normBearing, toWorld } from './sim/field';
 import { timeScale } from './sim/pacing';
-import { applyRunResult, buyNode, newProgress, tickCleanup } from './sim/progress';
+import { applyRaidResult, applyRunResult, buyNode, newProgress, raidReady } from './sim/progress';
 import { projectileHeight } from './sim/projectiles';
 import { Rng } from './sim/rng';
+import { RaidSim } from './sim/raid';
 import { RunSim } from './sim/run';
 import { computeStats, unlockedClasses } from './sim/stats';
 import type { ClassId, Launch, PartyStats, Progress, SimEvent } from './sim/types';
 import { LaunchBeat, beatSeconds, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
-import { Hud } from './ui/hud';
+import { CLASS_LABEL, Hud } from './ui/hud';
 import { ResultPanel } from './ui/result';
 import { TreeScreen } from './ui/tree';
 
@@ -50,6 +53,15 @@ const QUIET_SCALE = 1.5;
 /** 판이 끝난 뒤 마지막 폭발을 보여 주고 결과를 띄우기까지(실제 초). */
 const LINGER_SECONDS = 1.0;
 const LANDMARK_PREFIX = 'landmark:';
+/** 습격에서 몬스터가 마당에 들이닥칠 때의 번쩍임·흔들림(연출 배율은 spectacle 설정을 따른다). */
+const BREACH_FLASH = 0.6;
+const BREACH_SHAKE = 0.5;
+/** 엔딩: 무너지는 마왕성을 비추는 고정 시점(마왕성 앞 초점 기준 화면 좌표, m). */
+const ENDING_FOCUS_BACK = 420;
+const ENDING_EYE = new THREE.Vector3(110, 28, 0);
+const ENDING_LOOK = new THREE.Vector3(0, 40, -ENDING_FOCUS_BACK);
+/** 엔딩: 무너지는 동안의 흔들림(1초당). */
+const ENDING_SHAKE = 0.35;
 const HINT_DESKTOP = 'WASD 이동 · 마우스로 조준 · 누르고 있으면 차지, 떼면 발사 · T 스킬';
 const HINT_TOUCH = '왼쪽 드래그 이동 · 오른쪽 드래그 조준 · 발사 버튼을 누르고 있으면 차지, 떼면 발사 · 스킬 버튼';
 
@@ -75,6 +87,23 @@ export interface DebugState {
   beat: BeatPhase; beatElapsed: number;
   /** 선두 용사(발사 지점) 가슴이 화면에 비치는 자리(NDC, -1..1) */
   heroNdc: [number, number];
+  raidsCleared: number; raidPending: boolean;
+  cleanup: { classes: ClassId[]; remaining: number };
+  demonLordDefeated: boolean;
+  /** 습격 중이면 단계·sim 결과·남은 수·가장 가까운 몬스터(용사 기준 거리·방위) */
+  raid: { phase: RaidPhase; outcome: 'ongoing' | 'success' | 'fail'; left: number; nearest: number | null; nearestBearing: number | null; time: number } | null;
+  /** 결과 패널 종류(닫혀 있으면 null): '' 판, raid-win, raid-fail, ending */
+  panel: string | null;
+  /** 이번 실행의 플레이 시간(실제 초) */
+  playTime: number;
+  /** 엔딩이 시작된 뒤 흐른 실제 초(엔딩이 아니면 null) */
+  endingTime: number | null;
+}
+
+interface RaidState {
+  sim: RaidSim;
+  clock: RaidClock;
+  info: RaidInfo | null;
 }
 
 interface RunState {
@@ -142,7 +171,19 @@ export class Game {
   private zoom = 0;
   private charge = 0;
   private run: RunState | null = null;
+  private raid: RaidState | null = null;
+  /** 지금(또는 마지막) 결과 패널이 보여 주는 것 */
+  private resultKind: ResultKind = 'run';
+  /** 엔딩이 시작된 뒤 흐른 실제 초(엔딩이 아니면 -1) */
+  private endingT = -1;
+  /** 이번 실행의 플레이 시간(실제 초, 저장하지 않는다) */
+  private playTime = 0;
+  /** 디버그: 엔딩이 이만큼(실제 초) 흐르면 그 프레임을 그리고 루프를 멈춘다(null이면 끔) */
+  private freezeAtEnding: number | null = null;
+  /** 디버그: 습격 sim 배속(느린 스크린샷 환경용) */
+  private raidScale = 1;
   private pendingResultClose = false;
+  private pendingEndingClose = false;
   private pendingTreeClose = false;
   private hint: HTMLElement | null = null;
   private usingTouch = false;
@@ -215,6 +256,10 @@ export class Game {
     }
     if (++this.frames === 3) window.__sceneReady = true;
     if (this.freezeCountdown >= 0 && this.freezeCountdown-- === 0) window.__shotFreeze = true;
+    if (this.freezeAtEnding !== null && this.flow.mode === 'ending' && this.endingT >= this.freezeAtEnding) {
+      this.freezeAtEnding = null;
+      window.__shotFreeze = true;
+    }
     const fb = this.freezeAtBeat;
     if (fb && this.flow.mode === 'run' && this.beat.phase === fb.phase && (fb.phase !== 'beat' || this.beat.elapsed >= fb.after)) {
       this.freezeAtBeat = null;
@@ -226,20 +271,25 @@ export class Game {
     // 패널을 닫은 키·버튼의 처리기 안이 아니라 여기(다음 프레임)에서 입력을 되살린다
     if (this.pendingResultClose) { this.pendingResultClose = false; this.leaveResult(); }
     if (this.pendingTreeClose) { this.pendingTreeClose = false; this.closeTree(); this.input.resume(); }
+    if (this.pendingEndingClose) { this.pendingEndingClose = false; this.leaveEnding(); this.input.resume(); }
     const s = this.input.poll(dt);
     this.usingTouch = s.usingTouch;
+    this.playTime += dt;
     const mode = this.flow.mode;
-    if (mode === 'tree') return;          // 트리가 열린 동안 게임은 멈춘다
+    if (mode === 'tree') return;          // 트리가 열린 동안 게임은 멈춘다(집 정리 시간도)
     this.fxDt = dt;
     if (mode === 'yard') this.yardFrame(s, dt);
     else if (mode === 'run') this.runFrame(s, dt);
+    else if (mode === 'raid') this.raidFrame(s, dt);
+    else if (mode === 'ending') this.endingFrame(dt);
     else if (mode === 'result') { this.followLead(dt); this.spectacle.idle(dt); }
-    tickCleanup(this.progress, dt);
+    this.cleanupFrame(dt);
 
     this.hud.update(buildHudView({
       mode: this.flow.mode, bearing: this.viewBearing, progress: this.progress, stats: this.stats,
-      unlocked: this.unlocked, charge: this.charge, pitch: this.pitch,
+      unlocked: this.unlocked, charge: this.charge, pitch: this.flow.mode === 'raid' ? 0 : this.pitch,
       run: this.run ? { kills: this.run.kills, gold: this.run.gold, lead: this.run.sim.leadDistance(), fastForward: this.run.scale } : null,
+      raid: this.raid?.info ?? null,
     }, this.data));
     this.party.update(dt);
     this.rig.update(dt);
@@ -257,19 +307,9 @@ export class Game {
   private yardFrame(s: InputState, dt: number): void {
     if (s.openTree && !this.flow.charging) { this.openTree(); return; }
     const b = this.data.balance;
-    this.aim = normBearing(this.aim + s.turn);
     this.pitch = clampPitch(this.pitch + s.pitch, b.camera);
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
-    const wantsMove = s.moveX !== 0 || s.moveY !== 0;
-    const moving = wantsMove && !this.flow.charging;
-    if (moving) {
-      const p = walkStep(this.x, this.y, this.aim, s.moveX, s.moveY, b.camera.walkSpeed, dt, b);
-      this.x = p.wx;
-      this.y = p.wy;
-    }
-    const p = clampHero(this.x, this.y, b);
-    this.x = p.wx;
-    this.y = p.wy;
+    const moving = this.walkFrame(s, dt);
     const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire, moving || s.turn !== 0 || s.pitch !== 0, this.pitch);
     if (shot) { this.startRun({ ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch }); return; }
     this.charge = this.flow.chargeRatio(tune);
@@ -281,6 +321,31 @@ export class Game {
     this.spectacle.setHeroAnchor(this.rig.frameResult.anchorX, this.rig.frameResult.anchorY);
     this.rig.setYard(this.x, this.y, this.viewBearing, this.zoom, this.pitch);
     this.spectacle.yard(dt, this.charge, this.flow.charging);
+  }
+
+  /** 돌기와 걷기(차지 중에는 걷지 못한다). 걸었으면 true. 용사 자리는 늘 마당 안으로. */
+  private walkFrame(s: InputState, dt: number): boolean {
+    const b = this.data.balance;
+    this.aim = normBearing(this.aim + s.turn);
+    const moving = (s.moveX !== 0 || s.moveY !== 0) && !this.flow.charging;
+    if (moving) {
+      const p = walkStep(this.x, this.y, this.aim, s.moveX, s.moveY, b.camera.walkSpeed, dt, b);
+      this.x = p.wx;
+      this.y = p.wy;
+    }
+    const p = clampHero(this.x, this.y, b);
+    this.x = p.wx;
+    this.y = p.wy;
+    return moving;
+  }
+
+  /** 집 정리 시간: 남은 초가 바뀌면 저장, 끝나면 알리고 파티로 돌려보낸다. */
+  private cleanupFrame(dt: number): void {
+    const c = stepCleanup(this.progress, dt);
+    if (c.save) saveProgress(this.kv, this.progress);
+    if (!c.ended) return;
+    this.hud.toast('정리 끝!');
+    this.refreshParty();
   }
 
   /** 차지 중 조준 안내선: 지금 놓으면 나갈 탄도(흔들림이 든 방위, 수평 보정 높낮이)를 선두 직업 색으로. */
@@ -436,29 +501,167 @@ export class Game {
   private endRun(): void {
     const r = this.run!;
     const result = r.sim.result();
+    const defeatedBefore = this.progress.demonLordDefeated;
     const bonus = applyRunResult(this.progress, result, this.data);
     saveProgress(this.kv, this.progress);
-    this.flow.finishRun();
+    const ending = endingDue(result.demonLordKilled, defeatedBefore);
+    this.flow.finishRun(ending);
     r.scale = 1;
     this.effects.quiet = false;
     this.input.suspend();
+    if (ending) { this.startEnding(); return; }
+    this.resultKind = 'run';
     this.resultPanel.show({
       distance: result.distance, kills: result.kills, gold: result.gold, bestBonus: bonus.bestBonus, newBest: bonus.newBest,
       landmarks: r.landmarks, demonLord: result.demonLordKilled, touch: this.opts.touch || this.usingTouch,
     }, () => { this.pendingResultClose = true; });
   }
 
-  /** 결과를 닫으면 스킬트리(입력은 멈춘 채, 트리를 닫으면 마당에서 되살린다). */
+  /**
+   * 결과를 닫는다: 판 결과이고 습격 준비가 됐으면 습격(입력 재개), 아니면 스킬트리(입력은 멈춘 채, 트리를 닫으면 되살린다).
+   */
   private leaveResult(): void {
-    if (!this.flow.closeResult()) return;
+    const next = afterResult(this.resultKind, raidReady(this.progress));
+    if (!this.flow.closeResult(next)) return;
     this.resultPanel.hide();
     this.run = null;
+    this.raid = null;
     this.beat.cancel();
     this.enterYardField();
+    if (next === 'raid') {
+      this.startRaid();
+      this.input.resume();
+      return;
+    }
     // 트리 뒤에서 마당 구도로 바로 옮겨 둔다(트리를 닫았을 때 수 km 떨어진 추적 자리에서 날아오지 않게)
     this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
     this.rig.snap();
     this.showTree();
+  }
+
+  // ---------- 습격 ----------
+
+  /** 습격 시작: 몬스터가 한 방향에서 멀리 서 있고, '습격!' 경고 동안은 움직이지 않는다. */
+  private startRaid(): void {
+    const p = this.progress;
+    const b = this.data.balance;
+    this.stats = computeStats(p, this.data);
+    const sim = new RaidSim(this.data, p.raidsCleared, p.runs);
+    this.view.setRun(sim.monsters);
+    this.effects.setSwordHalfWidth(this.stats.sword.halfWidth);
+    this.effects.setBreakWidths(this.stats.archer.halfWidth, this.stats.mage.halfWidth);
+    this.effects.setFlightSpeed(this.stats.flightSpeed);
+    this.stepper.reset();
+    this.charge = this.zoom = 0;
+    this.raid = { sim, clock: new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds), info: nearestRaider(sim.monsters, this.x, this.y) };
+    this.hud.alert('습격!');
+    this.input.setTouchButtons({ fire: true, tree: false });
+    this.rig.setRaid(this.x, this.y, this.aim, 0);
+  }
+
+  /**
+   * 습격 한 프레임: 조준·걷기·차지는 마당과 같고(높낮이는 수평), 떼는 즉시 raid.fire 후 바로 다시 차지할 수 있다.
+   * 카메라는 습격 숄더뷰(용사 뒤 높은 곳에서 조준 쪽 마당 밖을 내려다본다).
+   */
+  private raidFrame(s: InputState, dt: number): void {
+    const r = this.raid!;
+    const sim = r.sim;
+    const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
+    const moving = this.walkFrame(s, dt);
+    if (r.clock.fighting) {
+      const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire, moving || s.turn !== 0, 0);
+      if (shot) sim.fire(this.stats, { ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: 0 });
+    } else {
+      this.flow.resetCharge();
+    }
+    this.charge = this.flow.chargeRatio(tune);
+    this.zoom = chargeZoom(this.charge);
+    this.viewBearing = this.flow.viewBearing(this.aim, tune);
+    this.party.setCharge(this.charge);
+    this.party.setPose(this.x, this.y, this.viewBearing, moving);
+    this.rig.setRaid(this.x, this.y, this.viewBearing, this.zoom);
+    this.spectacle.yard(dt, this.charge, this.flow.charging);
+
+    if (r.clock.phase !== 'warn') {
+      const n = this.stepper.advance(dt, this.raidScale);
+      this.stepsTotal += n;
+      for (let i = 0; i < n && sim.outcome === 'ongoing'; i++) {
+        for (const e of sim.step(this.stats, this.stepper.step)) this.onRaidEvent(e);
+      }
+    }
+    this.effects.sync(sim.projectiles);
+    r.info = nearestRaider(sim.monsters, this.x, this.y);
+    const entered = r.clock.update(dt, sim.outcome);
+    if (entered === 'fight') this.hud.alert(null);
+    if (entered === 'done') this.endRaid();
+  }
+
+  private onRaidEvent(e: SimEvent): void {
+    const sim = this.raid!.sim;
+    if (e.type === 'launch') this.party.fire(e.cls);
+    this.view.onEvent(e);
+    this.effects.onEvent(e, sim.projectiles);
+    if (e.type === 'raidBreach') {
+      // 몬스터가 마당에 들이닥친다
+      this.spectacle.flash(BREACH_FLASH);
+      this.rig.shake(BREACH_SHAKE);
+    }
+  }
+
+  /** 습격 결과 반영·저장, 실패면 뽑힌 직업이 집 정리(빗자루질)에 들어가고, 결과 패널(닫으면 스킬트리). */
+  private endRaid(): void {
+    const sim = this.raid!.sim;
+    const p = this.progress;
+    const success = sim.outcome === 'success';
+    const res = sim.result();
+    const picked = applyRaidResult(p, success, res.gold, unlockedClasses(p, this.data), this.data, new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)));
+    saveProgress(this.kv, p);
+    this.flow.finishRaid();
+    this.resultKind = 'raid';
+    this.charge = this.zoom = 0;
+    this.party.setCharge(0);
+    this.input.suspend();
+    this.refreshParty();
+    this.resultPanel.showRaid({
+      success, kills: res.kills, gold: res.gold, cleaning: picked.map((c) => CLASS_LABEL[c]),
+      cleanupSeconds: p.cleanup.remaining, touch: this.opts.touch || this.usingTouch,
+    }, () => { this.pendingResultClose = true; });
+  }
+
+  // ---------- 엔딩 ----------
+
+  /** 처음 마왕을 쓰러뜨린 판 뒤: 카메라가 무너지는 마왕성을 비추고, 잠시 뒤 엔딩 패널. */
+  private startEnding(): void {
+    this.endingT = 0;
+    this.effects.quiet = true;
+    this.rig.setStatic(ENDING_EYE, ENDING_LOOK, 0, this.data.zones.demonLordAt - ENDING_FOCUS_BACK);
+  }
+
+  private endingFrame(dt: number): void {
+    const e = this.data.balance.ending;
+    const was = this.endingT;
+    this.endingT += dt;
+    const k = Math.min(1, this.endingT / e.collapseSeconds);
+    this.world.setCastleCollapse(k);
+    if (k < 1) this.rig.shake(ENDING_SHAKE * dt);
+    this.spectacle.idle(dt);
+    if (was < e.panelDelay && this.endingT >= e.panelDelay) {
+      this.resultPanel.showEnding({ runs: this.progress.runs, playSeconds: this.playTime, touch: this.opts.touch || this.usingTouch },
+        () => { this.pendingEndingClose = true; });
+    }
+  }
+
+  /** [계속하기]: 마당으로(마왕성은 다시 선다). 이후로는 엔딩 없이 계속 플레이한다. */
+  private leaveEnding(): void {
+    if (!this.flow.closeEnding()) return;
+    this.resultPanel.hide();
+    this.endingT = -1;
+    this.world.setCastleCollapse(0);
+    this.run = null;
+    this.beat.cancel();
+    this.enterYardField();
+    this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
+    this.rig.snap();
   }
 
   // ---------- 스킬트리 ----------
@@ -558,6 +761,16 @@ export class Game {
       tier: this.spectacle.tier, cutIn: this.spectacle.cutting, cutProgress: this.spectacle.cutIn.progress,
       beat: this.beat.phase, beatElapsed: this.beat.elapsed,
       heroNdc: this.heroNdc(),
+      raidsCleared: this.progress.raidsCleared, raidPending: this.progress.raidPending,
+      cleanup: { classes: [...this.progress.cleanup.classes], remaining: this.progress.cleanup.remaining },
+      demonLordDefeated: this.progress.demonLordDefeated,
+      raid: this.raid ? {
+        phase: this.raid.clock.phase, outcome: this.raid.sim.outcome, left: this.raid.info?.left ?? 0,
+        nearest: this.raid.info?.distance ?? null, nearestBearing: this.raid.info?.bearing ?? null, time: this.raid.sim.time,
+      } : null,
+      panel: this.resultPanel.kind,
+      playTime: this.playTime,
+      endingTime: this.endingT >= 0 ? this.endingT : null,
     };
   }
 
@@ -625,6 +838,26 @@ export class Game {
   /** 스크린샷: 판의 발사 박자가 phase에(공격 박자면 after초가 흐른 뒤) 이르면 그 프레임을 그리고 window.__shotFreeze를 켠다. */
   debugFreezeAtBeat(phase: BeatPhase, after = 0): void {
     this.freezeAtBeat = { phase, after };
+  }
+
+  /** 진행 상태 일부를 바꾸고 저장한다(습격 시나리오: 최고 거리·습격 대기·정리 남은 초). */
+  debugProgress(patch: { bestDistance?: number; raidPending?: boolean; raidsCleared?: number; cleanupRemaining?: number }): void {
+    const p = this.progress;
+    if (patch.bestDistance !== undefined) p.bestDistance = patch.bestDistance;
+    if (patch.raidPending !== undefined) p.raidPending = patch.raidPending;
+    if (patch.raidsCleared !== undefined) p.raidsCleared = patch.raidsCleared;
+    if (patch.cleanupRemaining !== undefined && p.cleanup.remaining > 0) p.cleanup.remaining = Math.max(0.01, patch.cleanupRemaining);
+    saveProgress(this.kv, p);
+  }
+
+  /** 스크린샷: 엔딩이 seconds초 흐르면 그 프레임을 그리고 window.__shotFreeze를 켠다. */
+  debugFreezeAtEnding(seconds: number): void {
+    this.freezeAtEnding = Number.isFinite(seconds) ? Math.max(0, seconds) : null;
+  }
+
+  /** 습격 sim 배속(느린 스크린샷 환경에서 몬스터가 다가오는 시간을 줄인다, 1이 실제). */
+  debugRaidSpeed(scale: number): void {
+    this.raidScale = Number.isFinite(scale) && scale > 0 ? Math.min(8, scale) : 1;
   }
 
   debugGold(n: number): void {

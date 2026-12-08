@@ -1,6 +1,8 @@
 // 화면 HUD(DOM). 게임 상태를 직접 읽지 않고, 게임 루프가 매 프레임 update(view)로 넘겨 주는 HudView만 그린다.
 // 상단: 방위 띠(현재 방위 중심 ±60°) + 지금 방향의 거리 바(0~10,000m). 우측 상단: 보유 골드, 판 중 처치·획득 골드.
 // 좌측 상단: 빨리 감기. 하단: 차지 게이지, 직업 슬롯 4칸과 합동 게이지. 가운데: 조준점, 알림(toast), 큰 골드 연출.
+// 습격 중: 거리 바 자리에 남은 몬스터 수와 가장 가까운 몬스터까지의 거리, 조준점 둘레에 그쪽을 가리키는 화살표,
+// 방위 띠에 습격 표식(보이는 범위 밖이면 끝에 화살표). 경고는 alert().
 import './hud.css';
 import { CLASS_ORDER, type ClassId } from '../sim/types';
 import { formatDistance, formatNumber, formatSeconds } from './format';
@@ -80,6 +82,8 @@ export interface HudView {
   fastForward: number;
   /** 조준점 상태: 수평 고정 / 땅에 박힘 / 하늘로 날아감(없으면 level) */
   aim?: 'level' | 'ground' | 'sky';
+  /** 습격 중: 남은 몬스터 수, 가장 가까운 몬스터까지 거리(m). 습격이 아니면 null(또는 없음) */
+  raid?: { left: number; distance: number } | null;
 }
 
 const AIM_LABEL = { level: '수평', ground: '▼ 땅', sky: '▲ 하늘' } as const;
@@ -90,7 +94,7 @@ export interface HudConfig {
   wards: number[];              // zones.gatekeepers + barrierAt
 }
 
-const CLASS_LABEL: Record<ClassId, string> = { sword: '검사', archer: '궁수', mage: '마법사', priest: '성직자' };
+export const CLASS_LABEL: Record<ClassId, string> = { sword: '검사', archer: '궁수', mage: '마법사', priest: '성직자' };
 
 const ICON = {
   house: '<svg viewBox="0 0 24 24"><path d="M12 3 2 12h3v9h5v-6h4v6h5v-9h3z"/></svg>',
@@ -146,6 +150,8 @@ export class Hud {
   private readonly unionSlot: HTMLElement;
   private readonly unionFill: HTMLElement;
   private readonly toastEl: HTMLElement;
+  private readonly alertEl: HTMLElement;
+  private readonly raidArrow: HTMLElement;
   private readonly burstLayer: HTMLElement;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private lastFacesCastle: boolean | null = null;
@@ -189,6 +195,7 @@ export class Hud {
     this.runGoldText = el('span', 'hud-run-gold', this.runBox);
 
     this.fast = el('div', 'hud-fast', this.root);
+    this.raidArrow = el('div', 'hud-raid-arrow', this.root, '<span>!</span>');
     this.crosshair = el('div', 'hud-crosshair', this.root);
     this.aimLabel = el('div', 'hud-aim-label', this.crosshair);
 
@@ -212,6 +219,7 @@ export class Hud {
     el('span', 'hud-union-key', this.unionSlot).textContent = 'R';
 
     this.toastEl = el('div', 'hud-toast', this.root);
+    this.alertEl = el('div', 'hud-alert', this.root);
     this.burstLayer = el('div', 'hud-burst-layer', this.root);
   }
 
@@ -241,6 +249,13 @@ export class Hud {
       this.placeMark(m, l.bearing, bearing);
     });
     setShown(this.raidMark, v.raidBearing !== null);
+    // 습격 화살표: 조준점 둘레에서 가장 가까운 몬스터 쪽(위 = 지금 보는 방향, 오른쪽 = 시계 방향)
+    const arrow = yard && v.raidBearing !== null;
+    setShown(this.raidArrow, arrow);
+    if (arrow) {
+      const t = `translate(-50%, -50%) rotate(${bearingDelta(v.raidBearing ?? 0, bearing).toFixed(3)}rad)`;
+      if (this.raidArrow.style.transform !== t) this.raidArrow.style.transform = t;
+    }
     if (v.raidBearing !== null) {
       // 보이는 범위 밖이면 그쪽 끝 안쪽에 화살표와 함께 붙여 방향을 알린다
       const d = bearingDelta(v.raidBearing, bearing);
@@ -264,9 +279,13 @@ export class Hud {
       this.barEnd.innerHTML = castle ? ICON.castle : '<span>세상의 끝</span>';
       this.barEnd.classList.toggle('castle', castle);
     }
-    setText(this.barText, flying
-      ? `${formatDistance(v.skillDistance ?? 0)} / ${formatDistance(max)}`
-      : `최고 ${formatDistance(v.bestDistance)} / ${formatDistance(max)}`);
+    const raid = v.raid ?? null;
+    this.top.classList.toggle('raid', raid !== null);
+    setText(this.barText, raid
+      ? `남은 몬스터 ${formatNumber(raid.left)}마리 · 가장 가까운 몬스터 ${formatDistance(raid.distance)}`
+      : flying
+        ? `${formatDistance(v.skillDistance ?? 0)} / ${formatDistance(max)}`
+        : `최고 ${formatDistance(v.bestDistance)} / ${formatDistance(max)}`);
 
     // 골드·판 중 기록·빨리 감기
     setText(this.goldText, formatNumber(v.gold));
@@ -316,6 +335,12 @@ export class Hud {
     this.toastEl.classList.add('on');
     if (this.toastTimer) clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => this.toastEl.classList.remove('on'), seconds * 1000);
+  }
+
+  /** 화면 가운데의 크고 붉은 경고(습격!). null이면 걷는다(게임이 자기 시간으로 정한다). */
+  alert(text: string | null): void {
+    if (text !== null) this.alertEl.textContent = text;
+    this.alertEl.classList.toggle('on', text !== null);
   }
 
   /** 이벤트 대상을 처음 잡았을 때의 큰 골드 연출. 튀어나와 머물다가 마지막 0.6초 동안 떠오르며 사라진다. */
