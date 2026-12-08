@@ -1,6 +1,7 @@
 // 들판 몬스터 배우. 초점 둘레의 들판 무리(시드로 칸마다 정해짐)와 남은 이벤트 대상을 보여 주고,
 // 판 중에는 발사선 몬스터(RunSim 목록)의 체력·생사를 key로 덮어쓴다. 같은 몬스터는 판 전후로 같은 배우다.
 //
+// 처치: 보통 몬스터는 배우를 바로 거두고(Effects가 몸 색 조각을 흩뿌린다), 이벤트 대상·마왕은 쓰러지는 동작을 보인다.
 // 표시 한도: 초점에서 가까운 순으로 상세 배우 DETAIL_MAX마리, 그 밖 MARKER_RANGE까지는 값싼 단순 표식(인스턴스 메시 하나).
 // 기술을 빨리 따라가도 프레임 일이 묶이도록:
 //  - 들판은 칸 단위로 캐시한다. 초점의 칸이 바뀔 때만 새로 들어온 칸을 만들고 멀어진 칸을 버린다.
@@ -169,6 +170,12 @@ export class MonsterView implements MonsterLookup {
     const actor = r.actor;
     r.actor = null;
     this.withActor.delete(r);
+    // 보통 몬스터는 그 자리에서 조각나 흩어진다(파편은 Effects): 몸은 바로 거둔다.
+    // 이벤트 대상·마왕은 쓰러지는 동작을 끝까지 보여 준다.
+    if (!r.special && m.type !== 'demonLord') {
+      this.release(r.type, actor);
+      return;
+    }
     if (this.dying.length >= MAX_DYING) {
       const old = this.dying.shift()!;
       this.release(old.kind, old.actor);

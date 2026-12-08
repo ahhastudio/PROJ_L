@@ -1,6 +1,8 @@
 // 초점 주변 상세 소품. 땅을 2차원 칸으로 나눠 칸마다 결정적 해시로 소품 하나를 고른다(같은 칸엔 늘 같은 것).
 // 매번 초점 반경 안의 칸만 InstancedMesh 풀에 다시 채운다. 바깥 가장자리에서는 크기가 0으로 줄어들어
 // 원경 덩어리(vista.ts)와 자연스럽게 바통을 주고받는다.
+// 부서짐(화면만): 기술이 지나간 폭 안의 큰 소품(나무·덤불·집·바위 등)은 칸 열쇠로 기억해 그 인스턴스를 크기 0으로 만들고,
+// 다시 채울 때도 건너뛴다. restore()가 모두 되돌린다(새 들판). sim·골드와는 상관없다.
 import * as THREE from 'three';
 import type { GameData } from '../sim/types';
 import { propModels, type PropKind, type PropModel } from './models';
@@ -101,6 +103,60 @@ const LARGE: Layer = {
 };
 
 const LAYERS = [SMALL, LARGE];
+
+/** 기술이 지나가면 부서지는 소품(큰 층만). 물웅덩이·용암·눈더미처럼 땅에 붙은 것은 남긴다. */
+export const BREAKABLE: ReadonlySet<PropKind> = new Set<PropKind>([
+  'bush', 'roundTree', 'pine', 'cottage', 'rock', 'tomb', 'deadTree', 'spire', 'autumnTree', 'snowPine', 'iceShard',
+]);
+/** 소품 몸이 기술 폭에 닿았다고 보는 몫: 발자국 반지름(크기 배율 포함)의 이 비율까지 폭에 더한다. */
+const REACH_FRACTION = 0.5;
+/** 기술의 세로 여유(m): 기술 높이에서 이만큼 아래까지 소품 꼭대기가 닿으면 부서진다. */
+const HEIGHT_PAD = 0.5;
+/** 칸 열쇠: 칸 좌표 ±(KEY_SPAN/2)까지(10km/5m 칸보다 넉넉하다). */
+const KEY_SPAN = 8192;
+const cellKey = (cx: number, cy: number): number => (cx + KEY_SPAN / 2) * KEY_SPAN + (cy + KEY_SPAN / 2);
+
+/** 점 (px, py)에서 선분 (ax, ay)–(bx, by)까지 거리. */
+export function segmentDistance(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax, dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 > 0 ? Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+  return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
+}
+
+/** 부서진 소품 하나(콜백에 넘기는 재사용 객체: 붙잡아 두려면 복사한다). */
+export interface BrokenProp {
+  kind: PropKind; wx: number; wy: number;
+  /** 크기 배율(층 배율 × 표 배율) */
+  scale: number;
+  /** 몸이 폭에 닿는 몫(m) */
+  reach: number;
+  /** 키(m, 크기 배율 포함) */
+  height: number;
+  /** 색 배율(인스턴스 색) */
+  r: number; g: number; b: number;
+}
+
+/** 소품 파편 모양: 많이 쓰인 꼭짓점 색(16진, 많은 순)과 키(m, 크기 배율 1). */
+export interface PropLook { colors: number[]; height: number; }
+
+/** 형상의 꼭짓점 색을 세어 많이 쓰인 색 셋까지. */
+function lookOf(geo: THREE.BufferGeometry, height: number): PropLook {
+  const col = geo.getAttribute('color');
+  const counts = new Map<number, number>();
+  const c = new THREE.Color();
+  if (col) {
+    for (let i = 0; i < col.count; i++) {
+      const hex = c.setRGB(col.getX(i), col.getY(i), col.getZ(i)).getHex();
+      counts.set(hex, (counts.get(hex) ?? 0) + 1);
+    }
+  }
+  const colors = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map((e) => e[0]);
+  return { colors: colors.length ? colors : [0xffffff], height: Math.max(0.3, height) };
+}
+
+/** 칸 하나에 놓이는 소품(재사용 객체). grow(가장자리 줄어듦)는 빼고 원래 크기. */
+interface CellProp { kind: PropKind; wx: number; wy: number; scale: number; yaw: number; tint: Tint; v: number; }
 /**
  * 층마다 초점이 이만큼(m) 움직여야 다시 채운다(사라지는 띠 폭의 약 1/10이라 가장자리 크기 변화가 눈에 띄지 않는다).
  * 기술을 빨리 따라갈 때도 한 프레임에는 가장 밀린 층 하나만 다시 채워 프레임당 일의 양을 묶는다.
@@ -136,7 +192,8 @@ export class Clearings {
   }
 }
 
-interface Pool { mesh: THREE.InstancedMesh; outline: THREE.InstancedMesh | null; used: number; }
+/** keys: 인스턴스 순번 → 칸 열쇠(부술 때 그 인스턴스를 찾는다). */
+interface Pool { mesh: THREE.InstancedMesh; outline: THREE.InstancedMesh | null; used: number; keys: Int32Array; }
 
 /** 한 층의 소품 풀(종류별)과 마지막으로 채운 초점. */
 interface LayerState { layer: Layer; pools: Map<PropKind, Pool>; lastX: number; lastY: number; }
@@ -153,6 +210,16 @@ export class PropField {
   private readonly scl = new THREE.Vector3();
   private readonly axisY = new THREE.Vector3(0, 1, 0);
   private readonly color = new THREE.Color();
+  private readonly zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  private readonly cellProp: CellProp = { kind: 'grass', wx: 0, wy: 0, scale: 1, yaw: 0, tint: WHITE, v: 1 };
+  private readonly broken = new Set<number>();
+  private readonly brokenOut: BrokenProp = { kind: 'grass', wx: 0, wy: 0, scale: 1, reach: 0, height: 0, r: 1, g: 1, b: 1 };
+  /** 종류별 발자국 반지름(m, 크기 배율 1) */
+  private readonly foot = new Map<PropKind, number>();
+  /** 종류별 파편 모양: 꼭짓점 색 중 많이 쓰인 색(최대 3개)과 키(m, 크기 배율 1). */
+  private readonly looks = new Map<PropKind, PropLook>();
+  private maxReach = 0;
+  private largeState: LayerState | null = null;
 
   constructor(stage: Stage, data: GameData) {
     this.weights = new Weights(data);
@@ -183,10 +250,122 @@ export class PropField {
         if (model.outline > 0) addOutline(mesh, model.outline);
         const outline = (mesh.children[0] as THREE.InstancedMesh | undefined) ?? null;
         stage.origin.add(mesh);
-        pools.set(kind, { mesh, outline, used: 0 });
+        pools.set(kind, { mesh, outline, used: 0, keys: new Int32Array(capacity) });
       }
-      this.layers.push({ layer, pools, lastX: Number.NaN, lastY: Number.NaN });
+      const ls: LayerState = { layer, pools, lastX: Number.NaN, lastY: Number.NaN };
+      this.layers.push(ls);
+      if (layer === LARGE) this.largeState = ls;
     }
+    for (const kind of BREAKABLE) {
+      const bb = (this.models[kind].geometry.boundingBox ?? (this.models[kind].geometry.computeBoundingBox(), this.models[kind].geometry.boundingBox))!;
+      const f = Math.max(Math.abs(bb.min.x), Math.abs(bb.max.x), Math.abs(bb.min.z), Math.abs(bb.max.z));
+      this.foot.set(kind, f);
+      this.looks.set(kind, lookOf(this.models[kind].geometry, bb.max.y));
+      this.maxReach = Math.max(this.maxReach, f * LARGE.scale[1] * 2 * REACH_FRACTION);
+    }
+  }
+
+  /** 부서지는 소품의 파편 색·키. */
+  look(kind: PropKind): PropLook | undefined {
+    return this.looks.get(kind);
+  }
+
+  /** 지금까지 부서진 소품 수(새 들판까지). */
+  get brokenCount(): number { return this.broken.size; }
+
+  /**
+   * 기술이 (ax, ay)에서 (bx, by)까지 폭 halfWidth로 지나갔다: 그 안의 부서지는 큰 소품을 부수고 onBreak로 알린다.
+   * 이미 부서진 것은 건너뛴다. 프레임마다 지난 자리→지금 자리로 부르면 지나가는 대로 차례차례 부서진다. 부순 개수를 돌려준다.
+   * ha·hb: 두 끝에서 기술 높이(m). 기술이 소품 꼭대기보다 높이 지나가면 부서지지 않는다(기본 0 = 땅 높이).
+   */
+  breakAlong(
+    ax: number, ay: number, bx: number, by: number, halfWidth: number, onBreak?: (p: BrokenProp) => void, ha = 0, hb = 0,
+  ): number {
+    const ls = this.largeState;
+    if (!ls || !(halfWidth >= 0)) return 0;
+    const cell = LARGE.cell;
+    const pad = halfWidth + this.maxReach + cell;       // 칸 안 흔들린 자리까지 덮는 여유
+    // 긴 축을 따라 칸 줄마다, 그 줄에서 선분이 지나는 범위 ± pad의 칸만 본다
+    const alongX = Math.abs(bx - ax) >= Math.abs(by - ay);
+    const [a0, a1, b0, b1] = alongX ? [ax, bx, ay, by] : [ay, by, ax, bx];
+    const lo = Math.min(a0, a1), hi = Math.max(a0, a1);
+    let n = 0;
+    for (let i = Math.floor((lo - pad) / cell); i <= Math.floor((hi + pad) / cell); i++) {
+      // 이 줄(긴 축 [i·cell, (i+1)·cell])에서 선분의 짧은 축 범위
+      let s0 = Math.max(lo, i * cell), s1 = Math.min(hi, (i + 1) * cell);
+      if (s0 > s1) s0 = s1 = i * cell < lo ? lo : hi;     // 선분 끝 너머 줄: 가까운 끝
+      const slope = a1 === a0 ? 0 : (b1 - b0) / (a1 - a0);
+      const e0 = b0 + slope * (s0 - a0), e1 = b0 + slope * (s1 - a0);
+      const v0 = Math.min(e0, e1), v1 = Math.max(e0, e1);
+      for (let j = Math.floor((v0 - pad) / cell); j <= Math.floor((v1 + pad) / cell); j++) {
+        const cx = alongX ? i : j, cy = alongX ? j : i;
+        const key = cellKey(cx, cy);
+        if (this.broken.has(key)) continue;
+        const p = this.cellProp;
+        if (!this.propAt(LARGE, cx, cy, p) || !BREAKABLE.has(p.kind)) continue;
+        const reach = this.foot.get(p.kind)! * p.scale * REACH_FRACTION;
+        if (segmentDistance(p.wx, p.wy, ax, ay, bx, by) > halfWidth + reach) continue;
+        const top = this.looks.get(p.kind)!.height * p.scale;
+        if (ha !== 0 || hb !== 0) {
+          const len2 = (bx - ax) ** 2 + (by - ay) ** 2;
+          const t = len2 > 0 ? Math.min(1, Math.max(0, ((p.wx - ax) * (bx - ax) + (p.wy - ay) * (by - ay)) / len2)) : 0;
+          if (ha + (hb - ha) * t - HEIGHT_PAD > top) continue;
+        }
+        this.broken.add(key);
+        this.hideInstance(ls.pools.get(p.kind)!, key);
+        n++;
+        if (onBreak) {
+          const o = this.brokenOut;
+          o.kind = p.kind; o.wx = p.wx; o.wy = p.wy; o.scale = p.scale; o.reach = reach; o.height = top;
+          o.r = p.tint[0] * p.v; o.g = p.tint[1] * p.v; o.b = p.tint[2] * p.v;
+          onBreak(o);
+        }
+      }
+    }
+    return n;
+  }
+
+  /** 부서진 소품을 모두 되돌린다(새 들판). 다음 update에서 큰 층을 다시 채운다. */
+  restore(): void {
+    if (this.broken.size === 0) return;
+    this.broken.clear();
+    if (this.largeState) this.largeState.lastX = Number.NaN;
+  }
+
+  /** 지금 놓여 있는 그 칸의 인스턴스를 크기 0으로(외곽선은 행렬을 같이 쓴다). 아직 안 놓였으면 할 일 없다. */
+  private hideInstance(pool: Pool, key: number): void {
+    for (let i = 0; i < pool.used; i++) {
+      if (pool.keys[i] !== key) continue;
+      pool.mesh.setMatrixAt(i, this.zero);
+      pool.mesh.instanceMatrix.addUpdateRange(i * 16, 16);
+      pool.mesh.instanceMatrix.needsUpdate = true;
+      return;
+    }
+  }
+
+  /** 칸 (cx, cy)에 놓이는 소품을 out에 채운다(없거나 비운 자리면 false). 같은 칸엔 늘 같은 것. */
+  private propAt(layer: Layer, cx: number, cy: number, out: CellProp): boolean {
+    const { cell, id } = layer;
+    const wx = (cx + 0.1 + hash2(cx, cy, id, 0) * 0.8) * cell;
+    const wy = (cy + 0.1 + hash2(cx, cy, id, 1) * 0.8) * cell;
+    if (this.clear.blocked(wx, wy, layer.margin)) return false;
+    // 경계 근처에서는 가중치를 확률로 써서 구간·구역이 섞인다
+    const w = this.weights.at(wx, wy);
+    const theme = THEMES[Weights.pick(w.theme, hash2(cx, cy, id, 2))];
+    const zone = ZONES[Weights.pick(w.zone, hash2(cx, cy, id, 3))];
+    const entry = pickWeighted(layer.table[theme][zone], hash2(cx, cy, id, 4));
+    const kind = entry[0];
+    if (!kind) return false;
+    out.kind = kind;
+    out.wx = wx;
+    out.wy = wy;
+    out.scale = (layer.scale[0] + (layer.scale[1] - layer.scale[0]) * hash2(cx, cy, id, 5)) * (entry[3] ?? 1);
+    let yaw = hash2(cx, cy, id, 6) * Math.PI * 2;
+    if (kind === 'cottage') yaw = Math.floor(yaw / (Math.PI / 2)) * (Math.PI / 2);
+    out.yaw = yaw;
+    out.tint = entry[2] ?? WHITE;
+    out.v = 0.88 + hash2(cx, cy, id, 7) * 0.24;
+    return true;
   }
 
   /** 용암 소품 맥동(밝기 배율). */
@@ -231,6 +410,7 @@ export class PropField {
     const layer = ls.layer;
     const { cell, radius, id } = layer;
     const r2 = (radius + cell) ** 2;
+    const breakable = layer === LARGE && this.broken.size > 0;
     for (let cx = Math.floor((fx - radius) / cell); cx <= Math.floor((fx + radius) / cell); cx++) {
       const ox = (cx + 0.5) * cell - fx;
       for (let cy = Math.floor((fy - radius) / cell); cy <= Math.floor((fy + radius) / cell); cy++) {
@@ -241,27 +421,21 @@ export class PropField {
         const dist = Math.hypot(wx - fx, wy - fy);
         const grow = 1 - smoothstep(layer.fadeFrom, radius, dist);
         if (grow < 0.02) continue;
-        if (this.clear.blocked(wx, wy, layer.margin)) continue;
-        // 경계 근처에서는 가중치를 확률로 써서 구간·구역이 섞인다
-        const w = this.weights.at(wx, wy);
-        const theme = THEMES[Weights.pick(w.theme, hash2(cx, cy, id, 2))];
-        const zone = ZONES[Weights.pick(w.zone, hash2(cx, cy, id, 3))];
-        const entry = pickWeighted(layer.table[theme][zone], hash2(cx, cy, id, 4));
-        const kind = entry[0];
-        if (!kind) continue;
-        const pool = ls.pools.get(kind)!;
+        const key = cellKey(cx, cy);
+        if (breakable && this.broken.has(key)) continue;
+        const p = this.cellProp;
+        if (!this.propAt(layer, cx, cy, p)) continue;
+        const pool = ls.pools.get(p.kind)!;
         if (pool.used >= pool.mesh.instanceMatrix.count) continue;
-        const s = (layer.scale[0] + (layer.scale[1] - layer.scale[0]) * hash2(cx, cy, id, 5)) * (entry[3] ?? 1) * grow;
+        const s = p.scale * grow;
         simToWorld(wx, wy, this.pos);
-        let yaw = hash2(cx, cy, id, 6) * Math.PI * 2;
-        if (kind === 'cottage') yaw = Math.floor(yaw / (Math.PI / 2)) * (Math.PI / 2);
-        this.quat.setFromAxisAngle(this.axisY, yaw);
+        this.quat.setFromAxisAngle(this.axisY, p.yaw);
         this.scl.set(s, s, s);
         this.matrix.compose(this.pos, this.quat, this.scl);
         pool.mesh.setMatrixAt(pool.used, this.matrix);
-        const t = entry[2] ?? WHITE;
-        const v = 0.88 + hash2(cx, cy, id, 7) * 0.24;
+        const t = p.tint, v = p.v;
         pool.mesh.setColorAt(pool.used, this.color.setRGB(t[0] * v, t[1] * v, t[2] * v));
+        pool.keys[pool.used] = key;
         pool.used++;
       }
     }

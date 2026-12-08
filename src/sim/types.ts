@@ -7,16 +7,26 @@ export interface Balance {
   baseHp: number; baseGold: number; hpGrowthPerMeter: number; goldExponent: number;
   bestBonusPerMeter: number; cleanupSeconds: number; fireArrowRadius: number;
   cellSize: number; corridorHalf: number; swayAngleScale: number;
+  /** 차지 흔들림 중 높낮이 흔들림의 몫(방위 흔들림에 대한 배율) */
+  swayPitchScale: number;
+  /** 기술 탄도: 발사 높이(m), 이보다 높으면 하늘로 날아가 끝(m), 기술의 세로 반폭(m, 몬스터 키에 더해 닿음을 본다) */
+  shot: { launchHeight: number; ceiling: number; halfHeight: number };
   packMin: number; packMax: number; packSpread: number; safeRadius: number;
   yardRadius: number; houseRadius: number;
-  camera: { fovYard: number; fovZoomed: number; turnSpeed: number; walkSpeed: number };   // 세로 화각(도): 마당 기본 / 차지 최대 확대, 회전(라디안/초: 방향키·가장자리), 걷기(m/s)
+  // 세로 화각(도): 마당 기본 / 차지 최대 확대, 회전(라디안/초: 방향키·가장자리), 걷기(m/s),
+  // 세로 조준(화면만): 위·아래 한계(도), 세로 감도(가로 1px당 회전에 대한 배율)
+  camera: {
+    fovYard: number; fovZoomed: number; turnSpeed: number; walkSpeed: number;
+    pitchUpDeg: number; pitchDownDeg: number; pitchScale: number;
+  };
   fastForward: { normalWindow: number; targetSeconds: number; slowAfterSeconds: number; slowBoost: number };
   raid: { startMin: number; startMax: number; walkSpeed: number; spread: number;
           rewardMult: number; countBase: number; countPerRaid: number; hpFactors: number[] };
 }
 export interface ZoneDef { id: string; name: string; from: number; to: number; density: number; types: string[]; }
 export interface ZonesData { zones: ZoneDef[]; gatekeepers: number[]; barrierAt: number; demonLordAt: number; }
-export interface MonsterDef { name: string; hpMult: number; goldMult: number; radius: number; undead: boolean; blocksRoad: boolean; }
+/** height: 키(m). 기술은 그 높이가 0..height(+기술 세로 반폭) 안일 때만 닿는다. */
+export interface MonsterDef { name: string; hpMult: number; goldMult: number; radius: number; height: number; undead: boolean; blocksRoad: boolean; }
 export interface ClassesData {
   common: { chargeTime: number; sway: number; flightSpeed: number; goldMult: number };
   sword: { power: number; halfWidth: number };
@@ -59,25 +69,29 @@ export interface PartyStats {
 export interface Monster {
   id: number; key: string; type: string; d: number; x: number; wx: number; wy: number;
   hp: number; maxHp: number; gold: number;
-  radius: number; undead: boolean; blocksRoad: boolean; alive: boolean; burned: boolean;
+  radius: number; height: number; undead: boolean; blocksRoad: boolean; alive: boolean; burned: boolean;
 }
 /** d·x는 발사 기준 좌표. ox·oy·bearing은 그 좌표계(발사 지점과 방위). */
 export interface Projectile {
   id: number; cls: 'sword' | 'archer' | 'mage'; d: number; x: number;
   ox: number; oy: number; bearing: number;
   power: number; pierceLeft: number; skipUntilD: number; alive: boolean;
+  /** 직선 탄도: 높이 = h0 + d × slope(slope = tan pitch). endD에서 땅(ground)·하늘(sky)로 끝난다(endReason null이면 없음). */
+  h0: number; slope: number; endD: number; endReason: ProjEndReason | null;
 }
+/** 기술이 땅에 닿았다 / 하늘로 날아갔다. */
+export type ProjEndReason = 'ground' | 'sky';
 export type SimEvent =
   | { type: 'launch'; cls: ClassId; projId: number }
   | { type: 'sanctuary'; reach: number }
   | { type: 'hit'; projId: number; monsterId: number; damage: number }
   | { type: 'explode'; projId: number; d: number; x: number; radius: number }
   | { type: 'kill'; monsterId: number; gold: number; by: ClassId }
-  | { type: 'projEnd'; projId: number; d: number; x: number }
+  | { type: 'projEnd'; projId: number; d: number; x: number; reason?: ProjEndReason }
   | { type: 'raidBreach' }
   | { type: 'finished' };
-/** ox·oy: 발사 지점 세계 좌표, bearing: 방위(라디안, 흔들림 반영 후), chargeRatio: 0..1 */
-export interface Launch { ox: number; oy: number; bearing: number; chargeRatio: number; }
+/** ox·oy: 발사 지점 세계 좌표, bearing: 방위(라디안, 흔들림 반영 후), chargeRatio: 0..1, pitch: 높낮이(라디안, 0 수평, 위 +) */
+export interface Launch { ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; }
 export interface RunResult { distance: number; kills: number; gold: number; demonLordKilled: boolean; landmarksKilled: string[]; }
 export interface Progress {
   version: 1; gold: number; levels: Record<string, number>; bestDistance: number; runs: number;

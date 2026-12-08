@@ -1,4 +1,4 @@
-// 카메라 움직임: 마당 숄더뷰(차지 줌), 기술 추적, 습격 시점, 흔들림.
+// 카메라 움직임: 마당 숄더뷰(차지 줌, 세로 조준), 기술 추적, 습격 시점, 흔들림.
 // 세계는 떠다니는 원점(focusX, focusY)을 기준으로 그려지므로 카메라는 늘 화면 원점 가까이에 있다.
 // 눈과 시선은 초점에서의 상대 위치(화면 좌표)로 다룬다. 방위·줌은 각도·값으로 부드럽게 따라가고,
 // 모드가 바뀔 때만 이전 자리에서 새 자리로 잠깐 섞는다.
@@ -7,7 +7,8 @@ import { simToWorld, type Stage } from './scene';
 
 type Mode = 'yard' | 'follow' | 'raid' | 'static';
 
-export interface CameraTuning { fovYard: number; fovZoomed: number; }
+/** aimHeight: 기술 발사 높이(m, balance.shot.launchHeight). 마당 조준선(화면 가운데)이 이 높이에서 나가는 탄도 위를 가리킨다. */
+export interface CameraTuning { fovYard: number; fovZoomed: number; aimHeight?: number; }
 
 // 마당 숄더뷰: zoom 0은 용사 오른쪽 어깨 뒤 위, zoom 1은 거의 조준선 위(용사 머리 높이)
 const YARD_RIGHT: [number, number] = [1.0, 0.3];
@@ -15,7 +16,10 @@ const YARD_UP: [number, number] = [2.7, 1.75];
 const YARD_BACK: [number, number] = [4.6, 0.25];
 const YARD_LOOK_NEAR = 40;          // zoom 0에서 조준선 위 이 거리를 본다
 const YARD_LOOK_FAR = 10000;        // zoom 1에서는 마왕성 거리
-const YARD_PITCH: [number, number] = [Math.atan2(1.1 - 2.7, 44.6), Math.atan2(88, 10000)];
+// 세로 조준: 눈이 용사 머리 높이(피벗) 둘레를 돈다(올려다보면 눈이 내려가 용사가 화면 아래에 남는다)
+const YARD_PIVOT_UP = 1.5;
+const YARD_EYE_MIN = 0.45;          // 올려다볼 때 눈이 땅에 묻히지 않게
+const PITCH_RATE = 18;
 const FOLLOW_BACK = 10;
 const FOLLOW_UP = 4;
 const FOLLOW_LOOK_AHEAD = 18;
@@ -50,6 +54,9 @@ export class CameraRig {
   private readonly stage: Stage;
   private readonly tanYard: number;
   private readonly tanZoomed: number;
+  private readonly aimHeight: number;
+  /** 추적: 기술의 높이(m). */
+  private followH: number;
   private mode: Mode = 'yard';
   /** 세계를 그릴 초점(sim 세계 좌표). World.update에 넘긴다. */
   focusX = 0;
@@ -60,8 +67,10 @@ export class CameraRig {
   private targetY = 0;
   private targetBearing = 0;
   private targetZoom = 0;
+  private targetPitch = 0;
   private bearing = 0;
   private zoom = 0;
+  private pitch = 0;
   private readonly staticEye = new THREE.Vector3();
   private readonly staticLook = new THREE.Vector3();
   // 초점 기준 화면 좌표
@@ -80,14 +89,20 @@ export class CameraRig {
     this.stage = stage;
     this.tanYard = Math.tan((tuning.fovYard * DEG) / 2);
     this.tanZoomed = Math.tan((tuning.fovZoomed * DEG) / 2);
+    this.aimHeight = tuning.aimHeight ?? 1.2;
+    this.followH = this.aimHeight;
     this.setYard(0, 0, 0, 0);
     this.snap();
   }
 
-  /** 마당 숄더뷰: 용사가 (wx, wy)에 서서 bearing을 조준한다. zoom01은 차지 확대(0..1). */
-  setYard(wx: number, wy: number, bearing: number, zoom01 = 0): void {
+  /**
+   * 마당 숄더뷰: 용사가 (wx, wy)에 서서 bearing을 조준한다. zoom01은 차지 확대(0..1),
+   * pitch는 세로 조준(라디안, 위 +; 한계는 부르는 쪽이 balance camera로 자른다). 화면 가운데(조준선)는 늘 시선 방향이다.
+   */
+  setYard(wx: number, wy: number, bearing: number, zoom01 = 0, pitch = 0): void {
     this.setMode('yard');
     this.setTarget(wx, wy, bearing, zoom01);
+    this.targetPitch = Number.isFinite(pitch) ? pitch : 0;
   }
 
   /** 습격: 용사 뒤 높은 곳에서 조준 방향 마당 밖을 내려다본다. */
@@ -96,9 +111,10 @@ export class CameraRig {
     this.setTarget(wx, wy, bearing, zoom01);
   }
 
-  /** 기술 (wx, wy)의 뒤 10m, 위 4m에서 bearing 방향으로 부드럽게 따라간다. */
-  follow(wx: number, wy: number, bearing: number, dt: number): void {
+  /** 기술 (wx, wy)의 뒤 10m, 위 4m에서 bearing 방향으로 부드럽게 따라간다. h: 기술 높이(m, 기본 발사 높이) — 높낮이 그대로 따라 오르내린다. */
+  follow(wx: number, wy: number, bearing: number, dt: number, h = this.aimHeight): void {
     this.setMode('follow');
+    this.followH += (h - this.followH) * approach(FOLLOW_RATE, dt);
     this.setTarget(wx, wy, bearing, 0);
     const k = approach(FOLLOW_RATE, dt);
     this.focusX += (wx - this.focusX) * k;
@@ -120,6 +136,7 @@ export class CameraRig {
     this.focusY = this.mode === 'follow' ? this.targetY : this.targetFocusY;
     this.bearing = this.targetBearing;
     this.zoom = this.targetZoom;
+    this.pitch = this.targetPitch;
     this.blend = 1;
     this.compose();
     this.apply();
@@ -132,6 +149,7 @@ export class CameraRig {
   update(dt: number): void {
     this.bearing += angleDelta(this.bearing, this.targetBearing) * approach(BEARING_RATE, dt);
     this.zoom += (this.targetZoom - this.zoom) * approach(ZOOM_RATE, dt);
+    this.pitch += (this.targetPitch - this.pitch) * approach(PITCH_RATE, dt);
     if (this.mode !== 'follow') {
       const k = approach(FOCUS_RATE, dt);
       this.focusX += (this.targetFocusX - this.focusX) * k;
@@ -180,20 +198,26 @@ export class CameraRig {
       const z = this.zoom;
       const s = 1 - (1 - z) * (1 - z);               // 어깨 오프셋은 줌 앞쪽에서 빨리 줄어든다
       const right = lerp(YARD_RIGHT[0], YARD_RIGHT[1], s);
-      const up = lerp(YARD_UP[0], YARD_UP[1], s);
-      const back = lerp(YARD_BACK[0], YARD_BACK[1], s);
+      const back0 = lerp(YARD_BACK[0], YARD_BACK[1], s);
+      const up0 = lerp(YARD_UP[0], YARD_UP[1], s);
       const dist = YARD_LOOK_NEAR * Math.pow(YARD_LOOK_FAR / YARD_LOOK_NEAR, z);
-      const pitch = lerp(YARD_PITCH[0], YARD_PITCH[1], z);
+      // 세로 조준: 눈을 피벗(용사 머리) 둘레로 -pitch만큼 돌리고 시선도 pitch만큼 든다
+      const arm = Math.hypot(back0, up0 - YARD_PIVOT_UP);
+      const elev = Math.atan2(up0 - YARD_PIVOT_UP, back0) - this.pitch;
+      const back = arm * Math.cos(elev);
+      const up = Math.max(YARD_EYE_MIN, YARD_PIVOT_UP + arm * Math.sin(elev));
+      // 조준선: 용사 자리 발사 높이에서 pitch로 나가는 탄도 위, dist 앞의 점을 본다(화면 가운데 = 기술이 가는 곳)
       simToWorld(tx - fx * back + rx * right, ty - fy * back + ry * right, eye, up);
-      simToWorld(tx + fx * dist, ty + fy * dist, look, up + Math.tan(pitch) * (dist + back));
+      simToWorld(tx + fx * dist, ty + fy * dist, look, this.aimHeight + Math.tan(this.pitch) * dist);
       fov = this.fovFor(z);
     } else if (this.mode === 'raid') {
       simToWorld(tx - fx * RAID_BACK, ty - fy * RAID_BACK, eye, RAID_UP);
       simToWorld(tx + fx * RAID_LOOK_AHEAD, ty + fy * RAID_LOOK_AHEAD, look, 0);
       fov = this.fovFor(this.zoom);
     } else if (this.mode === 'follow') {
-      simToWorld(tx - fx * FOLLOW_BACK, ty - fy * FOLLOW_BACK, eye, FOLLOW_UP);
-      simToWorld(tx + fx * FOLLOW_LOOK_AHEAD, ty + fy * FOLLOW_LOOK_AHEAD, look, FOLLOW_LOOK_Y);
+      const lift = this.followH - this.aimHeight;
+      simToWorld(tx - fx * FOLLOW_BACK, ty - fy * FOLLOW_BACK, eye, Math.max(FOLLOW_UP * 0.5, FOLLOW_UP + lift));
+      simToWorld(tx + fx * FOLLOW_LOOK_AHEAD, ty + fy * FOLLOW_LOOK_AHEAD, look, FOLLOW_LOOK_Y + lift);
     } else {
       eye.copy(this.staticEye);
       look.copy(this.staticLook);

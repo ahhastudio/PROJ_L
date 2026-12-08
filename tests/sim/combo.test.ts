@@ -19,7 +19,7 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
 let nextId = 1;
 function mk(d: number, hp: number, over: Partial<Monster> = {}): Monster {
   return {
-    id: nextId++, key: `t${nextId}`, type: 't', d, x: 0, wx: 0, wy: 0, hp, maxHp: hp, gold: 3, radius: 0.5,
+    id: nextId++, key: `t${nextId}`, type: 't', d, x: 0, wx: 0, wy: 0, hp, maxHp: hp, gold: 3, radius: 0.5, height: 2,
     undead: false, blocksRoad: false, alive: true, burned: false, ...over,
   };
 }
@@ -34,7 +34,7 @@ describe('combos', () => {
     const m = mk(50, 100);
     explodeAt(50, 0, 4, 40, 'mage', 1, [m], stats, []);
     expect(m.hp).toBe(60);
-    const p = createProjectile(2, 'sword', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1 }, stats, b, 0);
+    const p = createProjectile(2, 'sword', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 }, stats, b, 0);
     const out: SimEvent[] = [];
     stepProjectile(p, [m], stats, b, 1, 0, out);
     expect(m.alive).toBe(false);
@@ -49,7 +49,7 @@ describe('combos', () => {
     });
     const dying = mk(20, 20);
     const neighbor = mk(20, 100, { x: 1.5 });
-    const p = createProjectile(1, 'archer', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1 }, stats, b, 0);
+    const p = createProjectile(1, 'archer', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 }, stats, b, 0);
     const out: SimEvent[] = [];
     stepProjectile(p, [dying, neighbor], stats, b, 1, 0, out);
     const ex = out.filter((e) => e.type === 'explode');
@@ -61,12 +61,12 @@ describe('combos', () => {
   });
   it('fireArrow does not trigger without the combo or for sword kills', () => {
     const archer = mkStats({ archer: { power: 60, halfWidth: 0.5, pierceKeep: 0.5 } });
-    const p = createProjectile(1, 'archer', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1 }, archer, b, 0);
+    const p = createProjectile(1, 'archer', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 }, archer, b, 0);
     const out: SimEvent[] = [];
     stepProjectile(p, [mk(20, 20)], archer, b, 1, 0, out);
     expect(out.some((e) => e.type === 'explode')).toBe(false);
     const sword = mkStats({ combo: { holyBlade: 0, fireArrow: 0.5, shatter: 0 } });
-    const sp = createProjectile(2, 'sword', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1 }, sword, b, 0);
+    const sp = createProjectile(2, 'sword', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 }, sword, b, 0);
     const out2: SimEvent[] = [];
     stepProjectile(sp, [mk(20, 10)], sword, b, 1, 0, out2);
     expect(out2.some((e) => e.type === 'explode')).toBe(false);
@@ -76,7 +76,7 @@ describe('combos', () => {
       active: ['sword'], sword: { power: 100, halfWidth: 2.5 },
       combo: { holyBlade: 0.25, fireArrow: 0, shatter: 0 },
     }));
-    const p = createProjectile(1, 'sword', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1 }, stats, b, 0);
+    const p = createProjectile(1, 'sword', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 }, stats, b, 0);
     stepProjectile(p, [mk(100, 20)], stats, b, 1, 0, []);
     expect(p.power).toBeCloseTo(90);
   });

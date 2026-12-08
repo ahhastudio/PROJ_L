@@ -9,7 +9,7 @@ import { buildGround, buildRoad } from './ground';
 import { LandmarkMarkers } from './landmarks';
 import { castle } from './models';
 import { blendPalette, newPalette, Weights } from './palettes';
-import { PropField } from './props';
+import { PropField, type BrokenProp, type PropLook } from './props';
 import { bearingOfDir, type Stage } from './scene';
 import { Vista } from './vista';
 import { Wards } from './wards';
@@ -100,6 +100,29 @@ export class World {
   /** 모든 결계 고리를 다시 온전하게(새 판). */
   clearWardBreaks(): void {
     this.wards.clearBroken();
+  }
+
+  /**
+   * 기술이 (ax, ay)→(bx, by)를 폭 halfWidth로 지나갔다: 그 안의 나무·덤불·집·바위 등을 부순다(화면만).
+   * 마당 집·울타리, 결계·성, 이벤트 대상 표식은 PropField 밖이라 부서지지 않는다.
+   */
+  breakProps(
+    ax: number, ay: number, bx: number, by: number, halfWidth: number, onBreak?: (p: BrokenProp) => void, ha = 0, hb = 0,
+  ): number {
+    return this.props.breakAlong(ax, ay, bx, by, halfWidth, onBreak, ha, hb);
+  }
+
+  /** 이번 들판에서 부서진 소품 수. */
+  get brokenProps(): number { return this.props.brokenCount; }
+
+  /** 부서진 소품을 모두 되돌린다(새 들판). */
+  restoreProps(): void {
+    this.props.restore();
+  }
+
+  /** 부서지는 소품의 파편 색·키. */
+  propLook(kind: BrokenProp['kind']): PropLook | undefined {
+    return this.props.look(kind);
   }
 
   /** done에 없는 이벤트 대상 자리에 표식을 세운다. */

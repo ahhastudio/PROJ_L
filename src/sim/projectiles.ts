@@ -1,12 +1,20 @@
 import { chargeMult } from './aim';
 import { maxShotDistance } from './field';
 import { SAVE_CAP } from './stats';
-import type { Balance, ClassId, Launch, Monster, PartyStats, Projectile, SimEvent } from './types';
+import type { Balance, ClassId, Launch, Monster, PartyStats, ProjEndReason, Projectile, SimEvent } from './types';
 
 export function createProjectile(
   id: number, cls: 'sword' | 'archer' | 'mage', launch: Launch,
   stats: PartyStats, b: Balance, startD: number,
 ): Projectile {
+  // 직선 탄도: 아래로 쏘면 땅(높이 0), 위로 쏘면 천장에 닿는 거리에서 끝난다. 수평이면 끝이 없다.
+  const h0 = b.shot.launchHeight;
+  const pitch = Number.isFinite(launch.pitch) ? launch.pitch : 0;
+  const slope = Math.tan(Math.max(-1.4, Math.min(1.4, pitch)));
+  let endD = 0;
+  let endReason: ProjEndReason | null = null;
+  if (slope < 0) { endD = h0 / -slope; endReason = 'ground'; }
+  else if (slope > 0) { endD = (b.shot.ceiling - h0) / slope; endReason = 'sky'; }
   return {
     id, cls, d: startD, x: 0,
     ox: launch.ox, oy: launch.oy, bearing: launch.bearing,
@@ -14,7 +22,18 @@ export function createProjectile(
     pierceLeft: cls === 'mage' ? stats.mage.pierce : 0,
     skipUntilD: 0,
     alive: true,
+    h0, slope, endD, endReason,
   };
+}
+
+/** 기술이 d(발사 지점에서의 수평 거리)에 있을 때의 높이(m). */
+export function projectileHeight(p: Projectile, d: number): number {
+  return p.h0 + d * p.slope;
+}
+
+/** 기술이 d에 있을 때 그 높이가 몬스터 키 안인가(기술 세로 반폭만큼 너그럽게). 수평이면 늘 참(오늘의 판). */
+function withinHeight(p: Projectile, m: Monster, b: Balance): boolean {
+  return p.slope === 0 || projectileHeight(p, m.d) - b.shot.halfHeight <= m.height;
 }
 
 function sanctuaryFactor(p: Projectile, m: Monster, stats: PartyStats): number {
@@ -23,9 +42,15 @@ function sanctuaryFactor(p: Projectile, m: Monster, stats: PartyStats): number {
   return 1 - stats.priest.powerSave;
 }
 
-function endProjectile(p: Projectile, out: SimEvent[]): void {
+function endProjectile(p: Projectile, out: SimEvent[], reason?: ProjEndReason): void {
   p.alive = false;
-  out.push({ type: 'projEnd', projId: p.id, d: p.d, x: p.x });
+  out.push(reason ? { type: 'projEnd', projId: p.id, d: p.d, x: p.x, reason } : { type: 'projEnd', projId: p.id, d: p.d, x: p.x });
+}
+
+/** 이번 간격의 끝 d1을 땅·하늘 끝에서 자른다. 잘렸으면 끝 이유를 돌려준다. */
+function clipFlight(p: Projectile, d1: number): { d1: number; reason: ProjEndReason | null } {
+  if (p.endReason !== null && d1 >= p.endD) return { d1: Math.max(p.d, p.endD), reason: p.endReason };
+  return { d1, reason: null };
 }
 
 function killMonster(m: Monster, by: ClassId, stats: PartyStats, out: SimEvent[]): void {
@@ -34,10 +59,13 @@ function killMonster(m: Monster, by: ClassId, stats: PartyStats, out: SimEvent[]
   out.push({ type: 'kill', monsterId: m.id, gold: m.gold * stats.goldMult, by });
 }
 
-/** 폭발: 반경 안의 살아 있는 몬스터 전부에 피해를 주고 불태운다. 이미 불탄 몬스터는 파쇄 배율을 받는다. */
+/**
+ * 폭발: 반경 안의 살아 있는 몬스터 전부에 피해를 주고 불태운다. 이미 불탄 몬스터는 파쇄 배율을 받는다.
+ * h: 폭발 높이(m). 몬스터 키 위로 반경보다 높이 떨어진 폭발은 닿지 않는다(기본 0 = 땅).
+ */
 export function explodeAt(
   d: number, x: number, radius: number, damage: number, by: ClassId, projId: number,
-  monsters: Monster[], stats: PartyStats, out: SimEvent[],
+  monsters: Monster[], stats: PartyStats, out: SimEvent[], h = 0,
 ): void {
   out.push({ type: 'explode', projId, d, x, radius });
   const touched: Monster[] = [];
@@ -45,7 +73,7 @@ export function explodeAt(
     if (!m.alive) continue;
     const reach = radius + m.radius;
     const dist = m.blocksRoad ? Math.abs(m.d - d) : Math.hypot(m.d - d, m.x - x);
-    if (dist > reach) continue;
+    if (dist > reach || h - m.height > radius) continue;
     const mult = m.burned ? 1 + stats.combo.shatter : 1;
     m.hp -= Math.min(damage * mult, m.hp);
     touched.push(m);
@@ -67,12 +95,13 @@ export function burnUndead(monsters: Monster[], stats: PartyStats, dt: number, o
 /** 파이어볼: 첫 접촉 몬스터 위치에서 폭발하고, 남은 관통이 있으면 폭발 뒤에서 계속 날아간다. */
 function stepFireball(
   p: Projectile, monsters: Monster[], stats: PartyStats, b: Balance,
-  d1: number, slack: number, out: SimEvent[],
+  d1: number, slack: number, out: SimEvent[], reason: ProjEndReason | null,
 ): void {
   const d0 = p.d;
   const hit = monsters
     .filter((m) => {
       if (!m.alive || !(m.d > d0 - slack && m.d <= d1) || !(m.d > p.skipUntilD)) return false;
+      if (!withinHeight(p, m, b)) return false;
       return m.blocksRoad || Math.abs(m.x) <= stats.mage.halfWidth + m.radius;
     })
     .sort((a, c) => a.d - c.d)[0];
@@ -81,7 +110,7 @@ function stepFireball(
     const x = hit.blocksRoad ? 0 : hit.x;
     const inSanctuary = stats.active.includes('priest') && hit.d <= stats.priest.reach;
     const damage = p.power * (inSanctuary ? 1 + stats.priest.powerSave : 1);
-    explodeAt(hit.d, x, stats.mage.radius, damage, 'mage', p.id, monsters, stats, out);
+    explodeAt(hit.d, x, stats.mage.radius, damage, 'mage', p.id, monsters, stats, out, p.slope === 0 ? 0 : projectileHeight(p, hit.d));
     p.d = hit.d;
     p.x = x;
     if (p.pierceLeft > 0) {
@@ -94,7 +123,8 @@ function stepFireball(
   }
   p.d = d1;
   p.x = 0;
-  if (d1 >= maxShotDistance(b)) endProjectile(p, out);
+  if (reason) endProjectile(p, out, reason);
+  else if (d1 >= maxShotDistance(b)) endProjectile(p, out);
 }
 
 /** 검기·화살·파이어볼을 dt초 전진시키며 닿는 몬스터에 힘을 쓴다. 몬스터와 기술을 직접 바꾼다. */
@@ -109,9 +139,9 @@ export function stepProjectile(
   }
 
   const d0 = p.d;
-  const d1 = d0 + stats.flightSpeed * dt;
+  const { d1, reason } = clipFlight(p, d0 + stats.flightSpeed * dt);
   if (p.cls === 'mage') {
-    stepFireball(p, monsters, stats, b, d1, slack, out);
+    stepFireball(p, monsters, stats, b, d1, slack, out, reason);
     return;
   }
   const halfWidth = stats[p.cls].halfWidth;
@@ -120,6 +150,7 @@ export function stepProjectile(
   const targets = monsters
     .filter((m) => {
       if (!m.alive || !(m.d > d0 - slack && m.d <= d1)) return false;
+      if (!withinHeight(p, m, b)) return false;
       return m.blocksRoad || Math.abs(m.x) <= halfWidth + m.radius;
     })
     .sort((a, c) => a.d - c.d);
@@ -137,7 +168,7 @@ export function stepProjectile(
     if (m.hp <= 0) {
       killMonster(m, p.cls, stats, out);
       const boom = p.cls === 'archer' ? stats.combo.fireArrow * Math.max(p.power, 0) : 0;
-      if (boom > 0) explodeAt(m.d, m.x, b.fireArrowRadius, boom, 'archer', p.id, monsters, stats, out);
+      if (boom > 0) explodeAt(m.d, m.x, b.fireArrowRadius, boom, 'archer', p.id, monsters, stats, out, p.slope === 0 ? 0 : projectileHeight(p, m.d));
     } else {
       endProjectile(p, out);
       return;
@@ -151,5 +182,6 @@ export function stepProjectile(
 
   p.d = d1;
   p.x = 0;
-  if (d1 >= maxShotDistance(b)) endProjectile(p, out);
+  if (reason) endProjectile(p, out, reason);
+  else if (d1 >= maxShotDistance(b)) endProjectile(p, out);
 }

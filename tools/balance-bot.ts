@@ -105,7 +105,7 @@ export function simulatePlaythrough(data: GameData, seed: number): Playthrough {
     // Task 19에서 360도 맵에 맞는 조준(무리·이벤트 대상 겨냥)으로 바꾼다. 지금은 정북 근처를 대충 쏜다.
     const bearing = resolveBearing(rng.range(-AIM_SPREAD, AIM_SPREAD), stats.chargeTime, 1, stats.sway, b);
     const monsters = corridorMonsters(rng.int(1, SEED_SPACE), 0, 0, bearing, data, p);
-    const { result, realSeconds } = playRun(data, stats, monsters, { ox: 0, oy: 0, bearing, chargeRatio: 1 }, p.bestDistance);
+    const { result, realSeconds } = playRun(data, stats, monsters, { ox: 0, oy: 0, bearing, chargeRatio: 1, pitch: 0 }, p.bestDistance);
     maxRunSeconds = Math.max(maxRunSeconds, realSeconds);
     if (p.runs === 0) firstRunDistance = result.distance;
     advance(stats.chargeTime + Math.min(RUN_REAL_CAP, realSeconds)
@@ -122,7 +122,7 @@ export function simulatePlaythrough(data: GameData, seed: number): Playthrough {
       while (raid.outcome === 'ongoing') {
         if (raid.time + 1e-9 >= nextFire) {
           // 줄 조준이 없어져 습격은 정면으로만 쏜다(Task 19에서 360도 습격과 함께 다시 짠다)
-          raid.fire(rs, { ox: 0, oy: 0, bearing: 0, chargeRatio: ratio });
+          raid.fire(rs, { ox: 0, oy: 0, bearing: 0, chargeRatio: ratio, pitch: 0 });
           nextFire += interval;
         }
         raid.step(rs, dt);

@@ -1,0 +1,121 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { BREAKABLE, PropField, segmentDistance, type BrokenProp } from '../../src/render/props';
+import type { Stage } from '../../src/render/scene';
+import { GAME_DATA } from '../../src/sim/data';
+
+function field() {
+  const origin = new THREE.Group();
+  const stage = { origin } as unknown as Stage;
+  return { origin, props: new PropField(stage, GAME_DATA) };
+}
+
+/** origin 아래 소품 InstancedMesh 중 크기가 0이 아닌 인스턴스 수(외곽선 자식은 빼고). */
+function visibleInstances(origin: THREE.Group): number {
+  const m = new THREE.Matrix4();
+  let n = 0;
+  for (const o of origin.children) {
+    if (!(o instanceof THREE.InstancedMesh)) continue;
+    for (let i = 0; i < o.count; i++) {
+      o.getMatrixAt(i, m);
+      if (Math.abs(m.determinant()) > 1e-9) n++;
+    }
+  }
+  return n;
+}
+
+const key = (p: BrokenProp) => `${p.wx.toFixed(3)},${p.wy.toFixed(3)}`;
+
+function collect(props: PropField, ax: number, ay: number, bx: number, by: number, hw: number): BrokenProp[] {
+  const out: BrokenProp[] = [];
+  props.breakAlong(ax, ay, bx, by, hw, (p) => out.push({ ...p }));
+  return out;
+}
+
+// 동쪽 숲(1,500~4,000m 구간): 큰 소품이 빽빽하다
+const A: [number, number] = [2300, 40];
+const B: [number, number] = [2700, 10];
+
+describe('segmentDistance', () => {
+  it('점에서 선분까지 거리(끝점 바깥은 끝점까지)', () => {
+    expect(segmentDistance(5, 3, 0, 0, 10, 0)).toBeCloseTo(3);
+    expect(segmentDistance(-4, 3, 0, 0, 10, 0)).toBeCloseTo(5);
+    expect(segmentDistance(13, 4, 0, 0, 10, 0)).toBeCloseTo(5);
+    expect(segmentDistance(2, 2, 1, 1, 1, 1)).toBeCloseTo(Math.SQRT2);
+  });
+});
+
+describe('PropField: 기술이 지나간 소품 부수기', () => {
+  it('지나간 폭 안의 부서지는 소품만 부수고, 이미 부순 것은 다시 부수지 않는다', () => {
+    const { props } = field();
+    const hit = collect(props, ...A, ...B, 3);
+    expect(hit.length).toBeGreaterThan(3);
+    for (const p of hit) {
+      expect(BREAKABLE.has(p.kind)).toBe(true);
+      expect(segmentDistance(p.wx, p.wy, ...A, ...B)).toBeLessThanOrEqual(3 + p.reach + 1e-9);
+    }
+    expect(props.brokenCount).toBe(hit.length);
+    expect(collect(props, ...A, ...B, 3)).toHaveLength(0);
+  });
+
+  it('넓은 폭으로 훑어도 이미 부순 것 밖의 소품은 모두 폭 밖에 있었다(빠뜨림 없음)', () => {
+    const { props } = field();
+    const hit = new Set(collect(props, ...A, ...B, 3).map(key));
+    for (const p of collect(props, ...A, ...B, 25)) {
+      expect(hit.has(key(p))).toBe(false);
+      expect(segmentDistance(p.wx, p.wy, ...A, ...B)).toBeGreaterThan(3 + p.reach - 1e-9);
+    }
+  });
+
+  it('조각조각 지나가도(프레임마다) 한 번에 지나간 것과 같은 소품이 부서진다', () => {
+    const whole = new Set(collect(field().props, ...A, ...B, 3).map(key));
+    const { props } = field();
+    const parts = new Set<string>();
+    const n = 7;
+    for (let i = 0; i < n; i++) {
+      const t0 = i / n, t1 = (i + 1) / n;
+      for (const p of collect(props, A[0] + (B[0] - A[0]) * t0, A[1] + (B[1] - A[1]) * t0, A[0] + (B[0] - A[0]) * t1, A[1] + (B[1] - A[1]) * t1, 3)) {
+        parts.add(key(p));
+      }
+    }
+    expect(parts).toEqual(whole);
+  });
+
+  it('마당·길 둘레에는 부술 소품이 없다(집·울타리는 PropField 밖)', () => {
+    const { props } = field();
+    expect(collect(props, 0, 0, 0, 200, 4)).toHaveLength(0);
+  });
+
+  it('부순 소품은 화면에서 사라지고(놓인 인스턴스는 크기 0), 다시 채워도 돌아오지 않으며, restore 뒤에는 돌아온다', () => {
+    const a = field();
+    a.props.update(2500, 25);
+    const before = visibleInstances(a.origin);
+    const hit = collect(a.props, ...A, ...B, 3);
+    expect(visibleInstances(a.origin)).toBe(before - hit.length);
+
+    const b = field();
+    expect(collect(b.props, ...A, ...B, 3)).toHaveLength(hit.length);
+    b.props.update(2500, 25);      // 부순 뒤 처음 채워도 부순 칸은 비운다
+    expect(visibleInstances(b.origin)).toBe(before - hit.length);
+    b.props.restore();
+    b.props.update(2500, 25);
+    expect(b.props.brokenCount).toBe(0);
+    expect(visibleInstances(b.origin)).toBe(before);
+    expect(collect(b.props, ...A, ...B, 3)).toHaveLength(hit.length);
+  });
+});
+
+describe('PropField: 높이를 지나가는 기술', () => {
+  it('기술이 소품 꼭대기보다 높이 지나가면 부서지지 않는다(덤불 위로 지나간 기술), 큰 나무·집은 부서진다', () => {
+    const low = collect(field().props, ...A, ...B, 3);
+    const { props } = field();
+    const H = 4;
+    const high: BrokenProp[] = [];
+    props.breakAlong(...A, ...B, 3, (p) => high.push({ ...p }), H, H);
+    expect(high.length).toBeGreaterThan(0);
+    expect(high.length).toBeLessThan(low.length);
+    for (const p of high) expect(p.height).toBeGreaterThanOrEqual(H - 0.5 - 1e-9);
+    for (const p of low.filter((q) => q.height >= H)) expect(high.some((q) => key(q) === key(p))).toBe(true);
+    expect(field().props.breakAlong(...A, ...B, 3, undefined, 200, 200)).toBe(0);
+  });
+});

@@ -126,7 +126,7 @@ function makeMonster(id: number, type: string, d: number, x: number, ox = 0, oy 
   const hp = monsterHp(type, r, GAME_DATA);
   return {
     id, key: `scene:${id}`, type, d, x, wx: w.wx, wy: w.wy, hp, maxHp: hp, gold: monsterGold(type, r, GAME_DATA),
-    radius: def.radius, undead: def.undead, blocksRoad: def.blocksRoad, alive: true, burned: false,
+    radius: def.radius, height: def.height, undead: def.undead, blocksRoad: def.blocksRoad, alive: true, burned: false,
   };
 }
 
@@ -193,7 +193,7 @@ function fxScene(seed: number, spot: Spot, period: number): SceneSetup {
     const effects = new Effects(stage, rig, world, view);
     effects.setSwordHalfWidth(FX_STATS.sword.halfWidth);
     const progress = newProgress();
-    const launch = { ox: spot.x, oy: spot.y, bearing: spot.bearing, chargeRatio: 1 };
+    const launch = { ox: spot.x, oy: spot.y, bearing: spot.bearing, chargeRatio: 1, pitch: 0 };
     let sim: RunSim;
     let elapsed = 0;
     const restart = () => {
@@ -248,6 +248,7 @@ function fxZone(at: number, type: string): SceneSetup {
     reset();
     const proj = (id: number, cls: 'sword' | 'archer' | 'mage', d: number, x: number): Projectile => ({
       id, cls, d: at + d, x, ox: 0, oy: 0, bearing: 0, power: 1, pierceLeft: 0, skipUntilD: 0, alive: true,
+      h0: 1.2, slope: 0, endD: 0, endReason: null,
     });
     const projectiles = [proj(1, 'sword', 6, 0), proj(2, 'archer', 9, -3.5), proj(3, 'mage', 11, 3)];
     let t = 0, step = -1;

@@ -173,6 +173,18 @@ describe('TouchTracker (손가락 배정)', () => {
     expect(t.takeTurnPixels()).toBe(0);
   });
 
+  it('회전 손가락의 세로 이동(위로 +)을 따로 모으고, 읽으면 비운다', () => {
+    const t = new TouchTracker();
+    t.start(2, 500, 200, 800, null);
+    t.move(2, 520, 210);
+    t.move(2, 510, 190);
+    expect(t.takePitchPixels()).toBe(10);
+    expect(t.takePitchPixels()).toBe(0);
+    t.start(1, 100, 300, 800, null);
+    t.move(1, 100, 200);           // 스틱 손가락은 높낮이에 섞이지 않는다
+    expect(t.takePitchPixels()).toBe(0);
+  });
+
   it('차지 손가락을 누른 채 다른 손가락으로 회전할 수 있다', () => {
     const t = new TouchTracker();
     t.start(1, 760, 360, 800, 'fire');
@@ -622,5 +634,76 @@ describe('Input: dispose', () => {
     win.dispatchEvent(key('keydown', 'Space'));
     canvas.dispatchEvent(mouse('pointerdown', { buttons: 1 }));
     expect(input.poll(0.016).charging).toBe(false);
+  });
+});
+
+describe('Input: 세로 조준(pitch)', () => {
+  function locked(opts: { sensitivity?: () => number; pitchScale?: number } = {}) {
+    const win = new FakeWin();
+    const doc = new FakeDoc();
+    const canvas = new FakeEl();
+    const input = new Input({
+      target: canvas as unknown as HTMLElement, uiRoot: new FakeEl() as unknown as HTMLElement,
+      turnSpeed: 2, mouseRadPerPx: 0.01, touchRadPerPx: 0.02, ...opts,
+      env: { window: win, document: doc } as unknown as InputEnv,
+    });
+    doc.pointerLockElement = canvas;
+    doc.dispatchEvent(ev('pointerlockchange'));
+    return { win, doc, canvas, input };
+  }
+
+  it('잠금 중 마우스를 위로(movementY 음수) 올리면 위를 본다(+), 감도와 pitchScale이 곱해진다', () => {
+    const { win, input } = locked({ sensitivity: () => 0.5, pitchScale: 0.8 });
+    win.dispatchEvent(mouse('pointermove', { movementY: -40 }));
+    expect(input.poll(0.016).pitch).toBeCloseTo(40 * 0.01 * 0.8 * 0.5);
+    win.dispatchEvent(mouse('pointermove', { movementY: 20 }));
+    expect(input.poll(0.016).pitch).toBeCloseTo(-20 * 0.01 * 0.8 * 0.5);
+    expect(input.poll(0.016).pitch).toBe(0);           // 읽으면 비워진다
+  });
+
+  it('가로 움직임은 높낮이에 섞이지 않고, 세로 움직임은 회전에 섞이지 않는다', () => {
+    const { win, input } = locked();
+    win.dispatchEvent(mouse('pointermove', { movementX: 30 }));
+    expect(input.poll(0.016)).toMatchObject({ pitch: 0 });
+    win.dispatchEvent(mouse('pointermove', { movementY: 30 }));
+    expect(input.poll(0.016).turn).toBe(0);
+  });
+
+  it('한 poll의 픽셀 높낮이는 MAX_PIXEL_TURN으로 자른다', () => {
+    const { win, input } = locked();
+    win.dispatchEvent(mouse('pointermove', { movementY: -100_000 }));
+    expect(input.poll(0.016).pitch).toBeCloseTo(MAX_PIXEL_TURN);
+  });
+
+  it('잠금이 없으면 마우스 세로 움직임은 높낮이가 아니다', () => {
+    const { win, input } = setup();
+    win.dispatchEvent(mouse('pointermove', { movementY: -40, clientY: 100 }));
+    expect(input.poll(0.016).pitch).toBe(0);
+  });
+
+  it('오른쪽 절반 드래그의 세로 성분은 높낮이(위로 끌면 +)', () => {
+    const { win, canvas, input } = setup();
+    canvas.dispatchEvent(touch('pointerdown', 2, 700, 300));
+    win.dispatchEvent(touch('pointermove', 2, 700, 280));      // 위로 20px
+    const s = input.poll(0.016);
+    expect(s.pitch).toBeCloseTo(20 * 0.02);
+    expect(s.turn).toBe(0);
+  });
+
+  it('멈춘 동안의 높낮이 픽셀은 버려지고, 멈춤 중 poll은 0', () => {
+    const { win, input } = locked();
+    input.suspend();
+    win.dispatchEvent(mouse('pointermove', { movementY: -50 }));
+    expect(input.poll(0.016).pitch).toBe(0);
+    input.resume();
+    expect(input.poll(0.016).pitch).toBe(0);
+  });
+
+  it('포인터 잠금이 바뀌면 쌓인 높낮이를 버린다', () => {
+    const { win, doc, input } = locked();
+    win.dispatchEvent(mouse('pointermove', { movementY: -30 }));
+    doc.pointerLockElement = null;
+    doc.dispatchEvent(ev('pointerlockchange'));
+    expect(input.poll(0.016).pitch).toBe(0);
   });
 });

@@ -19,12 +19,12 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
 let nextId = 1;
 function mk(d: number, hp: number, over: Partial<Monster> = {}): Monster {
   return {
-    id: nextId++, key: `t${nextId}`, type: 't', d, x: 0, wx: 0, wy: 0, hp, maxHp: hp, gold: 3, radius: 0.5,
+    id: nextId++, key: `t${nextId}`, type: 't', d, x: 0, wx: 0, wy: 0, hp, maxHp: hp, gold: 3, radius: 0.5, height: 2,
     undead: false, blocksRoad: false, alive: true, burned: false, ...over,
   };
 }
 function fire(cls: 'sword' | 'archer', ms: Monster[], stats: PartyStats, ratio = 1, slack = 0, startD = 0) {
-  const p = createProjectile(1, cls, { ox: 0, oy: 0, bearing: 0, chargeRatio: ratio }, stats, b, startD);
+  const p = createProjectile(1, cls, { ox: 0, oy: 0, bearing: 0, chargeRatio: ratio, pitch: 0 }, stats, b, startD);
   const out: SimEvent[] = [];
   stepProjectile(p, ms, stats, b, 1, slack, out);
   return { p, out };
@@ -90,7 +90,7 @@ describe('sword wave and arrow', () => {
   });
   it('ends at road length with no monsters', () => {
     const s = mkStats();
-    const p = createProjectile(1, 'sword', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1 }, s, b, 0);
+    const p = createProjectile(1, 'sword', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 }, s, b, 0);
     const out: SimEvent[] = [];
     let steps = 0;
     while (p.alive && steps++ < 100) stepProjectile(p, [], s, b, 1, 0, out);
@@ -99,7 +99,7 @@ describe('sword wave and arrow', () => {
   });
   it('zero charge gives finite minimum power', () => {
     const s = mkStats();
-    const p = createProjectile(1, 'sword', { ox: 0, oy: 0, bearing: 0, chargeRatio: 0 }, s, b, 0);
+    const p = createProjectile(1, 'sword', { ox: 0, oy: 0, bearing: 0, chargeRatio: 0, pitch: 0 }, s, b, 0);
     expect(p.power).toBe(30 * 0.25);
     expect(Number.isFinite(p.power)).toBe(true);
   });
@@ -123,12 +123,12 @@ describe('sword wave and arrow', () => {
     expect(fire('sword', [m], mkStats(), 1, 1, 100).out.some((e) => e.type === 'hit')).toBe(false);
   });
   it('copies the launch origin and bearing and flies along x = 0', () => {
-    const p = createProjectile(4, 'archer', { ox: 3, oy: -4, bearing: 1.25, chargeRatio: 1 }, mkStats(), b, 0);
+    const p = createProjectile(4, 'archer', { ox: 3, oy: -4, bearing: 1.25, chargeRatio: 1, pitch: 0 }, mkStats(), b, 0);
     expect([p.ox, p.oy, p.bearing, p.d, p.x]).toEqual([3, -4, 1.25, 0, 0]);
   });
   it('a projectile with no power ends immediately', () => {
     const s = mkStats();
-    const p = createProjectile(1, 'sword', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1 }, s, b, 0);
+    const p = createProjectile(1, 'sword', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 }, s, b, 0);
     p.power = 0;
     const out: SimEvent[] = [];
     stepProjectile(p, [mk(20, 10)], s, b, 1, 0, out);

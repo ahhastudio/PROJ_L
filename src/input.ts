@@ -1,9 +1,9 @@
 // 입력 모음: 키보드·마우스·터치를 한 상태로 모은다. 게임 루프는 매 프레임 poll(dt)만 읽는다.
 //
-// 키보드·마우스: W/A/S/D 이동(카메라 기준), 마우스 좌우·좌우 방향키·Q/E 회전, 왼쪽 버튼·스페이스 누르기 = 차지,
+// 키보드·마우스: W/A/S/D 이동(카메라 기준), 마우스 좌우·좌우 방향키·Q/E 회전, 마우스 위아래 = 세로 조준(포인터 잠금 중), 왼쪽 버튼·스페이스 누르기 = 차지,
 //   떼기 = 발사, R·오른쪽 버튼 = 합동기, Tab = 스킬트리. 캔버스를 누르면 포인터 잠금을 요청하고(Esc로 해제),
 //   잠금이 없을 때는 화면 좌우 가장자리에 둔 마우스 쪽으로 돈다.
-// 터치: 화면 왼쪽 절반 = 그 자리에 생기는 가상 스틱(이동), 오른쪽 절반 드래그 = 회전, 오른쪽 아래 발사 버튼
+// 터치: 화면 왼쪽 절반 = 그 자리에 생기는 가상 스틱(이동), 오른쪽 절반 드래그 = 회전(세로 성분은 세로 조준), 오른쪽 아래 발사 버튼
 //   누르기 = 차지 / 떼기 = 발사(차지 중에도 다른 손가락으로 회전), 합동기·스킬 버튼. 포인터 잠금은 쓰지 않는다.
 //   터치 UI는 첫 터치 입력에 나타나고 키보드·마우스 입력이 오면 숨는다.
 //
@@ -18,6 +18,8 @@ export interface InputState {
   moveY: number;
   /** 이번 프레임에 돌 양(라디안, 오른쪽 = 방위 증가 = +). 감도·dt가 이미 곱해져 있다. */
   turn: number;
+  /** 이번 프레임에 올려다볼 양(라디안, 위 = +). 감도가 이미 곱해져 있다. 화면(카메라)만 바꾼다. */
+  pitch: number;
   /** 발사 입력을 누르고 있다 */
   charging: boolean;
   /** 이번 프레임에 누르기 시작했다(한 번) */
@@ -54,6 +56,8 @@ export interface InputOptions {
   mouseRadPerPx?: number;
   /** 터치 드래그 1px당 회전(라디안). 기본 0.006 */
   touchRadPerPx?: number;
+  /** 세로 조준 감도: 가로 1px당 회전에 대한 세로 배율 — balance camera.pitchScale. 기본 1 */
+  pitchScale?: number;
   /** 잠금 해제 중 가장자리 회전 띠의 폭(창 너비 비율). 기본 0.06 */
   edgeFraction?: number;
   /** 가상 스틱 반지름(px). 기본 56 */
@@ -163,6 +167,7 @@ interface Finger { role: TouchRole; ox: number; oy: number; x: number; y: number
 export class TouchTracker {
   private readonly fingers = new Map<number, Finger>();
   private turnPx = 0;
+  private pitchPx = 0;
 
   start(id: number, x: number, y: number, viewportWidth: number, button: TouchButtonId | null): TouchRole | null {
     if (this.fingers.has(id)) return null;
@@ -179,7 +184,10 @@ export class TouchTracker {
   move(id: number, x: number, y: number): void {
     const f = this.fingers.get(id);
     if (!f) return;
-    if (f.role === 'turn') this.turnPx += x - f.x;
+    if (f.role === 'turn') {
+      this.turnPx += x - f.x;
+      this.pitchPx += f.y - y;       // 화면 위로 끌면 위를 본다
+    }
     f.x = x;
     f.y = y;
   }
@@ -196,6 +204,7 @@ export class TouchTracker {
     const roles = [...this.fingers.values()].map((f) => f.role);
     this.fingers.clear();
     this.turnPx = 0;
+    this.pitchPx = 0;
     return roles;
   }
 
@@ -213,6 +222,13 @@ export class TouchTracker {
   takeTurnPixels(): number {
     const v = this.turnPx;
     this.turnPx = 0;
+    return v;
+  }
+
+  /** 지난번 이후 회전 손가락의 세로 이동(px, 위로 +)을 돌려주고 비운다. */
+  takePitchPixels(): number {
+    const v = this.pitchPx;
+    this.pitchPx = 0;
     return v;
   }
 }
@@ -276,7 +292,10 @@ type AnyEvent = Event & Partial<PointerEvent> & Partial<KeyboardEvent>;
 
 const PREVENT_KEYS = new Set(['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
-/** 한 번의 poll에서 픽셀 기반 회전(마우스·터치)의 최대 크기(라디안, 감도 곱하기 전). 잠금 진입·해제 때의 큰 movementX 튐을 막는다. */
+/**
+ * 한 번의 poll에서 픽셀 기반 회전·세로 조준(마우스·터치)의 최대 크기(라디안, 감도 곱하기 전).
+ * 잠금 진입·해제 때의 큰 movementX·movementY 튐을 막는다.
+ */
 export const MAX_PIXEL_TURN = Math.PI / 2;
 
 export class Input {
@@ -291,6 +310,7 @@ export class Input {
   private readonly sensitivity: () => number;
   private readonly mouseRadPerPx: number;
   private readonly touchRadPerPx: number;
+  private readonly pitchScale: number;
   private readonly edgeFraction: number;
   private readonly stickRadius: number;
   private readonly deadZone: number;
@@ -301,6 +321,8 @@ export class Input {
   private locked = false;
   private mouseButtons = 0;
   private mouseTurnPx = 0;
+  /** 포인터 잠금 중 쌓인 마우스 세로 이동(px, 위로 +) */
+  private mousePitchPx = 0;
   /** 잠금 해제 중 창 안의 마우스 x(창 밖이거나 모르면 null) */
   private mouseX: number | null = null;
   private union = false;
@@ -318,6 +340,7 @@ export class Input {
     this.sensitivity = o.sensitivity ?? (() => 1);
     this.mouseRadPerPx = o.mouseRadPerPx ?? 0.0025;
     this.touchRadPerPx = o.touchRadPerPx ?? 0.006;
+    this.pitchScale = o.pitchScale ?? 1;
     this.edgeFraction = o.edgeFraction ?? 0.06;
     this.stickRadius = o.stickRadius ?? 56;
     this.deadZone = o.deadZone ?? 0.18;
@@ -347,7 +370,7 @@ export class Input {
   poll(dt: number): InputState {
     if (this.suspended) {
       return {
-        moveX: 0, moveY: 0, turn: 0, charging: false, firePressed: false, fireReleased: false, fireCancelled: false,
+        moveX: 0, moveY: 0, turn: 0, pitch: 0, charging: false, firePressed: false, fireReleased: false, fireCancelled: false,
         union: false, openTree: false, usingTouch: this.usingTouch,
       };
     }
@@ -370,10 +393,13 @@ export class Input {
     const turn = Math.max(-MAX_PIXEL_TURN, Math.min(MAX_PIXEL_TURN, pixelTurn)) * s
       + Math.max(-1, Math.min(1, dir)) * this.turnSpeed * dt * s;
     this.mouseTurnPx = 0;
+    const pixelPitch = this.mousePitchPx * this.mouseRadPerPx + this.touches.takePitchPixels() * this.touchRadPerPx;
+    const pitch = Math.max(-MAX_PIXEL_TURN, Math.min(MAX_PIXEL_TURN, pixelPitch)) * this.pitchScale * s;
+    this.mousePitchPx = 0;
 
     const edges = this.latch.take();
     const state: InputState = {
-      moveX: move.x, moveY: move.y, turn,
+      moveX: move.x, moveY: move.y, turn, pitch,
       charging: this.latch.charging, ...edges,
       union: this.union, openTree: this.openTree, usingTouch: this.usingTouch,
     };
@@ -495,9 +521,9 @@ export class Input {
     if (this.suspended) { this.mouseButtons = e.buttons ?? 0; return; }
     // 터치 버튼을 마우스·펜으로 누른 채 창 밖에서 떼어 pointerup을 놓쳤으면 여기서 뗀 것으로 본다
     if (this.penOnButton.has(id) && ((e.buttons ?? 0) & 1) === 0) this.onTouchEnd(id, false);
-    const mx = e.movementX ?? 0;
-    if (mx !== 0 || (e.movementY ?? 0) !== 0) this.setTouchMode(false);
-    if (this.locked) this.mouseTurnPx += mx;
+    const mx = e.movementX ?? 0, my = e.movementY ?? 0;
+    if (mx !== 0 || my !== 0) this.setTouchMode(false);
+    if (this.locked) { this.mouseTurnPx += mx; this.mousePitchPx -= my; }
     else if (!this.usingTouch) this.mouseX = e.clientX ?? null;
     // 잠금 중에는 이벤트가 캔버스로 오므로 캔버스에서 시작한 누름으로 본다
     this.applyMouseButtons(e.buttons ?? 0, this.locked || e.target === this.target);
@@ -572,6 +598,7 @@ export class Input {
     this.mouseButtons = 0;
     this.mouseX = null;
     this.mouseTurnPx = 0;
+    this.mousePitchPx = 0;
   }
 
   /** 멈춤·재개: 누름을 발사 없이 풀고 쌓인 한 번짜리 값·회전을 모두 버린다(마우스 버튼 상태는 실제 값을 계속 따른다). */
@@ -584,6 +611,7 @@ export class Input {
     this.touchUi?.setStick(null);
     this.touchUi?.setCharging(false);
     this.mouseTurnPx = 0;
+    this.mousePitchPx = 0;
     this.mouseX = null;
     this.union = this.openTree = false;
   }
@@ -593,7 +621,8 @@ export class Input {
     if (this.locked && !now) this.latch.cancel();
     this.locked = now;
     this.mouseX = null;
-    this.mouseTurnPx = 0;     // 잠금 진입·해제 때의 튄 movementX를 버린다
+    this.mouseTurnPx = 0;     // 잠금 진입·해제 때의 튄 movementX·movementY를 버린다
+    this.mousePitchPx = 0;
   }
 
   private requestLock(): void {

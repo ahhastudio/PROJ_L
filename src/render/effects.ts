@@ -1,29 +1,37 @@
-// 기술 이펙트: 날아가는 검기·화살·파이어볼, 맞음·처치·폭발·소멸, 성역 펼침, 습격 돌파 번쩍임, 숫자 팝업.
+// 기술 이펙트: 날아가는 검기·화살·파이어볼, 맞음·처치(몬스터가 조각나 흩어짐)·폭발·소멸, 성역 펼침, 습격 돌파 번쩍임, 숫자 팝업,
+// 그리고 기술이 지나간 자리의 소품 부수기(World.breakProps; 파편은 화면용 Debris 풀).
 // 모든 것은 stage.origin(떠다니는 원점) 아래 sim 세계 좌표에 simToWorld / Stage.place로 놓인다.
 // 기술과 explode·projEnd 이벤트의 d·x는 그 기술의 발사 좌표계라 toWorld(d, x, ox, oy, bearing)로 바꾼다.
 // 숫자는 캔버스 글자 스프라이트(HTML 아님).
 import * as THREE from 'three';
 import { toWorld } from '../sim/field';
+import { projectileHeight } from '../sim/projectiles';
 import type { ClassId, Monster, Projectile, SimEvent } from '../sim/types';
 import type { CameraRig } from './camera';
+import { Debris } from './debris';
 import { ACTOR_COLORS } from './primitive-rigs';
 import { NumberPops } from './effect-numbers';
 import { MAKERS, basic, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture, toonMaterial } from './toon';
+import type { BrokenProp } from './props';
 import type { World } from './world';
 
 const MAX_PARTICLES = 420;
-const MAX_SHARDS = 260;
 const MAX_BOOMS = 10;
 // 한 프레임에 하는 일의 상한(update에서 다시 채운다). 배속 중 한 프레임에 처치가 몰려도 일의 양은 일정하다.
 // 넘친 이벤트는 숫자·파편·번쩍임만 건너뛴다(몬스터 쓰러짐은 MonsterView가 그대로 보여 준다).
 const NUMBER_BUDGET = 6;     // 숫자 팝업(캔버스 다시 그리기)
-const SHARD_BUDGET = 48;     // 처치 파편 개수
+const SHARD_BUDGET = 60;     // 처치 파편 개수
+const PROP_DEBRIS_BUDGET = 90;   // 부서진 소품 파편 개수(넘치면 소품은 사라지기만 한다)
+/** 초점에서 이보다 먼 소품은 부서지기만 하고 파편은 만들지 않는다(보이지 않는다). */
+const PROP_DEBRIS_RANGE = 350;
 const BURST_BUDGET = 10;     // 맞음 번쩍임·소멸 흩어짐
 const SANCTUARY_SECONDS = 0.8;
 const BREACH_SECONDS = 0.7;
 const SMOKE = new THREE.Color(0x5a4c4c);
+/** 땅에 박힌 기술이 튀기는 흙 색. */
+const DIRT = [0x7a5a3a, 0x5e4630, 0x9a7a52];
 /** 목록에서 빠진 기술의 좌표계를 기억해 두는 개수(이벤트가 늦게 와도 자리를 잡게). */
 const MAX_FRAMES = 64;
 const SKILL_COLOR: Record<ClassId, number> = { sword: 0x7ad8ff, archer: 0xd8ff6a, mage: 0xff7a1a, priest: 0xffe27a };
@@ -34,7 +42,6 @@ interface Particle {
   sprite: THREE.Sprite; mat: THREE.SpriteMaterial; life: number; max: number;
   vx: number; vy: number; vz: number; grav: number; s0: number; s1: number; op: number;
 }
-interface Shard { life: number; max: number; p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; spin: number; s: number; }
 interface Boom { group: THREE.Group; ball: THREE.Mesh; core: THREE.Mesh; ring: THREE.Mesh; life: number; radius: number; }
 
 /** 배우가 서 있는 세계 자리(h는 발밑 높이). */
@@ -62,9 +69,7 @@ export class Effects {
   private readonly spare: Record<'sword' | 'archer' | 'mage', ProjVisual[]> = { sword: [], archer: [], mage: [] };
   private readonly particles: Particle[] = [];
   private nextParticle = 0;
-  private readonly shards: Shard[] = [];
-  private readonly shardMesh: THREE.InstancedMesh;
-  private nextShard = 0;
+  private readonly debris: Debris;
   private readonly numbers: NumberPops;
   private readonly booms: Boom[] = [];
   private nextBoom = 0;
@@ -77,8 +82,15 @@ export class Effects {
   private readonly fwd = new THREE.Vector3();
   private numberBudget = NUMBER_BUDGET;
   private shardBudget = SHARD_BUDGET;
+  private propDebrisBudget = PROP_DEBRIS_BUDGET;
   private burstBudget = BURST_BUDGET;
   private swordHalfWidth = 3;
+  /** 소품을 부수는 기술 폭(m): 검기는 swordHalfWidth, 화살·파이어볼은 setBreakWidths. */
+  private archerHalfWidth = 0.5;
+  private mageHalfWidth = 0.5;
+  private readonly tint = new THREE.Color();
+  /** 지금 꼬리를 뿌리는 기술이 수평 발사보다 높은 만큼(m). */
+  private trailLift = 0;
   private sanctuaryReach = 0;
   private sanctuaryT = -1;
   private breachT = 0;
@@ -99,16 +111,7 @@ export class Effects {
     this.world = world ?? null;
     this.monsters = monsters ?? null;
     this.numbers = new NumberPops(stage);
-    const shardMat = toonMaterial(0xffffff);
-    this.shardMesh = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(0.22, 0), shardMat, MAX_SHARDS);
-    this.shardMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.shardMesh.frustumCulled = false;
-    for (let i = 0; i < MAX_SHARDS; i++) {
-      this.shards.push({ life: 0, max: 1, p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), spin: 0, s: 1 });
-      this.shardMesh.setColorAt(i, this.color.setHex(0xffffff));
-      this.shardMesh.setMatrixAt(i, this.m4.makeScale(0, 0, 0));
-    }
-    stage.origin.add(this.shardMesh);
+    this.debris = new Debris(stage.origin);
     // 습격 돌파: 카메라 바로 앞을 덮는 붉은 판
     this.breach = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({
       color: 0xff1a1a, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false,
@@ -140,6 +143,12 @@ export class Effects {
   /** 검기 폭(능력치 sword.halfWidth). */
   setSwordHalfWidth(halfWidth: number): void {
     this.swordHalfWidth = halfWidth;
+  }
+
+  /** 화살·파이어볼이 소품을 부수는 폭(능력치 archer·mage.halfWidth). */
+  setBreakWidths(archer: number, mage: number): void {
+    this.archerHalfWidth = archer;
+    this.mageHalfWidth = mage;
   }
 
   onEvent(e: SimEvent, projectiles: Projectile[]): void {
@@ -175,7 +184,7 @@ export class Effects {
         const { wx, wy } = this.spot;
         const y = this.spot.h + monsterMidY(m);
         const size = Math.min(m.radius, 4);
-        const n = Math.min(this.shardBudget, Math.round(6 + size * 6));
+        const n = Math.min(this.shardBudget, Math.round(5 + size * 4));
         this.shardBudget -= n;
         const col = ACTOR_COLORS[m.type] ?? 0xcccccc;
         for (let i = 0; i < n; i++) this.shard(wx, wy, y, col, size);
@@ -190,9 +199,14 @@ export class Effects {
         if (!f) return;
         const w = toWorld(e.d, e.x, f.ox, f.oy, f.bearing);
         this.boom(w.wx, w.wy, e.radius);
+        // 높이 터진 폭발은 반지름만큼 아래까지의 소품만 부순다
+        const fp = projectiles.find((x) => x.id === e.projId);
+        const h = fp ? Math.max(0, projectileHeight(fp, e.d) - e.radius) : 0;
+        this.world?.breakProps(w.wx, w.wy, w.wx, w.wy, e.radius, this.onPropBreak, h, h);
         return;
       }
       case 'projEnd': {
+        if (e.reason === 'sky') return;            // 하늘로 날아간 기술은 멀리 사라질 뿐
         if (this.burstBudget <= 0) return;
         const f = this.frameOf(e.projId, projectiles);
         if (!f) return;
@@ -200,7 +214,9 @@ export class Effects {
         const p = projectiles.find((x) => x.id === e.projId);
         const col = p ? SKILL_COLOR[p.cls] : 0xffffff;
         const w = toWorld(e.d, e.x, f.ox, f.oy, f.bearing);
-        this.burst(w.wx, w.wy, 1.0, 16, col, { speed: 4, life: 0.6, size: 0.5 });
+        if (e.reason === 'ground') { this.dirt(w.wx, w.wy, col); return; }
+        const y = p ? Math.max(0.3, projectileHeight(p, e.d)) : 1.0;
+        this.burst(w.wx, w.wy, y, 16, col, { speed: 4, life: 0.6, size: 0.5 });
         return;
       }
       case 'sanctuary':
@@ -234,7 +250,18 @@ export class Effects {
         if (p.cls === 'sword') v.group.scale.set(this.swordHalfWidth, 1, 1 + this.swordHalfWidth * 0.15);
       }
       const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
-      this.stage.place(v.group, w.wx, w.wy, v.height, p.bearing);
+      const h = projectileHeight(p, p.d);
+      if (this.world && (p.d !== v.lastD || p.x !== v.lastX)) {
+        // 지난 프레임 자리에서 지금 자리까지 기술 폭 안의 소품이 지나가는 대로 부서진다(높이 지나가면 그 아래는 남는다)
+        const a = toWorld(v.lastD, v.lastX, p.ox, p.oy, p.bearing);
+        const hw = p.cls === 'sword' ? this.swordHalfWidth : p.cls === 'archer' ? this.archerHalfWidth : this.mageHalfWidth;
+        this.world.breakProps(a.wx, a.wy, w.wx, w.wy, hw, this.onPropBreak, projectileHeight(p, v.lastD), h);
+      }
+      // 기술 모양은 실제 높이를 따라 오르내리고 높낮이만큼 기운다(수평 발사면 그대로)
+      this.trailLift = h - p.h0;
+      this.stage.place(v.group, w.wx, w.wy, Math.max(0, v.height + this.trailLift), p.bearing);
+      v.group.rotation.order = 'YXZ';
+      v.group.rotation.x = Math.atan(p.slope);
       this.trail(v, p);
       v.lastD = p.d; v.lastX = p.x;
     }
@@ -263,12 +290,13 @@ export class Effects {
   update(dt: number): void {
     this.numberBudget = NUMBER_BUDGET;
     this.shardBudget = SHARD_BUDGET;
+    this.propDebrisBudget = PROP_DEBRIS_BUDGET;
     this.burstBudget = BURST_BUDGET;
     this.time += dt;
     const t = this.time;
     for (const v of this.visuals.values()) this.animateVisual(v, t);
     this.updateParticles(dt);
-    this.updateShards(dt);
+    this.debris.update(dt);
     this.numbers.update(dt);
     this.updateBooms(dt);
     if (this.sanctuaryT >= 0) {
@@ -310,17 +338,17 @@ export class Effects {
       if (v.cls === 'mage') {
         const fire = Math.random() < 0.5 ? 0xff9a2a : 0xff4a10;
         const w = at(d + 0.3, x + (Math.random() - 0.5) * 0.7);
-        this.spawn(w.wx, w.wy, 1.6 + (Math.random() - 0.5) * 0.6, fire, {
+        this.spawn(w.wx, w.wy, this.trailLift + 1.6 + (Math.random() - 0.5) * 0.6, fire, {
           vx: (Math.random() - 0.5) * 1.2, vy: 1.2 + Math.random(), vz: (Math.random() - 0.5) * 1.2, life: 0.5, s0: 1.0, s1: 0.2, grav: -1, additive: false,
         });
       } else if (v.cls === 'sword') {
         const w = at(d - 0.4, x + (Math.random() * 2 - 1) * this.swordHalfWidth);
-        this.spawn(w.wx, w.wy, 0.6 + Math.random() * 0.5, 0x9ae0ff, {
+        this.spawn(w.wx, w.wy, Math.max(0.1, this.trailLift + 0.6 + Math.random() * 0.5), 0x9ae0ff, {
           vx: 0, vy: 0.4, vz: 0, life: 0.35, s0: 0.5, s1: 0.05, grav: 0, additive: false,
         });
       } else {
         const w = at(d, x);
-        this.spawn(w.wx, w.wy, 1.2, 0xf0ff9a, { vx: 0, vy: 0, vz: 0, life: 0.3, s0: 0.35, s1: 0.05, grav: 0, additive: true });
+        this.spawn(w.wx, w.wy, this.trailLift + 1.2, 0xf0ff9a, { vx: 0, vy: 0, vz: 0, life: 0.3, s0: 0.35, s1: 0.05, grav: 0, additive: true });
       }
     }
   }
@@ -386,41 +414,68 @@ export class Effects {
 
   // ── 파편 ──────────────────────────────────────────────────────
 
+  /** 쓰러진 몬스터 몸이 조각나 흩어진다: 몸 크기만 한 덩어리가 기술이 밀고 가는 쪽으로 더 튄다. */
   private shard(wx: number, wy: number, y: number, color: number, radius: number): void {
-    const i = this.nextShard;
-    this.nextShard = (this.nextShard + 1) % MAX_SHARDS;     // 넘치면 가장 오래된 파편을 다시 쓴다
-    const s = this.shards[i];
-    const a = Math.random() * Math.PI * 2, sp = 1.5 + Math.random() * 2.5;
-    simToWorld(wx + (Math.random() - 0.5) * radius, wy + (Math.random() - 0.5) * radius, s.p, y + (Math.random() - 0.5) * radius);
-    // 기술이 밀고 가는 쪽(마지막 기술의 방위)으로 더 튄다
-    simToWorld(Math.sin(this.lastBearing) * 2.5, Math.cos(this.lastBearing) * 2.5, this.fwd);
-    s.v.set(Math.cos(a) * sp + this.fwd.x, 3 + Math.random() * 3.5, Math.sin(a) * sp * 0.6 + this.fwd.z);
-    s.r.set(Math.random() * 6, Math.random() * 6, 0);
-    s.spin = (Math.random() - 0.5) * 20;
-    s.s = (0.5 + Math.random() * 0.6) * (0.6 + radius * 0.6);
-    s.life = s.max = 0.9 + Math.random() * 0.3;
-    this.color.setHex(color).multiplyScalar(0.8 + Math.random() * 0.4);
-    this.shardMesh.setColorAt(i, this.color);
-    if (this.shardMesh.instanceColor) this.shardMesh.instanceColor.needsUpdate = true;
+    const a = Math.random() * Math.PI * 2, sp = 1.5 + Math.random() * 3;
+    simToWorld(wx + (Math.random() - 0.5) * radius, wy + (Math.random() - 0.5) * radius, this.sv, y + (Math.random() - 0.5) * radius);
+    simToWorld(Math.sin(this.lastBearing) * 3, Math.cos(this.lastBearing) * 3, this.fwd);
+    this.color.setHex(color).multiplyScalar(0.75 + Math.random() * 0.4);
+    this.debris.emit({
+      x: this.sv.x, y: this.sv.y, z: this.sv.z,
+      vx: Math.cos(a) * sp + this.fwd.x, vy: 3 + Math.random() * 4, vz: Math.sin(a) * sp + this.fwd.z,
+      size: (0.7 + Math.random() * 0.7) * (0.7 + radius * 0.5), color: this.color.getHex(), life: 0.9 + Math.random() * 0.5,
+    });
   }
 
-  private updateShards(dt: number): void {
-    let any = false;
-    for (let i = 0; i < MAX_SHARDS; i++) {
-      const s = this.shards[i];
-      if (s.life <= 0) continue;
-      any = true;
-      s.life -= dt;
-      s.v.y -= 14 * dt;
-      s.p.addScaledVector(s.v, dt);
-      if (s.p.y < 0.1) { s.p.y = 0.1; s.v.set(s.v.x * 0.5, -s.v.y * 0.3, s.v.z * 0.5); }
-      s.r.x += s.spin * dt; s.r.y += s.spin * 0.7 * dt;
-      const k = s.life <= 0 ? 0 : Math.min(1, s.life / (s.max * 0.4)) * s.s;
-      this.q.setFromEuler(s.r);
-      this.shardMesh.setMatrixAt(i, this.m4.compose(s.p, this.q, this.sv.setScalar(k)));
+  /** 기술이 땅에 박혔다: 흙덩이와 먼지가 튀고 기술 색 번쩍임이 남는다. */
+  private dirt(wx: number, wy: number, color: number): void {
+    this.burst(wx, wy, 0.3, 10, color, { speed: 3, life: 0.4, size: 0.4, flash: 2.2 });
+    for (let i = 0; i < 6; i++) {
+      const a = Math.random() * Math.PI * 2, sp = 0.8 + Math.random() * 1.6;
+      this.spawn(wx, wy, 0.4, 0x8a7258, {
+        vx: Math.cos(a) * sp, vy: 1 + Math.random() * 1.5, vz: Math.sin(a) * sp,
+        life: 0.9, s0: 1.0, s1: 2.4, grav: 0.5, additive: false, op: 0.7,
+      });
     }
-    if (any) this.shardMesh.instanceMatrix.needsUpdate = true;
+    simToWorld(wx, wy, this.sv, 0.2);
+    simToWorld(Math.sin(this.lastBearing) * 2, Math.cos(this.lastBearing) * 2, this.fwd);
+    for (let i = 0; i < 10; i++) {
+      const a = Math.random() * Math.PI * 2, sp = 1 + Math.random() * 3;
+      this.debris.emit({
+        x: this.sv.x, y: this.sv.y, z: this.sv.z,
+        vx: Math.cos(a) * sp + this.fwd.x, vy: 3 + Math.random() * 4, vz: Math.sin(a) * sp + this.fwd.z,
+        size: 0.5 + Math.random() * 0.6, color: DIRT[i % DIRT.length], life: 0.9 + Math.random() * 0.5,
+      });
+    }
+    this.camera.shake(0.25);
   }
+
+  /** 소품 하나가 부서졌다: 그 소품 색의 조각이 몸 높이 곳곳에서 튀어 떨어진다(초점 가까이일 때, 프레임 한도 안에서). */
+  private readonly onPropBreak = (p: BrokenProp): void => {
+    if (this.propDebrisBudget <= 0) return;
+    if (Math.hypot(p.wx - this.stage.focusX, p.wy - this.stage.focusY) > PROP_DEBRIS_RANGE) return;
+    const look = this.world?.propLook(p.kind);
+    if (!look) return;
+    const h = look.height * p.scale;
+    const n = Math.min(this.propDebrisBudget, Math.max(4, Math.min(12, Math.round(3 + h * 1.2))));
+    this.propDebrisBudget -= n;
+    const big = Math.min(2.4, Math.max(0.7, h * 0.3));
+    this.tint.setRGB(p.r, p.g, p.b);
+    simToWorld(Math.sin(this.lastBearing) * 4, Math.cos(this.lastBearing) * 4, this.fwd);
+    for (let i = 0; i < n; i++) {
+      // 많이 쓰인 색일수록 자주(첫 색 절반, 나머지 나눠서)
+      const c = look.colors[Math.random() < 0.5 ? 0 : Math.floor(Math.random() * look.colors.length)];
+      this.color.setHex(c).multiply(this.tint).multiplyScalar(0.85 + Math.random() * 0.3);
+      const a = Math.random() * Math.PI * 2, r = Math.random() * p.reach;
+      simToWorld(p.wx + Math.cos(a) * r, p.wy + Math.sin(a) * r, this.sv, 0.3 + Math.random() * h * 0.9);
+      const sp = 2 + Math.random() * 4;
+      this.debris.emit({
+        x: this.sv.x, y: this.sv.y, z: this.sv.z,
+        vx: Math.cos(a) * sp + this.fwd.x, vy: 2 + Math.random() * 5, vz: Math.sin(a) * sp + this.fwd.z,
+        size: big * (0.6 + Math.random() * 0.8), color: this.color.getHex(), life: 1.1 + Math.random() * 0.7,
+      });
+    }
+  };
 
   // ── 폭발 ──────────────────────────────────────────────────────
 

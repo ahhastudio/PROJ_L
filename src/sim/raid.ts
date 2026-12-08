@@ -44,7 +44,7 @@ export class RaidSim {
       this.monsters.push({
         id: i, key: `raid:${i}`, type, d: dist, x: 0,
         wx: w.wx, wy: w.wy, hp, maxHp: hp, gold: monsterGold(type, gate, data),
-        radius: def.radius, undead: def.undead, blocksRoad: def.blocksRoad, alive: true, burned: false,
+        radius: def.radius, height: def.height, undead: def.undead, blocksRoad: def.blocksRoad, alive: true, burned: false,
       });
     }
   }
@@ -77,7 +77,7 @@ export class RaidSim {
       const s = this.schedule[i];
       if (s.at > this.time + EPS) { i++; continue; }
       this.schedule.splice(i, 1);
-      const p = createProjectile(this.nextProjId++, s.cls, s.launch, s.stats, b, 0);
+      const p = createProjectile(this.nextProjId++, s.cls, { ...s.launch, pitch: 0 }, s.stats, b, 0);
       this.projectiles.push(p);
       out.push({ type: 'launch', cls: s.cls, projId: p.id });
     }

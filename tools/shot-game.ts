@@ -118,6 +118,42 @@ const gameYard: Scenario = async (ctx) => {
   await snap(ctx, 'game-yard');
 };
 
+const gamePitch: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 3);
+  await page.evaluate(() => window.__game!.debugPitch(Math.PI / 2));
+  const up = await frames(ctx, 6);
+  check(ctx, Math.abs(up.pitch - 30 * DEG) < 1e-6, `세로 조준 위 한계 30° (${(up.pitch / DEG).toFixed(1)}°)`);
+  await snap(ctx, 'game-pitch-up');
+  await page.evaluate(() => window.__game!.debugPitch(-Math.PI / 2));
+  const down = await frames(ctx, 6);
+  check(ctx, Math.abs(down.pitch + 15 * DEG) < 1e-6, `세로 조준 아래 한계 -15° (${(down.pitch / DEG).toFixed(1)}°)`);
+  await snap(ctx, 'game-pitch-down');
+  // 3° 아래로 쏘면 발사 높이 1.2m에서 약 23m 앞 땅에 박혀 끝난다
+  await page.evaluate((p) => window.__game!.debugFire(0, 1, p), -3 * DEG);
+  const r = await untilResult(ctx);
+  const ground = 1.2 / Math.tan(3 * DEG);
+  check(ctx, Math.abs(r.best - ground) < 0.5, `아래로 쏜 판은 땅에 닿은 자리에서 끝 (최고 ${r.best.toFixed(1)}m, 예상 ${ground.toFixed(1)}m)`);
+  check(ctx, Math.abs(r.pitch + 3 * DEG) < 1e-6, '판이 끝나도 세로 조준이 남는다');
+};
+
+const gameBreak: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  const fired = await page.evaluate((b) => window.__game!.debugFire(b, 1), PACK_BEARING);
+  check(ctx, fired, `debugFire(${(PACK_BEARING / DEG).toFixed(0)}°, 1)`);
+  const a = await waitState(ctx, '소품이 부서지고 무리를 처치', (s) => s.mode === 'run' && (s.kills ?? 0) >= 1 && s.brokenProps >= 1 && !s.finished);
+  check(ctx, a.brokenProps >= 1, `기술이 지나간 소품이 부서짐 (${a.brokenProps}개)`);
+  await snap(ctx, 'game-break');
+  const r = await untilResult(ctx);
+  check(ctx, r.brokenProps >= a.brokenProps, `결과 화면까지 부서진 채 (${r.brokenProps}개)`);
+  await page.waitForTimeout(700);
+  await page.keyboard.press('Space');
+  await waitState(ctx, '마당으로 돌아옴', (s) => s.mode === 'yard' && !s.suspended);
+  const y = await frames(ctx, 3);
+  check(ctx, y.brokenProps === 0, '새 들판(마당)에서는 소품이 모두 되돌아온다');
+};
+
 const gameWalk: Scenario = async (ctx) => {
   const { page } = ctx;
   const s0 = await frames(ctx, 2);
@@ -393,4 +429,6 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-tree': guard(gameTree),
   'game-touch': guard(gameTouch),
   'game-stall': guard(gameStall),
+  'game-pitch': guard(gamePitch),
+  'game-break': guard(gameBreak),
 };
