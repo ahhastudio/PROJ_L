@@ -1,4 +1,4 @@
-// 코드로 만든 도형 배우의 모양(뼈대와 소품): 네 직업과 몬스터 10종.
+// 코드로 만든 도형 배우의 모양(뼈대와 소품): 네 직업과 몬스터 10종. 이벤트 대상(중간보스·보물상자)은 primitive-landmarks.ts.
 // 모든 배우는 +z를 바라보게 만든다(몬스터는 그대로 집 쪽을, 용사는 부르는 쪽이 돌려서 길 쪽을 본다).
 // 캐릭터 기준 오른쪽은 -x, 왼쪽은 +x. 움직임은 primitive-actors.ts가 맡는다.
 import * as THREE from 'three';
@@ -22,22 +22,22 @@ function glowMat(color: number): THREE.Material {
   return m;
 }
 
-function shared(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
+export function shared(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
   let g = geos.get(key);
   if (!g) { g = make(); geos.set(key, g); }
   return g;
 }
 
-const box = (w: number, h: number, d: number) => shared(`b${w},${h},${d}`, () => new THREE.BoxGeometry(w, h, d));
-const ball = (r: number, seg = 10) => shared(`s${r},${seg}`, () => new THREE.SphereGeometry(r, seg, Math.max(6, seg * 0.7 | 0)));
-const cyl = (rt: number, rb: number, h: number, seg = 8) =>
+export const box = (w: number, h: number, d: number) => shared(`b${w},${h},${d}`, () => new THREE.BoxGeometry(w, h, d));
+export const ball = (r: number, seg = 10) => shared(`s${r},${seg}`, () => new THREE.SphereGeometry(r, seg, Math.max(6, seg * 0.7 | 0)));
+export const cyl = (rt: number, rb: number, h: number, seg = 8) =>
   shared(`c${rt},${rb},${h},${seg}`, () => new THREE.CylinderGeometry(rt, rb, h, seg));
-const cone = (r: number, h: number, seg = 8) => shared(`k${r},${h},${seg}`, () => new THREE.ConeGeometry(r, h, seg));
+export const cone = (r: number, h: number, seg = 8) => shared(`k${r},${h},${seg}`, () => new THREE.ConeGeometry(r, h, seg));
 
-interface At { x?: number; y?: number; z?: number; rx?: number; ry?: number; rz?: number; sx?: number; sy?: number; sz?: number; }
+export interface At { x?: number; y?: number; z?: number; rx?: number; ry?: number; rz?: number; sx?: number; sy?: number; sz?: number; }
 
 /** 형상 + 툰 재질 + 외곽선 메시를 parent에 붙인다. outline = 0이면 외곽선 없음, glow면 빛나는 단색. */
-function add(
+export function add(
   parent: THREE.Object3D, g: THREE.BufferGeometry, color: number, at: At = {},
   outline = 0.03, glow = false,
 ): THREE.Mesh {
@@ -50,7 +50,7 @@ function add(
   return m;
 }
 
-function group(parent: THREE.Object3D, x = 0, y = 0, z = 0): THREE.Group {
+export function group(parent: THREE.Object3D, x = 0, y = 0, z = 0): THREE.Group {
   const g = new THREE.Group();
   g.position.set(x, y, z);
   parent.add(g);
@@ -81,14 +81,14 @@ export interface Rig {
   extra: ((t: number, rig: Rig) => void) | null;   // 망토·꼬리 같은 부가 움직임
 }
 
-interface HumanoidSpec {
+export interface HumanoidSpec {
   legLen: number; legW: number; torsoW: number; torsoH: number; torsoD: number;
   armLen: number; armW: number; headR: number;
   skin: number; torso: number; legs: number; arms?: number; boots?: number;
   outline?: number; style: Style;
 }
 
-function newRig(style: Style): Rig {
+export function newRig(style: Style): Rig {
   const root = new THREE.Group();
   const pose = group(root);
   const hips = group(pose);
@@ -98,7 +98,7 @@ function newRig(style: Style): Rig {
   };
 }
 
-function humanoid(s: HumanoidSpec): Rig {
+export function humanoid(s: HumanoidSpec): Rig {
   const rig = newRig(s.style);
   const o = s.outline ?? 0.03;
   rig.hipsY = s.legLen;
@@ -123,7 +123,7 @@ function humanoid(s: HumanoidSpec): Rig {
 }
 
 /** 눈 한 쌍(머리 앞면). */
-function eyes(
+export function eyes(
   head: THREE.Group, headR: number, color: number,
   y = headR * 1.1, size = headR * 0.16, spread = headR * 0.38, z = headR * 0.88,
 ): void {
@@ -253,6 +253,7 @@ export const ACTOR_COLORS: Record<string, number> = {
   sword: 0x2f6fd6, archer: 0x3f9a4a, mage: 0x6a3fb5, priest: 0xf4f0e6,
   goblin: 0x6cbf3a, wolf: 0x8a8f9c, orc: 0x7a8f3a, spider: 0x6a3a8a, skeleton: 0xe8e2cc,
   golem: 0x8d8a83, demon: 0xc8302a, gatekeeper: 0x5a6a8a, barrier: 0xff6ad5, demonLord: 0x3a2050,
+  miniboss: 0x8a4a32, chest: 0xc8902c,
 };
 
 function buildGoblin(): Rig {

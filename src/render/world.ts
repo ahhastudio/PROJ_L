@@ -107,19 +107,6 @@ export class World {
     this.landmarks.setDone(done);
   }
 
-  // ── Task 21까지의 호환(배우 쪽이 아직 정북 길 좌표를 쓴다) ─────────
-
-  /** @deprecated MonsterView 호환: 마왕령 결계의 정북 자리 번쩍임. */
-  flashBarrier(): void {
-    this.flashWard(this.data.zones.barrierAt, 0);
-  }
-
-  /** @deprecated MonsterView 호환: false면 마왕령 결계의 정북 자리를 뚫고, true면 모든 고리를 되돌린다. */
-  setBarrierVisible(visible: boolean): void {
-    if (visible) this.clearWardBreaks();
-    else this.setWardBroken(this.data.zones.barrierAt, 0);
-  }
-
   // ── 고정 물체 ──────────────────────────────────────────────────
 
   /** 성 앞 용암 해자. 길은 다리처럼 그 위를 지난다. 땅보다 6cm 위. */

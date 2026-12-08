@@ -101,7 +101,11 @@ const LARGE: Layer = {
 };
 
 const LAYERS = [SMALL, LARGE];
-const REBUILD_MOVE = 0.5;           // 초점이 이만큼(m) 움직여야 다시 채운다
+/**
+ * 층마다 초점이 이만큼(m) 움직여야 다시 채운다(사라지는 띠 폭의 약 1/10이라 가장자리 크기 변화가 눈에 띄지 않는다).
+ * 기술을 빨리 따라갈 때도 한 프레임에는 가장 밀린 층 하나만 다시 채워 프레임당 일의 양을 묶는다.
+ */
+const REBUILD_MOVE: Record<number, number> = { [SMALL.id]: 2, [LARGE.id]: 8 };
 
 /** 소품을 두지 않는 자리: 마당, 북쪽 길, 마왕성 앞, 이벤트 대상 둘레. 원경도 같은 규칙을 쓴다. */
 export class Clearings {
@@ -134,14 +138,15 @@ export class Clearings {
 
 interface Pool { mesh: THREE.InstancedMesh; outline: THREE.InstancedMesh | null; used: number; }
 
+/** 한 층의 소품 풀(종류별)과 마지막으로 채운 초점. */
+interface LayerState { layer: Layer; pools: Map<PropKind, Pool>; lastX: number; lastY: number; }
+
 export class PropField {
   readonly models: Record<PropKind, PropModel>;
   private readonly weights: Weights;
   private readonly clear: Clearings;
-  private readonly pools = new Map<PropKind, Pool>();
+  private readonly layers: LayerState[] = [];
   private readonly glowMats: THREE.MeshBasicMaterial[] = [];
-  private lastX = Number.NaN;
-  private lastY = Number.NaN;
   private readonly matrix = new THREE.Matrix4();
   private readonly quat = new THREE.Quaternion();
   private readonly pos = new THREE.Vector3();
@@ -153,23 +158,34 @@ export class PropField {
     this.weights = new Weights(data);
     this.clear = new Clearings(data);
     this.models = propModels();
-    let capacity = 0;
-    for (const l of LAYERS) capacity += Math.ceil(Math.PI * ((l.radius / l.cell) + 1.5) ** 2);
-    for (const kind of Object.keys(this.models) as PropKind[]) {
-      const model = this.models[kind];
-      const mat: THREE.Material = model.glow
-        ? new THREE.MeshBasicMaterial({ vertexColors: true })
-        : toonMaterial(0xffffff, { vertexColors: true });
-      if (model.glow) this.glowMats.push(mat as THREE.MeshBasicMaterial);
-      const mesh = new THREE.InstancedMesh(model.geometry, mat, capacity);
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.setColorAt(0, this.color.setRGB(1, 1, 1));
-      mesh.frustumCulled = false;
-      mesh.count = 0;
-      if (model.outline > 0) addOutline(mesh, model.outline);
-      const outline = (mesh.children[0] as THREE.InstancedMesh | undefined) ?? null;
-      stage.origin.add(mesh);
-      this.pools.set(kind, { mesh, outline, used: 0 });
+    const mats = new Map<PropKind, THREE.Material>();
+    for (const layer of LAYERS) {
+      const capacity = Math.ceil(Math.PI * ((layer.radius / layer.cell) + 1.5) ** 2);
+      const kinds = new Set<PropKind>();
+      for (const zones of Object.values(layer.table)) {
+        for (const entries of Object.values(zones)) for (const e of entries) if (e[0]) kinds.add(e[0]);
+      }
+      const pools = new Map<PropKind, Pool>();
+      for (const kind of kinds) {
+        const model = this.models[kind];
+        let mat = mats.get(kind);
+        if (!mat) {
+          mat = model.glow ? new THREE.MeshBasicMaterial({ vertexColors: true }) : toonMaterial(0xffffff, { vertexColors: true });
+          if (model.glow) this.glowMats.push(mat as THREE.MeshBasicMaterial);
+          mats.set(kind, mat);
+        }
+        const mesh = new THREE.InstancedMesh(model.geometry, mat, capacity);
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        mesh.setColorAt(0, this.color.setRGB(1, 1, 1));
+        mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+        mesh.frustumCulled = false;
+        mesh.count = 0;
+        if (model.outline > 0) addOutline(mesh, model.outline);
+        const outline = (mesh.children[0] as THREE.InstancedMesh | undefined) ?? null;
+        stage.origin.add(mesh);
+        pools.set(kind, { mesh, outline, used: 0 });
+      }
+      this.layers.push({ layer, pools, lastX: Number.NaN, lastY: Number.NaN });
     }
   }
 
@@ -179,20 +195,40 @@ export class PropField {
   }
 
   update(fx: number, fy: number): void {
-    if (Math.abs(fx - this.lastX) + Math.abs(fy - this.lastY) < REBUILD_MOVE) return;
-    this.lastX = fx;
-    this.lastY = fy;
-    for (const pool of this.pools.values()) pool.used = 0;
-    for (const layer of LAYERS) this.fill(layer, fx, fy);
-    for (const pool of this.pools.values()) {
-      pool.mesh.count = pool.used;
+    // 처음(아직 안 채운 층이 있으면)은 모두 채우고, 그 뒤로는 문턱을 가장 많이 넘은 층 하나만
+    let pick: LayerState | null = null;
+    let worst = 1;
+    for (const ls of this.layers) {
+      if (Number.isNaN(ls.lastX)) { this.rebuild(ls, fx, fy); continue; }
+      const over = (Math.abs(fx - ls.lastX) + Math.abs(fy - ls.lastY)) / REBUILD_MOVE[ls.layer.id];
+      if (over >= worst) { worst = over; pick = ls; }
+    }
+    if (pick) this.rebuild(pick, fx, fy);
+  }
+
+  private rebuild(ls: LayerState, fx: number, fy: number): void {
+    ls.lastX = fx;
+    ls.lastY = fy;
+    for (const pool of ls.pools.values()) pool.used = 0;
+    this.fill(ls, fx, fy);
+    for (const pool of ls.pools.values()) {
+      const m = pool.mesh;
+      m.count = pool.used;
       if (pool.outline) pool.outline.count = pool.used;
-      pool.mesh.instanceMatrix.needsUpdate = true;
-      if (pool.mesh.instanceColor) pool.mesh.instanceColor.needsUpdate = true;
+      // 쓰인 범위만 올린다(풀 전체를 매번 올리지 않게)
+      if (pool.used === 0) continue;
+      m.instanceMatrix.clearUpdateRanges();
+      m.instanceMatrix.addUpdateRange(0, pool.used * 16);
+      m.instanceMatrix.needsUpdate = true;
+      const ic = m.instanceColor!;
+      ic.clearUpdateRanges();
+      ic.addUpdateRange(0, pool.used * 3);
+      ic.needsUpdate = true;
     }
   }
 
-  private fill(layer: Layer, fx: number, fy: number): void {
+  private fill(ls: LayerState, fx: number, fy: number): void {
+    const layer = ls.layer;
     const { cell, radius, id } = layer;
     const r2 = (radius + cell) ** 2;
     for (let cx = Math.floor((fx - radius) / cell); cx <= Math.floor((fx + radius) / cell); cx++) {
@@ -213,7 +249,7 @@ export class PropField {
         const entry = pickWeighted(layer.table[theme][zone], hash2(cx, cy, id, 4));
         const kind = entry[0];
         if (!kind) continue;
-        const pool = this.pools.get(kind)!;
+        const pool = ls.pools.get(kind)!;
         if (pool.used >= pool.mesh.instanceMatrix.count) continue;
         const s = (layer.scale[0] + (layer.scale[1] - layer.scale[0]) * hash2(cx, cy, id, 5)) * (entry[3] ?? 1) * grow;
         simToWorld(wx, wy, this.pos);

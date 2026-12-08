@@ -1,8 +1,11 @@
 // 도형 배우의 움직임: 동작 7종(idle·walk·charge·sweep 반복, attack·hit·death 한 번)을 코드로 움직인다.
-// 모양은 primitive-rigs.ts에서 만든다.
+// 모양은 primitive-rigs.ts(직업·몬스터)와 primitive-landmarks.ts(중간보스·보물상자)에서 만든다.
 import * as THREE from 'three';
 import { ANIM_SECONDS, type Actor, type Anim } from './assets';
-import { BUILDERS, type Rig } from './primitive-rigs';
+import { LANDMARK_BUILDERS } from './primitive-landmarks';
+import { BUILDERS as RIG_BUILDERS, type Rig } from './primitive-rigs';
+
+const BUILDERS: Record<string, () => Rig> = { ...RIG_BUILDERS, ...LANDMARK_BUILDERS };
 
 // ── 동작 ──────────────────────────────────────────────────────────
 

@@ -10,6 +10,8 @@ const MAX_GAPS = 8;
 const GAP_HALF = 40;               // 뚫린 자리 반폭(m)
 const FLASH_HALF = 70;             // 번쩍이는 자리 반폭(m)
 const FLASH_SECONDS = 0.3;
+const WARD_HEIGHT = 10;            // 구간 경계 고리 높이(m)
+const BARRIER_HEIGHT = 64;         // 마왕령 결계 높이(m)
 
 interface Ring {
   radius: number;
@@ -57,10 +59,12 @@ export class Wards {
 
   constructor(stage: Stage, data: GameData) {
     const z = data.zones;
-    const light = hexTexture('rgba(0,0,0,1)', 'rgba(60,120,160,1)');
-    const dark = hexTexture('rgba(16,0,14,1)', 'rgba(235,110,220,1)');
-    z.gatekeepers.forEach((R, i) => this.addRing(stage, R, 16 + i * 14, light, 0.32));
-    this.addRing(stage, z.barrierAt, 120, dark, 0.6);
+    // 구간 경계 고리는 낮은 벽(10m)에 옅은 무늬: 마당에서 확대해도 마왕성 쪽 시야를 덮지 않는다.
+    // 마왕령 결계는 더 높고 짙지만, 성(첨탑 약 260m)의 실루엣이 그 위로 드러나도록 성 높이의 1/4 정도로.
+    const light = hexTexture('rgba(10,22,30,1)', 'rgba(40,85,115,1)');
+    const dark = hexTexture('rgba(16,0,14,1)', 'rgba(200,90,190,1)');
+    z.gatekeepers.forEach((R) => this.addRing(stage, R, WARD_HEIGHT, light, 0.22));
+    this.addRing(stage, z.barrierAt, BARRIER_HEIGHT, dark, 0.5);
     this.sanctuary = this.buildSanctuary(stage);
   }
 
@@ -150,8 +154,8 @@ float wardDist( float a, float b ) { float d = mod( a - b + 3.14159265, 6.283185
     if ( wardGaps[ i ].y > 0.5 ) wardKeep *= smoothstep( ${(GAP_HALF * 0.6).toFixed(1)}, ${GAP_HALF.toFixed(1)}, wardDist( wardAng, wardGaps[ i ].x ) );
   }
   // 덧셈 혼합에 안개를 쓰면 지평선이 하얗게 겹쳐 타므로, 안개 대신 거리에 따라 직접 어둡게(=투명하게) 한다
-  // 가까이(약 150m 안)에서는 벽답게 더 진하게
-  float wardNear = 1.0 + 1.6 * ( 1.0 - smoothstep( 40.0, 170.0, vWardDepth ) );
+  // 가까이(약 150m 안)에서는 벽답게 훨씬 진하게. 마당에서 확대해 보는 200m 고리(약 190m)는 옅은 그대로
+  float wardNear = 1.0 + 3.5 * ( 1.0 - smoothstep( 90.0, 185.0, vWardDepth ) );
   outgoingLight *= wardKeep * wardNear / ( 1.0 + vWardDepth / 1800.0 );
   float wardF = wardFlash.y * ( 1.0 - smoothstep( 0.0, ${FLASH_HALF.toFixed(1)}, wardDist( wardAng, wardFlash.x ) ) );
   outgoingLight += ( outgoingLight * 3.0 + vec3( 0.25, 0.3, 0.4 ) * vColor.r ) * wardF;
