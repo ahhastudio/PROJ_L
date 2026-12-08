@@ -2,10 +2,13 @@ export type ClassId = 'sword' | 'archer' | 'mage' | 'priest';
 export const CLASS_ORDER: ClassId[] = ['sword', 'archer', 'mage', 'priest'];
 
 export interface Balance {
-  roadLength: number; roadHalf: number; laneConverge: number;
+  roadLength: number; roadHalf: number;
   minChargeMult: number; launchGap: number; simHz: number; maxRunSimSeconds: number;
   baseHp: number; baseGold: number; hpGrowthPerMeter: number; goldExponent: number;
   bestBonusPerMeter: number; cleanupSeconds: number; fireArrowRadius: number;
+  cellSize: number; corridorHalf: number; swayAngleScale: number;
+  packMin: number; packMax: number; packSpread: number; safeRadius: number;
+  yardRadius: number; houseRadius: number;
   fastForward: { normalWindow: number; targetSeconds: number; slowAfterSeconds: number; slowBoost: number };
   raid: { startMin: number; startMax: number; walkSpeed: number; failLine: number;
           rewardMult: number; countBase: number; countPerRaid: number; hpFactors: number[] };
@@ -27,7 +30,20 @@ export interface NodeDef {
   requires: string[];          // 이 중 하나라도 레벨 1 이상이면 구매 가능. 빈 배열이면 처음부터 가능
   maxLevel: number; baseCost: number; costGrowth: number; effects: Effect[];
 }
-export interface GameData { balance: Balance; zones: ZonesData; monsters: Record<string, MonsterDef>; classes: ClassesData; nodes: NodeDef[]; }
+/** 방위 구역. fromDeg~toDeg(도, 정북 0, 시계 방향). fromDeg는 포함, toDeg는 다음 구역 몫. */
+export interface SectorDef {
+  id: string; name: string; fromDeg: number; toDeg: number; theme: string;
+  densityMult: number; hpMult: number; goldMult: number;
+}
+/** 정해진 위치의 이벤트 대상(중간보스·보물상자). */
+export interface LandmarkDef {
+  id: string; kind: 'miniboss' | 'chest'; name: string;
+  bearingDeg: number; r: number; hpMult: number; goldMult: number;
+}
+export interface GameData {
+  balance: Balance; zones: ZonesData; monsters: Record<string, MonsterDef>; classes: ClassesData; nodes: NodeDef[];
+  sectors: SectorDef[]; landmarks: LandmarkDef[];
+}
 
 export interface PartyStats {
   active: ClassId[];           // CLASS_ORDER 순서, 정리 중인 직업 제외
@@ -38,12 +54,16 @@ export interface PartyStats {
   priest: { reach: number; powerSave: number; undeadDps: number };
   combo: { holyBlade: number; fireArrow: number; shatter: number };
 }
+/** d·x는 발사 기준 좌표(발사선 몬스터일 때만 채워짐), wx·wy는 세계 좌표. key는 조회가 달라도 같은 몬스터면 같다. */
 export interface Monster {
-  id: number; type: string; d: number; x: number; hp: number; maxHp: number; gold: number;
+  id: number; key: string; type: string; d: number; x: number; wx: number; wy: number;
+  hp: number; maxHp: number; gold: number;
   radius: number; undead: boolean; blocksRoad: boolean; alive: boolean; burned: boolean;
 }
+/** d·x는 발사 기준 좌표. ox·oy·bearing은 그 좌표계(발사 지점과 방위). */
 export interface Projectile {
-  id: number; cls: 'sword' | 'archer' | 'mage'; d: number; x: number; laneX: number;
+  id: number; cls: 'sword' | 'archer' | 'mage'; d: number; x: number;
+  ox: number; oy: number; bearing: number;
   power: number; pierceLeft: number; skipUntilD: number; alive: boolean;
 }
 export type SimEvent =
@@ -55,11 +75,13 @@ export type SimEvent =
   | { type: 'projEnd'; projId: number; d: number; x: number }
   | { type: 'raidBreach' }
   | { type: 'finished' };
-export interface Launch { aimX: number; chargeRatio: number; }   // aimX: -1..1 (흔들림 반영 후), chargeRatio: 0..1
-export interface RunResult { distance: number; kills: number; gold: number; demonLordKilled: boolean; }
+/** ox·oy: 발사 지점 세계 좌표, bearing: 방위(라디안, 흔들림 반영 후), chargeRatio: 0..1 */
+export interface Launch { ox: number; oy: number; bearing: number; chargeRatio: number; }
+export interface RunResult { distance: number; kills: number; gold: number; demonLordKilled: boolean; landmarksKilled: string[]; }
 export interface Progress {
   version: 1; gold: number; levels: Record<string, number>; bestDistance: number; runs: number;
   raidsCleared: number; raidPending: boolean;
   cleanup: { classes: ClassId[]; remaining: number };
   demonLordDefeated: boolean;
+  landmarksDone: string[];
 }

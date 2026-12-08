@@ -4,7 +4,7 @@ import type { ClassId, GameData, NodeDef, Progress, RunResult } from './types';
 export function newProgress(): Progress {
   return {
     version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false,
-    cleanup: { classes: [], remaining: 0 }, demonLordDefeated: false,
+    cleanup: { classes: [], remaining: 0 }, demonLordDefeated: false, landmarksDone: [],
   };
 }
 
@@ -34,7 +34,7 @@ export function buyNode(p: Progress, nodeId: string, data: GameData): boolean {
 
 const RAID_COUNT = 4;
 
-/** 한 판의 결과를 진행에 반영한다. 최고 거리를 넘으면 보너스 골드를 준다. */
+/** 한 판의 결과를 진행에 반영한다. 최고 거리를 넘으면 보너스 골드를 준다. 잡은 이벤트 대상은 다시 나오지 않는다. */
 export function applyRunResult(
   p: Progress, r: RunResult, data: GameData,
 ): { bestBonus: number; newBest: boolean } {
@@ -52,6 +52,7 @@ export function applyRunResult(
   }
   p.gold += r.gold + bestBonus;
   if (r.demonLordKilled) p.demonLordDefeated = true;
+  for (const id of r.landmarksKilled) if (!p.landmarksDone.includes(id)) p.landmarksDone.push(id);
   if (p.raidsCleared < RAID_COUNT && p.bestDistance >= data.zones.gatekeepers[p.raidsCleared]) {
     p.raidPending = true;
   }

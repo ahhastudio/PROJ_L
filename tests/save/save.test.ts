@@ -40,7 +40,7 @@ describe('save', () => {
     const p: Progress = {
       version: 1, gold: 123.5, levels: { root: 2, other: 3 }, bestDistance: 4321, runs: 7,
       raidsCleared: 2, raidPending: true, cleanup: { classes: ['mage', 'sword'], remaining: 30 },
-      demonLordDefeated: true,
+      demonLordDefeated: true, landmarksDone: ['boar_chief', 'yeti_bro'],
     };
     saveProgress(kv, p);
     expect(loadProgress(kv, DATA)).toEqual(p);
@@ -153,6 +153,15 @@ describe('save', () => {
     for (const bad of [null, 'x', [], { classes: 'mage', remaining: 5 }, 7]) {
       expect(loadRaw(save({ cleanup: bad })).cleanup).toEqual({ classes: [], remaining: 0 });
     }
+  });
+
+  it('sanitises landmarksDone: known ids only, no duplicates, [] when missing or not a list', () => {
+    expect(loadRaw(save({ landmarksDone: ['yeti_bro', 'bogus', 'yeti_bro', 3, null, 'boar_chief'] })).landmarksDone)
+      .toEqual(['yeti_bro', 'boar_chief']);
+    for (const bad of [null, 'yeti_bro', {}, 5]) expect(loadRaw(save({ landmarksDone: bad })).landmarksDone).toEqual([]);
+    const old: Record<string, unknown> = { ...newProgress(), gold: 9 };
+    delete old.landmarksDone;
+    expect(loadRaw(JSON.stringify(old))).toEqual({ ...newProgress(), gold: 9 });
   });
 
   it('a throwing getItem gives fresh progress', () => {

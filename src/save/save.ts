@@ -60,6 +60,16 @@ function cleanCleanup(v: unknown, cap: number): Progress['cleanup'] {
   return { classes, remaining };
 }
 
+/** 실제 이벤트 대상 id만, 중복 없이. 배열이 아니면 빈 목록. */
+function cleanLandmarks(v: unknown, data: GameData): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  for (const id of v as unknown[]) {
+    if (typeof id === 'string' && data.landmarks.some((l) => l.id === id) && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
 function parse(raw: string, data: GameData): Progress {
   const o: unknown = JSON.parse(raw);
   if (!isPlainObject(o) || o.version !== 1) throw new BadSave();
@@ -86,6 +96,7 @@ function parse(raw: string, data: GameData): Progress {
     raidPending: cleanBool(o.raidPending),
     cleanup: cleanCleanup(o.cleanup, data.balance.cleanupSeconds),
     demonLordDefeated: cleanBool(o.demonLordDefeated),
+    landmarksDone: cleanLandmarks(o.landmarksDone, data),
   };
 }
 

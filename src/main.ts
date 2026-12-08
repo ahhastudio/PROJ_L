@@ -48,7 +48,7 @@ function makeMonster(id: number, type: string, d: number, x: number): Monster {
   const def = GAME_DATA.monsters[type];
   const hp = monsterHp(type, d, GAME_DATA);
   return {
-    id, type, d, x, hp, maxHp: hp, gold: monsterGold(type, d, GAME_DATA),
+    id, key: String(id), type, d, x, wx: x, wy: d, hp, maxHp: hp, gold: monsterGold(type, d, GAME_DATA),
     radius: def.radius, undead: def.undead, blocksRoad: def.blocksRoad, alive: true, burned: false,
   };
 }
@@ -123,8 +123,8 @@ const fxScene: SceneSetup = ({ stage, world, rig }) => {
   let elapsed = 0;
   const restart = () => {
     elapsed = 0;
-    const monsters = spots.map(([d, x], i) => makeMonster(i, 'goblin', d, x));
-    sim = new RunSim(GAME_DATA, stats, monsters, { aimX: 0.15, chargeRatio: 1 });
+    const monsters = spots.map(([d, x], i) => makeMonster(i, 'goblin', d, x)).sort((a, c) => a.d - c.d);   // RunSim은 d 오름차순을 받는다
+    sim = new RunSim(GAME_DATA, stats, monsters, { ox: 0, oy: 0, bearing: 0, chargeRatio: 1 });
     view.setMonsters(monsters);
   };
   restart();
@@ -168,7 +168,7 @@ function fxZone(at: number, type: string): SceneSetup {
       };
     reset();
     const proj = (id: number, cls: 'sword' | 'archer' | 'mage', d: number, x: number): Projectile => ({
-      id, cls, d: at + d, x, laneX: x, power: 1, pierceLeft: 0, skipUntilD: 0, alive: true,
+      id, cls, d: at + d, x, ox: 0, oy: 0, bearing: 0, power: 1, pierceLeft: 0, skipUntilD: 0, alive: true,
     });
     const projectiles = [proj(1, 'sword', 6, 0), proj(2, 'archer', 9, -3.5), proj(3, 'mage', 11, 3)];
     let t = 0, step = -1;

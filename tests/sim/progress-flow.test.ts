@@ -7,7 +7,7 @@ import type { ClassId, RunResult } from '../../src/sim/types';
 const data = GAME_DATA;
 const gates = data.zones.gatekeepers;
 const run = (distance: number, over: Partial<RunResult> = {}): RunResult =>
-  ({ distance, kills: 0, gold: 0, demonLordKilled: false, ...over });
+  ({ distance, kills: 0, gold: 0, demonLordKilled: false, landmarksKilled: [], ...over });
 const ALL: ClassId[] = ['sword', 'archer', 'mage', 'priest'];
 
 describe('applyRunResult', () => {
@@ -56,6 +56,15 @@ describe('applyRunResult', () => {
     applyRunResult(p, run(data.balance.roadLength + 500, { demonLordKilled: true }), data);
     expect(p.bestDistance).toBe(data.balance.roadLength);
     expect(p.demonLordDefeated).toBe(true);
+  });
+
+  it('accumulates killed landmarks without duplicates', () => {
+    const p = newProgress();
+    expect(p.landmarksDone).toEqual([]);
+    applyRunResult(p, run(100, { landmarksKilled: ['boar_chief'] }), data);
+    applyRunResult(p, run(100, { landmarksKilled: ['moss_stash', 'boar_chief'] }), data);
+    applyRunResult(p, run(100), data);
+    expect(p.landmarksDone).toEqual(['boar_chief', 'moss_stash']);
   });
 });
 

@@ -1,0 +1,204 @@
+// 360도 들판: 집이 원점, wx = 동쪽, wy = 북쪽(m). 방위는 라디안, 0 = 정북, 시계 방향.
+import { Rng } from './rng';
+import { monsterGold, monsterHp } from './spawn';
+import type { Balance, GameData, LandmarkDef, Monster, Progress, SectorDef, ZoneDef } from './types';
+
+const TAU = 2 * Math.PI;
+
+/** 방위를 [0, 2π)로. */
+export function normBearing(b: number): number {
+  const v = ((b % TAU) + TAU) % TAU;
+  return v >= TAU ? 0 : v;
+}
+
+/** 세계 좌표 → 발사 기준 좌표(발사 지점 원점, d = 발사 방향, x = 오른쪽 +). */
+export function toLocal(wx: number, wy: number, ox: number, oy: number, bearing: number): { d: number; x: number } {
+  const dx = wx - ox, dy = wy - oy;
+  const s = Math.sin(bearing), c = Math.cos(bearing);
+  return { d: dx * s + dy * c, x: dx * c - dy * s };
+}
+
+/** 발사 기준 좌표 → 세계 좌표. */
+export function toWorld(d: number, x: number, ox: number, oy: number, bearing: number): { wx: number; wy: number } {
+  const s = Math.sin(bearing), c = Math.cos(bearing);
+  return { wx: ox + d * s + x * c, wy: oy + d * c - x * s };
+}
+
+/** 마당 울타리 안, 집 밖으로 옮긴다. 집 한가운데면 정북으로 밀어낸다. */
+export function clampToYard(wx: number, wy: number, b: Balance): { wx: number; wy: number } {
+  const r = Math.hypot(wx, wy);
+  if (r > b.yardRadius) return { wx: (wx / r) * b.yardRadius, wy: (wy / r) * b.yardRadius };
+  if (r === 0) return { wx: 0, wy: b.houseRadius };
+  if (r < b.houseRadius) return { wx: (wx / r) * b.houseRadius, wy: (wy / r) * b.houseRadius };
+  return { wx, wy };
+}
+
+/** 집에서 거리 r의 구간. roadLength 이상이면 마지막 구간. */
+export function zoneAt(r: number, data: GameData): ZoneDef {
+  const zones = data.zones.zones;
+  for (const z of zones) if (r < z.to) return z;
+  return zones[zones.length - 1];
+}
+
+const mod360 = (v: number): number => ((v % 360) + 360) % 360;
+
+/** 방위의 구역. 구역 경계는 시계 방향으로 다음 구역 몫. */
+export function sectorAt(bearing: number, data: GameData): SectorDef {
+  // 도 단위 변환의 부동소수 오차로 경계가 뒤집히지 않도록 반올림한다
+  const deg = Math.round(normBearing(bearing) * (180 / Math.PI) * 1e6) / 1e6;
+  for (const s of data.sectors) {
+    if (mod360(deg - s.fromDeg) < s.toDeg - s.fromDeg) return s;
+  }
+  return data.sectors[0];
+}
+
+/** 세계 좌표의 방위. */
+function bearingOf(wx: number, wy: number): number {
+  return normBearing(Math.atan2(wx, wy));
+}
+
+/** (seed, cx, cy)를 섞은 칸 난수 씨앗. 음수 칸에서도 이웃끼리 겹치지 않게 한 값씩 섞는다. */
+function cellSeed(seed: number, cx: number, cy: number): number {
+  const mix = (h: number): number => {
+    h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+    h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
+    return h ^ (h >>> 16);
+  };
+  let h = mix(Math.imul(seed | 0, 0x9e3779b1));
+  h = mix(h ^ Math.imul(cx | 0, 0x85ebca77));
+  h = mix(h ^ Math.imul(cy | 0, 0xc2b2ae3d));
+  return h >>> 0;
+}
+
+function makeMonster(key: string, type: string, wx: number, wy: number, hp: number, gold: number, data: GameData): Monster {
+  const def = data.monsters[type];
+  return {
+    id: 0, key, type, d: 0, x: 0, wx, wy, hp, maxHp: hp, gold,
+    radius: def.radius, undead: def.undead, blocksRoad: def.blocksRoad, alive: true, burned: false,
+  };
+}
+
+/** 칸 (cx, cy)의 무리. 같은 인자면 언제나 같은 결과. 무리 구성원은 칸 밖 packSpread까지 나갈 수 있다. */
+export function cellMonsters(seed: number, cx: number, cy: number, data: GameData): Monster[] {
+  const b = data.balance;
+  const cs = b.cellSize;
+  const rng = new Rng(cellSeed(seed, cx, cy));
+  const centreX = (cx + 0.5) * cs, centreY = (cy + 0.5) * cs;
+  const expected = zoneAt(Math.hypot(centreX, centreY), data).density
+    * sectorAt(bearingOf(centreX, centreY), data).densityMult;
+  const packs = Math.floor(expected) + (rng.next() < expected - Math.floor(expected) ? 1 : 0);
+
+  const out: Monster[] = [];
+  for (let i = 0; i < packs; i++) {
+    const px = (cx + rng.next()) * cs, py = (cy + rng.next()) * cs;
+    const zone = zoneAt(Math.hypot(px, py), data);
+    const sector = sectorAt(bearingOf(px, py), data);
+    const size = rng.int(b.packMin, b.packMax);
+    for (let j = 0; j < size; j++) {
+      const angle = rng.next() * TAU;
+      const dist = b.packSpread * Math.sqrt(rng.next());
+      const type = zone.types[rng.int(0, zone.types.length - 1)];
+      const wx = px + dist * Math.sin(angle), wy = py + dist * Math.cos(angle);
+      const r = Math.hypot(wx, wy);
+      if (r < b.safeRadius || r > b.roadLength) continue;
+      out.push(makeMonster(
+        `${cx}:${cy}:${i}:${j}`, type, wx, wy,
+        monsterHp(type, r, data) * sector.hpMult, monsterGold(type, r, data) * sector.goldMult, data,
+      ));
+    }
+  }
+  return out;
+}
+
+/** (wx, wy)에서 radius 안의 들판 몬스터. 칸 경계를 넘는 무리도 빠뜨리지 않는다. */
+export function monstersNear(seed: number, wx: number, wy: number, radius: number, data: GameData): Monster[] {
+  const b = data.balance;
+  const cs = b.cellSize;
+  const reach = radius + b.packSpread;
+  const out: Monster[] = [];
+  for (let cx = Math.floor((wx - reach) / cs); cx <= Math.floor((wx + reach) / cs); cx++) {
+    for (let cy = Math.floor((wy - reach) / cs); cy <= Math.floor((wy + reach) / cs); cy++) {
+      for (const m of cellMonsters(seed, cx, cy, data)) {
+        if (Math.hypot(m.wx - wx, m.wy - wy) <= radius) out.push(m);
+      }
+    }
+  }
+  return out;
+}
+
+/** 이벤트 대상 하나를 몬스터로. 체력·골드는 LandmarkDef의 배율을 쓴다. */
+export function landmarkMonster(def: LandmarkDef, data: GameData): Monster {
+  const b = data.balance;
+  const bearing = (def.bearingDeg * Math.PI) / 180;
+  const hp = b.baseHp * def.hpMult * Math.exp(b.hpGrowthPerMeter * def.r);
+  const gold = b.baseGold * def.goldMult * Math.exp(b.hpGrowthPerMeter * b.goldExponent * def.r);
+  return makeMonster(`landmark:${def.id}`, def.kind, def.r * Math.sin(bearing), def.r * Math.cos(bearing), hp, gold, data);
+}
+
+/**
+ * 발사선 몬스터: (ox, oy)에서 bearing으로 뻗는 선의 좌우 corridorHalf 안 들판 몬스터, 결계 고리,
+ * 그리고 선에 걸리는 마왕·이벤트 대상. d·x를 채우고 d 오름차순, id는 배열 순번.
+ */
+export function corridorMonsters(
+  seed: number, ox: number, oy: number, bearing: number, data: GameData, progress: Progress,
+): Monster[] {
+  const b = data.balance;
+  const L = b.roadLength;
+  const cs = b.cellSize;
+  const out: Monster[] = [];
+  const place = (m: Monster): { d: number; x: number } => {
+    const l = toLocal(m.wx, m.wy, ox, oy, bearing);
+    m.d = l.d;
+    m.x = l.x;
+    return l;
+  };
+
+  // 들판: 무리 중심이 발사선에서 corridorHalf + packSpread 안에 있을 수 있는 칸을 모두 훑는다
+  const end = toWorld(L, 0, ox, oy, bearing);
+  const pad = b.corridorHalf + b.packSpread;
+  const cellPad = pad + (cs * Math.SQRT2) / 2;
+  for (let cx = Math.floor((Math.min(ox, end.wx) - pad) / cs); cx <= Math.floor((Math.max(ox, end.wx) + pad) / cs); cx++) {
+    for (let cy = Math.floor((Math.min(oy, end.wy) - pad) / cs); cy <= Math.floor((Math.max(oy, end.wy) + pad) / cs); cy++) {
+      const c = toLocal((cx + 0.5) * cs, (cy + 0.5) * cs, ox, oy, bearing);
+      const gap = c.d < 0 ? Math.hypot(c.d, c.x) : c.d > L ? Math.hypot(c.d - L, c.x) : Math.abs(c.x);
+      if (gap > cellPad) continue;
+      for (const m of cellMonsters(seed, cx, cy, data)) {
+        const l = place(m);
+        if (l.d > 0 && l.d <= L && Math.abs(l.x) <= b.corridorHalf) out.push(m);
+      }
+    }
+  }
+
+  // 결계 고리: 발사선이 집 중심 반지름 R 원과 앞쪽에서 만나는 점
+  const ux = Math.sin(bearing), uy = Math.cos(bearing);
+  const pu = ox * ux + oy * uy;
+  const wards: [string, number][] = [
+    ...data.zones.gatekeepers.map((R): [string, number] => ['gatekeeper', R]),
+    ['barrier', data.zones.barrierAt],
+  ];
+  for (const [type, R] of wards) {
+    const disc = pu * pu - (ox * ox + oy * oy) + R * R;
+    if (disc < 0) continue;
+    const t = -pu + Math.sqrt(disc);
+    if (!(t > 0 && t <= L)) continue;
+    const m = makeMonster(`ward:${R}`, type, ox + t * ux, oy + t * uy,
+      monsterHp(type, R, data), monsterGold(type, R, data), data);
+    m.d = t;
+    m.x = 0;
+    out.push(m);
+  }
+
+  // 마왕과 이벤트 대상: 몸 반지름까지 발사선에 걸리면
+  const lordAt = data.zones.demonLordAt;
+  const lord = makeMonster('lord', 'demonLord', 0, lordAt,
+    monsterHp('demonLord', lordAt, data), monsterGold('demonLord', lordAt, data), data);
+  const specials = [lord, ...data.landmarks.filter((l) => !progress.landmarksDone.includes(l.id)).map((l) => landmarkMonster(l, data))];
+  for (const m of specials) {
+    const l = place(m);
+    if (l.d > 0 && l.d <= L && Math.abs(l.x) <= b.corridorHalf + m.radius) out.push(m);
+  }
+
+  out.sort((a, c) => a.d - c.d);
+  out.forEach((m, i) => { m.id = i; });
+  return out;
+}

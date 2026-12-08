@@ -3,8 +3,12 @@ import { CLASS_ORDER } from './types';
 import type { GameData, Launch, Monster, PartyStats, Projectile, RunResult, SimEvent } from './types';
 
 const EPS = 1e-9;
+const LANDMARK_PREFIX = 'landmark:';
 
-/** 한 판: 파티의 기술을 차례로 발사하고, 모두 끝날 때까지 규칙 간격으로 진행한다. */
+/**
+ * 한 판: 파티의 기술을 차례로 발사하고, 모두 끝날 때까지 규칙 간격으로 진행한다.
+ * monsters는 발사선 몬스터(d 오름차순, d·x가 채워짐)이고, 판 도중 배열 자체는 바뀌지 않는다.
+ */
 export class RunSim {
   readonly projectiles: Projectile[] = [];
   time = 0;
@@ -15,6 +19,13 @@ export class RunSim {
   private maxD = 0;
   private kills = 0;
   private gold = 0;
+  /** 성역 사거리 안의 언데드(배열 순서 유지). 사거리는 판 도중 바뀌지 않는다. */
+  private readonly sanctified: Monster[];
+  /** 기술이 한 간격에 닿을 수 있는 d 범위 밖 여유: 가장 큰 폭발 반지름 + 가장 큰 몬스터 반지름. */
+  private readonly margin: number;
+  /** 이 순번보다 앞의 몬스터는 죽었거나 모든 기술 뒤로 margin보다 멀다. */
+  private start = 0;
+  private readonly view: Monster[] = [];
 
   constructor(
     private readonly data: GameData,
@@ -25,6 +36,33 @@ export class RunSim {
     this.flying = CLASS_ORDER.filter(
       (c): c is 'sword' | 'archer' | 'mage' => c !== 'priest' && stats.active.includes(c),
     );
+    this.sanctified = stats.active.includes('priest')
+      ? monsters.filter((m) => m.undead && m.d <= stats.priest.reach) : [];
+    let maxRadius = 0;
+    for (const m of monsters) maxRadius = Math.max(maxRadius, m.radius);
+    this.margin = Math.max(stats.mage.radius, data.balance.fireArrowRadius) + maxRadius;
+  }
+
+  /**
+   * 이번 간격에 기술이 건드릴 수 있는 살아 있는 몬스터. 기술은 d0 < m.d <= d0 + 비행 거리인 몬스터에만
+   * 닿고, 폭발은 그 몬스터 위치에서 반지름 + 몬스터 반지름까지만 퍼지므로 이 범위 밖은 규칙상 그대로다.
+   */
+  private window(dt: number): Monster[] {
+    const ms = this.monsters;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const p of this.projectiles) {
+      if (!p.alive) continue;
+      lo = Math.min(lo, p.d);
+      hi = Math.max(hi, p.d);
+    }
+    if (this.launched < this.flying.length) lo = Math.min(lo, 0);   // 아직 발사 전인 기술은 집에서 출발
+    lo -= this.margin;
+    hi += this.stats.flightSpeed * dt + this.margin;
+    while (this.start < ms.length && (!ms[this.start].alive || ms[this.start].d < lo)) this.start++;
+    this.view.length = 0;
+    for (let i = this.start; i < ms.length && ms[i].d <= hi; i++) if (ms[i].alive) this.view.push(ms[i]);
+    return this.view;
   }
 
   step(dt: number): SimEvent[] {
@@ -43,9 +81,10 @@ export class RunSim {
       out.push({ type: 'launch', cls, projId: p.id });
     }
 
-    burnUndead(this.monsters, this.stats, dt, out);
+    burnUndead(this.sanctified, this.stats, dt, out);
+    const near = this.window(dt);
     for (const p of this.projectiles) {
-      stepProjectile(p, this.monsters, this.stats, b, dt, 0, out);
+      stepProjectile(p, near, this.stats, b, dt, 0, out);
       this.maxD = Math.max(this.maxD, Math.min(p.d, b.roadLength));
     }
     this.time += dt;
@@ -72,6 +111,9 @@ export class RunSim {
     return {
       distance: this.maxD, kills: this.kills, gold: this.gold,
       demonLordKilled: this.monsters.some((m) => m.type === 'demonLord' && !m.alive),
+      landmarksKilled: this.monsters
+        .filter((m) => !m.alive && m.key.startsWith(LANDMARK_PREFIX))
+        .map((m) => m.key.slice(LANDMARK_PREFIX.length)),
     };
   }
 }

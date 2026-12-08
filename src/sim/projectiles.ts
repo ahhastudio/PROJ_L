@@ -1,4 +1,4 @@
-import { chargeMult, laneXAt } from './aim';
+import { chargeMult } from './aim';
 import { SAVE_CAP } from './stats';
 import type { Balance, ClassId, Launch, Monster, PartyStats, Projectile, SimEvent } from './types';
 
@@ -8,7 +8,7 @@ export function createProjectile(
 ): Projectile {
   return {
     id, cls, d: startD, x: 0,
-    laneX: launch.aimX * b.roadHalf,
+    ox: launch.ox, oy: launch.oy, bearing: launch.bearing,
     power: stats[cls].power * chargeMult(launch.chargeRatio, b),
     pierceLeft: cls === 'mage' ? stats.mage.pierce : 0,
     skipUntilD: 0,
@@ -72,12 +72,12 @@ function stepFireball(
   const hit = monsters
     .filter((m) => {
       if (!m.alive || !(m.d > d0 - slack && m.d <= d1) || !(m.d > p.skipUntilD)) return false;
-      return m.blocksRoad || Math.abs(m.x - laneXAt(m.d, p.laneX, b)) <= stats.mage.halfWidth + m.radius;
+      return m.blocksRoad || Math.abs(m.x) <= stats.mage.halfWidth + m.radius;
     })
     .sort((a, c) => a.d - c.d)[0];
 
   if (hit) {
-    const x = hit.blocksRoad ? laneXAt(hit.d, p.laneX, b) : hit.x;
+    const x = hit.blocksRoad ? 0 : hit.x;
     const inSanctuary = stats.active.includes('priest') && hit.d <= stats.priest.reach;
     const damage = p.power * (inSanctuary ? 1 + stats.priest.powerSave : 1);
     explodeAt(hit.d, x, stats.mage.radius, damage, 'mage', p.id, monsters, stats, out);
@@ -92,7 +92,7 @@ function stepFireball(
     return;
   }
   p.d = d1;
-  p.x = laneXAt(d1, p.laneX, b);
+  p.x = 0;
   if (d1 >= b.roadLength) endProjectile(p, out);
 }
 
@@ -119,8 +119,7 @@ export function stepProjectile(
   const targets = monsters
     .filter((m) => {
       if (!m.alive || !(m.d > d0 - slack && m.d <= d1)) return false;
-      const x = laneXAt(m.d, p.laneX, b);
-      return m.blocksRoad || Math.abs(m.x - x) <= halfWidth + m.radius;
+      return m.blocksRoad || Math.abs(m.x) <= halfWidth + m.radius;
     })
     .sort((a, c) => a.d - c.d);
 
@@ -132,7 +131,7 @@ export function stepProjectile(
     m.hp = hpBefore - damage;
     p.power -= (damage / mult) * classFactor * sanctuaryFactor(p, m, stats);
     p.d = m.d;
-    p.x = laneXAt(m.d, p.laneX, b);
+    p.x = 0;
     out.push({ type: 'hit', projId: p.id, monsterId: m.id, damage });
     if (m.hp <= 0) {
       killMonster(m, p.cls, stats, out);
@@ -150,6 +149,6 @@ export function stepProjectile(
   }
 
   p.d = d1;
-  p.x = laneXAt(d1, p.laneX, b);
+  p.x = 0;
   if (d1 >= b.roadLength) endProjectile(p, out);
 }
