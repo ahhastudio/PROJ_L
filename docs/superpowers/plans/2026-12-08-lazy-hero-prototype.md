@@ -713,7 +713,7 @@ export function resolveBearing(mouseBearing: number, elapsed: number, ratio: num
 
 ### Task 22: 합동기 (Task 14 다음, Task 15 전)
 
-기획자 요청: 네 직업을 모두 해금한 뒤 쓰는 합동기. 전대물의 "전원이 모여 합체 대포를 쏜다"는 연출을 패러디한다. 포즈를 잡고 색 연기가 터지는 전대물 일반의 연출 문법은 쓰되, 특정 작품의 대포 디자인·이름·구호·음악은 가져오지 않는다.
+기획자 결정: 네 직업을 모두 해금한 뒤 쓰는 합동기. 전대물 합동 필살기의 연출을 패러디한다 — 전원이 포즈를 잡고, 색 연기가 터지고, 각 영웅의 기술이 색깔별로 합쳐져 날아간다. 대포 조립은 없다. 연출 문법만 따르고 특정 작품의 이름·구호·음악·디자인은 가져오지 않는다.
 
 **Files:** Modify `src/data/nodes.json`, `balance.json`, `src/sim/types.ts`, `stats.ts`, `projectiles.ts`, `run.ts`, `progress.ts`, `src/save/save.ts`, `src/render/*`(연출), `src/game.ts`, `src/ui/hud.ts`, `tools/shot.ts` · Test `tests/sim/union.test.ts`
 
@@ -721,13 +721,13 @@ export function resolveBearing(mouseBearing: number, elapsed: number, ratio: num
 - 스킬노드 `union_unlock`(branch `combo`, 트리 바깥쪽, `requires`는 세 해금 노드와 이어진 노드 — 실제 사용 조건은 네 직업이 모두 `active`일 것) 1개와 강화 노드 2개(위력, 게이지 충전 속도)를 추가한다. stat: `union.unlocked`(set 1), `union.power`(mul), `union.chargeRate`(mul).
 - 합동 게이지: 처치 골드가 아니라 처치 수로 찬다. `Progress.unionGauge`(0~1), 처치 1마리당 `balance.union.gaugePerKill × union.chargeRate`. 저장한다.
 - 게이지가 가득 차고 네 직업이 모두 `active`일 때 마당에서 `R`(또는 마우스 오른쪽 버튼)을 누르면 다음 발사가 합동기가 된다. 차지·조준은 평소와 같다.
-- 합동기 판: 개별 기술 대신 포탄 하나(`cls: 'union'`)가 나간다. 힘 = (검기·화살·파이어볼 힘의 합) × `balance.union.powerMult` × `union.power`, 반폭 `balance.union.halfWidth`, 힘 소모 계수 `balance.union.cost`(1 미만), 소멸 지점에서 반경 `balance.union.blastRadius`의 폭발. 성역 효과는 그대로 받는다. 사용하면 게이지 0.
+- 합동기 판: 개별 기술 대신 합쳐진 기술 하나(`cls: 'union'`)가 나간다. 힘 = (검기·화살·파이어볼 힘의 합) × `balance.union.powerMult` × `union.power`, 반폭 `balance.union.halfWidth`, 힘 소모 계수 `balance.union.cost`(1 미만), 소멸 지점에서 반경 `balance.union.blastRadius`의 폭발. 성역 효과는 그대로 받는다. 사용하면 게이지 0.
 - 습격 중에도 쓸 수 있다.
-- 연출: 넷이 한곳에 모여 마당의 살림살이(솥, 빨랫대, 장작, 물통 등)로 우스꽝스러운 대포를 조립하고, 각자 포즈 → 직업 색 연기 → 발사. 조립 연출은 처음 한 번만 길게(약 3초), 이후는 짧게(1초 이내). 카메라는 포탄을 따라간다.
+- 연출: 넷이 나란히 서서 각자 포즈 → 뒤에서 직업 색 연기가 터짐(검사 빨강, 궁수 초록, 마법사 보라, 성직자 금색 — 기존 캐릭터 색을 따른다) → 네 기술이 각자의 색 빛줄기로 나가 앞에서 하나로 꼬이며 합쳐져 날아간다. 날아가는 동안에도 네 색이 나선으로 감긴 모습이 유지되고, 소멸 지점에서 네 색이 섞인 큰 폭발. 포즈 연출은 처음 한 번만 길게(약 2.5초), 이후는 짧게(1초 이내). 카메라는 합쳐진 기술을 따라간다.
 - HUD: 직업 슬롯 옆에 합동 게이지. 가득 차면 맥동하며 `R` 안내.
 
 - [ ] **Step 1:** 실패하는 테스트 `union.test.ts`: 게이지가 처치 수에 비례해 차고 1에서 멈춤; 세 직업만 `active`면 발동 불가; 발동 시 발사체가 `union` 하나뿐이고 힘이 식과 일치; 사용 후 게이지 0; 폭발 이벤트 1회; 저장·불러오기에서 게이지가 0~1로 정리됨.
 - [ ] **Step 2:** 규칙 구현 → PASS.
-- [ ] **Step 3:** 연출·HUD 구현, `shot` 시나리오 `union`(조립 중, 발사 순간, 포탄 추적 3장)으로 확인.
+- [ ] **Step 3:** 연출·HUD 구현, `shot` 시나리오 `union`(포즈와 색 연기, 네 색이 합쳐지는 순간, 날아가는 모습 3장)으로 확인.
 - [ ] **Step 4:** `npm test`·`npm run build` PASS, 커밋 `feat: union finisher`.
 
