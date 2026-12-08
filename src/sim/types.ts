@@ -6,7 +6,7 @@ export interface Balance {
   minChargeMult: number; launchGap: number; simHz: number; maxRunSimSeconds: number;
   baseHp: number; baseGold: number; hpGrowthPerMeter: number; goldExponent: number;
   bestBonusPerMeter: number; cleanupSeconds: number; fireArrowRadius: number;
-  fastForward: { normalWindow: number; targetSeconds: number };
+  fastForward: { normalWindow: number; targetSeconds: number; slowAfterSeconds: number; slowBoost: number };
   raid: { startMin: number; startMax: number; walkSpeed: number; failLine: number;
           rewardMult: number; countBase: number; countPerRaid: number; hpFactor: number };
 }

@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import { GAME_DATA } from '../../src/sim/data';
+import { newProgress } from '../../src/sim/progress';
+import { RunSim } from '../../src/sim/run';
+import { generateMonsters } from '../../src/sim/spawn';
+import { computeStats } from '../../src/sim/stats';
+import { playRun, simulatePlaythrough } from '../../tools/balance-bot';
+
+describe('playRun', () => {
+  it('몬스터 창을 써도 전체 목록으로 돌린 RunSim과 결과가 같다', () => {
+    const data = GAME_DATA;
+    const p = newProgress();
+    for (const n of data.nodes) p.levels[n.id] = Math.round(n.maxLevel * 0.8);
+    const stats = computeStats(p, data);
+    expect(stats.active).toContain('priest');
+    const launch = { aimX: -0.2, chargeRatio: 1 };
+    const fast = playRun(data, stats, generateMonsters(7, data), launch, 0);
+    const sim = new RunSim(data, stats, generateMonsters(7, data), launch);
+    while (!sim.finished) sim.step(1 / data.balance.simHz);
+    expect(fast.result).toEqual(sim.result());
+    expect(fast.result.distance).toBeGreaterThan(data.zones.gatekeepers[2]);
+  });
+});
+
+const SEEDS = [1, 2, 3];
+const results = new Map<number, ReturnType<typeof simulatePlaythrough>>();
+const play = (seed: number) => {
+  if (!results.has(seed)) results.set(seed, simulatePlaythrough(GAME_DATA, seed));
+  return results.get(seed)!;
+};
+
+describe.each(SEEDS)('밸런스 봇 씨앗 %i', (seed) => {
+  it('마왕을 30~60분에 처치한다', () => {
+    const r = play(seed);
+    expect(r.defeated).toBe(true);
+    expect(r.minutes).toBeGreaterThanOrEqual(30);
+    expect(r.minutes).toBeLessThanOrEqual(60);
+  }, 120_000);
+
+  it('해금 시각: 궁수 3~8분, 마법사 10~20분, 성직자 18~32분', () => {
+    const u = play(seed).unlockMinutes;
+    expect(u.archer).toBeGreaterThanOrEqual(3);
+    expect(u.archer).toBeLessThanOrEqual(8);
+    expect(u.mage).toBeGreaterThanOrEqual(10);
+    expect(u.mage).toBeLessThanOrEqual(20);
+    expect(u.priest).toBeGreaterThanOrEqual(18);
+    expect(u.priest).toBeLessThanOrEqual(32);
+  }, 120_000);
+
+  it('첫 판 거리 15~200m, 처음 다섯 판 안에 노드 구매', () => {
+    const r = play(seed);
+    expect(r.firstRunDistance).toBeGreaterThanOrEqual(15);
+    expect(r.firstRunDistance).toBeLessThanOrEqual(200);
+    expect(r.firstPurchaseRun).toBeGreaterThanOrEqual(1);
+    expect(r.firstPurchaseRun).toBeLessThanOrEqual(5);
+  }, 120_000);
+
+  it('첫 습격은 성공, 네 번의 습격 중 실패는 0~2회', () => {
+    const raids = play(seed).raidResults;
+    expect(raids[0]).toBe(true);
+    expect(raids.filter((ok) => ok)).toHaveLength(4);
+    const fails = raids.filter((ok) => !ok).length;
+    expect(fails).toBeLessThanOrEqual(2);
+  }, 120_000);
+
+  it('어떤 5분 구간에서도 최고 거리가 늘어난다', () => {
+    const t = play(seed).timeline;
+    expect(t.length).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < t.length; i++) expect(t[i].best, `${t[i].minute}분`).toBeGreaterThan(t[i - 1].best);
+  }, 120_000);
+
+  it('어떤 판도 실제 시간 30초를 넘지 않는다', () => {
+    expect(play(seed).maxRunSeconds).toBeLessThanOrEqual(30);
+  }, 120_000);
+});

@@ -4,9 +4,9 @@
   "orc":        { "name": "오크",   "hpMult": 2,   "goldMult": 2,   "radius": 0.7, "undead": false, "blocksRoad": false },
   "spider":     { "name": "거미",   "hpMult": 1.2, "goldMult": 1.2, "radius": 0.6, "undead": false, "blocksRoad": false },
   "skeleton":   { "name": "해골",   "hpMult": 1.5, "goldMult": 1.5, "radius": 0.5, "undead": true,  "blocksRoad": false },
-  "golem":      { "name": "골렘",   "hpMult": 6,   "goldMult": 5,   "radius": 1.0, "undead": false, "blocksRoad": false },
+  "golem":      { "name": "골렘",   "hpMult": 4,   "goldMult": 5,   "radius": 1.0, "undead": false, "blocksRoad": false },
   "demon":      { "name": "악마",   "hpMult": 3,   "goldMult": 3,   "radius": 0.8, "undead": false, "blocksRoad": false },
-  "gatekeeper": { "name": "문지기", "hpMult": 40,  "goldMult": 30,  "radius": 1.5, "undead": false, "blocksRoad": true },
-  "barrier":    { "name": "결계",   "hpMult": 150, "goldMult": 0,   "radius": 6,   "undead": false, "blocksRoad": true },
-  "demonLord":  { "name": "마왕",   "hpMult": 400, "goldMult": 0,   "radius": 2,   "undead": false, "blocksRoad": true }
+  "gatekeeper": { "name": "문지기", "hpMult": 5,   "goldMult": 30,  "radius": 1.5, "undead": false, "blocksRoad": true },
+  "barrier":    { "name": "결계",   "hpMult": 100, "goldMult": 0,   "radius": 6,   "undead": false, "blocksRoad": true },
+  "demonLord":  { "name": "마왕",   "hpMult": 120, "goldMult": 0,   "radius": 2,   "undead": false, "blocksRoad": true }
 }

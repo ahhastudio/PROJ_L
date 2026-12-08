@@ -66,6 +66,7 @@ describe('monsterHp / monsterGold', () => {
   it('끝에서도 유한하고 크다', () => {
     const hp = monsterHp('goblin', 10000, D);
     expect(Number.isFinite(hp)).toBe(true);
-    expect(hp).toBeGreaterThan(1e6);
+    // 수치 조정과 무관하게: 길 끝의 체력은 집 앞보다 1,000배 넘게 크다
+    expect(hp).toBeGreaterThan(monsterHp('goblin', 0, D) * 1000);
   });
 });
