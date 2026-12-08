@@ -100,7 +100,7 @@ const fxScene: SceneSetup = ({ stage, world, rig }) => {
   const party = new Party(stage);
   party.sync(ALL, []);
   const view = new MonsterView(stage, world);
-  const effects = new Effects(stage, rig, world);
+  const effects = new Effects(stage, rig, world, view);
   const stats: PartyStats = {
     active: ['sword', 'archer', 'mage'], chargeTime: 1.5, sway: 0, flightSpeed: 40, goldMult: 1, autoFire: false,
     sword: { power: 40, halfWidth: 3 },
@@ -126,7 +126,6 @@ const fxScene: SceneSetup = ({ stage, world, rig }) => {
     const monsters = spots.map(([d, x], i) => makeMonster(i, 'goblin', d, x));
     sim = new RunSim(GAME_DATA, stats, monsters, { aimX: 0.15, chargeRatio: 1 });
     view.setMonsters(monsters);
-    effects.setMonsters(monsters);
   };
   restart();
   const tick = 1 / GAME_DATA.balance.simHz;
@@ -160,14 +159,13 @@ const fxScene: SceneSetup = ({ stage, world, rig }) => {
 function fxZone(at: number, type: string): SceneSetup {
   return ({ stage, world, rig }) => {
     const view = new MonsterView(stage, world);
-    const effects = new Effects(stage, rig, world);
+    const effects = new Effects(stage, rig, world, view);
     const spots: [number, number][] = [[14, -3], [16, 2.5], [19, 0], [22, -1.5], [24, 3.5]];
     let monsters: Monster[] = [];
     const reset = () => {
       monsters = spots.map(([d, x], i) => ({ ...makeMonster(i, type, at + d, x), hp: 10, maxHp: 10 }));
       view.setMonsters(monsters);
-      effects.setMonsters(monsters);
-    };
+      };
     reset();
     const proj = (id: number, cls: 'sword' | 'archer' | 'mage', d: number, x: number): Projectile => ({
       id, cls, d: at + d, x, laneX: x, power: 1, pierceLeft: 0, skipUntilD: 0, alive: true,

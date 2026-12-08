@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { CLASS_ORDER } from '../sim/types';
 import type { ClassId, Monster, SimEvent } from '../sim/types';
 import { ANIM_SECONDS, WEAPON_TIP, createActor, type Actor } from './assets';
+import type { MonsterLookup } from './effects';
 import type { Stage } from './scene';
 import { glowTexture } from './toon';
 import type { World } from './world';
@@ -97,7 +98,7 @@ const NO_ACTOR = 'barrier';
 
 interface Dying { actor: Actor; kind: string; t: number; }
 
-export class MonsterView {
+export class MonsterView implements MonsterLookup {
   private readonly stage: Stage;
   private readonly world: World | null;
   private monsters: Monster[] = [];
@@ -119,6 +120,11 @@ export class MonsterView {
     for (const m of monsters) this.byId.set(m.id, m);
     const barrier = monsters.find((m) => m.type === NO_ACTOR);
     this.world?.setBarrierVisible(barrier ? barrier.alive : true);
+  }
+
+  /** 이번 판 몬스터를 id로 찾는다(Effects가 이펙트 자리를 정할 때 쓴다). */
+  monster(id: number): Monster | undefined {
+    return this.byId.get(id);
   }
 
   onEvent(e: SimEvent): void {
