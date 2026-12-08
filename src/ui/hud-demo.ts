@@ -1,0 +1,67 @@
+// ?scene=hud: 게임 루프 없이 HUD(와 &touch=1이면 터치 UI)를 평범한 배경 위에 띄우는 확인용 장면.
+// 대표 상태: 차지 중간, 3,400m를 나는 기술, 방위 띠에 이벤트 대상 둘(닿는 거리라 밝음)과 화면 밖 습격 방향,
+// 정리 중인 마법사, 가득 찬 합동 게이지, 빨리 감기, 알림과 큰 골드 연출.
+import { Input } from '../input';
+import { GAME_DATA } from '../sim/data';
+import { Hud, type HudView } from './hud';
+
+declare global {
+  interface Window { __sceneReady?: boolean; }
+}
+
+const DEG = Math.PI / 180;
+
+export function mountHudDemo(uiRoot: HTMLElement, opts: { touch?: boolean } = {}): void {
+  const bg = document.createElement('div');
+  bg.style.cssText = 'position:fixed;inset:0;background:linear-gradient(#7fb4e6 0%,#cfe6f5 52%,#7da35a 52%,#4f7a3a 100%)';
+  uiRoot.parentElement?.insertBefore(bg, uiRoot);
+
+  const { balance, zones, landmarks } = GAME_DATA;
+  const hud = new Hud(uiRoot, { maxDistance: balance.roadLength, wards: [...zones.gatekeepers, zones.barrierAt] });
+  const done = new Set(['yawning_knight', 'party_fund_safe']);
+  const best = 4210;
+  const view: HudView = {
+    phase: 'yard',
+    bearing: 0.5 * DEG,
+    landmarks: landmarks.filter((l) => !done.has(l.id)).map((l) => ({
+      bearing: l.bearingDeg * DEG, kind: l.kind, reachable: l.r <= best,
+    })),
+    raidBearing: 140 * DEG,
+    bestDistance: best,
+    sanctuaryRadius: 1150,
+    skillDistance: 3400,
+    gold: 123_456,
+    run: { kills: 37, gold: 8_420 },
+    unlocked: ['sword', 'archer', 'mage', 'priest'],
+    cleaning: ['mage'],
+    cleanupRemaining: 42.3,
+    charge: 0.55,
+    union: { unlocked: true, gauge: 1 },
+    fastForward: 4,
+  };
+  hud.toast('하품하는 흑기사를 쓰러뜨렸다!', 600);
+
+  const input = opts.touch ? new Input({ target: bg, uiRoot, turnSpeed: 1.6 }) : null;
+  if (input) {
+    // 실제 터치 경로로: 왼쪽 아래에 스틱 손가락을 대고 끌어 두고, 발사 버튼을 누른 채로 둔다
+    const h = window.innerHeight;
+    const touch = (type: string, id: number, x: number, y: number) =>
+      new PointerEvent(type, { pointerType: 'touch', pointerId: id, clientX: x, clientY: y, bubbles: true, cancelable: true, buttons: 1 });
+    bg.dispatchEvent(touch('pointerdown', 1, 150, h - 130));
+    window.dispatchEvent(touch('pointermove', 1, 185, h - 160));
+    input.setTouchButtons({ union: true });
+    input.touchButton('fire')?.dispatchEvent(touch('pointerdown', 2, window.innerWidth - 60, h - 60));
+  }
+
+  let frames = 0;
+  const frame = () => {
+    input?.poll(1 / 60);
+    hud.update(view);
+    if (++frames === 3) {
+      hud.goldBurst(98_765, '하품하는 흑기사 첫 처치!', 600);   // 스크린샷에 잡히게 오래 머문다
+      window.__sceneReady = true;
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}

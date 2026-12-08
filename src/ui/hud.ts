@@ -1,0 +1,322 @@
+// 화면 HUD(DOM). 게임 상태를 직접 읽지 않고, 게임 루프가 매 프레임 update(view)로 넘겨 주는 HudView만 그린다.
+// 상단: 방위 띠(현재 방위 중심 ±60°) + 지금 방향의 거리 바(0~10,000m). 우측 상단: 보유 골드, 판 중 처치·획득 골드.
+// 좌측 상단: 빨리 감기. 하단: 차지 게이지, 직업 슬롯 4칸과 합동 게이지. 가운데: 조준점, 알림(toast), 큰 골드 연출.
+import './hud.css';
+import { CLASS_ORDER, type ClassId } from '../sim/types';
+import { formatDistance, formatNumber, formatSeconds } from './format';
+
+const TAU = 2 * Math.PI;
+const DEG = Math.PI / 180;
+
+/** 방위 띠가 보여 주는 반폭(±60°). */
+export const STRIP_HALF_SPAN = 60 * DEG;
+
+// ---------- 순수 계산 ----------
+
+/** view에서 mark까지 가장 짧게 도는 부호 있는 차이(라디안, (-π, π]). 오른쪽(시계 방향)이 +. */
+export function bearingDelta(mark: number, view: number): number {
+  let d = (mark - view) % TAU;
+  if (d <= -Math.PI) d += TAU;
+  else if (d > Math.PI) d -= TAU;
+  return d;
+}
+
+/** 방위 띠 위의 가로 위치 0(왼쪽 끝)..1(오른쪽 끝), 현재 방위가 0.5. 보이는 범위 밖이면 null. */
+export function stripPosition(mark: number, view: number, halfSpan = STRIP_HALF_SPAN): number | null {
+  const d = bearingDelta(mark, view);
+  if (Math.abs(d) > halfSpan + 1e-9) return null;
+  return 0.5 + d / (2 * halfSpan);
+}
+
+/** 거리 바 위의 위치 0..1. 범위 밖은 끝에 붙이고 NaN·max ≤ 0이면 0. */
+export function barPosition(d: number, max: number): number {
+  if (!(max > 0) || !Number.isFinite(d)) return d === Infinity && max > 0 ? 1 : 0;
+  return Math.min(1, Math.max(0, d / max));
+}
+
+/** 정북 ±1° 안이면 거리 바 끝이 마왕성이다(아니면 '세상의 끝'). */
+export function facesCastle(bearing: number): boolean {
+  return Math.abs(bearingDelta(bearing, 0)) <= 1 * DEG + 1e-9;
+}
+
+// ---------- 뷰 모델 ----------
+
+export interface HudLandmark {
+  bearing: number;              // 라디안, 정북 0, 시계 방향
+  kind: 'miniboss' | 'chest';
+  reachable: boolean;           // 지금 힘으로 닿는 거리면 밝게
+}
+
+export interface HudView {
+  /** yard: 마당(게이지·슬롯·조준점), run: 추적 중(기술 위치·판 중 처치/골드), hidden: HUD 전체 숨김(결과·트리 패널 등) */
+  phase: 'yard' | 'run' | 'hidden';
+  /** 지금 보는 방위(라디안) */
+  bearing: number;
+  /** 남은 이벤트 대상 */
+  landmarks: HudLandmark[];
+  /** 습격이 오는 방위(없으면 null) */
+  raidBearing: number | null;
+  /** 역대 최고 거리(m) */
+  bestDistance: number;
+  /** 성역 반경(m), 0이면 표시 없음 */
+  sanctuaryRadius: number;
+  /** 날아가는 맨 앞 기술의 거리(m), 없으면 null(마당에서는 null을 넘긴다) */
+  skillDistance: number | null;
+  /** 보유 골드 */
+  gold: number;
+  /** 판 중 처치 수·획득 골드(판 밖이면 null) */
+  run: { kills: number; gold: number } | null;
+  /** 해금된 직업(정리 중 포함) */
+  unlocked: ClassId[];
+  /** 집 정리 중인 직업 */
+  cleaning: ClassId[];
+  /** 정리 남은 시간(초) */
+  cleanupRemaining: number;
+  /** 차지 비율 0..1 */
+  charge: number;
+  /** 합동 게이지(해금 전에는 슬롯을 숨긴다) */
+  union: { unlocked: boolean; gauge: number };
+  /** 빨리 감기 배속(1이면 숨김) */
+  fastForward: number;
+}
+
+/** 바뀌지 않는 설정: 거리 바의 길이와 결계 눈금 자리. */
+export interface HudConfig {
+  maxDistance: number;          // balance.roadLength
+  wards: number[];              // zones.gatekeepers + barrierAt
+}
+
+const CLASS_LABEL: Record<ClassId, string> = { sword: '검사', archer: '궁수', mage: '마법사', priest: '성직자' };
+
+const ICON = {
+  house: '<svg viewBox="0 0 24 24"><path d="M12 3 2 12h3v9h5v-6h4v6h5v-9h3z"/></svg>',
+  castle: '<svg viewBox="0 0 24 24"><path d="M2 22V10h3V7h2v3h2V3h6v7h2V7h2v3h3v12h-7v-5a2 2 0 0 0-4 0v5z"/></svg>',
+  miniboss: '<svg viewBox="0 0 24 24"><path d="M3 2l4 6a7 7 0 0 1 10 0l4-6-1 9a8 8 0 0 1-16 0zM9 12a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>',
+  chest: '<svg viewBox="0 0 24 24"><path d="M5 4h14l2 5H3zM3 10h18v10H3zm8 2v4h2v-4z"/></svg>',
+  lock: '<svg viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3h1v11H6V10zm2 0h6V7a3 3 0 0 0-6 0z"/></svg>',
+  broom: '<svg viewBox="0 0 24 24"><path d="M20 2l2 2-7 7 1 1-2 2-1-1-7 9H2v-4l9-7-1-1 2-2 1 1z"/></svg>',
+};
+
+function el(tag: string, cls: string, parent?: HTMLElement, html?: string): HTMLElement {
+  const e = document.createElement(tag);
+  e.className = cls;
+  if (html) e.innerHTML = html;
+  parent?.appendChild(e);
+  return e;
+}
+
+/** 같은 값이면 DOM을 건드리지 않는다(매 프레임 부르므로). */
+function setText(e: HTMLElement, s: string): void { if (e.textContent !== s) e.textContent = s; }
+function setShown(e: HTMLElement, on: boolean): void { e.classList.toggle('hud-off', !on); }
+function setLeft(e: HTMLElement, f: number): void {
+  const v = `${(f * 100).toFixed(2)}%`;
+  if (e.style.left !== v) e.style.left = v;
+}
+
+const TICK_STEP = 15;     // 방위 띠 눈금 간격(도)
+
+export class Hud {
+  private readonly root: HTMLElement;
+  private readonly top: HTMLElement;
+  private readonly compass: HTMLElement;
+  private readonly ticks: { el: HTMLElement; bearing: number }[] = [];
+  private readonly castleMark: HTMLElement;
+  private readonly landmarkMarks: HTMLElement[] = [];
+  private readonly raidMark: HTMLElement;
+  private readonly sanctuary: HTMLElement;
+  private readonly best: HTMLElement;
+  private readonly skill: HTMLElement;
+  private readonly barEnd: HTMLElement;
+  private readonly barText: HTMLElement;
+  private readonly goldText: HTMLElement;
+  private readonly runBox: HTMLElement;
+  private readonly killsText: HTMLElement;
+  private readonly runGoldText: HTMLElement;
+  private readonly fast: HTMLElement;
+  private readonly crosshair: HTMLElement;
+  private readonly bottom: HTMLElement;
+  private readonly chargeFill: HTMLElement;
+  private readonly slots: Record<ClassId, { box: HTMLElement; sub: HTMLElement }>;
+  private readonly unionSlot: HTMLElement;
+  private readonly unionFill: HTMLElement;
+  private readonly toastEl: HTMLElement;
+  private readonly burstLayer: HTMLElement;
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastFacesCastle: boolean | null = null;
+
+  constructor(parent: HTMLElement, private readonly cfg: HudConfig) {
+    this.root = el('div', 'hud', parent);
+
+    // 상단: 방위 띠 + 거리 바
+    this.top = el('div', 'hud-top', this.root);
+    this.compass = el('div', 'hud-compass', this.top);
+    const letters: Record<number, string> = { 0: '북', 90: '동', 180: '남', 270: '서' };
+    for (let deg = 0; deg < 360; deg += TICK_STEP) {
+      const t = el('div', letters[deg] ? 'hud-tick hud-tick-major' : deg % 45 === 0 ? 'hud-tick hud-tick-mid' : 'hud-tick', this.compass);
+      if (letters[deg]) el('span', 'hud-letter', t).textContent = letters[deg];
+      this.ticks.push({ el: t, bearing: deg * DEG });
+    }
+    this.castleMark = el('div', 'hud-mark hud-mark-castle', this.compass, ICON.castle);
+    this.raidMark = el('div', 'hud-mark hud-mark-raid', this.compass, '<span>!</span>');
+    el('div', 'hud-compass-centre', this.compass);
+
+    const bar = el('div', 'hud-bar', this.top);
+    el('div', 'hud-bar-home', bar, ICON.house);
+    const track = el('div', 'hud-track', bar);
+    this.sanctuary = el('div', 'hud-sanctuary', track);
+    for (const w of cfg.wards) setLeft(el('div', 'hud-ward', track), barPosition(w, cfg.maxDistance));
+    this.best = el('div', 'hud-best', track);
+    el('span', 'hud-best-label', this.best).textContent = '최고';
+    this.skill = el('div', 'hud-skill', track);
+    this.barEnd = el('div', 'hud-bar-end', bar);
+    this.barText = el('div', 'hud-bar-text', this.top);
+    el('div', 'hud-portrait-hint', this.top).textContent = '가로 화면을 권장합니다';
+
+    // 우측 상단: 골드
+    const right = el('div', 'hud-right', this.root);
+    const goldLine = el('div', 'hud-gold', right);
+    el('span', 'hud-coin', goldLine);
+    this.goldText = el('span', 'hud-gold-text', goldLine);
+    this.runBox = el('div', 'hud-run', right);
+    this.killsText = el('span', '', this.runBox);
+    this.runGoldText = el('span', 'hud-run-gold', this.runBox);
+
+    this.fast = el('div', 'hud-fast', this.root);
+    this.crosshair = el('div', 'hud-crosshair', this.root);
+
+    // 하단: 차지 게이지 + 직업 슬롯 + 합동 게이지
+    this.bottom = el('div', 'hud-bottom', this.root);
+    const charge = el('div', 'hud-charge', this.bottom);
+    el('span', 'hud-charge-label', charge).textContent = '차지';
+    this.chargeFill = el('div', 'hud-charge-fill', el('div', 'hud-charge-track', charge));
+    const row = el('div', 'hud-slots', this.bottom);
+    const slots = {} as Record<ClassId, { box: HTMLElement; sub: HTMLElement }>;
+    for (const c of CLASS_ORDER) {
+      const box = el('div', `hud-slot hud-slot-${c}`, row);
+      el('span', 'hud-slot-icon', box);
+      el('span', 'hud-slot-name', box).textContent = CLASS_LABEL[c];
+      slots[c] = { box, sub: el('span', 'hud-slot-sub', box) };
+    }
+    this.slots = slots;
+    this.unionSlot = el('div', 'hud-union', row);
+    this.unionFill = el('div', 'hud-union-fill', this.unionSlot);
+    el('span', 'hud-union-label', this.unionSlot).textContent = '합동';
+    el('span', 'hud-union-key', this.unionSlot).textContent = 'R';
+
+    this.toastEl = el('div', 'hud-toast', this.root);
+    this.burstLayer = el('div', 'hud-burst-layer', this.root);
+  }
+
+  update(v: HudView): void {
+    setShown(this.root, v.phase !== 'hidden');
+    if (v.phase === 'hidden') return;
+    const yard = v.phase === 'yard';
+
+    // 방위 띠
+    for (const t of this.ticks) {
+      const p = stripPosition(t.bearing, v.bearing);
+      setShown(t.el, p !== null);
+      if (p !== null) setLeft(t.el, p);
+    }
+    this.placeMark(this.castleMark, 0, v.bearing);
+    while (this.landmarkMarks.length < v.landmarks.length) {
+      this.landmarkMarks.push(el('div', 'hud-mark hud-mark-landmark', this.compass));
+    }
+    this.landmarkMarks.forEach((m, i) => {
+      const l = v.landmarks[i];
+      if (!l) { setShown(m, false); return; }
+      if (m.dataset.kind !== l.kind) { m.dataset.kind = l.kind; m.innerHTML = ICON[l.kind]; }
+      m.classList.toggle('reachable', l.reachable);
+      this.placeMark(m, l.bearing, v.bearing);
+    });
+    setShown(this.raidMark, v.raidBearing !== null);
+    if (v.raidBearing !== null) {
+      // 보이는 범위 밖이면 그쪽 끝 안쪽에 화살표와 함께 붙여 방향을 알린다
+      const d = bearingDelta(v.raidBearing, v.bearing);
+      const p = stripPosition(v.raidBearing, v.bearing);
+      setLeft(this.raidMark, p ?? (d < 0 ? 0.06 : 0.94));
+      this.raidMark.classList.toggle('edge-left', p === null && d < 0);
+      this.raidMark.classList.toggle('edge-right', p === null && d >= 0);
+    }
+
+    // 거리 바
+    const max = this.cfg.maxDistance;
+    this.sanctuary.style.width = `${(barPosition(v.sanctuaryRadius, max) * 100).toFixed(2)}%`;
+    setShown(this.best, v.bestDistance > 0);
+    setLeft(this.best, barPosition(v.bestDistance, max));
+    const flying = v.skillDistance !== null;
+    setShown(this.skill, flying);
+    if (flying) setLeft(this.skill, barPosition(v.skillDistance ?? 0, max));
+    const castle = facesCastle(v.bearing);
+    if (castle !== this.lastFacesCastle) {
+      this.lastFacesCastle = castle;
+      this.barEnd.innerHTML = castle ? ICON.castle : '<span>세상의 끝</span>';
+      this.barEnd.classList.toggle('castle', castle);
+    }
+    setText(this.barText, flying
+      ? `${formatDistance(v.skillDistance ?? 0)} / ${formatDistance(max)}`
+      : `최고 ${formatDistance(v.bestDistance)} / ${formatDistance(max)}`);
+
+    // 골드·판 중 기록·빨리 감기
+    setText(this.goldText, formatNumber(v.gold));
+    setShown(this.runBox, v.run !== null);
+    if (v.run) {
+      setText(this.killsText, `처치 ${formatNumber(v.run.kills)}`);
+      setText(this.runGoldText, `골드 +${formatNumber(v.run.gold)}`);
+    }
+    const ff = v.fastForward > 1.01;
+    setShown(this.fast, ff);
+    if (ff) setText(this.fast, `빨리 감기 ×${Math.round(v.fastForward * 10) / 10}`);
+
+    // 마당 전용: 조준점·차지·슬롯
+    setShown(this.crosshair, yard);
+    setShown(this.bottom, yard);
+    if (!yard) return;
+    const c = Math.min(1, Math.max(0, Number.isFinite(v.charge) ? v.charge : 0));
+    this.chargeFill.style.width = `${(c * 100).toFixed(1)}%`;
+    this.chargeFill.classList.toggle('full', c >= 1);
+    for (const cls of CLASS_ORDER) {
+      const s = this.slots[cls];
+      const state = !v.unlocked.includes(cls) ? 'locked' : v.cleaning.includes(cls) ? 'cleaning' : 'active';
+      if (s.box.dataset.state !== state) {
+        s.box.dataset.state = state;
+        (s.box.firstChild as HTMLElement).innerHTML = state === 'locked' ? ICON.lock : state === 'cleaning' ? ICON.broom : '';
+      }
+      setText(s.sub, state === 'cleaning' ? formatSeconds(v.cleanupRemaining) : state === 'locked' ? '잠김' : '');
+    }
+    setShown(this.unionSlot, v.union.unlocked);
+    if (v.union.unlocked) {
+      const g = Math.min(1, Math.max(0, Number.isFinite(v.union.gauge) ? v.union.gauge : 0));
+      this.unionFill.style.setProperty('--fill', `${(g * 360).toFixed(1)}deg`);
+      this.unionSlot.classList.toggle('full', g >= 1);
+    }
+  }
+
+  /** 화면 가운데 위쪽에 잠깐 뜨는 알림. 새 알림이 오면 바꿔 단다. */
+  toast(text: string, seconds = 2.6): void {
+    this.toastEl.textContent = text;
+    this.toastEl.classList.add('on');
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => this.toastEl.classList.remove('on'), seconds * 1000);
+  }
+
+  /** 이벤트 대상을 처음 잡았을 때의 큰 골드 연출. 튀어나와 머물다가 마지막 0.6초 동안 떠오르며 사라진다. */
+  goldBurst(gold: number, label: string, seconds = 2.6): void {
+    const b = el('div', 'hud-burst', this.burstLayer);
+    el('div', 'hud-burst-gold', b).textContent = `+${formatNumber(gold)}`;
+    el('div', 'hud-burst-label', b).textContent = label;
+    setTimeout(() => b.classList.add('out'), Math.max(0, seconds - 0.6) * 1000);
+    setTimeout(() => b.remove(), seconds * 1000);
+  }
+
+  dispose(): void {
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.root.remove();
+  }
+
+  private placeMark(m: HTMLElement, bearing: number, view: number): void {
+    const p = stripPosition(bearing, view);
+    setShown(m, p !== null);
+    if (p !== null) setLeft(m, p);
+  }
+}

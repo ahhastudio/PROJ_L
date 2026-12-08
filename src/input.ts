@@ -1,0 +1,533 @@
+// 입력 모음: 키보드·마우스·터치를 한 상태로 모은다. 게임 루프는 매 프레임 poll(dt)만 읽는다.
+//
+// 키보드·마우스: W/A/S/D 이동(카메라 기준), 마우스 좌우·좌우 방향키·Q/E 회전, 왼쪽 버튼·스페이스 누르기 = 차지,
+//   떼기 = 발사, R·오른쪽 버튼 = 합동기, Tab = 스킬트리. 캔버스를 누르면 포인터 잠금을 요청하고(Esc로 해제),
+//   잠금이 없을 때는 화면 좌우 가장자리에 둔 마우스 쪽으로 돈다.
+// 터치: 화면 왼쪽 절반 = 그 자리에 생기는 가상 스틱(이동), 오른쪽 절반 드래그 = 회전, 오른쪽 아래 발사 버튼
+//   누르기 = 차지 / 떼기 = 발사(차지 중에도 다른 손가락으로 회전), 합동기·스킬 버튼. 포인터 잠금은 쓰지 않는다.
+//   터치 UI는 첫 터치 입력에 나타나고 키보드·마우스 입력이 오면 숨는다.
+//
+// 차지가 갇히지 않게(Review Focus 2): 떼기는 창 어디서든(창 밖 포함) 발사다. 창 blur·탭 숨김·포인터 잠금 상실·
+// 터치 취소는 발사 없이 차지를 취소한다(fireCancelled). 마우스 버튼이 떨어진 채 움직임이 오면 놓친 떼기로 보고 발사한다.
+import './ui/touch.css';
+
+export interface InputState {
+  /** 카메라 기준 오른쪽 +, -1..1 (이동 벡터 길이는 1 이하) */
+  moveX: number;
+  /** 카메라 기준 앞 +, -1..1 */
+  moveY: number;
+  /** 이번 프레임에 돌 양(라디안, 오른쪽 = 방위 증가 = +). 감도·dt가 이미 곱해져 있다. */
+  turn: number;
+  /** 발사 입력을 누르고 있다 */
+  charging: boolean;
+  /** 이번 프레임에 누르기 시작했다(한 번) */
+  firePressed: boolean;
+  /** 이번 프레임에 떼었다 = 발사(한 번). 같은 프레임에 firePressed도 참일 수 있다(아주 짧은 클릭). */
+  fireReleased: boolean;
+  /** 이번 프레임에 차지가 발사 없이 취소됐다(창 blur·탭 숨김·포인터 잠금 상실·터치 취소) */
+  fireCancelled: boolean;
+  /** 합동기(한 번) */
+  union: boolean;
+  /** 스킬트리 열기(한 번) */
+  openTree: boolean;
+  /** 마지막 입력이 터치였다(터치 UI가 보이는 중) */
+  usingTouch: boolean;
+}
+
+/** 시험용으로 바꿔 끼울 수 있는 window·document. 기본값은 브라우저의 것. */
+export interface InputEnv {
+  window: Pick<Window, 'addEventListener' | 'removeEventListener' | 'innerWidth' | 'innerHeight'>;
+  document: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState' | 'pointerLockElement'
+    | 'exitPointerLock' | 'createElement'>;
+}
+
+export interface InputOptions {
+  /** 게임 캔버스: 마우스 누르기와 포인터 잠금, 빈 곳 터치를 받는다 */
+  target: HTMLElement;
+  /** 터치 UI(스틱·버튼)를 붙일 곳 */
+  uiRoot: HTMLElement;
+  /** 방향키·Q/E·가장자리 회전 속도(라디안/초) — balance camera.turnSpeed */
+  turnSpeed: number;
+  /** 회전 감도 배율(확대 중이면 1보다 작게). 매 프레임 부른다. 기본 1 */
+  sensitivity?: () => number;
+  /** 포인터 잠금 중 마우스 1px당 회전(라디안). 기본 0.0025 */
+  mouseRadPerPx?: number;
+  /** 터치 드래그 1px당 회전(라디안). 기본 0.006 */
+  touchRadPerPx?: number;
+  /** 잠금 해제 중 가장자리 회전 띠의 폭(창 너비 비율). 기본 0.06 */
+  edgeFraction?: number;
+  /** 가상 스틱 반지름(px). 기본 56 */
+  stickRadius?: number;
+  /** 가상 스틱 데드존(반지름 비율). 기본 0.18 */
+  deadZone?: number;
+  env?: InputEnv;
+}
+
+export type TouchButtonId = 'fire' | 'union' | 'tree';
+export type TouchRole = 'stick' | 'turn' | TouchButtonId;
+
+// ---------- 순수 계산 ----------
+
+/** 길이가 1을 넘으면 1로 줄인다. */
+export function clampLength(x: number, y: number): { x: number; y: number } {
+  const len = Math.hypot(x, y);
+  return len > 1 ? { x: x / len, y: y / len } : { x, y };
+}
+
+/**
+ * 가상 스틱: 원점에서 손가락까지 (dx, dy)px(화면 좌표, 아래가 +) → 이동 벡터(x 오른쪽, y 앞).
+ * 데드존 안은 0, 데드존 밖은 0부터 다시 커져 반지름에서 1, 그 밖은 1로 자른다.
+ */
+export function stickVector(dx: number, dy: number, radius: number, deadZone: number): { x: number; y: number } {
+  const dist = Math.hypot(dx, dy);
+  if (radius <= 0 || dist === 0) return { x: 0, y: 0 };
+  const ratio = dist / radius;
+  if (ratio <= deadZone) return { x: 0, y: 0 };
+  const m = Math.min(1, (ratio - deadZone) / (1 - deadZone));
+  return { x: (dx / dist) * m, y: (-dy / dist) * m };
+}
+
+/** 잠금 해제 중 가장자리 회전: 마우스 x가 왼쪽 띠면 -1..0, 오른쪽 띠면 0..1, 가운데는 0. */
+export function edgeTurnFactor(x: number, width: number, edgeFraction: number): number {
+  const band = width * edgeFraction;
+  if (band <= 0) return 0;
+  if (x < band) return -Math.min(1, (band - x) / band);
+  if (x > width - band) return Math.min(1, (x - (width - band)) / band);
+  return 0;
+}
+
+const MOVE_KEYS: Record<string, [number, number]> = {
+  KeyW: [0, 1], KeyS: [0, -1], KeyA: [-1, 0], KeyD: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1],
+};
+const TURN_KEYS: Record<string, number> = { ArrowLeft: -1, KeyQ: -1, ArrowRight: 1, KeyE: 1 };
+
+/** 눌린 키(KeyboardEvent.code) → 이동(길이 1 이하)과 회전 방향(-1..1). */
+export function keyAxes(held: ReadonlySet<string>): { moveX: number; moveY: number; turn: number } {
+  let x = 0, y = 0, turn = 0;
+  for (const code of held) {
+    const m = MOVE_KEYS[code];
+    if (m) { x += m[0]; y += m[1]; }
+    turn += TURN_KEYS[code] ?? 0;
+  }
+  x = Math.max(-1, Math.min(1, x));
+  y = Math.max(-1, Math.min(1, y));
+  const v = clampLength(x, y);
+  return { moveX: v.x, moveY: v.y, turn: Math.max(-1, Math.min(1, turn)) };
+}
+
+/**
+ * 발사 입력(마우스·스페이스·터치 버튼)의 누르기·떼기·취소. 여러 입력이 같이 눌릴 수 있고, 마지막 입력을 뗄 때 한 번 발사한다.
+ * 가장자리(firePressed·fireReleased·fireCancelled)는 take()가 읽고 비운다.
+ */
+export class ChargeLatch {
+  private readonly held = new Set<string>();
+  private pressed = false;
+  private released = false;
+  private cancelled = false;
+
+  get charging(): boolean { return this.held.size > 0; }
+
+  holds(source: string): boolean { return this.held.has(source); }
+
+  press(source: string): void {
+    if (this.held.has(source)) return;
+    if (this.held.size === 0) this.pressed = true;
+    this.held.add(source);
+  }
+
+  release(source: string): void {
+    if (!this.held.delete(source)) return;
+    if (this.held.size === 0) this.released = true;
+  }
+
+  /** 발사 없이 모든 누름을 푼다. 누르고 있지 않았으면 아무 일 없다. */
+  cancel(): void {
+    if (this.held.size === 0) return;
+    this.held.clear();
+    this.cancelled = true;
+  }
+
+  take(): { firePressed: boolean; fireReleased: boolean; fireCancelled: boolean } {
+    const r = { firePressed: this.pressed, fireReleased: this.released, fireCancelled: this.cancelled };
+    this.pressed = this.released = this.cancelled = false;
+    return r;
+  }
+}
+
+interface Finger { role: TouchRole; ox: number; oy: number; x: number; y: number; }
+
+/**
+ * 손가락(pointerId) 배정. 버튼 위에서 시작하면 그 버튼, 아니면 왼쪽 절반 = 스틱, 오른쪽 절반 = 회전.
+ * 스틱과 회전은 손가락 하나씩만 맡고, 이미 맡은 쪽에 새 손가락이 오면 무시한다(null).
+ */
+export class TouchTracker {
+  private readonly fingers = new Map<number, Finger>();
+  private turnPx = 0;
+
+  start(id: number, x: number, y: number, viewportWidth: number, button: TouchButtonId | null): TouchRole | null {
+    if (this.fingers.has(id)) return null;
+    let role: TouchRole;
+    if (button) role = button;
+    else {
+      role = x < viewportWidth / 2 ? 'stick' : 'turn';
+      for (const f of this.fingers.values()) if (f.role === role) return null;
+    }
+    this.fingers.set(id, { role, ox: x, oy: y, x, y });
+    return role;
+  }
+
+  move(id: number, x: number, y: number): void {
+    const f = this.fingers.get(id);
+    if (!f) return;
+    if (f.role === 'turn') this.turnPx += x - f.x;
+    f.x = x;
+    f.y = y;
+  }
+
+  /** 손가락을 놓고 그 역할을 돌려준다(배정되지 않은 손가락이면 null). */
+  end(id: number): TouchRole | null {
+    const f = this.fingers.get(id);
+    if (!f) return null;
+    this.fingers.delete(id);
+    return f.role;
+  }
+
+  clear(): TouchRole[] {
+    const roles = [...this.fingers.values()].map((f) => f.role);
+    this.fingers.clear();
+    this.turnPx = 0;
+    return roles;
+  }
+
+  roleOf(id: number): TouchRole | null {
+    return this.fingers.get(id)?.role ?? null;
+  }
+
+  /** 스틱 손가락의 원점과 현재 위치(없으면 null). */
+  stick(): { ox: number; oy: number; x: number; y: number } | null {
+    for (const f of this.fingers.values()) if (f.role === 'stick') return { ox: f.ox, oy: f.oy, x: f.x, y: f.y };
+    return null;
+  }
+
+  /** 지난번 이후 회전 손가락의 가로 이동(px)을 돌려주고 비운다. */
+  takeTurnPixels(): number {
+    const v = this.turnPx;
+    this.turnPx = 0;
+    return v;
+  }
+}
+
+// ---------- 브라우저 배선 ----------
+
+/** 터치 UI: 가상 스틱(손가락 자리에 뜬다)과 발사·합동기·스킬 버튼. */
+class TouchUi {
+  readonly layer: HTMLElement;
+  readonly buttons: Record<TouchButtonId, HTMLElement>;
+  private readonly stickBase: HTMLElement;
+  private readonly stickKnob: HTMLElement;
+
+  constructor(doc: InputEnv['document'], parent: HTMLElement, private readonly radius: number) {
+    const el = (cls: string, text = ''): HTMLElement => {
+      const e = doc.createElement('div');
+      e.className = cls;
+      e.textContent = text;
+      return e;
+    };
+    this.layer = el('touch-ui');
+    this.stickBase = el('touch-stick');
+    this.stickKnob = el('touch-knob');
+    this.stickBase.appendChild(this.stickKnob);
+    this.buttons = {
+      fire: el('touch-btn touch-fire', '발사'),
+      union: el('touch-btn touch-union', '합동기'),
+      tree: el('touch-btn touch-tree', '스킬'),
+    };
+    for (const b of Object.values(this.buttons)) {
+      b.setAttribute('role', 'button');
+      this.layer.appendChild(b);
+    }
+    this.layer.appendChild(this.stickBase);
+    parent.appendChild(this.layer);
+  }
+
+  show(on: boolean): void { this.layer.classList.toggle('on', on); }
+
+  setButtons(vis: Record<TouchButtonId, boolean>): void {
+    for (const id of Object.keys(vis) as TouchButtonId[]) this.buttons[id].classList.toggle('hidden', !vis[id]);
+  }
+
+  setCharging(on: boolean): void { this.buttons.fire.classList.toggle('charging', on); }
+
+  setStick(s: { ox: number; oy: number; x: number; y: number } | null): void {
+    this.stickBase.classList.toggle('on', s !== null);
+    if (!s) return;
+    let dx = s.x - s.ox, dy = s.y - s.oy;
+    const d = Math.hypot(dx, dy);
+    if (d > this.radius) { dx *= this.radius / d; dy *= this.radius / d; }
+    this.stickBase.style.left = `${s.ox}px`;
+    this.stickBase.style.top = `${s.oy}px`;
+    this.stickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+  }
+
+  dispose(): void { this.layer.remove(); }
+}
+
+type AnyEvent = Event & Partial<PointerEvent> & Partial<KeyboardEvent>;
+
+const PREVENT_KEYS = new Set(['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+
+export class Input {
+  private readonly latch = new ChargeLatch();
+  private readonly touches = new TouchTracker();
+  private readonly keys = new Set<string>();
+  private readonly win: InputEnv['window'];
+  private readonly doc: InputEnv['document'];
+  private readonly target: HTMLElement;
+  private readonly uiRoot: HTMLElement;
+  private readonly turnSpeed: number;
+  private readonly sensitivity: () => number;
+  private readonly mouseRadPerPx: number;
+  private readonly touchRadPerPx: number;
+  private readonly edgeFraction: number;
+  private readonly stickRadius: number;
+  private readonly deadZone: number;
+  private readonly unbind: (() => void)[] = [];
+  private touchUi: TouchUi | null = null;
+  private buttonVis: Record<TouchButtonId, boolean> = { fire: true, union: false, tree: true };
+  private usingTouch = false;
+  private locked = false;
+  private mouseButtons = 0;
+  private mouseTurnPx = 0;
+  /** 잠금 해제 중 창 안의 마우스 x(창 밖이거나 모르면 null) */
+  private mouseX: number | null = null;
+  private union = false;
+  private openTree = false;
+
+  constructor(o: InputOptions) {
+    this.win = o.env?.window ?? window;
+    this.doc = o.env?.document ?? document;
+    this.target = o.target;
+    this.uiRoot = o.uiRoot;
+    this.turnSpeed = o.turnSpeed;
+    this.sensitivity = o.sensitivity ?? (() => 1);
+    this.mouseRadPerPx = o.mouseRadPerPx ?? 0.0025;
+    this.touchRadPerPx = o.touchRadPerPx ?? 0.006;
+    this.edgeFraction = o.edgeFraction ?? 0.06;
+    this.stickRadius = o.stickRadius ?? 56;
+    this.deadZone = o.deadZone ?? 0.18;
+
+    const w = this.win, d = this.doc, t = this.target;
+    this.on(w, 'keydown', (e) => this.onKeyDown(e));
+    this.on(w, 'keyup', (e) => this.onKeyUp(e));
+    this.on(t, 'pointerdown', (e) => this.onTargetDown(e));
+    this.on(w, 'pointerdown', (e) => this.onWindowDown(e));
+    this.on(w, 'pointermove', (e) => this.onMove(e));
+    this.on(w, 'pointerup', (e) => this.onUp(e));
+    this.on(w, 'pointercancel', (e) => this.onCancel(e));
+    this.on(w, 'pointerout', (e) => { if (e.pointerType === 'mouse' && !e.relatedTarget) this.mouseX = null; });
+    this.on(w, 'blur', () => this.loseFocus());
+    this.on(d, 'visibilitychange', () => { if (this.doc.visibilityState === 'hidden') this.loseFocus(); });
+    this.on(d, 'pointerlockchange', () => this.onLockChange());
+    this.on(t, 'contextmenu', (e) => e.preventDefault());
+    this.on(d, 'gesturestart', (e) => e.preventDefault());      // iOS 핀치 확대 막기
+  }
+
+  /** 이번 프레임의 입력. 한 번짜리 값(firePressed·fireReleased·fireCancelled·union·openTree)과 회전 누적은 읽으면 비워진다. */
+  poll(dt: number): InputState {
+    const k = keyAxes(this.keys);
+    let mx = k.moveX, my = k.moveY;
+    const st = this.touches.stick();
+    if (st) {
+      const v = stickVector(st.x - st.ox, st.y - st.oy, this.stickRadius, this.deadZone);
+      mx += v.x;
+      my += v.y;
+    }
+    const move = clampLength(mx, my);
+
+    const s = this.sensitivity();
+    let dir = k.turn;
+    if (!this.locked && !this.usingTouch && this.mouseX !== null) {
+      dir += edgeTurnFactor(this.mouseX, this.win.innerWidth, this.edgeFraction);
+    }
+    const turn = (this.mouseTurnPx * this.mouseRadPerPx + this.touches.takeTurnPixels() * this.touchRadPerPx) * s
+      + Math.max(-1, Math.min(1, dir)) * this.turnSpeed * dt * s;
+    this.mouseTurnPx = 0;
+
+    const edges = this.latch.take();
+    const state: InputState = {
+      moveX: move.x, moveY: move.y, turn,
+      charging: this.latch.charging, ...edges,
+      union: this.union, openTree: this.openTree, usingTouch: this.usingTouch,
+    };
+    this.union = this.openTree = false;
+    this.touchUi?.setCharging(this.latch.charging);
+    return state;
+  }
+
+  /** 터치 버튼 보이기(합동기는 해금됐을 때, 추적 중에는 발사·스킬 숨김 등). 터치 UI가 아직 없으면 생길 때 적용된다. */
+  setTouchButtons(vis: Partial<Record<TouchButtonId, boolean>>): void {
+    this.buttonVis = { ...this.buttonVis, ...vis };
+    this.touchUi?.setButtons(this.buttonVis);
+  }
+
+  /** 터치 버튼 요소(터치 UI가 아직 없으면 null). */
+  touchButton(id: TouchButtonId): HTMLElement | null {
+    return this.touchUi?.buttons[id] ?? null;
+  }
+
+  get pointerLocked(): boolean { return this.locked; }
+
+  /** 모든 리스너를 떼고 터치 UI를 지우며, 잡고 있던 포인터 잠금을 푼다. */
+  dispose(): void {
+    for (const off of this.unbind.splice(0)) off();
+    this.touchUi?.dispose();
+    this.touchUi = null;
+    if (this.locked && this.doc.pointerLockElement === this.target) this.doc.exitPointerLock();
+    this.locked = false;
+    this.latch.cancel();
+    this.latch.take();
+    this.keys.clear();
+    this.touches.clear();
+  }
+
+  // ---- 내부 ----
+
+  private on(t: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>, type: string, fn: (e: AnyEvent) => void): void {
+    const h = fn as EventListener;
+    const opts: AddEventListenerOptions = { passive: false };
+    t.addEventListener(type, h, opts);
+    this.unbind.push(() => t.removeEventListener(type, h, opts));
+  }
+
+  private setTouchMode(on: boolean): void {
+    if (on && !this.touchUi) this.createTouchUi();
+    if (this.usingTouch === on) return;
+    this.usingTouch = on;
+    this.touchUi?.show(on);
+    if (on) this.mouseX = null;
+  }
+
+  private createTouchUi(): void {
+    const ui = new TouchUi(this.doc, this.uiRoot, this.stickRadius);
+    ui.setButtons(this.buttonVis);
+    (Object.keys(ui.buttons) as TouchButtonId[]).forEach((id) => {
+      this.on(ui.buttons[id], 'pointerdown', (e) => this.onTouchStart(e, id));
+    });
+    this.touchUi = ui;
+  }
+
+  private onKeyDown(e: AnyEvent): void {
+    const code = e.code ?? '';
+    if (PREVENT_KEYS.has(code)) e.preventDefault();
+    this.setTouchMode(false);
+    if (code === 'Space') { if (!e.repeat) this.latch.press('key'); return; }
+    if (code === 'KeyR') { if (!e.repeat) this.union = true; return; }
+    if (code === 'Tab') { if (!e.repeat) this.openTree = true; return; }
+    if (code in MOVE_KEYS || code in TURN_KEYS) this.keys.add(code);
+  }
+
+  private onKeyUp(e: AnyEvent): void {
+    const code = e.code ?? '';
+    if (code === 'Space') this.latch.release('key');
+    this.keys.delete(code);
+  }
+
+  /** 캔버스 위 누르기: 마우스는 차지(왼쪽)·합동기(오른쪽), 터치는 스틱·회전. */
+  private onTargetDown(e: AnyEvent): void {
+    if (e.pointerType === 'touch') { this.onTouchStart(e, null); return; }
+    this.setTouchMode(false);
+    this.applyMouseButtons(e.buttons ?? 0, true);
+    if (e.button === 0 && !this.locked) this.requestLock();
+  }
+
+  /** 캔버스 밖(HUD 패널 등)에서 누른 마우스는 차지하지 않지만 버튼 상태는 맞춰 둔다. */
+  private onWindowDown(e: AnyEvent): void {
+    if (e.pointerType === 'touch' || e.target === this.target) return;
+    this.mouseButtons = e.buttons ?? 0;
+  }
+
+  private onMove(e: AnyEvent): void {
+    if (e.pointerType === 'touch') {
+      const id = e.pointerId ?? 0;
+      this.touches.move(id, e.clientX ?? 0, e.clientY ?? 0);
+      if (this.touches.roleOf(id) === 'stick') this.touchUi?.setStick(this.touches.stick());
+      return;
+    }
+    const mx = e.movementX ?? 0;
+    if (mx !== 0 || (e.movementY ?? 0) !== 0) this.setTouchMode(false);
+    if (this.locked) this.mouseTurnPx += mx;
+    else if (!this.usingTouch) this.mouseX = e.clientX ?? null;
+    // 잠금 중에는 이벤트가 캔버스로 오므로 캔버스에서 시작한 누름으로 본다
+    this.applyMouseButtons(e.buttons ?? 0, this.locked || e.target === this.target);
+  }
+
+  private onUp(e: AnyEvent): void {
+    if (e.pointerType === 'touch') { this.onTouchEnd(e.pointerId ?? 0, false); return; }
+    this.applyMouseButtons(e.buttons ?? 0, false);
+  }
+
+  private onCancel(e: AnyEvent): void {
+    if (e.pointerType === 'touch') { this.onTouchEnd(e.pointerId ?? 0, true); return; }
+    this.latch.cancel();
+    this.mouseButtons = 0;
+  }
+
+  /**
+   * 마우스 버튼 비트 변화: 왼쪽(1)이 새로 눌리면 차지(캔버스에서일 때만), 떨어지면 발사; 오른쪽(2)이 새로 눌리면 합동기.
+   * pointerup을 놓쳐도(창 밖에서 뗌) 다음 움직임의 buttons로 떼기를 알아챈다.
+   */
+  private applyMouseButtons(buttons: number, onTarget: boolean): void {
+    // 캔버스에서 시작한 왼쪽 누름 중의 오른쪽 버튼(화음)은 커서가 어디 있든 게임 입력이다
+    const fromGame = onTarget || this.latch.holds('mouse');
+    const gained = buttons & ~this.mouseButtons;
+    const lost = this.mouseButtons & ~buttons;
+    this.mouseButtons = buttons;
+    if (gained & 1 && onTarget) this.latch.press('mouse');
+    if (lost & 1) this.latch.release('mouse');
+    if (gained & 2 && fromGame) this.union = true;
+  }
+
+  private onTouchStart(e: AnyEvent, button: TouchButtonId | null): void {
+    e.preventDefault();
+    this.setTouchMode(true);
+    const id = e.pointerId ?? 0;
+    const role = this.touches.start(id, e.clientX ?? 0, e.clientY ?? 0, this.win.innerWidth, button);
+    if (role === 'fire') this.latch.press(`touch:${id}`);
+    else if (role === 'union') this.union = true;
+    else if (role === 'tree') this.openTree = true;
+    else if (role === 'stick') this.touchUi?.setStick(this.touches.stick());
+  }
+
+  /** 손가락 떼기: 발사 손가락은 어디서 떼든 발사, 취소(pointercancel)면 차지 취소. */
+  private onTouchEnd(id: number, cancelled: boolean): void {
+    const role = this.touches.end(id);
+    if (role === 'fire') {
+      if (cancelled) this.latch.cancel();
+      else this.latch.release(`touch:${id}`);
+    } else if (role === 'stick') this.touchUi?.setStick(null);
+  }
+
+  private loseFocus(): void {
+    this.latch.cancel();
+    this.keys.clear();
+    this.touches.clear();
+    this.touchUi?.setStick(null);
+    this.mouseButtons = 0;
+    this.mouseX = null;
+  }
+
+  private onLockChange(): void {
+    const now = this.doc.pointerLockElement === this.target;
+    if (this.locked && !now) this.latch.cancel();
+    this.locked = now;
+    this.mouseX = null;
+  }
+
+  private requestLock(): void {
+    if (this.usingTouch) return;
+    try {
+      const p: unknown = this.target.requestPointerLock();
+      if (p instanceof Promise) p.catch(() => undefined);    // 거절돼도 가장자리 회전으로 조작할 수 있다
+    } catch { /* 잠금을 지원하지 않는 환경 */ }
+  }
+}
