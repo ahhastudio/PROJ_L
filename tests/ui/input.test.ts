@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ChargeLatch, Input, TouchTracker, clampLength, edgeTurnFactor, keyAxes, stickVector,
+  ChargeLatch, Input, MAX_PIXEL_TURN, TouchTracker, clampLength, edgeTurnFactor, keyAxes, stickVector,
   type InputEnv,
 } from '../../src/input';
 
@@ -447,6 +447,169 @@ describe('Input: 터치', () => {
     (input.touchButton('tree') as unknown as FakeEl).dispatchEvent(touch('pointerdown', 2, 900, 300));
     expect(input.poll(0.016)).toMatchObject({ union: true, openTree: true });
     expect(input.poll(0.016)).toMatchObject({ union: false, openTree: false });
+  });
+});
+
+const pen = (type: string, id: number, x: number, y: number, buttons = 1) =>
+  ev(type, { pointerType: 'pen', pointerId: id, button: 0, buttons, clientX: x, clientY: y, movementX: 0 });
+
+/** 터치 UI를 만들어 두고(첫 터치) 버튼 요소를 돌려준다. */
+function withTouchUi() {
+  const t = setup();
+  t.canvas.dispatchEvent(touch('pointerdown', 9, 100, 300));
+  t.win.dispatchEvent(touch('pointerup', 9, 100, 300));
+  t.input.poll(0.016);
+  const btn = (id: 'fire' | 'union' | 'tree') => t.input.touchButton(id) as unknown as FakeEl;
+  return { ...t, btn };
+}
+
+describe('Input: 터치 버튼을 마우스·펜으로 눌러도 갇히지 않는다', () => {
+  it('마우스로 발사 버튼: 누르면 차지, 떼면 발사', () => {
+    const { win, input, btn } = withTouchUi();
+    btn('fire').dispatchEvent(mouse('pointerdown', { buttons: 1, pointerId: 1 }));
+    expect(input.poll(0.016)).toMatchObject({ charging: true, firePressed: true });
+    win.dispatchEvent(mouse('pointerup', { buttons: 0, pointerId: 1 }));
+    expect(input.poll(0.016)).toMatchObject({ charging: false, fireReleased: true });
+  });
+
+  it('마우스로 발사 버튼을 누른 채 창 밖에서 떼어 pointerup을 놓쳐도, 다음 움직임에서 발사', () => {
+    const { win, input, btn } = withTouchUi();
+    btn('fire').dispatchEvent(mouse('pointerdown', { buttons: 1, pointerId: 1 }));
+    input.poll(0.016);
+    win.dispatchEvent(mouse('pointermove', { buttons: 0, pointerId: 1 }));
+    expect(input.poll(0.016)).toMatchObject({ charging: false, fireReleased: true });
+  });
+
+  it('펜으로 발사 버튼 누른 뒤 pointercancel → 발사 없이 취소', () => {
+    const { win, input, btn } = withTouchUi();
+    btn('fire').dispatchEvent(pen('pointerdown', 4, 900, 550));
+    expect(input.poll(0.016).charging).toBe(true);
+    win.dispatchEvent(pen('pointercancel', 4, 900, 550, 0));
+    expect(input.poll(0.016)).toMatchObject({ charging: false, fireCancelled: true, fireReleased: false });
+  });
+
+  it('펜으로 발사 버튼: 떼면 발사', () => {
+    const { win, input, btn } = withTouchUi();
+    btn('fire').dispatchEvent(pen('pointerdown', 4, 900, 550));
+    input.poll(0.016);
+    win.dispatchEvent(pen('pointerup', 4, 900, 550, 0));
+    expect(input.poll(0.016)).toMatchObject({ charging: false, fireReleased: true });
+  });
+
+  it('마우스로 합동기·스킬 버튼: 한 번씩, 떼고 나면 아무것도 남지 않는다', () => {
+    const { win, input, btn } = withTouchUi();
+    btn('union').dispatchEvent(mouse('pointerdown', { buttons: 1, pointerId: 1 }));
+    win.dispatchEvent(mouse('pointerup', { buttons: 0, pointerId: 1 }));
+    btn('tree').dispatchEvent(mouse('pointerdown', { buttons: 1, pointerId: 1 }));
+    win.dispatchEvent(mouse('pointerup', { buttons: 0, pointerId: 1 }));
+    expect(input.poll(0.016)).toMatchObject({ union: true, openTree: true, charging: false });
+    expect(input.poll(0.016)).toMatchObject({
+      union: false, openTree: false, charging: false, fireReleased: false, fireCancelled: false,
+    });
+    // 같은 버튼을 다시 누를 수 있다(배정이 풀렸다)
+    btn('tree').dispatchEvent(mouse('pointerdown', { buttons: 1, pointerId: 1 }));
+    expect(input.poll(0.016).openTree).toBe(true);
+  });
+
+  it('같은 번호의 손가락과 마우스가 섞이지 않는다', () => {
+    const { win, canvas, input } = withTouchUi();
+    canvas.dispatchEvent(touch('pointerdown', 1, 100, 300));    // 스틱 손가락 id 1
+    win.dispatchEvent(touch('pointermove', 1, 100, 200));
+    win.dispatchEvent(mouse('pointermove', { buttons: 0, pointerId: 1 }));
+    win.dispatchEvent(mouse('pointerup', { buttons: 0, pointerId: 1 }));
+    expect(input.poll(0.016).moveY).toBeCloseTo(1);
+  });
+});
+
+describe('Input: 멈춤(suspend)·재개(resume)', () => {
+  it('멈춘 동안 생긴 입력은 재개 뒤에 나오지 않는다', () => {
+    const { win, canvas, input } = setup();
+    input.suspend();
+    win.dispatchEvent(key('keydown', 'KeyR'));
+    win.dispatchEvent(key('keydown', 'Tab'));
+    win.dispatchEvent(key('keydown', 'Space'));
+    win.dispatchEvent(key('keyup', 'Space'));
+    win.dispatchEvent(key('keydown', 'KeyW'));
+    canvas.dispatchEvent(mouse('pointerdown', { buttons: 1 }));
+    win.dispatchEvent(mouse('pointerup', { buttons: 0 }));
+    expect(input.poll(0.016)).toMatchObject({ charging: false, union: false, openTree: false, moveY: 0 });
+    input.resume();
+    expect(input.poll(0.016)).toMatchObject({
+      charging: false, firePressed: false, fireReleased: false, fireCancelled: false,
+      union: false, openTree: false, moveY: 0, turn: 0,
+    });
+    expect(canvas.lockRequests).toBe(0);
+  });
+
+  it('멈추기 전에 시작한 누름은 재개 뒤에 발사하지 않는다(마우스·키·터치)', () => {
+    const { win, canvas, input, btn } = withTouchUi();
+    canvas.dispatchEvent(mouse('pointerdown', { buttons: 1 }));
+    win.dispatchEvent(key('keydown', 'Space'));
+    btn('fire').dispatchEvent(touch('pointerdown', 3, 900, 550));
+    input.poll(0.016);
+    input.suspend();
+    expect(input.poll(0.016).charging).toBe(false);
+    input.resume();
+    win.dispatchEvent(mouse('pointermove', { buttons: 1 }));     // 아직 누른 채: 새 누름으로 보지 않는다
+    win.dispatchEvent(mouse('pointerup', { buttons: 0 }));
+    win.dispatchEvent(key('keyup', 'Space'));
+    win.dispatchEvent(touch('pointerup', 3, 900, 550));
+    expect(input.poll(0.016)).toMatchObject({ charging: false, firePressed: false, fireReleased: false, fireCancelled: false });
+  });
+
+  it('멈춘 동안의 회전 픽셀은 버려진다', () => {
+    const { win, doc, canvas, input } = setup();
+    doc.pointerLockElement = canvas;
+    doc.dispatchEvent(ev('pointerlockchange'));
+    input.suspend();
+    win.dispatchEvent(mouse('pointermove', { movementX: 50 }));
+    input.resume();
+    expect(input.poll(0.016).turn).toBe(0);
+  });
+
+  it('멈춘 동안 Space·Tab 기본 동작을 막지 않는다(패널 버튼을 키보드로)', () => {
+    const { win, input } = setup();
+    input.suspend();
+    const space = key('keydown', 'Space');
+    const tab = key('keydown', 'Tab');
+    win.dispatchEvent(space);
+    win.dispatchEvent(tab);
+    expect(space.defaultPrevented).toBe(false);
+    expect(tab.defaultPrevented).toBe(false);
+  });
+
+  it('재개 뒤에는 평소처럼 받는다', () => {
+    const { win, input } = setup();
+    input.suspend();
+    input.resume();
+    win.dispatchEvent(key('keydown', 'Space'));
+    win.dispatchEvent(key('keyup', 'Space'));
+    expect(input.poll(0.016)).toMatchObject({ firePressed: true, fireReleased: true });
+  });
+});
+
+describe('Input: 회전 픽셀 정리', () => {
+  it('한 poll의 픽셀 회전은 MAX_PIXEL_TURN으로 자른다', () => {
+    const { win, doc, canvas, input } = setup();
+    doc.pointerLockElement = canvas;
+    doc.dispatchEvent(ev('pointerlockchange'));
+    win.dispatchEvent(mouse('pointermove', { movementX: 100_000 }));
+    expect(input.poll(0.016).turn).toBeCloseTo(MAX_PIXEL_TURN);
+  });
+
+  it('포인터 잠금이 바뀌거나 창이 포커스를 잃으면 쌓인 마우스 회전을 버린다', () => {
+    const { win, doc, canvas, input } = setup();
+    doc.pointerLockElement = canvas;
+    doc.dispatchEvent(ev('pointerlockchange'));
+    win.dispatchEvent(mouse('pointermove', { movementX: 30 }));
+    doc.pointerLockElement = null;
+    doc.dispatchEvent(ev('pointerlockchange'));
+    expect(input.poll(0.016).turn).toBe(0);
+    doc.pointerLockElement = canvas;
+    doc.dispatchEvent(ev('pointerlockchange'));
+    win.dispatchEvent(mouse('pointermove', { movementX: 30 }));
+    win.dispatchEvent(ev('blur'));
+    expect(input.poll(0.016).turn).toBe(0);
   });
 });
 

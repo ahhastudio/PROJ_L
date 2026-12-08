@@ -1,5 +1,5 @@
 // ?scene=hud: 게임 루프 없이 HUD(와 &touch=1이면 터치 UI)를 평범한 배경 위에 띄우는 확인용 장면.
-// 대표 상태: 차지 중간, 3,400m를 나는 기술, 방위 띠에 이벤트 대상 둘(닿는 거리라 밝음)과 화면 밖 습격 방향,
+// 대표 상태(&phase=run이면 추적 중: 게이지·슬롯 대신 기술 위치가 보인다): 차지 중간, 3,400m를 나는 기술, 방위 띠에 이벤트 대상 둘(닿는 거리라 밝음)과 화면 밖 습격 방향,
 // 정리 중인 마법사, 가득 찬 합동 게이지, 빨리 감기, 알림과 큰 골드 연출.
 import { Input } from '../input';
 import { GAME_DATA } from '../sim/data';
@@ -11,7 +11,7 @@ declare global {
 
 const DEG = Math.PI / 180;
 
-export function mountHudDemo(uiRoot: HTMLElement, opts: { touch?: boolean } = {}): void {
+export function mountHudDemo(uiRoot: HTMLElement, opts: { touch?: boolean; phase?: 'yard' | 'run' } = {}): void {
   const bg = document.createElement('div');
   bg.style.cssText = 'position:fixed;inset:0;background:linear-gradient(#7fb4e6 0%,#cfe6f5 52%,#7da35a 52%,#4f7a3a 100%)';
   uiRoot.parentElement?.insertBefore(bg, uiRoot);
@@ -21,7 +21,7 @@ export function mountHudDemo(uiRoot: HTMLElement, opts: { touch?: boolean } = {}
   const done = new Set(['yawning_knight', 'party_fund_safe']);
   const best = 4210;
   const view: HudView = {
-    phase: 'yard',
+    phase: opts.phase ?? 'yard',
     bearing: 0.5 * DEG,
     landmarks: landmarks.filter((l) => !done.has(l.id)).map((l) => ({
       bearing: l.bearingDeg * DEG, kind: l.kind, reachable: l.r <= best,

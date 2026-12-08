@@ -276,6 +276,9 @@ type AnyEvent = Event & Partial<PointerEvent> & Partial<KeyboardEvent>;
 
 const PREVENT_KEYS = new Set(['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
+/** 한 번의 poll에서 픽셀 기반 회전(마우스·터치)의 최대 크기(라디안, 감도 곱하기 전). 잠금 진입·해제 때의 큰 movementX 튐을 막는다. */
+export const MAX_PIXEL_TURN = Math.PI / 2;
+
 export class Input {
   private readonly latch = new ChargeLatch();
   private readonly touches = new TouchTracker();
@@ -302,6 +305,9 @@ export class Input {
   private mouseX: number | null = null;
   private union = false;
   private openTree = false;
+  private suspended = false;
+  /** 터치 버튼을 마우스·펜으로 누른 pointerId(같은 번호의 손가락과 섞이지 않게 따로 기억한다) */
+  private readonly penOnButton = new Set<number>();
 
   constructor(o: InputOptions) {
     this.win = o.env?.window ?? window;
@@ -332,8 +338,19 @@ export class Input {
     this.on(d, 'gesturestart', (e) => e.preventDefault());      // iOS 핀치 확대 막기
   }
 
-  /** 이번 프레임의 입력. 한 번짜리 값(firePressed·fireReleased·fireCancelled·union·openTree)과 회전 누적은 읽으면 비워진다. */
+  /**
+   * 이번 프레임의 입력. 렌더 프레임마다 정확히 한 번, 프레임 처리기에서 부른다(고정 단계 루프 안에서 부르지 않는다):
+   * 한 번짜리 값(firePressed·fireReleased·fireCancelled·union·openTree)과 회전 누적은 읽으면 비워지므로,
+   * 프레임 처리기가 고정 단계 수(0번이든 여러 번이든)와 상관없이 그 프레임에 한 번 처리해야 잃거나 겹치지 않는다.
+   * 멈춤(suspend) 중에는 움직임·회전 0, 차지·한 번짜리 값 없음.
+   */
   poll(dt: number): InputState {
+    if (this.suspended) {
+      return {
+        moveX: 0, moveY: 0, turn: 0, charging: false, firePressed: false, fireReleased: false, fireCancelled: false,
+        union: false, openTree: false, usingTouch: this.usingTouch,
+      };
+    }
     const k = keyAxes(this.keys);
     let mx = k.moveX, my = k.moveY;
     const st = this.touches.stick();
@@ -349,7 +366,8 @@ export class Input {
     if (!this.locked && !this.usingTouch && this.mouseX !== null) {
       dir += edgeTurnFactor(this.mouseX, this.win.innerWidth, this.edgeFraction);
     }
-    const turn = (this.mouseTurnPx * this.mouseRadPerPx + this.touches.takeTurnPixels() * this.touchRadPerPx) * s
+    const pixelTurn = this.mouseTurnPx * this.mouseRadPerPx + this.touches.takeTurnPixels() * this.touchRadPerPx;
+    const turn = Math.max(-MAX_PIXEL_TURN, Math.min(MAX_PIXEL_TURN, pixelTurn)) * s
       + Math.max(-1, Math.min(1, dir)) * this.turnSpeed * dt * s;
     this.mouseTurnPx = 0;
 
@@ -376,6 +394,25 @@ export class Input {
   }
 
   get pointerLocked(): boolean { return this.locked; }
+
+  /**
+   * 게임 입력 멈춤(스킬트리·결과 패널 등이 열린 동안). 누르고 있던 차지는 발사 없이 풀리고, 쌓인 한 번짜리 값과 회전은 버려진다.
+   * 멈춘 동안 들어온 입력은 무시하며 Space·Tab 기본 동작도 막지 않는다(패널 버튼을 키보드로 쓸 수 있게).
+   */
+  suspend(): void {
+    if (this.suspended) return;
+    this.reset();
+    this.suspended = true;
+  }
+
+  /** 멈춤을 풀고 깨끗한 상태에서 다시 받는다. 패널을 닫은 키·버튼은 입력으로 새어 들지 않는다. */
+  resume(): void {
+    if (!this.suspended) return;
+    this.reset();
+    this.suspended = false;
+  }
+
+  get isSuspended(): boolean { return this.suspended; }
 
   /** 모든 리스너를 떼고 터치 UI를 지우며, 잡고 있던 포인터 잠금을 푼다. */
   dispose(): void {
@@ -417,6 +454,7 @@ export class Input {
   }
 
   private onKeyDown(e: AnyEvent): void {
+    if (this.suspended) return;
     const code = e.code ?? '';
     if (PREVENT_KEYS.has(code)) e.preventDefault();
     this.setTouchMode(false);
@@ -434,6 +472,7 @@ export class Input {
 
   /** 캔버스 위 누르기: 마우스는 차지(왼쪽)·합동기(오른쪽), 터치는 스틱·회전. */
   private onTargetDown(e: AnyEvent): void {
+    if (this.suspended) { if (e.pointerType !== 'touch') this.mouseButtons = e.buttons ?? 0; return; }
     if (e.pointerType === 'touch') { this.onTouchStart(e, null); return; }
     this.setTouchMode(false);
     this.applyMouseButtons(e.buttons ?? 0, true);
@@ -447,12 +486,15 @@ export class Input {
   }
 
   private onMove(e: AnyEvent): void {
+    const id = e.pointerId ?? 0;
     if (e.pointerType === 'touch') {
-      const id = e.pointerId ?? 0;
       this.touches.move(id, e.clientX ?? 0, e.clientY ?? 0);
       if (this.touches.roleOf(id) === 'stick') this.touchUi?.setStick(this.touches.stick());
       return;
     }
+    if (this.suspended) { this.mouseButtons = e.buttons ?? 0; return; }
+    // 터치 버튼을 마우스·펜으로 누른 채 창 밖에서 떼어 pointerup을 놓쳤으면 여기서 뗀 것으로 본다
+    if (this.penOnButton.has(id) && ((e.buttons ?? 0) & 1) === 0) this.onTouchEnd(id, false);
     const mx = e.movementX ?? 0;
     if (mx !== 0 || (e.movementY ?? 0) !== 0) this.setTouchMode(false);
     if (this.locked) this.mouseTurnPx += mx;
@@ -461,13 +503,17 @@ export class Input {
     this.applyMouseButtons(e.buttons ?? 0, this.locked || e.target === this.target);
   }
 
+  /** 떼기는 포인터 종류가 아니라 배정된 pointerId로 가른다: 터치 버튼을 마우스·펜으로 눌렀어도 손가락처럼 끝난다. */
   private onUp(e: AnyEvent): void {
-    if (e.pointerType === 'touch') { this.onTouchEnd(e.pointerId ?? 0, false); return; }
-    this.applyMouseButtons(e.buttons ?? 0, false);
+    const id = e.pointerId ?? 0;
+    if (this.ownsPointer(e, id)) this.onTouchEnd(id, false);
+    if (e.pointerType !== 'touch') this.applyMouseButtons(e.buttons ?? 0, false);
   }
 
   private onCancel(e: AnyEvent): void {
-    if (e.pointerType === 'touch') { this.onTouchEnd(e.pointerId ?? 0, true); return; }
+    const id = e.pointerId ?? 0;
+    if (this.ownsPointer(e, id)) this.onTouchEnd(id, true);
+    if (e.pointerType === 'touch') return;
     this.latch.cancel();
     this.mouseButtons = 0;
   }
@@ -477,6 +523,7 @@ export class Input {
    * pointerup을 놓쳐도(창 밖에서 뗌) 다음 움직임의 buttons로 떼기를 알아챈다.
    */
   private applyMouseButtons(buttons: number, onTarget: boolean): void {
+    if (this.suspended) { this.mouseButtons = buttons; return; }
     // 캔버스에서 시작한 왼쪽 누름 중의 오른쪽 버튼(화음)은 커서가 어디 있든 게임 입력이다
     const fromGame = onTarget || this.latch.holds('mouse');
     const gained = buttons & ~this.mouseButtons;
@@ -487,11 +534,19 @@ export class Input {
     if (gained & 2 && fromGame) this.union = true;
   }
 
+  /** 이 포인터가 배정된 손가락이거나 터치 버튼을 누른 마우스·펜인가. */
+  private ownsPointer(e: AnyEvent, id: number): boolean {
+    return e.pointerType === 'touch' ? this.touches.roleOf(id) !== null && !this.penOnButton.has(id) : this.penOnButton.has(id);
+  }
+
+  /** 손가락(또는 터치 버튼 위의 마우스·펜) 누르기. 터치 모드로 바꾸는 것은 실제 터치뿐이다. */
   private onTouchStart(e: AnyEvent, button: TouchButtonId | null): void {
+    if (this.suspended) return;
     e.preventDefault();
-    this.setTouchMode(true);
+    if (e.pointerType === 'touch') this.setTouchMode(true);
     const id = e.pointerId ?? 0;
     const role = this.touches.start(id, e.clientX ?? 0, e.clientY ?? 0, this.win.innerWidth, button);
+    if (role && e.pointerType !== 'touch') this.penOnButton.add(id);
     if (role === 'fire') this.latch.press(`touch:${id}`);
     else if (role === 'union') this.union = true;
     else if (role === 'tree') this.openTree = true;
@@ -500,6 +555,7 @@ export class Input {
 
   /** 손가락 떼기: 발사 손가락은 어디서 떼든 발사, 취소(pointercancel)면 차지 취소. */
   private onTouchEnd(id: number, cancelled: boolean): void {
+    this.penOnButton.delete(id);
     const role = this.touches.end(id);
     if (role === 'fire') {
       if (cancelled) this.latch.cancel();
@@ -511,9 +567,25 @@ export class Input {
     this.latch.cancel();
     this.keys.clear();
     this.touches.clear();
+    this.penOnButton.clear();
     this.touchUi?.setStick(null);
     this.mouseButtons = 0;
     this.mouseX = null;
+    this.mouseTurnPx = 0;
+  }
+
+  /** 멈춤·재개: 누름을 발사 없이 풀고 쌓인 한 번짜리 값·회전을 모두 버린다(마우스 버튼 상태는 실제 값을 계속 따른다). */
+  private reset(): void {
+    this.latch.cancel();
+    this.latch.take();
+    this.keys.clear();
+    this.touches.clear();
+    this.penOnButton.clear();
+    this.touchUi?.setStick(null);
+    this.touchUi?.setCharging(false);
+    this.mouseTurnPx = 0;
+    this.mouseX = null;
+    this.union = this.openTree = false;
   }
 
   private onLockChange(): void {
@@ -521,6 +593,7 @@ export class Input {
     if (this.locked && !now) this.latch.cancel();
     this.locked = now;
     this.mouseX = null;
+    this.mouseTurnPx = 0;     // 잠금 진입·해제 때의 튄 movementX를 버린다
   }
 
   private requestLock(): void {
