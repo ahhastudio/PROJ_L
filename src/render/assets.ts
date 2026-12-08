@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import manifest from './asset-manifest.json';
 import { createPrimitiveActor } from './primitive-actors';
-import { ACTOR_COLORS } from './primitive-rigs';
+import { ACTOR_COLORS, BUILDERS as RIG_BUILDERS } from './primitive-rigs';
 import { addOutline, toonMaterial } from './toon';
 
 export type Anim = 'idle' | 'charge' | 'attack' | 'hit' | 'death' | 'walk' | 'sweep';
@@ -28,6 +28,12 @@ export const FACE_SOCKET = 'face';
 /** 뼈에 붙이는 소켓: bone 이름과 그 뼈 기준 위치(m, 배우 크기로 잰 값). */
 export interface SocketEntry { bone: string; offset: [number, number, number]; }
 
+/**
+ * 도형 배우(from)의 무기·빗자루를 떼어 뼈에 쥐여 준다. offset은 뼈 기준(m), rotation은 뼈 기준 오일러각(라디안).
+ * 무기 안의 weaponTip도 함께 옮겨 와 차지 빛 자리가 된다.
+ */
+export interface HeldEntry { from: string; bone: string; offset: [number, number, number]; rotation: [number, number, number]; scale?: number; }
+
 export interface ManifestEntry {
   /** public/assets/ 아래 파일 이름 */
   url: string;
@@ -41,9 +47,19 @@ export interface ManifestEntry {
   color: string;
   /** 외곽선 두께(m) */
   outline?: number;
+  /** 이름에 이 글자가 든 메시는 외곽선을 붙이지 않는다(얼굴처럼 오목한 곳에 뒤집힌 외곽선이 비쳐 보이는 메시) */
+  outlineSkip?: string[];
   /** 동작 → 클립 이름. 없는 동작은 가장 가까운 클립 이름을 적는다. */
   clips: Partial<Record<Anim, string>>;
+  /** 클립을 이 파일(같은 뼈대의 애니메이션 묶음)에서 가져온다. 없으면 url의 클립 */
+  animUrl?: string;
+  /** 재질 이름이 이 글자로 시작하면 그 색을 곱한다(직업 색 옷) */
+  tint?: Record<string, string>;
+  /** 한 번 동작의 길이(초)를 ANIM_SECONDS 대신 */
+  seconds?: Partial<Record<'attack' | 'hit', number>>;
   sockets?: Partial<Record<typeof WEAPON_TIP | typeof FACE_SOCKET, SocketEntry>>;
+  weapon?: HeldEntry;
+  broom?: HeldEntry;
 }
 const MANIFEST = manifest as unknown as Record<string, ManifestEntry>;
 
@@ -81,7 +97,8 @@ export interface LoadedGltf { scene: THREE.Object3D; animations: THREE.Animation
 export interface PreloadOptions {
   manifest?: Record<string, ManifestEntry>;
   load?: (url: string) => Promise<LoadedGltf>;
-  urlOf?: (kind: string, entry: ManifestEntry) => string;
+  /** 파일 이름 → 주소(기본: BASE_URL/assets/파일) */
+  fileUrl?: (file: string) => string;
   timeoutMs?: number;
 }
 
@@ -95,17 +112,24 @@ export async function preloadAssets(opts: PreloadOptions = {}): Promise<void> {
   if (kinds.length === 0) return;
   let loader: GLTFLoader | null = null;
   const load = opts.load ?? ((url: string) => (loader ??= new GLTFLoader()).loadAsync(url));
-  const urlOf = opts.urlOf ?? ((_: string, e: ManifestEntry) => assetUrl(e.url));
+  const fileUrl = opts.fileUrl ?? assetUrl;
+  // 여러 종류가 같이 쓰는 애니메이션 묶음은 한 번만 받는다
+  const files = new Map<string, Promise<LoadedGltf>>();
+  const fetchFile = (file: string) => {
+    let f = files.get(file);
+    if (!f) { f = load(fileUrl(file)); files.set(file, f); }
+    return f;
+  };
   const jobs = kinds.map(async (kind) => {
     requested.add(kind);
     const entry = list[kind];
     try {
-      const gltf = await load(urlOf(kind, entry));
+      const [gltf, anims] = await Promise.all([fetchFile(entry.url), entry.animUrl ? fetchFile(entry.animUrl) : null]);
       if (primitiveKinds.has(kind)) {
         console.warn(`glb가 늦게 와서 이번에는 도형 배우를 계속 씁니다: ${kind}`);
         return;
       }
-      const template = prepareTemplate(gltf.scene, gltf.animations, entry);
+      const template = prepareTemplate(gltf.scene, anims ? anims.animations : gltf.animations, entry);
       glbFactories.set(kind, () => new GlbActor(template));
       glbColors.set(kind, new THREE.Color(entry.color).getHex());
     } catch (err) {
@@ -142,14 +166,17 @@ interface Template {
   /** 크기·방향·바닥 맞춤이 끝난 모델(복제의 원본). 재질·형상은 모든 복제본이 공유한다. */
   model: THREE.Object3D;
   clips: Map<Anim, THREE.AnimationClip>;
+  seconds: Partial<Record<'attack' | 'hit', number>>;
 }
 
 /** 원래 색·텍스처를 지닌 툰 재질(원본 재질마다 하나, 모든 복제본이 공유). */
-function toonFrom(src: THREE.Material, cache: Map<THREE.Material, THREE.Material>): THREE.Material {
+function toonFrom(src: THREE.Material, cache: Map<THREE.Material, THREE.Material>, tint?: Record<string, string>): THREE.Material {
   let mat = cache.get(src);
   if (mat) return mat;
   const s = src as THREE.MeshStandardMaterial;
-  const toon = toonMaterial(s.color ? s.color.getHex() : 0xffffff, { vertexColors: s.vertexColors });
+  const color = s.color ? s.color.clone() : new THREE.Color(0xffffff);
+  for (const [prefix, hex] of Object.entries(tint ?? {})) if (s.name.startsWith(prefix)) color.multiply(new THREE.Color(hex));
+  const toon = toonMaterial(color.getHex(), { vertexColors: s.vertexColors });
   if (s.map) toon.map = s.map;
   if (s.emissive) toon.emissive.copy(s.emissive);
   if (s.emissiveMap) toon.emissiveMap = s.emissiveMap;
@@ -194,7 +221,8 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
   scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
   const ws = new THREE.Vector3();
   for (const mesh of meshes) {
-    mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m) => toonFrom(m, cache)) : toonFrom(mesh.material, cache);
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m) => toonFrom(m, cache, e.tint)) : toonFrom(mesh.material, cache, e.tint);
+    if (e.outlineSkip?.some((n) => mesh.name.toLowerCase().includes(n.toLowerCase()))) continue;
     mesh.getWorldScale(ws);
     addOutline(mesh, (e.outline ?? 0.035) / Math.max(1e-6, ws.x));
   }
@@ -213,8 +241,35 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
     socket.scale.set(1 / ws.x, 1 / ws.y, 1 / ws.z);   // 소켓에 붙는 것(차지 빛 등)이 m 크기를 지키게
     bone.add(socket);
   }
-  return { model, clips };
+
+  // 도형 배우의 무기·빗자루(그 안의 weaponTip 포함)를 뼈에 쥐여 준다. 복제할 때 함께 복제된다(형상·재질 공유).
+  const held: [string, HeldEntry | undefined][] = [[HELD_WEAPON, e.weapon], [HELD_BROOM, e.broom]];
+  for (const [name, h] of held) {
+    if (!h) continue;
+    const bone = scene.getObjectByName(h.bone);
+    const build = RIG_BUILDERS[h.from];
+    if (!bone || !build) { console.warn(`무기를 붙일 수 없습니다: ${e.url} ${h.from} ${h.bone}`); continue; }
+    const rig = build();
+    const item = name === HELD_WEAPON ? rig.weapon : rig.broom;
+    if (!item) continue;
+    item.removeFromParent();
+    item.position.set(0, 0, 0);
+    item.visible = name === HELD_WEAPON;
+    const holder = new THREE.Group();
+    holder.name = name;
+    bone.getWorldScale(ws);
+    holder.position.set(h.offset[0], h.offset[1], h.offset[2]).divide(ws);
+    holder.rotation.set(h.rotation[0], h.rotation[1], h.rotation[2]);
+    holder.scale.set(1 / ws.x, 1 / ws.y, 1 / ws.z).multiplyScalar(h.scale ?? 1);
+    holder.add(item);
+    bone.add(holder);
+  }
+  return { model, clips, seconds: e.seconds ?? {} };
 }
+
+/** 뼈에 쥐여 준 무기·빗자루 묶음의 이름(빗자루질 때 서로 바꿔 보인다). */
+const HELD_WEAPON = 'heldWeapon';
+const HELD_BROOM = 'heldBroom';
 
 class GlbActor implements Actor {
   readonly object = new THREE.Group();
@@ -234,6 +289,15 @@ class GlbActor implements Actor {
     this.object.add(this.pose);
     this.mixer = new THREE.AnimationMixer(model);
     this.mixer.addEventListener('finished', (ev) => this.onFinished(ev.action as THREE.AnimationAction));
+    this.weapon = model.getObjectByName(HELD_WEAPON) ?? null;
+    this.broom = model.getObjectByName(HELD_BROOM) ?? null;
+  }
+
+  private readonly weapon: THREE.Object3D | null;
+  private readonly broom: THREE.Object3D | null;
+
+  private oneShotSeconds(anim: 'attack' | 'hit'): number {
+    return this.tpl.seconds[anim] ?? ANIM_SECONDS[anim];
   }
 
   private action(anim: Anim): THREE.AnimationAction | null {
@@ -246,7 +310,7 @@ class GlbActor implements Actor {
       a.setLoop(THREE.LoopOnce, 1);
       a.clampWhenFinished = true;
       // 한 번 동작은 정해진 길이 안에 끝낸다(쓰러짐은 그 일부 시간에)
-      const want = anim === 'death' ? ANIM_SECONDS.death * DEATH_CLIP_SHARE : ANIM_SECONDS[anim as 'attack' | 'hit'];
+      const want = anim === 'death' ? ANIM_SECONDS.death * DEATH_CLIP_SHARE : this.oneShotSeconds(anim as 'attack' | 'hit');
       a.timeScale = Math.max(1, clip.duration / want);
     }
     this.actions.set(anim, a);
@@ -299,6 +363,12 @@ class GlbActor implements Actor {
 
   update(dt: number): void {
     this.mixer.update(dt);
+    if (this.broom) {
+      // 빗자루질 중에는 무기 대신 빗자루를 쥔다
+      const sweeping = this.loopAnim === 'sweep' && this.shot !== 'death';
+      this.broom.visible = sweeping;
+      if (this.weapon) this.weapon.visible = !sweeping;
+    }
     if (!this.shot) return;
     this.shotT += dt;
     if (this.shot === 'hit' && !this.tpl.clips.has('hit')) {
@@ -315,7 +385,7 @@ class GlbActor implements Actor {
       if (k >= 1) this.object.visible = false;
     } else if (!this.current || !this.tpl.clips.has(this.shot)) {
       // 클립이 없는 한 번 동작(공격 등)은 그 시간만큼 반복 동작을 이어 간다
-      if (this.shotT >= ANIM_SECONDS[this.shot as 'attack' | 'hit']) this.shot = null;
+      if (this.shotT >= this.oneShotSeconds(this.shot as 'attack' | 'hit')) this.shot = null;
     }
   }
 }

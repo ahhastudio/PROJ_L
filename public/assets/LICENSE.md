@@ -7,5 +7,12 @@
 | --- | --- | --- | --- | --- |
 | `skeleton.glb` | Animated Monster Pack (Skeleton) | https://quaternius.com/packs/animatedmonster.html (내려받기: https://quaternius.itch.io/lowpoly-animated-monsters) | CC0 1.0 | FBX를 Blender 4.0으로 glb 변환, 클립 4개(Idle·Running·Attack·Death)만 남김 |
 | `spider.glb` | Easy Enemy Pack (Spider) | https://quaternius.com/packs/easyenemy.html (내려받기: https://quaternius.itch.io/animated-easy-enemies) | CC0 1.0 | FBX를 Blender 4.0으로 glb 변환, 클립 4개(Idle·Walk·Attack·Death)만 남김 |
+| `sword.glb` | Modular Character Outfits - Fantasy (Male_Peasant) + Universal Base Characters (Superhero_Male 머리·눈·눈썹, Hair_SimpleParted) | https://quaternius.com/packs/modularcharacteroutfitsfantasy.html , https://quaternius.com/packs/universalbasecharacters.html (내려받기: https://quaternius.itch.io/modular-character-outfits-fantasy , https://quaternius.itch.io/universal-base-characters) | CC0 1.0 | Blender 4.0으로 옷+머리를 한 뼈대에 합침, 옷 면 수 줄임, 기본색 텍스처만 256/512px JPEG로(옷은 흑백으로 바꿔 실행 중 직업 색을 곱함) |
+| `archer.glb` | Modular Character Outfits - Fantasy (Female_Ranger) + Universal Base Characters (Superhero_Female 머리) | 위와 같음 | CC0 1.0 | 위와 같음 |
+| `mage.glb` | Modular Character Outfits - Fantasy (Male_Ranger) + Universal Base Characters (Superhero_Male 머리, Hair_Beard) | 위와 같음 | CC0 1.0 | 위와 같음 |
+| `priest.glb` | Modular Character Outfits - Fantasy (Female_Peasant) + Universal Base Characters (Superhero_Female 머리, Hair_Long) | 위와 같음 | CC0 1.0 | 위와 같음 |
+| `hero-anims.glb` | Universal Animation Library (Standard) | https://quaternius.com/packs/universalanimationlibrary.html (내려받기: https://quaternius.itch.io/universal-animation-library) | CC0 1.0 | 메시를 빼고 클립 12개만 남김, root·pelvis 말고는 뼈 이동·크기 트랙을 뺌(각 캐릭터의 비례 유지), 15fps로 줄이고 손가락은 클립 첫 자세로 고정, 쉬는 자세와 같은 고정 트랙은 뺌 |
+
+용사의 무기·빗자루는 glb가 아니라 코드로 만든 도형 무기(`src/render/primitive-rigs.ts`)를 손 뼈에 쥐여 준 것이다.
 
 불러올 때 재질은 게임의 툰 재질로 바꾸고(원래 색 유지) 외곽선을 붙인다(`src/render/assets.ts`).

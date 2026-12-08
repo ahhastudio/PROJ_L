@@ -51,9 +51,8 @@ describe('preloadAssets (glb 불러오기는 시작을 막지 않는다)', () =>
     let resolveOrc!: (g: ReturnType<typeof fakeGltf>) => void;
     let resolveGolem!: (g: ReturnType<typeof fakeGltf>) => void;
     await preloadAssets({
-      manifest: { orc: entry(), golem: entry() },
-      load: (url) => new Promise((res) => { if (url.endsWith('orc')) resolveOrc = res; else resolveGolem = res; }),
-      urlOf: (kind) => kind,
+      manifest: { orc: { ...entry(), url: 'orc.glb' }, golem: { ...entry(), url: 'golem.glb' } },
+      load: (url) => new Promise((res) => { if (url.includes('orc')) resolveOrc = res; else resolveGolem = res; }),
       timeoutMs: 10,
     });
     expect(isGlb('golem')).toBe(false);      // golem은 도형으로 이미 만들어졌다
@@ -120,5 +119,57 @@ describe('GlbActor', () => {
     a.play('hit');
     for (let i = 0; i < 12; i++) a.update(0.05);
     expect(pose.rotation.x).toBe(0);
+  });
+});
+
+describe('용사 glb(공유 애니메이션 묶음·직업 색·쥔 무기)', () => {
+  it('animUrl의 클립을 쓰고, 그 파일은 여러 종류가 함께 한 번만 받는다; 옷 재질에만 직업 색을 곱한다', async () => {
+    const urls: string[] = [];
+    const anims = fakeGltf();
+    const body = () => {
+      const g = fakeGltf();
+      g.animations = [];
+      const mesh = g.scene.children[0] as THREE.SkinnedMesh;
+      (mesh.material as THREE.MeshStandardMaterial).name = 'Outfit_MI_Peasant';
+      (mesh.material as THREE.MeshStandardMaterial).color.set(0xffffff);
+      return g;
+    };
+    const e = (url: string, tint: string): ManifestEntry => ({ ...entry(), url, animUrl: 'anims.glb', tint: { Outfit_: tint } });
+    await preloadAssets({
+      manifest: { sword: e('sword.glb', '#ff0000'), archer: e('archer.glb', '#00ff00') },
+      load: (url) => { urls.push(url); return Promise.resolve(url.endsWith('anims.glb') ? anims : body()); },
+      fileUrl: (f) => f,
+      timeoutMs: 1000,
+    });
+    expect(urls.filter((u) => u === 'anims.glb')).toHaveLength(1);
+    const a = createActor('sword');
+    const arm = a.object.getObjectByName('Arm')!;
+    a.play('attack');
+    a.update(0.2);
+    expect(Math.abs(arm.rotation.x)).toBeGreaterThan(0.1);     // 묶음의 Attack 클립이 돈다
+    let color = 0;
+    a.object.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshToonMaterial | undefined;
+      if ((o as THREE.Mesh).isMesh && o.name !== 'outline' && m?.isMeshToonMaterial) color = m.color.getHex();
+    });
+    expect(color).toBe(0xff0000);
+  });
+
+  it('도형 용사의 무기(weaponTip 포함)를 뼈에 쥐고, 빗자루질 때는 빗자루로 바꾼다', async () => {
+    const held = { from: 'mage', bone: 'Arm', offset: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0] as [number, number, number] };
+    await preloadAssets({
+      manifest: { mage: { ...entry(), clips: { ...entry().clips, sweep: 'Idle' }, weapon: held, broom: held } },
+      load: () => Promise.resolve(fakeGltf({ armScale: 2 })), timeoutMs: 1000,
+    });
+    const a = createActor('mage');
+    const weapon = a.object.getObjectByName('heldWeapon')!;
+    const broom = a.object.getObjectByName('heldBroom')!;
+    expect(weapon.getObjectByName(WEAPON_TIP)).toBeDefined();
+    a.object.updateMatrixWorld(true);
+    expect(weapon.getWorldScale(new THREE.Vector3()).x).toBeCloseTo(1, 5);
+    a.play('idle'); a.update(0.01);
+    expect([weapon.visible, broom.visible]).toEqual([true, false]);
+    a.play('sweep'); a.update(0.01);
+    expect([weapon.visible, broom.visible]).toEqual([false, true]);
   });
 });
