@@ -23,7 +23,7 @@
   "houseRadius": 5,
   "fastForward": { "normalWindow": 120, "targetSeconds": 4, "slowAfterSeconds": 25, "slowBoost": 4 },
   "raid": {
-    "startMin": 120, "startMax": 200, "walkSpeed": 4, "failLine": 5,
+    "startMin": 120, "startMax": 200, "walkSpeed": 4, "spread": 0.35,
     "rewardMult": 5, "countBase": 12, "countPerRaid": 12, "hpFactors": [1.2, 2.0, 7.5, 30.0]
   }
 }

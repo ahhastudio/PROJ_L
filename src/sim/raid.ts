@@ -1,3 +1,4 @@
+import { toLocal, toWorld } from './field';
 import { burnUndead, createProjectile, stepProjectile } from './projectiles';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
@@ -13,6 +14,8 @@ interface Scheduled { at: number; cls: 'sword' | 'archer' | 'mage'; launch: Laun
 export class RaidSim {
   readonly monsters: Monster[] = [];
   readonly projectiles: Projectile[] = [];
+  /** 몰려오는 중심 방위(라디안, 0 = 정북, 시계 방향). */
+  readonly bearing: number;
   outcome: 'ongoing' | 'success' | 'fail' = 'ongoing';
   time = 0;
   private readonly schedule: Scheduled[] = [];
@@ -28,14 +31,18 @@ export class RaidSim {
     const r = b.raid;
     const gate = data.zones.gatekeepers[raidIndex];
     const zone = data.zones.zones.find((z) => z.from === gate)!;
+    this.bearing = rng.range(0, 2 * Math.PI);
     const count = r.countBase + r.countPerRaid * raidIndex;
     for (let i = 0; i < count; i++) {
       const type = zone.types[rng.int(0, zone.types.length - 1)];
       const def = data.monsters[type];
       const hp = monsterHp(type, gate, data) * r.hpFactors[raidIndex];
+      const bearing = this.bearing + rng.range(-r.spread, r.spread);
+      const dist = rng.range(r.startMin, r.startMax);
+      const w = toWorld(dist, 0, 0, 0, bearing);
       this.monsters.push({
-        id: i, key: `raid:${i}`, type, d: rng.range(r.startMin, r.startMax), x: rng.range(-b.roadHalf, b.roadHalf),
-        wx: 0, wy: 0, hp, maxHp: hp, gold: monsterGold(type, gate, data),
+        id: i, key: `raid:${i}`, type, d: 0, x: 0,
+        wx: w.wx, wy: w.wy, hp, maxHp: hp, gold: monsterGold(type, gate, data),
         radius: def.radius, undead: def.undead, blocksRoad: def.blocksRoad, alive: true, burned: false,
       });
     }
@@ -74,8 +81,14 @@ export class RaidSim {
       out.push({ type: 'launch', cls: s.cls, projId: p.id });
     }
 
-    for (const m of this.monsters) if (m.alive) m.d -= r.walkSpeed * dt;
-    if (this.monsters.some((m) => m.alive && m.d <= r.failLine)) {
+    for (const m of this.monsters) {
+      if (!m.alive) continue;
+      const dist = Math.hypot(m.wx, m.wy);
+      const k = Math.max(0, dist - r.walkSpeed * dt) / dist;
+      m.wx *= k;
+      m.wy *= k;
+    }
+    if (this.monsters.some((m) => m.alive && Math.hypot(m.wx, m.wy) <= b.yardRadius)) {
       this.time += dt;
       this.outcome = 'fail';
       out.push({ type: 'raidBreach' });
@@ -83,8 +96,16 @@ export class RaidSim {
       return out;
     }
 
+    // 결계는 집을 중심으로 한 원: 거리는 집에서 잰다
+    for (const m of this.monsters) if (m.alive) m.d = Math.hypot(m.wx, m.wy);
     burnUndead(this.monsters, stats, dt, out);
     for (const p of this.projectiles) {
+      for (const m of this.monsters) {
+        if (!m.alive) continue;
+        const l = toLocal(m.wx, m.wy, p.ox, p.oy, p.bearing);
+        m.d = l.d;
+        m.x = l.x;
+      }
       stepProjectile(p, this.monsters, stats, b, dt, r.walkSpeed * dt, out);
       if (p.alive && p.d > r.startMax + PROJECTILE_OVERSHOOT) {
         p.alive = false;

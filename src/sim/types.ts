@@ -10,7 +10,7 @@ export interface Balance {
   packMin: number; packMax: number; packSpread: number; safeRadius: number;
   yardRadius: number; houseRadius: number;
   fastForward: { normalWindow: number; targetSeconds: number; slowAfterSeconds: number; slowBoost: number };
-  raid: { startMin: number; startMax: number; walkSpeed: number; failLine: number;
+  raid: { startMin: number; startMax: number; walkSpeed: number; spread: number;
           rewardMult: number; countBase: number; countPerRaid: number; hpFactors: number[] };
 }
 export interface ZoneDef { id: string; name: string; from: number; to: number; density: number; types: string[]; }
