@@ -1,0 +1,94 @@
+import { describe, it, expect } from 'vitest';
+import { GAME_DATA } from '../../src/sim/data';
+import { newProgress, nodeCost, canBuy, buyNode } from '../../src/sim/progress';
+import type { GameData } from '../../src/sim/types';
+
+const DATA: GameData = {
+  ...GAME_DATA,
+  nodes: [
+    { id: 'root', name: 'r', desc: 'r', branch: 'sword', pos: [0, 0], requires: [], maxLevel: 2,
+      baseCost: 10, costGrowth: 1.5, effects: [{ stat: 'sword.power', op: 'add', value: 1 }] },
+    { id: 'child', name: 'c', desc: 'c', branch: 'sword', pos: [0, -1], requires: ['root', 'other'], maxLevel: 3,
+      baseCost: 7, costGrowth: 2, effects: [{ stat: 'sword.power', op: 'add', value: 1 }] },
+    { id: 'other', name: 'o', desc: 'o', branch: 'sword', pos: [1, 0], requires: ['root'], maxLevel: 1,
+      baseCost: 5, costGrowth: 1, effects: [{ stat: 'sword.power', op: 'add', value: 1 }] },
+  ],
+};
+
+describe('progress', () => {
+  it('newProgress 기본값', () => {
+    expect(newProgress()).toEqual({
+      version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false,
+      cleanup: { classes: [], remaining: 0 }, demonLordDefeated: false,
+    });
+  });
+
+  it('nodeCost = floor(baseCost * costGrowth ** level)', () => {
+    for (const def of [...DATA.nodes, ...GAME_DATA.nodes]) {
+      for (let n = 0; n <= def.maxLevel; n++) {
+        expect(nodeCost(def, n)).toBe(Math.floor(def.baseCost * def.costGrowth ** n));
+      }
+    }
+  });
+
+  it('골드 부족 → false, 상태 불변', () => {
+    const p = newProgress();
+    p.gold = 9;
+    const before = structuredClone(p);
+    expect(canBuy(p, 'root', DATA)).toBe(false);
+    expect(buyNode(p, 'root', DATA)).toBe(false);
+    expect(p).toEqual(before);
+  });
+
+  it('선행 노드 미구매 → false', () => {
+    const p = newProgress();
+    p.gold = 1000;
+    expect(buyNode(p, 'child', DATA)).toBe(false);
+    expect(p.gold).toBe(1000);
+    expect(p.levels.child ?? 0).toBe(0);
+  });
+
+  it('선행 노드 중 하나만 있어도 살 수 있다', () => {
+    const p = newProgress();
+    p.gold = 1000;
+    p.levels = { root: 1 };
+    expect(canBuy(p, 'child', DATA)).toBe(true);
+  });
+
+  it('정상 구매 → 골드 차감, 레벨 +1', () => {
+    const p = newProgress();
+    p.gold = 100;
+    expect(buyNode(p, 'root', DATA)).toBe(true);
+    expect(p.gold).toBe(90);
+    expect(p.levels.root).toBe(1);
+    expect(buyNode(p, 'root', DATA)).toBe(true);
+    expect(p.gold).toBe(75);
+    expect(p.levels.root).toBe(2);
+  });
+
+  it('최대 레벨 → false', () => {
+    const p = newProgress();
+    p.gold = 1e9;
+    p.levels = { root: 2 };
+    expect(canBuy(p, 'root', DATA)).toBe(false);
+    expect(buyNode(p, 'root', DATA)).toBe(false);
+    expect(p.gold).toBe(1e9);
+    expect(p.levels.root).toBe(2);
+  });
+
+  it('없는 id → false', () => {
+    const p = newProgress();
+    p.gold = 1e9;
+    expect(canBuy(p, 'nope', DATA)).toBe(false);
+    expect(buyNode(p, 'nope', DATA)).toBe(false);
+    expect(p).toEqual({ ...newProgress(), gold: 1e9 });
+  });
+
+  it('실제 데이터의 뿌리 노드는 처음부터 살 수 있다(골드 충분 시)', () => {
+    const root = GAME_DATA.nodes.find((n) => n.requires.length === 0)!;
+    const p = newProgress();
+    p.gold = nodeCost(root, 0);
+    expect(buyNode(p, root.id, GAME_DATA)).toBe(true);
+    expect(p.gold).toBe(0);
+  });
+});
