@@ -1,0 +1,154 @@
+import { describe, it, expect } from 'vitest';
+import { GAME_DATA } from '../../src/sim/data';
+import { newProgress } from '../../src/sim/progress';
+import type { GameData, Progress } from '../../src/sim/types';
+import { SAVE_KEY, loadProgress, resetProgress, saveProgress, type KV } from '../../src/save/save';
+
+const DATA: GameData = {
+  ...GAME_DATA,
+  nodes: [
+    { id: 'root', name: 'r', desc: 'r', branch: 'sword', pos: [0, 0], requires: [], maxLevel: 2,
+      baseCost: 10, costGrowth: 1.5, effects: [] },
+    { id: 'other', name: 'o', desc: 'o', branch: 'sword', pos: [0, 1], requires: [], maxLevel: 5,
+      baseCost: 10, costGrowth: 1.5, effects: [] },
+    { id: 'third', name: 't', desc: 't', branch: 'sword', pos: [0, 2], requires: [], maxLevel: 5,
+      baseCost: 10, costGrowth: 1.5, effects: [] },
+  ],
+};
+
+function memKV(): KV & { store: Map<string, string> } {
+  const store = new Map<string, string>();
+  return {
+    store,
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => { store.set(k, v); },
+    removeItem: (k) => { store.delete(k); },
+  };
+}
+function loadRaw(raw: string): Progress {
+  const kv = memKV();
+  kv.setItem(SAVE_KEY, raw);
+  return loadProgress(kv, DATA);
+}
+function save(over: Record<string, unknown>): string {
+  return JSON.stringify({ ...newProgress(), ...over });
+}
+
+describe('save', () => {
+  it('round-trips', () => {
+    const kv = memKV();
+    const p: Progress = {
+      version: 1, gold: 123.5, levels: { root: 2, other: 3 }, bestDistance: 4321, runs: 7,
+      raidsCleared: 2, raidPending: true, cleanup: { classes: ['mage', 'sword'], remaining: 30 },
+      demonLordDefeated: true,
+    };
+    saveProgress(kv, p);
+    expect(loadProgress(kv, DATA)).toEqual(p);
+  });
+
+  it('empty store gives a fresh progress, new object each time', () => {
+    const kv = memKV();
+    const a = loadProgress(kv, DATA);
+    expect(a).toEqual(newProgress());
+    expect(loadProgress(kv, DATA)).not.toBe(a);
+  });
+
+  it('does not alias nested state between loads', () => {
+    const kv = memKV();
+    saveProgress(kv, { ...newProgress(), levels: { root: 1 }, cleanup: { classes: ['mage'], remaining: 5 } });
+    const a = loadProgress(kv, DATA);
+    const b = loadProgress(kv, DATA);
+    expect(a.levels).not.toBe(b.levels);
+    expect(a.cleanup).not.toBe(b.cleanup);
+    expect(a.cleanup.classes).not.toBe(b.cleanup.classes);
+  });
+
+  it.each(['{깨진', 'null', '[]', '42', '"x"', '{"version":2}', '{"version":1,"gold":"많음"}',
+    '{"version":1,"gold":5,"levels":3}', '{"version":1,"gold":5,"levels":[]}',
+    '{"version":1,"gold":5,"levels":null}'])(
+    'structurally bad save %s gives fresh progress', (raw) => {
+      expect(loadRaw(raw)).toEqual(newProgress());
+    });
+
+  it('sanitises levels', () => {
+    const p = loadRaw(save({ levels: { 없는노드: 3, root: 9999, other: -2, third: 1.7 } }));
+    expect(p.levels).toEqual({ root: 2, other: 0, third: 1 });
+  });
+
+  it('non-numeric level values become 0', () => {
+    const p = loadRaw(save({ levels: { root: 'x', other: null, third: 2 } }));
+    expect(p.levels).toEqual({ root: 0, other: 0, third: 2 });
+  });
+
+  it('gold NaN/Infinity/negative becomes 0', () => {
+    expect(loadRaw(save({ gold: NaN })).gold).toBe(0);            // JSON.stringify gives null
+    expect(loadRaw('{"version":1,"gold":1e999,"levels":{},"bestDistance":0}').gold).toBe(0);
+    expect(loadRaw(save({ gold: -5 })).gold).toBe(0);
+    expect(loadRaw(save({ gold: 12.5 })).gold).toBe(12.5);
+  });
+
+  it('bestDistance is clamped to the road', () => {
+    expect(loadRaw(save({ bestDistance: 99999 })).bestDistance).toBe(GAME_DATA.balance.roadLength);
+    expect(loadRaw(save({ bestDistance: -1 })).bestDistance).toBe(0);
+    expect(loadRaw(save({ bestDistance: NaN })).bestDistance).toBe(0);
+    expect(loadRaw(save({ bestDistance: 250.5 })).bestDistance).toBe(250.5);
+  });
+
+  it('raidsCleared is an integer in 0..gatekeepers', () => {
+    const max = GAME_DATA.zones.gatekeepers.length;
+    expect(loadRaw(save({ raidsCleared: 99 })).raidsCleared).toBe(max);
+    expect(loadRaw(save({ raidsCleared: -3 })).raidsCleared).toBe(0);
+    expect(loadRaw(save({ raidsCleared: 2.9 })).raidsCleared).toBe(2);
+  });
+
+  it('runs is a non-negative integer', () => {
+    expect(loadRaw(save({ runs: 3.8 })).runs).toBe(3);
+    expect(loadRaw(save({ runs: -1 })).runs).toBe(0);
+    expect(loadRaw(save({ runs: NaN })).runs).toBe(0);
+  });
+
+  it('booleans of the wrong type become false', () => {
+    const p = loadRaw(save({ raidPending: 'yes', demonLordDefeated: 1 }));
+    expect(p.raidPending).toBe(false);
+    expect(p.demonLordDefeated).toBe(false);
+  });
+
+  it('sanitises cleanup', () => {
+    const cap = GAME_DATA.balance.cleanupSeconds;
+    expect(loadRaw(save({ cleanup: { classes: ['sword', 'bogus', 'mage', 'sword', 3], remaining: 20 } })).cleanup)
+      .toEqual({ classes: ['sword', 'mage'], remaining: 20 });
+    expect(loadRaw(save({ cleanup: { classes: ['mage'], remaining: 9999 } })).cleanup)
+      .toEqual({ classes: ['mage'], remaining: cap });
+    expect(loadRaw(save({ cleanup: { classes: ['mage'], remaining: 0 } })).cleanup)
+      .toEqual({ classes: [], remaining: 0 });
+    expect(loadRaw(save({ cleanup: { classes: ['mage'], remaining: -4 } })).cleanup)
+      .toEqual({ classes: [], remaining: 0 });
+    expect(loadRaw(save({ cleanup: { classes: ['mage'], remaining: null } })).cleanup)
+      .toEqual({ classes: [], remaining: 0 });
+    for (const bad of [null, 'x', [], { classes: 'mage', remaining: 5 }, 7]) {
+      expect(loadRaw(save({ cleanup: bad })).cleanup).toEqual({ classes: [], remaining: 0 });
+    }
+  });
+
+  it('a throwing getItem gives fresh progress', () => {
+    const kv: KV = { getItem: () => { throw new Error('denied'); }, setItem: () => {}, removeItem: () => {} };
+    expect(loadProgress(kv, DATA)).toEqual(newProgress());
+  });
+
+  it('a throwing setItem does not throw from saveProgress', () => {
+    const kv: KV = { getItem: () => null, setItem: () => { throw new Error('quota'); }, removeItem: () => {} };
+    expect(() => saveProgress(kv, newProgress())).not.toThrow();
+  });
+
+  it('resetProgress clears the save', () => {
+    const kv = memKV();
+    saveProgress(kv, { ...newProgress(), gold: 50 });
+    resetProgress(kv);
+    expect(loadProgress(kv, DATA)).toEqual(newProgress());
+  });
+
+  it('resetProgress swallows a throwing removeItem', () => {
+    const kv: KV = { getItem: () => null, setItem: () => {}, removeItem: () => { throw new Error('x'); } };
+    expect(() => resetProgress(kv)).not.toThrow();
+  });
+});

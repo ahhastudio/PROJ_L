@@ -1,0 +1,97 @@
+import { newProgress } from '../sim/progress';
+import { CLASS_ORDER } from '../sim/types';
+import type { ClassId, GameData, Progress } from '../sim/types';
+
+export interface KV {
+  getItem(k: string): string | null;
+  setItem(k: string, v: string): void;
+  removeItem(k: string): void;
+}
+
+export const SAVE_KEY = 'lazyhero.save.v1';
+
+/** 저장소가 막혀 있어도 게임은 계속된다. */
+export function saveProgress(kv: KV, p: Progress): void {
+  try {
+    kv.setItem(SAVE_KEY, JSON.stringify(p));
+  } catch {
+    // 저장 실패는 무시한다.
+  }
+}
+
+export function resetProgress(kv: KV): void {
+  try {
+    kv.removeItem(SAVE_KEY);
+  } catch {
+    // 지우기 실패는 무시한다.
+  }
+}
+
+class BadSave extends Error {}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** 숫자(또는 JSON이 NaN/Infinity 대신 쓰는 null)만 허용한다. 유한한 0 이상으로 맞추고, 상한이 있으면 자른다. */
+function cleanNumber(v: unknown, max = Infinity): number {
+  if (v !== null && typeof v !== 'number') throw new BadSave();
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return 0;
+  return Math.min(v, max);
+}
+
+function cleanInt(v: unknown, max = Infinity): number {
+  return Math.floor(cleanNumber(v, max));
+}
+
+function cleanBool(v: unknown): boolean {
+  return v === true;
+}
+
+function cleanCleanup(v: unknown, cap: number): Progress['cleanup'] {
+  if (!isPlainObject(v) || !Array.isArray(v.classes)) return { classes: [], remaining: 0 };
+  const remaining = typeof v.remaining === 'number' && Number.isFinite(v.remaining)
+    ? Math.min(Math.max(v.remaining, 0), cap) : 0;
+  if (remaining <= 0) return { classes: [], remaining: 0 };
+  const classes: ClassId[] = [];
+  for (const c of v.classes as unknown[]) {
+    if (CLASS_ORDER.includes(c as ClassId) && !classes.includes(c as ClassId)) classes.push(c as ClassId);
+  }
+  return { classes, remaining };
+}
+
+function parse(raw: string, data: GameData): Progress {
+  const o: unknown = JSON.parse(raw);
+  if (!isPlainObject(o) || o.version !== 1) throw new BadSave();
+  if (!isPlainObject(o.levels)) throw new BadSave();
+
+  const levels: Record<string, number> = {};
+  for (const def of data.nodes) {
+    if (!Object.prototype.hasOwnProperty.call(o.levels, def.id)) continue;
+    const raw = (o.levels as Record<string, unknown>)[def.id];
+    levels[def.id] = typeof raw === 'number' ? cleanInt(raw, def.maxLevel) : 0;
+  }
+
+  return {
+    version: 1,
+    gold: cleanNumber(o.gold),
+    levels,
+    bestDistance: cleanNumber(o.bestDistance, data.balance.roadLength),
+    runs: cleanInt(o.runs),
+    raidsCleared: cleanInt(o.raidsCleared, data.zones.gatekeepers.length),
+    raidPending: cleanBool(o.raidPending),
+    cleanup: cleanCleanup(o.cleanup, data.balance.cleanupSeconds),
+    demonLordDefeated: cleanBool(o.demonLordDefeated),
+  };
+}
+
+/** 저장이 없거나 망가졌으면 새 진행 상태. 값만 이상하면 필드별로 고쳐서 돌려준다. */
+export function loadProgress(kv: KV, data: GameData): Progress {
+  try {
+    const raw = kv.getItem(SAVE_KEY);
+    if (raw === null) return newProgress();
+    return parse(raw, data);
+  } catch {
+    return newProgress();
+  }
+}
