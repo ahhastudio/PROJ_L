@@ -7,6 +7,8 @@ export class Stage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
+  /** 떠다니는 원점: sim (d, x)에 놓이는 모든 것은 여기 (x, y, -d)에 붙인다. World.update가 z를 focusD로 옮긴다. */
+  readonly origin = new THREE.Group();
   private readonly canvas: HTMLCanvasElement;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -15,6 +17,7 @@ export class Stage {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.3, CAMERA_FAR);
+    this.scene.add(this.camera, this.origin);     // 카메라 자식(화면 번쩍임)도 그려지게
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
