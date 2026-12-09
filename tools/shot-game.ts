@@ -272,6 +272,11 @@ const gameResult: Scenario = async (ctx) => {
   check(ctx, r.suspended, '결과 패널 동안 입력 멈춤');
   check(ctx, (await hudText(ctx, '.result-title')) === '이번 판 결과', '결과 패널 제목');
   check(ctx, (await hudText(ctx, '.result-rows')).includes('거리'), '결과 패널에 거리·처치·골드');
+  check(ctx, await visible(ctx, '.result-scroll') && await visible(ctx, '.result-rod-top') && await visible(ctx, '.result-rod-bottom'), '양피지 두루마리(위아래 축)가 보인다');
+  check(ctx, !(await visible(ctx, '.result-walk')), '귀가 띠는 없다');
+  await page.waitForTimeout(1500);        // 펼침(0.4초)과 항목이 차례로 나타나는 애니메이션
+  const clipped = await page.evaluate(() => { const c = document.querySelector('.result-card') as HTMLElement; return c.scrollHeight > c.clientHeight + 1; });
+  check(ctx, !clipped, '양피지 항목이 잘리지 않는다');
   const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null') as { runs: number; bestDistance: number } | null, SAVE_KEY);
   check(ctx, saved?.runs === 1 && (saved?.bestDistance ?? 0) > 100, `판이 끝나면 저장 (runs ${saved?.runs}, best ${saved?.bestDistance?.toFixed(0)})`);
   await frames(ctx, 3);

@@ -1,4 +1,4 @@
-/* 결과 패널과 첫 조작 안내. */
+/* 결과 패널(양피지 두루마리, 하단 귀가 띠)과 첫 조작 안내. 그림은 모두 CSS(이미지 파일 없음). */
 .result, .hint {
   font-family: system-ui, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
   color: #f4f1e8; user-select: none; -webkit-user-select: none;
@@ -6,40 +6,143 @@
 .result {
   position: absolute; inset: 0; z-index: 20; pointer-events: auto; touch-action: none;
   display: flex; align-items: center; justify-content: center; background: rgba(6, 9, 16, 0.35);
+  --open: 0.4s;           /* 두루마리가 펼쳐지는 시간 */
+  --rod: 9px;             /* 말린 끝(축)의 반 두께 */
+  --walk-h: 58px;         /* 하단 귀가 띠 높이 */
 }
 .result[hidden] { display: none; }
+
+/* ── 두루마리 ─────────────────────────────────────────────── */
+.result-scroll { position: relative; max-width: 90vw; }
 .result-card {
-  min-width: min(340px, 86vw); max-width: 90vw; max-height: 86vh; overflow: hidden; box-sizing: border-box;
-  padding: 18px 26px 16px; border-radius: 14px; text-align: center;
-  background: linear-gradient(to bottom, rgba(24, 30, 46, 0.94), rgba(14, 18, 28, 0.94));
-  border: 1px solid rgba(255, 231, 160, 0.55); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
-  animation: result-in 0.25s ease-out;
+  position: relative;
+  min-width: min(340px, 86vw); max-width: 90vw; max-height: calc(86vh - 2 * var(--rod)); overflow: hidden; box-sizing: border-box;
+  padding: 18px 30px 16px; text-align: center; color: #3d2a12;
+  /* 양피지: 바랜 가장자리, 결, 얼룩 */
+  background:
+    radial-gradient(ellipse at 20% 15%, rgba(160, 110, 50, 0.16), transparent 45%),
+    radial-gradient(ellipse at 85% 80%, rgba(140, 90, 40, 0.18), transparent 50%),
+    repeating-linear-gradient(0deg, rgba(120, 80, 30, 0.035) 0 2px, transparent 2px 5px),
+    linear-gradient(to right, #d9bf86, #f3e3b8 12%, #f7ebc8 50%, #f0deb0 88%, #d4b77a);
+  box-shadow: inset 0 0 26px rgba(110, 70, 20, 0.35), 0 10px 40px rgba(0, 0, 0, 0.5);
+  animation: scroll-unroll var(--open) cubic-bezier(0.3, 0.7, 0.4, 1) both;
 }
-@keyframes result-in { from { transform: scale(0.92); opacity: 0; } to { transform: none; opacity: 1; } }
-.result-title { font-size: 20px; font-weight: 800; margin-bottom: 10px; }
-.result-best { color: #ffd75e; font-weight: 800; font-size: 16px; margin: -4px 0 8px; }
-.result-rows { display: grid; grid-template-columns: auto auto; gap: 4px 18px; justify-content: center; font-size: 16px; }
+/* 말린 끝: 위아래 나무 축 + 말린 종이 */
+.result-rod {
+  position: absolute; left: -12px; right: -12px; height: calc(2 * var(--rod)); z-index: 1; border-radius: var(--rod);
+  background:
+    linear-gradient(to right, #6b4220 0 10px, transparent 10px calc(100% - 10px), #6b4220 calc(100% - 10px)),
+    linear-gradient(to bottom, #c9a868, #f1dfb0 35%, #b89254 75%, #8a6532);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+}
+.result-rod-top { top: calc(-1 * var(--rod)); animation: rod-top var(--open) cubic-bezier(0.3, 0.7, 0.4, 1) both; }
+.result-rod-bottom { bottom: calc(-1 * var(--rod)); animation: rod-bottom var(--open) cubic-bezier(0.3, 0.7, 0.4, 1) both; }
+@keyframes scroll-unroll { from { clip-path: inset(50% 0 50% 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes rod-top { from { top: calc(50% - var(--rod)); } to { top: calc(-1 * var(--rod)); } }
+@keyframes rod-bottom { from { bottom: calc(50% - var(--rod)); } to { bottom: calc(-1 * var(--rod)); } }
+
+/* 펼쳐진 뒤 항목이 차례로 */
+.result-card > :not(dl), .result-rows > * {
+  animation: result-line-in 0.22s ease-out both;
+  animation-delay: calc(var(--open) + var(--i, 0) * 0.09s);
+}
+@keyframes result-line-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+
+.result-title { font-size: 20px; font-weight: 800; margin-bottom: 10px; letter-spacing: 0.02em; }
+.result-best { color: #a2400e; font-weight: 800; font-size: 16px; margin: -4px 0 8px; }
+.result-rows {
+  display: grid; grid-template-columns: auto auto; gap: 4px 18px; justify-content: center; font-size: 16px;
+  margin: 0; padding: 6px 0; border-top: 1px dashed rgba(90, 60, 25, 0.4); border-bottom: 1px dashed rgba(90, 60, 25, 0.4);
+}
 .result-rows dt { text-align: left; opacity: 0.75; }
 .result-rows dd { margin: 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
-.result-gold { color: #ffd75e; }
-.result-extra { margin-top: 8px; font-size: 14px; color: #ffe7a0; }
+.result-gold { color: #9a5a00; }
+.result-extra { margin-top: 8px; font-size: 14px; color: #7a4a14; }
 .result-next {
   margin-top: 14px; min-height: 44px; min-width: 160px; padding: 0 22px; border-radius: 22px;
-  border: 1px solid rgba(255, 231, 160, 0.7); background: rgba(255, 215, 94, 0.18); color: inherit;
+  border: 1px solid rgba(110, 60, 20, 0.7); background: rgba(150, 40, 20, 0.12); color: inherit;
   font: inherit; font-size: 16px; font-weight: 700; cursor: pointer;
 }
 .result-hint { margin-top: 6px; font-size: 12px; opacity: 0.6; }
-.result-raid-win .result-title { color: #8dff9a; font-size: 26px; }
-.result-raid-fail .result-card { border-color: rgba(255, 110, 90, 0.75); }
-.result-raid-fail .result-title { color: #ff8a7a; font-size: 24px; }
+.result-raid-win .result-title { color: #2d7a2a; font-size: 26px; }
+.result-raid-fail .result-card { box-shadow: inset 0 0 30px rgba(150, 40, 20, 0.45), 0 10px 40px rgba(0, 0, 0, 0.5); }
+.result-raid-fail .result-title { color: #a32e1c; font-size: 24px; }
 /* 엔딩: 무너지는 마왕성이 보이게 패널을 아래로, 화면은 거의 가리지 않는다 */
 .result-ending { align-items: flex-end; padding-bottom: 5vh; box-sizing: border-box; background: rgba(6, 9, 16, 0.1); }
-.result-ending .result-title { font-size: 26px; color: #ffd75e; }
+.result-ending .result-title { font-size: 26px; color: #9a5a00; }
+
+/* ── 하단 귀가 띠 ─────────────────────────────────────────── */
+/* 띠가 있으면 두루마리는 띠 위 남은 자리 가운데에(작은 가로 화면에서도 겹치지 않게) */
+.result-walking { padding-bottom: calc(var(--walk-h) + 6px); box-sizing: border-box; }
+.result-walking .result-card { max-height: calc(100vh - var(--walk-h) - 6px - 4 * var(--rod) - 8px); }
+.result-walk {
+  position: absolute; left: 0; right: 0; bottom: 0; height: var(--walk-h); overflow: hidden; pointer-events: none;
+  background: linear-gradient(to top, rgba(18, 12, 6, 0.9), rgba(18, 12, 6, 0.55));
+  border-top: 1px solid rgba(240, 220, 170, 0.35);
+  animation: result-line-in 0.3s ease-out both; animation-delay: 0.15s;
+}
+/* 집에서 오른쪽 끝까지 이어진 길(지나온 만큼 밝아진다: 로딩 막대) */
+.walk-path {
+  position: absolute; left: 56px; right: 0; bottom: 9px; height: 3px; border-radius: 2px;
+  background: linear-gradient(to left, rgba(255, 220, 140, 0.85) 0 var(--walked, 0%), rgba(255, 220, 140, 0.18) var(--walked, 0%));
+  animation: walk-progress 6.3s linear both; animation-delay: 0.3s;
+}
+@property --walked { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
+@keyframes walk-progress { from { --walked: 0%; } to { --walked: 100%; } }
+.walk-label {
+  position: absolute; left: 50%; top: 6px; transform: translateX(-50%); font-size: 12px; color: rgba(255, 236, 190, 0.7);
+  letter-spacing: 0.08em; white-space: nowrap;
+}
+/* 집 아이콘 */
+.walk-house { position: absolute; left: 12px; bottom: 6px; width: 40px; height: 40px; }
+.walk-house i { position: absolute; display: block; }
+.walk-roof {
+  left: 0; top: 0; width: 0; height: 0;
+  border-left: 20px solid transparent; border-right: 20px solid transparent; border-bottom: 17px solid #b8452a;
+}
+.walk-wall { left: 5px; top: 16px; width: 30px; height: 22px; background: #e9d3a0; border-radius: 1px; }
+.walk-door { left: 16px; top: 25px; width: 9px; height: 13px; background: #6b4220; border-radius: 4px 4px 0 0; }
+/* 검사(왼쪽을 본 실루엣): 오른쪽 끝에서 집 옆까지 느릿느릿 */
+.walk-hero {
+  position: absolute; bottom: 8px; width: 26px; height: 40px;
+  animation: walk-home 6.3s linear both; animation-delay: 0.3s;
+}
+@keyframes walk-home { from { left: calc(100% - 34px); } to { left: 58px; } }
+.walk-body {
+  position: absolute; inset: 0; transform-origin: 50% 100%;
+  animation: walk-trudge 0.9s ease-in-out 7; animation-delay: 0.3s;
+  transform: rotate(-9deg);           /* 어깨가 처져 앞(왼쪽)으로 숙인 몸 */
+}
+@keyframes walk-trudge {
+  0%, 100% { transform: rotate(-9deg) translateY(0); }
+  25% { transform: rotate(-11deg) translateY(1.5px); }
+  50% { transform: rotate(-8deg) translateY(0); }
+  75% { transform: rotate(-11deg) translateY(1.5px); }
+}
+.walk-body i { position: absolute; display: block; }
+.walk-head { left: 6px; top: 6px; width: 11px; height: 11px; border-radius: 50%; background: #f0c9a0; box-shadow: inset 3px 2px 0 #6a3a1e; }
+.walk-torso { left: 7px; top: 16px; width: 11px; height: 13px; border-radius: 4px 4px 2px 2px; background: #c8352a; }
+.walk-arm {
+  left: 9px; top: 17px; width: 4px; height: 12px; border-radius: 2px; background: #a82c22; transform-origin: 50% 0;
+  animation: walk-arm 0.9s ease-in-out 7; animation-delay: 0.3s; transform: rotate(4deg);
+}
+@keyframes walk-arm { 0%, 100% { transform: rotate(8deg); } 50% { transform: rotate(-6deg); } }
+/* 등에 멘 칼(늘어진 채) */
+.walk-sword { left: 14px; top: 9px; width: 3px; height: 22px; background: linear-gradient(#d8dde6 0 70%, #6b4220 70%); transform: rotate(28deg); border-radius: 1px; }
+.walk-leg { top: 28px; width: 4px; height: 11px; border-radius: 2px; background: #4a3424; transform-origin: 50% 0; animation: walk-leg 0.9s ease-in-out 7; animation-delay: 0.3s; }
+.walk-leg-front { left: 8px; }
+.walk-leg-back { left: 13px; animation-delay: 0.75s; background: #36261a; }
+@keyframes walk-leg { 0%, 100% { transform: rotate(14deg); } 50% { transform: rotate(-14deg); } }
+
 @media (max-height: 480px) {
-  .result-card { padding: 10px 20px 10px; }
+  .result { --walk-h: 46px; --rod: 7px; }
+  .result-card { padding: 10px 22px 10px; }
   .result-title { font-size: 17px; margin-bottom: 6px; }
   .result-rows { font-size: 14px; }
-  .result-next { margin-top: 8px; }
+  .result-next { margin-top: 8px; min-height: 38px; }
+  .walk-label { top: 3px; font-size: 11px; }
+  .walk-house { transform: scale(0.8); transform-origin: 0 100%; }
+  .walk-hero { transform: scale(0.85); transform-origin: 50% 100%; }
 }
 
 .hint {
