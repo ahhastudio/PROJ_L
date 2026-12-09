@@ -39,6 +39,13 @@ export interface Balance {
    * 화면만: 마왕성이 무너지는 시간, 엔딩 패널이 뜨기까지(실제 초), 무너지는 동안의 흔들림(1초당),
    * 고정 시점 — 초점은 마왕성 앞 focusBack(m), 눈은 그 초점 기준 화면 좌표 eye [x, y, z](m), 시선은 마왕성 자리 높이 lookHeight(m)
    */
+  /**
+   * 합동기: 처치 1마리당 게이지 gaugePerKill(× union.chargeRate), 힘 = (검기·화살·파이어볼 힘의 합) × powerMult × union.power × 차지 배율,
+   * 반폭 halfWidth(m), 힘 소모 계수 cost(1 미만), 끝난 자리에서 반경 blastRadius(m)·피해 = 처음 힘 × blastPower의 폭발.
+   * 화면만: poseSeconds 첫 사용 때의 포즈 연출 길이, poseShortSeconds 그 뒤의 짧은 연출(실제 초)
+   */
+  union: { gaugePerKill: number; powerMult: number; halfWidth: number; cost: number; blastRadius: number; blastPower: number;
+           poseSeconds: number; poseShortSeconds: number };
   ending: { collapseSeconds: number; panelDelay: number; shake: number; focusBack: number; eye: number[]; lookHeight: number };
   /** 화면 연출만(규칙과 무관): 진행 단계 문턱, 흔들림·번쩍임 배율, 층별 해금 단계와 세기. src/spectacle.ts가 읽는다. */
   spectacle: SpectacleTuning;
@@ -118,7 +125,12 @@ export interface PartyStats {
   mage: { power: number; halfWidth: number; radius: number; pierce: number };
   priest: { reach: number; powerSave: number; undeadDps: number };
   combo: { holyBlade: number; fireArrow: number; shatter: number };
+  union: { unlocked: boolean; power: number; chargeRate: number };
 }
+/** 날아가는 기술의 종류: 세 직업의 기술과 합동기. */
+export type ShotClass = 'sword' | 'archer' | 'mage' | 'union';
+/** 처치·발사를 일으킨 쪽: 직업 또는 합동기. */
+export type Attacker = ClassId | 'union';
 /** d·x는 발사 기준 좌표(발사선 몬스터일 때만 채워짐), wx·wy는 세계 좌표. key는 조회가 달라도 같은 몬스터면 같다. */
 export interface Monster {
   id: number; key: string; type: string; d: number; x: number; wx: number; wy: number;
@@ -127,20 +139,22 @@ export interface Monster {
 }
 /** d·x는 발사 기준 좌표. ox·oy·bearing은 그 좌표계(발사 지점과 방위). */
 export interface Projectile {
-  id: number; cls: 'sword' | 'archer' | 'mage'; d: number; x: number;
+  id: number; cls: ShotClass; d: number; x: number;
   ox: number; oy: number; bearing: number;
   power: number; pierceLeft: number; skipUntilD: number; alive: boolean;
   /** 직선 탄도: 높이 = h0 + d × slope(slope = tan pitch). endD에서 땅(ground)·하늘(sky)로 끝난다(endReason null이면 없음). */
   h0: number; slope: number; endD: number; endReason: ProjEndReason | null;
+  /** 끝나는 자리에서 터질 폭발의 피해(합동기만, 터지면 0). */
+  blast: number;
 }
 /** 기술이 땅에 닿았다 / 하늘로 날아갔다. */
 export type ProjEndReason = 'ground' | 'sky';
 export type SimEvent =
-  | { type: 'launch'; cls: ClassId; projId: number }
+  | { type: 'launch'; cls: Attacker; projId: number }
   | { type: 'sanctuary'; reach: number }
   | { type: 'hit'; projId: number; monsterId: number; damage: number }
   | { type: 'explode'; projId: number; d: number; x: number; radius: number }
-  | { type: 'kill'; monsterId: number; gold: number; by: ClassId }
+  | { type: 'kill'; monsterId: number; gold: number; by: Attacker }
   | { type: 'projEnd'; projId: number; d: number; x: number; reason?: ProjEndReason }
   | { type: 'raidBreach' }
   | { type: 'finished' };
@@ -153,4 +167,8 @@ export interface Progress {
   cleanup: { classes: ClassId[]; remaining: number };
   demonLordDefeated: boolean;
   landmarksDone: string[];
+  /** 합동기 게이지 0..1 */
+  unionGauge: number;
+  /** 합동기 긴 포즈 연출을 이미 봤나(처음 한 번만 길게) */
+  unionSeen: boolean;
 }

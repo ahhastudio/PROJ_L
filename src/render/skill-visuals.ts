@@ -1,7 +1,8 @@
-// 날아가는 기술의 모양: 검기(초승달), 화살(가는 빛과 꼬리), 파이어볼(불덩이와 불빛).
+// 날아가는 기술의 모양: 검기(초승달), 화살(가는 빛과 꼬리), 파이어볼(불덩이와 불빛), 합동기(네 색 빛줄기가 나선으로 감긴 덩어리).
 // 모두 원점을 기술 위치로 하는 Group이고 앞은 -z. 부르는 쪽이 Stage.place로 높이 height에 놓고 방위로 돌린다.
 import * as THREE from 'three';
 import { glowTexture } from './toon';
+import type { ShotClass } from '../sim/types';
 
 // ── 형상 ──────────────────────────────────────────────────────────
 
@@ -49,7 +50,7 @@ export function basic(color: number, additive: boolean, opacity = 1): THREE.Mesh
 // ── 날아가는 기술 모양 ────────────────────────────────────────────
 
 export interface ProjVisual {
-  cls: 'sword' | 'archer' | 'mage'; group: THREE.Group; height: number; anim: THREE.Object3D[]; lastD: number; lastX: number;
+  cls: ShotClass; group: THREE.Group; height: number; anim: THREE.Object3D[]; lastD: number; lastX: number;
   /** 속도감: 뒤로 길게 늘어나는 빛 꼬리(Effects가 붙인다) */
   streak?: THREE.Mesh;
 }
@@ -120,5 +121,41 @@ function makeFireball(): ProjVisual {
   return { cls: 'mage', group, height: 1.6, anim: [shell, halo, outer], lastD: 0, lastX: 0 };
 }
 
-export const MAKERS = { sword: makeSword, archer: makeArrow, mage: makeFireball };
+/** 합동기의 네 색(검사 빨강, 궁수 초록, 마법사 보라, 성직자 금색: 직업 색과 같다). */
+export const UNION_COLORS = [0xff3a2e, 0x36d84a, 0xa447ff, 0xffc531] as const;
+/** 합동기 나선 반지름(m)과 감긴 길이(m). */
+export const UNION_SPIRAL_RADIUS = 1.3;
+const UNION_SPIRAL_LENGTH = 6;
+
+/**
+ * 합동기: 흰 심 둘레로 네 색 빛줄기가 나선으로 감겨 뒤로 끌린다. anim[0]은 나선 묶음(Effects가 앞축으로 돌린다),
+ * anim[1]은 바깥 빛(맥동).
+ */
+function makeUnion(): ProjVisual {
+  const group = new THREE.Group();
+  const spin = new THREE.Group();
+  const steps = 28;
+  for (let c = 0; c < UNION_COLORS.length; c++) {
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const k = i / steps;
+      const a = (c / UNION_COLORS.length) * Math.PI * 2 + k * Math.PI * 3;
+      const r = UNION_SPIRAL_RADIUS * (1 - k * 0.55);
+      pts.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, k * UNION_SPIRAL_LENGTH - 0.6));
+    }
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.24, 6, false), basic(UNION_COLORS[c], false, 1));
+    spin.add(tube);
+    const head = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: UNION_COLORS[c], blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    head.scale.setScalar(1.6);
+    head.position.copy(pts[0]);
+    spin.add(head);
+  }
+  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.7, 1), basic(0xffffff, false, 1));
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xfff6e0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  halo.scale.setScalar(2.6);
+  group.add(spin, core, halo);
+  return { cls: 'union', group, height: 2.2, anim: [spin, halo], lastD: 0, lastX: 0 };
+}
+
+export const MAKERS: Record<ShotClass, () => ProjVisual> = { sword: makeSword, archer: makeArrow, mage: makeFireball, union: makeUnion };
 

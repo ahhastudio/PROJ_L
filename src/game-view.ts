@@ -1,4 +1,4 @@
-// 게임 상태 → HudView(순수, 단위 테스트 대상). 합동기 칸은 이후 태스크까지 숨겨 둔다.
+// 게임 상태 → HudView(순수, 단위 테스트 대상).
 import { aimState, type GameMode } from './game-flow';
 import { normBearing } from './sim/field';
 import type { ClassId, GameData, Monster, PartyStats, Progress } from './sim/types';
@@ -40,6 +40,8 @@ export interface HudState {
   run: { kills: number; gold: number; lead: number; fastForward: number } | null;
   /** 습격 중이면 nearestRaider 결과(없으면 null) */
   raid?: RaidInfo | null;
+  /** 다음 발사가 합동기로 예약됐나 */
+  unionArmed?: boolean;
 }
 
 export function buildHudView(s: HudState, data: GameData): HudView {
@@ -64,7 +66,7 @@ export function buildHudView(s: HudState, data: GameData): HudView {
     cleaning,
     cleanupRemaining: Math.max(0, p.cleanup.remaining),
     charge: s.mode === 'yard' || s.mode === 'raid' ? s.charge : 0,
-    union: { unlocked: false, gauge: 0 },
+    union: { unlocked: s.stats.union.unlocked, gauge: p.unionGauge, armed: s.unionArmed === true },
     fastForward: s.mode === 'run' && s.run ? s.run.fastForward : 1,
     aim: aimState(s.pitch ?? 0, data.balance.camera),
   };

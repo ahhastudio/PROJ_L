@@ -169,6 +169,11 @@
 .hud-union-key { position: relative; display: none; font-size: 11px; font-weight: 900; color: #fff; }
 .hud-union.full { animation: hud-pulse 0.9s ease-in-out infinite; box-shadow: 0 0 12px #c79bff; }
 .hud-union.full .hud-union-key { display: block; }
+/* 다음 발사가 합동기: 네 색 테두리가 돈다 */
+.hud-union.armed {
+  animation: hud-pulse 0.45s ease-in-out infinite;
+  box-shadow: 0 0 6px #ff3a2e, 0 0 12px #36d84a, 0 0 18px #a447ff, 0 0 26px #ffc531;
+}
 
 /* ---- 알림·골드 연출 ---- */
 /* 습격: 거리 바 대신 남은 수·거리 글자, 조준점 둘레의 방향 화살표, 큰 경고 */

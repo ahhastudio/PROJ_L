@@ -221,6 +221,7 @@ const FX_STATS: PartyStats = {
   mage: { power: 40, halfWidth: 0.5, radius: 4, pierce: 2 },
   priest: { reach: 60, powerSave: 0.25, undeadDps: 5 },
   combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
+  union: { unlocked: false, power: 1, chargeRate: 1 },
 };
 
 /**
@@ -288,7 +289,7 @@ function fxZone(at: number, type: string): SceneSetup {
     };
     reset();
     const proj = (id: number, cls: 'sword' | 'archer' | 'mage', d: number, x: number): Projectile => ({
-      id, cls, d: at + d, x, ox: 0, oy: 0, bearing: 0, power: 1, pierceLeft: 0, skipUntilD: 0, alive: true,
+      id, cls, d: at + d, x, ox: 0, oy: 0, bearing: 0, power: 1, pierceLeft: 0, skipUntilD: 0, alive: true, blast: 0,
       h0: 1.2, slope: 0, endD: 0, endReason: null,
     });
     const projectiles = [proj(1, 'sword', 6, 0), proj(2, 'archer', 9, -3.5), proj(3, 'mage', 11, 3)];
@@ -316,8 +317,25 @@ function fxZone(at: number, type: string): SceneSetup {
   };
 }
 
+/** 합동기 모양만: 처치 없이 네 색 나선이 앞으로 날아가는 것을 추적 카메라로 본다. */
+function unionScene(at: number): SceneSetup {
+  return ({ stage, world, rig }) => {
+    const effects = new Effects(stage, rig, world);
+    const p: Projectile = {
+      id: 1, cls: 'union', d: at, x: 0, ox: 0, oy: 0, bearing: 0, power: 1, pierceLeft: 0, skipUntilD: 0, alive: true, blast: 0,
+      h0: 1.2, slope: 0, endD: 0, endReason: null,
+    };
+    return (dt) => {
+      p.d += 40 * dt;
+      effects.sync([p]);
+      rig.follow(0, p.d, 0, dt);
+      effects.update(dt);
+    };
+  };
+}
 
 const SCENES: Record<string, SceneSetup> = {
+  'fx-union': unionScene(300),
   yard: yardScene(SPOTS.n, 0),
   'yard-e': yardScene(SPOTS.e, 0),
   'yard-s': yardScene(SPOTS.s, 0),

@@ -1,19 +1,19 @@
 import { burnUndead, createProjectile, stepProjectile } from './projectiles';
 import { CLASS_ORDER } from './types';
-import type { GameData, Launch, Monster, PartyStats, Projectile, RunResult, SimEvent } from './types';
+import type { GameData, Launch, Monster, PartyStats, Projectile, RunResult, ShotClass, SimEvent } from './types';
 
 const EPS = 1e-9;
 const LANDMARK_PREFIX = 'landmark:';
 
 /**
- * 한 판: 파티의 기술을 차례로 발사하고, 모두 끝날 때까지 규칙 간격으로 진행한다.
+ * 한 판: 파티의 기술을 차례로 발사하고(union이면 세 기술 대신 합동기 하나), 모두 끝날 때까지 규칙 간격으로 진행한다.
  * monsters는 발사선 몬스터(d 오름차순, d·x가 채워짐)이고, 판 도중 배열 자체는 바뀌지 않는다.
  */
 export class RunSim {
   readonly projectiles: Projectile[] = [];
   time = 0;
   finished = false;
-  private readonly flying: ('sword' | 'archer' | 'mage')[];
+  private readonly flying: ShotClass[];
   private launched = 0;
   private nextProjId = 1;
   private maxD = 0;
@@ -32,15 +32,16 @@ export class RunSim {
     private readonly stats: PartyStats,
     readonly monsters: Monster[],
     private readonly launch: Launch,
+    union = false,
   ) {
-    this.flying = CLASS_ORDER.filter(
+    this.flying = union ? ['union'] : CLASS_ORDER.filter(
       (c): c is 'sword' | 'archer' | 'mage' => c !== 'priest' && stats.active.includes(c),
     );
     this.sanctified = stats.active.includes('priest')
       ? monsters.filter((m) => m.undead && m.d <= stats.priest.reach) : [];
     let maxRadius = 0;
     for (const m of monsters) maxRadius = Math.max(maxRadius, m.radius);
-    this.margin = Math.max(stats.mage.radius, data.balance.fireArrowRadius) + maxRadius;
+    this.margin = Math.max(stats.mage.radius, data.balance.fireArrowRadius, union ? data.balance.union.blastRadius : 0) + maxRadius;
   }
 
   /**

@@ -1,10 +1,15 @@
 import { chargeMult } from './aim';
 import { maxShotDistance } from './field';
 import { SAVE_CAP } from './stats';
-import type { Balance, ClassId, Launch, Monster, PartyStats, ProjEndReason, Projectile, SimEvent } from './types';
+import type { Attacker, Balance, Launch, Monster, PartyStats, ProjEndReason, Projectile, ShotClass, SimEvent } from './types';
+
+/** 합동기의 처음 힘 = (검기·화살·파이어볼 힘의 합) × powerMult × union.power × 차지 배율. */
+export function unionPower(stats: PartyStats, chargeRatio: number, b: Balance): number {
+  return (stats.sword.power + stats.archer.power + stats.mage.power) * b.union.powerMult * stats.union.power * chargeMult(chargeRatio, b);
+}
 
 export function createProjectile(
-  id: number, cls: 'sword' | 'archer' | 'mage', launch: Launch,
+  id: number, cls: ShotClass, launch: Launch,
   stats: PartyStats, b: Balance, startD: number,
 ): Projectile {
   // 직선 탄도: 아래로 쏘면 땅(높이 0), 위로 쏘면 천장에 닿는 거리에서 끝난다. 수평이면 끝이 없다.
@@ -19,11 +24,12 @@ export function createProjectile(
   return {
     id, cls, d: startD, x: 0,
     ox: launch.ox, oy: launch.oy, bearing: launch.bearing,
-    power: stats[cls].power * chargeMult(launch.chargeRatio, b),
+    power: cls === 'union' ? unionPower(stats, launch.chargeRatio, b) : stats[cls].power * chargeMult(launch.chargeRatio, b),
     pierceLeft: cls === 'mage' ? stats.mage.pierce : 0,
     skipUntilD: 0,
     alive: true,
     h0, slope, endD, endReason,
+    blast: cls === 'union' ? unionPower(stats, launch.chargeRatio, b) * b.union.blastPower : 0,
   };
 }
 
@@ -56,7 +62,7 @@ function clipped(p: Projectile, d1: number): boolean {
   return p.endReason !== null && d1 >= p.endD;
 }
 
-function killMonster(m: Monster, by: ClassId, stats: PartyStats, out: SimEvent[]): void {
+function killMonster(m: Monster, by: Attacker, stats: PartyStats, out: SimEvent[]): void {
   m.hp = 0;
   m.alive = false;
   out.push({ type: 'kill', monsterId: m.id, gold: m.gold * stats.goldMult, by });
@@ -67,7 +73,7 @@ function killMonster(m: Monster, by: ClassId, stats: PartyStats, out: SimEvent[]
  * h: 폭발 높이(m). 몬스터 키 위로 반경보다 높이 떨어진 폭발은 닿지 않는다(기본 0 = 땅).
  */
 export function explodeAt(
-  d: number, x: number, radius: number, damage: number, by: ClassId, projId: number,
+  d: number, x: number, radius: number, damage: number, by: Attacker, projId: number,
   monsters: Monster[], stats: PartyStats, out: SimEvent[], h = 0,
 ): void {
   out.push({ type: 'explode', projId, d, x, radius });
@@ -130,12 +136,27 @@ function stepFireball(
   else if (d1 >= maxShotDistance(b)) endProjectile(p, out);
 }
 
-/** 검기·화살·파이어볼을 dt초 전진시키며 닿는 몬스터에 힘을 쓴다. 몬스터와 기술을 직접 바꾼다. */
+/**
+ * 검기·화살·파이어볼·합동기를 dt초 전진시키며 닿는 몬스터에 힘을 쓴다. 몬스터와 기술을 직접 바꾼다.
+ * 합동기는 끝나는 자리(힘이 다함·땅·하늘·사거리 끝)에서 한 번 크게 터진다.
+ */
 export function stepProjectile(
   p: Projectile, monsters: Monster[], stats: PartyStats, b: Balance,
   dt: number, slack: number, out: SimEvent[],
 ): void {
   if (!p.alive) return;
+  stepShot(p, monsters, stats, b, dt, slack, out);
+  if (p.cls === 'union' && !p.alive && p.blast > 0) {
+    const h = p.slope === 0 ? 0 : Math.max(0, projectileHeight(p, p.d));
+    explodeAt(p.d, p.x, b.union.blastRadius, p.blast, 'union', p.id, monsters, stats, out, h);
+    p.blast = 0;
+  }
+}
+
+function stepShot(
+  p: Projectile, monsters: Monster[], stats: PartyStats, b: Balance,
+  dt: number, slack: number, out: SimEvent[],
+): void {
   if (p.power <= 0) {
     endProjectile(p, out);
     return;
@@ -149,8 +170,8 @@ export function stepProjectile(
     stepFireball(p, monsters, stats, b, d1, slack, out, reason);
     return;
   }
-  const halfWidth = stats[p.cls].halfWidth;
-  const classFactor = p.cls === 'archer' ? 1 - stats.archer.pierceKeep : 1;
+  const halfWidth = p.cls === 'union' ? b.union.halfWidth : stats[p.cls].halfWidth;
+  const classFactor = p.cls === 'archer' ? 1 - stats.archer.pierceKeep : p.cls === 'union' ? b.union.cost : 1;
 
   const targets = monsters
     .filter((m) => {
