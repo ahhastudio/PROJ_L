@@ -3,12 +3,12 @@ import { burnUndead, createProjectile, stepProjectile } from './projectiles';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
 import { CLASS_ORDER } from './types';
-import type { GameData, Launch, Monster, PartyStats, Projectile, SimEvent } from './types';
+import type { GameData, Launch, Monster, PartyStats, Projectile, ShotClass, SimEvent } from './types';
 
 const EPS = 1e-9;
 const PROJECTILE_OVERSHOOT = 50;   // 시작 구역 끝을 이만큼 넘으면 기술 소멸(m)
 
-interface Scheduled { at: number; cls: 'sword' | 'archer' | 'mage'; launch: Launch; stats: PartyStats; }
+interface Scheduled { at: number; cls: ShotClass; launch: Launch; stats: PartyStats; }
 
 /** 습격: 몬스터가 집으로 걸어오는 동안 플레이어가 반복해서 쏜다. */
 export class RaidSim {
@@ -49,10 +49,11 @@ export class RaidSim {
     }
   }
 
-  /** 지금 시각부터 launchGap 간격으로 기술을 발사하도록 예약한다. */
-  fire(stats: PartyStats, launch: Launch): void {
+  /** 지금 시각부터 launchGap 간격으로 기술을 발사하도록 예약한다. union이면 합동기 하나만 바로. */
+  fire(stats: PartyStats, launch: Launch, union = false): void {
     let n = 0;
-    for (const cls of CLASS_ORDER) {
+    if (union) this.schedule.push({ at: this.time, cls: 'union', launch, stats });
+    else for (const cls of CLASS_ORDER) {
       if (cls === 'priest' || !stats.active.includes(cls)) continue;
       this.schedule.push({ at: this.time + n * this.data.balance.launchGap, cls, launch, stats });
       n++;

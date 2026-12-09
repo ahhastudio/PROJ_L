@@ -6,7 +6,7 @@ import { RunSim } from '../../src/sim/run';
 import { computeStats } from '../../src/sim/stats';
 import { newProgress } from '../../src/sim/progress';
 import { CLASS_ORDER } from '../../src/sim/types';
-import type { ClassId, Launch, Monster, PartyStats, SimEvent } from '../../src/sim/types';
+import type { Attacker, ClassId, Launch, Monster, PartyStats, SimEvent } from '../../src/sim/types';
 
 const data = GAME_DATA;
 const b = data.balance;
@@ -22,6 +22,7 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
     mage: { power: 50, halfWidth: 2, radius: 4, pierce: 2 },
     priest: { reach: 150, powerSave: 0.25, undeadDps: 1 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
+    union: { unlocked: false, power: 1, chargeRate: 1 },
     ...over,
   };
 }
@@ -35,11 +36,11 @@ function mk(d: number, hp: number, over: Partial<Monster> = {}): Monster {
   };
 }
 
-interface Played { sim: RunSim; events: SimEvent[]; launchTimes: { cls: ClassId; time: number }[]; steps: number }
+interface Played { sim: RunSim; events: SimEvent[]; launchTimes: { cls: Attacker; time: number }[]; steps: number }
 function play(stats: PartyStats, monsters: Monster[], launch: Launch = FULL): Played {
   const sim = new RunSim(data, stats, monsters, launch);
   const events: SimEvent[] = [];
-  const launchTimes: { cls: ClassId; time: number }[] = [];
+  const launchTimes: { cls: Attacker; time: number }[] = [];
   let steps = 0;
   const dt = 1 / b.simHz;
   const limit = Math.ceil(b.maxRunSimSeconds * b.simHz) + 10;

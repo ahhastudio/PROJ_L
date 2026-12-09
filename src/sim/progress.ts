@@ -1,10 +1,12 @@
 import type { Rng } from './rng';
-import type { ClassId, GameData, NodeDef, Progress, RunResult } from './types';
+import { CLASS_ORDER } from './types';
+import type { ClassId, GameData, NodeDef, PartyStats, Progress, RunResult } from './types';
 
 export function newProgress(): Progress {
   return {
     version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false,
     cleanup: { classes: [], remaining: 0 }, demonLordDefeated: false, landmarksDone: [],
+    unionGauge: 0, unionSeen: false,
   };
 }
 
@@ -90,4 +92,21 @@ export function tickCleanup(p: Progress, dt: number): void {
   if (p.cleanup.remaining <= 0) return;
   p.cleanup.remaining = Math.max(0, p.cleanup.remaining - dt);
   if (p.cleanup.remaining === 0) p.cleanup.classes = [];
+}
+
+/** 합동 게이지: 처치 kills마리만큼 채운다(해금 전에는 그대로). 1에서 멈춘다. 합동기 자신의 처치는 넣지 않는다(부르는 쪽 몫). */
+export function chargeUnion(p: Progress, kills: number, stats: PartyStats, data: GameData): void {
+  if (!stats.union.unlocked || !(kills > 0)) return;
+  p.unionGauge = Math.min(1, p.unionGauge + kills * data.balance.union.gaugePerKill * stats.union.chargeRate);
+}
+
+/** 합동기를 쓸 수 있나: 해금, 게이지 가득, 네 직업이 모두 발사에 참여(정리 중이 아님). */
+export function unionReady(p: Progress, stats: PartyStats): boolean {
+  return stats.union.unlocked && p.unionGauge >= 1 && CLASS_ORDER.every((c) => stats.active.includes(c));
+}
+
+/** 합동기를 썼다: 게이지를 비우고 긴 포즈 연출을 본 것으로 둔다. */
+export function spendUnion(p: Progress): void {
+  p.unionGauge = 0;
+  p.unionSeen = true;
 }

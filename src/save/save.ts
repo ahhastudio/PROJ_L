@@ -60,6 +60,11 @@ function cleanCleanup(v: unknown, cap: number): Progress['cleanup'] {
   return { classes, remaining };
 }
 
+/** 합동 게이지: 숫자가 아니거나 없으면 0, 0..1로 자른다(형식이 틀려도 저장 전체를 버리지 않는다). */
+function cleanGauge(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
+}
+
 /** 실제 이벤트 대상 id만, 중복 없이. 배열이 아니면 빈 목록. */
 function cleanLandmarks(v: unknown, data: GameData): string[] {
   if (!Array.isArray(v)) return [];
@@ -97,6 +102,8 @@ function parse(raw: string, data: GameData): Progress {
     cleanup: cleanCleanup(o.cleanup, data.balance.cleanupSeconds),
     demonLordDefeated: cleanBool(o.demonLordDefeated),
     landmarksDone: cleanLandmarks(o.landmarksDone, data),
+    unionGauge: cleanGauge(o.unionGauge),
+    unionSeen: cleanBool(o.unionSeen),
   };
 }
 

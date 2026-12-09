@@ -7,13 +7,13 @@ import * as THREE from 'three';
 import { GAME_DATA } from '../sim/data';
 import { toWorld } from '../sim/field';
 import { projectileHeight } from '../sim/projectiles';
-import type { ClassId, Monster, Projectile, SimEvent, SpectacleTuning } from '../sim/types';
+import type { ClassId, Monster, Projectile, ShotClass, SimEvent, SpectacleTuning } from '../sim/types';
 import { KillChain, MAX_TIER, destructionFx, launchBlend, newDestructionFx } from '../spectacle';
 import type { CameraRig } from './camera';
 import { Debris } from './debris';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
-import { MAKERS, basic, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, UNION_COLORS, UNION_SPIRAL_RADIUS, basic, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture, toonMaterial } from './toon';
 import type { BrokenProp } from './props';
@@ -45,7 +45,7 @@ const SMOKE = new THREE.Color(0x5a4c4c);
 const DIRT = [0x7a5a3a, 0x5e4630, 0x9a7a52];
 /** 목록에서 빠진 기술의 좌표계를 기억해 두는 개수(이벤트가 늦게 와도 자리를 잡게). */
 const MAX_FRAMES = 64;
-const SKILL_COLOR: Record<ClassId, number> = { sword: 0x7ad8ff, archer: 0xd8ff6a, mage: 0xff7a1a, priest: 0xffe27a };
+const SKILL_COLOR: Record<ClassId | ShotClass, number> = { sword: 0x7ad8ff, archer: 0xd8ff6a, mage: 0xff7a1a, priest: 0xffe27a, union: 0xfff6e0 };
 
 // ── 짧은 이펙트 조각들 ────────────────────────────────────────────
 
@@ -86,7 +86,7 @@ export class Effects {
   private readonly camera: CameraRig;
   private readonly world: World | null;
   private readonly visuals = new Map<number, ProjVisual>();
-  private readonly spare: Record<'sword' | 'archer' | 'mage', ProjVisual[]> = { sword: [], archer: [], mage: [] };
+  private readonly spare: Record<ShotClass, ProjVisual[]> = { sword: [], archer: [], mage: [], union: [] };
   private readonly particles: Particle[] = [];
   private nextParticle = 0;
   private readonly debris: Debris;
@@ -170,7 +170,7 @@ export class Effects {
 
   /** 이펙트 재질의 셰이더를 미리 컴파일해 첫 처치·폭발 때 멈칫하지 않게 한다. */
   private warmUp(): void {
-    for (const cls of ['sword', 'archer', 'mage'] as const) {
+    for (const cls of ['sword', 'archer', 'mage', 'union'] as const) {
       const v = MAKERS[cls]();
       this.ensureStreak(v);
       this.stage.origin.add(v.group);
@@ -320,6 +320,7 @@ export class Effects {
         const f = this.frameOf(e.projId, projectiles);
         if (!f) return;
         const w = toWorld(e.d, e.x, f.ox, f.oy, f.bearing);
+        if (projectiles.find((x) => x.id === e.projId)?.cls === 'union') this.unionBlast(w.wx, w.wy, e.radius);
         this.boom(w.wx, w.wy, e.radius);
         if (this.popBudget > 0 && this.dfx.ring > 0) {
           this.popBudget--;
@@ -389,7 +390,8 @@ export class Effects {
         this.ensureStreak(v);
         this.launchOffsets.delete(p.id);
         const fresh = this.launched.delete(p.id);
-        if (this.launchOrigin && fresh && this.launchOrigin(p.cls, this.tipSpot)) {
+        // 합동기는 파티 한가운데(발사 지점)에서 나간다: 한 사람의 무기 끝에 붙이지 않는다
+        if (this.launchOrigin && fresh && p.cls !== 'union' && this.launchOrigin(p.cls, this.tipSpot)) {
           const w0 = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
           const y0 = v.height + projectileHeight(p, p.d) - p.h0;
           this.launchOffsets.set(p.id, { dx: this.tipSpot.wx - w0.wx, dy: this.tipSpot.wy - w0.wy, dh: this.tipSpot.h - y0, d0: p.d, t0: this.clock });
@@ -434,7 +436,8 @@ export class Effects {
     if (!this.world) return;
     const a = toWorld(lastD, lastX, p.ox, p.oy, p.bearing);
     const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
-    const hw = p.cls === 'sword' ? this.swordHalfWidth : p.cls === 'archer' ? this.archerHalfWidth : this.mageHalfWidth;
+    const hw = p.cls === 'sword' ? this.swordHalfWidth : p.cls === 'archer' ? this.archerHalfWidth
+      : p.cls === 'union' ? GAME_DATA.balance.union.halfWidth : this.mageHalfWidth;
     this.world.breakProps(a.wx, a.wy, w.wx, w.wy, hw, this.onPropBreak, projectileHeight(p, lastD), projectileHeight(p, p.d));
   }
 
@@ -450,6 +453,37 @@ export class Effects {
   /** 이벤트의 projId가 가리키는 기술의 좌표계: 목록에서 찾고, 없으면 기억해 둔 것. */
   private frameOf(projId: number, projectiles: Projectile[]): Frame | undefined {
     return projectiles.find((x) => x.id === projId) ?? this.frames.get(projId);
+  }
+
+  /**
+   * 합동기 포즈: 용사 (wx, wy) 뒤에서 직업 색 연기가 뭉게뭉게 솟는다. strength 0..1(처음 터질 때 1, 이어지는 동안 작게).
+   */
+  unionSmoke(wx: number, wy: number, color: number, strength = 1): void {
+    const n = Math.max(1, Math.round(10 * strength));
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.random() * 0.8;
+      this.spawn(wx + Math.cos(a) * r, wy + Math.sin(a) * r, 0.3 + Math.random() * 0.8, color, {
+        vx: Math.cos(a) * (0.6 + Math.random()), vy: 2 + Math.random() * 2.5, vz: Math.sin(a) * (0.6 + Math.random()),
+        life: 1.1 + Math.random() * 0.5, s0: 1.2, s1: 3.2, grav: -0.4, additive: false, op: 0.75,
+      });
+    }
+  }
+
+  /** 합동기가 끝나는 자리의 큰 폭발: 네 색 고리와 네 색 불꽃이 함께 퍼진다. */
+  private unionBlast(wx: number, wy: number, radius: number): void {
+    this.sink?.flash(0.6);
+    this.camera.shake(0.8);
+    for (let c = 0; c < UNION_COLORS.length; c++) {
+      const col = UNION_COLORS[c];
+      this.ring(wx, wy, 0.15 + c * 0.05, radius * 0.2, radius * (1.2 + c * 0.25), 0.7 + c * 0.08, col);
+      for (let i = 0; i < 12; i++) {
+        const a = Math.random() * Math.PI * 2, sp = radius * (0.4 + Math.random() * 0.6);
+        this.spawn(wx, wy, 1 + Math.random() * 2, col, {
+          vx: Math.cos(a) * sp, vy: 4 + Math.random() * 6, vz: Math.sin(a) * sp, life: 0.9, s0: 2.2, s1: 0.2, grav: 4, additive: true,
+        });
+      }
+    }
+    this.blob(wx, wy, 2, radius * 0.3, radius * 0.9, 0.35, 1);
   }
 
   update(dt: number): void {
@@ -489,6 +523,9 @@ export class Effects {
       v.anim[0].scale.set(1.06 * k, 1, 1.25 * k);
     } else if (v.cls === 'archer') {
       v.anim[0].scale.setScalar(1.5 + Math.sin(t * 40) * 0.3);
+    } else if (v.cls === 'union') {
+      v.anim[0].rotation.z = t * 7;
+      v.anim[1].scale.setScalar(2.6 * (1 + Math.sin(t * 22) * 0.12));
     } else {
       v.anim[0].rotation.set(t * 5, t * 7, 0);
       const k = 1 + Math.sin(t * 25) * 0.1;
@@ -502,6 +539,20 @@ export class Effects {
     const n = Math.round((v.cls === 'mage' ? 7 : v.cls === 'sword' ? 2 : 1) * (1 + this.tier * 0.35));
     // 꼬리 자리는 발사 좌표(d 앞, x 오른쪽)로 정하고 세계 좌표로 바꾼다
     const at = (dd: number, xx: number) => toWorld(dd, xx, p.ox, p.oy, p.bearing);
+    if (v.cls === 'union') {
+      // 네 색 알갱이가 나선 자리에서 뒤로 흩어진다
+      const spin = v.anim[0].rotation.z;
+      for (let c = 0; c < UNION_COLORS.length; c++) {
+        const k = Math.random();
+        const a = spin + (c / UNION_COLORS.length) * Math.PI * 2;
+        const d = v.lastD + (p.d - v.lastD) * k;
+        const w = at(d - 1, p.x + Math.cos(a) * UNION_SPIRAL_RADIUS);
+        this.spawn(w.wx, w.wy, Math.max(0.2, this.trailLift + v.height + Math.sin(a) * UNION_SPIRAL_RADIUS), UNION_COLORS[c], {
+          vx: (Math.random() - 0.5) * 1.5, vy: 0.5 + Math.random(), vz: (Math.random() - 0.5) * 1.5, life: 0.6, s0: 0.9, s1: 0.1, grav: 0, additive: false,
+        });
+      }
+      return;
+    }
     for (let i = 0; i < n; i++) {
       const k = Math.random();
       const d = v.lastD + (p.d - v.lastD) * k, x = v.lastX + (p.x - v.lastX) * k;

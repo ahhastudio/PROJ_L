@@ -25,8 +25,16 @@ describe('buildHudView', () => {
     expect(v.run).toBeNull();
     expect(v.fastForward).toBe(1);
     expect(v.raidBearing).toBeNull();
-    expect(v.union).toEqual({ unlocked: false, gauge: 0 });
+    expect(v.union).toEqual({ unlocked: false, gauge: 0, armed: false });
     expect(v.unlocked).toEqual(['sword']);
+  });
+
+  it('합동기: 해금되면 저장된 게이지와 예약 상태를 보인다', () => {
+    const s = state();
+    s.stats = { ...s.stats, union: { unlocked: true, power: 1, chargeRate: 1 } };
+    s.progress = { ...s.progress, unionGauge: 0.7 };
+    expect(buildHudView(s, GAME_DATA).union).toEqual({ unlocked: true, gauge: 0.7, armed: false });
+    expect(buildHudView({ ...s, unionArmed: true }, GAME_DATA).union.armed).toBe(true);
   });
 
   it('판: phase run, 맨 앞 기술 거리·처치·골드·배속, 차지 0', () => {

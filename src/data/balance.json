@@ -51,5 +51,6 @@
     "warnSeconds": 2, "lingerSeconds": 1.2,
     "lookDownDeg": 9, "breachFlash": 0.6, "breachShake": 0.5
   },
+  "union": { "gaugePerKill": 0.004, "powerMult": 2, "halfWidth": 4, "cost": 0.5, "blastRadius": 25, "blastPower": 0.5, "poseSeconds": 2.5, "poseShortSeconds": 0.9 },
   "ending": { "collapseSeconds": 4, "panelDelay": 2.5, "shake": 0.35, "focusBack": 420, "eye": [110, 28, 0], "lookHeight": 40 }
 }

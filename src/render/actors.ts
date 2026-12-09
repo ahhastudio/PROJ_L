@@ -120,7 +120,9 @@ export class Party {
    * 그 직업의 기술이 나갔다(sim 발사 이벤트): 무기 끝 번쩍임. 발사 박자의 차례 공격이 아직이면 지금 휘두르고,
    * 이미 휘둘렀으면 번쩍임만. 박자가 없으면(확인용 장면) 그냥 공격 동작.
    */
-  fire(cls: ClassId): void {
+  fire(cls: ClassId | 'union'): void {
+    // 합동기: 발사에 참여한 모두가 한꺼번에 휘두른다
+    if (cls === 'union') { for (const h of this.heroes) if (h.visible && !h.cleaning) { h.flash = 1; this.strike(h); } return; }
     const h = this.heroes.find((x) => x.cls === cls);
     if (!h || h.cleaning) return;
     h.flash = 1;
@@ -152,6 +154,17 @@ export class Party {
       if (!hero.visible || hero.cleaning) continue;
       const [wx, wy] = this.spotOf(hero.cls, this.balance);
       out.push({ x: wx, y: wy, h });
+    }
+    return out;
+  }
+
+  /** 발사에 참여하는 용사들의 직업과 선 자리(sim). */
+  heroSpots(out: { cls: ClassId; wx: number; wy: number }[]): { cls: ClassId; wx: number; wy: number }[] {
+    out.length = 0;
+    for (const hero of this.heroes) {
+      if (!hero.visible || hero.cleaning) continue;
+      const [wx, wy] = this.spotOf(hero.cls, this.balance);
+      out.push({ cls: hero.cls, wx, wy });
     }
     return out;
   }

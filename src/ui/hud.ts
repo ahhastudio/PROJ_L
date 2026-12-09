@@ -76,8 +76,8 @@ export interface HudView {
   cleanupRemaining: number;
   /** 차지 비율 0..1 */
   charge: number;
-  /** 합동 게이지(해금 전에는 슬롯을 숨긴다) */
-  union: { unlocked: boolean; gauge: number };
+  /** 합동 게이지(해금 전에는 슬롯을 숨긴다). armed: 다음 발사가 합동기다 */
+  union: { unlocked: boolean; gauge: number; armed?: boolean };
   /** 빨리 감기 배속(1이면 숨김) */
   fastForward: number;
   /** 조준점 상태: 수평 고정 / 땅에 박힘 / 하늘로 날아감(없으면 level) */
@@ -326,6 +326,7 @@ export class Hud {
       const g = Math.min(1, Math.max(0, Number.isFinite(v.union.gauge) ? v.union.gauge : 0));
       this.unionFill.style.setProperty('--fill', `${(g * 360).toFixed(1)}deg`);
       this.unionSlot.classList.toggle('full', g >= 1);
+      this.unionSlot.classList.toggle('armed', g >= 1 && v.union.armed === true);
     }
   }
 

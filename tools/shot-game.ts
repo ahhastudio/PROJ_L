@@ -989,7 +989,77 @@ function guard(fn: Scenario): Scenario {
   };
 }
 
+
+// 합동기: 넷 해금·게이지 가득 → HUD 칸이 맥동, R로 예약(네 색 테두리) → 발사하면 처음 한 번은 긴 포즈(넷이 기운을 모으고 뒤에서 색 연기),
+// 이어서 네 색 나선 하나가 날아가고 끝에서 네 색 폭발. 쓰고 나면 게이지 0, 두 번째부터는 짧은 포즈.
+const gameUnion: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => {
+    const g = window.__game!;
+    g.debugGold(1e12); g.debugBuyAll(); g.debugAutoFire(false); g.debugBearing(0);
+    // 습격·엔딩이 끼어들지 않게: 습격은 다 막았고 최고 거리는 끝(최고 거리 앞은 배속으로 지나간다)
+    g.debugProgress({ unionGauge: 1, unionSeen: false, bestDistance: 10000, raidsCleared: 4, raidPending: false });
+  });
+  const s0 = await frames(ctx, 3);
+  check(ctx, s0.unlocked.length === 4 && (s0.levels.union_unlock ?? 0) === 1, `넷 해금, 합동기 해금 (${s0.unlocked.join(',')})`);
+  check(ctx, s0.union.ready && !s0.union.armed, '게이지가 가득 차 합동기를 쓸 수 있다');
+  check(ctx, await visible(ctx, '.hud-union.full'), 'HUD 합동 칸이 가득 차 맥동한다');
+  await page.keyboard.press('KeyR');
+  const s1 = await waitState(ctx, 'R로 합동기 예약', (x) => x.union.armed);
+  check(ctx, s1.union.armed && await visible(ctx, '.hud-union.armed'), 'R: 다음 발사가 합동기(HUD 네 색 테두리)');
+  await snap(ctx, 'game-union-armed');
+  await page.keyboard.press('KeyR');
+  await waitState(ctx, 'R을 다시 누르면 취소', (x) => !x.union.armed);
+  await page.keyboard.press('KeyR');
+  await waitState(ctx, '다시 예약', (x) => x.union.armed);
+
+  await page.evaluate(() => { window.__game!.debugFrameDt(1 / 30); window.__game!.debugFreezeUnion({ pose: 0.55 }); });
+  await page.evaluate((b) => window.__game!.debugFire(b, 1), PACK_BEARING);
+  const r0 = await waitState(ctx, '합동기 판 시작', (x) => x.mode === 'run');
+  check(ctx, r0.union.run && r0.union.gauge === 0 && !r0.union.armed, `합동기 판, 게이지 0 (${r0.union.gauge})`);
+  check(ctx, (r0.union.pose ?? 0) > 2, `처음은 긴 포즈 (${r0.union.pose?.toFixed(2)}초)`);
+  await snapWhenFrozen(ctx, 'game-union-pose');
+  const r1 = await state(page);
+  check(ctx, r1.simTime === 0, `포즈 동안 sim은 멈춰 있다 (sim ${r1.simTime})`);
+
+  // 비행: 추적 카메라로 넘어가고 반 초쯤 지난 뒤(프레임 dt 고정) 멈추고 찍는다. 루프를 풀기 전에 폭발 멈춤을 건다
+  await page.evaluate(() => window.__game!.debugFreezeAtBeat('follow'));
+  await page.waitForFunction(() => window.__shotFreeze === true, undefined, { timeout: WAIT_MS, polling: 200 });
+  await page.evaluate('window.__shotFreeze = false');
+  await frames(ctx, 12);
+  await page.evaluate('window.__shotFreeze = true');
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: ctx.file('game-union-flight'), timeout: 120_000 });
+  console.log(ctx.file('game-union-flight'));
+  const fl = await state(page);
+  check(ctx, fl.union.run && fl.finished === false, `합동기가 날아가는 중 (sim ${fl.simTime?.toFixed(2)}초, 처치 ${fl.kills})`);
+  await page.evaluate(() => { window.__game!.debugFreezeUnion({ blast: 6 }); window.__shotFreeze = false; });
+  for (let i = 0; i < 40 && !(await page.evaluate(() => window.__shotFreeze === true)); i++) {
+    const st = await state(page);
+    console.log(`  … 합동기 lead ${st.lead?.toFixed(0)}m, sim ${st.simTime?.toFixed(2)}초, 배속 ${st.scale?.toFixed(1)}, 끝 ${st.finished}`);
+    await page.waitForTimeout(10_000);
+  }
+  await snapWhenFrozen(ctx, 'game-union-blast');
+  await page.evaluate(() => window.__game!.debugFrameDt(null));
+  const end = await untilResult(ctx);
+  check(ctx, end.union.gauge === 0, `합동기 판의 처치는 게이지를 채우지 않는다 (${end.union.gauge})`);
+  check(ctx, (end.kills ?? 0) > 0, `합동기로 처치 ${end.kills}`);
+  await closeResultToYard(ctx, 'Enter');
+
+  // 두 번째: 짧은 포즈
+  await page.evaluate(() => window.__game!.debugProgress({ unionGauge: 1 }));
+  await frames(ctx, 2);
+  await page.keyboard.press('KeyR');
+  await waitState(ctx, '두 번째 예약', (x) => x.union.armed);
+  await page.evaluate((b) => window.__game!.debugFire(b, 1), PACK_BEARING);
+  const r2 = await waitState(ctx, '두 번째 합동기 판', (x) => x.mode === 'run');
+  check(ctx, r2.union.run && (r2.union.pose ?? 9) <= 1, `두 번째부터는 짧은 포즈 (${r2.union.pose?.toFixed(2)}초)`);
+  await untilResult(ctx);
+};
+
 export const GAME_SCENARIOS: Record<string, Scenario> = {
+  'game-union': guard(gameUnion),
   'game-yard': guard(gameYard),
   'game-walk': guard(gameWalk),
   'game-charge': guard(gameCharge),
