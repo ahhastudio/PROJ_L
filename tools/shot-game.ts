@@ -341,7 +341,7 @@ const gameTree: Scenario = async (ctx) => {
   const t = await waitState(ctx, '아이콘으로 스킬트리 열기', (s) => s.mode === 'tree' && s.treeOpen);
   check(ctx, t.suspended, '트리 동안 게임 입력 멈춤');
   check(ctx, !(await visible(ctx, '.hud-top')), '트리 동안 HUD 숨김');
-  check(ctx, await visible(ctx, '.tree-to-yard') && (await hudText(ctx, '.tree-to-yard')) === '마당으로', '하단에 [마당으로] 버튼');
+  check(ctx, await visible(ctx, '.tree-to-yard') && !(await visible(ctx, '.tree-reset')), '집 버튼이 보이고 저장 초기화는 숨어 있다');
   await page.waitForTimeout(500);
   await snap(ctx, 'game-tree');
   const gold0 = t.gold;
@@ -371,7 +371,7 @@ const gameTree: Scenario = async (ctx) => {
   await page.locator('.tree-buy').click({ force: true, timeout: 5000 }).catch(() => undefined);
   await frames(ctx, 1).catch(() => undefined);
   const g2 = (await state(page)).gold;
-  check(ctx, g2 === g1 && (await hudText(ctx, '.tree-buy')) === '최대 레벨', `최대 레벨 노드는 구매되지 않는다 (골드 ${g1} → ${g2})`);
+  check(ctx, g2 === g1 && (await hudText(ctx, '.tree-buy')) === 'MAX', `최대 레벨 노드는 구매되지 않는다 (골드 ${g1} → ${g2})`);
   await page.evaluate(() => window.__game!.debugGold(1e15));
   await page.waitForTimeout(200);
   const big = await hudText(ctx, '.tree-gold-num');
@@ -396,6 +396,7 @@ const gameTree: Scenario = async (ctx) => {
   // 저장 초기화: 확인 창을 거친다(취소하면 그대로)
   await page.keyboard.press('KeyT');
   await waitState(ctx, '트리 열기', (s) => s.mode === 'tree' && s.treeOpen);
+  await page.locator('.tree-gear').click();
   await page.locator('.tree-reset').click();
   check(ctx, await visible(ctx, '.tree-confirm'), '초기화 버튼은 확인 창을 띄운다');
   await page.waitForTimeout(300);
@@ -403,6 +404,7 @@ const gameTree: Scenario = async (ctx) => {
   await page.locator('.tree-confirm-no').click();
   const kept = await state(page);
   check(ctx, !(await visible(ctx, '.tree-confirm')) && kept.gold > 1e14 && kept.unlocked.length === 4, '취소하면 아무것도 지우지 않는다');
+  await page.locator('.tree-gear').click();
   await page.locator('.tree-reset').click();
   await page.locator('.tree-confirm-yes').click();
   const wiped = await waitState(ctx, '초기화 반영', (s) => s.gold === 0);
@@ -822,7 +824,7 @@ async function snapFrozen(ctx: ScenarioCtx, shot: string): Promise<void> {
 async function placeParty(ctx: ScenarioCtx): Promise<void> {
   const { page } = ctx;
   await frames(ctx, 2);
-  const labels = () => page.evaluate(() => [...document.querySelectorAll('.place-pad')].map((e) => e.textContent ?? ''));
+  const labels = () => page.evaluate(() => [...document.querySelectorAll('.place-pad')].map((e) => e.getAttribute('aria-label') ?? ''));
   const before = await labels();
   check(ctx, before.filter((x) => x !== '빈자리').length === 3, `동료 셋이 미리 놓여 있다 (${before.join(',')})`);
   await snap(ctx, 'game-raid-place');

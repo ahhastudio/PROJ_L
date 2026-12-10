@@ -2,6 +2,7 @@
 // 순수 함수(layoutNodes, classifyNode, describeEffects, formatCost, clampView 등)와 DOM 없는 TreeModel은 단위 테스트 대상이고,
 // TreeScreen은 그 위에 SVG/DOM을 얹은 껍데기다.
 import './tree.css';
+import { ICON } from './hud';
 import { buyNode, canBuy, nodeCost, requirementsMet } from '../sim/progress';
 import type { Branch, GameData, NodeDef, Progress } from '../sim/types';
 import { formatNumber } from './format';
@@ -312,6 +313,8 @@ export class TreeScreen {
     this.requestClose();
   };
 
+  private resetBtn: HTMLButtonElement | null = null;
+
   constructor(o: TreeScreenOptions) {
     this.model = new TreeModel(o.data, o.progress, o.onBuy);
     this.onClose = o.onClose;
@@ -320,14 +323,18 @@ export class TreeScreen {
     this.root = el('div', 'tree-root');
     this.root.hidden = true;
     const top = el('header', 'tree-top');
-    top.append(el('div', 'tree-title', '스킬 트리'));
     top.append(this.buildZoomButtons());
     this.gold = el('div', 'tree-gold');
     top.append(this.gold);
-    const close = el('button', 'tree-btn tree-close', '돌아가기');
-    close.type = 'button';
-    close.addEventListener('click', () => this.requestClose());
-    top.append(close);
+    const iconBtn = (cls: string, icon: string, label: string): HTMLButtonElement => {
+      const x = el('button', `tree-btn tree-icon ${cls}`);
+      x.type = 'button';
+      x.innerHTML = icon;
+      x.setAttribute('aria-label', label);
+      return x;
+    };
+    const toYard = iconBtn('tree-to-yard', ICON.house, '마당으로');
+    toYard.addEventListener('click', () => this.requestClose());
 
     const body = el('div', 'tree-body');
     this.map = el('div', 'tree-map');
@@ -343,13 +350,15 @@ export class TreeScreen {
     });
     body.append(this.map, this.panel);
 
-    // 하단: 저장 초기화(확인 창을 거친다)와 마당으로
-    const bottom = el('footer', 'tree-bottom');
+    // 톱니바퀴 → 휴지통(저장 초기화, 확인 창을 거친다)
     if (o.onReset) {
       const onReset = o.onReset;
-      const reset = el('button', 'tree-btn tree-reset', '저장 초기화');
-      reset.type = 'button';
-      bottom.append(reset);
+      const reset = iconBtn('tree-reset', ICON.trash, '저장 초기화');
+      reset.hidden = true;
+      const gear = iconBtn('tree-gear', ICON.gear, '설정');
+      gear.addEventListener('click', () => { reset.hidden = !reset.hidden; });
+      this.resetBtn = reset;
+      top.append(reset, gear);
       const box = el('div', 'tree-confirm');
       box.hidden = true;
       const card = el('div', 'tree-confirm-card');
@@ -361,7 +370,7 @@ export class TreeScreen {
       row.append(no, yes);
       card.append(row);
       box.append(card);
-      reset.addEventListener('click', () => { box.hidden = false; });
+      reset.addEventListener('click', () => { reset.hidden = true; box.hidden = false; });
       no.addEventListener('click', () => { box.hidden = true; });
       yes.addEventListener('click', () => {
         box.hidden = true;
@@ -371,11 +380,8 @@ export class TreeScreen {
       });
       this.confirmBox = box;
     }
-    const toYard = el('button', 'tree-btn tree-to-yard', '마당으로');
-    toYard.type = 'button';
-    toYard.addEventListener('click', () => this.requestClose());
-    bottom.append(toYard);
-    this.root.append(top, body, bottom);
+    top.append(toYard);
+    this.root.append(top, body);
     if (this.confirmBox) this.root.append(this.confirmBox);
     o.parent.append(this.root);
 
@@ -396,6 +402,7 @@ export class TreeScreen {
     this.opened = true;
     this.openedAt = performance.now();
     if (this.confirmBox) this.confirmBox.hidden = true;
+    if (this.resetBtn) this.resetBtn.hidden = true;
     window.addEventListener('keydown', this.onKey);
     this.measure();
     this.view = initialView(this.layout, this.size);
@@ -433,7 +440,7 @@ export class TreeScreen {
   refresh(): void {
     const p = this.model.getProgress();
     this.gold.textContent = '';
-    this.gold.append(el('span', 'tree-gold-label', '보유 골드'), el('b', 'tree-gold-num', formatCost(p.gold)));
+    this.gold.append(el('span', 'hud-coin'), el('b', 'tree-gold-num', formatCost(p.gold)));
     for (const def of this.model.data.nodes) {
       const v = this.nodes.get(def.id)!;
       const st = this.model.state(def.id);
@@ -499,7 +506,7 @@ export class TreeScreen {
     };
     mk('＋', '확대', zoom(1.3));
     mk('－', '축소', zoom(1 / 1.3));
-    mk('뿌리', '뿌리로 돌아가기', () => this.setView(initialView(this.layout, this.size)));
+    mk('◎', '뿌리로 돌아가기', () => this.setView(initialView(this.layout, this.size)));
     return box;
   }
 
@@ -515,7 +522,6 @@ export class TreeScreen {
     const rows = el('dl', 'tree-rows');
     const row = (k: string, v: string) => { rows.append(el('dt', '', k), el('dd', '', v)); };
     row('레벨', d.level);
-    if (d.cost !== null) row('다음 가격', `${d.cost} 골드`);
     scroll.append(rows);
     if (d.effects.length > 0) {
       const ul = el('ul', 'tree-effects');
@@ -524,7 +530,9 @@ export class TreeScreen {
     }
     this.panel.append(scroll);
     this.buyBtn.disabled = !d.canBuy;
-    this.buyBtn.textContent = d.canBuy ? `구매 · ${d.cost} 골드` : d.kind === 'maxed' ? '최대 레벨' : '구매할 수 없음';
+    this.buyBtn.textContent = '';
+    if (d.cost !== null) this.buyBtn.append(el('span', 'hud-coin'), el('b', '', d.cost));
+    else this.buyBtn.textContent = d.kind === 'maxed' ? 'MAX' : '?';
     this.panel.append(this.buyBtn);
   }
 

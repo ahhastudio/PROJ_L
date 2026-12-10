@@ -3,6 +3,7 @@
 // 아무 곳이나 누르거나 Space·Enter·Esc로 닫는다(포인터 잠금 중의 클릭도 창으로 올라오므로 닫힌다).
 // 닫힘은 onDone으로만 알린다: 게임 입력 재개는 부르는 쪽이 다음 프레임에 한다.
 import './result.css';
+import { ICON } from './hud';;
 import { formatNumber, formatPlayTime } from './format';
 
 export interface EndingInfo {
@@ -58,7 +59,7 @@ export class ResultPanel {
     const row = (k: string, v: string) => { el('dt', '', rows, k); el('dd', '', rows, v); };
     row('총 판 수', `${formatNumber(e.runs)}판`);
     row('플레이 시간', formatPlayTime(e.playSeconds));
-    this.finish(card, '계속하기', onDone);
+    this.finish(card, ICON.play, onDone);
   }
 
   /** 지금 보이는 패널의 종류(닫혀 있으면 null). */
@@ -79,8 +80,10 @@ export class ResultPanel {
     return card;
   }
 
-  private finish(card: HTMLElement, button: string, onDone: () => void): void {
-    const next = el('button', 'result-next', card, button);
+  private finish(card: HTMLElement, icon: string, onDone: () => void): void {
+    const next = el('button', 'result-next', card);
+    next.innerHTML = icon;
+    next.setAttribute('aria-label', '계속하기');
     (next as HTMLButtonElement).type = 'button';
     stagger(card);
     this.root.hidden = false;

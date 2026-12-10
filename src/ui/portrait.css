@@ -1,0 +1,6 @@
+/* 용사 얼굴(찍는 법: 장면 face-<직업>) */
+.portrait { background-size: cover; background-position: center; border-radius: 50%; }
+.portrait-sword { background-image: url('./portraits/sword.png'); }
+.portrait-archer { background-image: url('./portraits/archer.png'); }
+.portrait-mage { background-image: url('./portraits/mage.png'); }
+.portrait-priest { background-image: url('./portraits/priest.png'); }

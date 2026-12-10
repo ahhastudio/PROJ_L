@@ -218,6 +218,23 @@ const styleScene: SceneSetup = ({ stage, world, rig }) => {
   };
 };
 
+/** 초상화 원본: 단색 바탕 앞의 얼굴 하나(찍어서 src/ui/portraits에 잘라 넣는다). */
+const faceScene = (cls: ClassId, color: number): SceneSetup => ({ stage, rig }) => {
+  const a = createActor(cls);
+  const H = 300;
+  stage.place(a.object, 0, 0, H);
+  stage.origin.add(a.object);
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshBasicMaterial({ color, fog: false }));
+  back.position.set(0, H, -4);
+  stage.origin.add(back);
+  a.play('idle');
+  a.update(5);
+  for (const n of ['heldWeapon', 'heldBroom']) { const w = a.object.getObjectByName(n); if (w) w.visible = false; }
+  // 5초: 하품하거나 깜빡이지 않는 때
+  const eye = new THREE.Vector3(0.35, H + 1.3, 2.2), look = new THREE.Vector3(0, H + 1.19, 0);
+  return () => rig.setStatic(eye, look);
+};
+
 /** 노는 자세: 파티 넷이 쉬는 모습. */
 const restScene: SceneSetup = (ctx) => {
   const party = partyAt(ctx.stage, POSE_OPEN);
@@ -493,6 +510,10 @@ const SCENES: Record<string, SceneSetup> = {
   ward: followScene(1465, 0, wardEffects()),
   actors: actorsScene,
   style: styleScene,
+  'face-sword': faceScene('sword', 0x8fb8ff),
+  'face-archer': faceScene('archer', 0x8fe08a),
+  'face-mage': faceScene('mage', 0xff9a5a),
+  'face-priest': faceScene('priest', 0xffe17a),
   charge: chargeScene,
   poses0: posesScene(0.02, false),
   poses50: posesScene(0.5, false),

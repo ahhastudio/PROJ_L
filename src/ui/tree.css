@@ -12,9 +12,7 @@
   flex: 0 0 52px; display: flex; align-items: center; gap: 16px; padding: 0 12px 0 16px;
   background: var(--panel); border-bottom: 1px solid var(--line);
 }
-.tree-title { font-size: 18px; font-weight: 700; }
 .tree-gold { flex: 1; text-align: right; font-size: 16px; }
-.tree-gold-label { color: var(--dim); margin-right: 8px; }
 .tree-gold-num { color: var(--gold); font-size: 20px; }
 .tree-btn {
   min-height: 44px; min-width: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid #4a5068;
@@ -27,6 +25,12 @@
 .tree-map { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; cursor: grab; }
 .tree-map.dragging { cursor: grabbing; }
 .tree-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.tree-icon { padding: 0; line-height: 0; }
+.tree-icon[hidden] { display: none; }
+.tree-icon svg { width: 22px; height: 22px; fill: currentColor; }
+.tree-to-yard { background: #2f4a36; border-color: var(--ok); }
+.tree-buy { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.tree-gold { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .tree-zoom { display: flex; gap: 6px; margin-left: 8px; }
 .tree-zoom-btn { padding: 0 10px; font-size: 18px; }
 
@@ -83,17 +87,7 @@
 .tree-node.bought:not(.k-maxed) .body { fill: color-mix(in srgb, var(--b) 45%, #1d2130); }
 .tree-node.sel .halo { stroke: #fff; stroke-width: 3; animation: none; }
 
-/* 하단: 저장 초기화와 마당으로 */
-.tree-bottom {
-  flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 8px 16px; background: var(--panel); border-top: 1px solid var(--line);
-}
-.tree-to-yard {
-  margin-left: auto; min-width: 180px; font-size: 16px; font-weight: 700;
-  background: #2f4a36; border-color: var(--ok);
-}
 .tree-to-yard:hover:not(:disabled) { background: #3a5c43; }
-@media (pointer: coarse) { .tree-to-yard::after { content: none; } }
 .tree-reset { font-size: 13px; color: var(--dim); background: transparent; border-color: var(--line); }
 .tree-reset:hover:not(:disabled) { color: var(--bad); background: #2a1f24; }
 .tree-confirm {
@@ -120,5 +114,4 @@
   .tree-rows, .tree-effects { font-size: 13px; }
   .tree-panel-scroll { padding: 10px 12px 4px; }
   .tree-buy { margin: 6px 12px 10px; }
-  .tree-bottom { padding: 4px 12px; }
 }
