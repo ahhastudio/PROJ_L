@@ -1,4 +1,4 @@
-// 마당의 파티: 선두(검사)가 용사가 선 자리에서 조준 방위를 보고, 나머지는 선두 왼쪽 조금 앞에 느슨한 대형으로 선다.
+// 마당의 파티: 선두(주인공)가 용사가 선 자리에서 조준 방위를 보고, 나머지는 선두 왼쪽 조금 앞에 느슨한 대형으로 선다.
 // 모두 stage.origin(떠다니는 원점) 아래 Stage.place로 놓인다. 들판 몬스터는 monster-view.ts.
 import * as THREE from 'three';
 import { clampToYard, toWorld } from '../sim/field';
@@ -11,11 +11,9 @@ import { glowTexture } from './toon';
 
 /**
  * 대형: 선두 기준 발사 좌표(d 앞, x 오른쪽). 숄더뷰는 선두를 화면 왼쪽 아래에 두므로(yard-frame.ts)
- * 궁수·마법사·성직자는 선두 왼쪽으로 차례로 조금씩 앞에(멀수록 화면이 넓다) 서서 모두 화면에 들고 조준선을 가리지 않는다.
+ * 동료 셋은(직업 순서대로) 선두 왼쪽으로 차례로 조금씩 앞에(멀수록 화면이 넓다) 서서 모두 화면에 들고 조준선을 가리지 않는다.
  */
-const FORMATION: Record<ClassId, [number, number]> = {
-  sword: [0, 0], archer: [0.4, -1.0], mage: [1.2, -1.75], priest: [2.0, -2.4],
-};
+const FORMATION: readonly (readonly [number, number])[] = [[0.4, -1.0], [1.2, -1.75], [2.0, -2.4]];
 /** 정리 중인 직업이 빗자루질하는 자리(세계 좌표, 북쪽을 향한 집 현관 양옆)와 바라보는 방위. */
 const SWEEP_SPOTS: [number, number, number][] = [
   [-3.3, 5.3, 4.2], [3.4, 5.1, 2.0], [-4.6, 3.9, 4.9], [4.7, 3.6, 1.3],
@@ -40,7 +38,10 @@ export class Party {
   private readonly stage: Stage;
   private readonly balance: Balance;
   private readonly heroes: Hero[] = [];
+  private mainCls: ClassId = 'sword';
   private charge = 0;
+  /** 모두가 차지 자세를 잡나(합동기 포즈). 아니면 주인공만 */
+  private chargeAll = false;
   private x = 0;
   private y: number;
   private bearing = 0;
@@ -80,6 +81,15 @@ export class Party {
     this.place();
   }
 
+  /** 선두에 서서 차지하고 쏘는 주인공. */
+  get main(): ClassId { return this.mainCls; }
+
+  setMain(cls: ClassId): void {
+    if (cls === this.mainCls) return;
+    this.mainCls = cls;
+    this.setCharge(this.charge, this.chargeAll);
+  }
+
   /** 선두가 (wx, wy)에 서서 bearing을 본다. moving이면 걷는다. 나머지는 대형을 이뤄 따라온다. */
   setPose(wx: number, wy: number, bearing: number, moving: boolean): void {
     this.x = wx;
@@ -89,12 +99,13 @@ export class Party {
     this.place();
   }
 
-  /** 차지 비율 0..1. 발사에 참여하는 용사 모두가 자세를 잡고 무기 끝에 빛이 모인다. */
-  setCharge(ratio: number): void {
+  /** 차지 비율 0..1. 주인공이(all이면 정리 중이 아닌 모두가) 자세를 잡고 무기 끝에 빛이 모인다. */
+  setCharge(ratio: number, all = false): void {
+    this.chargeAll = all;
     this.charge = Math.min(1, Math.max(0, ratio));
     // 새 차지: 지난 박자의 '이미 휘두름'이 남지 않게
     if (this.charge > 0) for (const h of this.heroes) { if (h.volleyIn < 0) { h.volleyDone = false; h.volleyOpen = false; } }
-    for (const h of this.heroes) if (chargeable(h.actor)) h.actor.setCharge(h.cleaning ? 0 : this.charge);
+    for (const h of this.heroes) if (chargeable(h.actor)) h.actor.setCharge(this.charging(h) ? this.charge : 0);
     this.place();
   }
 
@@ -106,9 +117,9 @@ export class Party {
     this.glowGain = Math.max(0, g);
   }
 
-  /** 만충 순간: 차지 중인 용사들의 무기 끝이 한 번 번쩍인다. */
+  /** 만충 순간: 차지 중인 용사의 무기 끝이 한 번 번쩍인다. */
   pulse(): void {
-    for (const h of this.heroes) if (h.visible && !h.cleaning) h.flash = Math.max(h.flash, 0.8);
+    for (const h of this.heroes) if (h.visible && this.charging(h)) h.flash = Math.max(h.flash, 0.8);
   }
 
   /** 모든 용사 몸에 카메라 층 layer를 더 켠다(발사 컷인 카메라가 그 층만 본다). */
@@ -134,16 +145,15 @@ export class Party {
   }
 
   /**
-   * 발사 박자: 발사에 참여하는 용사들이 직업 순서대로 delay(i)초 뒤에 공격 동작을 한다(실제 시간).
+   * 발사 박자: 주인공이 delay(0)초 뒤에 공격 동작을 한다(실제 시간).
    * sim 발사가 먼저 오면 그때 휘두른다(fire). 한 박자에 한 번씩.
    */
   volley(delay: (index: number) => number): void {
-    let i = 0;
     for (const h of this.heroes) {
-      const on = h.visible && !h.cleaning;
+      const on = h.visible && !h.cleaning && h.cls === this.mainCls;
       h.volleyDone = false;
       h.volleyOpen = on;
-      h.volleyIn = on ? Math.max(0, delay(i++)) : -1;
+      h.volleyIn = on ? Math.max(0, delay(0)) : -1;
     }
   }
 
@@ -184,6 +194,10 @@ export class Party {
     return true;
   }
 
+  private charging(h: Hero): boolean {
+    return !h.cleaning && this.charge > 0 && (this.chargeAll || h.cls === this.mainCls);
+  }
+
   private strike(h: Hero): void {
     h.volleyDone = true;
     h.volleyIn = -1;
@@ -199,7 +213,7 @@ export class Party {
       }
       h.actor.update(dt);
       h.flash = Math.max(0, h.flash - dt * 4);
-      const charging = !h.cleaning && this.charge > 0;
+      const charging = this.charging(h);
       const g = this.glowGain;
       const s = (charging ? (0.25 + this.charge * 1.1 * (1 + Math.sin(t * 18) * 0.06)) * g : 0) + h.flash * 1.8;
       h.glow.visible = h.visible && s > 0.01;
@@ -213,8 +227,8 @@ export class Party {
    * 나머지는 울타리·집 벽 안쪽으로 가두고, 그러다 선두와 겹치면 대형의 좌우 쪽으로 비켜 세운다.
    */
   private spotOf(cls: ClassId, b: Balance): [number, number] {
-    if (cls === 'sword') return [this.x, this.y];
-    const [d, x] = FORMATION[cls];
+    if (cls === this.mainCls) return [this.x, this.y];
+    const [d, x] = FORMATION[CLASS_ORDER.filter((c) => c !== this.mainCls).indexOf(cls)];
     const w = toWorld(d, x, this.x, this.y, this.bearing);
     let c = clampToYard(w.wx, w.wy, b);
     let dx = c.wx - this.x, dy = c.wy - this.y;
@@ -245,7 +259,7 @@ export class Party {
       } else {
         const [wx, wy] = this.spotOf(h.cls, b);
         this.stage.place(h.actor.object, wx, wy, 0, this.bearing + Math.PI);
-        loop = this.charge > 0 ? 'charge' : this.moving ? 'walk' : 'idle';
+        loop = this.charging(h) ? 'charge' : this.moving ? 'walk' : 'idle';
       }
       if (loop !== h.loop) { h.loop = loop; h.actor.play(loop); }
     }

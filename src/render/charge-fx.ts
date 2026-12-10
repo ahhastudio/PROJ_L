@@ -187,27 +187,27 @@ export class ChargeFx {
     for (const b of this.bolts) { b.life = 0; b.mesh.visible = false; }
   }
 
-  /** members: 파티(직업 순서), charging: 차지(또는 컷인으로 붙잡힌 차지) 중, L: 층 세기. */
-  update(dt: number, members: readonly PartyMember[], charging: boolean, L: ChargeLayers): void {
+  /** members: 파티(직업 순서), main: 차지하는 주인공, charging: 차지(또는 컷인으로 붙잡힌 차지) 중, L: 층 세기. */
+  update(dt: number, members: readonly PartyMember[], main: ClassId, charging: boolean, L: ChargeLayers): void {
     this.time += dt;
     const t = this.time;
     let leaderSet = false;
-    let first = true;
     this.eye.copy(this.stage.camera.position).sub(this.stage.origin.position);
     for (const m of members) {
       const f = this.fx.get(m.cls)!;
-      const on = charging && m.visible && !m.cleaning;
+      const on = charging && m.cls === main && m.visible && !m.cleaning;
       if (on && f.parent !== m.actor.object) { m.actor.object.add(f.root); f.parent = m.actor.object; }
       f.root.visible = on && (L.aura > 0 || L.cracks > 0 || f.waveT >= 0);
+      // 주인공이 아닌 쪽에 켜진 만충 파동이 나중에(주인공이 됐을 때) 터지지 않게
+      if (m.cls !== main) f.waveT = -1;
       if (!on) continue;
       if (!leaderSet) { this.leader.copy(m.actor.object.position); leaderSet = true; }
       const flick = 1 + Math.sin(t * 23 + m.cls.length) * 0.08 + Math.sin(t * 41) * 0.05;
       // 카메라가 그 용사 몸 가까이(차지 확대로 어깨 위)에 오면 기운 기둥 안에 들어가 화면을 덮으므로 흐리게
       const dx = this.eye.x - m.actor.object.position.x, dz = this.eye.z - m.actor.object.position.z;
       const near = Math.min(1, Math.max(0, (Math.hypot(dx, dz) - 1.4) / 2));
-      // 숄더뷰에 파티가 나란히 보이므로 기운이 겹쳐 몸을 하얗게 지우지 않게: 선두는 조금, 동료는 더 옅게
-      const veil = first ? 0.62 : 0.32;
-      first = false;
+      // 기운이 몸을 하얗게 지우지 않게 조금 옅게
+      const veil = 0.62;
       // 기운: 차지가 오를수록 굵고 밝게
       f.aura.visible = L.aura > 0;
       f.aura.scale.set(0.6 + L.aura * 0.9 * flick, 0.5 + L.aura * 0.8, 0.6 + L.aura * 0.9 * flick);

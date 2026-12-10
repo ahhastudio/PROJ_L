@@ -107,7 +107,7 @@ export class SpectacleView implements ImpactSink {
       if (this.tierValue >= this.t.unlocks.shake) this.rig.shake(0.25);
     }
     this.wasFull = full;
-    this.chargeFx.update(dt, this.party.members, charging, L);
+    this.chargeFx.update(dt, this.party.members, this.party.main, charging, L);
     this.rig.rumble = L.shake * this.t.charge.shakeMax;
     this.rig.fovScale = 1 - L.focus * this.t.charge.pushIn;
     this.lightningFlash();
@@ -136,11 +136,11 @@ export class SpectacleView implements ImpactSink {
     this.rig.fovScale = 1;
     this.hitStopper.resetRun();
     this.cutObjects.length = 0;
-    for (const m of this.party.members) if (m.visible && !m.cleaning && this.cutObjects.length < MAX_CUT_SLIVERS) this.cutObjects.push(m.actor.object);
+    // 컷인은 쏘는 사람(주인공) 한 명
+    for (const m of this.party.members) if (m.cls === this.party.main && m.visible && !m.cleaning) this.cutObjects.push(m.actor.object);
     const n = this.cutObjects.length;
     const s = this.screen.state;
-    let k = 0;
-    for (const m of this.party.members) if (m.visible && !m.cleaning && k < MAX_CUT_SLIVERS) s.cutColors[k++].copy(this.srgb[m.cls]);
+    s.cutColors[0].copy(this.leaderColor());
     if (n > 0 && shouldCutIn(this.tierValue, ratio, this.t)) {
       this.cutIn.start(cutInSeconds(this.tierValue, ratio, n, this.t), n);
       this.flash(0.55);
@@ -183,7 +183,7 @@ export class SpectacleView implements ImpactSink {
     // 컷인 동안 차지 연출을 붙잡아 두고, 끝나면 빠르게 사라지게
     if (!this.cutIn.active) this.held = Math.max(0, this.held - dt * HELD_FADE);
     const L = chargeLayers(this.tierValue, this.heldRatio * this.held, this.t, this.layers);
-    this.chargeFx.update(dt, this.party.members, this.held > 0.02, L);
+    this.chargeFx.update(dt, this.party.members, this.party.main, this.held > 0.02, L);
     s.focus = this.cutIn.active ? Math.max(L.focus, 0.6) : L.focus * this.held;
     s.edge = L.edge * this.held;
     s.gather = L.dust * this.held;
@@ -278,7 +278,6 @@ export class SpectacleView implements ImpactSink {
   }
 
   private leaderColor(): THREE.Color {
-    for (const m of this.party.members) if (m.visible && !m.cleaning) return this.srgb[m.cls];
-    return this.srgb.sword;
+    return this.srgb[this.party.main];
   }
 }

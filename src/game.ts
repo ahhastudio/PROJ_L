@@ -23,7 +23,7 @@ import { loadProgress, resetProgress, saveProgress, type KV } from './save/save'
 import { GAME_DATA } from './sim/data';
 import { corridorMonsters, normBearing, toWorld } from './sim/field';
 import { timeScale } from './sim/pacing';
-import { applyRaidResult, applyRunResult, buyNode, chargeUnion, newProgress, raidReady, spendUnion, unionReady } from './sim/progress';
+import { applyRaidResult, applyRunResult, buyNode, chargeUnion, newProgress, raidReady, setMain, spendUnion, unionReady } from './sim/progress';
 import { projectileHeight } from './sim/projectiles';
 import { Rng } from './sim/rng';
 import { RaidSim } from './sim/raid';
@@ -61,7 +61,7 @@ const HINT_TOUCH = '왼쪽 드래그 이동 · 오른쪽 드래그 조준 · 발
 export interface DebugState {
   mode: GameMode; x: number; y: number; aim: number; viewBearing: number; pitch: number;
   charging: boolean; charge: number; zoom: number;
-  runs: number; gold: number; best: number; levels: Record<string, number>; unlocked: ClassId[];
+  runs: number; gold: number; best: number; levels: Record<string, number>; unlocked: ClassId[]; main: ClassId;
   simTime: number | null; lead: number | null; kills: number | null; runGold: number | null;
   scale: number | null; finished: boolean | null;
   frames: number; steps: number; maxStepsInFrame: number; maxFrameDt: number;
@@ -412,8 +412,7 @@ export class Game {
   private updateGuide(dt: number): void {
     const b = this.data.balance;
     const on = aimGuideOn(this.flow.mode, this.flow.charging);
-    const lead = this.party.members.find((m) => m.visible && !m.cleaning);
-    const color = b.spectacle.colors[lead?.cls ?? 'sword'];
+    const color = b.spectacle.colors[this.party.main];
     // 습격은 늘 수평으로 쏜다(RaidSim)
     const pitch = this.flow.mode === 'raid' ? 0 : firedPitch(this.pitch, b.camera);
     this.guide.update(on, this.x, this.y, this.viewBearing, pitch, this.zoom, this.charge, color, dt);
@@ -441,6 +440,7 @@ export class Game {
     this.unlocked = unlockedClasses(this.progress, this.data);
     const cleaning = this.progress.cleanup.remaining > 0 ? this.progress.cleanup.classes : [];
     this.party.sync(this.unlocked, cleaning);
+    this.party.setMain(this.stats.main);
     this.refreshTier();
   }
 
@@ -463,6 +463,7 @@ export class Game {
     const sim = new RunSim(this.data, this.stats, monsters, launch, u.union);
     this.view.setRun(monsters);
     this.effects.setSwordHalfWidth(this.stats.sword.halfWidth);
+    this.effects.setPriestHalfWidth(this.stats.priest.halfWidth);
     this.effects.setBreakWidths(this.stats.archer.halfWidth, this.stats.mage.halfWidth);
     this.stepper.reset();
     this.charge = this.zoom = 0;
@@ -475,7 +476,7 @@ export class Game {
     const launched = this.spectacle.launch(u.union ? 0 : launch.chargeRatio);
     const cut = !u.union && launched;
     this.beat.start(beatSeconds(this.spectacle.tier, this.data.balance.spectacle), cut || u.union);
-    this.party.setCharge(u.union ? 1 : cut ? launch.chargeRatio : 0);
+    this.party.setCharge(u.union ? 1 : cut ? launch.chargeRatio : 0, u.union);
     if (u.union) {
       this.unionSmoke(launch.bearing, 1);
       this.hud.toast('합동기!', Math.max(1, pose));
@@ -662,6 +663,7 @@ export class Game {
     // 습격 중에는 습격 몬스터만 보인다(서 있는 들판 무리와 헷갈리지 않게)
     this.view.setOnlyRun(true);
     this.effects.setSwordHalfWidth(this.stats.sword.halfWidth);
+    this.effects.setPriestHalfWidth(this.stats.priest.halfWidth);
     this.effects.setBreakWidths(this.stats.archer.halfWidth, this.stats.mage.halfWidth);
     this.effects.setFlightSpeed(this.stats.flightSpeed);
     this.stepper.reset();
@@ -878,7 +880,7 @@ export class Game {
       mode: this.flow.mode, x: this.x, y: this.y, aim: this.aim, viewBearing: this.viewBearing, pitch: this.pitch,
       charging: this.flow.charging, charge: this.charge, zoom: this.zoom,
       runs: this.progress.runs, gold: this.progress.gold, best: this.progress.bestDistance,
-      levels: { ...this.progress.levels }, unlocked: [...this.unlocked],
+      levels: { ...this.progress.levels }, unlocked: [...this.unlocked], main: this.party.main,
       simTime: r ? r.sim.time : null, lead: r ? r.sim.leadDistance() : null, kills: r ? r.kills : null,
       runGold: r ? r.gold : null, scale: r ? r.scale : null, finished: r ? r.sim.finished : null,
       frames: this.frames, steps: this.stepsTotal, maxStepsInFrame: this.maxStepsInFrame, maxFrameDt: this.maxFrameDt, maxRunScale: this.maxRunScale,
@@ -1004,6 +1006,14 @@ export class Game {
   /** 습격 sim 배속(느린 스크린샷 환경에서 몬스터가 다가오는 시간을 줄인다, 1이 실제). */
   debugRaidSpeed(scale: number): void {
     this.raidScale = Number.isFinite(scale) && scale > 0 ? Math.min(8, scale) : 1;
+  }
+
+  /** 주인공을 바꾼다(고용하지 않았거나 정리 중이면 false). */
+  debugMain(cls: ClassId): boolean {
+    if (!setMain(this.progress, cls, this.data)) return false;
+    saveProgress(this.kv, this.progress);
+    this.refreshParty();
+    return true;
   }
 
   debugGold(n: number): void {
