@@ -1,4 +1,4 @@
-# KayKit(CC0) 팩의 gltf를 게임 소품으로 굽는다: 색 지도를 꼭짓점 색으로, 면 수를 줄이고, 바닥 가운데를 원점으로, 정한 키로.
+# KayKit·Quaternius(CC0) 팩의 gltf를 게임 소품으로 굽는다: 색 지도를 꼭짓점 색으로, 면 수를 줄이고, 바닥 가운데를 원점으로, 정한 키로.
 # blender -b --factory-startup -P tools/bake-props.py -- <팩을 푼 폴더> public/assets/props.glb
 import bpy, colorsys, glob, math, os, sys
 from mathutils import Matrix, Vector
@@ -24,6 +24,17 @@ def snow(c, n, k):
     return (0.95, 0.97, 1.0) if n.z > 0.45 else hsv(c, h=0.43, s=0.7, v=0.6)
 def dead(c, n, k): return hsv(c, h=0.05, s=0.35, v=0.72)
 def same(c, n, k): return c
+def evil(c, n, k):      # 마왕성: 돌은 검보라, 붉은 지붕·깃발은 핏빛, 나무는 그을린 색
+    h, sat, v = colorsys.rgb_to_hsv(*c)
+    if sat > 0.7 and (h > 0.93 or h < 0.03): return hsv(c, h=0.97, s=1.0, v=0.62)
+    if sat > 0.35: return hsv(c, h=0.02, s=0.6, v=0.32)
+    return colorsys.hsv_to_rgb(0.84, 0.2, v * 0.36)
+def mush(c, n, k): return hsv((0.8, 0.3, 0.25), h=0.0, s=1.1, v=0.95) if k > 0.5 and n.z > -0.15 else (0.93, 0.87, 0.76)
+PETALS = {(1, 1): 0.95, (-1, 1): 0.13, (1, -1): 0.75, (-1, -1): 0.06}
+def flower(c, n, k, p=None):
+    if k < 0.62: return (0.36, 0.68, 0.28)
+    return colorsys.hsv_to_rgb(PETALS[(1 if p.x > 0 else -1, 1 if p.y > 0 else -1)], 0.72, 1.0)
+flower.wants_pos = True
 def stone(c, n, k): return hsv(c, s=0.6, v=1.25)
 
 # 이름: ([(파일, x, y, 배율, 도)], 키(m), 삼각형 수, 색 바꾸기, 세로축 회전(도))
@@ -47,6 +58,16 @@ P = {
     'house': ([('building_home_B_red', 0, 0, 1, 0)], 9.6, 4000, same, 90),
     'well': ([('building_well_red', 0, 0, 1, 0)], 2.6, 900, same, 0),
     'barrels': ([('barrel', 0, 0, 1, 0), ('barrel', 0.24, 0.02, 0.9, 40), ('crate_A_big', -0.25, 0.02, 1, 12), ('sack', 0.08, -0.22, 1, 0)], 0.8, 900, same, 0),
+    'arch': ([('arch', 0, 0, 1, 0)], 4.6, 436, same, 0),
+    'fence': ([('fence_wood_straight', 0, 0, 1, 0)], 1.1, 212, same, 90),
+    # 마왕성(models.ts castle()이 쌓는다)
+    'castleKeep': ([('building_castle_red', 0, 0, 1, 0)], 140, 2600, evil, 0),
+    'castleTower': ([('building_tower_A_red', 0, 0, 1, 0)], 60, 900, evil, 0),
+    'castleWall': ([('wall_straight', 0, 0, 1, 0)], 20, 504, evil, 0),
+    'castleGate': ([('wall_straight_gate', 0, 0, 1, 0)], 26, 820, evil, 0),
+    # Quaternius Stylized Nature MegaKit
+    'flowers': ([('Flower_3_Single', 0.55, 0.5, 1, 0), ('Flower_3_Single', -0.6, 0.45, 0.85, 100), ('Flower_3_Single', 0.5, -0.6, 0.75, 200), ('Flower_3_Single', -0.5, -0.55, 0.95, 300)], 0.85, 420, flower, 0),
+    'mushroom': ([('Mushroom_Common', 0, 0, 1, 0)], 0.55, 200, mush, 0),
     'woodpile': ([('resource_lumber', 0, 0, 1, 0)], 0.9, 400, same, 0),
 }
 
@@ -84,16 +105,16 @@ for name, (files, height, tris, recolor, turn) in P.items():
     me.transform(Matrix.Rotation(math.radians(turn), 4, 'Z'))
     xs, ys, zs = zip(*[v.co for v in me.vertices])
     k = height / (max(zs) - min(zs))
-    if name == 'pebble': k = height / (max(zs) - min(zs))
     me.transform(Matrix.Scale(k, 4) @ Matrix.Translation((-(min(xs) + max(xs)) / 2 if turn else 0, -(min(ys) + max(ys)) / 2 if turn else 0, -min(zs))))
+    samp = [sampler(m.material) for m in ob.material_slots]
+    while me.color_attributes: me.color_attributes.remove(me.color_attributes[0])      # 원본에 든 흰 꼭짓점 색을 버린다
     col = me.color_attributes.new('Color', 'FLOAT_COLOR', 'CORNER')
     uv = me.uv_layers.active.data
-    samp = [sampler(s.material) for s in ob.material_slots]
     for p in me.polygons:
         at = samp[p.material_index]
         for li in p.loop_indices:
             z = me.vertices[me.loops[li].vertex_index].co.z / height
-            c = recolor(at(*uv[li].uv), p.normal, z)
+            c = recolor(at(*uv[li].uv), p.normal, z, p.center) if hasattr(recolor, 'wants_pos') else recolor(at(*uv[li].uv), p.normal, z)
             col.data[li].color = (lin(c[0]), lin(c[1]), lin(c[2]), 1)
     n = sum(len(p.vertices) - 2 for p in me.polygons)
     if n > tris:

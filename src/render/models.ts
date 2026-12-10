@@ -377,6 +377,28 @@ export function garden(): THREE.Mesh {
 /** 마왕성. 원점은 성벽 앞면 가운데 바닥. 성은 -z(먼 쪽)로 뻗는다. */
 export function castle(): THREE.Group {
   const g = new THREE.Group();
+  const keep = bakedProp('castleKeep'), tower = bakedProp('castleTower'), wall = bakedProp('castleWall'), gate = bakedProp('castleGate');
+  if (keep && tower && wall && gate) {
+    const add = (geo: THREE.BufferGeometry, x: number, z: number, s: number): void => {
+      const m = new THREE.Mesh(geo, toonMaterial(0xffffff, { vertexColors: true }));
+      m.position.set(x, 0, z);
+      m.scale.setScalar(s);
+      addOutline(m, 0.3 / s);
+      g.add(m);
+    };
+    add(gate, 0, -5, 1);
+    for (const x of [-72.5, -36.3, 36.3, 72.5]) add(wall, x, -6, 1);
+    for (const x of [-92, -54, 54, 92]) add(tower, x, -8, Math.abs(x) > 60 ? 1 : 0.85);
+    for (const x of [-19, 19]) add(tower, x, -10, 0.75);
+    add(keep, 0, -62, 1);
+    // 성벽 화로와 성문의 붉은 빛
+    for (const x of [-30, -13, 13, 30]) {
+      g.add(solid(cyl(1.4, 0.7, 2.4, 6), 0x241c24, { x, y: 21, z: 3 }, 0.15));
+      g.add(glowing(cone(1.5, 4.5, 5), 0xff6a2a, { x, y: 24.2, z: 3 }));
+    }
+    g.add(glowing(box(8, 9, 0.5), 0xc42a18, { y: 4.5, z: 2.6 }));
+    return g;
+  }
   const wallC = 0x3b2f3a, darkC = 0x241c24, roofC = 0x7a1424;
   const WALL_W = 150, WALL_H = 26, WALL_D = 10;
   g.add(solid(box(WALL_W, WALL_H, WALL_D), wallC, { y: WALL_H / 2, z: -WALL_D / 2 }, 0.35));
