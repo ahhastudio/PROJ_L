@@ -5,7 +5,6 @@
 // 방위 띠에 습격 표식(보이는 범위 밖이면 끝에 화살표). 경고는 alert().
 import './hud.css';
 import { CLASS_ORDER, type ClassId } from '../sim/types';
-import { CLASS_LABEL } from './class-label';
 import { formatDistance, formatNumber, formatSeconds } from './format';
 
 const TAU = 2 * Math.PI;
@@ -73,6 +72,8 @@ export interface HudView {
   unlocked: ClassId[];
   /** 지금의 주인공 */
   main: ClassId;
+  /** 새로 고용해 아직 눌러 보지 않은 직업(네모 테두리로 강조) */
+  fresh?: readonly ClassId[];
   /** 집 정리 중인 직업 */
   cleaning: ClassId[];
   /** 정리 남은 시간(초) */
@@ -98,7 +99,7 @@ export interface HudConfig {
   onSlot?: (slot: number) => void;   // 직업 칸(0~3)을 눌렀다
 }
 
-export { CLASS_LABEL };
+export const CLASS_LABEL: Record<ClassId, string> = { sword: '검사', archer: '궁수', mage: '마법사', priest: '성직자' };
 
 const ICON = {
   house: '<svg viewBox="0 0 24 24"><path d="M12 3 2 12h3v9h5v-6h4v6h5v-9h3z"/></svg>',
@@ -328,6 +329,7 @@ export class Hud {
         (s.box.firstChild as HTMLElement).innerHTML = state === 'locked' ? ICON.lock : state === 'cleaning' ? ICON.broom : '';
       }
       s.box.classList.toggle('main', cls === v.main);
+      s.box.classList.toggle('fresh', cls !== v.main && (v.fresh?.includes(cls) ?? false));
       setText(s.sub, state === 'cleaning' ? formatSeconds(v.cleanupRemaining) : state === 'locked' ? '잠김' : '');
     }
     setShown(this.unionSlot, v.union.unlocked);

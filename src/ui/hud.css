@@ -146,6 +146,8 @@
 .hud-slot-key { position: absolute; left: 4px; top: 2px; font-size: 10px; line-height: 11px; font-weight: 700; opacity: 0.8; }
 .hud-slot-star { position: absolute; right: 3px; top: 1px; font-size: 12px; line-height: 13px; color: #ffd24a; display: none; }
 .hud-slot.main { border: 3px solid #ffd24a; box-shadow: 0 0 8px rgba(255, 210, 74, 0.7); }
+.hud-slot.fresh { outline: 3px solid #fff; outline-offset: 3px; animation: hud-fresh 0.9s ease-in-out infinite alternate; }
+@keyframes hud-fresh { from { outline-color: rgba(255, 255, 255, 0.25); } to { outline-color: #fff; } }
 .hud-slot.main .hud-slot-star { display: block; }
 .hud-slot-sword { --c: #8fb8ff; }
 .hud-slot-archer { --c: #8fe08a; }

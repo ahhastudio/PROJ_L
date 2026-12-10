@@ -2,8 +2,6 @@
 import { aimState, type GameMode } from './game-flow';
 import { normBearing } from './sim/field';
 import type { ClassId, GameData, Monster, PartyStats, Progress } from './sim/types';
-import { CLASS_LABEL } from './ui/class-label';
-import { CLASS_ORDER } from './sim/types';
 import type { HudView } from './ui/hud';
 
 const DEG = Math.PI / 180;
@@ -44,16 +42,13 @@ export interface HudState {
   raid?: RaidInfo | null;
   /** 다음 발사가 합동기로 예약됐나 */
   unionArmed?: boolean;
+  /** 새로 고용해 아직 눌러 보지 않은 직업 */
+  fresh?: readonly ClassId[];
 }
 
-/** 트리에서 새로 고용한 동료가 있으면 알림 글(주인공으로 바꾸는 법), 없으면 null. */
-export function hireNotice(before: readonly ClassId[], after: readonly ClassId[], touch: boolean): string | null {
-  const hired = CLASS_ORDER.filter((c) => after.includes(c) && !before.includes(c));
-  if (hired.length === 0) return null;
-  const slot = CLASS_ORDER.indexOf(hired[hired.length - 1]);
-  // 조사: 2(이)를, 3(삼)을, 4(사)를
-  const how = touch ? '초상화를' : `숫자키 ${slot + 1}${slot + 1 === 3 ? '을' : '를'}`;
-  return `${hired.map((c) => CLASS_LABEL[c]).join('·')} 합류! ${how} 두 번 누르면 주인공이 된다`;
+/** 트리에서 새로 고용한 직업(초상화 테두리로 알린다). */
+export function newlyHired(before: readonly ClassId[], after: readonly ClassId[]): ClassId[] {
+  return after.filter((c) => !before.includes(c));
 }
 
 export function buildHudView(s: HudState, data: GameData): HudView {
@@ -76,6 +71,7 @@ export function buildHudView(s: HudState, data: GameData): HudView {
     run: flying && s.run ? { kills: s.run.kills, gold: s.run.gold } : null,
     unlocked: s.unlocked,
     main: s.stats.main,
+    fresh: s.fresh ?? [],
     cleaning,
     cleanupRemaining: Math.max(0, p.cleanup.remaining),
     charge: s.mode === 'yard' || s.mode === 'raid' ? s.charge : 0,

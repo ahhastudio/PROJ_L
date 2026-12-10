@@ -9,7 +9,7 @@ import {
   FixedStepper, GameFlow, MAX_FRAME_DT, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, startPose,
   stepCleanup, walkStep, yardViewHeld, zoomSensitivity, type GameMode, type RaidPhase, type ResultKind,
 } from './game-flow';
-import { buildHudView, hireNotice, nearestRaider, type RaidInfo } from './game-view';
+import { buildHudView, nearestRaider, newlyHired, type RaidInfo } from './game-view';
 import { Input, type InputState } from './input';
 import { Party } from './render/actors';
 import { AimGuide } from './render/aim-guide-view';
@@ -200,6 +200,8 @@ export class Game {
   private hint: HTMLElement | null = null;
   private usingTouch = false;
   private readonly doubleTap: DoubleTap;
+  /** 새로 고용해 아직 눌러 보지 않은 직업(초상화 강조) */
+  private readonly fresh = new Set<ClassId>();
   private last = -1;
   private frames = 0;
   private stepsTotal = 0;
@@ -311,7 +313,7 @@ export class Game {
       mode: this.flow.mode, bearing: this.viewBearing, progress: this.progress, stats: this.stats,
       unlocked: this.unlocked, charge: this.charge, pitch: this.flow.mode === 'raid' ? 0 : this.pitch,
       run: this.run ? { kills: this.run.kills, gold: this.run.gold, lead: this.run.sim.leadDistance(), fastForward: this.run.scale } : null,
-      raid: this.raid?.info ?? null, unionArmed: this.unionArmed,
+      raid: this.raid?.info ?? null, unionArmed: this.unionArmed, fresh: [...this.fresh],
     }, this.data));
     this.party.update(dt);
     this.rig.update(dt);
@@ -350,6 +352,7 @@ export class Game {
   /** 직업 칸(숫자키·초상화)을 두 번 빠르게 누르면 그 직업이 주인공이 된다. 한 번은 아직 아무 일도 하지 않는다. */
   private slotFrame(s: InputState): void {
     for (const slot of s.slots) {
+      this.fresh.delete(CLASS_ORDER[slot]);
       if (this.doubleTap.press(slot, performance.now() / 1000) === 'double') this.changeMain(CLASS_ORDER[slot]);
     }
   }
@@ -849,8 +852,7 @@ export class Game {
     this.flow.closeTree();
     const before = this.unlocked;
     this.refreshParty();
-    const notice = hireNotice(before, this.unlocked, this.opts.touch || this.usingTouch);
-    if (notice) this.hud.toast(notice, 5);
+    for (const c of newlyHired(before, this.unlocked)) this.fresh.add(c);
   }
 
   /** 저장 초기화(트리의 확인 창을 거친 뒤): 저장을 지우고 새 진행으로. 같은 Progress 객체를 고쳐 쓴다(트리가 그것을 본다). */
@@ -858,6 +860,7 @@ export class Game {
     resetProgress(this.kv);
     const fresh = newProgress();
     Object.assign(this.progress, fresh);
+    this.fresh.clear();
     this.playTime = 0;
     this.world.setCastleCollapse(0);
     this.enterYardField();
