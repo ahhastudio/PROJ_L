@@ -42,6 +42,10 @@ export interface HudState {
   run: { kills: number; gold: number; lead: number; fastForward: number } | null;
   /** 습격 중이면 nearestRaider 결과(없으면 null) */
   raid?: RaidInfo | null;
+  /** 습격 중 집의 상태(1 멀쩡 .. 0 엉망) */
+  house?: number;
+  /** 습격 전 동료 배치 중 */
+  placing?: boolean;
   /** 다음 발사에 합류하기로 고른 동료 */
   joined?: readonly ClassId[];
   /** 새로 고용해 아직 눌러 보지 않은 직업 */
@@ -69,13 +73,13 @@ export function buildHudView(s: HudState, data: GameData): HudView {
   const cleaning = p.cleanup.remaining > 0 ? [...p.cleanup.classes] : [];
   const raid = s.mode === 'raid' && s.raid ? s.raid : null;
   return {
-    phase: s.mode === 'tree' || s.mode === 'ending' ? 'hidden' : flying ? 'run' : 'yard',
+    phase: s.placing || s.mode === 'tree' || s.mode === 'ending' ? 'hidden' : flying ? 'run' : 'yard',
     bearing: s.bearing,
     landmarks: data.landmarks
       .filter((l) => !p.landmarksDone.includes(l.id))
       .map((l) => ({ bearing: l.bearingDeg * DEG, kind: l.kind, reachable: l.r <= p.bestDistance })),
     raidBearing: raid ? raid.bearing : null,
-    raid: raid ? { left: raid.left, distance: raid.distance } : null,
+    raid: raid ? { left: raid.left, distance: raid.distance, house: s.house ?? 1 } : null,
     bestDistance: p.bestDistance,
     sanctuaryRadius: s.stats.active.includes('priest') ? s.stats.priest.reach : 0,
     skillDistance: flying && s.run ? s.run.lead : null,

@@ -4,7 +4,7 @@ import type { ClassId, GameData, NodeDef, Progress, RunResult } from './types';
 
 export function newProgress(): Progress {
   return {
-    version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false,
+    version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false, raidAtRun: 0,
     cleanup: { classes: [], remaining: 0 }, demonLordDefeated: false, landmarksDone: [],
     main: 'sword', cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 }, unionSeen: false,
   };
@@ -60,7 +60,7 @@ export function applyRunResult(
   p.gold += r.gold + bestBonus;
   if (r.demonLordKilled) p.demonLordDefeated = true;
   for (const id of r.landmarksKilled) if (!p.landmarksDone.includes(id)) p.landmarksDone.push(id);
-  if (p.raidsCleared < RAID_COUNT && p.bestDistance >= data.zones.gatekeepers[p.raidsCleared]) {
+  if (p.raidsCleared < RAID_COUNT ? p.bestDistance >= data.zones.gatekeepers[p.raidsCleared] : p.runs - p.raidAtRun >= b.raid.endlessEvery) {
     p.raidPending = true;
   }
   return { bestBonus, newBest };
@@ -78,6 +78,7 @@ export function applyRaidResult(
   if (success) {
     p.raidsCleared += 1;
     p.raidPending = false;
+    p.raidAtRun = p.runs;
     return [];
   }
   const count = unlocked.length >= 4 ? 2 : unlocked.length >= 2 ? 1 : 0;

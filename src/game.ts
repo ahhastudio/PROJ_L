@@ -22,7 +22,7 @@ import { Stage, simToWorld } from './render/scene';
 import { World } from './render/world';
 import { loadProgress, resetProgress, saveProgress, type KV } from './save/save';
 import { UnionPick, canJoin, openBeasts, tickCooldowns } from './sim/unions';
-import { CompanionSim } from './sim/companions';
+import { CompanionSim, companions } from './sim/companions';
 import { GAME_DATA } from './sim/data';
 import { BeastFlight, beastCamera } from './beast-phase';
 import { corridorMonsters, normBearing, toWorld } from './sim/field';
@@ -31,6 +31,8 @@ import { applyRaidResult, applyRunResult, buyNode, newProgress, raidReady, setMa
 import { projectileHeight } from './sim/projectiles';
 import { Rng } from './sim/rng';
 import { RaidSim } from './sim/raid';
+import { RaidPlace } from './ui/raid-place';
+import { HordeView } from './render/horde-view';
 import { RunSim } from './sim/run';
 import { computeStats, unlockedClasses } from './sim/stats';
 import { CLASS_ORDER, type ClassId, type Launch, type PartyStats, type Progress, type Projectile, type SimEvent } from './sim/types';
@@ -94,7 +96,7 @@ export interface DebugState {
   cleanup: { classes: ClassId[]; remaining: number };
   demonLordDefeated: boolean;
   /** 습격 중이면 단계·sim 결과·남은 수·가장 가까운 몬스터(용사 기준 거리·방위) */
-  raid: { phase: RaidPhase; outcome: 'ongoing' | 'success' | 'fail'; left: number; nearest: number | null; nearestBearing: number | null; time: number } | null;
+  raid: { house: number; phase: RaidPhase; outcome: 'ongoing' | 'success' | 'fail'; left: number; nearest: number | null; nearestBearing: number | null; time: number } | null;
   /** 결과 패널 종류(닫혀 있으면 null): '' 판, raid-win, raid-fail, ending */
   panel: string | null;
   /** 이번 실행의 플레이 시간(실제 초) */
@@ -135,6 +137,9 @@ interface RunState {
 
 const NO_POINTS: readonly { x: number; y: number; h: number }[] = [];
 
+/** 몬스터 하나가 마당에 닿을 때의 흔들림 */
+const LEAK_SHAKE = 0.06;
+
 export class Game {
   readonly progress: Progress;
   private readonly data = GAME_DATA;
@@ -166,6 +171,9 @@ export class Game {
   private readonly hud: Hud;
   private readonly input: Input;
   private readonly resultPanel: ResultPanel;
+  private readonly raidPlace: RaidPlace;
+  private readonly horde: HordeView;
+  private readonly padAt = new THREE.Vector3();
   private tree: TreeScreen | null = null;
   private readonly flow: GameFlow;
   private readonly guide: AimGuide;
@@ -244,10 +252,12 @@ export class Game {
     this.view = new MonsterView(this.stage, this.data, this.world);
     this.effects = new Effects(this.stage, this.rig, this.world, this.view);
     this.spectacle = new SpectacleView(this.stage, this.rig, this.party, b.spectacle);
+    this.horde = new HordeView(this.stage);
     this.guide = new AimGuide(this.stage, b.shot);
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
     this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], onSlot: (slot) => this.input.tapSlot(slot) });
     this.resultPanel = new ResultPanel(uiRoot);
+    this.raidPlace = new RaidPlace(uiRoot, b.spectacle.colors, 5);
     this.input = new Input({
       target: canvas, uiRoot, turnSpeed: b.camera.turnSpeed, pitchScale: b.camera.pitchScale,
       sensitivity: () => zoomSensitivity(this.zoom, b.camera),
@@ -334,7 +344,7 @@ export class Game {
       mode: this.flow.mode, bearing: this.viewBearing, progress: this.progress, stats: this.stats,
       unlocked: this.unlocked, charge: this.charge, pitch: this.flow.mode === 'raid' ? 0 : this.pitch,
       run: this.run ? { kills: this.run.kills, gold: this.run.gold, lead: this.run.sim.leadDistance(), fastForward: this.run.scale } : null,
-      raid: this.raid?.info ?? null, joined: this.pick.joined, fresh: [...this.fresh],
+      raid: this.raid?.info ?? null, house: this.raid?.sim.house, placing: this.flow.mode === 'raid' && this.raid?.clock.phase === 'place', joined: this.pick.joined, fresh: [...this.fresh],
     }, this.data));
     this.party.update(dt);
     this.rig.update(dt);
@@ -344,6 +354,7 @@ export class Game {
     this.world.update(this.rig.focusX, this.rig.focusY);
     this.updateGuide(dt);
     this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt);
+    this.horde.update(this.rig.focusX, this.rig.focusY, this.fxDt);
     this.effects.update(this.fxDt);
   }
 
@@ -504,7 +515,9 @@ export class Game {
     this.refreshParty();
     this.effects.quiet = false;
     this.input.setTouchButtons({ fire: true, tree: true });
-    this.view.setOnlyRun(false);
+    this.view.setHidden(false);
+    this.horde.stop();
+    this.party.setPosts(null);
   }
 
   /** 기술 모양의 폭을 지금 능력치로. */
@@ -749,8 +762,7 @@ export class Game {
     this.beat.cancel();
     this.enterYardField();
     if (next === 'raid') {
-      this.startRaid();
-      this.input.resume();
+      this.startRaid();     // 입력은 배치가 끝나면(없으면 바로) 되살린다
       return;
     }
     // 트리 뒤에서 마당 구도로 바로 옮겨 둔다(트리를 닫았을 때 수 km 떨어진 추적 자리에서 날아오지 않게)
@@ -763,22 +775,66 @@ export class Game {
 
   /** 습격 시작: 몬스터가 한 방향에서 멀리 서 있고, '습격!' 경고 동안은 움직이지 않는다. */
   private startRaid(): void {
-    this.effects.setBeasts([]);
     const p = this.progress;
     const b = this.data.balance;
+    this.effects.setBeasts(openBeasts(p, this.data));
     this.stats = computeStats(p, this.data);
     const sim = new RaidSim(this.data, p.raidsCleared, p.runs);
     this.view.setRun(sim.monsters);
-    // 습격 중에는 습격 몬스터만 보인다(서 있는 들판 무리와 헷갈리지 않게)
-    this.view.setOnlyRun(true);
+    // 습격 중에는 떼만 보인다(서 있는 들판 무리와 헷갈리지 않게)
+    this.view.setHidden(true);
+    this.horde.start(sim.monsters, sim.rocks);
     this.applyShotWidths();
     this.effects.setFlightSpeed(this.stats.flightSpeed);
     this.stepper.reset();
     this.charge = this.zoom = 0;
-    this.raid = { sim, clock: new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds), info: nearestRaider(sim.monsters, this.x, this.y) };
+    const placing = companions(this.stats).length > 0;
+    const clock = new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds, placing ? b.raid.placeSeconds : 0);
+    this.raid = { sim, clock, info: nearestRaider(sim.monsters, this.x, this.y) };
+    // 몰려오는 쪽을 보고 시작한다
+    this.aim = this.viewBearing = sim.bearing;
+    this.placeParty();
+    this.party.setPose(this.x, this.y, this.aim, false);
+    if (placing) this.raidPlace.open((cls, i) => { sim.place(cls, i); this.placeParty(); }, () => clock.ready());
+    else this.warnRaid();
+  }
+
+  /** 동료를 배치한 자리에 세운다(주인공의 자리는 비어 있다). */
+  private placeParty(): void {
+    const sim = this.raid?.sim;
+    if (!sim) return;
+    this.party.setPosts(new Map(CLASS_ORDER.map((c) => [c, sim.posts[sim.postOf(c)]])), sim.bearing);
+  }
+
+  /** 배치가 끝났다: 마당 시점으로 돌아와 '습격!' 경고. */
+  private warnRaid(): void {
+    this.raidPlace.close();
+    this.input.resume();
     this.hud.alert('습격!');
     this.input.setTouchButtons({ fire: true, tree: false });
-    this.rig.setRaid(this.x, this.y, this.aim, 0, b.raid.lookDownDeg * DEG);
+    this.rig.setRaid(this.x, this.y, this.aim, 0, this.data.balance.raid.lookDownDeg * DEG);
+    this.rig.snap();
+  }
+
+  /** 배치 한 프레임: 집 뒤 높은 곳에서 몰려오는 쪽을 내려다보고, 자리 단추를 화면에 맞춘다. */
+  private placeFrame(r: RaidState): void {
+    const fx = Math.sin(r.sim.bearing), fy = Math.cos(r.sim.bearing);
+    this.poseEye.set(-fx * 34, 46, fy * 34);
+    this.poseLook.set(fx * 42, 0, -fy * 42);
+    this.rig.setStatic(this.poseEye, this.poseLook);
+    this.rig.snap();
+    const cam = this.stage.camera;
+    cam.updateMatrixWorld();
+    const at = this.stage.origin.position;
+    const w = this.uiRoot.clientWidth, h = this.uiRoot.clientHeight;
+    const who = companions(this.stats);
+    this.raidPlace.update({
+      seconds: r.clock.placeLeft,
+      pads: r.sim.posts.map((p, i) => {
+        const v = this.padAt.set(p.x + at.x, at.y, -p.y + at.z).project(cam);
+        return { x: (v.x * 0.5 + 0.5) * w, y: (0.5 - v.y * 0.5) * h, cls: who.find((c) => r.sim.postOf(c) === i) ?? null };
+      }),
+    });
   }
 
   /**
@@ -788,6 +844,11 @@ export class Game {
   private raidFrame(s: InputState, dt: number): void {
     const r = this.raid!;
     const sim = r.sim;
+    if (r.clock.phase === 'place') {
+      this.placeFrame(r);
+      if (r.clock.update(dt, sim.outcome) === 'warn') this.warnRaid();
+      return;
+    }
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
     const moving = this.walkFrame(s, dt);
     if (r.clock.fighting) {
@@ -812,6 +873,7 @@ export class Game {
     this.spectacle.yard(dt, this.charge, this.flow.charging);
 
     if (r.clock.phase !== 'warn') {
+      this.horde.settle();
       const n = this.stepper.advance(dt, this.raidScale);
       this.stepsTotal += n;
       for (let i = 0; i < n && sim.outcome === 'ongoing'; i++) {
@@ -830,6 +892,12 @@ export class Game {
     if (e.type === 'launch') this.party.fire(e.cls, sim.projectiles.find((p) => p.id === e.projId)?.union?.members);
     this.view.onEvent(e);
     this.effects.onEvent(e, sim.projectiles);
+    if (e.type === 'explode') {
+      const p = sim.projectiles.find((x) => x.id === e.projId);
+      if (p) { const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing); this.horde.exploded(w.wx, w.wy, e.radius); }
+    }
+    if (e.type === 'kill') this.horde.killed(e.monsterId);
+    if (e.type === 'raidLeak') this.rig.shake(LEAK_SHAKE);
     if (e.type === 'raidBreach') {
       // 몬스터가 마당에 들이닥친다
       this.spectacle.flash(this.data.balance.raid.breachFlash);
@@ -1006,7 +1074,7 @@ export class Game {
       cleanup: { classes: [...this.progress.cleanup.classes], remaining: this.progress.cleanup.remaining },
       demonLordDefeated: this.progress.demonLordDefeated,
       raid: this.raid ? {
-        phase: this.raid.clock.phase, outcome: this.raid.sim.outcome, left: this.raid.info?.left ?? 0,
+        house: this.raid.sim.house, phase: this.raid.clock.phase, outcome: this.raid.sim.outcome, left: this.raid.info?.left ?? 0,
         nearest: this.raid.info?.distance ?? null, nearestBearing: this.raid.info?.bearing ?? null, time: this.raid.sim.time,
       } : null,
       panel: this.resultPanel.kind,

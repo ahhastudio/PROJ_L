@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
-import { RaidSim } from '../../src/sim/raid';
+import { RaidSim, raidSize } from '../../src/sim/raid';
 import { monsterGold, monsterHp } from '../../src/sim/spawn';
-import type { ClassId, PartyStats, SimEvent } from '../../src/sim/types';
+import type { ClassId, Monster, PartyStats, SimEvent } from '../../src/sim/types';
 
 const data = GAME_DATA;
 const b = data.balance;
 const r = b.raid;
 const DT = 1 / b.simHz;
+const ALL: ClassId[] = ['sword', 'archer', 'mage', 'priest'];
 const FULL = (bearing: number) => ({ ox: 0, oy: 0, bearing, chargeRatio: 1, pitch: 0 });
-const aimed = (sim: RaidSim) => FULL(sim.bearing);
+const range = (m: Monster) => Math.hypot(m.wx, m.wy);
+const off = (m: Monster, bearing: number) => {
+  const a = Math.atan2(m.wx, m.wy) - bearing;
+  return Math.atan2(Math.sin(a), Math.cos(a));
+};
 
 function mkStats(active: ClassId[], over: Partial<PartyStats> = {}): PartyStats {
   return {
@@ -17,202 +22,195 @@ function mkStats(active: ClassId[], over: Partial<PartyStats> = {}): PartyStats 
     sword: { power: 30, halfWidth: 2.5, keep: 0 },
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 2, radius: 4, cost: 6 },
-    priest: { reach: 150, powerSave: 0.25, demonDps: 1, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
+    priest: { reach: 0, powerSave: 0.25, demonDps: 0, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { power: 1, cooldownMult: 1 },
     ...over,
   };
 }
-const strong = (active: ClassId[] = ['sword']): PartyStats =>
-  mkStats(active, { sword: { power: 1e9, halfWidth: 6, keep: 0 } });
-// 한 방에 부채꼴 전체를 덮는 폭
-const wide = (): PartyStats => mkStats(['sword'], { sword: { power: 1e9, halfWidth: 1000, keep: 0 } });
+const wide = (): PartyStats => mkStats(['sword'], { sword: { power: 1e12, halfWidth: 1000, keep: 0 } });
 
-function runUntilDone(sim: RaidSim, stats: PartyStats, maxSteps = 20000): SimEvent[] {
+function run(sim: RaidSim, stats: PartyStats, seconds = 200): SimEvent[] {
   const all: SimEvent[] = [];
-  for (let i = 0; i < maxSteps && sim.outcome === 'ongoing'; i++) all.push(...sim.step(stats, DT));
+  for (let i = 0; i < seconds / DT && sim.outcome === 'ongoing'; i++) all.push(...sim.step(stats, DT));
   return all;
 }
+const launches = (es: SimEvent[]) => es.flatMap((e) => (e.type === 'launch' ? [e.cls] : []));
 
-describe('RaidSim', () => {
-  it('spawns countBase + countPerRaid * index monsters from the zone after the gatekeeper', () => {
-    for (const i of [0, 3]) {
-      const sim = new RaidSim(data, i, 1);
-      expect(sim.monsters).toHaveLength(r.countBase + r.countPerRaid * i);
-      const zone = data.zones.zones.find((z) => z.from === data.zones.gatekeepers[i])!;
-      for (const m of sim.monsters) {
-        expect(zone.types).toContain(m.type);
-        const rr = Math.hypot(m.wx, m.wy);
-        expect(rr).toBeGreaterThanOrEqual(r.startMin - 1e-6);
-        expect(rr).toBeLessThanOrEqual(r.startMax + 1e-6);
-      }
-    }
+describe('습격의 크기', () => {
+  it('네 번은 counts 그대로, 그 뒤로는 점점 많아지되 countCap까지', () => {
+    r.counts.forEach((n, i) => expect(raidSize(i, data).count).toBe(n));
+    expect(raidSize(4, data).count).toBe(Math.min(r.countCap, Math.round(r.counts[3] * r.endlessCount)));
+    expect(raidSize(50, data).count).toBe(r.countCap);
+    expect(raidSize(5, data).hpFactor).toBeCloseTo(r.hpFactors[3] * r.endlessHp ** 2, 6);
   });
 
-  it('uses one hp factor per raid: hp = monsterHp(type, gate) x hpFactors[index]', () => {
-    expect(r.hpFactors).toHaveLength(data.zones.gatekeepers.length);
+  it('몬스터 하나의 체력·골드는 budget 마리 몫을 마릿수로 나눈 것', () => {
     data.zones.gatekeepers.forEach((gate, i) => {
       const sim = new RaidSim(data, i, 3);
-      for (const m of sim.monsters) {
-        expect(m.maxHp).toBeCloseTo(monsterHp(m.type, gate, data) * r.hpFactors[i], 6);
-        expect(m.hp).toBe(m.maxHp);
-        expect(m.gold).toBeCloseTo(monsterGold(m.type, gate, data), 6);
+      expect(sim.monsters).toHaveLength(r.counts[i]);
+      const share = r.budget[i] / r.counts[i];
+      const zone = data.zones.zones.find((z) => z.from === gate)!;
+      for (const m of sim.monsters.slice(0, 50)) {
+        expect(zone.types).toContain(m.type);
+        expect(m.maxHp).toBeCloseTo(monsterHp(m.type, gate, data) * r.hpFactors[i] * share, 6);
+        expect(m.gold).toBeCloseTo(monsterGold(m.type, gate, data) * share, 6);
       }
     });
   });
 
-  it('fails with a breach when nothing is fired', () => {
-    const sim = new RaidSim(data, 0, 1);
-    const minR = Math.min(...sim.monsters.map((m) => Math.hypot(m.wx, m.wy)));
-    const events = runUntilDone(sim, mkStats(['sword']));
-    expect(sim.outcome).toBe('fail');
-    const types = events.map((e) => e.type);
-    expect(types).toContain('raidBreach');
-    expect(types.indexOf('raidBreach')).toBeLessThan(types.indexOf('finished'));
-    expect(types[types.length - 1]).toBe('finished');
-    expect(events.filter((e) => e.type === 'finished')).toHaveLength(1);
-    // breach time near (nearest start - yardRadius) / walkSpeed
-    const expected = (minR - b.yardRadius) / r.walkSpeed;
-    expect(sim.monsters.some((m) => Math.hypot(m.wx, m.wy) <= b.yardRadius)).toBe(true);
-    expect(Math.abs(sim.time - expected)).toBeLessThan(2 * DT + 1e-6);
-  });
-
-  it('succeeds with an overwhelming shot, multiplies gold by rewardMult and then ignores steps', () => {
-    const sim = new RaidSim(data, 0, 1);
-    const stats = wide();
-    sim.fire(stats, aimed(sim));
-    const events = runUntilDone(sim, stats);
-    expect(sim.outcome).toBe('success');
-    expect(events[events.length - 1]).toEqual({ type: 'finished' });
-    const killGold = events.reduce((s, e) => (e.type === 'kill' ? s + e.gold : s), 0);
-    const res = sim.result();
-    expect(res.kills).toBe(sim.monsters.length);
-    expect(res.gold).toBeCloseTo(killGold * r.rewardMult, 6);
-    const snapshot = JSON.stringify(sim.monsters);
-    expect(sim.step(stats, DT)).toEqual([]);
-    expect(JSON.stringify(sim.monsters)).toBe(snapshot);
-  });
-
-  it('fail result gold is the plain sum', () => {
-    const sim = new RaidSim(data, 0, 1);
-    const stats = mkStats(['sword'], { sword: { power: 1e9, halfWidth: 0.01, keep: 0 } });
-    sim.fire(stats, aimed(sim));
-    const events = runUntilDone(sim, stats);
-    expect(sim.outcome).toBe('fail');
-    const killGold = events.reduce((s, e) => (e.type === 'kill' ? s + e.gold : s), 0);
-    expect(sim.result().gold).toBeCloseTo(killGold, 6);
-  });
-
-  it('schedules one projectile per flying class per fire, launchGap apart', () => {
-    const stats = mkStats(['sword', 'mage', 'priest']);
-    const sim = new RaidSim(data, 3, 1);
-    sim.fire(stats, aimed(sim));
-    const events: SimEvent[] = [];
-    for (let i = 0; i < Math.round(0.5 / DT); i++) { events.push(...sim.step(stats, DT)); }
-    sim.fire(stats, aimed(sim));
-    for (let i = 0; i < Math.round(2 * b.launchGap / DT) + 5; i++) events.push(...sim.step(stats, DT));
-    expect(sim.projectiles).toHaveLength(2 * 2);
-    expect(events.filter((e) => e.type === 'launch')).toHaveLength(4);
-    expect(events.filter((e) => e.type === 'sanctuary')).toHaveLength(1);
-  });
-
-  it.each([['sword', ['sword', 'archer', 'mage']], ['priest', ['sword', 'archer', 'mage', 'priest']]] as [ClassId, ClassId[]][])(
-    'the whole party fires; the priest joins only as the main hero (main %s)', (main, want) => {
-      const stats = mkStats(['sword', 'archer', 'mage', 'priest'], { main });
-      const sim = new RaidSim(data, 3, 1);
-      sim.fire(stats, aimed(sim));
-      const events: SimEvent[] = [];
-      for (let i = 0; i < Math.round(3 * b.launchGap / DT) + 5; i++) events.push(...sim.step(stats, DT));
-      expect(events.flatMap((e) => (e.type === 'launch' ? [e.cls] : []))).toEqual(want);
-    });
-
-  it('removes projectiles that fly past startMax + 50', () => {
-    const stats = mkStats(['sword'], { sword: { power: 1e9, halfWidth: 0.01, keep: 0 } });
-    const sim = new RaidSim(data, 0, 1);
-    sim.fire(stats, aimed(sim));
-    const events: SimEvent[] = [];
-    for (let i = 0; i < 2000 && sim.outcome === 'ongoing'; i++) events.push(...sim.step(stats, DT));
-    expect(events.some((e) => e.type === 'projEnd')).toBe(true);
-    expect(sim.projectiles.every((p) => !p.alive)).toBe(true);
-    expect(sim.projectiles[0].d).toBeLessThanOrEqual(r.startMax + 50 + stats.flightSpeed * DT);
-  });
-
-  it('is deterministic per seed', () => {
-    const a = new RaidSim(data, 2, 77);
-    const c = new RaidSim(data, 2, 77);
-    const d = new RaidSim(data, 2, 78);
-    expect(a.monsters).toEqual(c.monsters);
-    expect(a.monsters).not.toEqual(d.monsters);
-  });
-
-  it('places every monster within bearing +- spread, walking in straight toward the house', () => {
-    const sim = new RaidSim(data, 1, 5);
-    expect(sim.bearing).toBeGreaterThanOrEqual(0);
-    expect(sim.bearing).toBeLessThan(2 * Math.PI);
-    const offs = sim.monsters.map((m) => {
-      expect(m.key).toBe(`raid:${m.id}`);
-      const diff = Math.atan2(Math.sin(Math.atan2(m.wx, m.wy) - sim.bearing), Math.cos(Math.atan2(m.wx, m.wy) - sim.bearing));
-      expect(Math.abs(diff)).toBeLessThanOrEqual(r.spread + 1e-9);
-      return diff;
-    });
-    expect(Math.max(...offs) - Math.min(...offs)).toBeGreaterThan(0);
-    const m0 = sim.monsters[0];
-    const r0 = Math.hypot(m0.wx, m0.wy), a0 = Math.atan2(m0.wx, m0.wy);
-    sim.step(mkStats(['sword']), DT);
-    expect(Math.hypot(m0.wx, m0.wy)).toBeCloseTo(r0 - r.walkSpeed * DT, 6);
-    expect(Math.atan2(m0.wx, m0.wy)).toBeCloseTo(a0, 9);
-  });
-
-  it('succeeds firing repeatedly toward the raid and fails firing the opposite way', () => {
-    const stats = strong();
-    const good = new RaidSim(data, 0, 9);
-    for (let i = 0; good.outcome === 'ongoing' && i < 20000; i++) {
-      if (i % 30 === 0) good.fire(stats, aimed(good));
-      good.step(stats, DT);
-    }
-    expect(good.outcome).toBe('success');
-
-    const bad = new RaidSim(data, 0, 9);
-    for (let i = 0; bad.outcome === 'ongoing' && i < 20000; i++) {
-      if (i % 30 === 0) bad.fire(stats, FULL(bad.bearing + Math.PI));
-      bad.step(stats, DT);
-    }
-    expect(bad.outcome).toBe('fail');
-    expect(bad.result().kills).toBe(0);
-  });
-
-  it('same seed gives the same bearing and layout', () => {
-    expect(new RaidSim(data, 2, 77).bearing).toBe(new RaidSim(data, 2, 77).bearing);
+  it('씨앗이 같으면 같고 다르면 다르다', () => {
+    expect(new RaidSim(data, 2, 77).monsters).toEqual(new RaidSim(data, 2, 77).monsters);
     expect(new RaidSim(data, 2, 77).bearing).not.toBe(new RaidSim(data, 2, 78).bearing);
   });
+});
 
-  it('leaves alive monsters with d = range from the house and x = 0 after every step', () => {
-    const stats = strong();
-    const sim = new RaidSim(data, 0, 4);
-    const check = (): void => {
+describe('물결', () => {
+  it('갈래마다 좁게 모여 멀리서 시작한다', () => {
+    r.counts.forEach((_, i) => {
+      const sim = new RaidSim(data, i, 5);
+      expect(sim.streams).toHaveLength(r.streams[i]);
       for (const m of sim.monsters) {
-        if (!m.alive) continue;
-        expect(Math.abs(m.d - Math.hypot(m.wx, m.wy))).toBeLessThan(1e-9);
-        expect(m.x).toBe(0);
+        expect(range(m)).toBeGreaterThanOrEqual(r.startMin - 1e-6);
+        expect(range(m)).toBeLessThanOrEqual(r.startMax + 1e-6);
+        expect(Math.min(...sim.streams.map((s) => Math.abs(off(m, s))))).toBeLessThanOrEqual(r.streamHalf + 1e-6);
       }
+      for (const s of sim.streams) expect(Math.abs(off({ wx: Math.sin(s), wy: Math.cos(s) } as Monster, sim.bearing))).toBeLessThanOrEqual(r.spread + 1e-6);
+    });
+  });
+
+  it('모두 집 쪽으로 다가오고 바위 속으로 들어가지 않는다', () => {
+    const sim = new RaidSim(data, 1, 5);
+    const before = sim.monsters.map(range);
+    run(sim, mkStats(['sword']), 10);
+    const after = sim.monsters.map(range);
+    expect(after.every((d, i) => d < before[i])).toBe(true);
+    run(sim, mkStats(['sword']), 8);
+    expect(sim.rocks.length).toBeGreaterThan(0);
+    for (const m of sim.monsters) if (m.alive) for (const k of sim.rocks) {
+      expect(Math.hypot(m.wx - k.x, m.wy - k.y)).toBeGreaterThan(k.r - 0.5);
+    }
+  });
+
+  it('한곳에 겹친 무리는 저절로 옆으로 번진다', () => {
+    const sim = new RaidSim(data, 0, 5);
+    const w = { x: Math.sin(sim.bearing) * 150, y: Math.cos(sim.bearing) * 150 };
+    sim.monsters.forEach((m, i) => { m.wx = w.x + (i % 10) * 0.2; m.wy = w.y + Math.floor(i / 10) * 0.2; });
+    const spread = () => {
+      const xs = sim.monsters.map((m) => m.wx), ys = sim.monsters.map((m) => m.wy);
+      return (Math.max(...xs) - Math.min(...xs)) + (Math.max(...ys) - Math.min(...ys));
     };
-    check();
-    sim.step(stats, DT);
-    check();
-    sim.fire(stats, FULL(sim.bearing + 1));
-    let sawLive = false;
-    for (let i = 0; i < 120 && sim.outcome === 'ongoing'; i++) {
+    const s0 = spread();
+    run(sim, mkStats(['sword']), 5);
+    expect(spread()).toBeGreaterThan(s0 * 1.5);
+  });
+
+  it('폭발은 살아남은 무리를 바깥으로 민다', () => {
+    const sim = new RaidSim(data, 0, 5), quiet = new RaidSim(data, 0, 5);
+    const stats = mkStats(['mage'], { main: 'mage', mage: { power: 1e-6, halfWidth: 4, radius: 25, cost: 1 } });
+    sim.fire(stats, FULL(sim.bearing));
+    run(sim, stats, 1);
+    run(quiet, stats, 1);
+    const moved = sim.monsters.map((m, i) => Math.hypot(m.wx - quiet.monsters[i].wx, m.wy - quiet.monsters[i].wy));
+    expect(Math.max(...moved)).toBeGreaterThan(0.5);
+  });
+
+  it('매 단계 뒤 살아 있는 몬스터의 d는 집에서의 거리, x는 0', () => {
+    const sim = new RaidSim(data, 0, 4);
+    const stats = mkStats(ALL);
+    sim.fire(stats, FULL(sim.bearing));
+    for (let i = 0; i < 200; i++) {
       sim.step(stats, DT);
-      if (sim.projectiles.some((p) => p.alive)) sawLive = true;
-      check();
+      for (const m of sim.monsters) if (m.alive) { expect(m.d).toBeCloseTo(range(m), 9); expect(m.x).toBe(0); }
     }
-    expect(sawLive).toBe(true);
-    const breach = new RaidSim(data, 0, 4);
-    runUntilDone(breach, stats);
-    expect(breach.outcome).toBe('fail');
-    for (const m of breach.monsters) {
-      expect(Math.abs(m.d - Math.hypot(m.wx, m.wy))).toBeLessThan(1e-9);
-      expect(m.x).toBe(0);
+  });
+});
+
+describe('이기고 지기', () => {
+  it('가만히 있으면 조금씩 새어 들어 leakShare를 넘을 때 진다', () => {
+    const sim = new RaidSim(data, 0, 1);
+    const es = run(sim, mkStats(['sword']));
+    expect(sim.outcome).toBe('fail');
+    const leaks = es.filter((e) => e.type === 'raidLeak').length;
+    expect(leaks).toBeGreaterThanOrEqual(r.counts[0] * r.leakShare);
+    expect(sim.house).toBe(0);
+    expect(es.filter((e) => e.type === 'raidBreach')).toHaveLength(1);
+    expect(es[es.length - 1]).toEqual({ type: 'finished' });
+    expect(sim.result()).toEqual({ kills: 0, gold: 0 });
+  });
+
+  it('몇 마리 새어도 나머지를 다 잡으면 이긴다(집은 그만큼 어질러진다)', () => {
+    const sim = new RaidSim(data, 0, 1);
+    sim.monsters.slice(0, 5).forEach((m) => { m.wx = 0; m.wy = b.yardRadius; });
+    run(sim, wide(), 0.1);
+    expect(sim.house).toBeCloseTo(1 - 5 / (r.counts[0] * r.leakShare), 6);
+    sim.fire(wide(), FULL(sim.bearing));
+    run(sim, wide());
+    expect(sim.outcome).toBe('success');
+    expect(sim.result().kills).toBe(r.counts[0] - 5);
+  });
+
+  it('이기면 골드에 rewardMult를 곱하고 더 움직이지 않는다', () => {
+    const sim = new RaidSim(data, 0, 1);
+    sim.fire(wide(), FULL(sim.bearing));
+    const es = run(sim, wide());
+    const gold = es.reduce((s, e) => (e.type === 'kill' ? s + e.gold : s), 0);
+    expect(sim.result().gold).toBeCloseTo(gold * r.rewardMult, 6);
+    expect(sim.step(wide(), DT)).toEqual([]);
+  });
+});
+
+describe('발사', () => {
+  it('플레이어의 발사에는 주인공만 쏜다', () => {
+    for (const main of ALL) {
+      const sim = new RaidSim(data, 0, 1);
+      const stats = mkStats(ALL, { main });
+      sim.fire(stats, FULL(sim.bearing));
+      expect(launches(sim.step(stats, DT))).toEqual([main]);
     }
+  });
+
+  it('동료는 사거리 안에 적이 오면 자기 자리에서 스스로 쏜다', () => {
+    const sim = new RaidSim(data, 0, 1);
+    const stats = mkStats(['sword', 'archer']);
+    const posts = sim.posts;
+    sim.place('archer', 4);
+    const es: SimEvent[] = [];
+    for (let i = 0; i < 25 / DT && launches(es).length === 0; i++) es.push(...sim.step(stats, DT));
+    expect(launches(es)).toEqual(['archer']);
+    const p = sim.projectiles[0];
+    expect([p.ox, p.oy]).toEqual([posts[4].x, posts[4].y]);
+    expect(Math.max(...sim.monsters.map((m) => r.companionRange.archer - Math.hypot(m.wx - p.ox, m.wy - p.oy)))).toBeGreaterThanOrEqual(0);
+    expect(p.power).toBeCloseTo(60 * b.minChargeMult * r.companionPower, 6);
+  });
+
+  it('동료의 자리는 겹치지 않고, 남의 자리에 놓으면 서로 바꾼다', () => {
+    const sim = new RaidSim(data, 0, 1);
+    const idx = () => ALL.map((c) => sim.postOf(c));
+    expect(new Set(idx()).size).toBe(4);
+    const [s, a] = [sim.postOf('sword'), sim.postOf('archer')];
+    sim.place('sword', a);
+    expect([sim.postOf('sword'), sim.postOf('archer')]).toEqual([a, s]);
+    expect(new Set(idx()).size).toBe(4);
+  });
+
+  it('성직자의 자리 둘레에서는 적이 느려진다', () => {
+    const slow = new RaidSim(data, 0, 1), fast = new RaidSim(data, 0, 1);
+    for (const sim of [slow, fast]) {
+      const p = sim.posts[sim.postOf('priest')];
+      sim.monsters.forEach((m, i) => { if (i > 0) { m.wx *= 0.99; m.wy *= 0.99; } });
+      sim.monsters[0].wx = p.x * 1.2; sim.monsters[0].wy = p.y * 1.2;
+    }
+    const d0 = range(slow.monsters[0]);
+    slow.step(mkStats(['sword', 'priest'], { priest: { ...mkStats([]).priest, power: 0.001 } }), DT);
+    fast.step(mkStats(['sword']), DT);
+    expect(d0 - range(slow.monsters[0])).toBeLessThan((d0 - range(fast.monsters[0])) * 0.8);
+  });
+
+  it('끝난 기술은 목록에 쌓이지 않는다', () => {
+    const sim = new RaidSim(data, 0, 1);
+    const stats = mkStats(['sword']);
+    for (let i = 0; i < 20; i++) { sim.fire(stats, FULL(sim.bearing + Math.PI)); run(sim, stats, 0.5); }
+    expect(sim.projectiles.length).toBeLessThan(4);
   });
 });

@@ -90,8 +90,8 @@ export interface HudView {
   fastForward: number;
   /** 조준점 상태: 수평 고정 / 땅에 박힘 / 하늘로 날아감(없으면 level) */
   aim?: 'level' | 'ground' | 'sky';
-  /** 습격 중: 남은 몬스터 수, 가장 가까운 몬스터까지 거리(m). 습격이 아니면 null(또는 없음) */
-  raid?: { left: number; distance: number } | null;
+  /** 습격 중: 남은 몬스터 수, 가장 가까운 몬스터까지 거리(m), 집의 상태(1..0). 습격이 아니면 null(또는 없음) */
+  raid?: { left: number; distance: number; house: number } | null;
 }
 
 const AIM_LABEL = { level: '수평', ground: '▼ 땅', sky: '▲ 하늘' } as const;
@@ -289,7 +289,7 @@ export class Hud {
     const raid = v.raid ?? null;
     this.top.classList.toggle('raid', raid !== null);
     setText(this.barText, raid
-      ? `남은 몬스터 ${formatNumber(raid.left)}마리 · 가장 가까운 몬스터 ${formatDistance(raid.distance)}`
+      ? `남은 몬스터 ${formatNumber(raid.left)}마리 · 가장 가까운 몬스터 ${formatDistance(raid.distance)} · 집 ${Math.ceil(raid.house * 100)}%`
       : flying
         ? `${formatDistance(v.skillDistance ?? 0)} / ${formatDistance(max)}`
         : `최고 ${formatDistance(v.bestDistance)} / ${formatDistance(max)}`);

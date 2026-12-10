@@ -30,10 +30,17 @@ describe('applyRunResult', () => {
     expect(p.raidPending).toBe(true);
   });
 
-  it('never marks a raid once all four are cleared', () => {
+  it('네 번 막은 뒤에는 마지막으로 막은 때부터 endlessEvery판마다 다시 온다', () => {
+    const every = data.balance.raid.endlessEvery;
     const p = newProgress();
     p.raidsCleared = 4;
-    applyRunResult(p, run(data.balance.roadLength), data);
+    p.runs = p.raidAtRun = 20;
+    for (let i = 1; i < every; i++) { applyRunResult(p, run(10), data); expect(p.raidPending).toBe(false); }
+    applyRunResult(p, run(10), data);
+    expect(p.raidPending).toBe(true);
+    applyRaidResult(p, true, 0, ALL, data, new Rng(1));
+    expect([p.raidsCleared, p.raidPending, p.raidAtRun]).toEqual([5, false, 20 + every]);
+    applyRunResult(p, run(10), data);
     expect(p.raidPending).toBe(false);
   });
 
