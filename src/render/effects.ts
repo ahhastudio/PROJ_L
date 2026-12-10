@@ -45,6 +45,9 @@ const SMOKE = new THREE.Color(0x5a4c4c);
 const DIRT = [0x7a5a3a, 0x5e4630, 0x9a7a52];
 /** 목록에서 빠진 기술의 좌표계를 기억해 두는 개수(이벤트가 늦게 와도 자리를 잡게). */
 const MAX_FRAMES = 64;
+/** 보여 주기만 하는 기술(동료의 자동 공격)의 크기 배율. */
+const SHOW_ONLY_SCALE = 0.5;
+
 /** 넓은 물결로 나는 기술인가(몸 폭이 능력치를 따르고 꼬리 띠가 없다). */
 const isWave = (cls: ShotClass): boolean => cls === 'sword' || cls === 'priest';
 
@@ -377,15 +380,16 @@ export class Effects {
     }
   }
 
-  /** 살아 있는 기술마다 모양을 하나씩 붙이고(발사 방위를 향하게), 끝난 기술의 모양은 거둔다. */
-  sync(projectiles: Projectile[]): void {
+  /** 살아 있는 기술마다 모양을 하나씩 붙이고(발사 방위를 향하게), 끝난 기술의 모양은 거둔다. showOnly: 보여 주기만 하는 작은 기술(소품을 부수지 않는다). */
+  sync(projectiles: Projectile[], showOnly = false): void {
+    const size = showOnly ? SHOW_ONLY_SCALE : 1;
     const seen = new Set<number>();
     for (const p of projectiles) {
       this.remember(p);
       if (!p.alive) {
         // 이번 프레임에 끝난 기술: 지난 자리에서 끝난 자리까지 마지막 구간의 소품도 부순다(모양은 아래에서 거둔다)
         const dead = this.visuals.get(p.id);
-        if (dead && (p.d !== dead.lastD || p.x !== dead.lastX)) {
+        if (!showOnly && dead && (p.d !== dead.lastD || p.x !== dead.lastX)) {
           this.breakSegment(p, dead.lastD, dead.lastX);
           dead.lastD = p.d; dead.lastX = p.x;
         }
@@ -400,7 +404,8 @@ export class Effects {
         v.group.visible = true;
         v.lastD = p.d; v.lastX = p.x;
         this.visuals.set(p.id, v);
-        if (isWave(p.cls)) { const hw = this.waveHalfWidth(p.cls); v.group.scale.set(hw, 1, 1 + hw * 0.15); }
+        if (isWave(p.cls)) { const hw = this.waveHalfWidth(p.cls); v.group.scale.set(hw, 1, 1 + hw * 0.15).multiplyScalar(size); }
+        else v.group.scale.setScalar(size);
         this.ensureStreak(v);
         this.launchOffsets.delete(p.id);
         const fresh = this.launched.delete(p.id);
@@ -418,7 +423,7 @@ export class Effects {
       v.streak!.scale.set(1, 1, stretch);
       const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
       const h = projectileHeight(p, p.d);
-      if (p.d !== v.lastD || p.x !== v.lastX) this.breakSegment(p, v.lastD, v.lastX);
+      if (!showOnly && (p.d !== v.lastD || p.x !== v.lastX)) this.breakSegment(p, v.lastD, v.lastX);
       // 기술 모양은 실제 높이를 따라 오르내리고 높낮이만큼 기운다(수평 발사면 그대로)
       this.trailLift = h - p.h0;
       let ox = 0, oy = 0, oh = 0;
@@ -443,6 +448,11 @@ export class Effects {
       this.spare[v.cls].push(v);
       this.visuals.delete(id);
     }
+  }
+
+  /** 세계 자리 위 h(m)에 '+골드' 숫자를 띄운다. */
+  goldPop(gold: number, wx: number, wy: number, h: number): void {
+    this.numbers.pop(`+${gold < 10 ? gold.toFixed(1) : formatNumber(gold)}`, wx, wy, h, '#ffd84a', '#5a3200', true);
   }
 
   /** 기술이 (lastD, lastX)에서 지금 자리까지 지나간 폭 안의 소품을 부순다(높이 지나가면 그 아래는 남는다). */
@@ -579,7 +589,7 @@ export class Effects {
           vx: (Math.random() - 0.5) * 1.2, vy: 1.2 + Math.random(), vz: (Math.random() - 0.5) * 1.2, life: 0.5, s0: 1.0, s1: 0.2, grav: -1, additive: false,
         });
       } else if (isWave(v.cls)) {
-        const w = at(d - 0.4, x + (Math.random() * 2 - 1) * this.waveHalfWidth(v.cls));
+        const w = at(d - 0.4, x + (Math.random() * 2 - 1) * v.group.scale.x);
         this.spawn(w.wx, w.wy, Math.max(0.1, this.trailLift + 0.6 + Math.random() * 0.5), v.cls === 'priest' ? 0xffd76a : 0x9ae0ff, {
           vx: 0, vy: 0.4, vz: 0, life: 0.35, s0: 0.5, s1: 0.05, grav: 0, additive: false,
         });

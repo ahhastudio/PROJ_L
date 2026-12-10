@@ -4,6 +4,8 @@ export const CLASS_ORDER: ClassId[] = ['sword', 'archer', 'mage', 'priest'];
 export interface Balance {
   /** doubleTapSeconds: 직업 칸을 두 번 눌렀다고 보는 간격(초) */
   input: { doubleTapSeconds: number };
+  /** 동료의 자동 공격: interval초마다 한 번, 수익 계수 rate, 기준 거리의 최소값 minDistance(m) */
+  idle: { interval: number; rate: number; minDistance: number };
   roadLength: number; roadHalf: number;
   minChargeMult: number; launchGap: number; simHz: number; maxRunSimSeconds: number;
   baseHp: number; baseGold: number; hpGrowthPerMeter: number; goldExponent: number;

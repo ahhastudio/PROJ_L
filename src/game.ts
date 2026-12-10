@@ -21,6 +21,7 @@ import * as THREE from 'three';
 import { Stage, simToWorld } from './render/scene';
 import { World } from './render/world';
 import { loadProgress, resetProgress, saveProgress, type KV } from './save/save';
+import { CompanionSim } from './sim/companions';
 import { GAME_DATA } from './sim/data';
 import { corridorMonsters, normBearing, toWorld } from './sim/field';
 import { timeScale } from './sim/pacing';
@@ -30,7 +31,7 @@ import { Rng } from './sim/rng';
 import { RaidSim } from './sim/raid';
 import { RunSim } from './sim/run';
 import { computeStats, unlockedClasses } from './sim/stats';
-import { CLASS_ORDER, type ClassId, type Launch, type PartyStats, type Progress, type SimEvent } from './sim/types';
+import { CLASS_ORDER, type ClassId, type Launch, type PartyStats, type Progress, type Projectile, type SimEvent } from './sim/types';
 import { LaunchBeat, beatSeconds, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { CLASS_LABEL, Hud } from './ui/hud';
 import { ResultPanel } from './ui/result';
@@ -53,6 +54,11 @@ const MAX_STEPS_PER_FRAME = 480;
 const QUIET_SCALE = 1.5;
 /** 판이 끝난 뒤 마지막 폭발을 보여 주고 결과를 띄우기까지(실제 초). */
 const LINGER_SECONDS = 1.0;
+/** 동료의 보여 주기용 기술: 빠르기(m/s)와 사라지는 거리(m). */
+const COMPANION_SHOT_SPEED = 40;
+const COMPANION_SHOT_RANGE = 70;
+/** 동료 공격 몇 번마다 저장하나. */
+const SAVE_EVERY_SHOTS = 5;
 const LANDMARK_PREFIX = 'landmark:';
 const DEG = Math.PI / 180;
 const HINT_DESKTOP = 'WASD 이동 · 마우스로 조준 · 누르고 있으면 차지, 떼면 발사 · T 스킬';
@@ -63,6 +69,8 @@ export interface DebugState {
   mode: GameMode; x: number; y: number; aim: number; viewBearing: number; pitch: number;
   charging: boolean; charge: number; zoom: number;
   runs: number; gold: number; best: number; levels: Record<string, number>; unlocked: ClassId[]; main: ClassId;
+  /** 날고 있는 동료 기술 수, 강조 중인 새 직업 */
+  companionShots: number; fresh: ClassId[];
   simTime: number | null; lead: number | null; kills: number | null; runGold: number | null;
   scale: number | null; finished: boolean | null;
   frames: number; steps: number; maxStepsInFrame: number; maxFrameDt: number;
@@ -200,6 +208,11 @@ export class Game {
   private hint: HTMLElement | null = null;
   private usingTouch = false;
   private readonly doubleTap: DoubleTap;
+  private companionSim: CompanionSim;
+  /** 동료가 쏜 보여 주기용 기술 */
+  private companionShots: Projectile[] = [];
+  private companionShotId = 0;
+  private unsavedShots = 0;
   /** 새로 고용해 아직 눌러 보지 않은 직업(초상화 강조) */
   private readonly fresh = new Set<ClassId>();
   private last = -1;
@@ -218,6 +231,7 @@ export class Game {
     this.x = start.wx;
     this.y = start.wy;
     this.aim = this.viewBearing = start.bearing;
+    this.companionSim = new CompanionSim(this.data);
     this.doubleTap = new DoubleTap(b.input.doubleTapSeconds);
     this.flow = new GameFlow(b, new Rng(0x1a2b3c ^ this.progress.runs));
     this.stepper = new FixedStepper(1 / b.simHz, MAX_STEPS_PER_FRAME);
@@ -332,6 +346,7 @@ export class Game {
     if (s.openTree && !this.flow.charging) { this.openTree(); return; }
     const b = this.data.balance;
     this.slotFrame(s);
+    this.companionFrame(dt);
     this.unionFrame(s);
     this.pitch = clampPitch(this.pitch + s.pitch, b.camera);
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
@@ -355,6 +370,40 @@ export class Game {
       this.fresh.delete(CLASS_ORDER[slot]);
       if (this.doubleTap.press(slot, performance.now() / 1000) === 'double') this.changeMain(CLASS_ORDER[slot]);
     }
+  }
+
+  /** 마당에 있는 동안 동료들이 알아서 쏘아 골드를 번다. 날아가는 기술은 보여 주기만 한다. */
+  private companionFrame(dt: number): void {
+    for (const shot of this.companionSim.step(dt, this.stats, this.progress.bestDistance)) {
+      this.progress.gold += shot.gold;
+      if (++this.unsavedShots >= SAVE_EVERY_SHOTS) this.saveCompanionGold();
+      const spot = this.party.heroSpots(this.spots).find((h) => h.cls === shot.cls);
+      if (!spot) continue;
+      const id = --this.companionShotId;          // 판의 기술 번호(양수)와 겹치지 않게
+      this.companionShots.push({
+        id, cls: shot.cls, d: 0, x: 0, ox: spot.wx, oy: spot.wy, bearing: this.viewBearing + (Math.random() - 0.7) * 0.4,
+        power: 0, pierceLeft: 0, skipUntilD: 0, alive: true, blast: 0,
+        h0: this.data.balance.shot.launchHeight, slope: 0, endD: COMPANION_SHOT_RANGE, endReason: null,
+      });
+      this.effects.onEvent({ type: 'launch', cls: shot.cls, projId: id }, this.companionShots);
+      this.party.fire(shot.cls);
+      this.effects.goldPop(shot.gold, spot.wx, spot.wy, 2.3);
+    }
+    for (const p of this.companionShots) p.d += COMPANION_SHOT_SPEED * dt;
+    this.companionShots = this.companionShots.filter((p) => p.d < p.endD);
+    this.effects.setFlightSpeed(COMPANION_SHOT_SPEED);
+    this.effects.sync(this.companionShots, true);
+  }
+
+  private saveCompanionGold(): void {
+    this.unsavedShots = 0;
+    saveProgress(this.kv, this.progress);
+  }
+
+  /** 마당을 떠난다: 날던 동료 기술을 거둔다. */
+  private clearCompanionShots(): void {
+    this.companionShots = [];
+    this.effects.sync(this.companionShots, true);
   }
 
   private changeMain(cls: ClassId): void {
@@ -465,7 +514,9 @@ export class Game {
 
   private refreshParty(): void {
     this.stats = computeStats(this.progress, this.data);
+    const before = this.unlocked;
     this.unlocked = unlockedClasses(this.progress, this.data);
+    if (before.length > 0) for (const c of newlyHired(before, this.unlocked)) this.fresh.add(c);
     const cleaning = this.progress.cleanup.remaining > 0 ? this.progress.cleanup.classes : [];
     this.party.sync(this.unlocked, cleaning);
     this.party.setMain(this.stats.main);
@@ -483,6 +534,7 @@ export class Game {
 
   private startRun(launch: Launch): void {
     if (!this.flow.launch()) return;
+    this.clearCompanionShots();
     this.dismissHint();
     const p = this.progress;
     this.stats = computeStats(p, this.data);
@@ -824,7 +876,10 @@ export class Game {
   // ---------- 스킬트리 ----------
 
   private openTree(): void {
-    if (this.flow.openTree()) this.showTree();
+    if (!this.flow.openTree()) return;
+    this.saveCompanionGold();
+    this.clearCompanionShots();
+    this.showTree();
   }
 
   /** 트리 화면을 연다(모드는 이미 tree). 게임 입력은 닫힐 때까지 멈춘다. */
@@ -850,9 +905,7 @@ export class Game {
   private closeTree(): void {
     this.tree?.close();
     this.flow.closeTree();
-    const before = this.unlocked;
     this.refreshParty();
-    for (const c of newlyHired(before, this.unlocked)) this.fresh.add(c);
   }
 
   /** 저장 초기화(트리의 확인 창을 거친 뒤): 저장을 지우고 새 진행으로. 같은 Progress 객체를 고쳐 쓴다(트리가 그것을 본다). */
@@ -861,6 +914,7 @@ export class Game {
     const fresh = newProgress();
     Object.assign(this.progress, fresh);
     this.fresh.clear();
+    this.companionSim = new CompanionSim(this.data);
     this.playTime = 0;
     this.world.setCastleCollapse(0);
     this.enterYardField();
@@ -913,6 +967,7 @@ export class Game {
       charging: this.flow.charging, charge: this.charge, zoom: this.zoom,
       runs: this.progress.runs, gold: this.progress.gold, best: this.progress.bestDistance,
       levels: { ...this.progress.levels }, unlocked: [...this.unlocked], main: this.party.main,
+      companionShots: this.companionShots.length, fresh: [...this.fresh],
       simTime: r ? r.sim.time : null, lead: r ? r.sim.leadDistance() : null, kills: r ? r.kills : null,
       runGold: r ? r.gold : null, scale: r ? r.scale : null, finished: r ? r.sim.finished : null,
       frames: this.frames, steps: this.stepsTotal, maxStepsInFrame: this.maxStepsInFrame, maxFrameDt: this.maxFrameDt, maxRunScale: this.maxRunScale,

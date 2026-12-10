@@ -1123,9 +1123,60 @@ const gameMain: Scenario = async (ctx) => {
   check(ctx, again.main === 'mage', `새로 고쳐도 마법사 (${again.main})`);
 };
 
+// 동료: 마당에서 저절로 쏘아 골드가 는다(그림). 판·트리에서는 벌지 않는다. 새로 고용하면 초상화 테두리(그림).
+const gameCompanions: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  const open = async (levels: Record<string, number>) => {
+    await page.evaluate(([k, lv]) => {
+      localStorage.setItem(k as string, JSON.stringify({ version: 1, levels: lv, raidsCleared: 4, bestDistance: 800, runs: 3 }));
+    }, [SAVE_KEY, levels] as const);
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  };
+  await open({ archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 });
+  await page.evaluate((b) => { window.__game!.debugBearing(b); window.__game!.debugFrameDt(1 / 30); }, PACK_BEARING);
+  for (let i = 1; i <= 3; i++) {
+    const g0 = (await state(page)).gold;
+    await page.waitForFunction((g) => {
+      const s = window.__game!.debugState();
+      if (s.gold <= g || s.companionShots === 0) return false;
+      return true;
+    }, g0, { timeout: WAIT_MS, polling: 30 });
+    await frames(ctx, 2);
+    await snap(ctx, `game-companions-${i}`);
+  }
+  const g1 = (await state(page)).gold;
+  check(ctx, g1 > 0, `마당에서 골드가 는다 (${g1.toFixed(1)})`);
+  await page.keyboard.press('KeyT');
+  const t0 = await waitState(ctx, '트리', (s) => s.treeOpen);
+  await page.waitForTimeout(6000);
+  const t1 = await state(page);
+  check(ctx, t1.gold === t0.gold && t1.companionShots === 0, `트리에서는 벌지 않는다 (${t0.gold.toFixed(1)} → ${t1.gold.toFixed(1)})`);
+  const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)!).gold as number, SAVE_KEY);
+  check(ctx, Math.abs(saved - t1.gold) < 1e-6, `번 골드가 저장됐다 (${saved.toFixed(1)})`);
+  await page.keyboard.press('Space');
+  await waitState(ctx, '마당', (s) => s.mode === 'yard' && !s.treeOpen);
+  await page.evaluate((b) => window.__game!.debugFire(b, 0), PACK_BEARING);
+  const r0 = await waitState(ctx, '판', (s) => s.mode === 'run' || s.mode === 'result');
+  check(ctx, r0.companionShots === 0, '판에서는 동료 기술이 없다');
+  // 새 고용: 검사 혼자 → 다 사면 새 직업들의 초상화에 테두리
+  await open({});
+  const s0 = await frames(ctx, 2);
+  check(ctx, s0.fresh.length === 0, '불러온 저장에는 강조가 없다');
+  await page.evaluate(() => { window.__game!.debugAutoFire(false); window.__game!.debugGold(1e12); window.__game!.debugBuyAll(); });
+  const s1 = await frames(ctx, 6);
+  check(ctx, s1.fresh.join() === 'archer,mage,priest', `새로 고용하면 강조 (${s1.fresh.join()})`);
+  await snap(ctx, 'game-companions-fresh');
+  await page.keyboard.press('Digit2');
+  const s2 = await frames(ctx, 2);
+  check(ctx, s2.fresh.join() === 'mage,priest', `눌러 보면 꺼진다 (${s2.fresh.join()})`);
+};
+
 export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-union': guard(gameUnion),
   'game-main': guard(gameMain),
+  'game-companions': guard(gameCompanions),
   'game-yard': guard(gameYard),
   'game-walk': guard(gameWalk),
   'game-charge': guard(gameCharge),
