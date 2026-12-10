@@ -3,6 +3,7 @@
 // 모든 것은 stage.origin(떠다니는 원점) 아래 sim 세계 좌표에 simToWorld / Stage.place로 놓인다.
 // 기술과 explode·projEnd 이벤트의 d·x는 그 기술의 발사 좌표계라 toWorld(d, x, ox, oy, bearing)로 바꾼다.
 // 숫자는 캔버스 글자 스프라이트(HTML 아님).
+import { debrisCarry } from '../chase';
 import * as THREE from 'three';
 import { GAME_DATA } from '../sim/data';
 import { toWorld } from '../sim/field';
@@ -805,7 +806,7 @@ export class Effects {
    * 부서진 조각이 화면 앞에 잠깐 머문다(단계가 높을수록 더 멀리 휩쓸린다).
    */
   private carry(base: number): number {
-    return base + Math.min(this.flightSpeed, 120) * this.dfx.carry;
+    return base + debrisCarry(this.flightSpeed, this.dfx.carry);
   }
 
   /** 꼬리 길이(m): 단계·속도에 따라. 단계 0은 짧게. */

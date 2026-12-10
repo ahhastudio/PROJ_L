@@ -1,12 +1,13 @@
 // 금화 연출: 몬스터가 터진 자리에서 금화가 튀어나와 골드 표시로 빨려 들어간다.
 // CoinFlow는 순수한 움직임·셈(단위 테스트 대상), CoinLayer는 그것을 화면 위 캔버스에 그린다.
 
-export const MAX_COINS = 120;
+/** 한꺼번에 나는 금화: 부서지는 장면을 덮지 않을 만큼만. */
+export const MAX_COINS = 24;
 /** 튀어나오는 시간, 빨려 가는 시간(초) */
-const BURST = 0.28;
-const PULL = 0.5;
+const BURST = 0.22;
+const PULL = 0.4;
 /** 튀어나오는 거리(px) */
-const SPREAD = 80;
+const SPREAD = 130;
 
 export interface Coin { x0: number; y0: number; bx: number; by: number; t: number; pull: number; amount: number; size: number; }
 
@@ -109,7 +110,7 @@ export class CoinLayer {
     c.strokeStyle = '#7a4a00';
     for (const coin of this.flow.coins) {
       const p = this.flow.at(coin, tx, ty);
-      const r = 12 * coin.size * p.scale;
+      const r = 9 * coin.size * p.scale;
       // 빙글빙글 도는 금화: 가로 폭이 줄었다 늘었다
       const spin = Math.abs(Math.cos(coin.t * 9 + coin.bx));
       c.beginPath();
