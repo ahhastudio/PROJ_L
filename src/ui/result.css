@@ -1,5 +1,5 @@
 /* 결과 패널(양피지 두루마리, 하단 귀가 띠)과 첫 조작 안내. 그림은 모두 CSS(이미지 파일 없음). */
-.result, .hint {
+.result {
   font-family: system-ui, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
   color: #f4f1e8; user-select: none; -webkit-user-select: none;
 }
@@ -145,12 +145,3 @@
   .walk-hero { transform: scale(0.85); transform-origin: 50% 100%; }
 }
 
-.hint {
-  position: absolute; left: 50%; bottom: 31%; transform: translateX(-50%); z-index: 6; pointer-events: none;
-  max-width: 92vw; padding: 8px 16px; border-radius: 18px; text-align: center;
-  background: rgba(10, 14, 24, 0.72); border: 1px solid rgba(255, 255, 255, 0.25);
-  font-size: 15px; font-weight: 600; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
-  transition: opacity 0.4s;
-}
-.hint.out { opacity: 0; }
-@media (max-height: 480px) { .hint { font-size: 13px; bottom: 40%; } }

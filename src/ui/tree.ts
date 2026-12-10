@@ -509,7 +509,6 @@ export class TreeScreen {
     this.panel.textContent = '';
     const scroll = el('div', 'tree-panel-scroll');
     if (!d) {
-      scroll.append(el('p', 'tree-hint', '노드를 눌러 설명을 봅니다. 끌어서 이동하고, 휠이나 두 손가락으로 확대·축소합니다.'));
       this.panel.append(scroll);
       return;
     }

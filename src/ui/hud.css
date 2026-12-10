@@ -89,9 +89,23 @@
 .hud-run { display: flex; gap: 10px; font-size: 13px; font-weight: 700; }
 .hud-run-gold { color: #ffd75e; }
 
-.hud-tree-hint {
-  font-size: 13px; font-weight: 700; color: #fff6d6; background: rgba(138, 106, 18, 0.8); border-radius: 10px; padding: 2px 9px;
+.hud-tree {
+  position: relative; width: 46px; height: 46px; box-sizing: border-box; border-radius: 50%; margin-top: 4px;
+  display: flex; align-items: center; justify-content: center; pointer-events: auto; touch-action: none; cursor: pointer;
+  background: rgba(10, 14, 24, 0.55); border: 2px solid rgba(255, 255, 255, 0.45);
 }
+.hud-tree svg { width: 26px; height: 26px; fill: #cfd6e6; }
+.hud-tree-key { position: absolute; right: -2px; bottom: -4px; font-size: 11px; line-height: 14px; font-weight: 800; padding: 0 4px; border-radius: 4px; background: rgba(10, 14, 24, 0.85); }
+/* 살 수 있는 스킬이 있으면 반짝인다 */
+.hud-tree.glow { border-color: #ffd75e; }
+.hud-tree.glow svg { fill: #ffd75e; }
+.hud-tree.glow, .touch-tree.glow { animation: tree-glow 1s ease-in-out infinite alternate; }
+@keyframes tree-glow {
+  from { box-shadow: 0 0 3px 0 rgba(255, 215, 94, 0.5); transform: scale(1); }
+  to { box-shadow: 0 0 18px 5px rgba(255, 215, 94, 0.95); transform: scale(1.1); background-color: rgba(138, 106, 18, 0.85); }
+}
+/* 터치에는 스킬 버튼이 따로 있다 */
+body:has(.touch-ui.on) .hud-tree { display: none !important; }
 
 /* ---- 좌측 상단: 빨리 감기 ---- */
 .hud-fast {

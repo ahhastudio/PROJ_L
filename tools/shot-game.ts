@@ -126,9 +126,7 @@ const gameYard: Scenario = async (ctx) => {
   check(ctx, s.mode === 'yard', '새 게임은 마당에서 시작');
   check(ctx, s.runs === 0 && s.gold === 0, '저장 없음 → 새 진행(판 0, 골드 0)');
   check(ctx, s.x === 0 && Math.abs(s.y - 11.5) < 1e-6 && s.aim === 0, '북쪽 문 앞 (0, 11.5)에서 정북을 본다');
-  check(ctx, s.hint && await visible(ctx, '.hint'), '첫 조작 안내가 보인다');
-  const hint = await hudText(ctx, '.hint');
-  check(ctx, ctx.device ? hint.includes('발사 버튼') : hint.startsWith('WASD 이동'), `안내 문구가 기기에 맞다: "${hint}"`);
+  check(ctx, !(await visible(ctx, '.hint')) && await visible(ctx, '.hud-tree') === !ctx.device, '조작 설명은 없고 스킬 아이콘이 있다');
   check(ctx, await visible(ctx, '.hud-compass') && await visible(ctx, '.hud-charge'), 'HUD(방위 띠·차지 게이지)가 보인다');
   check(ctx, (await hudText(ctx, '.hud-bar-text')).includes('10,000m'), '거리 바 글자');
   await snap(ctx, 'game-yard');
@@ -200,7 +198,6 @@ const gameWalk: Scenario = async (ctx) => {
   const turned = await waitState(ctx, 'E로 오른쪽(동쪽)으로 돌기', (s) => s.aim > 1.0 && s.aim < Math.PI);
   await page.keyboard.up('KeyE');
   check(ctx, turned.aim > s0.aim + 0.9, `E 키로 방위가 시계 방향으로 바뀜 (${(turned.aim / DEG).toFixed(1)}°)`);
-  check(ctx, !turned.hint, '첫 입력에 안내가 사라짐');
   await page.evaluate((b) => window.__game!.debugBearing(b), 90 * DEG);
   const before = await frames(ctx, 2);
   // W: 카메라 기준 앞 = 동쪽
@@ -314,8 +311,11 @@ const gameTree: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
   await page.evaluate(() => window.__game!.debugGold(1e6));
-  await page.keyboard.press('KeyT');
-  const t = await waitState(ctx, 'T로 스킬트리 열기', (s) => s.mode === 'tree' && s.treeOpen);
+  await frames(ctx, 4);
+  check(ctx, await page.evaluate(() => document.querySelector('.hud-tree')!.classList.contains('glow')), '살 수 있는 스킬이 있으면 스킬 아이콘이 반짝인다');
+  await snap(ctx, 'game-tree-icon');
+  await page.locator('.hud-tree').dispatchEvent('pointerdown');
+  const t = await waitState(ctx, '아이콘으로 스킬트리 열기', (s) => s.mode === 'tree' && s.treeOpen);
   check(ctx, t.suspended, '트리 동안 게임 입력 멈춤');
   check(ctx, !(await visible(ctx, '.hud-top')), '트리 동안 HUD 숨김');
   check(ctx, await visible(ctx, '.tree-to-yard') && (await hudText(ctx, '.tree-to-yard')) === '마당으로', '하단에 [마당으로] 버튼');

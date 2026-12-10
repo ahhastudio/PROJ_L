@@ -67,8 +67,6 @@ const COMPANION_SHOT_RANGE = 70;
 const SAVE_EVERY_SHOTS = 5;
 const LANDMARK_PREFIX = 'landmark:';
 const DEG = Math.PI / 180;
-const HINT_DESKTOP = 'WASD 이동 · 마우스로 조준 · 누르고 있으면 차지, 떼면 발사 · T 스킬';
-const HINT_TOUCH = '왼쪽 드래그 이동 · 오른쪽 드래그 조준 · 발사 버튼을 누르고 있으면 차지, 떼면 발사 · 스킬 버튼';
 
 /** 디버그·스크린샷 시나리오용 상태 요약. */
 export interface DebugState {
@@ -86,7 +84,7 @@ export interface DebugState {
   heroAnchor: [number, number];
   /** 무기 끝(weaponTip) 소켓을 찾은 용사(발사에 참여하는 직업) */
   weaponTips: ClassId[];
-  suspended: boolean; treeOpen: boolean; resultOpen: boolean; hint: boolean; quiet: boolean;
+  suspended: boolean; treeOpen: boolean; resultOpen: boolean; quiet: boolean;
   brokenProps: number;
   /** 연출 단계(0..4), 컷인 중인가와 그 진행 */
   tier: number; cutIn: boolean; cutProgress: number;
@@ -225,7 +223,6 @@ export class Game {
   private readonly poseLook = new THREE.Vector3();
   private pendingEndingClose = false;
   private pendingTreeClose = false;
-  private hint: HTMLElement | null = null;
   private usingTouch = false;
   private readonly doubleTap: DoubleTap;
   private companionSim: CompanionSim;
@@ -266,7 +263,7 @@ export class Game {
     this.horde = new HordeView(this.stage);
     this.guide = new AimGuide(this.stage, b.shot);
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
-    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], onSlot: (slot) => this.input.tapSlot(slot) });
+    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree() });
     this.resultPanel = new ResultPanel(uiRoot);
     this.coins = new CoinLayer(uiRoot, this.hud.coin);
     this.raidPlace = new RaidPlace(uiRoot, b.spectacle.colors, 5);
@@ -279,7 +276,6 @@ export class Game {
     // 마왕을 이미 쓰러뜨렸으면 마왕성은 무너진 채로
     if (this.progress.demonLordDefeated) this.world.setCastleCollapse(1);
     this.enterYardField();
-    this.showHint();
   }
 
   /** 첫 프레임을 자리 잡아 그리고 프레임 루프를 시작한다. */
@@ -361,6 +357,7 @@ export class Game {
     hud.gold = Math.max(0, hud.gold - this.coins.flow.pending);      // 날아가는 금화는 닿을 때 더해 보인다
     hud.canBuy = mode === 'yard' && this.data.nodes.some((n) => canBuy(this.progress, n.id, this.data));
     this.hud.update(hud);
+    this.input.touchButton('tree')?.classList.toggle('glow', hud.canBuy);
     this.party.update(dt);
     this.rig.update(dt);
     // 마당 가림: 마당·공격 박자 동안은 파티 전원을, 그 밖에는 초점을 가리지 않게
@@ -569,7 +566,6 @@ export class Game {
   private startRun(launch: Launch): void {
     if (!this.flow.launch()) return;
     this.clearCompanionShots();
-    this.dismissHint();
     const p = this.progress;
     this.stats = computeStats(p, this.data);
     const u = this.takeUnion();
@@ -780,7 +776,7 @@ export class Game {
     if (bonus.newBest) {
       this.coins.drop(bonus.bestBonus, this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.35, 8);
       if (r.landmarks.length === 0) this.hud.toast(`최고 기록 ${formatDistance(result.distance)} · 보너스 +${formatNumber(bonus.bestBonus)}`);
-    } else if (result.kills === 0) this.hud.toast('들판의 몬스터 무리를 겨냥해 보자.');
+    }
     this.leaveResult();
   }
 
@@ -944,10 +940,7 @@ export class Game {
     this.effects.sync(sim.projectiles);
     r.info = nearestRaider(sim.monsters, this.x, this.y);
     const entered = r.clock.update(dt, sim.outcome);
-    if (entered === 'fight') {
-      this.hud.alert(null);
-      this.hud.toast('커서 쪽으로 알아서 쏜다 · 동료를 고르면 합동기', 3.5);
-    }
+    if (entered === 'fight') this.hud.alert(null);
     if (entered === 'done') this.endRaid();
   }
 
@@ -1100,28 +1093,6 @@ export class Game {
     this.pendingTreeClose = true;
   };
 
-  // ---------- 첫 안내 ----------
-
-  private showHint(): void {
-    const h = document.createElement('div');
-    h.className = 'hint';
-    h.textContent = this.opts.touch ? HINT_TOUCH : HINT_DESKTOP;
-    this.uiRoot.appendChild(h);
-    this.hint = h;
-    window.addEventListener('keydown', this.dismissHint, true);
-    window.addEventListener('pointerdown', this.dismissHint, true);
-  }
-
-  private readonly dismissHint = (): void => {
-    window.removeEventListener('keydown', this.dismissHint, true);
-    window.removeEventListener('pointerdown', this.dismissHint, true);
-    const h = this.hint;
-    if (!h) return;
-    this.hint = null;
-    h.classList.add('out');
-    setTimeout(() => h.remove(), 500);
-  };
-
   // ---------- 디버그(?debug=1 또는 개발 서버에서 window.__game) ----------
 
   debugMode(): GameMode { return this.flow.mode; }
@@ -1140,7 +1111,7 @@ export class Game {
       heroAnchor: [this.rig.frameResult.anchorX, this.rig.frameResult.anchorY],
       weaponTips: this.party.members.filter((m) => this.party.weaponTip(m.cls, { wx: 0, wy: 0, h: 0 })).map((m) => m.cls),
       suspended: this.input.isSuspended, treeOpen: this.tree?.isOpen ?? false, resultOpen: this.resultPanel.isOpen,
-      hint: this.hint !== null, quiet: this.effects.quiet, brokenProps: this.world.brokenProps,
+      quiet: this.effects.quiet, brokenProps: this.world.brokenProps,
       tier: this.spectacle.tier, cutIn: this.spectacle.cutting, cutProgress: this.spectacle.cutIn.progress,
       beat: this.beat.phase, beatElapsed: this.beat.elapsed,
       heroNdc: this.heroNdc(),

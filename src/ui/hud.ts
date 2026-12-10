@@ -102,6 +102,7 @@ const AIM_LABEL = { level: '수평', ground: '▼ 땅', sky: '▲ 하늘' } as c
 export interface HudConfig {
   maxDistance: number;          // balance.roadLength
   wards: number[];              // zones.gatekeepers + barrierAt
+  onTree?: () => void;               // 스킬 아이콘을 눌렀다
   onSlot?: (slot: number) => void;   // 직업 칸(0~3)을 눌렀다
 }
 
@@ -112,6 +113,7 @@ const ICON = {
   castle: '<svg viewBox="0 0 24 24"><path d="M2 22V10h3V7h2v3h2V3h6v7h2V7h2v3h3v12h-7v-5a2 2 0 0 0-4 0v5z"/></svg>',
   miniboss: '<svg viewBox="0 0 24 24"><path d="M3 2l4 6a7 7 0 0 1 10 0l4-6-1 9a8 8 0 0 1-16 0zM9 12a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>',
   chest: '<svg viewBox="0 0 24 24"><path d="M5 4h14l2 5H3zM3 10h18v10H3zm8 2v4h2v-4z"/></svg>',
+  tree: '<svg viewBox="0 0 24 24"><path d="M11 8h2v4h5v4h-2v-2h-3v2h-2v-2H8v2H6v-4h5z"/><circle cx="12" cy="5" r="3.5"/><circle cx="7" cy="18.5" r="3.2"/><circle cx="17" cy="18.5" r="3.2"/></svg>',
   lock: '<svg viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3h1v11H6V10zm2 0h6V7a3 3 0 0 0-6 0z"/></svg>',
   broom: '<svg viewBox="0 0 24 24"><path d="M20 2l2 2-7 7 1 1-2 2-1-1-7 9H2v-4l9-7-1-1 2-2 1 1z"/></svg>',
 };
@@ -150,7 +152,7 @@ export class Hud {
   private readonly goldText: HTMLElement;
   /** 골드 표시의 금화 그림(금화 연출의 과녁) */
   readonly coin: HTMLElement;
-  private readonly treeHint: HTMLElement;
+  private readonly treeIcon: HTMLElement;
   private readonly runBox: HTMLElement;
   private readonly killsText: HTMLElement;
   private readonly runGoldText: HTMLElement;
@@ -202,8 +204,11 @@ export class Hud {
     const goldLine = el('div', 'hud-gold', right);
     this.coin = el('span', 'hud-coin', goldLine);
     this.goldText = el('span', 'hud-gold-text', goldLine);
-    this.treeHint = el('div', 'hud-tree-hint', right);
-    this.treeHint.textContent = 'T · 올릴 스킬 있음';
+    this.treeIcon = el('div', 'hud-tree', right, ICON.tree);
+    this.treeIcon.setAttribute('role', 'button');
+    this.treeIcon.setAttribute('aria-label', '스킬트리');
+    el('span', 'hud-tree-key', this.treeIcon).textContent = 'T';
+    this.treeIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onTree?.(); });
     this.runBox = el('div', 'hud-run', right);
     this.killsText = el('span', '', this.runBox);
     this.runGoldText = el('span', 'hud-run-gold', this.runBox);
@@ -305,7 +310,8 @@ export class Hud {
 
     // 골드·판 중 기록·빨리 감기
     setText(this.goldText, formatNumber(v.gold));
-    setShown(this.treeHint, v.canBuy === true);
+    setShown(this.treeIcon, yard && !v.raid);
+    this.treeIcon.classList.toggle('glow', v.canBuy === true);
     setShown(this.runBox, v.run !== null);
     if (v.run) {
       setText(this.killsText, `처치 ${formatNumber(v.run.kills)}`);
