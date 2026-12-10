@@ -54,7 +54,8 @@ export class RaidSim {
     let n = 0;
     if (union) this.schedule.push({ at: this.time, cls: 'union', launch, stats });
     else for (const cls of CLASS_ORDER) {
-      if (cls === 'priest' || !stats.active.includes(cls)) continue;
+      // 성직자는 주인공일 때만 빛의 물결을 쏜다
+      if (!stats.active.includes(cls) || (cls === 'priest' && stats.main !== 'priest')) continue;
       this.schedule.push({ at: this.time + n * this.data.balance.launchGap, cls, launch, stats });
       n++;
     }

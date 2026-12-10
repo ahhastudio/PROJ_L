@@ -8,13 +8,14 @@ export const STAT_KEYS = [
   'archer.power', 'archer.halfWidth', 'archer.pierceKeep',
   'mage.power', 'mage.halfWidth', 'mage.radius', 'mage.pierce',
   'priest.reach', 'priest.powerSave', 'priest.undeadDps',
+  'priest.power', 'priest.halfWidth', 'priest.undeadMult', 'priest.keep',
   'combo.holyBlade', 'combo.fireArrow', 'combo.shatter',
   'unlock.archer', 'unlock.mage', 'unlock.priest',
   'union.unlocked', 'union.power', 'union.chargeRate',
 ] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
 
-/** archer.pierceKeep·priest.powerSave 상한. */
+/** archer.pierceKeep·priest.powerSave·priest.keep 상한. */
 export const SAVE_CAP = 0.95;
 
 const OP_ORDER = ['add', 'mul', 'set'] as const;
@@ -28,6 +29,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     'archer.power': c.archer.power, 'archer.halfWidth': c.archer.halfWidth, 'archer.pierceKeep': c.archer.pierceKeep,
     'mage.power': c.mage.power, 'mage.halfWidth': c.mage.halfWidth, 'mage.radius': c.mage.radius, 'mage.pierce': c.mage.pierce,
     'priest.reach': c.priest.reach, 'priest.powerSave': c.priest.powerSave, 'priest.undeadDps': c.priest.undeadDps,
+    'priest.power': c.priest.power, 'priest.halfWidth': c.priest.halfWidth, 'priest.undeadMult': c.priest.undeadMult, 'priest.keep': c.priest.keep,
     'combo.holyBlade': 0, 'combo.fireArrow': 0, 'combo.shatter': 0,
     'unlock.archer': 0, 'unlock.mage': 0, 'unlock.priest': 0,
     'union.unlocked': 0, 'union.power': 1, 'union.chargeRate': 1,
@@ -65,7 +67,10 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     sword: { power: v['sword.power'], halfWidth: v['sword.halfWidth'] },
     archer: { power: v['archer.power'], halfWidth: v['archer.halfWidth'], pierceKeep: Math.min(SAVE_CAP, v['archer.pierceKeep']) },
     mage: { power: v['mage.power'], halfWidth: v['mage.halfWidth'], radius: v['mage.radius'], pierce: v['mage.pierce'] },
-    priest: { reach: v['priest.reach'], powerSave: Math.min(SAVE_CAP, v['priest.powerSave']), undeadDps: v['priest.undeadDps'] },
+    priest: {
+      reach: v['priest.reach'], powerSave: Math.min(SAVE_CAP, v['priest.powerSave']), undeadDps: v['priest.undeadDps'],
+      power: v['priest.power'], halfWidth: v['priest.halfWidth'], undeadMult: v['priest.undeadMult'], keep: Math.min(SAVE_CAP, v['priest.keep']),
+    },
     combo: { holyBlade: v['combo.holyBlade'], fireArrow: v['combo.fireArrow'], shatter: v['combo.shatter'] },
     union: { unlocked: v['union.unlocked'] > 0, power: v['union.power'], chargeRate: v['union.chargeRate'] },
   };

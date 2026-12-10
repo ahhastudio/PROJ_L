@@ -11,7 +11,7 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
     sword: { power: 30, halfWidth: 2.5 },
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 40, halfWidth: 2, radius: 4, pierce: 0 },
-    priest: { reach: 150, powerSave: 0.25, undeadDps: 1 },
+    priest: { reach: 150, powerSave: 0.25, undeadDps: 1, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { unlocked: false, power: 1, chargeRate: 1 },
     ...over,
@@ -87,7 +87,7 @@ describe('combos', () => {
 });
 
 describe('burnUndead', () => {
-  const priest = (): PartyStats => withPriest(mkStats({ priest: { reach: 150, powerSave: 0.25, undeadDps: 4 } }));
+  const priest = (): PartyStats => withPriest(mkStats({ priest: { reach: 150, powerSave: 0.25, undeadDps: 4, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 } }));
   it('burns undead inside reach only', () => {
     const skel = mk(100, 10, { undead: true });
     const farSkel = mk(200, 10, { undead: true });
@@ -107,7 +107,7 @@ describe('burnUndead', () => {
   });
   it('does nothing without the priest', () => {
     const skel = mk(100, 10, { undead: true });
-    burnUndead([skel], mkStats({ priest: { reach: 150, powerSave: 0.25, undeadDps: 4 } }), 0.5, []);
+    burnUndead([skel], mkStats({ priest: { reach: 150, powerSave: 0.25, undeadDps: 4, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 } }), 0.5, []);
     expect(skel.hp).toBe(10);
   });
 });

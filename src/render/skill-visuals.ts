@@ -157,5 +157,5 @@ function makeUnion(): ProjVisual {
   return { cls: 'union', group, height: 2.2, anim: [spin, halo], lastD: 0, lastX: 0 };
 }
 
-export const MAKERS: Record<ShotClass, () => ProjVisual> = { sword: makeSword, archer: makeArrow, mage: makeFireball, union: makeUnion };
+export const MAKERS: Record<ShotClass, () => ProjVisual> = { sword: makeSword, archer: makeArrow, mage: makeFireball, priest: makeSword, union: makeUnion };
 

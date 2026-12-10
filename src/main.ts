@@ -219,7 +219,7 @@ const FX_STATS: PartyStats = {
   sword: { power: 40, halfWidth: 3 },
   archer: { power: 9, halfWidth: 0.5, pierceKeep: 0.5 },
   mage: { power: 40, halfWidth: 0.5, radius: 4, pierce: 2 },
-  priest: { reach: 60, powerSave: 0.25, undeadDps: 5 },
+  priest: { reach: 60, powerSave: 0.25, undeadDps: 5, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 },
   combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
   union: { unlocked: false, power: 1, chargeRate: 1 },
 };

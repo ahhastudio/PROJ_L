@@ -137,7 +137,7 @@ function stepFireball(
 }
 
 /**
- * 검기·화살·파이어볼·합동기를 dt초 전진시키며 닿는 몬스터에 힘을 쓴다. 몬스터와 기술을 직접 바꾼다.
+ * 검기·화살·파이어볼·빛의 물결·합동기를 dt초 전진시키며 닿는 몬스터에 힘을 쓴다. 몬스터와 기술을 직접 바꾼다.
  * 합동기는 끝나는 자리(힘이 다함·땅·하늘·사거리 끝)에서 한 번 크게 터진다.
  */
 export function stepProjectile(
@@ -171,7 +171,9 @@ function stepShot(
     return;
   }
   const halfWidth = p.cls === 'union' ? b.union.halfWidth : stats[p.cls].halfWidth;
-  const classFactor = p.cls === 'archer' ? 1 - stats.archer.pierceKeep : p.cls === 'union' ? b.union.cost : 1;
+  const classFactor = p.cls === 'archer' ? 1 - stats.archer.pierceKeep
+    : p.cls === 'priest' ? 1 - stats.priest.keep
+    : p.cls === 'union' ? b.union.cost : 1;
 
   const targets = monsters
     .filter((m) => {
@@ -183,7 +185,7 @@ function stepShot(
 
   for (const m of targets) {
     if (!m.alive) continue;   // 화살 처치 폭발에 먼저 죽은 몬스터
-    const mult = m.burned ? 1 + stats.combo.shatter : 1;
+    const mult = (m.burned ? 1 + stats.combo.shatter : 1) * (p.cls === 'priest' && m.undead ? stats.priest.undeadMult : 1);
     const hpBefore = m.hp;
     const damage = Math.min(p.power * mult, hpBefore);
     m.hp = hpBefore - damage;
