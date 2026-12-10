@@ -16,7 +16,9 @@ import { NumberPops } from './effect-numbers';
 import { BEAST_SECONDS, beastPhase } from '../beast-phase';
 import { MAKERS, UNION_SPIRAL_RADIUS, basic, beamRadius, setArrowWidth, setUnionArms, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
-import { glowTexture, toonMaterial } from './toon';
+import { glowTexture } from './toon';
+import { fxTime, makeBlast, shapeTexture, type FxShape } from './toon-fx';
+import { groundLight } from './ground-light';
 import type { BrokenProp } from './props';
 import type { World } from './world';
 
@@ -41,7 +43,6 @@ const PROP_DEBRIS_RANGE = 350;
 const BURST_BUDGET = 10;     // 맞음 번쩍임·소멸 흩어짐
 const SANCTUARY_SECONDS = 0.8;
 const BREACH_SECONDS = 0.7;
-const SMOKE = new THREE.Color(0x5a4c4c);
 /** 땅에 박힌 기술이 튀기는 흙 색. */
 const DIRT = [0x7a5a3a, 0x5e4630, 0x9a7a52];
 /** 목록에서 빠진 기술의 좌표계를 기억해 두는 개수(이벤트가 늦게 와도 자리를 잡게). */
@@ -69,7 +70,14 @@ export interface ImpactSink {
   flash(amount: number): void;
 }
 
-interface Boom { group: THREE.Group; ball: THREE.Mesh; core: THREE.Mesh; ring: THREE.Mesh; life: number; radius: number; }
+interface Boom { group: THREE.Group; ball: THREE.Group; k: THREE.IUniform<number>; flash: THREE.Sprite; light: THREE.Mesh; ring: THREE.Mesh; life: number; radius: number; }
+/** 폭발 덩어리가 부풀고 흩어지는 시간(초). */
+const BOOM_SECONDS = 0.75;
+/** 큰 폭발이 겹쳐도 화면을 덮지 않게: 땅 빛의 반지름과 만화 터짐 크기의 상한(m). */
+const MAX_LIGHT = 16;
+const MAX_FLASH = 18;
+/** 땅에 비치는 빛의 반지름(m). */
+const LIGHT_RADIUS = 7;
 
 /** 배우가 서 있는 세계 자리(h는 발밑 높이). */
 export interface StandSpot { wx: number; wy: number; h: number; }
@@ -151,6 +159,7 @@ export class Effects {
   private readonly blobGeo = new THREE.IcosahedronGeometry(1, 1);
   private readonly ringGeo = new THREE.RingGeometry(0.78, 1, 40).rotateX(-Math.PI / 2);
   private readonly streakGeo = trailGeometry(1, 0.55);
+  private readonly lightGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   /** 지금 보이는 기술 속도(m/s, 배속 포함): 꼬리 길이 */
   private flightSpeed = 40;
 
@@ -193,7 +202,8 @@ export class Effects {
       this.ring(0, -1000, -50, 0.01, 0.01, 0.01, 0xffffff);
     }
     const hidden: THREE.Object3D[] = [this.breach];
-    for (const list of Object.values(this.spare)) for (const v of list) hidden.push(v.group);
+    for (const list of Object.values(this.spare)) for (const v of list) hidden.push(v.group, v.light!);
+    for (const shape of ['puff', 'star', 'burst', 'ember'] as const) this.stage.renderer.initTexture(shapeTexture(shape));
     for (const o of hidden) o.visible = true;
     this.stage.renderer.compile(this.stage.scene, this.stage.camera);
     for (const o of hidden) o.visible = false;
@@ -209,6 +219,17 @@ export class Effects {
     v.streak.position.y = isWave(v.cls) ? 0.9 : 0;
     v.streak.frustumCulled = false;
     v.group.add(v.streak);
+    v.light = this.groundGlow(SKILL_COLOR[v.cls]);
+    this.stage.origin.add(v.light);
+  }
+
+  /** 땅에 비치는 둥근 빛(반지름 1). */
+  private groundGlow(color: number): THREE.Mesh {
+    const m = new THREE.Mesh(this.lightGeo, new THREE.MeshBasicMaterial({
+      map: glowTexture(), color, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending,
+    }));
+    m.renderOrder = -1;
+    return m;
   }
 
   /** 연출 단계(0..4)와 수치, 큰 처치를 알릴 곳. */
@@ -320,7 +341,7 @@ export class Effects {
             const a = Math.random() * Math.PI * 2, s = 1 + Math.random() * 2;
             this.spawn(wx, wy, 0.4, 0x9a8a72, {
               vx: Math.cos(a) * s, vy: 0.6 + Math.random(), vz: Math.sin(a) * s,
-              life: 0.8, s0: 0.8 * k, s1: 2.2 * k, grav: 0.3, additive: false, op: 0.55,
+              life: 0.8, s0: 0.7 * k, s1: 1.7 * k, grav: 0.3, additive: false, op: 0.9, shape: 'puff',
             });
           }
         }
@@ -439,6 +460,13 @@ export class Effects {
         ox = off.dx * k; oy = off.dy * k; oh = off.dh * k;
       }
       this.stage.place(v.group, w.wx + ox, w.wy + oy, Math.max(0, v.height + this.trailLift + oh), p.bearing);
+      const lit = groundLight(h), lm = v.light!;
+      lm.visible = lit.strength > 0.01;
+      simToWorld(w.wx + ox, w.wy + oy, lm.position, 0.15);
+      const lr = LIGHT_RADIUS * size * lit.size;
+      lm.scale.set(isWave(p.cls) ? lr + this.waveHalfWidth(p.cls) : lr, 1, lr);
+      lm.rotation.y = -p.bearing;
+      (lm.material as THREE.MeshBasicMaterial).opacity = 0.55 * lit.strength;
       v.group.rotation.order = 'YXZ';
       v.group.rotation.x = Math.atan(p.slope);
       this.trail(v, p);
@@ -449,6 +477,7 @@ export class Effects {
       if (seen.has(id)) continue;
       this.launchOffsets.delete(id);
       v.group.visible = false;
+      v.light!.visible = false;
       this.spare[v.cls].push(v);
       this.visuals.delete(id);
     }
@@ -538,7 +567,7 @@ export class Effects {
     this.updatePops(this.blobs, dt);
     this.updatePops(this.rings, dt);
     this.time += dt;
-    const t = this.time;
+    const t = fxTime.value = this.time;
     for (const v of this.visuals.values()) {
       if (v.age !== undefined) v.age += dt;
       this.animateVisual(v, t);
@@ -563,10 +592,7 @@ export class Effects {
 
   private animateVisual(v: ProjVisual, t: number): void {
     if (isWave(v.cls)) {
-      const k = 1 + Math.sin(t * 30) * 0.06;
-      v.anim[0].scale.set(1.06 * k, 1, 1.25 * k);
-      // 빛의 물결의 고리는 번갈아 커졌다 작아진다
-      for (let i = 1; i < v.anim.length; i++) v.anim[i].scale.setScalar(0.92 + Math.sin(t * 8 + i * Math.PI) * 0.1);
+      v.anim[0].scale.setScalar(0.82 + Math.sin(t * 30) * 0.04);
     } else if (v.cls === 'archer') {
       v.anim[0].scale.setScalar(1.5 + Math.sin(t * 40) * 0.3);
       const beam = v.anim[1], pulse = 1 + Math.sin(t * 34) * 0.05;
@@ -619,16 +645,16 @@ export class Effects {
         const fire = Math.random() < 0.5 ? 0xff9a2a : 0xff4a10;
         const w = at(d + 0.3, x + (Math.random() - 0.5) * 0.7);
         this.spawn(w.wx, w.wy, this.trailLift + 1.6 + (Math.random() - 0.5) * 0.6, fire, {
-          vx: (Math.random() - 0.5) * 1.2, vy: 1.2 + Math.random(), vz: (Math.random() - 0.5) * 1.2, life: 0.5, s0: 1.0, s1: 0.2, grav: -1, additive: false,
+          vx: (Math.random() - 0.5) * 1.2, vy: 1.2 + Math.random(), vz: (Math.random() - 0.5) * 1.2, life: 0.5, s0: 0.6, s1: 0.05, grav: -2, additive: false, shape: 'ember',
         });
       } else if (isWave(v.cls)) {
         const w = at(d - 0.4, x + (Math.random() * 2 - 1) * v.group.scale.x);
         this.spawn(w.wx, w.wy, Math.max(0.1, this.trailLift + 0.6 + Math.random() * 0.5), v.cls === 'priest' ? 0xffd76a : 0x9ae0ff, {
-          vx: 0, vy: 0.4, vz: 0, life: 0.35, s0: 0.5, s1: 0.05, grav: 0, additive: false,
+          vx: 0, vy: 0.4, vz: 0, life: 0.45, s0: 0.7, s1: 0.05, grav: 0, additive: false, shape: 'star',
         });
       } else {
         const w = at(d, x);
-        this.spawn(w.wx, w.wy, this.trailLift + 1.2, 0xf0ff9a, { vx: 0, vy: 0, vz: 0, life: 0.3, s0: 0.35, s1: 0.05, grav: 0, additive: true });
+        this.spawn(w.wx, w.wy, this.trailLift + 1.2, 0xf0ff9a, { vx: 0, vy: 0, vz: 0, life: 0.35, s0: 0.5, s1: 0.05, grav: 0, additive: false, shape: 'star' });
       }
     }
   }
@@ -638,7 +664,7 @@ export class Effects {
   /** 세계 자리 (wx, wy)의 높이 y에 알갱이 하나. 속도(vx, vy, vz)는 화면 좌표 방향. */
   private spawn(
     wx: number, wy: number, y: number, color: number,
-    o: { vx: number; vy: number; vz: number; life: number; s0: number; s1: number; grav: number; additive: boolean; op?: number },
+    o: { vx: number; vy: number; vz: number; life: number; s0: number; s1: number; grav: number; additive: boolean; op?: number; shape?: FxShape },
   ): void {
     let p: Particle;
     if (this.particles.length < MAX_PARTICLES) {
@@ -654,6 +680,8 @@ export class Effects {
     simToWorld(wx, wy, p.sprite.position, y);
     p.sprite.visible = true;
     p.mat.color.setHex(color);
+    p.mat.map = o.shape ? shapeTexture(o.shape) : glowTexture();
+    p.mat.rotation = o.shape ? Math.random() * Math.PI * 2 : 0;
     p.mat.blending = o.additive ? THREE.AdditiveBlending : THREE.NormalBlending;
     p.life = o.life; p.max = o.life;
     p.vx = o.vx; p.vy = o.vy; p.vz = o.vz; p.grav = o.grav; p.s0 = o.s0; p.s1 = o.s1; p.op = o.op ?? 1;
@@ -663,7 +691,7 @@ export class Effects {
   private burst(wx: number, wy: number, y: number, n: number, color: number,
     o: { speed?: number; life?: number; size?: number; flash?: number } = {}): void {
     if (o.flash) {
-      this.spawn(wx, wy, y, 0xffffff, { vx: 0, vy: 0, vz: 0, life: 0.16, s0: o.flash * 0.5, s1: o.flash, grav: 0, additive: false, op: 0.95 });
+      this.spawn(wx, wy, y, 0xfff6c0, { vx: 0, vy: 0, vz: 0, life: 0.2, s0: o.flash * 0.7, s1: o.flash * 1.15, grav: 0, additive: false, shape: 'burst' });
       this.spawn(wx, wy, y, color, { vx: 0, vy: 0, vz: 0, life: 0.22, s0: o.flash, s1: o.flash * 1.6, grav: 0, additive: true });
     }
     const sp = o.speed ?? 3;
@@ -672,7 +700,7 @@ export class Effects {
       const r = Math.sqrt(1 - u * u);
       this.spawn(wx, wy, y, color, {
         vx: Math.cos(a) * r * sp, vy: u * sp * 0.6 + 1, vz: Math.sin(a) * r * sp,
-        life: (o.life ?? 0.5) * (0.6 + Math.random() * 0.6), s0: o.size ?? 0.5, s1: 0.02, grav: 3, additive: false,
+        life: (o.life ?? 0.5) * (0.6 + Math.random() * 0.6), s0: (o.size ?? 0.5) * 1.3, s1: 0.02, grav: 3, additive: false, shape: 'star',
       });
     }
   }
@@ -716,7 +744,7 @@ export class Effects {
       const a = Math.random() * Math.PI * 2, sp = 0.8 + Math.random() * 1.6;
       this.spawn(wx, wy, 0.4, 0x8a7258, {
         vx: Math.cos(a) * sp, vy: 1 + Math.random() * 1.5, vz: Math.sin(a) * sp,
-        life: 0.9, s0: 1.0, s1: 2.4, grav: 0.5, additive: false, op: 0.7,
+        life: 0.9, s0: 0.8, s1: 2.0, grav: 0.5, additive: false, shape: 'puff',
       });
     }
     simToWorld(wx, wy, this.sv, 0.2);
@@ -793,7 +821,7 @@ export class Effects {
     const s = 3 + Math.random() * 3;
     simToWorld(rx * s, ry * s, this.fwd);
     this.spawn(wx + rx * 0.8, wy + ry * 0.8, 0.2, 0xb8a48a, {
-      vx: this.fwd.x, vy: 1 + Math.random(), vz: this.fwd.z, life: 0.5, s0: 0.5, s1: 1.6, grav: 1, additive: false, op: 0.6,
+      vx: this.fwd.x, vy: 1 + Math.random(), vz: this.fwd.z, life: 0.5, s0: 0.4, s1: 1.2, grav: 1, additive: false, op: 0.9, shape: 'puff',
     });
   }
 
@@ -853,14 +881,16 @@ export class Effects {
     let b: Boom;
     if (this.booms.length < MAX_BOOMS) {
       const group = new THREE.Group();
-      const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), basic(0xff7a1a, false, 0.8));
-      const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.6, 2), basic(0xfff0a0, false, 1));
+      const { group: ball, k } = makeBlast();
+      const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: shapeTexture('burst'), color: 0xfff2a8, transparent: true, depthTest: false, depthWrite: false, fog: false }));
+      const light = this.groundGlow(0xff9a30);
+      light.position.y = 0.15;
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 32), basic(0xffc040, false, 0.9));
       ring.rotation.x = -Math.PI / 2;
       ring.position.y = 0.08;
-      group.add(ball, core, ring);
+      group.add(ball, flash, light, ring);
       this.stage.origin.add(group);
-      b = { group, ball, core, ring, life: 0, radius: 1 };
+      b = { group, ball, k, flash, light, ring, life: 0, radius: 1 };
       this.booms.push(b);
     } else {
       b = this.booms[this.nextBoom];
@@ -868,14 +898,18 @@ export class Effects {
     }
     this.stage.place(b.group, wx, wy);
     b.group.visible = true;
-    b.life = 0.55;
+    b.life = BOOM_SECONDS;
+    b.flash.material.rotation = Math.random() * 6;
     b.radius = radius;
+    const chunk = Math.min(radius, 10);
     if (shake) this.camera.shake(Math.min(0.7, 0.25 + radius * 0.06));
     for (let i = 0; i < 14; i++) {
-      const a = Math.random() * Math.PI * 2, sp = radius * (1 + Math.random());
-      this.spawn(wx, wy, 0.8, Math.random() < 0.5 ? 0xff8a1a : 0x6a5a5a, {
-        vx: Math.cos(a) * sp, vy: 2 + Math.random() * 3, vz: Math.sin(a) * sp,
-        life: 0.7, s0: 1.4, s1: 2.6, grav: 1, additive: false, op: 0.8,
+      const a = Math.random() * Math.PI * 2, sp = radius * (2 + Math.random() * 1.6);
+      // 안쪽은 불똥, 바깥쪽은 뭉게연기
+      const hot = i % 2 === 0;
+      this.spawn(wx, wy, 0.8, hot ? 0xffa030 : 0xb8a8a4, {
+        vx: Math.cos(a) * sp, vy: 2 + Math.random() * (hot ? 6 : 3), vz: Math.sin(a) * sp,
+        life: hot ? 0.6 : 0.95, s0: chunk * (hot ? 0.16 : 0.2), s1: chunk * (hot ? 0.04 : 0.42), grav: hot ? 9 : 1, additive: false, shape: hot ? 'ember' : 'puff',
       });
     }
   }
@@ -885,18 +919,22 @@ export class Effects {
       if (b.life <= 0) continue;
       b.life -= dt;
       if (b.life <= 0) { b.group.visible = false; continue; }
-      const k = 1 - b.life / 0.55;
-      const grow = 1 - (1 - Math.min(1, k / 0.45)) ** 3;
-      const r = b.radius * (0.3 + 0.7 * grow);
-      b.ball.scale.set(r, r * 0.7, r);
-      b.ball.position.y = r * 0.2;
-      b.core.scale.setScalar(Math.max(0.001, r * 0.55 * (1 - k) ** 1.5));
-      b.core.position.y = r * 0.3;
-      b.ring.scale.setScalar(b.radius * (0.4 + k * 1.0));
-      (b.ball.material as THREE.MeshBasicMaterial).opacity = 0.75 * (1 - k) ** 2;
+      const k = 1 - b.life / BOOM_SECONDS;
+      const grow = 1 - (1 - Math.min(1, k / 0.4)) ** 3;
+      const r = b.radius * (0.35 + 0.65 * grow);
+      b.k.value = k;
+      b.ball.scale.set(r, r * 0.85, r);
+      b.ball.position.y = r * (0.25 + k * 0.35);
+      // 만화 터짐: 처음 한순간만 크게
+      const pop = Math.min(1, k / 0.22);
+      b.flash.visible = pop < 1;
+      b.flash.position.y = r * 0.4;
+      // 흐려지지 않고 커졌다 확 줄어든다
+      b.flash.scale.setScalar(Math.max(0.001, Math.min(b.radius * 3, MAX_FLASH) * Math.sin(Math.PI * (0.3 + 0.7 * pop))));
+      b.ring.scale.setScalar(b.radius * (0.4 + k * 1.4));
       (b.ring.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k);
-      this.color.setHex(0xff7a1a).lerp(SMOKE, k);
-      (b.ball.material as THREE.MeshBasicMaterial).color.copy(this.color);
+      b.light.scale.setScalar(Math.min(b.radius * 2.2, MAX_LIGHT));
+      (b.light.material as THREE.MeshBasicMaterial).opacity = 0.6 * (1 - k) ** 2;
     }
   }
 }

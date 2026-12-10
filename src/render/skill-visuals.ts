@@ -1,31 +1,13 @@
-// 날아가는 기술의 모양: 검기(초승달), 빛의 물결(금빛 초승달과 고리), 화살(가는 빛과 꼬리), 파이어볼(불덩이와 불빛), 합동기(네 색 빛줄기가 나선으로 감긴 덩어리).
+// 날아가는 기술의 모양: 검기(푸른 참격), 빛의 물결(금빛 참격), 화살(가는 빛과 꼬리), 파이어볼(불덩이와 불빛), 합동기(네 색 빛줄기가 나선으로 감긴 덩어리).
 // 모두 원점을 기술 위치로 하는 Group이고 앞은 -z. 부르는 쪽이 Stage.place로 높이 height에 놓고 방위로 돌린다.
 import * as THREE from 'three';
 import { glowTexture } from './toon';
+import { ARROW, FIRE, HOLY, ICE_BLADE, makeBeam, makeFlame, makeSlash, type FxColors } from './toon-fx';
 import { BEASTS, BeastPack } from './beasts';
 import { CLASS_ORDER } from '../sim/types';
 import type { ClassId, ShotClass } from '../sim/types';
 
 // ── 형상 ──────────────────────────────────────────────────────────
-
-/** 앞(-z)으로 볼록한 초승달. 가로 반폭 1, 앞뒤 두께 thick(바닥 평면). */
-function crescentGeometry(thick: number): THREE.BufferGeometry {
-  const s = new THREE.Shape();
-  const n = 20, span = 1.15;
-  for (let i = 0; i <= n; i++) {
-    const a = -span + (2 * span * i) / n;
-    const x = Math.sin(a) / Math.sin(span), y = (Math.cos(a) - Math.cos(span)) / (1 - Math.cos(span));
-    if (i === 0) s.moveTo(x, y * thick * 1.6); else s.lineTo(x, y * thick * 1.6);
-  }
-  for (let i = n; i >= 0; i--) {
-    const a = -span + (2 * span * i) / n;
-    const x = Math.sin(a) / Math.sin(span) * 0.92, y = (Math.cos(a) - Math.cos(span)) / (1 - Math.cos(span));
-    s.lineTo(x, y * thick * 0.6 - thick * 0.05);
-  }
-  const g = new THREE.ShapeGeometry(s);
-  g.rotateX(-Math.PI / 2);                     // 모양의 +y가 -z(앞)로
-  return g;
-}
 
 /** 십자로 엇갈린 두 장의 꼬리 띠(+z 방향으로 length, 끝으로 갈수록 가늘고 어두워진다). */
 export function trailGeometry(length: number, width: number): THREE.BufferGeometry {
@@ -55,57 +37,27 @@ export interface ProjVisual {
   cls: ShotClass; group: THREE.Group; height: number; anim: THREE.Object3D[]; lastD: number; lastX: number;
   /** 속도감: 뒤로 길게 늘어나는 빛 꼬리(Effects가 붙인다) */
   streak?: THREE.Mesh;
+  /** 땅에 비치는 빛(Effects가 붙인다) */
+  light?: THREE.Mesh;
   /** 합동기: 신수들과 튀어나온 뒤 흐른 시간(초). 끝났거나 쓰지 않으면 Infinity */
   beasts?: BeastPack;
   age?: number;
 }
 
-interface WaveColors { ghost: number; halo: number; core: number; }
-
-/** 넓은 초승달 물결(검기와 빛의 물결의 몸). */
-function makeWave(cls: 'sword' | 'priest', c: WaveColors): ProjVisual {
+/** 넓은 참격 물결(검기와 빛의 물결의 몸). 뒤에 작은 잔상이 하나 따라온다(anim[0]). */
+function makeWave(cls: 'sword' | 'priest', c: FxColors): ProjVisual {
   const group = new THREE.Group();
-  const geo = crescentGeometry(0.9);
-  const tilt = new THREE.Group();
-  tilt.rotation.x = 0.75;                      // 뒤(카메라 쪽)로 눕혀 위에서 봐도 넓게 보이게
-  tilt.position.y = 0.9;
-  group.add(tilt);
-  const anim: THREE.Object3D[] = [];
-  // 잔상 두 장 + 바깥 빛 + 밝은 심
-  for (const [z, s, op] of [[1.6, 0.9, 0.2], [0.8, 0.95, 0.35]] as const) {
-    const ghost = new THREE.Mesh(geo, basic(c.ghost, false, op));
-    ghost.position.z = z;
-    ghost.scale.set(s, 1, s);
-    tilt.add(ghost);
-  }
-  const halo = new THREE.Mesh(geo, basic(c.halo, false, 0.6));
-  halo.scale.set(1.06, 1, 1.25);
-  halo.position.z = 0.2;
-  tilt.add(halo);
-  const core = new THREE.Mesh(geo, basic(c.core, false, 0.95));
-  core.scale.set(0.96, 1, 0.45);
-  core.position.y = 0.02;
-  core.position.z = -0.25;
-  tilt.add(core);
-  anim.push(halo);
-  return { cls, group, height: 0, anim, lastD: 0, lastX: 0 };
+  const echo = makeSlash(c, 1.0, 0.9);
+  echo.position.z = 1.3;
+  const body = makeSlash(c, 2.0, 1.3);
+  group.add(echo, body);
+  return { cls, group, height: 0, anim: [echo], lastD: 0, lastX: 0 };
 }
 
-const makeSword = (): ProjVisual => makeWave('sword', { ghost: 0xd8f4ff, halo: 0x3aa0ff, core: 0xe8fcff });
+const makeSword = (): ProjVisual => makeWave('sword', ICE_BLADE);
 
-/** 성직자의 빛의 물결: 금빛 초승달과 앞뒤로 겹친 고리 두 장(anim[1], anim[2]). */
-function makeLight(): ProjVisual {
-  const v = makeWave('priest', { ghost: 0xffe9a0, halo: 0xffc531, core: 0xfff6c8 });
-  const geo = new THREE.TorusGeometry(1, 0.05, 6, 40);
-  for (const [z, s, op] of [[-0.7, 0.85, 0.9], [0.9, 1, 0.55]] as const) {
-    const ring = new THREE.Mesh(geo, basic(0xffc531, false, op));
-    ring.position.set(0, 1, z);
-    ring.scale.setScalar(s);
-    v.group.add(ring);
-    v.anim.push(ring);
-  }
-  return v;
-}
+/** 성직자의 빛의 물결: 금빛 물결. */
+const makeLight = (): ProjVisual => makeWave('priest', HOLY);
 
 function makeArrow(): ProjVisual {
   const group = new THREE.Group();
@@ -128,17 +80,7 @@ function makeArrow(): ProjVisual {
   group.add(trail, trailCore, shaft, head, glow);
   // 굵은 빛줄기(굵기 업그레이드): 반지름 1로 만들어 setArrowWidth가 키운다
   const beam = new THREE.Group();
-  const layer = (radius: number, color: number, additive: boolean, opacity: number) => {
-    const tube = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.3, radius, BEAM_LENGTH, 18, 1, true), basic(color, additive, opacity));
-    tube.rotation.x = Math.PI / 2;      // 굵은 끝이 앞(-z), 가는 끝이 뒤로
-    tube.position.z = BEAM_LENGTH / 2;
-    const tip = new THREE.Mesh(new THREE.SphereGeometry(radius, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), basic(color, additive, opacity));
-    tip.rotation.x = -Math.PI / 2;
-    beam.add(tube, tip);
-  };
-  layer(1, 0x9cff3a, false, 0.35);
-  layer(0.72, 0xd8ff6a, false, 0.6);
-  layer(0.42, 0xffffff, false, 0.95);
+  beam.add(makeBeam(ARROW, BEAM_LENGTH));
   beam.visible = false;
   group.add(beam);
   return { cls: 'archer', group, height: 1.2, anim: [glow, beam], lastD: 0, lastX: 0 };
@@ -167,15 +109,15 @@ function makeFireball(): ProjVisual {
   const glowMat = (color: number, additive: boolean) => new THREE.SpriteMaterial({
     map: glowTexture(), color, depthWrite: false, fog: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
   });
-  const outer = new THREE.Sprite(glowMat(0xff6a10, false));
-  outer.material.opacity = 0.8;
-  outer.scale.setScalar(2.4);
-  const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(0.7, 1), basic(0xff7a18, false, 0.7));
-  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 1), basic(0xfff4c0, false, 1));
+  const outer = new THREE.Sprite(glowMat(0xff7a20, true));
+  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.4, 1), basic(0xfff4c0, false, 1));
+  const flame = makeFlame(FIRE);
+  flame.scale.setScalar(0.85);
   const halo = new THREE.Sprite(glowMat(0xffb040, true));
   halo.scale.setScalar(3.2);
-  group.add(outer, core, shell, halo);
-  return { cls: 'mage', group, height: 1.6, anim: [shell, halo, outer], lastD: 0, lastX: 0 };
+  core.visible = false;
+  group.add(outer, core, flame, halo);
+  return { cls: 'mage', group, height: 1.6, anim: [core, halo, outer], lastD: 0, lastX: 0 };
 }
 
 /** 합동기의 네 색(직업 순서): 저마다의 신수의 빛. */
