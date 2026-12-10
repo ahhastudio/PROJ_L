@@ -72,32 +72,32 @@ const LARGE: Layer = {
   id: 2, cell: 12, radius: 340, fadeFrom: 250, scale: [0.9, 1.6], margin: 5,
   table: {
     default: {
-      yard: [['bush', 2], ['roundTree', 1.3], [null, 6]],
-      meadow: [['roundTree', 1.6], ['bush', 2], ['cottage', 0.25], [null, 4]],
-      forest: [['pine', 7], ['roundTree', 1.2], ['bush', 1, [0.7, 0.85, 0.85]], ['rock', 0.5]],
-      waste: [['rock', 2], ['tomb', 1.5], ['deadTree', 1.2], [null, 2]],
-      castle: [['spire', 1.5], ['rock', 1.5, DARK], ['lava', 1.5], ['deadTree', 0.5, DARK], [null, 2]],
+      yard: [['bush', 2], ['roundTree', 0.78], ['roundTree2', 0.52], [null, 6]],
+      meadow: [['roundTree', 0.96], ['roundTree2', 0.64], ['bush', 2], ['cottage', 0.12], ['cottage2', 0.12], [null, 4]],
+      forest: [['pine', 4.2], ['pine2', 2.8], ['roundTree', 0.72], ['roundTree2', 0.48], ['bush', 1, [0.7, 0.85, 0.85]], ['rock', 0.35], ['rock2', 0.15]],
+      waste: [['rock', 1.4], ['rock2', 0.6], ['tomb', 1.5], ['deadTree', 1.2], [null, 2]],
+      castle: [['spire', 1.5], ['rock', 1.05, DARK], ['rock2', 0.45, DARK], ['lava', 1.5], ['deadTree', 0.5, DARK], [null, 2]],
     },
     autumn: {
       yard: [['autumnTree', 1.3], ['bush', 2, ORANGE], [null, 6]],
-      meadow: [['autumnTree', 2], ['bush', 1.5, ORANGE], ['cottage', 0.25], [null, 4]],
-      forest: [['autumnTree', 5], ['pine', 2, [1.3, 0.8, 0.5]], ['bush', 1, RUST], ['rock', 0.5, WARM]],
-      waste: [['rock', 2.5, REDROCK], ['deadTree', 1.5, WARM], ['tomb', 0.6, WARM], [null, 2]],
-      castle: [['spire', 1.5], ['rock', 1.5, [0.6, 0.3, 0.28]], ['lava', 1.5], [null, 2]],
+      meadow: [['autumnTree', 2], ['bush', 1.5, ORANGE], ['cottage', 0.12], ['cottage2', 0.12], [null, 4]],
+      forest: [['autumnTree', 5], ['pine', 1.2, [1.3, 0.8, 0.5]], ['pine2', 0.8, [1.3, 0.8, 0.5]], ['bush', 1, RUST], ['rock', 0.35, WARM], ['rock2', 0.15, WARM]],
+      waste: [['rock', 1.75, REDROCK], ['rock2', 0.75, REDROCK], ['deadTree', 1.5, WARM], ['tomb', 0.6, WARM], [null, 2]],
+      castle: [['spire', 1.5], ['rock', 1.05, [0.6, 0.3, 0.28]], ['rock2', 0.45, [0.6, 0.3, 0.28]], ['lava', 1.5], [null, 2]],
     },
     swamp: {
-      yard: [['bush', 2, MURKY], ['pool', 1, WHITE, 1.2], ['roundTree', 0.8, MURKY], [null, 5]],
-      meadow: [['pool', 2, WHITE, 1.5], ['roundTree', 1.2, MURKY], ['deadTree', 0.8, MOSSY], ['bush', 1.5, MURKY], [null, 3]],
-      forest: [['roundTree', 3, [0.55, 0.7, 0.45]], ['deadTree', 2, MOSSY], ['pool', 2, WHITE, 1.8], ['bush', 1, MURKY]],
-      waste: [['deadTree', 2.5, [0.6, 0.6, 0.5]], ['pool', 2, [0.8, 0.85, 0.75], 2], ['tomb', 1, MOSSY], ['rock', 1, [0.6, 0.65, 0.55]], [null, 2]],
+      yard: [['bush', 2, MURKY], ['pool', 1, WHITE, 1.2], ['roundTree', 0.48, MURKY], ['roundTree2', 0.32, MURKY], [null, 5]],
+      meadow: [['pool', 2, WHITE, 1.5], ['roundTree', 0.72, MURKY], ['roundTree2', 0.48, MURKY], ['deadTree', 0.8, MOSSY], ['bush', 1.5, MURKY], [null, 3]],
+      forest: [['roundTree', 1.8, [0.55, 0.7, 0.45]], ['roundTree2', 1.2, [0.55, 0.7, 0.45]], ['deadTree', 2, MOSSY], ['pool', 2, WHITE, 1.8], ['bush', 1, MURKY]],
+      waste: [['deadTree', 2.5, [0.6, 0.6, 0.5]], ['pool', 2, [0.8, 0.85, 0.75], 2], ['tomb', 1, MOSSY], ['rock', 0.7, [0.6, 0.65, 0.55]], ['rock2', 0.3, [0.6, 0.65, 0.55]], [null, 2]],
       castle: [['spire', 1.5], ['lava', 1.2, GREEN_LAVA], ['deadTree', 1, DARK], [null, 2]],
     },
     snow: {
       yard: [['snowPine', 1.2], ['snowdrift', 1.5], ['bush', 0.8, [1.6, 1.4, 2.0]], [null, 6]],
-      meadow: [['snowPine', 1.6], ['snowdrift', 2.5], ['rock', 0.6, SNOWY], [null, 4]],
-      forest: [['snowPine', 7], ['snowdrift', 1.5], ['rock', 0.4, SNOWY]],
-      waste: [['iceShard', 2, WHITE, 1.6], ['rock', 2, SNOWY], ['tomb', 1, [1.5, 1.5, 1.7]], ['deadTree', 0.8, [1.3, 1.3, 1.5]], [null, 2]],
-      castle: [['spire', 1.5], ['iceShard', 1.2, WHITE, 1.8], ['rock', 1.2, DARK], ['lava', 1], [null, 2]],
+      meadow: [['snowPine', 1.6], ['snowdrift', 2.5], ['rock', 0.42, SNOWY], ['rock2', 0.18, SNOWY], [null, 4]],
+      forest: [['snowPine', 7], ['snowdrift', 1.5], ['rock', 0.28, SNOWY], ['rock2', 0.12, SNOWY]],
+      waste: [['iceShard', 2, WHITE, 1.6], ['rock', 1.4, SNOWY], ['rock2', 0.6, SNOWY], ['tomb', 1, [1.5, 1.5, 1.7]], ['deadTree', 0.8, [1.3, 1.3, 1.5]], [null, 2]],
+      castle: [['spire', 1.5], ['iceShard', 1.2, WHITE, 1.8], ['rock', 0.84, DARK], ['rock2', 0.36, DARK], ['lava', 1], [null, 2]],
     },
   },
 };
@@ -107,6 +107,7 @@ const LAYERS = [SMALL, LARGE];
 /** 기술이 지나가면 부서지는 소품(큰 층만). 물웅덩이·용암·눈더미처럼 땅에 붙은 것은 남긴다. */
 export const BREAKABLE: ReadonlySet<PropKind> = new Set<PropKind>([
   'bush', 'roundTree', 'pine', 'cottage', 'rock', 'tomb', 'deadTree', 'spire', 'autumnTree', 'snowPine', 'iceShard',
+  'roundTree2', 'pine2', 'rock2', 'cottage2',
 ]);
 /** 소품 몸이 기술 폭에 닿았다고 보는 몫: 발자국 반지름(크기 배율 포함)의 이 비율까지 폭에 더한다. */
 const REACH_FRACTION = 0.5;

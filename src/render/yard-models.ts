@@ -2,6 +2,7 @@
 // 모두 꼭짓점 색을 합친 메시 하나 + 외곽선. 원점은 바닥 가운데, 앞은 -z.
 import * as THREE from 'three';
 import { box, cone, cyl, merge, part, prism, WOOD, WOOD_LIGHT } from './models';
+import { bakedProp } from './prop-assets';
 import { simToWorld, yawOf } from './scene';
 import { addOutline, toonMaterial } from './toon';
 
@@ -93,6 +94,8 @@ export function clothesline(len: number): THREE.Mesh {
 
 /** 장작더미와 도끼가 꽂힌 그루터기. */
 export function woodpile(): THREE.Mesh {
+  const geo = bakedProp('woodpile');
+  if (geo) return mesh([geo.clone()], 0.03);
   const parts: THREE.BufferGeometry[] = [];
   const rows = [5, 4, 3];
   rows.forEach((n, r) => {
@@ -130,6 +133,8 @@ export function hammock(): THREE.Mesh {
 
 /** 돌 우물과 작은 지붕, 두레박. */
 export function well(): THREE.Mesh {
+  const geo = bakedProp('well');
+  if (geo) return mesh([geo.clone()], 0.03);
   const parts: THREE.BufferGeometry[] = [];
   parts.push(part(cyl(0.95, 1.0, 0.9, 10), 0x9a97a0, { y: 0.45 }));
   parts.push(part(cyl(0.75, 0.75, 0.02, 10), 0x2f4a6a, { y: 0.8 }));
@@ -151,6 +156,8 @@ export function bench(): THREE.Mesh {
 
 /** 통 두 개와 나무 상자. */
 export function barrels(): THREE.Mesh {
+  const geo = bakedProp('barrels');
+  if (geo) return mesh([geo.clone()], 0.03);
   const parts: THREE.BufferGeometry[] = [];
   for (const [x, z] of [[0, 0], [0.75, 0.25]]) {
     parts.push(part(cyl(0.32, 0.32, 0.9, 9), 0x9a6a44, { x, y: 0.45, z }));
