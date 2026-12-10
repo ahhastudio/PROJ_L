@@ -334,7 +334,7 @@ const gameTree: Scenario = async (ctx) => {
   await page.waitForTimeout(300);
   await snap(ctx, 'game-tree-buy');
   // 다 사면 직업 해금이 곧바로 파티에 반영된다
-  await page.evaluate(() => { window.__game!.debugGold(1e14); window.__game!.debugBuyAll(); });
+  await page.evaluate(() => { window.__game!.debugAutoFire(false); window.__game!.debugGold(1e14); window.__game!.debugBuyAll(); });
   const u = await state(page);
   check(ctx, u.unlocked.length === 4, `새 직업 해금이 파티에 반영 (${u.unlocked.join(',')})`);
   await page.waitForTimeout(300);
