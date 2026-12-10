@@ -20,7 +20,7 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
     sword: { power: 30, halfWidth: 2.5 },
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 2, radius: 4, pierce: 2 },
-    priest: { reach: 150, powerSave: 0.25, undeadDps: 1 },
+    priest: { reach: 150, powerSave: 0.25, undeadDps: 1, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { unlocked: false, power: 1, chargeRate: 1 },
     ...over,
@@ -81,16 +81,12 @@ describe('RunSim', () => {
     expect(c.events.length).toBe(a.events.length);
   });
 
-  it('launches three classes launchGap apart in class order', () => {
-    const { launchTimes } = play(withActive(['sword', 'archer', 'mage']), [mk(5000, 1)]);
-    expect(launchTimes.map((l) => l.cls)).toEqual(['sword', 'archer', 'mage']);
-    launchTimes.forEach((l, i) => expect(Math.abs(l.time - i * b.launchGap)).toBeLessThanOrEqual(1 / b.simHz + 1e-9));
-  });
-
-  it('closes the gap of a missing class', () => {
-    const { launchTimes } = play(withActive(['sword', 'mage']), [mk(5000, 1)]);
-    expect(launchTimes.map((l) => l.cls)).toEqual(['sword', 'mage']);
-    expect(Math.abs(launchTimes[1].time - b.launchGap)).toBeLessThanOrEqual(1 / b.simHz + 1e-9);
+  it.each(CLASS_ORDER)('with a full party only the main hero (%s) fires, and the sanctuary still spreads', (main) => {
+    const { events, launchTimes, sim } = play(withActive([...CLASS_ORDER], { main }), [mk(5000, 1)]);
+    expect(launchTimes.map((l) => l.cls)).toEqual([main]);
+    expect(launchTimes[0].time).toBeLessThanOrEqual(1 / b.simHz + 1e-9);
+    expect(sim.finished).toBe(true);
+    expect(count(events, 'sanctuary')).toBe(1);
   });
 
   it('emits one sanctuary event only when the priest is active', () => {
@@ -178,7 +174,7 @@ describe('RunSim', () => {
 
 /** RunSim.step과 같은 간격 진행을 몬스터 창 없이 전체 목록으로 돌리는 기준 구현. */
 function referenceRun(stats: PartyStats, monsters: Monster[], launch: Launch): SimEvent[][] {
-  const flying = CLASS_ORDER.filter((c): c is 'sword' | 'archer' | 'mage' => c !== 'priest' && stats.active.includes(c));
+  const flying = [stats.main];
   const projectiles = [] as ReturnType<typeof createProjectile>[];
   const dt = 1 / b.simHz;
   const steps: SimEvent[][] = [];
@@ -205,9 +201,10 @@ function referenceRun(stats: PartyStats, monsters: Monster[], launch: Launch): S
 describe('RunSim monster window', () => {
   const p = newProgress();
   for (const n of data.nodes) p.levels[n.id] = Math.round(n.maxLevel * 0.8);
-  const strong = computeStats(p, data);
 
-  it.each([[7, 0], [8, 2.0], [9, 3.3], [10, 4.9]])('matches the windowless reference (seed %i, bearing %f)', (seed, bearing) => {
+  it.each([[7, 0, 'sword'], [8, 2.0, 'archer'], [9, 3.3, 'mage'], [10, 4.9, 'priest']] as [number, number, ClassId][])('matches the windowless reference (seed %i, bearing %f, main %s)', (seed, bearing, main) => {
+    const strong = computeStats({ ...p, main }, data);
+    expect(strong.main).toBe(main);
     expect(strong.active).toEqual(['sword', 'archer', 'mage', 'priest']);
     expect(strong.combo.fireArrow).toBeGreaterThan(0);
     const launch: Launch = { ox: 4, oy: -6, bearing, chargeRatio: 1, pitch: 0 };
@@ -218,12 +215,13 @@ describe('RunSim monster window', () => {
     expect(got).toEqual(want);
     expect(want.flat().filter((e) => e.type === 'kill').length).toBeGreaterThan(20);
     expect(want.flat().some((e) => e.type === 'kill' && e.by === 'priest')).toBe(true);
-    expect(want.flat().some((e) => e.type === 'explode')).toBe(true);
+    // 파이어볼과 불화살만 터진다
+    expect(want.flat().some((e) => e.type === 'explode')).toBe(main === 'mage' || main === 'archer');
   }, 60_000);
 
   it('still burns a monster the fireball already passed when the blast reaches back', () => {
     // 파이어볼(폭 0.5)은 옆으로 2m 떨어진 A를 지나치고, 2m 앞의 B에서 터진다. 폭발(반지름 4)이 뒤의 A에 닿는다.
-    const stats = withActive(['mage'], { flightSpeed: 40, mage: { power: 50, halfWidth: 0.5, radius: 4, pierce: 0 } });
+    const stats = withActive(['mage'], { main: 'mage', flightSpeed: 40, mage: { power: 50, halfWidth: 0.5, radius: 4, pierce: 0 } });
     const make = () => [mk(10, 100, { x: 2 }), mk(12, 100)];
     const want = referenceRun(stats, make(), FULL);
     const ms = make();

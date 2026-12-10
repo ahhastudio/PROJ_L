@@ -93,7 +93,12 @@ export interface ClassesData {
   sword: { power: number; halfWidth: number };
   archer: { power: number; halfWidth: number; pierceKeep: number };
   mage: { power: number; halfWidth: number; radius: number; pierce: number };
-  priest: { reach: number; powerSave: number; undeadDps: number };
+  /** reach·powerSave·undeadDps: 성역. power·halfWidth·undeadMult(언데드에게 주는 피해 배율)·keep(힘 소모를 줄이는 비율): 빛의 물결 */
+  priest: PriestStats;
+}
+export interface PriestStats {
+  reach: number; powerSave: number; undeadDps: number;
+  power: number; halfWidth: number; undeadMult: number; keep: number;
 }
 export interface Effect { stat: string; op: 'add' | 'mul' | 'set'; value: number; }
 export type Branch = ClassId | 'combo' | 'common' | 'lazy';
@@ -124,12 +129,12 @@ export interface PartyStats {
   sword: { power: number; halfWidth: number };
   archer: { power: number; halfWidth: number; pierceKeep: number };
   mage: { power: number; halfWidth: number; radius: number; pierce: number };
-  priest: { reach: number; powerSave: number; undeadDps: number };
+  priest: PriestStats;
   combo: { holyBlade: number; fireArrow: number; shatter: number };
   union: { unlocked: boolean; power: number; chargeRate: number };
 }
-/** 날아가는 기술의 종류: 세 직업의 기술과 합동기. */
-export type ShotClass = 'sword' | 'archer' | 'mage' | 'union';
+/** 날아가는 기술의 종류: 직업의 기술(성직자는 빛의 물결)과 합동기. */
+export type ShotClass = ClassId | 'union';
 /** 처치·발사를 일으킨 쪽: 직업 또는 합동기. */
 export type Attacker = ClassId | 'union';
 /** d·x는 발사 기준 좌표(발사선 몬스터일 때만 채워짐), wx·wy는 세계 좌표. key는 조회가 달라도 같은 몬스터면 같다. */

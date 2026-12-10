@@ -17,7 +17,7 @@ function mkStats(active: ClassId[], over: Partial<PartyStats> = {}): PartyStats 
     sword: { power: 30, halfWidth: 2.5 },
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 2, radius: 4, pierce: 2 },
-    priest: { reach: 150, powerSave: 0.25, undeadDps: 1 },
+    priest: { reach: 150, powerSave: 0.25, undeadDps: 1, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { unlocked: false, power: 1, chargeRate: 1 },
     ...over,
@@ -115,6 +115,16 @@ describe('RaidSim', () => {
     expect(events.filter((e) => e.type === 'launch')).toHaveLength(4);
     expect(events.filter((e) => e.type === 'sanctuary')).toHaveLength(1);
   });
+
+  it.each([['sword', ['sword', 'archer', 'mage']], ['priest', ['sword', 'archer', 'mage', 'priest']]] as [ClassId, ClassId[]][])(
+    'the whole party fires; the priest joins only as the main hero (main %s)', (main, want) => {
+      const stats = mkStats(['sword', 'archer', 'mage', 'priest'], { main });
+      const sim = new RaidSim(data, 3, 1);
+      sim.fire(stats, aimed(sim));
+      const events: SimEvent[] = [];
+      for (let i = 0; i < Math.round(3 * b.launchGap / DT) + 5; i++) events.push(...sim.step(stats, DT));
+      expect(events.flatMap((e) => (e.type === 'launch' ? [e.cls] : []))).toEqual(want);
+    });
 
   it('removes projectiles that fly past startMax + 50', () => {
     const stats = mkStats(['sword'], { sword: { power: 1e9, halfWidth: 0.01 } });

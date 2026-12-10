@@ -90,6 +90,12 @@ describe('formatCost', () => {
 });
 
 describe('describeEffects', () => {
+  it('names every stat in words, never by its internal path', () => {
+    for (const n of GAME_DATA.nodes) {
+      for (const line of describeEffects(n, 0)) expect(line, n.id).not.toMatch(/[a-z]+\.[a-zA-Z]+/);
+    }
+  });
+
   it('add: 현재 → 다음', () => {
     expect(describeEffects(node('sword_root'), 0)).toEqual(['검기 힘 +0 → +6']);
     expect(describeEffects(node('sword_root'), 2)).toEqual(['검기 힘 +12 → +18']);

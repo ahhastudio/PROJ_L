@@ -20,7 +20,7 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
     sword: { power: 30, halfWidth: 2.5 },
     archer: { power: 60, halfWidth: 0.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 0.5, radius: 4, pierce: 0 },
-    priest: { reach: 150, powerSave: 0.25, undeadDps: 1 },
+    priest: { reach: 150, powerSave: 0.25, undeadDps: 1, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { unlocked: true, power: 1, chargeRate: 1 },
     ...over,
@@ -121,7 +121,7 @@ describe('union run', () => {
   });
 
   it('spends power at the union cost (less than 1) and credits kills to union', () => {
-    const s = mkStats({ active: ['sword', 'archer', 'mage', 'priest'], priest: { reach: 0, powerSave: 0, undeadDps: 0 } });
+    const s = mkStats({ active: ['sword', 'archer', 'mage', 'priest'], priest: { reach: 0, powerSave: 0, undeadDps: 0, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 } });
     const power = unionPower(s, 1, b);
     const hp = power / 4;
     // 비용 1이면 4마리째에서 힘이 다하지만, 비용 < 1이면 더 많이 뚫는다
@@ -132,10 +132,10 @@ describe('union run', () => {
     expect(kills.every((k) => k.by === 'union')).toBe(true);
   });
 
-  it('a normal run (union=false) still launches each class', () => {
-    const { events } = play(mkStats(), [], false);
+  it('a normal run (union=false) launches the main hero only', () => {
+    const { events } = play(mkStats({ main: 'archer' }), [], false);
     const cls = events.filter((e) => e.type === 'launch').map((e) => (e as { cls: ClassId }).cls);
-    expect(cls).toEqual(['sword', 'archer', 'mage']);
+    expect(cls).toEqual(['archer']);
   });
 });
 

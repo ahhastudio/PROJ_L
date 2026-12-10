@@ -86,7 +86,7 @@ export class Effects {
   private readonly camera: CameraRig;
   private readonly world: World | null;
   private readonly visuals = new Map<number, ProjVisual>();
-  private readonly spare: Record<ShotClass, ProjVisual[]> = { sword: [], archer: [], mage: [], union: [] };
+  private readonly spare: Record<ShotClass, ProjVisual[]> = { sword: [], archer: [], mage: [], priest: [], union: [] };
   private readonly particles: Particle[] = [];
   private nextParticle = 0;
   private readonly debris: Debris;

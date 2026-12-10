@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
 import { createProjectile, explodeAt, projectileHeight, stepProjectile } from '../../src/sim/projectiles';
 import { RunSim } from '../../src/sim/run';
-import type { Launch, Monster, PartyStats, SimEvent } from '../../src/sim/types';
+import type { ClassId, Launch, Monster, PartyStats, SimEvent } from '../../src/sim/types';
 
 const data = GAME_DATA;
 const b = data.balance;
@@ -15,7 +15,7 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
     sword: { power: 30, halfWidth: 2.5 },
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 2, radius: 4, pierce: 0 },
-    priest: { reach: 150, powerSave: 0.25, undeadDps: 1 },
+    priest: { reach: 150, powerSave: 0.25, undeadDps: 1, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { unlocked: false, power: 1, chargeRate: 1 },
     ...over,
@@ -72,10 +72,11 @@ describe('세로 조준 탄도(직선)', () => {
     expect(sim.result().distance).toBeCloseTo(sky, 6);
   });
 
-  it('파티 모두 같은 높낮이로 쏜다: 기술마다 같은 자리에서 끝난다', () => {
-    const { events } = playAll(mkStats({ flightSpeed: 40, active: ['sword', 'archer', 'mage'] }), [], launch(-3 * DEG));
-    const ends = events.filter((e) => e.type === 'projEnd');
-    expect(ends).toHaveLength(3);
+  it('누가 주인공이든 같은 높낮이로 쏘면 같은 자리에서 끝난다', () => {
+    const active: ClassId[] = ['sword', 'archer', 'mage', 'priest'];
+    const ends = active.flatMap((main) =>
+      playAll(mkStats({ flightSpeed: 40, active, main }), [], launch(-3 * DEG)).events.filter((e) => e.type === 'projEnd'));
+    expect(ends).toHaveLength(4);
     for (const e of ends) expect(e).toMatchObject({ reason: 'ground', d: ends[0].type === 'projEnd' ? ends[0].d : 0 });
   });
 
