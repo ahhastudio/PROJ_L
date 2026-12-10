@@ -37,6 +37,8 @@ export interface ProjVisual {
   cls: ShotClass; group: THREE.Group; height: number; anim: THREE.Object3D[]; lastD: number; lastX: number;
   /** 속도감: 뒤로 길게 늘어나는 빛 꼬리(Effects가 붙인다) */
   streak?: THREE.Mesh;
+  /** 보이는 남은 힘 1..0(실제 값을 부드럽게 따라간다) */
+  life?: number;
   /** 땅에 비치는 빛(Effects가 붙인다) */
   light?: THREE.Mesh;
   /** 합동기: 신수들과 튀어나온 뒤 흐른 시간(초). 끝났거나 쓰지 않으면 Infinity */
@@ -52,10 +54,19 @@ function makeWave(cls: 'sword' | 'priest', c: FxColors): ProjVisual {
   return { cls, group, height: 0, anim: [blade], lastD: 0, lastX: 0 };
 }
 
-/** 검기의 배율: 폭은 실제로 베는 폭, 높이와 길이는 폭과 카메라 거리(view)에 맞춰 커진다. */
-export function setWaveScale(v: ProjVisual, halfWidth: number, size: number, view: number): void {
-  const k = (0.75 + halfWidth * 0.13) * Math.sqrt(view);
-  v.group.scale.set(halfWidth, k, k).multiplyScalar(size);
+/** 검기의 배율: 폭은 실제로 베는 폭, 높이와 길이는 폭·카메라 거리(view)·세기(might)에 맞춰 커진다. shrink: 힘이 빠져 줄어든 크기. */
+export function setWaveScale(v: ProjVisual, halfWidth: number, size: number, view: number, might = 1, shrink = 1): void {
+  // 앞을 가리지 않게 높이는 상한을 둔다
+  const k = Math.min(1.9, (0.75 + halfWidth * 0.13) * might * size) * Math.sqrt(view) * shrink;
+  v.group.scale.set(halfWidth * size * (0.4 + 0.6 * shrink), k, k);
+}
+
+/** 남은 힘(1..0)에 따른 기술의 크기: 서서히 줄어 다할 무렵에는 절반 아래. */
+export function shrinkOf(life: number): number { return 0.4 + 0.6 * Math.sqrt(Math.max(0, Math.min(1, life))); }
+
+/** 업그레이드한 힘에 따른 기술의 크기: 기본 힘에서 1, 두 배가 될 때마다 조금씩, 두 배까지. */
+export function mightOf(power: number, base: number): number {
+  return Math.max(1, Math.min(2, 1 + 0.09 * Math.log2(Math.max(1, power / base))));
 }
 
 const makeSword = (): ProjVisual => makeWave('sword', ICE_BLADE);

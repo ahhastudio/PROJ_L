@@ -17,6 +17,8 @@ export interface Balance {
    * 받아들이는 높낮이의 최대 크기(도)
    */
   shot: { launchHeight: number; ceiling: number; halfHeight: number; maxPitchDeg: number };
+  /** 들판 떼의 체력·골드 배율: 수가 많은 대신 하나하나는 약하다(습격·결계·이벤트 대상에는 쓰지 않는다) */
+  field: { hp: number; gold: number };
   packMin: number; packMax: number; packSpread: number; safeRadius: number;
   yardRadius: number; houseRadius: number;
   // 세로 화각(도): 마당 기본 / 차지 최대 확대, 회전(라디안/초: 방향키·가장자리), 걷기(m/s),
@@ -151,8 +153,9 @@ export interface PartyStats {
   active: ClassId[];           // CLASS_ORDER 순서, 정리 중인 직업 제외
   main: ClassId;               // 판에서 기술을 쏘는 주인공(늘 active 안의 하나, active가 비었으면 검사)
   chargeTime: number; sway: number; flightSpeed: number; goldMult: number; autoFire: boolean;
-  sword: { power: number; halfWidth: number; keep: number };
-  archer: { power: number; halfWidth: number; pierceKeep: number };
+  /** ease: 넓어진 만큼 보통 몬스터 하나에 힘을 덜 쓴다(1 = 그대로) */
+  sword: { power: number; halfWidth: number; keep: number; ease?: number };
+  archer: { power: number; halfWidth: number; pierceKeep: number; ease?: number };
   mage: { power: number; halfWidth: number; radius: number; cost: number };
   priest: PriestStats;
   combo: { holyBlade: number; fireArrow: number; shatter: number };
@@ -178,6 +181,8 @@ export interface Projectile {
   id: number; cls: ShotClass; d: number; x: number;
   ox: number; oy: number; bearing: number;
   power: number; skipUntilD: number; alive: boolean;
+  /** 쏠 때의 힘(shotLife용) */
+  full?: number;
   /** 직선 탄도: 높이 = h0 + d × slope(slope = tan pitch). endD에서 땅(ground)·하늘(sky)로 끝난다(endReason null이면 없음). */
   h0: number; slope: number; endD: number; endReason: ProjEndReason | null;
   /** 끝나는 자리에서 터질 폭발의 피해(합동기만, 터지면 0). */

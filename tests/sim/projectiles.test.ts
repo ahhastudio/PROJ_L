@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
-import { createProjectile, stepProjectile } from '../../src/sim/projectiles';
+import { createProjectile, shotLife, stepProjectile } from '../../src/sim/projectiles';
 import type { ClassId, Monster, PartyStats, SimEvent } from '../../src/sim/types';
 
 const b = GAME_DATA.balance;
@@ -136,5 +136,32 @@ describe('sword wave and arrow', () => {
     stepProjectile(p, [mk(20, 10)], s, b, 1, 0, out);
     expect(p.alive).toBe(false);
     expect(out).toEqual([{ type: 'projEnd', projId: 1, d: 0, x: 0 }]);
+  });
+});
+
+describe('넓어진 공격은 그만큼 힘을 아낀다(ease)', () => {
+  const wide = mkStats({ sword: { power: 30, halfWidth: 5, keep: 0, ease: 0.5 } });
+  it('보통 몬스터에게 쓰는 힘만 줄고, 길을 막는 것에는 그대로 쓴다', () => {
+    expect(fire('sword', [mk(20, 10)], wide).p.power).toBeCloseTo(25);
+    expect(fire('sword', [mk(20, 10, { blocksRoad: true })], wide).p.power).toBeCloseTo(20);
+  });
+});
+
+describe('shotLife: 기술이 얼마나 더 갈 수 있나', () => {
+  it('처음 1, 힘을 쓴 만큼 줄고, 끝나면 0', () => {
+    const s = mkStats();
+    const at = (hps: number[]) => fire('sword', hps.map((hp, i) => mk(20 + i, hp)), s).p;
+    expect(shotLife(at([]), s)).toBeCloseTo(1);
+    expect(shotLife(at([10]), s)).toBeCloseTo(2 / 3);
+    expect(shotLife(at([100]), s)).toBe(0);
+  });
+  it('빛의 물결은 남은 사거리, 땅·하늘로 쏜 기술은 남은 거리도 본다', () => {
+    const s = mkStats({ priest: { ...mkStats().priest, range: 400 } });
+    const p = createProjectile(1, 'priest', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 }, s, b, 0);
+    p.d = 100;
+    expect(shotLife(p, s)).toBeCloseTo(0.75);
+    const g = createProjectile(1, 'sword', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: -0.1 }, s, b, 0);
+    g.d = g.endD / 2;
+    expect(shotLife(g, s)).toBeCloseTo(0.5);
   });
 });

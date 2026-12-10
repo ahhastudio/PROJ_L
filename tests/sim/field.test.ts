@@ -142,7 +142,7 @@ describe('cellMonsters', () => {
       for (const m of cellMonsters(3, -30, cy, data)) {
         n++;
         const r = Math.hypot(m.wx, m.wy);
-        expect(m.maxHp).toBeCloseTo(monsterHp(m.type, r, data) * west.hpMult, 6);
+        expect(m.maxHp).toBeCloseTo(monsterHp(m.type, r, data) * west.hpMult * data.balance.field.hp, 6);
       }
     }
     expect(n).toBeGreaterThan(0);

@@ -38,8 +38,8 @@ export interface HudState {
   charge: number;
   /** 세로 조준(라디안, 위 +; 조준점 상태용). 없으면 0 */
   pitch?: number;
-  /** 판 기록: 처치·골드·맨 앞 기술 거리·배속. 판·결과 밖이면 null */
-  run: { kills: number; gold: number; lead: number; fastForward: number } | null;
+  /** 판 기록: 처치·골드·맨 앞 기술 거리·배속·남은 힘(0..1). 판·결과 밖이면 null */
+  run: { kills: number; gold: number; lead: number; fastForward: number; life?: number } | null;
   /** 습격 중이면 nearestRaider 결과(없으면 null) */
   raid?: RaidInfo | null;
   /** 습격 중 집의 상태(1 멀쩡 .. 0 엉망) */
@@ -85,6 +85,7 @@ export function buildHudView(s: HudState, data: GameData): HudView {
     bestDistance: p.bestDistance,
     sanctuaryRadius: s.stats.active.includes('priest') ? s.stats.priest.reach : 0,
     skillDistance: flying && s.run ? s.run.lead : null,
+    power: s.mode === 'run' && s.run ? s.run.life ?? null : null,
     gold: p.gold,
     run: flying && s.run ? { kills: s.run.kills, gold: s.run.gold } : null,
     unlocked: s.unlocked,

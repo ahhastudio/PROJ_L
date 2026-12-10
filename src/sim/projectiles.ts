@@ -22,13 +22,22 @@ export function createProjectile(
   return {
     id, cls, d: startD, x: 0,
     ox: launch.ox, oy: launch.oy, bearing: launch.bearing,
-    power,
+    power, full: power,
     skipUntilD: 0,
     alive: true,
     h0, slope, endD, endReason,
     blast: union ? power * b.union.blastPower : 0,
     union,
   };
+}
+
+/** 기술이 얼마나 더 갈 수 있나(1 막 쏨 .. 0 끝남): 남은 힘, 그리고 사거리·땅·하늘까지 남은 거리 가운데 작은 것. */
+export function shotLife(p: Projectile, stats: PartyStats): number {
+  if (!p.alive) return 0;
+  let life = p.full ? p.power / p.full : 1;
+  if (p.cls === 'priest') life = Math.min(life, 1 - p.d / stats.priest.range);
+  if (p.endReason) life = Math.min(life, 1 - p.d / p.endD);
+  return Math.max(0, Math.min(1, life));
 }
 
 /** 기술(또는 그 탄도 h0·slope)이 d(발사 지점에서의 수평 거리)에 있을 때의 높이(m). */
@@ -178,6 +187,8 @@ function stepShot(
     : p.cls === 'union' ? b.union.cost
     : p.cls === 'sword' ? 1 - stats.sword.keep : 1;
 
+  const ease = p.cls === 'sword' ? stats.sword.ease ?? 1 : p.cls === 'archer' ? stats.archer.ease ?? 1 : 1;
+
   const targets = monsters
     .filter((m) => {
       if (!m.alive || !(m.d > d0 - slack && m.d <= d1)) return false;
@@ -194,7 +205,7 @@ function stepShot(
     const damage = Math.min(p.power * mult, hpBefore);
     m.hp = hpBefore - damage;
     // 빛의 물결은 힘이 줄지 않는다
-    if (!wave) p.power -= (damage / mult) * classFactor * sanctuaryFactor(p, m, stats);
+    if (!wave) p.power -= (damage / mult) * classFactor * (m.blocksRoad ? 1 : ease) * sanctuaryFactor(p, m, stats);
     p.d = m.d;
     p.x = 0;
     out.push({ type: 'hit', projId: p.id, monsterId: m.id, damage });

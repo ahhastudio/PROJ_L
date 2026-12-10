@@ -108,7 +108,7 @@ export function cellMonsters(seed: number, cx: number, cy: number, data: GameDat
       if (r < b.safeRadius || r > b.roadLength) continue;
       out.push(makeMonster(
         `${cx}:${cy}:${i}:${j}`, type, wx, wy,
-        monsterHp(type, r, data) * sector.hpMult, monsterGold(type, r, data) * sector.goldMult, data,
+        monsterHp(type, r, data) * sector.hpMult * b.field.hp, monsterGold(type, r, data) * sector.goldMult * b.field.gold, data,
       ));
     }
   }

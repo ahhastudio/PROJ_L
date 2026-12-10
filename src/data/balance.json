@@ -17,6 +17,7 @@
   "input": { "doubleTapSeconds": 0.35 },
   "corridorHalf": 20,
   "swayAngleScale": 0.048,
+  "field": { "hp": 0.2, "gold": 0.6 },
   "packMin": 14,
   "packMax": 26,
   "packSpread": 60,

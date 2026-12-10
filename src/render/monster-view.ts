@@ -22,7 +22,7 @@ const DETAIL_MAX = 150;
 const MARKER_RANGE = 400;
 /** 이벤트 대상·마왕은 이 거리 안이면 개수 한도와 상관없이 늘 상세 배우로 보인다. */
 const SPECIAL_RANGE = 3000;
-const MAX_MARKERS = 6000;
+const MAX_MARKERS = 10000;
 const SELECT_STEP = 4;
 const SELECT_PERIOD = 0.5;
 const CREATE_PER_FRAME = 12;
@@ -353,7 +353,16 @@ export class MonsterView implements MonsterLookup {
         near.push(r);
       }
     }
-    near.sort((a, b) => a.dist - b.dist);
+    // 수천 마리를 모두 줄 세우지 않게: 10m 고리마다 세어 가까운 DETAIL_MAX마리가 들 고리까지만 앞으로 모아 줄 세운다
+    const rings = new Array<number>(MARKER_RANGE / 10 + 1).fill(0);
+    for (const r of near) rings[Math.floor(r.dist / 10)]++;
+    let cut = 0;
+    for (let sum = 0; cut < rings.length && sum < DETAIL_MAX; cut++) sum += rings[cut];
+    const front = near.filter((r) => r.dist < cut * 10).sort((a, b) => a.dist - b.dist);
+    const back = near.filter((r) => r.dist >= cut * 10);
+    near.length = 0;
+    near.push(...front);
+    for (const r of back) near.push(r);
     const n = Math.min(DETAIL_MAX, near.length);
     for (let i = 0; i < n; i++) { near[i].want = true; wanted.push(near[i]); }
     this.wanted = wanted;
