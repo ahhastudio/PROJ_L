@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { GameData } from '../sim/types';
 import { blendPalette, hash2, LAWN, newPalette, smoothstep, Weights } from './palettes';
 import { simToWorld, type Stage } from './scene';
+import { groundDetail, soilShare } from './ground-detail';
 import { toonMaterial } from './toon';
 
 const SEGMENTS = 360;
@@ -23,6 +24,7 @@ function ringRadii(): number[] {
 
 export function buildGround(stage: Stage, data: GameData): void {
   const radii = ringRadii();
+  const soil = new Float32Array(radii.length * (SEGMENTS + 1));
   const w = new Weights(data);
   const pal = newPalette();
   const lawn = new THREE.Color(LAWN);
@@ -40,6 +42,7 @@ export function buildGround(stage: Stage, data: GameData): void {
       simToWorld(r * Math.sin(b), r * Math.cos(b), v);
       positions[i] = v.x; positions[i + 1] = v.y; positions[i + 2] = v.z;
       blendPalette(w.atPolar(r, b), pal);
+      soil[ri * cols + si] = soilShare(w);
       c.setHex(pal.ground);
       // 울타리 안은 잔디, 바깥 몇 m에 걸쳐 들판 색으로 녹아든다
       c.lerp(lawn, 1 - smoothstep(yardEdge + 1, yardEdge + 18, r));
@@ -59,7 +62,8 @@ export function buildGround(stage: Stage, data: GameData): void {
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.setIndex(index);
   geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, toonMaterial(0xffffff, { vertexColors: true }));
+  geo.setAttribute('soil', new THREE.BufferAttribute(soil, 1));
+  const mesh = new THREE.Mesh(geo, groundDetail(toonMaterial(0xffffff, { vertexColors: true }), 'field'));
   mesh.frustumCulled = false;
   stage.origin.add(mesh);
 }
@@ -107,7 +111,7 @@ export function buildRoad(stage: Stage, data: GameData): void {
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.setIndex(index);
   geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, toonMaterial(0xffffff, { vertexColors: true }));
+  const mesh = new THREE.Mesh(geo, groundDetail(toonMaterial(0xffffff, { vertexColors: true }), 'road'));
   mesh.frustumCulled = false;
   stage.origin.add(mesh);
 }
