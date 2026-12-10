@@ -119,6 +119,7 @@ export interface GameData {
 
 export interface PartyStats {
   active: ClassId[];           // CLASS_ORDER 순서, 정리 중인 직업 제외
+  main: ClassId;               // 판에서 기술을 쏘는 주인공(늘 active 안의 하나, active가 비었으면 검사)
   chargeTime: number; sway: number; flightSpeed: number; goldMult: number; autoFire: boolean;
   sword: { power: number; halfWidth: number };
   archer: { power: number; halfWidth: number; pierceKeep: number };
@@ -167,6 +168,8 @@ export interface Progress {
   cleanup: { classes: ClassId[]; remaining: number };
   demonLordDefeated: boolean;
   landmarksDone: string[];
+  /** 플레이어가 고른 주인공 */
+  main: ClassId;
   /** 합동기 게이지 0..1 */
   unionGauge: number;
   /** 합동기 긴 포즈 연출을 이미 봤나(처음 한 번만 길게) */

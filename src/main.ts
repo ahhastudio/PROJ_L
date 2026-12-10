@@ -215,7 +215,7 @@ const chargeScene: SceneSetup = ({ stage, world, rig }) => {
 };
 
 const FX_STATS: PartyStats = {
-  active: ['sword', 'archer', 'mage'], chargeTime: 1.5, sway: 0, flightSpeed: 40, goldMult: 1, autoFire: false,
+  active: ['sword', 'archer', 'mage'], main: 'sword', chargeTime: 1.5, sway: 0, flightSpeed: 40, goldMult: 1, autoFire: false,
   sword: { power: 40, halfWidth: 3 },
   archer: { power: 9, halfWidth: 0.5, pierceKeep: 0.5 },
   mage: { power: 40, halfWidth: 0.5, radius: 4, pierce: 2 },

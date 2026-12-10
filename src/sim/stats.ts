@@ -54,8 +54,12 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
   };
   const active = CLASS_ORDER.filter((cls) => unlocked[cls] && !cleaning.includes(cls));
 
+  // 고른 주인공이 쏠 수 없으면: 고용 전이면 검사, 검사도 못 쏘면(정리 중) 활동 중인 첫 직업
+  const wanted = unlocked[progress.main] ? progress.main : 'sword';
+  const main = active.includes(wanted) || active.length === 0 ? wanted : active[0];
+
   return {
-    active,
+    active, main,
     chargeTime: v.chargeTime, sway: v.sway, flightSpeed: v.flightSpeed, goldMult: v.goldMult,
     autoFire: v.autoFire > 0,
     sword: { power: v['sword.power'], halfWidth: v['sword.halfWidth'] },

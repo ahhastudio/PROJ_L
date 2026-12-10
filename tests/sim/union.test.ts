@@ -16,7 +16,7 @@ const FULL: Launch = { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 };
 
 function mkStats(over: Partial<PartyStats> = {}): PartyStats {
   return {
-    active: ['sword', 'archer', 'mage', 'priest'], chargeTime: 1.5, sway: 0, flightSpeed: 1000, goldMult: 1, autoFire: false,
+    active: ['sword', 'archer', 'mage', 'priest'], main: 'sword', chargeTime: 1.5, sway: 0, flightSpeed: 1000, goldMult: 1, autoFire: false,
     sword: { power: 30, halfWidth: 2.5 },
     archer: { power: 60, halfWidth: 0.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 0.5, radius: 4, pierce: 0 },

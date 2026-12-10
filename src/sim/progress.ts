@@ -1,4 +1,5 @@
 import type { Rng } from './rng';
+import { computeStats } from './stats';
 import { CLASS_ORDER } from './types';
 import type { ClassId, GameData, NodeDef, PartyStats, Progress, RunResult } from './types';
 
@@ -6,7 +7,7 @@ export function newProgress(): Progress {
   return {
     version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false,
     cleanup: { classes: [], remaining: 0 }, demonLordDefeated: false, landmarksDone: [],
-    unionGauge: 0, unionSeen: false,
+    main: 'sword', unionGauge: 0, unionSeen: false,
   };
 }
 
@@ -70,7 +71,7 @@ export function raidReady(p: Progress): boolean {
   return p.raidPending && p.cleanup.remaining <= 0;
 }
 
-/** 습격 결과 반영. 실패하면 해금 직업 중 일부가 집 정리에 불려가고, 그 직업들을 돌려준다. */
+/** 습격 결과 반영. 실패하면 동료(주인공이 아닌 해금 직업) 중 일부가 집 정리에 불려가고, 그 직업들을 돌려준다. */
 export function applyRaidResult(
   p: Progress, success: boolean, gold: number, unlocked: ClassId[], data: GameData, rng: Rng,
 ): ClassId[] {
@@ -81,7 +82,7 @@ export function applyRaidResult(
     return [];
   }
   const count = unlocked.length >= 4 ? 2 : unlocked.length >= 2 ? 1 : 0;
-  const pool = [...unlocked];
+  const pool = unlocked.filter((c) => c !== p.main);
   const picked: ClassId[] = [];
   for (let i = 0; i < count; i++) picked.push(pool.splice(rng.int(0, pool.length - 1), 1)[0]);
   p.cleanup = { classes: picked, remaining: count > 0 ? data.balance.cleanupSeconds : 0 };
@@ -109,4 +110,16 @@ export function unionReady(p: Progress, stats: PartyStats): boolean {
 export function spendUnion(p: Progress): void {
   p.unionGauge = 0;
   p.unionSeen = true;
+}
+
+/** 그 직업이 주인공이 될 수 있나: 고용했고 집을 정리하는 중이 아니다. */
+export function canBeMain(p: Progress, cls: ClassId, data: GameData): boolean {
+  return computeStats(p, data).active.includes(cls);
+}
+
+/** 주인공을 바꾼다. 될 수 없으면 p를 건드리지 않고 false. */
+export function setMain(p: Progress, cls: ClassId, data: GameData): boolean {
+  if (!canBeMain(p, cls, data)) return false;
+  p.main = cls;
+  return true;
 }

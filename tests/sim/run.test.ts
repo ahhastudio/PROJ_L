@@ -16,7 +16,7 @@ const road = (seed: number, bearing = 0, ox = 0, oy = 0): Monster[] =>
 
 function mkStats(over: Partial<PartyStats> = {}): PartyStats {
   return {
-    active: ['sword'], chargeTime: 1.5, sway: 0, flightSpeed: 1000, goldMult: 1, autoFire: false,
+    active: ['sword'], main: 'sword', chargeTime: 1.5, sway: 0, flightSpeed: 1000, goldMult: 1, autoFire: false,
     sword: { power: 30, halfWidth: 2.5 },
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 2, radius: 4, pierce: 2 },
