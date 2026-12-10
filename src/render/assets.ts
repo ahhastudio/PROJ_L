@@ -60,6 +60,8 @@ export interface ManifestEntry {
   color: string;
   /** 외곽선 두께(m) */
   outline?: number;
+  /** 걷기 클립의 발이 땅을 미는 속도(m/s, 크기까지 맞춘 값) */
+  walkSpeed?: number;
   /** 이름에 이 글자가 든 메시는 외곽선을 붙이지 않는다(얼굴처럼 오목한 곳에 뒤집힌 외곽선이 비쳐 보이는 메시) */
   outlineSkip?: string[];
   /** 동작 → 클립 이름. 없는 동작은 가장 가까운 클립 이름을 적는다. */
@@ -221,6 +223,7 @@ interface Template {
   clips: Map<Anim, THREE.AnimationClip>;
   seconds: Partial<Record<'attack' | 'hit', number>>;
   rest?: RestStyle;
+  walkSpeed?: number;
   /** 걷기에서 크게 흔드는 뼈의 가운데 자세(흔들림을 이 둘레로 키운다) */
   strideMid: Map<string, THREE.Quaternion>;
 }
@@ -338,7 +341,7 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
     holder.add(item);
     bone.add(holder);
   }
-  return { model, clips, seconds: e.seconds ?? {}, rest: e.rest, strideMid: strideMid(clips.get('walk')) };
+  return { model, clips, seconds: e.seconds ?? {}, rest: e.rest, walkSpeed: e.walkSpeed, strideMid: strideMid(clips.get('walk')) };
 }
 
 /** 뼈에 쥐여 준 무기·빗자루 묶음의 이름(빗자루질 때 서로 바꿔 보인다). */
@@ -421,7 +424,7 @@ class GlbActor implements Actor {
   setWalkSpeed(v: number): void {
     const walk = v > 0 ? this.action('walk') : null;
     if (!walk) return;
-    const c = walkClip(v);
+    const c = walkClip(v, this.tpl.walkSpeed);
     walk.timeScale = c.rate;
     this.stride = c.stride;
   }

@@ -199,6 +199,17 @@ const posesScene = (r: number, side: boolean, attack = -1, profile = false): Sce
   };
 };
 
+/** 노는 자세: 파티 넷이 쉬는 모습. */
+const restScene: SceneSetup = (ctx) => {
+  const party = partyAt(ctx.stage, POSE_OPEN);
+  party.setResting(true);
+  const cam = poseCamera();
+  return (dt) => {
+    ctx.rig.setStatic(cam.eye, cam.look);
+    party.update(dt);
+  };
+};
+
 /** 1.6초 차지 → 세 직업 차례로 발사 → 쉼, 2.6초마다 되풀이. 성직자는 정리 중(현관 옆 빗자루질). */
 const chargeScene: SceneSetup = ({ stage, world, rig }) => {
   const party = partyAt(stage, SPOTS.n, ['priest']);
@@ -446,6 +457,7 @@ const SCENES: Record<string, SceneSetup> = {
   'poses-side0': posesScene(0, true),
   'poses-side50': posesScene(0.5, true),
   'poses-side100': posesScene(1, true),
+  'poses-rest': restScene,
   'poses-attack': posesScene(1, true, 0.18),
   'poses-profile0': posesScene(0, true, -1, true),
   'poses-profile100': posesScene(1, true, -1, true),

@@ -88,7 +88,7 @@ export function followBearing(now: number, aim: number, moving: boolean): number
 }
 
 /** 속도 v(m/s)로 갈 때 걷기 클립의 배속과 다리 벌림 배율. 둘을 곱하면 발이 땅에 붙는다. */
-export function walkClip(v: number): { rate: number; stride: number } {
-  const stride = Math.min(MAX_STRIDE, Math.max(1, Math.sqrt(v / CLIP_SPEED)));
-  return { rate: Math.max(0.2, v / (CLIP_SPEED * stride)), stride };
+export function walkClip(v: number, clipSpeed = CLIP_SPEED): { rate: number; stride: number } {
+  const stride = Math.min(MAX_STRIDE, Math.max(1, Math.sqrt(v / clipSpeed)));
+  return { rate: Math.max(0.2, v / (clipSpeed * stride)), stride };
 }
