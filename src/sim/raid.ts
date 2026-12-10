@@ -1,7 +1,7 @@
 import { companions } from './companions';
 import { toWorld } from './field';
 import { Horde, type Rock } from './horde';
-import { burnDemonic, createProjectile, stepProjectile } from './projectiles';
+import { burnDemonic, createProjectile, killMonster, stepProjectile } from './projectiles';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
 import { CLASS_ORDER } from './types';
@@ -51,6 +51,8 @@ export class RaidSim {
   time = 0;
   /** 집의 상태: 1 멀쩡 .. 0 엉망(실패) */
   house = 1;
+  /** 울타리의 상태: 1 멀쩡 .. 0 무너짐. 울타리를 세우지 않았으면 null */
+  fence: number | null = null;
   private readonly horde: Horde;
   private readonly leakLimit: number;
   private readonly schedule: Scheduled[] = [];
@@ -64,6 +66,8 @@ export class RaidSim {
   private sanctuaryDone = false;
   private nextProjId = 1;
   private leaked = 0;
+  /** 울타리가 갉힌 양(마리·초) */
+  private gnawed = 0;
   private kills = 0;
   private gold = 0;
 
@@ -149,16 +153,28 @@ export class RaidSim {
 
     const slow = companions(stats).includes('priest') ? this.posts[this.post.priest] : null;
     this.horde.step(dt, this.time, (m) => slow && Math.hypot(m.wx - slow.x, m.wy - slow.y) < r.slowRadius ? r.walkSpeed * r.slowFactor : r.walkSpeed);
+    // 울타리: 실패하게 될 마릿수가 fenceSeconds × fence초 동안 갉아야 무너진다
+    const strength = this.leakLimit * r.fenceSeconds * stats.house.fence;
+    const held = this.gnawed < strength;
     for (const m of this.monsters) {
       if (!m.alive) continue;
       m.d = Math.hypot(m.wx, m.wy);
       m.x = 0;
       if (m.d > b.yardRadius + EPS) continue;
+      if (held) {
+        const k = b.yardRadius / Math.max(m.d, 0.01);
+        m.wx *= k; m.wy *= k; m.d = b.yardRadius;
+        this.gnawed += dt;
+        m.hp -= m.maxHp * stats.house.spikes * dt;
+        if (m.hp <= 0) killMonster(m, stats.main, stats, out);
+        continue;
+      }
       m.alive = false;
       this.leaked++;
       out.push({ type: 'raidLeak', monsterId: m.id });
     }
-    this.house = Math.max(0, 1 - this.leaked / this.leakLimit);
+    this.fence = strength > 0 ? Math.max(0, 1 - this.gnawed / strength) : null;
+    this.house = Math.max(0, 1 - this.leaked / (this.leakLimit * stats.house.hp));
     if (this.house <= EPS) {
       this.house = 0;
       this.time += dt;
@@ -211,7 +227,7 @@ export class RaidSim {
       const at = this.posts[this.post[cls]];
       const m = this.target(cls, at);
       if (!m) { this.wait[cls] = 0; continue; }
-      this.wait[cls] += r.companionInterval;
+      this.wait[cls] += r.companionInterval * stats.house.tower;
       const p = this.launch(cls, { ox: at.x, oy: at.y, bearing: Math.atan2(m.wx - at.x, m.wy - at.y), chargeRatio: 0, pitch: 0 }, stats, out);
       p.power *= r.companionPower;
       this.reach.set(p.id, r.companionRange[cls]);

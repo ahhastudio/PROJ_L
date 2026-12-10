@@ -123,3 +123,16 @@ describe('computeStats', () => {
     expect(p.cleanup).toEqual({ classes: ['archer'], remaining: 10 });
   });
 });
+
+describe('집 가지', () => {
+  it('사지 않으면 기본값, 다 사면 모두 나아진다', () => {
+    const base = computeStats(newProgress(), GAME_DATA).house;
+    expect(base).toEqual({ hp: 1, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 });
+    const p = newProgress();
+    const nodes = GAME_DATA.nodes.filter((n) => n.branch === 'house');
+    for (const n of nodes) p.levels[n.id] = n.maxLevel;
+    const h = computeStats(p, GAME_DATA).house;
+    for (const k of ['hp', 'fence', 'spikes', 'rest'] as const) expect(h[k], k).toBeGreaterThan(base[k]);
+    for (const k of ['tidy', 'tower'] as const) expect(h[k], k).toBeLessThan(1);
+  });
+});

@@ -71,6 +71,21 @@ export function ringFence(radius: number, gapHalf: number, sectors = 1): { mesh:
   return out;
 }
 
+/** 울타리 한 칸(가운데 방위 bearing, 반각 half)의 바깥쪽 가시 말뚝. */
+export function fenceSpikes(radius: number, bearing: number, half: number): THREE.Mesh {
+  const parts: THREE.BufferGeometry[] = [];
+  const n = 4;
+  for (let i = 0; i < n; i++) {
+    const b = bearing - half + (half * 2 * (i + 0.5)) / n;
+    const [x, z] = polar(radius + 0.95, b);
+    const g = part(cone(0.16, 1.5, 5), 0xd9c8a0, {});
+    // 바깥으로 기울인다: 화면의 북(-z)을 보는 말뚝을 눕혀 방위만큼 돌린다
+    g.rotateX(-0.85).rotateY(-b).translate(x, 0.75, z);
+    parts.push(g);
+  }
+  return mesh(parts, 0.03);
+}
+
 /** 울타리 문: 두 기둥과 아치, 작은 지붕. 원점은 문 가운데, 폭 width. */
 export function yardGate(width: number): THREE.Mesh {
   // 들보는 숄더뷰 눈높이(2.7m)보다 높아, 마당에서 문 너머 지평선(마왕성)이 가리지 않는다

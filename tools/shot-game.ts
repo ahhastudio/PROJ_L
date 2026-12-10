@@ -920,6 +920,30 @@ const gameRaidWin: Scenario = async (ctx) => {
   await closeResultToYard(ctx);
 };
 
+// (b3) 집 업그레이드: 울타리가 떼를 막아 세우다 무너진다
+const gameRaidFence: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate((k) => {
+    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { house_wall: 10, house_wall2: 5, house_fence: 5, house_spikes: 3 }, raidsCleared: 1, bestDistance: 250, gold: 50000 }));
+  }, SAVE_KEY);
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  await frames(ctx, 3);
+  await snap(ctx, 'game-fence-yard');
+  await enterRaid(ctx, 1);
+  await waitState(ctx, '떼가 울타리에 매달린다', (x) => (x.raid?.fence ?? 1) < 0.7 || x.mode !== 'raid');
+  let s = await state(page);
+  check(ctx, s.mode === 'raid' && s.raid!.house === 1, `울타리가 버티는 동안 집은 멀쩡 (${JSON.stringify(s.raid)})`);
+  await snap(ctx, 'game-raid-fence');
+  await waitState(ctx, '울타리가 무너진다', (x) => x.raid?.fence === 0 || x.mode !== 'raid');
+  await frames(ctx, 1);
+  await snap(ctx, 'game-raid-fence-broken');
+  s = await state(page);
+  check(ctx, s.raid?.fence === 0, `울타리가 무너졌다 (${JSON.stringify(s.raid)})`);
+  await waitState(ctx, '끝', (x) => x.mode === 'result');
+};
+
 // (b2) 다 키운 파티와 끝없는 습격(체력이 아주 세다): 넷의 합동기에서 신수가 떼 속으로 달린다
 const gameRaidUnion: Scenario = async (ctx) => {
   const { page } = ctx;
@@ -1298,6 +1322,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-raid-fail': guard(gameRaidFail),
   'game-raid-win': guard(gameRaidWin),
   'game-raid-union': guard(gameRaidUnion),
+  'game-raid-fence': guard(gameRaidFence),
   'game-raid-sweep': guard(gameRaidSweep),
   'game-ending': guard(gameEnding),
 };

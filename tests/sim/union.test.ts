@@ -25,6 +25,7 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
     priest: { reach: 150, powerSave: 0.25, demonDps: 1, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { power: 1, cooldownMult: 1 },
+    house: { hp: 1, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 },
     ...over,
   };
 }
@@ -290,5 +291,13 @@ describe('openBeasts: 최종 업그레이드를 끝낸 영웅의 신수', () => 
       expect(data.nodes.find((n) => n.id === id)?.branch, id).toBe(c);
       expect(data.nodes.some((n) => n.requires.includes(id)), id).toBe(false);
     }
+  });
+});
+
+describe('휴식 효율', () => {
+  it('푹 쉴수록 합동 쿨타임이 짧다', () => {
+    const p = newProgress();
+    startCooldowns(p, ['archer'], mkStats({ house: { ...mkStats().house, rest: 1.5 } }), data);
+    expect(p.cooldowns.archer).toBeCloseTo(u.cooldown / 1.5, 6);
   });
 });

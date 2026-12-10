@@ -35,7 +35,7 @@ export function unionPower(spec: UnionSpec, stats: PartyStats, chargeRatio: numb
 }
 
 function fullCooldown(stats: PartyStats, data: GameData): number {
-  return data.balance.union.cooldown * stats.union.cooldownMult;
+  return data.balance.union.cooldown * stats.union.cooldownMult / stats.house.rest;
 }
 
 /** 합동기에 함께한 사람들의 쿨타임을 다시 돌린다. */

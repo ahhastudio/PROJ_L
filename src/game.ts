@@ -96,7 +96,7 @@ export interface DebugState {
   cleanup: { classes: ClassId[]; remaining: number };
   demonLordDefeated: boolean;
   /** 습격 중이면 단계·sim 결과·남은 수·가장 가까운 몬스터(용사 기준 거리·방위) */
-  raid: { house: number; phase: RaidPhase; outcome: 'ongoing' | 'success' | 'fail'; left: number; nearest: number | null; nearestBearing: number | null; time: number } | null;
+  raid: { house: number; fence: number | null; phase: RaidPhase; outcome: 'ongoing' | 'success' | 'fail'; left: number; nearest: number | null; nearestBearing: number | null; time: number } | null;
   /** 결과 패널 종류(닫혀 있으면 null): '' 판, raid-win, raid-fail, ending */
   panel: string | null;
   /** 이번 실행의 플레이 시간(실제 초) */
@@ -344,7 +344,7 @@ export class Game {
       mode: this.flow.mode, bearing: this.viewBearing, progress: this.progress, stats: this.stats,
       unlocked: this.unlocked, charge: this.charge, pitch: this.flow.mode === 'raid' ? 0 : this.pitch,
       run: this.run ? { kills: this.run.kills, gold: this.run.gold, lead: this.run.sim.leadDistance(), fastForward: this.run.scale } : null,
-      raid: this.raid?.info ?? null, house: this.raid?.sim.house, placing: this.flow.mode === 'raid' && this.raid?.clock.phase === 'place', joined: this.pick.joined, fresh: [...this.fresh],
+      raid: this.raid?.info ?? null, house: this.raid?.sim.house, fence: this.raid?.sim.fence, placing: this.flow.mode === 'raid' && this.raid?.clock.phase === 'place', joined: this.pick.joined, fresh: [...this.fresh],
     }, this.data));
     this.party.update(dt);
     this.rig.update(dt);
@@ -509,6 +509,7 @@ export class Game {
     this.world.clearWardBreaks();
     this.world.restoreProps();
     this.world.setSanctuary(0, 0);
+    this.world.breakFence(null);
     this.world.setLandmarks(p.landmarksDone);
     this.view.setField(p.runs + 1, p.landmarksDone);
     this.spectacle.reset();
@@ -533,6 +534,7 @@ export class Game {
     const before = this.unlocked;
     this.pick.sync(this.progress, this.stats);
     this.unlocked = unlockedClasses(this.progress, this.data);
+    this.world.setFence(this.stats.house.fence, this.stats.house.spikes > 0);
     if (before.length > 0) for (const c of newlyHired(before, this.unlocked)) this.fresh.add(c);
     const cleaning = this.progress.cleanup.remaining > 0 ? this.progress.cleanup.classes : [];
     this.party.sync(this.unlocked, cleaning);
@@ -893,7 +895,13 @@ export class Game {
       const n = this.stepper.advance(dt, this.raidScale);
       this.stepsTotal += n;
       for (let i = 0; i < n && sim.outcome === 'ongoing'; i++) {
+        const stood = sim.fence !== 0;
         for (const e of sim.step(this.stats, this.stepper.step)) this.onRaidEvent(e);
+        if (stood && sim.fence === 0) {
+          this.world.breakFence(sim.bearing);
+          this.rig.shake(this.data.balance.raid.breachShake);
+          this.hud.toast('울타리가 무너졌다!');
+        }
       }
     }
     this.effects.sync(sim.projectiles);
@@ -1090,7 +1098,7 @@ export class Game {
       cleanup: { classes: [...this.progress.cleanup.classes], remaining: this.progress.cleanup.remaining },
       demonLordDefeated: this.progress.demonLordDefeated,
       raid: this.raid ? {
-        house: this.raid.sim.house, phase: this.raid.clock.phase, outcome: this.raid.sim.outcome, left: this.raid.info?.left ?? 0,
+        house: this.raid.sim.house, fence: this.raid.sim.fence, phase: this.raid.clock.phase, outcome: this.raid.sim.outcome, left: this.raid.info?.left ?? 0,
         nearest: this.raid.info?.distance ?? null, nearestBearing: this.raid.info?.bearing ?? null, time: this.raid.sim.time,
       } : null,
       panel: this.resultPanel.kind,

@@ -115,6 +115,9 @@ const STAT_TEXT: Record<string, StatText> = {
   'priest.power': { label: '빛의 물결 힘' }, 'priest.halfWidth': { label: '빛의 물결 폭', unit: 'm' },
   'priest.demonMult': { label: '빛의 물결 악마속성 피해', unit: 'pct' }, 'priest.range': { label: '빛의 물결 거리', unit: 'm' },
   'union.power': { label: '합동기 힘' }, 'union.cooldownMult': { label: '합동 쿨타임' },
+  'house.hp': { label: '집 버티는 힘', unit: 'pct' }, 'house.fence': { label: '울타리 튼튼함' },
+  'house.spikes': { label: '가시 피해(초당 체력)', unit: 'pct' }, 'house.rest': { label: '휴식 효율', unit: 'pct' },
+  'house.tidy': { label: '집 정리 시간' }, 'house.tower': { label: '동료 발사 간격' },
   'combo.holyBlade': { label: '성역 검기 힘 절약', unit: 'pct' }, 'combo.fireArrow': { label: '불화살 폭발', unit: 'pct' },
   'combo.shatter': { label: '불탄 적 추가 피해', unit: 'pct' },
 };
@@ -239,7 +242,7 @@ export class TreeModel {
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const DRAG_THRESHOLD = 6;
 const BRANCH_CLASS: Record<Branch, string> = {
-  sword: 'b-sword', archer: 'b-archer', mage: 'b-mage', priest: 'b-priest', combo: 'b-combo', common: 'b-common', lazy: 'b-lazy',
+  sword: 'b-sword', archer: 'b-archer', mage: 'b-mage', priest: 'b-priest', combo: 'b-combo', common: 'b-common', lazy: 'b-lazy', house: 'b-house',
 };
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {

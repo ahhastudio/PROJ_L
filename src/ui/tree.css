@@ -56,7 +56,7 @@
 /* 노드. 가지 색은 --b */
 .tree-svg text { text-anchor: middle; font-family: inherit; pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: 7px; stroke-linejoin: round; }
 .b-sword { --b: #ef6b5f; } .b-archer { --b: #6fd27a; } .b-mage { --b: #6e8fff; } .b-priest { --b: #f3e08c; }
-.b-combo { --b: #c984ff; } .b-common { --b: #7fc6d8; } .b-lazy { --b: #ff9fc9; }
+.b-combo { --b: #c984ff; } .b-common { --b: #7fc6d8; } .b-lazy { --b: #ff9fc9; } .b-house { --b: #e0a15a; }
 
 .tree-edge { stroke: var(--b); stroke-opacity: 0.22; stroke-width: 3; stroke-dasharray: 3 7; }
 .tree-edge.on { stroke-opacity: 0.9; stroke-width: 4; stroke-dasharray: none; }
