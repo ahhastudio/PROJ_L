@@ -19,6 +19,9 @@ HEROES = {   # 눈썹 색, 눈 간격, 눈 크기, 입 높이, 수염 자국, �
     'archer': dict(brow=(140, 62, 38, 255), ex=.17, r=.105, mz=1.385, stubble=False, lash=True),
     'mage': dict(brow=(200, 200, 208, 255), ex=.165, r=.085, mz=1.43, stubble=False, lash=False),
     'priest': dict(brow=(38, 32, 40, 255), ex=.19, r=.095, mz=1.375, stubble=False, lash=False),
+    # 몬스터: 눈꺼풀·흰자 색도 다르다
+    'goblin': dict(brow=(48, 74, 24, 255), ex=.2, r=.125, mz=1.36, stubble=False, lash=False, lid=(84, 142, 44, 255), white=(255, 240, 150, 255), blush=(70, 120, 40, 130)),
+    'orc': dict(brow=(52, 44, 34, 255), ex=.155, r=.08, mz=1.37, stubble=True, lash=False, lid=(104, 124, 62, 255), white=(255, 250, 230, 255), blush=(190, 110, 70, 110)),
 }
 EZ = 1.585
 
@@ -69,13 +72,13 @@ def brows(c, h, mood):
 
 def eye(c, h, sg, lid, pupil=.042, look=(0, -.02)):
     x, r = sg * h['ex'], h['r']
-    c.ell(x, EZ, r, r, WHITE)
+    c.ell(x, EZ, r, r, h.get('white', WHITE))
     c.ell(x + look[0], EZ + look[1], pupil, pupil * 1.1, INK)
     c.ell(x + look[0] - pupil * .35, EZ + look[1] + pupil * .4, pupil * .32, pupil * .32, WHITE)
     if lid > 0:      # 눈꺼풀: 위에서 lid(0..1)만큼 덮는다
         zc = EZ + r - 2 * r * lid
         half = math.degrees(math.asin(max(-1, min(1, (zc - EZ) / r))))
-        c.chord(x, EZ, r, r, 180 + half, 360 - half, LID)
+        c.chord(x, EZ, r, r, 180 + half, 360 - half, h.get('lid', LID))
         w = math.sqrt(max(0, r * r - (zc - EZ) ** 2))
         c.line([(x - w, zc), (x + w, zc)], .02)
         if h['lash']:
@@ -99,7 +102,7 @@ def drool(c, x, z):
 
 def blush(c, h):
     for sg in (1, -1):
-        c.ell(sg * (h['ex'] + .1), EZ - .165, .06, .032, BLUSH)
+        c.ell(sg * (h['ex'] + .1), EZ - .165, .06, .032, h.get('blush', BLUSH))
 
 
 def stubble(c, h):

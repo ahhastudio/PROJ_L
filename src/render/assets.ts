@@ -394,7 +394,7 @@ class GlbActor implements Actor {
     this.mixer.addEventListener('finished', (ev) => this.onFinished(ev.action as THREE.AnimationAction));
     this.weapon = model.getObjectByName(HELD_WEAPON) ?? null;
     this.broom = model.getObjectByName(HELD_BROOM) ?? null;
-    this.faceShift = kind.length * 2.3;     // 다 같이 깜빡이지 않게
+    this.faceShift = kind in CHARGE_TURNS ? kind.length * 2.3 : Math.random() * 13;     // 다 같이 깜빡이지 않게
     this.cls = kind in CHARGE_TURNS ? kind as ClassId : null;
     if (this.cls) {
       for (const t of CHARGE_TURNS[this.cls]) {
@@ -412,8 +412,12 @@ class GlbActor implements Actor {
     }
     this.weaponFx = this.weapon ? bindWeaponCharge(this.weapon) : null;
     model.traverse((o) => {
-      const m = (o as THREE.Mesh).material as THREE.MeshToonMaterial | undefined;
-      if (m?.name === 'Face') this.face = m.map;
+      const mesh = o as THREE.Mesh, m = mesh.material as THREE.MeshToonMaterial | undefined;
+      if (m?.name !== 'Face' || !m.map) return;
+      // 표정은 배우마다 따로 바뀐다(그림 자체는 나눠 쓴다)
+      const own = m.clone();
+      own.map = this.face = m.map.clone();
+      mesh.material = own;
     });
     for (const [name, mid] of tpl.strideMid) {
       const bone = model.getObjectByName(name);

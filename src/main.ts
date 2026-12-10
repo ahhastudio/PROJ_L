@@ -23,7 +23,7 @@ import { monsterGold, monsterHp } from './sim/spawn';
 import { CLASS_ORDER } from './sim/types';
 import type { ClassId, Monster, PartyStats, Projectile, SimEvent } from './sim/types';
 import { Party } from './render/actors';
-import { preloadAssets } from './render/assets';
+import { createActor, preloadAssets } from './render/assets';
 import { preloadProps } from './render/prop-assets';
 import { CameraRig } from './render/camera';
 import { Effects } from './render/effects';
@@ -196,6 +196,25 @@ const posesScene = (r: number, side: boolean, attack = -1, profile = false): Sce
     }
     party.update(STEP);
     if (fired && t >= 1 + attack) window.__shotFreeze = true;
+  };
+};
+
+/** 그림체 확인: 집 앞에 선 용사 넷과 몬스터를 가까이 본다. */
+const styleScene: SceneSetup = ({ stage, world, rig }) => {
+  const party = partyAt(stage, { x: 3.2, y: 8.4, bearing: 0 });
+  const mob = [['goblin', -1.6, 9.8], ['goblin', -2.7, 9.4], ['goblin', -0.9, 8.6], ['orc', -3.9, 8.2]].map(([kind, x, y]) => {
+    const a = createActor(kind as string);
+    stage.place(a.object, x as number, y as number, 0, Math.PI);
+    stage.origin.add(a.object);
+    a.play('idle');
+    return a;
+  });
+  world.setYardTargets([{ x: 0, y: 9, h: 1 }]);
+  const eye = new THREE.Vector3(0.2, 2.3, -15), look = new THREE.Vector3(0, 2.4, -6);
+  return (dt) => {
+    rig.setStatic(eye, look);
+    party.update(dt);
+    for (const a of mob) a.update(dt);
   };
 };
 
@@ -450,6 +469,7 @@ const SCENES: Record<string, SceneSetup> = {
   sanctuary: sanctuaryScene,
   ward: followScene(1465, 0, wardEffects()),
   actors: actorsScene,
+  style: styleScene,
   charge: chargeScene,
   poses0: posesScene(0.02, false),
   poses50: posesScene(0.5, false),
