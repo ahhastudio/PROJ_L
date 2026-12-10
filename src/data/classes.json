@@ -1,7 +1,7 @@
 {
   "common": { "chargeTime": 1.5, "sway": 0.35, "flightSpeed": 60, "goldMult": 1 },
-  "sword": { "power": 30, "halfWidth": 3.0 },
+  "sword": { "power": 30, "halfWidth": 2, "keep": 0 },
   "archer": { "power": 60, "halfWidth": 0.5, "pierceKeep": 0.5 },
-  "mage": { "power": 40, "halfWidth": 0.5, "radius": 4, "pierce": 0 },
-  "priest": { "reach": 150, "powerSave": 0.25, "undeadDps": 5, "power": 120, "halfWidth": 3.5, "undeadMult": 1.5, "keep": 0 }
+  "mage": { "power": 100, "halfWidth": 0.5, "radius": 5, "cost": 4 },
+  "priest": { "reach": 150, "powerSave": 0.25, "demonDps": 5, "power": 12, "halfWidth": 3, "demonMult": 4, "range": 800 }
 }

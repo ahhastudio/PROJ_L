@@ -10,7 +10,7 @@ export function companions(stats: PartyStats): ClassId[] {
 /**
  * 동료의 공격 한 번이 버는 골드: 비차지 한 방에 딱 한 마리가 쓰러지는 거리의 몬스터 한 마리 골드.
  * hp·gold가 거리에 따라 e^(g·r)·e^(g·goldExponent·r)로 늘므로 그 거리의 골드 = baseGold × (한 방 ÷ baseHp)^goldExponent.
- * 최고 거리와 무관해 기록을 깨도 줄지 않는다. 관통·폭발·언데드 배율 같은 직업의 성질은 넣지 않는다.
+ * 최고 거리와 무관해 기록을 깨도 줄지 않는다. 관통·폭발·악마속성 배율 같은 직업의 성질은 넣지 않는다.
  */
 export function companionGold(cls: ClassId, stats: PartyStats, data: GameData): number {
   const b = data.balance;

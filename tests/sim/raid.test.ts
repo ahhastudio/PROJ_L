@@ -14,19 +14,19 @@ const aimed = (sim: RaidSim) => FULL(sim.bearing);
 function mkStats(active: ClassId[], over: Partial<PartyStats> = {}): PartyStats {
   return {
     active, main: 'sword', chargeTime: 1.5, sway: 0, flightSpeed: 1000, goldMult: 1, autoFire: false,
-    sword: { power: 30, halfWidth: 2.5 },
+    sword: { power: 30, halfWidth: 2.5, keep: 0 },
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
-    mage: { power: 50, halfWidth: 2, radius: 4, pierce: 2 },
-    priest: { reach: 150, powerSave: 0.25, undeadDps: 1, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 },
+    mage: { power: 50, halfWidth: 2, radius: 4, cost: 6 },
+    priest: { reach: 150, powerSave: 0.25, demonDps: 1, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { power: 1, cooldownMult: 1 },
     ...over,
   };
 }
 const strong = (active: ClassId[] = ['sword']): PartyStats =>
-  mkStats(active, { sword: { power: 1e9, halfWidth: 6 } });
+  mkStats(active, { sword: { power: 1e9, halfWidth: 6, keep: 0 } });
 // 한 방에 부채꼴 전체를 덮는 폭
-const wide = (): PartyStats => mkStats(['sword'], { sword: { power: 1e9, halfWidth: 1000 } });
+const wide = (): PartyStats => mkStats(['sword'], { sword: { power: 1e9, halfWidth: 1000, keep: 0 } });
 
 function runUntilDone(sim: RaidSim, stats: PartyStats, maxSteps = 20000): SimEvent[] {
   const all: SimEvent[] = [];
@@ -95,7 +95,7 @@ describe('RaidSim', () => {
 
   it('fail result gold is the plain sum', () => {
     const sim = new RaidSim(data, 0, 1);
-    const stats = mkStats(['sword'], { sword: { power: 1e9, halfWidth: 0.01 } });
+    const stats = mkStats(['sword'], { sword: { power: 1e9, halfWidth: 0.01, keep: 0 } });
     sim.fire(stats, aimed(sim));
     const events = runUntilDone(sim, stats);
     expect(sim.outcome).toBe('fail');
@@ -127,7 +127,7 @@ describe('RaidSim', () => {
     });
 
   it('removes projectiles that fly past startMax + 50', () => {
-    const stats = mkStats(['sword'], { sword: { power: 1e9, halfWidth: 0.01 } });
+    const stats = mkStats(['sword'], { sword: { power: 1e9, halfWidth: 0.01, keep: 0 } });
     const sim = new RaidSim(data, 0, 1);
     sim.fire(stats, aimed(sim));
     const events: SimEvent[] = [];

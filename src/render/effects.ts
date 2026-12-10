@@ -13,7 +13,7 @@ import type { CameraRig } from './camera';
 import { Debris } from './debris';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
-import { MAKERS, UNION_SPIRAL_RADIUS, basic, setUnionArms, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, UNION_SPIRAL_RADIUS, basic, beamRadius, setArrowWidth, setUnionArms, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture, toonMaterial } from './toon';
 import type { BrokenProp } from './props';
@@ -407,6 +407,7 @@ export class Effects {
         this.visuals.set(p.id, v);
         if (isWave(p.cls)) { const hw = this.waveHalfWidth(p.cls); v.group.scale.set(hw, 1, 1 + hw * 0.15).multiplyScalar(size); }
         else v.group.scale.setScalar(size);
+        if (p.cls === 'archer') setArrowWidth(v, this.archerHalfWidth);
         if (p.union) setUnionArms(v, p.union.members);
         this.ensureStreak(v);
         this.launchOffsets.delete(p.id);
@@ -551,6 +552,8 @@ export class Effects {
       for (let i = 1; i < v.anim.length; i++) v.anim[i].scale.setScalar(0.92 + Math.sin(t * 8 + i * Math.PI) * 0.1);
     } else if (v.cls === 'archer') {
       v.anim[0].scale.setScalar(1.5 + Math.sin(t * 40) * 0.3);
+      const beam = v.anim[1], pulse = 1 + Math.sin(t * 34) * 0.05;
+      if (beam.visible) { const r = beamRadius(this.archerHalfWidth) * pulse; beam.scale.x = r; beam.scale.y = r; }
     } else if (v.cls === 'union') {
       v.anim[0].rotation.z = t * 7;
       v.anim[1].scale.setScalar(2.6 * (1 + Math.sin(t * 22) * 0.12));

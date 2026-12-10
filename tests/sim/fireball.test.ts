@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
-import { burnUndead, createProjectile, explodeAt, stepProjectile } from '../../src/sim/projectiles';
+import { burnDemonic, createProjectile, explodeAt, stepProjectile } from '../../src/sim/projectiles';
 import type { ClassId, Monster, PartyStats, SimEvent } from '../../src/sim/types';
 
 const b = GAME_DATA.balance;
@@ -8,10 +8,10 @@ const b = GAME_DATA.balance;
 function mkStats(over: Partial<PartyStats> = {}): PartyStats {
   return {
     active: ['mage'], main: 'sword', chargeTime: 1.5, sway: 0, flightSpeed: 1000, goldMult: 1, autoFire: false,
-    sword: { power: 30, halfWidth: 2.5 },
+    sword: { power: 30, halfWidth: 2.5, keep: 0 },
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
-    mage: { power: 40, halfWidth: 2, radius: 4, pierce: 0 },
-    priest: { reach: 150, powerSave: 0.25, undeadDps: 1, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 },
+    mage: { power: 40, halfWidth: 2, radius: 4, cost: 6 },
+    priest: { reach: 150, powerSave: 0.25, demonDps: 1, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { power: 1, cooldownMult: 1 },
     ...over,
@@ -21,7 +21,7 @@ let nextId = 1;
 function mk(d: number, hp: number, over: Partial<Monster> = {}): Monster {
   return {
     id: nextId++, key: `t${nextId}`, type: 't', d, x: 0, wx: 0, wy: 0, hp, maxHp: hp, gold: 3, radius: 0.5, height: 2,
-    undead: false, blocksRoad: false, alive: true, burned: false, ...over,
+    demonic: false, blocksRoad: false, alive: true, burned: false, ...over,
   };
 }
 function flyFireball(ms: Monster[], stats: PartyStats, maxSteps = 20) {
@@ -45,25 +45,6 @@ describe('fireball', () => {
     expect(explosions(out)[0]).toMatchObject({ d: 50, radius: 4 });
     expect(out.filter((e) => e.type === 'kill')).toHaveLength(3);
     expect(out.find((e) => e.type === 'kill')).toMatchObject({ by: 'mage', gold: 3 });
-  });
-  it('pierce 2 explodes three times, each past the previous blast', () => {
-    const ms = [mk(50, 1000), mk(60, 1000), mk(70, 1000), mk(80, 1000)];
-    const { p, out } = flyFireball(ms, mkStats({ mage: { power: 40, halfWidth: 2, radius: 4, pierce: 2 } }));
-    const ex = explosions(out) as { d: number }[];
-    expect(ex).toHaveLength(3);
-    expect(ex[1].d).toBeGreaterThan(ex[0].d + 4);
-    expect(ex[2].d).toBeGreaterThan(ex[1].d + 4);
-    expect(p.alive).toBe(false);
-    expect(ms[3].hp).toBe(1000);
-  });
-  it('passes through a survivor when pierce remains, and the power is not spent', () => {
-    const ms = [mk(50, 100), mk(60, 30)];
-    const stats = mkStats({ mage: { power: 40, halfWidth: 2, radius: 4, pierce: 1 } });
-    const { out } = flyFireball(ms, stats);
-    expect(ms[0].hp).toBe(60);
-    expect(ms[0].burned).toBe(true);
-    expect(ms[1].alive).toBe(false);
-    expect(explosions(out)).toHaveLength(2);
   });
   it('deals power x (1 + powerSave) when exploding inside the sanctuary', () => {
     const m = mk(100, 100);

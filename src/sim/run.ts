@@ -1,4 +1,4 @@
-import { burnUndead, createProjectile, stepProjectile } from './projectiles';
+import { burnDemonic, createProjectile, stepProjectile } from './projectiles';
 import { findUnion } from './unions';
 import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, RunResult, ShotClass, SimEvent, UnionSpec } from './types';
 
@@ -21,7 +21,7 @@ export class RunSim {
   private maxD = 0;
   private kills = 0;
   private gold = 0;
-  /** 성역 사거리 안의 언데드(배열 순서 유지). 사거리는 판 도중 바뀌지 않는다. */
+  /** 성역 사거리 안의 악마속성(배열 순서 유지). 사거리는 판 도중 바뀌지 않는다. */
   private readonly sanctified: Monster[];
   /** 기술이 한 간격에 닿을 수 있는 d 범위 밖 여유: 가장 큰 폭발 반지름 + 가장 큰 몬스터 반지름. */
   private readonly margin: number;
@@ -39,7 +39,7 @@ export class RunSim {
     this.union = findUnion(unionMembers, data);
     this.flying = [this.union ? 'union' : stats.main];
     this.sanctified = stats.active.includes('priest')
-      ? monsters.filter((m) => m.undead && m.d <= stats.priest.reach) : [];
+      ? monsters.filter((m) => m.demonic && !m.blocksRoad && m.d <= stats.priest.reach) : [];
     let maxRadius = 0;
     for (const m of monsters) maxRadius = Math.max(maxRadius, m.radius);
     this.margin = Math.max(stats.mage.radius, data.balance.fireArrowRadius, this.union ? this.union.blastRadius : 0) + maxRadius;
@@ -83,7 +83,7 @@ export class RunSim {
       out.push({ type: 'launch', cls, projId: p.id });
     }
 
-    burnUndead(this.sanctified, this.stats, dt, out);
+    burnDemonic(this.sanctified, this.stats, dt, out);
     const near = this.window(dt);
     for (const p of this.projectiles) {
       stepProjectile(p, near, this.stats, b, dt, 0, out);

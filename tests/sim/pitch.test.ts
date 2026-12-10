@@ -12,10 +12,10 @@ const h0 = b.shot.launchHeight;
 function mkStats(over: Partial<PartyStats> = {}): PartyStats {
   return {
     active: ['sword'], main: 'sword', chargeTime: 1.5, sway: 0, flightSpeed: 1000, goldMult: 1, autoFire: false,
-    sword: { power: 30, halfWidth: 2.5 },
+    sword: { power: 30, halfWidth: 2.5, keep: 0 },
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
-    mage: { power: 50, halfWidth: 2, radius: 4, pierce: 0 },
-    priest: { reach: 150, powerSave: 0.25, undeadDps: 1, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 },
+    mage: { power: 50, halfWidth: 2, radius: 4, cost: 6 },
+    priest: { reach: 150, powerSave: 0.25, demonDps: 1, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { power: 1, cooldownMult: 1 },
     ...over,
@@ -25,7 +25,7 @@ let nextId = 1;
 function mk(d: number, hp: number, height: number, over: Partial<Monster> = {}): Monster {
   return {
     id: nextId++, key: `p${nextId}`, type: 't', d, x: 0, wx: 0, wy: 0, hp, maxHp: hp, gold: 3, radius: 0.5, height,
-    undead: false, blocksRoad: false, alive: true, burned: false, ...over,
+    demonic: false, blocksRoad: false, alive: true, burned: false, ...over,
   };
 }
 const launch = (pitch: number): Launch => ({ ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch });

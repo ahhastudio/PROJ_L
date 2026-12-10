@@ -111,7 +111,7 @@ describe('buildHudView', () => {
 function raider(id: number, wx: number, wy: number, alive = true): Monster {
   return {
     id, key: `raid:${id}`, type: 'goblin', d: Math.hypot(wx, wy), x: 0, wx, wy, hp: 1, maxHp: 1, gold: 1,
-    radius: 0.5, height: 1, undead: false, blocksRoad: false, alive, burned: false,
+    radius: 0.5, height: 1, demonic: false, blocksRoad: false, alive, burned: false,
   };
 }
 

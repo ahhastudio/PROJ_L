@@ -79,7 +79,7 @@ function makeMonster(key: string, type: string, wx: number, wy: number, hp: numb
   const def = data.monsters[type];
   return {
     id: 0, key, type, d: 0, x: 0, wx, wy, hp, maxHp: hp, gold,
-    radius: def.radius, height: def.height, undead: def.undead, blocksRoad: def.blocksRoad, alive: true, burned: false,
+    radius: def.radius, height: def.height, demonic: def.demonic, blocksRoad: def.blocksRoad, alive: true, burned: false,
   };
 }
 

@@ -4,18 +4,18 @@ import type { ClassId, GameData, PartyStats, Progress } from './types';
 /** 노드 효과가 바꿀 수 있는 능력치 경로. */
 export const STAT_KEYS = [
   'chargeTime', 'sway', 'flightSpeed', 'goldMult', 'autoFire',
-  'sword.power', 'sword.halfWidth',
+  'sword.power', 'sword.halfWidth', 'sword.keep',
   'archer.power', 'archer.halfWidth', 'archer.pierceKeep',
-  'mage.power', 'mage.halfWidth', 'mage.radius', 'mage.pierce',
-  'priest.reach', 'priest.powerSave', 'priest.undeadDps',
-  'priest.power', 'priest.halfWidth', 'priest.undeadMult', 'priest.keep',
+  'mage.power', 'mage.halfWidth', 'mage.radius', 'mage.cost',
+  'priest.reach', 'priest.powerSave', 'priest.demonDps',
+  'priest.power', 'priest.halfWidth', 'priest.demonMult', 'priest.range',
   'combo.holyBlade', 'combo.fireArrow', 'combo.shatter',
   'unlock.archer', 'unlock.mage', 'unlock.priest',
   'union.power', 'union.cooldownMult',
 ] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
 
-/** archer.pierceKeep·priest.powerSave·priest.keep 상한. */
+/** archer.pierceKeep·priest.powerSave·sword.keep 상한. */
 export const SAVE_CAP = 0.95;
 
 const OP_ORDER = ['add', 'mul', 'set'] as const;
@@ -25,11 +25,11 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
   const v: Record<StatKey, number> = {
     chargeTime: c.common.chargeTime, sway: c.common.sway, flightSpeed: c.common.flightSpeed,
     goldMult: c.common.goldMult, autoFire: 0,
-    'sword.power': c.sword.power, 'sword.halfWidth': c.sword.halfWidth,
+    'sword.power': c.sword.power, 'sword.halfWidth': c.sword.halfWidth, 'sword.keep': c.sword.keep,
     'archer.power': c.archer.power, 'archer.halfWidth': c.archer.halfWidth, 'archer.pierceKeep': c.archer.pierceKeep,
-    'mage.power': c.mage.power, 'mage.halfWidth': c.mage.halfWidth, 'mage.radius': c.mage.radius, 'mage.pierce': c.mage.pierce,
-    'priest.reach': c.priest.reach, 'priest.powerSave': c.priest.powerSave, 'priest.undeadDps': c.priest.undeadDps,
-    'priest.power': c.priest.power, 'priest.halfWidth': c.priest.halfWidth, 'priest.undeadMult': c.priest.undeadMult, 'priest.keep': c.priest.keep,
+    'mage.power': c.mage.power, 'mage.halfWidth': c.mage.halfWidth, 'mage.radius': c.mage.radius, 'mage.cost': c.mage.cost,
+    'priest.reach': c.priest.reach, 'priest.powerSave': c.priest.powerSave, 'priest.demonDps': c.priest.demonDps,
+    'priest.power': c.priest.power, 'priest.halfWidth': c.priest.halfWidth, 'priest.demonMult': c.priest.demonMult, 'priest.range': c.priest.range,
     'combo.holyBlade': 0, 'combo.fireArrow': 0, 'combo.shatter': 0,
     'unlock.archer': 0, 'unlock.mage': 0, 'unlock.priest': 0,
     'union.power': 1, 'union.cooldownMult': 1,
@@ -64,12 +64,12 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     active, main,
     chargeTime: v.chargeTime, sway: v.sway, flightSpeed: v.flightSpeed, goldMult: v.goldMult,
     autoFire: v.autoFire > 0,
-    sword: { power: v['sword.power'], halfWidth: v['sword.halfWidth'] },
+    sword: { power: v['sword.power'], halfWidth: v['sword.halfWidth'], keep: Math.min(SAVE_CAP, v['sword.keep']) },
     archer: { power: v['archer.power'], halfWidth: v['archer.halfWidth'], pierceKeep: Math.min(SAVE_CAP, v['archer.pierceKeep']) },
-    mage: { power: v['mage.power'], halfWidth: v['mage.halfWidth'], radius: v['mage.radius'], pierce: v['mage.pierce'] },
+    mage: { power: v['mage.power'], halfWidth: v['mage.halfWidth'], radius: v['mage.radius'], cost: v['mage.cost'] },
     priest: {
-      reach: v['priest.reach'], powerSave: Math.min(SAVE_CAP, v['priest.powerSave']), undeadDps: v['priest.undeadDps'],
-      power: v['priest.power'], halfWidth: v['priest.halfWidth'], undeadMult: v['priest.undeadMult'], keep: Math.min(SAVE_CAP, v['priest.keep']),
+      reach: v['priest.reach'], powerSave: Math.min(SAVE_CAP, v['priest.powerSave']), demonDps: v['priest.demonDps'],
+      power: v['priest.power'], halfWidth: v['priest.halfWidth'], demonMult: v['priest.demonMult'], range: v['priest.range'],
     },
     combo: { holyBlade: v['combo.holyBlade'], fireArrow: v['combo.fireArrow'], shatter: v['combo.shatter'] },
     union: { power: v['union.power'], cooldownMult: v['union.cooldownMult'] },

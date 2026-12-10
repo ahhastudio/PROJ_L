@@ -8,10 +8,10 @@ const b = GAME_DATA.balance;
 function mkStats(over: Partial<PartyStats> = {}): PartyStats {
   return {
     active: ['sword'], main: 'sword', chargeTime: 1.5, sway: 0, flightSpeed: 1000, goldMult: 1, autoFire: false,
-    sword: { power: 30, halfWidth: 2.5 },
+    sword: { power: 30, halfWidth: 2.5, keep: 0 },
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
-    mage: { power: 50, halfWidth: 2, radius: 4, pierce: 2 },
-    priest: { reach: 150, powerSave: 0.25, undeadDps: 1, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 },
+    mage: { power: 50, halfWidth: 2, radius: 4, cost: 6 },
+    priest: { reach: 150, powerSave: 0.25, demonDps: 1, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { power: 1, cooldownMult: 1 },
     ...over,
@@ -21,7 +21,7 @@ let nextId = 1;
 function mk(d: number, hp: number, over: Partial<Monster> = {}): Monster {
   return {
     id: nextId++, key: `t${nextId}`, type: 't', d, x: 0, wx: 0, wy: 0, hp, maxHp: hp, gold: 3, radius: 0.5, height: 2,
-    undead: false, blocksRoad: false, alive: true, burned: false, ...over,
+    demonic: false, blocksRoad: false, alive: true, burned: false, ...over,
   };
 }
 function fire(cls: 'sword' | 'archer', ms: Monster[], stats: PartyStats, ratio = 1, slack = 0, startD = 0) {
@@ -68,22 +68,22 @@ describe('sword wave and arrow', () => {
     expect(p.power).toBe(20);
   });
   it('sanctuary reduces cost inside reach only', () => {
-    const s = withPriest(mkStats({ sword: { power: 100, halfWidth: 2.5 } }));
+    const s = withPriest(mkStats({ sword: { power: 100, halfWidth: 2.5, keep: 0 } }));
     expect(fire('sword', [mk(100, 20)], s).p.power).toBe(100 - 15);
     expect(fire('sword', [mk(200, 20)], s).p.power).toBe(100 - 20);
   });
   it('holyBlade adds to sword saving, capped by SAVE_CAP', () => {
-    const s = withPriest(mkStats({ sword: { power: 100, halfWidth: 2.5 }, combo: { holyBlade: 0.25, fireArrow: 0, shatter: 0 } }));
+    const s = withPriest(mkStats({ sword: { power: 100, halfWidth: 2.5, keep: 0 }, combo: { holyBlade: 0.25, fireArrow: 0, shatter: 0 } }));
     expect(fire('sword', [mk(100, 20)], s).p.power).toBeCloseTo(90);
-    const capped = withPriest(mkStats({ sword: { power: 100, halfWidth: 2.5 }, combo: { holyBlade: 0.9, fireArrow: 0, shatter: 0 } }));
+    const capped = withPriest(mkStats({ sword: { power: 100, halfWidth: 2.5, keep: 0 }, combo: { holyBlade: 0.9, fireArrow: 0, shatter: 0 } }));
     expect(fire('sword', [mk(100, 20)], capped).p.power).toBeCloseTo(99);
   });
   it('no sanctuary when priest is not active', () => {
-    const s = mkStats({ sword: { power: 100, halfWidth: 2.5 } });
+    const s = mkStats({ sword: { power: 100, halfWidth: 2.5, keep: 0 } });
     expect(fire('sword', [mk(100, 20)], s).p.power).toBe(80);
   });
   it('shatter multiplies damage on burned monsters', () => {
-    const s = mkStats({ sword: { power: 100, halfWidth: 2.5 }, combo: { holyBlade: 0, fireArrow: 0, shatter: 1 } });
+    const s = mkStats({ sword: { power: 100, halfWidth: 2.5, keep: 0 }, combo: { holyBlade: 0, fireArrow: 0, shatter: 1 } });
     const m = mk(20, 40, { burned: true });
     const { p } = fire('sword', [m], s);
     expect(m.alive).toBe(false);
@@ -113,7 +113,7 @@ describe('sword wave and arrow', () => {
   it('processes unsorted monsters in ascending d', () => {
     const far = mk(40, 10);
     const near = mk(20, 10);
-    const s = mkStats({ sword: { power: 10, halfWidth: 2.5 } });
+    const s = mkStats({ sword: { power: 10, halfWidth: 2.5, keep: 0 } });
     const { out } = fire('sword', [far, near], s);
     expect(near.alive).toBe(false);
     expect(far.alive).toBe(true);

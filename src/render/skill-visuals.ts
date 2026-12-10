@@ -122,7 +122,40 @@ function makeArrow(): ProjVisual {
   glow.scale.setScalar(1.6);
   glow.position.z = -0.3;
   group.add(trail, trailCore, shaft, head, glow);
-  return { cls: 'archer', group, height: 1.2, anim: [glow], lastD: 0, lastX: 0 };
+  // 굵은 빛줄기(굵기 업그레이드): 반지름 1로 만들어 setArrowWidth가 키운다
+  const beam = new THREE.Group();
+  const layer = (radius: number, color: number, additive: boolean, opacity: number) => {
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.3, radius, BEAM_LENGTH, 18, 1, true), basic(color, additive, opacity));
+    tube.rotation.x = Math.PI / 2;      // 굵은 끝이 앞(-z), 가는 끝이 뒤로
+    tube.position.z = BEAM_LENGTH / 2;
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(radius, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), basic(color, additive, opacity));
+    tip.rotation.x = -Math.PI / 2;
+    beam.add(tube, tip);
+  };
+  layer(1, 0x9cff3a, false, 0.35);
+  layer(0.72, 0xd8ff6a, false, 0.6);
+  layer(0.42, 0xffffff, false, 0.95);
+  beam.visible = false;
+  group.add(beam);
+  return { cls: 'archer', group, height: 1.2, anim: [glow, beam], lastD: 0, lastX: 0 };
+}
+
+/** 빛줄기 길이(m)와, 화살이 빛줄기로 보이기 시작하는 반폭(m). */
+const BEAM_LENGTH = 8;
+const BEAM_FROM = 0.6;
+
+/** 빛줄기의 보이는 반지름(m): 실제 반폭보다 조금 가늘게(추적 카메라가 빛줄기 속에 들어가지 않게). */
+export function beamRadius(halfWidth: number): number {
+  return 0.35 + halfWidth * 0.45;
+}
+
+/** 화살의 굵기(반폭 m): 굵어지면 빛줄기가 감싼다. */
+export function setArrowWidth(v: ProjVisual, halfWidth: number): void {
+  const beam = v.anim[1];
+  beam.visible = halfWidth >= BEAM_FROM;
+  const r = beamRadius(halfWidth);
+  beam.scale.set(r, r, 1);
+  v.height = beam.visible ? Math.max(1.2, r) : 1.2;      // 굵은 빛줄기가 땅에 묻히지 않게
 }
 
 function makeFireball(): ProjVisual {
