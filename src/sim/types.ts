@@ -35,7 +35,7 @@ export interface Balance {
   fastForward: { normalWindow: number; targetSeconds: number; minScale: number; slowAfterSeconds: number; slowBoost: number };
   /**
    * warnSeconds: '습격!' 경고(실제 초, 그동안 몬스터는 서 있다), lingerSeconds: 결과가 난 뒤 결과 패널까지(실제 초).
-   * 화면만: lookDownDeg 습격 카메라가 마당 구도에서 더 내려다보는 각(도), breachFlash·breachShake 들이닥칠 때 번쩍임·흔들림
+   * 화면만: camera 주인공 뒤 back·위 up(m)에서 앞 look(m) 땅을 내려다본다, breachFlash·breachShake 들이닥칠 때 번쩍임·흔들림
    */
   /**
    * 습격(대물량): counts 마릿수, budget 이 몇 마리 몫의 체력·골드를 나눠 갖나, streams 갈래 수, streamHalf 갈래의 반폭(라디안), leakShare 마당에
@@ -43,11 +43,11 @@ export interface Balance {
    */
   raid: { startMin: number; startMax: number; walkSpeed: number; spread: number;
           rewardMult: number; counts: number[]; budget: number[]; hpFactors: number[];
-          streams: number[]; streamHalf: number; leakShare: number; knock: number;
+          streams: number[]; streamHalf: number; leakShare: number; knock: number; unionSpeed: number;
           endlessEvery: number; endlessHp: number; endlessCount: number; countCap: number;
           placeSeconds: number; companionInterval: number; companionPower: number; companionRange: Record<ClassId, number>;
           slowRadius: number; slowFactor: number;
-          warnSeconds: number; lingerSeconds: number; lookDownDeg: number; breachFlash: number; breachShake: number };
+          warnSeconds: number; lingerSeconds: number; camera: { back: number; up: number; look: number }; breachFlash: number; breachShake: number };
   /**
    * 화면만: 마왕성이 무너지는 시간, 엔딩 패널이 뜨기까지(실제 초), 무너지는 동안의 흔들림(1초당),
    * 고정 시점 — 초점은 마왕성 앞 focusBack(m), 눈은 그 초점 기준 화면 좌표 eye [x, y, z](m), 시선은 마왕성 자리 높이 lookHeight(m)

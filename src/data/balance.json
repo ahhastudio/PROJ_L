@@ -49,14 +49,14 @@
   },
   "raid": {
     "startMin": 120, "startMax": 220, "walkSpeed": 5, "spread": 0.35,
-    "rewardMult": 5, "counts": [240, 700, 1500, 3000], "budget": [12, 24, 36, 48], "hpFactors": [1.2, 2.0, 7.5, 30.0],
-    "streams": [1, 2, 2, 3], "streamHalf": 0.1, "leakShare": 0.1, "knock": 14,
-    "endlessEvery": 5, "endlessHp": 1.5, "endlessCount": 1.1, "countCap": 4000,
+    "rewardMult": 5, "counts": [300, 1000, 2500, 5000], "budget": [12, 24, 36, 48], "hpFactors": [1.2, 2.0, 7.5, 30.0],
+    "streams": [1, 2, 2, 3], "streamHalf": 0.1, "leakShare": 0.1, "knock": 14, "unionSpeed": 55,
+    "endlessEvery": 5, "endlessHp": 1.5, "endlessCount": 1.1, "countCap": 6000,
     "placeSeconds": 20, "companionInterval": 1.2, "companionPower": 0.35,
     "companionRange": { "sword": 60, "archer": 170, "mage": 110, "priest": 90 },
     "slowRadius": 22, "slowFactor": 0.55,
     "warnSeconds": 2, "lingerSeconds": 1.2,
-    "lookDownDeg": 9, "breachFlash": 0.6, "breachShake": 0.5
+    "camera": { "back": 24, "up": 22, "look": 32 }, "breachFlash": 0.6, "breachShake": 0.5
   },
   "union": { "beasts": { "sword": "sword_final", "archer": "archer_final", "mage": "mage_final", "priest": "priest_noon" }, "cooldown": 60, "powerMult": [1.3, 1.6, 2], "halfWidth": [3, 3.5, 4], "cost": 0.5, "blastRadius": [15, 20, 25], "blastPower": 0.5, "poseSeconds": 2.5, "poseShortSeconds": 0.9 },
   "ending": { "collapseSeconds": 4, "panelDelay": 2.5, "shake": 0.35, "focusBack": 420, "eye": [110, 28, 0], "lookHeight": 40 }

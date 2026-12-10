@@ -4,14 +4,14 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Rock } from '../sim/horde';
 import type { Monster } from '../sim/types';
-import { actorColor } from './assets';
+import './assets';                 // primitive-rigs와 서로 물려 있어 먼저 불러야 한다
 import { propModels } from './models';
 import { BUILDERS } from './primitive-rigs';
 import type { Stage } from './scene';
 import { toonMaterial } from './toon';
 
 /** 초점에서 이보다 가까우면 자세한 몸(m). */
-const NEAR = 75;
+const NEAR = 90;
 const MAX_CORPSES = 900;
 const CORPSE_SECONDS = 1.2;
 const GRAVITY = 16;
@@ -48,8 +48,17 @@ function painted(src: THREE.BufferGeometry, color: THREE.Color, at: THREE.Matrix
 }
 
 /** 먼 몸: 몸통과 머리 두 덩어리. */
-function farBody(kind: string, height: number, radius: number): THREE.BufferGeometry {
-  const color = new THREE.Color(actorColor(kind));
+function farBody(near: THREE.BufferGeometry, height: number, radius: number): THREE.BufferGeometry {
+  // 가까운 몸의 평균 색: 멀어질 때 색이 튀지 않게
+  const c = near.getAttribute('color'), p = near.getAttribute('position');
+  const color = new THREE.Color(0, 0, 0), tri = new THREE.Triangle();
+  let total = 0;
+  for (let i = 0; i < c.count; i += 3) {
+    const area = tri.setFromAttributeAndIndices(p, i, i + 1, i + 2).getArea();
+    total += area;
+    color.r += c.getX(i) * area; color.g += c.getY(i) * area; color.b += c.getZ(i) * area;
+  }
+  color.multiplyScalar(1 / Math.max(total, 1e-6));
   const ball = new THREE.IcosahedronGeometry(1, 0);
   const m = new THREE.Matrix4();
   return mergeGeometries([
@@ -84,9 +93,10 @@ export class HordeView {
     const counts = new Map<string, Monster[]>();
     for (const m of monsters) { const l = counts.get(m.type); if (l) l.push(m); else counts.set(m.type, [m]); }
     for (const [type, l] of counts) {
+      const body = bakeBody(type);
       this.kinds.set(type, {
-        near: this.layer(bakeBody(type), l.length + MAX_CORPSES),
-        far: this.layer(farBody(type, l[0].height, l[0].radius), l.length),
+        near: this.layer(body, l.length + MAX_CORPSES),
+        far: this.layer(farBody(body, l[0].height, l[0].radius), l.length),
       });
     }
     const model = propModels().rock;
@@ -95,7 +105,7 @@ export class HordeView {
     const rock = new THREE.InstancedMesh(model.geometry, toonMaterial(0xffffff, { vertexColors: true }), rocks.length);
     rocks.forEach((k, i) => {
       const s = (k.r * 1.25) / r;
-      rock.setMatrixAt(i, this.m4.compose(this.pos.set(k.x, -0.2, -k.y), this.q.setFromEuler(this.e.set(0, i * 1.9, 0)), this.scl.set(s, s * 1.5, s)));
+      rock.setMatrixAt(i, this.m4.compose(this.pos.set(k.x, -0.2, -k.y), this.q.setFromEuler(this.e.set(0, i * 1.9, 0)), this.scl.set(s, s * 0.95, s)));
     });
     rock.frustumCulled = false;
     this.rocks = rock;

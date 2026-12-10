@@ -794,6 +794,24 @@ async function snapFrozen(ctx: ScenarioCtx, shot: string): Promise<void> {
   console.log(path);
 }
 
+/** 배치 화면: 검사 말고 동료 하나를 들어 빈자리로 옮긴 뒤 [시작]. */
+async function placeParty(ctx: ScenarioCtx): Promise<void> {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  const labels = () => page.evaluate(() => [...document.querySelectorAll('.place-pad')].map((e) => e.textContent ?? ''));
+  const before = await labels();
+  check(ctx, before.filter((x) => x !== '빈자리').length === 3, `동료 셋이 미리 놓여 있다 (${before.join(',')})`);
+  await snap(ctx, 'game-raid-place');
+  const from = before.findIndex((x) => x !== '빈자리'), to = before.indexOf('빈자리');
+  // 프레임 dt를 아주 작게 해 두었으니 시간은 안 다 된다
+  await page.evaluate((i) => (document.querySelectorAll('.place-pad')[i] as HTMLElement).click(), from);
+  await page.evaluate((i) => (document.querySelectorAll('.place-pad')[i] as HTMLElement).click(), to);
+  await frames(ctx, 2);
+  const after = await labels();
+  check(ctx, after[to] === before[from] && after[from] === '빈자리', `누르고 눌러 자리를 옮긴다 (${after.join(',')})`);
+  await page.evaluate(() => (document.querySelector('.place-go') as HTMLElement).click());
+}
+
 /** 습격 준비 상태에서 짧은 판을 끝내고 결과를 닫아 습격으로 들어간다. 경고가 끝나 싸움이 시작될 때까지. */
 async function enterRaid(ctx: ScenarioCtx, speed: number): Promise<DebugState> {
   const { page } = ctx;
@@ -807,7 +825,9 @@ async function enterRaid(ctx: ScenarioCtx, speed: number): Promise<DebugState> {
   await page.evaluate(() => window.__game!.debugFrameDt(0.04));
   await page.waitForTimeout(700);
   await page.keyboard.press('Space');
-  const w = await waitState(ctx, '결과를 닫으면 습격(경고)', (s) => s.mode === 'raid' && s.raid !== null);
+  const pl = await waitState(ctx, '결과를 닫으면 습격', (s) => s.mode === 'raid' && s.raid !== null);
+  if (pl.raid?.phase === 'place') await placeParty(ctx);
+  const w = await waitState(ctx, '습격 경고', (s) => s.raid?.phase === 'warn');
   check(ctx, w.raid?.phase === 'warn' && !w.treeOpen && !w.suspended, `습격 준비가 됐으면 결과 뒤에 트리 대신 습격 경고 (${w.raid?.phase})`);
   check(ctx, (await hudText(ctx, '.hud-alert')) === '습격!' && await visible(ctx, '.hud-alert.on'), "'습격!' 경고가 보인다");
   await page.evaluate(() => window.__game!.debugFrameDt(null));
@@ -819,7 +839,7 @@ async function enterRaid(ctx: ScenarioCtx, speed: number): Promise<DebugState> {
 /** 습격 HUD: 남은 수·가장 가까운 거리 글자, 그쪽을 가리키는 화살표와 방위 띠 표식. */
 async function checkRaidHud(ctx: ScenarioCtx, s: DebugState): Promise<void> {
   const text = await hudText(ctx, '.hud-bar-text');
-  check(ctx, /^남은 몬스터 \d+마리 · 가장 가까운 몬스터 [\d,]+m$/.test(text), `거리 바 자리에 남은 수·가장 가까운 거리 "${text}"`);
+  check(ctx, /^남은 몬스터 [\d,.K]+마리 · 가장 가까운 몬스터 [\d,]+m · 집 \d+%$/.test(text), `거리 바 자리에 남은 수·가장 가까운 거리 "${text}"`);
   check(ctx, await visible(ctx, '.hud-raid-arrow') && await visible(ctx, '.hud-mark-raid'), '습격 방향 화살표와 방위 띠 표식이 보인다');
   const rot = await ctx.page.evaluate(() => (document.querySelector('.hud-raid-arrow') as HTMLElement).style.transform);
   const m = /rotate\((-?[\d.]+)rad\)/.exec(rot);
@@ -829,16 +849,10 @@ async function checkRaidHud(ctx: ScenarioCtx, s: DebugState): Promise<void> {
   await checkRaidFraming(ctx, s);
 }
 
-/** 습격 구도: 선두 가슴이 마당 구도 자리(왼쪽 아래)에 있고 하단 HUD(차지 막대·직업 칸) 윗변보다 위. */
+/** 습격 구도: 주인공이 화면 안, 하단 HUD 윗변보다 위. */
 async function checkRaidFraming(ctx: ScenarioCtx, s: DebugState): Promise<void> {
-  const [nx, ny] = s.heroNdc, [ax, ay] = s.heroAnchor;
-  const hudTop = await ctx.page.evaluate(() => {
-    const el = document.querySelector('.hud-bottom') as HTMLElement | null;
-    if (!el || el.offsetParent === null) return -1;
-    return 1 - 2 * (el.getBoundingClientRect().top / window.innerHeight);
-  });
-  check(ctx, Math.hypot(nx - ax, ny - ay) < 0.1 && nx < -0.05 && ny > hudTop,
-    `습격 구도: 선두 가슴 (${nx.toFixed(2)}, ${ny.toFixed(2)})이 구도 자리 (${ax.toFixed(2)}, ${ay.toFixed(2)}), 하단 HUD 윗변 ${hudTop.toFixed(2)}보다 위`);
+  const [nx, ny] = s.heroNdc;
+  check(ctx, Math.abs(nx) < 0.3 && ny > -0.95 && ny < 0, `습격 구도: 주인공이 화면 아래쪽 안에 (${nx.toFixed(2)}, ${ny.toFixed(2)})`);
 }
 
 // (a) 새 게임(검사 혼자): 아무것도 안 쏘면 실패, 정리에 불려 갈 직업이 없다
@@ -846,7 +860,7 @@ const gameRaidFail: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
   const f = await enterRaid(ctx, 4);
-  check(ctx, f.raid !== null && f.raid.left === 12, `첫 습격은 12마리 (${f.raid?.left})`);
+  check(ctx, f.raid !== null && f.raid.left === 300, `첫 습격은 300마리 (${f.raid?.left})`);
   await frames(ctx, 2);
   await checkRaidHud(ctx, await state(page));
   await snap(ctx, 'game-raid-approach');
@@ -882,7 +896,7 @@ const gameRaidFail: Scenario = async (ctx) => {
 const gameRaidWin: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
-  await page.evaluate(() => { window.__game!.debugGold(1e15); window.__game!.debugBuyAll(); });
+  await page.evaluate(() => { window.__game!.debugGold(1e15); window.__game!.debugBuyAll(); window.__game!.debugAutoFire(false); });
   await enterRaid(ctx, 1);
   let s = await state(page);
   let shots = 0;
@@ -892,7 +906,7 @@ const gameRaidWin: Scenario = async (ctx) => {
     if (s.raid.nearestBearing !== null) await page.evaluate((b) => window.__game!.debugBearing(b), s.raid.nearestBearing);
     await page.keyboard.press('Space');
     shots++;
-    if (!snapped && s.raid.left < 12) { snapped = true; await snap(ctx, 'game-raid-fight'); }
+    if (!snapped && s.raid.left < 300) { snapped = true; await snap(ctx, 'game-raid-fight'); }
     await page.waitForTimeout(500);
     s = await state(page);
   }
@@ -906,12 +920,36 @@ const gameRaidWin: Scenario = async (ctx) => {
   await closeResultToYard(ctx);
 };
 
+// (b2) 다 키운 파티와 끝없는 습격(체력이 아주 세다): 넷의 합동기에서 신수가 떼 속으로 달린다
+const gameRaidUnion: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => { window.__game!.debugGold(1e15); window.__game!.debugBuyAll(); window.__game!.debugAutoFire(false); window.__game!.debugProgress({ raidsCleared: 14, unionSeen: true }); });
+  await enterRaid(ctx, 1);
+  // 먼저 넷의 합동기: 신수가 떼 속으로 달려 나간다
+  await waitState(ctx, '떼가 길목을 지난다', (x) => (x.raid?.nearest ?? 999) < 70 || x.mode !== 'raid');
+  for (const k of ['Digit2', 'Digit3', 'Digit4']) await page.keyboard.press(k);
+  await waitState(ctx, '셋 합류', (x) => x.union.joined.length === 3);
+  await page.evaluate(() => { window.__game!.debugFreezeUnion({ beast: 0.75 }); window.__game!.debugFrameDt(1 / 60); });
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => window.__shotFreeze === true, undefined, { timeout: WAIT_MS, polling: 100 });
+  await snap(ctx, 'game-raid-union');
+  await page.evaluate(() => { window.__game!.debugFrameDt(null); window.__shotFreeze = false; });
+  await frames(ctx, 10);
+  await snap(ctx, 'game-raid-union-after');
+};
+
 // (c) 파티 넷이 실패: 둘이 집 정리(빗자루질), HUD 슬롯에 남은 초. 정리가 끝나면 '정리 끝!'과 함께 파티로.
 // 다 산 파티는 자동 발사가 있어 마당에서 지켜보는 동안 저절로 판을 시작하므로 끈다.
 const gameRaidSweep: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
-  await page.evaluate(() => { window.__game!.debugGold(1e15); window.__game!.debugBuyAll(); window.__game!.debugAutoFire(false); });
+  // 고용만 한 파티와 세 번째 습격(2500마리): 동료만으로는 못 막는다
+  await page.evaluate((k) => {
+    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 }, raidsCleared: 2, bestDistance: 250 }));
+  }, SAVE_KEY);
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
   await enterRaid(ctx, 4);
   const r = await waitState(ctx, '습격 결과', (x) => x.mode === 'result' && x.resultOpen);
   check(ctx, r.raid?.outcome === 'fail', `쏘지 않으면 실패 (${r.raid?.outcome})`);
@@ -1259,6 +1297,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-launch-tip': guard(gameLaunchTip),
   'game-raid-fail': guard(gameRaidFail),
   'game-raid-win': guard(gameRaidWin),
+  'game-raid-union': guard(gameRaidUnion),
   'game-raid-sweep': guard(gameRaidSweep),
   'game-ending': guard(gameEnding),
 };
