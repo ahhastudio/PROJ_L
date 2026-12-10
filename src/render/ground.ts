@@ -65,6 +65,7 @@ export function buildGround(stage: Stage, data: GameData): void {
   geo.setAttribute('soil', new THREE.BufferAttribute(soil, 1));
   const mesh = new THREE.Mesh(geo, groundDetail(toonMaterial(0xffffff, { vertexColors: true }), 'field'));
   mesh.frustumCulled = false;
+  mesh.receiveShadow = true;
   stage.origin.add(mesh);
 }
 
@@ -113,5 +114,6 @@ export function buildRoad(stage: Stage, data: GameData): void {
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, groundDetail(toonMaterial(0xffffff, { vertexColors: true }), 'road'));
   mesh.frustumCulled = false;
+  mesh.receiveShadow = true;
   stage.origin.add(mesh);
 }

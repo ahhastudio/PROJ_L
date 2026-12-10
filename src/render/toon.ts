@@ -29,6 +29,7 @@ export function toonMaterial(color: number, opts: ToonOptions = {}): THREE.MeshT
     gradientMap: toonGradient(),
     vertexColors: opts.vertexColors ?? false,
   });
+  mat.shadowSide = THREE.DoubleSide;     // 밑이 뚫린 덤불도 그림자가 꽉 차게
   if (opts.emissive !== undefined) mat.emissive.setHex(opts.emissive);
   if (opts.transparent) {
     mat.transparent = true;
@@ -98,6 +99,7 @@ export function addOutline(mesh: THREE.Mesh, thickness = 0.06): void {
   } else {
     outline = new THREE.Mesh(geo, mat);
   }
+  mesh.castShadow = true;        // 외곽선이 있는 것(나무·집·배우)은 그림자도 진다
   outline.name = 'outline';
   outline.renderOrder = mesh.renderOrder;
   mesh.add(outline);

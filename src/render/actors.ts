@@ -6,6 +6,7 @@ import { CLASS_ORDER } from '../sim/types';
 import type { Balance, ClassId } from '../sim/types';
 import { WEAPON_TIP, createActor, type Actor, type Anim } from './assets';
 import type { ChargeableActor } from './primitive-actors';
+import { followBearing, Walker } from './gait';
 import type { Stage } from './scene';
 import { glowTexture } from './toon';
 
@@ -22,12 +23,14 @@ const SWEEP_SPOTS: [number, number, number][] = [
 const FENCE_GAP = 0.7;
 /** 동료가 선두와 이만큼(m)보다 가까우면 비켜 선다. */
 const LEADER_GAP = 0.9;
+/** 선두가 한 번에 이보다 멀리 옮겨지면(m) 걷지 않고 다 같이 곧바로 선다. */
+const JUMP = 2;
 
 /** 파티 한 명(연출이 읽는다): 보이고(visible) 정리 중이 아니면(!cleaning) 차지·발사에 참여한다. */
 export interface PartyMember { readonly cls: ClassId; readonly actor: Actor; readonly visible: boolean; readonly cleaning: boolean; }
 
 interface Hero {
-  cls: ClassId; actor: Actor; glow: THREE.Sprite; flash: number; cleaning: boolean; visible: boolean; loop: Anim;
+  cls: ClassId; actor: Actor; walker: Walker; settled: boolean; glow: THREE.Sprite; flash: number; cleaning: boolean; visible: boolean; loop: Anim;
   /** 발사 박자의 차례 공격: 남은 초(음수면 예약 없음), 이번 박자에 이미 휘둘렀나, 박자가 열려 있나(sim 발사를 아직 안 받음) */
   volleyIn: number; volleyDone: boolean; volleyOpen: boolean;
 }
@@ -45,7 +48,8 @@ export class Party {
   private x = 0;
   private y: number;
   private bearing = 0;
-  private moving = false;
+  /** 동료 대형이 보는 방위(조준을 늘 따라 돌지는 않는다) */
+  private formBearing = 0;
   /** 플레이어가 가만히 있어 다 같이 노는 중 */
   private resting = false;
   /** 무기 끝 차지 빛의 세기 배율(연출 단계: 처음엔 은은하게) */
@@ -71,7 +75,7 @@ export class Party {
       glow.visible = false;
       (actor.object.getObjectByName(WEAPON_TIP) ?? actor.object).add(glow);
       actor.play('idle');
-      this.heroes.push({ cls, actor, glow, flash: 0, cleaning: false, visible: false, loop: 'idle', volleyIn: -1, volleyDone: false, volleyOpen: false });
+      this.heroes.push({ cls, actor, walker: new Walker(), settled: false, glow, flash: 0, cleaning: false, visible: false, loop: 'idle', volleyIn: -1, volleyDone: false, volleyOpen: false });
     }
     this.place();
   }
@@ -79,9 +83,11 @@ export class Party {
   /** unlocked: 해금된 직업 전부, cleaning: 그중 정리 중인 직업(집 현관 옆에서 빗자루질). */
   sync(unlocked: ClassId[], cleaning: ClassId[]): void {
     for (const h of this.heroes) {
-      h.visible = unlocked.includes(h.cls);
-      h.actor.object.visible = h.visible;
-      h.cleaning = h.visible && cleaning.includes(h.cls);
+      const visible = unlocked.includes(h.cls), busy = visible && cleaning.includes(h.cls);
+      if (visible !== h.visible || busy !== h.cleaning) h.settled = false;
+      h.visible = visible;
+      h.actor.object.visible = visible;
+      h.cleaning = busy;
     }
     this.place();
   }
@@ -92,20 +98,28 @@ export class Party {
   setMain(cls: ClassId): void {
     if (cls === this.mainCls) return;
     this.mainCls = cls;
+    this.settle();
     this.setCharge(this.charge, this.posing);
   }
 
-  /** 선두가 (wx, wy)에 서서 bearing을 본다. moving이면 걷는다. 나머지는 대형을 이뤄 따라온다. */
-  setPose(wx: number, wy: number, bearing: number, moving: boolean): void {
+  /** 다음 update에서 모두 걸어가지 않고 곧바로 제자리에 선다. */
+  private settle(): void {
+    for (const h of this.heroes) h.settled = false;
+  }
+
+  /** 선두가 (wx, wy)에 서서 bearing을 조준한다. 나머지는 대형 자리로 걸어온다. 멀리 옮기면 모두 곧바로 선다. */
+  setPose(wx: number, wy: number, bearing: number): void {
+    const far = Math.hypot(wx - this.x, wy - this.y) > JUMP;
+    if (far) { this.settle(); this.formBearing = bearing; }
     this.x = wx;
     this.y = wy;
     this.bearing = bearing;
-    this.moving = moving;
     this.place();
   }
 
   /** 습격: 동료를 저마다의 자리에 세워 bearing을 보게 한다. null이면 대형으로 돌아온다. */
   setPosts(posts: ReadonlyMap<ClassId, { x: number; y: number }> | null, bearing = 0): void {
+    if (posts || this.posts) this.settle();
     this.posts = posts;
     this.postBearing = bearing;
     this.place();
@@ -186,8 +200,7 @@ export class Party {
     out.length = 0;
     for (const hero of this.heroes) {
       if (!hero.visible || hero.cleaning || this.posted(hero.cls)) continue;
-      const [wx, wy] = this.spotOf(hero.cls, this.balance);
-      out.push({ x: wx, y: wy, h });
+      out.push({ x: hero.walker.x, y: hero.walker.y, h });
     }
     return out;
   }
@@ -197,8 +210,7 @@ export class Party {
     out.length = 0;
     for (const hero of this.heroes) {
       if (!hero.visible || hero.cleaning) continue;
-      const [wx, wy] = this.spotOf(hero.cls, this.balance);
-      out.push({ cls: hero.cls, wx, wy });
+      out.push({ cls: hero.cls, wx: hero.walker.x, wy: hero.walker.y });
     }
     return out;
   }
@@ -229,6 +241,7 @@ export class Party {
   }
 
   update(dt: number): void {
+    this.walk(dt);
     const t = performance.now() / 1000;
     for (const h of this.heroes) {
       if (h.volleyIn >= 0 && !h.volleyDone) {
@@ -255,7 +268,7 @@ export class Party {
     const post = this.posted(cls);
     if (post) return [post.x, post.y];
     const [d, x] = FORMATION[CLASS_ORDER.filter((c) => c !== this.mainCls).indexOf(cls)];
-    const w = toWorld(d, x, this.x, this.y, this.bearing);
+    const w = toWorld(d, x, this.x, this.y, this.formBearing);
     let c = clampToYard(w.wx, w.wy, b);
     let dx = c.wx - this.x, dy = c.wy - this.y;
     const gap = Math.hypot(dx, dy);
@@ -272,21 +285,39 @@ export class Party {
     return [c.wx, c.wy];
   }
 
+  /** 선두는 게임이 정한 자리를 따르고, 동료는 대형 자리로 걸어간다. 몸은 가는 쪽을, 서면 조준 쪽을 본다. */
+  private walk(dt: number): void {
+    const lead = this.heroes.find((h) => h.cls === this.mainCls);
+    const charging = this.charge > 0;
+    if (lead?.settled) lead.walker.drive(this.x, this.y, this.bearing, charging, dt);
+    this.formBearing = followBearing(this.formBearing, this.bearing, charging || (lead?.walker.walking ?? false));
+    const fit = (x: number, y: number) => clampToYard(x, y, this.balance);
+    for (const h of this.heroes) {
+      if (h === lead || !h.settled || h.cleaning || this.posted(h.cls)) continue;
+      const [tx, ty] = this.spotOf(h.cls, this.balance);
+      h.walker.seek(tx, ty, this.bearing, dt, fit);
+    }
+    this.place();
+  }
+
   /** 자리·방향·반복 동작을 지금 상태에 맞춘다. 도형 배우는 +z가 앞이라 방위에 반 바퀴를 더한다. */
   private place(): void {
-    const b = this.balance;
     let sweepIdx = 0;
     for (const h of this.heroes) {
+      const w = h.walker, post = this.posted(h.cls);
       let loop: Anim;
       if (h.cleaning) {
         const [sx, sy, sb] = SWEEP_SPOTS[sweepIdx++ % SWEEP_SPOTS.length];
-        this.stage.place(h.actor.object, sx, sy, 0, sb + Math.PI);
+        w.teleport(sx, sy, sb);
         loop = 'sweep';
       } else {
-        const [wx, wy] = this.spotOf(h.cls, b);
-        this.stage.place(h.actor.object, wx, wy, 0, (this.posted(h.cls) ? this.postBearing : this.bearing) + Math.PI);
-        loop = this.charging(h) ? 'charge' : this.moving && !this.posted(h.cls) ? 'walk' : this.resting ? 'rest' : 'idle';
+        if (post) w.teleport(post.x, post.y, this.postBearing);
+        else if (!h.settled) { const [wx, wy] = this.spotOf(h.cls, this.balance); w.teleport(wx, wy, this.bearing); }
+        h.settled = true;
+        loop = this.charging(h) ? 'charge' : w.walking ? 'walk' : this.resting ? 'rest' : 'idle';
       }
+      this.stage.place(h.actor.object, w.x, w.y, 0, w.facing + Math.PI);
+      h.actor.setWalkSpeed?.(w.speed);
       if (loop !== h.loop) { h.loop = loop; h.actor.play(loop); }
     }
   }

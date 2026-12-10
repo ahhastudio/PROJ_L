@@ -74,6 +74,7 @@ export class CutInRenderer {
     scene.background = null;
     if (this.sun) this.savedSun.copy(this.sun.position);
     r.autoClear = false;
+    r.shadowMap.autoUpdate = false;      // 컷인은 해를 잠깐 옮겨 쓰므로 그림자를 다시 만들지 않는다
     r.setClearColor(0x000000, 0);
     this.target.scissorTest = false;
     this.target.viewport.set(0, 0, W, TILE_H * TILES);
@@ -94,6 +95,7 @@ export class CutInRenderer {
     scene.background = bg;
     r.setClearColor(this.clear, prevAlpha);
     r.autoClear = prevAuto;
+    r.shadowMap.autoUpdate = true;
     r.setRenderTarget(prevTarget);
   }
 
