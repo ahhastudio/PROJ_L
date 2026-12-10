@@ -41,7 +41,6 @@ export class Iris {
   private closing = false;
 
   get open(): number { return this.closing ? 1 - (1 - this.k) ** 2 : this.k * this.k; }
-  get shut(): boolean { return this.closing; }
   close(): void { this.closing = true; }
   reopen(): void { this.closing = false; }
 

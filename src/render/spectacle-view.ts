@@ -228,7 +228,7 @@ export class SpectacleView implements ImpactSink {
     // 느린 기기(평균 24fps 미만)에서는 컷인 얼굴을 두 프레임에 한 번만 다시 그린다(그림은 남아 있다)
     const slow = this.avgDt > 1 / 24;
     if (this.cutIn.active && (!slow || (this.frameNo & 1) === 0 || this.cutIn.elapsed < 0.05)) {
-      this.cutRenderer.render(this.cutObjects, this.cutIn.progress);
+      this.cutRenderer.render(this.cutObjects, this.cutIn.progress, this.party.members.map((m) => m.actor.object));
     }
     this.chargeFx.economy = slow;
     this.screen.apply(dt);

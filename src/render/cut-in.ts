@@ -55,8 +55,8 @@ export class CutInRenderer {
     });
   }
 
-  /** objects[i]를 칸 i에 그린다. t: 컷인 진행 0..1(천천히 다가간다). */
-  render(objects: readonly THREE.Object3D[], t: number): void {
+  /** objects[i]를 칸 i에 그린다. t: 컷인 진행 0..1(천천히 다가간다). party: 칸에 끼어들지 않게 숨길 파티 모두. */
+  render(objects: readonly THREE.Object3D[], t: number, party: readonly THREE.Object3D[] = objects): void {
     const r = this.stage.renderer;
     const scene = this.stage.scene;
     const n = Math.min(TILES, objects.length);
@@ -80,6 +80,7 @@ export class CutInRenderer {
     this.target.viewport.set(0, 0, W, TILE_H * TILES);
     r.setRenderTarget(this.target);
     r.clear(true, true, false);
+    const shown = party.map((o) => o.visible);
     const bandH = cutBandHeight(n);
     const screen = this.stage.camera.aspect;
     for (let i = 0; i < n; i++) {
@@ -89,10 +90,10 @@ export class CutInRenderer {
       this.target.scissorTest = true;
       r.setRenderTarget(this.target);
       // 칸마다 한 명: 곁에 선 동료가 끼어들지 않게
-      objects.forEach((o, j) => { o.visible = j === i; });
+      for (const o of party) o.visible = o === objects[i];
       r.render(scene, this.cam);
     }
-    for (const o of objects) o.visible = true;
+    party.forEach((o, i) => { o.visible = shown[i]; });
     this.target.scissorTest = false;
     if (this.sun) this.sun.position.copy(this.savedSun);
     scene.background = bg;

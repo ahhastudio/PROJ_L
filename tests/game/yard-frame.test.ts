@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
-import { aimDirection, exitDistance, frameAnchor, pitchZoomCap, projectNdc, yardFrame, type FrameResult, type FrameTuning, type Vec3, type YardFrameInput } from '../../src/yard-frame';
+import { aimDirection, capFov, exitDistance, frameAnchor, pitchZoomCap, projectNdc, yardFrame, type FrameResult, type FrameTuning, type Vec3, type YardFrameInput } from '../../src/yard-frame';
 
 const DEG = Math.PI / 180;
 const cam = GAME_DATA.balance.camera;
@@ -223,3 +223,13 @@ describe('looking up into the sky keeps the hero above the bottom HUD', () => {
   });
 });
 
+
+describe('capFov: 가로로 긴 화면에서 가장자리가 휘지 않게 화각을 줄인다', () => {
+  const across = (fov: number, aspect: number) => Math.atan(tanOf(fov) * aspect) * 2 / DEG;
+  it('가로 화각이 한계를 넘지 않고, 이미 안쪽이면 그대로', () => {
+    expect(capFov(55, 16 / 9, 86)).toBe(55);
+    expect(across(capFov(55, 844 / 390, 86), 844 / 390)).toBeCloseTo(86);
+    expect(across(capFov(80, 21 / 9, 104), 21 / 9)).toBeCloseTo(104);
+    expect(capFov(28, 844 / 390, 86)).toBe(28);
+  });
+});

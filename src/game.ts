@@ -681,10 +681,7 @@ export class Game {
     this.spectacle.run(dt, speed, !sim.finished, this.effects.chainLevel);
     if (sim.finished) {
       r.linger += dt;
-      if (r.linger >= LINGER_SECONDS - IRIS_CLOSE && !this.endsStory(r)) {
-        const c = this.onScreen(r.leadWx, r.leadWy, r.leadH);
-        this.iris.close(c.x, c.y);
-      }
+      if (r.linger >= LINGER_SECONDS - IRIS_CLOSE && !this.endsStory(r)) this.iris.close();
       if (r.linger >= LINGER_SECONDS) this.endRun();
     }
   }
@@ -805,9 +802,7 @@ export class Game {
     this.input.setFreeCursor(false);
     this.beat.cancel();
     this.enterYardField();
-    const f = this.rig.frameResult, w = this.uiRoot.clientWidth, h = this.uiRoot.clientHeight;
-    if (next === 'raid') this.iris.reopen(w / 2, h / 2);
-    else this.iris.reopen((f.anchorX * 0.5 + 0.5) * w, (0.5 - f.anchorY * 0.5) * h);
+    this.iris.reopen();
     if (next === 'raid') {
       this.input.suspend();
       this.startRaid();     // 입력은 배치가 끝나면(없으면 바로) 되살린다

@@ -1,8 +1,9 @@
 // 금화 연출: 몬스터가 터진 자리에서 금화가 튀어나와 골드 표시로 빨려 들어간다.
 // CoinFlow는 순수한 움직임·셈(단위 테스트 대상), CoinLayer는 그것을 화면 위 캔버스에 그린다.
+import { coinUrl, drawCoin } from './coin-art';
 
 /** 한꺼번에 나는 금화: 부서지는 장면을 덮지 않을 만큼만. */
-export const MAX_COINS = 24;
+export const MAX_COINS = 18;
 /** 튀어나오는 시간, 빨려 가는 시간(초) */
 const BURST = 0.22;
 const PULL = 0.4;
@@ -72,6 +73,7 @@ export class CoinLayer {
   constructor(parent: HTMLElement, private readonly target: HTMLElement) {
     this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;';
     parent.appendChild(this.canvas);
+    document.documentElement.style.setProperty('--coin', `url(${coinUrl()})`);
   }
 
   /** 금액을 화면 자리 (x, y)px에서 금화로 뿌린다. 많이 벌수록 여럿. 화면 밖이면 가장자리에서. */
@@ -100,28 +102,19 @@ export class CoinLayer {
     if (n === 0 && !this.drawn) return;
     this.drawn = n > 0;
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
-    if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
+    // 고해상도 화면에서 흐려지지 않게
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), cw = Math.round(w * dpr), ch = Math.round(h * dpr);
+    if (this.canvas.width !== cw || this.canvas.height !== ch) { this.canvas.width = cw; this.canvas.height = ch; }
     const c = this.ctx;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, w, h);
     if (n === 0) return;
     const box = this.target.getBoundingClientRect(), base = this.canvas.getBoundingClientRect();
     const tx = box.left + box.width / 2 - base.left, ty = box.top + box.height / 2 - base.top;
-    c.lineWidth = 2;
-    c.strokeStyle = '#7a4a00';
     for (const coin of this.flow.coins) {
       const p = this.flow.at(coin, tx, ty);
-      const r = 9 * coin.size * p.scale;
-      // 빙글빙글 도는 금화: 가로 폭이 줄었다 늘었다
-      const spin = Math.abs(Math.cos(coin.t * 9 + coin.bx));
-      c.beginPath();
-      c.ellipse(p.x, p.y, Math.max(1.5, r * (0.25 + 0.75 * spin)), r, 0, 0, Math.PI * 2);
-      c.fillStyle = '#ffc929';
-      c.fill();
-      c.stroke();
-      c.beginPath();
-      c.ellipse(p.x - r * 0.2 * spin, p.y - r * 0.2, Math.max(0.6, r * 0.35 * spin), r * 0.4, 0, 0, Math.PI * 2);
-      c.fillStyle = '#fff3a8';
-      c.fill();
+      const r = 13 * coin.size * p.scale;
+      drawCoin(c, p.x, p.y, r, coin.t * 8 + coin.bx);
     }
   }
 
