@@ -5,7 +5,8 @@ export interface Balance {
   /** doubleTapSeconds: 직업 칸을 두 번 눌렀다고 보는 간격(초) */
   input: { doubleTapSeconds: number };
   /** 동료의 자동 공격: interval초마다 한 번, 수익 계수 rate */
-  idle: { interval: number; rate: number };
+  /** restAfter: 플레이어가 이만큼(초) 가만히 있으면 동료도 일을 멈추고 논다 */
+  idle: { interval: number; rate: number; restAfter: number };
   roadLength: number; roadHalf: number;
   minChargeMult: number; launchGap: number; simHz: number; maxRunSimSeconds: number;
   baseHp: number; baseGold: number; hpGrowthPerMeter: number; goldExponent: number;

@@ -197,6 +197,10 @@ export function stepCleanup(p: Progress, dt: number): { ended: boolean; save: bo
 
 /** 발사 입력(InputState의 일부). */
 export interface FireEdges { charging: boolean; firePressed: boolean; fireReleased: boolean; fireCancelled: boolean; }
+/** 플레이어가 이번 프레임에 무언가 했는가(걷기·돌기·조준·발사·직업 칸). 한동안 아니면 용사들도 논다. */
+export function playerActive(s: FireEdges & { moveX: number; moveY: number; turn: number; pitch: number; slots: readonly number[] }): boolean {
+  return s.charging || s.firePressed || s.fireReleased || s.moveX !== 0 || s.moveY !== 0 || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0;
+}
 /** 차지 능력치(PartyStats의 일부). */
 export interface ChargeTuning { chargeTime: number; sway: number; }
 /** 마당에서 나가는 한 발: 흔들림이 반영된 방위, 수평 보정을 거친 높낮이(흔들림 없음), 차지 비율. */

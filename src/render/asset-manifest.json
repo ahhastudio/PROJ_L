@@ -16,7 +16,8 @@
       "death": "Death01",
       "sweep": "Push_Loop",
       "charge": "Sword_Idle",
-      "attack": "Sword_Attack"
+      "attack": "Sword_Attack",
+      "rest": "Idle_Loop"
     },
     "sockets": {
       "face": {
@@ -65,7 +66,8 @@
       "Eyes",
       "Eyebrows",
       "Superhero"
-    ]
+    ],
+    "rest": "lie"
   },
   "archer": {
     "url": "archer.glb",
@@ -84,7 +86,8 @@
       "death": "Death01",
       "sweep": "Push_Loop",
       "charge": "Pistol_Aim_Neutral",
-      "attack": "Pistol_Shoot"
+      "attack": "Pistol_Shoot",
+      "rest": "Dance_Loop"
     },
     "sockets": {
       "face": {
@@ -149,7 +152,8 @@
       "death": "Death01",
       "sweep": "Push_Loop",
       "charge": "Spell_Simple_Idle_Loop",
-      "attack": "Spell_Simple_Shoot"
+      "attack": "Spell_Simple_Shoot",
+      "rest": "Sitting_Idle_Loop"
     },
     "sockets": {
       "face": {
@@ -195,7 +199,8 @@
       "Eyes",
       "Eyebrows",
       "Superhero"
-    ]
+    ],
+    "rest": "seat"
   },
   "priest": {
     "url": "priest.glb",
@@ -214,7 +219,8 @@
       "death": "Death01",
       "sweep": "Push_Loop",
       "charge": "Idle_Torch_Loop",
-      "attack": "Interact"
+      "attack": "Interact",
+      "rest": "Sitting_Talking_Loop"
     },
     "sockets": {
       "face": {
@@ -263,7 +269,8 @@
     ],
     "seconds": {
       "attack": 0.6
-    }
+    },
+    "rest": "seat"
   },
   "skeleton": {
     "url": "skeleton.glb",

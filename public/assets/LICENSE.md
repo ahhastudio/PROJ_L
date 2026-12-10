@@ -11,7 +11,7 @@
 | `archer.glb` | Modular Character Outfits - Fantasy (Female_Ranger) + Universal Base Characters (Superhero_Female 머리) | 위와 같음 | CC0 1.0 | 위와 같음 |
 | `mage.glb` | Modular Character Outfits - Fantasy (Male_Ranger) + Universal Base Characters (Superhero_Male 머리, Hair_Beard) | 위와 같음 | CC0 1.0 | 위와 같음 |
 | `priest.glb` | Modular Character Outfits - Fantasy (Female_Peasant) + Universal Base Characters (Superhero_Female 머리, Hair_Long) | 위와 같음 | CC0 1.0 | 위와 같음 |
-| `hero-anims.glb` | Universal Animation Library (Standard) | https://quaternius.com/packs/universalanimationlibrary.html (내려받기: https://quaternius.itch.io/universal-animation-library) | CC0 1.0 | 메시를 빼고 클립 13개만 남김, root·pelvis 말고는 뼈 이동·크기 트랙을 뺌(각 캐릭터의 비례 유지), 15fps로 줄이고 손가락은 클립 첫 자세로 고정, 쉬는 자세와 같은 고정 트랙은 뺌 |
+| `hero-anims.glb` | Universal Animation Library (Standard) | https://quaternius.com/packs/universalanimationlibrary.html (내려받기: https://quaternius.itch.io/universal-animation-library) | CC0 1.0 | 메시를 빼고 클립 16개만 남김, root·pelvis 말고는 뼈 이동·크기 트랙을 뺌(각 캐릭터의 비례 유지), 15fps로 줄이고 손가락은 클립 첫 자세로 고정, 쉬는 자세와 같은 고정 트랙은 뺌 |
 
 용사의 무기·빗자루는 glb가 아니라 코드로 만든 도형 무기(`src/render/primitive-rigs.ts`)를 손 뼈에 쥐여 준 것이다.
 

@@ -25,15 +25,27 @@ export class CompanionSim {
   /** 직업별 다음 공격까지 남은 초 */
   private readonly left: Record<ClassId, number>;
 
+  /** 플레이어가 가만히 있은 시간(초) */
+  private still = 0;
+
   constructor(private readonly data: GameData) {
     // 처음부터 어긋나게 시작해 한꺼번에 쏘지 않는다
     const gap = data.balance.idle.interval / CLASS_ORDER.length;
     this.left = { sword: gap, archer: gap * 2, mage: gap * 3, priest: gap * 4 };
   }
 
-  step(dt: number, stats: PartyStats): CompanionShot[] {
+  /** 플레이어가 한동안 가만히 있어 용사들도 일을 멈추고 노는 중인가. */
+  get resting(): boolean { return this.still >= this.data.balance.idle.restAfter; }
+
+  /** 다시 일하게 한다(마당을 떠날 때). */
+  wake(): void { this.still = 0; }
+
+  /** active: 이번 프레임에 플레이어가 무언가 조작했는지. */
+  step(dt: number, stats: PartyStats, active: boolean): CompanionShot[] {
     const out: CompanionShot[] = [];
     if (!(dt > 0)) return out;
+    this.still = active ? 0 : this.still + dt;
+    if (this.resting) return out;
     for (const cls of companions(stats)) {
       this.left[cls] -= dt;
       if (this.left[cls] > 1e-9) continue;

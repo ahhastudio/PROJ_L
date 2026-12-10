@@ -9,7 +9,7 @@ const BUILDERS: Record<string, () => Rig> = { ...RIG_BUILDERS, ...LANDMARK_BUILD
 
 // ── 동작 ──────────────────────────────────────────────────────────
 
-const LOOPING: ReadonlySet<Anim> = new Set<Anim>(['idle', 'walk', 'charge', 'sweep']);
+const LOOPING: ReadonlySet<Anim> = new Set<Anim>(['idle', 'walk', 'charge', 'sweep', 'rest']);
 
 /** 관절 목표값. 매 프레임 다시 채우고, 실제 관절은 이 값으로 다가간다. */
 class Pose {
@@ -164,6 +164,11 @@ class PrimitiveActor implements ChargeableActor {
         p.hipsY = -0.02 + Math.abs(s) * 0.01;
         break;
       }
+      case 'rest':        // 고개를 떨구고 꾸벅꾸벅 존다
+        p.hipsY = -0.06 + Math.sin(t * 1.4) * 0.02;
+        p.hipsX = 0.2;
+        p.headX = 0.5 + Math.sin(t * 1.4) * 0.15;
+        break;
       default:
         break;
     }
