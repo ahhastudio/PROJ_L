@@ -17,8 +17,9 @@ export const CHARGE_TURNS: Readonly<Record<ClassId, readonly BoneTurn[]>> = {
   // 숄더뷰에서 조준선(화면 가운데)을 가리지 않는다
   sword: [
     { bone: 'spine_03', axis: 'x', angle: -0.18 },
-    { bone: 'upperarm_r', axis: 'x', angle: -2.0 },
-    { bone: 'lowerarm_r', axis: 'x', angle: -1.5 },
+    { bone: 'upperarm_r', axis: 'x', angle: -2.3 },
+    { bone: 'lowerarm_r', axis: 'x', angle: -0.4 },
+    { bone: 'hand_r', axis: 'x', angle: 0.9 },     // 칼이 등 뒤로 처지지 않고 머리 위로 선다
     { bone: 'upperarm_l', axis: 'x', angle: -0.6 },
   ],
   // 궁수: 왼어깨를 과녁으로 틀고 활 팔을 곧게 뻗으며, 오른손(시위)을 귀 옆까지 끌어당긴다
