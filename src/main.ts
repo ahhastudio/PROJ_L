@@ -9,6 +9,7 @@
 //   ?scene=hud|hud-run  HUD만(&touch=1이면 터치 UI),  ?scene=tree  스킬트리 화면만
 // ?shot=1(스크린샷 도구)일 때만 window.__shotFreeze로 프레임 루프를 멈출 수 있다.
 import * as THREE from 'three';
+import { beastCamera } from './beast-phase';
 import { chargeZoom } from './game-flow';
 import { GAME_DATA } from './sim/data';
 import { corridorMonsters, toWorld } from './sim/field';
@@ -319,6 +320,36 @@ function fxZone(at: number, type: string): SceneSetup {
   };
 }
 
+/** 합동기 신수: 튀어나온 지 seconds초의 순간에 멈춰 게임과 같은 카메라로 본다. */
+function beastScene(seconds: number, members: ClassId[], open = members): SceneSetup {
+  return ({ stage, world, rig }) => {
+    const effects = new Effects(stage, rig, world);
+    effects.setBeasts(open);
+    const p: Projectile = {
+      id: 1, cls: 'union', d: 60, x: 0, ox: 0, oy: 0, bearing: 0, power: 1, skipUntilD: 0, alive: true, blast: 0,
+      h0: 1.2, slope: 0, endD: 0, endReason: null, union: findUnion(members, GAME_DATA) ?? undefined,
+    };
+    const eye = new THREE.Vector3(), look = new THREE.Vector3();
+    return (dt) => {
+      // 느린 그래픽에서도 첫 프레임에 그 순간까지 간다
+      let step = 0;
+      for (let i = 0; i < 90; i++) {
+        effects.sync([p]);
+        const left = seconds - (effects.beastAge()?.seconds ?? Infinity);
+        step = Math.min(dt, Math.max(0, left), 1 / 30);
+        if (step < 1e-4) break;
+        p.d += 40 * step;
+        effects.update(step);
+      }
+      const c = beastCamera(seconds, members.length);
+      eye.set(c.right, 1.2 + c.up, -c.ahead);
+      look.set(0, 2.4, 0);
+      rig.setStatic(eye, look, 0, p.d);
+      rig.snap();
+    };
+  };
+}
+
 /** 기술 모양만: 처치 없이 cls의 기술이 앞으로 날아가는 것을 추적 카메라로 본다. */
 function skillScene(cls: Projectile['cls'], at: number, members: ClassId[] = [], archerWidth = 0.5): SceneSetup {
   return ({ stage, world, rig }) => {
@@ -338,6 +369,8 @@ function skillScene(cls: Projectile['cls'], at: number, members: ClassId[] = [],
 }
 
 const SCENES: Record<string, SceneSetup> = {
+  ...Object.fromEntries([0.5, 0.9, 1.3, 1.5, 1.8].map((s) => [`fx-beasts-${s * 10}`, beastScene(s, ALL)])),
+  'fx-beast-pair': beastScene(0.7, ['sword', 'archer'], ['archer']),
   'fx-union': skillScene('union', 300, ['sword', 'archer', 'mage', 'priest']),
   'fx-union2': skillScene('union', 300, ['archer', 'priest']),
   'fx-union3': skillScene('union', 300, ['sword', 'mage', 'priest']),
