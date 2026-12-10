@@ -15,6 +15,8 @@ const SPREAD_MAX = 2.5;
 const SWAY = 0.7;
 /** 밀려난 속도가 가라앉는 비율(1/s) */
 const DAMP = 3.5;
+/** 바위 겉을 따라 미끄러지는 빠르기(걷는 빠르기의 배) */
+const SLIDE = 1.3;
 
 /** 대물량 무리의 움직임: 집으로 흘러오되 빽빽하면 막히고 빈 쪽으로 번진다. 난수 없이 정해진다. */
 export class Horde {
@@ -22,7 +24,9 @@ export class Horde {
   private readonly vx: Float64Array;
   private readonly vy: Float64Array;
 
-  constructor(private readonly monsters: readonly Monster[], private readonly rocks: readonly Rock[]) {
+  constructor(private readonly monsters: readonly Monster[], private readonly rocks: readonly Rock[],
+    /** 길목들의 방위(라디안): 바위에 막힌 놈은 가까운 길목 쪽으로 돈다 */
+    private readonly gaps: readonly number[]) {
     this.vx = new Float64Array(monsters.length);
     this.vy = new Float64Array(monsters.length);
   }
@@ -67,21 +71,38 @@ export class Horde {
       const own = Math.max(0, this.density(m.wx, m.wy) - CROWD) * (m.id % 2 === 0 ? 1 : -1) * 0.4;
       const push = Math.max(-SPREAD_MAX, Math.min(SPREAD_MAX, (left - right + own) * SPREAD));
       const side = push + Math.sin(time * 0.9 + dist * 0.07 + m.id * 0.002) * SWAY;
-      const walk = speedOf(m) * jam;
+      const speed = speedOf(m);
+      const walk = speed * jam;
+      const px = m.wx, py = m.wy;
       m.wx += (ux * walk + rx * side + this.vx[m.id]) * dt;
       m.wy += (uy * walk + ry * side + this.vy[m.id]) * dt;
       this.vx[m.id] *= fade;
       this.vy[m.id] *= fade;
       for (const k of this.rocks) {
-        const dx = m.wx - k.x, dy = m.wy - k.y, d = Math.hypot(dx, dy);
-        if (d >= k.r) continue;
-        // 바위 겉으로 밀어내고, 가운데로 온 놈은 좌우로 비켜 흐르게 한다
-        const sgn = dx * rx + dy * ry >= 0 ? 1 : -1;
+        if (Math.hypot(m.wx - k.x, m.wy - k.y) >= k.r) continue;
+        // 부딪히면 이번 걸음과 떠밀림은 버린다(빽빽한 틈에서 서로 밀어 갇히지 않게)
+        const dx = px - k.x, dy = py - k.y, d = Math.hypot(dx, dy);
+        // 바위 겉으로 밀어내고, 겉을 따라 가까운 길목 쪽으로 미끄러진다(바위 사이 틈에서도 한 방향이라 끼지 않는다)
+        const sgn = this.gapSide(m.wx, m.wy);
         const nx = d > 0.01 ? dx / d : rx, ny = d > 0.01 ? dy / d : ry;
-        m.wx = k.x + nx * k.r + rx * sgn * walk * 0.6 * dt;
-        m.wy = k.y + ny * k.r + ry * sgn * walk * 0.6 * dt;
+        // 길목 쪽이 먼저, 옆면에서는 집 쪽
+        const along = -ny * (rx * sgn + ux * 0.3) + nx * (ry * sgn + uy * 0.3) >= 0 ? 1 : -1;
+        m.wx = k.x + nx * Math.max(d, k.r) - ny * along * speed * SLIDE * dt;
+        m.wy = k.y + ny * Math.max(d, k.r) + nx * along * speed * SLIDE * dt;
+        break;
       }
     }
+  }
+
+  /** 가까운 길목이 (집을 볼 때) 오른쪽이면 1, 왼쪽이면 -1. */
+  private gapSide(x: number, y: number): number {
+    const at = Math.atan2(x, y);
+    let best = Infinity;
+    for (const g of this.gaps) {
+      const d = Math.atan2(Math.sin(g - at), Math.cos(g - at));
+      if (Math.abs(d) < Math.abs(best)) best = d;
+    }
+    return best > 0 ? -1 : 1;
   }
 
   private cellOf(x: number, y: number): number {
