@@ -203,17 +203,18 @@ export class ChargeFx {
       if (!on) continue;
       if (!leaderSet) { this.leader.copy(m.actor.object.position); leaderSet = true; }
       const flick = 1 + Math.sin(t * 23 + m.cls.length) * 0.08 + Math.sin(t * 41) * 0.05;
-      // 카메라가 그 용사 몸 가까이(차지 확대로 어깨 위)에 오면 기운 기둥 안에 들어가 화면을 덮으므로 흐리게
+      // 카메라가 그 용사 몸 가까이에 오면 기운 기둥 안에 들어가 화면을 덮으므로 흐리게
       const dx = this.eye.x - m.actor.object.position.x, dz = this.eye.z - m.actor.object.position.z;
       const near = Math.min(1, Math.max(0, (Math.hypot(dx, dz) - 1.4) / 2));
       // 기운이 몸을 하얗게 지우지 않게 조금 옅게
       const veil = 0.62;
       // 기운: 차지가 오를수록 굵고 밝게
       f.aura.visible = L.aura > 0;
-      f.aura.scale.set(0.6 + L.aura * 0.9 * flick, 0.5 + L.aura * 0.8, 0.6 + L.aura * 0.9 * flick);
+      // 백뷰에서 조준점에 겹치지 않게 머리 높이까지만
+      f.aura.scale.set(0.6 + L.aura * 0.9 * flick, 0.45 + L.aura * 0.15, 0.6 + L.aura * 0.9 * flick);
       f.auraMat.opacity = L.aura * 0.75 * near * veil;
       f.glow.visible = L.aura > 0;
-      f.glow.scale.setScalar((1.2 + L.aura * 3.4) * flick);
+      f.glow.scale.setScalar((1.2 + L.aura * 1.6) * flick);
       f.glow.material.opacity = L.aura * 0.4 * near * veil;
       // 발밑 고리와 갈라짐
       f.ring.visible = L.cracks > 0;

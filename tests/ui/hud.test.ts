@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { barPosition, bearingDelta, facesCastle, stripPosition } from '../../src/ui/hud';
+import { barPosition, bearingDelta, facesCastle } from '../../src/ui/hud';
+import { mapPoint } from '../../src/ui/minimap';
 
 const DEG = Math.PI / 180;
 
@@ -12,25 +13,20 @@ describe('bearingDelta', () => {
   });
 });
 
-describe('stripPosition (방위 띠, ±60°)', () => {
-  it('현재 방위가 가운데(0.5), -60°가 왼쪽 끝, +60°가 오른쪽 끝', () => {
-    expect(stripPosition(90 * DEG, 90 * DEG)).toBeCloseTo(0.5);
-    expect(stripPosition(30 * DEG, 90 * DEG)).toBeCloseTo(0);
-    expect(stripPosition(150 * DEG, 90 * DEG)).toBeCloseTo(1);
-    expect(stripPosition(120 * DEG, 90 * DEG)).toBeCloseTo(0.75);
+describe('mapPoint (미니맵: 지금 보는 쪽이 위)', () => {
+  it('보는 방위의 것은 위, 오른쪽 것은 오른쪽, 뒤의 것은 아래(정북을 넘어가도)', () => {
+    const up = mapPoint(350 * DEG, 10_000, 350 * DEG, 10_000);
+    expect(up.x).toBeCloseTo(0); expect(up.y).toBeCloseTo(-1);
+    const right = mapPoint(80 * DEG, 10_000, 350 * DEG, 10_000);
+    expect(right.x).toBeCloseTo(1); expect(right.y).toBeCloseTo(0);
+    expect(mapPoint(170 * DEG, 10_000, 350 * DEG, 10_000).y).toBeCloseTo(1);
   });
-
-  it('정북을 넘어가도 이어진다', () => {
-    // 350°를 볼 때 북(0°)은 오른쪽으로 10°
-    expect(stripPosition(0, 350 * DEG)).toBeCloseTo(0.5 + 10 / 120);
-    // 10°를 볼 때 330°는 왼쪽으로 40°
-    expect(stripPosition(330 * DEG, 10 * DEG)).toBeCloseTo(0.5 - 40 / 120);
-  });
-
-  it('보이는 범위 밖이면 null', () => {
-    expect(stripPosition(180 * DEG, 0)).toBeNull();
-    expect(stripPosition(61 * DEG, 0)).toBeNull();
-    expect(stripPosition(299 * DEG, 0)).toBeNull();
+  it('집은 가운데, 멀수록 가장자리, 끝을 넘지 않는다. 가까운 곳은 넓게 편다', () => {
+    const r = (d: number) => -mapPoint(0, d, 0, 10_000).y;
+    expect(r(0)).toBeCloseTo(0);
+    expect(r(1000)).toBeGreaterThan(0.1);
+    expect(r(5000)).toBeGreaterThan(r(1000));
+    expect(r(20_000)).toBeCloseTo(1);
   });
 });
 

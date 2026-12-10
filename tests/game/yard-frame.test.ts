@@ -20,17 +20,15 @@ function frame(over: Partial<YardFrameInput> = {}): { eye: Vec3; look: Vec3; inp
 const chest = (inp: YardFrameInput): Vec3 => ({ x: inp.heroX, y: T.chestHeight, z: inp.heroZ });
 
 describe('yard frame (charge framing keeps the hero on screen)', () => {
-  it('anchor sits in the lower-left third and keeps the hero off the crosshair (desktop and phone landscape)', () => {
+  it('백뷰: 용사는 화면 가운데 아래에 서고 조준점을 가리지 않는다 (데스크톱·휴대폰 가로)', () => {
     for (const aspect of [1280 / 720, 844 / 390]) {
       const a = frameAnchor(aspect, T, { x: 0, y: 0 });
-      expect(a.x).toBeLessThan(-0.3);
-      expect(a.x).toBeGreaterThan(-0.8);
+      expect(a.x).toBe(0);
       expect(a.y).toBeLessThan(-0.2);
       expect(a.y).toBeGreaterThan(-0.7);
     }
-    // 휴대폰 가로는 아래 가운데 HUD 칸을 피해 조금 더 왼쪽 위
+    // 휴대폰 가로는 아래 가운데 HUD 칸을 피해 조금 더 위
     const desk = frameAnchor(1280 / 720, T, { x: 0, y: 0 }), phone = frameAnchor(844 / 390, T, { x: 0, y: 0 });
-    expect(phone.x).toBeLessThanOrEqual(desk.x);
     expect(phone.y).toBeGreaterThanOrEqual(desk.y);
   });
 
@@ -71,14 +69,14 @@ describe('yard frame (charge framing keeps the hero on screen)', () => {
     }
   });
 
-  it('camera sits behind and to the right of the hero (over the right shoulder)', () => {
+  it('카메라는 용사 바로 뒤 위에 있다', () => {
     for (const bearing of [0, Math.PI / 2, Math.PI, 4.5]) {
       const { eye, inp } = frame({ bearing, heroX: 0, heroZ: 0 });
       const f = aimDirection(bearing, 0, { x: 0, y: 0, z: 0 });
       const r = { x: -f.z, z: f.x };
       const back = -(eye.x * f.x + eye.z * f.z), right = eye.x * r.x + eye.z * r.z;
       expect(back).toBeGreaterThan(2);
-      expect(right).toBeGreaterThan(0.5);
+      expect(right).toBeCloseTo(0, 6);
       expect(eye.y).toBeGreaterThan(T.chestHeight);
       expect(inp.heroX).toBe(0);
     }
@@ -109,7 +107,7 @@ describe('yard frame (charge framing keeps the hero on screen)', () => {
 const FULL_FOV = cam.fovZoomed * (1 - GAME_DATA.balance.spectacle.charge.pushIn);
 const ASPECTS = [1280 / 720, 844 / 390];
 
-describe('crosshair truth at full zoom (parallax of the over-the-shoulder eye)', () => {
+describe('crosshair truth at full zoom (parallax of the eye behind the hero)', () => {
   // 탄도선(발사 높이 수평) 위 d m 점이 화면 가운데(조준선)에서 벗어난 정도(NDC)
   const offAt = (aspect: number, bearing: number, d: number) => {
     const { eye, look, inp } = frame({ heroX: 2, heroZ: -4, bearing, tan: tanOf(FULL_FOV), aspect, lookDist: 10000, zoom: 1 });
@@ -125,21 +123,12 @@ describe('crosshair truth at full zoom (parallax of the over-the-shoulder eye)',
         expect(Math.abs(p50.x)).toBeLessThan(0.03);
         expect(Math.abs(p200.x)).toBeLessThan(0.01);
         expect(Math.abs(pAim.x)).toBeLessThan(1e-4);
-        // 세로: 눈이 탄도선보다 약 0.9m 위라 가까울수록 조준선 아래로 비친다(수평 띠 안의 발사는 높이와 상관없이 맞는다)
-        expect(Math.abs(p50.y)).toBeLessThan(0.07);
-        expect(Math.abs(p200.y)).toBeLessThan(0.02);
+        // 세로: 눈이 탄도선보다 위라 가까울수록 조준선 아래로 비친다(수평 띠 안의 발사는 높이와 상관없이 맞는다)
+        expect(Math.abs(p50.y)).toBeLessThan(0.08);
+        expect(Math.abs(p200.y)).toBeLessThan(0.025);
         expect(Math.abs(pAim.y)).toBeLessThan(1e-4);
       }
     }
-  });
-
-  it('the eye slides toward the shot line as zoom rises (lateral offset at full zoom < 1/3 of zoom 0)', () => {
-    const lateral = (zoom: number, fov: number) => {
-      const { eye } = frame({ heroX: 0, heroZ: 0, bearing: 0, tan: tanOf(fov), zoom, lookDist: zoom ? 10000 : 40 });
-      return Math.abs(eye.x);         // 방위 0: 탄도선은 x = 0
-    };
-    expect(lateral(1, FULL_FOV)).toBeLessThan(lateral(0, cam.fovYard) / 3);
-    expect(lateral(1, FULL_FOV)).toBeGreaterThan(0.2);       // 그래도 어깨 너머(용사가 조준선을 가리지 않게)
   });
 });
 
@@ -212,7 +201,7 @@ describe('looking up into the sky keeps the hero above the bottom HUD', () => {
     const z = 1 * pitchZoomCap(pitch, levelUp, 8 * DEG);
     const fov = cam.fovYard + (FULL_FOV - cam.fovYard) * z;
     // 아래 HUD 윗변(NDC): 데스크톱 약 -0.77, 휴대폰 가로 약 -0.58(tools/shot-game.ts game-lookup에서 잰 값)
-    for (const [aspect, hudTop] of [[1280 / 720, -0.77], [844 / 390, -0.58]] as const) {
+    for (const [aspect, hudTop] of [[1280 / 720, -0.74], [844 / 390, -0.58]] as const) {
       const { eye, look, inp } = frame({ pitch, tan: tanOf(fov), aspect, lookDist: 40, zoom: z });
       const p = projectNdc(eye, look, inp.tan, aspect, chest(inp))!;
       const a = frameAnchor(aspect, T, { x: 0, y: 0 });

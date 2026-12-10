@@ -1,5 +1,5 @@
 // 마당의 파티: 주인공은 게임이 정한 자리에서 조준 방위를 보고, 동료는 마당에서 제멋대로 논다(roam.ts).
-// 합동기에 부르면(setGather) 달려와 주인공 왼쪽 조금 앞에 느슨한 대형으로 선다.
+// 합동기에 부르면(setGather) 달려와 주인공 양옆 조금 앞에 느슨한 대형으로 선다.
 // 모두 stage.origin(떠다니는 원점) 아래 Stage.place로 놓인다. 들판 몬스터는 monster-view.ts.
 import * as THREE from 'three';
 import { clampToYard, toWorld } from '../sim/field';
@@ -13,10 +13,10 @@ import type { Stage } from './scene';
 import { glowTexture } from './toon';
 
 /**
- * 대형: 선두 기준 발사 좌표(d 앞, x 오른쪽). 숄더뷰는 선두를 화면 왼쪽 아래에 두므로(yard-frame.ts)
- * 동료 셋은(직업 순서대로) 선두 왼쪽으로 차례로 조금씩 앞에(멀수록 화면이 넓다) 서서 모두 화면에 들고 조준선을 가리지 않는다.
+ * 대형: 선두 기준 발사 좌표(d 앞, x 오른쪽). 백뷰는 선두를 화면 가운데 아래에 두므로(yard-frame.ts)
+ * 동료 셋은(직업 순서대로) 양옆으로 벌려 조금 앞에 서서 모두 화면에 들고 조준선을 가리지 않는다.
  */
-const FORMATION: readonly (readonly [number, number])[] = [[0.4, -1.0], [1.2, -1.75], [2.0, -2.4]];
+const FORMATION: readonly (readonly [number, number])[] = [[0.5, -1.4], [0.5, 1.4], [1.4, -2.6]];
 /** 정리 중인 직업이 빗자루질하는 자리(세계 좌표, 북쪽을 향한 집 현관 양옆)와 바라보는 방위. */
 const SWEEP_SPOTS: [number, number, number][] = [
   [-3.3, 5.3, 4.2], [3.4, 5.1, 2.0], [-4.6, 3.9, 4.9], [4.7, 3.6, 1.3],

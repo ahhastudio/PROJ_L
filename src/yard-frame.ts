@@ -1,4 +1,4 @@
-// 마당 숄더뷰의 구도(순수 계산, three 없음 — 단위 테스트 대상).
+// 마당 백뷰의 구도(순수 계산, three 없음 — 단위 테스트 대상).
 // 용사 가슴이 화면의 정해진 자리(anchor, NDC)에 머물고, 화면 가운데(조준선)는 늘 조준선 위 lookDist 앞의 점을 본다.
 // 차지로 화각이 좁아지면 그만큼 카메라가 뒤로 물러나(달리 줌) 용사는 같은 자리에 비슷한 크기로 남고 먼 곳만 커진다.
 // 좌표는 CameraRig와 같은 화면 좌표(초점 기준): x = 동, y = 위, z = 남(-북).
@@ -22,7 +22,7 @@ export interface FrameTuning {
   minEyeHeight: number;
   /** 올려다볼 때(라디안당) 용사를 화면 아래로 내리는 양(NDC): 눈이 땅에 닿아 카메라가 용사에게 바짝 붙지 않게 */
   pitchSink: number;
-  /** 휴대폰 가로처럼 넓은 화면(가로/세로 ≥ minAspect): 아래 가운데 HUD 칸·차지 막대를 피해 용사를 조금 더 왼쪽 위에 둔다 */
+  /** 휴대폰 가로처럼 넓은 화면(가로/세로 ≥ minAspect): 아래 가운데 HUD 칸·차지 막대를 피해 용사를 조금 더 위에 둔다 */
   phone: { minAspect: number; anchorX: number; anchorY: number };
   /**
    * 0..1: 차지 확대(zoom 1)에서 가로 자리를 화면 가운데 쪽으로 당기는 몫. 눈이 탄도선 옆으로 비켜난 거리
@@ -111,7 +111,7 @@ export function aimDirection(bearing: number, pitch: number, out: Vec3): Vec3 {
 }
 
 /**
- * 숄더뷰의 눈(eye)과 시선이 닿는 점(look). look은 조준선 위의 점이라 화면 가운데가 기술이 가는 곳을 가리킨다.
+ * 백뷰의 눈(eye)과 시선이 닿는 점(look). look은 조준선 위의 점이라 화면 가운데가 기술이 가는 곳을 가리킨다.
  * 눈은 시선 방향 f, 오른쪽 r, 위 u(기울임 없음)에서 용사 가슴이 (anchorX, anchorY)에 비치도록 놓는다.
  */
 export function yardFrame(inp: YardFrameInput, t: FrameTuning, eye: Vec3, look: Vec3, res?: FrameResult): void {

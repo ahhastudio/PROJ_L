@@ -127,8 +127,7 @@ const gameYard: Scenario = async (ctx) => {
   check(ctx, s.runs === 0 && s.gold === 0, '저장 없음 → 새 진행(판 0, 골드 0)');
   check(ctx, s.x === 0 && Math.abs(s.y - 11.5) < 1e-6 && s.aim === 0, '북쪽 문 앞 (0, 11.5)에서 정북을 본다');
   check(ctx, !(await visible(ctx, '.hint')) && await visible(ctx, '.hud-tree') === !ctx.device, '조작 설명은 없고 스킬 아이콘이 있다');
-  check(ctx, await visible(ctx, '.hud-compass') && await visible(ctx, '.hud-charge'), 'HUD(방위 띠·차지 게이지)가 보인다');
-  check(ctx, (await hudText(ctx, '.hud-bar-text')).includes('10,000m'), '거리 바 글자');
+  check(ctx, await visible(ctx, '.hud-map') && !(await visible(ctx, '.hud-charge')) && !(await visible(ctx, '.hud-top')), '미니맵이 보이고 차지 게이지·거리 바는 없다');
   await snap(ctx, 'game-yard');
 };
 
@@ -212,11 +211,6 @@ const gameWalk: Scenario = async (ctx) => {
   await page.keyboard.up('KeyW');
   const fence = await state(page);
   check(ctx, Math.hypot(fence.x, fence.y) <= 14 - 0.7 + 1e-6, `울타리 안에 머문다 (r=${Math.hypot(fence.x, fence.y).toFixed(2)})`);
-  const east = await page.evaluate(() => {
-    const l = [...document.querySelectorAll('.hud-letter')].find((e) => e.textContent === '동');
-    return (l?.parentElement as HTMLElement | undefined)?.style.left ?? '';
-  });
-  check(ctx, Math.abs(parseFloat(east) - 50) < 1, `방위 띠 가운데에 '동' (left ${east})`);
   await frames(ctx, 4);
   await snap(ctx, 'game-walk');
 };
@@ -740,8 +734,8 @@ async function chargeStills(ctx: ScenarioCtx, prefix: string, ratios: readonly (
     s = await frames(ctx, 12);          // 확대·자세가 자리 잡게
     const [nx, ny] = s.heroNdc, [ax, ay] = s.heroAnchor;
     // 차지 흔들림(rumble, 높은 단계에서 최대 0.12m)이 카메라를 떨게 하므로 구도 자리와의 차이는 0.1까지 본다
-    check(ctx, Math.hypot(nx - ax, ny - ay) < 0.1 && nx < -0.05 && nx > -0.9 && ny < -0.1 && ny > -0.85,
-      `차지 ${tag}%: 선두 가슴이 화면 왼쪽 아래 구도 자리 (${nx.toFixed(2)}, ${ny.toFixed(2)}; 자리 ${ax.toFixed(2)}, ${ay.toFixed(2)}), zoom ${s.zoom.toFixed(2)}`);
+    check(ctx, Math.hypot(nx - ax, ny - ay) < 0.1 && Math.abs(nx) < 0.1 && ny < -0.1 && ny > -0.85,
+      `차지 ${tag}%: 선두 가슴이 화면 가운데 아래 구도 자리 (${nx.toFixed(2)}, ${ny.toFixed(2)}; 자리 ${ax.toFixed(2)}, ${ay.toFixed(2)}), zoom ${s.zoom.toFixed(2)}`);
     await snap(ctx, `${prefix}-${tag}`);
   }
   if (release) await page.evaluate(() => window.__game!.debugHoldCharge(null));
@@ -769,7 +763,7 @@ async function launchBeat(ctx: ScenarioCtx, beatShot: string, followShot: string
   const b = await snapAtBeat(ctx, beatShot);
   check(ctx, b.beat === 'beat' && !b.cutIn, `공격 박자는 컷인 뒤 (${b.beat}, 컷인 ${b.cutIn})`);
   check(ctx, (b.simTime ?? 0) > 0, `공격 박자 동안 sim은 이미 돈다 (simTime ${b.simTime?.toFixed(3)})`);
-  check(ctx, b.heroNdc[0] > -1 && b.heroNdc[0] < 0 && b.heroNdc[1] > -1 && b.heroNdc[1] < 0.2,
+  check(ctx, Math.abs(b.heroNdc[0]) < 0.5 && b.heroNdc[1] > -1 && b.heroNdc[1] < 0.2,
     `공격 박자에도 마당 카메라가 용사를 잡고 있다 (${b.heroNdc.map((v) => v.toFixed(2)).join(', ')})`);
   await page.evaluate(() => window.__game!.debugFreezeAtBeat('follow'));
   const f = await snapAtBeat(ctx, followShot);

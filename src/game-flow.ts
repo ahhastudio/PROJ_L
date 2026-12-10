@@ -106,7 +106,7 @@ export function aimState(aimPitch: number, cam: LevelBand): AimState {
 }
 
 export type GameMode = 'yard' | 'run' | 'result' | 'tree' | 'raid' | 'ending';
-/** 마당 숄더뷰가 파티를 붙잡고 있어 가리는 것을 흐리게 할 때: 마당·습격, 그리고 판의 공격 박자. */
+/** 마당 백뷰가 파티를 붙잡고 있어 가리는 것을 흐리게 할 때: 마당·습격, 그리고 판의 공격 박자. */
 export function yardViewHeld(mode: GameMode, beatHoldsYard: boolean): boolean {
   return mode === 'yard' || mode === 'raid' || (mode === 'run' && beatHoldsYard);
 }

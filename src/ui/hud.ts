@@ -1,18 +1,16 @@
 // 화면 HUD(DOM). 게임 상태를 직접 읽지 않고, 게임 루프가 매 프레임 update(view)로 넘겨 주는 HudView만 그린다.
-// 상단: 방위 띠(현재 방위 중심 ±60°) + 지금 방향의 거리 바(0~10,000m). 우측 상단: 보유 골드, 판 중 처치·획득 골드.
-// 좌측 상단: 빨리 감기. 하단: 차지 게이지, 직업 슬롯 4칸(동료의 합동 쿨타임·합류 표시). 가운데: 조준점, 알림(toast), 큰 골드 연출.
+// 좌측 상단: 미니맵(minimap.ts). 상단: 날아가는 동안만 거리 바(0~10,000m). 우측 상단: 보유 골드, 판 중 처치·획득 골드.
+// 미니맵 아래: 빨리 감기. 하단: 차지 게이지(모으는 동안만), 직업 슬롯 4칸(동료의 합동 쿨타임·합류 표시). 가운데: 조준점, 알림(toast), 큰 골드 연출.
 // 습격 중: 거리 바 자리에 남은 몬스터 수와 가장 가까운 몬스터까지의 거리, 조준점 둘레에 그쪽을 가리키는 화살표,
-// 방위 띠에 습격 표식(보이는 범위 밖이면 끝에 화살표). 경고는 alert().
+// 경고는 alert().
 import './hud.css';
 import './portrait.css';
-import { CLASS_ORDER, type ClassId } from '../sim/types';
+import { CLASS_ORDER, type ClassId, type SectorDef } from '../sim/types';
 import { formatDistance, formatNumber, formatSeconds } from './format';
+import { Minimap } from './minimap';
 
 const TAU = 2 * Math.PI;
 const DEG = Math.PI / 180;
-
-/** 방위 띠가 보여 주는 반폭(±60°). */
-export const STRIP_HALF_SPAN = 60 * DEG;
 
 // ---------- 순수 계산 ----------
 
@@ -22,13 +20,6 @@ export function bearingDelta(mark: number, view: number): number {
   if (d <= -Math.PI) d += TAU;
   else if (d > Math.PI) d -= TAU;
   return d;
-}
-
-/** 방위 띠 위의 가로 위치 0(왼쪽 끝)..1(오른쪽 끝), 현재 방위가 0.5. 보이는 범위 밖이면 null. */
-export function stripPosition(mark: number, view: number, halfSpan = STRIP_HALF_SPAN): number | null {
-  const d = bearingDelta(mark, view);
-  if (Math.abs(d) > halfSpan + 1e-9) return null;
-  return 0.5 + d / (2 * halfSpan);
 }
 
 /** 거리 바 위의 위치 0..1. 범위 밖은 끝에 붙이고 NaN·max ≤ 0이면 0. */
@@ -46,6 +37,7 @@ export function facesCastle(bearing: number): boolean {
 
 export interface HudLandmark {
   bearing: number;              // 라디안, 정북 0, 시계 방향
+  r: number;                    // 집에서의 거리(m)
   kind: 'miniboss' | 'chest';
   reachable: boolean;           // 지금 힘으로 닿는 거리면 밝게
 }
@@ -102,6 +94,7 @@ export interface HudView {
 export interface HudConfig {
   maxDistance: number;          // balance.roadLength
   wards: number[];              // zones.gatekeepers + barrierAt
+  sectors: readonly SectorDef[];     // 네 땅(미니맵)
   onTree?: () => void;               // 스킬 아이콘을 눌렀다
   onSlot?: (slot: number) => void;   // 직업 칸(0~3)을 눌렀다
 }
@@ -138,16 +131,11 @@ function setLeft(e: HTMLElement, f: number): void {
   if (e.style.left !== v) e.style.left = v;
 }
 
-const TICK_STEP = 15;     // 방위 띠 눈금 간격(도)
-
 export class Hud {
   private readonly root: HTMLElement;
+  private readonly map: Minimap;
   private readonly top: HTMLElement;
-  private readonly compass: HTMLElement;
-  private readonly ticks: { el: HTMLElement; bearing: number }[] = [];
-  private readonly castleMark: HTMLElement;
-  private readonly landmarkMarks: HTMLElement[] = [];
-  private readonly raidMark: HTMLElement;
+  private readonly charge: HTMLElement;
   private readonly sanctuary: HTMLElement;
   private readonly best: HTMLElement;
   private readonly skill: HTMLElement;
@@ -177,19 +165,10 @@ export class Hud {
   constructor(parent: HTMLElement, private readonly cfg: HudConfig) {
     this.root = el('div', 'hud', parent);
 
-    // 상단: 방위 띠 + 거리 바
-    this.top = el('div', 'hud-top', this.root);
-    this.compass = el('div', 'hud-compass', this.top);
-    const letters: Record<number, string> = { 0: '북', 90: '동', 180: '남', 270: '서' };
-    for (let deg = 0; deg < 360; deg += TICK_STEP) {
-      const t = el('div', letters[deg] ? 'hud-tick hud-tick-major' : deg % 45 === 0 ? 'hud-tick hud-tick-mid' : 'hud-tick', this.compass);
-      if (letters[deg]) el('span', 'hud-letter', t).textContent = letters[deg];
-      this.ticks.push({ el: t, bearing: deg * DEG });
-    }
-    this.castleMark = el('div', 'hud-mark hud-mark-castle', this.compass, ICON.castle);
-    this.raidMark = el('div', 'hud-mark hud-mark-raid', this.compass, '<span>!</span>');
-    el('div', 'hud-compass-centre', this.compass);
+    this.map = new Minimap(this.root, cfg.maxDistance, cfg.sectors);
 
+    // 상단: 거리 바
+    this.top = el('div', 'hud-top', this.root);
     const bar = el('div', 'hud-bar', this.top);
     el('div', 'hud-bar-home', bar, ICON.house);
     const track = el('div', 'hud-track', bar);
@@ -221,8 +200,8 @@ export class Hud {
 
     // 하단: 차지 게이지 + 직업 슬롯
     this.bottom = el('div', 'hud-bottom', this.root);
-    const charge = el('div', 'hud-charge', this.bottom);
-    this.chargeFill = el('div', 'hud-charge-fill', el('div', 'hud-charge-track', charge));
+    this.charge = el('div', 'hud-charge', this.bottom);
+    this.chargeFill = el('div', 'hud-charge-fill', el('div', 'hud-charge-track', this.charge));
     const row = el('div', 'hud-slots', this.bottom);
     const slots = {} as Record<ClassId, { box: HTMLElement; sub: HTMLElement }>;
     CLASS_ORDER.forEach((c, i) => {
@@ -251,24 +230,6 @@ export class Hud {
     if (Number.isFinite(v.bearing)) this.lastBearing = v.bearing;
     const bearing = this.lastBearing;
 
-    // 방위 띠
-    for (const t of this.ticks) {
-      const p = stripPosition(t.bearing, bearing);
-      setShown(t.el, p !== null);
-      if (p !== null) setLeft(t.el, p);
-    }
-    this.placeMark(this.castleMark, 0, bearing);
-    while (this.landmarkMarks.length < v.landmarks.length) {
-      this.landmarkMarks.push(el('div', 'hud-mark hud-mark-landmark', this.compass));
-    }
-    this.landmarkMarks.forEach((m, i) => {
-      const l = v.landmarks[i];
-      if (!l) { setShown(m, false); return; }
-      if (m.dataset.kind !== l.kind) { m.dataset.kind = l.kind; m.innerHTML = ICON[l.kind]; }
-      m.classList.toggle('reachable', l.reachable);
-      this.placeMark(m, l.bearing, bearing);
-    });
-    setShown(this.raidMark, v.raidBearing !== null);
     // 습격 화살표: 조준점 둘레에서 가장 가까운 몬스터 쪽(위 = 지금 보는 방향, 오른쪽 = 시계 방향)
     const arrow = yard && v.raidBearing !== null && !v.raid;
     setShown(this.raidArrow, arrow);
@@ -276,15 +237,6 @@ export class Hud {
       const t = `translate(-50%, -50%) rotate(${bearingDelta(v.raidBearing ?? 0, bearing).toFixed(3)}rad)`;
       if (this.raidArrow.style.transform !== t) this.raidArrow.style.transform = t;
     }
-    if (v.raidBearing !== null) {
-      // 보이는 범위 밖이면 그쪽 끝 안쪽에 화살표와 함께 붙여 방향을 알린다
-      const d = bearingDelta(v.raidBearing, bearing);
-      const p = stripPosition(v.raidBearing, bearing);
-      setLeft(this.raidMark, p ?? (d < 0 ? 0.06 : 0.94));
-      this.raidMark.classList.toggle('edge-left', p === null && d < 0);
-      this.raidMark.classList.toggle('edge-right', p === null && d >= 0);
-    }
-
     // 거리 바
     const max = this.cfg.maxDistance;
     this.sanctuary.style.width = `${(barPosition(v.sanctuaryRadius, max) * 100).toFixed(2)}%`;
@@ -302,12 +254,13 @@ export class Hud {
     const raid = v.raid ?? null;
     this.top.classList.toggle('raid', raid !== null);
     this.bottom.classList.toggle('raid', raid !== null);
-    this.compass.style.visibility = raid ? 'hidden' : '';
+    // 거리 바는 날아가는 동안, 습격 글자는 습격 동안만. 위에서 보는 습격에는 지도가 없다
+    setShown(this.top, flying || raid !== null);
+    setShown(this.map.el, raid === null);
+    if (!raid) this.map.update(v, bearing);
     setText(this.barText, raid
       ? `${formatNumber(raid.left)}마리 · ${formatDistance(raid.distance)} · ${raid.fence ? `울타리 ${Math.ceil(raid.fence * 100)}%` : `집 ${Math.ceil(raid.house * 100)}%`}`
-      : flying
-        ? `${formatDistance(v.skillDistance ?? 0)} / ${formatDistance(max)}`
-        : `최고 ${formatDistance(v.bestDistance)} / ${formatDistance(max)}`);
+      : `${formatDistance(v.skillDistance ?? 0)} / ${formatDistance(max)}`);
 
     // 골드·판 중 기록·빨리 감기
     setText(this.goldText, formatNumber(v.gold));
@@ -333,6 +286,7 @@ export class Hud {
     setShown(this.bottom, yard);
     if (!yard) return;
     const c = Math.min(1, Math.max(0, Number.isFinite(v.charge) ? v.charge : 0));
+    setShown(this.charge, c > 0);
     this.chargeFill.style.width = `${(c * 100).toFixed(1)}%`;
     this.chargeFill.classList.toggle('full', c >= 1);
     for (const cls of CLASS_ORDER) {
@@ -381,11 +335,5 @@ export class Hud {
   dispose(): void {
     if (this.toastTimer) clearTimeout(this.toastTimer);
     this.root.remove();
-  }
-
-  private placeMark(m: HTMLElement, bearing: number, view: number): void {
-    const p = stripPosition(bearing, view);
-    setShown(m, p !== null);
-    if (p !== null) setLeft(m, p);
   }
 }

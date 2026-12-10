@@ -66,11 +66,11 @@ export class SpectacleView implements ImpactSink {
   get cutting(): boolean { return this.cutIn.active; }
 
   /**
-   * 숄더뷰에서 선두 용사 가슴이 놓이는 화면 자리(NDC). 파티는 그 왼쪽 위로 늘어서므로 그 둘레의 차지 덧그림을 걷어 낸다.
+   * 백뷰에서 선두 용사 가슴이 놓이는 화면 자리(NDC). 파티가 그 양옆에 늘어서므로 그 둘레의 차지 덧그림을 걷어 낸다.
    */
   setHeroAnchor(ndcX: number, ndcY: number): void {
     const cx = (ndcX + 1) / 2, cy = (ndcY + 1) / 2;
-    this.screen.state.keepRect.set(cx - 0.09, cy + 0.02, 0.24, 0.34);
+    this.screen.state.keepRect.set(cx, cy + 0.02, 0.24, 0.34);
   }
 
   setTier(tier: number): void {

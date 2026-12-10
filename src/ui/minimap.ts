@@ -1,0 +1,89 @@
+// 왼쪽 위의 둥근 미니맵: 집이 가운데, 지금 보는 쪽이 늘 위. 네 땅의 색, 보물·우두머리·마왕성, 지금까지 닿은 거리(점선),
+// 겨누는 쪽(부채꼴), 날아가는 기술, 습격이 오는 쪽(붉은 화살)을 그린다.
+import type { SectorDef } from '../sim/types';
+import { ICON, type HudView } from './hud';
+
+const TAU = Math.PI * 2;
+const DEG = Math.PI / 180;
+/** 1보다 작을수록 가까운 곳을 넓게 편다. */
+const SPREAD = 0.6;
+const LAND: Record<string, string> = { default: '#86cf5c', autumn: '#e0a445', swamp: '#5f8f6a', snow: '#e8f0f8' };
+const INK = '#1d1420';
+
+/** 방위 bearing, 거리 r의 곳이 놓이는 지도 자리(반지름 1, 오른쪽·아래가 +). view: 지금 보는 방위. */
+export function mapPoint(bearing: number, r: number, view: number, max: number): { x: number; y: number } {
+  const k = Math.pow(Math.min(1, Math.max(0, r / max)), SPREAD);
+  return { x: k * Math.sin(bearing - view), y: -k * Math.cos(bearing - view) };
+}
+
+const shapeOf = (svg: string): Path2D => new Path2D(/ d="([^"]+)"/.exec(svg)![1]);
+
+export class Minimap {
+  readonly el = document.createElement('canvas');
+  private readonly g = this.el.getContext('2d')!;
+  private readonly shape = { house: shapeOf(ICON.house), castle: shapeOf(ICON.castle), miniboss: shapeOf(ICON.miniboss), chest: shapeOf(ICON.chest) };
+
+  constructor(parent: HTMLElement, private readonly max: number, private readonly sectors: readonly SectorDef[]) {
+    this.el.className = 'hud-map';
+    parent.appendChild(this.el);
+  }
+
+  /** bearing: 지금 보는 방위(깨진 값이 걸러진 것). */
+  update(v: HudView, bearing: number): void {
+    const size = this.el.clientWidth;
+    if (size <= 0) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), px = Math.round(size * dpr);
+    if (this.el.width !== px) this.el.width = this.el.height = px;
+    const g = this.g, c = size / 2, R = c - 12;             // 둘레는 가장자리 표식 자리로 남긴다
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, size, size);
+    g.translate(c, c);
+
+    g.globalAlpha = 0.88;
+    for (const s of this.sectors) {
+      g.beginPath(); g.moveTo(0, 0);
+      g.arc(0, 0, R, s.fromDeg * DEG - bearing - Math.PI / 2, s.toDeg * DEG - bearing - Math.PI / 2);
+      g.fillStyle = LAND[s.theme] ?? LAND.default; g.fill();
+    }
+    g.globalAlpha = 1;
+    // 겨누는 쪽
+    g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, R, -Math.PI / 2 - 0.16, -Math.PI / 2 + 0.16);
+    g.fillStyle = 'rgba(255, 255, 230, 0.6)'; g.fill();
+    // 지금까지 닿은 거리
+    const reach = R * -mapPoint(0, v.bestDistance, 0, this.max).y;
+    if (reach > 8) {
+      g.beginPath(); g.arc(0, 0, reach, 0, TAU); g.setLineDash([3, 4]); g.lineWidth = 1.5; g.strokeStyle = 'rgba(29, 20, 32, 0.6)'; g.stroke(); g.setLineDash([]);
+    }
+    g.beginPath(); g.arc(0, 0, R, 0, TAU); g.lineWidth = 4; g.strokeStyle = INK; g.stroke();
+
+    for (const l of v.landmarks) {
+      const p = mapPoint(l.bearing, l.r, bearing, this.max);
+      this.badge(p.x * R, p.y * R, this.shape[l.kind], !l.reachable ? '#b9b4ac' : l.kind === 'chest' ? '#ffd23a' : '#ff6a4a', l.reachable ? 16 : 12);
+    }
+    const castle = mapPoint(0, this.max, bearing, this.max);
+    this.badge(castle.x * R, castle.y * R, this.shape.castle, '#d59bff', 18);
+    this.badge(0, 0, this.shape.house, '#fff6dc', 16);
+
+    if (v.phase === 'run' && v.skillDistance !== null && Number.isFinite(v.skillDistance)) {
+      const y = mapPoint(0, v.skillDistance, 0, this.max).y * R;
+      g.beginPath(); g.moveTo(0, 0); g.lineTo(0, y); g.lineWidth = 3; g.strokeStyle = '#ff8a2c'; g.stroke();
+      g.beginPath(); g.arc(0, y, 4.5, 0, TAU); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 2; g.stroke();
+    }
+    if (v.raidBearing !== null) {
+      g.save(); g.rotate(v.raidBearing - bearing);
+      g.beginPath(); g.moveTo(0, -R + 8); g.lineTo(-9, -R - 10); g.lineTo(9, -R - 10); g.closePath();
+      g.fillStyle = '#ff3a2e'; g.fill(); g.lineWidth = 2; g.strokeStyle = INK; g.stroke();
+      g.restore();
+    }
+  }
+
+  /** 먹선을 두른 그림 하나(24×24 그림을 s 크기로). */
+  private badge(x: number, y: number, shape: Path2D, color: string, s: number): void {
+    const g = this.g, k = s / 24;
+    g.save();
+    g.translate(x - s / 2, y - s / 2); g.scale(k, k);
+    g.lineJoin = 'round'; g.lineWidth = 3 / k; g.strokeStyle = INK; g.stroke(shape);
+    g.fillStyle = color; g.fill(shape, 'evenodd');
+    g.restore();
+  }
+}
