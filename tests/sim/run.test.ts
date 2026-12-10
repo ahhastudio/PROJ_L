@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
 import { corridorMonsters, maxShotDistance, monstersNear } from '../../src/sim/field';
-import { burnUndead, createProjectile, stepProjectile } from '../../src/sim/projectiles';
+import { burnDemonic, createProjectile, stepProjectile } from '../../src/sim/projectiles';
 import { RunSim } from '../../src/sim/run';
 import { computeStats } from '../../src/sim/stats';
 import { newProgress } from '../../src/sim/progress';
@@ -17,10 +17,10 @@ const road = (seed: number, bearing = 0, ox = 0, oy = 0): Monster[] =>
 function mkStats(over: Partial<PartyStats> = {}): PartyStats {
   return {
     active: ['sword'], main: 'sword', chargeTime: 1.5, sway: 0, flightSpeed: 1000, goldMult: 1, autoFire: false,
-    sword: { power: 30, halfWidth: 2.5 },
+    sword: { power: 30, halfWidth: 2.5, keep: 0 },
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
-    mage: { power: 50, halfWidth: 2, radius: 4, pierce: 2 },
-    priest: { reach: 150, powerSave: 0.25, undeadDps: 1, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 },
+    mage: { power: 50, halfWidth: 2, radius: 4, cost: 6 },
+    priest: { reach: 150, powerSave: 0.25, demonDps: 1, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { power: 1, cooldownMult: 1 },
     ...over,
@@ -32,7 +32,7 @@ let nextId = 1;
 function mk(d: number, hp: number, over: Partial<Monster> = {}): Monster {
   return {
     id: nextId++, key: `t${nextId}`, type: 't', d, x: 0, wx: 0, wy: 0, hp, maxHp: hp, gold: 3, radius: 0.5, height: 2,
-    undead: false, blocksRoad: false, alive: true, burned: false, ...over,
+    demonic: false, blocksRoad: false, alive: true, burned: false, ...over,
   };
 }
 
@@ -104,9 +104,9 @@ describe('RunSim', () => {
     expect(sim.step(1 / b.simHz)).toEqual([]);
   });
 
-  it('finishes when sanctuary burns every undead and flight stops early', () => {
-    const stats = withActive(['sword', 'priest'], { sword: { power: 0.001, halfWidth: 2.5 } });
-    const ms = [mk(50, 1, { undead: true, x: 5 }), mk(80, 1, { undead: true, x: -5 })];
+  it('finishes when sanctuary burns every demonic and flight stops early', () => {
+    const stats = withActive(['sword', 'priest'], { sword: { power: 0.001, halfWidth: 2.5, keep: 0 } });
+    const ms = [mk(50, 1, { demonic: true, x: 5 }), mk(80, 1, { demonic: true, x: -5 })];
     const { sim } = play(stats, ms);
     expect(sim.finished).toBe(true);
     expect(ms.every((m) => !m.alive)).toBe(true);
@@ -114,7 +114,7 @@ describe('RunSim', () => {
   });
 
   it('kills the demon lord due north with enormous power and keeps gold finite', () => {
-    const stats = withActive(['sword'], { sword: { power: 1e12, halfWidth: 2.5 } });
+    const stats = withActive(['sword'], { sword: { power: 1e12, halfWidth: 2.5, keep: 0 } });
     const { sim } = play(stats, road(1, 0));
     const r = sim.result();
     expect(r.demonLordKilled).toBe(true);
@@ -122,14 +122,14 @@ describe('RunSim', () => {
   });
 
   it('kills the demon lord from the south edge of the yard', () => {
-    const stats = withActive(['sword'], { sword: { power: 1e12, halfWidth: 2.5 } });
+    const stats = withActive(['sword'], { sword: { power: 1e12, halfWidth: 2.5, keep: 0 } });
     const launch = { ...FULL, oy: -b.yardRadius };
     const { sim } = play(stats, road(1, 0, 0, -b.yardRadius), launch);
     expect(sim.result().demonLordKilled).toBe(true);
   });
 
   it('a shot due south from the north edge flies to roadLength + yardRadius, distance capped at roadLength', () => {
-    const stats = withActive(['sword'], { sword: { power: 1e12, halfWidth: 2.5 } });
+    const stats = withActive(['sword'], { sword: { power: 1e12, halfWidth: 2.5, keep: 0 } });
     const launch = { ...FULL, oy: b.yardRadius, bearing: Math.PI };
     const { sim, events } = play(stats, road(1, Math.PI, 0, b.yardRadius), launch);
     const end = events.find((e) => e.type === 'projEnd');
@@ -140,7 +140,7 @@ describe('RunSim', () => {
   });
 
   it('due south misses the demon lord and ends at the road length', () => {
-    const stats = withActive(['sword'], { sword: { power: 1e12, halfWidth: 2.5 } });
+    const stats = withActive(['sword'], { sword: { power: 1e12, halfWidth: 2.5, keep: 0 } });
     const launch = { ...FULL, bearing: Math.PI };
     const { sim } = play(stats, road(1, Math.PI), launch);
     const r = sim.result();
@@ -151,7 +151,7 @@ describe('RunSim', () => {
   it('reports a landmark killed by aiming at its bearing', () => {
     const def = data.landmarks[0];
     const bearing = (def.bearingDeg * Math.PI) / 180;
-    const stats = withActive(['sword'], { sword: { power: 1e12, halfWidth: 2.5 } });
+    const stats = withActive(['sword'], { sword: { power: 1e12, halfWidth: 2.5, keep: 0 } });
     const { sim } = play(stats, road(1, bearing), { ...FULL, bearing });
     expect(sim.result().landmarksKilled).toEqual([def.id]);
     expect(play(stats, road(1, Math.PI), { ...FULL, bearing: Math.PI }).sim.result().landmarksKilled).toEqual([]);
@@ -163,7 +163,7 @@ describe('RunSim', () => {
     const before = ms
       .filter((m) => m.d < barrier.d && (m.blocksRoad || Math.abs(m.x) <= 2.5 + m.radius))
       .reduce((s, m) => s + m.hp, 0);
-    const stats = withActive(['sword'], { sword: { power: before + barrier.hp * 0.9, halfWidth: 2.5 } });
+    const stats = withActive(['sword'], { sword: { power: before + barrier.hp * 0.9, halfWidth: 2.5, keep: 0 } });
     const { sim } = play(stats, ms);
     const r = sim.result();
     expect(r.demonLordKilled).toBe(false);
@@ -188,7 +188,7 @@ function referenceRun(stats: PartyStats, monsters: Monster[], launch: Launch): S
       launched++;
       out.push({ type: 'launch', cls: p.cls, projId: p.id });
     }
-    burnUndead(monsters, stats, dt, out);
+    burnDemonic(monsters, stats, dt, out);
     for (const p of projectiles) stepProjectile(p, monsters, stats, b, dt, 0, out);
     time += dt;
     const spent = launched >= flying.length && !projectiles.some((p) => p.alive);
@@ -221,7 +221,7 @@ describe('RunSim monster window', () => {
 
   it('still burns a monster the fireball already passed when the blast reaches back', () => {
     // 파이어볼(폭 0.5)은 옆으로 2m 떨어진 A를 지나치고, 2m 앞의 B에서 터진다. 폭발(반지름 4)이 뒤의 A에 닿는다.
-    const stats = withActive(['mage'], { main: 'mage', flightSpeed: 40, mage: { power: 50, halfWidth: 0.5, radius: 4, pierce: 0 } });
+    const stats = withActive(['mage'], { main: 'mage', flightSpeed: 40, mage: { power: 50, halfWidth: 0.5, radius: 4, cost: 6 } });
     const make = () => [mk(10, 100, { x: 2 }), mk(12, 100)];
     const want = referenceRun(stats, make(), FULL);
     const ms = make();

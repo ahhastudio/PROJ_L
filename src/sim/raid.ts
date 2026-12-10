@@ -1,5 +1,5 @@
 import { toLocal, toWorld } from './field';
-import { burnUndead, createProjectile, stepProjectile } from './projectiles';
+import { burnDemonic, createProjectile, stepProjectile } from './projectiles';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
 import { CLASS_ORDER } from './types';
@@ -45,7 +45,7 @@ export class RaidSim {
       this.monsters.push({
         id: i, key: `raid:${i}`, type, d: dist, x: 0,
         wx: w.wx, wy: w.wy, hp, maxHp: hp, gold: monsterGold(type, gate, data),
-        radius: def.radius, height: def.height, undead: def.undead, blocksRoad: def.blocksRoad, alive: true, burned: false,
+        radius: def.radius, height: def.height, demonic: def.demonic, blocksRoad: def.blocksRoad, alive: true, burned: false,
       });
     }
   }
@@ -104,7 +104,7 @@ export class RaidSim {
 
     // 결계는 집을 중심으로 한 원: 거리는 집에서 잰다
     for (const m of this.monsters) if (m.alive) m.d = Math.hypot(m.wx, m.wy);
-    burnUndead(this.monsters, stats, dt, out);
+    burnDemonic(this.monsters, stats, dt, out);
     for (const p of this.projectiles) {
       for (const m of this.monsters) {
         if (!m.alive) continue;

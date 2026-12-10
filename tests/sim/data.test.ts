@@ -51,8 +51,8 @@ describe('nodes.json 구조', () => {
     const required: Record<string, string[]> = {
       sword: ['sword.power', 'sword.halfWidth'],
       archer: ['unlock.archer', 'archer.power', 'archer.pierceKeep'],
-      mage: ['unlock.mage', 'mage.power', 'mage.radius', 'mage.pierce'],
-      priest: ['unlock.priest', 'priest.reach', 'priest.powerSave', 'priest.undeadDps'],
+      mage: ['unlock.mage', 'mage.power', 'mage.radius', 'mage.cost'],
+      priest: ['unlock.priest', 'priest.reach', 'priest.powerSave', 'priest.demonDps'],
       combo: ['combo.holyBlade', 'combo.fireArrow', 'combo.shatter'],
       common: ['chargeTime', 'sway', 'flightSpeed', 'goldMult'],
       lazy: ['autoFire'],
@@ -71,10 +71,10 @@ describe('nodes.json 구조', () => {
     expect(ops.filter((o) => o === 'mul').length).toBeGreaterThanOrEqual(2);
   });
 
-  it('mage.pierce는 add 1, maxLevel 3 이상', () => {
-    const n = nodes.find((x) => x.effects.some((e) => e.stat === 'mage.pierce'))!;
-    expect(n.effects.find((e) => e.stat === 'mage.pierce')).toMatchObject({ op: 'add', value: 1 });
-    expect(n.maxLevel).toBeGreaterThanOrEqual(3);
+  it('mage.cost는 1보다 작은 mul로 줄인다', () => {
+    const n = nodes.find((x) => x.effects.some((e) => e.stat === 'mage.cost'))!;
+    expect(n.effects[0].op).toBe('mul');
+    expect(n.effects[0].value).toBeLessThan(1);
   });
 
   it('priest.reach는 mul 노드로 키운다', () => {

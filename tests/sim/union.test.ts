@@ -19,10 +19,10 @@ const ALL: ClassId[] = ['sword', 'archer', 'mage', 'priest'];
 function mkStats(over: Partial<PartyStats> = {}): PartyStats {
   return {
     active: ['sword', 'archer', 'mage', 'priest'], main: 'sword', chargeTime: 1.5, sway: 0, flightSpeed: 1000, goldMult: 1, autoFire: false,
-    sword: { power: 30, halfWidth: 2.5 },
+    sword: { power: 30, halfWidth: 2.5, keep: 0 },
     archer: { power: 60, halfWidth: 0.5, pierceKeep: 0.5 },
-    mage: { power: 50, halfWidth: 0.5, radius: 4, pierce: 0 },
-    priest: { reach: 150, powerSave: 0.25, undeadDps: 1, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 },
+    mage: { power: 50, halfWidth: 0.5, radius: 4, cost: 6 },
+    priest: { reach: 150, powerSave: 0.25, demonDps: 1, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { power: 1, cooldownMult: 1 },
     ...over,
@@ -33,7 +33,7 @@ let nextId = 1;
 function mk(d: number, hp: number, over: Partial<Monster> = {}): Monster {
   return {
     id: nextId++, key: `t${nextId}`, type: 't', d, x: 0, wx: 0, wy: d, hp, maxHp: hp, gold: 3, radius: 0.5, height: 2,
-    undead: false, blocksRoad: false, alive: true, burned: false, ...over,
+    demonic: false, blocksRoad: false, alive: true, burned: false, ...over,
   };
 }
 
@@ -207,7 +207,7 @@ describe('합동기 판', () => {
   });
 
   it('힘 소모가 1보다 작고 처치는 union 몫', () => {
-    const s = mkStats({ priest: { reach: 0, powerSave: 0, undeadDps: 0, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 } });
+    const s = mkStats({ priest: { reach: 0, powerSave: 0, demonDps: 0, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 } });
     const hp = unionPower(findUnion(ALL, data)!, s, 1, b) / 4;
     const { events } = play(s, Array.from({ length: 12 }, (_, i) => mk(200 + i * 5, hp)), ALL);
     const kills = events.filter((e) => e.type === 'kill') as Extract<SimEvent, { type: 'kill' }>[];

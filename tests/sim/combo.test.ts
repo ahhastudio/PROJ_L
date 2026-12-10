@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
-import { burnUndead, createProjectile, explodeAt, stepProjectile } from '../../src/sim/projectiles';
+import { burnDemonic, createProjectile, explodeAt, stepProjectile } from '../../src/sim/projectiles';
 import type { ClassId, Monster, PartyStats, SimEvent } from '../../src/sim/types';
 
 const b = GAME_DATA.balance;
@@ -8,10 +8,10 @@ const b = GAME_DATA.balance;
 function mkStats(over: Partial<PartyStats> = {}): PartyStats {
   return {
     active: ['mage'], main: 'sword', chargeTime: 1.5, sway: 0, flightSpeed: 1000, goldMult: 1, autoFire: false,
-    sword: { power: 30, halfWidth: 2.5 },
+    sword: { power: 30, halfWidth: 2.5, keep: 0 },
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
-    mage: { power: 40, halfWidth: 2, radius: 4, pierce: 0 },
-    priest: { reach: 150, powerSave: 0.25, undeadDps: 1, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 },
+    mage: { power: 40, halfWidth: 2, radius: 4, cost: 6 },
+    priest: { reach: 150, powerSave: 0.25, demonDps: 1, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { power: 1, cooldownMult: 1 },
     ...over,
@@ -21,7 +21,7 @@ let nextId = 1;
 function mk(d: number, hp: number, over: Partial<Monster> = {}): Monster {
   return {
     id: nextId++, key: `t${nextId}`, type: 't', d, x: 0, wx: 0, wy: 0, hp, maxHp: hp, gold: 3, radius: 0.5, height: 2,
-    undead: false, blocksRoad: false, alive: true, burned: false, ...over,
+    demonic: false, blocksRoad: false, alive: true, burned: false, ...over,
   };
 }
 const withPriest = (s: PartyStats): PartyStats => ({ ...s, active: [...s.active, 'priest'] as ClassId[] });
@@ -29,7 +29,7 @@ const withPriest = (s: PartyStats): PartyStats => ({ ...s, active: [...s.active,
 describe('combos', () => {
   it('shatter: a sword wave finishes a burned monster at amplified damage', () => {
     const stats = mkStats({
-      active: ['sword', 'mage'], sword: { power: 100, halfWidth: 2.5 },
+      active: ['sword', 'mage'], sword: { power: 100, halfWidth: 2.5, keep: 0 },
       combo: { holyBlade: 0, fireArrow: 0, shatter: 0.5 },
       union: { power: 1, cooldownMult: 1 },
     });
@@ -76,7 +76,7 @@ describe('combos', () => {
   });
   it('holyBlade halves sword cost inside the sanctuary with powerSave 0.25', () => {
     const stats = withPriest(mkStats({
-      active: ['sword'], sword: { power: 100, halfWidth: 2.5 },
+      active: ['sword'], sword: { power: 100, halfWidth: 2.5, keep: 0 },
       combo: { holyBlade: 0.25, fireArrow: 0, shatter: 0 },
       union: { power: 1, cooldownMult: 1 },
     }));
@@ -86,28 +86,28 @@ describe('combos', () => {
   });
 });
 
-describe('burnUndead', () => {
-  const priest = (): PartyStats => withPriest(mkStats({ priest: { reach: 150, powerSave: 0.25, undeadDps: 4, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 } }));
-  it('burns undead inside reach only', () => {
-    const skel = mk(100, 10, { undead: true });
-    const farSkel = mk(200, 10, { undead: true });
+describe('burnDemonic', () => {
+  const priest = (): PartyStats => withPriest(mkStats({ priest: { reach: 150, powerSave: 0.25, demonDps: 4, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 } }));
+  it('burns demonic inside reach only', () => {
+    const skel = mk(100, 10, { demonic: true });
+    const farSkel = mk(200, 10, { demonic: true });
     const goblin = mk(100, 10);
-    burnUndead([skel, farSkel, goblin], priest(), 0.5, []);
+    burnDemonic([skel, farSkel, goblin], priest(), 0.5, []);
     expect(skel.hp).toBe(8);
     expect(farSkel.hp).toBe(10);
     expect(goblin.hp).toBe(10);
   });
-  it('emits a priest kill when the undead dies', () => {
-    const skel = mk(100, 1, { undead: true });
+  it('emits a priest kill when the demonic dies', () => {
+    const skel = mk(100, 1, { demonic: true });
     const out: SimEvent[] = [];
-    burnUndead([skel], priest(), 0.5, out);
+    burnDemonic([skel], priest(), 0.5, out);
     expect(skel.alive).toBe(false);
     expect(skel.hp).toBe(0);
     expect(out).toEqual([{ type: 'kill', monsterId: skel.id, gold: 3, by: 'priest' }]);
   });
   it('does nothing without the priest', () => {
-    const skel = mk(100, 10, { undead: true });
-    burnUndead([skel], mkStats({ priest: { reach: 150, powerSave: 0.25, undeadDps: 4, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 } }), 0.5, []);
+    const skel = mk(100, 10, { demonic: true });
+    burnDemonic([skel], mkStats({ priest: { reach: 150, powerSave: 0.25, demonDps: 4, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 } }), 0.5, []);
     expect(skel.hp).toBe(10);
   });
 });

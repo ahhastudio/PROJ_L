@@ -23,7 +23,6 @@ export function createProjectile(
     id, cls, d: startD, x: 0,
     ox: launch.ox, oy: launch.oy, bearing: launch.bearing,
     power,
-    pierceLeft: cls === 'mage' ? stats.mage.pierce : 0,
     skipUntilD: 0,
     alive: true,
     h0, slope, endD, endReason,
@@ -90,17 +89,20 @@ export function explodeAt(
   for (const m of touched) m.burned = true;
 }
 
-/** 생츄어리: 사거리 안의 언데드를 초당 undeadDps로 태운다. */
-export function burnUndead(monsters: Monster[], stats: PartyStats, dt: number, out: SimEvent[]): void {
+/** 생츄어리: 사거리 안의 악마속성(길을 막는 문지기·결계는 빼고)을 초당 demonDps로 태운다. */
+export function burnDemonic(monsters: Monster[], stats: PartyStats, dt: number, out: SimEvent[]): void {
   if (!stats.active.includes('priest')) return;
   for (const m of monsters) {
-    if (!m.alive || !m.undead || m.d > stats.priest.reach) continue;
-    m.hp -= Math.min(stats.priest.undeadDps * dt, m.hp);
+    if (!m.alive || !m.demonic || m.blocksRoad || m.d > stats.priest.reach) continue;
+    m.hp -= Math.min(stats.priest.demonDps * dt, m.hp);
     if (m.hp <= 0) killMonster(m, 'priest', stats, out);
   }
 }
 
-/** 파이어볼: 첫 접촉 몬스터 위치에서 폭발하고, 남은 관통이 있으면 폭발 뒤에서 계속 날아간다. */
+/**
+ * 파이어볼: 첫 접촉 몬스터 위치에서 지금 힘만큼 폭발한다. 그 몬스터가 쓰러지면 체력 × mage.cost만큼 힘을 잃고, 힘이 남으면 폭발 너머로
+ * 계속 날아가 또 터진다. 못 쓰러뜨렸거나 힘이 다하면 끝난다.
+ */
 function stepFireball(
   p: Projectile, monsters: Monster[], stats: PartyStats, b: Balance,
   d1: number, slack: number, out: SimEvent[], reason: ProjEndReason | null,
@@ -118,15 +120,13 @@ function stepFireball(
     const x = hit.blocksRoad ? 0 : hit.x;
     const inSanctuary = stats.active.includes('priest') && hit.d <= stats.priest.reach;
     const damage = p.power * (inSanctuary ? 1 + stats.priest.powerSave : 1);
+    const spent = (hit.hp / (hit.burned ? 1 + stats.combo.shatter : 1)) * stats.mage.cost * sanctuaryFactor(p, hit, stats);
     explodeAt(hit.d, x, stats.mage.radius, damage, 'mage', p.id, monsters, stats, out, p.slope === 0 ? 0 : projectileHeight(p, hit.d));
     p.d = hit.d;
     p.x = x;
-    if (p.pierceLeft > 0) {
-      p.pierceLeft -= 1;
-      p.skipUntilD = hit.d + stats.mage.radius;
-    } else {
-      endProjectile(p, out);
-    }
+    if (!hit.alive) p.power = Math.max(0, p.power - spent);
+    if (hit.alive || p.power <= 0) endProjectile(p, out);
+    else p.skipUntilD = hit.d + stats.mage.radius;
     return;
   }
   p.d = d1;
@@ -163,16 +163,20 @@ function stepShot(
 
   const d0 = p.d;
   const free = d0 + stats.flightSpeed * dt;
-  const reason = clipped(p, free) ? p.endReason : null;
-  const d1 = reason ? Math.max(d0, p.endD) : free;
+  const wave = p.cls === 'priest';
+  // 빛의 물결은 range까지만 닿는다
+  const limit = wave ? stats.priest.range : maxShotDistance(b);
+  const end = clipped(p, free) ? Math.max(d0, p.endD) : free;
+  const reason = clipped(p, free) && !(wave && end > limit) ? p.endReason : null;
+  const d1 = wave ? Math.min(end, limit) : end;
   if (p.cls === 'mage') {
     stepFireball(p, monsters, stats, b, d1, slack, out, reason);
     return;
   }
   const halfWidth = p.union ? p.union.halfWidth : stats[p.cls as ClassId].halfWidth;
   const classFactor = p.cls === 'archer' ? 1 - stats.archer.pierceKeep
-    : p.cls === 'priest' ? 1 - stats.priest.keep
-    : p.cls === 'union' ? b.union.cost : 1;
+    : p.cls === 'union' ? b.union.cost
+    : p.cls === 'sword' ? 1 - stats.sword.keep : 1;
 
   const targets = monsters
     .filter((m) => {
@@ -184,11 +188,13 @@ function stepShot(
 
   for (const m of targets) {
     if (!m.alive) continue;   // 화살 처치 폭발에 먼저 죽은 몬스터
-    const mult = (m.burned ? 1 + stats.combo.shatter : 1) * (p.cls === 'priest' && m.undead ? stats.priest.undeadMult : 1);
+    if (p.passed?.has(m.id)) continue;
+    const mult = (m.burned ? 1 + stats.combo.shatter : 1) * (p.cls === 'priest' && m.demonic ? stats.priest.demonMult : 1);
     const hpBefore = m.hp;
     const damage = Math.min(p.power * mult, hpBefore);
     m.hp = hpBefore - damage;
-    p.power -= (damage / mult) * classFactor * sanctuaryFactor(p, m, stats);
+    // 빛의 물결은 힘이 줄지 않는다
+    if (!wave) p.power -= (damage / mult) * classFactor * sanctuaryFactor(p, m, stats);
     p.d = m.d;
     p.x = 0;
     out.push({ type: 'hit', projId: p.id, monsterId: m.id, damage });
@@ -196,6 +202,8 @@ function stepShot(
       killMonster(m, p.cls, stats, out);
       const boom = p.cls === 'archer' ? stats.combo.fireArrow * Math.max(p.power, 0) : 0;
       if (boom > 0) explodeAt(m.d, m.x, b.fireArrowRadius, boom, 'archer', p.id, monsters, stats, out, p.slope === 0 ? 0 : projectileHeight(p, m.d));
+    } else if (wave && !m.blocksRoad) {
+      (p.passed ??= new Set()).add(m.id);     // 못 쓰러뜨려도 지나간다(문지기·결계에는 막힌다)
     } else {
       endProjectile(p, out);
       return;
@@ -210,5 +218,5 @@ function stepShot(
   p.d = d1;
   p.x = 0;
   if (reason) endProjectile(p, out, reason);
-  else if (d1 >= maxShotDistance(b)) endProjectile(p, out);
+  else if (d1 >= limit) endProjectile(p, out);
 }

@@ -385,7 +385,7 @@ export class Game {
       const id = --this.companionShotId;          // 판의 기술 번호(양수)와 겹치지 않게
       this.companionShots.push({
         id, cls: shot.cls, d: 0, x: 0, ox: spot.wx, oy: spot.wy, bearing: this.viewBearing + (Math.random() - 1) * 0.3,       // 조준선을 가로지르지 않게 왼쪽으로만
-        power: 0, pierceLeft: 0, skipUntilD: 0, alive: true, blast: 0,
+        power: 0, skipUntilD: 0, alive: true, blast: 0,
         h0: this.data.balance.shot.launchHeight, slope: 0, endD: COMPANION_SHOT_RANGE, endReason: null,
       });
       this.effects.onEvent({ type: 'launch', cls: shot.cls, projId: id }, this.companionShots);
@@ -498,8 +498,16 @@ export class Game {
     this.view.setOnlyRun(false);
   }
 
+  /** 기술 모양의 폭을 지금 능력치로. */
+  private applyShotWidths(): void {
+    this.effects.setSwordHalfWidth(this.stats.sword.halfWidth);
+    this.effects.setPriestHalfWidth(this.stats.priest.halfWidth);
+    this.effects.setBreakWidths(this.stats.archer.halfWidth, this.stats.mage.halfWidth);
+  }
+
   private refreshParty(): void {
     this.stats = computeStats(this.progress, this.data);
+    this.applyShotWidths();
     const before = this.unlocked;
     this.pick.sync(this.progress, this.stats);
     this.unlocked = unlockedClasses(this.progress, this.data);
@@ -530,9 +538,7 @@ export class Game {
     const sim = new RunSim(this.data, this.stats, monsters, launch, u.members);
     const union = sim.union;
     this.view.setRun(monsters);
-    this.effects.setSwordHalfWidth(this.stats.sword.halfWidth);
-    this.effects.setPriestHalfWidth(this.stats.priest.halfWidth);
-    this.effects.setBreakWidths(this.stats.archer.halfWidth, this.stats.mage.halfWidth);
+    this.applyShotWidths();
     this.stepper.reset();
     this.charge = this.zoom = 0;
     this.viewBearing = launch.bearing;
@@ -727,9 +733,7 @@ export class Game {
     this.view.setRun(sim.monsters);
     // 습격 중에는 습격 몬스터만 보인다(서 있는 들판 무리와 헷갈리지 않게)
     this.view.setOnlyRun(true);
-    this.effects.setSwordHalfWidth(this.stats.sword.halfWidth);
-    this.effects.setPriestHalfWidth(this.stats.priest.halfWidth);
-    this.effects.setBreakWidths(this.stats.archer.halfWidth, this.stats.mage.halfWidth);
+    this.applyShotWidths();
     this.effects.setFlightSpeed(this.stats.flightSpeed);
     this.stepper.reset();
     this.charge = this.zoom = 0;

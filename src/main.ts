@@ -128,7 +128,7 @@ function makeMonster(id: number, type: string, d: number, x: number, ox = 0, oy 
   const hp = monsterHp(type, r, GAME_DATA);
   return {
     id, key: `scene:${id}`, type, d, x, wx: w.wx, wy: w.wy, hp, maxHp: hp, gold: monsterGold(type, r, GAME_DATA),
-    radius: def.radius, height: def.height, undead: def.undead, blocksRoad: def.blocksRoad, alive: true, burned: false,
+    radius: def.radius, height: def.height, demonic: def.demonic, blocksRoad: def.blocksRoad, alive: true, burned: false,
   };
 }
 
@@ -217,10 +217,10 @@ const chargeScene: SceneSetup = ({ stage, world, rig }) => {
 
 const FX_STATS: PartyStats = {
   active: ['sword', 'archer', 'mage'], main: 'sword', chargeTime: 1.5, sway: 0, flightSpeed: 40, goldMult: 1, autoFire: false,
-  sword: { power: 40, halfWidth: 3 },
+  sword: { power: 40, halfWidth: 3, keep: 0 },
   archer: { power: 9, halfWidth: 0.5, pierceKeep: 0.5 },
-  mage: { power: 40, halfWidth: 0.5, radius: 4, pierce: 2 },
-  priest: { reach: 60, powerSave: 0.25, undeadDps: 5, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 },
+  mage: { power: 40, halfWidth: 0.5, radius: 4, cost: 6 },
+  priest: { reach: 60, powerSave: 0.25, demonDps: 5, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
   combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
   union: { power: 1, cooldownMult: 1 },
 };
@@ -290,7 +290,7 @@ function fxZone(at: number, type: string): SceneSetup {
     };
     reset();
     const proj = (id: number, cls: 'sword' | 'archer' | 'mage', d: number, x: number): Projectile => ({
-      id, cls, d: at + d, x, ox: 0, oy: 0, bearing: 0, power: 1, pierceLeft: 0, skipUntilD: 0, alive: true, blast: 0,
+      id, cls, d: at + d, x, ox: 0, oy: 0, bearing: 0, power: 1, skipUntilD: 0, alive: true, blast: 0,
       h0: 1.2, slope: 0, endD: 0, endReason: null,
     });
     const projectiles = [proj(1, 'sword', 6, 0), proj(2, 'archer', 9, -3.5), proj(3, 'mage', 11, 3)];
@@ -319,11 +319,12 @@ function fxZone(at: number, type: string): SceneSetup {
 }
 
 /** 기술 모양만: 처치 없이 cls의 기술이 앞으로 날아가는 것을 추적 카메라로 본다. */
-function skillScene(cls: Projectile['cls'], at: number, members: ClassId[] = []): SceneSetup {
+function skillScene(cls: Projectile['cls'], at: number, members: ClassId[] = [], archerWidth = 0.5): SceneSetup {
   return ({ stage, world, rig }) => {
     const effects = new Effects(stage, rig, world);
+    effects.setBreakWidths(archerWidth, 0.5);
     const p: Projectile = {
-      id: 1, cls, d: at, x: 0, ox: 0, oy: 0, bearing: 0, power: 1, pierceLeft: 0, skipUntilD: 0, alive: true, blast: 0,
+      id: 1, cls, d: at, x: 0, ox: 0, oy: 0, bearing: 0, power: 1, skipUntilD: 0, alive: true, blast: 0,
       h0: 1.2, slope: 0, endD: 0, endReason: null, union: findUnion(members, GAME_DATA) ?? undefined,
     };
     return (dt) => {
@@ -339,6 +340,9 @@ const SCENES: Record<string, SceneSetup> = {
   'fx-union': skillScene('union', 300, ['sword', 'archer', 'mage', 'priest']),
   'fx-union2': skillScene('union', 300, ['archer', 'priest']),
   'fx-union3': skillScene('union', 300, ['sword', 'mage', 'priest']),
+  'fx-archer': skillScene('archer', 300),
+  'fx-archer-mid': skillScene('archer', 300, [], 1.5),
+  'fx-archer-thick': skillScene('archer', 300, [], 3),
   'fx-priest': skillScene('priest', 300),
   yard: yardScene(SPOTS.n, 0),
   'yard-e': yardScene(SPOTS.e, 0),

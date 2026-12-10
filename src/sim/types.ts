@@ -92,18 +92,19 @@ export interface SpectacleTuning {
 export interface ZoneDef { id: string; name: string; from: number; to: number; density: number; types: string[]; }
 export interface ZonesData { zones: ZoneDef[]; gatekeepers: number[]; barrierAt: number; demonLordAt: number; }
 /** height: 키(m). 기술은 그 높이가 0..height(+기술 세로 반폭) 안일 때만 닿는다. 길을 막는 것(blocksRoad: 결계 고리·마왕령 결계)은 높이와 상관없이 막는다. */
-export interface MonsterDef { name: string; hpMult: number; goldMult: number; radius: number; height: number; undead: boolean; blocksRoad: boolean; }
+export interface MonsterDef { name: string; hpMult: number; goldMult: number; radius: number; height: number; demonic: boolean; blocksRoad: boolean; }
 export interface ClassesData {
   common: { chargeTime: number; sway: number; flightSpeed: number; goldMult: number };
-  sword: { power: number; halfWidth: number };
+  sword: { power: number; halfWidth: number; keep: number };
   archer: { power: number; halfWidth: number; pierceKeep: number };
-  mage: { power: number; halfWidth: number; radius: number; pierce: number };
-  /** reach·powerSave·undeadDps: 성역. power·halfWidth·undeadMult(언데드에게 주는 피해 배율)·keep(힘 소모를 줄이는 비율): 빛의 물결 */
+  /** cost: 쓰러뜨린 몬스터 체력의 몇 배만큼 힘을 잃나(클수록 관통이 약하다) */
+  mage: { power: number; halfWidth: number; radius: number; cost: number };
+  /** reach·powerSave·demonDps: 성역. power·halfWidth·demonMult(악마속성에게 주는 피해 배율)·range(닿는 거리 m): 빛의 물결 */
   priest: PriestStats;
 }
 export interface PriestStats {
-  reach: number; powerSave: number; undeadDps: number;
-  power: number; halfWidth: number; undeadMult: number; keep: number;
+  reach: number; powerSave: number; demonDps: number;
+  power: number; halfWidth: number; demonMult: number; range: number;
 }
 export interface Effect { stat: string; op: 'add' | 'mul' | 'set'; value: number; }
 export type Branch = ClassId | 'combo' | 'common' | 'lazy';
@@ -141,9 +142,9 @@ export interface PartyStats {
   active: ClassId[];           // CLASS_ORDER 순서, 정리 중인 직업 제외
   main: ClassId;               // 판에서 기술을 쏘는 주인공(늘 active 안의 하나, active가 비었으면 검사)
   chargeTime: number; sway: number; flightSpeed: number; goldMult: number; autoFire: boolean;
-  sword: { power: number; halfWidth: number };
+  sword: { power: number; halfWidth: number; keep: number };
   archer: { power: number; halfWidth: number; pierceKeep: number };
-  mage: { power: number; halfWidth: number; radius: number; pierce: number };
+  mage: { power: number; halfWidth: number; radius: number; cost: number };
   priest: PriestStats;
   combo: { holyBlade: number; fireArrow: number; shatter: number };
   union: { power: number; cooldownMult: number };
@@ -156,19 +157,21 @@ export type Attacker = ClassId | 'union';
 export interface Monster {
   id: number; key: string; type: string; d: number; x: number; wx: number; wy: number;
   hp: number; maxHp: number; gold: number;
-  radius: number; height: number; undead: boolean; blocksRoad: boolean; alive: boolean; burned: boolean;
+  radius: number; height: number; demonic: boolean; blocksRoad: boolean; alive: boolean; burned: boolean;
 }
 /** d·x는 발사 기준 좌표. ox·oy·bearing은 그 좌표계(발사 지점과 방위). */
 export interface Projectile {
   id: number; cls: ShotClass; d: number; x: number;
   ox: number; oy: number; bearing: number;
-  power: number; pierceLeft: number; skipUntilD: number; alive: boolean;
+  power: number; skipUntilD: number; alive: boolean;
   /** 직선 탄도: 높이 = h0 + d × slope(slope = tan pitch). endD에서 땅(ground)·하늘(sky)로 끝난다(endReason null이면 없음). */
   h0: number; slope: number; endD: number; endReason: ProjEndReason | null;
   /** 끝나는 자리에서 터질 폭발의 피해(합동기만, 터지면 0). */
   blast: number;
   /** 합동기면 그 조합(참여자·반폭·폭발 반경) */
   union?: UnionSpec;
+  /** 빛의 물결이 때렸지만 쓰러뜨리지 못하고 지나친 몬스터 id(두 번 때리지 않게) */
+  passed?: Set<number>;
 }
 /** 기술이 땅에 닿았다 / 하늘로 날아갔다. */
 export type ProjEndReason = 'ground' | 'sky';
