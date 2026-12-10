@@ -853,22 +853,22 @@ async function checkRaidFraming(ctx: ScenarioCtx, s: DebugState): Promise<void> 
 const gameRaidFail: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
+  await page.evaluate(() => window.__game!.debugAutoFire(false));
   const f = await enterRaid(ctx, 4);
   check(ctx, f.raid !== null && f.raid.left === 300, `첫 습격은 300마리 (${f.raid?.left})`);
   await frames(ctx, 2);
   await checkRaidHud(ctx, await state(page));
   await snap(ctx, 'game-raid-approach');
-  // 습격 중 차지: 마당처럼 조준 안내선(수평)이 나온다
-  await page.evaluate(() => window.__game!.debugHoldCharge(0.8));
-  await page.keyboard.down('Space');
-  const ch = await waitState(ctx, '습격 중 차지', (s) => s.charging && Math.abs(s.charge - 0.8) < 0.01);
-  await frames(ctx, 4);
-  const chg = await state(page);
-  check(ctx, ch.mode === 'raid' && chg.guide, `습격 중 차지에 조준 안내선 (guide ${chg.guide})`);
-  await checkRaidFraming(ctx, chg);
-  await snap(ctx, 'game-raid-charge');
-  await page.evaluate(() => window.__game!.debugHoldCharge(null));
-  await page.keyboard.up('Space');
+  // 커서가 가리키는 쪽으로 방향이 정해지고, 알아서 쏜다
+  await page.mouse.move(1000, 300);
+  await frames(ctx, 2);
+  const right = (await state(page)).aim;
+  await page.mouse.move(280, 300);
+  await frames(ctx, 2);
+  const aimed = await state(page);
+  check(ctx, Math.sin(right - aimed.aim) > 0.5 && aimed.guide, `커서를 따라 공격 방향이 바뀐다 (${right.toFixed(2)} → ${aimed.aim.toFixed(2)}, guide ${aimed.guide})`);
+  await checkRaidFraming(ctx, aimed);
+  await snap(ctx, 'game-raid-aim');
   // 몬스터 쪽으로 돌아서 다가오는 모습
   const s1 = await state(page);
   await page.evaluate((b) => window.__game!.debugBearing(b), s1.raid?.nearestBearing ?? 0);
@@ -890,7 +890,7 @@ const gameRaidFail: Scenario = async (ctx) => {
 const gameRaidWin: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
-  await page.evaluate(() => { window.__game!.debugGold(1e15); window.__game!.debugBuyAll(); window.__game!.debugAutoFire(false); });
+  await page.evaluate(() => { window.__game!.debugGold(1e15); window.__game!.debugBuyAll(); });
   await enterRaid(ctx, 1);
   let s = await state(page);
   let shots = 0;
@@ -898,13 +898,12 @@ const gameRaidWin: Scenario = async (ctx) => {
   const t0 = Date.now();
   while (s.mode === 'raid' && s.raid?.phase === 'fight' && Date.now() - t0 < WAIT_MS) {
     if (s.raid.nearestBearing !== null) await page.evaluate((b) => window.__game!.debugBearing(b), s.raid.nearestBearing);
-    await page.keyboard.press('Space');
     shots++;
     if (!snapped && s.raid.left < 300) { snapped = true; await snap(ctx, 'game-raid-fight'); }
     await page.waitForTimeout(500);
     s = await state(page);
   }
-  console.log(`  ${shots}번 발사, 습격 sim ${s.raid?.time.toFixed(1)}초`);
+  console.log(`  ${shots}번 방향 바꿈, 습격 sim ${s.raid?.time.toFixed(1)}초`);
   const r = await waitState(ctx, '습격 결과', (x) => x.mode === 'result' && x.resultOpen);
   check(ctx, r.raid?.outcome === 'success' && r.panel === 'raid-win', `쏘면 막아낸다 (${r.raid?.outcome})`);
   check(ctx, r.raidsCleared === 1 && !r.raidPending, `raidsCleared === 1 (${r.raidsCleared}), 대기 풀림`);
@@ -925,6 +924,7 @@ const gameRaidFence: Scenario = async (ctx) => {
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
   await frames(ctx, 3);
   await snap(ctx, 'game-fence-yard');
+  await page.evaluate(() => window.__game!.debugAutoFire(false));
   await enterRaid(ctx, 1);
   await waitState(ctx, '떼가 울타리에 매달린다', (x) => (x.raid?.fence ?? 1) < 0.7 || x.mode !== 'raid');
   let s = await state(page);
@@ -942,14 +942,12 @@ const gameRaidFence: Scenario = async (ctx) => {
 const gameRaidUnion: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
-  await page.evaluate(() => { window.__game!.debugGold(1e15); window.__game!.debugBuyAll(); window.__game!.debugAutoFire(false); window.__game!.debugProgress({ raidsCleared: 14, unionSeen: true }); });
+  await page.evaluate(() => { window.__game!.debugGold(1e15); window.__game!.debugBuyAll(); window.__game!.debugProgress({ raidsCleared: 14, unionSeen: true }); });
   await enterRaid(ctx, 1);
   // 먼저 넷의 합동기: 신수가 떼 속으로 달려 나간다
   await waitState(ctx, '떼가 길목을 지난다', (x) => (x.raid?.nearest ?? 999) < 70 || x.mode !== 'raid');
-  for (const k of ['Digit2', 'Digit3', 'Digit4']) await page.keyboard.press(k);
-  await waitState(ctx, '셋 합류', (x) => x.union.joined.length === 3);
   await page.evaluate(() => { window.__game!.debugFreezeUnion({ beast: 0.75 }); window.__game!.debugFrameDt(1 / 60); });
-  await page.keyboard.press('Space');
+  for (const k of ['Digit2', 'Digit3', 'Digit4']) await page.keyboard.press(k);
   await page.waitForFunction(() => window.__shotFreeze === true, undefined, { timeout: WAIT_MS, polling: 100 });
   await snap(ctx, 'game-raid-union');
   await page.evaluate(() => { window.__game!.debugFrameDt(null); window.__shotFreeze = false; });
@@ -968,6 +966,7 @@ const gameRaidSweep: Scenario = async (ctx) => {
   }, SAVE_KEY);
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  await page.evaluate(() => window.__game!.debugAutoFire(false));
   await enterRaid(ctx, 4);
   const r = await waitState(ctx, '습격 결과', (x) => x.mode === 'result' && x.resultOpen);
   check(ctx, r.raid?.outcome === 'fail', `쏘지 않으면 실패 (${r.raid?.outcome})`);

@@ -609,6 +609,26 @@ describe('Input: 멈춤(suspend)·재개(resume)', () => {
     expect(input.poll(0.016)).toMatchObject({ charging: false, firePressed: false, fireReleased: false, fireCancelled: false });
   });
 
+  it('자유 커서(습격): 잠그지 않고, 가장자리 회전 없이, 움직인 커서 자리를 한 번씩 알려 준다', () => {
+    const { win, doc, canvas, input } = setup();
+    doc.pointerLockElement = canvas;
+    doc.dispatchEvent(ev('pointerlockchange'));
+    input.setFreeCursor(true);
+    expect(doc.pointerLockElement).toBeNull();
+    doc.dispatchEvent(ev('pointerlockchange'));
+    win.dispatchEvent(mouse('pointermove', { clientX: 990, clientY: 40, movementX: 5 }));
+    expect(input.takePointer()).toEqual({ x: 990, y: 40 });
+    expect(input.takePointer()).toBeNull();
+    expect(input.poll(0.1).turn).toBe(0);
+    let locks = 0;
+    (canvas as unknown as { requestPointerLock: () => void }).requestPointerLock = () => { locks++; };
+    canvas.dispatchEvent(mouse('pointerdown', { buttons: 1 }));
+    expect(locks).toBe(0);
+    input.setFreeCursor(false);
+    win.dispatchEvent(mouse('pointermove', { clientX: 500, clientY: 40, movementX: 5 }));
+    expect(input.takePointer()).toBeNull();
+  });
+
   it('releasePointer: 잡고 있던 포인터 잠금을 풀어 커서로 단추를 누를 수 있다', () => {
     const { doc, canvas, input } = setup();
     doc.pointerLockElement = canvas;

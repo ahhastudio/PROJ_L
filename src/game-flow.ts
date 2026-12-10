@@ -154,6 +154,30 @@ export function endingDue(demonLordKilled: boolean, defeatedBefore: boolean): bo
 
 export type RaidPhase = 'place' | 'warn' | 'fight' | 'linger' | 'done';
 
+/** 습격의 공격: 방향만 정하면 차지 시간마다 알아서 가득 찬 한 발을 쏜다. 동료를 고르는 동안(마지막 고름 뒤 holdSeconds)은 기다린다. */
+export class RaidAttack {
+  private elapsed = 0;
+  private hold = 0;
+  private interval = 1;
+
+  constructor(private readonly holdSeconds: number) {}
+
+  /** 다음 발까지 얼마나 찼나(0..1). */
+  get ratio(): number { return Math.min(1, this.elapsed / this.interval); }
+
+  /** 한 프레임. picked: 이번 프레임에 동료를 골랐다. 쏠 때가 됐으면 true. */
+  update(dt: number, interval: number, picked: boolean): boolean {
+    this.interval = Math.max(0.1, interval);
+    this.elapsed = Math.min(this.interval, this.elapsed + dt);
+    this.hold = picked ? this.holdSeconds : Math.max(0, this.hold - dt);
+    if (this.hold > 0 || this.elapsed < this.interval - 1e-9) return false;
+    this.elapsed = 0;
+    return true;
+  }
+
+  reset(): void { this.elapsed = this.hold = 0; }
+}
+
 /**
  * 습격의 단계(실제 시간): 동료 배치(placeSeconds, 0이면 없음; ready()로 일찍 끝낸다) → 경고(warnSeconds, 몬스터는 아직 서 있다) → 싸움(sim이 돈다, 쏠 수 있다)
  * → sim 결과가 나면 잠깐 머문다(lingerSeconds, 마지막 처치·들이닥침을 보여 준다) → 끝(결과 패널).
