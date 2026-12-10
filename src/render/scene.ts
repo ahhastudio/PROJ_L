@@ -37,6 +37,9 @@ export class Stage {
   focusX = 0;
   focusY = 0;
   private readonly canvas: HTMLCanvasElement;
+  private w = 0;
+  private h = 0;
+  private dpr = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -50,7 +53,6 @@ export class Stage {
     this.camera = new THREE.PerspectiveCamera(55, 16 / 9, CAMERA_NEAR, CAMERA_FAR);
     this.scene.add(this.camera, this.origin);     // 카메라 자식(화면 번쩍임)도 그려지게
     this.resize();
-    window.addEventListener('resize', () => this.resize());
   }
 
   /** obj를 sim 좌표 (wx, wy)의 높이 height에 놓는다. bearing을 주면 그 방위를 보게 돌린다. */
@@ -73,16 +75,21 @@ export class Stage {
     return out;
   }
 
-  resize(): void {
+  /** 그림의 크기와 비율을 화면 자리에 맞춘다. 휴대폰을 돌릴 때는 알림이 크기보다 먼저 오므로 그릴 때마다 잰다. */
+  private resize(): void {
     const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
     const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (w === this.w && h === this.h && dpr === this.dpr) return;
+    this.w = w; this.h = h; this.dpr = dpr;
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
 
   render(): void {
+    this.resize();
     this.renderer.render(this.scene, this.camera);
   }
 }

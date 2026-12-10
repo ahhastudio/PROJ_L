@@ -3,7 +3,7 @@
 // 눈과 시선은 초점에서의 상대 위치(화면 좌표)로 다룬다. 방위·줌은 각도·값으로 부드럽게 따라가고,
 // 모드가 바뀔 때만 이전 자리에서 새 자리로 잠깐 섞는다.
 import * as THREE from 'three';
-import { pitchZoomCap, yardFrame, type FrameResult, type FrameTuning, type Vec3, type YardFrameInput } from '../yard-frame';
+import { capFov, pitchZoomCap, yardFrame, type FrameResult, type FrameTuning, type Vec3, type YardFrameInput } from '../yard-frame';
 import { chaseView } from '../chase';
 import { simToWorld, type Stage } from './scene';
 
@@ -25,6 +25,9 @@ const BEARING_RATE = 18;
 const ZOOM_RATE = 14;
 const MODE_BLEND = 0.6;             // 모드가 바뀔 때 섞는 시간(초)
 const FOLLOW_BLEND = 0.35;          // 추적으로 들어갈 때(기술이 달아나기 전에)
+/** 가로 화각의 한계(도): 서서 볼 때와 빠르게 쫓을 때. */
+const MAX_ACROSS = 86;
+const MAX_ACROSS_FOLLOW = 104;
 const SHAKE_DECAY = 2.5;
 const SHAKE_MAX = 0.6;
 const DEG = Math.PI / 180;
@@ -232,11 +235,12 @@ export class CameraRig {
     const tx = this.targetX - this.focusX, ty = this.targetY - this.focusY;
     const eye = this.v;
     const look = this.w;
-    let fov = this.fovFor(0);
+    const aspect = this.stage.camera.aspect;
+    let fov = capFov(this.fovFor(0), aspect, MAX_ACROSS);
     if (this.mode === 'yard' || this.mode === 'raid') {
       // 하늘을 겨누면 확대를 푼다(기술은 천장에서 끝나고, 좁은 화각으로 올려다보면 용사가 화면 아래로 빠진다)
       const z = this.zoom * pitchZoomCap(this.pitch, this.levelUp, SKY_ZOOM_FADE_DEG * DEG);
-      fov = this.fovFor(z) * this.fovScale;
+      fov = capFov(this.fovFor(z) * this.fovScale, aspect, MAX_ACROSS);
       const fin = this.frameIn;
       fin.heroX = tx;
       fin.heroZ = -ty;
@@ -244,7 +248,7 @@ export class CameraRig {
       fin.pitch = this.pitch;
       fin.tan = Math.tan((fov * DEG) / 2);
       fin.tanYard = this.tanYard;
-      fin.aspect = this.stage.camera.aspect;
+      fin.aspect = aspect;
       fin.aimHeight = this.aimHeight;
       fin.zoom = z;
       // 눈을 마당 안에 붙잡는다(용사의 sim 자리 기준)
@@ -260,7 +264,7 @@ export class CameraRig {
       const c = chaseView(this.followSpeed);
       simToWorld(tx - fx * c.back, ty - fy * c.back, eye, Math.max(c.up * 0.5, c.up + lift));
       simToWorld(tx + fx * c.ahead, ty + fy * c.ahead, look, c.lookY + lift);
-      fov = this.fovFor(0) + this.followFovAdd + this.fovKick;
+      fov = capFov(this.fovFor(0) + this.followFovAdd + this.fovKick, aspect, MAX_ACROSS_FOLLOW);
     } else {
       eye.copy(this.staticEye);
       look.copy(this.staticLook);

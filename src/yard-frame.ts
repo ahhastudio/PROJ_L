@@ -47,6 +47,12 @@ export function pitchZoomCap(pitch: number, levelUp: number, fade: number): numb
   return Math.max(0, 1 - (pitch - levelUp) / Math.max(1e-6, fade));
 }
 
+/** 세로 화각(도)을 가로 화각이 maxAcross(도)를 넘지 않게 줄인다. 넓게 펼친 원근은 가장자리가 늘어나 찌그러져 보인다. */
+export function capFov(fov: number, aspect: number, maxAcross: number): number {
+  const rad = Math.PI / 180;
+  return Math.min(fov, (2 * Math.atan(Math.tan((maxAcross * rad) / 2) / aspect)) / rad);
+}
+
 /** 이 화면비에서 용사 가슴이 놓이는 자리(NDC). */
 export function frameAnchor(aspect: number, t: FrameTuning, out: { x: number; y: number }): { x: number; y: number } {
   const phone = aspect >= t.phone.minAspect;

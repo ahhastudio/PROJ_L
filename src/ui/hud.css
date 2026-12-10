@@ -78,9 +78,7 @@
   background: rgba(10, 14, 24, 0.45); border-radius: 14px; padding: 3px 10px 3px 6px;
 }
 .hud-coin {
-  width: 16px; height: 16px; border-radius: 50%; flex: none;
-  background: radial-gradient(circle at 35% 35%, #fff3b0, #f1b628 55%, #a86d0b);
-  box-shadow: 0 0 0 1px rgba(80, 50, 0, 0.6);
+  width: 26px; height: 26px; flex: none; background: var(--coin) center / 112% no-repeat;
 }
 .hud-run { display: flex; gap: 10px; font-size: 13px; font-weight: 700; }
 .hud-run-gold { color: #ffd75e; }
