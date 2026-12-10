@@ -452,7 +452,7 @@ export class Effects {
 
   /** 세계 자리 위 h(m)에 '+골드' 숫자를 띄운다. */
   goldPop(gold: number, wx: number, wy: number, h: number): void {
-    this.numbers.pop(`+${gold < 10 ? gold.toFixed(1) : formatNumber(gold)}`, wx, wy, h, '#ffd84a', '#5a3200', true);
+    this.numbers.pop(`+${gold < 10 ? gold.toFixed(1) : formatNumber(gold)}`, wx, wy, h, '#ffd84a', '#5a3200', true, true);
   }
 
   /** 기술이 (lastD, lastX)에서 지금 자리까지 지나간 폭 안의 소품을 부순다(높이 지나가면 그 아래는 남는다). */

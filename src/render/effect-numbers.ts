@@ -5,7 +5,7 @@ import { simToWorld, type Stage } from './scene';
 
 const MAX_NUMBERS = 40;
 
-interface NumberPop { sprite: THREE.Sprite; tex: THREE.CanvasTexture; ctx: CanvasRenderingContext2D; life: number; w: number; }
+interface NumberPop { sprite: THREE.Sprite; tex: THREE.CanvasTexture; ctx: CanvasRenderingContext2D; life: number; w: number; close: boolean; }
 
 export class NumberPops {
   private readonly stage: Stage;
@@ -17,8 +17,8 @@ export class NumberPops {
     this.stage = stage;
   }
 
-  /** 세계 자리 (wx, wy)의 높이 y에 글자 하나. coin이면 앞에 금화 그림. */
-  pop(text: string, wx: number, wy: number, y: number, fill: string, stroke: string, coin = false): void {
+  /** 세계 자리 (wx, wy)의 높이 y에 글자 하나. coin이면 앞에 금화 그림, close면 카메라 가까이에서도 보인다(마당의 동료). */
+  pop(text: string, wx: number, wy: number, y: number, fill: string, stroke: string, coin = false, close = false): void {
     let n: NumberPop;
     if (this.numbers.length < MAX_NUMBERS) {
       const canvas = document.createElement('canvas');
@@ -30,7 +30,7 @@ export class NumberPops {
       }));
       sprite.renderOrder = 900;
       this.stage.origin.add(sprite);
-      n = { sprite, tex, ctx: canvas.getContext('2d')!, life: 0, w: 1 };
+      n = { sprite, tex, ctx: canvas.getContext('2d')!, life: 0, w: 1, close: false };
       this.numbers.push(n);
     } else {
       n = this.numbers[this.nextNumber];
@@ -60,6 +60,7 @@ export class NumberPops {
     simToWorld(wx + (Math.random() - 0.5) * 0.8, wy + (Math.random() - 0.5) * 0.8, n.sprite.position, y + Math.random() * 0.4);   // 겹치지 않게 조금 흩뜨린다
     n.sprite.visible = true;
     n.life = 1;
+    n.close = close;
   }
 
   update(dt: number): void {
@@ -74,7 +75,7 @@ export class NumberPops {
       const h = 0.045 * pop;
       n.sprite.scale.set(h * 4 * n.w, h, 1);
       n.sprite.getWorldPosition(this.sv);
-      const near = smoothstep(4, 9, this.sv.distanceTo(this.stage.camera.position));
+      const near = smoothstep(n.close ? 1 : 4, n.close ? 2.5 : 9, this.sv.distanceTo(this.stage.camera.position));
       n.sprite.material.opacity = (k > 0.7 ? (1 - k) / 0.3 : 1) * near;
     }
   }

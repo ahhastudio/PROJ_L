@@ -381,7 +381,7 @@ export class Game {
       if (!spot) continue;
       const id = --this.companionShotId;          // 판의 기술 번호(양수)와 겹치지 않게
       this.companionShots.push({
-        id, cls: shot.cls, d: 0, x: 0, ox: spot.wx, oy: spot.wy, bearing: this.viewBearing + (Math.random() - 0.7) * 0.4,
+        id, cls: shot.cls, d: 0, x: 0, ox: spot.wx, oy: spot.wy, bearing: this.viewBearing + (Math.random() - 1) * 0.3,       // 조준선을 가로지르지 않게 왼쪽으로만
         power: 0, pierceLeft: 0, skipUntilD: 0, alive: true, blast: 0,
         h0: this.data.balance.shot.launchHeight, slope: 0, endD: COMPANION_SHOT_RANGE, endReason: null,
       });
