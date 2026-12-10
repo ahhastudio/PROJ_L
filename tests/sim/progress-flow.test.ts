@@ -11,22 +11,35 @@ const run = (distance: number, over: Partial<RunResult> = {}): RunResult =>
 const ALL: ClassId[] = ['sword', 'archer', 'mage', 'priest'];
 
 describe('applyRunResult', () => {
-  it('counts runs, adds gold and marks a pending raid only past the first gatekeeper', () => {
+  it('첫 습격은 거리(unlockAt)와 판 수(firstRuns)를 모두 채워야 온다', () => {
+    const { unlockAt, firstRuns } = data.balance.raid;
     const p = newProgress();
-    applyRunResult(p, run(gates[0] - 50, { gold: 5 }), data);
+    applyRunResult(p, run(unlockAt[0] + 50, { gold: 5 }), data);
     expect(p.runs).toBe(1);
-    expect(p.raidPending).toBe(false);
     expect(p.gold).toBeGreaterThanOrEqual(5);
-    applyRunResult(p, run(gates[0] + 50), data);
+    expect(p.raidPending).toBe(false);
+    while (p.runs < firstRuns - 1) applyRunResult(p, run(10), data);
+    expect(p.raidPending).toBe(false);
+    applyRunResult(p, run(10), data);
     expect(p.raidPending).toBe(true);
+    const near = { ...newProgress(), runs: 100 };
+    applyRunResult(near, run(unlockAt[0] - 1), data);
+    expect(near.raidPending).toBe(false);
   });
 
-  it('uses the next gatekeeper after a cleared raid', () => {
+  it('예전 저장에서 너무 일찍 잡힌 첫 습격은 물린다', () => {
+    const p = { ...newProgress(), raidPending: true, bestDistance: 250 };
+    applyRunResult(p, run(10), data);
+    expect(p.raidPending).toBe(false);
+  });
+
+  it('uses the next distance after a cleared raid', () => {
+    const at = data.balance.raid.unlockAt;
     const p = newProgress();
     p.raidsCleared = 1;
-    applyRunResult(p, run(gates[1] - 1), data);
+    applyRunResult(p, run(at[1] - 1), data);
     expect(p.raidPending).toBe(false);
-    applyRunResult(p, run(gates[1] + 100), data);
+    applyRunResult(p, run(at[1] + 100), data);
     expect(p.raidPending).toBe(true);
   });
 

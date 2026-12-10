@@ -89,6 +89,10 @@
 .hud-run { display: flex; gap: 10px; font-size: 13px; font-weight: 700; }
 .hud-run-gold { color: #ffd75e; }
 
+.hud-tree-hint {
+  font-size: 13px; font-weight: 700; color: #fff6d6; background: rgba(138, 106, 18, 0.8); border-radius: 10px; padding: 2px 9px;
+}
+
 /* ---- 좌측 상단: 빨리 감기 ---- */
 .hud-fast {
   position: absolute; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left));

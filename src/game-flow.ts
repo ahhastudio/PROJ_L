@@ -139,12 +139,12 @@ export function mainSwitchAllowed(mode: GameMode, charging: boolean, raidFightin
   return !charging && (mode === 'yard' || (mode === 'raid' && raidFighting));
 }
 
-/** 결과 패널이 보여 주는 것: 판 결과 / 습격 결과. */
+/** 끝난 것: 판 / 습격. */
 export type ResultKind = 'run' | 'raid';
 
-/** 결과를 닫은 뒤 갈 곳: 판 결과이고 습격 준비가 됐으면(raidReady) 습격, 아니면 스킬트리. 습격 결과 뒤에는 늘 트리. */
-export function afterResult(kind: ResultKind, raidReady: boolean): 'raid' | 'tree' {
-  return kind === 'run' && raidReady ? 'raid' : 'tree';
+/** 판·습격이 끝난 뒤 갈 곳: 판이고 습격 준비가 됐으면(raidReady) 습격, 아니면 바로 마당. 습격 뒤에는 늘 마당. */
+export function afterResult(kind: ResultKind, raidReady: boolean): 'raid' | 'yard' {
+  return kind === 'run' && raidReady ? 'raid' : 'yard';
 }
 
 /** 엔딩은 이번 판에 마왕을 쓰러뜨렸고, 그 전에는 쓰러뜨린 적이 없을 때 한 번만. */
@@ -314,8 +314,8 @@ export class GameFlow {
   launch(): boolean { return this.go('yard', 'run'); }
   /** 판 → 결과(처음 마왕을 쓰러뜨렸으면 엔딩). */
   finishRun(ending = false): boolean { return this.go('run', ending ? 'ending' : 'result'); }
-  /** 결과 → 스킬트리(트리를 닫으면 마당) 또는 습격(afterResult가 정한다). */
-  closeResult(next: 'raid' | 'tree' = 'tree'): boolean { return this.go('result', next); }
+  /** 결과 → 마당 또는 습격(afterResult가 정한다). */
+  closeResult(next: 'raid' | 'yard' | 'tree' = 'yard'): boolean { return this.go('result', next); }
   /** 습격 → 결과. */
   finishRaid(): boolean { return this.go('raid', 'result'); }
   /** 엔딩 → 마당(계속하기). */

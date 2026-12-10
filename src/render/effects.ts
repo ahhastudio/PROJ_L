@@ -292,7 +292,6 @@ export class Effects {
       }
       case 'kill': {
         this.chain.kill();
-        const showNumber = !this.quiet && this.numberBudget > 0 && e.gold > 0;
         const m = this.monsters?.monsterAt(e.monsterId, this.spot);
         if (!m || m.type === 'barrier') return;
         const sp = this.spectacle;
@@ -305,7 +304,7 @@ export class Effects {
           this.sink?.flash(d.flash * (boss ? 1 : 0.55));
           this.camera.shake(d.shake * (boss ? 1.5 : 1));
         }
-        if (this.shardBudget <= 0 && this.popBudget <= 0 && !showNumber) return;
+        if (this.shardBudget <= 0 && this.popBudget <= 0) return;
         const { wx, wy } = this.spot;
         const y = this.spot.h + monsterMidY(m);
         const size = Math.min(m.radius, 4);
@@ -328,10 +327,6 @@ export class Effects {
         const n = Math.min(this.shardBudget, Math.round((5 + size * 4) * (1 + 0.3 * this.tier)));
         this.shardBudget -= n;
         for (let i = 0; i < n; i++) this.shard(wx, wy, y, col, size, k);
-        if (showNumber) {
-          this.numberBudget--;
-          this.numbers.pop(`+${formatNumber(e.gold)}`, wx, wy, y + 1.6, '#ffd84a', '#5a3200', true);
-        }
         return;
       }
       case 'explode': {
@@ -475,11 +470,6 @@ export class Effects {
       if (v.age !== undefined && v.age < BEAST_SECONDS) return { seconds: v.age, h: v.group.position.y };
     }
     return null;
-  }
-
-  /** 세계 자리 위 h(m)에 '+골드' 숫자를 띄운다. */
-  goldPop(gold: number, wx: number, wy: number, h: number): void {
-    this.numbers.pop(`+${gold < 10 ? gold.toFixed(1) : formatNumber(gold)}`, wx, wy, h, '#ffd84a', '#5a3200', true, true);
   }
 
   /** 기술이 (lastD, lastX)에서 지금 자리까지 지나간 폭 안의 소품을 부순다(높이 지나가면 그 아래는 남는다). */

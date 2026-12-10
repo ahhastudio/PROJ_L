@@ -27,7 +27,7 @@ import { GAME_DATA } from './sim/data';
 import { BeastFlight, beastCamera } from './beast-phase';
 import { corridorMonsters, normBearing, toWorld } from './sim/field';
 import { timeScale } from './sim/pacing';
-import { applyRaidResult, applyRunResult, buyNode, newProgress, raidReady, setMain } from './sim/progress';
+import { applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidReady, setMain } from './sim/progress';
 import { projectileHeight } from './sim/projectiles';
 import { Rng } from './sim/rng';
 import { RaidSim } from './sim/raid';
@@ -38,6 +38,8 @@ import { computeStats, unlockedClasses } from './sim/stats';
 import { CLASS_ORDER, type ClassId, type Launch, type PartyStats, type Progress, type Projectile, type SimEvent } from './sim/types';
 import { LaunchBeat, beatSeconds, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { CLASS_LABEL, Hud } from './ui/hud';
+import { CoinLayer } from './ui/coin-flow';
+import { formatDistance, formatNumber } from './ui/format';
 import { ResultPanel } from './ui/result';
 import { TreeScreen } from './ui/tree';
 
@@ -55,7 +57,7 @@ export interface GameOptions {
 /** 한 프레임에 돌리는 고정 단계의 상한(60Hz 기준 프레임당 sim 8초). */
 const MAX_STEPS_PER_FRAME = 480;
 /** 이 배속을 넘으면 숫자 팝업을 끈다. */
-const QUIET_SCALE = 1.5;
+const QUIET_SCALE = 8;
 /** 판이 끝난 뒤 마지막 폭발을 보여 주고 결과를 띄우기까지(실제 초). */
 const LINGER_SECONDS = 1.0;
 /** 동료의 보여 주기용 기술: 빠르기(m/s)와 사라지는 거리(m). */
@@ -115,6 +117,8 @@ interface RaidState {
   sim: RaidSim;
   clock: RaidClock;
   info: RaidInfo | null;
+  /** 처치할 때마다 이미 받은 골드 */
+  paid: number;
 }
 
 interface RunState {
@@ -139,6 +143,8 @@ const NO_POINTS: readonly { x: number; y: number; h: number }[] = [];
 
 /** 몬스터 하나가 마당에 닿을 때의 흔들림 */
 const LEAK_SHAKE = 0.06;
+/** 판에서 몬스터 하나가 터질 때 튀어나오는 금화 수(습격은 하나) */
+const KILL_COINS = 5;
 /** 습격에서 동료를 고른 뒤 쏘기까지 기다리는 시간(초) */
 const RAID_PICK_HOLD = 0.8;
 
@@ -173,6 +179,9 @@ export class Game {
   private readonly hud: Hud;
   private readonly input: Input;
   private readonly resultPanel: ResultPanel;
+  private readonly coins: CoinLayer;
+  private readonly coinAt = new THREE.Vector3();
+  private readonly killAt = { wx: 0, wy: 0, h: 0 };
   private readonly raidPlace: RaidPlace;
   private readonly horde: HordeView;
   private readonly padAt = new THREE.Vector3();
@@ -214,7 +223,6 @@ export class Game {
   private readonly spots: { cls: ClassId; wx: number; wy: number }[] = [];
   private readonly poseEye = new THREE.Vector3();
   private readonly poseLook = new THREE.Vector3();
-  private pendingResultClose = false;
   private pendingEndingClose = false;
   private pendingTreeClose = false;
   private hint: HTMLElement | null = null;
@@ -260,6 +268,7 @@ export class Game {
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
     this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], onSlot: (slot) => this.input.tapSlot(slot) });
     this.resultPanel = new ResultPanel(uiRoot);
+    this.coins = new CoinLayer(uiRoot, this.hud.coin);
     this.raidPlace = new RaidPlace(uiRoot, b.spectacle.colors, 5);
     this.input = new Input({
       target: canvas, uiRoot, turnSpeed: b.camera.turnSpeed, pitchScale: b.camera.pitchScale,
@@ -325,7 +334,6 @@ export class Game {
 
   private tick(dt: number): void {
     // 패널을 닫은 키·버튼의 처리기 안이 아니라 여기(다음 프레임)에서 입력을 되살린다
-    if (this.pendingResultClose) { this.pendingResultClose = false; this.leaveResult(); }
     if (this.pendingTreeClose) { this.pendingTreeClose = false; this.closeTree(); this.input.resume(); }
     if (this.pendingEndingClose) { this.pendingEndingClose = false; this.leaveEnding(); this.input.resume(); }
     const s = this.input.poll(dt);
@@ -343,12 +351,16 @@ export class Game {
     else if (mode === 'result') { this.followLead(dt); this.spectacle.idle(dt); }
     this.cleanupFrame(dt);
 
-    this.hud.update(buildHudView({
+    this.coins.update(dt);
+    const hud = buildHudView({
       mode: this.flow.mode, bearing: this.viewBearing, progress: this.progress, stats: this.stats,
       unlocked: this.unlocked, charge: this.charge, pitch: this.flow.mode === 'raid' ? 0 : this.pitch,
-      run: this.run ? { kills: this.run.kills, gold: this.run.gold, lead: this.run.sim.leadDistance(), fastForward: this.run.scale } : null,
+      run: this.run ? { kills: this.run.kills, gold: this.run.gold, lead: this.run.sim.leadDistance(), fastForward: 1 } : null,
       raid: this.raid?.info ?? null, house: this.raid?.sim.house, fence: this.raid?.sim.fence, placing: this.flow.mode === 'raid' && this.raid?.clock.phase === 'place', joined: this.pick.joined, fresh: [...this.fresh],
-    }, this.data));
+    }, this.data);
+    hud.gold = Math.max(0, hud.gold - this.coins.flow.pending);      // 날아가는 금화는 닿을 때 더해 보인다
+    hud.canBuy = mode === 'yard' && this.data.nodes.some((n) => canBuy(this.progress, n.id, this.data));
+    this.hud.update(hud);
     this.party.update(dt);
     this.rig.update(dt);
     // 마당 가림: 마당·공격 박자 동안은 파티 전원을, 그 밖에는 초점을 가리지 않게
@@ -403,10 +415,9 @@ export class Game {
     if (this.companionSim.resting && !was) this.saveCompanionGold();     // 자리를 비운 듯하니 번 돈부터 저장
     this.party.setResting(this.companionSim.resting);
     for (const shot of shots) {
-      this.progress.gold += shot.gold;
       if (++this.unsavedShots >= SAVE_EVERY_SHOTS) this.saveCompanionGold();
       const spot = this.party.heroSpots(this.spots).find((h) => h.cls === shot.cls);
-      if (!spot) continue;
+      if (!spot) { this.earn(shot.gold, this.x, this.y, 1); continue; }
       const id = --this.companionShotId;          // 판의 기술 번호(양수)와 겹치지 않게
       this.companionShots.push({
         id, cls: shot.cls, d: 0, x: 0, ox: spot.wx, oy: spot.wy, bearing: this.viewBearing + (Math.random() - 1) * 0.3,       // 조준선을 가로지르지 않게 왼쪽으로만
@@ -415,7 +426,7 @@ export class Game {
       });
       this.effects.onEvent({ type: 'launch', cls: shot.cls, projId: id }, this.companionShots);
       this.party.fire(shot.cls);
-      this.effects.goldPop(shot.gold, spot.wx, spot.wy, 2.3);
+      this.earn(shot.gold, spot.wx, spot.wy, 2.3);
     }
     for (const p of this.companionShots) p.d += COMPANION_SHOT_SPEED * dt;
     this.companionShots = this.companionShots.filter((p) => p.d < p.endD);
@@ -657,13 +668,10 @@ export class Game {
       this.party.volley((i) => volleyDelay(i, len, tune));
     }
     r.realElapsed += dt;
-    // 빛의 물결은 range에서 끝난다: 최고 기록까지 배속으로 넘기면 눈 깜짝할 새 끝나므로 range의 절반부터는 제 속도로 보인다
-    const familiarDistance = r.stats.main === 'priest' && !sim.union
-      ? Math.min(this.progress.bestDistance, r.stats.priest.range / 2) : this.progress.bestDistance;
     // 신수가 달리는 동안은 배속하지 않는다(카메라를 앞질러 안 보이게 되지 않게)
     const beast = this.effects.beastAge();
     this.beastFlight.update(beast?.seconds ?? null, sim.leadDistance() > 0);
-    r.scale = sim.finished || this.beastFlight.holdsSpeed ? 1 : timeScale(sim.leadDistance(), familiarDistance, r.stats.flightSpeed, r.realElapsed, this.data.balance);
+    r.scale = sim.finished || this.beastFlight.holdsSpeed ? 1 : timeScale(sim.leadDistance(), r.stats.flightSpeed, r.realElapsed, this.data.balance);
     this.effects.quiet = r.scale > QUIET_SCALE;
     const n = this.stepper.advance(fx, r.scale);
     this.stepsTotal += n;
@@ -704,6 +712,7 @@ export class Game {
     if (e.type !== 'kill') return;
     r.kills++;
     r.gold += e.gold;
+    this.earnAt(e.gold, e.monsterId);
     const m = r.sim.monsters[e.monsterId]?.id === e.monsterId ? r.sim.monsters[e.monsterId] : r.sim.monsters.find((x) => x.id === e.monsterId);
     if (!m) return;
     if (this.freezeOnKill && m.radius >= this.freezeOnKill.radius && r.kills >= this.freezeOnKill.kills && this.freezeCountdown < 0) {
@@ -719,6 +728,24 @@ export class Game {
         this.hud.toast(`처음 쓰러뜨림: ${def.name}`);
       }
     }
+  }
+
+  /** 골드를 바로 받는다. 금화가 세계 자리(sim wx, wy, 높이 h)에서 튀어나와 골드 표시로 간다. */
+  private earn(gold: number, wx: number, wy: number, h: number, count = 1): void {
+    if (!(gold > 0)) return;
+    this.progress.gold += gold;
+    const at = this.stage.origin.position;
+    const v = this.coinAt.set(wx + at.x, at.y + h, -wy + at.z).applyMatrix4(this.stage.camera.matrixWorldInverse);
+    const w = this.uiRoot.clientWidth, t = this.uiRoot.clientHeight;
+    if (v.z > -0.1) { this.coins.drop(gold, w / 2, t * 0.8, count); return; }      // 카메라 뒤
+    v.applyMatrix4(this.stage.camera.projectionMatrix);
+    this.coins.drop(gold, (v.x * 0.5 + 0.5) * w, (0.5 - v.y * 0.5) * t, count);
+  }
+
+  private earnAt(gold: number, monsterId: number): void {
+    const at = this.killAt;
+    if (this.view.monsterAt(monsterId, at)) this.earn(gold, at.wx, at.wy, at.h + 1, KILL_COINS);
+    else this.earn(gold, this.run?.leadWx ?? this.x, this.run?.leadWy ?? this.y, 1);
   }
 
   /** 카메라가 살아 있는 맨 앞 기술을 따라간다(다 끝났으면 마지막 자리). */
@@ -741,41 +768,38 @@ export class Game {
     const r = this.run!;
     const result = r.sim.result();
     const defeatedBefore = this.progress.demonLordDefeated;
-    const bonus = applyRunResult(this.progress, result, this.data);
+    // 처치 골드는 터질 때마다 이미 받았다
+    const bonus = applyRunResult(this.progress, { ...result, gold: 0 }, this.data);
     saveProgress(this.kv, this.progress);
     const ending = endingDue(result.demonLordKilled, defeatedBefore);
     this.flow.finishRun(ending);
     r.scale = 1;
     this.effects.quiet = false;
-    this.input.suspend();
-    if (ending) { this.startEnding(); return; }
+    if (ending) { this.input.suspend(); this.startEnding(); return; }
     this.resultKind = 'run';
-    this.resultPanel.show({
-      distance: result.distance, kills: result.kills, gold: result.gold, bestBonus: bonus.bestBonus, newBest: bonus.newBest,
-      landmarks: r.landmarks, demonLord: result.demonLordKilled, touch: this.opts.touch || this.usingTouch,
-    }, () => { this.pendingResultClose = true; });
+    if (bonus.newBest) {
+      this.coins.drop(bonus.bestBonus, this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.35, 8);
+      if (r.landmarks.length === 0) this.hud.toast(`최고 기록 ${formatDistance(result.distance)} · 보너스 +${formatNumber(bonus.bestBonus)}`);
+    } else if (result.kills === 0) this.hud.toast('들판의 몬스터 무리를 겨냥해 보자.');
+    this.leaveResult();
   }
 
-  /**
-   * 결과를 닫는다: 판 결과이고 습격 준비가 됐으면 습격(입력 재개), 아니면 스킬트리(입력은 멈춘 채, 트리를 닫으면 되살린다).
-   */
+  /** 판·습격이 끝났다: 습격 준비가 됐으면 습격, 아니면 바로 마당. */
   private leaveResult(): void {
     const next = afterResult(this.resultKind, raidReady(this.progress));
     if (!this.flow.closeResult(next)) return;
-    this.resultPanel.hide();
     this.run = null;
     this.raid = null;
     this.input.setFreeCursor(false);
     this.beat.cancel();
     this.enterYardField();
     if (next === 'raid') {
+      this.input.suspend();
       this.startRaid();     // 입력은 배치가 끝나면(없으면 바로) 되살린다
       return;
     }
-    // 트리 뒤에서 마당 구도로 바로 옮겨 둔다(트리를 닫았을 때 수 km 떨어진 추적 자리에서 날아오지 않게)
     this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
     this.rig.snap();
-    this.showTree();
   }
 
   // ---------- 습격 ----------
@@ -801,7 +825,7 @@ export class Game {
     this.charge = this.zoom = 0;
     const placing = companions(this.stats).length > 0;
     const clock = new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds, placing ? b.raid.placeSeconds : 0);
-    this.raid = { sim, clock, info: null };
+    this.raid = { sim, clock, info: null, paid: 0 };
     // 몰려오는 쪽을 보고 시작한다
     this.aim = this.viewBearing = sim.bearing;
     // 집이 앞을 가리지 않게 그쪽 울타리 앞에 선다
@@ -936,7 +960,12 @@ export class Game {
       const p = sim.projectiles.find((x) => x.id === e.projId);
       if (p) { const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing); this.horde.exploded(w.wx, w.wy, e.radius); }
     }
-    if (e.type === 'kill') this.horde.killed(e.monsterId);
+    if (e.type === 'kill') {
+      this.horde.killed(e.monsterId);
+      this.raid!.paid += e.gold;
+      const m = sim.monsters[e.monsterId];
+      this.earn(e.gold, m.wx, m.wy, 1);
+    }
     if (e.type === 'raidLeak') this.rig.shake(LEAK_SHAKE);
     if (e.type === 'raidBreach') {
       // 몬스터가 마당에 들이닥친다
@@ -945,24 +974,28 @@ export class Game {
     }
   }
 
-  /** 습격 결과 반영·저장, 실패면 뽑힌 직업이 집 정리(빗자루질)에 들어가고, 결과 패널(닫으면 스킬트리). */
+  /** 습격 결과 반영·저장. 실패면 뽑힌 직업이 집 정리(빗자루질)에 들어간다. 알림만 띄우고 바로 마당으로. */
   private endRaid(): void {
     const sim = this.raid!.sim;
     const p = this.progress;
     const success = sim.outcome === 'success';
     const res = sim.result();
-    const picked = applyRaidResult(p, success, res.gold, unlockedClasses(p, this.data), this.data, new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)));
+    // 처치 골드는 터질 때마다 이미 받았으니 성공 보상만 더한다
+    const bonus = Math.max(0, res.gold - this.raid!.paid);
+    const picked = applyRaidResult(p, success, bonus, unlockedClasses(p, this.data), this.data, new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)));
     saveProgress(this.kv, p);
     this.flow.finishRaid();
     this.resultKind = 'raid';
     this.charge = this.zoom = 0;
     this.party.setCharge(0);
-    this.input.suspend();
-    this.refreshParty();
-    this.resultPanel.showRaid({
-      success, kills: res.kills, gold: res.gold, cleaning: picked.map((c) => CLASS_LABEL[c]),
-      cleanupSeconds: p.cleanup.remaining, touch: this.opts.touch || this.usingTouch,
-    }, () => { this.pendingResultClose = true; });
+    if (success) {
+      this.coins.drop(bonus, this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.35, 10);
+      this.hud.goldBurst(bonus, '막아냈다!');
+    } else {
+      const who = picked.map((c) => CLASS_LABEL[c]).join(', ');
+      this.hud.toast(`집이 엉망이 됐다…${who ? ` 집 정리: ${who} (${Math.ceil(p.cleanup.remaining)}초)` : ''} · 다음 판 뒤에 다시 온다`, 5);
+    }
+    this.leaveResult();
   }
 
   // ---------- 엔딩 ----------
@@ -1015,6 +1048,7 @@ export class Game {
 
   /** 트리 화면을 연다(모드는 이미 tree). 게임 입력은 닫힐 때까지 멈춘다. */
   private showTree(): void {
+    this.coins.clear();
     this.charge = this.zoom = 0;
     this.party.setCharge(0);
     this.input.suspend();
@@ -1196,10 +1230,11 @@ export class Game {
   }
 
   /** 진행 상태 일부를 바꾸고 저장한다(습격 시나리오: 최고 거리·습격 대기·정리 남은 초). */
-  debugProgress(patch: { bestDistance?: number; raidPending?: boolean; raidsCleared?: number; cleanupRemaining?: number; cooldowns?: Partial<Record<ClassId, number>>; unionSeen?: boolean }): void {
+  debugProgress(patch: { runs?: number; bestDistance?: number; raidPending?: boolean; raidsCleared?: number; cleanupRemaining?: number; cooldowns?: Partial<Record<ClassId, number>>; unionSeen?: boolean }): void {
     const p = this.progress;
     if (patch.cooldowns !== undefined) p.cooldowns = { ...p.cooldowns, ...patch.cooldowns };
     if (patch.unionSeen !== undefined) p.unionSeen = patch.unionSeen;
+    if (patch.runs !== undefined) p.runs = patch.runs;
     if (patch.bestDistance !== undefined) p.bestDistance = patch.bestDistance;
     if (patch.raidPending !== undefined) p.raidPending = patch.raidPending;
     if (patch.raidsCleared !== undefined) p.raidsCleared = patch.raidsCleared;

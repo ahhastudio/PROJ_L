@@ -1,7 +1,7 @@
 import { companions } from './companions';
 import { toWorld } from './field';
 import { Horde, type Rock } from './horde';
-import { burnDemonic, createProjectile, killMonster, stepProjectile } from './projectiles';
+import { burnDemonic, createProjectile, explodeAt, killMonster, stepProjectile } from './projectiles';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
 import { CLASS_ORDER } from './types';
@@ -246,7 +246,23 @@ export class RaidSim {
       const d = Math.hypot(m.wx - at.x, m.wy - at.y);
       if (d > range) continue;
       const s = cls === 'archer' ? -m.d : cls === 'mage' ? this.horde.density(m.wx, m.wy) * 1000 - d : -d;
-      if (s > score) { score = s; best = m; }
+      if (s <= score) continue;
+      // 바위에 가린 놈은 노려도 막힌다
+      if (this.wallAt({ ox: at.x, oy: at.y, bearing: Math.atan2(m.wx - at.x, m.wy - at.y) }) < d) continue;
+      score = s; best = m;
+    }
+    return best;
+  }
+
+  /** 그 자리에서 bearing 쪽으로 쏠 때 처음 바위에 닿는 거리(안 닿으면 Infinity). */
+  private wallAt(p: { ox: number; oy: number; bearing: number }): number {
+    const s = Math.sin(p.bearing), c = Math.cos(p.bearing);
+    let best = Infinity;
+    for (const k of this.rocks) {
+      const dx = k.x - p.ox, dy = k.y - p.oy;
+      const d = dx * s + dy * c, x = dx * c - dy * s;
+      if (Math.abs(x) >= k.r || d <= 0) continue;
+      best = Math.min(best, Math.max(0, d - Math.sqrt(k.r * k.r - x * x)));
     }
     return best;
   }
@@ -274,7 +290,15 @@ export class RaidSim {
       near.push(m);
     }
     const n = out.length;
-    stepProjectile(p, near, stats, b, dt, slack, out);
+    const wall = p.union ? Infinity : this.wallAt(p);
+    // 바위에 닿을 때까지만 나아간다(한 단계에 바위를 지나쳐 뒤의 몬스터를 맞히지 않게)
+    const reachable = Math.max(0, wall - p.d) / stats.flightSpeed;
+    stepProjectile(p, near, stats, b, Math.min(dt, reachable), slack, out);
+    if (p.alive && p.d >= wall - 1e-6) {
+      if (p.cls === 'mage') explodeAt(p.d, 0, stats.mage.radius, p.power, 'mage', p.id, near, stats, out);
+      p.alive = false;
+      out.push({ type: 'projEnd', projId: p.id, d: p.d, x: p.x });
+    }
     for (let i = n; i < out.length; i++) {
       const e = out[i];
       if (e.type !== 'explode') continue;
