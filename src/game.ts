@@ -784,15 +784,21 @@ export class Game {
     // 습격 중에는 떼만 보인다(서 있는 들판 무리와 헷갈리지 않게)
     this.view.setHidden(true);
     this.horde.start(sim.monsters, sim.rocks);
+    this.effects.quiet = true;        // 수천 마리: 마리마다의 숫자·멈춤은 끈다
     this.applyShotWidths();
     this.effects.setFlightSpeed(this.stats.flightSpeed);
     this.stepper.reset();
     this.charge = this.zoom = 0;
     const placing = companions(this.stats).length > 0;
     const clock = new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds, placing ? b.raid.placeSeconds : 0);
-    this.raid = { sim, clock, info: nearestRaider(sim.monsters, this.x, this.y) };
+    this.raid = { sim, clock, info: null };
     // 몰려오는 쪽을 보고 시작한다
     this.aim = this.viewBearing = sim.bearing;
+    // 집이 앞을 가리지 않게 그쪽 울타리 앞에 선다
+    const front = b.yardRadius - 2.5;
+    this.x = Math.sin(sim.bearing) * front;
+    this.y = Math.cos(sim.bearing) * front;
+    this.raid.info = nearestRaider(sim.monsters, this.x, this.y);
     this.placeParty();
     this.party.setPose(this.x, this.y, this.aim, false);
     if (placing) this.raidPlace.open((cls, i) => { sim.place(cls, i); this.placeParty(); }, () => clock.ready());
@@ -812,7 +818,17 @@ export class Game {
     this.input.resume();
     this.hud.alert('습격!');
     this.input.setTouchButtons({ fire: true, tree: false });
-    this.rig.setRaid(this.x, this.y, this.aim, 0, this.data.balance.raid.lookDownDeg * DEG);
+    this.raidCamera();
+  }
+
+  /** 습격 카메라: 주인공 뒤 높은 곳에서 떼를 내려다본다. 화면 가운데가 조준 방위다. */
+  private raidCamera(): void {
+    const c = this.data.balance.raid.camera;
+    const fx = Math.sin(this.viewBearing), fy = Math.cos(this.viewBearing);
+    const back = c.back - 2 * this.zoom;
+    this.poseEye.set(-fx * back, c.up, fy * back);
+    this.poseLook.set(fx * c.look, 0, -fy * c.look);
+    this.rig.setStatic(this.poseEye, this.poseLook, this.x, this.y);
     this.rig.snap();
   }
 
@@ -869,7 +885,7 @@ export class Game {
     this.party.setCharge(this.charge);
     this.party.setPose(this.x, this.y, this.viewBearing, moving);
     this.spectacle.setHeroAnchor(this.rig.frameResult.anchorX, this.rig.frameResult.anchorY);
-    this.rig.setRaid(this.x, this.y, this.viewBearing, this.zoom, this.data.balance.raid.lookDownDeg * DEG);
+    this.raidCamera();
     this.spectacle.yard(dt, this.charge, this.flow.charging);
 
     if (r.clock.phase !== 'warn') {

@@ -234,9 +234,11 @@ export class RaidSim {
   }
 
   /** 기술 하나를 나아가게 한다. 닿을 수 있는 몬스터만 기술 좌표로 옮겨 본다. */
-  private fly(p: Projectile, stats: PartyStats, dt: number, out: SimEvent[]): void {
+  private fly(p: Projectile, party: PartyStats, dt: number, out: SimEvent[]): void {
     if (!p.alive) return;
     const b = this.data.balance;
+    // 합동기는 신수가 떼를 뚫고 달리는 것이 보이게 늦춘다
+    const stats = p.union ? { ...party, flightSpeed: Math.min(party.flightSpeed, b.raid.unionSpeed) } : party;
     const slack = b.raid.walkSpeed * dt;
     const blast = Math.max(b.fireArrowRadius, stats.mage.radius, p.union?.blastRadius ?? 0) + 5;
     const half = (p.union ? p.union.halfWidth : stats[p.cls as ClassId].halfWidth) + blast;

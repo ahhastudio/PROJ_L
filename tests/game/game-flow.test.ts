@@ -492,10 +492,9 @@ describe('습격 화면: 마당 구도·가림·조준 안내선', () => {
     expect(aimGuideOn('run', true)).toBe(false);
   });
 
-  it('습격 카메라는 마당 구도로 조금 더 내려다본다(세로 조준 아래 한계 안), 연출 값은 balance에', () => {
+  it('습격 카메라는 주인공 뒤 위에서 앞을 내려다본다, 연출 값은 balance에', () => {
     const r = B.raid;
-    expect(r.lookDownDeg).toBeGreaterThan(0);
-    expect(r.lookDownDeg).toBeLessThanOrEqual(B.camera.pitchDownDeg);
+    for (const v of Object.values(r.camera)) expect(v).toBeGreaterThan(0);
     expect(r.breachFlash).toBeGreaterThan(0);
     expect(r.breachShake).toBeGreaterThan(0);
     expect(B.ending.shake).toBeGreaterThan(0);

@@ -341,7 +341,8 @@ function hordeScene(index: number, seconds: number, shot = false): SceneSetup {
     let t = 0;
     let hit = !shot;
     return (dt) => {
-      rig.setRaid(spot.x, spot.y, spot.bearing, 0, BALANCE.raid.lookDownDeg * DEG);
+      const c = BALANCE.raid.camera, fx = Math.sin(spot.bearing), fy = Math.cos(spot.bearing);
+      rig.setStatic(new THREE.Vector3(-fx * c.back, c.up, fy * c.back), new THREE.Vector3(fx * c.look, 0, -fy * c.look), spot.x, spot.y);
       rig.snap();
       if (!hit && (t += dt) > 0) {
         hit = true;

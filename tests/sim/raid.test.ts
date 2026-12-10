@@ -207,6 +207,15 @@ describe('발사', () => {
     expect(d0 - range(slow.monsters[0])).toBeLessThan((d0 - range(fast.monsters[0])) * 0.8);
   });
 
+  it('합동기는 신수가 보이게 unionSpeed보다 빨리 날지 않는다', () => {
+    const sim = new RaidSim(data, 0, 1);
+    const stats = mkStats(['sword', 'mage']);
+    sim.fire(stats, FULL(sim.bearing), ['sword', 'mage']);
+    run(sim, stats, 0.5);
+    const p = sim.projectiles.find((x) => x.union)!;
+    expect(p.d).toBeCloseTo(r.unionSpeed * 0.5, 3);
+  });
+
   it('끝난 기술은 목록에 쌓이지 않는다', () => {
     const sim = new RaidSim(data, 0, 1);
     const stats = mkStats(['sword']);
