@@ -5,6 +5,7 @@
 // 방위 띠에 습격 표식(보이는 범위 밖이면 끝에 화살표). 경고는 alert().
 import './hud.css';
 import { CLASS_ORDER, type ClassId } from '../sim/types';
+import { CLASS_LABEL } from './class-label';
 import { formatDistance, formatNumber, formatSeconds } from './format';
 
 const TAU = 2 * Math.PI;
@@ -97,7 +98,7 @@ export interface HudConfig {
   onSlot?: (slot: number) => void;   // 직업 칸(0~3)을 눌렀다
 }
 
-export const CLASS_LABEL: Record<ClassId, string> = { sword: '검사', archer: '궁수', mage: '마법사', priest: '성직자' };
+export { CLASS_LABEL };
 
 const ICON = {
   house: '<svg viewBox="0 0 24 24"><path d="M12 3 2 12h3v9h5v-6h4v6h5v-9h3z"/></svg>',

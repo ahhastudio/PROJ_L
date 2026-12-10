@@ -9,7 +9,7 @@ import {
   FixedStepper, GameFlow, MAX_FRAME_DT, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, startPose,
   stepCleanup, walkStep, yardViewHeld, zoomSensitivity, type GameMode, type RaidPhase, type ResultKind,
 } from './game-flow';
-import { buildHudView, nearestRaider, type RaidInfo } from './game-view';
+import { buildHudView, hireNotice, nearestRaider, type RaidInfo } from './game-view';
 import { Input, type InputState } from './input';
 import { Party } from './render/actors';
 import { AimGuide } from './render/aim-guide-view';
@@ -847,7 +847,10 @@ export class Game {
   private closeTree(): void {
     this.tree?.close();
     this.flow.closeTree();
+    const before = this.unlocked;
     this.refreshParty();
+    const notice = hireNotice(before, this.unlocked, this.opts.touch || this.usingTouch);
+    if (notice) this.hud.toast(notice, 5);
   }
 
   /** 저장 초기화(트리의 확인 창을 거친 뒤): 저장을 지우고 새 진행으로. 같은 Progress 객체를 고쳐 쓴다(트리가 그것을 본다). */
