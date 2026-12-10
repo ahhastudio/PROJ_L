@@ -37,12 +37,10 @@
 .tree-panel-scroll { flex: 1; overflow-y: auto; padding: 14px 16px 8px; min-height: 0; }
 .tree-hint { color: var(--dim); font-size: 14px; line-height: 1.6; margin: 0; }
 .tree-name { font-size: 19px; margin: 0 0 6px; }
-.tree-desc { font-size: 14px; line-height: 1.5; color: #c9cddb; margin: 0 0 10px; }
 .tree-rows { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 8px; font-size: 14px; }
 .tree-rows dt { color: var(--dim); }
 .tree-rows dd { margin: 0; text-align: right; font-weight: 600; }
 .tree-effects { margin: 0 0 8px; padding: 8px 10px; list-style: none; background: #232736; border-radius: 6px; font-size: 14px; line-height: 1.6; }
-.tree-reason { margin: 8px 0 0; font-size: 14px; font-weight: 600; }
 .r-locked { color: var(--dim); }
 .r-too-expensive { color: var(--bad); }
 .r-maxed { color: var(--ok); }
@@ -95,7 +93,6 @@
   background: #2f4a36; border-color: var(--ok);
 }
 .tree-to-yard:hover:not(:disabled) { background: #3a5c43; }
-.tree-to-yard::after { content: ' (Space)'; color: var(--dim); font-weight: 400; font-size: 13px; }
 @media (pointer: coarse) { .tree-to-yard::after { content: none; } }
 .tree-reset { font-size: 13px; color: var(--dim); background: transparent; border-color: var(--line); }
 .tree-reset:hover:not(:disabled) { color: var(--bad); background: #2a1f24; }
@@ -109,7 +106,6 @@
   border: 1px solid var(--bad); text-align: center;
 }
 .tree-confirm-text { margin: 0 0 6px; font-size: 17px; font-weight: 700; }
-.tree-confirm-sub { margin: 0 0 14px; font-size: 14px; color: var(--dim); }
 .tree-confirm-row { display: flex; gap: 10px; justify-content: center; }
 .tree-confirm-yes { background: #5a2424; border-color: var(--bad); font-weight: 700; }
 .tree-confirm-yes:hover:not(:disabled) { background: #6e2c2c; }
@@ -121,7 +117,7 @@
   .tree-top { flex-basis: 48px; }
   .tree-panel { flex-basis: 250px; }
   .tree-name { font-size: 17px; }
-  .tree-desc, .tree-rows, .tree-effects, .tree-reason { font-size: 13px; }
+  .tree-rows, .tree-effects { font-size: 13px; }
   .tree-panel-scroll { padding: 10px 12px 4px; }
   .tree-buy { margin: 6px 12px 10px; }
   .tree-bottom { padding: 4px 12px; }

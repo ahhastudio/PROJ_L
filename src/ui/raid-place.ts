@@ -23,11 +23,8 @@ export class RaidPlace {
     this.root.hidden = true;
     const head = document.createElement('div');
     head.className = 'place-head';
-    const title = document.createElement('div');
-    title.className = 'place-title';
-    title.textContent = '몬스터 떼가 몰려온다!';
     this.sub.className = 'place-sub';
-    head.append(title, this.sub);
+    head.append(this.sub);
     this.root.append(head);
     for (let i = 0; i < padCount; i++) {
       const b = document.createElement('button');
@@ -60,9 +57,7 @@ export class RaidPlace {
 
   update(v: PlaceView): void {
     this.view = v;
-    const text = this.picked
-      ? `${CLASS_LABEL[this.picked]}를 둘 자리를 고르세요`
-      : `${Math.ceil(v.seconds)}초 뒤 시작`;
+    const text = `${Math.ceil(v.seconds)}초`;
     if (this.sub.textContent !== text) this.sub.textContent = text;
     v.pads.forEach((p, i) => {
       const b = this.pads[i];

@@ -353,8 +353,7 @@ export class TreeScreen {
       const box = el('div', 'tree-confirm');
       box.hidden = true;
       const card = el('div', 'tree-confirm-card');
-      card.append(el('p', 'tree-confirm-text', '저장을 지우고 처음부터 시작할까요?'),
-        el('p', 'tree-confirm-sub', '골드·스킬·기록이 모두 사라지고 되돌릴 수 없습니다.'));
+      card.append(el('p', 'tree-confirm-text', '저장을 지우고 처음부터 시작할까요?'));
       const row = el('div', 'tree-confirm-row');
       const yes = el('button', 'tree-btn tree-confirm-yes', '지우기');
       const no = el('button', 'tree-btn tree-confirm-no', '취소');
@@ -513,7 +512,6 @@ export class TreeScreen {
       return;
     }
     scroll.append(el('h2', 'tree-name', d.title));
-    scroll.append(el('p', 'tree-desc', d.desc));
     const rows = el('dl', 'tree-rows');
     const row = (k: string, v: string) => { rows.append(el('dt', '', k), el('dd', '', v)); };
     row('레벨', d.level);
@@ -524,7 +522,6 @@ export class TreeScreen {
       for (const t of d.effects) ul.append(el('li', '', t));
       scroll.append(ul);
     }
-    if (d.reason) scroll.append(el('p', `tree-reason r-${d.kind}`, d.reason));
     this.panel.append(scroll);
     this.buyBtn.disabled = !d.canBuy;
     this.buyBtn.textContent = d.canBuy ? `구매 · ${d.cost} 골드` : d.kind === 'maxed' ? '최대 레벨' : '구매할 수 없음';

@@ -58,8 +58,7 @@ export class ResultPanel {
     const row = (k: string, v: string) => { el('dt', '', rows, k); el('dd', '', rows, v); };
     row('총 판 수', `${formatNumber(e.runs)}판`);
     row('플레이 시간', formatPlayTime(e.playSeconds));
-    el('div', 'result-extra', card, '계속하면 마당으로 돌아가 엔딩 없이 이어서 플레이합니다.');
-    this.finish(card, '계속하기', e.touch, onDone);
+    this.finish(card, '계속하기', onDone);
   }
 
   /** 지금 보이는 패널의 종류(닫혀 있으면 null). */
@@ -80,10 +79,9 @@ export class ResultPanel {
     return card;
   }
 
-  private finish(card: HTMLElement, button: string, touch: boolean, onDone: () => void): void {
+  private finish(card: HTMLElement, button: string, onDone: () => void): void {
     const next = el('button', 'result-next', card, button);
     (next as HTMLButtonElement).type = 'button';
-    el('div', 'result-hint', card, touch ? `화면을 누르면 ${button}` : `클릭 · Space로 ${button}`);
     stagger(card);
     this.root.hidden = false;
     this.onDone = onDone;

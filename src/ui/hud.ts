@@ -96,7 +96,6 @@ export interface HudView {
   raid?: { left: number; distance: number; house: number; fence?: number | null } | null;
 }
 
-const AIM_LABEL = { level: '수평', ground: '▼ 땅', sky: '▲ 하늘' } as const;
 
 /** 바뀌지 않는 설정: 거리 바의 길이와 결계 눈금 자리. */
 export interface HudConfig {
@@ -158,7 +157,6 @@ export class Hud {
   private readonly runGoldText: HTMLElement;
   private readonly fast: HTMLElement;
   private readonly crosshair: HTMLElement;
-  private readonly aimLabel: HTMLElement;
   private aimShown: 'level' | 'ground' | 'sky' | null = null;
   private readonly bottom: HTMLElement;
   private readonly chargeFill: HTMLElement;
@@ -197,7 +195,6 @@ export class Hud {
     this.skill = el('div', 'hud-skill', track);
     this.barEnd = el('div', 'hud-bar-end', bar);
     this.barText = el('div', 'hud-bar-text', this.top);
-    el('div', 'hud-portrait-hint', this.top).textContent = '가로 화면을 권장합니다';
 
     // 우측 상단: 골드
     const right = el('div', 'hud-right', this.root);
@@ -216,7 +213,6 @@ export class Hud {
     this.fast = el('div', 'hud-fast', this.root);
     this.raidArrow = el('div', 'hud-raid-arrow', this.root, '<span>!</span>');
     this.crosshair = el('div', 'hud-crosshair', this.root);
-    this.aimLabel = el('div', 'hud-aim-label', this.crosshair);
 
     // 하단: 차지 게이지 + 직업 슬롯
     this.bottom = el('div', 'hud-bottom', this.root);
@@ -303,7 +299,7 @@ export class Hud {
     this.bottom.classList.toggle('raid', raid !== null);
     this.compass.style.visibility = raid ? 'hidden' : '';
     setText(this.barText, raid
-      ? `남은 몬스터 ${formatNumber(raid.left)}마리 · 가장 가까운 몬스터 ${formatDistance(raid.distance)} · ${raid.fence ? `울타리 ${Math.ceil(raid.fence * 100)}%` : `집 ${Math.ceil(raid.house * 100)}%`}`
+      ? `${formatNumber(raid.left)}마리 · ${formatDistance(raid.distance)} · ${raid.fence ? `울타리 ${Math.ceil(raid.fence * 100)}%` : `집 ${Math.ceil(raid.house * 100)}%`}`
       : flying
         ? `${formatDistance(v.skillDistance ?? 0)} / ${formatDistance(max)}`
         : `최고 ${formatDistance(v.bestDistance)} / ${formatDistance(max)}`);
@@ -328,7 +324,6 @@ export class Hud {
       this.aimShown = aim;
       this.crosshair.classList.toggle('aim-ground', aim === 'ground');
       this.crosshair.classList.toggle('aim-sky', aim === 'sky');
-      setText(this.aimLabel, AIM_LABEL[aim]);
     }
     setShown(this.bottom, yard);
     if (!yard) return;

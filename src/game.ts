@@ -404,8 +404,7 @@ export class Game {
       this.fresh.delete(cls);
       const double = this.doubleTap.press(slot, performance.now() / 1000) === 'double';
       if (double && this.changeMain(cls)) continue;
-      const picked = this.pick.press(cls, this.progress, this.stats);
-      if (picked === 'cooling') this.hud.toast(`${CLASS_LABEL[cls]} 준비까지 ${Math.ceil(this.progress.cooldowns[cls])}초`, 1.2);
+      this.pick.press(cls, this.progress, this.stats);
     }
   }
 
@@ -446,12 +445,10 @@ export class Game {
     this.effects.sync(this.companionShots, true);
   }
 
-  /** 주인공 바꾸기. 바꿨거나 못 바꾸는 까닭을 알렸으면 true, 지금은 바꾸는 때가 아니면(이미 주인공, 차지 중 등) false. */
+  /** 주인공 바꾸기. 바꿨거나 바꾸려 했으면 true, 지금은 바꾸는 때가 아니면(이미 주인공, 차지 중 등) false. */
   private changeMain(cls: ClassId): boolean {
     if (cls === this.party.main || !mainSwitchAllowed(this.flow.mode, this.flow.charging, this.raid?.clock.fighting ?? false)) return false;
-    if (!this.unlocked.includes(cls)) this.hud.toast('아직 고용하지 않았다');
-    else if (!this.applyMain(cls)) this.hud.toast('집을 정리하는 중이다');
-    else this.hud.toast(`주인공: ${CLASS_LABEL[cls]}`);
+    if (this.unlocked.includes(cls)) this.applyMain(cls);
     return true;
   }
 
@@ -503,12 +500,11 @@ export class Game {
     return moving;
   }
 
-  /** 집 정리 시간: 남은 초가 바뀌면 저장, 끝나면 알리고 파티로 돌려보낸다. */
+  /** 집 정리 시간: 남은 초가 바뀌면 저장, 끝나면 파티로 돌려보낸다. */
   private cleanupFrame(dt: number): void {
     const c = stepCleanup(this.progress, dt);
     if (c.save) saveProgress(this.kv, this.progress);
     if (!c.ended) return;
-    this.hud.toast('정리 끝!');
     this.refreshParty();
   }
 
@@ -729,7 +725,6 @@ export class Game {
       if (def) {
         r.landmarks.push(def.name);
         this.hud.goldBurst(e.gold, def.kind === 'chest' ? `${def.name} 발견!` : `${def.name} 처치!`);
-        this.hud.toast(`처음 쓰러뜨림: ${def.name}`);
       }
     }
   }
@@ -983,7 +978,7 @@ export class Game {
     const res = sim.result();
     // 처치 골드는 터질 때마다 이미 받았으니 성공 보상만 더한다
     const bonus = Math.max(0, res.gold - this.raid!.paid);
-    const picked = applyRaidResult(p, success, bonus, unlockedClasses(p, this.data), this.data, new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)));
+    applyRaidResult(p, success, bonus, unlockedClasses(p, this.data), this.data, new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)));
     saveProgress(this.kv, p);
     this.flow.finishRaid();
     this.resultKind = 'raid';
@@ -993,8 +988,7 @@ export class Game {
       this.coins.drop(bonus, this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.35, 10);
       this.hud.goldBurst(bonus, '막아냈다!');
     } else {
-      const who = picked.map((c) => CLASS_LABEL[c]).join(', ');
-      this.hud.toast(`집이 엉망이 됐다…${who ? ` 집 정리: ${who} (${Math.ceil(p.cleanup.remaining)}초)` : ''} · 다음 판 뒤에 다시 온다`, 5);
+      this.hud.toast('집이 엉망이 됐다…', 3);
     }
     this.leaveResult();
   }

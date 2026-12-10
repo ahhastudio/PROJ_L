@@ -57,13 +57,11 @@
 .result-rows dt { text-align: left; opacity: 0.75; }
 .result-rows dd { margin: 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .result-gold { color: #9a5a00; }
-.result-extra { margin-top: 8px; font-size: 14px; color: #7a4a14; }
 .result-next {
   margin-top: 14px; min-height: 44px; min-width: 160px; padding: 0 22px; border-radius: 22px;
   border: 1px solid rgba(110, 60, 20, 0.7); background: rgba(150, 40, 20, 0.12); color: inherit;
   font: inherit; font-size: 16px; font-weight: 700; cursor: pointer;
 }
-.result-hint { margin-top: 6px; font-size: 12px; opacity: 0.6; }
 .result-raid-win .result-title { color: #2d7a2a; font-size: 26px; }
 .result-raid-fail .result-card { box-shadow: inset 0 0 30px rgba(150, 40, 20, 0.45), 0 10px 40px rgba(0, 0, 0, 0.5); }
 .result-raid-fail .result-title { color: #a32e1c; font-size: 24px; }
