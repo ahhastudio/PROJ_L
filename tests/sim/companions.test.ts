@@ -19,35 +19,37 @@ describe('companions', () => {
 });
 
 describe('companionGold', () => {
-  it('(위력 × 비차지 배율) ÷ 기준 거리의 체력 × 그 거리의 골드 × 골드 배율 × rate', () => {
+  it('비차지 한 방에 한 마리가 쓰러지는 거리의 골드 × 골드 배율 × rate', () => {
     const s = { ...stats(), goldMult: 2 };
     const b = D.balance;
-    const r = 1000;
-    const hp = b.baseHp * Math.exp(b.hpGrowthPerMeter * r);
+    const hit = s.archer.power * b.minChargeMult;
+    const r = Math.log(hit / b.baseHp) / b.hpGrowthPerMeter;   // hp(r) = hit
     const gold = b.baseGold * Math.exp(b.hpGrowthPerMeter * b.goldExponent * r);
-    expect(companionGold('archer', s, r, D)).toBeCloseTo((s.archer.power * b.minChargeMult) / hp * gold * 2 * I.rate, 9);
+    expect(companionGold('archer', s, D)).toBeCloseTo(gold * 2 * I.rate, 9);
   });
 
   it('직업마다 자기 위력을 쓰고, 업그레이드하면 는다', () => {
     const s = stats();
-    const per = (c: ClassId) => companionGold(c, s, 500, D);
-    expect(per('priest') / per('archer')).toBeCloseTo(s.priest.power / s.archer.power);
-    expect(per('mage') / per('sword')).toBeCloseTo(s.mage.power / s.sword.power);
+    expect(companionGold('priest', { ...s, priest: { ...s.priest, power: s.mage.power } }, D)).toBe(companionGold('mage', s, D));
     const up = stats({ levels: { ...ALL, archer_power: 3 } });
-    expect(companionGold('archer', up, 500, D)).toBeGreaterThan(per('archer'));
+    expect(companionGold('archer', up, D)).toBeGreaterThan(companionGold('archer', s, D));
   });
 
-  it('최고 거리가 minDistance보다 짧으면 minDistance로, 길 끝보다 길면 길 끝으로 센다', () => {
-    const s = stats();
-    expect(companionGold('mage', s, 0, D)).toBe(companionGold('mage', s, I.minDistance, D));
-    expect(companionGold('mage', s, 99_999, D)).toBe(companionGold('mage', s, D.balance.roadLength, D));
+  it('최고 거리 기록이 늘어도 줄지 않는다', () => {
+    let last = 0;
+    for (const best of [0, 100, 1000, 5000, 10000]) {
+      const g = companionGold('mage', stats({ bestDistance: best }), D);
+      expect(g).toBeGreaterThanOrEqual(last);
+      last = g;
+    }
+    expect(last).toBeGreaterThan(0);
   });
 });
 
 describe('CompanionSim', () => {
   const run = (sim: CompanionSim, s: PartyStats, seconds: number, dt = 0.1) => {
     const shots: { cls: ClassId; gold: number }[] = [];
-    for (let t = 0; t < seconds - 1e-9; t += dt) shots.push(...sim.step(dt, s, 500));
+    for (let t = 0; t < seconds - 1e-9; t += dt) shots.push(...sim.step(dt, s));
     return shots;
   };
 
@@ -59,12 +61,12 @@ describe('CompanionSim', () => {
     expect(shots.some((x) => x.cls === 'sword')).toBe(false);
     // 한 걸음에 둘이 함께 쏘지 않는다
     const fresh = new CompanionSim(D);
-    for (let i = 0; i < 300; i++) expect(fresh.step(0.1, s, 500).length).toBeLessThanOrEqual(1);
+    for (let i = 0; i < 300; i++) expect(fresh.step(0.1, s).length).toBeLessThanOrEqual(1);
   });
 
   it('한 발의 골드는 companionGold', () => {
     const s = stats();
-    for (const x of run(new CompanionSim(D), s, I.interval)) expect(x.gold).toBe(companionGold(x.cls, s, 500, D));
+    for (const x of run(new CompanionSim(D), s, I.interval)) expect(x.gold).toBe(companionGold(x.cls, s, D));
   });
 
   it('주인공을 바꾸면 옛 주인공이 쏘고 새 주인공은 멈춘다', () => {
@@ -79,13 +81,13 @@ describe('CompanionSim', () => {
     const sim = new CompanionSim(D);
     const a = stats({ main: 'sword' }), c = stats({ main: 'archer' });
     let n = 0;
-    for (let i = 0; i < 600; i++) n += sim.step(0.1, i % 2 ? a : c, 500).filter((x) => x.cls === 'mage').length;
+    for (let i = 0; i < 600; i++) n += sim.step(0.1, i % 2 ? a : c).filter((x) => x.cls === 'mage').length;
     expect(n).toBeLessThanOrEqual(Math.ceil(60 / I.interval));
   });
 
   it('혼자이거나 dt가 깨졌으면 쏘지 않는다', () => {
     expect(run(new CompanionSim(D), computeStats(newProgress(), D), 60)).toEqual([]);
     const sim = new CompanionSim(D);
-    for (const dt of [0, -1, NaN]) expect(sim.step(dt, stats(), 500)).toEqual([]);
+    for (const dt of [0, -1, NaN]) expect(sim.step(dt, stats())).toEqual([]);
   });
 });

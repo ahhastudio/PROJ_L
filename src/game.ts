@@ -374,7 +374,7 @@ export class Game {
 
   /** 마당에 있는 동안 동료들이 알아서 쏘아 골드를 번다. 날아가는 기술은 보여 주기만 한다. */
   private companionFrame(dt: number): void {
-    for (const shot of this.companionSim.step(dt, this.stats, this.progress.bestDistance)) {
+    for (const shot of this.companionSim.step(dt, this.stats)) {
       this.progress.gold += shot.gold;
       if (++this.unsavedShots >= SAVE_EVERY_SHOTS) this.saveCompanionGold();
       const spot = this.party.heroSpots(this.spots).find((h) => h.cls === shot.cls);
