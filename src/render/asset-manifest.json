@@ -296,5 +296,49 @@
       "attack": "Wolf_Attack",
       "death": "Wolf_Death"
     }
+  },
+  "goblin": {
+    "url": "goblin.glb",
+    "animUrl": "hero-anims.glb",
+    "scale": 0.62,
+    "yaw": 0,
+    "color": "#7fb84a",
+    "clips": {
+      "idle": "Unarmed_Idle",
+      "walk": "Walking_A",
+      "hit": "Hit_A",
+      "death": "Death_A",
+      "sweep": "Interact",
+      "charge": "Idle",
+      "attack": "2H_Melee_Attack_Chop",
+      "rest": "Sit_Floor_Idle"
+    },
+    "walkSpeed": 0.5,
+    "outline": 0.025,
+    "outlineSkip": [
+      "Face"
+    ]
+  },
+  "orc": {
+    "url": "orc.glb",
+    "animUrl": "hero-anims.glb",
+    "scale": 1.02,
+    "yaw": 0,
+    "color": "#95a85a",
+    "clips": {
+      "idle": "Unarmed_Idle",
+      "walk": "Walking_A",
+      "hit": "Hit_A",
+      "death": "Death_A",
+      "sweep": "Interact",
+      "charge": "Idle",
+      "attack": "2H_Melee_Attack_Chop",
+      "rest": "Sit_Floor_Idle"
+    },
+    "walkSpeed": 0.8,
+    "outline": 0.025,
+    "outlineSkip": [
+      "Face"
+    ]
   }
 }
