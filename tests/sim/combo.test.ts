@@ -7,7 +7,7 @@ const b = GAME_DATA.balance;
 
 function mkStats(over: Partial<PartyStats> = {}): PartyStats {
   return {
-    active: ['mage'], chargeTime: 1.5, sway: 0, flightSpeed: 1000, goldMult: 1, autoFire: false,
+    active: ['mage'], main: 'sword', chargeTime: 1.5, sway: 0, flightSpeed: 1000, goldMult: 1, autoFire: false,
     sword: { power: 30, halfWidth: 2.5 },
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 40, halfWidth: 2, radius: 4, pierce: 0 },

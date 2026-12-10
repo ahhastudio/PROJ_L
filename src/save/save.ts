@@ -102,6 +102,7 @@ function parse(raw: string, data: GameData): Progress {
     cleanup: cleanCleanup(o.cleanup, data.balance.cleanupSeconds),
     demonLordDefeated: cleanBool(o.demonLordDefeated),
     landmarksDone: cleanLandmarks(o.landmarksDone, data),
+    main: CLASS_ORDER.includes(o.main as ClassId) ? (o.main as ClassId) : 'sword',
     unionGauge: cleanGauge(o.unionGauge),
     unionSeen: cleanBool(o.unionSeen),
   };
