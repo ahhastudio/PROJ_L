@@ -299,5 +299,19 @@
       "attack": "Spider_Attack",
       "death": "Spider_Death"
     }
+  },
+  "wolf": {
+    "url": "wolf.glb",
+    "scale": 0.24,
+    "yaw": 0,
+    "color": "#7c8496",
+    "clips": {
+      "idle": "Wolf_Idle",
+      "walk": "Wolf_Walking",
+      "charge": "Wolf_Idle",
+      "sweep": "Wolf_Walking",
+      "attack": "Wolf_Attack",
+      "death": "Wolf_Death"
+    }
   }
 }
