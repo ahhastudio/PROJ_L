@@ -8,5 +8,6 @@
   ],
   "gatekeepers": [200, 1500, 4000, 7500],
   "barrierAt": 9900,
-  "demonLordAt": 10000
+  "demonLordAt": 10000,
+  "humanCastleAt": 4600
 }

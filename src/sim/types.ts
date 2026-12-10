@@ -44,6 +44,8 @@ export interface Balance {
    * 닿아도 되는 몫, knock 폭발에 밀리는 빠르기(m/s), endless* 네 번 막은 뒤의 주기(판)·배율, companion* 동료 발사, slow* 성직자 자리 둘레
    */
   /** 습격. unlockAt: n번째 습격이 열리는 최고 거리(m), firstRuns: 첫 습격까지 최소 판 수 */
+  /** 왕국 기사단(성을 건드리면 온다): 마릿수, 갈래 수 */
+  knights: { count: number; streams: number };
   raid: { unlockAt: number[]; firstRuns: number; startMin: number; startMax: number; walkSpeed: number; spread: number;
           rewardMult: number; counts: number[]; budget: number[]; hpFactors: number[];
           streams: number[]; streamHalf: number; leakShare: number; fenceSeconds: number; knock: number; unionSpeed: number;
@@ -101,7 +103,7 @@ export interface SpectacleTuning {
   };
 }
 export interface ZoneDef { id: string; name: string; from: number; to: number; density: number; types: string[]; }
-export interface ZonesData { zones: ZoneDef[]; gatekeepers: number[]; barrierAt: number; demonLordAt: number; }
+export interface ZonesData { zones: ZoneDef[]; gatekeepers: number[]; barrierAt: number; demonLordAt: number; /** 인간 성: 정남으로 이만큼 */ humanCastleAt: number; }
 /** height: 키(m). 기술은 그 높이가 0..height(+기술 세로 반폭) 안일 때만 닿는다. 길을 막는 것(blocksRoad: 결계 고리·마왕령 결계)은 높이와 상관없이 막는다. */
 export interface MonsterDef { name: string; hpMult: number; goldMult: number; radius: number; height: number; demonic: boolean; blocksRoad: boolean; }
 export interface ClassesData {
@@ -207,7 +209,7 @@ export type SimEvent =
   | { type: 'finished' };
 /** ox·oy: 발사 지점 세계 좌표, bearing: 방위(라디안, 흔들림 반영 후), chargeRatio: 0..1, pitch: 높낮이(라디안, 0 수평, 위 +) */
 export interface Launch { ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; }
-export interface RunResult { distance: number; kills: number; gold: number; demonLordKilled: boolean; landmarksKilled: string[]; }
+export interface RunResult { distance: number; kills: number; gold: number; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; }
 export interface Progress {
   version: 1; gold: number; levels: Record<string, number>; bestDistance: number; runs: number;
   raidsCleared: number; raidPending: boolean;
@@ -215,6 +217,10 @@ export interface Progress {
   raidAtRun: number;
   cleanup: { classes: ClassId[]; remaining: number };
   demonLordDefeated: boolean;
+  /** 인간 성을 무너뜨렸다(그대로 남는다) */
+  castleFallen: boolean;
+  /** 성을 건드려 왕국 기사단이 온다 */
+  knightsPending: boolean;
   landmarksDone: string[];
   /** 플레이어가 고른 주인공 */
   main: ClassId;

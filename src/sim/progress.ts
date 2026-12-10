@@ -5,7 +5,7 @@ import type { ClassId, GameData, NodeDef, Progress, RunResult } from './types';
 export function newProgress(): Progress {
   return {
     version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false, raidAtRun: 0,
-    cleanup: { classes: [], remaining: 0 }, demonLordDefeated: false, landmarksDone: [],
+    cleanup: { classes: [], remaining: 0 }, demonLordDefeated: false, castleFallen: false, knightsPending: false, landmarksDone: [],
     main: 'sword', cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 }, unionSeen: false,
   };
 }
@@ -59,6 +59,8 @@ export function applyRunResult(
   }
   p.gold += r.gold + bestBonus;
   if (r.demonLordKilled) p.demonLordDefeated = true;
+  if (r.castle === 'fallen') p.castleFallen = true;
+  else if (r.castle === 'hit') p.knightsPending = true;
   for (const id of r.landmarksKilled) if (!p.landmarksDone.includes(id)) p.landmarksDone.push(id);
   const due = p.raidsCleared < RAID_COUNT
     ? p.bestDistance >= b.raid.unlockAt[p.raidsCleared] && (p.raidsCleared > 0 || p.runs >= b.raid.firstRuns)
@@ -69,15 +71,17 @@ export function applyRunResult(
 }
 
 export function raidReady(p: Progress): boolean {
-  return p.raidPending && p.cleanup.remaining <= 0;
+  return p.knightsPending || (p.raidPending && p.cleanup.remaining <= 0);
 }
 
-/** 습격 결과 반영. 실패하면 동료(주인공이 아닌 해금 직업) 중 일부가 집 정리에 불려가고, 그 직업들을 돌려준다. */
+/** 습격 결과 반영(knights: 왕국 기사단이면 습격 횟수에 세지 않는다). 실패하면 동료(주인공이 아닌 해금 직업) 중 일부가 집 정리에 불려가고, 그 직업들을 돌려준다. */
 export function applyRaidResult(
-  p: Progress, success: boolean, gold: number, unlocked: ClassId[], data: GameData, rng: Rng,
+  p: Progress, success: boolean, gold: number, unlocked: ClassId[], data: GameData, rng: Rng, knights = false,
 ): ClassId[] {
   p.gold += gold;
+  if (knights) p.knightsPending = false;
   if (success) {
+    if (knights) return [];
     p.raidsCleared += 1;
     p.raidPending = false;
     p.raidAtRun = p.runs;

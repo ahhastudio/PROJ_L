@@ -27,7 +27,7 @@ export function mountHudDemo(uiRoot: HTMLElement, opts: { touch?: boolean; phase
       bearing: l.bearingDeg * DEG, r: l.r, kind: l.kind, reachable: l.r <= best,
     })),
     raidBearing: 140 * DEG,
-    bestDistance: best,
+    bestDistance: best, humanCastle: 4600,
     sanctuaryRadius: 1150,
     skillDistance: 3400,
     gold: 123_456,

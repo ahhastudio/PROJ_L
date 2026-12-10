@@ -116,12 +116,14 @@ export class RunSim {
   }
 
   result(): RunResult {
+    const castle = this.monsters.find((m) => m.type === 'humanCastle');
     return {
       distance: this.maxD, kills: this.kills, gold: this.gold,
       demonLordKilled: this.monsters.some((m) => m.type === 'demonLord' && !m.alive),
       landmarksKilled: this.monsters
         .filter((m) => !m.alive && m.key.startsWith(LANDMARK_PREFIX))
         .map((m) => m.key.slice(LANDMARK_PREFIX.length)),
+      castle: !castle || castle.hp >= castle.maxHp ? undefined : castle.alive ? 'hit' : 'fallen',
     };
   }
 }

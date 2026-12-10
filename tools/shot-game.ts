@@ -1117,6 +1117,39 @@ const gameEnding: Scenario = async (ctx) => {
   check(ctx, re.demonLordDefeated && re.castleCollapse === 1, `새로 고침 뒤에도 무너진 채 (${re.castleCollapse})`);
 };
 
+// 인간 성: 새 게임에서 성을 건드린 뒤의 왕국 기사단(막을 수 없다)
+const gameKnights: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => { window.__game!.debugBearing(Math.PI); });
+  await frames(ctx, 3);
+  await snap(ctx, 'game-kingdom-yard');
+  await page.evaluate(() => { window.__game!.debugProgress({ knightsPending: true }); window.__game!.debugFire(Math.PI, 1, -0.26); });
+  await untilResult(ctx);
+  await page.evaluate(() => window.__game!.debugFrameDt(0.1));
+  const w = await waitState(ctx, '기사단 경고', (s) => s.raid?.phase === 'warn');
+  check(ctx, w.knights && w.raid?.left === 400, `기사 400명 (${w.raid?.left})`);
+  await snap(ctx, 'game-knights-warn');
+  await waitState(ctx, '기사가 다가온다', (s) => s.raid !== null && (s.raid.nearest ?? 999) < 70);
+  await snap(ctx, 'game-knights');
+  await waitState(ctx, '습격 끝', (s) => s.mode !== 'raid');
+  check(ctx, (await hudText(ctx, '.hud-toast')).includes('집이 엉망이 됐다'), '초반에는 진다');
+};
+
+// 다 키운 파티로 정남 → 인간 성이 무너지고, 무너진 채로 남는다
+const gameCastleFall: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => { const g = window.__game!; g.debugGold(1e15); g.debugBuyAll(); g.debugAutoFire(false); g.debugFreezeAtEnding(0.1); g.debugFire(Math.PI, 1); });
+  await page.waitForFunction(() => window.__shotFreeze === true, undefined, { timeout: 500_000, polling: 1000 });
+  await snapFrozen(ctx, 'game-castle-fall0');
+  await page.evaluate(() => window.__game!.debugFreezeAtEnding(2.6));
+  await page.waitForFunction(() => window.__shotFreeze === true, undefined, { timeout: WAIT_MS, polling: 1000 });
+  await snapFrozen(ctx, 'game-castle-fall1');
+  const y = await waitState(ctx, '마당으로', (s) => s.mode === 'yard');
+  check(ctx, y.humanCollapse === 1 && !y.knights, `무너진 채, 기사단 없음 (${y.humanCollapse})`);
+};
+
 /** 시나리오를 돌리고, 단언 실패로 멈췄으면 조용히 끝낸다(오류는 ctx.errors에 있다). */
 function guard(fn: Scenario): Scenario {
   return async (ctx) => {
@@ -1404,4 +1437,6 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-raid-fence': guard(gameRaidFence),
   'game-raid-sweep': guard(gameRaidSweep),
   'game-ending': guard(gameEnding),
+  'game-knights': guard(gameKnights),
+  'game-castle-fall': guard(gameCastleFall),
 };

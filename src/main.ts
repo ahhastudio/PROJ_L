@@ -506,6 +506,7 @@ const SCENES: Record<string, SceneSetup> = {
   castle: followScene(9600, 0),
   'east-forest': followScene(2500, 90),
   'south-waste': followScene(5500, 180),
+  kingdom: followScene(4150, 180),
   'west-meadow': followScene(640, 270),
   sanctuary: sanctuaryScene,
   ward: followScene(1465, 0, wardEffects()),

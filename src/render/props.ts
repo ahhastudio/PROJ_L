@@ -24,8 +24,6 @@ const WHITE: Tint = [1, 1, 1];
 const DRY: Tint = [2.2, 1.0, 0.55];
 const GOLD: Tint = [4.0, 1.0, 0.5];
 const RUST: Tint = [4.5, 0.8, 0.3];
-const MURKY: Tint = [0.75, 0.85, 0.5];
-const MOSSY: Tint = [0.8, 1.05, 0.7];
 const FROST: Tint = [2.6, 1.5, 3.2];
 const SNOWY: Tint = [3.3, 3.5, 3.8];
 const DARK: Tint = [0.42, 0.3, 0.34];
@@ -51,12 +49,12 @@ const SMALL: Layer = {
       waste: [['grass', 1, DRY], ['pebble', 2, WARM], [null, 4]],
       castle: [['pebble', 2, DARK], ['lava', 0.4], [null, 4]],
     },
-    swamp: {
-      yard: [['reeds', 2], ['grass', 3, MURKY], ['mushroom', 0.6], [null, 4]],
-      meadow: [['reeds', 4], ['grass', 3, MURKY], ['mushroom', 1], [null, 2]],
-      forest: [['reeds', 2], ['mushroom', 2], ['grass', 2, MURKY], [null, 3]],
-      waste: [['reeds', 1.5, [1.2, 0.95, 0.6]], ['mushroom', 1, [0.8, 0.8, 0.75]], ['pebble', 1], [null, 4]],
-      castle: [['pebble', 2, DARK], ['lava', 0.4, GREEN_LAVA], [null, 4]],
+    kingdom: {
+      yard: [['grass', 5], ['flowers', 3], [null, 4]],
+      meadow: [['grass', 6, GOLD], ['flowers', 1], [null, 2]],
+      forest: [['grass', 6, GOLD], ['flowers', 1], [null, 2]],
+      waste: [['grass', 6, GOLD], ['flowers', 1], [null, 2]],
+      castle: [['grass', 6, GOLD], ['flowers', 1], [null, 2]],
     },
     snow: {
       yard: [['snowdrift', 2, WHITE, 0.45], ['grass', 1, FROST], [null, 5]],
@@ -85,12 +83,12 @@ const LARGE: Layer = {
       waste: [['rock', 1.75, REDROCK], ['rock2', 0.75, REDROCK], ['deadTree', 1.5, WARM], ['tomb', 0.6, WARM], [null, 2]],
       castle: [['spire', 1.5], ['rock', 1.05, [0.6, 0.3, 0.28]], ['rock2', 0.45, [0.6, 0.3, 0.28]], ['lava', 1.5], [null, 2]],
     },
-    swamp: {
-      yard: [['bush', 2, MURKY], ['pool', 1, WHITE, 1.2], ['roundTree', 0.48, MURKY], ['roundTree2', 0.32, MURKY], [null, 5]],
-      meadow: [['pool', 2, WHITE, 1.5], ['roundTree', 0.72, MURKY], ['roundTree2', 0.48, MURKY], ['deadTree', 0.8, MOSSY], ['bush', 1.5, MURKY], [null, 3]],
-      forest: [['roundTree', 1.8, [0.55, 0.7, 0.45]], ['roundTree2', 1.2, [0.55, 0.7, 0.45]], ['deadTree', 2, MOSSY], ['pool', 2, WHITE, 1.8], ['bush', 1, MURKY]],
-      waste: [['deadTree', 2.5, [0.6, 0.6, 0.5]], ['pool', 2, [0.8, 0.85, 0.75], 2], ['tomb', 1, MOSSY], ['rock', 0.7, [0.6, 0.65, 0.55]], ['rock2', 0.3, [0.6, 0.65, 0.55]], [null, 2]],
-      castle: [['spire', 1.5], ['lava', 1.2, GREEN_LAVA], ['deadTree', 1, DARK], [null, 2]],
+    kingdom: {
+      yard: [['bush', 2], ['roundTree', 0.78], ['roundTree2', 0.52], [null, 6]],
+      meadow: [['roundTree', 0.6], ['roundTree2', 0.4], ['bush', 1.2], ['cottage', 0.2], ['cottage2', 0.2], [null, 5]],
+      forest: [['roundTree', 0.6], ['roundTree2', 0.4], ['bush', 1.2], ['cottage', 0.3], ['cottage2', 0.3], [null, 5]],
+      waste: [['roundTree', 0.6], ['roundTree2', 0.4], ['bush', 1.2], ['cottage', 0.6], ['cottage2', 0.6], [null, 5]],
+      castle: [['roundTree', 0.6], ['roundTree2', 0.4], ['bush', 1.2], ['cottage', 0.15], ['cottage2', 0.15], [null, 5]],
     },
     snow: {
       yard: [['snowPine', 1.2], ['snowdrift', 1.5], ['bush', 0.8, [1.6, 1.4, 2.0]], [null, 6]],
@@ -169,12 +167,14 @@ export class Clearings {
   private readonly yard: number;
   private readonly roadHalf: number;
   private readonly roadEnd: number;
+  private readonly keepAt: number;
   private readonly landmarks: [number, number][];
 
   constructor(data: GameData) {
     this.yard = data.balance.yardRadius;
     this.roadHalf = data.balance.roadHalf;
     this.roadEnd = data.zones.demonLordAt;
+    this.keepAt = data.zones.humanCastleAt;
     this.landmarks = data.landmarks.map((l) => {
       const b = (l.bearingDeg * Math.PI) / 180;
       return [l.r * Math.sin(b), l.r * Math.cos(b)];
@@ -186,6 +186,7 @@ export class Clearings {
     if (wx * wx + wy * wy < (this.yard + 1.5 + margin) ** 2) return true;
     if (wy > 0 && wy < this.roadEnd && Math.abs(wx) < this.roadHalf + 1.5 + roadMargin) return true;
     if (Math.abs(wx) < 190 + margin && wy > this.roadEnd - 160 - margin && wy < this.roadEnd + 260 + margin) return true;
+    if (Math.abs(wx) < 210 + margin && wy < -this.keepAt + 130 + margin && wy > -this.keepAt - 240 - margin) return true;
     for (const [lx, ly] of this.landmarks) {
       if ((wx - lx) ** 2 + (wy - ly) ** 2 < (14 + margin) ** 2) return true;
     }

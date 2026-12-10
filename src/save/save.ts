@@ -108,6 +108,8 @@ function parse(raw: string, data: GameData): Progress {
     raidPending: cleanBool(o.raidPending),
     cleanup: cleanCleanup(o.cleanup, data.balance.cleanupSeconds),
     demonLordDefeated: cleanBool(o.demonLordDefeated),
+    castleFallen: cleanBool(o.castleFallen),
+    knightsPending: cleanBool(o.knightsPending),
     landmarksDone: cleanLandmarks(o.landmarksDone, data),
     main: CLASS_ORDER.includes(o.main as ClassId) ? (o.main as ClassId) : 'sword',
     cooldowns: cleanCooldowns(o.cooldowns, data.balance.union.cooldown),

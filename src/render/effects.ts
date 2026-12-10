@@ -329,10 +329,10 @@ export class Effects {
         const m = this.monsters?.monsterAt(e.monsterId, this.spot);
         if (!m || m.type === 'barrier') return;
         const sp = this.spectacle;
-        const big = m.radius >= sp.hitStop.bigRadius || m.blocksRoad || m.type === 'demonLord' || m.key.startsWith(LANDMARK_KEY);
+        const big = m.radius >= sp.hitStop.bigRadius || m.blocksRoad || m.type === 'demonLord' || m.type === 'humanCastle' || m.key.startsWith(LANDMARK_KEY);
         const d = this.dfx;
         if (big) {
-          const boss = m.blocksRoad || m.type === 'demonLord' || m.key.startsWith(LANDMARK_KEY);
+          const boss = m.blocksRoad || m.type === 'demonLord' || m.type === 'humanCastle' || m.key.startsWith(LANDMARK_KEY);
           // 큰 처치: 잠깐 멈추고(빨리 감기 중에는 멈추지 않는다; 상한은 HitStop이 지킨다) 화면이 울린다. 단계 0은 모두 0
           if (!this.quiet) this.sink?.hitStop(boss ? d.bossHitStop : d.hitStop);
           this.sink?.flash(d.flash * (boss ? 1 : 0.55));
