@@ -427,6 +427,11 @@ export class Input {
     if (!this.suspended) this.slots.push(slot);
   }
 
+  /** HUD의 스킬 아이콘을 눌렀다. */
+  tapTree(): void {
+    if (!this.suspended) this.openTree = true;
+  }
+
   get pointerLocked(): boolean { return this.locked; }
 
   /**

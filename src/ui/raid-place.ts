@@ -62,7 +62,7 @@ export class RaidPlace {
     this.view = v;
     const text = this.picked
       ? `${CLASS_LABEL[this.picked]}를 둘 자리를 고르세요`
-      : `동료를 누르고 옮길 자리를 누르세요 · ${Math.ceil(v.seconds)}초 뒤 시작`;
+      : `${Math.ceil(v.seconds)}초 뒤 시작`;
     if (this.sub.textContent !== text) this.sub.textContent = text;
     v.pads.forEach((p, i) => {
       const b = this.pads[i];
