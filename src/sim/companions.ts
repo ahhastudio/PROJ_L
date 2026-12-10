@@ -8,15 +8,14 @@ export function companions(stats: PartyStats): ClassId[] {
 }
 
 /**
- * 동료의 공격 한 번이 버는 골드: 비차지 한 방이 최고 거리 bestDistance의 몬스터를 몇 마리 몫 잡는가 × 한 마리 골드.
- * 관통·폭발·언데드 배율 같은 직업의 성질은 넣지 않는다.
+ * 동료의 공격 한 번이 버는 골드: 비차지 한 방에 딱 한 마리가 쓰러지는 거리의 몬스터 한 마리 골드.
+ * hp·gold가 거리에 따라 e^(g·r)·e^(g·goldExponent·r)로 늘므로 그 거리의 골드 = baseGold × (한 방 ÷ baseHp)^goldExponent.
+ * 최고 거리와 무관해 기록을 깨도 줄지 않는다. 관통·폭발·언데드 배율 같은 직업의 성질은 넣지 않는다.
  */
-export function companionGold(cls: ClassId, stats: PartyStats, bestDistance: number, data: GameData): number {
+export function companionGold(cls: ClassId, stats: PartyStats, data: GameData): number {
   const b = data.balance;
-  const r = Math.min(b.roadLength, Math.max(b.idle.minDistance, bestDistance));
-  const hp = b.baseHp * Math.exp(b.hpGrowthPerMeter * r);
-  const gold = b.baseGold * Math.exp(b.hpGrowthPerMeter * b.goldExponent * r);
-  return (stats[cls].power * chargeMult(0, b)) / hp * gold * stats.goldMult * b.idle.rate;
+  const hit = stats[cls].power * chargeMult(0, b);
+  return b.baseGold * (hit / b.baseHp) ** b.goldExponent * stats.goldMult * b.idle.rate;
 }
 
 export interface CompanionShot { cls: ClassId; gold: number; }
@@ -32,14 +31,14 @@ export class CompanionSim {
     this.left = { sword: gap, archer: gap * 2, mage: gap * 3, priest: gap * 4 };
   }
 
-  step(dt: number, stats: PartyStats, bestDistance: number): CompanionShot[] {
+  step(dt: number, stats: PartyStats): CompanionShot[] {
     const out: CompanionShot[] = [];
     if (!(dt > 0)) return out;
     for (const cls of companions(stats)) {
       this.left[cls] -= dt;
       if (this.left[cls] > 1e-9) continue;
       this.left[cls] += this.data.balance.idle.interval;
-      out.push({ cls, gold: companionGold(cls, stats, bestDistance, this.data) });
+      out.push({ cls, gold: companionGold(cls, stats, this.data) });
     }
     return out;
   }

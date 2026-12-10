@@ -13,7 +13,7 @@
   "cleanupSeconds": 60,
   "fireArrowRadius": 2,
   "cellSize": 100,
-  "idle": { "interval": 4, "rate": 0.5, "minDistance": 100 },
+  "idle": { "interval": 4, "rate": 0.6 },
   "input": { "doubleTapSeconds": 0.35 },
   "corridorHalf": 20,
   "swayAngleScale": 0.048,
