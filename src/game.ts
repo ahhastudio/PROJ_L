@@ -3,7 +3,7 @@
 // 규칙은 src/sim, 화면은 src/render, 입력은 Input, HUD는 Hud가 맡고 여기서는 그 둘 사이를 잇기만 한다.
 // 프레임 처리기 약속: input.poll(dt)는 렌더 프레임마다 한 번, 한 번짜리 입력(발사·취소·트리)은 고정 단계 루프 밖에서 처리,
 // 실제 dt는 프레임당 0.25초까지, 판은 1/simHz 고정 단계(× 배속)로 진행하고 단계 수에 상한을 둔다.
-// 집 정리 시간은 실제 시간으로 흐르고(트리 동안 멈춤) 남은 초가 바뀔 때마다 저장한다. 합동기는 이후 태스크(HUD 칸은 숨긴다).
+// 집 정리 시간은 실제 시간으로 흐르고(트리 동안 멈춤) 남은 초가 바뀔 때마다 저장한다.
 import {
   DoubleTap, mainSwitchAllowed,
   FixedStepper, GameFlow, MAX_FRAME_DT, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, startPose,
@@ -350,7 +350,7 @@ export class Game {
     this.pitch = clampPitch(this.pitch + s.pitch, b.camera);
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
     const moving = this.walkFrame(s, dt);
-    const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire && !this.debugNoAutoFire, moving || s.turn !== 0 || s.pitch !== 0, this.pitch);
+    const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire && !this.debugNoAutoFire, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch);
     if (shot) { this.startRun({ ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch }); return; }
     this.charge = this.flow.chargeRatio(tune);
     this.zoom = chargeZoom(this.charge);
@@ -611,7 +611,10 @@ export class Game {
       this.party.volley((i) => volleyDelay(i, len, tune));
     }
     r.realElapsed += dt;
-    r.scale = sim.finished ? 1 : timeScale(sim.leadDistance(), this.progress.bestDistance, r.stats.flightSpeed, r.realElapsed, this.data.balance);
+    // 빛의 물결은 range에서 끝난다: 최고 기록까지 배속으로 넘기면 눈 깜짝할 새 끝나므로 range의 절반부터는 제 속도로 보인다
+    const familiarDistance = r.stats.main === 'priest' && !sim.union
+      ? Math.min(this.progress.bestDistance, r.stats.priest.range / 2) : this.progress.bestDistance;
+    r.scale = sim.finished ? 1 : timeScale(sim.leadDistance(), familiarDistance, r.stats.flightSpeed, r.realElapsed, this.data.balance);
     this.effects.quiet = r.scale > QUIET_SCALE;
     const n = this.stepper.advance(fx, r.scale);
     this.stepsTotal += n;

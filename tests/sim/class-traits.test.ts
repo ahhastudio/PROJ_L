@@ -84,6 +84,15 @@ describe('마법사: 뚫을 때 힘을 크게 잃는다', () => {
     shoot('mage', s, ms);
     expect(ms.map((m) => m.alive)).toEqual([false, false, false, false]);
   });
+  it('바로 앞 몬스터를 잡고 터져도 폭발 범위 안의 문지기를 건너뛰지 않는다', () => {
+    for (const gap of [1, 2.5, 3.9]) {
+      const gate = mk(50 + gap, 5000, { blocksRoad: true });
+      const beyond = mk(80, 1);
+      shoot('mage', s, [mk(50, 1), gate, beyond]);
+      expect(gate.alive).toBe(true);
+      expect(beyond.alive).toBe(true);
+    }
+  });
   it('못 쓰러뜨리면 거기서 끝난다(문지기도)', () => {
     for (const over of [{}, { blocksRoad: true }]) {
       const ms = [mk(50, 500, over), mk(80, 1)];
@@ -107,6 +116,9 @@ describe('성직자: 닿는 거리 안의 모두를 뚫고 지나간다', () => 
     expect(ms.map((m) => m.alive)).toEqual([false, true]);
     expect(p.d).toBe(300);
     expect(p.alive).toBe(false);
+  });
+  it('range가 아무리 커도 최대 사거리에서 끝난다', () => {
+    expect(shoot('priest', { ...s, priest: { ...s.priest, range: 1e6 } }, []).p.d).toBeLessThanOrEqual(b.roadLength + b.yardRadius);
   });
   it('악마속성에는 demonMult배', () => {
     const m = mk(50, 100, { demonic: true });

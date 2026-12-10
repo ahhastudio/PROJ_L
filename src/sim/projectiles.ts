@@ -110,7 +110,7 @@ function stepFireball(
   const d0 = p.d;
   const hit = monsters
     .filter((m) => {
-      if (!m.alive || !(m.d > d0 - slack && m.d <= d1) || !(m.d > p.skipUntilD)) return false;
+      if (!m.alive || !(m.d > d0 - slack && m.d <= d1) || !(m.d > p.skipUntilD || m.blocksRoad)) return false;
       if (!withinHeight(p, m, b)) return false;
       return m.blocksRoad || Math.abs(m.x) <= stats.mage.halfWidth + m.radius;
     })
@@ -165,7 +165,7 @@ function stepShot(
   const free = d0 + stats.flightSpeed * dt;
   const wave = p.cls === 'priest';
   // 빛의 물결은 range까지만 닿는다
-  const limit = wave ? stats.priest.range : maxShotDistance(b);
+  const limit = wave ? Math.min(stats.priest.range, maxShotDistance(b)) : maxShotDistance(b);
   const end = clipped(p, free) ? Math.max(d0, p.endD) : free;
   const reason = clipped(p, free) && !(wave && end > limit) ? p.endReason : null;
   const d1 = wave ? Math.min(end, limit) : end;
