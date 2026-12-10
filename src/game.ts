@@ -5,6 +5,7 @@
 // 실제 dt는 프레임당 0.25초까지, 판은 1/simHz 고정 단계(× 배속)로 진행하고 단계 수에 상한을 둔다.
 // 집 정리 시간은 실제 시간으로 흐르고(트리 동안 멈춤) 남은 초가 바뀔 때마다 저장한다. 합동기는 이후 태스크(HUD 칸은 숨긴다).
 import {
+  DoubleTap, mainSwitchAllowed,
   FixedStepper, GameFlow, MAX_FRAME_DT, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, startPose,
   stepCleanup, walkStep, yardViewHeld, zoomSensitivity, type GameMode, type RaidPhase, type ResultKind,
 } from './game-flow';
@@ -29,7 +30,7 @@ import { Rng } from './sim/rng';
 import { RaidSim } from './sim/raid';
 import { RunSim } from './sim/run';
 import { computeStats, unlockedClasses } from './sim/stats';
-import type { ClassId, Launch, PartyStats, Progress, SimEvent } from './sim/types';
+import { CLASS_ORDER, type ClassId, type Launch, type PartyStats, type Progress, type SimEvent } from './sim/types';
 import { LaunchBeat, beatSeconds, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { CLASS_LABEL, Hud } from './ui/hud';
 import { ResultPanel } from './ui/result';
@@ -198,6 +199,7 @@ export class Game {
   private pendingTreeClose = false;
   private hint: HTMLElement | null = null;
   private usingTouch = false;
+  private readonly doubleTap: DoubleTap;
   private last = -1;
   private frames = 0;
   private stepsTotal = 0;
@@ -214,6 +216,7 @@ export class Game {
     this.x = start.wx;
     this.y = start.wy;
     this.aim = this.viewBearing = start.bearing;
+    this.doubleTap = new DoubleTap(b.input.doubleTapSeconds);
     this.flow = new GameFlow(b, new Rng(0x1a2b3c ^ this.progress.runs));
     this.stepper = new FixedStepper(1 / b.simHz, MAX_STEPS_PER_FRAME);
 
@@ -226,7 +229,7 @@ export class Game {
     this.spectacle = new SpectacleView(this.stage, this.rig, this.party, b.spectacle);
     this.guide = new AimGuide(this.stage, b.shot);
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
-    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt] });
+    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], onSlot: (slot) => this.input.tapSlot(slot) });
     this.resultPanel = new ResultPanel(uiRoot);
     this.input = new Input({
       target: canvas, uiRoot, turnSpeed: b.camera.turnSpeed, pitchScale: b.camera.pitchScale,
@@ -326,6 +329,7 @@ export class Game {
   private yardFrame(s: InputState, dt: number): void {
     if (s.openTree && !this.flow.charging) { this.openTree(); return; }
     const b = this.data.balance;
+    this.slotFrame(s);
     this.unionFrame(s);
     this.pitch = clampPitch(this.pitch + s.pitch, b.camera);
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
@@ -341,6 +345,27 @@ export class Game {
     this.spectacle.setHeroAnchor(this.rig.frameResult.anchorX, this.rig.frameResult.anchorY);
     this.rig.setYard(this.x, this.y, this.viewBearing, this.zoom, this.pitch);
     this.spectacle.yard(dt, this.charge, this.flow.charging);
+  }
+
+  /** 직업 칸(숫자키·초상화)을 두 번 빠르게 누르면 그 직업이 주인공이 된다. 한 번은 아직 아무 일도 하지 않는다. */
+  private slotFrame(s: InputState): void {
+    for (const slot of s.slots) {
+      if (this.doubleTap.press(slot, performance.now() / 1000) === 'double') this.changeMain(CLASS_ORDER[slot]);
+    }
+  }
+
+  private changeMain(cls: ClassId): void {
+    if (cls === this.party.main || !mainSwitchAllowed(this.flow.mode, this.flow.charging, this.raid?.clock.fighting ?? false)) return;
+    if (!this.unlocked.includes(cls)) { this.hud.toast('아직 고용하지 않았다'); return; }
+    if (!this.applyMain(cls)) { this.hud.toast('집을 정리하는 중이다'); return; }
+    this.hud.toast(`주인공: ${CLASS_LABEL[cls]}`);
+  }
+
+  private applyMain(cls: ClassId): boolean {
+    if (!setMain(this.progress, cls, this.data)) return false;
+    saveProgress(this.kv, this.progress);
+    this.refreshParty();
+    return true;
   }
 
   /**
@@ -684,6 +709,7 @@ export class Game {
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
     const moving = this.walkFrame(s, dt);
     if (r.clock.fighting) {
+      this.slotFrame(s);
       this.unionFrame(s);
       const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire && !this.debugNoAutoFire, moving || s.turn !== 0, 0);
       if (shot) {
@@ -1009,12 +1035,7 @@ export class Game {
   }
 
   /** 주인공을 바꾼다(고용하지 않았거나 정리 중이면 false). */
-  debugMain(cls: ClassId): boolean {
-    if (!setMain(this.progress, cls, this.data)) return false;
-    saveProgress(this.kv, this.progress);
-    this.refreshParty();
-    return true;
-  }
+  debugMain(cls: ClassId): boolean { return this.applyMain(cls); }
 
   debugGold(n: number): void {
     this.progress.gold += n;

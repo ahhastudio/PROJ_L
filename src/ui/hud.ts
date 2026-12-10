@@ -70,6 +70,8 @@ export interface HudView {
   run: { kills: number; gold: number } | null;
   /** 해금된 직업(정리 중 포함) */
   unlocked: ClassId[];
+  /** 지금의 주인공 */
+  main: ClassId;
   /** 집 정리 중인 직업 */
   cleaning: ClassId[];
   /** 정리 남은 시간(초) */
@@ -92,6 +94,7 @@ const AIM_LABEL = { level: '수평', ground: '▼ 땅', sky: '▲ 하늘' } as c
 export interface HudConfig {
   maxDistance: number;          // balance.roadLength
   wards: number[];              // zones.gatekeepers + barrierAt
+  onSlot?: (slot: number) => void;   // 직업 칸(0~3)을 눌렀다
 }
 
 export const CLASS_LABEL: Record<ClassId, string> = { sword: '검사', archer: '궁수', mage: '마법사', priest: '성직자' };
@@ -206,12 +209,16 @@ export class Hud {
     this.chargeFill = el('div', 'hud-charge-fill', el('div', 'hud-charge-track', charge));
     const row = el('div', 'hud-slots', this.bottom);
     const slots = {} as Record<ClassId, { box: HTMLElement; sub: HTMLElement }>;
-    for (const c of CLASS_ORDER) {
+    CLASS_ORDER.forEach((c, i) => {
       const box = el('div', `hud-slot hud-slot-${c}`, row);
       el('span', 'hud-slot-icon', box);
       el('span', 'hud-slot-name', box).textContent = CLASS_LABEL[c];
       slots[c] = { box, sub: el('span', 'hud-slot-sub', box) };
-    }
+      el('span', 'hud-slot-key', box).textContent = String(i + 1);
+      el('span', 'hud-slot-star', box).textContent = '★';
+      // 캔버스가 아니므로 발사로 새지 않는다(전파는 막지 않는다: Input이 눌린 마우스 버튼을 따라간다)
+      box.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onSlot?.(i); });
+    });
     this.slots = slots;
     this.unionSlot = el('div', 'hud-union', row);
     this.unionFill = el('div', 'hud-union-fill', this.unionSlot);
@@ -319,6 +326,7 @@ export class Hud {
         s.box.dataset.state = state;
         (s.box.firstChild as HTMLElement).innerHTML = state === 'locked' ? ICON.lock : state === 'cleaning' ? ICON.broom : '';
       }
+      s.box.classList.toggle('main', cls === v.main);
       setText(s.sub, state === 'cleaning' ? formatSeconds(v.cleanupRemaining) : state === 'locked' ? '잠김' : '');
     }
     setShown(this.unionSlot, v.union.unlocked);

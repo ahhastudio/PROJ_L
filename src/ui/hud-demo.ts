@@ -33,6 +33,7 @@ export function mountHudDemo(uiRoot: HTMLElement, opts: { touch?: boolean; phase
     gold: 123_456,
     run: { kills: 37, gold: 8_420 },
     unlocked: ['sword', 'archer', 'mage', 'priest'],
+    main: 'archer',
     cleaning: ['mage'],
     cleanupRemaining: 42.3,
     charge: 0.55,

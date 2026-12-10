@@ -63,6 +63,7 @@ export function buildHudView(s: HudState, data: GameData): HudView {
     gold: p.gold,
     run: flying && s.run ? { kills: s.run.kills, gold: s.run.gold } : null,
     unlocked: s.unlocked,
+    main: s.stats.main,
     cleaning,
     cleanupRemaining: Math.max(0, p.cleanup.remaining),
     charge: s.mode === 'yard' || s.mode === 'raid' ? s.charge : 0,

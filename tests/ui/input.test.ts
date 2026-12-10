@@ -295,6 +295,42 @@ describe('Input: 키보드', () => {
     expect(input.poll(0.016)).toMatchObject({ union: false, openTree: false });
   });
 
+  it('숫자키 1~4는 직업 칸(0~3)을 누른 순서대로 한 번씩, 키 반복은 세지 않는다', () => {
+    const { win, input } = setup();
+    win.dispatchEvent(key('keydown', 'Digit1'));
+    win.dispatchEvent(key('keydown', 'Digit4'));
+    win.dispatchEvent(key('keydown', 'Digit4', true));
+    win.dispatchEvent(key('keydown', 'Digit5'));
+    expect(input.poll(0.016).slots).toEqual([0, 3]);
+    expect(input.poll(0.016).slots).toEqual([]);
+  });
+
+  it('초상화 누르기(tapSlot)도 같은 값으로 온다', () => {
+    const { input } = setup();
+    input.tapSlot(2);
+    expect(input.poll(0.016).slots).toEqual([2]);
+  });
+
+  it('멈춤 중의 숫자키·초상화는 버린다', () => {
+    const { win, input } = setup();
+    win.dispatchEvent(key('keydown', 'Digit1'));
+    input.suspend();
+    win.dispatchEvent(key('keydown', 'Digit2'));
+    input.tapSlot(3);
+    expect(input.poll(0.016).slots).toEqual([]);
+    input.resume();
+    expect(input.poll(0.016).slots).toEqual([]);
+  });
+
+  it('숫자키는 차지를 끊지 않는다', () => {
+    const { win, input } = setup();
+    win.dispatchEvent(key('keydown', 'Space'));
+    input.poll(0.016);
+    win.dispatchEvent(key('keydown', 'Digit2'));
+    win.dispatchEvent(key('keyup', 'Digit2'));
+    expect(input.poll(0.016)).toMatchObject({ charging: true, fireReleased: false, fireCancelled: false, slots: [1] });
+  });
+
   it('T로도 스킬트리를 연다(누르고 있어도 한 번만)', () => {
     const { win, input } = setup();
     win.dispatchEvent(key('keydown', 'KeyT'));
