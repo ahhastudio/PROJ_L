@@ -21,9 +21,10 @@ import * as THREE from 'three';
 import { Stage, simToWorld } from './render/scene';
 import { World } from './render/world';
 import { loadProgress, resetProgress, saveProgress, type KV } from './save/save';
-import { UnionPick, canJoin, tickCooldowns } from './sim/unions';
+import { UnionPick, canJoin, openBeasts, tickCooldowns } from './sim/unions';
 import { CompanionSim } from './sim/companions';
 import { GAME_DATA } from './sim/data';
+import { beastCamera } from './beast-phase';
 import { corridorMonsters, normBearing, toWorld } from './sim/field';
 import { timeScale } from './sim/pacing';
 import { applyRaidResult, applyRunResult, buyNode, newProgress, raidReady, setMain } from './sim/progress';
@@ -152,7 +153,7 @@ export class Game {
   /** 디버그: 발사 박자가 이 단계(그리고 공격 박자면 이만큼 흐른 뒤)에 이르면 그 프레임을 그리고 루프를 멈춘다 */
   private freezeAtBeat: { phase: BeatPhase; after: number } | null = null;
   /** 디버그: 합동기 포즈가 k(0..1)만큼 흐르면 / 합동기가 터지고 frames 프레임 뒤에 루프를 멈춘다 */
-  private freezeUnion: { pose: number } | { blast: number } | null = null;
+  private freezeUnion: { pose: number } | { blast: number } | { beast: number } | null = null;
   /** 디버그: 프레임 dt를 이 값(초)으로 고정한다(느린 스크린샷 환경에서 박자를 프레임 단위로 재현) */
   private debugDt: number | null = null;
   /** 발사 박자: 컷인 → 공격 박자(마당 카메라가 파티의 공격 동작을 붙잡는다) → 추적 카메라 */
@@ -294,6 +295,10 @@ export class Game {
     const fu = this.freezeUnion;
     const ur = this.run;
     if (fu && 'pose' in fu && ur?.sim.union && ur.pose > 0 && 1 - ur.pose / ur.poseLength >= fu.pose) {
+      this.freezeUnion = null;
+      window.__shotFreeze = true;
+    }
+    if (fu && 'beast' in fu && (this.effects.beastAge()?.seconds ?? -1) >= fu.beast) {
       this.freezeUnion = null;
       window.__shotFreeze = true;
     }
@@ -558,6 +563,7 @@ export class Game {
       this.unionSmoke(union.members, launch.bearing, 1);
       this.hud.toast(`합동기! ${union.name}`, Math.max(1, pose));
     }
+    this.effects.setBeasts(union ? openBeasts(p, this.data) : []);
     this.effects.setFlightSpeed(this.stats.flightSpeed);
     this.party.setPose(launch.ox, launch.oy, launch.bearing, false);
     this.input.setTouchButtons({ fire: false, tree: false });
@@ -579,12 +585,27 @@ export class Game {
     this.rig.setStatic(this.poseEye, this.poseLook, r.launch.ox, r.launch.oy);
   }
 
+  /** 신수 카메라: 기술과 함께 움직이며 앞에서 뒤로 돌아간다. */
+  private beastCamera(r: RunState, seconds: number, h: number): void {
+    const lead = r.sim.projectiles.find((p) => p.union && p.alive);
+    if (!lead) return;
+    const w = toWorld(lead.d, lead.x, lead.ox, lead.oy, lead.bearing);
+    r.leadWx = w.wx; r.leadWy = w.wy; r.leadH = h;
+    const fx = Math.sin(lead.bearing), fy = Math.cos(lead.bearing);
+    const c = beastCamera(seconds, lead.union!.members.length);
+    // 화면 좌표: x = sim x, z = -sim y. 오른쪽 = (fy, -fx)
+    this.poseEye.set(fx * c.ahead + fy * c.right, Math.max(0.8, h + c.up - 1), -(fy * c.ahead - fx * c.right));
+    this.poseLook.set(0, h + 0.2, 0);
+    this.rig.setStatic(this.poseEye, this.poseLook, w.wx, w.wy);
+    this.rig.snap();
+  }
+
   private runFrame(s: InputState, dt: number): void {
     const r = this.run!;
     const sim = r.sim;
     // 컷인·합동기 포즈 건너뛰기(발사 입력의 누르기만 읽는다: 입력 상태는 그대로)
     const skip = s.firePressed || this.cutTap;
-    if (skip) this.spectacle.skip();
+    if (skip) { this.spectacle.skip(); this.effects.skipBeasts(); }
     this.cutTap = false;
     if (r.pose > 0) {
       // 합동기 포즈: sim과 박자는 멈춰 있고 이펙트(연기)만 흐른다
@@ -617,7 +638,9 @@ export class Game {
     // 빛의 물결은 range에서 끝난다: 최고 기록까지 배속으로 넘기면 눈 깜짝할 새 끝나므로 range의 절반부터는 제 속도로 보인다
     const familiarDistance = r.stats.main === 'priest' && !sim.union
       ? Math.min(this.progress.bestDistance, r.stats.priest.range / 2) : this.progress.bestDistance;
-    r.scale = sim.finished ? 1 : timeScale(sim.leadDistance(), familiarDistance, r.stats.flightSpeed, r.realElapsed, this.data.balance);
+    // 신수가 달리는 동안은 배속하지 않는다(카메라를 앞질러 안 보이게 되지 않게)
+    const beast = this.effects.beastAge();
+    r.scale = sim.finished || beast ? 1 : timeScale(sim.leadDistance(), familiarDistance, r.stats.flightSpeed, r.realElapsed, this.data.balance);
     this.effects.quiet = r.scale > QUIET_SCALE;
     const n = this.stepper.advance(fx, r.scale);
     this.stepsTotal += n;
@@ -634,6 +657,7 @@ export class Game {
     // 컷인(시간이 멈춘 사이)과 공격 박자 동안 카메라는 확대를 풀며 마당 숄더뷰로 파티를 붙잡고,
     // 박자가 끝나면 추적 카메라로 부드럽게 넘어간다(CameraRig 모드 섞기, 그동안 기술은 이미 날아가고 있다)
     if (this.beat.holdsYard) this.rig.setYard(r.launch.ox, r.launch.oy, r.launch.bearing, 0, this.pitch);
+    else if (beast) this.beastCamera(r, beast.seconds, beast.h);
     else this.followLead(dt);
     this.spectacle.run(dt, speed, !sim.finished, this.effects.chainLevel);
     if (sim.finished) {
@@ -732,6 +756,7 @@ export class Game {
 
   /** 습격 시작: 몬스터가 한 방향에서 멀리 서 있고, '습격!' 경고 동안은 움직이지 않는다. */
   private startRaid(): void {
+    this.effects.setBeasts([]);
     const p = this.progress;
     const b = this.data.balance;
     this.stats = computeStats(p, this.data);
@@ -1067,8 +1092,8 @@ export class Game {
     saveProgress(this.kv, p);
   }
 
-  /** 스크린샷: 합동기 포즈가 pose(0..1)만큼 흐르면, 또는 합동기가 터지고 blast 프레임 뒤에 window.__shotFreeze를 켠다. */
-  debugFreezeUnion(at: { pose: number } | { blast: number } | null): void {
+  /** 스크린샷: 합동기 포즈가 pose(0..1)만큼 흐르면, 또는 합동기가 터지고 blast 프레임 뒤, 신수가 튀어나온 지 beast초에 window.__shotFreeze를 켠다. */
+  debugFreezeUnion(at: { pose: number } | { blast: number } | { beast: number } | null): void {
     this.freezeUnion = at;
   }
 

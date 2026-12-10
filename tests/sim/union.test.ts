@@ -4,7 +4,7 @@ import { RunSim } from '../../src/sim/run';
 import { RaidSim } from '../../src/sim/raid';
 import { computeStats } from '../../src/sim/stats';
 import { newProgress } from '../../src/sim/progress';
-import { UnionPick, canJoin, cooldownLeft, findUnion, startCooldowns, tickCooldowns, unionPower } from '../../src/sim/unions';
+import { UnionPick, canJoin, cooldownLeft, findUnion, openBeasts, startCooldowns, tickCooldowns, unionPower } from '../../src/sim/unions';
 import { chargeMult } from '../../src/sim/aim';
 import { CLASS_ORDER } from '../../src/sim/types';
 import { loadProgress, type KV } from '../../src/save/save';
@@ -267,5 +267,28 @@ describe('쿨타임 저장', () => {
     const p = load({ unionGauge: 0.4, unionSeen: true });
     expect('unionGauge' in p).toBe(false);
     expect(p.unionSeen).toBe(true);
+  });
+});
+
+describe('openBeasts: 최종 업그레이드를 끝낸 영웅의 신수', () => {
+  const max = (id: string) => data.nodes.find((n) => n.id === id)!.maxLevel;
+
+  it('마지막 노드를 최대까지 올려야 열린다', () => {
+    const p = newProgress();
+    expect(openBeasts(p, data)).toEqual([]);
+    p.levels['archer_final'] = max('archer_final') - 1;
+    expect(openBeasts(p, data)).toEqual([]);
+    p.levels['archer_final'] = max('archer_final');
+    expect(openBeasts(p, data)).toEqual(['archer']);
+    p.levels['priest_noon'] = max('priest_noon');
+    expect(openBeasts(p, data)).toEqual(['archer', 'priest']);
+  });
+
+  it('신수 노드는 그 직업 가지의 끝(다른 노드가 이어지지 않는다)이다', () => {
+    for (const c of CLASS_ORDER) {
+      const id = u.beasts[c];
+      expect(data.nodes.find((n) => n.id === id)?.branch, id).toBe(c);
+      expect(data.nodes.some((n) => n.requires.includes(id)), id).toBe(false);
+    }
   });
 });

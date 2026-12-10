@@ -1171,6 +1171,36 @@ const gameCompanions: Scenario = async (ctx) => {
   check(ctx, s2.fresh.join() === 'mage,priest', `눌러 보면 꺼진다 (${s2.fresh.join()})`);
 };
 
+// 신수: 최종 업그레이드를 마친 영웅만 합동기에서 신수가 나온다(궁수·검사만 열고 셋이 쏜다). 다 나선이 된 뒤에야 빨리 감는다.
+const gameBeasts: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate((k) => {
+    localStorage.setItem(k, JSON.stringify({
+      version: 1, raidsCleared: 4, bestDistance: 2000, unionSeen: true,
+      levels: { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1, sword_final: 5, archer_final: 5, mage_final: 4, priest_noon: 5 },
+    }));
+  }, SAVE_KEY);
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  await page.evaluate((b) => { window.__game!.debugBearing(b); window.__game!.debugFrameDt(1 / 30); }, PACK_BEARING);
+  await frames(ctx, 2);
+  for (const k of ['Digit2', 'Digit3', 'Digit4']) await page.keyboard.press(k);
+  await waitState(ctx, '셋 합류', (s) => s.union.joined.length === 3);
+  await page.evaluate((b) => { window.__game!.debugFreezeUnion({ beast: 0.6 }); window.__game!.debugFire(b, 1); }, PACK_BEARING);
+  for (const [i, next] of [1.3, 1.8, null].entries()) {
+    await page.waitForFunction(() => window.__shotFreeze === true, undefined, { timeout: WAIT_MS, polling: 100 });
+    const s = await state(page);
+    check(ctx, s.mode === 'run' && s.scale === 1, `신수가 나는 동안은 제 속도 (${s.scale}배, ${s.lead?.toFixed(0)}m)`);
+    await snap(ctx, `game-beasts-${i}`);
+    await page.evaluate((n) => { window.__game!.debugFreezeUnion(n === null ? null : { beast: n }); window.__shotFreeze = false; }, next);
+  }
+  await page.evaluate(() => window.__game!.debugFrameDt(null));
+  const f = await waitState(ctx, '끝나면 다시 빨리 감는다', (s) => s.mode !== 'run' || (s.scale ?? 1) > 1);
+  check(ctx, f.mode === 'run', '판이 이어진다');
+  await untilResult(ctx);
+};
+
 // 놀기: 손을 놓고 있으면 용사들이 놀고 벌이가 멈춘다. 조작하면 곧바로 일한다.
 const gameRest: Scenario = async (ctx) => {
   const { page } = ctx;
@@ -1197,6 +1227,7 @@ const gameRest: Scenario = async (ctx) => {
 
 export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-rest': guard(gameRest),
+  'game-beasts': guard(gameBeasts),
   'game-union': guard(gameUnion),
   'game-main': guard(gameMain),
   'game-companions': guard(gameCompanions),
