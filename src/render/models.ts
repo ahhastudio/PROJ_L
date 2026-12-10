@@ -1,7 +1,7 @@
-// 배경 모델을 한곳에 모은다. 전부 코드로 만든 저폴리 형상이며,
-// 나중에 공개 에셋으로 갈아 끼울 때 이 파일만 바꾸면 된다.
+// 배경 모델을 한곳에 모은다. 구운 공개 에셋(prop-assets.ts)이 있는 종류는 그것을, 나머지는 코드로 만든 저폴리 형상을 쓴다.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { bakedProp } from './prop-assets';
 import { addOutline, toonMaterial } from './toon';
 
 // ── 형상 조립 도우미 ──────────────────────────────────────────────
@@ -73,7 +73,8 @@ const STONE = 0x8d8a93;
 export type PropKind =
   | 'grass' | 'flowers' | 'bush' | 'roundTree' | 'pine' | 'cottage'
   | 'rock' | 'tomb' | 'deadTree' | 'spire' | 'lava' | 'pebble'
-  | 'autumnTree' | 'snowPine' | 'reeds' | 'mushroom' | 'pool' | 'iceShard' | 'snowdrift';
+  | 'autumnTree' | 'snowPine' | 'reeds' | 'mushroom' | 'pool' | 'iceShard' | 'snowdrift'
+  | 'roundTree2' | 'pine2' | 'rock2' | 'cottage2';
 
 export interface PropModel {
   geometry: THREE.BufferGeometry;
@@ -256,6 +257,15 @@ function snowdrift(): THREE.BufferGeometry {
 }
 
 export function propModels(): Record<PropKind, PropModel> {
+  const out = codeModels();
+  for (const [kind, m] of Object.entries(out)) {
+    const g = bakedProp(kind);
+    if (g) m.geometry = g;
+  }
+  return out;
+}
+
+function codeModels(): Record<PropKind, PropModel> {
   return {
     grass: { geometry: grass(), outline: 0, glow: false },
     flowers: { geometry: flowers(), outline: 0, glow: false },
@@ -276,6 +286,11 @@ export function propModels(): Record<PropKind, PropModel> {
     pool: { geometry: pool(), outline: 0, glow: false },
     iceShard: { geometry: iceShard(), outline: 0.04, glow: false },
     snowdrift: { geometry: snowdrift(), outline: 0, glow: false },
+    // 같은 종류의 다른 모양(구운 에셋이 없으면 같은 모양)
+    roundTree2: { geometry: roundTree(), outline: 0.07, glow: false },
+    pine2: { geometry: pine(), outline: 0.07, glow: false },
+    rock2: { geometry: rock(), outline: 0.06, glow: false },
+    cottage2: { geometry: cottage(), outline: 0.07, glow: false },
   };
 }
 
@@ -302,6 +317,12 @@ export function glowing(geo: THREE.BufferGeometry, color: number, p: Place = {})
 /** 용사의 집. 문이 +x(마당) 쪽을 본다. 원점은 바닥 가운데. */
 export function house(): THREE.Group {
   const g = new THREE.Group();
+  const geo = bakedProp('house');
+  if (geo) {
+    const m = new THREE.Mesh(geo, toonMaterial(0xffffff, { vertexColors: true }));
+    addOutline(m, 0.05);
+    return g.add(m);
+  }
   const W = 7, D = 9, H = 4.2;      // x폭, z깊이, 벽 높이
   g.add(solid(box(W, H, D), 0xf6e6c4, { y: H / 2 }));
   g.add(solid(box(W + 0.3, 0.5, D + 0.3), 0x9a8a7a, { y: 0.25 }, 0.05));

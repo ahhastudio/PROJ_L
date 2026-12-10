@@ -20,6 +20,7 @@ import { CLASS_ORDER } from './sim/types';
 import type { ClassId, Monster, PartyStats, Projectile, SimEvent } from './sim/types';
 import { Party } from './render/actors';
 import { preloadAssets } from './render/assets';
+import { preloadProps } from './render/prop-assets';
 import { CameraRig } from './render/camera';
 import { Effects } from './render/effects';
 import { MonsterView } from './render/monster-view';
@@ -348,6 +349,7 @@ const SCENES: Record<string, SceneSetup> = {
   'yard-e': yardScene(SPOTS.e, 0),
   'yard-s': yardScene(SPOTS.s, 0),
   'yard-w': yardScene(SPOTS.w, 0),
+  'yard-house': yardScene({ x: 3, y: 12.5, bearing: 200 * DEG }, 0),      // 집 정면
   zoom0: yardScene(SPOTS.n, 0),
   zoom50: yardScene(SPOTS.n, 0.5),
   zoom100: yardScene(SPOTS.n, 1),
@@ -396,7 +398,7 @@ function storage(): KV {
 
 async function startGame(params: URLSearchParams): Promise<void> {
   const { Game } = await import('./game');
-  await preloadAssets();
+  await Promise.all([preloadAssets(), preloadProps()]);
   const touch = params.get('touch') === '1' || window.matchMedia?.('(pointer: coarse)').matches === true;
   const game = new Game(
     document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, storage(),
@@ -429,7 +431,8 @@ async function start(): Promise<void> {
   const setup = SCENES[name];
   if (!setup) throw new Error(`알 수 없는 장면: ${name}`);
   // 개발 장면은 몬스터 glb까지 기다려 스크린샷이 늘 같게 한다(게임 시작은 기다리지 않는다)
-  await (await preloadAssets()).background;
+  const [assets] = await Promise.all([preloadAssets(), preloadProps()]);
+  await assets.background;
 
   const stage = new Stage(canvas);
   const world = new World(stage, GAME_DATA);
