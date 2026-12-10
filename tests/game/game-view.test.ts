@@ -42,7 +42,7 @@ describe('buildHudView', () => {
     progress.cooldowns = { sword: full, archer: full / 4, mage: 0, priest: 0 };
     progress.cleanup = { classes: ['priest'], remaining: 10 };
     const v = buildHudView(state({ progress, joined: ['mage'] }), GAME_DATA);
-    expect(v.cooldowns).toEqual({ archer: { left: 0.25, seconds: full / 4 } });
+    expect(v.cooldowns).toEqual({ sword: { left: 1, seconds: full }, archer: { left: 0.25, seconds: full / 4 } });
     expect(v.ready).toEqual(['mage']);
     expect(v.joined).toEqual(['mage']);
   });

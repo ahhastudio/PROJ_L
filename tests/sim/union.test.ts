@@ -150,6 +150,26 @@ describe('UnionPick: 함께 쏠 동료 고르기', () => {
     expect(pick.members(p, s)).toEqual([]);
   });
 
+  it('쏘면 주인공까지 참여자 모두의 쿨타임이 돌아, 주인공을 바꿔도 바로 또 쓸 수 없다', () => {
+    const p = newProgress(), s = mkStats();
+    const pick = new UnionPick();
+    for (const c of ['archer', 'mage', 'priest'] as const) pick.press(c, p, s);
+    expect(pick.take(p, s, data)).toEqual(ALL);
+    expect(pick.joined).toEqual([]);
+    for (const c of ALL) expect(p.cooldowns[c], c).toBe(u.cooldown);
+    expect(pick.press('sword', p, mkStats({ main: 'archer' }))).toBe('cooling');
+  });
+
+  it('2인이면 함께한 둘만, 합류가 없으면 아무도 쿨타임이 돌지 않는다', () => {
+    const p = newProgress(), s = mkStats();
+    const pick = new UnionPick();
+    expect(pick.take(p, s, data)).toEqual([]);
+    expect(p.cooldowns).toEqual(newProgress().cooldowns);
+    pick.press('mage', p, s);
+    pick.take(p, s, data);
+    expect(p.cooldowns).toEqual({ sword: u.cooldown, archer: 0, mage: u.cooldown, priest: 0 });
+  });
+
   it('주인공이 되거나 정리에 불려가면 합류에서 빠진다', () => {
     const p = newProgress();
     const pick = new UnionPick();
