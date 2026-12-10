@@ -1,5 +1,5 @@
 // ?scene=hud: 게임 루프 없이 HUD(와 &touch=1이면 터치 UI)를 평범한 배경 위에 띄우는 확인용 장면.
-// 대표 상태(&phase=run이면 추적 중: 게이지·슬롯 대신 기술 위치가 보인다): 차지 중간, 3,400m를 나는 기술, 방위 띠에 이벤트 대상 둘(닿는 거리라 밝음)과 화면 밖 습격 방향,
+// 대표 상태(&phase=run이면 추적 중: 게이지·슬롯 대신 기술 위치가 보인다): 차지 중간, 3,400m를 나는 기술, 미니맵에 이벤트 대상과 습격 방향,
 // 정리 중인 마법사, 쿨타임이 도는 동료와 합류한 동료, 빨리 감기, 알림과 큰 골드 연출.
 import { Input } from '../input';
 import { GAME_DATA } from '../sim/data';
@@ -17,14 +17,14 @@ export function mountHudDemo(uiRoot: HTMLElement, opts: { touch?: boolean; phase
   uiRoot.parentElement?.insertBefore(bg, uiRoot);
 
   const { balance, zones, landmarks } = GAME_DATA;
-  const hud = new Hud(uiRoot, { maxDistance: balance.roadLength, wards: [...zones.gatekeepers, zones.barrierAt] });
+  const hud = new Hud(uiRoot, { maxDistance: balance.roadLength, wards: [...zones.gatekeepers, zones.barrierAt], sectors: GAME_DATA.sectors });
   const done = new Set(['yawning_knight', 'party_fund_safe']);
   const best = 4210;
   const view: HudView = {
     phase: opts.phase ?? 'yard',
     bearing: 0.5 * DEG,
     landmarks: landmarks.filter((l) => !done.has(l.id)).map((l) => ({
-      bearing: l.bearingDeg * DEG, kind: l.kind, reachable: l.r <= best,
+      bearing: l.bearingDeg * DEG, r: l.r, kind: l.kind, reachable: l.r <= best,
     })),
     raidBearing: 140 * DEG,
     bestDistance: best,

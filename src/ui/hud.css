@@ -8,45 +8,18 @@
 .hud svg { width: 100%; height: 100%; fill: currentColor; display: block; }
 .hud-off { display: none !important; }
 
-/* ---- 상단: 방위 띠 + 거리 바 ---- */
+/* ---- 좌측 상단: 미니맵 ---- */
+.hud { --map: 176px; }
+.hud-map {
+  position: absolute; top: max(6px, env(safe-area-inset-top)); left: max(6px, env(safe-area-inset-left));
+  width: var(--map); height: var(--map); filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
+}
+
+/* ---- 상단: 거리 바(날아가는 동안) ---- */
 .hud-top {
   position: absolute; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
   width: min(560px, 62vw); display: flex; flex-direction: column; align-items: stretch; gap: 4px;
 }
-.hud-compass {
-  position: relative; height: 38px; overflow: hidden; border-radius: 6px;
-  background: linear-gradient(to bottom, rgba(10, 14, 24, 0.55), rgba(10, 14, 24, 0.35));
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
-  mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
-}
-.hud-tick { position: absolute; bottom: 0; width: 1px; height: 6px; background: rgba(255, 255, 255, 0.45); }
-.hud-tick-mid { height: 9px; }
-.hud-tick-major { height: 0; background: none; }
-.hud-letter {
-  position: absolute; bottom: 1px; left: 0; transform: translateX(-50%);
-  font-weight: 800; font-size: 14px; line-height: 16px;
-}
-.hud-tick-major:first-child .hud-letter { color: #ff8f7a; }   /* 북 */
-.hud-mark { position: absolute; top: 2px; width: 18px; height: 18px; transform: translateX(-50%); }
-.hud-mark-castle { color: #ff7062; }
-.hud-mark-landmark { width: 16px; height: 16px; top: 3px; color: #cfc6b0; opacity: 0.35; }
-.hud-mark-landmark.reachable { opacity: 1; color: #ffd75e; filter: drop-shadow(0 0 4px rgba(255, 215, 94, 0.9)); }
-.hud-mark-raid {
-  width: 20px; height: 20px; top: 1px; border-radius: 50%; background: #e0302a; color: #fff;
-  display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 14px;
-  animation: hud-raid 0.8s ease-in-out infinite;
-}
-.hud-mark-raid.edge-left::before, .hud-mark-raid.edge-right::after {
-  position: absolute; top: 3px; border: 7px solid transparent; content: '';
-}
-.hud-mark-raid.edge-left::before { right: 100%; border-right: 8px solid #e0302a; }
-.hud-mark-raid.edge-right::after { left: 100%; border-left: 8px solid #e0302a; }
-.hud-compass-centre {
-  position: absolute; left: 50%; top: 0; transform: translateX(-50%);
-  border: 5px solid transparent; border-top: 7px solid #ffe7a0;
-}
-
 .hud-bar { display: flex; align-items: center; gap: 6px; height: 18px; }
 .hud-bar-home { width: 16px; height: 16px; flex: none; color: #e9dcc0; }
 .hud-bar-end { flex: none; height: 16px; display: flex; align-items: center; font-size: 11px; color: #c9c2b4; white-space: nowrap; }
@@ -101,9 +74,9 @@
 /* 터치에는 스킬 버튼이 따로 있다 */
 body:has(.touch-ui.on) .hud-tree { display: none !important; }
 
-/* ---- 좌측 상단: 빨리 감기 ---- */
+/* ---- 미니맵 아래: 빨리 감기 ---- */
 .hud-fast {
-  position: absolute; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left));
+  position: absolute; top: calc(var(--map) + 12px); left: max(12px, env(safe-area-inset-left));
   font-weight: 800; font-size: 14px; color: #9fe3ff;
   background: rgba(10, 14, 24, 0.45); border-radius: 4px; padding: 3px 8px;
 }
@@ -142,9 +115,9 @@ body:has(.touch-ui.on) .hud-tree { display: none !important; }
 .hud-charge-fill { height: 100%; width: 0; background: linear-gradient(to right, #ffcf5a, #ff7a2e); }
 .hud-charge-fill.full { background: linear-gradient(to right, #ffe9a0, #fff); box-shadow: 0 0 8px #fff; }
 
-.hud-slots { display: flex; gap: 6px; align-items: flex-end; }
+.hud-slots { display: flex; gap: 8px; align-items: flex-end; }
 .hud-slot {
-  position: relative; width: 52px; height: 52px; box-sizing: border-box; border-radius: 8px;
+  position: relative; width: 68px; height: 68px; box-sizing: border-box; border-radius: 12px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
   background: rgba(10, 14, 24, 0.55); border: 2px solid var(--c, #fff);
 }
@@ -159,7 +132,7 @@ body:has(.touch-ui.on) .hud-tree { display: none !important; }
 .hud-slot-archer { --c: #8fe08a; }
 .hud-slot-mage { --c: #ff9a5a; }
 .hud-slot-priest { --c: #ffe17a; }
-.hud-slot-icon { width: 46px; height: 46px; display: grid; place-items: center; overflow: hidden; }
+.hud-slot-icon { width: 62px; height: 62px; display: grid; place-items: center; overflow: hidden; }
 .hud-slot-icon svg { width: 22px; height: 22px; }
 .hud-slot[data-state='locked'] .hud-slot-icon, .hud-slot[data-state='cleaning'] .hud-slot-icon { background-image: none; }
 .hud-slot-sub { font-size: 10px; line-height: 11px; min-height: 11px; color: #d8d2c4; }
@@ -178,7 +151,7 @@ body:has(.touch-ui.on) .hud-tree { display: none !important; }
 .hud-slot.joined .hud-slot-sub { color: #17130a; font-weight: 800; }
 /* 쿨타임: 남은 만큼 어두운 부채꼴이 덮는다 */
 .hud-slot.cooling::after {
-  content: ''; position: absolute; inset: 0; border-radius: 6px; pointer-events: none;
+  content: ''; position: absolute; inset: 0; border-radius: 10px; pointer-events: none;
   background: conic-gradient(rgba(6, 8, 14, 0.72) var(--wait, 0deg), transparent 0);
 }
 .hud-slot.cooling .hud-slot-sub { position: relative; z-index: 1; }
@@ -239,20 +212,25 @@ body:has(.touch-ui.on) .hud-tree { display: none !important; }
 
 /* ---- 낮은 화면(휴대폰 가로): 위아래를 촘촘하게 ---- */
 @media (max-height: 480px) {
-  .hud-compass { height: 32px; }
-  .hud-mark { top: 1px; width: 16px; height: 16px; }
-  .hud-letter { font-size: 13px; line-height: 14px; bottom: 0; }
+  .hud { --map: 116px; }
+  .hud-slot { width: 52px; height: 52px; border-radius: 8px; }
+  .hud-slot-icon { width: 46px; height: 46px; }
   .hud-bar-text { margin-top: 6px; font-size: 12px; }
   .hud-burst-gold { font-size: 48px; }
   .hud-toast { top: 34%; }
 }
 
-/* ---- 좁은 세로 화면: 위는 화면 폭 전체, 골드는 그 아래, 하단은 터치 버튼 위로 ---- */
+/* ---- 좁은 세로 화면: 위는 화면 폭 전체, 골드·지도는 그 아래, 초상화는 왼쪽 아래(오른쪽은 터치 버튼) ---- */
 @media (orientation: portrait) and (max-width: 700px) {
   .hud-top { width: calc(100vw - 24px); }
   .hud-right { top: 118px; }
-  .hud-fast { top: 118px; }
-  .hud-bottom { bottom: 196px; }
+  .hud { --map: 116px; }
+  .hud-map { top: 108px; }
+  .hud-fast { top: 230px; }
+  .hud-bottom { bottom: 24px; left: 12px; transform: none; align-items: flex-start; }
+  .hud-charge { width: 232px; }
+  .hud-slot { width: 52px; height: 52px; border-radius: 8px; }
+  .hud-slot-icon { width: 46px; height: 46px; }
   .hud-burst-gold { font-size: 44px; }
   .hud-toast { top: 36%; }
 }

@@ -25,9 +25,9 @@
   "houseRadius": 5,
   "shot": { "launchHeight": 1.2, "ceiling": 40, "halfHeight": 0.5, "maxPitchDeg": 80 },
   "camera": { "fovYard": 55, "fovZoomed": 28, "turnSpeed": 1.8, "walkSpeed": 3.6, "pitchUpDeg": 30, "pitchDownDeg": 15, "pitchScale": 0.8, "levelUpDeg": 10, "levelDownDeg": 8,
-    "frame": { "anchorX": -0.38, "anchorY": -0.36, "chestHeight": 1.1, "depth": 5.4, "dolly": 1, "minDepth": 2.3, "minEyeHeight": 0.45, "pitchSink": 0.55,
-      "phone": { "minAspect": 2, "anchorX": -0.46, "anchorY": -0.26 },
-      "zoomCenter": 0.7, "bound": { "radius": 13.4, "minScale": 0.5, "spread": 0.9 } } },
+    "frame": { "anchorX": 0, "anchorY": -0.34, "chestHeight": 1.1, "depth": 6.5, "dolly": 1, "minDepth": 2.3, "minEyeHeight": 0.25, "pitchSink": 0.45,
+      "phone": { "minAspect": 2, "anchorX": 0, "anchorY": -0.3 },
+      "zoomCenter": 0.7, "bound": { "radius": 13.4, "minScale": 0.6, "spread": 0.9 } } },
   "fastForward": { "rampSeconds": 1.5, "maxScale": 30, "slowAfterSeconds": 25, "slowBoost": 4 },
   "spectacle": {
     "tierLevels": [0, 2, 5, 10, 18],

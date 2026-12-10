@@ -276,7 +276,7 @@ export class Game {
     this.horde = new HordeView(this.stage);
     this.guide = new AimGuide(this.stage, b.shot);
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
-    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree() });
+    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree() });
     this.resultPanel = new ResultPanel(uiRoot);
     this.iris = new IrisLayer(uiRoot);
     this.coins = new CoinLayer(uiRoot, this.hud.coin);
@@ -670,7 +670,7 @@ export class Game {
     if (!sim.finished) r.speed = speed;
     this.effects.setFlightSpeed(speed);
     this.effects.sync(sim.projectiles);
-    // 컷인(시간이 멈춘 사이)과 공격 박자 동안 카메라는 확대를 풀며 마당 숄더뷰로 파티를 붙잡고,
+    // 컷인(시간이 멈춘 사이)과 공격 박자 동안 카메라는 확대를 풀며 마당 백뷰로 파티를 붙잡고,
     // 박자가 끝나면 추적 카메라로 부드럽게 넘어간다(CameraRig 모드 섞기, 그동안 기술은 이미 날아가고 있다)
     if (this.beat.holdsYard) this.rig.setYard(r.launch.ox, r.launch.oy, r.launch.bearing, 0, this.pitch);
     else if (beast) this.beastCamera(r, beast.seconds, beast.h);

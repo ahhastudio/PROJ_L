@@ -77,7 +77,7 @@ function fieldView(stage: Stage, world: World, seed = FIELD_SEED): MonsterView {
   return view;
 }
 
-/** 마당 숄더뷰: spot에 서서 zoom만큼 확대. 둘레에 seed의 들판 무리. */
+/** 마당 백뷰: spot에 서서 zoom만큼 확대. 둘레에 seed의 들판 무리. */
 function yardScene(spot: Spot, zoom: number, seed = FIELD_SEED): SceneSetup {
   return ({ stage, world, rig }) => {
     const party = partyAt(stage, spot);

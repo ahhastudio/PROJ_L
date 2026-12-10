@@ -79,7 +79,7 @@ export function buildHudView(s: HudState, data: GameData): HudView {
     bearing: s.bearing,
     landmarks: data.landmarks
       .filter((l) => !p.landmarksDone.includes(l.id))
-      .map((l) => ({ bearing: l.bearingDeg * DEG, kind: l.kind, reachable: l.r <= p.bestDistance })),
+      .map((l) => ({ bearing: l.bearingDeg * DEG, r: l.r, kind: l.kind, reachable: l.r <= p.bestDistance })),
     raidBearing: raid ? raid.bearing : null,
     raid: raid ? { left: raid.left, distance: raid.distance, house: s.house ?? 1, fence: s.fence ?? null } : null,
     bestDistance: p.bestDistance,

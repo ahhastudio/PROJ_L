@@ -1,4 +1,4 @@
-// 카메라 움직임: 마당 숄더뷰(차지 줌, 세로 조준), 기술 추적, 습격 시점, 흔들림.
+// 카메라 움직임: 마당 백뷰(차지 줌, 세로 조준), 기술 추적, 습격 시점, 흔들림.
 // 세계는 떠다니는 원점(focusX, focusY)을 기준으로 그려지므로 카메라는 늘 화면 원점 가까이에 있다.
 // 눈과 시선은 초점에서의 상대 위치(화면 좌표)로 다룬다. 방위·줌은 각도·값으로 부드럽게 따라가고,
 // 모드가 바뀔 때만 이전 자리에서 새 자리로 잠깐 섞는다.
@@ -15,7 +15,7 @@ export interface CameraTuning { fovYard: number; fovZoomed: number; aimHeight?: 
 /** 수평 보정 띠 위로 이만큼(도) 더 올려다보면 차지 확대가 다 풀린다(yard-frame pitchZoomCap). */
 const SKY_ZOOM_FADE_DEG = 8;
 
-// 마당 숄더뷰 구도는 src/yard-frame.ts(용사 가슴이 화면 왼쪽 아래 자리에 머물고, 차지 확대는 달리 줌).
+// 마당 백뷰 구도는 src/yard-frame.ts(용사 가슴이 화면 가운데 아래 자리에 머물고, 차지 확대는 달리 줌).
 const YARD_LOOK_NEAR = 40;          // zoom 0에서 조준선 위 이 거리를 본다
 const YARD_LOOK_FAR = 10000;        // zoom 1에서는 마왕성 거리
 const FOLLOW_RATE = 9;
@@ -119,7 +119,7 @@ export class CameraRig {
   }
 
   /**
-   * 마당 숄더뷰: 용사가 (wx, wy)에 서서 bearing을 조준한다. zoom01은 차지 확대(0..1),
+   * 마당 백뷰: 용사가 (wx, wy)에 서서 bearing을 조준한다. zoom01은 차지 확대(0..1),
    * pitch는 세로 조준(라디안, 위 +; 한계는 부르는 쪽이 balance camera로 자른다). 화면 가운데(조준선)는 늘 시선 방향이다.
    */
   setYard(wx: number, wy: number, bearing: number, zoom01 = 0, pitch = 0): void {
@@ -129,7 +129,7 @@ export class CameraRig {
   }
 
   /**
-   * 습격: 마당 숄더뷰와 같은 구도(용사 가슴이 화면 왼쪽 아래 자리, 하단 HUD 위)에서 lookDown(라디안)만큼 더 내려다본다.
+   * 습격: 마당 백뷰와 같은 구도(용사 가슴이 화면 가운데 아래 자리, 하단 HUD 위)에서 lookDown(라디안)만큼 더 내려다본다.
    * 마당 구도를 쓰므로 frameResult도 갱신된다.
    */
   setRaid(wx: number, wy: number, bearing: number, zoom01 = 0, lookDown = 0): void {
