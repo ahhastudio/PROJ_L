@@ -257,7 +257,7 @@ export class Hud {
     });
     setShown(this.raidMark, v.raidBearing !== null);
     // 습격 화살표: 조준점 둘레에서 가장 가까운 몬스터 쪽(위 = 지금 보는 방향, 오른쪽 = 시계 방향)
-    const arrow = yard && v.raidBearing !== null;
+    const arrow = yard && v.raidBearing !== null && !v.raid;
     setShown(this.raidArrow, arrow);
     if (arrow) {
       const t = `translate(-50%, -50%) rotate(${bearingDelta(v.raidBearing ?? 0, bearing).toFixed(3)}rad)`;
@@ -288,6 +288,8 @@ export class Hud {
     }
     const raid = v.raid ?? null;
     this.top.classList.toggle('raid', raid !== null);
+    this.bottom.classList.toggle('raid', raid !== null);
+    this.compass.style.visibility = raid ? 'hidden' : '';
     setText(this.barText, raid
       ? `남은 몬스터 ${formatNumber(raid.left)}마리 · 가장 가까운 몬스터 ${formatDistance(raid.distance)} · ${raid.fence ? `울타리 ${Math.ceil(raid.fence * 100)}%` : `집 ${Math.ceil(raid.house * 100)}%`}`
       : flying
@@ -306,7 +308,7 @@ export class Hud {
     if (ff) setText(this.fast, `빨리 감기 ×${Math.round(v.fastForward * 10) / 10}`);
 
     // 마당 전용: 조준점·차지·슬롯
-    setShown(this.crosshair, yard);
+    setShown(this.crosshair, yard && !v.raid);    // 습격은 위에서 보므로 조준점·화살표 대신 안내선
     const aim = v.aim ?? 'level';
     if (aim !== this.aimShown) {
       this.aimShown = aim;
