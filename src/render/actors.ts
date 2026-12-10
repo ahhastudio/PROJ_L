@@ -46,6 +46,8 @@ export class Party {
   private y: number;
   private bearing = 0;
   private moving = false;
+  /** 플레이어가 가만히 있어 다 같이 노는 중 */
+  private resting = false;
   /** 무기 끝 차지 빛의 세기 배율(연출 단계: 처음엔 은은하게) */
   private glowGain = 1;
   private readonly tmp = new THREE.Vector3();
@@ -96,6 +98,13 @@ export class Party {
     this.y = wy;
     this.bearing = bearing;
     this.moving = moving;
+    this.place();
+  }
+
+  /** 노는 중이면 저마다 놀이 자세를 잡는다(정리 중인 직업은 하던 빗자루질). */
+  setResting(on: boolean): void {
+    if (on === this.resting) return;
+    this.resting = on;
     this.place();
   }
 
@@ -259,7 +268,7 @@ export class Party {
       } else {
         const [wx, wy] = this.spotOf(h.cls, b);
         this.stage.place(h.actor.object, wx, wy, 0, this.bearing + Math.PI);
-        loop = this.charging(h) ? 'charge' : this.moving ? 'walk' : 'idle';
+        loop = this.charging(h) ? 'charge' : this.moving ? 'walk' : this.resting ? 'rest' : 'idle';
       }
       if (loop !== h.loop) { h.loop = loop; h.actor.play(loop); }
     }

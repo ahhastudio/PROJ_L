@@ -6,7 +6,7 @@
 // 집 정리 시간은 실제 시간으로 흐르고(트리 동안 멈춤) 남은 초가 바뀔 때마다 저장한다.
 import {
   DoubleTap, mainSwitchAllowed,
-  FixedStepper, GameFlow, MAX_FRAME_DT, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, startPose,
+  FixedStepper, GameFlow, MAX_FRAME_DT, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, playerActive, startPose,
   stepCleanup, walkStep, yardViewHeld, zoomSensitivity, type GameMode, type RaidPhase, type ResultKind,
 } from './game-flow';
 import { buildHudView, nearestRaider, newlyHired, type RaidInfo } from './game-view';
@@ -71,7 +71,7 @@ export interface DebugState {
   charging: boolean; charge: number; zoom: number;
   runs: number; gold: number; best: number; levels: Record<string, number>; unlocked: ClassId[]; main: ClassId;
   /** 날고 있는 동료 기술 수, 강조 중인 새 직업 */
-  companionShots: number; fresh: ClassId[];
+  companionShots: number; resting: boolean; fresh: ClassId[];
   simTime: number | null; lead: number | null; kills: number | null; runGold: number | null;
   scale: number | null; finished: boolean | null;
   frames: number; steps: number; maxStepsInFrame: number; maxFrameDt: number;
@@ -316,6 +316,7 @@ export class Game {
     if (mode === 'tree') return;          // 트리가 열린 동안 게임은 멈춘다(집 정리 시간도)
     this.fxDt = dt;
     tickCooldowns(this.progress, dt);     // 실제 시간(판의 배속과 무관)
+    if (mode !== 'yard') { this.companionSim.wake(); this.party.setResting(false); }
     if (mode === 'yard') this.yardFrame(s, dt);
     else if (mode === 'run') this.runFrame(s, dt);
     else if (mode === 'raid') this.raidFrame(s, dt);
@@ -346,7 +347,7 @@ export class Game {
     if (s.openTree && !this.flow.charging) { this.openTree(); return; }
     const b = this.data.balance;
     this.slotFrame(s);
-    this.companionFrame(dt);
+    this.companionFrame(dt, playerActive(s));
     this.pitch = clampPitch(this.pitch + s.pitch, b.camera);
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
     const moving = this.walkFrame(s, dt);
@@ -376,8 +377,12 @@ export class Game {
   }
 
   /** 마당에 있는 동안 동료들이 알아서 쏘아 골드를 번다. 날아가는 기술은 보여 주기만 한다. */
-  private companionFrame(dt: number): void {
-    for (const shot of this.companionSim.step(dt, this.stats)) {
+  private companionFrame(dt: number, active: boolean): void {
+    const was = this.companionSim.resting;
+    const shots = this.companionSim.step(dt, this.stats, active);
+    if (this.companionSim.resting && !was) this.saveCompanionGold();     // 자리를 비운 듯하니 번 돈부터 저장
+    this.party.setResting(this.companionSim.resting);
+    for (const shot of shots) {
       this.progress.gold += shot.gold;
       if (++this.unsavedShots >= SAVE_EVERY_SHOTS) this.saveCompanionGold();
       const spot = this.party.heroSpots(this.spots).find((h) => h.cls === shot.cls);
@@ -956,7 +961,7 @@ export class Game {
       charging: this.flow.charging, charge: this.charge, zoom: this.zoom,
       runs: this.progress.runs, gold: this.progress.gold, best: this.progress.bestDistance,
       levels: { ...this.progress.levels }, unlocked: [...this.unlocked], main: this.party.main,
-      companionShots: this.companionShots.length, fresh: [...this.fresh],
+      companionShots: this.companionShots.length, resting: this.companionSim.resting, fresh: [...this.fresh],
       simTime: r ? r.sim.time : null, lead: r ? r.sim.leadDistance() : null, kills: r ? r.kills : null,
       runGold: r ? r.gold : null, scale: r ? r.scale : null, finished: r ? r.sim.finished : null,
       frames: this.frames, steps: this.stepsTotal, maxStepsInFrame: this.maxStepsInFrame, maxFrameDt: this.maxFrameDt, maxRunScale: this.maxRunScale,

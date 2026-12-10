@@ -46,12 +46,13 @@ describe('companionGold', () => {
   });
 });
 
+const run = (sim: CompanionSim, s: PartyStats, seconds: number, dt = 0.1) => {
+  const shots: { cls: ClassId; gold: number }[] = [];
+  for (let t = 0; t < seconds - 1e-9; t += dt) shots.push(...sim.step(dt, s, true));
+  return shots;
+};
+
 describe('CompanionSim', () => {
-  const run = (sim: CompanionSim, s: PartyStats, seconds: number, dt = 0.1) => {
-    const shots: { cls: ClassId; gold: number }[] = [];
-    for (let t = 0; t < seconds - 1e-9; t += dt) shots.push(...sim.step(dt, s));
-    return shots;
-  };
 
   it('동료마다 interval초에 한 번, 같은 때 몰리지 않게 쏜다', () => {
     const sim = new CompanionSim(D);
@@ -61,7 +62,7 @@ describe('CompanionSim', () => {
     expect(shots.some((x) => x.cls === 'sword')).toBe(false);
     // 한 걸음에 둘이 함께 쏘지 않는다
     const fresh = new CompanionSim(D);
-    for (let i = 0; i < 300; i++) expect(fresh.step(0.1, s).length).toBeLessThanOrEqual(1);
+    for (let i = 0; i < 300; i++) expect(fresh.step(0.1, s, true).length).toBeLessThanOrEqual(1);
   });
 
   it('한 발의 골드는 companionGold', () => {
@@ -81,13 +82,51 @@ describe('CompanionSim', () => {
     const sim = new CompanionSim(D);
     const a = stats({ main: 'sword' }), c = stats({ main: 'archer' });
     let n = 0;
-    for (let i = 0; i < 600; i++) n += sim.step(0.1, i % 2 ? a : c).filter((x) => x.cls === 'mage').length;
+    for (let i = 0; i < 600; i++) n += sim.step(0.1, i % 2 ? a : c, true).filter((x) => x.cls === 'mage').length;
     expect(n).toBeLessThanOrEqual(Math.ceil(60 / I.interval));
   });
 
   it('혼자이거나 dt가 깨졌으면 쏘지 않는다', () => {
     expect(run(new CompanionSim(D), computeStats(newProgress(), D), 60)).toEqual([]);
     const sim = new CompanionSim(D);
-    for (const dt of [0, -1, NaN]) expect(sim.step(dt, stats())).toEqual([]);
+    for (const dt of [0, -1, NaN]) expect(sim.step(dt, stats(), true)).toEqual([]);
+  });
+});
+
+describe('놀기: 플레이어가 가만히 있으면 동료도 쉰다', () => {
+  const s = stats();
+  const idle = (sim: CompanionSim, seconds: number) => {
+    let n = 0;
+    for (let t = 0; t < seconds - 1e-9; t += 0.1) n += sim.step(0.1, s, false).length;
+    return n;
+  };
+
+  it('restAfter초 동안 조작이 없으면 공격도 벌이도 멈춘다', () => {
+    const sim = new CompanionSim(D);
+    expect(idle(sim, I.restAfter - 1)).toBeGreaterThan(0);
+    expect(sim.resting).toBe(false);
+    idle(sim, 2);
+    expect(sim.resting).toBe(true);
+    expect(idle(sim, 300)).toBe(0);
+  });
+
+  it('조작하면 곧바로 다시 일하고, 쉰 시간만큼 몰아서 쏘지 않는다', () => {
+    const sim = new CompanionSim(D);
+    idle(sim, I.restAfter + 300);
+    const first = sim.step(0.1, s, true);
+    expect(sim.resting).toBe(false);
+    expect(first.length).toBeLessThanOrEqual(1);
+    const n = run(sim, s, I.interval * 2).length;
+    expect(n).toBeGreaterThanOrEqual(3);
+    expect(n).toBeLessThanOrEqual(9);
+  });
+
+  it('조작이 이어지면 쉬지 않는다. wake()도 깨운다', () => {
+    const sim = new CompanionSim(D);
+    run(sim, s, I.restAfter * 2);
+    expect(sim.resting).toBe(false);
+    idle(sim, I.restAfter + 1);
+    sim.wake();
+    expect(sim.resting).toBe(false);
   });
 });

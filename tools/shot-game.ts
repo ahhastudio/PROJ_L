@@ -1082,7 +1082,8 @@ const gameMain: Scenario = async (ctx) => {
     await snap(ctx, `game-main-${cls}-run`);
     const r = await state(page);
     check(ctx, r.mode === 'run', `${cls}의 판이 날아가는 중 (${r.lead?.toFixed(0)}m)`);
-    await page.evaluate(() => window.__game!.debugFrameDt(null));
+    // 그림은 찍었다: 남은 거리는 빨리 감아 느린 그래픽에서도 결과까지 간다
+    await page.evaluate(() => { window.__game!.debugProgress({ bestDistance: 20000 }); window.__game!.debugFrameDt(null); });
     await untilResult(ctx);
     await closeResultToYard(ctx, 'Enter');
   }
@@ -1170,7 +1171,32 @@ const gameCompanions: Scenario = async (ctx) => {
   check(ctx, s2.fresh.join() === 'mage,priest', `눌러 보면 꺼진다 (${s2.fresh.join()})`);
 };
 
+// 놀기: 손을 놓고 있으면 용사들이 놀고 벌이가 멈춘다. 조작하면 곧바로 일한다.
+const gameRest: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate((k) => {
+    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 }, raidsCleared: 4, bestDistance: 800, runs: 3 }));
+  }, SAVE_KEY);
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  await page.evaluate(() => window.__game!.debugFrameDt(0.25));
+  const r = await waitState(ctx, '가만히 있으면 논다', (s) => s.resting);
+  check(ctx, r.gold > 0, `놀기 전까지는 벌었다 (${r.gold.toFixed(1)})`);
+  const a = await frames(ctx, 10);
+  await snap(ctx, 'game-rest');
+  const b = await frames(ctx, 40);
+  check(ctx, b.resting && b.gold === a.gold, `노는 동안은 벌지 않는다 (${a.gold.toFixed(1)} → ${b.gold.toFixed(1)})`);
+  await page.keyboard.press('Digit2');
+  const w = await frames(ctx, 2);
+  check(ctx, !w.resting, '조작하면 다시 일한다');
+  await frames(ctx, 4);
+  await snap(ctx, 'game-rest-wake');
+  await waitState(ctx, '다시 번다', (s) => s.gold > b.gold);
+};
+
 export const GAME_SCENARIOS: Record<string, Scenario> = {
+  'game-rest': guard(gameRest),
   'game-union': guard(gameUnion),
   'game-main': guard(gameMain),
   'game-companions': guard(gameCompanions),

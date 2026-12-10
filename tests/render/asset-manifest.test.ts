@@ -6,7 +6,7 @@ import type { Anim, ManifestEntry } from '../../src/render/assets';
 import { BUILDERS } from '../../src/render/primitive-rigs';
 
 const ASSETS = join(import.meta.dirname, '..', '..', 'public', 'assets');
-const ANIMS: Anim[] = ['idle', 'charge', 'attack', 'hit', 'death', 'walk', 'sweep'];
+const ANIMS: Anim[] = ['idle', 'charge', 'attack', 'hit', 'death', 'walk', 'sweep', 'rest'];
 const entries = Object.entries(manifest as unknown as Record<string, ManifestEntry>);
 
 /** glb의 JSON 덩어리. */
@@ -31,6 +31,7 @@ describe('asset-manifest.json', () => {
       }
       // 반복 동작과 공격·쓰러짐은 반드시 클립이 있다(맞음은 클립이 없으면 몸을 젖힌다)
       for (const anim of ['idle', 'walk', 'charge', 'sweep', 'attack', 'death'] as const) expect(e.clips[anim], `${kind}.${anim}`).toBeTruthy();
+      if (e.animUrl) expect(e.clips.rest, `${kind}.rest`).toBeTruthy();     // 용사는 노는 동작도
       expect(e.color).toMatch(/^#[0-9a-f]{6}$/i);
       expect(e.scale).toBeGreaterThan(0);
     }

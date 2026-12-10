@@ -11,13 +11,15 @@ import { CLASS_ORDER, type ClassId } from '../sim/types';
 import { CHARGE_TURNS, boneAngles, chargeClipWeight, followCharge, type Axis } from './charge-pose';
 import { addOutline, toonMaterial } from './toon';
 
-export type Anim = 'idle' | 'charge' | 'attack' | 'hit' | 'death' | 'walk' | 'sweep';
+export type Anim = 'idle' | 'charge' | 'attack' | 'hit' | 'death' | 'walk' | 'sweep' | 'rest';
 
 export interface Actor {
   object: THREE.Object3D;
   play(anim: Anim, loop?: boolean): void;
   update(dt: number): void;
 }
+
+export type RestStyle = 'lie' | 'seat';
 
 /** 한 번만 재생되는 동작의 길이(초). 'death'가 끝나면 배우를 풀로 돌려도 된다. */
 export const ANIM_SECONDS: Record<'attack' | 'hit' | 'death', number> = { attack: 0.45, hit: 0.25, death: 0.9 };
@@ -63,6 +65,8 @@ export interface ManifestEntry {
   animUrl?: string;
   /** 재질 이름이 이 글자로 시작하면 그 색을 곱한다(직업 색 옷) */
   tint?: Record<string, string>;
+  /** 노는 자세: lie 벌렁 눕는다, seat 통나무에 앉는다(없으면 선 채로) */
+  rest?: RestStyle;
   /** 한 번 동작의 길이(초)를 ANIM_SECONDS 대신 */
   seconds?: Partial<Record<'attack' | 'hit', number>>;
   sockets?: Partial<Record<typeof WEAPON_TIP | typeof FACE_SOCKET, SocketEntry>>;
@@ -71,9 +75,14 @@ export interface ManifestEntry {
 }
 const MANIFEST = manifest as unknown as Record<string, ManifestEntry>;
 
-const LOOPING: ReadonlySet<Anim> = new Set<Anim>(['idle', 'walk', 'charge', 'sweep']);
+const LOOPING: ReadonlySet<Anim> = new Set<Anim>(['idle', 'walk', 'charge', 'sweep', 'rest']);
 /** 반복 동작끼리 바꿀 때의 섞는 시간(초) */
 const FADE = 0.15;
+/** 노는 자세로 바뀌는 시간(초), 누운 몸의 높이·앞뒤 자리(m), 통나무의 앞뒤 자리(m) */
+const REST_SECONDS = 0.35;
+const LIE_Y = 0.16;
+const LIE_Z = 0.8;
+const SEAT_Z = -0.05;
 /** 차지 자세에서 공격 클립으로 넘어가는 섞는 시간(초): 짧되 튀지 않게 */
 const ATTACK_FADE = 0.12;
 const AXES: Record<Axis, THREE.Vector3> = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
@@ -208,6 +217,7 @@ interface Template {
   model: THREE.Object3D;
   clips: Map<Anim, THREE.AnimationClip>;
   seconds: Partial<Record<'attack' | 'hit', number>>;
+  rest?: RestStyle;
 }
 
 /** 원래 색·텍스처를 지닌 툰 재질(원본 재질마다 하나, 모든 복제본이 공유). */
@@ -308,7 +318,7 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
     holder.add(item);
     bone.add(holder);
   }
-  return { model, clips, seconds: e.seconds ?? {} };
+  return { model, clips, seconds: e.seconds ?? {}, rest: e.rest };
 }
 
 /** 뼈에 쥐여 준 무기·빗자루 묶음의 이름(빗자루질 때 서로 바꿔 보인다). */
@@ -345,6 +355,9 @@ class GlbActor implements Actor {
   private current: THREE.AnimationAction | null = null;
   private shot: Anim | null = null;
   private shotT = 0;
+  /** 노는 자세로 들어간 정도(0..1)와 깔고 앉는 통나무 */
+  private restLevel = 0;
+  private seat: THREE.Mesh | null = null;
 
   constructor(private readonly tpl: Template, kind = '') {
     const model = cloneSkinned(tpl.model);
@@ -362,6 +375,13 @@ class GlbActor implements Actor {
         this.bones.push(bone);
         this.saved.push(bone ? bone.quaternion.clone() : new THREE.Quaternion());
       }
+    }
+    if (tpl.rest === 'seat') {
+      this.seat = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.8, 10), toonMaterial(0x7a4f2c));
+      this.seat.rotation.z = Math.PI / 2;
+      this.seat.position.set(0, 0.2, SEAT_Z);
+      this.seat.visible = false;
+      this.object.add(this.seat);
     }
     this.weaponFx = this.weapon ? bindWeaponCharge(this.weapon) : null;
   }
@@ -512,8 +532,9 @@ class GlbActor implements Actor {
       // 빗자루질 중에는 무기 대신 빗자루를 쥔다
       const sweeping = this.loopAnim === 'sweep' && this.shot !== 'death';
       this.broom.visible = sweeping;
-      if (this.weapon) this.weapon.visible = !sweeping;
+      if (this.weapon) this.weapon.visible = !sweeping && this.loopAnim !== 'rest';     // 놀 때는 빈손
     }
+    this.applyRest(dt);
     if (!this.shot) return;
     this.shotT += dt;
     if (this.shot === 'hit' && !this.tpl.clips.has('hit')) {
@@ -532,6 +553,19 @@ class GlbActor implements Actor {
       // 클립이 없는 한 번 동작(공격 등)은 그 시간만큼 반복 동작을 이어 간다
       if (this.shotT >= this.oneShotSeconds(this.shot as 'attack' | 'hit')) this.shot = null;
     }
+  }
+
+  /** 노는 자세: 눕는 배우는 등을 대고 눕고(몸 가운데가 선 자리에 오게), 앉는 배우는 통나무에 앉는다. */
+  private applyRest(dt: number): void {
+    const resting = this.loopAnim === 'rest' && !this.shot;
+    const was = this.restLevel;
+    this.restLevel = Math.min(1, Math.max(0, was + (resting ? dt : -dt) / REST_SECONDS));
+    if (this.seat) this.seat.visible = resting;
+    if (this.tpl.rest !== 'lie' || (was === 0 && this.restLevel === 0)) return;
+    if (this.shot) this.restLevel = 0;     // 맞음·공격·쓰러짐은 선 자세에서
+    const k = this.restLevel * this.restLevel * (3 - 2 * this.restLevel);
+    this.pose.rotation.set(-Math.PI / 2 * k, 0, 0);
+    this.pose.position.set(0, LIE_Y * k, LIE_Z * k);
   }
 
   /**
