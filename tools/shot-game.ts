@@ -101,16 +101,22 @@ async function refusePointerLock(ctx: ScenarioCtx): Promise<void> {
   });
 }
 
-const untilResult = (ctx: ScenarioCtx) => waitState(ctx, '결과 패널', (s) => s.mode === 'result' && s.resultOpen);
+/** 판이 끝날 때까지. 판 기록(처치·골드·거리)은 끝나기 직전 값을 채워 돌려준다. */
+async function untilResult(ctx: ScenarioCtx): Promise<DebugState> {
+  let last = await state(ctx.page);
+  const t0 = Date.now();
+  for (;;) {
+    const s = await state(ctx.page);
+    if (s.mode !== 'run') return { ...s, kills: last.kills, runGold: last.runGold, lead: last.lead, brokenProps: last.brokenProps };
+    if (Date.now() - t0 > WAIT_MS) throw new Error('시간 초과: 판이 끝나지 않는다');
+    last = s;
+    await ctx.page.waitForTimeout(60);
+  }
+}
 
-/** 결과 패널을 key로 닫으면 스킬트리가 열리고, 트리를 Space로 닫으면 마당(입력 재개). */
-async function closeResultToYard(ctx: ScenarioCtx, key = 'Space'): Promise<DebugState> {
-  await ctx.page.waitForTimeout(700);           // 패널 최소 표시 시간
-  await ctx.page.keyboard.press(key);
-  await waitState(ctx, '결과를 닫으면 스킬트리', (s) => s.mode === 'tree' && s.treeOpen && !s.resultOpen);
-  await ctx.page.waitForTimeout(500);           // 트리의 Space 보호 시간
-  await ctx.page.keyboard.press('Space');
-  return waitState(ctx, '트리를 닫으면 마당', (s) => s.mode === 'yard' && !s.suspended && !s.treeOpen);
+/** 판·습격이 끝나면 패널도 스킬트리도 없이 곧바로 마당이다. */
+async function closeResultToYard(ctx: ScenarioCtx, _key = ''): Promise<DebugState> {
+  return waitState(ctx, '마당', (s) => s.mode === 'yard' && !s.suspended && !s.treeOpen && !s.resultOpen);
 }
 
 // ---------------------------------------------------------------------------
@@ -262,6 +268,20 @@ const gameRun: Scenario = async (ctx) => {
   check(ctx, r.runs === 1 && r.gold > 0, `결과 반영: 판 ${r.runs}, 골드 ${r.gold.toFixed(1)}, 최고 ${r.best.toFixed(0)}m`);
 };
 
+/** 금화 연출: 처치 순간 골드가 오르고 금화가 골드 표시로 날아간다. */
+const gameCoins: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate((b) => { window.__game!.debugFrameDt(1 / 90); window.__game!.debugFire(b, 1); }, PACK_BEARING);
+  const a = await waitState(ctx, '처치', (s) => s.mode !== 'run' || (s.kills ?? 0) >= 1);
+  check(ctx, a.mode === 'run' && a.gold > 0, `판 중에 골드가 바로 오른다 (${a.gold.toFixed(1)})`);
+  await frames(ctx, 4);
+  await snap(ctx, 'game-coins');
+  await page.evaluate(() => window.__game!.debugFrameDt(null));
+  const r = await untilResult(ctx);
+  check(ctx, r.mode === 'yard' && r.gold >= (r.runGold ?? 0), `끝나도 두 번 받지 않는다 (판 ${r.runGold?.toFixed(1)}, 합계 ${r.gold.toFixed(1)})`);
+};
+
 const gameResult: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
@@ -269,30 +289,11 @@ const gameResult: Scenario = async (ctx) => {
   await page.evaluate(() => window.__game!.debugFire(0, 1));
   const r = await untilResult(ctx);
   console.log(`  새 게임 정북 만충: 처치 ${r.kills}, 골드 ${r.runGold?.toFixed(2)}, 거리 ${r.lead?.toFixed(0)}m`);
-  check(ctx, r.suspended, '결과 패널 동안 입력 멈춤');
-  check(ctx, (await hudText(ctx, '.result-title')) === '이번 판 결과', '결과 패널 제목');
-  check(ctx, (await hudText(ctx, '.result-rows')).includes('거리'), '결과 패널에 거리·처치·골드');
-  check(ctx, await visible(ctx, '.result-scroll') && await visible(ctx, '.result-rod-top') && await visible(ctx, '.result-rod-bottom'), '양피지 두루마리(위아래 축)가 보인다');
-  check(ctx, !(await visible(ctx, '.result-walk')), '귀가 띠는 없다');
-  await page.waitForTimeout(1500);        // 펼침(0.4초)과 항목이 차례로 나타나는 애니메이션
-  const clipped = await page.evaluate(() => { const c = document.querySelector('.result-card') as HTMLElement; return c.scrollHeight > c.clientHeight + 1; });
-  check(ctx, !clipped, '양피지 항목이 잘리지 않는다');
+  check(ctx, r.mode === 'yard' && !r.suspended && !r.treeOpen && !r.resultOpen, `판이 끝나면 패널·스킬트리 없이 마당 (${r.mode})`);
   const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null') as { runs: number; bestDistance: number } | null, SAVE_KEY);
   check(ctx, saved?.runs === 1 && (saved?.bestDistance ?? 0) > 100, `판이 끝나면 저장 (runs ${saved?.runs}, best ${saved?.bestDistance?.toFixed(0)})`);
   await frames(ctx, 3);
   await snap(ctx, 'game-result');
-  // Space로 닫기(패널 최소 표시 시간 뒤): 스킬트리가 열린다
-  await page.waitForTimeout(700);
-  await page.keyboard.press('Space');
-  const t = await waitState(ctx, '결과를 닫으면 스킬트리', (s) => s.mode === 'tree' && s.treeOpen);
-  check(ctx, !t.resultOpen && t.suspended, '결과 → 스킬트리, 트리 동안 게임 입력 멈춤');
-  await frames(ctx, 3);
-  const still = await state(page);
-  check(ctx, still.mode === 'tree', '결과를 닫은 Space가 트리까지 닫지 않는다');
-  await page.waitForTimeout(500);
-  await page.keyboard.press('Space');
-  const y = await waitState(ctx, '트리를 닫으면 마당', (s) => s.mode === 'yard' && !s.suspended);
-  check(ctx, y.mode === 'yard' && !y.treeOpen && !y.charging, '트리를 Space로 닫으면 마당, 입력 재개, 차지 없음(닫은 Space가 새지 않음)');
   await frames(ctx, 6);
   const after = await state(page);
   check(ctx, after.mode === 'yard', '닫은 뒤 저절로 발사되지 않는다');
@@ -478,7 +479,7 @@ const gameStall: Scenario = async (ctx) => {
   await page.mouse.up();
   await waitState(ctx, '다시 발사', (s) => s.mode === 'run');
   check(ctx, true, '취소 뒤에도 차지·발사 정상');
-  await waitState(ctx, '판 끝', (s) => s.mode === 'result');
+  await untilResult(ctx);
   await closeResultToYard(ctx, 'Enter');
 
   // (3) 판 도중 5초 멈춤과 탭 숨김: 한 프레임에 0.25초(× 배속)까지만, 멈추지 않고 결과까지
@@ -499,7 +500,7 @@ const gameStall: Scenario = async (ctx) => {
   const r2 = await frames(ctx, 3);
   check(ctx, r2.mode !== 'run' || (r2.simTime ?? 0) > (r1.simTime ?? 0), '판이 계속 진행된다(멈추지 않음)');
   const end = await untilResult(ctx);
-  check(ctx, end.mode === 'result' && end.maxFrameDt <= 0.25 + 1e-9, '판이 결과까지 도달');
+  check(ctx, end.mode !== 'run' && end.maxFrameDt <= 0.25 + 1e-9, '판이 결과까지 도달');
   await page.waitForTimeout(1000);     // 패널이 나타나는 애니메이션이 끝나게
   await snap(ctx, 'game-stall');
 };
@@ -816,16 +817,14 @@ async function placeParty(ctx: ScenarioCtx): Promise<void> {
 async function enterRaid(ctx: ScenarioCtx, speed: number): Promise<DebugState> {
   const { page } = ctx;
   await page.evaluate((sp) => {
-    window.__game!.debugProgress({ bestDistance: 250, raidPending: true });
+    window.__game!.debugProgress({ bestDistance: 1000, runs: 20, raidPending: true });
     window.__game!.debugRaidSpeed(sp);
   }, speed);
   await page.evaluate((p) => window.__game!.debugFire(0, 1, p), -15 * DEG);
   await untilResult(ctx);
   // 경고(게임 시간 2초)를 폴링 사이에 놓치지 않게 프레임 dt를 잠깐 작게 고정한다
   await page.evaluate(() => window.__game!.debugFrameDt(0.04));
-  await page.waitForTimeout(700);
-  await page.keyboard.press('Space');
-  const pl = await waitState(ctx, '결과를 닫으면 습격', (s) => s.mode === 'raid' && s.raid !== null);
+  const pl = await waitState(ctx, '판이 끝나면 습격', (s) => s.mode === 'raid' && s.raid !== null);
   if (pl.raid?.phase === 'place') await placeParty(ctx);
   const w = await waitState(ctx, '습격 경고', (s) => s.raid?.phase === 'warn');
   check(ctx, w.raid?.phase === 'warn' && !w.treeOpen && !w.suspended, `습격 준비가 됐으면 결과 뒤에 트리 대신 습격 경고 (${w.raid?.phase})`);
@@ -876,14 +875,13 @@ const gameRaidFail: Scenario = async (ctx) => {
   await frames(ctx, 3);
   await checkRaidFraming(ctx, await state(page));
   await snap(ctx, 'game-raid-near');
-  const r = await waitState(ctx, '습격 결과', (s) => s.mode === 'result' && s.resultOpen);
-  check(ctx, r.raid?.outcome === 'fail' && r.panel === 'raid-fail', `쏘지 않으면 실패 (${r.raid?.outcome}, 패널 ${r.panel})`);
-  check(ctx, (await hudText(ctx, '.result-title')) === '집이 엉망이 됐다…', '실패 패널: 집이 엉망이 됐다…');
+  const r = await waitState(ctx, '습격 끝', (s) => s.mode !== 'raid');
+  check(ctx, r.mode === 'yard' && (await hudText(ctx, '.hud-toast')).includes('집이 엉망이 됐다'), `쏘지 않으면 실패하고 바로 마당 (${r.mode})`);
   check(ctx, r.cleanup.classes.length === 0 && r.raidPending && r.raidsCleared === 0, `검사 혼자면 정리에 불려 가는 직업 없음, 습격은 남는다 (${JSON.stringify(r.cleanup)})`);
   await page.waitForTimeout(500);
   await snap(ctx, 'game-raid-fail');
   const y = await closeResultToYard(ctx);
-  check(ctx, y.mode === 'yard' && y.raid === null, '습격 결과를 닫으면 트리, 트리를 닫으면 마당');
+  check(ctx, y.mode === 'yard' && y.raid === null, '습격이 끝나면 마당');
 };
 
 // (b) 파티 넷: 0.5초마다 가장 가까운 몬스터 쪽으로 쏘면 막아낸다
@@ -904,10 +902,10 @@ const gameRaidWin: Scenario = async (ctx) => {
     s = await state(page);
   }
   console.log(`  ${shots}번 방향 바꿈, 습격 sim ${s.raid?.time.toFixed(1)}초`);
-  const r = await waitState(ctx, '습격 결과', (x) => x.mode === 'result' && x.resultOpen);
-  check(ctx, r.raid?.outcome === 'success' && r.panel === 'raid-win', `쏘면 막아낸다 (${r.raid?.outcome})`);
+  const r = await waitState(ctx, '습격 끝', (x) => x.mode !== 'raid');
+  check(ctx, r.mode === 'yard', `막아내면 바로 마당 (${r.mode})`);
   check(ctx, r.raidsCleared === 1 && !r.raidPending, `raidsCleared === 1 (${r.raidsCleared}), 대기 풀림`);
-  check(ctx, (await hudText(ctx, '.result-title')) === '막아냈다!' && (await hudText(ctx, '.result-rows')).includes('보상 골드'), '성공 패널: 막아냈다!와 보상 골드');
+  check(ctx, (await hudText(ctx, '.hud-burst')).includes('막아냈다!'), '막아냈다! 보상 연출');
   await page.waitForTimeout(500);
   await snap(ctx, 'game-raid-win');
   await closeResultToYard(ctx);
@@ -935,7 +933,7 @@ const gameRaidFence: Scenario = async (ctx) => {
   await snap(ctx, 'game-raid-fence-broken');
   s = await state(page);
   check(ctx, s.raid?.fence === 0, `울타리가 무너졌다 (${JSON.stringify(s.raid)})`);
-  await waitState(ctx, '끝', (x) => x.mode === 'result');
+  await waitState(ctx, '끝', (x) => x.mode !== 'raid');
 };
 
 // (b2) 다 키운 파티와 끝없는 습격(체력이 아주 세다): 넷의 합동기에서 신수가 떼 속으로 달린다
@@ -968,10 +966,9 @@ const gameRaidSweep: Scenario = async (ctx) => {
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
   await page.evaluate(() => window.__game!.debugAutoFire(false));
   await enterRaid(ctx, 4);
-  const r = await waitState(ctx, '습격 결과', (x) => x.mode === 'result' && x.resultOpen);
-  check(ctx, r.raid?.outcome === 'fail', `쏘지 않으면 실패 (${r.raid?.outcome})`);
+  const r = await waitState(ctx, '습격 끝', (x) => x.mode !== 'raid');
   check(ctx, r.cleanup.classes.length === 2 && r.cleanup.remaining > 55, `넷이면 둘이 집 정리 (${r.cleanup.classes.join(',')}, ${r.cleanup.remaining.toFixed(1)}초)`);
-  check(ctx, (await hudText(ctx, '.result-card')).includes('집 정리:'), '실패 패널에 정리에 불려 간 직업');
+  check(ctx, (await hudText(ctx, '.hud-toast')).includes('집 정리:'), '실패 알림에 정리에 불려 간 직업');
   const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null') as { cleanup: { classes: string[] } } | null, SAVE_KEY);
   check(ctx, saved?.cleanup.classes.length === 2, '정리 상태가 저장된다');
   await snap(ctx, 'game-raid-sweep-result');
@@ -1296,6 +1293,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-charge': guard(gameCharge),
   'game-run': guard(gameRun),
   'game-result': guard(gameResult),
+  'game-coins': guard(gameCoins),
   'game-tree': guard(gameTree),
   'game-touch': guard(gameTouch),
   'game-stall': guard(gameStall),

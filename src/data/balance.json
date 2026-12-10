@@ -28,7 +28,7 @@
     "frame": { "anchorX": -0.38, "anchorY": -0.36, "chestHeight": 1.1, "depth": 5.4, "dolly": 1, "minDepth": 2.3, "minEyeHeight": 0.45, "pitchSink": 0.55,
       "phone": { "minAspect": 2, "anchorX": -0.46, "anchorY": -0.26 },
       "zoomCenter": 0.7, "bound": { "radius": 13.4, "minScale": 0.5, "spread": 0.9 } } },
-  "fastForward": { "normalWindow": 50, "targetSeconds": 2, "minScale": 3, "slowAfterSeconds": 25, "slowBoost": 4 },
+  "fastForward": { "rampSeconds": 1.5, "maxScale": 30, "slowAfterSeconds": 25, "slowBoost": 4 },
   "spectacle": {
     "tierLevels": [0, 2, 5, 10, 18],
     "shake": 1,
@@ -48,6 +48,7 @@
     }
   },
   "raid": {
+    "unlockAt": [800, 2500, 5000, 8000], "firstRuns": 10,
     "startMin": 120, "startMax": 220, "walkSpeed": 5, "spread": 0.45,
     "rewardMult": 5, "counts": [300, 1000, 2500, 5000], "budget": [12, 24, 36, 48], "hpFactors": [1.2, 2.0, 7.5, 30.0],
     "streams": [1, 2, 2, 3], "streamHalf": 0.1, "leakShare": 0.1, "fenceSeconds": 4, "knock": 14, "unionSpeed": 55,

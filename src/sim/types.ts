@@ -32,7 +32,7 @@ export interface Balance {
       zoomCenter: number; bound: { radius: number; minScale: number; spread: number };
     };
   };
-  fastForward: { normalWindow: number; targetSeconds: number; minScale: number; slowAfterSeconds: number; slowBoost: number };
+  fastForward: { rampSeconds: number; maxScale: number; slowAfterSeconds: number; slowBoost: number };
   /**
    * warnSeconds: '습격!' 경고(실제 초, 그동안 몬스터는 서 있다), lingerSeconds: 결과가 난 뒤 결과 패널까지(실제 초).
    * 화면만: camera 주인공 뒤 back·위 up(m)에서 앞 look(m) 땅을 내려다본다, breachFlash·breachShake 들이닥칠 때 번쩍임·흔들림
@@ -41,7 +41,8 @@ export interface Balance {
    * 습격(대물량): counts 마릿수, budget 이 몇 마리 몫의 체력·골드를 나눠 갖나, streams 갈래 수, streamHalf 갈래의 반폭(라디안), leakShare 마당에
    * 닿아도 되는 몫, knock 폭발에 밀리는 빠르기(m/s), endless* 네 번 막은 뒤의 주기(판)·배율, companion* 동료 발사, slow* 성직자 자리 둘레
    */
-  raid: { startMin: number; startMax: number; walkSpeed: number; spread: number;
+  /** 습격. unlockAt: n번째 습격이 열리는 최고 거리(m), firstRuns: 첫 습격까지 최소 판 수 */
+  raid: { unlockAt: number[]; firstRuns: number; startMin: number; startMax: number; walkSpeed: number; spread: number;
           rewardMult: number; counts: number[]; budget: number[]; hpFactors: number[];
           streams: number[]; streamHalf: number; leakShare: number; fenceSeconds: number; knock: number; unionSpeed: number;
           endlessEvery: number; endlessHp: number; endlessCount: number; countCap: number;

@@ -60,9 +60,11 @@ export function applyRunResult(
   p.gold += r.gold + bestBonus;
   if (r.demonLordKilled) p.demonLordDefeated = true;
   for (const id of r.landmarksKilled) if (!p.landmarksDone.includes(id)) p.landmarksDone.push(id);
-  if (p.raidsCleared < RAID_COUNT ? p.bestDistance >= data.zones.gatekeepers[p.raidsCleared] : p.runs - p.raidAtRun >= b.raid.endlessEvery) {
-    p.raidPending = true;
-  }
+  const due = p.raidsCleared < RAID_COUNT
+    ? p.bestDistance >= b.raid.unlockAt[p.raidsCleared] && (p.raidsCleared > 0 || p.runs >= b.raid.firstRuns)
+    : p.runs - p.raidAtRun >= b.raid.endlessEvery;
+  // 첫 습격은 예전 저장에서 일찍 잡혀 있어도 조건을 다시 따진다
+  p.raidPending = due || (p.raidPending && p.raidsCleared > 0);
   return { bestBonus, newBest };
 }
 

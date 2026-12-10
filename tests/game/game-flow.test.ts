@@ -217,7 +217,7 @@ describe('GameFlow 차지·발사', () => {
 });
 
 describe('GameFlow 상태 전이', () => {
-  it('yard → run → result → tree → yard (결과를 닫으면 스킬트리, 트리를 닫으면 마당)', () => {
+  it('yard → run → result → yard (판이 끝나면 스킬트리를 거치지 않고 마당)', () => {
     const f = new GameFlow(B, new Rng(1));
     expect(f.mode).toBe('yard');
     expect(f.launch()).toBe(true);
@@ -225,8 +225,6 @@ describe('GameFlow 상태 전이', () => {
     expect(f.finishRun()).toBe(true);
     expect(f.mode).toBe('result');
     expect(f.closeResult()).toBe(true);
-    expect(f.mode).toBe('tree');
-    expect(f.closeTree()).toBe(true);
     expect(f.mode).toBe('yard');
   });
 
@@ -378,11 +376,11 @@ describe('발사 높낮이', () => {
 });
 
 describe('습격·엔딩 흐름', () => {
-  it('결과를 닫은 뒤: 판 결과이고 습격 준비가 됐으면 습격, 아니면 스킬트리(습격 결과 뒤에는 늘 트리)', () => {
+  it('판이 끝나면: 습격 준비가 됐으면 습격, 아니면 바로 마당(습격 뒤에는 늘 마당)', () => {
     expect(afterResult('run', true)).toBe('raid');
-    expect(afterResult('run', false)).toBe('tree');
-    expect(afterResult('raid', true)).toBe('tree');
-    expect(afterResult('raid', false)).toBe('tree');
+    expect(afterResult('run', false)).toBe('yard');
+    expect(afterResult('raid', true)).toBe('yard');
+    expect(afterResult('raid', false)).toBe('yard');
   });
 
   it('yard → run → result → raid → result → tree → yard', () => {

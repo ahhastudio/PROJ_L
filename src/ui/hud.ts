@@ -91,6 +91,8 @@ export interface HudView {
   /** 조준점 상태: 수평 고정 / 땅에 박힘 / 하늘로 날아감(없으면 level) */
   aim?: 'level' | 'ground' | 'sky';
   /** 습격 중: 남은 몬스터 수, 가장 가까운 몬스터까지 거리(m), 집과 울타리의 상태(1..0, 울타리가 없으면 null). 습격이 아니면 null(또는 없음) */
+  /** 마당에서: 지금 살 수 있는 스킬이 있다 */
+  canBuy?: boolean;
   raid?: { left: number; distance: number; house: number; fence?: number | null } | null;
 }
 
@@ -146,6 +148,9 @@ export class Hud {
   private readonly barEnd: HTMLElement;
   private readonly barText: HTMLElement;
   private readonly goldText: HTMLElement;
+  /** 골드 표시의 금화 그림(금화 연출의 과녁) */
+  readonly coin: HTMLElement;
+  private readonly treeHint: HTMLElement;
   private readonly runBox: HTMLElement;
   private readonly killsText: HTMLElement;
   private readonly runGoldText: HTMLElement;
@@ -195,8 +200,10 @@ export class Hud {
     // 우측 상단: 골드
     const right = el('div', 'hud-right', this.root);
     const goldLine = el('div', 'hud-gold', right);
-    el('span', 'hud-coin', goldLine);
+    this.coin = el('span', 'hud-coin', goldLine);
     this.goldText = el('span', 'hud-gold-text', goldLine);
+    this.treeHint = el('div', 'hud-tree-hint', right);
+    this.treeHint.textContent = 'T · 올릴 스킬 있음';
     this.runBox = el('div', 'hud-run', right);
     this.killsText = el('span', '', this.runBox);
     this.runGoldText = el('span', 'hud-run-gold', this.runBox);
@@ -298,6 +305,7 @@ export class Hud {
 
     // 골드·판 중 기록·빨리 감기
     setText(this.goldText, formatNumber(v.gold));
+    setShown(this.treeHint, v.canBuy === true);
     setShown(this.runBox, v.run !== null);
     if (v.run) {
       setText(this.killsText, `처치 ${formatNumber(v.run.kills)}`);
