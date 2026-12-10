@@ -469,12 +469,12 @@ export class Game {
   }
 
   /** 돌기와 걷기(차지 중에는 걷지 못한다). 걸었으면 true. 용사 자리는 늘 마당 안으로. */
-  private walkFrame(s: InputState, dt: number): boolean {
+  private walkFrame(s: InputState, dt: number, front = this.aim + s.turn): boolean {
     const b = this.data.balance;
     this.aim = normBearing(this.aim + s.turn);
     const moving = (s.moveX !== 0 || s.moveY !== 0) && !this.flow.charging;
     if (moving) {
-      const p = walkStep(this.x, this.y, this.aim, s.moveX, s.moveY, b.camera.walkSpeed, dt, b);
+      const p = walkStep(this.x, this.y, front, s.moveX, s.moveY, b.camera.walkSpeed, dt, b);
       this.x = p.wx;
       this.y = p.wy;
     }
@@ -496,7 +496,8 @@ export class Game {
   /** 차지 중 조준 안내선: 지금 놓으면 나갈 탄도(흔들림이 든 방위, 수평 보정 높낮이)를 선두 직업 색으로. */
   private updateGuide(dt: number): void {
     const b = this.data.balance;
-    const on = aimGuideOn(this.flow.mode, this.flow.charging);
+    // 위에서 보는 습격은 조준점이 없어 늘 안내선으로 겨눈다
+    const on = aimGuideOn(this.flow.mode, this.flow.charging) || (this.flow.mode === 'raid' && !!this.raid?.clock.fighting);
     const color = b.spectacle.colors[this.party.main];
     // 습격은 늘 수평으로 쏜다(RaidSim)
     const pitch = this.flow.mode === 'raid' ? 0 : firedPitch(this.pitch, b.camera);
@@ -825,24 +826,20 @@ export class Game {
     this.raidCamera();
   }
 
-  /** 습격 카메라: 주인공 뒤 높은 곳에서 떼를 내려다본다. 화면 가운데가 조준 방위다. */
+  /** 습격 카메라: 위에서 내려다보는 고정 시점. 집이 화면 아래, 떼가 오는 쪽이 위다(조준해도 돌지 않는다). */
   private raidCamera(): void {
     const c = this.data.balance.raid.camera;
-    const fx = Math.sin(this.viewBearing), fy = Math.cos(this.viewBearing);
-    const back = c.back - 2 * this.zoom;
-    this.poseEye.set(-fx * back, c.up, fy * back);
+    const b = this.raid!.sim.bearing;
+    const fx = Math.sin(b), fy = Math.cos(b);
+    this.poseEye.set(fx * c.eye, c.up, -fy * c.eye);
     this.poseLook.set(fx * c.look, 0, -fy * c.look);
     this.rig.setStatic(this.poseEye, this.poseLook, this.x, this.y);
     this.rig.snap();
   }
 
-  /** 배치 한 프레임: 집 뒤 높은 곳에서 몰려오는 쪽을 내려다보고, 자리 단추를 화면에 맞춘다. */
+  /** 배치 한 프레임: 싸울 때와 같은 시점에서 자리 단추를 화면에 맞춘다. */
   private placeFrame(r: RaidState): void {
-    const fx = Math.sin(r.sim.bearing), fy = Math.cos(r.sim.bearing);
-    this.poseEye.set(-fx * 34, 46, fy * 34);
-    this.poseLook.set(fx * 42, 0, -fy * 42);
-    this.rig.setStatic(this.poseEye, this.poseLook);
-    this.rig.snap();
+    this.raidCamera();
     const cam = this.stage.camera;
     cam.updateMatrixWorld();
     const at = this.stage.origin.position;
@@ -859,7 +856,7 @@ export class Game {
 
   /**
    * 습격 한 프레임: 조준·걷기·차지는 마당과 같고(높낮이는 수평), 떼는 즉시 raid.fire 후 바로 다시 차지할 수 있다.
-   * 카메라는 습격 숄더뷰(용사 뒤 높은 곳에서 조준 쪽 마당 밖을 내려다본다).
+   * 카메라는 raidCamera. 걷기는 화면 기준(위 = 떼가 오는 쪽)이다.
    */
   private raidFrame(s: InputState, dt: number): void {
     const r = this.raid!;
@@ -870,7 +867,7 @@ export class Game {
       return;
     }
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
-    const moving = this.walkFrame(s, dt);
+    const moving = this.walkFrame(s, dt, sim.bearing);
     if (r.clock.fighting) {
       this.slotFrame(s);
       const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire && !this.debugNoAutoFire, moving || s.turn !== 0, 0);

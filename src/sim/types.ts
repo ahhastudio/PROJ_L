@@ -47,7 +47,7 @@ export interface Balance {
           endlessEvery: number; endlessHp: number; endlessCount: number; countCap: number;
           placeSeconds: number; companionInterval: number; companionPower: number; companionRange: Record<ClassId, number>;
           slowRadius: number; slowFactor: number;
-          warnSeconds: number; lingerSeconds: number; camera: { back: number; up: number; look: number }; breachFlash: number; breachShake: number };
+          warnSeconds: number; lingerSeconds: number; camera: { eye: number; up: number; look: number }; breachFlash: number; breachShake: number };
   /**
    * 화면만: 마왕성이 무너지는 시간, 엔딩 패널이 뜨기까지(실제 초), 무너지는 동안의 흔들림(1초당),
    * 고정 시점 — 초점은 마왕성 앞 focusBack(m), 눈은 그 초점 기준 화면 좌표 eye [x, y, z](m), 시선은 마왕성 자리 높이 lookHeight(m)

@@ -836,17 +836,11 @@ async function enterRaid(ctx: ScenarioCtx, speed: number): Promise<DebugState> {
   return f;
 }
 
-/** 습격 HUD: 남은 수·가장 가까운 거리 글자, 그쪽을 가리키는 화살표와 방위 띠 표식. */
+/** 습격 HUD: 남은 수·가장 가까운 거리 글자. */
 async function checkRaidHud(ctx: ScenarioCtx, s: DebugState): Promise<void> {
   const text = await hudText(ctx, '.hud-bar-text');
   check(ctx, /^남은 몬스터 [\d,.K]+마리 · 가장 가까운 몬스터 [\d,]+m · 집 \d+%$/.test(text), `거리 바 자리에 남은 수·가장 가까운 거리 "${text}"`);
-  check(ctx, await visible(ctx, '.hud-raid-arrow') && await visible(ctx, '.hud-mark-raid'), '습격 방향 화살표와 방위 띠 표식이 보인다');
-  const rot = await ctx.page.evaluate(() => (document.querySelector('.hud-raid-arrow') as HTMLElement).style.transform);
-  const m = /rotate\((-?[\d.]+)rad\)/.exec(rot);
-  const want = s.raid?.nearestBearing ?? 0;
-  const got = m ? Number(m[1]) : Number.NaN;
-  check(ctx, angleGap(s.viewBearing + got, want) < 0.15, `화살표가 가장 가까운 몬스터 쪽 (화살표 ${((s.viewBearing + got) / DEG).toFixed(0)}°, 몬스터 ${(want / DEG).toFixed(0)}°)`);
-  await checkRaidFraming(ctx, s);
+  check(ctx, !(await visible(ctx, '.hud-raid-arrow')) && !(await visible(ctx, '.hud-crosshair')), '위에서 보는 습격에는 화살표·조준점이 없다');
 }
 
 /** 습격 구도: 주인공이 화면 안, 하단 HUD 윗변보다 위. */
