@@ -44,14 +44,18 @@ export interface ProjVisual {
   age?: number;
 }
 
-/** 넓은 참격 물결(검기와 빛의 물결의 몸). 뒤에 작은 잔상이 하나 따라온다(anim[0]). */
+/** 검기와 빛의 물결: 비스듬히 누운 초승달 칼날 하나(anim[0]). */
 function makeWave(cls: 'sword' | 'priest', c: FxColors): ProjVisual {
   const group = new THREE.Group();
-  const echo = makeSlash(c, 1.0, 0.9);
-  echo.position.z = 1.3;
-  const body = makeSlash(c, 2.0, 1.3);
-  group.add(echo, body);
-  return { cls, group, height: 0, anim: [echo], lastD: 0, lastX: 0 };
+  const blade = makeSlash(c);
+  group.add(blade);
+  return { cls, group, height: 0, anim: [blade], lastD: 0, lastX: 0 };
+}
+
+/** 검기의 배율: 폭은 실제로 베는 폭, 높이와 길이는 폭과 카메라 거리(view)에 맞춰 커진다. */
+export function setWaveScale(v: ProjVisual, halfWidth: number, size: number, view: number): void {
+  const k = (0.75 + halfWidth * 0.13) * Math.sqrt(view);
+  v.group.scale.set(halfWidth, k, k).multiplyScalar(size);
 }
 
 const makeSword = (): ProjVisual => makeWave('sword', ICE_BLADE);

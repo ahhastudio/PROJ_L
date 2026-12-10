@@ -116,17 +116,17 @@ void main() {
 
 // ── 참격 물결 ─────────────────────────────────────────────────────
 
-/** 솟아오른 초승달 벽: 가로 반폭 1, 가운데가 높고 앞서며 뒤로 눕는다. uv.x: -1..1(가로), uv.y: 앞날 0 → 뒤 1. */
-function waveGeometry(height: number, depth: number): THREE.BufferGeometry {
-  const span = 1.25, nu = 48, nv = 10;
+/** 초승달 칼날: 가로 반폭 1, 가운데가 앞서고 솟으며 두 뿔은 뒤로 뾰족하다. uv.x: -1..1(가로), uv.y: 앞날 0 → 안쪽 날 1. */
+function bladeGeometry(): THREE.BufferGeometry {
+  const span = 1.4, base = 0.5, height = 1.6, depth = 2.6, hollow = 0.4, nu = 64, nv = 10;
   const pos: number[] = [], uv: number[] = [], idx: number[] = [];
   for (let j = 0; j <= nv; j++) {
     const v = j / nv;
     for (let i = 0; i <= nu; i++) {
       const u = -1 + (2 * i) / nu, a = u * span;
-      const c = (Math.cos(a) - Math.cos(span)) / (1 - Math.cos(span));
-      const curl = Math.sin(v * Math.PI * 0.5);
-      pos.push(Math.sin(a) / Math.sin(span), 0.12 + height * c * (1 - curl * 0.95), -depth * c + v * (0.5 + 1.5 * c));
+      const c = (Math.cos(a) - Math.cos(span)) / (1 - Math.cos(span));   // 가운데 1, 두 뿔 0
+      const k = c * (1 - (1 - hollow) * v);                              // 안쪽 날은 덜 솟고 덜 앞선다
+      pos.push(Math.sin(a) / Math.sin(span), base + height * k + Math.sin(v * Math.PI) * 0.15 * c, depth * (1 - k));
       uv.push(u, v);
     }
   }
@@ -142,29 +142,57 @@ function waveGeometry(height: number, depth: number): THREE.BufferGeometry {
   return g;
 }
 
-/** 검기·빛의 물결: 하얗게 빛나는 앞날과 뒤로 찢기는 붓질 자국. */
-export function makeSlash(c: FxColors, height: number, depth: number): THREE.Mesh {
-  const mat = new THREE.ShaderMaterial({
-    uniforms: uniforms(c), side: THREE.DoubleSide, transparent: true, depthWrite: false,
-    vertexShader: /* glsl */ `${VERT_HEAD}
+/** 칼날에서 뒤로 곧게 뻗는 줄기들: [가로 자리, 시작 z, 높이, 길이, 굵기]. 두 뿔의 것이 가장 길다. */
+const STREAKS: readonly (readonly [number, number, number, number, number])[] = [
+  [-0.97, 2.45, 0.6, 9, 0.06], [0.97, 2.45, 0.6, 9, 0.06], [-0.55, 1.4, 1.05, 4.5, 0.022], [0.62, 1.6, 0.95, 5.5, 0.022], [0.12, 0.9, 1.35, 4, 0.018],
+];
+
+function streakGeometry(): THREE.BufferGeometry {
+  const pos: number[] = [], uv: number[] = [];
+  for (const [x, z, y, len, w] of STREAKS) {
+    pos.push(x - w, y, z, x + w, y, z, x, y, z + len);
+    uv.push(0, 0, 1, 0, 0.5, 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** 검기·빛의 물결: 먹선을 두른 초승달 칼날 하나와, 뒤로 뻗는 빛줄기. */
+export function makeSlash(c: FxColors): THREE.Group {
+  const mesh = (geo: THREE.BufferGeometry, order: number, body: string): THREE.Mesh => {
+    const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      uniforms: uniforms(c), side: THREE.DoubleSide, transparent: true, depthWrite: false,
+      vertexShader: /* glsl */ `${VERT_HEAD}
 void main() { vec3 q = position; ${VERT_TAIL}`,
-    fragmentShader: /* glsl */ `${FRAG_HEAD}
+      fragmentShader: /* glsl */ `${FRAG_HEAD}
 void main() {
-  float taper = sqrt(max(0.0, 1.0 - vUv.x * vUv.x));       // 양 끝으로 갈수록 가늘다
-  float v = vUv.y / max(taper, 0.02);
-  float brush = n3(vec3(vUv.x * 26.0, vUv.y * 2.0 - uTime * 7.0, 1.0)) * 0.65 + n3(vec3(vUv.x * 9.0, vUv.y * 1.2 - uTime * 4.0, 5.0)) * 0.45;
-  if (v > 0.3 + brush * 0.85) discard;
-  vec3 col; float a = 1.0;
-  if (v < 0.035) col = uInk;
-  else if (v < 0.2 + brush * 0.1) col = uHot;
-  else if (v < 0.36 + brush * 0.2) { col = uWarm; a = 0.95; }
-  else { col = uDeep; a = 0.8; }
-  gl_FragColor = vec4(col, a);
+  ${body}
   ${FRAG_TAIL}`,
-  });
-  const m = new THREE.Mesh(waveGeometry(height, depth), mat);
-  m.frustumCulled = false;
-  return m;
+    }));
+    m.frustumCulled = false;
+    m.renderOrder = order;
+    return m;
+  };
+  const group = new THREE.Group();
+  group.add(
+    mesh(streakGeometry(), 1, /* glsl */ `
+  gl_FragColor = vec4(mix(uWarm, uDeep, vUv.y), (1.0 - vUv.y) * (0.75 + 0.25 * sin(uTime * 40.0 + vP.x * 20.0)));`),
+    mesh(bladeGeometry(), 2, /* glsl */ `
+  float v = vUv.y, edge = abs(vUv.x);
+  // 붓으로 그은 듯 날을 따라 흐르는 색의 경계
+  float w = (n3(vec3(vUv.x * 5.0 - sign(vUv.x) * uTime * 5.0, v * 2.0, 1.0)) - 0.5) * 0.3;
+  vec3 col;
+  if (v < 0.11 || v > 0.94) col = uInk;
+  else if (v < 0.2) col = uDeep;
+  else if (v < 0.52 + w) col = uHot;
+  else if (v < 0.72 + w) col = uWarm;
+  else col = uDeep;
+  gl_FragColor = vec4(col, 1.0);`),
+  );
+  return group;
 }
 
 // ── 폭발 ──────────────────────────────────────────────────────────

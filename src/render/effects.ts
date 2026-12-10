@@ -15,7 +15,7 @@ import { Debris } from './debris';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
 import { BEAST_SECONDS, beastPhase } from '../beast-phase';
-import { MAKERS, UNION_SPIRAL_RADIUS, basic, beamRadius, setArrowWidth, setUnionArms, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, UNION_SPIRAL_RADIUS, basic, beamRadius, setArrowWidth, setUnionArms, setWaveScale, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import { fxTime, makeBlast, shapeTexture, type FxShape } from './toon-fx';
@@ -425,8 +425,7 @@ export class Effects {
         v.group.visible = true;
         v.lastD = p.d; v.lastX = p.x;
         this.visuals.set(p.id, v);
-        if (isWave(p.cls)) { const hw = this.waveHalfWidth(p.cls); v.group.scale.set(hw, 1, 1 + hw * 0.15).multiplyScalar(size); }
-        else v.group.scale.setScalar(size);
+        v.group.scale.setScalar(size);
         if (p.cls === 'archer') setArrowWidth(v, this.archerHalfWidth);
         if (p.union) {
           setUnionArms(v, p.union.members);
@@ -446,6 +445,7 @@ export class Effects {
       }
       // 멀리서 쫓는 동안 작은 기술(화살·불덩이)은 커 보이게
       if (p.cls === 'archer' || p.cls === 'mage') v.group.scale.setScalar(size * (showOnly ? 1 : viewScale(this.flightSpeed)));
+      if (isWave(p.cls)) setWaveScale(v, this.waveHalfWidth(p.cls), size, showOnly ? 1 : viewScale(this.flightSpeed));
       // 속도감: 빠르고 단계가 높을수록 길게 늘어나는 꼬리(검기는 몸이 넓어 이미 x로 커져 있다)
       const stretch = this.streakLength();
       // 검기는 넓은 몸 자체가 잔상을 끌고 가므로 꼬리를 달지 않는다(넓은 띠가 흰 판처럼 보인다)
@@ -471,7 +471,7 @@ export class Effects {
       const lr = LIGHT_RADIUS * size * lit.size;
       lm.scale.set(isWave(p.cls) ? lr + this.waveHalfWidth(p.cls) : lr, 1, lr);
       lm.rotation.y = -p.bearing;
-      (lm.material as THREE.MeshBasicMaterial).opacity = (p.cls === 'union' ? 0.2 : 0.55) * lit.strength;
+      (lm.material as THREE.MeshBasicMaterial).opacity = (p.cls === 'union' || isWave(p.cls) ? 0.2 : 0.55) * lit.strength;
       v.group.rotation.order = 'YXZ';
       v.group.rotation.x = Math.atan(p.slope);
       this.trail(v, p);
@@ -597,7 +597,7 @@ export class Effects {
 
   private animateVisual(v: ProjVisual, t: number): void {
     if (isWave(v.cls)) {
-      v.anim[0].scale.setScalar(0.82 + Math.sin(t * 30) * 0.04);
+      v.anim[0].rotation.z = -0.28 + Math.sin(t * 9) * 0.04;
     } else if (v.cls === 'archer') {
       v.anim[0].scale.setScalar(1.5 + Math.sin(t * 40) * 0.3);
       const beam = v.anim[1], pulse = 1 + Math.sin(t * 34) * 0.05;
