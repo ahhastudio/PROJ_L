@@ -24,7 +24,8 @@ import { loadProgress, resetProgress, saveProgress, type KV } from './save/save'
 import { UnionPick, canJoin, openBeasts, tickCooldowns } from './sim/unions';
 import { CompanionSim, companions } from './sim/companions';
 import { GAME_DATA } from './sim/data';
-import { launchSpeedCap } from './chase';
+import { IRIS_CLOSE, chaseView, endGlide, launchSpeedCap } from './chase';
+import { IrisLayer } from './ui/iris-layer';
 import { BeastFlight, beastCamera } from './beast-phase';
 import { corridorMonsters, normBearing, toWorld } from './sim/field';
 import { timeScale } from './sim/pacing';
@@ -36,7 +37,7 @@ import { RaidPlace } from './ui/raid-place';
 import { HordeView } from './render/horde-view';
 import { RunSim } from './sim/run';
 import { computeStats, unlockedClasses } from './sim/stats';
-import { CLASS_ORDER, type ClassId, type Launch, type PartyStats, type Progress, type Projectile, type SimEvent } from './sim/types';
+import { CLASS_ORDER, type ClassId, type Launch, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
 import { LaunchBeat, beatSeconds, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { CLASS_LABEL, Hud } from './ui/hud';
 import { CoinLayer } from './ui/coin-flow';
@@ -78,6 +79,7 @@ export interface DebugState {
   runs: number; gold: number; best: number; levels: Record<string, number>; unlocked: ClassId[]; main: ClassId;
   /** 날고 있는 동료 기술 수, 강조 중인 새 직업 */
   companionShots: number; resting: boolean; fresh: ClassId[];
+  linger: number | null;
   simTime: number | null; lead: number | null; kills: number | null; runGold: number | null;
   scale: number | null; finished: boolean | null;
   frames: number; steps: number; maxStepsInFrame: number; maxFrameDt: number;
@@ -129,6 +131,10 @@ interface RunState {
   realElapsed: number;
   /** 기술이 나간 뒤 흐른 시간(초) */
   flown: number;
+  /** 기술이 다하기 직전의 빠르기(m/s): 끝난 뒤에도 카메라 구도를 지킨다 */
+  speed: number;
+  /** 마지막에 끝난 기술(하늘로 사라졌으면 null) */
+  endCls: ShotClass | null;
   kills: number;
   gold: number;
   scale: number;
@@ -138,7 +144,6 @@ interface RunState {
   /** 맨 앞 기술의 높이(m) */
   leadH: number;
   /** 합동기 포즈 연출 남은 실제 초(0이면 끝)와 전체 길이 */
-  pose: number; poseLength: number;
   landmarks: string[];
 }
 
@@ -179,6 +184,7 @@ export class Game {
   private stepX = 0;
   private stepY = 0;
   private fxDt = 0;
+  private readonly iris: IrisLayer;
   /** 컷인·포즈·신수 연출 중 화면 어디든 눌렀다(터치는 판 중 발사 버튼이 없어 발사 입력이 생기지 않는다). Input과 따로 센다. */
   private cutTap = false;
   private readonly hud: Hud;
@@ -272,6 +278,7 @@ export class Game {
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
     this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree() });
     this.resultPanel = new ResultPanel(uiRoot);
+    this.iris = new IrisLayer(uiRoot);
     this.coins = new CoinLayer(uiRoot, this.hud.coin);
     this.raidPlace = new RaidPlace(uiRoot, b.spectacle.colors, 5);
     this.input = new Input({
@@ -320,7 +327,7 @@ export class Game {
     }
     const fu = this.freezeUnion;
     const ur = this.run;
-    if (fu && 'pose' in fu && ur?.sim.union && ur.pose > 0 && 1 - ur.pose / ur.poseLength >= fu.pose) {
+    if (fu && 'pose' in fu && ur?.sim.union && this.spectacle.cutIn.progress >= fu.pose) {
       this.freezeUnion = null;
       window.__shotFreeze = true;
     }
@@ -342,6 +349,7 @@ export class Game {
     const s = this.input.poll(dt);
     this.usingTouch = s.usingTouch;
     this.playTime += dt;
+    this.iris.update(dt);
     const mode = this.flow.mode;
     if (mode === 'tree') return;          // 트리가 열린 동안 게임은 멈춘다(집 정리 시간도)
     this.fxDt = dt;
@@ -465,15 +473,14 @@ export class Game {
     return true;
   }
 
-  /** 이번 발사의 합동기 참여자(합류한 동료가 없으면 빈 목록). 쓰면 주인공까지 참여자 모두의 쿨타임이 다시 돌고 저장한다. first: 처음 쓰는 합동기인가 */
-  private takeUnion(): { members: ClassId[]; first: boolean } {
+  /** 이번 발사의 합동기 참여자(합류한 동료가 없으면 빈 목록). 쓰면 주인공까지 참여자 모두의 쿨타임이 다시 돌고 저장한다. */
+  private takeUnion(): ClassId[] {
     const p = this.progress;
     const members = this.pick.take(p, this.stats, this.data);
-    if (members.length === 0) return { members, first: false };
-    const first = !p.unionSeen;
+    if (members.length === 0) return members;
     p.unionSeen = true;
     saveProgress(this.kv, p);
-    return { members, first };
+    return members;
   }
 
   /** 합동기 연기: 참여자마다 그 뒤(발사 방위 반대쪽)에서 직업 색 연기가 솟는다. */
@@ -578,28 +585,22 @@ export class Game {
     this.clearCompanionShots();
     const p = this.progress;
     this.stats = computeStats(p, this.data);
-    const u = this.takeUnion();
+    const members = this.takeUnion();
     const monsters = corridorMonsters(p.runs + 1, launch.ox, launch.oy, launch.bearing, this.data, p);
-    const sim = new RunSim(this.data, this.stats, monsters, launch, u.members);
+    const sim = new RunSim(this.data, this.stats, monsters, launch, members);
     const union = sim.union;
     this.view.setRun(monsters);
     this.applyShotWidths();
     this.stepper.reset();
     this.charge = this.zoom = 0;
     this.viewBearing = launch.bearing;
-    // 컷인이 있으면 끝날 때까지 차지 자세(와 기운)를 붙잡아 둔다. 그다음 공격 박자, 그다음 추적.
-    // 합동기는 컷인 대신 포즈 연출(처음 한 번은 길게): 그동안 sim은 멈추고 참여자들이 기운을 모은 채 색 연기가 솟는다.
-    const ub = this.data.balance.union;
-    const pose = union ? (u.first ? ub.poseSeconds : union.poseSeconds) : 0;
-    // 합동기도 발사 연출의 판 준비(멈춤 예산·화각 튐)는 하되, 컷인은 띄우지 않는다(차지 0으로 넘긴다)
-    const launched = this.spectacle.launch(union ? 0 : launch.chargeRatio);
-    const cut = !union && launched;
-    this.beat.start(beatSeconds(this.spectacle.tier, this.data.balance.spectacle), cut || union !== null);
-    this.party.setCharge(union ? 1 : cut ? launch.chargeRatio : 0, union?.members);
+    // 합동기는 참여자들의 얼굴 컷인부터(그동안 판은 멈춘다). 그다음 공격 박자, 그다음 추적.
+    if (union) this.party.assemble(union.members);
+    this.spectacle.launch(launch.chargeRatio, union?.members);
+    this.beat.start(beatSeconds(this.spectacle.tier, this.data.balance.spectacle), union !== null);
+    this.party.setCharge(union ? 1 : 0, union?.members);
     if (union) {
-      this.party.assemble(union.members);
-      this.unionSmoke(union.members, launch.bearing, 1);
-      this.hud.toast(`합동기! ${union.name}`, Math.max(1, pose));
+      this.hud.toast(`합동기! ${union.name}`, 1.2);
     }
     const open = union ? openBeasts(p, this.data) : [];
     this.effects.setBeasts(open);
@@ -608,21 +609,9 @@ export class Game {
     this.party.setPose(launch.ox, launch.oy, launch.bearing);
     this.input.setTouchButtons({ fire: false, tree: false });
     this.run = {
-      sim, launch, stats: this.stats, realElapsed: 0, flown: 0, kills: 0, gold: 0, scale: 1, linger: 0,
+      sim, launch, stats: this.stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
       leadWx: launch.ox, leadWy: launch.oy, leadH: this.data.balance.shot.launchHeight, landmarks: [],
-      pose, poseLength: pose,
     };
-    if (union) { this.unionCamera(this.run, 0); this.rig.snap(); }
-  }
-
-  /** 합동기 포즈 카메라: 파티 앞에서 마주 보며 조금씩 다가간다(k: 포즈 진행 0..1). */
-  private unionCamera(r: RunState, k: number): void {
-    const fx = Math.sin(r.launch.bearing), fy = Math.cos(r.launch.bearing);
-    const back = 9 - 2 * k;
-    // 화면 좌표: x = sim x, z = -sim y(초점 = 발사 지점)
-    this.poseEye.set(fx * back, 2.3, -fy * back);
-    this.poseLook.set(-fx * 1.2, 1.2, fy * 1.2);
-    this.rig.setStatic(this.poseEye, this.poseLook, r.launch.ox, r.launch.oy);
   }
 
   /** 신수 카메라: 기술과 함께 움직이며 앞에서 뒤로 돌아간다. */
@@ -632,10 +621,10 @@ export class Game {
     const w = toWorld(lead.d, lead.x, lead.ox, lead.oy, lead.bearing);
     r.leadWx = w.wx; r.leadWy = w.wy; r.leadH = h;
     const fx = Math.sin(lead.bearing), fy = Math.cos(lead.bearing);
-    const c = beastCamera(seconds, lead.union!.members.length);
+    const c = beastCamera(seconds, lead.union!.members.length), up = h - this.data.balance.shot.launchHeight;
     // 화면 좌표: x = sim x, z = -sim y. 오른쪽 = (fy, -fx)
-    this.poseEye.set(fx * c.ahead + fy * c.right, Math.max(0.8, h + c.up - 1), -(fy * c.ahead - fx * c.right));
-    this.poseLook.set(0, h + 0.2, 0);
+    this.poseEye.set(fx * c.ahead + fy * c.right, Math.max(2, c.up + up), -(fy * c.ahead - fx * c.right));
+    this.poseLook.set(fx * c.look, 1 + up, -fy * c.look);
     this.rig.setStatic(this.poseEye, this.poseLook, w.wx, w.wy);
     this.rig.snap();
   }
@@ -643,25 +632,10 @@ export class Game {
   private runFrame(s: InputState, dt: number): void {
     const r = this.run!;
     const sim = r.sim;
-    // 컷인·합동기 포즈 건너뛰기(발사 입력의 누르기만 읽는다: 입력 상태는 그대로)
+    // 컷인·신수 연출 건너뛰기(발사 입력의 누르기만 읽는다: 입력 상태는 그대로)
     const skip = s.firePressed || this.cutTap;
     if (skip) { this.spectacle.skip(); this.effects.skipBeasts(); }
     this.cutTap = false;
-    if (r.pose > 0) {
-      // 합동기 포즈: sim과 박자는 멈춰 있고 이펙트(연기)만 흐른다
-      r.pose = skip ? 0 : Math.max(0, r.pose - dt);
-      if (Math.random() < 0.5) this.unionSmoke(sim.union?.members ?? [], r.launch.bearing, 0.25);
-      if (r.pose > 0) {
-        this.unionCamera(r, 1 - r.pose / Math.max(1e-6, r.poseLength));
-        this.beat.update(dt, true);
-        this.spectacle.idle(dt);
-        return;
-      }
-      // 포즈가 끝났다: 마주 보던 구도에서 마당 숄더뷰로 끊어 넘긴다(섞으면 카메라가 파티를 가로질러 돈다)
-      this.party.setCharge(0);
-      this.rig.setYard(r.launch.ox, r.launch.oy, r.launch.bearing, 0, this.pitch);
-      this.rig.snap();
-    }
     const wasCut = this.spectacle.cutting;
     // 컷인 동안 0, 큰 처치 멈춤 동안 느리게: sim 고정 단계와 이펙트가 이 시간으로 간다(실제 시간 기록은 그대로)
     const fx = this.spectacle.runDt(dt);
@@ -693,6 +667,7 @@ export class Game {
       for (const e of sim.step(step)) this.onSimEvent(r, e);
     }
     const speed = r.stats.flightSpeed * r.scale;
+    if (!sim.finished) r.speed = speed;
     this.effects.setFlightSpeed(speed);
     this.effects.sync(sim.projectiles);
     // 컷인(시간이 멈춘 사이)과 공격 박자 동안 카메라는 확대를 풀며 마당 숄더뷰로 파티를 붙잡고,
@@ -706,6 +681,10 @@ export class Game {
     this.spectacle.run(dt, speed, !sim.finished, this.effects.chainLevel);
     if (sim.finished) {
       r.linger += dt;
+      if (r.linger >= LINGER_SECONDS - IRIS_CLOSE && !this.endsStory(r)) {
+        const c = this.onScreen(r.leadWx, r.leadWy, r.leadH);
+        this.iris.close(c.x, c.y);
+      }
       if (r.linger >= LINGER_SECONDS) this.endRun();
     }
   }
@@ -719,6 +698,15 @@ export class Game {
     }
     this.view.onEvent(e);
     this.effects.onEvent(e, r.sim.projectiles);
+    if (e.type === 'projEnd') {
+      const p = r.sim.projectiles.find((x) => x.id === e.projId);
+      if (p && !r.sim.projectiles.some((x) => x.alive)) {
+        // 마지막 기술이 끝난 바로 그 자리를 본다
+        this.leadTo(r, p, e.d, e.x);
+        r.endCls = e.reason === 'sky' ? null : p.cls;
+      }
+    }
+    if (e.type === 'finished' && r.endCls) this.effects.finale(r.leadWx, r.leadWy, r.leadH, r.endCls, chaseView(r.speed).back / 13);
     if (e.type !== 'kill') return;
     r.kills++;
     r.gold += e.gold;
@@ -743,12 +731,8 @@ export class Game {
   private earn(gold: number, wx: number, wy: number, h: number, count = 1): void {
     if (!(gold > 0)) return;
     this.progress.gold += gold;
-    const at = this.stage.origin.position;
-    const v = this.coinAt.set(wx + at.x, at.y + h, -wy + at.z).applyMatrix4(this.stage.camera.matrixWorldInverse);
-    const w = this.uiRoot.clientWidth, t = this.uiRoot.clientHeight;
-    if (v.z > -0.1) { this.coins.drop(gold, w / 2, t * 0.8, count); return; }      // 카메라 뒤
-    v.applyMatrix4(this.stage.camera.projectionMatrix);
-    this.coins.drop(gold, (v.x * 0.5 + 0.5) * w, (0.5 - v.y * 0.5) * t, count);
+    const c = this.onScreen(wx, wy, h);
+    this.coins.drop(gold, c.x, c.y, count);
   }
 
   private earnAt(gold: number, monsterId: number): void {
@@ -765,12 +749,31 @@ export class Game {
     for (const p of r.sim.projectiles) if (p.alive && (!lead || p.d > lead.d)) lead = p;
     if (lead) {
       const d = Math.min(lead.d, r.sim.leadDistance());
-      const w = toWorld(d, lead.x, r.launch.ox, r.launch.oy, r.launch.bearing);
-      r.leadWx = w.wx;
-      r.leadWy = w.wy;
-      r.leadH = projectileHeight(lead, d);
+      this.leadTo(r, lead, d, lead.x);
     }
-    this.rig.follow(r.leadWx, r.leadWy, r.launch.bearing, dt, r.leadH, r.sim.finished ? 0 : r.stats.flightSpeed * r.scale);
+    const b = r.launch.bearing, g = r.sim.finished ? endGlide(chaseView(r.speed).back, r.linger) : 0;
+    this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b, dt, r.leadH, r.speed);
+  }
+
+  private leadTo(r: RunState, p: Projectile, d: number, x: number): void {
+    const w = toWorld(d, x, r.launch.ox, r.launch.oy, r.launch.bearing);
+    r.leadWx = w.wx;
+    r.leadWy = w.wy;
+    r.leadH = projectileHeight(p, d);
+  }
+
+  /** 이 판이 이야기의 끝(엔딩)으로 이어지는가. */
+  private endsStory(r: RunState): boolean {
+    return endingDue(r.sim.result().demonLordKilled, this.progress.demonLordDefeated);
+  }
+
+  /** 세계 자리의 화면 자리(px). 카메라 뒤면 화면 아래쪽 가운데. */
+  private onScreen(wx: number, wy: number, h: number): { x: number; y: number } {
+    const at = this.stage.origin.position, w = this.uiRoot.clientWidth, t = this.uiRoot.clientHeight;
+    const v = this.coinAt.set(wx + at.x, at.y + h, -wy + at.z).applyMatrix4(this.stage.camera.matrixWorldInverse);
+    if (v.z > -0.1) return { x: w / 2, y: t * 0.8 };
+    v.applyMatrix4(this.stage.camera.projectionMatrix);
+    return { x: (v.x * 0.5 + 0.5) * w, y: (0.5 - v.y * 0.5) * t };
   }
 
   private endRun(): void {
@@ -802,6 +805,9 @@ export class Game {
     this.input.setFreeCursor(false);
     this.beat.cancel();
     this.enterYardField();
+    const f = this.rig.frameResult, w = this.uiRoot.clientWidth, h = this.uiRoot.clientHeight;
+    if (next === 'raid') this.iris.reopen(w / 2, h / 2);
+    else this.iris.reopen((f.anchorX * 0.5 + 0.5) * w, (0.5 - f.anchorY * 0.5) * h);
     if (next === 'raid') {
       this.input.suspend();
       this.startRaid();     // 입력은 배치가 끝나면(없으면 바로) 되살린다
@@ -924,8 +930,8 @@ export class Game {
       if (!this.debugNoAutoFire && this.raidAttack.update(dt, this.stats.chargeTime, s.slots.length > 0)) {
         // 습격 중 합동기는 포즈 없이 바로 나간다(몬스터는 멈추지 않는다): 색 연기만 한 번
         const u = this.takeUnion();
-        if (u.members.length > 0) this.unionSmoke(u.members, this.aim, 1);
-        sim.fire(this.stats, { ox: this.x, oy: this.y, bearing: this.aim, chargeRatio: 1, pitch: 0 }, u.members);
+        if (u.length > 0) this.unionSmoke(u, this.aim, 1);
+        sim.fire(this.stats, { ox: this.x, oy: this.y, bearing: this.aim, chargeRatio: 1, pitch: 0 }, u);
       }
       this.charge = this.raidAttack.ratio;
     }
@@ -1093,7 +1099,7 @@ export class Game {
 
   /** 컷인·합동기 포즈·신수 연출 중의 누르기(마우스·터치·펜 무엇이든)를 건너뛰기로 기억한다. 이벤트를 막지 않으므로 Input은 그대로 받는다. */
   private readonly onCutTap = (): void => {
-    if (this.flow.mode === 'run' && (this.spectacle.cutting || this.beastFlight.skippable || (this.run?.pose ?? 0) > 0)) this.cutTap = true;
+    if (this.flow.mode === 'run' && (this.spectacle.cutting || this.beastFlight.skippable)) this.cutTap = true;
   };
 
   /** 트리가 열린 동안 Tab으로도 닫는다(입력 재개는 다음 프레임). */
@@ -1117,6 +1123,7 @@ export class Game {
       runs: this.progress.runs, gold: this.progress.gold, best: this.progress.bestDistance,
       levels: { ...this.progress.levels }, unlocked: [...this.unlocked], main: this.party.main,
       companionShots: this.companionShots.length, resting: this.companionSim.resting, fresh: [...this.fresh],
+      linger: r ? r.linger : null,
       simTime: r ? r.sim.time : null, lead: r ? r.sim.leadDistance() : null, kills: r ? r.kills : null,
       runGold: r ? r.gold : null, scale: r ? r.scale : null, finished: r ? r.sim.finished : null,
       frames: this.frames, steps: this.stepsTotal, maxStepsInFrame: this.maxStepsInFrame, maxFrameDt: this.maxFrameDt, maxRunScale: this.maxRunScale,
@@ -1141,7 +1148,7 @@ export class Game {
       guide: this.guide.shown,
       union: {
         joined: [...this.pick.joined], ready: CLASS_ORDER.filter((c) => canJoin(this.progress, this.stats, c)),
-        cooldowns: { ...this.progress.cooldowns }, run: r?.sim.union?.id ?? null, pose: r ? r.pose : null,
+        cooldowns: { ...this.progress.cooldowns }, run: r?.sim.union?.id ?? null, pose: r?.sim.union && this.spectacle.cutting ? this.spectacle.cutIn.total : null,
       },
     };
   }
@@ -1225,7 +1232,7 @@ export class Game {
     saveProgress(this.kv, p);
   }
 
-  /** 스크린샷: 합동기 포즈가 pose(0..1)만큼 흐르면, 또는 합동기가 터지고 blast 프레임 뒤, 신수가 튀어나온 지 beast초에 window.__shotFreeze를 켠다. */
+  /** 스크린샷: 합동기 컷인이 pose(0..1)만큼 흐르면, 또는 합동기가 터지고 blast 프레임 뒤, 신수가 튀어나온 지 beast초에 window.__shotFreeze를 켠다. */
   debugFreezeUnion(at: { pose: number } | { blast: number } | { beast: number } | null): void {
     this.freezeUnion = at;
   }

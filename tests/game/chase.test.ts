@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chaseView, debrisCarry, launchSpeedCap } from '../../src/chase';
+import { Iris, chaseView, endGlide, launchSpeedCap, viewScale } from '../../src/chase';
 
 describe('chaseView: 빠를수록 물러나 위에서 내려다본다', () => {
   it('느리면 가까이, 빠르면 멀리, 한계가 있다', () => {
@@ -35,13 +35,37 @@ describe('launchSpeedCap: 카메라가 따라붙을 때까지 기술이 먼저 �
   });
 });
 
-describe('debrisCarry: 아주 빠르면 파편도 카메라와 함께 날린다', () => {
-  it('빨라도 카메라보다는 느리고, 화면에 0.3초 넘게 남는다', () => {
-    for (const v of [300, 600, 900, 1800]) {
-      const rel = v - debrisCarry(v, 0.49);
-      expect(rel).toBeGreaterThan(0);
-      expect(chaseView(v).back / rel).toBeGreaterThan(0.3);
-    }
-    expect(debrisCarry(20, 0)).toBe(0);
+describe('판의 끝: 미끄러지며 멈추고, 동그라미가 닫혔다 열린다', () => {
+  it('endGlide: 앞으로 나아가다 멈추고 부서진 자리를 지나치지 않는다', () => {
+    expect(endGlide(50, 0)).toBe(0);
+    expect(endGlide(50, 0.2)).toBeGreaterThan(5);
+    expect(endGlide(50, 2) - endGlide(50, 1)).toBeLessThan(0.5);
+    expect(endGlide(50, 9)).toBeLessThan(25);
+  });
+
+  it('viewScale: 카메라가 멀어지면 기술도 커 보이게, 한계까지', () => {
+    expect(viewScale(60)).toBe(1);
+    expect(viewScale(400)).toBeGreaterThan(1.5);
+    expect(viewScale(9000)).toBeLessThanOrEqual(2.4);
+  });
+
+  it('Iris: 닫히기 시작하면 끝까지 닫혀 기다리고, 열라 하면 열린다', () => {
+    const i = new Iris();
+    expect(i.open).toBe(1);
+    i.close();
+    i.update(0.1);
+    expect(i.open).toBeGreaterThan(0);
+    expect(i.open).toBeLessThan(1);
+    i.update(5);
+    expect(i.open).toBe(0);
+    i.reopen();
+    i.update(5);
+    expect(i.open).toBe(1);
+  });
+
+  it('Iris: 닫힌 적 없으면 reopen은 아무것도 가리지 않는다', () => {
+    const i = new Iris();
+    i.reopen();
+    expect(i.open).toBe(1);
   });
 });

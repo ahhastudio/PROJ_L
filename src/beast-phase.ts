@@ -1,12 +1,14 @@
+import { chaseView } from './chase';
+
 // 합동기 신수 연출의 박자: 신수가 튀어나와 달린다 → 빛으로 풀린다 → 나선으로 꼬인다. 실제 시간(초)만으로 정해진다.
 
 /** 신수로 달리기 / 빛으로 변하기 / 나선으로 꼬이기가 끝나는 때(초). */
-const RUN_END = 1.05;
-const LIGHT_END = 1.55;
-export const BEAST_SECONDS = 1.9;
-const TWIST_FROM = 1.25;
+const RUN_END = 1.1;
+const LIGHT_END = 1.4;
+export const BEAST_SECONDS = 1.6;
+const TWIST_FROM = 1.2;
 /** 카메라가 뒤로 다 돌아간 때(초). */
-const CAMERA_BEHIND = 1.75;
+const CAMERA_BEHIND = 1.45;
 
 const ramp = (a: number, b: number, s: number): number => {
   const k = Math.min(1, Math.max(0, (s - a) / (b - a)));
@@ -21,13 +23,16 @@ export function beastPhase(seconds: number): BeastPhase {
   return { grow: ramp(-0.12, 0.3, s), light: ramp(RUN_END, LIGHT_END, s), twist: ramp(TWIST_FROM, BEAST_SECONDS, s) };
 }
 
-/** 신수를 따라가는 카메라의 자리(기술 기준 앞 ahead, 오른쪽 right, 위 up m): 비스듬한 앞에서 얼굴을 보다가 옆을 돌아 뒤로. */
-export function beastCamera(seconds: number, beasts: number): { ahead: number; right: number; up: number } {
-  const s = Math.min(BEAST_SECONDS, Math.max(0, seconds));
-  const turn = ramp(0.75, CAMERA_BEHIND, s);
-  const angle = (0.5 + 0.12 * Math.min(1, s / 0.8)) * (1 - turn) + Math.PI * turn;
-  const dist = (8 + beasts * 1.4) * (1 - turn) + 11 * turn;
-  return { ahead: Math.cos(angle) * dist, right: Math.sin(angle) * dist, up: 2.0 + 2.0 * turn };
+/**
+ * 신수를 따라가는 카메라의 자리(기술 기준 앞 ahead, 오른쪽 right, 위 up m)와 바라보는 앞쪽 거리 look.
+ * 가는 쪽이 늘 화면 앞이게 옆 뒤에서 시작해 추적 구도로 끝난다.
+ */
+export function beastCamera(seconds: number, beasts: number): { ahead: number; right: number; up: number; look: number } {
+  const chase = chaseView(0);
+  const turn = ramp(0.5, CAMERA_BEHIND, Math.min(BEAST_SECONDS, Math.max(0, seconds)));
+  const mix = (a: number, b: number): number => a + (b - a) * turn;
+  const angle = mix(0.7, 1) * Math.PI, dist = mix(11 + beasts * 1.5, chase.back);
+  return { ahead: Math.cos(angle) * dist, right: Math.sin(angle) * dist, up: mix(4.5, chase.up), look: mix(5, chase.ahead) };
 }
 
 /** 한 판에서 신수가 나는 구간. 기술이 생기기 전(waiting)부터 잡아 두어야 첫 프레임에 배속으로 앞질러 가지 않는다. */

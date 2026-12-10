@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { ClassId, SpectacleTuning } from '../sim/types';
 import { CLASS_ORDER } from '../sim/types';
 import {
-  CutIn, HitStop, MAX_TIER, chargeLayers, cutInSeconds, flightFx, newChargeLayers, newFlightFx, perTier, shouldCutIn,
+  CutIn, HitStop, MAX_TIER, chargeLayers, cutInSeconds, flightFx, newChargeLayers, newFlightFx, perTier,
 } from '../spectacle';
 import type { Party } from './actors';
 import type { CameraRig } from './camera';
@@ -126,23 +126,24 @@ export class SpectacleView implements ImpactSink {
   }
 
   /**
-   * 발사(판 시작). 컷인 조건이면 컷인을 시작하고 true(차지 자세와 연출은 컷인이 끝날 때까지 붙잡아 둔다).
-   * 아니면 곧바로 화각 차기.
+   * 발사(판 시작). 합동기(union: 참여자)면 그들의 얼굴 컷인을 시작하고 true(차지 자세와 연출은 컷인이 끝날 때까지 붙잡아 둔다).
+   * 혼자 쏘면 곧바로 화각 차기.
    */
-  launch(ratio: number): boolean {
+  launch(ratio: number, union: readonly ClassId[] = []): boolean {
     this.wasFull = false;
     this.heldRatio = ratio;
     this.held = 1;
     this.rig.fovScale = 1;
     this.hitStopper.resetRun();
     this.cutObjects.length = 0;
-    // 컷인은 쏘는 사람(주인공) 한 명
-    for (const m of this.party.members) if (m.cls === this.party.main && m.visible && !m.cleaning) this.cutObjects.push(m.actor.object);
+    for (const m of this.party.members) {
+      if (!union.includes(m.cls) || !m.visible || m.cleaning) continue;
+      this.screen.state.cutColors[this.cutObjects.length].set(this.t.colors[m.cls]);
+      this.cutObjects.push(m.actor.object);
+    }
     const n = this.cutObjects.length;
-    const s = this.screen.state;
-    s.cutColors[0].copy(this.leaderColor());
-    if (n > 0 && shouldCutIn(this.tierValue, ratio, this.t)) {
-      this.cutIn.start(cutInSeconds(this.tierValue, ratio, n, this.t), n);
+    if (n > 0) {
+      this.cutIn.start(cutInSeconds(n, this.t), n);
       this.flash(0.55);
       this.pendingKick = true;
       return true;
@@ -177,7 +178,7 @@ export class SpectacleView implements ImpactSink {
     const f = flightFx(this.tierValue, speed, this.t, this.flight);
     const target = flying && !this.cutIn.active ? f.lines : 0;
     this.speed += (target - this.speed) * (1 - Math.exp(-SPEED_RATE * dt));
-    this.rig.followFovAdd = f.fovWide * (flying ? 1 : 0.5);
+    this.rig.followFovAdd += (f.fovWide * (flying ? 1 : 0.5) - this.rig.followFovAdd) * (1 - Math.exp(-5 * dt));
     this.rig.rumble = flying && !this.cutIn.active ? f.shake * this.speed : 0;
     this.rig.fovScale = 1;
     // 컷인 동안 차지 연출을 붙잡아 두고, 끝나면 빠르게 사라지게

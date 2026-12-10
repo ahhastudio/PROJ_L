@@ -15,7 +15,6 @@ export function findUnion(members: readonly ClassId[], data: GameData): UnionSpe
     powerMult: def.powerMult ?? u.powerMult[i],
     halfWidth: def.halfWidth ?? u.halfWidth[i],
     blastRadius: def.blastRadius ?? u.blastRadius[i],
-    poseSeconds: def.poseSeconds ?? u.poseShortSeconds,
   };
 }
 

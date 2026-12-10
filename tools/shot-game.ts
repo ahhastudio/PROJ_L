@@ -570,6 +570,7 @@ const gameFxTop: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
   await page.evaluate(() => { window.__game!.debugGold(1e12); window.__game!.debugBuyAll(); });
+  for (const k of ['Digit2', 'Digit3', 'Digit4']) await page.keyboard.press(k);
   const s0 = await frames(ctx, 2);
   check(ctx, s0.tier === 4 && s0.unlocked.length === 4, `노드를 다 사면 연출 단계 4, 파티 4명 (${s0.tier}, ${s0.unlocked.join(',')})`);
   await chargeFull(ctx);
@@ -613,10 +614,14 @@ const gameFxTouch: Scenario = async (ctx) => {
   const cdp = await page.context().newCDPSession(page);
   const vp = page.viewportSize()!;
   await frames(ctx, 2);
+  await page.evaluate(() => { window.__game!.debugGold(1e12); window.__game!.debugBuyAll(); window.__game!.debugAutoFire(false); });
+  await frames(ctx, 2);
+  await page.keyboard.press('Digit3');
+  await frames(ctx, 2);
   await page.evaluate(() => { window.__game!.debugSpectacleTier(2); window.__game!.debugHoldCutIn(0.5); });
   await page.evaluate((b) => window.__game!.debugFire(b, 1), PACK_BEARING);
   const c = await waitState(ctx, '컷인', (x) => x.cutIn && x.cutProgress >= 0.45);
-  check(ctx, c.cutIn, '단계 2 만충 발사에 컷인');
+  check(ctx, c.cutIn, '합동기에 컷인');
   await frames(ctx, 2);
   await snap(ctx, 'game-fx-touch-cutin');
   const pt = [{ x: vp.width * 0.7, y: vp.height * 0.4, id: 9, radiusX: 4, radiusY: 4, force: 1 }];
@@ -626,9 +631,13 @@ const gameFxTouch: Scenario = async (ctx) => {
   check(ctx, !sk.cutIn && sk.mode === 'run', '화면을 누르자 컷인이 끝나고 판이 이어진다');
 };
 
-// 단계 2, 혼자: 컷인 한 칸
+// 합동기 둘: 컷인 두 칸
 const gameFxCutin1: Scenario = async (ctx) => {
   const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => { window.__game!.debugGold(1e12); window.__game!.debugBuyAll(); window.__game!.debugAutoFire(false); });
+  await frames(ctx, 2);
+  await page.keyboard.press('Digit3');
   await frames(ctx, 2);
   await page.evaluate(() => { window.__game!.debugSpectacleTier(2); window.__game!.debugHoldCutIn(0.6); });
   await page.evaluate((b) => window.__game!.debugFire(b, 1), PACK_BEARING);
@@ -655,6 +664,33 @@ const gameChase: Scenario = async (ctx) => {
     const s = await state(page);
     console.log(`lead ${s.lead?.toFixed(0)}m, kills ${s.kills}`);
   }
+};
+/** 눈밭에서 궁수의 화살과, 기술이 다한 자리·닫히고 열리는 화면. */
+const gameSnow: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => { const g = window.__game!; g.debugAutoFire(false); g.debugGold(1e12); g.debugBuyAll(); g.debugSpectacleTier(2); g.debugFrameDt(1 / 60); g.debugMain('archer'); });
+  await frames(ctx, 2);
+  await page.evaluate((b) => { window.__game!.debugFreezeOnKill(0, 1, 6); window.__game!.debugFire(b, 0); }, 270 * DEG);
+  await snapWhenFrozen(ctx, 'game-snow-arrow');
+  await page.evaluate(() => window.__game!.debugFreezeOnKill(0, 1, 60));
+  await snapWhenFrozen(ctx, 'game-snow-fast');
+  for (const [at, name] of [[0.15, 'hit'], [0.45, 'glide'], [0.85, 'iris']] as const) {
+    await page.waitForFunction((t) => { const l = window.__game!.debugState().linger ?? -1; if (l >= t) window.__shotFreeze = true; return l >= t; }, at, { timeout: WAIT_MS, polling: 'raf' });
+    await snapWhenFrozen(ctx, `game-snow-end-${name}`);
+  }
+  await waitState(ctx, '마당', (s) => s.mode === 'yard');
+  await snap(ctx, 'game-snow-yard');
+};
+/** 눈밭에서 갓 고용한 궁수의 가는 화살. */
+const gameSnowArrow: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ version: 1, raidsCleared: 4, main: 'archer', levels: { archer_unlock: 1 } })), SAVE_KEY);
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  await page.evaluate((b) => { const g = window.__game!; g.debugFrameDt(1 / 60); g.debugFreezeOnKill(0, 1, 1); g.debugFire(b, 1); }, 270 * DEG);
+  await snapWhenFrozen(ctx, 'game-snow-thin');
 };
 const gameFxDestroy: Scenario = async (ctx) => {
   const { page } = ctx;
@@ -759,7 +795,7 @@ const gameFrameParty: Scenario = async (ctx) => {
   check(ctx, s0.tier === 4 && s0.unlocked.length === 4, `연출 단계 4, 파티 4명 (${s0.tier}, ${s0.unlocked.join(',')})`);
   await ctx.page.evaluate(() => window.__game!.debugBearing(0));
   await chargeStills(ctx, 'game-frame-party');
-  await launchBeat(ctx, 'game-beat-party', 'game-follow-party', 0.16, true);
+  await launchBeat(ctx, 'game-beat-party', 'game-follow-party', 0.16, false);
 };
 
 // 울타리 곁(방위 50°, r 13)에서 바깥을 겨눈 만충: 뒤의 둥근 나무가 흐려지고 카메라는 마당 안. 이어서 안쪽을 겨눈 만충(카메라는 울타리 밖, 울타리 칸이 흐려진다).
@@ -1134,7 +1170,7 @@ const gameUnion: Scenario = async (ctx) => {
     await closeResultToYard(ctx, 'Enter');
     await page.evaluate(() => window.__game!.debugFrameDt(null));
   };
-  await shoot(['Digit3'], ['mage'], 'sword_mage', '2', (p) => p > 2);
+  await shoot(['Digit3'], ['mage'], 'sword_mage', '2', (p) => p > 0.5);
   const c = await frames(ctx, 2);
   check(ctx, c.union.cooldowns.mage > 0 && c.union.cooldowns.mage < 60, `쿨타임이 흐른다 (${c.union.cooldowns.mage.toFixed(1)})`);
   await page.keyboard.press('Digit3');
@@ -1333,6 +1369,8 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-result': guard(gameResult),
   'game-gait': guard(gameGait),
   'game-chase': guard(gameChase),
+  'game-snow': guard(gameSnow),
+  'game-snow-arrow': guard(gameSnowArrow),
   'game-coins': guard(gameCoins),
   'game-tree': guard(gameTree),
   'game-touch': guard(gameTouch),

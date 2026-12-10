@@ -88,8 +88,11 @@ export class CutInRenderer {
       this.target.scissor.set(0, i * TILE_H, W, TILE_H);
       this.target.scissorTest = true;
       r.setRenderTarget(this.target);
+      // 칸마다 한 명: 곁에 선 동료가 끼어들지 않게
+      objects.forEach((o, j) => { o.visible = j === i; });
       r.render(scene, this.cam);
     }
+    for (const o of objects) o.visible = true;
     this.target.scissorTest = false;
     if (this.sun) this.sun.position.copy(this.savedSun);
     scene.background = bg;

@@ -57,11 +57,9 @@ export interface Balance {
    * 합동기: 함께 쏜 동료의 쿨타임 cooldown(초, × union.cooldownMult). powerMult·halfWidth(m)·blastRadius(m)는 [2인, 3인, 4인] 기본값
    * (조합별 칸 unions.json이 덮어쓸 수 있다). 힘 = 참여자 힘의 합 × powerMult × union.power × 차지 배율, 힘 소모 계수 cost(1 미만),
    * 끝난 자리에서 반경 blastRadius·피해 = 처음 힘 × blastPower의 폭발.
-   * 화면만: poseSeconds 첫 사용 때의 포즈 연출 길이, poseShortSeconds 그 뒤의 짧은 연출(실제 초)
    */
   /** beasts: 최대까지 올리면 그 영웅의 신수가 열리는 노드 */
-  union: { beasts: Record<ClassId, string>; cooldown: number; powerMult: number[]; halfWidth: number[]; cost: number; blastRadius: number[]; blastPower: number;
-           poseSeconds: number; poseShortSeconds: number };
+  union: { beasts: Record<ClassId, string>; cooldown: number; powerMult: number[]; halfWidth: number[]; cost: number; blastRadius: number[]; blastPower: number };
   ending: { collapseSeconds: number; panelDelay: number; shake: number; focusBack: number; eye: number[]; lookHeight: number };
   /** 화면 연출만(규칙과 무관): 진행 단계 문턱, 흔들림·번쩍임 배율, 층별 해금 단계와 세기. src/spectacle.ts가 읽는다. */
   spectacle: SpectacleTuning;
@@ -80,7 +78,7 @@ export interface SpectacleTuning {
   unlocks: { edge: number; aura: number; dust: number; cracks: number; shake: number; focus: number; sky: number; lightning: number };
   charge: { glow: number[]; readySeconds: number; shakeMax: number; pushIn: number; lightningFrom: number };
   cutIn: {
-    minTier: number; minCharge: number; baseSeconds: number; maxSeconds: number; sliverSeconds: number;
+    baseSeconds: number; maxSeconds: number; sliverSeconds: number;
     slideSeconds: number; snapSeconds: number; skipAfter: number; stagger: number;
   };
   /** seconds·bossSeconds는 단계별. runBudget: 한 판에서 멈춤으로 쓰는 실제 시간의 상한(초) */
@@ -97,7 +95,7 @@ export interface SpectacleTuning {
   /** 모두 단계별(단계 0은 기본 파편·숫자만: scale 1, 나머지 0. groundShake는 원래 있던 땅 박힘 흔들림) */
   destruction: {
     scale: number[]; ring: number[]; blob: number[]; dust: number[]; flash: number[]; shake: number[];
-    groundShake: number[]; carry: number[]; chain: number[]; flashSeconds: number;
+    groundShake: number[]; chain: number[]; flashSeconds: number;
   };
 }
 export interface ZoneDef { id: string; name: string; from: number; to: number; density: number; types: string[]; }
@@ -138,15 +136,15 @@ export interface GameData {
   balance: Balance; zones: ZonesData; monsters: Record<string, MonsterDef>; classes: ClassesData; nodes: NodeDef[];
   sectors: SectorDef[]; landmarks: LandmarkDef[]; unions: UnionDef[];
 }
-/** 조합별 합동기 칸. 값이 없으면 인원수 기본값(balance.union)을 쓴다. poseSeconds: 두 번째부터의 포즈 길이(화면만) */
+/** 조합별 합동기 칸. 값이 없으면 인원수 기본값(balance.union)을 쓴다. */
 export interface UnionDef {
   id: string; members: ClassId[]; name: string;
-  powerMult?: number; halfWidth?: number; blastRadius?: number; poseSeconds?: number;
+  powerMult?: number; halfWidth?: number; blastRadius?: number;
 }
 /** 기본값까지 채운 합동기 하나. members는 CLASS_ORDER 순서. */
 export interface UnionSpec {
   id: string; name: string; members: ClassId[];
-  powerMult: number; halfWidth: number; blastRadius: number; poseSeconds: number;
+  powerMult: number; halfWidth: number; blastRadius: number;
 }
 
 export interface PartyStats {

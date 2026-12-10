@@ -39,7 +39,7 @@ export interface FxColors { hot: number; warm: number; deep: number; ink: number
 export const FIRE: FxColors = { hot: 0xfff3a0, warm: 0xff9a1f, deep: 0xe8391a, ink: 0x4a1018 };
 export const ICE_BLADE: FxColors = { hot: 0xffffff, warm: 0x8fe6ff, deep: 0x2f8dff, ink: 0x143a7a };
 export const HOLY: FxColors = { hot: 0xfffde8, warm: 0xffdf6a, deep: 0xffa928, ink: 0x8a4a10 };
-export const ARROW: FxColors = { hot: 0xffffff, warm: 0xdcff5a, deep: 0x5fd02a, ink: 0x1f4d18 };
+export const ARROW: FxColors = { hot: 0xfff36a, warm: 0xc2f02e, deep: 0x5fd02a, ink: 0x1f4d18 };
 
 function uniforms(c: FxColors, more: Record<string, THREE.IUniform> = {}): Record<string, THREE.IUniform> {
   return {

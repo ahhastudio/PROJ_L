@@ -36,7 +36,7 @@
     "colors": { "sword": "#ff3a2e", "archer": "#36d84a", "mage": "#a447ff", "priest": "#ffc531" },
     "unlocks": { "edge": 1, "aura": 1, "dust": 2, "cracks": 2, "shake": 3, "focus": 3, "sky": 4, "lightning": 4 },
     "charge": { "glow": [0.55, 0.75, 0.9, 1, 1], "readySeconds": 0.45, "shakeMax": 0.12, "pushIn": 0.06, "lightningFrom": 0.95 },
-    "cutIn": { "minTier": 1, "minCharge": 0.7, "baseSeconds": 0.45, "maxSeconds": 0.8, "sliverSeconds": 0.08, "slideSeconds": 0.09, "snapSeconds": 0.08, "skipAfter": 0.1, "stagger": 0.06 },
+    "cutIn": { "baseSeconds": 0.65, "maxSeconds": 0.9, "sliverSeconds": 0.08, "slideSeconds": 0.09, "snapSeconds": 0.08, "skipAfter": 0.1, "stagger": 0.06 },
     "hitStop": { "bigRadius": 0.95, "seconds": [0, 0.02, 0.03, 0.04, 0.05], "bossSeconds": [0, 0.04, 0.06, 0.08, 0.09], "maxSingle": 0.1, "budget": 0.15, "refillPerSecond": 0.08, "runBudget": 0.4, "slow": 0.05 },
     "chain": { "windowSeconds": 0.4, "full": 12 },
     "beat": { "seconds": [0.18, 0.28, 0.3, 0.32, 0.32], "stagger": 0.06 },
@@ -44,7 +44,7 @@
     "destruction": {
       "scale": [1, 1.35, 1.7, 2.0, 2.3], "ring": [0, 0.8, 1, 1.25, 1.5], "blob": [0, 0.7, 0.85, 1, 1], "dust": [0, 2, 3, 4, 5],
       "flash": [0, 0.12, 0.2, 0.28, 0.35], "shake": [0, 0.2, 0.3, 0.4, 0.45], "groundShake": [0, 0.25, 0.3, 0.3, 0.35],
-      "carry": [0, 0.37, 0.49, 0.61, 0.73], "chain": [0, 0.4, 0.6, 0.8, 1], "flashSeconds": 0.12
+      "chain": [0, 0.4, 0.6, 0.8, 1], "flashSeconds": 0.12
     }
   },
   "raid": {
@@ -59,6 +59,6 @@
     "warnSeconds": 2, "lingerSeconds": 1.2,
     "camera": { "eye": 18, "up": 105, "look": 32 }, "breachFlash": 0.6, "breachShake": 0.5
   },
-  "union": { "beasts": { "sword": "sword_final", "archer": "archer_final", "mage": "mage_final", "priest": "priest_noon" }, "cooldown": 60, "powerMult": [1.3, 1.6, 2], "halfWidth": [3, 3.5, 4], "cost": 0.5, "blastRadius": [15, 20, 25], "blastPower": 0.5, "poseSeconds": 2.5, "poseShortSeconds": 0.9 },
+  "union": { "beasts": { "sword": "sword_final", "archer": "archer_final", "mage": "mage_final", "priest": "priest_noon" }, "cooldown": 60, "powerMult": [1.3, 1.6, 2], "halfWidth": [3, 3.5, 4], "cost": 0.5, "blastRadius": [15, 20, 25], "blastPower": 0.5 },
   "ending": { "collapseSeconds": 4, "panelDelay": 2.5, "shake": 0.35, "focusBack": 420, "eye": [110, 28, 0], "lookHeight": 40 }
 }

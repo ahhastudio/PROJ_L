@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CutIn, HitStop, KillChain, chargeLayers, cutInSeconds, destructionFx, flightFx, newChargeLayers, newDestructionFx, newFlightFx,
-  shouldCutIn, spectacleExtraSeconds, spectacleTier, type SpectacleTuning,
+  spectacleExtraSeconds, spectacleTier, type SpectacleTuning,
 } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
 
@@ -72,20 +72,13 @@ describe('chargeLayers (차지 연출 층의 세기)', () => {
   });
 });
 
-describe('컷인 조건과 길이', () => {
+describe('합동기 컷인의 길이', () => {
   const c = T.cutIn;
-  it('중간 단계 이상, 차지가 문턱 이상일 때만', () => {
-    expect(shouldCutIn(c.minTier - 1, 1, T)).toBe(false);
-    expect(shouldCutIn(c.minTier, c.minCharge - 0.01, T)).toBe(false);
-    expect(shouldCutIn(c.minTier, c.minCharge, T)).toBe(true);
-    expect(shouldCutIn(4, 1, T)).toBe(true);
-  });
-
-  it('기본 길이에서 꼭대기 만충 최대 길이까지, 인원이 늘어도 상한을 넘지 않는다', () => {
-    expect(cutInSeconds(c.minTier, c.minCharge, 1, T)).toBeCloseTo(c.baseSeconds);
-    expect(cutInSeconds(4, 1, 1, T)).toBeCloseTo(c.maxSeconds);
-    expect(cutInSeconds(c.minTier, c.minCharge, 4, T)).toBeGreaterThan(c.baseSeconds);
-    expect(cutInSeconds(4, 1, 4, T)).toBeLessThanOrEqual(c.maxSeconds + 1e-9);
+  it('인원이 많을수록 길고 상한을 넘지 않으며, 마지막 얼굴도 0.3초는 온전히 보인다', () => {
+    expect(cutInSeconds(1, T)).toBeCloseTo(c.baseSeconds);
+    expect(cutInSeconds(4, T)).toBeGreaterThan(cutInSeconds(2, T));
+    expect(cutInSeconds(9, T)).toBeCloseTo(c.maxSeconds);
+    expect(cutInSeconds(4, T) - 3 * c.stagger - c.slideSeconds - c.snapSeconds).toBeGreaterThan(0.3);
   });
 });
 
@@ -256,14 +249,14 @@ describe('destructionFx (파괴 연출의 단계별 크기)', () => {
   it('단계 0은 기본 파편·숫자만: 번쩍임·고리·먼지·화면 번쩍임·흔들림·멈춤·휩쓸림·연속 처치 0, 크기 1', () => {
     const o = destructionFx(0, T, newDestructionFx());
     expect(o.scale).toBe(1);
-    for (const k of ['blob', 'ring', 'dust', 'flash', 'shake', 'hitStop', 'bossHitStop', 'carry', 'chain'] as const) expect(o[k], k).toBe(0);
+    for (const k of ['blob', 'ring', 'dust', 'flash', 'shake', 'hitStop', 'bossHitStop', 'chain'] as const) expect(o[k], k).toBe(0);
   });
 
   it('단계가 오를수록 줄지 않고, 단계 1부터는 모두 켜진다', () => {
     let prev = destructionFx(0, T, newDestructionFx());
     for (let t = 1; t <= 4; t++) {
       const o = destructionFx(t, T, newDestructionFx());
-      for (const k of ['scale', 'blob', 'ring', 'dust', 'flash', 'shake', 'hitStop', 'bossHitStop', 'carry', 'chain'] as const) {
+      for (const k of ['scale', 'blob', 'ring', 'dust', 'flash', 'shake', 'hitStop', 'bossHitStop', 'chain'] as const) {
         expect(o[k], `${k}@${t}`).toBeGreaterThanOrEqual(prev[k]);
         expect(o[k], `${k}@${t}`).toBeGreaterThan(0);
       }

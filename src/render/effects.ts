@@ -3,7 +3,7 @@
 // 모든 것은 stage.origin(떠다니는 원점) 아래 sim 세계 좌표에 simToWorld / Stage.place로 놓인다.
 // 기술과 explode·projEnd 이벤트의 d·x는 그 기술의 발사 좌표계라 toWorld(d, x, ox, oy, bearing)로 바꾼다.
 // 숫자는 캔버스 글자 스프라이트(HTML 아님).
-import { debrisCarry } from '../chase';
+import { viewScale } from '../chase';
 import * as THREE from 'three';
 import { GAME_DATA } from '../sim/data';
 import { toWorld } from '../sim/field';
@@ -41,6 +41,8 @@ const SHARD_BUDGET = 90;     // 처치 파편 개수
 const PROP_DEBRIS_BUDGET = 90;   // 부서진 소품 파편 개수(넘치면 소품은 사라지기만 한다)
 /** 초점에서 이보다 먼 소품은 부서지기만 하고 파편은 만들지 않는다(보이지 않는다). */
 const PROP_DEBRIS_RANGE = 350;
+/** 파편 하나의 크기 상한: 카메라 앞을 막지 않게. */
+const MAX_CHUNK = 2.2;
 const BURST_BUDGET = 10;     // 맞음 번쩍임·소멸 흩어짐
 const SANCTUARY_SECONDS = 0.8;
 const BREACH_SECONDS = 0.7;
@@ -54,7 +56,7 @@ const SHOW_ONLY_SCALE = 0.5;
 /** 넓은 물결로 나는 기술인가(몸 폭이 능력치를 따르고 꼬리 띠가 없다). */
 const isWave = (cls: ShotClass): boolean => cls === 'sword' || cls === 'priest';
 
-const SKILL_COLOR: Record<ClassId | ShotClass, number> = { sword: 0x7ad8ff, archer: 0xd8ff6a, mage: 0xff7a1a, priest: 0xffe27a, union: 0xfff6e0 };
+const SKILL_COLOR: Record<ClassId | ShotClass, number> = { sword: 0x7ad8ff, archer: 0x8fdc2a, mage: 0xff7a1a, priest: 0xffe27a, union: 0xfff6e0 };
 
 // ── 짧은 이펙트 조각들 ────────────────────────────────────────────
 
@@ -442,6 +444,8 @@ export class Effects {
           this.launchOffsets.set(p.id, { dx: this.tipSpot.wx - w0.wx, dy: this.tipSpot.wy - w0.wy, dh: this.tipSpot.h - y0, d0: p.d, t0: this.clock });
         }
       }
+      // 멀리서 쫓는 동안 작은 기술(화살·불덩이)은 커 보이게
+      if (p.cls === 'archer' || p.cls === 'mage') v.group.scale.setScalar(size * (showOnly ? 1 : viewScale(this.flightSpeed)));
       // 속도감: 빠르고 단계가 높을수록 길게 늘어나는 꼬리(검기는 몸이 넓어 이미 x로 커져 있다)
       const stretch = this.streakLength();
       // 검기는 넓은 몸 자체가 잔상을 끌고 가므로 꼬리를 달지 않는다(넓은 띠가 흰 판처럼 보인다)
@@ -467,7 +471,7 @@ export class Effects {
       const lr = LIGHT_RADIUS * size * lit.size;
       lm.scale.set(isWave(p.cls) ? lr + this.waveHalfWidth(p.cls) : lr, 1, lr);
       lm.rotation.y = -p.bearing;
-      (lm.material as THREE.MeshBasicMaterial).opacity = 0.55 * lit.strength;
+      (lm.material as THREE.MeshBasicMaterial).opacity = (p.cls === 'union' ? 0.2 : 0.55) * lit.strength;
       v.group.rotation.order = 'YXZ';
       v.group.rotation.x = Math.atan(p.slope);
       this.trail(v, p);
@@ -535,7 +539,7 @@ export class Effects {
       const a = Math.random() * Math.PI * 2, r = Math.random() * 0.8;
       this.spawn(wx + Math.cos(a) * r, wy + Math.sin(a) * r, 0.3 + Math.random() * 0.8, color, {
         vx: Math.cos(a) * (0.6 + Math.random()), vy: 2 + Math.random() * 2.5, vz: Math.sin(a) * (0.6 + Math.random()),
-        life: 1.1 + Math.random() * 0.5, s0: 1.2, s1: 3.2, grav: -0.4, additive: false, op: 0.75,
+        life: 1.1 + Math.random() * 0.5, s0: 1.2, s1: 3.2, grav: -0.4, additive: false, op: 0.9, shape: 'puff',
       });
     }
   }
@@ -634,7 +638,7 @@ export class Effects {
         const d = v.lastD + (p.d - v.lastD) * k;
         const w = at(d - 1, p.x + Math.cos(a) * UNION_SPIRAL_RADIUS);
         this.spawn(w.wx, w.wy, Math.max(0.2, this.trailLift + v.height + Math.sin(a) * UNION_SPIRAL_RADIUS), colors[c], {
-          vx: (Math.random() - 0.5) * 1.5, vy: 0.5 + Math.random(), vz: (Math.random() - 0.5) * 1.5, life: 0.6, s0: 0.9, s1: 0.1, grav: 0, additive: false,
+          vx: (Math.random() - 0.5) * 1.5, vy: 0.5 + Math.random(), vz: (Math.random() - 0.5) * 1.5, life: 0.6, s0: 1.1, s1: 0.1, grav: 0, additive: false, shape: 'star',
         });
       }
       return;
@@ -655,7 +659,7 @@ export class Effects {
         });
       } else {
         const w = at(d, x);
-        this.spawn(w.wx, w.wy, this.trailLift + 1.2, 0xf0ff9a, { vx: 0, vy: 0, vz: 0, life: 0.35, s0: 0.5, s1: 0.05, grav: 0, additive: false, shape: 'star' });
+        this.spawn(w.wx, w.wy, this.trailLift + 1.2, 0x7ed321, { vx: 0, vy: 0, vz: 0, life: 0.45, s0: 1.0, s1: 0.05, grav: 0, additive: false, shape: 'star' });
       }
     }
   }
@@ -706,6 +710,32 @@ export class Effects {
     }
   }
 
+  /** 기술이 다한 자리의 마무리: 큰 만화 터짐과 고리·먼지·흙덩이. k: 카메라가 물러난 만큼의 크기 배율. */
+  finale(wx: number, wy: number, h: number, cls: ShotClass, k: number): void {
+    const col = SKILL_COLOR[cls], s = 2.2 * k;
+    const y = Math.max(h, s * 0.4);
+    this.spawn(wx, wy, y, 0xffffff, { vx: 0, vy: 0, vz: 0, life: 0.45, s0: s * 1.4, s1: s * 2.6, grav: 0, additive: false, shape: 'burst' });
+    this.burst(wx, wy, y, 18, col, { speed: 5 * k, life: 0.8, size: 0.5 * k });
+    this.ring(wx, wy, 0.15, s * 0.6, s * 3.2, 0.6, col);
+    this.camera.shake(0.35);
+    if (h > s * 2) return;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + Math.random() * 0.4, v = (1.5 + Math.random()) * k;
+      this.spawn(wx + Math.cos(a) * s * 0.4, wy + Math.sin(a) * s * 0.4, 0.5 * k, 0xd8c4a0, {
+        vx: Math.cos(a) * v, vy: (0.8 + Math.random()) * k, vz: Math.sin(a) * v,
+        life: 0.9, s0: 0.9 * k, s1: 2.1 * k, grav: 0.5, additive: false, op: 0.95, shape: 'puff',
+      });
+    }
+    simToWorld(wx, wy, this.sv, 0.3);
+    for (let i = 0; i < 16; i++) {
+      const a = Math.random() * Math.PI * 2, v = (1 + Math.random() * 3) * Math.sqrt(k) * 1.4;
+      this.debris.emit({
+        x: this.sv.x, y: this.sv.y, z: this.sv.z, vx: Math.cos(a) * v, vy: (4 + Math.random() * 4) * Math.sqrt(k), vz: Math.sin(a) * v,
+        size: (0.5 + Math.random() * 0.6) * k, color: DIRT[i % DIRT.length], life: 1 + Math.random() * 0.5,
+      });
+    }
+  }
+
   private updateParticles(dt: number): void {
     for (const p of this.particles) {
       if (p.life <= 0) continue;
@@ -723,18 +753,16 @@ export class Effects {
 
   // ── 파편 ──────────────────────────────────────────────────────
 
-  /** 쓰러진 몬스터 몸이 조각나 흩어진다: 몸 크기만 한 덩어리가 기술이 밀고 가는 쪽으로 더 튄다. */
+  /** 쓰러진 몬스터 몸이 조각나 흩어진다: 몸 크기만 한 덩어리가 그 자리에서 사방으로 튄다. */
   private shard(wx: number, wy: number, y: number, color: number, radius: number, scale = 1): void {
     const a = Math.random() * Math.PI * 2, sp = (1.5 + Math.random() * 3) * (0.65 + scale * 0.35);
     simToWorld(wx + (Math.random() - 0.5) * radius, wy + (Math.random() - 0.5) * radius, this.sv, y + (Math.random() - 0.5) * radius);
-    const carry = this.carry(3) * (this.tier > 0 ? 0.7 + Math.random() * 0.6 : 1);
-    simToWorld(Math.sin(this.lastBearing) * carry, Math.cos(this.lastBearing) * carry, this.fwd);
     // 단계가 높을수록 몇몇 조각은 하얗게 달아올라 눈에 띈다
     this.color.setHex(Math.random() < 0.06 * this.tier ? 0xffffff : color).multiplyScalar(0.8 + Math.random() * 0.45);
     this.debris.emit({
       x: this.sv.x, y: this.sv.y, z: this.sv.z,
-      vx: Math.cos(a) * sp + this.fwd.x, vy: (3 + Math.random() * 4) * (0.8 + scale * 0.2), vz: Math.sin(a) * sp + this.fwd.z,
-      size: (0.7 + Math.random() * 0.7) * (0.7 + radius * 0.5) * scale, color: this.color.getHex(), life: (0.9 + Math.random() * 0.5) * (0.75 + scale * 0.25),
+      vx: Math.cos(a) * sp, vy: (3 + Math.random() * 4) * (0.8 + scale * 0.2), vz: Math.sin(a) * sp,
+      size: Math.min(MAX_CHUNK, (0.7 + Math.random() * 0.7) * (0.7 + radius * 0.5) * scale), color: this.color.getHex(), life: (0.9 + Math.random() * 0.5) * (0.75 + scale * 0.25),
     });
   }
 
@@ -773,8 +801,6 @@ export class Effects {
     this.propDebrisBudget -= n;
     const big = Math.min(2.4, Math.max(0.7, h * 0.3));
     this.tint.setRGB(p.r, p.g, p.b);
-    const carry = this.carry(4);
-    simToWorld(Math.sin(this.lastBearing) * carry, Math.cos(this.lastBearing) * carry, this.fwd);
     for (let i = 0; i < n; i++) {
       // 많이 쓰인 색일수록 자주(첫 색 절반, 나머지 나눠서)
       const c = look.colors[Math.random() < 0.5 ? 0 : Math.floor(Math.random() * look.colors.length)];
@@ -784,8 +810,8 @@ export class Effects {
       const sp = (2 + Math.random() * 4) * (0.7 + k * 0.3);
       this.debris.emit({
         x: this.sv.x, y: this.sv.y, z: this.sv.z,
-        vx: Math.cos(a) * sp + this.fwd.x, vy: (2 + Math.random() * 5) * (0.75 + k * 0.25), vz: Math.sin(a) * sp + this.fwd.z,
-        size: big * (0.6 + Math.random() * 0.8) * k, color: this.color.getHex(), life: 1.1 + Math.random() * 0.7,
+        vx: Math.cos(a) * sp, vy: (2 + Math.random() * 5) * (0.75 + k * 0.25), vz: Math.sin(a) * sp,
+        size: Math.min(MAX_CHUNK, big * (0.6 + Math.random() * 0.8) * k), color: this.color.getHex(), life: 1.1 + Math.random() * 0.7,
       });
     }
     if (this.tier >= 2 && this.popBudget > 0) {
@@ -799,14 +825,6 @@ export class Effects {
   /** 단계와 연속 처치에 따른 파괴 크기 배율. */
   private destructionScale(): number {
     return this.dfx.scale * (1 + this.chain.level * 0.25 * this.dfx.chain);
-  }
-
-  /**
-   * 파편이 기술에 떠밀려 앞으로 날아가는 빠르기(m/s). 카메라가 기술 바로 뒤를 따라가므로, 이만큼 같이 날아야
-   * 부서진 조각이 화면 앞에 잠깐 머문다(단계가 높을수록 더 멀리 휩쓸린다).
-   */
-  private carry(base: number): number {
-    return base + debrisCarry(this.flightSpeed, this.dfx.carry);
   }
 
   /** 꼬리 길이(m): 단계·속도에 따라. 단계 0은 짧게. */
