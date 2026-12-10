@@ -279,6 +279,29 @@ const gameCoins: Scenario = async (ctx) => {
   check(ctx, r.mode === 'yard' && r.gold >= (r.runGold ?? 0), `끝나도 두 번 받지 않는다 (판 ${r.runGold?.toFixed(1)}, 합계 ${r.gold.toFixed(1)})`);
 };
 
+const gameGait: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ version: 1, levels: { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 } })), SAVE_KEY);
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  await page.evaluate(() => { window.__game!.debugAutoFire(false); window.__game!.debugFrameDt(1 / 30); });
+  await frames(ctx, 10);
+  await snap(ctx, 'game-gait-stand');
+  for (const [key, name] of [['KeyA', 'left'], ['KeyS', 'back']]) {
+    await page.keyboard.down(key);
+    await frames(ctx, 12);
+    await snap(ctx, `game-gait-${name}`);
+    await page.keyboard.up(key);
+    await frames(ctx, 20);
+  }
+  await page.evaluate(() => window.__game!.debugBearing(1));
+  await frames(ctx, 6);
+  await snap(ctx, 'game-gait-turn');
+  await frames(ctx, 40);
+  await snap(ctx, 'game-gait-turned');
+};
+
 const gameResult: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
@@ -1293,6 +1316,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-charge': guard(gameCharge),
   'game-run': guard(gameRun),
   'game-result': guard(gameResult),
+  'game-gait': guard(gameGait),
   'game-coins': guard(gameCoins),
   'game-tree': guard(gameTree),
   'game-touch': guard(gameTouch),

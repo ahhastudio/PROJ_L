@@ -44,6 +44,8 @@ export class Stage {
       canvas, antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: true,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(55, 16 / 9, CAMERA_NEAR, CAMERA_FAR);
     this.scene.add(this.camera, this.origin);     // 카메라 자식(화면 번쩍임)도 그려지게

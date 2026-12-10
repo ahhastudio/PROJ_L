@@ -18,6 +18,10 @@ THREE.ShaderChunk.fog_fragment = /* glsl */ `
 #endif
 `;
 
+/** 그림자를 지는 둘레(m). */
+const SHADOW_RANGE = 36;
+const SHADOW_RANGE_HIGH = 140;
+
 export class Atmosphere {
   private readonly stage: Stage;
   private readonly fog: THREE.Fog;
@@ -35,7 +39,16 @@ export class Atmosphere {
     scene.background = new THREE.Color(0xffffff);
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x777777, 1.5);
     this.sun = new THREE.DirectionalLight(0xffffff, 2);
-    this.sun.position.set(60, 80, 25);
+    this.sun.position.set(90, 120, 38);
+    // 초점(화면 원점) 둘레에만 그림자를 진다
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(4096, 4096);
+    this.sun.shadow.bias = -0.0005;
+    const cam = this.sun.shadow.camera;
+    cam.left = cam.bottom = -SHADOW_RANGE;
+    cam.right = cam.top = SHADOW_RANGE;
+    cam.near = 1;
+    cam.far = 400;
     scene.add(this.hemi, this.sun, this.sun.target);
 
     const geo = new THREE.SphereGeometry(CAMERA_FAR * 0.9, 32, 24);
@@ -59,6 +72,14 @@ export class Atmosphere {
     this.sun.color.setHex(p.sun);
     this.sun.intensity = p.sunI;
     this.sky.position.copy(this.stage.camera.position);
+    // 습격처럼 높이서 내려다볼 때는 그림자도 넓게
+    const range = this.stage.camera.position.y > 40 ? SHADOW_RANGE_HIGH : SHADOW_RANGE;
+    const cam = this.sun.shadow.camera;
+    if (cam.right !== range) {
+      cam.left = cam.bottom = -range;
+      cam.right = cam.top = range;
+      cam.updateProjectionMatrix();
+    }
     // 하늘 반구: 지평선 바로 위는 안개 색, 위로 갈수록 하늘 꼭대기 색
     const geo = this.sky.geometry;
     const posA = geo.getAttribute('position');

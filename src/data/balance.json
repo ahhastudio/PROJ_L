@@ -24,7 +24,7 @@
   "yardRadius": 14,
   "houseRadius": 5,
   "shot": { "launchHeight": 1.2, "ceiling": 40, "halfHeight": 0.5, "maxPitchDeg": 80 },
-  "camera": { "fovYard": 55, "fovZoomed": 28, "turnSpeed": 1.8, "walkSpeed": 5, "pitchUpDeg": 30, "pitchDownDeg": 15, "pitchScale": 0.8, "levelUpDeg": 10, "levelDownDeg": 8,
+  "camera": { "fovYard": 55, "fovZoomed": 28, "turnSpeed": 1.8, "walkSpeed": 3.6, "pitchUpDeg": 30, "pitchDownDeg": 15, "pitchScale": 0.8, "levelUpDeg": 10, "levelDownDeg": 8,
     "frame": { "anchorX": -0.38, "anchorY": -0.36, "chestHeight": 1.1, "depth": 5.4, "dolly": 1, "minDepth": 2.3, "minEyeHeight": 0.45, "pitchSink": 0.55,
       "phone": { "minAspect": 2, "anchorX": -0.46, "anchorY": -0.26 },
       "zoomCenter": 0.7, "bound": { "radius": 13.4, "minScale": 0.5, "spread": 0.9 } } },

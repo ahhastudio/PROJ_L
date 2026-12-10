@@ -58,6 +58,8 @@ export interface GameOptions {
 const MAX_STEPS_PER_FRAME = 480;
 /** 이 배속을 넘으면 숫자 팝업을 끈다. */
 const QUIET_SCALE = 8;
+/** 걷기 입력이 속도로 붙는 빠르기(1/초) */
+const WALK_RESPONSE = 12;
 /** 판이 끝난 뒤 마지막 폭발을 보여 주고 결과를 띄우기까지(실제 초). */
 const LINGER_SECONDS = 1.0;
 /** 동료의 보여 주기용 기술: 빠르기(m/s)와 사라지는 거리(m). */
@@ -171,6 +173,8 @@ export class Game {
   private readonly beat = new LaunchBeat();
   private readonly beastFlight = new BeastFlight();
   /** 이번 프레임에 이펙트·몬스터 움직임에 쓰는 dt(판에서는 컷인·멈춤으로 늘인 시간) */
+  private stepX = 0;
+  private stepY = 0;
   private fxDt = 0;
   /** 컷인·포즈·신수 연출 중 화면 어디든 눌렀다(터치는 판 중 발사 버튼이 없어 발사 입력이 생기지 않는다). Input과 따로 센다. */
   private cutTap = false;
@@ -386,7 +390,7 @@ export class Game {
     this.zoom = chargeZoom(this.charge);
     this.viewBearing = this.flow.viewBearing(this.aim, tune);
     this.party.setCharge(this.charge);
-    this.party.setPose(this.x, this.y, this.viewBearing, moving);
+    this.party.setPose(this.x, this.y, this.viewBearing);
     // 화면 효과가 비워 둘 파티 자리: 카메라가 지난 프레임에 실제로 쓴 구도(확대·마당 둘레에 따라 옮겨 간다)
     this.spectacle.setHeroAnchor(this.rig.frameResult.anchorX, this.rig.frameResult.anchorY);
     this.rig.setYard(this.x, this.y, this.viewBearing, this.zoom, this.pitch);
@@ -484,8 +488,12 @@ export class Game {
     const b = this.data.balance;
     this.aim = normBearing(this.aim + s.turn);
     const moving = (s.moveX !== 0 || s.moveY !== 0) && !this.flow.charging;
-    if (moving) {
-      const p = walkStep(this.x, this.y, this.aim, s.moveX, s.moveY, b.camera.walkSpeed, dt, b);
+    // 몸에 무게가 있게: 속도가 조금 늦게 붙고 조금 미끄러지며 선다(차지를 시작하면 바로 선다)
+    const k = this.flow.charging ? 1 : 1 - Math.exp(-WALK_RESPONSE * dt);
+    this.stepX += ((moving ? s.moveX : 0) - this.stepX) * k;
+    this.stepY += ((moving ? s.moveY : 0) - this.stepY) * k;
+    if (Math.hypot(this.stepX, this.stepY) > 0.02) {
+      const p = walkStep(this.x, this.y, this.aim, this.stepX, this.stepY, b.camera.walkSpeed, dt, b);
       this.x = p.wx;
       this.y = p.wy;
     }
@@ -594,7 +602,7 @@ export class Game {
     this.effects.setBeasts(open);
     this.beastFlight.start(union !== null && union.members.some((c) => open.includes(c)));
     this.effects.setFlightSpeed(this.stats.flightSpeed);
-    this.party.setPose(launch.ox, launch.oy, launch.bearing, false);
+    this.party.setPose(launch.ox, launch.oy, launch.bearing);
     this.input.setTouchButtons({ fire: false, tree: false });
     this.run = {
       sim, launch, stats: this.stats, realElapsed: 0, kills: 0, gold: 0, scale: 1, linger: 0,
@@ -830,7 +838,7 @@ export class Game {
     this.y = Math.cos(sim.bearing) * front;
     this.raid.info = nearestRaider(sim.monsters, this.x, this.y);
     this.placeParty();
-    this.party.setPose(this.x, this.y, this.aim, false);
+    this.party.setPose(this.x, this.y, this.aim);
     if (placing) {
       this.raidPlace.open((cls, i) => { sim.place(cls, i); this.placeParty(); }, () => clock.ready());
     } else this.warnRaid();
@@ -918,7 +926,7 @@ export class Game {
     }
     this.viewBearing = this.aim;
     this.party.setCharge(0);
-    this.party.setPose(this.x, this.y, this.aim, false);
+    this.party.setPose(this.x, this.y, this.aim);
     this.spectacle.setHeroAnchor(this.rig.frameResult.anchorX, this.rig.frameResult.anchorY);
     this.raidCamera();
     this.spectacle.yard(dt, 0, false);

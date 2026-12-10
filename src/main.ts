@@ -65,7 +65,7 @@ const BALANCE = GAME_DATA.balance;
 function partyAt(stage: Stage, spot: Spot, cleaning: typeof ALL = []): Party {
   const party = new Party(stage, BALANCE);
   party.sync(ALL, cleaning);
-  party.setPose(spot.x, spot.y, spot.bearing, false);
+  party.setPose(spot.x, spot.y, spot.bearing);
   return party;
 }
 

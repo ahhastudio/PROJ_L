@@ -9,6 +9,7 @@ import { createPrimitiveActor } from './primitive-actors';
 import { ACTOR_COLORS, BUILDERS as RIG_BUILDERS, bindWeaponCharge, type Rig } from './primitive-rigs';
 import { CLASS_ORDER, type ClassId } from '../sim/types';
 import { CHARGE_TURNS, boneAngles, chargeClipWeight, followCharge, type Axis } from './charge-pose';
+import { walkClip } from './gait';
 import { addOutline, toonMaterial } from './toon';
 
 export type Anim = 'idle' | 'charge' | 'attack' | 'hit' | 'death' | 'walk' | 'sweep' | 'rest';
@@ -17,6 +18,8 @@ export interface Actor {
   object: THREE.Object3D;
   play(anim: Anim, loop?: boolean): void;
   update(dt: number): void;
+  /** 걷는 속도(m/s): 걸음 빠르기를 맞춘다. */
+  setWalkSpeed?(v: number): void;
 }
 
 export type RestStyle = 'lie' | 'seat';
@@ -218,6 +221,8 @@ interface Template {
   clips: Map<Anim, THREE.AnimationClip>;
   seconds: Partial<Record<'attack' | 'hit', number>>;
   rest?: RestStyle;
+  /** 걷기에서 크게 흔드는 뼈의 가운데 자세(흔들림을 이 둘레로 키운다) */
+  strideMid: Map<string, THREE.Quaternion>;
 }
 
 /** 원래 색·텍스처를 지닌 툰 재질(원본 재질마다 하나, 모든 복제본이 공유). */
@@ -237,6 +242,21 @@ function toonFrom(src: THREE.Material, cache: Map<THREE.Material, THREE.Material
   mat = toon;
   cache.set(src, mat);
   return mat;
+}
+
+const STRIDE_BONES = ['thigh_l', 'thigh_r', 'upperarm_l', 'upperarm_r'];
+
+/** 걷기 클립에서 팔다리 뼈의 가운데 자세: 반 걸음 떨어진 두 순간의 중간. */
+function strideMid(walk: THREE.AnimationClip | undefined): Map<string, THREE.Quaternion> {
+  const out = new Map<string, THREE.Quaternion>();
+  for (const bone of STRIDE_BONES) {
+    const track = walk?.tracks.find((t) => t.name === `${bone}.quaternion`);
+    if (!walk || !track) continue;
+    const at = track.InterpolantFactoryMethodLinear(new Float32Array(4));
+    const a = new THREE.Quaternion().fromArray(at.evaluate(walk.duration / 4));
+    out.set(bone, a.slerp(new THREE.Quaternion().fromArray(at.evaluate(walk.duration * 3 / 4)), 0.5));
+  }
+  return out;
 }
 
 function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[], e: ManifestEntry): Template {
@@ -318,7 +338,7 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
     holder.add(item);
     bone.add(holder);
   }
-  return { model, clips, seconds: e.seconds ?? {}, rest: e.rest };
+  return { model, clips, seconds: e.seconds ?? {}, rest: e.rest, strideMid: strideMid(clips.get('walk')) };
 }
 
 /** 뼈에 쥐여 준 무기·빗자루 묶음의 이름(빗자루질 때 서로 바꿔 보인다). */
@@ -384,11 +404,43 @@ class GlbActor implements Actor {
       this.object.add(this.seat);
     }
     this.weaponFx = this.weapon ? bindWeaponCharge(this.weapon) : null;
+    for (const [name, mid] of tpl.strideMid) {
+      const bone = model.getObjectByName(name);
+      if (bone) this.strides.push({ bone, mid, saved: bone.quaternion.clone() });
+    }
   }
 
   /** 차지 비율 0..1(용사만 자세가 바뀐다). */
   setCharge(ratio: number): void {
     this.chargeTarget = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0;
+  }
+
+  private readonly strides: { bone: THREE.Object3D; mid: THREE.Quaternion; saved: THREE.Quaternion }[] = [];
+  private stride = 1;
+
+  setWalkSpeed(v: number): void {
+    const walk = v > 0 ? this.action('walk') : null;
+    if (!walk) return;
+    const c = walkClip(v);
+    walk.timeScale = c.rate;
+    this.stride = c.stride;
+  }
+
+  /** 걷는 동안 팔다리를 보폭만큼 더 크게 흔든다. */
+  private applyStride(): void {
+    const w = this.actions.get('walk');
+    const k = w?.isRunning() ? w.getEffectiveWeight() * (this.stride - 1) : 0;
+    for (const s of this.strides) {
+      s.saved.copy(s.bone.quaternion);
+      if (k <= 0.001) continue;
+      this.qm.copy(s.mid).invert().multiply(s.bone.quaternion);      // 가운데 자세에서 벗어난 회전
+      if (this.qm.w < 0) this.qm.set(-this.qm.x, -this.qm.y, -this.qm.z, -this.qm.w);
+      const sin = Math.hypot(this.qm.x, this.qm.y, this.qm.z);
+      if (sin < 1e-5) continue;
+      const half = Math.atan2(sin, this.qm.w) * (1 + k), m = Math.sin(half) / sin;
+      this.qm.set(this.qm.x * m, this.qm.y * m, this.qm.z * m, Math.cos(half));
+      s.bone.quaternion.copy(s.mid).multiply(this.qm);
+    }
   }
 
   private readonly weapon: THREE.Object3D | null;
@@ -511,6 +563,7 @@ class GlbActor implements Actor {
   update(dt: number): void {
     // 지난 프레임에 더한 뼈 회전을 걷어 낸다(클립이 다루지 않는 뼈에 쌓이지 않게)
     for (let i = 0; i < this.bones.length; i++) this.bones[i]?.quaternion.copy(this.saved[i]);
+    for (const s of this.strides) s.bone.quaternion.copy(s.saved);
     this.clock += dt;
     this.chargeLevel = followCharge(this.chargeLevel, this.shot === 'death' ? 0 : this.chargeTarget, dt);
     if (this.blending) {
@@ -524,6 +577,7 @@ class GlbActor implements Actor {
       }
     }
     this.mixer.update(dt);
+    this.applyStride();
     this.applyChargeTurns();
     const want = this.chargeTarget > 0 && this.shot !== 'death' ? this.chargeLevel : 0;
     this.pull += (want - this.pull) * (1 - Math.exp(-(want > this.pull ? 10 : 40) * dt));
