@@ -24,7 +24,7 @@ import { loadProgress, resetProgress, saveProgress, type KV } from './save/save'
 import { UnionPick, canJoin, openBeasts, tickCooldowns } from './sim/unions';
 import { CompanionSim } from './sim/companions';
 import { GAME_DATA } from './sim/data';
-import { beastCamera } from './beast-phase';
+import { BeastFlight, beastCamera } from './beast-phase';
 import { corridorMonsters, normBearing, toWorld } from './sim/field';
 import { timeScale } from './sim/pacing';
 import { applyRaidResult, applyRunResult, buyNode, newProgress, raidReady, setMain } from './sim/progress';
@@ -158,9 +158,10 @@ export class Game {
   private debugDt: number | null = null;
   /** 발사 박자: 컷인 → 공격 박자(마당 카메라가 파티의 공격 동작을 붙잡는다) → 추적 카메라 */
   private readonly beat = new LaunchBeat();
+  private readonly beastFlight = new BeastFlight();
   /** 이번 프레임에 이펙트·몬스터 움직임에 쓰는 dt(판에서는 컷인·멈춤으로 늘인 시간) */
   private fxDt = 0;
-  /** 컷인 중 화면 어디든 눌렀다(터치는 판 중 발사 버튼이 없어 발사 입력이 생기지 않는다). Input과 따로 센다. */
+  /** 컷인·포즈·신수 연출 중 화면 어디든 눌렀다(터치는 판 중 발사 버튼이 없어 발사 입력이 생기지 않는다). Input과 따로 센다. */
   private cutTap = false;
   private readonly hud: Hud;
   private readonly input: Input;
@@ -563,7 +564,9 @@ export class Game {
       this.unionSmoke(union.members, launch.bearing, 1);
       this.hud.toast(`합동기! ${union.name}`, Math.max(1, pose));
     }
-    this.effects.setBeasts(union ? openBeasts(p, this.data) : []);
+    const open = union ? openBeasts(p, this.data) : [];
+    this.effects.setBeasts(open);
+    this.beastFlight.start(union !== null && union.members.some((c) => open.includes(c)));
     this.effects.setFlightSpeed(this.stats.flightSpeed);
     this.party.setPose(launch.ox, launch.oy, launch.bearing, false);
     this.input.setTouchButtons({ fire: false, tree: false });
@@ -640,7 +643,8 @@ export class Game {
       ? Math.min(this.progress.bestDistance, r.stats.priest.range / 2) : this.progress.bestDistance;
     // 신수가 달리는 동안은 배속하지 않는다(카메라를 앞질러 안 보이게 되지 않게)
     const beast = this.effects.beastAge();
-    r.scale = sim.finished || beast ? 1 : timeScale(sim.leadDistance(), familiarDistance, r.stats.flightSpeed, r.realElapsed, this.data.balance);
+    this.beastFlight.update(beast?.seconds ?? null, sim.leadDistance() > 0);
+    r.scale = sim.finished || this.beastFlight.holdsSpeed ? 1 : timeScale(sim.leadDistance(), familiarDistance, r.stats.flightSpeed, r.realElapsed, this.data.balance);
     this.effects.quiet = r.scale > QUIET_SCALE;
     const n = this.stepper.advance(fx, r.scale);
     this.stepsTotal += n;
@@ -658,7 +662,10 @@ export class Game {
     // 박자가 끝나면 추적 카메라로 부드럽게 넘어간다(CameraRig 모드 섞기, 그동안 기술은 이미 날아가고 있다)
     if (this.beat.holdsYard) this.rig.setYard(r.launch.ox, r.launch.oy, r.launch.bearing, 0, this.pitch);
     else if (beast) this.beastCamera(r, beast.seconds, beast.h);
-    else this.followLead(dt);
+    else {
+      this.followLead(dt);
+      if (this.beastFlight.cutsBack) this.rig.snap();
+    }
     this.spectacle.run(dt, speed, !sim.finished, this.effects.chainLevel);
     if (sim.finished) {
       r.linger += dt;
@@ -937,9 +944,9 @@ export class Game {
     this.enterYardField();
   }
 
-  /** 컷인·합동기 포즈 중의 누르기(마우스·터치·펜 무엇이든)를 건너뛰기로 기억한다. 이벤트를 막지 않으므로 Input은 그대로 받는다. */
+  /** 컷인·합동기 포즈·신수 연출 중의 누르기(마우스·터치·펜 무엇이든)를 건너뛰기로 기억한다. 이벤트를 막지 않으므로 Input은 그대로 받는다. */
   private readonly onCutTap = (): void => {
-    if (this.flow.mode === 'run' && (this.spectacle.cutting || (this.run?.pose ?? 0) > 0)) this.cutTap = true;
+    if (this.flow.mode === 'run' && (this.spectacle.cutting || this.beastFlight.skippable || (this.run?.pose ?? 0) > 0)) this.cutTap = true;
   };
 
   /** 트리가 열린 동안 Tab으로도 닫는다(입력 재개는 다음 프레임). */

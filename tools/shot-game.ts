@@ -1187,7 +1187,12 @@ const gameBeasts: Scenario = async (ctx) => {
   await frames(ctx, 2);
   for (const k of ['Digit2', 'Digit3', 'Digit4']) await page.keyboard.press(k);
   await waitState(ctx, '셋 합류', (s) => s.union.joined.length === 3);
-  await page.evaluate((b) => { window.__game!.debugFreezeUnion({ beast: 0.6 }); window.__game!.debugFire(b, 1); }, PACK_BEARING);
+  // 신수는 파티 곁에서 튀어나온다(최고 기록이 멀어도 첫 프레임에 앞질러 가지 않는다)
+  await page.evaluate((b) => { window.__game!.debugFreezeUnion({ beast: 0 }); window.__game!.debugFire(b, 1); }, PACK_BEARING);
+  await page.waitForFunction(() => window.__shotFreeze === true, undefined, { timeout: WAIT_MS, polling: 100 });
+  const s0 = await state(page);
+  check(ctx, (s0.lead ?? Infinity) < 10, `신수는 파티 곁에서 나온다 (${s0.lead?.toFixed(0)}m)`);
+  await page.evaluate(() => { window.__game!.debugFreezeUnion({ beast: 0.6 }); window.__shotFreeze = false; });
   for (const [i, next] of [1.3, 1.8, null].entries()) {
     await page.waitForFunction(() => window.__shotFreeze === true, undefined, { timeout: WAIT_MS, polling: 100 });
     const s = await state(page);
