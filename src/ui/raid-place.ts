@@ -1,7 +1,7 @@
 // 습격 전 동료 배치 화면: 자리 단추(화면에 비친 다섯 자리)를 누르면 그 동료를 들고, 다른 자리를 누르면 놓는다(있던 동료와 바꾼다).
 import './raid-place.css';
 import type { ClassId } from '../sim/types';
-import { CLASS_LABEL } from './hud';
+import { CLASS_LABEL, ICON } from './hud';
 
 export interface PlaceView {
   /** 자리마다: 화면 위치(px)와 그 자리의 동료(없으면 null) */
@@ -31,13 +31,15 @@ export class RaidPlace {
       b.type = 'button';
       b.className = 'place-pad';
       b.addEventListener('click', () => this.press(i));
+      b.append(document.createElement('span'));
       this.pads.push(b);
       this.root.append(b);
     }
     const go = document.createElement('button');
     go.type = 'button';
     go.className = 'place-go';
-    go.textContent = '시작';
+    go.innerHTML = ICON.play;
+    go.setAttribute('aria-label', '시작');
     go.addEventListener('click', () => this.onStart());
     this.root.append(go);
     parent.append(this.root);
@@ -61,9 +63,12 @@ export class RaidPlace {
     if (this.sub.textContent !== text) this.sub.textContent = text;
     v.pads.forEach((p, i) => {
       const b = this.pads[i];
-      b.style.transform = `translate(${(p.x - 42).toFixed(1)}px, ${(p.y - 22).toFixed(1)}px)`;
+      b.style.transform = `translate(${(p.x - 30).toFixed(1)}px, ${(p.y - 30).toFixed(1)}px)`;
       const label = p.cls ? CLASS_LABEL[p.cls] : '빈자리';
-      if (b.textContent !== label) b.textContent = label;
+      if (b.getAttribute('aria-label') !== label) {
+        b.setAttribute('aria-label', label);
+        (b.firstChild as HTMLElement).className = p.cls ? `portrait portrait-${p.cls}` : '';
+      }
       b.classList.toggle('filled', p.cls !== null);
       b.classList.toggle('picked', p.cls !== null && p.cls === this.picked);
       b.style.setProperty('--c', p.cls ? this.colors[p.cls] : '#ffffff');

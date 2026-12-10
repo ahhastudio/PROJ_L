@@ -143,3 +143,5 @@
   .walk-hero { transform: scale(0.85); transform-origin: 50% 100%; }
 }
 
+.result-next { line-height: 0; }
+.result-next svg { width: 24px; height: 24px; fill: currentColor; }

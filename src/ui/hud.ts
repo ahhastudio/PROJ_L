@@ -4,6 +4,7 @@
 // 습격 중: 거리 바 자리에 남은 몬스터 수와 가장 가까운 몬스터까지의 거리, 조준점 둘레에 그쪽을 가리키는 화살표,
 // 방위 띠에 습격 표식(보이는 범위 밖이면 끝에 화살표). 경고는 alert().
 import './hud.css';
+import './portrait.css';
 import { CLASS_ORDER, type ClassId } from '../sim/types';
 import { formatDistance, formatNumber, formatSeconds } from './format';
 
@@ -107,12 +108,16 @@ export interface HudConfig {
 
 export const CLASS_LABEL: Record<ClassId, string> = { sword: '검사', archer: '궁수', mage: '마법사', priest: '성직자' };
 
-const ICON = {
+/** 화면 곳곳에서 같이 쓰는 그림 글자. */
+export const ICON = {
   house: '<svg viewBox="0 0 24 24"><path d="M12 3 2 12h3v9h5v-6h4v6h5v-9h3z"/></svg>',
   castle: '<svg viewBox="0 0 24 24"><path d="M2 22V10h3V7h2v3h2V3h6v7h2V7h2v3h3v12h-7v-5a2 2 0 0 0-4 0v5z"/></svg>',
   miniboss: '<svg viewBox="0 0 24 24"><path d="M3 2l4 6a7 7 0 0 1 10 0l4-6-1 9a8 8 0 0 1-16 0zM9 12a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>',
   chest: '<svg viewBox="0 0 24 24"><path d="M5 4h14l2 5H3zM3 10h18v10H3zm8 2v4h2v-4z"/></svg>',
   tree: '<svg viewBox="0 0 24 24"><path d="M11 8h2v4h5v4h-2v-2h-3v2h-2v-2H8v2H6v-4h5z"/><circle cx="12" cy="5" r="3.5"/><circle cx="7" cy="18.5" r="3.2"/><circle cx="17" cy="18.5" r="3.2"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M6 3l15 9-15 9z"/></svg>',
+  gear: '<svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10 2h4l.6 2.7 1.7.7L18.700 4l2.800 2.800-1.500 2.300.7 1.700L23 11v4l-2.600.5-.7 1.700 1.500 2.300-2.800 2.800-2.300-1.500-1.700.7L14 24h-4l-.5-2.500-1.700-.7-2.300 1.500-2.800-2.800 1.500-2.300-.7-1.700L1 15v-4l2.500-.5.7-1.700-1.500-2.300L5.500 3.700l2.300 1.500 1.700-.7zM12 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M9 2h6l1 2h5v3H3V4h5zM5 9h14l-1 13H6z"/></svg>',
   lock: '<svg viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3h1v11H6V10zm2 0h6V7a3 3 0 0 0-6 0z"/></svg>',
   broom: '<svg viewBox="0 0 24 24"><path d="M20 2l2 2-7 7 1 1-2 2-1-1-7 9H2v-4l9-7-1-1 2-2 1 1z"/></svg>',
 };
@@ -217,14 +222,14 @@ export class Hud {
     // 하단: 차지 게이지 + 직업 슬롯
     this.bottom = el('div', 'hud-bottom', this.root);
     const charge = el('div', 'hud-charge', this.bottom);
-    el('span', 'hud-charge-label', charge).textContent = '차지';
     this.chargeFill = el('div', 'hud-charge-fill', el('div', 'hud-charge-track', charge));
     const row = el('div', 'hud-slots', this.bottom);
     const slots = {} as Record<ClassId, { box: HTMLElement; sub: HTMLElement }>;
     CLASS_ORDER.forEach((c, i) => {
       const box = el('div', `hud-slot hud-slot-${c}`, row);
-      el('span', 'hud-slot-icon', box);
-      el('span', 'hud-slot-name', box).textContent = CLASS_LABEL[c];
+      box.setAttribute('role', 'button');
+      box.setAttribute('aria-label', CLASS_LABEL[c]);
+      el('span', `hud-slot-icon portrait portrait-${c}`, box);
       slots[c] = { box, sub: el('span', 'hud-slot-sub', box) };
       el('span', 'hud-slot-key', box).textContent = String(i + 1);
       el('span', 'hud-slot-star', box).textContent = '★';
@@ -345,8 +350,8 @@ export class Hud {
       if (cool) s.box.style.setProperty('--wait', `${(cool.left * 360).toFixed(1)}deg`);
       s.box.classList.toggle('ready', state === 'active' && v.ready.includes(cls));
       s.box.classList.toggle('joined', joined);
-      setText(s.sub, state === 'cleaning' ? formatSeconds(v.cleanupRemaining) : state === 'locked' ? '잠김'
-        : cool ? formatSeconds(cool.seconds) : joined ? '합류' : '');
+      setText(s.sub, state === 'cleaning' ? formatSeconds(v.cleanupRemaining) 
+        : cool ? formatSeconds(cool.seconds) : '');
     }
   }
 

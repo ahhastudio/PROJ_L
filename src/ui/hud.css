@@ -137,7 +137,6 @@ body:has(.touch-ui.on) .hud-tree { display: none !important; }
 /* 습격: 집이 화면 아래 가운데에 있어 가리지 않게 왼쪽으로 */
 .hud-bottom.raid { left: 14px; transform: none; align-items: flex-start; }
 .hud-charge { display: flex; align-items: center; gap: 8px; width: min(300px, 60vw); }
-.hud-charge-label { font-size: 12px; font-weight: 700; flex: none; }
 .hud-charge-track {
   flex: 1; height: 10px; border-radius: 5px; overflow: hidden;
   background: rgba(10, 14, 24, 0.55); border: 1px solid rgba(255, 255, 255, 0.35);
@@ -162,9 +161,9 @@ body:has(.touch-ui.on) .hud-tree { display: none !important; }
 .hud-slot-archer { --c: #8fe08a; }
 .hud-slot-mage { --c: #ff9a5a; }
 .hud-slot-priest { --c: #ffe17a; }
-.hud-slot-icon { width: 18px; height: 18px; }
-.hud-slot-icon:empty { width: 14px; height: 14px; border-radius: 50%; background: var(--c); margin: 2px; }
-.hud-slot-name { font-size: 12px; font-weight: 700; line-height: 13px; }
+.hud-slot-icon { width: 46px; height: 46px; display: grid; place-items: center; overflow: hidden; }
+.hud-slot-icon svg { width: 22px; height: 22px; }
+.hud-slot[data-state='locked'] .hud-slot-icon, .hud-slot[data-state='cleaning'] .hud-slot-icon { background-image: none; }
 .hud-slot-sub { font-size: 10px; line-height: 11px; min-height: 11px; color: #d8d2c4; }
 .hud-slot[data-state='locked'] { border-color: rgba(255, 255, 255, 0.25); opacity: 0.55; }
 .hud-slot[data-state='locked'] .hud-slot-icon { color: #bbb; }
@@ -178,14 +177,13 @@ body:has(.touch-ui.on) .hud-tree { display: none !important; }
 .hud-slot.ready.fresh { animation: hud-ready 1.4s ease-in-out infinite alternate, hud-fresh 0.9s ease-in-out infinite alternate; }
 /* 다음 발사에 합류: 직업 색으로 채우고 위로 올라온다 */
 .hud-slot.joined { background: var(--c); color: #17130a; text-shadow: none; transform: translateY(-7px); border-color: #fff; }
-.hud-slot.joined .hud-slot-icon:empty { background: #17130a; }
 .hud-slot.joined .hud-slot-sub { color: #17130a; font-weight: 800; }
 /* 쿨타임: 남은 만큼 어두운 부채꼴이 덮는다 */
 .hud-slot.cooling::after {
   content: ''; position: absolute; inset: 0; border-radius: 6px; pointer-events: none;
   background: conic-gradient(rgba(6, 8, 14, 0.72) var(--wait, 0deg), transparent 0);
 }
-.hud-slot.cooling .hud-slot-sub, .hud-slot.cooling .hud-slot-name { position: relative; z-index: 1; }
+.hud-slot.cooling .hud-slot-sub { position: relative; z-index: 1; }
 
 /* ---- 알림·골드 연출 ---- */
 /* 습격: 거리 바 대신 남은 수·거리 글자, 조준점 둘레의 방향 화살표, 큰 경고 */
