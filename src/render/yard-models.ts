@@ -1,6 +1,7 @@
 // 마당 모델: 둥근 울타리와 문, 마당 소품(빨랫줄, 장작더미, 해먹, 우물, 벤치, 통, 우체통), 문까지 오솔길.
 // 모두 꼭짓점 색을 합친 메시 하나 + 외곽선. 원점은 바닥 가운데, 앞은 -z.
 import * as THREE from 'three';
+import { groundDetail } from './ground-detail';
 import { box, cone, cyl, merge, part, prism, WOOD, WOOD_LIGHT } from './models';
 import { bakedProp } from './prop-assets';
 import { simToWorld, yawOf } from './scene';
@@ -20,6 +21,9 @@ function toXZ(wx: number, wy: number): [number, number] {
   return [tmp.x, tmp.z];
 }
 
+/** 구운 울타리 한 칸의 길이(m, x 방향) */
+const RAIL_LEN = 2.31;
+
 /** 집 원점 기준 방위 b, 반지름 r 자리의 화면 좌표 (x, z). */
 function polar(r: number, b: number): [number, number] {
   return toXZ(r * Math.sin(b), r * Math.cos(b));
@@ -33,6 +37,7 @@ export function ringFence(radius: number, gapHalf: number, sectors = 1): { mesh:
   const span = Math.PI * 2 - gapHalf * 2;
   const n = Math.max(8, Math.round((span * radius) / 2));
   const S = Math.max(1, Math.min(n, sectors));
+  const rail = bakedProp('fence');
   const out: { mesh: THREE.Mesh; bearing: number }[] = [];
   for (let k = 0; k < S; k++) {
     const i0 = Math.round((n * k) / S), i1 = Math.round((n * (k + 1)) / S);
@@ -42,7 +47,7 @@ export function ringFence(radius: number, gapHalf: number, sectors = 1): { mesh:
       const b = gapHalf + (span * i) / n;
       const [x, z] = polar(radius, b);
       // 칸 사이 기둥은 앞 칸에만(겹치지 않게), 마지막 칸은 끝 기둥까지
-      if (i < i1 || k === S - 1) {
+      if (!rail && (i < i1 || k === S - 1)) {
         parts.push(part(box(0.18, 1.2, 0.18), WOOD_LIGHT, { x, y: 0.6, z, ry: yawOf(b) }));
         parts.push(part(cone(0.14, 0.2, 4), WOOD_LIGHT, { x, y: 1.3, z, ry: Math.PI / 4 + yawOf(b) }));
       }
@@ -51,6 +56,11 @@ export function ringFence(radius: number, gapHalf: number, sectors = 1): { mesh:
         const len = Math.hypot(dx, dz);
         const ry = -Math.atan2(dz, dx);
         const mx = (x + prev[0]) / 2, mz = (z + prev[1]) / 2;
+        if (rail) {
+          parts.push(rail.clone().scale(len / RAIL_LEN, 0.95, 1).rotateY(ry).translate(mx, 0, mz));
+          prev = [x, z];
+          continue;
+        }
         parts.push(part(box(len, 0.12, 0.08), 0xd8bf8e, { x: mx, y: 0.85, z: mz, ry }));
         parts.push(part(box(len, 0.12, 0.08), 0xd8bf8e, { x: mx, y: 0.45, z: mz, ry }));
       }
@@ -64,6 +74,8 @@ export function ringFence(radius: number, gapHalf: number, sectors = 1): { mesh:
 /** 울타리 문: 두 기둥과 아치, 작은 지붕. 원점은 문 가운데, 폭 width. */
 export function yardGate(width: number): THREE.Mesh {
   // 들보는 숄더뷰 눈높이(2.7m)보다 높아, 마당에서 문 너머 지평선(마왕성)이 가리지 않는다
+  const arch = bakedProp('arch');
+  if (arch) return mesh([arch.clone().scale(width / 3.4, 1, 1)], 0.04);
   const h = width / 2, top = 3.5;
   const parts: THREE.BufferGeometry[] = [];
   for (const s of [-1, 1]) {
@@ -208,5 +220,5 @@ export function path(simPoints: [number, number][], half: number, color: number)
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   geo.setIndex(index);
   geo.computeVertexNormals();
-  return new THREE.Mesh(geo, toonMaterial(0xffffff, { vertexColors: true }));
+  return new THREE.Mesh(geo, groundDetail(toonMaterial(0xffffff, { vertexColors: true }), 'road'));
 }
