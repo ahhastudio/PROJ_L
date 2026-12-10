@@ -803,8 +803,10 @@ export class Game {
     this.raid.info = nearestRaider(sim.monsters, this.x, this.y);
     this.placeParty();
     this.party.setPose(this.x, this.y, this.aim, false);
-    if (placing) this.raidPlace.open((cls, i) => { sim.place(cls, i); this.placeParty(); }, () => clock.ready());
-    else this.warnRaid();
+    if (placing) {
+      this.input.releasePointer();
+      this.raidPlace.open((cls, i) => { sim.place(cls, i); this.placeParty(); }, () => clock.ready());
+    } else this.warnRaid();
   }
 
   /** 동료를 배치한 자리에 세운다(주인공의 자리는 비어 있다). */
@@ -1002,7 +1004,7 @@ export class Game {
     this.charge = this.zoom = 0;
     this.party.setCharge(0);
     this.input.suspend();
-    if (document.pointerLockElement) document.exitPointerLock();
+    this.input.releasePointer();
     if (!this.tree) {
       this.tree = new TreeScreen({
         parent: document.body, data: this.data, progress: this.progress,

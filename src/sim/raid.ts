@@ -106,7 +106,7 @@ export class RaidSim {
       });
     }
     this.leakLimit = Math.max(1, size.count * r.leakShare);
-    this.horde = new Horde(this.monsters, this.rocks);
+    this.horde = new Horde(this.monsters, this.rocks, this.streams);
     this.posts = POSTS.map(([a, d]) => {
       const w = toWorld(d, 0, 0, 0, this.bearing + a);
       return { x: w.wx, y: w.wy };

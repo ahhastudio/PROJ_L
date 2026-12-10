@@ -609,6 +609,17 @@ describe('Input: 멈춤(suspend)·재개(resume)', () => {
     expect(input.poll(0.016)).toMatchObject({ charging: false, firePressed: false, fireReleased: false, fireCancelled: false });
   });
 
+  it('releasePointer: 잡고 있던 포인터 잠금을 풀어 커서로 단추를 누를 수 있다', () => {
+    const { doc, canvas, input } = setup();
+    doc.pointerLockElement = canvas;
+    doc.dispatchEvent(ev('pointerlockchange'));
+    input.releasePointer();
+    expect(doc.pointerLockElement).toBeNull();
+    doc.pointerLockElement = 'other';
+    input.releasePointer();
+    expect(doc.pointerLockElement).toBe('other');
+  });
+
   it('멈춘 동안의 회전 픽셀은 버려진다', () => {
     const { win, doc, canvas, input } = setup();
     doc.pointerLockElement = canvas;

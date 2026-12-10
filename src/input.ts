@@ -444,6 +444,11 @@ export class Input {
     this.suspended = false;
   }
 
+  /** 잡고 있던 포인터 잠금을 푼다(커서로 눌러야 하는 화면). */
+  releasePointer(): void {
+    if (this.doc.pointerLockElement === this.target) this.doc.exitPointerLock();
+  }
+
   get isSuspended(): boolean { return this.suspended; }
 
   /** 모든 리스너를 떼고 터치 UI를 지우며, 잡고 있던 포인터 잠금을 푼다. */

@@ -273,3 +273,17 @@ describe('집 업그레이드', () => {
     expect(count(0.5)).toBeGreaterThan(count(1) * 1.6);
   });
 });
+
+describe('길목 바위', () => {
+  it('바위 뒤에 끼어 멈추는 몬스터가 없다', () => {
+    const d = { ...data, balance: { ...b, raid: { ...r, counts: [300, 1000, 1500, 1500] } } };
+    const left: number[] = [];
+    for (const index of [1, 2, 3]) for (const seed of [1, 2, 3, 4]) {
+      const sim = new RaidSim(d, index, seed);
+      const stats = mkStats(['sword'], { house: { ...mkStats([]).house, hp: 1e9 } });
+      for (let t = 0; t < 110 && sim.outcome === 'ongoing'; t += 1 / 20) sim.step(stats, 1 / 20);
+      left.push(sim.monsters.filter((m) => m.alive).length);
+    }
+    expect(left).toEqual(left.map(() => 0));
+  }, 60000);
+});
