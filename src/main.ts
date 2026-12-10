@@ -15,6 +15,9 @@ import { GAME_DATA } from './sim/data';
 import { corridorMonsters, toWorld } from './sim/field';
 import { findUnion } from './sim/unions';
 import { newProgress } from './sim/progress';
+import { RaidSim } from './sim/raid';
+import { computeStats } from './sim/stats';
+import { HordeView } from './render/horde-view';
 import { RunSim } from './sim/run';
 import { monsterGold, monsterHp } from './sim/spawn';
 import { CLASS_ORDER } from './sim/types';
@@ -320,6 +323,39 @@ function fxZone(at: number, type: string): SceneSetup {
   };
 }
 
+/** 습격의 떼: index번째 습격을 seconds초 흘린 뒤 이어서. 쏘지 않는 파티. shot이면 첫 프레임에 폭발을 하나 낸다. */
+function hordeScene(index: number, seconds: number, shot = false): SceneSetup {
+  return ({ stage, rig }) => {
+    const p = newProgress();
+    Object.assign(p.levels, { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 });
+    const stats = computeStats(p, GAME_DATA);
+    const idle = { ...stats, active: ['sword'] as ClassId[], main: 'sword' as ClassId };
+    const sim = new RaidSim(GAME_DATA, index, 11);
+    const horde = new HordeView(stage);
+    horde.start(sim.monsters, sim.rocks);
+    const spot: Spot = { x: 0, y: 0, bearing: sim.bearing };
+    spot.x = Math.sin(sim.bearing) * 11.5; spot.y = Math.cos(sim.bearing) * 11.5;
+    const party = partyAt(stage, spot);
+    party.setPosts(new Map(ALL.map((c) => [c, sim.posts[sim.postOf(c)]])), sim.bearing);
+    for (let i = 0; i < seconds * 60; i++) sim.step(idle, 1 / 60);
+    let t = 0;
+    let hit = !shot;
+    return (dt) => {
+      rig.setRaid(spot.x, spot.y, spot.bearing, 0, BALANCE.raid.lookDownDeg * DEG);
+      rig.snap();
+      if (!hit && (t += dt) > 0) {
+        hit = true;
+        const x = Math.sin(sim.streams[0]) * 55, y = Math.cos(sim.streams[0]) * 55;
+        horde.exploded(x, y, 14);
+        for (const m of sim.monsters) if (m.alive && Math.hypot(m.wx - x, m.wy - y) < 14) { m.alive = false; horde.killed(m.id); }
+      }
+      horde.update(rig.focusX, rig.focusY, Math.min(dt, shot && t < 0.5 ? 0.06 : 0.033));
+      t += 0.06;
+      party.update(dt);
+    };
+  };
+}
+
 /** 합동기 신수: 튀어나온 지 seconds초의 순간에 멈춰 게임과 같은 카메라로 본다. */
 function beastScene(seconds: number, members: ClassId[], open = members): SceneSetup {
   return ({ stage, world, rig }) => {
@@ -370,6 +406,10 @@ function skillScene(cls: Projectile['cls'], at: number, members: ClassId[] = [],
 
 const SCENES: Record<string, SceneSetup> = {
   ...Object.fromEntries([0.5, 0.9, 1.3, 1.5, 1.8].map((s) => [`fx-beasts-${s * 10}`, beastScene(s, ALL)])),
+  'horde-0': hordeScene(0, 14),
+  'horde-3': hordeScene(3, 17),
+  'horde-far': hordeScene(3, 4),
+  'horde-hit': hordeScene(3, 16, true),
   'fx-beast-pair': beastScene(0.7, ['sword', 'archer'], ['archer']),
   'fx-union': skillScene('union', 300, ['sword', 'archer', 'mage', 'priest']),
   'fx-union2': skillScene('union', 300, ['archer', 'priest']),

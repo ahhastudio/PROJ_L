@@ -37,8 +37,16 @@ export interface Balance {
    * warnSeconds: '습격!' 경고(실제 초, 그동안 몬스터는 서 있다), lingerSeconds: 결과가 난 뒤 결과 패널까지(실제 초).
    * 화면만: lookDownDeg 습격 카메라가 마당 구도에서 더 내려다보는 각(도), breachFlash·breachShake 들이닥칠 때 번쩍임·흔들림
    */
+  /**
+   * 습격(대물량): counts 마릿수, budget 이 몇 마리 몫의 체력·골드를 나눠 갖나, streams 갈래 수, streamHalf 갈래의 반폭(라디안), leakShare 마당에
+   * 닿아도 되는 몫, knock 폭발에 밀리는 빠르기(m/s), endless* 네 번 막은 뒤의 주기(판)·배율, companion* 동료 발사, slow* 성직자 자리 둘레
+   */
   raid: { startMin: number; startMax: number; walkSpeed: number; spread: number;
-          rewardMult: number; countBase: number; countPerRaid: number; hpFactors: number[];
+          rewardMult: number; counts: number[]; budget: number[]; hpFactors: number[];
+          streams: number[]; streamHalf: number; leakShare: number; knock: number;
+          endlessEvery: number; endlessHp: number; endlessCount: number; countCap: number;
+          placeSeconds: number; companionInterval: number; companionPower: number; companionRange: Record<ClassId, number>;
+          slowRadius: number; slowFactor: number;
           warnSeconds: number; lingerSeconds: number; lookDownDeg: number; breachFlash: number; breachShake: number };
   /**
    * 화면만: 마왕성이 무너지는 시간, 엔딩 패널이 뜨기까지(실제 초), 무너지는 동안의 흔들림(1초당),
@@ -184,6 +192,8 @@ export type SimEvent =
   | { type: 'explode'; projId: number; d: number; x: number; radius: number }
   | { type: 'kill'; monsterId: number; gold: number; by: Attacker }
   | { type: 'projEnd'; projId: number; d: number; x: number; reason?: ProjEndReason }
+  /** 몬스터 하나가 마당에 닿아 사라졌다 */
+  | { type: 'raidLeak'; monsterId: number }
   | { type: 'raidBreach' }
   | { type: 'finished' };
 /** ox·oy: 발사 지점 세계 좌표, bearing: 방위(라디안, 흔들림 반영 후), chargeRatio: 0..1, pitch: 높낮이(라디안, 0 수평, 위 +) */
@@ -192,6 +202,8 @@ export interface RunResult { distance: number; kills: number; gold: number; demo
 export interface Progress {
   version: 1; gold: number; levels: Record<string, number>; bestDistance: number; runs: number;
   raidsCleared: number; raidPending: boolean;
+  /** 마지막으로 습격을 막았을 때의 판 수 */
+  raidAtRun: number;
   cleanup: { classes: ClassId[]; remaining: number };
   demonLordDefeated: boolean;
   landmarksDone: string[];

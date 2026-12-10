@@ -48,8 +48,13 @@
     }
   },
   "raid": {
-    "startMin": 120, "startMax": 200, "walkSpeed": 4, "spread": 0.35,
-    "rewardMult": 5, "countBase": 12, "countPerRaid": 12, "hpFactors": [1.2, 2.0, 7.5, 30.0],
+    "startMin": 120, "startMax": 220, "walkSpeed": 5, "spread": 0.35,
+    "rewardMult": 5, "counts": [240, 700, 1500, 3000], "budget": [12, 24, 36, 48], "hpFactors": [1.2, 2.0, 7.5, 30.0],
+    "streams": [1, 2, 2, 3], "streamHalf": 0.1, "leakShare": 0.1, "knock": 14,
+    "endlessEvery": 5, "endlessHp": 1.5, "endlessCount": 1.1, "countCap": 4000,
+    "placeSeconds": 20, "companionInterval": 1.2, "companionPower": 0.35,
+    "companionRange": { "sword": 60, "archer": 170, "mage": 110, "priest": 90 },
+    "slowRadius": 22, "slowFactor": 0.55,
     "warnSeconds": 2, "lingerSeconds": 1.2,
     "lookDownDeg": 9, "breachFlash": 0.6, "breachShake": 0.5
   },

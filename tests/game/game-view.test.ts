@@ -132,11 +132,11 @@ describe('습격 HUD', () => {
   });
 
   it('습격 중: 마당 HUD(차지·슬롯)에 습격 방위와 남은 수·가장 가까운 거리', () => {
-    const v = buildHudView(state({ mode: 'raid', charge: 0.6, raid: { left: 7, distance: 84.2, bearing: 1.2 } }), GAME_DATA);
+    const v = buildHudView(state({ mode: 'raid', charge: 0.6, raid: { left: 7, distance: 84.2, bearing: 1.2 }, house: 0.8 }), GAME_DATA);
     expect(v.phase).toBe('yard');
     expect(v.charge).toBe(0.6);
     expect(v.raidBearing).toBe(1.2);
-    expect(v.raid).toEqual({ left: 7, distance: 84.2 });
+    expect(v.raid).toEqual({ left: 7, distance: 84.2, house: 0.8 });
   });
 
   it('습격이 아니면 습격 칸은 비고, 엔딩 동안 HUD는 숨는다', () => {

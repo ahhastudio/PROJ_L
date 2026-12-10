@@ -39,7 +39,7 @@ describe('save', () => {
     const kv = memKV();
     const p: Progress = {
       version: 1, gold: 123.5, levels: { root: 2, other: 3 }, bestDistance: 4321, runs: 7,
-      raidsCleared: 2, raidPending: true, cleanup: { classes: ['mage', 'sword'], remaining: 30 },
+      raidsCleared: 2, raidPending: true, raidAtRun: 3, cleanup: { classes: ['mage', 'sword'], remaining: 30 },
       demonLordDefeated: true, landmarksDone: ['boar_chief', 'yeti_bro'],
       main: 'mage', cooldowns: { sword: 0, archer: 12, mage: 0, priest: 3.5 }, unionSeen: true,
     };
@@ -120,9 +120,11 @@ describe('save', () => {
     expect(loadRaw(save({ bestDistance: 250.5 })).bestDistance).toBe(250.5);
   });
 
-  it('raidsCleared is an integer in 0..gatekeepers', () => {
-    const max = GAME_DATA.zones.gatekeepers.length;
-    expect(loadRaw(save({ raidsCleared: 99 })).raidsCleared).toBe(max);
+  it('raidsCleared is an integer >= 0 (네 번 뒤로도 센다), raidAtRun은 없으면 판 수', () => {
+    expect(loadRaw(save({ raidsCleared: 99 })).raidsCleared).toBe(99);
+    expect(loadRaw(save({ runs: 40, raidAtRun: undefined })).raidAtRun).toBe(40);
+    expect(loadRaw(save({ runs: 40, raidAtRun: 37 })).raidAtRun).toBe(37);
+    expect(loadRaw(save({ runs: 40, raidAtRun: 90 })).raidAtRun).toBe(40);
     expect(loadRaw(save({ raidsCleared: -3 })).raidsCleared).toBe(0);
     expect(loadRaw(save({ raidsCleared: 2.9 })).raidsCleared).toBe(2);
   });

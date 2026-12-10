@@ -447,6 +447,21 @@ describe('습격·엔딩 흐름', () => {
     expect(c.phase).toBe('done');
   });
 
+  it('동료가 있으면 배치부터: 시간이 다 되거나 준비를 마치면 경고', () => {
+    const c = new RaidClock(2, 1, 10);
+    expect(c.phase).toBe('place');
+    expect(c.placeLeft).toBe(10);
+    expect(c.update(4, 'ongoing')).toBeNull();
+    expect(c.placeLeft).toBe(6);
+    expect(c.update(7, 'ongoing')).toBe('warn');
+    expect(c.placeLeft).toBe(0);
+    const d = new RaidClock(2, 1, 10);
+    d.ready();
+    expect(d.update(0.1, 'ongoing')).toBe('warn');
+    d.ready();
+    expect(d.update(0.1, 'ongoing')).toBeNull();
+  });
+
   it('집 정리 시간: 실제 시간으로 줄고, 남은 초가 바뀔 때와 끝날 때 저장, 끝나는 순간 한 번 ended', () => {
     const p = newProgress();
     expect(stepCleanup(p, 1)).toEqual({ ended: false, save: false });

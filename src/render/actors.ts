@@ -50,6 +50,9 @@ export class Party {
   private resting = false;
   /** 무기 끝 차지 빛의 세기 배율(연출 단계: 처음엔 은은하게) */
   private glowGain = 1;
+  /** 습격에서 동료가 서는 자리(없으면 대형) */
+  private posts: ReadonlyMap<ClassId, { x: number; y: number }> | null = null;
+  private postBearing = 0;
   private readonly tmp = new THREE.Vector3();
 
   constructor(stage: Stage, balance: Balance) {
@@ -99,6 +102,18 @@ export class Party {
     this.bearing = bearing;
     this.moving = moving;
     this.place();
+  }
+
+  /** 습격: 동료를 저마다의 자리에 세워 bearing을 보게 한다. null이면 대형으로 돌아온다. */
+  setPosts(posts: ReadonlyMap<ClassId, { x: number; y: number }> | null, bearing = 0): void {
+    this.posts = posts;
+    this.postBearing = bearing;
+    this.place();
+  }
+
+  /** 마당 밖 자기 자리에 나가 있는 동료인가. */
+  private posted(cls: ClassId): { x: number; y: number } | null {
+    return cls === this.mainCls ? null : this.posts?.get(cls) ?? null;
   }
 
   /** 노는 중이면 저마다 놀이 자세를 잡는다(정리 중인 직업은 하던 빗자루질). */
@@ -170,7 +185,7 @@ export class Party {
   chestPoints(h: number, out: { x: number; y: number; h: number }[]): { x: number; y: number; h: number }[] {
     out.length = 0;
     for (const hero of this.heroes) {
-      if (!hero.visible || hero.cleaning) continue;
+      if (!hero.visible || hero.cleaning || this.posted(hero.cls)) continue;
       const [wx, wy] = this.spotOf(hero.cls, this.balance);
       out.push({ x: wx, y: wy, h });
     }
@@ -237,6 +252,8 @@ export class Party {
    */
   private spotOf(cls: ClassId, b: Balance): [number, number] {
     if (cls === this.mainCls) return [this.x, this.y];
+    const post = this.posted(cls);
+    if (post) return [post.x, post.y];
     const [d, x] = FORMATION[CLASS_ORDER.filter((c) => c !== this.mainCls).indexOf(cls)];
     const w = toWorld(d, x, this.x, this.y, this.bearing);
     let c = clampToYard(w.wx, w.wy, b);
@@ -267,8 +284,8 @@ export class Party {
         loop = 'sweep';
       } else {
         const [wx, wy] = this.spotOf(h.cls, b);
-        this.stage.place(h.actor.object, wx, wy, 0, this.bearing + Math.PI);
-        loop = this.charging(h) ? 'charge' : this.moving ? 'walk' : this.resting ? 'rest' : 'idle';
+        this.stage.place(h.actor.object, wx, wy, 0, (this.posted(h.cls) ? this.postBearing : this.bearing) + Math.PI);
+        loop = this.charging(h) ? 'charge' : this.moving && !this.posted(h.cls) ? 'walk' : this.resting ? 'rest' : 'idle';
       }
       if (loop !== h.loop) { h.loop = loop; h.actor.play(loop); }
     }

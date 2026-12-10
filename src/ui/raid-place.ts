@@ -1,0 +1,97 @@
+// 습격 전 동료 배치 화면: 자리 단추(화면에 비친 다섯 자리)를 누르면 그 동료를 들고, 다른 자리를 누르면 놓는다(있던 동료와 바꾼다).
+import './raid-place.css';
+import type { ClassId } from '../sim/types';
+import { CLASS_LABEL } from './hud';
+
+export interface PlaceView {
+  /** 자리마다: 화면 위치(px)와 그 자리의 동료(없으면 null) */
+  pads: readonly { x: number; y: number; cls: ClassId | null }[];
+  seconds: number;
+}
+
+export class RaidPlace {
+  private readonly root = document.createElement('div');
+  private readonly sub = document.createElement('div');
+  private readonly pads: HTMLButtonElement[] = [];
+  private view: PlaceView = { pads: [], seconds: 0 };
+  private picked: ClassId | null = null;
+  private onMove: (cls: ClassId, pad: number) => void = () => {};
+  private onStart: () => void = () => {};
+
+  constructor(parent: HTMLElement, private readonly colors: Record<ClassId, string>, padCount: number) {
+    this.root.className = 'place';
+    this.root.hidden = true;
+    const head = document.createElement('div');
+    head.className = 'place-head';
+    const title = document.createElement('div');
+    title.className = 'place-title';
+    title.textContent = '몬스터 떼가 몰려온다!';
+    this.sub.className = 'place-sub';
+    head.append(title, this.sub);
+    this.root.append(head);
+    for (let i = 0; i < padCount; i++) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'place-pad';
+      b.addEventListener('click', () => this.press(i));
+      this.pads.push(b);
+      this.root.append(b);
+    }
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'place-go';
+    go.textContent = '시작';
+    go.addEventListener('click', () => this.onStart());
+    this.root.append(go);
+    parent.append(this.root);
+    window.addEventListener('keydown', this.onKey);
+  }
+
+  get isOpen(): boolean { return !this.root.hidden; }
+
+  open(onMove: (cls: ClassId, pad: number) => void, onStart: () => void): void {
+    this.onMove = onMove;
+    this.onStart = onStart;
+    this.picked = null;
+    this.root.hidden = false;
+  }
+
+  close(): void { this.root.hidden = true; }
+
+  update(v: PlaceView): void {
+    this.view = v;
+    const text = this.picked
+      ? `${CLASS_LABEL[this.picked]}를 둘 자리를 고르세요`
+      : `동료를 누르고 옮길 자리를 누르세요 · ${Math.ceil(v.seconds)}초 뒤 시작`;
+    if (this.sub.textContent !== text) this.sub.textContent = text;
+    v.pads.forEach((p, i) => {
+      const b = this.pads[i];
+      b.style.transform = `translate(${(p.x - 42).toFixed(1)}px, ${(p.y - 22).toFixed(1)}px)`;
+      const label = p.cls ? CLASS_LABEL[p.cls] : '빈자리';
+      if (b.textContent !== label) b.textContent = label;
+      b.classList.toggle('filled', p.cls !== null);
+      b.classList.toggle('picked', p.cls !== null && p.cls === this.picked);
+      b.style.setProperty('--c', p.cls ? this.colors[p.cls] : '#ffffff');
+    });
+  }
+
+  dispose(): void {
+    window.removeEventListener('keydown', this.onKey);
+    this.root.remove();
+  }
+
+  private press(i: number): void {
+    const here = this.view.pads[i]?.cls ?? null;
+    if (this.picked === null) { this.picked = here; return; }
+    if (here !== this.picked) this.onMove(this.picked, i);
+    this.picked = null;
+  }
+
+  /** Enter는 초점이 단추에 있으면 그 단추 것, 아니면 시작. */
+  private readonly onKey = (e: KeyboardEvent): void => {
+    if (!this.isOpen || e.repeat || e.code !== 'Enter') return;
+    if (e.target instanceof HTMLButtonElement && this.root.contains(e.target)) return;
+    e.preventDefault();
+    this.onStart();
+  };
+}

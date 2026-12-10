@@ -152,17 +152,25 @@ export function endingDue(demonLordKilled: boolean, defeatedBefore: boolean): bo
   return demonLordKilled && !defeatedBefore;
 }
 
-export type RaidPhase = 'warn' | 'fight' | 'linger' | 'done';
+export type RaidPhase = 'place' | 'warn' | 'fight' | 'linger' | 'done';
 
 /**
- * 습격의 단계(실제 시간): 경고(warnSeconds, 몬스터는 아직 서 있다) → 싸움(sim이 돈다, 쏠 수 있다)
+ * 습격의 단계(실제 시간): 동료 배치(placeSeconds, 0이면 없음; ready()로 일찍 끝낸다) → 경고(warnSeconds, 몬스터는 아직 서 있다) → 싸움(sim이 돈다, 쏠 수 있다)
  * → sim 결과가 나면 잠깐 머문다(lingerSeconds, 마지막 처치·들이닥침을 보여 준다) → 끝(결과 패널).
  */
 export class RaidClock {
-  phase: RaidPhase = 'warn';
+  phase: RaidPhase;
   private t = 0;
 
-  constructor(private readonly warnSeconds: number, private readonly lingerSeconds: number) {}
+  constructor(private readonly warnSeconds: number, private readonly lingerSeconds: number, private readonly placeSeconds = 0) {
+    this.phase = placeSeconds > 0 ? 'place' : 'warn';
+  }
+
+  /** 배치에 남은 시간(초). */
+  get placeLeft(): number { return this.phase === 'place' ? Math.max(0, this.placeSeconds - this.t) : 0; }
+
+  /** 배치를 마쳤다. */
+  ready(): void { if (this.phase === 'place') this.t = this.placeSeconds; }
 
   get fighting(): boolean { return this.phase === 'fight'; }
 
@@ -170,6 +178,7 @@ export class RaidClock {
   update(dt: number, outcome: 'ongoing' | 'success' | 'fail'): RaidPhase | null {
     if (this.phase === 'done') return null;
     this.t += Number.isFinite(dt) && dt > 0 ? dt : 0;
+    if (this.phase === 'place') return this.t >= this.placeSeconds ? this.enter('warn') : null;
     if (this.phase === 'warn') return this.t >= this.warnSeconds ? this.enter('fight') : null;
     if (this.phase === 'fight') return outcome === 'ongoing' ? null : this.enter('linger');
     return this.t >= this.lingerSeconds ? this.enter('done') : null;

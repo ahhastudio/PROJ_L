@@ -1,4 +1,6 @@
-import { toLocal, toWorld } from './field';
+import { companions } from './companions';
+import { toWorld } from './field';
+import { Horde, type Rock } from './horde';
 import { burnDemonic, createProjectile, stepProjectile } from './projectiles';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
@@ -9,58 +11,122 @@ import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, ShotCl
 const EPS = 1e-9;
 const PROJECTILE_OVERSHOOT = 50;   // 시작 구역 끝을 이만큼 넘으면 기술 소멸(m)
 
-interface Scheduled { at: number; cls: ShotClass; launch: Launch; stats: PartyStats; union?: UnionSpec; }
+/** 동료를 놓는 다섯 자리: 습격 방위에서 벗어난 각(라디안)과 집에서의 거리(m). 왼쪽에서 오른쪽으로. */
+const POSTS: readonly (readonly [number, number])[] = [[-0.75, 30], [-0.3, 42], [0, 24], [0.3, 42], [0.75, 30]];
+/** 처음 자리(POSTS 번호) */
+const DEFAULT_POST: Record<ClassId, number> = { sword: 2, archer: 1, mage: 3, priest: 0 };
+/** 길목: 갈래의 이 거리(m)에 이만한 틈(반폭 m)을 두고 바위가 양쪽에 선다. */
+const GAP_AT = 78;
+const GAP_HALF = 4;
+const ROCK_R = [3.2, 2.6];
 
-/** 습격: 몬스터가 집으로 걸어오는 동안 플레이어가 반복해서 쏜다. */
+interface Scheduled { cls: ShotClass; launch: Launch; stats: PartyStats; union?: UnionSpec; }
+
+/** index번째(0부터) 습격의 마릿수, 몇 마리 몫인지, 체력 배율, 갈래 수. 네 번 뒤로는 끝없이 세진다. */
+export function raidSize(index: number, data: GameData): { tier: number; count: number; budget: number; hpFactor: number; streams: number } {
+  const r = data.balance.raid;
+  const tier = Math.min(index, r.counts.length - 1);
+  const extra = index - tier;
+  return {
+    tier, budget: r.budget[tier], streams: r.streams[tier],
+    count: Math.min(r.countCap, Math.round(r.counts[tier] * r.endlessCount ** extra)),
+    hpFactor: r.hpFactors[tier] * r.endlessHp ** extra,
+  };
+}
+
+/** 습격: 몬스터 떼가 집으로 흘러오는 동안 플레이어가 반복해서 쏘고, 동료는 자기 자리에서 스스로 쏜다. */
 export class RaidSim {
-  /** 위치의 기준은 wx·wy. d·x는 step() 중 기술마다 쓰는 임시 값이고, step()이 끝나면 살아 있는 몬스터는 d = 집에서의 거리, x = 0. */
+  /** 위치의 기준은 wx·wy. step()이 끝나면 살아 있는 몬스터는 d = 집에서의 거리, x = 0. id는 배열 번호. */
   readonly monsters: Monster[] = [];
+  /** 나는 기술. 끝난 것은 다음 step에서 빠진다. */
   readonly projectiles: Projectile[] = [];
   /** 몰려오는 중심 방위(라디안, 0 = 정북, 시계 방향). */
   readonly bearing: number;
+  /** 갈래들의 방위 */
+  readonly streams: number[] = [];
+  readonly rocks: Rock[] = [];
+  /** 동료를 놓을 수 있는 자리(세계 좌표) */
+  readonly posts: readonly { x: number; y: number }[];
   outcome: 'ongoing' | 'success' | 'fail' = 'ongoing';
   time = 0;
+  /** 집의 상태: 1 멀쩡 .. 0 엉망(실패) */
+  house = 1;
+  private readonly horde: Horde;
+  private readonly leakLimit: number;
   private readonly schedule: Scheduled[] = [];
+  private readonly post: Record<ClassId, number> = { ...DEFAULT_POST };
+  /** 동료별 다음 발사까지 남은 초 */
+  private readonly wait: Record<ClassId, number>;
+  /** 동료 기술의 닿는 거리 */
+  private readonly reach = new Map<number, number>();
+  private readonly near: Monster[] = [];
   private sanctuaryPending = false;
   private sanctuaryDone = false;
   private nextProjId = 1;
+  private leaked = 0;
   private kills = 0;
   private gold = 0;
 
   constructor(private readonly data: GameData, raidIndex: number, seed: number) {
     const rng = new Rng(seed);
-    const b = data.balance;
-    const r = b.raid;
-    const gate = data.zones.gatekeepers[raidIndex];
+    const r = data.balance.raid;
+    const size = raidSize(raidIndex, data);
+    const gate = data.zones.gatekeepers[size.tier];
     const zone = data.zones.zones.find((z) => z.from === gate)!;
+    const share = size.budget / size.count;
     this.bearing = rng.range(0, 2 * Math.PI);
-    const count = r.countBase + r.countPerRaid * raidIndex;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < size.streams; i++) {
+      const k = size.streams === 1 ? 0 : (i / (size.streams - 1)) * 2 - 1;
+      const s = this.bearing + k * r.spread;
+      this.streams.push(s);
+      for (const side of [-1, 1]) {
+        let x = GAP_HALF;
+        for (const radius of ROCK_R) {
+          const w = toWorld(GAP_AT + (x - GAP_HALF) * 0.4, side * (x + radius), 0, 0, s);
+          this.rocks.push({ x: w.wx, y: w.wy, r: radius });
+          x += radius * 2 - 0.6;
+        }
+      }
+    }
+    for (let i = 0; i < size.count; i++) {
       const type = zone.types[rng.int(0, zone.types.length - 1)];
       const def = data.monsters[type];
-      const hp = monsterHp(type, gate, data) * r.hpFactors[raidIndex];
-      const bearing = this.bearing + rng.range(-r.spread, r.spread);
+      const hp = monsterHp(type, gate, data) * size.hpFactor * share;
+      const bearing = this.streams[i % size.streams] + rng.range(-r.streamHalf, r.streamHalf);
       const dist = rng.range(r.startMin, r.startMax);
       const w = toWorld(dist, 0, 0, 0, bearing);
       this.monsters.push({
         id: i, key: `raid:${i}`, type, d: dist, x: 0,
-        wx: w.wx, wy: w.wy, hp, maxHp: hp, gold: monsterGold(type, gate, data),
+        wx: w.wx, wy: w.wy, hp, maxHp: hp, gold: monsterGold(type, gate, data) * share,
         radius: def.radius, height: def.height, demonic: def.demonic, blocksRoad: def.blocksRoad, alive: true, burned: false,
       });
     }
+    this.leakLimit = Math.max(1, size.count * r.leakShare);
+    this.horde = new Horde(this.monsters, this.rocks);
+    this.posts = POSTS.map(([a, d]) => {
+      const w = toWorld(d, 0, 0, 0, this.bearing + a);
+      return { x: w.wx, y: w.wy };
+    });
+    // 어긋나게 시작해 한꺼번에 쏘지 않는다
+    const gap = r.companionInterval / CLASS_ORDER.length;
+    this.wait = { sword: gap, archer: gap * 2, mage: gap * 3, priest: gap * 4 };
   }
 
-  /** 지금 시각부터 launchGap 간격으로 기술을 발사하도록 예약한다. unionMembers가 둘 이상이면 그들의 합동기 하나만 바로. */
+  /** 그 직업이 동료일 때 서는 자리(posts의 번호). */
+  postOf(cls: ClassId): number { return this.post[cls]; }
+
+  /** 동료를 그 자리에 놓는다. 누가 있던 자리면 서로 바꾼다. */
+  place(cls: ClassId, index: number): void {
+    if (!(index >= 0 && index < this.posts.length)) return;
+    const other = CLASS_ORDER.find((c) => c !== cls && this.post[c] === index);
+    if (other) this.post[other] = this.post[cls];
+    this.post[cls] = index;
+  }
+
+  /** 주인공이 한 번 쏜다. unionMembers가 둘 이상이면 그들의 합동기. */
   fire(stats: PartyStats, launch: Launch, unionMembers: readonly ClassId[] = []): void {
-    let n = 0;
     const union = findUnion(unionMembers, this.data);
-    if (union) this.schedule.push({ at: this.time, cls: 'union', launch, stats, union });
-    else for (const cls of CLASS_ORDER) {
-      // 성직자는 주인공일 때만 빛의 물결을 쏜다
-      if (!stats.active.includes(cls) || (cls === 'priest' && stats.main !== 'priest')) continue;
-      this.schedule.push({ at: this.time + n * this.data.balance.launchGap, cls, launch, stats });
-      n++;
-    }
+    this.schedule.push(union ? { cls: 'union', launch, stats, union } : { cls: stats.main, launch, stats });
     if (!this.sanctuaryDone && stats.active.includes('priest')) {
       this.sanctuaryDone = true;
       this.sanctuaryPending = true;
@@ -72,53 +138,39 @@ export class RaidSim {
     if (this.outcome !== 'ongoing') return out;
     const b = this.data.balance;
     const r = b.raid;
+    this.dropFinished();
 
     if (this.sanctuaryPending) {
       this.sanctuaryPending = false;
       out.push({ type: 'sanctuary', reach: stats.priest.reach });
     }
-    for (let i = 0; i < this.schedule.length;) {
-      const s = this.schedule[i];
-      if (s.at > this.time + EPS) { i++; continue; }
-      this.schedule.splice(i, 1);
-      const p = createProjectile(this.nextProjId++, s.cls, { ...s.launch, pitch: 0 }, s.stats, b, 0, s.union);
-      this.projectiles.push(p);
-      out.push({ type: 'launch', cls: s.cls, projId: p.id });
-    }
+    for (const s of this.schedule.splice(0)) this.launch(s.cls, { ...s.launch, pitch: 0 }, s.stats, out, s.union);
+    this.companionShots(stats, dt, out);
 
+    const slow = companions(stats).includes('priest') ? this.posts[this.post.priest] : null;
+    this.horde.step(dt, this.time, (m) => slow && Math.hypot(m.wx - slow.x, m.wy - slow.y) < r.slowRadius ? r.walkSpeed * r.slowFactor : r.walkSpeed);
     for (const m of this.monsters) {
       if (!m.alive) continue;
-      const dist = Math.hypot(m.wx, m.wy);
-      const k = Math.max(0, dist - r.walkSpeed * dt) / dist;
-      m.wx *= k;
-      m.wy *= k;
+      m.d = Math.hypot(m.wx, m.wy);
+      m.x = 0;
+      if (m.d > b.yardRadius + EPS) continue;
+      m.alive = false;
+      this.leaked++;
+      out.push({ type: 'raidLeak', monsterId: m.id });
     }
-    if (this.monsters.some((m) => m.alive && Math.hypot(m.wx, m.wy) <= b.yardRadius)) {
-      this.resetRange();
+    this.house = Math.max(0, 1 - this.leaked / this.leakLimit);
+    if (this.house <= EPS) {
+      this.house = 0;
       this.time += dt;
       this.outcome = 'fail';
-      out.push({ type: 'raidBreach' });
-      out.push({ type: 'finished' });
+      out.push({ type: 'raidBreach' }, { type: 'finished' });
       return out;
     }
 
-    // 결계는 집을 중심으로 한 원: 거리는 집에서 잰다
-    for (const m of this.monsters) if (m.alive) m.d = Math.hypot(m.wx, m.wy);
+    // 성역은 집을 중심으로 한 원: 거리는 집에서 잰다
     burnDemonic(this.monsters, stats, dt, out);
-    for (const p of this.projectiles) {
-      for (const m of this.monsters) {
-        if (!m.alive) continue;
-        const l = toLocal(m.wx, m.wy, p.ox, p.oy, p.bearing);
-        m.d = l.d;
-        m.x = l.x;
-      }
-      stepProjectile(p, this.monsters, stats, b, dt, r.walkSpeed * dt, out);
-      if (p.alive && p.d > r.startMax + PROJECTILE_OVERSHOOT) {
-        p.alive = false;
-        out.push({ type: 'projEnd', projId: p.id, d: p.d, x: p.x });
-      }
-    }
-    this.resetRange();
+    for (const p of this.projectiles) this.fly(p, stats, dt, out);
+    for (const m of this.monsters) if (m.alive) { m.d = Math.hypot(m.wx, m.wy); m.x = 0; }
     this.time += dt;
 
     for (const e of out) {
@@ -131,17 +183,87 @@ export class RaidSim {
     return out;
   }
 
-  /** 살아 있는 몬스터의 d를 집에서의 거리로, x를 0으로 되돌린다. */
-  private resetRange(): void {
-    for (const m of this.monsters) {
-      if (!m.alive) continue;
-      m.d = Math.hypot(m.wx, m.wy);
-      m.x = 0;
-    }
-  }
-
   result(): { kills: number; gold: number } {
     const mult = this.outcome === 'success' ? this.data.balance.raid.rewardMult : 1;
     return { kills: this.kills, gold: this.gold * mult };
+  }
+
+  private launch(cls: ShotClass, launch: Launch, stats: PartyStats, out: SimEvent[], union?: UnionSpec): Projectile {
+    const p = createProjectile(this.nextProjId++, cls, launch, stats, this.data.balance, 0, union);
+    this.projectiles.push(p);
+    out.push({ type: 'launch', cls, projId: p.id });
+    return p;
+  }
+
+  private dropFinished(): void {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      if (this.projectiles[i].alive) continue;
+      this.reach.delete(this.projectiles[i].id);
+      this.projectiles.splice(i, 1);
+    }
+  }
+
+  private companionShots(stats: PartyStats, dt: number, out: SimEvent[]): void {
+    const r = this.data.balance.raid;
+    for (const cls of companions(stats)) {
+      this.wait[cls] -= dt;
+      if (this.wait[cls] > 0) continue;
+      const at = this.posts[this.post[cls]];
+      const m = this.target(cls, at);
+      if (!m) { this.wait[cls] = 0; continue; }
+      this.wait[cls] += r.companionInterval;
+      const p = this.launch(cls, { ox: at.x, oy: at.y, bearing: Math.atan2(m.wx - at.x, m.wy - at.y), chargeRatio: 0, pitch: 0 }, stats, out);
+      p.power *= r.companionPower;
+      this.reach.set(p.id, r.companionRange[cls]);
+    }
+  }
+
+  /** 동료의 과녁: 검사·성직자는 가까운 놈, 궁수는 집에 가장 가까운 놈, 마법사는 가장 빽빽한 곳. */
+  private target(cls: ClassId, at: { x: number; y: number }): Monster | null {
+    const range = this.data.balance.raid.companionRange[cls];
+    let best: Monster | null = null;
+    let score = -Infinity;
+    for (const m of this.monsters) {
+      if (!m.alive) continue;
+      const d = Math.hypot(m.wx - at.x, m.wy - at.y);
+      if (d > range) continue;
+      const s = cls === 'archer' ? -m.d : cls === 'mage' ? this.horde.density(m.wx, m.wy) * 1000 - d : -d;
+      if (s > score) { score = s; best = m; }
+    }
+    return best;
+  }
+
+  /** 기술 하나를 나아가게 한다. 닿을 수 있는 몬스터만 기술 좌표로 옮겨 본다. */
+  private fly(p: Projectile, stats: PartyStats, dt: number, out: SimEvent[]): void {
+    if (!p.alive) return;
+    const b = this.data.balance;
+    const slack = b.raid.walkSpeed * dt;
+    const blast = Math.max(b.fireArrowRadius, stats.mage.radius, p.union?.blastRadius ?? 0) + 5;
+    const half = (p.union ? p.union.halfWidth : stats[p.cls as ClassId].halfWidth) + blast;
+    const from = p.d - slack - blast, to = p.d + stats.flightSpeed * dt + blast;
+    const s = Math.sin(p.bearing), c = Math.cos(p.bearing);
+    const near = this.near;
+    near.length = 0;
+    for (const m of this.monsters) {
+      if (!m.alive) continue;
+      const dx = m.wx - p.ox, dy = m.wy - p.oy;
+      const d = dx * s + dy * c, x = dx * c - dy * s;
+      if (d < from || d > to || Math.abs(x) > half) continue;
+      m.d = d;
+      m.x = x;
+      near.push(m);
+    }
+    const n = out.length;
+    stepProjectile(p, near, stats, b, dt, slack, out);
+    for (let i = n; i < out.length; i++) {
+      const e = out[i];
+      if (e.type !== 'explode') continue;
+      const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing);
+      this.horde.knock(w.wx, w.wy, e.radius, b.raid.knock);
+    }
+    if (p.alive && p.d > (this.reach.get(p.id) ?? b.raid.startMax + PROJECTILE_OVERSHOOT)) {
+      p.alive = false;
+      out.push({ type: 'projEnd', projId: p.id, d: p.d, x: p.x });
+    }
   }
 }

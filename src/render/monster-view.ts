@@ -82,8 +82,8 @@ export class MonsterView implements MonsterLookup {
   private selT = 0;
   private time = 0;
   private primed = false;
-  /** 판(습격) 몬스터만 보인다(들판 무리·이벤트 대상은 숨김) */
-  private onlyRun = false;
+  /** 습격: 배우를 아무도 안 세운다(떼는 HordeView가 그리고, 여기는 자리 찾기만) */
+  private hidden = false;
   private readonly spot: StandSpot = { wx: 0, wy: 0, h: 0 };
   private readonly m4 = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
@@ -149,10 +149,10 @@ export class MonsterView implements MonsterLookup {
     this.candidatesDirty = true;
   }
 
-  /** 습격처럼 판 몬스터만 보이게(들판 무리·이벤트 대상을 숨긴다). 켜고 끄면 다음 update에서 다시 고른다. */
-  setOnlyRun(on: boolean): void {
-    if (on === this.onlyRun) return;
-    this.onlyRun = on;
+  /** 습격 동안 들판 무리까지 모두 숨긴다(떼는 HordeView가 그린다). 켜고 끄면 다음 update에서 다시 고른다. */
+  setHidden(on: boolean): void {
+    if (on === this.hidden) return;
+    this.hidden = on;
     this.selectDirty = true;
   }
 
@@ -345,7 +345,7 @@ export class MonsterView implements MonsterLookup {
       r.want = false;
       const m = this.current(r);
       if (!m || !m.alive || r.type === NO_ACTOR) continue;
-      if (this.onlyRun && !this.run.has(r.key)) continue;
+      if (this.hidden) continue;
       r.dist = Math.hypot(m.wx - fx, m.wy - fy);
       if (r.special) {
         if (r.dist <= SPECIAL_RANGE) { r.want = true; wanted.push(r); }

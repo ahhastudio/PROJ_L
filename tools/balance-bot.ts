@@ -122,7 +122,7 @@ export function simulatePlaythrough(data: GameData, seed: number): Playthrough {
       while (raid.outcome === 'ongoing') {
         if (raid.time + 1e-9 >= nextFire) {
           // 줄 조준이 없어져 습격은 정면으로만 쏜다(Task 19에서 360도 습격과 함께 다시 짠다)
-          raid.fire(rs, { ox: 0, oy: 0, bearing: 0, chargeRatio: ratio, pitch: 0 });
+          raid.fire(rs, { ox: 0, oy: 0, bearing: raid.bearing, chargeRatio: ratio, pitch: 0 });
           nextFire += interval;
         }
         raid.step(rs, dt);
