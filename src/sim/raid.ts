@@ -19,6 +19,8 @@ const DEFAULT_POST: Record<ClassId, number> = { sword: 2, archer: 1, mage: 3, pr
 const GAP_AT = 78;
 const GAP_HALF = 4;
 const ROCK_R = [3.2, 2.6];
+/** 바위 사이의 틈(m): 겹치면 그 오목한 곳에 떼가 낀다 */
+const ROCK_SLIT = 1.5;
 
 interface Scheduled { cls: ShotClass; launch: Launch; stats: PartyStats; union?: UnionSpec; }
 
@@ -88,7 +90,7 @@ export class RaidSim {
         for (const radius of ROCK_R) {
           const w = toWorld(GAP_AT + (x - GAP_HALF) * 0.4, side * (x + radius), 0, 0, s);
           this.rocks.push({ x: w.wx, y: w.wy, r: radius });
-          x += radius * 2 - 0.6;
+          x += radius * 2 + ROCK_SLIT;
         }
       }
     }
