@@ -659,6 +659,21 @@ const gameChase: Scenario = async (ctx) => {
     console.log(`lead ${s.lead?.toFixed(0)}m, kills ${s.kills}`);
   }
 };
+/** 조금 자란 검기: 남은 힘 막대와, 힘이 빠져 줄어드는 검기. */
+const gamePower: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => { const g = window.__game!; g.debugAutoFire(false); g.debugFrameDt(0.1); g.debugGold(900); g.debugBuyAll(); g.debugBearing(0.6); });
+  await page.evaluate(() => window.__game!.debugFire(0.6, 1));
+  for (const at of [85, 30]) {
+    await page.waitForFunction((k) => {
+      const w = parseFloat((document.querySelector('.hud-power') as HTMLElement).style.getPropertyValue('--left'));
+      if (w <= k) window.__shotFreeze = true;
+      return w <= k;
+    }, at, { timeout: WAIT_MS, polling: 'raf' });
+    await snapWhenFrozen(ctx, `game-power-${at}`);
+  }
+};
 /** 눈밭에서 궁수의 화살과, 기술이 다한 자리·닫히고 열리는 화면. */
 const gameSnow: Scenario = async (ctx) => {
   const { page } = ctx;
@@ -1364,6 +1379,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-gait': guard(gameGait),
   'game-chase': guard(gameChase),
   'game-snow': guard(gameSnow),
+  'game-power': guard(gamePower),
   'game-snow-arrow': guard(gameSnowArrow),
   'game-coins': guard(gameCoins),
   'game-tree': guard(gameTree),

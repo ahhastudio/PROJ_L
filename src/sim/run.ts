@@ -1,4 +1,4 @@
-import { burnDemonic, createProjectile, stepProjectile } from './projectiles';
+import { burnDemonic, createProjectile, shotLife, stepProjectile } from './projectiles';
 import { findUnion } from './unions';
 import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, RunResult, ShotClass, SimEvent, UnionSpec } from './types';
 
@@ -107,6 +107,12 @@ export class RunSim {
     let lead = -1;
     for (const p of this.projectiles) if (p.alive) lead = Math.max(lead, p.d);
     return lead < 0 ? this.maxD : Math.min(lead, this.data.balance.roadLength);
+  }
+
+  /** 날아가는 기술의 남은 힘 1..0(아직 쏘기 전이면 1). */
+  life(): number {
+    const p = this.projectiles[this.projectiles.length - 1];
+    return p ? shotLife(p, this.stats) : 1;
   }
 
   result(): RunResult {

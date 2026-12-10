@@ -64,7 +64,7 @@ describe('priest wave nodes', () => {
     expect(base).toMatchObject({ power: 12, halfWidth: 3, demonMult: 4, range: 800 });
     expect(grown({ priest_wave: 2 }).power).toBeCloseTo(24);
     expect(grown({ priest_wave: 1, priest_wave2: 2, priest_noon: 1 }).power).toBeCloseTo(18 * 1.5 ** 2 * 2);
-    expect(grown({ priest_wide: 2 }).halfWidth).toBeCloseTo(3.8);
+    expect(grown({ priest_wide: 2 }).halfWidth).toBeCloseTo(4.4);
     expect(grown({ priest_smite: 2 }).demonMult).toBeCloseTo(5.6);
     expect(grown({ priest_calm: 2 }).range).toBeCloseTo(800 * 1.3 ** 2);
   });

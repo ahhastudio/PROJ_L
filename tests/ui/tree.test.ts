@@ -97,18 +97,18 @@ describe('describeEffects', () => {
   });
 
   it('add: 현재 → 다음', () => {
-    expect(describeEffects(node('sword_root'), 0)).toEqual(['검기 힘 +0 → +6']);
-    expect(describeEffects(node('sword_root'), 2)).toEqual(['검기 힘 +12 → +18']);
+    expect(describeEffects(node('sword_root'), 0)).toEqual(['검기 힘 +0 → +10']);
+    expect(describeEffects(node('sword_root'), 2)).toEqual(['검기 힘 +20 → +30']);
   });
   it('최대 레벨은 현재 값만', () => {
-    expect(describeEffects(node('sword_root'), 10)).toEqual(['검기 힘 +60 (최대)']);
+    expect(describeEffects(node('sword_root'), 10)).toEqual(['검기 힘 +100 (최대)']);
   });
   it('mul은 거듭제곱', () => {
     expect(describeEffects(node('sword_edge'), 1)).toEqual(['검기 힘 ×1.15 → ×1.32']);
   });
   it('퍼센트·미터 단위', () => {
     expect(describeEffects(node('archer_keep'), 0)).toEqual(['관통 시 힘 유지 +0% → +5%']);
-    expect(describeEffects(node('sword_wide'), 0)).toEqual(['검기 폭 +0m → +0.4m']);
+    expect(describeEffects(node('sword_wide'), 0)).toEqual(['검기 폭 +0m → +1m']);
   });
   it('해금·자동 발사', () => {
     expect(describeEffects(node('archer_unlock'), 0)).toEqual(['궁수 합류 (아직 아님 → 합류)']);

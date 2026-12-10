@@ -8,14 +8,14 @@ import * as THREE from 'three';
 import { GAME_DATA } from '../sim/data';
 import { toWorld } from '../sim/field';
 import { projectileHeight } from '../sim/projectiles';
-import type { ClassId, Monster, Projectile, ShotClass, SimEvent, SpectacleTuning } from '../sim/types';
+import { CLASS_ORDER, type ClassesData, type ClassId, type Monster, type PartyStats, type Projectile, type ShotClass, type SimEvent, type SpectacleTuning } from '../sim/types';
 import { KillChain, MAX_TIER, destructionFx, launchBlend, newDestructionFx } from '../spectacle';
 import type { CameraRig } from './camera';
 import { Debris } from './debris';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
 import { BEAST_SECONDS, beastPhase } from '../beast-phase';
-import { MAKERS, UNION_SPIRAL_RADIUS, basic, beamRadius, setArrowWidth, setUnionArms, setWaveScale, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, UNION_SPIRAL_RADIUS, basic, beamRadius, setArrowWidth, setUnionArms, setWaveScale, mightOf, shrinkOf, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import { fxTime, makeBlast, shapeTexture, type FxShape } from './toon-fx';
@@ -271,6 +271,16 @@ export class Effects {
     this.priestHalfWidth = m;
   }
 
+  private might: Record<ClassId, number> = { sword: 1, archer: 1, mage: 1, priest: 1 };
+
+  /** 힘 업그레이드만큼 기술을 크게 보인다. */
+  setMight(s: Pick<PartyStats, ClassId>, base: Pick<ClassesData, ClassId>): void {
+    for (const c of CLASS_ORDER) this.might[c] = mightOf(s[c].power, base[c].power);
+  }
+
+  /** 날아가는 기술의 남은 힘(1..0): 다해 갈수록 작아 보인다. */
+  life: (p: Projectile) => number = () => 1;
+
   /** 물결(검기·빛의 물결)의 반폭. */
   private waveHalfWidth(cls: ShotClass): number {
     return cls === 'priest' ? this.priestHalfWidth : this.swordHalfWidth;
@@ -423,7 +433,7 @@ export class Effects {
         v = this.spare[p.cls].pop() ?? MAKERS[p.cls]();
         if (!v.group.parent) this.stage.origin.add(v.group);
         v.group.visible = true;
-        v.lastD = p.d; v.lastX = p.x;
+        v.lastD = p.d; v.lastX = p.x; v.life = 1;
         this.visuals.set(p.id, v);
         v.group.scale.setScalar(size);
         if (p.cls === 'archer') setArrowWidth(v, this.archerHalfWidth);
@@ -444,8 +454,12 @@ export class Effects {
         }
       }
       // 멀리서 쫓는 동안 작은 기술(화살·불덩이)은 커 보이게
-      if (p.cls === 'archer' || p.cls === 'mage') v.group.scale.setScalar(size * (showOnly ? 1 : viewScale(this.flightSpeed)));
-      if (isWave(p.cls)) setWaveScale(v, this.waveHalfWidth(p.cls), size, showOnly ? 1 : viewScale(this.flightSpeed));
+      // 힘이 남은 만큼(뚝뚝 줄지 않게 천천히 따라간다), 힘을 업그레이드한 만큼
+      v.life! += ((showOnly ? 1 : this.life(p)) - v.life!) * 0.12;
+      const shrink = shrinkOf(v.life!), might = p.cls === 'union' || showOnly ? 1 : this.might[p.cls];
+      if (p.cls === 'archer' || p.cls === 'mage') v.group.scale.setScalar(size * (showOnly ? 1 : viewScale(this.flightSpeed)) * might * shrink);
+      if (p.cls === 'union') v.group.scale.setScalar(size * shrink);
+      if (isWave(p.cls)) setWaveScale(v, this.waveHalfWidth(p.cls), size, showOnly ? 1 : viewScale(this.flightSpeed), might, shrink);
       // 속도감: 빠르고 단계가 높을수록 길게 늘어나는 꼬리(검기는 몸이 넓어 이미 x로 커져 있다)
       const stretch = this.streakLength();
       // 검기는 넓은 몸 자체가 잔상을 끌고 가므로 꼬리를 달지 않는다(넓은 띠가 흰 판처럼 보인다)

@@ -57,6 +57,8 @@ export interface HudView {
   sanctuaryRadius: number;
   /** 날아가는 맨 앞 기술의 거리(m), 없으면 null. phase가 run일 때만 표시한다 */
   skillDistance: number | null;
+  /** 날아가는 기술의 남은 힘 0..1(날지 않으면 null) */
+  power?: number | null;
   /** 보유 골드 */
   gold: number;
   /** 판 중 처치 수·획득 골드(판 밖이면 null) */
@@ -153,6 +155,7 @@ export class Hud {
   private aimShown: 'level' | 'ground' | 'sky' | null = null;
   private readonly bottom: HTMLElement;
   private readonly chargeFill: HTMLElement;
+  private readonly power: HTMLElement;
   private readonly slots: Record<ClassId, { box: HTMLElement; sub: HTMLElement }>;
   private readonly toastEl: HTMLElement;
   private readonly alertEl: HTMLElement;
@@ -217,6 +220,9 @@ export class Hud {
     });
     this.slots = slots;
 
+    // 날아가는 동안: 남은 힘(흰 막대가 늦게 따라와 방금 쓴 힘이 보인다)
+    this.power = el('div', 'hud-power', this.root, '<div class="hud-power-lag"></div><div class="hud-power-fill"></div>');
+
     this.toastEl = el('div', 'hud-toast', this.root);
     this.alertEl = el('div', 'hud-alert', this.root);
     this.burstLayer = el('div', 'hud-burst-layer', this.root);
@@ -274,6 +280,13 @@ export class Hud {
     const ff = v.fastForward > 1.01;
     setShown(this.fast, ff);
     if (ff) setText(this.fast, `빨리 감기 ×${Math.round(v.fastForward * 10) / 10}`);
+
+    const power = v.power ?? null;
+    setShown(this.power, power !== null);
+    if (power !== null) {
+      this.power.style.setProperty('--left', `${(Math.max(0, Math.min(1, power)) * 100).toFixed(1)}%`);
+      this.power.classList.toggle('low', power < 0.3);
+    }
 
     // 마당 전용: 조준점·차지·슬롯
     setShown(this.crosshair, yard && !v.raid);    // 습격은 위에서 보므로 조준점·화살표 대신 안내선

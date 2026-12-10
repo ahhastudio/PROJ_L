@@ -19,6 +19,9 @@ export type StatKey = (typeof STAT_KEYS)[number];
 /** archer.pierceKeep·priest.powerSave·sword.keep 상한. */
 export const SAVE_CAP = 0.95;
 
+/** 보통 몬스터의 몸 반지름(m). */
+const BODY = 0.5;
+
 const OP_ORDER = ['add', 'mul', 'set'] as const;
 
 export function computeStats(progress: Progress, data: GameData): PartyStats {
@@ -52,6 +55,9 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     }
   }
 
+  // 폭이 넓어지면 그만큼 많이 맞으므로, 하나에 쓰는 힘을 줄여 날아가는 거리를 지킨다(넓힌 만큼 더 잡는다)
+  const ease = (base: number, now: number): number => Math.min(1, (base + BODY) / (now + BODY));
+
   const cleaning = progress.cleanup.remaining > 0 ? progress.cleanup.classes : [];
   const unlocked: Record<ClassId, boolean> = {
     sword: true, archer: v['unlock.archer'] > 0, mage: v['unlock.mage'] > 0, priest: v['unlock.priest'] > 0,
@@ -66,8 +72,8 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     active, main,
     chargeTime: v.chargeTime, sway: v.sway, flightSpeed: v.flightSpeed, goldMult: v.goldMult,
     autoFire: v.autoFire > 0,
-    sword: { power: v['sword.power'], halfWidth: v['sword.halfWidth'], keep: Math.min(SAVE_CAP, v['sword.keep']) },
-    archer: { power: v['archer.power'], halfWidth: v['archer.halfWidth'], pierceKeep: Math.min(SAVE_CAP, v['archer.pierceKeep']) },
+    sword: { power: v['sword.power'], halfWidth: v['sword.halfWidth'], keep: Math.min(SAVE_CAP, v['sword.keep']), ease: ease(c.sword.halfWidth, v['sword.halfWidth']) },
+    archer: { power: v['archer.power'], halfWidth: v['archer.halfWidth'], pierceKeep: Math.min(SAVE_CAP, v['archer.pierceKeep']), ease: ease(c.archer.halfWidth, v['archer.halfWidth']) },
     mage: { power: v['mage.power'], halfWidth: v['mage.halfWidth'], radius: v['mage.radius'], cost: v['mage.cost'] },
     priest: {
       reach: v['priest.reach'], powerSave: Math.min(SAVE_CAP, v['priest.powerSave']), demonDps: v['priest.demonDps'],
