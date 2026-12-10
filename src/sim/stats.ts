@@ -12,6 +12,7 @@ export const STAT_KEYS = [
   'combo.holyBlade', 'combo.fireArrow', 'combo.shatter',
   'unlock.archer', 'unlock.mage', 'unlock.priest',
   'union.power', 'union.cooldownMult',
+  'house.hp', 'house.fence', 'house.spikes', 'house.rest', 'house.tidy', 'house.tower',
 ] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
 
@@ -33,6 +34,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     'combo.holyBlade': 0, 'combo.fireArrow': 0, 'combo.shatter': 0,
     'unlock.archer': 0, 'unlock.mage': 0, 'unlock.priest': 0,
     'union.power': 1, 'union.cooldownMult': 1,
+    'house.hp': 1, 'house.fence': 0, 'house.spikes': 0, 'house.rest': 1, 'house.tidy': 1, 'house.tower': 1,
   };
 
   for (const op of OP_ORDER) {
@@ -73,6 +75,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     },
     combo: { holyBlade: v['combo.holyBlade'], fireArrow: v['combo.fireArrow'], shatter: v['combo.shatter'] },
     union: { power: v['union.power'], cooldownMult: v['union.cooldownMult'] },
+    house: { hp: v['house.hp'], fence: v['house.fence'], spikes: v['house.spikes'], rest: v['house.rest'], tidy: v['house.tidy'], tower: v['house.tower'] },
   };
 }
 

@@ -85,7 +85,7 @@ export function applyRaidResult(
   const pool = unlocked.filter((c) => c !== p.main);
   const picked: ClassId[] = [];
   for (let i = 0; i < count; i++) picked.push(pool.splice(rng.int(0, pool.length - 1), 1)[0]);
-  p.cleanup = { classes: picked, remaining: count > 0 ? data.balance.cleanupSeconds : 0 };
+  p.cleanup = { classes: picked, remaining: count > 0 ? data.balance.cleanupSeconds * computeStats(p, data).house.tidy : 0 };
   return picked;
 }
 

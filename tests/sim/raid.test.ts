@@ -25,6 +25,7 @@ function mkStats(active: ClassId[], over: Partial<PartyStats> = {}): PartyStats 
     priest: { reach: 0, powerSave: 0.25, demonDps: 0, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { power: 1, cooldownMult: 1 },
+    house: { hp: 1, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 },
     ...over,
   };
 }
@@ -221,5 +222,54 @@ describe('발사', () => {
     const stats = mkStats(['sword']);
     for (let i = 0; i < 20; i++) { sim.fire(stats, FULL(sim.bearing + Math.PI)); run(sim, stats, 0.5); }
     expect(sim.projectiles.length).toBeLessThan(4);
+  });
+});
+
+describe('집 업그레이드', () => {
+  const house = (x: Partial<PartyStats['house']>, active: ClassId[] = ['sword']) => mkStats(active, { house: { ...mkStats([]).house, ...x } });
+  const atDoor = (n: number) => {
+    const sim = new RaidSim(data, 0, 1);
+    sim.monsters.forEach((m, i) => { if (i < n) { m.wx = Math.sin(i) * b.yardRadius; m.wy = Math.cos(i) * b.yardRadius; } });
+    return sim;
+  };
+  const limit = r.counts[0] * r.leakShare;
+
+  it('벽이 튼튼할수록 같은 수가 새어도 덜 어질러진다', () => {
+    const sim = atDoor(5);
+    sim.step(house({ hp: 2 }), DT);
+    expect(sim.house).toBeCloseTo(1 - 5 / (limit * 2), 6);
+    expect(sim.fence).toBeNull();
+  });
+
+  it('울타리가 버티는 동안은 아무도 새지 않고, 무너지면 샌다', () => {
+    const sim = atDoor(40);
+    const stats = house({ fence: 1 });
+    const es = run(sim, stats, 0.2);
+    expect(es.some((e) => e.type === 'raidLeak')).toBe(false);
+    expect(sim.house).toBe(1);
+    expect(sim.fence).toBeGreaterThan(0);
+    expect(sim.fence).toBeLessThan(1);
+    // 40마리가 갉으면 limit × fenceSeconds ÷ 40초에 무너진다
+    run(sim, stats, (limit * r.fenceSeconds) / 40 + 0.5);
+    expect(sim.fence).toBe(0);
+    expect(sim.house).toBeLessThan(1);
+  });
+
+  it('가시 울타리는 매달린 몬스터를 초당 최대 체력의 spikes만큼 찌른다(울타리가 있을 때만)', () => {
+    const sim = atDoor(3);
+    run(sim, house({ fence: 50, spikes: 0.5 }), 1);
+    expect(sim.monsters[0].hp).toBeCloseTo(sim.monsters[0].maxHp * 0.5, 1);
+    expect(sim.monsters[10].hp).toBe(sim.monsters[10].maxHp);
+    run(sim, house({ fence: 50, spikes: 0.5 }), 1.2);
+    expect(sim.monsters[0].alive).toBe(false);
+    expect(sim.result().kills).toBe(3);
+  });
+
+  it('망루가 있으면 동료가 더 자주 쏜다', () => {
+    const count = (tower: number) => {
+      const sim = new RaidSim(data, 3, 1);
+      return launches(run(sim, house({ tower }, ['sword', 'archer']), 8)).length;
+    };
+    expect(count(0.5)).toBeGreaterThan(count(1) * 1.6);
   });
 });

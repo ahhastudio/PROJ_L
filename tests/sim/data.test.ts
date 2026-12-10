@@ -6,9 +6,9 @@ const nodes = GAME_DATA.nodes;
 const byId = new Map(nodes.map((n) => [n.id, n]));
 
 describe('nodes.json 구조', () => {
-  it('노드 수가 40~60개', () => {
+  it('노드 수가 40~70개', () => {
     expect(nodes.length).toBeGreaterThanOrEqual(40);
-    expect(nodes.length).toBeLessThanOrEqual(60);
+    expect(nodes.length).toBeLessThanOrEqual(70);
   });
 
   it('id가 중복되지 않는다', () => {
@@ -56,6 +56,7 @@ describe('nodes.json 구조', () => {
       combo: ['combo.holyBlade', 'combo.fireArrow', 'combo.shatter'],
       common: ['chargeTime', 'sway', 'flightSpeed', 'goldMult'],
       lazy: ['autoFire'],
+      house: ['house.hp', 'house.fence', 'house.spikes', 'house.rest', 'house.tidy', 'house.tower'],
     };
     const missing: string[] = [];
     for (const [branch, stats] of Object.entries(required)) {

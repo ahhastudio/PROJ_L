@@ -14,6 +14,7 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
     priest: { reach: 150, powerSave: 0.25, demonDps: 1, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { power: 1, cooldownMult: 1 },
+    house: { hp: 1, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 },
     ...over,
   };
 }
@@ -32,6 +33,7 @@ describe('combos', () => {
       active: ['sword', 'mage'], sword: { power: 100, halfWidth: 2.5, keep: 0 },
       combo: { holyBlade: 0, fireArrow: 0, shatter: 0.5 },
       union: { power: 1, cooldownMult: 1 },
+    house: { hp: 1, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 },
     });
     const m = mk(50, 100);
     explodeAt(50, 0, 4, 40, 'mage', 1, [m], stats, []);
@@ -49,6 +51,7 @@ describe('combos', () => {
       active: ['archer'], archer: { power: 60, halfWidth: 0.5, pierceKeep: 0.5 },
       combo: { holyBlade: 0, fireArrow: 0.5, shatter: 0 },
       union: { power: 1, cooldownMult: 1 },
+    house: { hp: 1, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 },
     });
     const dying = mk(20, 20);
     const neighbor = mk(20, 100, { x: 1.5 });
@@ -79,6 +82,7 @@ describe('combos', () => {
       active: ['sword'], sword: { power: 100, halfWidth: 2.5, keep: 0 },
       combo: { holyBlade: 0.25, fireArrow: 0, shatter: 0 },
       union: { power: 1, cooldownMult: 1 },
+    house: { hp: 1, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 },
     }));
     const p = createProjectile(1, 'sword', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 }, stats, b, 0);
     stepProjectile(p, [mk(100, 20)], stats, b, 1, 0, []);

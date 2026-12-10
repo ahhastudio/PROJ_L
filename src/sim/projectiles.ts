@@ -60,7 +60,7 @@ function clipped(p: Projectile, d1: number): boolean {
   return p.endReason !== null && d1 >= p.endD;
 }
 
-function killMonster(m: Monster, by: Attacker, stats: PartyStats, out: SimEvent[]): void {
+export function killMonster(m: Monster, by: Attacker, stats: PartyStats, out: SimEvent[]): void {
   m.hp = 0;
   m.alive = false;
   out.push({ type: 'kill', monsterId: m.id, gold: m.gold * stats.goldMult, by });

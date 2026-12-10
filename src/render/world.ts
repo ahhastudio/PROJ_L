@@ -124,6 +124,12 @@ export class World {
     this.yard.setTargets(points);
   }
 
+  /** 집 업그레이드의 모습(울타리 단계, 가시). */
+  setFence(level: number, spikes: boolean): void { this.yard.setFence(level, spikes); }
+
+  /** 울타리가 그 방위에서 무너졌다(null이면 다시 세운다). */
+  breakFence(bearing: number | null): void { this.yard.breakFence(bearing); }
+
   /** 성역: 집 중심 반지름 reach × progress01의 원. */
   setSanctuary(reach: number, progress01: number): void {
     this.wards.setSanctuary(Math.max(0, reach * Math.min(1, Math.max(0, progress01))));

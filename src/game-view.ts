@@ -44,6 +44,8 @@ export interface HudState {
   raid?: RaidInfo | null;
   /** 습격 중 집의 상태(1 멀쩡 .. 0 엉망) */
   house?: number;
+  /** 습격 중 울타리의 상태(없으면 null) */
+  fence?: number | null;
   /** 습격 전 동료 배치 중 */
   placing?: boolean;
   /** 다음 발사에 합류하기로 고른 동료 */
@@ -79,7 +81,7 @@ export function buildHudView(s: HudState, data: GameData): HudView {
       .filter((l) => !p.landmarksDone.includes(l.id))
       .map((l) => ({ bearing: l.bearingDeg * DEG, kind: l.kind, reachable: l.r <= p.bestDistance })),
     raidBearing: raid ? raid.bearing : null,
-    raid: raid ? { left: raid.left, distance: raid.distance, house: s.house ?? 1 } : null,
+    raid: raid ? { left: raid.left, distance: raid.distance, house: s.house ?? 1, fence: s.fence ?? null } : null,
     bestDistance: p.bestDistance,
     sanctuaryRadius: s.stats.active.includes('priest') ? s.stats.priest.reach : 0,
     skillDistance: flying && s.run ? s.run.lead : null,

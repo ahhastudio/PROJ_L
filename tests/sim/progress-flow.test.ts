@@ -130,3 +130,13 @@ describe('applyRaidResult and cleanup', () => {
     expect(raidReady(newProgress())).toBe(false);
   });
 });
+
+describe('집 업그레이드와 습격 뒤', () => {
+  it('정리 도구 노드만큼 집 정리가 빨리 끝난다', () => {
+    const p = newProgress();
+    p.levels = { archer_unlock: 1, house_tidy: 2 };
+    applyRaidResult(p, false, 0, ['sword', 'archer'], data, new Rng(1));
+    const value = data.nodes.find((n) => n.id === 'house_tidy')!.effects[0].value;
+    expect(p.cleanup.remaining).toBeCloseTo(data.balance.cleanupSeconds * value ** 2, 6);
+  });
+});
