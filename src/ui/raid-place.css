@@ -3,7 +3,6 @@
 .place[hidden] { display: none; }
 .place button { pointer-events: auto; font: inherit; color: inherit; text-shadow: inherit; cursor: pointer; }
 .place-head { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); text-align: center; width: max-content; max-width: 92vw; padding: 10px 18px; border-radius: 10px; background: rgba(10, 14, 24, 0.72); }
-.place-title { font-weight: 800; font-size: 20px; }
 .place-sub { margin-top: 2px; font-size: 14px; opacity: 0.9; }
 .place-pad { position: absolute; left: 0; top: 0; width: 84px; height: 44px; border-radius: 22px; border: 2px dashed rgba(255, 255, 255, 0.75); background: rgba(10, 14, 24, 0.5); font-weight: 700; font-size: 15px; }
 .place-pad.filled { border-style: solid; border-color: var(--c); background: color-mix(in srgb, var(--c) 45%, rgba(10, 14, 24, 0.75)); }

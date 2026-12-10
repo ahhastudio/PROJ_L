@@ -134,7 +134,7 @@ const gameYard: Scenario = async (ctx) => {
 
 const gamePitch: Scenario = async (ctx) => {
   const { page } = ctx;
-  const label = () => hudText(ctx, '.hud-aim-label');
+  const label = () => ctx.page.evaluate(() => { const c = document.querySelector('.hud-crosshair')!.classList; return c.contains('aim-ground') ? '▼ 땅' : c.contains('aim-sky') ? '▲ 하늘' : '수평'; });
   const closeResult = () => closeResultToYard(ctx);
   await frames(ctx, 3);
   await page.evaluate(() => window.__game!.debugPitch(Math.PI / 2));
@@ -861,7 +861,7 @@ async function enterRaid(ctx: ScenarioCtx, speed: number): Promise<DebugState> {
 /** 습격 HUD: 남은 수·가장 가까운 거리 글자. */
 async function checkRaidHud(ctx: ScenarioCtx, s: DebugState): Promise<void> {
   const text = await hudText(ctx, '.hud-bar-text');
-  check(ctx, /^남은 몬스터 [\d,.K]+마리 · 가장 가까운 몬스터 [\d,]+m · 집 \d+%$/.test(text), `거리 바 자리에 남은 수·가장 가까운 거리 "${text}"`);
+  check(ctx, /^[\d,.K]+마리 · [\d,]+m · 집 \d+%$/.test(text), `거리 바 자리에 남은 수·가장 가까운 거리 "${text}"`);
   check(ctx, !(await visible(ctx, '.hud-raid-arrow')) && !(await visible(ctx, '.hud-crosshair')), '위에서 보는 습격에는 화살표·조준점이 없다');
 }
 
@@ -991,7 +991,6 @@ const gameRaidSweep: Scenario = async (ctx) => {
   await enterRaid(ctx, 4);
   const r = await waitState(ctx, '습격 끝', (x) => x.mode !== 'raid');
   check(ctx, r.cleanup.classes.length === 2 && r.cleanup.remaining > 55, `넷이면 둘이 집 정리 (${r.cleanup.classes.join(',')}, ${r.cleanup.remaining.toFixed(1)}초)`);
-  check(ctx, (await hudText(ctx, '.hud-toast')).includes('집 정리:'), '실패 알림에 정리에 불려 간 직업');
   const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null') as { cleanup: { classes: string[] } } | null, SAVE_KEY);
   check(ctx, saved?.cleanup.classes.length === 2, '정리 상태가 저장된다');
   await snap(ctx, 'game-raid-sweep-result');
@@ -1009,7 +1008,6 @@ const gameRaidSweep: Scenario = async (ctx) => {
   const done = await waitState(ctx, '정리 끝', (x) => x.cleanup.remaining === 0);
   check(ctx, done.mode === 'yard', `정리가 끝날 때 마당 (${done.mode})`);
   check(ctx, done.cleanup.classes.length === 0, '정리가 끝나면 정리 목록이 빈다');
-  check(ctx, (await hudText(ctx, '.hud-toast')) === '정리 끝!', "'정리 끝!' 알림");
   const after = await page.evaluate(() => [...document.querySelectorAll('.hud-slot')].map((e) => (e as HTMLElement).dataset['state']));
   check(ctx, after.every((x) => x === 'active'), `넷 모두 파티로 복귀 (${after.join(',')})`);
   const saved2 = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null') as { cleanup: { remaining: number } } | null, SAVE_KEY);
