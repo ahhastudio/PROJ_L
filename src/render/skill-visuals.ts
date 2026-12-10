@@ -1,4 +1,4 @@
-// 날아가는 기술의 모양: 검기(초승달), 화살(가는 빛과 꼬리), 파이어볼(불덩이와 불빛), 합동기(네 색 빛줄기가 나선으로 감긴 덩어리).
+// 날아가는 기술의 모양: 검기(초승달), 빛의 물결(금빛 초승달과 고리), 화살(가는 빛과 꼬리), 파이어볼(불덩이와 불빛), 합동기(네 색 빛줄기가 나선으로 감긴 덩어리).
 // 모두 원점을 기술 위치로 하는 Group이고 앞은 -z. 부르는 쪽이 Stage.place로 높이 height에 놓고 방위로 돌린다.
 import * as THREE from 'three';
 import { glowTexture } from './toon';
@@ -55,7 +55,10 @@ export interface ProjVisual {
   streak?: THREE.Mesh;
 }
 
-function makeSword(): ProjVisual {
+interface WaveColors { ghost: number; halo: number; core: number; }
+
+/** 넓은 초승달 물결(검기와 빛의 물결의 몸). */
+function makeWave(cls: 'sword' | 'priest', c: WaveColors): ProjVisual {
   const group = new THREE.Group();
   const geo = crescentGeometry(0.9);
   const tilt = new THREE.Group();
@@ -65,22 +68,38 @@ function makeSword(): ProjVisual {
   const anim: THREE.Object3D[] = [];
   // 잔상 두 장 + 바깥 빛 + 밝은 심
   for (const [z, s, op] of [[1.6, 0.9, 0.2], [0.8, 0.95, 0.35]] as const) {
-    const ghost = new THREE.Mesh(geo, basic(0xd8f4ff, false, op));
+    const ghost = new THREE.Mesh(geo, basic(c.ghost, false, op));
     ghost.position.z = z;
     ghost.scale.set(s, 1, s);
     tilt.add(ghost);
   }
-  const halo = new THREE.Mesh(geo, basic(0x3aa0ff, false, 0.6));
+  const halo = new THREE.Mesh(geo, basic(c.halo, false, 0.6));
   halo.scale.set(1.06, 1, 1.25);
   halo.position.z = 0.2;
   tilt.add(halo);
-  const core = new THREE.Mesh(geo, basic(0xe8fcff, false, 0.95));
+  const core = new THREE.Mesh(geo, basic(c.core, false, 0.95));
   core.scale.set(0.96, 1, 0.45);
   core.position.y = 0.02;
   core.position.z = -0.25;
   tilt.add(core);
   anim.push(halo);
-  return { cls: 'sword', group, height: 0, anim, lastD: 0, lastX: 0 };
+  return { cls, group, height: 0, anim, lastD: 0, lastX: 0 };
+}
+
+const makeSword = (): ProjVisual => makeWave('sword', { ghost: 0xd8f4ff, halo: 0x3aa0ff, core: 0xe8fcff });
+
+/** 성직자의 빛의 물결: 금빛 초승달과 앞뒤로 겹친 고리 두 장(anim[1], anim[2]). */
+function makeLight(): ProjVisual {
+  const v = makeWave('priest', { ghost: 0xffe9a0, halo: 0xffc531, core: 0xfff6c8 });
+  const geo = new THREE.TorusGeometry(1, 0.05, 6, 40);
+  for (const [z, s, op] of [[-0.7, 0.85, 0.9], [0.9, 1, 0.55]] as const) {
+    const ring = new THREE.Mesh(geo, basic(0xffc531, false, op));
+    ring.position.set(0, 1, z);
+    ring.scale.setScalar(s);
+    v.group.add(ring);
+    v.anim.push(ring);
+  }
+  return v;
 }
 
 function makeArrow(): ProjVisual {
@@ -157,5 +176,5 @@ function makeUnion(): ProjVisual {
   return { cls: 'union', group, height: 2.2, anim: [spin, halo], lastD: 0, lastX: 0 };
 }
 
-export const MAKERS: Record<ShotClass, () => ProjVisual> = { sword: makeSword, archer: makeArrow, mage: makeFireball, priest: makeSword, union: makeUnion };
+export const MAKERS: Record<ShotClass, () => ProjVisual> = { sword: makeSword, archer: makeArrow, mage: makeFireball, priest: makeLight, union: makeUnion };
 

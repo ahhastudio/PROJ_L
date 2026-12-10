@@ -45,6 +45,9 @@ const SMOKE = new THREE.Color(0x5a4c4c);
 const DIRT = [0x7a5a3a, 0x5e4630, 0x9a7a52];
 /** 목록에서 빠진 기술의 좌표계를 기억해 두는 개수(이벤트가 늦게 와도 자리를 잡게). */
 const MAX_FRAMES = 64;
+/** 넓은 물결로 나는 기술인가(몸 폭이 능력치를 따르고 꼬리 띠가 없다). */
+const isWave = (cls: ShotClass): boolean => cls === 'sword' || cls === 'priest';
+
 const SKILL_COLOR: Record<ClassId | ShotClass, number> = { sword: 0x7ad8ff, archer: 0xd8ff6a, mage: 0xff7a1a, priest: 0xffe27a, union: 0xfff6e0 };
 
 // ── 짧은 이펙트 조각들 ────────────────────────────────────────────
@@ -113,7 +116,8 @@ export class Effects {
   private propDebrisBudget = PROP_DEBRIS_BUDGET;
   private burstBudget = BURST_BUDGET;
   private swordHalfWidth = 3;
-  /** 소품을 부수는 기술 폭(m): 검기는 swordHalfWidth, 화살·파이어볼은 setBreakWidths. */
+  private priestHalfWidth = 3.5;
+  /** 소품을 부수는 기술 폭(m): 검기·빛의 물결은 제 폭, 화살·파이어볼은 setBreakWidths. */
   private archerHalfWidth = 0.5;
   private mageHalfWidth = 0.5;
   private readonly tint = new THREE.Color();
@@ -170,7 +174,7 @@ export class Effects {
 
   /** 이펙트 재질의 셰이더를 미리 컴파일해 첫 처치·폭발 때 멈칫하지 않게 한다. */
   private warmUp(): void {
-    for (const cls of ['sword', 'archer', 'mage', 'union'] as const) {
+    for (const cls of ['sword', 'archer', 'mage', 'priest', 'union'] as const) {
       const v = MAKERS[cls]();
       this.ensureStreak(v);
       this.stage.origin.add(v.group);
@@ -198,7 +202,7 @@ export class Effects {
       color: SKILL_COLOR[v.cls], vertexColors: true, transparent: true, depthWrite: false, fog: false,
       blending: THREE.AdditiveBlending, side: THREE.DoubleSide, opacity: 0.6,
     }));
-    v.streak.position.y = v.cls === 'sword' ? 0.9 : 0;
+    v.streak.position.y = isWave(v.cls) ? 0.9 : 0;
     v.streak.frustumCulled = false;
     v.group.add(v.streak);
   }
@@ -232,6 +236,16 @@ export class Effects {
   /** 검기 폭(능력치 sword.halfWidth). */
   setSwordHalfWidth(halfWidth: number): void {
     this.swordHalfWidth = halfWidth;
+  }
+
+  /** 빛의 물결 폭(능력치 priest.halfWidth). */
+  setPriestHalfWidth(m: number): void {
+    this.priestHalfWidth = m;
+  }
+
+  /** 물결(검기·빛의 물결)의 반폭. */
+  private waveHalfWidth(cls: ShotClass): number {
+    return cls === 'priest' ? this.priestHalfWidth : this.swordHalfWidth;
   }
 
   /** 화살·파이어볼이 소품을 부수는 폭(능력치 archer·mage.halfWidth). */
@@ -386,7 +400,7 @@ export class Effects {
         v.group.visible = true;
         v.lastD = p.d; v.lastX = p.x;
         this.visuals.set(p.id, v);
-        if (p.cls === 'sword') v.group.scale.set(this.swordHalfWidth, 1, 1 + this.swordHalfWidth * 0.15);
+        if (isWave(p.cls)) { const hw = this.waveHalfWidth(p.cls); v.group.scale.set(hw, 1, 1 + hw * 0.15); }
         this.ensureStreak(v);
         this.launchOffsets.delete(p.id);
         const fresh = this.launched.delete(p.id);
@@ -400,7 +414,7 @@ export class Effects {
       // 속도감: 빠르고 단계가 높을수록 길게 늘어나는 꼬리(검기는 몸이 넓어 이미 x로 커져 있다)
       const stretch = this.streakLength();
       // 검기는 넓은 몸 자체가 잔상을 끌고 가므로 꼬리를 달지 않는다(넓은 띠가 흰 판처럼 보인다)
-      v.streak!.visible = this.tier >= 1 && p.cls !== 'sword' && stretch > 0.5;
+      v.streak!.visible = this.tier >= 1 && !isWave(p.cls) && stretch > 0.5;
       v.streak!.scale.set(1, 1, stretch);
       const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
       const h = projectileHeight(p, p.d);
@@ -436,7 +450,7 @@ export class Effects {
     if (!this.world) return;
     const a = toWorld(lastD, lastX, p.ox, p.oy, p.bearing);
     const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
-    const hw = p.cls === 'sword' ? this.swordHalfWidth : p.cls === 'archer' ? this.archerHalfWidth
+    const hw = isWave(p.cls) ? this.waveHalfWidth(p.cls) : p.cls === 'archer' ? this.archerHalfWidth
       : p.cls === 'union' ? GAME_DATA.balance.union.halfWidth : this.mageHalfWidth;
     this.world.breakProps(a.wx, a.wy, w.wx, w.wy, hw, this.onPropBreak, projectileHeight(p, lastD), projectileHeight(p, p.d));
   }
@@ -518,9 +532,11 @@ export class Effects {
   // ── 날아가는 모양 ──────────────────────────────────────────────
 
   private animateVisual(v: ProjVisual, t: number): void {
-    if (v.cls === 'sword') {
+    if (isWave(v.cls)) {
       const k = 1 + Math.sin(t * 30) * 0.06;
       v.anim[0].scale.set(1.06 * k, 1, 1.25 * k);
+      // 빛의 물결의 고리는 번갈아 커졌다 작아진다
+      for (let i = 1; i < v.anim.length; i++) v.anim[i].scale.setScalar(0.92 + Math.sin(t * 8 + i * Math.PI) * 0.1);
     } else if (v.cls === 'archer') {
       v.anim[0].scale.setScalar(1.5 + Math.sin(t * 40) * 0.3);
     } else if (v.cls === 'union') {
@@ -536,7 +552,7 @@ export class Effects {
 
   /** 지난 프레임 자리에서 지금 자리까지 꼬리 알갱이를 몇 개 뿌린다(배속이어도 개수는 일정). */
   private trail(v: ProjVisual, p: Projectile): void {
-    const n = Math.round((v.cls === 'mage' ? 7 : v.cls === 'sword' ? 2 : 1) * (1 + this.tier * 0.35));
+    const n = Math.round((v.cls === 'mage' ? 7 : isWave(v.cls) ? 2 : 1) * (1 + this.tier * 0.35));
     // 꼬리 자리는 발사 좌표(d 앞, x 오른쪽)로 정하고 세계 좌표로 바꾼다
     const at = (dd: number, xx: number) => toWorld(dd, xx, p.ox, p.oy, p.bearing);
     if (v.cls === 'union') {
@@ -562,9 +578,9 @@ export class Effects {
         this.spawn(w.wx, w.wy, this.trailLift + 1.6 + (Math.random() - 0.5) * 0.6, fire, {
           vx: (Math.random() - 0.5) * 1.2, vy: 1.2 + Math.random(), vz: (Math.random() - 0.5) * 1.2, life: 0.5, s0: 1.0, s1: 0.2, grav: -1, additive: false,
         });
-      } else if (v.cls === 'sword') {
-        const w = at(d - 0.4, x + (Math.random() * 2 - 1) * this.swordHalfWidth);
-        this.spawn(w.wx, w.wy, Math.max(0.1, this.trailLift + 0.6 + Math.random() * 0.5), 0x9ae0ff, {
+      } else if (isWave(v.cls)) {
+        const w = at(d - 0.4, x + (Math.random() * 2 - 1) * this.waveHalfWidth(v.cls));
+        this.spawn(w.wx, w.wy, Math.max(0.1, this.trailLift + 0.6 + Math.random() * 0.5), v.cls === 'priest' ? 0xffd76a : 0x9ae0ff, {
           vx: 0, vy: 0.4, vz: 0, life: 0.35, s0: 0.5, s1: 0.05, grav: 0, additive: false,
         });
       } else {

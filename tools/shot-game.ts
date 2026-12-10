@@ -1058,8 +1058,42 @@ const gameUnion: Scenario = async (ctx) => {
   await untilResult(ctx);
 };
 
+// 주인공 네 명: 바꾸면 선두에 서고(그림), 발사하면 그 사람의 기술만 나간다(그림). 판은 결과까지 간다.
+const gameMain: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  // 넷을 고용만 한 저장으로 시작한다(노드를 다 사면 판이 10km를 날아 느리다). 습격은 끼어들지 않게 다 막은 것으로
+  await page.evaluate((k) => {
+    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 }, raidsCleared: 4 }));
+  }, SAVE_KEY);
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  await page.evaluate(() => window.__game!.debugSpectacleTier(1));
+  for (const cls of ['sword', 'archer', 'mage', 'priest'] as const) {
+    await page.evaluate(([c, b]) => { window.__game!.debugMain(c as 'sword'); window.__game!.debugBearing(b as number); }, [cls, PACK_BEARING]);
+    const s = await frames(ctx, 10);
+    check(ctx, s.main === cls, `주인공 ${cls} (${s.main})`);
+    await snap(ctx, `game-main-${cls}-yard`);
+    await page.evaluate((b) => {
+      const g = window.__game!;
+      g.debugProgress({ bestDistance: 0 });       // 최고 거리 앞은 빨리 감기라 기술이 화면 밖으로 나간다
+      g.debugFrameDt(1 / 30); g.debugFreezeAtBeat('follow'); g.debugFire(b, 1);
+    }, PACK_BEARING);
+    await page.waitForFunction(() => window.__shotFreeze === true, undefined, { timeout: WAIT_MS, polling: 200 });
+    await page.evaluate('window.__shotFreeze = false');
+    await frames(ctx, 2);
+    await snap(ctx, `game-main-${cls}-run`);
+    const r = await state(page);
+    check(ctx, r.mode === 'run', `${cls}의 판이 날아가는 중 (${r.lead?.toFixed(0)}m)`);
+    await page.evaluate(() => window.__game!.debugFrameDt(null));
+    await untilResult(ctx);
+    await closeResultToYard(ctx, 'Enter');
+  }
+};
+
 export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-union': guard(gameUnion),
+  'game-main': guard(gameMain),
   'game-yard': guard(gameYard),
   'game-walk': guard(gameWalk),
   'game-charge': guard(gameCharge),
