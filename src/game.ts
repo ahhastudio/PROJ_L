@@ -21,7 +21,7 @@ import * as THREE from 'three';
 import { Stage, simToWorld } from './render/scene';
 import { World } from './render/world';
 import { loadProgress, resetProgress, saveProgress, type KV } from './save/save';
-import { UnionPick, canJoin, startCooldowns, tickCooldowns } from './sim/unions';
+import { UnionPick, canJoin, tickCooldowns } from './sim/unions';
 import { CompanionSim } from './sim/companions';
 import { GAME_DATA } from './sim/data';
 import { corridorMonsters, normBearing, toWorld } from './sim/field';
@@ -430,15 +430,13 @@ export class Game {
     return true;
   }
 
-  /** 이번 발사의 합동기 참여자(합류한 동료가 없으면 빈 목록). 쓰면 합류한 동료의 쿨타임이 다시 돌고 저장한다. first: 처음 쓰는 합동기인가 */
+  /** 이번 발사의 합동기 참여자(합류한 동료가 없으면 빈 목록). 쓰면 주인공까지 참여자 모두의 쿨타임이 다시 돌고 저장한다. first: 처음 쓰는 합동기인가 */
   private takeUnion(): { members: ClassId[]; first: boolean } {
     const p = this.progress;
-    const members = this.pick.members(p, this.stats);
+    const members = this.pick.take(p, this.stats, this.data);
     if (members.length === 0) return { members, first: false };
     const first = !p.unionSeen;
-    startCooldowns(p, this.pick.joined, this.stats, this.data);
     p.unionSeen = true;
-    this.pick.clear();
     saveProgress(this.kv, p);
     return { members, first };
   }

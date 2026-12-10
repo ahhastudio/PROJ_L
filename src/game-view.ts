@@ -53,10 +53,10 @@ export function newlyHired(before: readonly ClassId[], after: readonly ClassId[]
   return after.filter((c) => !before.includes(c));
 }
 
-/** 쿨타임이 도는 동료의 남은 비율(0..1)과 초. */
-function companionCooldowns(s: HudState, data: GameData): HudView['cooldowns'] {
+/** 쿨타임이 도는 사람(주인공 포함)의 남은 비율(0..1)과 초. */
+function cooldownsOf(s: HudState, data: GameData): HudView['cooldowns'] {
   const out: HudView['cooldowns'] = {};
-  for (const c of companions(s.stats)) {
+  for (const c of s.stats.active) {
     const seconds = s.progress.cooldowns[c];
     if (seconds > 0) out[c] = { left: cooldownLeft(s.progress, c, s.stats, data), seconds };
   }
@@ -87,7 +87,7 @@ export function buildHudView(s: HudState, data: GameData): HudView {
     cleaning,
     cleanupRemaining: Math.max(0, p.cleanup.remaining),
     charge: s.mode === 'yard' || s.mode === 'raid' ? s.charge : 0,
-    cooldowns: companionCooldowns(s, data),
+    cooldowns: cooldownsOf(s, data),
     ready: companions(s.stats).filter((c) => canJoin(p, s.stats, c)),
     joined: s.joined ?? [],
     fastForward: s.mode === 'run' && s.run ? s.run.fastForward : 1,

@@ -30,9 +30,9 @@ function fullCooldown(stats: PartyStats, data: GameData): number {
   return data.balance.union.cooldown * stats.union.cooldownMult;
 }
 
-/** 합동기에 함께한 동료들의 쿨타임을 다시 돌린다. */
-export function startCooldowns(p: Progress, joined: readonly ClassId[], stats: PartyStats, data: GameData): void {
-  for (const c of joined) p.cooldowns[c] = fullCooldown(stats, data);
+/** 합동기에 함께한 사람들의 쿨타임을 다시 돌린다. */
+export function startCooldowns(p: Progress, members: readonly ClassId[], stats: PartyStats, data: GameData): void {
+  for (const c of members) p.cooldowns[c] = fullCooldown(stats, data);
 }
 
 export function tickCooldowns(p: Progress, dt: number): void {
@@ -84,5 +84,13 @@ export class UnionPick {
     this.sync(p, stats);
     if (this.joined.length === 0) return [];
     return CLASS_ORDER.filter((c) => c === stats.main || this.joined.includes(c));
+  }
+
+  /** 이번 발사의 참여자를 정하고(합류가 없으면 빈 목록) 주인공까지 모두의 쿨타임을 돌린다. 고르기는 풀린다. */
+  take(p: Progress, stats: PartyStats, data: GameData): ClassId[] {
+    const members = this.members(p, stats);
+    startCooldowns(p, members, stats, data);
+    this.clear();
+    return members;
   }
 }

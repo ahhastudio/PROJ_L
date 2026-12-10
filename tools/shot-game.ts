@@ -1025,7 +1025,7 @@ const gameUnion: Scenario = async (ctx) => {
     check(ctx, r.union.run === id, `${tag}: 합동기 ${r.union.run}`);
     check(ctx, pose(r.union.pose ?? 0), `${tag}: 포즈 ${r.union.pose?.toFixed(2)}초`);
     const cooling = Object.entries(r.union.cooldowns).filter(([, v]) => v > 50).map(([c]) => c);
-    check(ctx, cooling.sort().join() === [...joined].sort().join(), `${tag}: 쏜 동료만 쿨타임 (${cooling.join()})`);
+    check(ctx, cooling.sort().join() === ['sword', ...joined].sort().join(), `${tag}: 쏜 사람만 쿨타임 (${cooling.join()})`);
     check(ctx, r.union.joined.length === 0, `${tag}: 합류가 풀렸다`);
     await snapWhenFrozen(ctx, `game-union-${tag}-pose`);
     check(ctx, (await state(page)).simTime === 0, `${tag}: 포즈 동안 sim은 멈춰 있다`);
