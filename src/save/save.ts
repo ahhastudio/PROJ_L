@@ -60,9 +60,15 @@ function cleanCleanup(v: unknown, cap: number): Progress['cleanup'] {
   return { classes, remaining };
 }
 
-/** 합동 게이지: 숫자가 아니거나 없으면 0, 0..1로 자른다(형식이 틀려도 저장 전체를 버리지 않는다). */
-function cleanGauge(v: unknown): number {
-  return typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
+/** 직업별 남은 합동 쿨타임: 0..cooldown으로 자르고 없거나 이상하면 0(저장 전체를 버리지 않는다). */
+function cleanCooldowns(v: unknown, cap: number): Progress['cooldowns'] {
+  const out: Progress['cooldowns'] = { sword: 0, archer: 0, mage: 0, priest: 0 };
+  if (!isPlainObject(v)) return out;
+  for (const c of CLASS_ORDER) {
+    const n = v[c];
+    if (typeof n === 'number' && Number.isFinite(n)) out[c] = Math.min(cap, Math.max(0, n));
+  }
+  return out;
 }
 
 /** 실제 이벤트 대상 id만, 중복 없이. 배열이 아니면 빈 목록. */
@@ -103,7 +109,7 @@ function parse(raw: string, data: GameData): Progress {
     demonLordDefeated: cleanBool(o.demonLordDefeated),
     landmarksDone: cleanLandmarks(o.landmarksDone, data),
     main: CLASS_ORDER.includes(o.main as ClassId) ? (o.main as ClassId) : 'sword',
-    unionGauge: cleanGauge(o.unionGauge),
+    cooldowns: cleanCooldowns(o.cooldowns, data.balance.union.cooldown),
     unionSeen: cleanBool(o.unionSeen),
   };
 }

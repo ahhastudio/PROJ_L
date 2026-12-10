@@ -1,0 +1,13 @@
+[
+  {"id":"sword_archer","members":["sword","archer"],"name":"바람 가르기"},
+  {"id":"sword_mage","members":["sword","mage"],"name":"불꽃 검기"},
+  {"id":"sword_priest","members":["sword","priest"],"name":"아침 햇살 베기"},
+  {"id":"archer_mage","members":["archer","mage"],"name":"불똥 화살비"},
+  {"id":"archer_priest","members":["archer","priest"],"name":"빛줄기 화살"},
+  {"id":"mage_priest","members":["mage","priest"],"name":"해돋이 불덩이"},
+  {"id":"sword_archer_mage","members":["sword","archer","mage"],"name":"셋이서 한 방"},
+  {"id":"sword_archer_priest","members":["sword","archer","priest"],"name":"셋이서 낮잠 깨기"},
+  {"id":"sword_mage_priest","members":["sword","mage","priest"],"name":"셋이서 불 밝히기"},
+  {"id":"archer_mage_priest","members":["archer","mage","priest"],"name":"셋이서 별똥별"},
+  {"id":"sword_archer_mage_priest","members":["sword","archer","mage","priest"],"name":"다 같이 한 방"}
+]

@@ -990,72 +990,69 @@ function guard(fn: Scenario): Scenario {
 }
 
 
-// 합동기: 넷 해금·게이지 가득 → HUD 칸이 맥동, R로 예약(네 색 테두리) → 발사하면 처음 한 번은 긴 포즈(넷이 기운을 모으고 뒤에서 색 연기),
-// 이어서 네 색 나선 하나가 날아가고 끝에서 네 색 폭발. 쓰고 나면 게이지 0, 두 번째부터는 짧은 포즈.
+// 합동기: 동료 초상화가 빛나고, 숫자키로 고르면 합류 표시. 2인 → 3인 → 4인을 차례로 쏜다.
+// 처음 한 번만 긴 포즈, 쏜 동료만 쿨타임이 돈다.
 const gameUnion: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
-  await page.evaluate(() => {
-    const g = window.__game!;
-    g.debugGold(1e12); g.debugBuyAll(); g.debugAutoFire(false); g.debugBearing(0);
-    // 습격·엔딩이 끼어들지 않게: 습격은 다 막았고 최고 거리는 끝(최고 거리 앞은 배속으로 지나간다)
-    g.debugProgress({ unionGauge: 1, unionSeen: false, bestDistance: 10000, raidsCleared: 4, raidPending: false });
-  });
+  // 고용만 한 저장: 판이 짧다. 습격은 끼어들지 않게 다 막은 것으로, 최고 거리 0이라 빨리 감기도 없다
+  await page.evaluate((k) => {
+    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 }, raidsCleared: 4, bestDistance: 800 }));
+  }, SAVE_KEY);
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  await page.evaluate((b) => { window.__game!.debugBearing(b); }, PACK_BEARING);
   const s0 = await frames(ctx, 3);
-  check(ctx, s0.unlocked.length === 4 && (s0.levels.union_unlock ?? 0) === 1, `넷 해금, 합동기 해금 (${s0.unlocked.join(',')})`);
-  check(ctx, s0.union.ready && !s0.union.armed, '게이지가 가득 차 합동기를 쓸 수 있다');
-  check(ctx, await visible(ctx, '.hud-union.full'), 'HUD 합동 칸이 가득 차 맥동한다');
+  check(ctx, s0.union.ready.join() === 'archer,mage,priest', `처음부터 셋을 부를 수 있다 (${s0.union.ready.join()})`);
+  await page.keyboard.press('Digit2');
+  await waitState(ctx, '2: 궁수 합류', (x) => x.union.joined.join() === 'archer');
+  await page.waitForTimeout(800);
+  await page.keyboard.press('Digit2');
+  await waitState(ctx, '다시 누르면 빠진다', (x) => x.union.joined.length === 0 && x.main === 'sword');
   await page.keyboard.press('KeyR');
-  const s1 = await waitState(ctx, 'R로 합동기 예약', (x) => x.union.armed);
-  check(ctx, s1.union.armed && await visible(ctx, '.hud-union.armed'), 'R: 다음 발사가 합동기(HUD 네 색 테두리)');
-  await snap(ctx, 'game-union-armed');
-  await page.keyboard.press('KeyR');
-  await waitState(ctx, 'R을 다시 누르면 취소', (x) => !x.union.armed);
-  await page.keyboard.press('KeyR');
-  await waitState(ctx, '다시 예약', (x) => x.union.armed);
+  const rk = await frames(ctx, 2);
+  check(ctx, rk.union.joined.length === 0, 'R은 아무 일도 하지 않는다');
 
-  await page.evaluate(() => { window.__game!.debugFrameDt(1 / 30); window.__game!.debugFreezeUnion({ pose: 0.55 }); });
-  await page.evaluate((b) => window.__game!.debugFire(b, 1), PACK_BEARING);
-  const r0 = await waitState(ctx, '합동기 판 시작', (x) => x.mode === 'run');
-  check(ctx, r0.union.run && r0.union.gauge === 0 && !r0.union.armed, `합동기 판, 게이지 0 (${r0.union.gauge})`);
-  check(ctx, (r0.union.pose ?? 0) > 2, `처음은 긴 포즈 (${r0.union.pose?.toFixed(2)}초)`);
-  await snapWhenFrozen(ctx, 'game-union-pose');
-  const r1 = await state(page);
-  check(ctx, r1.simTime === 0, `포즈 동안 sim은 멈춰 있다 (sim ${r1.simTime})`);
-
-  // 비행: 추적 카메라로 넘어가고 반 초쯤 지난 뒤(프레임 dt 고정) 멈추고 찍는다. 루프를 풀기 전에 폭발 멈춤을 건다
-  await page.evaluate(() => window.__game!.debugFreezeAtBeat('follow'));
-  await page.waitForFunction(() => window.__shotFreeze === true, undefined, { timeout: WAIT_MS, polling: 200 });
-  await page.evaluate('window.__shotFreeze = false');
-  await frames(ctx, 12);
-  await page.evaluate('window.__shotFreeze = true');
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: ctx.file('game-union-flight'), timeout: 120_000 });
-  console.log(ctx.file('game-union-flight'));
-  const fl = await state(page);
-  check(ctx, fl.union.run && fl.finished === false, `합동기가 날아가는 중 (sim ${fl.simTime?.toFixed(2)}초, 처치 ${fl.kills})`);
-  await page.evaluate(() => { window.__game!.debugFreezeUnion({ blast: 6 }); window.__shotFreeze = false; });
-  for (let i = 0; i < 40 && !(await page.evaluate(() => window.__shotFreeze === true)); i++) {
-    const st = await state(page);
-    console.log(`  … 합동기 lead ${st.lead?.toFixed(0)}m, sim ${st.simTime?.toFixed(2)}초, 배속 ${st.scale?.toFixed(1)}, 끝 ${st.finished}`);
-    await page.waitForTimeout(10_000);
-  }
-  await snapWhenFrozen(ctx, 'game-union-blast');
-  await page.evaluate(() => window.__game!.debugFrameDt(null));
-  const end = await untilResult(ctx);
-  check(ctx, end.union.gauge === 0, `합동기 판의 처치는 게이지를 채우지 않는다 (${end.union.gauge})`);
-  check(ctx, (end.kills ?? 0) > 0, `합동기로 처치 ${end.kills}`);
-  await closeResultToYard(ctx, 'Enter');
-
-  // 두 번째: 짧은 포즈
-  await page.evaluate(() => window.__game!.debugProgress({ unionGauge: 1 }));
-  await frames(ctx, 2);
-  await page.keyboard.press('KeyR');
-  await waitState(ctx, '두 번째 예약', (x) => x.union.armed);
-  await page.evaluate((b) => window.__game!.debugFire(b, 1), PACK_BEARING);
-  const r2 = await waitState(ctx, '두 번째 합동기 판', (x) => x.mode === 'run');
-  check(ctx, r2.union.run && (r2.union.pose ?? 9) <= 1, `두 번째부터는 짧은 포즈 (${r2.union.pose?.toFixed(2)}초)`);
-  await untilResult(ctx);
+  const shoot = async (keys: string[], joined: string[], id: string, tag: string, pose: (p: number) => boolean) => {
+    await page.evaluate(() => window.__game!.debugProgress({ cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 } }));
+    await page.waitForTimeout(600);      // 앞선 누르기와 두 번 누르기로 묶이지 않게
+    for (const k of keys) await page.keyboard.press(k);
+    await waitState(ctx, `${tag}: 합류 ${joined.join()}`, (x) => [...x.union.joined].sort().join() === [...joined].sort().join());
+    await snap(ctx, `game-union-${tag}-pick`);
+    await page.evaluate(() => { window.__game!.debugFrameDt(1 / 30); window.__game!.debugFreezeUnion({ pose: 0.55 }); });
+    await page.evaluate((b) => window.__game!.debugFire(b, 1), PACK_BEARING);
+    const r = await waitState(ctx, `${tag}: 판 시작`, (x) => x.mode === 'run');
+    check(ctx, r.union.run === id, `${tag}: 합동기 ${r.union.run}`);
+    check(ctx, pose(r.union.pose ?? 0), `${tag}: 포즈 ${r.union.pose?.toFixed(2)}초`);
+    const cooling = Object.entries(r.union.cooldowns).filter(([, v]) => v > 50).map(([c]) => c);
+    check(ctx, cooling.sort().join() === [...joined].sort().join(), `${tag}: 쏜 동료만 쿨타임 (${cooling.join()})`);
+    check(ctx, r.union.joined.length === 0, `${tag}: 합류가 풀렸다`);
+    await snapWhenFrozen(ctx, `game-union-${tag}-pose`);
+    check(ctx, (await state(page)).simTime === 0, `${tag}: 포즈 동안 sim은 멈춰 있다`);
+    await page.evaluate(() => { window.__game!.debugFreezeAtBeat('follow'); window.__shotFreeze = false; });
+    await page.waitForFunction(() => window.__shotFreeze === true, undefined, { timeout: WAIT_MS, polling: 200 });
+    await page.evaluate('window.__shotFreeze = false');
+    await frames(ctx, 8);
+    await page.evaluate('window.__shotFreeze = true');
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: ctx.file(`game-union-${tag}-flight`), timeout: 120_000 });
+    console.log(ctx.file(`game-union-${tag}-flight`));
+    await page.evaluate(() => { window.__game!.debugFreezeUnion({ blast: 6 }); window.__shotFreeze = false; });
+    await snapWhenFrozen(ctx, `game-union-${tag}-blast`);
+    const end = await untilResult(ctx);
+    check(ctx, (end.kills ?? 0) > 0, `${tag}: 처치 ${end.kills}`);
+    await closeResultToYard(ctx, 'Enter');
+    await page.evaluate(() => window.__game!.debugFrameDt(null));
+  };
+  await shoot(['Digit3'], ['mage'], 'sword_mage', '2', (p) => p > 2);
+  const c = await frames(ctx, 2);
+  check(ctx, c.union.cooldowns.mage > 0 && c.union.cooldowns.mage < 60, `쿨타임이 흐른다 (${c.union.cooldowns.mage.toFixed(1)})`);
+  await page.keyboard.press('Digit3');
+  const no = await frames(ctx, 2);
+  check(ctx, no.union.joined.length === 0, '쿨타임 중인 동료는 합류하지 않는다');
+  await snap(ctx, 'game-union-cooling');
+  await shoot(['Digit2', 'Digit4'], ['archer', 'priest'], 'sword_archer_priest', '3', (p) => p > 0 && p <= 1);
+  await shoot(['Digit2', 'Digit3', 'Digit4'], ['archer', 'mage', 'priest'], 'sword_archer_mage_priest', '4', (p) => p > 0 && p <= 1);
 };
 
 // 주인공 네 명: 바꾸면 선두에 서고(그림), 발사하면 그 사람의 기술만 나간다(그림). 판은 결과까지 간다.

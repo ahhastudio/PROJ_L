@@ -12,11 +12,12 @@ import * as THREE from 'three';
 import { chargeZoom } from './game-flow';
 import { GAME_DATA } from './sim/data';
 import { corridorMonsters, toWorld } from './sim/field';
+import { findUnion } from './sim/unions';
 import { newProgress } from './sim/progress';
 import { RunSim } from './sim/run';
 import { monsterGold, monsterHp } from './sim/spawn';
 import { CLASS_ORDER } from './sim/types';
-import type { Monster, PartyStats, Projectile, SimEvent } from './sim/types';
+import type { ClassId, Monster, PartyStats, Projectile, SimEvent } from './sim/types';
 import { Party } from './render/actors';
 import { preloadAssets } from './render/assets';
 import { CameraRig } from './render/camera';
@@ -170,7 +171,7 @@ function poseCamera(profile = false): { eye: THREE.Vector3; look: THREE.Vector3 
 const posesScene = (r: number, side: boolean, attack = -1, profile = false): SceneSetup => ({ stage, world, rig }) => {
   const spot = side ? POSE_OPEN : SPOTS.n;
   const party = partyAt(stage, spot);
-  party.setCharge(r, true);
+  party.setCharge(r, CLASS_ORDER);
   if (side) party.setGlowGain(0.3);       // 가까이서 자세가 보이게 무기 끝 빛은 은은하게
   const view = fieldView(stage, world);
   const cam = poseCamera(profile);
@@ -204,7 +205,7 @@ const chargeScene: SceneSetup = ({ stage, world, rig }) => {
     const c = t % 2.6;
     if (c < dt) fired.clear();
     const charge = c < 1.6 ? c / 1.6 : 0;
-    party.setCharge(charge, true);
+    party.setCharge(charge, CLASS_ORDER);
     CLASS_ORDER.forEach((cls, i) => {
       if (c >= 1.6 + i * 0.12 && !fired.has(cls)) { fired.add(cls); party.fire(cls); }
     });
@@ -221,7 +222,7 @@ const FX_STATS: PartyStats = {
   mage: { power: 40, halfWidth: 0.5, radius: 4, pierce: 2 },
   priest: { reach: 60, powerSave: 0.25, undeadDps: 5, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 },
   combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
-  union: { unlocked: false, power: 1, chargeRate: 1 },
+  union: { power: 1, cooldownMult: 1 },
 };
 
 /**
@@ -318,12 +319,12 @@ function fxZone(at: number, type: string): SceneSetup {
 }
 
 /** 기술 모양만: 처치 없이 cls의 기술이 앞으로 날아가는 것을 추적 카메라로 본다. */
-function skillScene(cls: Projectile['cls'], at: number): SceneSetup {
+function skillScene(cls: Projectile['cls'], at: number, members: ClassId[] = []): SceneSetup {
   return ({ stage, world, rig }) => {
     const effects = new Effects(stage, rig, world);
     const p: Projectile = {
       id: 1, cls, d: at, x: 0, ox: 0, oy: 0, bearing: 0, power: 1, pierceLeft: 0, skipUntilD: 0, alive: true, blast: 0,
-      h0: 1.2, slope: 0, endD: 0, endReason: null,
+      h0: 1.2, slope: 0, endD: 0, endReason: null, union: findUnion(members, GAME_DATA) ?? undefined,
     };
     return (dt) => {
       p.d += 40 * dt;
@@ -335,7 +336,9 @@ function skillScene(cls: Projectile['cls'], at: number): SceneSetup {
 }
 
 const SCENES: Record<string, SceneSetup> = {
-  'fx-union': skillScene('union', 300),
+  'fx-union': skillScene('union', 300, ['sword', 'archer', 'mage', 'priest']),
+  'fx-union2': skillScene('union', 300, ['archer', 'priest']),
+  'fx-union3': skillScene('union', 300, ['sword', 'mage', 'priest']),
   'fx-priest': skillScene('priest', 300),
   yard: yardScene(SPOTS.n, 0),
   'yard-e': yardScene(SPOTS.e, 0),

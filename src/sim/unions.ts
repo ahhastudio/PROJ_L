@@ -1,0 +1,88 @@
+import { chargeMult } from './aim';
+import { CLASS_ORDER } from './types';
+import type { Balance, ClassId, GameData, PartyStats, Progress, UnionSpec } from './types';
+
+/** 참여자(순서 무관)의 합동기. 조합별 칸(unions.json)의 값이 있으면 그것을, 없으면 인원수 기본값을 쓴다. 둘 미만이면 null. */
+export function findUnion(members: readonly ClassId[], data: GameData): UnionSpec | null {
+  const ordered = CLASS_ORDER.filter((c) => members.includes(c));
+  if (ordered.length < 2) return null;
+  const def = data.unions.find((u) => u.members.length === ordered.length && u.members.every((c) => ordered.includes(c)));
+  if (!def) return null;
+  const u = data.balance.union;
+  const i = ordered.length - 2;
+  return {
+    id: def.id, name: def.name, members: ordered,
+    powerMult: def.powerMult ?? u.powerMult[i],
+    halfWidth: def.halfWidth ?? u.halfWidth[i],
+    blastRadius: def.blastRadius ?? u.blastRadius[i],
+    poseSeconds: def.poseSeconds ?? u.poseShortSeconds,
+  };
+}
+
+/** 합동기의 처음 힘 = 참여자 힘의 합 × 조합 배율 × union.power × 차지 배율. */
+export function unionPower(spec: UnionSpec, stats: PartyStats, chargeRatio: number, b: Balance): number {
+  let sum = 0;
+  for (const c of spec.members) sum += stats[c].power;
+  return sum * spec.powerMult * stats.union.power * chargeMult(chargeRatio, b);
+}
+
+function fullCooldown(stats: PartyStats, data: GameData): number {
+  return data.balance.union.cooldown * stats.union.cooldownMult;
+}
+
+/** 합동기에 함께한 동료들의 쿨타임을 다시 돌린다. */
+export function startCooldowns(p: Progress, joined: readonly ClassId[], stats: PartyStats, data: GameData): void {
+  for (const c of joined) p.cooldowns[c] = fullCooldown(stats, data);
+}
+
+export function tickCooldowns(p: Progress, dt: number): void {
+  if (!(dt > 0)) return;
+  for (const c of CLASS_ORDER) p.cooldowns[c] = Math.max(0, p.cooldowns[c] - dt);
+}
+
+/** 남은 쿨타임 비율 1(방금 씀)..0(준비됨). */
+export function cooldownLeft(p: Progress, cls: ClassId, stats: PartyStats, data: GameData): number {
+  return Math.min(1, Math.max(0, p.cooldowns[cls] / fullCooldown(stats, data)));
+}
+
+/** 다음 발사에 함께할 수 있는 동료인가: 쏠 수 있고(고용, 정리 중 아님) 주인공이 아니며 쿨타임이 찼다. */
+export function canJoin(p: Progress, stats: PartyStats, cls: ClassId): boolean {
+  return cls !== stats.main && stats.active.includes(cls) && p.cooldowns[cls] <= 0;
+}
+
+/** 고르기 결과: 합류 / 빠짐 / 주인공 자신 / 쿨타임 중 / 쏠 수 없음(고용 전·정리 중). */
+export type PickResult = 'joined' | 'left' | 'self' | 'cooling' | 'absent';
+
+/** 다음 발사에 함께할 동료 고르기(저장하지 않는다). */
+export class UnionPick {
+  /** 합류한 동료, 고른 순서 */
+  joined: ClassId[] = [];
+
+  press(cls: ClassId, p: Progress, stats: PartyStats): PickResult {
+    if (cls === stats.main) return 'self';
+    if (!stats.active.includes(cls)) return 'absent';
+    if (!canJoin(p, stats, cls)) return 'cooling';
+    if (this.joined.includes(cls)) {
+      this.joined = this.joined.filter((c) => c !== cls);
+      return 'left';
+    }
+    this.joined = [...this.joined, cls];
+    return 'joined';
+  }
+
+  /** 이제 함께할 수 없는 동료(주인공이 됐거나 정리에 불려갔거나)를 뺀다. */
+  sync(p: Progress, stats: PartyStats): void {
+    this.joined = this.joined.filter((c) => canJoin(p, stats, c));
+  }
+
+  clear(): void {
+    this.joined = [];
+  }
+
+  /** 다음 발사의 참여자(주인공 + 합류, 직업 순서). 합류가 없으면 빈 목록. */
+  members(p: Progress, stats: PartyStats): ClassId[] {
+    this.sync(p, stats);
+    if (this.joined.length === 0) return [];
+    return CLASS_ORDER.filter((c) => c === stats.main || this.joined.includes(c));
+  }
+}

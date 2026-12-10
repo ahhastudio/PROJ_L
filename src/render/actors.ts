@@ -40,8 +40,8 @@ export class Party {
   private readonly heroes: Hero[] = [];
   private mainCls: ClassId = 'sword';
   private charge = 0;
-  /** 모두가 차지 자세를 잡나(합동기 포즈). 아니면 주인공만 */
-  private chargeAll = false;
+  /** 차지 자세를 잡는 직업들(합동기 참여자). 비었으면 주인공만 */
+  private posing: readonly ClassId[] = [];
   private x = 0;
   private y: number;
   private bearing = 0;
@@ -87,7 +87,7 @@ export class Party {
   setMain(cls: ClassId): void {
     if (cls === this.mainCls) return;
     this.mainCls = cls;
-    this.setCharge(this.charge, this.chargeAll);
+    this.setCharge(this.charge, this.posing);
   }
 
   /** 선두가 (wx, wy)에 서서 bearing을 본다. moving이면 걷는다. 나머지는 대형을 이뤄 따라온다. */
@@ -99,9 +99,9 @@ export class Party {
     this.place();
   }
 
-  /** 차지 비율 0..1. 주인공이(all이면 정리 중이 아닌 모두가) 자세를 잡고 무기 끝에 빛이 모인다. */
-  setCharge(ratio: number, all = false): void {
-    this.chargeAll = all;
+  /** 차지 비율 0..1. 주인공이(members가 있으면 그들이) 자세를 잡고 무기 끝에 빛이 모인다. */
+  setCharge(ratio: number, members: readonly ClassId[] = []): void {
+    this.posing = members;
     this.charge = Math.min(1, Math.max(0, ratio));
     // 새 차지: 지난 박자의 '이미 휘두름'이 남지 않게
     if (this.charge > 0) for (const h of this.heroes) { if (h.volleyIn < 0) { h.volleyDone = false; h.volleyOpen = false; } }
@@ -131,9 +131,9 @@ export class Party {
    * 그 직업의 기술이 나갔다(sim 발사 이벤트): 무기 끝 번쩍임. 발사 박자의 차례 공격이 아직이면 지금 휘두르고,
    * 이미 휘둘렀으면 번쩍임만. 박자가 없으면(확인용 장면) 그냥 공격 동작.
    */
-  fire(cls: ClassId | 'union'): void {
-    // 합동기: 발사에 참여한 모두가 한꺼번에 휘두른다
-    if (cls === 'union') { for (const h of this.heroes) if (h.visible && !h.cleaning) { h.flash = 1; this.strike(h); } return; }
+  fire(cls: ClassId | 'union', members: readonly ClassId[] = []): void {
+    // 합동기: 참여자(members) 모두가 한꺼번에 휘두른다
+    if (cls === 'union') { for (const h of this.heroes) if (h.visible && !h.cleaning && members.includes(h.cls)) { h.flash = 1; this.strike(h); } return; }
     const h = this.heroes.find((x) => x.cls === cls);
     if (!h || h.cleaning) return;
     h.flash = 1;
@@ -195,7 +195,7 @@ export class Party {
   }
 
   private charging(h: Hero): boolean {
-    return !h.cleaning && this.charge > 0 && (this.chargeAll || h.cls === this.mainCls);
+    return !h.cleaning && this.charge > 0 && (this.posing.length > 0 ? this.posing.includes(h.cls) : h.cls === this.mainCls);
   }
 
   private strike(h: Hero): void {

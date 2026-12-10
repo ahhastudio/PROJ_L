@@ -1,5 +1,7 @@
 // 게임 상태 → HudView(순수, 단위 테스트 대상).
 import { aimState, type GameMode } from './game-flow';
+import { companions } from './sim/companions';
+import { canJoin, cooldownLeft } from './sim/unions';
 import { normBearing } from './sim/field';
 import type { ClassId, GameData, Monster, PartyStats, Progress } from './sim/types';
 import type { HudView } from './ui/hud';
@@ -40,8 +42,8 @@ export interface HudState {
   run: { kills: number; gold: number; lead: number; fastForward: number } | null;
   /** 습격 중이면 nearestRaider 결과(없으면 null) */
   raid?: RaidInfo | null;
-  /** 다음 발사가 합동기로 예약됐나 */
-  unionArmed?: boolean;
+  /** 다음 발사에 합류하기로 고른 동료 */
+  joined?: readonly ClassId[];
   /** 새로 고용해 아직 눌러 보지 않은 직업 */
   fresh?: readonly ClassId[];
 }
@@ -49,6 +51,16 @@ export interface HudState {
 /** 트리에서 새로 고용한 직업(초상화 테두리로 알린다). */
 export function newlyHired(before: readonly ClassId[], after: readonly ClassId[]): ClassId[] {
   return after.filter((c) => !before.includes(c));
+}
+
+/** 쿨타임이 도는 동료의 남은 비율(0..1)과 초. */
+function companionCooldowns(s: HudState, data: GameData): HudView['cooldowns'] {
+  const out: HudView['cooldowns'] = {};
+  for (const c of companions(s.stats)) {
+    const seconds = s.progress.cooldowns[c];
+    if (seconds > 0) out[c] = { left: cooldownLeft(s.progress, c, s.stats, data), seconds };
+  }
+  return out;
 }
 
 export function buildHudView(s: HudState, data: GameData): HudView {
@@ -75,7 +87,9 @@ export function buildHudView(s: HudState, data: GameData): HudView {
     cleaning,
     cleanupRemaining: Math.max(0, p.cleanup.remaining),
     charge: s.mode === 'yard' || s.mode === 'raid' ? s.charge : 0,
-    union: { unlocked: s.stats.union.unlocked, gauge: p.unionGauge, armed: s.unionArmed === true },
+    cooldowns: companionCooldowns(s, data),
+    ready: companions(s.stats).filter((c) => canJoin(p, s.stats, c)),
+    joined: s.joined ?? [],
     fastForward: s.mode === 'run' && s.run ? s.run.fastForward : 1,
     aim: aimState(s.pitch ?? 0, data.balance.camera),
   };

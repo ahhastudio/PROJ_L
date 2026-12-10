@@ -16,7 +16,7 @@ function state(over: Partial<HudState> = {}): HudState {
 }
 
 describe('buildHudView', () => {
-  it('마당: phase yard, 차지 그대로, 기술 위치 없음, 빨리 감기 1, 습격·합동기 숨김', () => {
+  it('마당: phase yard, 차지 그대로, 기술 위치 없음, 빨리 감기 1, 습격 숨김', () => {
     const v = buildHudView(state({ charge: 0.4, bearing: 1.1 }), GAME_DATA);
     expect(v.phase).toBe('yard');
     expect(v.charge).toBe(0.4);
@@ -25,7 +25,7 @@ describe('buildHudView', () => {
     expect(v.run).toBeNull();
     expect(v.fastForward).toBe(1);
     expect(v.raidBearing).toBeNull();
-    expect(v.union).toEqual({ unlocked: false, gauge: 0, armed: false });
+    expect([v.cooldowns, v.ready, v.joined]).toEqual([{}, [], []]);
     expect(v.unlocked).toEqual(['sword']);
   });
 
@@ -35,12 +35,16 @@ describe('buildHudView', () => {
     expect(buildHudView({ ...s, stats: { ...s.stats, main: 'mage' } }, GAME_DATA).main).toBe('mage');
   });
 
-  it('합동기: 해금되면 저장된 게이지와 예약 상태를 보인다', () => {
-    const s = state();
-    s.stats = { ...s.stats, union: { unlocked: true, power: 1, chargeRate: 1 } };
-    s.progress = { ...s.progress, unionGauge: 0.7 };
-    expect(buildHudView(s, GAME_DATA).union).toEqual({ unlocked: true, gauge: 0.7, armed: false });
-    expect(buildHudView({ ...s, unionArmed: true }, GAME_DATA).union.armed).toBe(true);
+  it('초상화: 동료의 남은 쿨타임 비율, 고를 수 있는 동료, 합류한 동료(주인공·정리 중·고용 전은 빠진다)', () => {
+    const progress = newProgress();
+    progress.levels = { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 };
+    const full = GAME_DATA.balance.union.cooldown;
+    progress.cooldowns = { sword: full, archer: full / 4, mage: 0, priest: 0 };
+    progress.cleanup = { classes: ['priest'], remaining: 10 };
+    const v = buildHudView(state({ progress, joined: ['mage'] }), GAME_DATA);
+    expect(v.cooldowns).toEqual({ archer: { left: 0.25, seconds: full / 4 } });
+    expect(v.ready).toEqual(['mage']);
+    expect(v.joined).toEqual(['mage']);
   });
 
   it('판: phase run, 맨 앞 기술 거리·처치·골드·배속, 차지 0', () => {

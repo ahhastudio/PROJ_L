@@ -1,17 +1,20 @@
 import { burnUndead, createProjectile, stepProjectile } from './projectiles';
-import type { GameData, Launch, Monster, PartyStats, Projectile, RunResult, ShotClass, SimEvent } from './types';
+import { findUnion } from './unions';
+import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, RunResult, ShotClass, SimEvent, UnionSpec } from './types';
 
 const EPS = 1e-9;
 const LANDMARK_PREFIX = 'landmark:';
 
 /**
- * 한 판: 주인공의 기술 하나를(union이면 합동기를) 발사하고, 모두 끝날 때까지 규칙 간격으로 진행한다.
+ * 한 판: 주인공의 기술 하나를(unionMembers가 둘 이상이면 그들의 합동기를) 발사하고, 모두 끝날 때까지 규칙 간격으로 진행한다.
  * monsters는 발사선 몬스터(d 오름차순, d·x가 채워짐)이고, 판 도중 배열 자체는 바뀌지 않는다.
  */
 export class RunSim {
   readonly projectiles: Projectile[] = [];
   time = 0;
   finished = false;
+  /** 합동기 판이면 그 조합 */
+  readonly union: UnionSpec | null;
   private readonly flying: ShotClass[];
   private launched = 0;
   private nextProjId = 1;
@@ -31,14 +34,15 @@ export class RunSim {
     private readonly stats: PartyStats,
     readonly monsters: Monster[],
     private readonly launch: Launch,
-    union = false,
+    unionMembers: readonly ClassId[] = [],
   ) {
-    this.flying = [union ? 'union' : stats.main];
+    this.union = findUnion(unionMembers, data);
+    this.flying = [this.union ? 'union' : stats.main];
     this.sanctified = stats.active.includes('priest')
       ? monsters.filter((m) => m.undead && m.d <= stats.priest.reach) : [];
     let maxRadius = 0;
     for (const m of monsters) maxRadius = Math.max(maxRadius, m.radius);
-    this.margin = Math.max(stats.mage.radius, data.balance.fireArrowRadius, union ? data.balance.union.blastRadius : 0) + maxRadius;
+    this.margin = Math.max(stats.mage.radius, data.balance.fireArrowRadius, this.union ? this.union.blastRadius : 0) + maxRadius;
   }
 
   /**
@@ -73,7 +77,7 @@ export class RunSim {
     }
     while (this.launched < this.flying.length && this.time + EPS >= this.launched * b.launchGap) {
       const cls = this.flying[this.launched];
-      const p = createProjectile(this.nextProjId++, cls, this.launch, this.stats, b, 0);
+      const p = createProjectile(this.nextProjId++, cls, this.launch, this.stats, b, 0, this.union ?? undefined);
       this.projectiles.push(p);
       this.launched++;
       out.push({ type: 'launch', cls, projId: p.id });

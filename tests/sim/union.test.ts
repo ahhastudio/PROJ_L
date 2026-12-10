@@ -3,16 +3,18 @@ import { GAME_DATA } from '../../src/sim/data';
 import { RunSim } from '../../src/sim/run';
 import { RaidSim } from '../../src/sim/raid';
 import { computeStats } from '../../src/sim/stats';
-import { chargeUnion, newProgress, unionReady } from '../../src/sim/progress';
-import { unionPower } from '../../src/sim/projectiles';
+import { newProgress } from '../../src/sim/progress';
+import { UnionPick, canJoin, cooldownLeft, findUnion, startCooldowns, tickCooldowns, unionPower } from '../../src/sim/unions';
 import { chargeMult } from '../../src/sim/aim';
-import { loadProgress, SAVE_KEY, type KV } from '../../src/save/save';
+import { CLASS_ORDER } from '../../src/sim/types';
+import { loadProgress, type KV } from '../../src/save/save';
 import type { ClassId, Launch, Monster, PartyStats, SimEvent } from '../../src/sim/types';
 
 const data = GAME_DATA;
 const b = data.balance;
 const u = b.union;
 const FULL: Launch = { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 };
+const ALL: ClassId[] = ['sword', 'archer', 'mage', 'priest'];
 
 function mkStats(over: Partial<PartyStats> = {}): PartyStats {
   return {
@@ -22,7 +24,7 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
     mage: { power: 50, halfWidth: 0.5, radius: 4, pierce: 0 },
     priest: { reach: 150, powerSave: 0.25, undeadDps: 1, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
-    union: { unlocked: true, power: 1, chargeRate: 1 },
+    union: { power: 1, cooldownMult: 1 },
     ...over,
   };
 }
@@ -35,130 +37,215 @@ function mk(d: number, hp: number, over: Partial<Monster> = {}): Monster {
   };
 }
 
-function play(stats: PartyStats, monsters: Monster[], union: boolean, launch: Launch = FULL): { sim: RunSim; events: SimEvent[] } {
-  const sim = new RunSim(data, stats, monsters, launch, union);
+function play(stats: PartyStats, monsters: Monster[], members: ClassId[] = [], launch: Launch = FULL): { sim: RunSim; events: SimEvent[] } {
+  const sim = new RunSim(data, stats, monsters, launch, members);
   const events: SimEvent[] = [];
   const dt = 1 / b.simHz;
   for (let i = 0; i < b.maxRunSimSeconds * b.simHz + 10 && !sim.finished; i++) events.push(...sim.step(dt));
   return { sim, events };
 }
 
-const unlockedProgress = () => {
-  const p = newProgress();
-  for (const id of ['archer_unlock', 'mage_unlock', 'priest_unlock', 'union_unlock']) p.levels[id] = 1;
-  return p;
-};
+describe('조합별 합동기 칸', () => {
+  it('2인 6개, 3인 4개, 4인 1개: 모든 조합이 하나씩, id와 이름이 겹치지 않는다', () => {
+    const keys = data.unions.map((x) => x.members.join('+'));
+    expect(new Set(keys).size).toBe(11);
+    for (const [n, count] of [[2, 6], [3, 4], [4, 1]]) expect(data.unions.filter((x) => x.members.length === n)).toHaveLength(count);
+    for (const x of data.unions) expect(x.members).toEqual(CLASS_ORDER.filter((c) => x.members.includes(c)));
+    expect(new Set(data.unions.map((x) => x.id)).size).toBe(11);
+    expect(new Set(data.unions.map((x) => x.name)).size).toBe(11);
+  });
 
-describe('union finisher: stats and nodes', () => {
-  it('has an unlock node and two upgrade nodes in the combo branch', () => {
+  it('참여자로 칸을 찾고(순서 무관) 인원수 기본값을 쓴다', () => {
+    for (const x of data.unions) {
+      const s = findUnion([...x.members].reverse(), data)!;
+      const i = x.members.length - 2;
+      expect(s).toMatchObject({ id: x.id, members: x.members, powerMult: u.powerMult[i], halfWidth: u.halfWidth[i], blastRadius: u.blastRadius[i] });
+    }
+  });
+
+  it('칸에 값이 있으면 기본값을 덮어쓴다', () => {
+    const d = { ...data, unions: data.unions.map((x) => (x.members.length === 4 ? { ...x, powerMult: 9, poseSeconds: 3 } : x)) };
+    expect(findUnion(ALL, d)).toMatchObject({ powerMult: 9, poseSeconds: 3, halfWidth: u.halfWidth[2] });
+  });
+
+  it('혼자면 합동기가 아니다', () => {
+    expect(findUnion(['sword'], data)).toBeNull();
+    expect(findUnion([], data)).toBeNull();
+  });
+
+  it('인원이 많을수록 힘 배율·폭·폭발이 크다', () => {
+    for (const arr of [u.powerMult, u.halfWidth, u.blastRadius]) {
+      expect(arr).toHaveLength(3);
+      expect(arr[0]).toBeLessThan(arr[1]);
+      expect(arr[1]).toBeLessThan(arr[2]);
+    }
+  });
+});
+
+describe('합동기 노드', () => {
+  it('해금 노드는 없고 힘·쿨타임 노드가 있다', () => {
     const ids = data.nodes.filter((n) => n.id.startsWith('union_')).map((n) => n.id).sort();
-    expect(ids).toEqual(['union_charge', 'union_power', 'union_unlock']);
-    for (const id of ids) expect(data.nodes.find((n) => n.id === id)!.branch).toBe('combo');
-  });
-
-  it('is locked by default and unlocked by union_unlock; power and chargeRate multiply', () => {
-    expect(computeStats(newProgress(), data).union).toEqual({ unlocked: false, power: 1, chargeRate: 1 });
-    const p = unlockedProgress();
-    p.levels.union_power = 2;
-    p.levels.union_charge = 1;
-    const s = computeStats(p, data);
-    expect(s.union.unlocked).toBe(true);
-    const pw = data.nodes.find((n) => n.id === 'union_power')!.effects[0].value;
-    const cr = data.nodes.find((n) => n.id === 'union_charge')!.effects[0].value;
-    expect(s.union.power).toBeCloseTo(pw ** 2);
-    expect(s.union.chargeRate).toBeCloseTo(cr);
+    expect(ids).toEqual(['union_charge', 'union_power']);
+    expect(computeStats(newProgress(), data).union).toEqual({ power: 1, cooldownMult: 1 });
+    const s = computeStats({ ...newProgress(), levels: { union_power: 2, union_charge: 1 } }, data).union;
+    expect(s.power).toBeGreaterThan(1);
+    expect(s.cooldownMult).toBeLessThan(1);
   });
 });
 
-describe('union gauge', () => {
-  it('fills by kills (gaugePerKill × chargeRate) and stops at 1', () => {
+describe('쿨타임', () => {
+  it('처음에는 모두 차 있고, 쓴 동료만 다시 돈다(주인공은 쿨타임이 없다)', () => {
     const p = newProgress();
-    const s = mkStats({ union: { unlocked: true, power: 1, chargeRate: 2 } });
-    chargeUnion(p, 3, s, data);
-    expect(p.unionGauge).toBeCloseTo(Math.min(1, 3 * u.gaugePerKill * 2));
-    chargeUnion(p, 1e6, s, data);
-    expect(p.unionGauge).toBe(1);
-  });
-
-  it('does not fill before the unlock', () => {
-    const p = newProgress();
-    chargeUnion(p, 100, mkStats({ union: { unlocked: false, power: 1, chargeRate: 1 } }), data);
-    expect(p.unionGauge).toBe(0);
-  });
-
-  it('is ready only when unlocked, full and all four classes are active', () => {
-    const p = newProgress();
-    p.unionGauge = 1;
-    expect(unionReady(p, mkStats())).toBe(true);
-    expect(unionReady(p, mkStats({ active: ['sword', 'archer', 'mage'] }))).toBe(false);
-    expect(unionReady(p, mkStats({ union: { unlocked: false, power: 1, chargeRate: 1 } }))).toBe(false);
-    p.unionGauge = 0.99;
-    expect(unionReady(p, mkStats())).toBe(false);
-  });
-});
-
-describe('union run', () => {
-  it('launches a single union projectile whose power follows the formula', () => {
-    const s = mkStats({ union: { unlocked: true, power: 1.5, chargeRate: 1 } });
-    const { sim, events } = play(s, [], true);
-    const launches = events.filter((e) => e.type === 'launch');
-    expect(launches).toEqual([{ type: 'launch', cls: 'union', projId: 1 }]);
-    expect(sim.projectiles).toHaveLength(1);
-    const expected = (30 + 60 + 50) * u.powerMult * 1.5 * chargeMult(1, b);
-    expect(unionPower(s, 1, b)).toBeCloseTo(expected);
-    // 성역 선언은 그대로 나온다
-    expect(events.some((e) => e.type === 'sanctuary')).toBe(true);
-  });
-
-  it('explodes once where it ends, with the union blast radius', () => {
     const s = mkStats();
-    const { events } = play(s, [mk(50, 1e12)], true);
-    const booms = events.filter((e) => e.type === 'explode');
-    expect(booms).toHaveLength(1);
-    const boom = booms[0] as Extract<SimEvent, { type: 'explode' }>;
-    expect(boom.radius).toBe(u.blastRadius);
-    expect(boom.d).toBeCloseTo(50);
+    expect(ALL.filter((c) => canJoin(p, s, c))).toEqual(['archer', 'mage', 'priest']);
+    startCooldowns(p, ['archer', 'mage'], mkStats({ union: { power: 1, cooldownMult: 0.5 } }), data);
+    expect(p.cooldowns).toEqual({ sword: 0, archer: u.cooldown * 0.5, mage: u.cooldown * 0.5, priest: 0 });
+    expect(ALL.filter((c) => canJoin(p, s, c))).toEqual(['priest']);
   });
 
-  it('spends power at the union cost (less than 1) and credits kills to union', () => {
-    const s = mkStats({ active: ['sword', 'archer', 'mage', 'priest'], priest: { reach: 0, powerSave: 0, undeadDps: 0, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 } });
-    const power = unionPower(s, 1, b);
-    const hp = power / 4;
-    // 비용 1이면 4마리째에서 힘이 다하지만, 비용 < 1이면 더 많이 뚫는다
-    const ms = Array.from({ length: 12 }, (_, i) => mk(200 + i * 5, hp));
-    const { events } = play(s, ms, true);
+  it('시간이 흐르면 0에서 멈추고 다시 고를 수 있다', () => {
+    const p = newProgress();
+    startCooldowns(p, ['archer'], mkStats(), data);
+    tickCooldowns(p, u.cooldown - 1);
+    expect(p.cooldowns.archer).toBeCloseTo(1);
+    expect(cooldownLeft(p, 'archer', mkStats(), data)).toBeCloseTo(1 / u.cooldown);
+    expect(canJoin(p, mkStats(), 'archer')).toBe(false);
+    for (const dt of [NaN, -5]) tickCooldowns(p, dt);
+    tickCooldowns(p, 5);
+    expect(p.cooldowns.archer).toBe(0);
+    expect(canJoin(p, mkStats(), 'archer')).toBe(true);
+  });
+
+  it('쿨타임 노드를 중간에 사도 남은 비율은 1을 넘지 않는다', () => {
+    const p = newProgress();
+    startCooldowns(p, ['archer'], mkStats(), data);
+    expect(cooldownLeft(p, 'archer', mkStats({ union: { power: 1, cooldownMult: 0.5 } }), data)).toBe(1);
+  });
+
+  it('정리 중이거나 고용하지 않은 직업은 고를 수 없다', () => {
+    expect(canJoin(newProgress(), mkStats({ active: ['sword', 'mage'] }), 'archer')).toBe(false);
+  });
+});
+
+describe('UnionPick: 함께 쏠 동료 고르기', () => {
+  it('누르면 합류, 다시 누르면 빠진다. 참여자는 주인공 + 합류를 직업 순서로', () => {
+    const p = newProgress(), s = mkStats({ main: 'mage' });
+    const pick = new UnionPick();
+    expect(pick.members(p, s)).toEqual([]);
+    expect(pick.press('priest', p, s)).toBe('joined');
+    expect(pick.press('sword', p, s)).toBe('joined');
+    expect(pick.members(p, s)).toEqual(['sword', 'mage', 'priest']);
+    expect(pick.press('sword', p, s)).toBe('left');
+    expect(pick.members(p, s)).toEqual(['mage', 'priest']);
+  });
+
+  it('주인공·쿨타임 중·쏠 수 없는 직업은 합류하지 않는다', () => {
+    const p = newProgress();
+    startCooldowns(p, ['archer'], mkStats(), data);
+    const s = mkStats({ active: ['sword', 'archer', 'mage'] });
+    const pick = new UnionPick();
+    expect(pick.press('sword', p, s)).toBe('self');
+    expect(pick.press('archer', p, s)).toBe('cooling');
+    expect(pick.press('priest', p, s)).toBe('absent');
+    expect(pick.members(p, s)).toEqual([]);
+  });
+
+  it('주인공이 되거나 정리에 불려가면 합류에서 빠진다', () => {
+    const p = newProgress();
+    const pick = new UnionPick();
+    for (const c of ['archer', 'mage', 'priest'] as const) pick.press(c, p, mkStats());
+    pick.sync(p, mkStats({ main: 'archer', active: ['sword', 'archer', 'mage'] }));
+    expect(pick.joined).toEqual(['mage']);
+  });
+
+  it('clear하면 빈다', () => {
+    const pick = new UnionPick();
+    pick.press('archer', newProgress(), mkStats());
+    pick.clear();
+    expect(pick.joined).toEqual([]);
+  });
+});
+
+describe('합동기 판', () => {
+  it('참여자 힘의 합 × 인원수 배율 × union.power × 차지 배율', () => {
+    const s = mkStats({ union: { power: 1.5, cooldownMult: 1 } });
+    for (const [members, sum] of [[['sword', 'archer'], 90], [['sword', 'mage', 'priest'], 180], [ALL, 240]] as [ClassId[], number][]) {
+      const want = sum * u.powerMult[members.length - 2] * 1.5 * chargeMult(1, b);
+      expect(unionPower(findUnion(members, data)!, s, 1, b)).toBeCloseTo(want);
+      const { sim, events } = play(s, [], members);
+      expect(events.filter((e) => e.type === 'launch')).toEqual([{ type: 'launch', cls: 'union', projId: 1 }]);
+      expect(sim.projectiles).toHaveLength(1);
+      expect(sim.projectiles[0].union!.members).toEqual(members);
+    }
+  });
+
+  it('판의 기술이 실제로 그 힘을 쓴다: 딱 그 힘의 몬스터는 쓰러지고 조금 더 세면 산다', () => {
+    const s = mkStats();
+    const power = unionPower(findUnion(['sword', 'archer'], data)!, s, 1, b);
+    for (const [k, alive] of [[0.999, false], [1.6, true]] as [number, boolean][]) {
+      const m = mk(300, power * k);
+      play(s, [m], ['sword', 'archer']);
+      expect(m.alive).toBe(alive);
+    }
+  });
+
+  it('끝난 자리에서 한 번, 그 조합의 반경으로 터진다', () => {
+    for (const members of [['sword', 'archer'], ALL] as ClassId[][]) {
+      const booms = play(mkStats(), [mk(50, 1e12)], members).events.filter((e) => e.type === 'explode');
+      expect(booms).toHaveLength(1);
+      expect(booms[0]).toMatchObject({ radius: u.blastRadius[members.length - 2], d: 50 });
+    }
+  });
+
+  it('그 조합의 반폭 안의 몬스터에 닿는다', () => {
+    for (const members of [['sword', 'archer'], ALL] as ClassId[][]) {
+      const hw = u.halfWidth[members.length - 2];
+      const near = mk(200, 1, { x: hw + 0.4 }), far = mk(210, 1, { x: hw + 0.6 });
+      play(mkStats(), [near, far], members);
+      expect([near.alive, far.alive]).toEqual([false, true]);
+    }
+  });
+
+  it('힘 소모가 1보다 작고 처치는 union 몫', () => {
+    const s = mkStats({ priest: { reach: 0, powerSave: 0, undeadDps: 0, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 } });
+    const hp = unionPower(findUnion(ALL, data)!, s, 1, b) / 4;
+    const { events } = play(s, Array.from({ length: 12 }, (_, i) => mk(200 + i * 5, hp)), ALL);
     const kills = events.filter((e) => e.type === 'kill') as Extract<SimEvent, { type: 'kill' }>[];
     expect(kills.length).toBeGreaterThan(4);
     expect(kills.every((k) => k.by === 'union')).toBe(true);
   });
 
-  it('a normal run (union=false) launches the main hero only', () => {
-    const { events } = play(mkStats({ main: 'archer' }), [], false);
-    const cls = events.filter((e) => e.type === 'launch').map((e) => (e as { cls: ClassId }).cls);
-    expect(cls).toEqual(['archer']);
+  it('참여자가 없으면(또는 혼자면) 주인공의 기술', () => {
+    for (const members of [[], ['archer']] as ClassId[][]) {
+      const { events } = play(mkStats({ main: 'archer' }), [], members);
+      expect(events.filter((e) => e.type === 'launch').map((e) => (e as { cls: string }).cls)).toEqual(['archer']);
+    }
   });
-});
 
-describe('union in raids', () => {
-  it('raid fire with union schedules one union projectile', () => {
+  it('습격에서도 합동기 하나만 바로 나간다', () => {
     const raid = new RaidSim(data, 0, 7);
-    raid.fire(mkStats(), FULL, true);
-    const out = raid.step(mkStats(), 1 / b.simHz);
-    const launches = out.filter((e) => e.type === 'launch');
+    raid.fire(mkStats(), FULL, ['sword', 'mage']);
+    const launches = raid.step(mkStats(), 1 / b.simHz).filter((e) => e.type === 'launch');
     expect(launches).toHaveLength(1);
-    expect((launches[0] as { cls: string }).cls).toBe('union');
+    expect(raid.projectiles[0].union!.members).toEqual(['sword', 'mage']);
   });
 });
 
-describe('union save', () => {
+describe('쿨타임 저장', () => {
   const kv = (o: unknown): KV => ({ getItem: () => JSON.stringify(o), setItem: () => {}, removeItem: () => {} });
-  it('keeps the gauge clamped to 0..1, missing means 0', () => {
-    const base = { version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0 };
-    expect(loadProgress(kv({ ...base, unionGauge: 0.4 }), data).unionGauge).toBeCloseTo(0.4);
-    expect(loadProgress(kv({ ...base, unionGauge: 7 }), data).unionGauge).toBe(1);
-    expect(loadProgress(kv({ ...base, unionGauge: -2 }), data).unionGauge).toBe(0);
-    expect(loadProgress(kv(base), data).unionGauge).toBe(0);
-    expect(loadProgress(kv({ ...base, unionSeen: true }), data).unionSeen).toBe(true);
-    expect(SAVE_KEY).toBeTruthy();
+  const base = { version: 1, gold: 5, levels: {}, bestDistance: 0, runs: 0 };
+  const load = (x: object) => loadProgress(kv({ ...base, ...x }), data);
+  it('0..cooldown으로 자르고, 없거나 이상하면 0(저장은 버리지 않는다)', () => {
+    expect(load({ cooldowns: { archer: 12, mage: 9999, priest: -3, wizard: 4 } }).cooldowns).toEqual({ sword: 0, archer: 12, mage: u.cooldown, priest: 0 });
+    for (const bad of [undefined, null, 3, [], { archer: 'x' }]) {
+      const p = load({ cooldowns: bad });
+      expect(p.cooldowns).toEqual({ sword: 0, archer: 0, mage: 0, priest: 0 });
+      expect(p.gold).toBe(5);
+    }
+  });
+  it('옛 저장의 unionGauge는 버리고 unionSeen은 남긴다', () => {
+    const p = load({ unionGauge: 0.4, unionSeen: true });
+    expect('unionGauge' in p).toBe(false);
+    expect(p.unionSeen).toBe(true);
   });
 });

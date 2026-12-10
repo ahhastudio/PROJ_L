@@ -1,10 +1,10 @@
 // 입력 모음: 키보드·마우스·터치를 한 상태로 모은다. 게임 루프는 매 프레임 poll(dt)만 읽는다.
 //
 // 키보드·마우스: W/A/S/D 이동(카메라 기준), 마우스 좌우·좌우 방향키·Q/E 회전, 마우스 위아래 = 세로 조준(포인터 잠금 중), 왼쪽 버튼·스페이스 누르기 = 차지,
-//   떼기 = 발사, R·오른쪽 버튼 = 합동기, 숫자키 1~4 = 직업 칸, Tab·T = 스킬트리. 캔버스를 누르면 포인터 잠금을 요청하고(Esc로 해제),
+//   떼기 = 발사, 숫자키 1~4 = 직업 칸, Tab·T = 스킬트리. 캔버스를 누르면 포인터 잠금을 요청하고(Esc로 해제),
 //   잠금이 없을 때는 화면 좌우 가장자리에 둔 마우스 쪽으로 돈다.
 // 터치: 화면 왼쪽 절반 = 그 자리에 생기는 가상 스틱(이동), 오른쪽 절반 드래그 = 회전(세로 성분은 세로 조준), 오른쪽 아래 발사 버튼
-//   누르기 = 차지 / 떼기 = 발사(차지 중에도 다른 손가락으로 회전), 합동기·스킬 버튼. 포인터 잠금은 쓰지 않는다.
+//   누르기 = 차지 / 떼기 = 발사(차지 중에도 다른 손가락으로 회전), 스킬 버튼. 포인터 잠금은 쓰지 않는다.
 //   터치 UI는 첫 터치 입력에 나타나고 키보드·마우스 입력이 오면 숨는다.
 //
 // 차지가 갇히지 않게(Review Focus 2): 떼기는 창 어디서든(창 밖 포함) 발사다. 창 blur·탭 숨김·포인터 잠금 상실·
@@ -28,8 +28,6 @@ export interface InputState {
   fireReleased: boolean;
   /** 이번 프레임에 차지가 발사 없이 취소됐다(창 blur·탭 숨김·포인터 잠금 상실·터치 취소) */
   fireCancelled: boolean;
-  /** 합동기(한 번) */
-  union: boolean;
   /** 스킬트리 열기(한 번) */
   openTree: boolean;
   /** 이번 프레임에 누른 직업 칸(0~3, 숫자키 1~4 또는 초상화), 누른 순서대로 */
@@ -69,7 +67,7 @@ export interface InputOptions {
   env?: InputEnv;
 }
 
-export type TouchButtonId = 'fire' | 'union' | 'tree';
+export type TouchButtonId = 'fire' | 'tree';
 export type TouchRole = 'stick' | 'turn' | TouchButtonId;
 
 // ---------- 순수 계산 ----------
@@ -238,7 +236,7 @@ export class TouchTracker {
 
 // ---------- 브라우저 배선 ----------
 
-/** 터치 UI: 가상 스틱(손가락 자리에 뜬다)과 발사·합동기·스킬 버튼. */
+/** 터치 UI: 가상 스틱(손가락 자리에 뜬다)과 발사·스킬 버튼. */
 class TouchUi {
   readonly layer: HTMLElement;
   readonly buttons: Record<TouchButtonId, HTMLElement>;
@@ -258,7 +256,6 @@ class TouchUi {
     this.stickBase.appendChild(this.stickKnob);
     this.buttons = {
       fire: el('touch-btn touch-fire', '발사'),
-      union: el('touch-btn touch-union', '합동기'),
       tree: el('touch-btn touch-tree', '스킬'),
     };
     for (const b of Object.values(this.buttons)) {
@@ -319,7 +316,7 @@ export class Input {
   private readonly deadZone: number;
   private readonly unbind: (() => void)[] = [];
   private touchUi: TouchUi | null = null;
-  private buttonVis: Record<TouchButtonId, boolean> = { fire: true, union: false, tree: true };
+  private buttonVis: Record<TouchButtonId, boolean> = { fire: true, tree: true };
   private usingTouch = false;
   private locked = false;
   private mouseButtons = 0;
@@ -328,7 +325,6 @@ export class Input {
   private mousePitchPx = 0;
   /** 잠금 해제 중 창 안의 마우스 x(창 밖이거나 모르면 null) */
   private mouseX: number | null = null;
-  private union = false;
   private openTree = false;
   private slots: number[] = [];
   private suspended = false;
@@ -367,7 +363,7 @@ export class Input {
 
   /**
    * 이번 프레임의 입력. 렌더 프레임마다 정확히 한 번, 프레임 처리기에서 부른다(고정 단계 루프 안에서 부르지 않는다):
-   * 한 번짜리 값(firePressed·fireReleased·fireCancelled·union·openTree)과 회전 누적은 읽으면 비워지므로,
+   * 한 번짜리 값(firePressed·fireReleased·fireCancelled·openTree)과 회전 누적은 읽으면 비워지므로,
    * 프레임 처리기가 고정 단계 수(0번이든 여러 번이든)와 상관없이 그 프레임에 한 번 처리해야 잃거나 겹치지 않는다.
    * 멈춤(suspend) 중에는 움직임·회전 0, 차지·한 번짜리 값 없음.
    */
@@ -375,7 +371,7 @@ export class Input {
     if (this.suspended) {
       return {
         moveX: 0, moveY: 0, turn: 0, pitch: 0, charging: false, firePressed: false, fireReleased: false, fireCancelled: false,
-        union: false, openTree: false, slots: [], usingTouch: this.usingTouch,
+        openTree: false, slots: [], usingTouch: this.usingTouch,
       };
     }
     const k = keyAxes(this.keys);
@@ -405,15 +401,15 @@ export class Input {
     const state: InputState = {
       moveX: move.x, moveY: move.y, turn, pitch,
       charging: this.latch.charging, ...edges,
-      union: this.union, openTree: this.openTree, slots: this.slots, usingTouch: this.usingTouch,
+      openTree: this.openTree, slots: this.slots, usingTouch: this.usingTouch,
     };
-    this.union = this.openTree = false;
+    this.openTree = false;
     this.slots = [];
     this.touchUi?.setCharging(this.latch.charging);
     return state;
   }
 
-  /** 터치 버튼 보이기(합동기는 해금됐을 때, 추적 중에는 발사·스킬 숨김 등). 터치 UI가 아직 없으면 생길 때 적용된다. */
+  /** 터치 버튼 보이기(추적 중에는 발사·스킬 숨김 등). 터치 UI가 아직 없으면 생길 때 적용된다. */
   setTouchButtons(vis: Partial<Record<TouchButtonId, boolean>>): void {
     this.buttonVis = { ...this.buttonVis, ...vis };
     this.touchUi?.setButtons(this.buttonVis);
@@ -495,7 +491,6 @@ export class Input {
     if (PREVENT_KEYS.has(code)) e.preventDefault();
     this.setTouchMode(false);
     if (code === 'Space') { if (!e.repeat) this.latch.press('key'); return; }
-    if (code === 'KeyR') { if (!e.repeat) this.union = true; return; }
     if (code === 'Tab' || code === 'KeyT') { if (!e.repeat) this.openTree = true; return; }
     if (code in SLOT_KEYS) { if (!e.repeat) this.tapSlot(SLOT_KEYS[code]); return; }
     if (code in MOVE_KEYS || code in TURN_KEYS) this.keys.add(code);
@@ -507,7 +502,7 @@ export class Input {
     this.keys.delete(code);
   }
 
-  /** 캔버스 위 누르기: 마우스는 차지(왼쪽)·합동기(오른쪽), 터치는 스틱·회전. */
+  /** 캔버스 위 누르기: 마우스는 차지(왼쪽), 터치는 스틱·회전. */
   private onTargetDown(e: AnyEvent): void {
     if (this.suspended) { if (e.pointerType !== 'touch') this.mouseButtons = e.buttons ?? 0; return; }
     if (e.pointerType === 'touch') { this.onTouchStart(e, null); return; }
@@ -561,14 +556,11 @@ export class Input {
    */
   private applyMouseButtons(buttons: number, onTarget: boolean): void {
     if (this.suspended) { this.mouseButtons = buttons; return; }
-    // 캔버스에서 시작한 왼쪽 누름 중의 오른쪽 버튼(화음)은 커서가 어디 있든 게임 입력이다
-    const fromGame = onTarget || this.latch.holds('mouse');
     const gained = buttons & ~this.mouseButtons;
     const lost = this.mouseButtons & ~buttons;
     this.mouseButtons = buttons;
     if (gained & 1 && onTarget) this.latch.press('mouse');
     if (lost & 1) this.latch.release('mouse');
-    if (gained & 2 && fromGame) this.union = true;
   }
 
   /** 이 포인터가 배정된 손가락이거나 터치 버튼을 누른 마우스·펜인가. */
@@ -585,7 +577,6 @@ export class Input {
     const role = this.touches.start(id, e.clientX ?? 0, e.clientY ?? 0, this.win.innerWidth, button);
     if (role && e.pointerType !== 'touch') this.penOnButton.add(id);
     if (role === 'fire') this.latch.press(`touch:${id}`);
-    else if (role === 'union') this.union = true;
     else if (role === 'tree') this.openTree = true;
     else if (role === 'stick') this.touchUi?.setStick(this.touches.stick());
   }
@@ -624,7 +615,7 @@ export class Input {
     this.mouseTurnPx = 0;
     this.mousePitchPx = 0;
     this.mouseX = null;
-    this.union = this.openTree = false;
+    this.openTree = false;
     this.slots = [];
   }
 

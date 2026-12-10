@@ -285,14 +285,13 @@ describe('Input: 키보드', () => {
     expect(input.poll(0.016)).toMatchObject({ charging: false, fireReleased: true });
   });
 
-  it('R은 합동기, Tab은 스킬트리(한 번만), Tab 기본 동작은 막는다', () => {
+  it('Tab은 스킬트리(한 번만), Tab 기본 동작은 막는다', () => {
     const { win, input } = setup();
-    win.dispatchEvent(key('keydown', 'KeyR'));
     const tab = key('keydown', 'Tab');
     win.dispatchEvent(tab);
     expect(tab.defaultPrevented).toBe(true);
-    expect(input.poll(0.016)).toMatchObject({ union: true, openTree: true });
-    expect(input.poll(0.016)).toMatchObject({ union: false, openTree: false });
+    expect(input.poll(0.016)).toMatchObject({ openTree: true });
+    expect(input.poll(0.016)).toMatchObject({ openTree: false });
   });
 
   it('숫자키 1~4는 직업 칸(0~3)을 누른 순서대로 한 번씩, 키 반복은 세지 않는다', () => {
@@ -365,14 +364,14 @@ describe('Input: 마우스', () => {
     expect(input.poll(0.016).charging).toBe(false);
   });
 
-  it('오른쪽 버튼은 합동기(왼쪽을 누른 채 눌러도)', () => {
+  it('오른쪽 버튼은 아무 일도 하지 않는다(왼쪽 차지도 끊지 않는다)', () => {
     const { win, canvas, input } = setup();
     canvas.dispatchEvent(mouse('pointerdown', { button: 2, buttons: 2 }));
-    expect(input.poll(0.016).union).toBe(true);
+    expect(input.poll(0.016)).toMatchObject({ charging: false, firePressed: false });
     canvas.dispatchEvent(mouse('pointerup', { button: 2, buttons: 0 }));
     canvas.dispatchEvent(mouse('pointerdown', { button: 0, buttons: 1 }));
     win.dispatchEvent(mouse('pointermove', { button: 2, buttons: 3 }));
-    expect(input.poll(0.016)).toMatchObject({ union: true, charging: true });
+    expect(input.poll(0.016).charging).toBe(true);
   });
 
   it('포인터 잠금 중에는 움직인 만큼 돌고 감도 함수가 곱해진다', () => {
@@ -495,14 +494,13 @@ describe('Input: 터치', () => {
     expect(input.poll(0.016)).toMatchObject({ charging: false, fireCancelled: true, fireReleased: false });
   });
 
-  it('합동기·스킬트리 버튼은 한 번씩', () => {
+  it('스킬트리 버튼은 한 번씩', () => {
     const { win, canvas, input } = setup();
     canvas.dispatchEvent(touch('pointerdown', 9, 100, 300));
     win.dispatchEvent(touch('pointerup', 9, 100, 300));
-    (input.touchButton('union') as unknown as FakeEl).dispatchEvent(touch('pointerdown', 1, 900, 400));
     (input.touchButton('tree') as unknown as FakeEl).dispatchEvent(touch('pointerdown', 2, 900, 300));
-    expect(input.poll(0.016)).toMatchObject({ union: true, openTree: true });
-    expect(input.poll(0.016)).toMatchObject({ union: false, openTree: false });
+    expect(input.poll(0.016)).toMatchObject({ openTree: true });
+    expect(input.poll(0.016)).toMatchObject({ openTree: false });
   });
 });
 
@@ -515,7 +513,7 @@ function withTouchUi() {
   t.canvas.dispatchEvent(touch('pointerdown', 9, 100, 300));
   t.win.dispatchEvent(touch('pointerup', 9, 100, 300));
   t.input.poll(0.016);
-  const btn = (id: 'fire' | 'union' | 'tree') => t.input.touchButton(id) as unknown as FakeEl;
+  const btn = (id: 'fire' | 'tree') => t.input.touchButton(id) as unknown as FakeEl;
   return { ...t, btn };
 }
 
@@ -552,15 +550,13 @@ describe('Input: 터치 버튼을 마우스·펜으로 눌러도 갇히지 않�
     expect(input.poll(0.016)).toMatchObject({ charging: false, fireReleased: true });
   });
 
-  it('마우스로 합동기·스킬 버튼: 한 번씩, 떼고 나면 아무것도 남지 않는다', () => {
+  it('마우스로 스킬 버튼: 한 번씩, 떼고 나면 아무것도 남지 않는다', () => {
     const { win, input, btn } = withTouchUi();
-    btn('union').dispatchEvent(mouse('pointerdown', { buttons: 1, pointerId: 1 }));
-    win.dispatchEvent(mouse('pointerup', { buttons: 0, pointerId: 1 }));
     btn('tree').dispatchEvent(mouse('pointerdown', { buttons: 1, pointerId: 1 }));
     win.dispatchEvent(mouse('pointerup', { buttons: 0, pointerId: 1 }));
-    expect(input.poll(0.016)).toMatchObject({ union: true, openTree: true, charging: false });
+    expect(input.poll(0.016)).toMatchObject({ openTree: true, charging: false });
     expect(input.poll(0.016)).toMatchObject({
-      union: false, openTree: false, charging: false, fireReleased: false, fireCancelled: false,
+      openTree: false, charging: false, fireReleased: false, fireCancelled: false,
     });
     // 같은 버튼을 다시 누를 수 있다(배정이 풀렸다)
     btn('tree').dispatchEvent(mouse('pointerdown', { buttons: 1, pointerId: 1 }));
@@ -588,11 +584,11 @@ describe('Input: 멈춤(suspend)·재개(resume)', () => {
     win.dispatchEvent(key('keydown', 'KeyW'));
     canvas.dispatchEvent(mouse('pointerdown', { buttons: 1 }));
     win.dispatchEvent(mouse('pointerup', { buttons: 0 }));
-    expect(input.poll(0.016)).toMatchObject({ charging: false, union: false, openTree: false, moveY: 0 });
+    expect(input.poll(0.016)).toMatchObject({ charging: false, openTree: false, moveY: 0 });
     input.resume();
     expect(input.poll(0.016)).toMatchObject({
       charging: false, firePressed: false, fireReleased: false, fireCancelled: false,
-      union: false, openTree: false, moveY: 0, turn: 0,
+      openTree: false, moveY: 0, turn: 0,
     });
     expect(canvas.lockRequests).toBe(0);
   });
