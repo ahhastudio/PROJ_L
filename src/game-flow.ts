@@ -116,6 +116,29 @@ export function aimGuideOn(mode: GameMode, charging: boolean): boolean {
   return charging && (mode === 'yard' || mode === 'raid');
 }
 
+/** 직업 칸 두 번 누르기: windowSeconds 안에 같은 칸을 다시 누르면 'double'. now는 실제 시간(초). */
+export class DoubleTap {
+  private slot = -1;
+  private at = 0;
+
+  constructor(private readonly windowSeconds: number) {}
+
+  press(slot: number, now: number): 'single' | 'double' {
+    if (slot === this.slot && now - this.at <= this.windowSeconds) {
+      this.slot = -1;
+      return 'double';
+    }
+    this.slot = slot;
+    this.at = now;
+    return 'single';
+  }
+}
+
+/** 지금 주인공을 바꿀 수 있나: 마당이나 습격 싸움 중이고, 차지 중이 아니다. */
+export function mainSwitchAllowed(mode: GameMode, charging: boolean, raidFighting: boolean): boolean {
+  return !charging && (mode === 'yard' || (mode === 'raid' && raidFighting));
+}
+
 /** 결과 패널이 보여 주는 것: 판 결과 / 습격 결과. */
 export type ResultKind = 'run' | 'raid';
 

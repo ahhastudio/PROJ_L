@@ -2,6 +2,8 @@ export type ClassId = 'sword' | 'archer' | 'mage' | 'priest';
 export const CLASS_ORDER: ClassId[] = ['sword', 'archer', 'mage', 'priest'];
 
 export interface Balance {
+  /** doubleTapSeconds: 직업 칸을 두 번 눌렀다고 보는 간격(초) */
+  input: { doubleTapSeconds: number };
   roadLength: number; roadHalf: number;
   minChargeMult: number; launchGap: number; simHz: number; maxRunSimSeconds: number;
   baseHp: number; baseGold: number; hpGrowthPerMeter: number; goldExponent: number;

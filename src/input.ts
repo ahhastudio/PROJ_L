@@ -1,7 +1,7 @@
 // 입력 모음: 키보드·마우스·터치를 한 상태로 모은다. 게임 루프는 매 프레임 poll(dt)만 읽는다.
 //
 // 키보드·마우스: W/A/S/D 이동(카메라 기준), 마우스 좌우·좌우 방향키·Q/E 회전, 마우스 위아래 = 세로 조준(포인터 잠금 중), 왼쪽 버튼·스페이스 누르기 = 차지,
-//   떼기 = 발사, R·오른쪽 버튼 = 합동기, Tab·T = 스킬트리. 캔버스를 누르면 포인터 잠금을 요청하고(Esc로 해제),
+//   떼기 = 발사, R·오른쪽 버튼 = 합동기, 숫자키 1~4 = 직업 칸, Tab·T = 스킬트리. 캔버스를 누르면 포인터 잠금을 요청하고(Esc로 해제),
 //   잠금이 없을 때는 화면 좌우 가장자리에 둔 마우스 쪽으로 돈다.
 // 터치: 화면 왼쪽 절반 = 그 자리에 생기는 가상 스틱(이동), 오른쪽 절반 드래그 = 회전(세로 성분은 세로 조준), 오른쪽 아래 발사 버튼
 //   누르기 = 차지 / 떼기 = 발사(차지 중에도 다른 손가락으로 회전), 합동기·스킬 버튼. 포인터 잠금은 쓰지 않는다.
@@ -32,6 +32,8 @@ export interface InputState {
   union: boolean;
   /** 스킬트리 열기(한 번) */
   openTree: boolean;
+  /** 이번 프레임에 누른 직업 칸(0~3, 숫자키 1~4 또는 초상화), 누른 순서대로 */
+  slots: number[];
   /** 마지막 입력이 터치였다(터치 UI가 보이는 중) */
   usingTouch: boolean;
 }
@@ -104,6 +106,7 @@ const MOVE_KEYS: Record<string, [number, number]> = {
   KeyW: [0, 1], KeyS: [0, -1], KeyA: [-1, 0], KeyD: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1],
 };
 const TURN_KEYS: Record<string, number> = { ArrowLeft: -1, KeyQ: -1, ArrowRight: 1, KeyE: 1 };
+const SLOT_KEYS: Record<string, number> = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3 };
 
 /** 눌린 키(KeyboardEvent.code) → 이동(길이 1 이하)과 회전 방향(-1..1). */
 export function keyAxes(held: ReadonlySet<string>): { moveX: number; moveY: number; turn: number } {
@@ -327,6 +330,7 @@ export class Input {
   private mouseX: number | null = null;
   private union = false;
   private openTree = false;
+  private slots: number[] = [];
   private suspended = false;
   /** 터치 버튼을 마우스·펜으로 누른 pointerId(같은 번호의 손가락과 섞이지 않게 따로 기억한다) */
   private readonly penOnButton = new Set<number>();
@@ -371,7 +375,7 @@ export class Input {
     if (this.suspended) {
       return {
         moveX: 0, moveY: 0, turn: 0, pitch: 0, charging: false, firePressed: false, fireReleased: false, fireCancelled: false,
-        union: false, openTree: false, usingTouch: this.usingTouch,
+        union: false, openTree: false, slots: [], usingTouch: this.usingTouch,
       };
     }
     const k = keyAxes(this.keys);
@@ -401,9 +405,10 @@ export class Input {
     const state: InputState = {
       moveX: move.x, moveY: move.y, turn, pitch,
       charging: this.latch.charging, ...edges,
-      union: this.union, openTree: this.openTree, usingTouch: this.usingTouch,
+      union: this.union, openTree: this.openTree, slots: this.slots, usingTouch: this.usingTouch,
     };
     this.union = this.openTree = false;
+    this.slots = [];
     this.touchUi?.setCharging(this.latch.charging);
     return state;
   }
@@ -417,6 +422,11 @@ export class Input {
   /** 터치 버튼 요소(터치 UI가 아직 없으면 null). */
   touchButton(id: TouchButtonId): HTMLElement | null {
     return this.touchUi?.buttons[id] ?? null;
+  }
+
+  /** HUD의 직업 칸(초상화)을 눌렀다. */
+  tapSlot(slot: number): void {
+    if (!this.suspended) this.slots.push(slot);
   }
 
   get pointerLocked(): boolean { return this.locked; }
@@ -487,6 +497,7 @@ export class Input {
     if (code === 'Space') { if (!e.repeat) this.latch.press('key'); return; }
     if (code === 'KeyR') { if (!e.repeat) this.union = true; return; }
     if (code === 'Tab' || code === 'KeyT') { if (!e.repeat) this.openTree = true; return; }
+    if (code in SLOT_KEYS) { if (!e.repeat) this.tapSlot(SLOT_KEYS[code]); return; }
     if (code in MOVE_KEYS || code in TURN_KEYS) this.keys.add(code);
   }
 
@@ -614,6 +625,7 @@ export class Input {
     this.mousePitchPx = 0;
     this.mouseX = null;
     this.union = this.openTree = false;
+    this.slots = [];
   }
 
   private onLockChange(): void {

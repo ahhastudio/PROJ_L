@@ -13,6 +13,7 @@
   "cleanupSeconds": 60,
   "fireArrowRadius": 2,
   "cellSize": 100,
+  "input": { "doubleTapSeconds": 0.35 },
   "corridorHalf": 20,
   "swayAngleScale": 0.048,
   "packMin": 14,

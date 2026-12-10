@@ -29,6 +29,12 @@ describe('buildHudView', () => {
     expect(v.unlocked).toEqual(['sword']);
   });
 
+  it('주인공은 지금 쏠 수 있는 주인공(stats.main)', () => {
+    const s = state();
+    expect(buildHudView(s, GAME_DATA).main).toBe('sword');
+    expect(buildHudView({ ...s, stats: { ...s.stats, main: 'mage' } }, GAME_DATA).main).toBe('mage');
+  });
+
   it('합동기: 해금되면 저장된 게이지와 예약 상태를 보인다', () => {
     const s = state();
     s.stats = { ...s.stats, union: { unlocked: true, power: 1, chargeRate: 1 } };

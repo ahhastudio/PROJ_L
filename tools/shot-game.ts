@@ -1089,6 +1089,38 @@ const gameMain: Scenario = async (ctx) => {
     await untilResult(ctx);
     await closeResultToYard(ctx, 'Enter');
   }
+
+  // 두 번 빠르게 눌러 바꾸기. 루프를 멈춘 채 두 번 눌러 느린 프레임에서도 한 프레임에 들어오게 한다
+  const twice = async (press: () => Promise<void>) => {
+    await page.evaluate('window.__shotFreeze = true');
+    await press();
+    await press();
+    await page.evaluate('window.__shotFreeze = false');
+    return frames(ctx, 2);
+  };
+  await page.evaluate(() => window.__game!.debugMain('sword'));
+  await frames(ctx, 2);
+  if (ctx.device) {
+    const box = (await page.locator('.hud-slot-priest').boundingBox())!;
+    const s = await twice(() => page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2));
+    check(ctx, s.main === 'priest' && !s.charging && s.mode === 'yard', `초상화 두 번 탭 → 성직자 (${s.main}, ${s.mode})`);
+    await snap(ctx, 'game-main-hud');
+    return;
+  }
+  const one = await (async () => { await page.keyboard.press('Digit3'); return frames(ctx, 3); })();
+  check(ctx, one.main === 'sword', `숫자키 한 번은 바꾸지 않는다 (${one.main})`);
+  const s3 = await twice(() => page.keyboard.press('Digit3'));
+  check(ctx, s3.main === 'mage', `3 두 번 → 마법사 (${s3.main})`);
+  check(ctx, await visible(ctx, '.hud-slot-mage.main .hud-slot-star'), 'HUD: 마법사 칸에 별');
+  await snap(ctx, 'game-main-hud');
+  await page.keyboard.down('Space');
+  await waitState(ctx, '차지', (x) => x.charging);
+  const held = await twice(() => page.keyboard.press('Digit1'));
+  check(ctx, held.main === 'mage' && held.charging, `차지 중에는 바뀌지 않고 차지도 이어진다 (${held.main}, ${held.charging})`);
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  const again = await frames(ctx, 2);
+  check(ctx, again.main === 'mage', `새로 고쳐도 마법사 (${again.main})`);
 };
 
 export const GAME_SCENARIOS: Record<string, Scenario> = {
