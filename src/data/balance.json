@@ -48,7 +48,7 @@
     }
   },
   "raid": {
-    "startMin": 120, "startMax": 220, "walkSpeed": 5, "spread": 0.35,
+    "startMin": 120, "startMax": 220, "walkSpeed": 5, "spread": 0.45,
     "rewardMult": 5, "counts": [300, 1000, 2500, 5000], "budget": [12, 24, 36, 48], "hpFactors": [1.2, 2.0, 7.5, 30.0],
     "streams": [1, 2, 2, 3], "streamHalf": 0.1, "leakShare": 0.1, "fenceSeconds": 4, "knock": 14, "unionSpeed": 55,
     "endlessEvery": 5, "endlessHp": 1.5, "endlessCount": 1.1, "countCap": 6000,

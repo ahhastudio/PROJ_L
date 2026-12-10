@@ -23,12 +23,15 @@ export class Horde {
   private readonly cells = new Uint16Array(SIDE * SIDE);
   private readonly vx: Float64Array;
   private readonly vy: Float64Array;
+  /** 바위에 막힌 놈이 가려는 길목의 번호(아직 없으면 -1) */
+  private readonly goal: Int8Array;
 
   constructor(private readonly monsters: readonly Monster[], private readonly rocks: readonly Rock[],
-    /** 길목들의 방위(라디안): 바위에 막힌 놈은 가까운 길목 쪽으로 돈다 */
+    /** 길목들의 방위(라디안) */
     private readonly gaps: readonly number[]) {
     this.vx = new Float64Array(monsters.length);
     this.vy = new Float64Array(monsters.length);
+    this.goal = new Int8Array(monsters.length).fill(-1);
   }
 
   /** 그 자리 칸의 마릿수(마지막 step 기준). */
@@ -83,10 +86,10 @@ export class Horde {
         // 부딪히면 이번 걸음과 떠밀림은 버린다(빽빽한 틈에서 서로 밀어 갇히지 않게)
         const dx = px - k.x, dy = py - k.y, d = Math.hypot(dx, dy);
         // 바위 겉으로 밀어내고, 겉을 따라 가까운 길목 쪽으로 미끄러진다(바위 사이 틈에서도 한 방향이라 끼지 않는다)
-        const sgn = this.gapSide(m.wx, m.wy);
+        const sgn = this.gapSide(m);
         const nx = d > 0.01 ? dx / d : rx, ny = d > 0.01 ? dy / d : ry;
-        // 길목 쪽이 먼저, 옆면에서는 집 쪽
-        const along = -ny * (rx * sgn + ux * 0.3) + nx * (ry * sgn + uy * 0.3) >= 0 ? 1 : -1;
+        // 앞면에서 길목 쪽, 이어서 집 쪽으로: 도는 방향이 하나라 왔다 갔다 하지 않는다
+        const along = sgn;
         m.wx = k.x + nx * Math.max(d, k.r) - ny * along * speed * SLIDE * dt;
         m.wy = k.y + ny * Math.max(d, k.r) + nx * along * speed * SLIDE * dt;
         break;
@@ -94,15 +97,14 @@ export class Horde {
     }
   }
 
-  /** 가까운 길목이 (집을 볼 때) 오른쪽이면 1, 왼쪽이면 -1. */
-  private gapSide(x: number, y: number): number {
-    const at = Math.atan2(x, y);
-    let best = Infinity;
-    for (const g of this.gaps) {
-      const d = Math.atan2(Math.sin(g - at), Math.cos(g - at));
-      if (Math.abs(d) < Math.abs(best)) best = d;
+  /** 가려는 길목이 (집을 볼 때) 오른쪽이면 1, 왼쪽이면 -1. 처음 부딪혔을 때 가까운 길목으로 정하고 바꾸지 않는다(두 길목 사이에서 망설이지 않게). */
+  private gapSide(m: Monster): number {
+    const off = (g: number): number => g - Math.atan2(m.wx, m.wy);
+    if (this.goal[m.id] < 0) {
+      let best = -Infinity;
+      this.gaps.forEach((g, i) => { if (Math.cos(off(g)) > best) { best = Math.cos(off(g)); this.goal[m.id] = i; } });
     }
-    return best > 0 ? -1 : 1;
+    return Math.sin(off(this.gaps[this.goal[m.id]])) > 0 ? -1 : 1;
   }
 
   private cellOf(x: number, y: number): number {
