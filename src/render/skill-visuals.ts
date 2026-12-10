@@ -59,25 +59,40 @@ const makeSword = (): ProjVisual => makeWave('sword', ICE_BLADE);
 /** 성직자의 빛의 물결: 금빛 물결. */
 const makeLight = (): ProjVisual => makeWave('priest', HOLY);
 
+/** 빛줄기가 되면 감추는 화살의 조각. */
+const ARROW_PART = 'arrow';
+
 function makeArrow(): ProjVisual {
   const group = new THREE.Group();
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.3, 5), basic(0xfff8d0, false));
-  shaft.rotation.x = Math.PI / 2;
-  shaft.position.z = 0.4;
-  const head = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.35, 5), basic(0xffffff, false));
-  head.rotation.x = -Math.PI / 2;
-  head.position.z = -0.4;
-  const trail = new THREE.Mesh(trailGeometry(6, 0.2), new THREE.MeshBasicMaterial({
-    color: 0xc8ff4a, vertexColors: true, transparent: true, depthWrite: false, fog: false,
-    blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-  }));
-  trail.position.z = 0.2;
-  const trailCore = new THREE.Mesh(trailGeometry(2.5, 0.05), basic(0xffffff, false, 0.7));
-  trailCore.position.z = 0.2;
+  // 굵은 만화 화살: 눈밭에서도 들판에서도 보이게 짙은 먹선을 두르고 색은 섞지 않는다(빛 더하기는 흰 땅에서 사라진다)
+  const part = (geo: THREE.BufferGeometry, z: number, color: number): void => {
+    geo.rotateX(-Math.PI / 2).translate(0, 0, z);
+    geo.computeBoundingSphere();
+    const c = geo.boundingSphere!.center;
+    for (const ink of [true, false]) {
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: ink ? ARROW.ink : color, side: ink ? THREE.BackSide : THREE.FrontSide, fog: false }));
+      m.name = ARROW_PART;
+      if (ink) { m.scale.set(1.5, 1.5, 1.12); m.position.z = c.z * (1 - 1.12); }
+      group.add(m);
+    }
+  };
+  const ribbon = (length: number, width: number, color: number, op: number, order: number): void => {
+    const m = new THREE.Mesh(trailGeometry(length, width), basic(color, false, op));
+    m.name = ARROW_PART;
+    m.position.z = 0.6;
+    m.renderOrder = order;
+    group.add(m);
+  };
+  ribbon(11, 0.42, ARROW.ink, 0.75, 1);
+  ribbon(9.5, 0.28, ARROW.deep, 1, 2);
+  ribbon(6, 0.12, 0xf4ff9a, 1, 3);
+  part(new THREE.CylinderGeometry(0.09, 0.09, 1.7, 8), 0.5, 0xc98a45);
+  part(new THREE.ConeGeometry(0.3, 0.75, 8), -0.6, 0xfff04a);
+  part(new THREE.CylinderGeometry(0.1, 0.26, 0.55, 4), 1.3, 0x5fe02a);
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xe8ff7a, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
   glow.scale.setScalar(1.6);
   glow.position.z = -0.3;
-  group.add(trail, trailCore, shaft, head, glow);
+  group.add(glow);
   // 굵은 빛줄기(굵기 업그레이드): 반지름 1로 만들어 setArrowWidth가 키운다
   const beam = new THREE.Group();
   beam.add(makeBeam(ARROW, BEAM_LENGTH));
@@ -99,6 +114,7 @@ export function beamRadius(halfWidth: number): number {
 export function setArrowWidth(v: ProjVisual, halfWidth: number): void {
   const beam = v.anim[1];
   beam.visible = halfWidth >= BEAM_FROM;
+  for (const part of v.group.children) if (part.name === ARROW_PART) part.visible = !beam.visible;
   const r = beamRadius(halfWidth);
   beam.scale.set(r, r, 1);
   v.height = beam.visible ? Math.max(1.2, r) : 1.2;      // 굵은 빛줄기가 땅에 묻히지 않게
@@ -140,11 +156,12 @@ function taperedTube(pts: THREE.Vector3[], radius: number): THREE.BufferGeometry
 }
 
 /** 합동기 나선 반지름(m)과 감긴 길이(m). */
-export const UNION_SPIRAL_RADIUS = 1.3;
+export const UNION_SPIRAL_RADIUS = 1.6;
+const UNION_INK = 0x2b1a20;
 const UNION_SPIRAL_LENGTH = 9;
 
 /**
- * 합동기: 흰 심 둘레로 참여자 색 빛줄기(팔, 직업 순서. setUnionArms로 고른다)가 나선으로 감겨 뒤로 끌린다. anim[0]은 나선 묶음(Effects가 앞축으로 돌린다),
+ * 합동기: 금빛 줄기 둘레로 참여자 색 빛줄기(팔, 직업 순서. setUnionArms로 고른다)가 나선으로 감겨 뒤로 끌린다. anim[0]은 나선 묶음(Effects가 앞축으로 돌린다),
  * anim[1]은 바깥 빛(맥동).
  */
 function makeUnion(): ProjVisual {
@@ -160,18 +177,21 @@ function makeUnion(): ProjVisual {
       const r = UNION_SPIRAL_RADIUS * (1 - k * 0.55);
       pts.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, k * UNION_SPIRAL_LENGTH - 0.6));
     }
-    // 흰 심을 색 빛이 감싼 줄기, 뒤로 갈수록 가늘어진다
-    for (const [radius, color, op] of [[0.26, UNION_COLORS[c], 0.9], [0.06, 0xffffff, 1]] as const) {
-      arm.add(new THREE.Mesh(taperedTube(pts, radius), basic(color, false, op)));
+    // 먹선을 두른 굵은 색 줄기, 뒤로 갈수록 가늘어진다
+    for (const [radius, color, side] of [[0.36, UNION_COLORS[c], THREE.FrontSide], [0.46, UNION_INK, THREE.BackSide]] as const) {
+      const mat = new THREE.MeshBasicMaterial({ color, side, fog: false });
+      arm.add(new THREE.Mesh(taperedTube(pts, radius), mat));
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(radius, 12, 8), mat);
+      tip.position.copy(pts[0]);
+      arm.add(tip);
     }
-    const head = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: UNION_COLORS[c], blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-    head.scale.setScalar(1.6);
-    head.position.copy(pts[0]);
-    arm.add(head);
     spin.add(arm);
   }
-  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.7, 1), basic(0xffffff, false, 1));
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xfff6e0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  const core = new THREE.Group();
+  const beam = makeBeam({ hot: 0xfffbe0, warm: 0xffe25a, deep: 0xff9a1f, ink: UNION_INK }, UNION_SPIRAL_LENGTH);
+  beam.scale.set(0.95, 0.95, 1);
+  core.add(beam);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffd88a, blending: THREE.AdditiveBlending, opacity: 0.3, depthWrite: false, fog: false }));
   halo.scale.setScalar(2.6);
   const beasts = new BeastPack();
   group.add(spin, core, halo, beasts.group);

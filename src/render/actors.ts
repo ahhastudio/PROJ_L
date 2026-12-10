@@ -189,9 +189,9 @@ export class Party {
     for (const h of this.heroes) if (h.visible && this.charging(h)) h.flash = Math.max(h.flash, 0.8);
   }
 
-  /** 모든 용사 몸에 카메라 층 layer를 더 켠다(발사 컷인 카메라가 그 층만 본다). */
+  /** 모든 용사 몸에(무기 끝 빛은 빼고) 카메라 층 layer를 더 켠다(발사 컷인 카메라가 그 층만 본다). */
   enableLayer(layer: number): void {
-    for (const h of this.heroes) h.actor.object.traverse((o) => o.layers.enable(layer));
+    for (const h of this.heroes) h.actor.object.traverse((o) => { if (!(o as THREE.Sprite).isSprite) o.layers.enable(layer); });
   }
 
   /**

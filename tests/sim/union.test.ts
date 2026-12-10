@@ -65,8 +65,8 @@ describe('조합별 합동기 칸', () => {
   });
 
   it('칸에 값이 있으면 기본값을 덮어쓴다', () => {
-    const d = { ...data, unions: data.unions.map((x) => (x.members.length === 4 ? { ...x, powerMult: 9, poseSeconds: 3 } : x)) };
-    expect(findUnion(ALL, d)).toMatchObject({ powerMult: 9, poseSeconds: 3, halfWidth: u.halfWidth[2] });
+    const d = { ...data, unions: data.unions.map((x) => (x.members.length === 4 ? { ...x, powerMult: 9 } : x)) };
+    expect(findUnion(ALL, d)).toMatchObject({ powerMult: 9, halfWidth: u.halfWidth[2] });
   });
 
   it('혼자면 합동기가 아니다', () => {

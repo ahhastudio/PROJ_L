@@ -66,18 +66,10 @@ export function chargeLayers(tier: number, ratio: number, t: SpectacleTuning, ou
   return out;
 }
 
-/** 이 발사에 컷인을 넣는가: 중간 단계 이상이고 차지가 문턱 이상일 때. */
-export function shouldCutIn(tier: number, ratio: number, t: SpectacleTuning): boolean {
-  return tier >= t.cutIn.minTier && finite(ratio) >= t.cutIn.minCharge;
-}
-
-/** 컷인 길이(초): 문턱에서 baseSeconds, 꼭대기 단계 만충에서 maxSeconds. 인원이 늘면 조금 길어지되 상한은 maxSeconds. */
-export function cutInSeconds(tier: number, ratio: number, heroes: number, t: SpectacleTuning): number {
+/** 합동기 컷인의 길이(초): 인원이 늘면 조금 길어지되 상한은 maxSeconds. */
+export function cutInSeconds(heroes: number, t: SpectacleTuning): number {
   const c = t.cutIn;
-  const kt = clamp01((tier - c.minTier) / Math.max(1, MAX_TIER - c.minTier));
-  const kr = clamp01((finite(ratio) - c.minCharge) / Math.max(1e-6, 1 - c.minCharge));
-  const base = c.baseSeconds + (c.maxSeconds - c.baseSeconds) * kt * kr;
-  return Math.min(c.maxSeconds, base + c.sliverSeconds * Math.max(0, heroes - 1));
+  return Math.min(c.maxSeconds, c.baseSeconds + c.sliverSeconds * Math.max(0, heroes - 1));
 }
 
 /**
@@ -338,12 +330,11 @@ export interface DestructionFx {
   /** 큰 처치 흔들림 */ shake: number;
   /** 땅 박힘 흔들림 */ groundShake: number;
   /** 큰 처치·우두머리 처치 멈춤(초) */ hitStop: number; bossHitStop: number;
-  /** 파편이 기술 속도의 몇 배로 휩쓸리는가 */ carry: number;
   /** 연속 처치가 크기를 키우는 몫 */ chain: number;
 }
 
 export function newDestructionFx(): DestructionFx {
-  return { scale: 1, blob: 0, ring: 0, dust: 0, flash: 0, shake: 0, groundShake: 0, hitStop: 0, bossHitStop: 0, carry: 0, chain: 0 };
+  return { scale: 1, blob: 0, ring: 0, dust: 0, flash: 0, shake: 0, groundShake: 0, hitStop: 0, bossHitStop: 0, chain: 0 };
 }
 
 export function destructionFx(tier: number, t: SpectacleTuning, out: DestructionFx): DestructionFx {
@@ -357,7 +348,6 @@ export function destructionFx(tier: number, t: SpectacleTuning, out: Destruction
   out.groundShake = perTier(d.groundShake, tier);
   out.hitStop = perTier(h.seconds, tier);
   out.bossHitStop = perTier(h.bossSeconds, tier);
-  out.carry = perTier(d.carry, tier);
   out.chain = perTier(d.chain, tier);
   return out;
 }

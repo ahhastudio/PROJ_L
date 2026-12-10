@@ -142,12 +142,12 @@ export class BeastPack {
         (1 - p.grow) * 6 + (i % 2 ? -1.2 : 0.6) * (1 - k),
       );
       const thin = 1 - 0.75 * k, s = p.grow;
-      b.body.scale.set(s * thin, s * thin, s * (1 + 1.1 * k));
+      b.body.scale.set(s * thin, s * thin, s * (1 + 0.3 * k));
       const open = this.open.includes(cls);
       b.body.visible = open && k < 1;
       b.aura.position.y = open ? 1.6 * (1 - k) : 0;        // 달리는 동안은 몸 가운데에(땅에 잘리지 않게)
       b.aura.scale.setScalar(s * (open ? 3.2 + 2.8 * k : 2.2 + 1.5 * k) * (1 - p.twist));
-      b.aura.material.opacity = (open ? 0.2 + 0.8 * k : 1) * (1 - p.twist);
+      b.aura.material.opacity = (open ? 0.12 + 0.3 * k : 0.6) * (1 - p.twist);
       for (const u of b.uniforms) { u.uLight.value = k; u.uTime.value = time; }
     });
   }

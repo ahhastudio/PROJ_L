@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BEAST_SECONDS, BeastFlight, beastCamera, beastPhase } from '../../src/beast-phase';
+import { chaseView } from '../../src/chase';
 
 const at = (s: number) => beastPhase(s);
 
@@ -29,12 +30,19 @@ describe('신수 연출의 박자', () => {
     }
   });
 
-  it('카메라는 앞에서 시작해(얼굴이 보이게) 뒤에서 끝난다', () => {
-    expect(beastCamera(0, 4).ahead).toBeGreaterThan(4);
-    const end = beastCamera(BEAST_SECONDS, 4);
-    expect(end.ahead).toBeLessThan(-8);
+  it('카메라는 늘 뒤에서 앞을 보고, 옆 뒤에서 시작해 추적 구도로 끝난다', () => {
+    expect(beastCamera(0, 4).right).toBeGreaterThan(6);
+    for (let s = 0; s <= BEAST_SECONDS; s += 0.1) {
+      const c = beastCamera(s, 4);
+      expect(c.ahead).toBeLessThan(-6);
+      expect(c.look).toBeGreaterThan(0);
+      expect(c.up).toBeGreaterThan(3);
+    }
+    const end = beastCamera(BEAST_SECONDS, 4), chase = chaseView(0);
+    expect(end.ahead).toBeCloseTo(-chase.back);
+    expect(end.up).toBeCloseTo(chase.up);
+    expect(end.look).toBeCloseTo(chase.ahead);
     expect(Math.abs(end.right)).toBeLessThan(0.5);
-    for (let s = 0; s <= BEAST_SECONDS; s += 0.1) expect(beastCamera(s, 4).up).toBeGreaterThan(1);
   });
 });
 
@@ -46,7 +54,7 @@ describe('BeastFlight: 판에서 신수가 나는 구간', () => {
     expect([f.holdsSpeed, f.skippable]).toEqual([true, false]);
     f.update(0, true);
     expect([f.holdsSpeed, f.skippable]).toEqual([true, true]);
-    f.update(1.89, true);
+    f.update(BEAST_SECONDS - 0.01, true);
     expect(f.holdsSpeed).toBe(true);
     f.update(null, true);
     expect([f.holdsSpeed, f.skippable, f.cutsBack]).toEqual([false, false, false]);
