@@ -13,6 +13,7 @@ import type { CameraRig } from './camera';
 import { Debris } from './debris';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
+import { BEAST_SECONDS, beastPhase } from '../beast-phase';
 import { MAKERS, UNION_SPIRAL_RADIUS, basic, beamRadius, setArrowWidth, setUnionArms, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture, toonMaterial } from './toon';
@@ -408,7 +409,12 @@ export class Effects {
         if (isWave(p.cls)) { const hw = this.waveHalfWidth(p.cls); v.group.scale.set(hw, 1, 1 + hw * 0.15).multiplyScalar(size); }
         else v.group.scale.setScalar(size);
         if (p.cls === 'archer') setArrowWidth(v, this.archerHalfWidth);
-        if (p.union) setUnionArms(v, p.union.members);
+        if (p.union) {
+          setUnionArms(v, p.union.members);
+          const open = p.union.members.filter((c) => this.beastsOpen.includes(c));
+          v.beasts?.setMembers(p.union.members, open);
+          v.age = open.length > 0 && v.beasts?.ready ? 0 : Infinity;
+        }
         this.ensureStreak(v);
         this.launchOffsets.delete(p.id);
         const fresh = this.launched.delete(p.id);
@@ -451,6 +457,24 @@ export class Effects {
       this.spare[v.cls].push(v);
       this.visuals.delete(id);
     }
+  }
+
+  /** 합동기에서 신수가 튀어나오는 직업들. */
+  private beastsOpen: readonly ClassId[] = [];
+
+  setBeasts(open: readonly ClassId[]): void { this.beastsOpen = open; }
+
+  /** 날고 있는 합동기의 신수 연출을 건너뛴다. */
+  skipBeasts(): void {
+    for (const v of this.visuals.values()) if (v.age !== undefined) v.age = Infinity;
+  }
+
+  /** 지금 나는 합동기의 신수 연출이 흐른 시간(초)과 그 높이(m). 신수가 없으면 null. */
+  beastAge(): { seconds: number; h: number } | null {
+    for (const v of this.visuals.values()) {
+      if (v.age !== undefined && v.age < BEAST_SECONDS) return { seconds: v.age, h: v.group.position.y };
+    }
+    return null;
   }
 
   /** 세계 자리 위 h(m)에 '+골드' 숫자를 띄운다. */
@@ -525,7 +549,10 @@ export class Effects {
     this.updatePops(this.rings, dt);
     this.time += dt;
     const t = this.time;
-    for (const v of this.visuals.values()) this.animateVisual(v, t);
+    for (const v of this.visuals.values()) {
+      if (v.age !== undefined) v.age += dt;
+      this.animateVisual(v, t);
+    }
     this.updateParticles(dt);
     this.debris.update(dt);
     this.numbers.update(dt);
@@ -556,7 +583,16 @@ export class Effects {
       if (beam.visible) { const r = beamRadius(this.archerHalfWidth) * pulse; beam.scale.x = r; beam.scale.y = r; }
     } else if (v.cls === 'union') {
       v.anim[0].rotation.z = t * 7;
-      v.anim[1].scale.setScalar(2.6 * (1 + Math.sin(t * 22) * 0.12));
+      // 신수가 빛으로 풀리며 나선이 된다
+      const ph = beastPhase(v.age ?? Infinity);
+      v.anim[0].visible = v.anim[2].visible = ph.twist > 0;
+      v.anim[0].scale.setScalar(Math.max(0.001, 0.4 + 0.6 * ph.twist));
+      v.anim[2].scale.setScalar(Math.max(0.001, ph.twist));
+      v.anim[1].scale.setScalar(Math.max(0.001, 2.6 * ph.light * (1 + Math.sin(t * 22) * 0.12)));
+      if (v.streak) v.streak.visible = v.streak.visible && ph.twist >= 1;
+      // 신수의 크기는 기술 크기 배율과 무관하게
+      v.beasts?.group.scale.setScalar(1 / v.group.scale.x);
+      v.beasts?.update(ph, t, t * 7, UNION_SPIRAL_RADIUS * v.group.scale.x);
     } else {
       v.anim[0].rotation.set(t * 5, t * 7, 0);
       const k = 1 + Math.sin(t * 25) * 0.1;
@@ -572,6 +608,7 @@ export class Effects {
     const at = (dd: number, xx: number) => toWorld(dd, xx, p.ox, p.oy, p.bearing);
     if (v.cls === 'union') {
       // 참여자 색 알갱이가 나선 자리에서 뒤로 흩어진다
+      if (beastPhase(v.age ?? Infinity).light <= 0) return;      // 아직 신수다
       const spin = v.anim[0].rotation.z;
       const colors = unionColors(p.union?.members ?? []);
       for (let c = 0; c < colors.length; c++) {

@@ -19,6 +19,14 @@ export function findUnion(members: readonly ClassId[], data: GameData): UnionSpe
   };
 }
 
+/** 최종 업그레이드(balance.union.beasts)를 최대까지 올려 합동기에 신수가 나오는 영웅들. */
+export function openBeasts(p: Progress, data: GameData): ClassId[] {
+  return CLASS_ORDER.filter((c) => {
+    const node = data.nodes.find((n) => n.id === data.balance.union.beasts[c]);
+    return node !== undefined && (p.levels[node.id] ?? 0) >= node.maxLevel;
+  });
+}
+
 /** 합동기의 처음 힘 = 참여자 힘의 합 × 조합 배율 × union.power × 차지 배율. */
 export function unionPower(spec: UnionSpec, stats: PartyStats, chargeRatio: number, b: Balance): number {
   let sum = 0;

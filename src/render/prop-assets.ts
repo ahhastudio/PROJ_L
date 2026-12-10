@@ -1,4 +1,4 @@
-// 구운 배경 소품(public/assets/props.glb: KayKit CC0, tools/bake-props.py). 이름 → 꼭짓점 색 형상.
+// 구운 형상(배경 소품 props.glb: KayKit CC0, tools/bake-props.py / 합동기 신수 beasts.glb: tools/bake-beasts.py). 이름 → 꼭짓점 색 형상.
 // 시작할 때 한 번 받아 두고, 없거나 늦으면 models.ts의 코드 형상을 그대로 쓴다.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -30,17 +30,21 @@ type Load = (url: string) => Promise<{ scene: THREE.Object3D }>;
 export async function preloadProps(load?: Load): Promise<void> {
   if (baked.size > 0) return;
   const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
-  const url = `${base.endsWith('/') ? base : `${base}/`}assets/props.glb`;
+  const dir = `${base.endsWith('/') ? base : `${base}/`}assets/`;
+  await Promise.all(['props.glb', 'beasts.glb'].map((f) => loadFile(dir + f, load ?? ((u) => new GLTFLoader().loadAsync(u)))));
+}
+
+async function loadFile(url: string, load: Load): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('시간 초과')), PROPS_TIMEOUT_MS); });
   try {
-    const gltf = await Promise.race([(load ?? ((u: string) => new GLTFLoader().loadAsync(u)))(url), timeout]);
+    const gltf = await Promise.race([load(url), timeout]);
     gltf.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.isMesh && m.geometry.getAttribute('color')) baked.set(m.name, propGeometry(m.geometry));
     });
   } catch (err) {
-    console.warn('배경 소품 파일을 불러오지 못해 기본 모양을 씁니다', err);
+    console.warn('구운 형상을 불러오지 못해 기본 모양을 씁니다', url, err);
   } finally {
     clearTimeout(timer);
   }

@@ -50,7 +50,8 @@ export interface Balance {
    * 끝난 자리에서 반경 blastRadius·피해 = 처음 힘 × blastPower의 폭발.
    * 화면만: poseSeconds 첫 사용 때의 포즈 연출 길이, poseShortSeconds 그 뒤의 짧은 연출(실제 초)
    */
-  union: { cooldown: number; powerMult: number[]; halfWidth: number[]; cost: number; blastRadius: number[]; blastPower: number;
+  /** beasts: 최대까지 올리면 그 영웅의 신수가 열리는 노드 */
+  union: { beasts: Record<ClassId, string>; cooldown: number; powerMult: number[]; halfWidth: number[]; cost: number; blastRadius: number[]; blastPower: number;
            poseSeconds: number; poseShortSeconds: number };
   ending: { collapseSeconds: number; panelDelay: number; shake: number; focusBack: number; eye: number[]; lookHeight: number };
   /** 화면 연출만(규칙과 무관): 진행 단계 문턱, 흔들림·번쩍임 배율, 층별 해금 단계와 세기. src/spectacle.ts가 읽는다. */
