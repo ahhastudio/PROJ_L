@@ -54,12 +54,12 @@ export class Walker {
   }
 
   /** 제 발로 (tx, ty)까지 걸어간다. 도착하면 aim을 본다. fit: 갈 수 있는 자리로 가두기. */
-  seek(tx: number, ty: number, aim: number, dt: number, fit: (x: number, y: number) => { wx: number; wy: number }): void {
+  seek(tx: number, ty: number, aim: number, dt: number, fit: (x: number, y: number) => { wx: number; wy: number }, speed = SEEK_SPEED): void {
     if (dt <= 0) return;
     const dx = tx - this.x, dy = ty - this.y, dist = Math.hypot(dx, dy);
     if (dist > SEEK_START) this.seeking = true;
     else if (dist < SEEK_STOP) this.seeking = false;
-    const want = this.seeking ? Math.min(SEEK_SPEED, dist * 6) : 0;
+    const want = this.seeking ? Math.min(speed, dist * 6) : 0;
     this.speed += (want - this.speed) * ease(ACCEL, dt);
     if (!this.seeking) { this.turn(aim, dt); return; }
     const step = Math.min(dist, this.speed * dt);

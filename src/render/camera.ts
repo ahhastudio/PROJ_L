@@ -4,6 +4,7 @@
 // 모드가 바뀔 때만 이전 자리에서 새 자리로 잠깐 섞는다.
 import * as THREE from 'three';
 import { pitchZoomCap, yardFrame, type FrameResult, type FrameTuning, type Vec3, type YardFrameInput } from '../yard-frame';
+import { chaseView } from '../chase';
 import { simToWorld, type Stage } from './scene';
 
 type Mode = 'yard' | 'follow' | 'raid' | 'static';
@@ -17,15 +18,13 @@ const SKY_ZOOM_FADE_DEG = 8;
 // 마당 숄더뷰 구도는 src/yard-frame.ts(용사 가슴이 화면 왼쪽 아래 자리에 머물고, 차지 확대는 달리 줌).
 const YARD_LOOK_NEAR = 40;          // zoom 0에서 조준선 위 이 거리를 본다
 const YARD_LOOK_FAR = 10000;        // zoom 1에서는 마왕성 거리
-const FOLLOW_BACK = 10;
-const FOLLOW_UP = 4;
-const FOLLOW_LOOK_AHEAD = 18;
-const FOLLOW_LOOK_Y = 1;
 const FOLLOW_RATE = 9;
+const FOLLOW_SPEED_RATE = 4;         // 1/초, 추적 구도가 속도를 따라 물러나고 다가오는 빠르기
 const FOCUS_RATE = 12;              // 1/초, 마당·습격에서 초점(용사)을 따라가는 빠르기
 const BEARING_RATE = 18;
 const ZOOM_RATE = 14;
 const MODE_BLEND = 0.6;             // 모드가 바뀔 때 섞는 시간(초)
+const FOLLOW_BLEND = 0.35;          // 추적으로 들어갈 때(기술이 달아나기 전에)
 const SHAKE_DECAY = 2.5;
 const SHAKE_MAX = 0.6;
 const DEG = Math.PI / 180;
@@ -51,6 +50,8 @@ export class CameraRig {
   private readonly aimHeight: number;
   /** 추적: 기술의 높이(m). */
   private followH: number;
+  /** 추적: 기술의 속도(m/s, 부드럽게). */
+  private followSpeed = 0;
   private mode: Mode = 'yard';
   /** 세계를 그릴 초점(sim 세계 좌표). World.update에 넘긴다. */
   focusX = 0;
@@ -134,9 +135,11 @@ export class CameraRig {
     this.targetPitch = Number.isFinite(lookDown) ? -lookDown : 0;
   }
 
-  /** 기술 (wx, wy)의 뒤 10m, 위 4m에서 bearing 방향으로 부드럽게 따라간다. h: 기술 높이(m, 기본 발사 높이) — 높낮이 그대로 따라 오르내린다. */
-  follow(wx: number, wy: number, bearing: number, dt: number, h = this.aimHeight): void {
+  /** 기술 (wx, wy)의 뒤에서 bearing 방향으로 부드럽게 따라간다. speed(m/s)가 빠를수록 물러나 위에서 본다(chase.ts). h: 기술 높이(m, 기본 발사 높이) — 높낮이 그대로 따라 오르내린다. */
+  follow(wx: number, wy: number, bearing: number, dt: number, h = this.aimHeight, speed = 0): void {
+    if (this.mode !== 'follow') this.followSpeed = 0;
     this.setMode('follow');
+    this.followSpeed += (speed - this.followSpeed) * approach(FOLLOW_SPEED_RATE, dt);
     this.followH += (h - this.followH) * approach(FOLLOW_RATE, dt);
     this.setTarget(wx, wy, bearing, 0);
     const k = approach(FOLLOW_RATE, dt);
@@ -189,7 +192,7 @@ export class CameraRig {
         this.focusY = this.targetFocusY;
       }
     }
-    this.blend = Math.min(1, this.blend + dt / MODE_BLEND);
+    this.blend = Math.min(1, this.blend + dt / (this.mode === 'follow' ? FOLLOW_BLEND : MODE_BLEND));
     this.trauma = Math.max(0, this.trauma - SHAKE_DECAY * dt);
     // 발사 순간의 화각 튐은 추적에 들어간 뒤부터 가라앉는다(공격 박자 동안 마당에 머물러도 추적 시작에 읽힌다)
     if (this.mode === 'follow') this.fovKick *= Math.exp(-this.kickDecay * dt);
@@ -254,8 +257,9 @@ export class CameraRig {
       look.set(this.fl.x, this.fl.y, this.fl.z);
     } else if (this.mode === 'follow') {
       const lift = this.followH - this.aimHeight;
-      simToWorld(tx - fx * FOLLOW_BACK, ty - fy * FOLLOW_BACK, eye, Math.max(FOLLOW_UP * 0.5, FOLLOW_UP + lift));
-      simToWorld(tx + fx * FOLLOW_LOOK_AHEAD, ty + fy * FOLLOW_LOOK_AHEAD, look, FOLLOW_LOOK_Y + lift);
+      const c = chaseView(this.followSpeed);
+      simToWorld(tx - fx * c.back, ty - fy * c.back, eye, Math.max(c.up * 0.5, c.up + lift));
+      simToWorld(tx + fx * c.ahead, ty + fy * c.ahead, look, c.lookY + lift);
       fov = this.fovFor(0) + this.followFovAdd + this.fovKick;
     } else {
       eye.copy(this.staticEye);

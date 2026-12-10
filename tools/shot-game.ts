@@ -641,6 +641,21 @@ const gameFxCutin1: Scenario = async (ctx) => {
 };
 
 // 단계 2 파괴: 처치 순간 2프레임 뒤에 멈춰 찍는다(정지 화면에서 부서짐이 읽혀야 한다)
+/** 빠르게 날 때 부서지는 것이 화면에 보이는가: 느린 초반과 빨라진 뒤를 찍는다. */
+const gameChase: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => { const g = window.__game!; g.debugAutoFire(false); g.debugGold(1e12); g.debugBuyAll(); g.debugSpectacleTier(2); g.debugFrameDt(1 / 60); });
+  await frames(ctx, 2);
+  await page.evaluate((b) => { window.__game!.debugFreezeOnKill(0, 5, 1); window.__game!.debugFire(b, 0); }, PACK_BEARING);
+  await snapWhenFrozen(ctx, 'game-chase-near');
+  for (const [n, name] of [[25, 'mid'], [400, 'far']] as const) {
+    await page.evaluate((k) => window.__game!.debugFreezeOnKill(0, 5, k), n);
+    await snapWhenFrozen(ctx, `game-chase-${name}`);
+    const s = await state(page);
+    console.log(`lead ${s.lead?.toFixed(0)}m, kills ${s.kills}`);
+  }
+};
 const gameFxDestroy: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
@@ -1317,6 +1332,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-run': guard(gameRun),
   'game-result': guard(gameResult),
   'game-gait': guard(gameGait),
+  'game-chase': guard(gameChase),
   'game-coins': guard(gameCoins),
   'game-tree': guard(gameTree),
   'game-touch': guard(gameTouch),

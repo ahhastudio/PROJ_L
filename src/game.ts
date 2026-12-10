@@ -24,6 +24,7 @@ import { loadProgress, resetProgress, saveProgress, type KV } from './save/save'
 import { UnionPick, canJoin, openBeasts, tickCooldowns } from './sim/unions';
 import { CompanionSim, companions } from './sim/companions';
 import { GAME_DATA } from './sim/data';
+import { launchSpeedCap } from './chase';
 import { BeastFlight, beastCamera } from './beast-phase';
 import { corridorMonsters, normBearing, toWorld } from './sim/field';
 import { timeScale } from './sim/pacing';
@@ -126,6 +127,8 @@ interface RunState {
   launch: Launch;
   stats: PartyStats;
   realElapsed: number;
+  /** 기술이 나간 뒤 흐른 시간(초) */
+  flown: number;
   kills: number;
   gold: number;
   scale: number;
@@ -144,7 +147,7 @@ const NO_POINTS: readonly { x: number; y: number; h: number }[] = [];
 /** 몬스터 하나가 마당에 닿을 때의 흔들림 */
 const LEAK_SHAKE = 0.06;
 /** 판에서 몬스터 하나가 터질 때 튀어나오는 금화 수(습격은 하나) */
-const KILL_COINS = 5;
+const KILL_COINS = 3;
 /** 습격에서 동료를 고른 뒤 쏘기까지 기다리는 시간(초) */
 const RAID_PICK_HOLD = 0.8;
 
@@ -390,6 +393,7 @@ export class Game {
     this.zoom = chargeZoom(this.charge);
     this.viewBearing = this.flow.viewBearing(this.aim, tune);
     this.party.setCharge(this.charge);
+    this.party.setGather(this.pick.joined);
     this.party.setPose(this.x, this.y, this.viewBearing);
     // 화면 효과가 비워 둘 파티 자리: 카메라가 지난 프레임에 실제로 쓴 구도(확대·마당 둘레에 따라 옮겨 간다)
     this.spectacle.setHeroAnchor(this.rig.frameResult.anchorX, this.rig.frameResult.anchorY);
@@ -418,14 +422,16 @@ export class Game {
       if (++this.unsavedShots >= SAVE_EVERY_SHOTS) this.saveCompanionGold();
       const spot = this.party.heroSpots(this.spots).find((h) => h.cls === shot.cls);
       if (!spot) { this.earn(shot.gold, this.x, this.y, 1); continue; }
+      // 저마다 서 있는 데서 울타리 밖으로 쏜다
+      const bearing = Math.atan2(spot.wx, spot.wy) + (Math.random() - 0.5) * 0.5;
       const id = --this.companionShotId;          // 판의 기술 번호(양수)와 겹치지 않게
       this.companionShots.push({
-        id, cls: shot.cls, d: 0, x: 0, ox: spot.wx, oy: spot.wy, bearing: this.viewBearing + (Math.random() - 1) * 0.3,       // 조준선을 가로지르지 않게 왼쪽으로만
+        id, cls: shot.cls, d: 0, x: 0, ox: spot.wx, oy: spot.wy, bearing,
         power: 0, skipUntilD: 0, alive: true, blast: 0,
         h0: this.data.balance.shot.launchHeight, slope: 0, endD: COMPANION_SHOT_RANGE, endReason: null,
       });
       this.effects.onEvent({ type: 'launch', cls: shot.cls, projId: id }, this.companionShots);
-      this.party.fire(shot.cls);
+      this.party.fire(shot.cls, [], bearing);
       this.earn(shot.gold, spot.wx, spot.wy, 2.3);
     }
     for (const p of this.companionShots) p.d += COMPANION_SHOT_SPEED * dt;
@@ -591,6 +597,7 @@ export class Game {
     this.beat.start(beatSeconds(this.spectacle.tier, this.data.balance.spectacle), cut || union !== null);
     this.party.setCharge(union ? 1 : cut ? launch.chargeRatio : 0, union?.members);
     if (union) {
+      this.party.assemble(union.members);
       this.unionSmoke(union.members, launch.bearing, 1);
       this.hud.toast(`합동기! ${union.name}`, Math.max(1, pose));
     }
@@ -601,7 +608,7 @@ export class Game {
     this.party.setPose(launch.ox, launch.oy, launch.bearing);
     this.input.setTouchButtons({ fire: false, tree: false });
     this.run = {
-      sim, launch, stats: this.stats, realElapsed: 0, kills: 0, gold: 0, scale: 1, linger: 0,
+      sim, launch, stats: this.stats, realElapsed: 0, flown: 0, kills: 0, gold: 0, scale: 1, linger: 0,
       leadWx: launch.ox, leadWy: launch.oy, leadH: this.data.balance.shot.launchHeight, landmarks: [],
       pose, poseLength: pose,
     };
@@ -672,6 +679,9 @@ export class Game {
     const beast = this.effects.beastAge();
     this.beastFlight.update(beast?.seconds ?? null, sim.leadDistance() > 0);
     r.scale = sim.finished || this.beastFlight.holdsSpeed ? 1 : timeScale(sim.leadDistance(), r.stats.flightSpeed, r.realElapsed, this.data.balance);
+    if (sim.leadDistance() > 0) r.flown += fx;
+    // 카메라가 따라붙기 전에 기술이 달아나지 않게(앞쪽에서 부서지는 것을 놓치지 않는다)
+    r.scale = Math.min(r.scale, launchSpeedCap(r.flown, beatSeconds(this.spectacle.tier, this.data.balance.spectacle)) / r.stats.flightSpeed);
     this.effects.quiet = r.scale > QUIET_SCALE;
     const n = this.stepper.advance(fx, r.scale);
     this.stepsTotal += n;
@@ -760,7 +770,7 @@ export class Game {
       r.leadWy = w.wy;
       r.leadH = projectileHeight(lead, d);
     }
-    this.rig.follow(r.leadWx, r.leadWy, r.launch.bearing, dt, r.leadH);
+    this.rig.follow(r.leadWx, r.leadWy, r.launch.bearing, dt, r.leadH, r.sim.finished ? 0 : r.stats.flightSpeed * r.scale);
   }
 
   private endRun(): void {

@@ -1,4 +1,5 @@
-// 마당의 파티: 선두(주인공)가 용사가 선 자리에서 조준 방위를 보고, 나머지는 선두 왼쪽 조금 앞에 느슨한 대형으로 선다.
+// 마당의 파티: 주인공은 게임이 정한 자리에서 조준 방위를 보고, 동료는 마당에서 제멋대로 논다(roam.ts).
+// 합동기에 부르면(setGather) 달려와 주인공 왼쪽 조금 앞에 느슨한 대형으로 선다.
 // 모두 stage.origin(떠다니는 원점) 아래 Stage.place로 놓인다. 들판 몬스터는 monster-view.ts.
 import * as THREE from 'three';
 import { clampToYard, toWorld } from '../sim/field';
@@ -7,6 +8,7 @@ import type { Balance, ClassId } from '../sim/types';
 import { WEAPON_TIP, createActor, type Actor, type Anim } from './assets';
 import type { ChargeableActor } from './primitive-actors';
 import { followBearing, Walker } from './gait';
+import { Roam } from './roam';
 import type { Stage } from './scene';
 import { glowTexture } from './toon';
 
@@ -25,6 +27,13 @@ const FENCE_GAP = 0.7;
 const LEADER_GAP = 0.9;
 /** 선두가 한 번에 이보다 멀리 옮겨지면(m) 걷지 않고 다 같이 곧바로 선다. */
 const JUMP = 2;
+/** 어슬렁거리는 빠르기와 합동기에 불려 달려오는 빠르기(m/s). */
+const STROLL = 1.3;
+const HURRY = 6;
+/** 놀다가 한 방 쏘려고 일어나 있는 시간(초). */
+const AWAKE = 1.1;
+/** 제자리에 왔다고 보는 거리(m). */
+const ARRIVED = 0.45;
 
 /** 파티 한 명(연출이 읽는다): 보이고(visible) 정리 중이 아니면(!cleaning) 차지·발사에 참여한다. */
 export interface PartyMember { readonly cls: ClassId; readonly actor: Actor; readonly visible: boolean; readonly cleaning: boolean; }
@@ -33,6 +42,8 @@ interface Hero {
   cls: ClassId; actor: Actor; walker: Walker; settled: boolean; glow: THREE.Sprite; flash: number; cleaning: boolean; visible: boolean; loop: Anim;
   /** 발사 박자의 차례 공격: 남은 초(음수면 예약 없음), 이번 박자에 이미 휘둘렀나, 박자가 열려 있나(sim 발사를 아직 안 받음) */
   volleyIn: number; volleyDone: boolean; volleyOpen: boolean;
+  /** 쏘느라 일어나 있는 남은 초와 그때 보는 방위 */
+  awake: number; shotBearing: number;
 }
 
 const chargeable = (a: Actor): a is ChargeableActor => typeof (a as Partial<ChargeableActor>).setCharge === 'function';
@@ -57,6 +68,9 @@ export class Party {
   /** 습격에서 동료가 서는 자리(없으면 대형) */
   private posts: ReadonlyMap<ClassId, { x: number; y: number }> | null = null;
   private postBearing = 0;
+  private readonly roam = new Roam();
+  /** 합동기에 불려 와 주인공 곁에 서는 동료 */
+  private gather: readonly ClassId[] = [];
   private readonly tmp = new THREE.Vector3();
 
   constructor(stage: Stage, balance: Balance) {
@@ -75,7 +89,7 @@ export class Party {
       glow.visible = false;
       (actor.object.getObjectByName(WEAPON_TIP) ?? actor.object).add(glow);
       actor.play('idle');
-      this.heroes.push({ cls, actor, walker: new Walker(), settled: false, glow, flash: 0, cleaning: false, visible: false, loop: 'idle', volleyIn: -1, volleyDone: false, volleyOpen: false });
+      this.heroes.push({ cls, actor, walker: new Walker(), settled: false, glow, flash: 0, cleaning: false, visible: false, loop: 'idle', volleyIn: -1, volleyDone: false, volleyOpen: false, awake: 0, shotBearing: 0 });
     }
     this.place();
   }
@@ -97,8 +111,9 @@ export class Party {
 
   setMain(cls: ClassId): void {
     if (cls === this.mainCls) return;
+    // 새 주인공만 곧바로 앞에 선다(물러난 사람은 제 발로 간다)
+    for (const h of this.heroes) if (h.cls === cls) h.settled = false;
     this.mainCls = cls;
-    this.settle();
     this.setCharge(this.charge, this.posing);
   }
 
@@ -114,6 +129,20 @@ export class Party {
     this.x = wx;
     this.y = wy;
     this.bearing = bearing;
+    this.place();
+  }
+
+  /** 합동기에 함께할 동료를 주인공 곁으로 부른다(빠진 동료는 다시 놀러 간다). */
+  setGather(members: readonly ClassId[]): void { this.gather = members.filter((c) => c !== this.mainCls); }
+
+  /** 합동기 발사: 아직 오는 중인 동료도 제자리에 세운다. */
+  assemble(members: readonly ClassId[]): void {
+    this.setGather(members);
+    for (const h of this.heroes) {
+      if (!this.gather.includes(h.cls)) continue;
+      const [x, y] = this.spotOf(h.cls, this.balance);
+      if (Math.hypot(x - h.walker.x, y - h.walker.y) > ARRIVED) h.settled = false;
+    }
     this.place();
   }
 
@@ -167,14 +196,15 @@ export class Party {
 
   /**
    * 그 직업의 기술이 나갔다(sim 발사 이벤트): 무기 끝 번쩍임. 발사 박자의 차례 공격이 아직이면 지금 휘두르고,
-   * 이미 휘둘렀으면 번쩍임만. 박자가 없으면(확인용 장면) 그냥 공격 동작.
+   * 이미 휘둘렀으면 번쩍임만. 박자가 없으면(확인용 장면) 그냥 공격 동작. bearing: 놀던 동료가 일어나 그쪽을 보고 쏜다.
    */
-  fire(cls: ClassId | 'union', members: readonly ClassId[] = []): void {
+  fire(cls: ClassId | 'union', members: readonly ClassId[] = [], bearing?: number): void {
     // 합동기: 참여자(members) 모두가 한꺼번에 휘두른다
     if (cls === 'union') { for (const h of this.heroes) if (h.visible && !h.cleaning && members.includes(h.cls)) { h.flash = 1; this.strike(h); } return; }
     const h = this.heroes.find((x) => x.cls === cls);
     if (!h || h.cleaning) return;
     h.flash = 1;
+    if (bearing !== undefined) { h.awake = AWAKE; h.shotBearing = bearing; }
     // 박자 안에서 이미 휘둘렀으면 번쩍임만(그리고 박자를 닫는다). 박자 밖이면 늘 공격 동작.
     const swung = h.volleyOpen && h.volleyDone;
     h.volleyOpen = false;
@@ -199,7 +229,7 @@ export class Party {
   chestPoints(h: number, out: { x: number; y: number; h: number }[]): { x: number; y: number; h: number }[] {
     out.length = 0;
     for (const hero of this.heroes) {
-      if (!hero.visible || hero.cleaning || this.posted(hero.cls)) continue;
+      if (!hero.visible || hero.cleaning || this.posted(hero.cls) || this.roaming(hero)) continue;
       out.push({ x: hero.walker.x, y: hero.walker.y, h });
     }
     return out;
@@ -228,6 +258,11 @@ export class Party {
     out.wy = -this.tmp.z;
     out.h = this.tmp.y;
     return true;
+  }
+
+  /** 마당에서 제멋대로 노는 동료인가. */
+  private roaming(h: Hero): boolean {
+    return h.cls !== this.mainCls && !h.cleaning && !this.gather.includes(h.cls) && !this.posted(h.cls);
   }
 
   private charging(h: Hero): boolean {
@@ -267,7 +302,8 @@ export class Party {
     if (cls === this.mainCls) return [this.x, this.y];
     const post = this.posted(cls);
     if (post) return [post.x, post.y];
-    const [d, x] = FORMATION[CLASS_ORDER.filter((c) => c !== this.mainCls).indexOf(cls)];
+    if (!this.gather.includes(cls)) { const s = this.roam.spot(cls); return [s.x, s.y]; }
+    const [d, x] = FORMATION[CLASS_ORDER.filter((c) => this.gather.includes(c)).indexOf(cls)];
     const w = toWorld(d, x, this.x, this.y, this.formBearing);
     let c = clampToYard(w.wx, w.wy, b);
     let dx = c.wx - this.x, dy = c.wy - this.y;
@@ -285,7 +321,7 @@ export class Party {
     return [c.wx, c.wy];
   }
 
-  /** 선두는 게임이 정한 자리를 따르고, 동료는 대형 자리로 걸어간다. 몸은 가는 쪽을, 서면 조준 쪽을 본다. */
+  /** 선두는 게임이 정한 자리를 따르고, 동료는 제 자리(노는 곳 또는 대형)로 걸어간다. */
   private walk(dt: number): void {
     const lead = this.heroes.find((h) => h.cls === this.mainCls);
     const charging = this.charge > 0;
@@ -294,10 +330,25 @@ export class Party {
     const fit = (x: number, y: number) => clampToYard(x, y, this.balance);
     for (const h of this.heroes) {
       if (h === lead || !h.settled || h.cleaning || this.posted(h.cls)) continue;
-      const [tx, ty] = this.spotOf(h.cls, this.balance);
-      h.walker.seek(tx, ty, this.bearing, dt, fit);
+      h.awake = Math.max(0, h.awake - dt);
+      const w = h.walker;
+      if (!this.roaming(h)) {
+        const [tx, ty] = this.spotOf(h.cls, this.balance);
+        w.seek(tx, ty, this.bearing, dt, fit, HURRY);
+      } else if (h.awake > 0) w.seek(w.x, w.y, h.shotBearing, dt, fit);
+      else {
+        const s = this.roam.spot(h.cls);
+        w.seek(s.x, s.y, s.facing, dt, fit, STROLL);
+        // 다 같이 노는 중이면 자리를 옮기지 않는다
+        if (!this.resting) this.roam.step(h.cls, Math.hypot(s.x - w.x, s.y - w.y) < ARRIVED, dt, { x: this.x, y: this.y });
+      }
     }
     this.place();
+  }
+
+  private restingNow(h: Hero): boolean {
+    if (this.roaming(h) && h.awake > 0) return false;
+    return this.resting || (this.roaming(h) && this.roam.spot(h.cls).act === 'rest');
   }
 
   /** 자리·방향·반복 동작을 지금 상태에 맞춘다. 도형 배우는 +z가 앞이라 방위에 반 바퀴를 더한다. */
@@ -312,9 +363,9 @@ export class Party {
         loop = 'sweep';
       } else {
         if (post) w.teleport(post.x, post.y, this.postBearing);
-        else if (!h.settled) { const [wx, wy] = this.spotOf(h.cls, this.balance); w.teleport(wx, wy, this.bearing); }
+        else if (!h.settled) { const [wx, wy] = this.spotOf(h.cls, this.balance); w.teleport(wx, wy, this.roaming(h) ? this.roam.spot(h.cls).facing : this.bearing); }
         h.settled = true;
-        loop = this.charging(h) ? 'charge' : w.walking ? 'walk' : this.resting ? 'rest' : 'idle';
+        loop = this.charging(h) ? 'charge' : w.walking ? 'walk' : this.restingNow(h) ? 'rest' : 'idle';
       }
       this.stage.place(h.actor.object, w.x, w.y, 0, w.facing + Math.PI);
       h.actor.setWalkSpeed?.(w.speed);
