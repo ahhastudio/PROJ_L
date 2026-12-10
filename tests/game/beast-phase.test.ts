@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BEAST_SECONDS, beastCamera, beastPhase } from '../../src/beast-phase';
+import { BEAST_SECONDS, BeastFlight, beastCamera, beastPhase } from '../../src/beast-phase';
 
 const at = (s: number) => beastPhase(s);
 
@@ -35,5 +35,45 @@ describe('신수 연출의 박자', () => {
     expect(end.ahead).toBeLessThan(-8);
     expect(Math.abs(end.right)).toBeLessThan(0.5);
     for (let s = 0; s <= BEAST_SECONDS; s += 0.1) expect(beastCamera(s, 4).up).toBeGreaterThan(1);
+  });
+});
+
+describe('BeastFlight: 판에서 신수가 나는 구간', () => {
+  it('기술이 생기기 전 프레임부터 제 속도로 잡아 두고, 다 날면 놓는다', () => {
+    const f = new BeastFlight();
+    f.start(true);
+    f.update(null, false);
+    expect([f.holdsSpeed, f.skippable]).toEqual([true, false]);
+    f.update(0, true);
+    expect([f.holdsSpeed, f.skippable]).toEqual([true, true]);
+    f.update(1.89, true);
+    expect(f.holdsSpeed).toBe(true);
+    f.update(null, true);
+    expect([f.holdsSpeed, f.skippable, f.cutsBack]).toEqual([false, false, false]);
+  });
+
+  it('열린 신수가 없는 판은 잡지 않는다', () => {
+    const f = new BeastFlight();
+    f.start(true);
+    f.start(false);
+    f.update(null, false);
+    expect([f.holdsSpeed, f.skippable]).toEqual([false, false]);
+  });
+
+  it('신수 파일이 없어 기술만 날면 곧바로 놓는다', () => {
+    const f = new BeastFlight();
+    f.start(true);
+    f.update(null, true);
+    expect(f.holdsSpeed).toBe(false);
+  });
+
+  it('카메라가 뒤로 돌기 전에 끊기면 그 프레임만 카메라를 끊어 넘긴다', () => {
+    const f = new BeastFlight();
+    f.start(true);
+    f.update(0.4, true);
+    f.update(null, true);
+    expect(f.cutsBack).toBe(true);
+    f.update(null, true);
+    expect(f.cutsBack).toBe(false);
   });
 });
