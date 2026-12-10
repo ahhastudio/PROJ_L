@@ -53,6 +53,8 @@ export interface HudView {
   raidBearing: number | null;
   /** 역대 최고 거리(m) */
   bestDistance: number;
+  /** 집에서 정남쪽 인간 성까지(m). 무너졌으면 null */
+  humanCastle: number | null;
   /** 성역 반경(m), 0이면 표시 없음 */
   sanctuaryRadius: number;
   /** 날아가는 맨 앞 기술의 거리(m), 없으면 null. phase가 run일 때만 표시한다 */

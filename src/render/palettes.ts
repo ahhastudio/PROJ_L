@@ -3,8 +3,8 @@
 import * as THREE from 'three';
 import type { GameData } from '../sim/types';
 
-export type ThemeId = 'default' | 'autumn' | 'swamp' | 'snow';
-export const THEMES: ThemeId[] = ['default', 'autumn', 'swamp', 'snow'];
+export type ThemeId = 'default' | 'autumn' | 'kingdom' | 'snow';
+export const THEMES: ThemeId[] = ['default', 'autumn', 'kingdom', 'snow'];
 export type ZoneId = 'yard' | 'meadow' | 'forest' | 'waste' | 'castle';
 export const ZONES: ZoneId[] = ['yard', 'meadow', 'forest', 'waste', 'castle'];
 
@@ -53,9 +53,10 @@ const THEME_LOOK: Record<ThemeId, ThemeLook> = {
     ground: { yard: 0xb4c552, meadow: 0xd0a843, forest: 0xa35a2c, waste: 0xa66b52, castle: 0x3a2420 },
     horizon: 0xffd2a0, skyTop: 0x6aa8e8, tint: 0.45, hazeMult: 1,
   },
-  swamp: {
-    ground: { yard: 0x7fa452, meadow: 0x678a44, forest: 0x46593a, waste: 0x5a5947, castle: 0x262a24 },
-    horizon: 0xc4d2a8, skyTop: 0x6f9a8c, tint: 0.55, hazeMult: 1.15,
+  // 인간 왕국: 밀밭. 어디까지 가도 햇볕이 좋다(하늘·대기는 늘 초원의 것)
+  kingdom: {
+    ground: { yard: 0xa8cf55, meadow: 0xc9c95a, forest: 0xd9c85e, waste: 0xdcc460, castle: 0xcfc870 },
+    horizon: 0xfff0c8, skyTop: 0x4aa8f4, tint: 0.35, hazeMult: 1,
   },
   snow: {
     ground: { yard: 0xdce9ee, meadow: 0xedf3f8, forest: 0xd7e3ec, waste: 0xc3cbd8, castle: 0x4a4858 },
@@ -78,8 +79,8 @@ function buildTable(): Record<ThemeId, Record<ZoneId, Palette>> {
     const look = THEME_LOOK[t];
     out[t] = {} as Record<ZoneId, Palette>;
     for (const z of ZONES) {
-      const p: Palette = { ...BASE[z], ground: look.ground[z] };
-      const k = z === 'castle' ? look.tint * 0.4 : look.tint;
+      const p: Palette = { ...BASE[t === 'kingdom' ? 'meadow' : z], ground: look.ground[z] };
+      const k = z === 'castle' && t !== 'kingdom' ? look.tint * 0.4 : look.tint;
       p.horizon = ca.setHex(p.horizon).lerp(cb.setHex(look.horizon), k).getHex();
       p.skyTop = ca.setHex(p.skyTop).lerp(cb.setHex(look.skyTop), k).getHex();
       p.hemiGround = ca.setHex(p.hemiGround).lerp(cb.setHex(look.ground[z]), k * 0.6).getHex();

@@ -299,7 +299,7 @@ export const ACTOR_COLORS: Record<string, number> = {
   sword: 0x2f6fd6, archer: 0x3f9a4a, mage: 0x6a3fb5, priest: 0xf4f0e6,
   goblin: 0x6cbf3a, wolf: 0x8a8f9c, orc: 0x7a8f3a, spider: 0x6a3a8a, skeleton: 0xe8e2cc,
   golem: 0x8d8a83, demon: 0xc8302a, gatekeeper: 0x5a6a8a, barrier: 0xff6ad5, demonLord: 0x3a2050,
-  miniboss: 0x8a4a32, chest: 0xc8902c,
+  miniboss: 0x8a4a32, chest: 0xc8902c, knight: 0xd4dae6, humanCastle: 0xece6d6,
 };
 
 function buildGoblin(): Rig {
@@ -404,6 +404,34 @@ function buildDemon(): Rig {
   for (const dx of [-0.1, 0, 0.1]) add(fork, cone(0.035, 0.22, 4), 0xd8d8e0, { x: dx, y: -1.25, rx: Math.PI }, 0.015);
   rig.weapon = fork;
   rig.extra = (t) => { wings.forEach((w, i) => { w.rotation.y = (i === 0 ? 1 : -1) * (0.15 + Math.sin(t * 6) * 0.35); }); };
+  return rig;
+}
+
+/** 왕국 기사: 은빛 갑옷에 파란 겉옷, 통투구와 파란 깃, 방패와 창. */
+function buildKnight(): Rig {
+  const steel = 0xd4dae6, blue = 0x2f62c4, gold = 0xe8b83a;
+  const rig = humanoid({
+    legLen: 0.75, legW: 0.24, torsoW: 0.68, torsoH: 0.75, torsoD: 0.42, armLen: 0.72, armW: 0.2, headR: 0.3,
+    skin: steel, torso: blue, legs: 0x8d96a8, arms: steel, boots: 0x565e70, style: 'swing',
+  });
+  const head = rig.head!;
+  add(head, cyl(0.31, 0.33, 0.56, 10), steel, { y: 0.28 }, 0.03);
+  add(head, box(0.46, 0.07, 0.1), 0x1d1420, { y: 0.32, z: 0.29 }, 0);                  // 눈 틈
+  add(head, box(0.06, 0.36, 0.06), gold, { y: 0.22, z: 0.32 }, 0);
+  add(head, box(0.1, 0.4, 0.6), blue, { y: 0.72, z: -0.06 }, 0.03);                     // 깃
+  for (const s of [1, -1]) add(rig.hips, ball(0.24, 8), steel, { x: s * 0.44, y: 0.7 }, 0.03);
+  add(rig.hips, box(0.72, 0.1, 0.46), gold, { y: 0.06 }, 0.02);
+  add(rig.hips, box(0.14, 0.5, 0.06), gold, { y: 0.4, z: 0.22 }, 0);                    // 가슴의 금빛 십자
+  add(rig.hips, box(0.4, 0.14, 0.06), gold, { y: 0.5, z: 0.22 }, 0);
+  const shield = group(rig.handL!, 0.1, 0.05, 0.2);
+  add(shield, box(0.62, 0.85, 0.1), blue, {}, 0.03);
+  add(shield, box(0.14, 0.7, 0.12), 0xf4f0e6, { z: 0.02 }, 0);
+  add(shield, box(0.5, 0.14, 0.12), 0xf4f0e6, { y: 0.12, z: 0.02 }, 0);
+  const lance = group(rig.handR!, 0, 0, 0.03);
+  lance.rotation.x = Math.PI / 2 - 0.2;
+  add(lance, cyl(0.04, 0.05, 2.2, 6), 0x8a5a36, { y: -0.6 }, 0.02);
+  add(lance, cone(0.1, 0.5, 6), steel, { y: -1.9, rx: Math.PI }, 0.02);
+  rig.weapon = lance;
   return rig;
 }
 
@@ -529,7 +557,8 @@ function buildSpider(): Rig {
 export const BUILDERS: Record<string, () => Rig> = {
   sword: buildSword, archer: buildArcher, mage: buildMage, priest: buildPriest,
   goblin: buildGoblin, wolf: buildWolf, orc: buildOrc, spider: buildSpider, skeleton: buildSkeleton,
-  golem: buildGolem, demon: buildDemon, gatekeeper: buildGatekeeper, demonLord: buildDemonLord,
+  golem: buildGolem, demon: buildDemon, gatekeeper: buildGatekeeper, demonLord: buildDemonLord, knight: buildKnight,
+  humanCastle: () => newRig('beast'),     // 성은 world가 그린다
   barrier: () => newRig('beast'),     // 결계는 배우 없음(world의 벽을 쓴다)
 };
 

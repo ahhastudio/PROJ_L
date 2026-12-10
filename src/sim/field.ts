@@ -197,7 +197,11 @@ export function corridorMonsters(
   const lordAt = data.zones.demonLordAt;
   const lord = makeMonster('lord', 'demonLord', 0, lordAt,
     monsterHp('demonLord', lordAt, data), monsterGold('demonLord', lordAt, data), data);
-  const specials = [lord, ...data.landmarks.filter((l) => !progress.landmarksDone.includes(l.id)).map((l) => landmarkMonster(l, data))];
+  const keep = data.zones.humanCastleAt;
+  // 인간 성은 가까이 있어도 마왕만큼 단단하다
+  const castle = makeMonster('castle', 'humanCastle', 0, -keep,
+    monsterHp('humanCastle', lordAt, data), monsterGold('humanCastle', lordAt, data), data);
+  const specials = [lord, ...(progress.castleFallen ? [] : [castle]), ...data.landmarks.filter((l) => !progress.landmarksDone.includes(l.id)).map((l) => landmarkMonster(l, data))];
   for (const m of specials) {
     const l = place(m);
     if (l.d > 0 && l.d <= L && Math.abs(l.x) <= b.corridorHalf + m.radius) out.push(m);

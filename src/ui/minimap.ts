@@ -7,7 +7,7 @@ const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
 /** 1보다 작을수록 가까운 곳을 넓게 편다. */
 const SPREAD = 0.6;
-const LAND: Record<string, string> = { default: '#86cf5c', autumn: '#e0a445', swamp: '#5f8f6a', snow: '#e8f0f8' };
+const LAND: Record<string, string> = { default: '#86cf5c', autumn: '#e0a445', kingdom: '#e6d36a', snow: '#e8f0f8' };
 const INK = '#1d1420';
 
 /** 방위 bearing, 거리 r의 곳이 놓이는 지도 자리(반지름 1, 오른쪽·아래가 +). view: 지금 보는 방위. */
@@ -62,6 +62,10 @@ export class Minimap {
     }
     const castle = mapPoint(0, this.max, bearing, this.max);
     this.badge(castle.x * R, castle.y * R, this.shape.castle, '#d59bff', 18);
+    if (v.humanCastle !== null) {
+      const keep = mapPoint(Math.PI, v.humanCastle, bearing, this.max);
+      this.badge(keep.x * R, keep.y * R, this.shape.castle, '#8fc0ff', 18);
+    }
     this.badge(0, 0, this.shape.house, '#fff6dc', 16);
 
     if (v.phase === 'run' && v.skillDistance !== null && Number.isFinite(v.skillDistance)) {

@@ -118,12 +118,12 @@ const T: Record<ThemeId, Record<ZoneId, Entry[]>> = {
     waste: [['mesa', 2, 0xb86a48], ['ridge', 2, 0xa25a40]],
     castle: [['spires', 2], ['ridge', 1, 0x4a2420], ['lavaGlow', 1, 0xff6a1a]],
   },
-  swamp: {
-    yard: [['grove', 2, 0x6a8a48], ['hill', 0.6, 0x6f8f4a]],
-    meadow: [['grove', 2, 0x5a7a40], ['grove', 1, 0x4a6038], ['hill', 0.6, 0x627f44]],
-    forest: [['grove', 3, 0x3f5a34], ['canopy', 2, 0x34503a], ['grove', 1, 0x5a6a3a]],
-    waste: [['grove', 1.5, 0x4a4a3a], ['ridge', 1, 0x55574a], ['hill', 1, 0x5a5a48]],
-    castle: [['spires', 2], ['lavaGlow', 1, 0x8aff4a], ['ridge', 1, 0x2a2e28]],
+  kingdom: {
+    yard: [['grove', 2, 0x5aae46], ['hill', 1, 0x9fc455], ['village', 0.5]],
+    meadow: [['grove', 1, 0x6cb04a], ['hill', 1.2, 0xc8c45a], ['village', 1.4]],
+    forest: [['grove', 1, 0x6cb04a], ['hill', 1.2, 0xc8c45a], ['village', 1.4]],
+    waste: [['grove', 1, 0x6cb04a], ['hill', 1.2, 0xc8c45a], ['village', 1.4]],
+    castle: [['grove', 1, 0x6cb04a], ['hill', 1.2, 0xc8c45a], ['village', 1.4]],
   },
   snow: {
     yard: [['snowCanopy', 1], ['hill', 1.5, 0xeef4fa]],
@@ -138,7 +138,7 @@ const T: Record<ThemeId, Record<ZoneId, Entry[]>> = {
 const PER_CELL: Record<ZoneId, number> = { yard: 1, meadow: 1, forest: 2, waste: 1, castle: 1 };
 
 const HORIZON_PEAKS = 220;
-const PEAK_COLOR: Record<ThemeId, number> = { default: 0x6a5a6e, autumn: 0x7a4c3e, swamp: 0x4c5446, snow: 0xe6edf6 };
+const PEAK_COLOR: Record<ThemeId, number> = { default: 0x6a5a6e, autumn: 0x7a4c3e, kingdom: 0x8a9a86, snow: 0xe6edf6 };
 
 interface Batch { matrices: number[]; colors: number[]; }
 

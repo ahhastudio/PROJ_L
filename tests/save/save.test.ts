@@ -40,7 +40,7 @@ describe('save', () => {
     const p: Progress = {
       version: 1, gold: 123.5, levels: { root: 2, other: 3 }, bestDistance: 4321, runs: 7,
       raidsCleared: 2, raidPending: true, raidAtRun: 3, cleanup: { classes: ['mage', 'sword'], remaining: 30 },
-      demonLordDefeated: true, landmarksDone: ['boar_chief', 'yeti_bro'],
+      demonLordDefeated: true, castleFallen: true, knightsPending: false, landmarksDone: ['boar_chief', 'yeti_bro'],
       main: 'mage', cooldowns: { sword: 0, archer: 12, mage: 0, priest: 3.5 }, unionSeen: true,
     };
     saveProgress(kv, p);
