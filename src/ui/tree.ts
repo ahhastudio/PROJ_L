@@ -114,7 +114,7 @@ const STAT_TEXT: Record<string, StatText> = {
   'priest.undeadDps': { label: '언데드 지속 피해' },
   'priest.power': { label: '빛의 물결 힘' }, 'priest.halfWidth': { label: '빛의 물결 폭', unit: 'm' },
   'priest.undeadMult': { label: '빛의 물결 언데드 피해', unit: 'pct' }, 'priest.keep': { label: '빛의 물결 힘 절약', unit: 'pct' },
-  'union.unlocked': { label: '합동기' }, 'union.power': { label: '합동기 힘' }, 'union.chargeRate': { label: '합동 게이지 충전' },
+  'union.power': { label: '합동기 힘' }, 'union.cooldownMult': { label: '합동 쿨타임' },
   'combo.holyBlade': { label: '성역 검기 힘 절약', unit: 'pct' }, 'combo.fireArrow': { label: '불화살 폭발', unit: 'pct' },
   'combo.shatter': { label: '불탄 적 추가 피해', unit: 'pct' },
 };

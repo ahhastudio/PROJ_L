@@ -13,7 +13,7 @@ import type { CameraRig } from './camera';
 import { Debris } from './debris';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
-import { MAKERS, UNION_COLORS, UNION_SPIRAL_RADIUS, basic, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, UNION_SPIRAL_RADIUS, basic, setUnionArms, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture, toonMaterial } from './toon';
 import type { BrokenProp } from './props';
@@ -337,7 +337,8 @@ export class Effects {
         const f = this.frameOf(e.projId, projectiles);
         if (!f) return;
         const w = toWorld(e.d, e.x, f.ox, f.oy, f.bearing);
-        if (projectiles.find((x) => x.id === e.projId)?.cls === 'union') this.unionBlast(w.wx, w.wy, e.radius);
+        const union = projectiles.find((x) => x.id === e.projId)?.union;
+        if (union) this.unionBlast(w.wx, w.wy, e.radius, unionColors(union.members));
         this.boom(w.wx, w.wy, e.radius);
         if (this.popBudget > 0 && this.dfx.ring > 0) {
           this.popBudget--;
@@ -406,6 +407,7 @@ export class Effects {
         this.visuals.set(p.id, v);
         if (isWave(p.cls)) { const hw = this.waveHalfWidth(p.cls); v.group.scale.set(hw, 1, 1 + hw * 0.15).multiplyScalar(size); }
         else v.group.scale.setScalar(size);
+        if (p.union) setUnionArms(v, p.union.members);
         this.ensureStreak(v);
         this.launchOffsets.delete(p.id);
         const fresh = this.launched.delete(p.id);
@@ -461,7 +463,7 @@ export class Effects {
     const a = toWorld(lastD, lastX, p.ox, p.oy, p.bearing);
     const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
     const hw = isWave(p.cls) ? this.waveHalfWidth(p.cls) : p.cls === 'archer' ? this.archerHalfWidth
-      : p.cls === 'union' ? GAME_DATA.balance.union.halfWidth : this.mageHalfWidth;
+      : p.union ? p.union.halfWidth : this.mageHalfWidth;
     this.world.breakProps(a.wx, a.wy, w.wx, w.wy, hw, this.onPropBreak, projectileHeight(p, lastD), projectileHeight(p, p.d));
   }
 
@@ -493,12 +495,12 @@ export class Effects {
     }
   }
 
-  /** 합동기가 끝나는 자리의 큰 폭발: 네 색 고리와 네 색 불꽃이 함께 퍼진다. */
-  private unionBlast(wx: number, wy: number, radius: number): void {
+  /** 합동기가 끝나는 자리의 큰 폭발: 참여자 색 고리와 불꽃이 함께 퍼진다. */
+  private unionBlast(wx: number, wy: number, radius: number, colors: readonly number[]): void {
     this.sink?.flash(0.6);
     this.camera.shake(0.8);
-    for (let c = 0; c < UNION_COLORS.length; c++) {
-      const col = UNION_COLORS[c];
+    for (let c = 0; c < colors.length; c++) {
+      const col = colors[c];
       this.ring(wx, wy, 0.15 + c * 0.05, radius * 0.2, radius * (1.2 + c * 0.25), 0.7 + c * 0.08, col);
       for (let i = 0; i < 12; i++) {
         const a = Math.random() * Math.PI * 2, sp = radius * (0.4 + Math.random() * 0.6);
@@ -566,14 +568,15 @@ export class Effects {
     // 꼬리 자리는 발사 좌표(d 앞, x 오른쪽)로 정하고 세계 좌표로 바꾼다
     const at = (dd: number, xx: number) => toWorld(dd, xx, p.ox, p.oy, p.bearing);
     if (v.cls === 'union') {
-      // 네 색 알갱이가 나선 자리에서 뒤로 흩어진다
+      // 참여자 색 알갱이가 나선 자리에서 뒤로 흩어진다
       const spin = v.anim[0].rotation.z;
-      for (let c = 0; c < UNION_COLORS.length; c++) {
+      const colors = unionColors(p.union?.members ?? []);
+      for (let c = 0; c < colors.length; c++) {
         const k = Math.random();
-        const a = spin + (c / UNION_COLORS.length) * Math.PI * 2;
+        const a = spin + (c / colors.length) * Math.PI * 2;
         const d = v.lastD + (p.d - v.lastD) * k;
         const w = at(d - 1, p.x + Math.cos(a) * UNION_SPIRAL_RADIUS);
-        this.spawn(w.wx, w.wy, Math.max(0.2, this.trailLift + v.height + Math.sin(a) * UNION_SPIRAL_RADIUS), UNION_COLORS[c], {
+        this.spawn(w.wx, w.wy, Math.max(0.2, this.trailLift + v.height + Math.sin(a) * UNION_SPIRAL_RADIUS), colors[c], {
           vx: (Math.random() - 0.5) * 1.5, vy: 0.5 + Math.random(), vz: (Math.random() - 0.5) * 1.5, life: 0.6, s0: 0.9, s1: 0.1, grav: 0, additive: false,
         });
       }

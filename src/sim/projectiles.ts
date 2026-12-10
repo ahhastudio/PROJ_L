@@ -1,17 +1,15 @@
 import { chargeMult } from './aim';
 import { maxShotDistance } from './field';
 import { SAVE_CAP } from './stats';
-import type { Attacker, Balance, Launch, Monster, PartyStats, ProjEndReason, Projectile, ShotClass, SimEvent } from './types';
+import { unionPower } from './unions';
+import type { Attacker, Balance, ClassId, Launch, Monster, PartyStats, ProjEndReason, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
 
-/** 합동기의 처음 힘 = (검기·화살·파이어볼 힘의 합) × powerMult × union.power × 차지 배율. */
-export function unionPower(stats: PartyStats, chargeRatio: number, b: Balance): number {
-  return (stats.sword.power + stats.archer.power + stats.mage.power) * b.union.powerMult * stats.union.power * chargeMult(chargeRatio, b);
-}
-
+/** 기술 하나. union이 있으면 그 조합의 합동기(cls는 'union'). */
 export function createProjectile(
   id: number, cls: ShotClass, launch: Launch,
-  stats: PartyStats, b: Balance, startD: number,
+  stats: PartyStats, b: Balance, startD: number, union?: UnionSpec,
 ): Projectile {
+  const power = union ? unionPower(union, stats, launch.chargeRatio, b) : stats[cls as ClassId].power * chargeMult(launch.chargeRatio, b);
   // 직선 탄도: 아래로 쏘면 땅(높이 0), 위로 쏘면 천장에 닿는 거리에서 끝난다. 수평이면 끝이 없다.
   const h0 = b.shot.launchHeight;
   const pitch = Number.isFinite(launch.pitch) ? launch.pitch : 0;
@@ -24,12 +22,13 @@ export function createProjectile(
   return {
     id, cls, d: startD, x: 0,
     ox: launch.ox, oy: launch.oy, bearing: launch.bearing,
-    power: cls === 'union' ? unionPower(stats, launch.chargeRatio, b) : stats[cls].power * chargeMult(launch.chargeRatio, b),
+    power,
     pierceLeft: cls === 'mage' ? stats.mage.pierce : 0,
     skipUntilD: 0,
     alive: true,
     h0, slope, endD, endReason,
-    blast: cls === 'union' ? unionPower(stats, launch.chargeRatio, b) * b.union.blastPower : 0,
+    blast: union ? power * b.union.blastPower : 0,
+    union,
   };
 }
 
@@ -146,9 +145,9 @@ export function stepProjectile(
 ): void {
   if (!p.alive) return;
   stepShot(p, monsters, stats, b, dt, slack, out);
-  if (p.cls === 'union' && !p.alive && p.blast > 0) {
+  if (p.union && !p.alive && p.blast > 0) {
     const h = p.slope === 0 ? 0 : Math.max(0, projectileHeight(p, p.d));
-    explodeAt(p.d, p.x, b.union.blastRadius, p.blast, 'union', p.id, monsters, stats, out, h);
+    explodeAt(p.d, p.x, p.union.blastRadius, p.blast, 'union', p.id, monsters, stats, out, h);
     p.blast = 0;
   }
 }
@@ -170,7 +169,7 @@ function stepShot(
     stepFireball(p, monsters, stats, b, d1, slack, out, reason);
     return;
   }
-  const halfWidth = p.cls === 'union' ? b.union.halfWidth : stats[p.cls].halfWidth;
+  const halfWidth = p.union ? p.union.halfWidth : stats[p.cls as ClassId].halfWidth;
   const classFactor = p.cls === 'archer' ? 1 - stats.archer.pierceKeep
     : p.cls === 'priest' ? 1 - stats.priest.keep
     : p.cls === 'union' ? b.union.cost : 1;

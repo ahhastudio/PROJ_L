@@ -1,6 +1,6 @@
 // ?scene=hud: 게임 루프 없이 HUD(와 &touch=1이면 터치 UI)를 평범한 배경 위에 띄우는 확인용 장면.
 // 대표 상태(&phase=run이면 추적 중: 게이지·슬롯 대신 기술 위치가 보인다): 차지 중간, 3,400m를 나는 기술, 방위 띠에 이벤트 대상 둘(닿는 거리라 밝음)과 화면 밖 습격 방향,
-// 정리 중인 마법사, 가득 찬 합동 게이지, 빨리 감기, 알림과 큰 골드 연출.
+// 정리 중인 마법사, 쿨타임이 도는 동료와 합류한 동료, 빨리 감기, 알림과 큰 골드 연출.
 import { Input } from '../input';
 import { GAME_DATA } from '../sim/data';
 import { Hud, type HudView } from './hud';
@@ -37,7 +37,7 @@ export function mountHudDemo(uiRoot: HTMLElement, opts: { touch?: boolean; phase
     cleaning: ['mage'],
     cleanupRemaining: 42.3,
     charge: 0.55,
-    union: { unlocked: true, gauge: 1 },
+    cooldowns: { sword: { left: 0.6, seconds: 36 } }, ready: ['priest'], joined: ['priest'],
     fastForward: 4,
   };
   hud.toast('하품하는 흑기사를 쓰러뜨렸다!', 600);
@@ -50,7 +50,6 @@ export function mountHudDemo(uiRoot: HTMLElement, opts: { touch?: boolean; phase
       new PointerEvent(type, { pointerType: 'touch', pointerId: id, clientX: x, clientY: y, bubbles: true, cancelable: true, buttons: 1 });
     bg.dispatchEvent(touch('pointerdown', 1, 150, h - 130));
     window.dispatchEvent(touch('pointermove', 1, 185, h - 160));
-    input.setTouchButtons({ union: true });
     input.touchButton('fire')?.dispatchEvent(touch('pointerdown', 2, window.innerWidth - 60, h - 60));
   }
 

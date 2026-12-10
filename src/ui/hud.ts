@@ -1,6 +1,6 @@
 // 화면 HUD(DOM). 게임 상태를 직접 읽지 않고, 게임 루프가 매 프레임 update(view)로 넘겨 주는 HudView만 그린다.
 // 상단: 방위 띠(현재 방위 중심 ±60°) + 지금 방향의 거리 바(0~10,000m). 우측 상단: 보유 골드, 판 중 처치·획득 골드.
-// 좌측 상단: 빨리 감기. 하단: 차지 게이지, 직업 슬롯 4칸과 합동 게이지. 가운데: 조준점, 알림(toast), 큰 골드 연출.
+// 좌측 상단: 빨리 감기. 하단: 차지 게이지, 직업 슬롯 4칸(동료의 합동 쿨타임·합류 표시). 가운데: 조준점, 알림(toast), 큰 골드 연출.
 // 습격 중: 거리 바 자리에 남은 몬스터 수와 가장 가까운 몬스터까지의 거리, 조준점 둘레에 그쪽을 가리키는 화살표,
 // 방위 띠에 습격 표식(보이는 범위 밖이면 끝에 화살표). 경고는 alert().
 import './hud.css';
@@ -80,8 +80,12 @@ export interface HudView {
   cleanupRemaining: number;
   /** 차지 비율 0..1 */
   charge: number;
-  /** 합동 게이지(해금 전에는 슬롯을 숨긴다). armed: 다음 발사가 합동기다 */
-  union: { unlocked: boolean; gauge: number; armed?: boolean };
+  /** 합동 쿨타임이 도는 동료: 남은 비율 0..1과 초 */
+  cooldowns: Partial<Record<ClassId, { left: number; seconds: number }>>;
+  /** 합동기에 부를 수 있는 동료(초상화가 빛난다) */
+  ready: readonly ClassId[];
+  /** 다음 발사에 합류하기로 고른 동료 */
+  joined: readonly ClassId[];
   /** 빨리 감기 배속(1이면 숨김) */
   fastForward: number;
   /** 조준점 상태: 수평 고정 / 땅에 박힘 / 하늘로 날아감(없으면 level) */
@@ -152,8 +156,6 @@ export class Hud {
   private readonly bottom: HTMLElement;
   private readonly chargeFill: HTMLElement;
   private readonly slots: Record<ClassId, { box: HTMLElement; sub: HTMLElement }>;
-  private readonly unionSlot: HTMLElement;
-  private readonly unionFill: HTMLElement;
   private readonly toastEl: HTMLElement;
   private readonly alertEl: HTMLElement;
   private readonly raidArrow: HTMLElement;
@@ -204,7 +206,7 @@ export class Hud {
     this.crosshair = el('div', 'hud-crosshair', this.root);
     this.aimLabel = el('div', 'hud-aim-label', this.crosshair);
 
-    // 하단: 차지 게이지 + 직업 슬롯 + 합동 게이지
+    // 하단: 차지 게이지 + 직업 슬롯
     this.bottom = el('div', 'hud-bottom', this.root);
     const charge = el('div', 'hud-charge', this.bottom);
     el('span', 'hud-charge-label', charge).textContent = '차지';
@@ -222,10 +224,6 @@ export class Hud {
       box.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onSlot?.(i); });
     });
     this.slots = slots;
-    this.unionSlot = el('div', 'hud-union', row);
-    this.unionFill = el('div', 'hud-union-fill', this.unionSlot);
-    el('span', 'hud-union-label', this.unionSlot).textContent = '합동';
-    el('span', 'hud-union-key', this.unionSlot).textContent = 'R';
 
     this.toastEl = el('div', 'hud-toast', this.root);
     this.alertEl = el('div', 'hud-alert', this.root);
@@ -330,14 +328,14 @@ export class Hud {
       }
       s.box.classList.toggle('main', cls === v.main);
       s.box.classList.toggle('fresh', cls !== v.main && (v.fresh?.includes(cls) ?? false));
-      setText(s.sub, state === 'cleaning' ? formatSeconds(v.cleanupRemaining) : state === 'locked' ? '잠김' : '');
-    }
-    setShown(this.unionSlot, v.union.unlocked);
-    if (v.union.unlocked) {
-      const g = Math.min(1, Math.max(0, Number.isFinite(v.union.gauge) ? v.union.gauge : 0));
-      this.unionFill.style.setProperty('--fill', `${(g * 360).toFixed(1)}deg`);
-      this.unionSlot.classList.toggle('full', g >= 1);
-      this.unionSlot.classList.toggle('armed', g >= 1 && v.union.armed === true);
+      const cool = state === 'active' ? v.cooldowns[cls] : undefined;
+      const joined = state === 'active' && v.joined.includes(cls);
+      s.box.classList.toggle('cooling', cool !== undefined);
+      if (cool) s.box.style.setProperty('--wait', `${(cool.left * 360).toFixed(1)}deg`);
+      s.box.classList.toggle('ready', state === 'active' && v.ready.includes(cls));
+      s.box.classList.toggle('joined', joined);
+      setText(s.sub, state === 'cleaning' ? formatSeconds(v.cleanupRemaining) : state === 'locked' ? '잠김'
+        : cool ? formatSeconds(cool.seconds) : joined ? '합류' : '');
     }
   }
 

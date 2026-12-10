@@ -11,7 +11,7 @@ export const STAT_KEYS = [
   'priest.power', 'priest.halfWidth', 'priest.undeadMult', 'priest.keep',
   'combo.holyBlade', 'combo.fireArrow', 'combo.shatter',
   'unlock.archer', 'unlock.mage', 'unlock.priest',
-  'union.unlocked', 'union.power', 'union.chargeRate',
+  'union.power', 'union.cooldownMult',
 ] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
 
@@ -32,7 +32,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     'priest.power': c.priest.power, 'priest.halfWidth': c.priest.halfWidth, 'priest.undeadMult': c.priest.undeadMult, 'priest.keep': c.priest.keep,
     'combo.holyBlade': 0, 'combo.fireArrow': 0, 'combo.shatter': 0,
     'unlock.archer': 0, 'unlock.mage': 0, 'unlock.priest': 0,
-    'union.unlocked': 0, 'union.power': 1, 'union.chargeRate': 1,
+    'union.power': 1, 'union.cooldownMult': 1,
   };
 
   for (const op of OP_ORDER) {
@@ -72,7 +72,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
       power: v['priest.power'], halfWidth: v['priest.halfWidth'], undeadMult: v['priest.undeadMult'], keep: Math.min(SAVE_CAP, v['priest.keep']),
     },
     combo: { holyBlade: v['combo.holyBlade'], fireArrow: v['combo.fireArrow'], shatter: v['combo.shatter'] },
-    union: { unlocked: v['union.unlocked'] > 0, power: v['union.power'], chargeRate: v['union.chargeRate'] },
+    union: { power: v['union.power'], cooldownMult: v['union.cooldownMult'] },
   };
 }
 

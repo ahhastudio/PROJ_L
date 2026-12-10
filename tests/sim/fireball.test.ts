@@ -13,7 +13,7 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
     mage: { power: 40, halfWidth: 2, radius: 4, pierce: 0 },
     priest: { reach: 150, powerSave: 0.25, undeadDps: 1, power: 100, halfWidth: 3, undeadMult: 1, keep: 0 },
     combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
-    union: { unlocked: false, power: 1, chargeRate: 1 },
+    union: { power: 1, cooldownMult: 1 },
     ...over,
   };
 }

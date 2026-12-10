@@ -20,7 +20,7 @@ describe('progress', () => {
     expect(newProgress()).toEqual({
       version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false,
       cleanup: { classes: [], remaining: 0 }, demonLordDefeated: false, landmarksDone: [],
-      main: 'sword', unionGauge: 0, unionSeen: false,
+      main: 'sword', cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 }, unionSeen: false,
     });
   });
 

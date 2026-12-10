@@ -21,11 +21,12 @@ import * as THREE from 'three';
 import { Stage, simToWorld } from './render/scene';
 import { World } from './render/world';
 import { loadProgress, resetProgress, saveProgress, type KV } from './save/save';
+import { UnionPick, canJoin, startCooldowns, tickCooldowns } from './sim/unions';
 import { CompanionSim } from './sim/companions';
 import { GAME_DATA } from './sim/data';
 import { corridorMonsters, normBearing, toWorld } from './sim/field';
 import { timeScale } from './sim/pacing';
-import { applyRaidResult, applyRunResult, buyNode, chargeUnion, newProgress, raidReady, setMain, spendUnion, unionReady } from './sim/progress';
+import { applyRaidResult, applyRunResult, buyNode, newProgress, raidReady, setMain } from './sim/progress';
 import { projectileHeight } from './sim/projectiles';
 import { Rng } from './sim/rng';
 import { RaidSim } from './sim/raid';
@@ -103,8 +104,8 @@ export interface DebugState {
   castleCollapse: number;
   /** 차지 조준 안내선이 그려지고 있나 */
   guide: boolean;
-  /** 합동기: 게이지, 다음 발사로 예약됐나, 지금 쓸 수 있나, 이번 판이 합동기인가, 포즈 연출 남은 초(판이 아니면 null) */
-  union: { gauge: number; armed: boolean; ready: boolean; run: boolean; pose: number | null };
+  /** 합동기: 합류한 동료, 부를 수 있는 동료, 남은 쿨타임(초), 이번 판 합동기의 id(아니면 null), 포즈 연출 남은 초(판이 아니면 null) */
+  union: { joined: ClassId[]; ready: ClassId[]; cooldowns: Record<ClassId, number>; run: string | null; pose: number | null };
 }
 
 interface RaidState {
@@ -126,8 +127,8 @@ interface RunState {
   leadWy: number;
   /** 맨 앞 기술의 높이(m) */
   leadH: number;
-  /** 합동기 판인가, 포즈 연출 남은 실제 초(0이면 끝)와 전체 길이 */
-  union: boolean; pose: number; poseLength: number;
+  /** 합동기 포즈 연출 남은 실제 초(0이면 끝)와 전체 길이 */
+  pose: number; poseLength: number;
   landmarks: string[];
 }
 
@@ -195,10 +196,8 @@ export class Game {
   private debugNoAutoFire = false;
   /** 디버그: 습격 sim 배속(느린 스크린샷 환경용) */
   private raidScale = 1;
-  /** 다음 발사가 합동기로 예약됐다(R·오른쪽 버튼·터치 버튼으로 켜고 끈다) */
-  private unionArmed = false;
-  /** 터치 합동기 버튼을 지금 보이고 있나 */
-  private unionButton = false;
+  /** 다음 발사에 합류할 동료 고르기 */
+  private readonly pick = new UnionPick();
   private readonly spots: { cls: ClassId; wx: number; wy: number }[] = [];
   private readonly poseEye = new THREE.Vector3();
   private readonly poseLook = new THREE.Vector3();
@@ -294,7 +293,7 @@ export class Game {
     }
     const fu = this.freezeUnion;
     const ur = this.run;
-    if (fu && 'pose' in fu && ur?.union && ur.pose > 0 && 1 - ur.pose / ur.poseLength >= fu.pose) {
+    if (fu && 'pose' in fu && ur?.sim.union && ur.pose > 0 && 1 - ur.pose / ur.poseLength >= fu.pose) {
       this.freezeUnion = null;
       window.__shotFreeze = true;
     }
@@ -316,6 +315,7 @@ export class Game {
     const mode = this.flow.mode;
     if (mode === 'tree') return;          // 트리가 열린 동안 게임은 멈춘다(집 정리 시간도)
     this.fxDt = dt;
+    tickCooldowns(this.progress, dt);     // 실제 시간(판의 배속과 무관)
     if (mode === 'yard') this.yardFrame(s, dt);
     else if (mode === 'run') this.runFrame(s, dt);
     else if (mode === 'raid') this.raidFrame(s, dt);
@@ -327,7 +327,7 @@ export class Game {
       mode: this.flow.mode, bearing: this.viewBearing, progress: this.progress, stats: this.stats,
       unlocked: this.unlocked, charge: this.charge, pitch: this.flow.mode === 'raid' ? 0 : this.pitch,
       run: this.run ? { kills: this.run.kills, gold: this.run.gold, lead: this.run.sim.leadDistance(), fastForward: this.run.scale } : null,
-      raid: this.raid?.info ?? null, unionArmed: this.unionArmed, fresh: [...this.fresh],
+      raid: this.raid?.info ?? null, joined: this.pick.joined, fresh: [...this.fresh],
     }, this.data));
     this.party.update(dt);
     this.rig.update(dt);
@@ -347,7 +347,6 @@ export class Game {
     const b = this.data.balance;
     this.slotFrame(s);
     this.companionFrame(dt);
-    this.unionFrame(s);
     this.pitch = clampPitch(this.pitch + s.pitch, b.camera);
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
     const moving = this.walkFrame(s, dt);
@@ -364,11 +363,15 @@ export class Game {
     this.spectacle.yard(dt, this.charge, this.flow.charging);
   }
 
-  /** 직업 칸(숫자키·초상화)을 두 번 빠르게 누르면 그 직업이 주인공이 된다. 한 번은 아직 아무 일도 하지 않는다. */
+  /** 직업 칸(숫자키·초상화): 한 번 누르면 그 동료가 다음 발사에 합류하고(다시 누르면 빠진다), 빠르게 두 번 누르면 주인공이 된다. */
   private slotFrame(s: InputState): void {
     for (const slot of s.slots) {
-      this.fresh.delete(CLASS_ORDER[slot]);
-      if (this.doubleTap.press(slot, performance.now() / 1000) === 'double') this.changeMain(CLASS_ORDER[slot]);
+      const cls = CLASS_ORDER[slot];
+      this.fresh.delete(cls);
+      const double = this.doubleTap.press(slot, performance.now() / 1000) === 'double';
+      if (double && this.changeMain(cls)) continue;
+      const picked = this.pick.press(cls, this.progress, this.stats);
+      if (picked === 'cooling') this.hud.toast(`${CLASS_LABEL[cls]} 준비까지 ${Math.ceil(this.progress.cooldowns[cls])}초`, 1.2);
     }
   }
 
@@ -406,11 +409,13 @@ export class Game {
     this.effects.sync(this.companionShots, true);
   }
 
-  private changeMain(cls: ClassId): void {
-    if (cls === this.party.main || !mainSwitchAllowed(this.flow.mode, this.flow.charging, this.raid?.clock.fighting ?? false)) return;
-    if (!this.unlocked.includes(cls)) { this.hud.toast('아직 고용하지 않았다'); return; }
-    if (!this.applyMain(cls)) { this.hud.toast('집을 정리하는 중이다'); return; }
-    this.hud.toast(`주인공: ${CLASS_LABEL[cls]}`);
+  /** 주인공 바꾸기. 바꿨거나 못 바꾸는 까닭을 알렸으면 true, 지금은 바꾸는 때가 아니면(이미 주인공, 차지 중 등) false. */
+  private changeMain(cls: ClassId): boolean {
+    if (cls === this.party.main || !mainSwitchAllowed(this.flow.mode, this.flow.charging, this.raid?.clock.fighting ?? false)) return false;
+    if (!this.unlocked.includes(cls)) this.hud.toast('아직 고용하지 않았다');
+    else if (!this.applyMain(cls)) this.hud.toast('집을 정리하는 중이다');
+    else this.hud.toast(`주인공: ${CLASS_LABEL[cls]}`);
+    return true;
   }
 
   private applyMain(cls: ClassId): boolean {
@@ -420,42 +425,25 @@ export class Game {
     return true;
   }
 
-  /**
-   * 합동기 예약: 쓸 수 있을 때 R(오른쪽 버튼·터치 버튼)을 누르면 다음 발사가 합동기, 다시 누르면 취소.
-   * 못 쓰면 이유를 알린다. 쓸 수 없게 되면(정리 등) 예약이 풀린다. 터치 버튼은 쓸 수 있을 때만 보인다.
-   */
-  private unionFrame(s: InputState): void {
-    const ready = unionReady(this.progress, this.stats);
-    if (!ready) this.unionArmed = false;
-    if (s.union) {
-      if (ready) {
-        this.unionArmed = !this.unionArmed;
-        this.hud.toast(this.unionArmed ? '합동기 준비! 다음 발사는 다 같이' : '합동기 취소');
-      } else if (this.stats.union.unlocked) {
-        this.hud.toast(this.progress.unionGauge < 1 ? '합동 게이지가 아직 덜 찼다' : '넷이 다 모여야 쓸 수 있다');
-      }
-    }
-    if (ready !== this.unionButton) {
-      this.unionButton = ready;
-      this.input.setTouchButtons({ union: ready });
-    }
+  /** 이번 발사의 합동기 참여자(합류한 동료가 없으면 빈 목록). 쓰면 합류한 동료의 쿨타임이 다시 돌고 저장한다. first: 처음 쓰는 합동기인가 */
+  private takeUnion(): { members: ClassId[]; first: boolean } {
+    const p = this.progress;
+    const members = this.pick.members(p, this.stats);
+    if (members.length === 0) return { members, first: false };
+    const first = !p.unionSeen;
+    startCooldowns(p, this.pick.joined, this.stats, this.data);
+    p.unionSeen = true;
+    this.pick.clear();
+    saveProgress(this.kv, p);
+    return { members, first };
   }
 
-  /** 이번 발사를 합동기로 쓰나: 예약돼 있고 지금도 쓸 수 있으면 게이지를 비우고 true. 처음이었는지는 firstUnion에. */
-  private takeUnion(): { union: boolean; first: boolean } {
-    if (!this.unionArmed || !unionReady(this.progress, this.stats)) { this.unionArmed = false; return { union: false, first: false }; }
-    const first = !this.progress.unionSeen;
-    spendUnion(this.progress);
-    saveProgress(this.kv, this.progress);
-    this.unionArmed = false;
-    return { union: true, first };
-  }
-
-  /** 합동기 연기: 용사마다 그 뒤(발사 방위 반대쪽)에서 직업 색 연기가 솟는다. */
-  private unionSmoke(bearing: number, strength: number): void {
+  /** 합동기 연기: 참여자마다 그 뒤(발사 방위 반대쪽)에서 직업 색 연기가 솟는다. */
+  private unionSmoke(members: readonly ClassId[], bearing: number, strength: number): void {
     const colors = this.data.balance.spectacle.colors;
     const bx = Math.sin(bearing) * 1.4, by = Math.cos(bearing) * 1.4;
     for (const h of this.party.heroSpots(this.spots)) {
+      if (!members.includes(h.cls)) continue;
       this.effects.unionSmoke(h.wx - bx, h.wy - by, parseInt(colors[h.cls].slice(1), 16), strength);
     }
   }
@@ -507,14 +495,13 @@ export class Game {
     this.refreshParty();
     this.effects.quiet = false;
     this.input.setTouchButtons({ fire: true, tree: true });
-    this.unionButton = false;
-    this.input.setTouchButtons({ union: false });
     this.view.setOnlyRun(false);
   }
 
   private refreshParty(): void {
     this.stats = computeStats(this.progress, this.data);
     const before = this.unlocked;
+    this.pick.sync(this.progress, this.stats);
     this.unlocked = unlockedClasses(this.progress, this.data);
     if (before.length > 0) for (const c of newlyHired(before, this.unlocked)) this.fresh.add(c);
     const cleaning = this.progress.cleanup.remaining > 0 ? this.progress.cleanup.classes : [];
@@ -540,7 +527,8 @@ export class Game {
     this.stats = computeStats(p, this.data);
     const u = this.takeUnion();
     const monsters = corridorMonsters(p.runs + 1, launch.ox, launch.oy, launch.bearing, this.data, p);
-    const sim = new RunSim(this.data, this.stats, monsters, launch, u.union);
+    const sim = new RunSim(this.data, this.stats, monsters, launch, u.members);
+    const union = sim.union;
     this.view.setRun(monsters);
     this.effects.setSwordHalfWidth(this.stats.sword.halfWidth);
     this.effects.setPriestHalfWidth(this.stats.priest.halfWidth);
@@ -549,31 +537,30 @@ export class Game {
     this.charge = this.zoom = 0;
     this.viewBearing = launch.bearing;
     // 컷인이 있으면 끝날 때까지 차지 자세(와 기운)를 붙잡아 둔다. 그다음 공격 박자, 그다음 추적.
-    // 합동기는 컷인 대신 포즈 연출(처음 한 번은 길게): 그동안 sim은 멈추고 넷이 기운을 모은 채 색 연기가 솟는다.
+    // 합동기는 컷인 대신 포즈 연출(처음 한 번은 길게): 그동안 sim은 멈추고 참여자들이 기운을 모은 채 색 연기가 솟는다.
     const ub = this.data.balance.union;
-    const pose = u.union ? (u.first ? ub.poseSeconds : ub.poseShortSeconds) : 0;
+    const pose = union ? (u.first ? ub.poseSeconds : union.poseSeconds) : 0;
     // 합동기도 발사 연출의 판 준비(멈춤 예산·화각 튐)는 하되, 컷인은 띄우지 않는다(차지 0으로 넘긴다)
-    const launched = this.spectacle.launch(u.union ? 0 : launch.chargeRatio);
-    const cut = !u.union && launched;
-    this.beat.start(beatSeconds(this.spectacle.tier, this.data.balance.spectacle), cut || u.union);
-    this.party.setCharge(u.union ? 1 : cut ? launch.chargeRatio : 0, u.union);
-    if (u.union) {
-      this.unionSmoke(launch.bearing, 1);
-      this.hud.toast('합동기!', Math.max(1, pose));
+    const launched = this.spectacle.launch(union ? 0 : launch.chargeRatio);
+    const cut = !union && launched;
+    this.beat.start(beatSeconds(this.spectacle.tier, this.data.balance.spectacle), cut || union !== null);
+    this.party.setCharge(union ? 1 : cut ? launch.chargeRatio : 0, union?.members);
+    if (union) {
+      this.unionSmoke(union.members, launch.bearing, 1);
+      this.hud.toast(`합동기! ${union.name}`, Math.max(1, pose));
     }
     this.effects.setFlightSpeed(this.stats.flightSpeed);
     this.party.setPose(launch.ox, launch.oy, launch.bearing, false);
-    this.input.setTouchButtons({ fire: false, tree: false, union: false });
-    this.unionButton = false;
+    this.input.setTouchButtons({ fire: false, tree: false });
     this.run = {
       sim, launch, stats: this.stats, realElapsed: 0, kills: 0, gold: 0, scale: 1, linger: 0,
       leadWx: launch.ox, leadWy: launch.oy, leadH: this.data.balance.shot.launchHeight, landmarks: [],
-      union: u.union, pose, poseLength: pose,
+      pose, poseLength: pose,
     };
-    if (u.union) { this.unionCamera(this.run, 0); this.rig.snap(); }
+    if (union) { this.unionCamera(this.run, 0); this.rig.snap(); }
   }
 
-  /** 합동기 포즈 카메라: 파티 앞에서 넷을 마주 보며 조금씩 다가간다(k: 포즈 진행 0..1). */
+  /** 합동기 포즈 카메라: 파티 앞에서 마주 보며 조금씩 다가간다(k: 포즈 진행 0..1). */
   private unionCamera(r: RunState, k: number): void {
     const fx = Math.sin(r.launch.bearing), fy = Math.cos(r.launch.bearing);
     const back = 9 - 2 * k;
@@ -593,7 +580,7 @@ export class Game {
     if (r.pose > 0) {
       // 합동기 포즈: sim과 박자는 멈춰 있고 이펙트(연기)만 흐른다
       r.pose = skip ? 0 : Math.max(0, r.pose - dt);
-      if (Math.random() < 0.5) this.unionSmoke(r.launch.bearing, 0.25);
+      if (Math.random() < 0.5) this.unionSmoke(sim.union?.members ?? [], r.launch.bearing, 0.25);
       if (r.pose > 0) {
         this.unionCamera(r, 1 - r.pose / Math.max(1e-6, r.poseLength));
         this.beat.update(dt, true);
@@ -644,9 +631,9 @@ export class Game {
   }
 
   private onSimEvent(r: RunState, e: SimEvent): void {
-    if (e.type === 'launch') this.party.fire(e.cls);
+    if (e.type === 'launch') this.party.fire(e.cls, r.sim.union?.members);
     const fu = this.freezeUnion;
-    if (fu && 'blast' in fu && e.type === 'explode' && r.union && this.freezeCountdown < 0) {
+    if (fu && 'blast' in fu && e.type === 'explode' && r.sim.union && this.freezeCountdown < 0) {
       this.freezeCountdown = fu.blast;
       this.freezeUnion = null;
     }
@@ -693,8 +680,6 @@ export class Game {
     const result = r.sim.result();
     const defeatedBefore = this.progress.demonLordDefeated;
     const bonus = applyRunResult(this.progress, result, this.data);
-    // 합동 게이지는 보통 판의 처치로만 찬다(합동기 판의 처치는 넣지 않는다)
-    chargeUnion(this.progress, r.union ? 0 : result.kills, r.stats, this.data);
     saveProgress(this.kv, this.progress);
     const ending = endingDue(result.demonLordKilled, defeatedBefore);
     this.flow.finishRun(ending);
@@ -765,17 +750,15 @@ export class Game {
     const moving = this.walkFrame(s, dt);
     if (r.clock.fighting) {
       this.slotFrame(s);
-      this.unionFrame(s);
       const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire && !this.debugNoAutoFire, moving || s.turn !== 0, 0);
       if (shot) {
         // 습격 중 합동기는 포즈 없이 바로 나간다(몬스터는 멈추지 않는다): 색 연기만 한 번
         const u = this.takeUnion();
-        if (u.union) this.unionSmoke(shot.bearing, 1);
-        sim.fire(this.stats, { ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: 0 }, u.union);
+        if (u.members.length > 0) this.unionSmoke(u.members, shot.bearing, 1);
+        sim.fire(this.stats, { ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: 0 }, u.members);
       }
     } else {
       this.flow.resetCharge();
-      if (this.unionButton) { this.unionButton = false; this.input.setTouchButtons({ union: false }); }
     }
     this.charge = this.flow.chargeRatio(tune);
     this.zoom = chargeZoom(this.charge);
@@ -802,11 +785,9 @@ export class Game {
 
   private onRaidEvent(e: SimEvent): void {
     const sim = this.raid!.sim;
-    if (e.type === 'launch') this.party.fire(e.cls);
+    if (e.type === 'launch') this.party.fire(e.cls, sim.projectiles.find((p) => p.id === e.projId)?.union?.members);
     this.view.onEvent(e);
     this.effects.onEvent(e, sim.projectiles);
-    // 습격 중에도 합동 게이지가 찬다(합동기 자신의 처치는 빼고, 저장은 습격 결과 때)
-    if (e.type === 'kill' && e.by !== 'union') chargeUnion(this.progress, 1, this.stats, this.data);
     if (e.type === 'raidBreach') {
       // 몬스터가 마당에 들이닥친다
       this.spectacle.flash(this.data.balance.raid.breachFlash);
@@ -914,6 +895,7 @@ export class Game {
     const fresh = newProgress();
     Object.assign(this.progress, fresh);
     this.fresh.clear();
+    this.pick.clear();
     this.companionSim = new CompanionSim(this.data);
     this.playTime = 0;
     this.world.setCastleCollapse(0);
@@ -991,8 +973,8 @@ export class Game {
       castleCollapse: this.world.castleCollapse,
       guide: this.guide.shown,
       union: {
-        gauge: this.progress.unionGauge, armed: this.unionArmed, ready: unionReady(this.progress, this.stats),
-        run: r ? r.union : false, pose: r ? r.pose : null,
+        joined: [...this.pick.joined], ready: CLASS_ORDER.filter((c) => canJoin(this.progress, this.stats, c)),
+        cooldowns: { ...this.progress.cooldowns }, run: r?.sim.union?.id ?? null, pose: r ? r.pose : null,
       },
     };
   }
@@ -1064,9 +1046,9 @@ export class Game {
   }
 
   /** 진행 상태 일부를 바꾸고 저장한다(습격 시나리오: 최고 거리·습격 대기·정리 남은 초). */
-  debugProgress(patch: { bestDistance?: number; raidPending?: boolean; raidsCleared?: number; cleanupRemaining?: number; unionGauge?: number; unionSeen?: boolean }): void {
+  debugProgress(patch: { bestDistance?: number; raidPending?: boolean; raidsCleared?: number; cleanupRemaining?: number; cooldowns?: Partial<Record<ClassId, number>>; unionSeen?: boolean }): void {
     const p = this.progress;
-    if (patch.unionGauge !== undefined) p.unionGauge = Math.min(1, Math.max(0, patch.unionGauge));
+    if (patch.cooldowns !== undefined) p.cooldowns = { ...p.cooldowns, ...patch.cooldowns };
     if (patch.unionSeen !== undefined) p.unionSeen = patch.unionSeen;
     if (patch.bestDistance !== undefined) p.bestDistance = patch.bestDistance;
     if (patch.raidPending !== undefined) p.raidPending = patch.raidPending;

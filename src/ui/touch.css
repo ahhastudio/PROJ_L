@@ -32,11 +32,7 @@ canvas { touch-action: none; }
 }
 .touch-fire.charging { background: rgba(255, 140, 40, 0.85); transform: scale(0.94); }
 
-.touch-union, .touch-tree { width: 56px; height: 56px; font-size: 13px; }
-.touch-union {
-  right: max(126px, calc(env(safe-area-inset-right) + 108px)); bottom: max(22px, env(safe-area-inset-bottom));
-  background: rgba(120, 60, 180, 0.6); border-color: rgba(230, 200, 255, 0.9);
-}
+.touch-tree { width: 56px; height: 56px; font-size: 13px; }
 .touch-tree { right: max(36px, calc(env(safe-area-inset-right) + 18px)); bottom: 126px; }
 
 /* 가상 스틱: 손가락이 닿은 자리(left/top)가 중심 */

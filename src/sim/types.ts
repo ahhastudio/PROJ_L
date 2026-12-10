@@ -44,11 +44,12 @@ export interface Balance {
    * 고정 시점 — 초점은 마왕성 앞 focusBack(m), 눈은 그 초점 기준 화면 좌표 eye [x, y, z](m), 시선은 마왕성 자리 높이 lookHeight(m)
    */
   /**
-   * 합동기: 처치 1마리당 게이지 gaugePerKill(× union.chargeRate), 힘 = (검기·화살·파이어볼 힘의 합) × powerMult × union.power × 차지 배율,
-   * 반폭 halfWidth(m), 힘 소모 계수 cost(1 미만), 끝난 자리에서 반경 blastRadius(m)·피해 = 처음 힘 × blastPower의 폭발.
+   * 합동기: 함께 쏜 동료의 쿨타임 cooldown(초, × union.cooldownMult). powerMult·halfWidth(m)·blastRadius(m)는 [2인, 3인, 4인] 기본값
+   * (조합별 칸 unions.json이 덮어쓸 수 있다). 힘 = 참여자 힘의 합 × powerMult × union.power × 차지 배율, 힘 소모 계수 cost(1 미만),
+   * 끝난 자리에서 반경 blastRadius·피해 = 처음 힘 × blastPower의 폭발.
    * 화면만: poseSeconds 첫 사용 때의 포즈 연출 길이, poseShortSeconds 그 뒤의 짧은 연출(실제 초)
    */
-  union: { gaugePerKill: number; powerMult: number; halfWidth: number; cost: number; blastRadius: number; blastPower: number;
+  union: { cooldown: number; powerMult: number[]; halfWidth: number[]; cost: number; blastRadius: number[]; blastPower: number;
            poseSeconds: number; poseShortSeconds: number };
   ending: { collapseSeconds: number; panelDelay: number; shake: number; focusBack: number; eye: number[]; lookHeight: number };
   /** 화면 연출만(규칙과 무관): 진행 단계 문턱, 흔들림·번쩍임 배율, 층별 해금 단계와 세기. src/spectacle.ts가 읽는다. */
@@ -123,7 +124,17 @@ export interface LandmarkDef {
 }
 export interface GameData {
   balance: Balance; zones: ZonesData; monsters: Record<string, MonsterDef>; classes: ClassesData; nodes: NodeDef[];
-  sectors: SectorDef[]; landmarks: LandmarkDef[];
+  sectors: SectorDef[]; landmarks: LandmarkDef[]; unions: UnionDef[];
+}
+/** 조합별 합동기 칸. 값이 없으면 인원수 기본값(balance.union)을 쓴다. poseSeconds: 두 번째부터의 포즈 길이(화면만) */
+export interface UnionDef {
+  id: string; members: ClassId[]; name: string;
+  powerMult?: number; halfWidth?: number; blastRadius?: number; poseSeconds?: number;
+}
+/** 기본값까지 채운 합동기 하나. members는 CLASS_ORDER 순서. */
+export interface UnionSpec {
+  id: string; name: string; members: ClassId[];
+  powerMult: number; halfWidth: number; blastRadius: number; poseSeconds: number;
 }
 
 export interface PartyStats {
@@ -135,7 +146,7 @@ export interface PartyStats {
   mage: { power: number; halfWidth: number; radius: number; pierce: number };
   priest: PriestStats;
   combo: { holyBlade: number; fireArrow: number; shatter: number };
-  union: { unlocked: boolean; power: number; chargeRate: number };
+  union: { power: number; cooldownMult: number };
 }
 /** 날아가는 기술의 종류: 직업의 기술(성직자는 빛의 물결)과 합동기. */
 export type ShotClass = ClassId | 'union';
@@ -156,6 +167,8 @@ export interface Projectile {
   h0: number; slope: number; endD: number; endReason: ProjEndReason | null;
   /** 끝나는 자리에서 터질 폭발의 피해(합동기만, 터지면 0). */
   blast: number;
+  /** 합동기면 그 조합(참여자·반폭·폭발 반경) */
+  union?: UnionSpec;
 }
 /** 기술이 땅에 닿았다 / 하늘로 날아갔다. */
 export type ProjEndReason = 'ground' | 'sky';
@@ -179,8 +192,8 @@ export interface Progress {
   landmarksDone: string[];
   /** 플레이어가 고른 주인공 */
   main: ClassId;
-  /** 합동기 게이지 0..1 */
-  unionGauge: number;
+  /** 직업별 남은 합동 쿨타임(초, 0이면 준비됨) */
+  cooldowns: Record<ClassId, number>;
   /** 합동기 긴 포즈 연출을 이미 봤나(처음 한 번만 길게) */
   unionSeen: boolean;
 }
