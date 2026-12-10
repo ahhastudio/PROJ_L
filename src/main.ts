@@ -436,6 +436,25 @@ function skillScene(cls: Projectile['cls'], at: number, members: ClassId[] = [],
   };
 }
 
+/** 파이어볼 폭발을 가까이에서: 터지고 at초 지난 순간에 멈춘다. */
+function boomScene(at: number): SceneSetup {
+  return ({ stage, world, rig }) => {
+    const effects = new Effects(stage, rig, world);
+    const p: Projectile = {
+      id: 1, cls: 'mage', d: 300, x: 0, ox: 0, oy: 0, bearing: 0, power: 1, skipUntilD: 0, alive: true, blast: 5,
+      h0: 1.2, slope: 0, endD: 0, endReason: null,
+    };
+    let t = 0, fired = false;
+    return () => {
+      rig.follow(0, 292, 0, 1 / 30);
+      if (fired && t >= at) return;            // 그 순간을 붙든다
+      if (!fired) { fired = true; effects.onEvent({ type: 'explode', projId: 1, d: 300, x: 0, radius: 5 }, [p]); }
+      t += 1 / 30;
+      effects.update(1 / 30);
+    };
+  };
+}
+
 const SCENES: Record<string, SceneSetup> = {
   ...Object.fromEntries([0.5, 0.9, 1.3, 1.5, 1.8].map((s) => [`fx-beasts-${s * 10}`, beastScene(s, ALL)])),
   'horde-0': hordeScene(0, 14),
@@ -449,6 +468,10 @@ const SCENES: Record<string, SceneSetup> = {
   'fx-archer': skillScene('archer', 300),
   'fx-archer-mid': skillScene('archer', 300, [], 1.5),
   'fx-archer-thick': skillScene('archer', 300, [], 3),
+  'fx-sword': skillScene('sword', 300),
+  'fx-mage': skillScene('mage', 300),
+  'fx-boom1': boomScene(0.1),
+  'fx-boom2': boomScene(0.3),
   'fx-priest': skillScene('priest', 300),
   yard: yardScene(SPOTS.n, 0),
   'yard-e': yardScene(SPOTS.e, 0),
