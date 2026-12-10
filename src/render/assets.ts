@@ -9,6 +9,7 @@ import { createPrimitiveActor } from './primitive-actors';
 import { ACTOR_COLORS, BUILDERS as RIG_BUILDERS, bindWeaponCharge, type Rig } from './primitive-rigs';
 import { CLASS_ORDER, type ClassId } from '../sim/types';
 import { CHARGE_TURNS, boneAngles, chargeClipWeight, followCharge, type Axis } from './charge-pose';
+import { FACES, faceOf } from './face';
 import { walkClip } from './gait';
 import { addOutline, toonMaterial } from './toon';
 
@@ -241,6 +242,7 @@ function toonFrom(src: THREE.Material, cache: Map<THREE.Material, THREE.Material
   if (s.emissiveMap) toon.emissiveMap = s.emissiveMap;
   if (s.transparent || s.alphaTest > 0) { toon.alphaTest = s.alphaTest; toon.transparent = s.transparent; }
   toon.side = s.side;
+  toon.depthWrite = s.depthWrite;
   toon.name = s.name;
   mat = toon;
   cache.set(src, mat);
@@ -364,6 +366,7 @@ class GlbActor implements Actor {
   private chargeLevel = 0;
   private pull = 0;
   private clock = 0;
+  private readonly faceShift: number;
   /** 대기·차지 클립을 차지 비율로 섞는 중인가 */
   private blending = false;
   private readonly qa = new THREE.Quaternion();
@@ -391,6 +394,7 @@ class GlbActor implements Actor {
     this.mixer.addEventListener('finished', (ev) => this.onFinished(ev.action as THREE.AnimationAction));
     this.weapon = model.getObjectByName(HELD_WEAPON) ?? null;
     this.broom = model.getObjectByName(HELD_BROOM) ?? null;
+    this.faceShift = kind.length * 2.3;     // 다 같이 깜빡이지 않게
     this.cls = kind in CHARGE_TURNS ? kind as ClassId : null;
     if (this.cls) {
       for (const t of CHARGE_TURNS[this.cls]) {
@@ -407,6 +411,10 @@ class GlbActor implements Actor {
       this.object.add(this.seat);
     }
     this.weaponFx = this.weapon ? bindWeaponCharge(this.weapon) : null;
+    model.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshToonMaterial | undefined;
+      if (m?.name === 'Face') this.face = m.map;
+    });
     for (const [name, mid] of tpl.strideMid) {
       const bone = model.getObjectByName(name);
       if (bone) this.strides.push({ bone, mid, saved: bone.quaternion.clone() });
@@ -420,6 +428,8 @@ class GlbActor implements Actor {
 
   private readonly strides: { bone: THREE.Object3D; mid: THREE.Quaternion; saved: THREE.Quaternion }[] = [];
   private stride = 1;
+  /** 얼굴 그림(칸을 옮겨 표정을 바꾼다) */
+  private face: THREE.Texture | null = null;
 
   setWalkSpeed(v: number): void {
     const walk = v > 0 ? this.action('walk') : null;
@@ -592,6 +602,10 @@ class GlbActor implements Actor {
       if (this.weapon) this.weapon.visible = !sweeping && this.loopAnim !== 'rest';     // 놀 때는 빈손
     }
     this.applyRest(dt);
+    if (this.face) {
+      const look = faceOf({ charge: this.chargeTarget, shot: this.shot, resting: this.loopAnim === 'rest', clock: this.clock + this.faceShift });
+      this.face.offset.x = FACES.indexOf(look) / FACES.length;
+    }
     if (!this.shot) return;
     this.shotT += dt;
     if (this.shot === 'hit' && !this.tpl.clips.has('hit')) {
