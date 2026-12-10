@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FixedStepper, GameFlow, MAX_FRAME_DT, RaidClock, afterResult, aimGuideOn, aimState, yardViewHeld, chargeZoom, clampPitch, endingDue, firedPitch, startPose,
+  FixedStepper, GameFlow, MAX_FRAME_DT, RaidAttack, RaidClock, afterResult, aimGuideOn, aimState, yardViewHeld, chargeZoom, clampPitch, endingDue, firedPitch, startPose,
   stepCleanup, walkStep, zoomSensitivity, type FireEdges,
 } from '../../src/game-flow';
 import { newProgress } from '../../src/sim/progress';
@@ -501,5 +501,24 @@ describe('습격 화면: 마당 구도·가림·조준 안내선', () => {
     expect(B.ending.eye).toHaveLength(3);
     expect(B.ending.lookHeight).toBeGreaterThan(0);
     expect(B.ending.focusBack).toBeGreaterThan(0);
+  });
+});
+
+describe('RaidAttack: 방향만 정하면 알아서 쏜다', () => {
+  const run = (a: RaidAttack, seconds: number, pickAt = -1) => {
+    let shots = 0;
+    for (let i = 0; i < Math.round(seconds * 100); i++) if (a.update(0.01, 1, i === pickAt)) shots++;
+    return shots;
+  };
+  it('차지 시간마다 한 번 쏘고, 그 사이 얼마나 찼는지 알려 준다', () => {
+    const a = new RaidAttack(0.8);
+    expect(run(a, 0.5)).toBe(0);
+    expect(a.ratio).toBeCloseTo(0.5, 1);
+    expect(run(a, 3)).toBe(3);
+  });
+  it('동료를 고르면 더 고를 틈을 준 뒤에 쏜다', () => {
+    const a = new RaidAttack(0.8);
+    expect(run(a, 1.5, 95)).toBe(0);
+    expect(run(a, 0.5)).toBe(1);
   });
 });

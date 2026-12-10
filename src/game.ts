@@ -6,7 +6,7 @@
 // 집 정리 시간은 실제 시간으로 흐르고(트리 동안 멈춤) 남은 초가 바뀔 때마다 저장한다.
 import {
   DoubleTap, mainSwitchAllowed,
-  FixedStepper, GameFlow, MAX_FRAME_DT, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, playerActive, startPose,
+  FixedStepper, GameFlow, MAX_FRAME_DT, RaidAttack, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, playerActive, startPose,
   stepCleanup, walkStep, yardViewHeld, zoomSensitivity, type GameMode, type RaidPhase, type ResultKind,
 } from './game-flow';
 import { buildHudView, nearestRaider, newlyHired, type RaidInfo } from './game-view';
@@ -139,6 +139,8 @@ const NO_POINTS: readonly { x: number; y: number; h: number }[] = [];
 
 /** 몬스터 하나가 마당에 닿을 때의 흔들림 */
 const LEAK_SHAKE = 0.06;
+/** 습격에서 동료를 고른 뒤 쏘기까지 기다리는 시간(초) */
+const RAID_PICK_HOLD = 0.8;
 
 export class Game {
   readonly progress: Progress;
@@ -208,6 +210,7 @@ export class Game {
   private raidScale = 1;
   /** 다음 발사에 합류할 동료 고르기 */
   private readonly pick = new UnionPick();
+  private readonly raidAttack = new RaidAttack(RAID_PICK_HOLD);
   private readonly spots: { cls: ClassId; wx: number; wy: number }[] = [];
   private readonly poseEye = new THREE.Vector3();
   private readonly poseLook = new THREE.Vector3();
@@ -469,12 +472,12 @@ export class Game {
   }
 
   /** 돌기와 걷기(차지 중에는 걷지 못한다). 걸었으면 true. 용사 자리는 늘 마당 안으로. */
-  private walkFrame(s: InputState, dt: number, front = this.aim + s.turn): boolean {
+  private walkFrame(s: InputState, dt: number): boolean {
     const b = this.data.balance;
     this.aim = normBearing(this.aim + s.turn);
     const moving = (s.moveX !== 0 || s.moveY !== 0) && !this.flow.charging;
     if (moving) {
-      const p = walkStep(this.x, this.y, front, s.moveX, s.moveY, b.camera.walkSpeed, dt, b);
+      const p = walkStep(this.x, this.y, this.aim, s.moveX, s.moveY, b.camera.walkSpeed, dt, b);
       this.x = p.wx;
       this.y = p.wy;
     }
@@ -762,6 +765,7 @@ export class Game {
     this.resultPanel.hide();
     this.run = null;
     this.raid = null;
+    this.input.setFreeCursor(false);
     this.beat.cancel();
     this.enterYardField();
     if (next === 'raid') {
@@ -791,6 +795,9 @@ export class Game {
     this.applyShotWidths();
     this.effects.setFlightSpeed(this.stats.flightSpeed);
     this.stepper.reset();
+    this.raidAttack.reset();
+    this.flow.resetCharge();
+    this.input.setFreeCursor(true);
     this.charge = this.zoom = 0;
     const placing = companions(this.stats).length > 0;
     const clock = new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds, placing ? b.raid.placeSeconds : 0);
@@ -805,7 +812,6 @@ export class Game {
     this.placeParty();
     this.party.setPose(this.x, this.y, this.aim, false);
     if (placing) {
-      this.input.releasePointer();
       this.raidPlace.open((cls, i) => { sim.place(cls, i); this.placeParty(); }, () => clock.ready());
     } else this.warnRaid();
   }
@@ -822,7 +828,7 @@ export class Game {
     this.raidPlace.close();
     this.input.resume();
     this.hud.alert('습격!');
-    this.input.setTouchButtons({ fire: true, tree: false });
+    this.input.setTouchButtons({ fire: false, tree: false });
     this.raidCamera();
   }
 
@@ -854,10 +860,22 @@ export class Game {
     });
   }
 
-  /**
-   * 습격 한 프레임: 조준·걷기·차지는 마당과 같고(높낮이는 수평), 떼는 즉시 raid.fire 후 바로 다시 차지할 수 있다.
-   * 카메라는 raidCamera. 걷기는 화면 기준(위 = 떼가 오는 쪽)이다.
-   */
+  /** 공격 방향: 커서가 가리키는 땅 쪽(움직였을 때만). 터치·좌우 키로도 돌린다. */
+  private raidAim(s: InputState): void {
+    this.aim = normBearing(this.aim + s.turn);
+    const p = this.input.takePointer();
+    if (!p) return;
+    const cam = this.stage.camera;
+    cam.updateMatrixWorld();
+    const v = this.padAt.set((p.x / window.innerWidth) * 2 - 1, 1 - (p.y / window.innerHeight) * 2, 0.5).unproject(cam).sub(cam.position);
+    if (v.y >= -1e-6) return;
+    const at = this.stage.origin.position;
+    const k = (at.y - cam.position.y) / v.y;
+    const dx = cam.position.x + v.x * k - at.x - this.x, dy = -(cam.position.z + v.z * k - at.z) - this.y;
+    if (Math.hypot(dx, dy) > 1) this.aim = normBearing(Math.atan2(dx, dy));
+  }
+
+  /** 습격 한 프레임: 주인공은 제자리에서 커서 쪽으로 스스로 쏜다(차지·걷기 없음). 동료를 고르면 다음 한 발이 합동기. */
   private raidFrame(s: InputState, dt: number): void {
     const r = this.raid!;
     const sim = r.sim;
@@ -866,28 +884,24 @@ export class Game {
       if (r.clock.update(dt, sim.outcome) === 'warn') this.warnRaid();
       return;
     }
-    const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
-    const moving = this.walkFrame(s, dt, sim.bearing);
+    this.raidAim(s);
+    this.charge = this.zoom = 0;
     if (r.clock.fighting) {
       this.slotFrame(s);
-      const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire && !this.debugNoAutoFire, moving || s.turn !== 0, 0);
-      if (shot) {
+      if (!this.debugNoAutoFire && this.raidAttack.update(dt, this.stats.chargeTime, s.slots.length > 0)) {
         // 습격 중 합동기는 포즈 없이 바로 나간다(몬스터는 멈추지 않는다): 색 연기만 한 번
         const u = this.takeUnion();
-        if (u.members.length > 0) this.unionSmoke(u.members, shot.bearing, 1);
-        sim.fire(this.stats, { ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: 0 }, u.members);
+        if (u.members.length > 0) this.unionSmoke(u.members, this.aim, 1);
+        sim.fire(this.stats, { ox: this.x, oy: this.y, bearing: this.aim, chargeRatio: 1, pitch: 0 }, u.members);
       }
-    } else {
-      this.flow.resetCharge();
+      this.charge = this.raidAttack.ratio;
     }
-    this.charge = this.flow.chargeRatio(tune);
-    this.zoom = chargeZoom(this.charge);
-    this.viewBearing = this.flow.viewBearing(this.aim, tune);
-    this.party.setCharge(this.charge);
-    this.party.setPose(this.x, this.y, this.viewBearing, moving);
+    this.viewBearing = this.aim;
+    this.party.setCharge(0);
+    this.party.setPose(this.x, this.y, this.aim, false);
     this.spectacle.setHeroAnchor(this.rig.frameResult.anchorX, this.rig.frameResult.anchorY);
     this.raidCamera();
-    this.spectacle.yard(dt, this.charge, this.flow.charging);
+    this.spectacle.yard(dt, 0, false);
 
     if (r.clock.phase !== 'warn') {
       this.horde.settle();
@@ -906,7 +920,10 @@ export class Game {
     this.effects.sync(sim.projectiles);
     r.info = nearestRaider(sim.monsters, this.x, this.y);
     const entered = r.clock.update(dt, sim.outcome);
-    if (entered === 'fight') this.hud.alert(null);
+    if (entered === 'fight') {
+      this.hud.alert(null);
+      this.hud.toast('커서 쪽으로 알아서 쏜다 · 동료를 고르면 합동기', 3.5);
+    }
     if (entered === 'done') this.endRaid();
   }
 

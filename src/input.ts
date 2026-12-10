@@ -325,6 +325,8 @@ export class Input {
   private mousePitchPx = 0;
   /** 잠금 해제 중 창 안의 마우스 x(창 밖이거나 모르면 null) */
   private mouseX: number | null = null;
+  private freeCursor = false;
+  private pointer: { x: number; y: number } | null = null;
   private openTree = false;
   private slots: number[] = [];
   private suspended = false;
@@ -386,7 +388,7 @@ export class Input {
 
     const s = this.sensitivity();
     let dir = k.turn;
-    if (!this.locked && !this.usingTouch && this.mouseX !== null) {
+    if (!this.locked && !this.freeCursor && !this.usingTouch && this.mouseX !== null) {
       dir += edgeTurnFactor(this.mouseX, this.win.innerWidth, this.edgeFraction);
     }
     const pixelTurn = this.mouseTurnPx * this.mouseRadPerPx + this.touches.takeTurnPixels() * this.touchRadPerPx;
@@ -447,6 +449,20 @@ export class Input {
   /** 잡고 있던 포인터 잠금을 푼다(커서로 눌러야 하는 화면). */
   releasePointer(): void {
     if (this.doc.pointerLockElement === this.target) this.doc.exitPointerLock();
+  }
+
+  /** 커서로 방향을 정하는 화면(습격): 켜면 잠금을 풀고 다시 걸지 않으며, 가장자리 회전 대신 takePointer()가 커서 자리를 준다. */
+  setFreeCursor(on: boolean): void {
+    this.freeCursor = on;
+    this.pointer = null;
+    if (on) this.releasePointer();
+  }
+
+  /** 자유 커서일 때, 지난번 뒤로 커서가 움직였으면 그 자리(창 px). 아니면 null. */
+  takePointer(): { x: number; y: number } | null {
+    const p = this.pointer;
+    this.pointer = null;
+    return p;
   }
 
   get isSuspended(): boolean { return this.suspended; }
@@ -536,6 +552,7 @@ export class Input {
     if (mx !== 0 || my !== 0) this.setTouchMode(false);
     if (this.locked) { this.mouseTurnPx += mx; this.mousePitchPx -= my; }
     else if (!this.usingTouch) this.mouseX = e.clientX ?? null;
+    if (this.freeCursor && !this.locked) this.pointer = { x: e.clientX ?? 0, y: e.clientY ?? 0 };
     // 잠금 중에는 이벤트가 캔버스로 오므로 캔버스에서 시작한 누름으로 본다
     this.applyMouseButtons(e.buttons ?? 0, this.locked || e.target === this.target);
   }
@@ -620,6 +637,7 @@ export class Input {
     this.mouseTurnPx = 0;
     this.mousePitchPx = 0;
     this.mouseX = null;
+    this.pointer = null;
     this.openTree = false;
     this.slots = [];
   }
@@ -634,7 +652,7 @@ export class Input {
   }
 
   private requestLock(): void {
-    if (this.usingTouch) return;
+    if (this.usingTouch || this.freeCursor) return;
     try {
       const p: unknown = this.target.requestPointerLock();
       if (p instanceof Promise) p.catch(() => undefined);    // 거절돼도 가장자리 회전으로 조작할 수 있다
