@@ -1,6 +1,7 @@
 import { burnDemonic, createProjectile, shotLife, stepProjectile } from './projectiles';
+import { WONDER_PREFIX } from './field';
 import { findUnion } from './unions';
-import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, RunResult, ShotClass, SimEvent, UnionSpec } from './types';
+import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, RunResult, ShotClass, SimEvent, UnionSpec, WonderId } from './types';
 
 const EPS = 1e-9;
 const LANDMARK_PREFIX = 'landmark:';
@@ -28,6 +29,9 @@ export class RunSim {
   /** 이 순번보다 앞의 몬스터는 죽었거나 모든 기술 뒤로 margin보다 멀다. */
   private start = 0;
   private readonly view: Monster[] = [];
+  /** 깎은 만큼 보석이 나오는 드워프 굴과, 지난 간격의 체력 */
+  private readonly mine: Monster | undefined;
+  private mineHp = 0;
 
   constructor(
     private readonly data: GameData,
@@ -37,6 +41,8 @@ export class RunSim {
     unionMembers: readonly ClassId[] = [],
   ) {
     this.union = findUnion(unionMembers, data);
+    this.mine = monsters.find((m) => m.key === `${WONDER_PREFIX}dwarf`);
+    this.mineHp = this.mine?.hp ?? 0;
     this.flying = [this.union ? 'union' : stats.main];
     this.sanctified = stats.active.includes('priest')
       ? monsters.filter((m) => m.demonic && !m.blocksRoad && m.d <= stats.priest.reach) : [];
@@ -90,6 +96,13 @@ export class RunSim {
       this.maxD = Math.max(this.maxD, Math.min(p.d, b.roadLength));
     }
     this.time += dt;
+    if (this.mine && this.mine.hp < this.mineHp) {
+      const m = this.mine;
+      const gold = m.gold * this.stats.goldMult * b.gemShare * (this.mineHp - m.hp) / m.maxHp;
+      this.mineHp = m.hp;
+      this.gold += gold;
+      out.push({ type: 'gems', monsterId: m.id, gold });
+    }
 
     for (const e of out) {
       if (e.type === 'kill') { this.kills++; this.gold += e.gold; }
@@ -116,6 +129,10 @@ export class RunSim {
   }
 
   result(): RunResult {
+    const wonders: RunResult['wonders'] = {};
+    for (const m of this.monsters) {
+      if (m.key.startsWith(WONDER_PREFIX) && m.hp < m.maxHp) wonders[m.key.slice(WONDER_PREFIX.length) as WonderId] = m.alive ? 'hit' : 'fallen';
+    }
     const castle = this.monsters.find((m) => m.type === 'humanCastle');
     return {
       distance: this.maxD, kills: this.kills, gold: this.gold,
@@ -123,6 +140,7 @@ export class RunSim {
       landmarksKilled: this.monsters
         .filter((m) => !m.alive && m.key.startsWith(LANDMARK_PREFIX))
         .map((m) => m.key.slice(LANDMARK_PREFIX.length)),
+      wonders,
       castle: !castle || castle.hp >= castle.maxHp ? undefined : castle.alive ? 'hit' : 'fallen',
     };
   }

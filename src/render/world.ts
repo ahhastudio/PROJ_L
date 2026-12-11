@@ -30,7 +30,7 @@ export class World {
   private readonly vista: Vista;
   private readonly wards: Wards;
   private readonly landmarks: LandmarkMarkers;
-  private readonly wonders: Wonders;
+  readonly wonders: Wonders;
   private readonly yard: Yard;
   private readonly moat: THREE.MeshBasicMaterial;
   private readonly castle: Ruin;

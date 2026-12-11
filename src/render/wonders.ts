@@ -1,22 +1,64 @@
 // 세상의 큰 볼거리: 단풍숲의 세계수, 설산의 드워프 굴과 잠자는 용, 잿빛 땅의 거인의 뼈. 멀리 마당에서도 보이게 크다(m 단위).
 // 모두 앞(+z)이 집을 보게 선다. 부서지지 않는다.
 import * as THREE from 'three';
+import { GAME_DATA } from '../sim/data';
+import type { WonderId } from '../sim/types';
 import { box, cone, cyl, glowing, merge, part, type Place } from './models';
 import { simToWorld, type Stage } from './scene';
 import { addOutline, toonMaterial } from './toon';
 
 type Geo = THREE.BufferGeometry;
-export interface WonderSpot { id: 'tree' | 'dwarf' | 'dragon' | 'bones'; x: number; y: number; /** 둘레를 비우는 반지름 */ r: number; size: number; }
-export const WONDERS: readonly WonderSpot[] = [
-  { id: 'tree', x: 5200, y: 1900, r: 290, size: 2.2 },
-  { id: 'dwarf', x: -3800, y: 300, r: 340, size: 1.5 },
-  { id: 'dragon', x: -6900, y: 2700, r: 860, size: 1.8 },
-  { id: 'bones', x: -4300, y: 6100, r: 440, size: 1.8 },
-];
+export interface WonderSpot { id: WonderId; x: number; y: number; /** 둘레를 비우는 반지름 */ r: number; size: number; }
+/** 크기 배율, 둘레를 비우는 반지름, 이벤트 때 집 쪽 view[0]m 앞·높이 view[1]m에서 높이 view[2]m를 본다 */
+const LOOK: Record<WonderId, { r: number; size: number; view: readonly [number, number, number] }> = {
+  tree: { r: 290, size: 2.2, view: [1500, 45, 270] },
+  dwarf: { r: 340, size: 1.5, view: [520, 60, 120] },
+  dragon: { r: 860, size: 1.8, view: [1300, 320, 340] },
+  bones: { r: 440, size: 1.8, view: [900, 45, 160] },
+};
+export const WONDERS: readonly (WonderSpot & { view: readonly [number, number, number] })[] = GAME_DATA.wonders.map((w) => ({ id: w.id, x: w.x, y: w.y, ...LOOK[w.id] }));
 
 const ball = (r: number, d = 2): Geo => new THREE.IcosahedronGeometry(r, d);
 const fract = (v: number): number => v - Math.floor(v);
 const rnd = (i: number, k: number): number => fract(Math.sin(i * 127.1 + k * 311.7) * 43758.5453);
+
+/** 볼거리의 모습: idle 평소, hit 건드려 성났다, fallen 쓰러졌다(세계수는 흔들렸다). k 0..1 = 그 연출의 진행(1이면 끝난 모습). */
+export type WonderState = 'idle' | 'hit' | 'fallen';
+interface Piece { group: THREE.Group; pose: (state: WonderState, k: number) => void; }
+
+const ease = (k: number): number => 1 - (1 - k) ** 3;
+
+/** 튀어 오르거나 쏟아지는 알갱이들(부모 좌표). */
+class Burst {
+  private readonly mesh: THREE.InstancedMesh;
+  private readonly m4 = new THREE.Matrix4();
+
+  constructor(parent: THREE.Object3D, private readonly count: number, private readonly seed: number, size: number) {
+    this.mesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(size, 0), toonMaterial(seed), count);
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    addOutline(this.mesh, 0.8);
+    this.mesh.castShadow = false;
+    parent.add(this.mesh);
+  }
+
+  /** k 0..1 동안 (x, y, z)에서 튄다. spread를 주면 그 반지름에 흩어져 그냥 떨어진다. */
+  show(k: number, x: number, y: number, z: number, spread = 0): void {
+    this.mesh.visible = k < 1;
+    if (k >= 1) return;
+    const t = k * 2.6;
+    for (let i = 0; i < this.count; i++) {
+      const a = rnd(i, this.seed % 97) * Math.PI * 2, u = rnd(i, this.seed % 89 + 1), v = rnd(i, this.seed % 83 + 2);
+      const out = spread > 0 ? spread * Math.sqrt(u) : t * (25 + u * 70);
+      const wait = spread > 0 ? Math.max(0, t - v * 0.9) : t;
+      const h = Math.max(4, spread > 0 ? y - 110 * wait * wait : y + (90 + v * 110) * t - 95 * t * t);
+      const s = 0.7 + v * 0.9;
+      this.m4.makeRotationY(t * 5 + i).scale(new THREE.Vector3(s, s, s)).setPosition(x + Math.sin(a) * out, h, z + Math.cos(a) * out);
+      this.mesh.setMatrixAt(i, this.m4);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
 
 function body(parts: Geo[], outline = 1.2): THREE.Mesh {
   const m = new THREE.Mesh(merge(parts.map((p) => (p.index ? p.toNonIndexed() : p))), toonMaterial(0xffffff, { vertexColors: true }));
@@ -59,7 +101,7 @@ function mountain(peaks: readonly (readonly [number, number, number, number])[],
 }
 
 /** 세계수: 뒤틀린 굵은 줄기, 사방으로 뻗은 뿌리, 단풍 구름, 둥근 엘프 집들의 불빛. */
-function worldTree(): THREE.Group {
+function worldTree(): Piece {
   const g = new THREE.Group();
   const bark = 0x8a5a38, barkDark = 0x6e4428;
   const wood: Geo[] = [
@@ -96,14 +138,25 @@ function worldTree(): THREE.Group {
   }
   g.add(body(huts, 0.6));
   for (let i = 0; i < 16; i++) { const [x, y, z] = tips[i % 7]; g.add(glowing(ball(3.4, 1), 0xfff0a0, { x: x * (0.7 + rnd(i, 4) * 0.5), y: y - 62 - rnd(i, 5) * 40, z: z * (0.7 + rnd(i, 6) * 0.5) })); }
-  return g;
+  // 흔들면 금빛 열매가 쏟아진다
+  const fruit = new Burst(g, 46, 0xffd23a, 8);
+  return {
+    group: g,
+    pose: (state, k) => {
+      const shake = state === 'idle' ? 0 : (1 - k) ** 2 * 0.03;
+      g.rotation.z = Math.sin(k * 60) * shake;
+      fruit.show(state === 'fallen' ? k : 1, 0, 270, 60, 150);
+    },
+  };
 }
 
 /** 드워프 굴: 바위산에 뚫은 거대한 돌문, 불빛, 문지기 석상, 굴뚝, 광차. */
-function dwarfHall(): THREE.Group {
+function dwarfHall(): Piece {
   const g = new THREE.Group();
   g.add(body(mountain([[0, -120, 190, 300], [-150, -150, 130, 200], [140, -140, 150, 235], [-70, -40, 90, 120], [85, -35, 85, 105], [0, -250, 200, 260]], 0x8f8c98, 0x767482), 1.4));
   const stone = 0xb4aea4, dark = 0x7d766e, gold = 0xf0b63a;
+  const hall = new THREE.Group();
+  g.add(hall);
   const gate: Geo[] = [
     part(box(150, 14, 46), dark, { y: 5, z: 44 }), part(box(128, 8, 30), stone, { y: 14, z: 38 }),
     part(box(150, 24, 34), stone, { y: 112, z: 26 }), part(box(160, 8, 40), dark, { y: 127, z: 26 }),
@@ -132,21 +185,33 @@ function dwarfHall(): THREE.Group {
     gate.push(part(box(22, 14, 24), 0x7a4c2c, { x: 24, y: 15, z }), part(box(25, 3, 27), 0x5e5852, { x: 24, y: 22, z }));
     for (let i = 0; i < 5; i++) gate.push(part(ball(6, 0), i % 2 ? gold : 0x56c8e8, { x: 17 + rnd(i, z) * 14, y: 25, z: z - 8 + rnd(i, z + 1) * 16 }));
   }
-  g.add(body(gate, 0.8));
+  hall.add(body(gate, 0.8));
   // 굴 안의 불빛: 아치 문
   const arch = new THREE.Shape();
   arch.moveTo(-28, 0); arch.lineTo(-28, 52); arch.absarc(0, 52, 28, Math.PI, 0, true); arch.lineTo(28, 0); arch.closePath();
-  g.add(glowing(new THREE.ShapeGeometry(arch, 12), 0xff9a36, { y: 14, z: 18.6 }));
+  hall.add(glowing(new THREE.ShapeGeometry(arch, 12), 0xff9a36, { y: 14, z: 18.6 }));
   const inner = new THREE.Shape();
   inner.moveTo(-15, 0); inner.lineTo(-15, 42); inner.absarc(0, 42, 15, Math.PI, 0, true); inner.lineTo(15, 0); inner.closePath();
-  g.add(glowing(new THREE.ShapeGeometry(inner, 12), 0xffdc7a, { y: 14, z: 19.4 }));
-  for (const s of [-1, 1]) for (const x of [52, 84]) g.add(glowing(cone(5, 15, 6), 0xffb040, { x: s * x, y: 30, z: 58 }));
-  for (const [x, y, z] of [[-70, 92, -2], [76, 88, 2], [-30, 190, -38], [34, 182, -36], [-110, 70, 0]] as const) g.add(glowing(box(8, 11, 4), 0xffc860, { x, y, z: z + 30 }));
-  return g;
+  hall.add(glowing(new THREE.ShapeGeometry(inner, 12), 0xffdc7a, { y: 14, z: 19.4 }));
+  for (const s of [-1, 1]) for (const x of [52, 84]) hall.add(glowing(cone(5, 15, 6), 0xffb040, { x: s * x, y: 30, z: 58 }));
+  for (const [x, y, z] of [[-70, 92, -2], [76, 88, 2], [-30, 190, -38], [34, 182, -36], [-110, 70, 0]] as const) hall.add(glowing(box(8, 11, 4), 0xffc860, { x, y, z: z + 30 }));
+  const gems = [0xffd23a, 0x56e0ff, 0xff5a8a, 0x8aff7a].map((c) => new Burst(g, 16, c, 6));
+  const lamps = hall.children.filter((o) => (o as THREE.Mesh).material instanceof THREE.MeshBasicMaterial);
+  return {
+    group: g,
+    pose: (state, k) => {
+      // 부서지면 돌문이 기울며 꺼지고 불이 나간다
+      const fall = state === 'fallen' ? Math.min(1, k * 1.3) ** 2 : 0;
+      hall.position.y = -fall * 70;
+      hall.rotation.set(-fall * 0.12, 0, fall * 0.1);
+      lamps.forEach((o) => { o.visible = fall < 0.5; });
+      gems.forEach((b, i) => b.show(state === 'fallen' ? k : 1, (i - 1.5) * 20, 60, 60));
+    },
+  };
 }
 
 /** 잠자는 용: 설산 꼭대기를 감고 엎드려 코를 곤다. tick: 숨쉬기와 'Z'. */
-function sleepingDragon(): { group: THREE.Group; tick: (t: number) => void } {
+function sleepingDragon(): Piece & { tick: (t: number) => void } {
   const g = new THREE.Group();
   // 봉우리가 잘려 평평한 산
   g.add(body([
@@ -181,6 +246,7 @@ function sleepingDragon(): { group: THREE.Group; tick: (t: number) => void } {
   const rest: Geo[] = [
     limb([[-70, 46, 20], [-125, 62, 62], [-118, 48, 128], [-70, 24, 160]], (t) => 42 - 12 * t, red, 18, 12),            // 목
     limb([[118, 32, -10], [180, 24, 40], [165, 18, 130], [75, 15, 176], [-5, 12, 186]], (t) => 40 * (1 - t) ** 0.9 + 4, red, 26, 10),   // 꼬리
+    part(ball(31, 1), red, { x: -68, y: 28, z: 162 }),
     part(cone(20, 44, 4), deep, { x: -22, y: 12, z: 187, rz: Math.PI / 2 }),
   ];
   for (const [x, z] of [[64, 78], [-20, 84]] as const) {                                                                    // 앞발
@@ -221,8 +287,10 @@ function sleepingDragon(): { group: THREE.Group; tick: (t: number) => void } {
     g.add(m);
     return m;
   });
+  let asleep = true;
   const tick = (t: number): void => {
     const breath = Math.sin(t * 1.3);
+    if (!asleep) return;
     trunk.scale.set(1, 1 + breath * 0.035, 1 + breath * 0.02);
     head.position.y = 8 + Math.max(0, breath) * 2;
     zs.forEach((m, i) => {
@@ -232,22 +300,52 @@ function sleepingDragon(): { group: THREE.Group; tick: (t: number) => void } {
       m.rotation.z = Math.sin(u * 7 + i) * 0.25;
     });
   };
+  // 뜬 눈과 벌린 입의 불: 깨면 보인다
+  const lids = head.children.slice(1);
+  const eyes: THREE.Object3D[] = [];
+  for (const s of [-1, 1]) {
+    eyes.push(glowing(ball(13, 1), 0xffe23a, { x: s * 24, y: 56, z: 28 }), glowing(box(4, 18, 4), 0x1d1420, { x: s * 25, y: 56, z: 41 }));
+  }
+  const fire = glowing(cone(20, 130, 9), 0xff8a2a, { x: 0, y: 12, z: 145, rx: -Math.PI / 2 });
+  const core = glowing(cone(10, 90, 9), 0xfff0a0, { x: 0, y: 12, z: 126, rx: -Math.PI / 2 });
+  head.add(...eyes, fire, core);
+  const pose = (state: WonderState, k: number): void => {
+    const awake = state === 'hit';
+    asleep = state === 'idle';
+    const up = awake ? ease(Math.min(1, k * 2.5)) : 0;
+    lids.forEach((o) => { o.visible = !awake; });
+    eyes.forEach((o) => { o.visible = awake; });
+    fire.visible = core.visible = awake && k > 0.4 && k < 0.95;
+    const f = 0.8 + Math.sin(k * 90) * 0.2;
+    fire.scale.set(f, f, 1); core.scale.set(f, f, 1);
+    zs.forEach((m) => { m.visible = asleep; });
+    head.position.set(-52, 8 + up * 34, 178 + up * 14);
+    head.rotation.set(awake ? 0.08 * up + Math.sin(k * 60) * 0.03 : 0, 0.25, 0);
+    trunk.scale.set(1, 1 + up * 0.25 * Math.abs(Math.sin(k * 16)), 1 + up * 0.2 * Math.abs(Math.sin(k * 16)));
+    // 잡히면 뒤집혀 산 너머로 굴러떨어진다
+    const fall = state === 'fallen' ? k * k : 0;
+    dragon.rotation.set(0, -0.25, -fall * 2.6);
+    dragon.position.set(fall * 420, 156 + Math.sin(Math.min(1, k * 1.4) * Math.PI) * 60 * (fall > 0 ? 1 : 0) - fall * 260, 0);
+    // 깨어 날아간 뒤(k 1)와 잡힌 뒤에는 산에 없다
+    dragon.visible = state === 'idle' || k < 1;
+  };
   tick(0);
-  return { group: g, tick };
+  return { group: g, tick, pose };
 }
 
 /** 거인의 뼈: 누운 거인. 해골은 집 쪽을 보고, 갈비뼈가 아치로 늘어서고, 녹슨 큰 칼이 꽂혀 있다. */
-function giantBones(): THREE.Group {
+function giantBones(): Piece {
   const g = new THREE.Group();
   const bone = 0xf0e6cc, old = 0xd9cba8, dark = 0x2a2226;
   const out: Geo[] = [];
   // 해골(땅에 반쯤 기대 있다)
-  out.push(
+  const skull: Geo[] = [];
+  skull.push(
     part(ball(62, 2), bone, { x: -120, y: 66, z: 70, sx: 1, sy: 1.02, sz: 1.05 }),
     part(box(70, 34, 40), bone, { x: -120, y: 24, z: 108 }), part(box(58, 14, 44), old, { x: -120, y: 6, z: 112 }),
     ...[-1, 1].map((s) => part(ball(15, 1), old, { x: -120 + s * 42, y: 36, z: 104 })),
   );
-  for (let i = -3; i <= 3; i++) out.push(part(box(8, 13, 6), 0xfffaea, { x: -120 + i * 9.4, y: 14, z: 130 }));
+  for (let i = -3; i <= 3; i++) skull.push(part(box(8, 13, 6), 0xfffaea, { x: -120 + i * 9.4, y: 14, z: 130 }));
   // 등뼈와 갈비뼈
   for (let i = 0; i < 13; i++) out.push(part(ball(15 - i * 0.35, 1), i % 2 ? old : bone, { x: -54 + i * 27, y: 13, z: 10 - i * 3, sz: 1.3 }));
   for (let i = 0; i < 6; i++) {
@@ -265,37 +363,70 @@ function giantBones(): THREE.Group {
     const x = -36 + i * 10.5, lean = (i - 2) * 7, H = [30, 44, 50, 45, 34][i];
     out.push(limb([[x, 142, 160], [x + lean, 142 + H * 0.55, 163], [x + lean * 1.5, 142 + H, 176]], (t) => 5.4 - 2 * t, bone, 8, 6));
   }
-  g.add(body(out, 1.3));
+  const bones = body(out, 1.3), face = new THREE.Group();
+  face.add(body(skull, 1.3));
+  g.add(bones, face);
   // 눈구멍과 코, 이마의 금
-  g.add(body([
+  face.add(body([
     ...[-1, 1].map((s) => part(ball(17, 2), dark, { x: -120 + s * 25, y: 70, z: 121, sz: 0.55, sy: 1.1 })),
     part(cone(9, 18, 3), dark, { x: -120, y: 47, z: 127 }),
   ], 0.8));
-  for (const s of [-1, 1]) g.add(glowing(ball(3.6, 1), 0x8affd0, { x: -120 + s * 25, y: 70, z: 131 }));
+  const lights = [-1, 1].map((s) => glowing(ball(3.6, 1), 0x8affd0, { x: -120 + s * 25, y: 70, z: 131 }));
+  face.add(...lights);
   // 꽂힌 큰 칼
-  g.add(body([
+  const sword = body([
     part(box(26, 190, 7), 0x9a8f86, { x: 150, y: 95, z: 132, rz: 0.16 }), part(box(5, 180, 9), 0xb9aea2, { x: 150, y: 98, z: 132, rz: 0.16 }),
     part(box(96, 13, 15), 0x8a5a36, { x: 134, y: 194, z: 132, rz: 0.16 }), part(cyl(7, 7, 52, 8), 0x5e3c28, { x: 128.5, y: 226, z: 132, rz: 0.16 }),
     part(ball(12, 1), 0xc89a3a, { x: 123.5, y: 256, z: 132 }),
-  ], 1));
-  return g;
+  ], 1);
+  g.add(sword);
+  const burst = new Burst(g, 40, 0x8affd0, 5);
+  return {
+    group: g,
+    pose: (state, k) => {
+      const wake = state === 'hit' ? Math.sin(Math.min(1, k * 1.2) * Math.PI) : 0;
+      face.position.set(0, wake * 60, wake * 30);
+      face.rotation.z = wake * Math.sin(k * 50) * 0.03;
+      lights.forEach((o) => { o.scale.setScalar(1 + wake * 2.6); o.visible = state !== 'fallen'; });
+      const fall = state === 'fallen' ? k : 0;
+      bones.position.y = -fall * fall * 110;
+      face.position.y -= fall * fall * 70;
+      // 큰 칼이 뽑혀 빙글 돌며 하늘로 솟는다
+      sword.position.set(0, fall * fall * 900, 0);
+      sword.visible = state !== 'fallen' || k < 1;
+      burst.show(state === 'idle' ? 1 : k, 60, 30, 120);
+    },
+  };
 }
 
 export class Wonders {
+  private readonly pieces: Record<WonderId, Piece>;
   private readonly tickDragon: (t: number) => void;
 
   constructor(stage: Stage) {
     const dragon = sleepingDragon();
     this.tickDragon = dragon.tick;
-    const groups = { tree: worldTree(), dwarf: dwarfHall(), dragon: dragon.group, bones: giantBones() };
+    this.pieces = { tree: worldTree(), dwarf: dwarfHall(), dragon, bones: giantBones() };
     for (const w of WONDERS) {
-      const g = groups[w.id];
+      const g = this.pieces[w.id].group;
       simToWorld(w.x, w.y, g.position, 0);
       g.rotation.y = Math.atan2(-w.x, w.y);       // 집을 본다
       g.scale.setScalar(w.size);
       stage.origin.add(g);
     }
+    this.rest([]);
   }
+
+  /** 평소 모습으로. done: 이미 끝난 것은 쓰러진 채로. */
+  rest(done: readonly WonderId[]): void {
+    for (const w of WONDERS) {
+      const over = done.includes(w.id);
+      this.pieces[w.id].pose(over ? 'fallen' : 'idle', over ? 1 : 0);
+    }
+  }
+
+  /** 이벤트 연출의 한 장면(k 0..1). */
+  play(id: WonderId, state: WonderState, k: number): void { this.pieces[id].pose(state, Math.min(1, k)); }
 
   update(t: number): void { this.tickDragon(t); }
 }

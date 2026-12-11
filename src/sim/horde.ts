@@ -44,6 +44,7 @@ export class Horde {
   knock(x: number, y: number, radius: number, speed: number): void {
     for (const m of this.monsters) {
       if (!m.alive) continue;
+      if (m.boss) continue;
       const dx = m.wx - x, dy = m.wy - y, d = Math.hypot(dx, dy);
       if (d >= radius * 1.4) continue;
       const k = (speed * (1 - d / (radius * 1.4))) / Math.max(d, 0.01);
@@ -66,6 +67,12 @@ export class Horde {
       const dist = Math.max(0.01, Math.hypot(m.wx, m.wy));
       const ux = -m.wx / dist, uy = -m.wy / dist;        // 집 쪽
       const rx = uy, ry = -ux;                           // 그 오른쪽
+      if (m.boss) {
+        const k = speedOf(m) * dt;       // 하늘을 난다: 막히지도 밀리지도 않는다
+        m.wx += ux * k;
+        m.wy += uy * k;
+        continue;
+      }
       const ahead = this.density(m.wx + ux * CELL, m.wy + uy * CELL);
       const jam = ahead <= CROWD ? 1 : Math.max(0.35, CROWD / ahead);
       const right = this.density(m.wx + rx * CELL, m.wy + ry * CELL);

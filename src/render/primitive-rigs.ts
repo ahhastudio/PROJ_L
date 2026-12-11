@@ -300,6 +300,7 @@ export const ACTOR_COLORS: Record<string, number> = {
   goblin: 0x6cbf3a, wolf: 0x8a8f9c, orc: 0x7a8f3a, spider: 0x6a3a8a, skeleton: 0xe8e2cc,
   golem: 0x8d8a83, demon: 0xc8302a, gatekeeper: 0x5a6a8a, barrier: 0xff6ad5, demonLord: 0x3a2050,
   miniboss: 0x8a4a32, chest: 0xc8902c, knight: 0xd4dae6, humanCastle: 0xece6d6,
+  worldTree: 0xe8862e, dwarfHall: 0xb4aea4, dragon: 0xd23c34, giantBones: 0xf0e6cc,
 };
 
 function buildGoblin(): Rig {
@@ -404,6 +405,32 @@ function buildDemon(): Rig {
   for (const dx of [-0.1, 0, 0.1]) add(fork, cone(0.035, 0.22, 4), 0xd8d8e0, { x: dx, y: -1.25, rx: Math.PI }, 0.015);
   rig.weapon = fork;
   rig.extra = (t) => { wings.forEach((w, i) => { w.rotation.y = (i === 0 ? 1 : -1) * (0.15 + Math.sin(t * 6) * 0.35); }); };
+  return rig;
+}
+
+/** 쳐들어온 용(습격의 우두머리): 날개를 편 붉은 용. 키 14m. */
+function buildDragon(): Rig {
+  const red = 0xd23c34, deep = 0xa82a2c, belly = 0xf2c474, horn = 0xf3e6c4;
+  const rig = newRig('beast');
+  rig.height = 14;
+  const b = rig.hips;
+  add(b, ball(3.4, 12), red, { y: 6, sz: 1.35 }, 0.2);
+  add(b, ball(2.9, 12), belly, { y: 5.3, z: 1.2, sz: 1.2 }, 0);
+  for (let i = 0; i < 4; i++) add(b, ball(2 - i * 0.12, 10), red, { y: 7.6 + i * 1.1, z: 4 + i * 1.3 }, 0.15);       // 목
+  for (let i = 0; i < 7; i++) add(b, ball(1.9 - i * 0.24, 8), red, { y: 5.4 - i * 0.35, z: -4 - i * 1.7, x: Math.sin(i * 0.8) * 1.2 }, 0.12);   // 꼬리
+  add(b, ball(2.1, 10), red, { y: 12, z: 9 }, 0.15);
+  add(b, ball(1.5, 10), red, { y: 11.4, z: 11, sz: 1.3, sy: 0.8 }, 0.15);
+  add(b, ball(1.35, 10), belly, { y: 10.6, z: 10.8, sz: 1.2, sy: 0.5 }, 0);
+  for (const s of [1, -1]) {
+    add(b, ball(0.55, 8), 0xffe23a, { x: s * 1.1, y: 12.8, z: 10.3 }, 0);
+    add(b, box(0.25, 0.8, 0.25), 0x1d1420, { x: s * 1.2, y: 12.8, z: 10.8 }, 0);
+    add(b, cone(0.45, 2.8, 6), horn, { x: s * 1.1, y: 14.4, z: 7.8, rx: -0.7, rz: s * -0.3 }, 0.08);
+    const w = new THREE.Shape();
+    w.moveTo(0, 0); w.lineTo(3, 6); w.lineTo(13, 8); w.quadraticCurveTo(11.5, 4, 12, 1); w.quadraticCurveTo(9, 2.5, 8, -1.5); w.quadraticCurveTo(5.5, 0.8, 4, -2); w.closePath();
+    add(b, new THREE.ExtrudeGeometry(w, { depth: 0.3, bevelEnabled: false }), 0xe8744a, { x: s * 2, y: 7, z: 0, sx: s, rx: -0.9 }, 0.1);
+    for (const z of [2, -2]) add(b, cyl(0.8, 1.1, 4, 8), deep, { x: s * 2, y: 2, z }, 0.1);
+  }
+  for (let i = 0; i < 5; i++) add(b, cone(0.5, 1.5, 4), horn, { y: 9.6 - Math.abs(i - 2) * 0.6, z: -3 + i * 1.6 }, 0.06);
   return rig;
 }
 
@@ -557,7 +584,7 @@ function buildSpider(): Rig {
 export const BUILDERS: Record<string, () => Rig> = {
   sword: buildSword, archer: buildArcher, mage: buildMage, priest: buildPriest,
   goblin: buildGoblin, wolf: buildWolf, orc: buildOrc, spider: buildSpider, skeleton: buildSkeleton,
-  golem: buildGolem, demon: buildDemon, gatekeeper: buildGatekeeper, demonLord: buildDemonLord, knight: buildKnight,
+  golem: buildGolem, demon: buildDemon, gatekeeper: buildGatekeeper, demonLord: buildDemonLord, dragon: buildDragon, knight: buildKnight,
   humanCastle: () => newRig('beast'),     // 성은 world가 그린다
   barrier: () => newRig('beast'),     // 결계는 배우 없음(world의 벽을 쓴다)
 };

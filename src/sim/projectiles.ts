@@ -126,7 +126,8 @@ function stepFireball(
     .sort((a, c) => a.d - c.d)[0];
 
   if (hit) {
-    const x = hit.blocksRoad ? 0 : hit.x;
+    // 아주 큰 것은 한가운데가 아니라 맞은 자리에서 터진다
+    const x = hit.blocksRoad ? 0 : hit.radius > 10 ? Math.max(-stats.mage.halfWidth, Math.min(stats.mage.halfWidth, hit.x)) : hit.x;
     const inSanctuary = stats.active.includes('priest') && hit.d <= stats.priest.reach;
     const damage = p.power * (inSanctuary ? 1 + stats.priest.powerSave : 1);
     const spent = (hit.hp / (hit.burned ? 1 + stats.combo.shatter : 1)) * stats.mage.cost * sanctuaryFactor(p, hit, stats);

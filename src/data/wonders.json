@@ -1,0 +1,6 @@
+[
+  { "id": "tree", "type": "worldTree", "x": 5200, "y": 1900 },
+  { "id": "dwarf", "type": "dwarfHall", "x": -3800, "y": 300 },
+  { "id": "dragon", "type": "dragon", "x": -6900, "y": 2700 },
+  { "id": "bones", "type": "giantBones", "x": -4300, "y": 6100 }
+]

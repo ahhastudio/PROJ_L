@@ -4,6 +4,7 @@
 // 프레임 처리기 약속: input.poll(dt)는 렌더 프레임마다 한 번, 한 번짜리 입력(발사·취소·트리)은 고정 단계 루프 밖에서 처리,
 // 실제 dt는 프레임당 0.25초까지, 판은 1/simHz 고정 단계(× 배속)로 진행하고 단계 수에 상한을 둔다.
 // 집 정리 시간은 실제 시간으로 흐르고(트리 동안 멈춤) 남은 초가 바뀔 때마다 저장한다.
+import { WONDERS } from './render/wonders';
 import {
   DoubleTap, mainSwitchAllowed,
   FixedStepper, GameFlow, MAX_FRAME_DT, RaidAttack, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, playerActive, startPose,
@@ -27,7 +28,7 @@ import { GAME_DATA } from './sim/data';
 import { IRIS_CLOSE, chaseView, endGlide, launchSpeedCap } from './chase';
 import { IrisLayer } from './ui/iris-layer';
 import { BeastFlight, beastCamera } from './beast-phase';
-import { corridorMonsters, normBearing, toWorld } from './sim/field';
+import { WONDER_PREFIX, corridorMonsters, normBearing, toWorld } from './sim/field';
 import { timeScale } from './sim/pacing';
 import { applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidReady, setMain } from './sim/progress';
 import { projectileHeight, shotLife } from './sim/projectiles';
@@ -37,7 +38,7 @@ import { RaidPlace } from './ui/raid-place';
 import { HordeView } from './render/horde-view';
 import { RunSim } from './sim/run';
 import { computeStats, unlockedClasses } from './sim/stats';
-import { CLASS_ORDER, type ClassId, type Launch, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
+import { CLASS_ORDER, type ClassId, type FoeId, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
 import { LaunchBeat, beatSeconds, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { CLASS_LABEL, Hud } from './ui/hud';
 import { CoinLayer } from './ui/coin-flow';
@@ -64,6 +65,10 @@ const QUIET_SCALE = 8;
 const WALK_RESPONSE = 12;
 /** 판이 끝난 뒤 마지막 폭발을 보여 주고 결과를 띄우기까지(실제 초). */
 const LINGER_SECONDS = 1.0;
+/** 볼거리 연출(초). 되풀이되는 세계수는 짧게 */
+const SCENE_SECONDS = 2.8;
+const TREE_SECONDS = 1.8;
+const FOE_ALERT: Record<FoeId, string> = { knights: '왕국 기사단!', allKnights: '왕국 기사단 총출동!', dragon: '용이 깨어났다!', bones: '해골 대군!' };
 /** 동료의 보여 주기용 기술: 빠르기(m/s)와 사라지는 거리(m). */
 const COMPANION_SHOT_SPEED = 40;
 const COMPANION_SHOT_RANGE = 70;
@@ -109,7 +114,7 @@ export interface DebugState {
   /** 엔딩이 시작된 뒤 흐른 실제 초(엔딩이 아니면 null) */
   endingTime: number | null;
   /** 마왕성이 무너진 정도(0..1) */
-  castleCollapse: number; humanCollapse: number; knights: boolean;
+  castleCollapse: number; humanCollapse: number; foe: FoeId | null; wondersDone: string[];
   /** 차지 조준 안내선이 그려지고 있나 */
   guide: boolean;
   /** 합동기: 합류한 동료, 부를 수 있는 동료, 남은 쿨타임(초), 이번 판 합동기의 id(아니면 null), 포즈 연출 남은 초(판이 아니면 null) */
@@ -145,6 +150,8 @@ interface RunState {
   leadH: number;
   /** 합동기 포즈 연출 남은 실제 초(0이면 끝)와 전체 길이 */
   landmarks: string[];
+  /** 이번 판 발사선의 볼거리 */
+  wonders: Monster[];
 }
 
 const NO_POINTS: readonly { x: number; y: number; h: number }[] = [];
@@ -171,6 +178,10 @@ export class Game {
   /** 디버그: 이 반지름 이상 몬스터를 처치하면 frames 프레임 뒤 스크린샷용으로 루프를 멈춘다 */
   /** 인간 성이 무너지는 중 */
   private humanFall = false;
+  /** 볼거리 이벤트 연출 중(판은 멈춘다). t는 초 */
+  private scene: { id: WonderId; state: 'hit' | 'fallen'; t: number } | null = null;
+  /** 이번 판에 이미 연출한 볼거리 */
+  private readonly sceneDone = new Set<WonderId>();
   private freezeOnKill: { radius: number; frames: number; kills: number } | null = null;
   private freezeCountdown = -1;
   /** 디버그: 발사 박자가 이 단계(그리고 공격 박자면 이만큼 흐른 뒤)에 이르면 그 프레임을 그리고 루프를 멈춘다 */
@@ -325,7 +336,7 @@ export class Game {
     }
     if (++this.frames === 3) window.__sceneReady = true;
     if (this.freezeCountdown >= 0 && this.freezeCountdown-- === 0) window.__shotFreeze = true;
-    if (this.freezeAtEnding !== null && ((this.flow.mode === 'ending' && this.endingT >= this.freezeAtEnding)
+    if (this.freezeAtEnding !== null && ((this.flow.mode === 'ending' && this.endingT >= this.freezeAtEnding) || (this.scene !== null && this.scene.t >= this.freezeAtEnding)
       || (this.humanFall && this.world.humanCollapse * this.data.balance.ending.collapseSeconds >= this.freezeAtEnding))) {
       this.freezeAtEnding = null;
       window.__shotFreeze = true;
@@ -545,6 +556,7 @@ export class Game {
     this.world.setSanctuary(0, 0);
     this.world.breakFence(null);
     this.world.setLandmarks(p.landmarksDone);
+    if (p.foePending !== 'dragon') this.world.wonders.rest(p.wondersDone);      // 깨어 날아오는 용은 산에 없다
     this.view.setField(p.runs + 1, p.landmarksDone);
     this.spectacle.reset();
     this.refreshParty();
@@ -597,6 +609,8 @@ export class Game {
     const union = sim.union;
     this.view.setRun(monsters);
     this.applyShotWidths();
+    this.world.wonders.rest(p.wondersDone);
+    this.sceneDone.clear();
     this.stepper.reset();
     this.charge = this.zoom = 0;
     this.viewBearing = launch.bearing;
@@ -617,6 +631,7 @@ export class Game {
     this.run = {
       sim, launch, stats: this.stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
       leadWx: launch.ox, leadWy: launch.oy, leadH: this.data.balance.shot.launchHeight, landmarks: [],
+      wonders: monsters.filter((m) => m.key.startsWith(WONDER_PREFIX)),
     };
   }
 
@@ -639,6 +654,7 @@ export class Game {
     const r = this.run!;
     const sim = r.sim;
     if (this.humanFall) { this.castleFallFrame(dt); return; }
+    if (this.scene) { this.sceneFrame(dt); return; }
     // 컷인·신수 연출 건너뛰기(발사 입력의 누르기만 읽는다: 입력 상태는 그대로)
     const skip = s.firePressed || this.cutTap;
     if (skip) { this.spectacle.skip(); this.effects.skipBeasts(); }
@@ -670,8 +686,9 @@ export class Game {
     this.maxRunScale = Math.max(this.maxRunScale, r.scale);
     const step = this.stepper.step;
     // 이벤트는 만들어진 그 단계에서 곧바로 화면에 넘긴다(다음 판의 같은 번호 몬스터에 늦게 닿지 않게)
-    for (let i = 0; i < n && !sim.finished && !this.humanFall; i++) {
+    for (let i = 0; i < n && !sim.finished && !this.humanFall && !this.scene; i++) {
       for (const e of sim.step(step)) this.onSimEvent(r, e);
+      this.checkWonders(r);
     }
     const speed = r.stats.flightSpeed * r.scale;
     if (!sim.finished) r.speed = speed;
@@ -691,6 +708,40 @@ export class Game {
       if (r.linger >= LINGER_SECONDS - IRIS_CLOSE && !this.endsStory(r)) this.iris.close();
       if (r.linger >= LINGER_SECONDS) this.endRun();
     }
+  }
+
+  /** 볼거리를 맞혔으면 연출을 시작한다. 드워프 굴은 부술 때만, 세계수는 열매가 떨어질 때만(나머지는 보석·골드로만 알린다). */
+  private checkWonders(r: RunState): void {
+    for (const m of r.wonders) {
+      if (m.hp >= m.maxHp) continue;
+      const id = m.key.slice(WONDER_PREFIX.length) as WonderId, state = m.alive ? 'hit' : 'fallen';
+      if (this.sceneDone.has(id) || (m.alive && (id === 'tree' || id === 'dwarf'))) continue;
+      this.sceneDone.add(id);
+      this.scene = { id, state, t: 0 };
+      if (state === 'fallen' && id === 'tree') this.hud.toast('세계수의 열매!', 3);
+      if (state === 'fallen' && id === 'bones') this.hud.toast('거인의 대검! 공격력이 올랐다', 4);
+      return;
+    }
+  }
+
+  private sceneFrame(dt: number): void {
+    const sc = this.scene!;
+    const w = WONDERS.find((k) => k.id === sc.id)!;
+    this.fxDt = dt;
+    sc.t += dt;
+    const k = sc.t / (sc.id === 'tree' ? TREE_SECONDS : SCENE_SECONDS);
+    this.world.wonders.play(sc.id, sc.state, k);
+    const R = Math.hypot(w.x, w.y), [dist, up, look] = w.view;
+    this.poseEye.set(0, up, 0);
+    this.poseLook.set((w.x / R) * dist, look, (-w.y / R) * dist);
+    this.rig.setStatic(this.poseEye, this.poseLook, w.x * (1 - dist / R), w.y * (1 - dist / R));
+    this.rig.snap();
+    if (sc.id !== 'tree') this.rig.shake(this.data.balance.ending.shake * dt);
+    this.spectacle.idle(dt);
+    if (k < 1) return;
+    this.scene = null;
+    this.followLead(dt);
+    this.rig.snap();
   }
 
   /** 인간 성이 무너지는 동안: 판을 멈추고 성을 비춘다. 다 무너지면 기술은 가던 길을 간다. */
@@ -728,6 +779,10 @@ export class Game {
       }
     }
     if (e.type === 'finished' && r.endCls) this.effects.finale(r.leadWx, r.leadWy, r.leadH, r.endCls, chaseView(r.speed).back / 13);
+    if (e.type === 'gems') {
+      r.gold += e.gold;
+      this.earnAt(e.gold, e.monsterId);
+    }
     if (e.type !== 'kill') return;
     r.kills++;
     r.gold += e.gold;
@@ -742,6 +797,8 @@ export class Game {
       this.humanFall = true;
       this.hud.goldBurst(e.gold, '인간 성 함락!');
     }
+    if (m.key === `${WONDER_PREFIX}dwarf`) this.hud.goldBurst(e.gold, '보석 와르르!');
+    if (m.key === `${WONDER_PREFIX}dragon`) this.hud.goldBurst(e.gold, '용의 보물!');
     if (m.type === 'demonLord') this.hud.toast('마왕을 쓰러뜨렸다!', 4);
     if (m.key.startsWith(LANDMARK_PREFIX)) {
       const def = this.data.landmarks.find((l) => l.id === m.key.slice(LANDMARK_PREFIX.length));
@@ -848,7 +905,7 @@ export class Game {
     const b = this.data.balance;
     this.effects.setBeasts(openBeasts(p, this.data));
     this.stats = computeStats(p, this.data);
-    const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.knightsPending);
+    const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.foePending);
     this.view.setRun(sim.monsters);
     // 습격 중에는 떼만 보인다(서 있는 들판 무리와 헷갈리지 않게)
     this.view.setHidden(true);
@@ -889,7 +946,7 @@ export class Game {
   private warnRaid(): void {
     this.raidPlace.close();
     this.input.resume();
-    this.hud.alert(this.raid!.sim.knights === 2 ? '왕국 기사단 총출동!' : this.raid!.sim.knights ? '왕국 기사단!' : '습격!');
+    this.hud.alert(this.raid!.sim.foe ? FOE_ALERT[this.raid!.sim.foe] : '습격!');
     this.input.setTouchButtons({ fire: false, tree: false });
     this.raidCamera();
   }
@@ -997,6 +1054,7 @@ export class Game {
     }
     if (e.type === 'kill') {
       this.horde.killed(e.monsterId);
+      if (sim.monsters[e.monsterId].boss) this.hud.goldBurst(e.gold, '용의 보물!');
       this.raid!.paid += e.gold;
       const m = sim.monsters[e.monsterId];
       this.earn(e.gold, m.wx, m.wy, 1);
@@ -1017,7 +1075,7 @@ export class Game {
     const res = sim.result();
     // 처치 골드는 터질 때마다 이미 받았으니 성공 보상만 더한다
     const bonus = Math.max(0, res.gold - this.raid!.paid);
-    applyRaidResult(p, success, bonus, unlockedClasses(p, this.data), this.data, new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)), sim.knights > 0);
+    applyRaidResult(p, success, bonus, unlockedClasses(p, this.data), this.data, new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)), sim.foe, sim.bossKilled);
     saveProgress(this.kv, p);
     this.flow.finishRaid();
     this.resultKind = 'raid';
@@ -1168,7 +1226,7 @@ export class Game {
       panel: this.resultPanel.kind,
       playTime: this.playTime,
       endingTime: this.endingT >= 0 ? this.endingT : null,
-      castleCollapse: this.world.castleCollapse, humanCollapse: this.world.humanCollapse, knights: (this.raid?.sim.knights ?? 0) > 0,
+      castleCollapse: this.world.castleCollapse, humanCollapse: this.world.humanCollapse, foe: this.raid?.sim.foe ?? null, wondersDone: [...this.progress.wondersDone],
       guide: this.guide.shown,
       union: {
         joined: [...this.pick.joined], ready: CLASS_ORDER.filter((c) => canJoin(this.progress, this.stats, c)),
@@ -1244,14 +1302,14 @@ export class Game {
   }
 
   /** 진행 상태 일부를 바꾸고 저장한다(습격 시나리오: 최고 거리·습격 대기·정리 남은 초). */
-  debugProgress(patch: { runs?: number; bestDistance?: number; raidPending?: boolean; raidsCleared?: number; knightsPending?: 0 | 1 | 2; cleanupRemaining?: number; cooldowns?: Partial<Record<ClassId, number>>; unionSeen?: boolean }): void {
+  debugProgress(patch: { runs?: number; bestDistance?: number; raidPending?: boolean; raidsCleared?: number; foePending?: FoeId; cleanupRemaining?: number; cooldowns?: Partial<Record<ClassId, number>>; unionSeen?: boolean }): void {
     const p = this.progress;
     if (patch.cooldowns !== undefined) p.cooldowns = { ...p.cooldowns, ...patch.cooldowns };
     if (patch.unionSeen !== undefined) p.unionSeen = patch.unionSeen;
     if (patch.runs !== undefined) p.runs = patch.runs;
     if (patch.bestDistance !== undefined) p.bestDistance = patch.bestDistance;
     if (patch.raidPending !== undefined) p.raidPending = patch.raidPending;
-    if (patch.knightsPending !== undefined) p.knightsPending = patch.knightsPending;
+    if (patch.foePending !== undefined) p.foePending = patch.foePending;
     if (patch.raidsCleared !== undefined) p.raidsCleared = patch.raidsCleared;
     if (patch.cleanupRemaining !== undefined && p.cleanup.remaining > 0) p.cleanup.remaining = Math.max(0.01, patch.cleanupRemaining);
     saveProgress(this.kv, p);

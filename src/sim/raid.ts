@@ -6,7 +6,7 @@ import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
 import { CLASS_ORDER } from './types';
 import { findUnion } from './unions';
-import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
+import type { ClassId, FoeId, GameData, Launch, Monster, PartyStats, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
 
 const EPS = 1e-9;
 const PROJECTILE_OVERSHOOT = 50;   // 시작 구역 끝을 이만큼 넘으면 기술 소멸(m)
@@ -73,16 +73,16 @@ export class RaidSim {
   private kills = 0;
   private gold = 0;
 
-  constructor(private readonly data: GameData, raidIndex: number, seed: number, readonly knights: 0 | 1 | 2 = 0) {
+  constructor(private readonly data: GameData, raidIndex: number, seed: number, readonly foe: FoeId | null = null) {
     const rng = new Rng(seed);
     const r = data.balance.raid;
-    // 왕국 기사단은 언제나 같은 크기로, 하나하나가 마왕성 앞의 정예만큼 단단하다
-    const order = data.balance.knights[knights - 1];
+    // 화가 나서 온 무리(기사단·용·해골)는 언제나 같은 크기다
+    const order = foe ? data.balance.foes[foe] : null;
     const size = order ? { ...order, tier: 0, budget: order.count, hpFactor: order.hp } : raidSize(raidIndex, data);
-    const gate = knights ? data.zones.demonLordAt : data.zones.gatekeepers[size.tier];
-    const types = knights ? ['knight'] : data.zones.zones.find((z) => z.from === gate)!.types;
+    const gate = order ? order.r : data.zones.gatekeepers[size.tier];
+    const types = order ? [order.type] : data.zones.zones.find((z) => z.from === gate)!.types;
     const share = size.budget / size.count;
-    this.bearing = knights ? Math.PI : rng.range(0, 2 * Math.PI);
+    this.bearing = order ? Math.atan2(order.from[0], order.from[1]) : rng.range(0, 2 * Math.PI);
     for (let i = 0; i < size.streams; i++) {
       const k = size.streams === 1 ? 0 : (i / (size.streams - 1)) * 2 - 1;
       const s = this.bearing + k * r.spread;
@@ -107,6 +107,15 @@ export class RaidSim {
         id: i, key: `raid:${i}`, type, d: dist, x: 0,
         wx: w.wx, wy: w.wy, hp, maxHp: hp, gold: monsterGold(type, gate, data) * share,
         radius: def.radius, height: def.height, demonic: def.demonic, blocksRoad: def.blocksRoad, alive: true, burned: false,
+      });
+    }
+    if (order?.boss) {
+      // 우두머리는 떼의 앞쪽 가운데에서 날아온다
+      const { type, hp: times, radius, height } = order.boss, hp = monsterHp(type, gate, data) * times;
+      const at = r.startMin + (r.startMax - r.startMin) * 0.25, w = toWorld(at, 0, 0, 0, this.bearing);
+      this.monsters.push({
+        id: this.monsters.length, key: 'raid:boss', type, d: at, x: 0, wx: w.wx, wy: w.wy, hp, maxHp: hp, gold: monsterGold(type, gate, data),
+        radius, height, demonic: false, blocksRoad: false, alive: true, burned: false, boss: true,
       });
     }
     this.leakLimit = Math.max(1, size.count * r.leakShare);
@@ -168,13 +177,13 @@ export class RaidSim {
       if (held) {
         const k = b.yardRadius / Math.max(m.d, 0.01);
         m.wx *= k; m.wy *= k; m.d = b.yardRadius;
-        this.gnawed += dt;
-        m.hp -= m.maxHp * stats.house.spikes * dt;
+        this.gnawed += m.boss ? dt * this.leakLimit : dt;
+        if (!m.boss) m.hp -= m.maxHp * stats.house.spikes * dt;
         if (m.hp <= 0) killMonster(m, stats.main, stats, out);
         continue;
       }
       m.alive = false;
-      this.leaked++;
+      this.leaked += m.boss ? Infinity : 1;
       out.push({ type: 'raidLeak', monsterId: m.id });
     }
     this.fence = strength > 0 ? Math.max(0, 1 - this.gnawed / strength) : null;
@@ -203,8 +212,11 @@ export class RaidSim {
     return out;
   }
 
+  /** 우두머리를 잡았나. */
+  get bossKilled(): boolean { return this.monsters.some((m) => m.boss && m.hp <= 0); }
+
   result(): { kills: number; gold: number } {
-    const mult = this.outcome === 'success' && !this.knights ? this.data.balance.raid.rewardMult : 1;
+    const mult = this.outcome === 'success' && !this.foe ? this.data.balance.raid.rewardMult : 1;
     return { kills: this.kills, gold: this.gold * mult };
   }
 
