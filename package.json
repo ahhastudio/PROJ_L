@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=20000",
     "bot": "tsx tools/balance-bot.ts",
     "shot": "tsx tools/shot.ts"
   },

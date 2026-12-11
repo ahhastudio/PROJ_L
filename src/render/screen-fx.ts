@@ -167,7 +167,7 @@ export class ScreenFx {
     cutColors: [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()],
     keep: 0, keepRect: new THREE.Vector4(0.25, 0.3, 0.25, 0.35),
   };
-  private readonly mesh: THREE.Mesh;
+  readonly mesh: THREE.Mesh;
   private readonly mat: THREE.ShaderMaterial;
   private readonly size = new THREE.Vector2();
   private time = 0;
