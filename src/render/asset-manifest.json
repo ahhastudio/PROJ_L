@@ -12,7 +12,6 @@
       "death": "Death_A",
       "sweep": "Interact",
       "charge": "Unarmed_Idle",
-      "attack": "2H_Melee_Attack_Chop",
       "rest": "Lie_Idle"
     },
     "sockets": {
@@ -76,7 +75,6 @@
       "death": "Death_A",
       "sweep": "Interact",
       "charge": "2H_Ranged_Aiming",
-      "attack": "2H_Ranged_Shoot",
       "rest": "Sit_Floor_Idle"
     },
     "sockets": {
@@ -124,7 +122,7 @@
     ],
     "walkSpeed": 1.9,
     "seconds": {
-      "attack": 0.6
+      "attack": 0.8
     }
   },
   "mage": {
@@ -140,7 +138,6 @@
       "death": "Death_A",
       "sweep": "Interact",
       "charge": "Spellcasting",
-      "attack": "Spellcast_Shoot",
       "rest": "Sit_Floor_Idle"
     },
     "sockets": {
@@ -188,7 +185,7 @@
     ],
     "walkSpeed": 1.9,
     "seconds": {
-      "attack": 0.6
+      "attack": 0.8
     }
   },
   "priest": {
@@ -204,7 +201,6 @@
       "death": "Death_A",
       "sweep": "Interact",
       "charge": "Unarmed_Idle",
-      "attack": "Spellcast_Raise",
       "rest": "Lie_Idle"
     },
     "sockets": {

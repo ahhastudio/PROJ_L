@@ -25,6 +25,6 @@
 | `ground.jpg` | 4 hand painted ground textures (grass_34) + 8 handpainted style textures (hp_earth_ground) + VoxelCoreLab Watercolor Terrain Textures (Grass_03) | https://opengameart.org/content/4-hand-painted-ground-textures , https://opengameart.org/content/8-handpainted-style-textures , https://voxelcorelab.itch.io/watercolor-terrain-textures | CC0 1.0 | `tools/bake-ground.py`로 밝기만 남겨 세 채널 한 장(512px)으로 합침 |
 | `beasts.glb` | 직접 만듦(합동기의 청룡·백호·주작·현무) | `tools/bake-beasts.py` | 이 프로젝트의 것 | Blender 스크립트로 빚음 |
 
-용사의 무기·빗자루는 glb가 아니라 코드로 만든 도형 무기(`src/render/primitive-rigs.ts`)를 손 뼈에 쥐여 준 것이다.
+용사의 무기·빗자루는 glb가 아니라 코드로 만든 무기(`src/render/hero-weapons.ts`, `primitive-rigs.ts`)를 손 뼈에 쥐여 준 것이다.
 
 불러올 때 재질은 게임의 툰 재질로 바꾸고(원래 색 유지) 외곽선을 붙인다(`src/render/assets.ts`).

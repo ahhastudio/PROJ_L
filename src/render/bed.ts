@@ -7,7 +7,7 @@ const PATCHES = ['#5b7fd6', '#f2c14e', '#7cbf6b', '#e8776a', '#8f6fc9', '#5fb8c4
 const HALF = 0.85;
 const TOP_Z = 0.1;
 const FOOT_Z = 1.1;
-const HEIGHT = 0.5;
+const HEIGHT = 0.68;
 /** 이불을 끌어올리기 시작하는 때와 걸리는 시간(초). */
 const PULL_AT = 0.5;
 const PULL_SECONDS = 0.55;
