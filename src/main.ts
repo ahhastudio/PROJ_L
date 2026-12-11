@@ -166,9 +166,9 @@ const actorsScene: SceneSetup = ({ stage, world, rig }) => {
   const kinds = Object.keys(GAME_DATA.monsters);
   const spots: Record<string, [number, number]> = {
     goblin: [18, -9.5], wolf: [18, -6.4], orc: [18, -5.0], spider: [18, -3.4], skeleton: [18, -1.6], golem: [18.5, 0.6],
-    demon: [18, 3.0], gatekeeper: [19.5, 6.0], barrier: [9999, 0], demonLord: [22, 11.5], miniboss: [31, -13.5], chest: [21, -14],
+    demon: [18, 3.0], gatekeeper: [19.5, 6.0], barrier: [9999, 0], demonLord: [22, 11.5], miniboss: [31, -13.5], chest: [21, -14], knight: [18, 5.0],
   };
-  const monsters = kinds.map((k, i) => makeMonster(i, k, spots[k][0], spots[k][1]));
+  const monsters = kinds.filter((k) => spots[k]).map((k, i) => makeMonster(i, k, spots[k][0], spots[k][1]));
   const view = new MonsterView(stage, GAME_DATA, world);
   view.setRun(monsters);
   return (dt) => {
@@ -233,6 +233,22 @@ const styleScene: SceneSetup = ({ stage, world, rig }) => {
   return (dt) => {
     rig.setStatic(eye, look);
     party.update(dt);
+    for (const a of mob) a.update(dt);
+  };
+};
+
+/** 몬스터를 한 줄로 세워 가까이서 본다. */
+const mobsScene = (kinds: string[], gap: number, dist: number): SceneSetup => ({ stage, rig }) => {
+  const mob = kinds.map((kind, i) => {
+    const a = createActor(kind);
+    stage.place(a.object, (i - (kinds.length - 1) / 2) * gap, 45, 0, 0);
+    stage.origin.add(a.object);
+    a.play('walk');
+    return a;
+  });
+  const eye = new THREE.Vector3(0, dist * 0.35, -45 + dist), look = new THREE.Vector3(0, dist * 0.2, -45);
+  return (dt) => {
+    rig.setStatic(eye, look);
     for (const a of mob) a.update(dt);
   };
 };
@@ -540,6 +556,8 @@ const SCENES: Record<string, SceneSetup> = {
   ward: followScene(1465, 0, wardEffects()),
   actors: actorsScene,
   style: styleScene,
+  mobs: mobsScene(['skeleton', 'wolf', 'spider', 'demon', 'knight'], 1.9, 6.5),
+  bosses: mobsScene(['golem', 'miniboss', 'demonLord', 'gatekeeper'], 5, 15),
   'face-sword': faceScene('sword', 0x8fb8ff),
   'face-archer': faceScene('archer', 0x8fe08a),
   'face-mage': faceScene('mage', 0xff9a5a),

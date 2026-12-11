@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Rock } from '../sim/horde';
 import type { Monster } from '../sim/types';
 import './assets';                 // primitive-rigs와 서로 물려 있어 먼저 불러야 한다
+import { bakedProp } from './prop-assets';
 import { propModels } from './models';
 import { BUILDERS } from './primitive-rigs';
 import type { Stage } from './scene';
@@ -33,6 +34,12 @@ function bakeBody(kind: string): THREE.BufferGeometry {
     parts.push(painted(m.geometry, mat.color, m.matrixWorld));
   });
   return mergeGeometries(parts);
+}
+
+/** 떼에 쓰려고 미리 가볍게 구운 몸(tools/bake-mobs.py). 없으면 undefined. */
+function mobBody(name: string): THREE.BufferGeometry | undefined {
+  const g = bakedProp(name);
+  return g && (g.index ? g.toNonIndexed() : g.clone());
 }
 
 function painted(src: THREE.BufferGeometry, color: THREE.Color, at: THREE.Matrix4): THREE.BufferGeometry {
@@ -93,10 +100,10 @@ export class HordeView {
     const counts = new Map<string, Monster[]>();
     for (const m of monsters) { const l = counts.get(m.type); if (l) l.push(m); else counts.set(m.type, [m]); }
     for (const [type, l] of counts) {
-      const body = bakeBody(type);
+      const body = mobBody(`mob-${type}`) ?? bakeBody(type);
       this.kinds.set(type, {
         near: this.layer(body, l.length + MAX_CORPSES),
-        far: this.layer(farBody(body, l[0].height, l[0].radius), l.length),
+        far: this.layer(mobBody(`mobfar-${type}`) ?? farBody(body, l[0].height, l[0].radius), l.length),
       });
     }
     const model = propModels().rock;

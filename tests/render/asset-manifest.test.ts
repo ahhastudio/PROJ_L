@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import manifest from '../../src/render/asset-manifest.json';
 import type { Anim, ManifestEntry } from '../../src/render/assets';
+import { LANDMARK_BUILDERS } from '../../src/render/primitive-landmarks';
 import { BUILDERS } from '../../src/render/primitive-rigs';
 
 const ASSETS = join(import.meta.dirname, '..', '..', 'public', 'assets');
@@ -40,7 +41,7 @@ describe('asset-manifest.json', () => {
   it('glb 종류마다 도형 배우가 있어(불러오기에 실패하면 대신 쓴다) 라이선스 표에 파일이 적혀 있다', () => {
     const license = readFileSync(join(ASSETS, 'LICENSE.md'), 'utf8');
     for (const [kind, e] of entries) {
-      expect(BUILDERS[kind], kind).toBeTypeOf('function');
+      expect(BUILDERS[kind] ?? LANDMARK_BUILDERS[kind], kind).toBeTypeOf('function');
       expect(license).toContain(`\`${e.url}\``);
       if (e.animUrl) expect(license).toContain(`\`${e.animUrl}\``);
     }

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import manifest from './asset-manifest.json';
+import { LANDMARK_BUILDERS } from './primitive-landmarks';
 import { createPrimitiveActor } from './primitive-actors';
 import { ACTOR_COLORS, BUILDERS as RIG_BUILDERS, bindWeaponCharge, type Rig } from './primitive-rigs';
 import { CLASS_ORDER, type ClassId } from '../sim/types';
@@ -325,7 +326,7 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
   for (const [name, h] of held) {
     if (!h) continue;
     const bone = scene.getObjectByName(h.bone);
-    const build = RIG_BUILDERS[h.from];
+    const build = RIG_BUILDERS[h.from] ?? LANDMARK_BUILDERS[h.from];
     if (!bone || !build) { console.warn(`무기를 붙일 수 없습니다: ${e.url} ${h.from} ${h.bone}`); continue; }
     let rig = rigs.get(h.from);
     if (!rig) { rig = build(); rigs.set(h.from, rig); }
