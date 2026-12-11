@@ -1,11 +1,11 @@
 import type { Rng } from './rng';
 import { computeStats } from './stats';
-import type { ClassId, GameData, NodeDef, Progress, RunResult } from './types';
+import type { ClassId, FoeId, GameData, NodeDef, Progress, RunResult, WonderId } from './types';
 
 export function newProgress(): Progress {
   return {
     version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false, raidAtRun: 0,
-    cleanup: { classes: [], remaining: 0 }, demonLordDefeated: false, castleFallen: false, knightsPending: 0, landmarksDone: [],
+    cleanup: { classes: [], remaining: 0 }, demonLordDefeated: false, castleFallen: false, foePending: null, wondersDone: [], landmarksDone: [],
     main: 'sword', cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 }, unionSeen: false,
   };
 }
@@ -59,7 +59,13 @@ export function applyRunResult(
   }
   p.gold += r.gold + bestBonus;
   if (r.demonLordKilled) p.demonLordDefeated = true;
-  if (r.castle) p.knightsPending = r.castle === 'fallen' ? 2 : 1;
+  if (r.castle) p.foePending = r.castle === 'fallen' ? 'allKnights' : 'knights';
+  const w = r.wonders ?? {};
+  if (w.tree === 'fallen') p.cooldowns = { sword: 0, archer: 0, mage: 0, priest: 0 };    // 세계수의 열매
+  for (const id of ['dwarf', 'dragon', 'bones'] as const) {
+    if (w[id] === 'fallen') finishWonder(p, id);
+    else if (w[id] === 'hit' && id !== 'dwarf') p.foePending = id;
+  }
   if (r.castle === 'fallen') p.castleFallen = true;
   for (const id of r.landmarksKilled) if (!p.landmarksDone.includes(id)) p.landmarksDone.push(id);
   const due = p.raidsCleared < RAID_COUNT
@@ -70,18 +76,23 @@ export function applyRunResult(
   return { bestBonus, newBest };
 }
 
-export function raidReady(p: Progress): boolean {
-  return p.knightsPending > 0 || (p.raidPending && p.cleanup.remaining <= 0);
+function finishWonder(p: Progress, id: WonderId): void {
+  if (!p.wondersDone.includes(id)) p.wondersDone.push(id);
 }
 
-/** 습격 결과 반영(knights: 왕국 기사단이면 습격 횟수에 세지 않는다). 실패하면 동료(주인공이 아닌 해금 직업) 중 일부가 집 정리에 불려가고, 그 직업들을 돌려준다. */
+export function raidReady(p: Progress): boolean {
+  return p.foePending !== null || (p.raidPending && p.cleanup.remaining <= 0);
+}
+
+/** 습격 결과 반영(foe: 화가 나서 온 무리면 습격 횟수에 세지 않는다. bossKilled: 우두머리를 잡았다). 실패하면 동료(주인공이 아닌 해금 직업) 중 일부가 집 정리에 불려가고, 그 직업들을 돌려준다. */
 export function applyRaidResult(
-  p: Progress, success: boolean, gold: number, unlocked: ClassId[], data: GameData, rng: Rng, knights = false,
+  p: Progress, success: boolean, gold: number, unlocked: ClassId[], data: GameData, rng: Rng, foe: FoeId | null = null, bossKilled = false,
 ): ClassId[] {
   p.gold += gold;
-  if (knights) p.knightsPending = 0;
+  if (foe) p.foePending = null;
+  if (foe === 'dragon' && bossKilled) finishWonder(p, 'dragon');
   if (success) {
-    if (knights) return [];
+    if (foe) return [];
     p.raidsCleared += 1;
     p.raidPending = false;
     p.raidAtRun = p.runs;

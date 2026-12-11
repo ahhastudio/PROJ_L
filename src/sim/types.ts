@@ -44,8 +44,10 @@ export interface Balance {
    * 닿아도 되는 몫, knock 폭발에 밀리는 빠르기(m/s), endless* 네 번 막은 뒤의 주기(판)·배율, companion* 동료 발사, slow* 성직자 자리 둘레
    */
   /** 습격. unlockAt: n번째 습격이 열리는 최고 거리(m), firstRuns: 첫 습격까지 최소 판 수 */
-  /** 왕국 기사단: 성을 건드렸을 때 오는 떼, 무너뜨렸을 때 오는 모든 기사단. hp는 정예의 몇 배인가 */
-  knights: { count: number; streams: number; hp: number }[];
+  /** 거인의 대검이 올리는 공격력 배율, 드워프 굴을 다 깎았을 때의 보석이 부순 돈의 몇 할인가 */
+  relicPower: number; gemShare: number;
+  /** 화가 나서 쳐들어오는 무리 */
+  foes: Record<FoeId, FoeDef>;
   raid: { unlockAt: number[]; firstRuns: number; startMin: number; startMax: number; walkSpeed: number; spread: number;
           rewardMult: number; counts: number[]; budget: number[]; hpFactors: number[];
           streams: number[]; streamHalf: number; leakShare: number; fenceSeconds: number; knock: number; unionSpeed: number;
@@ -103,6 +105,16 @@ export interface SpectacleTuning {
   };
 }
 export interface ZoneDef { id: string; name: string; from: number; to: number; density: number; types: string[]; }
+export type WonderId = 'tree' | 'dwarf' | 'dragon' | 'bones';
+/** 세상의 큰 볼거리(sim 세계 좌표 m). type은 monsters의 종류. */
+export interface WonderDef { id: WonderId; type: string; x: number; y: number; }
+/** 건드리면 쳐들어오는 무리: 왕국 기사단(knights), 모든 기사단, 깨어난 용, 해골 대군 */
+export type FoeId = 'knights' | 'allKnights' | 'dragon' | 'bones';
+/** type·count 떼의 종류와 마릿수, hp: 거리 r(m)에 사는 그 종류 체력의 몇 배, from: 온 곳(세계 좌표), boss: 우두머리(hp는 그 종류 체력의 몇 배) */
+export interface FoeDef {
+  type: string; count: number; streams: number; hp: number; from: number[]; r: number;
+  boss?: { type: string; hp: number; radius: number; height: number };
+}
 export interface ZonesData { zones: ZoneDef[]; gatekeepers: number[]; barrierAt: number; demonLordAt: number; /** 인간 성: 정남으로 이만큼 */ humanCastleAt: number; }
 /** height: 키(m). 기술은 그 높이가 0..height(+기술 세로 반폭) 안일 때만 닿는다. 길을 막는 것(blocksRoad: 결계 고리·마왕령 결계)은 높이와 상관없이 막는다. */
 export interface MonsterDef { name: string; hpMult: number; goldMult: number; radius: number; height: number; demonic: boolean; blocksRoad: boolean; }
@@ -138,7 +150,7 @@ export interface LandmarkDef {
 }
 export interface GameData {
   balance: Balance; zones: ZonesData; monsters: Record<string, MonsterDef>; classes: ClassesData; nodes: NodeDef[];
-  sectors: SectorDef[]; landmarks: LandmarkDef[]; unions: UnionDef[];
+  sectors: SectorDef[]; landmarks: LandmarkDef[]; unions: UnionDef[]; wonders: WonderDef[];
 }
 /** 조합별 합동기 칸. 값이 없으면 인원수 기본값(balance.union)을 쓴다. */
 export interface UnionDef {
@@ -177,6 +189,8 @@ export interface Monster {
   id: number; key: string; type: string; d: number; x: number; wx: number; wy: number;
   hp: number; maxHp: number; gold: number;
   radius: number; height: number; demonic: boolean; blocksRoad: boolean; alive: boolean; burned: boolean;
+  /** 습격의 우두머리: 날아와서 막히지 않고, 마당에 닿으면 바로 끝이다 */
+  boss?: true;
 }
 /** d·x는 발사 기준 좌표. ox·oy·bearing은 그 좌표계(발사 지점과 방위). */
 export interface Projectile {
@@ -202,6 +216,8 @@ export type SimEvent =
   | { type: 'hit'; projId: number; monsterId: number; damage: number }
   | { type: 'explode'; projId: number; d: number; x: number; radius: number }
   | { type: 'kill'; monsterId: number; gold: number; by: Attacker }
+  /** 드워프 굴에서 보석이 튀어나왔다 */
+  | { type: 'gems'; monsterId: number; gold: number }
   | { type: 'projEnd'; projId: number; d: number; x: number; reason?: ProjEndReason }
   /** 몬스터 하나가 마당에 닿아 사라졌다 */
   | { type: 'raidLeak'; monsterId: number }
@@ -209,7 +225,7 @@ export type SimEvent =
   | { type: 'finished' };
 /** ox·oy: 발사 지점 세계 좌표, bearing: 방위(라디안, 흔들림 반영 후), chargeRatio: 0..1, pitch: 높낮이(라디안, 0 수평, 위 +) */
 export interface Launch { ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; }
-export interface RunResult { distance: number; kills: number; gold: number; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; }
+export interface RunResult { distance: number; kills: number; gold: number; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
 export interface Progress {
   version: 1; gold: number; levels: Record<string, number>; bestDistance: number; runs: number;
   raidsCleared: number; raidPending: boolean;
@@ -219,8 +235,10 @@ export interface Progress {
   demonLordDefeated: boolean;
   /** 인간 성을 무너뜨렸다(그대로 남는다) */
   castleFallen: boolean;
-  /** 왕국 기사단이 온다: 0 안 옴, 1 성을 건드렸다, 2 무너뜨려 모든 기사단이 */
-  knightsPending: 0 | 1 | 2;
+  /** 화가 나서 이번 판 뒤에 쳐들어올 무리 */
+  foePending: FoeId | null;
+  /** 끝난 볼거리(부순 드워프 굴·거인의 뼈, 잡은 용) */
+  wondersDone: WonderId[];
   landmarksDone: string[];
   /** 플레이어가 고른 주인공 */
   main: ClassId;

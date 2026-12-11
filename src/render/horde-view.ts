@@ -162,7 +162,7 @@ export class HordeView {
       const k = this.kinds.get(m.type)!;
       const s = sizeOf(m.id);
       this.q.setFromEuler(this.e.set(0, Math.atan2(-m.wx, m.wy), 0));
-      const layer = Math.hypot(m.wx - focusX, m.wy - focusY) < NEAR ? k.near : k.far;
+      const layer = m.boss || Math.hypot(m.wx - focusX, m.wy - focusY) < NEAR ? k.near : k.far;
       this.put(layer, this.pos.set(m.wx, 0, -m.wy), this.scl.setScalar(s), m.id * 1.7);
     }
     for (let i = this.corpses.length - 1; i >= 0; i--) {

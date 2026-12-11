@@ -1,6 +1,6 @@
 import { newProgress } from '../sim/progress';
 import { CLASS_ORDER } from '../sim/types';
-import type { ClassId, GameData, Progress } from '../sim/types';
+import type { ClassId, GameData, Progress, FoeId } from '../sim/types';
 
 export interface KV {
   getItem(k: string): string | null;
@@ -109,7 +109,8 @@ function parse(raw: string, data: GameData): Progress {
     cleanup: cleanCleanup(o.cleanup, data.balance.cleanupSeconds),
     demonLordDefeated: cleanBool(o.demonLordDefeated),
     castleFallen: cleanBool(o.castleFallen),
-    knightsPending: int(o.knightsPending, 2) as 0 | 1 | 2,
+    wondersDone: Array.isArray(o.wondersDone) ? data.wonders.map((w) => w.id).filter((id) => (o.wondersDone as unknown[]).includes(id)) : [],
+    foePending: typeof o.foePending === 'string' && o.foePending in data.balance.foes ? (o.foePending as FoeId) : null,
     landmarksDone: cleanLandmarks(o.landmarksDone, data),
     main: CLASS_ORDER.includes(o.main as ClassId) ? (o.main as ClassId) : 'sword',
     cooldowns: cleanCooldowns(o.cooldowns, data.balance.union.cooldown),

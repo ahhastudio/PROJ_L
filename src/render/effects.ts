@@ -33,6 +33,7 @@ export interface TipSpot { wx: number; wy: number; h: number; }
 const MAX_POPS = 28;
 const POP_BUDGET = 8;
 const LANDMARK_KEY = 'landmark:';
+const HUGE: ReadonlySet<string> = new Set(['demonLord', 'humanCastle', 'worldTree', 'dwarfHall', 'dragon', 'giantBones']);
 const MAX_BOOMS = 10;
 // 한 프레임에 하는 일의 상한(update에서 다시 채운다). 배속 중 한 프레임에 처치가 몰려도 일의 양은 일정하다.
 // 넘친 이벤트는 숫자·파편·번쩍임만 건너뛴다(몬스터 쓰러짐은 MonsterView가 그대로 보여 준다).
@@ -329,10 +330,10 @@ export class Effects {
         const m = this.monsters?.monsterAt(e.monsterId, this.spot);
         if (!m || m.type === 'barrier') return;
         const sp = this.spectacle;
-        const big = m.radius >= sp.hitStop.bigRadius || m.blocksRoad || m.type === 'demonLord' || m.type === 'humanCastle' || m.key.startsWith(LANDMARK_KEY);
+        const big = m.radius >= sp.hitStop.bigRadius || m.blocksRoad || HUGE.has(m.type) || m.key.startsWith(LANDMARK_KEY);
         const d = this.dfx;
         if (big) {
-          const boss = m.blocksRoad || m.type === 'demonLord' || m.type === 'humanCastle' || m.key.startsWith(LANDMARK_KEY);
+          const boss = m.blocksRoad || HUGE.has(m.type) || m.key.startsWith(LANDMARK_KEY);
           // 큰 처치: 잠깐 멈추고(빨리 감기 중에는 멈추지 않는다; 상한은 HitStop이 지킨다) 화면이 울린다. 단계 0은 모두 0
           if (!this.quiet) this.sink?.hitStop(boss ? d.bossHitStop : d.hitStop);
           this.sink?.flash(d.flash * (boss ? 1 : 0.55));

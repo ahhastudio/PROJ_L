@@ -28,7 +28,7 @@ const SELECT_PERIOD = 0.5;
 const CREATE_PER_FRAME = 12;
 /** 동시에 쓰러지는 배우 상한. 넘치면 가장 오래된 것을 바로 거둔다(빨리 감기 때 한 프레임 처치가 몰려도). */
 const MAX_DYING = 32;
-const NO_ACTOR: ReadonlySet<string> = new Set(['barrier', 'humanCastle']);
+const NO_ACTOR: ReadonlySet<string> = new Set(['barrier', 'humanCastle', 'worldTree', 'dwarfHall', 'dragon', 'giantBones']);
 const WARD_TYPES: ReadonlySet<string> = new Set(['gatekeeper', 'barrier']);
 const LANDMARK_PREFIX = 'landmark:';
 /** 중간보스는 소굴(바위 무더기) 입구 앞, 집 쪽으로 이만큼 나와 선다. 보물상자는 받침돌 위. */

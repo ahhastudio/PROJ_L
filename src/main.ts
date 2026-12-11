@@ -8,6 +8,7 @@
 //   ?scene=fx(북)|fx-e(동)  실제 RunSim 발사,  ?scene=fxforest|fxwaste|fxcastle  구간 배경 위 이펙트
 //   ?scene=hud|hud-run  HUD만(&touch=1이면 터치 UI),  ?scene=tree  스킬트리 화면만
 // ?shot=1(스크린샷 도구)일 때만 window.__shotFreeze로 프레임 루프를 멈출 수 있다.
+import type { WonderId } from './sim/types';
 import { WONDERS } from './render/wonders';
 import * as THREE from 'three';
 import { beastCamera } from './beast-phase';
@@ -93,9 +94,10 @@ function yardScene(spot: Spot, zoom: number, seed = FIELD_SEED): SceneSetup {
 
 /** 기술 추적 시점: 집에서 bearingDeg 방위로 r m 떨어진 자리를 따라가는 카메라. 둘레에 들판 무리. */
 /** 큰 볼거리를 집 쪽 dist(m) 앞에서 본다(0이면 마당에서). */
-function wonderScene(id: string, dist: number): SceneSetup {
+function wonderScene(id: WonderId, dist: number, wake = -1): SceneSetup {
   return ({ stage, world, rig }) => {
     const w = WONDERS.find((k) => k.id === id)!;
+    if (wake >= 0) world.wonders.play(id, 'hit', wake);
     const R = Math.hypot(w.x, w.y), k = dist > 0 ? (R - dist) / R : 0.004;
     const x = w.x * k, y = w.y * k, view = fieldView(stage, world);
     const eye = new THREE.Vector3(0, dist > 0 ? (id === 'dragon' ? 320 : 45) : 8, 0), look = new THREE.Vector3(w.x / R, 0, -w.y / R).multiplyScalar(dist || 900).setY(dist > 0 ? dist * (id === 'dragon' ? 0.26 : 0.18) : 60);
@@ -523,6 +525,8 @@ const SCENES: Record<string, SceneSetup> = {
   'east-forest': followScene(2500, 90),
   'south-waste': followScene(5500, 180),
   kingdom: followScene(4150, 180),
+  'wake-dragon': wonderScene('dragon', 1300, 0.6),
+  'wake-bones': wonderScene('bones', 900, 0.45),
   'wonder-tree': wonderScene('tree', 1500),
   'wonder-tree-far': wonderScene('tree', 0),
   'wonder-dwarf': wonderScene('dwarf', 800),

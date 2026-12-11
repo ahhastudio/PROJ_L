@@ -1124,11 +1124,11 @@ const gameKnights: Scenario = async (ctx) => {
   await page.evaluate(() => { window.__game!.debugBearing(Math.PI); });
   await frames(ctx, 3);
   await snap(ctx, 'game-kingdom-yard');
-  await page.evaluate(() => { window.__game!.debugProgress({ knightsPending: 1 }); window.__game!.debugFire(Math.PI, 1, -0.26); });
+  await page.evaluate(() => { window.__game!.debugProgress({ foePending: 'knights' }); window.__game!.debugFire(Math.PI, 1, -0.26); });
   await untilResult(ctx);
   await page.evaluate(() => window.__game!.debugFrameDt(0.1));
   const w = await waitState(ctx, '기사단 경고', (s) => s.raid?.phase === 'warn');
-  check(ctx, w.knights && w.raid?.left === 3000, `기사 3000명 (${w.raid?.left})`);
+  check(ctx, w.foe === 'knights' && w.raid?.left === 3000, `기사 3000명 (${w.raid?.left})`);
   await snap(ctx, 'game-knights-warn');
   await waitState(ctx, '기사가 다가온다', (s) => s.raid !== null && (s.raid.nearest ?? 999) < 70);
   await snap(ctx, 'game-knights');
@@ -1146,7 +1146,7 @@ const gameCastleFall: Scenario = async (ctx) => {
   await page.evaluate(() => window.__game!.debugFreezeAtEnding(2.6));
   await page.waitForFunction(() => window.__shotFreeze === true, undefined, { timeout: WAIT_MS, polling: 1000 });
   await snapFrozen(ctx, 'game-castle-fall1');
-  const pl = await waitState(ctx, '모든 기사단', (s) => s.knights);
+  const pl = await waitState(ctx, '모든 기사단', (s) => s.foe === 'allKnights');
   if (pl.raid?.phase === 'place') await placeParty(ctx);
   await page.evaluate(() => window.__game!.debugFrameDt(0.1));
   await waitState(ctx, '기사가 다가온다', (s) => s.mode !== 'raid' || (s.raid?.nearest ?? 999) < 85);
@@ -1154,6 +1154,39 @@ const gameCastleFall: Scenario = async (ctx) => {
   await page.evaluate(() => { window.__game!.debugFrameDt(null); window.__game!.debugRaidSpeed(8); });
   const y = await waitState(ctx, '마당으로', (s) => s.mode === 'yard');
   check(ctx, y.humanCollapse === 1, `무너진 채 (${y.humanCollapse})`);
+};
+
+// 볼거리 이벤트(WONDER=세계수·굴·용·뼈 가운데 하나): HURT=1이면 건드리기만
+const gameWonder: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  const id = process.env.WONDER ?? 'tree', at = Number(process.env.AT ?? 1.1);
+  const [x, y] = ({ tree: [5200, 1900], dwarf: [-3800, 300], dragon: [-6900, 2700], bones: [-4300, 6100] } as Record<string, number[]>)[id];
+  await page.evaluate(([lv]) => {
+    const g = window.__game!;
+    g.debugGold(1e15);
+    if (lv === 0) g.debugBuyAll();
+    g.debugAutoFire(false);
+  }, [0]);
+  await page.evaluate(([b, t, r]) => { const g = window.__game!; g.debugFreezeAtEnding(t); g.debugFire(b, r); }, [Math.atan2(x, y - 11.5), at, 1]);
+  await page.waitForFunction(() => window.__shotFreeze === true, undefined, { timeout: 500_000, polling: 500 });
+  await snapFrozen(ctx, `game-wonder-${id}`);
+  const s = await waitState(ctx, '마당으로', (k) => k.mode === 'yard');
+  check(ctx, id === 'tree' || s.wondersDone.includes(id), `${id} 끝남 (${s.wondersDone.join(',')})`);
+};
+// 깨어난 용의 습격
+const gameDragonRaid: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => { const g = window.__game!; g.debugAutoFire(false); g.debugRaidSpeed(2); g.debugProgress({ foePending: 'dragon' }); g.debugFire(1, 1, -0.26); });
+  await untilResult(ctx);
+  await page.evaluate(() => window.__game!.debugFrameDt(0.25));
+  const w = await waitState(ctx, '용', (s) => s.raid?.phase === 'fight' || s.raid?.phase === 'place');
+  if (w.raid?.phase === 'place') await placeParty(ctx);
+  check(ctx, w.foe === 'dragon', '용의 습격');
+  await waitState(ctx, '용이 다가온다', (s) => s.mode !== 'raid' || (s.raid?.time ?? 0) > 15);
+  await snap(ctx, 'game-dragon-raid');
+  await waitState(ctx, '습격 끝', (s) => s.mode !== 'raid');
 };
 
 /** 시나리오를 돌리고, 단언 실패로 멈췄으면 조용히 끝낸다(오류는 ctx.errors에 있다). */
@@ -1443,6 +1476,8 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-raid-fence': guard(gameRaidFence),
   'game-raid-sweep': guard(gameRaidSweep),
   'game-ending': guard(gameEnding),
+  'game-wonder': guard(gameWonder),
+  'game-dragon-raid': guard(gameDragonRaid),
   'game-knights': guard(gameKnights),
   'game-castle-fall': guard(gameCastleFall),
 };

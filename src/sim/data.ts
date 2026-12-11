@@ -1,4 +1,4 @@
-import type { Balance, ClassesData, GameData, LandmarkDef, MonsterDef, NodeDef, SectorDef, UnionDef, ZonesData } from './types';
+import type { Balance, ClassesData, GameData, LandmarkDef, MonsterDef, NodeDef, SectorDef, UnionDef, WonderDef, ZonesData } from './types';
 import balance from '../data/balance.json';
 import zones from '../data/zones.json';
 import monsters from '../data/monsters.json';
@@ -6,6 +6,7 @@ import classes from '../data/classes.json';
 import nodes from '../data/nodes.json';
 import sectors from '../data/sectors.json';
 import unions from '../data/unions.json';
+import wonders from '../data/wonders.json';
 import landmarks from '../data/landmarks.json';
 
 export const GAME_DATA: GameData = {
@@ -17,4 +18,5 @@ export const GAME_DATA: GameData = {
   sectors: sectors as SectorDef[],
   landmarks: landmarks as LandmarkDef[],
   unions: unions as UnionDef[],
+  wonders: wonders as WonderDef[],
 };

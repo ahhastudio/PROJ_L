@@ -8,7 +8,7 @@ import { Rng } from '../../src/sim/rng';
 import { RunSim } from '../../src/sim/run';
 import { monsterHp } from '../../src/sim/spawn';
 import { computeStats } from '../../src/sim/stats';
-import type { PartyStats, Progress } from '../../src/sim/types';
+import type { FoeId, PartyStats, Progress } from '../../src/sim/types';
 
 const data = GAME_DATA;
 const SOUTH = Math.PI;
@@ -58,33 +58,33 @@ describe('성을 건드리면 왕국 기사단', () => {
     const p = newProgress();
     p.cleanup = { classes: ['archer'], remaining: 30 };
     applyRunResult(p, run('hit'), data);
-    expect([p.knightsPending, p.castleFallen, raidReady(p)]).toEqual([1, false, true]);
+    expect([p.foePending, p.castleFallen, raidReady(p)]).toEqual(['knights', false, true]);
   });
 
   it('무너뜨리면 모든 기사단이 몰려오고, 성은 무너진 채로 남는다', () => {
     const p = newProgress();
     applyRunResult(p, run('fallen'), data);
-    expect([p.knightsPending, p.castleFallen, raidReady(p)]).toEqual([2, true, true]);
+    expect([p.foePending, p.castleFallen, raidReady(p)]).toEqual(['allKnights', true, true]);
   });
 
   it('기사단은 이기든 지든 돌아가고 습격 횟수에 들지 않는다', () => {
     for (const win of [true, false]) {
-      const p: Progress = { ...newProgress(), knightsPending: 2 };
-      applyRaidResult(p, win, 0, ['sword', 'archer'], data, new Rng(1), true);
-      expect([p.knightsPending, p.raidsCleared]).toEqual([0, 0]);
+      const p: Progress = { ...newProgress(), foePending: 'allKnights' };
+      applyRaidResult(p, win, 0, ['sword', 'archer'], data, new Rng(1), 'allKnights');
+      expect([p.foePending, p.raidsCleared]).toEqual([null, 0]);
       expect(p.cleanup.remaining > 0).toBe(!win);
     }
   });
 
   it('저장에 남는다', () => {
-    const p: Progress = { ...newProgress(), castleFallen: true, knightsPending: 2 };
+    const p: Progress = { ...newProgress(), castleFallen: true, foePending: 'allKnights' };
     const kv = { getItem: (k: string) => (k === SAVE_KEY ? JSON.stringify(p) : null), setItem: () => {}, removeItem: () => {} };
     expect(loadProgress(kv, data)).toEqual(p);
   });
 });
 
 describe('기사단 습격', () => {
-  const battle = (p: Progress, force: 1 | 2 = 1) => {
+  const battle = (p: Progress, force: FoeId = 'knights') => {
     const stats = computeStats(p, data);
     const sim = new RaidSim(data, p.raidsCleared, 5, force);
     let t = 0;
@@ -96,9 +96,9 @@ describe('기사단 습격', () => {
   };
 
   it('성 쪽(남쪽)에서 기사만 온다. 하나하나가 마왕군 정예만큼 단단하다', () => {
-    const sim = new RaidSim(data, 0, 5, 1);
+    const sim = new RaidSim(data, 0, 5, 'knights');
     expect(sim.bearing).toBeCloseTo(SOUTH, 6);
-    expect(sim.monsters).toHaveLength(data.balance.knights[0].count);
+    expect(sim.monsters).toHaveLength(data.balance.foes.knights.count);
     const elite = monsterHp('demon', data.zones.demonLordAt, data);
     for (const m of sim.monsters) { expect(m.type).toBe('knight'); expect(m.maxHp).toBeCloseTo(elite, 3); }
   });
@@ -114,17 +114,17 @@ describe('기사단 습격', () => {
   }, 60_000);
   it('다 키우면 막을 수 있다', () => { expect(battle(levels(1))).toBe('success'); }, 60_000);
   it('성을 잃은 모든 기사단은 훨씬 많지만, 성을 부술 힘이면 막을 수 있다', () => {
-    const [some, all] = data.balance.knights;
+    const { knights: some, allKnights: all } = data.balance.foes;
     expect(some.count).toBeGreaterThanOrEqual(3000);
     expect(all.count).toBeGreaterThanOrEqual(some.count * 2);
-    expect(new RaidSim(data, 0, 5, 2).monsters).toHaveLength(all.count);
-    expect(battle(levels(0.5), 2)).toBe('fail');
-    expect(battle(levels(0.85), 2)).toBe('success');
-    expect(battle(levels(1), 2)).toBe('success');
+    expect(new RaidSim(data, 0, 5, 'allKnights').monsters).toHaveLength(all.count);
+    expect(battle(levels(0.5), 'allKnights')).toBe('fail');
+    expect(battle(levels(0.85), 'allKnights')).toBe('success');
+    expect(battle(levels(1), 'allKnights')).toBe('success');
   }, 60_000);
 
   it('막아도 보상 배수가 없다', () => {
-    const sim = new RaidSim(data, 0, 5, 1);
+    const sim = new RaidSim(data, 0, 5, 'knights');
     sim.monsters.forEach((m) => { m.alive = false; });
     sim.step(computeStats(newProgress(), data), 1 / 60);
     expect(sim.outcome).toBe('success');

@@ -3,6 +3,8 @@ import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
 import type { Balance, GameData, LandmarkDef, Monster, Progress, SectorDef, ZoneDef } from './types';
 
+/** 볼거리 몬스터의 key 앞머리 */
+export const WONDER_PREFIX = 'wonder:';
 const TAU = 2 * Math.PI;
 
 /** 기술이 발사선을 따라 날아갈 수 있는 최대 거리. 마당 어디서 쏘든 정북 끝의 마왕에 닿도록 마당 반지름만큼 더한다. */
@@ -201,7 +203,11 @@ export function corridorMonsters(
   // 인간 성은 가까이 있어도 마왕만큼 단단하다
   const castle = makeMonster('castle', 'humanCastle', 0, -keep,
     monsterHp('humanCastle', lordAt, data), monsterGold('humanCastle', lordAt, data), data);
-  const specials = [lord, ...(progress.castleFallen ? [] : [castle]), ...data.landmarks.filter((l) => !progress.landmarksDone.includes(l.id)).map((l) => landmarkMonster(l, data))];
+  const wonders = data.wonders.filter((w) => !progress.wondersDone.includes(w.id)).map((w) => {
+    const r = Math.hypot(w.x, w.y);
+    return makeMonster(`${WONDER_PREFIX}${w.id}`, w.type, w.x, w.y, monsterHp(w.type, r, data), monsterGold(w.type, r, data), data);
+  });
+  const specials = [lord, ...(progress.castleFallen ? [] : [castle]), ...wonders, ...data.landmarks.filter((l) => !progress.landmarksDone.includes(l.id)).map((l) => landmarkMonster(l, data))];
   for (const m of specials) {
     const l = place(m);
     if (l.d > 0 && l.d <= L && Math.abs(l.x) <= b.corridorHalf + m.radius) out.push(m);

@@ -55,6 +55,8 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     }
   }
 
+  if (progress.wondersDone.includes('bones')) for (const cls of CLASS_ORDER) v[`${cls}.power`] *= data.balance.relicPower;    // 거인의 대검
+
   // 폭이 넓어지면 그만큼 많이 맞으므로, 하나에 쓰는 힘을 줄여 날아가는 거리를 지킨다(넓힌 만큼 더 잡는다)
   const ease = (base: number, now: number): number => Math.min(1, (base + BODY) / (now + BODY));
 
