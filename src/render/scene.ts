@@ -12,6 +12,11 @@ import { INK, InkPass } from './ink';
 export const CAMERA_NEAR = 0.1;
 export const CAMERA_FAR = 40000;
 
+/** 화면 해상도 배율의 상한, 느릴 때 낮추는 최저, 한 번에 줄이는 몫. */
+const MAX_DPR = 1.5, MIN_DPR = 0.75, DPR_STEP = 0.8;
+/** 프레임 평균이 이보다 느린 채(초) 이만큼 이어지면(초) 해상도를 낮춘다. */
+const SLOW_FRAME = 1 / 48, SLOW_SECONDS = 1;
+
 /** sim 세계 좌표(wx 동, wy 북, height 위)를 origin 기준 화면 좌표로. 위치 차이(벡터)에도 그대로 쓴다. */
 export function simToWorld(wx: number, wy: number, out: THREE.Vector3, height = 0): THREE.Vector3 {
   return out.set(wx, height, -wy);
@@ -27,6 +32,8 @@ export function bearingOfDir(x: number, z: number): number {
   const b = Math.atan2(x, -z);
   return b < 0 ? b + Math.PI * 2 : b;
 }
+
+const SHOT = typeof location !== 'undefined' && /[?&](shot|scene)=/.test(location.search);
 
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
@@ -44,12 +51,19 @@ export class Stage {
   private w = 0;
   private h = 0;
   private dpr = 0;
+  private maxDpr = MAX_DPR;
+  private lastRender = 0;
+  private avgFrame = 1 / 60;
+  private slowFor = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({
-      canvas, antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: true,
+      canvas, antialias: !INK,       // 잉크 화면은 제 그림판에서 계단을 편다
+      powerPreference: 'high-performance', logarithmicDepthBuffer: true,
     });
+    // 배포본에서는 셰이더 오류를 묻지 않는다(묻는 동안 화면이 멈춘다)
+    this.renderer.debug.checkShaderErrors = !(import.meta as { env?: { PROD?: boolean } }).env?.PROD;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -113,7 +127,7 @@ export class Stage {
   private resize(): void {
     const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
     const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr);
     if (w === this.w && h === this.h && dpr === this.dpr) return;
     this.w = w; this.h = h; this.dpr = dpr;
     this.renderer.setPixelRatio(dpr);
@@ -122,7 +136,37 @@ export class Stage {
     this.camera.updateProjectionMatrix();
   }
 
+  /** 화면이 느린 채 이어지면 해상도를 한 단계씩 낮춘다(스크린샷 도구에서는 늘 그대로). */
+  private adapt(): void {
+    const now = performance.now(), dt = (now - this.lastRender) / 1000;
+    this.lastRender = now;
+    // 다른 창에 다녀왔거나 한 번 튄 프레임은 세지 않는다
+    if (SHOT || !(dt < 0.25)) return;
+    this.avgFrame += (dt - this.avgFrame) * 0.05;
+    this.slowFor = this.avgFrame > SLOW_FRAME ? this.slowFor + dt : 0;
+    if (this.slowFor < SLOW_SECONDS || this.dpr <= MIN_DPR) return;
+    this.maxDpr = Math.max(MIN_DPR, this.dpr * DPR_STEP);
+    this.slowFor = 0;
+    this.avgFrame = 1 / 60;
+  }
+
+  /** 숨은 것·시야 밖까지 한 번 그려 셰이더와 형상을 미리 올린다(나중에 처음 나올 때 멈칫하지 않게). extra: 그 사이 함께 그릴 것. */
+  warmUp(extra: () => void): void {
+    const hidden: THREE.Object3D[] = [], culled: THREE.Object3D[] = [];
+    this.scene.traverse((o) => {
+      // 빛은 켜고 끄면 셰이더가 모두 바뀌므로 그대로 둔다
+      if ((o as THREE.Light).isLight) return;
+      if (!o.visible) { hidden.push(o); o.visible = true; }
+      if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; }
+    });
+    this.render();
+    extra();
+    for (const o of hidden) o.visible = false;
+    for (const o of culled) o.frustumCulled = true;
+  }
+
   render(): void {
+    this.adapt();
     this.resize();
     if (this.ink) this.ink.render(this.scene, this.camera, this.overlay);
     else this.renderer.render(this.scene, this.camera);

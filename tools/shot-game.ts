@@ -1014,6 +1014,8 @@ const gameRaidFence: Scenario = async (ctx) => {
   await snap(ctx, 'game-fence-yard');
   await page.evaluate(() => window.__game!.debugAutoFire(false));
   await enterRaid(ctx, 1);
+  await frames(ctx, 20);
+  await snap(ctx, 'game-raid-fence-up');
   await waitState(ctx, '떼가 울타리에 매달린다', (x) => (x.raid?.fence ?? 1) < 0.7 || x.mode !== 'raid');
   let s = await state(page);
   check(ctx, s.mode === 'raid' && s.raid!.house === 1, `울타리가 버티는 동안 집은 멀쩡 (${JSON.stringify(s.raid)})`);
@@ -1575,11 +1577,80 @@ const gameShowLoop: Scenario = async (ctx) => {
   check(ctx, z.union.run === 'sword_archer_mage_priest', `다시 쏜다 (${z.union.run}, 첫 판 ${a.best.toFixed(0)}m)`);
 };
 
+// 합동기 동안 한 프레임에 쓰는 시간을 잰다(그림 그리는 시간은 소프트웨어 렌더라 뜻이 없어 그리기 명령 수로 본다).
+const gameShowPerf: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await page.setViewportSize({ width: 256, height: 144 });
+  await frames(ctx, 2);
+  await page.goto(`${page.url()}&show=union`, { waitUntil: 'load', timeout: WAIT_MS });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  await page.evaluate(`(() => {
+    const g = window.__game, r = g.stage.renderer; window.__perf = [];
+    r.info.autoReset = false; g.debugFrameDt(1 / 6);
+    const tick = g.tick.bind(g), before = g.spectacle.beforeRender.bind(g.spectacle), render = g.stage.render.bind(g.stage);
+    let t0 = 0, t1 = 0, t2 = 0;
+    g.tick = (dt) => { r.info.reset(); t0 = performance.now(); tick(dt); t1 = performance.now(); };
+    const run0 = g.startRun.bind(g); g.startRun = (l) => { const a = performance.now(); run0(l); window.__run = performance.now() - a; };
+    g.spectacle.beforeRender = (dt) => { before(dt); t2 = performance.now(); };
+    g.stage.render = () => { const p0 = r.info.programs.length; render(); const fresh = r.info.programs.slice(p0).map((p) => p.name + ':' + p.cacheKey.length); const s = g.debugState(), b = g.effects.beastAge();
+      window.__perf.push({ ph: s.mode + (s.cutIn ? '/cut' : b ? '/beast' : s.mode === 'run' ? '/fly' : s.charging ? '/charge' : ''), tick: t1 - t0, cut: t2 - t1, draw: performance.now() - t2, calls: r.info.render.calls, tris: r.info.render.triangles, prog: r.info.programs.length, fresh: fresh.join(), n: g.effects.particles.filter((p) => p.life > 0).length, kills: g.run ? g.run.kills : 0 }); };
+  })()`);
+  const cdp = await page.context().newCDPSession(page);
+  await waitState(ctx, '판', (x) => x.mode === 'run');
+  await page.evaluate(() => window.__game!.debugFrameDt(1 / 20));
+  await cdp.send('Profiler.enable');
+  await cdp.send('Profiler.start');
+  await page.waitForFunction('window.__game.debugState().runs >= 1 || window.__perf.filter((p) => p.ph === "run/fly").length > 60', undefined, { timeout: WAIT_MS, polling: 500 });
+  const { profile } = await cdp.send('Profiler.stop');
+  const self = new Map<string, number>();
+  const byId = new Map(profile.nodes.map((n) => [n.id, n]));
+  profile.samples!.forEach((id, i) => { const n = byId.get(id)!, k = `${n.callFrame.functionName}:${n.callFrame.url.split('/').pop()?.split('?')[0]}:${n.callFrame.lineNumber}`; self.set(k, (self.get(k) ?? 0) + profile.timeDeltas![i] / 1000); });
+  // 함수별 합(부른 것까지), 우리 코드만
+  const parent = new Map<number, number>();
+  for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
+  const incl = new Map<string, number>();
+  profile.samples!.forEach((id, i) => {
+    const seen = new Set<string>();
+    for (let at: number | undefined = id; at !== undefined; at = parent.get(at)) {
+      const n = byId.get(at)!;
+      if (!n.callFrame.url.includes('/src/')) continue;
+      seen.add(`${n.callFrame.functionName}:${n.callFrame.url.split('/').pop()?.split('?')[0]}`);
+    }
+    for (const k of seen) incl.set(k, (incl.get(k) ?? 0) + profile.timeDeltas![i] / 1000);
+  });
+  console.log([...incl].sort((a, b) => b[1] - a[1]).slice(0, 45).map(([k, v]) => `${v.toFixed(0)}ms ${k}`).join('\n'));
+  console.log('새 셰이더\n' + await page.evaluate('window.__perf.filter((p) => p.fresh).map((p) => p.ph + " " + p.fresh).join("\\n")'));
+  console.log(await page.evaluate(`(() => { const g = window.__game, r = g.stage.renderer, by = {}; const old = r.renderBufferDirect.bind(r);
+    r.renderBufferDirect = (cam, sc, geo, mat, o, grp) => { let top = o, path = []; while (top && top !== g.stage.origin && top.parent) { path.push(top.name || top.type); top = top.parent; } const k = path.slice(-2).reverse().join('>') + '|' + o.type + '|' + mat.type; const e = by[k] ??= { n: 0, t: 0 }; e.n++; e.t += ((geo.index ? geo.index.count : geo.attributes.position.count) / 3) * (o.isInstancedMesh ? o.count : 1); old(cam, sc, geo, mat, o, grp); };
+    g.stage.render(); r.renderBufferDirect = old;
+    return Object.entries(by).sort((a, b) => b[1].n - a[1].n).slice(0, 25).map(([k, e]) => e.n + '번 ' + Math.round(e.t) + '면 ' + k).join('\\n'); })()`));
+  console.log([...self].sort((a, b) => b[1] - a[1]).slice(0, 28).map(([k, v]) => `${v.toFixed(0)}ms ${k}`).join('\n'));
+  console.log(await page.evaluate(`(() => { const by = {}; for (const p of window.__perf) (by[p.ph] ??= []).push(p);
+    const f = (a, k) => { const s = a.map((x) => x[k]).sort((x, y) => x - y); return k + ' ' + s[s.length >> 1].toFixed(1) + '/' + s[s.length - 1].toFixed(1); };
+    return '발사 ' + window.__run + '\\n' + Object.entries(by).map(([k, a]) => k + ' x' + a.length + '  ' + ['tick', 'cut', 'draw', 'calls', 'tris', 'prog', 'n'].map((m) => f(a, m)).join('  ')).join('\\n')
+      + '\\n가장 긴 프레임\\n' + [...window.__perf].sort((x, y) => y.tick + y.cut + y.draw - x.tick - x.cut - x.draw).slice(0, 12).map((p) => JSON.stringify(p)).join('\\n'); })()`));
+};
+
+const gameShowCalls: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await page.setViewportSize({ width: 256, height: 144 });
+  await page.goto(`${page.url()}&show=union`, { waitUntil: 'load', timeout: WAIT_MS });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  await page.waitForTimeout(8000);
+  console.log(await page.evaluate(`(() => { const g = window.__game, r = g.stage.renderer, by = {}, own = new Map(); const old = r.renderBufferDirect.bind(r);
+    for (const rec of g.view.withActor) own.set(rec.actor.object, '들판 ' + rec.type); for (const m of g.party.members) own.set(m.actor.object, '파티');
+    r.renderBufferDirect = (cam, sc, geo, mat, o, grp) => { let top = o, who = '', p = 0; while (top) { if (own.has(top)) { who = own.get(top); break; } top = top.parent; p++; } if (!who) who = '그밖 ' + geo.type + (o.isInstancedMesh ? ' 인스턴스' + o.count : '') + ' 면' + (((geo.index ? geo.index.count : geo.attributes.position.count) / 3) | 0); const k = who + '|' + mat.type; const e = by[k] ??= { n: 0, t: 0 }; e.n++; e.t += ((geo.index ? geo.index.count : geo.attributes.position.count) / 3) * (o.isInstancedMesh ? o.count : 1); old(cam, sc, geo, mat, o, grp); };
+    g.stage.render(); r.renderBufferDirect = old; const list = Object.entries(by);
+    return [...g.view.withActor].length + '배우\\n' + list.sort((a, b) => b[1].n - a[1].n).slice(0, 20).concat(list.sort((a, b) => b[1].t - a[1].t).slice(0, 20)).map(([k, e]) => e.n + '번 ' + Math.round(e.t) + '면 ' + k).join('\\n'); })()`));
+};
+
 export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-rest': guard(gameRest),
   'game-beasts': guard(gameBeasts),
   'game-nap': guard(gameNap),
   'game-show-loop': guard(gameShowLoop),
+  'game-show-calls': guard(gameShowCalls),
+  'game-show-perf': guard(gameShowPerf),
   'game-show-union': guard(gameShowUnion),
   'game-nap-end': guard(gameNapEnd),
   'game-barrage': guard(gameBarrage),

@@ -42,7 +42,7 @@ export class Atmosphere {
     this.sun.position.set(90, 120, 38);
     // 초점(화면 원점) 둘레에만 그림자를 진다
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(4096, 4096);
+    this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0005;
     const cam = this.sun.shadow.camera;
     cam.left = cam.bottom = -SHADOW_RANGE;
