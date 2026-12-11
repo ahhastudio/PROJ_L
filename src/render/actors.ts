@@ -11,14 +11,10 @@ import { WEAPON_TIP, createActor, type Actor, type Anim } from './assets';
 import type { ChargeableActor } from './primitive-actors';
 import { followBearing, Walker } from './gait';
 import { Roam } from './roam';
+import { formation } from '../formation';
 import type { Stage } from './scene';
 import { glowTexture } from './toon';
 
-/**
- * 대형: 선두 기준 발사 좌표(d 앞, x 오른쪽). 백뷰는 선두를 화면 가운데 아래에 두므로(yard-frame.ts)
- * 동료 셋은(직업 순서대로) 양옆으로 벌려 조금 앞에 서서 모두 화면에 들고 조준선을 가리지 않는다.
- */
-const FORMATION: readonly (readonly [number, number])[] = [[0.5, -1.4], [0.5, 1.4], [1.4, -2.6]];
 /** 정리 중인 직업이 빗자루질하는 자리(세계 좌표, 북쪽을 향한 집 현관 양옆)와 바라보는 방위. */
 const SWEEP_SPOTS: [number, number, number][] = [
   [-3.3, 5.3, 4.2], [3.4, 5.1, 2.0], [-4.6, 3.9, 4.9], [4.7, 3.6, 1.3],
@@ -32,6 +28,8 @@ const JUMP = 2;
 /** 어슬렁거리는 빠르기와 합동기에 불려 달려오는 빠르기(m/s). */
 const STROLL = 1.3;
 const HURRY = 6;
+/** 이미 힘을 모으고 있을 때 달려오는 빠르기. */
+const DASH = 14;
 /** 놀다가 한 방 쏘려고 일어나 있는 시간(초). */
 const AWAKE = 1.1;
 /** 제자리에 왔다고 보는 거리(m). */
@@ -68,6 +66,8 @@ export class Party {
   private bearing = 0;
   /** 동료 대형이 보는 방위(조준을 늘 따라 돌지는 않는다) */
   private formBearing = 0;
+  /** 울타리에 걸려 대형이 찌그러지지 않게 동료가 다 같이 물러서는 거리(m) */
+  private formBack = 0;
   /** 플레이어가 가만히 있어 다 같이 노는 중 */
   private resting = false;
   private loafing = false;
@@ -121,6 +121,9 @@ export class Party {
     this.place();
   }
 
+  /** 함께 힘을 모으는 사람들(비었으면 주인공만). */
+  get chargers(): readonly ClassId[] { return this.posing; }
+
   /** 선두에 서서 차지하고 쏘는 주인공. */
   get main(): ClassId { return this.mainCls; }
 
@@ -149,6 +152,11 @@ export class Party {
 
   /** 합동기에 함께할 동료를 주인공 곁으로 부른다(빠진 동료는 다시 놀러 간다). */
   setGather(members: readonly ClassId[]): void { this.gather = members.filter((c) => c !== this.mainCls); }
+
+  /** 부른 동료가 다 제자리에 왔는가. */
+  get gathered(): boolean {
+    return this.heroes.every((h) => !this.gather.includes(h.cls) || (([x, y]) => Math.hypot(x - h.walker.x, y - h.walker.y) < ARRIVED * 2)(this.spotOf(h.cls, this.balance)));
+  }
 
   /** 합동기 발사: 아직 오는 중인 동료도 제자리에 세운다. */
   assemble(members: readonly ClassId[]): void {
@@ -352,8 +360,8 @@ export class Party {
     const post = this.posted(cls);
     if (post) return [post.x, post.y];
     if (!this.gather.includes(cls)) { const s = this.roam.spot(cls); return [s.x, s.y]; }
-    const [d, x] = FORMATION[CLASS_ORDER.filter((c) => this.gather.includes(c)).indexOf(cls)];
-    const w = toWorld(d, x, this.x, this.y, this.formBearing);
+    const { d, x } = formation(CLASS_ORDER.filter((c) => this.gather.includes(c))).get(cls)!;
+    const w = toWorld(d - this.formBack, x, this.x, this.y, this.formBearing);
     let c = clampToYard(w.wx, w.wy, b);
     let dx = c.wx - this.x, dy = c.wy - this.y;
     const gap = Math.hypot(dx, dy);
@@ -370,12 +378,24 @@ export class Party {
     return [c.wx, c.wy];
   }
 
+  private backOff(): number {
+    const spots = [...formation(CLASS_ORDER.filter((c) => this.gather.includes(c))).values()];
+    for (let back = 0; back < 2; back += 0.2) {
+      if (spots.every(({ d, x }) => {
+        const w = toWorld(d - back, x, this.x, this.y, this.formBearing), c = clampToYard(w.wx, w.wy, this.balance);
+        return Math.hypot(c.wx - w.wx, c.wy - w.wy) < 0.05;
+      })) return back;
+    }
+    return 0;
+  }
+
   /** 선두는 게임이 정한 자리를 따르고, 동료는 제 자리(노는 곳 또는 대형)로 걸어간다. */
   private walk(dt: number): void {
     const lead = this.heroes.find((h) => h.cls === this.mainCls);
     const charging = this.charge > 0;
     if (lead?.settled) lead.walker.drive(this.x, this.y, this.bearing, charging, dt);
     this.formBearing = followBearing(this.formBearing, this.bearing, charging || (lead?.walker.walking ?? false));
+    this.formBack = this.backOff();
     const fit = (x: number, y: number) => clampToYard(x, y, this.balance);
     for (const h of this.heroes) {
       if (h === lead || !h.settled || h.cleaning || this.posted(h.cls)) continue;
@@ -383,7 +403,7 @@ export class Party {
       const w = h.walker;
       if (!this.roaming(h)) {
         const [tx, ty] = this.spotOf(h.cls, this.balance);
-        w.seek(tx, ty, this.bearing, dt, fit, HURRY);
+        w.seek(tx, ty, this.bearing, dt, fit, charging ? DASH : HURRY);
       } else if (h.awake > 0) w.seek(w.x, w.y, h.shotBearing, dt, fit);
       else {
         const s = this.roam.spot(h.cls);
@@ -415,7 +435,7 @@ export class Party {
         else if (!h.settled) { const [wx, wy] = this.spotOf(h.cls, this.balance); w.teleport(wx, wy, this.roaming(h) ? this.roam.spot(h.cls).facing : this.bearing); }
         h.settled = true;
         if (this.asleep !== null && h.cls === this.mainCls) this.stage.place(this.bed.group, w.x, w.y, 0, w.facing + Math.PI);
-        loop = this.asleep !== null && h.cls === this.mainCls ? 'idle' : this.charging(h) ? 'charge' : w.walking ? 'walk' : this.restingNow(h) ? 'rest' : 'idle';
+        loop = this.asleep !== null && h.cls === this.mainCls ? 'idle' : this.charging(h) && (h.cls === this.mainCls || !w.walking) ? 'charge' : w.walking ? 'walk' : this.restingNow(h) ? 'rest' : 'idle';
       }
       this.stage.place(h.actor.object, w.x, w.y, 0, w.facing + Math.PI);
       h.actor.setWalkSpeed?.(w.speed);

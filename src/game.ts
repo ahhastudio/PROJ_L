@@ -31,7 +31,8 @@ import { STRIKE_AT } from './render/hero-pose';
 import { FlightWindow } from './render/flight-window';
 import { Blackout, FADE_OUT, napCamera, wakes } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
-import { BeastFlight, beastCamera } from './beast-phase';
+import { BeastFlight, SOLO_SECONDS, beastCamera } from './beast-phase';
+import { formationCenter } from './formation';
 import { WONDER_PREFIX, corridorMonsters, normBearing, toWorld } from './sim/field';
 import { timeScale } from './sim/pacing';
 import { applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidReady, setMain } from './sim/progress';
@@ -177,6 +178,9 @@ const KILL_COINS = 3;
 /** 습격에서 동료를 고른 뒤 쏘기까지 기다리는 시간(초) */
 const RAID_PICK_HOLD = 0.8;
 
+/** 동료 하나가 모일 때마다 마당 카메라가 더 물러나는 몫. */
+const GROUP_WIDE = 0.05;
+
 export class Game {
   readonly progress: Progress;
   private readonly data = GAME_DATA;
@@ -207,6 +211,8 @@ export class Game {
   /** 발사 박자: 컷인 → 공격 박자(마당 카메라가 파티의 공격 동작을 붙잡는다) → 추적 카메라 */
   private readonly beat = new LaunchBeat();
   private readonly beastFlight = new BeastFlight();
+  /** 지금 비추는 신수의 번째(바뀌는 순간 화면을 친다) */
+  private beastShot = -1;
   /** 이번 프레임에 이펙트·몬스터 움직임에 쓰는 dt(판에서는 컷인·멈춤으로 늘인 시간) */
   private stepX = 0;
   private stepY = 0;
@@ -422,7 +428,7 @@ export class Game {
     this.rig.update(dt);
     // 마당 가림: 마당·공격 박자 동안은 파티 전원을, 그 밖에는 초점을 가리지 않게
     const holding = yardViewHeld(mode, this.beat.holdsYard);
-    this.world.setYardTargets(holding ? this.party.chestPoints(this.data.balance.camera.frame.chestHeight, this.chestPts) : NO_POINTS);
+    this.world.setYardTargets(holding ? this.party.chestPoints(this.party.chargers.length > 1 ? 0.5 : this.data.balance.camera.frame.chestHeight, this.chestPts) : NO_POINTS);
     this.world.update(this.rig.focusX, this.rig.focusY);
     this.updateGuide(dt);
     this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt);
@@ -451,8 +457,13 @@ export class Game {
     this.charge = this.flow.chargeRatio(tune);
     this.zoom = chargeZoom(this.charge);
     this.viewBearing = this.flow.viewBearing(this.aim, tune);
-    this.party.setCharge(this.charge);
-    this.party.setGather(this.pick.joined);
+    const joined = this.pick.joined;
+    this.party.setCharge(this.charge, joined.length > 0 ? [this.stats.main, ...joined] : []);
+    this.party.setGather(joined);
+    const n = joined.length + 1, aspect = this.stage.camera.aspect, frame = this.data.balance.camera;
+    // 좁은 화면에서는 모두 들어올 만큼 더 물러난다
+    const fits = (n * 0.78 + 0.5) / (frame.frame.depth * Math.tan((frame.fovYard * Math.PI) / 360) * aspect * 0.9);
+    this.rig.setGroup(formationCenter(n), n > 1 ? Math.max(1 + joined.length * GROUP_WIDE, fits) : 1);
     this.party.setPose(this.x, this.y, this.viewBearing);
     // 화면 효과가 비워 둘 파티 자리: 카메라가 지난 프레임에 실제로 쓴 구도(확대·마당 둘레에 따라 옮겨 간다)
     this.spectacle.setHeroAnchor(this.rig.frameResult.anchorX, this.rig.frameResult.anchorY);
@@ -685,7 +696,8 @@ export class Game {
     }
     const open = union ? openBeasts(p, this.data) : [];
     this.effects.setBeasts(open);
-    this.beastFlight.start(union !== null && union.members.some((c) => open.includes(c)));
+    this.beastShot = -1;
+    this.beastFlight.start(union ? union.members.filter((c) => open.includes(c)).length : 0);
     this.effects.setFlightSpeed(this.stats.flightSpeed);
     this.party.setPose(launch.ox, launch.oy, launch.bearing);
     this.stowGate.reset();
@@ -698,18 +710,22 @@ export class Game {
   }
 
   /** 신수 카메라: 기술과 함께 움직이며 앞에서 뒤로 돌아간다. */
-  private beastCamera(r: RunState, seconds: number, h: number): void {
+  private beastCamera(r: RunState, seconds: number, beasts: readonly ClassId[], h: number): void {
     const lead = r.sim.projectiles.find((p) => p.union && p.alive);
     if (!lead) return;
     const w = toWorld(lead.d, lead.x, lead.ox, lead.oy, lead.bearing);
     r.leadWx = w.wx; r.leadWy = w.wy; r.leadH = h;
     const fx = Math.sin(lead.bearing), fy = Math.cos(lead.bearing);
-    const c = beastCamera(seconds, lead.union!.members.length), up = h - this.data.balance.shot.launchHeight;
+    const c = beastCamera(seconds, beasts), far = Math.min(2.2, Math.max(1, 1.2 / this.stage.camera.aspect));      // 좁은 화면에서는 더 물러난다
+    c.ahead *= far; c.right *= far; c.up *= far;
+    const up = h - this.data.balance.shot.launchHeight;
     // 화면 좌표: x = sim x, z = -sim y. 오른쪽 = (fy, -fx)
-    this.poseEye.set(fx * c.ahead + fy * c.right, Math.max(2, c.up + up), -(fy * c.ahead - fx * c.right));
+    this.poseEye.set(fx * c.ahead + fy * c.right, Math.max(1.4, c.up + up), -(fy * c.ahead - fx * c.right));
     this.poseLook.set(fx * c.look, 1 + up, -fy * c.look);
     this.rig.setStatic(this.poseEye, this.poseLook, w.wx, w.wy);
     this.rig.snap();
+    const shot = Math.floor(seconds / SOLO_SECONDS);
+    if (shot !== this.beastShot) { this.beastShot = shot; if (shot <= beasts.length) { this.rig.shake(0.5); this.spectacle.flash(0.35); } }
   }
 
   private runFrame(s: InputState, dt: number): void {
@@ -736,6 +752,7 @@ export class Game {
     }
     r.realElapsed += dt;
     // 신수가 달리는 동안은 배속하지 않는다(카메라를 앞질러 안 보이게 되지 않게)
+    this.effects.holdBeasts = this.beat.holdsYard;      // 카메라가 마당을 떠난 뒤에 튀어나온다
     const beast = this.effects.beastAge();
     this.beastFlight.update(beast?.seconds ?? null, sim.leadDistance() > 0);
     r.scale = sim.finished || this.beastFlight.holdsSpeed ? 1 : timeScale(sim.leadDistance(), r.stats.flightSpeed, r.realElapsed, this.data.balance);
@@ -756,13 +773,14 @@ export class Game {
       this.checkWonders(r);
     }
     const speed = r.stats.flightSpeed * r.scale;
+    this.rig.drama = sim.union && !sim.finished ? 1 : 0;
     if (!sim.finished) r.speed = speed;
     this.effects.setFlightSpeed(speed);
     this.effects.sync(sim.projectiles);
     // 컷인(시간이 멈춘 사이)과 공격 박자 동안 카메라는 확대를 풀며 마당 백뷰로 파티를 붙잡고,
     // 박자가 끝나면 추적 카메라로 부드럽게 넘어간다(CameraRig 모드 섞기, 그동안 기술은 이미 날아가고 있다)
     if (this.beat.holdsYard) this.rig.setYard(r.launch.ox, r.launch.oy, r.launch.bearing, 0, this.pitch);
-    else if (beast) this.beastCamera(r, beast.seconds, beast.h);
+    else if (beast) this.beastCamera(r, beast.seconds, beast.beasts, beast.h);
     else {
       this.followLead(dt);
       if (this.beastFlight.cutsBack) this.rig.snap();
@@ -1474,6 +1492,9 @@ export class Game {
   debugBearing(b: number): void {
     this.aim = this.viewBearing = normBearing(b);
   }
+
+  /** 부른 동료가 다 모였는가. */
+  debugGathered(): boolean { return this.party.gathered; }
 
   /** 이불 장면을 보여 주는 중이면 건너뛰고, 아직 어두우면 true. */
   debugSkipNap(): boolean {

@@ -11,8 +11,9 @@ const LEVELS: Record<string, number> = {
 /** 고블린 무리가 있는 쪽. */
 const BEARING = (324 * Math.PI) / 180;
 const CALLS = ['Digit2', 'Digit3', 'Digit4'] as const;
+const ALLIES = ['archer', 'mage', 'priest'] as const;
 /** 마당에 선 뒤 첫 동료를 부르기까지, 부르는 사이, 힘을 다 모으고 버티는 시간(초). */
-const BEFORE = 0.8, BETWEEN = 0.35, HOLD = 0.5;
+const BEFORE = 0.8, BETWEEN = 0.35, HOLD = 0.9;
 
 /** 이번 구경 동안만 기억하는 저장(하던 게임은 건드리지 않는다). */
 export function showStorage(): KV {
@@ -38,8 +39,12 @@ export function playUnionShow(game: Game): void {
         game.debugBearing(BEARING);
       }
       t += dt;
-      if (called < CALLS.length && t >= BEFORE + called * BETWEEN) tap(CALLS[called++]);
-      else if (!held && t >= BEFORE + CALLS.length * BETWEEN + 0.3) { key('keydown', 'Space'); held = true; }
+      if (called < CALLS.length && t >= BEFORE + called * BETWEEN) {
+        // 이미 모인 동료를 또 누르면 빠지므로 확인하고 부른다
+        if (!s.union.joined.includes(ALLIES[called])) tap(CALLS[called]);
+        called++;
+      }
+      else if (!held && t >= BEFORE + CALLS.length * BETWEEN + 0.3 && (game.debugGathered() || t > 12)) { key('keydown', 'Space'); held = true; }
       else if (held && s.charge >= 0.999 && (full += dt) >= HOLD) { key('keyup', 'Space'); held = false; t = 0; called = 0; full = 0; }
     }
     requestAnimationFrame(tick);

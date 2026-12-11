@@ -23,6 +23,7 @@ const FOLLOW_SPEED_RATE = 4;         // 1/초, 추적 구도가 속도를 따라
 const FOCUS_RATE = 12;              // 1/초, 마당·습격에서 초점(용사)을 따라가는 빠르기
 const BEARING_RATE = 18;
 const ZOOM_RATE = 14;
+const GROUP_RATE = 5;                // 1/초, 동료가 모이고 흩어질 때 구도가 따라가는 빠르기
 const MODE_BLEND = 0.6;             // 모드가 바뀔 때 섞는 시간(초)
 const FOLLOW_BLEND = 0.35;          // 추적으로 들어갈 때(기술이 달아나기 전에)
 /** 가로 화각의 한계(도): 서서 볼 때와 빠르게 쫓을 때. */
@@ -88,6 +89,15 @@ export class CameraRig {
   fovScale = 1;
   /** 추적 화각에 더하는 각(도): 빠를수록 넓게. */
   followFovAdd = 0;
+  /** 마당 구도: 대형 한가운데가 용사에게서 오른쪽으로 벗어난 거리(m)와 물러나는 배율(부드럽게 따라간다) */
+  private side = 0;
+  private wide = 1;
+  private targetSide = 0;
+  private targetWide = 1;
+  /** 추적: 비스듬히 낮게 쫓으며 화면을 기울이는 정도 0..1(합동기). */
+  drama = 0;
+  private dramaNow = 0;
+  private clock = 0;
   /** 발사 순간 넓어졌다 가라앉는 각(도) */
   private fovKick = 0;
   private kickDecay = 2.5;
@@ -126,6 +136,12 @@ export class CameraRig {
     this.setMode('yard');
     this.setTarget(wx, wy, bearing, zoom01);
     this.targetPitch = Number.isFinite(pitch) ? pitch : 0;
+  }
+
+  /** 마당에서 모인 인원에 맞춘 구도: side = 대형 한가운데(용사 오른쪽 m), wide = 물러나는 배율. */
+  setGroup(side: number, wide: number): void {
+    this.targetSide = side;
+    this.targetWide = wide;
   }
 
   /**
@@ -198,6 +214,11 @@ export class CameraRig {
   update(dt: number): void {
     this.bearing += angleDelta(this.bearing, this.targetBearing) * approach(BEARING_RATE, dt);
     this.zoom += (this.targetZoom - this.zoom) * approach(ZOOM_RATE, dt);
+    const g = approach(GROUP_RATE, dt);
+    this.side += (this.targetSide - this.side) * g;
+    this.wide += (this.targetWide - this.wide) * g;
+    this.dramaNow += (this.drama - this.dramaNow) * approach(2.5, dt);
+    this.clock += dt;
     // 높낮이는 부드럽게 늦추지 않는다: 조준점(화면 가운데)이 발사에 쓰는 바로 그 값을 가리킨다
     this.pitch = this.targetPitch;
     if (this.mode !== 'follow') {
@@ -265,6 +286,8 @@ export class CameraRig {
       fin.aspect = aspect;
       fin.aimHeight = this.aimHeight;
       fin.zoom = z;
+      fin.side = this.mode === 'yard' ? this.side : 0;
+      fin.wide = this.mode === 'yard' ? this.wide : 1;
       // 눈을 마당 안에 붙잡는다(용사의 sim 자리 기준)
       fin.worldX = this.targetX;
       fin.worldY = this.targetY;
@@ -276,7 +299,9 @@ export class CameraRig {
     } else if (this.mode === 'follow') {
       const lift = this.followH - this.aimHeight;
       const c = chaseView(this.followSpeed);
-      simToWorld(tx - fx * c.back, ty - fy * c.back, eye, Math.max(c.up * 0.5, c.up + lift));
+      // 합동기: 옆으로 비켜 낮게 쫓아 나선과 신수의 몸이 비스듬히 보이게
+      const d = this.dramaNow, near = c.back < 14 ? c.back : 14 + (c.back - 14) * 0.4, back = lerp(c.back, near * 1.1, d), off = d * back * (0.3 + 0.12 * Math.sin(this.clock * 1.1)), up = lerp(c.up, c.up * 0.85 * (near / c.back), d);
+      simToWorld(tx - fx * back + rx * off, ty - fy * back + ry * off, eye, Math.max(up * 0.5, up + lift));
       simToWorld(tx + fx * c.ahead, ty + fy * c.ahead, look, c.lookY + lift);
       fov = capFov(this.fovFor(0) + this.followFovAdd + this.fovKick, aspect, MAX_ACROSS_FOLLOW);
     } else {
@@ -312,6 +337,7 @@ export class CameraRig {
       cam.position.y += (Math.random() * 2 - 1) * s;
     }
     cam.lookAt(this.look);
+    if (this.mode === 'follow' && this.dramaNow > 0.001) cam.rotateZ(this.dramaNow * (0.05 + 0.035 * Math.sin(this.clock * 1.7)));
     if (Math.abs(cam.fov - this.fov) > 1e-4) {
       cam.fov = this.fov;
       cam.updateProjectionMatrix();

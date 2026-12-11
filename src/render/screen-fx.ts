@@ -1,8 +1,9 @@
 // 화면 덧그림 한 장: 화면 전체를 덮는 사각형 하나(셰이더)로 집중선·속도선·하늘 어둡게(색 보정)·번쩍임·가장자리 맥동,
-// 그리고 발사 컷인 패널(비스듬한 만화 칸, 망점·속도선 바탕, 굵은 먹선 테두리, 실제 배우 얼굴)을 그린다.
+// 그리고 발사 컷인(화면을 비스듬히 나눈 잉크 만화 칸과 실제 배우 얼굴)을 그린다.
 // 장면 맨 마지막에 그려지고 깊이를 보지 않는다. HTML이 아니라 캔버스 안이므로 포인터 입력을 가로채지 않는다.
 // 모든 층이 0이면 사각형을 숨겨 비용이 없다.
 import * as THREE from 'three';
+import { CUT_FAR, CUT_SLANT } from './cut-in';
 
 /** 컷인 조각 최대 수(파티 인원). */
 export const MAX_CUT_SLIVERS = 4;
@@ -29,6 +30,8 @@ void main() {
 }`;
 
 const FRAG = /* glsl */ `
+#define CUT_SLANT ${CUT_SLANT.toFixed(3)}
+#define CUT_LOG ${Math.log2(CUT_FAR + 1).toFixed(6)}
 varying vec2 vUv;
 uniform vec2 uRes;
 uniform float uTime, uFocus, uSpeed, uDark, uFlash, uPulse, uGather, uEdge, uDpr, uCutN, uCutOut;
@@ -36,13 +39,17 @@ uniform vec3 uTint, uFlashColor, uGrade;
 uniform vec4 uCutAppear, uKeepRect;
 uniform float uKeep;
 uniform vec3 uCutCol[4];
-uniform sampler2D uCutTex;
+uniform sampler2D uCutTex, uCutDepth;
 
 float hash(float n) { return fract(sin(n) * 43758.5453123); }
 // 미리 곱한 알파로 쌓는다
 vec4 over(vec4 d, vec3 c, float a) { a = clamp(a, 0.0, 1.0); return vec4(c * a + d.rgb * (1.0 - a), a + d.a * (1.0 - a)); }
 vec4 addc(vec4 d, vec3 c, float a) { return vec4(d.rgb + c * max(a, 0.0), d.a); }
 vec3 toSRGB(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+float cutHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float cutNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(cutHash(i), cutHash(i + vec2(1, 0)), f.x), mix(cutHash(i + vec2(0, 1)), cutHash(i + vec2(1, 1)), f.x), f.y); }
+float cutDist(vec2 uv) { return exp2(texture2D(uCutDepth, uv).x * CUT_LOG) - 1.0; }
 float appearOf(int i) { return i == 0 ? uCutAppear.x : i == 1 ? uCutAppear.y : i == 2 ? uCutAppear.z : uCutAppear.w; }
 
 void main() {
@@ -115,44 +122,72 @@ void main() {
 
   if (uFlash > 0.0) acc = over(acc, uFlashColor, uFlash);
 
-  // 발사 컷인: 비스듬한 칸 n개를 위에서부터 쌓는다(조각마다 번갈아 왼쪽·오른쪽에서 베듯 들어온다)
+  // 발사 컷인: 화면을 비스듬히 나눈 잉크 만화 칸 n개(칸마다 번갈아 위·아래에서 내리꽂힌다)
   if (uCutN > 0.5) {
     float n = uCutN;
-    float total = n < 1.5 ? 0.42 : min(0.66, 0.16 * n + 0.1);
-    float bandH = total / n;
-    float slope = -0.14;
-    float ink = 7.0 * uDpr / uRes.y;
-    for (int i = 0; i < 4; i++) {
-      if (float(i) >= n) break;
-      float ap = appearOf(i);
-      if (ap <= 0.0) continue;
-      float e = 1.0 - pow(1.0 - ap, 3.0);
-      float dir = mod(float(i), 2.0) < 0.5 ? 1.0 : -1.0;
-      float xs = dir > 0.0 ? uv.x : 1.0 - uv.x;
-      if (xs > e * 1.3 - 0.05) continue;          // 베는 칼끝이 아직 닿지 않은 곳
-      float open = mix(0.12, 1.0, e) * (1.0 - uCutOut);
-      float yc = 0.47 + total * 0.5 - bandH * (float(i) + 0.5) + slope * (uv.x - 0.5);
-      float hh = bandH * 0.5 * open - ink * 0.5;
-      float dy = uv.y - yc;
-      if (abs(dy) > hh + ink) continue;
-      if (abs(dy) > hh) { acc = over(acc, vec3(0.03, 0.02, 0.04), 1.0); continue; }
+    bool wide = aspect >= 1.0;
+    // along = 칸이 늘어선 방향, span = 그 방향의 화면 길이(짧은 변 = 1인 길이), q = 가로지르는 방향
+    float along = wide ? uv.x : 1.0 - uv.y, q = wide ? uv.y : uv.x;
+    float shift = CUT_SLANT * (wide ? 1.0 / aspect : aspect);
+    float wob = (cutNoise(px / uDpr * 0.045) - 0.5) * 5.0 * uDpr / (wide ? uRes.x : uRes.y);
+    // 양 끝 칸이 화면 가장자리까지 덮게 늘려 잡는다
+    float lane = (along - shift * (q - 0.5) + wob) * n;
+    float fi = clamp(floor(lane), 0.0, n - 1.0);
+    int i = int(fi);
+    float ap = appearOf(i);
+    float e = 1.0 - pow(1.0 - ap, 3.0);
+    float dir = mod(fi, 2.0) < 0.5 ? 1.0 : -1.0;
+    float slide = dir * (1.0 - e) * 1.05 - dir * uCutOut * uCutOut * 1.05;
+    float qq = q - slide;
+    if (ap > 0.0 && qq >= 0.0 && qq <= 1.0) {
       vec3 col = uCutCol[i];
-      float vfull = 0.5 + dy / bandH;
-      // 망점(45° 격자, 들어온 쪽이 굵다)
-      vec2 g = mat2(0.7071, -0.7071, 0.7071, 0.7071) * px / (8.0 * uDpr);
-      float dotR = 0.16 + 0.34 * clamp(1.0 - xs * 1.1, 0.0, 1.0);
-      float dotm = step(length(fract(g) - 0.5), dotR);
-      vec3 bg = mix(col * 1.1 + 0.12, col * 0.42, dotm);
-      // 칸 안의 가로 속도선
-      float row = floor(vfull * 46.0) + float(i) * 13.0;
-      float streak = step(0.78, hash(row)) * step(0.55, fract(uv.x * (1.5 + hash(row + 1.0)) * dir - uTime * 5.0 + hash(row + 2.0)));
-      bg = mix(bg, vec3(1.0), streak * 0.6);
-      // 얼굴: 들어오며 조금 미끄러진다
-      float u = uv.x - dir * (1.0 - e) * 0.18;
-      vec4 face = texture2D(uCutTex, vec2(u, (float(i) + clamp(vfull, 0.0, 1.0)) / 4.0));
-      vec3 c = mix(bg, toSRGB(face.rgb) * 1.08, step(0.5, face.a));
-      // 안쪽 흰 테
-      c = mix(c, vec3(1.0), smoothstep(hh - 4.0 * uDpr / uRes.y, hh - 1.0 * uDpr / uRes.y, abs(dy)));
+      vec3 inkCol = vec3(0.06, 0.04, 0.06);
+      float tw = 1.0 / n + shift;
+      float local = (along - (fi + 0.5) / n) / tw + 0.5;
+      vec2 lp = wide ? vec2(local, qq) : vec2(qq, 1.0 - local);      // 칸 안의 자리(0..1)
+      vec2 cp = (lp - vec2(0.5, 0.58)) * (wide ? vec2(tw * aspect, 1.0) : vec2(aspect, tw));
+      float cr = length(cp);
+      // 바탕: 얼굴 뒤가 밝고 가장자리로 짙어지는 색, 모여드는 먹 쐐기, 아래쪽의 펜 빗금
+      vec3 c = mix(mix(col, vec3(1.0, 0.95, 0.82), 0.5), col * 0.8, smoothstep(0.05, 0.5, cr));
+      float wa = (atan(cp.y, cp.x) / 6.2831853 + 0.5) * 64.0, wc = floor(wa), beat = floor(uTime * 14.0);
+      float from = 0.26 + 0.22 * hash(wc * 1.7 + beat);
+      float wedge = step(abs(fract(wa) - 0.5), clamp((cr - from) * 1.3, 0.0, 0.4)) * step(0.3, hash(wc * 3.3 + beat * 1.9 + fi));
+      c = mix(c, inkCol, wedge * 0.92);
+      vec2 hp = px / uDpr;
+      float hatch = abs(fract((hp.x * 0.8 + hp.y) / 11.0 + (cutNoise(hp * 0.02) - 0.5) * 0.9) - 0.5) * 2.0;
+      c = mix(c, c * 0.35, step(hatch, 0.34 * smoothstep(0.5, 0.0, lp.y) * (0.5 + cutNoise(hp * 0.08))));
+      // 얼굴: 깊이·색이 갈리는 곳에 먹선
+      vec2 tuv = wide ? vec2((fi + clamp(lp.x, 0.0, 1.0)) / n, lp.y) : vec2(lp.x, (fi + clamp(lp.y, 0.0, 1.0)) / n);
+      vec2 st = 1.0 / uRes * uDpr, sw = (vec2(cutNoise(hp * 0.06), cutNoise(hp * 0.06 + 40.0)) - 0.5) * st * 2.0;
+      vec2 t0 = tuv + sw, el = st * (1.3 + 1.1 * cutNoise(hp * 0.02 + 9.0));
+      vec4 face = texture2D(uCutTex, tuv);
+      vec4 fa = texture2D(uCutTex, t0 + el), fb = texture2D(uCutTex, t0 - el), fc = texture2D(uCutTex, t0 + vec2(el.x, -el.y)), fd = texture2D(uCutTex, t0 + vec2(-el.x, el.y));
+      float solid = max(max(max(fa.a, fb.a), max(fc.a, fd.a)), face.a);
+      if (solid > 0.01) {
+        float hole = min(min(fa.a, fb.a), min(fc.a, fd.a));
+        float z = cutDist(t0), zl = cutDist(t0 - vec2(el.x, 0.0)), zr = cutDist(t0 + vec2(el.x, 0.0)), zd = cutDist(t0 - vec2(0.0, el.y)), zu = cutDist(t0 + vec2(0.0, el.y));
+        float lap = (abs(1.0 / zl + 1.0 / zr - 2.0 / z) + abs(1.0 / zd + 1.0 / zu - 2.0 / z)) * z;
+        float line = smoothstep(0.012, 0.04, lap);
+        vec3 s1 = toSRGB(fa.rgb), s2 = toSRGB(fb.rgb), s3 = toSRGB(fc.rgb), s4 = toSRGB(fd.rgb);
+        line = max(line, smoothstep(0.16, 0.36, max(distance(s1, s2), distance(s3, s4))) * 0.8);
+        line = max(line, 1.0 - smoothstep(0.35, 0.65, hole));
+        vec3 f = toSRGB(face.rgb);
+        float y = dot(f, vec3(0.299, 0.587, 0.114));
+        f = mix(vec3(y), f, 0.92);
+        f = mix(f, f * f * (3.0 - 2.0 * f), 0.4);
+        c = mix(c, f, step(0.5, face.a));
+        c = mix(c, inkCol, line);
+      }
+      // 종이 결과 칸 테두리
+      c *= vec3(1.02, 0.99, 0.93) * (0.95 + 0.09 * cutNoise(hp * 0.8));
+      float gap = min(fract(lane), 1.0 - fract(lane)) / n * (wide ? uRes.x : uRes.y) / uDpr;
+      bool outer = lane < 0.5 || lane > n - 0.5;
+      if (!(outer && (lane <= 0.0 || lane >= n))) {
+        float rim = (lane < 0.5 && fi < 0.5) || (lane > n - 0.5) ? 99.0 : gap;
+        c = mix(c, inkCol, 1.0 - smoothstep(4.5, 6.5, rim));
+      }
+      float lip = min(qq, 1.0 - qq) * (wide ? uRes.y : uRes.x) / uDpr;
+      if (abs(slide) > 0.001) c = mix(c, inkCol, 1.0 - smoothstep(5.0, 7.0, lip));
       acc = over(acc, c, 1.0);
     }
   }
@@ -172,7 +207,7 @@ export class ScreenFx {
   private readonly size = new THREE.Vector2();
   private time = 0;
 
-  constructor(private readonly renderer: THREE.WebGLRenderer, scene: THREE.Scene, cutTexture: THREE.Texture) {
+  constructor(private readonly renderer: THREE.WebGLRenderer, scene: THREE.Scene, cut: THREE.WebGLRenderTarget) {
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG,
       uniforms: {
@@ -182,7 +217,7 @@ export class ScreenFx {
         uGrade: { value: new THREE.Vector3(0.05, 0.02, 0.1) },
         uCutN: { value: 0 }, uCutOut: { value: 0 }, uCutAppear: { value: new THREE.Vector4() },
         uCutCol: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
-        uCutTex: { value: cutTexture },
+        uCutTex: { value: cut.texture }, uCutDepth: { value: cut.depthTexture },
         uKeep: { value: 0 }, uKeepRect: { value: new THREE.Vector4(0.25, 0.3, 0.25, 0.35) },
       },
       transparent: true, depthTest: false, depthWrite: false, premultipliedAlpha: true,

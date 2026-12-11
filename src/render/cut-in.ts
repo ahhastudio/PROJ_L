@@ -1,6 +1,6 @@
 // 발사 컷인의 얼굴 그림: 두 번째 카메라가 실제 3D 배우의 얼굴(FACE_SOCKET, 없으면 몸 위쪽)을 앞에서 비춰
-// 렌더 타깃 한 장(세로로 4칸)에 칸마다 한 명씩 그린다. 그 카메라는 CUTIN_LAYER만 보므로 배우(와 빛)만 그려지고
-// 바탕은 투명하다. 그 그림을 ScreenFx가 비스듬한 만화 칸 안에 붙인다. 도형 배우든 나중의 모델이든 그대로 된다.
+// 렌더 타깃 한 장을 사람 수만큼 나눈 칸에 한 명씩 그린다. 그 카메라는 CUTIN_LAYER만 보므로 배우(와 빛)만 그려지고
+// 바탕은 투명하다. 그 그림을 ScreenFx가 비스듬히 나뉜 만화 칸 안에 붙이며 깊이·색의 경계에 먹선을 긋는다.
 // 컷인이 도는 동안만 그린다.
 import * as THREE from 'three';
 import { FACE_SIZE_DEFAULT, FACE_SOCKET } from './assets';
@@ -9,29 +9,29 @@ import type { Stage } from './scene';
 
 /** 컷인 카메라만 보는 층(배우와 빛에 더 켠다). */
 export const CUTIN_LAYER = 5;
-/** 칸 하나는 가로:세로 4:1. 가로 폭은 화면(그리기 버퍼) 폭을 따르되 이 범위로 자른다. */
-const MIN_W = 512;
-const MAX_W = 2048;
-const TILES = 4;
+const MAX_TILES = 4;
+/** 그림의 긴 변 상한(px). */
+const MAX_SIDE = 2048;
+/** 칸의 빗변: 화면 짧은 쪽을 가로지르는 동안 옆으로 밀리는 몫(화면 높이·폭 대비, screen-fx.ts와 같은 값). */
+export const CUT_SLANT = 0.16;
+/** 그 카메라가 얼굴에서 떨어진 거리(m)와 볼 수 있는 가장 먼 거리. */
+const DIST = 2.2;
+export const CUT_FAR = 60;
 
-/** 조각 n개일 때 화면 높이에 대한 칸 하나의 높이(screen-fx.ts 셰이더와 같은 식). */
-export function cutBandHeight(n: number): number {
-  const total = n < 1.5 ? 0.42 : Math.min(0.66, 0.16 * n + 0.1);
-  return total / Math.max(1, n);
+/** 화면비 aspect에서 n칸으로 나눌 때 칸 하나(빗변까지 감싸는 네모)의 가로/세로. 가로 화면은 세로로 긴 칸, 세로 화면은 가로로 긴 칸. */
+export function cutTileAspect(aspect: number, n: number): number {
+  return aspect >= 1 ? aspect / n + CUT_SLANT : aspect / (1 / n + CUT_SLANT * aspect);
 }
 
-/**
- * 칸 하나가 세로로 담는 폭(m): 칸이 얇을수록 더 가까이(눈매만). 머리 크기 head(m)에 비례해 어느 모델이든
- * 머리가 칸에서 차지하는 몫이 도형 머리(FACE_SIZE_DEFAULT)와 같다.
- */
-export function faceSpan(bandH: number, head: number): number {
+/** 칸 하나가 세로로 담는 폭(m): 머리 크기 head(m)에 비례해 어느 모델이든 머리가 칸에서 차지하는 몫이 같다. */
+export function faceSpan(tileAspect: number, head: number): number {
   const h = Number.isFinite(head) && head > 0 ? head : FACE_SIZE_DEFAULT;
-  return Math.max(0.26, 0.72 * bandH / 0.42) * (h / FACE_SIZE_DEFAULT);
+  return Math.max(0.62, 0.86 / Math.max(0.1, tileAspect)) * (h / FACE_SIZE_DEFAULT);
 }
 
 export class CutInRenderer {
   readonly target: THREE.WebGLRenderTarget;
-  private readonly cam = new THREE.PerspectiveCamera(30, 4, 0.05, 60);
+  private readonly cam = new THREE.PerspectiveCamera(30, 4, 0.05, CUT_FAR);
   private sun: THREE.DirectionalLight | null = null;
   private readonly faces = new WeakMap<THREE.Object3D, THREE.Object3D | null>();
   private readonly face = new THREE.Vector3();
@@ -42,10 +42,9 @@ export class CutInRenderer {
   private readonly clear = new THREE.Color();
   private readonly box = new THREE.Box3();
   private readonly size = new THREE.Vector2();
-  private w = 1024;
 
   constructor(private readonly stage: Stage) {
-    this.target = new THREE.WebGLRenderTarget(this.w, (this.w / 4) * TILES, { depthBuffer: true });
+    this.target = new THREE.WebGLRenderTarget(1280, 720, { samples: 4, depthTexture: new THREE.DepthTexture(1280, 720, THREE.FloatType) });
     this.cam.layers.set(CUTIN_LAYER);
     // 빛도 카메라 층을 따르므로 장면의 빛에 컷인 층을 켠다
     stage.scene.traverse((o) => {
@@ -60,13 +59,13 @@ export class CutInRenderer {
   render(objects: readonly THREE.Object3D[], t: number, party: readonly THREE.Object3D[] = objects): void {
     const r = this.stage.renderer;
     const scene = this.stage.scene;
-    const n = Math.min(TILES, objects.length);
+    const n = Math.min(MAX_TILES, objects.length);
     if (n === 0) return;
-    // 그림 폭을 화면 폭 × 픽셀 비율에 맞춘다(넓은·고해상도 화면에서도 얼굴이 흐려지지 않게, 상한 있음)
+    // 그림 크기를 화면에 맞춘다(고해상도 화면에서도 얼굴이 흐려지지 않게, 상한 있음)
     r.getDrawingBufferSize(this.size);
-    const want = Math.min(MAX_W, Math.max(MIN_W, Math.ceil(this.size.x / 256) * 256));
-    if (want !== this.w) { this.w = want; this.target.setSize(want, (want / 4) * TILES); }
-    const W = this.w, TILE_H = W / 4;
+    const fit = Math.min(1, MAX_SIDE / Math.max(this.size.x, this.size.y, 1));
+    const W = Math.max(64, Math.round(this.size.x * fit)), H = Math.max(64, Math.round(this.size.y * fit));
+    if (this.target.width !== W || this.target.height !== H) this.target.setSize(W, H);
     const prevTarget = r.getRenderTarget();
     const prevAuto = r.autoClear;
     r.getClearColor(this.clear);
@@ -78,16 +77,16 @@ export class CutInRenderer {
     r.shadowMap.autoUpdate = false;      // 컷인은 해를 잠깐 옮겨 쓰므로 그림자를 다시 만들지 않는다
     r.setClearColor(0x000000, 0);
     this.target.scissorTest = false;
-    this.target.viewport.set(0, 0, W, TILE_H * TILES);
+    this.target.viewport.set(0, 0, W, H);
     r.setRenderTarget(this.target);
     r.clear(true, true, false);
     const shown = party.map((o) => o.visible);
-    const bandH = cutBandHeight(n);
-    const screen = this.stage.camera.aspect;
+    const screen = this.size.x / Math.max(1, this.size.y), wide = screen >= 1, tile = cutTileAspect(screen, n);
     for (let i = 0; i < n; i++) {
-      this.aim(objects[i], i, t, screen / bandH, bandH);
-      this.target.viewport.set(0, i * TILE_H, W, TILE_H);
-      this.target.scissor.set(0, i * TILE_H, W, TILE_H);
+      this.aim(objects[i], i, t, tile);
+      const x = wide ? (i * W) / n : 0, y = wide ? 0 : (i * H) / n, w = wide ? W / n : W, h = wide ? H : H / n;
+      this.target.viewport.set(x, y, w, h);
+      this.target.scissor.set(x, y, w, h);
       this.target.scissorTest = true;
       r.setRenderTarget(this.target);
       // 칸마다 한 명: 곁에 선 동료가 끼어들지 않게
@@ -109,7 +108,7 @@ export class CutInRenderer {
   }
 
   /** 칸 하나의 카메라: 얼굴 앞 조금 옆에서 비스듬히(칸마다 반대로 기울여) 본다. 해는 카메라 쪽 위에서 얼굴을 비춘다. */
-  private aim(obj: THREE.Object3D, i: number, t: number, aspect: number, bandH: number): void {
+  private aim(obj: THREE.Object3D, i: number, t: number, aspect: number): void {
     obj.updateWorldMatrix(true, true);
     let face = this.faces.get(obj);
     if (face === undefined) { face = obj.getObjectByName(FACE_SOCKET) ?? null; this.faces.set(obj, face); }
@@ -125,19 +124,21 @@ export class CutInRenderer {
     this.fwd.normalize();
     this.right.crossVectors(this.fwd, this.up).normalize();
     const side = i % 2 === 0 ? 1 : -1;
-    // 칸이 얇을수록 더 가까이(눈매만): 세로로 보이는 폭(m). 머리 크기(얼굴 소켓의 faceSize, 매니페스트 size)에 맞춰
+    // 세로로 보이는 폭(m). 머리 크기(얼굴 소켓의 faceSize, 매니페스트 size)에 맞춰
     // 줄이고 늘려 어느 모델이든 얼굴이 도형 머리처럼 칸을 채운다
-    const span = faceSpan(bandH, (face?.userData.faceSize as number | undefined) ?? FACE_SIZE_DEFAULT);
-    const dist = 1.05 * (1 - 0.14 * t);
+    const span = faceSpan(aspect, (face?.userData.faceSize as number | undefined) ?? FACE_SIZE_DEFAULT);
+    const dist = DIST * (1 - 0.14 * t);
     const cam = this.cam;
     cam.position.copy(this.face).addScaledVector(this.fwd, dist).addScaledVector(this.right, side * dist * 0.32);
-    cam.position.y += 0.06;
+    cam.position.y -= 0.1;
     cam.aspect = aspect;
-    cam.fov = (2 * Math.atan(span / 2 / dist) * 180) / Math.PI;
+    cam.fov = (2 * Math.atan(span / 2 / DIST) * 180) / Math.PI;
     cam.updateProjectionMatrix();
     cam.up.set(0, 1, 0);
+    // 얼굴을 칸 한가운데보다 조금 위에
+    this.face.y -= span * 0.04;
     cam.lookAt(this.face);
-    cam.rotateZ(side * 0.12);
+    cam.rotateZ(side * 0.08);
     if (this.sun) {
       this.sun.position.copy(this.sun.target.position)
         .addScaledVector(this.fwd, 60).addScaledVector(this.right, side * 30);
