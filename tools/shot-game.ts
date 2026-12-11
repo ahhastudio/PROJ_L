@@ -1539,10 +1539,46 @@ const gameBarrage: Scenario = async (ctx) => {
   await page.keyboard.up('Space');
 };
 
+// 4인 합동공격 구경 페이지: 저절로 넷이 모여 쏘고, 끝나면 또 쏜다. 하던 저장은 그대로다.
+const gameShowUnion: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  const before = await page.evaluate((k) => { localStorage.setItem(k, JSON.stringify({ version: 1, gold: 77, levels: {}, raidsCleared: 0, bestDistance: 5 })); return localStorage.getItem(k); }, SAVE_KEY);
+  await page.goto(`${page.url()}&show=union`, { waitUntil: 'load', timeout: WAIT_MS });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  await page.evaluate(() => { window.__game!.debugFrameDt(1 / 12); });
+  await waitState(ctx, '만충', (x) => x.charge > 0.9);
+  await snap(ctx, 'game-show-charge');
+  await page.evaluate(() => window.__game!.debugHoldCutIn(0.55));
+  const r = await waitState(ctx, '컷인', (x) => x.mode === 'run' && x.cutIn && x.cutProgress >= 0.5);
+  check(ctx, r.union.run === 'sword_archer_mage_priest', `4인 합동기 (${r.union.run})`);
+  await snap(ctx, 'game-show-cutin');
+  await page.evaluate(() => { window.__game!.debugFreezeUnion({ beast: 0.6 }); window.__game!.debugHoldCutIn(-1); });
+  await snapWhenFrozen(ctx, 'game-show-beasts');
+  await waitState(ctx, '난다', (x) => (x.lead ?? 0) > 150);
+  await snap(ctx, 'game-show-flight');
+  check(ctx, before === await page.evaluate((k) => localStorage.getItem(k), SAVE_KEY), '하던 저장은 그대로다');
+};
+
+// 구경 페이지는 끝나면 또 쏜다.
+const gameShowLoop: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await page.setViewportSize({ width: 256, height: 144 });      // 느린 환경에서도 한 판이 끝나게
+  await frames(ctx, 2);
+  await page.goto(`${page.url()}&show=union`, { waitUntil: 'load', timeout: WAIT_MS });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  await page.evaluate(() => { window.__game!.debugFrameDt(1 / 5); });
+  const a = await waitState(ctx, '첫 판 끝', (x) => x.runs === 1);
+  const z = await waitState(ctx, '두 번째', (x) => x.mode === 'run');
+  check(ctx, z.union.run === 'sword_archer_mage_priest', `다시 쏜다 (${z.union.run}, 첫 판 ${a.best.toFixed(0)}m)`);
+};
+
 export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-rest': guard(gameRest),
   'game-beasts': guard(gameBeasts),
   'game-nap': guard(gameNap),
+  'game-show-loop': guard(gameShowLoop),
+  'game-show-union': guard(gameShowUnion),
   'game-nap-end': guard(gameNapEnd),
   'game-barrage': guard(gameBarrage),
   'game-barrage-end': guard(gameBarrageEnd),

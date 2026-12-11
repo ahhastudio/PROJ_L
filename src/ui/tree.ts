@@ -3,6 +3,7 @@
 // TreeScreen은 그 위에 SVG/DOM을 얹은 껍데기다.
 import './tree.css';
 import './portrait.css';
+import { closedPath, wobbly } from './ink-shape';
 import { ICON } from './hud';
 import { buyNode, canBuy, nodeCost, requirementsMet } from '../sim/progress';
 import { CLASS_ORDER } from '../sim/types';
@@ -288,6 +289,17 @@ function svg<K extends keyof SVGElementTagNameMap>(tag: K, cls = ''): SVGElement
   return e;
 }
 
+/** 먹선을 두른 길 하나(굵은 먹선 위에 색 선). */
+function inkLine(a: { x: number; y: number }, b: { x: number; y: number }): SVGGElement {
+  const g = svg('g');
+  for (const cls of ['case', 'core']) {
+    const l = svg('line', cls);
+    for (const [k, v] of [['x1', a.x], ['y1', a.y], ['x2', b.x], ['y2', b.y]] as const) l.setAttribute(k, String(v));
+    g.append(l);
+  }
+  return g;
+}
+
 /** 직업을 나타내는 노드(얼굴을 그린다): 검사는 뿌리, 나머지는 고용 */
 const FACE_NODE: Record<ClassId, string> = { sword: 'sword_root', archer: 'archer_unlock', mage: 'mage_unlock', priest: 'priest_unlock' };
 const GLIDE_MS = 320;
@@ -321,7 +333,7 @@ export class TreeScreen {
   private readonly panel: HTMLElement;
   private readonly buyBtn: HTMLButtonElement;
   private readonly nodes = new Map<string, NodeView>();
-  private readonly edgeEls: { line: SVGLineElement; from: string; to: string }[] = [];
+  private readonly edgeEls: { line: SVGGElement; from: string; to: string }[] = [];
   private readonly faces = new Map<ClassId | 'combo', HTMLButtonElement>();
   /** 지금 보이는 노드(새로 나타난 것을 톡 튀어나오게 하려고 기억한다) */
   private shown: Set<string> | null = null;
@@ -377,6 +389,10 @@ export class TreeScreen {
     const body = el('div', 'tree-body');
     this.map = el('div', 'tree-map');
     const s = svg('svg', 'tree-svg');
+    // 그늘의 빗금
+    const defs = svg('defs');
+    defs.innerHTML = '<pattern id="ink-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(38)"><rect width="1.7" height="6" fill="#1d1420" fill-opacity="0.34"/></pattern>';
+    s.append(defs);
     this.world = svg('g');
     s.append(this.world);
     this.map.append(s, this.buildFaces());
@@ -558,20 +574,16 @@ export class TreeScreen {
     for (const e of this.layout.edges) {
       const a = e.from === 'sword_root' && hub(e.to) ? { x: 0, y: 0 } : this.layout.positions[e.from];
       const b = this.layout.positions[e.to];
-      const line = svg('line');
-      line.setAttribute('x1', String(a.x)); line.setAttribute('y1', String(a.y));
-      line.setAttribute('x2', String(b.x)); line.setAttribute('y2', String(b.y));
+      const line = inkLine(a, b);
       edges.append(line);
       this.edgeEls.push({ line, from: e.from, to: e.to });
     }
     const root = this.layout.positions['sword_root'];
-    const stem = svg('line');
-    stem.setAttribute('x1', String(root.x)); stem.setAttribute('y1', String(root.y));
-    stem.setAttribute('x2', '0'); stem.setAttribute('y2', '0');
+    const stem = inkLine(root, { x: 0, y: 0 });
     edges.append(stem);
     this.edgeEls.push({ line: stem, from: 'sword_root', to: 'sword_root' });
     const home = svg('g', 'tree-hub');
-    const disc = svg('circle'); disc.setAttribute('r', String(HUB_R));
+    const disc = svg('path', 'disc'); disc.setAttribute('d', closedPath(wobbly(HUB_R, 2)));
     const roof = svg('g'); roof.setAttribute('transform', 'translate(-29 -29) scale(2.4)');
     roof.innerHTML = ICON.house.replace(/<\/?svg[^>]*>/g, '');
     home.append(disc, roof);
@@ -582,12 +594,17 @@ export class TreeScreen {
       g.setAttribute('transform', `translate(${p.x} ${p.y})`);
       g.dataset['id'] = def.id;
       const halo = svg('circle', 'halo'); halo.setAttribute('r', String(nodeCircle(p).r));
-      const body = svg('circle', 'body'); body.setAttribute('r', String(p.r));
+      const round = closedPath(wobbly(p.r, p.x * 0.013 + p.y * 0.029));
+      const drop = svg('path', 'drop'); drop.setAttribute('d', round); drop.setAttribute('transform', 'translate(3 4)');
+      const body = svg('path', 'body'); body.setAttribute('d', round);
+      // 오른쪽 아래 그늘
+      const shade = svg('path', 'shade'), e = p.r * 0.97, c = e * Math.SQRT1_2;
+      shade.setAttribute('d', `M${c} ${-c}A${e} ${e} 0 0 1 ${-c} ${c}A${e * 1.5} ${e * 1.5} 0 0 0 ${c} ${-c}Z`);
       const lvl = svg('text', 'lvl'); lvl.setAttribute('dy', '0.35em');
       const name = svg('text', 'name'); name.setAttribute('y', String(labelBaselines(p.r).name));
       const price = svg('text', 'price'); price.setAttribute('y', String(labelBaselines(p.r).price));
       const pop = svg('g');
-      pop.append(halo, body, lvl, name, price);
+      pop.append(halo, drop, body, shade, lvl, name, price);
       g.append(pop);
       const cls = CLASS_ORDER.find((c) => FACE_NODE[c] === def.id);
       const team = unionOf(def);

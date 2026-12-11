@@ -10,6 +10,7 @@
 // ?shot=1(스크린샷 도구)일 때만 window.__shotFreeze로 프레임 루프를 멈출 수 있다.
 import type { WonderId } from './sim/types';
 import { WONDERS } from './render/wonders';
+import './ui/ink.css';
 import * as THREE from 'three';
 import { beastCamera } from './beast-phase';
 import { chargeZoom } from './game-flow';
@@ -619,15 +620,18 @@ function storage(): KV {
 
 async function startGame(params: URLSearchParams): Promise<void> {
   const { Game } = await import('./game');
+  const { playUnionShow, showStorage } = await import('./union-show');
+  const show = params.get('show') === 'union';
   await Promise.all([preloadAssets(), preloadProps()]);
   const touch = params.get('touch') === '1' || window.matchMedia?.('(pointer: coarse)').matches === true;
   const game = new Game(
-    document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, storage(),
+    document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, show ? showStorage() : storage(),
     { touch, shot: params.get('shot') === '1' },
   );
   const dev = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV === true;
   if (dev || params.get('debug') === '1') window.__game = game;
   game.start();
+  if (show) playUnionShow(game);
 }
 
 async function start(): Promise<void> {

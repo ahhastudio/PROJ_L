@@ -33,7 +33,7 @@ export class FlightWindow {
     this.props = world.extraProps(this.stage);
     this.stage.origin.visible = false;
     this.frame.className = 'flight-window';
-    this.frame.style.cssText = 'position:absolute;pointer-events:none;display:none;z-index:2;box-sizing:border-box;border:4px solid #2b1a20;border-radius:6px;box-shadow:0 0 0 3px #fff6e6,0 6px 16px rgba(0,0,0,.35);';
+    this.frame.style.cssText = 'position:absolute;pointer-events:none;display:none;z-index:2;box-sizing:border-box;border:4px solid #1d1420;border-radius:4px;outline:4px solid #f5e8ca;box-shadow:0 0 0 7px #1d1420,9px 11px 0 rgba(29,20,32,.7);';
     uiRoot.append(this.frame);
   }
 
