@@ -28,10 +28,10 @@ const FENCE_HEIGHT = 1.45;
 const FENCE_GROW = 0.1;
 const FENCE_GROW_MAX = 0.6;
 const FENCE_BREAK_HALF = 0.75;
-/** 공격할 때 내려가는 울타리: 범위(방위 차 라디안), 남는 높이의 몫, 내려가고 올라오는 빠르기(1/초) */
-const FENCE_DUCK_HALF = 1.3;
-const FENCE_STUB = 0.4;
-const FENCE_DUCK_RATE = 11, FENCE_RISE_RATE = 5;
+/** 울타리와 돌문이 솟고 내려가는 빠르기(1/초) */
+const FENCE_RATE = 5;
+/** 울타리 자리에 남는 경계선: 폭(m)과 색 */
+const EDGE_WIDTH = 0.28, EDGE_COLOR = 0xd9c48c;
 
 interface Fadable { mat: THREE.Material; outlines: THREE.Object3D[]; }
 
@@ -45,6 +45,8 @@ interface Fader {
   faded: number;
   /** 무너져서 안 보인다 */
   broken?: boolean;
+  /** 땅속에 내려가 있다 */
+  sunk?: boolean;
 }
 
 function fadablesOf(root: THREE.Object3D): Fadable[] {
@@ -60,7 +62,10 @@ export class Yard {
   private readonly faders: Fader[] = [];
   private readonly house: Fader;
   /** 울타리 칸들 */
-  private readonly fence: { fader: Fader; bearing: number; spikes: THREE.Mesh | null; duck: number }[] = [];
+  private readonly fence: { fader: Fader; bearing: number; spikes: THREE.Mesh | null }[] = [];
+  /** 습격 때만 솟는 것들(울타리 칸과 돌문)과 솟은 정도 0..1 */
+  private readonly walls: { fader: Fader }[] = [];
+  private up = 0;
   private readonly radius: number;
   private look = '';
   private readonly targets: Point3[] = [];
@@ -94,9 +99,15 @@ export class Yard {
     for (const { mesh, bearing } of ringFence(R, gapHalf, FENCE_SECTORS)) {
       stage.origin.add(mesh);
       this.addFader(mesh, { x: R * Math.sin(bearing), y: R * Math.cos(bearing), radius: chordHalf, height: FENCE_HEIGHT });
-      this.fence.push({ fader: this.faders[this.faders.length - 1], bearing, spikes: null, duck: 0 });
+      this.fence.push({ fader: this.faders[this.faders.length - 1], bearing, spikes: null });
+      this.walls.push({ fader: this.faders[this.faders.length - 1] });
     }
     add(yardGate(GATE_WIDTH), R, 0);
+    this.walls.push({ fader: this.faders[this.faders.length - 1] });
+    // 울타리가 내려가 있어도 마당의 끝이 보이게 땅에 흙길 띠를 두른다
+    const edge = new THREE.Mesh(new THREE.RingGeometry(R - EDGE_WIDTH / 2, R + EDGE_WIDTH / 2, 96).rotateX(-Math.PI / 2), toonMaterial(EDGE_COLOR));
+    edge.position.y = 0.04;
+    stage.origin.add(edge);
     // 집 문(북쪽 벽 서쪽)에서 울타리 문까지 오솔길
     stage.origin.add(path([[-2.16, 3.6], [-1.9, 6.5], [-0.9, 10], [0, R], [0, R + 2]], 0.75, 0xc89a62));
 
@@ -128,12 +139,15 @@ export class Yard {
     for (const [r, deg] of [[5.2, 140], [5.3, 170], [5.2, 200], [5.4, 225], [6.2, 300], [6.0, 92]]) tree('flowers', r, deg, 1.0);
   }
 
-  /** 그 방위 쪽 울타리가 땅으로 쑥 내려가 끝만 남는다(null이면 모두 다시 솟는다). */
-  duckFence(bearing: number | null, dt: number): void {
-    for (const f of this.fence) {
-      const to = bearing !== null && Math.cos(f.bearing - bearing) > Math.cos(FENCE_DUCK_HALF) ? 1 : 0;
-      f.duck = approachAlpha(f.duck, to, to > f.duck ? FENCE_DUCK_RATE : FENCE_RISE_RATE, dt);
-      f.fader.root.position.y = -f.duck * FENCE_HEIGHT * f.fader.root.scale.y * (1 - FENCE_STUB);
+  /** 울타리와 돌문이 땅에서 솟거나(up) 땅속으로 내려간다. */
+  raiseFence(up: boolean, dt: number): void {
+    this.up = approachAlpha(this.up, up ? 1 : 0, FENCE_RATE, dt);
+    // 다 내려가면 그리지 않고, 가림 판정(fade)이 다시 켜지 못하게 한다
+    const down = this.up < 0.01;
+    for (const { fader } of this.walls) {
+      fader.root.position.y = -(1 - this.up) * fader.track.o.height * fader.root.scale.y * 1.1;
+      fader.sunk = down;
+      fader.root.visible = !down && !fader.broken && fader.alpha > 0.02;
     }
   }
 
@@ -156,7 +170,7 @@ export class Yard {
   breakFence(bearing: number | null): void {
     for (const { fader, bearing: b } of this.fence) {
       fader.broken = bearing !== null && Math.cos(b - bearing) > Math.cos(FENCE_BREAK_HALF);
-      fader.root.visible = !fader.broken && fader.alpha > 0.02;
+      fader.root.visible = !fader.broken && !fader.sunk && fader.alpha > 0.02;
     }
   }
 
@@ -203,7 +217,7 @@ export class Yard {
     f.alpha = alpha;
     const faded = alpha < 0.999;
     // 다 사라졌으면 그리지 않는다(투명 재질의 정렬·외곽선이 남지 않게)
-    if (f !== this.house) f.root.visible = !f.broken && alpha > 0.02;
+    if (f !== this.house) f.root.visible = !f.broken && !f.sunk && alpha > 0.02;
     for (const p of f.parts) {
       p.mat.transparent = faded;
       p.mat.depthWrite = !faded;

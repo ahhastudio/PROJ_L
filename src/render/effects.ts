@@ -204,6 +204,8 @@ export class Effects {
       this.ensureStreak(v);
       this.stage.origin.add(v.group);
       this.spare[cls].push(v);
+      // 합동기 조합마다의 몸도 미리 만든다
+      if (cls === 'union') for (const u of GAME_DATA.unions) setUnionBody(v, u.id);
     }
     this.spawn(0, -1000, -50, 0xffffff, { vx: 0, vy: 0, vz: 0, life: 0.01, s0: 0, s1: 0, grav: 0, additive: false });
     this.numbers.pop('0', 0, -1000, -50, '#fff', '#000');

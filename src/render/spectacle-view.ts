@@ -238,6 +238,12 @@ export class SpectacleView implements ImpactSink {
     this.screen.apply(dt);
   }
 
+  /** 컷인 얼굴을 한 번 그려 그 셰이더를 미리 만든다. */
+  warmUp(): void {
+    const all = this.party.members.map((m) => m.actor.object);
+    this.cutRenderer.render(all, 0, all);
+  }
+
   /** 디버그: 컷인 진행이 p에 이르면 거기서 멈춰 둔다(스크린샷용, 음수면 끔). */
   debugHoldCut(p: number): void {
     this.debugFreezeCut = p;

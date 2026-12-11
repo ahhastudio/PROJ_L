@@ -342,6 +342,7 @@ export class Game {
   start(): void {
     this.tick(1 / 60);
     this.rig.snap();
+    this.stage.warmUp(() => this.spectacle.warmUp());
     requestAnimationFrame(this.frame);
   }
 
@@ -429,8 +430,8 @@ export class Game {
     // 마당 가림: 마당·공격 박자 동안은 파티 전원을, 그 밖에는 초점을 가리지 않게
     const holding = yardViewHeld(mode, this.beat.holdsYard);
     this.world.setYardTargets(holding ? this.party.chestPoints(this.party.chargers.length > 1 ? 0.5 : this.data.balance.camera.frame.chestHeight, this.chestPts) : NO_POINTS);
-    // 공격할 때는 앞쪽 울타리가 땅으로 내려가 시야를 튼다
-    this.world.duckFence(mode === 'run' || (mode === 'yard' && this.flow.charging) ? this.viewBearing : null, dt);
+    // 울타리와 돌문은 습격 때만 솟는다
+    this.world.raiseFence(mode === 'raid', dt);
     this.world.update(this.rig.focusX, this.rig.focusY);
     this.updateGuide(dt);
     this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt);

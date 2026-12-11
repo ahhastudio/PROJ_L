@@ -45,6 +45,9 @@ declare global {
   interface Window { __sceneReady?: boolean; __shotFreeze?: boolean; __game?: Game; }
 }
 
+/** 게임을 시작하기 전에 몬스터 모델을 기다리는 가장 긴 시간(ms). */
+const MONSTER_WAIT_MS = 8000;
+
 const ALL = [...CLASS_ORDER];
 
 const DEG = Math.PI / 180;
@@ -626,7 +629,9 @@ async function startGame(params: URLSearchParams): Promise<void> {
   const { Game } = await import('./game');
   const { playUnionShow, showStorage } = await import('./union-show');
   const show = params.get('show') === 'union';
-  await Promise.all([preloadAssets(), preloadProps()]);
+  const [assets] = await Promise.all([preloadAssets(), preloadProps()]);
+  // 몬스터 모델까지 기다린다(너무 늦으면 도형으로 시작한다). 도중에 들어오면 멈칫하고 모습도 섞인다
+  await Promise.race([assets.background, new Promise((r) => setTimeout(r, MONSTER_WAIT_MS))]);
   const touch = params.get('touch') === '1' || window.matchMedia?.('(pointer: coarse)').matches === true;
   const game = new Game(
     document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, show ? showStorage() : storage(),

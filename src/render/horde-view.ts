@@ -74,6 +74,12 @@ function farBody(near: THREE.BufferGeometry, height: number, radius: number): TH
   ]);
 }
 
+/** 그 종류의 무리를 한 번에 그릴 가까운 몸과 먼 몸. 도형이 없는 종류면 null. */
+export function mobBodies(type: string, height: number, radius: number): { near: THREE.BufferGeometry; far: THREE.BufferGeometry } | null {
+  const near = mobBody(`mob-${type}`) ?? (BUILDERS[type] ? bakeBody(type) : null);
+  return near && { near, far: mobBody(`mobfar-${type}`) ?? farBody(near, height, radius) };
+}
+
 export class HordeView {
   private readonly root = new THREE.Group();
   private readonly kinds = new Map<string, Kind>();
@@ -100,10 +106,10 @@ export class HordeView {
     const counts = new Map<string, Monster[]>();
     for (const m of monsters) { const l = counts.get(m.type); if (l) l.push(m); else counts.set(m.type, [m]); }
     for (const [type, l] of counts) {
-      const body = mobBody(`mob-${type}`) ?? bakeBody(type);
+      const body = mobBodies(type, l[0].height, l[0].radius)!;
       this.kinds.set(type, {
-        near: this.layer(body, l.length + MAX_CORPSES),
-        far: this.layer(mobBody(`mobfar-${type}`) ?? farBody(body, l[0].height, l[0].radius), l.length),
+        near: this.layer(body.near, l.length + MAX_CORPSES),
+        far: this.layer(body.far, l.length),
       });
     }
     const model = propModels().rock;
