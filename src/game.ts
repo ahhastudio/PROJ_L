@@ -429,6 +429,8 @@ export class Game {
     // 마당 가림: 마당·공격 박자 동안은 파티 전원을, 그 밖에는 초점을 가리지 않게
     const holding = yardViewHeld(mode, this.beat.holdsYard);
     this.world.setYardTargets(holding ? this.party.chestPoints(this.party.chargers.length > 1 ? 0.5 : this.data.balance.camera.frame.chestHeight, this.chestPts) : NO_POINTS);
+    // 공격할 때는 앞쪽 울타리가 땅으로 내려가 시야를 튼다
+    this.world.duckFence(mode === 'run' || (mode === 'yard' && this.flow.charging) ? this.viewBearing : null, dt);
     this.world.update(this.rig.focusX, this.rig.focusY);
     this.updateGuide(dt);
     this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt);
@@ -448,7 +450,9 @@ export class Game {
     if (s.openTree && !this.flow.charging) { this.openTree(); return; }
     const b = this.data.balance;
     this.slotFrame(s);
-    this.companionFrame(dt, playerActive(s));
+    // 합동기의 힘을 모으는 동안은 다 같이 집중한다(자동 공격을 쉰다)
+    if (!(this.flow.charging && this.pick.joined.length > 0)) this.companionFrame(dt, playerActive(s));
+    else this.moveCompanionShots(dt);
     this.pitch = clampPitch(this.pitch + s.pitch, b.camera);
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
     const moving = this.walkFrame(s, dt);
@@ -505,6 +509,11 @@ export class Game {
       this.party.fire(shot.cls, [], bearing);
       this.earn(shot.gold, spot.wx, spot.wy, 2.3);
     }
+    this.moveCompanionShots(dt);
+  }
+
+  /** 이미 쏜 동료의 기술을 날린다. */
+  private moveCompanionShots(dt: number): void {
     for (const p of this.companionShots) p.d += COMPANION_SHOT_SPEED * dt;
     this.companionShots = this.companionShots.filter((p) => p.d < p.endD);
     this.effects.setFlightSpeed(COMPANION_SHOT_SPEED);

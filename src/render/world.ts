@@ -143,6 +143,9 @@ export class World {
   /** 울타리가 그 방위에서 무너졌다(null이면 다시 세운다). */
   breakFence(bearing: number | null): void { this.yard.breakFence(bearing); }
 
+  /** 그 방위 쪽 울타리를 땅으로 내린다(null이면 다시 올린다). */
+  duckFence(bearing: number | null, dt: number): void { this.yard.duckFence(bearing, dt); }
+
   /** 성역: 집 중심 반지름 reach × progress01의 원. */
   setSanctuary(reach: number, progress01: number): void {
     this.wards.setSanctuary(Math.max(0, reach * Math.min(1, Math.max(0, progress01))));
