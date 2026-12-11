@@ -28,7 +28,7 @@ export function barPosition(d: number, max: number): number {
   return Math.min(1, Math.max(0, d / max));
 }
 
-/** 정북 ±1° 안이면 거리 바 끝이 마왕성이다(아니면 '세상의 끝'). */
+/** 정북 ±1° 안이면 거리 바 끝이 마왕성이다(아니면 'World's End'). */
 export function facesCastle(bearing: number): boolean {
   return Math.abs(bearingDelta(bearing, 0)) <= 1 * DEG + 1e-9;
 }
@@ -105,7 +105,7 @@ export interface HudConfig {
   onSlot?: (slot: number) => void;   // 직업 칸(0~3)을 눌렀다
 }
 
-export const CLASS_LABEL: Record<ClassId, string> = { sword: '검사', archer: '궁수', mage: '마법사', priest: '성직자' };
+export const CLASS_LABEL: Record<ClassId, string> = { sword: 'Swordsman', archer: 'Archer', mage: 'Mage', priest: 'Priest' };
 
 /** 화면 곳곳에서 같이 쓰는 그림 글자. */
 export const ICON = {
@@ -182,7 +182,7 @@ export class Hud {
     this.sanctuary = el('div', 'hud-sanctuary', track);
     for (const w of cfg.wards) setLeft(el('div', 'hud-ward', track), barPosition(w, cfg.maxDistance));
     this.best = el('div', 'hud-best', track);
-    el('span', 'hud-best-label', this.best).textContent = '최고';
+    el('span', 'hud-best-label', this.best).textContent = 'Best';
     this.skill = el('div', 'hud-skill', track);
     this.barEnd = el('div', 'hud-bar-end', bar);
     this.barText = el('div', 'hud-bar-text', this.top);
@@ -194,7 +194,7 @@ export class Hud {
     this.goldText = el('span', 'hud-gold-text', goldLine);
     this.treeIcon = el('div', 'hud-tree', right, ICON.tree);
     this.treeIcon.setAttribute('role', 'button');
-    this.treeIcon.setAttribute('aria-label', '스킬트리');
+    this.treeIcon.setAttribute('aria-label', 'Skill tree');
     el('span', 'hud-tree-key', this.treeIcon).textContent = 'T';
     this.treeIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onTree?.(); });
     this.runBox = el('div', 'hud-run', right);
@@ -258,7 +258,7 @@ export class Hud {
     const castle = facesCastle(bearing);
     if (castle !== this.lastFacesCastle) {
       this.lastFacesCastle = castle;
-      this.barEnd.innerHTML = castle ? ICON.castle : '<span>세상의 끝</span>';
+      this.barEnd.innerHTML = castle ? ICON.castle : '<span>World’s End</span>';
       this.barEnd.classList.toggle('castle', castle);
     }
     const raid = v.raid ?? null;
@@ -269,7 +269,7 @@ export class Hud {
     setShown(this.map.el, raid === null);
     if (!raid) this.map.update(v, bearing);
     setText(this.barText, raid
-      ? `${formatNumber(raid.left)}마리 · ${formatDistance(raid.distance)} · ${raid.fence ? `울타리 ${Math.ceil(raid.fence * 100)}%` : `집 ${Math.ceil(raid.house * 100)}%`}`
+      ? `${formatNumber(raid.left)} left · ${formatDistance(raid.distance)} · ${raid.fence ? `Fence ${Math.ceil(raid.fence * 100)}%` : `House ${Math.ceil(raid.house * 100)}%`}`
       : `${formatDistance(v.skillDistance ?? 0)} / ${formatDistance(max)}`);
 
     // 골드·판 중 기록·빨리 감기
@@ -278,12 +278,12 @@ export class Hud {
     this.treeIcon.classList.toggle('glow', v.canBuy === true);
     setShown(this.runBox, v.run !== null);
     if (v.run) {
-      setText(this.killsText, `처치 ${formatNumber(v.run.kills)}`);
-      setText(this.runGoldText, `골드 +${formatNumber(v.run.gold)}`);
+      setText(this.killsText, `Kills ${formatNumber(v.run.kills)}`);
+      setText(this.runGoldText, `Gold +${formatNumber(v.run.gold)}`);
     }
     const ff = v.fastForward > 1.01;
     setShown(this.fast, ff);
-    if (ff) setText(this.fast, `빨리 감기 ×${Math.round(v.fastForward * 10) / 10}`);
+    if (ff) setText(this.fast, `Fast ×${Math.round(v.fastForward * 10) / 10}`);
 
     const power = v.power ?? null;
     setShown(this.power, power !== null);

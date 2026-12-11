@@ -97,12 +97,12 @@ export interface MonsterLookup { monsterAt(id: number, out: StandSpot): Monster 
 /** 기술 하나의 발사 좌표계. */
 interface Frame { ox: number; oy: number; bearing: number; h0: number; slope: number; }
 
-/** 큰 수는 만·억으로 줄여 쓴다. */
+/** 큰 수는 K·M·B로 줄여 쓴다. */
 export function formatNumber(v: number): string {
   const n = Math.max(0, v);
   if (n < 10_000) return String(Math.round(n));
-  if (n < 100_000_000) return `${(n / 10_000).toFixed(n < 100_000 ? 1 : 0)}만`;
-  return `${(n / 100_000_000).toFixed(1)}억`;
+  for (const [size, unit] of [[1e12, 'T'], [1e9, 'B'], [1e6, 'M']] as const) if (n >= size) return `${(n / size).toFixed(1)}${unit}`;
+  return `${(n / 1000).toFixed(n < 100_000 ? 1 : 0)}K`;
 }
 
 export class Effects {

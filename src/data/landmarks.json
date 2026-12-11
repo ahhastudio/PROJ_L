@@ -1,11 +1,11 @@
 [
-  { "id": "boar_chief", "kind": "miniboss", "name": "낮잠 방해꾼 멧돼지 대장", "bearingDeg": 25, "r": 700, "hpMult": 25, "goldMult": 60 },
-  { "id": "moss_stash", "kind": "chest", "name": "이끼 낀 비상금 상자", "bearingDeg": 330, "r": 2600, "hpMult": 8, "goldMult": 40 },
-  { "id": "yawning_knight", "kind": "miniboss", "name": "하품하는 흑기사", "bearingDeg": 35, "r": 8800, "hpMult": 25, "goldMult": 60 },
-  { "id": "lost_lunchbox", "kind": "chest", "name": "잃어버린 도시락 상자", "bearingDeg": 80, "r": 1100, "hpMult": 8, "goldMult": 40 },
-  { "id": "sand_mole", "kind": "miniboss", "name": "모래 먹는 왕두더지", "bearingDeg": 110, "r": 5600, "hpMult": 25, "goldMult": 60 },
-  { "id": "party_fund_safe", "kind": "chest", "name": "마왕군 회식비 금고", "bearingDeg": 60, "r": 9300, "hpMult": 8, "goldMult": 40 },
-  { "id": "snowman_captain", "kind": "miniboss", "name": "눈사람 경비대장", "bearingDeg": 250, "r": 1350, "hpMult": 25, "goldMult": 60 },
-  { "id": "frozen_allowance", "kind": "chest", "name": "꽁꽁 언 용돈 상자", "bearingDeg": 290, "r": 3500, "hpMult": 8, "goldMult": 40 },
-  { "id": "yeti_bro", "kind": "miniboss", "name": "털 뭉치 설인 형님", "bearingDeg": 270, "r": 4800, "hpMult": 25, "goldMult": 60 }
+  { "id": "boar_chief", "kind": "miniboss", "name": "Boar Chief, Nap Ruiner", "bearingDeg": 25, "r": 700, "hpMult": 25, "goldMult": 60 },
+  { "id": "moss_stash", "kind": "chest", "name": "Mossy Rainy-Day Chest", "bearingDeg": 330, "r": 2600, "hpMult": 8, "goldMult": 40 },
+  { "id": "yawning_knight", "kind": "miniboss", "name": "Yawning Black Knight", "bearingDeg": 35, "r": 8800, "hpMult": 25, "goldMult": 60 },
+  { "id": "lost_lunchbox", "kind": "chest", "name": "Lost Lunchbox", "bearingDeg": 80, "r": 1100, "hpMult": 8, "goldMult": 40 },
+  { "id": "sand_mole", "kind": "miniboss", "name": "Sand-Eating Mole King", "bearingDeg": 110, "r": 5600, "hpMult": 25, "goldMult": 60 },
+  { "id": "party_fund_safe", "kind": "chest", "name": "Demon Army Dinner Fund", "bearingDeg": 60, "r": 9300, "hpMult": 8, "goldMult": 40 },
+  { "id": "snowman_captain", "kind": "miniboss", "name": "Snowman Captain", "bearingDeg": 250, "r": 1350, "hpMult": 25, "goldMult": 60 },
+  { "id": "frozen_allowance", "kind": "chest", "name": "Frozen Allowance", "bearingDeg": 290, "r": 3500, "hpMult": 8, "goldMult": 40 },
+  { "id": "yeti_bro", "kind": "miniboss", "name": "Big Brother Yeti", "bearingDeg": 270, "r": 4800, "hpMult": 25, "goldMult": 60 }
 ]

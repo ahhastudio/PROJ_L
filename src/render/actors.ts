@@ -189,6 +189,11 @@ export class Party {
     this.place();
   }
 
+  /** 메인 화면에서는 마당의 파티를 감춘다. */
+  setHidden(on: boolean): void {
+    for (const h of this.heroes) h.actor.object.visible = h.visible && !on;
+  }
+
   /** 주인공이 이불을 덮고 눕는다(눕고 흐른 초, null이면 일어난다). */
   setAsleep(seconds: number | null): void {
     if (seconds === null && this.asleep === null) return;

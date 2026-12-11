@@ -133,23 +133,23 @@ describe('describeEffects', () => {
   });
 
   it('add: 현재 → 다음', () => {
-    expect(describeEffects(node('sword_root'), 0)).toEqual(['검기 힘 +0 → +10']);
-    expect(describeEffects(node('sword_root'), 2)).toEqual(['검기 힘 +20 → +30']);
+    expect(describeEffects(node('sword_root'), 0)).toEqual(['Blade power +0 → +10']);
+    expect(describeEffects(node('sword_root'), 2)).toEqual(['Blade power +20 → +30']);
   });
   it('최대 레벨은 현재 값만', () => {
-    expect(describeEffects(node('sword_root'), 10)).toEqual(['검기 힘 +100 (최대)']);
+    expect(describeEffects(node('sword_root'), 10)).toEqual(['Blade power +100 (max)']);
   });
   it('mul은 거듭제곱', () => {
-    expect(describeEffects(node('sword_edge'), 1)).toEqual(['검기 힘 ×1.15 → ×1.32']);
+    expect(describeEffects(node('sword_edge'), 1)).toEqual(['Blade power ×1.15 → ×1.32']);
   });
   it('퍼센트·미터 단위', () => {
-    expect(describeEffects(node('archer_keep'), 0)).toEqual(['관통 시 힘 유지 +0% → +5%']);
-    expect(describeEffects(node('sword_wide'), 0)).toEqual(['검기 폭 +0m → +1m']);
+    expect(describeEffects(node('archer_keep'), 0)).toEqual(['Power kept when piercing +0% → +5%']);
+    expect(describeEffects(node('sword_wide'), 0)).toEqual(['Blade width +0m → +1m']);
   });
   it('해금·자동 발사', () => {
-    expect(describeEffects(node('archer_unlock'), 0)).toEqual(['궁수 합류 (아직 아님 → 합류)']);
-    expect(describeEffects(node('archer_unlock'), 1)).toEqual(['궁수 합류 (최대)']);
-    expect(describeEffects(node('lazy_autofire'), 0)).toEqual(['자동 발사 (꺼짐 → 켜짐)']);
+    expect(describeEffects(node('archer_unlock'), 0)).toEqual(['Archer joins (no → yes)']);
+    expect(describeEffects(node('archer_unlock'), 1)).toEqual(['Archer joins (max)']);
+    expect(describeEffects(node('lazy_autofire'), 0)).toEqual(['Auto fire (off → on)']);
   });
 });
 
@@ -226,24 +226,24 @@ describe('TreeModel', () => {
     model.select('sword_edge');
     const d = model.detail()!;
     expect(d.title).toBe('???');
-    expect(d.reason).toBe('먼저 필요: 대충 휘두르기');
+    expect(d.reason).toBe('Requires: Lazy Swing');
     expect(d.canBuy).toBe(false);
   });
   it('detail: 골드 부족 이유와 구매 가능 상태', () => {
     const { progress, model } = make();
     model.select('sword_root');
-    expect(model.detail()!.reason).toBe('골드가 15 모자랍니다');
+    expect(model.detail()!.reason).toBe('15 more gold needed');
     progress.gold = 15;
     const d = model.detail()!;
     expect(d.canBuy).toBe(true);
-    expect(d.title).toBe('대충 휘두르기');
+    expect(d.title).toBe('Lazy Swing');
     expect(d.level).toBe('0 / 10');
     expect(d.cost).toBe('15');
   });
   it('선행의 선행도 안 열렸으면 이름을 ???로 보인다', () => {
     const { model } = make();
     model.select('sword_heavy');
-    expect(model.detail()!.reason).toBe('먼저 필요: ???');
+    expect(model.detail()!.reason).toBe('Requires: ???');
   });
 });
 
@@ -258,9 +258,9 @@ describe('글자 배치', () => {
   const all = GAME_DATA.nodes.map((n) => ({ n, boxes: labelBoxes(n, layout.positions[n.id]) }));
 
   it('긴 이름은 줄이고 짧은 이름은 그대로', () => {
-    expect(labelText('대충 휘두르기')).toBe('대충 휘두르기');
-    expect([...labelText('아주아주 길고 긴 이름이다')]).toHaveLength(8);
-    expect(labelText('아주아주 길고 긴 이름이다').endsWith('…')).toBe(true);
+    expect(labelText('Lazy Swing')).toBe('Lazy Swing');
+    expect([...labelText('아주아주 길고 긴 이름이라서 자리가 모자란다')]).toHaveLength(14);
+    expect(labelText('아주아주 길고 긴 이름이라서 자리가 모자란다').endsWith('…')).toBe(true);
   });
   it('이름·가격 상자끼리 겹치지 않는다', () => {
     const boxes = all.flatMap((a) => [a.boxes.name, a.boxes.price]);

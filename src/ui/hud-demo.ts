@@ -40,7 +40,7 @@ export function mountHudDemo(uiRoot: HTMLElement, opts: { touch?: boolean; phase
     cooldowns: { sword: { left: 0.6, seconds: 36 } }, ready: ['priest'], joined: ['priest'],
     fastForward: 4,
   };
-  hud.toast('하품하는 흑기사를 쓰러뜨렸다!', 600);
+  hud.toast('Yawning Black Knight down!', 600);
 
   const input = opts.touch ? new Input({ target: bg, uiRoot, turnSpeed: 1.6 }) : null;
   if (input) {
@@ -58,7 +58,7 @@ export function mountHudDemo(uiRoot: HTMLElement, opts: { touch?: boolean; phase
     input?.poll(1 / 60);
     hud.update(view);
     if (++frames === 3) {
-      hud.goldBurst(98_765, '하품하는 흑기사 첫 처치!', 600);   // 스크린샷에 잡히게 오래 머문다
+      hud.goldBurst(98_765, 'Yawning Black Knight down!', 600);   // 스크린샷에 잡히게 오래 머문다
       window.__sceneReady = true;
     }
     requestAnimationFrame(frame);

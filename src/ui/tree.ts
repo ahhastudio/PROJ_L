@@ -22,9 +22,9 @@ const UNLOCK_R = 36;
 const HUB_R = 44;           // 한가운데 집
 const HALO = 7;             // 구매 가능 노드를 두르는 고리 두께
 const PAD = 44;
-const CHAR_W = 14;          // 이름 글자 하나의 폭(보수적 추정, 14px 굵은 한글)
+const CHAR_W = 8;           // 이름 글자 하나의 폭(보수적 추정, 14px 굵은 로마자)
 const PRICE_CHAR_W = 9;
-const MAX_NAME_CHARS = 8;   // 이보다 길면 줄여 쓴다(전체 이름은 상세 패널에)
+const MAX_NAME_CHARS = 14;  // 이보다 길면 줄여 쓴다(전체 이름은 상세 패널에)
 
 export interface NodePlace { x: number; y: number; r: number; }
 export interface Bounds { minX: number; minY: number; maxX: number; maxY: number; }
@@ -119,25 +119,25 @@ export function visibleNodes(p: Progress, data: GameData): string[] {
 
 interface StatText { label: string; unit?: 'pct' | 'm' }
 const STAT_TEXT: Record<string, StatText> = {
-  chargeTime: { label: '충전 시간' }, sway: { label: '조준 흔들림' }, flightSpeed: { label: '비행 속도' },
-  goldMult: { label: '골드 배율', unit: 'pct' }, autoFire: { label: '자동 발사' }, overtime: { label: '동료가 더 일하는 시간(초)' }, barrage: { label: '함께 날리는 공격' },
-  'sword.power': { label: '검기 힘' }, 'sword.halfWidth': { label: '검기 폭', unit: 'm' }, 'sword.keep': { label: '검기 힘 절약', unit: 'pct' },
-  'archer.power': { label: '화살 힘' }, 'archer.halfWidth': { label: '화살 굵기', unit: 'm' },
-  'archer.pierceKeep': { label: '관통 시 힘 유지', unit: 'pct' },
-  'mage.power': { label: '파이어볼 힘' }, 'mage.halfWidth': { label: '파이어볼 폭', unit: 'm' },
-  'mage.radius': { label: '폭발 반경', unit: 'm' }, 'mage.cost': { label: '관통 힘 소모' },
-  'priest.reach': { label: '성역 거리' }, 'priest.powerSave': { label: '성역 힘 절약', unit: 'pct' },
-  'priest.demonDps': { label: '악마속성 지속 피해' },
-  'priest.power': { label: '빛의 물결 힘' }, 'priest.halfWidth': { label: '빛의 물결 폭', unit: 'm' },
-  'priest.demonMult': { label: '빛의 물결 악마속성 피해', unit: 'pct' }, 'priest.range': { label: '빛의 물결 거리', unit: 'm' },
-  'union.power': { label: '합동기 힘' }, 'union.cooldownMult': { label: '합동 쿨타임' },
-  'house.hp': { label: '집 버티는 힘', unit: 'pct' }, 'house.fence': { label: '울타리 튼튼함' },
-  'house.spikes': { label: '가시 피해(초당 체력)', unit: 'pct' }, 'house.rest': { label: '휴식 효율', unit: 'pct' },
-  'house.tidy': { label: '집 정리 시간' }, 'house.tower': { label: '동료 발사 간격' },
-  'combo.holyBlade': { label: '성역 검기 힘 절약', unit: 'pct' }, 'combo.fireArrow': { label: '불화살 폭발', unit: 'pct' },
-  'combo.shatter': { label: '불탄 적 추가 피해', unit: 'pct' },
+  chargeTime: { label: 'Charge time' }, sway: { label: 'Aim sway' }, flightSpeed: { label: 'Flight speed' },
+  goldMult: { label: 'Gold', unit: 'pct' }, autoFire: { label: 'Auto fire' }, overtime: { label: 'Ally overtime (s)' }, barrage: { label: 'Attacks in flight' },
+  'sword.power': { label: 'Blade power' }, 'sword.halfWidth': { label: 'Blade width', unit: 'm' }, 'sword.keep': { label: 'Blade power saved', unit: 'pct' },
+  'archer.power': { label: 'Arrow power' }, 'archer.halfWidth': { label: 'Arrow width', unit: 'm' },
+  'archer.pierceKeep': { label: 'Power kept when piercing', unit: 'pct' },
+  'mage.power': { label: 'Fireball power' }, 'mage.halfWidth': { label: 'Fireball width', unit: 'm' },
+  'mage.radius': { label: 'Blast radius', unit: 'm' }, 'mage.cost': { label: 'Piercing cost' },
+  'priest.reach': { label: 'Sanctuary reach' }, 'priest.powerSave': { label: 'Power saved in sanctuary', unit: 'pct' },
+  'priest.demonDps': { label: 'Demon damage per second' },
+  'priest.power': { label: 'Light wave power' }, 'priest.halfWidth': { label: 'Light wave width', unit: 'm' },
+  'priest.demonMult': { label: 'Light wave demon damage', unit: 'pct' }, 'priest.range': { label: 'Light wave range', unit: 'm' },
+  'union.power': { label: 'Team attack power' }, 'union.cooldownMult': { label: 'Team cooldown' },
+  'house.hp': { label: 'House toughness', unit: 'pct' }, 'house.fence': { label: 'Fence strength' },
+  'house.spikes': { label: 'Spike damage (health/s)', unit: 'pct' }, 'house.rest': { label: 'Rest', unit: 'pct' },
+  'house.tidy': { label: 'Cleanup time' }, 'house.tower': { label: 'Ally firing interval' },
+  'combo.holyBlade': { label: 'Blade power saved in sanctuary', unit: 'pct' }, 'combo.fireArrow': { label: 'Fire arrow explosion', unit: 'pct' },
+  'combo.shatter': { label: 'Extra damage to burned', unit: 'pct' },
 };
-const UNLOCK_NAME: Record<string, string> = { 'unlock.archer': '궁수', 'unlock.mage': '마법사', 'unlock.priest': '성직자' };
+const UNLOCK_NAME: Record<string, string> = { 'unlock.archer': 'Archer', 'unlock.mage': 'Mage', 'unlock.priest': 'Priest' };
 
 function trim(v: number, digits: number): string {
   return String(Number(v.toFixed(digits)));
@@ -158,13 +158,13 @@ export function describeEffects(def: NodeDef, level: number): string[] {
   return def.effects.map((e) => {
     if (e.op === 'set') {
       const unlock = UNLOCK_NAME[e.stat];
-      if (unlock) return maxed ? `${unlock} 합류 (최대)` : `${unlock} 합류 (아직 아님 → 합류)`;
+      if (unlock) return maxed ? `${unlock} joins (max)` : `${unlock} joins (no → yes)`;
       const label = STAT_TEXT[e.stat]?.label ?? e.stat;
-      return maxed ? `${label} (최대)` : `${label} (꺼짐 → 켜짐)`;
+      return maxed ? `${label} (max)` : `${label} (off → on)`;
     }
-    const st = unionOf(def) ? { label: '이 합동기 힘', unit: 'pct' as const } : STAT_TEXT[e.stat] ?? { label: e.stat };
+    const st = unionOf(def) ? { label: 'This team attack', unit: 'pct' as const } : STAT_TEXT[e.stat] ?? { label: e.stat };
     const at = (lv: number) => (e.op === 'add' ? amount(st, 'add', e.value * lv) : amount(st, 'mul', e.value ** lv));
-    return maxed ? `${st.label} ${at(level)} (최대)` : `${st.label} ${at(level)} → ${at(level + 1)}`;
+    return maxed ? `${st.label} ${at(level)} (max)` : `${st.label} ${at(level)} → ${at(level + 1)}`;
   });
 }
 
@@ -253,9 +253,9 @@ export class TreeModel {
     const hidden = s.kind === 'locked';
     let reason: string | null = null;
     if (s.kind === 'locked') {
-      reason = `먼저 필요: ${s.missing.map((m) => (this.revealed(m) ? this.def(m).name : '???')).join(' 또는 ')}`;
-    } else if (s.kind === 'too-expensive') reason = `골드가 ${formatCost(s.shortfall)} 모자랍니다`;
-    else if (s.kind === 'maxed') reason = '최대 레벨입니다';
+      reason = `Requires: ${s.missing.map((m) => (this.revealed(m) ? this.def(m).name : '???')).join(' or ')}`;
+    } else if (s.kind === 'too-expensive') reason = `${formatCost(s.shortfall)} more gold needed`;
+    else if (s.kind === 'maxed') reason = 'Max level';
     return {
       id: def.id, title: hidden ? '???' : def.name, desc: hidden ? '???' : def.desc, kind: s.kind,
       level: `${s.level} / ${s.maxLevel}`, cost: s.cost === null ? null : formatCost(s.cost),
@@ -314,8 +314,10 @@ export interface TreeScreenOptions {
   onBuy: (nodeId: string) => void;
   /** 돌아가기·마당으로 버튼, Esc·Space로 닫힌 뒤 호출. close()를 코드로 부를 때는 부르지 않는다. */
   onClose: () => void;
-  /** 저장 초기화(확인 창에서 '지우기'를 고른 뒤). 없으면 초기화 버튼을 두지 않는다. */
+  /** 저장 초기화(확인 창에서 'Erase'를 고른 뒤). 없으면 초기화 버튼을 두지 않는다. */
   onReset?: () => void;
+  /** 메인 화면으로(톱니바퀴 안) */
+  onMenu?: () => void;
 }
 
 /** 열자마자 결과 패널을 닫은 Space가 이어서 트리까지 닫지 않게 기다리는 시간(밀리초). */
@@ -383,7 +385,7 @@ export class TreeScreen {
       x.setAttribute('aria-label', label);
       return x;
     };
-    const toYard = iconBtn('tree-to-yard', ICON.house, '마당으로');
+    const toYard = iconBtn('tree-to-yard', ICON.house, 'To the yard');
     toYard.addEventListener('click', () => this.requestClose());
 
     const body = el('div', 'tree-body');
@@ -397,7 +399,7 @@ export class TreeScreen {
     s.append(this.world);
     this.map.append(s, this.buildFaces());
     this.panel = el('aside', 'tree-panel');
-    this.buyBtn = el('button', 'tree-btn tree-buy', '구매');
+    this.buyBtn = el('button', 'tree-btn tree-buy', 'Buy');
     this.buyBtn.type = 'button';
     this.buyBtn.addEventListener('click', () => {
       try { this.model.buySelected(); } finally { this.refresh(); }
@@ -407,19 +409,23 @@ export class TreeScreen {
     // 톱니바퀴 → 휴지통(저장 초기화, 확인 창을 거친다)
     if (o.onReset) {
       const onReset = o.onReset;
-      const reset = iconBtn('tree-reset', ICON.trash, '저장 초기화');
+      const reset = iconBtn('tree-reset', ICON.trash, 'Erase save');
       reset.hidden = true;
-      const gear = iconBtn('tree-gear', ICON.gear, '설정');
-      gear.addEventListener('click', () => { reset.hidden = !reset.hidden; });
+      const gear = iconBtn('tree-gear', ICON.gear, 'Options');
+      const menu = el('button', 'tree-btn tree-menu', 'Main Menu');
+      menu.type = 'button';
+      menu.hidden = true;
+      menu.addEventListener('click', () => o.onMenu?.());
+      gear.addEventListener('click', () => { reset.hidden = !reset.hidden; menu.hidden = reset.hidden || !o.onMenu; });
       this.resetBtn = reset;
-      top.append(reset, gear);
+      top.append(menu, reset, gear);
       const box = el('div', 'tree-confirm');
       box.hidden = true;
       const card = el('div', 'tree-confirm-card');
-      card.append(el('p', 'tree-confirm-text', '저장을 지우고 처음부터 시작할까요?'));
+      card.append(el('p', 'tree-confirm-text', 'Erase your save and start over?'));
       const row = el('div', 'tree-confirm-row');
-      const yes = el('button', 'tree-btn tree-confirm-yes', '지우기');
-      const no = el('button', 'tree-btn tree-confirm-no', '취소');
+      const yes = el('button', 'tree-btn tree-confirm-yes', 'Erase');
+      const no = el('button', 'tree-btn tree-confirm-no', 'Cancel');
       yes.type = no.type = 'button';
       row.append(no, yes);
       card.append(row);
@@ -645,9 +651,9 @@ export class TreeScreen {
     const zoom = (f: number) => () => {
       this.setView(zoomAt(this.view, f, this.size.w / 2, this.size.h / 2, this.layout.bounds, this.size));
     };
-    mk('＋', '확대', zoom(1.3));
-    mk('－', '축소', zoom(1 / 1.3));
-    mk('◎', '뿌리로 돌아가기', () => this.glideTo(this.overview()));
+    mk('＋', 'Zoom in', zoom(1.3));
+    mk('－', 'Zoom out', zoom(1 / 1.3));
+    mk('◎', 'Back to center', () => this.glideTo(this.overview()));
     return box;
   }
 
@@ -662,7 +668,7 @@ export class TreeScreen {
     scroll.append(el('h2', 'tree-name', d.title));
     const rows = el('dl', 'tree-rows');
     const row = (k: string, v: string) => { rows.append(el('dt', '', k), el('dd', '', v)); };
-    row('레벨', d.level);
+    row('Level', d.level);
     scroll.append(rows);
     if (d.effects.length > 0) {
       const ul = el('ul', 'tree-effects');
