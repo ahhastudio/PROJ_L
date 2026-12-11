@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { CLASS_ORDER } from '../../src/sim/types';
 import { describe, expect, it } from 'vitest';
 import manifest from '../../src/render/asset-manifest.json';
 import type { Anim, ManifestEntry } from '../../src/render/assets';
@@ -31,7 +32,7 @@ describe('asset-manifest.json', () => {
         expect(names, `${kind}.${anim}`).toContain(clip);
       }
       // 반복 동작과 공격·쓰러짐은 반드시 클립이 있다(맞음은 클립이 없으면 몸을 젖힌다)
-      for (const anim of ['idle', 'walk', 'charge', 'sweep', 'attack', 'death'] as const) expect(e.clips[anim], `${kind}.${anim}`).toBeTruthy();
+      for (const anim of ['idle', 'walk', 'charge', 'sweep', 'attack', 'death'] as const) if (anim !== 'attack' || !(CLASS_ORDER as readonly string[]).includes(kind)) expect(e.clips[anim], `${kind}.${anim}`).toBeTruthy();     // 용사의 공격은 hero-pose.ts
       if (e.animUrl) expect(e.clips.rest, `${kind}.rest`).toBeTruthy();     // 용사는 노는 동작도
       expect(e.color).toMatch(/^#[0-9a-f]{6}$/i);
       expect(e.scale).toBeGreaterThan(0);

@@ -9,7 +9,9 @@ import { LANDMARK_BUILDERS } from './primitive-landmarks';
 import { createPrimitiveActor } from './primitive-actors';
 import { ACTOR_COLORS, BUILDERS as RIG_BUILDERS, bindWeaponCharge, type Rig } from './primitive-rigs';
 import { CLASS_ORDER, type ClassId } from '../sim/types';
-import { CHARGE_TURNS, boneAngles, chargeClipWeight, followCharge, type Axis } from './charge-pose';
+import { chargeClipWeight, followCharge, poseAmount, trembleAmp } from './charge-pose';
+import { STRIKE_AT, attackWeight, heroPose, wrapSpin } from './hero-pose';
+import { WEAPON_CORE } from './hero-weapons';
 import { FACES, faceOf } from './face';
 import { walkClip } from './gait';
 import { addOutline, toonMaterial } from './toon';
@@ -92,7 +94,6 @@ const LIE_Z = 0.8;
 const SEAT_Z = -0.05;
 /** 차지 자세에서 공격 클립으로 넘어가는 섞는 시간(초): 짧되 튀지 않게 */
 const ATTACK_FADE = 0.12;
-const AXES: Record<Axis, THREE.Vector3> = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
 /** 쓰러지는 클립은 death 시간의 이만큼 안에 끝내고, 나머지 시간에 가라앉으며 줄어든다. */
 const DEATH_CLIP_SHARE = 0.6;
 
@@ -352,8 +353,8 @@ const HELD_WEAPON = 'heldWeapon';
 const HELD_BROOM = 'heldBroom';
 
 /**
- * glb 배우. 용사(CHARGE_TURNS가 있는 종류)는 setCharge로 차지 자세를 받는다: 대기·차지 클립을 차지 비율로 섞고,
- * 그 위에 팔·허리·무기 뼈를 배우 기준으로 더 돌리며(charge-pose.ts), 높은 차지에서 떤다. 쥔 소품(시위·구슬·성물)도 차지를 따른다.
+ * glb 배우. 용사는 setCharge로 차지 자세를 받는다: 대기·차지 클립을 차지 비율로 섞고,
+ * 그 위에 팔·무기와 온몸을 차지·공격 자세로 움직이며(hero-pose.ts), 높은 차지에서 떤다. 쥔 소품(시위·구슬·성물)도 차지를 따른다.
  * 쏘면 자세는 조금 천천히 풀리고 공격 클립이 그 자세에서 섞여 들어온다.
  */
 class GlbActor implements Actor {
@@ -361,7 +362,6 @@ class GlbActor implements Actor {
   private readonly cls: ClassId | null;
   private readonly bones: (THREE.Object3D | null)[] = [];
   private readonly saved: THREE.Quaternion[] = [];
-  private readonly angles: number[] = [];
   private readonly weaponFx: ((pull: number, t: number) => void) | null;
   private chargeTarget = 0;
   private chargeLevel = 0;
@@ -376,6 +376,17 @@ class GlbActor implements Actor {
   private readonly qr = new THREE.Quaternion();
   /** 맞았을 때 젖히고, 쓰러진 뒤 가라앉는 데 쓰는 중간 관절 */
   private readonly pose = new THREE.Group();
+  /** 공격하며 돌고 뛰고 눌리는 관절 */
+  private readonly act = new THREE.Group();
+  private readonly weaponCore: THREE.Object3D | null;
+  /** 무기 묶음 안에서 무기가 돌아간 만큼의 거꾸로 */
+  private readonly coreTurn = new THREE.Quaternion();
+  private readonly handR: THREE.Object3D | null;
+  private readonly handL: THREE.Object3D | null;
+  private readonly va = new THREE.Vector3();
+  private readonly vb = new THREE.Vector3();
+  private readonly vc = new THREE.Vector3();
+  private readonly m4 = new THREE.Matrix4();
   private readonly mixer: THREE.AnimationMixer;
   private readonly actions = new Map<Anim, THREE.AnimationAction>();
   private loopAnim: Anim = 'idle';
@@ -389,20 +400,25 @@ class GlbActor implements Actor {
   constructor(private readonly tpl: Template, kind = '') {
     const model = cloneSkinned(tpl.model);
     shareSkeletons(model);
-    this.pose.add(model);
+    this.act.add(model);
+    this.pose.add(this.act);
     this.object.add(this.pose);
     this.mixer = new THREE.AnimationMixer(model);
     this.mixer.addEventListener('finished', (ev) => this.onFinished(ev.action as THREE.AnimationAction));
     this.weapon = model.getObjectByName(HELD_WEAPON) ?? null;
     this.broom = model.getObjectByName(HELD_BROOM) ?? null;
-    this.faceShift = kind in CHARGE_TURNS ? kind.length * 2.3 : Math.random() * 13;     // 다 같이 깜빡이지 않게
-    this.cls = kind in CHARGE_TURNS ? kind as ClassId : null;
+    this.faceShift = HERO_KINDS.has(kind) ? kind.length * 2.3 : Math.random() * 13;     // 다 같이 깜빡이지 않게
+    this.cls = HERO_KINDS.has(kind) ? kind as ClassId : null;
+    this.handR = model.getObjectByName('hand_r') ?? null;
+    this.handL = model.getObjectByName('hand_l') ?? null;
+    this.weaponCore = this.weapon?.getObjectByName(WEAPON_CORE) ?? null;
     if (this.cls) {
-      for (const t of CHARGE_TURNS[this.cls]) {
-        const bone = model.getObjectByName(t.bone) ?? null;
+      for (const bone of [this.weapon, ...['upperarm_r', 'lowerarm_r', 'upperarm_l', 'lowerarm_l'].map((n) => model.getObjectByName(n) ?? null)]) {
         this.bones.push(bone);
         this.saved.push(bone ? bone.quaternion.clone() : new THREE.Quaternion());
       }
+      for (let o: THREE.Object3D | null = this.weaponCore; o && o !== this.weapon; o = o.parent) this.coreTurn.premultiply(o.quaternion);
+      this.coreTurn.invert();
     }
     if (tpl.rest === 'seat') {
       this.seat = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.8, 10), toonMaterial(0x7a4f2c));
@@ -600,8 +616,10 @@ class GlbActor implements Actor {
     }
     this.mixer.update(dt);
     this.applyStride();
-    this.applyChargeTurns();
-    const want = this.chargeTarget > 0 && this.shot !== 'death' ? this.chargeLevel : 0;
+    this.applyHeroPose();
+    // 쏘는 순간까지는 시위를 당긴 채로
+    const drawn = this.shot === 'attack' && this.shotT < STRIKE_AT ? 1 : 0;
+    const want = this.chargeTarget > 0 && this.shot !== 'death' ? this.chargeLevel : drawn;
     this.pull += (want - this.pull) * (1 - Math.exp(-(want > this.pull ? 10 : 40) * dt));
     this.weaponFx?.(this.pull, this.clock);
     if (this.broom) {
@@ -648,26 +666,70 @@ class GlbActor implements Actor {
     this.pose.position.set(0, LIE_Y * k, LIE_Z * k);
   }
 
-  /**
-   * 차지 자세: 뼈마다 배우 기준 축으로 더 돌린다. 뼈의 새 로컬 회전 = M⁻¹·R·M·로컬, M = 배우⁻¹·부모(월드 회전).
-   * 부모 뼈부터 차례로 돌려 자식은 부모가 돈 뒤의 자세에 더한다.
-   */
-  private applyChargeTurns(): void {
-    if (!this.cls) return;
+  /** 뼈와 무기의 원래 회전을 적어 둔다(다음 프레임 첫머리에 되돌린다). */
+  private saveBones(): void {
     for (let i = 0; i < this.bones.length; i++) { const b = this.bones[i]; if (b) this.saved[i].copy(b.quaternion); }
-    if (this.chargeLevel <= 0) return;
-    const turns = CHARGE_TURNS[this.cls];
-    boneAngles(this.cls, this.chargeLevel, this.clock, this.angles);
-    this.object.getWorldQuaternion(this.qa).invert();
-    for (let i = 0; i < turns.length; i++) {
-      const bone = this.bones[i];
-      if (!bone?.parent || Math.abs(this.angles[i]) < 1e-5) continue;
-      bone.parent.getWorldQuaternion(this.qp);
-      this.qm.copy(this.qa).multiply(this.qp);                       // M = 배우⁻¹·부모
-      this.qr.setFromAxisAngle(AXES[turns[i].axis], this.angles[i]);
-      this.qp.copy(this.qm).invert().multiply(this.qr).multiply(this.qm);
-      bone.quaternion.premultiply(this.qp);
+  }
+
+  /** 차지·공격 자세: 팔과 무기를 그쪽으로 돌리고 온몸을 움직인다(hero-pose.ts). */
+  private applyHeroPose(): void {
+    if (!this.cls) return;
+    this.saveBones();
+    const act = this.act;
+    act.position.set(0, 0, 0);
+    act.rotation.set(0, 0, 0);
+    act.scale.setScalar(1);
+    if (this.bed || this.restLevel > 0) return;
+    const attacking = this.shot === 'attack', charge = poseAmount(this.chargeLevel);
+    const w = attacking ? Math.max(attackWeight(this.shotT), this.shotT < 0.2 ? charge : 0) : charge;
+    if (w <= 0.001) {
+      // 검은 어깨에 걸치고 다닌다
+      if (this.cls === 'sword' && this.weapon?.visible) { this.object.updateWorldMatrix(true, true); act.getWorldQuaternion(this.qa); this.turnWeapon([-0.35, 0.8, -0.5], [0, 0.5, 0.8], 1); }
+      return;
     }
+    const p = heroPose(this.cls, attacking ? this.shotT : 0);
+    const shake = attacking ? 0 : Math.sin(this.clock * 41) * trembleAmp(this.chargeLevel);
+    act.rotation.set((p.lean + shake) * w, wrapSpin(p.spin) * w, 0, 'YXZ');
+    act.position.set(0, p.up * w, p.step * w);
+    this.object.updateWorldMatrix(true, true);
+    act.getWorldQuaternion(this.qa);
+    const [, upR, loR, upL, loL] = this.bones, handR = this.handR, handL = this.handL;
+    this.aimBone(upR, loR, p.armR, w);
+    this.aimBone(loR, handR, p.armR, w);
+    this.aimBone(upL, loL, p.armL, w);
+    this.aimBone(loL, handL, p.armL, w);
+    this.turnWeapon(p.wy, p.wz, w);
+    const s = 1 + (p.squash - 1) * w;
+    act.scale.set(1 / Math.sqrt(s), s, 1 / Math.sqrt(s));
+  }
+
+  /** 뼈에서 child로 뻗은 방향을 몸 기준 dir 쪽으로 w만큼 돌린다. */
+  private aimBone(bone: THREE.Object3D | null, child: THREE.Object3D | null, dir: readonly [number, number, number], w: number): void {
+    if (!bone?.parent || !child) return;
+    bone.getWorldPosition(this.va);
+    child.getWorldPosition(this.vb).sub(this.va).normalize();
+    this.va.set(dir[0], dir[1], dir[2]).normalize().applyQuaternion(this.qa);
+    this.qr.setFromUnitVectors(this.vb, this.va);
+    this.qm.identity().slerp(this.qr, w);
+    bone.parent.getWorldQuaternion(this.qp);
+    // 뼈의 새 로컬 회전 = 부모⁻¹·돌림·부모·로컬
+    bone.quaternion.premultiply(this.qp).premultiply(this.qm).premultiply(this.qp.invert());
+    bone.updateWorldMatrix(false, true);
+  }
+
+  /** 무기의 자루→끝을 몸 기준 wy로, 날을 wz 쪽으로 w만큼 돌린다. */
+  private turnWeapon(wy: readonly [number, number, number], wz: readonly [number, number, number], w: number): void {
+    const holder = this.weapon, core = this.weaponCore;
+    if (!holder?.parent || !core) return;
+    const y = this.va.set(wy[0], wy[1], wy[2]).normalize(), z = this.vb.set(wz[0], wz[1], wz[2]);
+    z.addScaledVector(y, -z.dot(y)).normalize();
+    this.m4.makeBasis(this.vc.crossVectors(y, z), y, z);
+    this.qr.setFromRotationMatrix(this.m4).premultiply(this.qa);
+    // 자루 묶음이 가질 회전 = 부모⁻¹·목표·(묶음 안 무기의 회전)⁻¹
+    holder.parent.getWorldQuaternion(this.qp).invert();
+    this.qm.copy(this.qp).multiply(this.qr).multiply(this.coreTurn);
+    holder.quaternion.slerp(this.qm, w);
+    holder.updateWorldMatrix(false, true);
   }
 }
 

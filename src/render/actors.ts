@@ -3,6 +3,7 @@
 // 모두 stage.origin(떠다니는 원점) 아래 Stage.place로 놓인다. 들판 몬스터는 monster-view.ts.
 import * as THREE from 'three';
 import { Bed } from './bed';
+import { SwingTrail } from './swing-trail';
 import { clampToYard, toWorld } from '../sim/field';
 import { CLASS_ORDER } from '../sim/types';
 import type { Balance, ClassId } from '../sim/types';
@@ -40,6 +41,8 @@ const ARRIVED = 0.45;
 export interface PartyMember { readonly cls: ClassId; readonly actor: Actor; readonly visible: boolean; readonly cleaning: boolean; }
 
 interface Hero {
+  /** 공격하는 동안 남는 빛 띠와 남은 시간(초) */
+  trail: SwingTrail; swing: number;
   cls: ClassId; actor: Actor; walker: Walker; settled: boolean; glow: THREE.Sprite; flash: number; cleaning: boolean; visible: boolean; loop: Anim;
   /** 발사 박자의 차례 공격: 남은 초(음수면 예약 없음), 이번 박자에 이미 휘둘렀나, 박자가 열려 있나(sim 발사를 아직 안 받음) */
   volleyIn: number; volleyDone: boolean; volleyOpen: boolean;
@@ -48,6 +51,9 @@ interface Hero {
 }
 
 const chargeable = (a: Actor): a is ChargeableActor => typeof (a as Partial<ChargeableActor>).setCharge === 'function';
+
+/** 공격하고 빛 띠가 남는 시간(초). */
+const SWING_SECONDS = 0.5;
 
 export class Party {
   private readonly stage: Stage;
@@ -77,6 +83,7 @@ export class Party {
   /** 합동기에 불려 와 주인공 곁에 서는 동료 */
   private gather: readonly ClassId[] = [];
   private readonly tmp = new THREE.Vector3();
+  private readonly tmp2 = new THREE.Vector3();
 
   constructor(stage: Stage, balance: Balance) {
     this.stage = stage;
@@ -94,7 +101,9 @@ export class Party {
       glow.visible = false;
       (actor.object.getObjectByName(WEAPON_TIP) ?? actor.object).add(glow);
       actor.play('idle');
-      this.heroes.push({ cls, actor, walker: new Walker(), settled: false, glow, flash: 0, cleaning: false, visible: false, loop: 'idle', volleyIn: -1, volleyDone: false, volleyOpen: false, awake: 0, shotBearing: 0 });
+      const trail = new SwingTrail(balance.spectacle.colors[cls]);
+      stage.origin.add(trail.mesh);
+      this.heroes.push({ trail, swing: 0, cls, actor, walker: new Walker(), settled: false, glow, flash: 0, cleaning: false, visible: false, loop: 'idle', volleyIn: -1, volleyDone: false, volleyOpen: false, awake: 0, shotBearing: 0 });
     }
     stage.origin.add(this.bed.group);
     this.place();
@@ -223,7 +232,7 @@ export class Party {
    */
   fire(cls: ClassId | 'union', members: readonly ClassId[] = [], bearing?: number): void {
     // 합동기: 참여자(members) 모두가 한꺼번에 휘두른다
-    if (cls === 'union') { for (const h of this.heroes) if (h.visible && !h.cleaning && members.includes(h.cls)) { h.flash = 1; this.strike(h); } return; }
+    if (cls === 'union') { for (const h of this.heroes) if (h.visible && !h.cleaning && members.includes(h.cls)) { h.flash = 1; if (!(h.volleyOpen && h.volleyDone)) this.strike(h); h.volleyOpen = false; } return; }
     const h = this.heroes.find((x) => x.cls === cls);
     if (!h || h.cleaning) return;
     h.flash = 1;
@@ -292,9 +301,25 @@ export class Party {
     return !h.cleaning && this.charge > 0 && (this.posing.length > 0 ? this.posing.includes(h.cls) : h.cls === this.mainCls);
   }
 
+  /** 공격하는 동안 무기가 지나간 자리에 빛 띠를 남긴다(활은 빼고). */
+  private swingTrail(h: Hero, dt: number): void {
+    if (h.swing > 0) {
+      h.swing -= dt;
+      const tip = h.cls !== 'archer' && h.visible ? h.actor.object.getObjectByName(WEAPON_TIP) : null;
+      const grip = tip && h.actor.object.getObjectByName('weaponCore');
+      if (tip && grip) {
+        h.actor.object.updateWorldMatrix(true, true);
+        const at = this.stage.origin.position;
+        h.trail.push(tip.getWorldPosition(this.tmp).sub(at), grip.getWorldPosition(this.tmp2).sub(at));
+      }
+    }
+    h.trail.update(dt);
+  }
+
   private strike(h: Hero): void {
     h.volleyDone = true;
     h.volleyIn = -1;
+    h.swing = SWING_SECONDS;
     h.actor.play('attack');
   }
 
@@ -307,6 +332,7 @@ export class Party {
         if (h.volleyIn <= 0) { this.strike(h); h.flash = Math.max(h.flash, 0.8); }
       }
       h.actor.update(dt);
+      this.swingTrail(h, dt);
       h.flash = Math.max(0, h.flash - dt * 4);
       const charging = this.charging(h);
       const g = this.glowGain;

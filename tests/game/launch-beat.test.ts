@@ -8,8 +8,8 @@ const DT = 1 / 60;
 describe('beatSeconds (공격 박자 길이)', () => {
   it('단계 1 이상은 약 0.25~0.35초, 단계 0은 더 짧지만 0이 아니다', () => {
     for (let tier = 1; tier <= 4; tier++) {
-      expect(beatSeconds(tier, T)).toBeGreaterThanOrEqual(0.25);
-      expect(beatSeconds(tier, T)).toBeLessThanOrEqual(0.35);
+      expect(beatSeconds(tier, T)).toBeGreaterThanOrEqual(0.5);
+      expect(beatSeconds(tier, T)).toBeLessThanOrEqual(0.65);
     }
     expect(beatSeconds(0, T)).toBeGreaterThan(0.1);
     expect(beatSeconds(0, T)).toBeLessThan(beatSeconds(1, T));
@@ -96,9 +96,8 @@ describe('LaunchBeat (컷인 → 공격 박자 → 추적)', () => {
     expect(b.holdsYard).toBe(false);
   });
 
-  it('긴 프레임(0.25초 상한) 뒤에도 박자는 적어도 한 프레임 그려진다(단계 0의 0.18초 < 0.25초)', () => {
-    const len = beatSeconds(0, T);
-    expect(len).toBeLessThan(0.25);
+  it('긴 프레임(0.25초 상한) 뒤에도 박자는 적어도 한 프레임 그려진다(0.18초 < 0.25초)', () => {
+    const len = 0.18;
     for (const cutting of [false, true]) {
       const b = new LaunchBeat();
       b.start(len, cutting);

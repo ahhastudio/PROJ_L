@@ -206,15 +206,16 @@ const posesScene = (r: number, side: boolean, attack = -1, profile = false): Sce
     else rig.setYard(spot.x, spot.y, spot.bearing, chargeZoom(r));
     view.update(rig.focusX, rig.focusY, dt);
     if (attack < 0) { party.update(dt); return; }
-    // 고정 dt로 진행: 만충 1초 → 놓고 넷이 공격 → attack초 뒤 멈춤
-    t += STEP;
-    if (t >= 1 && !fired) {
-      fired = true;
-      party.setCharge(0);
-      for (const cls of CLASS_ORDER) party.fire(cls);
+    // 고정 dt로 진행: 만충 1초 → 놓고 넷이 공격 → attack초 뒤 자세로 멈춤(한 번에 진행)
+    while (!fired || t < 1 + attack) {
+      t += STEP;
+      if (t >= 1 && !fired) {
+        fired = true;
+        party.setCharge(0);
+        for (const cls of CLASS_ORDER) party.fire(cls);
+      }
+      party.update(STEP);
     }
-    party.update(STEP);
-    if (fired && t >= 1 + attack) window.__shotFreeze = true;
   };
 };
 
@@ -572,6 +573,8 @@ const SCENES: Record<string, SceneSetup> = {
   'poses-side100': posesScene(1, true),
   'poses-rest': restScene,
   'poses-attack': posesScene(1, true, 0.18),
+  ...Object.fromEntries([0, 12, 20, 45].map((c) => [`poses-back${c}`, posesScene(1, false, c / 100)])),
+  ...Object.fromEntries([5, 12, 20, 28, 36, 45, 55, 70].map((c) => [`poses-hit${c}`, posesScene(1, true, c / 100)])),
   'poses-profile0': posesScene(0, true, -1, true),
   'poses-profile100': posesScene(1, true, -1, true),
   field: yardScene(SPOTS.e, 0.4, EAST_SEED),

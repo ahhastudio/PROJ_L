@@ -27,6 +27,7 @@ import { CompanionSim, companions } from './sim/companions';
 import { GAME_DATA } from './sim/data';
 import { chaseView, endGlide, launchSpeedCap } from './chase';
 import { StowGate } from './barrage';
+import { STRIKE_AT } from './render/hero-pose';
 import { FlightWindow } from './render/flight-window';
 import { Blackout, FADE_OUT, napCamera, wakes } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
@@ -743,7 +744,8 @@ export class Game {
     r.scale = Math.min(r.scale, launchSpeedCap(r.flown, beatSeconds(this.spectacle.tier, this.data.balance.spectacle)) / r.stats.flightSpeed);
     this.effects.quiet = r.scale > QUIET_SCALE;
     this.steerFrame(s, dt, r);
-    const n = this.stepper.advance(fx, r.scale);
+    // 공격 동작이 무기를 휘두르는 때에 맞춰 기술이 나간다
+    const n = this.beat.phase === 'beat' && this.beat.elapsed < STRIKE_AT ? 0 : this.stepper.advance(fx, r.scale);
     this.stepsTotal += n;
     this.maxStepsInFrame = Math.max(this.maxStepsInFrame, n);
     this.maxRunScale = Math.max(this.maxRunScale, r.scale);
