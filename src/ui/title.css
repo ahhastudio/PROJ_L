@@ -1,22 +1,22 @@
 /* 메인 화면: 한 장 그림 위에 제목과 팻말 메뉴 */
 .in-title > :not(.title-ui) { visibility: hidden !important; }
-.title-ui { position: absolute; inset: 0; z-index: 20; overflow: hidden; pointer-events: auto; transition: opacity 0.5s; background: #32aefd; font-family: 'Segoe Print', 'Chalkboard SE', 'Comic Sans MS', 'Comic Neue', system-ui, sans-serif; --u: min(1vw, 1.78vh); }
+.title-ui { position: absolute; inset: 0; z-index: 20; overflow: hidden; pointer-events: auto; transition: opacity 0.5s; background: #5c9e2e; font-family: 'Segoe Print', 'Chalkboard SE', 'Comic Sans MS', 'Comic Neue', system-ui, sans-serif; --u: min(1vw, 1.78vh); }
 .title-ui.gone { pointer-events: none; background: none; }
-/* 그림은 늘 가로를 꽉 채운다. 화면이 더 길쭉하면 위아래를 자르고, 덜 길쭉하면 아래에 붙이고 위는 하늘빛으로 */
-.title-art { position: absolute; left: 0; width: 100vw; height: 56.25vw; top: max(100vh - 56.25vw, (100vh - 56.25vw) * 0.6); background-size: 100% 100%; transform-origin: 76% 92%; }
+/* 그림은 늘 가로를 꽉 채운다. 화면이 더 길쭉하면 위아래를 자르고, 덜 길쭉하면 아래에 붙이고 위는 나뭇잎 빛으로 */
+.title-art { position: absolute; left: 0; width: 100vw; height: 56.25vw; top: max(100vh - 56.25vw, (100vh - 56.25vw) * 0.6); background-size: 100% 100%; transform-origin: 74% 95%; }
 .leaving .title-art { transition: transform 0.7s cubic-bezier(0.6, 0, 1, 0.6); transform: scale(1.35) rotate(-1.5deg); }
 .title-white { position: absolute; inset: 0; background: #fffaeb; opacity: 0; pointer-events: none; }
-.title-logo { position: absolute; left: 31%; top: calc(var(--u) * 1.6); width: calc(var(--u) * 50); transform: translateX(-50%); transform-origin: 50% 100%; animation: title-doze 4.4s ease-in-out infinite; filter: drop-shadow(0 calc(var(--u) * 0.5) 0 rgba(29, 20, 32, 0.3)); pointer-events: none; }
+.title-logo { position: absolute; left: 26.6%; top: calc(var(--u) * 2); width: calc(var(--u) * 47); transform: translateX(-50%); transform-origin: 50% 100%; animation: title-doze 4.4s ease-in-out infinite; filter: drop-shadow(0 calc(var(--u) * 0.5) 0 rgba(29, 20, 32, 0.3)); pointer-events: none; }
 @keyframes title-doze { 0%, 100% { transform: translateX(-50%) rotate(-1deg) scaleY(1); } 50% { transform: translateX(-50%) rotate(0.6deg) scaleY(0.955); } }
 /* 자는 용사의 숨소리 */
-.title-art > i { position: absolute; left: 58%; top: 37%; font: 900 2.6vw/1 system-ui, sans-serif; color: #fff6e0; -webkit-text-stroke: 0.5vw var(--ink); paint-order: stroke fill; opacity: 0; pointer-events: none; animation: title-z 3.3s linear infinite; }
-@keyframes title-z { 0% { opacity: 0; transform: scale(0.4); } 20% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-2.5vw, -8vw) rotate(-18deg) scale(1.2); } }
+.title-art > i { position: absolute; left: 57%; top: 33%; font: 900 2.6vw/1 system-ui, sans-serif; color: #fff6e0; -webkit-text-stroke: 0.5vw var(--ink); paint-order: stroke fill; opacity: 0; pointer-events: none; animation: title-z 3.3s linear infinite; }
+@keyframes title-z { 0% { opacity: 0; transform: scale(0.4); } 20% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-2.6vw, -10vw) rotate(-18deg) scale(1.2); } }
 /* 팻말의 글자 */
-.title-plank { position: absolute; left: 3.6%; width: 19.6%; height: 9.7%; box-sizing: border-box; appearance: none; border: 0; margin: 0; padding: 0 0.8vw; background: none; outline: 0; cursor: pointer; font-family: inherit; font-weight: 900; font-size: 2.4vw; line-height: 1; color: var(--ink); display: flex; align-items: center; justify-content: center; white-space: nowrap; }
-.title-plank:nth-child(1) { top: 47.6%; }
-.title-plank:nth-child(2) { top: 58.75%; }
-.title-plank:nth-child(3) { top: 69.95%; }
-.title-plank:nth-child(4) { top: 81.2%; }
+.title-plank { position: absolute; box-sizing: border-box; appearance: none; border: 0; margin: 0; padding: 0 0.8vw; background: none; outline: 0; cursor: pointer; font-family: inherit; font-weight: 900; font-size: 2.4vw; line-height: 1; color: var(--ink); display: flex; align-items: center; justify-content: center; white-space: nowrap; }
+.title-plank:nth-child(1) { left: 4.06%; top: 48.61%; width: 19.38%; height: 8.15%; rotate: -1.2deg; }
+.title-plank:nth-child(2) { left: 4.38%; top: 58.70%; width: 18.33%; height: 7.59%; rotate: -2deg; }
+.title-plank:nth-child(3) { left: 4.74%; top: 67.50%; width: 18.12%; height: 7.78%; rotate: -3.3deg; }
+.title-plank:nth-child(4) { left: 5.47%; top: 76.94%; width: 16.77%; height: 7.59%; rotate: -6.5deg; }
 /* 고른 팻말: 그림의 먹선은 남기고 노랗게 */
 button.title-plank:focus, .title-slider:focus-within { background: #ffd23f; mix-blend-mode: multiply; }
 .title-note { cursor: default; font-size: 1.7vw; }
