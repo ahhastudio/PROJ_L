@@ -115,3 +115,26 @@
   .tree-panel-scroll { padding: 10px 12px 4px; }
   .tree-buy { margin: 6px 12px 10px; }
 }
+
+/* 한가운데 집, 직업 얼굴, 새로 나타나는 칸 */
+.tree-hub { pointer-events: none; fill: #cdb892; }
+.tree-hub circle { fill: #262b3a; stroke: #cdb892; stroke-width: 3; }
+.tree-node .face { pointer-events: none; }
+.tree-node .face > div { width: 100%; height: 100%; }
+.tree-node.k-too-expensive:not(.bought) .face { filter: grayscale(0.8) brightness(0.7); }
+.tree-node .pop { animation: tree-pop 0.45s cubic-bezier(0.3, 1.8, 0.5, 1) both; }
+.tree-faces { position: absolute; left: 12px; top: 12px; display: flex; gap: 10px; cursor: default; }
+.tree-face {
+  position: relative; width: 52px; height: 52px; padding: 0; border: 3px solid var(--b); background-color: #262b3a; cursor: pointer;
+  touch-action: manipulation; transition: transform 0.12s;
+}
+.tree-face[hidden] { display: none; }
+.tree-face:hover { transform: scale(1.1); }
+.tree-face.off { filter: grayscale(0.8) brightness(0.75); }
+.tree-face.can::after {
+  content: ''; position: absolute; right: -4px; top: -4px; width: 13px; height: 13px; border-radius: 50%;
+  background: var(--gold); border: 2px solid var(--bg);
+}
+@keyframes tree-pop { from { transform: scale(0); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tree-node .pop { animation: none; } }
+.tree-node .face ~ .lvl { fill: #fff; stroke: var(--bg); stroke-width: 4px; }
