@@ -29,9 +29,15 @@ export interface NodePlace { x: number; y: number; r: number; }
 export interface Bounds { minX: number; minY: number; maxX: number; maxY: number; }
 export interface Layout { positions: Record<string, NodePlace>; edges: { from: string; to: string }[]; bounds: Bounds; }
 
+/** 조합 하나의 합동기를 키우는 노드면 그 조합의 직업들. */
+function unionOf(def: NodeDef): readonly ClassId[] | null {
+  const id = def.effects.find((e) => /^union\.(sword|archer|mage|priest)/.test(e.stat))?.stat.slice('union.'.length);
+  return id ? id.split('_') as ClassId[] : null;
+}
+
 /** 직업 해금 노드와 뿌리(선행이 없는 노드)는 크게. */
 export function isBigNode(def: NodeDef): boolean {
-  return def.requires.length === 0 || def.effects.some((e) => e.stat.startsWith('unlock.'));
+  return def.requires.length === 0 || unionOf(def) !== null || def.effects.some((e) => e.stat.startsWith('unlock.'));
 }
 
 /** 지도에 쓰는 이름: 길면 줄이고 …를 붙인다. */
@@ -75,7 +81,7 @@ export function layoutNodes(nodes: NodeDef[]): Layout {
     bounds.maxX = Math.max(bounds.maxX, x + r + PAD);
     bounds.minY = Math.min(bounds.minY, y - r - PAD);
     bounds.maxY = Math.max(bounds.maxY, y + r + 48 + PAD);
-    for (const from of n.requires) edges.push({ from, to: n.id });
+    if (!n.requiresAll) for (const from of n.requires) edges.push({ from, to: n.id });
   }
   return { positions, edges, bounds };
 }
@@ -155,7 +161,7 @@ export function describeEffects(def: NodeDef, level: number): string[] {
       const label = STAT_TEXT[e.stat]?.label ?? e.stat;
       return maxed ? `${label} (최대)` : `${label} (꺼짐 → 켜짐)`;
     }
-    const st = STAT_TEXT[e.stat] ?? { label: e.stat };
+    const st = unionOf(def) ? { label: '이 합동기 힘', unit: 'pct' as const } : STAT_TEXT[e.stat] ?? { label: e.stat };
     const at = (lv: number) => (e.op === 'add' ? amount(st, 'add', e.value * lv) : amount(st, 'mul', e.value ** lv));
     return maxed ? `${st.label} ${at(level)} (최대)` : `${st.label} ${at(level)} → ${at(level + 1)}`;
   });
@@ -316,7 +322,7 @@ export class TreeScreen {
   private readonly buyBtn: HTMLButtonElement;
   private readonly nodes = new Map<string, NodeView>();
   private readonly edgeEls: { line: SVGLineElement; from: string; to: string }[] = [];
-  private readonly faces = new Map<ClassId, HTMLButtonElement>();
+  private readonly faces = new Map<ClassId | 'combo', HTMLButtonElement>();
   /** 지금 보이는 노드(새로 나타난 것을 톡 튀어나오게 하려고 기억한다) */
   private shown: Set<string> | null = null;
   private glide = 0;
@@ -496,8 +502,8 @@ export class TreeScreen {
       e.line.setAttribute('class', `tree-edge ${BRANCH_CLASS[this.model.def(e.to).branch]}${open ? ' on' : ''}`);
     }
     for (const [cls, b] of this.faces) {
-      b.hidden = !this.shown.has(FACE_NODE[cls]);
-      b.classList.toggle('off', cls !== 'sword' && (p.levels[FACE_NODE[cls]] ?? 0) < 1);
+      b.hidden = cls === 'combo' ? !this.model.data.nodes.some((n) => n.branch === 'combo' && this.shown!.has(n.id)) : !this.shown.has(FACE_NODE[cls]);
+      b.classList.toggle('off', cls !== 'combo' && cls !== 'sword' && (p.levels[FACE_NODE[cls]] ?? 0) < 1);
       b.classList.toggle('can', this.model.data.nodes.some((n) => n.branch === cls && this.model.state(n.id).kind === 'affordable'));
     }
     this.renderPanel();
@@ -510,8 +516,8 @@ export class TreeScreen {
   private buildFaces(): HTMLElement {
     const box = el('div', 'tree-faces');
     box.addEventListener('pointerdown', (e) => e.stopPropagation());
-    for (const cls of CLASS_ORDER) {
-      const b = el('button', `tree-face portrait portrait-${cls} ${BRANCH_CLASS[cls]}`);
+    for (const cls of [...CLASS_ORDER, 'combo'] as const) {
+      const b = el('button', `tree-face portrait portrait-${cls} ${BRANCH_CLASS[cls]}`, cls === 'combo' ? '★' : '');
       b.type = 'button';
       b.setAttribute('aria-label', cls);
       b.addEventListener('click', () => {
@@ -584,6 +590,20 @@ export class TreeScreen {
       pop.append(halo, body, lvl, name, price);
       g.append(pop);
       const cls = CLASS_ORDER.find((c) => FACE_NODE[c] === def.id);
+      const team = unionOf(def);
+      if (team) {
+        // 참여하는 직업들의 얼굴을 원 안에 둘러 놓는다
+        const r = [15, 14, 13][team.length - 2], out = [15, 17, 19][team.length - 2];
+        team.forEach((c, i) => {
+          const a = (i / team.length) * Math.PI * 2 - (team.length === 2 ? Math.PI : team.length === 3 ? Math.PI / 2 : Math.PI * 0.75);
+          const face = svg('foreignObject', 'face');
+          const put = { x: Math.cos(a) * out - r, y: Math.sin(a) * out - r, width: r * 2, height: r * 2 };
+          for (const [k, v] of Object.entries(put)) face.setAttribute(k, String(v));
+          face.append(el('div', `portrait portrait-${c}`));
+          pop.insertBefore(face, lvl);
+        });
+        lvl.setAttribute('y', String(p.r - 4));
+      }
       if (cls) {
         const r = p.r - 2, face = svg('foreignObject', 'face');
         for (const [k, v] of [['x', -r], ['y', -r], ['width', r * 2], ['height', r * 2]] as const) face.setAttribute(k, String(v));

@@ -135,6 +135,8 @@ export interface Effect { stat: string; op: 'add' | 'mul' | 'set'; value: number
 export type Branch = ClassId | 'combo' | 'common' | 'lazy' | 'house';
 export interface NodeDef {
   id: string; name: string; desc: string; branch: Branch; pos: [number, number];
+  /** 참이면 requires가 모두 레벨 1 이상이어야 한다 */
+  requiresAll?: boolean;
   requires: string[];          // 이 중 하나라도 레벨 1 이상이면 구매 가능. 빈 배열이면 처음부터 가능
   maxLevel: number; baseCost: number; costGrowth: number; effects: Effect[];
 }
@@ -173,7 +175,8 @@ export interface PartyStats {
   mage: { power: number; halfWidth: number; radius: number; cost: number };
   priest: PriestStats;
   combo: { holyBlade: number; fireArrow: number; shatter: number };
-  union: { power: number; cooldownMult: number };
+  /** by: 조합(unions.json의 id)마다 더 붙는 배율. 없으면 1 */
+  union: { power: number; cooldownMult: number; by?: Record<string, number> };
   /**
    * 집: 습격에서 버티는 힘 hp(배율), 울타리 fence(0이면 떼를 못 막는다), 가시 spikes(매달린 몬스터가 초당 잃는 최대 체력 비율),
    * 휴식 효율 rest(합동 쿨타임을 나눈다), 집 정리 시간 배율 tidy, 습격 때 동료 발사 간격 배율 tower

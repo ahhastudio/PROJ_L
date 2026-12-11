@@ -6,9 +6,9 @@ const nodes = GAME_DATA.nodes;
 const byId = new Map(nodes.map((n) => [n.id, n]));
 
 describe('nodes.json 구조', () => {
-  it('노드 수가 40~70개', () => {
+  it('노드 수가 40~90개', () => {
     expect(nodes.length).toBeGreaterThanOrEqual(40);
-    expect(nodes.length).toBeLessThanOrEqual(70);
+    expect(nodes.length).toBeLessThanOrEqual(90);
   });
 
   it('id가 중복되지 않는다', () => {

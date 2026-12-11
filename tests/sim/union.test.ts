@@ -3,7 +3,7 @@ import { GAME_DATA } from '../../src/sim/data';
 import { RunSim } from '../../src/sim/run';
 import { RaidSim } from '../../src/sim/raid';
 import { computeStats } from '../../src/sim/stats';
-import { newProgress } from '../../src/sim/progress';
+import { canBuy, newProgress } from '../../src/sim/progress';
 import { UnionPick, canJoin, cooldownLeft, findUnion, openBeasts, startCooldowns, tickCooldowns, unionPower } from '../../src/sim/unions';
 import { chargeMult } from '../../src/sim/aim';
 import { CLASS_ORDER } from '../../src/sim/types';
@@ -15,6 +15,33 @@ const b = data.balance;
 const u = b.union;
 const FULL: Launch = { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 };
 const ALL: ClassId[] = ['sword', 'archer', 'mage', 'priest'];
+
+describe('조합마다의 강화 칸', () => {
+  const nodeOf = (id: string) => data.nodes.find((n) => n.effects.some((e) => e.stat === `union.${id}`))!;
+  it('열한 조합 모두 칸이 하나씩 있고, 그 조합의 직업을 모두 고용해야 열린다', () => {
+    for (const un of data.unions) {
+      const n = nodeOf(un.id);
+      expect(n, un.id).toBeDefined();
+      const hires = un.members.map((c) => (c === 'sword' ? 'sword_root' : `${c}_unlock`));
+      expect(new Set(n.requires)).toEqual(new Set(hires));
+      const p = newProgress();
+      p.gold = 1e12;
+      for (const h of hires.slice(1)) p.levels[h] = 1;
+      expect(canBuy(p, n.id, data), un.id).toBe(false);
+      p.levels[hires[0]] = 1;
+      expect(canBuy(p, n.id, data), un.id).toBe(true);
+    }
+  });
+  it('찍으면 그 조합의 합동기만 세진다', () => {
+    const p = newProgress();
+    const power = (m: ClassId[]) => unionPower(findUnion(m, data)!, computeStats(p, data), 1, b);
+    const pair = power(['sword', 'archer']), other = power(['sword', 'mage']), three = power(['sword', 'archer', 'mage']);
+    p.levels[nodeOf('sword_archer').id] = 2;
+    expect(power(['sword', 'archer'])).toBeCloseTo(pair * 1.5, 6);
+    expect(power(['sword', 'mage'])).toBeCloseTo(other, 6);
+    expect(power(['sword', 'archer', 'mage'])).toBeCloseTo(three, 6);
+  });
+});
 
 function mkStats(over: Partial<PartyStats> = {}): PartyStats {
   return {
@@ -87,7 +114,7 @@ describe('합동기 노드', () => {
   it('해금 노드는 없고 힘·쿨타임 노드가 있다', () => {
     const ids = data.nodes.filter((n) => n.id.startsWith('union_')).map((n) => n.id).sort();
     expect(ids).toEqual(['union_charge', 'union_power']);
-    expect(computeStats(newProgress(), data).union).toEqual({ power: 1, cooldownMult: 1 });
+    expect(computeStats(newProgress(), data).union).toMatchObject({ power: 1, cooldownMult: 1 });
     const s = computeStats({ ...newProgress(), levels: { union_power: 2, union_charge: 1 } }, data).union;
     expect(s.power).toBeGreaterThan(1);
     expect(s.cooldownMult).toBeLessThan(1);

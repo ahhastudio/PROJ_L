@@ -15,9 +15,10 @@ export function nodeCost(def: NodeDef, level: number): number {
   return Math.floor(def.baseCost * def.costGrowth ** level);
 }
 
-/** 선행 조건: requires가 비었거나, 그중 하나라도 레벨 1 이상(OR). */
+/** 선행 조건: requires가 비었거나, 그중 하나라도 레벨 1 이상(OR). requiresAll이면 모두. */
 export function requirementsMet(p: Progress, def: NodeDef): boolean {
-  return def.requires.length === 0 || def.requires.some((r) => (p.levels[r] ?? 0) >= 1);
+  const has = (r: string): boolean => (p.levels[r] ?? 0) >= 1;
+  return def.requires.length === 0 || (def.requiresAll ? def.requires.every(has) : def.requires.some(has));
 }
 
 export function canBuy(p: Progress, nodeId: string, data: GameData): boolean {

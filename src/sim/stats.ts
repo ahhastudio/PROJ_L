@@ -1,6 +1,12 @@
 import { CLASS_ORDER } from './types';
 import type { ClassId, GameData, PartyStats, Progress } from './types';
 
+/** 합동기 조합마다의 강화 배율(unions.json의 id) */
+const UNION_KEYS = [
+  'union.sword_archer', 'union.sword_mage', 'union.sword_priest', 'union.archer_mage', 'union.archer_priest', 'union.mage_priest',
+  'union.sword_archer_mage', 'union.sword_archer_priest', 'union.sword_mage_priest', 'union.archer_mage_priest', 'union.sword_archer_mage_priest',
+] as const;
+
 /** 노드 효과가 바꿀 수 있는 능력치 경로. */
 export const STAT_KEYS = [
   'chargeTime', 'sway', 'flightSpeed', 'goldMult', 'autoFire',
@@ -11,7 +17,7 @@ export const STAT_KEYS = [
   'priest.power', 'priest.halfWidth', 'priest.demonMult', 'priest.range',
   'combo.holyBlade', 'combo.fireArrow', 'combo.shatter',
   'unlock.archer', 'unlock.mage', 'unlock.priest',
-  'union.power', 'union.cooldownMult',
+  'union.power', 'union.cooldownMult', ...UNION_KEYS,
   'house.hp', 'house.fence', 'house.spikes', 'house.rest', 'house.tidy', 'house.tower',
 ] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
@@ -36,7 +42,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     'priest.power': c.priest.power, 'priest.halfWidth': c.priest.halfWidth, 'priest.demonMult': c.priest.demonMult, 'priest.range': c.priest.range,
     'combo.holyBlade': 0, 'combo.fireArrow': 0, 'combo.shatter': 0,
     'unlock.archer': 0, 'unlock.mage': 0, 'unlock.priest': 0,
-    'union.power': 1, 'union.cooldownMult': 1,
+    'union.power': 1, 'union.cooldownMult': 1, ...(Object.fromEntries(UNION_KEYS.map((k) => [k, 1])) as Record<(typeof UNION_KEYS)[number], number>),
     'house.hp': 1, 'house.fence': 0, 'house.spikes': 0, 'house.rest': 1, 'house.tidy': 1, 'house.tower': 1,
   };
 
@@ -82,7 +88,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
       power: v['priest.power'], halfWidth: v['priest.halfWidth'], demonMult: v['priest.demonMult'], range: v['priest.range'],
     },
     combo: { holyBlade: v['combo.holyBlade'], fireArrow: v['combo.fireArrow'], shatter: v['combo.shatter'] },
-    union: { power: v['union.power'], cooldownMult: v['union.cooldownMult'] },
+    union: { power: v['union.power'], cooldownMult: v['union.cooldownMult'], by: Object.fromEntries(UNION_KEYS.map((k) => [k.slice('union.'.length), v[k]])) },
     house: { hp: v['house.hp'], fence: v['house.fence'], spikes: v['house.spikes'], rest: v['house.rest'], tidy: v['house.tidy'], tower: v['house.tower'] },
   };
 }
