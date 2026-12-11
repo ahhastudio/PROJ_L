@@ -51,7 +51,6 @@ import { formatDistance, formatNumber } from './ui/format';
 import { ResultPanel } from './ui/result';
 import { TreeScreen } from './ui/tree';
 import { TitleMenu } from './ui/title';
-import { TitleView } from './render/title-view';
 import { loadOptions, saveOptions } from './options';
 
 declare global {
@@ -94,9 +93,9 @@ const COMPANION_SHOT_RANGE = 70;
 const SAVE_EVERY_SHOTS = 5;
 const LANDMARK_PREFIX = 'landmark:';
 const DEG = Math.PI / 180;
-/** 메인 화면을 떠날 때: 칼을 휘두르고 하얘지기 시작하는 때와 게임으로 바뀌는 때(초). */
-const TITLE_WHITE = 0.6;
-const TITLE_OUT = 1.05;
+/** 메인 화면을 떠날 때: 하얘지기 시작하는 때와 게임으로 바뀌는 때(초). */
+const TITLE_WHITE = 0.35;
+const TITLE_OUT = 0.75;
 
 /** 디버그·스크린샷 시나리오용 상태 요약. */
 export interface DebugState {
@@ -250,7 +249,7 @@ export class Game {
   private readonly padAt = new THREE.Vector3();
   private tree: TreeScreen | null = null;
   /** 메인 화면(게임에 들어가면 null). out: 떠나기 시작하고 흐른 시간(초) */
-  private title: { view: TitleView; menu: TitleMenu; out: number | null; fresh: boolean } | null = null;
+  private title: { menu: TitleMenu; out: number | null; fresh: boolean } | null = null;
   private readonly options;
   private readonly flow: GameFlow;
   private readonly guide: AimGuide;
@@ -376,7 +375,7 @@ export class Game {
     this.last = now;
     this.maxFrameDt = Math.max(this.maxFrameDt, dt);
     this.tick(dt);
-    if (this.flow.mode !== 'tree') {
+    if (this.flow.mode !== 'tree' && !this.title) {
       this.spectacle.beforeRender(dt);
       this.stage.render();
       for (const w of this.windows) w.render();
@@ -460,32 +459,24 @@ export class Game {
     this.input.suspend();
     const p = this.progress;
     this.title = {
-      view: new TitleView(this.stage), out: null, fresh: false,
+      out: null, fresh: false,
       menu: new TitleMenu({
         parent: this.uiRoot, options: this.options,
         hasSave: p.runs > 0 || p.gold > 0 || Object.values(p.levels).some((n) => n > 0),
-        onPlay: (fresh) => { const t = this.title; if (t) { t.out = 0; t.fresh = fresh; t.view.swing(); } },
+        onPlay: (fresh) => { const t = this.title; if (t) { t.out = 0; t.fresh = fresh; } },
         onOptions: (o) => { this.rig.userShake = o.shake; saveOptions(this.kv, o); },
       }),
     };
-    this.party.setHidden(true);
   }
 
   private titleFrame(dt: number): void {
     const t = this.title!;
-    t.view.update(dt);
-    t.view.select(t.menu.selected);
-    this.rig.setStatic(t.view.eye, t.view.look);
-    this.rig.snap();
-    t.menu.place(t.view.plates(this.uiRoot.clientWidth, this.uiRoot.clientHeight));
     if (t.out === null) return;
     t.out += dt;
     t.menu.flash(Math.max(0, (t.out - TITLE_WHITE) / (TITLE_OUT - TITLE_WHITE)));
     if (t.out < TITLE_OUT) return;
-    t.view.remove();
     t.menu.remove();
     this.title = null;
-    this.party.setHidden(false);
     this.world.raiseFence(false, 9);
     if (t.fresh) this.resetSave();
     this.input.resume();
