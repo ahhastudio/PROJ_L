@@ -1,6 +1,6 @@
 // 판이 끝나고 마당에 돌아오면 잠깐 다 같이 자는 모습을 보여 준다(순수 계산). 무언가 하면 바로 깬다.
 
-/** 자는 모습을 보여 주는 시간(초, 눈 뜨는 시간까지). */
+/** 자는 모습을 보여 주는 시간(초, 이불 걷는 시간까지). */
 export const NAP_SECONDS = 3.2;
 
 interface Wake { charging: boolean; firePressed: boolean; moveX: number; moveY: number; slots: readonly number[]; openTree: boolean; }

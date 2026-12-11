@@ -25,9 +25,9 @@ import { loadProgress, resetProgress, saveProgress, type KV } from './save/save'
 import { UnionPick, canJoin, openBeasts, tickCooldowns } from './sim/unions';
 import { CompanionSim, companions } from './sim/companions';
 import { GAME_DATA } from './sim/data';
-import { EYES_CLOSE, chaseView, endGlide, launchSpeedCap } from './chase';
+import { BLANKET_UP, chaseView, endGlide, launchSpeedCap } from './chase';
 import { Nap, napCamera } from './nap';
-import { EyelidLayer } from './ui/eyelid-layer';
+import { BlanketLayer } from './ui/blanket-layer';
 import { BeastFlight, beastCamera } from './beast-phase';
 import { WONDER_PREFIX, corridorMonsters, normBearing, toWorld } from './sim/field';
 import { timeScale } from './sim/pacing';
@@ -198,7 +198,7 @@ export class Game {
   private stepX = 0;
   private stepY = 0;
   private fxDt = 0;
-  private readonly lids: EyelidLayer;
+  private readonly blanket: BlanketLayer;
   /** 판이 끝나고 마당에서 잠깐 자는 모습 */
   private readonly nap = new Nap();
   /** 컷인·포즈·신수 연출 중 화면 어디든 눌렀다(터치는 판 중 발사 버튼이 없어 발사 입력이 생기지 않는다). Input과 따로 센다. */
@@ -295,7 +295,7 @@ export class Game {
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
     this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree() });
     this.resultPanel = new ResultPanel(uiRoot);
-    this.lids = new EyelidLayer(uiRoot);
+    this.blanket = new BlanketLayer(uiRoot);
     this.coins = new CoinLayer(uiRoot, this.hud.coin);
     this.raidPlace = new RaidPlace(uiRoot, b.spectacle.colors, 5);
     this.input = new Input({
@@ -368,7 +368,7 @@ export class Game {
     const s = this.input.poll(dt);
     this.usingTouch = s.usingTouch;
     this.playTime += dt;
-    this.lids.update(dt);
+    this.blanket.update(dt);
     const mode = this.flow.mode;
     if (mode === 'tree') return;          // 트리가 열린 동안 게임은 멈춘다(집 정리 시간도)
     this.fxDt = dt;
@@ -730,7 +730,7 @@ export class Game {
     this.spectacle.run(dt, speed, !sim.finished, this.effects.chainLevel);
     if (sim.finished) {
       r.linger += dt;
-      if (r.linger >= LINGER_SECONDS - EYES_CLOSE && !this.endsStory(r)) this.lids.close();
+      if (r.linger >= LINGER_SECONDS - BLANKET_UP && !this.endsStory(r)) this.blanket.close();
       if (r.linger >= LINGER_SECONDS) this.endRun();
     }
   }
@@ -912,7 +912,7 @@ export class Game {
     this.input.setFreeCursor(false);
     this.beat.cancel();
     this.enterYardField();
-    this.lids.reopen();
+    this.blanket.reopen();
     if (next === 'raid') {
       this.input.suspend();
       this.startRaid();     // 입력은 배치가 끝나면(없으면 바로) 되살린다
