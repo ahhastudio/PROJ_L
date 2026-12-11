@@ -689,7 +689,8 @@ export class Effects {
 
   private animateVisual(v: ProjVisual, t: number): void {
     if (isWave(v.cls)) {
-      v.anim[0].rotation.z = -0.28 + Math.sin(t * 9) * 0.04;
+      // 폭에 맞춰 늘린 몸 안에서 기울이면 일그러지므로 늘린 바깥에서 살짝만 흔든다
+      v.group.rotation.z = Math.sin(t * 9) * 0.025;
     } else if (v.cls === 'archer') {
       v.anim[0].scale.setScalar(1.5 + Math.sin(t * 40) * 0.3);
       const beam = v.anim[1], pulse = 1 + Math.sin(t * 34) * 0.05;

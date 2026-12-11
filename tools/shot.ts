@@ -68,7 +68,7 @@ async function main(): Promise<number> {
     });
     await server.listen();
     const query = scenario ? '?debug=1&shot=1' : `?scene=${encodeURIComponent(name)}&shot=1`;
-    const url = `http://127.0.0.1:${port}/${page0}${query}${device ? '&touch=1' : ''}${process.env.SHOT_INK ? '&ink=1' : ''}`;
+    const url = `http://127.0.0.1:${port}/${page0}${query}${device ? '&touch=1' : ''}${process.env.SHOT_INK === '0' ? '&ink=0' : ''}`;
 
     browser = await chromium.launch({
       headless: true,

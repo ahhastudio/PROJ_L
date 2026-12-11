@@ -1463,6 +1463,30 @@ const gameNap: Scenario = async (ctx) => {
   }
 };
 
+// 자는 장면의 끝: 이불을 덮고 나면 빛이 닫혀 까매지고, 마당으로 밝아진다.
+const gameNapEnd: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate((k) => { localStorage.setItem(k, JSON.stringify({ version: 1, levels: {}, raidsCleared: 4, bestDistance: 800 })); }, SAVE_KEY);
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  await page.evaluate(`(() => {
+    const log = window.__nap = [];
+    const w = () => {
+      const e = document.querySelector('.blackout');
+      const s = !e || e.style.display === 'none' ? 'open' : e.style.background.includes('gradient') ? 'spot' : Number(e.style.opacity) >= 0.999 ? 'black' : 'fade';
+      if (log[log.length - 1] !== s) log.push(s);
+      requestAnimationFrame(w);
+    };
+    w();
+  })()`);
+  await page.evaluate((b) => { window.__game!.debugFrameDt(1 / 20); window.__game!.debugFire(b, 0.2); }, PACK_BEARING);
+  await page.waitForFunction(() => { const l = (window as unknown as { __nap: string[] }).__nap; return l.includes('spot') && l[l.length - 1] === 'open'; }, undefined, { timeout: WAIT_MS * 2, polling: 200 });
+  const log = await page.evaluate(() => (window as unknown as { __nap: string[] }).__nap.join('>'));
+  check(ctx, log.endsWith('fade>black>spot>black>fade>open'), `까맣게 → 이불 → 까맣게 → 밝아진다 (${log})`);
+  await snap(ctx, 'game-nap-end');
+};
+
 // 연속공격의 끝: 작은 창의 공격이 끝나면 결과가 반영되고 창이 닫힌다.
 const gameBarrageEnd: Scenario = async (ctx) => {
   const { page } = ctx;
@@ -1519,6 +1543,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-rest': guard(gameRest),
   'game-beasts': guard(gameBeasts),
   'game-nap': guard(gameNap),
+  'game-nap-end': guard(gameNapEnd),
   'game-barrage': guard(gameBarrage),
   'game-barrage-end': guard(gameBarrageEnd),
   'game-union': guard(gameUnion),

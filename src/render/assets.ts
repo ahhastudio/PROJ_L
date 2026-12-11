@@ -351,6 +351,8 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
 /** 뼈에 쥐여 준 무기·빗자루 묶음의 이름(빗자루질 때 서로 바꿔 보인다). */
 const HELD_WEAPON = 'heldWeapon';
 const HELD_BROOM = 'heldBroom';
+/** 검을 어깨에 걸친 팔과 검의 방향(몸 기준: +x 왼쪽, +y 위, +z 앞). */
+const SHOULDER = { upper: [-0.7, -0.6, 0.4], fore: [-0.25, 0.6, 0.75], wy: [-0.42, 0.68, -0.6], wz: [0, 0.66, 0.75] } as const;
 
 /**
  * glb 배우. 용사는 setCharge로 차지 자세를 받는다: 대기·차지 클립을 차지 비율로 섞고,
@@ -683,14 +685,15 @@ class GlbActor implements Actor {
     const attacking = this.shot === 'attack', charge = poseAmount(this.chargeLevel);
     const w = attacking ? Math.max(attackWeight(this.shotT), this.shotT < 0.2 ? charge : 0) : charge;
     if (w <= 0.001) {
-      // 검은 어깨에 걸치고 다닌다
-      if (this.cls === 'sword' && this.weapon?.visible) { this.object.updateWorldMatrix(true, true); act.getWorldQuaternion(this.qa); this.turnWeapon([-0.35, 0.8, -0.5], [0, 0.5, 0.8], 1); }
+      // 검은 팔을 굽혀 어깨에 걸치고 다닌다
+      if (this.cls === 'sword' && this.weapon?.visible) { this.shoulderSword(1); }
       return;
     }
     const p = heroPose(this.cls, attacking ? this.shotT : 0);
     const shake = attacking ? 0 : Math.sin(this.clock * 41) * trembleAmp(this.chargeLevel);
     act.rotation.set((p.lean + shake) * w, wrapSpin(p.spin) * w, 0, 'YXZ');
     act.position.set(0, p.up * w, p.step * w);
+    if (this.cls === 'sword' && this.weapon?.visible && w < 1) this.shoulderSword(1);      // 걸친 자세에서 이어지게
     this.object.updateWorldMatrix(true, true);
     act.getWorldQuaternion(this.qa);
     const [, upR, loR, upL, loL] = this.bones, handR = this.handR, handL = this.handL;
@@ -701,6 +704,16 @@ class GlbActor implements Actor {
     this.turnWeapon(p.wy, p.wz, w);
     const s = 1 + (p.squash - 1) * w;
     act.scale.set(1 / Math.sqrt(s), s, 1 / Math.sqrt(s));
+  }
+
+  /** 팔꿈치를 굽혀 주먹을 어깨 앞에 두고 검을 어깨 뒤로 걸친다. */
+  private shoulderSword(w: number): void {
+    this.object.updateWorldMatrix(true, true);
+    this.act.getWorldQuaternion(this.qa);
+    const [, up, lo] = this.bones;
+    this.aimBone(up, lo, SHOULDER.upper, w);
+    this.aimBone(lo, this.handR, SHOULDER.fore, w);
+    this.turnWeapon(SHOULDER.wy, SHOULDER.wz, w);
   }
 
   /** 뼈에서 child로 뻗은 방향을 몸 기준 dir 쪽으로 w만큼 돌린다. */

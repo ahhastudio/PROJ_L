@@ -1,12 +1,15 @@
-// 판이 끝나면 화면이 까매지고, 이불을 덮고 눕는 모습이 잠깐 비친 뒤 다시 밝아진다(순수 계산).
+// 판이 끝나면 화면이 까매지고, 이불을 덮고 눕는 모습이 잠깐 비친 뒤 다시 까매졌다가 밝아진다(순수 계산).
 
 /** 까매지는 시간, 까만 채 기다리는 시간, 누운 모습을 비추는 시간, 밝아지는 시간(초). */
 export const FADE_OUT = 0.4;
 const DARK_HOLD = 0.2;
-export const SHOW_SECONDS = 1.9;
+export const SHOW_SECONDS = 2.4;
 const FADE_IN = 0.45;
 /** 둥근 빛이 열리는 시간(초). */
 const SPOT_OPEN = 0.35;
+/** 둥근 빛이 닫히는 시간, 다시 까만 채 있는 시간(초). */
+const SPOT_CLOSE = 0.45;
+const DARK_AGAIN = 0.3;
 
 interface Wake { charging: boolean; firePressed: boolean; moveX: number; moveY: number; slots: readonly number[]; openTree: boolean; }
 
@@ -17,7 +20,7 @@ export function wakes(s: Wake): boolean {
 
 export class Blackout {
   private t = 0;
-  private phase: 'open' | 'closing' | 'covered' | 'show' | 'opening' = 'open';
+  private phase: 'open' | 'closing' | 'covered' | 'show' | 'again' | 'opening' = 'open';
   private nap = false;
 
   /** 까만 정도 0..1. */
@@ -30,8 +33,9 @@ export class Blackout {
 
   /** 까만 가운데 자는 모습을 비추는 둥근 빛 0..1. */
   get spot(): number {
-    if (this.phase === 'show') return Math.min(1, this.t / SPOT_OPEN);
-    return this.phase === 'opening' && this.nap ? 1 : 0;
+    if (this.phase !== 'show') return 0;
+    const shut = Math.max(0, Math.min(1, (SHOW_SECONDS - this.t) / SPOT_CLOSE));
+    return Math.min(1, this.t / SPOT_OPEN, shut * shut);
   }
 
   /** 자는 모습을 보여 주는 중(까맣게 기다리는 동안 포함). */
@@ -50,12 +54,13 @@ export class Blackout {
   }
 
   /** 자는 모습을 건너뛰고 밝아진다. */
-  wake(): void { if (this.showing) { this.nap = this.phase === 'show'; this.phase = 'opening'; this.t = 0; } }
+  wake(): void { if (this.showing) { this.phase = 'opening'; this.t = 0; } }
 
   update(dt: number): void {
     this.t += dt;
     if (this.phase === 'covered' && this.t >= DARK_HOLD) { this.phase = this.nap ? 'show' : 'opening'; this.t -= DARK_HOLD; }
-    if (this.phase === 'show' && this.t >= SHOW_SECONDS) { this.phase = 'opening'; this.t -= SHOW_SECONDS; }
+    if (this.phase === 'show' && this.t >= SHOW_SECONDS) { this.phase = 'again'; this.t -= SHOW_SECONDS; }
+    if (this.phase === 'again' && this.t >= DARK_AGAIN) { this.phase = 'opening'; this.t -= DARK_AGAIN; }
     if (this.phase === 'opening' && this.t >= FADE_IN) { this.phase = 'open'; this.nap = false; }
   }
 }

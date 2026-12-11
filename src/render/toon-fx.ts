@@ -183,7 +183,7 @@ void main() {
     mesh(bladeGeometry(), 2, /* glsl */ `
   float v = vUv.y, edge = abs(vUv.x);
   // 붓으로 그은 듯 날을 따라 흐르는 색의 경계
-  float w = (n3(vec3(vUv.x * 5.0 - sign(vUv.x) * uTime * 5.0, v * 2.0, 1.0)) - 0.5) * 0.3;
+  float w = (n3(vec3(edge * 5.0 - uTime * 5.0, v * 2.0, 1.0)) - 0.5) * 0.16 * (1.0 - edge);
   vec3 col;
   if (v < 0.11 || v > 0.94) col = uInk;
   else if (v < 0.2) col = uDeep;
