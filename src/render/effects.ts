@@ -447,6 +447,7 @@ export class Effects {
         if (!v.group.parent) this.stage.origin.add(v.group);
         v.group.visible = true;
         v.lastD = p.d; v.lastX = p.x; v.life = 1;
+        v.yaw = 0; v.lastLane = p.lane ?? 0;
         this.visuals.set(p.id, v);
         v.group.scale.setScalar(size);
         if (p.cls === 'archer') setArrowWidth(v, this.archerHalfWidth);
@@ -495,7 +496,12 @@ export class Effects {
         if (k <= 0) this.launchOffsets.delete(p.id);
         ox = off.dx * k; oy = off.dy * k; oh = off.dh * k;
       }
-      this.stage.place(v.group, w.wx + ox, w.wy + oy, Math.max(0, v.height + this.trailLift + oh), p.bearing);
+      this.stage.place(v.group, w.wx + ox, w.wy + oy, Math.max(0, v.height + this.trailLift + oh), p.bearing + (v.yaw ?? 0));
+      // 꺾는 쪽으로 몸을 틀고 기울인다
+      const lean = p.d > v.lastD + 1e-6 && p.cls !== 'mage' ? Math.atan2((p.lane ?? 0) - (v.lastLane ?? 0), p.d - v.lastD) : 0;
+      v.yaw = (v.yaw ?? 0) + (Math.max(-0.5, Math.min(0.5, lean * 1.5)) - (v.yaw ?? 0)) * 0.2;
+      v.lastLane = p.lane ?? 0;
+      v.group.rotation.z = -v.yaw * 1.3;
       const lit = groundLight(h), lm = v.light!;
       lm.visible = lit.strength > 0.01;
       simToWorld(w.wx + ox, w.wy + oy, lm.position, 0.15);

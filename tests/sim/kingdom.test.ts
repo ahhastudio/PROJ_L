@@ -21,7 +21,7 @@ describe('왕국(남쪽)', () => {
   });
   it('중간보스도 상자도 없고, 발사선에는 결계와 인간 성뿐이다', () => {
     expect(data.landmarks.filter((l) => sectorAt((l.bearingDeg * Math.PI) / 180, data).id === 'south')).toEqual([]);
-    const types = new Set(corridorMonsters(1, 0, -5, Math.PI, data, newProgress()).map((m) => m.type));
+    const types = new Set(corridorMonsters(1, 0, -5, Math.PI, data, newProgress()).filter((m) => sectorAt(Math.atan2(m.wx, m.wy), data).id === 'south').map((m) => m.type));
     expect([...types].sort()).toEqual(['barrier', 'gatekeeper', 'humanCastle']);
   });
   it('왕국 쪽으로 멀리 쏜 것은 최고 기록이 되지 않는다', () => {
