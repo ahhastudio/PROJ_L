@@ -30,7 +30,7 @@ export function openBeasts(p: Progress, data: GameData): ClassId[] {
 export function unionPower(spec: UnionSpec, stats: PartyStats, chargeRatio: number, b: Balance): number {
   let sum = 0;
   for (const c of spec.members) sum += stats[c].power;
-  return sum * spec.powerMult * stats.union.power * chargeMult(chargeRatio, b);
+  return sum * spec.powerMult * stats.union.power * (stats.union.by?.[spec.id] ?? 1) * chargeMult(chargeRatio, b);
 }
 
 function fullCooldown(stats: PartyStats, data: GameData): number {

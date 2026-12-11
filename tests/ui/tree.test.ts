@@ -20,9 +20,15 @@ describe('layoutNodes', () => {
       const { x, y } = layout.positions[n.id];
       expect(Math.hypot(x, y), n.id).toBeGreaterThan(100);
       if (n.branch === 'sword') expect(-y, n.id).toBeGreaterThan(Math.abs(x));
-      if (n.branch === 'archer') expect(y, n.id).toBeGreaterThan(Math.abs(x));
-      if (n.branch === 'mage') expect(x, n.id).toBeGreaterThan(Math.abs(y));
+      if (n.branch === 'archer') expect(x, n.id).toBeGreaterThan(Math.abs(y));
+      if (n.branch === 'mage') expect(y, n.id).toBeGreaterThan(Math.abs(x));
       if (n.branch === 'priest') expect(x, n.id).toBeLessThan(0);
+    }
+  });
+  it('합동 스킬은 모두 집의 오른쪽 위에 모여 있다', () => {
+    for (const n of GAME_DATA.nodes.filter((k) => k.branch === 'combo')) {
+      expect(layout.positions[n.id].x, n.id).toBeGreaterThan(200);
+      expect(layout.positions[n.id].y, n.id).toBeLessThan(-200);
     }
   });
   it('직업 해금 노드가 더 크다', () => {
@@ -38,11 +44,11 @@ describe('layoutNodes', () => {
       expect(p.y + p.r).toBeLessThanOrEqual(layout.bounds.maxY);
     }
   });
-  it('requires마다 선 하나(OR 관계도 각각)', () => {
-    const want = GAME_DATA.nodes.reduce((s, n) => s + n.requires.length, 0);
+  it('requires마다 선 하나(OR 관계도 각각). 모두 필요한 칸은 선이 없다', () => {
+    const want = GAME_DATA.nodes.filter((n) => !n.requiresAll).reduce((s, n) => s + n.requires.length, 0);
     expect(layout.edges).toHaveLength(want);
-    expect(layout.edges).toContainEqual({ from: 'sword_wide', to: 'combo_holy' });
-    expect(layout.edges).toContainEqual({ from: 'priest_dps', to: 'combo_holy' });
+    expect(layout.edges).toContainEqual({ from: 'combo_holy', to: 'combo_holy2' });
+    expect(layout.edges.some((e) => e.to === 'combo_holy')).toBe(false);
   });
 });
 

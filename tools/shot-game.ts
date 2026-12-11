@@ -357,6 +357,11 @@ const gameTree: Scenario = async (ctx) => {
   check(ctx, u.unlocked.length === 4, `새 직업 해금이 파티에 반영 (${u.unlocked.join(',')})`);
   await page.waitForTimeout(300);
   await snap(ctx, 'game-tree-max');
+  await page.locator('.tree-face.portrait-combo').click();
+  await page.waitForTimeout(900);
+  await snap(ctx, 'game-tree-combo');
+  await page.locator('.tree-face.portrait-sword').click();
+  await page.waitForTimeout(900);
   // 최대 레벨 노드를 눌러도 사지지 않는다(골드 그대로)
   const maxed = await page.evaluate(() => document.querySelector<SVGGElement>('.tree-node.k-maxed')?.dataset['id'] ?? '');
   check(ctx, maxed !== '', `최대 레벨 노드가 있다 (${maxed})`);
