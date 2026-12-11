@@ -255,6 +255,23 @@ const mobsScene = (kinds: string[], gap: number, dist: number): SceneSetup => ({
 };
 
 /** 초상화 원본: 단색 바탕 앞의 얼굴 하나(찍어서 src/ui/portraits에 잘라 넣는다). */
+/** 무기를 쥔 모습 확인: 같은 용사를 앞·옆·뒤에서(윗줄은 평소, 아랫줄은 만충). */
+const holdScene = (cls: ClassId): SceneSetup => ({ stage, rig }) => {
+  const H = 300, actors = [0, 1, 2, 3, 4, 5].map((i) => {
+    const a = createActor(cls);
+    stage.place(a.object, ((i % 3) - 1) * 2.9, 0, H + (i < 3 ? 2.7 : 0), [Math.PI, Math.PI * 1.5, 0][i % 3] + 0.35);
+    stage.origin.add(a.object);
+    a.play('idle');
+    if (i >= 3) (a as unknown as { setCharge(r: number): void }).setCharge(1);
+    return a;
+  });
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), new THREE.MeshBasicMaterial({ color: 0x9fc4d8, fog: false }));
+  back.position.set(0, H, -6);
+  stage.origin.add(back);
+  const eye = new THREE.Vector3(0, H + 3, 6.2), look = new THREE.Vector3(0, H + 2.5, 0);
+  return (dt) => { rig.setStatic(eye, look); for (const a of actors) a.update(dt); };
+};
+
 const faceScene = (cls: ClassId, color: number): SceneSetup => ({ stage, rig }) => {
   const a = createActor(cls);
   const H = 300;
@@ -564,6 +581,7 @@ const SCENES: Record<string, SceneSetup> = {
   'face-archer': faceScene('archer', 0x8fe08a),
   'face-mage': faceScene('mage', 0xff9a5a),
   'face-priest': faceScene('priest', 0xffe17a),
+  ...Object.fromEntries(CLASS_ORDER.map((c) => [`hold-${c}`, holdScene(c)])),
   charge: chargeScene,
   poses0: posesScene(0.02, false),
   poses50: posesScene(0.5, false),

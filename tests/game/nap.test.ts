@@ -15,7 +15,17 @@ describe('판 사이의 검은 화면', () => {
     expect(b.showing).toBe(true);
     run(b, 1);
     expect([b.dark, b.spot, b.showing]).toEqual([1, 1, true]);
-    run(b, SHOW_SECONDS + 1);
+    // 이불을 덮고 나면 빛이 닫혀 다시 까매지고, 그 까만 동안 마당으로 돌아온 뒤 밝아진다
+    let darkAgain = 0, last = b.spot;
+    for (let t = 0; t < SHOW_SECONDS + 1 && b.dark === 1; t += 0.02) {
+      b.update(0.02);
+      expect(b.spot).toBeLessThanOrEqual(last + 1e-9);
+      last = b.spot;
+      if (b.dark === 1 && b.spot === 0 && !b.showing) darkAgain += 0.02;
+    }
+    expect(darkAgain).toBeGreaterThan(0.15);
+    expect(b.spot).toBe(0);
+    run(b, 1);
     expect([b.dark, b.spot, b.showing]).toEqual([0, 0, false]);
   });
   it('자는 모습 없이 밝아질 수도 있고, 까매진 적 없으면 아무것도 안 한다', () => {

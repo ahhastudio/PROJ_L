@@ -41,8 +41,8 @@ function track(wind: Partial<HeroPose>, rest: [number, Partial<HeroPose>][]): Ke
 /** 직업마다: 0초가 차지 자세, 그 뒤가 공격. */
 const TRACKS: Readonly<Record<ClassId, readonly Key[]>> = {
   // 검사: 검을 오른쪽 뒤로 젖혔다가 한 바퀴 크게 돌려 벤다
-  sword: track({ armR: [-0.95, 0.25, -0.2], armL: [-0.1, 0.15, 1], wy: [-0.7, 0.55, -0.6], wz: [0, 0.4, 1], lean: 0.12, spin: -0.75, squash: 0.93 }, [
-    [0.1, { spin: -1.15, squash: 0.84, lean: 0.2, wy: [-0.8, 0.2, -0.6] }],
+  sword: track({ armR: [-0.85, 0.35, 0.25], armL: [-0.45, 0.2, 0.9], wy: [-0.3, 0.8, -0.6], wz: [0, 0.4, 1], lean: 0.12, spin: -0.75, squash: 0.93 }, [
+    [0.1, { spin: -1.15, squash: 0.84, lean: 0.2, wy: [-0.6, 0.5, -0.65] }],
     [0.19, { armR: [-0.7, 0.2, 0.75], armL: [0.8, 0.2, 0.5], wy: [-0.55, 0.12, 0.85], spin: 0.7, squash: 1.08, up: 0.22, lean: 0.1, step: 0.15 }],
     [0.3, { armR: [-0.9, 0.2, 0.4], wy: [-0.9, 0.15, 0.4], spin: 3.2, up: 0.3 }],
     [0.42, { spin: 5.9, up: 0.06, squash: 0.95 }],
