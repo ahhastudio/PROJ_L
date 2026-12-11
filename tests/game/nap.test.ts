@@ -1,33 +1,44 @@
 import { describe, expect, it } from 'vitest';
-import { NAP_SECONDS, Nap, napCamera } from '../../src/nap';
+import { Blackout, FADE_OUT, SHOW_SECONDS, napCamera, wakes } from '../../src/nap';
 
 const still = { charging: false, firePressed: false, moveX: 0, moveY: 0, slots: [] as number[], openTree: false };
+const run = (b: Blackout, s: number) => { for (let t = 0; t < s; t += 0.02) b.update(0.02); };
 
-describe('판이 끝나고 낮잠', () => {
-  it('시간이 다 되면 깬다', () => {
-    const n = new Nap();
-    expect(n.on).toBe(false);
-    n.start();
-    for (let t = 0; t < NAP_SECONDS - 0.2; t += 0.1) expect(n.update(0.1, still)).toBe(true);
-    for (let t = 0; t < 0.5; t += 0.1) n.update(0.1, still);
-    expect(n.on).toBe(false);
+describe('판 사이의 검은 화면', () => {
+  it('까매져서 기다리다, 자는 모습을 비추고, 밝아진다', () => {
+    const b = new Blackout();
+    expect(b.dark).toBe(0);
+    b.close();
+    run(b, FADE_OUT + 3);
+    expect([b.dark, b.spot, b.showing]).toEqual([1, 0, false]);
+    b.reopen(true);
+    expect(b.showing).toBe(true);
+    run(b, 1);
+    expect([b.dark, b.spot, b.showing]).toEqual([1, 1, true]);
+    run(b, SHOW_SECONDS + 1);
+    expect([b.dark, b.spot, b.showing]).toEqual([0, 0, false]);
   });
-  it('쏘거나 걷거나 동료를 부르면 바로 깬다', () => {
-    for (const s of [{ charging: true }, { firePressed: true }, { moveX: 1 }, { moveY: -1 }, { slots: [1] }, { openTree: true }]) {
-      const n = new Nap();
-      n.start();
-      expect(n.update(0.05, { ...still, ...s })).toBe(false);
-      expect(n.on).toBe(false);
-    }
+  it('자는 모습 없이 밝아질 수도 있고, 까매진 적 없으면 아무것도 안 한다', () => {
+    const b = new Blackout();
+    b.reopen(true);
+    expect([b.dark, b.showing]).toEqual([0, false]);
+    b.close(); run(b, 1); b.reopen(false);
+    expect([b.dark, b.showing]).toEqual([1, false]);
+    run(b, 1);
+    expect(b.dark).toBe(0);
   });
-  it('번갈아 다른 쪽에서 보고, 카메라는 늘 앞(얼굴 쪽)에 있다', () => {
-    const n = new Nap(), sides = new Set<number>();
-    for (let i = 0; i < 4; i++) {
-      n.start();
-      for (const t of [0, 1, NAP_SECONDS]) expect(napCamera(n.take, t).ahead).toBeGreaterThan(1);
-      sides.add(Math.sign(napCamera(n.take, 0).right));
-      n.stop();
-    }
-    expect(sides.size).toBe(2);
+  it('깨우면 바로 밝아진다', () => {
+    const b = new Blackout();
+    b.close(); run(b, 1); b.reopen(true); run(b, 0.8); b.wake();
+    expect(b.showing).toBe(false);
+    run(b, 0.6);
+    expect(b.dark).toBe(0);
+  });
+  it('쏘거나 걷거나 동료를 부르면 깬다', () => {
+    expect(wakes(still)).toBe(false);
+    for (const s of [{ charging: true }, { firePressed: true }, { moveX: 1 }, { moveY: -1 }, { slots: [1] }, { openTree: true }]) expect(wakes({ ...still, ...s })).toBe(true);
+  });
+  it('카메라는 늘 앞쪽 위에 있다', () => {
+    for (const t of [0, 1, 9]) { expect(napCamera(t).ahead).toBeGreaterThan(1); expect(napCamera(t).up).toBeGreaterThan(1); }
   });
 });

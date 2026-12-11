@@ -1,36 +1,67 @@
-// 판이 끝나고 마당에 돌아오면 잠깐 다 같이 자는 모습을 보여 준다(순수 계산). 무언가 하면 바로 깬다.
+// 판이 끝나면 화면이 까매지고, 이불을 덮고 눕는 모습이 잠깐 비친 뒤 다시 밝아진다(순수 계산).
 
-/** 자는 모습을 보여 주는 시간(초, 이불 걷는 시간까지). */
-export const NAP_SECONDS = 3.2;
+/** 까매지는 시간, 까만 채 기다리는 시간, 누운 모습을 비추는 시간, 밝아지는 시간(초). */
+export const FADE_OUT = 0.4;
+const DARK_HOLD = 0.2;
+export const SHOW_SECONDS = 1.9;
+const FADE_IN = 0.45;
+/** 둥근 빛이 열리는 시간(초). */
+const SPOT_OPEN = 0.35;
 
 interface Wake { charging: boolean; firePressed: boolean; moveX: number; moveY: number; slots: readonly number[]; openTree: boolean; }
 
-export class Nap {
-  private left = 0;
-  /** 몇 번째 낮잠인가(카메라가 번갈아 다른 자리에서 본다) */
-  take = 0;
+/** 무언가 하면 자는 모습을 건너뛴다(고개만 돌리는 것은 빼고). */
+export function wakes(s: Wake): boolean {
+  return s.charging || s.firePressed || s.moveX !== 0 || s.moveY !== 0 || s.slots.length > 0 || s.openTree;
+}
 
-  get on(): boolean { return this.left > 0; }
-  /** 시작하고 흐른 시간(초). */
-  get seconds(): number { return NAP_SECONDS - this.left; }
+export class Blackout {
+  private t = 0;
+  private phase: 'open' | 'closing' | 'covered' | 'show' | 'opening' = 'open';
+  private nap = false;
 
-  start(): void { this.left = NAP_SECONDS; this.take++; }
-  stop(): void { this.left = 0; }
+  /** 까만 정도 0..1. */
+  get dark(): number {
+    if (this.phase === 'open') return 0;
+    if (this.phase === 'closing') return Math.min(1, this.t / FADE_OUT);
+    if (this.phase === 'opening') return Math.max(0, 1 - this.t / FADE_IN);
+    return 1;
+  }
 
-  /** 한 프레임. 아직 자고 있으면 true. 고개만 돌리는 것으로는 깨지 않는다. */
-  update(dt: number, s: Wake): boolean {
-    this.left = Math.max(0, this.left - dt);
-    if (s.charging || s.firePressed || s.moveX !== 0 || s.moveY !== 0 || s.slots.length > 0 || s.openTree) this.left = 0;
-    return this.on;
+  /** 까만 가운데 자는 모습을 비추는 둥근 빛 0..1. */
+  get spot(): number {
+    if (this.phase === 'show') return Math.min(1, this.t / SPOT_OPEN);
+    return this.phase === 'opening' && this.nap ? 1 : 0;
+  }
+
+  /** 자는 모습을 보여 주는 중(까맣게 기다리는 동안 포함). */
+  get showing(): boolean { return this.nap && (this.phase === 'covered' || this.phase === 'show'); }
+  /** 비추기 시작하고 흐른 시간(초). */
+  get seconds(): number { return this.phase === 'show' ? this.t : 0; }
+
+  close(): void { if (this.phase === 'open') { this.phase = 'closing'; this.t = 0; } }
+
+  /** 까매졌으면 nap이면 자는 모습을 비추고, 아니면 바로 밝아진다. */
+  reopen(nap: boolean): void {
+    if (this.phase !== 'closing') return;
+    this.phase = 'covered';
+    this.t = 0;
+    this.nap = nap;
+  }
+
+  /** 자는 모습을 건너뛰고 밝아진다. */
+  wake(): void { if (this.showing) { this.nap = this.phase === 'show'; this.phase = 'opening'; this.t = 0; } }
+
+  update(dt: number): void {
+    this.t += dt;
+    if (this.phase === 'covered' && this.t >= DARK_HOLD) { this.phase = this.nap ? 'show' : 'opening'; this.t -= DARK_HOLD; }
+    if (this.phase === 'show' && this.t >= SHOW_SECONDS) { this.phase = 'opening'; this.t -= SHOW_SECONDS; }
+    if (this.phase === 'opening' && this.t >= FADE_IN) { this.phase = 'open'; this.nap = false; }
   }
 }
 
-/** 자리: [앞, 오른쪽, 위, 바라보는 높이](m). */
-const TAKES = [[6.2, 2.6, 2.6, 0.7], [5.2, -3.4, 1.7, 0.8], [7.4, 0.4, 4.2, 0.4]] as const;
-
-/** 자는 주인공 기준 카메라 자리(m). 천천히 다가간다. */
-export function napCamera(take: number, seconds: number): { ahead: number; right: number; up: number; look: number } {
-  const [ahead, right, up, look] = TAKES[(take - 1 + TAKES.length) % TAKES.length];
-  const k = 1 - 0.14 * Math.min(1, seconds / NAP_SECONDS);
-  return { ahead: ahead * k, right: right * k, up: up * k, look };
+/** 누운 주인공 기준 카메라 자리(m, 발치 쪽 비스듬히 위). 천천히 다가간다. */
+export function napCamera(seconds: number): { ahead: number; right: number; up: number; look: number } {
+  const k = 1 - 0.1 * Math.min(1, seconds / SHOW_SECONDS);
+  return { ahead: 2.0 * k, right: 1.9 * k, up: 3.3 * k, look: 0.3 };
 }

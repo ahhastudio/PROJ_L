@@ -2,6 +2,7 @@
 // 합동기에 부르면(setGather) 달려와 주인공 양옆 조금 앞에 느슨한 대형으로 선다.
 // 모두 stage.origin(떠다니는 원점) 아래 Stage.place로 놓인다. 들판 몬스터는 monster-view.ts.
 import * as THREE from 'three';
+import { Bed } from './bed';
 import { clampToYard, toWorld } from '../sim/field';
 import { CLASS_ORDER } from '../sim/types';
 import type { Balance, ClassId } from '../sim/types';
@@ -70,6 +71,9 @@ export class Party {
   private posts: ReadonlyMap<ClassId, { x: number; y: number }> | null = null;
   private postBearing = 0;
   private readonly roam = new Roam();
+  /** 잠자리에 든 시간(초, 아니면 null)과 이불 */
+  private asleep: number | null = null;
+  private readonly bed = new Bed();
   /** 합동기에 불려 와 주인공 곁에 서는 동료 */
   private gather: readonly ClassId[] = [];
   private readonly tmp = new THREE.Vector3();
@@ -92,6 +96,7 @@ export class Party {
       actor.play('idle');
       this.heroes.push({ cls, actor, walker: new Walker(), settled: false, glow, flash: 0, cleaning: false, visible: false, loop: 'idle', volleyIn: -1, volleyDone: false, volleyOpen: false, awake: 0, shotBearing: 0 });
     }
+    stage.origin.add(this.bed.group);
     this.place();
   }
 
@@ -164,6 +169,16 @@ export class Party {
   setResting(on: boolean): void {
     if (on === this.resting) return;
     this.resting = on;
+    this.place();
+  }
+
+  /** 주인공이 이불을 덮고 눕는다(눕고 흐른 초, null이면 일어난다). */
+  setAsleep(seconds: number | null): void {
+    if (seconds === null && this.asleep === null) return;
+    this.asleep = seconds;
+    for (const h of this.heroes) (h.actor as { setBed?: (on: boolean) => void }).setBed?.(seconds !== null && h.cls === this.mainCls);
+    this.bed.group.visible = seconds !== null;
+    if (seconds !== null) this.bed.update(seconds);
     this.place();
   }
 
@@ -373,7 +388,8 @@ export class Party {
         if (post) w.teleport(post.x, post.y, this.postBearing);
         else if (!h.settled) { const [wx, wy] = this.spotOf(h.cls, this.balance); w.teleport(wx, wy, this.roaming(h) ? this.roam.spot(h.cls).facing : this.bearing); }
         h.settled = true;
-        loop = this.charging(h) ? 'charge' : w.walking ? 'walk' : this.restingNow(h) ? 'rest' : 'idle';
+        if (this.asleep !== null && h.cls === this.mainCls) this.stage.place(this.bed.group, w.x, w.y, 0, w.facing + Math.PI);
+        loop = this.asleep !== null && h.cls === this.mainCls ? 'idle' : this.charging(h) ? 'charge' : w.walking ? 'walk' : this.restingNow(h) ? 'rest' : 'idle';
       }
       this.stage.place(h.actor.object, w.x, w.y, 0, w.facing + Math.PI);
       h.actor.setWalkSpeed?.(w.speed);

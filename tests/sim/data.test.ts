@@ -55,7 +55,7 @@ describe('nodes.json 구조', () => {
       priest: ['unlock.priest', 'priest.reach', 'priest.powerSave', 'priest.demonDps'],
       combo: ['combo.holyBlade', 'combo.fireArrow', 'combo.shatter'],
       common: ['chargeTime', 'sway', 'flightSpeed', 'goldMult'],
-      lazy: ['autoFire', 'overtime'],
+      lazy: ['autoFire', 'overtime', 'barrage'],
       house: ['house.hp', 'house.fence', 'house.spikes', 'house.rest', 'house.tidy', 'house.tower'],
     };
     const missing: string[] = [];
