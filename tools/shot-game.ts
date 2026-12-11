@@ -1463,6 +1463,26 @@ const gameNap: Scenario = async (ctx) => {
   }
 };
 
+// 연속공격의 끝: 작은 창의 공격이 끝나면 결과가 반영되고 창이 닫힌다.
+const gameBarrageEnd: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate((k) => {
+    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { lazy_barrage: 1 }, raidsCleared: 4, bestDistance: 20 }));
+  }, SAVE_KEY);
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  await page.evaluate(() => { window.__game!.debugFrameDt(1 / 12); window.__game!.debugAutoFire(false); window.__game!.debugFire(0.6, 0.3); });
+  await waitState(ctx, '날아간다', (x) => (x.lead ?? 0) > 10);
+  await page.keyboard.down('KeyD');
+  await waitState(ctx, '작은 창', (x) => x.stowed.length === 1);
+  await page.keyboard.up('KeyD');
+  const z = await waitState(ctx, '창이 닫힌다', (x) => x.stowed.length === 0);
+  check(ctx, z.mode === 'yard' && z.runs === 1 && z.gold > 0 && z.best > 20, `결과가 반영됐다 (판 ${z.runs}, 골드 ${z.gold.toFixed(0)}, 최고 ${z.best.toFixed(0)}m)`);
+  await frames(ctx, 6);
+  await snap(ctx, 'game-barrage-done');
+};
+
 // 연속공격: 날아가던 공격이 작은 창으로 줄어들고, 마당에서 또 쏜다.
 const gameBarrage: Scenario = async (ctx) => {
   const { page } = ctx;
@@ -1493,9 +1513,6 @@ const gameBarrage: Scenario = async (ctx) => {
   check(ctx, (await state(page)).charging, '누른 채로 바로 차지한다');
   await snap(ctx, 'game-barrage-charge');
   await page.keyboard.up('Space');
-  await waitState(ctx, '다 끝난다', (x) => x.mode === 'yard' && x.stowed.length === 0 && x.runs >= 3);
-  await frames(ctx, 10);
-  await snap(ctx, 'game-barrage-done');
 };
 
 export const GAME_SCENARIOS: Record<string, Scenario> = {
@@ -1503,6 +1520,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-beasts': guard(gameBeasts),
   'game-nap': guard(gameNap),
   'game-barrage': guard(gameBarrage),
+  'game-barrage-end': guard(gameBarrageEnd),
   'game-union': guard(gameUnion),
   'game-main': guard(gameMain),
   'game-companions': guard(gameCompanions),
