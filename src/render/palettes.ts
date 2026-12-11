@@ -50,7 +50,7 @@ const THEME_LOOK: Record<ThemeId, ThemeLook> = {
     horizon: 0xffffff, skyTop: 0xffffff, tint: 0, hazeMult: 1,
   },
   autumn: {
-    ground: { yard: 0xb4c552, meadow: 0xd0a843, forest: 0xa35a2c, waste: 0xa66b52, castle: 0x3a2420 },
+    ground: { yard: 0xb4c552, meadow: 0xd0a843, forest: 0xa35a2c, waste: 0xb8702f, castle: 0x3a2420 },
     horizon: 0xffd2a0, skyTop: 0x6aa8e8, tint: 0.45, hazeMult: 1,
   },
   // 인간 왕국: 밀밭. 어디까지 가도 햇볕이 좋다(하늘·대기는 늘 초원의 것)
@@ -79,7 +79,7 @@ function buildTable(): Record<ThemeId, Record<ZoneId, Palette>> {
     const look = THEME_LOOK[t];
     out[t] = {} as Record<ZoneId, Palette>;
     for (const z of ZONES) {
-      const p: Palette = { ...BASE[t === 'kingdom' ? 'meadow' : z], ground: look.ground[z] };
+      const p: Palette = { ...BASE[t === 'kingdom' || (t === 'autumn' && z === 'waste') ? 'meadow' : z], ground: look.ground[z] };
       const k = z === 'castle' && t !== 'kingdom' ? look.tint * 0.4 : look.tint;
       p.horizon = ca.setHex(p.horizon).lerp(cb.setHex(look.horizon), k).getHex();
       p.skyTop = ca.setHex(p.skyTop).lerp(cb.setHex(look.skyTop), k).getHex();

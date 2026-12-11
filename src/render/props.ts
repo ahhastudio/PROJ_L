@@ -3,6 +3,7 @@
 // 원경 덩어리(vista.ts)와 자연스럽게 바통을 주고받는다.
 // 부서짐(화면만): 기술이 지나간 폭 안의 큰 소품(나무·덤불·집·바위 등)은 칸 열쇠로 기억해 그 인스턴스를 크기 0으로 만들고,
 // 다시 채울 때도 건너뛴다. restore()가 모두 되돌린다(새 들판). sim·골드와는 상관없다.
+import { WONDERS } from './wonders';
 import * as THREE from 'three';
 import type { GameData } from '../sim/types';
 import { propModels, type PropKind, type PropModel } from './models';
@@ -28,7 +29,6 @@ const FROST: Tint = [2.6, 1.5, 3.2];
 const SNOWY: Tint = [3.3, 3.5, 3.8];
 const DARK: Tint = [0.42, 0.3, 0.34];
 const WARM: Tint = [1.35, 0.95, 0.7];
-const REDROCK: Tint = [1.6, 0.85, 0.6];
 const ORANGE: Tint = [5.0, 1.1, 0.35];
 const GREEN_LAVA: Tint = [0.45, 1.6, 0.4];
 
@@ -46,7 +46,7 @@ const SMALL: Layer = {
       yard: [['grass', 4, GOLD], ['flowers', 1.5], ['mushroom', 0.5], [null, 4]],
       meadow: [['grass', 5, GOLD], ['flowers', 1], [null, 3]],
       forest: [['grass', 2, RUST], ['mushroom', 1.2], [null, 3]],
-      waste: [['grass', 1, DRY], ['pebble', 2, WARM], [null, 4]],
+      waste: [['grass', 3, RUST], ['flowers', 1], ['mushroom', 1], [null, 3]],
       castle: [['pebble', 2, DARK], ['lava', 0.4], [null, 4]],
     },
     kingdom: {
@@ -80,7 +80,7 @@ const LARGE: Layer = {
       yard: [['autumnTree', 1.3], ['bush', 2, ORANGE], [null, 6]],
       meadow: [['autumnTree', 2], ['bush', 1.5, ORANGE], ['cottage', 0.12], ['cottage2', 0.12], [null, 4]],
       forest: [['autumnTree', 5], ['pine', 1.2, [1.3, 0.8, 0.5]], ['pine2', 0.8, [1.3, 0.8, 0.5]], ['bush', 1, RUST], ['rock', 0.35, WARM], ['rock2', 0.15, WARM]],
-      waste: [['rock', 1.75, REDROCK], ['rock2', 0.75, REDROCK], ['deadTree', 1.5, WARM], ['tomb', 0.6, WARM], [null, 2]],
+      waste: [['autumnTree', 4], ['bush', 1.2, ORANGE], ['rock', 0.3, WARM], [null, 2.5]],
       castle: [['spire', 1.5], ['rock', 1.05, [0.6, 0.3, 0.28]], ['rock2', 0.45, [0.6, 0.3, 0.28]], ['lava', 1.5], [null, 2]],
     },
     kingdom: {
@@ -187,6 +187,7 @@ export class Clearings {
     if (wy > 0 && wy < this.roadEnd && Math.abs(wx) < this.roadHalf + 1.5 + roadMargin) return true;
     if (Math.abs(wx) < 190 + margin && wy > this.roadEnd - 160 - margin && wy < this.roadEnd + 260 + margin) return true;
     if (Math.abs(wx) < 210 + margin && wy < -this.keepAt + 130 + margin && wy > -this.keepAt - 240 - margin) return true;
+    for (const w of WONDERS) if ((wx - w.x) ** 2 + (wy - w.y) ** 2 < (w.r + margin) ** 2) return true;
     for (const [lx, ly] of this.landmarks) {
       if ((wx - lx) ** 2 + (wy - ly) ** 2 < (14 + margin) ** 2) return true;
     }

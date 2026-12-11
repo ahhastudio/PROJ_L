@@ -58,47 +58,47 @@ describe('성을 건드리면 왕국 기사단', () => {
     const p = newProgress();
     p.cleanup = { classes: ['archer'], remaining: 30 };
     applyRunResult(p, run('hit'), data);
-    expect([p.knightsPending, p.castleFallen, raidReady(p)]).toEqual([true, false, true]);
+    expect([p.knightsPending, p.castleFallen, raidReady(p)]).toEqual([1, false, true]);
   });
 
-  it('무너뜨리면 오지 않고 무너진 채로 남는다', () => {
+  it('무너뜨리면 모든 기사단이 몰려오고, 성은 무너진 채로 남는다', () => {
     const p = newProgress();
     applyRunResult(p, run('fallen'), data);
-    expect([p.knightsPending, p.castleFallen, raidReady(p)]).toEqual([false, true, false]);
+    expect([p.knightsPending, p.castleFallen, raidReady(p)]).toEqual([2, true, true]);
   });
 
   it('기사단은 이기든 지든 돌아가고 습격 횟수에 들지 않는다', () => {
     for (const win of [true, false]) {
-      const p = { ...newProgress(), knightsPending: true };
+      const p: Progress = { ...newProgress(), knightsPending: 2 };
       applyRaidResult(p, win, 0, ['sword', 'archer'], data, new Rng(1), true);
-      expect([p.knightsPending, p.raidsCleared]).toEqual([false, 0]);
+      expect([p.knightsPending, p.raidsCleared]).toEqual([0, 0]);
       expect(p.cleanup.remaining > 0).toBe(!win);
     }
   });
 
   it('저장에 남는다', () => {
-    const p = { ...newProgress(), castleFallen: true, knightsPending: true };
+    const p: Progress = { ...newProgress(), castleFallen: true, knightsPending: 2 };
     const kv = { getItem: (k: string) => (k === SAVE_KEY ? JSON.stringify(p) : null), setItem: () => {}, removeItem: () => {} };
     expect(loadProgress(kv, data)).toEqual(p);
   });
 });
 
 describe('기사단 습격', () => {
-  const battle = (p: Progress) => {
+  const battle = (p: Progress, force: 1 | 2 = 1) => {
     const stats = computeStats(p, data);
-    const sim = new RaidSim(data, p.raidsCleared, 5, true);
+    const sim = new RaidSim(data, p.raidsCleared, 5, force);
     let t = 0;
     while (sim.outcome === 'ongoing' && sim.time < 120) {
-      if (sim.time >= t) { sim.fire(stats, { ox: 0, oy: 0, bearing: sim.bearing + Math.sin(t * 3) * 0.1, chargeRatio: 1, pitch: 0 }); t += stats.chargeTime; }
+      if (sim.time >= t) { sim.fire(stats, { ox: 0, oy: 0, bearing: sim.streams[Math.floor(t * 2) % sim.streams.length] + Math.sin(t * 3) * 0.06, chargeRatio: 1, pitch: 0 }); t += stats.chargeTime; }
       sim.step(stats, 1 / 60);
     }
     return sim.outcome;
   };
 
   it('성 쪽(남쪽)에서 기사만 온다. 하나하나가 마왕군 정예만큼 단단하다', () => {
-    const sim = new RaidSim(data, 0, 5, true);
+    const sim = new RaidSim(data, 0, 5, 1);
     expect(sim.bearing).toBeCloseTo(SOUTH, 6);
-    expect(sim.monsters).toHaveLength(data.balance.knights.count);
+    expect(sim.monsters).toHaveLength(data.balance.knights[0].count);
     const elite = monsterHp('demon', data.zones.demonLordAt, data);
     for (const m of sim.monsters) { expect(m.type).toBe('knight'); expect(m.maxHp).toBeCloseTo(elite, 3); }
   });
@@ -111,11 +111,20 @@ describe('기사단 습격', () => {
   it('초반에는 반드시 진다', () => {
     expect(battle(newProgress())).toBe('fail');
     expect(battle(levels(0.5))).toBe('fail');
-  });
-  it('다 키우면 막을 수 있다', () => { expect(battle(levels(1))).toBe('success'); });
+  }, 60_000);
+  it('다 키우면 막을 수 있다', () => { expect(battle(levels(1))).toBe('success'); }, 60_000);
+  it('성을 잃은 모든 기사단은 훨씬 많지만, 성을 부술 힘이면 막을 수 있다', () => {
+    const [some, all] = data.balance.knights;
+    expect(some.count).toBeGreaterThanOrEqual(3000);
+    expect(all.count).toBeGreaterThanOrEqual(some.count * 2);
+    expect(new RaidSim(data, 0, 5, 2).monsters).toHaveLength(all.count);
+    expect(battle(levels(0.5), 2)).toBe('fail');
+    expect(battle(levels(0.85), 2)).toBe('success');
+    expect(battle(levels(1), 2)).toBe('success');
+  }, 60_000);
 
   it('막아도 보상 배수가 없다', () => {
-    const sim = new RaidSim(data, 0, 5, true);
+    const sim = new RaidSim(data, 0, 5, 1);
     sim.monsters.forEach((m) => { m.alive = false; });
     sim.step(computeStats(newProgress(), data), 1 / 60);
     expect(sim.outcome).toBe('success');

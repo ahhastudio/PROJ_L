@@ -14,6 +14,7 @@ import { PropField, type BrokenProp, type PropLook } from './props';
 import { bearingOfDir, type Stage } from './scene';
 import { Vista } from './vista';
 import { Wards } from './wards';
+import { Wonders } from './wonders';
 import { Yard } from './yard';
 
 /** 마왕성 모델 배율: 첨탑 끝이 약 260m, 성벽 폭 270m. 원경용 대역 없이 이 실제 모델 하나만 둔다. */
@@ -29,6 +30,7 @@ export class World {
   private readonly vista: Vista;
   private readonly wards: Wards;
   private readonly landmarks: LandmarkMarkers;
+  private readonly wonders: Wonders;
   private readonly yard: Yard;
   private readonly moat: THREE.MeshBasicMaterial;
   private readonly castle: Ruin;
@@ -55,6 +57,7 @@ export class World {
     this.vista = new Vista(stage, data);
     this.wards = new Wards(stage, data);
     this.landmarks = new LandmarkMarkers(stage, data);
+    this.wonders = new Wonders(stage);
     const c = castle();
     c.scale.setScalar(CASTLE_SCALE);
     stage.place(c, 0, data.zones.demonLordAt);
@@ -89,6 +92,7 @@ export class World {
 
     this.props.update(focusX, focusY);
     this.wards.update(t);
+    this.wonders.update(t);
     const pulse = 0.85 + Math.sin(t * 3) * 0.15;
     this.props.setGlow(pulse);
     this.vista.setGlow(pulse);
