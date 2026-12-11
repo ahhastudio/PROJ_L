@@ -1442,7 +1442,26 @@ const gameRest: Scenario = async (ctx) => {
   await waitState(ctx, '다시 번다', (s) => s.gold > b.gold);
 };
 
-// 판이 끝나면 눈이 감겼다 떠지며 다 같이 자는 모습이 보이고, 누르면 바로 깬다.
+// 날아가는 공격을 D키로 오른쪽, A키로 왼쪽으로 꺾는다.
+const gameSteer: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => { window.__game!.debugFrameDt(1 / 20); window.__game!.debugFire(0, 1); });
+  await waitState(ctx, '판 시작', (x) => x.mode === 'run');
+  await page.keyboard.down('KeyD');
+  await waitState(ctx, '날아간다', (x) => (x.lead ?? 0) > 60 || x.mode !== 'run');
+  const a = await state(page);
+  await snap(ctx, 'game-steer-right');
+  check(ctx, (a.lane ?? 0) > 5, `오른쪽으로 휘었다 (${a.lane?.toFixed(1)}m)`);
+  await page.keyboard.up('KeyD');
+  await page.keyboard.down('KeyA');
+  const b = await waitState(ctx, '왼쪽으로 돌아온다', (x) => x.mode !== 'run' || (x.lane ?? 0) < (a.lane ?? 0) - 5);
+  await snap(ctx, 'game-steer-left');
+  check(ctx, b.mode !== 'run' || (b.lane ?? 0) < (a.lane ?? 0), `왼쪽으로 휘었다 (${b.lane?.toFixed(1)}m)`);
+  await page.keyboard.up('KeyA');
+};
+
+// 판이 끝나면 이불이 덮였다 걷히며 다 같이 자는 모습이 보이고, 누르면 바로 깬다.
 const gameNap: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
@@ -1479,6 +1498,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-rest': guard(gameRest),
   'game-beasts': guard(gameBeasts),
   'game-nap': guard(gameNap),
+  'game-steer': guard(gameSteer),
   'game-union': guard(gameUnion),
   'game-main': guard(gameMain),
   'game-companions': guard(gameCompanions),

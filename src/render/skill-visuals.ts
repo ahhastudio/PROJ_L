@@ -48,6 +48,9 @@ export interface ProjVisual {
   body?: UnionBody;
   bodies?: Map<string, UnionBody>;
   grown?: number;
+  /** 좌우로 꺾느라 튼 각(라디안)과 지난 프레임에 벗어나 있던 거리(m) */
+  yaw?: number;
+  lastLane?: number;
   age?: number;
 }
 

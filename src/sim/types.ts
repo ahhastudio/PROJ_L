@@ -7,6 +7,8 @@ export interface Balance {
   /** 동료의 자동 공격: interval초마다 한 번, 수익 계수 rate */
   /** restAfter: 플레이어가 이만큼(초) 가만히 있으면 동료도 일을 멈추고 논다 */
   /** loafAfter: 부려 먹기를 찍었으면 주인공은 이만큼(초) 만에 먼저 논다 */
+  /** 날아가는 기술 꺾기: 발사선에서 좌우로 벗어날 수 있는 한계 limit(m), 앞으로 1m 갈 때 옆으로 slope m(배속 s에서는 s^ease로 나눈다) */
+  steer: { limit: number; slope: number; ease: number };
   idle: { interval: number; rate: number; restAfter: number; loafAfter: number };
   roadLength: number; roadHalf: number;
   minChargeMult: number; launchGap: number; simHz: number; maxRunSimSeconds: number;
@@ -229,6 +231,8 @@ export interface Projectile {
   blast: number;
   /** 합동기: 터진 횟수와 커진 몫(0..move.grow.max) */
   pulses?: number; grown?: number;
+  /** 좌우로 꺾은 기울기(옆 m / 앞 m)와 발사선에서 벗어난 거리(m) */
+  steer?: number; lane?: number;
   /** 합동기면 그 조합(참여자·반폭·폭발 반경) */
   union?: UnionSpec;
   /** 빛의 물결이 때렸지만 쓰러뜨리지 못하고 지나친 몬스터 id(두 번 때리지 않게) */

@@ -109,6 +109,14 @@ export function burnDemonic(monsters: Monster[], stats: PartyStats, dt: number, 
   }
 }
 
+/** 이번 간격(p.d → d1) 안의 거리 d에서 기술이 발사선에서 좌우로 벗어난 거리(m). */
+function laneOf(p: Projectile, b: Balance, d1: number): (d: number) => number {
+  const d0 = p.d, from = p.lane ?? 0;
+  if (!p.steer || d1 <= d0) return () => from;
+  const { limit } = b.steer, to = Math.max(-limit, Math.min(limit, from + p.steer * (d1 - d0)));
+  return (d) => from + (to - from) * Math.max(0, Math.min(1, (d - d0) / (d1 - d0)));
+}
+
 /**
  * 파이어볼: 첫 접촉 몬스터 위치에서 지금 힘만큼 폭발한다. 그 몬스터가 쓰러지면 체력 × mage.cost만큼 힘을 잃고, 힘이 남으면 폭발 너머로
  * 계속 날아가 또 터진다. 못 쓰러뜨렸거나 힘이 다하면 끝난다.
@@ -117,31 +125,33 @@ function stepFireball(
   p: Projectile, monsters: Monster[], stats: PartyStats, b: Balance,
   d1: number, slack: number, out: SimEvent[], reason: ProjEndReason | null,
 ): void {
-  const d0 = p.d;
+  const d0 = p.d, lane = laneOf(p, b, d1);
   const hit = monsters
     .filter((m) => {
       if (!m.alive || !(m.d > d0 - slack && m.d <= d1) || !(m.d > p.skipUntilD || m.blocksRoad)) return false;
       if (!withinHeight(p, m, b)) return false;
-      return m.blocksRoad || Math.abs(m.x) <= stats.mage.halfWidth + m.radius;
+      return m.blocksRoad || Math.abs(m.x - lane(m.d)) <= stats.mage.halfWidth + m.radius;
     })
     .sort((a, c) => a.d - c.d)[0];
 
   if (hit) {
     // 아주 큰 것은 한가운데가 아니라 맞은 자리에서 터진다
-    const x = hit.blocksRoad ? 0 : hit.radius > 10 ? Math.max(-stats.mage.halfWidth, Math.min(stats.mage.halfWidth, hit.x)) : hit.x;
+    const at = lane(hit.d);
+    const x = hit.blocksRoad ? at : hit.radius > 10 ? Math.max(at - stats.mage.halfWidth, Math.min(at + stats.mage.halfWidth, hit.x)) : hit.x;
     const inSanctuary = stats.active.includes('priest') && hit.d <= stats.priest.reach;
     const damage = p.power * (inSanctuary ? 1 + stats.priest.powerSave : 1);
     const spent = (hit.hp / (hit.burned ? 1 + stats.combo.shatter : 1)) * stats.mage.cost * sanctuaryFactor(p, hit, stats);
     explodeAt(hit.d, x, stats.mage.radius, damage, 'mage', p.id, monsters, stats, out, p.slope === 0 ? 0 : projectileHeight(p, hit.d));
     p.d = hit.d;
     p.x = x;
+    p.lane = at;
     if (!hit.alive) p.power = Math.max(0, p.power - spent);
     if (hit.alive || p.power <= 0) endProjectile(p, out);
     else p.skipUntilD = hit.d + stats.mage.radius;
     return;
   }
   p.d = d1;
-  p.x = 0;
+  p.x = p.lane = lane(d1);
   if (reason) endProjectile(p, out, reason);
   else if (d1 >= maxShotDistance(b)) endProjectile(p, out);
 }
@@ -171,15 +181,15 @@ function pulseAlong(p: Projectile, monsters: Monster[], stats: PartyStats, out: 
   // 길을 막는 결계는 몸으로 부딪쳐야 깨진다
   const soft = monsters.filter((m) => !m.blocksRoad);
   for (let n = p.pulses ?? 0; p.d >= pulse.every * (n + 1) - 1e-6; p.pulses = ++n) {
-    const at = pulse.every * (n + 1), count = pulse.count ?? 1;
+    const at = pulse.every * (n + 1), count = pulse.count ?? 1, mid = p.lane ?? 0;
     let spots: { d: number; x: number }[];
     if (pulse.seek) {
-      const far = (m: Monster): number => Math.hypot(m.d - at, m.x);
+      const far = (m: Monster): number => Math.hypot(m.d - at, m.x - mid);
       spots = soft.filter((m) => m.alive && far(m) <= pulse.seek!).sort((a, c) => far(a) - far(c)).slice(0, count);
     } else {
       spots = Array.from({ length: count }, (_, j) => pulse.spread
-        ? { d: at - pulse.every * (0.5 + 0.5 * scatter(n, j + count)), x: pulse.spread * (((j + 0.5 + scatter(n, j) / 2) / count) * 2 - 1) }
-        : { d: at, x: 0 });
+        ? { d: at - pulse.every * (0.5 + 0.5 * scatter(n, j + count)), x: mid + pulse.spread * (((j + 0.5 + scatter(n, j) / 2) / count) * 2 - 1) }
+        : { d: at, x: mid });
     }
     for (const s of spots) {
       const i = out.length;
@@ -219,11 +229,12 @@ function stepShot(
 
   const ease = p.cls === 'sword' ? stats.sword.ease ?? 1 : p.cls === 'archer' ? stats.archer.ease ?? 1 : 1;
 
+  const lane = laneOf(p, b, d1);
   const targets = monsters
     .filter((m) => {
       if (!m.alive || !(m.d > d0 - slack && m.d <= d1)) return false;
       if (!withinHeight(p, m, b)) return false;
-      return m.blocksRoad || Math.abs(m.x) <= halfWidth + m.radius;
+      return m.blocksRoad || Math.abs(m.x - lane(m.d)) <= halfWidth + m.radius;
     })
     .sort((a, c) => a.d - c.d);
 
@@ -237,7 +248,7 @@ function stepShot(
     // 빛의 물결은 힘이 줄지 않는다
     if (!wave) p.power -= (damage / mult) * classFactor * (m.blocksRoad ? 1 : ease) * sanctuaryFactor(p, m, stats);
     p.d = m.d;
-    p.x = 0;
+    p.x = p.lane = lane(m.d);
     out.push({ type: 'hit', projId: p.id, monsterId: m.id, damage });
     if (m.hp <= 0) {
       killMonster(m, p.cls, stats, out);
@@ -262,7 +273,7 @@ function stepShot(
   }
 
   p.d = d1;
-  p.x = 0;
+  p.x = p.lane = lane(d1);
   if (reason) endProjectile(p, out, reason);
   else if (d1 >= limit) endProjectile(p, out);
 }

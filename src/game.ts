@@ -66,6 +66,12 @@ const QUIET_SCALE = 8;
 const WALK_RESPONSE = 12;
 /** 판이 끝난 뒤 마지막 폭발을 보여 주고 결과를 띄우기까지(실제 초). */
 const LINGER_SECONDS = 1.3;
+/** 기술 꺾기: 손을 떼면 풀리는 빠르기(1/초), 마우스 1라디안이 미는 몫, 꺾임이 따라오는 빠르기(1/초). */
+const STEER_RELAX = 4;
+const STEER_MOUSE = 7;
+const STEER_RATE = 9;
+/** 꺾는 쪽으로 카메라가 도는 각(라디안). */
+const STEER_CAMERA = 0.16;
 /** 볼거리 연출(초). 되풀이되는 세계수는 짧게 */
 const SCENE_SECONDS = 2.8;
 const TREE_SECONDS = 1.8;
@@ -86,7 +92,7 @@ export interface DebugState {
   /** 날고 있는 동료 기술 수, 강조 중인 새 직업 */
   companionShots: number; resting: boolean; fresh: ClassId[];
   linger: number | null;
-  simTime: number | null; lead: number | null; kills: number | null; runGold: number | null;
+  simTime: number | null; lead: number | null; lane: number | null; kills: number | null; runGold: number | null;
   scale: number | null; finished: boolean | null;
   frames: number; steps: number; maxStepsInFrame: number; maxFrameDt: number;
   /** 지금까지 판에서 쓴 가장 큰 배속(프레임당 단계 수 한도 확인용) */
@@ -201,6 +207,9 @@ export class Game {
   private readonly blanket: BlanketLayer;
   /** 판이 끝나고 마당에서 잠깐 자는 모습 */
   private readonly nap = new Nap();
+  /** 날아가는 기술을 꺾는 정도 -1..1(부드럽게)과 그 가운데 마우스가 민 몫 */
+  private steer = 0;
+  private steerPush = 0;
   /** 컷인·포즈·신수 연출 중 화면 어디든 눌렀다(터치는 판 중 발사 버튼이 없어 발사 입력이 생기지 않는다). Input과 따로 센다. */
   private cutTap = false;
   private readonly hud: Hud;
@@ -637,6 +646,7 @@ export class Game {
     this.world.wonders.rest(p.wondersDone);
     this.sceneDone.clear();
     this.stepper.reset();
+    this.steer = this.steerPush = 0;
     this.charge = this.zoom = 0;
     this.viewBearing = launch.bearing;
     // 합동기는 참여자들의 얼굴 컷인부터(그동안 판은 멈춘다). 그다음 공격 박자, 그다음 추적.
@@ -705,6 +715,7 @@ export class Game {
     // 카메라가 따라붙기 전에 기술이 달아나지 않게(앞쪽에서 부서지는 것을 놓치지 않는다)
     r.scale = Math.min(r.scale, launchSpeedCap(r.flown, beatSeconds(this.spectacle.tier, this.data.balance.spectacle)) / r.stats.flightSpeed);
     this.effects.quiet = r.scale > QUIET_SCALE;
+    this.steerFrame(s, dt, r);
     const n = this.stepper.advance(fx, r.scale);
     this.stepsTotal += n;
     this.maxStepsInFrame = Math.max(this.maxStepsInFrame, n);
@@ -733,6 +744,15 @@ export class Game {
       if (r.linger >= LINGER_SECONDS - BLANKET_UP && !this.endsStory(r)) this.blanket.close();
       if (r.linger >= LINGER_SECONDS) this.endRun();
     }
+  }
+
+  /** 날아가는 기술을 좌우로 꺾는다: 걷기(A·D, 막대)는 누르는 동안, 마우스는 민 만큼. 배속일수록 완만하게 휜다. */
+  private steerFrame(s: InputState, dt: number, r: RunState): void {
+    const t = this.data.balance.steer;
+    this.steerPush = Math.max(-1, Math.min(1, this.steerPush * Math.exp(-STEER_RELAX * dt) + s.turn * STEER_MOUSE));
+    const want = Math.max(-1, Math.min(1, s.moveX + this.steerPush));
+    this.steer += (want - this.steer) * (1 - Math.exp(-STEER_RATE * dt));
+    r.sim.steer = this.steer * t.slope / Math.max(1, r.scale) ** t.ease;
   }
 
   /** 볼거리를 맞혔으면 연출을 시작한다. 드워프 굴은 부술 때만, 세계수는 열매가 떨어질 때만(나머지는 보석·골드로만 알린다). */
@@ -859,7 +879,7 @@ export class Game {
       this.leadTo(r, lead, d, lead.x);
     }
     const b = r.launch.bearing, g = r.sim.finished ? endGlide(chaseView(r.speed).back, r.linger) : 0;
-    this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b, dt, r.leadH, r.speed);
+    this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b + this.steer * STEER_CAMERA, dt, r.leadH, r.speed);
   }
 
   private leadTo(r: RunState, p: Projectile, d: number, x: number): void {
@@ -1232,7 +1252,7 @@ export class Game {
       levels: { ...this.progress.levels }, unlocked: [...this.unlocked], main: this.party.main,
       companionShots: this.companionShots.length, resting: this.companionSim.resting, fresh: [...this.fresh],
       linger: r ? r.linger : null,
-      simTime: r ? r.sim.time : null, lead: r ? r.sim.leadDistance() : null, kills: r ? r.kills : null,
+      simTime: r ? r.sim.time : null, lead: r ? r.sim.leadDistance() : null, lane: r ? r.sim.projectiles[0]?.lane ?? 0 : null, kills: r ? r.kills : null,
       runGold: r ? r.gold : null, scale: r ? r.scale : null, finished: r ? r.sim.finished : null,
       frames: this.frames, steps: this.stepsTotal, maxStepsInFrame: this.maxStepsInFrame, maxFrameDt: this.maxFrameDt, maxRunScale: this.maxRunScale,
       heroAnchor: [this.rig.frameResult.anchorX, this.rig.frameResult.anchorY],

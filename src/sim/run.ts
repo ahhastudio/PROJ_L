@@ -14,6 +14,8 @@ const LANDMARK_PREFIX = 'landmark:';
 export class RunSim {
   readonly projectiles: Projectile[] = [];
   time = 0;
+  /** 기술을 좌우로 꺾는 기울기(오른쪽 +, 앞으로 1m에 옆으로 몇 m) */
+  steer = 0;
   finished = false;
   /** 합동기 판이면 그 조합 */
   readonly union: UnionSpec | null;
@@ -93,6 +95,7 @@ export class RunSim {
     burnDemonic(this.sanctified, this.stats, dt, out);
     const near = this.window(dt);
     for (const p of this.projectiles) {
+      p.steer = this.steer;
       stepProjectile(p, near, this.stats, b, dt, 0, out);
       this.maxD = Math.max(this.maxD, Math.min(p.d, b.roadLength));
     }
