@@ -59,6 +59,11 @@ export function sectorAt(bearing: number, data: GameData): SectorDef {
   return data.sectors[0];
 }
 
+/** 몬스터가 살지 않는 구역(왕국)의 방위인가. */
+export function peacefulAt(bearing: number, data: GameData): boolean {
+  return sectorAt(bearing, data).densityMult === 0;
+}
+
 /** 세계 좌표의 방위. */
 function bearingOf(wx: number, wy: number): number {
   return normBearing(Math.atan2(wx, wy));
@@ -108,6 +113,7 @@ export function cellMonsters(seed: number, cx: number, cy: number, data: GameDat
       const wx = px + dist * Math.sin(angle), wy = py + dist * Math.cos(angle);
       const r = Math.hypot(wx, wy);
       if (r < b.safeRadius || r > b.roadLength) continue;
+      if (peacefulAt(bearingOf(wx, wy), data)) continue;      // 이웃 구역의 무리가 왕국으로 넘어오지 않는다
       out.push(makeMonster(
         `${cx}:${cy}:${i}:${j}`, type, wx, wy,
         monsterHp(type, r, data) * sector.hpMult * b.field.hp, monsterGold(type, r, data) * sector.goldMult * b.field.gold, data,

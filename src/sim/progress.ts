@@ -50,7 +50,8 @@ export function applyRunResult(
   p.runs += 1;
   let bestBonus = 0;
   const distance = Math.min(r.distance, b.roadLength);
-  const newBest = distance > p.bestDistance;
+  // 막는 몬스터가 없는 왕국 쪽으로 쏜 것은 기록이 아니다
+  const newBest = !r.peaceful && distance > p.bestDistance;
   if (newBest) {
     bestBonus = Math.floor(
       (distance - p.bestDistance) * b.bestBonusPerMeter

@@ -277,7 +277,7 @@ const gameGait: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
   await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ version: 1, levels: { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 } })), SAVE_KEY);
-  await page.reload({ waitUntil: 'load' });
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
   await page.evaluate(() => { window.__game!.debugAutoFire(false); window.__game!.debugFrameDt(1 / 30); });
   await frames(ctx, 10);
@@ -1008,7 +1008,7 @@ const gameRaidFence: Scenario = async (ctx) => {
   await page.evaluate((k) => {
     localStorage.setItem(k, JSON.stringify({ version: 1, levels: { house_wall: 10, house_wall2: 5, house_fence: 5, house_spikes: 3 }, raidsCleared: 1, bestDistance: 250, gold: 50000 }));
   }, SAVE_KEY);
-  await page.reload({ waitUntil: 'load' });
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
   await frames(ctx, 3);
   await snap(ctx, 'game-fence-yard');
@@ -1052,7 +1052,7 @@ const gameRaidSweep: Scenario = async (ctx) => {
   await page.evaluate((k) => {
     localStorage.setItem(k, JSON.stringify({ version: 1, levels: { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 }, raidsCleared: 2, bestDistance: 250 }));
   }, SAVE_KEY);
-  await page.reload({ waitUntil: 'load' });
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
   await page.evaluate(() => window.__game!.debugAutoFire(false));
   await enterRaid(ctx, 4);
@@ -1211,7 +1211,7 @@ const gameUnion: Scenario = async (ctx) => {
   await page.evaluate((k) => {
     localStorage.setItem(k, JSON.stringify({ version: 1, levels: { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 }, raidsCleared: 4, bestDistance: 800 }));
   }, SAVE_KEY);
-  await page.reload({ waitUntil: 'load' });
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
   await page.evaluate((b) => { window.__game!.debugBearing(b); }, PACK_BEARING);
   const s0 = await frames(ctx, 3);
@@ -1275,7 +1275,7 @@ const gameMain: Scenario = async (ctx) => {
   await page.evaluate((k) => {
     localStorage.setItem(k, JSON.stringify({ version: 1, levels: { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 }, raidsCleared: 4 }));
   }, SAVE_KEY);
-  await page.reload({ waitUntil: 'load' });
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
   await page.evaluate(() => window.__game!.debugSpectacleTier(1));
   for (const cls of ['sword', 'archer', 'mage', 'priest'] as const) {
@@ -1327,7 +1327,7 @@ const gameMain: Scenario = async (ctx) => {
   await waitState(ctx, '차지', (x) => x.charging);
   const held = await twice(() => page.keyboard.press('Digit1'));
   check(ctx, held.main === 'mage' && held.charging, `차지 중에는 바뀌지 않고 차지도 이어진다 (${held.main}, ${held.charging})`);
-  await page.reload({ waitUntil: 'load' });
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
   const again = await frames(ctx, 2);
   check(ctx, again.main === 'mage', `새로 고쳐도 마법사 (${again.main})`);
@@ -1341,7 +1341,7 @@ const gameCompanions: Scenario = async (ctx) => {
     await page.evaluate(([k, lv]) => {
       localStorage.setItem(k as string, JSON.stringify({ version: 1, levels: lv, raidsCleared: 4, bestDistance: 800, runs: 3 }));
     }, [SAVE_KEY, levels] as const);
-    await page.reload({ waitUntil: 'load' });
+    await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
     await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
   };
   await open({ archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 });
@@ -1393,7 +1393,7 @@ const gameBeasts: Scenario = async (ctx) => {
       levels: { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1, sword_final: 5, archer_final: 5, mage_final: 4, priest_noon: 5 },
     }));
   }, SAVE_KEY);
-  await page.reload({ waitUntil: 'load' });
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
   await page.evaluate((b) => { window.__game!.debugBearing(b); window.__game!.debugFrameDt(1 / 30); }, PACK_BEARING);
   await frames(ctx, 2);
@@ -1425,7 +1425,7 @@ const gameRest: Scenario = async (ctx) => {
   await page.evaluate((k) => {
     localStorage.setItem(k, JSON.stringify({ version: 1, levels: { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 }, raidsCleared: 4, bestDistance: 800, runs: 3 }));
   }, SAVE_KEY);
-  await page.reload({ waitUntil: 'load' });
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
   await page.evaluate(() => window.__game!.debugFrameDt(0.25));
   const r = await waitState(ctx, '가만히 있으면 논다', (s) => s.resting);
@@ -1442,9 +1442,43 @@ const gameRest: Scenario = async (ctx) => {
   await waitState(ctx, '다시 번다', (s) => s.gold > b.gold);
 };
 
+// 판이 끝나면 눈이 감겼다 떠지며 다 같이 자는 모습이 보이고, 누르면 바로 깬다.
+const gameNap: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate((k) => {
+    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 }, raidsCleared: 4, bestDistance: 800 }));
+  }, SAVE_KEY);
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  const lids = () => page.evaluate(() => document.querySelector('svg[style*="z-index: 3"]')?.getAttribute('style')?.includes('display: block') ?? false);
+  for (let run = 1; run <= 3; run++) {
+    await page.evaluate((b) => { window.__game!.debugFrameDt(1 / 20); window.__game!.debugFire(b, 0.2); }, PACK_BEARING);
+    await waitState(ctx, '판 시작', (x) => x.mode === 'run');
+    if (run === 1) {
+      for (let i = 0; i < 400 && !(await lids()); i++) await frames(ctx, 1);
+      await frames(ctx, 5);
+      await snap(ctx, 'game-nap-drowsy');
+      // Z가 커지는 순간(다 감김)을 페이지 안에서 붙잡는다
+      await page.evaluate(`(() => { const w = () => { const z = [...document.querySelectorAll('svg text')].filter((e) => e.textContent === 'Z'); if (z.length === 3 && Number(z[2].getAttribute('font-size')) > 60) window.__shotFreeze = true; else requestAnimationFrame(w); }; w(); })()`);
+      await snapWhenFrozen(ctx, 'game-nap-asleep');
+      await waitState(ctx, '마당', (x) => x.mode === 'yard');
+    } else await waitState(ctx, '마당', (x) => x.mode === 'yard');
+    for (let i = 0; i < 60 && (await lids()); i++) await frames(ctx, 1);
+    await frames(ctx, 4);
+    await snap(ctx, `game-nap-${run}`);
+  }
+  await page.keyboard.down('KeyD');
+  await frames(ctx, 2);
+  await page.keyboard.up('KeyD');
+  await frames(ctx, 16);
+  await snap(ctx, 'game-nap-awake');
+};
+
 export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-rest': guard(gameRest),
   'game-beasts': guard(gameBeasts),
+  'game-nap': guard(gameNap),
   'game-union': guard(gameUnion),
   'game-main': guard(gameMain),
   'game-companions': guard(gameCompanions),

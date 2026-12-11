@@ -31,20 +31,41 @@ export function endGlide(back: number, t: number): number {
   return back * 0.4 * (1 - Math.exp(-t / 0.25));
 }
 
-/** 장면을 닫고 여는 데 걸리는 시간(초). */
-export const IRIS_CLOSE = 0.32;
-const IRIS_OPEN = 0.42;
+/** 눈이 감기는 시간과, 감긴 채 자는 시간, 뜨는 시간(초). */
+export const EYES_CLOSE = 0.9;
+const EYES_SLEEP = 0.45;
+const EYES_OPEN = 0.55;
+/** 감기는 동안 눈이 열린 정도: [때(0..1), 열림]. 꾸벅 감겼다 억지로 뜨고, 그러다 다 감긴다. */
+const DROWSY: readonly (readonly [number, number])[] = [[0, 1], [0.38, 0.34], [0.58, 0.68], [1, 0]];
+const ease = (k: number): number => k * k * (3 - 2 * k);
 
-/** 만화의 끝처럼 동그랗게 닫혔다 열리는 화면. open: 0(다 닫힘) ~ 1(다 열림). */
-export class Iris {
-  private k = 1;
-  private closing = false;
+/** 졸려서 감겼다 떠지는 눈꺼풀. open: 0(다 감김) ~ 1(다 뜸). */
+export class Eyelids {
+  private t = 0;
+  private phase: 'open' | 'closing' | 'sleeping' | 'opening' = 'open';
 
-  get open(): number { return this.closing ? 1 - (1 - this.k) ** 2 : this.k * this.k; }
-  close(): void { this.closing = true; }
-  reopen(): void { this.closing = false; }
+  get open(): number {
+    if (this.phase === 'open') return 1;
+    if (this.phase === 'sleeping') return 0;
+    if (this.phase === 'opening') return ease(Math.min(1, this.t / EYES_OPEN));
+    const k = Math.min(1, this.t / EYES_CLOSE);
+    for (let i = 1; i < DROWSY.length; i++) {
+      const [a, from] = DROWSY[i - 1], [b, to] = DROWSY[i];
+      if (k <= b) return from + (to - from) * ease((k - a) / (b - a));
+    }
+    return 0;
+  }
+
+  /** 다 감겼다. */
+  get asleep(): boolean { return this.phase !== 'open' && this.open <= 0.001; }
+
+  close(): void { if (this.phase !== 'closing') { this.phase = 'closing'; this.t = 0; } }
+  /** 다 감긴 채 잠깐 잤다가 뜬다. */
+  reopen(): void { if (this.phase === 'closing') { this.phase = 'sleeping'; this.t = 0; } }
 
   update(dt: number): void {
-    this.k = Math.min(1, Math.max(0, this.k + (this.closing ? -dt / IRIS_CLOSE : dt / IRIS_OPEN)));
+    this.t += dt;
+    if (this.phase === 'sleeping' && this.t >= EYES_SLEEP) { this.phase = 'opening'; this.t -= EYES_SLEEP; }
+    if (this.phase === 'opening' && this.t >= EYES_OPEN) this.phase = 'open';
   }
 }

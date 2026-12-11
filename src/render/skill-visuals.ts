@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { glowTexture } from './toon';
 import { ARROW, FIRE, HOLY, ICE_BLADE, makeBeam, makeFlame, makeSlash, type FxColors } from './toon-fx';
 import { BEASTS, BeastPack } from './beasts';
+import { makeUnionBody, type UnionBody } from './union-bodies';
 import { CLASS_ORDER } from '../sim/types';
 import type { ClassId, ShotClass } from '../sim/types';
 
@@ -43,6 +44,10 @@ export interface ProjVisual {
   light?: THREE.Mesh;
   /** 합동기: 신수들과 튀어나온 뒤 흐른 시간(초). 끝났거나 쓰지 않으면 Infinity */
   beasts?: BeastPack;
+  /** 합동기: 그 조합의 몸(setUnionBody가 고른다)과 커진 몫 */
+  body?: UnionBody;
+  bodies?: Map<string, UnionBody>;
+  grown?: number;
   age?: number;
 }
 
@@ -210,7 +215,7 @@ function makeUnion(): ProjVisual {
   halo.scale.setScalar(2.6);
   const beasts = new BeastPack();
   group.add(spin, core, halo, beasts.group);
-  return { cls: 'union', group, height: 2.2, anim: [spin, halo, core], lastD: 0, lastX: 0, beasts, age: Infinity };
+  return { cls: 'union', group, height: 2.2, anim: [spin, halo, core], lastD: 0, lastX: 0, beasts, age: Infinity, bodies: new Map() };
 }
 
 /** 합동기 모양에서 참여자의 팔만 고르게 벌려 보인다. */
@@ -220,6 +225,19 @@ export function setUnionArms(v: ProjVisual, members: readonly ClassId[]): void {
     arm.visible = i >= 0;
     arm.rotation.z = (Math.max(0, i) / Math.max(1, members.length)) * Math.PI * 2;
   });
+}
+
+/** 합동기 모양을 그 조합의 몸으로 바꾼다. */
+export function setUnionBody(v: ProjVisual, id: string): void {
+  if (v.body) v.body.group.visible = false;
+  let body = v.bodies!.get(id);
+  if (!body) {
+    body = makeUnionBody(id);
+    v.bodies!.set(id, body);
+    v.group.add(body.group);
+  }
+  v.body = body;
+  v.grown = 0;
 }
 
 /** 합동기 참여자들의 색(직업 순서). */

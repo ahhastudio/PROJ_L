@@ -55,7 +55,7 @@ describe('nodes.json 구조', () => {
       priest: ['unlock.priest', 'priest.reach', 'priest.powerSave', 'priest.demonDps'],
       combo: ['combo.holyBlade', 'combo.fireArrow', 'combo.shatter'],
       common: ['chargeTime', 'sway', 'flightSpeed', 'goldMult'],
-      lazy: ['autoFire'],
+      lazy: ['autoFire', 'overtime'],
       house: ['house.hp', 'house.fence', 'house.spikes', 'house.rest', 'house.tidy', 'house.tower'],
     };
     const missing: string[] = [];
@@ -188,11 +188,11 @@ describe('landmarks', () => {
   const sectorOf = (deg: number) => GAME_DATA.sectors.find((s) => mod(deg - s.fromDeg) < s.toDeg - s.fromDeg)!.id;
   const ringOf = (r: number) => GAME_DATA.zones.zones.find((z) => r >= z.from && r < z.to)!.id;
 
-  it('12개, id 중복 없음, 중간보스 7·보물상자 5, 이름이 있다', () => {
-    expect(lms).toHaveLength(12);
-    expect(new Set(lms.map((l) => l.id)).size).toBe(12);
-    expect(lms.filter((l) => l.kind === 'miniboss')).toHaveLength(7);
-    expect(lms.filter((l) => l.kind === 'chest')).toHaveLength(5);
+  it('9개, id 중복 없음, 중간보스 5·보물상자 4, 이름이 있다', () => {
+    expect(lms).toHaveLength(9);
+    expect(new Set(lms.map((l) => l.id)).size).toBe(9);
+    expect(lms.filter((l) => l.kind === 'miniboss')).toHaveLength(5);
+    expect(lms.filter((l) => l.kind === 'chest')).toHaveLength(4);
     for (const l of lms) expect(l.name.length).toBeGreaterThan(0);
   });
 
@@ -205,9 +205,9 @@ describe('landmarks', () => {
     }
   });
 
-  it('초원·숲·황무지·마왕령에 3개씩, 네 구역에 3개씩', () => {
+  it('왕국 말고 세 구역에 3개씩', () => {
     const count = (keys: string[]) => keys.reduce<Record<string, number>>((o, k) => ({ ...o, [k]: (o[k] ?? 0) + 1 }), {});
-    expect(count(lms.map((l) => ringOf(l.r)))).toEqual({ meadow: 3, forest: 3, waste: 3, castle: 3 });
-    expect(count(lms.map((l) => sectorOf(l.bearingDeg)))).toEqual({ north: 3, east: 3, south: 3, west: 3 });
+    expect(new Set(lms.map((l) => ringOf(l.r))).size).toBe(4);
+    expect(count(lms.map((l) => sectorOf(l.bearingDeg)))).toEqual({ north: 3, east: 3, west: 3 });
   });
 });

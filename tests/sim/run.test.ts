@@ -203,7 +203,7 @@ describe('RunSim monster window', () => {
   const p = newProgress();
   for (const n of data.nodes) p.levels[n.id] = Math.round(n.maxLevel * 0.8);
 
-  it.each([[7, 0, 'sword'], [8, 2.0, 'archer'], [9, 3.3, 'mage'], [10, 4.9, 'priest']] as [number, number, ClassId][])('matches the windowless reference (seed %i, bearing %f, main %s)', (seed, bearing, main) => {
+  it.each([[7, 0, 'sword'], [8, 2.0, 'archer'], [9, 4.1, 'mage'], [10, 4.9, 'priest']] as [number, number, ClassId][])('matches the windowless reference (seed %i, bearing %f, main %s)', (seed, bearing, main) => {
     const strong = computeStats({ ...p, main }, data);
     expect(strong.main).toBe(main);
     expect(strong.active).toEqual(['sword', 'archer', 'mage', 'priest']);

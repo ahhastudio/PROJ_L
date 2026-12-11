@@ -515,6 +515,7 @@ const SCENES: Record<string, SceneSetup> = {
   'horde-hit': hordeScene(3, 16, true),
   'fx-beast-pair': beastScene(0.7, ['sword', 'archer'], ['archer']),
   'fx-union': skillScene('union', 300, ['sword', 'archer', 'mage', 'priest']),
+  ...Object.fromEntries(GAME_DATA.unions.map((u) => [`fx-u-${u.id}`, skillScene('union', 300, u.members)])),
   'fx-union2': skillScene('union', 300, ['archer', 'priest']),
   'fx-union3': skillScene('union', 300, ['sword', 'mage', 'priest']),
   'fx-archer': skillScene('archer', 300),

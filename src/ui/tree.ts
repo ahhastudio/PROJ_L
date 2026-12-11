@@ -119,7 +119,7 @@ export function visibleNodes(p: Progress, data: GameData): string[] {
 interface StatText { label: string; unit?: 'pct' | 'm' }
 const STAT_TEXT: Record<string, StatText> = {
   chargeTime: { label: '충전 시간' }, sway: { label: '조준 흔들림' }, flightSpeed: { label: '비행 속도' },
-  goldMult: { label: '골드 배율', unit: 'pct' }, autoFire: { label: '자동 발사' },
+  goldMult: { label: '골드 배율', unit: 'pct' }, autoFire: { label: '자동 발사' }, overtime: { label: '동료가 더 일하는 시간(초)' },
   'sword.power': { label: '검기 힘' }, 'sword.halfWidth': { label: '검기 폭', unit: 'm' }, 'sword.keep': { label: '검기 힘 절약', unit: 'pct' },
   'archer.power': { label: '화살 힘' }, 'archer.halfWidth': { label: '화살 굵기', unit: 'm' },
   'archer.pierceKeep': { label: '관통 시 힘 유지', unit: 'pct' },

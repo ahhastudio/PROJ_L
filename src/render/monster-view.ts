@@ -9,7 +9,7 @@
 //  - 새 배우 만들기는 프레임당 CREATE_PER_FRAME개까지(풀 재사용은 제한 없음). 못 만든 몬스터는 그동안 표식으로 보인다.
 // 모든 자리는 Stage.place / simToWorld로 놓는다(sim 세계 좌표).
 import * as THREE from 'three';
-import { cellMonsters, landmarkMonster, normBearing } from '../sim/field';
+import { cellMonsters, landmarkMonster, normBearing, peacefulAt } from '../sim/field';
 import type { GameData, Monster, SimEvent } from '../sim/types';
 import { ANIM_SECONDS, actorColor, createActor, type Actor } from './assets';
 import type { MonsterLookup, StandSpot } from './effects';
@@ -138,7 +138,8 @@ export class MonsterView implements MonsterLookup {
       this.idToKey.set(m.id, m.key);
       // 들판 기록이 없으면(칸이 아직 안 불러졌거나 시드가 다르거나 판에만 있는 몬스터) 판 전용 기록을 만든다.
       // 기술이 맞히는 몬스터는 늘 보이게. 나중에 그 칸이 불러지면 칸 쪽이 이 기록을 그대로 넘겨받는다.
-      if (!this.records.has(m.key)) {
+      // 왕국의 결계에는 문지기를 세우지 않는다(벽만 있다)
+      if (!this.records.has(m.key) && !(m.type === 'gatekeeper' && peacefulAt(Math.atan2(m.wx, m.wy), this.data))) {
         const r = newRec(null, m.type === 'demonLord' || m.key.startsWith(LANDMARK_PREFIX), m);
         this.records.set(r.key, r);
         this.runOnly.add(r);
