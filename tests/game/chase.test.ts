@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EYES_CLOSE, Eyelids, chaseView, endGlide, launchSpeedCap, viewScale } from '../../src/chase';
+import { BLANKET_UP, Blanket, chaseView, endGlide, launchSpeedCap, viewScale } from '../../src/chase';
 
 describe('chaseView: 빠를수록 물러나 위에서 내려다본다', () => {
   it('느리면 가까이, 빠르면 멀리, 한계가 있다', () => {
@@ -49,8 +49,8 @@ describe('판의 끝: 미끄러지며 멈추고, 동그라미가 닫혔다 열�
     expect(viewScale(9000)).toBeLessThanOrEqual(2.4);
   });
 
-  it('Eyelids: 닫히기 시작하면 끝까지 닫혀 기다리고, 열라 하면 열린다', () => {
-    const i = new Eyelids();
+  it('Blanket: 닫히기 시작하면 끝까지 닫혀 기다리고, 열라 하면 열린다', () => {
+    const i = new Blanket();
     expect(i.open).toBe(1);
     i.close();
     i.update(0.1);
@@ -63,33 +63,33 @@ describe('판의 끝: 미끄러지며 멈추고, 동그라미가 닫혔다 열�
     expect(i.open).toBe(1);
   });
 
-  it('Eyelids: 닫힌 적 없으면 reopen은 아무것도 가리지 않는다', () => {
-    const i = new Eyelids();
+  it('Blanket: 닫힌 적 없으면 reopen은 아무것도 가리지 않는다', () => {
+    const i = new Blanket();
     i.reopen();
     expect(i.open).toBe(1);
   });
 
-  it('Eyelids: 졸려서 한 번 반쯤 감겼다 떠지고, 그다음 다 감긴다', () => {
-    const i = new Eyelids(), seen: number[] = [];
+  it('Blanket: 끌어올리다 살짝 흘러내리고, 다시 다 덮는다', () => {
+    const i = new Blanket(), seen: number[] = [];
     i.close();
-    for (let s = 0; s < EYES_CLOSE; s += 0.01) { i.update(0.01); seen.push(i.open); }
+    for (let s = 0; s < BLANKET_UP; s += 0.01) { i.update(0.01); seen.push(i.open); }
     const dip = seen.findIndex((v, n) => n > 2 && v > seen[n - 1] + 1e-6);
     expect(dip).toBeGreaterThan(5);
     expect(seen[dip]).toBeLessThan(0.6);
-    expect(Math.max(...seen.slice(dip))).toBeGreaterThan(seen[dip] + 0.15);
+    expect(Math.max(...seen.slice(dip))).toBeGreaterThan(seen[dip] + 0.05);
     expect(i.open).toBeLessThan(0.02);
   });
 
-  it('Eyelids: 다 감긴 채 잠깐 잠들었다가 뜬다', () => {
-    const i = new Eyelids();
+  it('Blanket: 다 덮은 채 잠깐 자고 걷는다', () => {
+    const i = new Blanket();
     i.close();
     i.update(5);
     i.reopen();
     i.update(0.1);
     expect(i.open).toBe(0);
-    expect(i.asleep).toBe(true);
+    expect(i.covered).toBe(true);
     i.update(2);
     expect(i.open).toBe(1);
-    expect(i.asleep).toBe(false);
+    expect(i.covered).toBe(false);
   });
 });
