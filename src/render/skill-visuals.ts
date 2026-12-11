@@ -232,9 +232,8 @@ export function setUnionBody(v: ProjVisual, id: string): void {
   if (v.body) v.body.group.visible = false;
   let body = v.bodies!.get(id);
   if (!body) {
-    body = makeUnionBody(id);
-    v.bodies!.set(id, body);
-    v.group.add(body.group);
+    body = makeUnionBody(id) ?? undefined;
+    if (body) { v.bodies!.set(id, body); v.group.add(body.group); }
   }
   v.body = body;
   v.grown = 0;

@@ -37,6 +37,8 @@ const HUGE: ReadonlySet<string> = new Set(['demonLord', 'humanCastle', 'worldTre
 const MAX_BOOMS = 10;
 /** 합동기의 터짐을 한 프레임에 그리는 수. */
 const PULSE_BUDGET = 8;
+/** 넷의 나선은 크게 감긴다. */
+const SPIRAL_SCALE = 1.2;
 // 한 프레임에 하는 일의 상한(update에서 다시 채운다). 배속 중 한 프레임에 처치가 몰려도 일의 양은 일정하다.
 // 넘친 이벤트는 숫자·파편·번쩍임만 건너뛴다(몬스터 쓰러짐은 MonsterView가 그대로 보여 준다).
 const NUMBER_BUDGET = 6;     // 숫자 팝업(캔버스 다시 그리기)
@@ -472,7 +474,7 @@ export class Effects {
       if (p.cls === 'archer' || p.cls === 'mage') v.group.scale.setScalar(size * (showOnly ? 1 : viewScale(this.flightSpeed)) * might * shrink);
       if (p.cls === 'union') {
         v.grown! += ((p.grown ?? 0) - v.grown!) * 0.15;
-        v.group.scale.setScalar(size * shrink * (showOnly ? 1 : Math.sqrt(viewScale(this.flightSpeed))) * (1 + v.grown!));
+        v.group.scale.setScalar(size * shrink * (showOnly ? 1 : Math.sqrt(viewScale(this.flightSpeed))) * (1 + v.grown!) * (v.body ? 1 : SPIRAL_SCALE));
       }
       if (isWave(p.cls)) setWaveScale(v, this.waveHalfWidth(p.cls), size, showOnly ? 1 : viewScale(this.flightSpeed), might, shrink);
       // 속도감: 빠르고 단계가 높을수록 길게 늘어나는 꼬리(검기는 몸이 넓어 이미 x로 커져 있다)
@@ -617,9 +619,11 @@ export class Effects {
         this.ring(wx, wy, 0.2, radius * 0.3, radius * 1.3, 0.55, col);
         return;
       }
-      default: {                 // 베개: 퍽, 깃털이 날린다
-        for (let i = 0; i < 16; i++) this.spawn(wx + rnd(radius * 0.4), wy + rnd(radius * 0.4), 1 + Math.random() * 2, 0xffffff, { vx: rnd(7), vy: 4 + Math.random() * 6, vz: rnd(7), life: 1.3, s0: 1.4, s1: 1.1, grav: 4, additive: false, op: 0.95, shape: 'puff' });
-        this.ring(wx, wy, 0.2, radius * 0.3, radius * 1.2, 0.6, 0xffffff);
+      default: {                 // 넷의 나선: 네 신수의 빛 고리
+        unionColors(CLASS_ORDER).forEach((col, i) => {
+          this.ring(wx, wy, 0.2 + i * 0.4, radius * 0.2, radius * (1.3 - i * 0.2), 0.6, col);
+          for (let n = 0; n < 4; n++) this.spawn(wx + rnd(radius * 0.5), wy + rnd(radius * 0.5), 1 + Math.random() * 3, col, { vx: rnd(4), vy: 3 + Math.random() * 5, vz: rnd(4), life: 0.8, s0: 2.2, s1: 0.2, grav: 2, additive: false, shape: 'star' });
+        });
         this.camera.shake(0.4);
       }
     }
@@ -688,8 +692,8 @@ export class Effects {
       v.anim[0].rotation.z = t * 7;
       // 신수가 빛으로 풀리며 나선이 된다
       const ph = beastPhase(v.age ?? Infinity);
-      // 나선으로 다 꼬이면 그 조합의 몸이 된다
-      v.anim[0].visible = v.anim[2].visible = ph.twist > 0 && ph.twist < 1;
+      // 나선으로 다 꼬이면 그 조합의 몸이 된다(넷은 나선 그대로 난다)
+      v.anim[0].visible = v.anim[2].visible = ph.twist > 0 && (ph.twist < 1 || !v.body);
       if (v.body) {
         v.body.group.visible = ph.twist >= 1;
         v.body.update(t, v.lastD);

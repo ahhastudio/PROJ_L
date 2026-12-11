@@ -1,4 +1,4 @@
-// 합동기 열한 가지의 몸: 회오리, 불꽃 칼날, 해를 업은 칼날, 불화살 떼, 긴 빛줄기, 졸린 해, 폭탄, 자명종, 등불, 별, 베개.
+// 둘·셋 합동기 열 가지의 몸(넷은 사방신이 꼬인 나선 그대로다): 회오리, 불꽃 칼날, 해를 업은 칼날, 불화살 떼, 긴 빛줄기, 졸린 해, 폭탄, 자명종, 등불, 별.
 // 원점은 기술 자리(땅 위 BODY_HEIGHT m)이고 앞은 -z. 카메라는 뒤(+z)에서 본다.
 import * as THREE from 'three';
 import { addOutline, glowTexture, toonMaterial } from './toon';
@@ -6,8 +6,8 @@ import { FIRE, HOLY, makeBeam, makeFlame, makeSlash } from './toon-fx';
 
 /** 기술 자리의 땅에서의 높이(m). */
 export const BODY_HEIGHT = 2.2;
-/** 폭탄·베개가 통통 튀는 높이(m). */
-const HOP = { sword_archer_mage: 7, sword_archer_mage_priest: 4 } as const;
+/** 폭탄이 통통 튀는 높이(m). */
+const HOP = 7;
 
 export interface UnionBody {
   group: THREE.Group;
@@ -65,20 +65,6 @@ function starGeometry(r: number, depth: number): THREE.BufferGeometry {
     if (i) s.lineTo(Math.cos(a) * k, Math.sin(a) * k); else s.moveTo(Math.cos(a) * k, Math.sin(a) * k);
   }
   return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelSize: r * 0.12, bevelThickness: depth * 0.4, bevelSegments: 2 }).translate(0, 0, -depth / 2);
-}
-
-/** 네 귀가 뾰족하고 배가 부른 베개. */
-function pillowGeometry(w: number, h: number): THREE.BufferGeometry {
-  const g = new THREE.SphereGeometry(1, 32, 24);
-  const p = g.getAttribute('position'), v = new THREE.Vector3();
-  const sq = (c: number): number => Math.sign(c) * Math.abs(c) ** 0.5;
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i);
-    const x = sq(v.x), z = sq(v.z), corner = Math.abs(x * z);
-    p.setXYZ(i, x * w * (0.86 + 0.16 * corner), v.y * h * (1 - 0.45 * corner), z * w * 0.7 * (0.86 + 0.16 * corner));
-  }
-  g.computeVertexNormals();
-  return g;
 }
 
 const BUILD: Record<string, (g: THREE.Group) => UnionBody['update']> = {
@@ -193,7 +179,7 @@ const BUILD: Record<string, (g: THREE.Group) => UnionBody['update']> = {
     g.add(bomb);
     return (t, d) => {
       const u = (d % 45) / 45, up = 4 * u * (1 - u), k = 1 + Math.min(0.28, Math.max(0, 0.12 - Math.min(u, 1 - u)) * 3);
-      bomb.position.y = up * HOP.sword_archer_mage;
+      bomb.position.y = up * HOP;
       bomb.scale.set(k, 2 - k, k);
       bomb.rotation.x = -u * Math.PI * 2;
       spark.scale.setScalar(0.45 + Math.sin(t * 30) * 0.1);
@@ -259,32 +245,12 @@ const BUILD: Record<string, (g: THREE.Group) => UnionBody['update']> = {
       small.forEach((m, i) => { const a = t * 4 + i * 2.1; m.position.set(Math.cos(a) * 3.6, 0.6 + Math.sin(a) * 2.4, 1); m.rotation.z = t * 6; });
     };
   },
-  // 다 같이 한 방: 넷이 던진 어마어마한 베개
-  sword_archer_mage_priest(g) {
-    const p = new THREE.Group();
-    solid(p, pillowGeometry(5.2, 2), 0xfdf6ea, [0, 0, 0], 0x2a2620);
-    [0xff6a5a, 0x7ed65a, 0x6a9cff, 0xffd24a].forEach((c, i) => {
-      const x = i % 2 ? 1 : -1, z = i < 2 ? -1 : 1;
-      solid(p, new THREE.SphereGeometry(0.75, 14, 10), c, [x * 5, 0, z * 3.5]);
-    });
-    const face = new THREE.Group();
-    face.rotation.x = -Math.PI / 2;
-    face.position.y = 1.4;
-    sleepyFace(face, 0.7, 2.2);
-    p.add(face);
-    g.add(p);
-    return (t, d) => {
-      const u = (d % 30) / 30, k = 1 + Math.min(0.3, Math.max(0, 0.15 - Math.min(u, 1 - u)) * 3);
-      p.position.y = 4 * u * (1 - u) * HOP.sword_archer_mage_priest + 0.6;
-      p.scale.set(k, 2 - k, k);
-      p.rotation.x = 0.75 + Math.sin(u * Math.PI * 2) * 0.35;
-      p.rotation.z = Math.sin(t * 3) * 0.15;
-    };
-  },
 };
 
-export function makeUnionBody(id: string): UnionBody {
+/** 그 조합의 몸. 따로 없으면(넷) null: 나선으로 난다. */
+export function makeUnionBody(id: string): UnionBody | null {
+  const build = BUILD[id];
+  if (!build) return null;
   const group = new THREE.Group();
-  const update = BUILD[id]?.(group) ?? ((): void => {});
-  return { group, update };
+  return { group, update: build(group) };
 }
