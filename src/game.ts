@@ -889,7 +889,7 @@ export class Game {
   private warnRaid(): void {
     this.raidPlace.close();
     this.input.resume();
-    this.hud.alert(this.raid!.sim.knights ? '왕국 기사단!' : '습격!');
+    this.hud.alert(this.raid!.sim.knights === 2 ? '왕국 기사단 총출동!' : this.raid!.sim.knights ? '왕국 기사단!' : '습격!');
     this.input.setTouchButtons({ fire: false, tree: false });
     this.raidCamera();
   }
@@ -1017,7 +1017,7 @@ export class Game {
     const res = sim.result();
     // 처치 골드는 터질 때마다 이미 받았으니 성공 보상만 더한다
     const bonus = Math.max(0, res.gold - this.raid!.paid);
-    applyRaidResult(p, success, bonus, unlockedClasses(p, this.data), this.data, new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)), sim.knights);
+    applyRaidResult(p, success, bonus, unlockedClasses(p, this.data), this.data, new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)), sim.knights > 0);
     saveProgress(this.kv, p);
     this.flow.finishRaid();
     this.resultKind = 'raid';
@@ -1168,7 +1168,7 @@ export class Game {
       panel: this.resultPanel.kind,
       playTime: this.playTime,
       endingTime: this.endingT >= 0 ? this.endingT : null,
-      castleCollapse: this.world.castleCollapse, humanCollapse: this.world.humanCollapse, knights: this.raid?.sim.knights ?? false,
+      castleCollapse: this.world.castleCollapse, humanCollapse: this.world.humanCollapse, knights: (this.raid?.sim.knights ?? 0) > 0,
       guide: this.guide.shown,
       union: {
         joined: [...this.pick.joined], ready: CLASS_ORDER.filter((c) => canJoin(this.progress, this.stats, c)),
@@ -1244,7 +1244,7 @@ export class Game {
   }
 
   /** 진행 상태 일부를 바꾸고 저장한다(습격 시나리오: 최고 거리·습격 대기·정리 남은 초). */
-  debugProgress(patch: { runs?: number; bestDistance?: number; raidPending?: boolean; raidsCleared?: number; knightsPending?: boolean; cleanupRemaining?: number; cooldowns?: Partial<Record<ClassId, number>>; unionSeen?: boolean }): void {
+  debugProgress(patch: { runs?: number; bestDistance?: number; raidPending?: boolean; raidsCleared?: number; knightsPending?: 0 | 1 | 2; cleanupRemaining?: number; cooldowns?: Partial<Record<ClassId, number>>; unionSeen?: boolean }): void {
     const p = this.progress;
     if (patch.cooldowns !== undefined) p.cooldowns = { ...p.cooldowns, ...patch.cooldowns };
     if (patch.unionSeen !== undefined) p.unionSeen = patch.unionSeen;

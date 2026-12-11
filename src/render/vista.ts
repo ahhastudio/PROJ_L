@@ -115,7 +115,7 @@ const T: Record<ThemeId, Record<ZoneId, Entry[]>> = {
     yard: [['grove', 2, 0xe0782e], ['grove', 1, 0xf0b040], ['hill', 1, 0xb4c552], ['village', 0.5]],
     meadow: [['grove', 2, 0xe0702a], ['grove', 1.2, 0xc8422a], ['grove', 1, 0xf2b23a], ['hill', 1, 0xc8a040], ['village', 0.6]],
     forest: [['canopy', 3, 0xd8602a], ['grove', 2, 0xc23a28], ['canopy', 2, 0xe8a030], ['canopy', 1, 0x6a5a2a]],
-    waste: [['mesa', 2, 0xb86a48], ['ridge', 2, 0xa25a40]],
+    waste: [['grove', 2, 0xe0702a], ['canopy', 2, 0xe8a030], ['hill', 1, 0xc88a3a]],
     castle: [['spires', 2], ['ridge', 1, 0x4a2420], ['lavaGlow', 1, 0xff6a1a]],
   },
   kingdom: {

@@ -44,8 +44,8 @@ export interface Balance {
    * 닿아도 되는 몫, knock 폭발에 밀리는 빠르기(m/s), endless* 네 번 막은 뒤의 주기(판)·배율, companion* 동료 발사, slow* 성직자 자리 둘레
    */
   /** 습격. unlockAt: n번째 습격이 열리는 최고 거리(m), firstRuns: 첫 습격까지 최소 판 수 */
-  /** 왕국 기사단(성을 건드리면 온다): 마릿수, 갈래 수 */
-  knights: { count: number; streams: number };
+  /** 왕국 기사단: 성을 건드렸을 때 오는 떼, 무너뜨렸을 때 오는 모든 기사단. hp는 정예의 몇 배인가 */
+  knights: { count: number; streams: number; hp: number }[];
   raid: { unlockAt: number[]; firstRuns: number; startMin: number; startMax: number; walkSpeed: number; spread: number;
           rewardMult: number; counts: number[]; budget: number[]; hpFactors: number[];
           streams: number[]; streamHalf: number; leakShare: number; fenceSeconds: number; knock: number; unionSpeed: number;
@@ -219,8 +219,8 @@ export interface Progress {
   demonLordDefeated: boolean;
   /** 인간 성을 무너뜨렸다(그대로 남는다) */
   castleFallen: boolean;
-  /** 성을 건드려 왕국 기사단이 온다 */
-  knightsPending: boolean;
+  /** 왕국 기사단이 온다: 0 안 옴, 1 성을 건드렸다, 2 무너뜨려 모든 기사단이 */
+  knightsPending: 0 | 1 | 2;
   landmarksDone: string[];
   /** 플레이어가 고른 주인공 */
   main: ClassId;

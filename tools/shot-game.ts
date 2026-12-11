@@ -1124,11 +1124,11 @@ const gameKnights: Scenario = async (ctx) => {
   await page.evaluate(() => { window.__game!.debugBearing(Math.PI); });
   await frames(ctx, 3);
   await snap(ctx, 'game-kingdom-yard');
-  await page.evaluate(() => { window.__game!.debugProgress({ knightsPending: true }); window.__game!.debugFire(Math.PI, 1, -0.26); });
+  await page.evaluate(() => { window.__game!.debugProgress({ knightsPending: 1 }); window.__game!.debugFire(Math.PI, 1, -0.26); });
   await untilResult(ctx);
   await page.evaluate(() => window.__game!.debugFrameDt(0.1));
   const w = await waitState(ctx, '기사단 경고', (s) => s.raid?.phase === 'warn');
-  check(ctx, w.knights && w.raid?.left === 400, `기사 400명 (${w.raid?.left})`);
+  check(ctx, w.knights && w.raid?.left === 3000, `기사 3000명 (${w.raid?.left})`);
   await snap(ctx, 'game-knights-warn');
   await waitState(ctx, '기사가 다가온다', (s) => s.raid !== null && (s.raid.nearest ?? 999) < 70);
   await snap(ctx, 'game-knights');
@@ -1146,8 +1146,14 @@ const gameCastleFall: Scenario = async (ctx) => {
   await page.evaluate(() => window.__game!.debugFreezeAtEnding(2.6));
   await page.waitForFunction(() => window.__shotFreeze === true, undefined, { timeout: WAIT_MS, polling: 1000 });
   await snapFrozen(ctx, 'game-castle-fall1');
+  const pl = await waitState(ctx, '모든 기사단', (s) => s.knights);
+  if (pl.raid?.phase === 'place') await placeParty(ctx);
+  await page.evaluate(() => window.__game!.debugFrameDt(0.1));
+  await waitState(ctx, '기사가 다가온다', (s) => s.mode !== 'raid' || (s.raid?.nearest ?? 999) < 85);
+  await snap(ctx, 'game-knights-all');
+  await page.evaluate(() => { window.__game!.debugFrameDt(null); window.__game!.debugRaidSpeed(8); });
   const y = await waitState(ctx, '마당으로', (s) => s.mode === 'yard');
-  check(ctx, y.humanCollapse === 1 && !y.knights, `무너진 채, 기사단 없음 (${y.humanCollapse})`);
+  check(ctx, y.humanCollapse === 1, `무너진 채 (${y.humanCollapse})`);
 };
 
 /** 시나리오를 돌리고, 단언 실패로 멈췄으면 조용히 끝낸다(오류는 ctx.errors에 있다). */

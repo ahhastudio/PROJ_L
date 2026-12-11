@@ -73,11 +73,12 @@ export class RaidSim {
   private kills = 0;
   private gold = 0;
 
-  constructor(private readonly data: GameData, raidIndex: number, seed: number, readonly knights = false) {
+  constructor(private readonly data: GameData, raidIndex: number, seed: number, readonly knights: 0 | 1 | 2 = 0) {
     const rng = new Rng(seed);
     const r = data.balance.raid;
     // 왕국 기사단은 언제나 같은 크기로, 하나하나가 마왕성 앞의 정예만큼 단단하다
-    const size = knights ? { ...data.balance.knights, tier: 0, budget: data.balance.knights.count, hpFactor: 1 } : raidSize(raidIndex, data);
+    const order = data.balance.knights[knights - 1];
+    const size = order ? { ...order, tier: 0, budget: order.count, hpFactor: order.hp } : raidSize(raidIndex, data);
     const gate = knights ? data.zones.demonLordAt : data.zones.gatekeepers[size.tier];
     const types = knights ? ['knight'] : data.zones.zones.find((z) => z.from === gate)!.types;
     const share = size.budget / size.count;
