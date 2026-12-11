@@ -39,7 +39,7 @@ export class RaidPlace {
     go.type = 'button';
     go.className = 'place-go';
     go.innerHTML = ICON.play;
-    go.setAttribute('aria-label', '시작');
+    go.setAttribute('aria-label', 'Start');
     go.addEventListener('click', () => this.onStart());
     this.root.append(go);
     parent.append(this.root);
@@ -59,12 +59,12 @@ export class RaidPlace {
 
   update(v: PlaceView): void {
     this.view = v;
-    const text = `${Math.ceil(v.seconds)}초`;
+    const text = `${Math.ceil(v.seconds)}s`;
     if (this.sub.textContent !== text) this.sub.textContent = text;
     v.pads.forEach((p, i) => {
       const b = this.pads[i];
       b.style.transform = `translate(${(p.x - 30).toFixed(1)}px, ${(p.y - 30).toFixed(1)}px)`;
-      const label = p.cls ? CLASS_LABEL[p.cls] : '빈자리';
+      const label = p.cls ? CLASS_LABEL[p.cls] : 'Empty';
       if (b.getAttribute('aria-label') !== label) {
         b.setAttribute('aria-label', label);
         (b.firstChild as HTMLElement).className = p.cls ? `portrait portrait-${p.cls}` : '';

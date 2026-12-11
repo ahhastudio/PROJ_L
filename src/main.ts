@@ -33,6 +33,7 @@ import { Effects } from './render/effects';
 import { MonsterView } from './render/monster-view';
 import { Stage } from './render/scene';
 import { World } from './render/world';
+import { TITLE_EYE, TITLE_LOOK, TitleView } from './render/title-view';
 import type { KV } from './save/save';
 import type { Game } from './game';
 
@@ -532,9 +533,25 @@ function boomScene(at: number): SceneSetup {
   };
 }
 
+/** 메인 화면의 3D 장면만. */
+const titleScene: SceneSetup = ({ stage, world, rig }) => {
+  const title = new TitleView(stage), view = fieldView(stage, world);
+  return (dt) => { rig.setStatic(TITLE_EYE, TITLE_LOOK); view.update(0, 0, dt); title.update(dt); world.raiseFence(false, 9); };
+};
+
+/** 메인 화면에서 막 휘두른 순간에 멈춘다. */
+const titleSwing: SceneSetup = ({ stage, world, rig }) => {
+  const title = new TitleView(stage), view = fieldView(stage, world);
+  title.swing();
+  title.update(1.05);
+  return () => { rig.setStatic(TITLE_EYE, TITLE_LOOK); view.update(0, 0, 0); world.raiseFence(false, 9); };
+};
+
 const SCENES: Record<string, SceneSetup> = {
   ...Object.fromEntries([0, 1, 2, 3].map((i) => [`fx-beast-solo-${i}`, beastScene((i + 0.6) * SOLO_SECONDS, ALL)])),
   ...Object.fromEntries([0.4, 0.9, 1.1, 1.25].map((s) => [`fx-beasts-${Math.round(s * 100)}`, beastScene(4 * SOLO_SECONDS + s, ALL)])),
+  title: titleScene,
+  'title-swing': titleSwing,
   'horde-0': hordeScene(0, 14),
   'horde-3': hordeScene(3, 17),
   'horde-far': hordeScene(3, 4),
@@ -635,7 +652,7 @@ async function startGame(params: URLSearchParams): Promise<void> {
   const touch = params.get('touch') === '1' || window.matchMedia?.('(pointer: coarse)').matches === true;
   const game = new Game(
     document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, show ? showStorage() : storage(),
-    { touch, shot: params.get('shot') === '1' },
+    { touch, shot: params.get('shot') === '1', title: !show && (params.get('shot') !== '1' || params.get('title') === '1') },
   );
   const dev = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV === true;
   if (dev || params.get('debug') === '1') window.__game = game;

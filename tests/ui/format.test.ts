@@ -42,26 +42,26 @@ describe('formatDistance', () => {
 
 describe('formatSeconds', () => {
   it('남은 시간은 올림한 초', () => {
-    expect(formatSeconds(45)).toBe('45초');
-    expect(formatSeconds(0.2)).toBe('1초');
-    expect(formatSeconds(59.01)).toBe('60초');
+    expect(formatSeconds(45)).toBe('45s');
+    expect(formatSeconds(0.2)).toBe('1s');
+    expect(formatSeconds(59.01)).toBe('60s');
   });
 
-  it('0 이하·NaN은 0초', () => {
-    expect(formatSeconds(0)).toBe('0초');
-    expect(formatSeconds(-1)).toBe('0초');
-    expect(formatSeconds(NaN)).toBe('0초');
+  it('0 이하·NaN은 0s', () => {
+    expect(formatSeconds(0)).toBe('0s');
+    expect(formatSeconds(-1)).toBe('0s');
+    expect(formatSeconds(NaN)).toBe('0s');
   });
 });
 
 describe('formatPlayTime', () => {
   it('1분 미만은 초, 1시간 미만은 분·초, 그 이상은 시간·분·초(초는 버림)', () => {
-    expect(formatPlayTime(45.9)).toBe('45초');
-    expect(formatPlayTime(125)).toBe('2분 05초');
-    expect(formatPlayTime(3723.4)).toBe('1시간 02분 03초');
+    expect(formatPlayTime(45.9)).toBe('45s');
+    expect(formatPlayTime(125)).toBe('2m 05s');
+    expect(formatPlayTime(3723.4)).toBe('1h 02m 03s');
   });
-  it('깨진 값은 0초', () => {
-    expect(formatPlayTime(Number.NaN)).toBe('0초');
-    expect(formatPlayTime(-3)).toBe('0초');
+  it('깨진 값은 0s', () => {
+    expect(formatPlayTime(Number.NaN)).toBe('0s');
+    expect(formatPlayTime(-3)).toBe('0s');
   });
 });

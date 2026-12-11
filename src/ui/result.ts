@@ -53,12 +53,12 @@ export class ResultPanel {
   /** 엔딩: 총 판 수와 플레이 시간, [계속하기]. 뒤의 무너지는 마왕성이 보이게 아래쪽에 띄운다. */
   showEnding(e: EndingInfo, onDone: () => void): void {
     const card = this.begin('ending');
-    el('div', 'result-best', card, '엔딩');
-    el('div', 'result-title', card, '마왕을 쓰러뜨렸다!');
+    el('div', 'result-best', card, 'The End');
+    el('div', 'result-title', card, 'Demon Lord Defeated!');
     const rows = el('dl', 'result-rows', card);
     const row = (k: string, v: string) => { el('dt', '', rows, k); el('dd', '', rows, v); };
-    row('총 판 수', `${formatNumber(e.runs)}판`);
-    row('플레이 시간', formatPlayTime(e.playSeconds));
+    row('Runs', formatNumber(e.runs));
+    row('Play time', formatPlayTime(e.playSeconds));
     this.finish(card, ICON.play, onDone);
   }
 
@@ -83,7 +83,7 @@ export class ResultPanel {
   private finish(card: HTMLElement, icon: string, onDone: () => void): void {
     const next = el('button', 'result-next', card);
     next.innerHTML = icon;
-    next.setAttribute('aria-label', '계속하기');
+    next.setAttribute('aria-label', 'Continue');
     (next as HTMLButtonElement).type = 'button';
     stagger(card);
     this.root.hidden = false;

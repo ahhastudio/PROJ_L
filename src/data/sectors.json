@@ -1,6 +1,6 @@
 [
-  { "id": "north", "name": "북", "fromDeg": -45, "toDeg": 45, "theme": "default", "densityMult": 1, "hpMult": 1, "goldMult": 1 },
-  { "id": "east", "name": "동", "fromDeg": 45, "toDeg": 135, "theme": "autumn", "densityMult": 1, "hpMult": 1.1, "goldMult": 1.2 },
-  { "id": "south", "name": "남", "fromDeg": 135, "toDeg": 225, "theme": "kingdom", "densityMult": 0, "hpMult": 1, "goldMult": 1 },
-  { "id": "west", "name": "서", "fromDeg": 225, "toDeg": 315, "theme": "snow", "densityMult": 0.9, "hpMult": 1.3, "goldMult": 1.5 }
+  { "id": "north", "name": "N", "fromDeg": -45, "toDeg": 45, "theme": "default", "densityMult": 1, "hpMult": 1, "goldMult": 1 },
+  { "id": "east", "name": "E", "fromDeg": 45, "toDeg": 135, "theme": "autumn", "densityMult": 1, "hpMult": 1.1, "goldMult": 1.2 },
+  { "id": "south", "name": "S", "fromDeg": 135, "toDeg": 225, "theme": "kingdom", "densityMult": 0, "hpMult": 1, "goldMult": 1 },
+  { "id": "west", "name": "W", "fromDeg": 225, "toDeg": 315, "theme": "snow", "densityMult": 0.9, "hpMult": 1.3, "goldMult": 1.5 }
 ]

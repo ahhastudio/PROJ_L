@@ -1,0 +1,31 @@
+// 옵션(저장과 따로 기억한다).
+import type { KV } from './save/save';
+
+const KEY = 'lazyhero.options.v1';
+
+export interface Options {
+  /** 마우스 감도 배율 */
+  mouse: number;
+  /** 화면 흔들림 배율 */
+  shake: number;
+}
+
+export const OPTION_RANGE: Record<keyof Options, readonly [number, number]> = { mouse: [0.3, 2], shake: [0, 1] };
+
+export function loadOptions(kv: KV): Options {
+  const out: Options = { mouse: 1, shake: 1 };
+  try {
+    const o = JSON.parse(kv.getItem(KEY) ?? '{}') as Record<string, unknown> | null;
+    for (const k of ['mouse', 'shake'] as const) {
+      const v = o?.[k], [lo, hi] = OPTION_RANGE[k];
+      if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.min(hi, Math.max(lo, v));
+    }
+  } catch {
+    // 망가진 옵션은 기본값으로
+  }
+  return out;
+}
+
+export function saveOptions(kv: KV, o: Options): void {
+  try { kv.setItem(KEY, JSON.stringify(o)); } catch { /* 저장 실패는 무시한다 */ }
+}

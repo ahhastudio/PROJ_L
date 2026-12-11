@@ -11,11 +11,11 @@ describe('newlyHired', () => {
 });
 
 describe('고용 노드 설명', () => {
-  it('판에서 함께 쏜다고 하지 않고, 주인공으로 고를 수 있다고 알린다', () => {
+  it('판에서 함께 쏜다고 하지 않고, chosen as the hero고 알린다', () => {
     for (const id of ['archer_unlock', 'mage_unlock', 'priest_unlock']) {
       const desc = GAME_DATA.nodes.find((n) => n.id === id)!.desc;
-      expect(desc).toContain('주인공으로 고를 수 있다');
-      expect(desc).not.toContain('함께');
+      expect(desc).toContain('chosen as the hero');
+      expect(desc).not.toContain('together');
     }
   });
 });

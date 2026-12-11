@@ -50,6 +50,9 @@ import { CoinLayer } from './ui/coin-flow';
 import { formatDistance, formatNumber } from './ui/format';
 import { ResultPanel } from './ui/result';
 import { TreeScreen } from './ui/tree';
+import { TitleMenu } from './ui/title';
+import { TITLE_EYE, TITLE_LOOK, TitleView } from './render/title-view';
+import { loadOptions, saveOptions } from './options';
 
 declare global {
   interface Window { __sceneReady?: boolean; __shotFreeze?: boolean; }
@@ -60,6 +63,8 @@ export interface GameOptions {
   touch: boolean;
   /** 스크린샷 도구: window.__shotFreeze를 따른다 */
   shot: boolean;
+  /** 메인 화면부터 시작한다 */
+  title?: boolean;
 }
 
 /** 한 프레임에 돌리는 고정 단계의 상한(60Hz 기준 프레임당 sim 8초). */
@@ -81,7 +86,7 @@ const STEER_CAMERA = 0.16;
 /** 볼거리 연출(초). 되풀이되는 세계수는 짧게 */
 const SCENE_SECONDS = 2.8;
 const TREE_SECONDS = 1.8;
-const FOE_ALERT: Record<FoeId, string> = { knights: '왕국 기사단!', allKnights: '왕국 기사단 총출동!', dragon: '용이 깨어났다!', bones: '해골 대군!' };
+const FOE_ALERT: Record<FoeId, string> = { knights: 'Royal Knights!', allKnights: 'The Whole Royal Army!', dragon: 'The Dragon Woke Up!', bones: 'Skeleton Army!' };
 /** 동료의 보여 주기용 기술: 빠르기(m/s)와 사라지는 거리(m). */
 const COMPANION_SHOT_SPEED = 40;
 const COMPANION_SHOT_RANGE = 70;
@@ -89,6 +94,9 @@ const COMPANION_SHOT_RANGE = 70;
 const SAVE_EVERY_SHOTS = 5;
 const LANDMARK_PREFIX = 'landmark:';
 const DEG = Math.PI / 180;
+/** 메인 화면을 떠날 때: 칼을 휘두르고 하얘지기 시작하는 때와 게임으로 바뀌는 때(초). */
+const TITLE_WHITE = 0.6;
+const TITLE_OUT = 1.05;
 
 /** 디버그·스크린샷 시나리오용 상태 요약. */
 export interface DebugState {
@@ -241,6 +249,9 @@ export class Game {
   private readonly horde: HordeView;
   private readonly padAt = new THREE.Vector3();
   private tree: TreeScreen | null = null;
+  /** 메인 화면(게임에 들어가면 null). out: 떠나기 시작하고 흐른 시간(초) */
+  private title: { view: TitleView; menu: TitleMenu; out: number | null; fresh: boolean } | null = null;
+  private readonly options;
   private readonly flow: GameFlow;
   private readonly guide: AimGuide;
   private readonly chestPts: { x: number; y: number; h: number }[] = [];
@@ -298,6 +309,7 @@ export class Game {
 
   constructor(canvas: HTMLCanvasElement, private readonly uiRoot: HTMLElement, private readonly kv: KV, private readonly opts: GameOptions) {
     const b = this.data.balance;
+    this.options = loadOptions(kv);
     this.progress = loadProgress(kv, this.data);
     this.stats = computeStats(this.progress, this.data);
     this.unlocked = unlockedClasses(this.progress, this.data);
@@ -313,6 +325,7 @@ export class Game {
     this.stage = new Stage(canvas);
     this.world = new World(this.stage, this.data);
     this.rig = new CameraRig(this.stage, { ...b.camera, aimHeight: b.shot.launchHeight });
+    this.rig.userShake = this.options.shake;
     this.party = new Party(this.stage, b);
     this.view = new MonsterView(this.world.field, this.data, this.world);
     this.effects = new Effects(this.world.field, this.rig, this.world, this.view);
@@ -328,7 +341,7 @@ export class Game {
     this.raidPlace = new RaidPlace(uiRoot, b.spectacle.colors, 5);
     this.input = new Input({
       target: canvas, uiRoot, turnSpeed: b.camera.turnSpeed, pitchScale: b.camera.pitchScale,
-      sensitivity: () => zoomSensitivity(this.zoom, b.camera),
+      sensitivity: () => zoomSensitivity(this.zoom, b.camera) * this.options.mouse,
     });
     window.addEventListener('keydown', this.onTreeKey, true);
     window.addEventListener('pointerdown', this.onCutTap, { capture: true, passive: true });
@@ -340,6 +353,7 @@ export class Game {
 
   /** 첫 프레임을 자리 잡아 그리고 프레임 루프를 시작한다. */
   start(): void {
+    if (this.opts.title) this.openTitle();
     this.tick(1 / 60);
     this.rig.snap();
     this.stage.warmUp(() => this.spectacle.warmUp());
@@ -395,6 +409,7 @@ export class Game {
     // 패널을 닫은 키·버튼의 처리기 안이 아니라 여기(다음 프레임)에서 입력을 되살린다
     if (this.pendingTreeClose) { this.pendingTreeClose = false; this.closeTree(); this.input.resume(); }
     if (this.pendingEndingClose) { this.pendingEndingClose = false; this.leaveEnding(); this.input.resume(); }
+    if (this.title) { this.titleFrame(dt); return; }
     const s = this.input.poll(dt);
     this.usingTouch = s.usingTouch;
     this.playTime += dt;
@@ -437,6 +452,46 @@ export class Game {
     this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt);
     this.horde.update(this.rig.focusX, this.rig.focusY, this.fxDt);
     this.effects.update(this.fxDt);
+  }
+
+  // ---------- 메인 화면 ----------
+
+  private openTitle(): void {
+    this.input.suspend();
+    const p = this.progress;
+    this.title = {
+      view: new TitleView(this.stage), out: null, fresh: false,
+      menu: new TitleMenu({
+        parent: this.uiRoot, options: this.options,
+        hasSave: p.runs > 0 || p.gold > 0 || Object.values(p.levels).some((n) => n > 0),
+        onPlay: (fresh) => { const t = this.title; if (t) { t.out = 0; t.fresh = fresh; t.view.swing(); } },
+        onOptions: (o) => { this.rig.userShake = o.shake; saveOptions(this.kv, o); },
+      }),
+    };
+    this.party.setHidden(true);
+  }
+
+  private titleFrame(dt: number): void {
+    const t = this.title!;
+    t.view.update(dt);
+    this.rig.setStatic(TITLE_EYE, TITLE_LOOK);
+    this.rig.snap();
+    this.world.raiseFence(false, dt);
+    this.world.setYardTargets(NO_POINTS);
+    this.world.update(this.rig.focusX, this.rig.focusY);
+    this.view.update(this.rig.focusX, this.rig.focusY, dt);
+    if (t.out === null) return;
+    t.out += dt;
+    t.menu.flash(Math.max(0, (t.out - TITLE_WHITE) / (TITLE_OUT - TITLE_WHITE)));
+    if (t.out < TITLE_OUT) return;
+    t.view.remove();
+    t.menu.remove();
+    this.title = null;
+    this.party.setHidden(false);
+    if (t.fresh) this.resetSave();
+    this.input.resume();
+    this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
+    this.rig.snap();
   }
 
   // ---------- 마당 ----------
@@ -702,7 +757,7 @@ export class Game {
     this.beat.start(beatSeconds(this.spectacle.tier, this.data.balance.spectacle), union !== null);
     this.party.setCharge(union ? 1 : 0, union?.members);
     if (union) {
-      this.hud.toast(`합동기! ${union.name}`, 1.2);
+      this.hud.toast(`Team Attack! ${union.name}`, 1.2);
     }
     const open = union ? openBeasts(p, this.data) : [];
     this.effects.setBeasts(open);
@@ -821,8 +876,8 @@ export class Game {
       if (this.sceneDone.has(id) || (m.alive && (id === 'tree' || id === 'dwarf'))) continue;
       this.sceneDone.add(id);
       this.scene = { id, state, t: 0 };
-      if (state === 'fallen' && id === 'tree') this.hud.toast('세계수의 열매!', 3);
-      if (state === 'fallen' && id === 'bones') this.hud.toast('거인의 대검! 공격력이 올랐다', 4);
+      if (state === 'fallen' && id === 'tree') this.hud.toast('Fruit of the World Tree!', 3);
+      if (state === 'fallen' && id === 'bones') this.hud.toast("The Giant's Greatsword! Attack up", 4);
       return;
     }
   }
@@ -898,16 +953,16 @@ export class Game {
     }
     if (m.type === 'humanCastle') {
       this.humanFall = true;
-      this.hud.goldBurst(e.gold, '인간 성 함락!');
+      this.hud.goldBurst(e.gold, 'Human Castle Taken!');
     }
-    if (m.key === `${WONDER_PREFIX}dwarf`) this.hud.goldBurst(e.gold, '보석 와르르!');
-    if (m.key === `${WONDER_PREFIX}dragon`) this.hud.goldBurst(e.gold, '용의 보물!');
-    if (m.type === 'demonLord') this.hud.toast('마왕을 쓰러뜨렸다!', 4);
+    if (m.key === `${WONDER_PREFIX}dwarf`) this.hud.goldBurst(e.gold, 'Gems Everywhere!');
+    if (m.key === `${WONDER_PREFIX}dragon`) this.hud.goldBurst(e.gold, "Dragon's Hoard!");
+    if (m.type === 'demonLord') this.hud.toast('Demon Lord Defeated!', 4);
     if (m.key.startsWith(LANDMARK_PREFIX)) {
       const def = this.data.landmarks.find((l) => l.id === m.key.slice(LANDMARK_PREFIX.length));
       if (def) {
         r.landmarks.push(def.name);
-        this.hud.goldBurst(e.gold, def.kind === 'chest' ? `${def.name} 발견!` : `${def.name} 처치!`);
+        this.hud.goldBurst(e.gold, def.kind === 'chest' ? `${def.name} found!` : `${def.name} down!`);
       }
     }
   }
@@ -983,7 +1038,7 @@ export class Game {
     this.resultKind = 'run';
     if (bonus.newBest) {
       this.coins.drop(bonus.bestBonus, this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.35, 8);
-      if (r.landmarks.length === 0) this.hud.toast(`최고 기록 ${formatDistance(result.distance)} · 보너스 +${formatNumber(bonus.bestBonus)}`);
+      if (r.landmarks.length === 0) this.hud.toast(`New best ${formatDistance(result.distance)} · Bonus +${formatNumber(bonus.bestBonus)}`);
     }
     this.leaveResult();
   }
@@ -1084,10 +1139,10 @@ export class Game {
     r.kills++;
     const m = r.sim.monsters.find((k) => k.id === e.monsterId);
     if (!m) return;
-    if (m.type === 'humanCastle') { this.world.setHumanCollapse(1); this.hud.goldBurst(e.gold, '인간 성 함락!'); }
-    if (m.type === 'demonLord') this.hud.toast('마왕을 쓰러뜨렸다!', 4);
+    if (m.type === 'humanCastle') { this.world.setHumanCollapse(1); this.hud.goldBurst(e.gold, 'Human Castle Taken!'); }
+    if (m.type === 'demonLord') this.hud.toast('Demon Lord Defeated!', 4);
     const def = m.key.startsWith(LANDMARK_PREFIX) ? this.data.landmarks.find((l) => l.id === m.key.slice(LANDMARK_PREFIX.length)) : undefined;
-    if (def) this.hud.goldBurst(e.gold, def.kind === 'chest' ? `${def.name} 발견!` : `${def.name} 처치!`);
+    if (def) this.hud.goldBurst(e.gold, def.kind === 'chest' ? `${def.name} found!` : `${def.name} down!`);
   }
 
   /** 작은 창의 공격이 끝났다. 마당에 있을 때까지 기다려야 하면 false. */
@@ -1111,7 +1166,7 @@ export class Game {
     if (bonus.newBest) {
       const c = x.win.rect;
       this.coins.drop(bonus.bestBonus, c.x + c.w / 2, c.y + c.h / 2, 8);
-      if (result.landmarksKilled.length === 0) this.hud.toast(`최고 기록 ${formatDistance(result.distance)} · 보너스 +${formatNumber(bonus.bestBonus)}`);
+      if (result.landmarksKilled.length === 0) this.hud.toast(`New best ${formatDistance(result.distance)} · Bonus +${formatNumber(bonus.bestBonus)}`);
     }
     if (this.flow.mode === 'yard') {
       this.world.setLandmarks(this.progress.landmarksDone);
@@ -1144,7 +1199,7 @@ export class Game {
 
   // ---------- 습격 ----------
 
-  /** 습격 시작: 몬스터가 한 방향에서 멀리 서 있고, '습격!' 경고 동안은 움직이지 않는다. */
+  /** 습격 시작: 몬스터가 한 방향에서 멀리 서 있고, 'RAID!' 경고 동안은 움직이지 않는다. */
   private startRaid(): void {
     const p = this.progress;
     const b = this.data.balance;
@@ -1187,11 +1242,11 @@ export class Game {
     this.party.setPosts(new Map(CLASS_ORDER.map((c) => [c, sim.posts[sim.postOf(c)]])), sim.bearing);
   }
 
-  /** 배치가 끝났다: 마당 시점으로 돌아와 '습격!' 경고. */
+  /** 배치가 끝났다: 마당 시점으로 돌아와 'RAID!' 경고. */
   private warnRaid(): void {
     this.raidPlace.close();
     this.input.resume();
-    this.hud.alert(this.raid!.sim.foe ? FOE_ALERT[this.raid!.sim.foe] : '습격!');
+    this.hud.alert(this.raid!.sim.foe ? FOE_ALERT[this.raid!.sim.foe] : 'RAID!');
     this.input.setTouchButtons({ fire: false, tree: false });
     this.raidCamera();
   }
@@ -1277,7 +1332,7 @@ export class Game {
         if (stood && sim.fence === 0) {
           this.world.breakFence(sim.bearing);
           this.rig.shake(this.data.balance.raid.breachShake);
-          this.hud.toast('울타리가 무너졌다!');
+          this.hud.toast('The fence is down!');
         }
       }
     }
@@ -1299,7 +1354,7 @@ export class Game {
     }
     if (e.type === 'kill') {
       this.horde.killed(e.monsterId);
-      if (sim.monsters[e.monsterId].boss) this.hud.goldBurst(e.gold, '용의 보물!');
+      if (sim.monsters[e.monsterId].boss) this.hud.goldBurst(e.gold, "Dragon's Hoard!");
       this.raid!.paid += e.gold;
       const m = sim.monsters[e.monsterId];
       this.earn(e.gold, m.wx, m.wy, 1);
@@ -1328,9 +1383,9 @@ export class Game {
     this.party.setCharge(0);
     if (success) {
       this.coins.drop(bonus, this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.35, 10);
-      this.hud.goldBurst(bonus, '막아냈다!');
+      this.hud.goldBurst(bonus, 'Defended!');
     } else {
-      this.hud.toast('집이 엉망이 됐다…', 3);
+      this.hud.toast('The house is a mess…', 3);
     }
     this.leaveResult();
   }
@@ -1397,6 +1452,7 @@ export class Game {
         onBuy: () => { saveProgress(this.kv, this.progress); this.refreshParty(); },
         onClose: () => { this.pendingTreeClose = true; },
         onReset: () => this.resetSave(),
+        onMenu: () => location.reload(),
       });
     }
     this.tree.open(this.progress);

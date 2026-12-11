@@ -83,6 +83,8 @@ export class CameraRig {
   private trauma = 0;
   /** 흔들림 배율(편의 설정 spectacle.shake). shake()로 들어오는 양에 곱한다. */
   shakeScale = 1;
+  /** 옵션의 흔들림 배율 */
+  userShake = 1;
   /** 지속 미세 흔들림(m): 차지·비행 속도감. 부르는 쪽이 매 프레임 정한다(shakeScale은 부르는 쪽이 이미 곱했다). */
   rumble = 0;
   /** 마당 화각 배율(차지 밀어 넣기, 1보다 작으면 조금 다가간다). 화면 가운데(조준선)는 그대로다. */
@@ -331,7 +333,7 @@ export class CameraRig {
   private apply(): void {
     const cam = this.stage.camera;
     cam.position.copy(this.eye);
-    const s = this.trauma * this.trauma * SHAKE_MAX + Math.max(0, this.rumble);
+    const s = (this.trauma * this.trauma * SHAKE_MAX + Math.max(0, this.rumble)) * this.userShake;
     if (s > 0) {
       cam.position.x += (Math.random() * 2 - 1) * s;
       cam.position.y += (Math.random() * 2 - 1) * s;

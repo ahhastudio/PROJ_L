@@ -1541,6 +1541,38 @@ const gameBarrage: Scenario = async (ctx) => {
   await page.keyboard.up('Space');
 };
 
+// 메인 화면: 새 저장이면 Continue가 없고, 키로 옵션에 들어갔다 나오고, 새 게임을 고르면 마당이다.
+const gameTitle: Scenario = async (ctx) => {
+  const { page } = ctx;
+  const labels = (): Promise<string[]> => page.evaluate(() => [...document.querySelectorAll('.title-sign > *')].map((x) => x.textContent ?? ''));
+  const open = async (): Promise<void> => {
+    await page.goto(`${page.url().replace('&title=1', '')}&title=1`, { waitUntil: 'load', timeout: WAIT_MS });
+    await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  };
+  await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ version: 1, gold: 4321, levels: { sword_root: 3 }, runs: 5, bestDistance: 250 })), SAVE_KEY);
+  await open();
+  check(ctx, (await labels()).join() === 'Continue,New Game,Options,Quit', `저장이 있을 때의 메뉴 (${await labels()})`);
+  await snap(ctx, 'game-title');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  check(ctx, (await labels()).includes('Back'), `옵션 (${await labels()})`);
+  await snap(ctx, 'game-title-options');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Enter');
+  await waitState(ctx, '이어하기', () => true);
+  await page.waitForFunction(() => !document.querySelector('.in-title') && !document.querySelector('.title-ui'), undefined, { timeout: WAIT_MS, polling: 300 });
+  let s = await state(page);
+  check(ctx, s.gold === 4321 && s.mode === 'yard' && !s.suspended, `이어하기는 저장 그대로 (${s.gold}, ${s.mode})`);
+  await frames(ctx, 2);
+  await snap(ctx, 'game-title-entered');
+  await open();
+  for (const k of ['ArrowDown', 'Enter', 'ArrowDown', 'Enter']) await page.keyboard.press(k);
+  await page.waitForFunction(() => !document.querySelector('.in-title'), undefined, { timeout: WAIT_MS, polling: 300 });
+  s = await state(page);
+  check(ctx, s.gold === 0 && s.runs === 0, `새 게임은 처음부터 (${s.gold}, ${s.runs})`);
+};
+
 // 4인 합동공격 구경 페이지: 저절로 넷이 모여 쏘고, 끝나면 또 쏜다. 하던 저장은 그대로다.
 const gameShowUnion: Scenario = async (ctx) => {
   const { page } = ctx;
@@ -1689,6 +1721,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-raid-win': guard(gameRaidWin),
   'game-raid-union': guard(gameRaidUnion),
   'game-raid-fence': guard(gameRaidFence),
+  'game-title': guard(gameTitle),
   'game-raid-sweep': guard(gameRaidSweep),
   'game-ending': guard(gameEnding),
   'game-wonder': guard(gameWonder),

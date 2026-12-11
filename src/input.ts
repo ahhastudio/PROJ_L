@@ -255,8 +255,8 @@ class TouchUi {
     this.stickKnob = el('touch-knob');
     this.stickBase.appendChild(this.stickKnob);
     this.buttons = {
-      fire: el('touch-btn touch-fire', '발사'),
-      tree: el('touch-btn touch-tree', '스킬'),
+      fire: el('touch-btn touch-fire', 'Fire'),
+      tree: el('touch-btn touch-tree', 'Skills'),
     };
     for (const b of Object.values(this.buttons)) {
       b.setAttribute('role', 'button');
