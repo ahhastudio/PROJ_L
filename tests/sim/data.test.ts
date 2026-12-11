@@ -20,11 +20,11 @@ describe('nodes.json 구조', () => {
     expect(missing).toEqual([]);
   });
 
-  it('뿌리는 requires가 빈 sword.power 노드 하나이고 (0,0)에 있다', () => {
+  it('뿌리는 requires가 빈 sword.power 노드 하나이고 집(0,0) 바로 위에 있다', () => {
     const roots = nodes.filter((n) => n.requires.length === 0);
     expect(roots.length).toBe(1);
     expect(roots[0].effects.map((e) => e.stat)).toEqual(['sword.power']);
-    expect(roots[0].pos).toEqual([0, 0]);
+    expect(roots[0].pos).toEqual([0, -1]);
   });
 
   it('뿌리에서 requires를 따라 모든 노드에 도달할 수 있다', () => {

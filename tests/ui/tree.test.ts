@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  TreeModel, labelBoxes, labelText, nodeCircle, isBigNode, classifyNode, clampView, describeEffects, formatCost, initialView, layoutNodes, zoomAt,
+  TreeModel, labelBoxes, labelText, nodeCircle, isBigNode, classifyNode, clampView, describeEffects, formatCost, fitView, initialView, layoutNodes, visibleNodes, zoomAt,
   type View,
 } from '../../src/ui/tree';
 import { GAME_DATA } from '../../src/sim/data';
@@ -15,10 +15,15 @@ const node = (id: string): NodeDef => {
 
 describe('layoutNodes', () => {
   const layout = layoutNodes(GAME_DATA.nodes);
-  it('뿌리는 원점, 위쪽 노드는 화면 위(y 음수)', () => {
-    expect(layout.positions['sword_root']).toMatchObject({ x: 0, y: 0 });
-    expect(layout.positions['sword_edge'].y).toBeLessThan(0);
-    expect(layout.positions['mage_unlock'].x).toBeGreaterThan(0);
+  it('가운데(집)는 비우고 네 직업이 네 방향으로 뻗는다', () => {
+    for (const n of GAME_DATA.nodes) {
+      const { x, y } = layout.positions[n.id];
+      expect(Math.hypot(x, y), n.id).toBeGreaterThan(100);
+      if (n.branch === 'sword') expect(-y, n.id).toBeGreaterThan(Math.abs(x));
+      if (n.branch === 'archer') expect(y, n.id).toBeGreaterThan(Math.abs(x));
+      if (n.branch === 'mage') expect(x, n.id).toBeGreaterThan(Math.abs(y));
+      if (n.branch === 'priest') expect(x, n.id).toBeLessThan(0);
+    }
   });
   it('직업 해금 노드가 더 크다', () => {
     expect(layout.positions['archer_unlock'].r).toBeGreaterThan(layout.positions['sword_edge'].r);
@@ -38,6 +43,31 @@ describe('layoutNodes', () => {
     expect(layout.edges).toHaveLength(want);
     expect(layout.edges).toContainEqual({ from: 'sword_wide', to: 'combo_holy' });
     expect(layout.edges).toContainEqual({ from: 'priest_dps', to: 'combo_holy' });
+  });
+});
+
+describe('보이는 노드', () => {
+  it('처음엔 뿌리 하나, 찍을 때마다 다음 칸이 나타난다', () => {
+    const p = newProgress();
+    expect(visibleNodes(p, GAME_DATA)).toEqual(['sword_root']);
+    p.levels['sword_root'] = 1;
+    expect(new Set(visibleNodes(p, GAME_DATA))).toEqual(new Set(['sword_root', 'sword_edge', 'common_charge', 'common_gold', 'common_flight']));
+  });
+  it('다 찍으면 모두 보인다', () => {
+    const p = newProgress();
+    for (const n of GAME_DATA.nodes) p.levels[n.id] = 1;
+    expect(visibleNodes(p, GAME_DATA)).toHaveLength(GAME_DATA.nodes.length);
+  });
+  it('fitView는 그 칸들을 화면 가운데에 담는다', () => {
+    const layout = layoutNodes(GAME_DATA.nodes), size = { w: 900, h: 600 };
+    const ids = ['mage_unlock', 'mage_power', 'mage_heat'];
+    const v = fitView(layout, ids, size);
+    for (const id of ids) {
+      const x = layout.positions[id].x * v.scale + v.tx, y = layout.positions[id].y * v.scale + v.ty;
+      expect(x).toBeGreaterThan(0); expect(x).toBeLessThan(size.w);
+      expect(y).toBeGreaterThan(0); expect(y).toBeLessThan(size.h);
+    }
+    expect(v.scale).toBeLessThanOrEqual(1);
   });
 });
 

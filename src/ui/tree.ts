@@ -2,9 +2,11 @@
 // 순수 함수(layoutNodes, classifyNode, describeEffects, formatCost, clampView 등)와 DOM 없는 TreeModel은 단위 테스트 대상이고,
 // TreeScreen은 그 위에 SVG/DOM을 얹은 껍데기다.
 import './tree.css';
+import './portrait.css';
 import { ICON } from './hud';
 import { buyNode, canBuy, nodeCost, requirementsMet } from '../sim/progress';
-import type { Branch, GameData, NodeDef, Progress } from '../sim/types';
+import { CLASS_ORDER } from '../sim/types';
+import type { Branch, ClassId, GameData, NodeDef, Progress } from '../sim/types';
 import { formatNumber } from './format';
 
 /** 가격·골드 표시(1.2K · 3.4M · 1.0e15). */
@@ -16,6 +18,7 @@ const GAP_X = 124;
 const GAP_Y = 150;          // 세로 이웃 사이에 이름·가격 글자 아래로도 선이 보일 만큼
 const NODE_R = 26;
 const UNLOCK_R = 36;
+const HUB_R = 44;           // 한가운데 집
 const HALO = 7;             // 구매 가능 노드를 두르는 고리 두께
 const PAD = 44;
 const CHAR_W = 14;          // 이름 글자 하나의 폭(보수적 추정, 14px 굵은 한글)
@@ -100,6 +103,11 @@ export function classifyNode(def: NodeDef, p: Progress, data: GameData): NodeSta
   return { ...base, kind: 'too-expensive', cost, shortfall: cost - p.gold, missing: [] };
 }
 
+/** 지금 보여 줄 노드: 찍었거나 바로 찍을 수 있는 칸까지만. 그 너머는 숨겨 둔다. */
+export function visibleNodes(p: Progress, data: GameData): string[] {
+  return data.nodes.filter((n) => (p.levels[n.id] ?? 0) >= 1 || requirementsMet(p, n)).map((n) => n.id);
+}
+
 // ---------- 글자 ----------
 
 interface StatText { label: string; unit?: 'pct' | 'm' }
@@ -159,6 +167,8 @@ export interface View { scale: number; tx: number; ty: number; }   // 화면 = �
 export interface Size { w: number; h: number; }
 export const MIN_SCALE = 0.25;
 export const MAX_SCALE = 3;
+/** 한눈에 담을 때 이보다 작게는 줄이지 않는다(글자를 읽을 수 있게) */
+const MIN_FIT = 0.5;
 
 function clampAxis(t: number, min: number, max: number, scale: number, size: number): number {
   if ((max - min) * scale <= size) return size / 2 - ((min + max) / 2) * scale;
@@ -174,6 +184,20 @@ export function clampView(v: View, b: Bounds, size: Size): View {
 /** 열 때의 뷰: 배율 1, 뿌리(세계 원점)가 화면 중앙. */
 export function initialView(layout: Layout, size: Size): View {
   return clampView({ scale: 1, tx: size.w / 2, ty: size.h / 2 }, layout.bounds, size);
+}
+
+/** 이 노드들이 다 들어오게(배율은 1까지만, 너무 작아지지 않게) 화면 가운데에 맞춘 뷰. */
+export function fitView(layout: Layout, ids: readonly string[], size: Size, hub = false): View {
+  const b: Bounds = hub ? { minX: -HUB_R, minY: -HUB_R, maxX: HUB_R, maxY: HUB_R } : { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const id of ids) {
+    const p = layout.positions[id];
+    b.minX = Math.min(b.minX, p.x - p.r - PAD);
+    b.maxX = Math.max(b.maxX, p.x + p.r + PAD);
+    b.minY = Math.min(b.minY, p.y - p.r - PAD / 2);
+    b.maxY = Math.max(b.maxY, p.y + p.r + 48);
+  }
+  const scale = Math.max(MIN_FIT, Math.min(1, size.w / (b.maxX - b.minX), size.h / (b.maxY - b.minY)));
+  return clampView({ scale, tx: size.w / 2 - ((b.minX + b.maxX) / 2) * scale, ty: size.h / 2 - ((b.minY + b.maxY) / 2) * scale }, layout.bounds, size);
 }
 
 /** (px, py) 아래의 세계 좌표를 고정한 채 factor배 확대·축소. */
@@ -258,7 +282,11 @@ function svg<K extends keyof SVGElementTagNameMap>(tag: K, cls = ''): SVGElement
   return e;
 }
 
-interface NodeView { g: SVGGElement; lvl: SVGTextElement; name: SVGTextElement; price: SVGTextElement; }
+/** 직업을 나타내는 노드(얼굴을 그린다): 검사는 뿌리, 나머지는 고용 */
+const FACE_NODE: Record<ClassId, string> = { sword: 'sword_root', archer: 'archer_unlock', mage: 'mage_unlock', priest: 'priest_unlock' };
+const GLIDE_MS = 320;
+
+interface NodeView { g: SVGGElement; pop: SVGGElement; lvl: SVGTextElement; name: SVGTextElement; price: SVGTextElement; }
 
 export interface TreeScreenOptions {
   parent: HTMLElement;
@@ -288,6 +316,10 @@ export class TreeScreen {
   private readonly buyBtn: HTMLButtonElement;
   private readonly nodes = new Map<string, NodeView>();
   private readonly edgeEls: { line: SVGLineElement; from: string; to: string }[] = [];
+  private readonly faces = new Map<ClassId, HTMLButtonElement>();
+  /** 지금 보이는 노드(새로 나타난 것을 톡 튀어나오게 하려고 기억한다) */
+  private shown: Set<string> | null = null;
+  private glide = 0;
   private view: View = { scale: 1, tx: 0, ty: 0 };
   private size: Size = { w: 1, h: 1 };
   private opened = false;
@@ -341,7 +373,7 @@ export class TreeScreen {
     const s = svg('svg', 'tree-svg');
     this.world = svg('g');
     s.append(this.world);
-    this.map.append(s);
+    this.map.append(s, this.buildFaces());
     this.panel = el('aside', 'tree-panel');
     this.buyBtn = el('button', 'tree-btn tree-buy', '구매');
     this.buyBtn.type = 'button';
@@ -399,21 +431,22 @@ export class TreeScreen {
     this.model.select(null);
     this.resetPointers();
     this.root.hidden = false;
+    this.shown = null;
     this.opened = true;
     this.openedAt = performance.now();
     if (this.confirmBox) this.confirmBox.hidden = true;
     if (this.resetBtn) this.resetBtn.hidden = true;
     window.addEventListener('keydown', this.onKey);
     this.measure();
-    this.view = initialView(this.layout, this.size);
-    this.applyView();
     this.refresh();
+    this.setView(this.overview());
   }
 
   /** 코드에서 닫기. onClose는 부르지 않는다. */
   close(): void {
     if (!this.opened) return;
     this.opened = false;
+    cancelAnimationFrame(this.glide);
     this.resetPointers();
     // 숨긴 버튼에 포커스가 남아 다음 Space를 받지 않게
     if (document.activeElement instanceof HTMLElement && this.root.contains(document.activeElement)) document.activeElement.blur();
@@ -441,20 +474,67 @@ export class TreeScreen {
     const p = this.model.getProgress();
     this.gold.textContent = '';
     this.gold.append(el('span', 'hud-coin'), el('b', 'tree-gold-num', formatCost(p.gold)));
+    const before = this.shown;
+    this.shown = new Set(visibleNodes(p, this.model.data));
+    if (this.model.selected && !this.shown.has(this.model.selected)) this.model.select(null);
     for (const def of this.model.data.nodes) {
       const v = this.nodes.get(def.id)!;
       const st = this.model.state(def.id);
       const hidden = st.kind === 'locked';
       v.g.setAttribute('class', `tree-node ${BRANCH_CLASS[def.branch]} k-${st.kind}${st.bought ? ' bought' : ''}${this.model.selected === def.id ? ' sel' : ''}${isBigNode(def) ? ' big' : ''}`);
+      const on = this.shown.has(def.id);
+      v.g.style.display = on ? '' : 'none';
+      if (on && before && !before.has(def.id)) v.pop.classList.add('pop');
+      else if (!on) v.pop.classList.remove('pop');
       v.lvl.textContent = hidden ? '?' : st.kind === 'maxed' ? 'MAX' : `${st.level}/${st.maxLevel}`;
       v.name.textContent = hidden ? '???' : labelText(def.name);
       v.price.textContent = st.cost === null || hidden ? '' : formatCost(st.cost);
     }
     for (const e of this.edgeEls) {
       const open = (p.levels[e.from] ?? 0) >= 1;
+      e.line.style.display = this.shown.has(e.from) && this.shown.has(e.to) ? '' : 'none';
       e.line.setAttribute('class', `tree-edge ${BRANCH_CLASS[this.model.def(e.to).branch]}${open ? ' on' : ''}`);
     }
+    for (const [cls, b] of this.faces) {
+      b.hidden = !this.shown.has(FACE_NODE[cls]);
+      b.classList.toggle('off', cls !== 'sword' && (p.levels[FACE_NODE[cls]] ?? 0) < 1);
+      b.classList.toggle('can', this.model.data.nodes.some((n) => n.branch === cls && this.model.state(n.id).kind === 'affordable'));
+    }
     this.renderPanel();
+  }
+
+  /** 보이는 것 전부가 들어오는 뷰. */
+  private overview(): View { return fitView(this.layout, [...(this.shown ?? [])], this.size, true); }
+
+  /** 직업 얼굴 단추: 누르면 그 직업의 가지로 미끄러져 간다. */
+  private buildFaces(): HTMLElement {
+    const box = el('div', 'tree-faces');
+    box.addEventListener('pointerdown', (e) => e.stopPropagation());
+    for (const cls of CLASS_ORDER) {
+      const b = el('button', `tree-face portrait portrait-${cls} ${BRANCH_CLASS[cls]}`);
+      b.type = 'button';
+      b.setAttribute('aria-label', cls);
+      b.addEventListener('click', () => {
+        const ids = this.model.data.nodes.filter((n) => n.branch === cls && this.shown?.has(n.id)).map((n) => n.id);
+        if (ids.length > 0) this.glideTo(fitView(this.layout, ids, this.size));
+      });
+      this.faces.set(cls, b);
+      box.append(b);
+    }
+    return box;
+  }
+
+  private glideTo(to: View): void {
+    cancelAnimationFrame(this.glide);
+    const from = { ...this.view }, t0 = performance.now();
+    const step = (now: number): void => {
+      const t = Math.min(1, Math.max(0, (now - t0) / GLIDE_MS)), k = 1 - (1 - t) ** 3;
+      const mix = (a: number, b: number): number => a + (b - a) * k;
+      this.view = { scale: mix(from.scale, to.scale), tx: mix(from.tx, to.tx), ty: mix(from.ty, to.ty) };
+      this.applyView();
+      if (t < 1) this.glide = requestAnimationFrame(step);
+    };
+    this.glide = requestAnimationFrame(step);
   }
 
   private requestClose(): void {
@@ -467,8 +547,10 @@ export class TreeScreen {
     const edges = svg('g');
     const nodes = svg('g');
     this.world.append(edges, nodes);
+    // 뿌리에서 동·남·서로 가는 길은 한가운데 집을 거친다
+    const hub = (id: string): boolean => id.startsWith('common_');
     for (const e of this.layout.edges) {
-      const a = this.layout.positions[e.from];
+      const a = e.from === 'sword_root' && hub(e.to) ? { x: 0, y: 0 } : this.layout.positions[e.from];
       const b = this.layout.positions[e.to];
       const line = svg('line');
       line.setAttribute('x1', String(a.x)); line.setAttribute('y1', String(a.y));
@@ -476,6 +558,18 @@ export class TreeScreen {
       edges.append(line);
       this.edgeEls.push({ line, from: e.from, to: e.to });
     }
+    const root = this.layout.positions['sword_root'];
+    const stem = svg('line');
+    stem.setAttribute('x1', String(root.x)); stem.setAttribute('y1', String(root.y));
+    stem.setAttribute('x2', '0'); stem.setAttribute('y2', '0');
+    edges.append(stem);
+    this.edgeEls.push({ line: stem, from: 'sword_root', to: 'sword_root' });
+    const home = svg('g', 'tree-hub');
+    const disc = svg('circle'); disc.setAttribute('r', String(HUB_R));
+    const roof = svg('g'); roof.setAttribute('transform', 'translate(-29 -29) scale(2.4)');
+    roof.innerHTML = ICON.house.replace(/<\/?svg[^>]*>/g, '');
+    home.append(disc, roof);
+    nodes.append(home);
     for (const def of this.model.data.nodes) {
       const p = this.layout.positions[def.id];
       const g = svg('g');
@@ -486,9 +580,19 @@ export class TreeScreen {
       const lvl = svg('text', 'lvl'); lvl.setAttribute('dy', '0.35em');
       const name = svg('text', 'name'); name.setAttribute('y', String(labelBaselines(p.r).name));
       const price = svg('text', 'price'); price.setAttribute('y', String(labelBaselines(p.r).price));
-      g.append(halo, body, lvl, name, price);
+      const pop = svg('g');
+      pop.append(halo, body, lvl, name, price);
+      g.append(pop);
+      const cls = CLASS_ORDER.find((c) => FACE_NODE[c] === def.id);
+      if (cls) {
+        const r = p.r - 2, face = svg('foreignObject', 'face');
+        for (const [k, v] of [['x', -r], ['y', -r], ['width', r * 2], ['height', r * 2]] as const) face.setAttribute(k, String(v));
+        face.append(el('div', `portrait portrait-${cls}`));
+        pop.insertBefore(face, lvl);
+        lvl.setAttribute('y', String(p.r - 4));
+      }
       nodes.append(g);
-      this.nodes.set(def.id, { g, lvl, name, price });
+      this.nodes.set(def.id, { g, pop, lvl, name, price });
     }
   }
 
@@ -506,7 +610,7 @@ export class TreeScreen {
     };
     mk('＋', '확대', zoom(1.3));
     mk('－', '축소', zoom(1 / 1.3));
-    mk('◎', '뿌리로 돌아가기', () => this.setView(initialView(this.layout, this.size)));
+    mk('◎', '뿌리로 돌아가기', () => this.glideTo(this.overview()));
     return box;
   }
 
@@ -545,6 +649,7 @@ export class TreeScreen {
   }
 
   private setView(v: View): void {
+    cancelAnimationFrame(this.glide);
     this.view = clampView(v, this.layout.bounds, this.size);
     this.applyView();
   }
