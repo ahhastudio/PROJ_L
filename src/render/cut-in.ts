@@ -4,6 +4,7 @@
 // 컷인이 도는 동안만 그린다.
 import * as THREE from 'three';
 import { FACE_SIZE_DEFAULT, FACE_SOCKET } from './assets';
+import { WEAPON_CORE } from './hero-weapons';
 import type { Stage } from './scene';
 
 /** 컷인 카메라만 보는 층(배우와 빛에 더 켠다). */
@@ -91,7 +92,11 @@ export class CutInRenderer {
       r.setRenderTarget(this.target);
       // 칸마다 한 명: 곁에 선 동료가 끼어들지 않게
       for (const o of party) o.visible = o === objects[i];
+      // 큰 무기가 얼굴을 가리지 않게 얼굴만 그린다
+      const weapon = objects[i].getObjectByName(WEAPON_CORE), held = weapon?.visible ?? false;
+      if (weapon) weapon.visible = false;
       r.render(scene, this.cam);
+      if (weapon) weapon.visible = held;
     }
     party.forEach((o, i) => { o.visible = shown[i]; });
     this.target.scissorTest = false;

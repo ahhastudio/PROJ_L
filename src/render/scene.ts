@@ -7,6 +7,7 @@
 // 깊이: 10km 밖 마왕성과 발밑 풀을 한 화면에 그리므로 로그 깊이 버퍼를 쓴다(near 0.1, far 40km).
 // 로그 깊이는 gl_FragDepth를 쓰므로 polygonOffset이 듣지 않는다. 겹치는 평면은 높이를 몇 cm 띄워 가른다.
 import * as THREE from 'three';
+import { INK, InkPass } from './ink';
 
 export const CAMERA_NEAR = 0.1;
 export const CAMERA_FAR = 40000;
@@ -37,6 +38,9 @@ export class Stage {
   focusX = 0;
   focusY = 0;
   private readonly canvas: HTMLCanvasElement;
+  /** 잉크를 입히지 않는 화면 덧그림(ScreenFx) */
+  overlay: THREE.Object3D | null = null;
+  private ink: InkPass | null = null;
   private w = 0;
   private h = 0;
   private dpr = 0;
@@ -49,6 +53,7 @@ export class Stage {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    if (INK) this.ink = new InkPass(this.renderer);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(55, 16 / 9, CAMERA_NEAR, CAMERA_FAR);
     this.scene.add(this.camera, this.origin);     // 카메라 자식(화면 번쩍임)도 그려지게
@@ -119,6 +124,7 @@ export class Stage {
 
   render(): void {
     this.resize();
-    this.renderer.render(this.scene, this.camera);
+    if (this.ink) this.ink.render(this.scene, this.camera, this.overlay);
+    else this.renderer.render(this.scene, this.camera);
   }
 }

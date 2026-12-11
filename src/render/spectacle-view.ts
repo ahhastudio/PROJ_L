@@ -58,6 +58,7 @@ export class SpectacleView implements ImpactSink {
     party.enableLayer(CUTIN_LAYER);
     this.cutRenderer = new CutInRenderer(stage);
     this.screen = new ScreenFx(stage.renderer, stage.scene, this.cutRenderer.target.texture);
+    stage.overlay = this.screen.mesh;
     this.screen.warmUp(stage.camera, stage.scene);
     rig.shakeScale = Math.max(0, t.shake);
   }

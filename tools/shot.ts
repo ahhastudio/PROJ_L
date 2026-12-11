@@ -68,7 +68,7 @@ async function main(): Promise<number> {
     });
     await server.listen();
     const query = scenario ? '?debug=1&shot=1' : `?scene=${encodeURIComponent(name)}&shot=1`;
-    const url = `http://127.0.0.1:${port}/${page0}${query}${device ? '&touch=1' : ''}`;
+    const url = `http://127.0.0.1:${port}/${page0}${query}${device ? '&touch=1' : ''}${process.env.SHOT_INK ? '&ink=1' : ''}`;
 
     browser = await chromium.launch({
       headless: true,
@@ -77,7 +77,7 @@ async function main(): Promise<number> {
     const page = await browser.newPage(device
       ? { viewport: DEVICES[device], deviceScaleFactor: 1, hasTouch: true, isMobile: true }
       : { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
-    page.on('console', (msg) => { if (msg.type() === 'error') errors.push(`console: ${msg.text()}`); });
+    page.on('console', (msg) => { if (process.env.SHOT_WARN && msg.type() === 'warning') console.log(msg.text().slice(0, 600)); if (msg.type() === 'error') errors.push(`console: ${msg.text()}`); });
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
 
     await page.goto(url, { waitUntil: 'load' });
