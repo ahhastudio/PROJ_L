@@ -33,7 +33,7 @@ import { Effects } from './render/effects';
 import { MonsterView } from './render/monster-view';
 import { Stage } from './render/scene';
 import { World } from './render/world';
-import { TITLE_EYE, TITLE_LOOK, TitleView } from './render/title-view';
+import { TitleView } from './render/title-view';
 import type { KV } from './save/save';
 import type { Game } from './game';
 
@@ -533,25 +533,18 @@ function boomScene(at: number): SceneSetup {
   };
 }
 
-/** 메인 화면의 3D 장면만. */
-const titleScene: SceneSetup = ({ stage, world, rig }) => {
-  const title = new TitleView(stage), view = fieldView(stage, world);
-  return (dt) => { rig.setStatic(TITLE_EYE, TITLE_LOOK); view.update(0, 0, dt); title.update(dt); world.raiseFence(false, 9); };
-};
-
-/** 메인 화면에서 막 휘두른 순간에 멈춘다. */
-const titleSwing: SceneSetup = ({ stage, world, rig }) => {
-  const title = new TitleView(stage), view = fieldView(stage, world);
-  title.swing();
-  title.update(1.05);
-  return () => { rig.setStatic(TITLE_EYE, TITLE_LOOK); view.update(0, 0, 0); world.raiseFence(false, 9); };
+/** 메인 화면의 3D 장면만(hit초면 내리치고 그만큼 지난 순간에 멈춘다). */
+const titleScene = (hit: number): SceneSetup => ({ stage, rig }) => {
+  const title = new TitleView(stage);
+  if (hit > 0) { title.swing(); for (let t = 0; t < hit; t += 0.05) title.update(0.05); }
+  return (dt) => { rig.setStatic(title.eye, title.look); if (hit <= 0) title.update(dt); };
 };
 
 const SCENES: Record<string, SceneSetup> = {
   ...Object.fromEntries([0, 1, 2, 3].map((i) => [`fx-beast-solo-${i}`, beastScene((i + 0.6) * SOLO_SECONDS, ALL)])),
   ...Object.fromEntries([0.4, 0.9, 1.1, 1.25].map((s) => [`fx-beasts-${Math.round(s * 100)}`, beastScene(4 * SOLO_SECONDS + s, ALL)])),
-  title: titleScene,
-  'title-swing': titleSwing,
+  title: titleScene(0),
+  'title-swing': titleScene(1.15),
   'horde-0': hordeScene(0, 14),
   'horde-3': hordeScene(3, 17),
   'horde-far': hordeScene(3, 4),

@@ -1,4 +1,4 @@
-// 메인 화면의 글자: 제목과 나무 팻말 메뉴. 3D 장면은 render/title-view.ts.
+// 메인 화면의 글자: 제목과 협탁 서랍에 얹힌 메뉴. 3D 장면은 render/title-view.ts.
 import './title.css';
 import logoUrl from './title/logo.png';
 import { OPTION_RANGE, type Options } from '../options';
@@ -19,6 +19,8 @@ export class TitleMenu {
   private readonly sign = document.createElement('div');
   private back: (() => void) | null = null;
   private busy = false;
+  /** 지금 줄마다의 요소(위에서부터 서랍 하나씩) */
+  private rows: HTMLElement[] = [];
 
   constructor(private readonly o: TitleMenuOptions) {
     this.root.className = 'title-ui';
@@ -103,7 +105,8 @@ export class TitleMenu {
       b.addEventListener('pointerenter', () => b.focus());
       return b;
     });
-    this.sign.replaceChildren(...before, ...buttons);
+    this.rows = [...before, ...buttons];
+    this.sign.replaceChildren(...this.rows);
     buttons[0]?.focus();
   }
 
@@ -117,6 +120,20 @@ export class TitleMenu {
     const at = all.indexOf(document.activeElement as HTMLElement);
     all[(at < 0 ? (step > 0 ? 0 : all.length - 1) : at + step + all.length) % all.length]?.focus();
   };
+
+  /** 지금 고른 줄(없으면 -1). */
+  get selected(): number {
+    const at = document.activeElement;
+    return this.busy ? -1 : this.rows.findIndex((r) => r === at || (at !== null && r.contains(at)));
+  }
+
+  /** 줄들을 화면 속 서랍 자리에 얹는다. */
+  place(plates: readonly { x: number; y: number; w: number; h: number }[]): void {
+    this.rows.forEach((r, i) => {
+      const p = plates[i];
+      if (p) r.style.cssText = `left:${p.x.toFixed(1)}px;top:${p.y.toFixed(1)}px;width:${p.w.toFixed(1)}px;height:${p.h.toFixed(1)}px;font-size:${(p.h * 0.46).toFixed(1)}px`;
+    });
+  }
 
   /** 화면을 하얗게(0..1). */
   flash(k: number): void { this.root.style.background = k > 0 ? `rgba(255, 250, 235, ${k.toFixed(3)})` : ''; }

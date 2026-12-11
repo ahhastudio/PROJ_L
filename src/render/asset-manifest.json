@@ -12,7 +12,8 @@
       "death": "Death_A",
       "sweep": "Interact",
       "charge": "Unarmed_Idle",
-      "rest": "Lie_Idle"
+      "rest": "Lie_Idle",
+      "sit": "Sit_Floor_Idle"
     },
     "sockets": {
       "face": {

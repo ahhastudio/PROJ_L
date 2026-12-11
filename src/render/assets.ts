@@ -12,11 +12,11 @@ import { CLASS_ORDER, type ClassId } from '../sim/types';
 import { chargeClipWeight, followCharge, poseAmount, trembleAmp } from './charge-pose';
 import { STRIKE_AT, attackWeight, heroPose, wrapSpin } from './hero-pose';
 import { WEAPON_CORE } from './hero-weapons';
-import { FACES, faceOf } from './face';
+import { FACES, faceOf, type Face } from './face';
 import { walkClip } from './gait';
 import { addOutline, toonMaterial } from './toon';
 
-export type Anim = 'idle' | 'charge' | 'attack' | 'hit' | 'death' | 'walk' | 'sweep' | 'rest';
+export type Anim = 'idle' | 'charge' | 'attack' | 'hit' | 'death' | 'walk' | 'sweep' | 'rest' | 'sit';
 
 export interface Actor {
   object: THREE.Object3D;
@@ -84,7 +84,7 @@ export interface ManifestEntry {
 }
 const MANIFEST = manifest as unknown as Record<string, ManifestEntry>;
 
-const LOOPING: ReadonlySet<Anim> = new Set<Anim>(['idle', 'walk', 'charge', 'sweep', 'rest']);
+const LOOPING: ReadonlySet<Anim> = new Set<Anim>(['idle', 'walk', 'charge', 'sweep', 'rest', 'sit']);
 /** 반복 동작끼리 바꿀 때의 섞는 시간(초) */
 const FADE = 0.15;
 /** 노는 자세로 바뀌는 시간(초), 누운 몸의 높이·앞뒤 자리(m), 통나무의 앞뒤 자리(m) */
@@ -448,6 +448,10 @@ class GlbActor implements Actor {
   setBed(on: boolean): void { this.bed = on; }
   private bed = false;
 
+  /** 표정을 붙든다(null이면 저절로). */
+  setFace(face: Face | null): void { this.heldFace = face; }
+  private heldFace: Face | null = null;
+
   /** 차지 비율 0..1(용사만 자세가 바뀐다). */
   setCharge(ratio: number): void {
     this.chargeTarget = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0;
@@ -632,7 +636,7 @@ class GlbActor implements Actor {
     }
     this.applyRest(dt);
     if (this.face) {
-      const look = faceOf({ charge: this.chargeTarget, shot: this.shot, resting: this.loopAnim === 'rest' || this.bed, clock: this.clock + this.faceShift });
+      const look = this.heldFace ?? faceOf({ charge: this.chargeTarget, shot: this.shot, resting: this.loopAnim === 'rest' || this.bed, clock: this.clock + this.faceShift });
       this.face.offset.x = FACES.indexOf(look) / FACES.length;
     }
     if (!this.shot) return;

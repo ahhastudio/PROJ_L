@@ -51,7 +51,7 @@ import { formatDistance, formatNumber } from './ui/format';
 import { ResultPanel } from './ui/result';
 import { TreeScreen } from './ui/tree';
 import { TitleMenu } from './ui/title';
-import { TITLE_EYE, TITLE_LOOK, TitleView } from './render/title-view';
+import { TitleView } from './render/title-view';
 import { loadOptions, saveOptions } from './options';
 
 declare global {
@@ -474,12 +474,10 @@ export class Game {
   private titleFrame(dt: number): void {
     const t = this.title!;
     t.view.update(dt);
-    this.rig.setStatic(TITLE_EYE, TITLE_LOOK);
+    t.view.select(t.menu.selected);
+    this.rig.setStatic(t.view.eye, t.view.look);
     this.rig.snap();
-    this.world.raiseFence(false, dt);
-    this.world.setYardTargets(NO_POINTS);
-    this.world.update(this.rig.focusX, this.rig.focusY);
-    this.view.update(this.rig.focusX, this.rig.focusY, dt);
+    t.menu.place(t.view.plates(this.uiRoot.clientWidth, this.uiRoot.clientHeight));
     if (t.out === null) return;
     t.out += dt;
     t.menu.flash(Math.max(0, (t.out - TITLE_WHITE) / (TITLE_OUT - TITLE_WHITE)));
@@ -488,6 +486,7 @@ export class Game {
     t.menu.remove();
     this.title = null;
     this.party.setHidden(false);
+    this.world.raiseFence(false, 9);
     if (t.fresh) this.resetSave();
     this.input.resume();
     this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);

@@ -8,7 +8,7 @@ import { LANDMARK_BUILDERS } from '../../src/render/primitive-landmarks';
 import { BUILDERS } from '../../src/render/primitive-rigs';
 
 const ASSETS = join(import.meta.dirname, '..', '..', 'public', 'assets');
-const ANIMS: Anim[] = ['idle', 'charge', 'attack', 'hit', 'death', 'walk', 'sweep', 'rest'];
+const ANIMS: Anim[] = ['idle', 'charge', 'attack', 'hit', 'death', 'walk', 'sweep', 'rest', 'sit'];
 const entries = Object.entries(manifest as unknown as Record<string, ManifestEntry>);
 
 /** glb의 JSON 덩어리. */
