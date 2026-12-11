@@ -1,6 +1,7 @@
-// 메인 화면의 글자: 제목과 협탁 서랍에 얹힌 메뉴. 3D 장면은 render/title-view.ts.
+// 메인 화면의 글자: 제목과 협탁 서랍에 얹힌 메뉴(그림은 title/art.webp).
 import './title.css';
-import logoUrl from './title/logo.png';
+import artUrl from './title/art.webp';
+import logoUrl from './title/logo.webp';
 import { OPTION_RANGE, type Options } from '../options';
 
 export interface TitleMenuOptions {
@@ -19,8 +20,6 @@ export class TitleMenu {
   private readonly sign = document.createElement('div');
   private back: (() => void) | null = null;
   private busy = false;
-  /** 지금 줄마다의 요소(위에서부터 서랍 하나씩) */
-  private rows: HTMLElement[] = [];
 
   constructor(private readonly o: TitleMenuOptions) {
     this.root.className = 'title-ui';
@@ -29,7 +28,18 @@ export class TitleMenu {
     logo.src = logoUrl;
     logo.alt = 'Lazy Hero';
     this.sign.className = 'title-sign';
-    this.root.append(logo, this.sign);
+    const art = document.createElement('div'), white = document.createElement('div');
+    art.className = 'title-art';
+    art.style.backgroundImage = `url('${artUrl}')`;
+    for (let i = 0; i < 3; i++) {
+      const z = document.createElement('i');
+      z.textContent = 'z';
+      z.style.animationDelay = `${i * 1.1}s`;
+      art.append(z);
+    }
+    art.append(this.sign);
+    white.className = 'title-white';
+    this.root.append(art, logo, white);
     o.parent.append(this.root);
     o.parent.classList.add('in-title');
     window.addEventListener('keydown', this.onKey);
@@ -105,8 +115,7 @@ export class TitleMenu {
       b.addEventListener('pointerenter', () => b.focus());
       return b;
     });
-    this.rows = [...before, ...buttons];
-    this.sign.replaceChildren(...this.rows);
+    this.sign.replaceChildren(...before, ...buttons);
     buttons[0]?.focus();
   }
 
@@ -121,31 +130,17 @@ export class TitleMenu {
     all[(at < 0 ? (step > 0 ? 0 : all.length - 1) : at + step + all.length) % all.length]?.focus();
   };
 
-  /** 지금 고른 줄(없으면 -1). */
-  get selected(): number {
-    const at = document.activeElement;
-    return this.busy ? -1 : this.rows.findIndex((r) => r === at || (at !== null && r.contains(at)));
-  }
-
-  /** 줄들을 화면 속 서랍 자리에 얹는다. */
-  place(plates: readonly { x: number; y: number; w: number; h: number }[]): void {
-    this.rows.forEach((r, i) => {
-      const p = plates[i];
-      if (p) r.style.cssText = `left:${p.x.toFixed(1)}px;top:${p.y.toFixed(1)}px;width:${p.w.toFixed(1)}px;height:${p.h.toFixed(1)}px;font-size:${(p.h * 0.46).toFixed(1)}px`;
-    });
-  }
-
   /** 화면을 하얗게(0..1). */
-  flash(k: number): void { this.root.style.background = k > 0 ? `rgba(255, 250, 235, ${k.toFixed(3)})` : ''; }
+  flash(k: number): void { (this.root.querySelector('.title-white') as HTMLElement).style.opacity = String(Math.min(1, k)); }
 
   /** 메뉴를 걷는다. 하얀 화면은 스르르 사라진다. */
   remove(): void {
     window.removeEventListener('keydown', this.onKey);
     this.o.parent.classList.remove('in-title');
     (document.activeElement as HTMLElement | null)?.blur();
-    this.root.replaceChildren();
-    this.root.classList.add('gone');
     this.flash(1);
+    this.root.replaceChildren(this.root.querySelector('.title-white')!);
+    this.root.classList.add('gone');
     requestAnimationFrame(() => { this.root.style.opacity = '0'; });
     setTimeout(() => this.root.remove(), 600);
   }
