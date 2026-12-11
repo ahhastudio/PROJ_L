@@ -215,7 +215,6 @@ export class PropField {
   private readonly color = new THREE.Color();
   private readonly zero = new THREE.Matrix4().makeScale(0, 0, 0);
   private readonly cellProp: CellProp = { kind: 'grass', wx: 0, wy: 0, scale: 1, yaw: 0, tint: WHITE, v: 1 };
-  private readonly broken = new Set<number>();
   private readonly brokenOut: BrokenProp = { kind: 'grass', wx: 0, wy: 0, scale: 1, reach: 0, height: 0, r: 1, g: 1, b: 1 };
   /** 종류별 발자국 반지름(m, 크기 배율 1) */
   private readonly foot = new Map<PropKind, number>();
@@ -224,7 +223,8 @@ export class PropField {
   private maxReach = 0;
   private largeState: LayerState | null = null;
 
-  constructor(stage: Stage, data: GameData) {
+  /** broken: 부서진 소품(다른 PropField와 나눠 가질 수 있다) */
+  constructor(stage: Stage, data: GameData, readonly broken: Set<number> = new Set()) {
     this.weights = new Weights(data);
     this.clear = new Clearings(data);
     this.models = propModels();

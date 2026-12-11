@@ -189,6 +189,8 @@ export interface UnionSpec {
 export interface PartyStats {
   /** 플레이어가 가만히 있어도 동료가 더 일하는 시간(초) */
   overtime?: number;
+  /** 연속공격: 작은 창에서 함께 날릴 수 있는 공격 수 */
+  barrage?: number;
   active: ClassId[];           // CLASS_ORDER 순서, 정리 중인 직업 제외
   main: ClassId;               // 판에서 기술을 쏘는 주인공(늘 active 안의 하나, active가 비었으면 검사)
   chargeTime: number; sway: number; flightSpeed: number; goldMult: number; autoFire: boolean;

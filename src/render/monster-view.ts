@@ -92,7 +92,7 @@ export class MonsterView implements MonsterLookup {
   private readonly color = new THREE.Color();
 
   /** world를 주면 결계 고리가 맞을 때 그 자리가 번쩍이고, 깨지면 뚫린다. */
-  constructor(stage: Stage, data: GameData, world?: World) {
+  constructor(stage: Stage, data: GameData, world?: World, private readonly detail = DETAIL_MAX) {
     this.stage = stage;
     this.data = data;
     this.world = world ?? null;
@@ -358,13 +358,13 @@ export class MonsterView implements MonsterLookup {
     const rings = new Array<number>(MARKER_RANGE / 10 + 1).fill(0);
     for (const r of near) rings[Math.floor(r.dist / 10)]++;
     let cut = 0;
-    for (let sum = 0; cut < rings.length && sum < DETAIL_MAX; cut++) sum += rings[cut];
+    for (let sum = 0; cut < rings.length && sum < this.detail; cut++) sum += rings[cut];
     const front = near.filter((r) => r.dist < cut * 10).sort((a, b) => a.dist - b.dist);
     const back = near.filter((r) => r.dist >= cut * 10);
     near.length = 0;
     near.push(...front);
     for (const r of back) near.push(r);
-    const n = Math.min(DETAIL_MAX, near.length);
+    const n = Math.min(this.detail, near.length);
     for (let i = 0; i < n; i++) { near[i].want = true; wanted.push(near[i]); }
     this.wanted = wanted;
     this.markerRecs = near.length > n ? near.slice(n) : [];

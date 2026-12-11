@@ -426,6 +426,10 @@ class GlbActor implements Actor {
     }
   }
 
+  /** 잠자리에 눕는다(앉아 노는 용사도 눕는다). */
+  setBed(on: boolean): void { this.bed = on; }
+  private bed = false;
+
   /** 차지 비율 0..1(용사만 자세가 바뀐다). */
   setCharge(ratio: number): void {
     this.chargeTarget = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0;
@@ -604,11 +608,11 @@ class GlbActor implements Actor {
       // 빗자루질 중에는 무기 대신 빗자루를 쥔다
       const sweeping = this.loopAnim === 'sweep' && this.shot !== 'death';
       this.broom.visible = sweeping;
-      if (this.weapon) this.weapon.visible = !sweeping && this.loopAnim !== 'rest';     // 놀 때는 빈손
+      if (this.weapon) this.weapon.visible = !sweeping && this.loopAnim !== 'rest' && !this.bed;     // 놀 때는 빈손
     }
     this.applyRest(dt);
     if (this.face) {
-      const look = faceOf({ charge: this.chargeTarget, shot: this.shot, resting: this.loopAnim === 'rest', clock: this.clock + this.faceShift });
+      const look = faceOf({ charge: this.chargeTarget, shot: this.shot, resting: this.loopAnim === 'rest' || this.bed, clock: this.clock + this.faceShift });
       this.face.offset.x = FACES.indexOf(look) / FACES.length;
     }
     if (!this.shot) return;
@@ -633,11 +637,11 @@ class GlbActor implements Actor {
 
   /** 노는 자세: 눕는 배우는 등을 대고 눕고(몸 가운데가 선 자리에 오게), 앉는 배우는 통나무에 앉는다. */
   private applyRest(dt: number): void {
-    const resting = this.loopAnim === 'rest' && !this.shot;
+    const resting = (this.loopAnim === 'rest' || this.bed) && !this.shot;
     const was = this.restLevel;
     this.restLevel = Math.min(1, Math.max(0, was + (resting ? dt : -dt) / REST_SECONDS));
-    if (this.seat) this.seat.visible = resting;
-    if (this.tpl.rest !== 'lie' || (was === 0 && this.restLevel === 0)) return;
+    if (this.seat) this.seat.visible = resting && !this.bed;
+    if ((this.tpl.rest !== 'lie' && !this.bed && this.pose.rotation.x === 0) || (was === 0 && this.restLevel === 0)) return;
     if (this.shot) this.restLevel = 0;     // 맞음·공격·쓰러짐은 선 자세에서
     const k = this.restLevel * this.restLevel * (3 - 2 * this.restLevel);
     this.pose.rotation.set(-Math.PI / 2 * k, 0, 0);

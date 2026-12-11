@@ -171,6 +171,20 @@ export class CameraRig {
     this.apply();
   }
 
+  /** 다른 카메라가 지금 보고 있는 그대로 이어받는다. */
+  adopt(o: CameraRig): void {
+    this.mode = o.mode;
+    this.focusX = o.focusX; this.focusY = o.focusY;
+    this.targetX = o.targetX; this.targetY = o.targetY;
+    this.bearing = o.bearing; this.targetBearing = o.targetBearing;
+    this.followH = o.followH; this.followSpeed = o.followSpeed;
+    this.zoom = this.targetZoom = 0;
+    this.eye.copy(o.eye); this.look.copy(o.look);
+    this.fov = o.fov;
+    this.blend = 1;
+    this.trauma = 0;
+  }
+
   shake(amount: number): void {
     this.trauma = Math.min(1, this.trauma + amount * this.shakeScale);
   }

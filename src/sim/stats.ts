@@ -9,7 +9,7 @@ const UNION_KEYS = [
 
 /** 노드 효과가 바꿀 수 있는 능력치 경로. */
 export const STAT_KEYS = [
-  'chargeTime', 'sway', 'flightSpeed', 'goldMult', 'autoFire', 'overtime',
+  'chargeTime', 'sway', 'flightSpeed', 'goldMult', 'autoFire', 'overtime', 'barrage',
   'sword.power', 'sword.halfWidth', 'sword.keep',
   'archer.power', 'archer.halfWidth', 'archer.pierceKeep',
   'mage.power', 'mage.halfWidth', 'mage.radius', 'mage.cost',
@@ -34,7 +34,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
   const c = data.classes;
   const v: Record<StatKey, number> = {
     chargeTime: c.common.chargeTime, sway: c.common.sway, flightSpeed: c.common.flightSpeed,
-    goldMult: c.common.goldMult, autoFire: 0, overtime: 0,
+    goldMult: c.common.goldMult, autoFire: 0, overtime: 0, barrage: 0,
     'sword.power': c.sword.power, 'sword.halfWidth': c.sword.halfWidth, 'sword.keep': c.sword.keep,
     'archer.power': c.archer.power, 'archer.halfWidth': c.archer.halfWidth, 'archer.pierceKeep': c.archer.pierceKeep,
     'mage.power': c.mage.power, 'mage.halfWidth': c.mage.halfWidth, 'mage.radius': c.mage.radius, 'mage.cost': c.mage.cost,
@@ -79,7 +79,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
   return {
     active, main,
     chargeTime: v.chargeTime, sway: v.sway, flightSpeed: v.flightSpeed, goldMult: v.goldMult,
-    autoFire: v.autoFire > 0, overtime: v.overtime,
+    autoFire: v.autoFire > 0, overtime: v.overtime, barrage: v.barrage,
     sword: { power: v['sword.power'], halfWidth: v['sword.halfWidth'], keep: Math.min(SAVE_CAP, v['sword.keep']), ease: ease(c.sword.halfWidth, v['sword.halfWidth']) },
     archer: { power: v['archer.power'], halfWidth: v['archer.halfWidth'], pierceKeep: Math.min(SAVE_CAP, v['archer.pierceKeep']), ease: ease(c.archer.halfWidth, v['archer.halfWidth']) },
     mage: { power: v['mage.power'], halfWidth: v['mage.halfWidth'], radius: v['mage.radius'], cost: v['mage.cost'] },

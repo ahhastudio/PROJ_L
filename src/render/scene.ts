@@ -55,6 +55,35 @@ export class Stage {
     this.resize();
   }
 
+  /** 같은 장면 위의 한 겹: 따로 숨길 수 있는 origin을 갖는다. ownCamera면 카메라와 초점도 따로. */
+  layer(ownCamera = false): Stage {
+    const s = Object.create(this) as { origin: THREE.Group; camera: THREE.PerspectiveCamera };
+    s.origin = new THREE.Group();
+    this.origin.add(s.origin);
+    if (ownCamera) {
+      s.camera = new THREE.PerspectiveCamera(55, 16 / 9, CAMERA_NEAR, CAMERA_FAR);
+      this.scene.add(s.camera);
+    }
+    return s as unknown as Stage;
+  }
+
+  /** 화면의 네모(px, 왼쪽 위 기준) 안에 다른 카메라로 장면을 한 번 더 그린다(그림자는 다시 만들지 않는다). */
+  renderInset(camera: THREE.PerspectiveCamera, r: { x: number; y: number; w: number; h: number }): void {
+    const gl = this.renderer, y = this.h - r.y - r.h;
+    camera.aspect = r.w / r.h;
+    camera.updateProjectionMatrix();
+    gl.setViewport(r.x, y, r.w, r.h);
+    gl.setScissor(r.x, y, r.w, r.h);
+    gl.setScissorTest(true);
+    gl.shadowMap.autoUpdate = false;
+    this.camera.visible = false;       // 본 화면 카메라에 붙은 화면 효과는 빼고
+    gl.render(this.scene, camera);
+    this.camera.visible = true;
+    gl.shadowMap.autoUpdate = true;
+    gl.setScissorTest(false);
+    gl.setViewport(0, 0, this.w, this.h);
+  }
+
   /** obj를 sim 좌표 (wx, wy)의 높이 height에 놓는다. bearing을 주면 그 방위를 보게 돌린다. */
   place(obj: THREE.Object3D, wx: number, wy: number, height = 0, bearing?: number): void {
     simToWorld(wx, wy, obj.position, height);

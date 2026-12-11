@@ -1442,63 +1442,67 @@ const gameRest: Scenario = async (ctx) => {
   await waitState(ctx, '다시 번다', (s) => s.gold > b.gold);
 };
 
-// 날아가는 공격을 D키로 오른쪽, A키로 왼쪽으로 꺾는다.
-const gameSteer: Scenario = async (ctx) => {
-  const { page } = ctx;
-  await frames(ctx, 2);
-  await page.evaluate(() => { window.__game!.debugFrameDt(1 / 20); window.__game!.debugFire(0, 1); });
-  await waitState(ctx, '판 시작', (x) => x.mode === 'run');
-  await page.keyboard.down('KeyD');
-  await waitState(ctx, '날아간다', (x) => (x.lead ?? 0) > 60 || x.mode !== 'run');
-  const a = await state(page);
-  await snap(ctx, 'game-steer-right');
-  check(ctx, (a.lane ?? 0) > 5, `오른쪽으로 휘었다 (${a.lane?.toFixed(1)}m)`);
-  await page.keyboard.up('KeyD');
-  await page.keyboard.down('KeyA');
-  const b = await waitState(ctx, '왼쪽으로 돌아온다', (x) => x.mode !== 'run' || (x.lane ?? 0) < (a.lane ?? 0) - 5);
-  await snap(ctx, 'game-steer-left');
-  check(ctx, b.mode !== 'run' || (b.lane ?? 0) < (a.lane ?? 0), `왼쪽으로 휘었다 (${b.lane?.toFixed(1)}m)`);
-  await page.keyboard.up('KeyA');
-};
-
-// 판이 끝나면 이불이 덮였다 걷히며 다 같이 자는 모습이 보이고, 누르면 바로 깬다.
+// 판이 끝나면 까매지고, 주인공이 이불을 덮고 눕는 모습이 비친 뒤 밝아진다.
 const gameNap: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
   await page.evaluate((k) => {
     localStorage.setItem(k, JSON.stringify({ version: 1, levels: { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 }, raidsCleared: 4, bestDistance: 800 }));
   }, SAVE_KEY);
+  for (const main of ['sword', 'archer', 'mage', 'priest'] as const) {
+    await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
+    await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+    await page.evaluate(([b, c]) => { window.__game!.debugMain(c); window.__game!.debugFrameDt(1 / 15); window.__game!.debugFire(b, 0.2); }, [PACK_BEARING, main] as const);
+    // 둥근 빛이 열리고 여러 프레임 뒤를 페이지 안에서 붙잡는다
+    await page.evaluate(`(() => { let n = 0; const want = ${main === 'sword' ? 8 : 24}; const w = () => { const e = document.querySelector('.blackout'); if (e && e.style.background.includes('gradient') && ++n >= want) window.__shotFreeze = true; else requestAnimationFrame(w); }; w(); })()`);
+    await snapWhenFrozen(ctx, `game-nap-${main}`);
+    if (main !== 'priest') continue;
+    await waitState(ctx, '마당', (x) => x.mode === 'yard');
+    await frames(ctx, 50);
+    await snap(ctx, 'game-nap-awake');
+  }
+};
+
+// 연속공격: 날아가던 공격이 작은 창으로 줄어들고, 마당에서 또 쏜다.
+const gameBarrage: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate((k) => {
+    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { lazy_barrage: 2, sword_root: 10, sword_edge: 10, sword_heavy: 8, archer_unlock: 1, mage_unlock: 1 }, raidsCleared: 4, bestDistance: 9000 }));
+  }, SAVE_KEY);
   await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
-  const lids = () => page.evaluate(() => document.querySelector('svg[style*="z-index: 3"]')?.getAttribute('style')?.includes('display: block') ?? false);
-  for (let run = 1; run <= 3; run++) {
-    await page.evaluate((b) => { window.__game!.debugFrameDt(1 / 20); window.__game!.debugFire(b, 0.2); }, PACK_BEARING);
-    await waitState(ctx, '판 시작', (x) => x.mode === 'run');
-    if (run === 1) {
-      for (let i = 0; i < 400 && !(await lids()); i++) await frames(ctx, 1);
-      await frames(ctx, 5);
-      await snap(ctx, 'game-nap-drowsy');
-      // Z가 커지는 순간(다 감김)을 페이지 안에서 붙잡는다
-      await page.evaluate(`(() => { const w = () => { const z = [...document.querySelectorAll('svg text')].filter((e) => e.textContent === 'Z'); if (z.length === 3 && Number(z[2].getAttribute('font-size')) > 60) window.__shotFreeze = true; else requestAnimationFrame(w); }; w(); })()`);
-      await snapWhenFrozen(ctx, 'game-nap-asleep');
-      await waitState(ctx, '마당', (x) => x.mode === 'yard');
-    } else await waitState(ctx, '마당', (x) => x.mode === 'yard');
-    for (let i = 0; i < 60 && (await lids()); i++) await frames(ctx, 1);
-    await frames(ctx, 4);
-    await snap(ctx, `game-nap-${run}`);
-  }
+  await page.evaluate(() => { window.__game!.debugFrameDt(1 / 20); window.__game!.debugAutoFire(false); window.__game!.debugFire(0.6, 1); });
+  await waitState(ctx, '날아간다', (x) => (x.lead ?? 0) > 40);
+  await snap(ctx, 'game-barrage-fly');
   await page.keyboard.down('KeyD');
-  await frames(ctx, 2);
+  await waitState(ctx, '작은 창', (x) => x.stowed.length === 1);
   await page.keyboard.up('KeyD');
-  await frames(ctx, 16);
-  await snap(ctx, 'game-nap-awake');
+  await snap(ctx, 'game-barrage-shrink');
+  await frames(ctx, 14);
+  await snap(ctx, 'game-barrage-yard');
+  const a = (await state(page)).stowed[0];
+  await page.evaluate(() => { window.__game!.debugFire(-0.5, 1); });
+  await waitState(ctx, '두 번째', (x) => (x.lead ?? 0) > 40);
+  const s2 = await state(page);
+  check(ctx, s2.stowed.length === 0 || s2.stowed[0] > a, `작은 창의 공격도 계속 난다 (${a?.toFixed(0)} → ${s2.stowed[0]?.toFixed(0)}m)`);
+  await snap(ctx, 'game-barrage-second');
+  await page.keyboard.down('Space');
+  await waitState(ctx, '다시 마당', (x) => x.mode === 'yard');
+  await waitState(ctx, '차지', (x) => x.charging || x.stowed.length === 0);
+  check(ctx, (await state(page)).charging, '누른 채로 바로 차지한다');
+  await snap(ctx, 'game-barrage-charge');
+  await page.keyboard.up('Space');
+  await waitState(ctx, '다 끝난다', (x) => x.mode === 'yard' && x.stowed.length === 0 && x.runs >= 3);
+  await frames(ctx, 10);
+  await snap(ctx, 'game-barrage-done');
 };
 
 export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-rest': guard(gameRest),
   'game-beasts': guard(gameBeasts),
   'game-nap': guard(gameNap),
-  'game-steer': guard(gameSteer),
+  'game-barrage': guard(gameBarrage),
   'game-union': guard(gameUnion),
   'game-main': guard(gameMain),
   'game-companions': guard(gameCompanions),
