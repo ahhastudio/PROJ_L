@@ -2,12 +2,13 @@
 // 겨누는 쪽(부채꼴), 날아가는 기술, 습격이 오는 쪽(붉은 화살)을 그린다.
 import type { SectorDef } from '../sim/types';
 import { ICON, type HudView } from './hud';
+import { closedPath, wobbly } from './ink-shape';
 
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
 /** 1보다 작을수록 가까운 곳을 넓게 편다. */
 const SPREAD = 0.6;
-const LAND: Record<string, string> = { default: '#86cf5c', autumn: '#e0a445', kingdom: '#e6d36a', snow: '#e8f0f8' };
+const LAND: Record<string, string> = { default: '#8fc862', autumn: '#dd9440', kingdom: '#ecd068', snow: '#eef0e6' };
 const INK = '#1d1420';
 
 /** 방위 bearing, 거리 r의 곳이 놓이는 지도 자리(반지름 1, 오른쪽·아래가 +). view: 지금 보는 방위. */
@@ -23,6 +24,9 @@ export class Minimap {
   private readonly g = this.el.getContext('2d')!;
   private readonly shape = { house: shapeOf(ICON.house), castle: shapeOf(ICON.castle), miniboss: shapeOf(ICON.miniboss), chest: shapeOf(ICON.chest) };
 
+  private rim = new Path2D();
+  private rimR = 0;
+
   constructor(parent: HTMLElement, private readonly max: number, private readonly sectors: readonly SectorDef[]) {
     this.el.className = 'hud-map';
     parent.appendChild(this.el);
@@ -34,18 +38,33 @@ export class Minimap {
     if (size <= 0) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2), px = Math.round(size * dpr);
     if (this.el.width !== px) this.el.width = this.el.height = px;
-    const g = this.g, c = size / 2, R = c - 12;             // 둘레는 가장자리 표식 자리로 남긴다
+    const g = this.g, c = size / 2, R = c - 14;             // 둘레는 가장자리 표식 자리로 남긴다
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, size, size);
     g.translate(c, c);
 
-    g.globalAlpha = 0.88;
+    this.frame(R);
+    g.globalAlpha = 0.95;
+    g.fillStyle = '#f5e8ca'; g.fill(this.rim);
     for (const s of this.sectors) {
       g.beginPath(); g.moveTo(0, 0);
       g.arc(0, 0, R, s.fromDeg * DEG - bearing - Math.PI / 2, s.toDeg * DEG - bearing - Math.PI / 2);
       g.fillStyle = LAND[s.theme] ?? LAND.default; g.fill();
     }
+    // 땅과 땅 사이의 먹선, 가장자리의 빗금 그늘
     g.globalAlpha = 1;
+    g.strokeStyle = INK; g.lineWidth = 1.6;
+    for (const s of this.sectors) {
+      const a = s.fromDeg * DEG - bearing - Math.PI / 2;
+      g.beginPath(); g.moveTo(Math.cos(a) * 9, Math.sin(a) * 9); g.lineTo(Math.cos(a) * R, Math.sin(a) * R); g.stroke();
+    }
+    g.save();
+    g.beginPath(); g.arc(0, 0, R, 0, TAU); g.clip();
+    g.beginPath(); g.arc(0, 0, R, 0, TAU); g.arc(-R * 0.2, -R * 0.24, R * 1.02, 0, TAU, true); g.clip('evenodd');
+    g.beginPath(); g.globalAlpha = 0.5; g.lineWidth = 1.3;
+    for (let x = -R * 2; x < R * 2; x += 5) { g.moveTo(x, R); g.lineTo(x + R * 1.3, -R); }
+    g.stroke();
+    g.restore();
     // 겨누는 쪽
     g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, R, -Math.PI / 2 - 0.16, -Math.PI / 2 + 0.16);
     g.fillStyle = 'rgba(255, 255, 230, 0.6)'; g.fill();
@@ -54,7 +73,9 @@ export class Minimap {
     if (reach > 8) {
       g.beginPath(); g.arc(0, 0, reach, 0, TAU); g.setLineDash([3, 4]); g.lineWidth = 1.5; g.strokeStyle = 'rgba(29, 20, 32, 0.6)'; g.stroke(); g.setLineDash([]);
     }
-    g.beginPath(); g.arc(0, 0, R, 0, TAU); g.lineWidth = 4; g.strokeStyle = INK; g.stroke();
+    // 손으로 그은 테두리: 먹선, 종이 띠, 먹선
+    g.lineWidth = 9; g.strokeStyle = INK; g.stroke(this.rim);
+    g.lineWidth = 3.4; g.strokeStyle = '#f5e8ca'; g.stroke(this.rim);
 
     for (const l of v.landmarks) {
       const p = mapPoint(l.bearing, l.r, bearing, this.max);
@@ -79,6 +100,13 @@ export class Minimap {
       g.fillStyle = '#ff3a2e'; g.fill(); g.lineWidth = 2; g.strokeStyle = INK; g.stroke();
       g.restore();
     }
+  }
+
+  /** 둘레의 길을 크기가 바뀔 때만 다시 만든다. */
+  private frame(R: number): void {
+    if (this.rimR === R) return;
+    this.rimR = R;
+    this.rim = new Path2D(closedPath(wobbly(R, 4, 0.016, 32)));
   }
 
   /** 먹선을 두른 그림 하나(24×24 그림을 s 크기로). */

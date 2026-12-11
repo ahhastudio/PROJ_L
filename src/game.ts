@@ -1475,6 +1475,12 @@ export class Game {
     this.aim = this.viewBearing = normBearing(b);
   }
 
+  /** 이불 장면을 보여 주는 중이면 건너뛰고, 아직 어두우면 true. */
+  debugSkipNap(): boolean {
+    this.blackout.wake();
+    return this.blackout.dark > 0.5;
+  }
+
   /** 세로 조준(라디안, 위 +; balance camera 한계로 자른다). */
   debugPitch(p: number): void {
     this.pitch = clampPitch(p, this.data.balance.camera);
