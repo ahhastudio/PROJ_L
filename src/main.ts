@@ -12,7 +12,7 @@ import type { WonderId } from './sim/types';
 import { WONDERS } from './render/wonders';
 import './ui/ink.css';
 import * as THREE from 'three';
-import { beastCamera } from './beast-phase';
+import { SOLO_SECONDS, beastCamera } from './beast-phase';
 import { chargeZoom } from './game-flow';
 import { GAME_DATA } from './sim/data';
 import { corridorMonsters, toWorld } from './sim/field';
@@ -472,7 +472,7 @@ function beastScene(seconds: number, members: ClassId[], open = members): SceneS
     return (dt) => {
       // 느린 그래픽에서도 첫 프레임에 그 순간까지 간다
       let step = 0;
-      for (let i = 0; i < 90; i++) {
+      for (let i = 0; i < 160; i++) {
         effects.sync([p]);
         const left = seconds - (effects.beastAge()?.seconds ?? Infinity);
         step = Math.min(dt, Math.max(0, left), 1 / 30);
@@ -480,9 +480,9 @@ function beastScene(seconds: number, members: ClassId[], open = members): SceneS
         p.d += 40 * step;
         effects.update(step);
       }
-      const c = beastCamera(seconds, members.length);
-      eye.set(c.right, 1.2 + c.up, -c.ahead);
-      look.set(0, 2.4, 0);
+      const c = beastCamera(seconds, open);
+      eye.set(c.right, 1 + c.up, -c.ahead);
+      look.set(0, 2, -c.look);
       rig.setStatic(eye, look, 0, p.d);
       rig.snap();
     };
@@ -494,6 +494,7 @@ function skillScene(cls: Projectile['cls'], at: number, members: ClassId[] = [],
   return ({ stage, world, rig }) => {
     const effects = new Effects(stage, rig, world);
     effects.setBreakWidths(archerWidth, 0.5);
+    effects.setBeasts(members);
     const p: Projectile = {
       id: 1, cls, d: at, x: 0, ox: 0, oy: 0, bearing: 0, power: 1, skipUntilD: 0, alive: true, blast: 0,
       h0: 1.2, slope: 0, endD: 0, endReason: null, union: findUnion(members, GAME_DATA) ?? undefined,
@@ -501,6 +502,8 @@ function skillScene(cls: Projectile['cls'], at: number, members: ClassId[] = [],
     return (dt) => {
       p.d += 40 * dt;
       effects.sync([p]);
+      effects.skipBeasts();
+      rig.drama = members.length > 0 ? 1 : 0;
       rig.follow(0, p.d, 0, dt);
       effects.update(dt);
     };
@@ -527,7 +530,8 @@ function boomScene(at: number): SceneSetup {
 }
 
 const SCENES: Record<string, SceneSetup> = {
-  ...Object.fromEntries([0.5, 0.9, 1.3, 1.5, 1.8].map((s) => [`fx-beasts-${s * 10}`, beastScene(s, ALL)])),
+  ...Object.fromEntries([0, 1, 2, 3].map((i) => [`fx-beast-solo-${i}`, beastScene((i + 0.6) * SOLO_SECONDS, ALL)])),
+  ...Object.fromEntries([0.4, 0.9, 1.1, 1.25].map((s) => [`fx-beasts-${Math.round(s * 100)}`, beastScene(4 * SOLO_SECONDS + s, ALL)])),
   'horde-0': hordeScene(0, 14),
   'horde-3': hordeScene(3, 17),
   'horde-far': hordeScene(3, 4),

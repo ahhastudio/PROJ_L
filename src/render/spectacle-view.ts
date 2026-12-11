@@ -57,7 +57,7 @@ export class SpectacleView implements ImpactSink {
     this.chargeFx = new ChargeFx(stage, lin, t.charge.readySeconds);
     party.enableLayer(CUTIN_LAYER);
     this.cutRenderer = new CutInRenderer(stage);
-    this.screen = new ScreenFx(stage.renderer, stage.scene, this.cutRenderer.target.texture);
+    this.screen = new ScreenFx(stage.renderer, stage.scene, this.cutRenderer.target);
     stage.overlay = this.screen.mesh;
     this.screen.warmUp(stage.camera, stage.scene);
     rig.shakeScale = Math.max(0, t.shake);
@@ -71,7 +71,8 @@ export class SpectacleView implements ImpactSink {
    */
   setHeroAnchor(ndcX: number, ndcY: number): void {
     const cx = (ndcX + 1) / 2, cy = (ndcY + 1) / 2;
-    this.screen.state.keepRect.set(cx, cy + 0.02, 0.24, 0.34);
+    const many = this.party.chargers.length;
+    this.screen.state.keepRect.set(cx, cy + 0.02, many > 1 ? 0.2 + 0.07 * many : 0.24, many > 1 ? 0.42 : 0.34);
   }
 
   setTier(tier: number): void {
@@ -108,18 +109,20 @@ export class SpectacleView implements ImpactSink {
       if (this.tierValue >= this.t.unlocks.shake) this.rig.shake(0.25);
     }
     this.wasFull = full;
-    this.chargeFx.update(dt, this.party.members, this.party.main, charging, L);
+    this.chargeFx.update(dt, this.party.members, this.party.main, charging, L, this.party.chargers);
     this.rig.rumble = L.shake * this.t.charge.shakeMax;
     this.rig.fovScale = 1 - L.focus * this.t.charge.pushIn;
     this.lightningFlash();
     const s = this.screen.state;
+    // 여럿이 모으면 넷의 모습이 묻히지 않게 화면을 덮는 빛을 줄인다
+    const veil = this.party.chargers.length > 1 ? 0.5 : 1;
     s.focus = L.focus;
-    s.edge = L.edge;
+    s.edge = L.edge * veil;
     s.gather = L.dust;
-    s.dark = L.sky * 0.85;
+    s.dark = L.sky * 0.85 * veil;
     s.speed = 0;
-    s.pulse = full && this.tierValue >= 2 ? 0.2 + 0.15 * Math.sin(performance.now() / 70) : 0;
-    s.tint.copy(this.leaderColor());
+    s.pulse = full && this.tierValue >= 2 ? (0.2 + 0.15 * Math.sin(performance.now() / 70)) * veil : 0;
+    this.chargeTint(s.tint);
     s.cutCount = 0;
     s.keep = KEEP;
     this.decayFlash(dt);
@@ -185,7 +188,7 @@ export class SpectacleView implements ImpactSink {
     // 컷인 동안 차지 연출을 붙잡아 두고, 끝나면 빠르게 사라지게
     if (!this.cutIn.active) this.held = Math.max(0, this.held - dt * HELD_FADE);
     const L = chargeLayers(this.tierValue, this.heldRatio * this.held, this.t, this.layers);
-    this.chargeFx.update(dt, this.party.members, this.party.main, this.held > 0.02, L);
+    this.chargeFx.update(dt, this.party.members, this.party.main, this.held > 0.02, L, this.party.chargers);
     s.focus = this.cutIn.active ? Math.max(L.focus, 0.6) : L.focus * this.held;
     s.edge = L.edge * this.held;
     s.gather = L.dust * this.held;
@@ -277,6 +280,14 @@ export class SpectacleView implements ImpactSink {
     s.flashColor.copy(this.flashCol);
     this.flashAmt *= Math.exp(-FLASH_DECAY * dt);
     if (this.flashAmt < 0.005) this.flashAmt = 0;
+  }
+
+  /** 차지하는 동안의 화면 색: 여럿이 모으면 저마다의 색이 차례로 번갈아 든다. */
+  private chargeTint(out: THREE.Color): void {
+    const c = this.party.chargers;
+    if (c.length < 2) { out.copy(this.leaderColor()); return; }
+    const t = performance.now() / 260, i = Math.floor(t);
+    out.copy(this.srgb[c[i % c.length]]).lerp(this.srgb[c[(i + 1) % c.length]], t - i);
   }
 
   private leaderColor(): THREE.Color {

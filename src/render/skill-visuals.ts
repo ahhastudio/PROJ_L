@@ -52,6 +52,13 @@ export interface ProjVisual {
   yaw?: number;
   lastLane?: number;
   age?: number;
+  /** 합동기: 튀어나오는 신수들, 나선이 터져 나갔는가, 다음 맥박까지 남은 시간(초), 지금 자리 */
+  beastList?: readonly ClassId[];
+  burst?: boolean;
+  beatIn?: number;
+  wx?: number;
+  wy?: number;
+  bearing?: number;
 }
 
 /** 검기와 빛의 물결: 비스듬히 누운 초승달 칼날 하나(anim[0]). */
@@ -161,8 +168,8 @@ function makeFireball(): ProjVisual {
 
 /** 합동기의 네 색(직업 순서): 저마다의 신수의 빛. */
 const UNION_COLORS = CLASS_ORDER.map((c) => BEASTS[c].light);
-/** 점들을 따라가는 관: 처음 굵기 radius에서 끝으로 갈수록 0까지 가늘어진다. */
-function taperedTube(pts: THREE.Vector3[], radius: number): THREE.BufferGeometry {
+/** 점들을 따라가는 관: 처음 굵기 radius에서 끝으로 갈수록 0까지 가늘어진다(both면 처음도 뾰족하게). */
+function taperedTube(pts: THREE.Vector3[], radius: number, both = false): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(pts), seg = 64, sides = 6;
   const g = new THREE.TubeGeometry(curve, seg, radius, sides, false);
   const p = g.getAttribute('position');
@@ -171,7 +178,7 @@ function taperedTube(pts: THREE.Vector3[], radius: number): THREE.BufferGeometry
     curve.getPointAt(i / seg, c);
     for (let j = 0; j <= sides; j++) {
       const at = i * (sides + 1) + j;
-      v.fromBufferAttribute(p, at).sub(c).multiplyScalar((1 - i / seg) ** 0.8).add(c);
+      v.fromBufferAttribute(p, at).sub(c).multiplyScalar((1 - i / seg) ** (both ? 1.4 : 0.8) * (both ? Math.min(1, 0.05 + (i / seg) * 5) : 1)).add(c);
       p.setXYZ(at, v.x, v.y, v.z);
     }
   }
@@ -185,7 +192,7 @@ const UNION_SPIRAL_LENGTH = 9;
 
 /**
  * 합동기: 금빛 줄기 둘레로 참여자 색 빛줄기(팔, 직업 순서. setUnionArms로 고른다)가 나선으로 감겨 뒤로 끌린다. anim[0]은 나선 묶음(Effects가 앞축으로 돌린다),
- * anim[1]은 바깥 빛(맥동).
+ * anim[1]은 바깥 빛(맥동), anim[2]는 줄기와 송곳 머리, anim[3]은 충격 고리.
  */
 function makeUnion(): ProjVisual {
   const group = new THREE.Group();
@@ -196,29 +203,73 @@ function makeUnion(): ProjVisual {
     const pts: THREE.Vector3[] = [];
     for (let i = 0; i <= steps; i++) {
       const k = i / steps;
-      const a = k * Math.PI * 3;
-      const r = UNION_SPIRAL_RADIUS * (1 - k * 0.55);
-      pts.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, k * UNION_SPIRAL_LENGTH - 0.6));
+      // 송곳 끝에서 벌어졌다가 뒤로 휘날리는 소용돌이
+      const a = -k * Math.PI * 2.7;
+      const r = UNION_SPIRAL_RADIUS * (0.3 + 0.8 * Math.sin(Math.min(1, k * 2) * Math.PI / 2) + 0.15 * k);
+      pts.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, k * UNION_SPIRAL_LENGTH - 2.4));
     }
     // 먹선을 두른 굵은 색 줄기, 뒤로 갈수록 가늘어진다
-    for (const [radius, color, side] of [[0.36, UNION_COLORS[c], THREE.FrontSide], [0.46, UNION_INK, THREE.BackSide]] as const) {
+    for (const [radius, color, side] of [[0.62, UNION_COLORS[c], THREE.FrontSide], [0.74, UNION_INK, THREE.BackSide]] as const) {
       const mat = new THREE.MeshBasicMaterial({ color, side, fog: false });
-      arm.add(new THREE.Mesh(taperedTube(pts, radius), mat));
-      const tip = new THREE.Mesh(new THREE.SphereGeometry(radius, 12, 8), mat);
-      tip.position.copy(pts[0]);
-      arm.add(tip);
+      arm.add(new THREE.Mesh(taperedTube(pts, radius, true), mat));
     }
     spin.add(arm);
   }
   const core = new THREE.Group();
-  const beam = makeBeam({ hot: 0xfffbe0, warm: 0xffe25a, deep: 0xff9a1f, ink: UNION_INK }, UNION_SPIRAL_LENGTH);
-  beam.scale.set(0.95, 0.95, 1);
+  core.add(makeDrill());
+  // 뒤로 밀려나며 퍼지는 충격 고리
+  const rush = new THREE.Group();
+  for (let i = 0; i < RUSH_RINGS; i++) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.045, 5, 40), new THREE.MeshBasicMaterial({ color: UNION_COLORS[i % UNION_COLORS.length], transparent: true, depthWrite: false, fog: false }));
+    rush.add(ring);
+  }
+  const beam = makeBeam({ hot: 0xfffbe0, warm: 0xffe25a, deep: 0xff9a1f, ink: UNION_INK }, 6);
+  beam.scale.set(0.75, 0.75, 1);
   core.add(beam);
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffd88a, blending: THREE.AdditiveBlending, opacity: 0.3, depthWrite: false, fog: false }));
   halo.scale.setScalar(2.6);
   const beasts = new BeastPack();
-  group.add(spin, core, halo, beasts.group);
-  return { cls: 'union', group, height: 2.2, anim: [spin, halo, core], lastD: 0, lastX: 0, beasts, age: Infinity, bodies: new Map() };
+  group.add(spin, core, halo, rush, beasts.group);
+  return { cls: 'union', group, height: 2.2, anim: [spin, halo, core, rush], lastD: 0, lastX: 0, beasts, age: Infinity, bodies: new Map() };
+}
+
+/** 앞을 뚫는 송곳: 하얗게 달군 뿔에 먹선 나사날이 감긴다. */
+function makeDrill(): THREE.Group {
+  const g = new THREE.Group(), L = 4.2, R = 1.25;
+  for (const [grow, color, side] of [[1, 0xfff6cf, THREE.FrontSide], [1.14, UNION_INK, THREE.BackSide]] as const) {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(R * grow, L * grow, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, side, fog: false }));
+    cone.position.z = -L / 2 + 0.4;
+    g.add(cone);
+  }
+  for (let blade = 0; blade < 2; blade++) {
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 30; i++) {
+      const k = i / 30, a = blade * Math.PI + k * Math.PI * 4, r = R * 1.05 * (1 - k);
+      pts.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, 0.4 - k * L));
+    }
+    g.add(new THREE.Mesh(taperedTube(pts, 0.2), new THREE.MeshBasicMaterial({ color: blade ? 0xff8a1f : UNION_INK, fog: false })));
+  }
+  return g;
+}
+
+/** 충격 고리의 수. */
+const RUSH_RINGS = 5;
+
+/** 나선이 나는 동안의 움직임: 맥박치듯 부풀며 빠르게 돌고, 고리가 뒤로 밀려난다. */
+export function animateRush(v: ProjVisual, t: number, on: boolean): void {
+  const beat = Math.max(0, 1 - ((t * 2.2) % 1) * 2.2);
+  const [spin, , core, rush] = v.anim;
+  rush.visible = on;
+  if (!on) return;
+  spin.scale.set(1 + 0.22 * beat, 1 + 0.22 * beat, 1);
+  core.scale.set(1 + 0.18 * beat, 1 + 0.18 * beat, 1 + 0.12 * beat);
+  core.rotation.z = -t * 16;
+  rush.children.forEach((o, i) => {
+    const u = (t * 1.5 + i / RUSH_RINGS) % 1, r = 1.4 + u * 4.2;
+    o.position.z = -3 + u * 13;
+    o.scale.set(r, r, 1);
+    ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = (1 - u) * 0.95;
+  });
 }
 
 /** 합동기 모양에서 참여자의 팔만 고르게 벌려 보인다. */

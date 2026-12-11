@@ -188,26 +188,26 @@ export class ChargeFx {
   }
 
   /** members: 파티(직업 순서), main: 차지하는 주인공, charging: 차지(또는 컷인으로 붙잡힌 차지) 중, L: 층 세기. */
-  update(dt: number, members: readonly PartyMember[], main: ClassId, charging: boolean, L: ChargeLayers): void {
+  update(dt: number, members: readonly PartyMember[], main: ClassId, charging: boolean, L: ChargeLayers, group: readonly ClassId[] = []): void {
     this.time += dt;
     const t = this.time;
     let leaderSet = false;
     this.eye.copy(this.stage.camera.position).sub(this.stage.origin.position);
     for (const m of members) {
       const f = this.fx.get(m.cls)!;
-      const on = charging && m.cls === main && m.visible && !m.cleaning;
+      const on = charging && (m.cls === main || group.includes(m.cls)) && m.visible && !m.cleaning;
       if (on && f.parent !== m.actor.object) { m.actor.object.add(f.root); f.parent = m.actor.object; }
       f.root.visible = on && (L.aura > 0 || L.cracks > 0 || f.waveT >= 0);
       // 주인공이 아닌 쪽에 켜진 만충 파동이 나중에(주인공이 됐을 때) 터지지 않게
       if (m.cls !== main) f.waveT = -1;
       if (!on) continue;
-      if (!leaderSet) { this.leader.copy(m.actor.object.position); leaderSet = true; }
+      if (m.cls === main && !leaderSet) { this.leader.copy(m.actor.object.position); leaderSet = true; }
       const flick = 1 + Math.sin(t * 23 + m.cls.length) * 0.08 + Math.sin(t * 41) * 0.05;
       // 카메라가 그 용사 몸 가까이에 오면 기운 기둥 안에 들어가 화면을 덮으므로 흐리게
       const dx = this.eye.x - m.actor.object.position.x, dz = this.eye.z - m.actor.object.position.z;
       const near = Math.min(1, Math.max(0, (Math.hypot(dx, dz) - 1.4) / 2));
       // 기운이 몸을 하얗게 지우지 않게 조금 옅게
-      const veil = 0.62;
+      const veil = group.length > 1 ? 0.4 : 0.62;
       // 기운: 차지가 오를수록 굵고 밝게
       f.aura.visible = L.aura > 0;
       // 백뷰에서 조준점에 겹치지 않게 머리 높이까지만
@@ -218,11 +218,11 @@ export class ChargeFx {
       f.glow.material.opacity = L.aura * 0.4 * near * veil;
       // 발밑 고리와 갈라짐
       f.ring.visible = L.cracks > 0;
-      const rr = 1.2 + L.cracks * 1.6 + Math.sin(t * 9) * 0.08;
+      const rr = group.length > 1 ? 0.7 + L.cracks * 0.15 : 1.2 + L.cracks * 1.6 + Math.sin(t * 9) * 0.08;
       f.ring.scale.set(rr, 1, rr);
       f.ringMat.opacity = L.cracks * 0.9;
       f.cracks.visible = L.cracks > 0;
-      const cs = 1.5 + L.cracks * 5.5;
+      const cs = 1.5 + L.cracks * (group.length > 1 ? 1.5 : 5.5);
       f.cracks.scale.set(cs, 1, cs);
       f.cracksMat.opacity = Math.min(1, L.cracks * 1.3);
       // 만충 파동

@@ -14,8 +14,8 @@ import type { CameraRig } from './camera';
 import { Debris } from './debris';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
-import { BEAST_SECONDS, beastPhase } from '../beast-phase';
-import { MAKERS, UNION_SPIRAL_RADIUS, basic, beamRadius, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, shrinkOf, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { beastPhase, beastSeconds } from '../beast-phase';
+import { MAKERS, animateRush, UNION_SPIRAL_RADIUS, basic, beamRadius, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, shrinkOf, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import { fxTime, makeBlast, shapeTexture, type FxShape } from './toon-fx';
@@ -37,6 +37,9 @@ const HUGE: ReadonlySet<string> = new Set(['demonLord', 'humanCastle', 'worldTre
 const MAX_BOOMS = 10;
 /** 합동기의 터짐을 한 프레임에 그리는 수. */
 const PULSE_BUDGET = 8;
+/** 합동기가 날며 맥박치는 간격(초)과 터져 나갈 때의 고리 색. */
+const UNION_BEAT = 0.45;
+const UNION_RING = [0xffffff, 0xffe25a, 0xff7a2a];
 /** 넷의 나선은 크게 감긴다. */
 const SPIRAL_SCALE = 1.2;
 // 한 프레임에 하는 일의 상한(update에서 다시 채운다). 배속 중 한 프레임에 처치가 몰려도 일의 양은 일정하다.
@@ -457,6 +460,9 @@ export class Effects {
           const open = p.union.members.filter((c) => this.beastsOpen.includes(c));
           v.beasts?.setMembers(p.union.members, open);
           v.age = open.length > 0 && v.beasts?.ready ? 0 : Infinity;
+          v.beastList = open;
+          v.burst = false;
+          v.beatIn = 0;
         }
         this.ensureStreak(v);
         this.launchOffsets.delete(p.id);
@@ -475,7 +481,7 @@ export class Effects {
       if (p.cls === 'archer' || p.cls === 'mage') v.group.scale.setScalar(size * (showOnly ? 1 : viewScale(this.flightSpeed)) * might * shrink);
       if (p.cls === 'union') {
         v.grown! += ((p.grown ?? 0) - v.grown!) * 0.15;
-        v.group.scale.setScalar(size * shrink * (showOnly ? 1 : Math.sqrt(viewScale(this.flightSpeed))) * (1 + v.grown!) * (v.body ? 1 : SPIRAL_SCALE));
+        v.group.scale.setScalar(size * shrink * (showOnly ? 1 : viewScale(this.flightSpeed) ** (v.body ? 0.5 : 0.7)) * (1 + v.grown!) * (v.body ? 1 : SPIRAL_SCALE));
       }
       if (isWave(p.cls)) setWaveScale(v, this.waveHalfWidth(p.cls), size, showOnly ? 1 : viewScale(this.flightSpeed), might, shrink);
       // 속도감: 빠르고 단계가 높을수록 길게 늘어나는 꼬리(검기는 몸이 넓어 이미 x로 커져 있다)
@@ -512,6 +518,7 @@ export class Effects {
       v.group.rotation.order = 'YXZ';
       v.group.rotation.x = Math.atan(p.slope);
       this.trail(v, p);
+      v.wx = w.wx; v.wy = w.wy; v.bearing = p.bearing;
       if (h < 3.5 && this.tier >= 1 && Math.random() < 0.35 + 0.15 * this.tier) this.groundKick(w.wx, w.wy, p.bearing);
       v.lastD = p.d; v.lastX = p.x;
     }
@@ -527,6 +534,8 @@ export class Effects {
 
   /** 합동기에서 신수가 튀어나오는 직업들. */
   private beastsOpen: readonly ClassId[] = [];
+  /** 신수가 아직 나오지 않고 기다린다. */
+  holdBeasts = false;
 
   setBeasts(open: readonly ClassId[]): void { this.beastsOpen = open; }
 
@@ -535,10 +544,10 @@ export class Effects {
     for (const v of this.visuals.values()) if (v.age !== undefined) v.age = Infinity;
   }
 
-  /** 지금 나는 합동기의 신수 연출이 흐른 시간(초)과 그 높이(m). 신수가 없으면 null. */
-  beastAge(): { seconds: number; h: number } | null {
+  /** 지금 나는 합동기의 신수 연출이 흐른 시간(초)과 신수의 수, 그 높이(m). 신수가 없으면 null. */
+  beastAge(): { seconds: number; beasts: readonly ClassId[]; h: number } | null {
     for (const v of this.visuals.values()) {
-      if (v.age !== undefined && v.age < BEAST_SECONDS) return { seconds: v.age, h: v.group.position.y };
+      if (v.age !== undefined && v.age < beastSeconds(v.beastList!.length)) return { seconds: v.age, beasts: v.beastList!, h: v.group.position.y };
     }
     return null;
   }
@@ -656,18 +665,21 @@ export class Effects {
     this.clock += Number.isFinite(dt) && dt > 0 ? dt : 0;
     this.numberBudget = NUMBER_BUDGET;
     this.shardBudget = SHARD_BUDGET;
-    this.propDebrisBudget = PROP_DEBRIS_BUDGET;
+    // 신수가 보이는 동안은 고리와 큰 파편이 몸을 가리지 않게
+    const beasts = this.beastAge() !== null;
+    this.propDebrisBudget = beasts ? 0 : PROP_DEBRIS_BUDGET;
     this.burstBudget = BURST_BUDGET;
-    this.popBudget = POP_BUDGET;
-    this.pulseBudget = PULSE_BUDGET;
+    this.popBudget = beasts ? 0 : POP_BUDGET;
+    this.pulseBudget = beasts ? 0 : PULSE_BUDGET;
     this.chain.update(dt);
     this.updatePops(this.blobs, dt);
     this.updatePops(this.rings, dt);
     this.time += dt;
     const t = fxTime.value = this.time;
     for (const v of this.visuals.values()) {
-      if (v.age !== undefined) v.age += dt;
+      if (v.age !== undefined && !this.holdBeasts) v.age += dt;
       this.animateVisual(v, t);
+      if (v.cls === 'union' && v.wx !== undefined) this.unionRush(v, dt);
     }
     this.updateParticles(dt);
     this.debris.update(dt);
@@ -696,9 +708,10 @@ export class Effects {
       const beam = v.anim[1], pulse = 1 + Math.sin(t * 34) * 0.05;
       if (beam.visible) { const r = beamRadius(this.archerHalfWidth) * pulse; beam.scale.x = r; beam.scale.y = r; }
     } else if (v.cls === 'union') {
-      v.anim[0].rotation.z = t * 7;
+      const spin = t * 13;
+      v.anim[0].rotation.z = spin;
       // 신수가 빛으로 풀리며 나선이 된다
-      const ph = beastPhase(v.age ?? Infinity);
+      const ph = beastPhase(v.age ?? Infinity, v.beastList?.length ?? 0);
       // 나선으로 다 꼬이면 그 조합의 몸이 된다(넷은 나선 그대로 난다)
       v.anim[0].visible = v.anim[2].visible = ph.twist > 0 && (ph.twist < 1 || !v.body);
       if (v.body) {
@@ -710,13 +723,55 @@ export class Effects {
       v.anim[1].scale.setScalar(Math.max(0.001, 2.6 * ph.light * (1 + Math.sin(t * 22) * 0.12)));
       if (v.streak) v.streak.visible = v.streak.visible && ph.twist >= 1;
       // 신수의 크기는 기술 크기 배율과 무관하게
-      v.beasts?.group.scale.setScalar(1 / v.group.scale.x);
-      v.beasts?.update(ph, t, t * 7, UNION_SPIRAL_RADIUS * v.group.scale.x);
+      // (넷의 나선을 이끌고 날 때만 함께 커진다)
+      const flies = !v.body, g = flies && ph.twist >= 1 ? 1 : 1 / v.group.scale.x;
+      v.beasts?.group.scale.setScalar(g);
+      v.beasts?.update(ph, t, spin, (UNION_SPIRAL_RADIUS + (flies ? 1 : 0)) / g, flies);
+      if (v.beasts && this.holdBeasts) v.beasts.group.visible = false;
+      animateRush(v, t, flies && ph.twist >= 1);
     } else {
       v.anim[0].rotation.set(t * 5, t * 7, 0);
       const k = 1 + Math.sin(t * 25) * 0.1;
       v.anim[1].scale.setScalar(3.2 * k);
       v.anim[2].scale.setScalar(2.4 * (1 + Math.sin(t * 17 + 1) * 0.08));
+    }
+  }
+
+  /** 합동기가 나선으로 터져 나가는 순간의 충격과, 나는 동안의 맥박(땅이 갈라지며 양옆으로 흙이 솟는다). */
+  private unionRush(v: ProjVisual, dt: number): void {
+    if (dt <= 0 || !v.group.visible || beastPhase(v.age ?? Infinity, v.beastList?.length ?? 0).twist < 1) return;
+    const wx = v.wx!, wy = v.wy!, size = v.group.scale.x;
+    if (!v.burst) {
+      v.burst = true;
+      v.beatIn = 0.4;
+      this.camera.kick(16, 2);
+      this.camera.shake(0.8);
+      this.sink?.flash(0.5);
+      for (let i = 0; i < 3; i++) this.ring(wx, wy, 0.3 + i * 0.8, 2, 26 - i * 6, 0.7, UNION_RING[i]);
+    }
+    const low = v.group.position.y < 9;
+    const fx = Math.sin(v.bearing!), fy = Math.cos(v.bearing!);
+    const beat = (v.beatIn! -= dt) <= 0;
+    if (beat) {
+      v.beatIn = UNION_BEAT;
+      this.camera.kick(6, 4);
+      this.camera.shake(0.3);
+      if (low) this.ring(wx, wy, 0.3, 2 * size, 6 * size, 0.4, 0xffa030);
+    }
+    if (!low) return;
+    // 쟁기질: 양옆으로 흙덩이가 솟는다
+    for (let i = beat ? 14 : 3; i > 0; i--) {
+      const side = i % 2 ? 1 : -1, back = Math.random() * 3, out = (5 + Math.random() * 6) * (beat ? 1.3 : 1), along = this.flightSpeed * 0.25;
+      const rx = fy * side, ry = -fx * side;
+      simToWorld(wx - fx * back + rx * 1.5 * size, wy - fy * back + ry * 1.5 * size, this.sv, 0.3);
+      simToWorld(rx * out + fx * along, ry * out + fy * along, this.fwd);
+      this.debris.emit({
+        x: this.sv.x, y: this.sv.y, z: this.sv.z, vx: this.fwd.x, vy: 6 + Math.random() * 7, vz: this.fwd.z,
+        size: (0.45 + Math.random() * 0.7) * size, color: DIRT[i % DIRT.length], life: 0.8 + Math.random() * 0.5,
+      });
+      if (i <= 2 || beat) this.spawn(wx - fx * back + rx * 1.6 * size, wy - fy * back + ry * 1.6 * size, 0.5, 0xc9b48e, {
+        vx: this.fwd.x * 0.5, vy: 2 + Math.random() * 3, vz: this.fwd.z * 0.5, life: 0.35, s0: 0.6 * size, s1: 1.5 * size, grav: 1, additive: false, shape: 'puff',
+      });
     }
   }
 
@@ -727,7 +782,7 @@ export class Effects {
     const at = (dd: number, xx: number) => toWorld(dd, xx, p.ox, p.oy, p.bearing);
     if (v.cls === 'union') {
       // 참여자 색 알갱이가 나선 자리에서 뒤로 흩어진다
-      if (beastPhase(v.age ?? Infinity).light <= 0) return;      // 아직 신수다
+      if (beastPhase(v.age ?? Infinity, v.beastList?.length ?? 0).light <= 0) return;      // 아직 신수다
       const spin = v.anim[0].rotation.z;
       const colors = unionColors(p.union?.members ?? []);
       for (let c = 0; c < colors.length; c++) {

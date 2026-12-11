@@ -82,6 +82,9 @@ export interface YardFrameInput {
   /** 용사의 sim 자리(집 기준, 북 +). 있으면 bound로 눈을 마당 안에 붙잡는다 */
   worldX?: number;
   worldY?: number;
+  /** 화면 자리에 맞추는 점이 용사에게서 오른쪽으로 벗어난 거리(m)와 물러나는 배율: 여럿이 모이면 대형 한가운데를 비춘다 */
+  side?: number;
+  wide?: number;
 }
 
 /** yardFrame이 실제로 쓴 용사 가슴의 화면 자리(NDC)와 깊이(m). */
@@ -119,13 +122,14 @@ export function yardFrame(inp: YardFrameInput, t: FrameTuning, eye: Vec3, look: 
   look.x = inp.heroX + dir.x * inp.lookDist;
   look.y = inp.aimHeight + dir.y * inp.lookDist;
   look.z = inp.heroZ + dir.z * inp.lookDist;
-  const px = inp.heroX, py = t.chestHeight, pz = inp.heroZ;
+  const side = inp.side ?? 0;
+  const px = inp.heroX + Math.cos(inp.bearing) * side, py = t.chestHeight, pz = inp.heroZ + Math.sin(inp.bearing) * side;
   const tan = Math.max(1e-4, inp.tan);
   const anchor = frameAnchor(inp.aspect, t, { x: 0, y: 0 });
   const zoom = Math.min(1, Math.max(0, inp.zoom ?? 0));
   const ax0 = anchor.x * (1 - t.zoomCenter * zoom);
   const ay0 = anchor.y - t.pitchSink * Math.max(0, inp.pitch);
-  const depth0 = t.depth * Math.pow(Math.max(1e-4, inp.tanYard) / tan, t.dolly);
+  const depth0 = t.depth * (inp.wide ?? 1) * Math.pow(Math.max(1e-4, inp.tanYard) / tan, t.dolly);
   const bounded = inp.worldX !== undefined && inp.worldY !== undefined;
   const floor = Math.max(t.minDepth, t.bound.minScale * depth0);
   let fx = dir.x, fy = dir.y, fz = dir.z;
