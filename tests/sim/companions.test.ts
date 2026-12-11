@@ -129,4 +129,32 @@ describe('놀기: 플레이어가 가만히 있으면 동료도 쉰다', () => {
     sim.wake();
     expect(sim.resting).toBe(false);
   });
+
+  it('부려 먹기: 찍은 만큼 나만 먼저 놀고 동료는 더 오래 일한다', () => {
+    const node = D.nodes.find((n) => n.effects.some((e) => e.stat === 'overtime'))!;
+    const more = computeStats({ ...newProgress(), levels: { ...ALL, [node.id]: 3 } }, D);
+    expect(more.overtime).toBe(180);
+    const sim = new CompanionSim(D);
+    const go = (seconds: number) => { let n = 0; for (let t = 0; t < seconds - 1e-9; t += 0.1) n += sim.step(0.1, more, false).length; return n; };
+    go(2);
+    expect(sim.loafing).toBe(false);
+    go(I.loafAfter);
+    expect(sim.loafing).toBe(true);
+    go(I.restAfter);
+    expect(sim.resting).toBe(false);
+    expect(go(100)).toBeGreaterThan(60);
+    go(100);
+    expect(sim.resting).toBe(true);
+    expect(go(60)).toBe(0);
+    sim.step(0.1, more, true);
+    expect(sim.loafing || sim.resting).toBe(false);
+  });
+
+  it('찍지 않았으면 다 같이 논다', () => {
+    const sim = new CompanionSim(D);
+    idle(sim, I.restAfter - 1);
+    expect(sim.loafing).toBe(false);
+    idle(sim, 2);
+    expect(sim.loafing && sim.resting).toBe(true);
+  });
 });

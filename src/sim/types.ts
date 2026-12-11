@@ -6,7 +6,8 @@ export interface Balance {
   input: { doubleTapSeconds: number };
   /** 동료의 자동 공격: interval초마다 한 번, 수익 계수 rate */
   /** restAfter: 플레이어가 이만큼(초) 가만히 있으면 동료도 일을 멈추고 논다 */
-  idle: { interval: number; rate: number; restAfter: number };
+  /** loafAfter: 부려 먹기를 찍었으면 주인공은 이만큼(초) 만에 먼저 논다 */
+  idle: { interval: number; rate: number; restAfter: number; loafAfter: number };
   roadLength: number; roadHalf: number;
   minChargeMult: number; launchGap: number; simHz: number; maxRunSimSeconds: number;
   baseHp: number; baseGold: number; hpGrowthPerMeter: number; goldExponent: number;
@@ -158,14 +159,34 @@ export interface GameData {
 export interface UnionDef {
   id: string; members: ClassId[]; name: string;
   powerMult?: number; halfWidth?: number; blastRadius?: number;
+  move: UnionMove;
+}
+/** 합동기의 특색. */
+export interface UnionMove {
+  /** 벨 때 잃는 힘의 몫(없으면 balance.union.cost) */
+  cost?: number;
+  /** 나는 빠르기 배율 */
+  speed?: number;
+  /** 악마속성에게 주는 피해 배율 */
+  demon?: number;
+  /** 하나 쓰러뜨릴 때마다 처음 힘·폭·폭발이 perKill만큼 커진다(max까지) */
+  grow?: { perKill: number; max: number };
+  /**
+   * every m 나아갈 때마다 반경 radius, 피해 = 처음 힘 × power로 터진다. spread: 좌우 ±spread m에 count번 흩어진다.
+   * seek: 그 거리 안의 가까운 몬스터 count마리를 찾아 그 자리에서 터진다.
+   */
+  pulse?: { every: number; radius: number; power: number; count?: number; spread?: number; seek?: number };
 }
 /** 기본값까지 채운 합동기 하나. members는 CLASS_ORDER 순서. */
 export interface UnionSpec {
   id: string; name: string; members: ClassId[];
   powerMult: number; halfWidth: number; blastRadius: number;
+  move?: UnionMove;
 }
 
 export interface PartyStats {
+  /** 플레이어가 가만히 있어도 동료가 더 일하는 시간(초) */
+  overtime?: number;
   active: ClassId[];           // CLASS_ORDER 순서, 정리 중인 직업 제외
   main: ClassId;               // 판에서 기술을 쏘는 주인공(늘 active 안의 하나, active가 비었으면 검사)
   chargeTime: number; sway: number; flightSpeed: number; goldMult: number; autoFire: boolean;
@@ -206,6 +227,8 @@ export interface Projectile {
   h0: number; slope: number; endD: number; endReason: ProjEndReason | null;
   /** 끝나는 자리에서 터질 폭발의 피해(합동기만, 터지면 0). */
   blast: number;
+  /** 합동기: 터진 횟수와 커진 몫(0..move.grow.max) */
+  pulses?: number; grown?: number;
   /** 합동기면 그 조합(참여자·반폭·폭발 반경) */
   union?: UnionSpec;
   /** 빛의 물결이 때렸지만 쓰러뜨리지 못하고 지나친 몬스터 id(두 번 때리지 않게) */
@@ -217,7 +240,7 @@ export type SimEvent =
   | { type: 'launch'; cls: Attacker; projId: number }
   | { type: 'sanctuary'; reach: number }
   | { type: 'hit'; projId: number; monsterId: number; damage: number }
-  | { type: 'explode'; projId: number; d: number; x: number; radius: number }
+  | { type: 'explode'; projId: number; d: number; x: number; radius: number; /** 합동기가 나아가며 낸 터짐 */ pulse?: true }
   | { type: 'kill'; monsterId: number; gold: number; by: Attacker }
   /** 드워프 굴에서 보석이 튀어나왔다 */
   | { type: 'gems'; monsterId: number; gold: number }
@@ -228,7 +251,7 @@ export type SimEvent =
   | { type: 'finished' };
 /** ox·oy: 발사 지점 세계 좌표, bearing: 방위(라디안, 흔들림 반영 후), chargeRatio: 0..1, pitch: 높낮이(라디안, 0 수평, 위 +) */
 export interface Launch { ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; }
-export interface RunResult { distance: number; kills: number; gold: number; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
+export interface RunResult { distance: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
 export interface Progress {
   version: 1; gold: number; levels: Record<string, number>; bestDistance: number; runs: number;
   raidsCleared: number; raidPending: boolean;

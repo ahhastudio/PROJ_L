@@ -15,7 +15,7 @@ import { Debris } from './debris';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
 import { BEAST_SECONDS, beastPhase } from '../beast-phase';
-import { MAKERS, UNION_SPIRAL_RADIUS, basic, beamRadius, setArrowWidth, setUnionArms, setWaveScale, mightOf, shrinkOf, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, UNION_SPIRAL_RADIUS, basic, beamRadius, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, shrinkOf, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import { fxTime, makeBlast, shapeTexture, type FxShape } from './toon-fx';
@@ -35,6 +35,8 @@ const POP_BUDGET = 8;
 const LANDMARK_KEY = 'landmark:';
 const HUGE: ReadonlySet<string> = new Set(['demonLord', 'humanCastle', 'worldTree', 'dwarfHall', 'dragon', 'giantBones']);
 const MAX_BOOMS = 10;
+/** 합동기의 터짐을 한 프레임에 그리는 수. */
+const PULSE_BUDGET = 8;
 // 한 프레임에 하는 일의 상한(update에서 다시 채운다). 배속 중 한 프레임에 처치가 몰려도 일의 양은 일정하다.
 // 넘친 이벤트는 숫자·파편·번쩍임만 건너뛴다(몬스터 쓰러짐은 MonsterView가 그대로 보여 준다).
 const NUMBER_BUDGET = 6;     // 숫자 팝업(캔버스 다시 그리기)
@@ -131,6 +133,7 @@ export class Effects {
   private shardBudget = SHARD_BUDGET;
   private propDebrisBudget = PROP_DEBRIS_BUDGET;
   private burstBudget = BURST_BUDGET;
+  private pulseBudget = PULSE_BUDGET;
   private swordHalfWidth = 3;
   private priestHalfWidth = 3.5;
   /** 소품을 부수는 기술 폭(m): 검기·빛의 물결은 제 폭, 화살·파이어볼은 setBreakWidths. */
@@ -369,6 +372,13 @@ export class Effects {
         if (!f) return;
         const w = toWorld(e.d, e.x, f.ox, f.oy, f.bearing);
         const union = projectiles.find((x) => x.id === e.projId)?.union;
+        if (union && e.pulse) {
+          const p = projectiles.find((x) => x.id === e.projId)!;
+          const from = toWorld(p.d, p.x, f.ox, f.oy, f.bearing);
+          this.unionPulse(union.id, w.wx, w.wy, e.radius, from);
+          this.world?.breakProps(w.wx, w.wy, w.wx, w.wy, e.radius, this.onPropBreak, 0, 0);
+          return;
+        }
         if (union) this.unionBlast(w.wx, w.wy, e.radius, unionColors(union.members));
         this.boom(w.wx, w.wy, e.radius);
         if (this.popBudget > 0 && this.dfx.ring > 0) {
@@ -440,6 +450,7 @@ export class Effects {
         if (p.cls === 'archer') setArrowWidth(v, this.archerHalfWidth);
         if (p.union) {
           setUnionArms(v, p.union.members);
+          setUnionBody(v, p.union.id);
           const open = p.union.members.filter((c) => this.beastsOpen.includes(c));
           v.beasts?.setMembers(p.union.members, open);
           v.age = open.length > 0 && v.beasts?.ready ? 0 : Infinity;
@@ -459,7 +470,10 @@ export class Effects {
       v.life! += ((showOnly ? 1 : this.life(p)) - v.life!) * 0.12;
       const shrink = shrinkOf(v.life!), might = p.cls === 'union' || showOnly ? 1 : this.might[p.cls];
       if (p.cls === 'archer' || p.cls === 'mage') v.group.scale.setScalar(size * (showOnly ? 1 : viewScale(this.flightSpeed)) * might * shrink);
-      if (p.cls === 'union') v.group.scale.setScalar(size * shrink);
+      if (p.cls === 'union') {
+        v.grown! += ((p.grown ?? 0) - v.grown!) * 0.15;
+        v.group.scale.setScalar(size * shrink * (showOnly ? 1 : Math.sqrt(viewScale(this.flightSpeed))) * (1 + v.grown!));
+      }
       if (isWave(p.cls)) setWaveScale(v, this.waveHalfWidth(p.cls), size, showOnly ? 1 : viewScale(this.flightSpeed), might, shrink);
       // 속도감: 빠르고 단계가 높을수록 길게 늘어나는 꼬리(검기는 몸이 넓어 이미 x로 커져 있다)
       const stretch = this.streakLength();
@@ -527,7 +541,7 @@ export class Effects {
     const a = toWorld(lastD, lastX, p.ox, p.oy, p.bearing);
     const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
     const hw = isWave(p.cls) ? this.waveHalfWidth(p.cls) : p.cls === 'archer' ? this.archerHalfWidth
-      : p.union ? p.union.halfWidth : this.mageHalfWidth;
+      : p.union ? p.union.halfWidth * (1 + (p.grown ?? 0)) : this.mageHalfWidth;
     this.world.breakProps(a.wx, a.wy, w.wx, w.wy, hw, this.onPropBreak, projectileHeight(p, lastD), projectileHeight(p, p.d));
   }
 
@@ -559,6 +573,58 @@ export class Effects {
     }
   }
 
+  /** 합동기가 나아가며 내는 터짐: 조합마다 다르게 보인다. from: 기술의 자리. */
+  private unionPulse(id: string, wx: number, wy: number, radius: number, from: { wx: number; wy: number }): void {
+    if (this.pulseBudget <= 0) return;
+    this.pulseBudget--;
+    const rnd = (k: number): number => (Math.random() * 2 - 1) * k;
+    const still = { vx: 0, vy: 0, vz: 0, grav: 0 };
+    switch (id) {
+      case 'sword_mage': {       // 지나간 자리마다 불기둥
+        for (let i = 0; i < 7; i++) this.spawn(wx + rnd(radius * 0.6), wy + rnd(radius * 0.6), 0.4 + Math.random(), i % 2 ? 0xff9a2a : 0xff4a10, { vx: rnd(1), vy: 7 + Math.random() * 7, vz: rnd(1), life: 0.8, s0: 3.2, s1: 0.4, grav: 2, additive: false, shape: 'ember' });
+        this.ring(wx, wy, 0.15, radius * 0.4, radius, 0.5, 0xff7a20);
+        return;
+      }
+      case 'archer_mage': {      // 하늘에서 불화살이 꽂힌다
+        for (let i = 0; i < 4; i++) this.spawn(wx - i * 0.5, wy, 2 + i * 2.6, i ? 0xffa030 : 0xfff3a0, { ...still, vy: -16, life: 0.28, s0: 1.8 - i * 0.25, s1: 0.3, additive: false, shape: 'ember' });
+        this.boom(wx, wy, radius, false);
+        return;
+      }
+      case 'sword_archer_mage':  // 폭탄이 튕길 때마다 크게
+        this.boom(wx, wy, radius);
+        this.ring(wx, wy, 0.2, radius * 0.4, radius * 1.4, 0.6, 0xffb040);
+        this.blob(wx, wy, 2, radius * 0.2, radius * 0.6, 0.2, 0.8);
+        return;
+      case 'sword_archer_priest': {  // 따르릉: 노란 소리 고리
+        for (let i = 0; i < 3; i++) this.ring(wx, wy, 0.4 + i * 1.6, radius * 0.15, radius * (1 - i * 0.2), 0.6, i % 2 ? 0xff6a5a : 0xffe04a);
+        this.spawn(wx + rnd(4), wy + rnd(4), 5 + Math.random() * 2, 0xffe04a, { ...still, life: 0.3, s0: 3, s1: 4.5, additive: false, shape: 'burst' });
+        this.camera.shake(0.12);
+        return;
+      }
+      case 'sword_mage_priest': {    // 등불에서 몬스터에게로 번개
+        const dx = wx - from.wx, dy = wy - from.wy, n = 12;
+        for (let i = 1; i <= n; i++) {
+          const k = i / n, j = i === n ? 0 : 1.1;
+          this.spawn(from.wx + dx * k + rnd(j), from.wy + dy * k + rnd(j), 3.4 * (1 - k) + 0.9, i % 2 ? 0xffffff : 0xffe04a, { ...still, life: 0.3, s0: 1.3, s1: 0.3, additive: false, shape: 'star' });
+        }
+        this.spawn(wx, wy, 1.2, 0xfff6a0, { ...still, life: 0.3, s0: 2.5, s1: 4.5, additive: false, shape: 'burst' });
+        return;
+      }
+      case 'archer_mage_priest': {   // 별이 비스듬히 떨어져 박힌다
+        const col = [0xffe04a, 0xff8ab0, 0x8adcff, 0xb8f080][Math.floor(Math.random() * 4)];
+        for (let i = 0; i < 6; i++) this.spawn(wx - i * 1.1, wy - i * 1.1, 1 + i * 2, i ? col : 0xffffff, { ...still, vy: -4, life: 0.4, s0: 3.4 - i * 0.45, s1: 0.4, additive: false, shape: 'star' });
+        this.spawn(wx, wy, 1.5, 0xfff3b0, { ...still, life: 0.35, s0: radius * 0.6, s1: radius * 1.1, additive: false, shape: 'burst' });
+        this.ring(wx, wy, 0.2, radius * 0.3, radius * 1.3, 0.55, col);
+        return;
+      }
+      default: {                 // 베개: 퍽, 깃털이 날린다
+        for (let i = 0; i < 16; i++) this.spawn(wx + rnd(radius * 0.4), wy + rnd(radius * 0.4), 1 + Math.random() * 2, 0xffffff, { vx: rnd(7), vy: 4 + Math.random() * 6, vz: rnd(7), life: 1.3, s0: 1.4, s1: 1.1, grav: 4, additive: false, op: 0.95, shape: 'puff' });
+        this.ring(wx, wy, 0.2, radius * 0.3, radius * 1.2, 0.6, 0xffffff);
+        this.camera.shake(0.4);
+      }
+    }
+  }
+
   /** 합동기가 끝나는 자리의 큰 폭발: 참여자 색 고리와 불꽃이 함께 퍼진다. */
   private unionBlast(wx: number, wy: number, radius: number, colors: readonly number[]): void {
     this.sink?.flash(0.6);
@@ -583,6 +649,7 @@ export class Effects {
     this.propDebrisBudget = PROP_DEBRIS_BUDGET;
     this.burstBudget = BURST_BUDGET;
     this.popBudget = POP_BUDGET;
+    this.pulseBudget = PULSE_BUDGET;
     this.chain.update(dt);
     this.updatePops(this.blobs, dt);
     this.updatePops(this.rings, dt);
@@ -621,7 +688,12 @@ export class Effects {
       v.anim[0].rotation.z = t * 7;
       // 신수가 빛으로 풀리며 나선이 된다
       const ph = beastPhase(v.age ?? Infinity);
-      v.anim[0].visible = v.anim[2].visible = ph.twist > 0;
+      // 나선으로 다 꼬이면 그 조합의 몸이 된다
+      v.anim[0].visible = v.anim[2].visible = ph.twist > 0 && ph.twist < 1;
+      if (v.body) {
+        v.body.group.visible = ph.twist >= 1;
+        v.body.update(t, v.lastD);
+      }
       v.anim[0].scale.setScalar(Math.max(0.001, 0.4 + 0.6 * ph.twist));
       v.anim[2].scale.setScalar(Math.max(0.001, ph.twist));
       v.anim[1].scale.setScalar(Math.max(0.001, 2.6 * ph.light * (1 + Math.sin(t * 22) * 0.12)));

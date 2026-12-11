@@ -34,8 +34,17 @@ export class CompanionSim {
     this.left = { sword: gap, archer: gap * 2, mage: gap * 3, priest: gap * 4 };
   }
 
+  /** 동료가 더 일하는 시간(초) */
+  private overtime = 0;
+
   /** 플레이어가 한동안 가만히 있어 용사들도 일을 멈추고 노는 중인가. */
-  get resting(): boolean { return this.still >= this.data.balance.idle.restAfter; }
+  get resting(): boolean { return this.still >= this.data.balance.idle.restAfter + this.overtime; }
+
+  /** 주인공이 노는 중인가. 부려 먹기를 찍었으면 동료가 일하는 동안 먼저 논다. */
+  get loafing(): boolean {
+    const { restAfter, loafAfter } = this.data.balance.idle;
+    return this.still >= (this.overtime > 0 ? Math.min(loafAfter, restAfter) : restAfter);
+  }
 
   /** 다시 일하게 한다(마당을 떠날 때). */
   wake(): void { this.still = 0; }
@@ -44,6 +53,7 @@ export class CompanionSim {
   step(dt: number, stats: PartyStats, active: boolean): CompanionShot[] {
     const out: CompanionShot[] = [];
     if (!(dt > 0)) return out;
+    this.overtime = stats.overtime ?? 0;
     this.still = active ? 0 : this.still + dt;
     if (this.resting) return out;
     for (const cls of companions(stats)) {

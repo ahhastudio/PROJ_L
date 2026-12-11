@@ -1,5 +1,6 @@
 import { burnDemonic, createProjectile, shotLife, stepProjectile } from './projectiles';
-import { WONDER_PREFIX } from './field';
+import { WONDER_PREFIX, peacefulAt } from './field';
+import { unionReach } from './union-moves';
 import { findUnion } from './unions';
 import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, RunResult, ShotClass, SimEvent, UnionSpec, WonderId } from './types';
 
@@ -48,7 +49,7 @@ export class RunSim {
       ? monsters.filter((m) => m.demonic && !m.blocksRoad && m.d <= stats.priest.reach) : [];
     let maxRadius = 0;
     for (const m of monsters) maxRadius = Math.max(maxRadius, m.radius);
-    this.margin = Math.max(stats.mage.radius, data.balance.fireArrowRadius, this.union ? this.union.blastRadius : 0) + maxRadius;
+    this.margin = Math.max(stats.mage.radius, data.balance.fireArrowRadius, this.union ? unionReach(this.union) : 0) + maxRadius;
   }
 
   /**
@@ -66,7 +67,7 @@ export class RunSim {
     }
     if (this.launched < this.flying.length) lo = Math.min(lo, 0);   // 아직 발사 전인 기술은 집에서 출발
     lo -= this.margin;
-    hi += this.stats.flightSpeed * dt + this.margin;
+    hi += this.stats.flightSpeed * (this.union?.move?.speed ?? 1) * dt + this.margin;
     while (this.start < ms.length && (!ms[this.start].alive || ms[this.start].d < lo)) this.start++;
     this.view.length = 0;
     for (let i = this.start; i < ms.length && ms[i].d <= hi; i++) if (ms[i].alive) this.view.push(ms[i]);
@@ -135,7 +136,7 @@ export class RunSim {
     }
     const castle = this.monsters.find((m) => m.type === 'humanCastle');
     return {
-      distance: this.maxD, kills: this.kills, gold: this.gold,
+      distance: this.maxD, peaceful: peacefulAt(this.launch.bearing, this.data) || undefined, kills: this.kills, gold: this.gold,
       demonLordKilled: this.monsters.some((m) => m.type === 'demonLord' && !m.alive),
       landmarksKilled: this.monsters
         .filter((m) => !m.alive && m.key.startsWith(LANDMARK_PREFIX))

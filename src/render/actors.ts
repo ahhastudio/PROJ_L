@@ -63,6 +63,7 @@ export class Party {
   private formBearing = 0;
   /** 플레이어가 가만히 있어 다 같이 노는 중 */
   private resting = false;
+  private loafing = false;
   /** 무기 끝 차지 빛의 세기 배율(연출 단계: 처음엔 은은하게) */
   private glowGain = 1;
   /** 습격에서 동료가 서는 자리(없으면 대형) */
@@ -163,6 +164,13 @@ export class Party {
   setResting(on: boolean): void {
     if (on === this.resting) return;
     this.resting = on;
+    this.place();
+  }
+
+  /** 주인공만 먼저 논다(동료는 일한다). */
+  setLoafing(on: boolean): void {
+    if (on === this.loafing) return;
+    this.loafing = on;
     this.place();
   }
 
@@ -348,7 +356,7 @@ export class Party {
 
   private restingNow(h: Hero): boolean {
     if (this.roaming(h) && h.awake > 0) return false;
-    return this.resting || (this.roaming(h) && this.roam.spot(h.cls).act === 'rest');
+    return this.resting || (this.loafing && h.cls === this.mainCls) || (this.roaming(h) && this.roam.spot(h.cls).act === 'rest');
   }
 
   /** 자리·방향·반복 동작을 지금 상태에 맞춘다. 도형 배우는 +z가 앞이라 방위에 반 바퀴를 더한다. */

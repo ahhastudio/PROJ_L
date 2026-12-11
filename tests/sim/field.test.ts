@@ -172,7 +172,7 @@ describe('corridorMonsters', () => {
   const field = (ms: Monster[]) => ms.filter((m) => !m.key.startsWith('ward:') && !m.key.startsWith('landmark:') && m.key !== 'lord');
 
   it('is sorted by d, keeps field monsters inside the corridor and numbers ids', () => {
-    for (const bearing of [0, 1.1, 3.5, 5.9]) {
+    for (const bearing of [0, 1.1, 4.2, 5.9]) {
       const ms = corridorMonsters(7, 3, -4, bearing, data, progress);
       ms.forEach((m, i) => {
         expect(m.id).toBe(i);

@@ -1,13 +1,13 @@
 [
-  {"id":"sword_archer","members":["sword","archer"],"name":"바람 가르기"},
-  {"id":"sword_mage","members":["sword","mage"],"name":"불꽃 검기"},
-  {"id":"sword_priest","members":["sword","priest"],"name":"아침 햇살 베기"},
-  {"id":"archer_mage","members":["archer","mage"],"name":"불똥 화살비"},
-  {"id":"archer_priest","members":["archer","priest"],"name":"빛줄기 화살"},
-  {"id":"mage_priest","members":["mage","priest"],"name":"해돋이 불덩이"},
-  {"id":"sword_archer_mage","members":["sword","archer","mage"],"name":"셋이서 한 방"},
-  {"id":"sword_archer_priest","members":["sword","archer","priest"],"name":"셋이서 낮잠 깨기"},
-  {"id":"sword_mage_priest","members":["sword","mage","priest"],"name":"셋이서 불 밝히기"},
-  {"id":"archer_mage_priest","members":["archer","mage","priest"],"name":"셋이서 별똥별"},
-  {"id":"sword_archer_mage_priest","members":["sword","archer","mage","priest"],"name":"다 같이 한 방"}
+  {"id": "sword_archer", "members": ["sword", "archer"], "name": "바람 가르기", "halfWidth": 11, "blastRadius": 14, "move": {"cost": 0.35}},
+  {"id": "sword_mage", "members": ["sword", "mage"], "name": "불꽃 검기", "move": {"pulse": {"every": 14, "radius": 8, "power": 0.35}}},
+  {"id": "sword_priest", "members": ["sword", "priest"], "name": "아침 햇살 베기", "halfWidth": 7, "move": {"cost": 0.2, "demon": 3}},
+  {"id": "archer_mage", "members": ["archer", "mage"], "name": "불똥 화살비", "blastRadius": 12, "move": {"pulse": {"every": 10, "radius": 5, "power": 0.25, "count": 3, "spread": 16}}},
+  {"id": "archer_priest", "members": ["archer", "priest"], "name": "빛줄기 화살", "halfWidth": 2, "blastRadius": 8, "move": {"cost": 0.06, "speed": 1.8}},
+  {"id": "mage_priest", "members": ["mage", "priest"], "name": "해돋이 불덩이", "halfWidth": 3, "blastRadius": 22, "move": {"grow": {"perKill": 0.04, "max": 1.5}}},
+  {"id": "sword_archer_mage", "members": ["sword", "archer", "mage"], "name": "셋이서 한 방", "move": {"pulse": {"every": 45, "radius": 20, "power": 0.9}}},
+  {"id": "sword_archer_priest", "members": ["sword", "archer", "priest"], "name": "셋이서 낮잠 깨기", "move": {"pulse": {"every": 22, "radius": 20, "power": 0.06}}},
+  {"id": "sword_mage_priest", "members": ["sword", "mage", "priest"], "name": "셋이서 불 밝히기", "move": {"demon": 2, "pulse": {"every": 12, "radius": 2.5, "power": 0.1, "count": 3, "seek": 20}}},
+  {"id": "archer_mage_priest", "members": ["archer", "mage", "priest"], "name": "셋이서 별똥별", "move": {"pulse": {"every": 24, "radius": 10, "power": 0.55, "count": 2, "spread": 15}}},
+  {"id": "sword_archer_mage_priest", "members": ["sword", "archer", "mage", "priest"], "name": "다 같이 한 방", "halfWidth": 9, "blastRadius": 55, "move": {"cost": 0.3, "pulse": {"every": 30, "radius": 20, "power": 0.5}}}
 ]

@@ -52,6 +52,8 @@ export interface HudView {
   /** 습격이 오는 방위(없으면 null) */
   raidBearing: number | null;
   /** 역대 최고 거리(m) */
+  /** 판이 끝나고 자는 모습을 보여 주는 중 */
+  napping?: boolean;
   bestDistance: number;
   /** 집에서 정남쪽 인간 성까지(m). 무너졌으면 null */
   humanCastle: number | null;
@@ -291,7 +293,7 @@ export class Hud {
     }
 
     // 마당 전용: 조준점·차지·슬롯
-    setShown(this.crosshair, yard && !v.raid);    // 습격은 위에서 보므로 조준점·화살표 대신 안내선
+    setShown(this.crosshair, yard && !v.raid && !v.napping);    // 습격은 위에서 보므로 조준점·화살표 대신 안내선
     const aim = v.aim ?? 'level';
     if (aim !== this.aimShown) {
       this.aimShown = aim;

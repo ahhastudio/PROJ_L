@@ -25,8 +25,9 @@ import { loadProgress, resetProgress, saveProgress, type KV } from './save/save'
 import { UnionPick, canJoin, openBeasts, tickCooldowns } from './sim/unions';
 import { CompanionSim, companions } from './sim/companions';
 import { GAME_DATA } from './sim/data';
-import { IRIS_CLOSE, chaseView, endGlide, launchSpeedCap } from './chase';
-import { IrisLayer } from './ui/iris-layer';
+import { EYES_CLOSE, chaseView, endGlide, launchSpeedCap } from './chase';
+import { Nap, napCamera } from './nap';
+import { EyelidLayer } from './ui/eyelid-layer';
 import { BeastFlight, beastCamera } from './beast-phase';
 import { WONDER_PREFIX, corridorMonsters, normBearing, toWorld } from './sim/field';
 import { timeScale } from './sim/pacing';
@@ -64,7 +65,7 @@ const QUIET_SCALE = 8;
 /** 걷기 입력이 속도로 붙는 빠르기(1/초) */
 const WALK_RESPONSE = 12;
 /** 판이 끝난 뒤 마지막 폭발을 보여 주고 결과를 띄우기까지(실제 초). */
-const LINGER_SECONDS = 1.0;
+const LINGER_SECONDS = 1.3;
 /** 볼거리 연출(초). 되풀이되는 세계수는 짧게 */
 const SCENE_SECONDS = 2.8;
 const TREE_SECONDS = 1.8;
@@ -197,7 +198,9 @@ export class Game {
   private stepX = 0;
   private stepY = 0;
   private fxDt = 0;
-  private readonly iris: IrisLayer;
+  private readonly lids: EyelidLayer;
+  /** 판이 끝나고 마당에서 잠깐 자는 모습 */
+  private readonly nap = new Nap();
   /** 컷인·포즈·신수 연출 중 화면 어디든 눌렀다(터치는 판 중 발사 버튼이 없어 발사 입력이 생기지 않는다). Input과 따로 센다. */
   private cutTap = false;
   private readonly hud: Hud;
@@ -292,7 +295,7 @@ export class Game {
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
     this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree() });
     this.resultPanel = new ResultPanel(uiRoot);
-    this.iris = new IrisLayer(uiRoot);
+    this.lids = new EyelidLayer(uiRoot);
     this.coins = new CoinLayer(uiRoot, this.hud.coin);
     this.raidPlace = new RaidPlace(uiRoot, b.spectacle.colors, 5);
     this.input = new Input({
@@ -365,12 +368,12 @@ export class Game {
     const s = this.input.poll(dt);
     this.usingTouch = s.usingTouch;
     this.playTime += dt;
-    this.iris.update(dt);
+    this.lids.update(dt);
     const mode = this.flow.mode;
     if (mode === 'tree') return;          // 트리가 열린 동안 게임은 멈춘다(집 정리 시간도)
     this.fxDt = dt;
     tickCooldowns(this.progress, dt);     // 실제 시간(판의 배속과 무관)
-    if (mode !== 'yard') { this.companionSim.wake(); this.party.setResting(false); }
+    if (mode !== 'yard') { this.companionSim.wake(); this.party.setResting(false); this.party.setLoafing(false); }
     if (mode === 'yard') this.yardFrame(s, dt);
     else if (mode === 'run') this.runFrame(s, dt);
     else if (mode === 'raid') this.raidFrame(s, dt);
@@ -386,6 +389,7 @@ export class Game {
       raid: this.raid?.info ?? null, house: this.raid?.sim.house, fence: this.raid?.sim.fence, placing: this.flow.mode === 'raid' && this.raid?.clock.phase === 'place', joined: this.pick.joined, fresh: [...this.fresh],
     }, this.data);
     hud.gold = Math.max(0, hud.gold - this.coins.flow.pending);      // 날아가는 금화는 닿을 때 더해 보인다
+    hud.napping = this.nap.on;
     hud.canBuy = mode === 'yard' && this.data.nodes.some((n) => canBuy(this.progress, n.id, this.data));
     this.hud.update(hud);
     this.input.touchButton('tree')?.classList.toggle('glow', hud.canBuy);
@@ -404,6 +408,10 @@ export class Game {
   // ---------- 마당 ----------
 
   private yardFrame(s: InputState, dt: number): void {
+    if (this.nap.on) {
+      if (this.nap.update(dt, s)) { this.napFrame(dt); return; }
+      this.party.setResting(false);
+    }
     if (s.openTree && !this.flow.charging) { this.openTree(); return; }
     const b = this.data.balance;
     this.slotFrame(s);
@@ -442,6 +450,7 @@ export class Game {
     const shots = this.companionSim.step(dt, this.stats, active);
     if (this.companionSim.resting && !was) this.saveCompanionGold();     // 자리를 비운 듯하니 번 돈부터 저장
     this.party.setResting(this.companionSim.resting);
+    this.party.setLoafing(this.companionSim.loafing);
     for (const shot of shots) {
       if (++this.unsavedShots >= SAVE_EVERY_SHOTS) this.saveCompanionGold();
       const spot = this.party.heroSpots(this.spots).find((h) => h.cls === shot.cls);
@@ -589,6 +598,21 @@ export class Game {
     this.refreshTier();
   }
 
+  /** 판이 끝나고 다 같이 자는 모습을 앞에서 본다. */
+  private napFrame(dt: number): void {
+    const others = companions(this.stats);
+    this.party.assemble(others);
+    this.party.setResting(true);
+    this.party.setPose(this.x, this.y, this.aim);
+    const c = napCamera(this.nap.take, this.nap.seconds), fx = Math.sin(this.aim), fy = Math.cos(this.aim);
+    // 화면 좌표: x = sim x, z = -sim y. 오른쪽 = (fy, -fx)
+    this.poseEye.set(fx * c.ahead + fy * c.right, c.up, -(fy * c.ahead - fx * c.right));
+    this.poseLook.set(fx * 0.5, c.look, -fy * 0.5);
+    this.rig.setStatic(this.poseEye, this.poseLook, this.x, this.y);
+    this.rig.snap();
+    this.spectacle.yard(dt, 0, false);
+  }
+
   /** 연출 단계: 산 노드 레벨 합에서(디버그로 고정했으면 그 값). */
   private refreshTier(): void {
     const tier = this.debugTier ?? spectacleTier(this.progress.levels, this.data.balance.spectacle);
@@ -600,6 +624,7 @@ export class Game {
 
   private startRun(launch: Launch): void {
     if (!this.flow.launch()) return;
+    this.nap.stop();
     this.clearCompanionShots();
     const p = this.progress;
     this.stats = computeStats(p, this.data);
@@ -705,7 +730,7 @@ export class Game {
     this.spectacle.run(dt, speed, !sim.finished, this.effects.chainLevel);
     if (sim.finished) {
       r.linger += dt;
-      if (r.linger >= LINGER_SECONDS - IRIS_CLOSE && !this.endsStory(r)) this.iris.close();
+      if (r.linger >= LINGER_SECONDS - EYES_CLOSE && !this.endsStory(r)) this.lids.close();
       if (r.linger >= LINGER_SECONDS) this.endRun();
     }
   }
@@ -764,7 +789,7 @@ export class Game {
   private onSimEvent(r: RunState, e: SimEvent): void {
     if (e.type === 'launch') this.party.fire(e.cls, r.sim.union?.members);
     const fu = this.freezeUnion;
-    if (fu && 'blast' in fu && e.type === 'explode' && r.sim.union && this.freezeCountdown < 0) {
+    if (fu && 'blast' in fu && e.type === 'explode' && !e.pulse && r.sim.union && this.freezeCountdown < 0) {
       this.freezeCountdown = fu.blast;
       this.freezeUnion = null;
     }
@@ -887,12 +912,13 @@ export class Game {
     this.input.setFreeCursor(false);
     this.beat.cancel();
     this.enterYardField();
-    this.iris.reopen();
+    this.lids.reopen();
     if (next === 'raid') {
       this.input.suspend();
       this.startRaid();     // 입력은 배치가 끝나면(없으면 바로) 되살린다
       return;
     }
+    if (this.resultKind === 'run') this.nap.start();
     this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
     this.rig.snap();
   }

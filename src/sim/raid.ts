@@ -5,6 +5,7 @@ import { burnDemonic, createProjectile, explodeAt, killMonster, stepProjectile }
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
 import { CLASS_ORDER } from './types';
+import { unionReach } from './union-moves';
 import { findUnion } from './unions';
 import type { ClassId, FoeId, GameData, Launch, Monster, PartyStats, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
 
@@ -288,9 +289,9 @@ export class RaidSim {
     // 합동기는 신수가 떼를 뚫고 달리는 것이 보이게 늦춘다
     const stats = p.union ? { ...party, flightSpeed: Math.min(party.flightSpeed, b.raid.unionSpeed) } : party;
     const slack = b.raid.walkSpeed * dt;
-    const blast = Math.max(b.fireArrowRadius, stats.mage.radius, p.union?.blastRadius ?? 0) + 5;
+    const blast = Math.max(b.fireArrowRadius, stats.mage.radius, p.union ? unionReach(p.union) : 0) + 5;
     const half = (p.union ? p.union.halfWidth : stats[p.cls as ClassId].halfWidth) + blast;
-    const from = p.d - slack - blast, to = p.d + stats.flightSpeed * dt + blast;
+    const from = p.d - slack - blast, to = p.d + stats.flightSpeed * (p.union?.move?.speed ?? 1) * dt + blast;
     const s = Math.sin(p.bearing), c = Math.cos(p.bearing);
     const near = this.near;
     near.length = 0;

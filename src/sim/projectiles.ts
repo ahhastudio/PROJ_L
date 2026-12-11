@@ -1,6 +1,7 @@
 import { chargeMult } from './aim';
 import { maxShotDistance } from './field';
 import { SAVE_CAP } from './stats';
+import { scatter } from './union-moves';
 import { unionPower } from './unions';
 import type { Attacker, Balance, ClassId, Launch, Monster, PartyStats, ProjEndReason, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
 
@@ -155,10 +156,37 @@ export function stepProjectile(
 ): void {
   if (!p.alive) return;
   stepShot(p, monsters, stats, b, dt, slack, out);
+  if (p.union?.move?.pulse) pulseAlong(p, monsters, stats, out);
   if (p.union && !p.alive && p.blast > 0) {
     const h = p.slope === 0 ? 0 : Math.max(0, projectileHeight(p, p.d));
-    explodeAt(p.d, p.x, p.union.blastRadius, p.blast, 'union', p.id, monsters, stats, out, h);
+    const k = 1 + (p.grown ?? 0);
+    explodeAt(p.d, p.x, p.union.blastRadius * k, p.blast * k, 'union', p.id, monsters, stats, out, h);
     p.blast = 0;
+  }
+}
+
+/** 합동기가 나아간 만큼 터진다(UnionMove.pulse). */
+function pulseAlong(p: Projectile, monsters: Monster[], stats: PartyStats, out: SimEvent[]): void {
+  const pulse = p.union!.move!.pulse!, k = 1 + (p.grown ?? 0);
+  // 길을 막는 결계는 몸으로 부딪쳐야 깨진다
+  const soft = monsters.filter((m) => !m.blocksRoad);
+  for (let n = p.pulses ?? 0; p.d >= pulse.every * (n + 1) - 1e-6; p.pulses = ++n) {
+    const at = pulse.every * (n + 1), count = pulse.count ?? 1;
+    let spots: { d: number; x: number }[];
+    if (pulse.seek) {
+      const far = (m: Monster): number => Math.hypot(m.d - at, m.x);
+      spots = soft.filter((m) => m.alive && far(m) <= pulse.seek!).sort((a, c) => far(a) - far(c)).slice(0, count);
+    } else {
+      spots = Array.from({ length: count }, (_, j) => pulse.spread
+        ? { d: at - pulse.every * (0.5 + 0.5 * scatter(n, j + count)), x: pulse.spread * (((j + 0.5 + scatter(n, j) / 2) / count) * 2 - 1) }
+        : { d: at, x: 0 });
+    }
+    for (const s of spots) {
+      const i = out.length;
+      explodeAt(s.d, s.x, pulse.radius * k, (p.full ?? 0) * pulse.power * k, 'union', p.id, soft, stats, out, p.slope === 0 ? 0 : Math.max(0, projectileHeight(p, s.d)));
+      const e = out[i];
+      if (e.type === 'explode') e.pulse = true;
+    }
   }
 }
 
@@ -172,7 +200,8 @@ function stepShot(
   }
 
   const d0 = p.d;
-  const free = d0 + stats.flightSpeed * dt;
+  const move = p.union?.move;
+  const free = d0 + stats.flightSpeed * (move?.speed ?? 1) * dt;
   const wave = p.cls === 'priest';
   // 빛의 물결은 range까지만 닿는다
   const limit = wave ? Math.min(stats.priest.range, maxShotDistance(b)) : maxShotDistance(b);
@@ -183,9 +212,9 @@ function stepShot(
     stepFireball(p, monsters, stats, b, d1, slack, out, reason);
     return;
   }
-  const halfWidth = p.union ? p.union.halfWidth : stats[p.cls as ClassId].halfWidth;
+  const halfWidth = p.union ? p.union.halfWidth * (1 + (p.grown ?? 0)) : stats[p.cls as ClassId].halfWidth;
   const classFactor = p.cls === 'archer' ? 1 - stats.archer.pierceKeep
-    : p.cls === 'union' ? b.union.cost
+    : p.cls === 'union' ? move?.cost ?? b.union.cost
     : p.cls === 'sword' ? 1 - stats.sword.keep : 1;
 
   const ease = p.cls === 'sword' ? stats.sword.ease ?? 1 : p.cls === 'archer' ? stats.archer.ease ?? 1 : 1;
@@ -201,7 +230,7 @@ function stepShot(
   for (const m of targets) {
     if (!m.alive) continue;   // 화살 처치 폭발에 먼저 죽은 몬스터
     if (p.passed?.has(m.id)) continue;
-    const mult = (m.burned ? 1 + stats.combo.shatter : 1) * (p.cls === 'priest' && m.demonic ? stats.priest.demonMult : 1);
+    const mult = (m.burned ? 1 + stats.combo.shatter : 1) * (m.demonic ? (p.cls === 'priest' ? stats.priest.demonMult : move?.demon ?? 1) : 1);
     const hpBefore = m.hp;
     const damage = Math.min(p.power * mult, hpBefore);
     m.hp = hpBefore - damage;
@@ -212,6 +241,11 @@ function stepShot(
     out.push({ type: 'hit', projId: p.id, monsterId: m.id, damage });
     if (m.hp <= 0) {
       killMonster(m, p.cls, stats, out);
+      if (move?.grow) {
+        const more = Math.min(move.grow.perKill, move.grow.max - (p.grown ?? 0));
+        p.grown = (p.grown ?? 0) + more;
+        p.power += (p.full ?? 0) * more;
+      }
       const boom = p.cls === 'archer' ? stats.combo.fireArrow * Math.max(p.power, 0) : 0;
       if (boom > 0) explodeAt(m.d, m.x, b.fireArrowRadius, boom, 'archer', p.id, monsters, stats, out, p.slope === 0 ? 0 : projectileHeight(p, m.d));
     } else if (wave && !m.blocksRoad) {

@@ -87,12 +87,12 @@ describe('조합별 합동기 칸', () => {
     for (const x of data.unions) {
       const s = findUnion([...x.members].reverse(), data)!;
       const i = x.members.length - 2;
-      expect(s).toMatchObject({ id: x.id, members: x.members, powerMult: u.powerMult[i], halfWidth: u.halfWidth[i], blastRadius: u.blastRadius[i] });
+      expect(s).toMatchObject({ id: x.id, members: x.members, powerMult: x.powerMult ?? u.powerMult[i], halfWidth: x.halfWidth ?? u.halfWidth[i], blastRadius: x.blastRadius ?? u.blastRadius[i] });
     }
   });
 
   it('칸에 값이 있으면 기본값을 덮어쓴다', () => {
-    const d = { ...data, unions: data.unions.map((x) => (x.members.length === 4 ? { ...x, powerMult: 9 } : x)) };
+    const d = { ...data, unions: data.unions.map((x) => (x.members.length === 4 ? { ...x, halfWidth: undefined, powerMult: 9 } : x)) };
     expect(findUnion(ALL, d)).toMatchObject({ powerMult: 9, halfWidth: u.halfWidth[2] });
   });
 
@@ -239,15 +239,15 @@ describe('합동기 판', () => {
 
   it('끝난 자리에서 한 번, 그 조합의 반경으로 터진다', () => {
     for (const members of [['sword', 'archer'], ALL] as ClassId[][]) {
-      const booms = play(mkStats(), [mk(50, 1e12)], members).events.filter((e) => e.type === 'explode');
+      const booms = play(mkStats(), [mk(50, 1e12)], members).events.filter((e) => e.type === 'explode' && !e.pulse);
       expect(booms).toHaveLength(1);
-      expect(booms[0]).toMatchObject({ radius: u.blastRadius[members.length - 2], d: 50 });
+      expect(booms[0]).toMatchObject({ radius: findUnion(members, data)!.blastRadius, d: 50 });
     }
   });
 
   it('그 조합의 반폭 안의 몬스터에 닿는다', () => {
-    for (const members of [['sword', 'archer'], ALL] as ClassId[][]) {
-      const hw = u.halfWidth[members.length - 2];
+    for (const members of [['sword', 'archer'], ['archer', 'priest']] as ClassId[][]) {
+      const hw = findUnion(members, data)!.halfWidth;
       const near = mk(200, 1, { x: hw + 0.4 }), far = mk(210, 1, { x: hw + 0.6 });
       play(mkStats(), [near, far], members);
       expect([near.alive, far.alive]).toEqual([false, true]);
