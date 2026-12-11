@@ -28,6 +28,10 @@ const FENCE_HEIGHT = 1.45;
 const FENCE_GROW = 0.1;
 const FENCE_GROW_MAX = 0.6;
 const FENCE_BREAK_HALF = 0.75;
+/** 공격할 때 내려가는 울타리: 범위(방위 차 라디안), 남는 높이의 몫, 내려가고 올라오는 빠르기(1/초) */
+const FENCE_DUCK_HALF = 1.3;
+const FENCE_STUB = 0.4;
+const FENCE_DUCK_RATE = 11, FENCE_RISE_RATE = 5;
 
 interface Fadable { mat: THREE.Material; outlines: THREE.Object3D[]; }
 
@@ -56,7 +60,7 @@ export class Yard {
   private readonly faders: Fader[] = [];
   private readonly house: Fader;
   /** 울타리 칸들 */
-  private readonly fence: { fader: Fader; bearing: number; spikes: THREE.Mesh | null }[] = [];
+  private readonly fence: { fader: Fader; bearing: number; spikes: THREE.Mesh | null; duck: number }[] = [];
   private readonly radius: number;
   private look = '';
   private readonly targets: Point3[] = [];
@@ -90,7 +94,7 @@ export class Yard {
     for (const { mesh, bearing } of ringFence(R, gapHalf, FENCE_SECTORS)) {
       stage.origin.add(mesh);
       this.addFader(mesh, { x: R * Math.sin(bearing), y: R * Math.cos(bearing), radius: chordHalf, height: FENCE_HEIGHT });
-      this.fence.push({ fader: this.faders[this.faders.length - 1], bearing, spikes: null });
+      this.fence.push({ fader: this.faders[this.faders.length - 1], bearing, spikes: null, duck: 0 });
     }
     add(yardGate(GATE_WIDTH), R, 0);
     // 집 문(북쪽 벽 서쪽)에서 울타리 문까지 오솔길
@@ -122,6 +126,15 @@ export class Yard {
     tree('roundTree', 12.4, 226, 1.0);
     for (const [r, deg] of [[12.8, 25], [12.9, 68], [12.8, 112], [12.6, 200], [12.9, 292], [12.7, 338]]) tree('bush', r, deg, 0.8);
     for (const [r, deg] of [[5.2, 140], [5.3, 170], [5.2, 200], [5.4, 225], [6.2, 300], [6.0, 92]]) tree('flowers', r, deg, 1.0);
+  }
+
+  /** 그 방위 쪽 울타리가 땅으로 쑥 내려가 끝만 남는다(null이면 모두 다시 솟는다). */
+  duckFence(bearing: number | null, dt: number): void {
+    for (const f of this.fence) {
+      const to = bearing !== null && Math.cos(f.bearing - bearing) > Math.cos(FENCE_DUCK_HALF) ? 1 : 0;
+      f.duck = approachAlpha(f.duck, to, to > f.duck ? FENCE_DUCK_RATE : FENCE_RISE_RATE, dt);
+      f.fader.root.position.y = -f.duck * FENCE_HEIGHT * f.fader.root.scale.y * (1 - FENCE_STUB);
+    }
   }
 
   /** 집 업그레이드의 모습: 울타리 단계만큼 높아지고, 가시를 사면 바깥에 말뚝이 선다. */

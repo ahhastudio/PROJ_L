@@ -91,22 +91,28 @@ void main() {
   return m;
 }
 
-/** 굵은 빛줄기: 둥근 머리(-z), 뒤로 가늘어지는 줄기. 흰 심에서 바깥으로 색이 나뉘고 결이 뒤로 흐른다. */
+/** 굵은 빛줄기: 둥근 머리(-z), 뒤로 가늘어지다 불길처럼 갈라지는 줄기. 흰 심에서 바깥으로 색이 나뉘고 결이 뒤로 흐른다. */
 export function makeBeam(c: FxColors, length: number): THREE.Mesh {
   const pts: THREE.Vector2[] = [];
   for (let i = 0; i <= 10; i++) { const a = (i / 10) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(0.001, Math.sin(a)), -Math.cos(a))); }
-  pts.push(new THREE.Vector2(0.3, length));
+  for (let i = 1; i <= 16; i++) { const k = i / 16; pts.push(new THREE.Vector2(Math.max(0.001, (1 - k) ** 0.75), k * length)); }
   const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 32).rotateX(Math.PI / 2), new THREE.ShaderMaterial({
-    uniforms: uniforms(c), side: THREE.DoubleSide,
+    uniforms: uniforms(c, { uLength: { value: length } }), side: THREE.DoubleSide,
     vertexShader: /* glsl */ `${VERT_HEAD}
 void main() { vec3 q = position; ${VERT_TAIL}`,
     fragmentShader: /* glsl */ `${FRAG_HEAD}
+uniform float uLength;
 void main() {
+  // 꼬리는 불길처럼 갈라져 흩어진다
+  float tail = clamp(vP.z / uLength, 0.0, 1.0), turn = atan(vP.y, vP.x);
+  float torn = n3(vec3(cos(turn) * 1.6, sin(turn) * 1.6, vP.z * 0.55 - uTime * 9.0)) * 1.25 + 0.1 - smoothstep(0.2, 0.95, tail) * 1.2;
+  if (torn < 0.0) discard;
   // 가운데 줄 0 → 옆 둘레 1(머리에서는 앞끝이 1)
   float e = max(abs(normalize(vN).x), clamp(-vP.z * 2.6, 0.0, 1.0));
   float flow = n3(vec3(vP.x * 5.0, vP.y * 5.0, vP.z * 0.8 - uTime * 16.0)) - 0.5;
   e += flow * 0.28;
   vec3 col = e < 0.45 ? uHot : e < 0.72 ? uWarm : e < 0.95 ? uDeep : uInk;
+  if (tail > 0.2 && torn < 0.09) col = uInk; else if (tail > 0.2 && torn < 0.2) col = uDeep;
   gl_FragColor = vec4(col, 1.0);
   ${FRAG_TAIL}`,
   }));
