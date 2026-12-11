@@ -1,4 +1,4 @@
-// 메인 화면의 글자: 제목과 협탁 서랍에 얹힌 메뉴(그림은 title/art.webp).
+// 메인 화면의 글자: 제목과 팻말에 얹힌 메뉴(그림은 title/art.webp).
 import './title.css';
 import artUrl from './title/art.webp';
 import logoUrl from './title/logo.webp';
