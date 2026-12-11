@@ -297,7 +297,7 @@ function buildPriest(): Rig {
 /** 파편 색 등에 쓰는 종류별 대표 색. */
 export const ACTOR_COLORS: Record<string, number> = {
   sword: 0x2f6fd6, archer: 0x3f9a4a, mage: 0x6a3fb5, priest: 0xf4f0e6,
-  goblin: 0x6cbf3a, wolf: 0x8a8f9c, orc: 0x7a8f3a, spider: 0x6a3a8a, skeleton: 0xe8e2cc,
+  goblin: 0x6cbf3a, wolf: 0x7f8aa4, orc: 0x7a8f3a, spider: 0x7a52a0, skeleton: 0xe8e2cc,
   golem: 0x8d8a83, demon: 0xc8302a, gatekeeper: 0x5a6a8a, barrier: 0xff6ad5, demonLord: 0x3a2050,
   miniboss: 0x8a4a32, chest: 0xc8902c, knight: 0xd4dae6, humanCastle: 0xece6d6,
   worldTree: 0xe8862e, dwarfHall: 0xb4aea4, dragon: 0xd23c34, giantBones: 0xf0e6cc,
@@ -528,56 +528,76 @@ function buildDemonLord(): Rig {
   return rig;
 }
 
+/** 반쯤 감긴 눈 하나: 흰자, 눈동자, 윗눈꺼풀. */
+function sleepyEye(head: THREE.Object3D, x: number, y: number, z: number, r: number, lid: number, white = 0xfffdf6): void {
+  add(head, ball(r, 10), white, { x, y, z, sz: 0.6 }, 0.012);
+  add(head, ball(r * 0.42, 6), 0x2b1c20, { x: x * 0.97, y: y - r * 0.25, z: z + r * 0.5, sz: 0.5 }, 0);
+  add(head, shared(`lid${r}`, () => new THREE.SphereGeometry(r * 1.1, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2)), lid, { x, y: y - r * 0.02, z, sz: 0.7, rx: 0.15 }, 0);
+}
+
+/** 늑대: 자다 깬 털뭉치. 접힌 귀, 늘어진 혀. */
 function buildWolf(): Rig {
-  const fur = 0x8a8f9c;
+  const fur = 0x7f8aa4, light = 0xc9d0de, dark = 0x566078;
   const rig = newRig('beast');
-  rig.hipsY = 0.5;
-  rig.hips.position.y = 0.5;
-  add(rig.hips, box(0.42, 0.42, 1.0), fur, { y: 0.1 }, 0.03);
-  add(rig.hips, box(0.46, 0.46, 0.42), 0xb8bcc8, { y: 0.14, z: 0.35 }, 0.03);    // 갈기
-  const head = group(rig.hips, 0, 0.3, 0.55);
-  add(head, box(0.34, 0.32, 0.36), fur, { y: 0.05, z: 0.1 }, 0.03);
-  add(head, box(0.2, 0.17, 0.28), 0xa8adb8, { y: -0.02, z: 0.38 }, 0.025);        // 주둥이
-  add(head, box(0.07, 0.07, 0.05), 0x1a1418, { y: 0.04, z: 0.53 }, 0);
-  for (const s of [1, -1]) add(head, cone(0.07, 0.22, 4), fur, { x: s * 0.11, y: 0.3, z: 0.02 }, 0.02);
-  eyes(head, 0.18, 0xffd040, 0.12, 0.035, 0.09, 0.29);
+  rig.hipsY = 0.42;
+  rig.hips.position.y = 0.42;
+  add(rig.hips, ball(0.34, 12), fur, { y: 0.08, z: -0.12, sz: 1.5 }, 0.025);
+  add(rig.hips, ball(0.3, 10), light, { y: 0, z: 0.08, sz: 1.2 }, 0);
+  add(rig.hips, ball(0.36, 10), dark, { y: 0.16, z: 0.22, sz: 0.7 }, 0.02);      // 목털
+  const head = group(rig.hips, 0, 0.36, 0.42);
+  add(head, ball(0.36, 14), fur, { sx: 1.12, sy: 0.92 }, 0.025);
+  add(head, ball(0.19, 10), light, { y: -0.1, z: 0.3, sz: 1.15, sy: 0.8 }, 0.02);      // 주둥이
+  add(head, ball(0.065, 8), 0x2b1c20, { y: -0.02, z: 0.52 }, 0);
+  add(head, box(0.1, 0.04, 0.16), 0xf08090, { x: 0.07, y: -0.23, z: 0.4, rx: 0.5 }, 0.012);   // 혀
+  for (const s of [1, -1]) {
+    add(head, cone(0.12, 0.3, 6), dark, { x: s * 0.25, y: 0.36, rz: s * -0.45, sz: 0.6 }, 0.02);
+    sleepyEye(head, s * 0.16, 0.08, 0.28, 0.095, dark);
+  }
   rig.head = head;
-  const tail = group(rig.hips, 0, 0.22, -0.5);
-  add(tail, cone(0.09, 0.55, 6), 0x9aa0ac, { y: 0.0, z: -0.2, rx: -1.9 }, 0.02);
-  const legPos: [number, number, number][] = [[0.14, 0.38, 0], [-0.14, 0.38, Math.PI], [0.14, -0.35, Math.PI], [-0.14, -0.35, 0]];
+  const tail = group(rig.hips, 0, 0.2, -0.55);
+  add(tail, ball(0.14, 8), fur, { y: 0.08, z: -0.14, sz: 1.7, rx: 0.5 }, 0.02);
+  add(tail, ball(0.09, 8), light, { y: 0.2, z: -0.34 }, 0.015);
+  const legPos: [number, number, number][] = [[0.18, 0.2, 0], [-0.18, 0.2, Math.PI], [0.18, -0.42, Math.PI], [-0.18, -0.42, 0]];
   for (const [x, z, phase] of legPos) {
-    const leg = group(rig.pose, x, 0.5, z);
-    add(leg, box(0.12, 0.5, 0.12), 0x6a6f7c, { y: -0.25 }, 0.025);
+    const leg = group(rig.pose, x, 0.4, z);
+    add(leg, cyl(0.09, 0.075, 0.36, 8), fur, { y: -0.2 }, 0.02);
+    add(leg, ball(0.1, 8), light, { y: -0.34, z: 0.04, sy: 0.6, sz: 1.2 }, 0.015);
     rig.legs.push({ g: leg, phase, axis: 'x' });
   }
-  rig.height = 0.9;
+  rig.height = 1.1;
   rig.extra = (t) => { tail.rotation.y = Math.sin(t * 7) * 0.4; };
   return rig;
 }
 
+/** 거미: 여덟 발에 양말을 신은 동글이. */
 function buildSpider(): Rig {
-  const shell = 0x5a3478;
+  const shell = 0x7a52a0, dark = 0x4c3068;
   const rig = newRig('beast');
   rig.hipsY = 0.5;
   rig.hips.position.y = 0.5;
-  add(rig.hips, ball(0.28, 10), 0x4a2a62, { z: 0.15 }, 0.03);
-  add(rig.hips, ball(0.48, 12), shell, { y: 0.12, z: -0.45, sy: 0.85 }, 0.03);
-  add(rig.hips, box(0.3, 0.06, 0.3), 0xd83030, { y: 0.52, z: -0.45, ry: Math.PI / 4 }, 0);   // 등 무늬
-  const head = group(rig.hips, 0, 0, 0.3);
-  for (let i = 0; i < 4; i++) add(head, ball(0.045, 6), 0xff3030, { x: (i - 1.5) * 0.08, y: 0.1 + (i % 2) * 0.05, z: 0.12 }, 0, true);
-  for (const s of [1, -1]) add(head, cone(0.03, 0.16, 4), 0x2a1838, { x: s * 0.08, y: -0.12, z: 0.15, rx: 2.6 }, 0.015);
+  add(rig.hips, ball(0.5, 14), shell, { y: 0.2, z: -0.42, sy: 0.9 }, 0.03);
+  for (const [x, y, z, r] of [[0, 0.64, -0.4, 0.15], [0.26, 0.52, -0.62, 0.1], [-0.26, 0.5, -0.24, 0.1]]) add(rig.hips, ball(r, 8), 0xf2c75a, { x, y, z, sy: 0.35 }, 0);    // 등 점무늬
+  const head = group(rig.hips, 0, 0.04, 0.2);
+  add(head, ball(0.34, 12), shell, { sx: 1.1 }, 0.025);
+  for (const s of [1, -1]) {
+    sleepyEye(head, s * 0.15, 0.08, 0.26, 0.12, dark);
+    sleepyEye(head, s * 0.28, 0.24, 0.12, 0.07, dark);
+    add(head, cone(0.04, 0.13, 6), 0xfff6e0, { x: s * 0.08, y: -0.17, z: 0.28, rx: Math.PI }, 0.012);
+  }
   rig.head = head;
   for (let i = 0; i < 4; i++) {
     for (const s of [1, -1]) {
-      const leg = group(rig.pose, s * 0.2, 0.55, 0.25 - i * 0.17);
+      const leg = group(rig.pose, s * 0.2, 0.55, 0.2 - i * 0.17);
       leg.rotation.y = s * (0.5 - i * 0.33);
-      const knee = group(leg, s * 0.4, 0.15, 0);
-      add(leg, box(0.45, 0.07, 0.07), 0x3a2050, { x: s * 0.2, y: 0.08, rz: s * 0.35 }, 0.02);
-      add(knee, box(0.07, 0.75, 0.07), 0x3a2050, { x: s * 0.12, y: -0.35, rz: s * 0.3 }, 0.02);
+      add(leg, cyl(0.055, 0.065, 0.5, 6), dark, { x: s * 0.2, y: 0.08, rz: s * -1.15 }, 0.018);
+      const knee = group(leg, s * 0.42, 0.17, 0);
+      add(knee, ball(0.08, 6), dark, {}, 0.015);
+      add(knee, cyl(0.06, 0.05, 0.6, 6), dark, { x: s * 0.1, y: -0.32, rz: s * 0.3 }, 0.018);
+      add(knee, ball(0.095, 8), i % 2 ? 0xff9ab8 : 0x7fd0e8, { x: s * 0.2, y: -0.64, sy: 0.8 }, 0.015);      // 양말
       rig.legs.push({ g: leg, phase: (i + (s > 0 ? 0 : 1)) % 2 === 0 ? 0 : Math.PI, axis: 'z' });
     }
   }
-  rig.height = 0.9;
+  rig.height = 1.1;
   return rig;
 }
 

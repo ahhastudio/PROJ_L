@@ -22,6 +22,13 @@ HEROES = {   # 눈썹 색, 눈 간격, 눈 크기, 입 높이, 수염 자국, �
     # 몬스터: 눈꺼풀·흰자 색도 다르다
     'goblin': dict(brow=(48, 74, 24, 255), ex=.2, r=.125, mz=1.36, stubble=False, lash=False, lid=(84, 142, 44, 255), white=(255, 240, 150, 255), blush=(70, 120, 40, 130)),
     'orc': dict(brow=(52, 44, 34, 255), ex=.155, r=.08, mz=1.37, stubble=True, lash=False, lid=(104, 124, 62, 255), white=(255, 250, 230, 255), blush=(190, 110, 70, 110)),
+    'skeleton': dict(brow=(120, 104, 84, 255), ex=.2, r=.135, mz=1.33, stubble=False, lash=False, lid=(205, 192, 164, 255), white=(52, 38, 52, 255), pupil=(150, 255, 214, 255), blush=(0, 0, 0, 0)),
+    'demon': dict(brow=(60, 14, 22, 255), ex=.18, r=.11, mz=1.37, stubble=False, lash=False, lid=(164, 44, 40, 255), white=(255, 232, 120, 255), blush=(120, 20, 30, 130)),
+    'golem': dict(brow=(82, 110, 62, 255), ex=.2, r=.11, mz=1.37, stubble=False, lash=False, lid=(112, 108, 100, 255), white=(140, 244, 255, 255), blush=(0, 0, 0, 0)),
+    'knight': dict(brow=(140, 92, 48, 255), ex=.17, r=.1, mz=1.385, stubble=True, lash=False),
+    'gatekeeper': dict(brow=(50, 42, 62, 255), ex=.18, r=.095, mz=1.4, stubble=True, lash=False, lid=(104, 92, 144, 255), blush=(90, 60, 130, 130)),
+    'demonLord': dict(brow=(30, 16, 40, 255), ex=.19, r=.12, mz=1.37, stubble=False, lash=False, lid=(92, 62, 122, 255), white=(255, 210, 90, 255), blush=(170, 50, 120, 130)),
+    'miniboss': dict(brow=(64, 30, 20, 255), ex=.2, r=.1, mz=1.3, stubble=False, lash=False, lid=(126, 70, 48, 255), white=(255, 226, 150, 255), blush=(150, 60, 44, 130)),
 }
 EZ = 1.585
 
@@ -73,7 +80,7 @@ def brows(c, h, mood):
 def eye(c, h, sg, lid, pupil=.042, look=(0, -.02)):
     x, r = sg * h['ex'], h['r']
     c.ell(x, EZ, r, r, h.get('white', WHITE))
-    c.ell(x + look[0], EZ + look[1], pupil, pupil * 1.1, INK)
+    c.ell(x + look[0], EZ + look[1], pupil, pupil * 1.1, h.get('pupil', INK))
     c.ell(x + look[0] - pupil * .35, EZ + look[1] + pupil * .4, pupil * .32, pupil * .32, WHITE)
     if lid > 0:      # 눈꺼풀: 위에서 lid(0..1)만큼 덮는다
         zc = EZ + r - 2 * r * lid

@@ -255,48 +255,6 @@
     },
     "walkSpeed": 1.9
   },
-  "skeleton": {
-    "url": "skeleton.glb",
-    "scale": 0.31,
-    "yaw": 0,
-    "color": "#ccb899",
-    "clips": {
-      "idle": "Skeleton_Idle",
-      "walk": "Skeleton_Running",
-      "charge": "Skeleton_Idle",
-      "sweep": "Skeleton_Running",
-      "attack": "Skeleton_Attack",
-      "death": "Skeleton_Death"
-    }
-  },
-  "spider": {
-    "url": "spider.glb",
-    "scale": 0.38,
-    "yaw": 0,
-    "color": "#414141",
-    "clips": {
-      "idle": "Spider_Idle",
-      "walk": "Spider_Walk",
-      "charge": "Spider_Idle",
-      "sweep": "Spider_Walk",
-      "attack": "Spider_Attack",
-      "death": "Spider_Death"
-    }
-  },
-  "wolf": {
-    "url": "wolf.glb",
-    "scale": 0.24,
-    "yaw": 0,
-    "color": "#7c8496",
-    "clips": {
-      "idle": "Wolf_Idle",
-      "walk": "Wolf_Walking",
-      "charge": "Wolf_Idle",
-      "sweep": "Wolf_Walking",
-      "attack": "Wolf_Attack",
-      "death": "Wolf_Death"
-    }
-  },
   "goblin": {
     "url": "goblin.glb",
     "animUrl": "hero-anims.glb",
@@ -340,5 +298,234 @@
     "outlineSkip": [
       "Face"
     ]
+  },
+  "skeleton": {
+    "url": "skeleton.glb",
+    "animUrl": "hero-anims.glb",
+    "scale": 0.86,
+    "yaw": 0,
+    "color": "#efe6d2",
+    "clips": {
+      "idle": "Unarmed_Idle",
+      "walk": "Walking_A",
+      "hit": "Hit_A",
+      "death": "Death_A",
+      "sweep": "Interact",
+      "charge": "Idle",
+      "attack": "2H_Melee_Attack_Chop",
+      "rest": "Sit_Floor_Idle"
+    },
+    "walkSpeed": 0.7,
+    "outline": 0.025,
+    "outlineSkip": [
+      "Face"
+    ]
+  },
+  "demon": {
+    "url": "demon.glb",
+    "animUrl": "hero-anims.glb",
+    "scale": 1.25,
+    "yaw": 0,
+    "color": "#d8483c",
+    "clips": {
+      "idle": "Unarmed_Idle",
+      "walk": "Walking_A",
+      "hit": "Hit_A",
+      "death": "Death_A",
+      "sweep": "Interact",
+      "charge": "Idle",
+      "attack": "2H_Melee_Attack_Chop",
+      "rest": "Sit_Floor_Idle"
+    },
+    "walkSpeed": 1,
+    "outline": 0.025,
+    "outlineSkip": [
+      "Face"
+    ],
+    "weapon": {
+      "from": "demon",
+      "bone": "hand_r",
+      "offset": [
+        0,
+        0.1388888888888889,
+        0
+      ],
+      "rotation": [
+        3.1416,
+        1.5708,
+        0
+      ],
+      "scale": 1
+    }
+  },
+  "golem": {
+    "url": "golem.glb",
+    "animUrl": "hero-anims.glb",
+    "scale": 1.6,
+    "yaw": 0,
+    "color": "#9a968c",
+    "clips": {
+      "idle": "Unarmed_Idle",
+      "walk": "Walking_A",
+      "hit": "Hit_A",
+      "death": "Death_A",
+      "sweep": "Interact",
+      "charge": "Idle",
+      "attack": "2H_Melee_Attack_Chop",
+      "rest": "Sit_Floor_Idle"
+    },
+    "walkSpeed": 1.2,
+    "outline": 0.04,
+    "outlineSkip": [
+      "Face"
+    ]
+  },
+  "knight": {
+    "url": "knight.glb",
+    "animUrl": "hero-anims.glb",
+    "scale": 1.15,
+    "yaw": 0,
+    "color": "#d4dae6",
+    "clips": {
+      "idle": "Unarmed_Idle",
+      "walk": "Walking_A",
+      "hit": "Hit_A",
+      "death": "Death_A",
+      "sweep": "Interact",
+      "charge": "Idle",
+      "attack": "2H_Melee_Attack_Chop",
+      "rest": "Sit_Floor_Idle"
+    },
+    "walkSpeed": 0.9,
+    "outline": 0.025,
+    "outlineSkip": [
+      "Face"
+    ],
+    "weapon": {
+      "from": "knight",
+      "bone": "hand_r",
+      "offset": [
+        0,
+        0.12777777777777777,
+        0
+      ],
+      "rotation": [
+        3.1416,
+        1.5708,
+        0
+      ],
+      "scale": 0.8
+    }
+  },
+  "gatekeeper": {
+    "url": "gatekeeper.glb",
+    "animUrl": "hero-anims.glb",
+    "scale": 1.9,
+    "yaw": 0,
+    "color": "#8f80b4",
+    "clips": {
+      "idle": "Unarmed_Idle",
+      "walk": "Walking_A",
+      "hit": "Hit_A",
+      "death": "Death_A",
+      "sweep": "Interact",
+      "charge": "Idle",
+      "attack": "2H_Melee_Attack_Chop",
+      "rest": "Sit_Floor_Idle"
+    },
+    "walkSpeed": 1.5,
+    "outline": 0.04,
+    "outlineSkip": [
+      "Face"
+    ],
+    "weapon": {
+      "from": "gatekeeper",
+      "bone": "hand_r",
+      "offset": [
+        0,
+        0.2111111111111111,
+        0
+      ],
+      "rotation": [
+        3.1416,
+        1.5708,
+        0
+      ],
+      "scale": 1
+    }
+  },
+  "demonLord": {
+    "url": "demonLord.glb",
+    "animUrl": "hero-anims.glb",
+    "scale": 3.0,
+    "yaw": 0,
+    "color": "#8a64ac",
+    "clips": {
+      "idle": "Unarmed_Idle",
+      "walk": "Walking_A",
+      "hit": "Hit_A",
+      "death": "Death_A",
+      "sweep": "Interact",
+      "charge": "Idle",
+      "attack": "2H_Melee_Attack_Chop",
+      "rest": "Sit_Floor_Idle"
+    },
+    "walkSpeed": 2.4,
+    "outline": 0.04,
+    "outlineSkip": [
+      "Face"
+    ],
+    "weapon": {
+      "from": "demonLord",
+      "bone": "hand_r",
+      "offset": [
+        0,
+        0.3333333333333333,
+        0
+      ],
+      "rotation": [
+        3.1416,
+        1.5708,
+        0
+      ],
+      "scale": 1
+    }
+  },
+  "miniboss": {
+    "url": "miniboss.glb",
+    "animUrl": "hero-anims.glb",
+    "scale": 2.4,
+    "yaw": 0,
+    "color": "#a8654a",
+    "clips": {
+      "idle": "Unarmed_Idle",
+      "walk": "Walking_A",
+      "hit": "Hit_A",
+      "death": "Death_A",
+      "sweep": "Interact",
+      "charge": "Idle",
+      "attack": "2H_Melee_Attack_Chop",
+      "rest": "Sit_Floor_Idle"
+    },
+    "walkSpeed": 1.9,
+    "outline": 0.04,
+    "outlineSkip": [
+      "Face"
+    ],
+    "weapon": {
+      "from": "miniboss",
+      "bone": "hand_r",
+      "offset": [
+        0,
+        0.26666666666666666,
+        0
+      ],
+      "rotation": [
+        3.1416,
+        1.5708,
+        0
+      ],
+      "scale": 1
+    }
   }
 }
