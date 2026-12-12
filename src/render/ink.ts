@@ -28,8 +28,8 @@ float inkNoise(vec3 p) {
 /** 펜 빗금 한 겹: 굵기가 들쭉날쭉하고 군데군데 끊긴다. w = 굵기 0..1 */
 float inkLine(vec2 q, float freq, float w) {
   float n = inkNoise(vec3(q * freq * 0.22, 3.0));
-  float x = q.x * freq + (n - 0.5) * 1.1;
-  float thick = w * (0.45 + 0.9 * inkNoise(vec3(floor(x) * 7.3, q.y * freq * 0.35, 1.0)));
+  float x = q.x * freq + (n - 0.5) * 0.35;
+  float thick = w * (0.8 + 0.35 * inkNoise(vec3(floor(x) * 7.3, q.y * freq * 0.12, 1.0)));
   float d = abs(fract(x) - 0.5) * 2.0, aa = fwidth(x) * 2.0;
   return 1.0 - smoothstep(thick - aa, thick + aa, d);
 }
@@ -45,17 +45,17 @@ const FRAG_MAIN = /* glsl */ `
   float dist = length(vViewPosition), far = 1.0 - smoothstep(35.0, 90.0, dist);
   // 얼룩진 색
   float blot = inkNoise(vInkP * 2.3) * 0.6 + inkNoise(vInkP * 7.0) * 0.4;
-  outgoingLight *= 1.0 + (blot - 0.5) * 0.34 * far;
+  outgoingLight *= 1.0 + (blot - 0.5) * 0.18 * far;
   #if NUM_DIR_LIGHTS > 0
     vec3 full = BRDF_Lambert(diffuseColor.rgb) * directionalLights[0].color;
     float lit = dot(reflectedLight.directDiffuse, vec3(1.0)) / max(dot(full, vec3(1.0)), 1e-5);
-    // 화면에서 약 9픽셀 간격이 되게
-    float lod = log2(105.0 / max(dist, 0.3));
+    // 화면에서 약 12픽셀 간격이 되게
+    float lod = log2(80.0 / max(dist, 0.3));
     vec2 a = vec2(q.x * 0.82 + q.y * 0.57, q.y * 0.82 - q.x * 0.57), b = vec2(q.x * 0.82 - q.y * 0.57, q.y * 0.82 + q.x * 0.57);
     float ink = 0.0;
     if (far > 0.0) {
-      if (lit < 0.6) ink = inkHatch(a, lod, 0.24) * 0.75;
-      if (lit < 0.2) ink = max(ink, inkHatch(b, lod, 0.17) * 0.75);
+      ink = inkHatch(a, lod, 0.22) * 0.6 * (1.0 - smoothstep(0.4, 0.5, lit));
+      ink = max(ink, inkHatch(b, lod, 0.16) * 0.6 * (1.0 - smoothstep(0.12, 0.2, lit)));
     }
     outgoingLight *= mix(vec3(1.0), vec3(0.62, 0.6, 0.72), (1.0 - smoothstep(0.5, 0.62, lit)) * 0.6);
     outgoingLight = mix(outgoingLight, outgoingLight * 0.2, ink * far);
@@ -91,17 +91,17 @@ vec3 chroma(vec3 c) { return c / max(dot(c, vec3(1.0)), 0.25); }
 void main() {
   vec2 px = uDpr / uRes;
   // 손으로 그은 듯 선이 살짝 흔들린다
-  vec2 uv = vUv + (vec2(noise(vUv / px * 0.05), noise(vUv / px * 0.05 + 71.0)) - 0.5) * px * 1.2;
+  vec2 uv = vUv + (vec2(noise(vUv / px * 0.05), noise(vUv / px * 0.05 + 71.0)) - 0.5) * px * 0.6;
   uv = clamp(uv, px * 3.0, 1.0 - px * 3.0);
   float z = distAt(uv);
-  float w = mix(1.15, 0.6, smoothstep(8.0, 40.0, z)) * (0.65 + 0.7 * noise(vUv / px * 0.018 + 13.0));
+  float w = mix(1.15, 0.6, smoothstep(8.0, 40.0, z)) * (0.8 + 0.4 * noise(vUv / px * 0.018 + 13.0));
   vec2 e = px * w;
   float l = 1.0 / distAt(uv - vec2(e.x, 0.0)), r = 1.0 / distAt(uv + vec2(e.x, 0.0)), d = 1.0 / distAt(uv - vec2(0.0, e.y)), u = 1.0 / distAt(uv + vec2(0.0, e.y));
   float lap = (abs(l + r - 2.0 / z) + abs(d + u - 2.0 / z)) * z;
   float edge = smoothstep(0.03, 0.12, lap) * (1.0 - smoothstep(12.0, 40.0, z) * 0.75);
   vec3 n1 = normAt(uv + e, px), n2 = normAt(uv - e, px), n3 = normAt(uv + vec2(e.x, -e.y), px), n4 = normAt(uv + vec2(-e.x, e.y), px);
   float crease = max(1.0 - dot(n1, n2), 1.0 - dot(n3, n4));
-  edge = max(edge, smoothstep(0.35, 0.9, crease) * 0.75 * (1.0 - smoothstep(9.0, 20.0, z)));
+  edge = max(edge, smoothstep(0.5, 1.0, crease) * 0.7 * (1.0 - smoothstep(9.0, 20.0, z)));
   vec3 c1 = chroma(texture2D(tColor, uv + e).rgb), c2 = chroma(texture2D(tColor, uv - e).rgb), c3 = chroma(texture2D(tColor, uv + vec2(e.x, -e.y)).rgb), c4 = chroma(texture2D(tColor, uv + vec2(-e.x, e.y)).rgb);
   edge = max(edge, smoothstep(0.2, 0.42, max(distance(c1, c2), distance(c3, c4))) * 0.7 * (1.0 - smoothstep(9.0, 20.0, z)));
   edge *= 1.0 - smoothstep(45.0, 130.0, z);
@@ -112,7 +112,7 @@ void main() {
   c = mix(c, c * c * (3.0 - 2.0 * c), 0.4);
   c *= vec3(1.02, 0.99, 0.93);
   float grain = noise(vUv / px * 0.9) * 0.6 + noise(vUv / px * 0.33 + 9.0) * 0.4;
-  c *= 0.965 + 0.07 * grain;
+  c *= 0.98 + 0.035 * grain;
   vec2 v = vUv - 0.5;
   c *= 1.0 - 0.16 * smoothstep(0.25, 0.75, dot(v, v) * 1.6);
   gl_FragColor = vec4(mix(c, vec3(0.06, 0.04, 0.06), edge), 1.0);
