@@ -74,6 +74,19 @@ describe('chargeLayers (차지 연출 층의 세기)', () => {
 
 describe('합동기 컷인의 길이', () => {
   const c = T.cutIn;
+  it('2인 컷만 별도 시간으로 재생하고 건너뛰기와 시간 상한을 지킨다', () => {
+    expect(cutInSeconds(2, T)).toBe(c.duoSeconds);
+    expect(cutInSeconds(3, T)).toBeCloseTo(c.baseSeconds + 2 * c.sliverSeconds);
+    expect(cutInSeconds(2, { ...T, cutIn: { ...c, duoSeconds: 3 } })).toBe(c.maxSeconds);
+    const cut = new CutIn(c);
+    cut.start(cutInSeconds(2, T), 2);
+    cut.update(c.duoSeconds * 0.56);
+    expect(cut.timeScale).toBe(0);
+    cut.skip();
+    cut.update(c.snapSeconds + 0.001);
+    expect(cut.active).toBe(false);
+    expect(cut.timeScale).toBe(1);
+  });
   it('인원이 많을수록 길고 상한을 넘지 않으며, 마지막 얼굴도 0.3초는 온전히 보인다', () => {
     expect(cutInSeconds(1, T)).toBeCloseTo(c.baseSeconds);
     expect(cutInSeconds(4, T)).toBeGreaterThan(cutInSeconds(2, T));

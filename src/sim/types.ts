@@ -87,7 +87,7 @@ export interface SpectacleTuning {
   unlocks: { edge: number; aura: number; dust: number; cracks: number; shake: number; focus: number; sky: number; lightning: number };
   charge: { glow: number[]; readySeconds: number; shakeMax: number; pushIn: number; lightningFrom: number };
   cutIn: {
-    baseSeconds: number; maxSeconds: number; sliverSeconds: number;
+    baseSeconds: number; duoSeconds: number; maxSeconds: number; sliverSeconds: number;
     slideSeconds: number; snapSeconds: number; skipAfter: number; stagger: number;
   };
   /** seconds·bossSeconds는 단계별. runBudget: 한 판에서 멈춤으로 쓰는 실제 시간의 상한(초) */

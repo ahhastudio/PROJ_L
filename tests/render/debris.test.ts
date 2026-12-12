@@ -19,6 +19,39 @@ describe('Debris (파편 풀)', () => {
     expect(m.determinant()).toBe(0);
   });
 
+  it('나무, 집, 돌은 서로 다른 형상을 그리며 한도를 공유한다', () => {
+    const parent = new THREE.Group();
+    const d = new Debris(parent, 6);
+    for (const shape of ['chunk', 'leaf', 'beam', 'log', 'brick', 'tile'] as const) d.emit({ ...spawn, shape });
+    d.update(0.01);
+    const batches = parent.children as THREE.InstancedMesh[];
+    expect(batches.filter(m => m.visible)).toHaveLength(6);
+    expect(new Set(batches.map(m => m.geometry)).size).toBe(6);
+    d.emit({ ...spawn, shape: 'leaf' });
+    d.update(0.02);
+    expect(d.mesh.visible).toBe(false);
+    expect(batches.find(m => m.name === 'leaf')?.count).toBe(2);
+    expect(batches.reduce((sum, m) => sum + m.count, 0)).toBe(6);
+    d.clear();
+    expect(batches.every(m => !m.visible && m.count === 0)).toBe(true);
+  });
+
+  it('같은 높이에서 날아간 나뭇잎은 통나무보다 천천히 떨어진다', () => {
+    const parent = new THREE.Group();
+    const d = new Debris(parent, 2);
+    for (const shape of ['log', 'leaf'] as const) d.emit({ ...spawn, shape, y: 3, vy: 0, life: 2 });
+    for (let i = 0; i < 30; i++) d.update(0.02);
+    const height = (name: string) => {
+      const mat = new THREE.Matrix4();
+      (parent.getObjectByName(name) as THREE.InstancedMesh).getMatrixAt(0, mat);
+      return mat.elements[13];
+    };
+    expect(height('leaf')).toBeGreaterThan(height('log') + 1);
+    d.update(2);
+    expect(d.live).toBe(0);
+    expect(parent.children.every(m => !m.visible)).toBe(true);
+  });
+
   it('clear는 모든 조각을 거둔다', () => {
     const d = new Debris(new THREE.Group(), 10);
     d.emit(spawn);

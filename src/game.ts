@@ -437,6 +437,7 @@ export class Game {
     hud.gold = Math.max(0, hud.gold - this.coins.flow.pending);      // 날아가는 금화는 닿을 때 더해 보인다
     hud.napping = this.blackout.showing;
     hud.canBuy = mode === 'yard' && this.data.nodes.some((n) => canBuy(this.progress, n.id, this.data));
+    if (this.spectacle.cutting && this.spectacle.cutIn.count === 2) hud.phase = 'hidden';
     this.hud.update(hud);
     this.input.touchButton('tree')?.classList.toggle('glow', hud.canBuy);
     this.party.update(dt);
@@ -746,9 +747,7 @@ export class Game {
     this.spectacle.launch(launch.chargeRatio, union?.members);
     this.beat.start(beatSeconds(this.spectacle.tier, this.data.balance.spectacle), union !== null);
     this.party.setCharge(union ? 1 : 0, union?.members);
-    if (union) {
-      this.hud.toast(`Team Attack! ${union.name}`, 1.2);
-    }
+    if (union && union.members.length !== 2) this.hud.toast(`Team Attack! ${union.name}`, 1.2);
     const open = union ? openBeasts(p, this.data) : [];
     this.effects.setBeasts(open);
     this.beastShot = -1;
@@ -797,7 +796,10 @@ export class Game {
     // 컷인 동안 0, 큰 처치 멈춤 동안 느리게: sim 고정 단계와 이펙트가 이 시간으로 간다(실제 시간 기록은 그대로)
     const fx = this.spectacle.runDt(dt);
     this.fxDt = fx;
-    if (wasCut && !this.spectacle.cutting) this.party.setCharge(0);
+    if (wasCut && !this.spectacle.cutting) {
+      this.party.setCharge(0);
+      if (sim.union?.members.length === 2) this.hud.toast(`Team Attack! ${sim.union.name}`, 1.2);
+    }
     // 공격 박자: 컷인이 먹은 프레임 다음부터. 시작하는 프레임에 파티가 차례 공격을 예약한다(sim 발사가 먼저 오면 그때 휘두른다).
     // sim은 이 프레임부터 평소대로 돈다: 박자는 화면(카메라·동작)만 늦추고 sim 시간·실제 시간을 늘리지 않는다.
     if (this.beat.update(dt, wasCut)) {

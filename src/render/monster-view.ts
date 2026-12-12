@@ -1,7 +1,7 @@
 // 들판 몬스터 배우. 초점 둘레의 들판 무리(시드로 칸마다 정해짐)와 남은 이벤트 대상을 보여 주고,
 // 판 중에는 발사선 몬스터(RunSim 목록)의 체력·생사를 key로 덮어쓴다. 같은 몬스터는 판 전후로 같은 배우다.
 //
-// 처치: 보통 몬스터는 배우를 바로 거두고(Effects가 몸 색 조각을 흩뿌린다), 이벤트 대상·마왕은 쓰러지는 동작을 보인다.
+// 처치: 보통 몬스터는 눌렸다 공중으로 튀고, 이벤트 대상·마왕은 쓰러지는 동작을 보인다.
 // 표시 한도: 초점에서 가까운 순으로 상세 배우 DETAIL_MAX마리, 그 밖 MARKER_RANGE까지는 종류마다 한 번에 그리는 값싼 몸(인스턴스 메시).
 // 기술을 빨리 따라가도 프레임 일이 묶이도록:
 //  - 들판은 칸 단위로 캐시한다. 초점의 칸이 바뀔 때만 새로 들어온 칸을 만들고 멀어진 칸을 버린다.
@@ -58,7 +58,8 @@ interface Rec {
   shadow: boolean;
 }
 
-interface Dying { actor: Actor; kind: string; t: number; }
+const POP_SECONDS = 0.48;
+interface Dying { actor: Actor; kind: string; t: number; pop: boolean; yaw: number; side: number; }
 
 export class MonsterView implements MonsterLookup {
   private readonly stage: Stage;
@@ -194,18 +195,13 @@ export class MonsterView implements MonsterLookup {
     const actor = r.actor;
     r.actor = null;
     this.withActor.delete(r);
-    // 보통 몬스터는 그 자리에서 조각나 흩어진다(파편은 Effects): 몸은 바로 거둔다.
-    // 이벤트 대상·마왕은 쓰러지는 동작을 끝까지 보여 준다.
-    if (!r.special && m.type !== 'demonLord') {
-      this.release(r.type, actor);
-      return;
-    }
+    const pop = !r.special && m.type !== 'demonLord';
     if (this.dying.length >= MAX_DYING) {
       const old = this.dying.shift()!;
       this.release(old.kind, old.actor);
     }
-    actor.play('death');
-    this.dying.push({ actor, kind: r.type, t: 0 });
+    actor.play(pop ? 'hit' : 'death');
+    this.dying.push({ actor, kind: r.type, t: 0, pop, yaw: actor.object.rotation.y, side: m.id % 2 ? 1 : -1 });
   }
 
   update(focusX: number, focusY: number, dt: number): void {
@@ -247,7 +243,21 @@ export class MonsterView implements MonsterLookup {
       const dd = this.dying[i];
       dd.t += dt;
       dd.actor.update(dt);
-      if (dd.t >= ANIM_SECONDS.death) {
+      if (dd.pop) {
+        // 발밑이 눌리는 0.06초 뒤 뒤로 한 바퀴. 마지막에는 별과 함께 작아진다.
+        const body = dd.actor.object;
+        const k = THREE.MathUtils.clamp((dd.t - 0.06) / (POP_SECONDS - 0.06), 0, 1);
+        const squeeze = 1 - 0.48 * Math.sin(Math.PI * Math.min(dd.t / 0.09, 1)) + 0.23 * Math.sin(k * Math.PI * 2);
+        const fade = 1 - THREE.MathUtils.smoothstep(k, 0.55, 1);
+        const w = fade / Math.sqrt(squeeze);
+        body.scale.set(w, squeeze * fade, w);
+        body.position.y = 6.5 * k * (1 - k) + k;
+        body.rotation.set(-k * Math.PI * 1.85, dd.yaw, dd.side * k * 0.85, 'YXZ');
+        const travel = Math.max(0, Math.min(dt, dd.t - 0.06)) * 5;
+        body.position.x -= Math.sin(dd.yaw) * travel;
+        body.position.z -= Math.cos(dd.yaw) * travel;
+      }
+      if (dd.t >= (dd.pop ? POP_SECONDS : ANIM_SECONDS.death)) {
         this.release(dd.kind, dd.actor);
         this.dying.splice(i, 1);
       }
@@ -295,6 +305,8 @@ export class MonsterView implements MonsterLookup {
   }
 
   private clearRun(): void {
+    for (const d of this.dying) this.release(d.kind, d.actor);
+    this.dying.length = 0;
     for (const r of this.runOnly) this.drop(r);
     this.runOnly.clear();
     this.run.clear();
@@ -481,6 +493,8 @@ export class MonsterView implements MonsterLookup {
 
   private release(kind: string, actor: Actor): void {
     actor.object.visible = false;
+    actor.object.rotation.set(0, 0, 0, 'XYZ');
+    actor.object.scale.setScalar(1);
     let pool = this.pools.get(kind);
     if (!pool) { pool = []; this.pools.set(kind, pool); }
     pool.push(actor);
