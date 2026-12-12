@@ -2,10 +2,11 @@
 // 모양은 primitive-rigs.ts(직업·몬스터)와 primitive-landmarks.ts(중간보스·보물상자)에서 만든다.
 import * as THREE from 'three';
 import { ANIM_SECONDS, type Actor, type Anim } from './assets';
+import { FIELD_BOSS_BUILDERS } from './field-bosses';
 import { LANDMARK_BUILDERS } from './primitive-landmarks';
 import { BUILDERS as RIG_BUILDERS, type Rig } from './primitive-rigs';
 
-const BUILDERS: Record<string, () => Rig> = { ...RIG_BUILDERS, ...LANDMARK_BUILDERS };
+const BUILDERS: Record<string, () => Rig> = { ...RIG_BUILDERS, ...LANDMARK_BUILDERS, ...FIELD_BOSS_BUILDERS };
 
 // ── 동작 ──────────────────────────────────────────────────────────
 

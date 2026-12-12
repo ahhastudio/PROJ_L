@@ -64,7 +64,7 @@ export class Wards {
     const light = hexTexture('rgba(10,22,30,1)', 'rgba(40,85,115,1)');
     const dark = hexTexture('rgba(16,0,14,1)', 'rgba(200,90,190,1)');
     z.gatekeepers.forEach((R) => this.addRing(stage, R, WARD_HEIGHT, light, 0.22));
-    this.addRing(stage, z.barrierAt, BARRIER_HEIGHT, dark, 0.5);
+    this.addRing(stage, z.barrierAt, BARRIER_HEIGHT, dark, 0.31);
     this.sanctuary = this.buildSanctuary(stage);
   }
 

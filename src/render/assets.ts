@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import manifest from './asset-manifest.json';
+import { dressMonster } from './field-bosses';
 import { LANDMARK_BUILDERS } from './primitive-landmarks';
 import { createPrimitiveActor } from './primitive-actors';
 import { ACTOR_COLORS, BUILDERS as RIG_BUILDERS, bindWeaponCharge, type Rig } from './primitive-rigs';
@@ -14,7 +15,7 @@ import { STRIKE_AT, attackWeight, heroPose, wrapSpin } from './hero-pose';
 import { WEAPON_CORE } from './hero-weapons';
 import { FACES, faceOf } from './face';
 import { walkClip } from './gait';
-import { addOutline, toonMaterial } from './toon';
+import { addOutline, monsterStencil, toonMaterial } from './toon';
 
 export type Anim = 'idle' | 'charge' | 'attack' | 'hit' | 'death' | 'walk' | 'sweep' | 'rest';
 
@@ -162,8 +163,7 @@ export async function preloadAssets(opts: PreloadOptions = {}): Promise<PreloadR
   const templateOf = async (kind: string): Promise<Template> => {
     const entry = list[kind];
     const [gltf, anims] = await Promise.all([fetchFile(entry.url), entry.animUrl ? fetchFile(entry.animUrl) : null]);
-    const hero = HERO_KINDS.has(kind) ? kind as ClassId : undefined;
-    return prepareTemplate(gltf.scene, anims ? anims.animations : gltf.animations, entry, hero);
+    return prepareTemplate(gltf.scene, anims ? anims.animations : gltf.animations, entry, kind);
   };
   const register = (kind: string, template: Template) => {
     glbFactories.set(kind, () => new GlbActor(template, kind));
@@ -270,7 +270,7 @@ function strideMid(walk: THREE.AnimationClip | undefined): Map<string, THREE.Qua
   return out;
 }
 
-function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[], e: ManifestEntry, hero?: ClassId): Template {
+function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[], e: ManifestEntry, kind: string): Template {
   const model = new THREE.Group();
   model.name = 'glbModel';
   model.add(scene);
@@ -298,6 +298,7 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
   model.updateMatrixWorld(true);
 
   // 툰 재질과 외곽선(외곽선 두께는 m로 받아 메시의 실제 배율로 나눈다)
+  const silhouette = HERO_KINDS.has(kind) ? kind as ClassId : 'monster';
   const cache = new Map<THREE.Material, THREE.Material>();
   const meshes: THREE.Mesh[] = [];
   scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
@@ -306,8 +307,10 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m) => toonFrom(m, cache, e.tint)) : toonFrom(mesh.material, cache, e.tint);
     if (e.outlineSkip?.some((n) => mesh.name.toLowerCase().includes(n.toLowerCase()))) continue;
     mesh.getWorldScale(ws);
-    addOutline(mesh, (e.outline ?? 0.035) / Math.max(1e-6, ws.x), hero);
+    addOutline(mesh, (e.outline ?? 0.035) / Math.max(1e-6, ws.x), silhouette);
   }
+
+  dressMonster(scene, kind);
 
   // 무기 끝·얼굴 소켓: 뼈에 붙이고, 얼굴 소켓의 +z는 배우의 앞을 향하게 한다(컷인 카메라가 그 방향에서 본다)
   for (const [name, s] of Object.entries(e.sockets ?? {}) as [string, SocketEntry][]) {
@@ -434,8 +437,10 @@ class GlbActor implements Actor {
       this.object.add(this.seat);
     }
     this.weaponFx = this.weapon ? bindWeaponCharge(this.weapon) : null;
+    const stencil = this.cls ? undefined : monsterStencil();
     model.traverse((o) => {
       const mesh = o as THREE.Mesh, m = mesh.material as THREE.MeshToonMaterial | undefined;
+      if (stencil && (Array.isArray(m) ? m.some(mat => mat.stencilWrite) : m?.stencilWrite)) mesh.onBeforeRender = stencil;
       if (m?.name !== 'Face' || !m.map) return;
       // 표정은 배우마다 따로 바뀐다(그림 자체는 나눠 쓴다)
       const own = m.clone();

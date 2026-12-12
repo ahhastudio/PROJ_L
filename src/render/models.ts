@@ -44,6 +44,23 @@ export function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return g;
 }
 
+/** 점들을 잇는 굵기가 변하는 관. r(0..1) = 그 자리 반지름. */
+export function limb(points: readonly (readonly [number, number, number])[], r: (t: number) => number, color: number, seg = 24, round = 10): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+  const g = new THREE.TubeGeometry(curve, seg, 1, round, false);
+  const pos = g.getAttribute('position');
+  const c = new THREE.Vector3(), v = new THREE.Vector3();
+  for (let i = 0; i <= seg; i++) {
+    curve.getPointAt(i / seg, c);
+    for (let j = 0; j <= round; j++) {
+      const n = i * (round + 1) + j;
+      v.fromBufferAttribute(pos, n).sub(c).multiplyScalar(Math.max(0.01, r(i / seg))).add(c);
+      pos.setXYZ(n, v.x, v.y, v.z);
+    }
+  }
+  return part(g, color);
+}
+
 /** 밑변 width, 높이 height인 삼각 단면을 z로 depth만큼 민 지붕 형상(가운데 정렬, 바닥 y=0). */
 export function prism(width: number, height: number, depth: number): THREE.BufferGeometry {
   const s = new THREE.Shape();
@@ -374,6 +391,63 @@ export function garden(): THREE.Mesh {
   return mesh;
 }
 
+/** 마왕의 하품을 닮은 성문. 발광부를 같은 조각에 매달아 무너질 때 벽과 함께 움직인다. */
+function demonFacade(gate: THREE.Mesh): void {
+  const stone = 0x635074, lip = 0x39253f, iron = 0x211729, ivory = 0xffdb9a;
+  const stonework = [
+    part(box(33, 18, 6), stone, { y: 9, z: 10 }),
+    part(new THREE.DodecahedronGeometry(17, 1), stone, { y: 23, z: 9, sx: 1.18, sy: 0.95, sz: 0.57 }),
+    part(new THREE.TorusGeometry(10.5, 2.7, 6, 20, Math.PI), lip, { y: 6, z: 18 }),
+    part(new THREE.OctahedronGeometry(4), 0xffb54b, { y: 34, z: 16, sy: 1.4, sz: 0.55 }),
+  ];
+  const light = [
+    part(box(21, 6.5, 1), 0xff4b17, { y: 3, z: 17.6 }),
+    part(cyl(10.5, 10.5, 1, 24), 0xff4b17, { y: 6, z: 17.6, rx: Math.PI / 2 }),
+    part(box(13, 5, 1), 0xffb438, { y: 2.5, z: 18.3 }),
+    part(cyl(6.5, 6.5, 1, 20), 0xffb438, { y: 5, z: 18.3, rx: Math.PI / 2 }),
+  ];
+  for (const s of [-1, 1]) {
+    stonework.push(
+      part(box(5.4, 7, 5.4), lip, { x: s * 10.5, y: 3.5, z: 18 }),
+      limb([[s * 14, 28, 10], [s * 23, 34, 9], [s * 27, 43, 6], [s * 26, 51, 3]], t => 6.5 * (1 - t) + 0.15, ivory, 12, 8),
+      part(cone(2.1, 8, 7), ivory, { x: s * 6.7, y: 10, z: 20, rz: Math.PI + s * -0.2 }),
+      part(box(14, 7, 3), iron, { x: s * 9, y: 24, z: 17, rz: s * 0.31 }),
+      part(box(16, 3.2, 4), lip, { x: s * 10, y: 28, z: 18, rz: s * 0.35 }),
+      part(new THREE.OctahedronGeometry(4), lip, { x: s * 17, y: 17, z: 16, sy: 1.5 }),
+    );
+    light.push(part(new THREE.IcosahedronGeometry(1, 1), 0xffac42, { x: s * 9, y: 23.5, z: 18.7, sx: 5.6, sy: 1.8, sz: 0.8, rz: s * 0.31 }));
+  }
+  const mask = new THREE.Mesh(merge(stonework), toonMaterial(0xffffff, { vertexColors: true, emissive: 0x170c21 }));
+  addOutline(mask, 0.27);
+  gate.add(mask);
+  gate.add(new THREE.Mesh(merge(light), new THREE.MeshBasicMaterial({ vertexColors: true })));
+}
+
+/** 성벽의 용암 틈새와 탑의 등불, 가시가 달린 지붕. 단위는 구운 조각의 좌표다. */
+function demonTrim(m: THREE.Mesh, keep: boolean, wall: boolean): void {
+  const hot: THREE.BufferGeometry[] = [], trim: THREE.BufferGeometry[] = [];
+  if (wall) {
+    for (const x of [-12, 0, 12]) {
+      trim.push(part(box(3.6, 23, 4), 0x594769, { x, y: 11, z: 8 }), part(cone(3, 9), 0x312138, { x, y: 27, z: 8 }));
+      hot.push(part(new THREE.OctahedronGeometry(1.4), 0xff8234, { x, y: 14, z: 10, sy: 3 }));
+    }
+    for (const x of [-6, 6]) hot.push(limb([[x, 0, 7.6], [x - 2, 6, 7.6], [x + 1, 9, 7.6], [x - 1, 15, 7.6]], t => 1.1 - t, 0xff6a27, 9, 5));
+  } else {
+    const h = keep ? 90 : 46, r = keep ? 21 : 12;
+    trim.push(part(cyl(r * 1.2, r, 5, 8), 0x976049, { y: h }), part(cone(r * 1.24, r * 2.7, 8), 0x6f294c, { y: h + r * 1.35 }));
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4, x = Math.sin(a) * r, z = Math.cos(a) * r;
+      trim.push(part(cone(r * 0.21, r * 1.14, 5), 0xe0ad7a, { x, y: h + r * 0.48, z, rz: -0.36 * Math.sin(a), rx: 0.36 * Math.cos(a) }));
+      hot.push(part(new THREE.OctahedronGeometry(1), 0xff9e38, { x: x * 1.14, y: h - 8, z: z * 1.14, sx: 1.7, sz: 1.7, sy: 5 }));
+    }
+    if (keep) for (const s of [-1, 1]) {
+      trim.push(limb([[s * 20, 52, 9], [s * 39, 68, 12], [s * 48, 91, 7], [s * 46, 107, 2]], t => 11 * (1 - t) + 0.2, 0xb99584, 12, 7));
+    }
+  }
+  m.add(new THREE.Mesh(merge(trim), toonMaterial(0xffffff, { vertexColors: true, emissive: 0x130b19 })));
+  m.add(new THREE.Mesh(merge(hot), new THREE.MeshBasicMaterial({ vertexColors: true })));
+}
+
 /** 마왕성. 원점은 성벽 앞면 가운데 바닥. 성은 -z(먼 쪽)로 뻗는다. */
 export function castle(): THREE.Group {
   const g = new THREE.Group();
@@ -383,7 +457,10 @@ export function castle(): THREE.Group {
       const m = new THREE.Mesh(geo, toonMaterial(0xffffff, { vertexColors: true }));
       m.position.set(x, 0, z);
       m.scale.setScalar(s);
+      m.material.emissive.setHex(0x1f1428);
       addOutline(m, 0.3 / s);
+      if (geo === gate) demonFacade(m);
+      else demonTrim(m, geo === keep, geo === wall);
       g.add(m);
     };
     add(gate, 0, -5, 1);
@@ -391,12 +468,6 @@ export function castle(): THREE.Group {
     for (const x of [-92, -54, 54, 92]) add(tower, x, -8, Math.abs(x) > 60 ? 1 : 0.85);
     for (const x of [-19, 19]) add(tower, x, -10, 0.75);
     add(keep, 0, -62, 1);
-    // 성벽 화로와 성문의 붉은 빛
-    for (const x of [-30, -13, 13, 30]) {
-      g.add(solid(cyl(1.4, 0.7, 2.4, 6), 0x241c24, { x, y: 21, z: 3 }, 0.15));
-      g.add(glowing(cone(1.5, 4.5, 5), 0xff6a2a, { x, y: 24.2, z: 3 }));
-    }
-    g.add(glowing(box(8, 9, 0.5), 0xc42a18, { y: 4.5, z: 2.6 }));
     return g;
   }
   const wallC = 0x3b2f3a, darkC = 0x241c24, roofC = 0x7a1424;

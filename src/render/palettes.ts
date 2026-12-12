@@ -34,7 +34,7 @@ const BASE: Record<ZoneId, Palette> = {
   },
   castle: {
     skyTop: 0x1a0610, horizon: 0x7a2420, ground: 0x2f2428, road: 0x4a3434, hazeMax: 0.85, hazeScale: 1600,
-    hemiSky: 0xff9a7a, hemiGround: 0x3a1418, hemi: 1.3, sun: 0xff8a5a, sunI: 1.6,
+    hemiSky: 0xdfc0e6, hemiGround: 0x632444, hemi: 1.52, sun: 0xff995d, sunI: 1.8,
   },
 };
 

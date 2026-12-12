@@ -526,9 +526,17 @@ function buildWolf(): Rig {
   add(head, box(0.1, 0.04, 0.16), 0xf08090, { x: 0.07, y: -0.23, z: 0.4, rx: 0.5 }, 0.012);   // 혀
   for (const s of [1, -1]) {
     add(head, cone(0.12, 0.3, 6), dark, { x: s * 0.25, y: 0.36, rz: s * -0.45, sz: 0.6 }, 0.02);
-    sleepyEye(head, s * 0.16, 0.08, 0.28, 0.095, dark);
+    sleepyEye(head, s * 0.16, 0.08, 0.315, 0.1, dark);
   }
   rig.head = head;
+  // 어긋난 귀와 볼 털, 산책하다 잠든 빨간 목도리.
+  add(rig.hips, cyl(0.365, 0.35, 0.15, 12), 0xdb3542, { y: 0.14, z: 0.26, rx: 0.4 }, 0.012);
+  add(rig.hips, box(0.16, 0.37, 0.11), 0xc02a38, { x: 0.34, y: 0.04, z: 0.31, rz: 0.56 }, 0.014);
+  add(rig.hips, ball(0.077, 8), 0xffbf38, { y: -0.015, z: 0.57 }, 0.009);
+  for (const s of [-1, 1]) {
+    add(head, cone(0.079, 0.2, 5), 0xde9f91, { x: s * 0.255, y: 0.345, z: 0.048, rz: s * -0.45, sz: 0.4 }, 0);
+    for (let j = 0; j < 2; j++) add(head, cone(0.117, 0.27, 6), light, { x: s * (0.34 - j * 0.045), y: -0.07 - j * 0.088, z: 0.118, rz: -s * 1.96 }, 0.01);
+  }
   const tail = group(rig.hips, 0, 0.2, -0.55);
   add(tail, ball(0.14, 8), fur, { y: 0.08, z: -0.14, sz: 1.7, rx: 0.5 }, 0.02);
   add(tail, ball(0.09, 8), light, { y: 0.2, z: -0.34 }, 0.015);
@@ -552,11 +560,17 @@ function buildSpider(): Rig {
   rig.hips.position.y = 0.5;
   add(rig.hips, ball(0.5, 14), shell, { y: 0.2, z: -0.42, sy: 0.9 }, 0.03);
   for (const [x, y, z, r] of [[0, 0.64, -0.4, 0.15], [0.26, 0.52, -0.62, 0.1], [-0.26, 0.5, -0.24, 0.1]]) add(rig.hips, ball(r, 8), 0xf2c75a, { x, y, z, sy: 0.35 }, 0);    // 등 점무늬
-  const head = group(rig.hips, 0, 0.04, 0.2);
+  // 늦잠꾸러기의 잠옷 모자. 뒤로 처진 끝이 걸음에 맞춰 흔들린다.
+  const cap = group(rig.hips, 0, 0.47, 0.16);
+  add(cap, cyl(0.295, 0.31, 0.105, 12), 0xffdfa8, {}, 0.015);
+  add(cap, cone(0.305, 0.46, 10), 0x392d73, { x: 0.063, y: 0.203, rz: -0.34 }, 0.014);
+  add(cap, ball(0.093, 8), 0xffc341, { x: 0.155, y: 0.425 }, 0.011);
+  rig.extra = (t) => { cap.rotation.z = -0.22 + 0.13 * Math.sin(t * 5); };
+  const head = group(rig.hips, 0, 0.09, 0.2);
   add(head, ball(0.34, 12), shell, { sx: 1.1 }, 0.025);
   for (const s of [1, -1]) {
-    sleepyEye(head, s * 0.15, 0.08, 0.26, 0.12, dark);
-    sleepyEye(head, s * 0.28, 0.24, 0.12, 0.07, dark);
+    sleepyEye(head, s * 0.15, 0.08, 0.315, 0.125, dark);
+    sleepyEye(head, s * 0.292, 0.213, 0.18, 0.073, dark);
     add(head, cone(0.04, 0.13, 6), 0xfff6e0, { x: s * 0.08, y: -0.17, z: 0.28, rx: Math.PI }, 0.012);
   }
   rig.head = head;
@@ -568,7 +582,7 @@ function buildSpider(): Rig {
       const knee = group(leg, s * 0.42, 0.17, 0);
       add(knee, ball(0.08, 6), dark, {}, 0.015);
       add(knee, cyl(0.06, 0.05, 0.6, 6), dark, { x: s * 0.1, y: -0.32, rz: s * 0.3 }, 0.018);
-      add(knee, ball(0.095, 8), i % 2 ? 0xff9ab8 : 0x7fd0e8, { x: s * 0.2, y: -0.64, sy: 0.8 }, 0.015);      // 양말
+      add(knee, ball(0.118, 8), i % 2 ? 0xff9ab8 : 0x7fd0e8, { x: s * 0.2, y: -0.64, sy: 0.8 }, 0.015);      // 양말
       rig.legs.push({ g: leg, phase: (i + (s > 0 ? 0 : 1)) % 2 === 0 ? 0 : Math.PI, axis: 'z' });
     }
   }

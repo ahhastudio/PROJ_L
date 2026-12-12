@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { cellMonsters, landmarkMonster, normBearing, peacefulAt } from '../sim/field';
 import type { GameData, Monster, SimEvent } from '../sim/types';
 import { ANIM_SECONDS, actorColor, createActor, type Actor } from './assets';
+import { fieldBossKind } from './field-bosses';
 import { mobBodies } from './horde-view';
 import type { MonsterLookup, StandSpot } from './effects';
 import { cellLoadRange } from './field-cells';
@@ -488,5 +489,6 @@ export class MonsterView implements MonsterLookup {
 
 function newRec(field: Monster | null, special: boolean, runMonster?: Monster): Rec {
   const m = field ?? runMonster!;
-  return { key: m.key, type: m.type, field, special, actor: null, lastWx: Number.NaN, lastWy: Number.NaN, dist: 0, want: false, shadow: false };
+  const type = m.type === 'miniboss' ? fieldBossKind(m.key) : m.type;
+  return { key: m.key, type, field, special, actor: null, lastWx: Number.NaN, lastWy: Number.NaN, dist: 0, want: false, shadow: false };
 }
