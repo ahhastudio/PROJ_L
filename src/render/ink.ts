@@ -90,11 +90,10 @@ vec3 normAt(vec2 uv, vec2 e) {
 vec3 chroma(vec3 c) { return c / max(dot(c, vec3(1.0)), 0.25); }
 void main() {
   vec2 px = uDpr / uRes;
-  // 손으로 그은 듯 선이 살짝 흔들린다
-  vec2 uv = vUv + (vec2(noise(vUv / px * 0.05), noise(vUv / px * 0.05 + 71.0)) - 0.5) * px * 0.6;
-  uv = clamp(uv, px * 3.0, 1.0 - px * 3.0);
+  // 화면에 고정된 흔들림·굵기 무늬는 움직일 때 선이 지글거려서 쓰지 않는다
+  vec2 uv = clamp(vUv, px * 3.0, 1.0 - px * 3.0);
   float z = distAt(uv);
-  float w = mix(1.15, 0.6, smoothstep(8.0, 40.0, z)) * (0.8 + 0.4 * noise(vUv / px * 0.018 + 13.0));
+  float w = mix(1.15, 0.6, smoothstep(8.0, 40.0, z));
   vec2 e = px * w;
   float l = 1.0 / distAt(uv - vec2(e.x, 0.0)), r = 1.0 / distAt(uv + vec2(e.x, 0.0)), d = 1.0 / distAt(uv - vec2(0.0, e.y)), u = 1.0 / distAt(uv + vec2(0.0, e.y));
   float lap = (abs(l + r - 2.0 / z) + abs(d + u - 2.0 / z)) * z;
@@ -118,6 +117,15 @@ void main() {
   gl_FragColor = vec4(mix(c, vec3(0.06, 0.04, 0.06), edge), 1.0);
 }`;
 
+/** 잉크용 그림의 MSAA 표본 수. 휴대폰(특히 iOS)은 다중 표본 깊이를 옮겨 담다 깨져서 땅에 얼룩이 남으므로 끈다.
+ *  주소의 ?msaa=0 / ?msaa=1로 강제할 수 있다. 휴대폰은 화면이 촘촘해 계단이 거의 보이지 않는다. */
+function inkSamples(): number {
+  if (typeof location === 'undefined') return 4;
+  const forced = new URLSearchParams(location.search).get('msaa');
+  if (forced !== null) return forced === '0' ? 0 : 4;
+  return typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 ? 0 : 4;
+}
+
 /** 장면을 따로 그린 뒤 잉크선과 종이 느낌을 입혀 화면에 올린다. */
 export class InkPass {
   private readonly target: THREE.WebGLRenderTarget;
@@ -127,7 +135,7 @@ export class InkPass {
   private readonly size = new THREE.Vector2();
 
   constructor(private readonly gl: THREE.WebGLRenderer) {
-    this.target = new THREE.WebGLRenderTarget(4, 4, { samples: 4, depthTexture: new THREE.DepthTexture(4, 4, THREE.FloatType) });
+    this.target = new THREE.WebGLRenderTarget(4, 4, { samples: inkSamples(), depthTexture: new THREE.DepthTexture(4, 4, THREE.FloatType) });
     // 화면에 바로 그릴 때와 같은 색·섞기로 그리게 한다(sRGB 값 그대로 담는다)
     this.target.texture.colorSpace = THREE.SRGBColorSpace;
     this.target.texture.internalFormat = 'RGBA8';
