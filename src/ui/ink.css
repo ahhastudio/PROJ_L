@@ -18,7 +18,7 @@ body .hud-alert.on { opacity: 1; }
 body .hud-bar-text { font-size: 15px; font-weight: 900; }
 body .hud-run { font-size: 14px; font-weight: 900; }
 body .hud-burst-gold { -webkit-text-stroke-width: 11px; color: #ffcf3f; rotate: -3deg; }
-body .hud-alert { -webkit-text-stroke-width: 12px; color: #ff4a34; }
+body .hud-alert { -webkit-text-stroke-width: min(1.1vw, 12px); color: #ff4a34; }
 
 /* ── 종이 조각 ── */
 body .hud-gold, body .hud-fast, body .hud-toast, body .place-head, body .hud-top.raid .hud-bar-text {

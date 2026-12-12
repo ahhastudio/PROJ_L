@@ -1266,7 +1266,7 @@ export class Game {
 
   // ---------- 습격 ----------
 
-  /** 습격 시작: 몬스터가 한 방향에서 멀리 서 있고, 'RAID!' 경고 동안은 움직이지 않는다. */
+  /** 습격 시작: 몬스터가 한 방향에서 멀리 서 있고, 집 방어 경고 동안은 움직이지 않는다. */
   private startRaid(): void {
     const p = this.progress;
     const b = this.data.balance;
@@ -1309,12 +1309,12 @@ export class Game {
     this.party.setPosts(new Map(CLASS_ORDER.map((c) => [c, sim.posts[sim.postOf(c)]])), sim.bearing);
   }
 
-  /** 배치가 끝났다: 마당 시점으로 돌아와 'RAID!' 경고. */
+  /** 배치가 끝났다: 마당 시점으로 돌아와 집 방어 경고. */
   private warnRaid(): void {
     this.audio.play('warning', .66);
     this.raidPlace.close();
     this.input.resume();
-    this.hud.alert(this.raid!.sim.foe ? FOE_ALERT[this.raid!.sim.foe] : 'RAID!');
+    this.hud.alert(this.raid!.sim.foe ? FOE_ALERT[this.raid!.sim.foe] : 'DEFEND THE HOUSE!');
     this.input.setTouchButtons({ fire: false, tree: false });
     this.raidCamera();
   }

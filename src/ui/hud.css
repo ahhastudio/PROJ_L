@@ -192,7 +192,7 @@ body:has(.touch-ui.on) .hud-tree { display: none !important; }
 }
 .hud-alert {
   position: absolute; left: 50%; top: 36%; transform: translate(-50%, -50%) scale(0.8); pointer-events: none;
-  font-size: 64px; font-weight: 900; color: #ff3a2e; letter-spacing: 0.08em; opacity: 0;
+  white-space: nowrap; font-size: min(6vw, 64px); font-weight: 900; color: #ff3a2e; letter-spacing: 0.08em; opacity: 0;
   text-shadow: 0 0 6px #000, 0 3px 0 #5a0c08, 0 0 24px rgba(255, 58, 46, 0.6);
   transition: opacity 0.2s, transform 0.2s;
 }
