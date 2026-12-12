@@ -4,7 +4,7 @@
 // 닫힘은 onDone으로만 알린다: 게임 입력 재개는 부르는 쪽이 다음 프레임에 한다.
 import './result.css';
 import { ICON } from './hud';;
-import { formatNumber, formatPlayTime } from './format';
+import { formatDistance, formatNumber, formatPlayTime } from './format';
 
 export interface EndingInfo {
   runs: number;
@@ -59,6 +59,17 @@ export class ResultPanel {
     const row = (k: string, v: string) => { el('dt', '', rows, k); el('dd', '', rows, v); };
     row('Runs', formatNumber(e.runs));
     row('Play time', formatPlayTime(e.playSeconds));
+    this.finish(card, ICON.play, onDone);
+  }
+
+  /** 새 최고 기록: 거리와 보너스 골드. 누르면 닫힌다(그 뒤에 잠드는 화면으로). */
+  showBest(distance: number, bonus: number, onDone: () => void): void {
+    const card = this.begin('');
+    el('div', 'result-best', card, 'New Best!');
+    el('div', 'result-title', card, formatDistance(distance));
+    const rows = el('dl', 'result-rows', card);
+    el('dt', '', rows, 'Bonus');
+    el('dd', '', rows, `+${formatNumber(bonus)}`);
     this.finish(card, ICON.play, onDone);
   }
 
