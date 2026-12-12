@@ -162,7 +162,8 @@ export async function preloadAssets(opts: PreloadOptions = {}): Promise<PreloadR
   const templateOf = async (kind: string): Promise<Template> => {
     const entry = list[kind];
     const [gltf, anims] = await Promise.all([fetchFile(entry.url), entry.animUrl ? fetchFile(entry.animUrl) : null]);
-    return prepareTemplate(gltf.scene, anims ? anims.animations : gltf.animations, entry);
+    const hero = HERO_KINDS.has(kind) ? kind as ClassId : undefined;
+    return prepareTemplate(gltf.scene, anims ? anims.animations : gltf.animations, entry, hero);
   };
   const register = (kind: string, template: Template) => {
     glbFactories.set(kind, () => new GlbActor(template, kind));
@@ -269,7 +270,7 @@ function strideMid(walk: THREE.AnimationClip | undefined): Map<string, THREE.Qua
   return out;
 }
 
-function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[], e: ManifestEntry): Template {
+function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[], e: ManifestEntry, hero?: ClassId): Template {
   const model = new THREE.Group();
   model.name = 'glbModel';
   model.add(scene);
@@ -305,7 +306,7 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m) => toonFrom(m, cache, e.tint)) : toonFrom(mesh.material, cache, e.tint);
     if (e.outlineSkip?.some((n) => mesh.name.toLowerCase().includes(n.toLowerCase()))) continue;
     mesh.getWorldScale(ws);
-    addOutline(mesh, (e.outline ?? 0.035) / Math.max(1e-6, ws.x));
+    addOutline(mesh, (e.outline ?? 0.035) / Math.max(1e-6, ws.x), hero);
   }
 
   // 무기 끝·얼굴 소켓: 뼈에 붙이고, 얼굴 소켓의 +z는 배우의 앞을 향하게 한다(컷인 카메라가 그 방향에서 본다)

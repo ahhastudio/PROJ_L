@@ -59,7 +59,7 @@ export class Stage {
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({
-      canvas, antialias: !INK,       // 잉크 화면은 제 그림판에서 계단을 편다
+      canvas, stencil: true, antialias: !INK,       // 잉크 화면은 제 그림판에서 계단을 편다
       powerPreference: 'high-performance', logarithmicDepthBuffer: true,
     });
     // 배포본에서는 셰이더 오류를 묻지 않는다(묻는 동안 화면이 멈춘다)

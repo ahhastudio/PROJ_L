@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { FACE_SIZE_DEFAULT, FACE_SOCKET } from './assets';
 import { WEAPON_CORE } from './hero-weapons';
 import type { Stage } from './scene';
+import { toonTarget } from './toon';
 
 /** 컷인 카메라만 보는 층(배우와 빛에 더 켠다). */
 export const CUTIN_LAYER = 5;
@@ -44,7 +45,7 @@ export class CutInRenderer {
   private readonly size = new THREE.Vector2();
 
   constructor(private readonly stage: Stage) {
-    this.target = new THREE.WebGLRenderTarget(1280, 720, { samples: 4, depthTexture: new THREE.DepthTexture(1280, 720, THREE.FloatType) });
+    this.target = toonTarget(1280, 720, 4);
     this.cam.layers.set(CUTIN_LAYER);
     // 빛도 카메라 층을 따르므로 장면의 빛에 컷인 층을 켠다
     stage.scene.traverse((o) => {
@@ -79,7 +80,7 @@ export class CutInRenderer {
     this.target.scissorTest = false;
     this.target.viewport.set(0, 0, W, H);
     r.setRenderTarget(this.target);
-    r.clear(true, true, false);
+    r.clear(true, true, true);
     const shown = party.map((o) => o.visible);
     const screen = this.size.x / Math.max(1, this.size.y), wide = screen >= 1, tile = cutTileAspect(screen, n);
     for (let i = 0; i < n; i++) {

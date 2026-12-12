@@ -1,6 +1,7 @@
 // 잉크 만화풍(주소에 ?ink=0을 붙이면 끈다): 그늘의 펜 빗금과 얼룩진 색은 툰 재질에서, 안쪽 잉크선과 종이 느낌은 화면 한 장에서 그린다.
 // 빗금은 물체 자리에 붙어 움직이고, 멀어지면 굵기를 유지하며 성기어진다.
 import * as THREE from 'three';
+import { toonTarget } from './toon';
 
 export const INK = typeof location !== 'undefined' && new URLSearchParams(location.search).get('ink') !== '0';
 
@@ -125,7 +126,7 @@ export class InkPass {
   private readonly size = new THREE.Vector2();
 
   constructor(private readonly gl: THREE.WebGLRenderer) {
-    this.target = new THREE.WebGLRenderTarget(4, 4, { samples: inkSamples(), depthTexture: new THREE.DepthTexture(4, 4, THREE.FloatType) });
+    this.target = toonTarget(4, 4, inkSamples());
     // 화면에 바로 그릴 때와 같은 색·섞기로 그리게 한다(sRGB 값 그대로 담는다)
     this.target.texture.colorSpace = THREE.SRGBColorSpace;
     this.target.texture.internalFormat = 'RGBA8';
