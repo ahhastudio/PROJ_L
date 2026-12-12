@@ -9,7 +9,7 @@ import { toonMaterial } from './toon';
 
 const SEGMENTS = 360;
 const GROUND_EDGE = 36000;
-const ROAD_LIFT = 0.04;            // 로그 깊이: polygonOffset 대신 높이로 땅과 가른다
+export const ROAD_LIFT = 0.04;            // 로그 깊이: polygonOffset 대신 높이로 땅과 가른다
 
 /** 고리 반지름 목록: 가까울수록 촘촘하게. */
 function ringRadii(): number[] {
