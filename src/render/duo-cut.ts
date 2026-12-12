@@ -1,23 +1,25 @@
 // 두 실제 배우의 렌더 결과를 한 장에 합성한다. 뒤 용사의 투명도는 몸 전체에 한 번만 적용한다.
 // 길이 단위는 화면의 짧은 변, 좌표 원점은 화면 가운데. 시간은 건너뛰기까지 반영한 컷인 진행률.
-export const DUO_SHADER = /* glsl */ `
+export const CUT_ART = /* glsl */ `
 mat2 turn2(float a) { float c = cos(a), s = sin(a); return mat2(c,s,-s,c); }
 
 vec3 portrait(vec3 bg, vec2 uv, float slot, vec3 tint, float opacity) {
   vec2 box = min(uv, 1.0 - uv);
   if (min(box.x, box.y) <= 0.0 || opacity <= 0.0) return bg;
-  vec2 tile = uRes.x >= uRes.y ? vec2(0.5, 1.0) : vec2(1.0, 0.5);
+  float veil = uCutN == 2.0 ? slot : 0.0;
+  vec2 axis = uRes.x >= uRes.y ? vec2(1.0,0.0) : vec2(0.0,1.0);
+  vec2 tile = mix(vec2(1.0), vec2(1.0/uCutN), axis);
   // 다른 배우의 칸을 샘플링하면 세로 화면에 가느다란 가로선이 생긴다.
-  vec2 tc = clamp(uv,0.012,0.988) * tile + slot * (1.0 - tile);
+  vec2 tc = (clamp(uv,0.012,0.988) + slot * axis) * tile;
   vec4 body = texture2D(uCutTex, tc);
   vec2 d = tile * 0.005;
   float edge = max(texture2D(uCutTex,tc+d).a, texture2D(uCutTex,tc-d).a);
   edge = max(edge, max(texture2D(uCutTex,tc+vec2(d.x,-d.y)).a,texture2D(uCutTex,tc+vec2(-d.x,d.y)).a));
-  float weight = opacity * smoothstep(0.015+0.09*slot, 0.17+0.26*slot, uv.y)
+  float weight = opacity * smoothstep(0.015+0.09*veil, 0.17+0.26*veil, uv.y)
     * smoothstep(0.012, 0.034, min(box.x,box.y));
   vec3 f = toSRGB(body.rgb / max(0.01,body.a));
   f = mix(f, f*f*(3.0-2.0*f), 0.35);
-  f += tint * (0.08 + slot * 0.09) * (1.0-uv.y);
+  f += tint * (0.08 + veil * 0.09) * (1.0-uv.y);
   bg = mix(bg, tint + 0.45, edge * (1.0-body.a) * weight);
   return mix(bg, f, body.a * weight);
 }
@@ -31,6 +33,9 @@ float seal(vec2 q, float id) {
   return max(min(a.x,a.y)-0.18, max(a.x,a.y)-0.72);
 }
 
+`;
+
+export const DUO_SHADER = /* glsl */ `
 vec3 duoCut(vec2 uv, float aspect, float t) {
   vec2 p = (uv - 0.5) * uRes / min(uRes.x,uRes.y);
   float tall = smoothstep(0.93, 1.9, 1.0/aspect);
@@ -92,7 +97,7 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
     vec2 center = side * vec2(0.039,0.108) * (1.0-link);
     vec2 badge = q-center;
     float ring = abs(length(badge)-radius);
-    float glyph = seal(badge/radius,mix(uDuoClasses.x,uDuoClasses.y,v));
+    float glyph = seal(badge/radius,mix(uCutClasses.x,uCutClasses.y,v));
     c += col * on * (0.73*exp(-30.0*ring)+0.4*exp(-9.0*length(badge)));
     c = mix(c,col+0.55,on*max(1.0-smoothstep(0.003,0.007,ring),1.0-smoothstep(0.0,0.04,glyph)));
   }

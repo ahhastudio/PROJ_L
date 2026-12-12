@@ -3,6 +3,7 @@
 // 바탕은 투명하다. 그 그림을 ScreenFx가 비스듬히 나뉜 만화 칸 안에 붙이며 깊이·색의 경계에 먹선을 긋는다.
 // 컷인이 도는 동안만 그린다.
 import * as THREE from 'three';
+import type { ClassId } from '../sim/types';
 import { FACE_SIZE_DEFAULT, FACE_SOCKET } from './assets';
 import { WEAPON_CORE } from './hero-weapons';
 import type { Stage } from './scene';
@@ -28,6 +29,16 @@ export function cutTileAspect(aspect: number, n: number): number {
 export function faceSpan(tileAspect: number, head: number): number {
   const h = Number.isFinite(head) && head > 0 ? head : FACE_SIZE_DEFAULT;
   return Math.max(0.62, 0.86 / Math.max(0.1, tileAspect)) * (h / FACE_SIZE_DEFAULT);
+}
+
+/** 발동 때 한 번만 뽑는다. 컷인용 배열만 바꾸므로 실제 대형과 기술 순서는 유지된다. */
+export function orderCutCast<T extends { cls: ClassId }>(cast: T[], main: ClassId, random = Math.random): T[] {
+  if (cast.length === 2 && cast[1].cls === main) cast.reverse();
+  if (cast.length === 3) {
+    const [late] = cast.splice(Math.floor(random() * 3), 1);
+    cast.push(late);
+  }
+  return cast;
 }
 
 export class CutInRenderer {
@@ -84,7 +95,9 @@ export class CutInRenderer {
     const shown = party.map((o) => o.visible);
     const screen = this.size.x / Math.max(1, this.size.y), wide = screen >= 1, tile = cutTileAspect(screen, n);
     for (let i = 0; i < n; i++) {
-      this.aim(objects[i], i, t, tile, n === 2);
+      // 지각한 용사가 화면 밖에 있을 때는 해당 칸을 그리지 않는다.
+      if (n === 3 && i === 2 && t < 0.16) continue;
+      this.aim(objects[i], i, t, tile, n);
       const x = wide ? (i * W) / n : 0, y = wide ? 0 : (i * H) / n, w = wide ? W / n : W, h = wide ? H : H / n;
       this.target.viewport.set(x, y, w, h);
       this.target.scissor.set(x, y, w, h);
@@ -109,7 +122,9 @@ export class CutInRenderer {
   }
 
   /** 칸 하나의 카메라: 얼굴 앞 조금 옆에서 비스듬히(칸마다 반대로 기울여) 본다. 해는 카메라 쪽 위에서 얼굴을 비춘다. */
-  private aim(obj: THREE.Object3D, i: number, t: number, aspect: number, duo: boolean): void {
+  private aim(obj: THREE.Object3D, i: number, t: number, aspect: number, count: number): void {
+    const duo = count === 2, trio = count === 3, late = trio && i === 2;
+    const rise = THREE.MathUtils.smoothstep(t, 0.26, 0.78);
     obj.updateWorldMatrix(true, true);
     let face = this.faces.get(obj);
     if (face === undefined) {
@@ -127,24 +142,26 @@ export class CutInRenderer {
     if (this.fwd.lengthSq() < 1e-6) this.fwd.set(0, 0, 1);
     this.fwd.normalize();
     this.right.crossVectors(this.fwd, this.up).normalize();
-    const side = duo ? 1 : i % 2 === 0 ? 1 : -1;
+    const side = late ? 0 : duo || i % 2 === 0 ? 1 : -1;
     // 세로로 보이는 폭(m). 머리 크기(얼굴 소켓의 faceSize, 매니페스트 size)에 맞춰
     // 줄이고 늘려 어느 모델이든 얼굴이 도형 머리처럼 칸을 채운다
     const head = (face?.userData.faceSize as number | undefined) ?? FACE_SIZE_DEFAULT;
-    // 2인 컷에서는 두 배우를 각각 정사각형 구도로 찍어 같은 방향으로 겹친다.
-    const span = duo ? head * 2.78 : faceSpan(aspect, head);
+    // 2·3인 컷은 정사각형으로 촬영한다. 삼각진이 닫힐 때 아래에서 눈높이로 올라온다.
+    const span = trio ? head * 3.1 : duo ? head * 2.78 : faceSpan(aspect, head);
     const dist = DIST * (1 - 0.14 * t);
     const cam = this.cam;
-    cam.position.copy(this.face).addScaledVector(this.fwd, dist).addScaledVector(this.right, side * dist * (duo ? 0.94 - 0.29 * t : 0.32));
-    cam.position.y -= duo ? 0.28 : 0.1;
-    cam.aspect = duo ? 1 : aspect;
+    cam.position.copy(this.face).addScaledVector(this.fwd, dist).addScaledVector(this.right, side * dist * (trio ? 0.66 - 0.31 * rise : duo ? 0.94 - 0.29 * t : 0.32));
+    cam.position.y -= trio ? 0.42 - 0.38 * rise : duo ? 0.28 : 0.1;
+    cam.aspect = duo || trio ? 1 : aspect;
     cam.fov = (2 * Math.atan(span / 2 / DIST) * 180) / Math.PI;
     cam.updateProjectionMatrix();
     cam.up.set(0, 1, 0);
     // 얼굴을 칸 한가운데보다 조금 위에
-    this.face.y -= span * (duo ? 0.095 : 0.04);
+    this.face.y -= span * (duo || trio ? 0.095 : 0.04);
     cam.lookAt(this.face);
-    cam.rotateZ(duo ? 0.14 - t * 0.12 : side * 0.08);
+    const roll = late ? -0.62 * (1 - rise) + 0.34 * Math.sin(rise * Math.PI)
+      : side * (0.16 - rise * 0.13);
+    cam.rotateZ(trio ? roll : duo ? 0.14 - t * 0.12 : side * 0.08);
     if (this.sun) {
       this.sun.position.copy(this.sun.target.position)
         .addScaledVector(this.fwd, 60).addScaledVector(this.right, side * 30);

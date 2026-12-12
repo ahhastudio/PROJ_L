@@ -238,3 +238,27 @@ describe('용사 glb(공유 애니메이션 묶음·직업 색·쥔 무기)', ()
     expect([weapon.visible, broom.visible]).toEqual([false, true]);
   });
 });
+
+it('지각한 용사만 눈을 감고 하품하다 집중하며 컷인 뒤 평소 표정을 되찾는다', async () => {
+  const { T, A } = await fresh();
+  const { FACES } = await import('../../src/render/face');
+  await A.preloadAssets({
+    manifest: heroManifest(), fileUrl: f => f, heroTimeoutMs: 1000,
+    load: async () => {
+      const g = fakeGltf(T, { material: 'Face' });
+      const mesh = g.scene.children[0] as import('three').SkinnedMesh<import('three').BufferGeometry, import('three').MeshStandardMaterial>;
+      mesh.material.map = new T.Texture();
+      return g;
+    },
+  });
+  const hero = A.createActor('archer');
+  const mesh = hero.object.getObjectByProperty('isSkinnedMesh', true) as import('three').SkinnedMesh<import('three').BufferGeometry, import('three').MeshToonMaterial>;
+  const face = mesh.material.map!;
+  const previous = face.offset.x;
+  for (const [slot, progress, expected] of [[0, 0.3, 'fierce'], [2, 0.3, 'sleep'], [2, 0.49, 'yawn'], [2, 0.7, 'fierce']] as const) {
+    hero.setCutPose!(progress, slot);
+    expect(face.offset.x).toBeCloseTo(FACES.indexOf(expected) / FACES.length);
+    hero.setCutPose!(null);
+    expect(face.offset.x).toBe(previous);
+  }
+});

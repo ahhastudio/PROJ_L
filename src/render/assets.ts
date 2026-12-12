@@ -25,8 +25,8 @@ export interface Actor {
   update(dt: number): void;
   /** 걷는 속도(m/s): 걸음 빠르기를 맞춘다. */
   setWalkSpeed?(v: number): void;
-  /** 두 용사가 문양에 힘을 싣는 컷 전용. null이면 본 장면 자세로 복귀. */
-  setDuoPose?(t: number | null): void;
+  /** 합동기 컷 전용. 3인일 때는 왼쪽·오른쪽·지각한 용사 순서. null이면 본 장면 자세로 복귀. */
+  setCutPose?(t: number | null, trioSlot?: number): void;
 }
 
 export type RestStyle = 'lie' | 'seat';
@@ -717,27 +717,41 @@ class GlbActor implements Actor {
     act.scale.set(1 / Math.sqrt(s), s, 1 / Math.sqrt(s));
   }
 
-  private duoBones?: THREE.Quaternion[];
-  private duoFace = 0;
+  private cutBones?: THREE.Quaternion[];
+  private cutFace = 0;
 
-  setDuoPose(t: number | null): void {
+  setCutPose(t: number | null, trioSlot?: number): void {
     if (!this.cls) return;
     // 애니메이션 믹서와 일반 차지 자세의 저장본을 건드리지 않는다.
-    const saved = this.duoBones ??= this.bones.map(() => new THREE.Quaternion());
+    const saved = this.cutBones ??= this.bones.map(() => new THREE.Quaternion());
     if (t === null) {
       this.bones.forEach((b, i) => b?.quaternion.copy(saved[i]));
-      if (this.face) this.face.offset.x = this.duoFace;
+      if (this.face) this.face.offset.x = this.cutFace;
       this.object.updateWorldMatrix(true, true);
       return;
     }
     this.bones.forEach((b, i) => { if (b) saved[i].copy(b.quaternion); });
     if (this.face) {
-      this.duoFace = this.face.offset.x;
-      this.face.offset.x = FACES.indexOf('fierce') / FACES.length;
+      this.cutFace = this.face.offset.x;
+      const look = trioSlot === 2 && t < 0.56 ? (t < 0.43 ? 'sleep' : 'yawn') : 'fierce';
+      this.face.offset.x = FACES.indexOf(look) / FACES.length;
     }
     this.object.updateWorldMatrix(true, true);
     this.act.getWorldQuaternion(this.qa);
     const [, upR, loR, upL, loL] = this.bones;
+    if (trioSlot !== undefined) {
+      const late = trioSlot === 2;
+      const push = THREE.MathUtils.smoothstep(t, 0.54, 0.74);
+      const startle = late ? Math.sin(Math.PI * THREE.MathUtils.smoothstep(t, 0.39, 0.62)) : 0;
+      const inward = late ? 0 : trioSlot === 0 ? -0.5 : 0.5;
+      const lift = -0.61 + startle * 1.3 + push * 0.38;
+      const spread = 0.45 + startle * 0.52 - push * 0.19;
+      this.aimBone(upR, loR, [inward - spread, lift, 0.52 + push], 1);
+      this.aimBone(upL, loL, [inward + spread, lift, 0.52 + push], 1);
+      this.aimBone(loR, this.handR, [inward + 0.23, 0.37 + startle - push * 0.55, 1], 1);
+      this.aimBone(loL, this.handL, [inward - 0.23, 0.37 + startle - push * 0.55, 1], 1);
+      return;
+    }
     const reach = THREE.MathUtils.smoothstep(t, 0.47, 0.8);
     // 앞팔은 문양을 밀고, 접혀 있던 반대쪽 팔은 두 빛이 합쳐질 때 뻗는다.
     this.aimBone(upR, loR, [-0.65, -0.48 + reach * 0.36, 0.74 + reach], 1);
