@@ -88,7 +88,8 @@ void main() {
   float w = mix(1.15, 0.6, smoothstep(8.0, 40.0, z));
   vec2 e = px * w;
   float l = 1.0 / distAt(uv - vec2(e.x, 0.0)), r = 1.0 / distAt(uv + vec2(e.x, 0.0)), d = 1.0 / distAt(uv - vec2(0.0, e.y)), u = 1.0 / distAt(uv + vec2(0.0, e.y));
-  float lap = (abs(l + r - 2.0 / z) + abs(d + u - 2.0 / z)) * z;
+  // 앞쪽(가까운 쪽) 화소에만: 선이 물체 안쪽 가장자리에 붙어 칠과 어긋나지 않는다
+  float lap = (max(2.0 / z - l - r, 0.0) + max(2.0 / z - d - u, 0.0)) * z;
   float edge = smoothstep(0.05, 0.14, lap) * (1.0 - smoothstep(12.0, 40.0, z) * 0.75);
   vec3 c1 = chroma(texture2D(tColor, uv + e).rgb), c2 = chroma(texture2D(tColor, uv - e).rgb), c3 = chroma(texture2D(tColor, uv + vec2(e.x, -e.y)).rgb), c4 = chroma(texture2D(tColor, uv + vec2(-e.x, e.y)).rgb);
   edge = max(edge, smoothstep(0.2, 0.42, max(distance(c1, c2), distance(c3, c4))) * 0.7 * (1.0 - smoothstep(9.0, 20.0, z)));

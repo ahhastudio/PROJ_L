@@ -40,6 +40,8 @@ export function toonMaterial(color: number, opts: ToonOptions = {}): THREE.MeshT
 }
 
 const OUTLINE_COLOR = 0x241820;
+/** 외곽선 껍데기를 눈길 방향으로 뒤로 미는 거리(두께의 배수). */
+const OUTLINE_PUSH = 3;
 const outlineMaterials = new Map<number, THREE.MeshBasicMaterial>();
 const outlineGeometries = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
 
@@ -52,6 +54,10 @@ function outlineMaterial(thickness: number): THREE.MeshBasicMaterial {
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>\ntransformed += normalize(normal) * ${thickness.toFixed(4)};`,
+    ).replace(
+      // 눈길 방향으로 두께의 몇 배만큼 뒤로 민다: 윤곽에서는 그대로 보이고, 코처럼 튀어나온 곳의 껍데기가 얼굴을 뚫고 나와 고리를 그리지 않는다
+      '#include <project_vertex>',
+      `#include <project_vertex>\nmvPosition.xyz += normalize(mvPosition.xyz) * ${(thickness * OUTLINE_PUSH).toFixed(4)} * length(modelViewMatrix[0].xyz);\ngl_Position = projectionMatrix * mvPosition;`,
     );
   };
   mat.customProgramCacheKey = () => `outline-${thickness}`;
