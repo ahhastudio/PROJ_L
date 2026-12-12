@@ -13,7 +13,7 @@ export const CAMERA_NEAR = 0.1;
 export const CAMERA_FAR = 40000;
 
 /** 화면 해상도 배율의 상한, 느릴 때 낮추는 최저, 한 번에 줄이는 몫. */
-const MAX_DPR = 1.5, MIN_DPR = 0.75, DPR_STEP = 0.8;
+const MAX_DPR = 2, MIN_DPR = 1, DPR_STEP = 0.85;
 /** 프레임 평균이 이보다 느린 채(초) 이만큼 이어지면(초) 해상도를 낮춘다. */
 const SLOW_FRAME = 1 / 48, SLOW_SECONDS = 1;
 
