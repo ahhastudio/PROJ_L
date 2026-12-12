@@ -302,9 +302,14 @@ export class CameraRig {
       const lift = this.followH - this.aimHeight;
       const c = chaseView(this.followSpeed);
       // 합동기: 옆으로 비켜 낮게 쫓아 나선과 신수의 몸이 비스듬히 보이게
-      const d = this.dramaNow, near = c.back < 14 ? c.back : 14 + (c.back - 14) * 0.4, back = lerp(c.back, near * 1.1, d), off = d * back * (0.3 + 0.12 * Math.sin(this.clock * 1.1)), up = lerp(c.up, c.up * 0.85 * (near / c.back), d);
+      const d = this.dramaNow, near = c.back < 14 ? c.back : 14 + (c.back - 14) * 0.4;
+      // 세로에서는 비스듬한 시점을 유지하면서 나선 중심을 화면 안으로 당긴다.
+      const portrait = Math.max(0, 1 - aspect) * d;
+      const back = lerp(c.back, near * 1.1, d) + near * portrait * 0.55;
+      const off = d * back * (0.3 + 0.12 * Math.sin(this.clock * 1.1)), up = lerp(c.up, c.up * 0.85 * (near / c.back), d);
+      const recenter = off * c.ahead / back * Math.min(1, portrait * 1.8);
       simToWorld(tx - fx * back + rx * off, ty - fy * back + ry * off, eye, Math.max(up * 0.5, up + lift));
-      simToWorld(tx + fx * c.ahead, ty + fy * c.ahead, look, c.lookY + lift);
+      simToWorld(tx + fx * c.ahead - rx * recenter, ty + fy * c.ahead - ry * recenter, look, c.lookY + lift);
       fov = capFov(this.fovFor(0) + this.followFovAdd + this.fovKick, aspect, MAX_ACROSS_FOLLOW);
     } else {
       eye.copy(this.staticEye);

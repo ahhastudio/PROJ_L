@@ -15,7 +15,7 @@ import { Debris } from './debris';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
 import { beastPhase, beastSeconds } from '../beast-phase';
-import { MAKERS, animateRush, UNION_SPIRAL_RADIUS, basic, beamRadius, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, shrinkOf, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, animateRush, UNION_SPIRAL_RADIUS, basic, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, shrinkOf, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import { fxTime, makeBlast, shapeTexture, type FxShape } from './toon-fx';
@@ -40,8 +40,8 @@ const PULSE_BUDGET = 8;
 /** 합동기가 날며 맥박치는 간격(초)과 터져 나갈 때의 고리 색. */
 const UNION_BEAT = 0.45;
 const UNION_RING = [0xffffff, 0xffe25a, 0xff7a2a];
-/** 넷의 나선은 크게 감긴다. */
-const SPIRAL_SCALE = 1.2;
+/** 추적 화면에서 네 신수가 나선 밖으로 보이도록 한다. */
+const SPIRAL_SCALE = 0.92;
 // 한 프레임에 하는 일의 상한(update에서 다시 채운다). 배속 중 한 프레임에 처치가 몰려도 일의 양은 일정하다.
 // 넘친 이벤트는 숫자·파편·번쩍임만 건너뛴다(몬스터 쓰러짐은 MonsterView가 그대로 보여 준다).
 const NUMBER_BUDGET = 6;     // 숫자 팝업(캔버스 다시 그리기)
@@ -81,12 +81,12 @@ export interface ImpactSink {
   flash(amount: number): void;
 }
 
-interface Boom { group: THREE.Group; ball: THREE.Group; k: THREE.IUniform<number>; flash: THREE.Sprite; light: THREE.Mesh; ring: THREE.Mesh; life: number; radius: number; }
+interface Boom { group: THREE.Group; ball: THREE.Mesh; k: THREE.IUniform<number>; flash: THREE.Sprite; light: THREE.Mesh; ring: THREE.Mesh; life: number; radius: number; }
 /** 폭발 덩어리가 부풀고 흩어지는 시간(초). */
 const BOOM_SECONDS = 0.75;
 /** 큰 폭발이 겹쳐도 화면을 덮지 않게: 땅 빛의 반지름과 만화 터짐 크기의 상한(m). */
 const MAX_LIGHT = 16;
-const MAX_FLASH = 18;
+const MAX_FLASH = 7;
 /** 땅에 비치는 빛의 반지름(m). */
 const LIGHT_RADIUS = 7;
 
@@ -217,7 +217,7 @@ export class Effects {
     }
     const hidden: THREE.Object3D[] = [this.breach];
     for (const list of Object.values(this.spare)) for (const v of list) hidden.push(v.group, v.light!);
-    for (const shape of ['puff', 'star', 'burst', 'ember'] as const) this.stage.renderer.initTexture(shapeTexture(shape));
+    for (const shape of ['puff', 'star', 'burst', 'flare', 'ember'] as const) this.stage.renderer.initTexture(shapeTexture(shape));
     for (const o of hidden) o.visible = true;
     this.stage.renderer.compile(this.stage.scene, this.stage.camera);
     for (const o of hidden) o.visible = false;
@@ -516,7 +516,7 @@ export class Effects {
       const lr = LIGHT_RADIUS * size * lit.size;
       lm.scale.set(isWave(p.cls) ? lr + this.waveHalfWidth(p.cls) : lr, 1, lr);
       lm.rotation.y = -p.bearing;
-      (lm.material as THREE.MeshBasicMaterial).opacity = (p.cls === 'union' || isWave(p.cls) ? 0.2 : 0.55) * lit.strength;
+      (lm.material as THREE.MeshBasicMaterial).opacity = (p.cls === 'union' || isWave(p.cls) ? 0.2 : 0.34) * lit.strength;
       v.group.rotation.order = 'YXZ';
       v.group.rotation.x = Math.atan(p.slope);
       this.trail(v, p);
@@ -707,10 +707,8 @@ export class Effects {
       v.group.rotation.z = Math.sin(t * 9) * 0.025;
     } else if (v.cls === 'archer') {
       v.anim[0].scale.setScalar(1.5 + Math.sin(t * 40) * 0.3);
-      const beam = v.anim[1], pulse = 1 + Math.sin(t * 34) * 0.05;
-      if (beam.visible) { const r = beamRadius(this.archerHalfWidth) * pulse; beam.scale.x = r; beam.scale.y = r; }
     } else if (v.cls === 'union') {
-      const spin = t * 13;
+      const spin = t * 6;
       v.anim[0].rotation.z = spin;
       // 신수가 빛으로 풀리며 나선이 된다
       const ph = beastPhase(v.age ?? Infinity, v.beastList?.length ?? 0);
@@ -720,8 +718,6 @@ export class Effects {
         v.body.group.visible = ph.twist >= 1;
         v.body.update(t, v.lastD);
       }
-      v.anim[0].scale.setScalar(Math.max(0.001, 0.4 + 0.6 * ph.twist));
-      v.anim[2].scale.setScalar(Math.max(0.001, ph.twist));
       v.anim[1].scale.setScalar(Math.max(0.001, 2.6 * ph.light * (1 + Math.sin(t * 22) * 0.12)));
       if (v.streak) v.streak.visible = v.streak.visible && ph.twist >= 1;
       // 신수의 크기는 기술 크기 배율과 무관하게
@@ -730,9 +726,9 @@ export class Effects {
       v.beasts?.group.scale.setScalar(g);
       v.beasts?.update(ph, t, spin, (UNION_SPIRAL_RADIUS + (flies ? 1 : 0)) / g, flies);
       if (v.beasts && this.holdBeasts) v.beasts.group.visible = false;
-      animateRush(v, t, flies && ph.twist >= 1);
+      animateRush(v, t, ph.twist);
     } else {
-      v.anim[0].rotation.set(t * 5, t * 7, 0);
+      v.anim[0].scale.setScalar(0.85 + Math.sin(t * 13) * 0.045);
       const k = 1 + Math.sin(t * 25) * 0.1;
       v.anim[1].scale.setScalar(3.2 * k);
       v.anim[2].scale.setScalar(2.4 * (1 + Math.sin(t * 17 + 1) * 0.08));
@@ -779,7 +775,7 @@ export class Effects {
 
   /** 지난 프레임 자리에서 지금 자리까지 꼬리 알갱이를 몇 개 뿌린다(배속이어도 개수는 일정). */
   private trail(v: ProjVisual, p: Projectile): void {
-    const n = Math.round((v.cls === 'mage' ? 7 : isWave(v.cls) ? 2 : 1) * (1 + this.tier * 0.35));
+    const n = Math.round((v.cls === 'mage' ? 3 : isWave(v.cls) ? 2 : 1) * (1 + this.tier * 0.35));
     // 꼬리 자리는 발사 좌표(d 앞, x 오른쪽)로 정하고 세계 좌표로 바꾼다
     const at = (dd: number, xx: number) => toWorld(dd, xx, p.ox, p.oy, p.bearing);
     if (v.cls === 'union') {
@@ -803,9 +799,9 @@ export class Effects {
       const d = v.lastD + (p.d - v.lastD) * k, x = v.lastX + (p.x - v.lastX) * k;
       if (v.cls === 'mage') {
         const fire = Math.random() < 0.5 ? 0xff9a2a : 0xff4a10;
-        const w = at(d + 0.3, x + (Math.random() - 0.5) * 0.7);
+        const w = at(d - 0.8, x + (Math.random() < 0.5 ? -1 : 1) * (0.48 + Math.random() * 0.6));
         this.spawn(w.wx, w.wy, this.trailLift + 1.6 + (Math.random() - 0.5) * 0.6, fire, {
-          vx: (Math.random() - 0.5) * 1.2, vy: 1.2 + Math.random(), vz: (Math.random() - 0.5) * 1.2, life: 0.5, s0: 0.6, s1: 0.05, grav: -2, additive: false, shape: 'ember',
+          vx: (Math.random() - 0.5) * 1.2, vy: 1.2 + Math.random(), vz: (Math.random() - 0.5) * 1.2, life: 0.38, s0: 0.29, s1: 0.04, grav: -2, additive: false, shape: 'ember',
         });
       } else if (isWave(v.cls)) {
         const w = at(d - 0.4, x + (Math.random() * 2 - 1) * v.group.scale.x);
@@ -813,8 +809,8 @@ export class Effects {
           vx: 0, vy: 0.4, vz: 0, life: 0.45, s0: 0.7, s1: 0.05, grav: 0, additive: false, shape: 'star',
         });
       } else {
-        const w = at(d, x);
-        this.spawn(w.wx, w.wy, this.trailLift + 1.2, 0x7ed321, { vx: 0, vy: 0, vz: 0, life: 0.45, s0: 1.0, s1: 0.05, grav: 0, additive: false, shape: 'star' });
+        const w = at(d - 0.6, x + (Math.random() - 0.5) * 1.5);
+        this.spawn(w.wx, w.wy, this.trailLift + 1.2, 0x7ed321, { vx: 0, vy: 0, vz: 0, life: 0.35, s0: 0.42, s1: 0.05, grav: 0, additive: false, shape: 'star' });
       }
     }
   }
@@ -1055,8 +1051,9 @@ export class Effects {
     let b: Boom;
     if (this.booms.length < MAX_BOOMS) {
       const group = new THREE.Group();
-      const { group: ball, k } = makeBlast();
-      const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: shapeTexture('burst'), color: 0xfff2a8, transparent: true, depthTest: false, depthWrite: false, fog: false }));
+      const { ball, k } = makeBlast();
+      const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: shapeTexture('flare'), color: 0xfff2a8, transparent: true, depthWrite: false, fog: false }));
+      flash.renderOrder = 2;
       const light = this.groundGlow(0xff9a30);
       light.position.y = 0.15;
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 32), basic(0xffc040, false, 0.9));
@@ -1095,16 +1092,17 @@ export class Effects {
       if (b.life <= 0) { b.group.visible = false; continue; }
       const k = 1 - b.life / BOOM_SECONDS;
       const grow = 1 - (1 - Math.min(1, k / 0.4)) ** 3;
-      const r = b.radius * (0.35 + 0.65 * grow);
+      // 실제 범위는 바닥 고리로 보여 주고 시야를 가리는 불덩이만 작게 제한한다.
+      const r = Math.min(4.2, b.radius * 0.66) * (0.35 + 0.65 * grow);
       b.k.value = k;
       b.ball.scale.set(r, r * 0.85, r);
       b.ball.position.y = r * (0.25 + k * 0.35);
       // 만화 터짐: 처음 한순간만 크게
-      const pop = Math.min(1, k / 0.22);
+      const pop = Math.min(1, k / 0.21);
       b.flash.visible = pop < 1;
-      b.flash.position.y = r * 0.4;
+      b.flash.position.y = r * 0.45;
       // 흐려지지 않고 커졌다 확 줄어든다
-      b.flash.scale.setScalar(Math.max(0.001, Math.min(b.radius * 3, MAX_FLASH) * Math.sin(Math.PI * (0.3 + 0.7 * pop))));
+      b.flash.scale.setScalar(Math.max(0.001, Math.min(b.radius * 1.2, MAX_FLASH) * Math.sin(Math.PI * (0.3 + 0.7 * pop))));
       b.ring.scale.setScalar(b.radius * (0.4 + k * 1.4));
       (b.ring.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k);
       b.light.scale.setScalar(Math.min(b.radius * 2.2, MAX_LIGHT));
