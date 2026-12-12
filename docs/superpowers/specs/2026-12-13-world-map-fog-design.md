@@ -18,7 +18,7 @@ A full-screen world map shows where the landmarks, treasure chests, minibosses a
   - Everything else is fogged.
 - **Reveal by flight path.**
   - Every projectile clears a band along the path it actually flew. The band is wider for union (team) skills.
-  - Clearing happens in the same frame the projectile passes, during runs and raids alike.
+  - Clearing happens in the same frame the projectile passes, in runs and from companion shots. Raids do not reveal: their shots stay near the house, and revealed cells stay revealed forever.
 - **What the map shows in revealed areas:**
   - sector land colors and names;
   - zone names;

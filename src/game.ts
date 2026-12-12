@@ -1406,7 +1406,6 @@ export class Game {
       }
     }
     this.effects.sync(sim.projectiles);
-    this.revealTrail(sim.projectiles);
     r.info = nearestRaider(sim.monsters, this.x, this.y);
     const entered = r.clock.update(dt, sim.outcome);
     if (entered === 'fight') this.hud.alert(null);
