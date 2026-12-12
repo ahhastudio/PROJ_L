@@ -4,6 +4,9 @@
 // 프레임 처리기 약속: input.poll(dt)는 렌더 프레임마다 한 번, 한 번짜리 입력(발사·취소·트리)은 고정 단계 루프 밖에서 처리,
 // 실제 dt는 프레임당 0.25초까지, 판은 1/simHz 고정 단계(× 배속)로 진행하고 단계 수에 상한을 둔다.
 // 집 정리 시간은 실제 시간으로 흐르고(트리 동안 멈춤) 남은 초가 바뀔 때마다 저장한다.
+import { GameAudio } from './audio/mixer';
+import { SoundDirector } from './audio/director';
+import { cutActProgress } from './render/cut-in';
 import { WONDERS } from './render/wonders';
 import {
   DoubleTap, mainSwitchAllowed,
@@ -251,6 +254,9 @@ export class Game {
   /** 메인 화면(게임에 들어가면 null). out: 떠나기 시작하고 흐른 시간(초) */
   private title: { menu: TitleMenu; out: number | null; fresh: boolean } | null = null;
   private readonly options;
+  private readonly audio: GameAudio;
+  private readonly sounds: SoundDirector;
+  private lastVolume = .7;
   private readonly flow: GameFlow;
   private readonly guide: AimGuide;
   private readonly chestPts: { x: number; y: number; h: number }[] = [];
@@ -309,6 +315,15 @@ export class Game {
   constructor(canvas: HTMLCanvasElement, private readonly uiRoot: HTMLElement, private readonly kv: KV, private readonly opts: GameOptions) {
     const b = this.data.balance;
     this.options = loadOptions(kv);
+    this.audio = new GameAudio(this.options.volume);
+    this.sounds = new SoundDirector(this.audio);
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'KeyM' || e.repeat || e.altKey || e.ctrlKey || e.metaKey || this.title) return;
+      if (this.options.volume) this.lastVolume = this.options.volume;
+      this.setVolume(this.options.volume ? 0 : this.lastVolume);
+      this.tree?.syncVolume(this.options.volume);
+      this.hud.toast(this.options.volume ? 'Sound on' : 'Sound off', 1);
+    });
     this.progress = loadProgress(kv, this.data);
     this.stats = computeStats(this.progress, this.data);
     this.unlocked = unlockedClasses(this.progress, this.data);
@@ -328,6 +343,9 @@ export class Game {
     this.party = new Party(this.stage, b);
     this.view = new MonsterView(this.world.field, this.data, this.world);
     this.effects = new Effects(this.world.field, this.rig, this.world, this.view);
+    this.effects.impact = (kind, x, y) => {
+      this.sounds.impact(kind, x - this.rig.focusX, y - this.rig.focusY, this.viewBearing);
+    };
     this.spectacle = new SpectacleView(this.stage, this.rig, this.party, b.spectacle);
     this.horde = new HordeView(this.stage);
     this.guide = new AimGuide(this.stage, b.shot);
@@ -336,7 +354,7 @@ export class Game {
     this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree() });
     this.resultPanel = new ResultPanel(uiRoot);
     this.blackoutLayer = new BlackoutLayer(uiRoot);
-    this.coins = new CoinLayer(uiRoot, this.hud.coin);
+    this.coins = new CoinLayer(uiRoot, this.hud.coin, () => this.audio.play('coin', .1));
     this.raidPlace = new RaidPlace(uiRoot, b.spectacle.colors, 5);
     this.input = new Input({
       target: canvas, uiRoot, turnSpeed: b.camera.turnSpeed, pitchScale: b.camera.pitchScale,
@@ -453,6 +471,15 @@ export class Game {
     this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt);
     this.horde.update(this.rig.focusX, this.rig.focusY, this.fxDt);
     this.effects.update(this.fxDt);
+    const flying = this.flow.mode === 'run' && this.beat.phase === 'follow' && !this.scene && !this.humanFall && !this.run?.sim.finished;
+    this.sounds.frame(this.flow.mode === 'yard' ? this.charge : 0, flying ? this.run?.speed ?? 0 : 0, this.effects.quiet);
+  }
+
+  private setVolume(value: number): void {
+    this.options.volume = value;
+    this.audio.setVolume(value);
+    saveOptions(this.kv, this.options);
+    this.audio.play('tap');
   }
 
   // ---------- 메인 화면 ----------
@@ -466,7 +493,8 @@ export class Game {
         parent: this.uiRoot, options: this.options,
         hasSave: p.runs > 0 || p.gold > 0 || Object.values(p.levels).some((n) => n > 0),
         onPlay: (fresh) => { const t = this.title; if (t) { t.out = 0; t.fresh = fresh; } },
-        onOptions: (o) => { this.rig.userShake = o.shake; saveOptions(this.kv, o); },
+        onTap: () => this.audio.play('tap'),
+        onOptions: (o) => { this.rig.userShake = o.shake; this.setVolume(o.volume); },
       }),
     };
   }
@@ -504,6 +532,7 @@ export class Game {
     this.pitch = clampPitch(this.pitch + s.pitch, b.camera);
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
     const moving = this.walkFrame(s, dt);
+    if (moving) this.audio.play('step', .2);
     const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire && !this.debugNoAutoFire, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch);
     if (shot) { this.startRun({ ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch }); return; }
     this.charge = this.flow.chargeRatio(tune);
@@ -529,8 +558,13 @@ export class Game {
       const cls = CLASS_ORDER[slot];
       this.fresh.delete(cls);
       const double = this.doubleTap.press(slot, performance.now() / 1000) === 'double';
-      if (double && this.changeMain(cls)) continue;
-      this.pick.press(cls, this.progress, this.stats);
+      if (double && this.changeMain(cls)) {
+        this.audio.play(this.party.main === cls ? 'join' : 'denied');
+        continue;
+      }
+      const result = this.pick.press(cls, this.progress, this.stats);
+      if (result === 'joined') this.audio.play('join', .48, 1 + .09 * this.pick.joined.length);
+      else this.audio.play(result === 'left' ? 'leave' : result === 'self' ? 'tap' : 'denied', .4);
     }
   }
 
@@ -555,6 +589,7 @@ export class Game {
       });
       this.effects.onEvent({ type: 'launch', cls: shot.cls, projId: id }, this.companionShots);
       this.party.fire(shot.cls, [], bearing);
+      this.sounds.fire(shot.cls, 1, true);
       this.earn(shot.gold, spot.wx, spot.wy, 2.3);
     }
     this.moveCompanionShots(dt);
@@ -745,7 +780,7 @@ export class Game {
     this.viewBearing = launch.bearing;
     // 합동기는 참여자들의 얼굴 컷인부터(그동안 판은 멈춘다). 그다음 공격 박자, 그다음 추적.
     if (union) this.party.assemble(union.members);
-    this.spectacle.launch(launch.chargeRatio, union?.members);
+    if (this.spectacle.launch(launch.chargeRatio, union?.members)) this.sounds.startCut();
     this.beat.start(beatSeconds(this.spectacle.tier, this.data.balance.spectacle), union !== null);
     this.party.setCharge(union ? 1 : 0, union?.members);
     if (union && !hasTeamCut(union.members.length)) this.hud.toast(`Team Attack! ${union.name}`, 1.2);
@@ -779,6 +814,7 @@ export class Game {
     this.poseLook.set(fx * c.look, 1 + up, -fy * c.look);
     this.rig.setStatic(this.poseEye, this.poseLook, w.wx, w.wy);
     this.rig.snap();
+    this.sounds.beasts(seconds, beasts);
     const shot = Math.floor(seconds / SOLO_SECONDS);
     if (shot !== this.beastShot) { this.beastShot = shot; if (shot <= beasts.length) { this.rig.shake(0.5); this.spectacle.flash(0.35); } }
   }
@@ -791,12 +827,14 @@ export class Game {
     if (this.stowGate.update(s) && this.canStow(r)) { this.stow(r); return; }
     // 컷인·신수 연출 건너뛰기(발사 입력의 누르기만 읽는다: 입력 상태는 그대로)
     const skip = s.firePressed || this.cutTap;
-    if (skip) { this.spectacle.skip(); this.effects.skipBeasts(); }
+    if (skip) { this.sounds.skipCut(); this.spectacle.skip(); this.effects.skipBeasts(); }
     this.cutTap = false;
     const wasCut = this.spectacle.cutting;
     // 컷인 동안 0, 큰 처치 멈춤 동안 느리게: sim 고정 단계와 이펙트가 이 시간으로 간다(실제 시간 기록은 그대로)
     const fx = this.spectacle.runDt(dt);
     this.fxDt = fx;
+    const cut = this.spectacle.cutIn;
+    if (cut.active) this.sounds.cut(cut.count, cutActProgress(cut.count, cut.progress));
     if (wasCut && !this.spectacle.cutting) {
       this.party.setCharge(0);
       this.input.setTouchButtons({ fire: (this.stats.barrage ?? 0) > 0 });
@@ -914,7 +952,12 @@ export class Game {
   }
 
   private onSimEvent(r: RunState, e: SimEvent): void {
-    if (e.type === 'launch') this.party.fire(e.cls, r.sim.union?.members);
+    if (e.type === 'launch') {
+      this.party.fire(e.cls, r.sim.union?.members);
+      this.sounds.fire(e.cls, r.sim.union?.members.length ?? 1, e.cls !== 'union' && e.cls !== r.stats.main);
+    }
+    if (e.type === 'sanctuary') this.audio.play('sanctuary', .35);
+    if (e.type === 'finished' && r.endCls) this.audio.play('finale', r.endCls === 'union' ? .97 : .69);
     const fu = this.freezeUnion;
     if (fu && 'blast' in fu && e.type === 'explode' && !e.pulse && r.sim.union && this.freezeCountdown < 0) {
       this.freezeCountdown = fu.blast;
@@ -947,6 +990,7 @@ export class Game {
     }
     if (m.type === 'humanCastle') {
       this.humanFall = true;
+      this.audio.play('castle', .95);
       this.hud.goldBurst(e.gold, 'Human Castle Taken!');
     }
     if (m.key === `${WONDER_PREFIX}dwarf`) this.hud.goldBurst(e.gold, 'Gems Everywhere!');
@@ -1031,6 +1075,7 @@ export class Game {
     if (ending) { this.input.suspend(); this.startEnding(); return; }
     this.resultKind = 'run';
     if (bonus.newBest) {
+      this.audio.play('best', .56);
       this.coins.drop(bonus.bestBonus, this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.35, 8);
       if (r.landmarks.length === 0) this.hud.toast(`New best ${formatDistance(result.distance)} · Bonus +${formatNumber(bonus.bestBonus)}`);
     }
@@ -1238,6 +1283,7 @@ export class Game {
 
   /** 배치가 끝났다: 마당 시점으로 돌아와 'RAID!' 경고. */
   private warnRaid(): void {
+    this.audio.play('warning', .66);
     this.raidPlace.close();
     this.input.resume();
     this.hud.alert(this.raid!.sim.foe ? FOE_ALERT[this.raid!.sim.foe] : 'RAID!');
@@ -1325,6 +1371,7 @@ export class Game {
         for (const e of sim.step(this.stats, this.stepper.step)) this.onRaidEvent(e);
         if (stood && sim.fence === 0) {
           this.world.breakFence(sim.bearing);
+          this.audio.play('wood', .8, .79);
           this.rig.shake(this.data.balance.raid.breachShake);
           this.hud.toast('The fence is down!');
         }
@@ -1339,7 +1386,11 @@ export class Game {
 
   private onRaidEvent(e: SimEvent): void {
     const sim = this.raid!.sim;
-    if (e.type === 'launch') this.party.fire(e.cls, sim.projectiles.find((p) => p.id === e.projId)?.union?.members);
+    if (e.type === 'launch') {
+      const members = sim.projectiles.find(p => p.id === e.projId)?.union?.members;
+      this.party.fire(e.cls, members);
+      this.sounds.fire(e.cls, members?.length ?? 1, e.cls !== 'union' && e.cls !== this.stats.main);
+    }
     this.view.onEvent(e);
     this.effects.onEvent(e, sim.projectiles);
     if (e.type === 'explode') {
@@ -1353,8 +1404,9 @@ export class Game {
       const m = sim.monsters[e.monsterId];
       this.earn(e.gold, m.wx, m.wy, 1);
     }
-    if (e.type === 'raidLeak') this.rig.shake(LEAK_SHAKE);
+    if (e.type === 'raidLeak') { this.audio.play('hit', .34, .72); this.rig.shake(LEAK_SHAKE); }
     if (e.type === 'raidBreach') {
+      this.audio.play('house', .7);
       // 몬스터가 마당에 들이닥친다
       this.spectacle.flash(this.data.balance.raid.breachFlash);
       this.rig.shake(this.data.balance.raid.breachShake);
@@ -1366,6 +1418,7 @@ export class Game {
     const sim = this.raid!.sim;
     const p = this.progress;
     const success = sim.outcome === 'success';
+    this.audio.play(success ? 'victory' : 'defeat', .69);
     const res = sim.result();
     // 처치 골드는 터질 때마다 이미 받았으니 성공 보상만 더한다
     const bonus = Math.max(0, res.gold - this.raid!.paid);
@@ -1390,6 +1443,7 @@ export class Game {
   private startEnding(): void {
     this.dropStowed();
     this.endingT = 0;
+    this.audio.play('castle', .95);
     this.effects.quiet = true;
     const e = this.data.balance.ending;
     const eye = new THREE.Vector3(e.eye[0], e.eye[1], e.eye[2]);
@@ -1443,12 +1497,19 @@ export class Game {
     if (!this.tree) {
       this.tree = new TreeScreen({
         parent: document.body, data: this.data, progress: this.progress,
-        onBuy: () => { saveProgress(this.kv, this.progress); this.refreshParty(); },
+        onBuy: id => {
+          saveProgress(this.kv, this.progress);
+          this.refreshParty();
+          this.audio.play(id.endsWith('_unlock') ? 'hire' : 'upgrade', .62);
+        },
+        onTap: () => this.audio.play('tap', .36),
+        volume: this.options.volume, onVolume: value => this.setVolume(value),
         onClose: () => { this.pendingTreeClose = true; },
         onReset: () => this.resetSave(),
         onMenu: () => location.reload(),
       });
     }
+    this.audio.play('tap');
     this.tree.open(this.progress);
     this.hud.update(buildHudView({
       mode: 'tree', bearing: this.viewBearing, progress: this.progress, stats: this.stats, unlocked: this.unlocked, charge: 0, run: null,

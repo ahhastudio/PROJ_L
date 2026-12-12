@@ -108,6 +108,8 @@ export function formatNumber(v: number): string {
 }
 
 export class Effects {
+  /** 실제로 화면에 나타나는 파괴만 알린다. 보조 창에서는 연결하지 않는다. */
+  impact?: (kind: import('../audio/director').Impact, wx: number, wy: number) => void;
   /** true면 숫자 팝업(피해·골드)을 띄우지 않는다(배속 중). */
   quiet = false;
   private readonly stage: Stage;
@@ -321,6 +323,7 @@ export class Effects {
           const w = toWorld(m.d, p.x, p.ox, p.oy, p.bearing);
           wx = w.wx; wy = w.wy;
         }
+        this.impact?.('hit', wx, wy);
         if (this.burstBudget > 0) {
           this.burstBudget--;
           const k = this.destructionScale();
@@ -343,6 +346,7 @@ export class Effects {
         if (!m || m.type === 'barrier') return;
         const sp = this.spectacle;
         const big = m.radius >= sp.hitStop.bigRadius || m.blocksRoad || HUGE.has(m.type) || m.key.startsWith(LANDMARK_KEY);
+        this.impact?.(big || m.boss ? 'boss' : 'pop', this.spot.wx, this.spot.wy);
         const d = this.dfx;
         if (big) {
           const boss = m.blocksRoad || HUGE.has(m.type) || m.key.startsWith(LANDMARK_KEY);
@@ -395,6 +399,7 @@ export class Effects {
         if (!f) return;
         const w = toWorld(e.d, e.x, f.ox, f.oy, f.bearing);
         const union = projectiles.find((x) => x.id === e.projId)?.union;
+        this.impact?.(e.pulse ? 'pulse' : 'blast', w.wx, w.wy);
         if (union && e.pulse) {
           const p = projectiles.find((x) => x.id === e.projId)!;
           const from = toWorld(p.d, p.x, f.ox, f.oy, f.bearing);
@@ -967,6 +972,7 @@ export class Effects {
     const k = this.destructionScale();
     const house = p.kind === 'cottage' || p.kind === 'cottage2', tree = WOODED.has(p.kind);
     const count = Math.round((3 + h * 1.2) * (1 + 0.15 * this.tier));
+    this.impact?.(house ? 'house' : tree ? 'wood' : 'stone', p.wx, p.wy);
     const n = Math.min(this.propDebrisBudget, Math.max(house ? 12 : tree ? 10 : 4, Math.min(12 + this.tier, count)));
     this.propDebrisBudget -= n;
     const big = Math.min(2.4, Math.max(0.7, h * 0.3));

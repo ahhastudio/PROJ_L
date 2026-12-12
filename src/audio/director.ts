@@ -1,0 +1,87 @@
+import { SOLO_SECONDS } from '../beast-phase';
+import type { Attacker, ClassId } from '../sim/types';
+import type { Cue, SoundOutput } from './mixer';
+
+const calls = { sword: 'tiger', archer: 'dragon', mage: 'phoenix', priest: 'tortoise' } as const;
+const cuts: Record<number, [number, Cue][]> = {
+  2: [[.26, 'echo'], [.58, 'lock'], [.78, 'roar']],
+  3: [[.41, 'late'], [.62, 'lock'], [.8, 'roar']],
+  4: [[.23, 'echo'], [.53, 'lock'], [.79, 'roar']],
+};
+const weight = { hit: .19, pop: .32, boss: .62, wood: .29, stone: .22, house: .5, pulse: .34, blast: .52 };
+export type Impact = keyof typeof weight;
+type Strike = { key: Impact; volume: number; pan: number };
+
+/** 월드 좌표를 현재 카메라 초점과 시선 기준으로 환산한다. */
+export function position(dx: number, dy: number, bearing: number): { volume: number; pan: number } {
+  const pan = (dx * Math.cos(bearing) - dy * Math.sin(bearing)) / 14;
+  return { volume: 1 / (1 + (dx * dx + dy * dy) / 625), pan: Math.max(-.9, Math.min(.9, pan)) };
+}
+
+/** sim 배속과 무관하게 실제 화면에 나타나는 사건에 맞춰 재생한다. */
+export class SoundDirector {
+  private readonly impacts = new Map<string, Strike>();
+  private charged = false;
+  private nextCut = 0;
+  private shot = -1;
+  private variant = 0;
+
+  constructor(private readonly out: SoundOutput) {}
+
+  startCut(): void {
+    this.nextCut = 0;
+    this.shot = -1;
+    this.out.play('slice', .76);
+  }
+
+  skipCut(): void { this.nextCut = Infinity; }
+
+  cut(count: number, progress: number): void {
+    const marks = cuts[count];
+    // 프레임을 건너뛰면 지난 소리를 몰아 틀지 않고 가장 최근 박자만 맞춘다.
+    let cue: Cue | undefined;
+    while (marks?.[this.nextCut] && progress >= marks[this.nextCut][0]) cue = marks[this.nextCut++][1];
+    if (cue) this.out.play(cue, .74, count === 4 ? .89 : 1);
+  }
+
+  beasts(seconds: number, members: readonly ClassId[]): void {
+    const group = members.length * SOLO_SECONDS;
+    const shot = seconds >= group + .75 ? members.length + 1 : Math.floor(seconds / SOLO_SECONDS);
+    if (this.shot === shot) return;
+    this.shot = shot;
+    if (shot < members.length) this.out.play(calls[members[shot]], .74, 1, shot % 2 ? .28 : -.28);
+    else this.out.play(shot === members.length ? 'assemble' : 'rush', .62);
+  }
+
+  fire(cls: Attacker, count: number, support = false): void {
+    const pitch = cls === 'union' ? 1.22 - .07 * count : 1;
+    this.out.play(cls, support ? .21 : cls === 'union' ? .92 : .76, pitch);
+  }
+
+  /** 같은 프레임에서 재질·몬스터·폭발별로 가장 선명한 한 건만 남긴다. */
+  impact(key: Impact, dx: number, dy: number, bearing: number): void {
+    const group = key === 'hit' || key === 'pop' || key === 'boss' ? 'foe'
+      : key === 'pulse' || key === 'blast' ? 'magic' : 'prop';
+    const gain = weight[key];
+    const prev = this.impacts.get(group);
+    if (prev && prev.volume >= gain) return;
+    const at = position(dx, dy, bearing);
+    const volume = gain * at.volume;
+    if (volume < .035 || (prev && prev.volume >= volume)) return;
+    this.impacts.set(group, { key, volume, pan: at.pan });
+  }
+
+  frame(charge: number, speed: number, quiet: boolean): void {
+    if (charge >= 1 && !this.charged) this.out.play('ready', .43);
+    this.charged = charge >= 1;
+    this.out.sustain('charge', charge > 0 ? .12 + .19 * charge : 0, .76 + charge * .94);
+    const wind = Math.min(1, speed / 500);
+    this.out.sustain('flight', speed > 0 ? .115 + wind * .095 : 0, .88 + .48 * wind);
+    for (const { key, volume, pan } of this.impacts.values()) {
+      // 별도 음높이 순환으로 게임 난수열은 그대로 유지한다.
+      this.variant = (this.variant + 7) % 19;
+      this.out.play(key, volume * (quiet ? .6 : 1), .91 + this.variant * .01, pan);
+    }
+    this.impacts.clear();
+  }
+}

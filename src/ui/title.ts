@@ -11,6 +11,7 @@ export interface TitleMenuOptions {
   /** 게임으로 들어간다. fresh면 저장을 지우고 새로. */
   onPlay: (fresh: boolean) => void;
   onOptions: (o: Options) => void;
+  onTap?: () => void;
 }
 
 interface Item { label: string; act: () => void; }
@@ -67,14 +68,18 @@ export class TitleMenu {
 
   private options(): void {
     this.back = () => this.main();
-    const names: Record<keyof Options, string> = { mouse: 'Mouse Speed', shake: 'Screen Shake' };
-    const rows = (['mouse', 'shake'] as const).map((k) => {
+    const names: Record<keyof Options, string> = { mouse: 'Mouse Speed', shake: 'Screen Shake', volume: 'Sound Effects' };
+    const rows = (['volume', 'mouse', 'shake'] as const).map((k) => {
       const row = document.createElement('label'), bar = document.createElement('input'), [lo, hi] = OPTION_RANGE[k];
       row.className = 'title-plank title-slider';
-      row.append(names[k], bar);
+      const value = document.createElement('b');
+      const refresh = () => { value.textContent = Math.round(this.o.options[k] * 100) + '%'; };
+      refresh();
+      bar.setAttribute('aria-label', names[k]);
+      row.append(names[k], value, bar);
       bar.type = 'range';
       bar.min = String(lo); bar.max = String(hi); bar.step = '0.05'; bar.value = String(this.o.options[k]);
-      bar.addEventListener('input', () => { this.o.options[k] = Number(bar.value); this.o.onOptions(this.o.options); });
+      bar.addEventListener('input', () => { this.o.options[k] = Number(bar.value); refresh(); this.o.onOptions(this.o.options); });
       return row;
     });
     const full = (): void => { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch(() => {}); };
@@ -111,12 +116,12 @@ export class TitleMenu {
       b.type = 'button';
       b.className = 'title-plank';
       b.textContent = it.label;
-      b.addEventListener('click', () => { if (!this.busy) it.act(); });
+      b.addEventListener('click', () => { if (!this.busy) { this.o.onTap?.(); it.act(); } });
       b.addEventListener('pointerenter', () => b.focus());
       return b;
     });
     this.sign.replaceChildren(...before, ...buttons);
-    buttons[0]?.focus();
+    this.sign.querySelector<HTMLElement>('input, button')?.focus();
   }
 
   private readonly onKey = (e: KeyboardEvent): void => {

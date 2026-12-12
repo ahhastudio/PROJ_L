@@ -70,7 +70,7 @@ export class CoinLayer {
   private drawn = false;
 
   /** target: 골드 표시의 금화 그림. 금화가 닿으면 톡 튄다. */
-  constructor(parent: HTMLElement, private readonly target: HTMLElement) {
+  constructor(parent: HTMLElement, private readonly target: HTMLElement, private readonly onCollect?: () => void) {
     this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;';
     parent.appendChild(this.canvas);
     document.documentElement.style.setProperty('--coin', `url(${coinUrl()})`);
@@ -95,6 +95,7 @@ export class CoinLayer {
   update(dt: number): void {
     this.budget = PER_FRAME;
     if (this.flow.update(dt) > 0) {
+      this.onCollect?.();
       this.target.getAnimations().forEach((a) => a.cancel());
       this.target.animate([{ transform: 'scale(1.5)' }, { transform: 'scale(1)' }], { duration: 160 });
     }
