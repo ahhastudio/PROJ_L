@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { box, cone, cyl, merge, part } from './models';
 import { addOutline, toonMaterial } from './toon';
 
-const WALL = 0xf3eddd, SHADE = 0xd9cfba, ROOF = 0x3f74cf, ROOF_DARK = 0x2f57a6, GOLD = 0xf0c040, DARK = 0x4a3a34, WINDOW = 0x5a6f96, RED = 0xd8413a;
+const WALL = 0xf3eddd, SHADE = 0xc6ae90, ROOF = 0x3f74cf, ROOF_DARK = 0x2f57a6, GOLD = 0xf0c040, DARK = 0x4a3a34, WINDOW = 0x303d62, RED = 0xd8413a;
 
 /** 둥근 탑 하나. (x, z) 바닥, 반지름 r, 몸 높이 h, 지붕 높이 rh. */
 function tower(x: number, z: number, r: number, h: number, rh: number): THREE.BufferGeometry[] {
@@ -16,7 +16,18 @@ function tower(x: number, z: number, r: number, h: number, rh: number): THREE.Bu
     part(cyl(r * 0.07, r * 0.07, rh * 0.45, 5), GOLD, { x, y: h + r * 0.35 + rh * 1.15, z }),
     part(box(r * 1.1, rh * 0.2, 0.4), RED, { x: x + r * 0.55, y: h + r * 0.35 + rh * 1.25, z }),
   ];
-  for (const k of [0.45, 0.75]) out.push(part(box(r * 0.35, r * 0.75, 0.6), WINDOW, { x, y: h * k, z: z + r * 1.02 }));
+  for (const f of [0.12, 0.38, 0.84, 1]) out.push(part(cyl(r * 1.12, r * 1.13, 1.35, 12), SHADE, { x, y: f * h, z }));
+  for (const f of [0.32, 0.58]) {
+    out.push(part(cone(r * 1.52 * (1 - f), rh * (1 - f), 12), ROOF_DARK, { x, y: h + r * 0.35 + rh * (1 + f) / 2 + 1.8, z }));
+    out.push(part(cyl(r * 1.52 * (1 - f), r * 1.52 * (1 - f), 1, 12), GOLD, { x, y: h + r * 0.35 + rh * f + 1.5, z }));
+  }
+  out.push(part(new THREE.IcosahedronGeometry(1.9, 1), GOLD, { x, y: h + rh + r * 0.35 + 1, z }));
+  for (const k of [0.29, 0.63, 0.89]) for (const a of [-0.84, 0, 0.84]) {
+    const wx = x + r * Math.sin(a) * 1.02, wz = z + r * Math.cos(a) * 1.02;
+    out.push(part(box(2.8, 5, 1.1), WINDOW, { x: wx, y: h * k, z: wz, ry: a }),
+      part(cyl(1.4, 1.4, 1.1, 10), WINDOW, { x: wx, y: h * k + 2.5, z: wz, rx: Math.PI / 2, rz: -a }),
+      part(box(4.3, 1.1, 2), SHADE, { x: wx, y: h * k - 2.6, z: wz, ry: a }));
+  }
   return out;
 }
 
@@ -28,6 +39,51 @@ function rampart(x: number, z: number, w: number, h: number, d: number): THREE.B
     part(box(w, 1.6, d + 1.6), SHADE, { x, y: h - 2, z }),
   ];
   for (let i = -w / 2 + 2; i <= w / 2 - 2; i += 5) out.push(part(box(2.8, 3, d), WALL, { x: x + i, y: h + 1.5, z }));
+  for (const dx of [-12, 0, 12]) {
+    out.push(part(box(3, h, 3), SHADE, { x: x + dx, y: h / 2, z: 0 }),
+      part(box(4, 7, 4), WALL, { x: x + dx, y: 3.5, z: 0 }),
+      part(cone(3, 5, 4), ROOF, { x: x + dx, y: h + 1, z: 0, ry: Math.PI / 4 }));
+  }
+  for (const dx of [-6, 6]) {
+    out.push(part(box(1.7, 5, 1), WINDOW, { x: x + dx, y: 16, z: -0.3 }));
+    for (let i = 0; i < 4; i++) out.push(part(box(3, 1.2, 0.65), SHADE, { x: x + dx + (i % 2 ? 2 : -1.5), y: 5 + i * 1.8, z: -0.6 }));
+  }
+  return out;
+}
+
+/** 아침을 알리는 해 시계와 문장, 아치 안쪽의 나무 문. */
+function sunGate(): THREE.BufferGeometry[] {
+  const out = [
+    part(box(30, 35, 15), WALL, { y: 17.5, z: -5 }),
+    part(box(33, 3, 18), SHADE, { y: 34, z: -5 }),
+    part(cone(25, 18, 4), ROOF_DARK, { y: 44, z: -5, ry: Math.PI / 4 }),
+    part(cone(20, 16, 4), ROOF, { y: 48, z: -5, ry: Math.PI / 4 }),
+    part(box(14, 13, 1), DARK, { y: 6.5, z: 3 }),
+    part(cyl(7, 7, 1, 20), DARK, { y: 13, z: 3, rx: Math.PI / 2 }),
+    part(new THREE.TorusGeometry(8, 1.6, 6, 20, Math.PI), SHADE, { y: 13, z: 3.6 }),
+  ];
+  for (let i = -3; i <= 3; i++) {
+    const h = 12.6 + Math.sqrt(43 - 4 * i * i);
+    out.push(part(box(1.8, h, 0.8), i % 2 ? 0xa55333 : 0x89412f, { x: i * 2, y: h / 2, z: 3.7 }));
+  }
+  for (const s of [-1, 1]) {
+    out.push(
+      part(box(3, 13, 3), SHADE, { x: s * 8, y: 6.5, z: 3.6 }),
+      part(box(5.4, 16, 1), RED, { x: s * 11.8, y: 24, z: 3.5 }),
+      part(box(3.8, 3.8, 1), RED, { x: s * 11.8, y: 16, z: 3.5, rz: Math.PI / 4 }),
+      part(box(3.4, 3.4, 1), GOLD, { x: s * 11.8, y: 23, z: 4.2, rz: Math.PI / 4 }),
+      part(new THREE.TorusGeometry(0.85, 0.22, 5, 10), GOLD, { x: s * 1.6, y: 7, z: 4.8 }),
+    );
+    for (const y of [3, 12]) out.push(part(box(5.6, 0.86, 1), DARK, { x: s * 4, y, z: 4.3 }));
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = i * Math.PI / 6;
+    out.push(part(cone(1.5, 4.4, 4), GOLD, { x: Math.sin(a) * 6.1, y: 28 + Math.cos(a) * 6.1, z: 4, rz: -a }));
+  }
+  out.push(part(cyl(5.6, 5.6, 2, 24), GOLD, { y: 28, z: 4, rx: Math.PI / 2 }),
+    part(cyl(4.5, 4.5, 1, 24), ROOF_DARK, { y: 28, z: 5, rx: Math.PI / 2 }),
+    part(box(0.8, 3.8, 1), WALL, { y: 29.5, z: 6 }),
+    part(box(3, 0.8, 1), WALL, { x: 1.1, y: 28.5, z: 6, rz: 0.45 }));
   return out;
 }
 
@@ -40,13 +96,8 @@ export function humanCastle(): THREE.Group {
   };
   // 성벽과 성문
   for (const x of [-64, -30, 30, 64]) add(rampart(x, -5, 34, 24, 9));
-  add([
-    part(box(26, 34, 14), WALL, { y: 17, z: -5 }), part(box(28, 2, 16), SHADE, { y: 33, z: -5 }),
-    part(box(12, 14, 1), DARK, { y: 7, z: 2.2 }), part(cyl(6, 6, 1, 16), DARK, { y: 14, z: 2.2, rx: Math.PI / 2 }),
-    part(box(5, 14, 0.8), RED, { x: -9.5, y: 22, z: 2.4 }), part(box(5, 14, 0.8), RED, { x: 9.5, y: 22, z: 2.4 }),
-    part(cone(20, 14, 4), ROOF_DARK, { y: 41, z: -5, ry: Math.PI / 4 }),
-  ]);
-  for (const x of [-84, -47, 47, 84]) add(tower(x, -6, 8.5, 40, 22));
+  add(sunGate(), 0.2);
+  for (const x of [-84, -47, 47, 84]) add(tower(x, -6, 8.5, Math.abs(x) > 60 ? 36 : 45, 24), 0.24);
   // 안쪽 건물과 본성
   for (const s of [-1, 1]) {
     add([

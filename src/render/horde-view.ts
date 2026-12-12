@@ -17,7 +17,7 @@ const MAX_CORPSES = 900;
 const CORPSE_SECONDS = 1.2;
 const GRAVITY = 16;
 
-interface Corpse { type: string; x: number; y: number; h: number; vx: number; vy: number; vh: number; spin: number; yaw: number; size: number; t: number; }
+interface Corpse { phase: number; type: string; x: number; y: number; h: number; vx: number; vy: number; vh: number; spin: number; yaw: number; size: number; t: number; }
 interface Layer { mesh: THREE.InstancedMesh; phase: THREE.InstancedBufferAttribute; n: number; }
 interface Kind { near: Layer; far: Layer; }
 
@@ -161,7 +161,7 @@ export class HordeView {
     const v = (out ? 9 : 6) * (0.6 + Math.random() * 0.8);
     if (this.corpses.length >= MAX_CORPSES) this.corpses.shift();
     this.corpses.push({
-      type: m.type, x: m.wx, y: m.wy, h: 0.2, vx: (dx / d) * v + (Math.random() - 0.5) * 4, vy: (dy / d) * v + (Math.random() - 0.5) * 4,
+      phase: phaseOf(m), type: m.type, x: m.wx, y: m.wy, h: 0.2, vx: (dx / d) * v + (Math.random() - 0.5) * 4, vy: (dy / d) * v + (Math.random() - 0.5) * 4,
       vh: (out ? 9 : 5) * (0.6 + Math.random() * 0.7), spin: 6 + Math.random() * 10, yaw: Math.random() * 6.3, size: sizeOf(m.id), t: 0,
     });
   }
@@ -176,7 +176,7 @@ export class HordeView {
       const s = sizeOf(m.id);
       this.q.setFromEuler(this.e.set(0, Math.atan2(-m.wx, m.wy), 0));
       const layer = m.boss || Math.hypot(m.wx - focusX, m.wy - focusY) < NEAR ? k.near : k.far;
-      this.put(layer, this.pos.set(m.wx, 0, -m.wy), this.scl.setScalar(s), m.id * 1.7);
+      this.put(layer, this.pos.set(m.wx, 0, -m.wy), this.scl.setScalar(s), phaseOf(m));
     }
     for (let i = this.corpses.length - 1; i >= 0; i--) {
       const c = this.corpses[i];
@@ -189,7 +189,7 @@ export class HordeView {
       if (c.h < 0.1) { c.h = 0.1; c.vh *= -0.3; c.vx *= 0.5; c.vy *= 0.5; c.spin *= 0.5; }
       const s = c.size * Math.min(1, (CORPSE_SECONDS - c.t) / 0.3);
       this.q.setFromEuler(this.e.set(c.spin * c.t, c.yaw, 0));
-      this.put(this.kinds.get(c.type)!.near, this.pos.set(c.x, c.h, -c.y), this.scl.setScalar(s), i);
+      this.put(this.kinds.get(c.type)!.near, this.pos.set(c.x, c.h, -c.y), this.scl.setScalar(s), c.phase);
     }
     for (const k of this.kinds.values()) for (const l of [k.near, k.far]) {
       l.mesh.count = l.n;
@@ -213,6 +213,10 @@ export class HordeView {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.time;
       shader.vertexShader = `attribute float aPhase;\nuniform float uTime;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
+        // 개체마다 고정된 색조. 대장은 금빛으로 구분하고 쓰러질 때도 같은 색을 쓴다.
+        float dye = fract(abs(aPhase) * 0.618);
+        vColor.rgb *= aPhase < 0.0 ? vec3(1.5, 1.32, 0.55)
+          : mix(vec3(0.63, 0.73, 1.28), vec3(1.24, 1.15, 0.72), dye);
         float leg = 1.0 - smoothstep(0.1, 0.8, position.y);
         transformed.z += sin(uTime * 11.0 + aPhase + sign(position.x) * 1.5708) * 0.3 * leg;
         transformed.x += sin(uTime * 5.5 + aPhase) * 0.09 * position.y;
@@ -228,4 +232,5 @@ export class HordeView {
   }
 }
 
+const phaseOf = (m: Monster): number => (m.boss ? -1 : 1) * (m.id + 1) * 1.7;
 const sizeOf = (id: number): number => 0.9 + ((id * 37) % 30) / 100;

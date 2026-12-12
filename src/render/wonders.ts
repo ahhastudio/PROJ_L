@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { GAME_DATA } from '../sim/data';
 import type { WonderId } from '../sim/types';
-import { box, cone, cyl, glowing, merge, part, type Place } from './models';
+import { box, cone, cyl, glowing, limb, merge, part, type Place } from './models';
 import { simToWorld, type Stage } from './scene';
 import { addOutline, toonMaterial } from './toon';
 
@@ -62,26 +62,16 @@ class Burst {
 
 function body(parts: Geo[], outline = 1.2): THREE.Mesh {
   const m = new THREE.Mesh(merge(parts.map((p) => (p.index ? p.toNonIndexed() : p))), toonMaterial(0xffffff, { vertexColors: true }));
+  // 수백 미터 크기의 조형물은 일반 나무보다 멀리서 보인다. 원경에선 다시 지평선과 섞는다.
+  m.material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>
+      #ifdef USE_FOG
+        vFogDepth *= mix(0.28, 1.0, smoothstep(1300.0, 4200.0, vFogDepth));
+      #endif`);
+  };
   addOutline(m, outline);
   m.castShadow = false;           // 그림자 지도보다 훨씬 크다
   return m;
-}
-
-/** 점들을 잇는 굵기가 변하는 관. r(0..1) = 그 자리 반지름. */
-function limb(points: readonly (readonly [number, number, number])[], r: (t: number) => number, color: number, seg = 24, round = 10): Geo {
-  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
-  const g = new THREE.TubeGeometry(curve, seg, 1, round, false);
-  const pos = g.getAttribute('position');
-  const c = new THREE.Vector3(), v = new THREE.Vector3();
-  for (let i = 0; i <= seg; i++) {
-    curve.getPointAt(i / seg, c);
-    for (let j = 0; j <= round; j++) {
-      const n = i * (round + 1) + j;
-      v.fromBufferAttribute(pos, n).sub(c).multiplyScalar(Math.max(0.01, r(i / seg))).add(c);
-      pos.setXYZ(n, v.x, v.y, v.z);
-    }
-  }
-  return part(g, color);
 }
 
 /** 눈 덮인 바위산: 여러 봉우리. [x, z, 반지름, 높이] */
@@ -122,10 +112,21 @@ function worldTree(): Piece {
   const crown: Geo[] = [];
   const puff = (x: number, y: number, z: number, r: number, c: number): void => { crown.push(part(ball(r), c, { x, y, z, sy: 0.74 })); };
   tips.forEach(([x, y, z], i) => {
-    puff(x, y + 14, z, 78, leaf[i % 3]);
-    puff(x * 1.35, y - 10, z * 1.35, 46, leaf[(i + 1) % 4]);
+    // 층마다 아래는 적갈색, 볕을 받는 윗잎은 금빛.
+    puff(x, y, z, 79, 0xbb4325);
+    for (let j = 0; j < 7; j++) {
+      const a = j * 0.9 + i, d = 52 + 23 * rnd(i, j);
+      const px = x + Math.sin(a) * d, pz = z + Math.cos(a) * d;
+      const py = y + 6 + rnd(j, i) * 27;
+      puff(px, py, pz, 41 + rnd(i, j) * 22, leaf[(j + i) % 3]);
+      puff(px, py + 28, pz, 31, leaf[(j + i) % 2 ? 3 : 1]);
+    }
   });
   for (let i = 0; i < 6; i++) { const a = i * 1.05 + 0.4; puff(Math.sin(a) * 72, 330, Math.cos(a) * 72, 74, leaf[(i + 1) % 4]); }
+  for (let i = 0; i < 12; i++) {
+    const a = i * Math.PI / 6;
+    puff(Math.sin(a) * 124, 316 + 18 * Math.sin(a * 3), Math.cos(a) * 124, 43, leaf[(i + 1) % 4]);
+  }
   puff(0, 375, 0, 82, leaf[3]);
   puff(0, 270, 0, 100, leaf[2]);
   g.add(body(crown, 1.8));
@@ -135,6 +136,24 @@ function worldTree(): Piece {
     const a = i * 2.4, y = 24 + i * 13, d = 48 * (1 - y / 235) ** 1.6 + 29, x = Math.sin(a) * d, z = Math.cos(a) * d;
     huts.push(part(cyl(8, 6, 13, 10), 0xf3e3bd, { x, y, z }), part(cone(13, 13, 10), i % 2 ? 0x4f9a6a : 0xb8463a, { x, y: y + 13, z }));
     g.add(glowing(ball(2.6, 1), 0xffe27a, { x: x * 1.22, y: y + 1, z: z * 1.22 }));
+  }
+  // 줄기를 감아 오르는 데크, 양옆 전망대와 현수교.
+  for (let i = 0; i < 52; i++) {
+    const a = i * 0.22, y = 8 + i * 3.1, r = 79 - y * 0.22;
+    const x = r * Math.sin(a), z = r * Math.cos(a);
+    huts.push(part(box(20, 3, 18), i % 2 ? 0x925331 : 0xc18248, { x, y, z, ry: a }));
+    if (i % 2 === 0) huts.push(part(cyl(1.5, 2, 12), 0x624131, { x: x * 1.1, y: y + 5, z: z * 1.1 }));
+  }
+  for (const s of [-1, 1]) {
+    const x = 115 * s, y = 126 + s * 17;
+    huts.push(limb([[0, 48, 0], [s * 80, 72, 15], [x, y - 26, 32]], t => 21 - 12 * t, barkDark, 12, 8),
+      part(cyl(32, 18, 15, 10), bark, { x, y: y - 22, z: 32 }),
+      part(cyl(18, 22, 36, 10), 0xffdfa2, { x, y, z: 32 }),
+      part(cone(32, 47, 10), 0x237270, { x, y: y + 39, z: 32 }),
+      part(cone(23, 37, 10), 0x419b73, { x, y: y + 51, z: 32 }),
+      part(ball(5, 1), 0xffca42, { x, y: y + 71, z: 32 }));
+    for (const dx of [-9, 9]) huts.push(part(box(7, 16, 5), 0x633529, { x: x + dx, y, z: 50 }));
+    for (const dy of [-13, -2]) huts.push(limb([[s * 34, y + dy, 32], [s * 66, y + dy - 12, 42], [s * 98, y + dy, 32]], () => dy === -2 ? 1.2 : 3.3, barkDark, 12, 6));
   }
   g.add(body(huts, 0.6));
   for (let i = 0; i < 16; i++) { const [x, y, z] = tips[i % 7]; g.add(glowing(ball(3.4, 1), 0xfff0a0, { x: x * (0.7 + rnd(i, 4) * 0.5), y: y - 62 - rnd(i, 5) * 40, z: z * (0.7 + rnd(i, 6) * 0.5) })); }
@@ -154,7 +173,7 @@ function worldTree(): Piece {
 function dwarfHall(): Piece {
   const g = new THREE.Group();
   g.add(body(mountain([[0, -120, 190, 300], [-150, -150, 130, 200], [140, -140, 150, 235], [-70, -40, 90, 120], [85, -35, 85, 105], [0, -250, 200, 260]], 0x8f8c98, 0x767482), 1.4));
-  const stone = 0xb4aea4, dark = 0x7d766e, gold = 0xf0b63a;
+  const stone = 0x536781, dark = 0x29253d, gold = 0xffa725;
   const hall = new THREE.Group();
   g.add(hall);
   const gate: Geo[] = [
@@ -185,18 +204,45 @@ function dwarfHall(): Piece {
     gate.push(part(box(22, 14, 24), 0x7a4c2c, { x: 24, y: 15, z }), part(box(25, 3, 27), 0x5e5852, { x: 24, y: 22, z }));
     for (let i = 0; i < 5; i++) gate.push(part(ball(6, 0), i % 2 ? gold : 0x56c8e8, { x: 17 + rnd(i, z) * 14, y: 25, z: z - 8 + rnd(i, z + 1) * 16 }));
   }
+  // 거대한 대장간. 꺼진 석탄색 돌 틈의 금장과 두 수문장의 밝은 눈.
+  for (const s of [-1, 1]) {
+    const x = s * 108;
+    gate.push(part(box(8, 92, 11), dark, { x: s * 52, y: 61, z: 42 }),
+      part(cyl(23, 17, 11, 8), gold, { x, y: 87, z: 49 }),
+      part(box(38, 10, 11), dark, { x, y: 79, z: 64 }),
+      part(new THREE.OctahedronGeometry(8), gold, { x, y: 76, z: 73, sy: 1.5 }),
+      part(box(22, 6, 18), gold, { x: x - s * 25, y: 86, z: 62 }));
+    for (let j = -1; j <= 1; j++) gate.push(part(cone(6, 40 - Math.abs(j) * 10, 6), 0x8298ae, { x: x + j * 9, y: 55, z: 72, rx: Math.PI }));
+    for (let j = 0; j < 3; j++) gate.push(part(new THREE.OctahedronGeometry(7), gold, { x: s * 52, y: 36 + j * 24, z: 48, sy: 1.4 }));
+    for (const k of [-1, 1]) hall.add(glowing(box(8, 3.5, 4), 0xffb132, { x: x + k * 10, y: 79, z: 71 }));
+    gate.push(part(cyl(14, 18, 110, 8), dark, { x: s * 147, y: 55, z: 25 }));
+    for (const h of [40, 78, 111]) gate.push(part(cyl(18, 19, 6, 8), gold, { x: s * 147, y: h, z: 25 }));
+    hall.add(glowing(cone(13, 32, 7), 0xff771a, { x: 147 * s, y: 129, z: 25 }));
+  }
+  gate.push(part(new THREE.TorusGeometry(31, 5, 5, 18, Math.PI), gold, { y: 65, z: 52 }),
+    part(box(143, 4, 6), gold, { y: 114, z: 45 }));
+  for (const s of [-1, 1]) {
+    const x = s * 108;
+    gate.push(part(box(36, 9, 8), gold, { x, y: 90, z: 68 }),
+      part(new THREE.OctahedronGeometry(10), gold, { x, y: 60, z: 82, sy: 1.4, sz: 0.55 }));
+    for (const k of [-1, 1]) {
+      gate.push(part(box(14, 5, 8), dark, { x: x + 10 * k, y: 84, z: 71, rz: k * 0.23 }),
+        part(new THREE.DodecahedronGeometry(13, 0), stone, { x: x + 20 * k, y: 57, z: 53 }));
+    }
+  }
   hall.add(body(gate, 0.8));
   // 굴 안의 불빛: 아치 문
   const arch = new THREE.Shape();
   arch.moveTo(-28, 0); arch.lineTo(-28, 52); arch.absarc(0, 52, 28, Math.PI, 0, true); arch.lineTo(28, 0); arch.closePath();
-  hall.add(glowing(new THREE.ShapeGeometry(arch, 12), 0xff9a36, { y: 14, z: 18.6 }));
+  hall.add(glowing(new THREE.ShapeGeometry(arch, 12), 0xff541b, { y: 14, z: 55 }));
   const inner = new THREE.Shape();
   inner.moveTo(-15, 0); inner.lineTo(-15, 42); inner.absarc(0, 42, 15, Math.PI, 0, true); inner.lineTo(15, 0); inner.closePath();
-  hall.add(glowing(new THREE.ShapeGeometry(inner, 12), 0xffdc7a, { y: 14, z: 19.4 }));
+  hall.add(glowing(new THREE.ShapeGeometry(inner, 12), 0xffdc7a, { y: 14, z: 56 }));
   for (const s of [-1, 1]) for (const x of [52, 84]) hall.add(glowing(cone(5, 15, 6), 0xffb040, { x: s * x, y: 30, z: 58 }));
   for (const [x, y, z] of [[-70, 92, -2], [76, 88, 2], [-30, 190, -38], [34, 182, -36], [-110, 70, 0]] as const) hall.add(glowing(box(8, 11, 4), 0xffc860, { x, y, z: z + 30 }));
   const gems = [0xffd23a, 0x56e0ff, 0xff5a8a, 0x8aff7a].map((c) => new Burst(g, 16, c, 6));
   const lamps = hall.children.filter((o) => (o as THREE.Mesh).material instanceof THREE.MeshBasicMaterial);
+  for (const lamp of lamps) (lamp as THREE.Mesh<Geo, THREE.MeshBasicMaterial>).material.fog = false;
   return {
     group: g,
     pose: (state, k) => {
@@ -219,6 +265,15 @@ function sleepingDragon(): Piece & { tick: (t: number) => void } {
     ...Array.from({ length: 14 }, (_, k) => part(cone(52, 40 + rnd(k, 8) * 50, 5), 0xf6faff, { x: Math.sin((k * Math.PI) / 7) * 298, y: 100, z: Math.cos((k * Math.PI) / 7) * 298, rx: Math.PI })),
     ...mountain([[-330, -160, 200, 330], [350, -170, 210, 300], [20, -380, 270, 470], [-370, 120, 130, 150], [390, 130, 120, 130]], 0x8d93a6, 0x7a8094),
   ], 1.8));
+  // 절벽의 얼음 기둥은 아래쪽으로 갈수록 커진다.
+  const cliffs: Geo[] = [];
+  for (let i = 0; i < 29; i++) {
+    const a = i * 2.4, h = 35 + 82 * rnd(i, 20), r = 434 - h;
+    const x = Math.sin(a) * r, z = Math.cos(a) * r;
+    cliffs.push(part(cyl(29, 66, h, 6), i % 2 ? 0x677492 : 0x7685a4, { x, z, y: h / 2, ry: a }),
+      part(cyl(27, 36, 13, 6), 0xdeedff, { x, z, y: h, ry: a }));
+  }
+  g.add(body(cliffs, 1.2));
   const dragon = new THREE.Group();
   dragon.position.y = 156;
   dragon.scale.setScalar(1.45);
@@ -233,6 +288,13 @@ function sleepingDragon(): Piece & { tick: (t: number) => void } {
     part(ball(66, 2), red, { x: 100, y: 34, z: -8 }), part(ball(60, 2), red, { x: -62, y: 38, z: 14 }),
     ...[-70, -30, 12, 54, 95, 130].map((x, i) => part(cone(13 - Math.abs(i - 2), 34, 4), horn, { x, y: 122 - Math.abs(x - 15) * 0.38, z: -22 })),
   ], 1.6));
+  // 등판을 덮는 마름모 비늘과 햇볕에 달아오른 작은 가시.
+  const scales: Geo[] = [];
+  for (let i = 0; i < 11; i++) {
+    const a = -0.8 + 0.21 * i, x = 17 + 119 * Math.sin(a), y = 47 + 77 * Math.cos(a);
+    scales.push(part(new THREE.OctahedronGeometry(16), i % 2 ? 0xe65328 : 0xef772e, { x, y, z: 12, sy: 1.34, rz: -a }));
+  }
+  trunk.add(body(scales, 0.8));
   // 접은 날개
   for (const s of [1, -1]) {
     const w = new THREE.Shape();
@@ -240,7 +302,14 @@ function sleepingDragon(): Piece & { tick: (t: number) => void } {
     w.quadraticCurveTo(160, 52, 148, 14); w.quadraticCurveTo(112, 34, 88, -8); w.quadraticCurveTo(55, 20, 0, 0);
     const wing = new THREE.ExtrudeGeometry(w, { depth: 5, bevelEnabled: false });
     const at: Place = { x: -30, y: 62, z: s > 0 ? 46 : -92, ry: s * -0.12, rx: s * -0.34, sx: 0.95, sy: 0.95 };
-    trunk.add(body([part(wing, s > 0 ? 0xe8744a : deep, at)], 1.4));
+    const ribs = [part(wing, s > 0 ? 0xf48043 : deep, at)];
+    const matrix = new THREE.Matrix4().compose(new THREE.Vector3(at.x, at.y, at.z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(at.rx, at.ry, 0)), new THREE.Vector3(0.95, 0.95, 1));
+    for (const [x, y] of [[0, 0], [88, -8], [148, 14], [205, 62]]) {
+      ribs.push(limb([[78, 134, 5], [0.45 * x + 44, 71 + y * 0.55, 5], [x, y, 5]], t => 6 - t * 3.8, deep, 12, 7).applyMatrix4(matrix));
+    }
+    ribs.push(limb([[-1, 0, 4], [-20, 92, 4], [78, 134, 4], [205, 62, 4]], t => 7 - 4 * t, 0x9a2732, 22, 8).applyMatrix4(matrix));
+    trunk.add(body(ribs, 1.4));
     trunk.add(body([limb([[-30, 62, s > 0 ? 46 : -92], [-49, 145, s > 0 ? 20 : -64], [44, 182, s > 0 ? -2 : -46]], (t) => 9 - 5 * t, deep, 12, 7)], 1));
   }
   const rest: Geo[] = [
@@ -253,6 +322,13 @@ function sleepingDragon(): Piece & { tick: (t: number) => void } {
     rest.push(part(ball(28, 1), red, { x, y: 16, z, sz: 1.5, sy: 0.75 }), ...[-12, 0, 12].map((k) => part(cone(6, 22, 5), horn, { x: x + k, y: 5, z: z + 44, rx: Math.PI / 2 })));
   }
   for (let i = 0; i < 7; i++) { const t = i / 6, a = 1.2 + t * 2.0; rest.push(part(cone(9 - i, 22, 4), horn, { x: 95 + Math.sin(a) * 95 - t * 60, y: 42 - i * 3, z: 70 - Math.cos(a) * 95 })); }
+  // 꼬리에 둘러싼 보물 무더기. 가까운 앞발이 동전을 껴안고 있다.
+  for (let i = 0; i < 39; i++) {
+    const x = 43 + 96 * (rnd(i, 90) - 0.5), z = 144 + rnd(i, 21) * 37;
+    rest.push(part(cyl(9, 9, 4 + rnd(i, 22) * 23, 9), i % 2 ? 0xffbd27 : 0xee8e18, { x, z, y: 17 + 14 * rnd(i, 23) }));
+  }
+  for (let i = 0; i < 5; i++) rest.push(part(new THREE.OctahedronGeometry(9), i % 2 ? 0x2cd5ce : 0xc94275, { x: i * 17, y: 39, z: 165, sy: 1.34 }));
+  for (let i = 0; i < 6; i++) rest.push(part(new THREE.OctahedronGeometry(15), i % 2 ? 0xf26332 : 0xff9238, { x: 104 + 12 * i, y: 36, z: 169 - i * 12, sy: 0.82 }));
   dragon.add(body(rest, 1.5));
   // 머리: 앞(+z)을 보고 턱을 괴고 잔다
   const head = new THREE.Group();
@@ -264,11 +340,16 @@ function sleepingDragon(): Piece & { tick: (t: number) => void } {
     part(ball(31, 2), belly, { y: 11, z: 40, sx: 1, sy: 0.42, sz: 1.25 }),
     ...[-1, 1].flatMap((s) => [
       part(ball(4.5, 1), 0x6e1a1c, { x: s * 12, y: 30, z: 77, sy: 0.7 }),
-      part(cone(12, 62, 7), horn, { x: s * 26, y: 76, z: -20, rx: -0.65, rz: s * -0.35 }),
+
       part(cone(15, 40, 4), deep, { x: s * 46, y: 42, z: -14, rz: s * -1.2 }),
       part(cone(4.5, 13, 5), 0xffffff, { x: s * 22, y: 8, z: 72, rx: Math.PI }),
     ]),
   ];
+  for (const s of [-1, 1]) {
+    hp.push(limb([[s * 23, 56, -12], [s * 34, 83, -27], [s * 36, 96, -46], [s * 32, 108, -57]], t => 12 * (1 - t) + 0.5, horn, 14, 8),
+      part(ball(8, 1), 0xf48368, { x: s * 32, y: 32, z: 30, sy: 0.46, sz: 0.52 }));
+    for (let j = 0; j < 3; j++) hp.push(part(ball(2, 0), deep, { x: s * (11 + 3.4 * j), y: 33, z: 75 - j * 2 }));
+  }
   head.add(body(hp, 1.4));
   // 감은 눈: 아래로 휜 두 줄
   for (const s of [-1, 1]) {
@@ -306,18 +387,24 @@ function sleepingDragon(): Piece & { tick: (t: number) => void } {
   for (const s of [-1, 1]) {
     eyes.push(glowing(ball(13, 1), 0xffe23a, { x: s * 24, y: 56, z: 28 }), glowing(box(4, 18, 4), 0x1d1420, { x: s * 25, y: 56, z: 41 }));
   }
-  const fire = glowing(cone(20, 130, 9), 0xff8a2a, { x: 0, y: 12, z: 145, rx: -Math.PI / 2 });
-  const core = glowing(cone(10, 90, 9), 0xfff0a0, { x: 0, y: 12, z: 126, rx: -Math.PI / 2 });
-  head.add(...eyes, fire, core);
+  // 숨결은 입에서 좁게 시작해서 세 갈래로 갈라진다.
+  const fire = new THREE.Group();
+  fire.position.set(0, 12, 77);
+  for (const j of [-1, 0, 1]) {
+    const path: [number, number, number][] = [[0, 0, 0], [j * 7, -2, 38], [j * 22, 5, 72], [j * 36, 14 + j * 9, j ? 105 : 133]];
+    const jet = limb(path, t => 2 + Math.sin(Math.PI * t) * (j ? 9 : 16), j ? 0xff721d : 0xffdf68, 16, 8);
+    fire.add(new THREE.Mesh(jet, new THREE.MeshBasicMaterial({ vertexColors: true })));
+  }
+  head.add(...eyes, fire);
   const pose = (state: WonderState, k: number): void => {
     const awake = state === 'hit';
     asleep = state === 'idle';
     const up = awake ? ease(Math.min(1, k * 2.5)) : 0;
     lids.forEach((o) => { o.visible = !awake; });
     eyes.forEach((o) => { o.visible = awake; });
-    fire.visible = core.visible = awake && k > 0.4 && k < 0.95;
+    fire.visible = awake && k > 0.4 && k < 0.95;
     const f = 0.8 + Math.sin(k * 90) * 0.2;
-    fire.scale.set(f, f, 1); core.scale.set(f, f, 1);
+    fire.scale.set(f, f, 0.8 + 0.2 * f);
     zs.forEach((m) => { m.visible = asleep; });
     head.position.set(-52, 8 + up * 34, 178 + up * 14);
     head.rotation.set(awake ? 0.08 * up + Math.sin(k * 60) * 0.03 : 0, 0.25, 0);
@@ -362,7 +449,22 @@ function giantBones(): Piece {
   for (let i = 0; i < 5; i++) {
     const x = -36 + i * 10.5, lean = (i - 2) * 7, H = [30, 44, 50, 45, 34][i];
     out.push(limb([[x, 142, 160], [x + lean, 142 + H * 0.55, 163], [x + lean * 1.5, 142 + H, 176]], (t) => 5.4 - 2 * t, bone, 8, 6));
+
+    out.push(part(ball(6.6, 1), old, { x: x + lean, y: 142 + H * 0.55, z: 163 }),
+      part(ball(5.1, 1), bone, { x: x + 1.5 * lean, y: 142 + H, z: 176 }));
   }
+  // 반쯤 파묻힌 녹슨 투구와 부러진 한쪽 뿔, 남은 손목의 금속 장식.
+  const bronze = 0x9a5435, verdigris = 0x397a74;
+  skull.push(part(new THREE.SphereGeometry(68, 18, 8, 0, Math.PI * 2, 0, 1.35), verdigris, { x: -120, y: 74, z: 70, rz: 0.16 }),
+    part(cyl(69, 71, 13, 18), bronze, { x: -122, y: 91, z: 70, rz: 0.16 }),
+    part(new THREE.OctahedronGeometry(15), 0xffc654, { x: -121, y: 93, z: 142, sy: 1.4, sz: 0.44 }),
+    limb([[-178, 104, 70], [-201, 114, 65], [-212, 144, 62], [-210, 164, 60]], t => 19 * (1 - t) + 1, old, 16, 8),
+    part(cyl(10, 16, 36, 7), old, { x: -56, y: 120, z: 68, rz: -0.78 }));
+  for (let i = -3; i <= 3; i++) if (i) skull.push(part(ball(4, 1), 0xffc654, { x: -122 + 70 * Math.sin(i * 0.35), y: 91 + 11 * Math.sin(i * 0.35), z: 70 + 69 * Math.cos(i * 0.35) }));
+  skull.push(limb([[-151, 86, 126], [-156, 77, 122], [-150, 72, 126], [-155, 61, 124]], t => 2.1 - t, dark, 9, 5));
+  for (const h of [94, 107]) out.push(part(cyl(18, 18, 9, 10), bronze, { x: -7 + (100 - h) * 0.3, y: h, z: 155, rz: 0.3 }));
+  for (let i = 0; i < 26; i++) out.push(part(new THREE.DodecahedronGeometry(7 + 12 * rnd(i, 25)), i % 3 ? 0x755457 : verdigris,
+    { x: 480 * rnd(i, 24) - 212, y: 2, z: 90 + rnd(i, 27) * 118, sy: 0.7, ry: i }));
   const bones = body(out, 1.3), face = new THREE.Group();
   face.add(body(skull, 1.3));
   g.add(bones, face);
@@ -377,6 +479,8 @@ function giantBones(): Piece {
   const sword = body([
     part(box(26, 190, 7), 0x9a8f86, { x: 150, y: 95, z: 132, rz: 0.16 }), part(box(5, 180, 9), 0xb9aea2, { x: 150, y: 98, z: 132, rz: 0.16 }),
     part(box(96, 13, 15), 0x8a5a36, { x: 134, y: 194, z: 132, rz: 0.16 }), part(cyl(7, 7, 52, 8), 0x5e3c28, { x: 128.5, y: 226, z: 132, rz: 0.16 }),
+    ...Array.from({ length: 5 }, (_, i) => part(cyl(8, 8, 4, 8), bronze, { x: 132 - i * 1.5, y: 207 + i * 9, z: 132, rz: 0.16 })),
+    part(new THREE.OctahedronGeometry(16), verdigris, { x: 134, y: 194, z: 144, sy: 1.4 }),
     part(ball(12, 1), 0xc89a3a, { x: 123.5, y: 256, z: 132 }),
   ], 1);
   g.add(sword);

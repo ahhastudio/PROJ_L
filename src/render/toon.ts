@@ -43,7 +43,16 @@ const OUTLINE_COLOR = 0x241820;
 /** 외곽선 껍데기를 눈길 방향으로 뒤로 미는 거리(두께의 배수). */
 const OUTLINE_PUSH = 3;
 // 한 모델의 모든 불투명 부품은 스텐실 번호를 공유한다. 0은 배경이다.
-const silhouettes = { house: 1, sword: 2, archer: 3, mage: 4, priest: 5 } as const;
+const silhouettes = { house: 1, sword: 2, archer: 3, mage: 4, priest: 5, monster: 6 } as const;
+// 같은 종류라도 서로 겹친 두 몬스터의 경계는 남긴다. 상세 배우만 이 번호를 쓴다.
+let nextMonster = silhouettes.monster as number;
+export function monsterStencil(): THREE.Object3D['onBeforeRender'] {
+  const ref = nextMonster;
+  nextMonster = ref === 255 ? silhouettes.monster : ref + 1;
+  // 재질은 복제본끼리 공유하므로 매번 그리기 직전에 그 배우의 번호로 맞춘다.
+  return (_renderer, _scene, _camera, _geometry, material) => { material.stencilRef = ref; };
+}
+
 const outlineMaterials = new Map<string, THREE.MeshBasicMaterial>();
 const outlineGeometries = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
 
