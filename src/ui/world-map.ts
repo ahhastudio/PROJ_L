@@ -100,11 +100,11 @@ export class WorldMap {
     drawFog(g, v.fog, R, 0, this.max, 7);
     g.restore();
 
-    // 구역 이름: 각 고리의 가운데 거리, 밝혀진 쪽 가운데 북쪽에 가까운 곳
+    // 구역 이름: 각 고리의 가운데 거리, 밝혀진 쪽 가운데 북쪽에 가까운 곳(인간 왕국 쪽에는 쓰지 않는다)
     g.font = `700 ${Math.max(12, R * 0.036)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const z of this.data.zones.zones) {
       const mid = (z.from + z.to) / 2;
-      const deg = [20, 340, 60, 300, 100, 260, 160, 200].find((d) => seen(d * DEG, mid));
+      const deg = [20, 340, 60, 300, 100, 260].find((d) => seen(d * DEG, mid));
       if (deg === undefined) continue;
       const p = at(deg * DEG, mid);
       this.label(z.name, p.x, p.y, INK, PAPER);
