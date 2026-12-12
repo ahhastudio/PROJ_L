@@ -43,6 +43,12 @@ describe('지도 안개', () => {
     expect(() => f.revealDisk(0, 20000, 40)).not.toThrow();
   });
 
+  it('끝없는 좌표로 길을 밝혀도 멈추지 않는다', () => {
+    const f = new Fog(MAX);
+    expect(f.revealSegment(0, 0, 0, Infinity, 40)).toBe(false);
+    expect(() => f.revealSegment(0, 0, 1e12, 1e12, 40)).not.toThrow();
+  });
+
   it('글자로 바꿨다가 되돌려도 같다', () => {
     const f = new Fog(MAX);
     f.revealSegment(0, 300, 2000, 6000, 40);

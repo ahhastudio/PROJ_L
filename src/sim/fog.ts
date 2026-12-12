@@ -12,6 +12,8 @@ export const UNION_REVEAL = 120;
 export const YARD_SEEN = 200;
 
 const TAU = Math.PI * 2;
+/** 선분 하나에 찍는 원의 최대 개수 */
+const MAX_STAMPS = 2000;
 const BIN = TAU / FOG_BINS;
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
@@ -73,7 +75,9 @@ export class Fog {
   /** 선분을 따라 반지름의 절반 간격으로 원을 찍어 띠를 밝힌다. */
   revealSegment(x0: number, y0: number, x1: number, y1: number, radius: number): boolean {
     const len = Math.hypot(x1 - x0, y1 - y0);
-    const n = Math.max(1, Math.ceil(len / (radius / 2)));
+    if (!Number.isFinite(len)) return false;
+    // 지도 지름을 넘는 길은 없다: 찍는 횟수에 한도를 둔다
+    const n = Math.min(MAX_STAMPS, Math.max(1, Math.ceil(len / (radius / 2))));
     let changed = false;
     for (let i = 0; i <= n; i++) changed = this.revealDisk(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, radius) || changed;
     return changed;

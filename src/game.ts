@@ -250,6 +250,8 @@ export class Game {
   private fog: Fog;
   /** 기술마다 지난 프레임의 세계 위치(그 사이 길을 밝힌다) */
   private trail = new WeakMap<Projectile, { x: number; y: number }>();
+  /** 지도를 열면서 입력을 멈췄다 */
+  private mapPaused = false;
   private readonly input: Input;
   private readonly resultPanel: ResultPanel;
   private readonly coins: CoinLayer;
@@ -335,7 +337,7 @@ export class Game {
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.code === 'KeyM') this.toggleMap();
-      else if (e.code === 'Escape' && this.worldMap.isOpen) this.worldMap.close();
+      else if (e.code === 'Escape' && this.worldMap.isOpen) this.closeMap();
     });
     this.progress = loadProgress(kv, this.data);
     this.fog = loadFog(this.progress.fog, this.data);
@@ -367,6 +369,7 @@ export class Game {
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
     this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap() });
     this.worldMap = new WorldMap(uiRoot, this.data);
+    this.worldMap.onDismiss = () => this.closeMap();
     this.resultPanel = new ResultPanel(uiRoot);
     this.blackoutLayer = new BlackoutLayer(uiRoot);
     this.coins = new CoinLayer(uiRoot, this.hud.coin, () => this.audio.play('coin', .1));
@@ -472,7 +475,7 @@ export class Game {
     hud.canBuy = mode === 'yard' && this.data.nodes.some((n) => canBuy(this.progress, n.id, this.data));
     if (this.spectacle.cutting && hasTeamCut(this.spectacle.cutIn.count)) hud.phase = 'hidden';
     this.hud.update(hud);
-    if (this.worldMap.isOpen && (this.title || this.flow.mode === 'tree')) this.worldMap.close();
+    if (this.worldMap.isOpen && (this.title || this.flow.mode === 'tree')) this.closeMap();
     this.worldMap.update({
       fog: this.fog, landmarksDone: this.progress.landmarksDone, wondersDone: this.progress.wondersDone,
       castleFallen: this.progress.castleFallen, demonLordDefeated: this.progress.demonLordDefeated,
@@ -619,10 +622,11 @@ export class Game {
   /** 이미 쏜 동료의 기술을 날린다. */
   private moveCompanionShots(dt: number): void {
     for (const p of this.companionShots) p.d += COMPANION_SHOT_SPEED * dt;
-    this.companionShots = this.companionShots.filter((p) => p.d < p.endD);
+    for (const p of this.companionShots) if (p.d >= p.endD) { p.d = p.endD; p.alive = false; }
+    this.revealTrail(this.companionShots);
+    this.companionShots = this.companionShots.filter((p) => p.alive);
     this.effects.setFlightSpeed(COMPANION_SHOT_SPEED);
     this.effects.sync(this.companionShots, true);
-    this.revealTrail(this.companionShots);
   }
 
   private saveCompanionGold(): void {
@@ -1574,19 +1578,33 @@ export class Game {
   /** 트리가 열린 동안 Tab으로도 닫는다(입력 재개는 다음 프레임). */
   /** 전체 지도를 열고 닫는다(제목 화면·스킬트리에서는 열지 않는다). */
   private toggleMap(): void {
-    if (this.title || this.flow.mode === 'tree') return;
-    this.worldMap.toggle();
+    if (this.worldMap.isOpen) { this.closeMap(); return; }
+    // 다른 화면이 입력을 멈춘 동안(결과·트리·제목·엔딩 등)에는 열지 않는다
+    if (this.title || this.flow.mode === 'tree' || this.input.isSuspended) return;
+    this.input.suspend();
+    this.input.releasePointer();
+    this.mapPaused = true;
+    this.worldMap.open();
+  }
+
+  /** 지도를 닫고, 지도가 멈춘 입력만 되살린다. */
+  private closeMap(): void {
+    this.worldMap.close();
+    if (this.mapPaused) { this.mapPaused = false; this.input.resume(); }
   }
 
   /** 살아 있는 기술마다 지난 프레임 자리에서 지금 자리까지 지도 안개를 걷는다. */
   private revealTrail(ps: readonly Projectile[]): void {
     let changed = false;
     for (const p of ps) {
-      if (!p.alive) continue;
+      // 끝난 기술도 마지막 프레임에 닿은 곳(맞힌 자리·사거리 끝)까지는 밝힌다
+      const from = this.trail.get(p);
+      if (!p.alive && !from) continue;
       const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
-      const from = this.trail.get(p) ?? { x: w.wx, y: w.wy };
-      changed = this.fog.revealSegment(from.x, from.y, w.wx, w.wy, p.union ? UNION_REVEAL : SHOT_REVEAL) || changed;
-      this.trail.set(p, { x: w.wx, y: w.wy });
+      const start = from ?? { x: w.wx, y: w.wy };
+      changed = this.fog.revealSegment(start.x, start.y, w.wx, w.wy, p.union ? UNION_REVEAL : SHOT_REVEAL) || changed;
+      if (p.alive) this.trail.set(p, { x: w.wx, y: w.wy });
+      else this.trail.delete(p);
     }
     if (changed) this.progress.fog = this.fog.encode();
   }
