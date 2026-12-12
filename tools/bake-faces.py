@@ -127,6 +127,16 @@ def draw(h, face):
     blush(c, h)
     if face != 'yawn':
         stubble(c, h)
+    if h is HEROES['sword']:
+        # One crooked plaster, safely below the expression area in all six cells.
+        for width, color in ((.062, (144, 83, 47, 255)), (.052, (255, 222, 158, 255))):
+            c.line([(-.36, 1.438), (-.257, 1.397)], width, color)
+        c.line([(-.32, 1.422), (-.297, 1.412)], .04, (229, 166, 102, 255))
+        for x, z in ((-.356, 1.437), (-.262, 1.398)):
+            c.ell(x, z, .005, .005, INK)
+        for i in range(-7, 8):
+            if abs(i) >= 4 or face != 'yawn':
+                c.ell(i * .033, mz - .119 + abs(i) * .006, .006, .006, (110, 66, 48, 165))
     if face in ('sleepy', 'blink'):
         brows(c, h, 'tired')
         for sg in (1, -1):

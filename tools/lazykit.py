@@ -84,6 +84,27 @@ class Builder:
             rows.append([p + u * math.cos(t) * r + v * math.sin(t) * r for t in (2 * math.pi * k / n for k in range(n))])
         self.grid(rows, w, m)
 
+    def pipe(self, path, radius, weights, material, n=8, loop=False):
+        """Sweep a tube without twisting at bends. Each ring can follow its own bone weights."""
+        points = [Vector(p) for p in path]
+        rings = []
+        for i, p in enumerate(points):
+            prev = points[i - 1] if i or loop else p
+            nxt = points[(i + 1) % len(points)] if loop or i + 1 < len(points) else p
+            axis = ((p - prev).normalized() + (nxt - p).normalized()).normalized()
+            u = (u - axis * u.dot(axis)).normalized() if i else axis.orthogonal().normalized()
+            r = radius[i] if isinstance(radius, (tuple, list)) else radius
+            w = weights(p) if callable(weights) else weights
+            rings.append((p, u * r, axis.cross(u) * r, w))
+        start = len(self.v)
+        self.loft(rings, lambda c: material, cap=not loop, N=n)
+        if loop:
+            end = len(self.v) - n
+            for k in range(n):
+                j = (k + 1) % n
+                self.f.append([end+k, end+j, start+j, start+k])
+                self.m.append(material)
+
     def build(self, name, mats, arm):
         me = bpy.data.meshes.new(name)
         me.from_pydata(self.v, [], self.f)
@@ -118,7 +139,7 @@ def lerp_profile(prof, z):
 SKIN, TANK, SHORTS, SLIP, SOLE = range(5)
 
 
-def body(arm, shorts, slip, skin, shirt='f7f3e8', extra=None, seg=72):
+def body(arm, shorts, slip, skin, shirt='f7f3e8', extra=None, seg=72, detailed=False):
     """extra(b): 몸에 더 붙일 것을 빚고 그 재질들을 돌려준다(재질 번호 5부터)."""
     b = Builder()
     # 몸통: 살 위에 민소매(목선은 U자, 어깨는 끈만). 아래는 반바지
@@ -126,7 +147,13 @@ def body(arm, shorts, slip, skin, shirt='f7f3e8', extra=None, seg=72):
             (1.04, .28, .215), (1.09, .262, .2), (1.14, .235, .18), (1.18, .20, .155), (1.22, .15, .13), (1.27, .12, .11)]
     zs = [.36, .4, .46, .5, .53, .56, .6, .66, .72, .78, .84, .9, .95] + [.98 + .006 * i for i in range(49)]
 
+    if detailed:
+        from hero_detail import clothes, limb, RIM
+        zs = sorted(zs + [.63, .695, .75])
+
     def tank(c):
+        if detailed and .51 < c.z < .56 and c.y < -.33 and abs(c.x) < .145:
+            return SKIN
         if c.z < .53:
             return SHORTS
         x = abs(c.x)
@@ -143,6 +170,8 @@ def body(arm, shorts, slip, skin, shirt='f7f3e8', extra=None, seg=72):
         rx, ry = lerp_profile(prof, z)
         rings.append(((0, -.075 * math.exp(-((z - .64) / .17) ** 2), z), (rx, 0, 0), (0, ry, 0), torso_w(z)))
     b.loft(rings, tank, N=seg)
+    if detailed:
+        trim = clothes(b, prof, torso_w, shorts, seg)
     for sg, s in ((1, 'l'), (-1, 'r')):
         x = .171 * sg
         thigh, calf, foot, toes = f'thigh_{s}', f'calf_{s}', f'foot_{s}', f'toes_{s}'
@@ -153,9 +182,21 @@ def body(arm, shorts, slip, skin, shirt='f7f3e8', extra=None, seg=72):
         b.loft([((x, 0, z), (r, 0, 0), (0, r * 1.05, 0), mix(thigh, 'pelvis', (z - .42) / .12))
                 for z, r in ((.225, .14), (.212, .175), (.22, .188), (.3, .192), (.42, .188), (.52, .15))], lambda c: SHORTS)
         # 슬리퍼: 밑창, 맨발, 발등 끈
-        b.loft([((x, -.075, z), (rx, 0, 0), (0, ry, 0), {foot: .6, toes: .4}) for z, rx, ry in ((0, .115, .195), (.02, .125, .205), (.045, .12, .2))], lambda c: SOLE)
+        if detailed:
+            sole = [(0, .115, .195), (.015, .128, .21), (.04, .128, .21), (.05, .122, .205)]
+            b.loft([((x, -.075, z), (rx, 0, 0), (0, ry, 0), {foot: .6, toes: .4})
+                    for z, rx, ry in sole], lambda c: SOLE if c.z < .04 else RIM)
+        else:
+            b.loft([((x, -.075, z), (rx, 0, 0), (0, ry, 0), {foot: .6, toes: .4}) for z, rx, ry in ((0, .115, .195), (.02, .125, .205), (.045, .12, .2))], lambda c: SOLE)
         b.loft([((x, -.045, z), (rx, 0, 0), (0, ry, 0), {foot: .7, toes: .3}) for z, rx, ry in ((.04, .092, .16), (.085, .085, .13), (.12, .07, .08))], lambda c: SKIN)
-        b.loft([((x, y, .05), (.12, 0, 0), (0, 0, .09), {foot: .4, toes: .6}) for y in (-.2, -.17, -.12, -.08)], lambda c: SLIP)
+        if detailed:
+            b.loft([((x, y, .055), (.12, 0, 0), (0, 0, .09), {foot: .4, toes: .6})
+                    for y in (-.185, -.15, -.08)], lambda c: SLIP)
+            # Flatten the hidden bottom of the strap into the sole.
+            for v in b.v[-3*N:]:
+                v.z = max(.035, v.z)
+        else:
+            b.loft([((x, y, .05), (.12, 0, 0), (0, 0, .09), {foot: .4, toes: .6}) for y in (-.2, -.17, -.12, -.08)], lambda c: SLIP)
         up, low, wrist, hand = f'upperarm_{s}', f'lowerarm_{s}', f'wrist_{s}', f'hand_{s}'
 
         def arm_w(t):
@@ -169,7 +210,9 @@ def body(arm, shorts, slip, skin, shirt='f7f3e8', extra=None, seg=72):
         x = .86 * sg
         b.ball((x, 0, 1.1), (.105, .085, .095), {hand: 1}, SKIN)
         b.ball((x - .03 * sg, -.085, 1.11), (.04, .06, .042), {hand: 1}, SKIN, 12)
-    more = extra(b) if extra else []
+        if detailed:
+            limb(b, sg, s, arm_w, leg_w)
+    more = trim if detailed else (extra(b) if extra else [])
     b.build('LazyBody', [skin, mat('Tank', shirt), mat('Shorts', shorts), mat('Slipper', slip), mat('Sole', '4a3a34'), *more], arm)
 
 
@@ -242,47 +285,8 @@ def head(arm, name, skin, hair, wide, tall):
     for sg in (1, -1):
         b.ball((.52 * wide * sg, .02, 1.47), (.075, .05, .1), HEAD, 0, 14)
     b.ball((0, -.5, 1.49), (.042, .05, .034), HEAD, 0, 12)        # 단추 코
-    P = math.pi
-    A, B, C = 1, 2, 3     # 머리카락, 소품 색 둘
-    top = sk.z(2.08)
-    colors = [mat('PropA', 'ffffff'), mat('PropB', 'ffffff')]
-    if name == 'sword':      # 까치집
-        cap(b, sk, A, 1.86, 1.58, 1.28, zig=.018)
-        for x, y, dx, dy, l in ((-.3, -.1, -.22, -.05, .2), (-.12, .05, -.12, .02, .3), (.1, -.08, .06, -.06, .26), (.3, .05, .25, .02, .24), (.16, .22, .12, .2, .26), (-.2, .25, -.2, .2, .2), (0, -.28, .12, -.2, .14)):
-            z = top - .9 * (x * x + y * y)
-            b.horn([((x, y, z - .12), .12), ((x + dx * .4, y + dy * .4, z + l * .45), .085), ((x + dx * 1.1, y + dy * 1.1, z + l), .008)], HEAD, A)
-        colors = []
-    elif name == 'archer':    # 똥머리와 이마로 올린 안대
-        cap(b, sk, A, 1.9, 1.3, 1.2, zig=.008)
-        b.ball((.1, .12, top + .16), (.2, .2, .17), HEAD, A)
-        b.horn([((.1, .12, top + .25), .07), ((.2, .1, top + .4), .04), ((.3, .05, top + .42), .006)], HEAD, A)
-        colors = [mat('PropA', 'f08fb0'), mat('PropB', 'fff3d6')]
-        b.grid([ring(n, lambda t, i: sk.at(z, t, kk)) for z, kk in ((1.76, 1.05), (1.765, 1.1), (1.83, 1.11), (1.835, 1.05))], HEAD, B)
-        for sg in (1, -1):
-            b.ball((.17 * sg, -.485, sk.z(1.8)), (.165, .055, .1), HEAD, B, 18)
-            b.ball((.17 * sg, -.535, sk.z(1.785)), (.085, .02, .022), HEAD, C, 12)
-    elif name == 'mage':      # 수면 모자와 덥수룩한 수염
-        colors = [mat('PropA', '4f6fd0'), mat('PropB', 'fff6e0')]
-        # 덥수룩한 수염: 턱을 감싼 큰 덩어리와 끝이 말린 꼬리
-        b.ball((0, -.24, 1.25), (.5, .3, .16), HEAD, A, 24)
-        b.ball((0, -.4, 1.14), (.34, .18, .2), HEAD, A, 24)
-        b.horn([((0, -.42, 1.06), .22), ((.02, -.46, .92), .15), ((.08, -.5, .82), .08), ((.16, -.52, .8), .01)], HEAD, A, 16)
-        for sg in (1, -1):
-            b.horn([((0, -.515, 1.425), .05), ((.13 * sg, -.5, 1.41), .052), ((.25 * sg, -.47, 1.34), .008)], HEAD, A)
-        b.grid([ring(n, lambda t, i: sk.at(z, t, q)) for z, q in ((1.8, 1.0), (1.79, 1.13), (1.87, 1.16), (1.93, 1.1), (1.93, 1.0))], HEAD, C)
-        b.grid([ring(n, lambda t, i: sk.at(z, t, 1.06)) for z in (1.9, 1.96, 2.02, 2.07, 2.12)], HEAD, B)
-        b.horn([((0, 0, sk.z(1.95)), .36), ((.06, .06, sk.z(2.1)), .27), ((.2, .14, sk.z(2.22)), .19), ((.4, .2, sk.z(2.2)), .13), ((.54, .22, sk.z(2.04)), .08), ((.57, .22, sk.z(1.88)), .04)], HEAD, B, 18)
-        b.ball((.57, .22, sk.z(1.82)), (.1, .1, .1), HEAD, C)
-    else:                     # 바가지 머리에 헤어롤
-        colors = [mat('PropA', 'ff8fb4'), mat('PropB', 'ffd0de')]
-        cap(b, sk, A, 1.92, 1.42, 1.3, k=1.09)
-        def roll(c, half, r):
-            rows = []
-            for q, rr in ((-half, .01), (-half, r), (-half * .5, r * 1.06), (0, r), (half * .5, r * 1.06), (half, r), (half, .01)):
-                rows.append([(c[0] + q, c[1] + rr * math.cos(t), c[2] + rr * math.sin(t)) for t in (2 * P * i / 14 for i in range(14))])
-            b.grid(rows, HEAD, B)
-        roll((0, -.46, sk.z(1.97)), .19, .1)
-        roll((0, -.26, top + .03), .17, .095)
+    from hero_detail import hairstyle
+    colors = hairstyle(b, sk, name)
     b.build('LazyHead', [skin, mat('Hair', hair), *colors], arm)
 
     draw_face(arm, sk, name)
