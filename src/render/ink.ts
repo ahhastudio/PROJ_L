@@ -74,19 +74,11 @@ if (INK) patchToon();
 const POST = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D tColor, tDepth;
-uniform vec2 uRes; uniform float uFar, uDpr; uniform vec2 uProj;
+uniform vec2 uRes; uniform float uFar, uDpr;
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1,0)), f.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y); }
 float distAt(vec2 uv) { return exp2(texture2D(tDepth, uv).x * log2(uFar + 1.0)) - 1.0; }
-vec3 posAt(vec2 uv) { float z = distAt(uv); return vec3((uv * 2.0 - 1.0) * uProj * z, -z); }
-vec3 normAt(vec2 uv, vec2 e) {
-  vec3 p = posAt(uv);
-  vec3 l = p - posAt(uv - vec2(e.x, 0.0)), r = posAt(uv + vec2(e.x, 0.0)) - p;
-  vec3 d = p - posAt(uv - vec2(0.0, e.y)), u = posAt(uv + vec2(0.0, e.y)) - p;
-  vec3 n = cross(abs(l.z) < abs(r.z) ? l : r, abs(d.z) < abs(u.z) ? d : u);
-  return n / max(length(n), 1e-12);
-}
 vec3 chroma(vec3 c) { return c / max(dot(c, vec3(1.0)), 0.25); }
 void main() {
   vec2 px = uDpr / uRes;
@@ -97,10 +89,7 @@ void main() {
   vec2 e = px * w;
   float l = 1.0 / distAt(uv - vec2(e.x, 0.0)), r = 1.0 / distAt(uv + vec2(e.x, 0.0)), d = 1.0 / distAt(uv - vec2(0.0, e.y)), u = 1.0 / distAt(uv + vec2(0.0, e.y));
   float lap = (abs(l + r - 2.0 / z) + abs(d + u - 2.0 / z)) * z;
-  float edge = smoothstep(0.03, 0.12, lap) * (1.0 - smoothstep(12.0, 40.0, z) * 0.75);
-  vec3 n1 = normAt(uv + e, px), n2 = normAt(uv - e, px), n3 = normAt(uv + vec2(e.x, -e.y), px), n4 = normAt(uv + vec2(-e.x, e.y), px);
-  float crease = max(1.0 - dot(n1, n2), 1.0 - dot(n3, n4));
-  edge = max(edge, smoothstep(0.5, 1.0, crease) * 0.7 * (1.0 - smoothstep(9.0, 20.0, z)));
+  float edge = smoothstep(0.05, 0.14, lap) * (1.0 - smoothstep(12.0, 40.0, z) * 0.75);
   vec3 c1 = chroma(texture2D(tColor, uv + e).rgb), c2 = chroma(texture2D(tColor, uv - e).rgb), c3 = chroma(texture2D(tColor, uv + vec2(e.x, -e.y)).rgb), c4 = chroma(texture2D(tColor, uv + vec2(-e.x, e.y)).rgb);
   edge = max(edge, smoothstep(0.2, 0.42, max(distance(c1, c2), distance(c3, c4))) * 0.7 * (1.0 - smoothstep(9.0, 20.0, z)));
   edge *= 1.0 - smoothstep(45.0, 130.0, z);
@@ -142,7 +131,7 @@ export class InkPass {
     (this.target as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true;
     this.mat = new THREE.ShaderMaterial({
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: POST,
-      uniforms: { tColor: { value: this.target.texture }, tDepth: { value: this.target.depthTexture }, uRes: { value: new THREE.Vector2() }, uFar: { value: 1 }, uDpr: { value: 1 }, uProj: { value: new THREE.Vector2() } },
+      uniforms: { tColor: { value: this.target.texture }, tDepth: { value: this.target.depthTexture }, uRes: { value: new THREE.Vector2() }, uFar: { value: 1 }, uDpr: { value: 1 } },
       depthTest: false, depthWrite: false, toneMapped: false,
     });
     const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat);
@@ -163,8 +152,6 @@ export class InkPass {
     (u.uRes.value as THREE.Vector2).copy(this.size);
     u.uFar.value = camera.far;
     u.uDpr.value = gl.getPixelRatio();
-    const t = Math.tan((camera.fov * Math.PI) / 360);
-    (u.uProj.value as THREE.Vector2).set(t * camera.aspect, t);
     gl.render(this.quad, this.cam);
     if (over && shown) {
       over.visible = true;
