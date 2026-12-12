@@ -13,23 +13,23 @@ interface BeastLook { kind: BeastKind; body: number; accent: number; glow: numbe
 export const BEASTS: Record<ClassId, BeastLook> = {
   sword: {
     kind: 'tiger', body: 0xe9f1ff, accent: 0x1c2740, glow: 0xffffff, light: 0xe4f0ff, card: 0xe0352b, y: -1.9,
-    // 앞다리와 뒷다리를 번갈아 젓고 꼬리를 흔든다
-    move: 'float leg = max(0.0, 1.05 - q.y); q.z += sin(uTime * 15.0 + (q.z < 0.0 ? 0.0 : 2.6)) * leg * 0.55; q.x += sin(q.z * 1.5 - uTime * 9.0) * 0.12 * max(0.0, q.z - 1.6);',
+    // 질주: 앞다리와 뒷다리를 번갈아 뻗고(앞으로 내딛는 다리는 들린다), 등이 굽었다 펴지고, 꼬리는 늦게 따라온다
+    move: 'float leg = max(0.0, 1.15 - q.y); float ph = uTime * 14.0 + (q.z < 0.0 ? 0.0 : 2.4); q.z += sin(ph) * leg * 0.75; q.y += max(0.0, cos(ph)) * leg * 0.35; q.y += sin(uTime * 14.0 + 1.2) * 0.14 * clamp(1.0 - abs(q.z) * 0.4, 0.0, 1.0); float tl = max(0.0, q.z - 1.6); q.x += sin(q.z * 1.2 - uTime * 6.0) * 0.18 * tl; q.y += cos(q.z * 1.2 - uTime * 6.0) * 0.08 * tl;',
   },
   archer: {
     kind: 'dragon', body: 0x1f7bff, accent: 0xb8f4ff, glow: 0x9fe4ff, light: 0x3aa0ff, card: 0xf2c531, y: 1.0,
-    // 온몸으로 물결친다(머리는 덜)
-    move: 'float w = smoothstep(-4.0, 1.5, q.z); q.x += sin(q.z * 0.85 - uTime * 8.0) * 0.75 * w; q.y += cos(q.z * 0.85 - uTime * 8.0) * 0.5 * w;',
+    // 하늘을 헤엄치듯 위아래로 물결친다(옆으로도 조금): 머리는 곧고 꼬리로 갈수록 크게, 물결은 머리에서 꼬리로 흘러간다
+    move: 'float w = smoothstep(-4.5, 0.5, q.z) * (0.45 + 0.11 * max(0.0, q.z + 1.0)); float ph = q.z * 0.5 - uTime * 5.5; q.y += sin(ph) * w * 1.25; q.x += sin(ph * 0.7 - 0.8) * w * 0.6;',
   },
   mage: {
     kind: 'phoenix', body: 0xff3d12, accent: 0xffd23a, glow: 0xffe08a, light: 0xff5a1e, card: 0x3b2fa0, y: 1.2,
-    // 날갯짓과 꼬리깃의 너울
-    move: 'float ax = max(0.0, abs(q.x) - 0.4) * (1.0 - smoothstep(1.6, 2.8, q.z)); q.y += (sin(uTime * 9.0) * 0.45 + 0.12) * ax; float tl = max(0.0, q.z - 1.0); q.x += sin(q.z * 1.1 - uTime * 7.0) * 0.14 * tl; q.y += cos(q.z * 1.1 - uTime * 7.0) * 0.08 * tl;',
+    // 날갯짓: 내리칠 때 빠르고 올릴 때 느리다. 깃끝은 늦게 따라 휜다. 꼬리깃은 너울진다
+    move: 'float ax = max(0.0, abs(q.x) - 0.4) * (1.0 - smoothstep(1.6, 2.8, q.z)); float fl = sin(uTime * 7.0 + 0.6 * sin(uTime * 7.0)); float tip = sin(uTime * 7.0 - 0.18 * ax + 0.6 * sin(uTime * 7.0)); q.y += (fl * 0.38 + 0.1) * ax + tip * 0.05 * ax * ax; float tl = max(0.0, q.z - 1.0); q.x += sin(q.z * 0.9 - uTime * 4.5) * 0.16 * tl; q.y += cos(q.z * 0.9 - uTime * 4.5) * 0.1 * tl;',
   },
   priest: {
     kind: 'tortoise', body: 0x24358f, accent: 0x2fd6bd, glow: 0x9fd0ff, light: 0x4a62e8, card: 0xf08a2c, y: -1.4,
-    // 헤엄치듯 다리를 젓고 뱀이 머리를 흔든다
-    move: 'float lg = max(0.0, abs(q.x) - 0.95) * step(q.y, 0.7); q.z += sin(uTime * 8.0 + sign(q.x) * 1.2 + q.z) * lg * 0.6; q.y += cos(uTime * 8.0 + q.z) * lg * 0.4; float sn = max(0.0, q.y - 2.2); q.x += sin(uTime * 5.0 - q.y * 1.5) * 0.28 * sn;',
+    // 헤엄치듯 대각선 다리끼리 노를 젓고(앞으로 갈 때 든다), 뱀은 천천히 머리를 흔들며 둘러본다
+    move: 'float lg = smoothstep(1.1, 1.85, abs(q.x)) * (1.0 - smoothstep(0.5, 1.0, q.y)); float ph = uTime * 6.0 + (q.x * q.z > 0.0 ? 0.0 : 3.1416); q.z += sin(ph) * lg * 0.7; q.y += max(0.0, cos(ph)) * lg * 0.3; float sn = max(0.0, q.y - 2.2); q.x += sin(uTime * 3.2 - q.y * 1.1) * 0.32 * sn; q.z += cos(uTime * 2.1 - q.y * 0.9) * 0.15 * sn;',
   },
 };
 
@@ -132,6 +132,33 @@ interface Beast {
   look: BeastLook; holder: THREE.Group; body: THREE.Mesh; aura: THREE.Sprite; uniforms: Record<string, THREE.IUniform>[];
 }
 
+/** 몸 전체의 움직임: y 들썩임(m), pitch·yaw·roll 기울기(라디안), drift 옆으로 일렁임(m), surge 앞뒤로 일렁임(m). 꼭짓점 움직임(move)과 박자를 맞춘다. */
+function bodyMotion(kind: BeastKind, t: number, i: number): { y: number; pitch: number; yaw: number; roll: number; drift: number; surge: number } {
+  const lane = Math.sin(t * 0.9 + i * 2.1), lag = Math.sin(t * 0.7 + i * 1.3);
+  switch (kind) {
+    case 'tiger': {
+      // 질주: 한 걸음에 한 번 솟고, 솟을 때 머리를 들고 내려올 때 숙인다
+      const g = t * 14;
+      return { y: (0.5 - 0.5 * Math.cos(g)) * 0.42, pitch: Math.sin(g + 0.9) * 0.09, yaw: lane * 0.05, roll: lane * 0.04, drift: lane * 0.5, surge: lag * 0.6 };
+    }
+    case 'dragon': {
+      // 물결을 따라 몸이 기울고, 높이가 천천히 오르내린다
+      const w = t * 5.5;
+      return { y: Math.sin(t * 1.6 + i) * 0.45, pitch: Math.sin(t * 1.6 + i + 1.2) * 0.06, yaw: Math.sin(w - 0.4) * 0.07, roll: Math.sin(w) * 0.12, drift: lane * 0.9, surge: lag * 0.5 };
+    }
+    case 'phoenix': {
+      // 내리칠 때 몸이 솟고 올릴 때 가라앉는다(날갯짓과 반대), 바람을 타고 크게 기운다
+      const f = t * 7 + 0.6 * Math.sin(t * 7);
+      return { y: -Math.sin(f) * 0.35 + Math.sin(t * 1.1 + i) * 0.4, pitch: -Math.cos(f) * 0.05, yaw: lane * 0.06, roll: Math.sin(t * 1.3 + i) * 0.16, drift: lane * 1.1, surge: lag * 0.7 };
+    }
+    default: {
+      // 노를 저을 때마다 앞으로 쏠리고, 등딱지가 천천히 좌우로 흔들린다
+      const p = t * 6;
+      return { y: Math.abs(Math.sin(p)) * 0.18, pitch: Math.sin(p * 2) * 0.03, yaw: lane * 0.04, roll: Math.sin(p) * 0.05, drift: lane * 0.4, surge: Math.cos(p * 2) * 0.25 + lag * 0.3 };
+    }
+  }
+}
+
 export class BeastPack {
   readonly group = new THREE.Group();
   private readonly beasts = new Map<ClassId, Beast>();
@@ -195,10 +222,11 @@ export class BeastPack {
       const b = this.beasts.get(cls);
       if (!b) return;
       const mine = this.open.includes(cls);
-      const hop = b.look.kind === 'tiger' ? Math.abs(Math.sin(time * 7.5)) * 0.5 : Math.sin(time * 3 + i * 1.7) * 0.2;
+      const m = bodyMotion(b.look.kind, time, i);
+      const hop = m.y;
       for (const u of b.uniforms) { u.uLight.value = flies ? p.light * (1 - p.twist) : p.light; u.uTime.value = time; }
       b.holder.visible = star === undefined || cls === star;
-      b.holder.rotation.z = 0;
+      b.holder.rotation.set(m.pitch, m.yaw, m.roll);
       if (cls === star) {
         // 홀로: 뒤에서 덮쳐들어 화면 가운데를 천천히 앞지른다
         const s = SOLO_SCALE * p.grow * (1 + 0.25 * Math.max(0, 1 - p.shot * 5));
@@ -215,16 +243,17 @@ export class BeastPack {
       }
       // 달릴 때의 나란한 자리 → 나선의 자기 팔 자리
       const gap = n > 2 ? 6.8 : 6;
-      const lift = b.look.kind === 'phoenix' ? 3.8 : b.look.kind === 'dragon' ? 2.6 : 0;
-      const side = (i - (n - 1) / 2) * gap;
+      const lift = b.look.kind === 'phoenix' ? 6.6 : b.look.kind === 'dragon' ? 5.2 : 0;
+      const side = (i - (n - 1) / 2) * gap + m.drift;
       const a = spin + (i / n) * Math.PI * 2;
       const k = p.light;
       b.holder.position.set(
         side * (1 - k) + Math.cos(a) * radius * k,
         ((mine ? b.look.y + lift : 0) + hop) * (1 - k) + Math.sin(a) * radius * k,
-        (1 - p.grow) * 6 + (Math.abs(i - (n - 1) / 2) > 1 ? 1.4 : -0.8) * (1 - k) - (flies ? 1.2 * p.twist : 0),
+        (1 - p.grow) * 6 + ((Math.abs(i - (n - 1) / 2) > 1 ? 1.4 : -0.8) + (b.look.kind === 'phoenix' ? -2.5 : 0) + m.surge) * (1 - k) - (flies ? 1.2 * p.twist : 0),
       );
-      // 나선을 이끌 때는 등이 바깥을 본다
+      // 나선으로 모일수록 제 몸짓은 잦아든다. 나선을 이끌 때는 등이 바깥을 본다
+      b.holder.rotation.set(m.pitch * (1 - k), m.yaw * (1 - k), m.roll * (1 - k));
       if (flies) b.holder.rotation.z = (a - Math.PI / 2) * (p.twist > 0 ? 1 : 0);
       const s = p.grow * RUN_SCALE;
       if (flies) b.body.scale.setScalar(s + (FLY_SCALE - s) * k);

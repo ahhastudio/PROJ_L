@@ -288,7 +288,7 @@ const faceScene = (cls: ClassId, color: number): SceneSetup => ({ stage, rig }) 
   a.update(5);
   for (const n of ['heldWeapon', 'heldBroom']) { const w = a.object.getObjectByName(n); if (w) w.visible = false; }
   // 5초: 하품하거나 깜빡이지 않는 때
-  const eye = new THREE.Vector3(0.35, H + 1.3, 2.2), look = new THREE.Vector3(0, H + 1.19, 0);
+  const eye = new THREE.Vector3(0.5, H + 1.34, 3.0), look = new THREE.Vector3(0, H + 1.19, 0);
   return () => rig.setStatic(eye, look);
 };
 
@@ -535,6 +535,9 @@ function boomScene(at: number): SceneSetup {
 const SCENES: Record<string, SceneSetup> = {
   ...Object.fromEntries([0, 1, 2, 3].map((i) => [`fx-beast-solo-${i}`, beastScene((i + 0.6) * SOLO_SECONDS, ALL)])),
   ...Object.fromEntries([0.4, 0.9, 1.1, 1.25].map((s) => [`fx-beasts-${Math.round(s * 100)}`, beastScene(4 * SOLO_SECONDS + s, ALL)])),
+  // 움직임 확인용 연속 장면: 신수 하나가 홀로 나오는 동안 네 순간, 다 같이 달리는 동안 여섯 순간
+  ...Object.fromEntries([0, 1, 2, 3].flatMap((i) => [0, 1, 2, 3].map((k) => [`fx-beast-move-${i}-${k}`, beastScene((i + 0.2 + 0.12 * k) * SOLO_SECONDS, ALL)]))),
+  ...Object.fromEntries([0, 1, 2, 3, 4, 5].map((k) => [`fx-beasts-move-${k}`, beastScene(4 * SOLO_SECONDS + 0.08 + 0.1 * k, ALL)])),
   'horde-0': hordeScene(0, 14),
   'horde-3': hordeScene(3, 17),
   'horde-far': hordeScene(3, 4),
