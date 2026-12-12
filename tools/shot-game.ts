@@ -108,7 +108,7 @@ async function untilResult(ctx: ScenarioCtx): Promise<DebugState> {
   for (;;) {
     const s = await state(ctx.page);
     if (s.mode !== 'run') return { ...s, kills: last.kills, runGold: last.runGold, lead: last.lead, brokenProps: last.brokenProps };
-    if (Date.now() - t0 > WAIT_MS) throw new Error('시간 초과: 판이 끝나지 않는다');
+    if (Date.now() - t0 > WAIT_MS) throw new Error(`시간 초과: 판이 끝나지 않는다 ${JSON.stringify(s).slice(0, 900)}`);
     last = s;
     await ctx.page.waitForTimeout(60);
   }
@@ -129,6 +129,28 @@ const gameYard: Scenario = async (ctx) => {
   check(ctx, !(await visible(ctx, '.hint')) && await visible(ctx, '.hud-tree') === !ctx.device, '조작 설명은 없고 스킬 아이콘이 있다');
   check(ctx, await visible(ctx, '.hud-map') && !(await visible(ctx, '.hud-charge')) && !(await visible(ctx, '.hud-top')), '미니맵이 보이고 차지 게이지·거리 바는 없다');
   await snap(ctx, 'game-yard');
+};
+
+const gameMap: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  const fogOf = () => page.evaluate((k) => (JSON.parse(localStorage.getItem(k) ?? '{}') as { fog?: string }).fog ?? '', SAVE_KEY);
+  // 북동쪽과 서쪽으로 한 번씩 쏴서 길을 밝힌다
+  for (const b of [0.6, -1.4]) {
+    await page.evaluate((x) => window.__game!.debugFire(x, 0.3), b);
+    await untilResult(ctx);
+    await frames(ctx, 2);
+  }
+  const fog = await fogOf();
+  check(ctx, fog.length > 0, `쏜 길이 지도에 저장된다 (${fog.length}자)`);
+  await snap(ctx, 'game-map-mini');
+  await page.keyboard.press('KeyM');
+  await frames(ctx, 3);
+  check(ctx, await visible(ctx, '.world-map'), 'M을 누르면 전체 지도가 뜬다');
+  await snap(ctx, 'game-map');
+  await page.keyboard.press('Escape');
+  await frames(ctx, 2);
+  check(ctx, !(await visible(ctx, '.world-map')), 'Esc로 닫힌다');
 };
 
 const gamePitch: Scenario = async (ctx) => {
@@ -1696,6 +1718,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-main': guard(gameMain),
   'game-companions': guard(gameCompanions),
   'game-yard': guard(gameYard),
+  'game-map': guard(gameMap),
   'game-walk': guard(gameWalk),
   'game-charge': guard(gameCharge),
   'game-run': guard(gameRun),

@@ -49,6 +49,8 @@ import { computeStats, unlockedClasses } from './sim/stats';
 import { CLASS_ORDER, type ClassId, type FoeId, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
 import { LaunchBeat, beatSeconds, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { CLASS_LABEL, Hud } from './ui/hud';
+import { WorldMap } from './ui/world-map';
+import { SHOT_REVEAL, UNION_REVEAL, loadFog, type Fog } from './sim/fog';
 import { CoinLayer } from './ui/coin-flow';
 import { formatDistance, formatNumber } from './ui/format';
 import { ResultPanel } from './ui/result';
@@ -242,6 +244,12 @@ export class Game {
   /** 컷인·포즈·신수 연출 중 화면 어디든 눌렀다(터치는 판 중 발사 버튼이 없어 발사 입력이 생기지 않는다). Input과 따로 센다. */
   private cutTap = false;
   private readonly hud: Hud;
+  /** 전체 지도(M) */
+  private readonly worldMap: WorldMap;
+  /** 지도 안개: 기술이 날아간 길을 따라 밝혀진다 */
+  private fog: Fog;
+  /** 기술마다 지난 프레임의 세계 위치(그 사이 길을 밝힌다) */
+  private trail = new WeakMap<Projectile, { x: number; y: number }>();
   private readonly input: Input;
   private readonly resultPanel: ResultPanel;
   private readonly coins: CoinLayer;
@@ -318,13 +326,19 @@ export class Game {
     this.audio = new GameAudio(this.options.volume);
     this.sounds = new SoundDirector(this.audio);
     window.addEventListener('keydown', (e) => {
-      if (e.code !== 'KeyM' || e.repeat || e.altKey || e.ctrlKey || e.metaKey || this.title) return;
+      if (e.code !== 'KeyV' || e.repeat || e.altKey || e.ctrlKey || e.metaKey || this.title) return;
       if (this.options.volume) this.lastVolume = this.options.volume;
       this.setVolume(this.options.volume ? 0 : this.lastVolume);
       this.tree?.syncVolume(this.options.volume);
       this.hud.toast(this.options.volume ? 'Sound on' : 'Sound off', 1);
     });
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.code === 'KeyM') this.toggleMap();
+      else if (e.code === 'Escape' && this.worldMap.isOpen) this.worldMap.close();
+    });
     this.progress = loadProgress(kv, this.data);
+    this.fog = loadFog(this.progress.fog, this.data);
     this.stats = computeStats(this.progress, this.data);
     this.unlocked = unlockedClasses(this.progress, this.data);
     const start = startPose(b);
@@ -351,7 +365,8 @@ export class Game {
     this.guide = new AimGuide(this.stage, b.shot);
     this.effects.life = (p) => shotLife(p, this.run?.stats ?? this.stats);
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
-    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree() });
+    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap() });
+    this.worldMap = new WorldMap(uiRoot, this.data);
     this.resultPanel = new ResultPanel(uiRoot);
     this.blackoutLayer = new BlackoutLayer(uiRoot);
     this.coins = new CoinLayer(uiRoot, this.hud.coin, () => this.audio.play('coin', .1));
@@ -447,7 +462,7 @@ export class Game {
 
     this.coins.update(dt);
     const hud = buildHudView({
-      mode: this.flow.mode, bearing: this.viewBearing, progress: this.progress, stats: this.stats,
+      mode: this.flow.mode, bearing: this.viewBearing, progress: this.progress, fog: this.fog, stats: this.stats,
       unlocked: this.unlocked, charge: this.charge, pitch: this.flow.mode === 'raid' ? 0 : this.pitch,
       run: this.run ? { kills: this.run.kills, gold: this.run.gold, lead: this.run.sim.leadDistance(), fastForward: 1, life: this.run.sim.life() } : null,
       raid: this.raid?.info ?? null, house: this.raid?.sim.house, fence: this.raid?.sim.fence, placing: this.flow.mode === 'raid' && this.raid?.clock.phase === 'place', joined: this.pick.joined, fresh: [...this.fresh],
@@ -457,6 +472,12 @@ export class Game {
     hud.canBuy = mode === 'yard' && this.data.nodes.some((n) => canBuy(this.progress, n.id, this.data));
     if (this.spectacle.cutting && hasTeamCut(this.spectacle.cutIn.count)) hud.phase = 'hidden';
     this.hud.update(hud);
+    if (this.worldMap.isOpen && (this.title || this.flow.mode === 'tree')) this.worldMap.close();
+    this.worldMap.update({
+      fog: this.fog, landmarksDone: this.progress.landmarksDone, wondersDone: this.progress.wondersDone,
+      castleFallen: this.progress.castleFallen, demonLordDefeated: this.progress.demonLordDefeated,
+      bestDistance: this.progress.bestDistance, aim: this.aim,
+    });
     this.input.touchButton('tree')?.classList.toggle('glow', hud.canBuy);
     this.party.update(dt);
     this.rig.update(dt);
@@ -601,6 +622,7 @@ export class Game {
     this.companionShots = this.companionShots.filter((p) => p.d < p.endD);
     this.effects.setFlightSpeed(COMPANION_SHOT_SPEED);
     this.effects.sync(this.companionShots, true);
+    this.revealTrail(this.companionShots);
   }
 
   private saveCompanionGold(): void {
@@ -874,6 +896,7 @@ export class Game {
     if (!sim.finished) r.speed = speed;
     this.effects.setFlightSpeed(speed);
     this.effects.sync(sim.projectiles);
+    this.revealTrail(sim.projectiles);
     // 컷인(시간이 멈춘 사이)과 공격 박자 동안 카메라는 확대를 풀며 마당 백뷰로 파티를 붙잡고,
     // 박자가 끝나면 추적 카메라로 부드럽게 넘어간다(CameraRig 모드 섞기, 그동안 기술은 이미 날아가고 있다)
     if (this.beat.holdsYard) this.rig.setYard(r.launch.ox, r.launch.oy, r.launch.bearing, 0, this.pitch);
@@ -1152,6 +1175,7 @@ export class Game {
         r.speed = r.stats.flightSpeed * r.scale;
         x.win.effects.setFlightSpeed(r.speed);
         x.win.effects.sync(sim.projectiles);
+        this.revealTrail(sim.projectiles);
       }
       this.trackLead(r);
       this.chase(r, x.win.rig, dt);
@@ -1378,6 +1402,7 @@ export class Game {
       }
     }
     this.effects.sync(sim.projectiles);
+    this.revealTrail(sim.projectiles);
     r.info = nearestRaider(sim.monsters, this.x, this.y);
     const entered = r.clock.update(dt, sim.outcome);
     if (entered === 'fight') this.hud.alert(null);
@@ -1527,6 +1552,8 @@ export class Game {
     resetProgress(this.kv);
     const fresh = newProgress();
     Object.assign(this.progress, fresh);
+    this.fog = loadFog('', this.data);
+    this.trail = new WeakMap();
     this.fresh.clear();
     this.pick.clear();
     this.companionSim = new CompanionSim(this.data);
@@ -1545,6 +1572,25 @@ export class Game {
   };
 
   /** 트리가 열린 동안 Tab으로도 닫는다(입력 재개는 다음 프레임). */
+  /** 전체 지도를 열고 닫는다(제목 화면·스킬트리에서는 열지 않는다). */
+  private toggleMap(): void {
+    if (this.title || this.flow.mode === 'tree') return;
+    this.worldMap.toggle();
+  }
+
+  /** 살아 있는 기술마다 지난 프레임 자리에서 지금 자리까지 지도 안개를 걷는다. */
+  private revealTrail(ps: readonly Projectile[]): void {
+    let changed = false;
+    for (const p of ps) {
+      if (!p.alive) continue;
+      const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
+      const from = this.trail.get(p) ?? { x: w.wx, y: w.wy };
+      changed = this.fog.revealSegment(from.x, from.y, w.wx, w.wy, p.union ? UNION_REVEAL : SHOT_REVEAL) || changed;
+      this.trail.set(p, { x: w.wx, y: w.wy });
+    }
+    if (changed) this.progress.fog = this.fog.encode();
+  }
+
   private readonly onTreeKey = (e: KeyboardEvent): void => {
     if (this.flow.mode !== 'tree' || e.code !== 'Tab') return;
     e.preventDefault();

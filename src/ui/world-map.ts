@@ -96,18 +96,19 @@ export class WorldMap {
     for (const w of this.data.zones.gatekeepers) { g.beginPath(); g.arc(0, 0, radius(w), 0, TAU); g.lineWidth = 2; g.strokeStyle = 'rgba(29, 20, 32, 0.7)'; g.stroke(); }
     g.beginPath(); g.arc(0, 0, radius(this.data.zones.barrierAt), 0, TAU); g.lineWidth = 3; g.strokeStyle = '#8a3fd1'; g.stroke();
     g.setLineDash([]);
-    // 구역 이름: 각 고리의 가운데 거리, 북북동 쪽 비스듬히
-    g.font = `700 ${Math.max(11, R * 0.032)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    for (const z of this.data.zones.zones) {
-      const mid = (z.from + z.to) / 2, b = 20 * DEG;
-      if (!seen(b, mid)) continue;
-      const p = at(b, mid);
-      this.label(z.name, p.x, p.y, 'rgba(29, 20, 32, 0.75)');
-    }
     // 안개
     drawFog(g, v.fog, R, 0, this.max, 7);
     g.restore();
 
+    // 구역 이름: 각 고리의 가운데 거리, 밝혀진 쪽 가운데 북쪽에 가까운 곳
+    g.font = `700 ${Math.max(12, R * 0.036)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const z of this.data.zones.zones) {
+      const mid = (z.from + z.to) / 2;
+      const deg = [20, 340, 60, 300, 100, 260, 160, 200].find((d) => seen(d * DEG, mid));
+      if (deg === undefined) continue;
+      const p = at(deg * DEG, mid);
+      this.label(z.name, p.x, p.y, INK, PAPER);
+    }
     // 지금까지 닿은 거리
     if (v.bestDistance > 0) {
       g.beginPath(); g.arc(0, 0, radius(v.bestDistance), 0, TAU);
@@ -134,7 +135,7 @@ export class WorldMap {
 
     // 표식
     g.font = `700 ${Math.max(11, R * 0.028)}px ${FONT}`;
-    const big = Math.max(22, R * 0.06);
+    const big = Math.max(26, R * 0.085);
     for (const l of this.data.landmarks) {
       const b = l.bearingDeg * DEG;
       if (!seen(b, l.r)) continue;
