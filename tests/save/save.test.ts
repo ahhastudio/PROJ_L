@@ -41,7 +41,7 @@ describe('save', () => {
       version: 1, gold: 123.5, levels: { root: 2, other: 3 }, bestDistance: 4321, runs: 7,
       raidsCleared: 2, raidPending: true, raidAtRun: 3, cleanup: { classes: ['mage', 'sword'], remaining: 30 },
       demonLordDefeated: true, castleFallen: true, foePending: 'knights', wondersDone: ['dwarf'], landmarksDone: ['boar_chief', 'yeti_bro'],
-      main: 'mage', cooldowns: { sword: 0, archer: 12, mage: 0, priest: 3.5 }, unionSeen: true,
+      main: 'mage', cooldowns: { sword: 0, archer: 12, mage: 0, priest: 3.5 }, unionSeen: true, fog: 'AAAA',
     };
     saveProgress(kv, p);
     expect(loadProgress(kv, DATA)).toEqual(p);
@@ -156,6 +156,14 @@ describe('save', () => {
     for (const bad of [null, 'x', [], { classes: 'mage', remaining: 5 }, 7]) {
       expect(loadRaw(save({ cleanup: bad })).cleanup).toEqual({ classes: [], remaining: 0 });
     }
+  });
+
+  it('keeps the revealed map string, and drops a bad one', () => {
+    expect(loadRaw(save({ fog: 'AAAA/+9z' })).fog).toBe('AAAA/+9z');
+    expect(loadRaw(save({ fog: 42 })).fog).toBe('');
+    expect(loadRaw(save({ fog: 'not base64!' })).fog).toBe('');
+    expect(loadRaw(save({ fog: 'A'.repeat(20001) })).fog).toBe('');
+    expect(loadRaw(save({})).fog).toBe('');
   });
 
   it('sanitises landmarksDone: known ids only, no duplicates, [] when missing or not a list', () => {
