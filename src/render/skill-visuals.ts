@@ -1,8 +1,8 @@
-// 날아가는 기술의 모양: 검기(푸른 참격), 빛의 물결(금빛 참격), 화살(가는 빛과 꼬리), 파이어볼(불덩이와 불빛), 합동기(네 색 빛줄기가 나선으로 감긴 덩어리).
+// 날아가는 기술의 모양: 검기(푸른 참격), 빛의 물결(별과 날개), 화살(가는 빛과 꼬리), 파이어볼(불덩이와 불빛), 합동기(네 색 빛줄기가 나선으로 감긴 덩어리).
 // 모두 원점을 기술 위치로 하는 Group이고 앞은 -z. 부르는 쪽이 Stage.place로 높이 height에 놓고 방위로 돌린다.
 import * as THREE from 'three';
 import { glowTexture } from './toon';
-import { ARROW, FIRE, HOLY, ICE_BLADE, makeBeam, makeFlame, makeSlash, type FxColors } from './toon-fx';
+import { ARROW, FIRE, ICE_BLADE, makeArrowhead, makeBeam, makeFlame, makeHolyWave, makeSlash, makeWake } from './toon-fx';
 import { BEASTS, BeastPack } from './beasts';
 import { makeUnionBody, type UnionBody } from './union-bodies';
 import { CLASS_ORDER } from '../sim/types';
@@ -61,19 +61,23 @@ export interface ProjVisual {
   bearing?: number;
 }
 
-/** 검기와 빛의 물결: 비스듬히 누운 초승달 칼날 하나(anim[0]). */
-function makeWave(cls: 'sword' | 'priest', c: FxColors): ProjVisual {
-  const group = new THREE.Group();
-  const blade = makeSlash(c);
-  group.add(blade);
-  return { cls, group, height: 0, anim: [blade], lastD: 0, lastX: 0 };
+function makeSword(): ProjVisual {
+  const group = makeSlash(ICE_BLADE);
+  return { cls: 'sword', group, height: 0, anim: [], lastD: 0, lastX: 0 };
+}
+
+function makeLight(): ProjVisual {
+  const { wave, seal } = makeHolyWave();
+  return { cls: 'priest', group: wave, height: 0, anim: [seal], lastD: 0, lastX: 0 };
 }
 
 /** 검기의 배율: 폭은 실제로 베는 폭, 높이와 길이는 폭·카메라 거리(view)·세기(might)에 맞춰 커진다. shrink: 힘이 빠져 줄어든 크기. */
 export function setWaveScale(v: ProjVisual, halfWidth: number, size: number, view: number, might = 1, shrink = 1): void {
   // 앞을 가리지 않게 높이는 상한을 둔다
   const k = Math.min(1.9, (0.75 + halfWidth * 0.13) * might * size) * Math.sqrt(view) * shrink;
-  v.group.scale.set(halfWidth * size * (0.4 + 0.6 * shrink), k, k);
+  const width = halfWidth * size * (0.4 + 0.6 * shrink);
+  v.group.scale.set(width, k, k);
+  if (v.cls === 'priest') v.anim[0].scale.x = width > 0 ? k / width : 1;
 }
 
 /** 남은 힘(1..0)에 따른 기술의 크기: 서서히 줄어 다할 무렵에는 절반 아래. */
@@ -84,70 +88,23 @@ export function mightOf(power: number, base: number): number {
   return Math.max(1, Math.min(2, 1 + 0.09 * Math.log2(Math.max(1, power / base))));
 }
 
-const makeSword = (): ProjVisual => makeWave('sword', ICE_BLADE);
-
-/** 성직자의 빛의 물결: 금빛 물결. */
-const makeLight = (): ProjVisual => makeWave('priest', HOLY);
-
-/** 빛줄기가 되면 감추는 화살의 조각. */
-const ARROW_PART = 'arrow';
-
+/** 굵기 업그레이드 후에도 화살촉과 꼬리가 한 방향을 가리킨다. */
 function makeArrow(): ProjVisual {
   const group = new THREE.Group();
-  // 굵은 만화 화살: 눈밭에서도 들판에서도 보이게 짙은 먹선을 두르고 색은 섞지 않는다(빛 더하기는 흰 땅에서 사라진다)
-  const part = (geo: THREE.BufferGeometry, z: number, color: number): void => {
-    geo.rotateX(-Math.PI / 2).translate(0, 0, z);
-    geo.computeBoundingSphere();
-    const c = geo.boundingSphere!.center;
-    for (const ink of [true, false]) {
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: ink ? ARROW.ink : color, side: ink ? THREE.BackSide : THREE.FrontSide, fog: false }));
-      m.name = ARROW_PART;
-      if (ink) { m.scale.set(1.5, 1.5, 1.12); m.position.z = c.z * (1 - 1.12); }
-      group.add(m);
-    }
-  };
-  const ribbon = (length: number, width: number, color: number, op: number, order: number): void => {
-    const m = new THREE.Mesh(trailGeometry(length, width), basic(color, false, op));
-    m.name = ARROW_PART;
-    m.position.z = 0.6;
-    m.renderOrder = order;
-    group.add(m);
-  };
-  ribbon(11, 0.42, ARROW.ink, 0.75, 1);
-  ribbon(9.5, 0.28, ARROW.deep, 1, 2);
-  ribbon(6, 0.12, 0xf4ff9a, 1, 3);
-  part(new THREE.CylinderGeometry(0.09, 0.09, 1.7, 8), 0.5, 0xc98a45);
-  part(new THREE.ConeGeometry(0.3, 0.75, 8), -0.6, 0xfff04a);
-  part(new THREE.CylinderGeometry(0.1, 0.26, 0.55, 4), 1.3, 0x5fe02a);
+  const arrow = new THREE.Group();
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xe8ff7a, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
   glow.scale.setScalar(1.6);
   glow.position.z = -0.3;
-  group.add(glow);
-  // 굵은 빛줄기(굵기 업그레이드): 반지름 1로 만들어 setArrowWidth가 키운다
-  const beam = new THREE.Group();
-  beam.add(makeBeam(ARROW, BEAM_LENGTH));
-  beam.visible = false;
-  group.add(beam);
-  return { cls: 'archer', group, height: 1.2, anim: [glow, beam], lastD: 0, lastX: 0 };
+  arrow.add(makeArrowhead(), makeWake(ARROW, 1.48, 8.6), glow);
+  group.add(arrow);
+  return { cls: 'archer', group, height: 1.2, anim: [glow, arrow], lastD: 0, lastX: 0 };
 }
 
-/** 빛줄기 길이(m)와, 화살이 빛줄기로 보이기 시작하는 반폭(m). */
-const BEAM_LENGTH = 8;
-const BEAM_FROM = 0.6;
-
-/** 빛줄기의 보이는 반지름(m): 실제 반폭보다 조금 가늘게(추적 카메라가 빛줄기 속에 들어가지 않게). */
-export function beamRadius(halfWidth: number): number {
-  return 0.35 + halfWidth * 0.45;
-}
-
-/** 화살의 굵기(반폭 m): 굵어지면 빛줄기가 감싼다. */
+/** 후방 카메라를 가리지 않도록 폭보다 높이를 완만하게 키운다. */
 export function setArrowWidth(v: ProjVisual, halfWidth: number): void {
-  const beam = v.anim[1];
-  beam.visible = halfWidth >= BEAM_FROM;
-  for (const part of v.group.children) if (part.name === ARROW_PART) part.visible = !beam.visible;
-  const r = beamRadius(halfWidth);
-  beam.scale.set(r, r, 1);
-  v.height = beam.visible ? Math.max(1.2, r) : 1.2;      // 굵은 빛줄기가 땅에 묻히지 않게
+  const width = 1 + 0.74 * Math.max(0, halfWidth - 0.5);
+  v.anim[1].scale.set(width, Math.sqrt(width), 1);
+  v.height = Math.max(1.2, 0.35 + halfWidth * 0.45);
 }
 
 function makeFireball(): ProjVisual {
@@ -156,14 +113,18 @@ function makeFireball(): ProjVisual {
     map: glowTexture(), color, depthWrite: false, fog: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
   });
   const outer = new THREE.Sprite(glowMat(0xff7a20, true));
-  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.4, 1), basic(0xfff4c0, false, 1));
+  const wake = makeWake(FIRE, 2.1, 6.8);
   const flame = makeFlame(FIRE);
   flame.scale.setScalar(0.85);
+  // 잔광보다 나중에 그려 불덩이 한가운데가 잘리지 않게 한다.
+  flame.material.transparent = true;
+  flame.material.depthWrite = false;
+  flame.material.forceSinglePass = true;
+  flame.renderOrder = 2;
   const halo = new THREE.Sprite(glowMat(0xffb040, true));
   halo.scale.setScalar(3.2);
-  core.visible = false;
-  group.add(outer, core, flame, halo);
-  return { cls: 'mage', group, height: 1.6, anim: [core, halo, outer], lastD: 0, lastX: 0 };
+  group.add(outer, wake, flame, halo);
+  return { cls: 'mage', group, height: 1.6, anim: [flame, halo, outer], lastD: 0, lastX: 0 };
 }
 
 /** 합동기의 네 색(직업 순서): 저마다의 신수의 빛. */
@@ -188,7 +149,7 @@ function taperedTube(pts: THREE.Vector3[], radius: number, both = false): THREE.
 /** 합동기 나선 반지름(m)과 감긴 길이(m). */
 export const UNION_SPIRAL_RADIUS = 1.6;
 const UNION_INK = 0x2b1a20;
-const UNION_SPIRAL_LENGTH = 9;
+const UNION_SPIRAL_LENGTH = 7;
 
 /**
  * 합동기: 금빛 줄기 둘레로 참여자 색 빛줄기(팔, 직업 순서. setUnionArms로 고른다)가 나선으로 감겨 뒤로 끌린다. anim[0]은 나선 묶음(Effects가 앞축으로 돌린다),
@@ -204,12 +165,12 @@ function makeUnion(): ProjVisual {
     for (let i = 0; i <= steps; i++) {
       const k = i / steps;
       // 송곳 끝에서 벌어졌다가 뒤로 휘날리는 소용돌이
-      const a = -k * Math.PI * 2.7;
+      const a = -k * Math.PI * 2.1;
       const r = UNION_SPIRAL_RADIUS * (0.3 + 0.8 * Math.sin(Math.min(1, k * 2) * Math.PI / 2) + 0.15 * k);
       pts.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, k * UNION_SPIRAL_LENGTH - 2.4));
     }
     // 먹선을 두른 굵은 색 줄기, 뒤로 갈수록 가늘어진다
-    for (const [radius, color, side] of [[0.62, UNION_COLORS[c], THREE.FrontSide], [0.74, UNION_INK, THREE.BackSide]] as const) {
+    for (const [radius, color, side] of [[0.38, UNION_COLORS[c], THREE.FrontSide], [0.45, UNION_INK, THREE.BackSide]] as const) {
       const mat = new THREE.MeshBasicMaterial({ color, side, fog: false });
       arm.add(new THREE.Mesh(taperedTube(pts, radius, true), mat));
     }
@@ -256,19 +217,21 @@ function makeDrill(): THREE.Group {
 const RUSH_RINGS = 5;
 
 /** 나선이 나는 동안의 움직임: 맥박치듯 부풀며 빠르게 돌고, 고리가 뒤로 밀려난다. */
-export function animateRush(v: ProjVisual, t: number, on: boolean): void {
+export function animateRush(v: ProjVisual, t: number, twist: number): void {
   const beat = Math.max(0, 1 - ((t * 2.2) % 1) * 2.2);
   const [spin, , core, rush] = v.anim;
-  rush.visible = on;
-  if (!on) return;
-  spin.scale.set(1 + 0.22 * beat, 1 + 0.22 * beat, 1);
-  core.scale.set(1 + 0.18 * beat, 1 + 0.18 * beat, 1 + 0.12 * beat);
+  // 조합별 몸이 있는 기술은 다 꼬이면 그 몸으로 바뀐다. 네 신수 사이로 나는 나선만 작게 유지한다.
+  const size = v.body ? 1 : 0.78 + 0.1 * beat;
+  spin.scale.setScalar(0.4 + (size - 0.4) * twist);
+  core.scale.setScalar(Math.max(0.001, twist * (v.body ? 1 : 0.79 + 0.12 * beat)));
+  rush.visible = !v.body && twist >= 1;
+  if (!rush.visible) return;
   core.rotation.z = -t * 16;
   rush.children.forEach((o, i) => {
     const u = (t * 1.5 + i / RUSH_RINGS) % 1, r = 1.4 + u * 4.2;
     o.position.z = -3 + u * 13;
     o.scale.set(r, r, 1);
-    ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = (1 - u) * 0.95;
+    ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = (1 - u) * 0.55;
   });
 }
 
