@@ -5,6 +5,7 @@ import { canJoin, cooldownLeft, findUnion } from './sim/unions';
 import { normBearing } from './sim/field';
 import type { ClassId, GameData, Monster, PartyStats, Progress } from './sim/types';
 import type { HudView } from './ui/hud';
+import type { Fog } from './sim/fog';
 
 const DEG = Math.PI / 180;
 
@@ -31,6 +32,8 @@ export interface HudState {
   /** 화면이 보는 방위(차지 흔들림 포함) */
   bearing: number;
   progress: Progress;
+  /** 지도 안개 */
+  fog?: Fog;
   stats: PartyStats;
   /** 해금된 직업(정리 중 포함) */
   unlocked: ClassId[];
@@ -77,6 +80,7 @@ export function buildHudView(s: HudState, data: GameData): HudView {
   return {
     phase: s.placing || s.mode === 'tree' || s.mode === 'ending' ? 'hidden' : flying ? 'run' : 'yard',
     bearing: s.bearing,
+    fog: s.fog,
     landmarks: data.landmarks
       .filter((l) => !p.landmarksDone.includes(l.id))
       .map((l) => ({ bearing: l.bearingDeg * DEG, r: l.r, kind: l.kind, reachable: l.r <= p.bestDistance })),

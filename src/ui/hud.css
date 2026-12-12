@@ -13,6 +13,7 @@
 .hud-map {
   position: absolute; top: max(6px, env(safe-area-inset-top)); left: max(6px, env(safe-area-inset-left));
   width: var(--map); height: var(--map); filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
+  pointer-events: auto; touch-action: none; cursor: pointer;
 }
 
 /* ---- 상단: 거리 바(날아가는 동안) ---- */

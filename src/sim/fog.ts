@@ -61,7 +61,8 @@ export class Fog {
       if (half >= Math.PI - BIN) changed = this.fillRing(ring, 0, FOG_BINS - 1) || changed;
       else {
         const from = Math.floor(wrap(theta - half) / BIN);
-        const count = Math.floor((wrap(theta + half) - wrap(theta - half) + TAU) % TAU / BIN) + 1;
+        const to = Math.floor(wrap(theta + half) / BIN);
+        const count = ((to - from + FOG_BINS) % FOG_BINS) + 1;
         changed = this.fillRing(ring, from, from + count - 1) || changed;
       }
     }
