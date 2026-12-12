@@ -213,7 +213,7 @@ export function corridorMonsters(
     const r = Math.hypot(w.x, w.y);
     return makeMonster(`${WONDER_PREFIX}${w.id}`, w.type, w.x, w.y, monsterHp(w.type, r, data), monsterGold(w.type, r, data), data);
   });
-  const specials = [lord, ...(progress.castleFallen ? [] : [castle]), ...wonders, ...data.landmarks.filter((l) => !progress.landmarksDone.includes(l.id)).map((l) => landmarkMonster(l, data))];
+  const specials = [...(progress.demonLordDefeated ? [] : [lord]), ...(progress.castleFallen ? [] : [castle]), ...wonders, ...data.landmarks.filter((l) => !progress.landmarksDone.includes(l.id)).map((l) => landmarkMonster(l, data))];
   for (const m of specials) {
     const l = place(m);
     if (l.d > 0 && l.d <= L && Math.abs(l.x) <= b.corridorHalf + m.radius) out.push(m);

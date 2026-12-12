@@ -1,0 +1,110 @@
+import * as T from 'three';
+import type { SoundOutput } from '../audio/mixer';
+import type { ClassId, GameData } from '../sim/types';
+import logoUrl from '../ui/title/logo.webp';
+import '../ui/finale.css';
+import type { Party } from './actors';
+import type { Stage } from './scene';
+import type { World } from './world';
+import type { ProjVisual } from './skill-visuals';
+import { LordScene } from './lord-scene';
+import { Homecoming } from './homecoming';
+
+const COLLAPSE = 4.45, BLOCK_END = 4.6;
+const ease = T.MathUtils.smoothstep;
+
+/** 판 결과를 저장한 뒤에만 시작한다. 패널에서 계속하기를 누를 때까지 마지막 장면을 유지한다. */
+export class Finale {
+  private readonly lord: LordScene;
+  private home?: Homecoming;
+  private readonly layer = document.createElement('div');
+  private readonly flash = document.createElement('div');
+  private readonly message = document.createElement('div');
+  private readonly logo = new Image();
+  private readonly skipHint = document.createElement('span');
+  private readonly homeAt: number;
+  private readonly fieldVisible: boolean;
+  private readonly overVisible: boolean;
+  time = 0;
+  skip = false;
+  scene: T.Scene;
+
+  constructor(readonly won: boolean, private readonly stage: Stage, private readonly world: World, private readonly party: Party,
+              private readonly data: GameData, private readonly audio: SoundOutput, private readonly ui: HTMLElement,
+              shot: ProjVisual | undefined, awake: readonly ClassId[], touch: boolean, private readonly shake: number) {
+    this.lord = new LordScene(awake, shot);
+    this.scene = this.lord.scene;
+    this.homeAt = COLLAPSE + data.balance.ending.collapseSeconds;
+    this.fieldVisible = world.field.origin.visible;
+    this.overVisible = !!stage.overlay?.visible;
+    if (stage.overlay) stage.overlay.visible = false;
+    world.field.origin.visible = false;
+    this.layer.className = 'finale';
+    this.flash.className = 'finale-light';
+    this.message.className = 'finale-message';
+    this.message.textContent = awake.length === 4 ? 'The seal is cracking!' : 'The Demon Lord is shielded!';
+    const sub = document.createElement('strong');
+    sub.textContent = awake.length === 4 ? 'Hit the castle with all four heroes together.' : `Max each hero’s final skill to wake the guardians  ·  ${awake.length}/4`;
+    this.message.append(sub);
+    this.logo.src = logoUrl;
+    this.logo.alt = 'Lazy Hero';
+    this.skipHint.textContent = touch ? 'Tap to skip' : 'Skip  [Esc]';
+    this.layer.append(this.message, this.logo, this.skipHint, this.flash);
+    this.ui.classList.add('in-finale');
+    this.ui.append(this.layer);
+    this.audio.play('boss', .55, .78);
+    this.update(0);
+  }
+
+  get done(): boolean { return this.time >= (this.won ? this.homeAt + 4.45 : BLOCK_END); }
+
+  update(dt: number): void {
+    const was = this.time, cam = this.stage.camera;
+    const t = this.time = this.skip ? (this.won ? this.homeAt + 4.45 : BLOCK_END) : was + dt;
+    const crossed = (at: number) => !this.skip && was < at && t >= at;
+    if (crossed(1.25)) this.audio.play(this.won ? 'finale' : 'denied', .8, .75);
+    if (crossed(1.7) && this.won) this.audio.play('roar', .57, .84);
+    if (crossed(COLLAPSE) && this.won) this.audio.play('castle', .94);
+    const end = t - this.homeAt;
+    this.message.hidden = this.won || t < 1.42;
+    this.logo.hidden = !this.won || end < 3;
+    this.skipHint.hidden = this.done;
+    const impact = .72 * (1 - ease(Math.abs(t - 1.25), 0, .22));
+    const rise = this.won ? ease(t, 2.85, COLLAPSE) : 0;
+    const fade = 1 - ease(t, COLLAPSE, COLLAPSE + .48);
+    this.flash.style.background = rise > 0 && t < COLLAPSE
+      ? `radial-gradient(circle, #fffdee ${120 * rise}%, transparent ${120 * rise + 24}%)` : '#fff9e7';
+    this.flash.style.opacity = String(Math.max(impact, ease(rise, 0, .35) * fade, this.won ? 1 - ease(Math.abs(end), 0, .32) : 0));
+    if (!this.won || t < COLLAPSE) {
+      this.lord.update(t, dt, this.won, cam);
+    } else if (end < 0) {
+      this.scene = this.stage.scene;
+      const e = this.data.balance.ending, k = (t - COLLAPSE) / e.collapseSeconds;
+      this.world.setCastleCollapse(k);
+      const tremor = this.shake * e.shake * Math.sin(t * 59) * Math.sin(k * Math.PI);
+      cam.position.set(e.eye[0] * (1 - k * .72), e.eye[1] + 40 + k * 62 + tremor * 5, e.focusBack + 130 - 85 * k);
+      cam.fov = Math.min(90, 43 * Math.max(1, 1.25 / cam.aspect)); cam.updateProjectionMatrix();
+      cam.lookAt(tremor * 5, e.lookHeight + 57 * (1 - k), 0);
+      this.world.update(0, this.data.zones.demonLordAt);
+    } else {
+      if (!this.home) {
+        this.world.setCastleCollapse(1);
+        this.home = new Homecoming(this.stage, this.party);
+        this.scene = this.home.scene;
+        this.audio.play('victory', .68);
+      }
+      for (let i = 0; i < 5; i++) if (crossed(this.homeAt + .55 * i)) this.audio.play('pop', .29, 1 + .07 * i);
+      if (crossed(this.homeAt + 2.42)) this.audio.play('step', .32, .66);
+      this.home.update(end, dt, cam);
+    }
+  }
+
+  dispose(): void {
+    this.home?.dispose();
+    this.lord.dispose();
+    this.world.field.origin.visible = this.fieldVisible;
+    if (this.stage.overlay) this.stage.overlay.visible = this.overVisible;
+    this.ui.classList.remove('in-finale');
+    this.layer.remove();
+  }
+}

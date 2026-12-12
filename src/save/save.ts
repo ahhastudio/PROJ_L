@@ -112,6 +112,7 @@ function parse(raw: string, data: GameData): Progress {
     raidAtRun: Math.min(int(o.runs), o.raidAtRun === undefined ? Infinity : int(o.raidAtRun)),
     raidPending: cleanBool(o.raidPending),
     cleanup: cleanCleanup(o.cleanup, data.balance.cleanupSeconds),
+    sealSeen: cleanBool(o.sealSeen) || cleanBool(o.demonLordDefeated),
     demonLordDefeated: cleanBool(o.demonLordDefeated),
     castleFallen: cleanBool(o.castleFallen),
     wondersDone: Array.isArray(o.wondersDone) ? data.wonders.map((w) => w.id).filter((id) => (o.wondersDone as unknown[]).includes(id)) : [],

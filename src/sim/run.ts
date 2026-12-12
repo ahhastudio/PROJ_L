@@ -25,6 +25,7 @@ export class RunSim {
   private maxD = 0;
   private kills = 0;
   private gold = 0;
+  private blocked = false;
   /** 성역 사거리 안의 악마속성(배열 순서 유지). 사거리는 판 도중 바뀌지 않는다. */
   private readonly sanctified: Monster[];
   /** 기술이 한 간격에 닿을 수 있는 d 범위 밖 여유: 가장 큰 폭발 반지름 + 가장 큰 몬스터 반지름. */
@@ -109,6 +110,7 @@ export class RunSim {
     }
 
     for (const e of out) {
+      if (e.type === 'sealBlocked') this.blocked = true;
       if (e.type === 'kill') { this.kills++; this.gold += e.gold; }
     }
     const spent = this.launched >= this.flying.length && !this.projectiles.some((p) => p.alive);
@@ -140,6 +142,7 @@ export class RunSim {
     const castle = this.monsters.find((m) => m.type === 'humanCastle');
     return {
       distance: this.maxD, peaceful: peacefulAt(this.launch.bearing, this.data) || undefined, kills: this.kills, gold: this.gold,
+      sealBlocked: this.blocked || undefined,
       demonLordKilled: this.monsters.some((m) => m.type === 'demonLord' && !m.alive),
       landmarksKilled: this.monsters
         .filter((m) => !m.alive && m.key.startsWith(LANDMARK_PREFIX))

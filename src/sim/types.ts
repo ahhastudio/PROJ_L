@@ -201,7 +201,7 @@ export interface PartyStats {
   priest: PriestStats;
   combo: { holyBlade: number; fireArrow: number; shatter: number };
   /** by: 조합(unions.json의 id)마다 더 붙는 배율. 없으면 1 */
-  union: { power: number; cooldownMult: number; by?: Record<string, number> };
+  union: { beasts?: ClassId[]; power: number; cooldownMult: number; by?: Record<string, number> };
   /**
    * 집: 습격에서 버티는 힘 hp(배율), 울타리 fence(0이면 떼를 못 막는다), 가시 spikes(매달린 몬스터가 초당 잃는 최대 체력 비율),
    * 휴식 효율 rest(합동 쿨타임을 나눈다), 집 정리 시간 배율 tidy, 습격 때 동료 발사 간격 배율 tower
@@ -254,16 +254,18 @@ export type SimEvent =
   /** 몬스터 하나가 마당에 닿아 사라졌다 */
   | { type: 'raidLeak'; monsterId: number }
   | { type: 'raidBreach' }
+  | { type: 'sealBlocked' }
   | { type: 'finished' };
 /** ox·oy: 발사 지점 세계 좌표, bearing: 방위(라디안, 흔들림 반영 후), chargeRatio: 0..1, pitch: 높낮이(라디안, 0 수평, 위 +) */
 export interface Launch { ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; }
-export interface RunResult { distance: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
+export interface RunResult { distance: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
 export interface Progress {
   version: 1; gold: number; levels: Record<string, number>; bestDistance: number; runs: number;
   raidsCleared: number; raidPending: boolean;
   /** 마지막으로 습격을 막았을 때의 판 수 */
   raidAtRun: number;
   cleanup: { classes: ClassId[]; remaining: number };
+  sealSeen: boolean;
   demonLordDefeated: boolean;
   /** 인간 성을 무너뜨렸다(그대로 남는다) */
   castleFallen: boolean;

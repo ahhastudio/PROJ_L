@@ -1110,30 +1110,31 @@ const gameEnding: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
   await page.evaluate(() => { window.__game!.debugGold(1e15); window.__game!.debugBuyAll(); });
-  // 무너지는 중(엔딩 2.3초)과 다 무너진 뒤(4.2초, 패널이 떠 있다)에 루프가 스스로 멈추게 해 찍는다
-  await page.evaluate(() => window.__game!.debugFreezeAtEnding(2.3));
+  await page.evaluate(() => window.__game!.debugAutoFire(false));
+  for (const k of ['Digit2', 'Digit3', 'Digit4']) await page.keyboard.press(k);
+  await waitState(ctx, '사방신 합류', s => s.union.joined.length === 3);
+  // 결계 파괴와 마왕 소멸 뒤 성이 무너지는 중, 그리고 침실의 결과 패널.
+  await page.evaluate(() => window.__game!.debugFreezeAtEnding(6.4));
   const p0 = (await state(page)).playTime;
   const t0 = Date.now();
   await page.evaluate(() => window.__game!.debugFire(0, 1));
   await page.waitForFunction(() => window.__shotFreeze === true, undefined, { timeout: 900_000, polling: 1000 });
   const secs = (Date.now() - t0) / 1000;
   const e = await state(page);
-  console.log(`  발사부터 엔딩(+2.3초)까지 실제 ${secs.toFixed(1)}초 (판 sim ${e.simTime?.toFixed(1)}초, 플레이 시간 ${e.playTime.toFixed(1)}초)`);
+  console.log(`  발사부터 엔딩(+6.4초)까지 실제 ${secs.toFixed(1)}초 (판 sim ${e.simTime?.toFixed(1)}초, 플레이 시간 ${e.playTime.toFixed(1)}초)`);
   check(ctx, e.mode === 'ending' && e.demonLordDefeated, `마왕 처치 → 결과 패널 대신 엔딩 (${secs.toFixed(0)}초)`);
   if (secs > 30) console.log('  참고: 실제 30초를 넘었다(소프트웨어 렌더링의 낮은 프레임 수 때문, 게임 안의 시간은 위 플레이 시간)');
   // 실제 시간 대신 게임 시간으로 잰다: 발사부터 엔딩 시작까지의 플레이 시간(프레임 dt 합)과 판 sim 시간
-  const toEnding = e.playTime - p0 - (e.endingTime ?? 0);
+  const toEnding = e.playTime - p0;
   check(ctx, toEnding <= 30 && (e.simTime ?? 99) <= 30, `발사부터 엔딩까지 게임 시간 30초 이내 (플레이 시간 ${toEnding.toFixed(1)}초, sim ${e.simTime?.toFixed(1)}초)`);
   check(ctx, !e.resultOpen, '무너지는 동안은 패널 없이 마왕성을 비춘다');
   await snapFrozen(ctx, 'game-ending-collapse');
-  await page.evaluate(() => window.__game!.debugFreezeAtEnding(4.2));
-  await page.waitForFunction(() => window.__shotFreeze === true, undefined, { timeout: WAIT_MS, polling: 1000 });
-  const p = await state(page);
+  const p = await waitState(ctx, '침실 엔딩 패널', s => s.resultOpen && s.panel === 'ending');
   const card = await hudText(ctx, '.result-card');
-  check(ctx, p.resultOpen && p.panel === 'ending' && card.includes('총 판 수') && card.includes('플레이 시간') && card.includes('계속하기'),
+  check(ctx, p.resultOpen && p.panel === 'ending' && card.includes('Runs') && card.includes('Play time') && card.includes('Demon Lord Defeated!'),
     `엔딩 패널: 총 판 수·플레이 시간·[계속하기] (${p.runs}판, ${p.playTime.toFixed(0)}초)`);
-  await snapFrozen(ctx, 'game-ending');
-  await page.waitForTimeout(300);
+  await snap(ctx, 'game-ending');
+  await page.waitForTimeout(700);
   await page.keyboard.press('Space');
   const y = await waitState(ctx, '[계속하기]로 마당', (s) => s.mode === 'yard' && !s.suspended);
   check(ctx, y.mode === 'yard' && !y.resultOpen && y.endingTime === null, '계속하기 → 마당, 입력 재개');
@@ -1598,6 +1599,11 @@ const gameTitle: Scenario = async (ctx) => {
   await page.waitForFunction(() => !document.querySelector('.in-title'), undefined, { timeout: WAIT_MS, polling: 300 });
   s = await state(page);
   check(ctx, s.gold === 0 && s.runs === 0, `새 게임은 처음부터 (${s.gold}, ${s.runs})`);
+  check(ctx, s.suspended && s.playTime === 0 && await page.locator('.opening').isVisible(), '새 게임 도입 중 입력과 시간 정지');
+  await page.keyboard.press('Space');
+  await waitState(ctx, '도입 건너뛰기', s => !s.suspended);
+  s = await state(page);
+  check(ctx, s.mode === 'yard' && s.charge === 0 && await page.locator('.hud-hint').isVisible(), '건너뛴 키가 발사로 이어지지 않는다');
 };
 
 // 4인 합동공격 구경 페이지: 저절로 넷이 모여 쏘고, 끝나면 또 쏜다. 하던 저장은 그대로다.

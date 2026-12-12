@@ -165,10 +165,10 @@ export class Stage {
     for (const o of culled) o.frustumCulled = true;
   }
 
-  render(): void {
+  render(scene = this.scene): void {
     this.adapt();
     this.resize();
-    if (this.ink) this.ink.render(this.scene, this.camera, this.overlay);
-    else this.renderer.render(this.scene, this.camera);
+    if (this.ink) this.ink.render(scene, this.camera, scene === this.scene ? this.overlay : null);
+    else this.renderer.render(scene, this.camera);
   }
 }

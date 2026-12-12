@@ -5,7 +5,7 @@ import type { ClassId, FoeId, GameData, NodeDef, Progress, RunResult, WonderId }
 export function newProgress(): Progress {
   return {
     version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false, raidAtRun: 0,
-    cleanup: { classes: [], remaining: 0 }, demonLordDefeated: false, castleFallen: false, foePending: null, wondersDone: [], landmarksDone: [],
+    cleanup: { classes: [], remaining: 0 }, sealSeen: false, demonLordDefeated: false, castleFallen: false, foePending: null, wondersDone: [], landmarksDone: [],
     main: 'sword', cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 }, unionSeen: false, fog: '',
   };
 }
@@ -60,6 +60,7 @@ export function applyRunResult(
     p.bestDistance = distance;
   }
   p.gold += r.gold + bestBonus;
+  if (r.sealBlocked || r.demonLordKilled) p.sealSeen = true;
   if (r.demonLordKilled) p.demonLordDefeated = true;
   if (r.castle) p.foePending = r.castle === 'fallen' ? 'allKnights' : 'knights';
   const w = r.wonders ?? {};

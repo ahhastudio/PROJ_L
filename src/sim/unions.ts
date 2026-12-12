@@ -1,6 +1,6 @@
 import { chargeMult } from './aim';
 import { CLASS_ORDER } from './types';
-import type { Balance, ClassId, GameData, PartyStats, Progress, UnionSpec } from './types';
+import type { Balance, ClassId, GameData, Launch, PartyStats, Progress, UnionSpec } from './types';
 
 /** 참여자(순서 무관)의 합동기. 조합별 칸(unions.json)의 값이 있으면 그것을, 없으면 인원수 기본값을 쓴다. 둘 미만이면 null. */
 export function findUnion(members: readonly ClassId[], data: GameData): UnionSpec | null {
@@ -101,4 +101,18 @@ export class UnionPick {
     this.clear();
     return members;
   }
+}
+
+/** 해금과 참여 모두 발사 시점의 상태를 쓴다. */
+export function fourAwake(stats: PartyStats, members: readonly ClassId[]): boolean {
+  return members.length === CLASS_ORDER.length && CLASS_ORDER.every(c => members.includes(c) && stats.union.beasts?.includes(c));
+}
+
+/** 정북 근처에서만 마당 내 위치와 각도 오차를 보정한다. 0과 2π 양옆을 모두 포함한다. */
+export function castleAim(launch: Launch, distance: number): Launch | null {
+  const bearing = Math.atan2(-launch.ox, distance - launch.oy);
+  const error = launch.bearing - bearing;
+  const tolerance = 1.5 * Math.PI / 180;
+  if (Math.abs(Math.atan2(Math.sin(error), Math.cos(error))) > tolerance || Math.abs(launch.pitch) > tolerance) return null;
+  return { ...launch, bearing: (bearing + Math.PI * 2) % (Math.PI * 2), pitch: 0 };
 }

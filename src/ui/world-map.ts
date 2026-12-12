@@ -2,7 +2,8 @@
 // 나머지는 안개(fog-layer.ts)로 덮인다. 미니맵과 같은 거리 압축(mapPoint)을 쓴다.
 import './world-map.css';
 import type { Fog } from '../sim/fog';
-import type { GameData, WonderId } from '../sim/types';
+import { cracks, drawSeals } from './seals';
+import type { ClassId, GameData, WonderId } from '../sim/types';
 import { drawFog } from './fog-layer';
 import { ICON } from './hud';
 import { closedPath, wobbly } from './ink-shape';
@@ -21,6 +22,7 @@ export interface WorldMapView {
   landmarksDone: readonly string[];
   wondersDone: readonly WonderId[];
   castleFallen: boolean;
+  seals?: readonly ClassId[];
   demonLordDefeated: boolean;
   bestDistance: number;
   /** 지금 겨누는 방위(라디안) */
@@ -63,7 +65,7 @@ export class WorldMap {
     const size = this.canvas.clientWidth;
     if (size <= 0) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2), px = Math.round(size * dpr);
-    const key = `${px}|${v.fog.version}|${v.landmarksDone.length}|${v.wondersDone.length}|${v.castleFallen}|${v.demonLordDefeated}|${Math.round(v.bestDistance)}|${v.aim.toFixed(2)}`;
+    const key = `${px}|${v.fog.version}|${v.landmarksDone.length}|${v.wondersDone.length}|${v.castleFallen}|${v.demonLordDefeated}|${v.seals?.join() ?? "-"}|${Math.round(v.bestDistance)}|${v.aim.toFixed(2)}`;
     if (key === this.last) return;
     this.last = key;
     if (this.canvas.width !== px) this.canvas.width = this.canvas.height = px;
@@ -155,10 +157,14 @@ export class WorldMap {
     const keep = at(Math.PI, this.data.zones.humanCastleAt);
     this.badge(keep.x, keep.y, this.shape.castle, v.castleFallen ? '#b9b4ac' : '#8fc0ff', big * 1.1, v.castleFallen);
     this.label('Human Castle', keep.x, keep.y + big * 0.9, INK, PAPER);
-    if (seen(0, this.max - 1)) {
+    if (v.seals || v.demonLordDefeated || seen(0, this.max - 1)) {
       const lair = at(0, this.max);
       this.badge(lair.x, lair.y + big * 0.3, this.shape.castle, v.demonLordDefeated ? '#b9b4ac' : '#d59bff', big * 1.2, v.demonLordDefeated);
-      this.label('Demon Castle', lair.x, lair.y + big * 1.25, INK, PAPER);
+      if (v.seals && !v.demonLordDefeated) {
+        cracks(g, lair.x, lair.y + big * .3, big * .9, v.seals);
+        drawSeals(g, lair.x, lair.y + big * 1.54, big * .5, v.seals);
+        this.label(v.seals.length === 4 ? 'Fire a 4-hero team attack!' : `Demon Castle · ${v.seals.length}/4 awake`, lair.x, lair.y + big * 2.56, INK, PAPER);
+      } else this.label('Demon Castle', lair.x, lair.y + big * 1.25, INK, PAPER);
     }
     this.badge(0, 0, this.shape.house, '#fff6dc', big);
   }

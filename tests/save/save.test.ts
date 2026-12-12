@@ -40,11 +40,19 @@ describe('save', () => {
     const p: Progress = {
       version: 1, gold: 123.5, levels: { root: 2, other: 3 }, bestDistance: 4321, runs: 7,
       raidsCleared: 2, raidPending: true, raidAtRun: 3, cleanup: { classes: ['mage', 'sword'], remaining: 30 },
-      demonLordDefeated: true, castleFallen: true, foePending: 'knights', wondersDone: ['dwarf'], landmarksDone: ['boar_chief', 'yeti_bro'],
+      sealSeen: true, demonLordDefeated: true, castleFallen: true, foePending: 'knights', wondersDone: ['dwarf'], landmarksDone: ['boar_chief', 'yeti_bro'],
       main: 'mage', cooldowns: { sword: 0, archer: 12, mage: 0, priest: 3.5 }, unionSeen: true, fog: 'AAAA',
     };
     saveProgress(kv, p);
     expect(loadProgress(kv, DATA)).toEqual(p);
+  });
+
+  it('remembers the seal independently of a victory and loads pre-seal saves', () => {
+    const kv = memKV();
+    saveProgress(kv, { ...newProgress(), sealSeen: true });
+    expect(loadProgress(kv, DATA)).toMatchObject({ sealSeen: true, demonLordDefeated: false });
+    expect(loadRaw(save({ sealSeen: undefined })).sealSeen).toBe(false);
+    expect(loadRaw(save({ sealSeen: undefined, demonLordDefeated: true })).sealSeen).toBe(true);
   });
 
   it('empty store gives a fresh progress, new object each time', () => {

@@ -48,3 +48,14 @@ button.title-plank:focus, .title-slider:focus-within { background: #ffd23f; mix-
   .title-sign:has(.title-slider) { gap: 4px; padding: 9px 14px; }
   .title-sign:has(.title-slider) .title-plank { padding: 3px 7px; }
 }
+
+/* 첫 출정 */
+.in-opening > :not(.opening):not(.title-ui) { visibility: hidden !important; }
+.opening { position: absolute; inset: 0; z-index: 19; pointer-events: auto; color: white; font: 800 clamp(13px, 2vh, 21px)/1.2 system-ui, sans-serif; }
+.opening > span { position: absolute; bottom: 5%; right: 3%; padding: .4em .85em; background: #1d14209c; border-radius: 2em; }
+.opening-light { position: absolute; inset: 0; z-index: 19; pointer-events: none; background: #fff9db; }
+.opening-goal { position: absolute; bottom: 8%; left: 50%; transform: translateX(-50%) rotate(-2deg); white-space: nowrap; text-align: center; font-size: clamp(20px, 4.7vh, 66px); -webkit-text-stroke: .22em var(--ink); paint-order: stroke fill; }
+.opening-goal strong { display: block; color: #ffce48; font-size: .8em; }
+@media (max-aspect-ratio: 1/1) {
+  .opening-goal { bottom: 15%; font-size: min(7vw, 4.7vh); }
+}

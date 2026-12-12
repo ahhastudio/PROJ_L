@@ -13,7 +13,10 @@ import {
   FixedStepper, GameFlow, MAX_FRAME_DT, RaidAttack, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, playerActive, startPose,
   stepCleanup, walkStep, yardViewHeld, zoomSensitivity, type GameMode, type RaidPhase, type ResultKind,
 } from './game-flow';
-import { buildHudView, nearestRaider, newlyHired, type RaidInfo } from './game-view';
+import { Finale } from './render/finale';
+import { GUARDIANS } from './ui/seals';
+import { Opening } from './render/opening';
+import { buildHudView, firstPlayHint, nearestRaider, newlyHired, type RaidInfo } from './game-view';
 import { Input, type InputState } from './input';
 import { Party } from './render/actors';
 import { AimGuide } from './render/aim-guide-view';
@@ -25,7 +28,7 @@ import * as THREE from 'three';
 import { Stage, simToWorld } from './render/scene';
 import { World } from './render/world';
 import { loadProgress, resetProgress, saveProgress, type KV } from './save/save';
-import { UnionPick, canJoin, openBeasts, tickCooldowns } from './sim/unions';
+import { UnionPick, castleAim, fourAwake, canJoin, openBeasts, tickCooldowns } from './sim/unions';
 import { CompanionSim, companions } from './sim/companions';
 import { GAME_DATA } from './sim/data';
 import { chaseView, endGlide, launchSpeedCap } from './chase';
@@ -159,6 +162,7 @@ interface RaidState {
 interface RunState {
   sim: RunSim;
   launch: Launch;
+  finalAim: boolean;
   stats: PartyStats;
   realElapsed: number;
   /** 기술이 나간 뒤 흐른 시간(초) */
@@ -261,6 +265,10 @@ export class Game {
   private readonly horde: HordeView;
   private readonly padAt = new THREE.Vector3();
   private tree: TreeScreen | null = null;
+  private finale: Finale | null = null;
+  private readonly awakened: ClassId[] = [];
+  private intro: Opening | null = null;
+  private firstPlay = false;
   /** 메인 화면(게임에 들어가면 null). out: 떠나기 시작하고 흐른 시간(초) */
   private title: { menu: TitleMenu; out: number | null; fresh: boolean } | null = null;
   private readonly options;
@@ -336,6 +344,16 @@ export class Game {
     });
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (this.finale && !this.resultPanel.isOpen && ['Space', 'Enter', 'Escape'].includes(e.code)) {
+        e.preventDefault();
+        this.finale.skip = true;
+        return;
+      }
+      if (this.intro && ['Space', 'Enter', 'Escape'].includes(e.code)) {
+        e.preventDefault();
+        this.intro.skip = true;
+        return;
+      }
       if (e.code === 'KeyM') this.toggleMap();
       else if (e.code === 'Escape' && this.worldMap.isOpen) this.closeMap();
     });
@@ -375,7 +393,7 @@ export class Game {
     this.coins = new CoinLayer(uiRoot, this.hud.coin, () => this.audio.play('coin', .1));
     this.raidPlace = new RaidPlace(uiRoot, b.spectacle.colors, 5);
     this.input = new Input({
-      target: canvas, uiRoot, turnSpeed: b.camera.turnSpeed, pitchScale: b.camera.pitchScale,
+      target: canvas, uiRoot, initialTouch: opts.touch, turnSpeed: b.camera.turnSpeed, pitchScale: b.camera.pitchScale,
       sensitivity: () => zoomSensitivity(this.zoom, b.camera) * this.options.mouse,
     });
     window.addEventListener('keydown', this.onTreeKey, true);
@@ -412,9 +430,9 @@ export class Game {
     this.maxFrameDt = Math.max(this.maxFrameDt, dt);
     this.tick(dt);
     if (this.flow.mode !== 'tree' && !this.title) {
-      this.spectacle.beforeRender(dt);
-      this.stage.render();
-      for (const w of this.windows) w.render();
+      if (!this.intro && !this.finale) this.spectacle.beforeRender(dt);
+      this.stage.render(this.finale?.scene ?? this.intro?.scene);
+      if (!this.finale) for (const w of this.windows) w.render();
     }
     if (++this.frames === 3) window.__sceneReady = true;
     if (this.freezeCountdown >= 0 && this.freezeCountdown-- === 0) window.__shotFreeze = true;
@@ -445,6 +463,22 @@ export class Game {
     if (this.pendingTreeClose) { this.pendingTreeClose = false; this.closeTree(); this.input.resume(); }
     if (this.pendingEndingClose) { this.pendingEndingClose = false; this.leaveEnding(); this.input.resume(); }
     if (this.title) { this.titleFrame(dt); return; }
+    if (this.finale) {
+      this.finaleFrame(dt);
+      if (this.finale) return;
+      dt = 0;
+    }
+    if (this.intro) {
+      if (!this.intro.update(dt)) return;
+      this.intro.dispose();
+      this.intro = null;
+      this.firstPlay = true;
+      this.input.resume();
+      this.party.setPose(this.x, this.y, this.aim);
+      this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
+      this.rig.snap();
+      dt = 0;
+    }
     const s = this.input.poll(dt);
     this.usingTouch = s.usingTouch;
     this.playTime += dt;
@@ -458,8 +492,8 @@ export class Game {
     if (mode === 'yard') this.yardFrame(s, dt);
     else if (mode === 'run') this.runFrame(s, dt);
     else if (mode === 'raid') this.raidFrame(s, dt);
-    else if (mode === 'ending') this.endingFrame(dt);
     else if (mode === 'result') { this.followLead(dt); this.spectacle.idle(dt); }
+    if (this.finale) return;
     this.stowedFrame(dt);
     this.cleanupFrame(dt);
 
@@ -473,10 +507,22 @@ export class Game {
     hud.gold = Math.max(0, hud.gold - this.coins.flow.pending);      // 날아가는 금화는 닿을 때 더해 보인다
     hud.napping = this.blackout.showing;
     hud.canBuy = mode === 'yard' && this.data.nodes.some((n) => canBuy(this.progress, n.id, this.data));
-    if (this.spectacle.cutting && hasTeamCut(this.spectacle.cutIn.count)) hud.phase = 'hidden';
+    if (this.firstPlay && this.flow.mode === 'yard' && !hud.napping && !this.worldMap.isOpen) {
+      hud.hint = firstPlayHint(this.progress, this.charge, hud.canBuy, s.usingTouch);
+    }
+    if (this.flow.mode === 'yard' && !this.progress.demonLordDefeated && !hud.napping && !this.worldMap.isOpen
+      && fourAwake(this.stats, this.party.chargers)) {
+      const lock = castleAim({ ox: this.x, oy: this.y, bearing: this.viewBearing, pitch: firedPitch(this.pitch, this.data.balance.camera), chargeRatio: this.charge }, this.data.zones.demonLordAt);
+      if (lock) hud.teamName = 'Castle locked';
+    }
+    if (this.spectacle.cutting && hasTeamCut(this.spectacle.cutIn.count)) {
+      hud.phase = 'hidden';
+      if (this.run?.finalAim) hud.guardianCut = this.spectacle.cutIn.progress;
+    }
     this.hud.update(hud);
     if (this.worldMap.isOpen && (this.title || this.flow.mode === 'tree')) this.closeMap();
     this.worldMap.update({
+      seals: this.progress.sealSeen ? this.stats.union.beasts : undefined,
       fog: this.fog, landmarksDone: this.progress.landmarksDone, wondersDone: this.progress.wondersDone,
       castleFallen: this.progress.castleFallen, demonLordDefeated: this.progress.demonLordDefeated,
       bestDistance: this.progress.bestDistance, aim: this.aim,
@@ -532,7 +578,11 @@ export class Game {
     t.menu.remove();
     this.title = null;
     this.world.raiseFence(false, 9);
-    if (t.fresh) this.resetSave();
+    if (t.fresh) {
+      this.resetSave();
+      this.intro = new Opening(this.stage, this.world, this.party, this.audio, this.uiRoot, this.data.zones.demonLordAt, this.y, this.opts.touch);
+      return;
+    }
     this.input.resume();
     this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
     this.rig.snap();
@@ -792,6 +842,9 @@ export class Game {
     const p = this.progress;
     this.stats = computeStats(p, this.data);
     const members = this.takeUnion();
+    const locked = !p.demonLordDefeated && fourAwake(this.stats, members)
+      ? castleAim(launch, this.data.zones.demonLordAt) : null;
+    if (locked) launch = locked;
     const taken = this.stowed.flatMap((x) => x.run.sim.result().landmarksKilled);
     const monsters = corridorMonsters(this.fieldSeed(), launch.ox, launch.oy, launch.bearing, this.data, { ...p, landmarksDone: [...p.landmarksDone, ...taken] });
     const sim = new RunSim(this.data, this.stats, monsters, launch, members);
@@ -819,7 +872,7 @@ export class Game {
     this.stowGate.reset();
     this.input.setTouchButtons({ fire: !this.spectacle.cutting && (this.stats.barrage ?? 0) > 0, tree: false });
     this.run = {
-      sim, launch, stats: this.stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
+      sim, launch, finalAim: !!locked, stats: this.stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
       leadWx: launch.ox, leadWy: launch.oy, leadH: this.data.balance.shot.launchHeight, landmarks: [],
       wonders: monsters.filter((m) => m.key.startsWith(WONDER_PREFIX)),
     };
@@ -901,6 +954,7 @@ export class Game {
     this.effects.setFlightSpeed(speed);
     this.effects.sync(sim.projectiles);
     this.revealTrail(sim.projectiles);
+    if (sim.finished && this.endsStory(r)) { this.endRun(); return; }
     // 컷인(시간이 멈춘 사이)과 공격 박자 동안 카메라는 확대를 풀며 마당 백뷰로 파티를 붙잡고,
     // 박자가 끝나면 추적 카메라로 부드럽게 넘어간다(CameraRig 모드 섞기, 그동안 기술은 이미 날아가고 있다)
     if (this.beat.holdsYard) this.rig.setYard(r.launch.ox, r.launch.oy, r.launch.bearing, 0, this.pitch);
@@ -984,6 +1038,8 @@ export class Game {
       this.sounds.fire(e.cls, r.sim.union?.members.length ?? 1, e.cls !== 'union' && e.cls !== r.stats.main);
     }
     if (e.type === 'sanctuary') this.audio.play('sanctuary', .35);
+    if (e.type === 'kill' && r.sim.monsters[e.monsterId]?.type === 'demonLord') { r.kills++; return; }
+    if (e.type === 'finished' && this.endsStory(r)) return;
     if (e.type === 'finished' && r.endCls) this.audio.play('finale', r.endCls === 'union' ? .97 : .69);
     const fu = this.freezeUnion;
     if (fu && 'blast' in fu && e.type === 'explode' && !e.pulse && r.sim.union && this.freezeCountdown < 0) {
@@ -1022,7 +1078,6 @@ export class Game {
     }
     if (m.key === `${WONDER_PREFIX}dwarf`) this.hud.goldBurst(e.gold, 'Gems Everywhere!');
     if (m.key === `${WONDER_PREFIX}dragon`) this.hud.goldBurst(e.gold, "Dragon's Hoard!");
-    if (m.type === 'demonLord') this.hud.toast('Demon Lord Defeated!', 4);
     if (m.key.startsWith(LANDMARK_PREFIX)) {
       const def = this.data.landmarks.find((l) => l.id === m.key.slice(LANDMARK_PREFIX.length));
       if (def) {
@@ -1076,7 +1131,9 @@ export class Game {
 
   /** 이 판이 이야기의 끝(엔딩)으로 이어지는가. */
   private endsStory(r: RunState): boolean {
-    return endingDue(r.sim.result().demonLordKilled, this.progress.demonLordDefeated);
+    const result = r.sim.result();
+    return endingDue(result.demonLordKilled, this.progress.demonLordDefeated)
+      || (!!result.sealBlocked && !this.progress.sealSeen && !this.progress.demonLordDefeated);
   }
 
   /** 세계 자리의 화면 자리(px). 카메라 뒤면 화면 아래쪽 가운데. */
@@ -1092,6 +1149,7 @@ export class Game {
     const r = this.run!;
     const result = r.sim.result();
     const defeatedBefore = this.progress.demonLordDefeated;
+    const reveal = result.sealBlocked && !this.progress.sealSeen && !defeatedBefore;
     // 처치 골드는 터질 때마다 이미 받았다
     const bonus = applyRunResult(this.progress, { ...result, gold: 0 }, this.data);
     saveProgress(this.kv, this.progress);
@@ -1099,9 +1157,13 @@ export class Game {
     this.flow.finishRun(ending);
     r.scale = 1;
     this.effects.quiet = false;
-    if (ending) { this.input.suspend(); this.startEnding(); return; }
+    if (ending) { this.beginFinale(true, r); return; }
     this.resultKind = 'run';
-    if (bonus.newBest) {
+    if (reveal) { this.beginFinale(false, r); return; }
+    if (result.sealBlocked && !defeatedBefore) {
+      const n = this.stats.union.beasts?.length ?? 0;
+      this.hud.toast(n < 4 ? `Shielded!  ·  Guardians ${n}/4` : 'Use a 4-hero team attack!', 4);
+    } else if (bonus.newBest) {
       this.audio.play('best', .56);
       this.coins.drop(bonus.bestBonus, this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.35, 8);
       if (r.landmarks.length === 0) this.hud.toast(`New best ${formatDistance(result.distance)} · Bonus +${formatNumber(bonus.bestBonus)}`);
@@ -1207,7 +1269,6 @@ export class Game {
     const m = r.sim.monsters.find((k) => k.id === e.monsterId);
     if (!m) return;
     if (m.type === 'humanCastle') { this.world.setHumanCollapse(1); this.hud.goldBurst(e.gold, 'Human Castle Taken!'); }
-    if (m.type === 'demonLord') this.hud.toast('Demon Lord Defeated!', 4);
     const def = m.key.startsWith(LANDMARK_PREFIX) ? this.data.landmarks.find((l) => l.id === m.key.slice(LANDMARK_PREFIX.length)) : undefined;
     if (def) this.hud.goldBurst(e.gold, def.kind === 'chest' ? `${def.name} found!` : `${def.name} down!`);
   }
@@ -1467,35 +1528,39 @@ export class Game {
 
   // ---------- 엔딩 ----------
 
-  /** 처음 마왕을 쓰러뜨린 판 뒤: 카메라가 무너지는 마왕성을 비추고, 잠시 뒤 엔딩 패널. */
-  private startEnding(): void {
-    this.dropStowed();
-    this.endingT = 0;
-    this.audio.play('castle', .95);
-    this.effects.quiet = true;
-    const e = this.data.balance.ending;
-    const eye = new THREE.Vector3(e.eye[0], e.eye[1], e.eye[2]);
-    const look = new THREE.Vector3(0, e.lookHeight, -e.focusBack);
-    this.rig.setStatic(eye, look, 0, this.data.zones.demonLordAt - e.focusBack);
+  /** 첫 결계 접촉과 처치는 판 결과를 저장한 다음 별도 장면으로 이어진다. */
+  private beginFinale(won: boolean, r: RunState): void {
+    if (won) { this.dropStowed(); this.endingT = 0; }
+    if (this.worldMap.isOpen) this.closeMap();
+    this.input.suspend();
+    this.spectacle.reset();
+    this.sounds.frame(0, 0, true);
+    this.finale = new Finale(won, this.stage, this.world, this.party, this.data, this.audio, this.uiRoot,
+      this.effects.lastShot(r.sim.union ? 'union' : r.stats.main), this.stats.union.beasts ?? [], this.opts.touch || this.usingTouch, this.options.shake);
   }
 
-  private endingFrame(dt: number): void {
-    const e = this.data.balance.ending;
-    const was = this.endingT;
-    this.endingT += dt;
-    const k = Math.min(1, this.endingT / e.collapseSeconds);
-    this.world.setCastleCollapse(k);
-    if (k < 1) this.rig.shake(e.shake * dt);
-    this.spectacle.idle(dt);
-    if (was < e.panelDelay && this.endingT >= e.panelDelay) {
+  private finaleFrame(dt: number): void {
+    const cut = this.finale!;
+    if (this.resultPanel.isOpen) return;
+    cut.update(dt);
+    if (cut.won) this.endingT = cut.time;
+    if (!cut.done) return;
+    if (cut.won) {
       this.resultPanel.showEnding({ runs: this.progress.runs, playSeconds: this.playTime, touch: this.opts.touch || this.usingTouch },
         () => { this.pendingEndingClose = true; });
+    } else {
+      cut.dispose();
+      this.finale = null;
+      this.input.resume();
+      this.leaveResult();
     }
   }
 
   /** [계속하기]: 마당으로(마왕성은 무너진 채로 남는다). 이후로는 엔딩 없이 계속 플레이한다. */
   private leaveEnding(): void {
     if (!this.flow.closeEnding()) return;
+    this.finale?.dispose();
+    this.finale = null;
     this.resultPanel.hide();
     this.endingT = -1;
     this.world.setCastleCollapse(1);
@@ -1526,6 +1591,8 @@ export class Game {
       this.tree = new TreeScreen({
         parent: document.body, data: this.data, progress: this.progress,
         onBuy: id => {
+          const before = this.stats.union.beasts ?? [];
+          this.awakened.push(...openBeasts(this.progress, this.data).filter(c => !before.includes(c)));
           saveProgress(this.kv, this.progress);
           this.refreshParty();
           this.audio.play(id.endsWith('_unlock') ? 'hire' : 'upgrade', .62);
@@ -1548,10 +1615,19 @@ export class Game {
     this.tree?.close();
     this.flow.closeTree();
     this.refreshParty();
+    if (this.awakened.length) {
+      const n = this.stats.union.beasts?.length;
+      this.hud.toast(n === 4 ? 'All guardians awake! Aim north with four heroes.' :
+        this.awakened.map(c => GUARDIANS[c][0]).join(' + ') + ` awake!  ·  ${n}/4`, 4);
+      this.audio.play('assemble', .56);
+      this.awakened.length = 0;
+    }
   }
 
   /** 저장 초기화(트리의 확인 창을 거친 뒤): 저장을 지우고 새 진행으로. 같은 Progress 객체를 고쳐 쓴다(트리가 그것을 본다). */
   private resetSave(): void {
+    this.firstPlay = false;
+    this.awakened.length = 0;
     resetProgress(this.kv);
     const fresh = newProgress();
     Object.assign(this.progress, fresh);
@@ -1571,6 +1647,8 @@ export class Game {
 
   /** 컷인·합동기 포즈·신수 연출 중의 누르기(마우스·터치·펜 무엇이든)를 건너뛰기로 기억한다. 이벤트를 막지 않으므로 Input은 그대로 받는다. */
   private readonly onCutTap = (): void => {
+    if (this.intro) this.intro.skip = true;
+    if (this.finale && !this.resultPanel.isOpen) this.finale.skip = true;
     if (this.flow.mode === 'run' && (this.spectacle.cutting || this.beastFlight.skippable)) this.cutTap = true;
   };
 
