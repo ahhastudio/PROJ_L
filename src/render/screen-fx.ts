@@ -4,6 +4,8 @@
 // 모든 층이 0이면 사각형을 숨겨 비용이 없다.
 import * as THREE from 'three';
 import { CUT_ART, DUO_SHADER } from './duo-cut';
+import { SQUAD_SHADER } from './squad-cut';
+import { FORMATION_START } from './team-crest';
 import { TRIO_SHADER } from './trio-cut';
 import { CUT_FAR, CUT_SLANT } from './cut-in';
 
@@ -60,6 +62,7 @@ float appearOf(int i) { return i == 0 ? uCutAppear.x : i == 1 ? uCutAppear.y : i
 ${CUT_ART}
 ${DUO_SHADER}
 ${TRIO_SHADER}
+${SQUAD_SHADER}
 void main() {
   vec2 uv = vUv;
   vec2 px = uv * uRes;
@@ -131,7 +134,9 @@ void main() {
   if (uFlash > 0.0) acc = over(acc, uFlashColor, uFlash);
 
   // 발사 컷인: 화면을 비스듬히 나눈 잉크 만화 칸 n개(칸마다 번갈아 위·아래에서 내리꽂힌다)
-  if (uCutN == 2.0 || uCutN == 3.0) {
+  if (uCutN == 4.0 && uCutProgress >= ${FORMATION_START}) {
+    acc = over(acc, squadCut(uv, aspect, uCutProgress), 1.0 - uCutOut * uCutOut);
+  } else if (uCutN == 2.0 || uCutN == 3.0) {
     float opacity = smoothstep(0.0, 0.075, uCutProgress) * (1.0 - uCutOut * uCutOut);
     vec3 panel = uCutN == 3.0 ? trioCut(uv, aspect, uCutProgress) : duoCut(uv, aspect, uCutProgress);
     acc = over(acc, panel, opacity);

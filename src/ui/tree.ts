@@ -4,6 +4,8 @@
 import './tree.css';
 import './portrait.css';
 import { closedPath, wobbly } from './ink-shape';
+import { findUnion } from '../sim/unions';
+import { skillIconPath } from './skill-icons';
 import { ICON } from './hud';
 import { buyNode, canBuy, nodeCost, requirementsMet } from '../sim/progress';
 import { CLASS_ORDER } from '../sim/types';
@@ -277,6 +279,17 @@ const BRANCH_CLASS: Record<Branch, string> = {
   sword: 'b-sword', archer: 'b-archer', mage: 'b-mage', priest: 'b-priest', combo: 'b-combo', common: 'b-common', lazy: 'b-lazy', house: 'b-house',
 };
 
+// 노드와 구매 목록에 같은 그림을 쓴다. 그림 좌표는 24×24.
+function skillSymbol(def: NodeDef): SVGSVGElement {
+  const icon = svg('svg', 'skill-symbol'), shape = svg('path');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('aria-hidden', 'true');
+  shape.setAttribute('d', skillIconPath(def.effects[0]?.stat ?? ''));
+  shape.setAttribute('fill-rule', 'evenodd');
+  icon.append(shape);
+  return icon;
+}
+
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   e.className = cls;
@@ -365,7 +378,7 @@ export class TreeScreen {
     this.requestClose();
   };
 
-  private resetBtn: HTMLButtonElement | null = null;
+  private options: HTMLElement | null = null;
 
   constructor(o: TreeScreenOptions) {
     this.model = new TreeModel(o.data, o.progress, o.onBuy);
@@ -375,7 +388,7 @@ export class TreeScreen {
     this.root = el('div', 'tree-root');
     this.root.hidden = true;
     const top = el('header', 'tree-top');
-    top.append(this.buildZoomButtons());
+    top.append(el('h1', 'tree-title', 'Skills'), this.buildZoomButtons());
     this.gold = el('div', 'tree-gold');
     top.append(this.gold);
     const iconBtn = (cls: string, icon: string, label: string): HTMLButtonElement => {
@@ -397,7 +410,7 @@ export class TreeScreen {
     s.append(defs);
     this.world = svg('g');
     s.append(this.world);
-    this.map.append(s, this.buildFaces());
+    this.map.append(s);
     this.panel = el('aside', 'tree-panel');
     this.buyBtn = el('button', 'tree-btn tree-buy', 'Buy');
     this.buyBtn.type = 'button';
@@ -410,15 +423,16 @@ export class TreeScreen {
     if (o.onReset) {
       const onReset = o.onReset;
       const reset = iconBtn('tree-reset', ICON.trash, 'Erase save');
-      reset.hidden = true;
+      const options = this.options = el('div', 'tree-options');
+      options.hidden = true;
       const gear = iconBtn('tree-gear', ICON.gear, 'Options');
       const menu = el('button', 'tree-btn tree-menu', 'Main Menu');
       menu.type = 'button';
-      menu.hidden = true;
+      menu.hidden = !o.onMenu;
       menu.addEventListener('click', () => o.onMenu?.());
-      gear.addEventListener('click', () => { reset.hidden = !reset.hidden; menu.hidden = reset.hidden || !o.onMenu; });
-      this.resetBtn = reset;
-      top.append(menu, reset, gear);
+      gear.addEventListener('click', () => { options.hidden = !options.hidden; });
+      options.append(menu, reset);
+      top.append(options, gear);
       const box = el('div', 'tree-confirm');
       box.hidden = true;
       const card = el('div', 'tree-confirm-card');
@@ -430,7 +444,7 @@ export class TreeScreen {
       row.append(no, yes);
       card.append(row);
       box.append(card);
-      reset.addEventListener('click', () => { reset.hidden = true; box.hidden = false; });
+      reset.addEventListener('click', () => { options.hidden = true; box.hidden = false; });
       no.addEventListener('click', () => { box.hidden = true; });
       yes.addEventListener('click', () => {
         box.hidden = true;
@@ -441,7 +455,7 @@ export class TreeScreen {
       this.confirmBox = box;
     }
     top.append(toYard);
-    this.root.append(top, body);
+    this.root.append(top, this.buildFaces(), body);
     if (this.confirmBox) this.root.append(this.confirmBox);
     o.parent.append(this.root);
 
@@ -463,11 +477,11 @@ export class TreeScreen {
     this.opened = true;
     this.openedAt = performance.now();
     if (this.confirmBox) this.confirmBox.hidden = true;
-    if (this.resetBtn) this.resetBtn.hidden = true;
+    if (this.options) this.options.hidden = true;
     window.addEventListener('keydown', this.onKey);
     this.measure();
     this.refresh();
-    this.setView(this.overview());
+    this.setView(initialView(this.layout, this.size));
   }
 
   /** 코드에서 닫기. onClose는 부르지 않는다. */
@@ -525,6 +539,7 @@ export class TreeScreen {
     }
     for (const [cls, b] of this.faces) {
       b.hidden = cls === 'combo' ? !this.model.data.nodes.some((n) => n.branch === 'combo' && this.shown!.has(n.id)) : !this.shown.has(FACE_NODE[cls]);
+      b.setAttribute('aria-pressed', String(!!this.model.selected && this.model.def(this.model.selected).branch === cls));
       b.classList.toggle('off', cls !== 'combo' && cls !== 'sword' && (p.levels[FACE_NODE[cls]] ?? 0) < 1);
       b.classList.toggle('can', this.model.data.nodes.some((n) => n.branch === cls && this.model.state(n.id).kind === 'affordable'));
     }
@@ -543,8 +558,15 @@ export class TreeScreen {
       b.type = 'button';
       b.setAttribute('aria-label', cls);
       b.addEventListener('click', () => {
-        const ids = this.model.data.nodes.filter((n) => n.branch === cls && this.shown?.has(n.id)).map((n) => n.id);
-        if (ids.length > 0) this.glideTo(fitView(this.layout, ids, this.size));
+        const available = this.model.data.nodes.filter(n => n.branch === cls && this.shown?.has(n.id));
+        // 별 단추는 가장 많은 용사가 모이는 합동기를 먼저 보여 준다.
+        const largest = cls === 'combo' ? available.reduce<NodeDef | undefined>((best, node) => {
+          const size = unionOf(node)?.length ?? 0;
+          return size > (best ? unionOf(best)!.length : 0) ? node : best;
+        }, undefined) : undefined;
+        const pick = largest ?? available.find(n => this.model.state(n.id).kind === 'affordable')
+          ?? available.find(n => this.model.state(n.id).kind !== 'maxed') ?? available[0];
+        if (pick) this.focusSkill(pick.id);
       });
       this.faces.set(cls, b);
       box.append(b);
@@ -552,7 +574,14 @@ export class TreeScreen {
     return box;
   }
 
+  private focusSkill(id: string): void {
+    this.model.select(id);
+    this.refresh();
+    this.glideTo(fitView(this.layout, [id], this.size));
+  }
+
   private glideTo(to: View): void {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { this.setView(to); return; }
     cancelAnimationFrame(this.glide);
     const from = { ...this.view }, t0 = performance.now();
     const step = (now: number): void => {
@@ -634,6 +663,15 @@ export class TreeScreen {
         pop.insertBefore(face, lvl);
         lvl.setAttribute('y', String(p.r - 4));
       }
+      if (!cls && !team) {
+        const symbol = skillSymbol(def);
+        symbol.setAttribute('width', '24');
+        symbol.setAttribute('height', '24');
+        symbol.setAttribute('x', '-12');
+        symbol.setAttribute('y', '-19');
+        pop.insertBefore(symbol, lvl);
+        lvl.setAttribute('y', '15');
+      }
       nodes.append(g);
       this.nodes.set(def.id, { g, pop, lvl, name, price });
     }
@@ -653,8 +691,53 @@ export class TreeScreen {
     };
     mk('＋', 'Zoom in', zoom(1.3));
     mk('－', 'Zoom out', zoom(1 / 1.3));
-    mk('◎', 'Back to center', () => this.glideTo(this.overview()));
+    mk('◎', 'Overview', () => {
+      this.model.select(null);
+      this.refresh();
+      this.glideTo(this.overview());
+    });
     return box;
+  }
+
+  private teamPicker(scroll: HTMLElement, selected: string): void {
+    const teams = this.model.data.nodes.filter(n => this.shown?.has(n.id) && unionOf(n));
+    const index = teams.findIndex(n => n.id === selected);
+    if (teams.length < 2 || index < 0) return;
+    const nav = el('div', 'tree-teams');
+    for (const step of [-1, 1]) {
+      const next = teams[(index + step + teams.length) % teams.length];
+      const btn = el('button', 'tree-btn', step < 0 ? '‹' : '›');
+      btn.type = 'button';
+      btn.setAttribute('aria-label', next.name);
+      btn.addEventListener('click', () => this.focusSkill(next.id));
+      nav.append(btn);
+      if (step < 0) nav.append(el('b', '', `Teams  ${index + 1} / ${teams.length}`));
+    }
+    scroll.append(nav);
+  }
+
+  private showUpgrades(scroll: HTMLElement): void {
+    const options = this.model.data.nodes.map(def => ({ def, state: this.model.state(def.id) }))
+      .filter(({ state }) => state.kind === 'affordable' || state.kind === 'too-expensive')
+      .sort((a, b) => a.state.cost! - b.state.cost!);
+    const ready = options.filter(({ state }) => state.kind === 'affordable');
+    const heading = ready.length ? 'Ready to upgrade' : options.length ? 'Next upgrades' : 'All skills mastered';
+    scroll.append(el('h2', 'tree-name', heading));
+    const list = el('div', 'tree-upgrades');
+    for (const { def, state } of (ready.length ? ready : options.slice(0, 4))) {
+      const item = el('button', 'tree-option ' + BRANCH_CLASS[def.branch]);
+      item.type = 'button';
+      const icon = el('span', 'tree-option-icon');
+      icon.append(skillSymbol(def));
+      const label = el('span', 'tree-option-label', def.name);
+      label.append(el('small', '', `Lv. ${state.level} → ${state.level + 1}`));
+      const price = el('span', 'tree-option-price', formatCost(state.cost!));
+      price.prepend(el('span', 'hud-coin'));
+      item.append(icon, label, price);
+      item.addEventListener('click', () => this.focusSkill(def.id));
+      list.append(item);
+    }
+    scroll.append(list, el('p', 'tree-hint', 'Drag to explore. Select a skill to see what changes.'));
   }
 
   private renderPanel(): void {
@@ -662,23 +745,43 @@ export class TreeScreen {
     this.panel.textContent = '';
     const scroll = el('div', 'tree-panel-scroll');
     if (!d) {
+      this.showUpgrades(scroll);
       this.panel.append(scroll);
       return;
     }
-    scroll.append(el('h2', 'tree-name', d.title));
+    const def = this.model.def(d.id);
+    const back = el('button', 'tree-back', '‹ All upgrades');
+    back.type = 'button';
+    back.addEventListener('click', () => { this.model.select(null); this.refresh(); });
+    const party = unionOf(def);
+    const team = party && findUnion(party, this.model.data);
+    const badge = el('div', 'tree-badge ' + BRANCH_CLASS[def.branch]);
+    if (team) {
+      for (const c of team.members) badge.append(el('span', 'portrait portrait-' + c));
+      badge.append(el('b', '', `${team.members.length}P TEAM ATTACK`));
+    } else {
+      badge.append(skillSymbol(def), el('b', '', def.branch.toUpperCase()));
+    }
+    scroll.append(back, badge, el('h2', 'tree-name', d.title), el('p', 'tree-desc', d.desc));
     const rows = el('dl', 'tree-rows');
     const row = (k: string, v: string) => { rows.append(el('dt', '', k), el('dd', '', v)); };
     row('Level', d.level);
+    if (team) {
+      row('Blast radius', `${team.blastRadius} m`);
+      if (team.move?.pulse) row('Shockwave', `Every ${team.move.pulse.every} m`);
+    }
     scroll.append(rows);
     if (d.effects.length > 0) {
       const ul = el('ul', 'tree-effects');
       for (const t of d.effects) ul.append(el('li', '', t));
       scroll.append(ul);
     }
+    if (d.reason) scroll.append(el('b', 'r-' + d.kind, d.reason));
+    if (team) this.teamPicker(scroll, d.id);
     this.panel.append(scroll);
     this.buyBtn.disabled = !d.canBuy;
     this.buyBtn.textContent = '';
-    if (d.cost !== null) this.buyBtn.append(el('span', 'hud-coin'), el('b', '', d.cost));
+    if (d.cost !== null) this.buyBtn.append(el('span', '', def.id.endsWith('_unlock') ? 'Hire' : 'Upgrade'), el('span', 'hud-coin'), el('b', '', d.cost));
     else this.buyBtn.textContent = d.kind === 'maxed' ? 'MAX' : '?';
     this.panel.append(this.buyBtn);
   }
@@ -687,8 +790,9 @@ export class TreeScreen {
 
   private measure(): void {
     const r = this.map.getBoundingClientRect();
+    const { w, h } = this.size;
     this.size = { w: Math.max(1, r.width), h: Math.max(1, r.height) };
-    this.setView(this.view);
+    this.setView({ scale: this.view.scale, tx: this.view.tx + (this.size.w - w) / 2, ty: this.view.ty + (this.size.h - h) / 2 });
   }
 
   private setView(v: View): void {

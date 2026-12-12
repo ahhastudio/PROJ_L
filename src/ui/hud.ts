@@ -85,6 +85,7 @@ export interface HudView {
   ready: readonly ClassId[];
   /** 다음 발사에 합류하기로 고른 동료 */
   joined: readonly ClassId[];
+  teamName?: string;
   /** 빨리 감기 배속(1이면 숨김) */
   fastForward: number;
   /** 조준점 상태: 수평 고정 / 땅에 박힘 / 하늘로 날아감(없으면 level) */
@@ -158,6 +159,11 @@ export class Hud {
   private readonly crosshair: HTMLElement;
   private aimShown: 'level' | 'ground' | 'sky' | null = null;
   private readonly bottom: HTMLElement;
+  private readonly team: HTMLElement;
+  private readonly teamSize: HTMLElement;
+  private readonly teamName: HTMLElement;
+  private readonly chargeText: HTMLElement;
+  private readonly powerText: HTMLElement;
   private readonly chargeFill: HTMLElement;
   private readonly power: HTMLElement;
   private readonly slots: Record<ClassId, { box: HTMLElement; sub: HTMLElement }>;
@@ -207,8 +213,13 @@ export class Hud {
 
     // 하단: 차지 게이지 + 직업 슬롯
     this.bottom = el('div', 'hud-bottom', this.root);
+    this.team = el('div', 'hud-team', this.root);
+    this.team.setAttribute('role', 'status');
+    this.teamSize = el('span', 'hud-team-size', this.team);
+    this.teamName = el('span', 'hud-team-name', this.team);
     this.charge = el('div', 'hud-charge', this.bottom);
     this.chargeFill = el('div', 'hud-charge-fill', el('div', 'hud-charge-track', this.charge));
+    this.chargeText = el('span', 'hud-meter-label', this.charge);
     const row = el('div', 'hud-slots', this.bottom);
     const slots = {} as Record<ClassId, { box: HTMLElement; sub: HTMLElement }>;
     CLASS_ORDER.forEach((c, i) => {
@@ -226,6 +237,8 @@ export class Hud {
 
     // 날아가는 동안: 남은 힘(흰 막대가 늦게 따라와 방금 쓴 힘이 보인다)
     this.power = el('div', 'hud-power', this.root, '<div class="hud-power-lag"></div><div class="hud-power-fill"></div>');
+
+    this.powerText = el('span', 'hud-meter-label', this.power);
 
     this.toastEl = el('div', 'hud-toast', this.root);
     this.alertEl = el('div', 'hud-alert', this.root);
@@ -289,6 +302,7 @@ export class Hud {
     setShown(this.power, power !== null);
     if (power !== null) {
       this.power.style.setProperty('--left', `${(Math.max(0, Math.min(1, power)) * 100).toFixed(1)}%`);
+      setText(this.powerText, `POWER  ${Math.round(barPosition(power, 1) * 100)}%`);
       this.power.classList.toggle('low', power < 0.3);
     }
 
@@ -301,9 +315,16 @@ export class Hud {
       this.crosshair.classList.toggle('aim-sky', aim === 'sky');
     }
     setShown(this.bottom, yard);
+    setShown(this.team, yard && !!v.teamName && !v.raid);
     if (!yard) return;
+    if (v.teamName) {
+      setText(this.teamSize, `${v.joined.length + 1}P`);
+      setText(this.teamName, v.teamName);
+      this.team.classList.toggle('squad', v.joined.length === 3);
+    }
     const c = Math.min(1, Math.max(0, Number.isFinite(v.charge) ? v.charge : 0));
     setShown(this.charge, c > 0);
+    if (c > 0) setText(this.chargeText, c >= 1 ? 'MAX!' : `${Math.floor(c * 100)}%`);
     this.chargeFill.style.width = `${(c * 100).toFixed(1)}%`;
     this.chargeFill.classList.toggle('full', c >= 1);
     for (const cls of CLASS_ORDER) {
@@ -321,6 +342,8 @@ export class Hud {
       if (cool) s.box.style.setProperty('--wait', `${(cool.left * 360).toFixed(1)}deg`);
       s.box.classList.toggle('ready', state === 'active' && v.ready.includes(cls));
       s.box.classList.toggle('joined', joined);
+      const selected = cls === v.main || joined;
+      if (s.box.getAttribute('aria-pressed') !== String(selected)) s.box.setAttribute('aria-pressed', String(selected));
       setText(s.sub, state === 'cleaning' ? formatSeconds(v.cleanupRemaining) 
         : cool ? formatSeconds(cool.seconds) : '');
     }

@@ -1,6 +1,7 @@
 // 날아가는 기술의 모양: 검기(푸른 참격), 빛의 물결(별과 날개), 화살(가는 빛과 꼬리), 파이어볼(불덩이와 불빛), 합동기(네 색 빛줄기가 나선으로 감긴 덩어리).
 // 모두 원점을 기술 위치로 하는 Group이고 앞은 -z. 부르는 쪽이 Stage.place로 높이 height에 놓고 방위로 돌린다.
 import * as THREE from 'three';
+import { teamCrest } from './team-crest';
 import { glowTexture } from './toon';
 import { ARROW, FIRE, ICE_BLADE, makeArrowhead, makeBeam, makeFlame, makeHolyWave, makeSlash, makeWake } from './toon-fx';
 import { BEASTS, BeastPack } from './beasts';
@@ -190,8 +191,11 @@ function makeUnion(): ProjVisual {
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffd88a, blending: THREE.AdditiveBlending, opacity: 0.3, depthWrite: false, fog: false }));
   halo.scale.setScalar(2.6);
   const beasts = new BeastPack();
-  group.add(spin, core, halo, rush, beasts.group);
-  return { cls: 'union', group, height: 2.2, anim: [spin, halo, core, rush], lastD: 0, lastX: 0, beasts, age: Infinity, bodies: new Map() };
+  const crest = teamCrest();
+  crest.position.z = 2.85;
+  crest.visible = false;
+  group.add(spin, core, halo, rush, beasts.group, crest);
+  return { cls: 'union', group, height: 2.2, anim: [spin, halo, core, rush, crest], lastD: 0, lastX: 0, beasts, age: Infinity, bodies: new Map() };
 }
 
 /** 앞을 뚫는 송곳: 하얗게 달군 뿔에 먹선 나사날이 감긴다. */
@@ -219,14 +223,16 @@ const RUSH_RINGS = 5;
 /** 나선이 나는 동안의 움직임: 맥박치듯 부풀며 빠르게 돌고, 고리가 뒤로 밀려난다. */
 export function animateRush(v: ProjVisual, t: number, twist: number): void {
   const beat = Math.max(0, 1 - ((t * 2.2) % 1) * 2.2);
-  const [spin, , core, rush] = v.anim;
+  const [spin, , core, rush, crest] = v.anim;
   // 조합별 몸이 있는 기술은 다 꼬이면 그 몸으로 바뀐다. 네 신수 사이로 나는 나선만 작게 유지한다.
   const size = v.body ? 1 : 0.78 + 0.1 * beat;
   spin.scale.setScalar(0.4 + (size - 0.4) * twist);
   core.scale.setScalar(Math.max(0.001, twist * (v.body ? 1 : 0.79 + 0.12 * beat)));
-  rush.visible = !v.body && twist >= 1;
+  crest.visible = rush.visible = !v.body && twist >= 1;
   if (!rush.visible) return;
   core.rotation.z = -t * 16;
+  crest.scale.setScalar(0.82 + 0.12 * beat);
+  crest.rotation.z = 0.08 * Math.sin(5 * t);
   rush.children.forEach((o, i) => {
     const u = (t * 1.5 + i / RUSH_RINGS) % 1, r = 1.4 + u * 4.2;
     o.position.z = -3 + u * 13;

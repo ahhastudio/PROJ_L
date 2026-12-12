@@ -11,7 +11,7 @@ import type { Actor } from './assets';
 import type { Party } from './actors';
 import type { CameraRig } from './camera';
 import { ChargeFx } from './charge-fx';
-import { CUTIN_LAYER, CutInRenderer, orderCutCast } from './cut-in';
+import { CUTIN_LAYER, CutInRenderer, cutActProgress, orderCutCast } from './cut-in';
 import type { ImpactSink } from './effects';
 import { MAX_CUT_SLIVERS, ScreenFx, srgbColor } from './screen-fx';
 import type { Stage } from './scene';
@@ -150,7 +150,7 @@ export class SpectacleView implements ImpactSink {
       this.screen.state.cutColors[i].set(this.t.colors[m.cls]);
       if (hasTeamCut(cast.length)) {
         this.cutActors.push(m.actor);
-        this.screen.state.cutClasses.setComponent(i, CLASS_ORDER.indexOf(m.cls));
+        if (i < 3) this.screen.state.cutClasses.setComponent(i, CLASS_ORDER.indexOf(m.cls));
       }
       this.cutObjects.push(m.actor.object);
     }
@@ -243,12 +243,14 @@ export class SpectacleView implements ImpactSink {
     const slow = this.avgDt > 1 / 24;
     // 짧은 합류 동작에서는 프레임을 거르면 자고 있는 표정으로 발사할 수 있다.
     const trio = this.cutActors.length === 3;
-    const arriving = trio && this.cutIn.progress >= 0.18 && this.cutIn.progress < 0.66;
-    if (this.cutIn.active && (!slow || arriving || (this.frameNo & 1) === 0 || this.firstCutFrame)) {
+    const squad = this.cutActors.length === 4;
+    const t = this.screen.state.cutProgress;
+    const arriving = trio && t >= 0.18 && t < 0.66;
+    if (this.cutIn.active && (!slow || squad || arriving || (this.frameNo & 1) === 0 || this.firstCutFrame)) {
       this.firstCutFrame = false;
       try {
-        this.cutActors.forEach((a, i) => a.setCutPose?.(this.cutIn.progress, trio ? i : undefined));
-        this.cutRenderer.render(this.cutObjects, this.cutIn.progress, this.party.members.map((m) => m.actor.object));
+        this.cutActors.forEach((a, i) => a.setCutPose?.(t, trio ? i : undefined, squad ? i : undefined));
+        this.cutRenderer.render(this.cutObjects, t, this.party.members.map((m) => m.actor.object));
       } finally {
         for (const a of this.cutActors) a.setCutPose?.(null);
       }
@@ -288,8 +290,10 @@ export class SpectacleView implements ImpactSink {
     const s = this.screen.state;
     if (!this.cutIn.active) { s.cutCount = 0; return; }
     s.cutCount = this.cutIn.count;
-    s.cutProgress = this.cutIn.progress;
-    for (let i = 0; i < MAX_CUT_SLIVERS; i++) s.cutAppear[i] = i < s.cutCount ? this.cutIn.appear(i) : 0;
+    s.cutProgress = cutActProgress(s.cutCount, this.cutIn.progress);
+    for (let i = 0; i < MAX_CUT_SLIVERS; i++) s.cutAppear[i] = s.cutCount === 4
+      ? THREE.MathUtils.smoothstep(s.cutProgress, i * .025, i * .025 + .072)
+      : i < s.cutCount ? this.cutIn.appear(i) : 0;
     s.cutOut = this.cutIn.out;
   }
 

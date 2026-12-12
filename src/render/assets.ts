@@ -26,7 +26,7 @@ export interface Actor {
   /** 걷는 속도(m/s): 걸음 빠르기를 맞춘다. */
   setWalkSpeed?(v: number): void;
   /** 합동기 컷 전용. 3인일 때는 왼쪽·오른쪽·지각한 용사 순서. null이면 본 장면 자세로 복귀. */
-  setCutPose?(t: number | null, trioSlot?: number): void;
+  setCutPose?(t: number | null, trioSlot?: number, squadSlot?: number): void;
 }
 
 export type RestStyle = 'lie' | 'seat';
@@ -720,7 +720,7 @@ class GlbActor implements Actor {
   private cutBones?: THREE.Quaternion[];
   private cutFace = 0;
 
-  setCutPose(t: number | null, trioSlot?: number): void {
+  setCutPose(t: number | null, trioSlot?: number, squadSlot?: number): void {
     if (!this.cls) return;
     // 애니메이션 믹서와 일반 차지 자세의 저장본을 건드리지 않는다.
     const saved = this.cutBones ??= this.bones.map(() => new THREE.Quaternion());
@@ -739,6 +739,16 @@ class GlbActor implements Actor {
     this.object.updateWorldMatrix(true, true);
     this.act.getWorldQuaternion(this.qa);
     const [, upR, loR, upL, loL] = this.bones;
+    if (squadSlot !== undefined) {
+      const side = squadSlot % 2 ? -1 : 1;
+      const push = THREE.MathUtils.smoothstep(t, .27, .57);
+      const lift = -.64 + .48 * push + .3 * THREE.MathUtils.smoothstep(t, .77, .87);
+      this.aimBone(upR, loR, [side * .46 - .3, lift, .72], 1);
+      this.aimBone(upL, loL, [side * .46 + .3, lift, .72], 1);
+      this.aimBone(loR, this.handR, [side * .65, .52 - .64 * push, 1], 1);
+      this.aimBone(loL, this.handL, [side * .65, .52 - .64 * push, 1], 1);
+      return;
+    }
     if (trioSlot !== undefined) {
       const late = trioSlot === 2;
       const push = THREE.MathUtils.smoothstep(t, 0.54, 0.74);

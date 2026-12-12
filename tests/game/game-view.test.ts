@@ -29,6 +29,16 @@ describe('buildHudView', () => {
     expect(v.unlocked).toEqual(['sword']);
   });
 
+  it('합류 순서에 상관없이 실제 발동하는 기술명을 표시하고 해제하면 감춘다', () => {
+    const s = state();
+    for (const u of GAME_DATA.unions) {
+      const [main, ...rest] = u.members;
+      const v = buildHudView({ ...s, stats: { ...s.stats, main }, joined: rest.reverse() }, GAME_DATA);
+      expect(v.teamName).toBe(u.name);
+    }
+    expect(buildHudView(s, GAME_DATA).teamName).toBeUndefined();
+  });
+
   it('주인공은 지금 쏠 수 있는 주인공(stats.main)', () => {
     const s = state();
     expect(buildHudView(s, GAME_DATA).main).toBe('sword');
