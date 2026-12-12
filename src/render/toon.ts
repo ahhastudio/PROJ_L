@@ -42,14 +42,23 @@ export function toonMaterial(color: number, opts: ToonOptions = {}): THREE.MeshT
 const OUTLINE_COLOR = 0x241820;
 /** 외곽선 껍데기를 눈길 방향으로 뒤로 미는 거리(두께의 배수). */
 const OUTLINE_PUSH = 3;
-const outlineMaterials = new Map<number, THREE.MeshBasicMaterial>();
+// 한 모델의 모든 불투명 부품은 스텐실 번호를 공유한다. 0은 배경이다.
+const silhouettes = { house: 1, sword: 2, archer: 3, mage: 4, priest: 5 } as const;
+const outlineMaterials = new Map<string, THREE.MeshBasicMaterial>();
 const outlineGeometries = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
 
-/** 법선 방향으로 thickness만큼 부풀린 뒷면만 그리는 재질. 두께별로 공유한다. */
-function outlineMaterial(thickness: number): THREE.MeshBasicMaterial {
-  let mat = outlineMaterials.get(thickness);
+/** 법선 방향으로 thickness만큼 부풀린 뒷면만 그리는 재질. */
+function outlineMaterial(thickness: number, ref: number): THREE.MeshBasicMaterial {
+  const key = `${thickness}:${ref}`;
+  let mat = outlineMaterials.get(key);
   if (mat) return mat;
   mat = new THREE.MeshBasicMaterial({ color: OUTLINE_COLOR, side: THREE.BackSide });
+  if (ref) {
+    mat.stencilWrite = true;
+    mat.stencilWriteMask = 0;
+    mat.stencilRef = ref;
+    mat.stencilFunc = THREE.NotEqualStencilFunc;
+  }
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
@@ -61,7 +70,7 @@ function outlineMaterial(thickness: number): THREE.MeshBasicMaterial {
     );
   };
   mat.customProgramCacheKey = () => `outline-${thickness}`;
-  outlineMaterials.set(thickness, mat);
+  outlineMaterials.set(key, mat);
   return mat;
 }
 
@@ -86,9 +95,18 @@ function outlineGeometry(source: THREE.BufferGeometry): THREE.BufferGeometry {
  * mesh의 자식으로 외곽선 메시를 붙인다. InstancedMesh면 인스턴스 행렬과 개수를 공유하고,
  * SkinnedMesh면 같은 뼈대에 묶여 함께 움직인다(SkeletonUtils.clone이 복제본의 뼈대로 다시 묶는다).
  */
-export function addOutline(mesh: THREE.Mesh, thickness = 0.06): void {
+export function addOutline(mesh: THREE.Mesh, thickness = 0.06, silhouette?: keyof typeof silhouettes): void {
   const geo = outlineGeometry(mesh.geometry);
-  const mat = outlineMaterial(thickness);
+  const ref = silhouette ? silhouettes[silhouette] : 0;
+  if (ref) {
+    // 눈꺼풀·머리카락 등 서로 파고드는 부품의 껍데기가 본체 안쪽에 잔선을 남기지 않게 한다.
+    for (const fill of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      fill.stencilWrite = true;
+      fill.stencilRef = ref;
+      fill.stencilZPass = THREE.ReplaceStencilOp;
+    }
+  }
+  const mat = outlineMaterial(thickness, ref);
   let outline: THREE.Mesh;
   if (mesh instanceof THREE.SkinnedMesh) {
     const skinned = new THREE.SkinnedMesh(geo, mat);
@@ -107,8 +125,18 @@ export function addOutline(mesh: THREE.Mesh, thickness = 0.06): void {
   }
   mesh.castShadow = true;        // 외곽선이 있는 것(나무·집·배우)은 그림자도 진다
   outline.name = 'outline';
-  outline.renderOrder = mesh.renderOrder;
+  // 다른 부품도 먼저 스텐실에 칠해져야 한다.
+  outline.renderOrder = mesh.renderOrder + (ref ? 1 : 0);
   mesh.add(outline);
+}
+
+/** 잉크와 컷인에서 깊이는 후처리에 쓰고, 스텐실은 본체와 외곽선을 그릴 때만 쓴다. */
+export function toonTarget(width: number, height: number, samples: number): THREE.WebGLRenderTarget {
+  const depthTexture = new THREE.DepthTexture(width, height, THREE.UnsignedInt248Type);
+  depthTexture.format = THREE.DepthStencilFormat;
+  return new THREE.WebGLRenderTarget(width, height, {
+    samples, depthTexture, stencilBuffer: true, resolveStencilBuffer: false,
+  });
 }
 
 let glow: THREE.CanvasTexture | null = null;

@@ -320,7 +320,7 @@ export function house(): THREE.Group {
   const geo = bakedProp('house');
   if (geo) {
     const m = new THREE.Mesh(geo, toonMaterial(0xffffff, { vertexColors: true }));
-    addOutline(m, 0.05);
+    addOutline(m, 0.05, 'house');
     return g.add(m);
   }
   const W = 7, D = 9, H = 4.2;      // x폭, z깊이, 벽 높이

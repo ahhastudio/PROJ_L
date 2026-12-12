@@ -222,7 +222,8 @@ export class Yard {
       p.mat.transparent = faded;
       p.mat.depthWrite = !faded;
       p.mat.opacity = alpha;
-      for (const o of p.outlines) o.visible = alpha > 0.9;
+      // 반투명한 집은 불투명 외곽선보다 나중에 그려져 스텐실로 안쪽 선을 가릴 수 없다.
+      for (const o of p.outlines) o.visible = f === this.house ? !faded : alpha > 0.9;
     }
   }
 
