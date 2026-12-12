@@ -203,6 +203,9 @@ export function mailbox(): THREE.Mesh {
   ], 0.025);
 }
 
+/** 마당 오솔길이 땅보다 떠 있는 높이(m). */
+export const PATH_LIFT = 0.03;
+
 /**
  * 문에서 울타리 문까지 흙 오솔길. points는 sim 좌표 (wx, wy) 꺾은선(집 원점), half는 반폭.
  * 땅보다 3cm 위(로그 깊이에서는 polygonOffset 대신 높이로 가른다).
@@ -220,7 +223,7 @@ export function path(simPoints: [number, number][], half: number, color: number)
     const l = Math.hypot(dx, dz) || 1;
     dx /= l; dz /= l;
     for (const s of [-1, 1]) {
-      pos.push(x - dz * half * s, 0.03, z + dx * half * s);
+      pos.push(x - dz * half * s, PATH_LIFT, z + dx * half * s);
       const k = 0.92 + ((i * 7 + (s > 0 ? 3 : 0)) % 5) * 0.03;
       col.push(c.r * k, c.g * k, c.b * k);
     }

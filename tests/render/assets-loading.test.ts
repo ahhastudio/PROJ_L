@@ -148,6 +148,18 @@ describe('GlbActor', () => {
     expect(d.y).toBeCloseTo(0.5, 5);
   });
 
+  it('발바닥이 땅보다 높이 깔린 길(큰길·마당 오솔길)보다 위에 선다', async () => {
+    const { T, A } = await fresh();
+    const { ROAD_LIFT } = await import('../../src/render/ground');
+    const { PATH_LIFT } = await import('../../src/render/yard-models');
+    await (await A.preloadAssets({ manifest: { goblin: entry() }, load: () => Promise.resolve(fakeGltf(T)) })).background;
+    const a = A.createActor('goblin');
+    a.object.updateMatrixWorld(true);
+    const box = new T.Box3().setFromObject(a.object.getObjectByName('glbModel')!, true);
+    expect(box.min.y).toBeGreaterThan(Math.max(ROAD_LIFT, PATH_LIFT));
+    expect(box.min.y).toBeLessThan(0.08);
+  });
+
   it('쓰러진 뒤 풀에서 다시 쓰면 대기 자세에서 시작한다', async () => {
     const { T, A } = await fresh();
     await (await A.preloadAssets({ manifest: { demonLord: entry() }, load: () => Promise.resolve(fakeGltf(T)) })).background;

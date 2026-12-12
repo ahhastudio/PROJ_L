@@ -133,6 +133,9 @@ export interface PreloadOptions {
   heroTimeoutMs?: number;
 }
 
+/** 배우의 발바닥이 땅(0)보다 떠 있는 높이(m): 큰길(ROAD_LIFT)·마당 오솔길(PATH_LIFT)보다 조금 위. */
+export const FOOT_CLEAR = 0.05;
+
 /** preloadAssets의 결과: background는 몬스터 glb가 모두 끝났을 때(성공·실패) 풀린다. 시작은 이것을 기다리지 않는다. */
 export interface PreloadResult { background: Promise<void>; }
 
@@ -280,7 +283,7 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
     else console.warn(`클립이 없습니다: ${e.url} ${name}`);
   }
 
-  // 대기 자세 첫 장면으로 바닥(발끝)을 찾아 세운다
+  // 대기 자세 첫 장면으로 바닥(발끝)을 찾아 세운다. 길은 땅보다 3~4cm 떠 있어서 그만큼 띄워 신발이 묻히지 않게 한다
   const idle = clips.get('idle');
   if (idle) {
     const mixer = new THREE.AnimationMixer(scene);
@@ -290,7 +293,7 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
   model.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(model, true);
   const [ox, oy, oz] = e.offset ?? [0, 0, 0];
-  scene.position.set(scene.position.x + ox, scene.position.y - box.min.y + oy, scene.position.z + oz);
+  scene.position.set(scene.position.x + ox, scene.position.y - box.min.y + oy + FOOT_CLEAR, scene.position.z + oz);
   model.updateMatrixWorld(true);
 
   // 툰 재질과 외곽선(외곽선 두께는 m로 받아 메시의 실제 배율로 나눈다)
