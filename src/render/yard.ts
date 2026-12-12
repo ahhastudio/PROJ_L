@@ -68,6 +68,7 @@ export class Yard {
   private up = 0;
   private readonly radius: number;
   private look = '';
+  private groupShot = false;
   private readonly targets: Point3[] = [];
   private readonly camPt: Point3 = { x: 0, y: 0, h: 0 };
   private readonly focusPt: Point3 = { x: 0, y: 0, h: 1.1 };
@@ -175,7 +176,8 @@ export class Yard {
   }
 
   /** 파티가 선 자리(sim, 가슴 높이 h). 가림은 이 자리들 중 하나라도 가리는지로 본다. 비우면 초점을 쓴다. */
-  setTargets(points: readonly Point3[]): void {
+  setTargets(points: readonly Point3[], groupShot = false): void {
+    this.groupShot = groupShot;
     const t = this.targets;
     for (let i = 0; i < points.length; i++) {
       const p = points[i];
@@ -206,8 +208,10 @@ export class Yard {
     h.track.update(cam, targets);
     const m = this.houseInside ? HYSTERESIS : 0;
     this.houseInside = camH < HOUSE_FADE_HEIGHT && Math.abs(camX) < HOUSE_HALF_EAST + m && Math.abs(camY) < HOUSE_HALF_NORTH + m;
-    h.root.visible = !this.houseInside;
-    this.fade(h, approachAlpha(h.alpha, h.track.hidden ? HOUSE_FADE_ALPHA : 1, FADE_RATE, dt));
+    // 합동 대형을 잡을 때는 카메라 가까이 겹친 지붕과 얼굴도 완전히 걷어 낸다.
+    const obscured = this.groupShot ? 0 : HOUSE_FADE_ALPHA;
+    this.fade(h, approachAlpha(h.alpha, h.track.hidden ? obscured : 1, FADE_RATE, dt));
+    h.root.visible = !this.houseInside && h.alpha > 0.02;
   }
 
   private houseInside = false;

@@ -1,7 +1,7 @@
 // 게임 상태 → HudView(순수, 단위 테스트 대상).
 import { aimState, type GameMode } from './game-flow';
 import { companions } from './sim/companions';
-import { canJoin, cooldownLeft } from './sim/unions';
+import { canJoin, cooldownLeft, findUnion } from './sim/unions';
 import { normBearing } from './sim/field';
 import type { ClassId, GameData, Monster, PartyStats, Progress } from './sim/types';
 import type { HudView } from './ui/hud';
@@ -98,6 +98,7 @@ export function buildHudView(s: HudState, data: GameData): HudView {
     cooldowns: cooldownsOf(s, data),
     ready: companions(s.stats).filter((c) => canJoin(p, s.stats, c)),
     joined: s.joined ?? [],
+    teamName: s.joined?.length ? findUnion([s.stats.main, ...s.joined], data)?.name : undefined,
     fastForward: s.mode === 'run' && s.run ? s.run.fastForward : 1,
     aim: aimState(s.pitch ?? 0, data.balance.camera),
   };

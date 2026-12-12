@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { orderCutCast } from '../../src/render/cut-in';
+import { CrestShot, FORMATION_START } from '../../src/render/team-crest';
+import { cutActProgress, orderCutCast } from '../../src/render/cut-in';
 import { CLASS_ORDER } from '../../src/sim/types';
 import { CutIn, cutInSeconds, hasTeamCut } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
@@ -27,12 +28,34 @@ describe('합동기 컷인 배역', () => {
     expect(orderCutCast(party.slice(0, 2), 'archer', random)[0].cls).toBe('archer');
     expect(orderCutCast(party.slice(), 'priest', random)).toEqual(party);
     expect(random).not.toHaveBeenCalled();
-    expect([1, 2, 3, 4].map(hasTeamCut)).toEqual([false, true, true, false]);
+    expect([1, 2, 3, 4].map(hasTeamCut)).toEqual([false, true, true, true]);
   });
 
-  it('동료가 미끄러져 들어오는 중에 건너뛰어도 컷인이 끝나고 전투 시간이 흐른다', () => {
+  it.each([2, 3, 4])('%i인 동작은 한 방향으로 진행하고 원래 발사 시점에 끝난다', count => {
+    let previous = cutActProgress(count, 0);
+    expect(previous).toBe(0);
+    for (let i = 1; i <= 100; i++) {
+      const t = cutActProgress(count, i / 100);
+      expect(t).toBeGreaterThan(previous);
+      previous = t;
+    }
+    expect(previous).toBeCloseTo(1);
+  });
+
+  it('사자 문장의 네 날개가 닫힌 뒤에도 다음 합체는 펼친 상태로 시작한다', () => {
+    const shot = new CrestShot();
+    const wings = shot.scene.children[0].children.slice(0, 4);
+    for (let run = 0; run < 2; run++) {
+      shot.pose(FORMATION_START);
+      expect(wings.every(w => Math.abs(w.rotation.z) > 0.5)).toBe(true);
+      shot.pose(0.6);
+      expect(wings.every(w => w.rotation.z === 0 && w.position.x === 0)).toBe(true);
+    }
+  });
+
+  it.each([2, 3, 4])('%i인 합류 중에 건너뛰어도 컷인이 끝나고 전투 시간이 흐른다', count => {
     const cut = new CutIn(tuning.cutIn);
-    cut.start(cutInSeconds(3, tuning), 3);
+    cut.start(cutInSeconds(count, tuning), count);
     cut.update(cut.total * 0.35);
     expect(cut.timeScale).toBe(0);
     cut.skip();

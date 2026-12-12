@@ -133,8 +133,8 @@ export class World {
   setHumanCollapse(t: number): void { this.human.set(t); }
 
   /** 마당 가림 판정의 과녁(파티가 선 자리, sim·가슴 높이). 비우면 초점. */
-  setYardTargets(points: readonly { x: number; y: number; h: number }[]): void {
-    this.yard.setTargets(points);
+  setYardTargets(points: readonly { x: number; y: number; h: number }[], groupShot = false): void {
+    this.yard.setTargets(points, groupShot);
   }
 
   /** 집 업그레이드의 모습(울타리 단계, 가시). */

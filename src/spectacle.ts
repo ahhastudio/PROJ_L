@@ -68,7 +68,7 @@ export function chargeLayers(tier: number, ratio: number, t: SpectacleTuning, ou
 
 /** 한 화면에 모인 용사들을 보여 주는 컷. 이때만 HUD와 기술명 표시를 발사까지 미룬다. */
 export function hasTeamCut(count: number): boolean {
-  return count === 2 || count === 3;
+  return count === 2 || count === 3 || count === 4;
 }
 
 /** 합동기 컷인의 길이(초): 인원이 늘면 조금 길어지되 상한은 maxSeconds. */

@@ -1,9 +1,11 @@
 // 스킬트리 화면 데모: 단색 배경 위에 대표 진행(일부 구매, 일부 구매 가능, 일부 잠김)으로 트리를 연다.
 import { GAME_DATA } from '../sim/data';
 import { newProgress } from '../sim/progress';
+import { coinUrl } from './coin-art';
 import { TreeScreen } from './tree';
 
 export function mountTreeDemo(parent: HTMLElement = document.body): TreeScreen {
+  parent.style.setProperty('--coin', `url(${coinUrl()})`);
   parent.style.background = '#334';
   const progress = newProgress();
   progress.gold = 900;

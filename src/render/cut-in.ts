@@ -7,6 +7,7 @@ import type { ClassId } from '../sim/types';
 import { FACE_SIZE_DEFAULT, FACE_SOCKET } from './assets';
 import { WEAPON_CORE } from './hero-weapons';
 import type { Stage } from './scene';
+import { CrestShot, FORMATION_START } from './team-crest';
 import { toonTarget } from './toon';
 
 /** 컷인 카메라만 보는 층(배우와 빛에 더 켠다). */
@@ -41,9 +42,17 @@ export function orderCutCast<T extends { cls: ClassId }>(cast: T[], main: ClassI
   return cast;
 }
 
+/** 총 길이와 건너뛰기 시점은 고정하고 2인 동조와 3인 지각 반응에 시간을 더 배분한다. */
+export function cutActProgress(count: number, t: number): number {
+  if (count === 2) return t + 0.075 * Math.sin(Math.PI * t);
+  if (count === 3) return t + 0.065 * Math.sin(2 * Math.PI * t);
+  return t;
+}
+
 export class CutInRenderer {
   readonly target: THREE.WebGLRenderTarget;
   private readonly cam = new THREE.PerspectiveCamera(30, 4, 0.05, CUT_FAR);
+  private readonly emblem = new CrestShot();
   private sun: THREE.DirectionalLight | null = null;
   private readonly faces = new WeakMap<THREE.Object3D, THREE.Object3D | null>();
   private readonly face = new THREE.Vector3();
@@ -94,15 +103,24 @@ export class CutInRenderer {
     r.clear(true, true, true);
     const shown = party.map((o) => o.visible);
     const screen = this.size.x / Math.max(1, this.size.y), wide = screen >= 1, tile = cutTileAspect(screen, n);
-    for (let i = 0; i < n; i++) {
+    // 합체 후에는 정사각형으로 촬영한 배우 네 명과 문장을 3×2(세로 2×3)로 담는다.
+    const assembled = n === 4 && t >= FORMATION_START;
+    const cols = assembled ? (wide ? 3 : 2) : wide ? n : 1;
+    const rows = assembled ? (wide ? 2 : 3) : wide ? 1 : n;
+    for (let i = 0; i < n + Number(assembled); i++) {
       // 지각한 용사가 화면 밖에 있을 때는 해당 칸을 그리지 않는다.
       if (n === 3 && i === 2 && t < 0.16) continue;
-      this.aim(objects[i], i, t, tile, n);
-      const x = wide ? (i * W) / n : 0, y = wide ? 0 : (i * H) / n, w = wide ? W / n : W, h = wide ? H : H / n;
+      const w = W / cols, h = H / rows, x = i % cols * w, y = Math.floor(i / cols) * h;
       this.target.viewport.set(x, y, w, h);
       this.target.scissor.set(x, y, w, h);
       this.target.scissorTest = true;
       r.setRenderTarget(this.target);
+      if (i === n) {
+        this.emblem.pose(t);
+        r.render(this.emblem.scene, this.emblem.camera);
+        continue;
+      }
+      this.aim(objects[i], i, t, tile, n);
       // 칸마다 한 명: 곁에 선 동료가 끼어들지 않게
       for (const o of party) o.visible = o === objects[i];
       // 큰 무기가 얼굴을 가리지 않게 얼굴만 그린다
@@ -147,17 +165,18 @@ export class CutInRenderer {
     // 줄이고 늘려 어느 모델이든 얼굴이 도형 머리처럼 칸을 채운다
     const head = (face?.userData.faceSize as number | undefined) ?? FACE_SIZE_DEFAULT;
     // 2·3인 컷은 정사각형으로 촬영한다. 삼각진이 닫힐 때 아래에서 눈높이로 올라온다.
-    const span = trio ? head * 3.1 : duo ? head * 2.78 : faceSpan(aspect, head);
+    const squad = count === 4 && t >= FORMATION_START;
+    const span = squad ? head * 3.05 : trio ? head * 3.1 : duo ? head * 2.78 : faceSpan(aspect, head);
     const dist = DIST * (1 - 0.14 * t);
     const cam = this.cam;
-    cam.position.copy(this.face).addScaledVector(this.fwd, dist).addScaledVector(this.right, side * dist * (trio ? 0.66 - 0.31 * rise : duo ? 0.94 - 0.29 * t : 0.32));
-    cam.position.y -= trio ? 0.42 - 0.38 * rise : duo ? 0.28 : 0.1;
-    cam.aspect = duo || trio ? 1 : aspect;
+    cam.position.copy(this.face).addScaledVector(this.fwd, dist).addScaledVector(this.right, side * dist * (squad ? 0.52 : trio ? 0.66 - 0.31 * rise : duo ? 0.94 - 0.29 * t : 0.32));
+    cam.position.y -= squad ? 0.36 : trio ? 0.42 - 0.38 * rise : duo ? 0.28 : 0.1;
+    cam.aspect = duo || trio || squad ? 1 : aspect;
     cam.fov = (2 * Math.atan(span / 2 / DIST) * 180) / Math.PI;
     cam.updateProjectionMatrix();
     cam.up.set(0, 1, 0);
     // 얼굴을 칸 한가운데보다 조금 위에
-    this.face.y -= span * (duo || trio ? 0.095 : 0.04);
+    this.face.y -= span * (duo || trio || squad ? 0.095 : 0.04);
     cam.lookAt(this.face);
     const roll = late ? -0.62 * (1 - rise) + 0.34 * Math.sin(rise * Math.PI)
       : side * (0.16 - rise * 0.13);

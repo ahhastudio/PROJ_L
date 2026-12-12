@@ -444,7 +444,8 @@ export class Game {
     this.rig.update(dt);
     // 마당 가림: 마당·공격 박자 동안은 파티 전원을, 그 밖에는 초점을 가리지 않게
     const holding = yardViewHeld(mode, this.beat.holdsYard);
-    this.world.setYardTargets(holding ? this.party.chestPoints(this.party.chargers.length > 1 ? 0.5 : this.data.balance.camera.frame.chestHeight, this.chestPts) : NO_POINTS);
+    const groupShot = holding && this.party.chargers.length > 1;
+    this.world.setYardTargets(holding ? this.party.chestPoints(groupShot ? 0.5 : this.data.balance.camera.frame.chestHeight, this.chestPts) : NO_POINTS, groupShot);
     // 울타리와 돌문은 습격 때만 솟는다
     this.world.raiseFence(mode === 'raid', dt);
     this.world.update(this.rig.focusX, this.rig.focusY);
@@ -755,7 +756,7 @@ export class Game {
     this.effects.setFlightSpeed(this.stats.flightSpeed);
     this.party.setPose(launch.ox, launch.oy, launch.bearing);
     this.stowGate.reset();
-    this.input.setTouchButtons({ fire: (this.stats.barrage ?? 0) > 0, tree: false });
+    this.input.setTouchButtons({ fire: !this.spectacle.cutting && (this.stats.barrage ?? 0) > 0, tree: false });
     this.run = {
       sim, launch, stats: this.stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
       leadWx: launch.ox, leadWy: launch.oy, leadH: this.data.balance.shot.launchHeight, landmarks: [],
@@ -798,6 +799,7 @@ export class Game {
     this.fxDt = fx;
     if (wasCut && !this.spectacle.cutting) {
       this.party.setCharge(0);
+      this.input.setTouchButtons({ fire: (this.stats.barrage ?? 0) > 0 });
       if (sim.union && hasTeamCut(sim.union.members.length)) this.hud.toast(`Team Attack! ${sim.union.name}`, 1.2);
     }
     // 공격 박자: 컷인이 먹은 프레임 다음부터. 시작하는 프레임에 파티가 차례 공격을 예약한다(sim 발사가 먼저 오면 그때 휘두른다).
