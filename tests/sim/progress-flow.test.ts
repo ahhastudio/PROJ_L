@@ -71,6 +71,15 @@ describe('applyRunResult', () => {
     expect(p.bestDistance).toBe(300);
   });
 
+  it('reveals the seal only on contact and keeps it visible between runs', () => {
+    const p = newProgress();
+    applyRunResult(p, run(10000), data);
+    expect(p.sealSeen).toBe(false);
+    applyRunResult(p, run(9988, { sealBlocked: true }), data);
+    applyRunResult(p, run(120), data);
+    expect(p).toMatchObject({ sealSeen: true, demonLordDefeated: false });
+  });
+
   it('caps best distance at the road length and records demon lord defeat', () => {
     const p = newProgress();
     applyRunResult(p, run(data.balance.roadLength + 500, { demonLordKilled: true }), data);

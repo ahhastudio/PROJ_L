@@ -30,6 +30,14 @@ export class Bed {
     this.group.visible = false;
   }
 
+  /** 축하 소리가 커지면 발치에 걸친 이불을 머리 위까지 당긴다. */
+  coverHead(k: number): void {
+    this.update(1.5);
+    this.quilt.scale.z += 1.17 * k;
+    this.quilt.scale.y += .41 * k;
+    this.quilt.position.z = FOOT_Z * (1 - this.quilt.scale.z);
+  }
+
   /** 눕고 seconds초: 이불을 발치에서 끌어올리고, 숨 쉬는 대로 오르내린다. */
   update(seconds: number): void {
     const u = Math.min(1, Math.max(0, (seconds - PULL_AT) / PULL_SECONDS));

@@ -107,3 +107,15 @@ export function buildHudView(s: HudState, data: GameData): HudView {
     aim: aimState(s.pitch ?? 0, data.balance.camera),
   };
 }
+
+/** 새 게임에서 첫 두 발 사이에만 보이는 조작 안내. */
+export function firstPlayHint(p: Progress, charge: number, canBuy: boolean, touch: boolean): string | undefined {
+  if (p.runs === 0) {
+    if (charge >= 1) return 'Release to fire!';
+    if (charge > 0) return 'Keep holding to charge…';
+    return touch ? 'Hold Fire to charge' : 'Hold Space or left click to charge';
+  }
+  if (p.runs !== 1 || charge > 0) return;
+  if (canBuy && !Object.values(p.levels).some(n => n > 0)) return touch ? 'Tap Skills to upgrade' : 'Press T to upgrade';
+  return 'Fire in a new direction to reveal the map';
+}

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
 import { corridorMonsters, maxShotDistance, monstersNear } from '../../src/sim/field';
 import { burnDemonic, createProjectile, stepProjectile } from '../../src/sim/projectiles';
+import { castleAim } from '../../src/sim/unions';
 import { RunSim } from '../../src/sim/run';
 import { computeStats } from '../../src/sim/stats';
 import { newProgress } from '../../src/sim/progress';
@@ -38,8 +39,8 @@ function mk(d: number, hp: number, over: Partial<Monster> = {}): Monster {
 }
 
 interface Played { sim: RunSim; events: SimEvent[]; launchTimes: { cls: Attacker; time: number }[]; steps: number }
-function play(stats: PartyStats, monsters: Monster[], launch: Launch = FULL): Played {
-  const sim = new RunSim(data, stats, monsters, launch);
+function play(stats: PartyStats, monsters: Monster[], launch: Launch = FULL, members: ClassId[] = []): Played {
+  const sim = new RunSim(data, stats, monsters, launch, members);
   const events: SimEvent[] = [];
   const launchTimes: { cls: Attacker; time: number }[] = [];
   let steps = 0;
@@ -114,18 +115,21 @@ describe('RunSim', () => {
     expect(sim.result().kills).toBe(2);
   });
 
-  it('kills the demon lord due north with enormous power and keeps gold finite', () => {
+  it('blocks even an overwhelming solo shot at the Demon Lord', () => {
     const stats = withActive(['sword'], { sword: { power: 1e12, halfWidth: 2.5, keep: 0 } });
     const { sim } = play(stats, road(1, 0));
     const r = sim.result();
-    expect(r.demonLordKilled).toBe(true);
+    expect(r.sealBlocked).toBe(true);
+    expect(r.demonLordKilled).toBe(false);
     expect(Number.isFinite(r.gold)).toBe(true);
   });
 
-  it('kills the demon lord from the south edge of the yard', () => {
+  it('breaks the seal from the south edge with four awakened heroes', () => {
     const stats = withActive(['sword'], { sword: { power: 1e12, halfWidth: 2.5, keep: 0 } });
     const launch = { ...FULL, oy: -b.yardRadius };
-    const { sim } = play(stats, road(1, 0, 0, -b.yardRadius), launch);
+    stats.union.beasts = CLASS_ORDER;
+    stats.active = CLASS_ORDER;
+    const { sim } = play(stats, road(1, 0, 0, -b.yardRadius), launch, CLASS_ORDER);
     expect(sim.result().demonLordKilled).toBe(true);
   });
 
@@ -231,5 +235,38 @@ describe('RunSim monster window', () => {
     while (!sim.finished) got.push(sim.step(1 / b.simHz));
     expect(got).toEqual(want);
     expect(ms[0].hp).toBe(50);
+  });
+});
+
+describe('Demon Castle', () => {
+  const lord = () => mk(100, 1, { type: 'demonLord', demonic: true });
+  it('requires both the fourth beast and the fourth participant', () => {
+    const stats = withActive(CLASS_ORDER);
+    stats.union.beasts = CLASS_ORDER.slice(0, 3);
+    expect(play(stats, [lord()], FULL, CLASS_ORDER).sim.result().sealBlocked).toBe(true);
+    stats.union.beasts = CLASS_ORDER;
+    expect(play(stats, [lord()], FULL, CLASS_ORDER.slice(0, 3)).sim.result().sealBlocked).toBe(true);
+    expect(play(stats, [lord()], FULL, CLASS_ORDER).sim.result().demonLordKilled).toBe(true);
+  });
+
+  it('rejects passive sanctuary damage and an indirect explosion', () => {
+    const stats = withActive(CLASS_ORDER, { main: 'mage' });
+    stats.priest.demonDps = 1e12;
+    const m = lord();
+    const hit = play(stats, [mk(98, 1e6), m]);
+    expect(m.hp).toBe(1);
+    expect(hit.sim.result().sealBlocked).toBeFalsy();
+    expect(play(stats, [lord()]).sim.result().sealBlocked).toBe(true);
+  });
+
+  it('centers a narrow cone on the castle from the current yard position', () => {
+    const aim = castleAim({ ...FULL, ox: -9, bearing: 2 * Math.PI - .014, pitch: .01 }, 10000)!;
+    expect(Math.tan(aim.bearing) * 10000).toBeCloseTo(9);
+    expect(aim.pitch).toBe(0);
+    expect(castleAim({ ...FULL, bearing: .04 }, 10000)).toBeNull();
+    expect(castleAim({ ...FULL, pitch: -.1 }, 10000)).toBeNull();
+  });
+  it('leaves no lord at a fallen castle', () => {
+    expect(corridorMonsters(1, 0, 0, 0, data, { ...newProgress(), demonLordDefeated: true }).some(m => m.type === 'demonLord')).toBe(false);
   });
 });

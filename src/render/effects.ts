@@ -224,6 +224,7 @@ export class Effects {
     for (const shape of ['puff', 'star', 'burst', 'flare', 'ember'] as const) this.stage.renderer.initTexture(shapeTexture(shape));
     for (const o of hidden) o.visible = true;
     this.stage.renderer.compile(this.stage.scene, this.stage.camera);
+    this.numbers.update(1);   // 준비용 숫자는 남쪽을 보는 카메라에도 보이지 않게 바로 거둔다
     for (const o of hidden) o.visible = false;
   }
 
@@ -554,6 +555,9 @@ export class Effects {
       this.visuals.delete(id);
     }
   }
+
+  /** 도착 직후, 반환한 기술을 결계 장면에서 잠시 빌린다. 연출 동안에는 판을 진행하지 않는다. */
+  lastShot(cls: ShotClass): ProjVisual | undefined { return this.spare[cls].at(-1); }
 
   /** 합동기에서 신수가 튀어나오는 직업들. */
   private beastsOpen: readonly ClassId[] = [];

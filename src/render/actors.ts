@@ -79,7 +79,7 @@ export class Party {
   private readonly roam = new Roam();
   /** 잠자리에 든 시간(초, 아니면 null)과 이불 */
   private asleep: number | null = null;
-  private readonly bed = new Bed();
+  readonly bed = new Bed();
   /** 합동기에 불려 와 주인공 곁에 서는 동료 */
   private gather: readonly ClassId[] = [];
   private readonly tmp = new THREE.Vector3();
@@ -193,7 +193,7 @@ export class Party {
   setAsleep(seconds: number | null): void {
     if (seconds === null && this.asleep === null) return;
     this.asleep = seconds;
-    for (const h of this.heroes) (h.actor as { setBed?: (on: boolean) => void }).setBed?.(seconds !== null && h.cls === this.mainCls);
+    for (const h of this.heroes) h.actor.setBed?.(seconds !== null && h.cls === this.mainCls);
     this.bed.group.visible = seconds !== null;
     if (seconds !== null) this.bed.update(seconds);
     this.place();

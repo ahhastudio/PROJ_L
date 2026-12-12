@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildHudView, nearestRaider, type HudState } from '../../src/game-view';
+import { buildHudView, firstPlayHint, nearestRaider, type HudState } from '../../src/game-view';
 import type { Monster } from '../../src/sim/types';
 import { GAME_DATA } from '../../src/sim/data';
 import { newProgress } from '../../src/sim/progress';
@@ -153,5 +153,29 @@ describe('습격 HUD', () => {
     expect(buildHudView(state(), GAME_DATA).raid).toBeNull();
     expect(buildHudView(state({ mode: 'raid', raid: null }), GAME_DATA).raidBearing).toBeNull();
     expect(buildHudView(state({ mode: 'ending' }), GAME_DATA).phase).toBe('hidden');
+  });
+});
+
+describe('firstPlayHint', () => {
+  it('첫 조작에 맞춰 충전과 발사 안내를 바꾼다', () => {
+    const p = newProgress();
+    expect(firstPlayHint(p, 0, false, false)).toContain('Space');
+    expect(firstPlayHint(p, 0, false, false)).toContain('left click');
+    expect(firstPlayHint(p, 0, false, true)).toContain('Fire');
+    expect(firstPlayHint(p, .3, false, true)).toContain('holding');
+    expect(firstPlayHint(p, 1, false, false)).toContain('Release');
+  });
+
+  it('첫 발사 후 살 수 있을 때만 강화를 권하고, 두 번째 발사부터 안내를 거둔다', () => {
+    const p = newProgress();
+    p.runs = 1;
+    expect(firstPlayHint(p, 0, false, false)).toContain('map');
+    expect(firstPlayHint(p, 0, true, false)).toContain('Press T');
+    expect(firstPlayHint(p, 0, true, true)).toContain('Skills');
+    p.levels.sword_root = 1;
+    expect(firstPlayHint(p, 0, true, false)).toContain('map');
+    expect(firstPlayHint(p, .1, true, true)).toBeUndefined();
+    p.runs++;
+    expect(firstPlayHint(p, 0, true, false)).toBeUndefined();
   });
 });

@@ -4,6 +4,7 @@
 // 습격 중: 거리 바 자리에 남은 몬스터 수와 가장 가까운 몬스터까지의 거리, 조준점 둘레에 그쪽을 가리키는 화살표,
 // 경고는 alert().
 import './hud.css';
+import { drawSeals } from './seals';
 import './portrait.css';
 import { CLASS_ORDER, type ClassId, type SectorDef } from '../sim/types';
 import type { Fog } from '../sim/fog';
@@ -96,6 +97,8 @@ export interface HudView {
   /** 습격 중: 남은 몬스터 수, 가장 가까운 몬스터까지 거리(m), 집과 울타리의 상태(1..0, 울타리가 없으면 null). 습격이 아니면 null(또는 없음) */
   /** 마당에서: 지금 살 수 있는 스킬이 있다 */
   canBuy?: boolean;
+  hint?: string;
+  guardianCut?: number;
   raid?: { left: number; distance: number; house: number; fence?: number | null } | null;
 }
 
@@ -161,6 +164,8 @@ export class Hud {
   private readonly killsText: HTMLElement;
   private readonly runGoldText: HTMLElement;
   private readonly fast: HTMLElement;
+  private seals?: HTMLCanvasElement;
+  private readonly hint: HTMLElement;
   private readonly crosshair: HTMLElement;
   private aimShown: 'level' | 'ground' | 'sky' | null = null;
   private readonly bottom: HTMLElement;
@@ -220,6 +225,8 @@ export class Hud {
 
     this.fast = el('div', 'hud-fast', this.root);
     this.raidArrow = el('div', 'hud-raid-arrow', this.root, '<span>!</span>');
+    this.hint = el('div', 'hud-hint hud-off', this.root);
+    this.hint.setAttribute('role', 'status');
     this.crosshair = el('div', 'hud-crosshair', this.root);
 
     // 하단: 차지 게이지 + 직업 슬롯
@@ -257,9 +264,24 @@ export class Hud {
   }
 
   update(v: HudView): void {
+    if (v.guardianCut !== undefined) {
+      if (!this.seals) {
+        const seals = this.seals = document.createElement('canvas');
+        seals.className = 'guardian-cut';
+        seals.width = 640; seals.height = 168;
+        drawSeals(seals.getContext('2d')!, 320, 84, 62, CLASS_ORDER);
+        this.root.after(seals);
+      }
+      const k = Math.min(1, v.guardianCut * 5, (1 - v.guardianCut) * 6);
+      this.seals.hidden = false;
+      this.seals.style.opacity = String(k);
+      this.seals.style.transform = `translateX(-50%) scale(${.6 + k * .4})`;
+    } else if (this.seals) this.seals.hidden = true;
     setShown(this.root, v.phase !== 'hidden');
     if (v.phase === 'hidden') return;
     const yard = v.phase === 'yard';
+    setShown(this.hint, yard && !!v.hint);
+    setText(this.hint, v.hint ?? '');
     // 깨진 방위(NaN·무한)가 오면 마지막 정상 방위를 쓴다
     if (Number.isFinite(v.bearing)) this.lastBearing = v.bearing;
     const bearing = this.lastBearing;

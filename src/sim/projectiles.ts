@@ -2,7 +2,7 @@ import { chargeMult } from './aim';
 import { maxShotDistance } from './field';
 import { SAVE_CAP } from './stats';
 import { scatter } from './union-moves';
-import { unionPower } from './unions';
+import { fourAwake, unionPower } from './unions';
 import type { Attacker, Balance, ClassId, Launch, Monster, PartyStats, ProjEndReason, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
 
 /** 기술 하나. union이 있으면 그 조합의 합동기(cls는 'union'). */
@@ -87,7 +87,7 @@ export function explodeAt(
   out.push({ type: 'explode', projId, d, x, radius });
   const touched: Monster[] = [];
   for (const m of monsters) {
-    if (!m.alive) continue;
+    if (!m.alive || m.type === 'demonLord') continue;
     const reach = radius + m.radius;
     const dist = m.blocksRoad ? Math.abs(m.d - d) : Math.hypot(m.d - d, m.x - x);
     if (dist > reach || (!m.blocksRoad && h - m.height > radius)) continue;
@@ -103,7 +103,7 @@ export function explodeAt(
 export function burnDemonic(monsters: Monster[], stats: PartyStats, dt: number, out: SimEvent[]): void {
   if (!stats.active.includes('priest')) return;
   for (const m of monsters) {
-    if (!m.alive || !m.demonic || m.blocksRoad || m.d > stats.priest.reach) continue;
+    if (!m.alive || !m.demonic || m.type === 'demonLord' || m.blocksRoad || m.d > stats.priest.reach) continue;
     m.hp -= Math.min(stats.priest.demonDps * dt, m.hp);
     if (m.hp <= 0) killMonster(m, 'priest', stats, out);
   }
@@ -128,13 +128,17 @@ function stepFireball(
   const d0 = p.d, lane = laneOf(p, b, d1);
   const hit = monsters
     .filter((m) => {
-      if (!m.alive || !(m.d > d0 - slack && m.d <= d1) || !(m.d > p.skipUntilD || m.blocksRoad)) return false;
+      if (!m.alive || !(m.d > d0 - slack && m.d <= d1) || !(m.d > p.skipUntilD || m.blocksRoad || m.type === 'demonLord')) return false;
       if (!withinHeight(p, m, b)) return false;
       return m.blocksRoad || Math.abs(m.x - lane(m.d)) <= stats.mage.halfWidth + m.radius;
     })
     .sort((a, c) => a.d - c.d)[0];
 
   if (hit) {
+    if (hit.type === 'demonLord') {
+      meetSeal(p, hit, lane(hit.d), stats, out);
+      return;
+    }
     // 아주 큰 것은 한가운데가 아니라 맞은 자리에서 터진다
     const at = lane(hit.d);
     const x = hit.blocksRoad ? at : hit.radius > 10 ? Math.max(at - stats.mage.halfWidth, Math.min(at + stats.mage.halfWidth, hit.x)) : hit.x;
@@ -200,6 +204,20 @@ function pulseAlong(p: Projectile, monsters: Monster[], stats: PartyStats, out: 
   }
 }
 
+/** 마왕은 직접 맞힌 한 발로만 판정한다. 주변 폭발, 성역, 남은 위력으로 결계를 우회할 수 없다. */
+function meetSeal(p: Projectile, lord: Monster, x: number, stats: PartyStats, out: SimEvent[]): void {
+  p.d = lord.d;
+  p.x = p.lane = x;
+  p.blast = 0;
+  if (fourAwake(stats, p.union?.members ?? [])) {
+    lord.hp = 0;
+    killMonster(lord, 'union', stats, out);
+  } else {
+    out.push({ type: 'sealBlocked' });
+  }
+  endProjectile(p, out);
+}
+
 function stepShot(
   p: Projectile, monsters: Monster[], stats: PartyStats, b: Balance,
   dt: number, slack: number, out: SimEvent[],
@@ -241,6 +259,10 @@ function stepShot(
   for (const m of targets) {
     if (!m.alive) continue;   // 화살 처치 폭발에 먼저 죽은 몬스터
     if (p.passed?.has(m.id)) continue;
+    if (m.type === 'demonLord') {
+      meetSeal(p, m, lane(m.d), stats, out);
+      return;
+    }
     const mult = (m.burned ? 1 + stats.combo.shatter : 1) * (m.demonic ? (p.cls === 'priest' ? stats.priest.demonMult : move?.demon ?? 1) : 1);
     const hpBefore = m.hp;
     const damage = Math.min(p.power * mult, hpBefore);

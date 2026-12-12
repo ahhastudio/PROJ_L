@@ -25,6 +25,9 @@ export interface Actor {
   update(dt: number): void;
   /** 걷는 속도(m/s): 걸음 빠르기를 맞춘다. */
   setWalkSpeed?(v: number): void;
+  setCheering?(on: boolean): void;
+  setBed?(on: boolean): void;
+  setSwordReach?(reach: number | null, lift?: number): void;
   /** 합동기 컷 전용. 3인일 때는 왼쪽·오른쪽·지각한 용사 순서. null이면 본 장면 자세로 복귀. */
   setCutPose?(t: number | null, trioSlot?: number, squadSlot?: number): void;
 }
@@ -455,6 +458,16 @@ class GlbActor implements Actor {
     }
   }
 
+  /** 도입 중 손을 뻗고 검을 들어 올리는 정도. null이면 평소 자세로 돌아간다. */
+  private reach: number | null = null;
+  private cheering = false;
+  setCheering(on: boolean): void { this.cheering = on; }
+  private lift = 0;
+  setSwordReach(reach: number | null, lift = 0): void {
+    this.reach = reach;
+    this.lift = lift;
+  }
+
   /** 잠자리에 눕는다(앉아 노는 용사도 눕는다). */
   setBed(on: boolean): void { this.bed = on; }
   private bed = false;
@@ -639,7 +652,7 @@ class GlbActor implements Actor {
       // 빗자루질 중에는 무기 대신 빗자루를 쥔다
       const sweeping = this.loopAnim === 'sweep' && this.shot !== 'death';
       this.broom.visible = sweeping;
-      if (this.weapon) this.weapon.visible = !sweeping && this.loopAnim !== 'rest' && !this.bed;     // 놀 때는 빈손
+      if (this.weapon) this.weapon.visible = !this.cheering && this.reach === null && !sweeping && this.loopAnim !== 'rest' && !this.bed;     // 놀 때는 빈손
     }
     this.applyRest(dt);
     if (this.face) {
@@ -693,6 +706,27 @@ class GlbActor implements Actor {
     act.rotation.set(0, 0, 0);
     act.scale.setScalar(1);
     if (this.bed || this.restLevel > 0) return;
+    if (this.cheering) {
+      this.object.updateWorldMatrix(true, true);
+      act.getWorldQuaternion(this.qa);
+      const [, right, foreR, left, foreL] = this.bones;
+      this.aimBone(right, foreR, [-1, .72, .25], 1);
+      this.aimBone(foreR, this.handR, [-.5, 1, .45], 1);
+      this.aimBone(left, foreL, [1, .72, .25], 1);
+      this.aimBone(foreL, this.handL, [.5, 1, .45], 1);
+      return;
+    }
+    if (this.reach !== null) {
+      if (this.reach > 0) {
+        this.object.updateWorldMatrix(true, true);
+        act.getWorldQuaternion(this.qa);
+        const [, upper, lower] = this.bones;
+        this.aimBone(upper, lower, [-.2, .2, 1], this.reach);
+        this.aimBone(lower, this.handR, [0, .76, 1], this.reach);
+        if (this.lift > 0) this.shoulderSword(this.lift);
+      }
+      return;
+    }
     const attacking = this.shot === 'attack', charge = poseAmount(this.chargeLevel);
     const w = attacking ? Math.max(attackWeight(this.shotT), this.shotT < 0.2 ? charge : 0) : charge;
     if (w <= 0.001) {

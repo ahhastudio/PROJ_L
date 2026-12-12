@@ -44,6 +44,7 @@ export interface InputEnv {
 }
 
 export interface InputOptions {
+  initialTouch?: boolean;
   /** 게임 캔버스: 마우스 누르기와 포인터 잠금, 빈 곳 터치를 받는다 */
   target: HTMLElement;
   /** 터치 UI(스틱·버튼)를 붙일 곳 */
@@ -360,6 +361,7 @@ export class Input {
     this.on(d, 'visibilitychange', () => { if (this.doc.visibilityState === 'hidden') this.loseFocus(); });
     this.on(d, 'pointerlockchange', () => this.onLockChange());
     this.on(t, 'contextmenu', (e) => e.preventDefault());
+    if (o.initialTouch) this.setTouchMode(true);
     this.on(d, 'gesturestart', (e) => e.preventDefault());      // iOS 핀치 확대 막기
   }
 

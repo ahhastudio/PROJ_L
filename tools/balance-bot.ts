@@ -11,6 +11,7 @@ import {
 import { RaidSim } from '../src/sim/raid';
 import { Rng } from '../src/sim/rng';
 import { RunSim } from '../src/sim/run';
+import { fourAwake, startCooldowns, tickCooldowns } from '../src/sim/unions';
 import { computeStats, unlockedClasses } from '../src/sim/stats';
 import type {
   ClassId, GameData, Launch, Monster, NodeDef, PartyStats, Progress, RunResult,
@@ -63,11 +64,11 @@ function buyCheapest(p: Progress, data: GameData): boolean {
 
 /** 한 판을 끝까지 돌리고 실제 시간을 잰다(몬스터 창은 RunSim이 직접 쓴다). */
 export function playRun(
-  data: GameData, stats: PartyStats, all: Monster[], launch: Launch,
+  data: GameData, stats: PartyStats, all: Monster[], launch: Launch, members: ClassId[] = [],
 ): { result: RunResult; realSeconds: number } {
   const b = data.balance;
   const dt = 1 / b.simHz;
-  const sim = new RunSim(data, stats, all, launch);
+  const sim = new RunSim(data, stats, all, launch, members);
   let real = 0;
   while (!sim.finished) {
     real += dt / timeScale(sim.leadDistance(), stats.flightSpeed, real, b);
@@ -94,6 +95,7 @@ export function simulatePlaythrough(data: GameData, seed: number): Playthrough {
   const advance = (sec: number): void => {
     clock += sec;
     tickCleanup(p, sec);
+    tickCooldowns(p, sec);
     while (timeline.length * TIMELINE_SECONDS <= clock) {
       timeline.push({ minute: (timeline.length * TIMELINE_SECONDS) / 60, best: p.bestDistance });
     }
@@ -103,9 +105,12 @@ export function simulatePlaythrough(data: GameData, seed: number): Playthrough {
     // 한 판: 만충, 대충 조준
     const stats = computeStats(p, data);
     // Task 19에서 360도 맵에 맞는 조준(무리·이벤트 대상 겨냥)으로 바꾼다. 지금은 정북 근처를 대충 쏜다.
-    const bearing = resolveBearing(rng.range(-AIM_SPREAD, AIM_SPREAD), stats.chargeTime, 1, stats.sway, b);
+    const ready = fourAwake(stats, stats.active) && stats.active.every(c => !p.cooldowns[c]);
+    const members = ready ? stats.active : [];
+    startCooldowns(p, members, stats, data);
+    const bearing = ready ? 0 : resolveBearing(rng.range(-AIM_SPREAD, AIM_SPREAD), stats.chargeTime, 1, stats.sway, b);
     const monsters = corridorMonsters(rng.int(1, SEED_SPACE), 0, 0, bearing, data, p);
-    const { result, realSeconds } = playRun(data, stats, monsters, { ox: 0, oy: 0, bearing, chargeRatio: 1, pitch: 0 });
+    const { result, realSeconds } = playRun(data, stats, monsters, { ox: 0, oy: 0, bearing, chargeRatio: 1, pitch: 0 }, members);
     maxRunSeconds = Math.max(maxRunSeconds, realSeconds);
     if (p.runs === 0) firstRunDistance = result.distance;
     advance(stats.chargeTime + Math.min(RUN_REAL_CAP, realSeconds)

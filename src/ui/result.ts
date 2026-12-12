@@ -50,7 +50,7 @@ export class ResultPanel {
 
   get isOpen(): boolean { return this.onDone !== null; }
 
-  /** 엔딩: 총 판 수와 플레이 시간, [계속하기]. 뒤의 무너지는 마왕성이 보이게 아래쪽에 띄운다. */
+  /** 엔딩: 총 판 수와 플레이 시간, [계속하기]. 뒤의 침실이 보이게 아래쪽에 띄운다. */
   showEnding(e: EndingInfo, onDone: () => void): void {
     const card = this.begin('ending');
     el('div', 'result-best', card, 'The End');
