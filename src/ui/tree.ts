@@ -331,6 +331,9 @@ export interface TreeScreenOptions {
   onReset?: () => void;
   /** 메인 화면으로(톱니바퀴 안) */
   onMenu?: () => void;
+  onTap?: () => void;
+  volume?: number;
+  onVolume?: (value: number) => void;
 }
 
 /** 열자마자 결과 패널을 닫은 Space가 이어서 트리까지 닫지 않게 기다리는 시간(밀리초). */
@@ -379,6 +382,13 @@ export class TreeScreen {
   };
 
   private options: HTMLElement | null = null;
+  private readonly volumeBar = el('input', 'tree-volume-bar');
+  private readonly volumeText = el('b', '');
+
+  syncVolume(value: number): void {
+    this.volumeBar.value = String(value);
+    this.volumeText.textContent = Math.round(value * 100) + '%';
+  }
 
   constructor(o: TreeScreenOptions) {
     this.model = new TreeModel(o.data, o.progress, o.onBuy);
@@ -455,12 +465,32 @@ export class TreeScreen {
       this.confirmBox = box;
     }
     top.append(toYard);
-    this.root.append(top, this.buildFaces(), body);
+    this.root.append(top);
+    if (o.onVolume && this.options) {
+      const label = el('label', 'tree-volume', 'Sound Effects');
+      this.volumeBar.type = 'range';
+      this.volumeBar.min = '0';
+      this.volumeBar.max = '1';
+      this.volumeBar.step = '0.05';
+      this.volumeBar.setAttribute('aria-label', 'Sound Effects');
+      this.syncVolume(o.volume ?? .7);
+      this.volumeBar.addEventListener('input', () => {
+        const value = Number(this.volumeBar.value);
+        this.syncVolume(value);
+        o.onVolume?.(value);
+      });
+      label.append(this.volumeBar, this.volumeText);
+      this.root.append(label);
+    }
+    this.root.append(this.buildFaces(), body);
+    this.root.addEventListener('click', e => {
+      if ((e.target as Element).closest('button:not(.tree-buy)')) o.onTap?.();
+    });
     if (this.confirmBox) this.root.append(this.confirmBox);
     o.parent.append(this.root);
 
     this.buildGraph();
-    this.bindMap();
+    this.bindMap(o);
     this.observer = new ResizeObserver(() => { if (this.opened) this.measure(); });
     this.observer.observe(this.map);
   }
@@ -810,7 +840,7 @@ export class TreeScreen {
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
-  private bindMap(): void {
+  private bindMap(o: TreeScreenOptions): void {
     const m = this.map;
     m.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -861,6 +891,7 @@ export class TreeScreen {
       this.pointers.delete(e.pointerId);
       if (wasOnly && e.type === 'pointerup' && !this.dragging) {
         // 노드를 누르면 선택, 빈 곳을 누르면 선택 해제
+        if (this.downNode) o.onTap?.();
         this.model.select(this.downNode);
         this.refresh();
       }

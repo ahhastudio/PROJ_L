@@ -139,3 +139,16 @@
 @media (prefers-reduced-motion: reduce) { .tree-node .pop { animation: none; } }
 .tree-node .face ~ .lvl { fill: #fff; stroke: var(--bg); stroke-width: 4px; }
 .tree-face.portrait-combo { color: var(--b); font-size: 24px; line-height: 1; }
+
+.tree-volume { display: none; white-space: nowrap; }
+.tree-top:has(.tree-options:not([hidden])) + .tree-volume {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  font-weight: 850; font-size: 15px; padding: 6px; border-bottom: 3px solid var(--ink);
+  background: #fff2cc;
+}
+.tree-volume-bar { width: min(40vw, 260px); height: 28px; margin: 0; touch-action: none; accent-color: #e8452f; }
+.tree-volume b { width: 3em; text-align: right; }
+@media (max-width: 360px) {
+  .tree-top:has(.tree-options:not([hidden])) + .tree-volume { font-size: 13px; gap: 6px; }
+  .tree-volume-bar { width: 37vw; }
+}

@@ -1,0 +1,95 @@
+import { readFileSync } from 'node:fs';
+import { expect, it, vi } from 'vitest';
+import bank from '../../src/audio/clips.json';
+import { position, SoundDirector } from '../../src/audio/director';
+import { loadOptions, saveOptions } from '../../src/options';
+
+function setup() {
+  const out = { play: vi.fn(), sustain: vi.fn() };
+  const director = new SoundDirector(out);
+  return { director, out, cues: () => out.play.mock.calls.map(([key]) => key) };
+}
+
+it('음원 색인과 16비트 모노 PCM의 구간이 맞고 빈 소리나 겹친 구간이 없다', () => {
+  const wav = readFileSync('src/audio/effects.wav');
+  expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
+  expect(wav.readUInt16LE(20)).toBe(1);
+  expect(wav.readUInt16LE(22)).toBe(1);
+  expect(wav.readUInt32LE(24)).toBe(bank.rate);
+  expect(wav.readUInt16LE(34)).toBe(16);
+  expect(wav.toString('ascii', 36, 40)).toBe('data');
+  expect(wav.readUInt32LE(40)).toBe(wav.length - 44);
+  let end = 0;
+  for (const [start, frames] of Object.values(bank.clips)) {
+    expect(start).toBeGreaterThanOrEqual(end);
+    end = start + frames;
+    expect(44 + end * 2).toBeLessThanOrEqual(wav.length);
+    let peak = 0;
+    for (let i = start; i < end; i++) peak = Math.max(peak, Math.abs(wav.readInt16LE(44 + i * 2)));
+    expect(peak).toBeGreaterThan(100);
+    expect(peak).toBeLessThan(32767);
+  }
+});
+
+it.each([2, 3, 4])('%i인 컷인은 각 박자에 한 번만 반응하고 스킵하면 멈춘다', count => {
+  const { director, cues } = setup();
+  director.startCut();
+  for (let f = 0; f <= 100; f++) director.cut(count, f / 100);
+  expect(cues()).toEqual(['slice', count === 3 ? 'late' : 'echo', 'lock', 'roar']);
+  director.startCut();
+  director.skipCut();
+  director.cut(count, 1);
+  expect(cues().slice(4)).toEqual(['slice']);
+  director.startCut();
+  director.cut(count, .95);
+  expect(cues().slice(5)).toEqual(['slice', 'roar']);
+});
+
+it('사방신은 파티 순서대로 등장하고 합류와 돌진이 이어진다', () => {
+  const { director, cues } = setup();
+  for (const s of [0, .3, .6, 1.2, 1.81, 2.41, 2.75, 3.25, 3.45]) {
+    director.beasts(s, ['mage', 'priest', 'archer', 'sword']);
+  }
+  expect(cues()).toEqual(['phoenix', 'tortoise', 'dragon', 'tiger', 'assemble', 'rush']);
+});
+
+it('완충 신호는 한 번만 나고 충전과 비행이 끝나면 두 지속음을 끈다', () => {
+  const { director, cues, out } = setup();
+  director.frame(.5, 0, false);
+  director.frame(1, 0, false);
+  director.frame(1, 0, false);
+  director.frame(0, 500, false);
+  director.frame(0, 0, false);
+  expect(cues()).toEqual(['ready']);
+  expect(out.sustain.mock.calls.slice(-2).map(c => c.slice(0, 2))).toEqual([['charge', 0], ['flight', 0]]);
+  director.frame(1, 0, false);
+  expect(cues()).toEqual(['ready', 'ready']);
+});
+
+it('카메라에 따라 좌우와 거리가 달라지고 한 프레임의 연쇄 파괴음은 세 건 이하다', () => {
+  expect(position(14, 0, 0).pan).toBe(.9);
+  expect(position(14, 0, Math.PI).pan).toBe(-.9);
+  expect(position(25, 0, 0).volume).toBe(.5);
+  const { director, cues } = setup();
+  for (let i = 0; i < 1000; i++) {
+    director.impact('pop', i, 0, 0);
+    director.impact('wood', i, 0, 0);
+    director.impact('blast', i, 0, 0);
+  }
+  director.impact('boss', 50, 0, 0);
+  director.impact('house', 0, 0, 0);
+  director.frame(0, 0, false);
+  director.frame(0, 0, false);
+  expect(cues()).toEqual(['pop', 'house', 'blast']);
+});
+
+it('음량이 없던 옵션과 음소거를 유지하며 범위를 벗어난 값을 제한한다', () => {
+  let data = '{"mouse":0.6,"shake":0}';
+  const kv = { getItem: () => data, setItem: (_: string, v: string) => { data = v; }, removeItem: vi.fn() };
+  const options = loadOptions(kv);
+  expect(options).toEqual({ mouse: .6, shake: 0, volume: .7 });
+  saveOptions(kv, { ...options, volume: 0 });
+  expect(loadOptions(kv).volume).toBe(0);
+  data = '{"volume":2}';
+  expect(loadOptions(kv).volume).toBe(1);
+});
