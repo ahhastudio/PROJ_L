@@ -101,6 +101,29 @@ describe('용사 묶음(1단계): 넷이 모두 glb이거나 모두 도형', () 
   });
 });
 
+describe('시작부터 마당에 보이는 몬스터(문지기)', () => {
+  it('문지기 glb는 시작 전에 기다려서, 처음부터 도형(돌덩이)으로 보이지 않는다', async () => {
+    const { T, A } = await fresh();
+    await A.preloadAssets({
+      manifest: { ...heroManifest(), gatekeeper: entry({ url: 'gatekeeper.glb' }) }, fileUrl: (f) => f, heroTimeoutMs: 1000,
+      load: (u) => (u === 'gatekeeper.glb' ? later(80, fakeGltf(T)) : Promise.resolve(fakeGltf(T))),
+    });
+    expect(isGlb(A, 'gatekeeper')).toBe(true);
+  });
+
+  it('문지기 glb가 끝내 안 오면 시간 제한까지만 기다리고 도형으로 시작한다', async () => {
+    const { T, A } = await fresh();
+    const t = Date.now();
+    await A.preloadAssets({
+      manifest: { ...heroManifest(), gatekeeper: entry({ url: 'gatekeeper.glb' }) }, fileUrl: (f) => f, heroTimeoutMs: 300,
+      load: (u) => (u === 'gatekeeper.glb' ? never() : Promise.resolve(fakeGltf(T))),
+    });
+    expect(Date.now() - t).toBeLessThan(900);
+    expect(isGlb(A, 'sword')).toBe(true);
+    expect(isGlb(A, 'gatekeeper')).toBe(false);
+  });
+});
+
 describe('몬스터(2단계, 뒤에서)', () => {
   it('실패하면 그 종류는 도형 배우', async () => {
     const { A } = await fresh();
