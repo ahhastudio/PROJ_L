@@ -36,6 +36,8 @@ export class WorldMap {
   private readonly shape = { house: shapeOf(ICON.house), castle: shapeOf(ICON.castle), miniboss: shapeOf(ICON.miniboss), chest: shapeOf(ICON.chest), wonder: shapeOf(ICON.tree) };
   private readonly max: number;
   private open_ = false;
+  /** 지도 밖을 눌렀다(기본: 닫기) */
+  onDismiss: () => void = () => this.close();
   private last = '';
 
   constructor(parent: HTMLElement, private readonly data: GameData) {
@@ -45,7 +47,7 @@ export class WorldMap {
     this.canvas.className = 'world-map-canvas';
     this.el.append(this.canvas);
     // 지도 밖(어두운 곳)을 누르면 닫힌다
-    this.el.addEventListener('pointerdown', (e) => { if (e.target === this.el) { e.preventDefault(); this.close(); } });
+    this.el.addEventListener('pointerdown', (e) => { if (e.target === this.el) { e.preventDefault(); this.onDismiss(); } });
     parent.append(this.el);
   }
 
