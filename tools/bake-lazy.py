@@ -29,7 +29,7 @@ for out, (shorts, slip, hair, wide, tall) in HEROES.items():
     clean_rig(arm)
     skin = mat('Skin', 'f0b486')
     head(arm, out, skin, hair, wide, tall)
-    body(arm, shorts, slip, skin)
+    body(arm, shorts, slip, skin, detailed=True)
     export(f'{OUT}/{out}.glb', export_animations=False)
 
 # 동작 묶음: 뼈대만
