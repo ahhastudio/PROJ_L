@@ -1,0 +1,182 @@
+// 전체 지도: 화면을 덮는 정북이 위인 잉크 지도. 밝혀진 곳에만 보물·우두머리·볼거리·성이 보이고,
+// 나머지는 안개(fog-layer.ts)로 덮인다. 미니맵과 같은 거리 압축(mapPoint)을 쓴다.
+import './world-map.css';
+import type { Fog } from '../sim/fog';
+import type { GameData, WonderId } from '../sim/types';
+import { drawFog } from './fog-layer';
+import { ICON } from './hud';
+import { closedPath, wobbly } from './ink-shape';
+import { mapPoint } from './minimap';
+
+const TAU = Math.PI * 2;
+const DEG = Math.PI / 180;
+const INK = '#1d1420';
+const PAPER = '#f5e8ca';
+const LAND: Record<string, string> = { default: '#8fc862', autumn: '#dd9440', kingdom: '#ecd068', snow: '#eef0e6' };
+const WONDER_NAME: Record<WonderId, string> = { tree: 'World Tree', dwarf: 'Dwarf Hall', dragon: "Dragon's Roost", bones: 'Giant Bones' };
+const FONT = 'system-ui, sans-serif';
+
+export interface WorldMapView {
+  fog: Fog;
+  landmarksDone: readonly string[];
+  wondersDone: readonly WonderId[];
+  castleFallen: boolean;
+  demonLordDefeated: boolean;
+  bestDistance: number;
+  /** 지금 겨누는 방위(라디안) */
+  aim: number;
+}
+
+const shapeOf = (svg: string): Path2D => new Path2D(/ d="([^"]+)"/.exec(svg)![1]);
+
+export class WorldMap {
+  readonly el = document.createElement('div');
+  private readonly canvas = document.createElement('canvas');
+  private readonly g = this.canvas.getContext('2d')!;
+  private readonly shape = { house: shapeOf(ICON.house), castle: shapeOf(ICON.castle), miniboss: shapeOf(ICON.miniboss), chest: shapeOf(ICON.chest), wonder: shapeOf(ICON.tree) };
+  private readonly max: number;
+  private open_ = false;
+  private last = '';
+
+  constructor(parent: HTMLElement, private readonly data: GameData) {
+    this.max = data.balance.roadLength;
+    this.el.className = 'world-map';
+    this.el.hidden = true;
+    this.canvas.className = 'world-map-canvas';
+    this.el.append(this.canvas);
+    // 지도 밖(어두운 곳)을 누르면 닫힌다
+    this.el.addEventListener('pointerdown', (e) => { if (e.target === this.el) { e.preventDefault(); this.close(); } });
+    parent.append(this.el);
+  }
+
+  get isOpen(): boolean { return this.open_; }
+
+  open(): void { this.open_ = true; this.el.hidden = false; this.last = ''; }
+  close(): void { this.open_ = false; this.el.hidden = true; }
+  toggle(): void { if (this.open_) this.close(); else this.open(); }
+
+  /** 열려 있을 때만, 바뀐 것이 있을 때만 다시 그린다. */
+  update(v: WorldMapView): void {
+    if (!this.open_) return;
+    const size = this.canvas.clientWidth;
+    if (size <= 0) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), px = Math.round(size * dpr);
+    const key = `${px}|${v.fog.version}|${v.landmarksDone.length}|${v.wondersDone.length}|${v.castleFallen}|${v.demonLordDefeated}|${Math.round(v.bestDistance)}|${v.aim.toFixed(2)}`;
+    if (key === this.last) return;
+    this.last = key;
+    if (this.canvas.width !== px) this.canvas.width = this.canvas.height = px;
+    this.draw(v, size, dpr);
+  }
+
+  private draw(v: WorldMapView, size: number, dpr: number): void {
+    const g = this.g, c = size / 2, R = c - 34;
+    const at = (b: number, r: number) => { const p = mapPoint(b, r, 0, this.max); return { x: p.x * R, y: p.y * R }; };
+    const radius = (r: number) => -mapPoint(0, r, 0, this.max).y * R;
+    const seen = (b: number, r: number) => v.fog.seen(r * Math.sin(b), r * Math.cos(b));
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, size, size);
+    g.translate(c, c);
+    const rim = new Path2D(closedPath(wobbly(R, 6, 0.012, 48)));
+
+    // 땅
+    g.fillStyle = PAPER; g.fill(rim);
+    g.save(); g.clip(rim);
+    for (const s of this.data.sectors) {
+      g.beginPath(); g.moveTo(0, 0);
+      g.arc(0, 0, R * 1.05, s.fromDeg * DEG - Math.PI / 2, s.toDeg * DEG - Math.PI / 2);
+      g.fillStyle = LAND[s.theme] ?? LAND.default; g.fill();
+    }
+    g.strokeStyle = INK; g.lineWidth = 2;
+    for (const s of this.data.sectors) {
+      const a = s.fromDeg * DEG - Math.PI / 2;
+      g.beginPath(); g.moveTo(Math.cos(a) * 14, Math.sin(a) * 14); g.lineTo(Math.cos(a) * R, Math.sin(a) * R); g.stroke();
+    }
+    // 문지기 고리와 마왕령 결계
+    g.setLineDash([7, 6]);
+    for (const w of this.data.zones.gatekeepers) { g.beginPath(); g.arc(0, 0, radius(w), 0, TAU); g.lineWidth = 2; g.strokeStyle = 'rgba(29, 20, 32, 0.7)'; g.stroke(); }
+    g.beginPath(); g.arc(0, 0, radius(this.data.zones.barrierAt), 0, TAU); g.lineWidth = 3; g.strokeStyle = '#8a3fd1'; g.stroke();
+    g.setLineDash([]);
+    // 구역 이름: 각 고리의 가운데 거리, 북북동 쪽 비스듬히
+    g.font = `700 ${Math.max(11, R * 0.032)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const z of this.data.zones.zones) {
+      const mid = (z.from + z.to) / 2, b = 20 * DEG;
+      if (!seen(b, mid)) continue;
+      const p = at(b, mid);
+      this.label(z.name, p.x, p.y, 'rgba(29, 20, 32, 0.75)');
+    }
+    // 안개
+    drawFog(g, v.fog, R, 0, this.max, 7);
+    g.restore();
+
+    // 지금까지 닿은 거리
+    if (v.bestDistance > 0) {
+      g.beginPath(); g.arc(0, 0, radius(v.bestDistance), 0, TAU);
+      g.setLineDash([4, 5]); g.lineWidth = 2; g.strokeStyle = 'rgba(29, 20, 32, 0.65)'; g.stroke(); g.setLineDash([]);
+    }
+    // 테두리
+    g.lineWidth = 12; g.strokeStyle = INK; g.stroke(rim);
+    g.lineWidth = 4.5; g.strokeStyle = PAPER; g.stroke(rim);
+
+    // 방위 글자
+    g.font = `800 20px ${FONT}`;
+    for (const [t, b] of [['N', 0], ['E', 90], ['S', 180], ['W', 270]] as const) {
+      const a = b * DEG;
+      this.label(t, Math.sin(a) * (R + 22), -Math.cos(a) * (R + 22), INK, PAPER);
+    }
+
+    // 겨누는 쪽
+    g.save(); g.rotate(v.aim);
+    g.beginPath(); g.moveTo(0, -18); g.lineTo(0, -R * 0.22);
+    g.lineWidth = 4; g.strokeStyle = '#ff8a2c'; g.stroke();
+    g.beginPath(); g.moveTo(0, -R * 0.22 - 12); g.lineTo(-8, -R * 0.22 + 2); g.lineTo(8, -R * 0.22 + 2); g.closePath();
+    g.fillStyle = '#ff8a2c'; g.fill(); g.lineWidth = 2; g.strokeStyle = INK; g.stroke();
+    g.restore();
+
+    // 표식
+    g.font = `700 ${Math.max(11, R * 0.028)}px ${FONT}`;
+    const big = Math.max(22, R * 0.06);
+    for (const l of this.data.landmarks) {
+      const b = l.bearingDeg * DEG;
+      if (!seen(b, l.r)) continue;
+      const p = at(b, l.r), done = v.landmarksDone.includes(l.id);
+      this.badge(p.x, p.y, this.shape[l.kind], done ? '#b9b4ac' : l.kind === 'chest' ? '#ffd23a' : '#ff6a4a', big, done);
+      this.label(l.name, p.x, p.y + big * 0.85, INK, PAPER);
+    }
+    for (const w of this.data.wonders) {
+      const b = Math.atan2(w.x, w.y), r = Math.hypot(w.x, w.y);
+      if (!seen(b, r)) continue;
+      const p = at(b, r), done = v.wondersDone.includes(w.id);
+      this.badge(p.x, p.y, this.shape.wonder, done ? '#b9b4ac' : '#7fe0c8', big, done);
+      this.label(WONDER_NAME[w.id], p.x, p.y + big * 0.85, INK, PAPER);
+    }
+    const keep = at(Math.PI, this.data.zones.humanCastleAt);
+    this.badge(keep.x, keep.y, this.shape.castle, v.castleFallen ? '#b9b4ac' : '#8fc0ff', big * 1.1, v.castleFallen);
+    this.label('Human Castle', keep.x, keep.y + big * 0.9, INK, PAPER);
+    if (seen(0, this.max - 1)) {
+      const lair = at(0, this.max);
+      this.badge(lair.x, lair.y + big * 0.3, this.shape.castle, v.demonLordDefeated ? '#b9b4ac' : '#d59bff', big * 1.2, v.demonLordDefeated);
+      this.label('Demon Castle', lair.x, lair.y + big * 1.25, INK, PAPER);
+    }
+    this.badge(0, 0, this.shape.house, '#fff6dc', big);
+  }
+
+  private label(text: string, x: number, y: number, color: string, halo?: string): void {
+    const g = this.g;
+    if (halo) { g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = halo; g.strokeText(text, x, y); }
+    g.fillStyle = color; g.fillText(text, x, y);
+  }
+
+  /** 먹선을 두른 그림 하나(24×24 그림을 s 크기로). done이면 X를 긋는다. */
+  private badge(x: number, y: number, shape: Path2D, color: string, s: number, done = false): void {
+    const g = this.g, k = s / 24;
+    g.save();
+    g.translate(x - s / 2, y - s / 2); g.scale(k, k);
+    g.lineJoin = 'round'; g.lineWidth = 3 / k; g.strokeStyle = INK; g.stroke(shape);
+    g.fillStyle = color; g.fill(shape, 'evenodd');
+    if (done) {
+      g.beginPath(); g.moveTo(2, 2); g.lineTo(22, 22); g.moveTo(22, 2); g.lineTo(2, 22);
+      g.lineCap = 'round'; g.lineWidth = 3.2; g.strokeStyle = '#c0281e'; g.stroke();
+    }
+    g.restore();
+  }
+}

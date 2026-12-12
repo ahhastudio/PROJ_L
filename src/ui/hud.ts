@@ -6,6 +6,7 @@
 import './hud.css';
 import './portrait.css';
 import { CLASS_ORDER, type ClassId, type SectorDef } from '../sim/types';
+import type { Fog } from '../sim/fog';
 import { formatDistance, formatNumber, formatSeconds } from './format';
 import { Minimap } from './minimap';
 
@@ -49,6 +50,8 @@ export interface HudView {
   bearing: number;
   /** 남은 이벤트 대상 */
   landmarks: HudLandmark[];
+  /** 지도 안개(없으면 다 보인다) */
+  fog?: Fog;
   /** 습격이 오는 방위(없으면 null) */
   raidBearing: number | null;
   /** 역대 최고 거리(m) */
@@ -103,6 +106,7 @@ export interface HudConfig {
   wards: number[];              // zones.gatekeepers + barrierAt
   sectors: readonly SectorDef[];     // 네 땅(미니맵)
   onTree?: () => void;               // 스킬 아이콘을 눌렀다
+  onMap?: () => void;                // 미니맵이나 지도 단추를 눌렀다
   onSlot?: (slot: number) => void;   // 직업 칸(0~3)을 눌렀다
 }
 
@@ -114,6 +118,7 @@ export const ICON = {
   castle: '<svg viewBox="0 0 24 24"><path d="M2 22V10h3V7h2v3h2V3h6v7h2V7h2v3h3v12h-7v-5a2 2 0 0 0-4 0v5z"/></svg>',
   miniboss: '<svg viewBox="0 0 24 24"><path d="M3 2l4 6a7 7 0 0 1 10 0l4-6-1 9a8 8 0 0 1-16 0zM9 12a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>',
   chest: '<svg viewBox="0 0 24 24"><path d="M5 4h14l2 5H3zM3 10h18v10H3zm8 2v4h2v-4z"/></svg>',
+  map: '<svg viewBox="0 0 24 24"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zm6 0v13l6 2V7z"/></svg>',
   tree: '<svg viewBox="0 0 24 24"><path d="M11 8h2v4h5v4h-2v-2h-3v2h-2v-2H8v2H6v-4h5z"/><circle cx="12" cy="5" r="3.5"/><circle cx="7" cy="18.5" r="3.2"/><circle cx="17" cy="18.5" r="3.2"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M6 3l15 9-15 9z"/></svg>',
   gear: '<svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10 2h4l.6 2.7 1.7.7L18.700 4l2.800 2.800-1.500 2.300.7 1.700L23 11v4l-2.600.5-.7 1.700 1.500 2.300-2.800 2.800-2.300-1.500-1.700.7L14 24h-4l-.5-2.500-1.700-.7-2.300 1.500-2.800-2.800 1.500-2.300-.7-1.700L1 15v-4l2.500-.5.7-1.700-1.500-2.300L5.500 3.700l2.300 1.500 1.700-.7zM12 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>',
@@ -179,6 +184,7 @@ export class Hud {
     this.root = el('div', 'hud', parent);
 
     this.map = new Minimap(this.root, cfg.maxDistance, cfg.sectors);
+    this.map.el.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onMap?.(); });
 
     // 상단: 거리 바
     this.top = el('div', 'hud-top', this.root);
@@ -203,6 +209,11 @@ export class Hud {
     this.treeIcon.setAttribute('aria-label', 'Skill tree');
     el('span', 'hud-tree-key', this.treeIcon).textContent = 'T';
     this.treeIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onTree?.(); });
+    const mapIcon = el('div', 'hud-tree hud-mapbtn', right, ICON.map);
+    mapIcon.setAttribute('role', 'button');
+    mapIcon.setAttribute('aria-label', 'World map');
+    el('span', 'hud-tree-key', mapIcon).textContent = 'M';
+    mapIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onMap?.(); });
     this.runBox = el('div', 'hud-run', right);
     this.killsText = el('span', '', this.runBox);
     this.runGoldText = el('span', 'hud-run-gold', this.runBox);

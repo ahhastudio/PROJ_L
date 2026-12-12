@@ -3,6 +3,7 @@
 import type { SectorDef } from '../sim/types';
 import { ICON, type HudView } from './hud';
 import { closedPath, wobbly } from './ink-shape';
+import { drawFog } from './fog-layer';
 
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
@@ -58,6 +59,12 @@ export class Minimap {
       const a = s.fromDeg * DEG - bearing - Math.PI / 2;
       g.beginPath(); g.moveTo(Math.cos(a) * 9, Math.sin(a) * 9); g.lineTo(Math.cos(a) * R, Math.sin(a) * R); g.stroke();
     }
+    // 아직 밝히지 않은 곳
+    if (v.fog) {
+      g.save(); g.beginPath(); g.arc(0, 0, R, 0, TAU); g.clip();
+      drawFog(g, v.fog, R, bearing, this.max);
+      g.restore();
+    }
     g.save();
     g.beginPath(); g.arc(0, 0, R, 0, TAU); g.clip();
     g.beginPath(); g.arc(0, 0, R, 0, TAU); g.arc(-R * 0.2, -R * 0.24, R * 1.02, 0, TAU, true); g.clip('evenodd');
@@ -77,12 +84,14 @@ export class Minimap {
     g.lineWidth = 9; g.strokeStyle = INK; g.stroke(this.rim);
     g.lineWidth = 3.4; g.strokeStyle = '#f5e8ca'; g.stroke(this.rim);
 
+    const seen = (b: number, r: number): boolean => !v.fog || v.fog.seen(r * Math.sin(b), r * Math.cos(b));
     for (const l of v.landmarks) {
+      if (!seen(l.bearing, l.r)) continue;
       const p = mapPoint(l.bearing, l.r, bearing, this.max);
       this.badge(p.x * R, p.y * R, this.shape[l.kind], !l.reachable ? '#b9b4ac' : l.kind === 'chest' ? '#ffd23a' : '#ff6a4a', l.reachable ? 16 : 12);
     }
     const castle = mapPoint(0, this.max, bearing, this.max);
-    this.badge(castle.x * R, castle.y * R, this.shape.castle, '#d59bff', 18);
+    if (seen(0, this.max - 1)) this.badge(castle.x * R, castle.y * R, this.shape.castle, '#d59bff', 18);
     if (v.humanCastle !== null) {
       const keep = mapPoint(Math.PI, v.humanCastle, bearing, this.max);
       this.badge(keep.x * R, keep.y * R, this.shape.castle, '#8fc0ff', 18);
