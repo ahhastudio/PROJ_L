@@ -68,14 +68,14 @@ async function main(): Promise<number> {
     });
     await server.listen();
     const query = scenario ? '?debug=1&shot=1' : `?scene=${encodeURIComponent(name)}&shot=1`;
-    const url = `http://127.0.0.1:${port}/${page0}${query}${device ? '&touch=1' : ''}${process.env.SHOT_INK === '0' ? '&ink=0' : ''}`;
+    const url = `http://127.0.0.1:${port}/${page0}${query}${device ? '&touch=1' : ''}${process.env.SHOT_INK === '0' ? '&ink=0' : ''}${process.env.SHOT_Q ?? ''}`;
 
     browser = await chromium.launch({
       headless: true,
       args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--use-gl=angle'],
     });
     const page = await browser.newPage(device
-      ? { viewport: DEVICES[device], deviceScaleFactor: 1, hasTouch: true, isMobile: true }
+      ? { viewport: DEVICES[device], deviceScaleFactor: Number(process.env.SHOT_DPR ?? 1), hasTouch: true, isMobile: true }
       : { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
     page.on('console', (msg) => { if (process.env.SHOT_WARN && msg.type() === 'warning') console.log(msg.text().slice(0, 600)); if (msg.type() === 'error') errors.push(`console: ${msg.text()}`); });
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
