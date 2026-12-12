@@ -25,6 +25,8 @@ export interface Actor {
   update(dt: number): void;
   /** 걷는 속도(m/s): 걸음 빠르기를 맞춘다. */
   setWalkSpeed?(v: number): void;
+  /** 두 용사가 문양에 힘을 싣는 컷 전용. null이면 본 장면 자세로 복귀. */
+  setDuoPose?(t: number | null): void;
 }
 
 export type RestStyle = 'lie' | 'seat';
@@ -713,6 +715,35 @@ class GlbActor implements Actor {
     this.turnWeapon(p.wy, p.wz, w);
     const s = 1 + (p.squash - 1) * w;
     act.scale.set(1 / Math.sqrt(s), s, 1 / Math.sqrt(s));
+  }
+
+  private duoBones?: THREE.Quaternion[];
+  private duoFace = 0;
+
+  setDuoPose(t: number | null): void {
+    if (!this.cls) return;
+    // 애니메이션 믹서와 일반 차지 자세의 저장본을 건드리지 않는다.
+    const saved = this.duoBones ??= this.bones.map(() => new THREE.Quaternion());
+    if (t === null) {
+      this.bones.forEach((b, i) => b?.quaternion.copy(saved[i]));
+      if (this.face) this.face.offset.x = this.duoFace;
+      this.object.updateWorldMatrix(true, true);
+      return;
+    }
+    this.bones.forEach((b, i) => { if (b) saved[i].copy(b.quaternion); });
+    if (this.face) {
+      this.duoFace = this.face.offset.x;
+      this.face.offset.x = FACES.indexOf('fierce') / FACES.length;
+    }
+    this.object.updateWorldMatrix(true, true);
+    this.act.getWorldQuaternion(this.qa);
+    const [, upR, loR, upL, loL] = this.bones;
+    const reach = THREE.MathUtils.smoothstep(t, 0.47, 0.8);
+    // 앞팔은 문양을 밀고, 접혀 있던 반대쪽 팔은 두 빛이 합쳐질 때 뻗는다.
+    this.aimBone(upR, loR, [-0.65, -0.48 + reach * 0.36, 0.74 + reach], 1);
+    this.aimBone(loR, this.handR, [-0.46, 0.28 - reach * 0.12, 1], 1);
+    this.aimBone(upL, loL, [0.15 - reach * 0.54, -0.88 + reach * 0.56, 0.62], 1);
+    this.aimBone(loL, this.handL, [-0.8, 0.1, 1], 1);
   }
 
   /** 팔꿈치를 굽혀 주먹을 어깨 앞에 두고 검을 어깨 뒤로 걸친다. */

@@ -84,7 +84,7 @@ export class CutInRenderer {
     const shown = party.map((o) => o.visible);
     const screen = this.size.x / Math.max(1, this.size.y), wide = screen >= 1, tile = cutTileAspect(screen, n);
     for (let i = 0; i < n; i++) {
-      this.aim(objects[i], i, t, tile);
+      this.aim(objects[i], i, t, tile, n === 2);
       const x = wide ? (i * W) / n : 0, y = wide ? 0 : (i * H) / n, w = wide ? W / n : W, h = wide ? H : H / n;
       this.target.viewport.set(x, y, w, h);
       this.target.scissor.set(x, y, w, h);
@@ -109,10 +109,13 @@ export class CutInRenderer {
   }
 
   /** 칸 하나의 카메라: 얼굴 앞 조금 옆에서 비스듬히(칸마다 반대로 기울여) 본다. 해는 카메라 쪽 위에서 얼굴을 비춘다. */
-  private aim(obj: THREE.Object3D, i: number, t: number, aspect: number): void {
+  private aim(obj: THREE.Object3D, i: number, t: number, aspect: number, duo: boolean): void {
     obj.updateWorldMatrix(true, true);
     let face = this.faces.get(obj);
-    if (face === undefined) { face = obj.getObjectByName(FACE_SOCKET) ?? null; this.faces.set(obj, face); }
+    if (face === undefined) {
+      face = obj.getObjectByName(FACE_SOCKET) ?? null;
+      this.faces.set(obj, face);
+    }
     if (face) face.getWorldPosition(this.face);
     else {
       // 소켓이 없는 모델: 몸 상자 꼭대기에서 조금 아래
@@ -124,22 +127,24 @@ export class CutInRenderer {
     if (this.fwd.lengthSq() < 1e-6) this.fwd.set(0, 0, 1);
     this.fwd.normalize();
     this.right.crossVectors(this.fwd, this.up).normalize();
-    const side = i % 2 === 0 ? 1 : -1;
+    const side = duo ? 1 : i % 2 === 0 ? 1 : -1;
     // 세로로 보이는 폭(m). 머리 크기(얼굴 소켓의 faceSize, 매니페스트 size)에 맞춰
     // 줄이고 늘려 어느 모델이든 얼굴이 도형 머리처럼 칸을 채운다
-    const span = faceSpan(aspect, (face?.userData.faceSize as number | undefined) ?? FACE_SIZE_DEFAULT);
+    const head = (face?.userData.faceSize as number | undefined) ?? FACE_SIZE_DEFAULT;
+    // 2인 컷에서는 두 배우를 각각 정사각형 구도로 찍어 같은 방향으로 겹친다.
+    const span = duo ? head * 2.78 : faceSpan(aspect, head);
     const dist = DIST * (1 - 0.14 * t);
     const cam = this.cam;
-    cam.position.copy(this.face).addScaledVector(this.fwd, dist).addScaledVector(this.right, side * dist * 0.32);
-    cam.position.y -= 0.1;
-    cam.aspect = aspect;
+    cam.position.copy(this.face).addScaledVector(this.fwd, dist).addScaledVector(this.right, side * dist * (duo ? 0.94 - 0.29 * t : 0.32));
+    cam.position.y -= duo ? 0.28 : 0.1;
+    cam.aspect = duo ? 1 : aspect;
     cam.fov = (2 * Math.atan(span / 2 / DIST) * 180) / Math.PI;
     cam.updateProjectionMatrix();
     cam.up.set(0, 1, 0);
     // 얼굴을 칸 한가운데보다 조금 위에
-    this.face.y -= span * 0.04;
+    this.face.y -= span * (duo ? 0.095 : 0.04);
     cam.lookAt(this.face);
-    cam.rotateZ(side * 0.08);
+    cam.rotateZ(duo ? 0.14 - t * 0.12 : side * 0.08);
     if (this.sun) {
       this.sun.position.copy(this.sun.target.position)
         .addScaledVector(this.fwd, 60).addScaledVector(this.right, side * 30);

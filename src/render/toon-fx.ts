@@ -329,7 +329,7 @@ void main() {
 // ── 알갱이 그림 ───────────────────────────────────────────────────
 
 /** 알갱이 모양. puff 뭉게연기, star 네모별 반짝임, burst 만화 터짐, flare 폭발 섬광, ember 불똥 방울. */
-export type FxShape = 'puff' | 'star' | 'burst' | 'flare' | 'ember';
+export type FxShape = 'puff' | 'star' | 'popStar' | 'burst' | 'flare' | 'ember';
 const textures = new Map<FxShape, THREE.Texture>();
 const INK = '#2b1a20';
 
@@ -350,6 +350,12 @@ const DRAW: Record<FxShape, (g: CanvasRenderingContext2D) => void> = {
     g.fillStyle = INK; blob(5, 0);
     g.fillStyle = '#b9b2b6'; blob(0, 0);
     g.fillStyle = '#ffffff'; blob(-7, -5);
+  },
+  popStar(g) {
+    spiky(g, 5, 56, 28, 0);
+    g.lineJoin = 'round';
+    g.lineWidth = 9; g.strokeStyle = INK; g.stroke();
+    g.fillStyle = '#fff'; g.fill();
   },
   star(g) {
     spiky(g, 4, 60, 11, 0); g.fillStyle = '#fff'; g.fill();

@@ -69,6 +69,7 @@ export function chargeLayers(tier: number, ratio: number, t: SpectacleTuning, ou
 /** 합동기 컷인의 길이(초): 인원이 늘면 조금 길어지되 상한은 maxSeconds. */
 export function cutInSeconds(heroes: number, t: SpectacleTuning): number {
   const c = t.cutIn;
+  if (heroes === 2) return Math.min(c.maxSeconds, c.duoSeconds);
   return Math.min(c.maxSeconds, c.baseSeconds + c.sliverSeconds * Math.max(0, heroes - 1));
 }
 

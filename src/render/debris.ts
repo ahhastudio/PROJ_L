@@ -1,8 +1,9 @@
 // 파편: 부서진 소품·쓰러진 몬스터에서 튀어 떨어지는 저폴리 조각(화면만, sim과 상관없다).
-// 조각은 InstancedMesh 하나의 고정 풀(링 버퍼)에서 꺼내 쓴다: 다 차면 가장 오래된 조각을 다시 쓰므로 살아 있는 수는 상한을 넘지 않고,
+// 조각은 모양별 InstancedMesh가 공유하는 고정 풀(링 버퍼)에서 꺼내 쓴다: 다 차면 가장 오래된 조각을 다시 쓰므로 살아 있는 수는 상한을 넘지 않고,
 // 매 프레임 새로 만드는 객체가 없다. 상태는 Float32Array에 담는다. 무작위는 화면용(Math.random)만 쓴다.
 // 좌표는 stage.origin 기준 화면 좌표(simToWorld로 바꾼 값)다.
 import * as THREE from 'three';
+import { box, cyl, merge, part } from './models';
 import { toonMaterial } from './toon';
 
 /** 동시에 살아 있는 조각 상한. */
@@ -11,7 +12,40 @@ const GRAVITY = 14;
 /** 수명의 마지막 이 몫 동안 작아지며 사라진다. */
 const FADE_PART = 0.4;
 
+export type Fragment = 'chunk' | 'log' | 'leaf' | 'beam' | 'tile' | 'brick';
+
+// 인스턴스 색에 곱할 나뭇결과 기와의 선. 단면이 보이면 통나무의 밝은 속살이 드러난다.
+function fragmentShapes(): Record<Fragment, THREE.BufferGeometry> {
+  return {
+    chunk: part(new THREE.IcosahedronGeometry(0.28, 0), 0xffffff, { sy: 0.7, sz: 1.2 }),
+    log: merge([
+      part(cyl(0.17, 0.21, 0.93, 7), 0x85492c),
+      ...[-1, 1].flatMap(d => [
+        part(cyl(0.149, 0.149, 0.014, 7), 0xffcd80, { y: d * 0.466 }),
+        part(cyl(0.089, 0.089, 0.016, 7), 0xdd8c42, { y: d * 0.468 }),
+      ]),
+    ]),
+    leaf: merge([
+      part(new THREE.OctahedronGeometry(1), 0xffffff, { sx: 0.21, sy: 0.38, sz: 0.06 }),
+      part(box(0.026,0.53,0.055), 0xb3cd84, { y: -0.14, z: 0.02 }),
+    ]),
+    beam: merge([
+      part(box(1.17,0.18,0.18), 0xffffff),
+      part(box(0.81,0.034,0.19), 0xb98969, { y: 0.027 }),
+      part(box(0.22,0.19,0.19), 0x875d48, { x: -0.39 }),
+    ]),
+    tile: merge([
+      part(box(0.64,0.079,0.48), 0xffffff),
+      ...[-1,0,1].map(x => part(box(0.067,0.095,0.49), 0xc49087, { x: x*0.26, y: 0.046 })),
+    ]),
+    brick: part(box(0.48,0.24,0.28), 0xffffff),
+  };
+}
+
 export interface DebrisSpawn {
+  shape?: Fragment;
+  /** 지붕과 줄기는 부서지기 직전 방향이 남아 있다. */
+  tilt?: number;
   /** 자리(화면 좌표, origin 기준) */
   x: number; y: number; z: number;
   /** 속도(화면 좌표, m/s) */
@@ -26,6 +60,11 @@ export interface DebrisSpawn {
 
 export class Debris {
   readonly mesh: THREE.InstancedMesh;
+  private readonly batches: Record<Fragment, THREE.InstancedMesh>;
+  private readonly meshes: THREE.InstancedMesh[];
+  private readonly shape: Fragment[];
+  private readonly previousCounts: Uint32Array;
+  private readonly tint: Uint32Array;
   private readonly capacity: number;
   // 조각별 상태: 자리 3, 속도 3, 회전 3, 회전 속도 1, 크기 1, 남은 수명 1, 수명 1
   private readonly pos: Float32Array;
@@ -53,20 +92,27 @@ export class Debris {
     this.size = new Float32Array(capacity);
     this.life = new Float32Array(capacity);
     this.maxLife = new Float32Array(capacity);
-    // 모난 조각(정이십면체를 납작하게): 빛을 받아 면이 갈라져 보인다
-    const geo = new THREE.IcosahedronGeometry(0.28, 0);
-    geo.scale(1, 0.7, 1.2);
-    this.mesh = new THREE.InstancedMesh(geo, toonMaterial(0xffffff), capacity);
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.frustumCulled = false;
-    this.m4.makeScale(0, 0, 0);
-    for (let i = 0; i < capacity; i++) {
-      this.mesh.setMatrixAt(i, this.m4);
-      this.mesh.setColorAt(i, this.color.setHex(0xffffff));
+    this.shape = new Array<Fragment>(capacity);
+    this.tint = new Uint32Array(capacity);
+    const shapes = fragmentShapes();
+    const mat = toonMaterial(0xffffff, { vertexColors: true });
+    this.batches = {} as Record<Fragment, THREE.InstancedMesh>;
+    for (const key of Object.keys(shapes) as Fragment[]) {
+      const batch = new THREE.InstancedMesh(shapes[key], mat, capacity);
+      batch.name = key;
+      batch.frustumCulled = false;
+      batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      batch.instanceMatrix.array.fill(0);
+      batch.setColorAt(0, this.color);
+      batch.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+      batch.count = 0;
+      batch.visible = false;
+      this.batches[key] = batch;
+      parent.add(batch);
     }
-    this.mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.count = capacity;
-    parent.add(this.mesh);
+    this.meshes = Object.values(this.batches);
+    this.previousCounts = new Uint32Array(this.meshes.length);
+    this.mesh = this.batches.chunk;
   }
 
   /** 살아 있는 조각 수. */
@@ -80,40 +126,50 @@ export class Debris {
     const k = i * 3;
     this.pos[k] = o.x; this.pos[k + 1] = o.y; this.pos[k + 2] = o.z;
     this.vel[k] = o.vx; this.vel[k + 1] = o.vy; this.vel[k + 2] = o.vz;
-    this.rot[k] = Math.random() * 6; this.rot[k + 1] = Math.random() * 6; this.rot[k + 2] = 0;
+    this.shape[i] = o.shape ?? 'chunk';
+    this.tint[i] = o.color;
+    this.rot[k] = o.tilt === undefined ? Math.random() * 6 : 0;
+    this.rot[k + 1] = Math.random() * (o.tilt === undefined ? 6 : 0.6);
+    this.rot[k + 2] = o.tilt ?? 0;
     this.spin[i] = (Math.random() - 0.5) * 16;
     this.size[i] = o.size;
     this.life[i] = this.maxLife[i] = Math.max(0.05, o.life);
-    this.mesh.setColorAt(i, this.color.setHex(o.color));
-    this.mesh.instanceColor!.needsUpdate = true;
   }
 
   /** 모든 조각을 거둔다. */
   clear(): void {
     if (this.alive === 0) return;
-    this.m4.makeScale(0, 0, 0);
-    for (let i = 0; i < this.capacity; i++) {
-      if (this.life[i] <= 0) continue;
-      this.life[i] = 0;
-      this.mesh.setMatrixAt(i, this.m4);
-    }
+    this.life.fill(0);
     this.alive = 0;
-    this.mesh.instanceMatrix.needsUpdate = true;
+    for (const m of this.meshes) {
+      m.instanceMatrix.array.fill(0, 0, 16 * m.count);
+      m.count = 0;
+      m.visible = false;
+    }
   }
 
   update(dt: number): void {
     if (this.alive === 0) return;
+    for (let i = 0; i < this.meshes.length; i++) {
+      this.previousCounts[i] = this.meshes[i].count;
+      this.meshes[i].count = 0;
+    }
     let alive = 0;
     for (let i = 0; i < this.capacity; i++) {
       if (this.life[i] <= 0) continue;
       const k = i * 3;
       this.life[i] -= dt;
-      if (this.life[i] <= 0) {
-        this.mesh.setMatrixAt(i, this.m4.makeScale(0, 0, 0));
-        continue;
-      }
+      if (this.life[i] <= 0) continue;
       alive++;
-      this.vel[k + 1] -= GRAVITY * dt;
+      const shape = this.shape[i], age = this.maxLife[i] - this.life[i];
+      const leaf = shape === 'leaf';
+      if (leaf) {
+        // 잎은 공기 저항을 받아 속도가 줄고 좌우로 흔들리며 내려앉는다.
+        const drag = Math.exp(-2.1 * dt);
+        this.vel[k] = this.vel[k] * drag + Math.sin(age * 9 + i) * dt * 6;
+        this.vel[k + 2] *= drag;
+        this.vel[k + 1] = Math.max(-2.4, this.vel[k + 1] - 9 * dt);
+      } else this.vel[k + 1] -= GRAVITY * dt;
       this.pos[k] += this.vel[k] * dt;
       this.pos[k + 1] += this.vel[k + 1] * dt;
       this.pos[k + 2] += this.vel[k + 2] * dt;
@@ -124,14 +180,27 @@ export class Debris {
         this.vel[k + 1] = Math.abs(this.vel[k + 1]) > 1.5 ? -this.vel[k + 1] * 0.3 : 0;
         this.spin[i] *= 0.6;
       }
-      this.rot[k] += this.spin[i] * dt;
+      if (shape === 'log' || shape === 'beam' || shape === 'tile') {
+        this.rot[k + 2] += (this.rot[k + 2] < 0 ? -1 : 1) * dt * (0.7 + Math.abs(this.spin[i]) * 0.53);
+      }
+      this.rot[k] += this.spin[i] * dt * (leaf || shape === 'log' ? 0.3 : 1);
       this.rot[k + 1] += this.spin[i] * 0.7 * dt;
       const fade = Math.min(1, this.life[i] / (this.maxLife[i] * FADE_PART));
       this.q.setFromEuler(this.e.set(this.rot[k], this.rot[k + 1], this.rot[k + 2]));
       this.p.set(this.pos[k], this.pos[k + 1], this.pos[k + 2]);
-      this.mesh.setMatrixAt(i, this.m4.compose(this.p, this.q, this.s.setScalar(this.size[i] * fade)));
+      const batch = this.batches[shape];
+      batch.setColorAt(batch.count, this.color.setHex(this.tint[i]));
+      batch.setMatrixAt(batch.count++, this.m4.compose(this.p, this.q, this.s.setScalar(this.size[i] * fade)));
     }
     this.alive = alive;
-    this.mesh.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < this.meshes.length; i++) {
+      const m = this.meshes[i];
+      if (m.count < this.previousCounts[i]) m.instanceMatrix.array.fill(0, 16 * m.count, 16 * this.previousCounts[i]);
+      m.visible = m.count > 0;
+      if (m.visible) {
+        m.instanceMatrix.needsUpdate = true;
+        m.instanceColor!.needsUpdate = true;
+      }
+    }
   }
 }

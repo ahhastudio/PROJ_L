@@ -11,7 +11,7 @@ import { projectileHeight } from '../sim/projectiles';
 import { CLASS_ORDER, type ClassesData, type ClassId, type Monster, type PartyStats, type Projectile, type ShotClass, type SimEvent, type SpectacleTuning } from '../sim/types';
 import { KillChain, MAX_TIER, destructionFx, launchBlend, newDestructionFx } from '../spectacle';
 import type { CameraRig } from './camera';
-import { Debris } from './debris';
+import { Debris, type Fragment } from './debris';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
 import { beastPhase, beastSeconds } from '../beast-phase';
@@ -51,6 +51,8 @@ const PROP_DEBRIS_BUDGET = 90;   // 부서진 소품 파편 개수(넘치면 소
 const PROP_DEBRIS_RANGE = 350;
 /** 파편 하나의 크기 상한: 카메라 앞을 막지 않게. */
 const MAX_CHUNK = 2.2;
+const WOODED = new Set<BrokenProp['kind']>(['roundTree', 'roundTree2', 'autumnTree', 'pine', 'pine2', 'snowPine', 'deadTree', 'bush']);
+const HOUSE_PIECES: Fragment[] = ['tile', 'tile', 'beam', 'brick', 'beam', 'brick', 'tile', 'brick'];
 const BURST_BUDGET = 10;     // 맞음 번쩍임·소멸 흩어짐
 const SANCTUARY_SECONDS = 0.8;
 const BREACH_SECONDS = 0.7;
@@ -358,7 +360,9 @@ export class Effects {
         if (this.popBudget > 0 && d.blob > 0) {
           this.popBudget--;
           // 터지기 직전의 흰 번쩍임과 발밑 충격파, 흙먼지(단계 1부터)
-          this.blob(wx, wy, y, (0.5 + size * 0.9) * k, (0.9 + size * 1.5) * k, sp.destruction.flashSeconds + 0.04 * this.tier, d.blob);
+          const flashScale = big ? k : Math.min(1.45, k);
+          this.blob(wx, wy, y, (0.5 + size * 0.9) * flashScale, (0.9 + size * 1.5) * flashScale,
+            sp.destruction.flashSeconds + (big ? 0.04 : 0.01) * this.tier, d.blob);
           const rk = d.ring * (1 + this.chain.level * 0.6 * d.chain);
           this.ring(wx, wy, 0.15, size * 0.8, (3 + size * 3.5) * rk, 0.45, col);
           for (let i = 0; i < d.dust; i++) {
@@ -371,7 +375,19 @@ export class Effects {
         }
         const n = Math.min(this.shardBudget, Math.round((5 + size * 4) * (1 + 0.3 * this.tier)));
         this.shardBudget -= n;
-        for (let i = 0; i < n; i++) this.shard(wx, wy, y, col, size, k);
+        for (let i = 0; i < n; i++) {
+          if (big || i % 3 === 2) {
+            this.shard(wx, wy, y, col, size, k);
+          } else {
+            // 일반 몬스터는 튕겨 나가는 몸 주위로 별이 흩어진다.
+            const a = i * 2.4, speed = 3 + Math.random() * 3;
+            this.spawn(wx, wy, y, i % 2 ? 0xffdf4a : col, {
+              vx: Math.cos(a) * speed, vy: 3 + Math.random() * 4, vz: Math.sin(a) * speed,
+              life: 0.57 + Math.random() * 0.23, s0: Math.min(1.35, (0.76 + size * 0.4) * k),
+              s1: 0.04, grav: 12, additive: false, shape: 'popStar',
+            });
+          }
+        }
         return;
       }
       case 'explode': {
@@ -912,7 +928,8 @@ export class Effects {
     this.color.setHex(Math.random() < 0.06 * this.tier ? 0xffffff : color).multiplyScalar(0.8 + Math.random() * 0.45);
     this.debris.emit({
       x: this.sv.x, y: this.sv.y, z: this.sv.z,
-      vx: Math.cos(a) * sp, vy: (3 + Math.random() * 4) * (0.8 + scale * 0.2), vz: Math.sin(a) * sp,
+      vx: Math.cos(a) * sp + Math.sin(this.lastBearing) * 2, vy: (3 + Math.random() * 4) * (0.8 + scale * 0.2),
+      vz: Math.sin(a) * sp - Math.cos(this.lastBearing) * 2,
       size: Math.min(MAX_CHUNK, (0.7 + Math.random() * 0.7) * (0.7 + radius * 0.5) * scale), color: this.color.getHex(), life: (0.9 + Math.random() * 0.5) * (0.75 + scale * 0.25),
     });
   }
@@ -948,22 +965,80 @@ export class Effects {
     if (!look) return;
     const h = look.height * p.scale;
     const k = this.destructionScale();
-    const n = Math.min(this.propDebrisBudget, Math.max(4, Math.min(12 + this.tier, Math.round((3 + h * 1.2) * (1 + 0.15 * this.tier)))));
+    const house = p.kind === 'cottage' || p.kind === 'cottage2', tree = WOODED.has(p.kind);
+    const count = Math.round((3 + h * 1.2) * (1 + 0.15 * this.tier));
+    const n = Math.min(this.propDebrisBudget, Math.max(house ? 12 : tree ? 10 : 4, Math.min(12 + this.tier, count)));
     this.propDebrisBudget -= n;
     const big = Math.min(2.4, Math.max(0.7, h * 0.3));
     this.tint.setRGB(p.r, p.g, p.b);
+    const push = 1.5 + k * 0.6;
+    simToWorld(Math.sin(this.lastBearing) * push, Math.cos(this.lastBearing) * push, this.fwd);
     for (let i = 0; i < n; i++) {
-      // 많이 쓰인 색일수록 자주(첫 색 절반, 나머지 나눠서)
-      const c = look.colors[Math.random() < 0.5 ? 0 : Math.floor(Math.random() * look.colors.length)];
-      this.color.setHex(c).multiply(this.tint).multiplyScalar(0.85 + Math.random() * 0.3);
-      const a = Math.random() * Math.PI * 2, r = Math.random() * p.reach;
-      simToWorld(p.wx + Math.cos(a) * r, p.wy + Math.sin(a) * r, this.sv, 0.3 + Math.random() * h * 0.9);
-      const sp = (2 + Math.random() * 4) * (0.7 + k * 0.3);
+      let shape: Fragment = 'chunk', tilt: number | undefined;
+      let color = look.colors[Math.random() < 0.5 ? 0 : Math.floor(Math.random() * look.colors.length)];
+      let size = big * (0.6 + Math.random() * 0.8) * k;
+      let y = 0.3 + Math.random() * h * 0.9, life = 1.1 + Math.random() * 0.7;
+      let spread = Math.random() * p.reach, lift = 2 + Math.random() * 5;
+      let a = i * 2.4 + Math.random() * 0.55;
+      const side = i % 2 ? 1 : -1;
+      if (house) {
+        shape = HOUSE_PIECES[i % HOUSE_PIECES.length];
+        if (shape === 'tile') {
+          // 양쪽 지붕은 기울기를 유지한 채 위로 들리고 갈라진다.
+          tilt = -side * 0.54;
+          color = i % 3 ? 0xeb5031 : 0xb72829;
+          a = (side > 0 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.8;
+          spread = 0.69 * p.reach;
+          y = h * (0.66 + Math.random() * 0.17);
+          size = big * (i < 2 ? 1.43 : 0.73);
+          lift = 5.2 + Math.random() * 1.8;
+        } else {
+          const wood = shape === 'beam';
+          color = wood ? 0xb67142 : i % 3 ? 0xffdfae : 0x9c9694;
+          if (wood) tilt = i % 4 ? 1.4 : -1.4;
+          size = big * (0.72 + Math.random() * 0.42);
+          y = h * (0.14 + Math.random() * 0.34);
+          lift *= 0.66;
+        }
+      } else if (tree) {
+        if (p.kind !== 'bush' && i < 2) {
+          shape = 'log';
+          tilt = side * 0.08;
+          spread = 0;
+          y = h * (0.15 + i * 0.25);
+          size = h * 0.29;
+          color = 0xffffff;
+          lift = 1.2 + 1.3 * i;
+        } else if (p.kind === 'deadTree') {
+          shape = 'beam'; color = 0x865333; size = big * 0.46;
+        } else {
+          const snow = p.kind === 'snowPine' && i % 2 === 0;
+          shape = snow ? 'chunk' : 'leaf';
+          color = snow ? 0xf3fcff : p.kind === 'autumnTree' ? (i % 2 ? 0xff9c19 : 0xf04d17)
+            : p.kind.includes('pine') || p.kind === 'snowPine' ? 0x37945a : (i % 2 ? 0x68c946 : 0xb7e53b);
+          size = big * (0.57 + Math.random() * 0.45);
+          y = h * (0.5 + Math.random() * 0.36);
+          lift = 1 + Math.random() * 2.4;
+          life = snow ? 1.2 : 1.8 + Math.random() * 0.55;
+        }
+      }
+      const speed = (shape === 'log' ? 1.6 : shape === 'leaf' ? 7 : 2 + Math.random() * 3) * (0.75 + k * 0.25);
+      this.color.setHex(color).multiply(this.tint).multiplyScalar(0.85 + Math.random() * 0.3);
+      simToWorld(p.wx + Math.cos(a) * spread, p.wy - Math.sin(a) * spread, this.sv, y);
       this.debris.emit({
-        x: this.sv.x, y: this.sv.y, z: this.sv.z,
-        vx: Math.cos(a) * sp, vy: (2 + Math.random() * 5) * (0.75 + k * 0.25), vz: Math.sin(a) * sp,
-        size: Math.min(MAX_CHUNK, big * (0.6 + Math.random() * 0.8) * k), color: this.color.getHex(), life: 1.1 + Math.random() * 0.7,
+        shape, tilt, x: this.sv.x, y: this.sv.y, z: this.sv.z,
+        vx: Math.cos(a) * speed + this.fwd.x, vy: lift * (0.84 + k * 0.16), vz: Math.sin(a) * speed + this.fwd.z,
+        size: Math.min(MAX_CHUNK, size), color: this.color.getHex(), life,
       });
+    }
+    if ((house || tree) && this.popBudget > 0) {
+      if (this.tier < 2) this.popBudget--;
+      for (let i = 0; i < 4; i++) {
+        this.spawn(p.wx, p.wy, 0.35, house ? 0xf2d7b9 : 0xc19a61, {
+          vx: Math.cos(i * 1.57) * 3, vy: 1 + Math.random(), vz: Math.sin(i * 1.57) * 3,
+          life: 0.52, s0: 0.62 * big, s1: 1.65 * big, grav: 0.8, additive: false, op: 0.78, shape: 'puff',
+        });
+      }
     }
     if (this.tier >= 2 && this.popBudget > 0) {
       this.popBudget--;
