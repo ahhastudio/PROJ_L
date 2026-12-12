@@ -29,6 +29,11 @@ export function resetProgress(kv: KV): void {
 
 class BadSave extends Error {}
 
+/** 지도 안개 글자: base64 글자만, 너무 길면 버린다(망가졌으면 처음 상태). */
+function cleanFog(v: unknown): string {
+  return typeof v === 'string' && v.length <= 20000 && /^[A-Za-z0-9+/]*$/.test(v) ? v : '';
+}
+
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
@@ -115,6 +120,7 @@ function parse(raw: string, data: GameData): Progress {
     main: CLASS_ORDER.includes(o.main as ClassId) ? (o.main as ClassId) : 'sword',
     cooldowns: cleanCooldowns(o.cooldowns, data.balance.union.cooldown),
     unionSeen: cleanBool(o.unionSeen),
+    fog: cleanFog(o.fog),
   };
 }
 

@@ -278,4 +278,6 @@ export interface Progress {
   cooldowns: Record<ClassId, number>;
   /** 합동기 긴 포즈 연출을 이미 봤나(처음 한 번만 길게) */
   unionSeen: boolean;
+  /** 밝혀진 지도 칸(sim/fog.ts의 글자, 비면 처음 상태) */
+  fog: string;
 }
