@@ -117,6 +117,8 @@ const requested = new Set<string>();
 export const HERO_TIMEOUT_MS = 12000;
 /** 용사 종류: 넷이 한 묶음으로 glb가 되거나 모두 도형으로 남는다(파티가 섞이지 않게). */
 const HERO_KINDS: ReadonlySet<string> = new Set<string>(CLASS_ORDER);
+/** 시작하자마자 마당(200m 문지기 고리)에서 보이는 몬스터: 용사처럼 시작 전에 기다린다(늦으면 그 종류만 도형). */
+const EARLY_KINDS: ReadonlySet<string> = new Set<string>(['gatekeeper']);
 
 function assetUrl(file: string): string {
   // GitHub Pages 하위 경로(--base=./)에서도 맞도록 BASE_URL 기준
@@ -172,7 +174,20 @@ export async function preloadAssets(opts: PreloadOptions = {}): Promise<PreloadR
     glbColors.set(kind, new THREE.Color(list[kind].color).getHex());
   };
 
-  // 1단계: 용사 묶음(전부 아니면 전무)
+  // 1단계: 용사 묶음(전부 아니면 전무)과, 같은 시간 제한 안에서 처음부터 보이는 몬스터
+  const early = kinds.filter((k) => EARLY_KINDS.has(k)).map(async (kind) => {
+    try {
+      const template = await templateOf(kind);
+      if (!primitiveKinds.has(kind)) register(kind, template);
+    } catch (err) {
+      console.warn(`glb를 불러오지 못해 도형 배우를 씁니다: ${kind}`, err);
+    }
+  });
+  let earlyTimer: ReturnType<typeof setTimeout> | undefined;
+  const earlyDone = Promise.race([
+    Promise.all(early),
+    new Promise<void>((res) => { earlyTimer = setTimeout(res, opts.heroTimeoutMs ?? HERO_TIMEOUT_MS); }),
+  ]).finally(() => clearTimeout(earlyTimer));
   const heroes = kinds.filter((k) => HERO_KINDS.has(k));
   if (heroes.length > 0) {
     const set = Promise.all(heroes.map(templateOf));
@@ -190,8 +205,10 @@ export async function preloadAssets(opts: PreloadOptions = {}): Promise<PreloadR
     }
   }
 
+  await earlyDone;
+
   // 2단계: 몬스터는 뒤에서
-  const background = Promise.all(kinds.filter((k) => !HERO_KINDS.has(k)).map(async (kind) => {
+  const background = Promise.all(kinds.filter((k) => !HERO_KINDS.has(k) && !EARLY_KINDS.has(k)).map(async (kind) => {
     try {
       const template = await templateOf(kind);
       if (primitiveKinds.has(kind)) {
@@ -203,7 +220,7 @@ export async function preloadAssets(opts: PreloadOptions = {}): Promise<PreloadR
       // 파일이 없거나 깨졌으면 그 종류만 도형 배우로 남는다
       console.warn(`glb를 불러오지 못해 도형 배우를 씁니다: ${kind}`, err);
     }
-  })).then(() => undefined);
+  }).concat(early)).then(() => undefined);
   return { background };
 }
 
