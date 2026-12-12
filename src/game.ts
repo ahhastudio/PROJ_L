@@ -305,6 +305,10 @@ export class Game {
   private readonly poseEye = new THREE.Vector3();
   private readonly poseLook = new THREE.Vector3();
   private pendingEndingClose = false;
+  /** 새 기록 창을 닫았다(다음 프레임에 화면을 까맣게 덮기 시작) */
+  private pendingBestClose = false;
+  /** 새 기록 창을 닫은 뒤 까매질 때까지 남은 초(0보다 크면 기다리는 중) */
+  private bestLeave = 0;
   private pendingTreeClose = false;
   private usingTouch = false;
   private readonly doubleTap: DoubleTap;
@@ -443,6 +447,8 @@ export class Game {
   private tick(dt: number): void {
     // 패널을 닫은 키·버튼의 처리기 안이 아니라 여기(다음 프레임)에서 입력을 되살린다
     if (this.pendingTreeClose) { this.pendingTreeClose = false; this.closeTree(); this.input.resume(); }
+    if (this.pendingBestClose) { this.pendingBestClose = false; this.blackout.close(); this.bestLeave = FADE_OUT; }
+    if (this.bestLeave > 0 && (this.bestLeave -= dt) <= 0) { this.bestLeave = 0; this.input.resume(); this.leaveResult(); }
     if (this.pendingEndingClose) { this.pendingEndingClose = false; this.leaveEnding(); this.input.resume(); }
     if (this.title) { this.titleFrame(dt); return; }
     const s = this.input.poll(dt);
@@ -912,7 +918,7 @@ export class Game {
     this.spectacle.run(dt, speed, !sim.finished, this.effects.chainLevel);
     if (sim.finished) {
       r.linger += dt;
-      if (r.linger >= LINGER_SECONDS - FADE_OUT && !this.endsStory(r)) this.blackout.close();
+      if (r.linger >= LINGER_SECONDS - FADE_OUT && !this.endsStory(r) && !this.bestAhead(r)) this.blackout.close();
       if (r.linger >= LINGER_SECONDS) this.endRun();
     }
   }
@@ -1102,11 +1108,20 @@ export class Game {
     if (ending) { this.input.suspend(); this.startEnding(); return; }
     this.resultKind = 'run';
     if (bonus.newBest) {
+      // 새 기록은 창으로 보여 주고, 누른 뒤에야 화면이 까매지며 잠드는 화면으로 넘어간다
       this.audio.play('best', .56);
       this.coins.drop(bonus.bestBonus, this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.35, 8);
-      if (r.landmarks.length === 0) this.hud.toast(`New best ${formatDistance(result.distance)} · Bonus +${formatNumber(bonus.bestBonus)}`);
+      this.input.suspend();
+      this.resultPanel.showBest(Math.min(result.distance, this.data.balance.roadLength), bonus.bestBonus, () => { this.pendingBestClose = true; });
+      return;
     }
     this.leaveResult();
+  }
+
+  /** 이번 판이 끝나면 새 최고 기록인가(그러면 창을 먼저 띄우므로 화면을 미리 까맣게 덮지 않는다). */
+  private bestAhead(r: RunState): boolean {
+    const res = r.sim.result();
+    return !res.peaceful && Math.min(res.distance, this.data.balance.roadLength) > this.progress.bestDistance;
   }
 
   /** 판·습격이 끝났다: 습격 준비가 됐으면 습격, 아니면 바로 마당. */

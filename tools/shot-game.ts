@@ -116,6 +116,9 @@ async function untilResult(ctx: ScenarioCtx): Promise<DebugState> {
 
 /** 판·습격이 끝나면 패널도 스킬트리도 없이 곧바로 마당이다. */
 async function closeResultToYard(ctx: ScenarioCtx, _key = ''): Promise<DebugState> {
+  // 새 기록 창이 떠 있으면 눌러서 닫는다(창은 열리고 0.6초 뒤부터 닫힌다)
+  const s0 = await waitState(ctx, '판 끝', (s) => s.mode !== 'run');
+  if (s0.resultOpen) { await ctx.page.waitForTimeout(700); await ctx.page.keyboard.press('Space'); }
   return waitState(ctx, '마당', (s) => s.mode === 'yard' && !s.suspended && !s.treeOpen && !s.resultOpen);
 }
 
@@ -139,6 +142,7 @@ const gameMap: Scenario = async (ctx) => {
   for (const b of [0.6, -1.4]) {
     await page.evaluate((x) => window.__game!.debugFire(x, 0.3), b);
     await untilResult(ctx);
+    await closeResultToYard(ctx);
     await frames(ctx, 2);
   }
   const fog = await fogOf();
@@ -325,7 +329,12 @@ const gameResult: Scenario = async (ctx) => {
   await page.evaluate(() => window.__game!.debugFire(0, 1));
   const r = await untilResult(ctx);
   console.log(`  새 게임 정북 만충: 처치 ${r.kills}, 골드 ${r.runGold?.toFixed(2)}, 거리 ${r.lead?.toFixed(0)}m`);
-  check(ctx, r.mode === 'yard' && !r.suspended && !r.treeOpen && !r.resultOpen, `판이 끝나면 패널·스킬트리 없이 마당 (${r.mode})`);
+  const best = await waitState(ctx, '새 기록 창', (s) => s.resultOpen);
+  check(ctx, best.mode === 'result', `새 기록이면 창이 먼저 뜨고, 잠드는 화면은 아직 아니다 (${best.mode})`);
+  await frames(ctx, 3);
+  await snap(ctx, 'game-result-best');
+  const back = await closeResultToYard(ctx);
+  check(ctx, back.mode === 'yard' && !back.treeOpen && !back.resultOpen, `창을 닫으면 마당으로 (${back.mode})`);
   const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null') as { runs: number; bestDistance: number } | null, SAVE_KEY);
   check(ctx, saved?.runs === 1 && (saved?.bestDistance ?? 0) > 100, `판이 끝나면 저장 (runs ${saved?.runs}, best ${saved?.bestDistance?.toFixed(0)})`);
   await frames(ctx, 3);
