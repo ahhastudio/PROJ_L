@@ -1251,11 +1251,16 @@ const gameUnion: Scenario = async (ctx) => {
     await page.waitForTimeout(400);
     await page.screenshot({ path: ctx.file(`game-union-${tag}-flight`), timeout: 120_000 });
     console.log(ctx.file(`game-union-${tag}-flight`));
-    await page.evaluate(() => { window.__game!.debugFreezeUnion({ blast: 6 }); window.__shotFreeze = false; });
-    await snapWhenFrozen(ctx, `game-union-${tag}-blast`);
+    // 남은 판은 실제 시간으로 빨리 끝낸다(느린 그래픽에서 1/30초씩이면 한참 걸린다)
+    await page.evaluate(() => { window.__game!.debugFrameDt(null); window.__shotFreeze = false; });
     const end = await untilResult(ctx);
     check(ctx, (end.kills ?? 0) > 0, `${tag}: 처치 ${end.kills}`);
     await closeResultToYard(ctx, 'Enter');
+    // 합동기가 끝난 뒤 마당에 남는 것이 없어야 한다
+    await page.evaluate(() => window.__game!.debugAutoFire(false));
+    await frames(ctx, 30);
+    await snap(ctx, `game-union-${tag}-after`);
+    await page.evaluate(() => window.__game!.debugAutoFire(true));
     await page.evaluate(() => window.__game!.debugFrameDt(null));
   };
   await shoot(['Digit3'], ['mage'], 'sword_mage', '2', (p) => p > 0.5);
