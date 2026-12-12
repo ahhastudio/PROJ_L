@@ -3,3 +3,4 @@ dist
 .superpowers
 shots/
 __pycache__/
+.astra/
