@@ -3,7 +3,8 @@
 // 장면 맨 마지막에 그려지고 깊이를 보지 않는다. HTML이 아니라 캔버스 안이므로 포인터 입력을 가로채지 않는다.
 // 모든 층이 0이면 사각형을 숨겨 비용이 없다.
 import * as THREE from 'three';
-import { DUO_SHADER } from './duo-cut';
+import { CUT_ART, DUO_SHADER } from './duo-cut';
+import { TRIO_SHADER } from './trio-cut';
 import { CUT_FAR, CUT_SLANT } from './cut-in';
 
 /** 컷인 조각 최대 수(파티 인원). */
@@ -18,7 +19,7 @@ export interface ScreenFxState {
   edge: number;
   tint: THREE.Color; flashColor: THREE.Color;
   /** 컷인 조각 수(0이면 없음), 조각별 들어온 정도·색, 빠져나가기 */
-  cutProgress: number; duoClasses: THREE.Vector2;
+  cutProgress: number; cutClasses: THREE.Vector3;
   cutCount: number; cutAppear: number[]; cutColors: THREE.Color[]; cutOut: number;
   /** 용사 자리 비우기: 숄더뷰의 파티가 선 화면 영역(uv 가운데 x·y, 반지름 x·y)에서 가장자리 빛·집중선·빛줄기를 이만큼(0..1) 걷어 낸다 */
   keep: number; keepRect: THREE.Vector4;
@@ -35,7 +36,8 @@ const FRAG = /* glsl */ `
 #define CUT_SLANT ${CUT_SLANT.toFixed(3)}
 #define CUT_LOG ${Math.log2(CUT_FAR + 1).toFixed(6)}
 varying vec2 vUv;
-uniform vec2 uRes, uDuoClasses;
+uniform vec2 uRes;
+uniform vec3 uCutClasses;
 uniform float uCutProgress;
 uniform float uTime, uFocus, uSpeed, uDark, uFlash, uPulse, uGather, uEdge, uDpr, uCutN, uCutOut;
 uniform vec3 uTint, uFlashColor, uGrade;
@@ -55,7 +57,9 @@ float cutNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0
 float cutDist(vec2 uv) { return exp2(texture2D(uCutDepth, uv).x * CUT_LOG) - 1.0; }
 float appearOf(int i) { return i == 0 ? uCutAppear.x : i == 1 ? uCutAppear.y : i == 2 ? uCutAppear.z : uCutAppear.w; }
 
+${CUT_ART}
 ${DUO_SHADER}
+${TRIO_SHADER}
 void main() {
   vec2 uv = vUv;
   vec2 px = uv * uRes;
@@ -127,9 +131,10 @@ void main() {
   if (uFlash > 0.0) acc = over(acc, uFlashColor, uFlash);
 
   // 발사 컷인: 화면을 비스듬히 나눈 잉크 만화 칸 n개(칸마다 번갈아 위·아래에서 내리꽂힌다)
-  if (uCutN == 2.0) {
+  if (uCutN == 2.0 || uCutN == 3.0) {
     float opacity = smoothstep(0.0, 0.075, uCutProgress) * (1.0 - uCutOut * uCutOut);
-    acc = over(acc, duoCut(uv, aspect, uCutProgress), opacity);
+    vec3 panel = uCutN == 3.0 ? trioCut(uv, aspect, uCutProgress) : duoCut(uv, aspect, uCutProgress);
+    acc = over(acc, panel, opacity);
   } else if (uCutN > 0.5) {
     float n = uCutN;
     bool wide = aspect >= 1.0;
@@ -205,7 +210,7 @@ export class ScreenFx {
   readonly state: ScreenFxState = {
     focus: 0, speed: 0, dark: 0, flash: 0, pulse: 0, gather: 0, edge: 0,
     tint: new THREE.Color(1, 1, 1), flashColor: new THREE.Color(1, 1, 1),
-    cutProgress: 0, duoClasses: new THREE.Vector2(),
+    cutProgress: 0, cutClasses: new THREE.Vector3(),
     cutCount: 0, cutAppear: [0, 0, 0, 0], cutOut: 0,
     cutColors: [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()],
     keep: 0, keepRect: new THREE.Vector4(0.25, 0.3, 0.25, 0.35),
@@ -223,7 +228,7 @@ export class ScreenFx {
         uFocus: { value: 0 }, uGather: { value: 0 }, uEdge: { value: 0 }, uDpr: { value: 1 }, uSpeed: { value: 0 }, uDark: { value: 0 }, uFlash: { value: 0 }, uPulse: { value: 0 },
         uTint: { value: new THREE.Vector3() }, uFlashColor: { value: new THREE.Vector3() },
         uGrade: { value: new THREE.Vector3(0.05, 0.02, 0.1) },
-        uDuoClasses: { value: this.state.duoClasses }, uCutProgress: { value: 0 },
+        uCutClasses: { value: this.state.cutClasses }, uCutProgress: { value: 0 },
         uCutN: { value: 0 }, uCutOut: { value: 0 }, uCutAppear: { value: new THREE.Vector4() },
         uCutCol: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
         uCutTex: { value: cut.texture }, uCutDepth: { value: cut.depthTexture },

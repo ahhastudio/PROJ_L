@@ -5,13 +5,13 @@ import * as THREE from 'three';
 import type { ClassId, SpectacleTuning } from '../sim/types';
 import { CLASS_ORDER } from '../sim/types';
 import {
-  CutIn, HitStop, MAX_TIER, chargeLayers, cutInSeconds, flightFx, newChargeLayers, newFlightFx, perTier,
+  CutIn, HitStop, MAX_TIER, chargeLayers, cutInSeconds, flightFx, hasTeamCut, newChargeLayers, newFlightFx, perTier,
 } from '../spectacle';
 import type { Actor } from './assets';
 import type { Party } from './actors';
 import type { CameraRig } from './camera';
 import { ChargeFx } from './charge-fx';
-import { CUTIN_LAYER, CutInRenderer } from './cut-in';
+import { CUTIN_LAYER, CutInRenderer, orderCutCast } from './cut-in';
 import type { ImpactSink } from './effects';
 import { MAX_CUT_SLIVERS, ScreenFx, srgbColor } from './screen-fx';
 import type { Stage } from './scene';
@@ -38,7 +38,7 @@ export class SpectacleView implements ImpactSink {
   /** 컷인 동안(그리고 그 뒤 잠깐) 차지 연출을 붙잡아 둔다 */
   private held = 0;
   private heldRatio = 0;
-  private readonly duoActors: Actor[] = [];
+  private readonly cutActors: Actor[] = [];
   private readonly cutObjects: THREE.Object3D[] = [];
   private speed = 0;
   private pendingKick = false;
@@ -143,16 +143,14 @@ export class SpectacleView implements ImpactSink {
     this.rig.fovScale = 1;
     this.hitStopper.resetRun();
     this.cutObjects.length = 0;
-    this.duoActors.length = 0;
-    const cast = this.party.members.filter(m => union.includes(m.cls) && m.visible && !m.cleaning);
-    // 2인일 때는 직업 순서와 관계없이 플레이어가 앞에 선다.
-    if (cast.length === 2 && cast[1].cls === this.party.main) cast.reverse();
+    this.cutActors.length = 0;
+    const cast = orderCutCast(this.party.members.filter(m => union.includes(m.cls) && m.visible && !m.cleaning), this.party.main);
     for (const m of cast) {
       const i = this.cutObjects.length;
       this.screen.state.cutColors[i].set(this.t.colors[m.cls]);
-      if (cast.length === 2) {
-        this.duoActors.push(m.actor);
-        this.screen.state.duoClasses.setComponent(i, CLASS_ORDER.indexOf(m.cls));
+      if (hasTeamCut(cast.length)) {
+        this.cutActors.push(m.actor);
+        this.screen.state.cutClasses.setComponent(i, CLASS_ORDER.indexOf(m.cls));
       }
       this.cutObjects.push(m.actor.object);
     }
@@ -243,13 +241,16 @@ export class SpectacleView implements ImpactSink {
     this.frameNo++;
     // 느린 기기(평균 24fps 미만)에서는 컷인 얼굴을 두 프레임에 한 번만 다시 그린다(그림은 남아 있다)
     const slow = this.avgDt > 1 / 24;
-    if (this.cutIn.active && (!slow || (this.frameNo & 1) === 0 || this.firstCutFrame)) {
+    // 짧은 합류 동작에서는 프레임을 거르면 자고 있는 표정으로 발사할 수 있다.
+    const trio = this.cutActors.length === 3;
+    const arriving = trio && this.cutIn.progress >= 0.18 && this.cutIn.progress < 0.66;
+    if (this.cutIn.active && (!slow || arriving || (this.frameNo & 1) === 0 || this.firstCutFrame)) {
       this.firstCutFrame = false;
-      for (const a of this.duoActors) a.setDuoPose?.(this.cutIn.progress);
       try {
+        this.cutActors.forEach((a, i) => a.setCutPose?.(this.cutIn.progress, trio ? i : undefined));
         this.cutRenderer.render(this.cutObjects, this.cutIn.progress, this.party.members.map((m) => m.actor.object));
       } finally {
-        for (const a of this.duoActors) a.setDuoPose?.(null);
+        for (const a of this.cutActors) a.setCutPose?.(null);
       }
     }
     this.chargeFx.economy = slow;
