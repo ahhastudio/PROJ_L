@@ -21,14 +21,15 @@ export function fogRuns(fog: Fog, ring: number): [number, number][] {
   return out;
 }
 
-interface Cached { version: number; R: number; path: Path2D; }
-const cache = new WeakMap<Fog, Map<number, Cached>>();
+interface Cached { version: number; path: Path2D; }
+const cache = new WeakMap<Fog, Map<string, Cached>>();
 
-/** 정북이 위인 반지름 R 지도의 안개 모양(fog.version과 R이 바뀔 때만 다시 만든다). */
+/** 정북이 위인 반지름 R 지도의 안개 모양(fog.version·R·max가 바뀔 때만 다시 만든다). */
 export function fogPath(fog: Fog, R: number, max: number): Path2D {
   let byR = cache.get(fog);
   if (!byR) cache.set(fog, (byR = new Map()));
-  const hit = byR.get(R);
+  const key = `${R}:${max}`;
+  const hit = byR.get(key);
   if (hit && hit.version === fog.version) return hit.path;
   const path = new Path2D();
   for (let ring = 0; ring < fog.rings; ring++) {
@@ -44,7 +45,7 @@ export function fogPath(fog: Fog, R: number, max: number): Path2D {
       path.closePath();
     }
   }
-  byR.set(R, { version: fog.version, R, path });
+  byR.set(key, { version: fog.version, path });
   return path;
 }
 

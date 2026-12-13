@@ -149,6 +149,11 @@ const gameMap: Scenario = async (ctx) => {
   const fog = await fogOf();
   check(ctx, fog.length > 0, `쏜 길이 지도에 저장된다 (${fog.length}자)`);
   await snap(ctx, 'game-map-mini');
+  // + 단추 두 번: 가까이 확대해 밝힌 길이 크게 보인다(전체 지도는 열리지 않는다)
+  for (let i = 0; i < 2; i++) await page.click('.hud-map-zoom button[aria-label="Zoom in"]');
+  await frames(ctx, 3);
+  check(ctx, !(await visible(ctx, '.world-map')), '확대 단추는 전체 지도를 열지 않는다');
+  await snap(ctx, 'game-map-mini-zoom');
   await page.keyboard.press('KeyM');
   await frames(ctx, 3);
   check(ctx, await visible(ctx, '.world-map'), 'M을 누르면 전체 지도가 뜬다');
@@ -161,6 +166,7 @@ const gameMap: Scenario = async (ctx) => {
   await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
   await frames(ctx, 2);
+  await snap(ctx, 'game-map-mini-open');
   await page.keyboard.press('KeyM');
   await frames(ctx, 3);
   await snap(ctx, 'game-map-open');
