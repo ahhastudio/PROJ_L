@@ -63,6 +63,9 @@ function cleanCleanup(v: unknown, cap: number): Progress['cleanup'] {
   for (const c of v.classes as unknown[]) {
     if (CLASS_ORDER.includes(c as ClassId) && !classes.includes(c as ClassId)) classes.push(c as ClassId);
   }
+  if (typeof v.duration === 'number' && Number.isFinite(v.duration)) {
+    return { classes, remaining, duration: Math.min(cap, Math.max(remaining, v.duration)) };
+  }
   return { classes, remaining };
 }
 

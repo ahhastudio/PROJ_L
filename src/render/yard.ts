@@ -6,6 +6,7 @@ import type { GameData } from '../sim/types';
 import { OcclusionTrack, approachAlpha, type Point3 } from '../yard-occlusion';
 import { garden, house, type PropKind, type PropModel } from './models';
 import type { Stage } from './scene';
+import { YardRepairs } from './repairs';
 import { addOutline, toonMaterial } from './toon';
 import { barrels, bench, clothesline, fenceSpikes, hammock, mailbox, path, ringFence, well, woodpile, yardGate } from './yard-models';
 
@@ -61,6 +62,7 @@ function fadablesOf(root: THREE.Object3D): Fadable[] {
 export class Yard {
   private readonly faders: Fader[] = [];
   private readonly house: Fader;
+  readonly repairs = new YardRepairs(house());
   /** 울타리 칸들 */
   private readonly fence: { fader: Fader; bearing: number; spikes: THREE.Mesh | null }[] = [];
   /** 습격 때만 솟는 것들(울타리 칸과 돌문)과 솟은 정도 0..1 */
@@ -84,7 +86,8 @@ export class Yard {
     };
 
     // 집: 문이 정북(울타리 문 쪽)을 본다
-    const h = house();
+    stage.origin.add(this.repairs.ground);
+    const h = this.repairs.cottage;
     h.scale.setScalar(HOUSE_SCALE);
     stage.place(h, 0, 0, 0);
     h.rotation.y = Math.PI / 2;           // 모델의 문(+x)을 북(-z)으로

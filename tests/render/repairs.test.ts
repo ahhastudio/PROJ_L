@@ -1,0 +1,52 @@
+import { readFileSync } from 'node:fs';
+import { Group } from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { describe, expect, it } from 'vitest';
+import { preloadProps } from '../../src/render/prop-assets';
+import { YardRepairs } from '../../src/render/repairs';
+import { applyRaidResult, newProgress, tickCleanup } from '../../src/sim/progress';
+import { Rng } from '../../src/sim/rng';
+import { GAME_DATA } from '../../src/sim/data';
+import { loadProgress, saveProgress } from '../../src/save/save';
+
+describe('raid aftermath', () => {
+  it('keeps a shortened repair schedule through a save and returns to the original house', async () => {
+    const file = readFileSync('public/assets/repairs.glb');
+    const gltf = await new GLTFLoader().parseAsync(Uint8Array.from(file).buffer, '');
+    await preloadProps(async (url) => url.endsWith('/repairs.glb') ? gltf : { scene: new Group() });
+    const house = new Group();
+    const repair = new YardRepairs(house);
+    const visible = () => repair.cottage.children.filter(o => o.visible);
+    const debris = () => repair.ground.children.filter(o => o.visible && o.name.startsWith('yard')).map(o => o.name);
+    expect(visible()).toEqual([house]);
+    expect(repair.ground.visible).toBe(false);
+
+    const p = newProgress();
+    p.levels = { house_tidy: 5, archer_unlock: 1 };
+    applyRaidResult(p, false, 0, ['sword', 'archer'], GAME_DATA, new Rng(2));
+    const total = p.cleanup.duration!;
+    expect(total).toBeLessThan(GAME_DATA.balance.cleanupSeconds / 2);
+    repair.update(p.cleanup.remaining, total, 0);
+    expect(visible().map(o => o.name)).toEqual(['houseWreck']);
+    expect(debris()).toHaveLength(4);
+    tickCleanup(p, total * 0.32);
+    let raw = '';
+    const kv = { getItem: () => raw, setItem: (_: string, v: string) => { raw = v; }, removeItem: () => {} };
+    saveProgress(kv, p);
+    const loaded = loadProgress(kv, GAME_DATA);
+    expect(loaded.cleanup).toEqual(p.cleanup);
+    repair.update(loaded.cleanup.remaining, loaded.cleanup.duration!, 0);
+    expect(debris()).toHaveLength(3);
+    tickCleanup(loaded, total * 0.4);
+    repair.update(loaded.cleanup.remaining, total, 1);
+    expect(visible().map(o => o.name)).toEqual(['housePatch']);
+    expect(debris()).toEqual(['yardMud', 'yardLeaves']);
+    tickCleanup(loaded, total);
+    repair.update(loaded.cleanup.remaining, total, 0);
+    expect(visible()).toEqual([house]);
+    expect(debris()).toEqual([]);
+    repair.update(0, total, 1);
+    repair.update(0, total, 0);
+    expect(repair.ground.visible).toBe(false);
+  });
+});

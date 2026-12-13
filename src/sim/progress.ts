@@ -88,7 +88,7 @@ function finishWonder(p: Progress, id: WonderId): void {
 }
 
 export function raidReady(p: Progress): boolean {
-  return p.foePending !== null || (p.raidPending && p.cleanup.remaining <= 0);
+  return p.foePending !== null || (p.raidPending && (p.cleanup.remaining <= 0 || p.cleanup.classes.length === 0));
 }
 
 /** 습격 결과 반영(foe: 화가 나서 온 무리면 습격 횟수에 세지 않는다. bossKilled: 우두머리를 잡았다). 실패하면 동료(주인공이 아닌 해금 직업) 중 일부가 집 정리에 불려가고, 그 직업들을 돌려준다. */
@@ -99,6 +99,7 @@ export function applyRaidResult(
   if (foe) p.foePending = null;
   if (foe === 'dragon' && bossKilled) finishWonder(p, 'dragon');
   if (success) {
+    if (!p.cleanup.classes.length) p.cleanup = { classes: [], remaining: 0 };
     if (foe) return [];
     p.raidsCleared += 1;
     p.raidPending = false;
@@ -109,14 +110,16 @@ export function applyRaidResult(
   const pool = unlocked.filter((c) => c !== p.main);
   const picked: ClassId[] = [];
   for (let i = 0; i < count; i++) picked.push(pool.splice(rng.int(0, pool.length - 1), 1)[0]);
-  p.cleanup = { classes: picked, remaining: count > 0 ? data.balance.cleanupSeconds * computeStats(p, data).house.tidy : 0 };
+  // 혼자일 때도 집은 망가지지만 조작과 재도전은 막지 않는다.
+  const duration = data.balance.cleanupSeconds * computeStats(p, data).house.tidy;
+  p.cleanup = { classes: picked, remaining: duration, duration };
   return picked;
 }
 
 export function tickCleanup(p: Progress, dt: number): void {
   if (p.cleanup.remaining <= 0) return;
   p.cleanup.remaining = Math.max(0, p.cleanup.remaining - dt);
-  if (p.cleanup.remaining === 0) p.cleanup.classes = [];
+  if (p.cleanup.remaining === 0) p.cleanup = { classes: [], remaining: 0 };
 }
 
 /** 그 직업이 주인공이 될 수 있나: 고용했고 집을 정리하는 중이 아니다. */

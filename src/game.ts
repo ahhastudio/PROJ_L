@@ -780,6 +780,10 @@ export class Game {
   /** 집 정리 시간: 남은 초가 바뀌면 저장, 끝나면 파티로 돌려보낸다. */
   private cleanupFrame(dt: number): void {
     const c = stepCleanup(this.progress, dt);
+    const { remaining, duration, classes } = this.progress.cleanup;
+    this.world.setCleanup(remaining, duration ?? this.data.balance.cleanupSeconds, dt);
+    // 혼자 남으면 주인공이 가만히 있을 때 마당을 쓴다
+    this.party.sweepWhenIdle = this.flow.mode === 'yard' && remaining > 0 && !classes.length;
     if (c.save) saveProgress(this.kv, this.progress);
     if (!c.ended) return;
     this.refreshParty();

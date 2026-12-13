@@ -16,6 +16,7 @@
 | `demonLord.glb` | KayKit Character Pack: Adventurers 1.0 (뼈대만) | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 | 뼈대 CC0 1.0, 몸·얼굴은 이 프로젝트의 것 | `tools/bake-mobs.py`로 머리·머리카락·몸·옷을, `tools/bake-faces.py`로 표정 그림을 새로 만듦 |
 | `miniboss.glb` | KayKit Character Pack: Adventurers 1.0 (뼈대만) | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 | 뼈대 CC0 1.0, 몸·얼굴은 이 프로젝트의 것 | `tools/bake-mobs.py`로 머리·머리카락·몸·옷을, `tools/bake-faces.py`로 표정 그림을 새로 만듦 |
 | `mobs.glb` | 이 프로젝트 | - | 이 프로젝트의 것 | `tools/bake-mobs.py`로 습격 떼에 쓰는 가벼운 몸을 구움 |
+| `repairs.glb` | 이 프로젝트 | - | 이 프로젝트의 것 | `tools/bake-repairs.py`로 습격 뒤의 집과 마당을 만듦 |
 | `lumpy.glb` | 이 프로젝트 | - | 이 프로젝트의 것 | `tools/bake-lumpy.py`로 집·나무를 새로 만듦 |
 | `archer.glb` | KayKit Character Pack: Adventurers 1.0 (뼈대만) | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 | 뼈대 CC0 1.0, 몸·얼굴은 이 프로젝트의 것 | `tools/bake-lazy.py`로 머리·머리카락·몸·옷을, `tools/bake-faces.py`로 표정 그림을 새로 만듦 |
 | `mage.glb` | KayKit Character Pack: Adventurers 1.0 (뼈대만) | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 | 뼈대 CC0 1.0, 몸·얼굴은 이 프로젝트의 것 | `tools/bake-lazy.py`로 머리·머리카락·몸·옷을, `tools/bake-faces.py`로 표정 그림을 새로 만듦 |
