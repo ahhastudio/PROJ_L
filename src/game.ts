@@ -35,7 +35,7 @@ import { chaseView, endGlide, launchSpeedCap } from './chase';
 import { StowGate } from './barrage';
 import { STRIKE_AT } from './render/hero-pose';
 import { FlightWindow } from './render/flight-window';
-import { Blackout, FADE_OUT, napCamera, wakes } from './nap';
+import { Blackout, FADE_OUT } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
 import { BeastFlight, SOLO_SECONDS, beastCamera } from './beast-phase';
 import { formationCenter } from './formation';
@@ -476,7 +476,7 @@ export class Game {
   private musicScene() {
     if (this.title) return 'title';
     if (this.finale) return this.finale.atHome ? 'home' : 'lord';
-    if (this.intro || this.unlocks?.playing || this.flow.mode === 'tree' || this.blackout.showing) return 'quiet';
+    if (this.intro || this.unlocks?.playing || this.flow.mode === 'tree') return 'quiet';
     if (this.flow.mode === 'raid') return 'raid';
     if (this.flow.mode === 'run') return this.run?.sim.union?.members.length === 4 ? 'team' : 'flight';
     return 'yard';
@@ -540,12 +540,11 @@ export class Game {
       raid: this.raid?.info ?? null, house: this.raid?.sim.house, fence: this.raid?.sim.fence, placing: this.flow.mode === 'raid' && this.raid?.clock.phase === 'place', joined: this.pick.joined, fresh: [...this.fresh],
     }, this.data);
     hud.gold = Math.max(0, hud.gold - this.coins.flow.pending);      // 날아가는 금화는 닿을 때 더해 보인다
-    hud.napping = this.blackout.showing;
     hud.canBuy = mode === 'yard' && this.data.nodes.some((n) => canBuy(this.progress, n.id, this.data));
-    if (this.firstPlay && this.flow.mode === 'yard' && !hud.napping) {
+    if (this.firstPlay && this.flow.mode === 'yard') {
       hud.hint = firstPlayHint(this.progress, this.charge, hud.canBuy, s.usingTouch);
     }
-    if (this.flow.mode === 'yard' && !this.progress.demonLordDefeated && !hud.napping
+    if (this.flow.mode === 'yard' && !this.progress.demonLordDefeated
       && fourAwake(this.stats, this.party.chargers)) {
       const lock = castleAim({ ox: this.x, oy: this.y, bearing: this.viewBearing, pitch: firedPitch(this.pitch, this.data.balance.camera), chargeRatio: this.charge }, this.data.zones.demonLordAt);
       if (lock) hud.teamName = 'Castle locked';
@@ -623,11 +622,6 @@ export class Game {
   // ---------- 마당 ----------
 
   private yardFrame(s: InputState, dt: number): void {
-    if (this.blackout.showing) {
-      if (!wakes(s)) { this.napFrame(dt); return; }
-      this.blackout.wake();
-    }
-    this.party.setAsleep(null);
     if (this.stowed.length === 0 && this.raidHeld && !this.flow.charging) { this.startHeldRaid(); return; }
     if (s.openTree && !this.flow.charging) { this.openTree(); return; }
     const b = this.data.balance;
@@ -844,19 +838,6 @@ export class Game {
       this.windows.push(new FlightWindow(this.stage, this.world, this.data, { ...b.camera, aimHeight: b.shot.launchHeight }, this.uiRoot, this.windows.length));
     }
     this.refreshTier();
-  }
-
-  /** 판이 끝나고 주인공이 이불을 덮고 눕는 모습을 비춘다(둘레는 까맣다). */
-  private napFrame(dt: number): void {
-    this.party.setAsleep(this.blackout.seconds);
-    this.party.setPose(this.x, this.y, this.aim);
-    const c = napCamera(this.blackout.seconds), fx = Math.sin(this.aim), fy = Math.cos(this.aim);
-    // 화면 좌표: x = sim x, z = -sim y. 오른쪽 = (fy, -fx)
-    this.poseEye.set(fx * c.ahead + fy * c.right, c.up, -(fy * c.ahead - fx * c.right));
-    this.poseLook.set(fx * 0.1, c.look, -fy * 0.1);
-    this.rig.setStatic(this.poseEye, this.poseLook, this.x, this.y);
-    this.rig.snap();
-    this.spectacle.yard(dt, 0, false);
   }
 
   /** 연출 단계: 산 노드 레벨 합에서(디버그로 고정했으면 그 값). */
@@ -1230,7 +1211,7 @@ export class Game {
     this.input.setFreeCursor(false);
     this.beat.cancel();
     this.enterYardField();
-    this.blackout.reopen(next === 'yard' && this.resultKind === 'run' && this.stowed.length === 0);
+    this.blackout.reopen();
     if (next === 'raid') {
       this.input.suspend();
       this.startRaid();     // 입력은 배치가 끝나면(없으면 바로) 되살린다
@@ -1856,11 +1837,8 @@ export class Game {
   /** 부른 동료가 다 모였는가. */
   debugGathered(): boolean { return this.party.gathered; }
 
-  /** 이불 장면을 보여 주는 중이면 건너뛰고, 아직 어두우면 true. */
-  debugSkipNap(): boolean {
-    this.blackout.wake();
-    return this.blackout.dark > 0.5;
-  }
+  /** 판 사이의 검은 화면이 아직 어두우면 true. */
+  debugDark(): boolean { return this.blackout.dark > 0.5; }
 
   /** 세로 조준(라디안, 위 +; balance camera 한계로 자른다). */
   debugPitch(p: number): void {

@@ -18,7 +18,7 @@ export const formatCost = formatNumber;
 
 // ---------- 배치 ----------
 
-const GAP_X = 124;
+const GAP_X = 140;
 const GAP_Y = 150;          // 세로 이웃 사이에 이름·가격 글자 아래로도 선이 보일 만큼
 const NODE_R = 26;
 const UNLOCK_R = 36;

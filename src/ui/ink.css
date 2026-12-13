@@ -144,7 +144,7 @@ body .tree-node.bought:not(.k-maxed) .body { fill: color-mix(in srgb, var(--b) 7
 body .k-maxed .body { fill: var(--b); }
 body .tree-svg .tree-node .lvl { fill: var(--ink); font-weight: 900; stroke: none; }
 body .tree-svg .tree-node .face ~ .lvl, body .tree-svg .k-maxed .lvl { fill: #fff6e0; stroke: var(--ink); stroke-width: 5px; }
-body .tree-svg .tree-node .name { font-weight: 900; fill: var(--ink); }
+body .tree-svg .tree-node .name { font-weight: 700; fill: var(--ink); }
 body .tree-svg .tree-node .price { font-weight: 900; font-size: 14px; }
 body .k-affordable .halo { stroke: #ff9a1f; stroke-width: 5; }
 body .tree-node.sel .halo { stroke: #fff; stroke-width: 6; paint-order: stroke; }
@@ -221,7 +221,7 @@ body .tree-faces {
 body .tree-face { width: 46px; height: 46px; border-width: 3px; }
 body .tree-face[aria-pressed=true] { box-shadow: 0 0 0 3px #ffcf3f,0 0 0 5px var(--ink); transform: rotate(-5deg); }
 body .tree-map { background: radial-gradient(#67442f22 1.2px,transparent 1.4px) 50% 50% / 16px 16px; }
-body .tree-svg .tree-node .name { letter-spacing: -.4px; }
+body .tree-svg .tree-node .name { letter-spacing: .03em; }
 body .tree-svg .tree-node:not(.big) .lvl { font-size: 12px; }
 body .tree-node.sel .halo { stroke: #fff; filter: drop-shadow(0 0 3px var(--ink)); }
 body .tree-node .skill-symbol { pointer-events: none; fill: var(--ink); }

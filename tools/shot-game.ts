@@ -1534,28 +1534,7 @@ const gameRest: Scenario = async (ctx) => {
   await waitState(ctx, '다시 번다', (s) => s.gold > b.gold);
 };
 
-// 판이 끝나면 까매지고, 주인공이 이불을 덮고 눕는 모습이 비친 뒤 밝아진다.
-const gameNap: Scenario = async (ctx) => {
-  const { page } = ctx;
-  await frames(ctx, 2);
-  await page.evaluate((k) => {
-    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 }, raidsCleared: 4, bestDistance: 800 }));
-  }, SAVE_KEY);
-  for (const main of ['sword', 'archer', 'mage', 'priest'] as const) {
-    await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
-    await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
-    await page.evaluate(([b, c]) => { window.__game!.debugMain(c); window.__game!.debugFrameDt(1 / 15); window.__game!.debugFire(b, 0.2); }, [PACK_BEARING, main] as const);
-    // 둥근 빛이 열리고 여러 프레임 뒤를 페이지 안에서 붙잡는다
-    await page.evaluate(`(() => { let n = 0; const want = ${main === 'sword' ? 8 : 24}; const w = () => { const e = document.querySelector('.blackout'); if (e && e.style.background.includes('gradient') && ++n >= want) window.__shotFreeze = true; else requestAnimationFrame(w); }; w(); })()`);
-    await snapWhenFrozen(ctx, `game-nap-${main}`);
-    if (main !== 'priest') continue;
-    await waitState(ctx, '마당', (x) => x.mode === 'yard');
-    await frames(ctx, 50);
-    await snap(ctx, 'game-nap-awake');
-  }
-};
-
-// 자는 장면의 끝: 이불을 덮고 나면 빛이 닫혀 까매지고, 마당으로 밝아진다.
+// 판이 끝나면 까맣게 닫혔다가 마당으로 다시 열린다(자는 장면 없이).
 const gameNapEnd: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
@@ -1566,16 +1545,16 @@ const gameNapEnd: Scenario = async (ctx) => {
     const log = window.__nap = [];
     const w = () => {
       const e = document.querySelector('.blackout');
-      const s = !e || e.style.display === 'none' ? 'open' : e.style.background.includes('gradient') ? 'spot' : Number(e.style.opacity) >= 0.999 ? 'black' : 'fade';
+      const s = !e || e.style.display === 'none' ? 'open' : Number(e.style.opacity) >= 0.999 ? 'black' : 'fade';
       if (log[log.length - 1] !== s) log.push(s);
       requestAnimationFrame(w);
     };
     w();
   })()`);
   await page.evaluate((b) => { window.__game!.debugFrameDt(1 / 20); window.__game!.debugFire(b, 0.2); }, PACK_BEARING);
-  await page.waitForFunction(() => { const l = (window as unknown as { __nap: string[] }).__nap; return l.includes('spot') && l[l.length - 1] === 'open'; }, undefined, { timeout: WAIT_MS * 2, polling: 200 });
+  await page.waitForFunction(() => { const l = (window as unknown as { __nap: string[] }).__nap; return l.includes('black') && l[l.length - 1] === 'open'; }, undefined, { timeout: WAIT_MS * 2, polling: 200 });
   const log = await page.evaluate(() => (window as unknown as { __nap: string[] }).__nap.join('>'));
-  check(ctx, log.endsWith('fade>black>spot>black>fade>open'), `까맣게 → 이불 → 까맣게 → 밝아진다 (${log})`);
+  check(ctx, log.endsWith('fade>black>fade>open'), `까맣게 닫혔다 → 열린다 (${log})`);
   await snap(ctx, 'game-nap-end');
 };
 
@@ -1774,7 +1753,6 @@ const gameShowCalls: Scenario = async (ctx) => {
 export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-rest': guard(gameRest),
   'game-beasts': guard(gameBeasts),
-  'game-nap': guard(gameNap),
   'game-show-loop': guard(gameShowLoop),
   'game-show-calls': guard(gameShowCalls),
   'game-show-perf': guard(gameShowPerf),
