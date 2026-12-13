@@ -14,10 +14,12 @@ const result = (id: WonderId, state: 'hit' | 'fallen'): RunResult =>
   ({ distance: 100, kills: 0, gold: 0, demonLordKilled: false, landmarksKilled: [], wonders: { [id]: state } });
 
 function shoot(id: WonderId, power: number, p: Progress = newProgress()) {
+  // 가는 길의 들판 적은 빼고 볼거리만 남긴다(방향마다 다른 들판 세기와 상관없이 볼거리만 본다)
   const w = at(id), bearing = Math.atan2(w.x, w.y);
   const base = computeStats(p, data);
   const stats: PartyStats = { ...base, sword: { ...base.sword, power } };
-  const sim = new RunSim(data, stats, corridorMonsters(3, 0, 0, bearing, data, p), { ox: 0, oy: 0, bearing, chargeRatio: 1, pitch: 0 });
+  const only = corridorMonsters(3, 0, 0, bearing, data, p).filter((m) => m.key.startsWith('wonder'));
+  const sim = new RunSim(data, stats, only, { ox: 0, oy: 0, bearing, chargeRatio: 1, pitch: 0 });
   const gems: number[] = [];
   while (!sim.finished) for (const e of sim.step(1 / 60)) if (e.type === 'gems') gems.push(e.gold);
   return { ...sim.result(), gems };
@@ -51,7 +53,7 @@ describe('드워프 굴', () => {
     const gems = r.gems.reduce((a, b) => a + b, 0);
     expect(r.wonders?.dwarf).toBe('hit');
     expect(gems).toBeGreaterThan(0);
-    expect(r.gold).toBeGreaterThan(gems);
+    expect(r.gold).toBeGreaterThanOrEqual(gems);
     expect(shoot('dwarf', 12000).gems.reduce((a, b) => a + b, 0)).toBeGreaterThan(gems);
   });
   it('부수면 큰돈, 한 번뿐', () => {

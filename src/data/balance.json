@@ -19,6 +19,10 @@
   "steer": { "limit": 45, "slope": 0.6, "ease": 0.6 },
   "swayAngleScale": 0.048,
   "field": { "hp": 0.2, "gold": 0.6 },
+  "regions": {
+    "levels": { "north-meadow": 5, "north-forest": 25, "north-waste": 60, "east-meadow": 20, "east-forest": 45, "east-waste": 85, "west-meadow": 40, "west-forest": 70, "west-waste": 110 },
+    "greenGold": 0.5, "clearBonus": 400, "rampTo": 1500
+  },
   "packMin": 14,
   "packMax": 26,
   "packSpread": 60,

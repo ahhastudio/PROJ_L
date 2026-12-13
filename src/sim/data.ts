@@ -10,7 +10,7 @@ import wonders from '../data/wonders.json';
 import landmarks from '../data/landmarks.json';
 
 export const GAME_DATA: GameData = {
-  balance: balance as Balance,
+  balance: balance as unknown as Balance,
   zones: zones as ZonesData,
   monsters: monsters as Record<string, MonsterDef>,
   classes: classes as ClassesData,

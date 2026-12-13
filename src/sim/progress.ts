@@ -1,3 +1,4 @@
+import { applyRegionClears, regionsOf } from './regions';
 import type { Rng } from './rng';
 import { computeStats } from './stats';
 import type { ClassId, FoeId, GameData, NodeDef, Progress, RunResult, WonderId } from './types';
@@ -6,7 +7,7 @@ export function newProgress(): Progress {
   return {
     version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false, raidAtRun: 0,
     cleanup: { classes: [], remaining: 0 }, sealSeen: false, demonLordDefeated: false, castleFallen: false, foePending: null, wondersDone: [], landmarksDone: [],
-    main: 'sword', cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 }, unionSeen: false, fog: '', raidLayout: {},
+    main: 'sword', cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 }, unionSeen: false, fog: '', raidLayout: {}, regionsCleared: [],
   };
 }
 
@@ -45,7 +46,7 @@ const RAID_COUNT = 4;
 /** 한 판의 결과를 진행에 반영한다. 최고 거리를 넘으면 보너스 골드를 준다. 잡은 이벤트 대상은 다시 나오지 않는다. */
 export function applyRunResult(
   p: Progress, r: RunResult, data: GameData,
-): { bestBonus: number; newBest: boolean } {
+): { bestBonus: number; newBest: boolean; regions: string[]; regionBonus: number } {
   const b = data.balance;
   p.runs += 1;
   let bestBonus = 0;
@@ -59,7 +60,10 @@ export function applyRunResult(
     );
     p.bestDistance = distance;
   }
-  p.gold += r.gold + bestBonus;
+  // 쏜 방위로 구역의 바깥 끝까지 갔으면 처음 깬 구역의 보너스
+  const clears = r.bearing === undefined ? { cleared: [], bonus: 0 } : applyRegionClears(p, r.bearing, distance, regionsOf(data), data);
+  const regionBonus = Math.floor(clears.bonus);
+  p.gold += r.gold + bestBonus + regionBonus;
   if (r.sealBlocked || r.demonLordKilled) p.sealSeen = true;
   if (r.demonLordKilled) p.demonLordDefeated = true;
   if (r.castle) p.foePending = r.castle === 'fallen' ? 'allKnights' : 'knights';
@@ -76,7 +80,7 @@ export function applyRunResult(
     : p.runs - p.raidAtRun >= b.raid.endlessEvery;
   // 첫 습격은 예전 저장에서 일찍 잡혀 있어도 조건을 다시 따진다
   p.raidPending = due || (p.raidPending && p.raidsCleared > 0);
-  return { bestBonus, newBest };
+  return { bestBonus, newBest, regions: clears.cleared, regionBonus };
 }
 
 function finishWonder(p: Progress, id: WonderId): void {
