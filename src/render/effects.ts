@@ -1050,7 +1050,7 @@ export class Effects {
         });
       }
     }
-    if (this.tier >= 2 && this.popBudget > 0) {
+    if (this.popBudget > 0) {
       this.popBudget--;
       this.ring(p.wx, p.wy, 0.1, p.reach, p.reach + 2 + h * 0.8, 0.4, 0xfff0d0);
     }
