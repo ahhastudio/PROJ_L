@@ -1,11 +1,20 @@
-// 습격 전 동료 배치 화면: 자리 단추(화면에 비친 다섯 자리)를 누르면 그 동료를 들고, 다른 자리를 누르면 놓는다(있던 동료와 바꾼다).
+// 습격 전 배치 화면: 자리 단추(화면에 비친 아홉 자리)를 누르면 그 영웅이나 물건을 들고, 다른 자리를 누르면 놓는다(있던 것과 바꾼다).
 import './raid-place.css';
-import type { ClassId } from '../sim/types';
+import type { ClassId, ItemId, Placeable } from '../sim/types';
 import { CLASS_LABEL, ICON } from './hud';
 
+/** 물건 그림(단추 안) */
+const ITEM_ICON: Record<ItemId, string> = {
+  pillow: '<svg viewBox="0 0 24 24"><rect x="2.5" y="6.5" width="19" height="11" rx="5.5" fill="#fffaf0" stroke="#6b5a45" stroke-width="1.5"/><path d="M7.5 12h9" stroke="#a8977e" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="6.5" cy="5.5" r="3" fill="#f2c14e" stroke="#6b5a45"/><circle cx="17.5" cy="5.5" r="3" fill="#f2c14e" stroke="#6b5a45"/><circle cx="12" cy="13.5" r="8" fill="#d8413a"/><circle cx="12" cy="13.5" r="6" fill="#fff7e0"/><path d="M12 9.5v4h3" stroke="#2a2a2a" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>',
+  fan: '<svg viewBox="0 0 24 24"><rect x="10.8" y="17" width="2.4" height="5" fill="#8a8578"/><circle cx="12" cy="10.5" r="8.5" fill="#dff3f8" stroke="#2f7f99" stroke-width="1.6"/><path d="M12 10.5c-.6-3.6.6-6 2.6-6s1.6 3.9-2.6 6zM12 10.5c3.4 1.4 4.8 3.4 3.8 5.1s-3.9-.9-3.8-5.1zM12 10.5c-2.8 2.4-5.4 2.4-6.2.6s2.6-2.9 6.2-.6z" fill="#2f7f99"/></svg>',
+};
+const ITEM_LABEL: Record<ItemId, string> = { pillow: 'Pillow Cannon', clock: 'Alarm Clock', fan: 'Electric Fan' };
+const isItem = (k: Placeable): k is ItemId => k in ITEM_ICON;
+
 export interface PlaceView {
-  /** 자리마다: 화면 위치(px)와 그 자리의 동료(없으면 null) */
-  pads: readonly { x: number; y: number; cls: ClassId | null }[];
+  /** 자리마다: 화면 위치(px)와 그 자리의 영웅이나 물건(없으면 null) */
+  pads: readonly { x: number; y: number; key: Placeable | null }[];
   seconds: number;
 }
 
@@ -14,8 +23,8 @@ export class RaidPlace {
   private readonly sub = document.createElement('div');
   private readonly pads: HTMLButtonElement[] = [];
   private view: PlaceView = { pads: [], seconds: 0 };
-  private picked: ClassId | null = null;
-  private onMove: (cls: ClassId, pad: number) => void = () => {};
+  private picked: Placeable | null = null;
+  private onMove: (key: Placeable, pad: number) => void = () => {};
   private onStart: () => void = () => {};
 
   constructor(parent: HTMLElement, private readonly colors: Record<ClassId, string>, padCount: number, onMap: () => void) {
@@ -57,7 +66,7 @@ export class RaidPlace {
 
   get isOpen(): boolean { return !this.root.hidden; }
 
-  open(onMove: (cls: ClassId, pad: number) => void, onStart: () => void): void {
+  open(onMove: (key: Placeable, pad: number) => void, onStart: () => void): void {
     this.onMove = onMove;
     this.onStart = onStart;
     this.picked = null;
@@ -73,14 +82,17 @@ export class RaidPlace {
     v.pads.forEach((p, i) => {
       const b = this.pads[i];
       b.style.transform = `translate(${(p.x - 30).toFixed(1)}px, ${(p.y - 30).toFixed(1)}px)`;
-      const label = p.cls ? CLASS_LABEL[p.cls] : 'Empty';
+      const k = p.key;
+      const label = k ? (isItem(k) ? ITEM_LABEL[k] : CLASS_LABEL[k]) : 'Empty';
       if (b.getAttribute('aria-label') !== label) {
         b.setAttribute('aria-label', label);
-        (b.firstChild as HTMLElement).className = p.cls ? `portrait portrait-${p.cls}` : '';
+        const face = b.firstChild as HTMLElement;
+        face.className = k && !isItem(k) ? `portrait portrait-${k}` : k ? 'place-item' : '';
+        face.innerHTML = k && isItem(k) ? ITEM_ICON[k] : '';
       }
-      b.classList.toggle('filled', p.cls !== null);
-      b.classList.toggle('picked', p.cls !== null && p.cls === this.picked);
-      b.style.setProperty('--c', p.cls ? this.colors[p.cls] : '#ffffff');
+      b.classList.toggle('filled', k !== null);
+      b.classList.toggle('picked', k !== null && k === this.picked);
+      b.style.setProperty('--c', k ? (isItem(k) ? '#c9a46a' : this.colors[k as ClassId]) : '#ffffff');
     });
   }
 
@@ -90,7 +102,7 @@ export class RaidPlace {
   }
 
   private press(i: number): void {
-    const here = this.view.pads[i]?.cls ?? null;
+    const here = this.view.pads[i]?.key ?? null;
     if (this.picked === null) { this.picked = here; return; }
     if (here !== this.picked) this.onMove(this.picked, i);
     this.picked = null;

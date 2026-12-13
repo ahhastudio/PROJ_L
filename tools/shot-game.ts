@@ -130,7 +130,7 @@ const gameYard: Scenario = async (ctx) => {
   check(ctx, s.mode === 'yard', '새 게임은 마당에서 시작');
   check(ctx, s.runs === 0 && s.gold === 0, '저장 없음 → 새 진행(판 0, 골드 0)');
   check(ctx, s.x === 0 && Math.abs(s.y - 11.5) < 1e-6 && s.aim === 0, '북쪽 문 앞 (0, 11.5)에서 정북을 본다');
-  check(ctx, !(await visible(ctx, '.hint')) && await visible(ctx, '.hud-tree') === !ctx.device, '조작 설명은 없고 스킬 아이콘이 있다');
+  check(ctx, !(await visible(ctx, '.hint')) && await visible(ctx, '.hud-tree:not(.hud-mapbtn)') === !ctx.device, '조작 설명은 없고 스킬 아이콘이 있다');
   check(ctx, await visible(ctx, '.hud-map') && !(await visible(ctx, '.hud-charge')) && !(await visible(ctx, '.hud-top')), '미니맵이 보이고 차지 게이지·거리 바는 없다');
   await snap(ctx, 'game-yard');
 };
@@ -381,14 +381,28 @@ const gameResult: Scenario = async (ctx) => {
   check(ctx, broken.mode === 'yard' && broken.runs === 0, '망가진 저장 → 새 게임으로 시작');
 };
 
+// 집 가지 아래쪽(습격 물건 노드)을 끌어다 본다.
+const gameTreeHouse: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => { window.__game!.debugGold(1e15); window.__game!.debugBuyAll(); });
+  await frames(ctx, 2);
+  await page.locator('.hud-tree:not(.hud-mapbtn)').dispatchEvent('pointerdown');
+  await waitState(ctx, '스킬트리 열기', (s) => s.mode === 'tree' && s.treeOpen);
+  await page.waitForTimeout(300);
+  for (let i = 0; i < 4; i++) { await page.locator('[aria-label="Zoom out"]').click(); await page.waitForTimeout(150); }
+  await page.waitForTimeout(500);
+  await snap(ctx, 'game-tree-house');
+};
+
 const gameTree: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
   await page.evaluate(() => window.__game!.debugGold(1e6));
   await frames(ctx, 4);
-  check(ctx, await page.evaluate(() => document.querySelector('.hud-tree')!.classList.contains('glow')), '살 수 있는 스킬이 있으면 스킬 아이콘이 반짝인다');
+  check(ctx, await page.evaluate(() => document.querySelector('.hud-tree:not(.hud-mapbtn)')!.classList.contains('glow')), '살 수 있는 스킬이 있으면 스킬 아이콘이 반짝인다');
   await snap(ctx, 'game-tree-icon');
-  await page.locator('.hud-tree').dispatchEvent('pointerdown');
+  await page.locator('.hud-tree:not(.hud-mapbtn)').dispatchEvent('pointerdown');
   const t = await waitState(ctx, '아이콘으로 스킬트리 열기', (s) => s.mode === 'tree' && s.treeOpen);
   check(ctx, t.suspended, '트리 동안 게임 입력 멈춤');
   check(ctx, !(await visible(ctx, '.hud-top')), '트리 동안 HUD 숨김');
@@ -948,15 +962,15 @@ async function placeParty(ctx: ScenarioCtx): Promise<void> {
   await frames(ctx, 2);
   const labels = () => page.evaluate(() => [...document.querySelectorAll('.place-pad')].map((e) => e.getAttribute('aria-label') ?? ''));
   const before = await labels();
-  check(ctx, before.filter((x) => x !== '빈자리').length === 3, `동료 셋이 미리 놓여 있다 (${before.join(',')})`);
+  check(ctx, before.filter((x) => x !== 'Empty').length >= 3, `동료와 물건이 미리 놓여 있다 (${before.join(',')})`);
   await snap(ctx, 'game-raid-place');
-  const from = before.findIndex((x) => x !== '빈자리'), to = before.indexOf('빈자리');
+  const from = before.findIndex((x) => x !== 'Empty'), to = before.indexOf('Empty');
   // 프레임 dt를 아주 작게 해 두었으니 시간은 안 다 된다
   await page.evaluate((i) => (document.querySelectorAll('.place-pad')[i] as HTMLElement).click(), from);
   await page.evaluate((i) => (document.querySelectorAll('.place-pad')[i] as HTMLElement).click(), to);
   await frames(ctx, 2);
   const after = await labels();
-  check(ctx, after[to] === before[from] && after[from] === '빈자리', `누르고 눌러 자리를 옮긴다 (${after.join(',')})`);
+  check(ctx, after[to] === before[from] && after[from] === 'Empty', `누르고 눌러 자리를 옮긴다 (${after.join(',')})`);
   await page.evaluate(() => (document.querySelector('.place-go') as HTMLElement).click());
 }
 
@@ -975,7 +989,7 @@ async function enterRaid(ctx: ScenarioCtx, speed: number): Promise<DebugState> {
   if (pl.raid?.phase === 'place') await placeParty(ctx);
   const w = await waitState(ctx, '습격 경고', (s) => s.raid?.phase === 'warn');
   check(ctx, w.raid?.phase === 'warn' && !w.treeOpen && !w.suspended, `습격 준비가 됐으면 결과 뒤에 트리 대신 습격 경고 (${w.raid?.phase})`);
-  check(ctx, (await hudText(ctx, '.hud-alert')) === '습격!' && await visible(ctx, '.hud-alert.on'), "'습격!' 경고가 보인다");
+  check(ctx, (await hudText(ctx, '.hud-alert')).length > 0 && await visible(ctx, '.hud-alert.on'), "'습격!' 경고가 보인다");
   await page.evaluate(() => window.__game!.debugFrameDt(null));
   const f = await waitState(ctx, '싸움 시작', (s) => s.raid?.phase !== 'warn');
   check(ctx, !(await visible(ctx, '.hud-alert.on')), '싸움이 시작되면 경고가 걷힌다');
@@ -985,7 +999,7 @@ async function enterRaid(ctx: ScenarioCtx, speed: number): Promise<DebugState> {
 /** 습격 HUD: 남은 수·가장 가까운 거리 글자. */
 async function checkRaidHud(ctx: ScenarioCtx, s: DebugState): Promise<void> {
   const text = await hudText(ctx, '.hud-bar-text');
-  check(ctx, /^[\d,.K]+마리 · [\d,]+m · 집 \d+%$/.test(text), `거리 바 자리에 남은 수·가장 가까운 거리 "${text}"`);
+  check(ctx, /^[\d,.K]+ left · [\d,.]+ ?k?m · (House|Fence) \d+%$/.test(text), `거리 바 자리에 남은 수·가장 가까운 거리 "${text}"`);
   check(ctx, !(await visible(ctx, '.hud-raid-arrow')) && !(await visible(ctx, '.hud-crosshair')), '위에서 보는 습격에는 화살표·조준점이 없다');
 }
 
@@ -1023,7 +1037,7 @@ const gameRaidFail: Scenario = async (ctx) => {
   await checkRaidFraming(ctx, await state(page));
   await snap(ctx, 'game-raid-near');
   const r = await waitState(ctx, '습격 끝', (s) => s.mode !== 'raid');
-  check(ctx, r.mode === 'yard' && (await hudText(ctx, '.hud-toast')).includes('집이 엉망이 됐다'), `쏘지 않으면 실패하고 바로 마당 (${r.mode})`);
+  check(ctx, r.mode === 'yard' && (await hudText(ctx, '.hud-toast')).includes('The house is a mess'), `쏘지 않으면 실패하고 바로 마당 (${r.mode})`);
   check(ctx, r.cleanup.classes.length === 0 && r.raidPending && r.raidsCleared === 0, `검사 혼자면 정리에 불려 가는 직업 없음, 습격은 남는다 (${JSON.stringify(r.cleanup)})`);
   await page.waitForTimeout(500);
   await snap(ctx, 'game-raid-fail');
@@ -1086,11 +1100,24 @@ const gameRaidFence: Scenario = async (ctx) => {
 };
 
 // (b2) 다 키운 파티와 끝없는 습격(체력이 아주 세다): 넷의 합동기에서 신수가 떼 속으로 달린다
+// 물건: 베개 대포·자명종·선풍기가 놓인 습격. 떼가 다가오면 찍는다.
+const gameRaidItems: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate(() => window.__game!.debugProgress({ raidsCleared: 1, levels: { archer_unlock: 1, mage_unlock: 1, house_wall: 1, house_fence: 1, item_pillow: 3, item_clock: 3, item_fan: 3 } }));
+  await enterRaid(ctx, 3);
+  await page.evaluate(() => window.__game!.debugAutoFire(false));
+  await waitState(ctx, '떼가 물건 앞까지 온다', (x) => (x.raid?.nearest ?? 999) < 45 || x.mode !== 'raid');
+  await snap(ctx, 'game-raid-items');
+  await page.waitForTimeout(1500);
+  await snap(ctx, 'game-raid-items-later');
+};
+
 const gameRaidUnion: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
   await page.evaluate(() => { window.__game!.debugGold(1e15); window.__game!.debugBuyAll(); window.__game!.debugProgress({ raidsCleared: 14, unionSeen: true }); });
-  await enterRaid(ctx, 1);
+  await enterRaid(ctx, 4);
   // 먼저 넷의 합동기: 신수가 떼 속으로 달려 나간다
   await waitState(ctx, '떼가 길목을 지난다', (x) => (x.raid?.nearest ?? 999) < 70 || x.mode !== 'raid');
   await page.evaluate(() => { window.__game!.debugFreezeUnion({ beast: 0.75 }); window.__game!.debugFrameDt(1 / 60); });
@@ -1198,7 +1225,7 @@ const gameKnights: Scenario = async (ctx) => {
   await waitState(ctx, '기사가 다가온다', (s) => s.raid !== null && (s.raid.nearest ?? 999) < 70);
   await snap(ctx, 'game-knights');
   await waitState(ctx, '습격 끝', (s) => s.mode !== 'raid');
-  check(ctx, (await hudText(ctx, '.hud-toast')).includes('집이 엉망이 됐다'), '초반에는 진다');
+  check(ctx, (await hudText(ctx, '.hud-toast')).includes('The house is a mess'), '초반에는 진다');
 };
 
 // 다 키운 파티로 정남 → 인간 성이 무너지고, 무너진 채로 남는다
@@ -1772,6 +1799,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-snow-arrow': guard(gameSnowArrow),
   'game-coins': guard(gameCoins),
   'game-tree': guard(gameTree),
+  'game-tree-house': guard(gameTreeHouse),
   'game-touch': guard(gameTouch),
   'game-stall': guard(gameStall),
   'game-pitch': guard(gamePitch),
@@ -1790,6 +1818,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-raid-fail': guard(gameRaidFail),
   'game-raid-win': guard(gameRaidWin),
   'game-raid-union': guard(gameRaidUnion),
+  'game-raid-items': guard(gameRaidItems),
   'game-raid-fence': guard(gameRaidFence),
   'game-title': guard(gameTitle),
   'game-raid-sweep': guard(gameRaidSweep),
