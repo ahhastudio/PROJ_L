@@ -104,8 +104,8 @@ function makeArrow(): ProjVisual {
 /** 후방 카메라를 가리지 않도록 폭보다 높이를 완만하게 키운다. */
 export function setArrowWidth(v: ProjVisual, halfWidth: number): void {
   const width = 1 + 0.74 * Math.max(0, halfWidth - 0.5);
-  v.anim[1].scale.set(width, Math.sqrt(width), 1);
-  v.height = Math.max(1.2, 0.35 + halfWidth * 0.45);
+  v.anim[1].scale.set(width, Math.min(Math.sqrt(width), 2.2), 1);
+  v.height = Math.min(Math.max(1.2, 0.35 + halfWidth * 0.45), 3);
 }
 
 function makeFireball(): ProjVisual {
