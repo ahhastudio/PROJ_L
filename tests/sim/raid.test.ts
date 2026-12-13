@@ -278,7 +278,7 @@ describe('집 업그레이드', () => {
   });
 });
 
-describe('길목 바위', () => {
+describe('습격 장애물', () => {
   /** 첫 바위와 그 뒤의 몬스터 하나만 남긴 습격 */
   const behindRock = () => {
     const sim = new RaidSim(data, 0, 1);
@@ -292,38 +292,28 @@ describe('길목 바위', () => {
   };
   const strong = { power: 1e9, halfWidth: 2.5 };
 
-  it('기술은 바위에 막혀 그 뒤에 닿지 않는다', () => {
+  it('기술은 장애물 위로 날아가 그 뒤의 몬스터를 맞힌다', () => {
     const { sim, bearing } = behindRock();
     const stats = mkStats(['sword'], { sword: { ...strong, keep: 0 } });
     sim.fire(stats, FULL(bearing));
-    const es = run(sim, stats, 0.4);
-    expect(es.some((e) => e.type === 'kill')).toBe(false);
-    expect(es.some((e) => e.type === 'projEnd')).toBe(true);
-    expect(sim.monsters[0].alive).toBe(true);
+    expect(run(sim, stats, 0.4).some((e) => e.type === 'kill' && e.monsterId === 0)).toBe(true);
   });
 
-  it('파이어볼은 바위 겉에서 터진다', () => {
-    const { sim, bearing, d, rock } = behindRock();
+  it('파이어볼은 장애물에서 터지지 않고 몬스터에서 터진다', () => {
+    const { sim, bearing, d } = behindRock();
     const stats = { ...mkStats(['mage'], { mage: { power: 1e9, halfWidth: 2, radius: 4, cost: 1 } }), main: 'mage' as const };
     sim.fire(stats, FULL(bearing));
     const boom = run(sim, stats, 0.4).find((e) => e.type === 'explode');
-    expect(boom && boom.type === 'explode' && boom.d).toBeCloseTo(d - rock.r, 0);
+    expect(boom && boom.type === 'explode' && boom.d).toBeGreaterThan(d + 5);
   });
 
-  it('합동기는 바위를 뚫는다', () => {
-    const { sim, bearing } = behindRock();
-    const stats = mkStats(['sword', 'mage'], { sword: { ...strong, keep: 0 } });
-    sim.fire(stats, FULL(bearing), ['sword', 'mage']);
-    expect(run(sim, stats, 3).some((e) => e.type === 'kill' && e.monsterId === 0)).toBe(true);
-  });
-
-  it('동료는 바위에 가린 몬스터를 노리지 않는다', () => {
+  it('동료는 장애물 너머의 몬스터도 노린다', () => {
     const { sim, rock } = behindRock();
     sim.place('archer', 2);
     const post = sim.posts[2];
     const a = Math.atan2(rock.x - post.x, rock.y - post.y), dist = Math.hypot(rock.x - post.x, rock.y - post.y) + 8;
     for (const m of sim.monsters.slice(0, 2)) { m.wx = post.x + Math.sin(a) * dist; m.wy = post.y + Math.cos(a) * dist; }
-    expect(launches(run(sim, mkStats(['sword', 'archer']), 0.7))).toEqual([]);
+    expect(launches(run(sim, mkStats(['sword', 'archer']), 0.7))).toContain('archer');
   });
 
   it('바위끼리 겹쳐 오목한 틈을 만들지 않는다', () => {

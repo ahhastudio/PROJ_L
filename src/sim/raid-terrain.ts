@@ -60,14 +60,14 @@ export function raidTerrain(data: GameData, bearing: number, streams: readonly n
   };
   if (theme === 'default') {
     // 솔숲은 듬성듬성 선 나무들 사이로 작은 무리가 수시로 갈라졌다 만난다.
-    grove(0, 68 + shift, 48, 17, 85);
-    for (const side of [-1, 1]) grove(side * 53, 55 + shift, 16, 16, 26);
+    grove(0, 68 + shift, 48, 17, 60);
+    for (const side of [-1, 1]) grove(side * 53, 55 + shift, 16, 16, 18);
   } else if (theme === 'autumn') {
     // 한쪽이 탁 트인 단풍숲. 반대편에는 숲 두 덩이가 엇갈려 솟는다.
     place(mirror * 10, 73 + shift, 4.4, 4, mirror * .31);
     place(-mirror * 18, 55 + shift, 4.1, 3, -mirror * .2);
-    grove(mirror * 31, 68, 22, 18, 46);
-    grove(-mirror * 48, 57, 14, 13, 24);
+    grove(mirror * 31, 68, 22, 18, 32);
+    grove(-mirror * 48, 57, 14, 13, 16);
   } else if (theme === 'kingdom') {
     const gates = streams.length === 5 ? 5 : 3;
     const step = gates === 5 ? 24 : rng.next() < .5 ? 32 : 40;
@@ -78,7 +78,7 @@ export function raidTerrain(data: GameData, bearing: number, streams: readonly n
     for (const side of [-1, 1]) place(side * (gates * step / 2), 44 + shift, 3.8, 2);
   } else {
     // 빙하 정면을 막아 부딪힌 무리가 양 끝으로 흘러간다.
-    place(0, 61 + shift, 7.4, 4, mirror * rng.range(.04, .19));
+    place(0, 61 + shift, 7.4, 3, mirror * rng.range(.04, .19));
     for (const side of [-1, 1]) {
       place(side * 34, 79 + shift, 5, 2, side * .65);
       place(side * 53, 53 + shift, 5.2, 3, side * .91);
