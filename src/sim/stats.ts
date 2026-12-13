@@ -2,6 +2,18 @@ import { openBeasts } from './unions';
 import { CLASS_ORDER } from './types';
 import type { ClassId, GameData, PartyStats, Progress } from './types';
 
+/** 자동 발사 기본 간격(초)과, 노드를 다 올렸을 때의 가장 짧은 간격. */
+export const AUTO_FIRE_DELAY = 2;
+export const AUTO_FIRE_MIN_DELAY = 0.5;
+/** 작은 창은 화면 한쪽에 세 개까지(연속공격·자동 발사·덜 모은 공격이 함께 쓴다). */
+export const MAX_WINDOWS = 3;
+
+/** 자동 발사가 겹쳐 날 수 있는 작은 창 수: 간격을 줄일수록 늘어난다. */
+export function autoWindows(stats: Pick<PartyStats, 'autoFire' | 'autoFireDelay'>): number {
+  if (!stats.autoFire) return 0;
+  return Math.min(MAX_WINDOWS, 1 + Math.ceil((AUTO_FIRE_DELAY - (stats.autoFireDelay ?? AUTO_FIRE_DELAY)) / 0.6 - 1e-9));
+}
+
 /** 합동기 조합마다의 강화 배율(unions.json의 id) */
 const UNION_KEYS = [
   'union.sword_archer', 'union.sword_mage', 'union.sword_priest', 'union.archer_mage', 'union.archer_priest', 'union.mage_priest',
@@ -10,7 +22,7 @@ const UNION_KEYS = [
 
 /** 노드 효과가 바꿀 수 있는 능력치 경로. */
 export const STAT_KEYS = [
-  'chargeTime', 'sway', 'flightSpeed', 'goldMult', 'autoFire', 'overtime', 'barrage',
+  'chargeTime', 'sway', 'flightSpeed', 'goldMult', 'autoFire', 'autoFireDelay', 'overtime', 'barrage',
   'sword.power', 'sword.halfWidth', 'sword.keep',
   'archer.power', 'archer.halfWidth', 'archer.pierceKeep',
   'mage.power', 'mage.halfWidth', 'mage.radius', 'mage.cost',
@@ -36,7 +48,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
   const c = data.classes;
   const v: Record<StatKey, number> = {
     chargeTime: c.common.chargeTime, sway: c.common.sway, flightSpeed: c.common.flightSpeed,
-    goldMult: c.common.goldMult, autoFire: 0, overtime: 0, barrage: 0,
+    goldMult: c.common.goldMult, autoFire: 0, autoFireDelay: AUTO_FIRE_DELAY, overtime: 0, barrage: 0,
     'sword.power': c.sword.power, 'sword.halfWidth': c.sword.halfWidth, 'sword.keep': c.sword.keep,
     'archer.power': c.archer.power, 'archer.halfWidth': c.archer.halfWidth, 'archer.pierceKeep': c.archer.pierceKeep,
     'mage.power': c.mage.power, 'mage.halfWidth': c.mage.halfWidth, 'mage.radius': c.mage.radius, 'mage.cost': c.mage.cost,
@@ -82,7 +94,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
   return {
     active, main,
     chargeTime: v.chargeTime, sway: v.sway, flightSpeed: v.flightSpeed, goldMult: v.goldMult,
-    autoFire: v.autoFire > 0, overtime: v.overtime, barrage: v.barrage,
+    autoFire: v.autoFire > 0, autoFireDelay: Math.max(AUTO_FIRE_MIN_DELAY, v.autoFireDelay), overtime: v.overtime, barrage: v.barrage,
     sword: { power: v['sword.power'], halfWidth: v['sword.halfWidth'], keep: Math.min(SAVE_CAP, v['sword.keep']), ease: ease(c.sword.halfWidth, v['sword.halfWidth']) },
     archer: { power: v['archer.power'], halfWidth: v['archer.halfWidth'], pierceKeep: Math.min(SAVE_CAP, v['archer.pierceKeep']), ease: ease(c.archer.halfWidth, v['archer.halfWidth']) },
     mage: { power: v['mage.power'], halfWidth: v['mage.halfWidth'], radius: v['mage.radius'], cost: v['mage.cost'] },

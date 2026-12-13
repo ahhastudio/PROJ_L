@@ -12,7 +12,8 @@ export const MAX_FRAME_DT = 0.25;
 /** 용사 몸이 울타리·집 벽에 박히지 않게 두는 여유(m). render의 Party와 같은 값. */
 export const HERO_MARGIN = 0.7;
 /** 자동 발사까지 마당에서 가만히 있는 시간(초). */
-export const AUTO_FIRE_DELAY = 2;
+import { AUTO_FIRE_DELAY } from './sim/stats';
+export { AUTO_FIRE_DELAY };
 /** 자동 발사의 힘(직접 끝까지 충전하면 1). */
 export const AUTO_FIRE_RATIO = 0.7;
 
@@ -281,7 +282,7 @@ export class GameFlow {
    * active: 이번 프레임에 걷거나 돌았는지(자동 발사 대기를 다시 센다).
    * pitch: 세로 조준(라디안, 위 +). 발사 높낮이는 firedPitch(수평 보정)이고 흔들림이 없어 떼는 순간과 상관없다.
    */
-  yardFrame(s: FireEdges, dt: number, aim: number, t: ChargeTuning, autoFire: boolean, active: boolean, pitch = 0): Shot | null {
+  yardFrame(s: FireEdges, dt: number, aim: number, t: ChargeTuning, autoFire: boolean, active: boolean, pitch = 0, autoDelay = AUTO_FIRE_DELAY): Shot | null {
     if (this.mode !== 'yard' && this.mode !== 'raid') return null;
     if (this.holding) this.elapsed = this.pinned ?? this.elapsed + dt;
     if (s.fireReleased) {
@@ -299,7 +300,7 @@ export class GameFlow {
       return null;
     }
     this.idle += dt;
-    if (this.idle < AUTO_FIRE_DELAY) return null;
+    if (this.idle < autoDelay) return null;
     this.idle = 0;
     return { bearing: normBearing(aim), chargeRatio: AUTO_FIRE_RATIO, pitch: firedPitch(pitch, this.balance.camera), auto: true };
   }

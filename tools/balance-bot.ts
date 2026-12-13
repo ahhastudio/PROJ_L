@@ -14,7 +14,7 @@ import { AUTO_FIRE_DELAY, AUTO_FIRE_RATIO } from '../src/game-flow';
 import { Rng } from '../src/sim/rng';
 import { RunSim } from '../src/sim/run';
 import { fourAwake, startCooldowns, tickCooldowns } from '../src/sim/unions';
-import { computeStats, unlockedClasses } from '../src/sim/stats';
+import { autoWindows, computeStats, unlockedClasses } from '../src/sim/stats';
 import type {
   ClassId, GameData, Launch, Monster, NodeDef, PartyStats, Progress, RunResult,
 } from '../src/sim/types';
@@ -151,7 +151,10 @@ export function simulatePlaythrough(data: GameData, seed: number, rush: Rush = '
     const { result, realSeconds } = playRun(data, stats, monsters, { ox: 0, oy: 0, bearing, chargeRatio: ratio, pitch: 0 }, members);
     maxRunSeconds = Math.max(maxRunSeconds, realSeconds);
     if (p.runs === 0) firstRunDistance = result.distance;
-    advance((auto ? AUTO_FIRE_DELAY : stats.chargeTime) + Math.min(RUN_REAL_CAP, realSeconds)
+    // 자동 발사는 작은 창 여러 개에서 겹쳐 날 수 있다: 간격과 (간격 + 비행)/창 수 중 긴 쪽마다 한 발
+    const flight = Math.min(RUN_REAL_CAP, realSeconds);
+    const delay = stats.autoFireDelay ?? AUTO_FIRE_DELAY;
+    advance((auto ? Math.max(delay, (delay + flight) / Math.max(1, autoWindows(stats))) : stats.chargeTime + flight)
       + (stats.autoFire ? RESULT_TREE_SECONDS_AUTO : RESULT_TREE_SECONDS));
     const levelBefore = playerLevel(p);
     const got = applyRunResult(p, result, data);
