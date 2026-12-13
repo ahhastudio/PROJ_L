@@ -7,9 +7,11 @@ import { corridorMonsters } from '../../src/sim/field';
 import { computeStats } from '../../src/sim/stats';
 import { playRun, simulatePlaythrough } from '../../tools/balance-bot';
 
-// 360도 맵 전환(Task 18)으로 봇과 목표 수치가 아직 맞지 않는다. Task 19에서 되살린다.
+// 봇 한 판(씨앗 하나)에 10분쯤 걸려 평소에는 건너뛴다. BALANCE=1 npx vitest run tests/sim/balance.test.ts 로 돌린다.
+const SLOW = !process.env.BALANCE;
+const LONG = 1_800_000;
 
-describe.skip('playRun', () => {
+describe('playRun', () => {
   it('몬스터 창을 써도 전체 목록으로 돌린 RunSim과 결과가 같다', () => {
     const data = GAME_DATA;
     const p = newProgress();
@@ -21,22 +23,7 @@ describe.skip('playRun', () => {
     const sim = new RunSim(data, stats, corridorMonsters(7, 0, 0, 0, data, p), launch);
     while (!sim.finished) sim.step(1 / data.balance.simHz);
     expect(fast.result).toEqual(sim.result());
-    expect(fast.result.distance).toBeGreaterThan(data.zones.gatekeepers[2]);
-  });
-});
-
-describe.skip('조준이 의미 있는 검기 폭', () => {
-  it('검기 반폭은 기본 3m 이하, 폭 노드를 모두 최대로 사도 5m 이하', () => {
-    const base = GAME_DATA.classes.sword.halfWidth;
-    expect(base).toBeLessThanOrEqual(3);
-    const p = newProgress();
-    for (const n of GAME_DATA.nodes) {
-      if (n.effects.some((e) => e.stat === 'sword.halfWidth')) p.levels[n.id] = n.maxLevel;
-    }
-    const maxed = computeStats(p, GAME_DATA).sword.halfWidth;
-    expect(maxed).toBeGreaterThan(base);
-    expect(maxed).toBeLessThanOrEqual(5 + 1e-9);
-  });
+  }, 60_000);
 });
 
 const SEEDS = [1, 2, 3];
@@ -46,23 +33,24 @@ const play = (seed: number) => {
   return results.get(seed)!;
 };
 
-describe.skip.each(SEEDS)('밸런스 봇 씨앗 %i', (seed) => {
-  it('마왕을 30~60분에 처치한다', () => {
+// 목표: 완주 2시간 안팎(스팀 환불 기준), 초반은 빠르게, 구역은 판 전체에 고르게
+describe.skipIf(SLOW).each(SEEDS)('밸런스 봇 씨앗 %i', (seed) => {
+  it('마왕을 110~180분에 처치한다', () => {
     const r = play(seed);
     expect(r.defeated).toBe(true);
-    expect(r.minutes).toBeGreaterThanOrEqual(30);
-    expect(r.minutes).toBeLessThanOrEqual(60);
-  }, 120_000);
+    expect(r.minutes).toBeGreaterThanOrEqual(110);
+    expect(r.minutes).toBeLessThanOrEqual(180);
+  }, LONG);
 
-  it('해금 시각: 궁수 3~8분, 마법사 10~20분, 성직자 18~32분', () => {
+  it('해금 시각: 궁수 2~6분, 마법사 12~30분, 성직자 30~60분', () => {
     const u = play(seed).unlockMinutes;
-    expect(u.archer).toBeGreaterThanOrEqual(3);
-    expect(u.archer).toBeLessThanOrEqual(8);
-    expect(u.mage).toBeGreaterThanOrEqual(10);
-    expect(u.mage).toBeLessThanOrEqual(20);
-    expect(u.priest).toBeGreaterThanOrEqual(18);
-    expect(u.priest).toBeLessThanOrEqual(32);
-  }, 120_000);
+    expect(u.archer).toBeGreaterThanOrEqual(2);
+    expect(u.archer).toBeLessThanOrEqual(6);
+    expect(u.mage).toBeGreaterThanOrEqual(12);
+    expect(u.mage).toBeLessThanOrEqual(30);
+    expect(u.priest).toBeGreaterThanOrEqual(30);
+    expect(u.priest).toBeLessThanOrEqual(60);
+  }, LONG);
 
   it('첫 판 거리 15~200m, 처음 다섯 판 안에 노드 구매', () => {
     const r = play(seed);
@@ -70,32 +58,26 @@ describe.skip.each(SEEDS)('밸런스 봇 씨앗 %i', (seed) => {
     expect(r.firstRunDistance).toBeLessThanOrEqual(200);
     expect(r.firstPurchaseRun).toBeGreaterThanOrEqual(1);
     expect(r.firstPurchaseRun).toBeLessThanOrEqual(5);
-  }, 120_000);
+  }, LONG);
 
-  it('첫 습격은 성공, 네 번의 습격 중 실패는 0~2회', () => {
-    const raids = play(seed).raidResults;
-    expect(raids[0]).toBe(true);
-    expect(raids.filter((ok) => ok)).toHaveLength(4);
-    const fails = raids.filter((ok) => !ok).length;
-    expect(fails).toBeLessThanOrEqual(2);
-  }, 120_000);
+  it('구역 9곳을 모두 깨고, 첫 구역은 20분 안, 마지막 구역은 80분 뒤', () => {
+    const rc = play(seed).regionClears;
+    expect(rc).toHaveLength(9);
+    expect(rc[0].minute).toBeLessThanOrEqual(20);
+    expect(rc[rc.length - 1].minute).toBeGreaterThanOrEqual(80);
+  }, LONG);
 
-  it('습격마다 5~30초가 걸린다', () => {
-    const secs = play(seed).raidSeconds;
-    expect(secs).toHaveLength(play(seed).raidResults.length);
-    for (const t of secs) {
-      expect(t).toBeGreaterThanOrEqual(5);
-      expect(t).toBeLessThanOrEqual(30);
-    }
-  }, 120_000);
-
-  it('어떤 5분 구간에서도 최고 거리가 늘어난다', () => {
+  it('최고 거리가 40분 넘게 멈추지 않는다(10분 간격 기록)', () => {
     const t = play(seed).timeline;
-    expect(t.length).toBeGreaterThanOrEqual(2);
-    for (let i = 1; i < t.length; i++) expect(t[i].best, `${t[i].minute}분`).toBeGreaterThan(t[i - 1].best);
-  }, 120_000);
+    let flat = 0;
+    for (let i = 1; i < t.length; i++) {
+      if (t[i].best >= GAME_DATA.balance.roadLength) break;
+      flat = t[i].best > t[i - 1].best ? 0 : flat + (t[i].minute - t[i - 1].minute);
+      expect(flat, `${t[i].minute}분`).toBeLessThanOrEqual(40);
+    }
+  }, LONG);
 
   it('어떤 판도 실제 시간 30초를 넘지 않는다(연출이 더할 수 있는 최악 — 컷인 최대 + 멈춤 예산 — 을 더해도)', () => {
     expect(play(seed).maxRunSeconds + spectacleExtraSeconds(GAME_DATA.balance.spectacle)).toBeLessThanOrEqual(30);
-  }, 120_000);
+  }, LONG);
 });

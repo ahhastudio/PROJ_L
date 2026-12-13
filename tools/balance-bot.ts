@@ -9,6 +9,8 @@ import {
   applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, nodeCost, raidReady, tickCleanup,
 } from '../src/sim/progress';
 import { RaidSim } from '../src/sim/raid';
+import { REGIONS, playerLevel } from '../src/sim/regions';
+import { AUTO_FIRE_DELAY, AUTO_FIRE_RATIO } from '../src/game-flow';
 import { Rng } from '../src/sim/rng';
 import { RunSim } from '../src/sim/run';
 import { fourAwake, startCooldowns, tickCooldowns } from '../src/sim/unions';
@@ -43,15 +45,40 @@ export interface Playthrough {
   firstPurchaseRun: number;
   /** 상한을 적용하기 전 가장 긴 판의 실제 시간(초). */
   maxRunSeconds: number;
+  /** 구역을 처음 깬 순서: 그때의 분과 내 레벨. */
+  regionClears: { id: string; minute: number; level: number }[];
+  /** 네 명 합동기를 처음 쓸 수 있게 된 분, 마왕성 거리에 처음 닿은 분, 쏜 네 명 합동기 수. */
+  unionMinute: number; castleMinute: number; unionShots: number;
+}
+
+/** 결계를 본 뒤에는 신수 노드(최대까지)와 그 앞 노드만 산다(나머지는 돈을 모은다). */
+function beastPath(p: Progress, data: GameData, rush: Rush = 'none'): Set<string> | null {
+  if ((!p.sealSeen && rush === 'none') || p.demonLordDefeated) return null;
+  const want = new Set<string>();
+  const byId = new Map(data.nodes.map((n) => [n.id, n]));
+  const add = (id: string, full: boolean): void => {
+    const n = byId.get(id)!;
+    const lv = p.levels[id] ?? 0;
+    if (full ? lv >= n.maxLevel : lv >= 1) return;
+    want.add(id);
+    for (const r of n.requires) add(r, false);
+  };
+  for (const id of Object.values(data.balance.union.beasts)) add(id, true);
+  return want.size ? want : null;
 }
 
 /** 살 수 있는 노드 중 가장 싼 것을 더는 못 살 때까지 산다. 하나라도 샀으면 true. */
-function buyCheapest(p: Progress, data: GameData): boolean {
+function buyCheapest(p: Progress, data: GameData, rush: Rush = 'none'): boolean {
   let bought = false;
   for (;;) {
     let pick: NodeDef | null = null;
     let pickCost = Infinity;
+    const only = beastPath(p, data, rush);
+    // 섞기(mixed): 다음 신수 길 노드 값의 10% 아래인 노드는 길 밖이어도 산다
+    let cheapPath = Infinity;
+    if (only && rush === 'mixed') for (const n of data.nodes) if (only.has(n.id) && canBuy(p, n.id, data)) cheapPath = Math.min(cheapPath, nodeCost(n, p.levels[n.id] ?? 0));
     for (const n of data.nodes) {
+      if (only && !only.has(n.id) && !(rush === 'mixed' && nodeCost(n, p.levels[n.id] ?? 0) <= cheapPath * 0.1)) continue;
       if (!canBuy(p, n.id, data)) continue;
       const cost = nodeCost(n, p.levels[n.id] ?? 0);
       if (cost < pickCost) { pick = n; pickCost = cost; }
@@ -77,7 +104,10 @@ export function playRun(
   return { result: sim.result(), realSeconds: real };
 }
 
-export function simulatePlaythrough(data: GameData, seed: number): Playthrough {
+/** 사는 방식: none = 싼 것부터(결계를 본 뒤 신수), pure = 처음부터 신수 길만, mixed = 신수 길 + 아주 싼 노드. */
+export type Rush = 'none' | 'pure' | 'mixed';
+
+export function simulatePlaythrough(data: GameData, seed: number, rush: Rush = 'none'): Playthrough {
   const b = data.balance;
   const dt = 1 / b.simHz;   // 습격 시뮬레이션 간격
   const rng = new Rng(seed);
@@ -90,6 +120,8 @@ export function simulatePlaythrough(data: GameData, seed: number): Playthrough {
   let firstRunDistance = 0;
   let firstPurchaseRun = Infinity;
   let maxRunSeconds = 0;
+  const regionClears: { id: string; minute: number; level: number }[] = [];
+  let unionMinute = Infinity, castleMinute = Infinity, unionShots = 0;
 
   // 시간을 흘린다. 5분 경계를 지나면 그 시점의 최고 거리를 기록한다.
   const advance = (sec: number): void => {
@@ -104,23 +136,32 @@ export function simulatePlaythrough(data: GameData, seed: number): Playthrough {
   while (!p.demonLordDefeated && p.runs < MAX_RUNS) {
     // 한 판: 만충, 대충 조준
     const stats = computeStats(p, data);
-    // Task 19에서 360도 맵에 맞는 조준(무리·이벤트 대상 겨냥)으로 바꾼다. 지금은 정북 근처를 대충 쏜다.
+    // 조준: 네 명이 모였으면 마왕성(정북)으로 합동기, 아니면 지역 레벨을 보고 고른 방향(aimFor)을 대충 겨눈다.
     const ready = fourAwake(stats, stats.active) && stats.active.every(c => !p.cooldowns[c]);
     const members = ready ? stats.active : [];
+    if (fourAwake(stats, stats.active) && unionMinute === Infinity) unionMinute = clock / 60;
+    if (ready) unionShots++;
     startCooldowns(p, members, stats, data);
-    const bearing = ready ? 0 : resolveBearing(rng.range(-AIM_SPREAD, AIM_SPREAD), stats.chargeTime, 1, stats.sway, b);
+    // 자동 발사를 샀으면 손을 놓고 70% 힘으로 쏜다(합동기는 손으로 끝까지)
+    const auto = stats.autoFire && !ready;
+    const ratio = auto ? AUTO_FIRE_RATIO : 1;
+    const aim = ready ? 0 : aimFor(p, rng);
+    const bearing = ready ? 0 : resolveBearing(aim + rng.range(-AIM_SPREAD, AIM_SPREAD), stats.chargeTime * ratio, ratio, stats.sway, b);
     const monsters = corridorMonsters(rng.int(1, SEED_SPACE), 0, 0, bearing, data, p);
-    const { result, realSeconds } = playRun(data, stats, monsters, { ox: 0, oy: 0, bearing, chargeRatio: 1, pitch: 0 }, members);
+    const { result, realSeconds } = playRun(data, stats, monsters, { ox: 0, oy: 0, bearing, chargeRatio: ratio, pitch: 0 }, members);
     maxRunSeconds = Math.max(maxRunSeconds, realSeconds);
     if (p.runs === 0) firstRunDistance = result.distance;
-    advance(stats.chargeTime + Math.min(RUN_REAL_CAP, realSeconds)
+    advance((auto ? AUTO_FIRE_DELAY : stats.chargeTime) + Math.min(RUN_REAL_CAP, realSeconds)
       + (stats.autoFire ? RESULT_TREE_SECONDS_AUTO : RESULT_TREE_SECONDS));
-    applyRunResult(p, result, data);
+    const levelBefore = playerLevel(p);
+    const got = applyRunResult(p, result, data);
+    for (const id of got.regions) regionClears.push({ id, minute: clock / 60, level: levelBefore });
+    if (p.bestDistance >= b.roadLength && castleMinute === Infinity) castleMinute = clock / 60;
 
     // 습격: 일정 간격으로 덜 찬 차지로 쏜다
     if (raidReady(p)) {
       const rs = computeStats(p, data);
-      const raid = new RaidSim(data, p.raidsCleared, rng.int(1, SEED_SPACE));
+      const raid = new RaidSim(data, p.raidsCleared, rng.int(1, SEED_SPACE), p.foePending, p.raidLayout);
       const interval = rs.chargeTime * RAID_FIRE_FRACTION;
       const ratio = chargeRatio(interval, rs.chargeTime);
       let nextFire = interval;
@@ -134,12 +175,12 @@ export function simulatePlaythrough(data: GameData, seed: number): Playthrough {
       }
       advance(raid.time);
       const success = raid.outcome === 'success';
-      applyRaidResult(p, success, raid.result().gold, unlockedClasses(p, data), data, rng);
+      applyRaidResult(p, success, raid.result().gold, unlockedClasses(p, data), data, rng, raid.foe, raid.bossKilled);
       raidResults.push(success);
       raidSeconds.push(raid.time);
     }
 
-    if (buyCheapest(p, data) && firstPurchaseRun === Infinity) firstPurchaseRun = p.runs;
+    if (buyCheapest(p, data, rush) && firstPurchaseRun === Infinity) firstPurchaseRun = p.runs;
     for (const cls of unlockedClasses(p, data)) if (unlockSec[cls] === Infinity) unlockSec[cls] = clock;
   }
 
@@ -157,7 +198,22 @@ export function simulatePlaythrough(data: GameData, seed: number): Playthrough {
     firstRunDistance,
     firstPurchaseRun,
     maxRunSeconds,
+    regionClears,
+    unionMinute, castleMinute, unionShots,
   };
+}
+
+/**
+ * 봇이 쏠 방향(라디안): 아직 못 깬 구역 가운데 내 레벨로 갈 만한(빨강이 아닌) 가장 낮은 구역의 방향.
+ * 갈 만한 곳이 없으면 못 깬 가장 낮은 구역, 다 깼으면 마왕성(정북).
+ */
+function aimFor(p: Progress, rng: Rng): number {
+  const lv = playerLevel(p);
+  const open = REGIONS.filter((r) => !p.regionsCleared.includes(r.id)).sort((a, b) => a.level - b.level);
+  const pick = open.find((r) => r.level <= lv) ?? open[0];
+  if (!pick) return 0;
+  const half = (pick.sector.toDeg - pick.sector.fromDeg) / 2 * 0.6;
+  return ((pick.sector.fromDeg + pick.sector.toDeg) / 2 + rng.range(-half, half)) * Math.PI / 180;
 }
 
 // ---- CLI ----
