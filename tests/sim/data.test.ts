@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
-import { STAT_KEYS } from '../../src/sim/stats';
+import { AUTO_FIRE_DELAY, MAX_WINDOWS, STAT_KEYS, autoWindows, computeStats } from '../../src/sim/stats';
+import { newProgress } from '../../src/sim/progress';
 
 const nodes = GAME_DATA.nodes;
 const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -55,7 +56,7 @@ describe('nodes.json 구조', () => {
       priest: ['unlock.priest', 'priest.reach', 'priest.powerSave', 'priest.demonDps'],
       combo: ['combo.holyBlade', 'combo.fireArrow', 'combo.shatter'],
       common: ['chargeTime', 'sway', 'flightSpeed', 'goldMult'],
-      lazy: ['autoFire', 'overtime', 'barrage'],
+      lazy: ['autoFire', 'autoFireDelay', 'overtime', 'barrage'],
       house: ['house.hp', 'house.fence', 'house.spikes', 'house.rest', 'house.tidy', 'house.tower'],
     };
     const missing: string[] = [];
@@ -119,6 +120,18 @@ describe('nodes.json 구조', () => {
     const auto = nodes.find((n) => n.effects.some((e) => e.stat === 'autoFire'))!;
     expect(Math.hypot(auto.pos[0], auto.pos[1])).toBeLessThanOrEqual(2.5);
     expect(auto.baseCost).toBeLessThanOrEqual(1000);
+  });
+
+  it('자동 발사 간격 노드: 자동 발사 뒤에 붙고, 다 사면 간격 0.5초·작은 창 3개', () => {
+    const snooze = nodes.find((n) => n.effects.some((e) => e.stat === 'autoFireDelay'))!;
+    const auto = nodes.find((n) => n.effects.some((e) => e.stat === 'autoFire'))!;
+    expect(snooze.requires).toContain(auto.id);
+    const at = (lv: number) => computeStats({ ...newProgress(), levels: { [auto.id]: 1, [snooze.id]: lv } }, GAME_DATA);
+    expect(at(0).autoFireDelay).toBe(AUTO_FIRE_DELAY);
+    expect(autoWindows(at(0))).toBe(1);
+    expect(at(snooze.maxLevel).autoFireDelay).toBeCloseTo(0.5);
+    expect(autoWindows(at(snooze.maxLevel))).toBe(MAX_WINDOWS);
+    expect(autoWindows(computeStats(newProgress(), GAME_DATA))).toBe(0);
   });
 
   it('범위 노드는 모두 사면 공격이 화면 절반 이상(반폭·반지름 14m 이상)을 덮는다', () => {

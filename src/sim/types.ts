@@ -206,6 +206,8 @@ export interface PartyStats {
   active: ClassId[];           // CLASS_ORDER 순서, 정리 중인 직업 제외
   main: ClassId;               // 판에서 기술을 쏘는 주인공(늘 active 안의 하나, active가 비었으면 검사)
   chargeTime: number; sway: number; flightSpeed: number; goldMult: number; autoFire: boolean;
+  /** 자동 발사 간격(초): 마당에서 가만히 있을 때 이만큼마다 쏜다 */
+  autoFireDelay?: number;
   /** ease: 넓어진 만큼 보통 몬스터 하나에 힘을 덜 쓴다(1 = 그대로) */
   sword: { power: number; halfWidth: number; keep: number; ease?: number };
   archer: { power: number; halfWidth: number; pierceKeep: number; ease?: number };

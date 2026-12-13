@@ -1385,18 +1385,32 @@ const gameAuto: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
   await page.evaluate((k) => {
-    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { sword_root: 3, sword_edge: 1, common_charge: 1, common_aim: 1, lazy_autofire: 1 }, runs: 12, raidsCleared: 4, bestDistance: 300 }));
+    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { sword_root: 3, sword_edge: 1, common_charge: 1, common_aim: 1, lazy_autofire: 1, lazy_snooze: 5 }, runs: 12, raidsCleared: 4, bestDistance: 300 }));
   }, SAVE_KEY);
   await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
-  await page.evaluate((b) => window.__game!.debugBearing(b), PACK_BEARING);
+  await page.evaluate((b) => { window.__game!.debugBearing(b); window.__game!.debugFrameDt(1 / 60); }, PACK_BEARING);
   const before = await frames(ctx, 2);
   const flying = await waitState(ctx, '자동 발사가 작은 창으로', (s) => s.stowed.length > 0);
+  await frames(ctx, 20);
   check(ctx, flying.mode === 'yard', `카메라는 마당에 머문다 (${flying.mode})`);
-  await frames(ctx, 6);
+  // 본 화면에서도 기술이 날아가는 게 보이도록 바로 찍는다
   await snap(ctx, 'game-auto');
+  await page.evaluate(() => window.__game!.debugFrameDt(null));
+  const many = await waitState(ctx, '간격 노드를 다 사면 작은 창이 여럿', (s) => s.stowed.length >= 2);
+  check(ctx, many.mode === 'yard', `여럿 날아도 마당 (${many.stowed.length}개)`);
+  await snap(ctx, 'game-auto-many');
   const after = await waitState(ctx, '작은 창이 끝나고 골드', (s) => s.runs > before.runs);
   check(ctx, after.gold > before.gold, `골드가 들어온다 (${Math.round(before.gold)} → ${Math.round(after.gold)})`);
+  // 덜 모은 수동 공격도 작은 창으로(카메라는 마당)
+  await page.evaluate(() => window.__game!.debugAutoFire(false));
+  await waitState(ctx, '작은 창이 모두 끝난다', (s) => s.stowed.length === 0);
+  await page.keyboard.down('Space');
+  await page.waitForTimeout(150);
+  await page.keyboard.up('Space');
+  const manual = await waitState(ctx, '덜 모은 수동 공격이 작은 창으로', (s) => s.stowed.length > 0);
+  check(ctx, manual.mode === 'yard', `수동 덜 모은 공격도 카메라는 마당 (${manual.mode})`);
+  await snap(ctx, 'game-auto-manual');
 };
 
 // 주인공 네 명: 바꾸면 선두에 서고(그림), 발사하면 그 사람의 기술만 나간다(그림). 판은 결과까지 간다.

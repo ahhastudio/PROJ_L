@@ -50,7 +50,7 @@ import { RaidPlace } from './ui/raid-place';
 import { HordeView } from './render/horde-view';
 import { RaidItemsView } from './render/raid-items';
 import { RunSim } from './sim/run';
-import { computeStats, unlockedClasses } from './sim/stats';
+import { MAX_WINDOWS, autoWindows, computeStats, unlockedClasses } from './sim/stats';
 import { CLASS_ORDER, ITEM_ORDER, type ClassId, type ItemId, type Placeable, type FoeId, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
 import { LaunchBeat, beatSeconds, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { CLASS_LABEL, Hud } from './ui/hud';
@@ -98,6 +98,8 @@ const TREE_SECONDS = 1.8;
 const FOE_ALERT: Record<FoeId, string> = { knights: 'Royal Knights!', allKnights: 'The Whole Royal Army!', dragon: 'The Dragon Woke Up!', bones: 'Skeleton Army!' };
 /** 동료의 보여 주기용 기술: 빠르기(m/s)와 사라지는 거리(m). */
 const COMPANION_SHOT_SPEED = 40;
+/** 작은 창으로 보낸 공격이 본 화면(마당)에서 날아가 보이는 거리(m). */
+const WINDOW_SHOT_RANGE = 120;
 const COMPANION_SHOT_RANGE = 70;
 /** 동료 공격 몇 번마다 저장하나. */
 const SAVE_EVERY_SHOTS = 5;
@@ -632,12 +634,13 @@ export class Game {
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
     const moving = this.walkFrame(s, dt);
     if (moving) this.audio.play('step', .2);
-    const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire && !this.debugNoAutoFire, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch);
+    const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire && !this.debugNoAutoFire, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch, this.stats.autoFireDelay);
     if (shot) {
       const launch = { ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch };
-      // 자동 발사는 마당 화면 그대로 작은 창에서 날아간다(빈 창이 없으면 이번은 쉰다). 직접 끝까지 모은 공격만 카메라가 따라간다
-      if (!shot.auto) { this.startRun(launch); return; }
-      this.launchToWindow(launch);
+      // 자동 발사와 덜 모은 공격은 마당 화면 그대로 작은 창에서 날아간다. 끝까지 모은 공격과 합동기만 카메라가 따라간다.
+      // 빈 창이 없으면 자동 발사는 이번은 쉬고, 직접 쏜 공격은 카메라가 따라간다
+      if (shot.auto) this.launchToWindow(launch);
+      else if (shot.chargeRatio >= 1 || this.pick.joined.length > 0 || !this.launchToWindow(launch)) { this.startRun(launch); return; }
     }
     this.charge = this.flow.chargeRatio(tune);
     this.zoom = chargeZoom(this.charge);
@@ -837,7 +840,8 @@ export class Game {
     this.party.sync(this.unlocked, cleaning);
     this.party.setMain(this.stats.main);
     // 작은 창은 만드는 데 조금 걸리므로 노드를 찍을 때 미리 만들어 둔다
-    while (this.windows.length < (this.stats.barrage ?? 0) + (this.stats.autoFire ? 1 : 0)) {
+    // 덜 모은 공격도 작은 창으로 가므로 늘 하나는 있다. 연속공격·자동 발사가 늘리고, 화면 한쪽에 셋까지
+    while (this.windows.length < Math.min(MAX_WINDOWS, Math.max(1, (this.stats.barrage ?? 0) + autoWindows(this.stats)))) {
       const b = this.data.balance;
       this.windows.push(new FlightWindow(this.stage, this.world, this.data, { ...b.camera, aimHeight: b.shot.launchHeight }, this.uiRoot, this.windows.length));
     }
@@ -1257,10 +1261,10 @@ export class Game {
     this.rig.snap();
   }
 
-  /** 자동 발사: 마당에 머문 채 빈 작은 창에서 공격을 날린다. 빈 창이 없으면 쏘지 않는다. */
-  private launchToWindow(launch: Launch): void {
+  /** 자동 발사·덜 모은 공격: 마당에 머문 채 빈 작은 창에서 공격을 날린다. 빈 창이 없으면 false. */
+  private launchToWindow(launch: Launch): boolean {
     const win = this.windows.find((w) => !w.busy);
-    if (!win || this.title || this.intro) return;
+    if (!win || this.title || this.intro) return false;
     const p = this.progress, seed = this.fieldSeed();
     const stats = computeStats(p, this.data);
     const taken = this.stowed.flatMap((x) => x.run.sim.result().landmarksKilled);
@@ -1279,8 +1283,17 @@ export class Game {
     win.effects.quiet = this.effects.quiet;
     win.effects.setFlightSpeed(stats.flightSpeed);
     this.stowed.push({ run: r, win, stepper: new FixedStepper(1 / this.data.balance.simHz, MAX_STEPS_PER_FRAME), auto: true });
+    // 본 화면에서도 영웅이 쏜 기술이 마당 밖으로 날아가는 게 보인다(카메라는 따라가지 않는다)
+    const id = --this.companionShotId;
+    this.companionShots.push({
+      id, cls: stats.main, d: 0, x: 0, ox: launch.ox, oy: launch.oy, bearing: launch.bearing,
+      power: 0, skipUntilD: 0, alive: true, blast: 0,
+      h0: this.data.balance.shot.launchHeight, slope: Math.tan(launch.pitch), endD: WINDOW_SHOT_RANGE, endReason: null,
+    });
+    this.effects.onEvent({ type: 'launch', cls: stats.main, projId: id }, this.companionShots);
     // 마당의 들판은 다음 씨앗으로(창에서 날아간 길의 적이 마당에 겹쳐 보이지 않게)
     this.view.setField(this.fieldSeed(), p.landmarksDone);
+    return true;
   }
 
   /** 작은 창의 공격들: 본 화면과 따로 날아가고, 끝나면 결과를 반영하고 창을 닫는다. */
