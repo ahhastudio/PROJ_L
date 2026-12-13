@@ -591,10 +591,6 @@ export class Game {
         hasSave: p.runs > 0 || p.gold > 0 || Object.values(p.levels).some((n) => n > 0),
         onPlay: (fresh) => { const t = this.title; if (t) { t.out = 0; t.fresh = fresh; } },
         onTap: () => this.audio.play('tap'),
-        onStrike: (key) => {
-          if (key === 'sword') this.audio.play(key, .62, 1.06, .15);
-          else this.audio.play(key, .72, .89, .48);
-        },
         onOptions: (o) => { this.rig.userShake = o.shake; this.setVolume(o.volume); },
       }),
     };

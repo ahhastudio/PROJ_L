@@ -7,9 +7,10 @@ import type { RaidInfo } from '../game-view';
 import type { Fog } from '../sim/fog';
 import { cracks, drawSeals } from './seals';
 import type { ClassId, GameData, WonderId } from '../sim/types';
-import { drawFog } from './fog-layer';
+import { fogPath, fogRuns } from './fog-layer';
+import { FOG_BINS } from '../sim/fog';
 import { ICON } from './hud';
-import { closedPath, wobbly } from './ink-shape';
+import { closedPath } from './ink-shape';
 import { mapPoint } from './minimap';
 
 const TAU = Math.PI * 2;
@@ -19,6 +20,7 @@ const PAPER = '#f5e8ca';
 const LAND: Record<string, string> = { default: '#8fc862', autumn: '#dd9440', kingdom: '#ecd068', snow: '#eef0e6' };
 const WONDER_NAME: Record<WonderId, string> = { tree: 'World Tree', dwarf: 'Dwarf Hall', dragon: "Dragon's Roost", bones: 'Giant Bones' };
 const FONT = 'system-ui, sans-serif';
+const SERIF = "Georgia, 'Times New Roman', serif";
 
 export interface DefenseSnapshot {
   phase: RaidPhase;
@@ -105,71 +107,73 @@ export class WorldMap {
   /** 열려 있을 때만, 바뀐 것이 있을 때만 다시 그린다. */
   update(v: WorldMapView): void {
     if (!this.isOpen) return;
-    const size = this.canvas.clientWidth;
-    if (size <= 0) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2), px = Math.round(size * dpr);
-    const key = `${px}|${v.fog.version}|${v.landmarksDone.length}|${v.wondersDone.length}|${v.castleFallen}|${v.demonLordDefeated}|${v.seals?.join() ?? "-"}|${Math.round(v.bestDistance)}|${v.aim.toFixed(2)}`;
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    if (w <= 0 || h <= 0) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+    const key = `${pw}x${ph}|${v.fog.version}|${v.landmarksDone.length}|${v.wondersDone.length}|${v.castleFallen}|${v.demonLordDefeated}|${v.seals?.join() ?? "-"}|${Math.round(v.bestDistance)}|${v.aim.toFixed(2)}`;
     if (key === this.last) return;
     this.last = key;
-    if (this.canvas.width !== px) this.canvas.width = this.canvas.height = px;
-    this.draw(v, size, dpr);
+    if (this.canvas.width !== pw || this.canvas.height !== ph) { this.canvas.width = pw; this.canvas.height = ph; }
+    this.draw(v, w, h, dpr);
   }
 
-  private draw(v: WorldMapView, size: number, dpr: number): void {
-    const g = this.g, c = size / 2, R = c - 34;
+  private draw(v: WorldMapView, w: number, h: number, dpr: number): void {
+    const g = this.g;
+    // 대륙은 화면 가운데, 위아래 띠(일시정지 표·방어 정보)를 남긴 크기
+    const R = Math.max(80, Math.min(h / 2 - 58, w * 0.4));
+    const cx = w / 2, cy = h / 2 + (h > 500 ? 6 : 0);
     const at = (b: number, r: number) => { const p = mapPoint(b, r, 0, this.max); return { x: p.x * R, y: p.y * R }; };
     const radius = (r: number) => -mapPoint(0, r, 0, this.max).y * R;
     const seen = (b: number, r: number) => v.fog.seen(r * Math.sin(b), r * Math.cos(b));
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, size, size);
-    g.translate(c, c);
-    const rim = new Path2D(closedPath(wobbly(R, 6, 0.012, 48)));
+    g.clearRect(0, 0, w, h);
 
-    // 땅
-    g.fillStyle = PAPER; g.fill(rim);
-    g.save(); g.clip(rim);
+    this.parchment(w, h);
+    g.translate(cx, cy);
+    this.sea(w, h, cx, cy, R);
+    const coast = new Path2D(closedPath(coastline(R * 1.05)));
+    // 바닷가: 물결 고리 몇 겹, 그림자, 모래, 땅
+    g.strokeStyle = 'rgba(29, 60, 80, 0.35)'; g.lineWidth = 1.3;
+    for (const k of [1.07, 1.12, 1.18]) g.stroke(new Path2D(closedPath(coastline(R * 1.05 * k))));
+    g.save(); g.translate(0, 5); g.fillStyle = 'rgba(58, 40, 30, 0.22)'; g.fill(coast); g.restore();
+    g.lineWidth = 16; g.strokeStyle = 'rgba(160, 214, 214, 0.55)'; g.stroke(coast);
+    g.fillStyle = '#ead6a2'; g.fill(coast);
+    g.save(); g.clip(coast);
     for (const s of this.data.sectors) {
       g.beginPath(); g.moveTo(0, 0);
-      g.arc(0, 0, R * 1.05, s.fromDeg * DEG - Math.PI / 2, s.toDeg * DEG - Math.PI / 2);
+      g.arc(0, 0, R * 1.3, s.fromDeg * DEG - Math.PI / 2, s.toDeg * DEG - Math.PI / 2);
       g.fillStyle = LAND[s.theme] ?? LAND.default; g.fill();
     }
-    g.strokeStyle = INK; g.lineWidth = 2;
+    this.terrain(R);
+    // 땅과 땅 사이는 흐린 먹선
+    g.strokeStyle = 'rgba(29, 20, 32, 0.45)'; g.lineWidth = 1.5; g.setLineDash([2, 5]);
     for (const s of this.data.sectors) {
       const a = s.fromDeg * DEG - Math.PI / 2;
-      g.beginPath(); g.moveTo(Math.cos(a) * 14, Math.sin(a) * 14); g.lineTo(Math.cos(a) * R, Math.sin(a) * R); g.stroke();
+      g.beginPath(); g.moveTo(Math.cos(a) * 18, Math.sin(a) * 18); g.lineTo(Math.cos(a) * R, Math.sin(a) * R); g.stroke();
     }
+    g.setLineDash([]);
     // 문지기 고리와 마왕령 결계
     g.setLineDash([7, 6]);
-    for (const w of this.data.zones.gatekeepers) { g.beginPath(); g.arc(0, 0, radius(w), 0, TAU); g.lineWidth = 2; g.strokeStyle = 'rgba(29, 20, 32, 0.7)'; g.stroke(); }
+    for (const wr of this.data.zones.gatekeepers) { g.beginPath(); g.arc(0, 0, radius(wr), 0, TAU); g.lineWidth = 1.6; g.strokeStyle = 'rgba(29, 20, 32, 0.55)'; g.stroke(); }
     g.beginPath(); g.arc(0, 0, radius(this.data.zones.barrierAt), 0, TAU); g.lineWidth = 3; g.strokeStyle = '#8a3fd1'; g.stroke();
     g.setLineDash([]);
-    // 안개
-    drawFog(g, v.fog, R, 0, this.max, 7);
+    this.clouds(v.fog, R);
     g.restore();
+    g.lineJoin = 'round'; g.lineWidth = 3.5; g.strokeStyle = INK; g.stroke(coast);
 
-    // 구역 이름: 각 고리의 가운데 거리, 밝혀진 쪽 가운데 북쪽에 가까운 곳(인간 왕국 쪽에는 쓰지 않는다)
-    g.font = `700 ${Math.max(12, R * 0.036)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    // 구역 이름: 각 고리의 가운데 거리, 밝혀진 쪽 가운데 북쪽에 가까운 곳
+    g.font = `italic 800 ${Math.max(12, R * 0.04)}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const z of this.data.zones.zones) {
       const mid = (z.from + z.to) / 2;
       const deg = [20, 340, 60, 300, 100, 260].find((d) => seen(d * DEG, mid));
       if (deg === undefined) continue;
       const p = at(deg * DEG, mid);
-      this.label(z.name, p.x, p.y, INK, PAPER);
+      this.label(z.name, p.x, p.y, '#4a2a1a', PAPER);
     }
     // 지금까지 닿은 거리
     if (v.bestDistance > 0) {
       g.beginPath(); g.arc(0, 0, radius(v.bestDistance), 0, TAU);
       g.setLineDash([4, 5]); g.lineWidth = 2; g.strokeStyle = 'rgba(29, 20, 32, 0.65)'; g.stroke(); g.setLineDash([]);
-    }
-    // 테두리
-    g.lineWidth = 12; g.strokeStyle = INK; g.stroke(rim);
-    g.lineWidth = 4.5; g.strokeStyle = PAPER; g.stroke(rim);
-
-    // 방위 글자
-    g.font = `800 20px ${FONT}`;
-    for (const [t, b] of [['N', 0], ['E', 90], ['S', 180], ['W', 270]] as const) {
-      const a = b * DEG;
-      this.label(t, Math.sin(a) * (R + 22), -Math.cos(a) * (R + 22), INK, PAPER);
     }
 
     // 겨누는 쪽
@@ -181,8 +185,8 @@ export class WorldMap {
     g.restore();
 
     // 표식
-    g.font = `700 ${Math.max(11, R * 0.028)}px ${FONT}`;
-    const big = Math.max(26, R * 0.085);
+    g.font = `700 ${Math.max(11, R * 0.03)}px ${FONT}`;
+    const big = Math.max(24, R * 0.08);
     for (const l of this.data.landmarks) {
       const b = l.bearingDeg * DEG;
       if (!seen(b, l.r)) continue;
@@ -190,12 +194,12 @@ export class WorldMap {
       this.badge(p.x, p.y, this.shape[l.kind], done ? '#b9b4ac' : l.kind === 'chest' ? '#ffd23a' : '#ff6a4a', big, done);
       this.label(l.name, p.x, p.y + big * 0.85, INK, PAPER);
     }
-    for (const w of this.data.wonders) {
-      const b = Math.atan2(w.x, w.y), r = Math.hypot(w.x, w.y);
+    for (const wd of this.data.wonders) {
+      const b = Math.atan2(wd.x, wd.y), r = Math.hypot(wd.x, wd.y);
       if (!seen(b, r)) continue;
-      const p = at(b, r), done = v.wondersDone.includes(w.id);
+      const p = at(b, r), done = v.wondersDone.includes(wd.id);
       this.badge(p.x, p.y, this.shape.wonder, done ? '#b9b4ac' : '#7fe0c8', big, done);
-      this.label(WONDER_NAME[w.id], p.x, p.y + big * 0.85, INK, PAPER);
+      this.label(WONDER_NAME[wd.id], p.x, p.y + big * 0.85, INK, PAPER);
     }
     const keep = at(Math.PI, this.data.zones.humanCastleAt);
     this.badge(keep.x, keep.y, this.shape.castle, v.castleFallen ? '#b9b4ac' : '#8fc0ff', big * 1.1, v.castleFallen);
@@ -210,6 +214,125 @@ export class WorldMap {
       } else this.label('Demon Castle', lair.x, lair.y + big * 1.25, INK, PAPER);
     }
     this.badge(0, 0, this.shape.house, '#fff6dc', big);
+
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.compass(w, h, R);
+  }
+
+  /** 화면 전체의 낡은 종이: 가장자리는 그을리고 두 겹 먹선 테두리. */
+  private parchment(w: number, h: number): void {
+    const g = this.g;
+    g.fillStyle = PAPER; g.fillRect(0, 0, w, h);
+    const burn = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.hypot(w, h) * 0.56);
+    burn.addColorStop(0, 'rgba(120, 72, 30, 0)'); burn.addColorStop(1, 'rgba(120, 72, 30, 0.45)');
+    g.fillStyle = burn; g.fillRect(0, 0, w, h);
+    // 종이 얼룩
+    const rnd = seeded(7);
+    for (let i = 0; i < 26; i++) {
+      g.beginPath(); g.arc(rnd() * w, rnd() * h, 20 + rnd() * 70, 0, TAU);
+      g.fillStyle = `rgba(150, 100, 50, ${0.025 + rnd() * 0.03})`; g.fill();
+    }
+    const m = 8;
+    g.lineWidth = 4; g.strokeStyle = INK; g.strokeRect(m, m, w - 2 * m, h - 2 * m);
+    g.lineWidth = 1.5; g.strokeRect(m + 7, m + 7, w - 2 * m - 14, h - 2 * m - 14);
+  }
+
+  /** 대륙 둘레의 바다: 물빛과 물결 무늬. 원점은 집. */
+  private sea(w: number, h: number, cx: number, cy: number, R: number): void {
+    const g = this.g, m = 15;
+    g.save();
+    g.beginPath(); g.rect(m - cx, m - cy, w - 2 * m, h - 2 * m); g.clip();
+    const water = g.createRadialGradient(0, 0, R, 0, 0, Math.hypot(w, h) / 2);
+    water.addColorStop(0, 'rgba(110, 180, 190, 0.5)'); water.addColorStop(1, 'rgba(70, 130, 150, 0.32)');
+    g.fillStyle = water; g.fillRect(m - cx, m - cy, w - 2 * m, h - 2 * m);
+    const rnd = seeded(11);
+    g.strokeStyle = 'rgba(29, 60, 80, 0.45)'; g.lineWidth = 1.6; g.lineCap = 'round';
+    for (let i = 0; i < 90; i++) {
+      const x = (rnd() - 0.5) * w, y = (rnd() - 0.5) * h, s = 5 + rnd() * 5;
+      if (Math.hypot(x, y) < R * 1.12) continue;
+      g.beginPath(); g.arc(x - s, y, s, Math.PI * 1.15, Math.PI * 1.85); g.arc(x + s, y, s, Math.PI * 1.15, Math.PI * 1.85); g.stroke();
+    }
+    g.restore();
+  }
+
+  /** 땅마다의 작은 그림: 들판의 둥근 나무, 단풍, 왕국의 밭과 집, 눈 덮인 산. 원점은 집. */
+  private terrain(R: number): void {
+    const g = this.g, rnd = seeded(3), s = Math.max(6, R * 0.03);
+    g.lineJoin = 'round'; g.lineWidth = 1.3; g.strokeStyle = INK;
+    for (let u = 0.13; u < 0.97; u += 0.045) {
+      const n = Math.round(TAU * u * R / (s * 3.4));
+      for (let i = 0; i < n; i++) {
+        if (rnd() < 0.45) continue;
+        const a = (i + rnd() * 0.8) / n * TAU, uu = u + (rnd() - 0.5) * 0.03;
+        const x = Math.sin(a) * uu * R, y = -Math.cos(a) * uu * R;
+        const deg = ((a / DEG) % 360 + 360) % 360;
+        const theme = this.data.sectors.find((t) => inSector(deg, t.fromDeg, t.toDeg))?.theme ?? 'default';
+        const k = s * (0.8 + rnd() * 0.4);
+        if (theme === 'snow') rnd() < 0.55 ? mountain(g, x, y, k * 1.3) : pine(g, x, y, k, '#3f8a5c', true);
+        else if (theme === 'autumn') roundTree(g, x, y, k, rnd() < 0.5 ? '#e0782a' : '#c9502a');
+        else if (theme === 'kingdom') rnd() < 0.35 ? cottage(g, x, y, k) : field(g, x, y, k, rnd());
+        else rnd() < 0.7 ? roundTree(g, x, y, k, rnd() < 0.5 ? '#5aa647' : '#72b84e') : pine(g, x, y, k, '#3f8a5c', false);
+      }
+    }
+  }
+
+  /** 아직 밝히지 않은 곳을 구름으로 덮는다(가장자리는 뭉게뭉게). */
+  private clouds(fog: Fog, R: number): void {
+    const g = this.g;
+    g.save();
+    // 가장 바깥 고리가 안개인 쪽은 바닷가까지 구름을 늘린다
+    const path = new Path2D(fogPath(fog, R, this.max)), BIN = TAU / FOG_BINS;
+    for (const [s0, s1] of fogRuns(fog, fog.rings - 1)) {
+      const a0 = s0 * BIN - Math.PI / 2, a1 = (s1 + 1) * BIN - Math.PI / 2;
+      path.moveTo(Math.cos(a0) * R * 0.99, Math.sin(a0) * R * 0.99);
+      path.arc(0, 0, R * 1.3, a0, a1);
+      path.arc(0, 0, R * 0.99, a1, a0, true);
+      path.closePath();
+    }
+    {
+      g.lineJoin = 'round';
+      g.lineWidth = 3; g.strokeStyle = 'rgba(250, 240, 214, 0.9)'; g.stroke(path);
+      g.fillStyle = '#e4d6b4'; g.fill(path);
+      g.save(); g.clip(path);
+      const rnd = seeded(5);
+      g.lineWidth = 1.4; g.strokeStyle = 'rgba(110, 80, 50, 0.38)';
+      for (let i = 0; i < 160; i++) {
+        const a = rnd() * TAU, u = Math.sqrt(rnd()), x = Math.sin(a) * u * R, y = -Math.cos(a) * u * R, k = R * (0.02 + rnd() * 0.02);
+        g.beginPath();
+        g.arc(x - k, y, k * 0.7, Math.PI * 0.9, Math.PI * 1.9);
+        g.arc(x + k * 0.2, y - k * 0.3, k, Math.PI * 1.1, Math.PI * 1.95);
+        g.arc(x + k * 1.2, y, k * 0.6, Math.PI * 1.2, Math.PI * 2.1);
+        g.stroke();
+      }
+      g.restore();
+    }
+    g.restore();
+  }
+
+  /** 오른쪽 아래의 나침반 장미. */
+  private compass(w: number, h: number, R: number): void {
+    const g = this.g, r = Math.max(26, Math.min(58, R * 0.16));
+    const x = Math.min(w - r - 30, w / 2 + R * 1.05 + r * 1.6), y = h - r - 34;
+    if (x - r < w / 2 + R * 0.75) return;            // 좁은 화면이면 대륙과 겹치므로 생략
+    g.save(); g.translate(x, y);
+    g.lineJoin = 'round'; g.lineWidth = 1.6; g.strokeStyle = INK;
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4, len = i % 2 ? r * 0.6 : r, wd = i % 2 ? r * 0.12 : r * 0.18;
+      for (const side of [-1, 1]) {
+        g.beginPath(); g.moveTo(0, 0);
+        g.lineTo(Math.sin(a) * len, -Math.cos(a) * len);
+        g.lineTo(Math.sin(a + side * Math.PI / 2) * wd, -Math.cos(a + side * Math.PI / 2) * wd);
+        g.closePath();
+        g.fillStyle = side > 0 ? INK : (i === 0 ? '#c0281e' : PAPER); g.fill(); g.stroke();
+      }
+    }
+    g.beginPath(); g.arc(0, 0, r * 0.1, 0, TAU); g.fillStyle = PAPER; g.fill(); g.stroke();
+    g.font = `800 ${Math.round(r * 0.36)}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const [t, a] of [['N', 0], ['E', 90], ['S', 180], ['W', 270]] as const) {
+      const p = a * DEG;
+      this.label(t, Math.sin(p) * (r + 13), -Math.cos(p) * (r + 13), INK, PAPER);
+    }
+    g.restore();
   }
 
   private label(text: string, x: number, y: number, color: string, halo?: string): void {
@@ -231,4 +354,61 @@ export class WorldMap {
     }
     g.restore();
   }
+}
+
+/** 같은 그림이 늘 같은 자리에 오도록 고정된 무작위. */
+function seeded(seed: number): () => number {
+  let t = seed * 0x9e3779b9;
+  return () => { t = (t + 0x6d2b79f5) | 0; let x = Math.imul(t ^ (t >>> 15), 1 | t); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+}
+
+/** 방위 deg(0..360)가 from..to(음수 가능) 안인가. */
+function inSector(deg: number, from: number, to: number): boolean {
+  const d = (((deg - from) % 360) + 360) % 360;
+  return d < to - from;
+}
+
+type G = CanvasRenderingContext2D;
+
+function roundTree(g: G, x: number, y: number, k: number, leaf: string): void {
+  g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - k * 0.7); g.stroke();
+  g.beginPath(); g.arc(x, y - k, k * 0.55, 0, TAU); g.fillStyle = leaf; g.fill(); g.stroke();
+}
+
+function pine(g: G, x: number, y: number, k: number, leaf: string, snow: boolean): void {
+  g.beginPath(); g.moveTo(x, y - k * 1.5); g.lineTo(x + k * 0.5, y); g.lineTo(x - k * 0.5, y); g.closePath();
+  g.fillStyle = leaf; g.fill(); g.stroke();
+  if (snow) { g.beginPath(); g.moveTo(x, y - k * 1.5); g.lineTo(x + k * 0.2, y - k * 0.9); g.lineTo(x - k * 0.2, y - k * 0.9); g.closePath(); g.fillStyle = '#fff'; g.fill(); g.stroke(); }
+}
+
+function mountain(g: G, x: number, y: number, k: number): void {
+  g.beginPath(); g.moveTo(x - k, y); g.lineTo(x, y - k * 1.1); g.lineTo(x + k, y); g.closePath();
+  g.fillStyle = '#b8b4c4'; g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(x - k * 0.36, y - k * 0.7); g.lineTo(x, y - k * 1.1); g.lineTo(x + k * 0.36, y - k * 0.7);
+  g.lineTo(x + k * 0.12, y - k * 0.6); g.lineTo(x - k * 0.1, y - k * 0.72); g.closePath();
+  g.fillStyle = '#fff'; g.fill(); g.stroke();
+}
+
+function cottage(g: G, x: number, y: number, k: number): void {
+  g.fillStyle = '#fff3d6'; g.fillRect(x - k * 0.45, y - k * 0.6, k * 0.9, k * 0.6); g.strokeRect(x - k * 0.45, y - k * 0.6, k * 0.9, k * 0.6);
+  g.beginPath(); g.moveTo(x - k * 0.6, y - k * 0.55); g.lineTo(x, y - k * 1.05); g.lineTo(x + k * 0.6, y - k * 0.55); g.closePath();
+  g.fillStyle = '#d2523a'; g.fill(); g.stroke();
+}
+
+function field(g: G, x: number, y: number, k: number, r: number): void {
+  g.save(); g.translate(x, y - k * 0.4); g.rotate((r - 0.5) * 0.6);
+  g.fillStyle = r < 0.5 ? '#d9b84a' : '#b9c860'; g.fillRect(-k * 0.7, -k * 0.4, k * 1.4, k * 0.8);
+  g.strokeStyle = 'rgba(29, 20, 32, 0.5)';
+  g.beginPath(); for (let i = -2; i <= 2; i++) { g.moveTo(-k * 0.7, i * k * 0.16); g.lineTo(k * 0.7, i * k * 0.16); } g.stroke();
+  g.strokeStyle = INK; g.strokeRect(-k * 0.7, -k * 0.4, k * 1.4, k * 0.8);
+  g.restore();
+}
+
+/** 만과 곶이 들쭉날쭉한 대륙 바닷가(반지름 r 둘레). */
+function coastline(r: number): { x: number; y: number }[] {
+  return Array.from({ length: 180 }, (_, i) => {
+    const a = (i / 180) * TAU;
+    const k = 1 + 0.035 * Math.sin(5 * a + 1) + 0.025 * Math.sin(9 * a + 2) + 0.012 * Math.sin(17 * a + 4);
+    return { x: Math.cos(a) * r * k, y: Math.sin(a) * r * k };
+  });
 }

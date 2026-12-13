@@ -259,10 +259,11 @@ describe('flightFx (비행 속도감)', () => {
 });
 
 describe('destructionFx (파괴 연출의 단계별 크기)', () => {
-  it('단계 0은 기본 파편·숫자만: 번쩍임·고리·먼지·화면 번쩍임·흔들림·멈춤·휩쓸림·연속 처치 0, 크기 1', () => {
-    const o = destructionFx(0, T, newDestructionFx());
+  it('단계 0부터 충격파·먼지·약한 흔들림은 나온다(단계 1보다 약하게). 번쩍임·멈춤·연속 처치는 0, 크기 1', () => {
+    const o = destructionFx(0, T, newDestructionFx()), one = destructionFx(1, T, newDestructionFx());
     expect(o.scale).toBe(1);
-    for (const k of ['blob', 'ring', 'dust', 'flash', 'shake', 'hitStop', 'bossHitStop', 'chain'] as const) expect(o[k], k).toBe(0);
+    for (const k of ['blob', 'ring', 'dust', 'shake'] as const) { expect(o[k], k).toBeGreaterThan(0); expect(o[k], k).toBeLessThanOrEqual(one[k]); }
+    for (const k of ['flash', 'hitStop', 'bossHitStop', 'chain'] as const) expect(o[k], k).toBe(0);
   });
 
   it('단계가 오를수록 줄지 않고, 단계 1부터는 모두 켜진다', () => {

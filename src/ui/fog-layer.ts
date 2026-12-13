@@ -25,7 +25,7 @@ interface Cached { version: number; R: number; path: Path2D; }
 const cache = new WeakMap<Fog, Map<number, Cached>>();
 
 /** 정북이 위인 반지름 R 지도의 안개 모양(fog.version과 R이 바뀔 때만 다시 만든다). */
-function fogPath(fog: Fog, R: number, max: number): Path2D {
+export function fogPath(fog: Fog, R: number, max: number): Path2D {
   let byR = cache.get(fog);
   if (!byR) cache.set(fog, (byR = new Map()));
   const hit = byR.get(R);

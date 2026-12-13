@@ -1,6 +1,5 @@
 // 메인 화면의 글자: 제목과 팻말에 얹힌 메뉴(그림은 title/art.webp).
 import './title.css';
-import { TitleStrike, type StrikeSound } from './title-strike';
 import artUrl from './title/art.webp';
 import logoUrl from './title/logo.webp';
 import { OPTION_RANGE, type Options } from '../options';
@@ -13,15 +12,16 @@ export interface TitleMenuOptions {
   onPlay: (fresh: boolean) => void;
   onOptions: (o: Options) => void;
   onTap?: () => void;
-  onStrike?: (key: StrikeSound) => void;
 }
+
+/** 고른 뒤 까맣게 닫히는 시간(초). */
+const LEAVE_SECONDS = 0.4;
 
 interface Item { label: string; act: () => void; }
 
 export class TitleMenu {
   private readonly root = document.createElement('div');
   private readonly art = document.createElement('div');
-  private strike: TitleStrike | null = null;
   private readonly sign = document.createElement('div');
   private back: (() => void) | null = null;
   private busy = false;
@@ -33,7 +33,7 @@ export class TitleMenu {
     logo.src = logoUrl;
     logo.alt = 'Lazy Hero';
     this.sign.className = 'title-sign';
-    const art = this.art, white = document.createElement('div');
+    const art = this.art, cover = document.createElement('div');
     art.className = 'title-art';
     art.style.backgroundImage = `url('${artUrl}')`;
     for (let i = 0; i < 3; i++) {
@@ -53,8 +53,8 @@ export class TitleMenu {
       breeze.append(leaf);
     }
     art.append(breeze, this.sign);
-    white.className = 'title-white';
-    this.root.append(art, logo, white);
+    cover.className = 'title-cover';
+    this.root.append(art, logo, cover);
     o.parent.append(this.root);
     o.parent.classList.add('in-title');
     window.addEventListener('keydown', this.onKey);
@@ -103,7 +103,6 @@ export class TitleMenu {
   private play(fresh: boolean): void {
     if (this.busy) return;
     this.busy = true;
-    this.strike = new TitleStrike(this.art, fresh);
     this.root.classList.add('leaving');
     this.o.onPlay(fresh);
   }
@@ -150,23 +149,23 @@ export class TitleMenu {
     all[(at < 0 ? (step > 0 ? 0 : all.length - 1) : at + step + all.length) % all.length]?.focus();
   };
 
-  /** 폭발이 화면을 덮은 프레임에 게임으로 넘긴다. */
-  leaveFrame(before: number, now: number): boolean {
-    const white = this.strike!.frame(before, now, this.o.options.shake, this.o.onStrike);
-    this.flash(white);
-    return white >= 1;
+  /** 화면이 까맣게 닫히면 게임으로 넘긴다(now: 고른 뒤 흐른 초). */
+  leaveFrame(_before: number, now: number): boolean {
+    const dark = now / LEAVE_SECONDS;
+    this.cover(dark);
+    return dark >= 1;
   }
 
-  /** 화면을 하얗게(0..1). */
-  private flash(k: number): void { (this.root.querySelector('.title-white') as HTMLElement).style.opacity = String(Math.min(1, k)); }
+  /** 화면을 까맣게(0..1). */
+  private cover(k: number): void { (this.root.querySelector('.title-cover') as HTMLElement).style.opacity = String(Math.min(1, k)); }
 
-  /** 메뉴를 걷는다. 하얀 화면은 스르르 사라진다. */
+  /** 메뉴를 걷는다. 까만 화면은 스르르 열린다. */
   remove(): void {
     window.removeEventListener('keydown', this.onKey);
     this.o.parent.classList.remove('in-title');
     (document.activeElement as HTMLElement | null)?.blur();
-    this.flash(1);
-    this.root.replaceChildren(this.root.querySelector('.title-white')!);
+    this.cover(1);
+    this.root.replaceChildren(this.root.querySelector('.title-cover')!);
     this.root.classList.add('gone');
     requestAnimationFrame(() => { this.root.style.opacity = '0'; });
     setTimeout(() => this.root.remove(), 600);

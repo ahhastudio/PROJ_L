@@ -156,6 +156,14 @@ const gameMap: Scenario = async (ctx) => {
   await page.keyboard.press('Escape');
   await frames(ctx, 2);
   check(ctx, !(await visible(ctx, '.world-map')), 'Esc로 닫힌다');
+  // 5,000m 안쪽을 모두 밝힌 지도: 땅마다의 그림과 표식
+  await page.evaluate((k) => { localStorage.setItem(k, JSON.stringify({ version: 1, levels: {}, runs: 3, bestDistance: 5000, fog: '/'.repeat(3000) + 'A'.repeat(3000) })); }, SAVE_KEY);
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  await frames(ctx, 2);
+  await page.keyboard.press('KeyM');
+  await frames(ctx, 3);
+  await snap(ctx, 'game-map-open');
 };
 
 // 멈춘 동안에도 RAF는 흐른다. HUD만 멈추고 전투가 흘러 버리는 회귀를 잡는다.
