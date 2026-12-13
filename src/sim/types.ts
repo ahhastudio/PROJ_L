@@ -1,5 +1,10 @@
 export type ClassId = 'sword' | 'archer' | 'mage' | 'priest';
 export const CLASS_ORDER: ClassId[] = ['sword', 'archer', 'mage', 'priest'];
+/** 습격 전에 놓는 집안 물건 */
+export type ItemId = 'pillow' | 'clock' | 'fan';
+export const ITEM_ORDER: ItemId[] = ['pillow', 'clock', 'fan'];
+/** 습격 자리를 차지하는 것: 영웅 또는 물건 */
+export type Placeable = ClassId | ItemId;
 
 export interface Balance {
   /** doubleTapSeconds: 직업 칸을 두 번 눌렀다고 보는 간격(초) */
@@ -57,6 +62,12 @@ export interface Balance {
           endlessEvery: number; endlessHp: number; endlessCount: number; countCap: number;
           placeSeconds: number; companionInterval: number; companionPower: number; companionRange: Record<ClassId, number>;
           slowRadius: number; slowFactor: number;
+          slots: [number, number][];
+          items: {
+            pillow: { interval: number; range: number; speed: number; radius: number; share: number; shareLevel: number };
+            clock: { trigger: number; delay: number; radius: number; share: number; shareLevel: number; rest: number };
+            fan: { range: number; rangeLevel: number; half: number; slow: number; slowLevel: number };
+          };
           warnSeconds: number; lingerSeconds: number; camera: { eye: number; up: number; look: number }; breachFlash: number; breachShake: number };
   /**
    * 화면만: 마왕성이 무너지는 시간, 엔딩 패널이 뜨기까지(실제 초), 무너지는 동안의 흔들림(1초당),
@@ -207,6 +218,8 @@ export interface PartyStats {
    * 휴식 효율 rest(합동 쿨타임을 나눈다), 집 정리 시간 배율 tidy, 습격 때 동료 발사 간격 배율 tower
    */
   house: { hp: number; fence: number; spikes: number; rest: number; tidy: number; tower: number };
+  /** 습격 물건의 레벨(0이면 없다) */
+  items?: Record<ItemId, number>;
 }
 /** 날아가는 기술의 종류: 직업의 기술(성직자는 빛의 물결)과 합동기. */
 export type ShotClass = ClassId | 'union';
@@ -255,6 +268,8 @@ export type SimEvent =
   | { type: 'projEnd'; projId: number; d: number; x: number; reason?: ProjEndReason }
   /** 몬스터 하나가 마당에 닿아 사라졌다 */
   | { type: 'raidLeak'; monsterId: number }
+  /** 습격 물건: 베개를 쐈다(x,y → tx,ty, t초 비행), 자명종이 울린다, 터졌다(radius) */
+  | { type: 'item'; item: ItemId; act: 'shot' | 'ring' | 'blast'; x: number; y: number; tx?: number; ty?: number; t?: number; radius?: number }
   | { type: 'raidBreach' }
   | { type: 'sealBlocked' }
   | { type: 'finished' };
@@ -284,4 +299,6 @@ export interface Progress {
   unionSeen: boolean;
   /** 밝혀진 지도 칸(sim/fog.ts의 글자, 비면 처음 상태) */
   fog: string;
+  /** 습격 배치: 영웅·물건마다 자리 번호(balance.raid.slots) */
+  raidLayout: Partial<Record<Placeable, number>>;
 }

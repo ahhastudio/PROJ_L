@@ -1,5 +1,5 @@
 import { newProgress } from '../sim/progress';
-import { CLASS_ORDER } from '../sim/types';
+import { CLASS_ORDER, ITEM_ORDER } from '../sim/types';
 import type { ClassId, GameData, Progress, FoeId } from '../sim/types';
 
 export interface KV {
@@ -122,7 +122,19 @@ function parse(raw: string, data: GameData): Progress {
     cooldowns: cleanCooldowns(o.cooldowns, data.balance.union.cooldown),
     unionSeen: cleanBool(o.unionSeen),
     fog: cleanFog(o.fog),
+    raidLayout: cleanLayout(o.raidLayout, data.balance.raid.slots.length),
   };
+}
+
+/** 습격 배치: 아는 영웅·물건의 정수 자리 번호만 남긴다. */
+function cleanLayout(v: unknown, slots: number): Progress['raidLayout'] {
+  const out: Progress['raidLayout'] = {};
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  for (const k of [...CLASS_ORDER, ...ITEM_ORDER]) {
+    const n = (v as Record<string, unknown>)[k];
+    if (Number.isInteger(n) && (n as number) >= 0 && (n as number) < slots) out[k] = n as number;
+  }
+  return out;
 }
 
 /** 저장이 없거나 망가졌으면 새 진행 상태. 값만 이상하면 필드별로 고쳐서 돌려준다. */
