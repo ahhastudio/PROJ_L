@@ -1,9 +1,9 @@
-// 엔딩 패널(판·습격은 패널 없이 금화 연출과 알림으로 끝난다).
+// 최고 기록과 엔딩 패널.
 // 패널은 화면 가운데에서 위아래로 펼쳐지는 양피지 두루마리(CSS만)이고, 펼쳐진 뒤 항목이 차례로 나타난다.
 // 아무 곳이나 누르거나 Space·Enter·Esc로 닫는다(포인터 잠금 중의 클릭도 창으로 올라오므로 닫힌다).
 // 닫힘은 onDone으로만 알린다: 게임 입력 재개는 부르는 쪽이 다음 프레임에 한다.
 import './result.css';
-import { ICON } from './hud';;
+import { ICON } from './hud';
 import { formatDistance, formatNumber, formatPlayTime } from './format';
 
 export interface EndingInfo {
@@ -63,8 +63,9 @@ export class ResultPanel {
   }
 
   /** 새 최고 기록: 거리와 보너스 골드. 누르면 닫힌다(그 뒤에 잠드는 화면으로). */
-  showBest(distance: number, bonus: number, onDone: () => void): void {
+  showBest(distance: number, bonus: number, onDone: () => void, regions: string[] = []): void {
     const card = this.begin('');
+    if (regions.length) el('div', 'result-region', card, 'Discovered  ·  ' + regions.join(' / '));
     el('div', 'result-best', card, 'New Best!');
     el('div', 'result-title', card, formatDistance(distance));
     const rows = el('dl', 'result-rows', card);

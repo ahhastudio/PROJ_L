@@ -1,3 +1,5 @@
+import { Music, type MusicScene } from './music';
+import themeUrl from './theme.mp3';
 import bank from './clips.json';
 import bankUrl from './effects.wav';
 
@@ -118,6 +120,9 @@ export class Mixer implements SoundOutput {
 export class GameAudio implements SoundOutput {
   private ctx?: AudioContext;
   private mixer?: Mixer;
+  private music?: Music;
+  private mapOpen = false;
+  private scene: MusicScene = 'yard';
   private pendingTapUntil = 0;
   private readonly data = fetch(bankUrl).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
 
@@ -137,6 +142,12 @@ export class GameAudio implements SoundOutput {
     if (!this.ctx) {
       try {
         const ctx = this.ctx = new AudioContext();
+        void fetch(themeUrl).then(async response => {
+          if (!response.ok) return;
+          const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+          this.music = new Music(ctx, buffer, this.musicVolume);
+          this.music.change(this.scene);
+        }).catch(() => { /* 음악을 못 읽어도 효과음은 독립적으로 재생한다. */ });
         void this.data.then(async bytes => {
           if (!bytes) return;
           this.mixer = new Mixer(ctx, await ctx.decodeAudioData(bytes), this.volume);
@@ -147,8 +158,21 @@ export class GameAudio implements SoundOutput {
     if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
   };
 
+  private get musicVolume(): number { return this.volume * (this.mapOpen ? .4 : 1); }
+
+  setMapOpen(open: boolean): void {
+    this.mapOpen = open;
+    this.music?.setVolume(this.musicVolume);
+  }
+
+  score(scene: MusicScene): void {
+    this.scene = scene;
+    this.music?.change(scene);
+  }
+
   setVolume(value: number): void {
     this.volume = value;
+    this.music?.setVolume(this.musicVolume);
     this.mixer?.setVolume(value);
     if (!value) {
       this.pendingTapUntil = 0;

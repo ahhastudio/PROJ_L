@@ -123,6 +123,8 @@ export class DoubleTap {
 
   constructor(private readonly windowSeconds: number) {}
 
+  clear(): void { this.slot = -1; }
+
   press(slot: number, now: number): 'single' | 'double' {
     if (slot === this.slot && now - this.at <= this.windowSeconds) {
       this.slot = -1;

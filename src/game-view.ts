@@ -119,3 +119,8 @@ export function firstPlayHint(p: Progress, charge: number, canBuy: boolean, touc
   if (canBuy && !Object.values(p.levels).some(n => n > 0)) return touch ? 'Tap Skills to upgrade' : 'Press T to upgrade';
   return 'Fire in a new direction to reveal the map';
 }
+
+/** 저장된 최고 기록을 처음 넘어선 지역만 표시한다. 한 발로 여러 경계를 넘을 수 있다. */
+export function newRegions(previous: number, best: number, data: GameData): string[] {
+  return data.zones.zones.filter(z => previous < z.from && z.from <= best).map(z => z.name);
+}

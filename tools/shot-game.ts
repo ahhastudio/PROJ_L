@@ -87,7 +87,8 @@ const hudText = (ctx: ScenarioCtx, sel: string): Promise<string> =>
 const visible = (ctx: ScenarioCtx, sel: string): Promise<boolean> =>
   ctx.page.evaluate((q) => {
     const e = document.querySelector(q) as HTMLElement | null;
-    return !!e && e.offsetParent !== null && getComputedStyle(e).visibility !== 'hidden';
+    // 화면에 고정된 모달은 보여도 offsetParent가 없다.
+    return !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
   }, sel);
 
 /** 판이 끝나 결과 패널이 뜰 때까지. */
@@ -155,6 +156,31 @@ const gameMap: Scenario = async (ctx) => {
   await page.keyboard.press('Escape');
   await frames(ctx, 2);
   check(ctx, !(await visible(ctx, '.world-map')), 'Esc로 닫힌다');
+};
+
+// 멈춘 동안에도 RAF는 흐른다. HUD만 멈추고 전투가 흘러 버리는 회귀를 잡는다.
+const gameMapPause: Scenario = async ctx => {
+  const { page } = ctx;
+  await page.evaluate(() => {
+    const game = window.__game!;
+    game.debugProgress({ bestDistance: 1000, runs: 20, raidPending: true, cooldowns: { sword: 40 } });
+    game.debugFire(0, 1, -.26);
+  });
+  await waitState(ctx, '습격 전투', s => s.raid?.phase === 'fight');
+  await page.keyboard.press('KeyM');
+  const paused = await state(page);
+  check(ctx, paused.suspended && await visible(ctx, '.world-map'), '지도에서 습격 일시정지');
+  await page.mouse.move(75, 90);
+  await page.keyboard.press('Digit2');
+  await page.keyboard.press('ArrowRight');
+  const later = await frames(ctx, 10);
+  check(ctx, later.playTime === paused.playTime && later.steps === paused.steps && later.charge === paused.charge
+    && later.gold === paused.gold && later.aim === paused.aim && JSON.stringify(later.raid) === JSON.stringify(paused.raid)
+    && JSON.stringify(later.union) === JSON.stringify(paused.union), '시간, 전투, 조준과 합동기 상태가 유지된다');
+  await snap(ctx, 'game-map-pause');
+  await page.keyboard.press('Escape');
+  const resumed = await waitState(ctx, '지도 닫고 전투 재개', s => s.steps > later.steps);
+  check(ctx, !resumed.suspended && resumed.aim === paused.aim && resumed.raid!.time > later.raid!.time, '같은 방향으로 습격 재개');
 };
 
 const gamePitch: Scenario = async (ctx) => {
@@ -1734,6 +1760,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-companions': guard(gameCompanions),
   'game-yard': guard(gameYard),
   'game-map': guard(gameMap),
+  'game-map-pause': guard(gameMapPause),
   'game-walk': guard(gameWalk),
   'game-charge': guard(gameCharge),
   'game-run': guard(gameRun),

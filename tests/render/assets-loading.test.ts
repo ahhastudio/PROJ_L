@@ -243,6 +243,22 @@ describe('용사 glb(공유 애니메이션 묶음·직업 색·쥔 무기)', ()
     expect(Math.abs(arm.rotation.x)).toBeGreaterThan(0.1);     // 묶음의 Attack 클립이 돈다
   });
 
+  it('궁수 소품의 중심은 배우가 움직여도 손의 부착 지점과 일치한다', async () => {
+    const { T, A } = await fresh();
+    const manifest = heroManifest();
+    manifest.archer.weapon = { from: 'archer', bone: 'Arm', offset: [0, .08, 0], rotation: [0, .95, 0] };
+    await A.preloadAssets({ manifest, fileUrl: f => f, load: async () => fakeGltf(T, { armScale: 2 }) });
+    const a = A.createActor('archer');
+    const anchor = a.object.getObjectByName('heldWeapon')!;
+    const center = anchor.getObjectByName('archerGrip')!;
+    for (const clip of ['idle', 'walk', 'charge', 'attack'] as const) {
+      a.play(clip);
+      a.update(.15);
+      const pos = center.getWorldPosition(new T.Vector3());
+      expect(pos.distanceTo(anchor.getWorldPosition(new T.Vector3()))).toBeLessThan(1e-5);
+    }
+  });
+
   it('도형 용사의 무기(weaponTip 포함)를 뼈에 쥐고, 빗자루질 때는 빗자루로 바꾼다', async () => {
     const { T, A } = await fresh();
     const held = { from: 'mage', bone: 'Arm', offset: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0] as [number, number, number] };
