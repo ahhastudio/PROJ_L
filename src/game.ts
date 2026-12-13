@@ -47,9 +47,10 @@ import { Rng } from './sim/rng';
 import { RaidSim } from './sim/raid';
 import { RaidPlace } from './ui/raid-place';
 import { HordeView } from './render/horde-view';
+import { RaidItemsView } from './render/raid-items';
 import { RunSim } from './sim/run';
 import { computeStats, unlockedClasses } from './sim/stats';
-import { CLASS_ORDER, type ClassId, type FoeId, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
+import { CLASS_ORDER, ITEM_ORDER, type ClassId, type ItemId, type Placeable, type FoeId, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
 import { LaunchBeat, beatSeconds, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { CLASS_LABEL, Hud } from './ui/hud';
 import { WorldMap } from './ui/world-map';
@@ -261,6 +262,7 @@ export class Game {
   private readonly killAt = { wx: 0, wy: 0, h: 0 };
   private readonly raidPlace: RaidPlace;
   private readonly horde: HordeView;
+  private readonly raidItems: RaidItemsView;
   private readonly padAt = new THREE.Vector3();
   private tree: TreeScreen | null = null;
   private finale: Finale | null = null;
@@ -390,6 +392,7 @@ export class Game {
     };
     this.spectacle = new SpectacleView(this.stage, this.rig, this.party, b.spectacle);
     this.horde = new HordeView(this.stage);
+    this.raidItems = new RaidItemsView(this.stage);
     this.guide = new AimGuide(this.stage, b.shot);
     this.effects.life = (p) => shotLife(p, this.run?.stats ?? this.stats);
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
@@ -399,7 +402,7 @@ export class Game {
     this.resultPanel = new ResultPanel(uiRoot);
     this.blackoutLayer = new BlackoutLayer(uiRoot);
     this.coins = new CoinLayer(uiRoot, this.hud.coin, () => this.audio.play('coin', .1));
-    this.raidPlace = new RaidPlace(uiRoot, b.spectacle.colors, 5, () => this.toggleMap());
+    this.raidPlace = new RaidPlace(uiRoot, b.spectacle.colors, b.raid.slots.length, () => this.toggleMap());
     this.input = new Input({
       target: canvas, uiRoot, initialTouch: opts.touch, turnSpeed: b.camera.turnSpeed, pitchScale: b.camera.pitchScale,
       sensitivity: () => zoomSensitivity(this.zoom, b.camera) * this.options.mouse,
@@ -807,6 +810,7 @@ export class Game {
     this.input.setTouchButtons({ fire: true, tree: true });
     this.view.setHidden(false);
     this.horde.stop();
+    this.raidItems.stop();
     this.world.setRaidTerrain(null);
     this.party.setPosts(null);
   }
@@ -1378,7 +1382,7 @@ export class Game {
     const b = this.data.balance;
     this.effects.setBeasts(openBeasts(p, this.data));
     this.stats = computeStats(p, this.data);
-    const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.foePending);
+    const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.foePending, p.raidLayout);
     this.view.setRun(sim.monsters);
     // 습격 중에는 떼만 보인다(서 있는 들판 무리와 헷갈리지 않게)
     this.view.setHidden(true);
@@ -1392,7 +1396,7 @@ export class Game {
     this.flow.resetCharge();
     this.input.setFreeCursor(true);
     this.charge = this.zoom = 0;
-    const placing = companions(this.stats).length > 0;
+    const placing = companions(this.stats).length > 0 || this.ownedItems().length > 0;
     const clock = new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds, placing ? b.raid.placeSeconds : 0);
     this.raid = { sim, clock, info: null, paid: 0 };
     // 몰려오는 쪽을 보고 시작한다
@@ -1405,7 +1409,12 @@ export class Game {
     this.placeParty();
     this.party.setPose(this.x, this.y, this.aim);
     if (placing) {
-      this.raidPlace.open((cls, i) => { sim.place(cls, i); this.placeParty(); }, () => clock.ready());
+      this.raidPlace.open((key, i) => {
+        sim.place(key, i);
+        p.raidLayout = sim.layout();
+        saveProgress(this.kv, p);
+        this.placeParty();
+      }, () => clock.ready());
     } else this.warnRaid();
   }
 
@@ -1414,6 +1423,13 @@ export class Game {
     const sim = this.raid?.sim;
     if (!sim) return;
     this.party.setPosts(new Map(CLASS_ORDER.map((c) => [c, sim.posts[sim.postOf(c)]])), sim.bearing);
+    const owned = this.ownedItems();
+    for (const id of ITEM_ORDER) this.raidItems.place(id, owned.includes(id) ? sim.posts[sim.postOf(id)] : null);
+  }
+
+  /** 산 습격 물건 */
+  private ownedItems(): ItemId[] {
+    return ITEM_ORDER.filter((id) => (this.stats.items?.[id] ?? 0) > 0);
   }
 
   /** 배치가 끝났다: 마당 시점으로 돌아와 집 방어 경고. */
@@ -1444,12 +1460,12 @@ export class Game {
     cam.updateMatrixWorld();
     const at = this.stage.origin.position;
     const w = this.uiRoot.clientWidth, h = this.uiRoot.clientHeight;
-    const who = companions(this.stats);
+    const who: Placeable[] = [...companions(this.stats), ...this.ownedItems()];
     this.raidPlace.update({
       seconds: r.clock.placeLeft,
       pads: r.sim.posts.map((p, i) => {
         const v = this.padAt.set(p.x + at.x, at.y, -p.y + at.z).project(cam);
-        return { x: (v.x * 0.5 + 0.5) * w, y: (0.5 - v.y * 0.5) * h, cls: who.find((c) => r.sim.postOf(c) === i) ?? null };
+        return { x: (v.x * 0.5 + 0.5) * w, y: (0.5 - v.y * 0.5) * h, key: who.find((c) => r.sim.postOf(c) === i) ?? null };
       }),
     });
   }
@@ -1473,6 +1489,7 @@ export class Game {
   private raidFrame(s: InputState, dt: number): void {
     const r = this.raid!;
     const sim = r.sim;
+    this.raidItems.update(dt, (this.stats.items?.fan ?? 0) > 0 && r.clock.fighting);
     if (r.clock.phase === 'place') {
       this.placeFrame(r);
       if (r.clock.update(dt, sim.outcome) === 'warn') this.warnRaid();
@@ -1528,6 +1545,15 @@ export class Game {
     }
     this.view.onEvent(e);
     this.effects.onEvent(e, sim.projectiles);
+    if (e.type === 'item') {
+      this.raidItems.onEvent(e);
+      if (e.act === 'ring') this.audio.play('warning', .3, 1.6);
+      if (e.act === 'blast') {
+        this.horde.exploded(e.x, e.y, e.radius ?? 3);
+        this.audio.play(e.item === 'clock' ? 'house' : 'hit', e.item === 'clock' ? .5 : .25, e.item === 'clock' ? 1.3 : 1.4);
+        if (e.item === 'clock') this.rig.shake(LEAK_SHAKE);
+      }
+    }
     if (e.type === 'explode') {
       const p = sim.projectiles.find((x) => x.id === e.projId);
       if (p) { const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing); this.horde.exploded(w.wx, w.wy, e.radius); }
@@ -1883,8 +1909,9 @@ export class Game {
   }
 
   /** 진행 상태 일부를 바꾸고 저장한다(습격 시나리오: 최고 거리·습격 대기·정리 남은 초). */
-  debugProgress(patch: { runs?: number; bestDistance?: number; raidPending?: boolean; raidsCleared?: number; foePending?: FoeId; cleanupRemaining?: number; cooldowns?: Partial<Record<ClassId, number>>; unionSeen?: boolean }): void {
+  debugProgress(patch: { runs?: number; bestDistance?: number; raidPending?: boolean; raidsCleared?: number; foePending?: FoeId; cleanupRemaining?: number; cooldowns?: Partial<Record<ClassId, number>>; unionSeen?: boolean; levels?: Record<string, number> }): void {
     const p = this.progress;
+    if (patch.levels !== undefined) { Object.assign(p.levels, patch.levels); this.refreshParty(); }
     if (patch.cooldowns !== undefined) p.cooldowns = { ...p.cooldowns, ...patch.cooldowns };
     if (patch.unionSeen !== undefined) p.unionSeen = patch.unionSeen;
     if (patch.runs !== undefined) p.runs = patch.runs;
