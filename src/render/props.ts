@@ -5,6 +5,7 @@
 // 다시 채울 때도 건너뛴다. restore()가 모두 되돌린다(새 들판). sim·골드와는 상관없다.
 import { WONDERS } from './wonders';
 import * as THREE from 'three';
+import type { RaidTerrain } from '../sim/raid-terrain';
 import type { GameData } from '../sim/types';
 import { propModels, type PropKind, type PropModel } from './models';
 import { hash2, pickWeighted, smoothstep, THEMES, Weights, ZONES, type ThemeId, type ZoneId } from './palettes';
@@ -346,12 +347,30 @@ export class PropField {
     }
   }
 
+  private raidClear: ((x: number, y: number) => boolean) | null = null;
+
+  /** 전장에 겹치는 큰 나무와 집은 잠시 비운다. 부서진 소품 기록은 유지한다. */
+  setRaidTerrain(terrain: RaidTerrain | null): void {
+    this.raidClear = null;
+    if (terrain) {
+      const c = Math.cos(terrain.bearing), s = Math.sin(terrain.bearing);
+      this.raidClear = (x, y) => {
+        if (x * x + y * y > 130 * 130) return false;
+        const d = x * s + y * c, lateral = x * c - y * s;
+        if (d > 14 && Math.abs(lateral) < d + 14) return true;
+        return terrain.obstacles.some(k => (x - k.x) ** 2 + (y - k.y) ** 2 < (k.r + 3) ** 2);
+      };
+    }
+    if (this.largeState) this.largeState.lastX = Number.NaN;
+  }
+
   /** 칸 (cx, cy)에 놓이는 소품을 out에 채운다(없거나 비운 자리면 false). 같은 칸엔 늘 같은 것. */
   private propAt(layer: Layer, cx: number, cy: number, out: CellProp): boolean {
     const { cell, id } = layer;
     const wx = (cx + 0.1 + hash2(cx, cy, id, 0) * 0.8) * cell;
     const wy = (cy + 0.1 + hash2(cx, cy, id, 1) * 0.8) * cell;
     if (this.clear.blocked(wx, wy, layer.margin)) return false;
+    if (layer === LARGE && this.raidClear?.(wx, wy)) return false;
     // 경계 근처에서는 가중치를 확률로 써서 구간·구역이 섞인다
     const w = this.weights.at(wx, wy);
     const theme = THEMES[Weights.pick(w.theme, hash2(cx, cy, id, 2))];

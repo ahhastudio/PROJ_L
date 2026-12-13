@@ -430,14 +430,15 @@ function fxZone(at: number, type: string): SceneSetup {
 
 /** 습격의 떼: index번째 습격을 seconds초 흘린 뒤 이어서. 쏘지 않는 파티. shot이면 첫 프레임에 폭발을 하나 낸다. */
 function hordeScene(index: number, seconds: number, shot = false): SceneSetup {
-  return ({ stage, rig }) => {
+  return ({ stage, world, rig }) => {
     const p = newProgress();
     Object.assign(p.levels, { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 });
     const stats = computeStats(p, GAME_DATA);
     const idle = { ...stats, active: ['sword'] as ClassId[], main: 'sword' as ClassId };
     const sim = new RaidSim(GAME_DATA, index, 11);
     const horde = new HordeView(stage);
-    horde.start(sim.monsters, sim.rocks);
+    world.setRaidTerrain(sim.terrain);
+    horde.start(sim.monsters);
     const spot: Spot = { x: 0, y: 0, bearing: sim.bearing };
     spot.x = Math.sin(sim.bearing) * 11.5; spot.y = Math.cos(sim.bearing) * 11.5;
     const party = partyAt(stage, spot);
@@ -451,7 +452,8 @@ function hordeScene(index: number, seconds: number, shot = false): SceneSetup {
       rig.snap();
       if (!hit && (t += dt) > 0) {
         hit = true;
-        const x = Math.sin(sim.streams[0]) * 55, y = Math.cos(sim.streams[0]) * 55;
+        const target = sim.monsters.reduce((a, b) => Math.abs(b.d - 55) < Math.abs(a.d - 55) ? b : a);
+        const x = target.wx, y = target.wy;
         horde.exploded(x, y, 14);
         for (const m of sim.monsters) if (m.alive && Math.hypot(m.wx - x, m.wy - y) < 14) { m.alive = false; horde.killed(m.id); }
       }

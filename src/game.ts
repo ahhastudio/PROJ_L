@@ -807,6 +807,7 @@ export class Game {
     this.input.setTouchButtons({ fire: true, tree: true });
     this.view.setHidden(false);
     this.horde.stop();
+    this.world.setRaidTerrain(null);
     this.party.setPosts(null);
   }
 
@@ -1381,7 +1382,8 @@ export class Game {
     this.view.setRun(sim.monsters);
     // 습격 중에는 떼만 보인다(서 있는 들판 무리와 헷갈리지 않게)
     this.view.setHidden(true);
-    this.horde.start(sim.monsters, sim.rocks);
+    this.world.setRaidTerrain(sim.terrain);
+    this.horde.start(sim.monsters);
     this.effects.quiet = true;        // 수천 마리: 마리마다의 숫자·멈춤은 끈다
     this.applyShotWidths();
     this.effects.setFlightSpeed(this.stats.flightSpeed);

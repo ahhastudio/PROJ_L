@@ -1,6 +1,7 @@
 import { companions } from './companions';
 import { toWorld } from './field';
-import { Horde, type Rock } from './horde';
+import { Horde } from './horde';
+import { raidTerrain, type RaidTerrain } from './raid-terrain';
 import { burnDemonic, createProjectile, explodeAt, killMonster, stepProjectile } from './projectiles';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
@@ -16,12 +17,6 @@ const PROJECTILE_OVERSHOOT = 50;   // 시작 구역 끝을 이만큼 넘으면 �
 const POSTS: readonly (readonly [number, number])[] = [[-0.75, 30], [-0.3, 42], [0, 24], [0.3, 42], [0.75, 30]];
 /** 처음 자리(POSTS 번호) */
 const DEFAULT_POST: Record<ClassId, number> = { sword: 2, archer: 1, mage: 3, priest: 0 };
-/** 길목: 갈래의 이 거리(m)에 이만한 틈(반폭 m)을 두고 바위가 양쪽에 선다. */
-const GAP_AT = 78;
-const GAP_HALF = 4;
-const ROCK_R = [3.2, 2.6];
-/** 바위 사이의 틈(m): 겹치면 그 오목한 곳에 떼가 낀다 */
-const ROCK_SLIT = 1.5;
 
 interface Scheduled { cls: ShotClass; launch: Launch; stats: PartyStats; union?: UnionSpec; }
 
@@ -45,9 +40,10 @@ export class RaidSim {
   readonly projectiles: Projectile[] = [];
   /** 몰려오는 중심 방위(라디안, 0 = 정북, 시계 방향). */
   readonly bearing: number;
-  /** 갈래들의 방위 */
+  /** 습격 규모에 따른 대표 방위(모의 플레이 조준용) */
   readonly streams: number[] = [];
-  readonly rocks: Rock[] = [];
+  readonly terrain: RaidTerrain;
+  get rocks() { return this.terrain.obstacles; }
   /** 동료를 놓을 수 있는 자리(세계 좌표) */
   readonly posts: readonly { x: number; y: number }[];
   outcome: 'ongoing' | 'success' | 'fail' = 'ongoing';
@@ -88,21 +84,19 @@ export class RaidSim {
       const k = size.streams === 1 ? 0 : (i / (size.streams - 1)) * 2 - 1;
       const s = this.bearing + k * r.spread;
       this.streams.push(s);
-      for (const side of [-1, 1]) {
-        let x = GAP_HALF;
-        for (const radius of ROCK_R) {
-          const w = toWorld(GAP_AT + (x - GAP_HALF) * 0.4, side * (x + radius), 0, 0, s);
-          this.rocks.push({ x: w.wx, y: w.wy, r: radius });
-          x += radius * 2 + ROCK_SLIT;
-        }
-      }
     }
+    this.terrain = raidTerrain(data, this.bearing, this.streams, seed);
+    // 하나의 넓은 전선. 앞쪽에 더 많이 모이되 선두가 직선으로 잘리지 않게 굴곡을 준다.
+    const phase = new Rng(seed ^ 0x11bca4).range(0, Math.PI * 2);
     for (let i = 0; i < size.count; i++) {
       const type = types[rng.int(0, types.length - 1)];
       const def = data.monsters[type];
       const hp = monsterHp(type, gate, data) * size.hpFactor * share;
-      const bearing = this.streams[i % size.streams] + rng.range(-r.streamHalf, r.streamHalf);
-      const dist = rng.range(r.startMin, r.startMax);
+      const offset = rng.range(-r.frontHalf, r.frontHalf);
+      const bearing = this.bearing + offset;
+      const edge = .07 + .04 * Math.sin(13 * offset + phase) + .03 * Math.cos(29 * offset - phase);
+      const depth = rng.next();
+      const dist = r.startMin + (r.startMax - r.startMin) * (edge + (1 - edge) * depth ** 2);
       const w = toWorld(dist, 0, 0, 0, bearing);
       this.monsters.push({
         id: i, key: `raid:${i}`, type, d: dist, x: 0,
@@ -120,7 +114,7 @@ export class RaidSim {
       });
     }
     this.leakLimit = Math.max(1, size.count * r.leakShare);
-    this.horde = new Horde(this.monsters, this.rocks, this.streams);
+    this.horde = new Horde(this.monsters, this.terrain);
     this.posts = POSTS.map(([a, d]) => {
       const w = toWorld(d, 0, 0, 0, this.bearing + a);
       return { x: w.wx, y: w.wy };
@@ -262,14 +256,14 @@ export class RaidSim {
       if (d > range) continue;
       const s = cls === 'archer' ? -m.d : cls === 'mage' ? this.horde.density(m.wx, m.wy) * 1000 - d : -d;
       if (s <= score) continue;
-      // 바위에 가린 놈은 노려도 막힌다
+      // 장애물에 가린 놈은 노려도 막힌다
       if (this.wallAt({ ox: at.x, oy: at.y, bearing: Math.atan2(m.wx - at.x, m.wy - at.y) }) < d) continue;
       score = s; best = m;
     }
     return best;
   }
 
-  /** 그 자리에서 bearing 쪽으로 쏠 때 처음 바위에 닿는 거리(안 닿으면 Infinity). */
+  /** 그 자리에서 bearing 쪽으로 쏠 때 처음 장애물에 닿는 거리(안 닿으면 Infinity). */
   private wallAt(p: { ox: number; oy: number; bearing: number }): number {
     const s = Math.sin(p.bearing), c = Math.cos(p.bearing);
     let best = Infinity;
@@ -306,7 +300,7 @@ export class RaidSim {
     }
     const n = out.length;
     const wall = p.union ? Infinity : this.wallAt(p);
-    // 바위에 닿을 때까지만 나아간다(한 단계에 바위를 지나쳐 뒤의 몬스터를 맞히지 않게)
+    // 장애물에 닿을 때까지만 나아간다(한 단계에 바위를 지나쳐 뒤의 몬스터를 맞히지 않게)
     const reachable = Math.max(0, wall - p.d) / stats.flightSpeed;
     stepProjectile(p, near, stats, b, Math.min(dt, reachable), slack, out);
     if (p.alive && p.d >= wall - 1e-6) {

@@ -1,6 +1,5 @@
+import type { Barrier, RaidTerrain } from './raid-terrain';
 import type { Monster } from './types';
-
-export interface Rock { x: number; y: number; r: number; }
 
 /** 밀도 격자의 칸 크기(m)와 덮는 반지름(m). */
 const CELL = 2.5;
@@ -15,29 +14,52 @@ const SPREAD_MAX = 2.5;
 const SWAY = 0.7;
 /** 밀려난 속도가 가라앉는 비율(1/s) */
 const DAMP = 3.5;
-/** 바위 겉을 따라 미끄러지는 빠르기(걷는 빠르기의 배) */
-const SLIDE = 1.3;
+/** 장애물에 닿은 무리의 옆걸음 빠르기(걷는 빠르기의 배) */
+const SLIDE = .87;
 
 /** 대물량 무리의 움직임: 집으로 흘러오되 빽빽하면 막히고 빈 쪽으로 번진다. 난수 없이 정해진다. */
 export class Horde {
   private readonly cells = new Uint16Array(SIDE * SIDE);
   private readonly vx: Float64Array;
   private readonly vy: Float64Array;
-  /** 바위에 막힌 놈이 가려는 길목의 번호(아직 없으면 -1) */
-  private readonly goal: Int8Array;
+  private readonly obstacles: Barrier[][] = [];
+  private readonly contact: (Barrier | undefined)[];
+  private readonly turn: Int8Array;
 
-  constructor(private readonly monsters: readonly Monster[], private readonly rocks: readonly Rock[],
-    /** 길목들의 방위(라디안) */
-    private readonly gaps: readonly number[]) {
+  constructor(private readonly monsters: readonly Monster[], terrain: RaidTerrain) {
     this.vx = new Float64Array(monsters.length);
     this.vy = new Float64Array(monsters.length);
-    this.goal = new Int8Array(monsters.length).fill(-1);
+    this.contact = new Array(monsters.length);
+    this.turn = new Int8Array(monsters.length);
+    // 주변 칸에 걸친 장애물만 검사한다. 지상 몬스터의 반지름까지 포함한다.
+    let radius = 0;
+    for (const m of monsters) if (!m.boss) radius = Math.max(radius, m.radius);
+    for (const k of terrain.barriers) {
+      const pad = k.r + radius;
+      const endX = k.x + k.dx * k.length, endY = k.y + k.dy * k.length;
+      const lo = this.cellOf(Math.min(k.x, endX) - pad, Math.min(k.y, endY) - pad);
+      const hi = this.cellOf(Math.max(k.x, endX) + pad, Math.max(k.y, endY) + pad);
+      const width = (hi % SIDE) - (lo % SIDE);
+      for (let start = lo; start <= hi; start += SIDE) {
+        for (let i = start; i <= start + width; i++) (this.obstacles[i] ??= []).push(k);
+      }
+    }
   }
 
   /** 그 자리 칸의 마릿수(마지막 step 기준). */
   density(x: number, y: number): number {
     const i = this.cellOf(x, y);
     return i < 0 ? 0 : this.cells[i];
+  }
+
+  /** 네 칸의 밀도를 이어서 읽는다. 격자 경계에서 전원이 동시에 감속하는 줄무늬를 피한다. */
+  private pressure(x: number, y: number): number {
+    const u = (x + HALF) / CELL - .5, v = (y + HALF) / CELL - .5;
+    const col = Math.floor(u), row = Math.floor(v);
+    if (col < 0 || row < 0 || col >= SIDE - 1 || row >= SIDE - 1) return 0;
+    const i = row * SIDE + col, fx = u - col, fy = v - row, n = this.cells;
+    return (n[i] * (1 - fx) + n[i + 1] * fx) * (1 - fy)
+      + (n[i + SIDE] * (1 - fx) + n[i + SIDE + 1] * fx) * fy;
   }
 
   /** (x, y)에서 터졌다: radius 안의 무리를 바깥으로 민다. */
@@ -65,53 +87,74 @@ export class Horde {
     for (const m of this.monsters) {
       if (!m.alive) continue;
       const dist = Math.max(0.01, Math.hypot(m.wx, m.wy));
-      const ux = -m.wx / dist, uy = -m.wy / dist;        // 집 쪽
-      const rx = uy, ry = -ux;                           // 그 오른쪽
+      const ux = -m.wx / dist, uy = -m.wy / dist;
       if (m.boss) {
         const k = speedOf(m) * dt;       // 하늘을 난다: 막히지도 밀리지도 않는다
         m.wx += ux * k;
         m.wy += uy * k;
         continue;
       }
-      const ahead = this.density(m.wx + ux * CELL, m.wy + uy * CELL);
+      const rx = uy, ry = -ux;
+      const ahead = this.pressure(m.wx + ux * CELL, m.wy + uy * CELL);
       const jam = ahead <= CROWD ? 1 : Math.max(0.35, CROWD / ahead);
-      const right = this.density(m.wx + rx * CELL, m.wy + ry * CELL);
-      const left = this.density(m.wx - rx * CELL, m.wy - ry * CELL);
+      const right = this.pressure(m.wx + rx * CELL, m.wy + ry * CELL);
+      const left = this.pressure(m.wx - rx * CELL, m.wy - ry * CELL);
       // 같은 칸에 몰렸으면 번호에 따라 좌우로 갈라진다
-      const own = Math.max(0, this.density(m.wx, m.wy) - CROWD) * (m.id % 2 === 0 ? 1 : -1) * 0.4;
+      const own = Math.max(0, this.pressure(m.wx, m.wy) - CROWD) * (m.id % 2 === 0 ? 1 : -1) * 0.4;
       const push = Math.max(-SPREAD_MAX, Math.min(SPREAD_MAX, (left - right + own) * SPREAD));
-      const side = push + Math.sin(time * 0.9 + dist * 0.07 + m.id * 0.002) * SWAY;
+      const side = push + Math.sin(time * 1.6 + dist * .08 + m.id * 2.4) * SWAY;
       const speed = speedOf(m);
+      // 앞줄에 밀린 무리는 감속하면서 양옆으로 퍼진다.
       const walk = speed * jam;
+      const drift = side * (.35 + .65 * jam);
       const px = m.wx, py = m.wy;
-      m.wx += (ux * walk + rx * side + this.vx[m.id]) * dt;
-      m.wy += (uy * walk + ry * side + this.vy[m.id]) * dt;
+      m.wx += (ux * walk + rx * drift + this.vx[m.id]) * dt;
+      m.wy += (uy * walk + ry * drift + this.vy[m.id]) * dt;
       this.vx[m.id] *= fade;
       this.vy[m.id] *= fade;
-      for (const k of this.rocks) {
-        if (Math.hypot(m.wx - k.x, m.wy - k.y) >= k.r) continue;
-        // 부딪히면 이번 걸음과 떠밀림은 버린다(빽빽한 틈에서 서로 밀어 갇히지 않게)
-        const dx = px - k.x, dy = py - k.y, d = Math.hypot(dx, dy);
-        // 바위 겉으로 밀어내고, 겉을 따라 가까운 길목 쪽으로 미끄러진다(바위 사이 틈에서도 한 방향이라 끼지 않는다)
-        const sgn = this.gapSide(m);
-        const nx = d > 0.01 ? dx / d : rx, ny = d > 0.01 ? dy / d : ry;
-        // 앞면에서 길목 쪽, 이어서 집 쪽으로: 도는 방향이 하나라 왔다 갔다 하지 않는다
-        const along = sgn;
-        m.wx = k.x + nx * Math.max(d, k.r) - ny * along * speed * SLIDE * dt;
-        m.wy = k.y + ny * Math.max(d, k.r) + nx * along * speed * SLIDE * dt;
+      const nearby = this.obstacles[this.cellOf(m.wx, m.wy)];
+      const previous = this.contact[m.id];
+      this.contact[m.id] = undefined;
+      if (nearby) for (const k of nearby) {
+        // 평지는 집으로 직진한다. 실제로 닿았을 때만 가장 가까운 표면을 따라 돌아간다.
+        const ax = m.wx - k.x, ay = m.wy - k.y;
+        const t = Math.max(0, Math.min(k.length, ax * k.dx + ay * k.dy));
+        const ox = ax - t * k.dx, oy = ay - t * k.dy;
+        const r = k.r + m.radius, dist2 = ox * ox + oy * oy;
+        if (dist2 >= r * r) {
+          // 밀려서 잠시 떨어졌다가 같은 벽에 다시 닿아도 역주행하지 않는다.
+          if (k === previous && dist2 < (r + .65) ** 2) this.contact[m.id] = k;
+          continue;
+        }
+        // 이동 전 접점에서 한 걸음만 미끄러진다. 시도했던 걸음을 한 번 더
+        // 더하면 성벽을 따라가는 힘과 집으로 가는 힘이 맞서 제자리에 갇힌다.
+        const foot = Math.max(0, Math.min(k.length, (px - k.x) * k.dx + (py - k.y) * k.dy));
+        const dx = px - k.x - foot * k.dx, dy = py - k.y - foot * k.dy;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        const nx = d > .001 ? dx / d : -ux, ny = d > .001 ? dy / d : -uy;
+        const cross = nx * uy - ny * ux;
+        if (nx * ux + ny * uy >= 0) {
+          // 이미 모서리를 돌았다. 옆에서 미는 힘만 버리고 집 쪽으로 빠져나간다.
+          m.wx = px + ux * walk * dt;
+          m.wy = py + uy * walk * dt;
+          break;
+        }
+        if (previous !== k) {
+          // 충돌 지점에서 양쪽 끝까지의 거리와 옆의 혼잡도를 비교한다.
+          // 한 장애물에 닿아 있는 동안은 돌아가는 방향을 유지한다.
+          const towardEnd = nx * k.dy - ny * k.dx;
+          const space = this.pressure(px + ny * CELL, py - nx * CELL) - this.pressure(px - ny * CELL, py + nx * CELL);
+          const choice = cross * r + (t - k.length / 2) * towardEnd + Math.max(-2, Math.min(2, space * .45));
+          this.turn[m.id] = Math.abs(choice) < .05 ? (m.id % 2 ? -1 : 1) : Math.sign(choice);
+        }
+        this.contact[m.id] = k;
+        const slide = this.turn[m.id] * speed * SLIDE * (.6 + .4 * jam) * dt;
+        m.wx = k.x + foot * k.dx + nx * r - ny * slide;
+        m.wy = k.y + foot * k.dy + ny * r + nx * slide;
         break;
       }
+      m.raidYaw = Math.atan2(m.wx - px, py - m.wy);
     }
-  }
-
-  /** 가려는 길목이 (집을 볼 때) 오른쪽이면 1, 왼쪽이면 -1. 처음 부딪혔을 때 가까운 길목으로 정하고 바꾸지 않는다(두 길목 사이에서 망설이지 않게). */
-  private gapSide(m: Monster): number {
-    const off = (g: number): number => g - Math.atan2(m.wx, m.wy);
-    if (this.goal[m.id] < 0) {
-      let best = -Infinity;
-      this.gaps.forEach((g, i) => { if (Math.cos(off(g)) > best) { best = Math.cos(off(g)); this.goal[m.id] = i; } });
-    }
-    return Math.sin(off(this.gaps[this.goal[m.id]])) > 0 ? -1 : 1;
   }
 
   private cellOf(x: number, y: number): number {
