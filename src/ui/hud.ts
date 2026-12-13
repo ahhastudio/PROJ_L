@@ -68,6 +68,8 @@ export interface HudView {
   power?: number | null;
   /** 보유 골드 */
   gold: number;
+  /** 내 레벨(산 노드 레벨의 합) */
+  level?: number;
   /** 판 중 처치 수·획득 골드(판 밖이면 null) */
   run: { kills: number; gold: number } | null;
   /** 해금된 직업(정리 중 포함) */
@@ -156,6 +158,7 @@ export class Hud {
   private readonly barEnd: HTMLElement;
   private readonly barText: HTMLElement;
   private readonly goldText: HTMLElement;
+  private readonly levelText: HTMLElement;
   /** 골드 표시의 금화 그림(금화 연출의 과녁) */
   readonly coin: HTMLElement;
   private readonly treeIcon: HTMLElement;
@@ -206,6 +209,7 @@ export class Hud {
     // 우측 상단: 골드
     const right = el('div', 'hud-right', this.root);
     const goldLine = el('div', 'hud-gold', right);
+    this.levelText = el('span', 'hud-level', goldLine);
     this.coin = el('span', 'hud-coin', goldLine);
     this.goldText = el('span', 'hud-gold-text', goldLine);
     this.treeIcon = el('div', 'hud-tree', right, ICON.tree);
@@ -319,6 +323,7 @@ export class Hud {
 
     // 골드·판 중 기록·빨리 감기
     setText(this.goldText, formatNumber(v.gold));
+    setText(this.levelText, v.level === undefined ? '' : 'Lv ' + v.level);
     setShown(this.treeIcon, yard && !v.raid);
     this.treeIcon.classList.toggle('glow', v.canBuy === true);
     setShown(this.runBox, v.run !== null);

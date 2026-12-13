@@ -14,6 +14,13 @@ export interface Region {
   level: number;
 }
 
+const SIDE: Record<string, string> = { north: 'North', east: 'East', west: 'West' };
+
+/** 화면에 쓰는 이름(예: East Forest). */
+export function regionName(region: Region): string {
+  return `${SIDE[region.sector.id] ?? region.sector.name} ${region.zone.name}`;
+}
+
 export type RegionColor = 'red' | 'yellow' | 'green';
 
 export function regionsOf(data: GameData): Region[] {
