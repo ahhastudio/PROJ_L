@@ -115,11 +115,22 @@ describe('nodes.json 구조', () => {
     }
   });
 
-  it('autoFire 노드가 트리 가장 바깥(뿌리에서 가장 먼 곳)에 있다', () => {
-    const dist = (p: [number, number]) => Math.hypot(p[0], p[1]);
+  it('autoFire 노드는 초반에 산다: 집 바로 옆 노드에 붙고 1,000골드 이하', () => {
     const auto = nodes.find((n) => n.effects.some((e) => e.stat === 'autoFire'))!;
-    const others = nodes.filter((n) => n !== auto).map((n) => dist(n.pos));
-    expect(dist(auto.pos)).toBeGreaterThan(Math.max(...others));
+    expect(Math.hypot(auto.pos[0], auto.pos[1])).toBeLessThanOrEqual(2.5);
+    expect(auto.baseCost).toBeLessThanOrEqual(1000);
+  });
+
+  it('범위 노드는 모두 사면 공격이 화면 절반 이상(반폭·반지름 14m 이상)을 덮는다', () => {
+    const max = (stat: string, base: number) => {
+      let v = base, mul = 1;
+      for (const n of nodes) for (const e of n.effects) if (e.stat === stat) { if (e.op === 'add') v += e.value * n.maxLevel; else if (e.op === 'mul') mul *= e.value ** n.maxLevel; }
+      return v * mul;
+    };
+    expect(max('sword.halfWidth', 2)).toBeGreaterThanOrEqual(14);
+    expect(max('archer.halfWidth', 0.5)).toBeGreaterThanOrEqual(14);
+    expect(max('mage.radius', 5)).toBeGreaterThanOrEqual(14);
+    expect(max('priest.halfWidth', 3)).toBeGreaterThanOrEqual(14);
   });
 
   it('모든 effect의 stat이 허용 목록에 있다', () => {

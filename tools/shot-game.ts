@@ -758,6 +758,19 @@ const gamePower: Scenario = async (ctx) => {
     await snapWhenFrozen(ctx, `game-power-${at}`);
   }
 };
+/** 범위를 끝까지 올린 기술이 화면을 얼마나 덮는지: 검사와 궁수. */
+const gameWide: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  for (const main of ['sword', 'archer'] as const) {
+    await page.evaluate((c) => { const g = window.__game!; g.debugAutoFire(false); g.debugFrameDt(1 / 60); g.debugGold(1e15); g.debugBuyAll(); g.debugSpectacleTier(2); g.debugMain(c); g.debugBearing(0.6); }, main);
+    await frames(ctx, 3);
+    await page.evaluate(() => { window.__game!.debugFreezeOnKill(0, 1, 1500); window.__game!.debugFire(0.6, 1); });
+    await snapWhenFrozen(ctx, `game-wide-${main}`);
+    await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
+    await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  }
+};
 /** 눈밭에서 궁수의 화살과, 기술이 다한 자리·닫히고 열리는 화면. */
 const gameSnow: Scenario = async (ctx) => {
   const { page } = ctx;
@@ -1782,6 +1795,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-chase': guard(gameChase),
   'game-snow': guard(gameSnow),
   'game-power': guard(gamePower),
+  'game-wide': guard(gameWide),
   'game-snow-arrow': guard(gameSnowArrow),
   'game-coins': guard(gameCoins),
   'game-tree': guard(gameTree),

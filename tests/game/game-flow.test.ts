@@ -200,14 +200,14 @@ describe('GameFlow 차지·발사', () => {
     expect(f.yardFrame(RELEASE, 0.1, 1.2, TUNE, false, false)!.bearing).toBeCloseTo(1.2);
   });
 
-  it('자동 발사: 켜져 있으면 마당에서 2초 가만히 있을 때 만충으로 쏘고, 움직이면 다시 센다', () => {
+  it('자동 발사: 켜져 있으면 마당에서 2초 가만히 있을 때 70% 힘으로 쏘고(직접 끝까지 충전하면 1), 움직이면 다시 센다', () => {
     const f = flow();
     for (let i = 0; i < 10; i++) expect(f.yardFrame(IDLE, 0.15, 0.4, TUNE, true, false)).toBeNull();
     expect(f.yardFrame(IDLE, 0.15, 0.4, TUNE, true, true)).toBeNull();   // 움직임 → 다시 센다
     for (let i = 0; i < 13; i++) expect(f.yardFrame(IDLE, 0.15, 0.4, TUNE, true, false)).toBeNull();
     const shot = f.yardFrame(IDLE, 0.15, 0.4, TUNE, true, false);
     expect(shot!.bearing).toBeCloseTo(0.4, 9);
-    expect(shot!.chargeRatio).toBe(1);
+    expect(shot!.chargeRatio).toBe(0.7);
   });
 
   it('자동 발사가 꺼져 있으면 아무리 기다려도 쏘지 않는다', () => {
