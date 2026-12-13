@@ -58,6 +58,12 @@
     "placeSeconds": 20, "companionInterval": 1.2, "companionPower": 0.35,
     "companionRange": { "sword": 60, "archer": 170, "mage": 110, "priest": 90 },
     "slowRadius": 22, "slowFactor": 0.55,
+    "slots": [[-0.6, 40], [-0.3, 40], [0, 40], [0.3, 40], [0.6, 40], [-0.75, 26], [-0.25, 26], [0.25, 26], [0.75, 26]],
+    "items": {
+      "pillow": { "interval": 1.6, "range": 75, "speed": 38, "radius": 3.5, "share": 0.2, "shareLevel": 0.08 },
+      "clock": { "trigger": 9, "delay": 1, "radius": 12, "share": 0.5, "shareLevel": 0.15, "rest": 18 },
+      "fan": { "range": 24, "rangeLevel": 2, "half": 0.45, "slow": 0.55, "slowLevel": 0.05 }
+    },
     "warnSeconds": 2, "lingerSeconds": 1.2,
     "camera": { "eye": 18, "up": 105, "look": 32 }, "breachFlash": 0.6, "breachShake": 0.5
   },

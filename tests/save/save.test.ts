@@ -35,6 +35,13 @@ function save(over: Record<string, unknown>): string {
 }
 
 describe('save', () => {
+  it('keeps a raid layout of known heroes and supplies on whole slot numbers, and drops the rest', () => {
+    expect(loadRaw(save({ raidLayout: { sword: 2, pillow: 8 } })).raidLayout).toEqual({ sword: 2, pillow: 8 });
+    expect(loadRaw(save({ raidLayout: { sword: 2, ghost: 1, fan: 1.5, clock: -1, mage: 99, archer: '3' } })).raidLayout).toEqual({ sword: 2 });
+    expect(loadRaw(save({ raidLayout: [1, 2] })).raidLayout).toEqual({});
+    expect(loadRaw(save({})).raidLayout).toEqual({});
+  });
+
   it('round-trips', () => {
     const kv = memKV();
     const p: Progress = {
@@ -42,6 +49,7 @@ describe('save', () => {
       raidsCleared: 2, raidPending: true, raidAtRun: 3, cleanup: { classes: ['mage', 'sword'], remaining: 30 },
       sealSeen: true, demonLordDefeated: true, castleFallen: true, foePending: 'knights', wondersDone: ['dwarf'], landmarksDone: ['boar_chief', 'yeti_bro'],
       main: 'mage', cooldowns: { sword: 0, archer: 12, mage: 0, priest: 3.5 }, unionSeen: true, fog: 'AAAA',
+      raidLayout: { sword: 3, fan: 0 },
     };
     saveProgress(kv, p);
     expect(loadProgress(kv, DATA)).toEqual(p);

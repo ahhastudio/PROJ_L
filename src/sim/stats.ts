@@ -20,6 +20,7 @@ export const STAT_KEYS = [
   'unlock.archer', 'unlock.mage', 'unlock.priest',
   'union.power', 'union.cooldownMult', ...UNION_KEYS,
   'house.hp', 'house.fence', 'house.spikes', 'house.rest', 'house.tidy', 'house.tower',
+  'item.pillow', 'item.clock', 'item.fan',
 ] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
 
@@ -45,6 +46,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     'unlock.archer': 0, 'unlock.mage': 0, 'unlock.priest': 0,
     'union.power': 1, 'union.cooldownMult': 1, ...(Object.fromEntries(UNION_KEYS.map((k) => [k, 1])) as Record<(typeof UNION_KEYS)[number], number>),
     'house.hp': 1, 'house.fence': 0, 'house.spikes': 0, 'house.rest': 1, 'house.tidy': 1, 'house.tower': 1,
+    'item.pillow': 0, 'item.clock': 0, 'item.fan': 0,
   };
 
   for (const op of OP_ORDER) {
@@ -91,6 +93,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     combo: { holyBlade: v['combo.holyBlade'], fireArrow: v['combo.fireArrow'], shatter: v['combo.shatter'] },
     union: { beasts: openBeasts(progress, data), power: v['union.power'], cooldownMult: v['union.cooldownMult'], by: Object.fromEntries(UNION_KEYS.map((k) => [k.slice('union.'.length), v[k]])) },
     house: { hp: v['house.hp'], fence: v['house.fence'], spikes: v['house.spikes'], rest: v['house.rest'], tidy: v['house.tidy'], tower: v['house.tower'] },
+    items: { pillow: v['item.pillow'], clock: v['item.clock'], fan: v['item.fan'] },
   };
 }
 

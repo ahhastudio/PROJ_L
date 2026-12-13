@@ -137,6 +137,7 @@ const STAT_TEXT: Record<string, StatText> = {
   'house.hp': { label: 'House toughness', unit: 'pct' }, 'house.fence': { label: 'Fence strength' },
   'house.spikes': { label: 'Spike damage (health/s)', unit: 'pct' }, 'house.rest': { label: 'Rest', unit: 'pct' },
   'house.tidy': { label: 'Cleanup time' }, 'house.tower': { label: 'Ally firing interval' },
+  'item.pillow': { label: 'Pillow Cannon level' }, 'item.clock': { label: 'Alarm Clock level' }, 'item.fan': { label: 'Electric Fan level' },
   'combo.holyBlade': { label: 'Blade power saved in sanctuary', unit: 'pct' }, 'combo.fireArrow': { label: 'Fire arrow explosion', unit: 'pct' },
   'combo.shatter': { label: 'Extra damage to burned', unit: 'pct' },
 };
