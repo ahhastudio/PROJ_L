@@ -574,6 +574,22 @@ describe('Input: 터치 버튼을 마우스·펜으로 눌러도 갇히지 않�
 });
 
 describe('Input: 멈춤(suspend)·재개(resume)', () => {
+  it('지도에서 움직인 커서와 닫은 뒤의 키 반복이 습격 조준에 새지 않는다', () => {
+    const { win, input } = setup();
+    input.setFreeCursor(true);
+    win.dispatchEvent(key('keydown', 'ArrowRight'));
+    win.dispatchEvent(mouse('pointermove', { clientX: 40, clientY: 60, movementX: 15 }));
+    input.suspend();
+    win.dispatchEvent(mouse('pointermove', { clientX: 400, clientY: 80, movementX: 16 }));
+    input.resume();
+    win.dispatchEvent(key('keydown', 'ArrowRight', true));
+    expect(input.takePointer()).toBeNull();
+    expect(input.poll(.1).turn).toBe(0);
+    win.dispatchEvent(key('keyup', 'ArrowRight'));
+    win.dispatchEvent(key('keydown', 'ArrowRight'));
+    expect(input.poll(.1).turn).not.toBe(0);
+  });
+
   it('멈춘 동안 생긴 입력은 재개 뒤에 나오지 않는다', () => {
     const { win, canvas, input } = setup();
     input.suspend();

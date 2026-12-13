@@ -521,7 +521,7 @@ export class Input {
     if (code === 'Space') { if (!e.repeat) this.latch.press('key'); return; }
     if (code === 'Tab' || code === 'KeyT') { if (!e.repeat) this.openTree = true; return; }
     if (code in SLOT_KEYS) { if (!e.repeat) this.tapSlot(SLOT_KEYS[code]); return; }
-    if (code in MOVE_KEYS || code in TURN_KEYS) this.keys.add(code);
+    if (!e.repeat && (code in MOVE_KEYS || code in TURN_KEYS)) this.keys.add(code);
   }
 
   private onKeyUp(e: AnyEvent): void {

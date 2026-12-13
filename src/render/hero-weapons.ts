@@ -62,6 +62,9 @@ export function buildGreatSword(parent: THREE.Object3D): void {
 /** 크게 휜 활: 나뭇결 몸통, 금빛 끝, 잎사귀 장식. item은 +y가 위, +z가 앞. */
 export function buildGreatBow(parent: THREE.Object3D): void {
   const g = core(parent);
+  // 손의 회전축과 소품 중심이 일치하도록 모든 자식을 함께 옮긴다.
+  const gripZ = 0.175;
+  g.position.z = -gripZ;
   const half = 0.66;
   const limb = (s: number): readonly (readonly [number, number, number])[] => [[0, 0, 0.17], [0, s * 0.2, 0.2], [0, s * 0.42, 0.12], [0, s * 0.58, 0.0], [0, s * half, -0.02], [0, s * 0.76, 0.08]];
   for (const s of [1, -1]) {
@@ -76,7 +79,7 @@ export function buildGreatBow(parent: THREE.Object3D): void {
     sg.name = s > 0 ? PART.string0 : PART.string1;
     sg.userData.bowHalf = half;
   }
-  add(g, cyl(0.055, 0.055, 0.24, 8), LEATHER, { z: 0.175 }, 0.016);
+  add(g, cyl(0.055, 0.055, 0.24, 8), LEATHER, { z: gripZ }, 0.016).name = 'archerGrip';
   const arrow = group(g, 0, 0, -0.02);
   add(arrow, cyl(0.02, 0.02, 0.85, 6), 0xf0d29a, { z: 0.43, rx: Math.PI / 2 }, 0.012);
   add(arrow, cone(0.07, 0.2, 4), 0xbfff6a, { z: 0.93, rx: Math.PI / 2 }, 0.014);

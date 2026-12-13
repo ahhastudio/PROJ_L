@@ -145,3 +145,9 @@
 
 .result-next { line-height: 0; }
 .result-next svg { width: 24px; height: 24px; fill: currentColor; }
+.result-region {
+  max-width: min(65vw, 330px); margin: 0 auto 5px; padding: 5px 14px; font-weight: 800; font-size: clamp(12px, 2.4vh, 16px);
+  color: #fff2b8; background: #285457; clip-path: polygon(0 0, 100% 0, 97% 50%, 100% 100%, 0 100%, 3% 50%);
+  animation: region-in .28s .35s backwards;
+}
+@keyframes region-in { from { transform: scale(.74); opacity: 0; } }

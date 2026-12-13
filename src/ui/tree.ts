@@ -5,6 +5,7 @@ import './tree.css';
 import './portrait.css';
 import { closedPath, wobbly } from './ink-shape';
 import { findUnion } from '../sim/unions';
+import { previewSkill } from './skill-preview';
 import { skillIconPath } from './skill-icons';
 import { ICON } from './hud';
 import { buyNode, canBuy, nodeCost, requirementsMet } from '../sim/progress';
@@ -425,7 +426,13 @@ export class TreeScreen {
     this.buyBtn = el('button', 'tree-btn tree-buy', 'Buy');
     this.buyBtn.type = 'button';
     this.buyBtn.addEventListener('click', () => {
-      try { this.model.buySelected(); } finally { this.refresh(); }
+      const id = this.model.selected;
+      if (!id || !this.model.buySelected()) return;
+      this.refresh();
+      if (this.model.getProgress().levels[id] === 1) {
+        const def = this.model.def(id);
+        previewSkill(this.map, def, unionOf(def));
+      }
     });
     body.append(this.map, this.panel);
 
@@ -518,6 +525,7 @@ export class TreeScreen {
   close(): void {
     if (!this.opened) return;
     this.opened = false;
+    this.map.querySelector('.skill-preview')?.remove();
     cancelAnimationFrame(this.glide);
     this.resetPointers();
     // 숨긴 버튼에 포커스가 남아 다음 Space를 받지 않게

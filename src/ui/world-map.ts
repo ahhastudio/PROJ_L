@@ -1,6 +1,9 @@
 // 전체 지도: 화면을 덮는 정북이 위인 잉크 지도. 밝혀진 곳에만 보물·우두머리·볼거리·성이 보이고,
 // 나머지는 안개(fog-layer.ts)로 덮인다. 미니맵과 같은 거리 압축(mapPoint)을 쓴다.
 import './world-map.css';
+import { formatDistance, formatNumber } from './format';
+import type { RaidPhase } from '../game-flow';
+import type { RaidInfo } from '../game-view';
 import type { Fog } from '../sim/fog';
 import { cracks, drawSeals } from './seals';
 import type { ClassId, GameData, WonderId } from '../sim/types';
@@ -17,6 +20,25 @@ const LAND: Record<string, string> = { default: '#8fc862', autumn: '#dd9440', ki
 const WONDER_NAME: Record<WonderId, string> = { tree: 'World Tree', dwarf: 'Dwarf Hall', dragon: "Dragon's Roost", bones: 'Giant Bones' };
 const FONT = 'system-ui, sans-serif';
 
+export interface DefenseSnapshot {
+  phase: RaidPhase;
+  placeLeft: number;
+  house: number;
+  fence: number | null;
+  nearest: RaidInfo | null;
+}
+
+export function defenseReadout(d: DefenseSnapshot): string[] {
+  if (d.phase === 'place') return ['Placement', Math.ceil(d.placeLeft) + 's left'];
+  const labels = ['House ' + Math.ceil(d.house * 100) + '%'];
+  if (d.fence !== null) labels.push('Fence ' + Math.ceil(d.fence * 100) + '%');
+  if (d.nearest) {
+    const dir = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(d.nearest.bearing / TAU * 8) % 8];
+    labels.push(formatNumber(d.nearest.left) + ' left', dir + ' · ' + formatDistance(d.nearest.distance));
+  }
+  return labels;
+}
+
 export interface WorldMapView {
   fog: Fog;
   landmarksDone: readonly string[];
@@ -32,12 +54,13 @@ export interface WorldMapView {
 const shapeOf = (svg: string): Path2D => new Path2D(/ d="([^"]+)"/.exec(svg)![1]);
 
 export class WorldMap {
-  readonly el = document.createElement('div');
+  readonly el = document.createElement('dialog');
+  private readonly title = document.createElement('strong');
+  private readonly readout = document.createElement('div');
   private readonly canvas = document.createElement('canvas');
   private readonly g = this.canvas.getContext('2d')!;
   private readonly shape = { house: shapeOf(ICON.house), castle: shapeOf(ICON.castle), miniboss: shapeOf(ICON.miniboss), chest: shapeOf(ICON.chest), wonder: shapeOf(ICON.tree) };
   private readonly max: number;
-  private open_ = false;
   /** 지도 밖을 눌렀다(기본: 닫기) */
   onDismiss: () => void = () => this.close();
   private last = '';
@@ -45,23 +68,43 @@ export class WorldMap {
   constructor(parent: HTMLElement, private readonly data: GameData) {
     this.max = data.balance.roadLength;
     this.el.className = 'world-map';
-    this.el.hidden = true;
+    this.el.setAttribute('aria-label', 'World map');
     this.canvas.className = 'world-map-canvas';
-    this.el.append(this.canvas);
-    // 지도 밖(어두운 곳)을 누르면 닫힌다
-    this.el.addEventListener('pointerdown', (e) => { if (e.target === this.el) { e.preventDefault(); this.onDismiss(); } });
+    this.title.className = 'world-map-paused';
+    this.title.tabIndex = -1;
+    this.readout.className = 'world-map-defense';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'world-map-close';
+    close.textContent = '×';
+    close.setAttribute('aria-label', 'Close map and resume');
+    close.addEventListener('click', () => this.onDismiss());
+    this.el.append(this.title, this.canvas, this.readout, close);
+    this.el.addEventListener('cancel', e => { e.preventDefault(); this.onDismiss(); });
+    this.el.addEventListener('click', e => { if (e.target === this.el) this.onDismiss(); });
     parent.append(this.el);
   }
 
-  get isOpen(): boolean { return this.open_; }
+  get isOpen(): boolean { return this.el.open; }
 
-  open(): void { this.open_ = true; this.el.hidden = false; this.last = ''; }
-  close(): void { this.open_ = false; this.el.hidden = true; }
-  toggle(): void { if (this.open_) this.close(); else this.open(); }
+  open(defense?: DefenseSnapshot): void {
+    this.title.textContent = defense ? 'Defense paused' : 'Game paused';
+    this.readout.replaceChildren();
+    if (defense) for (const label of defenseReadout(defense)) {
+      const tag = document.createElement('span');
+      tag.textContent = label;
+      this.readout.append(tag);
+    }
+    this.last = '';
+    this.el.showModal();
+    this.title.focus({ preventScroll: true });
+  }
+
+  close(): void { this.el.close(); }
 
   /** 열려 있을 때만, 바뀐 것이 있을 때만 다시 그린다. */
   update(v: WorldMapView): void {
-    if (!this.open_) return;
+    if (!this.isOpen) return;
     const size = this.canvas.clientWidth;
     if (size <= 0) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2), px = Math.round(size * dpr);

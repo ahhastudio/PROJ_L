@@ -56,6 +56,8 @@ export class Finale {
     this.update(0);
   }
 
+  get atHome(): boolean { return this.won && this.time >= this.homeAt; }
+
   get done(): boolean { return this.time >= (this.won ? this.homeAt + 4.45 : BLOCK_END); }
 
   update(dt: number): void {

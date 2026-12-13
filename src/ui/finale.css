@@ -8,3 +8,6 @@
 @keyframes end-logo { from { scale: .8; opacity: 0; } }
 @media (max-aspect-ratio: 1/1) { .finale-message { bottom: 17%; } }
 .guardian-cut { position: absolute; bottom: 4%; left: 50%; width: min(54vw, 38vh); pointer-events: none; z-index: 5; }
+.unlock .finale-message { bottom: 9%; }
+.unlock canvas { display: block; width: min(38vw, 29vh); margin: 0 auto; }
+.unlock > span { top: 4%; bottom: auto; }

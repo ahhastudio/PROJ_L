@@ -189,7 +189,7 @@ export class Hud {
     this.root = el('div', 'hud', parent);
 
     this.map = new Minimap(this.root, cfg.maxDistance, cfg.sectors);
-    this.map.el.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onMap?.(); });
+    this.map.el.addEventListener('click', () => cfg.onMap?.());
 
     // 상단: 거리 바
     this.top = el('div', 'hud-top', this.root);
@@ -218,7 +218,7 @@ export class Hud {
     mapIcon.setAttribute('role', 'button');
     mapIcon.setAttribute('aria-label', 'World map');
     el('span', 'hud-tree-key', mapIcon).textContent = 'M';
-    mapIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onMap?.(); });
+    mapIcon.addEventListener('click', () => cfg.onMap?.());
     this.runBox = el('div', 'hud-run', right);
     this.killsText = el('span', '', this.runBox);
     this.runGoldText = el('span', 'hud-run-gold', this.runBox);

@@ -18,7 +18,7 @@ export class RaidPlace {
   private onMove: (cls: ClassId, pad: number) => void = () => {};
   private onStart: () => void = () => {};
 
-  constructor(parent: HTMLElement, private readonly colors: Record<ClassId, string>, padCount: number) {
+  constructor(parent: HTMLElement, private readonly colors: Record<ClassId, string>, padCount: number, onMap: () => void) {
     this.root.className = 'place';
     this.root.hidden = true;
     const head = document.createElement('div');
@@ -35,6 +35,13 @@ export class RaidPlace {
       this.pads.push(b);
       this.root.append(b);
     }
+    const map = document.createElement('button');
+    map.type = 'button';
+    map.className = 'place-map';
+    map.innerHTML = ICON.map;
+    map.setAttribute('aria-label', 'World map');
+    map.addEventListener('click', onMap);
+    this.root.append(map);
     const go = document.createElement('button');
     go.type = 'button';
     go.className = 'place-go';
@@ -45,6 +52,8 @@ export class RaidPlace {
     parent.append(this.root);
     window.addEventListener('keydown', this.onKey);
   }
+
+  setPaused(paused: boolean): void { this.root.inert = paused; }
 
   get isOpen(): boolean { return !this.root.hidden; }
 
@@ -89,7 +98,7 @@ export class RaidPlace {
 
   /** Enter는 초점이 단추에 있으면 그 단추 것, 아니면 시작. */
   private readonly onKey = (e: KeyboardEvent): void => {
-    if (!this.isOpen || e.repeat || e.code !== 'Enter') return;
+    if (!this.isOpen || this.root.inert || e.repeat || e.code !== 'Enter') return;
     if (e.target instanceof HTMLButtonElement && this.root.contains(e.target)) return;
     e.preventDefault();
     this.onStart();

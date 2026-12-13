@@ -14,9 +14,9 @@ import {
   stepCleanup, walkStep, yardViewHeld, zoomSensitivity, type GameMode, type RaidPhase, type ResultKind,
 } from './game-flow';
 import { Finale } from './render/finale';
-import { GUARDIANS } from './ui/seals';
+import { Unlocks, type Reveal } from './render/unlocks';
 import { Opening } from './render/opening';
-import { buildHudView, firstPlayHint, nearestRaider, newlyHired, type RaidInfo } from './game-view';
+import { buildHudView, firstPlayHint, newRegions, nearestRaider, newlyHired, type RaidInfo } from './game-view';
 import { Input, type InputState } from './input';
 import { Party } from './render/actors';
 import { AimGuide } from './render/aim-guide-view';
@@ -254,8 +254,6 @@ export class Game {
   private fog: Fog;
   /** 기술마다 지난 프레임의 세계 위치(그 사이 길을 밝힌다) */
   private trail = new WeakMap<Projectile, { x: number; y: number }>();
-  /** 지도를 열면서 입력을 멈췄다 */
-  private mapPaused = false;
   private readonly input: Input;
   private readonly resultPanel: ResultPanel;
   private readonly coins: CoinLayer;
@@ -266,7 +264,8 @@ export class Game {
   private readonly padAt = new THREE.Vector3();
   private tree: TreeScreen | null = null;
   private finale: Finale | null = null;
-  private readonly awakened: ClassId[] = [];
+  private readonly reveals: Reveal[] = [];
+  private unlocks?: Unlocks;
   private intro: Opening | null = null;
   private firstPlay = false;
   /** 메인 화면(게임에 들어가면 null). out: 떠나기 시작하고 흐른 시간(초) */
@@ -353,13 +352,18 @@ export class Game {
         this.finale.skip = true;
         return;
       }
+      if (this.unlocks?.playing && ['Space', 'Enter', 'Escape'].includes(e.code)) {
+        e.preventDefault();
+        this.unlocks.skip = true;
+        return;
+      }
       if (this.intro && ['Space', 'Enter', 'Escape'].includes(e.code)) {
         e.preventDefault();
         this.intro.skip = true;
         return;
       }
       if (e.code === 'KeyM') this.toggleMap();
-      else if (e.code === 'Escape' && this.worldMap.isOpen) this.closeMap();
+      else if (e.code === 'Escape' && this.worldMap.isOpen) { e.preventDefault(); this.closeMap(); }
     });
     this.progress = loadProgress(kv, this.data);
     this.fog = loadFog(this.progress.fog, this.data);
@@ -395,7 +399,7 @@ export class Game {
     this.resultPanel = new ResultPanel(uiRoot);
     this.blackoutLayer = new BlackoutLayer(uiRoot);
     this.coins = new CoinLayer(uiRoot, this.hud.coin, () => this.audio.play('coin', .1));
-    this.raidPlace = new RaidPlace(uiRoot, b.spectacle.colors, 5);
+    this.raidPlace = new RaidPlace(uiRoot, b.spectacle.colors, 5, () => this.toggleMap());
     this.input = new Input({
       target: canvas, uiRoot, initialTouch: opts.touch, turnSpeed: b.camera.turnSpeed, pitchScale: b.camera.pitchScale,
       sensitivity: () => zoomSensitivity(this.zoom, b.camera) * this.options.mouse,
@@ -433,10 +437,10 @@ export class Game {
     this.last = now;
     this.maxFrameDt = Math.max(this.maxFrameDt, dt);
     this.tick(dt);
-    if (this.flow.mode !== 'tree' && !this.title) {
-      if (!this.intro && !this.finale) this.spectacle.beforeRender(dt);
-      this.stage.render(this.finale?.scene ?? this.intro?.scene);
-      if (!this.finale) for (const w of this.windows) w.render();
+    if (this.flow.mode !== 'tree' && !this.title && !this.worldMap.isOpen) {
+      if (!this.intro && !this.finale && !this.unlocks?.playing) this.spectacle.beforeRender(dt);
+      this.stage.render(this.unlocks?.playing ? this.unlocks.scene : this.finale?.scene ?? this.intro?.scene);
+      if (!this.finale && !this.unlocks?.playing) for (const w of this.windows) w.render();
     }
     if (++this.frames === 3) window.__sceneReady = true;
     if (this.freezeCountdown >= 0 && this.freezeCountdown-- === 0) window.__shotFreeze = true;
@@ -463,8 +467,33 @@ export class Game {
   };
 
   private tick(dt: number): void {
+    // 정지 중에는 해상도 변화만 반영한다. dt=0으로도 예약 발사·입력·장면 전환이 실행될 수 있다.
+    if (this.worldMap.isOpen) { this.drawMap(); return; }
+    this.updateGame(dt);
+    this.audio.score(this.musicScene());
+  }
+
+  private musicScene() {
+    if (this.title) return 'title';
+    if (this.finale) return this.finale.atHome ? 'home' : 'lord';
+    if (this.intro || this.unlocks?.playing || this.flow.mode === 'tree' || this.blackout.showing) return 'quiet';
+    if (this.flow.mode === 'raid') return 'raid';
+    if (this.flow.mode === 'run') return this.run?.sim.union?.members.length === 4 ? 'team' : 'flight';
+    return 'yard';
+  }
+
+  private updateGame(dt: number): void {
     // 패널을 닫은 키·버튼의 처리기 안이 아니라 여기(다음 프레임)에서 입력을 되살린다
-    if (this.pendingTreeClose) { this.pendingTreeClose = false; this.closeTree(); this.input.resume(); }
+    if (this.pendingTreeClose) { this.pendingTreeClose = false; this.closeTree(); if (!this.unlocks?.playing) this.input.resume(); }
+    if (this.unlocks?.playing) {
+      this.unlocks.update(dt);
+      if (this.unlocks.playing) return;
+      this.input.resume();
+      this.party.setPose(this.x, this.y, this.viewBearing);
+      this.rig.setYard(this.x, this.y, this.viewBearing, 0, this.pitch);
+      this.rig.snap();
+      dt = 0;
+    }
     if (this.pendingBestClose) { this.pendingBestClose = false; this.blackout.close(); this.bestLeave = FADE_OUT; }
     if (this.bestLeave > 0 && (this.bestLeave -= dt) <= 0) { this.bestLeave = 0; this.input.resume(); this.leaveResult(); }
     if (this.pendingEndingClose) { this.pendingEndingClose = false; this.leaveEnding(); this.input.resume(); }
@@ -513,10 +542,10 @@ export class Game {
     hud.gold = Math.max(0, hud.gold - this.coins.flow.pending);      // 날아가는 금화는 닿을 때 더해 보인다
     hud.napping = this.blackout.showing;
     hud.canBuy = mode === 'yard' && this.data.nodes.some((n) => canBuy(this.progress, n.id, this.data));
-    if (this.firstPlay && this.flow.mode === 'yard' && !hud.napping && !this.worldMap.isOpen) {
+    if (this.firstPlay && this.flow.mode === 'yard' && !hud.napping) {
       hud.hint = firstPlayHint(this.progress, this.charge, hud.canBuy, s.usingTouch);
     }
-    if (this.flow.mode === 'yard' && !this.progress.demonLordDefeated && !hud.napping && !this.worldMap.isOpen
+    if (this.flow.mode === 'yard' && !this.progress.demonLordDefeated && !hud.napping
       && fourAwake(this.stats, this.party.chargers)) {
       const lock = castleAim({ ox: this.x, oy: this.y, bearing: this.viewBearing, pitch: firedPitch(this.pitch, this.data.balance.camera), chargeRatio: this.charge }, this.data.zones.demonLordAt);
       if (lock) hud.teamName = 'Castle locked';
@@ -526,13 +555,6 @@ export class Game {
       if (this.run?.finalAim) hud.guardianCut = this.spectacle.cutIn.progress;
     }
     this.hud.update(hud);
-    if (this.worldMap.isOpen && (this.title || this.flow.mode === 'tree')) this.closeMap();
-    this.worldMap.update({
-      seals: this.progress.sealSeen ? this.stats.union.beasts : undefined,
-      fog: this.fog, landmarksDone: this.progress.landmarksDone, wondersDone: this.progress.wondersDone,
-      castleFallen: this.progress.castleFallen, demonLordDefeated: this.progress.demonLordDefeated,
-      bestDistance: this.progress.bestDistance, aim: this.aim,
-    });
     this.input.touchButton('tree')?.classList.toggle('glow', hud.canBuy);
     this.party.update(dt);
     this.rig.update(dt);
@@ -1157,7 +1179,9 @@ export class Game {
     const defeatedBefore = this.progress.demonLordDefeated;
     const reveal = result.sealBlocked && !this.progress.sealSeen && !defeatedBefore;
     // 처치 골드는 터질 때마다 이미 받았다
+    const previous = this.progress.bestDistance;
     const bonus = applyRunResult(this.progress, { ...result, gold: 0 }, this.data);
+    const regions = newRegions(previous, this.progress.bestDistance, this.data);
     saveProgress(this.kv, this.progress);
     const ending = endingDue(result.demonLordKilled, defeatedBefore);
     this.flow.finishRun(ending);
@@ -1174,7 +1198,7 @@ export class Game {
       this.audio.play('best', .56);
       this.coins.drop(bonus.bestBonus, this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.35, 8);
       this.input.suspend();
-      this.resultPanel.showBest(Math.min(result.distance, this.data.balance.roadLength), bonus.bestBonus, () => { this.pendingBestClose = true; });
+      this.resultPanel.showBest(this.progress.bestDistance, bonus.bestBonus, () => { this.pendingBestClose = true; }, regions);
       return;
     }
     this.leaveResult();
@@ -1306,12 +1330,15 @@ export class Game {
     this.stowed = this.stowed.filter((y) => y !== x);
     x.win.close();
     const result = x.run.sim.result();
+    const previous = this.progress.bestDistance;
     const bonus = applyRunResult(this.progress, { ...result, gold: 0 }, this.data);
+    const regions = newRegions(previous, this.progress.bestDistance, this.data);
     saveProgress(this.kv, this.progress);
     if (bonus.newBest) {
       const c = x.win.rect;
       this.coins.drop(bonus.bestBonus, c.x + c.w / 2, c.y + c.h / 2, 8);
-      if (result.landmarksKilled.length === 0) this.hud.toast(`New best ${formatDistance(result.distance)} · Bonus +${formatNumber(bonus.bestBonus)}`);
+      if (regions.length) this.hud.toast('Discovered  ·  ' + regions.join(' / '), 3);
+      else if (result.landmarksKilled.length === 0) this.hud.toast(`New best ${formatDistance(result.distance)} · Bonus +${formatNumber(bonus.bestBonus)}`);
     }
     if (this.flow.mode === 'yard') {
       this.world.setLandmarks(this.progress.landmarksDone);
@@ -1548,7 +1575,6 @@ export class Game {
   /** 첫 결계 접촉과 처치는 판 결과를 저장한 다음 별도 장면으로 이어진다. */
   private beginFinale(won: boolean, r: RunState): void {
     if (won) { this.dropStowed(); this.endingT = 0; }
-    if (this.worldMap.isOpen) this.closeMap();
     this.input.suspend();
     this.spectacle.reset();
     this.sounds.frame(0, 0, true);
@@ -1609,7 +1635,8 @@ export class Game {
         parent: document.body, data: this.data, progress: this.progress,
         onBuy: id => {
           const before = this.stats.union.beasts ?? [];
-          this.awakened.push(...openBeasts(this.progress, this.data).filter(c => !before.includes(c)));
+          for (const cls of newlyHired(this.unlocked, unlockedClasses(this.progress, this.data))) this.reveals.push({ kind: 'hire', cls });
+          for (const cls of openBeasts(this.progress, this.data)) if (!before.includes(cls)) this.reveals.push({ kind: 'guardian', cls });
           saveProgress(this.kv, this.progress);
           this.refreshParty();
           this.audio.play(id.endsWith('_unlock') ? 'hire' : 'upgrade', .62);
@@ -1632,19 +1659,17 @@ export class Game {
     this.tree?.close();
     this.flow.closeTree();
     this.refreshParty();
-    if (this.awakened.length) {
-      const n = this.stats.union.beasts?.length;
-      this.hud.toast(n === 4 ? 'All guardians awake! Aim north with four heroes.' :
-        this.awakened.map(c => GUARDIANS[c][0]).join(' + ') + ` awake!  ·  ${n}/4`, 4);
-      this.audio.play('assemble', .56);
-      this.awakened.length = 0;
+    if (this.reveals.length) {
+      this.unlocks ??= new Unlocks(this.stage, this.world, this.party, this.audio, this.uiRoot);
+      this.unlocks.start(this.reveals, this.stats.union.beasts ?? [], this.opts.touch || this.usingTouch);
+      this.reveals.length = 0;
     }
   }
 
   /** 저장 초기화(트리의 확인 창을 거친 뒤): 저장을 지우고 새 진행으로. 같은 Progress 객체를 고쳐 쓴다(트리가 그것을 본다). */
   private resetSave(): void {
     this.firstPlay = false;
-    this.awakened.length = 0;
+    this.reveals.length = 0;
     resetProgress(this.kv);
     const fresh = newProgress();
     Object.assign(this.progress, fresh);
@@ -1663,28 +1688,54 @@ export class Game {
   }
 
   /** 컷인·합동기 포즈·신수 연출 중의 누르기(마우스·터치·펜 무엇이든)를 건너뛰기로 기억한다. 이벤트를 막지 않으므로 Input은 그대로 받는다. */
-  private readonly onCutTap = (): void => {
+  private readonly onCutTap = (e: PointerEvent): void => {
+    if (this.worldMap.isOpen || (e.target instanceof Element && e.target.closest('.hud-map, .hud-mapbtn'))) return;
+    if (this.unlocks?.playing) this.unlocks.skip = true;
     if (this.intro) this.intro.skip = true;
     if (this.finale && !this.resultPanel.isOpen) this.finale.skip = true;
     if (this.flow.mode === 'run' && (this.spectacle.cutting || this.beastFlight.skippable)) this.cutTap = true;
   };
 
-  /** 트리가 열린 동안 Tab으로도 닫는다(입력 재개는 다음 프레임). */
-  /** 전체 지도를 열고 닫는다(제목 화면·스킬트리에서는 열지 않는다). */
-  private toggleMap(): void {
-    if (this.worldMap.isOpen) { this.closeMap(); return; }
-    // 다른 화면이 입력을 멈춘 동안(결과·트리·제목·엔딩 등)에는 열지 않는다
-    if (this.title || this.flow.mode === 'tree' || this.input.isSuspended) return;
-    this.input.suspend();
-    this.input.releasePointer();
-    this.mapPaused = true;
-    this.worldMap.open();
+  private drawMap(): void {
+    this.worldMap.update({
+      seals: this.progress.sealSeen ? this.stats.union.beasts : undefined,
+      fog: this.fog, landmarksDone: this.progress.landmarksDone, wondersDone: this.progress.wondersDone,
+      castleFallen: this.progress.castleFallen, demonLordDefeated: this.progress.demonLordDefeated,
+      bestDistance: this.progress.bestDistance, aim: this.aim,
+    });
   }
 
-  /** 지도를 닫고, 지도가 멈춘 입력만 되살린다. */
+  private toggleMap(): void {
+    if (this.worldMap.isOpen) { this.closeMap(); return; }
+    // 배치 화면은 이미 게임 입력을 잠갔다. 제목·결과·연출과는 지도를 겹치지 않는다.
+    if (this.title || this.flow.mode === 'tree' || (this.input.isSuspended && !this.raidPlace.isOpen)) return;
+    this.input.suspend();
+    this.input.releasePointer();
+    this.raidPlace.setPaused(true);
+    this.doubleTap.clear();
+    this.cutTap = false;
+    if (this.flow.mode === 'yard') {
+      this.flow.resetCharge();
+      this.charge = this.zoom = 0;
+      this.viewBearing = this.aim;
+    }
+    this.sounds.frame(0, 0, true);
+    this.audio.setMapOpen(true);
+    const r = this.raid;
+    this.worldMap.open(r ? {
+      phase: r.clock.phase, placeLeft: r.clock.placeLeft,
+      house: r.sim.house, fence: r.sim.fence, nearest: r.info,
+    } : undefined);
+    this.drawMap();
+  }
+
   private closeMap(): void {
+    if (!this.worldMap.isOpen) return;
     this.worldMap.close();
-    if (this.mapPaused) { this.mapPaused = false; this.input.resume(); }
+    this.audio.setMapOpen(false);
+    this.raidPlace.setPaused(false);
+    if (!this.raidPlace.isOpen) this.input.resume();
+    this.last = -1;
   }
 
   /** 살아 있는 기술마다 지난 프레임 자리에서 지금 자리까지 지도 안개를 걷는다. */
@@ -1703,6 +1754,7 @@ export class Game {
     if (changed) this.progress.fog = this.fog.encode();
   }
 
+  /** 트리가 열린 동안 Tab으로도 닫는다(입력 재개는 다음 프레임). */
   private readonly onTreeKey = (e: KeyboardEvent): void => {
     if (this.flow.mode !== 'tree' || e.code !== 'Tab') return;
     e.preventDefault();
