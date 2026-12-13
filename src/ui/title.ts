@@ -1,5 +1,6 @@
 // 메인 화면의 글자: 제목과 팻말에 얹힌 메뉴(그림은 title/art.webp).
 import './title.css';
+import { TitleStrike, type StrikeSound } from './title-strike';
 import artUrl from './title/art.webp';
 import logoUrl from './title/logo.webp';
 import { OPTION_RANGE, type Options } from '../options';
@@ -12,12 +13,15 @@ export interface TitleMenuOptions {
   onPlay: (fresh: boolean) => void;
   onOptions: (o: Options) => void;
   onTap?: () => void;
+  onStrike?: (key: StrikeSound) => void;
 }
 
 interface Item { label: string; act: () => void; }
 
 export class TitleMenu {
   private readonly root = document.createElement('div');
+  private readonly art = document.createElement('div');
+  private strike: TitleStrike | null = null;
   private readonly sign = document.createElement('div');
   private back: (() => void) | null = null;
   private busy = false;
@@ -29,7 +33,7 @@ export class TitleMenu {
     logo.src = logoUrl;
     logo.alt = 'Lazy Hero';
     this.sign.className = 'title-sign';
-    const art = document.createElement('div'), white = document.createElement('div');
+    const art = this.art, white = document.createElement('div');
     art.className = 'title-art';
     art.style.backgroundImage = `url('${artUrl}')`;
     for (let i = 0; i < 3; i++) {
@@ -38,7 +42,17 @@ export class TitleMenu {
       z.style.animationDelay = `${i * 1.1}s`;
       art.append(z);
     }
-    art.append(this.sign);
+    const breeze = document.createElement('div');
+    breeze.className = 'title-breeze';
+    breeze.setAttribute('aria-hidden', 'true');
+    for (const [left, delay, duration] of [[32, 0, 8], [43, -4, 10], [61, -1, 9], [80, -6, 11], [96, -3, 8]]) {
+      const leaf = document.createElement('span');
+      leaf.style.left = left + '%';
+      leaf.style.animationDuration = duration + 's';
+      leaf.style.animationDelay = delay + 's';
+      breeze.append(leaf);
+    }
+    art.append(breeze, this.sign);
     white.className = 'title-white';
     this.root.append(art, logo, white);
     o.parent.append(this.root);
@@ -89,6 +103,7 @@ export class TitleMenu {
   private play(fresh: boolean): void {
     if (this.busy) return;
     this.busy = true;
+    this.strike = new TitleStrike(this.art, fresh);
     this.root.classList.add('leaving');
     this.o.onPlay(fresh);
   }
@@ -135,8 +150,15 @@ export class TitleMenu {
     all[(at < 0 ? (step > 0 ? 0 : all.length - 1) : at + step + all.length) % all.length]?.focus();
   };
 
+  /** 폭발이 화면을 덮은 프레임에 게임으로 넘긴다. */
+  leaveFrame(before: number, now: number): boolean {
+    const white = this.strike!.frame(before, now, this.o.options.shake, this.o.onStrike);
+    this.flash(white);
+    return white >= 1;
+  }
+
   /** 화면을 하얗게(0..1). */
-  flash(k: number): void { (this.root.querySelector('.title-white') as HTMLElement).style.opacity = String(Math.min(1, k)); }
+  private flash(k: number): void { (this.root.querySelector('.title-white') as HTMLElement).style.opacity = String(Math.min(1, k)); }
 
   /** 메뉴를 걷는다. 하얀 화면은 스르르 사라진다. */
   remove(): void {

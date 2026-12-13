@@ -102,9 +102,6 @@ const COMPANION_SHOT_RANGE = 70;
 const SAVE_EVERY_SHOTS = 5;
 const LANDMARK_PREFIX = 'landmark:';
 const DEG = Math.PI / 180;
-/** 메인 화면을 떠날 때: 하얘지기 시작하는 때와 게임으로 바뀌는 때(초). */
-const TITLE_WHITE = 0.35;
-const TITLE_OUT = 0.75;
 
 /** 디버그·스크린샷 시나리오용 상태 요약. */
 export interface DebugState {
@@ -595,6 +592,10 @@ export class Game {
         hasSave: p.runs > 0 || p.gold > 0 || Object.values(p.levels).some((n) => n > 0),
         onPlay: (fresh) => { const t = this.title; if (t) { t.out = 0; t.fresh = fresh; } },
         onTap: () => this.audio.play('tap'),
+        onStrike: (key) => {
+          if (key === 'sword') this.audio.play(key, .62, 1.06, .15);
+          else this.audio.play(key, .72, .89, .48);
+        },
         onOptions: (o) => { this.rig.userShake = o.shake; this.setVolume(o.volume); },
       }),
     };
@@ -603,9 +604,9 @@ export class Game {
   private titleFrame(dt: number): void {
     const t = this.title!;
     if (t.out === null) return;
+    const before = t.out;
     t.out += dt;
-    t.menu.flash(Math.max(0, (t.out - TITLE_WHITE) / (TITLE_OUT - TITLE_WHITE)));
-    if (t.out < TITLE_OUT) return;
+    if (!t.menu.leaveFrame(before, t.out)) return;
     t.menu.remove();
     this.title = null;
     this.world.raiseFence(false, 9);
