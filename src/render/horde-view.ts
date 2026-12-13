@@ -1,12 +1,10 @@
 // 습격의 떼를 그린다: 종류마다 가까운 몸(도형 배우를 한 덩어리로 구운 것)과 먼 몸(덩어리 둘) 인스턴스 메시.
-// 걷는 흔들림은 꼭짓점 셰이더가 만들고, 쓰러진 몸은 잠깐 날아가 사라진다. 길목의 바위도 여기서 그린다.
+// 걷는 흔들림은 꼭짓점 셰이더가 만들고, 쓰러진 몸은 잠깐 날아가 사라진다.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Rock } from '../sim/horde';
 import type { Monster } from '../sim/types';
 import './assets';                 // primitive-rigs와 서로 물려 있어 먼저 불러야 한다
 import { bakedProp } from './prop-assets';
-import { propModels } from './models';
 import { BUILDERS } from './primitive-rigs';
 import type { Stage } from './scene';
 import { toonMaterial } from './toon';
@@ -85,7 +83,6 @@ export class HordeView {
   private readonly kinds = new Map<string, Kind>();
   private readonly time = { value: 0 };
   private monsters: readonly Monster[] = [];
-  private rocks: THREE.InstancedMesh | null = null;
   private corpses: Corpse[] = [];
   private blast: { x: number; y: number; r: number } | null = null;
   private readonly m4 = new THREE.Matrix4();
@@ -100,7 +97,7 @@ export class HordeView {
   }
 
   /** 떼를 세운다(한 습격 동안 같은 배열). */
-  start(monsters: readonly Monster[], rocks: readonly Rock[]): void {
+  start(monsters: readonly Monster[]): void {
     this.stop();
     this.monsters = monsters;
     const counts = new Map<string, Monster[]>();
@@ -112,17 +109,6 @@ export class HordeView {
         far: this.layer(body.far, l.length),
       });
     }
-    const model = propModels().rock;
-    model.geometry.computeBoundingSphere();
-    const r = Math.max(0.1, model.geometry.boundingSphere!.radius);
-    const rock = new THREE.InstancedMesh(model.geometry, toonMaterial(0xffffff, { vertexColors: true }), rocks.length);
-    rocks.forEach((k, i) => {
-      const s = (k.r * 1.25) / r;
-      rock.setMatrixAt(i, this.m4.compose(this.pos.set(k.x, -0.2, -k.y), this.q.setFromEuler(this.e.set(0, i * 1.9, 0)), this.scl.set(s, s * 0.95, s)));
-    });
-    rock.frustumCulled = false;
-    this.rocks = rock;
-    this.root.add(rock);
     this.root.visible = true;
   }
 
@@ -132,12 +118,6 @@ export class HordeView {
       l.mesh.geometry.dispose();
       (l.mesh.material as THREE.Material).dispose();
       l.mesh.dispose();
-    }
-    if (this.rocks) {
-      this.root.remove(this.rocks);       // 형상은 소품과 함께 쓴다
-      (this.rocks.material as THREE.Material).dispose();
-      this.rocks.dispose();
-      this.rocks = null;
     }
     this.kinds.clear();
     this.corpses = [];
@@ -174,7 +154,7 @@ export class HordeView {
       if (!m.alive) continue;
       const k = this.kinds.get(m.type)!;
       const s = sizeOf(m.id);
-      this.q.setFromEuler(this.e.set(0, Math.atan2(-m.wx, m.wy), 0));
+      this.q.setFromEuler(this.e.set(0, m.raidYaw ?? Math.atan2(-m.wx, m.wy), 0));
       const layer = m.boss || Math.hypot(m.wx - focusX, m.wy - focusY) < NEAR ? k.near : k.far;
       this.put(layer, this.pos.set(m.wx, 0, -m.wy), this.scl.setScalar(s), phaseOf(m));
     }

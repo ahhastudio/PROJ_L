@@ -4,6 +4,8 @@
 // 이벤트 대상 표식(landmarks.ts), 하늘·대기(atmosphere.ts), 색(palettes.ts).
 import * as THREE from 'three';
 import type { GameData } from '../sim/types';
+import type { RaidTerrain } from '../sim/raid-terrain';
+import { raidLandscape } from './raid-terrain';
 import { Atmosphere } from './atmosphere';
 import { buildGround, buildRoad } from './ground';
 import { humanCastle } from './human-castle';
@@ -24,6 +26,8 @@ const ATMOS_LOOK_AHEAD = 300;
 
 export class World {
   private readonly stage: Stage;
+  private readonly road: THREE.Mesh;
+  private landscape: ReturnType<typeof raidLandscape> | null = null;
   private readonly data: GameData;
   private readonly atmosphere: Atmosphere;
   /** 본 화면에만 보이는 겹(초점 둘레의 소품·몬스터·이펙트): 작은 창을 그릴 때는 숨긴다 */
@@ -55,7 +59,7 @@ export class World {
     this.weights = new Weights(data);
     this.atmosphere = new Atmosphere(stage);
     buildGround(stage, data);
-    buildRoad(stage, data);
+    this.road = buildRoad(stage, data);
     this.field = stage.layer();
     this.props = new PropField(this.field, data);
     this.yard = new Yard(stage, data, this.props.models);
@@ -77,6 +81,16 @@ export class World {
     this.human = new Ruin(h);
     this.moat = this.buildMoat();
     this.update(0, 0);
+  }
+
+  /** 습격 중에는 북쪽 큰길을 가리고, 이번 습격의 길만 표시한다. */
+  setRaidTerrain(terrain: RaidTerrain | null): void {
+    if (!terrain && !this.landscape) return;
+    this.landscape?.dispose();
+    this.landscape = terrain ? raidLandscape(terrain) : null;
+    if (this.landscape) this.stage.origin.add(this.landscape.root);
+    this.road.visible = !terrain;
+    this.props.setRaidTerrain(terrain);
   }
 
   // ── 매 프레임 ──────────────────────────────────────────────────

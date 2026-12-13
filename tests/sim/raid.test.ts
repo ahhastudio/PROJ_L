@@ -67,15 +67,19 @@ describe('습격의 크기', () => {
 });
 
 describe('물결', () => {
-  it('갈래마다 좁게 모여 멀리서 시작한다', () => {
+  it('멀리서 시작하고 중앙과 양쪽을 모두 채운 넓은 전선으로 몰려온다', () => {
     r.counts.forEach((_, i) => {
       const sim = new RaidSim(data, i, 5);
       expect(sim.streams).toHaveLength(r.streams[i]);
+      const bins = new Array(8).fill(0);
       for (const m of sim.monsters) {
         expect(range(m)).toBeGreaterThanOrEqual(r.startMin - 1e-6);
         expect(range(m)).toBeLessThanOrEqual(r.startMax + 1e-6);
-        expect(Math.min(...sim.streams.map((s) => Math.abs(off(m, s))))).toBeLessThanOrEqual(r.streamHalf + 1e-6);
+        const a = off(m, sim.bearing);
+        expect(Math.abs(a)).toBeLessThanOrEqual(r.frontHalf);
+        bins[Math.floor((a / r.frontHalf + 1) * 4)]++;
       }
+      expect(Math.min(...bins)).toBeGreaterThan(sim.monsters.length * .06);
       for (const s of sim.streams) expect(Math.abs(off({ wx: Math.sin(s), wy: Math.cos(s) } as Monster, sim.bearing))).toBeLessThanOrEqual(r.spread + 1e-6);
     });
   });

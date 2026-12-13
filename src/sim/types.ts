@@ -43,7 +43,7 @@ export interface Balance {
    * 화면만: camera 주인공 뒤 back·위 up(m)에서 앞 look(m) 땅을 내려다본다, breachFlash·breachShake 들이닥칠 때 번쩍임·흔들림
    */
   /**
-   * 습격(대물량): counts 마릿수, budget 이 몇 마리 몫의 체력·골드를 나눠 갖나, streams 갈래 수, streamHalf 갈래의 반폭(라디안), leakShare 마당에
+   * 습격(대물량): counts 마릿수, budget 이 몇 마리 몫의 체력·골드를 나눠 갖나, streams 대표 방위 수, frontHalf 습격 전선의 반폭(라디안), leakShare 마당에
    * 닿아도 되는 몫, knock 폭발에 밀리는 빠르기(m/s), endless* 네 번 막은 뒤의 주기(판)·배율, companion* 동료 발사, slow* 성직자 자리 둘레
    */
   /** 습격. unlockAt: n번째 습격이 열리는 최고 거리(m), firstRuns: 첫 습격까지 최소 판 수 */
@@ -53,7 +53,7 @@ export interface Balance {
   foes: Record<FoeId, FoeDef>;
   raid: { unlockAt: number[]; firstRuns: number; startMin: number; startMax: number; walkSpeed: number; spread: number;
           rewardMult: number; counts: number[]; budget: number[]; hpFactors: number[];
-          streams: number[]; streamHalf: number; leakShare: number; fenceSeconds: number; knock: number; unionSpeed: number;
+          streams: number[]; frontHalf: number; leakShare: number; fenceSeconds: number; knock: number; unionSpeed: number;
           endlessEvery: number; endlessHp: number; endlessCount: number; countCap: number;
           placeSeconds: number; companionInterval: number; companionPower: number; companionRange: Record<ClassId, number>;
           slowRadius: number; slowFactor: number;
@@ -219,6 +219,8 @@ export interface Monster {
   radius: number; height: number; demonic: boolean; blocksRoad: boolean; alive: boolean; burned: boolean;
   /** 습격의 우두머리: 날아와서 막히지 않고, 마당에 닿으면 바로 끝이다 */
   boss?: true;
+  /** 습격에서 실제로 움직이는 방향 */
+  raidYaw?: number;
 }
 /** d·x는 발사 기준 좌표. ox·oy·bearing은 그 좌표계(발사 지점과 방위). */
 export interface Projectile {
