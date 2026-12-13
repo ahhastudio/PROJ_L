@@ -1,6 +1,7 @@
 // 스킬트리 화면. 규칙(가격·구매 가능)은 src/sim/progress.ts가 정하고, 여기서는 배치·분류·표시·조작만 한다.
 // 순수 함수(layoutNodes, classifyNode, describeEffects, formatCost, clampView 등)와 DOM 없는 TreeModel은 단위 테스트 대상이고,
 // TreeScreen은 그 위에 SVG/DOM을 얹은 껍데기다.
+import { playerLevel } from '../sim/regions';
 import './tree.css';
 import './portrait.css';
 import { closedPath, wobbly } from './ink-shape';
@@ -554,7 +555,7 @@ export class TreeScreen {
   refresh(): void {
     const p = this.model.getProgress();
     this.gold.textContent = '';
-    this.gold.append(el('span', 'hud-coin'), el('b', 'tree-gold-num', formatCost(p.gold)));
+    this.gold.append(el('span', 'hud-level tree-level', 'Lv ' + playerLevel(p)), el('span', 'hud-coin'), el('b', 'tree-gold-num', formatCost(p.gold)));
     const before = this.shown;
     this.shown = new Set(visibleNodes(p, this.model.data));
     if (this.model.selected && !this.shown.has(this.model.selected)) this.model.select(null);

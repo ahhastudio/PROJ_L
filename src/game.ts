@@ -41,6 +41,7 @@ import { BeastFlight, SOLO_SECONDS, beastCamera } from './beast-phase';
 import { formationCenter } from './formation';
 import { WONDER_PREFIX, corridorMonsters, normBearing, toWorld } from './sim/field';
 import { timeScale } from './sim/pacing';
+import { REGIONS, playerLevel, regionName } from './sim/regions';
 import { applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidReady, setMain } from './sim/progress';
 import { projectileHeight, shotLife } from './sim/projectiles';
 import { Rng } from './sim/rng';
@@ -540,6 +541,7 @@ export class Game {
       raid: this.raid?.info ?? null, house: this.raid?.sim.house, fence: this.raid?.sim.fence, placing: this.flow.mode === 'raid' && this.raid?.clock.phase === 'place', joined: this.pick.joined, fresh: [...this.fresh],
     }, this.data);
     hud.gold = Math.max(0, hud.gold - this.coins.flow.pending);      // 날아가는 금화는 닿을 때 더해 보인다
+    hud.level = playerLevel(this.progress);
     hud.canBuy = mode === 'yard' && this.data.nodes.some((n) => canBuy(this.progress, n.id, this.data));
     if (this.firstPlay && this.flow.mode === 'yard') {
       hud.hint = firstPlayHint(this.progress, this.charge, hud.canBuy, s.usingTouch);
@@ -1166,6 +1168,7 @@ export class Game {
     const bonus = applyRunResult(this.progress, { ...result, gold: 0 }, this.data);
     const regions = newRegions(previous, this.progress.bestDistance, this.data);
     saveProgress(this.kv, this.progress);
+    this.regionCleared(bonus);
     const ending = endingDue(result.demonLordKilled, defeatedBefore);
     this.flow.finishRun(ending);
     r.scale = 1;
@@ -1317,6 +1320,7 @@ export class Game {
     const bonus = applyRunResult(this.progress, { ...result, gold: 0 }, this.data);
     const regions = newRegions(previous, this.progress.bestDistance, this.data);
     saveProgress(this.kv, this.progress);
+    this.regionCleared(bonus);
     if (bonus.newBest) {
       const c = x.win.rect;
       this.coins.drop(bonus.bestBonus, c.x + c.w / 2, c.y + c.h / 2, 8);
@@ -1330,6 +1334,15 @@ export class Game {
     }
     this.raidHeld = raidReady(this.progress);
     return true;
+  }
+
+  /** 구역을 처음 깼으면 금화를 떨어뜨리고 알린다. */
+  private regionCleared(bonus: { regions: string[]; regionBonus: number }): void {
+    if (bonus.regions.length === 0) return;
+    const names = bonus.regions.map((id) => regionName(REGIONS.find((r) => r.id === id)!));
+    this.audio.play('best', .5);
+    this.coins.drop(bonus.regionBonus, this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.3, 10);
+    this.hud.toast(`${names.join(' / ')} cleared!  ·  +${formatNumber(bonus.regionBonus)}`, 4);
   }
 
   /** 작은 창의 공격을 모두 지금까지의 결과로 끝낸다(엔딩). */
@@ -1708,6 +1721,7 @@ export class Game {
       fog: this.fog, landmarksDone: this.progress.landmarksDone, wondersDone: this.progress.wondersDone,
       castleFallen: this.progress.castleFallen, demonLordDefeated: this.progress.demonLordDefeated,
       bestDistance: this.progress.bestDistance, aim: this.aim,
+      level: playerLevel(this.progress), regionsCleared: this.progress.regionsCleared,
     });
   }
 

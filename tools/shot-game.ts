@@ -157,7 +157,7 @@ const gameMap: Scenario = async (ctx) => {
   await frames(ctx, 2);
   check(ctx, !(await visible(ctx, '.world-map')), 'Esc로 닫힌다');
   // 5,000m 안쪽을 모두 밝힌 지도: 땅마다의 그림과 표식
-  await page.evaluate((k) => { localStorage.setItem(k, JSON.stringify({ version: 1, levels: {}, runs: 3, bestDistance: 5000, fog: '/'.repeat(3000) + 'A'.repeat(3000) })); }, SAVE_KEY);
+  await page.evaluate((k) => { localStorage.setItem(k, JSON.stringify({ version: 1, levels: { sword_root: 10, sword_edge: 10, common_gold: 10 }, runs: 3, bestDistance: 5000, regionsCleared: ['north-meadow', 'north-forest'], fog: '/'.repeat(3000) + 'A'.repeat(3000) })); }, SAVE_KEY);
   await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
   await frames(ctx, 2);

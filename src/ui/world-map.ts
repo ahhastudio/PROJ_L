@@ -8,6 +8,7 @@ import type { Fog } from '../sim/fog';
 import { cracks, drawSeals } from './seals';
 import type { ClassId, GameData, WonderId } from '../sim/types';
 import { fogPath, fogRuns } from './fog-layer';
+import { REGIONS, regionColor, type RegionColor } from '../sim/regions';
 import { FOG_BINS } from '../sim/fog';
 import { ICON } from './hud';
 import { closedPath } from './ink-shape';
@@ -20,6 +21,7 @@ const PAPER = '#f5e8ca';
 const LAND: Record<string, string> = { default: '#8fc862', autumn: '#dd9440', kingdom: '#ecd068', snow: '#eef0e6' };
 const WONDER_NAME: Record<WonderId, string> = { tree: 'World Tree', dwarf: 'Dwarf Hall', dragon: "Dragon's Roost", bones: 'Giant Bones' };
 const FONT = 'system-ui, sans-serif';
+const REGION_FILL: Record<RegionColor, string> = { red: '#ff7a5c', yellow: '#ffd34d', green: '#8fdc7a' };
 const SERIF = "Georgia, 'Times New Roman', serif";
 
 export interface DefenseSnapshot {
@@ -51,6 +53,10 @@ export interface WorldMapView {
   bestDistance: number;
   /** 지금 겨누는 방위(라디안) */
   aim: number;
+  /** 내 레벨(산 노드 레벨의 합) */
+  level?: number;
+  /** 처음 깬 구역 */
+  regionsCleared?: readonly string[];
 }
 
 const shapeOf = (svg: string): Path2D => new Path2D(/ d="([^"]+)"/.exec(svg)![1]);
@@ -110,7 +116,7 @@ export class WorldMap {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (w <= 0 || h <= 0) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2), pw = Math.round(w * dpr), ph = Math.round(h * dpr);
-    const key = `${pw}x${ph}|${v.fog.version}|${v.landmarksDone.length}|${v.wondersDone.length}|${v.castleFallen}|${v.demonLordDefeated}|${v.seals?.join() ?? "-"}|${Math.round(v.bestDistance)}|${v.aim.toFixed(2)}`;
+    const key = `${pw}x${ph}|${v.fog.version}|${v.landmarksDone.length}|${v.wondersDone.length}|${v.castleFallen}|${v.demonLordDefeated}|${v.seals?.join() ?? "-"}|${Math.round(v.bestDistance)}|${v.aim.toFixed(2)}|${v.level ?? -1}|${v.regionsCleared?.length ?? 0}`;
     if (key === this.last) return;
     this.last = key;
     if (this.canvas.width !== pw || this.canvas.height !== ph) { this.canvas.width = pw; this.canvas.height = ph; }
@@ -214,9 +220,45 @@ export class WorldMap {
       } else this.label('Demon Castle', lair.x, lair.y + big * 1.25, INK, PAPER);
     }
     this.badge(0, 0, this.shape.house, '#fff6dc', big);
+    this.regions(v, R, at);
 
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.compass(w, h, R);
+    if (v.regionsCleared) this.tally(w, v.regionsCleared.length);
+  }
+
+  /** 구역마다 권장 레벨 표(구름 위에도 보인다). 색은 내 레벨과 견준 것, 깬 구역은 체크. */
+  private regions(v: WorldMapView, R: number, at: (b: number, r: number) => { x: number; y: number }): void {
+    if (v.level === undefined) return;
+    const g = this.g, fs = Math.max(11, R * 0.032);
+    g.font = `900 ${fs}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const r of REGIONS) {
+      const mid = (r.sector.fromDeg + r.sector.toDeg) / 2 - 18;
+      const p = at(mid * DEG, (r.zone.from + r.zone.to) / 2);
+      const done = v.regionsCleared?.includes(r.id) ?? false;
+      const text = `Lv ${r.level}`;
+      const tw = g.measureText(text).width + fs * 1.1, th = fs * 1.55;
+      g.beginPath(); g.roundRect(p.x - tw / 2, p.y - th / 2, tw, th, th / 2);
+      g.fillStyle = REGION_FILL[regionColor(v.level, r.level)]; g.fill();
+      g.lineWidth = 2.5; g.strokeStyle = INK; g.stroke();
+      g.fillStyle = INK; g.fillText(text, p.x, p.y + 1);
+      if (done) {
+        const cx = p.x + tw / 2, cy = p.y - th / 2, s = fs * 0.62;
+        g.beginPath(); g.arc(cx, cy, s, 0, TAU); g.fillStyle = '#2f9e4f'; g.fill(); g.lineWidth = 2; g.stroke();
+        g.beginPath(); g.moveTo(cx - s * 0.5, cy); g.lineTo(cx - s * 0.1, cy + s * 0.4); g.lineTo(cx + s * 0.55, cy - s * 0.4);
+        g.lineWidth = 2.6; g.strokeStyle = '#fff'; g.lineCap = 'round'; g.stroke(); g.lineCap = 'butt';
+      }
+    }
+  }
+
+  /** 위쪽 가운데: 깬 구역 수. */
+  private tally(w: number, done: number): void {
+    const g = this.g, text = `Regions ${done}/${REGIONS.length}`;
+    g.font = `900 17px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const tw = g.measureText(text).width + 28, x = w / 2, y = 34;
+    g.beginPath(); g.roundRect(x - tw / 2, y - 16, tw, 32, 16);
+    g.fillStyle = '#271b2d'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#ffe2a6'; g.stroke();
+    g.fillStyle = '#fff4d2'; g.fillText(text, x, y + 1);
   }
 
   /** 화면 전체의 낡은 종이: 가장자리는 그을리고 두 겹 먹선 테두리. */
