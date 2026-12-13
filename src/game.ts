@@ -237,7 +237,8 @@ export class Game {
   private readonly blackoutLayer: BlackoutLayer;
   /** 연속공격: 작은 창들과, 거기서 날고 있는 공격 */
   private readonly windows: FlightWindow[] = [];
-  private stowed: { run: RunState; win: FlightWindow; stepper: FixedStepper }[] = [];
+  /** 작은 창의 공격들. auto: 자동 발사로 처음부터 작은 창에서 난 것(연속공격 칸을 쓰지 않는다) */
+  private stowed: { run: RunState; win: FlightWindow; stepper: FixedStepper; auto?: boolean }[] = [];
   private readonly stowGate = new StowGate();
   /** 작은 창이 다 끝나면 습격을 시작한다 */
   private raidHeld = false;
@@ -632,7 +633,12 @@ export class Game {
     const moving = this.walkFrame(s, dt);
     if (moving) this.audio.play('step', .2);
     const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire && !this.debugNoAutoFire, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch);
-    if (shot) { this.startRun({ ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch }); return; }
+    if (shot) {
+      const launch = { ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch };
+      // 자동 발사는 마당 화면 그대로 작은 창에서 날아간다(빈 창이 없으면 이번은 쉰다). 직접 끝까지 모은 공격만 카메라가 따라간다
+      if (!shot.auto) { this.startRun(launch); return; }
+      this.launchToWindow(launch);
+    }
     this.charge = this.flow.chargeRatio(tune);
     this.zoom = chargeZoom(this.charge);
     this.viewBearing = this.flow.viewBearing(this.aim, tune);
@@ -831,7 +837,7 @@ export class Game {
     this.party.sync(this.unlocked, cleaning);
     this.party.setMain(this.stats.main);
     // 작은 창은 만드는 데 조금 걸리므로 노드를 찍을 때 미리 만들어 둔다
-    while (this.windows.length < (this.stats.barrage ?? 0)) {
+    while (this.windows.length < (this.stats.barrage ?? 0) + (this.stats.autoFire ? 1 : 0)) {
       const b = this.data.balance;
       this.windows.push(new FlightWindow(this.stage, this.world, this.data, { ...b.camera, aimHeight: b.shot.launchHeight }, this.uiRoot, this.windows.length));
     }
@@ -1224,7 +1230,7 @@ export class Game {
 
   /** 지금 날아가는 공격을 작은 창으로 보낼 수 있는가: 노드를 찍었고 빈 창이 있고, 발사·볼거리 연출이 끝났을 때. */
   private canStow(r: RunState): boolean {
-    return this.stowed.length < (this.stats.barrage ?? 0) && this.windows.some((w) => !w.busy) && !r.sim.finished && r.sim.leadDistance() > 0
+    return this.stowed.filter((x) => !x.auto).length < (this.stats.barrage ?? 0) && this.windows.some((w) => !w.busy) && !r.sim.finished && r.sim.leadDistance() > 0
       && !this.spectacle.cutting && !this.beat.holdsYard && !this.beastFlight.holdsSpeed && this.effects.beastAge() === null;
   }
 
@@ -1249,6 +1255,32 @@ export class Game {
     this.enterYardField();
     this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
     this.rig.snap();
+  }
+
+  /** 자동 발사: 마당에 머문 채 빈 작은 창에서 공격을 날린다. 빈 창이 없으면 쏘지 않는다. */
+  private launchToWindow(launch: Launch): void {
+    const win = this.windows.find((w) => !w.busy);
+    if (!win || this.title || this.intro) return;
+    const p = this.progress, seed = this.fieldSeed();
+    const stats = computeStats(p, this.data);
+    const taken = this.stowed.flatMap((x) => x.run.sim.result().landmarksKilled);
+    const done = [...p.landmarksDone, ...taken];
+    const monsters = corridorMonsters(seed, launch.ox, launch.oy, launch.bearing, this.data, { ...p, landmarksDone: done });
+    const sim = new RunSim(this.data, stats, monsters, launch, []);
+    const r: RunState = {
+      sim, launch, finalAim: false, stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
+      leadWx: launch.ox, leadWy: launch.oy, leadH: this.data.balance.shot.launchHeight, landmarks: [],
+      wonders: monsters.filter((m) => m.key.startsWith(WONDER_PREFIX)),
+    };
+    win.open(this.rig, monsters, seed, done);
+    this.applyShotWidths(win.effects, stats);
+    win.effects.life = (x) => shotLife(x, stats);
+    win.effects.setBeasts([]);
+    win.effects.quiet = this.effects.quiet;
+    win.effects.setFlightSpeed(stats.flightSpeed);
+    this.stowed.push({ run: r, win, stepper: new FixedStepper(1 / this.data.balance.simHz, MAX_STEPS_PER_FRAME), auto: true });
+    // 마당의 들판은 다음 씨앗으로(창에서 날아간 길의 적이 마당에 겹쳐 보이지 않게)
+    this.view.setField(this.fieldSeed(), p.landmarksDone);
   }
 
   /** 작은 창의 공격들: 본 화면과 따로 날아가고, 끝나면 결과를 반영하고 창을 닫는다. */
@@ -1278,6 +1310,11 @@ export class Game {
 
   private onStowedEvent(x: { run: RunState; win: FlightWindow }, e: SimEvent): void {
     const r = x.run;
+    // 자동 발사는 마당의 영웅들이 실제로 휘두른다
+    if (e.type === 'launch' && this.flow.mode === 'yard') {
+      this.party.fire(e.cls, [], r.launch.bearing);
+      this.sounds.fire(e.cls, 1, e.cls !== 'union' && e.cls !== r.stats.main);
+    }
     x.win.view.onEvent(e);
     x.win.effects.onEvent(e, r.sim.projectiles);
     if (e.type === 'projEnd') {

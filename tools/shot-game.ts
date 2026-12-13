@@ -1380,6 +1380,25 @@ const gameUnion: Scenario = async (ctx) => {
   await shoot(['Digit2', 'Digit3', 'Digit4'], ['archer', 'mage', 'priest'], 'sword_archer_mage_priest', '4', (p) => p > 0 && p <= 1);
 };
 
+// 자동 발사: 마당 화면은 그대로이고 공격은 작은 창에서 날아간다. 끝나면 골드가 들어오고 창이 닫힌다.
+const gameAuto: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate((k) => {
+    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { sword_root: 3, sword_edge: 1, common_charge: 1, common_aim: 1, lazy_autofire: 1 }, runs: 12, raidsCleared: 4, bestDistance: 300 }));
+  }, SAVE_KEY);
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  await page.evaluate((b) => window.__game!.debugBearing(b), PACK_BEARING);
+  const before = await frames(ctx, 2);
+  const flying = await waitState(ctx, '자동 발사가 작은 창으로', (s) => s.stowed.length > 0);
+  check(ctx, flying.mode === 'yard', `카메라는 마당에 머문다 (${flying.mode})`);
+  await frames(ctx, 6);
+  await snap(ctx, 'game-auto');
+  const after = await waitState(ctx, '작은 창이 끝나고 골드', (s) => s.runs > before.runs);
+  check(ctx, after.gold > before.gold, `골드가 들어온다 (${Math.round(before.gold)} → ${Math.round(after.gold)})`);
+};
+
 // 주인공 네 명: 바꾸면 선두에 서고(그림), 발사하면 그 사람의 기술만 나간다(그림). 판은 결과까지 간다.
 const gameMain: Scenario = async (ctx) => {
   const { page } = ctx;
@@ -1783,6 +1802,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-barrage-end': guard(gameBarrageEnd),
   'game-union': guard(gameUnion),
   'game-main': guard(gameMain),
+  'game-auto': guard(gameAuto),
   'game-companions': guard(gameCompanions),
   'game-yard': guard(gameYard),
   'game-map': guard(gameMap),

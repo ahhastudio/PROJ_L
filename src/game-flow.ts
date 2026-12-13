@@ -241,7 +241,7 @@ export function playerActive(s: FireEdges & { moveX: number; moveY: number; turn
 /** 차지 능력치(PartyStats의 일부). */
 export interface ChargeTuning { chargeTime: number; sway: number; }
 /** 마당에서 나가는 한 발: 흔들림이 반영된 방위, 수평 보정을 거친 높낮이(흔들림 없음), 차지 비율. */
-export interface Shot { bearing: number; chargeRatio: number; pitch: number; }
+export interface Shot { bearing: number; chargeRatio: number; pitch: number; /** 자동 발사(카메라가 따라가지 않고 작은 창으로 본다) */ auto?: boolean; }
 
 /**
  * 모드 전이(yard → run → result → (raid → result →) tree → yard, run → ending → yard, yard ↔ tree)와
@@ -301,7 +301,7 @@ export class GameFlow {
     this.idle += dt;
     if (this.idle < AUTO_FIRE_DELAY) return null;
     this.idle = 0;
-    return { bearing: normBearing(aim), chargeRatio: AUTO_FIRE_RATIO, pitch: firedPitch(pitch, this.balance.camera) };
+    return { bearing: normBearing(aim), chargeRatio: AUTO_FIRE_RATIO, pitch: firedPitch(pitch, this.balance.camera), auto: true };
   }
 
   /** 디버그·스크린샷: 차지 중 경과를 seconds에 붙잡는다(null이면 풀기). 입력 처리는 그대로다. */
