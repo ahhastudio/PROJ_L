@@ -63,11 +63,11 @@ describe('applyRunResult', () => {
     p.bestDistance = 100;
     const r = applyRunResult(p, run(300, { gold: 7 }), data);
     const expected = Math.floor(200 * b.bestBonusPerMeter * Math.exp(b.hpGrowthPerMeter * b.goldExponent * 300));
-    expect(r).toEqual({ bestBonus: expected, newBest: true });
+    expect(r).toEqual({ bestBonus: expected, newBest: true, regions: [], regionBonus: 0 });
     expect(p.gold).toBe(7 + expected);
     expect(p.bestDistance).toBe(300);
     const r2 = applyRunResult(p, run(250), data);
-    expect(r2).toEqual({ bestBonus: 0, newBest: false });
+    expect(r2).toEqual({ bestBonus: 0, newBest: false, regions: [], regionBonus: 0 });
     expect(p.bestDistance).toBe(300);
   });
 

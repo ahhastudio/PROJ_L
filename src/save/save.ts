@@ -1,3 +1,4 @@
+import { regionsOf } from '../sim/regions';
 import { newProgress } from '../sim/progress';
 import { CLASS_ORDER, ITEM_ORDER } from '../sim/types';
 import type { ClassId, GameData, Progress, FoeId } from '../sim/types';
@@ -123,6 +124,7 @@ function parse(raw: string, data: GameData): Progress {
     unionSeen: cleanBool(o.unionSeen),
     fog: cleanFog(o.fog),
     raidLayout: cleanLayout(o.raidLayout, data.balance.raid.slots.length),
+    regionsCleared: Array.isArray(o.regionsCleared) ? regionsOf(data).map((r) => r.id).filter((id) => (o.regionsCleared as unknown[]).includes(id)) : [],
   };
 }
 

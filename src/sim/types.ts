@@ -7,6 +7,7 @@ export const ITEM_ORDER: ItemId[] = ['pillow', 'clock', 'fan'];
 export type Placeable = ClassId | ItemId;
 
 export interface Balance {
+  regions: { levels: Record<string, number>; greenGold: number; clearBonus: number; rampTo: number };
   /** doubleTapSeconds: 직업 칸을 두 번 눌렀다고 보는 간격(초) */
   input: { doubleTapSeconds: number };
   /** 동료의 자동 공격: interval초마다 한 번, 수익 계수 rate */
@@ -275,7 +276,7 @@ export type SimEvent =
   | { type: 'finished' };
 /** ox·oy: 발사 지점 세계 좌표, bearing: 방위(라디안, 흔들림 반영 후), chargeRatio: 0..1, pitch: 높낮이(라디안, 0 수평, 위 +) */
 export interface Launch { ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; }
-export interface RunResult { distance: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
+export interface RunResult { distance: number; /** 쏜 방위(라디안) */ bearing?: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
 export interface Progress {
   version: 1; gold: number; levels: Record<string, number>; bestDistance: number; runs: number;
   raidsCleared: number; raidPending: boolean;
@@ -301,4 +302,6 @@ export interface Progress {
   fog: string;
   /** 습격 배치: 영웅·물건마다 자리 번호(balance.raid.slots) */
   raidLayout: Partial<Record<Placeable, number>>;
+  /** 처음 깬 구역(sim/regions.ts의 id) */
+  regionsCleared: string[];
 }

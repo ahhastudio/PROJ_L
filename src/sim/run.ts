@@ -141,7 +141,7 @@ export class RunSim {
     }
     const castle = this.monsters.find((m) => m.type === 'humanCastle');
     return {
-      distance: this.maxD, peaceful: peacefulAt(this.launch.bearing, this.data) || undefined, kills: this.kills, gold: this.gold,
+      distance: this.maxD, bearing: this.launch.bearing, peaceful: peacefulAt(this.launch.bearing, this.data) || undefined, kills: this.kills, gold: this.gold,
       sealBlocked: this.blocked || undefined,
       demonLordKilled: this.monsters.some((m) => m.type === 'demonLord' && !m.alive),
       landmarksKilled: this.monsters

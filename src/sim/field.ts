@@ -1,4 +1,5 @@
 // 360도 들판: 집이 원점, wx = 동쪽, wy = 북쪽(m). 방위는 라디안, 0 = 정북, 시계 방향.
+import { regionAt, regionGoldFactor, regionsOf } from './regions';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
 import type { Balance, GameData, LandmarkDef, Monster, Progress, SectorDef, ZoneDef } from './types';
@@ -59,6 +60,11 @@ export function sectorAt(bearing: number, data: GameData): SectorDef {
   return data.sectors[0];
 }
 
+/** 방향마다 다른 배율은 집 근처에서는 거의 1이고, regions.rampTo(m)까지 가며 다 걸린다(처음에는 어느 쪽으로 쏴도 벌린다). */
+export function sectorScale(mult: number, r: number, b: Balance): number {
+  return mult ** Math.min(1, Math.max(0, r) / b.regions.rampTo);
+}
+
 /** 몬스터가 살지 않는 구역(왕국)의 방위인가. */
 export function peacefulAt(bearing: number, data: GameData): boolean {
   return sectorAt(bearing, data).densityMult === 0;
@@ -116,7 +122,7 @@ export function cellMonsters(seed: number, cx: number, cy: number, data: GameDat
       if (peacefulAt(bearingOf(wx, wy), data)) continue;      // 이웃 구역의 무리가 왕국으로 넘어오지 않는다
       out.push(makeMonster(
         `${cx}:${cy}:${i}:${j}`, type, wx, wy,
-        monsterHp(type, r, data) * sector.hpMult * b.field.hp, monsterGold(type, r, data) * sector.goldMult * b.field.gold, data,
+        monsterHp(type, r, data) * sectorScale(sector.hpMult, r, b) * b.field.hp, monsterGold(type, r, data) * sectorScale(sector.goldMult, r, b) * b.field.gold, data,
       ));
     }
   }
@@ -180,6 +186,13 @@ export function corridorMonsters(
         if (l.d > 0 && l.d <= L && Math.abs(l.x) <= b.corridorHalf) out.push(m);
       }
     }
+  }
+
+  // 내 레벨이 넉넉히 높은(초록) 구역의 적은 골드가 줄어든다
+  const regions = regionsOf(data);
+  for (const m of out) {
+    const g = regionAt(m.wx, m.wy, regions, data);
+    if (g) m.gold *= regionGoldFactor(g, progress, data);
   }
 
   // 결계 고리: 발사선이 집 중심 반지름 R 원과 앞쪽에서 만나는 점

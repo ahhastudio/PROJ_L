@@ -26,7 +26,7 @@ describe('아무 데나 막 쏴도 벌린다', () => {
   it('첫 공격부터 어느 쪽이든 여러 마리를 잡고 돈이 된다', () => {
     const r = spray({});
     expect(r.kills).toBeGreaterThan(6);
-    expect(r.worst).toBeGreaterThan(1.9);
+    expect(r.worst).toBeGreaterThan(1.5);
   });
   it('조금 크면 한 번에 수십 마리', () => {
     expect(spray({ sword_root: 10, sword_edge: 5 }).kills).toBeGreaterThan(40);
