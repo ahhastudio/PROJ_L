@@ -33,7 +33,7 @@ export function playUnionShow(game: Game): void {
     if (s.mode !== 'yard') {
       if (held) { key('keyup', 'Space'); held = false; }
       t = called = full = 0;
-    } else if (!game.debugSkipNap()) {
+    } else if (!game.debugDark()) {
       if (t === 0) {
         game.debugProgress({ cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 } });
         game.debugBearing(BEARING);
