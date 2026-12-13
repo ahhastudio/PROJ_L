@@ -70,6 +70,7 @@ export class Party {
   private formBack = 0;
   /** 플레이어가 가만히 있어 다 같이 노는 중 */
   private resting = false;
+  sweepWhenIdle = false;
   private loafing = false;
   /** 무기 끝 차지 빛의 세기 배율(연출 단계: 처음엔 은은하게) */
   private glowGain = 1;
@@ -435,7 +436,11 @@ export class Party {
         else if (!h.settled) { const [wx, wy] = this.spotOf(h.cls, this.balance); w.teleport(wx, wy, this.roaming(h) ? this.roam.spot(h.cls).facing : this.bearing); }
         h.settled = true;
         if (this.asleep !== null && h.cls === this.mainCls) this.stage.place(this.bed.group, w.x, w.y, 0, w.facing + Math.PI);
-        loop = this.asleep !== null && h.cls === this.mainCls ? 'idle' : this.charging(h) && (h.cls === this.mainCls || !w.walking) ? 'charge' : w.walking ? 'walk' : this.restingNow(h) ? 'rest' : 'idle';
+        if (this.asleep !== null && h.cls === this.mainCls) loop = 'idle';
+        else if (this.charging(h) && (h.cls === this.mainCls || !w.walking)) loop = 'charge';
+        else if (w.walking) loop = 'walk';
+        else if (this.sweepWhenIdle && h.cls === this.mainCls && h.swing <= 0) loop = 'sweep';
+        else loop = this.restingNow(h) ? 'rest' : 'idle';
       }
       this.stage.place(h.actor.object, w.x, w.y, 0, w.facing + Math.PI);
       h.actor.setWalkSpeed?.(w.speed);

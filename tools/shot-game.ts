@@ -1387,6 +1387,23 @@ const gameUnion: Scenario = async (ctx) => {
 };
 
 // 자동 발사: 마당 화면은 그대로이고 공격은 작은 창에서 날아간다. 끝나면 골드가 들어오고 창이 닫힌다.
+// 습격에 진 뒤: 망가진 집과 잔해 → 덧댄 집 → 원래 집. 혼자면 주인공이 마당을 쓴다.
+const gameRepairs: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  for (const [left, tag] of [[110, 'wreck'], [45, 'patch'], [0, 'done']] as const) {
+    await page.evaluate(([k, r]) => {
+      localStorage.setItem(k, JSON.stringify({ version: 1, levels: { sword_root: 2 }, runs: 6, raidPending: true, cleanup: { classes: [], remaining: r, duration: 120 } }));
+    }, [SAVE_KEY, left] as const);
+    await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
+    await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+    // 집(마당 가운데)을 보도록 남쪽을 본다
+    await page.evaluate(() => { const g = window.__game!; g.debugAutoFire(false); g.debugBearing(Math.PI); });
+    await frames(ctx, 20);
+    await snap(ctx, `game-repairs-${tag}`);
+  }
+};
+
 const gameAuto: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
@@ -1823,6 +1840,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-union': guard(gameUnion),
   'game-main': guard(gameMain),
   'game-auto': guard(gameAuto),
+  'game-repairs': guard(gameRepairs),
   'game-companions': guard(gameCompanions),
   'game-yard': guard(gameYard),
   'game-map': guard(gameMap),

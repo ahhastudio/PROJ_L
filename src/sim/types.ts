@@ -284,7 +284,7 @@ export interface Progress {
   raidsCleared: number; raidPending: boolean;
   /** 마지막으로 습격을 막았을 때의 판 수 */
   raidAtRun: number;
-  cleanup: { classes: ClassId[]; remaining: number };
+  cleanup: { classes: ClassId[]; remaining: number; duration?: number };
   sealSeen: boolean;
   demonLordDefeated: boolean;
   /** 인간 성을 무너뜨렸다(그대로 남는다) */

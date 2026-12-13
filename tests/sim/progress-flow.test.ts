@@ -114,7 +114,7 @@ describe('applyRaidResult and cleanup', () => {
     const picked = applyRaidResult(p, false, 3, ALL, data, new Rng(2));
     expect(picked).toHaveLength(2);
     expect(new Set(picked).size).toBe(2);
-    expect(p.cleanup).toEqual({ classes: picked, remaining: data.balance.cleanupSeconds });
+    expect(p.cleanup).toEqual({ classes: picked, remaining: data.balance.cleanupSeconds, duration: data.balance.cleanupSeconds });
     expect(p.raidPending).toBe(true);
     expect(p.raidsCleared).toBe(0);
   });
@@ -126,13 +126,16 @@ describe('applyRaidResult and cleanup', () => {
     expect(p.cleanup.remaining).toBe(data.balance.cleanupSeconds);
   });
 
-  it('failure with only the sword cleans up nothing', () => {
+  it('solo repairs leave the hero and raid retry available', () => {
     const p = newProgress();
     p.raidPending = true;
     const picked = applyRaidResult(p, false, 0, ['sword'], data, new Rng(4));
     expect(picked).toEqual([]);
-    expect(p.cleanup).toEqual({ classes: [], remaining: 0 });
+    expect(p.cleanup.classes).toEqual([]);
+    expect(p.cleanup.remaining).toBe(data.balance.cleanupSeconds);
     expect(raidReady(p)).toBe(true);
+    applyRaidResult(p, true, 0, ['sword'], data, new Rng(4));
+    expect(p.cleanup.remaining).toBe(0);
   });
 
   it('raid is not ready during cleanup and is after the timer runs out', () => {
