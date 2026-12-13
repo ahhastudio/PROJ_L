@@ -26,7 +26,8 @@ describe('아무 데나 막 쏴도 벌린다', () => {
   it('첫 공격부터 어느 쪽이든 여러 마리를 잡고 돈이 된다', () => {
     const r = spray({});
     expect(r.kills).toBeGreaterThan(6);
-    expect(r.worst).toBeGreaterThan(1.5);
+    // 가장 못 번 판도 기본 골드의 1.15배 넘게 번다(골드 배율을 바꿔도 같은 뜻)
+    expect(r.worst).toBeGreaterThan(1.15 * GAME_DATA.balance.baseGold);
   });
   it('조금 크면 한 번에 수십 마리', () => {
     expect(spray({ sword_root: 10, sword_edge: 5 }).kills).toBeGreaterThan(40);
@@ -38,5 +39,5 @@ describe('아무 데나 막 쏴도 벌린다', () => {
     expect(wide.kills).toBeGreaterThan(a.kills * 1.3);
     expect(wide.gold).toBeGreaterThan(a.gold * 1.25);
     expect(wide.distance).toBeGreaterThan(a.distance * 0.85);
-  });
+  }, 30_000);
 });

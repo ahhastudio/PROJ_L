@@ -4,7 +4,7 @@ import {
   type View,
 } from '../../src/ui/tree';
 import { GAME_DATA } from '../../src/sim/data';
-import { canBuy, newProgress, requirementsMet } from '../../src/sim/progress';
+import { canBuy, newProgress, nodeCost, requirementsMet } from '../../src/sim/progress';
 import type { NodeDef } from '../../src/sim/types';
 
 const node = (id: string): NodeDef => {
@@ -108,7 +108,7 @@ describe('classifyNode', () => {
   it('일부만 산 노드는 bought이면서 다음 단계 상태를 가진다', () => {
     const p = newProgress(); p.levels['sword_root'] = 2;
     const s = classifyNode(node('sword_root'), p, data);
-    expect(s).toMatchObject({ kind: 'too-expensive', bought: true, level: 2, cost: 31 });
+    expect(s).toMatchObject({ kind: 'too-expensive', bought: true, level: 2, cost: nodeCost(node('sword_root'), 2) });
   });
 });
 

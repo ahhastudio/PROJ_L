@@ -6,10 +6,10 @@
   "simHz": 60,
   "maxRunSimSeconds": 600,
   "baseHp": 6,
-  "baseGold": 1.3,
+  "baseGold": 0.65,
   "hpGrowthPerMeter": 0.0009,
   "goldExponent": 0.45,
-  "bestBonusPerMeter": 0.33,
+  "bestBonusPerMeter": 0.165,
   "cleanupSeconds": 60,
   "fireArrowRadius": 2,
   "cellSize": 100,
@@ -20,7 +20,7 @@
   "swayAngleScale": 0.048,
   "field": { "hp": 0.2, "gold": 0.6 },
   "regions": {
-    "levels": { "north-meadow": 5, "north-forest": 25, "north-waste": 60, "east-meadow": 20, "east-forest": 45, "east-waste": 85, "west-meadow": 40, "west-forest": 70, "west-waste": 110 },
+    "levels": { "north-meadow": 15, "north-forest": 120, "north-waste": 240, "east-meadow": 60, "east-forest": 170, "east-waste": 320, "west-meadow": 120, "west-forest": 240, "west-waste": 370 },
     "greenGold": 0.5, "clearBonus": 400, "rampTo": 1500
   },
   "packMin": 14,
