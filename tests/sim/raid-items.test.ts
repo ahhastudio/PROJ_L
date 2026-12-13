@@ -63,6 +63,20 @@ describe('습격 자리', () => {
   });
 });
 
+describe('습격 배치 복구', () => {
+  it('두 개가 같은 자리에 저장돼 있으면 배치를 통째로 버린다', () => {
+    const fresh = new RaidSim(data, 0, 3).layout();
+    expect(new RaidSim(data, 0, 3, null, { archer: 2, fan: 2 }).layout()).toEqual(fresh);
+  });
+
+  it('일부만 저장돼 있으면 빠진 것은 기본 자리, 차 있으면 빈 자리로 간다', () => {
+    const layout = new RaidSim(data, 0, 3, null, { archer: 2 }).layout();
+    expect(layout.archer).toBe(2);
+    expect(layout.pillow).not.toBe(2);
+    expect(new Set(Object.values(layout)).size).toBe(Object.keys(layout).length);
+  });
+});
+
 describe('습격 물건', () => {
   it('물건이 없으면 아무것도 쏘지 않는다', () => {
     const sim = new RaidSim(data, 0, 3);
@@ -92,6 +106,28 @@ describe('습격 물건', () => {
       return 1e9 - m.hp;
     };
     expect(hit(3)).toBeGreaterThan(hit(1));
+  });
+
+  it('멀리서 걸어오는 몬스터도 걸어올 자리를 노려 맞힌다', () => {
+    const sim = new RaidSim(data, 0, 3);
+    const at = toward(sim, sim.postOf('pillow'), 60);
+    const m = lone(sim, at.x, at.y);
+    m.hp = m.maxHp = 1e9;
+    run(sim, kit({ pillow: 1 }), 3);
+    expect(m.hp).toBeLessThan(1e9);
+  });
+
+  it('터지면 무리를 집 반대쪽으로 밀어낸다', () => {
+    const after = (clock: number) => {
+      const sim = new RaidSim(data, 0, 3);
+      // 자명종보다 집에 가까이 지나간 몬스터
+      const at = toward(sim, sim.postOf('clock'), -4);
+      const m = lone(sim, at.x, at.y);
+      m.hp = m.maxHp = 1e9;
+      run(sim, kit({ clock }), I.clock.delay + 0.3);
+      return Math.hypot(m.wx, m.wy);
+    };
+    expect(after(1)).toBeGreaterThan(after(0) + 0.3);
   });
 
   it('사거리 밖의 몬스터는 노리지 않는다', () => {

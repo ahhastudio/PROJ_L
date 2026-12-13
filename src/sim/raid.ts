@@ -65,6 +65,9 @@ export class RaidSim {
   /** 자명종: 울리는 중이면 터지기까지 남은 초(아니면 -1), 쉬는 시간 */
   private clockRing = -1;
   private clockRest = 0;
+  /** 지난 단계의 몬스터 위치(베개가 앞질러 노리는 데 쓴다) */
+  private readonly lastX: Float64Array;
+  private readonly lastY: Float64Array;
   /** 동료별 다음 발사까지 남은 초 */
   private readonly wait: Record<ClassId, number>;
   /** 동료 기술의 닿는 거리 */
@@ -131,6 +134,8 @@ export class RaidSim {
       const w = toWorld(d, 0, 0, 0, this.bearing + a);
       return { x: w.wx, y: w.wy };
     });
+    this.lastX = Float64Array.from(this.monsters, m => m.wx);
+    this.lastY = Float64Array.from(this.monsters, m => m.wy);
     if (layout) this.useLayout(layout);
     // 어긋나게 시작해 한꺼번에 쏘지 않는다
     const gap = r.companionInterval / CLASS_ORDER.length;
@@ -196,6 +201,7 @@ export class RaidSim {
 
     const slow = companions(stats).includes('priest') ? this.posts[this.post.priest] : null;
     const breeze = this.breeze(items.fan);
+    for (const m of this.monsters) { this.lastX[m.id] = m.wx; this.lastY[m.id] = m.wy; }
     this.horde.step(dt, this.time, (m) => {
       let v = slow && Math.hypot(m.wx - slow.x, m.wy - slow.y) < r.slowRadius ? r.walkSpeed * r.slowFactor : r.walkSpeed;
       if (breeze && breeze.has(m)) v *= breeze.slow;
@@ -261,9 +267,16 @@ export class RaidSim {
           if (d < bd) { bd = d; best = m; }
         }
         if (best) {
-          const T = bd / I.pillow.speed;
-          this.pillows.push({ tx: best.wx, ty: best.wy, t: 0, T });
-          out.push({ type: 'item', item: 'pillow', act: 'shot', x: at.x, y: at.y, tx: best.wx, ty: best.wy, t: T });
+          // 몬스터가 지난 걸음대로 계속 걸으면 베개가 떨어질 때 설 자리를 노린다
+          const vx = (best.wx - this.lastX[best.id]) / Math.max(dt, 1e-6), vy = (best.wy - this.lastY[best.id]) / Math.max(dt, 1e-6);
+          let tx = best.wx, ty = best.wy, T = bd / I.pillow.speed;
+          for (let k = 0; k < 2; k++) {
+            tx = best.wx + vx * T;
+            ty = best.wy + vy * T;
+            T = Math.hypot(tx - at.x, ty - at.y) / I.pillow.speed;
+          }
+          this.pillows.push({ tx, ty, t: 0, T });
+          out.push({ type: 'item', item: 'pillow', act: 'shot', x: at.x, y: at.y, tx, ty, t: T });
           this.pillowWait += I.pillow.interval;
         } else this.pillowWait = 0;
       }
@@ -298,7 +311,7 @@ export class RaidSim {
       m.hp -= damage;
       if (m.hp <= 0) killMonster(m, stats.main, stats, out);
     }
-    this.horde.knock(x, y, radius + 2, this.data.balance.raid.knock);
+    this.horde.shove(x, y, radius + 2, this.data.balance.raid.knock);
     out.push({ type: 'item', item, act: 'blast', x, y, radius });
   }
 
