@@ -15,6 +15,17 @@
   width: var(--map); height: var(--map); filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
   pointer-events: auto; touch-action: none; cursor: pointer;
 }
+.hud-map-canvas { display: block; width: 100%; height: 100%; }
+/* 확대·축소 단추: 미니맵 오른쪽 아래 */
+.hud-map-zoom { position: absolute; right: -6px; bottom: -4px; display: flex; flex-direction: column; gap: 4px; }
+.hud-map-zoom button {
+  width: 30px; height: 30px; padding: 0; border-radius: 50%; cursor: pointer;
+  font: 900 20px/1 system-ui, sans-serif; color: #1d1420; background: #f5e8ca;
+  border: 3px solid #1d1420; box-shadow: 0 2px 0 #1d1420;
+}
+.hud-map-zoom button:hover:not(:disabled) { background: #fff6dc; }
+.hud-map-zoom button:active:not(:disabled) { transform: translateY(2px); box-shadow: none; }
+.hud-map-zoom button:disabled { opacity: .4; cursor: default; }
 
 /* ---- 상단: 거리 바(날아가는 동안) ---- */
 .hud-top {
