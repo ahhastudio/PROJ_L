@@ -1414,6 +1414,41 @@ const gameAutoToggle: Scenario = async (ctx) => {
   await snap(ctx, 'game-auto-on');
 };
 
+// 유물 도감: 상자 몇 개와 거인의 유골을 해낸 저장 → 단추에 새 유물 표시 → C로 연다 → 전설 칸을 고른다 → Esc로 닫힌다
+const gameCodex: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate((k) => {
+    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { sword_root: 3 }, runs: 12, bestDistance: 3000, landmarksDone: ['relic_toolbox', 'relic_sled_box', 'lost_lunchbox', 'boar_chief', 'relic_hollow_log'], wondersDone: ['bones'] }));
+  }, SAVE_KEY);
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  await frames(ctx, 2);
+  check(ctx, await page.evaluate(() => document.querySelector('.hud-codexbtn')?.classList.contains('glow') === true), '새 유물이 있으면 도감 단추가 빛난다');
+  await page.keyboard.press('KeyC');
+  await page.waitForTimeout(600);
+  check(ctx, await page.evaluate(() => (document.querySelector('.codex') as HTMLDialogElement | null)?.open === true), 'C로 도감이 열린다');
+  const owned = await page.evaluate(() => document.querySelectorAll('.codex-slot.owned').length);
+  check(ctx, owned === 6, `가진 유물 6개 (${owned})`);
+  await page.waitForTimeout(800);
+  await snap(ctx, 'game-codex');
+  // 실제 클릭이 닿는 곳이 그 칸인지 본 뒤 누른다
+  const hitSlot = await page.evaluate(() => {
+    const slot = document.querySelector('.codex-legendary .codex-slot.owned') as HTMLElement;
+    const r = slot.getBoundingClientRect();
+    const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return top === slot || slot.contains(top) ? 'slot' : `${top?.tagName}.${(top as HTMLElement | null)?.className}`;
+  });
+  check(ctx, hitSlot === 'slot', `전설 칸이 가려지지 않는다 (${hitSlot})`);
+  await page.click('.codex-legendary .codex-slot.owned', { timeout: 8000 });
+  await page.waitForTimeout(400);
+  await snap(ctx, 'game-codex-legend');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  check(ctx, await page.evaluate(() => (document.querySelector('.codex') as HTMLDialogElement | null)?.open === false), 'Esc로 닫힌다');
+  check(ctx, await page.evaluate(() => document.querySelector('.hud-codexbtn')?.classList.contains('glow') === false), '본 뒤에는 빛나지 않는다');
+};
+
 // 습격에 진 뒤: 망가진 집과 잔해 → 덧댄 집 → 원래 집. 혼자면 주인공이 마당을 쓴다.
 const gameRepairs: Scenario = async (ctx) => {
   const { page } = ctx;
@@ -1868,6 +1903,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-main': guard(gameMain),
   'game-auto': guard(gameAuto),
   'game-repairs': guard(gameRepairs),
+  'game-codex': guard(gameCodex),
   'game-auto-toggle': guard(gameAutoToggle),
   'game-companions': guard(gameCompanions),
   'game-yard': guard(gameYard),

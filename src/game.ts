@@ -54,7 +54,7 @@ import { HordeView } from './render/horde-view';
 import { RaidItemsView } from './render/raid-items';
 import { RunSim } from './sim/run';
 import { MAX_WINDOWS, autoWindows, computeStats, unlockedClasses } from './sim/stats';
-import { CLASS_ORDER, ITEM_ORDER, type ClassId, type ItemId, type Placeable, type FoeId, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
+import { CLASS_ORDER, ITEM_ORDER, type ClassId, type ItemId, type Placeable, type FoeId, type LandmarkDef, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
 import { LaunchBeat, beatSeconds, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { CLASS_LABEL, Hud } from './ui/hud';
 import { WorldMap } from './ui/world-map';
@@ -65,7 +65,8 @@ import { ResultPanel } from './ui/result';
 import { TreeScreen } from './ui/tree';
 import { TitleMenu } from './ui/title';
 import { loadOptions, saveOptions } from './options';
-import { launchBoost } from './sim/relics';
+import { launchBoost, ownedRelics, relicFrom } from './sim/relics';
+import { Codex, codexUnseen } from './ui/codex';
 
 declare global {
   interface Window { __sceneReady?: boolean; __shotFreeze?: boolean; }
@@ -260,6 +261,7 @@ export class Game {
   private readonly hud: Hud;
   /** 전체 지도(M) */
   private readonly worldMap: WorldMap;
+  private readonly codex: Codex;
   /** 지도 안개: 기술이 날아간 길을 따라 밝혀진다 */
   private fog: Fog;
   /** 기술마다 지난 프레임의 세계 위치(그 사이 길을 밝힌다) */
@@ -383,6 +385,8 @@ export class Game {
       }
       if (e.code === 'KeyM') this.toggleMap();
       else if (e.code === 'KeyF' && !e.repeat) this.toggleAutoFire();
+      else if (e.code === 'KeyC' && !e.repeat) this.toggleCodex();
+      else if (e.code === 'Escape' && this.codex.isOpen) { e.preventDefault(); this.closeCodex(); }
       else if (e.code === 'Escape' && this.worldMap.isOpen) { e.preventDefault(); this.closeMap(); }
     });
     this.progress = loadProgress(this.kv, this.data);
@@ -418,9 +422,11 @@ export class Game {
     this.guide = new AimGuide(this.stage, b.shot);
     this.effects.life = (p) => shotLife(p, this.run?.stats ?? this.stats);
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
-    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap(), onAutoFire: () => this.toggleAutoFire() });
+    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap(), onAutoFire: () => this.toggleAutoFire(), onCodex: () => this.toggleCodex() });
     this.worldMap = new WorldMap(uiRoot, this.data);
     this.worldMap.onDismiss = () => this.closeMap();
+    this.codex = new Codex(uiRoot, this.data);
+    this.codex.onDismiss = () => this.closeCodex();
     this.worldMap.density.snapshot = () => this.population.census(this.visitors.guests.map(g => g.monster), this.raid?.sim.monsters ?? []);
     this.worldMap.density.onTarget = target => {
       if (this.flow.mode !== 'yard') return;
@@ -503,6 +509,7 @@ export class Game {
   private tick(dt: number): void {
     // 정지 중에는 해상도 변화만 반영한다. dt=0으로도 예약 발사·입력·장면 전환이 실행될 수 있다.
     if (this.worldMap.isOpen) { this.drawMap(); return; }
+    if (this.codex.isOpen) return;
     const before = this.population.remaining;
     this.updateGame(dt);
     if (before > 0 && !this.population.remaining) {
@@ -583,6 +590,7 @@ export class Game {
     hud.level = playerLevel(this.progress);
     hud.canBuy = mode === 'yard' && this.data.nodes.some((n) => canBuy(this.progress, n.id, this.data));
     hud.autoFire = this.stats.autoFire ? !this.progress.autoFireOff : undefined;
+    hud.codexNew = codexUnseen(this.progress, this.data);
     if (this.firstPlay && this.flow.mode === 'yard') {
       hud.hint = firstPlayHint(this.progress, this.charge, hud.canBuy, s.usingTouch);
     }
@@ -1199,7 +1207,7 @@ export class Game {
       const def = this.data.landmarks.find((l) => l.id === m.key.slice(LANDMARK_PREFIX.length));
       if (def) {
         r.landmarks.push(def.name);
-        this.hud.goldBurst(e.gold, def.kind === 'chest' ? `${def.name} found!` : `${def.name} down!`);
+        this.hud.goldBurst(e.gold, this.landmarkLabel(def));
       }
     }
   }
@@ -1457,7 +1465,7 @@ export class Game {
     if (!m) return;
     if (m.type === 'humanCastle') { this.world.setHumanCollapse(1); this.hud.goldBurst(e.gold, 'Human Castle Taken!'); }
     const def = m.key.startsWith(LANDMARK_PREFIX) ? this.data.landmarks.find((l) => l.id === m.key.slice(LANDMARK_PREFIX.length)) : undefined;
-    if (def) this.hud.goldBurst(e.gold, def.kind === 'chest' ? `${def.name} found!` : `${def.name} down!`);
+    if (def) this.hud.goldBurst(e.gold, this.landmarkLabel(def));
   }
 
   /** 작은 창의 공격이 끝났다. 마당에 있을 때까지 기다려야 하면 false. */
@@ -1900,6 +1908,7 @@ export class Game {
 
   private toggleMap(): void {
     if (this.worldMap.isOpen) { this.closeMap(); return; }
+    if (this.codex.isOpen) return;
     // 배치 화면은 이미 게임 입력을 잠갔다. 제목·결과·연출과는 지도를 겹치지 않는다.
     if (this.title || this.flow.mode === 'tree' || (this.input.isSuspended && !this.raidPlace.isOpen)) return;
     this.input.suspend();
@@ -1921,6 +1930,37 @@ export class Game {
       house: r.sim.house, fence: r.sim.fence, nearest: r.info,
     } : undefined);
     this.drawMap();
+  }
+
+  /** 중간보스·상자를 해냈을 때 뜨는 글: 유물이 걸려 있으면 유물 이름 */
+  private landmarkLabel(def: LandmarkDef): string {
+    const relic = relicFrom('landmark', def.id, this.data);
+    if (relic) return `Relic found: ${relic.name}`;
+    return def.kind === 'chest' ? `${def.name} found!` : `${def.name} down!`;
+  }
+
+  /** 도감: 마당에서만 연다. 여는 동안 게임이 멈춘다. */
+  private toggleCodex(): void {
+    if (this.codex.isOpen) { this.closeCodex(); return; }
+    if (this.title || this.flow.mode !== 'yard' || this.worldMap.isOpen || this.input.isSuspended) return;
+    this.input.suspend();
+    this.input.releasePointer();
+    this.doubleTap.clear();
+    this.flow.resetCharge();
+    this.charge = this.zoom = 0;
+    this.viewBearing = this.aim;
+    this.sounds.frame(0, 0, true);
+    this.codex.open(this.progress);
+    // 본 유물 수를 기억해 단추의 새 유물 표시를 끈다
+    this.progress.codexSeen = ownedRelics(this.progress, this.data).length;
+    this.save();
+  }
+
+  private closeCodex(): void {
+    if (!this.codex.isOpen) return;
+    this.codex.close();
+    this.input.resume();
+    this.last = -1;
   }
 
   private closeMap(): void {

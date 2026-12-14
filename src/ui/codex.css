@@ -1,0 +1,54 @@
+/* 유물 도감: 지도처럼 화면을 덮는다. 등급 색: 일반 회색, 희귀 파랑, 영웅 보라, 전설 주황. */
+body:has(.codex[open]) :is(.hud, .place, .touch-ui, .flight-window) { visibility: hidden; }
+.codex {
+  --c: #b9b4ac;
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0;
+  padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left));
+  box-sizing: border-box; border: none; color: #fff4d2; background: transparent; user-select: none; pointer-events: auto;
+  font: 800 clamp(13px, 2vh, 18px)/1.35 system-ui, sans-serif;
+}
+.codex::backdrop { background: rgba(12, 8, 16, .82); }
+.codex[open] { display: flex; flex-direction: column; gap: 10px; }
+.codex-common { --c: #c9c2b4; }
+.codex-rare { --c: #5fb2ff; }
+.codex-epic { --c: #c27cff; }
+.codex-legendary { --c: #ffa53a; }
+.codex-head { display: flex; align-items: baseline; gap: .8em; padding-right: 60px; }
+.codex-title { font-size: clamp(20px, 4vh, 34px); color: #ffe19c; text-shadow: 0 3px #110b17; }
+.codex-count { color: #ffd668; }
+.codex-close {
+  position: absolute; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
+  width: 46px; height: 46px; padding: 0 0 4px; color: inherit; font: 800 30px/1 system-ui; cursor: pointer;
+  background: #271b2d; border: 2px solid #ffe2a6; border-radius: 22px; box-shadow: 0 4px #110b17;
+}
+.codex-close:hover, .codex-close:focus-visible { background: #84432d; }
+.codex-body { flex: 1; min-height: 0; display: flex; gap: 16px; }
+.codex-grid { flex: 1; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; }
+.codex-group-title { margin: 0 0 4px; color: var(--c); font-size: .95em; letter-spacing: .06em; text-transform: uppercase; }
+.codex-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(48px, 7.4vh, 72px), 1fr)); gap: 8px; }
+.codex-slot {
+  aspect-ratio: 1; padding: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  background: #1d1524; border: 3px solid color-mix(in srgb, var(--c) 45%, #1d1524); border-radius: 12px; box-shadow: 0 3px #0c0810;
+}
+.codex-slot.owned { background: radial-gradient(circle, color-mix(in srgb, var(--c) 34%, #2a1f33) 0%, #241a2c 75%); border-color: var(--c); }
+.codex-slot.picked { outline: 3px solid #fff4d2; outline-offset: 2px; }
+.codex-icon { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+/* 못 얻은 유물은 검은 실루엣 */
+.codex-slot:not(.owned) .codex-icon, .codex-art:not(.owned) .codex-icon { filter: brightness(0); opacity: .45; }
+.codex-icon-missing { display: block; border-radius: 30%; background: color-mix(in srgb, var(--c) 40%, transparent); border: 3px solid #110b17; }
+.codex-detail {
+  box-sizing: border-box;
+  width: min(34%, 380px); flex: none; overflow-y: auto; display: flex; flex-direction: column; gap: .35em;
+  padding: 14px; background: #241a2c; border: 3px solid var(--c); border-radius: 16px; box-shadow: 0 4px #0c0810;
+}
+.codex-art { width: min(100%, 220px); aspect-ratio: 1; align-self: center; padding: 10px; }
+.codex-rarity { color: var(--c); font-size: .8em; letter-spacing: .08em; text-transform: uppercase; }
+.codex-name { font-size: 1.3em; color: #ffe19c; }
+.codex-detail p { margin: 0; font-weight: 600; }
+.codex-desc { color: #fff4d2; }
+.codex-hint { color: #c9bda8; font-style: italic; }
+.codex-lore { margin-top: .4em !important; padding-top: .5em; border-top: 1px solid #ffe2a650; color: #f0dcb4; }
+@media (max-width: 700px) {
+  .codex-body { flex-direction: column; }
+  .codex-detail { width: auto; max-height: 40%; }
+}
