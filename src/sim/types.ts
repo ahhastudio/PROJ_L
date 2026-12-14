@@ -311,6 +311,8 @@ export interface Progress {
   version: 1; gold: number; levels: Record<string, number>; bestDistance: number; runs: number;
   /** 한 판에 번 가장 많은 골드(드워프 왕의 황금망치) */
   bestRunGold?: number;
+  /** 도감을 마지막으로 열었을 때 가진 유물 수(새 유물 점) */
+  codexSeen?: number;
   raidsCleared: number; raidPending: boolean;
   /** 마지막으로 습격을 막았을 때의 판 수 */
   raidAtRun: number;

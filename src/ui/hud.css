@@ -86,10 +86,11 @@
   to { box-shadow: 0 0 18px 5px rgba(255, 215, 94, 0.95); transform: scale(1.1); background-color: rgba(138, 106, 18, 0.85); }
 }
 /* 터치에는 스킬 버튼이 따로 있다 */
-body:has(.touch-ui.on) .hud-tree:not(.hud-mapbtn, .hud-autobtn),
-body:has(.touch-ui.on) :is(.hud-mapbtn, .hud-autobtn) .hud-tree-key { display: none !important; }
+body:has(.touch-ui.on) .hud-tree:not(.hud-mapbtn, .hud-autobtn, .hud-codexbtn),
+body:has(.touch-ui.on) :is(.hud-mapbtn, .hud-autobtn, .hud-codexbtn) .hud-tree-key { display: none !important; }
 /* 자동 발사 단추: 켜지면 밝은 초록, 꺼지면 흐리게 빗금 */
 .hud-autobtn svg { fill: #9be07a; }
+.hud-codexbtn svg { fill: #ffd668; }
 .hud-autobtn.off { opacity: .55; }
 .hud-autobtn.off svg { fill: #8a909c; }
 .hud-autobtn.off::after {

@@ -100,6 +100,8 @@ export interface HudView {
   canBuy?: boolean;
   /** 자동 발사 단추: 켜짐 true, 꺼짐 false, 노드가 없으면 undefined(단추를 숨긴다) */
   autoFire?: boolean;
+  /** 도감에 아직 못 본 새 유물이 있다 */
+  codexNew?: boolean;
   hint?: string;
   guardianCut?: number;
   raid?: { left: number; distance: number; house: number; fence?: number | null } | null;
@@ -114,6 +116,7 @@ export interface HudConfig {
   onTree?: () => void;               // 스킬 아이콘을 눌렀다
   onMap?: () => void;                // 미니맵이나 지도 단추를 눌렀다
   onAutoFire?: () => void;           // 자동 발사 단추를 눌렀다
+  onCodex?: () => void;              // 도감 단추를 눌렀다
   onSlot?: (slot: number) => void;   // 직업 칸(0~3)을 눌렀다
 }
 
@@ -132,6 +135,7 @@ export const ICON = {
   gear: '<svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10 2h4l.6 2.7 1.7.7L18.700 4l2.800 2.800-1.500 2.300.7 1.700L23 11v4l-2.600.5-.7 1.700 1.500 2.300-2.800 2.800-2.300-1.500-1.700.7L14 24h-4l-.5-2.500-1.700-.7-2.300 1.500-2.800-2.800 1.500-2.300-.7-1.700L1 15v-4l2.500-.5.7-1.700-1.500-2.300L5.500 3.700l2.300 1.500 1.700-.7zM12 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M9 2h6l1 2h5v3H3V4h5zM5 9h14l-1 13H6z"/></svg>',
   lock: '<svg viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3h1v11H6V10zm2 0h6V7a3 3 0 0 0-6 0z"/></svg>',
+  book: '<svg viewBox="0 0 24 24"><path d="M4 3h7a3 3 0 0 1 1 .2A3 3 0 0 1 13 3h7v16h-7a2 2 0 0 0-1 .3 2 2 0 0 0-1-.3H4zm2 2v12h5l.5.1V6a1 1 0 0 0-1-1zm12 0h-4.5a1 1 0 0 0-1 1v11.1l.5-.1h5zM7 7h3v2H7zm0 3h3v2H7z"/></svg>',
   broom: '<svg viewBox="0 0 24 24"><path d="M20 2l2 2-7 7 1 1-2 2-1-1-7 9H2v-4l9-7-1-1 2-2 1 1z"/></svg>',
 };
 
@@ -167,6 +171,7 @@ export class Hud {
   readonly coin: HTMLElement;
   private readonly treeIcon: HTMLElement;
   private readonly autoIcon: HTMLElement;
+  private readonly codexIcon: HTMLElement;
   private readonly runBox: HTMLElement;
   private readonly killsText: HTMLElement;
   private readonly runGoldText: HTMLElement;
@@ -232,6 +237,11 @@ export class Hud {
     this.autoIcon.setAttribute('aria-label', 'Auto fire');
     el('span', 'hud-tree-key', this.autoIcon).textContent = 'F';
     this.autoIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); cfg.onAutoFire?.(); });
+    this.codexIcon = el('div', 'hud-tree hud-codexbtn', right, ICON.book);
+    this.codexIcon.setAttribute('role', 'button');
+    this.codexIcon.setAttribute('aria-label', 'Relic codex');
+    el('span', 'hud-tree-key', this.codexIcon).textContent = 'C';
+    this.codexIcon.addEventListener('click', () => cfg.onCodex?.());
     this.runBox = el('div', 'hud-run', right);
     this.killsText = el('span', '', this.runBox);
     this.runGoldText = el('span', 'hud-run-gold', this.runBox);
@@ -339,6 +349,8 @@ export class Hud {
     setShown(this.autoIcon, yard && !v.raid && v.autoFire !== undefined);
     this.autoIcon.classList.toggle('off', v.autoFire === false);
     this.autoIcon.setAttribute('aria-pressed', String(v.autoFire === true));
+    setShown(this.codexIcon, yard && !v.raid);
+    this.codexIcon.classList.toggle('glow', v.codexNew === true);
     setShown(this.runBox, v.run !== null);
     if (v.run) {
       setText(this.killsText, `Kills ${formatNumber(v.run.kills)}`);

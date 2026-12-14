@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-10.04 -7.54 145.83 145.83">
+<title>심연의 마도서</title>
+<g stroke-linecap="round" stroke-linejoin="round">
+<g transform="rotate(14 64 64)">
+<path d="M21 11H98L112 23V119H24Q10 116 13 102V25Z" fill="#29233e" stroke="#1d1529" stroke-width="4"/>
+<path d="M21 87L107 92V113H25Q10 109 21 87Z" fill="#ffefbe" stroke="#1d1529" stroke-width="3"/>
+<path d="M33 104H102M58 109H91" fill="none" stroke="#b1745b" stroke-width="1.6"/>
+<path d="M25 10H111V96H25Q16 96 13 103V25Q13 13 25 10Z" fill="#464360" stroke="#1d1529" stroke-width="4"/>
+<path d="M27 12V94L15 98V22Z M30 93L109 49V94Z" fill="#29233e" stroke="none" stroke-width="0"/>
+<path d="M30 15V90" fill="none" stroke="#1d1529" stroke-width="2.4"/>
+<path d="M21 21V80" fill="none" stroke="#b353ff" stroke-width="2.5"/>
+<path d="M35 17H104V89H35Z" fill="none" stroke="#b353ff" stroke-width="2.7"/>
+<path d="M88 10H111V33ZM88 96H111V73ZM11 26H29V38H11ZM11 70H29V82H11Z" fill="#b353ff" stroke="#1d1529" stroke-width="3"/>
+<path d="M68 103H84V126L76 119 68 126Z" fill="#ff3946" stroke="#1d1529" stroke-width="2.5"/>
+<path d="M58 49Q24 49 16 21Q6 57 43 66L26 84Q38 83 56 73Z" fill="#6326b0" stroke="#1d1529" stroke-width="3"/>
+<path d="M19 38Q26 52 44 54L35 62Z" fill="#b353ff" stroke="none" stroke-width="0"/>
+<g transform="translate(128 0) scale(-1 1)">
+<path d="M58 49Q24 49 16 21Q6 57 43 66L26 84Q38 83 56 73Z" fill="#6326b0" stroke="#1d1529" stroke-width="3"/>
+<path d="M19 38Q26 52 44 54L35 62Z" fill="#b353ff" stroke="none" stroke-width="0"/>
+</g>
+<path d="M64 1L78 42 90 60 64 103 36 58 48 30Z" fill="#29233e" stroke="#1d1529" stroke-width="3"/>
+<path d="M26 54Q64 12 102 54Q64 96 26 54Z" fill="#b353ff" stroke="#1d1529" stroke-width="4"/>
+<path d="M34 54Q64 29 94 54Q64 83 34 54Z" fill="#ff517c" stroke="#1d1529" stroke-width="2.6"/>
+<path d="M64 41L72 54 64 68 57 54Z" fill="#1d1529" stroke="none" stroke-width="0"/>
+<ellipse cx="58" cy="49" rx="3" ry="3" fill="#fffef3" stroke="none" stroke-width="0"/>
+<ellipse cx="64" cy="26" rx="5" ry="5" fill="#b353ff" stroke="#1d1529" stroke-width="2.2"/>
+<ellipse cx="62.4" cy="24.25" rx="1.75" ry="1.75" fill="#fffef3" stroke="none" stroke-width="0"/>
+<path d="M59 78L64 88 69 78" fill="none" stroke="#b353ff" stroke-width="3"/>
+</g>
+</g>
+</svg>

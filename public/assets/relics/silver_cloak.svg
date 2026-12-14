@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-9.54 -7.54 145.83 145.83">
+<title>은빛 전투망토</title>
+<g stroke-linecap="round" stroke-linejoin="round">
+<path d="M46 29L88 30Q91 77 127 93L95 113 86 103 75 119 24 112Z" fill="#3432a1" stroke="#1d1529" stroke-width="4"/>
+<path d="M45 34Q66 63 97 39Q74 67 102 96L77 93 84 106Q45 94 17 115L21 100 0 106Q31 82 29 44Z" fill="#b8d6e9" stroke="#1d1529" stroke-width="4"/>
+<path d="M87 49L69 62 60 92 78 103 72 89 97 93Q79 69 87 49Z M43 53L38 88 21 103 25 96 9 101Z" fill="#6083ad" stroke="none" stroke-width="0"/>
+<path d="M45 48Q58 62 41 90L55 76 43 96 61 89 66 59Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+<path d="M17 94L35 89 29 101Q52 89 68 96L68 84 89 86" fill="none" stroke="#ffbf39" stroke-width="3"/>
+<path d="M25 48L23 16 43 29Q65 40 105 12L96 49Q65 72 25 48Z" fill="#6083ad" stroke="#1d1529" stroke-width="4"/>
+<path d="M26 22Q54 56 101 18L93 34 60 53 33 40Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+<g transform="translate(56 51) rotate(0) scale(1)">
+<path d="M0 -15L12 -5 10 7 0 15 -11 6 -12 -5Z" fill="#3432a1" stroke="#1d1529" stroke-width="3.4"/>
+<path d="M0 -13L10 -5 4 4 -9 5 -10 -5Z" fill="#2986ff" stroke="none" stroke-width="0"/>
+<path d="M0 -13L-1 -6 -10 -4Z M-10 -4L-6 3 -9 4Z M9 0L7 6 0 12 3 5Z" fill="#48edff" stroke="none" stroke-width="0"/>
+<path d="M-4 -6L0 -5 -4 0 -7 -2Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+<path d="M0 -12L5 -5 3 4 -5 4" fill="none" stroke="#1d1529" stroke-width="1.1"/>
+</g>
+<g transform="translate(75 49) rotate(-16) scale(1)">
+<path d="M0 0l8 -8 -6 10zM4 1l6 -5 -4 7zM9 1l4 -3 -3 5z" fill="#1d1529" stroke="none" stroke-width="0"/>
+</g>
+</g>
+</svg>

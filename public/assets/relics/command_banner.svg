@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-2.25 -17.75 140 140">
+<title>지휘관의 군기</title>
+<g stroke-linecap="round" stroke-linejoin="round">
+<g transform="rotate(11 64 64)">
+<path d="M26 22Q52 7 81 22T121 19L111 47 122 75 94 66 101 81Q55 56 26 78Z" fill="#aa1642" stroke="#1d1529" stroke-width="4"/>
+<path d="M29 24Q55 10 78 24T116 27L100 44 113 65 83 57 83 69Q52 52 29 64Z" fill="#ff3946" stroke="none" stroke-width="0"/>
+<path d="M30 31Q53 19 84 35M32 60Q48 52 69 58" fill="none" stroke="#ffbf39" stroke-width="3"/>
+<path d="M40 33L54 42 64 28 69 45 85 41 69 56 53 52Z" fill="#ffefbe" stroke="#1d1529" stroke-width="2.5"/>
+<path d="M17 21H29V120H17Z" fill="#ae593c" stroke="#1d1529" stroke-width="4"/>
+<path d="M20 28V114" fill="none" stroke="#ffbf39" stroke-width="2"/>
+<path d="M23 -1L36 18 23 29 10 18Z" fill="#ffbf39" stroke="#1d1529" stroke-width="4"/>
+<path d="M23 3L33 18 23 25Z" fill="#ce5f24" stroke="none" stroke-width="0"/>
+<ellipse cx="23" cy="75" rx="6" ry="6" fill="#ffbf39" stroke="#1d1529" stroke-width="2.2"/>
+<ellipse cx="21.08" cy="72.9" rx="2.0999999999999996" ry="2.0999999999999996" fill="#fffef3" stroke="none" stroke-width="0"/>
+</g>
+</g>
+</svg>

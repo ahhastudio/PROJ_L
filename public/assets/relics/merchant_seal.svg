@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-6.68 -2.93 128.61 128.61">
+<title>상인의 인장</title>
+<g stroke-linecap="round" stroke-linejoin="round">
+<g transform="rotate(22 64 64)">
+<path d="M49 71Q54 50 41 37Q24 6 64 6Q103 6 87 37Q74 50 79 71Z" fill="#682e32" stroke="#1d1529" stroke-width="4"/>
+<path d="M55 62Q58 47 45 35Q31 9 68 9Q51 20 66 39L65 62Z" fill="#ae593c" stroke="none" stroke-width="0"/>
+<path d="M46 23Q49 16 59 15" fill="none" stroke="#ffefbe" stroke-width="4"/>
+<path d="M43 46H85V59H43Z" fill="#ffbf39" stroke="#1d1529" stroke-width="4"/>
+<path d="M17 78Q64 39 111 78V95H17Z" fill="#ce5f24" stroke="#1d1529" stroke-width="4"/>
+<path d="M26 77Q64 54 102 77" fill="none" stroke="#ffefbe" stroke-width="3"/>
+<ellipse cx="64" cy="91" rx="46" ry="24" fill="#ffbf39" stroke="#1d1529" stroke-width="4"/>
+<ellipse cx="64" cy="91" rx="35" ry="17" fill="#83332b" stroke="#1d1529" stroke-width="2.6"/>
+<path d="M42 87L56 91 64 80 72 91 86 87 78 99H50Z" fill="#ffbf39" stroke="#1d1529" stroke-width="2"/>
+<g transform="translate(26 98) rotate(21) scale(1)">
+<path d="M0 0l8 -8 -6 10zM4 1l6 -5 -4 7zM9 1l4 -3 -3 5z" fill="#1d1529" stroke="none" stroke-width="0"/>
+</g>
+</g>
+</g>
+</svg>
