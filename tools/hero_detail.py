@@ -181,6 +181,30 @@ def bedhead(b, hair):
             rings.append((p, out.cross(axis) * (width * size), out * (depth * size), HEAD))
         b.loft(rings, lambda _: hair, N=10)
 
+    # Lift the fringe in staggered sweeps, with a low part over the brow.
+    lock((-.12, -.20, 1.925), (-.36, -.318, 1.92), (-.515, -.22, 2.09), .135, .073)
+    lock((.005, -.19, 1.93), (-.195, -.385, 2.056), (-.367, -.26, 2.192), .15, .088)
+    lock((.08, -.19, 1.936), (-.095, -.371, 2.093), (-.032, -.355, 2.283), .147, .078)
+    lock((.016, -.16, 1.935), (.208, -.369, 2.069), (.275, -.295, 2.23), .151, .094)
+    lock((.16, -.175, 1.887), (.365, -.31, 1.98), (.49, -.168, 2.106), .135, .082)
+
+    # Overlapping sweeps bridge the part, temples and ears. Keep both profiles
+    # asymmetric and tuck the tips underneath the existing locks at the back.
+    for side in (-1, 1):
+        def sweep(start, bend, end, width, depth):
+            def mirror(p):
+                return (side * p[0], p[1], p[2])
+            lock(mirror(start), mirror(bend), mirror(end), width, depth)
+
+        lift = .044 * side
+        sweep((.08, -.19, 2.025), (.185, .018, 2.211), (.33, .25, 2.12 + lift), .167, .098)
+        sweep((.21, -.24, 1.95), (.45, -.025, 2.135), (.48, .22, 2.01 - lift), .151, .089)
+        sweep((.27, -.29, 1.84), (.495, -.185, 1.985), (.553, .23, 1.87 + lift), .144, .08)
+        sweep((.33, -.255, 1.84), (.56, -.18, 1.78), (.59, .165, 1.64 - lift), .126, .065)
+        sweep((.44, -.16, 1.79), (.60, .03, 1.68), (.59, .31, 1.61 + lift), .112, .073)
+        sweep((.38, -.19, 1.81), (.52, -.21, 1.65), (.518, -.145, 1.49 + lift * .33), .091, .05)
+        sweep((.49, .04, 1.72), (.595, .11, 1.52), (.51, .23, 1.385), .104, .05)
+
     # Crown. Keep one stand-up curl and break the regular row of spikes behind it.
     lock((-.26, .11, 1.91), (-.38, .19, 2.14), (-.52, .29, 2.17), .146, .093)
     lock((-.09, .13, 2.00), (-.12, .33, 2.20), (-.03, .4, 2.25), .155, .094)
@@ -218,31 +242,6 @@ def hairstyle(b, sk, name):
         colors = ('ffffff', 'ffffff')
         cap(b, sk, hair, 1.86, 1.58, 1.28, zig=0.018)
         bedhead(b, hair)
-        for i, x in enumerate((-0.26, -0.087, 0.1, 0.27)):
-            y = -0.24 * (1 - 3 * x * x)
-            z = 2.055 - 1.15 * x * x
-            dx = 0.68 * x + (-0.04 if i % 2 else 0.054)
-            dy = -0.18
-            h = (0.23, 0.255, 0.195, 0.235)[i]
-            b.pipe(
-                [
-                    (x, y, z - 0.045),
-                    (x + 0.27 * dx, y + 0.25 * dy, z + 0.055),
-                    (x + 0.61 * dx, y + 0.6 * dy, z + h * 0.69),
-                    (x + dx, y + dy, z + h),
-                ],
-                [0.125, 0.107, 0.061, 0.009],
-                HEAD,
-                hair,
-                12,
-            )
-        for sg in (-1, 1):
-            b.pipe(
-                [(0.375 * sg, 0.1, 1.805), (0.494 * sg, 0.15, 1.905), (0.56 * sg, 0.2, 1.91)],
-                [0.075, 0.041, 0.009],
-                HEAD,
-                hair,
-            )
         soft_pipe(
             b,
             [

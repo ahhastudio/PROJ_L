@@ -1,4 +1,5 @@
 // 게으른 용사 진입점. ?scene이 없으면 게임을 시작한다(?debug=1 또는 개발 서버면 window.__game).
+// 개발 서버 ?debug=gold: 현재 진행도의 임시 복사본으로 마당에서 시작한다. 골드 +100조.
 // 확인용 장면(?scene=…):
 //   마당 ?scene=yard|yard-e|yard-s|yard-w  집 둘레 네 방향에 서서 그쪽을 본다
 //   차지 줌 ?scene=zoom0|zoom50|zoom100  정북 조준, 확대 0 / 0.5 / 1
@@ -35,7 +36,7 @@ import { Effects } from './render/effects';
 import { MonsterView } from './render/monster-view';
 import { Stage } from './render/scene';
 import { World } from './render/world';
-import type { KV } from './save/save';
+import { temporaryStorage, type KV } from './save/save';
 import type { Game } from './game';
 
 interface Ctx { stage: Stage; world: World; rig: CameraRig; }
@@ -627,8 +628,7 @@ function storage(): KV {
     ls.removeItem(probe);
     return ls;
   } catch {
-    const mem = new Map<string, string>();
-    return { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => { mem.set(k, v); }, removeItem: (k) => { mem.delete(k); } };
+    return temporaryStorage();
   }
 }
 
@@ -640,12 +640,18 @@ async function startGame(params: URLSearchParams): Promise<void> {
   // 몬스터 모델까지 기다린다(너무 늦으면 도형으로 시작한다). 도중에 들어오면 멈칫하고 모습도 섞인다
   await Promise.race([assets.background, new Promise((r) => setTimeout(r, MONSTER_WAIT_MS))]);
   const touch = params.get('touch') === '1' || window.matchMedia?.('(pointer: coarse)').matches === true;
-  const game = new Game(
-    document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, show ? showStorage() : storage(),
-    { touch, shot: params.get('shot') === '1', title: !show && (params.get('shot') !== '1' || params.get('title') === '1') },
-  );
   const dev = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV === true;
+  const goldTest = dev && !show && params.get('debug') === 'gold';
+  const kv = show ? showStorage() : storage();
+  const game = new Game(
+    document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, goldTest ? temporaryStorage(kv) : kv,
+    { touch, shot: params.get('shot') === '1', title: !show && !goldTest && (params.get('shot') !== '1' || params.get('title') === '1') },
+  );
   if (dev || params.get('debug') === '1') window.__game = game;
+  if (goldTest) {
+    document.title = '[DEV · Unsaved] ' + document.title;
+    game.debugGold(100_000_000_000_000);
+  }
   game.start();
   if (show) playUnionShow(game);
 }
