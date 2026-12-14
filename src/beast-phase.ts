@@ -6,12 +6,18 @@ import type { ClassId } from './sim/types';
 /** 신수 하나를 비추는 시간(초). */
 export const SOLO_SECONDS = 0.6;
 /** 다 같이 나온 뒤: 달리기 / 빛으로 변하기 / 나선으로 꼬이기가 끝나는 때, 꼬이기 시작하는 때(초). */
-const RUN_END = 0.8;
-const LIGHT_END = 1.1;
-const TWIST_FROM = 0.9;
-const GROUP_SECONDS = 1.3;
+const RUN_END = .55;
+const LIGHT_END = 1.18;
+const TWIST_FROM = .735;
+const TWIST_END = 1.46;
+// 고유 공격이 완성된 뒤에도 한 박자 더 따라가며 추적 구도에 안착한다.
+const GROUP_SECONDS = 1.78;
 /** 다 같이 나온 뒤 카메라가 뒤로 다 돌아간 때(초). */
-const CAMERA_BEHIND = 1.1;
+const CAMERA_BEHIND = 1.48;
+
+/** 나란히 달리던 시점부터 회전한다. 발사 시각에 따라 진입 각도가 바뀌지 않는다. */
+export const orbitSpin = (seconds: number, count: number): number =>
+  Math.max(0, seconds - count * SOLO_SECONDS - RUN_END) * 6;
 
 /** 신수 count마리의 연출 길이(초). */
 export const SQUAD_MERGE = 2.28;
@@ -38,7 +44,7 @@ export function beastPhase(seconds: number, count: number, squad = false): Beast
     const solo = Math.min(count - 1, Math.floor(s / SOLO_SECONDS)), t = s - solo * SOLO_SECONDS;
     return { solo, shot: t / SOLO_SECONDS, grow: ramp(-0.1, 0.12, t), light: 0, twist: 0 };
   }
-  return { solo: -1, shot: 0, grow: ramp(-0.12, 0.2, g), light: ramp(RUN_END, LIGHT_END, g), twist: ramp(TWIST_FROM, GROUP_SECONDS, g) };
+  return { solo: -1, shot: 0, grow: ramp(-0.12, 0.2, g), light: ramp(RUN_END, LIGHT_END, g), twist: ramp(TWIST_FROM, TWIST_END, g) };
 }
 
 /** 홀로 비출 때의 카메라(신수마다): 도는 각(π의 몇 배, 1이면 바로 뒤), 거리, 높이(m). */
@@ -74,10 +80,20 @@ export function beastCamera(seconds: number, beasts: readonly ClassId[], squad =
     return { ahead: Math.cos(a * Math.PI) * dist, right: Math.sin(a * Math.PI) * dist, up: up * far, look: 0.8, lookY: 1 };
   }
   const chase = chaseView(0);
-  const turn = ramp(0.3, CAMERA_BEHIND, Math.min(GROUP_SECONDS, seconds - count * SOLO_SECONDS));
-  const mix = (a: number, b: number): number => a + (b - a) * turn;
-  const angle = mix(0.92, 1) * Math.PI, dist = mix(11 + count * 1.9, chase.back) * far;
-  return { ahead: Math.cos(angle) * dist, right: Math.sin(angle) * dist, up: mix(8, chase.up) * far, look: mix(4, chase.ahead), lookY: 1 };
+  const g = seconds - count * SOLO_SECONDS;
+  const turn = ramp(.25, CAMERA_BEHIND, g);
+  const release = ramp(LIGHT_END, GROUP_SECONDS, g);
+  const angle = (.84 + .16 * turn) * Math.PI;
+  const framing = 1 + (far - 1) * (1 - release);
+  // 공중 신수까지 잡은 채 옆에서 파고들고, 합체 순간 살짝 물러나 진행 방향을 열어 준다.
+  const pull = 2.4 * Math.sin(Math.PI * ramp(.87, GROUP_SECONDS, g));
+  const dist = (chase.back + (14 + count * 2 - chase.back) * (1 - turn) + pull) * framing;
+  return {
+    ahead: Math.cos(angle) * dist, right: Math.sin(angle) * dist,
+    up: (chase.up + 1.6 * (1 - turn) + pull * .35) * framing,
+    look: 3 + (chase.ahead - 3) * release,
+    lookY: chase.lookY + 3.6 * (1 - turn) + (turn - release),
+  };
 }
 
 /** 한 판에서 신수가 나는 구간. 기술이 생기기 전(waiting)부터 잡아 두어야 첫 프레임에 배속으로 앞질러 가지 않는다. */

@@ -1299,7 +1299,7 @@ export class Game {
 
   private chase(r: RunState, dt: number): void {
     const b = r.launch.bearing, g = r.sim.finished ? endGlide(chaseView(r.speed).back, r.linger) : 0;
-    this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b + this.steer * STEER_CAMERA, dt, r.leadH, r.speed);
+    this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b + this.steer * STEER_CAMERA, dt, r.leadH, r.speed, !!r.sim.union && r.sim.union.members.length < 4);
   }
 
   private leadTo(r: RunState, p: Projectile, d: number, x: number): void {

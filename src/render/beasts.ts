@@ -160,7 +160,47 @@ void main() {
   return m;
 }
 
+// 몸에서 중심으로 감겨 들어가는 색 띠. 열린 동안에만 꼭짓점을 갱신한다.
+const SECTIONS = 20;
+const EDGES = [-1, -.8, -.28, 0, .28, .8, 1];
+
+function makeArc(color: number): THREE.Mesh {
+  const geometry = new THREE.PlaneGeometry(1, 1, SECTIONS, EDGES.length - 1);
+  (geometry.attributes.position as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
+  const colors: number[] = [];
+  for (const edge of EDGES) {
+    const c = new THREE.Color(Math.abs(edge) === 1 ? 0x271536 : edge === 0 ? 0xffffeb : color);
+    if (Math.abs(edge) < .5) c.lerp(new THREE.Color(0xffffeb), .68);
+    for (let i = 0; i <= SECTIONS; i++) colors.push(c.r, c.g, c.b);
+  }
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+    side: THREE.DoubleSide, fog: false, vertexColors: true,
+  }));
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+function drawArc(mesh: THREE.Mesh, x: number, y: number, z: number, p: BeastPhase): void {
+  const start = THREE.MathUtils.smoothstep(p.twist, .35, 1);
+  const end = THREE.MathUtils.smoothstep(p.light, 0, .69);
+  const pos = mesh.geometry.attributes.position;
+  for (let i = 0; i <= SECTIONS; i++) {
+    const f = i / SECTIONS, u = start + (end - start) * f;
+    const bend = 1.85 * u * (1 - u), slope = 1.85 * (1 - 2 * u);
+    const dx = -x - slope * y, dy = -y + slope * x;
+    const w = .44 * (end - start) * Math.sin(Math.PI * f) / Math.max(.01, Math.hypot(dx, dy));
+    for (let row = 0; row < EDGES.length; row++) {
+      const offset = EDGES[row] * w;
+      pos.setXYZ(row * (SECTIONS + 1) + i, x * (1 - u) - y * bend - dy * offset,
+        y * (1 - u) + x * bend + dx * offset, z * (1 - u) + 3 * bend);
+    }
+  }
+  pos.needsUpdate = true;
+}
+
 interface Beast {
+  arc?: THREE.Mesh;
   look: BeastLook; holder: THREE.Group; body: THREE.Mesh; aura: THREE.Sprite; uniforms: Record<string, THREE.IUniform>[];
 }
 
@@ -246,7 +286,10 @@ export class BeastPack {
   setMembers(members: readonly ClassId[], open: readonly ClassId[]): void {
     this.members = members;
     this.open = open;
-    for (const [cls, b] of this.beasts) b.holder.visible = members.includes(cls);
+    for (const [cls, b] of this.beasts) {
+      b.holder.visible = members.includes(cls);
+      if (b.arc) b.arc.visible = false;
+    }
   }
 
   /** 1인은 조준부터 발사까지 공격 중심선을 유지하고, 합동기 준비 중에만 대형을 벌린다. */
@@ -299,14 +342,15 @@ export class BeastPack {
     this.splash.visible = p.solo >= 0;
     if (!this.group.visible) return;
     const open = this.members.filter((c) => this.open.includes(c)), star = open[p.solo];
-    const n = this.members.length;
+    const n = this.members.length, orbit = bodyHeight !== undefined;
     this.members.forEach((cls, i) => {
       const b = this.beasts.get(cls);
       if (!b) return;
       const mine = this.open.includes(cls);
       const m = bodyMotion(b.look.kind, time, i);
       const hop = m.y;
-      for (const u of b.uniforms) { u.uLight.value = flies ? p.light * (1 - p.twist) : p.light; u.uTime.value = time; }
+      if (b.arc) b.arc.visible = false;
+      for (const u of b.uniforms) { u.uLight.value = flies ? p.light * (1 - p.twist) * (orbit ? .22 : 1) : p.light; u.uTime.value = time; }
       b.holder.visible = star === undefined || cls === star;
       b.holder.rotation.set(m.pitch, m.yaw, m.roll);
       if (cls === star) {
@@ -330,18 +374,18 @@ export class BeastPack {
       const side = (lane ? lane[0] : (i - (n - 1) / 2) * gap) + m.drift;
       const depth = lane ? lane[1] : b.look.kind === 'phoenix' ? -3.3 : -.8;
       // 고유 합동기는 신수가 몸체를 둘러싸고 돈다. 아래로 돌 때도 지면 위에 남도록 궤도를 올린다.
-      const orbit = bodyHeight !== undefined;
       const a = spin + (i / n) * Math.PI * 2;
       const rise = orbit ? Math.max(0, radius + 1.55 - bodyHeight) : 0;
-      const k = p.light;
+      const k = p.light, leap = orbit ? Math.sin(Math.PI * k) : 0;
       b.holder.position.set(
         side * (1 - k) + Math.cos(a) * radius * k * (orbit ? 1 + .47 * p.twist : 1),
-        ((mine ? b.look.y + lift : 0) + hop) * (1 - k) + (Math.sin(a) * radius + rise * p.twist) * k,
-        (1 - p.grow) * 6 + (depth + m.surge) * (1 - k) + (orbit ? 1.55 : flies ? -1.2 : 0) * p.twist,
+        ((mine ? b.look.y + lift : 0) + hop) * (1 - k) + (Math.sin(a) * radius + rise) * k + leap,
+        (1 - p.grow) * 6 + (depth + m.surge) * (1 - k) + (orbit ? 1.55 : flies ? -1.2 : 0) * p.twist - 1.65 * leap,
       );
       // 나선으로 모일수록 제 몸짓은 잦아든다. 나선을 이끌 때는 등이 바깥을 본다
       b.holder.rotation.set(m.pitch * (1 - k), m.yaw * (1 - k), m.roll * (1 - k));
-      if (flies) b.holder.rotation.z = (a - Math.PI / 2) * (p.twist > 0 ? 1 : 0);
+      if (orbit) b.holder.rotation.z += (a - Math.PI / 2) * k;
+      else if (flies) b.holder.rotation.z = (a - Math.PI / 2) * (p.twist > 0 ? 1 : 0);
       const s = p.grow * RUN_SCALE;
       if (flies) b.body.scale.setScalar(s + ((orbit ? .5 : FLY_SCALE) - s) * k);
       else b.body.scale.set(s * (1 - 0.75 * k), s * (1 - 0.75 * k), s * (1 + 0.3 * k));
@@ -350,6 +394,15 @@ export class BeastPack {
       b.aura.position.y = mine ? 1.6 * (1 - k) : 0;        // 달리는 동안은 몸 가운데에(땅에 잘리지 않게)
       b.aura.scale.setScalar(p.grow * (mine ? 3.2 + 2.8 * k : 2.2 + 1.5 * k) * (1 - p.twist));
       b.aura.material.opacity = (mine ? 0.3 * k : 0.6) * (1 - p.twist);
+      if (orbit && k > 0 && p.twist < 1) {
+        if (!b.arc) {
+          b.arc = makeArc(b.look.light);
+          this.group.add(b.arc);
+        }
+        const { x, y, z } = b.holder.position;
+        b.arc.visible = true;
+        drawArc(b.arc, x, y + b.aura.position.y, z, p);
+      }
     });
   }
 }
