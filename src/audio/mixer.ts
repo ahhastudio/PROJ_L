@@ -126,7 +126,7 @@ export class GameAudio implements SoundOutput {
   private pendingTapUntil = 0;
   private readonly data = fetch(bankUrl).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
 
-  constructor(private volume: number) {
+  constructor(private volume: number, private musicLevel = volume) {
     for (const event of ['pointerdown', 'pointerup', 'keydown']) window.addEventListener(event, this.unlock, true);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
@@ -158,7 +158,7 @@ export class GameAudio implements SoundOutput {
     if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
   };
 
-  private get musicVolume(): number { return this.volume * (this.mapOpen ? .4 : 1); }
+  private get musicVolume(): number { return this.musicLevel * (this.mapOpen ? .4 : 1); }
 
   setMapOpen(open: boolean): void {
     this.mapOpen = open;
@@ -170,8 +170,9 @@ export class GameAudio implements SoundOutput {
     this.music?.change(scene);
   }
 
-  setVolume(value: number): void {
+  setVolume(value: number, music = value): void {
     this.volume = value;
+    this.musicLevel = music;
     this.music?.setVolume(this.musicVolume);
     this.mixer?.setVolume(value);
     if (!value) {

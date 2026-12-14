@@ -9,16 +9,17 @@ export interface Options {
   /** 화면 흔들림 배율 */
   shake: number;
   volume: number;
+  music: number;
 }
 
-export const OPTION_RANGE: Record<keyof Options, readonly [number, number]> = { mouse: [0.3, 2], shake: [0, 1], volume: [0, 1] };
+export const OPTION_RANGE: Record<keyof Options, readonly [number, number]> = { mouse: [0.3, 2], shake: [0, 1], volume: [0, 1], music: [0, 1] };
 
 export function loadOptions(kv: KV): Options {
-  const out: Options = { mouse: 1, shake: 1, volume: .7 };
+  const out: Options = { mouse: 1, shake: 1, volume: .7, music: .7 };
   try {
     const o = JSON.parse(kv.getItem(KEY) ?? '{}') as Record<string, unknown> | null;
-    for (const k of ['mouse', 'shake', 'volume'] as const) {
-      const v = o?.[k], [lo, hi] = OPTION_RANGE[k];
+    for (const k of ['mouse', 'shake', 'volume', 'music'] as const) {
+      const v = o?.[k] ?? (k === 'music' ? o?.volume : undefined), [lo, hi] = OPTION_RANGE[k];
       if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.min(hi, Math.max(lo, v));
     }
   } catch {

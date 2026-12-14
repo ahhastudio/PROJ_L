@@ -9,6 +9,11 @@ export interface KV {
   removeItem(k: string): void;
 }
 
+function cleanRelicIds(value: unknown[], data: GameData): string[] {
+  const valid = new Set(data.relics.map(r => r.id));
+  return [...new Set(value.filter((s): s is string => typeof s === 'string' && valid.has(s)))];
+}
+
 export const SAVE_KEY = 'lazyhero.save.v1';
 
 /** 저장소가 막혀 있어도 게임은 계속된다. */
@@ -139,6 +144,8 @@ function parse(raw: string, data: GameData): Progress {
       ? { population: o.population as unknown as Progress['population'] } : {}),
     levels,
     bestDistance: num(o.bestDistance, data.balance.roadLength),
+    ...(Array.isArray(o.codexRead) ? { codexRead: cleanRelicIds(o.codexRead, data) } : {}),
+    ...(Array.isArray(o.codexOrder) ? { codexOrder: cleanRelicIds(o.codexOrder, data) } : {}),
     ...(typeof o.codexSeen === 'number' && o.codexSeen > 0 && Number.isInteger(o.codexSeen) ? { codexSeen: o.codexSeen } : {}),
     ...(typeof o.bestRunGold === 'number' && o.bestRunGold > 0 && Number.isFinite(o.bestRunGold) ? { bestRunGold: o.bestRunGold } : {}),
     runs: int(o.runs),

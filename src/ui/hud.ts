@@ -4,6 +4,8 @@
 // 습격 중: 거리 바 자리에 남은 몬스터 수와 가장 가까운 몬스터까지의 거리, 조준점 둘레에 그쪽을 가리키는 화살표,
 // 경고는 alert().
 import './hud.css';
+import { journalIcons } from './journal-icons';
+import type { RelicCue, RelicDef } from '../sim/types';
 import { drawSeals } from './seals';
 import './portrait.css';
 import { CLASS_ORDER, type ClassId, type SectorDef } from '../sim/types';
@@ -100,6 +102,8 @@ export interface HudView {
   canBuy?: boolean;
   /** 자동 발사 단추: 켜짐 true, 꺼짐 false, 노드가 없으면 undefined(단추를 숨긴다) */
   autoFire?: boolean;
+  autoProgress?: number;
+  onTarget?: boolean;
   /** 도감에 아직 못 본 새 유물이 있다 */
   codexNew?: boolean;
   hint?: string;
@@ -196,6 +200,11 @@ export class Hud {
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private lastFacesCastle: boolean | null = null;
   private lastBearing = 0;
+  private readonly proc: HTMLElement;
+  private readonly raidHealth: HTMLElement;
+  private procUntil = 0;
+  private procPriority = 0;
+  private passedBest = false;
 
   constructor(parent: HTMLElement, private readonly cfg: HudConfig) {
     this.root = el('div', 'hud', parent);
@@ -222,22 +231,22 @@ export class Hud {
     this.levelText = el('span', 'hud-level', goldLine);
     this.coin = el('span', 'hud-coin', goldLine);
     this.goldText = el('span', 'hud-gold-text', goldLine);
-    this.treeIcon = el('div', 'hud-tree', right, ICON.tree);
+    this.treeIcon = el('div', 'hud-tree', right, journalIcons.skills);
     this.treeIcon.setAttribute('role', 'button');
     this.treeIcon.setAttribute('aria-label', 'Skill tree');
     el('span', 'hud-tree-key', this.treeIcon).textContent = 'T';
     this.treeIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onTree?.(); });
-    const mapIcon = el('div', 'hud-tree hud-mapbtn', right, ICON.map);
+    const mapIcon = el('div', 'hud-tree hud-mapbtn', right, journalIcons.map);
     mapIcon.setAttribute('role', 'button');
     mapIcon.setAttribute('aria-label', 'World map');
     el('span', 'hud-tree-key', mapIcon).textContent = 'M';
     mapIcon.addEventListener('click', () => cfg.onMap?.());
-    this.autoIcon = el('div', 'hud-tree hud-autobtn', right, ICON.auto);
+    this.autoIcon = el('div', 'hud-tree hud-autobtn', right, journalIcons.auto);
     this.autoIcon.setAttribute('role', 'button');
     this.autoIcon.setAttribute('aria-label', 'Auto fire');
     el('span', 'hud-tree-key', this.autoIcon).textContent = 'F';
     this.autoIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); cfg.onAutoFire?.(); });
-    this.codexIcon = el('div', 'hud-tree hud-codexbtn', right, ICON.book);
+    this.codexIcon = el('div', 'hud-tree hud-codexbtn', right, journalIcons.book);
     this.codexIcon.setAttribute('role', 'button');
     this.codexIcon.setAttribute('aria-label', 'Relic codex');
     el('span', 'hud-tree-key', this.codexIcon).textContent = 'C';
@@ -272,9 +281,28 @@ export class Hud {
       el('span', 'hud-slot-key', box).textContent = String(i + 1);
       el('span', 'hud-slot-star', box).textContent = '★';
       // 캔버스가 아니므로 발사로 새지 않는다(전파는 막지 않는다: Input이 눌린 마우스 버튼을 따라간다)
+      box.tabIndex = 0;
+      box.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || event.repeat) return;
+        event.preventDefault();
+        cfg.onSlot?.(i);
+      });
       box.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onSlot?.(i); });
     });
     this.slots = slots;
+    this.raidHealth = el('div', 'defense-meter', this.top);
+    this.proc = el('div', 'hud-relic', right);
+    this.proc.setAttribute('role', 'status');
+    for (const button of [this.treeIcon, mapIcon, this.autoIcon, this.codexIcon]) {
+      button.tabIndex = 0;
+      button.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || event.repeat) return;
+        event.preventDefault();
+        if (button === this.treeIcon) cfg.onTree?.();
+        else if (button === this.autoIcon) cfg.onAutoFire?.();
+        else button.click();
+      });
+    }
 
     // 날아가는 동안: 남은 힘(흰 막대가 늦게 따라와 방금 쓴 힘이 보인다)
     this.power = el('div', 'hud-power', this.root, '<div class="hud-power-lag"></div><div class="hud-power-fill"></div>');
@@ -332,6 +360,14 @@ export class Hud {
     }
     const raid = v.raid ?? null;
     this.top.classList.toggle('raid', raid !== null);
+    if (raid) {
+      this.raidHealth.style.setProperty('--life', 100 * (raid.fence || raid.house) + '%');
+      this.raidHealth.classList.toggle('danger', !raid.fence && raid.house <= .35);
+    }
+    const record = flying && v.bestDistance > 0 && v.skillDistance! > v.bestDistance;
+    if (record && !this.passedBest) this.top.classList.add('passed-best');
+    if (!record) this.top.classList.remove('passed-best');
+    this.passedBest = record;
     this.bottom.classList.toggle('raid', raid !== null);
     // 거리 바는 날아가는 동안, 습격 글자는 습격 동안만. 위에서 보는 습격에는 지도가 없다
     setShown(this.top, flying || raid !== null);
@@ -349,6 +385,7 @@ export class Hud {
     setShown(this.autoIcon, yard && !v.raid && v.autoFire !== undefined);
     this.autoIcon.classList.toggle('off', v.autoFire === false);
     this.autoIcon.setAttribute('aria-pressed', String(v.autoFire === true));
+    if (v.autoFire) this.autoIcon.style.setProperty('--reload', Math.round(360 * (v.autoProgress ?? 0)) + 'deg');
     setShown(this.codexIcon, yard && !v.raid);
     this.codexIcon.classList.toggle('glow', v.codexNew === true);
     setShown(this.runBox, v.run !== null);
@@ -387,6 +424,11 @@ export class Hud {
     const c = Math.min(1, Math.max(0, Number.isFinite(v.charge) ? v.charge : 0));
     setShown(this.charge, c > 0);
     if (c > 0) setText(this.chargeText, c >= 1 ? 'MAX!' : `${Math.floor(c * 100)}%`);
+    this.crosshair.classList.toggle('targeted', !!v.onTarget);
+    this.crosshair.classList.toggle('charging', c > 0);
+    this.crosshair.classList.toggle('full', c >= 1);
+    this.crosshair.style.setProperty('--charge', Math.round(360 * c) + 'deg');
+    this.bottom.classList.toggle('squad', v.joined.length === 3);
     this.chargeFill.style.width = `${(c * 100).toFixed(1)}%`;
     this.chargeFill.classList.toggle('full', c >= 1);
     for (const cls of CLASS_ORDER) {
@@ -432,6 +474,29 @@ export class Hud {
     el('div', 'hud-burst-label', b).textContent = label;
     setTimeout(() => b.classList.add('out'), Math.max(0, seconds - 0.6) * 1000);
     setTimeout(() => b.remove(), seconds * 1000);
+  }
+
+  /** 화면 중앙과 획득 알림을 침범하지 않도록, 같은 유물은 한 번만 짧게 표시한다. */
+  relic(def: RelicDef, cue?: RelicCue): void {
+    const now = performance.now();
+    const priority = !cue ? 3 : def.rarity === 'legendary' ? 2 : 1;
+    if (cue && now < this.procUntil && priority <= this.procPriority) return;
+    this.procUntil = now + (cue ? 1300 : 3000);
+    this.procPriority = priority;
+    this.proc.replaceChildren();
+    this.proc.className = 'hud-relic codex-' + def.rarity;
+    const icon = el('img', 'relic-mini', this.proc) as HTMLImageElement;
+    icon.src = 'assets/relics/' + def.file;
+    icon.alt = '';
+    const name = el('div', '', this.proc);
+    el('small', '', name).textContent = cue ? 'Activated' : 'Relic found';
+    el('strong', '', name).textContent = def.name;
+    this.proc.getAnimations().forEach(a => a.cancel());
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const flash = this.proc.animate([{ opacity: 0, transform: still ? 'none' : 'translateX(16px)' },
+      { opacity: 1, offset: .1, transform: 'none' }, { opacity: 1, offset: .82 }, { opacity: 0 }],
+      { duration: this.procUntil - now, easing: 'ease-out' });
+    flash.onfinish = () => { if (icon.isConnected) this.proc.replaceChildren(); };
   }
 
   dispose(): void {

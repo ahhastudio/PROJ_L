@@ -305,3 +305,24 @@ describe('선행 규칙은 sim과 같다', () => {
     }
   });
 });
+
+it('묶음 강화 견적은 저장을 변경하지 않고 잔액과 최대 레벨을 지킨다', () => {
+  const p = newProgress(), bought = vi.fn();
+  const model = new TreeModel(GAME_DATA, p, bought);
+  model.select('sword_root');
+  p.gold = 1e8;
+  const q = model.quote(5);
+  expect(q.count).toBe(5);
+  expect(p.gold).toBe(1e8);
+  expect(p.levels.sword_root ?? 0).toBe(0);
+  p.gold = q.cost - 1;
+  expect(model.quote(5).count).toBe(4);
+  p.gold++;
+  expect(model.buySelected(5)).toBe(true);
+  expect(bought).toHaveBeenCalledTimes(1);
+  expect(p.levels.sword_root).toBe(5);
+  expect(p.gold).toBe(0);
+  expect(model.buySelected(5)).toBe(false);
+  p.gold = 1e8;
+  expect(model.quote(20).count).toBe(5);
+});

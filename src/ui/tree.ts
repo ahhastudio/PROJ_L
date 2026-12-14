@@ -1,12 +1,14 @@
 // 스킬트리 화면. 규칙(가격·구매 가능)은 src/sim/progress.ts가 정하고, 여기서는 배치·분류·표시·조작만 한다.
 // 순수 함수(layoutNodes, classifyNode, describeEffects, formatCost, clampView 등)와 DOM 없는 TreeModel은 단위 테스트 대상이고,
 // TreeScreen은 그 위에 SVG/DOM을 얹은 껍데기다.
+import { OPTION_RANGE, type Options } from '../options';
 import { playerLevel } from '../sim/regions';
 import './tree.css';
 import './portrait.css';
 import { closedPath, wobbly } from './ink-shape';
 import { findUnion } from '../sim/unions';
-import { previewSkill } from './skill-preview';
+import { computeStats } from '../sim/stats';
+import { previewMembers, previewSkill } from './skill-preview';
 import { skillIconPath } from './skill-icons';
 import { ICON } from './hud';
 import { buyNode, canBuy, nodePrice, requirementsMet } from '../sim/progress';
@@ -245,9 +247,25 @@ export class TreeModel {
   }
   /** 이름을 보여도 되는 노드인가: 잠기지 않은 노드. */
   revealed(id: string): boolean { return this.state(id).kind !== 'locked'; }
-  buySelected(): boolean {
+  /** 별도 가격 공식을 쓰지 않고, 보유 유물과 최대 레벨을 포함한 실제 구매로 견적을 계산한다. */
+  quote(limit: number): { count: number; cost: number } {
+    const p = { ...this.progress, levels: { ...this.progress.levels } };
+    let count = 0, cost = 0;
+    if (this.selected) {
+      const def = this.def(this.selected);
+      while (count < limit && canBuy(p, def.id, this.data)) {
+        cost += nodePrice(p, def, this.data);
+        buyNode(p, def.id, this.data);
+        count++;
+      }
+    }
+    return { count, cost };
+  }
+  buySelected(limit = 1): boolean {
     if (!this.selected) return false;
-    if (!buyNode(this.progress, this.selected, this.data)) return false;
+    let count = 0;
+    while (count < limit && buyNode(this.progress, this.selected, this.data)) count++;
+    if (!count) return false;
     this.onBuy(this.selected);
     return true;
   }
@@ -335,8 +353,8 @@ export interface TreeScreenOptions {
   /** 메인 화면으로(톱니바퀴 안) */
   onMenu?: () => void;
   onTap?: () => void;
-  volume?: number;
-  onVolume?: (value: number) => void;
+  settings?: Options;
+  onSettings?: () => void;
 }
 
 /** 열자마자 결과 패널을 닫은 Space가 이어서 트리까지 닫지 않게 기다리는 시간(밀리초). */
@@ -374,6 +392,7 @@ export class TreeScreen {
     if (e.key === 'Escape') {
       e.preventDefault();
       if (confirming) this.confirmBox!.hidden = true;
+      else if (this.options && !this.options.hidden) this.options.hidden = true;
       else this.requestClose();
       return;
     }
@@ -385,12 +404,11 @@ export class TreeScreen {
   };
 
   private options: HTMLElement | null = null;
-  private readonly volumeBar = el('input', 'tree-volume-bar');
-  private readonly volumeText = el('b', '');
+  private visited = false;
+  private readonly updateSliders: (() => void)[] = [];
 
-  syncVolume(value: number): void {
-    this.volumeBar.value = String(value);
-    this.volumeText.textContent = Math.round(value * 100) + '%';
+  syncOptions(): void {
+    for (const update of this.updateSliders) update();
   }
 
   constructor(o: TreeScreenOptions) {
@@ -427,15 +445,7 @@ export class TreeScreen {
     this.panel = el('aside', 'tree-panel');
     this.buyBtn = el('button', 'tree-btn tree-buy', 'Buy');
     this.buyBtn.type = 'button';
-    this.buyBtn.addEventListener('click', () => {
-      const id = this.model.selected;
-      if (!id || !this.model.buySelected()) return;
-      this.refresh();
-      if (this.model.getProgress().levels[id] === 1) {
-        const def = this.model.def(id);
-        previewSkill(this.map, def, unionOf(def));
-      }
-    });
+    this.buyBtn.addEventListener('click', () => this.purchase(1));
     body.append(this.map, this.panel);
 
     // 톱니바퀴 → 휴지통(저장 초기화, 확인 창을 거친다)
@@ -470,26 +480,39 @@ export class TreeScreen {
         this.model.select(null);
         onReset();
         this.refresh();
+        this.setView(initialView(this.layout, this.size));
       });
       this.confirmBox = box;
     }
     top.append(toYard);
     this.root.append(top);
-    if (o.onVolume && this.options) {
-      const label = el('label', 'tree-volume', 'Sound Effects');
-      this.volumeBar.type = 'range';
-      this.volumeBar.min = '0';
-      this.volumeBar.max = '1';
-      this.volumeBar.step = '0.05';
-      this.volumeBar.setAttribute('aria-label', 'Sound Effects');
-      this.syncVolume(o.volume ?? .7);
-      this.volumeBar.addEventListener('input', () => {
-        const value = Number(this.volumeBar.value);
-        this.syncVolume(value);
-        o.onVolume?.(value);
-      });
-      label.append(this.volumeBar, this.volumeText);
-      this.root.append(label);
+    const settings = o.settings;
+    if (settings && this.options) {
+      const panel = el('div', 'tree-volume');
+      const names = { volume: 'Sound Effects', music: 'Music', mouse: 'Mouse Speed', shake: 'Screen Shake' };
+      for (const k of ['volume', 'music', 'mouse', 'shake'] as const) {
+        const label = el('label', '', names[k]);
+        const bar = el('input', 'tree-volume-bar'), value = el('b', '');
+        const [lo, hi] = OPTION_RANGE[k];
+        bar.type = 'range';
+        bar.min = String(lo);
+        bar.max = String(hi);
+        bar.step = '0.05';
+        bar.setAttribute('aria-label', names[k]);
+        bar.addEventListener('input', () => {
+          settings[k] = Number(bar.value);
+          this.syncOptions();
+          o.onSettings?.();
+        });
+        this.updateSliders.push(() => {
+          bar.value = String(settings[k]);
+          value.textContent = Math.round(settings[k] * 100) + '%';
+        });
+        label.append(bar, value);
+        panel.append(label);
+      }
+      this.syncOptions();
+      this.root.append(panel);
     }
     this.root.append(this.buildFaces(), body);
     this.root.addEventListener('click', e => {
@@ -506,10 +529,10 @@ export class TreeScreen {
 
   get isOpen(): boolean { return this.opened; }
 
-  /** 화면을 열고 뿌리를 중앙에. 선택은 비워진다. progress를 주면 그것으로 바꾼다(불러오기 후 등). */
+  /** 최초에는 뿌리 주변을 맞추고 이후에는 이전 위치와 선택을 유지한다. */
   open(progress?: Progress): void {
     if (progress) this.model.setProgress(progress);
-    this.model.select(null);
+    if (!this.visited) this.model.select(null);
     this.resetPointers();
     this.root.hidden = false;
     this.shown = null;
@@ -520,7 +543,14 @@ export class TreeScreen {
     window.addEventListener('keydown', this.onKey);
     this.measure();
     this.refresh();
-    this.setView(initialView(this.layout, this.size));
+    if (!this.visited) {
+      const core = [...this.shown!].filter(id => {
+        const p = this.layout.positions[id];
+        return Math.abs(p.x) < 200 && Math.abs(p.y) < 310;
+      });
+      this.setView(fitView(this.layout, core, this.size, true));
+      this.visited = true;
+    }
   }
 
   /** 코드에서 닫기. onClose는 부르지 않는다. */
@@ -572,10 +602,17 @@ export class TreeScreen {
       v.name.textContent = hidden ? '???' : labelText(def.name);
       v.price.textContent = st.cost === null || hidden ? '' : formatCost(st.cost);
     }
+    const path = new Set<string>();
+    const trace = (id: string) => {
+      if (path.has(id)) return;
+      path.add(id);
+      for (const parent of this.model.def(id).requires) trace(parent);
+    };
+    if (this.model.selected) trace(this.model.selected);
     for (const e of this.edgeEls) {
       const open = (p.levels[e.from] ?? 0) >= 1;
       e.line.style.display = this.shown.has(e.from) && this.shown.has(e.to) ? '' : 'none';
-      e.line.setAttribute('class', `tree-edge ${BRANCH_CLASS[this.model.def(e.to).branch]}${open ? ' on' : ''}`);
+      e.line.setAttribute('class', `tree-edge ${BRANCH_CLASS[this.model.def(e.to).branch]}${open ? ' on' : ''}${path.has(e.to) && path.has(e.from) ? ' chosen' : ''}`);
     }
     for (const [cls, b] of this.faces) {
       b.hidden = cls === 'combo' ? !this.model.data.nodes.some((n) => n.branch === 'combo' && this.shown!.has(n.id)) : !this.shown.has(FACE_NODE[cls]);
@@ -612,6 +649,20 @@ export class TreeScreen {
       box.append(b);
     }
     return box;
+  }
+
+  private purchase(count: number): void {
+    const id = this.model.selected;
+    if (!id) return;
+    const first = !this.model.getProgress().levels[id];
+    if (!this.model.buySelected(count)) return;
+    this.refresh();
+    const def = this.model.def(id);
+    if (first && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) previewSkill(this.map, def, unionOf(def));
+    const node = this.nodes.get(id)?.pop;
+    if (node && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      node.animate([{ scale:'1.16' }, { scale:'1' }], { duration:240, easing:'ease-out' });
+    }
   }
 
   private focusSkill(id: string): void {
@@ -811,10 +862,44 @@ export class TreeScreen {
       if (team.move?.pulse) row('Shockwave', `Every ${team.move.pulse.every} m`);
     }
     scroll.append(rows);
-    if (d.effects.length > 0) {
+    const effects = [...d.effects];
+    if (d.kind !== 'locked' && d.kind !== 'maxed') {
+      const p = this.model.getProgress();
+      const current = computeStats(p, this.model.data);
+      const next = computeStats({ ...p, levels:{ ...p.levels, [d.id]:(p.levels[d.id] ?? 0) + 1 } }, this.model.data);
+      for (const [i, effect] of def.effects.entries()) {
+        const key = effect.stat, stat = STAT_TEXT[key];
+        if (!stat || effect.op === 'set') continue;
+        const read = (from: typeof current): unknown => key.split('.').reduce<unknown>((o, field) =>
+          o && typeof o === 'object' ? (o as Record<string, unknown>)[field] : undefined, from);
+        const a = read(current), b = read(next);
+        if (typeof a !== 'number' || typeof b !== 'number') continue;
+        const fmt = (n: number) => stat.unit === 'pct' ? trim(n * 100, 1) + '%' :
+          key.endsWith('.halfWidth') ? trim(n * 2, 2) + ' m' :
+          trim(n, 3) + (stat.unit === 'm' ? ' m' : key === 'chargeTime' ? ' s' : key === 'flightSpeed' ? ' m/s' : '');
+        effects[i] = stat.label + '  ' + fmt(a) + ' → ' + fmt(b);
+      }
+    }
+    if (effects.length > 0) {
       const ul = el('ul', 'tree-effects');
-      for (const t of d.effects) ul.append(el('li', '', t));
+      for (const t of effects) ul.append(el('li', '', t));
       scroll.append(ul);
+    }
+    if (d.kind !== 'locked' && previewMembers(def, party).length) {
+      const preview = el('button', 'tree-btn tree-preview', '▷  Preview');
+      preview.type = 'button';
+      preview.addEventListener('click', () => previewSkill(this.map, def, party));
+      scroll.append(preview);
+    }
+    if (d.canBuy) {
+      const { count, cost } = this.model.quote(5);
+      if (count > 1) {
+        const batch = el('button', 'tree-btn tree-batch', 'Upgrade +' + count);
+        batch.type = 'button';
+        batch.append(el('span', 'hud-coin'), el('b', '', formatCost(cost)));
+        batch.addEventListener('click', () => this.purchase(count));
+        scroll.append(batch);
+      }
     }
     if (d.reason) scroll.append(el('b', 'r-' + d.kind, d.reason));
     if (team) this.teamPicker(scroll, d.id);

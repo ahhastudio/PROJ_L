@@ -87,9 +87,12 @@ it('음량이 없던 옵션과 음소거를 유지하며 범위를 벗어난 값
   let data = '{"mouse":0.6,"shake":0}';
   const kv = { getItem: () => data, setItem: (_: string, v: string) => { data = v; }, removeItem: vi.fn() };
   const options = loadOptions(kv);
-  expect(options).toEqual({ mouse: .6, shake: 0, volume: .7 });
+  expect(options).toEqual({ mouse: .6, shake: 0, volume: .7, music: .7 });
   saveOptions(kv, { ...options, volume: 0 });
   expect(loadOptions(kv).volume).toBe(0);
+  expect(loadOptions(kv).music).toBe(.7);
+  data = '{"volume":0}';
+  expect(loadOptions(kv).music).toBe(0);
   data = '{"volume":2}';
   expect(loadOptions(kv).volume).toBe(1);
 });
