@@ -1,3 +1,4 @@
+import { DETAILED, ILLUSTRATED } from './art-direction';
 // 습격의 떼를 그린다: 종류마다 가까운 몸(도형 배우를 한 덩어리로 구운 것)과 먼 몸(덩어리 둘) 인스턴스 메시.
 // 걷는 흔들림은 꼭짓점 셰이더가 만들고, 쓰러진 몸은 잠깐 날아가 사라진다.
 import * as THREE from 'three';
@@ -80,6 +81,7 @@ export function mobBodies(type: string, height: number, radius: number): { near:
 
 export class HordeView {
   private readonly root = new THREE.Group();
+  private contacts?: THREE.InstancedMesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
   private readonly kinds = new Map<string, Kind>();
   private readonly time = { value: 0 };
   private monsters: readonly Monster[] = [];
@@ -100,6 +102,18 @@ export class HordeView {
   start(monsters: readonly Monster[]): void {
     this.stop();
     this.monsters = monsters;
+    // 높은 시점에서도 발밑이 잔디와 구별되도록 살아 있는 무리의 접지 그림자를 한 번에 그린다.
+    if (ILLUSTRATED && monsters.length) {
+      const plane = new THREE.CircleGeometry(1, 9).rotateX(-Math.PI / 2);
+      const ink = new THREE.MeshBasicMaterial({
+        color: 0x281734, transparent: true, opacity: .58, depthWrite: false, fog: false,
+      });
+      this.contacts = new THREE.InstancedMesh(plane, ink, monsters.length);
+      this.contacts.frustumCulled = false;
+      this.contacts.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.contacts.count = 0;
+      this.root.add(this.contacts);
+    }
     const counts = new Map<string, Monster[]>();
     for (const m of monsters) { const l = counts.get(m.type); if (l) l.push(m); else counts.set(m.type, [m]); }
     for (const [type, l] of counts) {
@@ -113,6 +127,13 @@ export class HordeView {
   }
 
   stop(): void {
+    if (this.contacts) {
+      this.root.remove(this.contacts);
+      this.contacts.geometry.dispose();
+      this.contacts.material.dispose();
+      this.contacts.dispose();
+      this.contacts = undefined;
+    }
     for (const k of this.kinds.values()) for (const l of [k.near, k.far]) {
       this.root.remove(l.mesh);
       l.mesh.geometry.dispose();
@@ -150,14 +171,21 @@ export class HordeView {
     if (!this.root.visible) return;
     this.time.value += dt;
     for (const k of this.kinds.values()) k.near.n = k.far.n = 0;
+    const contacts = this.contacts;
+    if (contacts) contacts.count = 0;
     for (const m of this.monsters) {
       if (!m.alive) continue;
       const k = this.kinds.get(m.type)!;
       const s = sizeOf(m.id);
+      if (contacts) {
+        const r = s * Math.min(2.3, m.radius * 1.26);
+        contacts.setMatrixAt(contacts.count++, this.m4.makeScale(r, 1, r * .81).setPosition(m.wx - .24*r, .07, -m.wy));
+      }
       this.q.setFromEuler(this.e.set(0, m.raidYaw ?? Math.atan2(-m.wx, m.wy), 0));
       const layer = m.boss || Math.hypot(m.wx - focusX, m.wy - focusY) < NEAR ? k.near : k.far;
       this.put(layer, this.pos.set(m.wx, 0, -m.wy), this.scl.setScalar(s), phaseOf(m));
     }
+    if (contacts) contacts.instanceMatrix.needsUpdate = true;
     for (let i = this.corpses.length - 1; i >= 0; i--) {
       const c = this.corpses[i];
       c.t += dt;
@@ -190,6 +218,7 @@ export class HordeView {
     phase.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aPhase', phase);
     const mat = toonMaterial(0xffffff, { vertexColors: true });
+    if (DETAILED) mat.defines!.INK_CROWD = 1;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.time;
       shader.vertexShader = `attribute float aPhase;\nuniform float uTime;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>

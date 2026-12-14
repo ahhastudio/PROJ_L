@@ -1,3 +1,4 @@
+import { ILLUSTRATED } from './art-direction';
 // 마당: 한가운데 집, 둘레 둥근 울타리와 정북 문, 문에서 울타리 문까지 오솔길, 사방에 흩어진 소품.
 // 카메라와 파티 사이를 가리는 것(집·나무·소품·울타리 칸)은 흐려진다: 집은 반투명, 나머지는 사라진다.
 // 카메라가 몸통 안에 들어가면 아예 숨긴다. 판정은 src/yard-occlusion.ts(이력이 있어 가장자리에서 깜빡이지 않는다).
@@ -131,7 +132,8 @@ export class Yard {
     this.fadeIfTall(mb, stage);
 
     const tree = (kind: PropKind, r: number, deg: number, s: number): void => {
-      const m = new THREE.Mesh(models[kind].geometry, toonMaterial(0xffffff, { vertexColors: true }));
+      const m = new THREE.Mesh(models[kind].display ?? models[kind].geometry, toonMaterial(0xffffff, { vertexColors: true }));
+      if (ILLUSTRATED) m.material.defines = { ...m.material.defines, INK_FOLIAGE: 1 };
       if (models[kind].outline > 0) addOutline(m, models[kind].outline);
       m.scale.setScalar(s);
       add(m, r, deg, deg * 7);

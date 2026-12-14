@@ -1,3 +1,4 @@
+import { DETAILED } from './art-direction';
 // 이벤트 중간보스. +z가 정면이고 발밑이 원점이다. 몸, 머리, 양손과 양발만 따로 움직인다.
 import * as THREE from 'three';
 import { box, cone, cyl, limb, merge, part } from './models';
@@ -116,6 +117,62 @@ export const FIELD_BOSS_BUILDERS = {
   yeti_bro: () => fieldBoss('yeti_bro'),
 };
 
+// 휴식 자세에서 붙인 실루엣 장식. 기존 두 장식 메시 안에 합치고 항상 얼굴 앞을 비운다.
+function regalia(kind: string, head: Pieces, chest: Pieces): void {
+  const ring = (x: number, y: number, z: number, r: number) =>
+    part(new THREE.TorusGeometry(r,.021,5,12),gold,{x,y,z});
+  const cut = (x: number, y: number, z: number, size: number, color: number) =>
+    part(new THREE.OctahedronGeometry(size),color,{x,y,z,sy:1.43,sz:.52});
+  switch (kind) {
+    case 'goblin':
+      head.push(ring(-.853,1.389,.006,.109),cut(-.855,1.252,.013,.064,gold));
+      break;
+    case 'orc':
+      // 앞치마와 같은 식당의 빨간 두건. 매듭 한쪽을 더 길게 뺀다.
+      head.push(part(cyl(.442,.559,.137,20),red,{y:1.827,z:.047,sz:.97,rz:-.045}),
+        puff(red,-.48,1.82,-.035,.124,.09,.092),
+        part(cone(.102,.35,5),red,{x:-.65,y:1.907,z:-.055,rz:1.04}),
+        part(cone(.084,.29,5),0x991d36,{x:-.635,y:1.756,z:-.08,rz:1.99}));
+      break;
+    case 'skeleton':
+      head.push(part(cyl(.278,.278,.05,12),ink,{x:.212,y:1.968,rz:-.24}),
+        part(cyl(.195,.173,.24,10),0x413851,{x:.249,y:2.092,rz:-.24}),
+        part(cyl(.19,.19,.066,10),0x9f3751,{x:.229,y:2.03,rz:-.24}));
+      break;
+    case 'golem':
+      for (let j=0;j<3;j++) head.push(part(new THREE.OctahedronGeometry(.084),j===1?0x4dcad5:0x93ffde,
+        {x:-.51+j*.089,y:1.874+.068*(j%2),z:.204,sy:j===1?2.52:1.76,rz:.84-j*.39}));
+      break;
+    case 'demon':
+      for (const s of sides) head.push(ring(s*.633,1.381,.067,.083),cut(s*.633,1.275,.072,.058,0xffb14a));
+      break;
+    case 'miniboss':
+      for (const s of sides) chest.push(part(box(.105,.36,.055),s>0?red:0xa71a30,
+        {x:.06*s,y:.752,z:.463,rz:s*.29}));
+      chest.push(cut(0,.884,.482,.122,gold),cut(0,.887,.539,.075,red));
+      break;
+    case 'gatekeeper':
+      for (const s of sides) {
+        head.push(part(box(.17,.043,.04),gold,{x:.14*s,y:1.952,z:.521,rz:.32*s}));
+        chest.push(puff(gold,.432*s,1.075,.045,.18,.083,.19));
+        for (let j=0;j<3;j++) chest.push(part(cyl(.019,.014,.108,5),cream,{x:s*(.405+.061*j),y:.994,z:.21-.026*j}));
+      }
+      break;
+    case 'demonLord':
+      // 왕관 위의 보석 테두리와 깊게 패인 망토 칼라
+      head.push(cut(0,2.133,.366,.155,0xffc544),cut(0,2.14,.422,.105,0xaa113c),
+        cut(-.018,2.185,.481,.03,0xffcca7));
+      for (const s of sides) {
+        head.push(cut(.619*s,1.305,.106,.062,red));
+        chest.push(part(cone(.246,.57,5),0x671534,{x:s*.488,y:1.16,z:-.215,rz:-s*.66}),
+          part(cone(.18,.17,5),gold,{x:s*.629,y:1.342,z:-.214,rz:-s*.66}),
+          puff(cream,.444*s,1.054,.092,.215,.114,.222),
+          cut(.441*s,1.04,.31,.084,gold),cut(.441*s,1.04,.353,.043,red));
+      }
+      break;
+  }
+}
+
 /** 기존 애니메이션을 따라가는 장식. 모델의 휴식 자세 좌표로 만든 뒤 머리/가슴 뼈에 고정한다. */
 export function dressMonster(scene: THREE.Object3D, kind: string): void {
   const head: Pieces = [], chest: Pieces = [];
@@ -138,9 +195,12 @@ export function dressMonster(scene: THREE.Object3D, kind: string): void {
     chest.push(part(box(0.1, 0.19, 0.06), red, { x: 0.23, y: 0.94, z: 0.34 }),
       part(new THREE.OctahedronGeometry(0.101), gold, { x: 0.23, y: 0.85, z: 0.39, sz: 0.5 }));
   }
+  if (DETAILED) regalia(kind, head, chest);
   for (const [name, parts] of [['Head', head], ['spine_03', chest]] as const) {
     if (!parts.length) continue;
-    const bone = scene.getObjectsByProperty('name', name).find((o) => o instanceof THREE.Bone);
+    // GLTFLoader의 이름 중복 처리로 머리 메시가 Head, 뼈가 Head_1이 되는 모델도 있다.
+    const bone = scene.getObjectsByProperty('isBone', true)
+      .find(o => o.name === name || (DETAILED && o.userData.name === name));
     if (!bone) continue;
     const detail = new THREE.Mesh(merge(parts), toonMaterial(0xffffff, { vertexColors: true }));
     scene.add(detail);

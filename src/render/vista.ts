@@ -1,3 +1,4 @@
+import { ILLUSTRATED } from './art-direction';
 // 원경: 상세 소품 반경 밖, 10km 끝까지 사방을 실제 위치·실제 크기의 단순한 큰 덩어리로 채운다
 // (숲의 수관, 언덕과 마을, 바위 능선과 메사, 첨탑과 용암빛). 끝 너머에는 지평선 산맥.
 // 180m 칸마다 결정적 해시로 고르고, 2km 타일 × 종류별 InstancedMesh로 묶어 타일 단위로 시야 밖을 버린다.
@@ -252,6 +253,7 @@ export class Vista {
     const up = new THREE.Vector3(0, 1, 0);
     const c = new THREE.Color();
     const tint = new THREE.Color();
+    const peakTint = new THREE.Color(0x9bceff);
     for (let i = 0; i < HORIZON_PEAKS; i++) {
       const b = ((i + hash2(i, 0, 41, 0) * 0.8) / HORIZON_PEAKS) * Math.PI * 2;
       const r = 12500 + hash2(i, 0, 41, 1) * 6500;
@@ -260,7 +262,9 @@ export class Vista {
       const wdt = 900 + hash2(i, 0, 41, 3) * 1300;
       simToWorld(r * Math.sin(b), r * Math.cos(b), p);
       q.setFromAxisAngle(up, hash2(i, 0, 41, 4) * Math.PI * 2);
-      s.set(wdt, h, wdt);
+      // 북쪽 골짜기를 비워 두고 양쪽 봉우리는 겹쳐 보이도록 높인다.
+      const rise = ILLUSTRATED ? 1 + north * (.4 + .68 * hash2(i, 0, 41, 6)) : 1;
+      s.set(wdt, h * rise, wdt);
       m.compose(p, q, s);
       mesh.setMatrixAt(i, m);
       weights.atPolar(r, b);
@@ -269,6 +273,7 @@ export class Vista {
         tint.setHex(PEAK_COLOR[THEMES[t]]).multiplyScalar(weights.theme[t]);
         c.add(tint);
       }
+      if (ILLUSTRATED) c.multiply(peakTint);
       mesh.setColorAt(i, c.multiplyScalar(0.85 + hash2(i, 0, 41, 5) * 0.3));
     }
     mesh.frustumCulled = false;

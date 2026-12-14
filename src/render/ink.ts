@@ -1,3 +1,5 @@
+import { ARMOUR, BRUSH, COSTUME, GROVE, MASONRY, NIGHTCAP } from './brushwork';
+import { DETAILED, ILLUSTRATED } from './art-direction';
 // 잉크 만화풍(주소에 ?ink=0을 붙이면 끈다): 그늘의 펜 빗금과 얼룩진 색은 툰 재질에서, 안쪽 잉크선과 종이 느낌은 화면 한 장에서 그린다.
 // 빗금은 물체 자리에 붙어 움직이고, 멀어지면 굵기를 유지하며 성기어진다.
 import * as THREE from 'three';
@@ -6,6 +8,7 @@ import { toonTarget } from './toon';
 export const INK = typeof location !== 'undefined' && new URLSearchParams(location.search).get('ink') !== '0';
 
 const VERT_PARS = /* glsl */ `
+${DETAILED ? 'varying vec3 vRest;' : ''}
 varying vec3 vInkP; varying vec3 vInkN;
 `;
 const VERT_MAIN = /* glsl */ `
@@ -16,6 +19,7 @@ const VERT_MAIN = /* glsl */ `
   #endif
   vInkP = position * vec3(length(inkM[0].xyz), length(inkM[1].xyz), length(inkM[2].xyz));
   vInkN = normal;
+  ${DETAILED ? 'vRest = position;' : ''}
 }
 `;
 const FRAG_PARS = /* glsl */ `
@@ -64,11 +68,82 @@ const FRAG_MAIN = /* glsl */ `
 }
 `;
 
+// 펜의 시작과 끝을 가늘게 뺀 한 방향 선. 화면 한 점보다 촘촘해지면 사라진다.
+const PEN = /* glsl */ `
+float nib(vec2 p, float weight) {
+  float phase = p.x + .08 * sin(p.y * 1.4 + p.x * .55);
+  float aa = max(.02,fwidth(phase));
+  float run = fract(p.y * .19 + fract(floor(phase) * .618) * 2.7);
+  float width = weight * smoothstep(.0,.35,run) * (1. - smoothstep(.45,1.,run));
+  return (1. - smoothstep(width-aa*.5, width+aa*.5, abs(fract(phase)-.5)))
+    * min(1.,width/aa*2.) * (1. - smoothstep(.22,.52,aa));
+}
+`;
+
+const PAINT = /* glsl */ `
+#if NUM_DIR_LIGHTS > 0
+{
+  vec3 sunDir = directionalLights[0].direction;
+  vec3 full = BRDF_Lambert(diffuseColor.rgb) * directionalLights[0].color;
+  float key = dot(reflectedLight.directDiffuse,vec3(1.)) / max(dot(full,vec3(1.)),.00001);
+  float shade = 1. - smoothstep(.46,.91,key);
+  float occlusion = 1. - smoothstep(.05,.59,key);
+  #ifdef INK_CROWD
+    // 습격의 인스턴스는 몇 픽셀에 불과하다. 큰 색면과 명암 경계만 남긴다.
+    outgoingLight *= mix(vec3(1.04,1.,.96),vec3(.60,.61,.86),shade);
+    outgoingLight += vec3(.006,.005,.017)*shade;
+  #elif defined(INK_GROUND)
+    outgoingLight *= mix(vec3(1.),vec3(.66,.76,1.18),occlusion);
+    outgoingLight += diffuseColor.rgb * vec3(.0,.024,.085) * occlusion;
+  #else
+    float dist = length(vViewPosition);
+    float detail = 1. - smoothstep(12.,42.,dist);
+    vec3 eye = normalize(vViewPosition);
+    // 축을 갈아타지 않고 물체 좌표에 비스듬히 투영해 둥근 면에서도 획이 이어진다.
+    vec2 q = vInkP.xy + vInkP.z * vec2(.74,-.26);
+    float stroke = detail > .0 ? inkNoise(vInkP * 3.7) : .5;
+    // 세 단계 명암에 보랏빛 반사광, 역광 테두리, 빛을 향한 선명한 색면
+    float nl = dot(normal,sunDir);
+    float ndv = max(0.,dot(normal,eye));
+    float light = smoothstep(.76,.81,nl + .17*(stroke-.5)) * smoothstep(.75,.96,key);
+    float rim = (1. - smoothstep(.22,.39,ndv)) * smoothstep(.03,.74,nl) * detail;
+    outgoingLight *= mix(vec3(1.06,1.,.98),vec3(.65,.64,.95),shade);
+    outgoingLight += vec3(.012,.009,.035) * shade * (.45 + .55 * (1. - ndv));
+    outgoingLight *= 1. + detail * (.11 * (stroke-.5) + .075 * step(.64,stroke));
+    outgoingLight += (diffuseColor.rgb * vec3(.13,.105,.039) + vec3(.045,.031,.015)) * light;
+    #ifndef USE_MAP
+      outgoingLight += vec3(.39,.26,.105) * rim;
+      vec2 pen = mat2(.84,-.54,.54,.84)*q;
+      float ink = nib(pen * 10.,.13) * (.45 + .55 * stroke);
+      ink = max(ink, nib(pen * 3.5,.12) * smoothstep(4.,11.,dist));
+      outgoingLight *= 1. - ink * detail * (.57 * shade + .2 * occlusion);
+      #ifdef INK_HAIR
+        float lock = inkNoise(vInkP * vec3(27.,8.,25.));
+        float gloss = dot(normal,normalize(eye+sunDir)) + .16 * (lock-.5);
+        outgoingLight += vec3(.18,.091,.038) * smoothstep(.93,.98,gloss) * detail;
+        outgoingLight *= 1. - .25 * smoothstep(.67,.75,lock) * detail;
+      #endif
+      ${DETAILED ? COSTUME + NIGHTCAP + ARMOUR + MASONRY : ''}
+      ${DETAILED ? GROVE : `
+      #ifdef INK_FOLIAGE
+        // 잎 무더기는 밝고 어두운 색면, 줄기는 세로로 갈라진 결
+        float green = smoothstep(.0,.07,diffuseColor.g - diffuseColor.r);
+        float fleck = detail > .0 ? inkNoise(vInkP * mix(vec3(14.,1.6,14.),vec3(4.5,8.,4.5),green)) : .5;
+        outgoingLight *= 1. - .32 * detail * smoothstep(.62,.69,fleck);
+        outgoingLight += vec3(.117,.106,.033) * detail * smoothstep(.66,.72,1.-fleck) * (1.-shade);
+      #endif
+      `}
+    #endif
+  #endif
+}
+#endif
+`;
+
 /** 툰 재질의 셰이더에 빗금을 넣는다(재질을 처음 컴파일하기 전에 한 번). */
 function patchToon(): void {
   const s = THREE.ShaderLib.toon;
   s.vertexShader = s.vertexShader.replace('void main() {', `${VERT_PARS}void main() {`).replace('#include <fog_vertex>', `#include <fog_vertex>\n${VERT_MAIN}`);
-  s.fragmentShader = s.fragmentShader.replace('void main() {', `${FRAG_PARS}void main() {`).replace('#include <opaque_fragment>', `${FRAG_MAIN}\n#include <opaque_fragment>`);
+  s.fragmentShader = s.fragmentShader.replace('void main() {', `${FRAG_PARS}${ILLUSTRATED ? PEN : ''}${DETAILED ? BRUSH : ''}void main() {`).replace('#include <opaque_fragment>', `${ILLUSTRATED ? PAINT : FRAG_MAIN}\n#include <opaque_fragment>`);
 }
 if (INK) patchToon();
 
@@ -98,6 +173,17 @@ void main() {
   vec3 c = texture2D(tColor, vUv).rgb;
   // 색: 채도를 조금 낮추고 대비를 올린 뒤 종이 결
   float y = dot(c, vec3(0.299, 0.587, 0.114));
+  #ifdef ILLUSTRATED
+    // 따뜻한 빛, 남색 먹, 화면 바깥의 약한 감광. 중간 밝기에서만 종이 결을 보인다.
+    c = mix(vec3(y), c, 1.035);
+    c = mix(c, c*c*(3.-2.*c),.35);
+    c += vec3(.019,.016,.049) * (1. - smoothstep(.08,.64,y));
+    c *= vec3(1.015,1.,.975);
+    c += (hash(gl_FragCoord.xy)-.5)*.024*y*(1.-y)*4.;
+    vec2 v = vUv - vec2(.5,.53);
+    c *= 1. - .15 * smoothstep(.085,.55,dot(v,v));
+    gl_FragColor = vec4(mix(c,vec3(.068,.042,.098),edge*.96),1.);
+  #else
   c = mix(vec3(y), c, 0.9);
   c = mix(c, c * c * (3.0 - 2.0 * c), 0.4);
   c *= vec3(1.02, 0.99, 0.93);
@@ -106,6 +192,7 @@ void main() {
   vec2 v = vUv - 0.5;
   c *= 1.0 - 0.16 * smoothstep(0.25, 0.75, dot(v, v) * 1.6);
   gl_FragColor = vec4(mix(c, vec3(0.06, 0.04, 0.06), edge), 1.0);
+  #endif
 }`;
 
 /** 잉크용 그림의 MSAA 표본 수. 휴대폰(특히 iOS)은 다중 표본 깊이를 옮겨 담다 깨져서 땅에 얼룩이 남으므로 끈다.
@@ -132,6 +219,7 @@ export class InkPass {
     this.target.texture.internalFormat = 'RGBA8';
     (this.target as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true;
     this.mat = new THREE.ShaderMaterial({
+      defines: ILLUSTRATED ? { ILLUSTRATED: 1 } : {},
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: POST,
       uniforms: { tColor: { value: this.target.texture }, tDepth: { value: this.target.depthTexture }, uRes: { value: new THREE.Vector2() }, uFar: { value: 1 }, uDpr: { value: 1 } },
       depthTest: false, depthWrite: false, toneMapped: false,

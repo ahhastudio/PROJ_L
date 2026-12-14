@@ -1,3 +1,4 @@
+import { DETAILED } from './art-direction';
 // 집의 각 단계는 같은 문 위치와 외곽선 스텐실을 쓴다. 잔해는 마당 원점 기준이다.
 import * as THREE from 'three';
 import { bakedProp } from './prop-assets';
@@ -15,6 +16,7 @@ function model(name: string, isHouse = false): THREE.Mesh | null {
   if (!geo) return null;
   const mesh = new THREE.Mesh(geo, toonMaterial(0xffffff, { vertexColors: true }));
   mesh.name = name;
+  if (DETAILED && isHouse) mesh.material.defines!.INK_COTTAGE = 1;
   if (isHouse) addOutline(mesh, 0.05, 'house');
   else if (name !== 'yardMud') addOutline(mesh, 0.018);
   return mesh;

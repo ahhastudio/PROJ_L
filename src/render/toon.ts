@@ -1,3 +1,4 @@
+import { ILLUSTRATED } from './art-direction';
 // 툰 재질과 뒤집힌 외곽선(inverted hull)
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -39,7 +40,7 @@ export function toonMaterial(color: number, opts: ToonOptions = {}): THREE.MeshT
   return mat;
 }
 
-const OUTLINE_COLOR = 0x241820;
+const OUTLINE_COLOR = ILLUSTRATED ? 0x20162b : 0x241820;
 /** 외곽선 껍데기를 눈길 방향으로 뒤로 미는 거리(두께의 배수). */
 const OUTLINE_PUSH = 3;
 // 한 모델의 모든 불투명 부품은 스텐실 번호를 공유한다. 0은 배경이다.
@@ -71,7 +72,7 @@ function outlineMaterial(thickness: number, ref: number): THREE.MeshBasicMateria
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
-      `#include <begin_vertex>\ntransformed += normalize(normal) * ${thickness.toFixed(4)};`,
+      `#include <begin_vertex>\ntransformed += normalize(normal) * ${thickness.toFixed(4)}${ILLUSTRATED ? ' * (1.03 - .23 * normal.y - .09 * normal.x)' : ''};`,
     ).replace(
       // 눈길 방향으로 두께의 몇 배만큼 뒤로 민다: 윤곽에서는 그대로 보이고, 코처럼 튀어나온 곳의 껍데기가 얼굴을 뚫고 나와 고리를 그리지 않는다
       '#include <project_vertex>',

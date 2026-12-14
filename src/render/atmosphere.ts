@@ -1,6 +1,8 @@
 // 하늘·대기 원근·빛.
 // 대기 원근: three의 선형 안개 식을 바꿔, 먼 것이 지평선 색 쪽으로 hazeMax까지만 흐려지게 한다(불투명이 되지 않는다).
 // 그래서 10km 밖 마왕성도 확대하면 형체가 남는다. THREE.Fog의 near/far 자리에 hazeMax/hazeScale을 넣는다.
+import { DETAILED, ILLUSTRATED } from './art-direction';
+import { paintSky } from './panorama';
 import * as THREE from 'three';
 import { CAMERA_FAR, type Stage } from './scene';
 import { smoothstep, type Palette } from './palettes';
@@ -13,12 +15,18 @@ THREE.ShaderChunk.fog_fragment = /* glsl */ `
   #else
     // 대기 원근: fogNear = 최대 흐림(0..1), fogFar = 흐림이 e배가 되는 거리
     float fogFactor = fogNear * ( 1.0 - exp( - vFogDepth / fogFar ) );
+    ${ILLUSTRATED ? 'fogFactor += (fogNear - fogFactor) * .34 * smoothstep(24., 300., vFogDepth) * (1. - smoothstep(.25, .9, abs(viewMatrix[1].z)));' : ''}
+  #endif
+  #ifdef INK_KEEP
+    // 근거리에서는 성벽의 틈과 창을 선명하게, 원경에서는 기존 대기색으로 수렴.
+    fogFactor *= mix(.52,1.,smoothstep(350.,1500.,vFogDepth));
   #endif
   gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
 #endif
 `;
 
 /** 그림자를 지는 둘레(m). */
+const BOUNCE = new THREE.Color(0x8976aa);
 const SHADOW_RANGE = 36;
 const SHADOW_RANGE_HIGH = 140;
 
@@ -55,6 +63,7 @@ export class Atmosphere {
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geo.getAttribute('position').count * 3), 3));
     geo.computeBoundingSphere();
     const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false });
+    if (ILLUSTRATED) paintSky(mat, this.hor);
     this.sky = new THREE.Mesh(geo, mat);
     this.sky.renderOrder = -10;
     this.sky.frustumCulled = false;
@@ -72,6 +81,16 @@ export class Atmosphere {
     this.hemi.intensity = p.hemi;
     this.sun.color.setHex(p.sun);
     this.sun.intensity = p.sunI;
+    if (ILLUSTRATED) {
+      this.hemi.color.multiplyScalar(.94);
+      this.hemi.groundColor.lerp(BOUNCE, .55);
+      this.sun.intensity *= 1.11;
+      if (DETAILED) {
+        // 강한 햇빛이 흰 옷의 주름을 날리지 않도록 밝은 지역에서만 직사광을 누른다.
+        this.sun.intensity *= 1 - .075 * smoothstep(1.45, 2.1, p.sunI);
+        this.hemi.color.b *= 1.06;
+      }
+    }
     this.sky.position.copy((inset ?? this.stage.camera).position);
     this.sun.shadow.intensity = inset ? 0 : 1;
     // 습격처럼 높이서 내려다볼 때는 그림자도 넓게
