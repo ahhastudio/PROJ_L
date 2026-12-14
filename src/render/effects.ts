@@ -3,6 +3,7 @@
 // 모든 것은 stage.origin(떠다니는 원점) 아래 sim 세계 좌표에 simToWorld / Stage.place로 놓인다.
 // 기술과 explode·projEnd 이벤트의 d·x는 그 기술의 발사 좌표계라 toWorld(d, x, ox, oy, bearing)로 바꾼다.
 // 숫자는 캔버스 글자 스프라이트(HTML 아님).
+import { RelicFx } from './relic-fx';
 import { viewScale } from '../chase';
 import * as THREE from 'three';
 import { GAME_DATA } from '../sim/data';
@@ -178,6 +179,8 @@ export class Effects {
   private readonly lightGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   /** 지금 보이는 기술 속도(m/s, 배속 포함): 꼬리 길이 */
   private flightSpeed = 40;
+  private relicFx?: RelicFx;
+  clearRelics(): void { this.relicFx?.clear(); }
 
   /**
    * world를 주면 'sanctuary' 이벤트에 성역 띠를 펼친다.
@@ -313,6 +316,9 @@ export class Effects {
   onEvent(e: SimEvent, projectiles: Projectile[]): void {
     if (e.type === 'launch') { if (this.launched.size > 64) this.launched.clear(); this.launched.add(e.projId); return; }
     switch (e.type) {
+      case 'relic':
+        (this.relicFx ??= new RelicFx(this.stage)).emit(e);
+        return;
       case 'hit': {
         const showNumber = !this.quiet && this.numberBudget > 0;
         if (this.burstBudget <= 0 && !showNumber) return;
@@ -459,7 +465,6 @@ export class Effects {
 
   /** 살아 있는 기술마다 모양을 하나씩 붙이고(발사 방위를 향하게), 끝난 기술의 모양은 거둔다. showOnly: 보여 주기만 하는 작은 기술(소품을 부수지 않는다). */
   sync(projectiles: Projectile[], showOnly = false): void {
-    const size = showOnly ? SHOW_ONLY_SCALE : 1;
     const seen = new Set<number>();
     for (const p of projectiles) {
       this.remember(p);
@@ -472,6 +477,7 @@ export class Effects {
         }
         continue;
       }
+      const size = (showOnly ? SHOW_ONLY_SCALE : 1) * (p.giant ?? 1);
       seen.add(p.id);
       this.lastBearing = p.bearing;
       let v = this.visuals.get(p.id);
@@ -487,7 +493,7 @@ export class Effects {
         if (p.union) {
           setUnionArms(v, p.union.members);
           setUnionBody(v, p.union.id);
-          const open = p.union.members.filter((c) => this.beastsOpen.includes(c));
+          const open = p.extra ? [] : p.union.members.filter((c) => this.beastsOpen.includes(c));
           v.beasts?.setMembers(p.union.members, open);
           v.age = open.length > 0 && v.beasts?.ready ? 0 : Infinity;
           v.beastList = open;
@@ -533,6 +539,7 @@ export class Effects {
         ox = off.dx * k; oy = off.dy * k; oh = off.dh * k;
       }
       this.stage.place(v.group, w.wx + ox, w.wy + oy, Math.max(0, v.height + this.trailLift + oh), p.bearing + (v.yaw ?? 0));
+      if (p.extra || p.giant) this.relicFx?.trail(p, v.group.position);
       // 꺾는 쪽으로 몸을 틀고 기울인다
       const lean = p.d > v.lastD + 1e-6 && p.cls !== 'mage' ? Math.atan2((p.lane ?? 0) - (v.lastLane ?? 0), p.d - v.lastD) : 0;
       v.yaw = (v.yaw ?? 0) + (Math.max(-0.5, Math.min(0.5, lean * 1.5)) - (v.yaw ?? 0)) * 0.2;
@@ -586,13 +593,22 @@ export class Effects {
   }
 
   /** 기술이 (lastD, lastX)에서 지금 자리까지 지나간 폭 안의 소품을 부순다(높이 지나가면 그 아래는 남는다). */
-  private breakSegment(p: Projectile, lastD: number, lastX: number): void {
+  /** 곡괭이 판정은 파편 예산과 무관하게 고정 시뮬레이션 간격에서 먼저 수행한다. */
+  readonly breakTerrain: NonNullable<import('../sim/relic-combat').RelicCombat['breakTerrain']> = (p, lastD, lastX, broken, blast) => {
+    const onBreak = (prop: BrokenProp) => { broken(prop); this.onPropBreak(prop); };
+    if (!blast) return this.breakSegment(p, lastD, lastX, onBreak);
+    const w = toWorld(blast.d, blast.x, p.ox, p.oy, p.bearing);
+    const h = blast.pulse ? 0 : Math.max(0, projectileHeight(p, blast.d) - blast.radius);
+    this.world?.breakProps(w.wx, w.wy, w.wx, w.wy, blast.radius, onBreak, h, h);
+  };
+
+  private breakSegment(p: Projectile, lastD: number, lastX: number, onBreak = this.onPropBreak): void {
     if (!this.world) return;
     const a = toWorld(lastD, lastX, p.ox, p.oy, p.bearing);
     const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
     const hw = isWave(p.cls) ? this.waveHalfWidth(p.cls) : p.cls === 'archer' ? this.archerHalfWidth
       : p.union ? p.union.halfWidth * (1 + (p.grown ?? 0)) : this.mageHalfWidth;
-    this.world.breakProps(a.wx, a.wy, w.wx, w.wy, hw, this.onPropBreak, projectileHeight(p, lastD), projectileHeight(p, p.d));
+    this.world.breakProps(a.wx, a.wy, w.wx, w.wy, hw * (p.union ? 1 : p.giant ?? 1), onBreak, projectileHeight(p, lastD), projectileHeight(p, p.d));
   }
 
   /** 기술의 발사 좌표계를 기억한다(가장 오래된 것부터 잊는다). */
@@ -705,6 +721,7 @@ export class Effects {
     this.popBudget = beasts ? 0 : POP_BUDGET;
     this.pulseBudget = beasts ? 0 : PULSE_BUDGET;
     this.chain.update(dt);
+    this.relicFx?.update(dt);
     this.updatePops(this.blobs, dt);
     this.updatePops(this.rings, dt);
     this.time += dt;

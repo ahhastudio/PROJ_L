@@ -97,7 +97,7 @@ export class Horde {
     }
     const fade = Math.exp(-DAMP * dt);
     for (const m of this.monsters) {
-      if (!m.alive) continue;
+      if (!m.alive || m.frozen) continue;
       const dist = Math.max(0.01, Math.hypot(m.wx, m.wy));
       const ux = -m.wx / dist, uy = -m.wy / dist;
       if (m.boss) {

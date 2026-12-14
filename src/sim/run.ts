@@ -1,3 +1,4 @@
+import { RelicCombat, relicReach } from './relic-combat';
 import { burnDemonic, createProjectile, shotLife, stepProjectile } from './projectiles';
 import { WONDER_PREFIX, peacefulAt } from './field';
 import { unionReach } from './union-moves';
@@ -12,6 +13,7 @@ const LANDMARK_PREFIX = 'landmark:';
  * monsters는 이벤트 id로 조회한다. 긴 들판은 비행한 만큼 이어 붙이고 거리순 목록을 따로 유지한다.
  */
 export class RunSim {
+  readonly relics = new RelicCombat();
   readonly projectiles: Projectile[] = [];
   time = 0;
   /** 기술을 좌우로 꺾는 기울기(오른쪽 +, 앞으로 1m에 옆으로 몇 m) */
@@ -57,7 +59,8 @@ export class RunSim {
       ? monsters.filter((m) => m.demonic && !m.blocksRoad && m.d <= stats.priest.reach) : [];
     let maxRadius = 0;
     for (const m of monsters) maxRadius = Math.max(maxRadius, m.radius);
-    this.margin = Math.max(stats.mage.radius, data.balance.fireArrowRadius, this.union ? unionReach(this.union) : 0) + maxRadius;
+    const radius = Math.max(stats.mage.radius, data.balance.fireArrowRadius, this.union ? unionReach(this.union) : 0);
+    this.margin = relicReach(stats, radius) + maxRadius;
   }
 
   /**
@@ -73,7 +76,7 @@ export class RunSim {
       lo = Math.min(lo, p.d);
       hi = Math.max(hi, p.d);
     }
-    if (this.launched < this.flying.length) lo = Math.min(lo, 0);   // 아직 발사 전인 기술은 집에서 출발
+    if (this.launched < this.flying.length || this.relics.waitingEcho) lo = Math.min(lo, 0);   // 아직 발사 전인 기술은 집에서 출발
     lo -= this.margin;
     hi += this.stats.flightSpeed * (this.union?.move?.speed ?? 1) * dt + this.margin;
     if (this.more && hi > this.loaded && this.loaded < this.data.balance.roadLength + this.data.balance.yardRadius) {
@@ -115,12 +118,14 @@ export class RunSim {
     if (this.time === 0 && this.stats.active.includes('priest')) {
       out.push({ type: 'sanctuary', reach: this.stats.priest.reach });
     }
+    this.relics.tick(dt, this.projectiles, this.stats, out);
     while (this.launched < this.flying.length && this.time + EPS >= this.launched * b.launchGap) {
       const cls = this.flying[this.launched];
       const p = createProjectile(this.nextProjId++, cls, this.launch, this.stats, b, 0, this.union ?? undefined);
       this.projectiles.push(p);
       this.launched++;
       out.push({ type: 'launch', cls, projId: p.id });
+      this.relics.launch(p, this.launch.shotNo ?? 0, this.stats, () => this.nextProjId++, this.projectiles, out);
     }
 
     for (const m of this.sanctified) {
@@ -130,7 +135,7 @@ export class RunSim {
     const near = this.window(dt);
     for (const p of this.projectiles) {
       p.steer = this.steer;
-      stepProjectile(p, near, this.stats, b, dt, 0, out);
+      stepProjectile(p, near, this.stats, b, dt, 0, out, this.relics);
       this.maxD = Math.max(this.maxD, Math.min(p.d, b.roadLength));
     }
     this.time += dt;
@@ -142,11 +147,12 @@ export class RunSim {
       out.push({ type: 'gems', monsterId: m.id, gold });
     }
 
+    this.relics.streaks(this.stats, out, this.monsters);
     for (const e of out) {
       if (e.type === 'sealBlocked') this.blocked = true;
       if (e.type === 'kill') { this.kills++; this.gold += e.gold; }
     }
-    const spent = this.launched >= this.flying.length && !this.projectiles.some((p) => p.alive);
+    const spent = !this.relics.pending && this.launched >= this.flying.length && !this.projectiles.some((p) => p.alive);
     if (spent || this.time >= b.maxRunSimSeconds) {
       this.finished = true;
       out.push({ type: 'finished' });
@@ -163,7 +169,9 @@ export class RunSim {
 
   /** 날아가는 기술의 남은 힘 1..0(아직 쏘기 전이면 1). */
   life(): number {
-    const p = this.projectiles[this.projectiles.length - 1];
+    let p: Projectile | undefined;
+    for (const candidate of this.projectiles) if (candidate.alive && (!p || candidate.d > p.d)) p = candidate;
+    if (!p && this.projectiles.length) return 0;
     return p ? shotLife(p, this.stats) : 1;
   }
 

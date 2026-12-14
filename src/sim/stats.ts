@@ -34,6 +34,8 @@ export const STAT_KEYS = [
   'union.power', 'union.cooldownMult', ...UNION_KEYS,
   'house.hp', 'house.fence', 'house.spikes', 'house.rest', 'house.tidy', 'house.tower',
   'item.pillow', 'item.clock', 'item.fan',
+  'relic.moons', 'relic.split', 'relic.flame', 'relic.judgment', 'relic.echo', 'relic.lightning', 'relic.pull', 'relic.eruption',
+  'relic.element', 'relic.haste', 'relic.quake', 'relic.freeze', 'relic.giant', 'relic.reset', 'relic.breath', 'relic.knights',
   'crit.chance', 'crit.damage', 'boost.full', 'boost.auto', 'boost.sun', 'gold.double', 'cost.mult', 'boss.mult', 'reach.power', 'yard.income',
 ] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
@@ -61,6 +63,8 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     'union.power': 1, 'union.cooldownMult': 1, ...(Object.fromEntries(UNION_KEYS.map((k) => [k, 1])) as Record<(typeof UNION_KEYS)[number], number>),
     'house.hp': 1, 'house.fence': 0, 'house.spikes': 0, 'house.rest': 1, 'house.tidy': 1, 'house.tower': 1,
     'item.pillow': 0, 'item.clock': 0, 'item.fan': 0,
+    'relic.moons': 0, 'relic.split': 0, 'relic.flame': 0, 'relic.judgment': 0, 'relic.echo': 0, 'relic.lightning': 0, 'relic.pull': 0, 'relic.eruption': 0,
+    'relic.element': 0, 'relic.haste': 0, 'relic.quake': 0, 'relic.freeze': 0, 'relic.giant': 0, 'relic.reset': 0, 'relic.breath': 0, 'relic.knights': 0,
     'crit.chance': 0, 'crit.damage': 1.5, 'boost.full': 1, 'boost.auto': 1, 'boost.sun': 1, 'gold.double': 0, 'cost.mult': 1, 'boss.mult': 1, 'reach.power': 0, 'yard.income': 0,
   };
 
@@ -113,6 +117,10 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     house: { hp: v['house.hp'], fence: v['house.fence'], spikes: v['house.spikes'], rest: v['house.rest'], tidy: v['house.tidy'], tower: v['house.tower'] },
     items: { pillow: v['item.pillow'], clock: v['item.clock'], fan: v['item.fan'] },
     relic: {
+      moons: v['relic.moons'], split: v['relic.split'], flame: v['relic.flame'], judgment: v['relic.judgment'],
+      echo: v['relic.echo'], lightning: v['relic.lightning'], pull: v['relic.pull'], eruption: v['relic.eruption'],
+      element: v['relic.element'], haste: v['relic.haste'], quake: v['relic.quake'], freeze: v['relic.freeze'],
+      giant: v['relic.giant'], reset: v['relic.reset'], breath: v['relic.breath'], knights: v['relic.knights'],
       critChance: v['crit.chance'], critDamage: v['crit.damage'], boostFull: v['boost.full'], boostAuto: v['boost.auto'], boostSun: v['boost.sun'],
       greed: v['gold.double'], costMult: v['cost.mult'], bossMult: v['boss.mult'], reachPower: v['reach.power'], yardIncome: v['yard.income'],
     },

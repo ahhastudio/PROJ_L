@@ -59,8 +59,12 @@ export function makeFlame(c: FxColors): THREE.Mesh<THREE.PlaneGeometry, THREE.Sh
 varying vec2 vQ;
 void main() {
   vQ = position.xy;
-  float s = length(modelMatrix[0].xyz);
-  vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+  mat4 local = modelMatrix;
+  #ifdef USE_INSTANCING
+    local *= instanceMatrix;
+  #endif
+  float s = length(local[0].xyz);
+  vec4 mv = viewMatrix * local[3];
   mv.xy += position.xy * s;
   gl_Position = projectionMatrix * mv;
   #include <logdepthbuf_vertex>

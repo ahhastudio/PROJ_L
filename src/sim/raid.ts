@@ -1,3 +1,4 @@
+import { RelicCombat, relicReach } from './relic-combat';
 import { companions } from './companions';
 import { toWorld } from './field';
 import { Horde } from './horde';
@@ -39,6 +40,8 @@ export function raidSize(index: number, data: GameData): { tier: number; count: 
 export class RaidSim {
   /** 위치의 기준은 wx·wy. step()이 끝나면 살아 있는 몬스터는 d = 집에서의 거리, x = 0. id는 배열 번호. */
   readonly monsters: Monster[] = [];
+  readonly relics = new RelicCombat(this.monsters);
+  private shotNo = 0;
   /** 나는 기술. 끝난 것은 다음 step에서 빠진다. */
   readonly projectiles: Projectile[] = [];
   /** 몰려오는 중심 방위(라디안, 0 = 정북, 시계 방향). */
@@ -85,6 +88,7 @@ export class RaidSim {
 
   constructor(private readonly data: GameData, raidIndex: number, seed: number, readonly foe: FoeId | null = null,
     layout?: Partial<Record<Placeable, number>>, population?: Population) {
+    this.shotNo = seed;
     const rng = new Rng(seed);
     const r = data.balance.raid;
     // 화가 나서 온 무리(기사단·용·해골)는 언제나 같은 크기다
@@ -194,12 +198,17 @@ export class RaidSim {
     const b = this.data.balance;
     const r = b.raid;
     this.dropFinished();
+    this.relics.tick(dt, this.projectiles, stats, out);
 
     if (this.sanctuaryPending) {
       this.sanctuaryPending = false;
       out.push({ type: 'sanctuary', reach: stats.priest.reach });
     }
-    for (const s of this.schedule.splice(0)) this.launch(s.cls, { ...s.launch, pitch: 0 }, s.stats, out, s.union);
+    for (const s of this.schedule.splice(0)) {
+      const shot = this.launch(s.cls, { ...s.launch, pitch: 0 }, s.stats, out, s.union);
+      this.relics.launch(shot, this.shotNo++, stats, () => this.nextProjId++, this.projectiles, out);
+    }
+    this.relics.knights(stats, dt, this.bearing, b.yardRadius - 2, out);
     this.companionShots(stats, dt, out);
     const items = stats.items ?? NO_ITEMS;
     this.itemShots(items, stats, dt, out);
@@ -219,7 +228,7 @@ export class RaidSim {
       if (!m.alive) continue;
       m.d = Math.hypot(m.wx, m.wy);
       m.x = 0;
-      if (m.d > b.yardRadius + EPS) continue;
+      if (m.frozen || m.d > b.yardRadius + EPS) continue;
       if (held) {
         const k = b.yardRadius / Math.max(m.d, 0.01);
         m.wx *= k; m.wy *= k; m.d = b.yardRadius;
@@ -246,6 +255,7 @@ export class RaidSim {
     // 성역은 집을 중심으로 한 원: 거리는 집에서 잰다
     burnDemonic(this.monsters, stats, dt, out);
     for (const p of this.projectiles) this.fly(p, stats, dt, out);
+    this.relics.streaks(stats, out, this.monsters);
     for (const m of this.monsters) if (m.alive) { m.d = Math.hypot(m.wx, m.wy); m.x = 0; }
     this.time += dt;
 
@@ -396,8 +406,8 @@ export class RaidSim {
     // 합동기는 신수가 떼를 뚫고 달리는 것이 보이게 늦춘다
     const stats = p.union ? { ...party, flightSpeed: Math.min(party.flightSpeed, b.raid.unionSpeed) } : party;
     const slack = b.raid.walkSpeed * dt;
-    const blast = Math.max(b.fireArrowRadius, stats.mage.radius, p.union ? unionReach(p.union) : 0) + 5;
-    const half = (p.union ? p.union.halfWidth : stats[p.cls as ClassId].halfWidth) + blast;
+    const blast = relicReach(party, Math.max(b.fireArrowRadius, stats.mage.radius, p.union ? unionReach(p.union) : 0)) + 5;
+    const half = (p.union ? p.union.halfWidth : stats[p.cls as ClassId].halfWidth * (p.giant ?? 1)) + blast;
     const from = p.d - slack - blast, to = p.d + stats.flightSpeed * (p.union?.move?.speed ?? 1) * dt + blast;
     const s = Math.sin(p.bearing), c = Math.cos(p.bearing);
     const near = this.near;
@@ -406,14 +416,14 @@ export class RaidSim {
       if (!m.alive) continue;
       const dx = m.wx - p.ox, dy = m.wy - p.oy;
       const d = dx * s + dy * c, x = dx * c - dy * s;
-      if (d < from || d > to || Math.abs(x) > half) continue;
+      if (d < from || d > to || Math.abs(x - (p.lane ?? 0)) > half) continue;
       m.d = d;
       m.x = x;
       near.push(m);
     }
     const n = out.length;
     // 장애물은 걸음만 막는다: 기술은 그 위로 날아간다
-    stepProjectile(p, near, stats, b, dt, slack, out);
+    stepProjectile(p, near, stats, b, dt, slack, out, this.relics);
     for (let i = n; i < out.length; i++) {
       const e = out[i];
       if (e.type !== 'explode') continue;
@@ -423,6 +433,7 @@ export class RaidSim {
     if (p.alive && p.d > (this.reach.get(p.id) ?? b.raid.startMax + PROJECTILE_OVERSHOOT)) {
       p.alive = false;
       out.push({ type: 'projEnd', projId: p.id, d: p.d, x: p.x });
+      this.relics.after(p, p.d, p.x, near, stats, out, out.length);
     }
   }
 }
