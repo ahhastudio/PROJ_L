@@ -9,12 +9,11 @@ import type { Stage } from './scene';
 import type { World } from './world';
 
 const { smoothstep: ease, clamp, lerp } = THREE.MathUtils;
-const GRAB = 2.62, OUTSIDE = 4.25, REVERSE = 5.48, CASTLE = 6.65, END = 8.35;
+const LAND = 1.95, GRAB = 2.62, OUTSIDE = 4.25, REVERSE = 5.48, CASTLE = 6.65, END = 8.35;
 const sounds = [
-  [.96, 'pop', .14, .82], [1.91, 'step', .28, 1], [2.23, 'step', .2, 1.1],
+  [.96, 'pop', .14, .82],
   [GRAB, 'slice', .35, 1.16], [3.06, 'ready', .26, .97], [3.63, 'wood', .18, .86],
-  [4.5, 'step', .24, 1], [4.84, 'step', .22, .92], [5.18, 'step', .2, 1],
-  [5.52, 'step', .19, .92], [5.86, 'step', .18, 1], [CASTLE, 'boss', .32, .82],
+  [CASTLE, 'boss', .32, .82],
 ] as const;
 
 /** 새 게임 전용. 실내만 무대를 바꾸고 현관과 마왕성은 실제 필드에서 찍는다. */
@@ -102,7 +101,7 @@ export class Opening {
     hero.setBed?.(t < .96);
     const lift = ease(t, GRAB, 3.1);
     hero.setSwordReach?.(lift < 1 ? ease(t, 2.3, GRAB) : null, lift);
-    const hop = ease(t, 1.44, 1.95), approach = ease(t, 1.82, 2.53), leave = ease(t, 3.19, 4.11);
+    const hop = ease(t, 1.44, LAND), approach = ease(t, 1.82, 2.53), leave = ease(t, 3.19, 4.11);
     const pos = hero.object.position;
     pos.set(-1.85 + 1.39 * hop + .36 * approach + 2.2 * leave,
       .5 * (1 - hop) + .39 * Math.sin(hop * Math.PI), -1.22 * approach - .29 * leave);
@@ -110,6 +109,8 @@ export class Opening {
     hero.play((t > 1.55 && t < 2.47) || t > 3.19 ? 'walk' : 'idle');
     hero.setWalkSpeed?.(2.6);
     hero.update(dt);
+    if (t - dt < LAND && t >= LAND) this.audio.play('step', .28);
+    else if (hero.stepped && hop === 1 && leave < 1) this.audio.play('step', .2);
     room.shadow.visible = hop > .65;
     room.shadow.position.set(pos.x, .043, pos.z);
     room.door.rotation.y = 1.53 * ease(t, 3.29, 3.86);
@@ -141,6 +142,7 @@ export class Opening {
     this.hero.play(progress < 1 ? 'walk' : 'idle');
     this.hero.setWalkSpeed?.(progress < 1 ? 3.7 : 0);
     this.hero.update(dt);
+    if (this.hero.stepped) this.audio.play('step', lerp(.24, .18, progress));
     if (t < REVERSE) {
       this.shot(47, 1.05 + progress, 1.18 + progress * 2, -y - 3.56 - progress * 6, 0, 1.17 + progress * 1.75, -y + progress * 3);
     } else if (t < CASTLE) {

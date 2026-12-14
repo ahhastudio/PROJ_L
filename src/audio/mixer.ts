@@ -14,7 +14,7 @@ export interface SoundOutput {
 export const MAX_VOICES = 16;
 const foreground = new Set<Cue>(['duo', 'trio', 'union', 'finale', 'roar', 'castle', 'warning', 'victory', 'defeat', 'hire', 'best', 'upgrade']);
 const cooldown: Partial<Record<Cue, number>> = {
-  tap: .08, denied: .18, coin: .38, step: .22, blast: .17, pulse: .14, hit: .085, pop: .092,
+  tap: .08, denied: .18, coin: .38, step: .12, blast: .17, pulse: .14, hit: .085, pop: .092,
   boss: .21, wood: .17, stone: .18, house: .26, castle: 1, sanctuary: .55,
   sword: .09, archer: .09, mage: .12, priest: .15, ready: .3,
 };

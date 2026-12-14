@@ -617,7 +617,8 @@ export class Game {
       if (this.run?.finalAim) hud.guardianCut = this.spectacle.cutIn.progress;
     }
     if (hud.phase === 'yard' && !hud.raid && !hud.teamName) hud.run = this.yardTally.value;
-    this.party.update(dt);
+    const stepped = this.party.update(dt);
+    if (stepped && this.flow.mode === 'yard') this.audio.play('step', .2);
     if (this.flow.mode === 'yard') hud.resting = this.party.restingHeroes;
     this.hud.update(hud);
     this.input.touchButton('tree')?.classList.toggle('glow', hud.canBuy);
@@ -733,7 +734,6 @@ export class Game {
     if (s.turn || s.pitch || moving) this.tracked = undefined;
     this.trackMonster();
     if (this.tracked) tune.sway = 0;
-    if (moving) this.audio.play('step', .2);
     const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire && !this.progress.autoFireOff && !this.debugNoAutoFire, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch, this.stats.autoFireDelay);
     if (shot) {
       // 유물: 풀차지·자동 발사·다섯 번째 발사 위력

@@ -16,7 +16,7 @@ import { chargeClipWeight, followCharge, poseAmount, trembleAmp } from './charge
 import { STAFF, STRIKE_AT, attackWeight, heroPose, staffDirection, wrapSpin } from './hero-pose';
 import { WEAPON_CORE } from './hero-weapons';
 import { FACES, faceOf } from './face';
-import { walkClip } from './gait';
+import { crossedFootfall, walkClip } from './gait';
 import { addOutline, monsterStencil, toonMaterial } from './toon';
 
 export type Anim = 'idle' | 'charge' | 'attack' | 'hit' | 'death' | 'walk' | 'sweep' | 'rest';
@@ -27,6 +27,8 @@ export interface Actor {
   update(dt: number): void;
   /** 걷는 속도(m/s): 걸음 빠르기를 맞춘다. */
   setWalkSpeed?(v: number): void;
+  /** 방금 update에서 발을 디뎠는가. */
+  readonly stepped?: boolean;
   setCheering?(on: boolean): void;
   setBed?(on: boolean): void;
   setVisitorPose?(pose: VisitorPose | null, phase: number): void;
@@ -418,6 +420,7 @@ const SHOULDER = { upper: [-0.7, -0.6, 0.4], fore: [-0.25, 0.6, 0.75], wy: [-0.4
  * 쏘면 자세는 조금 천천히 풀리고 공격 클립이 그 자세에서 섞여 들어온다.
  */
 class GlbActor implements Actor {
+  stepped = false;
   readonly object = new THREE.Group();
   private readonly cls: ClassId | null;
   private readonly bones: (THREE.Object3D | null)[] = [];
@@ -705,7 +708,11 @@ class GlbActor implements Actor {
         this.current = this.actions.get('idle') ?? this.current;
       }
     }
+    const walk = this.cls && this.loopAnim === 'walk' && !this.shot ? this.actions.get('walk') : undefined;
+    const before = walk?.time ?? 0;
     this.mixer.update(dt);
+    this.stepped = !!walk && walk === this.current && walk.getEffectiveWeight() >= .5
+      && crossedFootfall(before / walk.getClip().duration, walk.time / walk.getClip().duration);
     this.applyStride();
     this.applyHeroPose();
     if (!this.cls && this.bones.length) this.applyVisitorPose();

@@ -34,6 +34,7 @@ export interface ChargeableActor extends Actor { setCharge(ratio: number): void;
 const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
 
 class PrimitiveActor implements ChargeableActor {
+  stepped = false;
   readonly object: THREE.Object3D;
   private readonly rig: Rig;
   private loopAnim: Anim = 'idle';
@@ -97,9 +98,11 @@ class PrimitiveActor implements ChargeableActor {
       if (k >= 1 && this.shot !== 'death') this.shot = null;
     }
 
+    const previousLeg = this.cur.leg;
     const a = 1 - Math.exp(-rate * dt);
     for (const key of POSE_KEYS) this.cur[key] += (p[key] - this.cur[key]) * a;
     const c = this.cur;
+    this.stepped = this.loopAnim === 'walk' && !this.shot && previousLeg !== 0 && previousLeg * c.leg <= 0;
     const h = rig.height;
     rig.hips.position.y = rig.hipsY + c.hipsY * h;
     rig.hips.rotation.set(c.hipsX, c.hipsYaw, c.hipsZ);
