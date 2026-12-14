@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
 import { newProgress } from '../../src/sim/progress';
 import type { GameData, Progress } from '../../src/sim/types';
-import { OwnedKV, SAVE_KEY, loadProgress, resetProgress, saveProgress, type KV } from '../../src/save/save';
+import { OwnedKV, SAVE_KEY, loadProgress, resetProgress, saveProgress, temporaryStorage, type KV } from '../../src/save/save';
 
 const DATA: GameData = {
   ...GAME_DATA,
@@ -35,6 +35,21 @@ function save(over: Record<string, unknown>): string {
 }
 
 describe('save', () => {
+  it('임시 골드 테스트의 구매·저장·초기화가 원본에 남지 않는다', () => {
+    const real = memKV();
+    saveProgress(real, { ...newProgress(), gold: 42, levels: { root: 1 } });
+    const test = new OwnedKV(temporaryStorage(real));
+    const p = loadProgress(test, DATA);
+    expect(p.levels.root).toBe(1);
+    p.gold += 1e14;
+    p.levels.root++;
+    saveProgress(test, p);
+    expect(loadProgress(test, DATA).gold).toBe(1e14 + 42);
+    resetProgress(test);
+    expect(test.getItem(SAVE_KEY)).toBeNull();
+    expect(loadProgress(real, DATA)).toMatchObject({ gold: 42, levels: { root: 1 } });
+  });
+
   it('keeps a raid layout of known heroes and supplies on whole slot numbers, and drops the rest', () => {
     expect(loadRaw(save({ raidLayout: { sword: 2, pillow: 8 } })).raidLayout).toEqual({ sword: 2, pillow: 8 });
     expect(loadRaw(save({ raidLayout: { sword: 2, ghost: 1, fan: 1.5, clock: -1, mage: 99, archer: '3' } })).raidLayout).toEqual({ sword: 2 });

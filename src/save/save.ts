@@ -9,6 +9,19 @@ export interface KV {
   removeItem(k: string): void;
 }
 
+/** 읽은 시점의 값만 복사한다. 저장·초기화는 이 페이지의 메모리에만 반영한다. */
+export function temporaryStorage(source?: KV): KV {
+  const items = new Map<string, string | null>();
+  return {
+    getItem(key) {
+      if (!items.has(key)) items.set(key, source?.getItem(key) ?? null);
+      return items.get(key) ?? null;
+    },
+    setItem(key, value) { items.set(key, value); },
+    removeItem(key) { items.set(key, null); },
+  };
+}
+
 function cleanRelicIds(value: unknown[], data: GameData): string[] {
   const valid = new Set(data.relics.map(r => r.id));
   return [...new Set(value.filter((s): s is string => typeof s === 'string' && valid.has(s)))];
