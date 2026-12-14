@@ -57,7 +57,7 @@ function closest(near: Monster[], at: Spot, reach: number, skip: Monster[]): Mon
   return best;
 }
 
-/** 판마다 별도 인스턴스. 작은 창끼리, 습격과 들판 사이에 잔상·장판·연속 처치가 섞이지 않는다. */
+/** 판마다 별도 인스턴스. 동시에 날아가는 공격끼리, 습격과 들판 사이에 잔상·장판·연속 처치가 섞이지 않는다. */
 export class RelicCombat {
   breakTerrain?: BreakTerrain;
   private readonly zones: Zone[] = [];

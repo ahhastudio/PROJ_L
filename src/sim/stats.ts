@@ -6,13 +6,13 @@ import { ownedRelics } from './relics';
 /** 자동 발사 기본 간격(초)과, 노드를 다 올렸을 때의 가장 짧은 간격. */
 export const AUTO_FIRE_DELAY = 2;
 export const AUTO_FIRE_MIN_DELAY = 0.5;
-/** 작은 창은 화면 한쪽에 세 개까지(연속공격·자동 발사·덜 모은 공격이 함께 쓴다). */
-export const MAX_WINDOWS = 3;
+/** 카메라가 따라가지 않는 공격은 동시에 세 발까지(연속공격·자동 발사·덜 모은 공격이 함께 쓴다). */
+export const MAX_BACKGROUND_SHOTS = 3;
 
-/** 자동 발사가 겹쳐 날 수 있는 작은 창 수: 간격을 줄일수록 늘어난다. */
-export function autoWindows(stats: Pick<PartyStats, 'autoFire' | 'autoFireDelay'>): number {
+/** 자동 발사로 동시에 날릴 수 있는 공격 수: 간격을 줄일수록 늘어난다. */
+export function autoShotSlots(stats: Pick<PartyStats, 'autoFire' | 'autoFireDelay'>): number {
   if (!stats.autoFire) return 0;
-  return Math.min(MAX_WINDOWS, 1 + Math.ceil((AUTO_FIRE_DELAY - (stats.autoFireDelay ?? AUTO_FIRE_DELAY)) / 0.6 - 1e-9));
+  return Math.min(MAX_BACKGROUND_SHOTS, 1 + Math.ceil((AUTO_FIRE_DELAY - (stats.autoFireDelay ?? AUTO_FIRE_DELAY)) / 0.6 - 1e-9));
 }
 
 /** 합동기 조합마다의 강화 배율(unions.json의 id) */

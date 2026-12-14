@@ -1,5 +1,5 @@
 /* 정지된 장면은 남기되 조준선, 배치 단추, 터치 스틱이 지도와 겹치지 않게 한다. */
-body:has(.world-map[open]) :is(.hud, .place, .touch-ui, .flight-window) { visibility: hidden; }
+body:has(.world-map[open]) :is(.hud, .place, .touch-ui) { visibility: hidden; }
 .world-map {
   position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
   padding: 0; border: none; margin: 0; overflow: hidden; color: #fff4d2;

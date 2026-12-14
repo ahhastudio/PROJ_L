@@ -62,10 +62,16 @@ interface Rec {
   shadow: boolean;
 }
 
-const POP_SECONDS = 0.48;
-interface Dying { actor: Actor; kind: string; t: number; pop: boolean; yaw: number; side: number; }
+const POP_SECONDS = 0.68;
+const SCATTER_AT = 0.67;
+interface Dying {
+  actor: Actor; kind: string; t: number; pop: boolean; yaw: number; side: number;
+  x: number; z: number; pivot: number; scattered: boolean;
+}
 
 export class MonsterView implements MonsterLookup {
+  /** 공중에서 몸이 흩어지는 자리. */
+  onScatter?: (wx: number, wy: number, height: number, color: number) => void;
   private readonly stage: Stage;
   private readonly data: GameData;
   private readonly world: World | null;
@@ -187,7 +193,7 @@ export class MonsterView implements MonsterLookup {
       // 기술이 맞히는 몬스터는 늘 보이게. 나중에 그 칸이 불러지면 칸 쪽이 이 기록을 그대로 넘겨받는다.
       // 왕국의 결계에는 문지기를 세우지 않는다(벽만 있다)
       if (!this.records.has(m.key) && !(m.type === 'gatekeeper' && peacefulAt(Math.atan2(m.wx, m.wy), this.data))) {
-        const r = newRec(null, m.type === 'demonLord' || m.key.startsWith(LANDMARK_PREFIX), m);
+        const r = newRec(null, m.type === 'gatekeeper' || m.type === 'demonLord' || m.key.startsWith(LANDMARK_PREFIX), m);
         this.records.set(r.key, r);
         this.runOnly.add(r);
       }
@@ -233,11 +239,23 @@ export class MonsterView implements MonsterLookup {
     this.withActor.delete(r);
     const pop = !r.special && m.type !== 'demonLord';
     if (this.dying.length >= MAX_DYING) {
-      const old = this.dying.shift()!;
+      // 한꺼번에 몰려도 문지기의 쓰러지는 동작을 보호한다.
+      const i = this.dying.findIndex(d => d.pop);
+      const old = this.dying.splice(Math.max(0, i), 1)[0];
+      if (old.pop && !old.scattered) this.scatter(old);
       this.release(old.kind, old.actor);
     }
     actor.play(pop ? 'hit' : 'death');
-    this.dying.push({ actor, kind: r.type, t: 0, pop, yaw: actor.object.rotation.y, side: m.id % 2 ? 1 : -1 });
+    const { x, z } = actor.object.position;
+    this.dying.push({ actor, kind: r.type, t: 0, pop, yaw: actor.object.rotation.y, side: m.id % 2 ? 1 : -1,
+      x, z, pivot: m.height * 0.5, scattered: false });
+  }
+
+  private scatter(d: Dying): void {
+    const body = d.actor.object;
+    const center = this.pos.set(0, d.pivot * body.scale.y, 0).applyQuaternion(body.quaternion).add(body.position);
+    this.onScatter?.(center.x, -center.z, center.y, actorColor(d.kind));
+    d.scattered = true;
   }
 
   update(focusX: number, focusY: number, dt: number): void {
@@ -260,7 +278,7 @@ export class MonsterView implements MonsterLookup {
     for (const r of this.wanted) {
       if (r.actor || !this.current(r)?.alive) continue;
       const pool = this.pools.get(r.type);
-      if (!pool?.length) { if (budget <= 0) continue; budget--; }
+      if (!pool?.length) { if (!r.special && budget <= 0) continue; budget--; }
       r.actor = this.acquire(r.type);
       this.withActor.add(r);
       r.lastWx = Number.NaN;
@@ -302,14 +320,17 @@ export class MonsterView implements MonsterLookup {
         const body = dd.actor.object;
         const k = THREE.MathUtils.clamp((dd.t - 0.06) / (POP_SECONDS - 0.06), 0, 1);
         const squeeze = 1 - 0.48 * Math.sin(Math.PI * Math.min(dd.t / 0.09, 1)) + 0.23 * Math.sin(k * Math.PI * 2);
-        const fade = 1 - THREE.MathUtils.smoothstep(k, 0.55, 1);
+        const fade = 1 - THREE.MathUtils.smoothstep(k, 0.54, 1);
         const w = fade / Math.sqrt(squeeze);
         body.scale.set(w, squeeze * fade, w);
-        body.position.y = 6.5 * k * (1 - k) + k;
+        // 발이 아닌 몸 중심이 포물선을 그려야 뒤집힐 때도 먼지와 몸이 같은 궤적을 잇는다.
         body.rotation.set(-k * Math.PI * 1.85, dd.yaw, dd.side * k * 0.85, 'YXZ');
-        const travel = Math.max(0, Math.min(dt, dd.t - 0.06)) * 5;
-        body.position.x -= Math.sin(dd.yaw) * travel;
-        body.position.z -= Math.cos(dd.yaw) * travel;
+        const travel = 3.5 * k * (1 - 0.35 * k);
+        const lift = THREE.MathUtils.lerp(squeeze, 1, THREE.MathUtils.smoothstep(k, 0, 0.16));
+        const height = 6.6 * k * (1 - k) + dd.pivot * lift;
+        const offset = this.pos.set(0, dd.pivot * body.scale.y, 0).applyQuaternion(body.quaternion);
+        body.position.set(dd.x - Math.sin(dd.yaw) * travel, height, dd.z - Math.cos(dd.yaw) * travel).sub(offset);
+        if (!dd.scattered && k >= SCATTER_AT) this.scatter(dd);
       }
       if (dd.t >= (dd.pop ? POP_SECONDS : ANIM_SECONDS.death)) {
         this.release(dd.kind, dd.actor);
@@ -452,7 +473,7 @@ export class MonsterView implements MonsterLookup {
       if (m.population && m.worldId !== undefined && !m.visitor && !m.population.inField(m.worldId)) continue;
       r.dist = Math.hypot(m.wx - fx, m.wy - fy);
       if (r.special) {
-        if (r.dist <= SPECIAL_RANGE) { r.want = true; wanted.push(r); }
+        if (r.dist <= (r.type === 'gatekeeper' ? MARKER_RANGE : SPECIAL_RANGE)) { r.want = true; wanted.push(r); }
       } else if (r.dist <= MARKER_RANGE) {
         near.push(r);
       }
@@ -488,7 +509,7 @@ export class MonsterView implements MonsterLookup {
     for (const b of this.mobs.values()) if (b) b.near.count = b.far.count = 0;
     const put = (r: Rec) => {
       const m = this.current(r);
-      if (!m?.alive) return;
+      if (!m?.alive || r.special) return;
       simToWorld(m.wx, m.wy, this.pos);
       const body = this.mobOf(r.type, m), mesh = body && (close < MOB_NEAR ? body.near : body.far);
       if (mesh) {

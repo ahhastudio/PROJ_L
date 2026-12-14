@@ -242,7 +242,7 @@ export function playerActive(s: FireEdges & { moveX: number; moveY: number; turn
 /** 차지 능력치(PartyStats의 일부). */
 export interface ChargeTuning { chargeTime: number; sway: number; }
 /** 마당에서 나가는 한 발: 흔들림이 반영된 방위, 수평 보정을 거친 높낮이(흔들림 없음), 차지 비율. */
-export interface Shot { bearing: number; chargeRatio: number; pitch: number; /** 자동 발사(카메라가 따라가지 않고 작은 창으로 본다) */ auto?: boolean; }
+export interface Shot { bearing: number; chargeRatio: number; pitch: number; /** 자동 발사(카메라는 마당에 머문다) */ auto?: boolean; }
 
 /**
  * 모드 전이(yard → run → result → (raid → result →) tree → yard, run → ending → yard, yard ↔ tree)와

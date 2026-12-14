@@ -8,7 +8,6 @@ import './portrait.css';
 import { closedPath, wobbly } from './ink-shape';
 import { findUnion } from '../sim/unions';
 import { computeStats } from '../sim/stats';
-import { previewMembers, previewSkill } from './skill-preview';
 import { skillEmblem } from './skill-icons';
 import { ICON } from './hud';
 import { buyNode, canBuy, nodePrice, requirementsMet } from '../sim/progress';
@@ -123,18 +122,18 @@ export function visibleNodes(p: Progress, data: GameData): string[] {
 
 // ---------- 글자 ----------
 
-interface StatText { label: string; unit?: 'pct' | 'm' }
+interface StatText { label: string; unit?: 'pct' | 'm' | 'power' }
 const STAT_TEXT: Record<string, StatText> = {
   chargeTime: { label: 'Charge time' }, sway: { label: 'Aim sway' }, flightSpeed: { label: 'Flight speed' },
   goldMult: { label: 'Gold', unit: 'pct' }, autoFire: { label: 'Auto fire' }, overtime: { label: 'Ally overtime (s)' }, barrage: { label: 'Attacks in flight' },
-  'sword.power': { label: 'Blade power' }, 'sword.halfWidth': { label: 'Blade width', unit: 'm' }, 'sword.keep': { label: 'Blade power saved', unit: 'pct' },
-  'archer.power': { label: 'Arrow power' }, 'archer.halfWidth': { label: 'Arrow width', unit: 'm' },
+  'sword.power': { label: 'Blade power', unit: 'power' }, 'sword.halfWidth': { label: 'Blade width', unit: 'm' }, 'sword.keep': { label: 'Blade power saved', unit: 'pct' },
+  'archer.power': { label: 'Arrow power', unit: 'power' }, 'archer.halfWidth': { label: 'Arrow width', unit: 'm' },
   'archer.pierceKeep': { label: 'Power kept when piercing', unit: 'pct' },
-  'mage.power': { label: 'Fireball power' }, 'mage.halfWidth': { label: 'Fireball width', unit: 'm' },
+  'mage.power': { label: 'Fireball power', unit: 'power' }, 'mage.halfWidth': { label: 'Fireball width', unit: 'm' },
   'mage.radius': { label: 'Blast radius', unit: 'm' }, 'mage.cost': { label: 'Piercing cost' },
   'priest.reach': { label: 'Sanctuary reach' }, 'priest.powerSave': { label: 'Power saved in sanctuary', unit: 'pct' },
-  'priest.demonDps': { label: 'Demon damage per second' },
-  'priest.power': { label: 'Light wave power' }, 'priest.halfWidth': { label: 'Light wave width', unit: 'm' },
+  'priest.demonDps': { label: 'Demon damage per second', unit: 'power' },
+  'priest.power': { label: 'Light wave power', unit: 'power' }, 'priest.halfWidth': { label: 'Light wave width', unit: 'm' },
   'priest.demonMult': { label: 'Light wave demon damage', unit: 'pct' }, 'priest.range': { label: 'Light wave range', unit: 'm' },
   'union.power': { label: 'Team attack power' }, 'union.cooldownMult': { label: 'Team cooldown' },
   'house.hp': { label: 'House toughness', unit: 'pct' }, 'house.fence': { label: 'Fence strength' },
@@ -173,6 +172,31 @@ export function describeEffects(def: NodeDef, level: number): string[] {
     const at = (lv: number) => (e.op === 'add' ? amount(st, 'add', e.value * lv) : amount(st, 'mul', e.value ** lv));
     return maxed ? `${st.label} ${at(level)} (max)` : `${st.label} ${at(level)} → ${at(level + 1)}`;
   });
+}
+
+/** 전투 수치 자체는 반올림하지 않는다. 배율과 거리·시간은 소수부가 필요한 값이다. */
+function upgradeEffects(def: NodeDef, level: number, p: Progress, data: GameData): string[] {
+  const lines = describeEffects(def, level);
+  const maxed = level >= def.maxLevel;
+  const current = computeStats(p, data);
+  const next = maxed ? null : computeStats({ ...p, levels: { ...p.levels, [def.id]: level + 1 } }, data);
+  for (const [i, effect] of def.effects.entries()) {
+    const key = effect.stat, stat = STAT_TEXT[key];
+    if (!stat || effect.op === 'set' || (maxed && stat.unit !== 'power')) continue;
+    const read = (from: typeof current): unknown => key.split('.').reduce<unknown>((o, field) =>
+      o && typeof o === 'object' ? (o as Record<string, unknown>)[field] : undefined, from);
+    const a = read(current), b = next ? read(next) : a;
+    if (typeof a !== 'number' || typeof b !== 'number') continue;
+    const fmt = (n: number) => {
+      if (stat.unit === 'power') return String(Math.round(n));
+      if (stat.unit === 'pct') return trim(n * 100, 1) + '%';
+      if (key.endsWith('.halfWidth')) return trim(n * 2, 2) + ' m';
+      if (key === 'union.power') return '×' + trim(n, 3);
+      return trim(n, 3) + (stat.unit === 'm' ? ' m' : key === 'chargeTime' ? ' s' : key === 'flightSpeed' ? ' m/s' : '');
+    };
+    lines[i] = stat.label + '  ' + fmt(a) + (maxed ? ' (max)' : ' → ' + fmt(b));
+  }
+  return lines;
 }
 
 // ---------- 이동·확대 ----------
@@ -282,7 +306,7 @@ export class TreeModel {
     return {
       id: def.id, title: hidden ? '???' : def.name, desc: hidden ? '???' : def.desc, kind: s.kind,
       level: `${s.level} / ${s.maxLevel}`, cost: s.cost === null ? null : formatCost(s.cost),
-      effects: hidden ? [] : describeEffects(def, s.level), reason, canBuy: s.kind === 'affordable',
+      effects: hidden ? [] : upgradeEffects(def, s.level, this.progress, this.data), reason, canBuy: s.kind === 'affordable',
     };
   }
   def(id: string): NodeDef {
@@ -537,7 +561,11 @@ export class TreeScreen {
         const p = this.layout.positions[id];
         return Math.abs(p.x) < 200 && Math.abs(p.y) < 310;
       });
-      this.setView(fitView(this.layout, core, this.size, true));
+      const start = fitView(this.layout, core, this.size, true);
+      // 좁은 세로 화면에서는 허브 주위부터 읽을 수 있게 연다. 전체 보기와 핀치 배율은 그대로.
+      if (window.matchMedia('(orientation: portrait) and (max-width: 700px)').matches && start.scale < 0.8) {
+        this.setView({ scale: 0.8, tx: this.size.w / 2, ty: this.size.h / 2 });
+      } else this.setView(start);
       this.visited = true;
     }
   }
@@ -546,7 +574,6 @@ export class TreeScreen {
   close(): void {
     if (!this.opened) return;
     this.opened = false;
-    this.map.querySelector('.skill-preview')?.remove();
     cancelAnimationFrame(this.glide);
     this.resetPointers();
     // 숨긴 버튼에 포커스가 남아 다음 Space를 받지 않게
@@ -643,11 +670,8 @@ export class TreeScreen {
   private purchase(count: number): void {
     const id = this.model.selected;
     if (!id) return;
-    const first = !this.model.getProgress().levels[id];
     if (!this.model.buySelected(count)) return;
     this.refresh();
-    const def = this.model.def(id);
-    if (first && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) previewSkill(this.map, def, unionOf(def));
     const node = this.nodes.get(id)?.pop;
     if (node && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       node.animate([{ scale:'1.16' }, { scale:'1' }], { duration:240, easing:'ease-out' });
@@ -719,7 +743,20 @@ export class TreeScreen {
       const name = svg('text', 'name'); name.setAttribute('y', String(labelBaselines(p.r).name));
       const price = svg('text', 'price'); price.setAttribute('y', String(labelBaselines(p.r).price));
       const pop = svg('g');
-      pop.append(halo, drop, body, shade, lvl, name, price);
+      // 작은 화면에서는 두꺼운 글자 외곽선 대신 종이 바탕이 연결선을 가린다.
+      const plate = (kind: string, y: number, width: number) => {
+        const rect = svg('rect', 'node-plate ' + kind);
+        rect.setAttribute('x', String(-width / 2));
+        rect.setAttribute('y', String(y));
+        rect.setAttribute('width', String(width));
+        rect.setAttribute('height', '18');
+        rect.setAttribute('rx', '5');
+        return rect;
+      };
+      const levelBg = plate('level-bg', p.r - 14, 50);
+      const nameBg = plate('name-bg', p.r + 8, Math.min(132, 14 + labelText(def.name).length * 10));
+      const priceBg = plate('price-bg', p.r + 26, 64);
+      pop.append(halo, drop, body, shade, levelBg, lvl, nameBg, name, priceBg, price);
       g.append(pop);
       const symbol = skillEmblem(def.id);
       const side = p.r * 1.48;
@@ -727,7 +764,7 @@ export class TreeScreen {
       symbol.setAttribute('height', String(side));
       symbol.setAttribute('x', String(-side / 2));
       symbol.setAttribute('y', String(-side / 2 - 5));
-      pop.insertBefore(symbol, lvl);
+      pop.insertBefore(symbol, levelBg);
       lvl.setAttribute('y', String(p.r - 8));
       nodes.append(g);
       this.nodes.set(def.id, { g, pop, lvl, name, price });
@@ -833,34 +870,10 @@ export class TreeScreen {
       if (team.move?.pulse) row('Shockwave', `Every ${team.move.pulse.every} m`);
     }
     scroll.append(rows);
-    const effects = [...d.effects];
-    if (d.kind !== 'locked' && d.kind !== 'maxed') {
-      const p = this.model.getProgress();
-      const current = computeStats(p, this.model.data);
-      const next = computeStats({ ...p, levels:{ ...p.levels, [d.id]:(p.levels[d.id] ?? 0) + 1 } }, this.model.data);
-      for (const [i, effect] of def.effects.entries()) {
-        const key = effect.stat, stat = STAT_TEXT[key];
-        if (!stat || effect.op === 'set') continue;
-        const read = (from: typeof current): unknown => key.split('.').reduce<unknown>((o, field) =>
-          o && typeof o === 'object' ? (o as Record<string, unknown>)[field] : undefined, from);
-        const a = read(current), b = read(next);
-        if (typeof a !== 'number' || typeof b !== 'number') continue;
-        const fmt = (n: number) => stat.unit === 'pct' ? trim(n * 100, 1) + '%' :
-          key.endsWith('.halfWidth') ? trim(n * 2, 2) + ' m' :
-          trim(n, 3) + (stat.unit === 'm' ? ' m' : key === 'chargeTime' ? ' s' : key === 'flightSpeed' ? ' m/s' : '');
-        effects[i] = stat.label + '  ' + fmt(a) + ' → ' + fmt(b);
-      }
-    }
-    if (effects.length > 0) {
+    if (d.effects.length > 0) {
       const ul = el('ul', 'tree-effects');
-      for (const t of effects) ul.append(el('li', '', t));
+      for (const t of d.effects) ul.append(el('li', '', t));
       scroll.append(ul);
-    }
-    if (d.kind !== 'locked' && previewMembers(def, party).length) {
-      const preview = el('button', 'tree-btn tree-preview', '▷  Preview');
-      preview.type = 'button';
-      preview.addEventListener('click', () => previewSkill(this.map, def, party));
-      scroll.append(preview);
     }
     if (d.canBuy) {
       const { count, cost } = this.model.quote(5);

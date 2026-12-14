@@ -27,9 +27,11 @@ const VERT_TAIL = /* glsl */ `
 const FRAG_HEAD = /* glsl */ `#include <common>
 #include <logdepthbuf_pars_fragment>
 varying vec3 vP, vN, vV; varying vec2 vUv;
-uniform float uTime; uniform vec3 uHot, uWarm, uDeep, uInk;
+uniform float uTime, uEnergy; uniform vec3 uHot, uWarm, uDeep, uInk;
 ${NOISE}`;
 const FRAG_TAIL = /* glsl */ `
+  // Preserve the dark ink and cool the luminous core as the shot runs out of power.
+  gl_FragColor.rgb *= 0.52 + 0.48 * uEnergy;
   #include <logdepthbuf_fragment>
   #include <colorspace_fragment>
 }`;
@@ -43,7 +45,7 @@ export const ARROW: FxColors = { hot: 0xfff36a, warm: 0xc4ff44, deep: 0x009655, 
 
 function uniforms(c: FxColors, more: Record<string, THREE.IUniform> = {}): Record<string, THREE.IUniform> {
   return {
-    uTime: fxTime, uHot: { value: new THREE.Color(c.hot) }, uWarm: { value: new THREE.Color(c.warm) },
+    uTime: fxTime, uEnergy: { value: 1 }, uHot: { value: new THREE.Color(c.hot) }, uWarm: { value: new THREE.Color(c.warm) },
     uDeep: { value: new THREE.Color(c.deep) }, uInk: { value: new THREE.Color(c.ink) }, ...more,
   };
 }
@@ -72,7 +74,7 @@ void main() {
     fragmentShader: /* glsl */ `#include <common>
 #include <logdepthbuf_pars_fragment>
 varying vec2 vQ;
-uniform float uTime; uniform vec3 uHot, uWarm, uDeep, uInk;
+uniform float uTime, uEnergy; uniform vec3 uHot, uWarm, uDeep, uInk;
 ${NOISE}
 // 불길 안이면 양수. s는 크기(안쪽 색일수록 작다)
 float flame(vec2 p, float s) {
@@ -203,7 +205,7 @@ export function makeWake(c: FxColors, width: number, length: number): THREE.Mesh
   float w = (0.55 + 0.055 * sin(flow) + 0.035 * sin(flow * 2.2)) * (1.0 - t);
   float ribbon = abs(d - 0.51 - 0.24 * t - 0.11 * sin(flow * 0.48 + x * 2.0));
   float stripe = sin(flow + sign(x) * 2.4);
-  float a = 1.0 - smoothstep(0.18, 1.0, t);
+  float a = 1.0 - smoothstep(0.12 + 0.06 * uEnergy, 0.4 + 0.6 * uEnergy, t);
   vec3 col = d < w * 0.33 ? uHot : d < w * 0.72 ? uWarm : d < w * 0.9 ? uDeep : uInk;
   if (d > w) {
     if (ribbon > 0.055 + 0.065 * stripe) discard;
@@ -237,7 +239,7 @@ export function makeSlash(c: FxColors): THREE.Group {
   float t = vUv.y;
   float spark = sin(t * 17.0 - uTime * 16.0 + vP.x * 23.0);
   if (spark < -0.65 && t > 0.2) discard;
-  gl_FragColor = vec4(vUv.x < 0.3 ? uInk : spark > 0.33 ? uHot : uDeep, (1.0 - t) * 0.94);`),
+  gl_FragColor = vec4(vUv.x < 0.3 ? uInk : spark > 0.33 ? uHot : uDeep, (1.0 - t) * (0.14 + 0.8 * uEnergy));`),
     painted(bladeGeometry(), c, 2, /* glsl */ `
   float v = vUv.y, x = abs(vUv.x);
   float phase = x * 14.0 - uTime * 7.0;
@@ -253,13 +255,13 @@ export function makeSlash(c: FxColors): THREE.Group {
     float echo = tail + 0.19 + 0.08 * cos(phase * 0.84);
     if (abs(v - echo) > 0.038 + 0.048 * dash) discard;
     col = dash > 0.6 ? uHot : uWarm;
-    a = 0.86;
+    a = 0.86 * uEnergy;
   } else if (v > 0.078 && v < tail - 0.082) {
     float split = 0.235 + 0.08 * x + 0.044 * sin(x * 7.0 + v);
     col = v < 0.135 ? uDeep : v < split ? uHot : v < tail - 0.26 ? uWarm : uDeep;
     if (abs(v - split - 0.085) < 0.016 && x > 0.12) col = uHot;
     if (v > tail - 0.21 && fract(vUv.x * 36.0 + v * 3.0) < 0.26) col = uInk;
-    col = mix(col, uHot, glint * (1.0 - v) * 0.68);
+    col = mix(col, uHot, glint * (1.0 - v) * 0.68 * uEnergy);
   }
   gl_FragColor = vec4(col, a);`),
   );

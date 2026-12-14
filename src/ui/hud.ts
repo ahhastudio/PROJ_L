@@ -73,7 +73,7 @@ export interface HudView {
   gold: number;
   /** 내 레벨(산 노드 레벨의 합) */
   level?: number;
-  /** 판 중 처치 수·획득 골드(판 밖이면 null) */
+  /** 추적 중인 공격 또는 마당에서 날아가는 공격들의 처치 수·획득 골드 */
   run: { kills: number; gold: number } | null;
   /** 해금된 직업(정리 중 포함) */
   unlocked: ClassId[];
@@ -387,6 +387,7 @@ export class Hud {
     if (v.autoFire) this.autoIcon.style.setProperty('--reload', Math.round(360 * (v.autoProgress ?? 0)) + 'deg');
     setShown(this.codexIcon, yard && !v.raid);
     this.codexIcon.classList.toggle('glow', v.codexNew === true);
+    this.runBox.classList.toggle('yard-tally', yard && !!v.run);
     setShown(this.runBox, v.run !== null);
     if (v.run) {
       setText(this.killsText, `Kills ${formatNumber(v.run.kills)}`);

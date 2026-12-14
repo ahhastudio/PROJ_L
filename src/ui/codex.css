@@ -1,5 +1,5 @@
 /* 모험 일지. 등급은 책갈피 색과 이름을 같이 사용한다. */
-body:has(.codex[open]) :is(.hud, .place, .touch-ui, .flight-window) { visibility:hidden; }
+body:has(.codex[open]) :is(.hud, .place, .touch-ui) { visibility:hidden; }
 .codex-common { --c:#ddd1b2; }
 .codex-rare { --c:#64c3ff; }
 .codex-epic { --c:#d398ff; }

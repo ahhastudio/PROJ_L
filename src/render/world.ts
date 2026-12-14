@@ -30,7 +30,7 @@ export class World {
   private landscape: ReturnType<typeof raidLandscape> | null = null;
   private readonly data: GameData;
   private readonly atmosphere: Atmosphere;
-  /** 본 화면에만 보이는 겹(초점 둘레의 소품·몬스터·이펙트): 작은 창을 그릴 때는 숨긴다 */
+  /** 초점 둘레의 소품·몬스터·이펙트 */
   readonly field: Stage;
   private readonly props: PropField;
   private readonly vista: Vista;
@@ -47,8 +47,6 @@ export class World {
   get humanCollapse(): number { return this.human.k; }
   private readonly weights: Weights;
   private readonly palette = newPalette();
-  private readonly insetPalette = newPalette();
-  private readonly mainFocus: [number, number] = [0, 0];
   private readonly dir = new THREE.Vector3();
   private readonly cam: [number, number] = [0, 0];
   private lastT = -1;
@@ -118,26 +116,6 @@ export class World {
     this.moat.color.setRGB(pulse, 0.35 * pulse, 0.1 * pulse);
     stage.renderToSim(cam.position, this.cam);
     this.yard.update(this.cam[0], this.cam[1], cam.position.y, focusX, focusY, dt);
-  }
-
-  /** 작은 창의 소품(부서진 것은 본 화면과 나눠 가진다). */
-  extraProps(stage: Stage): PropField { return new PropField(stage, this.data, this.props.broken); }
-
-  /** 작은 창을 그리기 직전: 초점과 하늘빛을 그쪽으로 옮긴다. */
-  beginInset(camera: THREE.Camera, fx: number, fy: number): void {
-    this.mainFocus[0] = this.stage.focusX;
-    this.mainFocus[1] = this.stage.focusY;
-    this.stage.setFocus(fx, fy);
-    this.field.origin.visible = false;
-    blendPalette(this.weights.at(fx, fy), this.insetPalette);
-    this.atmosphere.apply(this.insetPalette, camera);
-  }
-
-  /** 작은 창을 그린 뒤: 본 화면으로 되돌린다. */
-  endInset(): void {
-    this.stage.setFocus(this.mainFocus[0], this.mainFocus[1]);
-    this.field.origin.visible = true;
-    this.atmosphere.apply(this.palette);
   }
 
   /** 마왕성이 무너진다(t 0 → 1). */

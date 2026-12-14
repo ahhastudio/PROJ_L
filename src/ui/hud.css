@@ -69,6 +69,16 @@
 }
 .hud-run { display: flex; gap: 10px; font-size: 13px; font-weight: 700; }
 .hud-run-gold { color: #ffd75e; }
+.hud-run.yard-tally {
+  position: fixed; top: calc(env(safe-area-inset-top) + 12px); left: 50%; transform: translateX(-50%);
+  align-items: center; padding: 6px 12px; border: 2px solid var(--ink); border-radius: 9px 4px;
+  background: var(--grain), var(--midnight); box-shadow: 0 3px 0 var(--ink);
+  white-space: nowrap; line-height: 1.2; color: #fff6de;
+}
+.yard-tally .hud-run-gold { border-left: 1px solid #ffffff55; padding-left: 10px; }
+@media (orientation: landscape) and (max-width: 640px) {
+  .hud-run.yard-tally { top: calc(env(safe-area-inset-top) + 62px); }
+}
 
 .hud-tree {
   position: relative; width: 46px; height: 46px; box-sizing: border-box; border-radius: 50%; margin-top: 4px;
@@ -260,10 +270,18 @@ body:has(.touch-ui.on) :is(.hud-mapbtn, .hud-autobtn, .hud-codexbtn) .hud-tree-k
 /* ---- 좁은 세로 화면: 위는 화면 폭 전체, 골드·지도는 그 아래, 초상화는 왼쪽 아래(오른쪽은 터치 버튼) ---- */
 @media (orientation: portrait) and (max-width: 700px) {
   .hud-top { width: calc(100vw - 24px); }
-  .hud-right { top: 118px; }
-  .hud { --map: 116px; }
-  .hud-map { top: 108px; }
-  .hud-fast { top: 230px; }
+  /* 비어 있는 상단 여백을 줄이고 거리 바와 합동기 표시가 있을 때만 자리를 비운다. */
+  .hud { --map: 116px; --corner-top: max(72px, calc(env(safe-area-inset-top) + 10px)); }
+  .hud:has(.yard-tally) { --corner-top: max(72px, calc(env(safe-area-inset-top) + 54px)); }
+  .hud:has(.hud-top:not(.hud-off), .hud-team:not(.hud-off)) {
+    --corner-top: max(82px, calc(env(safe-area-inset-top) + 66px));
+  }
+  .hud:has(.hud-team.firing:not(.hud-off), .hud-team.defending:not(.hud-off)) {
+    --corner-top: max(116px, calc(env(safe-area-inset-top) + 112px));
+  }
+  .hud-map { top: var(--corner-top); }
+  .hud-right { top: calc(var(--corner-top) + 8px); }
+  .hud-fast { top: calc(var(--corner-top) + var(--map) + 10px); }
   .hud-bottom { bottom: 24px; left: 12px; transform: none; align-items: flex-start; }
   .hud-charge { width: 232px; }
   .hud-slot { width: 52px; height: 52px; border-radius: 8px; }

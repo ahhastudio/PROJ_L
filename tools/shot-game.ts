@@ -1388,7 +1388,7 @@ const gameUnion: Scenario = async (ctx) => {
   await shoot(['Digit2', 'Digit3', 'Digit4'], ['archer', 'mage', 'priest'], 'sword_archer_mage_priest', '4', (p) => p > 0 && p <= 1);
 };
 
-// 자동 발사: 마당 화면은 그대로이고 공격은 작은 창에서 날아간다. 끝나면 골드가 들어오고 창이 닫힌다.
+// 자동 발사: 마당 화면은 그대로이고 공격은 화면 밖에서도 계속 날아가며 골드가 들어온다.
 // 자동 발사 단추: F나 단추로 끄면 마당에서 쏘지 않고(저장된다), 다시 누르면 쏜다.
 const gameAutoToggle: Scenario = async (ctx) => {
   const { page } = ctx;
@@ -1408,7 +1408,7 @@ const gameAutoToggle: Scenario = async (ctx) => {
   const runs = (await frames(ctx, 2)).runs;
   await page.waitForTimeout(6000);
   const quiet = await frames(ctx, 2);
-  check(ctx, quiet.stowed.length === 0 && quiet.runs === runs, `꺼진 동안은 쏘지 않는다 (작은 창 ${quiet.stowed.length})`);
+  check(ctx, quiet.stowed.length === 0 && quiet.runs === runs, `꺼진 동안은 쏘지 않는다 (비행 중인 공격 ${quiet.stowed.length})`);
   await page.click('.hud-autobtn');
   // 단추는 화면 가장자리 띠 안에 있지만 마우스를 올려 두어도 시점이 돌지 않아 곧 다시 쏜다
   await waitState(ctx, '단추로 다시 켜면 쏜다', (st) => st.stowed.length > 0);
@@ -1480,24 +1480,26 @@ const gameAuto: Scenario = async (ctx) => {
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
   await page.evaluate((b) => { window.__game!.debugBearing(b); window.__game!.debugFrameDt(1 / 60); }, PACK_BEARING);
   const before = await frames(ctx, 2);
-  const flying = await waitState(ctx, '자동 발사가 작은 창으로', (s) => s.stowed.length > 0);
+  const flying = await waitState(ctx, '자동 발사가 마당에서 발사', (s) => s.stowed.length > 0);
   await frames(ctx, 20);
   check(ctx, flying.mode === 'yard', `카메라는 마당에 머문다 (${flying.mode})`);
   // 본 화면에서도 기술이 날아가는 게 보이도록 바로 찍는다
   await snap(ctx, 'game-auto');
   await page.evaluate(() => window.__game!.debugFrameDt(null));
-  const many = await waitState(ctx, '간격 노드를 다 사면 작은 창이 여럿', (s) => s.stowed.length >= 2);
+  const many = await waitState(ctx, '간격 노드를 다 사면 여러 발 동시 비행', (s) => s.stowed.length >= 2);
   check(ctx, many.mode === 'yard', `여럿 날아도 마당 (${many.stowed.length}개)`);
+  check(ctx, await page.locator('.flight-window').count() === 0, '추가 카메라 화면이 없다');
   await snap(ctx, 'game-auto-many');
-  const after = await waitState(ctx, '작은 창이 끝나고 골드', (s) => s.runs > before.runs);
+  const after = await waitState(ctx, '공격이 끝나고 골드', (s) => s.runs > before.runs);
   check(ctx, after.gold > before.gold, `골드가 들어온다 (${Math.round(before.gold)} → ${Math.round(after.gold)})`);
-  // 덜 모은 수동 공격도 작은 창으로(카메라는 마당)
+  check(ctx, await visible(ctx, '.yard-tally'), '마당에 처치와 골드가 표시된다');
+  // 덜 모은 수동 공격도 마당에서 발사(카메라는 마당)
   await page.evaluate(() => window.__game!.debugAutoFire(false));
-  await waitState(ctx, '작은 창이 모두 끝난다', (s) => s.stowed.length === 0);
+  await waitState(ctx, '공격이 모두 끝난다', (s) => s.stowed.length === 0);
   await page.keyboard.down('Space');
   await page.waitForTimeout(150);
   await page.keyboard.up('Space');
-  const manual = await waitState(ctx, '덜 모은 수동 공격이 작은 창으로', (s) => s.stowed.length > 0);
+  const manual = await waitState(ctx, '덜 모은 수동 공격이 마당에서 발사', (s) => s.stowed.length > 0);
   check(ctx, manual.mode === 'yard', `수동 덜 모은 공격도 카메라는 마당 (${manual.mode})`);
   await snap(ctx, 'game-auto-manual');
 };
@@ -1701,7 +1703,7 @@ const gameNapEnd: Scenario = async (ctx) => {
   await snap(ctx, 'game-nap-end');
 };
 
-// 연속공격의 끝: 작은 창의 공격이 끝나면 결과가 반영되고 창이 닫힌다.
+// 연속공격의 끝: 공격이 끝나면 결과가 반영된다.
 const gameBarrageEnd: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
@@ -1713,15 +1715,15 @@ const gameBarrageEnd: Scenario = async (ctx) => {
   await page.evaluate(() => { window.__game!.debugFrameDt(1 / 12); window.__game!.debugAutoFire(false); window.__game!.debugFire(0.6, 0.3); });
   await waitState(ctx, '날아간다', (x) => (x.lead ?? 0) > 10);
   await page.keyboard.down('KeyD');
-  await waitState(ctx, '작은 창', (x) => x.stowed.length === 1);
+  await waitState(ctx, '비행 중인 공격', (x) => x.stowed.length === 1);
   await page.keyboard.up('KeyD');
-  const z = await waitState(ctx, '창이 닫힌다', (x) => x.stowed.length === 0);
+  const z = await waitState(ctx, '공격이 끝난다', (x) => x.stowed.length === 0);
   check(ctx, z.mode === 'yard' && z.runs === 1 && z.gold > 0 && z.best > 20, `결과가 반영됐다 (판 ${z.runs}, 골드 ${z.gold.toFixed(0)}, 최고 ${z.best.toFixed(0)}m)`);
   await frames(ctx, 6);
   await snap(ctx, 'game-barrage-done');
 };
 
-// 연속공격: 날아가던 공격이 작은 창으로 줄어들고, 마당에서 또 쏜다.
+// 연속공격: 날아가던 공격이 계속 날고, 마당에서 또 쏜다.
 const gameBarrage: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
@@ -1734,7 +1736,7 @@ const gameBarrage: Scenario = async (ctx) => {
   await waitState(ctx, '날아간다', (x) => (x.lead ?? 0) > 40);
   await snap(ctx, 'game-barrage-fly');
   await page.keyboard.down('KeyD');
-  await waitState(ctx, '작은 창', (x) => x.stowed.length === 1);
+  await waitState(ctx, '비행 중인 공격', (x) => x.stowed.length === 1);
   await page.keyboard.up('KeyD');
   await snap(ctx, 'game-barrage-shrink');
   await frames(ctx, 14);
@@ -1743,7 +1745,7 @@ const gameBarrage: Scenario = async (ctx) => {
   await page.evaluate(() => { window.__game!.debugFire(-0.5, 1); });
   await waitState(ctx, '두 번째', (x) => (x.lead ?? 0) > 40);
   const s2 = await state(page);
-  check(ctx, s2.stowed.length === 0 || s2.stowed[0] > a, `작은 창의 공격도 계속 난다 (${a?.toFixed(0)} → ${s2.stowed[0]?.toFixed(0)}m)`);
+  check(ctx, s2.stowed.length === 0 || s2.stowed[0] > a, `이전 공격도 계속 난다 (${a?.toFixed(0)} → ${s2.stowed[0]?.toFixed(0)}m)`);
   await snap(ctx, 'game-barrage-second');
   await page.keyboard.down('Space');
   await waitState(ctx, '다시 마당', (x) => x.mode === 'yard');

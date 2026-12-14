@@ -16,7 +16,7 @@ import { Debris, type Fragment } from './debris';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
 import { beastPhase, beastSeconds } from '../beast-phase';
-import { MAKERS, animateRush, UNION_SPIRAL_RADIUS, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, shrinkOf, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, animateRush, UNION_SPIRAL_RADIUS, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import { fxTime, makeBlast, makeWake, shapeTexture, type FxShape } from './toon-fx';
@@ -109,7 +109,7 @@ export function formatNumber(v: number): string {
 }
 
 export class Effects {
-  /** 실제로 화면에 나타나는 파괴만 알린다. 보조 창에서는 연결하지 않는다. */
+  /** 실제로 화면에 나타나는 파괴만 알린다. */
   impact?: (kind: import('../audio/director').Impact, wx: number, wy: number) => void;
   /** true면 숫자 팝업(피해·골드)을 띄우지 않는다(배속 중). */
   quiet = false;
@@ -299,7 +299,7 @@ export class Effects {
     for (const c of CLASS_ORDER) this.might[c] = mightOf(s[c].power, base[c].power);
   }
 
-  /** 날아가는 기술의 남은 힘(1..0): 다해 갈수록 작아 보인다. */
+  /** 날아가는 기술의 남은 힘(1..0): 다해 갈수록 잔광이 약해진다. */
   life: (p: Projectile) => number = () => 1;
 
   /** 물결(검기·빛의 물결)의 반폭. */
@@ -485,7 +485,7 @@ export class Effects {
         v = this.spare[p.cls].pop() ?? MAKERS[p.cls]();
         if (!v.group.parent) this.stage.origin.add(v.group);
         v.group.visible = true;
-        v.lastD = p.d; v.lastX = p.x; v.life = 1;
+        v.lastD = p.d; v.lastX = p.x; v.life = 1; v.powerAt = this.clock;
         v.yaw = 0; v.lastLane = p.lane ?? 0;
         this.visuals.set(p.id, v);
         v.group.scale.setScalar(size);
@@ -501,6 +501,7 @@ export class Effects {
           v.beatIn = 0;
         }
         this.ensureStreak(v);
+        bindEnergy(v);
         this.launchOffsets.delete(p.id);
         const fresh = this.launched.delete(p.id);
         // 합동기는 파티 한가운데(발사 지점)에서 나간다: 한 사람의 무기 끝에 붙이지 않는다
@@ -511,17 +512,23 @@ export class Effects {
         }
       }
       // 멀리서 쫓는 동안 작은 기술(화살·불덩이)은 커 보이게
-      // 힘이 남은 만큼(뚝뚝 줄지 않게 천천히 따라간다), 힘을 업그레이드한 만큼
-      v.life! += ((showOnly ? 1 : this.life(p)) - v.life!) * 0.12;
-      const shrink = shrinkOf(v.life!), might = p.cls === 'union' || showOnly ? 1 : this.might[p.cls];
-      if (p.cls === 'archer' || p.cls === 'mage') v.group.scale.setScalar(size * (showOnly ? 1 : viewScale(this.flightSpeed)) * might * shrink);
+      const energy = flightEnergy(v, showOnly ? 1 : this.life(p), this.clock);
+      const glow = 0.18 + 0.82 * energy;
+      const might = p.cls === 'union' || showOnly ? 1 : this.might[p.cls];
+      if (p.cls === 'archer' || p.cls === 'mage') v.group.scale.setScalar(size * (showOnly ? 1 : viewScale(this.flightSpeed)) * might);
       if (p.cls === 'union') {
         v.grown! += ((p.grown ?? 0) - v.grown!) * 0.15;
-        v.group.scale.setScalar(size * shrink * (showOnly ? 1 : viewScale(this.flightSpeed) ** (v.body ? 0.5 : 0.7)) * (1 + v.grown!) * (v.body ? 1 : SPIRAL_SCALE));
+        v.group.scale.setScalar(size * (showOnly ? 1 : viewScale(this.flightSpeed) ** (v.body ? 0.5 : 0.7)) * (1 + v.grown!) * (v.body ? 1 : SPIRAL_SCALE));
       }
-      if (isWave(p.cls)) setWaveScale(v, this.waveHalfWidth(p.cls), size, showOnly ? 1 : viewScale(this.flightSpeed), might, shrink);
+      if (isWave(p.cls)) setWaveScale(v, this.waveHalfWidth(p.cls), size, showOnly ? 1 : viewScale(this.flightSpeed), might);
       // 속도감: 빠르고 단계가 높을수록 길게 늘어나는 꼬리(검기는 몸이 넓어 이미 x로 커져 있다)
-      const stretch = this.streakLength();
+      const stretch = this.streakLength() * (0.42 + 0.58 * energy);
+      if (v.streak!.material instanceof THREE.MeshBasicMaterial) v.streak!.material.opacity = 0.45 * glow;
+      if (v.cls === 'archer') (v.anim[0] as THREE.Sprite).material.opacity = 0.36 * glow;
+      if (v.cls === 'mage') {
+        (v.anim[1] as THREE.Sprite).material.opacity = glow;
+        (v.anim[2] as THREE.Sprite).material.opacity = glow;
+      }
       // 검기는 넓은 몸 자체가 잔상을 끌고 가므로 꼬리를 달지 않는다(넓은 띠가 흰 판처럼 보인다)
       v.streak!.visible = this.tier >= 1 && !isWave(p.cls) && !v.body && stretch > 0.5;
       v.streak!.scale.set(1, 1, stretch);
@@ -551,10 +558,10 @@ export class Effects {
       const lr = LIGHT_RADIUS * size * lit.size;
       lm.scale.set(isWave(p.cls) ? lr + this.waveHalfWidth(p.cls) : lr, 1, lr);
       lm.rotation.y = -p.bearing;
-      (lm.material as THREE.MeshBasicMaterial).opacity = (p.cls === 'union' || isWave(p.cls) ? 0.2 : 0.34) * lit.strength;
+      (lm.material as THREE.MeshBasicMaterial).opacity = (p.cls === 'union' || isWave(p.cls) ? 0.2 : 0.34) * lit.strength * glow;
       v.group.rotation.order = 'YXZ';
       v.group.rotation.x = Math.atan(p.slope);
-      this.trail(v, p);
+      if (energy === 1 || Math.random() < glow) this.trail(v, p);
       v.wx = w.wx; v.wy = w.wy; v.bearing = p.bearing;
       if (h < 3.5 && this.tier >= 1 && Math.random() < 0.35 + 0.15 * this.tier) this.groundKick(w.wx, w.wy, p.bearing);
       v.lastD = p.d; v.lastX = p.x;
@@ -592,21 +599,43 @@ export class Effects {
     return null;
   }
 
-  /** 기술이 (lastD, lastX)에서 지금 자리까지 지나간 폭 안의 소품을 부순다(높이 지나가면 그 아래는 남는다). */
-  /** 곡괭이 판정은 파편 예산과 무관하게 고정 시뮬레이션 간격에서 먼저 수행한다. */
-  readonly breakTerrain: NonNullable<import('../sim/relic-combat').RelicCombat['breakTerrain']> = (p, lastD, lastX, broken, blast) => {
-    const onBreak = (prop: BrokenProp) => { broken(prop); this.onPropBreak(prop); };
-    if (!blast) return this.breakSegment(p, lastD, lastX, onBreak);
+  /** 화면 밖 공격은 메시 없이 투사체별 마지막 좌표만 기억한다. 공격마다 같은 ID를 쓰므로 객체를 키로 삼는다. */
+  private readonly terrainPoints = new WeakMap<Projectile, { d: number; x: number }>();
+
+  trackTerrain(shots: Projectile[], stats: PartyStats, handoff = false): void {
+    for (const p of shots) {
+      let last = this.terrainPoints.get(p);
+      if (!last) {
+        last = { d: 0, x: 0 };
+        this.terrainPoints.set(p, last);
+      }
+      if (!handoff && (p.d !== last.d || p.x !== last.x)) this.breakSegment(p, last.d, last.x, this.onPropBreak, stats);
+      last.d = p.d;
+      last.x = p.x;
+    }
+  }
+
+  /** 곡괭이는 시뮬레이션 간격으로 판정한다. 마당에서 업그레이드해도 발사 시점의 폭을 쓴다. */
+  terrainFor(stats: PartyStats): NonNullable<import('../sim/relic-combat').RelicCombat['breakTerrain']> {
+    return (p, lastD, lastX, broken, blast) => {
+      const onBreak = (prop: BrokenProp) => { broken(prop); this.onPropBreak(prop); };
+      if (blast) this.breakBlast(p, blast, onBreak);
+      else this.breakSegment(p, lastD, lastX, onBreak, stats);
+    };
+  }
+
+  breakBlast(p: Projectile, blast: Extract<SimEvent, { type: 'explode' }>, onBreak = this.onPropBreak): void {
     const w = toWorld(blast.d, blast.x, p.ox, p.oy, p.bearing);
     const h = blast.pulse ? 0 : Math.max(0, projectileHeight(p, blast.d) - blast.radius);
     this.world?.breakProps(w.wx, w.wy, w.wx, w.wy, blast.radius, onBreak, h, h);
-  };
+  }
 
-  private breakSegment(p: Projectile, lastD: number, lastX: number, onBreak = this.onPropBreak): void {
+  private breakSegment(p: Projectile, lastD: number, lastX: number, onBreak = this.onPropBreak, stats?: PartyStats): void {
     if (!this.world) return;
     const a = toWorld(lastD, lastX, p.ox, p.oy, p.bearing);
     const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
-    const hw = isWave(p.cls) ? this.waveHalfWidth(p.cls) : p.cls === 'archer' ? this.archerHalfWidth
+    const hw = stats && p.cls !== 'union' ? stats[p.cls].halfWidth
+      : isWave(p.cls) ? this.waveHalfWidth(p.cls) : p.cls === 'archer' ? this.archerHalfWidth
       : p.union ? p.union.halfWidth * (1 + (p.grown ?? 0)) : this.mageHalfWidth;
     this.world.breakProps(a.wx, a.wy, w.wx, w.wy, hw * (p.union ? 1 : p.giant ?? 1), onBreak, projectileHeight(p, lastD), projectileHeight(p, p.d));
   }
@@ -864,6 +893,19 @@ export class Effects {
   }
 
   // ── 알갱이 ────────────────────────────────────────────────────
+
+  /** 날아가는 몸이 작아질 때 같은 자리에서 한 번만 만화풍 연기와 별로 이어 준다. */
+  scatter(wx: number, wy: number, h: number, color: number): void {
+    for (let i = 0; i < 7; i++) {
+      const a = i * 2.4, smoke = i < 3;
+      const speed = smoke ? 1.3 : 3.7;
+      this.spawn(wx, wy, h, smoke ? (i === 0 ? color : 0xffe6ba) : 0xffd754, {
+        vx: Math.cos(a) * speed, vy: 0.7 + Math.sin(a) * speed * 0.7, vz: Math.sin(a) * speed,
+        life: smoke ? 0.36 : 0.45, s0: smoke ? 0.58 : 0.38, s1: smoke ? 1.24 : 0.03,
+        grav: smoke ? 0 : -6, additive: false, shape: smoke ? 'puff' : 'star', op: smoke ? 0.84 : 1,
+      });
+    }
+  }
 
   /** 세계 자리 (wx, wy)의 높이 y에 알갱이 하나. 속도(vx, vy, vz)는 화면 좌표 방향. */
   private spawn(

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CameraRig } from '../../src/render/camera';
 import type { Stage } from '../../src/render/scene';
-import { MAKERS, setArrowWidth, setWaveScale } from '../../src/render/skill-visuals';
+import { MAKERS, bindEnergy, flightEnergy, setArrowWidth, setWaveScale } from '../../src/render/skill-visuals';
 import { makeBlast } from '../../src/render/toon-fx';
 import { makeUnionBody } from '../../src/render/union-bodies';
 import { GAME_DATA } from '../../src/sim/data';
@@ -17,20 +17,38 @@ describe('공격 이펙트', () => {
     const wave = MAKERS.sword();
     const blade = wave.group.children.find(o => o.renderOrder === 2) as THREE.Mesh;
     const pos = blade.geometry.getAttribute('position'), uv = blade.geometry.getAttribute('uv');
-    for (const [width, view, shrink] of [[2, 1, 1], [5, 2.4, 1], [2, 2.4, 0.4]]) {
-      setWaveScale(wave, width, 1, view, 1.5, shrink);
+    for (const [width, view] of [[2, 1], [5, 2.4], [2, 2.4]]) {
+      setWaveScale(wave, width, 1, view, 1.5);
       const edge: THREE.Vector3[] = [];
       for (let i = 0; i < pos.count; i++) {
         const point = new THREE.Vector3().fromBufferAttribute(pos, i).multiply(wave.group.scale);
         expect(point.y + wave.height).toBeGreaterThan(0);
         if (uv.getY(i) === 0) edge.push(point);
       }
-      const span = width * (0.4 + 0.6 * shrink);
+      const span = width;
       expect(edge[0].x).toBeCloseTo(-span);
       expect(edge.at(-1)!.x).toBeCloseTo(span);
       expect(edge.every(p => p.y === edge[0].y)).toBe(true);
       expect(edge[Math.floor(edge.length / 2)].z).toBeLessThan(edge[0].z);
     }
+  });
+
+  it.each(['sword', 'priest', 'archer', 'mage'] as const)('%s 남은 힘은 빛만 바꾸며 재사용하면 복구된다', cls => {
+    const v = MAKERS[cls]();
+    bindEnergy(v);
+    const size = v.group.scale.clone();
+    const shader = v.group.getObjectsByProperty('isMesh', true).find(o =>
+      (o as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material.uniforms?.uEnergy) as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+    const u = shader.material.uniforms.uEnergy;
+    expect(flightEnergy(v, 1, 0)).toBe(1);
+    flightEnergy(v, 0, 0.1);
+    expect(u.value).toBeGreaterThan(0);
+    expect(u.value).toBeLessThan(1);
+    flightEnergy(v, 0, 1);
+    expect(u.value).toBeCloseTo(0);
+    expect(v.group.scale).toEqual(size);
+    bindEnergy(v);
+    expect(u.value).toBe(1);
   });
 
   it('회오리는 양 끝에서 사라지는 띠가 회전하고, 바닥에서 위로 넓어진다', () => {
@@ -55,10 +73,10 @@ describe('공격 이펙트', () => {
   it('성직자의 공격 폭은 넓어져도 별의 가로세로 비율은 일정하다', () => {
     const wave = MAKERS.priest();
     for (const width of [3, 6.5, 3]) {
-      setWaveScale(wave, width, 1, 1.8, 1.2, 0.8);
+      setWaveScale(wave, width, 1, 1.8, 1.2);
       const seal = wave.anim[0].getWorldScale(new THREE.Vector3());
       expect(seal.x).toBeCloseTo(seal.y);
-      expect(wave.group.scale.x).toBeCloseTo(width * 0.88);
+      expect(wave.group.scale.x).toBeCloseTo(width);
     }
   });
 

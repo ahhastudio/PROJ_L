@@ -1,4 +1,4 @@
-// 날아간 기술이 지난 길을 지도에서 밝힌다. 판·작은 창·마당 동료 기술이 함께 쓴다.
+// 날아간 기술이 지난 길을 지도에서 밝힌다. 추적 중인 공격·연속공격·마당 동료 기술이 함께 쓴다.
 import { SHOT_REVEAL, UNION_REVEAL, type Fog } from './sim/fog';
 import { toWorld } from './sim/field';
 import type { Projectile } from './sim/types';

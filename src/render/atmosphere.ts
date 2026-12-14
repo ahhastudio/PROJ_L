@@ -70,8 +70,7 @@ export class Atmosphere {
     scene.add(this.sky);
   }
 
-  /** inset: 작은 창의 카메라(그림자 없이 그린다). */
-  apply(p: Palette, inset?: THREE.Camera): void {
+  apply(p: Palette): void {
     this.fog.color.setHex(p.horizon);
     this.fog.near = p.hazeMax;
     this.fog.far = p.hazeScale;
@@ -91,12 +90,11 @@ export class Atmosphere {
         this.hemi.color.b *= 1.06;
       }
     }
-    this.sky.position.copy((inset ?? this.stage.camera).position);
-    this.sun.shadow.intensity = inset ? 0 : 1;
+    this.sky.position.copy(this.stage.camera.position);
     // 습격처럼 높이서 내려다볼 때는 그림자도 넓게
     const range = this.stage.camera.position.y > 40 ? SHADOW_RANGE_HIGH : SHADOW_RANGE;
     const cam = this.sun.shadow.camera;
-    if (!inset && cam.right !== range) {
+    if (cam.right !== range) {
       cam.left = cam.bottom = -range;
       cam.right = cam.top = range;
       cam.updateProjectionMatrix();
