@@ -645,13 +645,14 @@ async function startGame(params: URLSearchParams): Promise<void> {
   const debug = params.getAll('debug');
   const goldTest = !show && debug.includes('gold');
   const fullTest = !show && debug.includes('full');
-  const sandbox = goldTest || fullTest;
+  const flood = !show && debug.includes('flood');
+  const sandbox = goldTest || fullTest || flood;
   const kv = show ? showStorage() : storage();
   const game = new Game(
-    document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, sandbox ? temporaryStorage(kv) : kv,
-    { touch, fullTest, shot: params.get('shot') === '1', title: !show && !sandbox && (params.get('shot') !== '1' || params.get('title') === '1') },
+    document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, flood ? temporaryStorage() : sandbox ? temporaryStorage(kv) : kv,
+    { touch, fullTest, flood, shot: params.get('shot') === '1', title: !show && !sandbox && (params.get('shot') !== '1' || params.get('title') === '1') },
   );
-  if (dev || debug.includes('1')) window.__game = game;
+  if (dev || flood || debug.includes('1')) window.__game = game;
   if (sandbox) document.title = '[DEV · Unsaved] ' + document.title;
   if (goldTest) game.debugGold(100_000_000_000_000);
   game.start();

@@ -1,3 +1,4 @@
+import { FLOOD_COUNT, FloodHorde } from './flood';
 import { RelicCombat, relicReach } from './relic-combat';
 import { companions } from './companions';
 import { toWorld } from './field';
@@ -58,7 +59,8 @@ export class RaidSim {
   house = 1;
   /** 울타리의 상태: 1 멀쩡 .. 0 무너짐. 울타리를 세우지 않았으면 null */
   fence: number | null = null;
-  private readonly horde: Horde;
+  private readonly horde: Horde | FloodHorde;
+  private readonly candidates: Monster[] = [];
   private readonly leakLimit: number;
   private readonly schedule: Scheduled[] = [];
   private readonly post: Record<Placeable, number> = { ...DEFAULT_POST };
@@ -87,13 +89,14 @@ export class RaidSim {
   private gold = 0;
 
   constructor(private readonly data: GameData, raidIndex: number, seed: number, readonly foe: FoeId | null = null,
-    layout?: Partial<Record<Placeable, number>>, population?: Population) {
+    layout?: Partial<Record<Placeable, number>>, population?: Population, flood = false) {
     this.shotNo = seed;
     const rng = new Rng(seed);
     const r = data.balance.raid;
     // 화가 나서 온 무리(기사단·용·해골)는 언제나 같은 크기다
     const order = foe ? data.balance.foes[foe] : null;
     const size = order ? { ...order, tier: 0, budget: order.count, hpFactor: order.hp } : raidSize(raidIndex, data);
+    if (flood) size.count = FLOOD_COUNT;
     const gate = order ? order.r : data.zones.gatekeepers[size.tier];
     const types = order ? [order.type] : data.zones.zones.find((z) => z.from === gate)!.types;
     const share = size.budget / size.count;
@@ -107,7 +110,7 @@ export class RaidSim {
       const s = this.bearing + k * r.spread;
       this.streams.push(s);
     }
-    this.terrain = raidTerrain(data, this.bearing, this.streams, seed);
+    this.terrain = raidTerrain(data, this.bearing, this.streams, seed, flood);
     // 하나의 넓은 전선. 앞쪽에 더 많이 모이되 선두가 직선으로 잘리지 않게 굴곡을 준다.
     const phase = new Rng(seed ^ 0x11bca4).range(0, Math.PI * 2);
     for (let i = 0; i < count; i++) {
@@ -119,9 +122,9 @@ export class RaidSim {
       const edge = .07 + .04 * Math.sin(13 * offset + phase) + .03 * Math.cos(29 * offset - phase);
       const depth = rng.next();
       const dist = r.startMin + (r.startMax - r.startMin) * (edge + (1 - edge) * depth ** 2.4);
-      const w = toWorld(dist, 0, 0, 0, bearing);
+      const w = this.terrain.flood?.spawn(rng) ?? toWorld(dist, 0, 0, 0, bearing);
       this.monsters.push({
-        id: i, key: `raid:${i}`, type, d: dist, x: 0, worldId: draft?.ids[i], population,
+        id: i, key: `raid:${i}`, type, d: flood ? Math.hypot(w.wx,w.wy) : dist, x: 0, worldId: draft?.ids[i], population,
         wx: w.wx, wy: w.wy, hp, maxHp: hp, gold: monsterGold(type, gate, data) * share,
         radius: def.radius, height: def.height, demonic: def.demonic, blocksRoad: def.blocksRoad, alive: true, burned: false,
       });
@@ -136,7 +139,7 @@ export class RaidSim {
       });
     }
     this.leakLimit = Math.max(1, size.count * r.leakShare);
-    this.horde = new Horde(this.monsters, this.terrain);
+    this.horde = this.terrain.flood ? new FloodHorde(this.monsters, this.terrain.flood) : new Horde(this.monsters, this.terrain);
     const grunts = this.monsters.filter(m => !m.boss);
     this.unitHp = grunts.reduce((a, m) => a + m.maxHp, 0) / Math.max(1, grunts.length);
     this.posts = r.slots.map(([a, d]) => {
@@ -215,9 +218,10 @@ export class RaidSim {
 
     const slow = companions(stats).includes('priest') ? this.posts[this.post.priest] : null;
     const breeze = this.breeze(items.fan);
-    for (const m of this.monsters) { this.lastX[m.id] = m.wx; this.lastY[m.id] = m.wy; }
+    if (!this.terrain.flood || items.pillow) for (const m of this.monsters) { this.lastX[m.id] = m.wx; this.lastY[m.id] = m.wy; }
     this.horde.step(dt, this.time, (m) => {
-      let v = slow && Math.hypot(m.wx - slow.x, m.wy - slow.y) < r.slowRadius ? r.walkSpeed * r.slowFactor : r.walkSpeed;
+      const base = this.terrain.flood ? 8 : r.walkSpeed;
+      let v = slow && (m.wx-slow.x)**2 + (m.wy-slow.y)**2 < r.slowRadius**2 ? base * r.slowFactor : base;
       if (breeze && breeze.has(m)) v *= breeze.slow;
       return v;
     });
@@ -226,7 +230,7 @@ export class RaidSim {
     const held = this.gnawed < strength;
     for (const m of this.monsters) {
       if (!m.alive) continue;
-      m.d = Math.hypot(m.wx, m.wy);
+      m.d = Math.sqrt(m.wx*m.wx + m.wy*m.wy);
       m.x = 0;
       if (m.frozen || m.d > b.yardRadius + EPS) continue;
       if (held) {
@@ -256,7 +260,7 @@ export class RaidSim {
     burnDemonic(this.monsters, stats, dt, out);
     for (const p of this.projectiles) this.fly(p, stats, dt, out);
     this.relics.streaks(stats, out, this.monsters);
-    for (const m of this.monsters) if (m.alive) { m.d = Math.hypot(m.wx, m.wy); m.x = 0; }
+    if (!this.terrain.flood) for (const m of this.monsters) if (m.alive) { m.d = Math.hypot(m.wx, m.wy); m.x = 0; }
     this.time += dt;
 
     for (const e of out) {
@@ -383,7 +387,7 @@ export class RaidSim {
       if (this.wait[cls] > 0) continue;
       const at = this.posts[this.post[cls]];
       const m = this.target(cls, at);
-      if (!m) { this.wait[cls] = 0; continue; }
+      if (!m) { this.wait[cls] = this.terrain.flood ? .18 : 0; continue; }
       this.wait[cls] += r.companionInterval * stats.house.tower;
       const p = this.launch(cls, { ox: at.x, oy: at.y, bearing: Math.atan2(m.wx - at.x, m.wy - at.y), chargeRatio: 0, pitch: 0 }, stats, out);
       p.power *= r.companionPower;
@@ -392,7 +396,7 @@ export class RaidSim {
   }
 
   shotLimit(x: number, y: number, bearing: number): number {
-    return barrierDistance(this.terrain.barriers, x, y, bearing);
+    return this.terrain.flood?.raycast(x,y,bearing) ?? barrierDistance(this.terrain.barriers, x, y, bearing);
   }
 
   private covered(x: number, y: number, m: Monster): boolean {
@@ -407,8 +411,9 @@ export class RaidSim {
     let score = -Infinity;
     for (const m of this.monsters) {
       if (!m.alive) continue;
-      const d = Math.hypot(m.wx - at.x, m.wy - at.y);
-      if (d > range) continue;
+      const d2 = (m.wx - at.x)**2 + (m.wy - at.y)**2;
+      if (d2 > range*range) continue;
+      const d = Math.sqrt(d2);
       const s = cls === 'archer' ? -m.d : cls === 'mage' ? this.horde.density(m.wx, m.wy) * 1000 - d : -d;
       if (s <= score || this.covered(at.x, at.y, m)) continue;
       score = s; best = m;
@@ -421,20 +426,25 @@ export class RaidSim {
     const b = this.data.balance;
     // 합동기는 신수가 떼를 뚫고 달리는 것이 보이게 늦춘다
     const stats = p.union ? { ...party, flightSpeed: Math.min(party.flightSpeed, b.raid.unionSpeed) } : party;
-    const slack = b.raid.walkSpeed * dt;
+    const slack = (this.terrain.flood ? 12 : b.raid.walkSpeed) * dt;
     const blast = relicReach(party, Math.max(b.fireArrowRadius, stats.mage.radius, p.union ? unionReach(p.union) : 0)) + 5;
     const half = (p.union ? p.union.halfWidth : stats[p.cls as ClassId].halfWidth * (p.giant ?? 1)) + blast;
     const from = p.d - slack - blast, to = p.d + stats.flightSpeed * (p.union?.move?.speed ?? 1) * dt + blast;
     const s = Math.sin(p.bearing), c = Math.cos(p.bearing);
     // 달빛 검기 등 평행하게 날아가는 유물 탄도 각자 출발선에서 한 번만 잰다.
     const ox = p.ox + (p.lane ?? 0) * c, oy = p.oy - (p.lane ?? 0) * s;
-    if (p.d === 0) {
+    const grid = this.terrain.flood;
+    if (p.d === 0 || grid) {
+      if (grid && p.endReason === 'terrain') { p.endReason = null; p.endD = 0; }
       const limit = this.shotLimit(ox, oy, p.bearing);
       if (Number.isFinite(limit)) { p.endD = limit; p.endReason = 'terrain'; }
     }
     const near = this.near;
     near.length = 0;
-    for (const m of this.monsters) {
+    const mid = (from+to)/2;
+    const candidates = this.horde instanceof FloodHorde
+      ? this.horde.nearby(ox+s*mid,oy+c*mid,Math.hypot((to-from)/2,half),this.candidates) : this.monsters;
+    for (const m of candidates) {
       if (!m.alive) continue;
       const dx = m.wx - p.ox, dy = m.wy - p.oy;
       const d = dx * s + dy * c, x = dx * c - dy * s;
@@ -453,10 +463,17 @@ export class RaidSim {
       const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing);
       this.horde.knock(w.wx, w.wy, e.radius, b.raid.knock, m => this.covered(ox, oy, m));
     }
+    // The current shot is spent first. Only later projectiles can use the opening.
+    if (grid && !p.alive && p.endReason === 'terrain' && p.d >= p.endD - EPS) {
+      const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
+      const radius = p.union ? p.union.blastRadius*(1+(p.grown ?? 0)) : p.cls === 'mage' ? stats.mage.radius*(p.giant ?? 1) : half-blast;
+      grid.carve(w.wx,w.wy,Math.max(4, radius));
+    }
     if (p.alive && p.d > (this.reach.get(p.id) ?? b.raid.startMax + PROJECTILE_OVERSHOOT)) {
       p.alive = false;
       out.push({ type: 'projEnd', projId: p.id, d: p.d, x: p.x });
       this.relics.after(p, p.d, p.x, near, stats, out, out.length);
     }
+    if (grid) for (const m of near) if (m.alive) { m.d = Math.sqrt(m.wx*m.wx+m.wy*m.wy); m.x = 0; }
   }
 }

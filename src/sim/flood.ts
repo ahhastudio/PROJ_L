@@ -1,0 +1,357 @@
+import type { Monster } from './types';
+import type { RaidTerrain } from './raid-terrain';
+import type { Rng } from './rng';
+
+// A broad reservoir feeds staggered islands. Coordinates are metres across / away from the yard.
+export const FLOOD_COUNT = 100_000;
+export const FLOOD_HZ = 20;
+export const CELL = 2, SIDE = 120, WIDTH = SIDE * CELL, HALF = WIDTH / 2;
+const N = SIDE * SIDE;
+type Island = [number, number, number, number, number]; // x, depth, radii, tilt
+const banks: Record<RaidTerrain['theme'], Island[][]> = {
+  default: [
+    [[0,111,21,17,.16],[-58,112,17,25,-.55],[61,108,18,20,.6],[-29,74,18,11,.52],[34,73,16,13,-.34],[2,49,11,8,.1]],
+    [[-28,114,35,15,-.48],[45,116,28,23,.65],[2,80,20,18,0],[-52,64,24,15,-.45],[46,58,21,12,.6]],
+  ],
+  autumn: [
+    [[-55,122,49,12,-.42],[41,117,29,12,-.35],[56,77,42,10,-.4],[-36,75,25,13,-.5],[-6,49,11,7,.35]],
+    [[-68,101,19,27,.4],[2,122,40,13,.3],[61,95,14,30,.4],[-14,82,37,11,.22],[22,51,19,9,-.38]],
+  ],
+  snow: [
+    [[-49,115,17,34,-.53],[2,104,14,33,-.42],[57,102,18,36,.52],[-31,55,21,9,.7],[31,56,17,10,-.6]],
+    [[-52,105,34,23,.1],[51,108,33,24,-.3],[0,66,18,16,0],[-55,57,16,13,.32],[52,54,13,9,-.43]],
+  ],
+  kingdom: [
+    [[-35,111,22,22,0],[36,111,22,22,0],[-63,68,21,10,0],[0,75,28,9,0],[-20,49,10,7,0],[24,49,10,7,0]],
+    [[-67,116,12,26,0],[-23,116,12,26,0],[23,116,12,26,0],[67,116,12,26,0],[-43,70,24,11,0],[43,70,24,11,0],[0,54,10,9,0]],
+  ],
+};
+const INF = 65535;
+const directions = [-1, 1, -SIDE, SIDE, -SIDE-1, -SIDE+1, SIDE-1, SIDE+1];
+const dx = [-1,1,0,0,-1,1,-1,1], dy = [0,0,-1,1,-1,-1,1,1];
+
+export class FloodGrid {
+  readonly hp = new Uint8Array(N);
+  readonly distance = new Uint16Array(N);
+  readonly ux = new Float32Array(N);
+  readonly ud = new Float32Array(N);
+  readonly sin: number;
+  readonly cos: number;
+  readonly strength: number;
+  version = 0;
+  tick = 0;
+  private dirty = false;
+  private refreshIn = 0;
+
+  constructor(readonly theme: RaidTerrain['theme'], bearing: number, seed: number, readonly yard: number, slots: [number, number][] = []) {
+    this.sin = Math.sin(bearing);
+    this.cos = Math.cos(bearing);
+    this.strength = { default: 2, autumn: 3, kingdom: 4, snow: 5 }[theme];
+    const layout = banks[theme][seed & 1], mirror = seed & 2 ? -1 : 1;
+    for (let i = 0; i < N; i++) {
+      const x = mirror * this.x(i), d = this.d(i);
+      // Outside banks funnel the wide wave into the yard, without assigning enemies lanes.
+      const rough = Math.sin(x * .43 + d * .14) + Math.sin(d * .51 - x * .25);
+      const edge = 32 + .58 * d + 6 * Math.sin(.1 * d) + rough;
+      if (Math.abs(x) > edge && d < 174) this.hp[i] = this.strength;
+      for (const [cx, cd, rx, rd, tilt] of layout) {
+        const c = Math.cos(tilt), s = Math.sin(tilt);
+        const u = ((x - cx) * c + (d - cd) * s) / rx;
+        const v = ((d - cd) * c - (x - cx) * s) / rd;
+        if (theme === 'kingdom' ? Math.max(Math.abs(u), Math.abs(v)) <= 1 : u*u + v*v < 1 + rough * .083)
+          this.hp[i] = this.strength;
+      }
+      if (x*x + d*d < 30*30) this.hp[i] = 0;
+      if (Math.abs(x) >= HALF - CELL || d > WIDTH - CELL) this.hp[i] = 255;
+    }
+    // A placement pad must never start inside a bank, including on mirrored maps.
+    for (const [angle,r] of slots) {
+      const x = Math.sin(angle)*r, d = Math.cos(angle)*r;
+      for (let i = 0; i < N; i++) if ((x-this.x(i))**2+(d-this.d(i))**2 < 16) this.hp[i] = 0;
+    }
+    this.rebuild();
+  }
+
+  x(i: number): number { return (i % SIDE + .5) * CELL - HALF; }
+  d(i: number): number { return (Math.floor(i / SIDE) + .5) * CELL; }
+  index(x: number, d: number): number {
+    if (x < -HALF || x >= HALF || d < 0 || d >= WIDTH) return -1;
+    return Math.floor((x + HALF) / CELL) + SIDE * Math.floor(d / CELL);
+  }
+  world(x: number, d: number) {
+    return { wx: this.cos*x + this.sin*d, wy: this.cos*d - this.sin*x };
+  }
+  local(wx: number, wy: number) {
+    return { x: this.cos*wx - this.sin*wy, d: this.sin*wx + this.cos*wy };
+  }
+  spawn(rng: Rng) {
+    for (;;) {
+      const x = rng.range(-113,113);
+      const lip = 122 + 10*Math.sin(x*.15) + 7*Math.cos(x*.37) + 4*Math.sin(x*.86);
+      const top = 212 + 14*Math.cos(x*.1) + 8*Math.sin(x*.26);
+      const d = lip + (top - lip) * rng.next();
+      if (this.distance[this.index(x,d)] < INF) return this.world(x,d);
+    }
+  }
+
+  // Exact crossings keep the first impacted pixel consistent between the aim line and damage.
+  raycast(wx: number, wy: number, bearing: number, limit = 400): number {
+    const {x,d} = this.local(wx,wy);
+    const {x:u,d:v} = this.local(Math.sin(bearing), Math.cos(bearing));
+    let col = Math.floor((x+HALF)/CELL), row = Math.floor(d/CELL);
+    const sx = u < 0 ? -1 : 1, sd = v < 0 ? -1 : 1;
+    const ax = CELL / Math.abs(u), ad = CELL / Math.abs(v);
+    let tx = u === 0 ? Infinity : ((col + (sx > 0 ? 1 : 0))*CELL - HALF - x) / u;
+    let td = v === 0 ? Infinity : ((row + (sd > 0 ? 1 : 0))*CELL - d) / v;
+    let t = 0;
+    while (t <= limit && col >= 0 && col < SIDE && row >= 0 && row < SIDE) {
+      if (this.hp[row*SIDE+col]) return t;
+      if (tx < td) { t = tx; tx += ax; col += sx; }
+      else { t = td; td += ad; row += sd; }
+    }
+    return Infinity;
+  }
+
+  carve(wx: number, wy: number, radius: number): number {
+    const {x,d} = this.local(wx,wy);
+    let cleared = 0, hit = false;
+    for (let r = Math.max(0, Math.floor((d-radius)/CELL)); r <= Math.min(SIDE-1, (d+radius)/CELL); r++) {
+      for (let c = Math.max(0, Math.floor((x+HALF-radius)/CELL)); c <= Math.min(SIDE-1, (x+HALF+radius)/CELL); c++) {
+        const i = r*SIDE+c;
+        if (!this.hp[i] || this.hp[i] === 255 || (this.x(i)-x)**2 + (this.d(i)-d)**2 > radius*radius) continue;
+        hit = true;
+        if (--this.hp[i] === 0) cleared++;
+      }
+    }
+    if (hit) this.version++;
+    if (cleared) this.dirty = true;
+    return cleared;
+  }
+  refresh(dt: number) {
+    this.refreshIn -= dt;
+    if (this.dirty && this.refreshIn <= 1e-6) this.rebuild();
+  }
+
+  // Integer Dijkstra buckets. Diagonals cannot leak between touching wall corners.
+  private rebuild() {
+    const dist = this.distance.fill(INF), buckets: number[][] = [];
+    const push = (i: number, cost: number) => {
+      dist[i] = cost;
+      (buckets[cost] ??= []).push(i);
+    };
+    for (let i = 0; i < SIDE * Math.ceil(this.yard/CELL); i++)
+      if (this.x(i)**2 + this.d(i)**2 <= this.yard**2) push(i,0);
+    for (let cost = 0; cost < buckets.length; cost++) {
+      const list = buckets[cost];
+      if (!list) continue;
+      for (const i of list) {
+        if (dist[i] !== cost) continue;
+        for (let k = 0; k < 8; k++) {
+          const j = i + directions[k], next = cost + (k < 4 ? 10 : 14);
+          if (j < 0 || j >= N || this.hp[j] || dist[j] <= next) continue;
+          if (k >= 4 && (this.hp[i+dx[k]] || this.hp[i+dy[k]*SIDE])) continue;
+          push(j,next);
+        }
+      }
+    }
+    for (let i = 0; i < N; i++) {
+      if (dist[i] === INF || dist[i] === 0) continue;
+      let x = 0, d = 0;
+      for (let k = 0; k < 8; k++) {
+        const j = i + directions[k];
+        if (k >= 4 && (this.hp[i+dx[k]] || this.hp[i+dy[k]*SIDE])) continue;
+        if (dist[j] < dist[i]) {
+          const w = (dist[i] - dist[j]) * (k < 4 ? 1 : .5);
+          x += dx[k]*w; d += dy[k]*w;
+        }
+      }
+      const length = Math.hypot(x,d) || 1;
+      this.ux[i] = x/length; this.ud[i] = d/length;
+    }
+    this.dirty = false;
+    this.refreshIn = .25;
+  }
+}
+
+
+// Pressure projection adapted from Matthias Müller, Ten Minute Physics 18 (MIT).
+// Full notice in public/flood-license.txt. Velocities here are in multiples of walking speed.
+class FloodFluid {
+  readonly velocityX: Float32Array;
+  readonly velocityD: Float32Array;
+  private readonly sumX = new Float32Array(N);
+  private readonly sumD = new Float32Array(N);
+  readonly faceX = new Float32Array(N);
+  readonly faceD = new Float32Array(N);
+  readonly beforeX = new Float32Array(N);
+  readonly beforeD = new Float32Array(N);
+
+  constructor(count: number) {
+    this.velocityX = new Float32Array(count);
+    this.velocityD = new Float32Array(count);
+  }
+
+  begin() {
+    this.sumX.fill(0);
+    this.sumD.fill(0);
+  }
+
+  deposit(i: number, id: number) {
+    this.sumX[i] += this.velocityX[id];
+    this.sumD[i] += this.velocityD[id];
+  }
+
+  project(g: FloodGrid, n: Uint32Array, time: number) {
+    const wall = g.hp, x = this.faceX, d = this.faceD;
+    // Particle momentum on the staggered grid. Free surfaces can expand into empty cells.
+    for (let i = SIDE; i < N; i++) {
+      const nx = n[i]+n[i-1], nd = n[i]+n[i-SIDE];
+      x[i] = nx && !wall[i] && !wall[i-1] ? (this.sumX[i]+this.sumX[i-1])/nx : 0;
+      d[i] = nd && !wall[i] && !wall[i-SIDE] ? (this.sumD[i]+this.sumD[i-SIDE])/nd : 0;
+    }
+    this.beforeX.set(x);
+    this.beforeD.set(d);
+    for (let i = SIDE; i < N; i++) {
+      if (wall[i]) continue;
+      const sway = .16*Math.sin(time*1.6 + (i%SIDE)*.42 + Math.floor(i/SIDE)*.22);
+      if (!wall[i-1]) x[i] += .32*(.5*(g.ux[i]+g.ux[i-1]) + sway*g.ud[i] - x[i]);
+      if (!wall[i-SIDE]) d[i] += .32*(.5*(g.ud[i]+g.ud[i-SIDE]) - sway*g.ux[i] - d[i]);
+    }
+    // Remove compression across open faces only. The inner yard is a drain, never a solid dam.
+    for (let pass = 0; pass < 7; pass++) {
+      for (let i = SIDE; i < N-SIDE; i++) {
+        if (!n[i] || wall[i] || !g.distance[i]) continue;
+        const a = wall[i-1] ? 0 : 1, b = wall[i+1] ? 0 : 1;
+        const c = wall[i-SIDE] ? 0 : 1, e = wall[i+SIDE] ? 0 : 1;
+        const open = a+b+c+e;
+        if (!open) continue;
+        const div = x[i+1]-x[i]+d[i+SIDE]-d[i];
+        const excess = Math.min(.32,Math.max(0,n[i]-26)*.006);
+        const correction = 1.58*(excess-div)/open;
+        x[i] -= a*correction;
+        x[i+1] += b*correction;
+        d[i] -= c*correction;
+        d[i+SIDE] += e*correction;
+      }
+    }
+  }
+
+  // PIC damps small-scale noise, FLIP carries the previous particle momentum through a turn.
+  sample(id: number, i: number, fx: number, fd: number) {
+    const ax = this.faceX, ad = this.faceD, bx = this.beforeX, bd = this.beforeD;
+    const u = ax[i] + fx*(ax[i+1]-ax[i]), v = ad[i] + fd*(ad[i+SIDE]-ad[i]);
+    const oldU = bx[i] + fx*(bx[i+1]-bx[i]), oldV = bd[i] + fd*(bd[i+SIDE]-bd[i]);
+    this.velocityX[id] = u + .56*(this.velocityX[id]-oldU);
+    this.velocityD[id] = v + .56*(this.velocityD[id]-oldV);
+  }
+}
+
+
+// Density and pressure are shared per pixel. Each monster keeps its own collision, HP and impulse.
+export class FloodHorde {
+  private readonly counts = new Uint32Array(N);
+  private readonly fluid: FloodFluid;
+  private readonly kickX: Float32Array;
+  private readonly kickD: Float32Array;
+  private readonly drift: Float32Array;
+  private readonly head = new Int32Array(N);
+  private readonly next: Int32Array;
+  private readonly cells: Int32Array;
+
+  constructor(private readonly monsters: readonly Monster[], readonly grid: FloodGrid) {
+    const n = monsters.length;
+    this.fluid = new FloodFluid(n);
+    this.kickX = new Float32Array(n);
+    this.kickD = new Float32Array(n);
+    this.drift = Float32Array.from(monsters, m => Math.sin(49.71*m.id)*.065);
+    this.next = new Int32Array(n);
+    this.cells = new Int32Array(n);
+    this.reindex();
+  }
+
+  private reindex() {
+    this.fluid.begin();
+    this.head.fill(-1);
+    this.counts.fill(0);
+    const g = this.grid;
+    for (const m of this.monsters) if (m.alive) {
+      const i = g.index(g.cos*m.wx - g.sin*m.wy, g.sin*m.wx + g.cos*m.wy);
+      this.cells[m.id] = i;
+      if (i < 0) continue;
+      this.next[m.id] = this.head[i];
+      this.head[i] = m.id;
+      this.counts[i]++;
+      this.fluid.deposit(i,m.id);
+    }
+  }
+  density(wx: number, wy: number) {
+    const g = this.grid;
+    return this.counts[g.index(g.cos*wx - g.sin*wy, g.sin*wx + g.cos*wy)] ?? 0;
+  }
+  nearby(wx: number, wy: number, radius: number, out: Monster[]) {
+    const {x,d} = this.grid.local(wx,wy);
+    const left = Math.max(0, Math.floor((x+HALF-radius)/CELL)), right = Math.min(SIDE-1,(x+HALF+radius)/CELL);
+    out.length = 0;
+    for (let r = Math.max(0, Math.floor((d-radius)/CELL)); r <= Math.min(SIDE-1,(d+radius)/CELL); r++)
+      for (let c = left; c <= right; c++)
+        for (let j = this.head[r*SIDE+c]; j >= 0; j = this.next[j]) out.push(this.monsters[j]);
+    return out;
+  }
+  private readonly pushed: Monster[] = [];
+  private impulse(x: number, y: number, radius: number, speed: number, home: boolean, blocked?: (m: Monster) => boolean) {
+    for (const m of this.nearby(x,y,radius,this.pushed)) {
+      if (!m.alive || m.boss) continue;
+      const r = Math.hypot(m.wx-x, m.wy-y);
+      if (r >= radius || blocked?.(m)) continue;
+      const v = this.grid.local(home ? m.wx : m.wx-x, home ? m.wy : m.wy-y);
+      const k = speed * (1 - r/radius) / Math.max(.01, Math.hypot(v.x,v.d));
+      this.kickX[m.id] += k*v.x;
+      this.kickD[m.id] += k*v.d;
+    }
+  }
+  shove(x: number, y: number, r: number, speed: number, blocked?: (m: Monster) => boolean) {
+    this.impulse(x,y,r,speed,true,blocked);
+  }
+  knock(x: number, y: number, r: number, speed: number, blocked?: (m: Monster) => boolean) {
+    this.impulse(x,y,r*1.4,speed,false,blocked);
+  }
+
+  step(dt: number, time: number, speedOf: (m: Monster) => number) {
+    const g = this.grid, n = this.counts, hp = g.hp;
+    g.refresh(dt);
+    g.tick++;
+    const flow = this.fluid;
+    flow.project(g,n,time);
+    const fade = Math.exp(-3.5*dt);
+    const ok = (index: number) => index >= 0 && !hp[index];
+    for (const m of this.monsters) {
+      if (!m.alive || m.frozen) continue;
+      const id = m.id, i = this.cells[id], travel = speedOf(m)*dt;
+      const x = g.cos*m.wx - g.sin*m.wy, d = g.sin*m.wx + g.cos*m.wy;
+      if (m.boss || x*x+d*d < 25*25 || i < SIDE) {
+        const k = Math.max(0, 1 - travel / Math.max(.001, Math.sqrt(x*x+d*d)));
+        m.wx *= k; m.wy *= k;
+        continue;
+      }
+      flow.sample(id,i,(x+HALF)/CELL-i%SIDE,d/CELL-Math.floor(i/SIDE));
+      const jitter = this.drift[id];
+      // Keep a little individual steering so stragglers leave quiet eddies.
+      const u = .76*flow.velocityX[id] + .24*g.ux[i] + jitter*g.ud[i];
+      const v = .76*flow.velocityD[id] + .24*g.ud[i] - jitter*g.ux[i];
+      const k = travel / Math.max(1,Math.sqrt(u*u+v*v)/1.65);
+      let a = k*u + dt*this.kickX[id], b = k*v + dt*this.kickD[id];
+      this.kickX[id] *= fade; this.kickD[id] *= fade;
+      // Axis sweeps stop even stacked blasts at a single intact cell.
+      const max = Math.max(Math.abs(a),Math.abs(b));
+      if (max > CELL*.9) { a *= CELL*.9/max; b *= CELL*.9/max; }
+      const xx = x+a, dd = d+b;
+      const nx = ok(g.index(xx,d)) ? xx : x;
+      const nd = ok(g.index(x,dd)) && ok(g.index(nx,dd)) ? dd : d;
+      flow.velocityX[id] = (nx-x)/Math.max(.01,travel);
+      flow.velocityD[id] = (nd-d)/Math.max(.01,travel);
+      m.wx = g.cos*nx + g.sin*nd;
+      m.wy = g.cos*nd - g.sin*nx;
+    }
+    this.reindex();
+  }
+}

@@ -107,6 +107,7 @@ export class World {
     blendPalette(this.weights.at(focusX + Math.sin(b) * ATMOS_LOOK_AHEAD, focusY + Math.cos(b) * ATMOS_LOOK_AHEAD), this.palette);
     this.atmosphere.apply(this.palette);
 
+    this.landscape?.update();
     this.props.update(focusX, focusY);
     this.wards.update(t);
     this.wonders.update(t);

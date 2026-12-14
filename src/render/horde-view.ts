@@ -1,3 +1,5 @@
+import { FloodView } from './flood-view';
+import type { FloodGrid } from '../sim/flood';
 import { DETAILED, ILLUSTRATED } from './art-direction';
 // 습격 무리는 거리와 관계없이 종류별 저폴리 메시 한 장에 모은다.
 // 걷는 흔들림은 꼭짓점 셰이더가 만들고, 쓰러진 몸은 잠깐 날아가 사라진다.
@@ -67,15 +69,22 @@ export class HordeView {
   private readonly e = new THREE.Euler();
   private readonly scl = new THREE.Vector3();
 
-  constructor(stage: Stage) {
+  private flood?: FloodView;
+  constructor(private stage: Stage) {
     this.root.visible = false;
     stage.origin.add(this.root);
   }
 
   /** 떼를 세운다(한 습격 동안 같은 배열). */
-  start(monsters: readonly Monster[]): void {
+  start(monsters: readonly Monster[], grid?: FloodGrid): void {
     this.stop();
     this.monsters = monsters;
+    if (grid) {
+      this.flood = new FloodView(monsters, grid);
+      this.root.add(this.flood.mesh);
+      this.root.visible = true;
+      return;
+    }
     // 높은 시점에서도 발밑이 잔디와 구별되도록 살아 있는 무리의 접지 그림자를 한 번에 그린다.
     if (ILLUSTRATED && monsters.length) {
       const plane = new THREE.CircleGeometry(1, 9).rotateX(-Math.PI / 2);
@@ -99,6 +108,8 @@ export class HordeView {
   }
 
   stop(): void {
+    this.flood?.dispose();
+    this.flood = undefined;
     if (this.contacts) {
       this.root.remove(this.contacts);
       this.contacts.geometry.dispose();
@@ -141,6 +152,10 @@ export class HordeView {
 
   update(dt: number): void {
     if (!this.root.visible) return;
+    if (this.flood) {
+      this.flood.update(dt,this.stage.renderer.domElement.height);
+      return;
+    }
     this.time.value += dt;
     for (const k of this.kinds.values()) k.n = 0;
     const contacts = this.contacts;
