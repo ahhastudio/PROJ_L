@@ -54,8 +54,8 @@ export class SoundDirector {
   }
 
   fire(cls: Attacker, count: number, support = false): void {
-    const pitch = cls === 'union' ? 1.22 - .07 * count : 1;
-    this.out.play(cls, support ? .21 : cls === 'union' ? .92 : .76, pitch);
+    const cue = cls !== 'union' ? cls : count === 2 ? 'duo' : count === 3 ? 'trio' : 'union';
+    this.out.play(cue, support ? .21 : cls === 'union' ? .92 : .76);
   }
 
   /** 같은 프레임에서 재질·몬스터·폭발별로 가장 선명한 한 건만 남긴다. */

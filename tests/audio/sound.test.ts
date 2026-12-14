@@ -20,7 +20,7 @@ it('음원 색인과 16비트 모노 PCM의 구간이 맞고 빈 소리나 겹�
   expect(wav.toString('ascii', 36, 40)).toBe('data');
   expect(wav.readUInt32LE(40)).toBe(wav.length - 44);
   let end = 0;
-  for (const [start, frames] of Object.values(bank.clips)) {
+  for (const [start, frames] of Object.values(bank.clips).flat()) {
     expect(start).toBeGreaterThanOrEqual(end);
     end = start + frames;
     expect(44 + end * 2).toBeLessThanOrEqual(wav.length);
@@ -29,6 +29,24 @@ it('음원 색인과 16비트 모노 PCM의 구간이 맞고 빈 소리나 겹�
     expect(peak).toBeGreaterThan(100);
     expect(peak).toBeLessThan(32767);
   }
+});
+
+it('인원에 맞는 발사음을 고르고 동료의 개별 공격은 작게 들린다', () => {
+  const { director, cues, out } = setup();
+  for (const count of [2, 3, 4]) director.fire('union', count);
+  director.fire('mage', 4, true);
+  expect(cues()).toEqual(['duo', 'trio', 'union', 'mage']);
+  expect(out.play.mock.calls[3][1]).toBeLessThan(out.play.mock.calls[2][1]);
+});
+
+it('연사와 파괴는 서로 다른 샘플을 쓰고 이어지는 배경음은 하나씩만 쓴다', () => {
+  const wav = readFileSync('src/audio/effects.wav');
+  for (const key of ['sword', 'archer', 'mage', 'priest', 'hit', 'pop', 'wood', 'stone', 'blast'] as const) {
+    const clips = bank.clips[key].map(([start, n]) => wav.subarray(44 + start * 2, 44 + (start + n) * 2));
+    expect(clips.length).toBeGreaterThan(1);
+    expect(clips[0].equals(clips[1])).toBe(false);
+  }
+  for (const key of ['charge', 'flight'] as const) expect(bank.clips[key]).toHaveLength(1);
 });
 
 it.each([2, 3, 4])('%i인 컷인은 각 박자에 한 번만 반응하고 스킵하면 멈춘다', count => {
@@ -95,4 +113,32 @@ it('음량이 없던 옵션과 음소거를 유지하며 범위를 벗어난 값
   expect(loadOptions(kv).music).toBe(0);
   data = '{"volume":2}';
   expect(loadOptions(kv).volume).toBe(1);
+});
+
+it('재생 제한으로 건너뛴 공격은 다음 소리를 소모하지 않고 연타만 작아진다', async () => {
+  const { Mixer } = await import('../../src/audio/mixer');
+  const takes: object[] = [], gains: number[] = [];
+  const node = () => ({ connect: vi.fn().mockReturnThis() });
+  const ctx = {
+    currentTime: 0,
+    createBuffer: () => ({ copyToChannel() {} }),
+    createDynamicsCompressor: () => ({
+      ...node(), threshold: {}, knee: {}, ratio: {}, attack: {}, release: {},
+    }),
+    createGain: () => ({ ...node(), gain: { set value(n: number) { gains.push(n); } } }),
+    createBufferSource: () => ({
+      ...node(), playbackRate: {}, buffer: {}, start() { takes.push(this.buffer); },
+    }),
+  };
+  const decoded = { sampleRate: 48000, getChannelData: () => new Float32Array() };
+  const mixer = new Mixer(ctx as unknown as BaseAudioContext, decoded as unknown as AudioBuffer, .7);
+  for (const now of [0, .01, .15, .3, 1]) {
+    ctx.currentTime = now;
+    mixer.play('sword', .8);
+  }
+  expect(takes).toHaveLength(4);
+  expect(new Set(takes.slice(0, 3)).size).toBe(3);
+  expect(takes[3]).toBe(takes[0]);
+  expect(gains[2]).toBeLessThan(gains[1]);
+  expect(gains[4]).toBe(gains[1]);
 });
