@@ -1,20 +1,22 @@
-// Run separately from the fast tests with: node --import tsx tools/raid-flood.ts
+// Run separately from the fast tests with: node --import tsx tools/raid-flood.ts [200000] [maple_stream] [--fight]
 import assert from 'node:assert/strict';
 import { GAME_DATA } from '../src/sim/data';
-import { FLOOD_COUNT, FLOOD_HZ, FloodHorde } from '../src/sim/flood';
+import { floodSetup, FLOOD_HZ, FloodHorde } from '../src/sim/flood';
 import { Population, WORLD_TOTAL } from '../src/sim/population';
 import { newProgress } from '../src/sim/progress';
 import { RaidSim } from '../src/sim/raid';
 import { computeStats } from '../src/sim/stats';
 
 const dt = 1 / FLOOD_HZ;
+const setup = floodSetup(process.argv[2], process.argv[3]);
+const count = setup.count;
 
 function measure(fight: boolean) {
   const pop = new Population(GAME_DATA);
-  const raid = new RaidSim(GAME_DATA, 0, 4, null, undefined, pop, true);
+  const raid = new RaidSim(GAME_DATA, 0, 4 + setup.variant, setup.foe, undefined, pop, setup);
   const grid = raid.terrain.flood!;
-  assert.equal(raid.monsters.length, FLOOD_COUNT);
-  assert.equal(new Set(raid.monsters.map(m => m.worldId)).size, FLOOD_COUNT);
+  assert.equal(raid.monsters.length, count);
+  assert.equal(new Set(raid.monsters.map(m => m.worldId)).size, count);
   const start = grid.hp.slice();
   for (const post of raid.posts) {
     const at = grid.local(post.x, post.y);
@@ -51,23 +53,25 @@ function measure(fight: boolean) {
       if (start[i]) gap++;
     }
     maxInGap = Math.max(maxInGap, gap);
-    if (raid.outcome !== 'ongoing' || leaks === FLOOD_COUNT) break;
+    if (raid.outcome !== 'ongoing' || leaks === count) break;
   }
   const { kills } = raid.result();
   assert.equal(pop.remaining, WORLD_TOTAL - kills);
-  assert.equal(raid.monsters.filter(m => m.alive).length + kills + leaks, FLOOD_COUNT);
+  assert.equal(raid.monsters.filter(m => m.alive).length + kills + leaks, count);
   if (fight) {
     assert.notEqual(raid.outcome, 'ongoing');
-    assert.ok(kills > 0 && maxInGap > 0);
-  } else assert.equal(leaks, FLOOD_COUNT);
+    assert.ok(kills > 0);
+    // A straight shot through an open gate need not breach a wall.
+    if (grid.theme === 'default' && !setup.variant) assert.ok(maxInGap > 0);
+  } else assert.equal(leaks, count);
   samples.sort((a,b) => a-b);
   console.log({
-    test: fight ? 'automatic sword' : 'open drain', count: FLOOD_COUNT,
+    test: fight ? 'automatic sword' : 'open drain', count,
     seconds: samples.length/FLOOD_HZ, kills, leaks,
     cleared: start.filter((v,i) => v && !grid.hp[i]).length, maxInGap,
     meanMs: samples.reduce((a,b) => a+b,0) / samples.length, p95Ms: samples[Math.floor(samples.length*.95)],
   });
 }
 
-measure(false);
+if (!process.argv.includes('--fight')) measure(false);
 measure(true);

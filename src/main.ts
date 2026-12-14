@@ -1,5 +1,6 @@
 // 게으른 용사 진입점. ?scene이 없으면 게임을 시작한다(?debug=1 또는 개발 서버면 window.__game).
 // ?debug=gold: 현재 진행도의 임시 복사본으로 마당에서 시작한다. 골드 +100조.
+// ?debug=flood&count=200000&map=pine_ring: 임시 습격 전투. 기본값은 10만 마리와 pine_fork.
 // ?debug=full: 임시 진행도에 전 영웅·스킬 최대 강화, 합동기 대기 시간 없음.
 // 확인용 장면(?scene=…):
 //   마당 ?scene=yard|yard-e|yard-s|yard-w  집 둘레 네 방향에 서서 그쪽을 본다
@@ -10,6 +11,7 @@
 //   ?scene=fx(북)|fx-e(동)  실제 RunSim 발사,  ?scene=fxforest|fxwaste|fxcastle  구간 배경 위 이펙트
 //   ?scene=hud|hud-run  HUD만(&touch=1이면 터치 UI),  ?scene=tree  스킬트리 화면만
 // ?shot=1(스크린샷 도구)일 때만 window.__shotFreeze로 프레임 루프를 멈출 수 있다.
+import { floodSetup } from './sim/flood';
 import type { WonderId } from './sim/types';
 import { WONDERS } from './render/wonders';
 import './ui/ink.css';
@@ -645,8 +647,8 @@ async function startGame(params: URLSearchParams): Promise<void> {
   const debug = params.getAll('debug');
   const goldTest = !show && debug.includes('gold');
   const fullTest = !show && debug.includes('full');
-  const flood = !show && debug.includes('flood');
-  const sandbox = goldTest || fullTest || flood;
+  const flood = !show && debug.includes('flood') ? floodSetup(params.get('count'), params.get('map')) : undefined;
+  const sandbox = goldTest || fullTest || !!flood;
   const kv = show ? showStorage() : storage();
   const game = new Game(
     document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, flood ? temporaryStorage() : sandbox ? temporaryStorage(kv) : kv,

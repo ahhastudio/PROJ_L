@@ -5,6 +5,29 @@ import type { Rng } from './rng';
 // A broad reservoir feeds staggered islands. Coordinates are metres across / away from the yard.
 export const FLOOD_COUNT = 100_000;
 export const FLOOD_HZ = 20;
+
+// Reproducible presets for the disposable raid. Never change the normal raid cap.
+export interface FloodSetup {
+  count: number;
+  bearing: number;
+  variant: number;
+  foe: 'knights' | 'allKnights' | null;
+}
+export const FLOOD_MAPS = [
+  'pine_fork', 'pine_ring', 'maple_stream', 'maple_bends',
+  'snow_canyon', 'snow_lake', 'kingdom_gate3', 'kingdom_gate5',
+] as const;
+
+export function floodSetup(count?: string | null, map?: string | null): FloodSetup {
+  const index = Math.max(0, FLOOD_MAPS.findIndex(name => name === map));
+  return {
+    count: count === '200000' ? 200_000 : count === '300000' ? 300_000 : FLOOD_COUNT,
+    bearing: [0, Math.PI/2, -Math.PI/2, Math.PI][index >> 1],
+    variant: index % 2,
+    foe: index === 6 ? 'knights' : index === 7 ? 'allKnights' : null,
+  };
+}
+
 export const CELL = 2, SIDE = 120, WIDTH = SIDE * CELL, HALF = WIDTH / 2;
 const N = SIDE * SIDE;
 type Island = [number, number, number, number, number]; // x, depth, radii, tilt
@@ -32,6 +55,8 @@ const dx = [-1,1,0,0,-1,1,-1,1], dy = [0,0,-1,1,-1,-1,1,1];
 
 export class FloodGrid {
   readonly hp = new Uint8Array(N);
+  // The river blocks walkers, but shots pass over it. Bridges and lake ice are walkable.
+  readonly surface = new Uint8Array(N); // 0 ground, 1 river, 2 bridge, 3 ice
   readonly distance = new Uint16Array(N);
   readonly ux = new Float32Array(N);
   readonly ud = new Float32Array(N);
@@ -48,6 +73,8 @@ export class FloodGrid {
     this.cos = Math.cos(bearing);
     this.strength = { default: 2, autumn: 3, kingdom: 4, snow: 5 }[theme];
     const layout = banks[theme][seed & 1], mirror = seed & 2 ? -1 : 1;
+    const stream = theme === 'autumn' && !(seed & 1);
+    const lake = theme === 'snow' && (seed & 1);
     for (let i = 0; i < N; i++) {
       const x = mirror * this.x(i), d = this.d(i);
       // Outside banks funnel the wide wave into the yard, without assigning enemies lanes.
@@ -61,6 +88,18 @@ export class FloodGrid {
         if (theme === 'kingdom' ? Math.max(Math.abs(u), Math.abs(v)) <= 1 : u*u + v*v < 1 + rough * .083)
           this.hp[i] = this.strength;
       }
+      if (stream && Math.abs(x) < edge) {
+        const bank = Math.abs(d - 94 - 5*Math.sin(.085*x) - 2*Math.cos(.21*x));
+        const crossing = Math.abs(x) < 12 || Math.abs(Math.abs(x)-54) < 10;
+        if (crossing && bank < 13) {
+          this.hp[i] = 0;
+          this.surface[i] = 2;
+        } else if (bank < 7 + .7*rough) {
+          this.hp[i] = 255;
+          this.surface[i] = 1;
+        }
+      }
+      if (lake && !this.hp[i] && (x/68)**2 + ((d-85)/48)**2 < 1 + .04*rough) this.surface[i] = 3;
       if (x*x + d*d < 30*30) this.hp[i] = 0;
       if (Math.abs(x) >= HALF - CELL || d > WIDTH - CELL) this.hp[i] = 255;
     }
@@ -85,13 +124,14 @@ export class FloodGrid {
     return { x: this.cos*wx - this.sin*wy, d: this.sin*wx + this.cos*wy };
   }
   spawn(rng: Rng) {
-    for (;;) {
+    for (let attempt = 0; attempt < 128; attempt++) {
       const x = rng.range(-113,113);
       const lip = 122 + 10*Math.sin(x*.15) + 7*Math.cos(x*.37) + 4*Math.sin(x*.86);
       const top = 212 + 14*Math.cos(x*.1) + 8*Math.sin(x*.26);
       const d = lip + (top - lip) * rng.next();
       if (this.distance[this.index(x,d)] < INF) return this.world(x,d);
     }
+    throw new Error('No reachable flood spawn in ' + this.theme);
   }
 
   // Exact crossings keep the first impacted pixel consistent between the aim line and damage.
@@ -105,7 +145,8 @@ export class FloodGrid {
     let td = v === 0 ? Infinity : ((row + (sd > 0 ? 1 : 0))*CELL - d) / v;
     let t = 0;
     while (t <= limit && col >= 0 && col < SIDE && row >= 0 && row < SIDE) {
-      if (this.hp[row*SIDE+col]) return t;
+      const i = row*SIDE + col;
+      if (this.hp[i] && this.surface[i] !== 1) return t;
       if (tx < td) { t = tx; tx += ax; col += sx; }
       else { t = td; td += ad; row += sd; }
     }
