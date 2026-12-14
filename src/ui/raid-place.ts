@@ -1,3 +1,4 @@
+import { tr, bindAria } from '../i18n';
 // 습격 전 배치 화면: 자리 단추(화면에 비친 아홉 자리)를 누르면 그 영웅이나 물건을 들고, 다른 자리를 누르면 놓는다(있던 것과 바꾼다).
 import './raid-place.css';
 import type { ClassId, ItemId, Placeable } from '../sim/types';
@@ -68,14 +69,14 @@ export class RaidPlace {
     map.type = 'button';
     map.className = 'place-map';
     map.innerHTML = ICON.map;
-    map.setAttribute('aria-label', 'World map');
+    bindAria(map, 'World map');
     map.addEventListener('click', onMap);
     this.root.append(map);
     const go = document.createElement('button');
     go.type = 'button';
     go.className = 'place-go';
     go.innerHTML = ICON.play;
-    go.setAttribute('aria-label', 'Start');
+    bindAria(go, 'Start');
     go.addEventListener('click', () => this.onStart());
     this.root.append(go);
     parent.append(this.root);
@@ -97,7 +98,7 @@ export class RaidPlace {
 
   update(v: PlaceView): void {
     this.view = v;
-    const prompt = this.picked ? (isItem(this.picked) ? ITEM_LABEL[this.picked] : CLASS_LABEL[this.picked]) + ' · Choose a post' : 'Tap or drag a hero';
+    const prompt = this.picked ? tr('{0} · Choose a post', tr(isItem(this.picked) ? ITEM_LABEL[this.picked] : CLASS_LABEL[this.picked])) : tr('Tap or drag a hero');
     if (this.guide.textContent !== prompt) this.guide.textContent = prompt;
     this.root.classList.toggle('moving', !!this.picked);
     this.root.classList.toggle('urgent', v.seconds <= 5);
@@ -117,7 +118,7 @@ export class RaidPlace {
       const y = board ? h * .52 + (i < 5 ? 0 : gap) + 2 * col * col : p.y;
       b.style.transform = `translate(${(x - size/2).toFixed(1)}px, ${(y - size/2).toFixed(1)}px)`;
       const k = p.key;
-      const label = k ? (isItem(k) ? ITEM_LABEL[k] : CLASS_LABEL[k]) : 'Empty';
+      const label = tr(k ? (isItem(k) ? ITEM_LABEL[k] : CLASS_LABEL[k]) : 'Empty');
       if (b.getAttribute('aria-label') !== label) {
         b.setAttribute('aria-label', label);
         const face = b.firstChild as HTMLElement;

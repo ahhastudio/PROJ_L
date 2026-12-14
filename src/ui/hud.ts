@@ -1,3 +1,4 @@
+import { tr, bindText, bindAria } from '../i18n';
 // 화면 HUD(DOM). 게임 상태를 직접 읽지 않고, 게임 루프가 매 프레임 update(view)로 넘겨 주는 HudView만 그린다.
 // 좌측 상단: 미니맵(minimap.ts). 상단: 날아가는 동안만 거리 바(0~10,000m). 우측 상단: 보유 골드, 판 중 처치·획득 골드.
 // 미니맵 아래: 빨리 감기. 하단: 차지 게이지(모으는 동안만), 직업 슬롯 4칸(동료의 합동 쿨타임·합류 표시). 가운데: 조준점, 알림(toast), 큰 골드 연출.
@@ -224,7 +225,7 @@ export class Hud {
     this.sanctuary = el('div', 'hud-sanctuary', track);
     for (const w of cfg.wards) setLeft(el('div', 'hud-ward', track), barPosition(w, cfg.maxDistance));
     this.best = el('div', 'hud-best', track);
-    el('span', 'hud-best-label', this.best).textContent = 'Best';
+    bindText(el('span', 'hud-best-label', this.best), 'Best');
     this.skill = el('div', 'hud-skill', track);
     this.barEnd = el('div', 'hud-bar-end', bar);
     this.barText = el('div', 'hud-bar-text', this.top);
@@ -237,22 +238,22 @@ export class Hud {
     this.goldText = el('span', 'hud-gold-text', goldLine);
     this.treeIcon = el('div', 'hud-tree', right, journalIcons.skills);
     this.treeIcon.setAttribute('role', 'button');
-    this.treeIcon.setAttribute('aria-label', 'Skill tree');
+    bindAria(this.treeIcon, 'Skill tree');
     el('span', 'hud-tree-key', this.treeIcon).textContent = 'T';
     this.treeIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onTree?.(); });
     const mapIcon = el('div', 'hud-tree hud-mapbtn', right, journalIcons.map);
     mapIcon.setAttribute('role', 'button');
-    mapIcon.setAttribute('aria-label', 'World map');
+    bindAria(mapIcon, 'World map');
     el('span', 'hud-tree-key', mapIcon).textContent = 'M';
     mapIcon.addEventListener('click', () => cfg.onMap?.());
     this.autoIcon = el('div', 'hud-tree hud-autobtn', right, journalIcons.auto);
     this.autoIcon.setAttribute('role', 'button');
-    this.autoIcon.setAttribute('aria-label', 'Auto fire');
+    bindAria(this.autoIcon, 'Auto fire');
     el('span', 'hud-tree-key', this.autoIcon).textContent = 'F';
     this.autoIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); cfg.onAutoFire?.(); });
     this.codexIcon = el('div', 'hud-tree hud-codexbtn', right, journalIcons.book);
     this.codexIcon.setAttribute('role', 'button');
-    this.codexIcon.setAttribute('aria-label', 'Relic codex');
+    bindAria(this.codexIcon, 'Relic codex');
     el('span', 'hud-tree-key', this.codexIcon).textContent = 'C';
     this.codexIcon.addEventListener('click', () => cfg.onCodex?.());
     this.runBox = el('div', 'hud-run', right);
@@ -277,10 +278,12 @@ export class Hud {
     CLASS_ORDER.forEach((c, i) => {
       const box = el('div', `hud-slot hud-slot-${c}`, row);
       box.setAttribute('role', 'button');
-      box.setAttribute('aria-label', CLASS_LABEL[c]);
+      bindAria(box, CLASS_LABEL[c]);
       el('span', `hud-slot-icon portrait portrait-${c}`, box);
       slots[c] = { box, sub: el('span', 'hud-slot-sub', box) };
-      el('span', 'hud-clean', box, ICON.broom + '<b>Cleaning</b>').setAttribute('aria-hidden', 'true');
+      const clean = el('span', 'hud-clean', box, ICON.broom);
+      clean.setAttribute('aria-hidden', 'true');
+      bindText(el('b', '', clean), 'Cleaning');
       el('span', 'hud-slot-key', box).textContent = String(i + 1);
       el('span', 'hud-slot-star', box).textContent = '★';
       el('span', 'hud-slot-sleep', box, '<i>Z</i><i>z</i><i>z</i>').setAttribute('aria-hidden', 'true');
@@ -336,7 +339,7 @@ export class Hud {
     if (v.phase === 'hidden') return;
     const yard = v.phase === 'yard';
     setShown(this.hint, yard && !!v.hint);
-    setText(this.hint, v.hint ?? '');
+    setText(this.hint, tr(v.hint ?? ''));
     // 깨진 방위(NaN·무한)가 오면 마지막 정상 방위를 쓴다
     if (Number.isFinite(v.bearing)) this.lastBearing = v.bearing;
     const bearing = this.lastBearing;
@@ -359,7 +362,8 @@ export class Hud {
     const castle = facesCastle(bearing);
     if (castle !== this.lastFacesCastle) {
       this.lastFacesCastle = castle;
-      this.barEnd.innerHTML = castle ? ICON.castle : '<span>World’s End</span>';
+      this.barEnd.innerHTML = castle ? ICON.castle : '';
+      if (!castle) bindText(el('span', '', this.barEnd), 'World’s End');
       this.barEnd.classList.toggle('castle', castle);
     }
     const raid = v.raid ?? null;
@@ -378,12 +382,12 @@ export class Hud {
     setShown(this.map.el, raid === null);
     if (!raid) this.map.update(v, bearing);
     setText(this.barText, raid
-      ? `${formatNumber(raid.left)} left · ${formatDistance(raid.distance)} · ${raid.fence ? `Fence ${Math.ceil(raid.fence * 100)}%` : `House ${Math.ceil(raid.house * 100)}%`}`
+      ? `${tr('{0} left', formatNumber(raid.left))} · ${formatDistance(raid.distance)} · ${tr(raid.fence ? 'Fence' : 'House')} ${Math.ceil((raid.fence || raid.house) * 100)}%`
       : `${formatDistance(v.skillDistance ?? 0)} / ${formatDistance(max)}`);
 
     // 골드·판 중 기록·빨리 감기
     setText(this.goldText, formatNumber(v.gold));
-    setText(this.levelText, v.level === undefined ? '' : 'Lv ' + v.level);
+    setText(this.levelText, v.level === undefined ? '' : tr('Lv {0}', v.level));
     setShown(this.treeIcon, yard && !v.raid);
     this.treeIcon.classList.toggle('glow', v.canBuy === true);
     setShown(this.autoIcon, yard && !v.raid && v.autoFire !== undefined);
@@ -395,18 +399,18 @@ export class Hud {
     this.runBox.classList.toggle('yard-tally', yard && !!v.run);
     setShown(this.runBox, v.run !== null);
     if (v.run) {
-      setText(this.killsText, `Kills ${formatNumber(v.run.kills)}`);
-      setText(this.runGoldText, `Gold +${formatNumber(v.run.gold)}`);
+      setText(this.killsText, tr('Kills {0}', formatNumber(v.run.kills)));
+      setText(this.runGoldText, tr('Gold +{0}', formatNumber(v.run.gold)));
     }
     const ff = v.fastForward > 1.01;
     setShown(this.fast, ff);
-    if (ff) setText(this.fast, `Fast ×${Math.round(v.fastForward * 10) / 10}`);
+    if (ff) setText(this.fast, tr('Fast ×{0}', Math.round(v.fastForward * 10) / 10));
 
     const power = v.power ?? null;
     setShown(this.power, power !== null);
     if (power !== null) {
       this.power.style.setProperty('--left', `${(Math.max(0, Math.min(1, power)) * 100).toFixed(1)}%`);
-      setText(this.powerText, `POWER  ${Math.round(barPosition(power, 1) * 100)}%`);
+      setText(this.powerText, tr('POWER  {0}%', Math.round(barPosition(power, 1) * 100)));
       this.power.classList.toggle('low', power < 0.3);
     }
 
@@ -423,7 +427,7 @@ export class Hud {
     if (!yard) return;
     const c = Math.min(1, Math.max(0, Number.isFinite(v.charge) ? v.charge : 0));
     setShown(this.charge, c > 0);
-    if (c > 0) setText(this.chargeText, c >= 1 ? 'MAX!' : `${Math.floor(c * 100)}%`);
+    if (c > 0) setText(this.chargeText, c >= 1 ? tr('MAX!') : `${Math.floor(c * 100)}%`);
     this.crosshair.classList.toggle('targeted', !!v.onTarget);
     this.crosshair.classList.toggle('charging', c > 0);
     this.crosshair.classList.toggle('full', c >= 1);
@@ -437,12 +441,12 @@ export class Hud {
       if (s.box.dataset.state !== state) {
         s.box.dataset.state = state;
         (s.box.firstChild as HTMLElement).innerHTML = state === 'locked' ? ICON.lock : '';
-        s.box.setAttribute('aria-label', CLASS_LABEL[cls] + (state === 'cleaning' ? ', cleaning' : ''));
+        bindAria(s.box, CLASS_LABEL[cls] + (state === 'cleaning' ? ', cleaning' : ''));
       }
       const sleeping = state === 'active' && !v.raid && !!v.resting?.includes(cls);
       if (sleeping !== s.box.classList.contains('resting')) {
         s.box.classList.toggle('resting', sleeping);
-        if (state === 'active') s.box.setAttribute('aria-label', CLASS_LABEL[cls] + (sleeping ? ', resting' : ''));
+        if (state === 'active') bindAria(s.box, CLASS_LABEL[cls] + (sleeping ? ', resting' : ''));
       }
       if (state === 'cleaning') {
         const done = 1 - v.cleanupRemaining / Math.max(1, v.cleanupDuration ?? v.cleanupRemaining);
@@ -480,7 +484,7 @@ export class Hud {
     }
     const members = shot?.members ?? CLASS_ORDER.filter(c => c === v.main || v.joined.includes(c));
     const id = shot?.id ?? members.join('_');
-    const key = (v.raid ? 'raid' : 'field') + (shot ? 'fire' : 'ready') + id + name;
+    const key = (v.raid ? 'raid' : 'field') + (shot ? 'fire' : 'ready') + id + tr(name);
     if (key === this.teamKey) return;
     this.teamKey = key;
     this.team.replaceChildren();
@@ -490,13 +494,13 @@ export class Hud {
     emblem.append(skillEmblem('u_' + id));
     const copy = el('div', 'team-copy', this.team);
     const tag = el('div', 'team-tag', copy);
-    el('span', 'hud-team-size', tag).textContent = members.length + 'P';
-    el('span', '', tag).textContent = shot ? 'Team attack!' : 'Team ready';
-    el('strong', 'hud-team-name', copy).textContent = name;
+    el('span', 'hud-team-size', tag).textContent = tr('{0}P', members.length);
+    el('span', '', tag).textContent = tr(shot ? 'Team attack!' : 'Team ready');
+    el('strong', 'hud-team-name', copy).textContent = tr(name);
     const roster = el('div', 'team-roster', this.team);
     for (const hero of members) {
       const face = el('span', 'portrait portrait-' + hero, roster);
-      face.setAttribute('aria-label', CLASS_LABEL[hero]);
+      face.setAttribute('aria-label', tr(CLASS_LABEL[hero]));
     }
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       this.team.getAnimations().forEach(a => a.cancel());
@@ -514,8 +518,8 @@ export class Hud {
     this.toast('', kind === 'field' ? 1.7 : 3.2);
     this.toastEl.classList.add('combat-summary', kind);
     const head = el('strong', '', this.toastEl);
-    head.append(skillEmblem(kind === 'loss' ? 'house_tidy' : kind === 'win' ? 'house_tower' : 'common_flight'), label);
-    el('span', '', this.toastEl).textContent = formatNumber(kills) + ' defeated';
+    head.append(skillEmblem(kind === 'loss' ? 'house_tidy' : kind === 'win' ? 'house_tower' : 'common_flight'), tr(label));
+    el('span', '', this.toastEl).textContent = tr('{0} defeated', formatNumber(kills));
     el('i', 'hud-coin', this.toastEl);
     el('b', '', this.toastEl).textContent = '+' + formatNumber(gold);
   }
@@ -523,7 +527,7 @@ export class Hud {
   /** 화면 가운데 위쪽에 잠깐 뜨는 알림. 새 알림이 오면 바꿔 단다. */
   toast(text: string, seconds = 2.6): void {
     this.toastEl.classList.remove('combat-summary', 'field', 'win', 'loss');
-    this.toastEl.textContent = text;
+    this.toastEl.textContent = tr(text);
     this.toastEl.classList.add('on');
     if (this.toastTimer) clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => this.toastEl.classList.remove('on'), seconds * 1000);
@@ -531,7 +535,7 @@ export class Hud {
 
   /** 화면 가운데의 크고 붉은 경고(습격!). null이면 걷는다(게임이 자기 시간으로 정한다). */
   alert(text: string | null): void {
-    if (text !== null) this.alertEl.textContent = text;
+    if (text !== null) this.alertEl.textContent = tr(text);
     this.alertEl.classList.toggle('on', text !== null);
   }
 
@@ -539,7 +543,7 @@ export class Hud {
   goldBurst(gold: number, label: string, seconds = 2.6): void {
     const b = el('div', 'hud-burst', this.burstLayer);
     el('div', 'hud-burst-gold', b).textContent = `+${formatNumber(gold)}`;
-    el('div', 'hud-burst-label', b).textContent = label;
+    el('div', 'hud-burst-label', b).textContent = tr(label);
     setTimeout(() => b.classList.add('out'), Math.max(0, seconds - 0.6) * 1000);
     setTimeout(() => b.remove(), seconds * 1000);
   }
@@ -557,8 +561,8 @@ export class Hud {
     icon.src = 'assets/relics/' + def.file;
     icon.alt = '';
     const name = el('div', '', this.proc);
-    el('small', '', name).textContent = cue ? 'Activated' : 'Relic found';
-    el('strong', '', name).textContent = def.name;
+    el('small', '', name).textContent = tr(cue ? 'Activated' : 'Relic found');
+    el('strong', '', name).textContent = tr(def.name);
     this.proc.getAnimations().forEach(a => a.cancel());
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const flash = this.proc.animate([{ opacity: 0, transform: still ? 'none' : 'translateX(16px)' },

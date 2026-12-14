@@ -224,3 +224,22 @@ body .tree-labels .tree-name { margin:3px 0; line-height:1.04; color:inherit; fo
   body .tree-svg .tree-node.k-too-expensive .price { fill:var(--bad); }
   .tree-root { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
 }
+
+/* 언어 선택은 타이틀과 스킬 창에서 같은 크기와 선택 표시를 쓴다. */
+.language-control {
+  display:grid; grid-template-columns:1fr auto auto; gap:6px; align-items:center;
+  font-size:15px; font-weight:850; min-width:0;
+}
+body .language-control button {
+  font:inherit; color:#291b21; background:#fff6dd; min-height:40px; padding:4px 8px;
+  border:2px solid #291b21; border-radius:8px; box-shadow:1px 2px #291b21; cursor:pointer;
+}
+body .language-control button[aria-pressed="true"] { background:#ffce48; box-shadow:inset 0 -3px #ce782a; }
+body .language-control button:focus-visible { outline:3px solid #27758c; outline-offset:1px; }
+body .tree-top:has(.tree-options:not([hidden])) + .tree-volume {
+  max-height:calc(100dvh - 80px - env(safe-area-inset-top)); overflow-y:auto;
+}
+@media (max-width:360px) {
+  .language-control { font-size:13px; gap:4px; }
+  body .language-control button { padding-inline:5px; }
+}

@@ -1,3 +1,4 @@
+import { tr, bindAria } from '../i18n';
 // 전체 지도: 화면을 덮는 정북이 위인 잉크 지도. 밝혀진 곳에만 보물·우두머리·볼거리·성이 보이고,
 // 나머지는 안개(fog-layer.ts)로 덮인다. 미니맵과 같은 거리 압축(mapPoint)을 쓴다.
 import './world-map.css';
@@ -34,12 +35,12 @@ export interface DefenseSnapshot {
 }
 
 export function defenseReadout(d: DefenseSnapshot): string[] {
-  if (d.phase === 'place') return ['Placement', Math.ceil(d.placeLeft) + 's left'];
-  const labels = ['House ' + Math.ceil(d.house * 100) + '%'];
-  if (d.fence !== null) labels.push('Fence ' + Math.ceil(d.fence * 100) + '%');
+  if (d.phase === 'place') return [tr('Placement'), tr('{0}s left', Math.ceil(d.placeLeft))];
+  const labels = [tr('House') + ' ' + Math.ceil(d.house * 100) + '%'];
+  if (d.fence !== null) labels.push(tr('Fence') + ' ' + Math.ceil(d.fence * 100) + '%');
   if (d.nearest) {
     const dir = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(d.nearest.bearing / TAU * 8) % 8];
-    labels.push(formatNumber(d.nearest.left) + ' left', dir + ' · ' + formatDistance(d.nearest.distance));
+    labels.push(tr('{0} left', formatNumber(d.nearest.left)), tr(dir) + ' · ' + formatDistance(d.nearest.distance));
   }
   return labels;
 }
@@ -89,7 +90,7 @@ export class WorldMap {
   constructor(parent: HTMLElement, private readonly data: GameData) {
     this.max = data.balance.roadLength;
     this.el.className = 'world-map';
-    this.el.setAttribute('aria-label', 'World map');
+    bindAria(this.el, 'World map');
     this.canvas.className = 'world-map-canvas';
     this.title.className = 'world-map-paused';
     this.title.tabIndex = -1;
@@ -98,7 +99,7 @@ export class WorldMap {
     close.type = 'button';
     close.className = 'world-map-close';
     close.textContent = '×';
-    close.setAttribute('aria-label', 'Close map and resume');
+    bindAria(close, 'Close map and resume');
     close.addEventListener('click', () => this.onDismiss());
     this.levels.type = 'button';
     this.levels.className = 'map-levels';
@@ -118,7 +119,7 @@ export class WorldMap {
   get isOpen(): boolean { return this.el.open; }
 
   open(defense?: DefenseSnapshot): void {
-    this.title.textContent = defense ? 'Defense paused' : 'Game paused';
+    this.title.textContent = defense ? tr('Defense paused') : tr('Game paused');
     this.levelView = false;
     this.density.reset();
     this.readout.replaceChildren();
@@ -219,9 +220,9 @@ export class WorldMap {
     g.restore();
 
     this.targets.replaceChildren();
-    const prompt = this.density.canAim ? 'Select a landmark to aim' : 'Landmarks';
+    const prompt = this.density.canAim ? tr('Select a landmark to aim') : tr('Landmarks');
     this.levels.hidden = v.level === undefined;
-    this.levels.textContent = this.levelView ? '‹ Landmarks' : 'Regions ' + (v.regionsCleared?.length ?? 0) + '/' + REGIONS.length + '  ›';
+    this.levels.textContent = this.levelView ? tr('‹ Landmarks') : tr('Regions {0}/{1}  ›', v.regionsCleared?.length ?? 0, REGIONS.length);
     this.levels.setAttribute('aria-pressed', String(this.levelView));
     this.hint.textContent = prompt;
     const target = (px: number, py: number, x: number, y: number, name: string, done = false) => {
@@ -231,7 +232,7 @@ export class WorldMap {
       btn.style.left = cx + px + 'px';
       btn.style.top = cy + py + 'px';
       btn.classList.toggle('inspect', !aim);
-      const label = (aim ? 'Aim at ' : done ? '✓ ' : '') + name + ' · ' + formatDistance(Math.round(Math.hypot(x, y)));
+      const label = (aim ? tr('Aim at {0}', tr(name)) : (done ? '✓ ' : '') + tr(name)) + ' · ' + formatDistance(Math.round(Math.hypot(x, y)));
       btn.setAttribute('aria-label', label);
       btn.onfocus = btn.onmouseenter = () => { this.hint.textContent = label; };
       btn.onblur = btn.onmouseleave = () => { this.hint.textContent = prompt; };
@@ -272,7 +273,7 @@ export class WorldMap {
         if (v.seals && !v.demonLordDefeated) {
           cracks(g, lair.x, lair.y + big * .3, big * .9, v.seals);
           drawSeals(g, lair.x, lair.y + big * 1.54, big * .5, v.seals);
-          this.label(v.seals.length === 4 ? 'Fire a 4-hero team attack!' : `Demon Castle · ${v.seals.length}/4 awake`, lair.x, lair.y + big * 2.56, INK, PAPER);
+          this.label(v.seals.length === 4 ? 'Fire a 4-hero team attack!' : tr('Demon Castle · {0}/4 awake', v.seals.length), lair.x, lair.y + big * 2.56, INK, PAPER);
         } else this.label('Demon Castle', lair.x, lair.y + big * 1.25, INK, PAPER);
       }
     }
@@ -291,7 +292,7 @@ export class WorldMap {
       const mid = (r.sector.fromDeg + r.sector.toDeg) / 2 - 18;
       const p = at(mid * DEG, (r.zone.from + r.zone.to) / 2);
       const done = v.regionsCleared?.includes(r.id) ?? false;
-      const text = `Lv ${r.level}`;
+      const text = tr('Lv {0}', r.level);
       const tw = g.measureText(text).width + fs * 1.1, th = fs * 1.55;
       g.beginPath(); g.roundRect(p.x - tw / 2, p.y - th / 2, tw, th, th / 2);
       g.fillStyle = REGION_FILL[regionColor(v.level, r.level)]; g.fill();
@@ -424,6 +425,7 @@ export class WorldMap {
 
   private label(text: string, x: number, y: number, color: string, halo?: string): void {
     const g = this.g;
+    text = tr(text);
     if (halo) { g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = halo; g.strokeText(text, x, y); }
     g.fillStyle = color; g.fillText(text, x, y);
   }

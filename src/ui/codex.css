@@ -42,7 +42,7 @@ body:has(.codex[open]) :is(.hud, .place, .touch-ui) { visibility:hidden; }
 .codex-icon { display:block; width:100%; height:100%; object-fit:contain; pointer-events:none; transition:scale var(--snap); }
 .codex-slot:is(.picked,:hover) .codex-icon { scale:1.11; }
 .codex-slot.picked { outline:3px solid #973429; outline-offset:2px; rotate:-2deg; }
-.codex-slot.unread::after { content:'NEW'; position:absolute; right:-4px; top:-6px; background:#ad2921; color:white; border:1px solid var(--ink); border-radius:3px; padding:1px 4px; font:900 9px/1.25 system-ui; rotate:5deg; }
+.codex-slot.unread::after { content:attr(data-badge); position:absolute; right:-4px; top:-6px; background:#ad2921; color:white; border:1px solid var(--ink); border-radius:3px; padding:1px 4px; font:900 9px/1.25 system-ui; rotate:5deg; }
 :is(.codex-slot,.codex-art):not(.owned) .codex-icon { filter:brightness(.09); opacity:.38; }
 .codex-icon-missing { background:var(--c); border-radius:50%; }
 .codex-detail { width:35%; display:flex; flex-direction:column; align-items:flex-start; gap:.6em; border-radius:3px 10px 15px 3px; box-shadow:inset 16px 0 19px -12px #6736158a,0 3px #a98459; }

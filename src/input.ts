@@ -1,3 +1,4 @@
+import { bindText } from './i18n';
 // 입력 모음: 키보드·마우스·터치를 한 상태로 모은다. 게임 루프는 매 프레임 poll(dt)만 읽는다.
 //
 // 키보드·마우스: W/A/S/D 이동(카메라 기준), 마우스 좌우·좌우 방향키·Q/E 회전, 마우스 위아래 = 세로 조준(포인터 잠금 중), 왼쪽 버튼·스페이스 누르기 = 차지,
@@ -248,7 +249,7 @@ class TouchUi {
     const el = (cls: string, text = ''): HTMLElement => {
       const e = doc.createElement('div');
       e.className = cls;
-      e.textContent = text;
+      if (text) bindText(e, text);
       return e;
     };
     this.layer = el('touch-ui');

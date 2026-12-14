@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 // 최고 기록과 엔딩 패널.
 // 패널은 화면 가운데에서 위아래로 펼쳐지는 양피지 두루마리(CSS만)이고, 펼쳐진 뒤 항목이 차례로 나타난다.
 // 아무 곳이나 누르거나 Space·Enter·Esc로 닫는다(포인터 잠금 중의 클릭도 창으로 올라오므로 닫힌다).
@@ -43,7 +44,7 @@ const CLOSE_KEYS = new Set(['Space', 'Enter', 'NumpadEnter', 'Escape']);
 function el(tag: string, cls: string, parent: HTMLElement, text?: string): HTMLElement {
   const e = document.createElement(tag);
   e.className = cls;
-  if (text !== undefined) e.textContent = text;
+  if (text !== undefined) e.textContent = tr(text);
   parent.appendChild(e);
   return e;
 }
@@ -101,12 +102,12 @@ export class ResultPanel {
     el('div', 'result-best', hero, 'New Best!');
     el('div', 'result-title', hero, formatDistance(r.distance));
     const gain = Math.floor(r.distance) - Math.floor(r.previous);
-    if (r.previous > 0 && gain > 0) el('div', 'record-delta', hero, '+' + formatDistance(gain) + ' farther');
-    if (r.regions.length) el('div', 'result-region', card, 'Discovered  ·  ' + r.regions.join(' / '));
+    if (r.previous > 0 && gain > 0) el('div', 'record-delta', hero, tr('+{0} farther', formatDistance(gain)));
+    if (r.regions.length) el('div', 'result-region', card, tr('Discovered  ·  {0}', r.regions.map(s => tr(s)).join(' / ')));
     const rows = el('dl', 'result-rows', card);
     const row = (label: string, icon: string, value: string) => {
       const name = el('dt', '', rows);
-      name.append(skillEmblem(icon), label);
+      name.append(skillEmblem(icon), tr(label));
       el('dd', '', rows, value);
     };
     row('Defeated', 'sword_root', reportAmount(r.kills));
@@ -130,7 +131,7 @@ export class ResultPanel {
     this.hide();
     this.root.textContent = '';
     this.variant = variant;
-    this.root.setAttribute('aria-label', variant ? 'The End' : 'New best');
+    this.root.setAttribute('aria-label', tr(variant ? 'The End' : 'New best'));
     this.root.className = variant ? `result result-${variant}` : 'result';
     const scroll = el('div', 'result-scroll', this.root);
     el('div', 'result-rod result-rod-top', scroll);
@@ -142,8 +143,8 @@ export class ResultPanel {
   private finish(card: HTMLElement, icon: string, onDone: () => void): void {
     const next = el('button', 'result-next', card);
     next.innerHTML = icon;
-    next.prepend('Continue');
-    next.setAttribute('aria-label', 'Continue');
+    next.prepend(tr('Continue'));
+    next.setAttribute('aria-label', tr('Continue'));
     (next as HTMLButtonElement).type = 'button';
     stagger(card);
     this.root.hidden = false;

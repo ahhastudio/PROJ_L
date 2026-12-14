@@ -1,3 +1,4 @@
+import { tr, bindAria } from '../i18n';
 import { BEARINGS, RINGS, WORLD_TOTAL, type Census, type WorldPoint } from '../sim/population';
 import { mapPoint } from './minimap';
 
@@ -25,30 +26,30 @@ export class DensityMap {
     this.button.className = 'density-toggle';
     this.button.type = 'button';
     this.layer.className = 'density-layer';
-    this.canvas.setAttribute('aria-label', 'Monster density by bearing and distance');
+    bindAria(this.canvas, 'Monster density by bearing and distance');
     this.layer.append(this.count, this.canvas, this.legend, this.guide);
     this.reset();
     this.button.addEventListener('click', () => {
       if (this.visible) { this.reset(); return; }
       this.data = this.snapshot?.();
       if (!this.data) return;
-      this.button.textContent = 'World map';
+      this.button.textContent = tr('World map');
       this.button.setAttribute('aria-pressed', 'true');
       this.layer.hidden = false;
       const { remaining, deployed, targets } = this.data;
-      this.count.textContent = remaining === 0 ? 'World cleared' : format(remaining) + ' / ' + format(WORLD_TOTAL);
+      this.count.textContent = remaining === 0 ? tr('World cleared') : format(remaining) + ' / ' + format(WORLD_TOTAL);
       const cleared = Math.floor((WORLD_TOTAL - remaining) / WORLD_TOTAL * 10000) / 100;
-      this.guide.textContent = deployed ? format(deployed) + ' on the march'
-        : targets.length && this.canAim ? 'Select a survivor to aim'
-        : cleared.toFixed(2) + '% cleared';
-      this.legend.textContent = targets.length ? 'Survivors' : 'Sparse';
+      this.guide.textContent = deployed ? tr('{0} on the march', format(deployed))
+        : targets.length && this.canAim ? tr('Select a survivor to aim')
+        : tr('{0}% cleared', cleared.toFixed(2));
+      this.legend.textContent = targets.length ? tr('Survivors') : tr('Sparse');
       if (!targets.length) {
         for (const color of COLORS) {
           const dot = document.createElement('i');
           dot.style.background = color;
           this.legend.append(dot);
         }
-        this.legend.append('Dense');
+        this.legend.append(tr('Dense'));
       }
     });
     this.canvas.addEventListener('click', e => {
@@ -66,7 +67,7 @@ export class DensityMap {
   reset(): void {
     this.data = undefined;
     this.layer.hidden = true;
-    this.button.textContent = 'Heatmap';
+    this.button.textContent = tr('Heatmap');
     this.button.setAttribute('aria-pressed', 'false');
     this.size = '';
     this.pins.length = 0;
@@ -129,10 +130,10 @@ export class DensityMap {
       g.beginPath(); g.roundRect(px - width / 2, py - font, width, font * 2, font); g.fill();
       g.fillStyle = '#fff2c4'; g.fillText(text, px, py);
     };
-    label('N  ' + format(data.sides[1]), 0, -r);
-    label('W  ' + format(data.sides[0]), -Math.min(r, x - 52), 0);
-    label('E  ' + format(data.sides[2]), Math.min(r, x - 52), 0);
-    label('Kingdom', 0, r * .72);
+    label(tr('N') + '  ' + format(data.sides[1]), 0, -r);
+    label(tr('W') + '  ' + format(data.sides[0]), -Math.min(r, x - 52), 0);
+    label(tr('E') + '  ' + format(data.sides[2]), Math.min(r, x - 52), 0);
+    label(tr('Kingdom'), 0, r * .72);
     this.pins.length = 0;
     for (const p of data.targets) {
       const { x: dx, y: dy } = mapPoint(Math.atan2(p.wx, p.wy), Math.hypot(p.wx, p.wy), 0, 10000);

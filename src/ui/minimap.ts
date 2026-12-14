@@ -1,3 +1,4 @@
+import { bindAria } from '../i18n';
 // 왼쪽 위의 둥근 미니맵: 집이 가운데, 지금 보는 쪽이 늘 위. 네 땅의 색, 보물·우두머리·마왕성, 지금까지 닿은 거리(점선),
 // 겨누는 쪽(부채꼴), 날아가는 기술, 습격이 오는 쪽(붉은 화살)을 그린다.
 import type { SectorDef } from '../sim/types';
@@ -44,7 +45,7 @@ export class Minimap {
     box.className = 'hud-map-zoom';
     const button = (text: string, label: string, step: number): HTMLButtonElement => {
       const b = document.createElement('button');
-      b.type = 'button'; b.textContent = text; b.setAttribute('aria-label', label);
+      b.type = 'button'; b.textContent = text; bindAria(b, label);
       b.addEventListener('pointerdown', (e) => e.stopPropagation());
       b.addEventListener('click', (e) => { e.stopPropagation(); this.setZoom(this.zoom + step); });
       box.append(b);
