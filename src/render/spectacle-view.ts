@@ -176,7 +176,6 @@ export class SpectacleView implements ImpactSink {
       if (cast.length === 4 && open.includes(m.cls) && this.spirits.ready) this.panels[i] = m.cls;
       if (hasTeamCut(cast.length)) {
         this.cutActors.push(m.actor);
-        if (i < 3) this.screen.state.cutClasses.setComponent(i, CLASS_ORDER.indexOf(m.cls));
       }
       this.cutObjects.push(m.actor.object);
     }
@@ -286,8 +285,9 @@ export class SpectacleView implements ImpactSink {
     if ((this.cutIn.active || this.bridge) && (!slow || squad || pushing || (this.frameNo & 1) === 0 || this.firstCutFrame)) {
       this.firstCutFrame = false;
       try {
-        this.cutActors.forEach((a, i) => a.setCutPose?.(t, trio ? i : undefined, squad ? i : undefined));
+        this.cutActors.forEach((a, i) => a.setCutPose?.(t, i, this.cutActors.length));
         this.cutRenderer.render(this.cutObjects, t, this.party.members.map((m) => m.actor.object), this.panels);
+        if (this.cutActors.length === 2) this.screen.state.duoHands.copy(this.cutRenderer.hands);
       } finally {
         for (const a of this.cutActors) a.setCutPose?.(null);
       }

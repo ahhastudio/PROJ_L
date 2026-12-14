@@ -179,7 +179,7 @@ body:has(.touch-ui.on) :is(.hud-mapbtn, .hud-autobtn, .hud-codexbtn) .hud-tree-k
 .hud-slot-mage { --c: #ff9a5a; }
 .hud-slot-priest { --c: #ffe17a; }
 /* 초상화가 네모난 칸을 꽉 채운다 */
-.hud-slot .hud-slot-icon { position: absolute; inset: 0; border-radius: 9px; display: grid; place-items: center; overflow: hidden; }
+.hud-slot .hud-slot-icon { position: absolute; inset: 0; border-radius: var(--slot-inner, 9px); display: grid; place-items: center; overflow: hidden; }
 .hud-slot-icon svg { width: 22px; height: 22px; }
 .hud-slot[data-state='locked'] .hud-slot-icon { background-image: none; }
 .hud-slot-sub { position: relative; margin-top: auto; font-size: 10px; line-height: 11px; min-height: 11px; color: #d8d2c4; }
@@ -196,12 +196,20 @@ body:has(.touch-ui.on) :is(.hud-mapbtn, .hud-autobtn, .hud-codexbtn) .hud-tree-k
 /* 다음 발사에 합류: 직업 색으로 채우고 위로 올라온다 */
 .hud-slot.joined { transform: translateY(-4px); border-color: #fff; }
 .hud-slot.joined .hud-slot-sub { font-weight: 800; }
-/* 쿨타임: 남은 만큼 어두운 부채꼴이 덮는다 */
+/* 쿨타임은 초상화와 같은 안쪽 모서리를 따라 줄어든다. 가운데를 뚫어 표정은 가리지 않는다. */
 .hud-slot.cooling::after {
-  content: ''; position: absolute; inset: 0; border-radius: 9px; pointer-events: none;
-  background: conic-gradient(rgba(6, 8, 14, 0.72) var(--wait, 0deg), transparent 0);
+  content: ''; position: absolute; inset: 0; border-radius: var(--slot-inner, 9px); pointer-events: none;
+  padding: 3px; background: conic-gradient(#ffdf63 var(--wait, 0deg), #281c35b3 0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
 }
-.hud-slot.cooling .hud-slot-sub { position: relative; z-index: 1; }
+.hud-slot.cooling .hud-slot-sub {
+  position: absolute; z-index: 1; bottom: -7px; border-radius: 4px;
+  padding: 1px 5px 2px; background: var(--ink, #221827); color: #fff0ae;
+  font-variant-numeric: tabular-nums; line-height: 1.1; -webkit-text-stroke: 0; text-shadow: none;
+}
 
 /* ---- 날아가는 기술의 남은 힘 ---- */
 .hud-power {
@@ -273,7 +281,7 @@ body:has(.touch-ui.on) :is(.hud-mapbtn, .hud-autobtn, .hud-codexbtn) .hud-tree-k
 @media (max-height: 480px) {
   .hud { --map: 116px; }
   .hud-slot { width: 52px; height: 52px; border-radius: 8px; }
-  .hud-slot .hud-slot-icon { border-radius: 6px; }
+  .hud-slot { --slot-inner: 6px; }
   .hud-bar-text { margin-top: 6px; font-size: 12px; }
   .hud-burst-gold { font-size: 48px; }
   .hud-toast { top: 34%; }
@@ -297,7 +305,7 @@ body:has(.touch-ui.on) :is(.hud-mapbtn, .hud-autobtn, .hud-codexbtn) .hud-tree-k
   .hud-bottom { bottom: 24px; left: 12px; transform: none; align-items: flex-start; }
   .hud-charge { width: 232px; }
   .hud-slot { width: 52px; height: 52px; border-radius: 8px; }
-  .hud-slot .hud-slot-icon { border-radius: 6px; }
+  .hud-slot { --slot-inner: 6px; }
   .hud-burst-gold { font-size: 44px; }
   .hud-toast { top: 36%; }
 }

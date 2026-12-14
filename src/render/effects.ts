@@ -825,19 +825,23 @@ export class Effects {
       }
       v.anim[1].scale.setScalar(Math.max(0.001, 2.6 * ph.light * (1 + Math.sin(t * 22) * 0.12)));
       if (v.streak) v.streak.visible = v.streak.visible && ph.twist >= 1;
-      // 신수의 크기는 기술 크기 배율과 무관하게
-      // (넷의 나선을 이끌고 날 때만 함께 커진다)
-      const flies = !v.body, g = flies && ph.twist >= 1 ? 1 : 1 / v.group.scale.x;
-      v.beasts?.group.scale.setScalar(g);
-      v.beasts?.update(ph, t, spin, (UNION_SPIRAL_RADIUS + (flies ? 1 : 0)) / g, flies);
-      if (v.body && v.beasts && ph.twist > .62 && v.beastList?.length) {
-        v.beasts.group.scale.setScalar(Math.sqrt(g));
-        v.beasts.flank(t, THREE.MathUtils.smoothstep(ph.twist, .62, 1));
+      // 2·3인은 고유 투사체를 유지하고, 열린 신수만 네 명 합동기와 같은 각속도로 회전한다.
+      if (v.beasts) {
+        const orbit = !!v.body && !!v.beastList?.length;
+        const scale = v.group.scale.x;
+        const g = orbit ? THREE.MathUtils.lerp(1 / scale, 1 / Math.sqrt(scale), ph.twist)
+          : !v.body && ph.twist >= 1 ? 1 : 1 / scale;
+        v.beasts.group.scale.setScalar(g);
+        const radius = orbit ? THREE.MathUtils.lerp(UNION_SPIRAL_RADIUS, 3.22, ph.twist) : UNION_SPIRAL_RADIUS + (v.body ? 0 : 1);
+        v.beasts.update(ph, t, spin, radius / g, !v.body || orbit, orbit ? v.group.position.y / (scale * g) : undefined);
       }
       if (v.beasts && this.holdBeasts) v.beasts.group.visible = false;
       animateRush(v, t, ph.twist);
     } else if (v.cls === 'mage') {
       v.anim[0].scale.setScalar(0.85 + Math.sin(t * 13) * 0.045);
+      // 발사 직후 꼬리가 뒤의 용사를 뚫지 않게 이동한 거리만큼 펴고, 고속 확대 시에는 길이만 제한한다.
+      const tailLength = 6.65 * Math.min(1.3, Math.sqrt(viewScale(this.flightSpeed)));
+      v.anim[3].scale.z = Math.min(tailLength, Math.max(0, v.lastD)) / (7.9 * v.group.scale.z);
       const k = 1 + Math.sin(t * 25) * 0.1;
       v.anim[1].scale.setScalar(3.2 * k);
       v.anim[2].scale.setScalar(2.4 * (1 + Math.sin(t * 17 + 1) * 0.08));

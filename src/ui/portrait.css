@@ -1,6 +1,6 @@
-/* 용사 얼굴(찍는 법: 장면 face-<직업>) */
+/* HUD를 열 때 별도 이미지 요청 없이 바로 보이도록 CSS에 포함한 용사 얼굴(찍는 법: 장면 face-<직업>) */
 .portrait { background-size: cover; background-position: center; border-radius: 50%; }
-.portrait-sword { background-image: url('./portraits/sword.png'); }
-.portrait-archer { background-image: url('./portraits/archer.png'); }
-.portrait-mage { background-image: url('./portraits/mage.png'); }
-.portrait-priest { background-image: url('./portraits/priest.png'); }
+.portrait-sword { background-image: url('./portraits/sword.png?inline'); }
+.portrait-archer { background-image: url('./portraits/archer.png?inline'); }
+.portrait-mage { background-image: url('./portraits/mage.png?inline'); }
+.portrait-priest { background-image: url('./portraits/priest.png?inline'); }

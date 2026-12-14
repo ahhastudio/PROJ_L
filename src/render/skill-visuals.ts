@@ -2,7 +2,7 @@
 // 모두 원점을 기술 위치로 하는 Group이고 앞은 -z. 부르는 쪽이 Stage.place로 높이 height에 놓고 방위로 돌린다.
 import * as THREE from 'three';
 import { glowTexture } from './toon';
-import { ARROW, FIRE, ICE_BLADE, makeArrowhead, makeBeam, makeFlame, makeHolyWave, makeSlash, makeWake } from './toon-fx';
+import { ARROW, ICE_BLADE, makeArrowhead, makeBeam, makeFlyingFire, makeHolyWave, makeSlash, makeWake } from './toon-fx';
 import { BEASTS, BeastPack } from './beasts';
 import { BODY_HEIGHT, makeUnionBody, type UnionBody } from './union-bodies';
 import { CLASS_ORDER } from '../sim/types';
@@ -130,18 +130,12 @@ function makeFireball(): ProjVisual {
     map: glowTexture(), color, depthWrite: false, fog: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
   });
   const outer = new THREE.Sprite(glowMat(0xff7a20, true));
-  const wake = makeWake(FIRE, 2.1, 6.8);
-  const flame = makeFlame(FIRE);
-  flame.scale.setScalar(0.85);
-  // 잔광보다 나중에 그려 불덩이 한가운데가 잘리지 않게 한다.
-  flame.material.transparent = true;
-  flame.material.depthWrite = false;
-  flame.material.forceSinglePass = true;
-  flame.renderOrder = 2;
+  const { core, tail } = makeFlyingFire();
+  core.scale.setScalar(.85);
   const halo = new THREE.Sprite(glowMat(0xffb040, true));
   halo.scale.setScalar(3.2);
-  group.add(outer, wake, flame, halo);
-  return { cls: 'mage', group, height: 1.6, anim: [flame, halo, outer], lastD: 0, lastX: 0 };
+  group.add(outer, tail, core, halo);
+  return { cls: 'mage', group, height: 1.6, anim: [core, halo, outer, tail], lastD: 0, lastX: 0 };
 }
 
 /** 합동기의 네 색(직업 순서): 저마다의 신수의 빛. */

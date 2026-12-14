@@ -47,8 +47,8 @@ body .hud-crosshair.charging::before { inset:-10px; background:conic-gradient(va
 body .hud-crosshair.full::before { background:#fff5b7; }
 body .hud-crosshair.targeted { border-color:#ffca38; box-shadow: 0 0 0 2px var(--ink); }
 body .hud-slot { background: linear-gradient(145deg,white,var(--c) 46%,#5f4c68); box-shadow:var(--cut); }
-body .hud-slot .hud-slot-icon { transition:scale var(--snap),filter .18s; }
-body .hud-slot[data-state=active]:is(.main,.joined) .hud-slot-icon { scale:1.06; filter:saturate(1.17); }
+body .hud-slot .hud-slot-icon { transition:filter .18s; }
+body .hud-slot[data-state=active]:is(.main,.joined) .hud-slot-icon { background-size:106%; filter:saturate(1.17); }
 body .hud-slot[data-state=locked] { opacity:.82; background:var(--hatch),#c8b799; scale:.82; }
 body .hud-slot[data-state=locked] .hud-slot-icon { color:var(--ink); }
 
