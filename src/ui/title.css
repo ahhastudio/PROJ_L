@@ -2,8 +2,13 @@
 .in-title > :not(.title-ui) { visibility: hidden !important; }
 .title-ui { position: absolute; inset: 0; z-index: 20; overflow: hidden; pointer-events: auto; transition: opacity 0.5s; background: #5c9e2e; font-family: 'Segoe Print', 'Chalkboard SE', 'Comic Sans MS', 'Comic Neue', system-ui, sans-serif; --u: min(1vw, 1.78vh); }
 .title-ui.gone { pointer-events: none; background: none; }
-/* 그림은 늘 가로를 꽉 채운다. 화면이 더 길쭉하면 위아래를 자르고, 덜 길쭉하면 아래에 붙이고 위는 나뭇잎 빛으로 */
-.title-art { position: absolute; left: 0; width: 100vw; height: 56.25vw; top: max(100vh - 56.25vw, (100vh - 56.25vw) * 0.6); background-size: 100% 100%; transform-origin: 88% 48%; }
+/* 가로에서는 원화와 팻말에 같은 16:9 좌표계를 쓴다. */
+.title-scene, .title-board { position: absolute; inset: 0; overflow: hidden; }
+.title-art, .title-sign {
+  position: absolute; left: 0; width: 100vw; height: 56.25vw;
+  top: max(100dvh - 56.25vw, (100dvh - 56.25vw) * 0.6);
+}
+.title-art { background: var(--title-image) center / 100% 100% no-repeat; }
 .title-breeze { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .title-breeze > span {
   position: absolute; top: 19%; width: 1.02%; height: 1.1%;
@@ -61,12 +66,83 @@ button.title-plank:focus, .title-slider:focus-within { background: #ffd23f; mix-
 .title-slider input { width: 90%; height: 1vw; min-height: 10px; margin: 0; accent-color: #e8452f; cursor: pointer; }
 .leaving .title-sign { pointer-events: none; }
 .title-dark { position: absolute; inset: 0; z-index: 2; background: #000; color: #f5e8ca; font-size: calc(var(--u) * 5); display: flex; align-items: center; justify-content: center; cursor: pointer; }
-@media (orientation: portrait) { .title-ui { --u: 1.7vw; } .title-logo { left: 50%; top: 14vh; } }
+.title-ui .title-sign:not(:has(.title-slider)) button.title-plank:focus-visible {
+  box-shadow: none; outline: none;
+}
+.title-sign:not(:has(.title-slider)) button.title-plank:focus::before {
+  content: ''; position: absolute; left: 5%; width: .32em; height: .5em;
+  background: var(--ink); clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+/* 16:9보다 높은 화면에서 남는 윗부분은 로고의 배경으로 쓴다. */
+@media (max-aspect-ratio: 16/9) {
+  .title-scene {
+    --sky: max(24vw, 100dvh - 56.25vw);
+    background:
+      radial-gradient(#1b578522 1.2px, transparent 1.5px) center top / 7px 7px,
+      repeating-conic-gradient(from 4deg at 50% 110%, #ffffff36 0 8deg, transparent 8deg 17deg) center top / 100% var(--sky),
+      linear-gradient(#37a8ee, #bae9fc) center top / 100% var(--sky);
+  }
+  .title-art { box-shadow: 0 -5px var(--ink); }
+}
+@media (max-aspect-ratio: 3/2) {
+  .title-logo { width: clamp(46vw, 155dvh - 75vw, 86vw); left: 50%; top: max(env(safe-area-inset-top), 2dvh, (100dvh - 77vw) / 2); }
+}
+/* 세로 표지. 같은 원화에서 잠든 일행과 팻말, 마왕성을 세 컷으로 나눈다. */
+@media (max-aspect-ratio: 4/5) {
+  .title-ui {
+    --board-h: clamp(52.5vw, 60dvh - 26vw, 90vw);
+    --line: clamp(4px, 1.2vw, 9px);
+    background: var(--ink);
+  }
+  .title-scene {
+    --sky: max(24vw, 100dvh - var(--board-h) - 105vw);
+    bottom: calc(var(--board-h) + var(--line));
+  }
+  .title-art { width: 187.5vw; height: 105.46875vw; left: -45vw; top: auto; bottom: 0; }
+  .title-logo {
+    width: min(89vw, 46dvh); left: 50%;
+    top: max(env(safe-area-inset-top), 2dvh, (100dvh - var(--board-h) - 128vw) / 2);
+  }
+  .title-art > i { font-size: 4.8vw; -webkit-text-stroke-width: .85vw; }
+  .title-board {
+    --board-width: 220vw;
+    --board-height: calc(var(--board-width) * 9 / 16);
+    --board-offset: max(var(--board-h) / 2 - 82vw, var(--board-h) - var(--board-height));
+    top: auto; height: var(--board-h); isolation: isolate;
+  }
+  /* 왼쪽 컷과 메뉴를 같은 위치에 고정해 옵션을 열어도 배경이 유지된다. */
+  .title-board::before, .title-board::after {
+    content: ''; position: absolute; pointer-events: none; z-index: -1;
+    background: var(--title-image) center / 100% 100% no-repeat;
+  }
+  .title-board::before {
+    inset: 0; background-position: right max(-22vw, 100%); background-size: 200vw 112.5vw;
+    clip-path: polygon(57% 0, 100% 0, 100% 100%, 50% 100%);
+  }
+  .title-sign:not(:has(.title-slider)) {
+    width: var(--board-width); height: var(--board-height); top: var(--board-offset); left: -2vw;
+  }
+  .title-board::after {
+    inset: 0;
+    background-size: var(--board-width) var(--board-height);
+    background-position: -2vw var(--board-offset);
+    clip-path: polygon(0 0, 55.6% 0, 48.6% 100%, 0 100%);
+  }
+  .title-sign:not(:has(.title-slider)) button::after { content: ''; position: absolute; inset: -6% -3%; }
+  .title-plank { font-size: 5vw; }
+  .title-note { font-size: 3.65vw; }
+  .title-dark { font-size: 12vw; }
+  .title-board:has(.title-slider) { z-index: 1; }
+  .title-cover { z-index: 2; }
+}
+@media (min-aspect-ratio: 11/20) and (max-aspect-ratio: 4/5) {
+  .title-logo { width: 51vw; left: 28%; top: max(1.5dvh, env(safe-area-inset-top)); }
+}
 
 /* 다섯 번째 단추가 나무 팻말을 벗어나지 않도록 옵션은 한 장의 종이에 놓는다. */
 .title-sign:has(.title-slider) {
-  position: fixed; z-index: 1; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  width: min(86vw, 342px); max-height: 92dvh; overflow-y: auto; box-sizing: border-box;
+  position: fixed; z-index: 1; top: 50%; height: auto; left: 50%; transform: translate(-50%, -50%);
+  width: min(91vw, 342px); max-height: min(92dvh, 100dvh - 2 * max(env(safe-area-inset-top), env(safe-area-inset-bottom))); overflow-y: auto; box-sizing: border-box;
   display: grid; gap: 10px; padding: 18px 20px; background: var(--sheet); color: var(--ink);
   border: 4px solid var(--ink); border-radius: var(--wob); box-shadow: 6px 7px 0 var(--ink), 0 0 0 150vmax #21172b70;
 }

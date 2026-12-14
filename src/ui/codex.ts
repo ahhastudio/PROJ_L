@@ -15,8 +15,21 @@ export function codexEntries(p: Progress, data: GameData): CodexEntry[] {
   return RARITY_ORDER.flatMap((rar) => data.relics.filter((r) => r.rarity === rar).map((def) => ({ def, owned: relicOwned(def, p) })));
 }
 
-/** 마지막으로 도감을 연 뒤 새로 얻은 유물이 있다. */
+/** 구버전은 개수만 알 수 있으므로 이전에 확인한 만큼만 기존 순서로 이관한다. */
+export function syncJournal(p: Progress, data: GameData): RelicDef[] {
+  const owned = ownedRelics(p, data);
+  p.codexRead ??= owned.slice(0, p.codexSeen ?? 0).map(r => r.id);
+  const order = p.codexOrder ??= [];
+  const found = owned.filter(r => !order.includes(r.id));
+  order.push(...found.map(r => r.id));
+  return found;
+}
+
+export function latestUnread(p: Progress): string | undefined {
+  return p.codexOrder?.slice().reverse().find(id => !p.codexRead?.includes(id));
+}
 export function codexUnseen(p: Progress, data: GameData): boolean {
+  if (p.codexRead) return data.relics.some(r => !p.codexRead!.includes(r.id) && relicOwned(r, p));
   return ownedRelics(p, data).length > (p.codexSeen ?? 0);
 }
 
@@ -44,7 +57,9 @@ export class Codex {
   private readonly grid: HTMLElement;
   private readonly detail: HTMLElement;
   private entries: CodexEntry[] = [];
-  private picked = 0;
+  private picked = -1;
+  private progress?: Progress;
+  private readonly next: HTMLButtonElement;
 
   constructor(parent: HTMLElement, private readonly data: GameData) {
     this.el = el('dialog', 'codex', parent);
@@ -52,7 +67,10 @@ export class Codex {
     const head = el('div', 'codex-head', this.el);
     el('strong', 'codex-title', head, 'Relic Codex');
     this.count = el('span', 'codex-count', head);
-    const close = el('button', 'codex-close', this.el, '×');
+    this.next = el('button', 'journal-next', head);
+    this.next.type = 'button';
+    this.next.addEventListener('click', () => this.showRecent());
+    const close = el('button', 'codex-close', head, '×');
     close.type = 'button';
     close.setAttribute('aria-label', 'Close codex');
     close.addEventListener('click', () => this.onDismiss());
@@ -65,13 +83,17 @@ export class Codex {
   get isOpen(): boolean { return this.el.open; }
 
   open(p: Progress): void {
+    syncJournal(p, this.data);
+    this.progress = p;
     this.entries = codexEntries(p, this.data);
     const owned = this.entries.filter((e) => e.owned).length;
     this.count.textContent = `${owned} / ${this.entries.length}`;
     this.grid.replaceChildren();
     for (const rar of RARITY_ORDER) {
       const group = el('section', `codex-group codex-${rar}`, this.grid);
-      el('h3', 'codex-group-title', group, RARITY_NAME[rar]);
+      const inGroup = this.entries.filter(e => e.def.rarity === rar);
+      const title = el('h3', 'codex-group-title', group, RARITY_NAME[rar]);
+      el('span', '', title, inGroup.filter(e => e.owned).length + ' / ' + inGroup.length);
       const row = el('div', 'codex-row', group);
       this.entries.forEach((entry, i) => {
         if (entry.def.rarity !== rar) return;
@@ -81,27 +103,67 @@ export class Codex {
         slot.setAttribute('aria-label', entry.owned ? entry.def.name : 'Unknown relic');
         relicIcon(entry.def, slot);
         slot.addEventListener('click', () => this.pick(i));
-        slot.addEventListener('pointerenter', () => this.pick(i));
+        slot.classList.toggle('unread', entry.owned && !p.codexRead!.includes(entry.def.id));
+        slot.addEventListener('keydown', e => {
+          const delta = this.step(slot, row, e.key);
+          if (!delta) return;
+          e.preventDefault();
+          const target = this.grid.querySelector<HTMLButtonElement>('[data-i="' + (i + delta) + '"]');
+          if (target) { target.focus(); this.pick(i + delta); }
+        });
       });
     }
-    const first = this.entries.findIndex((e) => e.owned);
-    this.pick(first >= 0 ? first : 0);
     this.el.showModal();
+    this.showRecent();
   }
 
   close(): void { this.el.close(); }
+
+  private step(slot: HTMLElement, row: HTMLElement, key: string): number {
+    if (key === 'ArrowLeft' || key === 'ArrowRight') return key === 'ArrowLeft' ? -1 : 1;
+    if (!['ArrowUp', 'ArrowDown'].includes(key)) return 0;
+    const columns = getComputedStyle(row).gridTemplateColumns.split(' ').length;
+    const previous = key === 'ArrowUp';
+    const index = Array.from(row.children).indexOf(slot);
+    if (previous && index < columns) return -index - 1;
+    if (!previous && index + columns >= row.children.length) return row.children.length - index;
+    return previous ? -columns : columns;
+  }
+
+  private showRecent(): void {
+    const recent = this.entries.findIndex(e => e.def.id === latestUnread(this.progress!));
+    const first = this.entries.findIndex(e => e.owned);
+    const i = recent >= 0 ? recent : this.picked >= 0 ? this.picked : Math.max(0, first);
+    this.pick(i);
+    const slot = this.grid.querySelector<HTMLButtonElement>('.picked')!;
+    slot.focus({ preventScroll: true });
+    slot.scrollIntoView({ block: 'nearest' });
+  }
 
   private pick(i: number): void {
     this.picked = i;
     for (const s of this.grid.querySelectorAll<HTMLElement>('.codex-slot')) s.classList.toggle('picked', s.dataset.i === String(i));
     const { def, owned } = this.entries[i];
+    const p = this.progress!;
+    if (owned && !p.codexRead!.includes(def.id)) {
+      p.codexRead!.push(def.id);
+      p.codexSeen = p.codexRead!.length;
+    }
+    this.grid.querySelector('.picked')?.classList.remove('unread');
+    const left = this.grid.querySelectorAll('.unread').length;
+    this.next.hidden = !left;
+    this.next.textContent = 'New  ·  ' + left + '   ›';
+    this.detail.scrollTop = 0;
     this.detail.replaceChildren();
     this.detail.className = `codex-detail codex-${def.rarity}`;
     const art = el('div', `codex-art${owned ? ' owned' : ''}`, this.detail);
     relicIcon(def, art);
     el('span', 'codex-rarity', this.detail, RARITY_NAME[def.rarity]);
     el('strong', 'codex-name', this.detail, owned ? def.name : '???');
-    if (owned) el('p', 'codex-desc', this.detail, def.desc);
+    if (owned) {
+      el('p', 'codex-desc', this.detail, def.desc);
+      el('small', 'codex-equipped', this.detail, '✓  Always active');
+    }
     el('p', 'codex-hint', this.detail, def.hint);
     if (owned && def.lore) el('p', 'codex-lore', this.detail, def.lore);
   }

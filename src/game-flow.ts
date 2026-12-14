@@ -255,6 +255,9 @@ export class GameFlow {
   private elapsed = 0;
   private phase = 0;
   private idle = 0;
+  autoProgress(delay = AUTO_FIRE_DELAY): number {
+    return Math.min(1, this.idle / Math.max(.001, delay));
+  }
   /** 디버그·스크린샷: 차지 경과를 이 값(초)에 붙잡는다(null이면 평소대로 흐른다) */
   private pinned: number | null = null;
 

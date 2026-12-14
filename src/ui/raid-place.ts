@@ -20,6 +20,7 @@ export interface PlaceView {
 
 export class RaidPlace {
   private readonly root = document.createElement('div');
+  private readonly guide = document.createElement('strong');
   private readonly sub = document.createElement('div');
   private readonly pads: HTMLButtonElement[] = [];
   private view: PlaceView = { pads: [], seconds: 0 };
@@ -33,7 +34,8 @@ export class RaidPlace {
     const head = document.createElement('div');
     head.className = 'place-head';
     this.sub.className = 'place-sub';
-    head.append(this.sub);
+    this.guide.className = 'place-guide';
+    head.append(this.guide, this.sub);
     this.root.append(head);
     for (let i = 0; i < padCount; i++) {
       const b = document.createElement('button');
@@ -77,6 +79,10 @@ export class RaidPlace {
 
   update(v: PlaceView): void {
     this.view = v;
+    const prompt = this.picked ? (isItem(this.picked) ? ITEM_LABEL[this.picked] : CLASS_LABEL[this.picked]) + ' · Choose a post' : 'Set your defenses';
+    if (this.guide.textContent !== prompt) this.guide.textContent = prompt;
+    this.root.classList.toggle('moving', !!this.picked);
+    this.root.classList.toggle('urgent', v.seconds <= 5);
     const text = `${Math.ceil(v.seconds)}s`;
     if (this.sub.textContent !== text) this.sub.textContent = text;
     v.pads.forEach((p, i) => {
@@ -110,7 +116,9 @@ export class RaidPlace {
 
   /** Enter는 초점이 단추에 있으면 그 단추 것, 아니면 시작. */
   private readonly onKey = (e: KeyboardEvent): void => {
-    if (!this.isOpen || this.root.inert || e.repeat || e.code !== 'Enter') return;
+    if (!this.isOpen || this.root.inert || e.repeat) return;
+    if (e.code === 'Escape') { this.picked = null; return; }
+    if (e.code !== 'Enter') return;
     if (e.target instanceof HTMLButtonElement && this.root.contains(e.target)) return;
     e.preventDefault();
     this.onStart();

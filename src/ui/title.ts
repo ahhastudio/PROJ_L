@@ -35,7 +35,7 @@ export class TitleMenu {
     this.sign.className = 'title-sign';
     const art = this.art, cover = document.createElement('div');
     art.className = 'title-art';
-    art.style.backgroundImage = `url('${artUrl}')`;
+    this.root.style.setProperty('--title-image', `url('${artUrl}')`);
     for (let i = 0; i < 3; i++) {
       const z = document.createElement('i');
       z.textContent = 'z';
@@ -52,9 +52,14 @@ export class TitleMenu {
       leaf.style.animationDelay = delay + 's';
       breeze.append(leaf);
     }
-    art.append(breeze, this.sign);
+    art.append(breeze);
+    const scene = document.createElement('div'), board = document.createElement('div');
+    scene.className = 'title-scene';
+    board.className = 'title-board';
+    scene.append(art);
+    board.append(this.sign);
     cover.className = 'title-cover';
-    this.root.append(art, logo, cover);
+    this.root.append(scene, board, logo, cover);
     o.parent.append(this.root);
     o.parent.classList.add('in-title');
     window.addEventListener('keydown', this.onKey);
@@ -82,8 +87,8 @@ export class TitleMenu {
 
   private options(): void {
     this.back = () => this.main();
-    const names: Record<keyof Options, string> = { mouse: 'Mouse Speed', shake: 'Screen Shake', volume: 'Sound Effects' };
-    const rows = (['volume', 'mouse', 'shake'] as const).map((k) => {
+    const names: Record<keyof Options, string> = { mouse: 'Mouse Speed', shake: 'Screen Shake', volume: 'Sound Effects', music: 'Music' };
+    const rows = (['volume', 'music', 'mouse', 'shake'] as const).map((k) => {
       const row = document.createElement('label'), bar = document.createElement('input'), [lo, hi] = OPTION_RANGE[k];
       row.className = 'title-plank title-slider';
       const value = document.createElement('b');
@@ -135,7 +140,7 @@ export class TitleMenu {
       return b;
     });
     this.sign.replaceChildren(...before, ...buttons);
-    this.sign.querySelector<HTMLElement>('input, button')?.focus();
+    this.sign.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true });
   }
 
   private readonly onKey = (e: KeyboardEvent): void => {

@@ -132,6 +132,18 @@ export class Minimap {
       g.beginPath(); g.moveTo(0, 0); g.lineTo(0, y); g.lineWidth = 3; g.strokeStyle = '#ff8a2c'; g.stroke();
       g.beginPath(); g.arc(0, y, 4.5, 0, TAU); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 2; g.stroke();
     }
+    // 북쪽은 화면과 함께 회전한다. 바깥쪽 먹선에 눈금과 나침반 바늘만 얹는다.
+    g.save();
+    g.rotate(-bearing);
+    for (let i = 0; i < 24; i++) {
+      g.beginPath(); g.moveTo(0, -R); g.lineTo(0, -R + (i % 6 ? 3 : 7));
+      g.lineWidth = i % 6 ? 1.3 : 2.8; g.strokeStyle = INK; g.stroke();
+      g.rotate(TAU / 24);
+    }
+    g.translate(0, -R + 1);
+    g.beginPath(); g.moveTo(0, -9); g.lineTo(6, 7); g.lineTo(0, 4); g.lineTo(-6, 7); g.closePath();
+    g.fillStyle = '#ff5137'; g.fill(); g.lineWidth = 2; g.stroke();
+    g.restore();
     if (v.raidBearing !== null) {
       g.save(); g.rotate(v.raidBearing - bearing);
       g.beginPath(); g.moveTo(0, -R + 8); g.lineTo(-9, -R - 10); g.lineTo(9, -R - 10); g.closePath();

@@ -13,7 +13,7 @@ export function previewMembers(node: NodeDef, team: readonly ClassId[] | null): 
   return CLASS_ORDER.filter(c => node.branch === c && !node.id.endsWith('_unlock'));
 }
 
-/** 첫 구매 직후에만 지도 위에 짧게 그린다. 전투 시뮬레이션이나 클릭을 점유하지 않는다. */
+/** 미리보기 선택 또는 첫 구매 직후에 지도 위에 짧게 그린다. 전투 시뮬레이션이나 클릭을 점유하지 않는다. */
 export function previewSkill(parent: HTMLElement, node: NodeDef, team: readonly ClassId[] | null): void {
   parent.querySelector('.skill-preview')?.remove();
   const members = previewMembers(node, team);

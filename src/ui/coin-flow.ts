@@ -60,7 +60,8 @@ export class CoinFlow {
 }
 
 /** 한 프레임에 새로 뿌리는 금화 수의 상한 */
-const PER_FRAME = 24;
+const PER_FRAME = 8;
+const ON_SCREEN = 11;
 
 export class CoinLayer {
   readonly flow = new CoinFlow();
@@ -81,8 +82,8 @@ export class CoinLayer {
     if (!(amount > 0)) return;
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     const px = Math.min(w - 10, Math.max(10, x)), py = Math.min(h - 10, Math.max(10, y));
-    const n = Math.max(1, Math.min(count, this.budget));
-    if (this.budget <= 0 && this.flow.coins.length > 0) {
+    const n = Math.max(1, Math.min(count, this.budget, ON_SCREEN - this.flow.coins.length));
+    if ((this.budget <= 0 || this.flow.coins.length >= ON_SCREEN) && this.flow.coins.length > 0) {
       // 이번 프레임에 뿌릴 만큼 뿌렸다: 마지막 금화에 얹는다
       this.flow.coins[this.flow.coins.length - 1].amount += amount;
       this.flow.pending += amount;
@@ -114,7 +115,7 @@ export class CoinLayer {
     const tx = box.left + box.width / 2 - base.left, ty = box.top + box.height / 2 - base.top;
     for (const coin of this.flow.coins) {
       const p = this.flow.at(coin, tx, ty);
-      const r = 13 * coin.size * p.scale;
+      const r = (n > 6 ? 9 : 12) * coin.size * p.scale;
       drawCoin(c, p.x, p.y, r, coin.t * 8 + coin.bx);
     }
   }

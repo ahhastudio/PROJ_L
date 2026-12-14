@@ -1,54 +1,83 @@
-/* 유물 도감: 지도처럼 화면을 덮는다. 등급 색: 일반 회색, 희귀 파랑, 영웅 보라, 전설 주황. */
-body:has(.codex[open]) :is(.hud, .place, .touch-ui, .flight-window) { visibility: hidden; }
+/* 모험 일지. 등급은 책갈피 색과 이름을 같이 사용한다. */
+body:has(.codex[open]) :is(.hud, .place, .touch-ui, .flight-window) { visibility:hidden; }
+.codex-common { --c:#ddd1b2; }
+.codex-rare { --c:#64c3ff; }
+.codex-epic { --c:#d398ff; }
+.codex-legendary { --c:#ffb32e; }
 .codex {
-  --c: #b9b4ac;
-  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0;
-  padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left));
-  box-sizing: border-box; border: none; color: #fff4d2; background: transparent; user-select: none; pointer-events: auto;
-  font: 800 clamp(13px, 2vh, 18px)/1.35 system-ui, sans-serif;
+  position:fixed; inset:0; width:min(95vw,1330px); height:min(93dvh,900px); max-height:none; max-width:none;
+  border:4px solid var(--ink); border-radius:17px 10px 23px 14px; padding:clamp(9px,1.2vw,21px);
+  background:var(--grain),linear-gradient(115deg,#3c273d 10%,#21182c 65%); box-shadow:0 7px #100d19, inset 0 0 0 2px #bf894d;
+  color:var(--vellum); user-select:none; pointer-events:auto; font:700 clamp(13px,2vh,18px)/1.36 system-ui,sans-serif;
 }
-.codex::backdrop { background: rgba(12, 8, 16, .82); }
-.codex[open] { display: flex; flex-direction: column; gap: 10px; }
-.codex-common { --c: #c9c2b4; }
-.codex-rare { --c: #5fb2ff; }
-.codex-epic { --c: #c27cff; }
-.codex-legendary { --c: #ffa53a; }
-.codex-head { display: flex; align-items: baseline; gap: .8em; padding-right: 60px; }
-.codex-title { font-size: clamp(20px, 4vh, 34px); color: #ffe19c; text-shadow: 0 3px #110b17; }
-.codex-count { color: #ffd668; }
-.codex-close {
-  position: absolute; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
-  width: 46px; height: 46px; padding: 0 0 4px; color: inherit; font: 800 30px/1 system-ui; cursor: pointer;
-  background: #271b2d; border: 2px solid #ffe2a6; border-radius: 22px; box-shadow: 0 4px #110b17;
+.codex, .codex * { box-sizing:border-box; }
+.codex::backdrop { background:#130d20b3; backdrop-filter:blur(5px); }
+.codex[open] { display:flex; flex-direction:column; gap:12px; }
+.codex-head { display:flex; align-items:center; gap:1em; min-height:42px; }
+.codex-title { font:1000 italic clamp(21px,4vh,38px)/1 var(--headline); letter-spacing:-.04em; text-shadow:2px 3px #120915; }
+.codex-count { font-weight:900; color:var(--foil); }
+.codex-head button { border:2px solid var(--ink); background:var(--foil); color:var(--ink); cursor:pointer; box-shadow:var(--cut); font-weight:900; }
+.journal-next { padding:7px 12px; border-radius:4px 9px; }
+.codex-head .codex-close { margin-left:auto; background:var(--sheet); border-radius:50%; width:42px;height:42px; font:900 26px/1 system-ui; padding-bottom:3px; }
+.codex-body { display:flex; gap:5px; flex:1; min-height:0; color:var(--ink); }
+.codex-grid, .codex-detail {
+  padding:clamp(14px,2vw,32px); overflow-y:auto; overscroll-behavior:contain;
+  background:var(--sheet); border-radius:9px 3px 3px 14px;
+  box-shadow:inset -14px 0 18px -11px #65361380,0 3px #a98459; scrollbar-color:#906b46 transparent;
 }
-.codex-close:hover, .codex-close:focus-visible { background: #84432d; }
-.codex-body { flex: 1; min-height: 0; display: flex; gap: 16px; }
-.codex-grid { flex: 1; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; }
-.codex-group-title { margin: 0 0 4px; color: var(--c); font-size: .95em; letter-spacing: .06em; text-transform: uppercase; }
-.codex-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(48px, 7.4vh, 72px), 1fr)); gap: 8px; }
+.codex-grid { flex:1; min-width:0; display:flex; flex-direction:column; gap:clamp(10px,2vh,28px); }
+.codex-group-title { display:flex; align-items:center; gap:.65em; margin:0 0 9px; font-size:.9em; letter-spacing:.08em; font-weight:1000; text-transform:uppercase; }
+.codex-group-title::before { content:''; width:11px;height:11px;rotate:45deg; background:var(--c); border:2px solid var(--ink); }
+.codex-group-title::after { content:''; flex:1; height:3px; border-block:1px solid #6c46294d; }
+.codex-group-title span { color:#704732; font-size:.94em; }
+.codex-row { display:grid; grid-template-columns:repeat(10,minmax(0,1fr)); gap:clamp(5px,.75vw,13px); }
 .codex-slot {
-  aspect-ratio: 1; padding: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center;
-  background: #1d1524; border: 3px solid color-mix(in srgb, var(--c) 45%, #1d1524); border-radius: 12px; box-shadow: 0 3px #0c0810;
+  cursor:pointer; position:relative; width:100%; aspect-ratio:1; padding:5%; background:#78563524; border:2px dashed #714e366b;
+  border-radius:8px 5px 10px 6px; display:grid; place-items:center; min-width:0;
 }
-.codex-slot.owned { background: radial-gradient(circle, color-mix(in srgb, var(--c) 34%, #2a1f33) 0%, #241a2c 75%); border-color: var(--c); }
-.codex-slot.picked { outline: 3px solid #fff4d2; outline-offset: 2px; }
-.codex-icon { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
-/* 못 얻은 유물은 검은 실루엣 */
-.codex-slot:not(.owned) .codex-icon, .codex-art:not(.owned) .codex-icon { filter: brightness(0); opacity: .45; }
-.codex-icon-missing { display: block; border-radius: 30%; background: color-mix(in srgb, var(--c) 40%, transparent); border: 3px solid #110b17; }
-.codex-detail {
-  box-sizing: border-box;
-  width: min(34%, 380px); flex: none; overflow-y: auto; display: flex; flex-direction: column; gap: .35em;
-  padding: 14px; background: #241a2c; border: 3px solid var(--c); border-radius: 16px; box-shadow: 0 4px #0c0810;
+.codex-slot.owned {
+  box-shadow:inset 0 0 0 2px var(--c),0 3px var(--ink); border:2px solid var(--ink);
+  background:radial-gradient(ellipse at 40% 10%,color-mix(in srgb,var(--c) 42%,#322440),#1e172d 90%);
 }
-.codex-art { width: min(100%, 220px); aspect-ratio: 1; align-self: center; padding: 10px; }
-.codex-rarity { color: var(--c); font-size: .8em; letter-spacing: .08em; text-transform: uppercase; }
-.codex-name { font-size: 1.3em; color: #ffe19c; }
-.codex-detail p { margin: 0; font-weight: 600; }
-.codex-desc { color: #fff4d2; }
-.codex-hint { color: #c9bda8; font-style: italic; }
-.codex-lore { margin-top: .4em !important; padding-top: .5em; border-top: 1px solid #ffe2a650; color: #f0dcb4; }
-@media (max-width: 700px) {
-  .codex-body { flex-direction: column; }
-  .codex-detail { width: auto; max-height: 40%; }
+.codex-icon { display:block; width:100%; height:100%; object-fit:contain; pointer-events:none; transition:scale var(--snap); }
+.codex-slot:is(.picked,:hover) .codex-icon { scale:1.11; }
+.codex-slot.picked { outline:3px solid #973429; outline-offset:2px; rotate:-2deg; }
+.codex-slot.unread::after { content:'NEW'; position:absolute; right:-4px; top:-6px; background:#ad2921; color:white; border:1px solid var(--ink); border-radius:3px; padding:1px 4px; font:900 9px/1.25 system-ui; rotate:5deg; }
+:is(.codex-slot,.codex-art):not(.owned) .codex-icon { filter:brightness(.09); opacity:.38; }
+.codex-icon-missing { background:var(--c); border-radius:50%; }
+.codex-detail { width:35%; display:flex; flex-direction:column; align-items:flex-start; gap:.6em; border-radius:3px 10px 15px 3px; box-shadow:inset 16px 0 19px -12px #6736158a,0 3px #a98459; }
+.codex-detail > * { flex:none; }
+.codex-art {
+  position:relative; isolation:isolate; width:min(24vh,76%); aspect-ratio:1; align-self:center; padding:6%; margin-bottom:.35em;
+  background:radial-gradient(circle,#fff7dabb 47%,transparent 48%),repeating-conic-gradient(from 8deg,#67462622 0deg 4deg,transparent 4deg 15deg);
+  border-radius:50%; outline:1px dashed #70452682; outline-offset:3px;
+}
+.codex-art::before { content:''; position:absolute; z-index:-1; inset:8%; border:4px double #72533082; border-radius:50%; background:radial-gradient(circle,var(--c),#fff2c955 73%); }
+.codex-art.owned .codex-icon { filter:drop-shadow(3px 6px 0 #492c2338); animation:stamp .24s; }
+.codex-legendary .codex-art.owned::after { content:'✦'; position:absolute; right:7%; top:8%; color:#fff7b0; text-shadow:0 0 7px #ec681c; font:900 42px/1 system-ui; animation:shine 1.7s ease-in-out infinite alternate; }
+@keyframes shine { to { rotate:25deg; scale:.56; } }
+.codex-name { font:1000 italic 1.6em/1.05 var(--headline); letter-spacing:-.035em; }
+.codex-rarity { color:var(--c); font-size:.78em; padding:.22em .72em; border-radius:3px; letter-spacing:.1em; background:var(--ink); text-transform:uppercase; }
+.codex-detail p { margin:0; }
+.codex-desc { font-weight:800; }
+.codex-equipped { color:#285839; text-transform:uppercase; letter-spacing:.06em; }
+.codex-hint { padding-top:.75em; border-top:1px dashed #84573888; width:100%; font-weight:650; color:#69442b; }
+.codex-lore { font:italic 1em/1.5 Georgia,serif; color:#573727; }
+@media(max-width:970px),(max-height:560px) {
+  .codex-row { grid-template-columns:repeat(auto-fill,minmax(46px,1fr)); gap:8px; }
+  .codex[open] { gap:7px; }
+  .codex-grid,.codex-detail { padding:13px; }
+  .codex-detail { width:38%; }
+  .codex-name { font-size:1.3em; }
+  .codex-art { padding:8px; }
+}
+@media(max-width:690px) and (orientation:portrait) {
+  .codex-body { flex-direction:column; }
+  .codex-detail { width:100%; height:39%; display:block; }
+  .codex-art { float:right; width:30%; margin:3px 3px 10px 13px; }
+  .codex-name,.codex-equipped { display:block; margin:.45em 0; }
+  .codex-head { gap:7px; }
+  .codex-title { font-size:18px; }
+  .journal-next { padding:5px; }
+  .codex-count { font-size:12px; }
 }

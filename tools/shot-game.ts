@@ -1443,6 +1443,9 @@ const gameCodex: Scenario = async (ctx) => {
   await page.click('.codex-legendary .codex-slot.owned', { timeout: 8000 });
   await page.waitForTimeout(400);
   await snap(ctx, 'game-codex-legend');
+  const remaining = await page.locator('.codex-slot.unread').count();
+  check(ctx, remaining > 0 && remaining < owned, '확인한 칸만 읽음 처리한다');
+  for (let i = 0; i < remaining; i++) await page.click('.journal-next', { timeout: 3000 });
   await page.keyboard.press('Escape');
   await page.waitForTimeout(400);
   check(ctx, await page.evaluate(() => (document.querySelector('.codex') as HTMLDialogElement | null)?.open === false), 'Esc로 닫힌다');
@@ -1760,6 +1763,19 @@ const gameTitle: Scenario = async (ctx) => {
   await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ version: 1, gold: 4321, levels: { sword_root: 3 }, runs: 5, bestDistance: 250 })), SAVE_KEY);
   await open();
   check(ctx, (await labels()).join() === 'Continue,New Game,Options,Quit', `저장이 있을 때의 메뉴 (${await labels()})`);
+  const reachable = await page.evaluate(() => {
+    const portrait = matchMedia('(max-aspect-ratio: 4/5)').matches;
+    const hero = document.querySelector<HTMLElement>('.title-art')!.getBoundingClientRect();
+    const logo = document.querySelector<HTMLElement>('.title-logo')!.getBoundingClientRect();
+    const faceX = hero.left + hero.width * .61, faceY = hero.top + hero.height * .43;
+    if (portrait && (faceY > innerHeight / 2 || (faceX < logo.right && faceY < logo.bottom))) return false;
+    return [...document.querySelectorAll<HTMLButtonElement>('.title-sign button')].every(b => {
+      const r = b.getBoundingClientRect();
+      return (!portrait || r.height >= 32) && r.left >= 0 && r.right <= innerWidth &&
+        r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b;
+    });
+  });
+  check(ctx, reachable, '팻말이 화면에 들어오고 세로 화면에서 로고가 주인공을 가리지 않는다');
   await snap(ctx, 'game-title');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');

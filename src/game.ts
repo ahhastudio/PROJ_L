@@ -65,8 +65,8 @@ import { ResultPanel } from './ui/result';
 import { TreeScreen } from './ui/tree';
 import { TitleMenu } from './ui/title';
 import { loadOptions, saveOptions } from './options';
-import { applyRelicCooldown, launchBoost, ownedRelics, relicFrom } from './sim/relics';
-import { Codex, codexUnseen } from './ui/codex';
+import { applyRelicCooldown, launchBoost, relicFrom } from './sim/relics';
+import { Codex, codexUnseen, syncJournal } from './ui/codex';
 
 declare global {
   interface Window { __sceneReady?: boolean; __shotFreeze?: boolean; }
@@ -286,7 +286,7 @@ export class Game {
   private readonly options;
   private readonly audio: GameAudio;
   private readonly sounds: SoundDirector;
-  private lastVolume = .7;
+  private lastVolume = { volume: .7, music: .7 };
   private readonly flow: GameFlow;
   private readonly guide: AimGuide;
   private readonly chestPts: { x: number; y: number; h: number }[] = [];
@@ -357,14 +357,17 @@ export class Game {
     this.kv = new OwnedKV(kv);
     const b = this.data.balance;
     this.options = loadOptions(kv);
-    this.audio = new GameAudio(this.options.volume);
+    this.audio = new GameAudio(this.options.volume, this.options.music);
     this.sounds = new SoundDirector(this.audio);
     window.addEventListener('keydown', (e) => {
       if (e.code !== 'KeyV' || e.repeat || e.altKey || e.ctrlKey || e.metaKey || this.title) return;
-      if (this.options.volume) this.lastVolume = this.options.volume;
-      this.setVolume(this.options.volume ? 0 : this.lastVolume);
-      this.tree?.syncVolume(this.options.volume);
-      this.hud.toast(this.options.volume ? 'Sound on' : 'Sound off', 1);
+      const { volume, music } = this.options;
+      const mute = volume > 0 || music > 0;
+      if (mute) this.lastVolume = { volume, music };
+      Object.assign(this.options, mute ? { volume: 0, music: 0 } : this.lastVolume);
+      this.applyOptions();
+      this.tree?.syncOptions();
+      this.hud.toast(mute ? 'Sound off' : 'Sound on', 1);
     });
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -390,6 +393,7 @@ export class Game {
       else if (e.code === 'Escape' && this.worldMap.isOpen) { e.preventDefault(); this.closeMap(); }
     });
     this.progress = loadProgress(this.kv, this.data);
+    syncJournal(this.progress, this.data);
     this.fog = loadFog(this.progress.fog, this.data);
     this.stats = computeStats(this.progress, this.data);
     this.unlocked = unlockedClasses(this.progress, this.data);
@@ -428,6 +432,14 @@ export class Game {
     this.codex = new Codex(uiRoot, this.data);
     this.codex.onDismiss = () => this.closeCodex();
     this.worldMap.density.snapshot = () => this.population.census(this.visitors.guests.map(g => g.monster), this.raid?.sim.monsters ?? []);
+    this.worldMap.onAim = (x, y, name) => {
+      if (this.flow.mode !== 'yard') return;
+      this.closeMap();
+      this.tracked = undefined;
+      this.pitch = 0;
+      this.aim = this.viewBearing = normBearing(Math.atan2(x - this.x, y - this.y));
+      this.hud.toast(name, 1.25);
+    };
     this.worldMap.density.onTarget = target => {
       if (this.flow.mode !== 'yard') return;
       this.closeMap();
@@ -590,6 +602,8 @@ export class Game {
     hud.level = playerLevel(this.progress);
     hud.canBuy = mode === 'yard' && this.data.nodes.some((n) => canBuy(this.progress, n.id, this.data));
     hud.autoFire = this.stats.autoFire ? !this.progress.autoFireOff : undefined;
+    hud.autoProgress = hud.autoFire ? this.flow.autoProgress(this.stats.autoFireDelay) : 0;
+    hud.onTarget = !!this.tracked;
     hud.codexNew = codexUnseen(this.progress, this.data);
     if (this.firstPlay && this.flow.mode === 'yard') {
       hud.hint = firstPlayHint(this.progress, this.charge, hud.canBuy, s.usingTouch);
@@ -597,7 +611,7 @@ export class Game {
     if (this.flow.mode === 'yard' && !this.progress.demonLordDefeated
       && fourAwake(this.stats, this.party.chargers)) {
       const lock = castleAim({ ox: this.x, oy: this.y, bearing: this.viewBearing, pitch: firedPitch(this.pitch, this.data.balance.camera), chargeRatio: this.charge }, this.data.zones.demonLordAt);
-      if (lock) hud.teamName = 'Castle locked';
+      if (lock) { hud.teamName = 'Castle locked'; hud.onTarget = true; }
     }
     if (this.spectacle.cutting && hasTeamCut(this.spectacle.cutIn.count)) {
       hud.phase = 'hidden';
@@ -622,9 +636,9 @@ export class Game {
     this.sounds.frame(this.flow.mode === 'yard' ? this.charge : 0, flying ? this.run?.speed ?? 0 : 0, this.effects.quiet);
   }
 
-  private setVolume(value: number): void {
-    this.options.volume = value;
-    this.audio.setVolume(value);
+  private applyOptions(): void {
+    this.rig.userShake = this.options.shake;
+    this.audio.setVolume(this.options.volume, this.options.music);
     saveOptions(this.kv, this.options);
     this.audio.play('tap');
   }
@@ -641,7 +655,7 @@ export class Game {
         hasSave: p.runs > 0 || p.gold > 0 || Object.values(p.levels).some((n) => n > 0),
         onPlay: (fresh) => { const t = this.title; if (t) { t.out = 0; t.fresh = fresh; } },
         onTap: () => this.audio.play('tap'),
-        onOptions: (o) => { this.rig.userShake = o.shake; this.setVolume(o.volume); },
+        onOptions: () => this.applyOptions(),
       }),
     };
   }
@@ -668,6 +682,8 @@ export class Game {
   // ---------- 마당 ----------
 
   private save(): void {
+    const found = syncJournal(this.progress, this.data);
+    if (found.length) this.hud.relic(found[found.length - 1]);
     this.worldSaveTimer = 0;
     this.progress.population = this.population.save(this.visitors.guests.map(g => g.monster));
     saveProgress(this.kv, this.progress);
@@ -1158,6 +1174,15 @@ export class Game {
     this.rig.snap();
   }
 
+  private relicNotice(e: SimEvent): void {
+    if (e.type !== 'relic') return;
+    const id = e.kind === 'reset' ? 'world_tree_bow' : e.kind === 'giant' ? 'yeti_gauntlet'
+      : e.kind === 'echo' ? 'echo_dagger' : e.kind === 'breath' ? 'dragon_heart' : undefined;
+    if (!id) return;
+    const relic = this.data.relics.find(r => r.id === id);
+    if (relic) this.hud.relic(relic, e);
+  }
+
   private onSimEvent(r: RunState, e: SimEvent): void {
     if (e.type === 'launch') {
       this.party.fire(e.cls, r.sim.union?.members);
@@ -1175,6 +1200,7 @@ export class Game {
     this.view.onEvent(e);
     applyRelicCooldown(e, this.progress, r.stats.relic);
     this.effects.onEvent(e, r.sim.projectiles);
+    this.relicNotice(e);
     if (e.type === 'projEnd') {
       const p = r.sim.projectiles.find((x) => x.id === e.projId);
       if (p && !r.sim.projectiles.some((x) => x.alive)) {
@@ -1453,6 +1479,7 @@ export class Game {
     }
     applyRelicCooldown(e, this.progress, r.stats.relic);
     x.win.effects.onEvent(e, r.sim.projectiles);
+    this.relicNotice(e);
     if (e.type === 'projEnd') {
       const p = r.sim.projectiles.find((q) => q.id === e.projId);
       if (p) { this.leadTo(r, p, e.d, e.x); r.endCls = e.reason === 'sky' ? null : p.cls; }
@@ -1716,6 +1743,7 @@ export class Game {
     this.view.onEvent(e);
     applyRelicCooldown(e, this.progress, this.stats.relic);
     this.effects.onEvent(e, sim.projectiles);
+    this.relicNotice(e);
     if (e.type === 'item') {
       this.raidItems.onEvent(e);
       if (e.act === 'ring') this.audio.play('warning', .3, 1.6);
@@ -1843,7 +1871,7 @@ export class Game {
           this.audio.play(id.endsWith('_unlock') ? 'hire' : 'upgrade', .62);
         },
         onTap: () => this.audio.play('tap', .36),
-        volume: this.options.volume, onVolume: value => this.setVolume(value),
+        settings: this.options, onSettings: () => this.applyOptions(),
         onClose: () => { this.pendingTreeClose = true; },
         onReset: () => this.resetSave(),
         onMenu: () => location.reload(),
@@ -1874,6 +1902,9 @@ export class Game {
     resetProgress(this.kv);
     const fresh = newProgress();
     delete this.progress.population;
+    delete this.progress.codexSeen;
+    delete this.progress.codexRead;
+    delete this.progress.codexOrder;
     this.tracked = undefined;
     Object.assign(this.progress, fresh);
     this.fog = loadFog('', this.data);
@@ -1959,14 +1990,13 @@ export class Game {
     this.viewBearing = this.aim;
     this.sounds.frame(0, 0, true);
     this.codex.open(this.progress);
-    // 본 유물 수를 기억해 단추의 새 유물 표시를 끈다
-    this.progress.codexSeen = ownedRelics(this.progress, this.data).length;
-    this.save();
+    this.audio.play('tap', .36);
   }
 
   private closeCodex(): void {
     if (!this.codex.isOpen) return;
     this.codex.close();
+    this.save();
     this.input.resume();
     this.last = -1;
   }

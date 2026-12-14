@@ -327,6 +327,8 @@ export interface Progress {
   bestRunGold?: number;
   /** 도감을 마지막으로 열었을 때 가진 유물 수(새 유물 점) */
   codexSeen?: number;
+  codexRead?: string[];
+  codexOrder?: string[];
   raidsCleared: number; raidPending: boolean;
   /** 마지막으로 습격을 막았을 때의 판 수 */
   raidAtRun: number;
