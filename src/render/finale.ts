@@ -2,7 +2,7 @@ import { tr } from '../i18n';
 import * as T from 'three';
 import type { SoundOutput } from '../audio/mixer';
 import type { ClassId, GameData } from '../sim/types';
-import logoUrl from '../ui/title/logo.webp';
+import { gameLogo } from '../ui/game-logo';
 import '../ui/finale.css';
 import type { Party } from './actors';
 import type { Stage } from './scene';
@@ -21,7 +21,7 @@ export class Finale {
   private readonly layer = document.createElement('div');
   private readonly flash = document.createElement('div');
   private readonly message = document.createElement('div');
-  private readonly logo = new Image();
+  private readonly logo = gameLogo();
   private readonly skipHint = document.createElement('span');
   private readonly homeAt: number;
   private readonly fieldVisible: boolean;
@@ -47,8 +47,6 @@ export class Finale {
     const sub = document.createElement('strong');
     sub.textContent = awake.length === 4 ? tr('Hit the castle with all four heroes together.') : tr('Max each hero’s final skill to wake the guardians  ·  {0}/4', awake.length);
     this.message.append(sub);
-    this.logo.src = logoUrl;
-    this.logo.alt = 'Lazy Hero';
     this.skipHint.textContent = touch ? tr('Tap to skip') : tr('Skip  [Esc]');
     this.layer.append(this.message, this.logo, this.skipHint, this.flash);
     this.ui.classList.add('in-finale');
