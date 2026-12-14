@@ -1,6 +1,7 @@
 import { openBeasts } from './unions';
 import { CLASS_ORDER } from './types';
 import type { ClassId, GameData, PartyStats, Progress } from './types';
+import { ownedRelics } from './relics';
 
 /** 자동 발사 기본 간격(초)과, 노드를 다 올렸을 때의 가장 짧은 간격. */
 export const AUTO_FIRE_DELAY = 2;
@@ -33,6 +34,7 @@ export const STAT_KEYS = [
   'union.power', 'union.cooldownMult', ...UNION_KEYS,
   'house.hp', 'house.fence', 'house.spikes', 'house.rest', 'house.tidy', 'house.tower',
   'item.pillow', 'item.clock', 'item.fan',
+  'crit.chance', 'crit.damage', 'boost.full', 'boost.auto', 'boost.sun', 'gold.double', 'cost.mult', 'boss.mult', 'reach.power', 'yard.income',
 ] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
 
@@ -59,11 +61,17 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     'union.power': 1, 'union.cooldownMult': 1, ...(Object.fromEntries(UNION_KEYS.map((k) => [k, 1])) as Record<(typeof UNION_KEYS)[number], number>),
     'house.hp': 1, 'house.fence': 0, 'house.spikes': 0, 'house.rest': 1, 'house.tidy': 1, 'house.tower': 1,
     'item.pillow': 0, 'item.clock': 0, 'item.fan': 0,
+    'crit.chance': 0, 'crit.damage': 1.5, 'boost.full': 1, 'boost.auto': 1, 'boost.sun': 1, 'gold.double': 0, 'cost.mult': 1, 'boss.mult': 1, 'reach.power': 0, 'yard.income': 0,
   };
 
+  // 노드(레벨만큼)와 가진 유물(한 번씩)이 같은 순서로 붙는다
+  const sources = [
+    ...data.nodes.map((node) => ({ id: node.id, effects: node.effects, level: progress.levels[node.id] ?? 0 })),
+    ...ownedRelics(progress, data).map((r) => ({ id: r.id, effects: r.effects, level: 1 })),
+  ];
   for (const op of OP_ORDER) {
-    for (const node of data.nodes) {
-      const level = progress.levels[node.id] ?? 0;
+    for (const node of sources) {
+      const level = node.level;
       if (level < 1) continue;
       for (const e of node.effects) {
         if (e.op !== op) continue;
@@ -75,8 +83,6 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
       }
     }
   }
-
-  if (progress.wondersDone.includes('bones')) for (const cls of CLASS_ORDER) v[`${cls}.power`] *= data.balance.relicPower;    // 거인의 대검
 
   // 폭이 넓어지면 그만큼 많이 맞으므로, 하나에 쓰는 힘을 줄여 날아가는 거리를 지킨다(넓힌 만큼 더 잡는다)
   const ease = (base: number, now: number): number => Math.min(1, (base + BODY) / (now + BODY));
@@ -106,6 +112,10 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     union: { beasts: openBeasts(progress, data), power: v['union.power'], cooldownMult: v['union.cooldownMult'], by: Object.fromEntries(UNION_KEYS.map((k) => [k.slice('union.'.length), v[k]])) },
     house: { hp: v['house.hp'], fence: v['house.fence'], spikes: v['house.spikes'], rest: v['house.rest'], tidy: v['house.tidy'], tower: v['house.tower'] },
     items: { pillow: v['item.pillow'], clock: v['item.clock'], fan: v['item.fan'] },
+    relic: {
+      critChance: v['crit.chance'], critDamage: v['crit.damage'], boostFull: v['boost.full'], boostAuto: v['boost.auto'], boostSun: v['boost.sun'],
+      greed: v['gold.double'], costMult: v['cost.mult'], bossMult: v['boss.mult'], reachPower: v['reach.power'], yardIncome: v['yard.income'],
+    },
   };
 }
 

@@ -1,0 +1,322 @@
+[
+  {
+    "id": "steel_longsword",
+    "ko": "강철 장검",
+    "en": "Steel Longsword",
+    "rarity": "common",
+    "source": "chest",
+    "file": "steel_longsword.svg"
+  },
+  {
+    "id": "wind_dagger",
+    "ko": "바람의 단검",
+    "en": "Wind Dagger",
+    "rarity": "common",
+    "source": "chest",
+    "file": "wind_dagger.svg"
+  },
+  {
+    "id": "giant_axe",
+    "ko": "거인의 전투도끼",
+    "en": "Giant’s Battleaxe",
+    "rarity": "common",
+    "source": "chest",
+    "file": "giant_axe.svg"
+  },
+  {
+    "id": "piercing_spear",
+    "ko": "관통의 창",
+    "en": "Piercing Spear",
+    "rarity": "common",
+    "source": "chest",
+    "file": "piercing_spear.svg"
+  },
+  {
+    "id": "hawk_ring",
+    "ko": "매의 눈 반지",
+    "en": "Hawk Eye Ring",
+    "rarity": "common",
+    "source": "chest",
+    "file": "hawk_ring.svg"
+  },
+  {
+    "id": "fang_necklace",
+    "ko": "붉은 송곳니 목걸이",
+    "en": "Red Fang Necklace",
+    "rarity": "common",
+    "source": "chest",
+    "file": "fang_necklace.svg"
+  },
+  {
+    "id": "storm_gloves",
+    "ko": "폭풍의 장갑",
+    "en": "Storm Gloves",
+    "rarity": "common",
+    "source": "chest",
+    "file": "storm_gloves.svg"
+  },
+  {
+    "id": "berserker_helm",
+    "ko": "광전사의 투구",
+    "en": "Berserker Helm",
+    "rarity": "common",
+    "source": "chest",
+    "file": "berserker_helm.svg"
+  },
+  {
+    "id": "swift_boots",
+    "ko": "신속의 부츠",
+    "en": "Boots of Swiftness",
+    "rarity": "common",
+    "source": "chest",
+    "file": "swift_boots.svg"
+  },
+  {
+    "id": "mana_bracelet",
+    "ko": "마력의 팔찌",
+    "en": "Mana Bracelet",
+    "rarity": "common",
+    "source": "chest",
+    "file": "mana_bracelet.svg"
+  },
+  {
+    "id": "mage_crystal",
+    "ko": "마도사의 수정구",
+    "en": "Mage’s Crystal Ball",
+    "rarity": "common",
+    "source": "chest",
+    "file": "mage_crystal.svg"
+  },
+  {
+    "id": "sage_necklace",
+    "ko": "현자의 목걸이",
+    "en": "Sage’s Necklace",
+    "rarity": "common",
+    "source": "chest",
+    "file": "sage_necklace.svg"
+  },
+  {
+    "id": "sun_pendant",
+    "ko": "태양의 펜던트",
+    "en": "Sun Pendant",
+    "rarity": "common",
+    "source": "chest",
+    "file": "sun_pendant.svg"
+  },
+  {
+    "id": "silver_cloak",
+    "ko": "은빛 전투망토",
+    "en": "Silver Battle Cloak",
+    "rarity": "common",
+    "source": "chest",
+    "file": "silver_cloak.svg"
+  },
+  {
+    "id": "gold_ring",
+    "ko": "황금의 반지",
+    "en": "Golden Ring",
+    "rarity": "common",
+    "source": "chest",
+    "file": "gold_ring.svg"
+  },
+  {
+    "id": "greed_crown",
+    "ko": "탐욕의 왕관",
+    "en": "Crown of Greed",
+    "rarity": "common",
+    "source": "chest",
+    "file": "greed_crown.svg"
+  },
+  {
+    "id": "merchant_seal",
+    "ko": "상인의 인장",
+    "en": "Merchant’s Seal",
+    "rarity": "common",
+    "source": "chest",
+    "file": "merchant_seal.svg"
+  },
+  {
+    "id": "guardian_shield",
+    "ko": "수호자의 방패",
+    "en": "Guardian Shield",
+    "rarity": "common",
+    "source": "chest",
+    "file": "guardian_shield.svg"
+  },
+  {
+    "id": "smith_hammer",
+    "ko": "대장장이의 망치",
+    "en": "Smith’s Hammer",
+    "rarity": "common",
+    "source": "chest",
+    "file": "smith_hammer.svg"
+  },
+  {
+    "id": "command_banner",
+    "ko": "지휘관의 군기",
+    "en": "Commander’s Banner",
+    "rarity": "common",
+    "source": "chest",
+    "file": "command_banner.svg"
+  },
+  {
+    "id": "twin_moons",
+    "ko": "쌍월검",
+    "en": "Twin Moon Blades",
+    "rarity": "rare",
+    "source": "hidden_chest",
+    "file": "twin_moons.svg"
+  },
+  {
+    "id": "hydra_bow",
+    "ko": "히드라의 활",
+    "en": "Hydra Bow",
+    "rarity": "rare",
+    "source": "hidden_chest",
+    "file": "hydra_bow.svg"
+  },
+  {
+    "id": "phoenix_staff",
+    "ko": "불사조의 지팡이",
+    "en": "Phoenix Staff",
+    "rarity": "rare",
+    "source": "hidden_chest",
+    "file": "phoenix_staff.svg"
+  },
+  {
+    "id": "seraph_tome",
+    "ko": "세라핌의 성서",
+    "en": "Seraph’s Scripture",
+    "rarity": "rare",
+    "source": "hidden_chest",
+    "file": "seraph_tome.svg"
+  },
+  {
+    "id": "echo_dagger",
+    "ko": "잔영의 단검",
+    "en": "Echo Dagger",
+    "rarity": "rare",
+    "source": "hidden_chest",
+    "file": "echo_dagger.svg"
+  },
+  {
+    "id": "thunder_hammer",
+    "ko": "뇌신의 전투망치",
+    "en": "Thunder Hammer",
+    "rarity": "rare",
+    "source": "hidden_chest",
+    "file": "thunder_hammer.svg"
+  },
+  {
+    "id": "abyss_grimoire",
+    "ko": "심연의 마도서",
+    "en": "Abyssal Grimoire",
+    "rarity": "rare",
+    "source": "hidden_chest",
+    "file": "abyss_grimoire.svg"
+  },
+  {
+    "id": "volcanic_mace",
+    "ko": "화산의 철퇴",
+    "en": "Volcanic Mace",
+    "rarity": "rare",
+    "source": "hidden_chest",
+    "file": "volcanic_mace.svg"
+  },
+  {
+    "id": "elemental_orb",
+    "ko": "원소의 오브",
+    "en": "Elemental Orb",
+    "rarity": "rare",
+    "source": "hidden_chest",
+    "file": "elemental_orb.svg"
+  },
+  {
+    "id": "chronomancer_glass",
+    "ko": "시간술사의 모래시계",
+    "en": "Chronomancer’s Hourglass",
+    "rarity": "rare",
+    "source": "hidden_chest",
+    "file": "chronomancer_glass.svg"
+  },
+  {
+    "id": "beast_lance",
+    "ko": "야수왕의 돌격창",
+    "en": "Beast King’s Lance",
+    "rarity": "epic",
+    "source": "boar_chief",
+    "file": "beast_lance.svg"
+  },
+  {
+    "id": "black_knight_helm",
+    "ko": "흑기사의 투구",
+    "en": "Black Knight’s Helm",
+    "rarity": "epic",
+    "source": "yawning_knight",
+    "file": "black_knight_helm.svg"
+  },
+  {
+    "id": "earthsplitter_pick",
+    "ko": "대지분쇄자의 곡괭이",
+    "en": "Earthsplitter Pick",
+    "rarity": "epic",
+    "source": "sand_mole",
+    "file": "earthsplitter_pick.svg"
+  },
+  {
+    "id": "frost_scepter",
+    "ko": "서리 군주의 홀",
+    "en": "Frost Lord’s Scepter",
+    "rarity": "epic",
+    "source": "snowman_captain",
+    "file": "frost_scepter.svg"
+  },
+  {
+    "id": "yeti_gauntlet",
+    "ko": "설산 거인의 건틀릿",
+    "en": "Frostpeak Gauntlet",
+    "rarity": "epic",
+    "source": "yeti_bro",
+    "file": "yeti_gauntlet.svg"
+  },
+  {
+    "id": "world_tree_bow",
+    "ko": "세계수의 장궁",
+    "en": "World Tree Longbow",
+    "rarity": "legendary",
+    "source": "tree",
+    "file": "world_tree_bow.svg"
+  },
+  {
+    "id": "dwarf_king_hammer",
+    "ko": "드워프 왕의 황금망치",
+    "en": "Dwarf King’s Golden Hammer",
+    "rarity": "legendary",
+    "source": "dwarf",
+    "file": "dwarf_king_hammer.svg"
+  },
+  {
+    "id": "dragon_heart",
+    "ko": "용왕의 심장석",
+    "en": "Dragon King’s Heartstone",
+    "rarity": "legendary",
+    "source": "dragon",
+    "file": "dragon_heart.svg"
+  },
+  {
+    "id": "primordial_greatsword",
+    "ko": "태초 거인의 대검",
+    "en": "Primordial Giant’s Greatsword",
+    "rarity": "legendary",
+    "source": "bones",
+    "file": "primordial_greatsword.svg"
+  },
+  {
+    "id": "first_king_crown",
+    "ko": "초대 국왕의 왕관",
+    "en": "First King’s Crown",
+    "rarity": "legendary",
+    "source": "humanCastle",
+    "file": "first_king_crown.svg"
+  }
+]
