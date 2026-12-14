@@ -12,6 +12,7 @@ import type { WonderId } from './sim/types';
 import { WONDERS } from './render/wonders';
 import './ui/ink.css';
 import './ui/journal.css';
+import './ui/battle.css';
 import * as THREE from 'three';
 import { SOLO_SECONDS, beastCamera } from './beast-phase';
 import { chargeZoom } from './game-flow';

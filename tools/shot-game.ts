@@ -373,6 +373,7 @@ const gameResult: Scenario = async (ctx) => {
   const best = await waitState(ctx, '새 기록 창', (s) => s.resultOpen);
   check(ctx, best.mode === 'result', `새 기록이면 창이 먼저 뜨고, 잠드는 화면은 아직 아니다 (${best.mode})`);
   await frames(ctx, 3);
+  check(ctx, await page.locator('.record-total').isVisible(), '기록 창에 이번 발사의 총 골드가 보인다');
   await snap(ctx, 'game-result-best');
   const back = await closeResultToYard(ctx);
   check(ctx, back.mode === 'yard' && !back.treeOpen && !back.resultOpen, `창을 닫으면 마당으로 (${back.mode})`);
@@ -1094,7 +1095,7 @@ const gameRaidWin: Scenario = async (ctx) => {
   const r = await waitState(ctx, '습격 끝', (x) => x.mode !== 'raid');
   check(ctx, r.mode === 'yard', `막아내면 바로 마당 (${r.mode})`);
   check(ctx, r.raidsCleared === 1 && !r.raidPending, `raidsCleared === 1 (${r.raidsCleared}), 대기 풀림`);
-  check(ctx, (await hudText(ctx, '.hud-burst')).includes('막아냈다!'), '막아냈다! 보상 연출');
+  check(ctx, (await hudText(ctx, '.hud-toast.win')).includes('Defended!'), '막아냈다! 보상 연출');
   await page.waitForTimeout(500);
   await snap(ctx, 'game-raid-win');
   await closeResultToYard(ctx);
