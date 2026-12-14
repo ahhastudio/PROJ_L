@@ -28,6 +28,11 @@ The goal is a field that looks full and gives the defense some shape. The refere
 - Every raid field looks full from the raid camera. The region is clear at a glance from ground color and wall type.
 - Enemies flow along paths and never get stuck in dead ends or corners.
 - Each map has readable chokepoints where placement matters.
+- **The horde moves like a liquid (user request).** The reference look: thousands of enemies pour down the paths like a river. They flood every open lane, fill clearings and pool up at chokepoints. The moment a wall is carved open they spill into the gap. Concretely:
+  - the flow field guides the main current, and crowd pressure spreads monsters sideways into any free space, so a path fills edge to edge;
+  - monsters pack tight (no gaps), and the front edge of the flood is ragged;
+  - flow speed drops in a jam and surges where the path widens.
+- **Knight raids get their own maps (user request).** The south kingdom maps are built for the knight raids: a castle-town look with walls, gates and houses, and room for up to 5 marching columns (`allKnights`). There are 2 maps: one with 3 entrances and one with 5.
 
 ## Non-goals
 
