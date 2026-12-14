@@ -9,7 +9,7 @@ import { findUnion } from '../sim/unions';
 import { previewSkill } from './skill-preview';
 import { skillIconPath } from './skill-icons';
 import { ICON } from './hud';
-import { buyNode, canBuy, nodeCost, requirementsMet } from '../sim/progress';
+import { buyNode, canBuy, nodePrice, requirementsMet } from '../sim/progress';
 import { CLASS_ORDER } from '../sim/types';
 import type { Branch, ClassId, GameData, NodeDef, Progress } from '../sim/types';
 import { formatNumber } from './format';
@@ -108,7 +108,7 @@ export function classifyNode(def: NodeDef, p: Progress, data: GameData): NodeSta
   const level = p.levels[def.id] ?? 0;
   const base = { level, maxLevel: def.maxLevel, bought: level >= 1 };
   if (level >= def.maxLevel) return { ...base, kind: 'maxed', cost: null, shortfall: 0, missing: [] };
-  const cost = nodeCost(def, level);
+  const cost = nodePrice(p, def, data);
   if (!requirementsMet(p, def)) return { ...base, kind: 'locked', cost, shortfall: 0, missing: [...def.requires] };
   if (canBuy(p, def.id, data)) return { ...base, kind: 'affordable', cost, shortfall: 0, missing: [] };
   return { ...base, kind: 'too-expensive', cost, shortfall: cost - p.gold, missing: [] };

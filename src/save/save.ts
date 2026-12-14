@@ -139,6 +139,7 @@ function parse(raw: string, data: GameData): Progress {
       ? { population: o.population as unknown as Progress['population'] } : {}),
     levels,
     bestDistance: num(o.bestDistance, data.balance.roadLength),
+    ...(typeof o.bestRunGold === 'number' && o.bestRunGold > 0 && Number.isFinite(o.bestRunGold) ? { bestRunGold: o.bestRunGold } : {}),
     runs: int(o.runs),
     raidsCleared: int(o.raidsCleared),
     raidAtRun: Math.min(int(o.runs), o.raidAtRun === undefined ? Infinity : int(o.raidAtRun)),

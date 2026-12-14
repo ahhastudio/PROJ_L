@@ -2,6 +2,7 @@ import { chargeMult } from './aim';
 import { maxShotDistance } from './field';
 import { SAVE_CAP } from './stats';
 import { scatter } from './union-moves';
+import { greedMult, relicHitMult } from './relics';
 import { fourAwake, unionPower } from './unions';
 import type { Attacker, Balance, ClassId, Launch, Monster, PartyStats, ProjEndReason, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
 
@@ -10,7 +11,7 @@ export function createProjectile(
   id: number, cls: ShotClass, launch: Launch,
   stats: PartyStats, b: Balance, startD: number, union?: UnionSpec,
 ): Projectile {
-  const power = union ? unionPower(union, stats, launch.chargeRatio, b) : stats[cls as ClassId].power * chargeMult(launch.chargeRatio, b);
+  const power = (union ? unionPower(union, stats, launch.chargeRatio, b) : stats[cls as ClassId].power * chargeMult(launch.chargeRatio, b)) * (launch.boost ?? 1);
   // 직선 탄도: 아래로 쏘면 땅(높이 0), 위로 쏘면 천장에 닿는 거리에서 끝난다. 수평이면 끝이 없다.
   const h0 = b.shot.launchHeight;
   const pitch = Number.isFinite(launch.pitch) ? launch.pitch : 0;
@@ -76,7 +77,7 @@ export function killMonster(m: Monster, by: Attacker, stats: PartyStats, out: Si
   if (m.worldId !== undefined && m.population && !m.population.kill(m.worldId)) return;
   m.hp = 0;
   m.alive = false;
-  out.push({ type: 'kill', monsterId: m.id, gold: m.gold * stats.goldMult, by });
+  out.push({ type: 'kill', monsterId: m.id, gold: m.gold * stats.goldMult * greedMult(stats.relic, m), by });
 }
 
 /**
@@ -94,7 +95,7 @@ export function explodeAt(
     const reach = radius + m.radius;
     const dist = m.blocksRoad ? Math.abs(m.d - d) : Math.hypot(m.d - d, m.x - x);
     if (dist > reach || (!m.blocksRoad && h - m.height > radius)) continue;
-    const mult = m.burned ? 1 + stats.combo.shatter : 1;
+    const mult = (m.burned ? 1 + stats.combo.shatter : 1) * relicHitMult(stats.relic, projId, m);
     m.hp -= Math.min(damage * mult, m.hp);
     touched.push(m);
     if (m.hp <= 0) killMonster(m, by, stats, out);
@@ -266,7 +267,7 @@ function stepShot(
       meetSeal(p, m, lane(m.d), stats, out);
       return;
     }
-    const mult = (m.burned ? 1 + stats.combo.shatter : 1) * (m.demonic ? (p.cls === 'priest' ? stats.priest.demonMult : move?.demon ?? 1) : 1);
+    const mult = (m.burned ? 1 + stats.combo.shatter : 1) * (m.demonic ? (p.cls === 'priest' ? stats.priest.demonMult : move?.demon ?? 1) : 1) * relicHitMult(stats.relic, p.id, m);
     const hpBefore = m.hp;
     const damage = Math.min(p.power * mult, hpBefore);
     m.hp = hpBefore - damage;

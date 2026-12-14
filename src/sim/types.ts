@@ -303,11 +303,14 @@ export type SimEvent =
   | { type: 'sealBlocked' }
   | { type: 'finished' };
 /** ox·oy: 발사 지점 세계 좌표, bearing: 방위(라디안, 흔들림 반영 후), chargeRatio: 0..1, pitch: 높낮이(라디안, 0 수평, 위 +) */
-export interface Launch { ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; }
+/** boost: 유물이 더하는 발사 위력 배율(없으면 1) */
+export interface Launch { ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; boost?: number; }
 export interface RunResult { distance: number; /** 쏜 방위(라디안) */ bearing?: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
 export interface Progress {
   population?: import('./population').PopulationSave;
   version: 1; gold: number; levels: Record<string, number>; bestDistance: number; runs: number;
+  /** 한 판에 번 가장 많은 골드(드워프 왕의 황금망치) */
+  bestRunGold?: number;
   raidsCleared: number; raidPending: boolean;
   /** 마지막으로 습격을 막았을 때의 판 수 */
   raidAtRun: number;
