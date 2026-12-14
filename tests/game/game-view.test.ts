@@ -83,12 +83,20 @@ describe('buildHudView', () => {
     p.landmarksDone = [first.id];
     p.bestDistance = second.r;
     const v = buildHudView(state({ progress: p }), GAME_DATA);
-    expect(v.landmarks).toHaveLength(GAME_DATA.landmarks.length - 1);
+    const shown = GAME_DATA.landmarks.filter((l) => !l.hidden);
+    expect(v.landmarks).toHaveLength(shown.length - 1);
     const mark = v.landmarks.find((l) => Math.abs(l.bearing - second.bearingDeg * DEG) < 1e-9 && l.kind === second.kind);
     expect(mark?.reachable).toBe(true);
-    const far = GAME_DATA.landmarks.filter((l) => l.id !== first.id && l.r > p.bestDistance);
+    const far = shown.filter((l) => l.id !== first.id && l.r > p.bestDistance);
     expect(v.landmarks.filter((l) => !l.reachable)).toHaveLength(far.length);
     expect(v.bestDistance).toBe(second.r);
+  });
+
+  it('숨은 상자는 미니맵에 나오지 않는다', () => {
+    const v = buildHudView(state({ progress: newProgress() }), GAME_DATA);
+    const hidden = GAME_DATA.landmarks.filter((l) => l.hidden);
+    expect(hidden.length).toBe(10);
+    for (const h of hidden) expect(v.landmarks.some((l) => Math.abs(l.bearing - h.bearingDeg * DEG) < 1e-9 && l.r === h.r)).toBe(false);
   });
 
   it('골드·정리 중 직업·남은 시간은 진행 상태에서, 성역은 성직자가 활동 중일 때만', () => {

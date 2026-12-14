@@ -66,6 +66,7 @@ export class LandmarkMarkers {
 
   constructor(stage: Stage, data: GameData) {
     for (const l of data.landmarks) {
+      if (l.hidden) continue;   // 숨은 상자는 자리 표식(깃발·빛기둥)이 없다
       const g = new THREE.Group();
       const { flag, beam } = COLORS[l.kind];
       g.add(base(l.kind, flag), pillar(beam));
