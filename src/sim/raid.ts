@@ -3,6 +3,7 @@ import { toWorld } from './field';
 import { Horde } from './horde';
 import { raidTerrain, type RaidTerrain } from './raid-terrain';
 import { burnDemonic, createProjectile, killMonster, stepProjectile } from './projectiles';
+import type { Population } from './population';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
 import { CLASS_ORDER, ITEM_ORDER } from './types';
@@ -83,7 +84,7 @@ export class RaidSim {
   private gold = 0;
 
   constructor(private readonly data: GameData, raidIndex: number, seed: number, readonly foe: FoeId | null = null,
-    layout?: Partial<Record<Placeable, number>>) {
+    layout?: Partial<Record<Placeable, number>>, population?: Population) {
     const rng = new Rng(seed);
     const r = data.balance.raid;
     // 화가 나서 온 무리(기사단·용·해골)는 언제나 같은 크기다
@@ -92,7 +93,11 @@ export class RaidSim {
     const gate = order ? order.r : data.zones.gatekeepers[size.tier];
     const types = order ? [order.type] : data.zones.zones.find((z) => z.from === gate)!.types;
     const share = size.budget / size.count;
-    this.bearing = order ? Math.atan2(order.from[0], order.from[1]) : rng.range(0, 2 * Math.PI);
+    const bearing = order ? Math.atan2(order.from[0], order.from[1]) : rng.range(0, 2 * Math.PI);
+    const draft = population?.muster(size.count, bearing, !!order, gate);
+    this.bearing = draft?.bearing ?? bearing;
+    // 인원이 줄어도 한 마리 체력·보상 및 원래 방어선의 허용 누수량은 그대로 둔다.
+    const count = draft?.ids.length ?? size.count;
     for (let i = 0; i < size.streams; i++) {
       const k = size.streams === 1 ? 0 : (i / (size.streams - 1)) * 2 - 1;
       const s = this.bearing + k * r.spread;
@@ -101,8 +106,8 @@ export class RaidSim {
     this.terrain = raidTerrain(data, this.bearing, this.streams, seed);
     // 하나의 넓은 전선. 앞쪽에 더 많이 모이되 선두가 직선으로 잘리지 않게 굴곡을 준다.
     const phase = new Rng(seed ^ 0x11bca4).range(0, Math.PI * 2);
-    for (let i = 0; i < size.count; i++) {
-      const type = types[rng.int(0, types.length - 1)];
+    for (let i = 0; i < count; i++) {
+      const type = draft && population && !order ? population.species(draft.ids[i]) : types[rng.int(0, types.length - 1)];
       const def = data.monsters[type];
       const hp = monsterHp(type, gate, data) * size.hpFactor * share;
       const offset = rng.range(-r.frontHalf, r.frontHalf);
@@ -112,7 +117,7 @@ export class RaidSim {
       const dist = r.startMin + (r.startMax - r.startMin) * (edge + (1 - edge) * depth ** 2);
       const w = toWorld(dist, 0, 0, 0, bearing);
       this.monsters.push({
-        id: i, key: `raid:${i}`, type, d: dist, x: 0,
+        id: i, key: `raid:${i}`, type, d: dist, x: 0, worldId: draft?.ids[i], population,
         wx: w.wx, wy: w.wy, hp, maxHp: hp, gold: monsterGold(type, gate, data) * share,
         radius: def.radius, height: def.height, demonic: def.demonic, blocksRoad: def.blocksRoad, alive: true, burned: false,
       });
@@ -233,6 +238,7 @@ export class RaidSim {
       this.house = 0;
       this.time += dt;
       this.outcome = 'fail';
+      for (const e of out) if (e.type === 'kill') { this.kills++; this.gold += e.gold; }
       out.push({ type: 'raidBreach' }, { type: 'finished' });
       return out;
     }

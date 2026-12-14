@@ -140,8 +140,9 @@ const gameMap: Scenario = async (ctx) => {
   await frames(ctx, 2);
   const fogOf = () => page.evaluate((k) => (JSON.parse(localStorage.getItem(k) ?? '{}') as { fog?: string }).fog ?? '', SAVE_KEY);
   // 북동쪽과 서쪽으로 한 번씩 쏴서 길을 밝힌다
+  // 처음 200m는 이미 밝혀져 있으니 그보다 멀리 가도록 끝까지 모아 쏜다
   for (const b of [0.6, -1.4]) {
-    await page.evaluate((x) => window.__game!.debugFire(x, 0.3), b);
+    await page.evaluate((x) => window.__game!.debugFire(x, 1), b);
     await untilResult(ctx);
     await closeResultToYard(ctx);
     await frames(ctx, 2);

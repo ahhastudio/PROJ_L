@@ -233,6 +233,9 @@ export interface Monster {
   id: number; key: string; type: string; d: number; x: number; wx: number; wy: number;
   hp: number; maxHp: number; gold: number;
   radius: number; height: number; demonic: boolean; blocksRoad: boolean; alive: boolean; burned: boolean;
+  visitor?: true;
+  worldId?: number;
+  population?: import('./population').Population;
   /** 습격의 우두머리: 날아와서 막히지 않고, 마당에 닿으면 바로 끝이다 */
   boss?: true;
   /** 습격에서 실제로 움직이는 방향 */
@@ -280,6 +283,7 @@ export type SimEvent =
 export interface Launch { ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; }
 export interface RunResult { distance: number; /** 쏜 방위(라디안) */ bearing?: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
 export interface Progress {
+  population?: import('./population').PopulationSave;
   version: 1; gold: number; levels: Record<string, number>; bestDistance: number; runs: number;
   raidsCleared: number; raidPending: boolean;
   /** 마지막으로 습격을 막았을 때의 판 수 */

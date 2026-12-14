@@ -10,6 +10,7 @@ import { LANDMARK_BUILDERS } from './primitive-landmarks';
 import { createPrimitiveActor } from './primitive-actors';
 import { ACTOR_COLORS, BUILDERS as RIG_BUILDERS, bindWeaponCharge, type Rig } from './primitive-rigs';
 import { CLASS_ORDER, type ClassId } from '../sim/types';
+import type { VisitorPose } from '../sim/yard-visitors';
 import { chargeClipWeight, followCharge, poseAmount, trembleAmp } from './charge-pose';
 import { STRIKE_AT, attackWeight, heroPose, wrapSpin } from './hero-pose';
 import { WEAPON_CORE } from './hero-weapons';
@@ -27,6 +28,7 @@ export interface Actor {
   setWalkSpeed?(v: number): void;
   setCheering?(on: boolean): void;
   setBed?(on: boolean): void;
+  setVisitorPose?(pose: VisitorPose | null, phase: number): void;
   setSwordReach?(reach: number | null, lift?: number): void;
   /** 합동기 컷 전용. 3인일 때는 왼쪽·오른쪽·지각한 용사 순서. null이면 본 장면 자세로 복귀. */
   setCutPose?(t: number | null, trioSlot?: number, squadSlot?: number): void;
@@ -443,10 +445,15 @@ class GlbActor implements Actor {
     this.handR = model.getObjectByName('hand_r') ?? null;
     this.handL = model.getObjectByName('hand_l') ?? null;
     this.weaponCore = this.weapon?.getObjectByName(WEAPON_CORE) ?? null;
-    if (this.cls) {
+    if (this.cls || kind === 'goblin') {
       for (const bone of [this.weapon, ...['upperarm_r', 'lowerarm_r', 'upperarm_l', 'lowerarm_l'].map((n) => model.getObjectByName(n) ?? null)]) {
         this.bones.push(bone);
         this.saved.push(bone ? bone.quaternion.clone() : new THREE.Quaternion());
+      }
+      if (!this.cls) {
+        const foot = model.getObjectByName('foot_r') ?? null;
+        this.bones.push(foot);
+        this.saved.push(foot?.quaternion.clone() ?? new THREE.Quaternion());
       }
       for (let o: THREE.Object3D | null = this.weaponCore; o && o !== this.weapon; o = o.parent) this.coreTurn.premultiply(o.quaternion);
       this.coreTurn.invert();
@@ -487,6 +494,20 @@ class GlbActor implements Actor {
 
   /** 잠자리에 눕는다(앉아 노는 용사도 눕는다). */
   setBed(on: boolean): void { this.bed = on; }
+
+  private visitorPose: VisitorPose | null = null;
+  private visitorPhase = 0;
+
+  setVisitorPose(pose: VisitorPose | null, phase: number): void {
+    if (this.visitorPose && !pose) {
+      this.restLevel = 0;
+      this.pose.rotation.x = 0;
+      this.pose.position.set(0, 0, 0);
+    }
+    this.visitorPose = pose;
+    this.visitorPhase = phase;
+    this.bed = pose === 'sleep';
+  }
   private bed = false;
 
   /** 차지 비율 0..1(용사만 자세가 바뀐다). */
@@ -660,6 +681,7 @@ class GlbActor implements Actor {
     this.mixer.update(dt);
     this.applyStride();
     this.applyHeroPose();
+    if (!this.cls && this.bones.length) this.applyVisitorPose();
     // 쏘는 순간까지는 시위를 당긴 채로
     const drawn = this.shot === 'attack' && this.shotT < STRIKE_AT ? 1 : 0;
     const want = this.chargeTarget > 0 && this.shot !== 'death' ? this.chargeLevel : drawn;
@@ -698,15 +720,43 @@ class GlbActor implements Actor {
 
   /** 노는 자세: 눕는 배우는 등을 대고 눕고(몸 가운데가 선 자리에 오게), 앉는 배우는 통나무에 앉는다. */
   private applyRest(dt: number): void {
-    const resting = (this.loopAnim === 'rest' || this.bed) && !this.shot;
+    const resting = (this.bed || (this.loopAnim === 'rest' && !this.visitorPose)) && !this.shot;
     const was = this.restLevel;
-    this.restLevel = Math.min(1, Math.max(0, was + (resting ? dt : -dt) / REST_SECONDS));
+    const duration = this.visitorPose === 'startle' ? 0.13 : REST_SECONDS;
+    this.restLevel = Math.min(1, Math.max(0, was + (resting ? dt : -dt) / duration));
     if (this.seat) this.seat.visible = resting && !this.bed;
     if ((this.tpl.rest !== 'lie' && !this.bed && this.pose.rotation.x === 0) || (was === 0 && this.restLevel === 0)) return;
     if (this.shot) this.restLevel = 0;     // 맞음·공격·쓰러짐은 선 자세에서
     const k = this.restLevel * this.restLevel * (3 - 2 * this.restLevel);
     this.pose.rotation.set(-Math.PI / 2 * k, 0, 0);
     this.pose.position.set(0, LIE_Y * k, LIE_Z * k);
+  }
+
+  private applyVisitorPose(): void {
+    this.saveBones();
+    const pose = this.visitorPose;
+    if (!pose || this.shot || this.restLevel > 0) return;
+    const [, right, foreR, left, foreL, foot] = this.bones;
+    const t = this.visitorPhase;
+    if (pose !== 'taunt' && pose !== 'wait' && pose !== 'startle' && pose !== 'chat') return;
+    this.act.getWorldQuaternion(this.qa);
+    if (pose === 'wait') {
+      this.aimBone(right, foreR, [-.3, -.9, .65], 1);
+      this.aimBone(left, foreL, [.3, -.8, .65], 1);
+      this.aimBone(foreR, this.handR, [1, .28, .4], 1);
+      this.aimBone(foreL, this.handL, [-1, .56, .36], 1);
+      foot?.rotateX(-.42 * Math.max(0, Math.sin(t * 9)));
+    } else if (pose === 'chat') {
+      this.aimBone(right, foreR, [-.65, -.8, .46], 1);
+      this.aimBone(foreR, this.handR, [.18, .46 + .52 * Math.sin(t * 7), 1], 1);
+    } else {
+      this.aimBone(right, foreR, [-1, .66, .26], 1);
+      this.aimBone(foreR, this.handR, [Math.sin(t * 13), 1, .45], 1);
+      if (pose === 'startle') {
+        this.aimBone(left, foreL, [1, .75, .3], 1);
+        this.aimBone(foreL, this.handL, [.3, 1, .45], 1);
+      }
+    }
   }
 
   /** 뼈와 무기의 원래 회전을 적어 둔다(다음 프레임 첫머리에 되돌린다). */

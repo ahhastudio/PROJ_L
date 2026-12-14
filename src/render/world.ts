@@ -198,6 +198,8 @@ export class World {
   /** 이번 들판에서 부서진 소품 수. */
   get brokenProps(): number { return this.props.brokenCount; }
 
+  yardObstacles(radius: number) { return this.props.yardObstacles(radius); }
+
   /** 부서진 소품을 모두 되돌린다(새 들판). */
   restoreProps(): void {
     this.props.restore();

@@ -1,5 +1,6 @@
 // 360도 들판: 집이 원점, wx = 동쪽, wy = 북쪽(m). 방위는 라디안, 0 = 정북, 시계 방향.
 import { regionAt, regionGoldFactor, regionsOf } from './regions';
+import type { Population } from './population';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
 import type { Balance, GameData, LandmarkDef, Monster, Progress, SectorDef, ZoneDef } from './types';
@@ -96,6 +97,25 @@ function makeMonster(key: string, type: string, wx: number, wy: number, hp: numb
   };
 }
 
+// 실제 세계에서는 시드 재추첨 대신 같은 번호의 현재 자리를 투영한다.
+export function populationCell(pop: Population, cx: number, cy: number, data: GameData,
+  emit: (m: Monster) => void, inside?: (x: number, y: number, id: number) => boolean): void {
+  const b = data.balance;
+  pop.cellMembers(cx, cy, (id, wx, wy) => {
+    if (inside && !inside(wx, wy, id)) return;
+    const r = Math.hypot(wx, wy);
+    const sector = sectorAt(Math.atan2(wx, wy), data);
+    const type = pop.species(id);
+    const m = makeMonster('world:' + id, type, wx, wy,
+      // 동·서쪽은 멀어질수록 세진다(cellMonsters와 같은 배율)
+      monsterHp(type, r, data) * sectorScale(sector.hpMult, r, b) * b.field.hp,
+      monsterGold(type, r, data) * sectorScale(sector.goldMult, r, b) * b.field.gold, data);
+    m.worldId = id;
+    m.population = pop;
+    emit(m);
+  });
+}
+
 /** 칸 (cx, cy)의 무리. 같은 인자면 언제나 같은 결과. 무리 구성원은 칸 밖 packSpread까지 나갈 수 있다. */
 export function cellMonsters(seed: number, cx: number, cy: number, data: GameData): Monster[] {
   const b = data.balance;
@@ -160,6 +180,7 @@ export function landmarkMonster(def: LandmarkDef, data: GameData): Monster {
  */
 export function corridorMonsters(
   seed: number, ox: number, oy: number, bearing: number, data: GameData, progress: Progress,
+  visitors: Monster[] = [], population?: Population, from = 0, until = Infinity,
 ): Monster[] {
   const b = data.balance;
   const L = maxShotDistance(b);
@@ -172,15 +193,30 @@ export function corridorMonsters(
     return l;
   };
 
+  if (from === 0 && (population || !peacefulAt(bearing, data))) {
+    for (const m of visitors) {
+      const l = place(m);
+      if (m.alive && l.d > 0 && l.d <= L && Math.abs(l.x) <= b.corridorHalf) out.push(m);
+    }
+  }
+
   // 들판: 무리 중심이 발사선에서 corridorHalf + packSpread 안에 있을 수 있는 칸을 모두 훑는다
-  const end = toWorld(L, 0, ox, oy, bearing);
-  const pad = b.corridorHalf + b.packSpread;
+  const start = toWorld(from, 0, ox, oy, bearing);
+  const end = toWorld(Math.min(L, until), 0, ox, oy, bearing);
+  const pad = b.corridorHalf + (population ? 0 : b.packSpread);
   const cellPad = pad + (cs * Math.SQRT2) / 2;
-  for (let cx = Math.floor((Math.min(ox, end.wx) - pad) / cs); cx <= Math.floor((Math.max(ox, end.wx) + pad) / cs); cx++) {
-    for (let cy = Math.floor((Math.min(oy, end.wy) - pad) / cs); cy <= Math.floor((Math.max(oy, end.wy) + pad) / cs); cy++) {
+  for (let cx = Math.floor((Math.min(start.wx, end.wx) - pad) / cs); cx <= Math.floor((Math.max(start.wx, end.wx) + pad) / cs); cx++) {
+    for (let cy = Math.floor((Math.min(start.wy, end.wy) - pad) / cs); cy <= Math.floor((Math.max(start.wy, end.wy) + pad) / cs); cy++) {
       const c = toLocal((cx + 0.5) * cs, (cy + 0.5) * cs, ox, oy, bearing);
       const gap = c.d < 0 ? Math.hypot(c.d, c.x) : c.d > L ? Math.hypot(c.d - L, c.x) : Math.abs(c.x);
       if (gap > cellPad) continue;
+      if (population) {
+        populationCell(population, cx, cy, data, m => { place(m); out.push(m); }, (wx, wy) => {
+          const l = toLocal(wx, wy, ox, oy, bearing);
+          return l.d > from && l.d <= until && l.d <= L && Math.abs(l.x) <= b.corridorHalf;
+        });
+        continue;
+      }
       for (const m of cellMonsters(seed, cx, cy, data)) {
         const l = place(m);
         if (l.d > 0 && l.d <= L && Math.abs(l.x) <= b.corridorHalf) out.push(m);
@@ -188,12 +224,14 @@ export function corridorMonsters(
     }
   }
 
-  // 내 레벨이 넉넉히 높은(초록) 구역의 적은 골드가 줄어든다
+  // 내 레벨이 넉넉히 높은(초록) 구역의 적은 골드가 줄어든다(마당 손님은 판마다 같은 개체라 한 번만 줄이지 않도록 뺀다)
   const regions = regionsOf(data);
   for (const m of out) {
+    if (m.visitor) continue;
     const g = regionAt(m.wx, m.wy, regions, data);
     if (g) m.gold *= regionGoldFactor(g, progress, data);
   }
+  if (from > 0) return out.sort((a, b) => a.d - b.d);
 
   // 결계 고리: 발사선이 집 중심 반지름 R 원과 앞쪽에서 만나는 점
   const ux = Math.sin(bearing), uy = Math.cos(bearing);

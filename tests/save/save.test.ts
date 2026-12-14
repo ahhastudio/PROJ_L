@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
 import { newProgress } from '../../src/sim/progress';
 import type { GameData, Progress } from '../../src/sim/types';
-import { SAVE_KEY, loadProgress, resetProgress, saveProgress, type KV } from '../../src/save/save';
+import { OwnedKV, SAVE_KEY, loadProgress, resetProgress, saveProgress, type KV } from '../../src/save/save';
 
 const DATA: GameData = {
   ...GAME_DATA,
@@ -211,5 +211,25 @@ describe('save', () => {
   it('resetProgress swallows a throwing removeItem', () => {
     const kv: KV = { getItem: () => null, setItem: () => {}, removeItem: () => { throw new Error('x'); } };
     expect(() => resetProgress(kv)).not.toThrow();
+  });
+});
+
+describe('OwnedKV', () => {
+  it('마지막으로 읽거나 쓴 값과 다르면(다른 탭·도구가 바꿨으면) 바뀐 것으로 본다', () => {
+    const store = new Map<string, string>();
+    const raw: KV = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => { store.set(k, v); }, removeItem: (k) => { store.delete(k); } };
+    const kv = new OwnedKV(raw);
+    expect(kv.changedElsewhere('s')).toBe(false);
+    kv.setItem('s', 'a');
+    expect(kv.changedElsewhere('s')).toBe(false);
+    store.set('s', 'b');
+    expect(kv.changedElsewhere('s')).toBe(true);
+    // 남이 바꾼 저장은 덮어쓰지 않는다(다른 탭의 더 새 진행을 지우지 않게)
+    kv.setItem('s', 'c');
+    expect(store.get('s')).toBe('b');
+    expect(kv.getItem('s')).toBe('b');
+    expect(kv.changedElsewhere('s')).toBe(false);
+    kv.setItem('s', 'd');
+    expect(store.get('s')).toBe('d');
   });
 });

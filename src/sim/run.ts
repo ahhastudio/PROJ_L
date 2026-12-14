@@ -9,7 +9,7 @@ const LANDMARK_PREFIX = 'landmark:';
 
 /**
  * 한 판: 주인공의 기술 하나를(unionMembers가 둘 이상이면 그들의 합동기를) 발사하고, 모두 끝날 때까지 규칙 간격으로 진행한다.
- * monsters는 발사선 몬스터(d 오름차순, d·x가 채워짐)이고, 판 도중 배열 자체는 바뀌지 않는다.
+ * monsters는 이벤트 id로 조회한다. 긴 들판은 비행한 만큼 이어 붙이고 거리순 목록을 따로 유지한다.
  */
 export class RunSim {
   readonly projectiles: Projectile[] = [];
@@ -32,6 +32,10 @@ export class RunSim {
   private readonly margin: number;
   /** 이 순번보다 앞의 몬스터는 죽었거나 모든 기술 뒤로 margin보다 멀다. */
   private start = 0;
+  private ordered: Monster[];
+  private loaded = 0;
+  private more?: (from: number, until: number) => Monster[];
+  onMore?: (ms: Monster[]) => void;
   private readonly view: Monster[] = [];
   /** 깎은 만큼 보석이 나오는 드워프 굴과, 지난 간격의 체력 */
   private readonly mine: Monster | undefined;
@@ -44,6 +48,7 @@ export class RunSim {
     private readonly launch: Launch,
     unionMembers: readonly ClassId[] = [],
   ) {
+    this.ordered = monsters;
     this.union = findUnion(unionMembers, data);
     this.mine = monsters.find((m) => m.key === `${WONDER_PREFIX}dwarf`);
     this.mineHp = this.mine?.hp ?? 0;
@@ -60,7 +65,7 @@ export class RunSim {
    * 닿고, 폭발은 그 몬스터 위치에서 반지름 + 몬스터 반지름까지만 퍼지므로 이 범위 밖은 규칙상 그대로다.
    */
   private window(dt: number): Monster[] {
-    const ms = this.monsters;
+    const ms = this.ordered;
     let lo = Infinity;
     let hi = -Infinity;
     for (const p of this.projectiles) {
@@ -71,10 +76,35 @@ export class RunSim {
     if (this.launched < this.flying.length) lo = Math.min(lo, 0);   // 아직 발사 전인 기술은 집에서 출발
     lo -= this.margin;
     hi += this.stats.flightSpeed * (this.union?.move?.speed ?? 1) * dt + this.margin;
+    if (this.more && hi > this.loaded && this.loaded < this.data.balance.roadLength + this.data.balance.yardRadius) {
+      const end = Math.max(hi, this.loaded + 180);
+      const next = this.more(this.loaded, end);
+      this.loaded = end;
+      // 먼 결계와 랜드마크는 처음부터 등록돼 있다. 아직 지나지 않은 부분에만 새 무리를 끼운다.
+      let at = this.start;
+      for (const m of next) {
+        m.id = this.monsters.length;
+        this.monsters.push(m);
+        while (at < ms.length && ms[at].d <= m.d) at++;
+        ms.splice(at++, 0, m);
+      }
+      this.onMore?.(next);
+    }
     while (this.start < ms.length && (!ms[this.start].alive || ms[this.start].d < lo)) this.start++;
     this.view.length = 0;
-    for (let i = this.start; i < ms.length && ms[i].d <= hi; i++) if (ms[i].alive) this.view.push(ms[i]);
+    for (let i = this.start; i < ms.length && ms[i].d <= hi; i++) {
+      const m = ms[i];
+      // 다른 창의 공격이 먼저 처치했거나 마당으로 자리를 옮긴 개체는 이전 위치에서 맞지 않는다.
+      if (m.population && m.worldId !== undefined && !m.visitor && !m.population.inField(m.worldId)) m.alive = false;
+      if (m.alive) this.view.push(m);
+    }
     return this.view;
+  }
+
+  stream(loaded: number, more: (from: number, until: number) => Monster[]): void {
+    this.loaded = loaded;
+    this.ordered = this.monsters.slice();
+    this.more = more;
   }
 
   step(dt: number): SimEvent[] {
@@ -93,6 +123,9 @@ export class RunSim {
       out.push({ type: 'launch', cls, projId: p.id });
     }
 
+    for (const m of this.sanctified) {
+      if (m.population && m.worldId !== undefined && !m.population.inField(m.worldId)) m.alive = false;
+    }
     burnDemonic(this.sanctified, this.stats, dt, out);
     const near = this.window(dt);
     for (const p of this.projectiles) {

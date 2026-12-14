@@ -9,7 +9,8 @@
 //  - 새 배우 만들기는 프레임당 CREATE_PER_FRAME개까지(풀 재사용은 제한 없음). 못 만든 몬스터는 그동안 표식으로 보인다.
 // 모든 자리는 Stage.place / simToWorld로 놓는다(sim 세계 좌표).
 import * as THREE from 'three';
-import { cellMonsters, landmarkMonster, normBearing, peacefulAt } from '../sim/field';
+import type { Population } from '../sim/population';
+import { populationCell, cellMonsters, landmarkMonster, normBearing, peacefulAt } from '../sim/field';
 import type { GameData, Monster, SimEvent } from '../sim/types';
 import { ANIM_SECONDS, actorColor, createActor, type Actor } from './assets';
 import { fieldBossKind } from './field-bosses';
@@ -19,6 +20,8 @@ import { cellLoadRange } from './field-cells';
 import { simToWorld, type Stage } from './scene';
 import { toonMaterial } from './toon';
 import type { World } from './world';
+import type { Visitor } from '../sim/yard-visitors';
+import { VisitorEmotes } from './visitor-emotes';
 
 const DETAIL_MAX = 30;
 const MARKER_RANGE = 400;
@@ -49,6 +52,7 @@ interface Rec {
   type: string;
   /** 들판·이벤트 대상 몬스터(setField). 판에만 있는 몬스터(결계·마왕·습격 등)는 null. */
   field: Monster | null;
+  visitor?: Visitor;
   special: boolean;
   actor: Actor | null;
   lastWx: number;
@@ -66,6 +70,14 @@ export class MonsterView implements MonsterLookup {
   private readonly data: GameData;
   private readonly world: World | null;
   private seed: number | null = null;
+  private worldPopulation?: Population;
+  get population(): Population | undefined { return this.worldPopulation; }
+  set population(value: Population | undefined) {
+    this.worldPopulation = value;
+    this.seed = null;
+    this.revision = -1;
+  }
+  private revision = -1;
   /** 칸 캐시: "cx,cy" → 그 칸 무리의 기록. */
   private readonly cells = new Map<string, Rec[]>();
   private cellX = Number.NaN;
@@ -73,6 +85,8 @@ export class MonsterView implements MonsterLookup {
   /** key → 기록(칸·이벤트 대상·판 전용 모두). */
   private readonly records = new Map<string, Rec>();
   private specials: Rec[] = [];
+  private visitors: Rec[] = [];
+  private readonly emotes: VisitorEmotes;
   private doneKey: string | null = null;
   private readonly runOnly = new Set<Rec>();
   /** 판 덮어쓰기: key → 이번 판 몬스터, 이벤트의 monsterId → key. */
@@ -110,6 +124,7 @@ export class MonsterView implements MonsterLookup {
   /** world를 주면 결계 고리가 맞을 때 그 자리가 번쩍이고, 깨지면 뚫린다. */
   constructor(stage: Stage, data: GameData, world?: World, private readonly detail = DETAIL_MAX) {
     this.stage = stage;
+    this.emotes = new VisitorEmotes(stage);
     this.data = data;
     this.world = world ?? null;
     // 단순 표식: 몬스터 색의 둥근 몸통 하나(멀어서 작게 보이는 무리용)
@@ -124,9 +139,21 @@ export class MonsterView implements MonsterLookup {
     stage.origin.add(this.markers);
   }
 
+  setVisitors(visitors: readonly Visitor[]): void {
+    for (const r of this.visitors) this.drop(r);
+    this.visitors = visitors.map(v => {
+      const r = newRec(v.monster, false);
+      r.visitor = v;
+      this.records.set(r.key, r);
+      return r;
+    });
+    this.candidatesDirty = true;
+  }
+
   /** 들판: seed의 무리와 done에 없는 이벤트 대상. 판 덮어쓰기를 지운다(다음 판 준비). */
   setField(seed: number, done: string[]): void {
-    if (seed !== this.seed) {
+    if (seed !== this.seed || (this.population && this.population.revision !== this.revision)) {
+      this.revision = this.population?.revision ?? -1;
       for (const recs of this.cells.values()) for (const r of recs) this.drop(r);
       this.cells.clear();
       this.cellX = this.cellY = Number.NaN;
@@ -149,6 +176,10 @@ export class MonsterView implements MonsterLookup {
   /** 판: 발사선 몬스터(또는 습격 몬스터). key가 같은 들판 몬스터는 그 배우가 이 몬스터의 체력·생사를 따른다. */
   setRun(monsters: Monster[]): void {
     this.clearRun();
+    this.extendRun(monsters);
+  }
+
+  extendRun(monsters: Monster[]): void {
     for (const m of monsters) {
       this.run.set(m.key, m);
       this.idToKey.set(m.id, m.key);
@@ -187,12 +218,17 @@ export class MonsterView implements MonsterLookup {
     const key = this.idToKey.get(e.monsterId);
     const m = key === undefined ? undefined : this.run.get(key);
     if (!m) return;
+    this.onImpact(e, m);
+  }
+
+  onImpact(e: Extract<SimEvent, { type: 'hit' | 'kill' }>, m: Monster): void {
     if (WARD_TYPES.has(m.type)) this.ward(m, e.type === 'kill');
     const r = this.records.get(m.key);
     if (e.type === 'kill') this.killed = true;
     if (!r?.actor) return;
     if (e.type === 'hit') { r.actor.play('hit'); return; }
     const actor = r.actor;
+    if (r.visitor) actor.setVisitorPose?.(null, 0);
     r.actor = null;
     this.withActor.delete(r);
     const pop = !r.special && m.type !== 'demonLord';
@@ -206,6 +242,12 @@ export class MonsterView implements MonsterLookup {
 
   update(focusX: number, focusY: number, dt: number): void {
     this.time += dt;
+    if (this.population && this.revision !== this.population.revision && !this.hidden && !this.run.size) {
+      this.revision = this.population.revision;
+      for (const recs of this.cells.values()) for (const r of recs) this.drop(r);
+      this.cells.clear();
+      this.cellX = this.cellY = Number.NaN;
+    }
     this.refreshCells(focusX, focusY);
     if (this.candidatesDirty) this.rebuildCandidates();
     const moved = Math.hypot(focusX - this.selX, focusY - this.selY);
@@ -227,8 +269,20 @@ export class MonsterView implements MonsterLookup {
     this.primed = true;
     if (this.markersDirty) this.writeMarkers();
 
+    this.emotes.clear();
     for (const r of this.withActor) {
       const m = this.current(r)!;
+      if (r.visitor) {
+        const v = r.visitor, actor = r.actor!;
+        actor.setVisitorPose?.(v.pose, v.phase);
+        actor.play(v.pose === 'sit' ? 'rest' : v.speed > 0 ? 'walk' : 'idle');
+        if (v.speed > 0) actor.setWalkSpeed?.(Math.min(1.45, v.speed));
+        this.castShadow(actor, r.shadow);
+        this.stage.place(actor.object, m.wx, m.wy, v.hop, v.yaw);
+        actor.update(dt);
+        if (m.alive) this.emotes.show(v, r.dist);
+        continue;
+      }
       this.standOf(r.key, m, this.spot);
       // 습격 때처럼 자리가 바뀌면 걷고, 멈추면 선다. 모두 집(용사) 쪽을 본다(도형 배우는 +z가 앞).
       const moving = Math.abs(m.wx - r.lastWx) + Math.abs(m.wy - r.lastWy) > 1e-4 && !Number.isNaN(r.lastWx);
@@ -278,7 +332,7 @@ export class MonsterView implements MonsterLookup {
   // ── 내부 ──────────────────────────────────────────────────────
 
   private current(r: Rec): Monster | null {
-    return this.run.get(r.key) ?? r.field;
+    return this.run.get(r.key) ?? r.visitor?.monster ?? r.field;
   }
 
   /** 배우가 서는 자리: 몬스터 자리, 이벤트 대상은 소굴 입구 앞·받침돌 위. */
@@ -324,20 +378,21 @@ export class MonsterView implements MonsterLookup {
 
   /** 초점의 칸이 바뀌었으면 MARKER_RANGE 안 칸을 채우고, 한 칸 넘게 벗어난 칸은 버린다. */
   private refreshCells(fx: number, fy: number): void {
-    if (this.seed === null) return;
+    if (this.seed === null || this.hidden) return;
     const cs = this.data.balance.cellSize;
     const cx = Math.floor(fx / cs), cy = Math.floor(fy / cs);
     if (cx === this.cellX && cy === this.cellY) return;
     this.cellX = cx;
     this.cellY = cy;
     // 칸 경계 기준 범위: 이 칸 안 어디에 초점이 있어도 MARKER_RANGE(+무리 퍼짐)까지 덮는다
-    const { x0, x1, y0, y1 } = cellLoadRange(cx, cy, cs, MARKER_RANGE + this.data.balance.packSpread);
+    const reach = this.population ? 240 : MARKER_RANGE + this.data.balance.packSpread;
+    const { x0, x1, y0, y1 } = cellLoadRange(cx, cy, cs, reach);
     for (const [k, recs] of this.cells) {
       const [kx, ky] = k.split(',').map(Number);
       if (kx < x0 - 1 || kx > x1 + 1 || ky < y0 - 1 || ky > y1 + 1) {
         for (const r of recs) {
           // 이번 판 몬스터는 판 전용 기록으로 남긴다(기술이 맞히면 보이게)
-          if (this.run.has(r.key)) this.runOnly.add(r);
+          if (this.run.has(r.key) && r.field?.worldId === undefined) this.runOnly.add(r);
           else this.drop(r);
         }
         this.cells.delete(k);
@@ -347,7 +402,13 @@ export class MonsterView implements MonsterLookup {
       for (let y = y0; y <= y1; y++) {
         const k = `${x},${y}`;
         if (this.cells.has(k)) continue;
-        const recs = cellMonsters(this.seed, x, y, this.data).map((m) => this.adopt(m));
+        const recs: Rec[] = [];
+        if (this.population) {
+          // 방사형 무리의 먼 표식은 일부만 그린다. 실제 발사선에 든 개체는 setRun이 따로 채운다.
+          populationCell(this.population, x, y, this.data, m => recs.push(this.adopt(m)),
+            (wx, wy, id) => (id & 3) === 0 || Math.hypot(wx - fx, wy - fy) <= 115);
+        }
+        else for (const m of cellMonsters(this.seed, x, y, this.data)) recs.push(this.adopt(m));
         this.cells.set(k, recs);
       }
     }
@@ -369,7 +430,7 @@ export class MonsterView implements MonsterLookup {
   private rebuildCandidates(): void {
     const out: Rec[] = [];
     for (const recs of this.cells.values()) for (const r of recs) out.push(r);
-    out.push(...this.specials, ...this.runOnly);
+    out.push(...this.visitors, ...this.specials, ...this.runOnly);
     this.candidates = out;
     this.candidatesDirty = false;
     this.selectDirty = true;
@@ -388,6 +449,7 @@ export class MonsterView implements MonsterLookup {
       const m = this.current(r);
       if (!m || !m.alive || NO_ACTOR.has(r.type)) continue;
       if (this.hidden) continue;
+      if (m.population && m.worldId !== undefined && !m.visitor && !m.population.inField(m.worldId)) continue;
       r.dist = Math.hypot(m.wx - fx, m.wy - fy);
       if (r.special) {
         if (r.dist <= SPECIAL_RANGE) { r.want = true; wanted.push(r); }
@@ -492,6 +554,7 @@ export class MonsterView implements MonsterLookup {
   }
 
   private release(kind: string, actor: Actor): void {
+    if (kind === 'goblin') actor.setVisitorPose?.(null, 0);
     actor.object.visible = false;
     actor.object.rotation.set(0, 0, 0, 'XYZ');
     actor.object.scale.setScalar(1);

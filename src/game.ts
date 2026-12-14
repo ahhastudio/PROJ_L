@@ -27,7 +27,7 @@ import { MonsterView } from './render/monster-view';
 import * as THREE from 'three';
 import { Stage, simToWorld } from './render/scene';
 import { World } from './render/world';
-import { loadProgress, resetProgress, saveProgress, type KV } from './save/save';
+import { OwnedKV, SAVE_KEY, loadProgress, resetProgress, saveProgress, type KV } from './save/save';
 import { UnionPick, castleAim, fourAwake, canJoin, openBeasts, tickCooldowns } from './sim/unions';
 import { CompanionSim, companions } from './sim/companions';
 import { GAME_DATA } from './sim/data';
@@ -39,7 +39,10 @@ import { Blackout, FADE_OUT } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
 import { BeastFlight, SOLO_SECONDS, beastCamera } from './beast-phase';
 import { formationCenter } from './formation';
+import { Population, type WorldPoint } from './sim/population';
+import { ARRIVAL_RANGE, YardVisitors } from './sim/yard-visitors';
 import { WONDER_PREFIX, corridorMonsters, normBearing, toWorld } from './sim/field';
+import { TrailReveal } from './trail-reveal';
 import { timeScale } from './sim/pacing';
 import { REGIONS, playerLevel, regionName } from './sim/regions';
 import { applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidReady, setMain } from './sim/progress';
@@ -55,7 +58,7 @@ import { CLASS_ORDER, ITEM_ORDER, type ClassId, type ItemId, type Placeable, typ
 import { LaunchBeat, beatSeconds, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { CLASS_LABEL, Hud } from './ui/hud';
 import { WorldMap } from './ui/world-map';
-import { SHOT_REVEAL, UNION_REVEAL, loadFog, type Fog } from './sim/fog';
+import { loadFog, type Fog } from './sim/fog';
 import { CoinLayer } from './ui/coin-flow';
 import { formatDistance, formatNumber } from './ui/format';
 import { ResultPanel } from './ui/result';
@@ -206,6 +209,10 @@ export class Game {
   private readonly rig: CameraRig;
   private readonly party: Party;
   private readonly view: MonsterView;
+  private visitors: YardVisitors;
+  private population: Population;
+  private tracked?: WorldPoint;
+  private worldSaveTimer = 0;
   private readonly effects: Effects;
   private readonly spectacle: SpectacleView;
   /** 디버그로 고정한 연출 단계(null이면 진행에서) */
@@ -255,7 +262,7 @@ export class Game {
   /** 지도 안개: 기술이 날아간 길을 따라 밝혀진다 */
   private fog: Fog;
   /** 기술마다 지난 프레임의 세계 위치(그 사이 길을 밝힌다) */
-  private trail = new WeakMap<Projectile, { x: number; y: number }>();
+  private trail = new TrailReveal();
   private readonly input: Input;
   private readonly resultPanel: ResultPanel;
   private readonly coins: CoinLayer;
@@ -336,7 +343,11 @@ export class Game {
   private maxRunScale = 1;
   private maxFrameDt = 0;
 
-  constructor(canvas: HTMLCanvasElement, private readonly uiRoot: HTMLElement, private readonly kv: KV, private readonly opts: GameOptions) {
+  /** 저장소(다른 탭·도구가 바꿨는지 알 수 있게 감싼다) */
+  private readonly kv: OwnedKV;
+
+  constructor(canvas: HTMLCanvasElement, private readonly uiRoot: HTMLElement, kv: KV, private readonly opts: GameOptions) {
+    this.kv = new OwnedKV(kv);
     const b = this.data.balance;
     this.options = loadOptions(kv);
     this.audio = new GameAudio(this.options.volume);
@@ -369,7 +380,7 @@ export class Game {
       else if (e.code === 'KeyF' && !e.repeat) this.toggleAutoFire();
       else if (e.code === 'Escape' && this.worldMap.isOpen) { e.preventDefault(); this.closeMap(); }
     });
-    this.progress = loadProgress(kv, this.data);
+    this.progress = loadProgress(this.kv, this.data);
     this.fog = loadFog(this.progress.fog, this.data);
     this.stats = computeStats(this.progress, this.data);
     this.unlocked = unlockedClasses(this.progress, this.data);
@@ -388,6 +399,10 @@ export class Game {
     this.rig.userShake = this.options.shake;
     this.party = new Party(this.stage, b);
     this.view = new MonsterView(this.world.field, this.data, this.world);
+    this.population = new Population(this.data, this.progress.population);
+    this.view.population = this.population;
+    this.visitors = new YardVisitors(this.data, this.world.yardObstacles(ARRIVAL_RANGE), this.population, this.progress.population);
+    this.view.setVisitors(this.visitors.guests);
     this.effects = new Effects(this.world.field, this.rig, this.world, this.view);
     this.effects.impact = (kind, x, y) => {
       this.sounds.impact(kind, x - this.rig.focusX, y - this.rig.focusY, this.viewBearing);
@@ -401,6 +416,15 @@ export class Game {
     this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap(), onAutoFire: () => this.toggleAutoFire() });
     this.worldMap = new WorldMap(uiRoot, this.data);
     this.worldMap.onDismiss = () => this.closeMap();
+    this.worldMap.density.snapshot = () => this.population.census(this.visitors.guests.map(g => g.monster), this.raid?.sim.monsters ?? []);
+    this.worldMap.density.onTarget = target => {
+      if (this.flow.mode !== 'yard') return;
+      this.closeMap();
+      this.tracked = target;
+      this.trackMonster();
+    };
+    // 창을 닫을 때 저장한다. 그사이 다른 탭(또는 도구)이 저장을 바꿨으면 덮어쓰지 않는다
+    window.addEventListener('pagehide', () => { if (!this.title && !this.intro && !this.kv.changedElsewhere(SAVE_KEY)) this.save(); });
     this.resultPanel = new ResultPanel(uiRoot);
     this.blackoutLayer = new BlackoutLayer(uiRoot);
     this.coins = new CoinLayer(uiRoot, this.hud.coin, () => this.audio.play('coin', .1));
@@ -474,7 +498,13 @@ export class Game {
   private tick(dt: number): void {
     // 정지 중에는 해상도 변화만 반영한다. dt=0으로도 예약 발사·입력·장면 전환이 실행될 수 있다.
     if (this.worldMap.isOpen) { this.drawMap(); return; }
+    const before = this.population.remaining;
     this.updateGame(dt);
+    if (before > 0 && !this.population.remaining) {
+      this.save();
+      this.audio.play('victory', .7);
+      this.hud.toast('World cleared!  ·  10,000,000 / 10,000,000', 6);
+    }
     this.audio.score(this.musicScene());
   }
 
@@ -624,6 +654,22 @@ export class Game {
 
   // ---------- 마당 ----------
 
+  private save(): void {
+    this.worldSaveTimer = 0;
+    this.progress.population = this.population.save(this.visitors.guests.map(g => g.monster));
+    saveProgress(this.kv, this.progress);
+  }
+
+  private trackMonster(): void {
+    const target = this.tracked;
+    if (!target) return;
+    if (!this.population.alive(target.id)) { this.tracked = undefined; return; }
+    const current = this.visitors.guests.find(g => g.monster.worldId === target.id)?.monster
+      ?? this.population.position(target.id);
+    this.pitch = 0;
+    this.aim = this.viewBearing = normBearing(Math.atan2(current.wx - this.x, current.wy - this.y));
+  }
+
   private yardFrame(s: InputState, dt: number): void {
     if (this.stowed.length === 0 && this.raidHeld && !this.flow.charging) { this.startHeldRaid(); return; }
     if (s.openTree && !this.flow.charging) { this.openTree(); return; }
@@ -635,6 +681,13 @@ export class Game {
     this.pitch = clampPitch(this.pitch + s.pitch, b.camera);
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
     const moving = this.walkFrame(s, dt);
+    this.population.step(dt, this.progress.demonLordDefeated);
+    this.visitors.step(dt, this.x, this.y, this.aim, s.charging, this.companionSim.loafing);
+    this.worldSaveTimer += dt;
+    if (this.worldSaveTimer >= 30) this.save();
+    if (s.turn || s.pitch || moving) this.tracked = undefined;
+    this.trackMonster();
+    if (this.tracked) tune.sway = 0;
     if (moving) this.audio.play('step', .2);
     const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire && !this.progress.autoFireOff && !this.debugNoAutoFire, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch, this.stats.autoFireDelay);
     if (shot) {
@@ -716,7 +769,7 @@ export class Game {
 
   private saveCompanionGold(): void {
     this.unsavedShots = 0;
-    saveProgress(this.kv, this.progress);
+    this.save();
   }
 
   /** 마당을 떠난다: 날던 동료 기술을 거둔다. */
@@ -734,7 +787,7 @@ export class Game {
 
   private applyMain(cls: ClassId): boolean {
     if (!setMain(this.progress, cls, this.data)) return false;
-    saveProgress(this.kv, this.progress);
+    this.save();
     this.refreshParty();
     return true;
   }
@@ -745,7 +798,7 @@ export class Game {
     const members = this.pick.take(p, this.stats, this.data);
     if (members.length === 0) return members;
     p.unionSeen = true;
-    saveProgress(this.kv, p);
+    this.save();
     return members;
   }
 
@@ -786,7 +839,7 @@ export class Game {
     this.world.setCleanup(remaining, duration ?? this.data.balance.cleanupSeconds, dt);
     // 혼자 남으면 주인공이 가만히 있을 때 마당을 쓴다
     this.party.sweepWhenIdle = this.flow.mode === 'yard' && remaining > 0 && !classes.length;
-    if (c.save) saveProgress(this.kv, this.progress);
+    if (c.save) this.save();
     if (!c.ended) return;
     this.refreshParty();
   }
@@ -802,7 +855,7 @@ export class Game {
     this.guide.update(on, this.x, this.y, this.viewBearing, pitch, this.zoom, this.charge, color, dt);
   }
 
-  /** 새 들판(seed = 지난 판 수 + 1): 결계 고리·성역을 되돌리고, 잡은 이벤트 대상은 빼고 보여 준다. */
+  /** 마당 복귀: 결계 고리·성역을 되돌리고, 잡은 이벤트 대상은 빼고 보여 준다. */
   private enterYardField(): void {
     const p = this.progress;
     this.world.clearWardBreaks();
@@ -823,8 +876,18 @@ export class Game {
     this.party.setPosts(null);
   }
 
-  /** 지금 들판의 씨앗: 아직 작은 창에서 날고 있는 공격도 한 판으로 친다. */
-  private fieldSeed(): number { return this.progress.runs + 1 + this.stowed.length; }
+  /** 같은 배치를 유지한다. 개체 이동은 Population이 갱신한다. */
+  private fieldSeed(): number { return 1; }
+
+  private worldRun(launch: Launch, stats: PartyStats, members: ClassId[], landmarksDone: string[]): RunSim {
+    const progress = { ...this.progress, landmarksDone };
+    const reach = Math.max(220, stats.active.includes('priest') ? stats.priest.reach : 0);
+    const load = (from: number, until: number) => corridorMonsters(this.fieldSeed(), launch.ox, launch.oy,
+      launch.bearing, this.data, progress, from === 0 ? this.visitors.targets() : [], this.population, from, until);
+    const sim = new RunSim(this.data, stats, load(0, reach), launch, members);
+    sim.stream(reach, load);
+    return sim;
+  }
 
   /** 기술 모양의 폭을 지금 능력치로. */
   private applyShotWidths(fx = this.effects, stats = this.stats): void {
@@ -849,7 +912,9 @@ export class Game {
     // 덜 모은 공격도 작은 창으로 가므로 늘 하나는 있다. 연속공격·자동 발사가 늘리고, 화면 한쪽에 셋까지
     while (this.windows.length < Math.min(MAX_WINDOWS, Math.max(1, (this.stats.barrage ?? 0) + autoWindows(this.stats)))) {
       const b = this.data.balance;
-      this.windows.push(new FlightWindow(this.stage, this.world, this.data, { ...b.camera, aimHeight: b.shot.launchHeight }, this.uiRoot, this.windows.length));
+      const window = new FlightWindow(this.stage, this.world, this.data, { ...b.camera, aimHeight: b.shot.launchHeight }, this.uiRoot, this.windows.length);
+      window.view.population = this.population;
+      this.windows.push(window);
     }
     this.refreshTier();
   }
@@ -875,8 +940,9 @@ export class Game {
       ? castleAim(launch, this.data.zones.demonLordAt) : null;
     if (locked) launch = locked;
     const taken = this.stowed.flatMap((x) => x.run.sim.result().landmarksKilled);
-    const monsters = corridorMonsters(this.fieldSeed(), launch.ox, launch.oy, launch.bearing, this.data, { ...p, landmarksDone: [...p.landmarksDone, ...taken] });
-    const sim = new RunSim(this.data, this.stats, monsters, launch, members);
+    const sim = this.worldRun(launch, this.stats, members, [...p.landmarksDone, ...taken]);
+    const monsters = sim.monsters;
+    sim.onMore = ms => this.view.extendRun(ms);
     const union = sim.union;
     this.view.setRun(monsters);
     this.applyShotWidths();
@@ -1183,7 +1249,7 @@ export class Game {
     const previous = this.progress.bestDistance;
     const bonus = applyRunResult(this.progress, { ...result, gold: 0 }, this.data);
     const regions = newRegions(previous, this.progress.bestDistance, this.data);
-    saveProgress(this.kv, this.progress);
+    this.save();
     this.regionCleared(bonus);
     const ending = endingDue(result.demonLordKilled, defeatedBefore);
     this.flow.finishRun(ending);
@@ -1217,7 +1283,7 @@ export class Game {
   /** 판·습격이 끝났다: 습격 준비가 됐으면 습격, 아니면 바로 마당. */
   private leaveResult(): void {
     // 작은 창에서 아직 날고 있으면 습격은 그 뒤에
-    const ready = raidReady(this.progress);
+    const ready = this.raidAvailable();
     this.raidHeld = this.resultKind === 'run' && ready && this.stowed.length > 0;
     const next = afterResult(this.resultKind, ready && !this.raidHeld);
     if (!this.flow.closeResult(next)) return;
@@ -1249,6 +1315,7 @@ export class Game {
     const win = this.windows.find((w) => !w.busy)!;
     const p = this.progress, seed = this.fieldSeed();
     win.open(this.rig, r.sim.monsters, seed, p.landmarksDone);
+    r.sim.onMore = ms => win.view.extendRun(ms);
     this.applyShotWidths(win.effects, r.stats);
     win.effects.life = (x) => shotLife(x, r.stats);
     win.effects.setBeasts([]);
@@ -1284,8 +1351,10 @@ export class Game {
     const stats = computeStats(p, this.data);
     const taken = this.stowed.flatMap((x) => x.run.sim.result().landmarksKilled);
     const done = [...p.landmarksDone, ...taken];
-    const monsters = corridorMonsters(seed, launch.ox, launch.oy, launch.bearing, this.data, { ...p, landmarksDone: done });
-    const sim = new RunSim(this.data, stats, monsters, launch, []);
+    // 실제 세계의 개체를 날아간 만큼 이어 불러온다(본 화면의 판과 같다)
+    const sim = this.worldRun(launch, stats, [], done);
+    const monsters = sim.monsters;
+    sim.onMore = (ms) => win.view.extendRun(ms);
     const r: RunState = {
       sim, launch, finalAim: false, stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
       leadWx: launch.ox, leadWy: launch.oy, leadH: this.data.balance.shot.launchHeight, landmarks: [],
@@ -1344,6 +1413,10 @@ export class Game {
       this.sounds.fire(e.cls, 1, e.cls !== 'union' && e.cls !== r.stats.main);
     }
     x.win.view.onEvent(e);
+    if (e.type === 'hit' || e.type === 'kill') {
+      const m = r.sim.monsters[e.monsterId];
+      if (m?.visitor) this.view.onImpact(e, m);
+    }
     x.win.effects.onEvent(e, r.sim.projectiles);
     if (e.type === 'projEnd') {
       const p = r.sim.projectiles.find((q) => q.id === e.projId);
@@ -1358,7 +1431,7 @@ export class Game {
     this.coins.drop(e.gold, c.x + c.w / 2, c.y + c.h / 2, 1);
     if (e.type !== 'kill') return;
     r.kills++;
-    const m = r.sim.monsters.find((k) => k.id === e.monsterId);
+    const m = r.sim.monsters[e.monsterId];
     if (!m) return;
     if (m.type === 'humanCastle') { this.world.setHumanCollapse(1); this.hud.goldBurst(e.gold, 'Human Castle Taken!'); }
     const def = m.key.startsWith(LANDMARK_PREFIX) ? this.data.landmarks.find((l) => l.id === m.key.slice(LANDMARK_PREFIX.length)) : undefined;
@@ -1384,7 +1457,7 @@ export class Game {
     const previous = this.progress.bestDistance;
     const bonus = applyRunResult(this.progress, { ...result, gold: 0 }, this.data);
     const regions = newRegions(previous, this.progress.bestDistance, this.data);
-    saveProgress(this.kv, this.progress);
+    this.save();
     this.regionCleared(bonus);
     if (bonus.newBest) {
       const c = x.win.rect;
@@ -1397,7 +1470,7 @@ export class Game {
       this.view.setField(this.fieldSeed(), this.progress.landmarksDone);
       this.refreshParty();
     }
-    this.raidHeld = raidReady(this.progress);
+    this.raidHeld = this.raidAvailable();
     return true;
   }
 
@@ -1417,13 +1490,17 @@ export class Game {
       applyRunResult(this.progress, { ...x.run.sim.result(), gold: 0 }, this.data);
     }
     this.stowed = [];
-    saveProgress(this.kv, this.progress);
+    this.save();
   }
 
-  /** 작은 창을 기다리던 습격을 시작한다. */
+  /** 마당에 도착한 무리까지 빼고 출동할 생존자가 있어야 한다. 용은 별개의 이벤트 보스다. */
+  private raidAvailable(): boolean {
+    return raidReady(this.progress) && (this.population.canRaid || this.progress.foePending === 'dragon');
+  }
+
   private startHeldRaid(): void {
     this.raidHeld = false;
-    if (!raidReady(this.progress) || !this.flow.launch()) return;
+    if (!this.raidAvailable() || !this.flow.launch()) return;
     this.clearCompanionShots();
     this.flow.finishRun();
     this.resultKind = 'run';
@@ -1438,7 +1515,8 @@ export class Game {
     const b = this.data.balance;
     this.effects.setBeasts(openBeasts(p, this.data));
     this.stats = computeStats(p, this.data);
-    const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.foePending, p.raidLayout);
+    this.tracked = undefined;
+    const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.foePending, p.raidLayout, this.population);
     this.view.setRun(sim.monsters);
     // 습격 중에는 떼만 보인다(서 있는 들판 무리와 헷갈리지 않게)
     this.view.setHidden(true);
@@ -1634,13 +1712,14 @@ export class Game {
   private endRaid(): void {
     const sim = this.raid!.sim;
     const p = this.progress;
+    this.population.standDown();
     const success = sim.outcome === 'success';
     this.audio.play(success ? 'victory' : 'defeat', .69);
     const res = sim.result();
     // 처치 골드는 터질 때마다 이미 받았으니 성공 보상만 더한다
     const bonus = Math.max(0, res.gold - this.raid!.paid);
     applyRaidResult(p, success, bonus, unlockedClasses(p, this.data), this.data, new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)), sim.foe, sim.bossKilled);
-    saveProgress(this.kv, p);
+    this.save();
     this.flow.finishRaid();
     this.resultKind = 'raid';
     this.charge = this.zoom = 0;
@@ -1721,7 +1800,7 @@ export class Game {
           const before = this.stats.union.beasts ?? [];
           for (const cls of newlyHired(this.unlocked, unlockedClasses(this.progress, this.data))) this.reveals.push({ kind: 'hire', cls });
           for (const cls of openBeasts(this.progress, this.data)) if (!before.includes(cls)) this.reveals.push({ kind: 'guardian', cls });
-          saveProgress(this.kv, this.progress);
+          this.save();
           this.refreshParty();
           this.audio.play(id.endsWith('_unlock') ? 'hire' : 'upgrade', .62);
         },
@@ -1756,16 +1835,23 @@ export class Game {
     this.reveals.length = 0;
     resetProgress(this.kv);
     const fresh = newProgress();
+    delete this.progress.population;
+    this.tracked = undefined;
     Object.assign(this.progress, fresh);
     this.fog = loadFog('', this.data);
-    this.trail = new WeakMap();
+    this.trail = new TrailReveal();
     this.fresh.clear();
     this.pick.clear();
+    this.population = new Population(this.data, this.progress.population);
+    this.view.population = this.population;
+    this.visitors = new YardVisitors(this.data, this.world.yardObstacles(ARRIVAL_RANGE), this.population, this.progress.population);
+    this.view.setVisitors(this.visitors.guests);
     this.companionSim = new CompanionSim(this.data);
     this.playTime = 0;
     for (const x of this.stowed) x.win.close();
     this.stowed = [];
     this.raidHeld = false;
+    for (const w of this.windows) w.view.population = this.population;
     this.world.setCastleCollapse(0);
     this.world.setHumanCollapse(0);
     this.enterYardField();
@@ -1807,6 +1893,7 @@ export class Game {
     this.sounds.frame(0, 0, true);
     this.audio.setMapOpen(true);
     const r = this.raid;
+    this.worldMap.density.canAim = this.flow.mode === 'yard';
     this.worldMap.open(r ? {
       phase: r.clock.phase, placeLeft: r.clock.placeLeft,
       house: r.sim.house, fence: r.sim.fence, nearest: r.info,
@@ -1825,18 +1912,7 @@ export class Game {
 
   /** 살아 있는 기술마다 지난 프레임 자리에서 지금 자리까지 지도 안개를 걷는다. */
   private revealTrail(ps: readonly Projectile[]): void {
-    let changed = false;
-    for (const p of ps) {
-      // 끝난 기술도 마지막 프레임에 닿은 곳(맞힌 자리·사거리 끝)까지는 밝힌다
-      const from = this.trail.get(p);
-      if (!p.alive && !from) continue;
-      const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
-      const start = from ?? { x: w.wx, y: w.wy };
-      changed = this.fog.revealSegment(start.x, start.y, w.wx, w.wy, p.union ? UNION_REVEAL : SHOT_REVEAL) || changed;
-      if (p.alive) this.trail.set(p, { x: w.wx, y: w.wy });
-      else this.trail.delete(p);
-    }
-    if (changed) this.progress.fog = this.fog.encode();
+    if (this.trail.update(this.fog, ps)) this.progress.fog = this.fog.encode();
   }
 
   /** 트리가 열린 동안 Tab으로도 닫는다(입력 재개는 다음 프레임). */
@@ -1974,7 +2050,7 @@ export class Game {
     if (patch.foePending !== undefined) p.foePending = patch.foePending;
     if (patch.raidsCleared !== undefined) p.raidsCleared = patch.raidsCleared;
     if (patch.cleanupRemaining !== undefined && p.cleanup.remaining > 0) p.cleanup.remaining = Math.max(0.01, patch.cleanupRemaining);
-    saveProgress(this.kv, p);
+    this.save();
   }
 
   /** 스크린샷: 합동기 컷인이 pose(0..1)만큼 흐르면, 또는 합동기가 터지고 blast 프레임 뒤, 신수가 튀어나온 지 beast초에 window.__shotFreeze를 켠다. */
@@ -2002,7 +2078,7 @@ export class Game {
 
   debugGold(n: number): void {
     this.progress.gold += n;
-    saveProgress(this.kv, this.progress);
+    this.save();
     this.tree?.refresh();
   }
 
@@ -2013,7 +2089,7 @@ export class Game {
       again = false;
       for (const n of this.data.nodes) if (buyNode(this.progress, n.id, this.data)) { bought++; again = true; }
     }
-    saveProgress(this.kv, this.progress);
+    this.save();
     this.refreshParty();
     this.tree?.refresh();
     return bought;

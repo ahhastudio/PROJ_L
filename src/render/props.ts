@@ -277,6 +277,19 @@ export class PropField {
   /** 지금까지 부서진 소품 수(새 들판까지). */
   get brokenCount(): number { return this.broken.size; }
 
+  /** 판이 바뀌면 소품이 복구되므로 처음부터 비어 있는 길로만 접근한다. */
+  yardObstacles(radius: number): { wx: number; wy: number; radius: number }[] {
+    const extent = Math.ceil((radius + this.maxReach) / LARGE.cell);
+    const out = [], p = this.cellProp;
+    for (let x = -extent; x < extent; x++) {
+      for (let y = -extent; y < extent; y++) {
+        if (!this.propAt(LARGE, x, y, p) || !BREAKABLE.has(p.kind)) continue;
+        out.push({ wx: p.wx, wy: p.wy, radius: this.foot.get(p.kind)! * p.scale * REACH_FRACTION });
+      }
+    }
+    return out;
+  }
+
   /**
    * 기술이 (ax, ay)에서 (bx, by)까지 폭 halfWidth로 지나갔다: 그 안의 부서지는 큰 소품을 부수고 onBreak로 알린다.
    * 이미 부서진 것은 건너뛴다. 프레임마다 지난 자리→지금 자리로 부르면 지나가는 대로 차례차례 부서진다. 부순 개수를 돌려준다.
