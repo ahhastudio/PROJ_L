@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import * as THREE from 'three';
 import type { SoundOutput } from '../audio/mixer';
 import { formatDistance } from '../ui/format';
@@ -54,12 +55,12 @@ export class Opening {
     this.overlay.className = 'opening';
     this.white.className = 'opening-light';
     this.goal.className = 'opening-goal';
-    this.goal.textContent = "Demon Lord’s Castle";
+    this.goal.textContent = tr("Demon Lord’s Castle");
     const range = document.createElement('strong');
     range.textContent = formatDistance(distance);
     this.goal.append(range);
     const hint = document.createElement('span');
-    hint.textContent = touch ? 'Tap to skip' : 'Skip  [Esc]';
+    hint.textContent = touch ? tr('Tap to skip') : tr('Skip  [Esc]');
     this.overlay.append(this.goal, hint, this.white);
     ui.classList.add('in-opening');
     ui.append(this.overlay);

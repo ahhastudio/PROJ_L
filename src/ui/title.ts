@@ -1,3 +1,5 @@
+import { languageControl } from './language';
+import { tr, bindText, bindAria } from '../i18n';
 // 메인 화면의 글자: 제목과 팻말에 얹힌 메뉴(그림은 title/art.webp).
 import './title.css';
 import artUrl from './title/art.webp';
@@ -81,28 +83,30 @@ export class TitleMenu {
     this.back = () => this.main();
     const note = document.createElement('div');
     note.className = 'title-plank title-note';
-    note.textContent = 'Erase your save?';
+    note.textContent = tr('Erase your save?');
     this.show([{ label: 'No', act: () => this.main() }, { label: 'Yes', act: () => this.play(true) }], [note]);
   }
 
   private options(): void {
     this.back = () => this.main();
-    const names: Record<keyof Options, string> = { mouse: 'Mouse Speed', shake: 'Screen Shake', volume: 'Sound Effects', music: 'Music' };
+    const names: Record<keyof typeof OPTION_RANGE, string> = { mouse: 'Mouse Speed', shake: 'Screen Shake', volume: 'Sound Effects', music: 'Music' };
     const rows = (['volume', 'music', 'mouse', 'shake'] as const).map((k) => {
       const row = document.createElement('label'), bar = document.createElement('input'), [lo, hi] = OPTION_RANGE[k];
       row.className = 'title-plank title-slider';
       const value = document.createElement('b');
       const refresh = () => { value.textContent = Math.round(this.o.options[k] * 100) + '%'; };
       refresh();
-      bar.setAttribute('aria-label', names[k]);
-      row.append(names[k], value, bar);
+      bindAria(bar, names[k]);
+      const label = document.createElement('span');
+      bindText(label, names[k]);
+      row.append(label, value, bar);
       bar.type = 'range';
       bar.min = String(lo); bar.max = String(hi); bar.step = '0.05'; bar.value = String(this.o.options[k]);
       bar.addEventListener('input', () => { this.o.options[k] = Number(bar.value); refresh(); this.o.onOptions(this.o.options); });
       return row;
     });
     const full = (): void => { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch(() => {}); };
-    this.show([...(document.fullscreenEnabled ? [{ label: 'Fullscreen', act: full }] : []), { label: 'Back', act: () => this.main() }], rows);
+    this.show([...(document.fullscreenEnabled ? [{ label: 'Fullscreen', act: full }] : []), { label: 'Back', act: () => this.main() }], [languageControl(this.o.options, () => this.o.onOptions(this.o.options)), ...rows]);
   }
 
   private play(fresh: boolean): void {
@@ -134,13 +138,14 @@ export class TitleMenu {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'title-plank';
-      b.textContent = it.label;
+      bindText(b, it.label);
       b.addEventListener('click', () => { if (!this.busy) { this.o.onTap?.(); it.act(); } });
       b.addEventListener('pointerenter', () => b.focus());
       return b;
     });
     this.sign.replaceChildren(...before, ...buttons);
-    this.sign.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true });
+    const first = this.sign.querySelector<HTMLElement>('[aria-pressed=true]') ?? this.sign.querySelector<HTMLElement>('input, button');
+    first?.focus({ preventScroll: true });
   }
 
   private readonly onKey = (e: KeyboardEvent): void => {

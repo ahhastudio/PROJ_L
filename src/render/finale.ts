@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import * as T from 'three';
 import type { SoundOutput } from '../audio/mixer';
 import type { ClassId, GameData } from '../sim/types';
@@ -42,13 +43,13 @@ export class Finale {
     this.layer.className = 'finale';
     this.flash.className = 'finale-light';
     this.message.className = 'finale-message';
-    this.message.textContent = awake.length === 4 ? 'The seal is cracking!' : 'The Demon Lord is shielded!';
+    this.message.textContent = awake.length === 4 ? tr('The seal is cracking!') : tr('The Demon Lord is shielded!');
     const sub = document.createElement('strong');
-    sub.textContent = awake.length === 4 ? 'Hit the castle with all four heroes together.' : `Max each hero’s final skill to wake the guardians  ·  ${awake.length}/4`;
+    sub.textContent = awake.length === 4 ? tr('Hit the castle with all four heroes together.') : tr('Max each hero’s final skill to wake the guardians  ·  {0}/4', awake.length);
     this.message.append(sub);
     this.logo.src = logoUrl;
     this.logo.alt = 'Lazy Hero';
-    this.skipHint.textContent = touch ? 'Tap to skip' : 'Skip  [Esc]';
+    this.skipHint.textContent = touch ? tr('Tap to skip') : tr('Skip  [Esc]');
     this.layer.append(this.message, this.logo, this.skipHint, this.flash);
     this.ui.classList.add('in-finale');
     this.ui.append(this.layer);

@@ -1,3 +1,4 @@
+import { setLanguage, tr } from './i18n';
 // 게임 본체: 마당(걷기·조준·차지) → 판(기술 비행, 고정 간격 진행) → 결과 → 스킬트리 → 마당, 그리고 마당 ↔ 스킬트리.
 // 결과를 닫을 때 습격 준비가 됐으면 습격(경고 → 마당에서 연사 → 습격 결과 → 스킬트리), 처음 마왕을 쓰러뜨린 판 뒤에는 엔딩.
 // 규칙은 src/sim, 화면은 src/render, 입력은 Input, HUD는 Hud가 맡고 여기서는 그 둘 사이를 잇기만 한다.
@@ -357,6 +358,7 @@ export class Game {
     this.kv = new OwnedKV(kv);
     const b = this.data.balance;
     this.options = loadOptions(kv);
+    setLanguage(this.options.language);
     this.audio = new GameAudio(this.options.volume, this.options.music);
     this.sounds = new SoundDirector(this.audio);
     window.addEventListener('keydown', (e) => {
@@ -1343,7 +1345,7 @@ export class Game {
     if (reveal) { this.beginFinale(false, r); return; }
     if (result.sealBlocked && !defeatedBefore) {
       const n = this.stats.union.beasts?.length ?? 0;
-      this.hud.toast(n < 4 ? `Shielded!  ·  Guardians ${n}/4` : 'Use a 4-hero team attack!', 4);
+      this.hud.toast(n < 4 ? tr('Shielded!  ·  Guardians {0}/4', n) : 'Use a 4-hero team attack!', 4);
     } else if (bonus.newBest) {
       // 새 기록은 창으로 보여 주고, 누른 뒤에야 화면이 까매지며 잠드는 화면으로 넘어간다
       this.audio.play('best', .56);
@@ -1535,8 +1537,8 @@ export class Game {
     this.save();
     this.regionCleared(bonus);
     if (bonus.newBest) {
-      if (regions.length) this.hud.toast('Discovered  ·  ' + regions.join(' / '), 3);
-      else if (result.landmarksKilled.length === 0) this.hud.toast(`New best ${formatDistance(result.distance)} · Bonus +${formatNumber(bonus.bestBonus)}`);
+      if (regions.length) this.hud.toast(tr('Discovered  ·  {0}', regions.map(s => tr(s)).join(' / ')), 3);
+      else if (result.landmarksKilled.length === 0) this.hud.toast(tr('New best {0} · Bonus +{1}', formatDistance(result.distance), formatNumber(bonus.bestBonus)));
     }
     if (this.flow.mode === 'yard') {
       this.world.setLandmarks(this.progress.landmarksDone);
@@ -1553,7 +1555,7 @@ export class Game {
     const names = bonus.regions.map((id) => regionName(REGIONS.find((r) => r.id === id)!));
     this.audio.play('best', .5);
     this.coins.drop(bonus.regionBonus, this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.3, 10);
-    this.hud.toast(`${names.join(' / ')} cleared!  ·  +${formatNumber(bonus.regionBonus)}`, 4);
+    this.hud.toast(tr('{0} cleared!  ·  +{1}', names.map(s => tr(s)).join(' / '), formatNumber(bonus.regionBonus)), 4);
   }
 
   /** 남은 공격을 모두 지금까지의 결과로 끝낸다(엔딩). */
@@ -1991,8 +1993,8 @@ export class Game {
   /** 중간보스·상자를 해냈을 때 뜨는 글: 유물이 걸려 있으면 유물 이름 */
   private landmarkLabel(def: LandmarkDef): string {
     const relic = relicFrom('landmark', def.id, this.data);
-    if (relic) return `Relic found: ${relic.name}`;
-    return def.kind === 'chest' ? `${def.name} found!` : `${def.name} down!`;
+    if (relic) return tr('Relic found: {0}', tr(relic.name));
+    return def.kind === 'chest' ? tr('{0} found!', tr(def.name)) : tr('{0} down!', tr(def.name));
   }
 
   /** 도감: 마당에서만 연다. 여는 동안 게임이 멈춘다. */

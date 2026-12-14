@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import * as T from 'three';
 import { BEASTS, BeastPack } from './beasts';
 import { beastCamera, beastPhase, SOLO_SECONDS } from '../beast-phase';
@@ -43,7 +44,7 @@ export class Unlocks {
     this.skip = false;
     this.overlayVisible = !!this.stage.overlay?.visible;
     if (this.stage.overlay) this.stage.overlay.visible = false;
-    this.hint.textContent = touch ? 'Tap to skip' : 'Skip  [Esc]';
+    this.hint.textContent = touch ? tr('Tap to skip') : tr('Skip  [Esc]');
     this.ui.classList.add('in-finale');
     this.ui.append(this.layer);
     this.begin();
@@ -55,16 +56,16 @@ export class Unlocks {
     const sub = document.createElement('strong');
     if (kind === 'hire') {
       for (const h of this.party.members) h.actor.object.visible = h.cls === cls;
-      this.message.textContent = CLASS_LABEL[cls] + ' joined!';
-      sub.textContent = 'Ready for team attacks';
+      this.message.textContent = tr('{0} joined!', tr(CLASS_LABEL[cls]));
+      sub.textContent = tr('Ready for team attacks');
       this.world.setYardTargets([{ x: 0, y: 6.9, h: 1 }]);
       this.audio.play('join', .62);
     } else {
       this.awake.push(cls);
       this.pack.setMembers([cls], [cls]);
       this.backdrop.background = new T.Color(BEASTS[cls].card);
-      this.message.textContent = GUARDIANS[cls][0] + ' awakened!';
-      sub.textContent = this.awake.length === 4 ? 'Aim north with all four heroes!' : 'Guardians  ·  ' + this.awake.length + '/4';
+      this.message.textContent = tr('{0} awakened!', tr(GUARDIANS[cls][0]));
+      sub.textContent = this.awake.length === 4 ? tr('Aim north with all four heroes!') : tr('Guardians  ·  {0}/4', this.awake.length);
       const seals = document.createElement('canvas');
       seals.width = 400; seals.height = 110;
       drawSeals(seals.getContext('2d')!, 200, 55, 38, this.awake);

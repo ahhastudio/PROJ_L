@@ -1,3 +1,5 @@
+import { languageControl } from './language';
+import { tr, bindAria, bindText } from '../i18n';
 // 스킬트리 화면. 규칙(가격·구매 가능)은 src/sim/progress.ts가 정하고, 여기서는 배치·분류·표시·조작만 한다.
 // 순수 함수(layoutNodes, classifyNode, describeEffects, formatCost, clampView 등)와 DOM 없는 TreeModel은 단위 테스트 대상이고,
 // TreeScreen은 그 위에 SVG/DOM을 얹은 껍데기다.
@@ -125,7 +127,8 @@ export function visibleNodes(p: Progress, data: GameData): string[] {
 interface StatText { label: string; unit?: 'pct' | 'm' | 'power' }
 const STAT_TEXT: Record<string, StatText> = {
   chargeTime: { label: 'Charge time' }, sway: { label: 'Aim sway' }, flightSpeed: { label: 'Flight speed' },
-  goldMult: { label: 'Gold', unit: 'pct' }, autoFire: { label: 'Auto fire' }, overtime: { label: 'Ally overtime (s)' }, barrage: { label: 'Attacks in flight' },
+  goldMult: { label: 'Gold', unit: 'pct' }, autoFire: { label: 'Auto fire' }, autoFireDelay: { label: 'Auto fire delay (s)' },
+  overtime: { label: 'Ally overtime (s)' }, barrage: { label: 'Attacks in flight' },
   'sword.power': { label: 'Blade power', unit: 'power' }, 'sword.halfWidth': { label: 'Blade width', unit: 'm' }, 'sword.keep': { label: 'Blade power saved', unit: 'pct' },
   'archer.power': { label: 'Arrow power', unit: 'power' }, 'archer.halfWidth': { label: 'Arrow width', unit: 'm' },
   'archer.pierceKeep': { label: 'Power kept when piercing', unit: 'pct' },
@@ -164,13 +167,13 @@ export function describeEffects(def: NodeDef, level: number): string[] {
   return def.effects.map((e) => {
     if (e.op === 'set') {
       const unlock = UNLOCK_NAME[e.stat];
-      if (unlock) return maxed ? `${unlock} joins (max)` : `${unlock} joins (no → yes)`;
+      if (unlock) return tr(maxed ? '{0} joins (max)' : '{0} joins (no → yes)', tr(unlock));
       const label = STAT_TEXT[e.stat]?.label ?? e.stat;
-      return maxed ? `${label} (max)` : `${label} (off → on)`;
+      return tr(maxed ? '{0} (max)' : '{0} (off → on)', tr(label));
     }
     const st = unionOf(def) ? { label: 'This team attack', unit: 'pct' as const } : STAT_TEXT[e.stat] ?? { label: e.stat };
     const at = (lv: number) => (e.op === 'add' ? amount(st, 'add', e.value * lv) : amount(st, 'mul', e.value ** lv));
-    return maxed ? `${st.label} ${at(level)} (max)` : `${st.label} ${at(level)} → ${at(level + 1)}`;
+    return maxed ? tr('{0} (max)', `${tr(st.label)} ${at(level)}`) : `${tr(st.label)} ${at(level)} → ${at(level + 1)}`;
   });
 }
 
@@ -194,7 +197,8 @@ function upgradeEffects(def: NodeDef, level: number, p: Progress, data: GameData
       if (key === 'union.power') return '×' + trim(n, 3);
       return trim(n, 3) + (stat.unit === 'm' ? ' m' : key === 'chargeTime' ? ' s' : key === 'flightSpeed' ? ' m/s' : '');
     };
-    lines[i] = stat.label + '  ' + fmt(a) + (maxed ? ' (max)' : ' → ' + fmt(b));
+    const currentValue = tr(stat.label) + '  ' + fmt(a);
+    lines[i] = maxed ? tr('{0} (max)', currentValue) : currentValue + ' → ' + fmt(b);
   }
   return lines;
 }
@@ -300,8 +304,8 @@ export class TreeModel {
     const hidden = s.kind === 'locked';
     let reason: string | null = null;
     if (s.kind === 'locked') {
-      reason = `Requires: ${s.missing.map((m) => (this.revealed(m) ? this.def(m).name : '???')).join(' or ')}`;
-    } else if (s.kind === 'too-expensive') reason = `${formatCost(s.shortfall)} more gold needed`;
+      reason = tr('Requires: {0}', s.missing.map(m => this.revealed(m) ? tr(this.def(m).name) : '???').join(tr(' or ')));
+    } else if (s.kind === 'too-expensive') reason = tr('{0} more gold needed', formatCost(s.shortfall));
     else if (s.kind === 'maxed') reason = 'Max level';
     return {
       id: def.id, title: hidden ? '???' : def.name, desc: hidden ? '???' : def.desc, kind: s.kind,
@@ -327,7 +331,7 @@ const BRANCH_CLASS: Record<Branch, string> = {
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   e.className = cls;
-  if (text !== undefined) e.textContent = text;
+  if (text !== undefined) e.textContent = tr(text);
   return e;
 }
 function svg<K extends keyof SVGElementTagNameMap>(tag: K, cls = ''): SVGElementTagNameMap[K] {
@@ -351,7 +355,7 @@ function inkLine(a: { x: number; y: number }, b: { x: number; y: number }): SVGG
 const FACE_NODE: Record<ClassId, string> = { sword: 'sword_root', archer: 'archer_unlock', mage: 'mage_unlock', priest: 'priest_unlock' };
 const GLIDE_MS = 320;
 
-interface NodeView { g: SVGGElement; pop: SVGGElement; lvl: SVGTextElement; name: SVGTextElement; price: SVGTextElement; }
+interface NodeView { g: SVGGElement; pop: SVGGElement; lvl: SVGTextElement; name: SVGTextElement; nameBg: SVGRectElement; price: SVGTextElement; }
 
 export interface TreeScreenOptions {
   parent: HTMLElement;
@@ -401,6 +405,7 @@ export class TreeScreen {
   private openedAt = 0;
   private readonly confirmBox: HTMLElement | null = null;
   private readonly onKey = (e: KeyboardEvent): void => {
+    if (e.code === 'Space' && e.target instanceof Element && e.target.closest('.language-control')) return;
     const confirming = this.confirmBox !== null && !this.confirmBox.hidden;
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -432,14 +437,16 @@ export class TreeScreen {
     this.root = el('div', 'tree-root');
     this.root.hidden = true;
     const top = el('header', 'tree-top');
-    top.append(el('h1', 'tree-title', 'Skills'), this.buildZoomButtons());
+    const heading = el('h1', 'tree-title');
+    bindText(heading, 'Skills');
+    top.append(heading, this.buildZoomButtons());
     this.gold = el('div', 'tree-gold');
     top.append(this.gold);
     const iconBtn = (cls: string, icon: string, label: string): HTMLButtonElement => {
       const x = el('button', `tree-btn tree-icon ${cls}`);
       x.type = 'button';
       x.innerHTML = icon;
-      x.setAttribute('aria-label', label);
+      bindAria(x, label);
       return x;
     };
     const toYard = iconBtn('tree-to-yard', ICON.house, 'To the yard');
@@ -468,7 +475,8 @@ export class TreeScreen {
       const options = this.options = el('div', 'tree-options');
       options.hidden = true;
       const gear = iconBtn('tree-gear', ICON.gear, 'Options');
-      const menu = el('button', 'tree-btn tree-menu', 'Main Menu');
+      const menu = el('button', 'tree-btn tree-menu');
+      bindText(menu, 'Main Menu');
       menu.type = 'button';
       menu.hidden = !o.onMenu;
       menu.addEventListener('click', () => o.onMenu?.());
@@ -478,10 +486,14 @@ export class TreeScreen {
       const box = el('div', 'tree-confirm');
       box.hidden = true;
       const card = el('div', 'tree-confirm-card');
-      card.append(el('p', 'tree-confirm-text', 'Erase your save and start over?'));
+      const prompt = el('p', 'tree-confirm-text');
+      bindText(prompt, 'Erase your save and start over?');
+      card.append(prompt);
       const row = el('div', 'tree-confirm-row');
-      const yes = el('button', 'tree-btn tree-confirm-yes', 'Erase');
-      const no = el('button', 'tree-btn tree-confirm-no', 'Cancel');
+      const yes = el('button', 'tree-btn tree-confirm-yes');
+      bindText(yes, 'Erase');
+      const no = el('button', 'tree-btn tree-confirm-no');
+      bindText(no, 'Cancel');
       yes.type = no.type = 'button';
       row.append(no, yes);
       card.append(row);
@@ -502,16 +514,22 @@ export class TreeScreen {
     const settings = o.settings;
     if (settings && this.options) {
       const panel = el('div', 'tree-volume');
+      panel.append(languageControl(settings, () => {
+        o.onSettings?.();
+        this.refresh();
+      }));
       const names = { volume: 'Sound Effects', music: 'Music', mouse: 'Mouse Speed', shake: 'Screen Shake' };
       for (const k of ['volume', 'music', 'mouse', 'shake'] as const) {
-        const label = el('label', '', names[k]);
+        const label = el('label', '');
+        const name = el('span', '');
+        bindText(name, names[k]);
         const bar = el('input', 'tree-volume-bar'), value = el('b', '');
         const [lo, hi] = OPTION_RANGE[k];
         bar.type = 'range';
         bar.min = String(lo);
         bar.max = String(hi);
         bar.step = '0.05';
-        bar.setAttribute('aria-label', names[k]);
+        bindAria(bar, names[k]);
         bar.addEventListener('input', () => {
           settings[k] = Number(bar.value);
           this.syncOptions();
@@ -521,7 +539,7 @@ export class TreeScreen {
           bar.value = String(settings[k]);
           value.textContent = Math.round(settings[k] * 100) + '%';
         });
-        label.append(bar, value);
+        label.append(name, bar, value);
         panel.append(label);
       }
       this.syncOptions();
@@ -601,7 +619,7 @@ export class TreeScreen {
   refresh(): void {
     const p = this.model.getProgress();
     this.gold.textContent = '';
-    this.gold.append(el('span', 'hud-level tree-level', 'Lv ' + playerLevel(p)), el('span', 'hud-coin'), el('b', 'tree-gold-num', formatCost(p.gold)));
+    this.gold.append(el('span', 'hud-level tree-level', tr('Lv {0}', playerLevel(p))), el('span', 'hud-coin'), el('b', 'tree-gold-num', formatCost(p.gold)));
     const before = this.shown;
     this.shown = new Set(visibleNodes(p, this.model.data));
     if (this.model.selected && !this.shown.has(this.model.selected)) this.model.select(null);
@@ -614,8 +632,12 @@ export class TreeScreen {
       v.g.style.display = on ? '' : 'none';
       if (on && before && !before.has(def.id)) v.pop.classList.add('pop');
       else if (!on) v.pop.classList.remove('pop');
-      v.lvl.textContent = hidden ? '?' : st.kind === 'maxed' ? 'MAX' : `${st.level}/${st.maxLevel}`;
-      v.name.textContent = hidden ? '???' : labelText(def.name);
+      v.lvl.textContent = hidden ? '?' : st.kind === 'maxed' ? tr('MAX') : `${st.level}/${st.maxLevel}`;
+      const name = hidden ? '???' : labelText(tr(def.name));
+      v.name.textContent = name;
+      const width = Math.min(132, 14 + name.length * (/\p{Script=Han}/u.test(name) ? 16 : 10));
+      v.nameBg.setAttribute('width', String(width));
+      v.nameBg.setAttribute('x', String(-width / 2));
       v.price.textContent = st.cost === null || hidden ? '' : formatCost(st.cost);
     }
     const path = new Set<string>();
@@ -649,7 +671,7 @@ export class TreeScreen {
     for (const cls of [...CLASS_ORDER, 'combo'] as const) {
       const b = el('button', `tree-face portrait portrait-${cls} ${BRANCH_CLASS[cls]}`, cls === 'combo' ? '★' : '');
       b.type = 'button';
-      b.setAttribute('aria-label', cls);
+      bindAria(b, cls);
       b.addEventListener('click', () => {
         const available = this.model.data.nodes.filter(n => n.branch === cls && this.shown?.has(n.id));
         // 별 단추는 가장 많은 용사가 모이는 합동기를 먼저 보여 준다.
@@ -754,7 +776,7 @@ export class TreeScreen {
         return rect;
       };
       const levelBg = plate('level-bg', p.r - 14, 50);
-      const nameBg = plate('name-bg', p.r + 8, Math.min(132, 14 + labelText(def.name).length * 10));
+      const nameBg = plate('name-bg', p.r + 8, 0);
       const priceBg = plate('price-bg', p.r + 26, 64);
       pop.append(halo, drop, body, shade, levelBg, lvl, nameBg, name, priceBg, price);
       g.append(pop);
@@ -767,7 +789,7 @@ export class TreeScreen {
       pop.insertBefore(symbol, levelBg);
       lvl.setAttribute('y', String(p.r - 8));
       nodes.append(g);
-      this.nodes.set(def.id, { g, pop, lvl, name, price });
+      this.nodes.set(def.id, { g, pop, lvl, name, nameBg, price });
     }
   }
 
@@ -776,7 +798,7 @@ export class TreeScreen {
     const mk = (label: string, aria: string, fn: () => void) => {
       const b = el('button', 'tree-btn tree-zoom-btn', label);
       b.type = 'button';
-      b.setAttribute('aria-label', aria);
+      bindAria(b, aria);
       b.addEventListener('click', fn);
       box.append(b);
     };
@@ -802,10 +824,10 @@ export class TreeScreen {
       const next = teams[(index + step + teams.length) % teams.length];
       const btn = el('button', 'tree-btn', step < 0 ? '‹' : '›');
       btn.type = 'button';
-      btn.setAttribute('aria-label', next.name);
+      btn.setAttribute('aria-label', tr(next.name));
       btn.addEventListener('click', () => this.focusSkill(next.id));
       nav.append(btn);
-      if (step < 0) nav.append(el('b', '', `Teams  ${index + 1} / ${teams.length}`));
+      if (step < 0) nav.append(el('b', '', tr('Teams  {0} / {1}', index + 1, teams.length)));
     }
     scroll.append(nav);
   }
@@ -824,7 +846,7 @@ export class TreeScreen {
       const icon = el('span', 'tree-option-icon');
       icon.append(skillEmblem(def.id));
       const label = el('span', 'tree-option-label', def.name);
-      label.append(el('small', '', `Lv. ${state.level} → ${state.level + 1}`));
+      label.append(el('small', '', tr('Lv. {0} → {1}', state.level, state.level + 1)));
       const price = el('span', 'tree-option-price', formatCost(state.cost!));
       price.prepend(el('span', 'hud-coin'));
       item.append(icon, label, price);
@@ -852,7 +874,7 @@ export class TreeScreen {
     const badge = el('div', 'tree-badge ' + BRANCH_CLASS[def.branch]);
     if (d.kind !== 'locked') badge.append(skillEmblem(def.id));
     const names = el('div', 'tree-labels');
-    names.append(el('b', '', team ? team.members.length + 'P TEAM ATTACK' : def.branch.toUpperCase()),
+    names.append(el('b', '', team ? tr('{0}P TEAM ATTACK', team.members.length) : def.branch.toUpperCase()),
       el('h2', 'tree-name', d.title));
     badge.append(names);
     scroll.append(back, badge);
@@ -867,7 +889,7 @@ export class TreeScreen {
     row('Level', d.level);
     if (team) {
       row('Blast radius', `${team.blastRadius} m`);
-      if (team.move?.pulse) row('Shockwave', `Every ${team.move.pulse.every} m`);
+      if (team.move?.pulse) row('Shockwave', tr('Every {0} m', team.move.pulse.every));
     }
     scroll.append(rows);
     if (d.effects.length > 0) {
@@ -878,7 +900,7 @@ export class TreeScreen {
     if (d.canBuy) {
       const { count, cost } = this.model.quote(5);
       if (count > 1) {
-        const batch = el('button', 'tree-btn tree-batch', 'Upgrade +' + count);
+        const batch = el('button', 'tree-btn tree-batch', tr('Upgrade +{0}', count));
         batch.type = 'button';
         batch.append(el('span', 'hud-coin'), el('b', '', formatCost(cost)));
         batch.addEventListener('click', () => this.purchase(count));
@@ -891,7 +913,7 @@ export class TreeScreen {
     this.buyBtn.disabled = !d.canBuy;
     this.buyBtn.textContent = '';
     if (d.cost !== null) this.buyBtn.append(el('span', '', def.id.endsWith('_unlock') ? 'Hire' : 'Upgrade'), el('span', 'hud-coin'), el('b', '', d.cost));
-    else this.buyBtn.textContent = d.kind === 'maxed' ? 'MAX' : '?';
+    else this.buyBtn.textContent = d.kind === 'maxed' ? tr('MAX') : '?';
     this.panel.append(this.buyBtn);
   }
 

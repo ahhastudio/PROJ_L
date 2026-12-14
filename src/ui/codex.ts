@@ -1,3 +1,4 @@
+import { bindAria, bindText, tr } from '../i18n';
 // 유물 도감: 40칸을 등급별로 묶어 보여 준다. 얻은 유물은 아이콘·이름·효과, 못 얻은 유물은 실루엣과 어디서 얻는지.
 // 전설 유물은 짧은 이야기도 보여 준다. 메뉴 화면(지도처럼 게임을 멈추고 덮는다).
 import './codex.css';
@@ -36,7 +37,7 @@ export function codexUnseen(p: Progress, data: GameData): boolean {
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent?: HTMLElement, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   e.className = cls;
-  if (text !== undefined) e.textContent = text;
+  if (text !== undefined) e.textContent = tr(text);
   parent?.append(e);
   return e;
 }
@@ -63,16 +64,16 @@ export class Codex {
 
   constructor(parent: HTMLElement, private readonly data: GameData) {
     this.el = el('dialog', 'codex', parent);
-    this.el.setAttribute('aria-label', 'Relic codex');
+    bindAria(this.el, 'Relic codex');
     const head = el('div', 'codex-head', this.el);
-    el('strong', 'codex-title', head, 'Relic Codex');
+    bindText(el('strong', 'codex-title', head), 'Relic Codex');
     this.count = el('span', 'codex-count', head);
     this.next = el('button', 'journal-next', head);
     this.next.type = 'button';
     this.next.addEventListener('click', () => this.showRecent());
     const close = el('button', 'codex-close', head, '×');
     close.type = 'button';
-    close.setAttribute('aria-label', 'Close codex');
+    bindAria(close, 'Close codex');
     close.addEventListener('click', () => this.onDismiss());
     const body = el('div', 'codex-body', this.el);
     this.grid = el('div', 'codex-grid', body);
@@ -100,7 +101,8 @@ export class Codex {
         const slot = el('button', `codex-slot${entry.owned ? ' owned' : ''}`, row);
         slot.type = 'button';
         slot.dataset.i = String(i);
-        slot.setAttribute('aria-label', entry.owned ? entry.def.name : 'Unknown relic');
+        slot.dataset.badge = tr('NEW');
+        slot.setAttribute('aria-label', tr(entry.owned ? entry.def.name : 'Unknown relic'));
         relicIcon(entry.def, slot);
         slot.addEventListener('click', () => this.pick(i));
         slot.classList.toggle('unread', entry.owned && !p.codexRead!.includes(entry.def.id));
@@ -152,7 +154,7 @@ export class Codex {
     this.grid.querySelector('.picked')?.classList.remove('unread');
     const left = this.grid.querySelectorAll('.unread').length;
     this.next.hidden = !left;
-    this.next.textContent = 'New  ·  ' + left + '   ›';
+    this.next.textContent = tr('New  ·  {0}', left) + '   ›';
     this.detail.scrollTop = 0;
     this.detail.replaceChildren();
     this.detail.className = `codex-detail codex-${def.rarity}`;
