@@ -1,7 +1,7 @@
-"""Build the Lazy Hero mono sound bank from oscillators and filtered noise.
+"""Build the Lazy Hero sound bank with NumPy and SciPy.
 
-Run with Python 3, numpy and scipy. No input recordings or external samples.
-Only the resulting WAV and its sample offsets are needed at runtime.
+Edited CC0 excerpts and credits are in tools/sfx. All layering is done here
+so a sound still costs one voice in the browser.
 """
 from pathlib import Path
 import json
@@ -13,8 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HZ = 24000
 RNG = np.random.default_rng(173)
 TAU = 2 * np.pi
-bank, cues = [], {}
-cursor = 0
+synth = {}
 
 
 def clock(seconds):
@@ -63,7 +62,6 @@ def add(track, start, sound):
 
 
 def save(key, y, loop=False):
-    global cursor
     if not loop:
         for delay, gain in [(.042, .11), (.087, .065), (.139, .038)]:
             add(y, delay, gain * y)
@@ -72,9 +70,7 @@ def save(key, y, loop=False):
     # Match the loudest 40 ms, leaving headroom for simultaneous cues.
     rms = np.sqrt(np.max(signal.fftconvolve(y*y, np.ones(960)/960, mode='same')))
     y *= min(.82 / np.max(abs(y)), .215 / rms)
-    cues[key] = [cursor, len(y)]
-    bank.extend([y, np.zeros(480)])
-    cursor += len(y) + 480
+    synth[key] = y
 
 
 def chime(key, notes, gap=.065, decay=.105):
@@ -189,6 +185,114 @@ for key, length, count, freq in [('wood', .43, 9, 290), ('stone', .39, 7, 610),
         add(y, .14, .69*drum(clock(.5), 76))
     save(key, y)
 
+
+# Each take is premixed. Keep the first transient close to the animation cue
+# and balance short windows rather than normalizing the entire reverb tail.
+def level(y):
+    return np.sqrt(signal.fftconvolve(y*y, np.ones(960)/960, mode='same').max())
+
+
+def layer(name, gain=1, rate=1, delay=0):
+    hz, pcm = wavfile.read(ROOT / 'tools/sfx' / (name + '.wav'))
+    assert hz == HZ and pcm.ndim == 1
+    y = signal.resample_poly(pcm.astype(float) / 32768, 100, round(rate * 100))
+    return delay, y * (gain / level(y))
+
+
+takes = {}
+
+
+def mix(key, length, synthetic, *layers, base=None):
+    y = np.zeros(round(length * HZ))
+    if synthetic:
+        dry = synth[base or key]
+        add(y, 0, dry * (synthetic / level(dry)))
+    for delay, clip in layers:
+        add(y, delay, clip)
+    # Let longer casts die away after the release even when the source
+    # contains a sustained sound beyond our cut point.
+    if length >= .75:
+        tail = round(length * HZ * .44)
+        y[-tail:] *= np.cos(np.linspace(0, np.pi/2, tail))**1.55
+    # Early reflections, filtered to avoid repeated bright clicks.
+    if length > .38:
+        room = signal.sosfilt(signal.butter(2, 3400, fs=HZ, output='sos'), y)
+        for delay, gain in ((.033, .098), (.069, .066), (.119, .034)):
+            add(y, delay, room * gain)
+    y = np.tanh(.28 * y / level(y))
+    y *= min(.84 / np.max(abs(y)), .226 / level(y))
+    y[:24] *= np.linspace(0, 1, 24)
+    fade = min(round(.12 * HZ), len(y) // 4)
+    y[-fade:] *= np.linspace(1, 0, fade)**1.6
+    takes.setdefault(key, []).append(y)
+
+
+for foot in ('boot', 'step'):
+    mix('step', .19, .4, layer(foot, .87, 1.12))
+
+# Separate the four heroes by attack shape as well as pitch.
+for swish, metal, rate in [('swipe', 'steel', .81), ('swing', 'ring', .71), ('whip', 'slash', .86)]:
+    mix('sword', .56, .52, layer(swish, 1, rate), layer(metal, .39, rate, .028),
+        layer('gale', .37, 1.58, .01))
+for string, air, rate in [('bow', 'flick', 1.06), ('twang', 'swipe', 1.22), ('bow2', 'swing', 1.15)]:
+    mix('archer', .41, .09, layer(string, .96, .8), layer('fletch', .37, rate),
+        layer(air, .87, rate, .042), layer('tension', .42, .91), layer('tap', .32, 1.62))
+for flame, rate in [('burst', 1.12), ('flare', 1.25), ('flame', 1.14)]:
+    mix('mage', .74, .45, layer(flame, 1, rate), layer('crack', .43, 1.52),
+        layer('swipe', .66, .7))
+for light, rate in [('bless', 1.31), ('heal', 1.19), ('grace', 1.34)]:
+    mix('priest', .8, .78, layer(light, .87, rate), layer('swing', .7, .76))
+mix('sanctuary', 1.17, .87, layer('bless', .63, .87), layer('grace', .42, 1.17, .14))
+mix('ready', .55, .83, layer('heal', .58, 1.6), layer('ring', .23, 1.03))
+
+# Cut-ins and releases. The late arrival keeps the comic pitch bend.
+mix('slice', .34, .42, layer('whip', 1, 1.21), layer('steel', .54, 1.18))
+mix('echo', .54, .6, layer('grace', .8, 1.64), layer('swing', .76, .67))
+mix('late', .28, .89, layer('flick', .92, .84), layer('fletch', .41, 1.41, .065))
+mix('lock', .41, .53, layer('slam', .86), layer('steel', .76, .78, .025))
+mix('roar', .6, .42, layer('rise', .87, 1.41), layer('crack', .59, 1.2))
+mix('duo', 1.18, .46, layer('thud', .73), layer('surge', .72, 1.29),
+    layer('grace', .72, 1.12), base='union')
+mix('trio', 1.18, .48, layer('flame', .79), layer('heal', .42, .89),
+    layer('crack', .76, 1.18, .08), layer('wind', .54, 1.13, .17), base='union')
+mix('union', 1.48, .49, layer('thump', .95), layer('burst', .9, .86),
+    layer('surge', .67, 1.01, .03), layer('thunder', .66, 1.2, .13))
+
+# Distinct calls within each guardian's short entrance.
+mix('tiger', .62, .22, layer('snarl', .9, .83), layer('bellow', .75, 1.1), layer('punch', .52))
+mix('dragon', .68, .2, layer('roar', 1, 1.42), layer('growl', .79), layer('wind', .55, 1.45))
+mix('phoenix', .62, .24, layer('cry', .52, 1.35), layer('flare', .91, 1.48), layer('heal', .56, 1.51))
+mix('tortoise', .63, .27, layer('earth', .91, 1.04), layer('bellow', .97, .81))
+mix('assemble', .77, .68, layer('spark', .78, 1.6), layer('rise', .51, 1.12))
+mix('rush', 1.16, .44, layer('surge', .61, 1.17), layer('gale', .87, .96), layer('sub', .63))
+
+# Keep rapid hits brief so a dense wave leaves room for the next launch.
+for hit, heavy, air, speed in [('knock', 'thump', 'flick', 1.16), ('punch', 'thud', 'swipe', 1.08),
+                               ('tap', 'slam', 'swing', 1.29)]:
+    mix('hit', .18, .41, layer(hit, 1, speed), layer(air, .32, speed), layer('snap', .23, speed))
+    mix('pop', .29, .76, layer(heavy, 1, speed), layer('chips', .27, speed, .012))
+mix('boss', .68, .37, layer('grunt', .98, .88), layer('thud', 1), layer('earth', .76, 1.16))
+for crack, fall, rock, rate in [('snap', 'wood', 'rubble', .87), ('split', 'planks', 'rocks', 1.04)]:
+    mix('wood', .48, .17, layer('log', .73, rate), layer(crack, .84, .68 * rate),
+        layer(fall, .55, rate, .06))
+    mix('stone', .51, .14, layer('earth', .9, 1.26 * rate), layer('chips', .7, .72 * rate),
+        layer(rock, .6, rate, .04))
+    mix('blast', .74, .21, layer('crunch', .93, rate), layer('flame', .74, rate),
+        layer('chips', .42, .62, .031))
+mix('house', 1.05, .18, layer('split', .8, .65), layer('rumble', 1, 1.16),
+    layer('planks', .94, .76, .1), layer('rubble', .68, .99, .26))
+mix('castle', 2.14, .19, layer('thunder', .89, .87), layer('blast', .84, .93),
+    layer('rumble', .94, .74, .21), layer('chips', .55, .5, .48), layer('rubble', .6, .6, .87))
+mix('finale', 1.53, .25, layer('blast', .86, .9), layer('thunder', .87, 1.08),
+    layer('grace', .58, .75, .17), layer('sub', .7, .73, .11))
+
+bank, cues, cursor = [], {}, 0
+for key in dict.fromkeys([*synth, *takes]):
+    cues[key] = []
+    for y in takes[key] if key in takes else [synth[key]]:
+        cues[key].append([cursor, len(y)])
+        bank.extend([y, np.zeros(480)])
+        cursor += len(y) + 480
 wavfile.write(ROOT/'src/audio/effects.wav', HZ, np.round(np.concatenate(bank)*32767).astype('<i2'))
 (ROOT/'src/audio/clips.json').write_text(json.dumps({'rate': HZ, 'clips': cues}, indent=2)+'\n')
-print(len(cues), 'sounds,', round(cursor/HZ, 2), 'seconds')
+print(len(cues), 'cues,', sum(map(len, cues.values())), 'takes,', round(cursor/HZ, 2), 'seconds')

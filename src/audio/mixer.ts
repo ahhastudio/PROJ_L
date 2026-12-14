@@ -12,7 +12,7 @@ export interface SoundOutput {
 
 // 짧은 효과는 한 번만 디코딩한다. 시작/끝을 잘라 두어 배속을 바꿔도 이웃 소리는 섞이지 않는다.
 export const MAX_VOICES = 16;
-const foreground = new Set<Cue>(['union', 'finale', 'roar', 'castle', 'warning', 'victory', 'defeat', 'hire', 'best', 'upgrade']);
+const foreground = new Set<Cue>(['duo', 'trio', 'union', 'finale', 'roar', 'castle', 'warning', 'victory', 'defeat', 'hire', 'best', 'upgrade']);
 const cooldown: Partial<Record<Cue, number>> = {
   tap: .08, denied: .18, coin: .38, step: .22, blast: .17, pulse: .14, hit: .085, pop: .092,
   boss: .21, wood: .17, stone: .18, house: .26, castle: 1, sanctuary: .55,
@@ -24,7 +24,7 @@ interface Voice {
 }
 
 export class Mixer implements SoundOutput {
-  private readonly buffers = new Map<Cue, AudioBuffer>();
+  private readonly buffers = new Map<Cue, { takes: AudioBuffer[]; next: number }>();
   private readonly voices = new Set<Voice>();
   private readonly loops = new Map<Bed, Voice>();
   private readonly last = new Map<Cue, number>();
@@ -33,12 +33,14 @@ export class Mixer implements SoundOutput {
 
   constructor(private readonly ctx: BaseAudioContext, decoded: AudioBuffer, volume: number) {
     for (const key of Object.keys(bank.clips) as Cue[]) {
-      const [start, size] = bank.clips[key];
-      const from = Math.round(start * decoded.sampleRate / bank.rate);
-      const frames = Math.round(size * decoded.sampleRate / bank.rate);
-      const clip = ctx.createBuffer(1, frames, decoded.sampleRate);
-      clip.copyToChannel(decoded.getChannelData(0).subarray(from, from + frames), 0);
-      this.buffers.set(key, clip);
+      const takes = bank.clips[key].map(([start, size]) => {
+        const from = Math.round(start * decoded.sampleRate / bank.rate);
+        const frames = Math.round(size * decoded.sampleRate / bank.rate);
+        const clip = ctx.createBuffer(1, frames, decoded.sampleRate);
+        clip.copyToChannel(decoded.getChannelData(0).subarray(from, from + frames), 0);
+        return clip;
+      });
+      this.buffers.set(key, { takes, next: 0 });
     }
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -12;
@@ -58,7 +60,10 @@ export class Mixer implements SoundOutput {
 
   private start(key: Cue, gain: number, rate: number, pan: number, loop: boolean): Voice {
     const source = this.ctx.createBufferSource(), level = this.ctx.createGain();
-    source.buffer = this.buffers.get(key)!;
+    // 재생이 허용된 경우에만 다음 소리로 넘어간다. 같은 효과의 모든 버전이 재생 간격을 공유한다.
+    const clip = this.buffers.get(key)!;
+    source.buffer = clip.takes[clip.next];
+    clip.next = (clip.next + 1) % clip.takes.length;
     source.loop = loop;
     source.playbackRate.value = rate;
     level.gain.value = gain;
@@ -76,9 +81,13 @@ export class Mixer implements SoundOutput {
     const now = this.ctx.currentTime;
     // 충돌이 빽빽해도 결정타·보상·경보가 들어갈 자리는 남겨 둔다.
     const limit = foreground.has(key) ? MAX_VOICES : MAX_VOICES - 3;
-    if (this.voices.size >= limit || now - (this.last.get(key) ?? -1) < (cooldown[key] ?? .035)) return;
+    const gap = now - (this.last.get(key) ?? -1);
+    if (this.voices.size >= limit || gap < (cooldown[key] ?? .035)) return;
+    // 연타할 때 첫 타의 강세를 살리고 뒤에 겹쳐 들리는 소리만 낮춘다.
+    const { takes } = this.buffers.get(key)!;
+    const emphasis = takes.length > 1 ? .64 + .36 * Math.min(1, gap / .52) : 1;
     this.last.set(key, now);
-    const voice = this.start(key, volume, rate, pan, false);
+    const voice = this.start(key, volume * emphasis, rate, pan, false);
     this.voices.add(voice);
     voice.source.onended = () => this.voices.delete(voice);
   }
