@@ -37,9 +37,9 @@ const FRAG_TAIL = /* glsl */ `
 /** 밝은 심 → 바탕 → 짙은 가장자리 → 먹선. */
 export interface FxColors { hot: number; warm: number; deep: number; ink: number; }
 export const FIRE: FxColors = { hot: 0xfff3a0, warm: 0xff9a1f, deep: 0xe8391a, ink: 0x4a1018 };
-export const ICE_BLADE: FxColors = { hot: 0xffffff, warm: 0x8fe6ff, deep: 0x2f8dff, ink: 0x143a7a };
-export const HOLY: FxColors = { hot: 0xfffde8, warm: 0xffdf6a, deep: 0xffa928, ink: 0x8a4a10 };
-export const ARROW: FxColors = { hot: 0xfff36a, warm: 0xc2f02e, deep: 0x5fd02a, ink: 0x1f4d18 };
+export const ICE_BLADE: FxColors = { hot: 0xffffff, warm: 0x48d3ff, deep: 0x2171ef, ink: 0x151942 };
+export const HOLY: FxColors = { hot: 0xfffde8, warm: 0xffdf6a, deep: 0xf78a16, ink: 0x54223a };
+export const ARROW: FxColors = { hot: 0xfff36a, warm: 0xc4ff44, deep: 0x009655, ink: 0x102639 };
 
 function uniforms(c: FxColors, more: Record<string, THREE.IUniform> = {}): Record<string, THREE.IUniform> {
   return {
@@ -84,6 +84,7 @@ float flame(vec2 p, float s) {
 void main() {
   if (flame(vQ, 1.0) < 0.0) discard;
   vec3 col = flame(vQ, 0.4) > 0.0 ? uHot : flame(vQ, 0.66) > 0.0 ? uWarm : flame(vQ, 0.91) > 0.0 ? uDeep : uInk;
+  if (col == uDeep && vQ.y < 0.25 && fract(vQ.x * 9.0 + vQ.y * 5.0) < 0.22) col = uInk;
   gl_FragColor = vec4(col, 1.0);
   ${FRAG_TAIL}`,
   }));
@@ -112,6 +113,8 @@ void main() {
   float flow = n3(vec3(vP.x * 5.0, vP.y * 5.0, vP.z * 0.8 - uTime * 16.0)) - 0.5;
   e += flow * 0.28;
   vec3 col = e < 0.45 ? uHot : e < 0.72 ? uWarm : e < 0.95 ? uDeep : uInk;
+  float cut = fract(vP.z * 2.8 + vP.x * 5.0 + vP.y * 4.0 - uTime * 3.0);
+  if (e > 0.76 && cut < 0.18) col = uInk;
   if (tail > 0.2 && torn < 0.09) col = uInk; else if (tail > 0.2 && torn < 0.2) col = uDeep;
   gl_FragColor = vec4(col, 1.0);
   ${FRAG_TAIL}`,
@@ -122,17 +125,18 @@ void main() {
 
 // ── 참격 물결 ─────────────────────────────────────────────────────
 
-/** 초승달 칼날: 가로 반폭 1, 가운데가 앞서고 솟으며 두 뿔은 뒤로 뾰족하다. uv.x: -1..1(가로), uv.y: 앞날 0 → 안쪽 날 1. */
+/** 진행 방향은 -Z. 날은 수평이고 뒤쪽으로 얇은 사면만 둬 낮은 시점에서도 단면이 읽힌다. */
 function bladeGeometry(): THREE.BufferGeometry {
-  const span = 1.4, base = 0.5, height = 1.6, depth = 2.6, hollow = 0.4, nu = 64, nv = 10;
+  const nu = 64, nv = 3;
   const pos: number[] = [], uv: number[] = [], idx: number[] = [];
   for (let j = 0; j <= nv; j++) {
     const v = j / nv;
     for (let i = 0; i <= nu; i++) {
-      const u = -1 + (2 * i) / nu, a = u * span;
-      const c = (Math.cos(a) - Math.cos(span)) / (1 - Math.cos(span));   // 가운데 1, 두 뿔 0
-      const k = c * (1 - (1 - hollow) * v);                              // 안쪽 날은 덜 솟고 덜 앞선다
-      pos.push(Math.sin(a) / Math.sin(span), base + height * k + Math.sin(v * Math.PI) * 0.15 * c, depth * (1 - k));
+      const u = -1 + (2 * i) / nu;
+      const x = Math.sin(u * 1.35) / Math.sin(1.35);
+      const curve = (1 - Math.cos(u * 1.35)) / (1 - Math.cos(1.35));
+      const chord = (1 - curve) * v;
+      pos.push(x, -0.32 * chord, 1.94 * curve + 1.67 * chord);
       uv.push(u, v);
     }
   }
@@ -150,7 +154,9 @@ function bladeGeometry(): THREE.BufferGeometry {
 
 /** 칼날에서 뒤로 곧게 뻗는 줄기들: [가로 자리, 시작 z, 높이, 길이, 굵기]. 두 뿔의 것이 가장 길다. */
 const STREAKS: readonly (readonly [number, number, number, number, number])[] = [
-  [-0.97, 2.45, 0.6, 9, 0.06], [0.97, 2.45, 0.6, 9, 0.06], [-0.55, 1.4, 1.05, 4.5, 0.022], [0.62, 1.6, 0.95, 5.5, 0.022], [0.12, 0.9, 1.35, 4, 0.018],
+  [-0.96, 1.3, -0.03, 5.5, 0.038], [0.96, 1.3, -0.03, 6.3, 0.035],
+  [-0.87, 1.1, -0.07, 3.7, 0.019], [0.82, 1, -0.09, 3.1, 0.024],
+  [-0.46, 0.65, -0.12, 2.2, 0.014], [0.53, 0.72, -0.12, 2.6, 0.014],
 ];
 
 function streakGeometry(): THREE.BufferGeometry {
@@ -190,14 +196,14 @@ export function makeWake(c: FxColors, width: number, length: number): THREE.Mesh
   float t = 1.0 - vUv.y, x = vUv.x * 2.0 - 1.0;
   float flow = t * 17.0 - uTime * 12.0;
   float d = abs(x + 0.09 * sin(flow * 0.55) * t);
-  float w = (0.52 + 0.055 * sin(flow)) * (1.0 - t);
+  float w = (0.55 + 0.055 * sin(flow) + 0.035 * sin(flow * 2.2)) * (1.0 - t);
   float ribbon = abs(d - 0.51 - 0.24 * t - 0.11 * sin(flow * 0.48 + x * 2.0));
   float stripe = sin(flow + sign(x) * 2.4);
   float a = 1.0 - smoothstep(0.18, 1.0, t);
   vec3 col = d < w * 0.33 ? uHot : d < w * 0.72 ? uWarm : d < w * 0.9 ? uDeep : uInk;
   if (d > w) {
     if (ribbon > 0.055 + 0.065 * stripe) discard;
-    col = stripe > 0.45 ? uHot : uWarm;
+    col = ribbon > 0.07 ? uInk : stripe > 0.45 ? uHot : uDeep;
     a *= 0.8;
   }
   gl_FragColor = vec4(col, a);`);
@@ -205,7 +211,7 @@ export function makeWake(c: FxColors, width: number, length: number): THREE.Mesh
 
 /** 추적 카메라에서도 날과 홈이 보이도록 세워 놓은 화살촉. */
 export function makeArrowhead(): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(1.54, 2.15).rotateX(-1.02);
+  const geo = new THREE.PlaneGeometry(1.76, 2.25).rotateX(-1.02);
   return painted(geo, ARROW, 3, /* glsl */ `
   float x = abs(vUv.x * 2.0 - 1.0), y = vUv.y;
   float edge = min(1.0 - y - 0.98 * x, y - 0.38 * (1.0 - x));
@@ -213,7 +219,8 @@ export function makeArrowhead(): THREE.Mesh {
   if (edge < -aa) discard;
   vec3 color = vUv.x < 0.5 ? uWarm : uDeep;
   if (edge < 0.115 || x < 0.07) color = uHot;
-  if (edge < 0.042) color = uInk;
+  if (vUv.x > 0.5 && edge > 0.14 && fract(y * 14.0 - x * 3.0) < 0.25) color = uInk;
+  if (edge < clamp(aa * 1.15, 0.061, 0.105)) color = uInk;
   if (abs(y - 0.57) + 0.65 * x < 0.13) color = vec3(1.0);
   gl_FragColor = vec4(color, smoothstep(-aa, aa, edge));`);
 }
@@ -226,12 +233,13 @@ export function makeSlash(c: FxColors): THREE.Group {
   float t = vUv.y;
   float spark = sin(t * 17.0 - uTime * 16.0 + vP.x * 23.0);
   if (spark < -0.65 && t > 0.2) discard;
-  gl_FragColor = vec4(mix(uWarm, uHot, 0.5 + 0.5 * spark), (1.0 - t) * 0.88);`),
+  gl_FragColor = vec4(vUv.x < 0.3 ? uInk : spark > 0.33 ? uHot : uDeep, (1.0 - t) * 0.94);`),
     painted(bladeGeometry(), c, 2, /* glsl */ `
   float v = vUv.y, x = abs(vUv.x);
   float phase = x * 14.0 - uTime * 7.0;
   float stroke = sin(phase) * 0.018;
-  float tail = 0.56 + stroke + 0.38 * x * x;
+  float tooth = sin(vUv.x * 32.0 + sin(phase)) * 0.032;
+  float tail = 0.62 + stroke + tooth + 0.23 * x * x;
   float glint = smoothstep(0.87, 1.0, cos(phase * 0.41));
   vec3 col = uInk;
   float a = 1.0;
@@ -242,11 +250,12 @@ export function makeSlash(c: FxColors): THREE.Group {
     if (abs(v - echo) > 0.038 + 0.048 * dash) discard;
     col = dash > 0.6 ? uHot : uWarm;
     a = 0.86;
-  } else if (v > 0.055 && v < tail - 0.035) {
-    float split = 0.27 + 0.11 * x + 0.055 * sin(x * 7.0 + v);
-    col = v < 0.1 ? uDeep : v < split ? uHot : v < tail - 0.14 ? uWarm : uDeep;
+  } else if (v > 0.078 && v < tail - 0.082) {
+    float split = 0.235 + 0.08 * x + 0.044 * sin(x * 7.0 + v);
+    col = v < 0.135 ? uDeep : v < split ? uHot : v < tail - 0.26 ? uWarm : uDeep;
     if (abs(v - split - 0.085) < 0.016 && x > 0.12) col = uHot;
-    col = mix(col, uHot, glint * (1.0 - v));
+    if (v > tail - 0.21 && fract(vUv.x * 36.0 + v * 3.0) < 0.26) col = uInk;
+    col = mix(col, uHot, glint * (1.0 - v) * 0.68);
   }
   gl_FragColor = vec4(col, a);`),
   );
@@ -269,6 +278,7 @@ export function makeHolyWave(): { wave: THREE.Group; seal: THREE.Mesh } {
     edge = d;
     col = d < 0.018 ? uInk : d < 0.047 ? uDeep : y < mid - 0.012 ? uWarm : uHot;
     if (d > 0.02) col = mix(col, uHot, smoothstep(0.78, 1.0, cos(t * 6.28 - uTime * 5.0)));
+    if (y < mid && d < 0.082 && fract(t * 26.0 + y * 5.0) < 0.2) col = uInk;
   }
   if (edge < 0.0) discard;
   gl_FragColor = vec4(col, 1.0);`);
@@ -288,7 +298,13 @@ export function makeHolyWave(): { wave: THREE.Group; seal: THREE.Mesh } {
   else discard;
   gl_FragColor = vec4(col, 1.0);`);
   seal.position.set(0, 1.4, 0.18);
-  wave.add(wings, seal);
+  const trails = painted(streakGeometry(), HOLY, 1, /* glsl */ `
+  float t = vUv.y;
+  float glow = sin(t * 14.0 - uTime * 9.0 + 11.0 * vP.x);
+  if (t > 0.24 && glow < -0.42) discard;
+  gl_FragColor = vec4(glow > 0.3 ? uHot : uDeep, 1.0 - t);`);
+  trails.position.y = 1.55;
+  wave.add(wings, seal, trails);
   return { wave, seal };
 }
 
@@ -298,7 +314,7 @@ export function makeHolyWave(): { wave: THREE.Group; seal: THREE.Mesh } {
 export function makeBlast(): { ball: THREE.Mesh; k: THREE.IUniform<number> } {
   const k = { value: 0 }, seed = { value: Math.random() * 50 };
   const mat = new THREE.ShaderMaterial({
-    uniforms: uniforms(FIRE, { uK: k, uSeed: seed, uSmoke: { value: new THREE.Color(0x6a5458) } }),
+    uniforms: uniforms(FIRE, { uK: k, uSeed: seed, uSmoke: { value: new THREE.Color(0x544058) } }),
     transparent: true, depthWrite: false,
     vertexShader: /* glsl */ `${VERT_HEAD}
 uniform float uK, uSeed;
@@ -317,7 +333,9 @@ void main() {
   float face = abs(dot(normalize(vN), normalize(vV)));
   float heat = face * 0.78 + n * 0.66 - uK * 1.15 + 0.08;
   vec3 col = heat > 0.82 ? uHot : heat > 0.54 ? uWarm : heat > 0.19 ? uDeep : uSmoke;
-  if (face < 0.25 || density < 0.045) col = uInk;
+  float hatch = fract(vP.x * 14.0 + vP.y * 8.0);
+  if (face < 0.29 || density < 0.055 || (heat < 0.39 && hatch < 0.24)) col = uInk;
+  else if (heat > 0.54 && heat < 0.565) col = uDeep;
   gl_FragColor = vec4(col, 1.0 - smoothstep(0.45, 0.95, uK));
   ${FRAG_TAIL}`,
   });
@@ -329,7 +347,7 @@ void main() {
 // ── 알갱이 그림 ───────────────────────────────────────────────────
 
 /** 알갱이 모양. puff 뭉게연기, star 네모별 반짝임, burst 만화 터짐, flare 폭발 섬광, ember 불똥 방울. */
-export type FxShape = 'puff' | 'star' | 'popStar' | 'burst' | 'flare' | 'ember';
+export type FxShape = 'puff' | 'star' | 'popStar' | 'burst' | 'flare' | 'ember' | 'shock' | 'impact';
 const textures = new Map<FxShape, THREE.Texture>();
 const INK = '#2b1a20';
 
@@ -344,12 +362,46 @@ function spiky(g: CanvasRenderingContext2D, points: number, outer: number, inner
 }
 
 const DRAW: Record<FxShape, (g: CanvasRenderingContext2D) => void> = {
+  // 충격파는 바깥 반지름을 유지하고, 안쪽을 붓이 마른 것처럼 끊는다.
+  shock(g) {
+    const arc = (start: number, span: number, r: number, width: number, color: string) => {
+      g.beginPath();
+      for (let j = 0; j <= 64; j++) {
+        const t = j <= 32 ? j / 32 : (64 - j) / 32;
+        const a = start + span * t;
+        const taper = Math.sin(Math.PI * t) ** 0.65;
+        const d = r - (j > 32 ? width * taper * (1 + 0.12 * Math.sin(a * 17)) : 0);
+        g.lineTo(64 + Math.cos(a) * d, 64 + Math.sin(a) * d);
+      }
+      g.fillStyle = color; g.fill();
+    };
+    for (const [a, span, w] of [[0, 1.86, 9], [1.93, 1.16, 6], [3.21, 2.05, 10], [5.31, 0.9, 5]]) {
+      arc(a, span, 63, w + 2, INK);
+      arc(a + 0.02, span * 0.94, 62, w * 0.9, '#fff');
+      arc(a + 0.12, span * 0.56, 60 - w, 2.2, '#fff');
+    }
+  },
+  impact(g) {
+    // 타격 중심은 비워 둬 몬스터의 색과 표정이 남는다.
+    spiky(g, 8, 61, 25, 0.43);
+    g.lineJoin = 'round'; g.lineWidth = 6; g.strokeStyle = INK; g.stroke();
+    g.fillStyle = '#ff992d'; g.fill();
+    spiky(g, 8, 48, 21, 0.43); g.fillStyle = '#fff5b8'; g.fill();
+    g.globalCompositeOperation = 'destination-out';
+    spiky(g, 8, 30, 16, 0.43); g.fill();
+    g.globalCompositeOperation = 'source-over';
+  },
   puff(g) {
     const lobes = [[64, 62, 34], [36, 72, 22], [92, 72, 22], [48, 44, 23], [82, 46, 22], [64, 84, 24]];
     const blob = (grow: number, dy: number) => { for (const [x, y, r] of lobes) { g.beginPath(); g.arc(x, y + dy, r + grow, 0, 7); g.fill(); } };
     g.fillStyle = INK; blob(5, 0);
-    g.fillStyle = '#b9b2b6'; blob(0, 0);
-    g.fillStyle = '#ffffff'; blob(-7, -5);
+    g.fillStyle = '#8a7988'; blob(0, 0);
+    g.fillStyle = '#fff5dd'; blob(-5, -6);
+    g.strokeStyle = '#584654'; g.lineWidth = 2.4; g.beginPath();
+    g.arc(44, 55, 13, 3, 4.85); g.stroke();
+    for (let j = 0; j < 4; j++) {
+      g.beginPath(); g.moveTo(65 + j * 5, 89); g.lineTo(59 + j * 5, 98 - j); g.stroke();
+    }
   },
   popStar(g) {
     spiky(g, 5, 56, 28, 0);
@@ -383,9 +435,10 @@ export function shapeTexture(shape: FxShape): THREE.Texture {
   let t = textures.get(shape);
   if (!t) {
     const c = document.createElement('canvas');
-    c.width = c.height = 256;
+    const scale = shape === 'shock' ? 4 : 2;
+    c.width = c.height = 128 * scale;
     const g = c.getContext('2d')!;
-    g.scale(2, 2);
+    g.scale(scale, scale);
     DRAW[shape](g);
     t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;

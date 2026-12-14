@@ -67,20 +67,69 @@ function starGeometry(r: number, depth: number): THREE.BufferGeometry {
   return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelSize: r * 0.12, bevelThickness: depth * 0.4, bevelSegments: 2 }).translate(0, 0, -depth / 2);
 }
 
+/** 종이처럼 얇은 바람 띠. 나선 위쪽은 넓어지고 한 획의 양 끝은 점으로 모인다. */
+function windRibbon(layer: number): THREE.Mesh {
+  const geo = new THREE.PlaneGeometry(1, 1, 48, 1);
+  const pos = geo.getAttribute('position'), uv = geo.getAttribute('uv');
+  for (let i = 0; i < pos.count; i++) {
+    const t = uv.getX(i), side = uv.getY(i) - 0.5;
+    const a = t * (4.8 + layer % 3 * 0.56);
+    const y = -1.98 + layer * 0.76 + 1.49 * t + 0.12 * Math.sin(a + layer);
+    const w = (0.78 + layer * 0.083) * Math.sin(t * Math.PI) ** 0.73;
+    const r = 0.69 + (y + 2) * 0.58 + side * w * 0.66 + 0.12 * Math.sin(a * 2);
+    pos.setXYZ(i, r * Math.cos(a), y + side * w, -r * Math.sin(a));
+  }
+  const material = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    uniforms: { uShade: { value: new THREE.Color(layer % 2 ? 0x89ebbc : 0x45cbb6) } },
+    vertexShader: `
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      varying vec2 vUv;
+      void main(){
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader: `
+      #include <common>
+      #include <logdepthbuf_pars_fragment>
+      varying vec2 vUv;
+      uniform vec3 uShade;
+      void main(){
+        float t = vUv.x, v = vUv.y;
+        float scratch = sin(t * 37.0 + 2.2 * sin(t * 10.0));
+        float rim = min(v, 1.0 - v) + 0.015 * scratch;
+        if (abs(v - 0.73 - 0.05 * scratch) < 0.038 && t > 0.62) discard;
+        vec3 ink = vec3(0.012, 0.026, 0.055);
+        vec3 paper = vec3(0.9, 1.0, 0.96);
+        vec3 c = v > 0.46 + 0.1 * scratch ? paper : v > 0.23 ? uShade : uShade * 0.47;
+        if (v < 0.32 && fract(t * 70.0 - 1.7 * v) < 0.16) c = ink;
+        if (rim < 0.057 || (v < 0.4 && abs(v - 0.33 + scratch * 0.017) < 0.022 && t < 0.53)) c = ink;
+        gl_FragColor = vec4(c, 1.0);
+        #include <logdepthbuf_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  return new THREE.Mesh(geo, material);
+}
+
 const BUILD: Record<string, (g: THREE.Group) => UnionBody['update']> = {
   // 바람 가르기: 나뭇잎을 감아 올리는 회오리
   sword_archer(g) {
-    const rings: THREE.Mesh[] = [];
-    for (let i = 0; i < 8; i++) {
-      const r = 0.6 + i * 0.62;
-      const m = solid(g, new THREE.TorusGeometry(r, 0.3 + i * 0.035, 8, 40, Math.PI * 1.75).rotateX(Math.PI / 2), i % 2 ? 0xd8fff0 : 0x8fe8c0, [0, -1.9 + i * 0.95, 0], 0x2a6a50);
-      rings.push(m);
-    }
-    const leaves = Array.from({ length: 14 }, (_, i) => solid(g, new THREE.BoxGeometry(0.7, 0.08, 0.4), [0x5fbf3a, 0xf0a030, 0xd8e860][i % 3]));
+    const ribbons = Array.from({ length: 8 }, (_, i) => windRibbon(i));
+    g.add(...ribbons);
+    const leaves = Array.from({ length: 14 }, (_, i) => solid(g,
+      new THREE.OctahedronGeometry(1).scale(0.46, 0.06, 0.24),
+      [0x5fbf3a, 0xf0a030, 0xd8e860][i % 3]));
     return (t) => {
-      rings.forEach((m, i) => { m.rotation.y = -t * (13 - i); m.position.x = Math.sin(t * 5 + i * 0.6) * 0.14 * i; m.rotation.x = Math.sin(t * 4 + i) * 0.08; });
+      ribbons.forEach((m, i) => {
+        m.rotation.y = i * 2.4 + t * (9.2 - i * 0.35);
+        m.position.x = Math.sin(t * 5 + i * 0.46) * 0.08 * i;
+        m.rotation.z = Math.sin(t * 4 + i) * 0.052;
+      });
       leaves.forEach((m, i) => {
-        const k = (t * 0.7 + i / leaves.length) % 1, a = -t * 8 + i * 2.4, r = 1.2 + k * 5;
+        const k = (t * 0.7 + i / leaves.length) % 1, a = -t * 8 + i * 2.4, r = 1.15 + k * 4.75;
         m.position.set(Math.cos(a) * r, -1.8 + k * 7, Math.sin(a) * r);
         m.rotation.set(t * 6 + i, t * 4, i);
       });
@@ -90,16 +139,16 @@ const BUILD: Record<string, (g: THREE.Group) => UnionBody['update']> = {
   sword_mage(g) {
     const blade = makeSlash(FIRE);
     blade.scale.set(5, 2.6, 2);
-    blade.position.y = -2;
+    blade.position.y = 0.2;
     g.add(blade);
     const flames = [-4, -2, 0, 2, 4].map((x) => {
       const f = makeFlame(FIRE);
-      f.position.set(x, 2.7 - x * x * 0.13, 0.2 + Math.abs(x) * 0.4);
+      f.position.set(x, 0.45, 0.6 + x * x * 0.07);
       g.add(f);
       return f;
     });
     return (t) => {
-      blade.rotation.z = Math.sin(t * 7) * 0.08;
+      blade.scale.y = 2.5 + Math.sin(t * 7) * 0.18;
       flames.forEach((f, i) => f.scale.setScalar(0.8 + Math.sin(t * 11 + i * 2) * 0.12));
     };
   },
@@ -107,7 +156,7 @@ const BUILD: Record<string, (g: THREE.Group) => UnionBody['update']> = {
   sword_priest(g) {
     const blade = makeSlash(HOLY);
     blade.scale.set(7.5, 2.4, 2.4);
-    blade.position.y = -2.2;
+    blade.position.y = 0.15;
     g.add(blade);
     const sun = new THREE.Group();
     sun.position.set(0, 3.2, 1.5);
@@ -170,7 +219,15 @@ const BUILD: Record<string, (g: THREE.Group) => UnionBody['update']> = {
     solid(bomb, new THREE.SphereGeometry(2, 28, 20), 0x3a3644);
     solid(bomb, new THREE.CylinderGeometry(0.6, 0.6, 0.5, 16), 0x5a5466, [0, 2, 0]);
     const shine = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }));
-    shine.position.set(-0.8, 0.9, 1.5);
+    // 곡면에 붙은 길쭉한 반사광과 옆의 짧은 흠집.
+    shine.position.set(-0.83, 0.98, 1.54);
+    shine.lookAt(shine.position.clone().multiplyScalar(2));
+    shine.rotateZ(-0.52);
+    shine.scale.set(0.96, 0.42, 0.18);
+    const fleck = shine.clone();
+    fleck.position.set(-1.27, 0.66, 1.4);
+    fleck.scale.multiplyScalar(0.45);
+    bomb.add(fleck);
     bomb.add(shine);
     solid(bomb, new THREE.TorusGeometry(0.7, 0.12, 8, 16, Math.PI * 0.7), 0xd8b070, [0.7, 2.2, 0]);
     const spark = makeFlame(FIRE);

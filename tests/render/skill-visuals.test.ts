@@ -4,11 +4,54 @@ import { CameraRig } from '../../src/render/camera';
 import type { Stage } from '../../src/render/scene';
 import { MAKERS, setArrowWidth, setWaveScale } from '../../src/render/skill-visuals';
 import { makeBlast } from '../../src/render/toon-fx';
+import { makeUnionBody } from '../../src/render/union-bodies';
 import { GAME_DATA } from '../../src/sim/data';
 
-vi.mock('../../src/render/toon', () => ({ glowTexture: () => new THREE.Texture() }));
+vi.mock(import('../../src/render/toon'), async (original) => ({
+  ...await original(),
+  glowTexture: () => new THREE.CanvasTexture({} as HTMLCanvasElement),
+}));
 
 describe('공격 이펙트', () => {
+  it('검기는 폭과 추적 거리가 변해도 앞날 전체가 수평이고 중앙이 진행 방향으로 앞선다', () => {
+    const wave = MAKERS.sword();
+    const blade = wave.group.children.find(o => o.renderOrder === 2) as THREE.Mesh;
+    const pos = blade.geometry.getAttribute('position'), uv = blade.geometry.getAttribute('uv');
+    for (const [width, view, shrink] of [[2, 1, 1], [5, 2.4, 1], [2, 2.4, 0.4]]) {
+      setWaveScale(wave, width, 1, view, 1.5, shrink);
+      const edge: THREE.Vector3[] = [];
+      for (let i = 0; i < pos.count; i++) {
+        const point = new THREE.Vector3().fromBufferAttribute(pos, i).multiply(wave.group.scale);
+        expect(point.y + wave.height).toBeGreaterThan(0);
+        if (uv.getY(i) === 0) edge.push(point);
+      }
+      const span = width * (0.4 + 0.6 * shrink);
+      expect(edge[0].x).toBeCloseTo(-span);
+      expect(edge.at(-1)!.x).toBeCloseTo(span);
+      expect(edge.every(p => p.y === edge[0].y)).toBe(true);
+      expect(edge[Math.floor(edge.length / 2)].z).toBeLessThan(edge[0].z);
+    }
+  });
+
+  it('회오리는 양 끝에서 사라지는 띠가 회전하고, 바닥에서 위로 넓어진다', () => {
+    const body = makeUnionBody('sword_archer')!;
+    const ribbons = body.group.children.filter(o => o instanceof THREE.Mesh && o.material instanceof THREE.ShaderMaterial) as THREE.Mesh[];
+    expect(ribbons.length).toBeGreaterThan(1);
+    for (const ribbon of ribbons) {
+      const pos = ribbon.geometry.getAttribute('position');
+      const row = pos.count / 2;
+      const at = (i: number) => new THREE.Vector3().fromBufferAttribute(pos, i);
+      expect(at(0).distanceTo(at(row))).toBeCloseTo(0);
+      expect(at(row - 1).distanceTo(at(pos.count - 1))).toBeCloseTo(0);
+      expect(at(0).y).toBeLessThan(at(row - 1).y);
+      expect(Math.hypot(at(0).x, at(0).z)).toBeLessThan(Math.hypot(at(row - 1).x, at(row - 1).z));
+    }
+    body.update(0, 0);
+    const angle = ribbons[0].rotation.y;
+    body.update(0.1, 2);
+    expect(ribbons[0].rotation.y).not.toBe(angle);
+  });
+
   it('성직자의 공격 폭은 넓어져도 별의 가로세로 비율은 일정하다', () => {
     const wave = MAKERS.priest();
     for (const width of [3, 6.5, 3]) {

@@ -20,14 +20,19 @@ function fragmentShapes(): Record<Fragment, THREE.BufferGeometry> {
     chunk: part(new THREE.IcosahedronGeometry(0.28, 0), 0xffffff, { sy: 0.7, sz: 1.2 }),
     log: merge([
       part(cyl(0.17, 0.21, 0.93, 7), 0x85492c),
+      // 길게 찢어진 껍질과 단면의 나이테
+      ...[0.2, 2.45, 4.6].map(a => part(new THREE.ConeGeometry(0.049, 0.81, 3), 0x422438,
+        { x: Math.cos(a) * 0.174, z: Math.sin(a) * 0.174, y: -0.05 })),
       ...[-1, 1].flatMap(d => [
         part(cyl(0.149, 0.149, 0.014, 7), 0xffcd80, { y: d * 0.466 }),
-        part(cyl(0.089, 0.089, 0.016, 7), 0xdd8c42, { y: d * 0.468 }),
+        part(cyl(0.099, 0.099, 0.016, 7), 0x84432a, { y: d * 0.468 }),
+        part(cyl(0.066, 0.066, 0.018, 7), 0xffcb73, { y: d * 0.469, x: 0.012 }),
       ]),
     ]),
     leaf: merge([
       part(new THREE.OctahedronGeometry(1), 0xffffff, { sx: 0.21, sy: 0.38, sz: 0.06 }),
-      part(box(0.026,0.53,0.055), 0xb3cd84, { y: -0.14, z: 0.02 }),
+      part(box(0.026,0.53,0.055), 0x57633b, { y: -0.14, z: 0.024 }),
+      part(box(0.019,0.2,0.023), 0x698348, { x: 0.069, y: -0.012, z: 0.04, rz: -0.85 }),
     ]),
     beam: merge([
       part(box(1.17,0.18,0.18), 0xffffff),
@@ -38,7 +43,10 @@ function fragmentShapes(): Record<Fragment, THREE.BufferGeometry> {
       part(box(0.64,0.079,0.48), 0xffffff),
       ...[-1,0,1].map(x => part(box(0.067,0.095,0.49), 0xc49087, { x: x*0.26, y: 0.046 })),
     ]),
-    brick: part(box(0.48,0.24,0.28), 0xffffff),
+    brick: merge([
+      part(box(0.48,0.23,0.28), 0xffffff),
+      part(box(0.49,0.045,0.29), 0x61515a, { y: -0.095 }),
+    ]),
   };
 }
 
@@ -177,7 +185,8 @@ export class Debris {
         // 땅에 닿으면 조금 튀고 미끄러지다 멈춘다
         this.pos[k + 1] = 0.08;
         this.vel[k] *= 0.45; this.vel[k + 2] *= 0.45;
-        this.vel[k + 1] = Math.abs(this.vel[k + 1]) > 1.5 ? -this.vel[k + 1] * 0.3 : 0;
+        const bounce = leaf ? 0 : shape === 'log' || shape === 'beam' ? 0.16 : 0.34;
+        this.vel[k + 1] = Math.abs(this.vel[k + 1]) > 1.5 ? -this.vel[k + 1] * bounce : 0;
         this.spin[i] *= 0.6;
       }
       if (shape === 'log' || shape === 'beam' || shape === 'tile') {
