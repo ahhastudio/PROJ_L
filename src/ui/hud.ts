@@ -85,6 +85,7 @@ export interface HudView {
   cleaning: ClassId[];
   /** 정리 남은 시간(초) */
   cleanupRemaining: number;
+  cleanupDuration?: number;
   /** 차지 비율 0..1 */
   charge: number;
   /** 합동 쿨타임이 도는 동료: 남은 비율 0..1과 초 */
@@ -143,7 +144,7 @@ export const ICON = {
   trash: '<svg viewBox="0 0 24 24"><path d="M9 2h6l1 2h5v3H3V4h5zM5 9h14l-1 13H6z"/></svg>',
   lock: '<svg viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3h1v11H6V10zm2 0h6V7a3 3 0 0 0-6 0z"/></svg>',
   book: '<svg viewBox="0 0 24 24"><path d="M4 3h7a3 3 0 0 1 1 .2A3 3 0 0 1 13 3h7v16h-7a2 2 0 0 0-1 .3 2 2 0 0 0-1-.3H4zm2 2v12h5l.5.1V6a1 1 0 0 0-1-1zm12 0h-4.5a1 1 0 0 0-1 1v11.1l.5-.1h5zM7 7h3v2H7zm0 3h3v2H7z"/></svg>',
-  broom: '<svg viewBox="0 0 24 24"><path d="M20 2l2 2-7 7 1 1-2 2-1-1-7 9H2v-4l9-7-1-1 2-2 1 1z"/></svg>',
+  broom: '<svg viewBox="0 0 24 24"><path d="M21 3 12 12" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/><path d="M10 10Q6 15 1 15L5 20L8 18L7 21L12 23L16 14Z" fill="#ffcf47"/><path fill="#eb5636" d="M9 10l2-2 7 6-2 2z"/></svg>',
 };
 
 function el(tag: string, cls: string, parent?: HTMLElement, html?: string): HTMLElement {
@@ -279,6 +280,7 @@ export class Hud {
       box.setAttribute('aria-label', CLASS_LABEL[c]);
       el('span', `hud-slot-icon portrait portrait-${c}`, box);
       slots[c] = { box, sub: el('span', 'hud-slot-sub', box) };
+      el('span', 'hud-clean', box, ICON.broom + '<b>Cleaning</b>').setAttribute('aria-hidden', 'true');
       el('span', 'hud-slot-key', box).textContent = String(i + 1);
       el('span', 'hud-slot-star', box).textContent = '★';
       el('span', 'hud-slot-sleep', box, '<i>Z</i><i>z</i><i>z</i>').setAttribute('aria-hidden', 'true');
@@ -434,12 +436,17 @@ export class Hud {
       const state = !v.unlocked.includes(cls) ? 'locked' : v.cleaning.includes(cls) ? 'cleaning' : 'active';
       if (s.box.dataset.state !== state) {
         s.box.dataset.state = state;
-        (s.box.firstChild as HTMLElement).innerHTML = state === 'locked' ? ICON.lock : state === 'cleaning' ? ICON.broom : '';
+        (s.box.firstChild as HTMLElement).innerHTML = state === 'locked' ? ICON.lock : '';
+        s.box.setAttribute('aria-label', CLASS_LABEL[cls] + (state === 'cleaning' ? ', cleaning' : ''));
       }
       const sleeping = state === 'active' && !v.raid && !!v.resting?.includes(cls);
       if (sleeping !== s.box.classList.contains('resting')) {
         s.box.classList.toggle('resting', sleeping);
-        s.box.setAttribute('aria-label', CLASS_LABEL[cls] + (sleeping ? ', resting' : ''));
+        if (state === 'active') s.box.setAttribute('aria-label', CLASS_LABEL[cls] + (sleeping ? ', resting' : ''));
+      }
+      if (state === 'cleaning') {
+        const done = 1 - v.cleanupRemaining / Math.max(1, v.cleanupDuration ?? v.cleanupRemaining);
+        s.box.style.setProperty('--tidy', Math.round(Math.max(0, done) * 100) + '%');
       }
       s.box.classList.toggle('main', cls === v.main);
       s.box.classList.toggle('fresh', cls !== v.main && (v.fresh?.includes(cls) ?? false));

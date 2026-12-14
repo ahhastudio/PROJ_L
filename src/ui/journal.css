@@ -51,7 +51,26 @@ body .hud-slot .hud-slot-icon { transition:scale var(--snap),filter .18s; }
 body .hud-slot[data-state=active]:is(.main,.joined) .hud-slot-icon { scale:1.06; filter:saturate(1.17); }
 body .hud-slot[data-state=locked] { opacity:.82; background:var(--hatch),#c8b799; scale:.82; }
 body .hud-slot[data-state=locked] .hud-slot-icon { color:var(--ink); }
-body .hud-slot[data-state=cleaning] svg { animation:sweep .72s alternate ease-in-out infinite; }
+
+.hud-clean { display:none; }
+body .hud-slot[data-state=cleaning] .hud-slot-icon { background-position:50% 80%; filter:saturate(.78); }
+body .hud-slot[data-state=cleaning] .hud-clean {
+  position:absolute; inset:auto -4px -7px; display:flex; align-items:center; justify-content:center; gap:1px;
+  font:900 clamp(9px,1.35vh,12px)/1.35 system-ui; color:var(--ink); background:#ffce55;
+  border:2px solid var(--ink); border-radius:4px; transform:rotate(-3deg); padding:0 0 3px;
+}
+.hud-clean::after { content:''; position:absolute; bottom:0; left:0; right:0; height:3px; background:linear-gradient(to right,#42d6ad var(--tidy),#522945 var(--tidy)); }
+.hud-clean svg { width:1.12em; height:1.12em; fill:currentColor; animation:sweep .52s alternate ease-in-out infinite; }
+body .hud-slot[data-state=cleaning] .hud-slot-sub {
+  position:absolute; z-index:2; top:-6px; right:-6px; font:900 12px/1.3 system-ui;
+  color:#fff6d7; background:var(--ink); padding:1px 5px; border-radius:5px; -webkit-text-stroke:0;
+}
+body .hud-slot[data-state=cleaning] :is(.hud-slot-star,.hud-slot-key) { display:none; }
+@media(max-height:480px), (max-width:700px) {
+  body .hud-slot[data-state=cleaning] .hud-clean { font-size:9px; bottom:-4px; }
+  .hud-clean svg { position:absolute; left:0; bottom:100%; width:16px; height:16px; fill:#ffda54; filter:drop-shadow(1px 1px var(--ink)); }
+}
+@media(prefers-reduced-motion:reduce) { .hud-clean svg { animation:none; } }
 @keyframes sweep { from { rotate:-20deg; } to { rotate:18deg; translate:5px 0; } }
 body .hud-slot.ready:not(.fresh) { animation:none; box-shadow:0 0 0 2px var(--c), var(--cut); }
 body .hud-slot.joined { box-shadow:0 0 0 3px var(--c), 0 0 18px var(--c); }

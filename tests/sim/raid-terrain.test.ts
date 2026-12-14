@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GAME_DATA as data } from '../../src/sim/data';
 import { Horde } from '../../src/sim/horde';
 import { RaidSim } from '../../src/sim/raid';
-import { raidTerrain } from '../../src/sim/raid-terrain';
+import { barrierDistance, raidTerrain } from '../../src/sim/raid-terrain';
 
 describe('습격 지형', () => {
   it('공격 방향의 지역을 따르고, 같은 방향도 판마다 달라지며 같은 판은 재현된다', () => {
@@ -75,4 +75,12 @@ describe('습격 지형', () => {
     expect(open[1].wy).toBeLessThan(55);
     expect(open[2].wy).toBeLessThan(55);
   });
+});
+
+it('길게 붙은 벽의 중앙, 둥근 모서리, 열린 틈을 구분한다', () => {
+  const wall = [{ x: -6, y: 20, dx: 1, dy: 0, length: 12, r: 2 }];
+  expect(barrierDistance(wall, 0, 0, 0)).toBe(18);
+  expect(barrierDistance(wall, 7, 0, 0)).toBeCloseTo(20 - Math.sqrt(3));
+  expect(barrierDistance(wall, 8.1, 0, 0)).toBe(Infinity);
+  expect(barrierDistance(wall, 0, 22.1, 0)).toBe(Infinity);
 });

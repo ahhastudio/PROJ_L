@@ -98,6 +98,7 @@ export function buildHudView(s: HudState, data: GameData): HudView {
     fresh: s.fresh ?? [],
     cleaning,
     cleanupRemaining: Math.max(0, p.cleanup.remaining),
+    cleanupDuration: p.cleanup.duration ?? data.balance.cleanupSeconds,
     charge: s.mode === 'yard' || s.mode === 'raid' ? s.charge : 0,
     cooldowns: cooldownsOf(s, data),
     ready: companions(s.stats).filter((c) => canJoin(p, s.stats, c)),

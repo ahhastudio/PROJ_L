@@ -59,7 +59,7 @@ export class AimGuide {
   /** 지금 그려지고 있나(디버그). */
   get shown(): boolean { return this.mesh.visible; }
 
-  update(on: boolean, wx: number, wy: number, bearing: number, firedPitch: number, zoom01: number, charge: number, color: string, dt: number): void {
+  update(on: boolean, wx: number, wy: number, bearing: number, firedPitch: number, zoom01: number, charge: number, color: string, dt: number, limit = Infinity): void {
     const want = on ? 0.45 + 0.3 * Math.min(1, Math.max(0, charge)) : 0;
     this.alpha += (want - this.alpha) * (1 - Math.exp(-(on ? 18 : 30) * Math.max(0, dt)));
     if (!on && this.alpha < 0.01) this.alpha = 0;
@@ -74,7 +74,7 @@ export class AimGuide {
     // 탄도 방향(화면 좌표): 수평 1m당 (sin b, slope, -cos b)
     this.dir.set(sb, line.slope, -cb).normalize();
     this.color.set(color);
-    const L = line.length;
+    const L = Math.min(limit, line.length);
     for (let i = 0; i <= SEGMENTS; i++) {
       // 앞쪽에 조각을 더 촘촘히(가까운 곳이 화면에서 크다)
       const u = i / SEGMENTS;

@@ -19,3 +19,11 @@
   border: 2px solid #ffffff80; background: #0a0e188f;
 }
 .place-map svg { width: 26px; height: 26px; fill: currentColor; }
+
+body .place-pad { width:var(--pad,60px); height:var(--pad,60px); touch-action:none; user-select:none; }
+.place-pad.filled { cursor:grab; }
+.place-pad.held { cursor:grabbing; }
+.place-pad.leader::after { content:'★'; position:absolute; right:0; top:-2px; color:#ffdf57; font:bold 17px/1 system-ui; -webkit-text-stroke:3px #211833; paint-order:stroke fill; }
+.place-pad:not(.filled)::after { content:'+'; font:900 22px/1 system-ui; color:#231836a3; }
+@media(max-width:500px) { body .place-head { left:10px; transform:none; max-width:calc(100vw - 98px); font-size:13px; } }
+@media(max-height:460px) { body .place-go { bottom:10px; padding:4px 26px; } }

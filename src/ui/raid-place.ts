@@ -16,6 +16,7 @@ export interface PlaceView {
   /** 자리마다: 화면 위치(px)와 그 자리의 영웅이나 물건(없으면 null) */
   pads: readonly { x: number; y: number; key: Placeable | null }[];
   seconds: number;
+  main?: ClassId; width?: number; height?: number;
 }
 
 export class RaidPlace {
@@ -41,7 +42,24 @@ export class RaidPlace {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'place-pad';
-      b.addEventListener('click', () => this.press(i));
+      // 탭 두 번과 드래그를 모두 받는다. 포인터 캡처 중에도 놓은 위치로 목적지를 찾는다.
+      let pointer: number | undefined;
+      b.addEventListener('pointerdown', e => {
+        if (!e.isPrimary || e.button !== 0) return;
+        pointer = e.pointerId;
+        b.setPointerCapture(pointer);
+        b.classList.add('held');
+      });
+      b.addEventListener('lostpointercapture', () => { pointer = undefined; b.classList.remove('held'); });
+      b.addEventListener('pointerup', e => {
+        if (pointer !== e.pointerId || !this.isOpen || this.root.inert) return;
+        const dest = document.elementFromPoint(e.clientX, e.clientY)?.closest('button');
+        const to = dest ? this.pads.indexOf(dest) : -1;
+        const key = this.view.pads[i]?.key;
+        if (to === i) this.press(i);
+        else if (to >= 0 && key) { this.onMove(key, to); this.picked = null; }
+      });
+      b.addEventListener('click', e => { if (!e.detail) this.press(i); });
       b.append(document.createElement('span'));
       this.pads.push(b);
       this.root.append(b);
@@ -79,15 +97,25 @@ export class RaidPlace {
 
   update(v: PlaceView): void {
     this.view = v;
-    const prompt = this.picked ? (isItem(this.picked) ? ITEM_LABEL[this.picked] : CLASS_LABEL[this.picked]) + ' · Choose a post' : 'Set your defenses';
+    const prompt = this.picked ? (isItem(this.picked) ? ITEM_LABEL[this.picked] : CLASS_LABEL[this.picked]) + ' · Choose a post' : 'Tap or drag a hero';
     if (this.guide.textContent !== prompt) this.guide.textContent = prompt;
     this.root.classList.toggle('moving', !!this.picked);
     this.root.classList.toggle('urgent', v.seconds <= 5);
     const text = `${Math.ceil(v.seconds)}s`;
     if (this.sub.textContent !== text) this.sub.textContent = text;
+    const w = v.width ?? this.root.clientWidth, h = v.height ?? this.root.clientHeight;
+    const size = Math.min(60, Math.floor((w - 40) / 5), Math.max(40, Math.floor(h * .12)));
+    const gap = size + 9;
+    const board = v.pads.some((p, i) => p.x < gap/2 || p.x > w - gap/2 || p.y > h - 76 ||
+      v.pads.some((q, j) => j < i && Math.max(Math.abs(q.x - p.x), Math.abs(q.y - p.y)) < gap));
+    this.root.style.setProperty('--pad', size + 'px');
     v.pads.forEach((p, i) => {
       const b = this.pads[i];
-      b.style.transform = `translate(${(p.x - 30).toFixed(1)}px, ${(p.y - 30).toFixed(1)}px)`;
+      // 작은 화면에서 투영한 자리가 겹치면 바깥 5칸과 안쪽 4칸을 같은 순서로 펼친다.
+      const col = i < 5 ? i - 2 : i - 6.5;
+      const x = board ? w/2 + col * gap : p.x;
+      const y = board ? h * .52 + (i < 5 ? 0 : gap) + 2 * col * col : p.y;
+      b.style.transform = `translate(${(x - size/2).toFixed(1)}px, ${(y - size/2).toFixed(1)}px)`;
       const k = p.key;
       const label = k ? (isItem(k) ? ITEM_LABEL[k] : CLASS_LABEL[k]) : 'Empty';
       if (b.getAttribute('aria-label') !== label) {
@@ -97,6 +125,8 @@ export class RaidPlace {
         face.innerHTML = k && isItem(k) ? ITEM_ICON[k] : '';
       }
       b.classList.toggle('filled', k !== null);
+      b.classList.toggle('leader', k === v.main);
+      b.setAttribute('aria-pressed', String(k !== null && k === this.picked));
       b.classList.toggle('picked', k !== null && k === this.picked);
       b.style.setProperty('--c', k ? (isItem(k) ? '#c9a46a' : this.colors[k as ClassId]) : '#ffffff');
     });

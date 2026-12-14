@@ -275,6 +275,9 @@ describe('용사 glb(공유 애니메이션 묶음·직업 색·쥔 무기)', ()
     expect([weapon.visible, broom.visible]).toEqual([true, false]);
     a.play('sweep'); a.update(0.01);
     expect([weapon.visible, broom.visible]).toEqual([false, true]);
+    expect(broom.children[0].visible).toBe(true);
+    a.play('idle'); a.update(.01);
+    expect(broom.visible).toBe(false);
   });
 });
 

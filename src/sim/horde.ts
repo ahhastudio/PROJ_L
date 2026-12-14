@@ -63,11 +63,11 @@ export class Horde {
   }
 
   /** (x, y) 둘레의 무리를 집 반대쪽으로 밀어낸다(물건이 터질 때). 가까울수록 세게. */
-  shove(x: number, y: number, radius: number, speed: number): void {
+  shove(x: number, y: number, radius: number, speed: number, blocked?: (m: Monster) => boolean): void {
     for (const m of this.monsters) {
       if (!m.alive || m.boss) continue;
       const d = Math.hypot(m.wx - x, m.wy - y);
-      if (d >= radius) continue;
+      if (d >= radius || blocked?.(m)) continue;
       const home = Math.max(0.01, Math.hypot(m.wx, m.wy)), k = (speed * (1 - d / radius)) / home;
       this.vx[m.id] += m.wx * k;
       this.vy[m.id] += m.wy * k;
@@ -75,12 +75,12 @@ export class Horde {
   }
 
   /** (x, y)에서 터졌다: radius 안의 무리를 바깥으로 민다. */
-  knock(x: number, y: number, radius: number, speed: number): void {
+  knock(x: number, y: number, radius: number, speed: number, blocked?: (m: Monster) => boolean): void {
     for (const m of this.monsters) {
       if (!m.alive) continue;
       if (m.boss) continue;
       const dx = m.wx - x, dy = m.wy - y, d = Math.hypot(dx, dy);
-      if (d >= radius * 1.4) continue;
+      if (d >= radius * 1.4 || blocked?.(m)) continue;
       const k = (speed * (1 - d / (radius * 1.4))) / Math.max(d, 0.01);
       this.vx[m.id] += dx * k;
       this.vy[m.id] += dy * k;

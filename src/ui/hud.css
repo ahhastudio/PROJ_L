@@ -181,7 +181,7 @@ body:has(.touch-ui.on) :is(.hud-mapbtn, .hud-autobtn, .hud-codexbtn) .hud-tree-k
 /* 초상화가 네모난 칸을 꽉 채운다 */
 .hud-slot .hud-slot-icon { position: absolute; inset: 0; border-radius: 9px; display: grid; place-items: center; overflow: hidden; }
 .hud-slot-icon svg { width: 22px; height: 22px; }
-.hud-slot[data-state='locked'] .hud-slot-icon, .hud-slot[data-state='cleaning'] .hud-slot-icon { background-image: none; }
+.hud-slot[data-state='locked'] .hud-slot-icon { background-image: none; }
 .hud-slot-sub { position: relative; margin-top: auto; font-size: 10px; line-height: 11px; min-height: 11px; color: #d8d2c4; }
 .hud-slot[data-state='locked'] { border-color: rgba(255, 255, 255, 0.25); opacity: 0.55; }
 .hud-slot[data-state='locked'] .hud-slot-icon { color: #bbb; }

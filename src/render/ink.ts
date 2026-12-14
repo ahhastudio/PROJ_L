@@ -71,7 +71,7 @@ const FRAG_MAIN = /* glsl */ `
 // 펜의 시작과 끝을 가늘게 뺀 한 방향 선. 화면 한 점보다 촘촘해지면 사라진다.
 const PEN = /* glsl */ `
 float nib(vec2 p, float weight) {
-  float phase = p.x + .08 * sin(p.y * 1.4 + p.x * .55);
+  float phase = p.x;
   float aa = max(.02,fwidth(phase));
   float run = fract(p.y * .19 + fract(floor(phase) * .618) * 2.7);
   float width = weight * smoothstep(.0,.35,run) * (1. - smoothstep(.45,1.,run));
@@ -101,27 +101,36 @@ const PAINT = /* glsl */ `
     vec3 eye = normalize(vViewPosition);
     // 축을 갈아타지 않고 물체 좌표에 비스듬히 투영해 둥근 면에서도 획이 이어진다.
     vec2 q = vInkP.xy + vInkP.z * vec2(.74,-.26);
-    float stroke = detail > .0 ? inkNoise(vInkP * 3.7) : .5;
+    #if defined(INK_SKIN) || defined(INK_COTTAGE) || defined(USE_MAP)
+      float stroke = .5;
+    #else
+      float stroke = detail > .0 ? inkNoise(vInkP * 3.7) : .5;
+    #endif
     // 세 단계 명암에 보랏빛 반사광, 역광 테두리, 빛을 향한 선명한 색면
     float nl = dot(normal,sunDir);
     float ndv = max(0.,dot(normal,eye));
-    float light = smoothstep(.76,.81,nl + .17*(stroke-.5)) * smoothstep(.75,.96,key);
+    float light = smoothstep(.75,.82,nl) * smoothstep(.75,.96,key);
     float rim = (1. - smoothstep(.22,.39,ndv)) * smoothstep(.03,.74,nl) * detail;
-    outgoingLight *= mix(vec3(1.06,1.,.98),vec3(.65,.64,.95),shade);
+    #if defined(INK_SKIN) || defined(USE_MAP)
+      outgoingLight *= mix(vec3(1.035,1.,.98),vec3(.88,.76,.87),shade);
+    #else
+      outgoingLight *= mix(vec3(1.06,1.,.98),vec3(.71,.7,.94),shade);
+    #endif
     outgoingLight += vec3(.012,.009,.035) * shade * (.45 + .55 * (1. - ndv));
-    outgoingLight *= 1. + detail * (.11 * (stroke-.5) + .075 * step(.64,stroke));
+    outgoingLight *= 1. + detail * .055 * (stroke-.5);
     outgoingLight += (diffuseColor.rgb * vec3(.13,.105,.039) + vec3(.045,.031,.015)) * light;
     #ifndef USE_MAP
       outgoingLight += vec3(.39,.26,.105) * rim;
-      vec2 pen = mat2(.84,-.54,.54,.84)*q;
-      float ink = nib(pen * 10.,.13) * (.45 + .55 * stroke);
-      ink = max(ink, nib(pen * 3.5,.12) * smoothstep(4.,11.,dist));
-      outgoingLight *= 1. - ink * detail * (.57 * shade + .2 * occlusion);
+      // 피부와 회벽은 명암 면으로만 읽히게 하고 깊은 옷 주름에만 가는 펜 선을 남긴다.
+      #if !defined(INK_SKIN) && !defined(INK_COTTAGE) && !defined(INK_HAIR)
+        vec2 pen = mat2(.84,-.54,.54,.84)*q;
+        outgoingLight *= 1. - .18 * nib(pen * 8.,.085) * detail * occlusion;
+      #endif
       #ifdef INK_HAIR
         float lock = inkNoise(vInkP * vec3(27.,8.,25.));
         float gloss = dot(normal,normalize(eye+sunDir)) + .16 * (lock-.5);
         outgoingLight += vec3(.18,.091,.038) * smoothstep(.93,.98,gloss) * detail;
-        outgoingLight *= 1. - .25 * smoothstep(.67,.75,lock) * detail;
+        outgoingLight *= 1. - .105 * smoothstep(.67,.75,lock) * detail;
       #endif
       ${DETAILED ? COSTUME + NIGHTCAP + ARMOUR + MASONRY : ''}
       ${DETAILED ? GROVE : `
@@ -179,7 +188,7 @@ void main() {
     c = mix(c, c*c*(3.-2.*c),.35);
     c += vec3(.019,.016,.049) * (1. - smoothstep(.08,.64,y));
     c *= vec3(1.015,1.,.975);
-    c += (hash(gl_FragCoord.xy)-.5)*.024*y*(1.-y)*4.;
+    c += (hash(gl_FragCoord.xy)-.5)*.011*y*(1.-y)*4.;
     vec2 v = vUv - vec2(.5,.53);
     c *= 1. - .15 * smoothstep(.085,.55,dot(v,v));
     gl_FragColor = vec4(mix(c,vec3(.068,.042,.098),edge*.96),1.);

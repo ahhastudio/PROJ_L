@@ -9,12 +9,14 @@ import type { SoundOutput } from '../audio/mixer';
 import { CLASS_LABEL } from '../ui/hud';
 import { GUARDIANS, drawSeals } from '../ui/seals';
 
+const AWAKEN_SECONDS = 3.6, HIRE_SECONDS = 1.92;
+
 export type Reveal = { kind: 'hire' | 'guardian'; cls: ClassId };
 
 /** 같은 방문에 얻은 동료와 신수만 차례로 비춘다. 카메라와 배우는 마당에 돌려준다. */
 export class Unlocks {
   private readonly backdrop = new T.Scene();
-  private readonly pack = new BeastPack();
+  private readonly pack = new BeastPack(true);
   private readonly layer = document.createElement('div');
   private readonly message = document.createElement('div');
   private readonly hint = document.createElement('span');
@@ -74,7 +76,7 @@ export class Unlocks {
   }
 
   update(dt: number): void {
-    if (this.skip || this.time + dt >= 1.92) {
+    if (this.skip || this.time + dt >= (this.queue[0].kind === 'guardian' ? AWAKEN_SECONDS : HIRE_SECONDS)) {
       const q = this.queue.shift()!;
       if (q.kind === 'hire') this.party.members.find(h => h.cls === q.cls)!.actor.play('idle');
       if (this.skip) this.queue.length = 0;
@@ -109,11 +111,15 @@ export class Unlocks {
       this.world.update(0, 0);
       if ((t < jump && hero.stepped) || (t - dt < land && t >= land)) this.audio.play('step', .38);
     } else {
-      const seconds = Math.min(.995, t / 1.92) * SOLO_SECONDS;
+      const seconds = Math.min(.995, t / AWAKEN_SECONDS) * SOLO_SECONDS;
       const c = beastCamera(seconds, [cls]);
-      const far = (cls === 'mage' ? 1.26 : 1.46) * Math.max(1, 1.52 / cam.aspect);
-      cam.position.set(c.right * far, c.up * far, -c.ahead * far);
-      cam.lookAt(0, BEASTS[cls].y * .8 + (cls === 'sword' || cls === 'priest' ? .83 : .3), -c.look);
+      const far = (cls === 'mage' ? 1.32 : 1.48) * Math.max(1, .87 / cam.aspect);
+      const swing = .35 * T.MathUtils.smoothstep(t, .52, AWAKEN_SECONDS);
+      cam.position.set((c.right * Math.cos(swing) + c.ahead * Math.sin(swing)) * far, c.up * far,
+        (c.right * Math.sin(swing) - c.ahead * Math.cos(swing)) * far);
+      const center = BEASTS[cls].y * .8 + (cls === 'sword' || cls === 'priest' ? 1.84 : .3);
+      cam.lookAt(0, center - .14 * Math.tan(cam.fov * Math.PI / 360) * Math.hypot(c.right, c.ahead) * far, .8 - 1.6 * seconds / SOLO_SECONDS);
+      cam.updateMatrixWorld(); // 카메라는 별도 배경이 아닌 본 장면에 붙어 있다.
       this.pack.update(beastPhase(seconds, 1), t, 0, 0, false);
       if (t - dt < .51 && t >= .51) this.audio.play('assemble', .46);
     }
