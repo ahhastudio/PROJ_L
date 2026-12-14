@@ -3,7 +3,7 @@ import { tr, bindText, bindAria } from '../i18n';
 // 메인 화면의 글자: 제목과 팻말에 얹힌 메뉴(그림은 title/art.webp).
 import './title.css';
 import artUrl from './title/art.webp';
-import logoUrl from './title/logo.webp';
+import { gameLogo } from './game-logo';
 import { OPTION_RANGE, type Options } from '../options';
 
 export interface TitleMenuOptions {
@@ -30,10 +30,8 @@ export class TitleMenu {
 
   constructor(private readonly o: TitleMenuOptions) {
     this.root.className = 'title-ui';
-    const logo = document.createElement('img');
-    logo.className = 'title-logo';
-    logo.src = logoUrl;
-    logo.alt = 'Lazy Hero';
+    const logo = gameLogo();
+    logo.classList.add('title-logo');
     this.sign.className = 'title-sign';
     const art = this.art, cover = document.createElement('div');
     art.className = 'title-art';

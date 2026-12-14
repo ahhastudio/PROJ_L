@@ -23,7 +23,10 @@ export function bindAria(el: HTMLElement, source: string): void {
 
 export function setLanguage(value: Language): void {
   if (language === value && document.documentElement.lang === value) return;
+  const previousTitle = tr('Lazy Hero');
   language = value;
+  // 디버그 모드의 저장 경고는 유지한다.
+  document.title = document.title.replace(previousTitle, tr('Lazy Hero'));
   document.documentElement.lang = value;
   for (const el of document.querySelectorAll<HTMLElement>('[data-i18n]')) el.textContent = tr(el.dataset.i18n!);
   for (const el of document.querySelectorAll<HTMLElement>('[data-i18n-aria]')) el.setAttribute('aria-label', tr(el.dataset.i18nAria!));
