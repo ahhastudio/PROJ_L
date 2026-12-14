@@ -93,6 +93,8 @@ export interface HudView {
   ready: readonly ClassId[];
   /** 다음 발사에 합류하기로 고른 동료 */
   joined: readonly ClassId[];
+  /** 마당에서 실제로 쉬는 영웅 */
+  resting?: readonly ClassId[];
   teamName?: string;
   /** 빨리 감기 배속(1이면 숨김) */
   fastForward: number;
@@ -279,6 +281,7 @@ export class Hud {
       slots[c] = { box, sub: el('span', 'hud-slot-sub', box) };
       el('span', 'hud-slot-key', box).textContent = String(i + 1);
       el('span', 'hud-slot-star', box).textContent = '★';
+      el('span', 'hud-slot-sleep', box, '<i>Z</i><i>z</i><i>z</i>').setAttribute('aria-hidden', 'true');
       // 캔버스가 아니므로 발사로 새지 않는다(전파는 막지 않는다: Input이 눌린 마우스 버튼을 따라간다)
       box.tabIndex = 0;
       box.addEventListener('keydown', event => {
@@ -432,6 +435,11 @@ export class Hud {
       if (s.box.dataset.state !== state) {
         s.box.dataset.state = state;
         (s.box.firstChild as HTMLElement).innerHTML = state === 'locked' ? ICON.lock : state === 'cleaning' ? ICON.broom : '';
+      }
+      const sleeping = state === 'active' && !v.raid && !!v.resting?.includes(cls);
+      if (sleeping !== s.box.classList.contains('resting')) {
+        s.box.classList.toggle('resting', sleeping);
+        s.box.setAttribute('aria-label', CLASS_LABEL[cls] + (sleeping ? ', resting' : ''));
       }
       s.box.classList.toggle('main', cls === v.main);
       s.box.classList.toggle('fresh', cls !== v.main && (v.fresh?.includes(cls) ?? false));

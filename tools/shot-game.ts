@@ -1502,6 +1502,11 @@ const gameAuto: Scenario = async (ctx) => {
   const manual = await waitState(ctx, '덜 모은 수동 공격이 마당에서 발사', (s) => s.stowed.length > 0);
   check(ctx, manual.mode === 'yard', `수동 덜 모은 공격도 카메라는 마당 (${manual.mode})`);
   await snap(ctx, 'game-auto-manual');
+  await page.evaluate(() => window.__game!.debugFrameDt(1 / 60));
+  await page.keyboard.press('Space');
+  const repeat = await frames(ctx, 3);
+  check(ctx, repeat.mode === 'yard' && repeat.stowed.length >= 2, '충전 없이 연속으로 쏴도 두 공격이 모두 마당에서 날아간다');
+  await page.evaluate(() => window.__game!.debugFrameDt(null));
 };
 
 // 주인공 네 명: 바꾸면 선두에 서고(그림), 발사하면 그 사람의 기술만 나간다(그림). 판은 결과까지 간다.
@@ -1604,7 +1609,7 @@ const gameCompanions: Scenario = async (ctx) => {
   check(ctx, Math.abs(saved - t1.gold) < 1e-6, `번 골드가 저장됐다 (${saved.toFixed(1)})`);
   await page.keyboard.press('Space');
   await waitState(ctx, '마당', (s) => s.mode === 'yard' && !s.treeOpen);
-  await page.evaluate((b) => window.__game!.debugFire(b, 0), PACK_BEARING);
+  await page.evaluate((b) => window.__game!.debugFire(b, 1), PACK_BEARING);
   const r0 = await waitState(ctx, '판', (s) => s.mode === 'run' || s.mode === 'result');
   check(ctx, r0.companionShots === 0, '판에서는 동료 기술이 없다');
   // 새 고용: 검사 혼자 → 다 사면 새 직업들의 초상화에 테두리
@@ -1665,15 +1670,17 @@ const gameRest: Scenario = async (ctx) => {
   await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
   await page.evaluate(() => window.__game!.debugFrameDt(0.25));
+  check(ctx, !(await visible(ctx, '.hud-slot-archer .hud-slot-sleep')), '휴식 전에는 해먹 앞에서도 깨어 있다');
   const r = await waitState(ctx, '가만히 있으면 논다', (s) => s.resting);
   check(ctx, r.gold > 0, `놀기 전까지는 벌었다 (${r.gold.toFixed(1)})`);
   const a = await frames(ctx, 10);
+  check(ctx, await page.locator('.hud-slot.resting').count() === 4 && await visible(ctx, '.hud-slot-archer .hud-slot-sleep'), '쉬는 네 명의 초상화에 Zzz가 나타난다');
   await snap(ctx, 'game-rest');
   const b = await frames(ctx, 40);
   check(ctx, b.resting && b.gold === a.gold, `노는 동안은 벌지 않는다 (${a.gold.toFixed(1)} → ${b.gold.toFixed(1)})`);
   await page.keyboard.press('Digit2');
   const w = await frames(ctx, 2);
-  check(ctx, !w.resting, '조작하면 다시 일한다');
+  check(ctx, !w.resting && await page.locator('.hud-slot.resting').count() === 0, '조작하면 다시 일하고 Zzz가 사라진다');
   await frames(ctx, 4);
   await snap(ctx, 'game-rest-wake');
   await waitState(ctx, '다시 번다', (s) => s.gold > b.gold);
@@ -1696,7 +1703,7 @@ const gameNapEnd: Scenario = async (ctx) => {
     };
     w();
   })()`);
-  await page.evaluate((b) => { window.__game!.debugFrameDt(1 / 20); window.__game!.debugFire(b, 0.2); }, PACK_BEARING);
+  await page.evaluate((b) => { window.__game!.debugFrameDt(1 / 20); window.__game!.debugFire(b, 1); }, PACK_BEARING);
   await page.waitForFunction(() => { const l = (window as unknown as { __nap: string[] }).__nap; return l.includes('black') && l[l.length - 1] === 'open'; }, undefined, { timeout: WAIT_MS * 2, polling: 200 });
   const log = await page.evaluate(() => (window as unknown as { __nap: string[] }).__nap.join('>'));
   check(ctx, log.endsWith('fade>black>fade>open'), `까맣게 닫혔다 → 열린다 (${log})`);
@@ -1712,7 +1719,7 @@ const gameBarrageEnd: Scenario = async (ctx) => {
   }, SAVE_KEY);
   await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
-  await page.evaluate(() => { window.__game!.debugFrameDt(1 / 12); window.__game!.debugAutoFire(false); window.__game!.debugFire(0.6, 0.3); });
+  await page.evaluate(() => { window.__game!.debugFrameDt(1 / 12); window.__game!.debugAutoFire(false); window.__game!.debugFire(0.6, 1); });
   await waitState(ctx, '날아간다', (x) => (x.lead ?? 0) > 10);
   await page.keyboard.down('KeyD');
   await waitState(ctx, '비행 중인 공격', (x) => x.stowed.length === 1);

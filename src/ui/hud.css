@@ -162,6 +162,18 @@ body:has(.touch-ui.on) :is(.hud-mapbtn, .hud-autobtn, .hud-codexbtn) .hud-tree-k
 .hud-slot.fresh { outline: 3px solid #fff; outline-offset: 3px; animation: hud-fresh 0.9s ease-in-out infinite alternate; }
 @keyframes hud-fresh { from { outline-color: rgba(255, 255, 255, 0.25); } to { outline-color: #fff; } }
 .hud-slot.main .hud-slot-star { display: block; }
+.hud-slot-sleep {
+  display: none; position: absolute; z-index: 3; bottom: calc(100% + 5px); right: 2px;
+  pointer-events: none; color: #fff8d7; font: italic 1000 16px/1 system-ui, sans-serif;
+  -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; filter: drop-shadow(0 2px 0 var(--ink));
+  transform: rotate(-13deg);
+}
+.hud-slot.resting .hud-slot-sleep { display: flex; align-items: flex-end; }
+.hud-slot-sleep i { paint-order: stroke fill; animation: hud-doze 2.6s ease-in-out infinite; }
+.hud-slot-sleep i:nth-child(2) { color: #b4efff; font-size: 15px; margin-bottom: 5px; animation-delay: -.25s; }
+.hud-slot-sleep i:nth-child(3) { color: #b4efff; font-size: 12px; margin-bottom: 10px; animation-delay: -.5s; }
+@keyframes hud-doze { 50% { transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .hud-slot-sleep i { animation: none; } }
 .hud-slot-sword { --c: #8fb8ff; }
 .hud-slot-archer { --c: #8fe08a; }
 .hud-slot-mage { --c: #ff9a5a; }
