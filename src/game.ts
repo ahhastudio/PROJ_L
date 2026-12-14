@@ -65,7 +65,7 @@ import { ResultPanel } from './ui/result';
 import { TreeScreen } from './ui/tree';
 import { TitleMenu } from './ui/title';
 import { loadOptions, saveOptions } from './options';
-import { launchBoost, ownedRelics, relicFrom } from './sim/relics';
+import { applyRelicCooldown, launchBoost, ownedRelics, relicFrom } from './sim/relics';
 import { Codex, codexUnseen } from './ui/codex';
 
 declare global {
@@ -721,7 +721,7 @@ export class Game {
     if (shot) {
       // 유물: 풀차지·자동 발사·다섯 번째 발사 위력
       const boost = launchBoost(this.stats.relic, shot.chargeRatio, !!shot.auto, this.shotNo++);
-      const launch = { ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch, boost };
+      const launch = { ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch, boost, shotNo: this.shotNo - 1 };
       // 자동 발사와 덜 모은 공격은 마당 화면 그대로 작은 창에서 날아간다. 끝까지 모은 공격과 합동기만 카메라가 따라간다.
       // 빈 창이 없으면 자동 발사는 이번은 쉬고, 직접 쏜 공격은 카메라가 따라간다
       if (shot.auto) this.launchToWindow(launch);
@@ -916,6 +916,7 @@ export class Game {
       launch.bearing, this.data, progress, from === 0 ? this.visitors.targets() : [], this.population, from, until);
     const sim = new RunSim(this.data, stats, load(0, reach), launch, members);
     sim.stream(reach, load);
+    sim.relics.breakTerrain = this.effects.breakTerrain;
     return sim;
   }
 
@@ -1172,6 +1173,7 @@ export class Game {
       this.freezeUnion = null;
     }
     this.view.onEvent(e);
+    applyRelicCooldown(e, this.progress, r.stats.relic);
     this.effects.onEvent(e, r.sim.projectiles);
     if (e.type === 'projEnd') {
       const p = r.sim.projectiles.find((x) => x.id === e.projId);
@@ -1345,6 +1347,7 @@ export class Game {
     const win = this.windows.find((w) => !w.busy)!;
     const p = this.progress, seed = this.fieldSeed();
     win.open(this.rig, r.sim.monsters, seed, p.landmarksDone);
+    r.sim.relics.breakTerrain = win.effects.breakTerrain;
     r.sim.onMore = ms => win.view.extendRun(ms);
     this.applyShotWidths(win.effects, r.stats);
     win.effects.life = (x) => shotLife(x, r.stats);
@@ -1384,6 +1387,7 @@ export class Game {
     // 실제 세계의 개체를 날아간 만큼 이어 불러온다(본 화면의 판과 같다)
     const sim = this.worldRun(launch, stats, [], done);
     const monsters = sim.monsters;
+    sim.relics.breakTerrain = win.effects.breakTerrain;
     sim.onMore = (ms) => win.view.extendRun(ms);
     const r: RunState = {
       sim, launch, finalAim: false, stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
@@ -1447,6 +1451,7 @@ export class Game {
       const m = r.sim.monsters[e.monsterId];
       if (m?.visitor) this.view.onImpact(e, m);
     }
+    applyRelicCooldown(e, this.progress, r.stats.relic);
     x.win.effects.onEvent(e, r.sim.projectiles);
     if (e.type === 'projEnd') {
       const p = r.sim.projectiles.find((q) => q.id === e.projId);
@@ -1551,6 +1556,7 @@ export class Game {
     // 습격 중에는 떼만 보인다(서 있는 들판 무리와 헷갈리지 않게)
     this.view.setHidden(true);
     this.world.setRaidTerrain(sim.terrain);
+    sim.relics.breakTerrain = this.effects.breakTerrain;
     this.horde.start(sim.monsters);
     this.effects.quiet = true;        // 수천 마리: 마리마다의 숫자·멈춤은 끈다
     this.applyShotWidths();
@@ -1708,6 +1714,7 @@ export class Game {
       this.sounds.fire(e.cls, members?.length ?? 1, e.cls !== 'union' && e.cls !== this.stats.main);
     }
     this.view.onEvent(e);
+    applyRelicCooldown(e, this.progress, this.stats.relic);
     this.effects.onEvent(e, sim.projectiles);
     if (e.type === 'item') {
       this.raidItems.onEvent(e);
@@ -1740,6 +1747,7 @@ export class Game {
 
   /** 습격 결과 반영·저장. 실패면 뽑힌 직업이 집 정리(빗자루질)에 들어간다. 알림만 띄우고 바로 마당으로. */
   private endRaid(): void {
+    this.effects.clearRelics();
     const sim = this.raid!.sim;
     const p = this.progress;
     this.population.standDown();

@@ -173,8 +173,6 @@ export interface RelicDef {
   id: string; name: string; rarity: RelicRarity; file: string;
   source: { kind: 'landmark' | 'wonder' | 'castle'; id: string };
   desc: string; hint: string; lore?: string;
-  /** 효과는 다음 단계에 만든다 */
-  phase2?: boolean;
   effects: NodeDef['effects'];
 }
 export interface GameData {
@@ -244,6 +242,10 @@ export interface PartyStats {
  * reachPower: 1000m마다 붙는 위력 비율, yardIncome: 마당에서 1분마다 받는 최고 한 판 골드 비율
  */
 export interface RelicStats {
+  /** 피해 계수, pull은 폭(m), freeze·haste는 초, echo·giant·reset·breath는 발동 확률 */
+  moons: number; split: number; flame: number; judgment: number; echo: number; lightning: number;
+  pull: number; eruption: number; element: number; haste: number; quake: number; freeze: number;
+  giant: number; reset: number; breath: number; knights: number;
   critChance: number; critDamage: number; boostFull: number; boostAuto: number; boostSun: number;
   greed: number; costMult: number; bossMult: number; reachPower: number; yardIncome: number;
 }
@@ -256,6 +258,7 @@ export interface Monster {
   id: number; key: string; type: string; d: number; x: number; wx: number; wy: number;
   hp: number; maxHp: number; gold: number;
   radius: number; height: number; demonic: boolean; blocksRoad: boolean; alive: boolean; burned: boolean;
+  frozen?: number;
   visitor?: true;
   worldId?: number;
   population?: import('./population').Population;
@@ -266,6 +269,9 @@ export interface Monster {
 }
 /** d·x는 발사 기준 좌표. ox·oy·bearing은 그 좌표계(발사 지점과 방위). */
 export interface Projectile {
+  extra?: 'moon' | 'echo';
+  giant?: number;
+  dragon?: boolean;
   id: number; cls: ShotClass; d: number; x: number;
   ox: number; oy: number; bearing: number;
   power: number; skipUntilD: number; alive: boolean;
@@ -286,7 +292,15 @@ export interface Projectile {
 }
 /** 기술이 땅에 닿았다 / 하늘로 날아갔다. */
 export type ProjEndReason = 'ground' | 'sky';
+export type RelicCue = {
+  type: 'relic';
+  kind: 'moon' | 'split' | 'flame' | 'judgment' | 'echo' | 'arc' | 'pull' | 'fuse' | 'eruption' | 'element' |
+    'time' | 'quake' | 'freeze' | 'giant' | 'reset' | 'breath' | 'knight';
+  wx: number; wy: number; radius: number;
+  tx?: number; ty?: number;
+};
 export type SimEvent =
+  | RelicCue
   | { type: 'launch'; cls: Attacker; projId: number }
   | { type: 'sanctuary'; reach: number }
   | { type: 'hit'; projId: number; monsterId: number; damage: number }
@@ -304,7 +318,7 @@ export type SimEvent =
   | { type: 'finished' };
 /** ox·oy: 발사 지점 세계 좌표, bearing: 방위(라디안, 흔들림 반영 후), chargeRatio: 0..1, pitch: 높낮이(라디안, 0 수평, 위 +) */
 /** boost: 유물이 더하는 발사 위력 배율(없으면 1) */
-export interface Launch { ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; boost?: number; }
+export interface Launch { ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; boost?: number; shotNo?: number; }
 export interface RunResult { distance: number; /** 쏜 방위(라디안) */ bearing?: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
 export interface Progress {
   population?: import('./population').PopulationSave;

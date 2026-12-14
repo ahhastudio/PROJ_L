@@ -1,6 +1,14 @@
 // 도감 유물: 얻는 곳(상자·중간보스·볼거리·인간 성)을 해낸 기록에서 가진 유물을 고른다(저장할 것이 따로 없다).
 // 효과는 computeStats가 노드와 같은 방식으로 붙인다.
-import type { GameData, Monster, Progress, RelicDef, RelicStats } from './types';
+import { tickCooldowns } from './unions';
+import type { GameData, Monster, Progress, RelicDef, RelicStats, SimEvent } from './types';
+
+/** 발동 당시 판의 수치를 쓰고, 실제 공유 중인 합동기 대기 시간에 한 번만 반영한다. */
+export function applyRelicCooldown(e: SimEvent, progress: Progress, r?: RelicStats): void {
+  if (e.type !== 'relic') return;
+  if (e.kind === 'reset') tickCooldowns(progress, Number.MAX_VALUE);
+  if (e.kind === 'time' && r) tickCooldowns(progress, r.haste);
+}
 
 /** 이 유물을 가졌는가: 얻는 곳을 이미 해냈다. */
 export function relicOwned(def: RelicDef, p: Progress): boolean {

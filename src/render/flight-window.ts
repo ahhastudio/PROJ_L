@@ -46,6 +46,7 @@ export class FlightWindow {
   /** 기술이 끝났다: 창을 바로 끈다. */
   close(): void {
     this.busy = false;
+    this.effects.clearRelics();
     this.effects.sync([]);
   }
 

@@ -1,3 +1,4 @@
+import type { RelicCombat } from './relic-combat';
 import { chargeMult } from './aim';
 import { maxShotDistance } from './field';
 import { SAVE_CAP } from './stats';
@@ -95,7 +96,7 @@ export function explodeAt(
     const reach = radius + m.radius;
     const dist = m.blocksRoad ? Math.abs(m.d - d) : Math.hypot(m.d - d, m.x - x);
     if (dist > reach || (!m.blocksRoad && h - m.height > radius)) continue;
-    const mult = (m.burned ? 1 + stats.combo.shatter : 1) * relicHitMult(stats.relic, projId, m);
+    const mult = (m.burned || m.frozen ? 1 + stats.combo.shatter : 1) * relicHitMult(stats.relic, projId, m);
     m.hp -= Math.min(damage * mult, m.hp);
     touched.push(m);
     if (m.hp <= 0) killMonster(m, by, stats, out);
@@ -148,7 +149,7 @@ function stepFireball(
     const x = hit.blocksRoad ? at : hit.radius > 10 ? Math.max(at - stats.mage.halfWidth, Math.min(at + stats.mage.halfWidth, hit.x)) : hit.x;
     const inSanctuary = stats.active.includes('priest') && hit.d <= stats.priest.reach;
     const damage = p.power * (inSanctuary ? 1 + stats.priest.powerSave : 1);
-    const spent = (hit.hp / (hit.burned ? 1 + stats.combo.shatter : 1)) * stats.mage.cost * powerCostFactor(p, hit, stats);
+    const spent = (hit.hp / (hit.burned || hit.frozen ? 1 + stats.combo.shatter : 1)) * stats.mage.cost * powerCostFactor(p, hit, stats);
     explodeAt(hit.d, x, stats.mage.radius, damage, 'mage', p.id, monsters, stats, out, p.slope === 0 ? 0 : projectileHeight(p, hit.d));
     p.d = hit.d;
     p.x = x;
@@ -170,9 +171,16 @@ function stepFireball(
  */
 export function stepProjectile(
   p: Projectile, monsters: Monster[], stats: PartyStats, b: Balance,
-  dt: number, slack: number, out: SimEvent[],
+  dt: number, slack: number, out: SimEvent[], relics?: RelicCombat,
 ): void {
   if (!p.alive) return;
+  const from = p.d, x = p.x, start = out.length;
+  relics?.pull(p, monsters, stats, dt, out);
+  if (p.giant && p.cls !== 'union') {
+    const base = stats[p.cls];
+    stats = { ...stats, [p.cls]: { ...base, halfWidth: base.halfWidth * p.giant,
+      ...(p.cls === 'mage' ? { radius: stats.mage.radius * p.giant } : {}) } };
+  }
   stepShot(p, monsters, stats, b, dt, slack, out);
   if (p.union?.move?.pulse) pulseAlong(p, monsters, stats, out);
   if (p.union && !p.alive && p.blast > 0) {
@@ -181,6 +189,7 @@ export function stepProjectile(
     explodeAt(p.d, p.x, p.union.blastRadius * k, p.blast * k, 'union', p.id, monsters, stats, out, h);
     p.blast = 0;
   }
+  relics?.after(p, from, x, monsters, stats, out, start);
 }
 
 /** 합동기가 나아간 만큼 터진다(UnionMove.pulse). */
@@ -213,6 +222,7 @@ function meetSeal(p: Projectile, lord: Monster, x: number, stats: PartyStats, ou
   p.d = lord.d;
   p.x = p.lane = x;
   p.blast = 0;
+  if (p.extra) { endProjectile(p, out); return; }
   if (fourAwake(stats, p.union?.members ?? [])) {
     lord.hp = 0;
     killMonster(lord, 'union', stats, out);
@@ -267,7 +277,7 @@ function stepShot(
       meetSeal(p, m, lane(m.d), stats, out);
       return;
     }
-    const mult = (m.burned ? 1 + stats.combo.shatter : 1) * (m.demonic ? (p.cls === 'priest' ? stats.priest.demonMult : move?.demon ?? 1) : 1) * relicHitMult(stats.relic, p.id, m);
+    const mult = (m.burned || m.frozen ? 1 + stats.combo.shatter : 1) * (m.demonic ? (p.cls === 'priest' ? stats.priest.demonMult : move?.demon ?? 1) : 1) * relicHitMult(stats.relic, p.id, m);
     const hpBefore = m.hp;
     const damage = Math.min(p.power * mult, hpBefore);
     m.hp = hpBefore - damage;
