@@ -7,6 +7,9 @@ export type { SpectacleTuning };
 
 export const MAX_TIER = 4;
 
+/** 3인 컷인 진행률. 왼쪽 동료, 오른쪽 동료, 주인공의 타격 순간을 카메라·동작·빛·소리가 공유한다. */
+export const TRIO_STRIKES = [.25, .5, .79] as const;
+
 const clamp01 = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
 const finite = (v: number): number => (Number.isFinite(v) ? v : 0);
 

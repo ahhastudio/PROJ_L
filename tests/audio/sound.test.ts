@@ -53,7 +53,7 @@ it.each([2, 3, 4])('%i인 컷인은 각 박자에 한 번만 반응하고 스킵
   const { director, cues } = setup();
   director.startCut();
   for (let f = 0; f <= 100; f++) director.cut(count, f / 100);
-  expect(cues()).toEqual(['slice', count === 3 ? 'late' : 'echo', 'lock', 'roar']);
+  expect(cues()).toEqual(count === 3 ? ['slice', 'rush', 'rush', 'roar'] : ['slice', 'echo', 'lock', 'roar']);
   director.startCut();
   director.skipCut();
   director.cut(count, 1);
@@ -141,4 +141,17 @@ it('재생 제한으로 건너뛴 공격은 다음 소리를 소모하지 않고
   expect(takes[3]).toBe(takes[0]);
   expect(gains[2]).toBeLessThan(gains[1]);
   expect(gains[4]).toBe(gains[1]);
+});
+
+it('3인 컷인은 동료 둘의 돌진음을 좌우로 나누고 중앙에서 마무리한다', () => {
+  const { director, out, cues } = setup();
+  director.startCut();
+  director.cut(3, .24);
+  expect(cues()).toEqual(['slice']);
+  director.cut(3, .25);
+  expect(out.play.mock.calls[1][3]).toBeLessThan(0);
+  director.cut(3, .5);
+  expect(out.play.mock.calls[2][3]).toBeGreaterThan(0);
+  director.cut(3, .79);
+  expect(cues().at(-1)).toBe('roar');
 });

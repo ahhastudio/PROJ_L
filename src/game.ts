@@ -36,7 +36,7 @@ import { StowGate, YardTally } from './barrage';
 import { STRIKE_AT } from './render/hero-pose';
 import { Blackout, FADE_OUT } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
-import { BeastFlight, SOLO_SECONDS, beastCamera } from './beast-phase';
+import { BeastFlight, SOLO_SECONDS, SQUAD_MERGE, beastCamera } from './beast-phase';
 import { formationCenter } from './formation';
 import { Population, type WorldPoint } from './sim/population';
 import { ARRIVAL_RANGE, YardVisitors } from './sim/yard-visitors';
@@ -612,7 +612,7 @@ export class Game {
       const lock = castleAim({ ox: this.x, oy: this.y, bearing: this.viewBearing, pitch: firedPitch(this.pitch, this.data.balance.camera), chargeRatio: this.charge }, this.data.zones.demonLordAt);
       if (lock) { hud.teamName = 'Castle locked'; hud.onTarget = true; }
     }
-    if (this.spectacle.cutting && hasTeamCut(this.spectacle.cutIn.count)) {
+    if (this.spectacle.squadTransition || (this.spectacle.cutting && hasTeamCut(this.spectacle.cutIn.count))) {
       hud.phase = 'hidden';
       if (this.run?.finalAim) hud.guardianCut = this.spectacle.cutIn.progress;
     }
@@ -1004,14 +1004,14 @@ export class Game {
     this.viewBearing = launch.bearing;
     // 합동기는 참여자들의 얼굴 컷인부터(그동안 판은 멈춘다). 그다음 공격 박자, 그다음 추적.
     if (union) this.party.assemble(union.members);
-    if (this.spectacle.launch(launch.chargeRatio, union?.members)) this.sounds.startCut();
+    const full = launch.chargeRatio >= 1;
+    const open = full || union ? openBeasts(p, this.data) : [];
+    if (this.spectacle.launch(launch.chargeRatio, union?.members, open)) this.sounds.startCut();
     this.beat.start(beatSeconds(this.spectacle.tier, this.data.balance.spectacle), union !== null);
     this.party.setCharge(union ? 1 : 0, union?.members);
-    const full = launch.chargeRatio >= 1;
-    const open = full || (union && union.members.length < 4) ? openBeasts(p, this.data) : [];
     this.effects.setBeasts(open, full, !union && full ? this.stats.main : undefined);
     this.beastShot = -1;
-    this.beastFlight.start(union && full ? union.members.filter((c) => open.includes(c)).length : 0);
+    this.beastFlight.start(union && full ? union.members.filter((c) => open.includes(c)).length : 0, union?.members.length === 4);
     this.effects.setFlightSpeed(this.stats.flightSpeed);
     this.party.setPose(launch.ox, launch.oy, launch.bearing);
     this.stowGate.reset();
@@ -1030,14 +1030,23 @@ export class Game {
     const w = toWorld(lead.d, lead.x, lead.ox, lead.oy, lead.bearing);
     r.leadWx = w.wx; r.leadWy = w.wy; r.leadH = h;
     const fx = Math.sin(lead.bearing), fy = Math.cos(lead.bearing);
-    const c = beastCamera(seconds, beasts), far = Math.min(2.2, Math.max(1, 1.2 / this.stage.camera.aspect));      // 좁은 화면에서는 더 물러난다
-    c.ahead *= far; c.right *= far; c.up *= far;
+    const squad = r.sim.union?.members.length === 4;
+    const c = beastCamera(seconds, beasts, squad, this.stage.camera.aspect);
     const up = h - this.data.balance.shot.launchHeight;
     // 화면 좌표: x = sim x, z = -sim y. 오른쪽 = (fy, -fx)
     this.poseEye.set(fx * c.ahead + fy * c.right, Math.max(1.4, c.up + up), -(fy * c.ahead - fx * c.right));
-    this.poseLook.set(fx * c.look, 1 + up, -fy * c.look);
+    this.poseLook.set(fx * c.look, c.lookY + up, -fy * c.look);
     this.rig.setStatic(this.poseEye, this.poseLook, w.wx, w.wy);
     this.rig.snap();
+    if (squad) {
+      const shot = seconds < SQUAD_MERGE ? 0 : 1;
+      if (shot !== this.beastShot) {
+        this.beastShot = shot;
+        this.audio.play(shot ? 'assemble' : 'rush', .73);
+        this.spectacle.flash(shot ? .2 : .56);
+      }
+      return;
+    }
     this.sounds.beasts(seconds, beasts);
     const shot = Math.floor(seconds / SOLO_SECONDS);
     if (shot !== this.beastShot) { this.beastShot = shot; if (shot <= beasts.length) { this.rig.shake(0.5); this.spectacle.flash(0.35); } }
@@ -1114,7 +1123,7 @@ export class Game {
       this.followLead(dt);
       if (this.beastFlight.cutsBack) this.rig.snap();
     }
-    this.spectacle.run(dt, speed, follow && !sim.finished, this.effects.chainLevel);
+    this.spectacle.run(dt, speed, follow && !sim.finished, this.effects.chainLevel, this.beat.holdsYard);
     if (!follow) return;
     if (sim.finished) {
       r.linger += dt;

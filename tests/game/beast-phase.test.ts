@@ -95,3 +95,33 @@ describe('BeastFlight: 판에서 신수가 나는 구간', () => {
     expect(f.cutsBack).toBe(false);
   });
 });
+
+describe('4인 합동기의 신수 대열', () => {
+  it('세로 화면에서도 네 신수가 보이도록 물러나고 합체할 때는 홈 위치로 돌아온다', () => {
+    const end = beastSeconds(4, true);
+    const camera = (t: number, aspect: number) => beastCamera(t, CLASS_ORDER, true, aspect);
+    expect(camera(0, .46).ahead).toBeGreaterThan(camera(0, 1.78).ahead * 2);
+    expect(camera(1.25, 1.78).right).toBeGreaterThan(camera(.52, 1.78).ahead);
+    expect(camera(end, .46)).toEqual(camera(end, 1.78));
+    expect(camera(end, .46).lookY).toBeCloseTo(chaseView(0).lookY);
+  });
+
+  it.each([1, 2, 3, 4])('신수 %i마리가 정면에서 함께 달리고 카메라가 옆을 지나 뒤에 도착하면 합쳐진다', count => {
+    const cast = CLASS_ORDER.slice(0, count);
+    const end = beastSeconds(count, true);
+    expect(beastPhase(0, count, true)).toMatchObject({ solo: -1, grow: 1, light: 0 });
+    const front = beastCamera(0, cast, true);
+    expect(front.ahead).toBeGreaterThan(0);
+    expect(front.right).toBeCloseTo(0);
+    const side = beastCamera(1.25, cast, true);
+    expect(side.ahead).toBeCloseTo(0);
+    expect(side.right).toBeGreaterThan(10);
+    expect(beastCamera(2.2, cast, true).ahead).toBeLessThan(0);
+    expect(beastPhase(2.2, count, true).light).toBe(0);
+    expect(beastPhase(end, count, true).twist).toBe(1);
+    const rear = beastCamera(end, cast, true);
+    expect(rear.ahead).toBeCloseTo(-chaseView(0).back);
+    expect(rear.right).toBeCloseTo(0);
+    expect(rear.look).toBeCloseTo(chaseView(0).ahead);
+  });
+});

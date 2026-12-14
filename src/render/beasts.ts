@@ -191,6 +191,11 @@ function bodyMotion(kind: BeastKind, t: number, i: number): { y: number; pitch: 
   }
 }
 
+// 정면에서는 날개를 펼 공간을 두고, 옆에서는 지상과 공중 두 쌍이 각각 앞뒤로 엇갈리게 한다.
+const SQUAD_LANE: Record<ClassId, readonly [number, number]> = {
+  sword: [-10, -3], archer: [-5, -4], mage: [5, 3], priest: [10, 3],
+};
+
 export class BeastPack {
   readonly group = new THREE.Group();
   private readonly beasts = new Map<ClassId, Beast>();
@@ -275,6 +280,13 @@ export class BeastPack {
     }
   }
 
+  /** 4분할 칸에서 한 신수만 정면으로 달린다. 굵은 만화 테두리와 배경은 화면 셰이더가 그린다. */
+  portrait(cls: ClassId, seconds: number): void {
+    this.setMembers([cls], [cls]);
+    this.update({ solo: 0, shot: .5, grow: 1, light: 0, twist: 0 }, seconds, 0, 0, false);
+    this.splash.visible = false;
+  }
+
   /** spin: 나선이 지금 돈 각도, radius: 나선 반지름(m), flies: 꼬인 뒤에도 나선을 이끌고 난다. */
   update(p: BeastPhase, time: number, spin: number, radius: number, flies: boolean): void {
     this.group.visible = p.light < 1 || p.twist < 1 || flies;
@@ -308,13 +320,15 @@ export class BeastPack {
       // 달릴 때의 나란한 자리 → 나선의 자기 팔 자리
       const gap = n > 2 ? 6.8 : 6;
       const lift = b.look.kind === 'phoenix' ? 6.6 : b.look.kind === 'dragon' ? 5.2 : 0;
-      const side = (i - (n - 1) / 2) * gap + m.drift;
+      const lane = n === 4 ? SQUAD_LANE[cls] : undefined;
+      const side = (lane ? lane[0] : (i - (n - 1) / 2) * gap) + m.drift;
+      const depth = lane ? lane[1] : b.look.kind === 'phoenix' ? -3.3 : -.8;
       const a = spin + (i / n) * Math.PI * 2;
       const k = p.light;
       b.holder.position.set(
         side * (1 - k) + Math.cos(a) * radius * k,
         ((mine ? b.look.y + lift : 0) + hop) * (1 - k) + Math.sin(a) * radius * k,
-        (1 - p.grow) * 6 + ((Math.abs(i - (n - 1) / 2) > 1 ? 1.4 : -0.8) + (b.look.kind === 'phoenix' ? -2.5 : 0) + m.surge) * (1 - k) - (flies ? 1.2 * p.twist : 0),
+        (1 - p.grow) * 6 + (depth + m.surge) * (1 - k) - (flies ? 1.2 * p.twist : 0),
       );
       // 나선으로 모일수록 제 몸짓은 잦아든다. 나선을 이끌 때는 등이 바깥을 본다
       b.holder.rotation.set(m.pitch * (1 - k), m.yaw * (1 - k), m.roll * (1 - k));

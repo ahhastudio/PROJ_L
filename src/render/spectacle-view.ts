@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { ClassId, SpectacleTuning } from '../sim/types';
 import { CLASS_ORDER } from '../sim/types';
 import {
-  CutIn, HitStop, MAX_TIER, chargeLayers, cutInSeconds, flightFx, hasTeamCut, newChargeLayers, newFlightFx, perTier,
+  CutIn, HitStop, MAX_TIER, TRIO_STRIKES, chargeLayers, cutInSeconds, flightFx, hasTeamCut, newChargeLayers, newFlightFx, perTier,
 } from '../spectacle';
 import type { Actor } from './assets';
 import type { Party } from './actors';
@@ -29,6 +29,10 @@ export class SpectacleView implements ImpactSink {
   private readonly screen: ScreenFx;
   private readonly spirits = new BeastPack();
   private spiritTime = 0;
+  private readonly panels: (ClassId | undefined)[] = [];
+  private bridge = false;
+  private bridgeTime = 0;
+  get squadTransition(): boolean { return this.bridge && !this.cutIn.active; }
   private readonly chargeFx: ChargeFx;
   private readonly cutRenderer: CutInRenderer;
   private readonly layers = newChargeLayers();
@@ -153,7 +157,10 @@ export class SpectacleView implements ImpactSink {
    * 발사(판 시작). 합동기(union: 참여자)면 그들의 얼굴 컷인을 시작하고 true(차지 자세와 연출은 컷인이 끝날 때까지 붙잡아 둔다).
    * 혼자 쏘면 곧바로 화각 차기.
    */
-  launch(ratio: number, union: readonly ClassId[] = []): boolean {
+  launch(ratio: number, union: readonly ClassId[] = [], open: readonly ClassId[] = []): boolean {
+    this.panels.length = 0;
+    this.bridgeTime = 0;
+    this.bridge = false;
     this.wasFull = false;
     this.spirits.group.visible = false;
     this.heldRatio = ratio;
@@ -166,6 +173,7 @@ export class SpectacleView implements ImpactSink {
     for (const m of cast) {
       const i = this.cutObjects.length;
       this.screen.state.cutColors[i].set(this.t.colors[m.cls]);
+      if (cast.length === 4 && open.includes(m.cls) && this.spirits.ready) this.panels[i] = m.cls;
       if (hasTeamCut(cast.length)) {
         this.cutActors.push(m.actor);
         if (i < 3) this.screen.state.cutClasses.setComponent(i, CLASS_ORDER.indexOf(m.cls));
@@ -173,6 +181,7 @@ export class SpectacleView implements ImpactSink {
       this.cutObjects.push(m.actor.object);
     }
     const n = this.cutObjects.length;
+    this.bridge = ratio >= 1 && this.panels.length > 0;
     if (n > 0) {
       this.cutIn.start(cutInSeconds(n, this.t), n);
       this.firstCutFrame = true;
@@ -187,6 +196,7 @@ export class SpectacleView implements ImpactSink {
   /** 발사 입력: 컷인을 건너뛴다. */
   skip(): void {
     this.debugFreezeCut = -1;          // 스크린샷용 붙잡기도 풀어 건너뛰기가 실제로 끝나게
+    this.bridge = false;
     this.cutIn.skip();
   }
 
@@ -205,7 +215,7 @@ export class SpectacleView implements ImpactSink {
   }
 
   /** 판 한 프레임(그리고 결과 화면): 속도선·추적 화각·속도 흔들림·연속 처치 맥동, 컷인 조각. speed: 보이는 속도(m/s). */
-  run(dt: number, speed: number, flying: boolean, chain: number): void {
+  run(dt: number, speed: number, flying: boolean, chain: number, holdingYard = false): void {
     const s = this.screen.state;
     const f = flightFx(this.tierValue, speed, this.t, this.flight);
     const target = flying && !this.cutIn.active ? f.lines : 0;
@@ -225,6 +235,11 @@ export class SpectacleView implements ImpactSink {
     s.pulse = chain * (0.8 * this.tierValue / MAX_TIER);
     s.tint.copy(this.leaderColor());
     s.keep = this.cutIn.active ? 0 : KEEP * this.held;
+    // 발사 준비 동작이 끝날 때까지 분할 화면을 유지해 정면 질주 사이에 마당이 끼지 않게 한다.
+    if (this.bridge && !this.cutIn.active) {
+      this.bridge = holdingYard;
+      this.bridgeTime += dt;
+    }
     this.updateCutState();
     this.decayFlash(dt);
   }
@@ -246,6 +261,7 @@ export class SpectacleView implements ImpactSink {
   /** 판이 끝나 마당으로: 남은 컷인·멈춤을 정리한다. */
   reset(): void {
     if (this.cutIn.active) this.endCut();
+    this.bridge = false;
     this.cutIn.cancel();
     this.hitStopper.reset();
     this.held = 0;
@@ -258,20 +274,20 @@ export class SpectacleView implements ImpactSink {
   beforeRender(dt: number): void {
     this.avgDt += (dt - this.avgDt) * 0.1;
     this.frameNo++;
-    if (this.cutIn.active) this.stage.resize();
+    if (this.cutIn.active || this.bridge) this.stage.resize();
     this.stage.overlayCoversScene = coversScene(this.screen.state);
     // 느린 기기(평균 24fps 미만)에서는 컷인 얼굴을 두 프레임에 한 번만 다시 그린다(그림은 남아 있다)
     const slow = this.avgDt > 1 / 24;
-    // 짧은 합류 동작에서는 프레임을 거르면 자고 있는 표정으로 발사할 수 있다.
     const trio = this.cutActors.length === 3;
     const squad = this.cutActors.length === 4;
     const t = this.screen.state.cutProgress;
-    const arriving = trio && t >= 0.18 && t < 0.66;
-    if (this.cutIn.active && (!slow || squad || arriving || (this.frameNo & 1) === 0 || this.firstCutFrame)) {
+    // 느린 기기에서도 세 번의 타격과 이탈 동작은 생략하지 않는다.
+    const pushing = trio && TRIO_STRIKES.some(hit => t >= hit - .09 && t < hit + .13);
+    if ((this.cutIn.active || this.bridge) && (!slow || squad || pushing || (this.frameNo & 1) === 0 || this.firstCutFrame)) {
       this.firstCutFrame = false;
       try {
         this.cutActors.forEach((a, i) => a.setCutPose?.(t, trio ? i : undefined, squad ? i : undefined));
-        this.cutRenderer.render(this.cutObjects, t, this.party.members.map((m) => m.actor.object));
+        this.cutRenderer.render(this.cutObjects, t, this.party.members.map((m) => m.actor.object), this.panels);
       } finally {
         for (const a of this.cutActors) a.setCutPose?.(null);
       }
@@ -309,13 +325,13 @@ export class SpectacleView implements ImpactSink {
 
   private updateCutState(): void {
     const s = this.screen.state;
-    if (!this.cutIn.active) { s.cutCount = 0; return; }
+    if (!this.cutIn.active && !this.bridge) { s.cutCount = 0; return; }
     s.cutCount = this.cutIn.count;
-    s.cutProgress = cutActProgress(s.cutCount, this.cutIn.progress);
+    s.cutProgress = this.squadTransition ? 1 + this.bridgeTime / this.cutIn.total : cutActProgress(s.cutCount, this.cutIn.progress);
     for (let i = 0; i < MAX_CUT_SLIVERS; i++) s.cutAppear[i] = s.cutCount === 4
-      ? THREE.MathUtils.smoothstep(s.cutProgress, i * .025, i * .025 + .072)
+      ? (this.panels[i] ? 1 : 0)
       : i < s.cutCount ? this.cutIn.appear(i) : 0;
-    s.cutOut = this.cutIn.out;
+    s.cutOut = this.bridge ? 0 : this.cutIn.out;
   }
 
   private lightningFlash(): void {
