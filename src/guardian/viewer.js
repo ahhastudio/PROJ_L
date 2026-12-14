@@ -1,3 +1,4 @@
+import { makeGuardian } from './custom.js';
 import { applyLook, inkPass } from './ink.js';
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -50,46 +51,117 @@ let index = -1,
   action,
   playing = true,
   last = 0;
-const pool = [],
+const pool = {},
   loader = new GLTFLoader(),
   center = new T.Vector3(),
   size = new T.Vector3();
-let mode = 'both',
+const ids = ['tiger', 'phoenix', 'dragon', 'tortoise'];
+const names = { normal: '원본', ink: '게임풍', custom: '직접 제작' };
+const modes = {
+  both: ['normal', 'ink', 'custom'],
+  pair: ['ink', 'custom'],
+  normal: ['normal'],
+  ink: ['ink'],
+  custom: ['custom'],
+};
+const drawInk = inkPass(r);
+const customCamera = camera.clone(),
+  origin = new T.Vector3(),
+  viewDir = new T.Vector3();
+const handmade = [];
+let preference = 'both',
+  panels = [],
+  level = 5,
+  guardian,
+  seconds = 0,
+  dirty = true,
   tall = false,
   W = 1,
   H = 1;
-const drawInk = inkPass(r);
-let dirty = true;
 controls.addEventListener('change', () => (dirty = true));
+
 function frame() {
-  dirty = true;
-  const w = Math.max(2, canvas.clientWidth),
-    h = Math.max(2, canvas.clientHeight);
+  const w = canvas.clientWidth,
+    h = canvas.clientHeight;
+  if (!w || !h || !panels.length) return;
   r.setSize(w, h, false);
   tall = w < h * 1.08;
   by('app').classList.toggle('tall', tall);
-  W = mode === 'both' && !tall ? Math.floor(w / 2) : w;
-  H = mode === 'both' && tall ? Math.floor(h / 2) : h;
-  const v =
-    1.1 * Math.max(size.y, (Math.hypot(size.x, size.z) * H) / W, (size.z + size.x) * 0.29, 0.05);
-  camera.left = (-v * W) / H / 2;
-  camera.right = -camera.left;
-  camera.top = v / 2;
-  camera.bottom = -v / 2;
-  camera.updateProjectionMatrix();
+  W = tall ? w : Math.floor(w / panels.length);
+  H = tall ? Math.floor(h / panels.length) : h;
+  canvas.parentElement.style.backgroundSize = tall
+    ? '100% ' + 100 / panels.length + '%'
+    : 100 / panels.length + '% 100%';
+  dirty = true;
+}
+
+function updateLayout() {
+  const mode = info[index] ? preference : 'custom';
+  panels = modes[mode];
+  for (const key of Object.keys(modes)) {
+    by(key).setAttribute('aria-pressed', key === mode);
+    by(key).hidden = !info[index] && key !== 'custom';
+  }
+  by('app').dataset.mode = mode;
+  by('panels').replaceChildren(
+    ...panels.map((key) => {
+      const panel = document.createElement('div');
+      panel.id = key + 'Label';
+      const title = document.createElement('b');
+      title.textContent = names[key];
+      panel.append(title);
+      return panel;
+    }),
+  );
+  const external = mode !== 'custom';
+  const own = panels.includes('custom');
+  by('select').hidden = by('sourceInfo').hidden = by('dl').hidden = !external;
+  by('count').hidden = own;
+  by('levels').hidden = by('credit').hidden = !own;
+  if (own) {
+    const move = ['질주', '비행', '비행', '헤엄'][index];
+    by('customLabel').firstChild.textContent = '직접 제작 · Lv. ' + level;
+    by('credit').textContent =
+      '직접 제작 · Lazy Hero · ' + move + (external ? '  /  동작 선택은 원본과 게임풍에 적용' : '');
+  }
+  frame();
 }
 function aim(a) {
   camera.zoom = 1;
-  controls.target.copy(center);
-  camera.position.set(Math.sin(a) * 30, a === 0 ? 1.5 : 5, Math.cos(a) * 30).add(center);
+  camera.position.set(Math.sin(a) * 30, a === 0 ? 1.5 : 5, Math.cos(a) * 30).add(controls.target);
   controls.update();
-  frame();
-  if (a === 0) {
-    const height = Math.max(size.y + 0.05 * size.z, (size.x * H) / W);
-    camera.zoom = Math.max(1, (camera.top - camera.bottom) / (height * 1.15));
-    camera.updateProjectionMatrix();
-  }
+  dirty = true;
 }
+// Keep direction and zoom locked, fitting the two different silhouettes independently.
+// Use the full-grown envelope at all ranks so growth remains visible.
+function fit(cam, span) {
+  const x = Math.abs(viewDir.x),
+    z = Math.abs(viewDir.z);
+  const side = Math.hypot(x, z);
+  const width = (span.x * z + span.z * x) / Math.max(0.001, side);
+  const height =
+    span.y * side + (Math.abs(viewDir.y) * (span.x * x + span.z * z)) / Math.max(0.001, side);
+  const v = 1.1 * Math.max(0.1, height, (width * H) / W);
+  cam.left = (-v * W) / H / 2;
+  cam.right = -cam.left;
+  cam.top = v / 2;
+  cam.bottom = -v / 2;
+  cam.updateProjectionMatrix();
+}
+for (const key of Object.keys(modes))
+  by(key).onclick = () => {
+    if (!info[index]) return;
+    preference = key;
+    updateLayout();
+  };
+const levelButtons = document.querySelectorAll('#levels button');
+function setLevel(n) {
+  level = n;
+  levelButtons.forEach((button, i) => button.setAttribute('aria-pressed', i + 1 === level));
+  if (guardian) updateLayout();
+}
+levelButtons.forEach((button, i) => (button.onclick = () => setLevel(i + 1)));
+setLevel(5);
 const bounds = new WeakMap();
 function clip(name) {
   mixer.stopAllAction();
@@ -108,34 +180,32 @@ function clip(name) {
   box.getCenter(center);
   box.getSize(size);
   mixer.setTime(0.11);
+  controls.target.copy(center);
+  seconds = 0.11;
   aim(index === 1 ? 0.53 : 0.82);
 }
-for (const key of ['normal', 'both', 'ink']) {
-  by(key).onclick = () => {
-    mode = key;
-    by('app').dataset.mode = mode;
-    for (const m of ['normal', 'both', 'ink']) by(m).setAttribute('aria-pressed', m === mode);
-    frame();
-  };
+function fetchAsset(file) {
+  const url = './guardians/' + file;
+  pool[file] ??= loader.loadAsync(url).catch((error) => {
+    delete pool[file];
+    throw error;
+  });
+  return pool[file];
 }
 async function load(i) {
   if (i === index) return;
   index = i;
-  const [name, link, def, tris] = info[i];
-  const file = name.toLowerCase().replace(' ', '-') + '.glb';
-  const url = './guardians/' + file;
   by('app').dataset.ready = '';
   by('status').hidden = false;
   by('status').textContent = '모델 불러오는 중…';
-  by('select').disabled = by('time').disabled = true;
-  by('dl').hidden = true;
+  by('time').disabled = by('select').disabled = true;
   document.querySelectorAll('nav button').forEach((b, k) => b.setAttribute('aria-pressed', k === i));
-  let asset;
+  const [name, link, def, tris] = info[i] ?? [];
+  const file = name?.toLowerCase().replace(' ', '-') + '.glb';
+  let asset, custom;
   try {
-    pool[i] ??= loader.loadAsync(url);
-    asset = await pool[i];
+    [custom, asset] = await Promise.all([fetchAsset('lazy-hero.glb'), name ? fetchAsset(file) : null]);
   } catch (err) {
-    pool[i] = null;
     if (i !== index) return;
     index = -1;
     by('status').textContent = '불러오지 못했어요. 위에서 신수를 다시 선택해 주세요.';
@@ -145,21 +215,31 @@ async function load(i) {
   if (i !== index) return;
   mixer?.stopAllAction();
   model?.removeFromParent();
-  model = asset.scene;
-  model.animations = asset.animations;
-  sc.add(model);
-  mixer = new T.AnimationMixer(model);
-  by('src').textContent = name + ' · vinish.dev';
-  by('src').href = 'https://vinish.dev/free-3d-models/' + link;
-  by('dl').download = file;
-  by('dl').href = url;
-  by('dl').hidden = false;
-  by('count').textContent = tris.toLocaleString('ko-KR') + ' tris';
-  by('select').replaceChildren(
-    ...asset.animations.map((a) => new Option(labels[a.name] || a.name, a.name, false, a.name === def)),
-  );
-  clip(def);
-  by('select').disabled = by('time').disabled = false;
+  guardian = handmade[i] ??= makeGuardian(custom, ids[i]);
+  model = asset?.scene;
+  action = mixer = null;
+  if (asset) {
+    model.animations = asset.animations;
+    sc.add(model);
+    mixer = new T.AnimationMixer(model);
+    by('src').textContent = name + ' · vinish.dev';
+    by('src').href = 'https://vinish.dev/free-3d-models/' + link;
+    by('dl').download = file;
+    by('dl').href = './guardians/' + file;
+    by('count').textContent = tris.toLocaleString('ko-KR') + ' tris';
+    by('select').replaceChildren(
+      ...asset.animations.map(
+        (a) => new Option(labels[a.name] || a.name, a.name, false, a.name === def),
+      ),
+    );
+    clip(def);
+  } else {
+    seconds = 0;
+    controls.target.copy(origin);
+    aim(0.82);
+  }
+  updateLayout();
+  by('time').disabled = by('select').disabled = false;
   by('status').hidden = true;
   by('app').dataset.ready = i;
 }
@@ -170,8 +250,7 @@ by('pause').onclick = () => {
 };
 by('front').onclick = () => aim(0);
 by('side').onclick = () => aim(Math.PI / 2);
-by('angle').onclick = () => aim(0.95);
-const ids = ['tiger', 'phoenix', 'dragon'];
+by('angle').onclick = () => aim(0.82);
 document.querySelectorAll('nav button').forEach((button, i) => {
   button.onclick = () => {
     history.replaceState(null, '', '#' + ids[i]);
@@ -179,34 +258,47 @@ document.querySelectorAll('nav button').forEach((button, i) => {
   };
 });
 new ResizeObserver(frame).observe(canvas);
+function duration() {
+  return action && by('app').dataset.mode !== 'custom' ? action.getClip().duration : guardian.duration;
+}
 by('time').oninput = (e) => {
   if (playing) by('pause').click();
-  mixer.setTime(Math.min(0.99999, +e.target.value) * action.getClip().duration);
+  seconds = Math.min(0.99999, +e.target.value) * duration();
+  mixer?.setTime(seconds);
   dirty = true;
 };
 function render(t) {
-  if (playing && mixer && by('app').dataset.ready !== '')
-    mixer.update(Math.min(0.06, (t - last) / 1000));
+  const delta = Math.min(0.06, (t - last) / 1000);
   last = t;
   controls.update();
-  if ((playing || dirty) && model && by('app').dataset.ready !== '') {
+  if ((playing || dirty) && guardian && by('app').dataset.ready !== '') {
     dirty = false;
-    by('time').value = action.time / action.getClip().duration;
+    if (playing) {
+      seconds += delta;
+      mixer?.update(delta);
+    }
+    by('time').value = (seconds % duration()) / duration();
+    viewDir.copy(camera.position).sub(controls.target).normalize();
     r.setScissorTest(true);
-    const panel = (x, y) => {
+    panels.forEach((panel, i) => {
+      const x = tall ? 0 : W * i,
+        y = tall ? H * (panels.length - i - 1) : 0;
       r.setViewport(x, y, W, H);
       r.setScissor(x, y, W, H);
-    };
-    if (mode !== 'ink') {
-      panel(0, mode === 'both' && tall ? H : 0);
-      applyLook(model, index, false);
-      r.render(sc, camera);
-    }
-    if (mode !== 'normal') {
-      panel(mode === 'both' && !tall ? W : 0, 0);
-      applyLook(model, index, true);
-      drawInk(sc, camera, W, H, r.getPixelRatio());
-    }
+      if (panel === 'custom') {
+        guardian.pose(seconds, level);
+        customCamera.position.copy(viewDir).multiplyScalar(30);
+        customCamera.quaternion.copy(camera.quaternion);
+        customCamera.zoom = camera.zoom;
+        fit(customCamera, guardian.size);
+        r.render(guardian.scene, customCamera);
+      } else {
+        fit(camera, size);
+        applyLook(model, index, panel === 'ink');
+        if (panel === 'ink') drawInk(sc, camera, W, H, r.getPixelRatio());
+        else r.render(sc, camera);
+      }
+    });
     r.setScissorTest(false);
   }
   requestAnimationFrame(render);
