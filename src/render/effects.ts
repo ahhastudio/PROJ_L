@@ -793,6 +793,9 @@ export class Effects {
       v.anim[0].visible = v.anim[2].visible = ph.twist > 0 && (ph.twist < 1 || !v.body);
       if (v.body) {
         v.body.group.visible = ph.twist >= 1;
+        if (v.body.group.visible && v.body.minHeight) {
+          v.group.position.y = Math.max(v.group.position.y, v.body.minHeight(v.group.scale.y));
+        }
         v.body.update(t, v.lastD);
       }
       v.anim[1].scale.setScalar(Math.max(0.001, 2.6 * ph.light * (1 + Math.sin(t * 22) * 0.12)));

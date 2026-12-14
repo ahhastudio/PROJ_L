@@ -2,11 +2,11 @@
 // 판 중에는 발사선 몬스터(RunSim 목록)의 체력·생사를 key로 덮어쓴다. 같은 몬스터는 판 전후로 같은 배우다.
 //
 // 처치: 보통 몬스터는 눌렸다 공중으로 튀고, 이벤트 대상·마왕은 쓰러지는 동작을 보인다.
-// 표시 한도: 초점에서 가까운 순으로 상세 배우 DETAIL_MAX마리, 그 밖 MARKER_RANGE까지는 종류마다 한 번에 그리는 값싼 몸(인스턴스 메시).
+// 표시 한도: 초점에서 가까운 순으로 개별 동작 DETAIL_MAX마리, 그 밖은 같은 모델을 종류별로 묶어 그린다.
 // 기술을 빨리 따라가도 프레임 일이 묶이도록:
 //  - 들판은 칸 단위로 캐시한다. 초점의 칸이 바뀔 때만 새로 들어온 칸을 만들고 멀어진 칸을 버린다.
 //  - 가까운 순 고르기는 초점이 SELECT_STEP 넘게 움직였거나 처치가 있었을 때만(아니면 SELECT_PERIOD마다) 다시 한다.
-//  - 새 배우 만들기는 프레임당 CREATE_PER_FRAME개까지(풀 재사용은 제한 없음). 못 만든 몬스터는 그동안 표식으로 보인다.
+//  - 새 배우 만들기는 프레임당 CREATE_PER_FRAME개까지(풀 재사용은 제한 없음). 못 만든 몬스터는 그동안 무리와 함께 그린다.
 // 모든 자리는 Stage.place / simToWorld로 놓는다(sim 세계 좌표).
 import * as THREE from 'three';
 import type { Population } from '../sim/population';
@@ -14,22 +14,18 @@ import { populationCell, cellMonsters, landmarkMonster, normBearing, peacefulAt 
 import type { GameData, Monster, SimEvent } from '../sim/types';
 import { ANIM_SECONDS, actorColor, createActor, type Actor } from './assets';
 import { fieldBossKind } from './field-bosses';
-import { mobBodies } from './horde-view';
+import { CrowdFrustum, monsterModel } from './monster-model';
 import type { MonsterLookup, StandSpot } from './effects';
 import { cellLoadRange } from './field-cells';
 import { simToWorld, type Stage } from './scene';
-import { toonMaterial } from './toon';
 import type { World } from './world';
 import type { Visitor } from '../sim/yard-visitors';
 import { VisitorEmotes } from './visitor-emotes';
 
 const DETAIL_MAX = 30;
-const MARKER_RANGE = 400;
+const FIELD_RANGE = 400;
 /** 이벤트 대상·마왕은 이 거리 안이면 개수 한도와 상관없이 늘 상세 배우로 보인다. */
 const SPECIAL_RANGE = 3000;
-const MAX_MARKERS = 10000;
-/** 상세 배우 다음으로 가까운 이만큼은 자세한 몸, 나머지는 덩어리 몸(종류마다 한 번에 그린다). 한 종류의 먼 몸 상한. */
-const MOB_NEAR = 150, MOB_FAR_MAX = 5000;
 const SELECT_STEP = 4;
 const SELECT_PERIOD = 0.5;
 /** 빠르게 날며 무더기로 잡을 때도 다시 고르기는 이 간격(초)까지만. */
@@ -101,17 +97,16 @@ export class MonsterView implements MonsterLookup {
   private candidates: Rec[] = [];
   private candidatesDirty = true;
   private wanted: Rec[] = [];
-  private markerRecs: Rec[] = [];
+  private crowdRecs: Rec[] = [];
   private readonly withActor = new Set<Rec>();
   private readonly pools = new Map<string, Actor[]>();
   private readonly dying: Dying[] = [];
-  private readonly markers: THREE.InstancedMesh;
-  /** 종류 → 무리를 한 번에 그리는 몸(도형이 없는 종류는 null: 단순 표식으로) */
-  private readonly mobs = new Map<string, { near: THREE.InstancedMesh; far: THREE.InstancedMesh } | null>();
+  private readonly mobs = new Map<string, THREE.InstancedMesh>();
+  private readonly frustum = new CrowdFrustum();
   private selectDirty = true;
   /** 처치가 있었다(곧 다시 고른다) */
   private killed = false;
-  private markersDirty = true;
+  private crowdDirty = true;
   private selX = Number.NaN;
   private selY = Number.NaN;
   private selT = 0;
@@ -121,11 +116,9 @@ export class MonsterView implements MonsterLookup {
   private hidden = false;
   private readonly spot: StandSpot = { wx: 0, wy: 0, h: 0 };
   private readonly m4 = new THREE.Matrix4();
-  private readonly q = new THREE.Quaternion();
   private readonly turn = new THREE.Quaternion();
   private readonly pos = new THREE.Vector3();
-  private readonly scl = new THREE.Vector3();
-  private readonly color = new THREE.Color();
+  private readonly scl = new THREE.Vector3(1, 1, 1);
 
   /** world를 주면 결계 고리가 맞을 때 그 자리가 번쩍이고, 깨지면 뚫린다. */
   constructor(stage: Stage, data: GameData, world?: World, private readonly detail = DETAIL_MAX) {
@@ -133,16 +126,6 @@ export class MonsterView implements MonsterLookup {
     this.emotes = new VisitorEmotes(stage);
     this.data = data;
     this.world = world ?? null;
-    // 단순 표식: 몬스터 색의 둥근 몸통 하나(멀어서 작게 보이는 무리용)
-    const geo = new THREE.IcosahedronGeometry(0.5, 1);
-    geo.translate(0, 0.5, 0);
-    this.markers = new THREE.InstancedMesh(geo, toonMaterial(0xffffff), MAX_MARKERS);
-    this.markers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.markers.setColorAt(0, this.color.setHex(0xffffff));
-    this.markers.instanceColor!.setUsage(THREE.DynamicDrawUsage);
-    this.markers.frustumCulled = false;
-    this.markers.count = 0;
-    stage.origin.add(this.markers);
   }
 
   setVisitors(visitors: readonly Visitor[]): void {
@@ -282,10 +265,10 @@ export class MonsterView implements MonsterLookup {
       r.actor = this.acquire(r.type);
       this.withActor.add(r);
       r.lastWx = Number.NaN;
-      this.markersDirty = true;
+      this.crowdDirty = true;
     }
     this.primed = true;
-    if (this.markersDirty) this.writeMarkers();
+    if (this.frustum.update(this.stage, focusX, focusY) || this.crowdDirty) this.writeCrowd();
 
     this.emotes.clear();
     for (const r of this.withActor) {
@@ -397,7 +380,7 @@ export class MonsterView implements MonsterLookup {
     this.candidatesDirty = true;
   }
 
-  /** 초점의 칸이 바뀌었으면 MARKER_RANGE 안 칸을 채우고, 한 칸 넘게 벗어난 칸은 버린다. */
+  /** 초점의 칸이 바뀌었으면 FIELD_RANGE 안 칸을 채우고, 한 칸 넘게 벗어난 칸은 버린다. */
   private refreshCells(fx: number, fy: number): void {
     if (this.seed === null || this.hidden) return;
     const cs = this.data.balance.cellSize;
@@ -405,8 +388,8 @@ export class MonsterView implements MonsterLookup {
     if (cx === this.cellX && cy === this.cellY) return;
     this.cellX = cx;
     this.cellY = cy;
-    // 칸 경계 기준 범위: 이 칸 안 어디에 초점이 있어도 MARKER_RANGE(+무리 퍼짐)까지 덮는다
-    const reach = this.population ? 240 : MARKER_RANGE + this.data.balance.packSpread;
+    // 칸 경계 기준 범위: 이 칸 안 어디에 초점이 있어도 FIELD_RANGE(+무리 퍼짐)까지 덮는다
+    const reach = this.population ? 240 : FIELD_RANGE + this.data.balance.packSpread;
     const { x0, x1, y0, y1 } = cellLoadRange(cx, cy, cs, reach);
     for (const [k, recs] of this.cells) {
       const [kx, ky] = k.split(',').map(Number);
@@ -425,7 +408,7 @@ export class MonsterView implements MonsterLookup {
         if (this.cells.has(k)) continue;
         const recs: Rec[] = [];
         if (this.population) {
-          // 방사형 무리의 먼 표식은 일부만 그린다. 실제 발사선에 든 개체는 setRun이 따로 채운다.
+          // 방사형 무리의 원거리 표시 밀도는 유지한다. 실제 발사선에 든 개체는 setRun이 따로 채운다.
           populationCell(this.population, x, y, this.data, m => recs.push(this.adopt(m)),
             (wx, wy, id) => (id & 3) === 0 || Math.hypot(wx - fx, wy - fy) <= 115);
         }
@@ -457,7 +440,7 @@ export class MonsterView implements MonsterLookup {
     this.selectDirty = true;
   }
 
-  /** 가까운 순 고르기: 상세 배우 DETAIL_MAX + 범위 안 이벤트 대상, 나머지는 표식. 빠진 배우는 풀로. */
+  /** 가까운 순 고르기: 상세 배우 DETAIL_MAX + 범위 안 이벤트 대상, 나머지는 무리로. 빠진 배우는 풀로. */
   private select(fx: number, fy: number): void {
     this.selX = fx;
     this.selY = fy;
@@ -473,13 +456,13 @@ export class MonsterView implements MonsterLookup {
       if (m.population && m.worldId !== undefined && !m.visitor && !m.population.inField(m.worldId)) continue;
       r.dist = Math.hypot(m.wx - fx, m.wy - fy);
       if (r.special) {
-        if (r.dist <= (r.type === 'gatekeeper' ? MARKER_RANGE : SPECIAL_RANGE)) { r.want = true; wanted.push(r); }
-      } else if (r.dist <= MARKER_RANGE) {
+        if (r.dist <= (r.type === 'gatekeeper' ? FIELD_RANGE : SPECIAL_RANGE)) { r.want = true; wanted.push(r); }
+      } else if (r.dist <= FIELD_RANGE) {
         near.push(r);
       }
     }
     // 수천 마리를 모두 줄 세우지 않게: 10m 고리마다 세어 가까운 DETAIL_MAX마리가 들 고리까지만 앞으로 모아 줄 세운다
-    const rings = new Array<number>(MARKER_RANGE / 10 + 1).fill(0);
+    const rings = new Array<number>(FIELD_RANGE / 10 + 1).fill(0);
     for (const r of near) rings[Math.floor(r.dist / 10)]++;
     let cut = 0;
     for (let sum = 0; cut < rings.length && sum < this.detail; cut++) sum += rings[cut];
@@ -492,77 +475,56 @@ export class MonsterView implements MonsterLookup {
     for (let i = 0; i < n; i++) { near[i].want = true; wanted.push(near[i]); }
     wanted.forEach((r, i) => { r.shadow = r.special || i < SHADOW_ACTORS; });
     this.wanted = wanted;
-    this.markerRecs = near.length > n ? near.slice(n) : [];
+    this.crowdRecs = near.length > n ? near.slice(n) : [];
     for (const r of this.withActor) {
       if (r.want) continue;
       this.release(r.type, r.actor!);
       r.actor = null;
       this.withActor.delete(r);
     }
-    this.markersDirty = true;
+    this.crowdDirty = true;
   }
 
-  /** 표식: 범위 안이지만 상세 배우가 없는 몬스터(아직 배우를 못 받은 것 포함). */
-  private writeMarkers(): void {
-    this.markersDirty = false;
-    let n = 0, close = 0;
-    for (const b of this.mobs.values()) if (b) b.near.count = b.far.count = 0;
+  /** 개별 배우가 아직 배정되지 않은 개체도 같은 모델로 그린다. */
+  private writeCrowd(): void {
+    this.crowdDirty = false;
+    for (const mesh of this.mobs.values()) mesh.count = 0;
     const put = (r: Rec) => {
       const m = this.current(r);
-      if (!m?.alive || r.special) return;
-      simToWorld(m.wx, m.wy, this.pos);
-      const body = this.mobOf(r.type, m), mesh = body && (close < MOB_NEAR ? body.near : body.far);
-      if (mesh) {
-        if (mesh.count >= mesh.instanceMatrix.count) return;
-        close++;
-        this.turn.setFromAxisAngle(UP, Math.atan2(-m.wx, m.wy));
-        mesh.setMatrixAt(mesh.count++, this.m4.compose(this.pos, this.turn, this.scl.setScalar(1)));
-        return;
-      }
-      if (n >= MAX_MARKERS) return;
-      const s = Math.max(0.5, m.radius);
-      this.m4.compose(this.pos, this.q, this.scl.set(s * 1.6, s * 2.4, s * 1.6));
-      this.markers.setMatrixAt(n, this.m4);
-      this.markers.setColorAt(n, this.color.setHex(actorColor(r.type)));
-      n++;
+      if (!m?.alive || r.special || !this.frustum.visible(m.wx, m.wy, m.height, m.radius)) return;
+      const mesh = this.mobOf(r.type);
+      simToWorld(m.wx, m.wy, this.pos, r.visitor?.hop);
+      this.turn.setFromAxisAngle(UP, r.visitor ? -r.visitor.yaw : Math.atan2(-m.wx, m.wy));
+      mesh.setMatrixAt(mesh.count++, this.m4.compose(this.pos, this.turn, this.scl));
     };
     for (const r of this.wanted) if (!r.actor) put(r);
-    for (const r of this.markerRecs) put(r);
-    for (const b of this.mobs.values()) {
-      if (!b) continue;
-      for (const mesh of [b.near, b.far]) {
-        mesh.visible = mesh.count > 0;
-        mesh.instanceMatrix.clearUpdateRanges();
-        mesh.instanceMatrix.addUpdateRange(0, mesh.count * 16);
-        mesh.instanceMatrix.needsUpdate = true;
-      }
+    for (const r of this.crowdRecs) put(r);
+    for (const mesh of this.mobs.values()) {
+      mesh.visible = mesh.count > 0;
+      if (!mesh.visible) continue;
+      mesh.instanceMatrix.clearUpdateRanges();
+      mesh.instanceMatrix.addUpdateRange(0, mesh.count * 16);
+      mesh.instanceMatrix.needsUpdate = true;
     }
-    const mk = this.markers;
-    mk.count = n;
-    if (n === 0) return;
-    mk.instanceMatrix.clearUpdateRanges();
-    mk.instanceMatrix.addUpdateRange(0, n * 16);
-    mk.instanceMatrix.needsUpdate = true;
-    mk.instanceColor!.clearUpdateRanges();
-    mk.instanceColor!.addUpdateRange(0, n * 3);
-    mk.instanceColor!.needsUpdate = true;
   }
 
-  private mobOf(type: string, m: Monster): { near: THREE.InstancedMesh; far: THREE.InstancedMesh } | null {
-    let b = this.mobs.get(type);
-    if (b !== undefined) return b;
-    const geo = mobBodies(type, m.height, m.radius);
-    const make = (g: THREE.BufferGeometry, max: number): THREE.InstancedMesh => {
-      const mesh = new THREE.InstancedMesh(g, toonMaterial(0xffffff, { vertexColors: true }), max);
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.frustumCulled = false;
-      mesh.count = 0;
-      this.stage.origin.add(mesh);
-      return mesh;
-    };
-    b = geo && { near: make(geo.near, MOB_NEAR), far: make(geo.far, MOB_FAR_MAX) };
-    this.mobs.set(type, b);
-    return b;
+  private mobOf(type: string): THREE.InstancedMesh {
+    const old = this.mobs.get(type);
+    if (old && old.count < old.instanceMatrix.count) return old;
+    const model = monsterModel(type);
+    const mesh = new THREE.InstancedMesh(model.geometry, model.materials, old ? old.count * 2 : 128);
+    mesh.name = 'field-' + type;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false;
+    mesh.count = old?.count ?? 0;
+    if (old) {
+      mesh.instanceMatrix.array.set(old.instanceMatrix.array);
+      this.stage.origin.remove(old);
+      old.dispose();
+    }
+    this.stage.origin.add(mesh);
+    this.mobs.set(type, mesh);
+    return mesh;
   }
 
   private acquire(kind: string): Actor {

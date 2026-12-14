@@ -13,7 +13,7 @@ import type { CameraRig } from './camera';
 import { ChargeFx } from './charge-fx';
 import { CUTIN_LAYER, CutInRenderer, cutActProgress, orderCutCast } from './cut-in';
 import type { ImpactSink } from './effects';
-import { MAX_CUT_SLIVERS, ScreenFx, srgbColor } from './screen-fx';
+import { MAX_CUT_SLIVERS, ScreenFx, coversScene, srgbColor } from './screen-fx';
 import type { Stage } from './scene';
 
 const FLASH_DECAY = 7;          // 1/초
@@ -239,6 +239,8 @@ export class SpectacleView implements ImpactSink {
   beforeRender(dt: number): void {
     this.avgDt += (dt - this.avgDt) * 0.1;
     this.frameNo++;
+    if (this.cutIn.active) this.stage.resize();
+    this.stage.overlayCoversScene = coversScene(this.screen.state);
     // 느린 기기(평균 24fps 미만)에서는 컷인 얼굴을 두 프레임에 한 번만 다시 그린다(그림은 남아 있다)
     const slow = this.avgDt > 1 / 24;
     // 짧은 합류 동작에서는 프레임을 거르면 자고 있는 표정으로 발사할 수 있다.

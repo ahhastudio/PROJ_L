@@ -1,0 +1,63 @@
+import * as THREE from 'three';
+import { expect, it } from 'vitest';
+import { GAME_DATA } from '../../src/sim/data';
+import type { Monster } from '../../src/sim/types';
+import { createActor } from '../../src/render/assets';
+import { MonsterView } from '../../src/render/monster-view';
+import { Stage } from '../../src/render/scene';
+
+function monster(id: number, wy: number): Monster {
+  return {
+    id, key: 'crowd' + id, type: 'goblin', wx: 0, wy, d: wy, x: 0, hp: 1, maxHp: 1, gold: 1,
+    height: 1.3, radius: .5, burned: false, alive: true, demonic: false, blocksRoad: false,
+  };
+}
+
+function stageForTest(): Stage {
+  const camera = new THREE.PerspectiveCamera(60, 1, .1, 1000);
+  camera.position.y = 1;
+  return { camera, origin: new THREE.Group(), place: Stage.prototype.place } as Stage;
+}
+
+function actorIndices(): number {
+  let count = 0;
+  createActor('goblin').object.traverseVisible(o => {
+    if (o instanceof THREE.Mesh && o.material.side !== THREE.BackSide) {
+      count += (o.geometry.index ?? o.geometry.attributes.position).count;
+    }
+  });
+  return count;
+}
+
+it('원거리 무리는 표시할 수에 맞춰 늘어나며 카메라만 돌려도 같은 원본 모델을 쓴다', () => {
+  const stage = stageForTest();
+  const view = new MonsterView(stage, GAME_DATA, undefined, 0);
+  view.setRun([...Array.from({ length: 300 }, (_, i) => monster(i, 80 + i)), monster(300, -15)]);
+  view.update(0, 0, .01);
+  const mesh = stage.origin.getObjectByName('field-goblin') as THREE.InstancedMesh;
+  expect(mesh.geometry.index?.count).toBe(actorIndices());
+  expect(mesh.count).toBe(300);
+  const matrix = new THREE.Matrix4();
+  mesh.getMatrixAt(0, matrix);
+  expect(matrix.elements[14]).toBe(-80);
+  stage.camera.rotation.y = Math.PI;
+  view.update(0, 0, .01);
+  expect(mesh.count).toBe(1);
+  mesh.getMatrixAt(0, matrix);
+  expect(matrix.elements[14]).toBe(15);
+  view.setHidden(true);
+  view.update(0, 0, .01);
+  expect(mesh.visible).toBe(false);
+});
+
+it('초점이 멀리 이동하면 화면 원점을 옮겨도 보이는 무리만 남긴다', () => {
+  const stage = stageForTest();
+  const view = new MonsterView(stage, GAME_DATA, undefined, 0);
+  view.setRun([monster(0, 2020), monster(1, 1980)]);
+  view.update(0, 2000, .01);
+  const mesh = stage.origin.getObjectByName('field-goblin') as THREE.InstancedMesh;
+  expect(mesh.count).toBe(1);
+  const matrix = new THREE.Matrix4();
+  mesh.getMatrixAt(0, matrix);
+  expect(matrix.elements[14]).toBe(-2020);
+});
