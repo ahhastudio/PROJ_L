@@ -15,6 +15,7 @@ import type { CameraRig } from './camera';
 import { Debris, type Fragment } from './debris';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
+import { BeastPack } from './beasts';
 import { beastPhase, beastSeconds } from '../beast-phase';
 import { MAKERS, animateRush, UNION_SPIRAL_RADIUS, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
@@ -440,6 +441,11 @@ export class Effects {
         const p = projectiles.find((x) => x.id === e.projId);
         const col = p ? SKILL_COLOR[p.cls] : 0xffffff;
         const w = toWorld(e.d, e.x, f.ox, f.oy, f.bearing);
+        if (e.reason === 'terrain') {
+          this.ring(w.wx, w.wy, .18, .35, 2.6, .23, col);
+          this.burst(w.wx, w.wy, 1.2, 12, col, { speed: 6, life: .28, size: .38 });
+          return;
+        }
         if (e.reason === 'ground') {
           this.dirt(w.wx, w.wy, col);
           if (this.dfx.ring > 0) this.ring(w.wx, w.wy, 0.1, 0.5, 5 * this.destructionScale() * this.dfx.ring, 0.45, col);
@@ -495,11 +501,18 @@ export class Effects {
           setUnionBody(v, p.union.id);
           const open = p.extra ? [] : p.union.members.filter((c) => this.beastsOpen.includes(c));
           v.beasts?.setMembers(p.union.members, open);
-          v.age = open.length > 0 && v.beasts?.ready ? 0 : Infinity;
+          v.age = this.showEntrance && open.length > 0 && v.beasts?.ready ? 0 : Infinity;
           v.beastList = open;
           v.burst = false;
           v.beatIn = 0;
-        }
+        } else if (p.cls !== 'union' && !showOnly && !p.extra && p.cls === this.soloBeast) {
+          if (!v.beasts) {
+            v.beasts = new BeastPack();
+            v.group.add(v.beasts.group);
+          }
+          v.beasts.setMembers([p.cls], [p.cls]);
+          v.beasts.group.visible = true;
+        } else if (v.beasts) v.beasts.group.visible = false;
         this.ensureStreak(v);
         bindEnergy(v);
         this.launchOffsets.delete(p.id);
@@ -584,7 +597,14 @@ export class Effects {
   /** 신수가 아직 나오지 않고 기다린다. */
   holdBeasts = false;
 
-  setBeasts(open: readonly ClassId[]): void { this.beastsOpen = open; }
+  private showEntrance = true;
+  private soloBeast?: ClassId;
+
+  setBeasts(open: readonly ClassId[], entrance = true, solo?: ClassId): void {
+    this.beastsOpen = open;
+    this.showEntrance = entrance;
+    this.soloBeast = solo && open.includes(solo) ? solo : undefined;
+  }
 
   /** 날고 있는 합동기의 신수 연출을 건너뛴다. */
   skipBeasts(): void {
@@ -779,6 +799,11 @@ export class Effects {
   // ── 날아가는 모양 ──────────────────────────────────────────────
 
   private animateVisual(v: ProjVisual, t: number): void {
+    if (v.cls !== 'union' && v.beasts?.group.visible) {
+      const size = .82 * Math.sqrt(viewScale(this.flightSpeed));
+      v.beasts.group.scale.setScalar(size).divide(v.group.scale);
+      v.beasts.flank(t, 1);
+    }
     if (v.cls === 'priest') {
       // 폭에 맞춰 늘린 몸 안에서 기울이면 일그러지므로 늘린 바깥에서 살짝만 흔든다
       v.group.rotation.z = Math.sin(t * 9) * 0.025;
@@ -805,6 +830,10 @@ export class Effects {
       const flies = !v.body, g = flies && ph.twist >= 1 ? 1 : 1 / v.group.scale.x;
       v.beasts?.group.scale.setScalar(g);
       v.beasts?.update(ph, t, spin, (UNION_SPIRAL_RADIUS + (flies ? 1 : 0)) / g, flies);
+      if (v.body && v.beasts && ph.twist > .62 && v.beastList?.length) {
+        v.beasts.group.scale.setScalar(Math.sqrt(g));
+        v.beasts.flank(t, THREE.MathUtils.smoothstep(ph.twist, .62, 1));
+      }
       if (v.beasts && this.holdBeasts) v.beasts.group.visible = false;
       animateRush(v, t, ph.twist);
     } else if (v.cls === 'mage') {

@@ -85,7 +85,7 @@ export class World {
   setRaidTerrain(terrain: RaidTerrain | null): void {
     if (!terrain && !this.landscape) return;
     this.landscape?.dispose();
-    this.landscape = terrain ? raidLandscape(terrain) : null;
+    this.landscape = terrain ? raidLandscape(terrain, this.props.models) : null;
     if (this.landscape) this.stage.origin.add(this.landscape.root);
     this.road.visible = !terrain;
     this.props.setRaidTerrain(terrain);

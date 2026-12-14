@@ -451,7 +451,7 @@ function hordeScene(index: number, seconds: number, shot = false): SceneSetup {
     let hit = !shot;
     return (dt) => {
       const c = BALANCE.raid.camera, fx = Math.sin(spot.bearing), fy = Math.cos(spot.bearing);
-      rig.setStatic(new THREE.Vector3(fx * c.eye, c.up, -fy * c.eye), new THREE.Vector3(fx * c.look, 0, -fy * c.look), spot.x, spot.y);
+      rig.setStatic(new THREE.Vector3(-fx * c.eye, c.up, fy * c.eye), new THREE.Vector3(fx * c.look, 0, -fy * c.look), spot.x, spot.y, true);
       rig.snap();
       if (!hit && (t += dt) > 0) {
         hit = true;
@@ -460,7 +460,7 @@ function hordeScene(index: number, seconds: number, shot = false): SceneSetup {
         horde.exploded(x, y, 14);
         for (const m of sim.monsters) if (m.alive && Math.hypot(m.wx - x, m.wy - y) < 14) { m.alive = false; horde.killed(m.id); }
       }
-      horde.update(rig.focusX, rig.focusY, Math.min(dt, shot && t < 0.5 ? 0.06 : 0.033));
+      horde.update(Math.min(dt, shot && t < 0.5 ? 0.06 : 0.033));
       t += 0.06;
       party.update(dt);
     };

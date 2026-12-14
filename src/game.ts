@@ -29,7 +29,7 @@ import { Stage, simToWorld } from './render/scene';
 import { World } from './render/world';
 import { OwnedKV, SAVE_KEY, loadProgress, resetProgress, saveProgress, type KV } from './save/save';
 import { UnionPick, castleAim, fourAwake, canJoin, openBeasts, tickCooldowns } from './sim/unions';
-import { CompanionSim, companions } from './sim/companions';
+import { CompanionSim } from './sim/companions';
 import { GAME_DATA } from './sim/data';
 import { chaseView, endGlide, launchSpeedCap } from './chase';
 import { StowGate, YardTally } from './barrage';
@@ -619,7 +619,10 @@ export class Game {
     if (hud.phase === 'yard' && !hud.raid && !hud.teamName) hud.run = this.yardTally.value;
     const stepped = this.party.update(dt);
     if (stepped && this.flow.mode === 'yard') this.audio.play('step', .2);
-    if (this.flow.mode === 'yard') hud.resting = this.party.restingHeroes;
+    if (this.flow.mode === 'yard') {
+      hud.resting = this.party.restingHeroes;
+      if (this.party.sweepingMain) hud.cleaning = [this.party.main];
+    }
     this.hud.update(hud);
     this.input.touchButton('tree')?.classList.toggle('glow', hud.canBuy);
     this.rig.update(dt);
@@ -632,7 +635,7 @@ export class Game {
     this.world.update(this.rig.focusX, this.rig.focusY);
     this.updateGuide(dt);
     this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt);
-    this.horde.update(this.rig.focusX, this.rig.focusY, this.fxDt);
+    this.horde.update(this.fxDt);
     this.effects.update(this.fxDt);
     const flying = this.flow.mode === 'run' && this.run?.launch.chargeRatio === 1 && this.beat.phase === 'follow' && !this.scene && !this.humanFall && !this.run?.sim.finished;
     this.sounds.frame(this.flow.mode === 'yard' ? this.charge : 0, flying ? this.run?.speed ?? 0 : 0, this.effects.quiet);
@@ -763,7 +766,7 @@ export class Game {
     // 화면 효과가 비워 둘 파티 자리: 카메라가 지난 프레임에 실제로 쓴 구도(확대·마당 둘레에 따라 옮겨 간다)
     this.spectacle.setHeroAnchor(this.rig.frameResult.anchorX, this.rig.frameResult.anchorY);
     this.rig.setYard(this.x, this.y, this.viewBearing, this.zoom, this.pitch);
-    this.spectacle.yard(dt, this.charge, this.flow.charging);
+    this.spectacle.yard(dt, this.charge, this.flow.charging, this.stats.union.beasts);
   }
 
   /** 직업 칸(숫자키·초상화): 한 번 누르면 그 동료가 다음 발사에 합류하고(다시 누르면 빠진다), 빠르게 두 번 누르면 주인공이 된다. */
@@ -841,6 +844,7 @@ export class Game {
     if (!setMain(this.progress, cls, this.data)) return false;
     this.save();
     this.refreshParty();
+    if (this.flow.mode === 'raid') this.placeParty();
     return true;
   }
 
@@ -904,7 +908,8 @@ export class Game {
     const color = b.spectacle.colors[this.party.main];
     // 습격은 늘 수평으로 쏜다(RaidSim)
     const pitch = this.flow.mode === 'raid' ? 0 : firedPitch(this.pitch, b.camera);
-    this.guide.update(on, this.x, this.y, this.viewBearing, pitch, this.zoom, this.charge, color, dt);
+    this.guide.update(on, this.x, this.y, this.viewBearing, pitch, this.zoom, this.charge, color, dt,
+      this.flow.mode === 'raid' ? this.raid?.sim.shotLimit(this.x, this.y, this.viewBearing) : undefined);
   }
 
   /** 마당 복귀: 결계 고리·성역을 되돌리고, 잡은 이벤트 대상은 빼고 보여 준다. */
@@ -1002,10 +1007,11 @@ export class Game {
     if (this.spectacle.launch(launch.chargeRatio, union?.members)) this.sounds.startCut();
     this.beat.start(beatSeconds(this.spectacle.tier, this.data.balance.spectacle), union !== null);
     this.party.setCharge(union ? 1 : 0, union?.members);
-    const open = union && launch.chargeRatio >= 1 ? openBeasts(p, this.data) : [];
-    this.effects.setBeasts(open);
+    const full = launch.chargeRatio >= 1;
+    const open = full || (union && union.members.length < 4) ? openBeasts(p, this.data) : [];
+    this.effects.setBeasts(open, full, !union && full ? this.stats.main : undefined);
     this.beastShot = -1;
-    this.beastFlight.start(union ? union.members.filter((c) => open.includes(c)).length : 0);
+    this.beastFlight.start(union && full ? union.members.filter((c) => open.includes(c)).length : 0);
     this.effects.setFlightSpeed(this.stats.flightSpeed);
     this.party.setPose(launch.ox, launch.oy, launch.bearing);
     this.stowGate.reset();
@@ -1567,7 +1573,7 @@ export class Game {
   private startRaid(): void {
     const p = this.progress;
     const b = this.data.balance;
-    this.effects.setBeasts(openBeasts(p, this.data));
+    this.effects.setBeasts(openBeasts(p, this.data), false);
     this.stats = computeStats(p, this.data);
     this.tracked = undefined;
     const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.foePending, p.raidLayout, this.population);
@@ -1584,19 +1590,15 @@ export class Game {
     this.raidAttack.reset();
     this.flow.resetCharge();
     this.input.setFreeCursor(true);
+    this.input.setTouchButtons({ fire: false, tree: false });
     this.charge = this.zoom = 0;
-    const placing = companions(this.stats).length > 0 || this.ownedItems().length > 0;
+    const placing = this.stats.active.length > 0 || this.ownedItems().length > 0;
     const clock = new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds, placing ? b.raid.placeSeconds : 0);
     this.raid = { sim, clock, info: null, paid: 0 };
     // 몰려오는 쪽을 보고 시작한다
     this.aim = this.viewBearing = sim.bearing;
-    // 집이 앞을 가리지 않게 그쪽 울타리 앞에 선다
-    const front = b.yardRadius - 2.5;
-    this.x = Math.sin(sim.bearing) * front;
-    this.y = Math.cos(sim.bearing) * front;
-    this.raid.info = nearestRaider(sim.monsters, this.x, this.y);
     this.placeParty();
-    this.party.setPose(this.x, this.y, this.aim);
+    this.raid.info = nearestRaider(sim.monsters, this.x, this.y);
     if (placing) {
       this.raidPlace.open((key, i) => {
         sim.place(key, i);
@@ -1607,10 +1609,14 @@ export class Game {
     } else this.warnRaid();
   }
 
-  /** 동료를 배치한 자리에 세운다(주인공의 자리는 비어 있다). */
+  /** 주인공도 배치한 자리에서 조준하고 발사한다. */
   private placeParty(): void {
     const sim = this.raid?.sim;
     if (!sim) return;
+    const main = sim.posts[sim.postOf(this.stats.main)];
+    this.x = main.x;
+    this.y = main.y;
+    this.party.setPose(this.x, this.y, this.aim);
     this.party.setPosts(new Map(CLASS_ORDER.map((c) => [c, sim.posts[sim.postOf(c)]])), sim.bearing);
     const owned = this.ownedItems();
     for (const id of ITEM_ORDER) this.raidItems.place(id, owned.includes(id) ? sim.posts[sim.postOf(id)] : null);
@@ -1636,9 +1642,10 @@ export class Game {
     const c = this.data.balance.raid.camera;
     const b = this.raid!.sim.bearing;
     const fx = Math.sin(b), fy = Math.cos(b);
-    this.poseEye.set(fx * c.eye, c.up, -fy * c.eye);
+    this.poseEye.set(-fx * c.eye, c.up, fy * c.eye);
     this.poseLook.set(fx * c.look, 0, -fy * c.look);
-    this.rig.setStatic(this.poseEye, this.poseLook, this.x, this.y);
+    const front = this.data.balance.yardRadius - 2.5;
+    this.rig.setStatic(this.poseEye, this.poseLook, fx * front, fy * front, true);
     this.rig.snap();
   }
 
@@ -1649,9 +1656,9 @@ export class Game {
     cam.updateMatrixWorld();
     const at = this.stage.origin.position;
     const w = this.uiRoot.clientWidth, h = this.uiRoot.clientHeight;
-    const who: Placeable[] = [...companions(this.stats), ...this.ownedItems()];
+    const who: Placeable[] = [...this.stats.active, ...this.ownedItems()];
     this.raidPlace.update({
-      seconds: r.clock.placeLeft,
+      seconds: r.clock.placeLeft, main: this.stats.main, width: w, height: h,
       pads: r.sim.posts.map((p, i) => {
         const v = this.padAt.set(p.x + at.x, at.y, -p.y + at.z).project(cam);
         return { x: (v.x * 0.5 + 0.5) * w, y: (0.5 - v.y * 0.5) * h, key: who.find((c) => r.sim.postOf(c) === i) ?? null };
@@ -1758,6 +1765,7 @@ export class Game {
       const m = sim.monsters[e.monsterId];
       this.earn(e.gold, m.wx, m.wy, 1);
     }
+    if (e.type === 'projEnd' && e.reason === 'terrain') this.audio.play(sim.terrain.theme === 'kingdom' || sim.terrain.theme === 'snow' ? 'stone' : 'wood', .3);
     if (e.type === 'raidLeak') { this.audio.play('hit', .34, .72); this.rig.shake(LEAK_SHAKE); }
     if (e.type === 'raidBreach') {
       this.audio.play('house', .7);
@@ -1782,6 +1790,10 @@ export class Game {
     this.save();
     this.flow.finishRaid();
     this.resultKind = 'raid';
+    const front = this.data.balance.yardRadius - 2.5;
+    this.x = Math.sin(sim.bearing) * front;
+    this.y = Math.cos(sim.bearing) * front;
+    this.party.setPose(this.x, this.y, this.aim);
     this.charge = this.zoom = 0;
     this.party.setCharge(0);
     if (success) {

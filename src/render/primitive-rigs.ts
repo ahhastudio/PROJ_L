@@ -172,7 +172,9 @@ function broom(rig: Rig): void {
   const b = group(rig.handR!, 0, 0, 0);
   b.rotation.set(0.5, 0, 0);
   add(b, cyl(0.025, 0.025, 1.2, 6), 0xb07a3c, { y: -0.35 }, 0.02);
-  add(b, cone(0.16, 0.38, 8), 0xe8c060, { y: -1.0 }, 0.02);
+  add(b, cyl(.069, .23, .36, 9), 0xf5b53d, { y: -1.0, sz: .56 }, .018);
+  add(b, cyl(.082, .103, .065, 9), 0xc83c27, { y: -.866, sz: .78 }, .014);
+  for (const d of [-1, 0, 1]) add(b, box(.043, .12, .17), 0xffdf78, { x: .118 * d, y: -1.13, rz: .26 * d }, .008);
   b.visible = false;
   rig.broom = b;
 }

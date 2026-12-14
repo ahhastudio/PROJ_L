@@ -16,6 +16,7 @@ import { chargeClipWeight, followCharge, poseAmount, trembleAmp } from './charge
 import { STAFF, STRIKE_AT, attackWeight, heroPose, staffDirection, wrapSpin } from './hero-pose';
 import { WEAPON_CORE } from './hero-weapons';
 import { FACES, faceOf } from './face';
+import { SweepDust } from './repairs';
 import { crossedFootfall, walkClip } from './gait';
 import { addOutline, monsterStencil, toonMaterial } from './toon';
 
@@ -395,9 +396,11 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
     if (!item) continue;
     item.removeFromParent();
     item.position.set(0, 0, 0);
-    item.visible = name === HELD_WEAPON;
+    item.visible = true;
+    if (name === HELD_BROOM) item.rotation.set(0, 0, 0);
     const holder = new THREE.Group();
     holder.name = name;
+    holder.visible = name === HELD_WEAPON;
     bone.getWorldScale(ws);
     holder.position.set(h.offset[0], h.offset[1], h.offset[2]).divide(ws);
     holder.rotation.set(h.rotation[0], h.rotation[1], h.rotation[2]);
@@ -576,6 +579,7 @@ class GlbActor implements Actor {
   }
 
   private readonly weapon: THREE.Object3D | null;
+  private sweepDust?: SweepDust;
   private readonly broom: THREE.Object3D | null;
 
   private oneShotSeconds(anim: 'attack' | 'hit'): number {
@@ -714,6 +718,7 @@ class GlbActor implements Actor {
     this.stepped = !!walk && walk === this.current && walk.getEffectiveWeight() >= .5
       && crossedFootfall(before / walk.getClip().duration, walk.time / walk.getClip().duration);
     this.applyStride();
+    if (this.sweepDust) this.sweepDust.visible = false;
     this.applyHeroPose();
     if (!this.cls && this.bones.length) this.applyVisitorPose();
     // 쏘는 순간까지는 시위를 당긴 채로
@@ -793,6 +798,36 @@ class GlbActor implements Actor {
     }
   }
 
+  /** 세 번 쓸고 크게 털어낸 뒤 숨을 고른다. 빗자루 끝은 손뼈에서 바닥의 접점으로 향한다. */
+  private sweep(broom: THREE.Object3D): void {
+    const time = this.clock * (this.cls === 'archer' ? 1.6 : this.cls === 'priest' ? 1.21 : 1.42) + this.faceShift * .39;
+    const cycle = time % 4, beat = cycle % 1, big = cycle >= 2 && cycle < 3;
+    const rest = cycle < 3 ? 0 : Math.sin(beat * Math.PI);
+    const stroke = THREE.MathUtils.smoothstep(beat, .04, .53) - THREE.MathUtils.smoothstep(beat, .6, 1);
+    const shake = Math.sin(beat * Math.PI) * (1 - rest);
+    const side = (stroke * 2 - 1) * (big ? 1.16 : .88) * (1 - rest);
+    const lift = Math.sin(Math.PI * THREE.MathUtils.smoothstep(beat, .55, 1));
+    this.act.rotation.set(.09 * shake - .12 * rest, .21 * side, -.08 * side);
+    this.act.position.set(.095 * side, .04 * lift + .055 * rest, 0);
+    this.object.updateWorldMatrix(true, true);
+    this.act.getWorldQuaternion(this.qa);
+    const [, right, foreR, left, foreL] = this.bones;
+    this.aimBone(right, foreR, [-.25 + .36 * side, -.95, .38], 1);
+    this.aimBone(foreR, this.handR, [.21 + .58 * side, -.12 + rest * .62, 1], 1);
+    this.aimBone(left, foreL, [.72 - .31 * side, -.58 + rest, -.3], 1);
+    this.aimBone(foreL, this.handL, [-.55, .26 + rest, .63], 1);
+    const x = -.26 + .74 * side, z = .86 + .21 * shake - .18 * side * side;
+    const tip = this.object.localToWorld(this.va.set(x, .055 + lift * (big ? .39 : .16), z));
+    broom.parent!.worldToLocal(tip).sub(broom.position).divide(broom.scale);
+    const length = tip.length();
+    broom.quaternion.setFromUnitVectors(this.vb.set(0, -1, 0), tip.normalize());
+    // 자루의 길이만 맞추고 손잡이와 솔의 너비는 유지한다.
+    const brush = broom.children[0];
+    brush.scale.y = length / 1.19;
+    if (!this.sweepDust) this.object.add(this.sweepDust = new SweepDust());
+    this.sweepDust.animate(cycle);
+  }
+
   /** 뼈와 무기의 원래 회전을 적어 둔다(다음 프레임 첫머리에 되돌린다). */
   private saveBones(): void {
     for (let i = 0; i < this.bones.length; i++) { const b = this.bones[i]; if (b) this.saved[i].copy(b.quaternion); }
@@ -807,6 +842,10 @@ class GlbActor implements Actor {
     act.rotation.set(0, 0, 0);
     act.scale.setScalar(1);
     if (this.bed || this.restLevel > 0) return;
+    if (this.loopAnim === 'sweep' && !this.shot && this.broom) {
+      this.sweep(this.broom);
+      return;
+    }
     if (this.cheering) {
       this.object.updateWorldMatrix(true, true);
       act.getWorldQuaternion(this.qa);

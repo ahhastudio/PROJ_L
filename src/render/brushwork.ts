@@ -57,7 +57,7 @@ export const COSTUME = /* glsl */ `
 #endif
 #ifdef INK_SKIN
   float bounce = (1.-ndv)*(.35+.65*shade);
-  outgoingLight += detail * bounce * vec3(.155,.046,.019);
+  outgoingLight += detail * bounce * vec3(.095,.032,.018);
   outgoingLight *= 1. - detail*.075*smoothstep(.9,1.21,vRest.y)*(1.-smoothstep(1.21,1.28,vRest.y));
 #endif
 #ifdef INK_LOCKS
@@ -92,19 +92,9 @@ export const NIGHTCAP = /* glsl */ `
   outgoingLight *= 1. - distanceFade*(.54*cuff*cotton+.42*cap*min(1.,overlap));
   outgoingLight += cap*distanceFade*vec3(.19,.26,.16)*min(1.,filigree);
   outgoingLight = mix(outgoingLight,vec3(1.,.7,.18)*(.98-.36*shade),cap*distanceFade*min(1.,stars));
-  // 나무 덧창과 현관의 휜 결, 회벽 틈으로 드러난 오래된 벽돌
-  float shutter = step(2.85,p.x)*step(.6,abs(p.z))*step(2.51,p.y)*step(p.y,3.77)*step(.48,dye.r);
-  float grain = p.y+.045*sin(6.*p.z+1.7)+.057*sin(p.z*3.);
-  outgoingLight *= 1.-shutter*distanceFade*(.16*fillShape(abs(fract(grain*6.)-.5)-.06)+.12*shutter*step(.54,stroke));
-  float plaster = step(.64,dye.g)*step(p.y,3.55);
-  vec2 wall = vec2(turn*3.2,p.y);
-  float edge = length((wall-vec2(-2.91,1.32))*vec2(.72,1.2));
-  edge = min(edge,length((wall-vec2(2.48,1.14))*vec2(.86,1.3)));
-  vec2 brick = wall*vec2(1.97,4.4);
-  brick.x += floor(brick.y)*.51;
-  float tile = fillShape(length(max(abs(fract(brick)-.5)-vec2(.35,.29),0.))-.102);
-  float chipped = tile*plaster*distanceFade*step(edge,.39+.165*sin(dot(floor(brick),vec2(8.,3.))));
-  outgoingLight *= mix(vec3(1.),vec3(.74,.46,.39),chipped);
+  // 셔터에만 얇은 판재 경계를 넣고 회벽과 얼굴은 단색으로 남긴다.
+  float shutter = step(2.85,p.x)*step(.85,abs(p.z))*step(2.51,p.y)*step(p.y,3.77)*step(.48,dye.r)*step(dye.g,.43);
+  outgoingLight *= 1.-.095*shutter*distanceFade*fillShape(abs(fract(p.y*4.)-.5)-.045);
 #endif
 `;
 

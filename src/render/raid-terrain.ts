@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import type { RaidTerrain } from '../sim/raid-terrain';
 import { Rng } from '../sim/rng';
-import { merge, part } from './models';
-import { toonMaterial } from './toon';
+import { merge, part, type PropKind, type PropModel } from './models';
+import { DETAILED, ILLUSTRATED } from './art-direction';
+import { addOutline, toonMaterial } from './toon';
 
 const colors = {
   default: { ground: '#206840', fleck: '#f5ed8a' },
@@ -11,38 +12,6 @@ const colors = {
   kingdom: { ground: '#ab8463', fleck: '#ffdfb2' },
   snow: { ground: '#d3f6ff', fleck: '#ffffff' },
 };
-
-function tree(autumn: boolean, rng: Rng) {
-  const parts = [part(new THREE.CylinderGeometry(.13, .28, 1.5, 6), 0x633622, { y: .75 })];
-  if (autumn) {
-    const palette = [
-      [0x932038, 0xe53222, 0xff6b1c], [0xb23814, 0xfc731c, 0xffbb28],
-      [0xb95a14, 0xffab14, 0xffdc36], [0x861831, 0xc51732, 0xfa4827],
-    ][rng.int(0, 3)];
-    for (let i = 0; i < 7; i++) {
-      const a = i * 2.4, r = rng.range(.51, .68);
-      const edge = i < 5;
-      parts.push(part(new THREE.DodecahedronGeometry(r), palette[edge ? i % 2 : 2], {
-        x: Math.cos(a) * (edge ? .51 : .23), z: Math.sin(a) * (edge ? .51 : .23),
-        y: (edge ? 1.15 : 1.63) + rng.range(-.12, .12), sy: .87, ry: a,
-      }));
-    }
-  } else {
-    const greens = rng.next() < .5 ? [0x114137, 0x17624b, 0x30874f, 0x73b649] : [0x103634, 0x13594f, 0x207764, 0x4c9b63];
-    for (let i = 0; i < greens.length; i++) {
-      const cone = new THREE.ConeGeometry(1.09 - .18 * i, 1.54, 12);
-      // 서로 어긋나는 뾰족한 가지 끝
-      const pos = cone.attributes.position;
-      for (let j = 0; j < pos.count; j++) {
-        if (Math.cos(6 * Math.atan2(pos.getX(j), pos.getZ(j))) < 0) {
-          pos.setXYZ(j, pos.getX(j) * .76, pos.getY(j) + .14, pos.getZ(j) * .76);
-        }
-      }
-      parts.push(part(cone, greens[i], { y: 1.07 + .41 * i, ry: i * .5, z: -.08 * i }));
-    }
-  }
-  return merge(parts);
-}
 
 function rampart(tower: boolean) {
   const parts: THREE.BufferGeometry[] = [];
@@ -60,21 +29,6 @@ function rampart(tower: boolean) {
     for (const x of [-.72, 0, .72]) for (const z of [-.55, .55]) {
       box(0xffdda1, x, height + .28, z, .42, .41, .38);
     }
-  }
-  return merge(parts);
-}
-
-function glacier(rng: Rng) {
-  const parts: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 6; i++) {
-    const a = i * Math.PI * .4;
-    const r = i ? .52 : .83, h = i ? rng.range(.75, 1.64) : 2.08;
-    const x = i ? Math.sin(a) * .61 : 0, z = i ? Math.cos(a) * .61 : 0;
-    const rotation = { ry: a, rx: -.23, rz: -x * .45 };
-    parts.push(part(new THREE.CylinderGeometry(.48 * r, r, h, 5), i % 2 ? 0x348ac1 : 0x62cfec,
-      { x, y: h * .39, z, ...rotation }));
-    parts.push(part(new THREE.ConeGeometry(.51 * r, h * .4, 5), 0xe8fcff,
-      { x: x * (1 + h * .29), z: z - h * .15, y: h * 1.05, ...rotation }));
   }
   return merge(parts);
 }
@@ -125,17 +79,37 @@ function groundTint({ bearing, theme, obstacles, seed }: RaidTerrain) {
   return plane;
 }
 
-export function raidLandscape(terrain: RaidTerrain) {
+export function raidLandscape(terrain: RaidTerrain, models: Record<PropKind, PropModel>) {
   const root = new THREE.Group();
   const rng = new Rng(terrain.seed);
   const { theme, bearing } = terrain;
+  const stone = theme === 'snow' || theme === 'kingdom';
   const parts = terrain.obstacles.map(k => {
-    const model = k.structure ? rampart(k.structure === 'tower')
-      : theme === 'snow' ? glacier(rng) : tree(theme === 'autumn', rng);
-    const yaw = k.structure ? 0 : rng.range(-.58, .58);
-    return model.scale(k.r, k.r, k.r).rotateY(-bearing + yaw).translate(k.x, 0, -k.y);
+    if (k.structure) return rampart(k.structure === 'tower').scale(k.r,k.r,k.r).rotateY(-bearing).translate(k.x, 0, -k.y);
+    const key = theme === 'snow' ? (rng.next() < .5 ? 'rock' : 'rock2')
+      : theme === 'autumn' ? 'autumnTree' : rng.next() < .5 ? 'pine' : 'pine2';
+    const source = models[key].display ?? models[key].geometry;
+    const model = source.index ? source.toNonIndexed() : source.clone();
+    model.computeBoundingBox();
+    const box = model.boundingBox!, size = box.getSize(new THREE.Vector3());
+    const scale = 2 * k.r / Math.max(size.x, size.z);
+    model.translate(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2);
+    // 위에서 보아도 충돌 범위를 읽을 수 있게 수관과 바위의 가로 폭을 기준으로 맞춘다.
+    model.scale(scale, stone ? 1.35 * k.r / size.y : Math.min(scale, 3 * k.r / size.y), scale);
+    if (stone) {
+      const c = model.getAttribute('color'), pos = model.getAttribute('position');
+      for (let i = 0; i < c.count; i++) {
+        const snow = THREE.MathUtils.smoothstep(pos.getY(i) / k.r, .79, 1.05);
+        c.setXYZ(i, .38*c.getX(i) + .76*snow, .74*c.getY(i) + .8*snow, c.getZ(i) + .21 + .66*snow);
+      }
+    }
+    return model.rotateY(-bearing + rng.range(-.58, .58)).translate(k.x, 0, -k.y);
   });
-  const obstacles = new THREE.Mesh(merge(parts), toonMaterial(0xffffff, { vertexColors: true }));
+  const material = toonMaterial(0xffffff, { vertexColors: true });
+  if (ILLUSTRATED && !stone) material.defines!.INK_FOLIAGE = 1;
+  if (DETAILED && stone) material.defines!.INK_STONE = 1;
+  const obstacles = new THREE.Mesh(merge(parts), material);
+  addOutline(obstacles, stone ? .15 : .13);
   const ground = groundTint(terrain);
   root.add(obstacles, ground);
   return { root, dispose() {
@@ -143,6 +117,7 @@ export function raidLandscape(terrain: RaidTerrain) {
     ground.material.map!.dispose();
     ground.material.dispose();
     ground.geometry.dispose();
+    for (const child of obstacles.children) if (child instanceof THREE.Mesh) child.geometry.dispose();
     obstacles.material.dispose();
     obstacles.geometry.dispose();
   } };

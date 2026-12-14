@@ -71,6 +71,7 @@ export class CameraRig {
   private zoom = 0;
   private pitch = 0;
   private readonly staticEye = new THREE.Vector3();
+  private fixedVerticalFov = false;
   private readonly staticLook = new THREE.Vector3();
   // 초점 기준 화면 좌표
   private readonly eye = new THREE.Vector3();
@@ -169,7 +170,8 @@ export class CameraRig {
   }
 
   /** 고정 시점(확인용 장면·엔딩): 초점은 (focusX, focusY)(기본 집), 그 초점 기준 eye에서 look을 본다(화면 좌표). */
-  setStatic(eye: THREE.Vector3, look: THREE.Vector3, focusX = 0, focusY = 0): void {
+  setStatic(eye: THREE.Vector3, look: THREE.Vector3, focusX = 0, focusY = 0, fixedVerticalFov = false): void {
+    this.fixedVerticalFov = fixedVerticalFov;
     this.setMode('static');
     this.setTarget(focusX, focusY, 0, 0);
     this.staticEye.copy(eye);
@@ -298,6 +300,8 @@ export class CameraRig {
       simToWorld(tx + fx * c.ahead - rx * recenter, ty + fy * c.ahead - ry * recenter, look, c.lookY + lift);
       fov = capFov(this.fovFor(0) + this.followFovAdd + this.fovKick, aspect, MAX_ACROSS_FOLLOW);
     } else {
+      // 습격 전선과 집을 함께 담도록 가로가 긴 화면에서도 상하 시야를 유지한다.
+      if (this.fixedVerticalFov) fov = this.fovFor(0);
       eye.copy(this.staticEye);
       look.copy(this.staticLook);
     }

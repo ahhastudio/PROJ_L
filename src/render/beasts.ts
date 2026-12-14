@@ -13,8 +13,27 @@ interface BeastLook { kind: BeastKind; body: number; accent: number; glow: numbe
 export const BEASTS: Record<ClassId, BeastLook> = {
   sword: {
     kind: 'tiger', body: 0xe9f1ff, accent: 0x1c2740, glow: 0xffffff, light: 0xe4f0ff, card: 0xe0352b, y: -1.9,
-    // 질주: 앞다리와 뒷다리를 번갈아 뻗고(앞으로 내딛는 다리는 들린다), 등이 굽었다 펴지고, 꼬리는 늦게 따라온다
-    move: 'float leg = max(0.0, 1.15 - q.y); float ph = uTime * 14.0 + (q.z < 0.0 ? 0.0 : 2.4); q.z += sin(ph) * leg * 0.75; q.y += max(0.0, cos(ph)) * leg * 0.35; q.y += sin(uTime * 14.0 + 1.2) * 0.14 * clamp(1.0 - abs(q.z) * 0.4, 0.0, 1.0); float tl = max(0.0, q.z - 1.6); q.x += sin(q.z * 1.2 - uTime * 6.0) * 0.18 * tl; q.y += cos(q.z * 1.2 - uTime * 6.0) * 0.08 * tl;',
+    // 앞뒤 다리의 원래 길이와 좌우로 엇갈린 발 위치를 기준으로 어깨, 팔꿈치, 발을 나눠 움직인다.
+    move: `
+      float fore = q.z < 0.0 ? 1.0 : -1.0;
+      float side = sign(q.x);
+      float stride = uTime * 10.8;
+      float phase = stride - .39 * side + (fore < 0.0 ? 2.84 : 0.0);
+      // 발은 착지 구간에서 뒤로 밀고, 회수할 때 들어 올린다. 두 관절 길이로 팔꿈치의 굽힘을 구한다.
+      float push = cos(phase);
+      float lift = max(0., -sin(phase));
+      vec2 paw = vec2(-.73 * push, .24 * push * push + .44 * lift);
+      vec2 axis = paw + vec2(0., -1.022);
+      float span = length(axis);
+      vec2 bend = fore * vec2(-axis.y, axis.x) / span;
+      vec2 elbow = axis * .5 + bend * sqrt(max(.0, .326 - .25 * span * span));
+      vec2 offset = (elbow - vec2(fore * .235, -.524)) * color.g + paw * color.b;
+      q.zy += offset;
+      q.y += .05 * sin(stride + 1.1) * (1. - smoothstep(.12,1.48,abs(q.z))) * (1. - color.b);
+      float tail = smoothstep(1.53,2.65,q.z) * smoothstep(1.13,1.72,q.y);
+      q.x += sin(q.z * 1.2 - uTime * 5.1) * .25 * tail;
+      q.y += cos(q.z * 1.2 - uTime * 5.1) * .12 * tail;
+    `,
   },
   archer: {
     kind: 'dragon', body: 0x1f7bff, accent: 0xb8f4ff, glow: 0x9fe4ff, light: 0x3aa0ff, card: 0xf2c531, y: 1.0,
@@ -63,11 +82,9 @@ void main() {
   vec3 n = normalize(vN); vec3 v = normalize(vView);
   float facing = abs(dot(n, v));
   vec3 c = mix(uBody, uAccent, smoothstep(0.35, 0.65, vAccent));
-  // 그늘의 펜 빗금
-  float hatch = step(abs(fract((vP.y + vP.z * 0.7 + vP.x * 0.4) * 5.5) - 0.5), 0.14);
   float lit = dot(n, normalize(vec3(0.35, 0.8, 0.45)));
   c *= lit > 0.35 ? 1.0 : lit > -0.1 ? 0.86 : 0.62;
-  if (lit < 0.0) c *= 1.0 - 0.45 * hatch;
+  if (lit < -.1) c *= vec3(.92,.96,1.09);
   c = mix(c, uGlow, pow(1.0 - facing, 2.6) * 0.5);
   // 무늬를 남겨두고 풀려 나가는 가장자리부터 빛이 붙는다.
   float edge = (1.0 - smoothstep(0.0, 0.14, grain - uLight * 1.05)) * smoothstep(0.0, 0.18, uLight);
@@ -86,19 +103,25 @@ const SPLASH_ORDER = 900;
 /** 홀로 나온 신수 뒤의 만화 칸: 카메라를 보는 뾰족한 폭발 무늬가 뒤의 풍경을 가린다(가장자리로는 풍경이 보인다). */
 function makeSplash(): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color() }, uPop: { value: 1 }, uTime: { value: 0 } },
+    uniforms: { uFit: { value: false }, uColor: { value: new THREE.Color() }, uPop: { value: 1 }, uTime: { value: 0 } },
     transparent: true, depthFunc: THREE.AlwaysDepth, depthWrite: true,
     vertexShader: `
 #include <common>
 #include <logdepthbuf_pars_vertex>
 varying vec2 vQ;
-uniform float uPop;
+uniform float uPop; uniform bool uFit;
 void main() {
   vQ = position.xy * 2.0;
   vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
   mv.xyz *= 1.0 + 7.0 / max(0.1, length(mv.xyz));
   mv.xy += position.xy * vec2(36.0, 24.0) * uPop;
   gl_Position = projectionMatrix * mv;
+  if (uFit) {
+    // 개방 때만 화면 안에 테두리를 맞추고, 아래 문장과 인장 자리를 비운다.
+    float aspect = projectionMatrix[1][1] / projectionMatrix[0][0];
+    vec2 span = vec2(min(.92,1.02/aspect), min(.66,.78*aspect));
+    gl_Position.xy = (vec2(0.,.14) + vQ * span * uPop) * gl_Position.w;
+  }
   #include <logdepthbuf_vertex>
 }`,
     fragmentShader: `
@@ -147,8 +170,8 @@ function bodyMotion(kind: BeastKind, t: number, i: number): { y: number; pitch: 
   switch (kind) {
     case 'tiger': {
       // 질주: 한 걸음에 한 번 솟고, 솟을 때 머리를 들고 내려올 때 숙인다
-      const g = t * 14;
-      return { y: (0.5 - 0.5 * Math.cos(g)) * 0.42, pitch: Math.sin(g + 0.9) * 0.09, yaw: lane * 0.05, roll: lane * 0.04, drift: lane * 0.5, surge: lag * 0.6 };
+      const g = t * 10.8;
+      return { y: (1 - Math.cos(g * 2)) * .075, pitch: Math.sin(g + .9) * .065, yaw: lane * 0.05, roll: lane * 0.04, drift: lane * 0.5, surge: lag * 0.6 };
     }
     case 'dragon': {
       // 물결을 따라 몸이 기울고, 높이가 천천히 오르내린다
@@ -175,7 +198,8 @@ export class BeastPack {
   private open: readonly ClassId[] = [];
   private readonly splash = makeSplash();
 
-  constructor() {
+  constructor(fitSplash = false) {
+    this.splash.material.uniforms.uFit.value = fitSplash;
     this.group.add(this.splash);
     for (const cls of CLASS_ORDER) {
       const look = BEASTS[cls];
@@ -218,6 +242,37 @@ export class BeastPack {
     this.members = members;
     this.open = open;
     for (const [cls, b] of this.beasts) b.holder.visible = members.includes(cls);
+  }
+
+  /** 영웅 옆에 차오르거나, 고유 합동기 양옆에서 나란히 나는 신수. 조준선과 기술 중앙은 비운다. */
+  flank(time: number, amount: number, charging = false): void {
+    this.splash.visible = false;
+    this.group.visible = amount > 0 && this.open.length > 0;
+    if (!this.group.visible) return;
+    for (const [cls, b] of this.beasts) {
+      const index = this.open.indexOf(cls);
+      b.holder.visible = index >= 0;
+      if (index < 0) continue;
+      const n = this.open.length, m = bodyMotion(b.look.kind, time * (charging ? .52 : 1), index);
+      const middle = n === 3 && index === 1;
+      const side = middle ? 0 : n === 4 ? (index - 1.5) * .96 : index === 0 ? -1 : 1;
+      const airborne = cls === 'mage' || cls === 'archer';
+      const size = (charging ? (airborne ? .22 : .36) : (airborne ? .48 : .74)) * amount;
+      const x = side * (charging ? (n === 1 ? 1.33 : 1.65) : (n === 1 ? 4.2 : 5.45));
+      const y = (charging ? (middle ? 2.65 : n === 4 && Math.abs(side) < 1 ? 2.22 : 1.25) : (middle ? 3.12 : -.24)) + (airborne ? size * 1.8 : 0);
+      b.holder.position.set(x + .21 * m.drift, y + m.y * size, (charging ? -.86 : middle ? 3.85 : 1.72) + .42 * m.surge);
+      b.holder.rotation.set(m.pitch, m.yaw + side * (charging ? .72 : .28), m.roll);
+      b.body.visible = true;
+      b.body.scale.setScalar(size);
+      b.aura.visible = true;
+      b.aura.position.y = airborne ? 0 : size * 1.4;
+      b.aura.scale.setScalar(size * 6);
+      b.aura.material.opacity = charging ? .31 * amount : .14;
+      for (const u of b.uniforms) {
+        u.uLight.value = charging ? .56 * (1 - amount) + .1 : .46 * (1 - amount);
+        u.uTime.value = time * (charging ? .52 : 1);
+      }
+    }
   }
 
   /** spin: 나선이 지금 돈 각도, radius: 나선 반지름(m), flies: 꼬인 뒤에도 나선을 이끌고 난다. */

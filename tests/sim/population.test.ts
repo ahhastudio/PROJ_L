@@ -75,11 +75,11 @@ describe('하나의 유한한 세계', () => {
     const w = new Population(data);
     const sim = new RaidSim(data, 0, 57, null, undefined, w);
     const ids = sim.monsters.map(m => m.worldId!);
-    expect(new Set(ids).size).toBe(300);
+    expect(new Set(ids).size).toBe(data.balance.raid.counts[0]);
     expect(ids.every(id => !w.inField(id))).toBe(true);
     expect(sim.monsters.every(m => m.type === w.species(m.worldId!))).toBe(true);
     const c = w.census([], sim.monsters);
-    expect(c.deployed).toBe(300);
+    expect(c.deployed).toBe(data.balance.raid.counts[0]);
     expect(sum(c.bins)).toBe(WORLD_TOTAL);
     for (const m of sim.monsters.slice(0, 41)) killMonster(m, 'sword', stats, []);
     let leaks = 0;
@@ -93,7 +93,7 @@ describe('하나의 유한한 세계', () => {
     expect(ids.slice(0, 41).every(id => !w.alive(id))).toBe(true);
     expect(ids.slice(41).every(id => w.inField(id))).toBe(true);
     const repeat = new RaidSim(data, 0, 57, null, undefined, w);
-    expect(repeat.monsters.length).toBeLessThan(300);
+    expect(repeat.monsters.length).toBeLessThan(data.balance.raid.counts[0]);
     expect(repeat.monsters.length).toBeGreaterThan(0);
     for (const m of repeat.monsters) killMonster(m, 'mage', stats, []);
     w.standDown();

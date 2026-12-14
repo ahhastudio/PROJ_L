@@ -27,7 +27,9 @@ class Guardian:
         for face, accent in zip(mesh.polygons, self.m):
             face.use_smooth = True
             for i in face.loop_indices:
-                col.data[i].color = (float(accent), 0, 0, 1)
+                # R is the painted accent. G/B bind each lower leg to its elbow and paw.
+                weights = self.w[mesh.loops[i].vertex_index]
+                col.data[i].color = (float(accent), weights.get('elbow', 0), weights.get('paw', 0), 1)
         bm = bmesh.new()
         bm.from_mesh(mesh)
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
@@ -303,24 +305,25 @@ def tiger(s):
         )
         for y in (1.1, -1.036):
             fwd = 1 if y > 0 else -1
-            reach = (1.237 if fwd * d > 0 else 0.677) * fwd
-            rise = 0.146 if d < 0 else 0
+            # Neutral stance. Move each ring as a unit to keep the wrist round.
             s.bun((0.463 * d, y, 1.258), (0.426, 0.521, 0.581), 0, n=16)
+            start = len(s.mesh.v)
             s.sweep(
                 [
                     (0.465 * d, y, 1.314, 0.348),
-                    (0.573 * d, y - 0.066, 0.898, 0.314),
-                    (0.603 * d, y + 0.53 * reach, 0.549 + rise, 0.234),
-                    (0.61 * d, y + 0.847 * reach, 0.326 + rise, 0.217),
+                    (0.573 * d, y - fwd * .235, .79, .272),
+                    (0.61 * d, y, .292, .19),
                 ],
-                lambda j, k: 6 <= j <= 7,
-                16,
-                4,
+                lambda j, k: 5 <= j <= 6,
+                16, 6, (1, 0, 0),
             )
-            paw = y + reach
-            s.bun((0.604 * d, paw, 0.268 + rise), (0.334, 0.451, 0.26), 0, 0.72, n=16)
-            for dx in (-0.159, 0, 0.159):
-                s.bun((0.605 * d + dx, paw + 0.279, 0.194 + rise), (0.138, 0.193, 0.16), 0, n=10)
+            for i in range(start, len(s.mesh.v)):
+                t = ((i - start) // 16) / 6
+                s.mesh.w[i] = {'elbow': 1 - abs(t - 1), 'paw': max(0, t - 1)}
+            foot = {'paw': 1}
+            s.bun((0.604 * d, y + .065, .268), (.309, .388, .25), 0, .72, n=16, weights=foot)
+            for dx in (-.154, 0, .154):
+                s.bun((.605 * d + dx, y + .324, .188), (.13, .177, .155), 0, n=10, weights=foot)
     s.sweep(
         [
             (0, -1.368, 1.563, 0.214),

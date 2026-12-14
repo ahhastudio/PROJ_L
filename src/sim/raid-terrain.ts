@@ -88,3 +88,30 @@ export function raidTerrain(data: GameData, bearing: number, streams: readonly n
   obstacles.sort((a, b) => (Math.hypot(a.x, a.y) - a.r) - (Math.hypot(b.x, b.y) - b.r));
   return { theme, seed, bearing, obstacles, barriers };
 }
+
+/** 발사선과 지상 장애물(원 또는 양 끝이 둥근 벽)의 첫 교점. 빠른 탄도 한 틱 사이에 통과하지 않는다. */
+export function barrierDistance(barriers: readonly Barrier[], ox: number, oy: number, bearing: number): number {
+  const vx = Math.sin(bearing), vy = Math.cos(bearing);
+  let first = Infinity;
+  for (const b of barriers) {
+    const x = ox - b.x, y = oy - b.y;
+    const along = x * b.dx + y * b.dy, side = x * b.dy - y * b.dx;
+    if (Math.abs(side) <= b.r && along >= 0 && along <= b.length) return 0;
+    // 긴 변의 진입점이 양 끝 사이에 있는지 검사한다.
+    const across = vx * b.dy - vy * b.dx;
+    if (b.length && Math.abs(across) > 1e-9) {
+      const t = (-Math.sign(across) * b.r - side) / across;
+      const u = along + t * (vx * b.dx + vy * b.dy);
+      if (t >= 0 && t < first && u >= 0 && u <= b.length) first = t;
+    }
+    for (let i = 0; i <= (b.length ? 1 : 0); i++) {
+      const dx = b.dx * b.length * i - x, dy = b.dy * b.length * i - y;
+      const d = dx * vx + dy * vy, lateral = dx * vy - dy * vx;
+      const square = b.r * b.r - lateral * lateral;
+      if (square < 0) continue;
+      const half = Math.sqrt(square);
+      if (d + half >= 0) first = Math.min(first, Math.max(0, d - half));
+    }
+  }
+  return first;
+}

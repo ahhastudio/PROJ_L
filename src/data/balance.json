@@ -56,9 +56,9 @@
   "raid": {
     "unlockAt": [800, 2500, 5000, 8000], "firstRuns": 10,
     "startMin": 120, "startMax": 220, "walkSpeed": 5, "spread": 0.45,
-    "rewardMult": 5, "counts": [300, 1000, 2500, 5000], "budget": [12, 24, 36, 48], "hpFactors": [1.2, 2.0, 7.5, 30.0],
+    "rewardMult": 5, "counts": [4000, 6000, 8000, 9000], "budget": [12, 24, 36, 48], "hpFactors": [1.2, 2.0, 7.5, 30.0],
     "streams": [1, 2, 2, 3], "frontHalf": 0.68, "leakShare": 0.1, "fenceSeconds": 4, "knock": 14, "unionSpeed": 55,
-    "endlessEvery": 5, "endlessHp": 1.5, "endlessCount": 1.1, "countCap": 6000,
+    "endlessEvery": 5, "endlessHp": 1.5, "endlessCount": 1.1, "countCap": 10000,
     "placeSeconds": 20, "companionInterval": 1.2, "companionPower": 0.35,
     "companionRange": { "sword": 60, "archer": 170, "mage": 110, "priest": 90 },
     "slowRadius": 22, "slowFactor": 0.55,
@@ -69,7 +69,7 @@
       "fan": { "range": 24, "rangeLevel": 2, "half": 0.45, "slow": 0.55, "slowLevel": 0.05 }
     },
     "warnSeconds": 2, "lingerSeconds": 1.2,
-    "camera": { "eye": 18, "up": 105, "look": 32 }, "breachFlash": 0.6, "breachShake": 0.5
+    "camera": { "eye": 37, "up": 109, "look": 32 }, "breachFlash": 0.6, "breachShake": 0.5
   },
   "relicPower": 1.25, "gemShare": 0.1,
   "foes": {

@@ -2,7 +2,7 @@ import { RelicCombat, relicReach } from './relic-combat';
 import { companions } from './companions';
 import { toWorld } from './field';
 import { Horde } from './horde';
-import { raidTerrain, type RaidTerrain } from './raid-terrain';
+import { barrierDistance, raidTerrain, type RaidTerrain } from './raid-terrain';
 import { burnDemonic, createProjectile, killMonster, stepProjectile } from './projectiles';
 import type { Population } from './population';
 import { Rng } from './rng';
@@ -118,7 +118,7 @@ export class RaidSim {
       const bearing = this.bearing + offset;
       const edge = .07 + .04 * Math.sin(13 * offset + phase) + .03 * Math.cos(29 * offset - phase);
       const depth = rng.next();
-      const dist = r.startMin + (r.startMax - r.startMin) * (edge + (1 - edge) * depth ** 2);
+      const dist = r.startMin + (r.startMax - r.startMin) * (edge + (1 - edge) * depth ** 2.4);
       const w = toWorld(dist, 0, 0, 0, bearing);
       this.monsters.push({
         id: i, key: `raid:${i}`, type, d: dist, x: 0, worldId: draft?.ids[i], population,
@@ -280,7 +280,7 @@ export class RaidSim {
         for (const m of this.monsters) {
           if (!m.alive) continue;
           const d = Math.hypot(m.wx - at.x, m.wy - at.y);
-          if (d < bd) { bd = d; best = m; }
+          if (d < bd && !this.covered(at.x, at.y, m)) { bd = d; best = m; }
         }
         if (best) {
           // 몬스터가 지난 걸음대로 계속 걸으면 베개가 떨어질 때 설 자리를 노린다
@@ -290,6 +290,13 @@ export class RaidSim {
             tx = best.wx + vx * T;
             ty = best.wy + vy * T;
             T = Math.hypot(tx - at.x, ty - at.y) / I.pillow.speed;
+          }
+          const angle = Math.atan2(tx - at.x, ty - at.y);
+          const limit = this.shotLimit(at.x, at.y, angle);
+          if (limit < T * I.pillow.speed) {
+            tx = at.x + Math.sin(angle) * limit;
+            ty = at.y + Math.cos(angle) * limit;
+            T = limit / I.pillow.speed;
           }
           this.pillows.push({ tx, ty, t: 0, T });
           out.push({ type: 'item', item: 'pillow', act: 'shot', x: at.x, y: at.y, tx, ty, t: T });
@@ -323,11 +330,11 @@ export class RaidSim {
   private blast(item: ItemId, x: number, y: number, radius: number, share: number, stats: PartyStats, out: SimEvent[]): void {
     const damage = this.unitHp * share;
     for (const m of this.monsters) {
-      if (!m.alive || Math.hypot(m.wx - x, m.wy - y) > radius + m.radius) continue;
+      if (!m.alive || Math.hypot(m.wx - x, m.wy - y) > radius + m.radius || this.covered(x, y, m)) continue;
       m.hp -= damage;
       if (m.hp <= 0) killMonster(m, stats.main, stats, out);
     }
-    this.horde.shove(x, y, radius + 2, this.data.balance.raid.knock);
+    this.horde.shove(x, y, radius + 2, this.data.balance.raid.knock, m => this.covered(x, y, m));
     out.push({ type: 'item', item, act: 'blast', x, y, radius });
   }
 
@@ -384,6 +391,15 @@ export class RaidSim {
     }
   }
 
+  shotLimit(x: number, y: number, bearing: number): number {
+    return barrierDistance(this.terrain.barriers, x, y, bearing);
+  }
+
+  private covered(x: number, y: number, m: Monster): boolean {
+    const dx = m.wx - x, dy = m.wy - y;
+    return this.shotLimit(x, y, Math.atan2(dx, dy)) <= Math.hypot(dx, dy);
+  }
+
   /** 동료의 과녁: 검사·성직자는 가까운 놈, 궁수는 집에 가장 가까운 놈, 마법사는 가장 빽빽한 곳. */
   private target(cls: ClassId, at: { x: number; y: number }): Monster | null {
     const range = this.data.balance.raid.companionRange[cls];
@@ -394,7 +410,7 @@ export class RaidSim {
       const d = Math.hypot(m.wx - at.x, m.wy - at.y);
       if (d > range) continue;
       const s = cls === 'archer' ? -m.d : cls === 'mage' ? this.horde.density(m.wx, m.wy) * 1000 - d : -d;
-      if (s <= score) continue;
+      if (s <= score || this.covered(at.x, at.y, m)) continue;
       score = s; best = m;
     }
     return best;
@@ -410,6 +426,12 @@ export class RaidSim {
     const half = (p.union ? p.union.halfWidth : stats[p.cls as ClassId].halfWidth * (p.giant ?? 1)) + blast;
     const from = p.d - slack - blast, to = p.d + stats.flightSpeed * (p.union?.move?.speed ?? 1) * dt + blast;
     const s = Math.sin(p.bearing), c = Math.cos(p.bearing);
+    // 달빛 검기 등 평행하게 날아가는 유물 탄도 각자 출발선에서 한 번만 잰다.
+    const ox = p.ox + (p.lane ?? 0) * c, oy = p.oy - (p.lane ?? 0) * s;
+    if (p.d === 0) {
+      const limit = this.shotLimit(ox, oy, p.bearing);
+      if (Number.isFinite(limit)) { p.endD = limit; p.endReason = 'terrain'; }
+    }
     const near = this.near;
     near.length = 0;
     for (const m of this.monsters) {
@@ -417,18 +439,19 @@ export class RaidSim {
       const dx = m.wx - p.ox, dy = m.wy - p.oy;
       const d = dx * s + dy * c, x = dx * c - dy * s;
       if (d < from || d > to || Math.abs(x - (p.lane ?? 0)) > half) continue;
+      // 넓은 검기와 폭발도 장애물 뒤의 적에게 피해를 주지 않는다.
+      if ((p.endReason === 'terrain' && d > p.endD) || this.covered(ox, oy, m)) continue;
       m.d = d;
       m.x = x;
       near.push(m);
     }
     const n = out.length;
-    // 장애물은 걸음만 막는다: 기술은 그 위로 날아간다
     stepProjectile(p, near, stats, b, dt, slack, out, this.relics);
     for (let i = n; i < out.length; i++) {
       const e = out[i];
       if (e.type !== 'explode') continue;
       const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing);
-      this.horde.knock(w.wx, w.wy, e.radius, b.raid.knock);
+      this.horde.knock(w.wx, w.wy, e.radius, b.raid.knock, m => this.covered(ox, oy, m));
     }
     if (p.alive && p.d > (this.reach.get(p.id) ?? b.raid.startMax + PROJECTILE_OVERSHOOT)) {
       p.alive = false;

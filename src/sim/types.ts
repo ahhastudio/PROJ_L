@@ -69,7 +69,7 @@ export interface Balance {
             clock: { trigger: number; delay: number; radius: number; share: number; shareLevel: number; rest: number };
             fan: { range: number; rangeLevel: number; half: number; slow: number; slowLevel: number };
           };
-          warnSeconds: number; lingerSeconds: number; camera: { eye: number; up: number; look: number }; breachFlash: number; breachShake: number };
+          warnSeconds: number; lingerSeconds: number; camera: { /** 초점에서 뒤로 떨어진 거리 */ eye: number; up: number; look: number }; breachFlash: number; breachShake: number };
   /**
    * 화면만: 마왕성이 무너지는 시간, 엔딩 패널이 뜨기까지(실제 초), 무너지는 동안의 흔들림(1초당),
    * 고정 시점 — 초점은 마왕성 앞 focusBack(m), 눈은 그 초점 기준 화면 좌표 eye [x, y, z](m), 시선은 마왕성 자리 높이 lookHeight(m)
@@ -277,7 +277,7 @@ export interface Projectile {
   power: number; skipUntilD: number; alive: boolean;
   /** 쏠 때의 힘(shotLife용) */
   full?: number;
-  /** 직선 탄도: 높이 = h0 + d × slope(slope = tan pitch). endD에서 땅(ground)·하늘(sky)로 끝난다(endReason null이면 없음). */
+  /** 직선 탄도: 높이 = h0 + d × slope(slope = tan pitch). endD에서 땅(ground)·하늘(sky)·습격 장애물(terrain)에서 끝난다(endReason null이면 없음). */
   h0: number; slope: number; endD: number; endReason: ProjEndReason | null;
   /** 끝나는 자리에서 터질 폭발의 피해(합동기만, 터지면 0). */
   blast: number;
@@ -291,7 +291,7 @@ export interface Projectile {
   passed?: Set<number>;
 }
 /** 기술이 땅에 닿았다 / 하늘로 날아갔다. */
-export type ProjEndReason = 'ground' | 'sky';
+export type ProjEndReason = 'ground' | 'sky' | 'terrain';
 export type RelicCue = {
   type: 'relic';
   kind: 'moon' | 'split' | 'flame' | 'judgment' | 'echo' | 'arc' | 'pull' | 'fuse' | 'eruption' | 'element' |

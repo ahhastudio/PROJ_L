@@ -1,88 +1,62 @@
 import { DETAILED, ILLUSTRATED } from './art-direction';
-// 습격의 떼를 그린다: 종류마다 가까운 몸(도형 배우를 한 덩어리로 구운 것)과 먼 몸(덩어리 둘) 인스턴스 메시.
+// 습격 무리는 거리와 관계없이 종류별 저폴리 메시 한 장에 모은다.
 // 걷는 흔들림은 꼭짓점 셰이더가 만들고, 쓰러진 몸은 잠깐 날아가 사라진다.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { merge, part } from './models';
 import type { Monster } from '../sim/types';
-import './assets';                 // primitive-rigs와 서로 물려 있어 먼저 불러야 한다
 import { bakedProp } from './prop-assets';
-import { BUILDERS } from './primitive-rigs';
 import type { Stage } from './scene';
 import { toonMaterial } from './toon';
 
-/** 초점에서 이보다 가까우면 자세한 몸(m). */
-const NEAR = 90;
 const MAX_CORPSES = 900;
 const CORPSE_SECONDS = 1.2;
 const GRAVITY = 16;
 
 interface Corpse { phase: number; type: string; x: number; y: number; h: number; vx: number; vy: number; vh: number; spin: number; yaw: number; size: number; t: number; }
 interface Layer { mesh: THREE.InstancedMesh; phase: THREE.InstancedBufferAttribute; n: number; }
-interface Kind { near: Layer; far: Layer; }
 
-/** 배우의 몸(외곽선·빛 빼고)을 꼭짓점 색 한 덩어리로 굽는다. */
-function bakeBody(kind: string): THREE.BufferGeometry {
-  const root = BUILDERS[kind]().root;
-  root.updateMatrixWorld(true);
-  const parts: THREE.BufferGeometry[] = [];
-  root.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh || !m.visible) return;
-    const mat = m.material as THREE.MeshToonMaterial;
-    if (mat.side === THREE.BackSide || mat.transparent || !mat.color) return;
-    parts.push(painted(m.geometry, mat.color, m.matrixWorld));
-  });
-  return mergeGeometries(parts);
-}
-
-/** 떼에 쓰려고 미리 가볍게 구운 몸(tools/bake-mobs.py). 없으면 undefined. */
-function mobBody(name: string): THREE.BufferGeometry | undefined {
-  const g = bakedProp(name);
-  return g && (g.index ? g.toNonIndexed() : g.clone());
-}
-
-function painted(src: THREE.BufferGeometry, color: THREE.Color, at: THREE.Matrix4): THREE.BufferGeometry {
-  const s = src.index ? src.toNonIndexed() : src;
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', s.getAttribute('position').clone());
-  g.setAttribute('normal', s.getAttribute('normal').clone());
-  const n = g.getAttribute('position').count;
-  const rgb = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) color.toArray(rgb, i * 3);
-  g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
-  return g.applyMatrix4(at);
-}
-
-/** 먼 몸: 몸통과 머리 두 덩어리. */
-function farBody(near: THREE.BufferGeometry, height: number, radius: number): THREE.BufferGeometry {
-  // 가까운 몸의 평균 색: 멀어질 때 색이 튀지 않게
-  const c = near.getAttribute('color'), p = near.getAttribute('position');
-  const color = new THREE.Color(0, 0, 0), tri = new THREE.Triangle();
-  let total = 0;
-  for (let i = 0; i < c.count; i += 3) {
-    const area = tri.setFromAttributeAndIndices(p, i, i + 1, i + 2).getArea();
-    total += area;
-    color.r += c.getX(i) * area; color.g += c.getY(i) * area; color.b += c.getZ(i) * area;
+// 습격에서는 사망 연출까지 같은 경량 메시를 쓴다. 구운 모델이 없는 종도 근접 모델을 만들지 않는다.
+function raidBody({ type, radius, height }: Monster): THREE.BufferGeometry {
+  const baked = bakedProp('mobfar-' + type);
+  if (baked) return baked.clone();
+  const pieces: THREE.BufferGeometry[] = [];
+  const shape = (color: number, x: number, y: number, z: number, sx: number, sy: number, sz: number, rz = 0, ry = 0) =>
+    pieces.push(part(new THREE.OctahedronGeometry(1), color, { x, y, z, sx, sy, sz, rz, ry }));
+  if (type === 'wolf') {
+    shape(0x535575, 0,.46,0, .83,.38,1.51);
+    shape(0x908da0, 0,.65,1.09, .69,.34,.88);
+    shape(0x403a5d, 0,.61,-1.56, .37,.24,.85);
+    for (const d of [-1,1]) {
+      shape(0x38314e, d*.38,.87,.98, .22,.19,.23);
+      for (const z of [-.76,.76]) shape(0x312e45, d*.45,.25,z, .22,.25,.29);
+    }
+  } else if (type === 'spider') {
+    shape(0x462456, 0,.56,-.31, .87,.44,.89);
+    shape(0xe14c34, 0,.45,.59, .52,.32,.5);
+    for (const d of [-1,1]) for (const z of [-.75,-.25,.25,.75]) {
+      shape(0x281a38, d*.89,.26,z, .84,.13,.15, -d*.33, -d*z*.82);
+    }
+  } else if (type === 'dragon') {
+    shape(0xb13746, 0,.52,0, .67,.33,1.19);
+    shape(0xf5773a, 0,.69,1.05, .45,.24,.64);
+    shape(0x6c1640, 0,.49,-1.38, .29,.17,1.06);
+    for (const d of [-1,1]) {
+      shape(0x821937, d*.91,.65,0, 1.03,.12,.84, d*.32, d*.39);
+      shape(0xe9553b, d*1.48,.76,-.32, .84,.08,.44, d*.27, d*.59);
+      shape(0xffca66, d*.27,.86,.82, .09,.15,.25, -d*.54);
+    }
+  } else {
+    // 파일을 아직 받지 못한 경우에만 쓰는 실루엣.
+    shape(0x5b416e, 0,.36,0, .84,.36,.67);
+    shape(0xb4a1b6, 0,.82,0, .61,.18,.61);
   }
-  color.multiplyScalar(1 / Math.max(total, 1e-6));
-  const ball = new THREE.IcosahedronGeometry(1, 0);
-  const m = new THREE.Matrix4();
-  return mergeGeometries([
-    painted(ball, color, m.makeScale(radius * 0.8, height * 0.36, radius * 0.6).setPosition(0, height * 0.36, 0)),
-    painted(ball, color.clone().multiplyScalar(1.25), m.makeScale(radius * 0.55, height * 0.17, radius * 0.55).setPosition(0, height * 0.83, 0)),
-  ]);
-}
-
-/** 그 종류의 무리를 한 번에 그릴 가까운 몸과 먼 몸. 도형이 없는 종류면 null. */
-export function mobBodies(type: string, height: number, radius: number): { near: THREE.BufferGeometry; far: THREE.BufferGeometry } | null {
-  const near = mobBody(`mob-${type}`) ?? (BUILDERS[type] ? bakeBody(type) : null);
-  return near && { near, far: mobBody(`mobfar-${type}`) ?? farBody(near, height, radius) };
+  return merge(pieces).scale(radius, height, radius);
 }
 
 export class HordeView {
   private readonly root = new THREE.Group();
   private contacts?: THREE.InstancedMesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
-  private readonly kinds = new Map<string, Kind>();
+  private readonly kinds = new Map<string, Layer>();
   private readonly time = { value: 0 };
   private monsters: readonly Monster[] = [];
   private corpses: Corpse[] = [];
@@ -114,15 +88,13 @@ export class HordeView {
       this.contacts.count = 0;
       this.root.add(this.contacts);
     }
-    const counts = new Map<string, Monster[]>();
-    for (const m of monsters) { const l = counts.get(m.type); if (l) l.push(m); else counts.set(m.type, [m]); }
-    for (const [type, l] of counts) {
-      const body = mobBodies(type, l[0].height, l[0].radius)!;
-      this.kinds.set(type, {
-        near: this.layer(body.near, l.length + MAX_CORPSES),
-        far: this.layer(body.far, l.length),
-      });
+    const counts = new Map<string, { sample: Monster; count: number }>();
+    for (const m of monsters) {
+      const row = counts.get(m.type);
+      if (row) row.count++;
+      else counts.set(m.type, { sample: m, count: 1 });
     }
+    for (const [type, row] of counts) this.kinds.set(type, this.layer(raidBody(row.sample), row.count + MAX_CORPSES));
     this.root.visible = true;
   }
 
@@ -134,7 +106,7 @@ export class HordeView {
       this.contacts.dispose();
       this.contacts = undefined;
     }
-    for (const k of this.kinds.values()) for (const l of [k.near, k.far]) {
+    for (const l of this.kinds.values()) {
       this.root.remove(l.mesh);
       l.mesh.geometry.dispose();
       (l.mesh.material as THREE.Material).dispose();
@@ -167,23 +139,22 @@ export class HordeView {
     });
   }
 
-  update(focusX: number, focusY: number, dt: number): void {
+  update(dt: number): void {
     if (!this.root.visible) return;
     this.time.value += dt;
-    for (const k of this.kinds.values()) k.near.n = k.far.n = 0;
+    for (const k of this.kinds.values()) k.n = 0;
     const contacts = this.contacts;
     if (contacts) contacts.count = 0;
     for (const m of this.monsters) {
       if (!m.alive) continue;
       const k = this.kinds.get(m.type)!;
-      const s = sizeOf(m.id);
+      const s = m.boss ? 1 : sizeOf(m.id);
       if (contacts) {
         const r = s * Math.min(2.3, m.radius * 1.26);
         contacts.setMatrixAt(contacts.count++, this.m4.makeScale(r, 1, r * .81).setPosition(m.wx - .24*r, .07, -m.wy));
       }
       this.q.setFromEuler(this.e.set(0, m.raidYaw ?? Math.atan2(-m.wx, m.wy), 0));
-      const layer = m.boss || Math.hypot(m.wx - focusX, m.wy - focusY) < NEAR ? k.near : k.far;
-      this.put(layer, this.pos.set(m.wx, 0, -m.wy), this.scl.setScalar(s), phaseOf(m));
+      this.put(k, this.pos.set(m.wx, 0, -m.wy), this.scl.setScalar(s), phaseOf(m));
     }
     if (contacts) contacts.instanceMatrix.needsUpdate = true;
     for (let i = this.corpses.length - 1; i >= 0; i--) {
@@ -197,9 +168,9 @@ export class HordeView {
       if (c.h < 0.1) { c.h = 0.1; c.vh *= -0.3; c.vx *= 0.5; c.vy *= 0.5; c.spin *= 0.5; }
       const s = c.size * Math.min(1, (CORPSE_SECONDS - c.t) / 0.3);
       this.q.setFromEuler(this.e.set(c.spin * c.t, c.yaw, 0));
-      this.put(this.kinds.get(c.type)!.near, this.pos.set(c.x, c.h, -c.y), this.scl.setScalar(s), c.phase);
+      this.put(this.kinds.get(c.type)!, this.pos.set(c.x, c.h, -c.y), this.scl.setScalar(s), c.phase);
     }
-    for (const k of this.kinds.values()) for (const l of [k.near, k.far]) {
+    for (const l of this.kinds.values()) {
       l.mesh.count = l.n;
       l.mesh.visible = l.n > 0;
       l.mesh.instanceMatrix.needsUpdate = true;
@@ -242,4 +213,4 @@ export class HordeView {
 }
 
 const phaseOf = (m: Monster): number => (m.boss ? -1 : 1) * (m.id + 1) * 1.7;
-const sizeOf = (id: number): number => 0.9 + ((id * 37) % 30) / 100;
+const sizeOf = (id: number): number => 1.06 + ((id * 37) % 30) / 100;

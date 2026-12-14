@@ -428,6 +428,10 @@ export class Party {
     return this.heroes.filter(h => h.visible && h.loop === 'rest').map(h => h.cls);
   }
 
+  get sweepingMain(): boolean {
+    return this.sweepWhenIdle && this.heroes.some(h => h.cls === this.mainCls && h.loop === 'sweep');
+  }
+
   private restingNow(h: Hero): boolean {
     if (h.awake > 0 || h.swing > 0) return false;
     // 동료의 휴식 자세는 공격과 수입을 멈추는 타이머에만 맞춘다.

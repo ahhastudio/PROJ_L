@@ -85,8 +85,15 @@ describe('습격 물건', () => {
     expect(run(sim, kit({}), 3).filter(e => e.type === 'item')).toEqual([]);
   });
 
-  it('베개 대포는 사거리 안의 몬스터에게 베개를 쏘고, 떨어진 자리에서 터져 체력을 깎는다', () => {
+  it('베개 대포도 빙하 뒤에 숨은 적은 겨누지 않는다', () => {
     const sim = new RaidSim(data, 0, 3);
+    const at = toward(sim, sim.postOf('pillow'), 40);
+    lone(sim, at.x, at.y);
+    expect(run(sim, kit({ pillow: 1 }), 1).some(e => e.type === 'item' && e.act === 'shot')).toBe(false);
+  });
+
+  it('베개 대포는 사거리 안의 몬스터에게 베개를 쏘고, 떨어진 자리에서 터져 체력을 깎는다', () => {
+    const sim = new RaidSim(data, 0, 6); // 중앙에 열린 성문
     const at = toward(sim, sim.postOf('pillow'), 30);
     const m = lone(sim, at.x, at.y);
     m.hp = m.maxHp = 1e6;
@@ -98,7 +105,7 @@ describe('습격 물건', () => {
 
   it('베개 대포는 레벨이 높을수록 세다', () => {
     const hit = (level: number) => {
-      const sim = new RaidSim(data, 0, 3);
+      const sim = new RaidSim(data, 0, 6); // 중앙에 열린 성문
       const at = toward(sim, sim.postOf('pillow'), 25);
       const m = lone(sim, at.x, at.y);
       m.hp = m.maxHp = 1e9;
@@ -109,7 +116,7 @@ describe('습격 물건', () => {
   });
 
   it('멀리서 걸어오는 몬스터도 걸어올 자리를 노려 맞힌다', () => {
-    const sim = new RaidSim(data, 0, 3);
+    const sim = new RaidSim(data, 0, 6); // 중앙에 열린 성문
     const at = toward(sim, sim.postOf('pillow'), 60);
     const m = lone(sim, at.x, at.y);
     m.hp = m.maxHp = 1e9;

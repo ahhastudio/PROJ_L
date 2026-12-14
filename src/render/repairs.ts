@@ -88,3 +88,33 @@ export class YardRepairs {
     this.stars.instanceMatrix.needsUpdate = true;
   }
 }
+
+/** 빗자루가 지나간 방향으로 먼지가 피고 마지막 큰 동작에 나뭇잎이 튄다. */
+export class SweepDust extends THREE.InstancedMesh {
+  private readonly point = new THREE.Object3D();
+
+  constructor() {
+    super(new THREE.DodecahedronGeometry(1), new THREE.MeshBasicMaterial(), 10);
+    this.frustumCulled = false;
+    for (let i = 0; i < this.count; i++) this.setColorAt(i, new THREE.Color([0xffefc7, 0xcd9761, 0xf8d999, 0xff942d, 0x95cc47][i % 5]));
+  }
+
+  animate(cycle: number): void {
+    const strong = cycle >= 2;
+    const age = cycle - Math.min(2, Math.floor(cycle)) - .24;
+    this.visible = age > 0 && age < .92;
+    if (!this.visible) return;
+    for (let i = 0; i < this.count; i++) {
+      const k = THREE.MathUtils.clamp((age - i * .029) / (strong ? .65 : .47), 0, 1);
+      const arc = Math.sin(k * Math.PI), leaf = i % 5 >= 3;
+      const r = arc * (leaf ? .1 : .15) * (strong ? 1.28 : 1);
+      this.point.position.set(-.35 + i * .088 + k * (.74 + (i % 3) * .22),
+        .05 + arc * (leaf ? .56 : .23) * (strong ? 1.58 : 1), .86 + .25 * Math.sin(i * 7.9) + k * .32);
+      this.point.rotation.set(i + k * 6, k * 7, k * 4);
+      this.point.scale.set(r, leaf ? .18 * r : r, r * 1.18);
+      this.point.updateMatrix();
+      this.setMatrixAt(i, this.point.matrix);
+    }
+    this.instanceMatrix.needsUpdate = true;
+  }
+}

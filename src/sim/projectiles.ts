@@ -39,7 +39,7 @@ export function shotLife(p: Projectile, stats: PartyStats): number {
   if (!p.alive) return 0;
   let life = p.full ? p.power / p.full : 1;
   if (p.cls === 'priest') life = Math.min(life, 1 - p.d / stats.priest.range);
-  if (p.endReason) life = Math.min(life, 1 - p.d / p.endD);
+  if (p.endReason && p.endReason !== 'terrain') life = Math.min(life, 1 - p.d / p.endD);
   return Math.max(0, Math.min(1, life));
 }
 
@@ -161,6 +161,7 @@ function stepFireball(
   }
   p.d = d1;
   p.x = p.lane = lane(d1);
+  if (reason === 'terrain') explodeAt(d1, p.x, stats.mage.radius, p.power, 'mage', p.id, monsters, stats, out);
   if (reason) endProjectile(p, out, reason);
   else if (d1 >= maxShotDistance(b)) endProjectile(p, out);
 }
