@@ -1,4 +1,4 @@
-// 둘·셋 합동기 열 가지의 몸(넷은 사방신이 꼬인 나선 그대로다): 회오리, 불꽃 칼날, 해를 업은 칼날, 불화살 떼, 긴 빛줄기, 졸린 해, 폭탄, 자명종, 등불, 별.
+// 둘·셋 합동기 열 가지의 몸(넷은 사방신이 꼬인 나선 그대로다): 회오리, 화염 차륜, 날개 성검, 유성우, 별빛 화살, 졸린 해, 폭탄, 자명종, 등불, 별.
 // 원점은 기술 자리(땅 위 BODY_HEIGHT m)이고 앞은 -z. 카메라는 뒤(+z)에서 본다.
 import * as THREE from 'three';
 import { addOutline, glowTexture, toonMaterial } from './toon';
@@ -7,14 +7,14 @@ import { FIRE, HOLY, makeBeam, makeFlame, makeSlash } from './toon-fx';
 /** 기술 자리의 땅에서의 높이(m). */
 export const BODY_HEIGHT = 2.2;
 /** 폭탄이 통통 튀는 높이(m). */
-const HOP = 7;
+const HOP = 1.65;
 
 export interface UnionBody {
   group: THREE.Group;
   /** 기울어져도 받침과 외곽선이 땅에 닿지 않는 중심 높이(m). */
   minHeight?: (scale: number) => number;
-  /** t: 시각(초), d: 날아간 거리(m). */
-  update(t: number, d: number): void;
+  /** t: 시각(초), d: 날아간 거리(m), twist: 신수와 합쳐지는 진행률. */
+  update(t: number, d: number, twist?: number): void;
 }
 
 const INK = 0x2b1a20;
@@ -116,6 +116,13 @@ function windRibbon(layer: number): THREE.Mesh {
   return new THREE.Mesh(geo, material);
 }
 
+/** 뒤에서 보아도 형태가 남는 두께 있는 만화풍 장식. */
+function plate(path: THREE.Shape, depth = .14): THREE.BufferGeometry {
+  return new THREE.ExtrudeGeometry(path, {
+    depth, curveSegments: 8, bevelThickness: .035, bevelSize: .035, bevelSegments: 1,
+  }).translate(0, 0, -depth / 2);
+}
+
 const BUILD: Record<string, (g: THREE.Group) => UnionBody['update']> = {
   // 바람 가르기: 나뭇잎을 감아 올리는 회오리
   sword_archer(g) {
@@ -137,72 +144,123 @@ const BUILD: Record<string, (g: THREE.Group) => UnionBody['update']> = {
       });
     };
   },
-  // 불꽃 검기: 활활 타는 칼날
+  // 불꽃 검기: 여섯 갈고리 날이 불붙은 차륜을 돌린다.
   sword_mage(g) {
-    const blade = makeSlash(FIRE);
-    blade.scale.set(5, 2.6, 2);
-    blade.position.y = 0.2;
-    g.add(blade);
-    const flames = [-4, -2, 0, 2, 4].map((x) => {
-      const f = makeFlame(FIRE);
-      f.position.set(x, 0.45, 0.6 + x * x * 0.07);
-      g.add(f);
-      return f;
-    });
+    const wheel = new THREE.Group();
+    const blade = new THREE.Shape();
+    blade.moveTo(.95, -.52).quadraticCurveTo(2.1, -1.1, 3.55, .94)
+      .quadraticCurveTo(2.22, .18, 1.75, .73).lineTo(2.1, 1.03).lineTo(.92, .57).closePath();
+    const edge = plate(blade, .34);
+    const fire = new THREE.Shape();
+    fire.moveTo(1.22, -.38).quadraticCurveTo(2.2, -.75, 3.14, .56)
+      .quadraticCurveTo(2.32, -.06, 1.28, .36).closePath();
+    const inset = plate(fire, .06);
+    for (let i = 0; i < 6; i++) {
+      const a = i * Math.PI / 3;
+      solid(wheel, edge, 0xff411c, [0, 0, 0], 0x9d1600).rotation.z = a;
+      solid(wheel, inset, 0xffcb23, [0, 0, .24], 0xc75903).rotation.z = a;
+    }
+    solid(wheel, new THREE.TorusGeometry(1.28, .25, 8, 36), 0x432035);
+    solid(wheel, new THREE.TorusGeometry(1.23, .095, 6, 36), 0xffcf41, [0, 0, .25], 0xe06700);
+    solid(wheel, new THREE.SphereGeometry(1.06, 16, 12), 0xff5b0f, [0, 0, 0], 0xe04200);
+    const core = solid(g, starGeometry(.84, .12), 0xfffb94, [0, 0, 1.08], 0xb68d1f);
+    g.add(wheel);
+    halo(g, 0xff551c, 9, .5);
     return (t) => {
-      blade.scale.y = 2.5 + Math.sin(t * 7) * 0.18;
-      flames.forEach((f, i) => f.scale.setScalar(0.8 + Math.sin(t * 11 + i * 2) * 0.12));
+      wheel.rotation.z = -t * 3.25;
+      wheel.rotation.y = .25 * Math.sin(t * 3);
+      wheel.rotation.x = -.26 + .15 * Math.cos(t * 3);
+      core.scale.setScalar(.96 + .085 * Math.sin(t * 9));
     };
   },
-  // 아침 햇살 베기: 아침 해를 업은 금빛 칼날
+  // 아침 햇살 베기: 수평으로 갈라지는 빛 위로 한 쌍의 날개와 성검이 펼쳐진다.
   sword_priest(g) {
-    const blade = makeSlash(HOLY);
-    blade.scale.set(7.5, 2.4, 2.4);
-    blade.position.y = 0.15;
-    g.add(blade);
-    const sun = new THREE.Group();
-    sun.position.set(0, 3.2, 1.5);
-    solid(sun, new THREE.SphereGeometry(1.5, 24, 16), 0xffd24a, [0, 0, 0], 0x8a5a00);
-    sleepyFace(sun, 1.5, 1.5);
-    const rays = sunRays(1.5, 14, 0xffb52e);
-    sun.add(rays);
-    g.add(sun);
-    halo(sun, 0xffe080, 8, 0.45);
-    return (t) => { rays.rotation.z = t * 1.2; sun.position.y = 3.2 + Math.sin(t * 4) * 0.2; };
-  },
-  // 불똥 화살비: 불붙은 화살 떼
-  archer_mage(g) {
-    const arrows = [[0, 0.6, -1.6], [-1.7, 0.1, 0], [1.7, 0.1, 0], [-3.2, 0.9, 1.4], [3.2, 0.9, 1.4], [0, 2, 0.6]].map(([x, y, z]) => {
-      const a = new THREE.Group();
-      a.position.set(x * 1.25, y, z);
-      a.scale.setScalar(1.5);
-      solid(a, new THREE.CylinderGeometry(0.1, 0.1, 2.4, 8).rotateX(Math.PI / 2), 0xc98a45);
-      solid(a, new THREE.ConeGeometry(0.34, 0.9, 8).rotateX(-Math.PI / 2), 0xfff04a, [0, 0, -1.5], 0x6a4a00);
-      solid(a, new THREE.BoxGeometry(0.1, 0.7, 0.6), 0xff5a2a, [0, 0, 1.1]);
-      solid(a, new THREE.BoxGeometry(0.7, 0.1, 0.6), 0xff5a2a, [0, 0, 1.1]);
-      const f = makeFlame(FIRE);
-      f.scale.setScalar(0.6);
-      f.position.z = -1.3;
-      a.add(f);
-      g.add(a);
-      return a;
+    const slash = makeSlash(HOLY);
+    slash.scale.set(6.8, 1.7, 1.85);
+    slash.position.y = -.55;
+    g.add(slash);
+    const sword = new THREE.Group();
+    const blade = new THREE.Shape();
+    blade.moveTo(0, 5.4).lineTo(.53, 3.86).lineTo(.35, .82).lineTo(-.35, .82).lineTo(-.53, 3.86).closePath();
+    solid(sword, plate(blade, .36), 0xfffcd2, [0, 0, 0], 0x93843b);
+    solid(sword, new THREE.OctahedronGeometry(1).scale(.13, 1.85, .08), 0x74e4ff, [0, 2.75, .24], 0x00709e);
+    solid(sword, new THREE.CylinderGeometry(.21, .18, 1.82, 8), 0x532838);
+    solid(sword, new THREE.OctahedronGeometry(1).scale(2.1, .41, .48), 0xffc73e, [0, .88, .1], 0x9b5103);
+    solid(sword, new THREE.OctahedronGeometry(.58), 0x45cbff, [0, .88, .52], 0x057ac0);
+    solid(sword, new THREE.TorusGeometry(1.93, .105, 6, 48), 0xffe676, [0, 2, -.45], 0xbc6903);
+    const feather = new THREE.Shape();
+    feather.moveTo(.56, .8).quadraticCurveTo(2.9, 2.05, 6.38, 4.42)
+      .quadraticCurveTo(4.04, .22, .56, .8);
+    const plume = plate(feather);
+    const wings = [-1, 1].map(side => {
+      const wing = new THREE.Group();
+      wing.scale.x = side;
+      for (let i = 0; i < 4; i++) {
+        const m = solid(wing, plume, i === 3 ? 0xffce54 : 0xfffee4, [0, 0, -.24 - i * .18], 0x897643);
+        m.scale.setScalar(1 - .11 * i);
+        m.rotation.z = -.196 * i;
+      }
+      g.add(wing);
+      return wing;
     });
-    return (t) => arrows.forEach((a, i) => { a.position.y += (Math.sin(t * 6 + i * 1.7) * 0.02); a.rotation.z = Math.sin(t * 5 + i) * 0.5; });
-  },
-  // 빛줄기 화살: 끝없이 긴 한 줄기 빛
-  archer_priest(g) {
-    const beam = makeBeam(HOLY, 46);
-    beam.scale.set(1.15, 1.15, 1);
-    g.add(beam);
-    const rings = Array.from({ length: 7 }, () => {
-      const m = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.13, 8, 32), new THREE.MeshBasicMaterial({ color: 0xfff0a0, fog: false }));
-      g.add(m);
-      return m;
-    });
-    halo(g, 0xffe890, 6, 0.6);
+    g.add(sword);
+    halo(sword, 0xffd94e, 7, .33).position.y = 1;
     return (t) => {
-      beam.scale.x = beam.scale.y = 1.15 + Math.sin(t * 40) * 0.08;
-      rings.forEach((m, i) => { const k = (t * 1.6 + i / rings.length) % 1; m.position.z = k * 22 - 1; m.scale.setScalar(1.5 - k * 0.9); });
+      sword.position.y = .16 * Math.sin(t * 3.7);
+      wings.forEach((wing, i) => {
+        wing.rotation.z = (i ? 1 : -1) * (.16 * Math.sin(t * 4.2) - .1);
+        wing.rotation.y = (i ? 1 : -1) * (.24 * Math.cos(t * 4.2) - .15);
+      });
+    };
+  },
+  // 불똥 화살비: 각기 다른 높이에서 한 곳을 향해 비스듬히 내리꽂히는 유성 화살.
+  archer_mage(g) {
+    const head = new THREE.OctahedronGeometry(1).scale(.37, .37, 1.18);
+    const arrows = [-1, .25, .74, -.48, 1, -.1, -.75, .5, 0].map((lane, i) => {
+      const a = new THREE.Group();
+      solid(a, head, 0xffd24c, [0, 0, -.34], 0xb94000);
+      const tail = makeBeam(FIRE, 9);
+      tail.scale.set(.32, .32, .53);
+      a.add(tail);
+      halo(a, 0xff4d13, 2.1);
+      g.add(a);
+      return { a, lane, phase: i / 9 };
+    });
+    return (t) => arrows.forEach(({ a, lane, phase }) => {
+      const k = (t * 1.18 + phase) % 1;
+      const drop = k * k;
+      a.position.set(lane * (5.4 - 1.6 * drop), 4.75 - 6.3 * drop, .85 - 5.45 * k);
+      a.rotation.set(-Math.atan(.6 + 2.1 * k), lane * .2, 0, 'YXZ');
+      a.scale.setScalar(1.25 * THREE.MathUtils.smoothstep(k, 0, .18) * (1 - THREE.MathUtils.smoothstep(k, .85, 1)));
+    });
+  },
+  // 빛줄기 화살: 별 모양 조준진을 관통하는 한 발. 마름모 깃이 빛의 축을 따라 흐른다.
+  archer_priest(g) {
+    const beam = makeBeam({ ...HOLY, warm: 0x65eeff, deep: 0x197bd2 }, 24);
+    beam.scale.set(.5, .5, 1);
+    g.add(beam);
+    const seal = new THREE.Group();
+    solid(seal, new THREE.TorusGeometry(2.2, .095, 6, 48), 0xffd458, [0, 0, 0], 0x8a5a00);
+    solid(seal, new THREE.TorusGeometry(1.74, .055, 6, 40), 0x5adfff, [0, 0, 0], 0x228bd3);
+    const crystal = new THREE.OctahedronGeometry(1).scale(.32, 1.36, .29);
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      const m = solid(seal, crystal, i % 2 ? 0xffcb42 : 0xbff6ff, [2.12 * Math.cos(a), 2.12 * Math.sin(a), 0], 0x596238);
+      m.rotation.z = a - Math.PI / 2;
+      if (i % 2) m.scale.setScalar(.47);
+    }
+    g.add(seal);
+    const fletching = Array.from({ length: 3 }, () => {
+      return solid(g, new THREE.TorusGeometry(1, .085, 5, 4), 0xffe873, [0, 0, 0], 0x965401);
+    });
+    halo(g, 0xb3faff, 6, .5);
+    return (t) => {
+      seal.rotation.z = t * .72;
+      fletching.forEach((m, i) => {
+        const k = (t * 1.25 + i / fletching.length) % 1;
+        m.position.z = k * 8;
+        m.scale.setScalar(1.42 * (1 - k));
+      });
     };
   },
   // 해돋이 불덩이: 쓰러뜨릴수록 커지는 졸린 해
@@ -212,8 +270,30 @@ const BUILD: Record<string, (g: THREE.Group) => UnionBody['update']> = {
     sleepyFace(ball, 1.68, 1.6);
     for (const x of [-0.95, 0.95]) { const c = new THREE.Mesh(new THREE.CircleGeometry(0.24, 16), new THREE.MeshBasicMaterial({ color: 0xff6a5a, fog: false })); c.position.set(x, -0.32, 1.5); c.rotation.y = x * 0.5; ball.add(c); }
     const rays = sunRays(1.7, 16, 0xffd83a), glow = halo(g, 0xffa040, 9, 0.5);
-    g.add(ball, rays);
-    return (t) => { rays.rotation.z = -t * 1.6; rays.scale.setScalar(1 + Math.sin(t * 9) * 0.06); ball.rotation.z = Math.sin(t * 3) * 0.2; glow.scale.setScalar(9 + Math.sin(t * 8)); };
+    // 잠든 해의 둘레로 초승달과 별이 앞뒤를 오간다.
+    const orbit = new THREE.Group();
+    orbit.rotation.set(.34, 0, .16, 'ZXY');
+    const crescent = new THREE.Shape();
+    crescent.moveTo(.4, .86).bezierCurveTo(-1.38, .8, -1.38, -.8, .4, -.86)
+      .bezierCurveTo(-.43, -.48, -.43, .48, .4, .86);
+    const moon = solid(orbit, plate(crescent, .28), 0x85d4ff, [0, 0, 0], 0x2665ac);
+    const star = solid(orbit, starGeometry(.48, .15), 0xfffdc2, [0, 0, 0], 0x9d6d13);
+    const path = new THREE.Mesh(new THREE.TorusGeometry(3.9, .045, 5, 64),
+      new THREE.MeshBasicMaterial({ color: 0xfff4cc, fog: false }));
+    path.rotation.x = Math.PI / 2;
+    orbit.add(path);
+    g.add(ball, rays, orbit);
+    return (t) => {
+      rays.rotation.z = -t * 1.1;
+      rays.scale.setScalar(1 + Math.sin(t * 6) * .06);
+      ball.rotation.z = Math.sin(t * 3) * .2;
+      glow.scale.setScalar(9 + Math.sin(t * 8));
+      const a = t * 1.85;
+      moon.position.set(3.9 * Math.cos(a), 0, 3.9 * Math.sin(a));
+      moon.rotation.z = -.45 + .22 * Math.sin(a);
+      star.position.copy(moon.position).negate();
+      star.rotation.z = -a * 2;
+    };
   },
   // 셋이서 한 방: 통통 튀는 커다란 폭탄
   sword_archer_mage(g) {
@@ -236,11 +316,14 @@ const BUILD: Record<string, (g: THREE.Group) => UnionBody['update']> = {
     spark.position.set(1.2, 2.8, 0);
     bomb.add(spark);
     g.add(bomb);
-    return (t, d) => {
-      const u = (d % 45) / 45, up = 4 * u * (1 - u), k = 1 + Math.min(0.28, Math.max(0, 0.12 - Math.min(u, 1 - u)) * 3);
-      bomb.position.y = up * HOP;
-      bomb.scale.set(k, 2 - k, k);
-      bomb.rotation.x = -u * Math.PI * 2;
+    // 고속 추적 중에도 도화선이 보이도록 한 박자에 한 번만 낮게 튄다.
+    return (t, _d, twist = 1) => {
+      const u = (t * 1.08) % 1, up = 4 * u * (1 - u);
+      const k = .085 * (1 - THREE.MathUtils.smoothstep(up, 0, .42));
+      bomb.position.y = up * HOP * THREE.MathUtils.smoothstep(twist, .55, 1);
+      bomb.scale.set(1 + k, 1 - k, 1 + k);
+      bomb.rotation.x = -.16 * up;
+      bomb.rotation.z = .12 * Math.sin(t * 3.4);
       spark.scale.setScalar(0.45 + Math.sin(t * 30) * 0.1);
     };
   },
@@ -311,7 +394,30 @@ export function makeUnionBody(id: string): UnionBody | null {
   const build = BUILD[id];
   if (!build) return null;
   const group = new THREE.Group();
-  const body: UnionBody = { group, update: build(group) };
+  const animate = build(group);
+  const wide = id === 'sword_priest' || id === 'archer_mage';
+  const body: UnionBody = {
+    group,
+    update(t, d, twist = 1) {
+      // 중심에 맺힌 빛에서 몸체가 솟고, 날과 꼬리가 한 박자 늦게 펴진다.
+      const core = THREE.MathUtils.smoothstep(twist, 0, .74);
+      const spread = .12 * core + .88 * THREE.MathUtils.smoothstep(twist, .08, .92);
+      const snap = Math.sin(Math.PI * THREE.MathUtils.smoothstep(twist, .34, 1));
+      const size = core + .13 * snap;
+      // 확대되는 동안에도 바닥에 닿는 부분이 너무 깊이 잠기지 않게 한다.
+      if (id === 'sword_mage') group.position.y = 1.54 * size;
+      if (id === 'archer_priest') group.position.y = 1.25 * size;
+      if (id === 'mage_priest') group.position.y = .85 * size;
+      group.scale.set(
+        wide ? spread + .12 * snap : size,
+        id === 'sword_archer' ? spread + .16 * snap : core + .06 * snap,
+        id === 'archer_priest' || id === 'archer_mage_priest' ? spread : size,
+      );
+      if (id === 'sword_archer') group.rotation.y = (spread - 1) * Math.PI;
+      else group.rotation.z = (spread - 1) * (wide ? .32 : .7);
+      animate(t, d, twist);
+    },
+  };
   if (id === 'sword_mage_priest') {
     // 흔들리거나 기울어도 받침 끝까지의 거리는 일정하다. 매 프레임 높이가 출렁이지 않게 한다.
     const radius = Math.hypot(1.75, 1.5) + 0.07;

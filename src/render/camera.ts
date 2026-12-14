@@ -116,6 +116,7 @@ export class CameraRig {
   readonly frameResult: FrameResult = { anchorX: -0.4, anchorY: -0.35, depth: 5 };
   private readonly fl: Vec3 = { x: 0, y: 0, z: 0 };
   /** 모드를 바꿀 때 이전 자리를 잡아 둔 초점(섞는 동안 이전 자리는 세계에 그대로 머문다) */
+  private blendWithShot = false;
   private fromFocusX = 0;
   private fromFocusY = 0;
 
@@ -158,9 +159,15 @@ export class CameraRig {
   }
 
   /** 기술 (wx, wy)의 뒤에서 bearing 방향으로 부드럽게 따라간다. speed(m/s)가 빠를수록 물러나 위에서 본다(chase.ts). h: 기술 높이(m, 기본 발사 높이) — 높낮이 그대로 따라 오르내린다. */
-  follow(wx: number, wy: number, bearing: number, dt: number, h = this.aimHeight, speed = 0): void {
+  follow(wx: number, wy: number, bearing: number, dt: number, h = this.aimHeight, speed = 0, movingShot = false): void {
+    const carry = movingShot && this.mode === 'static';
     if (this.mode !== 'follow') this.followSpeed = 0;
     this.setMode('follow');
+    if (carry) {
+      this.blendWithShot = true;
+      this.bearing = bearing;
+      this.followH = h;
+    }
     this.followSpeed += (speed - this.followSpeed) * approach(FOLLOW_SPEED_RATE, dt);
     this.followH += (h - this.followH) * approach(FOLLOW_RATE, dt);
     this.setTarget(wx, wy, bearing, 0);
@@ -232,6 +239,7 @@ export class CameraRig {
     if (mode === this.mode) return;
     // 추적에서 돌아오면 남은 화각 튐은 버린다
     if (this.mode === 'follow') this.fovKick = 0;
+    this.blendWithShot = false;
     this.mode = mode;
     this.fromEye.copy(this.eye);
     this.fromLook.copy(this.look);
@@ -308,7 +316,9 @@ export class CameraRig {
     if (this.blend < 1) {
       const t = this.blend * this.blend * (3 - 2 * this.blend);
       // 이전 자리는 잡을 때의 초점 기준이므로 지금 초점 기준으로 옮겨 섞는다(초점이 기술을 따라 달려가도 이전 자리는 제자리)
-      const ox = this.fromFocusX - this.focusX, oz = -(this.fromFocusY - this.focusY);
+      // 이미 기술과 함께 달리던 신수 시점은 이전 위치에 남겨 두면 가속 순간 뒤처진다.
+      const ox = this.blendWithShot ? tx : this.fromFocusX - this.focusX;
+      const oz = this.blendWithShot ? -ty : -(this.fromFocusY - this.focusY);
       this.eye.set(this.fromEye.x + ox, this.fromEye.y, this.fromEye.z + oz).lerp(eye, t);
       this.look.set(this.fromLook.x + ox, this.fromLook.y, this.fromLook.z + oz).lerp(look, t);
       this.fov = lerp(this.fromFov, fov, t);

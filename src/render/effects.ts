@@ -16,7 +16,7 @@ import { Debris, type Fragment } from './debris';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
 import { BeastPack } from './beasts';
-import { beastPhase, beastSeconds } from '../beast-phase';
+import { beastPhase, beastSeconds, orbitSpin } from '../beast-phase';
 import { MAKERS, animateRush, UNION_SPIRAL_RADIUS, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
@@ -534,7 +534,9 @@ export class Effects {
         v.grown! += ((p.grown ?? 0) - v.grown!) * 0.15;
         // 거대화 유물과 추적 확대가 겹쳐도 네 신수와 진행 방향이 화면에 남게 한다.
         const zoom = showOnly ? 1 : viewScale(this.flightSpeed);
-        const scale = (v.body || showOnly ? size : Math.sqrt(size)) * Math.sqrt(zoom);
+        const follow = v.body && v.beastList?.length
+          ? THREE.MathUtils.smoothstep((v.age ?? Infinity) - beastSeconds(v.beastList.length), 0, .28) : 1;
+        const scale = (v.body || showOnly ? size : Math.sqrt(size)) * Math.sqrt(1 + (zoom - 1) * follow);
         v.group.scale.setScalar(scale * (1 + v.grown!));
       }
       if (isWave(p.cls)) setWaveScale(v, this.waveHalfWidth(p.cls), size, showOnly ? 1 : viewScale(this.flightSpeed), might);
@@ -814,22 +816,23 @@ export class Effects {
     } else if (v.cls === 'archer') {
       v.anim[0].scale.setScalar(1.5 + Math.sin(t * 40) * 0.3);
     } else if (v.cls === 'union') {
-      const spin = t * 6;
+      const age = v.age ?? Infinity, count = v.beastList?.length ?? 0;
+      const spin = v.body && Number.isFinite(age) ? orbitSpin(age, count) : t * 6;
       v.anim[0].rotation.z = spin;
-      // 신수가 빛으로 풀리며 나선이 된다
-      const ph = beastPhase(v.age ?? Infinity, v.beastList?.length ?? 0, !v.body);
-      // 나선으로 다 꼬이면 그 조합의 몸이 된다(넷은 나선 그대로 난다)
-      v.anim[0].visible = v.anim[2].visible = ph.twist > 0 && (ph.twist < 1 || !v.body);
+      const ph = beastPhase(age, count, !v.body);
+      // 네 명만 광선으로 합체한다. 둘·셋은 신수의 궤도 안에서 고유 공격을 바로 형성한다.
+      v.anim[0].visible = v.anim[2].visible = !v.body && ph.twist > 0;
       if (v.body) {
-        v.body.group.visible = ph.twist >= 1;
+        v.body.group.visible = ph.twist > 0;
+        v.body.update(t, v.lastD, ph.twist);
         if (v.body.group.visible && v.body.minHeight) {
-          v.group.position.y = Math.max(v.group.position.y, v.body.minHeight(v.group.scale.y));
+          v.group.position.y = Math.max(v.group.position.y, v.body.minHeight(v.group.scale.y * v.body.group.scale.y));
         }
-        v.body.update(t, v.lastD);
       }
       const width = v.body ? 1 : THREE.MathUtils.lerp(1, SQUAD_BEAM_WIDTH, ph.twist);
       if (!v.body) v.group.position.y = Math.max(v.group.position.y, width * v.group.scale.y);
-      v.anim[1].scale.setScalar(Math.max(0.001, 2.6 * width * ph.light * (1 + Math.sin(t * 22) * 0.12)));
+      const flare = v.body ? 1 + 1.45 * Math.sin(Math.PI * ph.twist) : 1;
+      v.anim[1].scale.setScalar(Math.max(0.001, 2.6 * flare * width * ph.light * (1 + Math.sin(t * 22) * 0.12)));
       if (v.streak) v.streak.visible = v.streak.visible && ph.twist >= 1;
       // 2·3인은 고유 투사체를 유지하고, 열린 신수만 네 명 합동기와 같은 각속도로 회전한다.
       if (v.beasts) {
@@ -857,14 +860,17 @@ export class Effects {
 
   /** 합동기가 나선으로 터져 나가는 순간의 충격과, 나는 동안의 맥박(땅이 갈라지며 양옆으로 흙이 솟는다). */
   private unionRush(v: ProjVisual, dt: number): void {
-    if (dt <= 0 || !v.group.visible || beastPhase(v.age ?? Infinity, v.beastList?.length ?? 0, !v.body).twist < 1) return;
+    if (dt <= 0 || !v.group.visible) return;
+    const ph = beastPhase(v.age ?? Infinity, v.beastList?.length ?? 0, !v.body);
+    if (ph.twist < (v.body ? .78 : 1)) return;
     const wx = v.wx!, wy = v.wy!, size = v.group.scale.x;
     if (!v.burst) {
       v.burst = true;
       v.beatIn = 0.4;
-      this.camera.kick(16, 2);
-      this.camera.shake(0.8);
-      this.sink?.flash(0.26);
+      const forming = v.body && Number.isFinite(v.age);
+      this.camera.kick(forming ? 9 : 16, 2);
+      this.camera.shake(forming ? .42 : .8);
+      this.sink?.flash(forming ? .14 : .26);
       for (let i = 0; i < 3; i++) this.ring(wx, wy, 0.3 + i * 0.8, 2, 26 - i * 6, 0.7, UNION_RING[i]);
     }
     const low = v.group.position.y < 9;
