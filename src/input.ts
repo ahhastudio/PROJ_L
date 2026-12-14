@@ -291,6 +291,13 @@ class TouchUi {
 
 type AnyEvent = Event & Partial<PointerEvent> & Partial<KeyboardEvent>;
 
+/** 누를 수 있는 HUD 조작(단추·미니맵) 위인가. */
+const HUD_CONTROL = 'button, [role="button"], .hud-map';
+function overControl(target: EventTarget | null | undefined): boolean {
+  const el = target as { closest?: (sel: string) => unknown } | null | undefined;
+  return typeof el?.closest === 'function' && !!el.closest(HUD_CONTROL);
+}
+
 const PREVENT_KEYS = new Set(['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
 /**
@@ -558,7 +565,8 @@ export class Input {
     const mx = e.movementX ?? 0, my = e.movementY ?? 0;
     if (mx !== 0 || my !== 0) this.setTouchMode(false);
     if (this.locked) { this.mouseTurnPx += mx; this.mousePitchPx -= my; }
-    else if (!this.usingTouch) this.mouseX = e.clientX ?? null;
+    // HUD 단추(스킬·지도·자동 발사·미니맵) 위에서는 가장자리 띠 안이어도 돌지 않는다
+    else if (!this.usingTouch) this.mouseX = overControl(e.target) ? null : e.clientX ?? null;
     if (this.freeCursor && !this.locked) this.pointer = { x: e.clientX ?? 0, y: e.clientY ?? 0 };
     // 잠금 중에는 이벤트가 캔버스로 오므로 캔버스에서 시작한 누름으로 본다
     this.applyMouseButtons(e.buttons ?? 0, this.locked || e.target === this.target);

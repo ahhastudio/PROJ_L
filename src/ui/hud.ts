@@ -98,6 +98,8 @@ export interface HudView {
   /** 습격 중: 남은 몬스터 수, 가장 가까운 몬스터까지 거리(m), 집과 울타리의 상태(1..0, 울타리가 없으면 null). 습격이 아니면 null(또는 없음) */
   /** 마당에서: 지금 살 수 있는 스킬이 있다 */
   canBuy?: boolean;
+  /** 자동 발사 단추: 켜짐 true, 꺼짐 false, 노드가 없으면 undefined(단추를 숨긴다) */
+  autoFire?: boolean;
   hint?: string;
   guardianCut?: number;
   raid?: { left: number; distance: number; house: number; fence?: number | null } | null;
@@ -111,6 +113,7 @@ export interface HudConfig {
   sectors: readonly SectorDef[];     // 네 땅(미니맵)
   onTree?: () => void;               // 스킬 아이콘을 눌렀다
   onMap?: () => void;                // 미니맵이나 지도 단추를 눌렀다
+  onAutoFire?: () => void;           // 자동 발사 단추를 눌렀다
   onSlot?: (slot: number) => void;   // 직업 칸(0~3)을 눌렀다
 }
 
@@ -122,6 +125,7 @@ export const ICON = {
   castle: '<svg viewBox="0 0 24 24"><path d="M2 22V10h3V7h2v3h2V3h6v7h2V7h2v3h3v12h-7v-5a2 2 0 0 0-4 0v5z"/></svg>',
   miniboss: '<svg viewBox="0 0 24 24"><path d="M3 2l4 6a7 7 0 0 1 10 0l4-6-1 9a8 8 0 0 1-16 0zM9 12a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>',
   chest: '<svg viewBox="0 0 24 24"><path d="M5 4h14l2 5H3zM3 10h18v10H3zm8 2v4h2v-4z"/></svg>',
+  auto: '<svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 1 7.4 5H22l-3.5 4.5L15 9h2.2A5.5 5.5 0 0 0 6.6 10.5L4.2 9.6A8 8 0 0 1 12 4zm-7.5 6.5L8 15H5.8a5.5 5.5 0 0 0 10.6 1.5l2.4.9A8 8 0 0 1 4.6 15H2z"/></svg>',
   map: '<svg viewBox="0 0 24 24"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zm6 0v13l6 2V7z"/></svg>',
   tree: '<svg viewBox="0 0 24 24"><path d="M11 8h2v4h5v4h-2v-2h-3v2h-2v-2H8v2H6v-4h5z"/><circle cx="12" cy="5" r="3.5"/><circle cx="7" cy="18.5" r="3.2"/><circle cx="17" cy="18.5" r="3.2"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M6 3l15 9-15 9z"/></svg>',
@@ -162,6 +166,7 @@ export class Hud {
   /** 골드 표시의 금화 그림(금화 연출의 과녁) */
   readonly coin: HTMLElement;
   private readonly treeIcon: HTMLElement;
+  private readonly autoIcon: HTMLElement;
   private readonly runBox: HTMLElement;
   private readonly killsText: HTMLElement;
   private readonly runGoldText: HTMLElement;
@@ -222,6 +227,11 @@ export class Hud {
     mapIcon.setAttribute('aria-label', 'World map');
     el('span', 'hud-tree-key', mapIcon).textContent = 'M';
     mapIcon.addEventListener('click', () => cfg.onMap?.());
+    this.autoIcon = el('div', 'hud-tree hud-autobtn', right, ICON.auto);
+    this.autoIcon.setAttribute('role', 'button');
+    this.autoIcon.setAttribute('aria-label', 'Auto fire');
+    el('span', 'hud-tree-key', this.autoIcon).textContent = 'F';
+    this.autoIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); cfg.onAutoFire?.(); });
     this.runBox = el('div', 'hud-run', right);
     this.killsText = el('span', '', this.runBox);
     this.runGoldText = el('span', 'hud-run-gold', this.runBox);
@@ -326,6 +336,9 @@ export class Hud {
     setText(this.levelText, v.level === undefined ? '' : 'Lv ' + v.level);
     setShown(this.treeIcon, yard && !v.raid);
     this.treeIcon.classList.toggle('glow', v.canBuy === true);
+    setShown(this.autoIcon, yard && !v.raid && v.autoFire !== undefined);
+    this.autoIcon.classList.toggle('off', v.autoFire === false);
+    this.autoIcon.setAttribute('aria-pressed', String(v.autoFire === true));
     setShown(this.runBox, v.run !== null);
     if (v.run) {
       setText(this.killsText, `Kills ${formatNumber(v.run.kills)}`);

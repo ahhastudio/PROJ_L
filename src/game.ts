@@ -366,6 +366,7 @@ export class Game {
         return;
       }
       if (e.code === 'KeyM') this.toggleMap();
+      else if (e.code === 'KeyF' && !e.repeat) this.toggleAutoFire();
       else if (e.code === 'Escape' && this.worldMap.isOpen) { e.preventDefault(); this.closeMap(); }
     });
     this.progress = loadProgress(kv, this.data);
@@ -397,7 +398,7 @@ export class Game {
     this.guide = new AimGuide(this.stage, b.shot);
     this.effects.life = (p) => shotLife(p, this.run?.stats ?? this.stats);
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
-    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap() });
+    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap(), onAutoFire: () => this.toggleAutoFire() });
     this.worldMap = new WorldMap(uiRoot, this.data);
     this.worldMap.onDismiss = () => this.closeMap();
     this.resultPanel = new ResultPanel(uiRoot);
@@ -546,6 +547,7 @@ export class Game {
     hud.gold = Math.max(0, hud.gold - this.coins.flow.pending);      // 날아가는 금화는 닿을 때 더해 보인다
     hud.level = playerLevel(this.progress);
     hud.canBuy = mode === 'yard' && this.data.nodes.some((n) => canBuy(this.progress, n.id, this.data));
+    hud.autoFire = this.stats.autoFire ? !this.progress.autoFireOff : undefined;
     if (this.firstPlay && this.flow.mode === 'yard') {
       hud.hint = firstPlayHint(this.progress, this.charge, hud.canBuy, s.usingTouch);
     }
@@ -634,7 +636,7 @@ export class Game {
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
     const moving = this.walkFrame(s, dt);
     if (moving) this.audio.play('step', .2);
-    const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire && !this.debugNoAutoFire, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch, this.stats.autoFireDelay);
+    const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire && !this.progress.autoFireOff && !this.debugNoAutoFire, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch, this.stats.autoFireDelay);
     if (shot) {
       const launch = { ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch };
       // 자동 발사와 덜 모은 공격은 마당 화면 그대로 작은 창에서 날아간다. 끝까지 모은 공격과 합동기만 카메라가 따라간다.
@@ -1263,6 +1265,15 @@ export class Game {
     this.enterYardField();
     this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
     this.rig.snap();
+  }
+
+  /** 마당 자동 발사를 켜고 끈다(노드를 샀고 마당에 있을 때만). 상태는 저장한다. */
+  private toggleAutoFire(): void {
+    if (!this.stats.autoFire || this.flow.mode !== 'yard' || this.title || this.worldMap.isOpen) return;
+    const p = this.progress;
+    p.autoFireOff = !p.autoFireOff;
+    saveProgress(this.kv, p);
+    this.audio.play(p.autoFireOff ? 'leave' : 'join', .4);
   }
 
   /** 자동 발사·덜 모은 공격: 마당에 머문 채 빈 작은 창에서 공격을 날린다. 빈 창이 없으면 false. */

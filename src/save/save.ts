@@ -125,6 +125,7 @@ function parse(raw: string, data: GameData): Progress {
     main: CLASS_ORDER.includes(o.main as ClassId) ? (o.main as ClassId) : 'sword',
     cooldowns: cleanCooldowns(o.cooldowns, data.balance.union.cooldown),
     unionSeen: cleanBool(o.unionSeen),
+    autoFireOff: cleanBool(o.autoFireOff),
     fog: cleanFog(o.fog),
     raidLayout: cleanLayout(o.raidLayout, data.balance.raid.slots.length),
     regionsCleared: Array.isArray(o.regionsCleared) ? regionsOf(data).map((r) => r.id).filter((id) => (o.regionsCleared as unknown[]).includes(id)) : [],
