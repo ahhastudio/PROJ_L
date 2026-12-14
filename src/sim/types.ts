@@ -169,6 +169,22 @@ export interface LandmarkDef {
 }
 export type RelicRarity = 'common' | 'rare' | 'epic' | 'legendary';
 /** 도감 유물. 얻는 곳(source)을 해내면 저절로 갖고, 효과는 노드처럼 능력치에 붙는다. */
+/** 습격 맵(손으로 그린 미로). 좌표는 [x, d] m: x는 습격 방향의 오른쪽, d는 집에서 적 쪽. 길·빈터 밖은 모두 벽이다. */
+export interface RaidMapDef {
+  id: string;
+  theme: 'default' | 'autumn' | 'kingdom' | 'snow';
+  /** 기사단 습격 전용 */
+  knights?: boolean;
+  paths: { pts: [number, number][]; w: number }[];
+  clearings?: { x: number; d: number; r: number }[];
+  /** 걸을 수 없고 사격은 지나간다. 길이 건너면 다리가 된다. */
+  water?: { pts: [number, number][]; w: number }[];
+  /** 걸을 수 있는 빙판 */
+  ice?: { x: number; d: number; rx: number; rd: number }[];
+  /** 먼 쪽 웅덩이로 이어지는 길(paths 번호) */
+  entrances: number[];
+}
+
 export interface RelicDef {
   id: string; name: string; rarity: RelicRarity; file: string;
   source: { kind: 'landmark' | 'wonder' | 'castle'; id: string };
@@ -177,7 +193,7 @@ export interface RelicDef {
 }
 export interface GameData {
   balance: Balance; zones: ZonesData; monsters: Record<string, MonsterDef>; classes: ClassesData; nodes: NodeDef[];
-  sectors: SectorDef[]; landmarks: LandmarkDef[]; unions: UnionDef[]; wonders: WonderDef[]; relics: RelicDef[];
+  sectors: SectorDef[]; landmarks: LandmarkDef[]; unions: UnionDef[]; wonders: WonderDef[]; relics: RelicDef[]; raidMaps: RaidMapDef[];
 }
 /** 조합별 합동기 칸. 값이 없으면 인원수 기본값(balance.union)을 쓴다. */
 export interface UnionDef {

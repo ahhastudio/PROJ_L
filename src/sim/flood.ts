@@ -1,5 +1,5 @@
-import type { Monster } from './types';
-import type { RaidTerrain } from './raid-terrain';
+import { sectorAt } from './field';
+import type { FoeId, GameData, Monster, RaidMapDef } from './types';
 import type { Rng } from './rng';
 
 // A broad reservoir feeds staggered islands. Coordinates are metres across / away from the yard.
@@ -12,6 +12,7 @@ export interface FloodSetup {
   bearing: number;
   variant: number;
   foe: 'knights' | 'allKnights' | null;
+  map: string;
 }
 export const FLOOD_MAPS = [
   'pine_fork', 'pine_ring', 'maple_stream', 'maple_bends',
@@ -25,33 +26,41 @@ export function floodSetup(count?: string | null, map?: string | null): FloodSet
     bearing: [0, Math.PI/2, -Math.PI/2, Math.PI][index >> 1],
     variant: index % 2,
     foe: index === 6 ? 'knights' : index === 7 ? 'allKnights' : null,
+    map: FLOOD_MAPS[index],
   };
 }
 
 export const CELL = 2, SIDE = 120, WIDTH = SIDE * CELL, HALF = WIDTH / 2;
 const N = SIDE * SIDE;
-type Island = [number, number, number, number, number]; // x, depth, radii, tilt
-const banks: Record<RaidTerrain['theme'], Island[][]> = {
-  default: [
-    [[0,111,21,17,.16],[-58,112,17,25,-.55],[61,108,18,20,.6],[-29,74,18,11,.52],[34,73,16,13,-.34],[2,49,11,8,.1]],
-    [[-28,114,35,15,-.48],[45,116,28,23,.65],[2,80,20,18,0],[-52,64,24,15,-.45],[46,58,21,12,.6]],
-  ],
-  autumn: [
-    [[-55,122,49,12,-.42],[41,117,29,12,-.35],[56,77,42,10,-.4],[-36,75,25,13,-.5],[-6,49,11,7,.35]],
-    [[-68,101,19,27,.4],[2,122,40,13,.3],[61,95,14,30,.4],[-14,82,37,11,.22],[22,51,19,9,-.38]],
-  ],
-  snow: [
-    [[-49,115,17,34,-.53],[2,104,14,33,-.42],[57,102,18,36,.52],[-31,55,21,9,.7],[31,56,17,10,-.6]],
-    [[-52,105,34,23,.1],[51,108,33,24,-.3],[0,66,18,16,0],[-55,57,16,13,.32],[52,54,13,9,-.43]],
-  ],
-  kingdom: [
-    [[-35,111,22,22,0],[36,111,22,22,0],[-63,68,21,10,0],[0,75,28,9,0],[-20,49,10,7,0],[24,49,10,7,0]],
-    [[-67,116,12,26,0],[-23,116,12,26,0],[23,116,12,26,0],[67,116,12,26,0],[-43,70,24,11,0],[43,70,24,11,0],[0,54,10,9,0]],
-  ],
-};
+/** 먼 쪽 웅덩이가 시작되는 깊이(m). 무리는 여기 모였다가 미로 입구로 쏟아진다. */
+export const RESERVOIR = 180;
 const INF = 65535;
 const directions = [-1, 1, -SIDE, SIDE, -SIDE-1, -SIDE+1, SIDE-1, SIDE+1];
 const dx = [-1,1,0,0,-1,1,-1,1], dy = [0,0,-1,1,-1,-1,1,1];
+
+/** 점 (x, d)에서 꺾은선까지의 거리 */
+function lineDistance(pts: readonly [number, number][], x: number, d: number): number {
+  let best = Infinity;
+  for (let k = 1; k < pts.length; k++) {
+    const [x0, d0] = pts[k-1], [x1, d1] = pts[k];
+    const ex = x1-x0, ed = d1-d0, len2 = ex*ex + ed*ed || 1;
+    const t = Math.max(0, Math.min(1, ((x-x0)*ex + (d-d0)*ed) / len2));
+    best = Math.min(best, Math.hypot(x - x0 - t*ex, d - d0 - t*ed));
+  }
+  return best;
+}
+
+/** 습격 방향의 지역(기사단은 왕국)에서 맵 하나와 좌우 뒤집기를 고른다. 같은 seed면 같다. */
+export function pickRaidMap(data: GameData, bearing: number, foe: FoeId | null, seed: number): { map: RaidMapDef; mirror: boolean } {
+  const maps = data.raidMaps;
+  const mirror = ((seed >>> 1) & 1) === 1;
+  if (foe === 'allKnights') return { map: maps.find(m => m.knights && m.entrances.length >= 5)!, mirror };
+  if (foe === 'knights') return { map: maps.find(m => m.knights && m.entrances.length < 5)!, mirror };
+  const region = sectorAt(bearing, data).theme;
+  const theme = region === 'autumn' || region === 'kingdom' || region === 'snow' ? region : 'default';
+  const pool = maps.filter(m => m.theme === theme);
+  return { map: pool[(seed >>> 0) % pool.length], mirror };
+}
 
 export class FloodGrid {
   readonly hp = new Uint8Array(N);
@@ -68,45 +77,30 @@ export class FloodGrid {
   private dirty = false;
   private refreshIn = 0;
 
-  constructor(readonly theme: RaidTerrain['theme'], bearing: number, seed: number, readonly yard: number, slots: [number, number][] = []) {
+  readonly theme: RaidMapDef['theme'];
+
+  constructor(readonly map: RaidMapDef, bearing: number, readonly mirror: boolean, readonly yard: number) {
+    this.theme = map.theme;
     this.sin = Math.sin(bearing);
     this.cos = Math.cos(bearing);
-    this.strength = { default: 2, autumn: 3, kingdom: 4, snow: 5 }[theme];
-    const layout = banks[theme][seed & 1], mirror = seed & 2 ? -1 : 1;
-    const stream = theme === 'autumn' && !(seed & 1);
-    const lake = theme === 'snow' && (seed & 1);
+    this.strength = { default: 2, autumn: 3, kingdom: 4, snow: 5 }[map.theme];
+    const flip = mirror ? -1 : 1;
     for (let i = 0; i < N; i++) {
-      const x = mirror * this.x(i), d = this.d(i);
-      // Outside banks funnel the wide wave into the yard, without assigning enemies lanes.
-      const rough = Math.sin(x * .43 + d * .14) + Math.sin(d * .51 - x * .25);
-      const edge = 32 + .58 * d + 6 * Math.sin(.1 * d) + rough;
-      if (Math.abs(x) > edge && d < 174) this.hp[i] = this.strength;
-      for (const [cx, cd, rx, rd, tilt] of layout) {
-        const c = Math.cos(tilt), s = Math.sin(tilt);
-        const u = ((x - cx) * c + (d - cd) * s) / rx;
-        const v = ((d - cd) * c - (x - cx) * s) / rd;
-        if (theme === 'kingdom' ? Math.max(Math.abs(u), Math.abs(v)) <= 1 : u*u + v*v < 1 + rough * .083)
-          this.hp[i] = this.strength;
-      }
-      if (stream && Math.abs(x) < edge) {
-        const bank = Math.abs(d - 94 - 5*Math.sin(.085*x) - 2*Math.cos(.21*x));
-        const crossing = Math.abs(x) < 12 || Math.abs(Math.abs(x)-54) < 10;
-        if (crossing && bank < 13) {
-          this.hp[i] = 0;
-          this.surface[i] = 2;
-        } else if (bank < 7 + .7*rough) {
-          this.hp[i] = 255;
-          this.surface[i] = 1;
-        }
-      }
-      if (lake && !this.hp[i] && (x/68)**2 + ((d-85)/48)**2 < 1 + .04*rough) this.surface[i] = 3;
-      if (x*x + d*d < 30*30) this.hp[i] = 0;
-      if (Math.abs(x) >= HALF - CELL || d > WIDTH - CELL) this.hp[i] = 255;
-    }
-    // A placement pad must never start inside a bank, including on mirrored maps.
-    for (const [angle,r] of slots) {
-      const x = Math.sin(angle)*r, d = Math.cos(angle)*r;
-      for (let i = 0; i < N; i++) if ((x-this.x(i))**2+(d-this.d(i))**2 < 16) this.hp[i] = 0;
+      const x = flip * this.x(i), d = this.d(i);
+      // 가장자리가 자로 잰 듯하지 않게 길과 웅덩이 둘레를 조금씩 넓힌다(좁히지는 않는다).
+      const rough = 1.2 + .6*Math.sin(x*.43 + d*.14) + .6*Math.sin(d*.51 - x*.25);
+      const lip = RESERVOIR + 5*Math.sin(x*.07) + 3*Math.cos(x*.19);
+      let open = d > lip || x*x + d*d < 30*30;
+      for (const p of map.paths) if (!open && lineDistance(p.pts, x, d) < p.w/2 + rough) open = true;
+      for (const c of map.clearings ?? []) if (!open && Math.hypot(x-c.x, d-c.d) < c.r + rough) open = true;
+      let water = false;
+      for (const w of map.water ?? []) if (lineDistance(w.pts, x, d) < w.w/2 + .5*rough) water = true;
+      if (water) {
+        if (open) this.surface[i] = 2;
+        else { this.hp[i] = 255; this.surface[i] = 1; }
+      } else if (!open) this.hp[i] = this.strength;
+      for (const e of map.ice ?? []) if (!this.hp[i] && ((x-e.x)/e.rx)**2 + ((d-e.d)/e.rd)**2 < 1) this.surface[i] = 3;
+      if (Math.abs(this.x(i)) >= HALF - CELL || d > WIDTH - CELL) { this.hp[i] = 255; this.surface[i] = 0; }
     }
     this.rebuild();
   }
