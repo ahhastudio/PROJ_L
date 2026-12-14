@@ -5,7 +5,8 @@
 // 경고는 alert().
 import './hud.css';
 import { journalIcons } from './journal-icons';
-import type { RelicCue, RelicDef } from '../sim/types';
+import { skillEmblem } from './skill-icons';
+import type { RelicCue, RelicDef, UnionSpec } from '../sim/types';
 import { drawSeals } from './seals';
 import './portrait.css';
 import { CLASS_ORDER, type ClassId, type SectorDef } from '../sim/types';
@@ -186,8 +187,8 @@ export class Hud {
   private aimShown: 'level' | 'ground' | 'sky' | null = null;
   private readonly bottom: HTMLElement;
   private readonly team: HTMLElement;
-  private readonly teamSize: HTMLElement;
-  private readonly teamName: HTMLElement;
+  private teamKey = '';
+  private fired?: { spec: UnionSpec; until: number };
   private readonly chargeText: HTMLElement;
   private readonly powerText: HTMLElement;
   private readonly chargeFill: HTMLElement;
@@ -265,8 +266,6 @@ export class Hud {
     this.bottom = el('div', 'hud-bottom', this.root);
     this.team = el('div', 'hud-team', this.root);
     this.team.setAttribute('role', 'status');
-    this.teamSize = el('span', 'hud-team-size', this.team);
-    this.teamName = el('span', 'hud-team-name', this.team);
     this.charge = el('div', 'hud-charge', this.bottom);
     this.chargeFill = el('div', 'hud-charge-fill', el('div', 'hud-charge-track', this.charge));
     this.chargeText = el('span', 'hud-meter-label', this.charge);
@@ -414,13 +413,8 @@ export class Hud {
       this.crosshair.classList.toggle('aim-sky', aim === 'sky');
     }
     setShown(this.bottom, yard);
-    setShown(this.team, yard && !!v.teamName && !v.raid);
+    this.updateTeam(v);
     if (!yard) return;
-    if (v.teamName) {
-      setText(this.teamSize, `${v.joined.length + 1}P`);
-      setText(this.teamName, v.teamName);
-      this.team.classList.toggle('squad', v.joined.length === 3);
-    }
     const c = Math.min(1, Math.max(0, Number.isFinite(v.charge) ? v.charge : 0));
     setShown(this.charge, c > 0);
     if (c > 0) setText(this.chargeText, c >= 1 ? 'MAX!' : `${Math.floor(c * 100)}%`);
@@ -453,8 +447,66 @@ export class Hud {
     }
   }
 
+  /** 컷인 이후 실제 투사체 발사 이벤트에서만 점화한다. */
+  teamAttack(spec: UnionSpec): void {
+    this.fired = { spec, until: performance.now() + 1450 };
+  }
+
+  private updateTeam(v: HudView): void {
+    const yard = v.phase === 'yard' && !v.raid;
+    if (yard || (this.fired && performance.now() >= this.fired.until)) this.fired = undefined;
+    const shot = this.fired?.spec;
+    const name = shot?.name ?? (v.phase === 'yard' ? v.teamName : undefined);
+    if (!name) {
+      if (this.teamKey) this.teamKey = '';
+      setShown(this.team, false);
+      return;
+    }
+    const members = shot?.members ?? CLASS_ORDER.filter(c => c === v.main || v.joined.includes(c));
+    const id = shot?.id ?? members.join('_');
+    const key = (v.raid ? 'raid' : 'field') + (shot ? 'fire' : 'ready') + id + name;
+    if (key === this.teamKey) return;
+    this.teamKey = key;
+    this.team.replaceChildren();
+    this.team.className = 'hud-team' + (shot ? ' firing' : '') + (v.raid ? ' defending' : '');
+    this.team.dataset.count = String(members.length);
+    const emblem = el('span', 'team-emblem', this.team);
+    emblem.append(skillEmblem('u_' + id));
+    const copy = el('div', 'team-copy', this.team);
+    const tag = el('div', 'team-tag', copy);
+    el('span', 'hud-team-size', tag).textContent = members.length + 'P';
+    el('span', '', tag).textContent = shot ? 'Team attack!' : 'Team ready';
+    el('strong', 'hud-team-name', copy).textContent = name;
+    const roster = el('div', 'team-roster', this.team);
+    for (const hero of members) {
+      const face = el('span', 'portrait portrait-' + hero, roster);
+      face.setAttribute('aria-label', CLASS_LABEL[hero]);
+    }
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.team.getAnimations().forEach(a => a.cancel());
+      this.team.animate(shot
+        ? [{ opacity:0, translate:'-30px 0', scale:1.24 }, { opacity:1, translate:'0 0', scale:1, offset:.13 },
+            { opacity:1, offset:.8 }, { opacity:0, translate:'16px 0' }]
+        : [{ opacity:.3, translate:'0 -8px' }, { opacity:1, translate:'0 0' }],
+      { duration:shot ? 1450 : 170, easing:'ease-out' });
+    }
+  }
+
+  /** 일반 발사와 방어 결산은 마당의 입력을 막지 않고 사라진다. */
+  report(label: string, kills: number, gold: number, kind: 'field' | 'win' | 'loss'): void {
+    if (kind === 'field' && this.toastEl.classList.contains('on')) return;
+    this.toast('', kind === 'field' ? 1.7 : 3.2);
+    this.toastEl.classList.add('combat-summary', kind);
+    const head = el('strong', '', this.toastEl);
+    head.append(skillEmblem(kind === 'loss' ? 'house_tidy' : kind === 'win' ? 'house_tower' : 'common_flight'), label);
+    el('span', '', this.toastEl).textContent = formatNumber(kills) + ' defeated';
+    el('i', 'hud-coin', this.toastEl);
+    el('b', '', this.toastEl).textContent = '+' + formatNumber(gold);
+  }
+
   /** 화면 가운데 위쪽에 잠깐 뜨는 알림. 새 알림이 오면 바꿔 단다. */
   toast(text: string, seconds = 2.6): void {
+    this.toastEl.classList.remove('combat-summary', 'field', 'win', 'loss');
     this.toastEl.textContent = text;
     this.toastEl.classList.add('on');
     if (this.toastTimer) clearTimeout(this.toastTimer);

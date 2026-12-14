@@ -3,8 +3,31 @@
 // 아무 곳이나 누르거나 Space·Enter·Esc로 닫는다(포인터 잠금 중의 클릭도 창으로 올라오므로 닫힌다).
 // 닫힘은 onDone으로만 알린다: 게임 입력 재개는 부르는 쪽이 다음 프레임에 한다.
 import './result.css';
+import type { ClassId } from '../sim/types';
+import { skillEmblem } from './skill-icons';
 import { ICON } from './hud';
 import { formatDistance, formatNumber, formatPlayTime } from './format';
+
+export interface RunReport {
+  distance: number;
+  previous: number;
+  kills: number;
+  loot: number;
+  bestBonus: number;
+  regionBonus: number;
+  regions: string[];
+  heroes: readonly ClassId[];
+  attack?: string;
+}
+
+/** 정산은 한 판 단위로 읽을 수 있도록 정수부를 모두 표시한다. */
+export function reportAmount(n: number): string {
+  return n >= 1e12 ? formatNumber(n) : Math.floor(Math.max(0, n)).toLocaleString('en-US');
+}
+
+export function reportTotal(run: RunReport): number {
+  return run.loot + run.bestBonus + run.regionBonus;
+}
 
 export interface EndingInfo {
   runs: number;
@@ -46,6 +69,8 @@ export class ResultPanel {
   constructor(parent: HTMLElement) {
     this.root = el('div', 'result', parent);
     this.root.hidden = true;
+    this.root.setAttribute('role', 'dialog');
+    this.root.setAttribute('aria-modal', 'true');
   }
 
   get isOpen(): boolean { return this.onDone !== null; }
@@ -53,6 +78,8 @@ export class ResultPanel {
   /** 엔딩: 총 판 수와 플레이 시간, [계속하기]. 뒤의 침실이 보이게 아래쪽에 띄운다. */
   showEnding(e: EndingInfo, onDone: () => void): void {
     const card = this.begin('ending');
+    const crest = el('div', 'ending-crest', card);
+    crest.append(skillEmblem('u_sword_archer_mage_priest'));
     el('div', 'result-best', card, 'The End');
     el('div', 'result-title', card, 'Demon Lord Defeated!');
     const rows = el('dl', 'result-rows', card);
@@ -62,15 +89,34 @@ export class ResultPanel {
     this.finish(card, ICON.play, onDone);
   }
 
-  /** 새 최고 기록: 거리와 보너스 골드. 누르면 닫힌다(그 뒤에 잠드는 화면으로). */
-  showBest(distance: number, bonus: number, onDone: () => void, regions: string[] = []): void {
+  /** 이미 지급한 골드를 출처별로 보여 준다. 정산이나 저장은 하지 않는다. */
+  showBest(r: RunReport, onDone: () => void): void {
     const card = this.begin('');
-    if (regions.length) el('div', 'result-region', card, 'Discovered  ·  ' + regions.join(' / '));
-    el('div', 'result-best', card, 'New Best!');
-    el('div', 'result-title', card, formatDistance(distance));
+    card.classList.add('record-card');
+    const head = el('div', 'record-head', card);
+    const party = el('div', 'record-party', head);
+    for (const hero of r.heroes) el('span', 'portrait portrait-' + hero, party);
+    el('b', 'record-action', head, r.attack ?? 'Field run');
+    const hero = el('div', 'record-hero', card);
+    el('div', 'result-best', hero, 'New Best!');
+    el('div', 'result-title', hero, formatDistance(r.distance));
+    const gain = Math.floor(r.distance) - Math.floor(r.previous);
+    if (r.previous > 0 && gain > 0) el('div', 'record-delta', hero, '+' + formatDistance(gain) + ' farther');
+    if (r.regions.length) el('div', 'result-region', card, 'Discovered  ·  ' + r.regions.join(' / '));
     const rows = el('dl', 'result-rows', card);
-    el('dt', '', rows, 'Bonus');
-    el('dd', '', rows, `+${formatNumber(bonus)}`);
+    const row = (label: string, icon: string, value: string) => {
+      const name = el('dt', '', rows);
+      name.append(skillEmblem(icon), label);
+      el('dd', '', rows, value);
+    };
+    row('Defeated', 'sword_root', reportAmount(r.kills));
+    row('Gold earned', 'common_gold', '+' + reportAmount(r.loot));
+    row('Record bonus', 'house_tower', '+' + reportAmount(r.bestBonus));
+    if (r.regionBonus) row('Region bonus', 'common_bounty', '+' + reportAmount(r.regionBonus));
+    const total = el('div', 'record-total', card);
+    el('span', '', total, 'Total gold');
+    el('span', 'hud-coin', total);
+    el('strong', '', total, '+' + reportAmount(reportTotal(r)));
     this.finish(card, ICON.play, onDone);
   }
 
@@ -84,6 +130,7 @@ export class ResultPanel {
     this.hide();
     this.root.textContent = '';
     this.variant = variant;
+    this.root.setAttribute('aria-label', variant ? 'The End' : 'New best');
     this.root.className = variant ? `result result-${variant}` : 'result';
     const scroll = el('div', 'result-scroll', this.root);
     el('div', 'result-rod result-rod-top', scroll);
@@ -95,12 +142,15 @@ export class ResultPanel {
   private finish(card: HTMLElement, icon: string, onDone: () => void): void {
     const next = el('button', 'result-next', card);
     next.innerHTML = icon;
+    next.prepend('Continue');
     next.setAttribute('aria-label', 'Continue');
     (next as HTMLButtonElement).type = 'button';
     stagger(card);
     this.root.hidden = false;
     this.onDone = onDone;
     this.openedAt = performance.now();
+    next.focus({ preventScroll: true });
+    next.addEventListener('click', () => { if (this.onDone === onDone) this.tryClose(); });
     window.addEventListener('pointerdown', this.onPointer, true);
     window.addEventListener('keydown', this.onKey, true);
   }

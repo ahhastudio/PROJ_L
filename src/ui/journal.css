@@ -161,3 +161,36 @@ body .tree-top:has(.tree-options:not([hidden])) + .tree-volume { justify-content
   body .codex-head .codex-close { height:32px; width:32px; }
   body .journal-next { font-size:11px; }
 }
+
+/* 스킬 도안과 등급 숫자는 서로 다른 면에 인쇄한다. */
+body .tree-node.k-locked .skill-symbol { display:none; }
+body .tree-node.k-locked .lvl { transform:translateY(-18px); font-size:21px; }
+body .tree-svg .tree-node:not(.k-locked) .lvl { fill:#fff9db; stroke:var(--ink); stroke-width:4.5; }
+body .tree-node .skill-symbol { overflow:visible; }
+body .tree-option-icon svg { width:30px; height:30px; }
+body .tree-option-icon { width:38px; height:38px; }
+body .tree-badge {
+  padding:10px; gap:12px; position:relative; isolation:isolate; overflow:hidden;
+  border:3px solid var(--ink); border-radius:var(--wob); box-shadow:var(--cut); margin:3px 0 16px;
+  background:var(--grain),linear-gradient(115deg,var(--b) 30%,var(--ink) 30.5% 32%,var(--midnight) 32.5%);
+}
+body .tree-badge::before {
+  content:''; position:absolute; inset:0; z-index:-1;
+  background: repeating-conic-gradient(from -8deg at 18% 55%,#fff1 0deg 6deg,transparent 6deg 13deg);
+}
+body .tree-badge .skill-symbol {
+  background:none; width:clamp(55px,5.8vw,88px); height:auto; border:0; padding:0; overflow:visible;
+  filter:drop-shadow(1px 2px 0 #fff3b9) drop-shadow(0 3px 0 #271528);
+}
+body .tree-labels { flex:1; color:var(--vellum); text-shadow:1px 2px var(--ink); min-width:0; }
+body .tree-labels b { margin:0; color:var(--foil); font-size:11px; }
+body .tree-labels .tree-name { margin:3px 0; line-height:1.04; color:inherit; font-style:italic; font-family:var(--headline); overflow-wrap:anywhere; }
+.tree-members { display:flex; gap:5px; margin-bottom:10px; }
+.tree-members .portrait { width:33px; height:33px; border:2px solid var(--ink); background-color:#ffda74; }
+@media(max-width:900px),(max-height:535px) {
+  body .tree-badge { margin:2px 0 9px; padding:6px 8px; gap:10px; }
+  body .tree-badge .skill-symbol { width:48px; }
+  body .tree-badge .tree-name { font-size:18px; }
+  body .tree-back { float:none; padding-bottom:3px; }
+  body .tree-badge { background:var(--grain), linear-gradient(115deg,var(--b) 46px,var(--ink) 47px 50px,var(--midnight) 51px); }
+}

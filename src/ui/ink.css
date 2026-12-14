@@ -175,20 +175,6 @@ body .hud-slot-key, body .hud-slot-star {
   border-radius: 8px 2px 8px 2px; color: var(--paper); background: var(--ink); -webkit-text-stroke: 0;
 }
 body .hud-slot-star { right: -4px; left: auto; color: #ffd24a; transform: rotate(8deg); }
-.hud-team {
-  position: absolute; top: max(22px, env(safe-area-inset-top)); left: 50%;
-  transform: translateX(-50%) skew(-9deg); display: flex; align-items: center;
-  gap: 11px; padding: 4px 16px 4px 4px; background: var(--ink); color: white;
-  border: 3px solid var(--ink); border-radius: 8px 4px; box-shadow: 0 3px 0 #fff1c9;
-  font-weight: 1000; font-size: clamp(15px,2vw,24px); text-transform: uppercase; white-space: nowrap;
-}
-.hud-team-size { padding: 1px 9px; background: #ffce36; color: var(--ink); border-radius: 4px; }
-.hud-team.squad { color: #ffdb43; }
-.hud-team.squad::after {
-  content: ''; position: absolute; left: 0; right: 0; bottom: -10px; height: 6px;
-  border: 2px solid var(--ink); border-radius: 0 0 5px 5px;
-  background: linear-gradient(90deg,#ff5246 25%,#55df70 25% 50%,#b870ff 50% 75%,#ffc531 75%);
-}
 body .hud-charge { position: relative; }
 body .hud-charge-track { height: 18px; background-color: #7d5847; }
 body .hud-power { height: 26px; }
@@ -196,16 +182,6 @@ body .hud-power { height: 26px; }
   position: absolute; inset: 0; display: grid; place-items: center;
   color: white; font-size: 13px; font-weight: 1000; letter-spacing: .06em; line-height: 1;
   -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill;
-}
-@media (max-width: 620px) {
-  .hud-team { top: 12px; gap: 5px; font-size: clamp(10px,3.2vw,15px); padding: 3px 6px 3px 3px; }
-  .hud-team-size { padding: 1px 4px; }
-}
-@media (orientation: portrait) and (max-width: 700px) {
-  .hud-team { top: max(28px, env(safe-area-inset-top)); font-size: clamp(15px,4.4vw,20px); }
-}
-@media (orientation: landscape) and (max-width: 500px) {
-  .hud-team { top: 65px; }
 }
 @media (prefers-reduced-motion: reduce) {
   body .hud-slot.ready, body .hud-tree.glow, body .touch-tree.glow { animation: none; }

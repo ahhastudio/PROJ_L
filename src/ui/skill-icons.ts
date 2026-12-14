@@ -1,30 +1,153 @@
-// 24px 단색 인쇄 기호. 같은 효과는 가지가 달라도 같은 기호를 쓴다.
-const paths = {
-  power: 'M14 0L2 14h8L8 24l14-15h-9z',
-  gold: 'M12 1a11 11 0 1 0 .01 0M12 5l5 7-5 7-5-7z',
-  speed: 'M1 4l21 8L1 21l4-8 10-1-10-1z',
-  aim: 'M10 1h4v3q5 1 6 6h3v4h-3q-1 5-6 6v3h-4v-3q-5-1-6-6H1v-4h3q1-5 6-6zM12 7a5 5 0 1 0 .01 0M12 10a2 2 0 1 0 .01 0',
-  reach: 'M0 12l7-7v5h10V5l7 7-7 7v-5H7v5z',
-  guard: 'M2 5l10-4 10 4q0 13-10 18Q2 18 2 5M12 5v14q6-5 6-11z',
-  sleep: 'M14 2a10 10 0 1 0 8 13A10 10 0 0 1 14 2',
-  sanctuary: 'M9 2h6v7h7v6h-7v7H9v-7H2V9h7z',
-  team: 'M12 1l3 7 8 1-6 5 2 8-7-4-7 4 2-8-6-5 8-1z',
-  timer: 'M8 1h8v3h-2v1a9 9 0 1 1-4 0V4H8zM12 8a6 6 0 1 0 .01 0M11 9h2v4l3 2-1 2-4-2z',
-  burst: 'M12 0l3 6 6-3-2 7 5 3-6 2 2 7-7-4-6 5v-7l-7-2 6-4-3-7 7 4zM12 9l4 4-4 3-3-3z',
-  fence: 'M2 5l3-4 3 4v3h8V5l3-4 3 4v17h-6v-4H8v4H2zM8 11v4h8v-4z',
-  heart: 'M12 22C9 19 1 14 1 8A6 6 0 0 1 12 5A6 6 0 0 1 23 8C23 14 15 19 12 22',
-  broom: 'M2 20l3-9 5-1L20 0l3 3-10 10-1 6-8 4 3-6z',
-  volley: 'M1 4l8 8-8 8h5l8-8-8-8zM10 4l8 8-8 8h5l8-8-8-8z',
-} as const;
+// 64×64로 그린 스킬 도안. 작은 노드, 상세창, 합동기 이름표가 같은 원화를 공유한다.
+const ink = '#24172b', pearl = '#fff8da', ice = '#78ddfa', metal = '#6784a4', gold = '#ffbd28',
+  lemon = '#fff579', brown = '#ad5731', leaf = '#5adc83', red = '#ff553c', rose = '#ff88bf', violet = '#ac77fa';
+const p = (d: string, fill: string, width = 4) => '<path d="' + d + '" fill="' + fill + '" stroke-width="' + width + '"/>';
+const shade = (d: string, fill: string) => p(d, fill, 0);
+const line = (d: string, width = 3) => p(d, 'none', width);
+const c = (x: number, y: number, r: number, fill: string, width = 4) =>
+  '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + fill + '" stroke-width="' + width + '"/>';
+function at(art: string, x = 32, y = 32, scale = 1, turn = 0): string {
+  return '<g transform="translate(' + x + ' ' + y + ') rotate(' + turn + ') scale(' + scale + ') translate(-32 -32)">' + art + '</g>';
+}
+const spark = p('M32 3 39 24 60 32 39 39 32 61 24 39 4 32 24 25Z', lemon);
+const star = (x: number, y: number, scale = .4) => at(spark, x, y, scale);
+const speed = line('M5 36 20 21M4 25 12 17M28 59 45 42', 4);
+const zap = p('M37 4 9 36 27 33 19 60 56 21 35 26Z', gold) + shade('M34 14 17 32 33 29 29 42 46 26 31 30Z', lemon);
+const moon = p('M41 6C5 0-4 46 24 56Q49 65 59 36Q40 45 32 30Q24 16 41 6Z', gold) +
+  shade('M28 10C0 27 21 58 43 49Q20 50 24 20Z', lemon);
+const sun = p('M32 3 40 15 52 11 50 24 61 32 49 40 52 53 39 49 32 61 24 49 11 53 14 39 3 32 15 24 12 11 25 15Z', gold) +
+  c(32,32,14,lemon,3) + c(28,27,5,pearl,0);
+const coin = c(32,32,25,brown) + c(30,29,23,gold,3) + shade('M11 32Q12 10 37 10L15 39Z',lemon) + p('M30 14 41 28 29 44 19 30Z',lemon,3);
+const pillow = p('M7 18Q2 3 17 12Q35 16 47 11Q65 6 56 22L54 44Q64 60 46 53Q30 48 16 54Q2 62 8 44Z',pearl) +
+  shade('M12 41Q42 47 54 22L51 44L54 50Q34 44 11 51Z',ice) + line('M10 14 18 22M46 43 53 49');
+const clock = c(32,34,22,ice) + c(32,34,16,pearl,3) + line('M32 23V35L42 39M21 5H43M32 5V10',5);
+const wind = p('M4 26H38C60 22 43 2 34 15C42-6 74 16 52 31Q47 35 33 34H13ZM6 40H36C58 38 50 62 36 55Q47 49 35 48H14Z',ice,3);
+const eye = p('M3 32Q30-4 61 32Q34 68 3 32Z',pearl) + c(32,32,14,leaf,3) + c(32,32,7,ink,0) + c(27,26,4,pearl,0);
+const wing = p('M56 6Q41 15 20 18Q5 23 10 54Q30 55 39 42L24 41Q43 39 49 29L30 30Q53 26 56 6Z',pearl) +
+  shade('M11 49 31 34 20 39 31 26 16 34Z',ice);
+const blade = p('M8 52 24 35 30 41 13 58Z',brown) + p('M17 36 45 8 60 4 56 20 29 47Z',pearl) +
+  shade('M25 38 56 8 54 18 29 44Z',ice) + p('M7 26 17 28 38 48 39 57 24 48 15 39Z', gold) + c(23,41,5,red,2);
+const arrow = p('M5 46 18 33 26 36 29 46 16 59 14 50 5 50Z',leaf) + line('M13 51 46 18',6) +
+  p('M32 12 59 5 51 33 45 20Z',pearl) + shade('M46 18 55 10 51 28Z',ice);
+const bow = p('M6 10Q46-1 56 56L46 44Q40 19 19 19Z',gold) + line('M6 10 13 52 56 56') + at(arrow,33,33,.85);
+const fire = p('M31 3Q58 19 50 34L57 25Q66 53 37 59Q8 64 6 38L17 44Q8 28 25 16L25 30Q38 20 31 3Z',red) +
+  shade('M34 57Q16 55 20 41L27 46 39 25Q49 54 34 57',gold) + shade('M30 56 37 42 39 54Z',lemon);
+const cross = p('M24 4H40V20H55V35H40L37 58H26L24 35H9V20H24Z',pearl) +
+  shade('M34 7H37V23H52V32H36L34 54H29L32 29H12V26H34Z',gold) + c(32,27,6,ice,3);
+const crown = p('M5 15 22 27 32 5 43 27 59 15 52 51 13 54Z', gold) +
+  shade('M12 25 22 30 32 12 39 25 20 48H15Z',lemon) + line('M13 45 51 42') + p('M32 24 39 33 32 41 25 33Z',red,3);
+const gem = p('M4 23 16 9 48 9 60 23 32 56Z',ice) + shade('M5 23 20 23 32 54Z',metal) +
+  shade('M7 22 17 11 34 11 21 23Z',pearl) + line('M6 23H58M32 10 20 23 32 54 44 23Z');
+const book = p('M6 13Q20 8 31 17Q44 8 58 13V53Q45 48 32 55Q18 48 6 53Z',brown) +
+  p('M10 8Q19 6 32 14Q47 6 54 9V46Q44 43 32 50Q20 44 10 46Z',pearl,3) + line('M32 14V49M15 23 25 25M15 31 25 33M39 24 48 21');
+const flag = line('M14 60V6',6) + p('M15 10Q28 0 40 10Q52 17 59 9L54 37Q40 42 32 34Q23 29 14 37Z',red) + star(34,21,.32);
+const flameShot = speed + at(fire,36,28,.92,-135);
+const arch = p('M4 51Q36 43 57 6Q60 46 4 51Z',ice) + shade('M26 46 53 21Q47 39 26 46',pearl);
+const shield = p('M6 13 32 4 57 13Q58 44 32 60Q6 45 6 13Z',gold) + p('M14 19 32 12 49 19Q48 41 32 51Q14 37 14 19Z',metal,3) + shade('M17 20 31 15V48Q17 35 17 20',ice);
+const target = c(32,32,25,pearl) + c(32,32,17,red,3) + c(32,32,8,pearl,3);
+const notes = p('M25 14 54 6V43A9 8 0 1 1 47 36V21L31 25V48A10 9 0 1 1 24 40Z',rose);
+const hat = p('M5 45 18 34 30 5 53 14 38 17 47 36 60 45Q35 63 5 45Z',violet) +
+  p('M18 33Q32 40 46 32L49 39Q30 48 14 39Z',gold,3) + star(31,25,.28);
+const fence = p('M5 25H59V36H5Z',brown) + p('M10 55V18L19 6 28 18V55ZM37 55V18L46 6 55 18V55Z','#f39b53') + line('M17 25V44M44 22V37');
+const beams = line('M5 31H12M52 31H59M32 4V11M32 52V60M11 10 16 16M48 48 54 54M53 10 48 16M16 47 10 53',5);
+const shining = (art: string) => at(art,30,35,.86) + star(49,14) + star(13,12,.25);
+const duo = (a: string, b: string) => at(a,25,24,.79) + at(b,43,42,.64);
+const triple = (a: string, b: string, d: string) => at(a,19,24,.57) + at(b,46,22,.57) + at(d,32,43,.64);
 
-const symbols: Record<string, keyof typeof paths> = {
-  chargeTime: 'timer', sway: 'aim', goldMult: 'gold', flightSpeed: 'speed', autoFire: 'sleep',
-  overtime: 'timer', barrage: 'volley', cooldownMult: 'timer', power: 'power', halfWidth: 'reach',
-  range: 'reach', radius: 'burst', keep: 'guard', pierceKeep: 'guard', cost: 'guard', powerSave: 'guard',
-  reach: 'sanctuary', demonDps: 'sanctuary', demonMult: 'sanctuary', hp: 'heart', rest: 'sleep',
-  spikes: 'burst', fence: 'fence', tidy: 'broom', tower: 'timer', holyBlade: 'guard', fireArrow: 'burst', shatter: 'burst',
+export const skillArt: Readonly<Record<string, string>> = {
+  sword_root: blade,
+  sword_edge: shining(blade),
+  sword_heavy: p('M5 52 19 37 26 44 13 59Z',brown) + p('M12 29 40 5 58 7 56 26 32 49Z',metal) + shade('M15 29 41 7 51 9 24 36Z',ice) + line('M8 27 36 55',6),
+  sword_wide: arch + at(blade,23,25,.72),
+  sword_sharp: duo(pillow,gem),
+  sword_arc: moon + at(arch,36,40,.91) + star(46,18),
+  sword_master: speed + at(blade,36,31,.91,12),
+  sword_wide2: at(arch,29,23,.87) + at(arch,36,36,.91),
+  sword_keep: shield + at(blade,36,31,.86),
+  sword_final: at(eye,32,35,.99) + at(blade,32,29,.98) + star(17,12,.32),
+  common_charge: duo(clock,zap),
+  common_gold: p('M14 6 32 11 50 6 42 22Q73 58 32 58Q-8 58 22 22Z',brown) + line('M19 22H46',6) + at(coin,32,40,.56),
+  common_flight: wing + speed,
+  common_aim: target + at(arrow,45,19,.66),
+  common_swift: wind + at(zap,38,32,.9),
+  common_bounty: p('M10 6H55L52 57 39 52 30 58 21 53 8 57Z',pearl) + at(coin,32,26,.56) + line('M20 45H43'),
+  common_calm: pillow + at(eye,32,32,.76),
+  common_greed: triple(coin,coin,coin) + star(33,10,.3),
+  common_doze: duo(pillow,clock),
+  common_wind: duo(wing,wind),
+  lazy_overtime: duo(clock,moon),
+  lazy_barrage: at(arrow,20,22,.63) + at(arrow,41,42,.63) + at(arrow,33,31,.96),
+  lazy_autofire: moon + at(arrow,39,23,.74) + star(47,48,.33),
+  lazy_snooze: moon + p('M30 12H58L42 32H55V40H24L40 21H30Z',pearl,3),
+  archer_unlock: bow,
+  archer_power: shining(bow),
+  archer_keep: arrow + star(20,18,.42),
+  archer_draw: target + at(bow,32,32,.94),
+  archer_eagle: eye + at(wing,44,16,.56),
+  archer_keep2: at(coin,29,35,.76) + arrow,
+  archer_wide: speed + at(arrow,32,32,1.01,8),
+  archer_final: duo(wing,arrow) + star(48,11),
+  mage_unlock: hat,
+  mage_power: p('M6 48 52 34 58 45 11 59Z',brown) + at(fire,34,25,.78),
+  mage_radius: at(fire,15,36,.51) + at(fire,49,36,.51) + at(fire,32,29,.83),
+  mage_pierce: flameShot,
+  mage_heat: at(wind,32,42,.84) + at(fire,33,23,.74,45),
+  mage_radius2: book + at(fire,40,28,.7),
+  mage_inferno: at(fire,32,21,.72) + p('M4 55 22 23H42L60 55Z',metal) + shade('M20 26H44L50 43 37 34 30 48 27 34 12 45Z',red),
+  mage_final: sun + at(fire,32,30,.67),
+  priest_unlock: cross,
+  priest_reach: beams + at(cross,32,31,.76),
+  priest_dps: sun + at(zap,34,31,.8),
+  priest_save: duo(wing,cross),
+  priest_hymn: notes + star(12,19,.31) + star(40,51,.28),
+  priest_reach2: p('M6 54V27H19V37H24V17H41V37H47V27H58V54Z',pearl) + at(sun,32,17,.52) + line('M31 43V54',7),
+  priest_save2: shield + at(cross,32,30,.69),
+  priest_wave: at(sun,33,27,.86) + p('M4 43Q17 36 33 42T60 41L52 53H13Z',ice),
+  priest_wide: p('M6 9H58V56L42 49 49 32 38 11H25L14 31 23 50 6 55Z',red) + at(sun,32,34,.62),
+  priest_smite: book + at(notes,37,23,.72),
+  priest_calm: speed + at(sun,39,24,.72),
+  priest_wave2: sun,
+  priest_noon: line('M6 32 10 17M58 30 54 18',4) + c(32,51,8,brown) + p('M10 50Q18 43 17 28A15 15 0 0 1 47 28Q47 43 54 50Z',gold) + line('M29 11V6H35V11M18 43H46'),
+  combo_holy: duo(blade,cross),
+  combo_holy2: shield + at(wing,35,31,.76),
+  combo_shatter: duo(fire,blade),
+  combo_shatter2: p('M7 57 25 44 35 50 43 39 60 57Z',metal) + at(fire,31,25,.78) + c(10,24,4,ink,0),
+  combo_fire: duo(fire,arrow),
+  combo_fire2: fire + arrow,
+  union_power: duo(notes,crown),
+  union_charge: duo(eye,clock),
+  house_wall: at(fence,31,32,.94) + p('M5 37 53 19 58 32 10 50Z',gold) + line('M16 41 17 41M46 29 47 29',5),
+  house_fence: fence,
+  house_spikes: p('M7 49 12 9 23 40 32 4 42 39 55 11 57 49Z',ice) + p('M5 43H59V55H5Z',brown),
+  house_wall2: p('M5 12H59V55H5Z',metal) + shade('M8 15H56V22H8Z',ice) + line('M6 27H57M6 41H57M33 13V26M17 27V41M44 27V41M32 41V54'),
+  house_rest: at(pillow,32,31,.75) + p('M6 22V56H15V48H49V56H58V29H50V37H14V22Z',brown),
+  house_tidy: line('M24 40 56 6',7) + p('M4 42 25 26 39 40 21 60 23 48 15 56Z',gold) + line('M19 35 30 45') + star(12,18),
+  house_rest2: p('M4 34H60L48 55H16Z',ice) + line('M7 41H57M18 24Q10 19 18 10M33 24Q23 18 32 6M47 23Q39 17 47 10',4),
+  house_tower: flag,
+  item_pillow: speed + at(pillow,35,29,.87,-31) + star(47,46),
+  item_clock: clock + p('M4 22Q4 0 23 7ZM41 7Q60 0 60 22Z',red) + line('M19 52 15 59M46 52 50 59',5),
+  item_fan: c(32,31,27,pearl) + [0,120,240].map(a => at(p('M32 31Q10 9 34 10Q46 10 35 31Z',ice,3),32,32,1,a)).join('') + c(32,31,5,gold,3),
+  u_sword_archer: wind + blade,
+  u_sword_mage: fire + blade,
+  u_sword_priest: sun + blade,
+  u_archer_mage: triple(arrow,arrow,fire),
+  u_archer_priest: sun + arrow,
+  u_mage_priest: flameShot + at(cross,35,30,.63),
+  u_sword_archer_mage: triple(blade,arrow,fire),
+  u_sword_archer_priest: triple(blade,arrow,cross),
+  u_sword_mage_priest: triple(blade,fire,cross),
+  u_archer_mage_priest: triple(arrow,fire,cross),
+  u_sword_archer_mage_priest: beams + at(crown,32,31,.91) + star(32,30,.41),
 };
 
-export function skillIconPath(stat: string): string {
-  return paths[symbols[stat.slice(stat.lastIndexOf('.') + 1)] ?? 'team'];
+export function skillEmblem(id: string): SVGSVGElement {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  el.setAttribute('class', 'skill-symbol');
+  el.setAttribute('viewBox', '0 0 64 64');
+  el.setAttribute('aria-hidden', 'true');
+  el.setAttribute('stroke', ink);
+  el.setAttribute('stroke-linejoin', 'round');
+  el.setAttribute('stroke-linecap', 'round');
+  el.innerHTML = skillArt[id] ?? spark;
+  return el;
 }

@@ -9,7 +9,7 @@ import { closedPath, wobbly } from './ink-shape';
 import { findUnion } from '../sim/unions';
 import { computeStats } from '../sim/stats';
 import { previewMembers, previewSkill } from './skill-preview';
-import { skillIconPath } from './skill-icons';
+import { skillEmblem } from './skill-icons';
 import { ICON } from './hud';
 import { buyNode, canBuy, nodePrice, requirementsMet } from '../sim/progress';
 import { CLASS_ORDER } from '../sim/types';
@@ -299,17 +299,6 @@ const DRAG_THRESHOLD = 6;
 const BRANCH_CLASS: Record<Branch, string> = {
   sword: 'b-sword', archer: 'b-archer', mage: 'b-mage', priest: 'b-priest', combo: 'b-combo', common: 'b-common', lazy: 'b-lazy', house: 'b-house',
 };
-
-// 노드와 구매 목록에 같은 그림을 쓴다. 그림 좌표는 24×24.
-function skillSymbol(def: NodeDef): SVGSVGElement {
-  const icon = svg('svg', 'skill-symbol'), shape = svg('path');
-  icon.setAttribute('viewBox', '0 0 24 24');
-  icon.setAttribute('aria-hidden', 'true');
-  shape.setAttribute('d', skillIconPath(def.effects[0]?.stat ?? ''));
-  shape.setAttribute('fill-rule', 'evenodd');
-  icon.append(shape);
-  return icon;
-}
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -732,37 +721,14 @@ export class TreeScreen {
       const pop = svg('g');
       pop.append(halo, drop, body, shade, lvl, name, price);
       g.append(pop);
-      const cls = CLASS_ORDER.find((c) => FACE_NODE[c] === def.id);
-      const team = unionOf(def);
-      if (team) {
-        // 참여하는 직업들의 얼굴을 원 안에 둘러 놓는다
-        const r = [15, 14, 13][team.length - 2], out = [15, 17, 19][team.length - 2];
-        team.forEach((c, i) => {
-          const a = (i / team.length) * Math.PI * 2 - (team.length === 2 ? Math.PI : team.length === 3 ? Math.PI / 2 : Math.PI * 0.75);
-          const face = svg('foreignObject', 'face');
-          const put = { x: Math.cos(a) * out - r, y: Math.sin(a) * out - r, width: r * 2, height: r * 2 };
-          for (const [k, v] of Object.entries(put)) face.setAttribute(k, String(v));
-          face.append(el('div', `portrait portrait-${c}`));
-          pop.insertBefore(face, lvl);
-        });
-        lvl.setAttribute('y', String(p.r - 4));
-      }
-      if (cls) {
-        const r = p.r - 2, face = svg('foreignObject', 'face');
-        for (const [k, v] of [['x', -r], ['y', -r], ['width', r * 2], ['height', r * 2]] as const) face.setAttribute(k, String(v));
-        face.append(el('div', `portrait portrait-${cls}`));
-        pop.insertBefore(face, lvl);
-        lvl.setAttribute('y', String(p.r - 4));
-      }
-      if (!cls && !team) {
-        const symbol = skillSymbol(def);
-        symbol.setAttribute('width', '24');
-        symbol.setAttribute('height', '24');
-        symbol.setAttribute('x', '-12');
-        symbol.setAttribute('y', '-19');
-        pop.insertBefore(symbol, lvl);
-        lvl.setAttribute('y', '15');
-      }
+      const symbol = skillEmblem(def.id);
+      const side = p.r * 1.48;
+      symbol.setAttribute('width', String(side));
+      symbol.setAttribute('height', String(side));
+      symbol.setAttribute('x', String(-side / 2));
+      symbol.setAttribute('y', String(-side / 2 - 5));
+      pop.insertBefore(symbol, lvl);
+      lvl.setAttribute('y', String(p.r - 8));
       nodes.append(g);
       this.nodes.set(def.id, { g, pop, lvl, name, price });
     }
@@ -819,7 +785,7 @@ export class TreeScreen {
       const item = el('button', 'tree-option ' + BRANCH_CLASS[def.branch]);
       item.type = 'button';
       const icon = el('span', 'tree-option-icon');
-      icon.append(skillSymbol(def));
+      icon.append(skillEmblem(def.id));
       const label = el('span', 'tree-option-label', def.name);
       label.append(el('small', '', `Lv. ${state.level} → ${state.level + 1}`));
       const price = el('span', 'tree-option-price', formatCost(state.cost!));
@@ -847,13 +813,18 @@ export class TreeScreen {
     const party = unionOf(def);
     const team = party && findUnion(party, this.model.data);
     const badge = el('div', 'tree-badge ' + BRANCH_CLASS[def.branch]);
-    if (team) {
-      for (const c of team.members) badge.append(el('span', 'portrait portrait-' + c));
-      badge.append(el('b', '', `${team.members.length}P TEAM ATTACK`));
-    } else {
-      badge.append(skillSymbol(def), el('b', '', def.branch.toUpperCase()));
+    if (d.kind !== 'locked') badge.append(skillEmblem(def.id));
+    const names = el('div', 'tree-labels');
+    names.append(el('b', '', team ? team.members.length + 'P TEAM ATTACK' : def.branch.toUpperCase()),
+      el('h2', 'tree-name', d.title));
+    badge.append(names);
+    scroll.append(back, badge);
+    if (team && d.kind !== 'locked') {
+      const members = el('div', 'tree-members');
+      for (const c of team.members) members.append(el('span', 'portrait portrait-' + c));
+      scroll.append(members);
     }
-    scroll.append(back, badge, el('h2', 'tree-name', d.title), el('p', 'tree-desc', d.desc));
+    scroll.append(el('p', 'tree-desc', d.desc));
     const rows = el('dl', 'tree-rows');
     const row = (k: string, v: string) => { rows.append(el('dt', '', k), el('dd', '', v)); };
     row('Level', d.level);

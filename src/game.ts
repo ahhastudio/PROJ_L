@@ -1004,7 +1004,6 @@ export class Game {
     if (this.spectacle.launch(launch.chargeRatio, union?.members)) this.sounds.startCut();
     this.beat.start(beatSeconds(this.spectacle.tier, this.data.balance.spectacle), union !== null);
     this.party.setCharge(union ? 1 : 0, union?.members);
-    if (union && !hasTeamCut(union.members.length)) this.hud.toast(`Team Attack! ${union.name}`, 1.2);
     const open = union ? openBeasts(p, this.data) : [];
     this.effects.setBeasts(open);
     this.beastShot = -1;
@@ -1059,7 +1058,6 @@ export class Game {
     if (wasCut && !this.spectacle.cutting) {
       this.party.setCharge(0);
       this.input.setTouchButtons({ fire: (this.stats.barrage ?? 0) > 0 });
-      if (sim.union && hasTeamCut(sim.union.members.length)) this.hud.toast(`Team Attack! ${sim.union.name}`, 1.2);
     }
     // 공격 박자: 컷인이 먹은 프레임 다음부터. 시작하는 프레임에 파티가 차례 공격을 예약한다(sim 발사가 먼저 오면 그때 휘두른다).
     // sim은 이 프레임부터 평소대로 돈다: 박자는 화면(카메라·동작)만 늦추고 sim 시간·실제 시간을 늘리지 않는다.
@@ -1185,6 +1183,7 @@ export class Game {
 
   private onSimEvent(r: RunState, e: SimEvent): void {
     if (e.type === 'launch') {
+      if (e.cls === 'union' && r.sim.union) this.hud.teamAttack(r.sim.union);
       this.party.fire(e.cls, r.sim.union?.members);
       this.sounds.fire(e.cls, r.sim.union?.members.length ?? 1, e.cls !== 'union' && e.cls !== r.stats.main);
     }
@@ -1324,8 +1323,14 @@ export class Game {
       this.audio.play('best', .56);
       this.coins.drop(bonus.bestBonus, this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.35, 8);
       this.input.suspend();
-      this.resultPanel.showBest(this.progress.bestDistance, bonus.bestBonus, () => { this.pendingBestClose = true; }, regions);
+      this.resultPanel.showBest({
+        distance: this.progress.bestDistance, previous, kills: r.kills, loot: r.gold, regions,
+        bestBonus: bonus.bestBonus, regionBonus: bonus.regionBonus,
+        heroes: r.sim.union?.members ?? [r.stats.main], attack: r.sim.union?.name,
+      }, () => { this.pendingBestClose = true; });
       return;
+    } else if (!result.peaceful && !bonus.regions.length && !r.landmarks.length && !this.raidAvailable()) {
+      this.hud.report(formatDistance(result.distance), r.kills, r.gold, 'field');
     }
     this.leaveResult();
   }
@@ -1736,7 +1741,9 @@ export class Game {
   private onRaidEvent(e: SimEvent): void {
     const sim = this.raid!.sim;
     if (e.type === 'launch') {
-      const members = sim.projectiles.find(p => p.id === e.projId)?.union?.members;
+      const union = sim.projectiles.find(p => p.id === e.projId)?.union;
+      const members = union?.members;
+      if (e.cls === 'union' && union) this.hud.teamAttack(union);
       this.party.fire(e.cls, members);
       this.sounds.fire(e.cls, members?.length ?? 1, e.cls !== 'union' && e.cls !== this.stats.main);
     }
@@ -1792,10 +1799,8 @@ export class Game {
     this.party.setCharge(0);
     if (success) {
       this.coins.drop(bonus, this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.35, 10);
-      this.hud.goldBurst(bonus, 'Defended!');
-    } else {
-      this.hud.toast('The house is a mess…', 3);
     }
+    this.hud.report(success ? 'Defended!' : 'The house is a mess…', res.kills, res.gold, success ? 'win' : 'loss');
     this.leaveResult();
   }
 
