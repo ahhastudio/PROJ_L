@@ -1,3 +1,4 @@
+import { floodLandscape } from './flood-view';
 // 충돌 원 하나가 그대로 나무 한 그루, 성벽 한 칸, 얼음 봉우리 한 덩어리다.
 import * as THREE from 'three';
 import type { RaidTerrain } from '../sim/raid-terrain';
@@ -80,6 +81,7 @@ function groundTint({ bearing, theme, obstacles, seed }: RaidTerrain) {
 }
 
 export function raidLandscape(terrain: RaidTerrain, models: Record<PropKind, PropModel>) {
+  if (terrain.flood) return floodLandscape(terrain.flood,models,terrain.seed);
   const root = new THREE.Group();
   const rng = new Rng(terrain.seed);
   const { theme, bearing } = terrain;
@@ -112,7 +114,7 @@ export function raidLandscape(terrain: RaidTerrain, models: Record<PropKind, Pro
   addOutline(obstacles, stone ? .15 : .13);
   const ground = groundTint(terrain);
   root.add(obstacles, ground);
-  return { root, dispose() {
+  return { root, update() {}, dispose() {
     root.removeFromParent();
     ground.material.map!.dispose();
     ground.material.dispose();

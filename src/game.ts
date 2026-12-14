@@ -1,3 +1,4 @@
+import { FLOOD_HZ } from './sim/flood';
 import { setLanguage, tr } from './i18n';
 // 게임 본체: 마당(걷기·조준·차지) → 판(기술 비행, 고정 간격 진행) → 결과 → 스킬트리 → 마당, 그리고 마당 ↔ 스킬트리.
 // 결과를 닫을 때 습격 준비가 됐으면 습격(경고 → 마당에서 연사 → 습격 결과 → 스킬트리), 처음 마왕을 쓰러뜨린 판 뒤에는 엔딩.
@@ -81,6 +82,8 @@ export interface GameOptions {
   title?: boolean;
   /** 임시 세이브에서 전 스킬과 합동기를 자유롭게 시험한다. */
   fullTest?: boolean;
+  /** ?debug=flood starts a disposable 100,000-monster raid. */
+  flood?: boolean;
 }
 
 /** 한 프레임에 돌리는 고정 단계의 상한(60Hz 기준 프레임당 sim 8초). */
@@ -162,6 +165,8 @@ export interface DebugState {
 interface RaidState {
   sim: RaidSim;
   clock: RaidClock;
+  stepper: FixedStepper;
+  pullback: number;
   info: RaidInfo | null;
   /** 처치할 때마다 이미 받은 골드 */
   paid: number;
@@ -395,6 +400,10 @@ export class Game {
       else if (e.code === 'Escape' && this.worldMap.isOpen) { e.preventDefault(); this.closeMap(); }
     });
     this.progress = loadProgress(this.kv, this.data);
+    if (opts.flood) {
+      this.progress.runs = 4;
+      Object.assign(this.progress.levels, { sword_wide: 2, common_charge: 5 });
+    }
     if (opts.fullTest) this.prepareFullTest();
     syncJournal(this.progress, this.data);
     this.fog = loadFog(this.progress.fog, this.data);
@@ -470,7 +479,11 @@ export class Game {
 
   /** 첫 프레임을 자리 잡아 그리고 프레임 루프를 시작한다. */
   start(): void {
-    if (this.opts.title) this.openTitle();
+    if (this.opts.flood) {
+      this.flow.mode = 'raid';
+      this.input.suspend();
+      this.startRaid();
+    } else if (this.opts.title) this.openTitle();
     this.tick(1 / 60);
     this.rig.snap();
     this.stage.warmUp(() => this.spectacle.warmUp());
@@ -1591,13 +1604,14 @@ export class Game {
     this.effects.setBeasts(openBeasts(p, this.data), false);
     this.stats = computeStats(p, this.data);
     this.tracked = undefined;
-    const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.foePending, p.raidLayout, this.population);
-    this.view.setRun(sim.monsters);
+    const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.foePending, p.raidLayout, this.population, this.opts.flood);
+    // The flood renderer owns all raid bodies, including deaths. Do not create 100k hidden field actors.
+    if (!sim.terrain.flood) this.view.setRun(sim.monsters);
     // 습격 중에는 떼만 보인다(서 있는 들판 무리와 헷갈리지 않게)
     this.view.setHidden(true);
     this.world.setRaidTerrain(sim.terrain);
     sim.relics.breakTerrain = this.effects.terrainFor(this.stats);
-    this.horde.start(sim.monsters);
+    this.horde.start(sim.monsters, sim.terrain.flood);
     this.effects.quiet = true;        // 수천 마리: 마리마다의 숫자·멈춤은 끈다
     this.applyShotWidths();
     this.effects.setFlightSpeed(this.stats.flightSpeed);
@@ -1609,7 +1623,8 @@ export class Game {
     this.charge = this.zoom = 0;
     const placing = this.stats.active.length > 0 || this.ownedItems().length > 0;
     const clock = new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds, placing ? b.raid.placeSeconds : 0);
-    this.raid = { sim, clock, info: null, paid: 0 };
+    const stepper = sim.terrain.flood ? new FixedStepper(1 / FLOOD_HZ, 4) : this.stepper;
+    this.raid = { sim, clock, stepper, pullback: 0, info: null, paid: 0 };
     // 몰려오는 쪽을 보고 시작한다
     this.aim = this.viewBearing = sim.bearing;
     this.placeParty();
@@ -1657,8 +1672,16 @@ export class Game {
     const c = this.data.balance.raid.camera;
     const b = this.raid!.sim.bearing;
     const fx = Math.sin(b), fy = Math.cos(b);
-    this.poseEye.set(-fx * c.eye, c.up, fy * c.eye);
-    this.poseLook.set(fx * c.look, 0, -fy * c.look);
+    // Keep the close placement view, then reveal the incoming front during the warning.
+    const k = this.raid!.pullback, zoom = k*k*(3-2*k);
+    const portrait = Math.min(1.42, Math.max(1, .84 / this.stage.camera.aspect));
+    const t = Math.min(1,Math.max(0,(this.raid!.sim.time-6)/13));
+    const closing = t*t*(3-2*t);
+    const up = c.up + ((160 - 35*closing)*portrait - c.up)*zoom;
+    const look = c.look + (49 - 14*closing - c.look)*zoom;
+    const eye = c.eye - 11*zoom;
+    this.poseEye.set(-fx * eye, up, fy * eye);
+    this.poseLook.set(fx * look, 0, -fy * look);
     const front = this.data.balance.yardRadius - 2.5;
     this.rig.setStatic(this.poseEye, this.poseLook, fx * front, fy * front, true);
     this.rig.snap();
@@ -1706,6 +1729,7 @@ export class Game {
       if (r.clock.update(dt, sim.outcome) === 'warn') this.warnRaid();
       return;
     }
+    if (sim.terrain.flood) r.pullback = Math.min(1,r.pullback+dt/1.2);
     this.raidAim(s);
     this.charge = this.zoom = 0;
     if (r.clock.fighting) {
@@ -1727,11 +1751,29 @@ export class Game {
 
     if (r.clock.phase !== 'warn') {
       this.horde.settle();
-      const n = this.stepper.advance(dt, this.raidScale);
+      const n = r.stepper.advance(dt, this.raidScale);
       this.stepsTotal += n;
       for (let i = 0; i < n && sim.outcome === 'ongoing'; i++) {
         const stood = sim.fence !== 0;
-        for (const e of sim.step(this.stats, this.stepper.step)) this.onRaidEvent(e);
+        const events = sim.step(this.stats, r.stepper.step);
+        let gold = 0, leaks = 0;
+        for (const e of events) {
+          if (sim.terrain.flood) {
+            // Batch visual/audio feedback only. The sim has already credited each individual kill.
+            if (e.type === 'kill') {
+              gold += e.gold;
+              if (sim.monsters[e.monsterId].boss) this.hud.goldBurst(e.gold, "Dragon's Hoard!");
+              continue;
+            }
+            if (e.type === 'hit') continue;
+            if (e.type === 'raidLeak' && leaks++ > 0) continue;
+          }
+          this.onRaidEvent(e);
+        }
+        if (gold > 0) {
+          r.paid += gold;
+          this.earn(gold, this.x, this.y, 1, 3);
+        }
         if (stood && sim.fence === 0) {
           this.world.breakFence(sim.bearing);
           this.audio.play('wood', .8, .79);
@@ -1741,7 +1783,7 @@ export class Game {
       }
     }
     this.effects.sync(sim.projectiles);
-    r.info = nearestRaider(sim.monsters, this.x, this.y);
+    if (!sim.terrain.flood || r.clock.fighting) r.info = nearestRaider(sim.monsters, this.x, this.y);
     const entered = r.clock.update(dt, sim.outcome);
     if (entered === 'fight') this.hud.alert(null);
     if (entered === 'done') this.endRaid();

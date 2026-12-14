@@ -20,11 +20,11 @@ export function nearestRaider(monsters: readonly Monster[], hx: number, hy: numb
   for (const m of monsters) {
     if (!m.alive) continue;
     left++;
-    const d = Math.hypot(m.wx - hx, m.wy - hy);
+    const d = (m.wx - hx)**2 + (m.wy - hy)**2;
     if (d < bestD) { bestD = d; best = m; }
   }
   if (!best) return null;
-  return { left, distance: bestD, bearing: normBearing(Math.atan2(best.wx - hx, best.wy - hy)) };
+  return { left, distance: Math.sqrt(bestD), bearing: normBearing(Math.atan2(best.wx - hx, best.wy - hy)) };
 }
 
 export interface HudState {

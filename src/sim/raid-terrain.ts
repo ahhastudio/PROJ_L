@@ -1,4 +1,5 @@
 import { toWorld, sectorAt } from './field';
+import { FloodGrid } from './flood';
 import { Rng } from './rng';
 import type { GameData } from './types';
 
@@ -15,6 +16,7 @@ export interface Barrier extends RaidObstacle {
 }
 
 export interface RaidTerrain {
+  flood?: FloodGrid;
   theme: 'default' | 'snow' | 'autumn' | 'kingdom';
   seed: number;
   bearing: number;
@@ -24,11 +26,15 @@ export interface RaidTerrain {
   barriers: readonly Barrier[];
 }
 
-export function raidTerrain(data: GameData, bearing: number, streams: readonly number[], seed: number): RaidTerrain {
+export function raidTerrain(data: GameData, bearing: number, streams: readonly number[], seed: number, flood = false): RaidTerrain {
   const region = sectorAt(bearing, data).theme;
   const theme = region === 'autumn' || region === 'kingdom' || region === 'snow' ? region : 'default';
   const rng = new Rng(seed ^ 0x458cd921);
   const obstacles: RaidObstacle[] = [], barriers: Barrier[] = [];
+  if (flood) return {
+    theme, seed, bearing, obstacles, barriers,
+    flood: new FloodGrid(theme,bearing,seed,data.balance.yardRadius,data.balance.raid.slots),
+  };
   const mirror = rng.next() < .5 ? -1 : 1;
   const shift = rng.range(-4, 4);
 

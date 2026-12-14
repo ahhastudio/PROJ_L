@@ -1,0 +1,73 @@
+// Run separately from the fast tests with: node --import tsx tools/raid-flood.ts
+import assert from 'node:assert/strict';
+import { GAME_DATA } from '../src/sim/data';
+import { FLOOD_COUNT, FLOOD_HZ, FloodHorde } from '../src/sim/flood';
+import { Population, WORLD_TOTAL } from '../src/sim/population';
+import { newProgress } from '../src/sim/progress';
+import { RaidSim } from '../src/sim/raid';
+import { computeStats } from '../src/sim/stats';
+
+const dt = 1 / FLOOD_HZ;
+
+function measure(fight: boolean) {
+  const pop = new Population(GAME_DATA);
+  const raid = new RaidSim(GAME_DATA, 0, 4, null, undefined, pop, true);
+  const grid = raid.terrain.flood!;
+  assert.equal(raid.monsters.length, FLOOD_COUNT);
+  assert.equal(new Set(raid.monsters.map(m => m.worldId)).size, FLOOD_COUNT);
+  const start = grid.hp.slice();
+  for (const post of raid.posts) {
+    const at = grid.local(post.x, post.y);
+    assert.equal(grid.hp[grid.index(at.x, at.d)], 0);
+  }
+  const save = newProgress();
+  save.levels = { sword_wide: 2, common_charge: 5 };
+  const stats = computeStats(save, GAME_DATA);
+  const origin = raid.posts[raid.postOf('sword')];
+  // In the transport case keep the sink open even after the normal defeat threshold.
+  const horde = fight ? null : new FloodHorde(raid.monsters, grid);
+  const samples: number[] = [];
+  let leaks = 0, maxInGap = 0, next = stats.chargeTime;
+  for (let step = 0; step < 75 * FLOOD_HZ; step++) {
+    const t = step * dt, then = performance.now();
+    if (horde) {
+      horde.step(dt, t, () => 8);
+      for (const m of raid.monsters) if (m.alive && m.wx*m.wx + m.wy*m.wy <= grid.yard**2) {
+        m.alive = false;
+        leaks++;
+      }
+    } else {
+      if (t + dt >= next) {
+        raid.fire(stats, { ox: origin.x, oy: origin.y, bearing: raid.bearing, chargeRatio: 1, pitch: 0 });
+        next = t + dt + stats.chargeTime;
+      }
+      for (const e of raid.step(stats, dt)) if (e.type === 'raidLeak') leaks++;
+    }
+    samples.push(performance.now() - then);
+    let gap = 0;
+    for (const m of raid.monsters) if (m.alive) {
+      const i = grid.index(grid.cos*m.wx - grid.sin*m.wy, grid.sin*m.wx + grid.cos*m.wy);
+      if (!(i >= 0) || grid.hp[i]) throw Error(`Invalid position at step ${step}, id ${m.id}`);
+      if (start[i]) gap++;
+    }
+    maxInGap = Math.max(maxInGap, gap);
+    if (raid.outcome !== 'ongoing' || leaks === FLOOD_COUNT) break;
+  }
+  const { kills } = raid.result();
+  assert.equal(pop.remaining, WORLD_TOTAL - kills);
+  assert.equal(raid.monsters.filter(m => m.alive).length + kills + leaks, FLOOD_COUNT);
+  if (fight) {
+    assert.notEqual(raid.outcome, 'ongoing');
+    assert.ok(kills > 0 && maxInGap > 0);
+  } else assert.equal(leaks, FLOOD_COUNT);
+  samples.sort((a,b) => a-b);
+  console.log({
+    test: fight ? 'automatic sword' : 'open drain', count: FLOOD_COUNT,
+    seconds: samples.length/FLOOD_HZ, kills, leaks,
+    cleared: start.filter((v,i) => v && !grid.hp[i]).length, maxInGap,
+    meanMs: samples.reduce((a,b) => a+b,0) / samples.length, p95Ms: samples[Math.floor(samples.length*.95)],
+  });
+}
+
+measure(false);
+measure(true);
