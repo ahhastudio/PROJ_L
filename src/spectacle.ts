@@ -71,11 +71,11 @@ export function hasTeamCut(count: number): boolean {
   return count === 2 || count === 3 || count === 4;
 }
 
-/** 합동기 컷인의 길이(초): 2인은 두 얼굴이 함께 있는 장면을 길게 잡고, 나머지는 인원별 시간을 쓴다. */
+/** 합동기 컷인의 길이(초): 2인 동작을 기준으로 합류하는 용사마다 시간을 더 준다. */
 export function cutInSeconds(heroes: number, t: SpectacleTuning): number {
   const c = t.cutIn;
-  if (heroes === 2) return Math.min(c.maxSeconds, c.duoSeconds);
-  return Math.min(c.maxSeconds, c.baseSeconds + c.sliverSeconds * Math.max(0, heroes - 1));
+  if (heroes < 2) return c.baseSeconds;
+  return Math.min(c.maxSeconds, c.duoSeconds + c.sliverSeconds * (heroes - 2));
 }
 
 /**

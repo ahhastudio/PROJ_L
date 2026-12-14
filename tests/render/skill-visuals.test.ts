@@ -51,6 +51,30 @@ describe('공격 이펙트', () => {
     expect(u.value).toBe(1);
   });
 
+  it('검사·마법사·성직자 등불은 확대와 흔들림 중에도 받침이 땅 위에 남는다', () => {
+    const lamp = makeUnionBody('sword_mage_priest')!;
+    const visual = new THREE.Group();
+    visual.add(lamp.group);
+    const base = lamp.group.children[0].children[0] as THREE.Mesh;
+    const point = new THREE.Vector3();
+    for (const scale of [1, Math.sqrt(2.4), 3]) {
+      visual.scale.setScalar(scale);
+      visual.position.y = lamp.minHeight!(scale);
+      for (const tilt of [-0.65, 0, 0.65]) {
+        visual.rotation.set(0.25, 0, tilt, 'YXZ');
+        for (const t of [0, Math.PI / 8, 3 * Math.PI / 8]) {
+          lamp.update(t, 0);
+          visual.updateMatrixWorld(true);
+          const pos = base.geometry.attributes.position;
+          let y = Infinity;
+          for (let i = 0; i < pos.count; i++) y = Math.min(y, point.fromBufferAttribute(pos, i).applyMatrix4(base.matrixWorld).y);
+          expect(y - 0.07 * scale).toBeGreaterThan(0.29);
+        }
+      }
+    }
+    expect(makeUnionBody('sword_archer_mage')!.minHeight).toBeUndefined();
+  });
+
   it('회오리는 양 끝에서 사라지는 띠가 회전하고, 바닥에서 위로 넓어진다', () => {
     const body = makeUnionBody('sword_archer')!;
     const ribbons = body.group.children.filter(o => o instanceof THREE.Mesh && o.material instanceof THREE.ShaderMaterial) as THREE.Mesh[];

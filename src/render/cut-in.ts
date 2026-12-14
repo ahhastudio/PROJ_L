@@ -7,7 +7,7 @@ import type { ClassId } from '../sim/types';
 import { FACE_SIZE_DEFAULT, FACE_SOCKET } from './assets';
 import { WEAPON_CORE } from './hero-weapons';
 import type { Stage } from './scene';
-import { CrestShot, FORMATION_START } from './team-crest';
+import { FORMATION_START } from './squad-cut';
 import { toonTarget } from './toon';
 
 /** 컷인 카메라만 보는 층(배우와 빛에 더 켠다). */
@@ -52,7 +52,6 @@ export function cutActProgress(count: number, t: number): number {
 export class CutInRenderer {
   readonly target: THREE.WebGLRenderTarget;
   private readonly cam = new THREE.PerspectiveCamera(30, 4, 0.05, CUT_FAR);
-  private readonly emblem = new CrestShot();
   private sun: THREE.DirectionalLight | null = null;
   private readonly faces = new WeakMap<THREE.Object3D, THREE.Object3D | null>();
   private readonly face = new THREE.Vector3();
@@ -103,11 +102,11 @@ export class CutInRenderer {
     r.clear(true, true, true);
     const shown = party.map((o) => o.visible);
     const screen = this.size.x / Math.max(1, this.size.y), wide = screen >= 1, tile = cutTileAspect(screen, n);
-    // 합체 후에는 정사각형으로 촬영한 배우 네 명과 문장을 3×2(세로 2×3)로 담는다.
+    // 합류 후에는 네 배우가 같은 크기로 한 칸씩 차지한다.
     const assembled = n === 4 && t >= FORMATION_START;
-    const cols = assembled ? (wide ? 3 : 2) : wide ? n : 1;
-    const rows = assembled ? (wide ? 2 : 3) : wide ? 1 : n;
-    for (let i = 0; i < n + Number(assembled); i++) {
+    const cols = assembled ? 2 : wide ? n : 1;
+    const rows = assembled ? 2 : wide ? 1 : n;
+    for (let i = 0; i < n; i++) {
       // 지각한 용사가 화면 밖에 있을 때는 해당 칸을 그리지 않는다.
       if (n === 3 && i === 2 && t < 0.16) continue;
       const w = W / cols, h = H / rows, x = i % cols * w, y = Math.floor(i / cols) * h;
@@ -115,11 +114,6 @@ export class CutInRenderer {
       this.target.scissor.set(x, y, w, h);
       this.target.scissorTest = true;
       r.setRenderTarget(this.target);
-      if (i === n) {
-        this.emblem.pose(t);
-        r.render(this.emblem.scene, this.emblem.camera);
-        continue;
-      }
       this.aim(objects[i], i, t, tile, n);
       // 칸마다 한 명: 곁에 선 동료가 끼어들지 않게
       for (const o of party) o.visible = o === objects[i];

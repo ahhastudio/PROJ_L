@@ -11,6 +11,8 @@ const HOP = 7;
 
 export interface UnionBody {
   group: THREE.Group;
+  /** 기울어져도 받침과 외곽선이 땅에 닿지 않는 중심 높이(m). */
+  minHeight?: (scale: number) => number;
   /** t: 시각(초), d: 날아간 거리(m). */
   update(t: number, d: number): void;
 }
@@ -309,5 +311,11 @@ export function makeUnionBody(id: string): UnionBody | null {
   const build = BUILD[id];
   if (!build) return null;
   const group = new THREE.Group();
-  return { group, update: build(group) };
+  const body: UnionBody = { group, update: build(group) };
+  if (id === 'sword_mage_priest') {
+    // 흔들리거나 기울어도 받침 끝까지의 거리는 일정하다. 매 프레임 높이가 출렁이지 않게 한다.
+    const radius = Math.hypot(1.75, 1.5) + 0.07;
+    body.minHeight = scale => radius * scale + 0.3;
+  }
+  return body;
 }

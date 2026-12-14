@@ -12,7 +12,7 @@ vec3 portrait(vec3 bg, vec2 uv, float slot, vec3 tint, float opacity) {
   // 다른 배우의 칸을 샘플링하면 세로 화면에 가느다란 가로선이 생긴다.
   vec2 tc = (clamp(uv,0.012,0.988) + slot * axis) * tile;
   if (uCutN == 4.0) {
-    vec2 grid = uRes.x >= uRes.y ? vec2(3.0,2.0) : vec2(2.0,3.0);
+    vec2 grid = vec2(2.0);
     tile = 1.0/grid;
     tc = (clamp(uv,0.012,0.988) + vec2(mod(slot,grid.x),floor(slot/grid.x))) * tile;
   }

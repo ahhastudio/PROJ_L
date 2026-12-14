@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ATTACK_SECONDS, STRIKE_AT, attackWeight, heroPose, wrapSpin } from '../../src/render/hero-pose';
+import { ATTACK_SECONDS, STRIKE_AT, attackWeight, heroPose, staffDirection, wrapSpin } from '../../src/render/hero-pose';
 import { CLASS_ORDER } from '../../src/sim/types';
 
 const times = Array.from({ length: 161 }, (_, i) => (i / 160) * ATTACK_SECONDS);
@@ -24,6 +24,17 @@ describe('용사의 공격 자세', () => {
         for (const v of [b.armR, b.armL, b.wy, b.wz]) expect(Math.hypot(...v)).toBeGreaterThan(0.1);
       }
     }
+  });
+  it('마법사는 차지 중 지팡이를 몸 앞에 세웠다가 발사 순간 앞으로 뻗는다', () => {
+    const pose = heroPose('mage', 0);
+    for (const w of [0, 0.25, 0.5, 0.7, 1]) {
+      const [, y, z] = staffDirection(pose, w);
+      const tilt = Math.atan2(z, y) + pose.lean * w;
+      expect(tilt).toBeGreaterThan(0);
+      expect(tilt).toBeLessThan(Math.PI / 12);
+    }
+    const strike = heroPose('mage', STRIKE_AT);
+    expect(staffDirection(strike, 1)[2]).toBeGreaterThan(.8);
   });
   it('멈춰 있지 않다: 쏘는 순간 무기가 차지 때와 크게 다른 곳을 가리키거나 몸이 크게 움직인다', () => {
     for (const c of CLASS_ORDER) {

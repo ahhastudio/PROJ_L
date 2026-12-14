@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CrestShot, FORMATION_START } from '../../src/render/team-crest';
+import { coversScene } from '../../src/render/screen-fx';
 import { cutActProgress, orderCutCast } from '../../src/render/cut-in';
 import { CLASS_ORDER } from '../../src/sim/types';
 import { CutIn, cutInSeconds, hasTeamCut } from '../../src/spectacle';
@@ -42,15 +42,13 @@ describe('합동기 컷인 배역', () => {
     expect(previous).toBeCloseTo(1);
   });
 
-  it('사자 문장의 네 날개가 닫힌 뒤에도 다음 합체는 펼친 상태로 시작한다', () => {
-    const shot = new CrestShot();
-    const wings = shot.scene.children[0].children.slice(0, 4);
-    for (let run = 0; run < 2; run++) {
-      shot.pose(FORMATION_START);
-      expect(wings.every(w => Math.abs(w.rotation.z) > 0.5)).toBe(true);
-      shot.pose(0.6);
-      expect(wings.every(w => w.rotation.z === 0 && w.position.x === 0)).toBe(true);
-    }
+  it.each([2, 3, 4])('%i인 합류가 화면을 덮는 동안에만 들판을 생략한다', cutCount => {
+    const state = { cutCount, cutProgress: 0.05, cutOut: 0 };
+    expect(coversScene(state)).toBe(false);
+    state.cutProgress = 0.6;
+    expect(coversScene(state)).toBe(true);
+    state.cutOut = 0.1;
+    expect(coversScene(state)).toBe(false);
   });
 
   it.each([2, 3, 4])('%i인 합류 중에 건너뛰어도 컷인이 끝나고 전투 시간이 흐른다', count => {

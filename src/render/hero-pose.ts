@@ -30,6 +30,8 @@ const TAU = Math.PI * 2;
 interface Key extends HeroPose { t: number; }
 const key = (t: number, p: Partial<HeroPose>, base: HeroPose): Key => ({ ...base, ...p, t });
 
+export const STAFF = { upper: [-0.44, -1, 0.18], fore: [-0.12, 0.18, 1], wy: [-0.1, 1, 0.14], wz: [0.8, 0, 0.7] } as const;
+
 const REST: HeroPose = { armR: [-0.6, -0.7, 0.2], armL: [0.6, -0.7, 0.2], wy: [0, 1, 0], wz: [0, 0, 1], lean: 0, spin: 0, up: 0, step: 0, squash: 1 };
 
 function track(wind: Partial<HeroPose>, rest: [number, Partial<HeroPose>][]): Key[] {
@@ -58,13 +60,13 @@ const TRACKS: Readonly<Record<ClassId, readonly Key[]>> = {
     [0.42, { squash: 1.03 }],
     [0.8, { spin: 0, step: 0, squash: 1, wy: [0.1, 1, 0.1], wz: [0.2, 0, 1], lean: 0 }],
   ]),
-  // 마법사: 지팡이를 뒤로 치켜들었다가 뛰어들며 앞으로 내리찍는다
-  mage: track({ armR: [-0.45, 0.85, 0.25], armL: [0.5, 0.35, 0.8], wy: [-0.15, 0.95, -0.35], lean: -0.14, squash: 1.04 }, [
-    [0.09, { wy: [-0.1, 0.65, -0.8], lean: -0.32, squash: 1.14, up: 0.22, step: -0.12 }],
-    [0.19, { armR: [-0.2, 0.1, 1], armL: [0.7, 0.2, -0.3], wy: [0, 0.3, 1], lean: 0.42, squash: 0.8, up: 0, step: 0.5 }],
+  // 마법사: 지팡이를 세워 모았다가 짧게 젖히고 앞으로 내리찍는다
+  mage: track({ armR: [-0.45, 0.85, 0.25], armL: [0.5, 0.35, 0.8], wy: [-0.15, 1, 0.2], wz: STAFF.wz, lean: -0.1, squash: 1.04 }, [
+    [0.09, { wy: [-0.1, 1, -0.09], lean: -0.16, squash: 1.14, up: 0.22, step: -0.12 }],
+    [0.19, { armR: [-0.2, 0.1, 1], armL: [0.7, 0.2, -0.3], wy: [0, 0.3, 1], wz: [0.6, -0.9, 0.25], lean: 0.42, squash: 0.8, up: 0, step: 0.5 }],
     [0.28, { squash: 1.06, lean: 0.36 }],
     [0.4, { squash: 0.98, lean: 0.34 }],
-    [0.8, { armR: [-0.4, -0.3, 0.8], wy: [0, 1, 0.1], lean: 0, squash: 1, step: 0 }],
+    [0.8, { armR: [-0.4, -0.3, 0.8], wy: [0, 1, 0.1], wz: STAFF.wz, lean: 0, squash: 1, step: 0 }],
   ]),
   // 성직자: 웅크렸다가 성물을 치켜들고 빙글 뛰어오른다
   priest: track({ armL: [0.45, -0.1, 0.9], armR: [-0.45, -0.1, 0.9], wy: [0.15, 0.8, 0.6], lean: 0.2, squash: 0.9 }, [
@@ -80,6 +82,11 @@ const TRACKS: Readonly<Record<ClassId, readonly Key[]>> = {
 
 const smooth = (k: number): number => k * k * (3 - 2 * k);
 const mix3 = (a: V3, b: V3, k: number): V3 => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+
+/** 손목 회전과 무관하게 몸을 기준으로 지팡이가 향할 방향을 정한다. */
+export function staffDirection(pose: HeroPose, weight: number): V3 {
+  return mix3(STAFF.wy, pose.wy, weight);
+}
 
 /** 공격하고 t초의 자세(t ≤ 0이면 차지 자세). */
 export function heroPose(cls: ClassId, t: number): HeroPose {

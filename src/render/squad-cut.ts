@@ -1,4 +1,5 @@
-// 네 칸의 눈빛 → 어깨를 맞댄 대형 → 네 갈래 빛을 모은 사자 문장의 포효.
+// 네 칸의 눈빛 → 어깨를 맞댄 대형 → 네 갈래 빛이 한 점에서 터지며 발사된다.
+export const FORMATION_START = 0.23;
 // 화면의 짧은 변 = 1. 좁은 화면에서는 앞줄을 낮추고 뒷줄을 더 높인다.
 export const SQUAD_SHADER = /* glsl */ `
 vec3 squadCut(vec2 uv, float aspect, float t) {
@@ -11,7 +12,7 @@ vec3 squadCut(vec2 uv, float aspect, float t) {
   float impact = sin(3.14159*smoothstep(0.50,0.64,t));
   p *= 0.96 + 0.13*(1.0-lock) - 0.035*impact + 0.07*fire;
   p.y += 0.006*sin(t*142.0)*heat;
-  vec2 origin = vec2(0.0,-0.239-0.175*tall);
+  vec2 origin = vec2(0.0,-0.192-0.115*tall);
   vec2 q = p-origin;
   float r = length(q), a = atan(q.y,q.x);
   vec3 gold = vec3(1.0,0.69,0.17);
@@ -33,7 +34,7 @@ vec3 squadCut(vec2 uv, float aspect, float t) {
     float id = float(i);
     float side = mod(id,2.0)*2.0-1.0;
     bool back = i<2;
-    float enter = smoothstep(0.23+id*0.018,0.405+id*0.018,t);
+    float enter = smoothstep(${FORMATION_START}+id*0.018,0.405+id*0.018,t);
     vec2 face = back ? vec2(0.147+0.068*wide+0.033*tall,0.238-0.055*wide+0.26*tall)
                      : vec2(0.341+0.245*wide-0.045*tall,0.014+0.043*wide);
     face.x += (1.0-enter)*0.28 + fire*0.035;
@@ -52,8 +53,11 @@ vec3 squadCut(vec2 uv, float aspect, float t) {
     float trail = smoothstep(0.0,0.14,along)*(1.0-smoothstep(0.18,0.46+wide*0.2,along));
     c += (uCutCol[i]+0.18)*trail*lock*(exp(-crossD*23.0)+exp(-crossD*120.0));
   }
-  float scale = (0.765+0.395*wide+0.285*tall)*(0.42+0.58*lock+0.09*impact-0.055*fire);
-  c = portrait(c,q/scale+0.5,4.0,gold,1.0);
+  float focus = smoothstep(0.29,0.54,t);
+  float core = (0.026 + 0.052*heat + 0.023*impact) * focus;
+  c += (gold+0.22)*focus*exp(-r*14.0);
+  c += vec3(1.0,0.97,0.88)*focus*(1.0-smoothstep(core*0.65,core+0.006,r));
+  c += (dye+0.25)*focus*exp(-abs(r-core-0.014)*115.0);
   float wave = smoothstep(0.5,0.79,t);
   c += gold*0.85*exp(-abs(r-wave*1.22)*64.0)*(1.0-wave);
   vec2 s = turn2(t*3.5)*q;
@@ -64,6 +68,6 @@ vec3 squadCut(vec2 uv, float aspect, float t) {
   float spiral = fract(4.0*(a/6.2831853 + 0.14*r - t*1.6));
   vec3 shell = mix(dye,gold,0.58)+vec3(0.35,0.29,0.18)*step(0.24,spiral);
   float lip = smoothstep(front-0.11,front,r);
-  c = mix(c,mix(vec3(1.0,0.99,0.84),shell,lip*fire),1.0-smoothstep(front,front+0.08,r));
+  c = mix(c,mix(vec3(1.0,0.99,0.84),shell,lip*fire),fire*(1.0-smoothstep(front,front+0.08,r)));
   return min(vec3(1.0),c);
 }`;

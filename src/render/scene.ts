@@ -47,6 +47,7 @@ export class Stage {
   private readonly canvas: HTMLCanvasElement;
   /** 잉크를 입히지 않는 화면 덧그림(ScreenFx) */
   overlay: THREE.Object3D | null = null;
+  overlayCoversScene = false;
   private ink: InkPass | null = null;
   private w = 0;
   private h = 0;
@@ -102,7 +103,7 @@ export class Stage {
   }
 
   /** 그림의 크기와 비율을 화면 자리에 맞춘다. 휴대폰을 돌릴 때는 알림이 크기보다 먼저 오므로 그릴 때마다 잰다. */
-  private resize(): void {
+  resize(): void {
     const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
     const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
     const dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr);
@@ -146,6 +147,11 @@ export class Stage {
   render(scene = this.scene): void {
     this.adapt();
     this.resize();
+    // 불투명한 합동기 컷 뒤에 가려진 들판은 그리지 않는다.
+    if (scene === this.scene && this.overlay?.visible && this.overlayCoversScene) {
+      this.renderer.render(this.overlay, this.camera);
+      return;
+    }
     if (this.ink) this.ink.render(scene, this.camera, scene === this.scene ? this.overlay : null);
     else this.renderer.render(scene, this.camera);
   }

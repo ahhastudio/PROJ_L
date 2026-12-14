@@ -13,7 +13,7 @@ import { ACTOR_COLORS, BUILDERS as RIG_BUILDERS, bindWeaponCharge, type Rig } fr
 import { CLASS_ORDER, type ClassId } from '../sim/types';
 import type { VisitorPose } from '../sim/yard-visitors';
 import { chargeClipWeight, followCharge, poseAmount, trembleAmp } from './charge-pose';
-import { STRIKE_AT, attackWeight, heroPose, wrapSpin } from './hero-pose';
+import { STAFF, STRIKE_AT, attackWeight, heroPose, staffDirection, wrapSpin } from './hero-pose';
 import { WEAPON_CORE } from './hero-weapons';
 import { FACES, faceOf } from './face';
 import { walkClip } from './gait';
@@ -409,7 +409,7 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
 /** 뼈에 쥐여 준 무기·빗자루 묶음의 이름(빗자루질 때 서로 바꿔 보인다). */
 const HELD_WEAPON = 'heldWeapon';
 const HELD_BROOM = 'heldBroom';
-/** 검을 어깨에 걸친 팔과 검의 방향(몸 기준: +x 왼쪽, +y 위, +z 앞). */
+/** 대기할 때 팔과 소품 방향(몸 기준: +x 왼쪽, +y 위, +z 앞). */
 const SHOULDER = { upper: [-0.7, -0.6, 0.4], fore: [-0.25, 0.6, 0.75], wy: [-0.42, 0.68, -0.6], wz: [0, 0.66, 0.75] } as const;
 
 /**
@@ -817,22 +817,20 @@ class GlbActor implements Actor {
         const [, upper, lower] = this.bones;
         this.aimBone(upper, lower, [-.2, .2, 1], this.reach);
         this.aimBone(lower, this.handR, [0, .76, 1], this.reach);
-        if (this.lift > 0) this.shoulderSword(this.lift);
+        if (this.lift > 0) this.carryWeapon(SHOULDER, this.lift);
       }
       return;
     }
     const attacking = this.shot === 'attack', charge = poseAmount(this.chargeLevel);
     const w = attacking ? Math.max(attackWeight(this.shotT), this.shotT < 0.2 ? charge : 0) : charge;
-    if (w <= 0.001) {
-      // 검은 팔을 굽혀 어깨에 걸치고 다닌다
-      if (this.cls === 'sword' && this.weapon?.visible) { this.shoulderSword(1); }
-      return;
-    }
+    // 손목의 대기·걷기 회전이 지팡이를 등 뒤로 넘기지 않게 기본 자세에서 차지로 잇는다.
+    const carry = this.cls === 'sword' ? SHOULDER : this.cls === 'mage' ? STAFF : null;
+    if (carry && w < 1 && this.loopAnim !== 'sweep' && this.loopAnim !== 'rest') this.carryWeapon(carry, 1);
+    if (w <= 0.001) return;
     const p = heroPose(this.cls, attacking ? this.shotT : 0);
     const shake = attacking ? 0 : Math.sin(this.clock * 41) * trembleAmp(this.chargeLevel);
     act.rotation.set((p.lean + shake) * w, wrapSpin(p.spin) * w, 0, 'YXZ');
     act.position.set(0, p.up * w, p.step * w);
-    if (this.cls === 'sword' && this.weapon?.visible && w < 1) this.shoulderSword(1);      // 걸친 자세에서 이어지게
     this.object.updateWorldMatrix(true, true);
     act.getWorldQuaternion(this.qa);
     const [, upR, loR, upL, loL] = this.bones, handR = this.handR, handL = this.handL;
@@ -840,7 +838,9 @@ class GlbActor implements Actor {
     this.aimBone(loR, handR, p.armR, w);
     this.aimBone(upL, loL, p.armL, w);
     this.aimBone(loL, handL, p.armL, w);
-    this.turnWeapon(p.wy, p.wz, w);
+    // 손목을 먼저 돌리고 나서 몸 기준으로 방향을 잡아야 반쯤 차지해도 등 뒤로 꺾이지 않는다.
+    if (this.cls === 'mage') this.turnWeapon(staffDirection(p, w), p.wz, 1);
+    else this.turnWeapon(p.wy, p.wz, w);
     const s = 1 + (p.squash - 1) * w;
     act.scale.set(1 / Math.sqrt(s), s, 1 / Math.sqrt(s));
   }
@@ -898,14 +898,14 @@ class GlbActor implements Actor {
     this.aimBone(loL, this.handL, [-0.8, 0.1, 1], 1);
   }
 
-  /** 팔꿈치를 굽혀 주먹을 어깨 앞에 두고 검을 어깨 뒤로 걸친다. */
-  private shoulderSword(w: number): void {
+  /** 검은 어깨에 걸치고 지팡이는 손 앞에서 세워 든다. */
+  private carryWeapon(pose: typeof SHOULDER | typeof STAFF, w: number): void {
     this.object.updateWorldMatrix(true, true);
     this.act.getWorldQuaternion(this.qa);
     const [, up, lo] = this.bones;
-    this.aimBone(up, lo, SHOULDER.upper, w);
-    this.aimBone(lo, this.handR, SHOULDER.fore, w);
-    this.turnWeapon(SHOULDER.wy, SHOULDER.wz, w);
+    this.aimBone(up, lo, pose.upper, w);
+    this.aimBone(lo, this.handR, pose.fore, w);
+    this.turnWeapon(pose.wy, pose.wz, w);
   }
 
   /** 뼈에서 child로 뻗은 방향을 몸 기준 dir 쪽으로 w만큼 돌린다. */
