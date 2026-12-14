@@ -42,8 +42,9 @@ const PULSE_BUDGET = 8;
 /** 합동기가 날며 맥박치는 간격(초)과 터져 나갈 때의 고리 색. */
 const UNION_BEAT = 0.45;
 const UNION_RING = [0xffffff, 0xffe25a, 0xff7a2a];
-/** 추적 화면에서 네 신수가 나선 밖으로 보이도록 한다. */
-const SPIRAL_SCALE = 0.92;
+/** 4인기는 합체 후 광선의 폭과 신수 궤도를 함께 넓힌다. */
+const SQUAD_BEAM_WIDTH = 2.7;
+const SQUAD_ORBIT = 4.25;
 // 한 프레임에 하는 일의 상한(update에서 다시 채운다). 배속 중 한 프레임에 처치가 몰려도 일의 양은 일정하다.
 // 넘친 이벤트는 숫자·파편·번쩍임만 건너뛴다(몬스터 쓰러짐은 MonsterView가 그대로 보여 준다).
 const NUMBER_BUDGET = 6;     // 숫자 팝업(캔버스 다시 그리기)
@@ -531,7 +532,10 @@ export class Effects {
       if (p.cls === 'archer' || p.cls === 'mage') v.group.scale.setScalar(size * (showOnly ? 1 : viewScale(this.flightSpeed)) * might);
       if (p.cls === 'union') {
         v.grown! += ((p.grown ?? 0) - v.grown!) * 0.15;
-        v.group.scale.setScalar(size * (showOnly ? 1 : viewScale(this.flightSpeed) ** (v.body ? 0.5 : 0.7)) * (1 + v.grown!) * (v.body ? 1 : SPIRAL_SCALE));
+        // 거대화 유물과 추적 확대가 겹쳐도 네 신수와 진행 방향이 화면에 남게 한다.
+        const zoom = showOnly ? 1 : viewScale(this.flightSpeed);
+        const scale = (v.body || showOnly ? size : Math.sqrt(size)) * Math.sqrt(zoom);
+        v.group.scale.setScalar(scale * (1 + v.grown!));
       }
       if (isWave(p.cls)) setWaveScale(v, this.waveHalfWidth(p.cls), size, showOnly ? 1 : viewScale(this.flightSpeed), might);
       // 속도감: 빠르고 단계가 높을수록 길게 늘어나는 꼬리(검기는 몸이 넓어 이미 x로 커져 있다)
@@ -544,7 +548,7 @@ export class Effects {
       }
       // 검기는 넓은 몸 자체가 잔상을 끌고 가므로 꼬리를 달지 않는다(넓은 띠가 흰 판처럼 보인다)
       v.streak!.visible = this.tier >= 1 && !isWave(p.cls) && !v.body && stretch > 0.5;
-      v.streak!.scale.set(1, 1, stretch);
+      v.streak!.scale.set(v.cls === 'union' && !v.body ? SQUAD_BEAM_WIDTH : 1, 1, stretch);
       const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
       const h = projectileHeight(p, p.d);
       if (!showOnly && (p.d !== v.lastD || p.x !== v.lastX)) this.breakSegment(p, v.lastD, v.lastX);
@@ -823,20 +827,23 @@ export class Effects {
         }
         v.body.update(t, v.lastD);
       }
-      v.anim[1].scale.setScalar(Math.max(0.001, 2.6 * ph.light * (1 + Math.sin(t * 22) * 0.12)));
+      const width = v.body ? 1 : THREE.MathUtils.lerp(1, SQUAD_BEAM_WIDTH, ph.twist);
+      if (!v.body) v.group.position.y = Math.max(v.group.position.y, width * v.group.scale.y);
+      v.anim[1].scale.setScalar(Math.max(0.001, 2.6 * width * ph.light * (1 + Math.sin(t * 22) * 0.12)));
       if (v.streak) v.streak.visible = v.streak.visible && ph.twist >= 1;
       // 2·3인은 고유 투사체를 유지하고, 열린 신수만 네 명 합동기와 같은 각속도로 회전한다.
       if (v.beasts) {
         const orbit = !!v.body && !!v.beastList?.length;
         const scale = v.group.scale.x;
         const g = orbit ? THREE.MathUtils.lerp(1 / scale, 1 / Math.sqrt(scale), ph.twist)
-          : !v.body && ph.twist >= 1 ? 1 : 1 / scale;
+          : !v.body ? THREE.MathUtils.lerp(1 / scale, 1, ph.twist) : 1 / scale;
         v.beasts.group.scale.setScalar(g);
-        const radius = orbit ? THREE.MathUtils.lerp(UNION_SPIRAL_RADIUS, 3.22, ph.twist) : UNION_SPIRAL_RADIUS + (v.body ? 0 : 1);
+        const radius = v.body ? THREE.MathUtils.lerp(UNION_SPIRAL_RADIUS, 3.22, ph.twist)
+          : THREE.MathUtils.lerp(UNION_SPIRAL_RADIUS + 1, SQUAD_ORBIT, ph.twist);
         v.beasts.update(ph, t, spin, radius / g, !v.body || orbit, orbit ? v.group.position.y / (scale * g) : undefined);
       }
       if (v.beasts && this.holdBeasts) v.beasts.group.visible = false;
-      animateRush(v, t, ph.twist);
+      animateRush(v, t, ph.twist, width);
     } else if (v.cls === 'mage') {
       v.anim[0].scale.setScalar(0.85 + Math.sin(t * 13) * 0.045);
       // 발사 직후 꼬리가 뒤의 용사를 뚫지 않게 이동한 거리만큼 펴고, 고속 확대 시에는 길이만 제한한다.
@@ -896,12 +903,13 @@ export class Effects {
       if (beastPhase(v.age ?? Infinity, v.beastList?.length ?? 0, !v.body).light <= 0) return;      // 아직 신수다
       const spin = v.anim[0].rotation.z;
       const colors = unionColors(p.union?.members ?? []);
+      const radius = v.body ? UNION_SPIRAL_RADIUS : UNION_SPIRAL_RADIUS * v.anim[0].scale.x * v.group.scale.x;
       for (let c = 0; c < colors.length; c++) {
         const k = Math.random();
         const a = spin + (c / colors.length) * Math.PI * 2;
         const d = v.lastD + (p.d - v.lastD) * k;
-        const w = at(d - 1, p.x + Math.cos(a) * UNION_SPIRAL_RADIUS);
-        this.spawn(w.wx, w.wy, Math.max(0.2, this.trailLift + v.height + Math.sin(a) * UNION_SPIRAL_RADIUS), colors[c], {
+        const w = at(d - 1, p.x + Math.cos(a) * radius);
+        this.spawn(w.wx, w.wy, Math.max(0.2, v.group.position.y + Math.sin(a) * radius), colors[c], {
           vx: (Math.random() - 0.5) * 1.5, vy: 0.5 + Math.random(), vz: (Math.random() - 0.5) * 1.5, life: 0.6, s0: 1.1, s1: 0.1, grav: 0, additive: false, shape: 'star',
         });
       }

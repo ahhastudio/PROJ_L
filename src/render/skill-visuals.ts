@@ -228,18 +228,21 @@ function makeDrill(): THREE.Group {
 const RUSH_RINGS = 5;
 
 /** 나선이 나는 동안의 움직임: 맥박치듯 부풀며 빠르게 돌고, 고리가 뒤로 밀려난다. */
-export function animateRush(v: ProjVisual, t: number, twist: number): void {
+export function animateRush(v: ProjVisual, t: number, twist: number, width = 1): void {
   const beat = Math.max(0, 1 - ((t * 2.2) % 1) * 2.2);
   const [spin, , core, rush] = v.anim;
-  // 조합별 몸이 있는 기술은 다 꼬이면 그 몸으로 바뀐다. 네 신수 사이로 나는 나선만 작게 유지한다.
+  // 추적 화면에서는 단면만 키운다. 길이까지 늘리면 합체 직후 꼬리가 카메라를 덮는다.
   const size = v.body ? 1 : 0.78 + 0.1 * beat;
-  spin.scale.setScalar(0.4 + (size - 0.4) * twist);
-  core.scale.setScalar(Math.max(0.001, twist * (v.body ? 1 : 0.79 + 0.12 * beat)));
+  const spiral = 0.4 + (size - 0.4) * twist;
+  const radius = spiral * (1 + (width - 1) * .56);
+  spin.scale.set(radius, radius, spiral);
+  const beam = Math.max(0.001, twist * (v.body ? 1 : 0.79 + 0.12 * beat));
+  core.scale.set(beam * width, beam * width, beam);
   rush.visible = !v.body && twist >= 1;
   if (!rush.visible) return;
   core.rotation.z = -t * 16;
   rush.children.forEach((o, i) => {
-    const u = (t * 1.5 + i / RUSH_RINGS) % 1, r = 1.4 + u * 4.2;
+    const u = (t * 1.5 + i / RUSH_RINGS) % 1, r = 1.4 + (width - 1) + u * 4.2;
     o.position.z = -3 + u * 13;
     o.scale.set(r, r, 1);
     ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = (1 - u) * 0.55;
