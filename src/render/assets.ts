@@ -1,3 +1,4 @@
+import { DETAILED, ILLUSTRATED } from './art-direction';
 // 배우(캐릭터·몬스터) 만들기의 단일 입구.
 // asset-manifest.json에 kind가 있고 그 glb를 불러왔으면 glb 복제본, 아니면 코드로 만든 도형 배우를 돌려준다.
 // 부르는 쪽은 Actor 인터페이스만 쓰므로 glb든 도형이든(섞여 있어도) 바뀌지 않는다.
@@ -260,13 +261,28 @@ interface Template {
 }
 
 /** 원래 색·텍스처를 지닌 툰 재질(원본 재질마다 하나, 모든 복제본이 공유). */
-function toonFrom(src: THREE.Material, cache: Map<THREE.Material, THREE.Material>, tint?: Record<string, string>): THREE.Material {
+function toonFrom(src: THREE.Material, cache: Map<THREE.Material, THREE.Material>, kind: string, tint?: Record<string, string>): THREE.Material {
   let mat = cache.get(src);
   if (mat) return mat;
   const s = src as THREE.MeshStandardMaterial;
   const color = s.color ? s.color.clone() : new THREE.Color(0xffffff);
   for (const [prefix, hex] of Object.entries(tint ?? {})) if (s.name.startsWith(prefix)) color.multiply(new THREE.Color(hex));
   const toon = toonMaterial(color.getHex(), { vertexColors: s.vertexColors });
+  if (ILLUSTRATED && s.name === 'Hair') toon.defines = { ...toon.defines, INK_HAIR: 1 };
+  if (DETAILED) {
+    const defs = toon.defines!;
+    if (s.name === 'Tank') {
+      defs.INK_CLOTH = 1;
+      if (HERO_KINDS.has(kind)) defs.INK_PAJAMAS = 1;
+    }
+    if (s.name === 'Shorts') defs.INK_SHORTS = 1;
+    if (s.name === 'Skin' && kind !== 'golem') defs.INK_SKIN = 1;
+    if (/^(Steel2?|Iron|Gold2?|Crown|Gem|Badge|Star|Rune|Spike)$/.test(s.name)) defs.INK_METAL = 1;
+    if (/^(Horn|Tusk|Fang)$/.test(s.name)) defs.INK_HORN = 1;
+    if (kind === 'demonLord' && s.name === 'Horn') defs.INK_ROYAL = 1;
+    if (kind === 'golem' && /^(RockA|RockB)$/.test(s.name)) defs.INK_STONE = 1;
+    if (s.name === 'Hair') defs.INK_LOCKS = 1;
+  }
   if (s.map) toon.map = s.map;
   if (s.emissive) toon.emissive.copy(s.emissive);
   if (s.emissiveMap) toon.emissiveMap = s.emissiveMap;
@@ -328,7 +344,18 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
   scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
   const ws = new THREE.Vector3();
   for (const mesh of meshes) {
-    mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m) => toonFrom(m, cache, e.tint)) : toonFrom(mesh.material, cache, e.tint);
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m) => toonFrom(m, cache, kind, e.tint)) : toonFrom(mesh.material, cache, kind, e.tint);
+    // 헝클어진 앞머리의 꼭대기만 비대칭으로 눕힌다. 얼굴과 소켓은 그대로 둔다.
+    if (DETAILED && kind === 'sword' && !Array.isArray(mesh.material) && mesh.material.name === 'Hair') {
+      mesh.geometry = mesh.geometry.clone();
+      const p = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < p.count; i++) {
+        const t = THREE.MathUtils.smoothstep(p.getY(i), 1.95, 2.44);
+        p.setXYZ(i,p.getX(i)*(1+.18*t)-.116*t,p.getY(i)+.108*t,p.getZ(i)+.057*t);
+      }
+      mesh.geometry.computeVertexNormals();
+      mesh.geometry.computeBoundingSphere();
+    }
     if (e.outlineSkip?.some((n) => mesh.name.toLowerCase().includes(n.toLowerCase()))) continue;
     mesh.getWorldScale(ws);
     addOutline(mesh, (e.outline ?? 0.035) / Math.max(1e-6, ws.x), silhouette);

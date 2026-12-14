@@ -1,3 +1,4 @@
+import { ILLUSTRATED } from './art-direction';
 // 마당 모델: 둥근 울타리와 문, 마당 소품(빨랫줄, 장작더미, 해먹, 우물, 벤치, 통, 우체통), 문까지 오솔길.
 // 모두 꼭짓점 색을 합친 메시 하나 + 외곽선. 원점은 바닥 가운데, 앞은 -z.
 import * as THREE from 'three';
@@ -238,6 +239,7 @@ export function path(simPoints: [number, number][], half: number, color: number)
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   geo.setIndex(index);
   geo.computeVertexNormals();
+  if (ILLUSTRATED) geo.setAttribute('roadSide', new THREE.BufferAttribute(Float32Array.from({ length: pos.length / 3 }, (_, i) => i % 2 ? 1 : -1), 1));
   const mesh = new THREE.Mesh(geo, groundDetail(toonMaterial(0xffffff, { vertexColors: true }), 'road'));
   mesh.receiveShadow = true;
   return mesh;

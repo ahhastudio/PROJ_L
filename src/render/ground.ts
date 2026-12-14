@@ -1,3 +1,5 @@
+import { meadow } from './meadow';
+import { ILLUSTRATED } from './art-direction';
 // 땅과 북쪽 흙길. 땅은 집을 중심으로 한 극좌표 원판(지평선 너머까지)이며,
 // 꼭짓점마다 그 자리 구간·구역 색을 섞어 굽는다. 마당 울타리 안은 공통 잔디.
 import * as THREE from 'three';
@@ -67,6 +69,7 @@ export function buildGround(stage: Stage, data: GameData): void {
   mesh.frustumCulled = false;
   mesh.receiveShadow = true;
   stage.origin.add(mesh);
+  if (ILLUSTRATED) stage.origin.add(meadow(yardEdge));
 }
 
 /** 울타리 문에서 마왕성까지 북쪽 흙길(문 앞은 좁고 곧 roadHalf로 넓어진다). 가장자리는 진한 흙, 가운데 바퀴 자국. */
@@ -112,6 +115,7 @@ export function buildRoad(stage: Stage, data: GameData): THREE.Mesh {
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.setIndex(index);
   geo.computeVertexNormals();
+  if (ILLUSTRATED) geo.setAttribute('roadSide', new THREE.BufferAttribute(Float32Array.from({ length: positions.length / 3 }, (_, i) => u[i % cols]), 1));
   const mesh = new THREE.Mesh(geo, groundDetail(toonMaterial(0xffffff, { vertexColors: true }), 'road'));
   mesh.frustumCulled = false;
   mesh.receiveShadow = true;

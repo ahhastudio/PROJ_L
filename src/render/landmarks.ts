@@ -1,3 +1,5 @@
+import { DETAILED } from './art-direction';
+import { pennant } from './heraldry';
 // 이벤트 대상 자리 표식: 중간보스 소굴(바위 무더기·동굴 입구)과 보물상자 받침, 깃발, 하늘로 솟는 빛기둥.
 // 대상 자체(배우)는 MonsterView 몫이고, 여기서는 남은 대상의 자리만 알린다. 마당에서 확대하면 빛기둥이 보인다.
 import * as THREE from 'three';
@@ -30,9 +32,10 @@ function base(kind: LandmarkDef['kind'], flag: number): THREE.Mesh {
   }
   // 깃대와 깃발
   parts.push(part(cyl(0.12, 0.15, 9, 5), 0x6e4630, { x: 3.4, y: 4.5, z: -2.2 }));
-  parts.push(part(box(2.6, 1.6, 0.08), flag, { x: 4.7, y: 8.0, z: -2.2 }));
+  parts.push(part(DETAILED ? pennant(3.1,1.66) : box(2.6, 1.6, 0.08), flag, { x: DETAILED ? 4.95 : 4.7, y: 8.0, z: -2.2 }));
   parts.push(part(cone(0.3, 0.6, 5), 0xf2c94c, { x: 3.4, y: 9.3, z: -2.2 }));
   const mesh = new THREE.Mesh(merge(parts), toonMaterial(0xffffff, { vertexColors: true }));
+  if (DETAILED && kind === 'miniboss') mesh.material.defines!.INK_STONE = 1;
   addOutline(mesh, 0.06);
   return mesh;
 }

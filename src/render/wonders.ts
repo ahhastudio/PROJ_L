@@ -1,3 +1,4 @@
+import { DETAILED } from './art-direction';
 // 세상의 큰 볼거리: 단풍숲의 세계수, 설산의 드워프 굴과 잠자는 용, 잿빛 땅의 거인의 뼈. 멀리 마당에서도 보이게 크다(m 단위).
 // 모두 앞(+z)이 집을 보게 선다. 부서지지 않는다.
 import * as THREE from 'three';
@@ -60,8 +61,15 @@ class Burst {
   }
 }
 
-function body(parts: Geo[], outline = 1.2): THREE.Mesh {
+function body(parts: Geo[], outline = 1.2, finish?: 'wood' | 'stone' | 'bone' | 'scale'): THREE.Mesh {
   const m = new THREE.Mesh(merge(parts.map((p) => (p.index ? p.toNonIndexed() : p))), toonMaterial(0xffffff, { vertexColors: true }));
+  if (DETAILED && finish) {
+    const defs = m.material.defines!;
+    if (finish === 'wood') defs.INK_GREAT_TREE = 1;
+    if (finish === 'stone') Object.assign(defs,{ INK_KEEP: 1, INK_WONDER: 1 });
+    if (finish === 'bone') defs.INK_FOSSIL = 1;
+    if (finish === 'scale') defs.INK_DRAGON = 1;
+  }
   // 수백 미터 크기의 조형물은 일반 나무보다 멀리서 보인다. 원경에선 다시 지평선과 섞는다.
   m.material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>
@@ -80,6 +88,11 @@ function mountain(peaks: readonly (readonly [number, number, number, number])[],
     const ry = i * 1.3;
     const snow = (f: number): Place => ({ x, y: h - (h * f) / 2 + h * 0.012, z, ry });
     return [
+      ...(DETAILED ? Array.from({length:6},(_,k)=>{
+        const a = k*1.047+i, height = h*(.32+.4*rnd(k,i));
+        return part(cone(r*.39,height,5),k%2 ? dark : rock,
+          {x:x+Math.sin(a)*r*.61,y:height*.5,z:z+Math.cos(a)*r*.61,ry:a,rz:.22*Math.sin(a)});
+      }) : []),
       part(cone(r, h, 9), i % 2 ? dark : rock, { x, y: h / 2, z, ry }),
       part(cone(r * 0.42, h * 0.4, 9), 0xf6faff, snow(0.4)),
       ...[0, 1, 2, 3].map((k) => {
@@ -107,7 +120,7 @@ function worldTree(): Piece {
     tips.push([s * L, h, c * L]);
     wood.push(limb([[0, 150, 0], [s * 60, 190, c * 60], [s * L, h, c * L]], (t) => 17 * (1 - t) + 5, bark, 10, 8));
   }
-  g.add(body(wood, 1.6));
+  g.add(body(wood, 1.6, 'wood'));
   const leaf = [0xe8862e, 0xf2a83a, 0xd9602c, 0xf6c452];
   const crown: Geo[] = [];
   const puff = (x: number, y: number, z: number, r: number, c: number): void => { crown.push(part(ball(r), c, { x, y, z, sy: 0.74 })); };
@@ -129,7 +142,17 @@ function worldTree(): Piece {
   }
   puff(0, 375, 0, 82, leaf[3]);
   puff(0, 270, 0, 100, leaf[2]);
-  g.add(body(crown, 1.8));
+  if (DETAILED) {
+    for (let i = 0; i < 21; i++) {
+      const [x,y,z] = tips[i%7], a = Math.atan2(x,z)+(i%3-1)*.26;
+      const end = y-69-rnd(i,7)*49;
+      const sx = x+Math.sin(a)*38, sz = z+Math.cos(a)*38;
+      crown.push(limb([[sx,y,sz],[sx+4,y-52,sz+5],[sx,end,sz]],()=>1.63,barkDark,6,4),
+        part(cyl(6,8,5,6),barkDark,{x:sx,y:end,z:sz}),
+        part(new THREE.OctahedronGeometry(7),0xffdb76,{x:sx,y:end-7,z:sz,sy:1.45}));
+    }
+  }
+  g.add(body(crown, 1.8, 'wood'));
   // 엘프 집과 불빛
   const huts: Geo[] = [];
   for (let i = 0; i < 12; i++) {
@@ -230,7 +253,7 @@ function dwarfHall(): Piece {
         part(new THREE.DodecahedronGeometry(13, 0), stone, { x: x + 20 * k, y: 57, z: 53 }));
     }
   }
-  hall.add(body(gate, 0.8));
+  hall.add(body(gate, 0.8, 'stone'));
   // 굴 안의 불빛: 아치 문
   const arch = new THREE.Shape();
   arch.moveTo(-28, 0); arch.lineTo(-28, 52); arch.absarc(0, 52, 28, Math.PI, 0, true); arch.lineTo(28, 0); arch.closePath();
@@ -287,7 +310,7 @@ function sleepingDragon(): Piece & { tick: (t: number) => void } {
     part(ball(92, 2), red, { x: 20, y: 46, z: -20, sx: 1.3, sy: 0.86 }),
     part(ball(66, 2), red, { x: 100, y: 34, z: -8 }), part(ball(60, 2), red, { x: -62, y: 38, z: 14 }),
     ...[-70, -30, 12, 54, 95, 130].map((x, i) => part(cone(13 - Math.abs(i - 2), 34, 4), horn, { x, y: 122 - Math.abs(x - 15) * 0.38, z: -22 })),
-  ], 1.6));
+  ], 1.6, 'scale'));
   // 등판을 덮는 마름모 비늘과 햇볕에 달아오른 작은 가시.
   const scales: Geo[] = [];
   for (let i = 0; i < 11; i++) {
@@ -465,7 +488,7 @@ function giantBones(): Piece {
   for (const h of [94, 107]) out.push(part(cyl(18, 18, 9, 10), bronze, { x: -7 + (100 - h) * 0.3, y: h, z: 155, rz: 0.3 }));
   for (let i = 0; i < 26; i++) out.push(part(new THREE.DodecahedronGeometry(7 + 12 * rnd(i, 25)), i % 3 ? 0x755457 : verdigris,
     { x: 480 * rnd(i, 24) - 212, y: 2, z: 90 + rnd(i, 27) * 118, sy: 0.7, ry: i }));
-  const bones = body(out, 1.3), face = new THREE.Group();
+  const bones = body(out, 1.3, 'bone'), face = new THREE.Group();
   face.add(body(skull, 1.3));
   g.add(bones, face);
   // 눈구멍과 코, 이마의 금

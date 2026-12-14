@@ -1,3 +1,6 @@
+import { pennant } from './heraldry';
+import { windBent } from './grove';
+import { DETAILED } from './art-direction';
 // 배경 모델을 한곳에 모은다. 구운 공개 에셋(prop-assets.ts)이 있는 종류는 그것을, 나머지는 코드로 만든 저폴리 형상을 쓴다.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -94,6 +97,7 @@ export type PropKind =
   | 'roundTree2' | 'pine2' | 'rock2' | 'cottage2';
 
 export interface PropModel {
+  display?: THREE.BufferGeometry;
   geometry: THREE.BufferGeometry;
   outline: number;          // 0이면 외곽선 없음
   glow: boolean;            // 빛을 받지 않고 스스로 빛남(용암)
@@ -278,6 +282,7 @@ export function propModels(): Record<PropKind, PropModel> {
   for (const [kind, m] of Object.entries(out)) {
     const g = bakedProp(kind);
     if (g) m.geometry = g;
+    if (DETAILED) m.display = windBent(kind as PropKind, m.geometry);
   }
   return out;
 }
@@ -337,6 +342,7 @@ export function house(): THREE.Group {
   const geo = bakedProp('house');
   if (geo) {
     const m = new THREE.Mesh(geo, toonMaterial(0xffffff, { vertexColors: true }));
+    if (DETAILED) m.material.defines!.INK_COTTAGE = 1;
     addOutline(m, 0.05, 'house');
     return g.add(m);
   }
@@ -418,6 +424,7 @@ function demonFacade(gate: THREE.Mesh): void {
     light.push(part(new THREE.IcosahedronGeometry(1, 1), 0xffac42, { x: s * 9, y: 23.5, z: 18.7, sx: 5.6, sy: 1.8, sz: 0.8, rz: s * 0.31 }));
   }
   const mask = new THREE.Mesh(merge(stonework), toonMaterial(0xffffff, { vertexColors: true, emissive: 0x170c21 }));
+  if (DETAILED) mask.material.defines!.INK_METAL = 1;
   addOutline(mask, 0.27);
   gate.add(mask);
   gate.add(new THREE.Mesh(merge(light), new THREE.MeshBasicMaterial({ vertexColors: true })));
@@ -440,11 +447,32 @@ function demonTrim(m: THREE.Mesh, keep: boolean, wall: boolean): void {
       trim.push(part(cone(r * 0.21, r * 1.14, 5), 0xe0ad7a, { x, y: h + r * 0.48, z, rz: -0.36 * Math.sin(a), rx: 0.36 * Math.cos(a) }));
       hot.push(part(new THREE.OctahedronGeometry(1), 0xff9e38, { x: x * 1.14, y: h - 8, z: z * 1.14, sx: 1.7, sz: 1.7, sy: 5 }));
     }
+    if (DETAILED) {
+      // 한 덩이로 무너지는 각 탑에 처마, 타오르는 창과 깃발을 붙인다.
+      for (const k of [.22,.51,.76]) {
+        const width = r*1.27*(1-k), y = h+r*2.7*k;
+        trim.push(part(cyl(width*.93,width*1.13,r*.125,8),0x33203d,{y}));
+        hot.push(part(cyl(width*1.11,width*1.08,r*.037,8),0xff7635,{y:y-r*.076}));
+      }
+      const top = h+r*2.7;
+      trim.push(part(cyl(.48,.79,r*1.04,6),0x301c31,{y:top+r*.37}),
+        part(pennant(r*1.48,r*.53),0xc12244,{x:r*.74,y:top+r*.52}),
+        part(new THREE.OctahedronGeometry(r*.126),0xe8ac5e,{y:top+r*.94,sy:1.75}));
+      for (const s of [-1,1]) {
+        const x = s*r*.33;
+        for (const f of [.53,.65]) {
+          trim.push(part(box(.235*r,.157*h,r*.22),0x200f25,{x,y:h*f,z:r*.91}));
+          hot.push(part(new THREE.OctahedronGeometry(r*.072),0xffb443,{x,y:h*f,z:r*1.044,sy:3.15,sz:.66}));
+        }
+      }
+    }
     if (keep) for (const s of [-1, 1]) {
       trim.push(limb([[s * 20, 52, 9], [s * 39, 68, 12], [s * 48, 91, 7], [s * 46, 107, 2]], t => 11 * (1 - t) + 0.2, 0xb99584, 12, 7));
     }
   }
-  m.add(new THREE.Mesh(merge(trim), toonMaterial(0xffffff, { vertexColors: true, emissive: 0x130b19 })));
+  const details = new THREE.Mesh(merge(trim), toonMaterial(0xffffff, { vertexColors: true, emissive: 0x130b19 }));
+  if (DETAILED) addOutline(details,.24);
+  m.add(details);
   m.add(new THREE.Mesh(merge(hot), new THREE.MeshBasicMaterial({ vertexColors: true })));
 }
 
@@ -458,6 +486,7 @@ export function castle(): THREE.Group {
       m.position.set(x, 0, z);
       m.scale.setScalar(s);
       m.material.emissive.setHex(0x1f1428);
+      if (DETAILED) Object.assign(m.material.defines!,{ INK_KEEP: 1, INK_INFERNAL: 1 });
       addOutline(m, 0.3 / s);
       if (geo === gate) demonFacade(m);
       else demonTrim(m, geo === keep, geo === wall);

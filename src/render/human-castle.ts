@@ -1,3 +1,5 @@
+import { DETAILED } from './art-direction';
+import { pennant } from './heraldry';
 // 인간 성(늘봄성): 흰 성벽과 파란 지붕. 원점은 성벽 앞면 가운데 바닥, 성은 -z(먼 쪽)로 뻗는다.
 // 자식 하나하나가 무너지는 조각이다(World의 무너짐).
 import * as THREE from 'three';
@@ -14,8 +16,22 @@ function tower(x: number, z: number, r: number, h: number, rh: number): THREE.Bu
     part(cyl(r * 1.28, r * 1.05, r * 0.7, 12), SHADE, { x, y: h, z }),
     part(cone(r * 1.5, rh, 12), ROOF, { x, y: h + r * 0.35 + rh / 2, z }),
     part(cyl(r * 0.07, r * 0.07, rh * 0.45, 5), GOLD, { x, y: h + r * 0.35 + rh * 1.15, z }),
-    part(box(r * 1.1, rh * 0.2, 0.4), RED, { x: x + r * 0.55, y: h + r * 0.35 + rh * 1.25, z }),
+    part(DETAILED ? pennant(r*1.91,rh*.22) : box(r * 1.1, rh * 0.2, 0.4), RED, { x: x + r * (DETAILED ? .955 : .55), y: h + r * 0.35 + rh * 1.25, z }),
   ];
+  if (DETAILED) {
+    for (let i=0; i<12; i++) {
+      const a=i*Math.PI/6;
+      out.push(part(box(r*.34,r*.64,r*.31),GOLD,{x:x+Math.sin(a)*1.084*r,
+        z:z+Math.cos(a)*1.084*r,y:h-r*.41,ry:a}));
+    }
+    for (const s of [-1,1]) {
+      const a=s*.42;
+      out.push(part(box(r*.364,r*1.29,.63),RED,{x:x+Math.sin(a)*r*1.07,
+        z:z+Math.cos(a)*r*1.07,y:h*.45,ry:a}),
+        part(new THREE.OctahedronGeometry(r*.168),GOLD,{x:x+Math.sin(a)*r*1.12,
+        z:z+Math.cos(a)*r*1.12,y:h*.45,sy:1.62,ry:a}));
+    }
+  }
   for (const f of [0.12, 0.38, 0.84, 1]) out.push(part(cyl(r * 1.12, r * 1.13, 1.35, 12), SHADE, { x, y: f * h, z }));
   for (const f of [0.32, 0.58]) {
     out.push(part(cone(r * 1.52 * (1 - f), rh * (1 - f), 12), ROOF_DARK, { x, y: h + r * 0.35 + rh * (1 + f) / 2 + 1.8, z }));
@@ -91,6 +107,7 @@ export function humanCastle(): THREE.Group {
   const g = new THREE.Group();
   const add = (parts: THREE.BufferGeometry[], outline = 0.4): void => {
     const m = new THREE.Mesh(merge(parts), toonMaterial(0xffffff, { vertexColors: true }));
+    if (DETAILED) m.material.defines!.INK_KEEP = 1;
     addOutline(m, outline);
     g.add(m);
   };
