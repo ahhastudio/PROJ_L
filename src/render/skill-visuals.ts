@@ -34,6 +34,8 @@ export interface ProjVisual {
   streak?: THREE.Mesh;
   /** 보이는 남은 힘 1..0(실제 값을 부드럽게 따라간다) */
   life?: number;
+  powerAt?: number;
+  energy?: THREE.IUniform<number>;
   /** 땅에 비치는 빛(Effects가 붙인다) */
   light?: THREE.Mesh;
   /** 합동기: 신수들과 튀어나온 뒤 흐른 시간(초). 끝났거나 쓰지 않으면 Infinity */
@@ -65,11 +67,11 @@ function makeLight(): ProjVisual {
   return { cls: 'priest', group: wave, height: 0, anim: [seal], lastD: 0, lastX: 0 };
 }
 
-/** 검기의 배율: 폭은 실제로 베는 폭, 높이와 길이는 폭·카메라 거리(view)·세기(might)에 맞춰 커진다. shrink: 힘이 빠져 줄어든 크기. */
-export function setWaveScale(v: ProjVisual, halfWidth: number, size: number, view: number, might = 1, shrink = 1): void {
+/** 검기의 배율: 폭은 실제로 베는 폭, 높이와 길이는 폭·카메라 거리(view)·세기(might)에 맞춰 커진다. 남은 힘과 관계없이 판정 폭을 유지한다. */
+export function setWaveScale(v: ProjVisual, halfWidth: number, size: number, view: number, might = 1): void {
   // 앞을 가리지 않게 높이는 상한을 둔다
-  const k = Math.min(1.9, (0.75 + halfWidth * 0.13) * might * size) * Math.sqrt(view) * shrink;
-  const width = halfWidth * size * (0.4 + 0.6 * shrink);
+  const k = Math.min(1.9, (0.75 + halfWidth * 0.13) * might * size) * Math.sqrt(view);
+  const width = halfWidth * size;
   // 폭이 좁을 때도 고속 추적 배율 때문에 칼날이 길쭉한 화살 모양이 되지 않는다.
   if (v.cls === 'sword') {
     v.group.scale.set(width, Math.min(1.4, k), Math.min(width * 0.55, k));
@@ -79,8 +81,24 @@ export function setWaveScale(v: ProjVisual, halfWidth: number, size: number, vie
   if (v.cls === 'priest') v.anim[0].scale.x = width > 0 ? k / width : 1;
 }
 
-/** 남은 힘(1..0)에 따른 기술의 크기: 서서히 줄어 다할 무렵에는 절반 아래. */
-export function shrinkOf(life: number): number { return 0.4 + 0.6 * Math.sqrt(Math.max(0, Math.min(1, life))); }
+/** 비행 중에는 밝기와 잔광만 약해진다. 재사용한 기술의 새 재질도 같은 값을 보게 한다. */
+export function bindEnergy(v: ProjVisual): void {
+  const energy = v.energy ??= { value: 1 };
+  energy.value = 1;
+  v.group.traverse(o => {
+    if (o instanceof THREE.Mesh && o.material instanceof THREE.ShaderMaterial && o.material.uniforms.uEnergy) {
+      o.material.uniforms.uEnergy = energy;
+    }
+  });
+}
+
+export function flightEnergy(v: ProjVisual, remaining: number, now: number): number {
+  const dt = Math.max(0, now - (v.powerAt ?? now));
+  v.powerAt = now;
+  const life = THREE.MathUtils.damp(v.life ?? 1, remaining, 10, dt);
+  v.life = life;
+  return v.energy!.value = THREE.MathUtils.smoothstep(life, 0, 0.95);
+}
 
 /** 업그레이드한 힘에 따른 기술의 크기: 기본 힘에서 1, 두 배가 될 때마다 조금씩, 두 배까지. */
 export function mightOf(power: number, base: number): number {

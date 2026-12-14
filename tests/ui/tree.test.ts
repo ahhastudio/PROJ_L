@@ -221,6 +221,18 @@ describe('TreeModel', () => {
   it('선택이 없으면 buySelected는 false', () => {
     expect(make().model.buySelected()).toBe(false);
   });
+  it('강화 전후와 최대 레벨은 실제 공격력을 반올림하고, 배율과 폭발 반경은 소수부를 유지한다', () => {
+    const { progress, model } = make();
+    progress.levels = { sword_root: 3, sword_edge: 2, archer_unlock: 1, mage_unlock: 1, mage_power: 1 };
+    model.select('sword_edge');
+    expect(model.detail()!.effects).toEqual(['Blade power  79 → 91']);
+    progress.levels.sword_edge = 10;
+    expect(model.detail()!.effects).toEqual(['Blade power  243 (max)']);
+    model.select('union_power');
+    expect(model.detail()!.effects).toEqual(['Team attack power  ×1 → ×1.25']);
+    model.select('mage_radius');
+    expect(model.detail()!.effects[0]).toContain('5 m → 5.8 m');
+  });
   it('detail: 잠긴 노드는 이름을 가리고 이유를 준다', () => {
     const { model } = make();
     model.select('sword_edge');

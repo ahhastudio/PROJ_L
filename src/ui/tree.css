@@ -152,12 +152,3 @@
   .tree-top:has(.tree-options:not([hidden])) + .tree-volume { font-size: 13px; gap: 6px; }
   .tree-volume-bar { width: 37vw; }
 }
-.skill-preview {
-  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: min(300px, 85%); padding: 8px;
-  background: #16172df5; color: #ffe586; border: 2px solid #fabe4a; border-radius: 14px;
-  font-size: clamp(12px, 1.8vw, 16px); font-weight: 800; text-align: center; pointer-events: none;
-  box-shadow: 0 5px 14px #09091866; animation: skill-show 1.65s both;
-}
-.skill-preview .portrait { display: inline-block; width: 1.65em; height: 1.65em; margin-right: .3em; vertical-align: middle; }
-.skill-preview canvas { display: block; width: 100%; }
-@keyframes skill-show { 0%, 100% { opacity: 0; } 12%, 84% { opacity: 1; } }

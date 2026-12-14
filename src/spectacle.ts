@@ -71,7 +71,7 @@ export function hasTeamCut(count: number): boolean {
   return count === 2 || count === 3 || count === 4;
 }
 
-/** 합동기 컷인의 길이(초): 인원이 늘면 조금 길어지되 상한은 maxSeconds. */
+/** 합동기 컷인의 길이(초): 2인은 두 얼굴이 함께 있는 장면을 길게 잡고, 나머지는 인원별 시간을 쓴다. */
 export function cutInSeconds(heroes: number, t: SpectacleTuning): number {
   const c = t.cutIn;
   if (heroes === 2) return Math.min(c.maxSeconds, c.duoSeconds);

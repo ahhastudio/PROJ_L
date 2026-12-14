@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { StowGate, insetRect } from '../../src/barrage';
+import { StowGate, YardTally } from '../../src/barrage';
 import { GAME_DATA as D } from '../../src/sim/data';
 import { newProgress } from '../../src/sim/progress';
 import { computeStats } from '../../src/sim/stats';
@@ -7,12 +7,12 @@ import { computeStats } from '../../src/sim/stats';
 const idle = { firePressed: false, moveX: 0, moveY: 0 };
 
 describe('연속공격', () => {
-  it('노드를 찍은 만큼 작은 창을 띄울 수 있다', () => {
+  it('노드를 찍은 만큼 공격을 동시에 날릴 수 있다', () => {
     const p = newProgress();
     expect(computeStats(p, D).barrage ?? 0).toBe(0);
     expect(computeStats({ ...p, levels: { lazy_barrage: 2 } }, D).barrage).toBe(2);
   });
-  it('누르거나 움직이면 줄어든다', () => {
+  it('누르거나 움직이면 마당으로 돌아간다', () => {
     const g = new StowGate();
     expect(g.update(idle)).toBe(false);
     expect(g.update({ ...idle, moveX: 1 })).toBe(true);
@@ -25,14 +25,22 @@ describe('연속공격', () => {
     g.update(idle);
     expect(g.update({ ...idle, moveY: 1 })).toBe(true);
   });
-  it('화면 가득에서 시작해 화면 안의 겹치지 않는 작은 창이 된다', () => {
-    for (const [W, H] of [[1600, 900], [2560, 1080], [844, 390], [390, 844]]) {
-      expect(insetRect(1, 0, 0, W, H)).toEqual({ x: 0, y: 0, w: W, h: H });
-      const r = [0, 1, 2].map((i) => insetRect(i, 1, 0, W, H));
-      // 오른쪽 끝의 둥근 단추 줄(스킬·지도·자동 발사)을 가리지 않게 64px 넘게 비운다
-      for (const a of r) { expect(a.x).toBeGreaterThan(W / 2); expect(a.x + a.w).toBeLessThan(W - 64); expect(a.y + a.h).toBeLessThan(H); }
-      expect(r[0].y + r[0].h).toBeLessThan(r[1].y);
-      expect(insetRect(0, 1, 1, W, H).w).toBe(0);
-    }
+  it('겹쳐 날아가는 동안에는 먼저 끝난 공격의 처치와 보상도 합산한다', () => {
+    const tally = new YardTally();
+    tally.add(0, 0);
+    expect(tally.value).toBeNull();
+    tally.add(2, 30);
+    tally.tick(3, true);
+    tally.add(1, 10);
+    tally.add(0, 5);
+    expect(tally.value).toEqual({ kills: 3, gold: 45 });
+    tally.tick(1, false);
+    tally.tick(1, true);
+    tally.tick(1.9, false);
+    expect(tally.value?.kills).toBe(3);
+    tally.tick(0.1, false);
+    expect(tally.value).toBeNull();
+    tally.add(1, 3);
+    expect(tally.value).toEqual({ kills: 1, gold: 3 });
   });
 });

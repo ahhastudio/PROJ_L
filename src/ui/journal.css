@@ -108,9 +108,7 @@ body .tree-edge.chosen .case { stroke-width:10; stroke-dasharray:none; }
 body .tree-edge.chosen .core { stroke:var(--foil); stroke-width:5; stroke-dasharray:8 6; }
 body .tree-panel { box-shadow:-5px 0 16px #41231b21; }
 body .tree-panel-scroll .tree-rows dd { font-variant-numeric:tabular-nums; }
-body .tree-preview,body .tree-batch { width:100%; margin:6px 0; display:flex; justify-content:center; align-items:center; gap:8px; font-size:14px; padding:4px; }
-body .tree-preview { background:var(--midnight); color:var(--vellum); }
-body .tree-preview:hover:not(:disabled) { color:var(--ink); }
+body .tree-batch { width:100%; margin:6px 0; display:flex; justify-content:center; align-items:center; gap:8px; font-size:14px; padding:4px; }
 body .tree-batch .hud-coin { width:19px; height:19px; }
 body .tree-top:has(.tree-options:not([hidden])) + .tree-volume {
   position:absolute; top:64px; right:8px; z-index:3; display:grid; gap:6px; box-sizing:border-box;
@@ -193,4 +191,17 @@ body .tree-labels .tree-name { margin:3px 0; line-height:1.04; color:inherit; fo
   body .tree-badge .tree-name { font-size:18px; }
   body .tree-back { float:none; padding-bottom:3px; }
   body .tree-badge { background:var(--grain), linear-gradient(115deg,var(--b) 46px,var(--ink) 47px 50px,var(--midnight) 51px); }
+}
+
+.tree-node .node-plate { display:none; pointer-events:none; }
+@media (orientation:portrait) and (max-width:700px) {
+  .tree-node .node-plate { display:block; fill:#fff0ca; }
+  .tree-node .level-bg { fill:var(--ink); }
+  .tree-node.k-locked .level-bg, .tree-node .price-bg:has(+ .price:empty) { display:none; }
+  body .tree-svg .tree-node :is(.name,.price,.lvl) { stroke:none; letter-spacing:0; }
+  body .tree-svg .tree-node:not(.k-locked) .lvl { stroke:none; font-size:14px; transform:translateY(3px); }
+  body .tree-svg .tree-node .name { font-family:Arial,sans-serif; font-size:15px; letter-spacing:0; }
+  body .tree-svg .tree-node .price { font-size:14px; fill:#814409; }
+  body .tree-svg .tree-node.k-too-expensive .price { fill:var(--bad); }
+  .tree-root { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
 }

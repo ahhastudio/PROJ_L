@@ -164,6 +164,48 @@ def soft_pipe(b, path, radii, material, n):
     b.pipe([p[:3] for p in smooth], [p[3] for p in smooth], HEAD, material, n)
 
 
+def bedhead(b, hair):
+    """Flattened locks swept off the pillow. The positive Y axis points behind the ears."""
+    from mathutils import Vector
+
+    def lock(start, bend, tip, width, depth):
+        # A broad root lies inside the cap. Roll the ridge away from the head and curl just the tip.
+        a, c, d = map(Vector, (start, bend, tip))
+        normal = Vector((c.x, c.y, c.z - 1.58)).normalized()
+        across = (d - a).cross(normal).normalized()
+        rings = []
+        for t, size in ((0, 0.65), (0.26, 1), (0.49, 0.92), (0.72, 0.59), (0.9, 0.23), (1, 0.045)):
+            p = a * (1 - t)**2 + c * (2 * t * (1 - t)) + d * t**2
+            axis = ((c - a) * (1 - t) + (d - c) * t).normalized()
+            out = axis.cross(across).normalized()
+            rings.append((p, out.cross(axis) * (width * size), out * (depth * size), HEAD))
+        b.loft(rings, lambda _: hair, N=10)
+
+    # Crown. Keep one stand-up curl and break the regular row of spikes behind it.
+    lock((-.26, .11, 1.91), (-.38, .19, 2.14), (-.52, .29, 2.17), .146, .093)
+    lock((-.09, .13, 2.00), (-.12, .33, 2.20), (-.03, .4, 2.25), .155, .094)
+    lock((.10, .16, 1.99), (.19, .29, 2.15), (.34, .37, 2.2), .119, .083)
+    lock((.27, .12, 1.88), (.42, .22, 2.04), (.55, .29, 1.999), .112, .069)
+
+    # Two turned-up ends above one ear, a flattened sweep above the other.
+    lock((.20, .15, 1.92), (.54, .22, 1.74), (.73, .22, 1.99), .131, .084)
+    lock((.29, .19, 1.80), (.56, .22, 1.54), (.66, .23, 1.73), .109, .064)
+    lock((-.25, .12, 1.92), (-.52, .19, 1.78), (-.67, .21, 1.76), .136, .079)
+    lock((-.38, .12, 1.76), (-.54, .19, 1.49), (-.62, .23, 1.50), .089, .054)
+
+    # Flatten the roots into the cap and rake the locks diagonally across the back.
+    lock((.14, .23, 1.99), (-.15, .46, 1.87), (-.45, .46, 2.01), .144, .067)
+    lock((-.08, .24, 2.03), (.08, .49, 1.72), (.50, .44, 1.87), .152, .076)
+    lock((.22, .31, 1.87), (.00, .58, 1.58), (-.39, .51, 1.61), .146, .058)
+    lock((.07, .36, 1.86), (.21, .50, 1.52), (.54, .37, 1.55), .114, .052)
+
+    # Uneven wisps along the collar.
+    lock((.26, .23, 1.66), (.41, .36, 1.33), (.57, .31, 1.41), .101, .055)
+    lock((.01, .38, 1.61), (.08, .54, 1.37), (.34, .47, 1.30), .129, .057)
+    lock((-.12, .39, 1.62), (-.19, .54, 1.36), (-.04, .50, 1.22), .102, .048)
+    lock((-.23, .29, 1.66), (-.32, .48, 1.38), (-.51, .37, 1.35), .102, .056)
+
+
 def hairstyle(b, sk, name):
     hair, prop, edge, inner = range(1, 5)
     top = sk.z(2.08)
@@ -175,13 +217,13 @@ def hairstyle(b, sk, name):
     if name == 'sword':
         colors = ('ffffff', 'ffffff')
         cap(b, sk, hair, 1.86, 1.58, 1.28, zig=0.018)
-        for i, x in enumerate((-0.32, -0.17, 0.0, 0.17, 0.32, -0.26, -0.087, 0.1, 0.27)):
-            back = i < 5
-            y = (0.19 if back else -0.24) * (1 - 3 * x * x)
+        bedhead(b, hair)
+        for i, x in enumerate((-0.26, -0.087, 0.1, 0.27)):
+            y = -0.24 * (1 - 3 * x * x)
             z = 2.055 - 1.15 * x * x
-            dx = 0.68 * x + (0.054 if i % 2 else -0.04)
-            dy = 0.27 if back else -0.18
-            h = (0.21, 0.245, 0.27, 0.225, 0.18, 0.23, 0.255, 0.195, 0.235)[i]
+            dx = 0.68 * x + (-0.04 if i % 2 else 0.054)
+            dy = -0.18
+            h = (0.23, 0.255, 0.195, 0.235)[i]
             b.pipe(
                 [
                     (x, y, z - 0.045),
