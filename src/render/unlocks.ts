@@ -97,8 +97,9 @@ export class Unlocks {
     cam.updateProjectionMatrix();
     if (kind === 'hire') {
       const hero = this.party.members.find(h => h.cls === cls)!.actor;
+      const jump = .99, land = 1.36;
       const k = T.MathUtils.smoothstep(t, 0, 1.13), y = 4.25 + k * 2.65;
-      hero.object.position.set(0, .18 * Math.sin(Math.PI * T.MathUtils.smoothstep(t, .99, 1.36)), -y);
+      hero.object.position.set(0, .18 * Math.sin(Math.PI * T.MathUtils.smoothstep(t, jump, land)), -y);
       hero.object.rotation.y = Math.PI - k * .26;
       hero.play(k < 1 ? 'walk' : 'idle');
       hero.setWalkSpeed?.(k < 1 ? 3.3 : 0);
@@ -106,7 +107,7 @@ export class Unlocks {
       cam.position.set(.92, 1.36, -9.45 - 1.15 * k);
       cam.lookAt(0, .92, -y);
       this.world.update(0, 0);
-      for (const at of [.32, .66, 1.32]) if (t - dt < at && t >= at) this.audio.play('step', .38);
+      if ((t < jump && hero.stepped) || (t - dt < land && t >= land)) this.audio.play('step', .38);
     } else {
       const seconds = Math.min(.995, t / 1.92) * SOLO_SECONDS;
       const c = beastCamera(seconds, [cls]);

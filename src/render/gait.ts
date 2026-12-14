@@ -92,3 +92,10 @@ export function walkClip(v: number, clipSpeed = CLIP_SPEED): { rate: number; str
   const stride = Math.min(MAX_STRIDE, Math.max(1, Math.sqrt(v / clipSpeed)));
   return { rate: Math.max(0.2, v / (clipSpeed * stride)), stride };
 }
+
+/** Running_A 한 주기에서 좌우 발바닥이 내려오는 시점. 발소리의 강세는 시작 약 20ms 뒤에 온다. */
+export function crossedFootfall(before: number, after: number): boolean {
+  const left = .21, right = .74;
+  if (after < before) return before < right || after >= left;
+  return (before < left && after >= left) || (before < right && after >= right);
+}

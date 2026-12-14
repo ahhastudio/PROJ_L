@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Walker, followBearing, walkClip } from '../../src/render/gait';
+import { Walker, crossedFootfall, followBearing, walkClip } from '../../src/render/gait';
 
 const free = (x: number, y: number) => ({ wx: x, wy: y });
 const run = (w: Walker, secs: number, f: () => void) => { for (let i = 0; i < secs * 60; i++) f(); return w; };
@@ -85,5 +85,21 @@ describe('walkClip: 발이 미끄러지지 않게 걸음 빠르기를 속도에 
       expect(c.rate * c.stride * 0.9).toBeCloseTo(v, 5);
     }
     expect(walkClip(3.6).stride).toBeGreaterThan(walkClip(1).stride);
+  });
+});
+
+describe('발 디딤: 클립 진행률이 접지 시점을 지날 때만 울린다', () => {
+  it('경계에 멈추거나 다음 프레임으로 넘어갈 때 중복되지 않는다', () => {
+    for (const at of [.21, .74]) {
+      expect(crossedFootfall(at - .01, at)).toBe(true);
+      expect(crossedFootfall(at, at)).toBe(false);
+      expect(crossedFootfall(at, at + .01)).toBe(false);
+    }
+  });
+
+  it('클립이 한 바퀴 돌아도 그 사이 밟은 발만 센다', () => {
+    expect(crossedFootfall(.8, .1)).toBe(false);
+    expect(crossedFootfall(.7, .1)).toBe(true);
+    expect(crossedFootfall(.9, .3)).toBe(true);
   });
 });

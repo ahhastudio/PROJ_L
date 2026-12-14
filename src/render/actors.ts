@@ -332,8 +332,9 @@ export class Party {
     h.actor.play('attack');
   }
 
-  update(dt: number): void {
-    this.walk(dt);
+  /** 실제로 이동한 선두가 이번 프레임에 발을 디뎠으면 true. */
+  update(dt: number): boolean {
+    const movingLead = this.walk(dt);
     const t = performance.now() / 1000;
     for (const h of this.heroes) {
       if (h.volleyIn >= 0 && !h.volleyDone) {
@@ -350,6 +351,7 @@ export class Party {
       h.glow.scale.setScalar(s);
       h.glow.material.opacity = Math.min(1, (charging ? (0.35 + this.charge * 0.65) * Math.min(1, g) : 0) + h.flash);
     }
+    return !!movingLead?.visible && movingLead.actor.stepped === true;
   }
 
   /**
@@ -391,9 +393,10 @@ export class Party {
   }
 
   /** 선두는 게임이 정한 자리를 따르고, 동료는 제 자리(노는 곳 또는 대형)로 걸어간다. */
-  private walk(dt: number): void {
+  private walk(dt: number): Hero | undefined {
     const lead = this.heroes.find((h) => h.cls === this.mainCls);
     const charging = this.charge > 0;
+    const moved = lead?.settled && Math.hypot(this.x - lead.walker.x, this.y - lead.walker.y) > 1e-6;
     if (lead?.settled) lead.walker.drive(this.x, this.y, this.bearing, charging, dt);
     this.formBearing = followBearing(this.formBearing, this.bearing, charging || (lead?.walker.walking ?? false));
     this.formBack = this.backOff();
@@ -416,6 +419,7 @@ export class Party {
       }
     }
     this.place();
+    return moved ? lead : undefined;
   }
 
   /** 실제 휴식 동작과 초상화 표시를 맞춘다. 이동이나 공격이 끝난 뒤부터 표시한다. */

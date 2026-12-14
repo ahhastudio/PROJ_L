@@ -301,3 +301,33 @@ it('지각한 용사만 눈을 감고 하품하다 집중하며 컷인 뒤 평�
     expect(face.offset.x).toBe(previous);
   }
 });
+
+it('발소리는 용사 걷기 클립의 배속을 따르고 대기 전환 즉시 멈춘다', async () => {
+  const { T, A } = await fresh();
+  const model = fakeGltf(T);
+  model.animations.push(model.animations[0].clone().resetDuration());
+  model.animations.at(-1)!.name = 'Running_A';
+  await A.preloadAssets({
+    manifest: { sword: entry({ clips: { ...entry().clips, walk: 'Running_A' }, walkSpeed: 1 }) },
+    fileUrl: f => f, load: async () => model,
+  });
+  const hero = A.createActor('sword');
+  hero.play('walk');
+  hero.setWalkSpeed?.(1);
+  hero.update(.1);  // 0.5초 클립의 20%
+  expect(hero.stepped).toBe(false);
+  hero.update(.01);
+  expect(hero.stepped).toBe(true);
+  hero.update(0);
+  expect(hero.stepped).toBe(false);
+  hero.setWalkSpeed?.(2.25);  // 1.5배속
+  hero.update(.17);
+  expect(hero.stepped).toBe(false);
+  hero.update(.01);
+  expect(hero.stepped).toBe(true);
+  hero.update(.14);
+  expect(hero.stepped).toBe(false);
+  hero.play('idle');
+  hero.update(.03);
+  expect(hero.stepped).toBe(false);
+});
