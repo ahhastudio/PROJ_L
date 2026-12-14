@@ -200,7 +200,10 @@ export class WorldMap {
     for (const l of this.data.landmarks) {
       const b = l.bearingDeg * DEG;
       if (!seen(b, l.r)) continue;
-      const p = at(b, l.r), done = v.landmarksDone.includes(l.id);
+      const done = v.landmarksDone.includes(l.id);
+      // 숨은 상자는 찾기 전에는 지도에 나오지 않는다
+      if (l.hidden && !done) continue;
+      const p = at(b, l.r);
       this.badge(p.x, p.y, this.shape[l.kind], done ? '#b9b4ac' : l.kind === 'chest' ? '#ffd23a' : '#ff6a4a', big, done);
       this.label(l.name, p.x, p.y + big * 0.85, INK, PAPER);
     }
