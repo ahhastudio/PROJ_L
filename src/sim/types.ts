@@ -164,10 +164,22 @@ export interface SectorDef {
 export interface LandmarkDef {
   id: string; kind: 'miniboss' | 'chest'; name: string;
   bearingDeg: number; r: number; hpMult: number; goldMult: number;
+  /** 숨은 상자: 지도·미니맵·빛기둥에 나오지 않는다 */
+  hidden?: boolean;
+}
+export type RelicRarity = 'common' | 'rare' | 'epic' | 'legendary';
+/** 도감 유물. 얻는 곳(source)을 해내면 저절로 갖고, 효과는 노드처럼 능력치에 붙는다. */
+export interface RelicDef {
+  id: string; name: string; rarity: RelicRarity; file: string;
+  source: { kind: 'landmark' | 'wonder' | 'castle'; id: string };
+  desc: string; hint: string; lore?: string;
+  /** 효과는 다음 단계에 만든다 */
+  phase2?: boolean;
+  effects: NodeDef['effects'];
 }
 export interface GameData {
   balance: Balance; zones: ZonesData; monsters: Record<string, MonsterDef>; classes: ClassesData; nodes: NodeDef[];
-  sectors: SectorDef[]; landmarks: LandmarkDef[]; unions: UnionDef[]; wonders: WonderDef[];
+  sectors: SectorDef[]; landmarks: LandmarkDef[]; unions: UnionDef[]; wonders: WonderDef[]; relics: RelicDef[];
 }
 /** 조합별 합동기 칸. 값이 없으면 인원수 기본값(balance.union)을 쓴다. */
 export interface UnionDef {
@@ -223,6 +235,17 @@ export interface PartyStats {
   house: { hp: number; fence: number; spikes: number; rest: number; tidy: number; tower: number };
   /** 습격 물건의 레벨(0이면 없다) */
   items?: Record<ItemId, number>;
+  /** 유물 효과(없으면 기본값) */
+  relic?: RelicStats;
+}
+/**
+ * critChance·critDamage: 치명타 확률과 배율, boostFull·boostAuto·boostSun: 풀차지·자동 발사·다섯 번째 발사 위력 배율,
+ * greed: 처치 골드 두 배 확률, costMult: 노드 값 배율, bossMult: 보스·벽·결계 피해 배율,
+ * reachPower: 1000m마다 붙는 위력 비율, yardIncome: 마당에서 1분마다 받는 최고 한 판 골드 비율
+ */
+export interface RelicStats {
+  critChance: number; critDamage: number; boostFull: number; boostAuto: number; boostSun: number;
+  greed: number; costMult: number; bossMult: number; reachPower: number; yardIncome: number;
 }
 /** 날아가는 기술의 종류: 직업의 기술(성직자는 빛의 물결)과 합동기. */
 export type ShotClass = ClassId | 'union';

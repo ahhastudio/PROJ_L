@@ -212,11 +212,12 @@ describe('landmarks', () => {
   const sectorOf = (deg: number) => GAME_DATA.sectors.find((s) => mod(deg - s.fromDeg) < s.toDeg - s.fromDeg)!.id;
   const ringOf = (r: number) => GAME_DATA.zones.zones.find((z) => r >= z.from && r < z.to)!.id;
 
-  it('9개, id 중복 없음, 중간보스 5·보물상자 4, 이름이 있다', () => {
-    expect(lms).toHaveLength(9);
-    expect(new Set(lms.map((l) => l.id)).size).toBe(9);
+  it('35개, id 중복 없음, 중간보스 5·유물 상자 20·숨은 상자 10, 이름이 있다', () => {
+    expect(lms).toHaveLength(35);
+    expect(new Set(lms.map((l) => l.id)).size).toBe(35);
     expect(lms.filter((l) => l.kind === 'miniboss')).toHaveLength(5);
-    expect(lms.filter((l) => l.kind === 'chest')).toHaveLength(4);
+    expect(lms.filter((l) => l.kind === 'chest' && !l.hidden)).toHaveLength(20);
+    expect(lms.filter((l) => l.kind === 'chest' && l.hidden)).toHaveLength(10);
     for (const l of lms) expect(l.name.length).toBeGreaterThan(0);
   });
 
@@ -229,9 +230,11 @@ describe('landmarks', () => {
     }
   });
 
-  it('왕국 말고 세 구역에 3개씩', () => {
+  it('왕국에는 없고 세 구역에 고루, 고리 넷에 걸친다', () => {
     const count = (keys: string[]) => keys.reduce<Record<string, number>>((o, k) => ({ ...o, [k]: (o[k] ?? 0) + 1 }), {});
     expect(new Set(lms.map((l) => ringOf(l.r))).size).toBe(4);
-    expect(count(lms.map((l) => sectorOf(l.bearingDeg)))).toEqual({ north: 3, east: 3, west: 3 });
+    const by = count(lms.map((l) => sectorOf(l.bearingDeg)));
+    expect(Object.keys(by).sort()).toEqual(['east', 'north', 'west']);
+    for (const n of Object.values(by)) expect(n).toBeGreaterThanOrEqual(9);
   });
 });
