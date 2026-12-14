@@ -110,7 +110,7 @@ export class RaidSim {
       const s = this.bearing + k * r.spread;
       this.streams.push(s);
     }
-    this.terrain = raidTerrain(data, this.bearing, this.streams, seed, !!flood);
+    this.terrain = raidTerrain(data, this.bearing, this.streams, seed, !!flood, foe, flood?.map);
     // 하나의 넓은 전선. 앞쪽에 더 많이 모이되 선두가 직선으로 잘리지 않게 굴곡을 준다.
     const phase = new Rng(seed ^ 0x11bca4).range(0, Math.PI * 2);
     for (let i = 0; i < count; i++) {

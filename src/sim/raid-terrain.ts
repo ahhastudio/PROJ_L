@@ -1,7 +1,7 @@
 import { toWorld, sectorAt } from './field';
-import { FloodGrid } from './flood';
+import { FloodGrid, pickRaidMap } from './flood';
 import { Rng } from './rng';
-import type { GameData } from './types';
+import type { FoeId, GameData } from './types';
 
 export interface RaidObstacle {
   x: number; y: number; r: number;
@@ -26,15 +26,17 @@ export interface RaidTerrain {
   barriers: readonly Barrier[];
 }
 
-export function raidTerrain(data: GameData, bearing: number, streams: readonly number[], seed: number, flood = false): RaidTerrain {
+export function raidTerrain(data: GameData, bearing: number, streams: readonly number[], seed: number, flood = false, foe: FoeId | null = null, mapId?: string): RaidTerrain {
   const region = sectorAt(bearing, data).theme;
   const theme = region === 'autumn' || region === 'kingdom' || region === 'snow' ? region : 'default';
   const rng = new Rng(seed ^ 0x458cd921);
   const obstacles: RaidObstacle[] = [], barriers: Barrier[] = [];
-  if (flood) return {
-    theme, seed, bearing, obstacles, barriers,
-    flood: new FloodGrid(theme,bearing,seed,data.balance.yardRadius,data.balance.raid.slots),
-  };
+  if (flood) {
+    const fixed = data.raidMaps.find(m => m.id === mapId);
+    const pick = fixed ? { map: fixed, mirror: false } : pickRaidMap(data, bearing, foe, seed);
+    const grid = new FloodGrid(pick.map, bearing, pick.mirror, data.balance.yardRadius);
+    return { theme: pick.map.theme, seed, bearing, obstacles, barriers, flood: grid };
+  }
   const mirror = rng.next() < .5 ? -1 : 1;
   const shift = rng.range(-4, 4);
 
