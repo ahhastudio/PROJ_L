@@ -78,6 +78,8 @@ export interface GameOptions {
   shot: boolean;
   /** 메인 화면부터 시작한다 */
   title?: boolean;
+  /** 임시 세이브에서 전 스킬과 합동기를 자유롭게 시험한다. */
+  fullTest?: boolean;
 }
 
 /** 한 프레임에 돌리는 고정 단계의 상한(60Hz 기준 프레임당 sim 8초). */
@@ -391,6 +393,7 @@ export class Game {
       else if (e.code === 'Escape' && this.worldMap.isOpen) { e.preventDefault(); this.closeMap(); }
     });
     this.progress = loadProgress(this.kv, this.data);
+    if (opts.fullTest) this.prepareFullTest();
     syncJournal(this.progress, this.data);
     this.fog = loadFog(this.progress.fog, this.data);
     this.stats = computeStats(this.progress, this.data);
@@ -853,6 +856,7 @@ export class Game {
     const p = this.progress;
     const members = this.pick.take(p, this.stats, this.data);
     if (members.length === 0) return members;
+    if (this.opts.fullTest) for (const c of members) p.cooldowns[c] = 0;
     p.unionSeen = true;
     this.save();
     return members;
@@ -1920,6 +1924,7 @@ export class Game {
     delete this.progress.codexOrder;
     this.tracked = undefined;
     Object.assign(this.progress, fresh);
+    if (this.opts.fullTest) this.prepareFullTest();
     this.fog = loadFog('', this.data);
     this.trail = new TrailReveal();
     this.fresh.clear();
@@ -2187,6 +2192,14 @@ export class Game {
 
   /** 주인공을 바꾼다(고용하지 않았거나 정리 중이면 false). */
   debugMain(cls: ClassId): boolean { return this.applyMain(cls); }
+
+  private prepareFullTest(): void {
+    const p = this.progress;
+    for (const node of this.data.nodes) p.levels[node.id] = node.maxLevel;
+    for (const c of CLASS_ORDER) p.cooldowns[c] = 0;
+    p.cleanup = { classes: [], remaining: 0 };
+    p.autoFireOff = true; // 첫 합동기를 고르는 동안 자동 발사하지 않는다. HUD에서 다시 켤 수 있다.
+  }
 
   debugGold(n: number): void {
     this.progress.gold += n;

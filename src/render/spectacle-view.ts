@@ -119,7 +119,7 @@ export class SpectacleView implements ImpactSink {
       this.spirits.setMembers(awake, awake);
       g.position.copy(lead.actor.object.position);
       g.rotation.y = lead.actor.object.rotation.y + Math.PI;
-      this.spirits.flank(this.spiritTime, THREE.MathUtils.smoothstep(ratio, .22, .84), true);
+      this.spirits.flank(this.spiritTime, THREE.MathUtils.smoothstep(ratio, .22, .84), participants.length > 1 ? 'team' : 'solo');
     }
     const L = chargeLayers(this.tierValue, charging ? ratio : 0, this.t, this.layers);
     const full = charging && ratio >= 0.999;

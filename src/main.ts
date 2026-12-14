@@ -1,5 +1,6 @@
 // 게으른 용사 진입점. ?scene이 없으면 게임을 시작한다(?debug=1 또는 개발 서버면 window.__game).
 // ?debug=gold: 현재 진행도의 임시 복사본으로 마당에서 시작한다. 골드 +100조.
+// ?debug=full: 임시 진행도에 전 영웅·스킬 최대 강화, 합동기 대기 시간 없음.
 // 확인용 장면(?scene=…):
 //   마당 ?scene=yard|yard-e|yard-s|yard-w  집 둘레 네 방향에 서서 그쪽을 본다
 //   차지 줌 ?scene=zoom0|zoom50|zoom100  정북 조준, 확대 0 / 0.5 / 1
@@ -641,17 +642,18 @@ async function startGame(params: URLSearchParams): Promise<void> {
   await Promise.race([assets.background, new Promise((r) => setTimeout(r, MONSTER_WAIT_MS))]);
   const touch = params.get('touch') === '1' || window.matchMedia?.('(pointer: coarse)').matches === true;
   const dev = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV === true;
-  const goldTest = !show && params.getAll('debug').includes('gold');
+  const debug = params.getAll('debug');
+  const goldTest = !show && debug.includes('gold');
+  const fullTest = !show && debug.includes('full');
+  const sandbox = goldTest || fullTest;
   const kv = show ? showStorage() : storage();
   const game = new Game(
-    document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, goldTest ? temporaryStorage(kv) : kv,
-    { touch, shot: params.get('shot') === '1', title: !show && !goldTest && (params.get('shot') !== '1' || params.get('title') === '1') },
+    document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, sandbox ? temporaryStorage(kv) : kv,
+    { touch, fullTest, shot: params.get('shot') === '1', title: !show && !sandbox && (params.get('shot') !== '1' || params.get('title') === '1') },
   );
-  if (dev || params.get('debug') === '1') window.__game = game;
-  if (goldTest) {
-    document.title = '[DEV · Unsaved] ' + document.title;
-    game.debugGold(100_000_000_000_000);
-  }
+  if (dev || debug.includes('1')) window.__game = game;
+  if (sandbox) document.title = '[DEV · Unsaved] ' + document.title;
+  if (goldTest) game.debugGold(100_000_000_000_000);
   game.start();
   if (show) playUnionShow(game);
 }

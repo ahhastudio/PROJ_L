@@ -95,9 +95,14 @@
   from { box-shadow: 0 0 3px 0 rgba(255, 215, 94, 0.5); transform: scale(1); }
   to { box-shadow: 0 0 18px 5px rgba(255, 215, 94, 0.95); transform: scale(1.1); background-color: rgba(138, 106, 18, 0.85); }
 }
-/* 터치에는 스킬 버튼이 따로 있다 */
-body:has(.touch-ui.on) .hud-tree:not(.hud-mapbtn, .hud-autobtn, .hud-codexbtn),
-body:has(.touch-ui.on) :is(.hud-mapbtn, .hud-autobtn, .hud-codexbtn) .hud-tree-key { display: none !important; }
+/* 터치 세로에서는 PC와 같은 상단 스킬 아이콘을 쓴다. 가로에서만 엄지 옆 버튼을 남긴다. */
+body:has(.touch-ui.on) .hud-tree-key { display: none; }
+@media (orientation: landscape) {
+  body:has(.touch-ui.on) .hud-tree:not(.hud-mapbtn, .hud-autobtn, .hud-codexbtn) { display: none; }
+}
+@media (orientation: portrait) {
+  .touch-ui .touch-tree { display: none; }
+}
 /* 자동 발사 단추: 켜지면 밝은 초록, 꺼지면 흐리게 빗금 */
 .hud-autobtn svg { fill: #9be07a; }
 .hud-codexbtn svg { fill: #ffd668; }
@@ -291,8 +296,8 @@ body:has(.touch-ui.on) :is(.hud-mapbtn, .hud-autobtn, .hud-codexbtn) .hud-tree-k
 @media (orientation: portrait) and (max-width: 700px) {
   .hud-top { width: calc(100vw - 24px); }
   /* 비어 있는 상단 여백을 줄이고 거리 바와 합동기 표시가 있을 때만 자리를 비운다. */
-  .hud { --map: 116px; --corner-top: max(72px, calc(env(safe-area-inset-top) + 10px)); }
-  .hud:has(.yard-tally) { --corner-top: max(72px, calc(env(safe-area-inset-top) + 54px)); }
+  .hud { --map: 116px; --corner-top: max(36px, calc(env(safe-area-inset-top) + 6px)); }
+  .hud:has(.yard-tally) { --corner-top: max(56px, calc(env(safe-area-inset-top) + 54px)); }
   .hud:has(.hud-top:not(.hud-off), .hud-team:not(.hud-off)) {
     --corner-top: max(82px, calc(env(safe-area-inset-top) + 66px));
   }
@@ -300,7 +305,8 @@ body:has(.touch-ui.on) :is(.hud-mapbtn, .hud-autobtn, .hud-codexbtn) .hud-tree-k
     --corner-top: max(116px, calc(env(safe-area-inset-top) + 112px));
   }
   .hud-map { top: var(--corner-top); }
-  .hud-right { top: calc(var(--corner-top) + 8px); }
+  .hud-right { top: var(--corner-top); }
+  .hud-right .hud-tree { margin-top: 1px; }
   .hud-fast { top: calc(var(--corner-top) + var(--map) + 10px); }
   .hud-bottom { bottom: 24px; left: 12px; transform: none; align-items: flex-start; }
   .hud-charge { width: 232px; }

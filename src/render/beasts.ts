@@ -249,8 +249,9 @@ export class BeastPack {
     for (const [cls, b] of this.beasts) b.holder.visible = members.includes(cls);
   }
 
-  /** 조준 중에는 영웅 옆, 1인 발사 후에는 공격 중심을 따라간다. */
-  flank(time: number, amount: number, charging = false): void {
+  /** 1인은 조준부터 발사까지 공격 중심선을 유지하고, 합동기 준비 중에만 대형을 벌린다. */
+  flank(time: number, amount: number, mode: 'solo' | 'team' | 'flight' = 'flight'): void {
+    const charging = mode !== 'flight';
     this.splash.visible = false;
     this.group.visible = amount > 0 && this.open.length > 0;
     if (!this.group.visible) return;
@@ -263,10 +264,15 @@ export class BeastPack {
       const side = middle ? 0 : n === 4 ? (index - 1.5) * .96 : index === 0 ? -1 : 1;
       const airborne = cls === 'mage' || cls === 'archer';
       const size = (charging ? (airborne ? .22 : .36) : (airborne ? .48 : .74)) * amount;
-      const x = charging ? side * (n === 1 ? 1.33 : 1.65) + .21 * m.drift : 0;
-      const y = (charging ? (middle ? 2.65 : n === 4 && Math.abs(side) < 1 ? 2.22 : 1.25) : .03) + (airborne ? size * 1.8 : 0);
-      b.holder.position.set(x, y + m.y * size, -.86 + .42 * m.surge);
-      b.holder.rotation.set(m.pitch, m.yaw + (charging ? side * .72 : 0), m.roll);
+      const x = mode === 'team' ? side * (n === 1 ? 1.33 : 1.65) + .21 * m.drift : 0;
+      const height = mode === 'team' ? (middle ? 2.65 : n === 4 && Math.abs(side) < 1 ? 2.22 : 1.25)
+        : charging ? (airborne ? 2.45 : 2.9) : .03;
+      const y = height + (airborne ? size * 1.8 : 0);
+      // 차지 중에는 용사 앞, 발사 시에는 검기 앞날의 정중앙에 붙인다.
+      const z = mode === 'solo' ? -3.5 : -.86 + .42 * m.surge;
+      const centered = cls === 'sword' && mode !== 'team';
+      b.holder.position.set(x, y + m.y * size, centered && !charging ? 0 : z);
+      b.holder.rotation.set(m.pitch, centered ? 0 : m.yaw + (mode === 'team' ? side * .72 : 0), m.roll);
       b.body.visible = true;
       b.body.scale.setScalar(size);
       b.aura.visible = true;
