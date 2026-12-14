@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Lazy Hero · 신수 스타일 비교</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #11121c;
+        color: #f9f7f1;
+        font:
+          15px system-ui,
+          sans-serif;
+      }
+      main {
+        height: 100dvh;
+        max-width: 1600px;
+        margin: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        padding: 3vh 3vw;
+      }
+      header,
+      nav,
+      section,
+      footer,
+      aside {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      header,
+      section,
+      footer {
+        justify-content: space-between;
+      }
+      h1 {
+        font: bold italic 20px system-ui;
+        letter-spacing: -0.7px;
+        margin: 0 16px 0 0;
+        color: #ffcd62;
+      }
+      a {
+        color: #80e7e3;
+      }
+      span,
+      footer {
+        color: #aab8d0;
+      }
+      button,
+      select,
+      section a {
+        font: 650 14px system-ui;
+        background: #282b3e;
+        color: #f8f8f8;
+        border: 1px solid #424459;
+        padding: 0.61em 0.91em;
+        border-radius: 7px;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      button[aria-pressed='true'] {
+        background: #ffcc65;
+        color: #191622;
+        border-color: #ffeeae;
+      }
+      button:hover,
+      select:hover {
+        border-color: #ffcc65;
+      }
+      button:disabled {
+        opacity: 0.55;
+      }
+      article {
+        position: relative;
+        min-height: 190px;
+        flex: 1;
+        overflow: hidden;
+        border-radius: 14px;
+        background: radial-gradient(ellipse at 50% 41%, #485777, #1e253b 77%);
+      }
+      canvas {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        inset: 0;
+        touch-action: none;
+        cursor: grab;
+      }
+      canvas:active {
+        cursor: grabbing;
+      }
+      section a {
+        color: #8ee7de;
+      }
+      footer {
+        font-size: 13px;
+      }
+      aside {
+        gap: 5px;
+      }
+      #app[data-mode='both'] article {
+        background-size: 50% 100%;
+      }
+      b {
+        position: absolute;
+        z-index: 1;
+        pointer-events: none;
+        top: 14px;
+        left: 14px;
+        color: #fff;
+        font-size: 13px;
+        background: #11121cbb;
+        padding: 0.38em 0.82em;
+        border-radius: 5px;
+      }
+      #after {
+        color: #ffda85;
+      }
+      #app[data-mode='both'] #after {
+        left: calc(50% + 14px);
+      }
+      #app[data-mode='ink'] #before,
+      #app[data-mode='normal'] #after {
+        display: none;
+      }
+      #app[data-mode='both'] article:after {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 50%;
+        height: 100%;
+        width: 2px;
+        background: #11121c;
+        pointer-events: none;
+      }
+      @media (max-width: 800px) {
+        main {
+          gap: 8px;
+          padding: 14px 3vw;
+        }
+        h1 {
+          display: none;
+        }
+        button,
+        select,
+        section a {
+          padding: 0.5em 0.77em;
+          font-size: 13px;
+        }
+        footer {
+          font-size: 11px;
+        }
+        #count {
+          display: none;
+        }
+        nav,
+        aside {
+          gap: 4px;
+        }
+        header {
+          gap: 8px;
+        }
+      }
+      #app.tall[data-mode='both'] #after {
+        top: calc(50% + 14px);
+        left: 14px;
+      }
+      #app.tall[data-mode='both'] article {
+        background-size: 100% 50%;
+      }
+      #app.tall[data-mode='both'] article:after {
+        left: 0;
+        top: 50%;
+        height: 2px;
+        width: 100%;
+      }
+      #status {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        text-align: center;
+        z-index: 2;
+        background: #1e253bde;
+        color: #ffe6a6;
+      }
+      #status[hidden] {
+        display: none;
+      }
+      @media (max-height: 480px) {
+        main {
+          padding: 6px;
+          gap: 5px;
+        }
+        footer span,
+        #count,
+        h1 {
+          display: none;
+        }
+        button,
+        select,
+        section a {
+          padding: 0.35em 0.7em;
+          font-size: 12px;
+        }
+        footer {
+          font-size: 11px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main id="app" data-mode="both">
+      <header>
+        <nav>
+          <h1>LAZY HERO <small>신수 비교</small></h1>
+          <button>백호</button><button>주작</button><button>청룡</button>
+        </nav>
+        <aside>
+          <button id="normal">원본</button><button id="both" aria-pressed="true">나란히</button
+          ><button id="ink">게임풍</button>
+        </aside>
+      </header>
+      <article>
+        <div role="status" id="status">모델 불러오는 중…</div>
+        <b id="before">원본</b><b id="after">게임풍 시안</b><canvas id="screen"></canvas>
+      </article>
+      <input
+        style="accent-color: #ffcc65; width: 100%; margin: 0; cursor: pointer"
+        type="range"
+        id="time"
+        disabled
+        aria-label="동작 구간"
+        min="0"
+        max="1"
+        step="0.001"
+        value="0"
+      />
+      <section>
+        <aside>
+          <select id="select" aria-label="동작"></select
+          ><button id="pause">멈춤</button>
+        </aside>
+        <aside>
+          <button id="front">정면</button><button id="angle">사선</button
+          ><button id="side">측면</button>
+        </aside>
+        <span id="count"></span><a id="dl" hidden>원본 GLB 저장</a>
+      </section>
+      <footer>
+        <div>
+          <a id="src" target="_blank" rel="noopener"></a> ·
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener"
+            >CC BY 4.0</a
+          >
+          · 게임풍 시안은 색상·무늬·음영·윤곽선 변경
+        </div>
+        <span>드래그로 회전 · 휠 또는 두 손가락으로 확대</span>
+      </footer>
+    </main>
+
+    <script type="module" src="./src/guardian/viewer.js"></script>
+  </body>
+</html>

@@ -1,0 +1,8 @@
+원본 3D 모델 3종 · vinish.dev · CC BY 4.0
+https://creativecommons.org/licenses/by/4.0/
+
+"White Tiger" by vinish.dev (https://vinish.dev/free-3d-models/big-cats), CC BY 4.0
+"Phoenix" by vinish.dev (https://vinish.dev/free-3d-models/mythical-creatures), CC BY 4.0
+"Eastern Dragon" by vinish.dev (https://vinish.dev/free-3d-models/dragons), CC BY 4.0
+
+원본 GLB와 애니메이션은 그대로 유지합니다. guardian.html의 게임풍 시안에서는 색상, 무늬, 조명, 윤곽선을 변경합니다.
