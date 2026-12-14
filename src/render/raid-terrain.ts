@@ -81,7 +81,7 @@ function groundTint({ bearing, theme, obstacles, seed }: RaidTerrain) {
 }
 
 export function raidLandscape(terrain: RaidTerrain, models: Record<PropKind, PropModel>) {
-  if (terrain.flood) return floodLandscape(terrain.flood,models,terrain.seed);
+  if (terrain.flood) return floodLandscape(terrain.flood,models,terrain.seed,rampart);
   const root = new THREE.Group();
   const rng = new Rng(terrain.seed);
   const { theme, bearing } = terrain;

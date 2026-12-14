@@ -192,7 +192,7 @@ export class RaidClock {
   private t = 0;
 
   constructor(private readonly warnSeconds: number, private readonly lingerSeconds: number, private readonly placeSeconds = 0) {
-    this.phase = placeSeconds > 0 ? 'place' : 'warn';
+    this.phase = placeSeconds > 0 ? 'place' : warnSeconds > 0 ? 'warn' : 'fight';
   }
 
   /** 배치에 남은 시간(초). */

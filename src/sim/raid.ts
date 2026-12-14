@@ -1,4 +1,4 @@
-import { FLOOD_COUNT, FloodHorde } from './flood';
+import { FloodHorde, type FloodSetup } from './flood';
 import { RelicCombat, relicReach } from './relic-combat';
 import { companions } from './companions';
 import { toWorld } from './field';
@@ -89,18 +89,18 @@ export class RaidSim {
   private gold = 0;
 
   constructor(private readonly data: GameData, raidIndex: number, seed: number, readonly foe: FoeId | null = null,
-    layout?: Partial<Record<Placeable, number>>, population?: Population, flood = false) {
+    layout?: Partial<Record<Placeable, number>>, population?: Population, flood?: FloodSetup) {
     this.shotNo = seed;
     const rng = new Rng(seed);
     const r = data.balance.raid;
     // 화가 나서 온 무리(기사단·용·해골)는 언제나 같은 크기다
     const order = foe ? data.balance.foes[foe] : null;
     const size = order ? { ...order, tier: 0, budget: order.count, hpFactor: order.hp } : raidSize(raidIndex, data);
-    if (flood) size.count = FLOOD_COUNT;
+    if (flood) size.count = flood.count;
     const gate = order ? order.r : data.zones.gatekeepers[size.tier];
     const types = order ? [order.type] : data.zones.zones.find((z) => z.from === gate)!.types;
     const share = size.budget / size.count;
-    const bearing = order ? Math.atan2(order.from[0], order.from[1]) : rng.range(0, 2 * Math.PI);
+    const bearing = flood?.bearing ?? (order ? Math.atan2(order.from[0], order.from[1]) : rng.range(0, 2 * Math.PI));
     const draft = population?.muster(size.count, bearing, !!order, gate);
     this.bearing = draft?.bearing ?? bearing;
     // 인원이 줄어도 한 마리 체력·보상 및 원래 방어선의 허용 누수량은 그대로 둔다.
@@ -110,7 +110,7 @@ export class RaidSim {
       const s = this.bearing + k * r.spread;
       this.streams.push(s);
     }
-    this.terrain = raidTerrain(data, this.bearing, this.streams, seed, flood);
+    this.terrain = raidTerrain(data, this.bearing, this.streams, seed, !!flood);
     // 하나의 넓은 전선. 앞쪽에 더 많이 모이되 선두가 직선으로 잘리지 않게 굴곡을 준다.
     const phase = new Rng(seed ^ 0x11bca4).range(0, Math.PI * 2);
     for (let i = 0; i < count; i++) {

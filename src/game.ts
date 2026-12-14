@@ -1,4 +1,4 @@
-import { FLOOD_HZ } from './sim/flood';
+import { FLOOD_HZ, type FloodSetup } from './sim/flood';
 import { setLanguage, tr } from './i18n';
 // 게임 본체: 마당(걷기·조준·차지) → 판(기술 비행, 고정 간격 진행) → 결과 → 스킬트리 → 마당, 그리고 마당 ↔ 스킬트리.
 // 결과를 닫을 때 습격 준비가 됐으면 습격(경고 → 마당에서 연사 → 습격 결과 → 스킬트리), 처음 마왕을 쓰러뜨린 판 뒤에는 엔딩.
@@ -82,8 +82,8 @@ export interface GameOptions {
   title?: boolean;
   /** 임시 세이브에서 전 스킬과 합동기를 자유롭게 시험한다. */
   fullTest?: boolean;
-  /** ?debug=flood starts a disposable 100,000-monster raid. */
-  flood?: boolean;
+  /** ?debug=flood starts a disposable stress-test raid. */
+  flood?: FloodSetup;
 }
 
 /** 한 프레임에 돌리는 고정 단계의 상한(60Hz 기준 프레임당 sim 8초). */
@@ -401,7 +401,8 @@ export class Game {
     });
     this.progress = loadProgress(this.kv, this.data);
     if (opts.flood) {
-      this.progress.runs = 4;
+      this.progress.runs = 4 + opts.flood.variant;
+      this.progress.foePending = opts.flood.foe;
       Object.assign(this.progress.levels, { sword_wide: 2, common_charge: 5 });
     }
     if (opts.fullTest) this.prepareFullTest();
@@ -481,8 +482,7 @@ export class Game {
   start(): void {
     if (this.opts.flood) {
       this.flow.mode = 'raid';
-      this.input.suspend();
-      this.startRaid();
+      this.startRaid(true);
     } else if (this.opts.title) this.openTitle();
     this.tick(1 / 60);
     this.rig.snap();
@@ -1598,7 +1598,7 @@ export class Game {
   // ---------- 습격 ----------
 
   /** 습격 시작: 몬스터가 한 방향에서 멀리 서 있고, 집 방어 경고 동안은 움직이지 않는다. */
-  private startRaid(): void {
+  private startRaid(immediate = false): void {
     const p = this.progress;
     const b = this.data.balance;
     this.effects.setBeasts(openBeasts(p, this.data), false);
@@ -1622,14 +1622,19 @@ export class Game {
     this.input.setTouchButtons({ fire: false, tree: false });
     this.charge = this.zoom = 0;
     const placing = this.stats.active.length > 0 || this.ownedItems().length > 0;
-    const clock = new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds, placing ? b.raid.placeSeconds : 0);
+    const clock = immediate
+      ? new RaidClock(0, b.raid.lingerSeconds)
+      : new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds, placing ? b.raid.placeSeconds : 0);
     const stepper = sim.terrain.flood ? new FixedStepper(1 / FLOOD_HZ, 4) : this.stepper;
-    this.raid = { sim, clock, stepper, pullback: 0, info: null, paid: 0 };
+    this.raid = { sim, clock, stepper, pullback: immediate ? 1 : 0, info: null, paid: 0 };
     // 몰려오는 쪽을 보고 시작한다
     this.aim = this.viewBearing = sim.bearing;
     this.placeParty();
     this.raid.info = nearestRaider(sim.monsters, this.x, this.y);
-    if (placing) {
+    if (clock.fighting) {
+      this.input.resume();
+      this.raidCamera();
+    } else if (placing) {
       this.raidPlace.open((key, i) => {
         sim.place(key, i);
         p.raidLayout = sim.layout();
