@@ -399,26 +399,35 @@ export class Party {
     this.formBack = this.backOff();
     const fit = (x: number, y: number) => clampToYard(x, y, this.balance);
     for (const h of this.heroes) {
-      if (h === lead || !h.settled || h.cleaning || this.posted(h.cls)) continue;
       h.awake = Math.max(0, h.awake - dt);
+      if (h === lead || !h.settled || h.cleaning || this.posted(h.cls)) continue;
       const w = h.walker;
-      if (!this.roaming(h)) {
+      if (this.resting && h.awake <= 0) {
+        // 쉬는 시간이 되면 먼 목적지까지 걸어가지 않고 그 자리에서 멈춘다.
+        w.seek(w.x, w.y, w.facing, dt, fit);
+      } else if (!this.roaming(h)) {
         const [tx, ty] = this.spotOf(h.cls, this.balance);
         w.seek(tx, ty, this.bearing, dt, fit, charging ? DASH : HURRY);
       } else if (h.awake > 0) w.seek(w.x, w.y, h.shotBearing, dt, fit);
       else {
         const s = this.roam.spot(h.cls);
         w.seek(s.x, s.y, s.facing, dt, fit, STROLL);
-        // 다 같이 노는 중이면 자리를 옮기지 않는다
-        if (!this.resting) this.roam.step(h.cls, Math.hypot(s.x - w.x, s.y - w.y) < ARRIVED, dt, { x: this.x, y: this.y });
+        this.roam.step(h.cls, Math.hypot(s.x - w.x, s.y - w.y) < ARRIVED, dt, { x: this.x, y: this.y });
       }
     }
     this.place();
   }
 
+  /** 실제 휴식 동작과 초상화 표시를 맞춘다. 이동이나 공격이 끝난 뒤부터 표시한다. */
+  get restingHeroes(): readonly ClassId[] {
+    if (!this.resting && !this.loafing) return [];
+    return this.heroes.filter(h => h.visible && h.loop === 'rest').map(h => h.cls);
+  }
+
   private restingNow(h: Hero): boolean {
-    if (this.roaming(h) && h.awake > 0) return false;
-    return this.resting || (this.loafing && h.cls === this.mainCls) || (this.roaming(h) && this.roam.spot(h.cls).act === 'rest');
+    if (h.awake > 0 || h.swing > 0) return false;
+    // 동료의 휴식 자세는 공격과 수입을 멈추는 타이머에만 맞춘다.
+    return this.resting || (this.loafing && h.cls === this.mainCls);
   }
 
   /** 자리·방향·반복 동작을 지금 상태에 맞춘다. 도형 배우는 +z가 앞이라 방위에 반 바퀴를 더한다. */

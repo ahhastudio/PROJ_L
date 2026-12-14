@@ -1,29 +1,29 @@
-// 동료들이 마당에서 제멋대로 노는 자리(순수 계산): 한 자리에 눕거나 서 있다가 어슬렁어슬렁 다른 자리로 간다.
+// 동료들이 마당에서 제멋대로 노는 자리(순수 계산): 한 자리에 머물다가 어슬렁어슬렁 다른 자리로 간다.
 import type { ClassId } from '../sim/types';
 
-export interface RoamSpot { x: number; y: number; /** 바라보는 방위 */ facing: number; act: 'rest' | 'idle'; /** 머무는 시간(초) */ seconds: number; }
+export interface RoamSpot { x: number; y: number; /** 바라보는 방위 */ facing: number; /** 머무는 시간(초) */ seconds: number; }
 
 const DEG = Math.PI / 180;
 /** 집에서 방위 deg 쪽 r m. out이면 바깥(소품)을, 아니면 집 쪽을 본다. */
-function spot(r: number, deg: number, act: RoamSpot['act'], seconds: number, out: boolean): RoamSpot {
+function spot(r: number, deg: number, seconds: number, out: boolean): RoamSpot {
   const b = deg * DEG;
-  return { x: r * Math.sin(b), y: r * Math.cos(b), facing: out ? b : b + Math.PI, act, seconds };
+  return { x: r * Math.sin(b), y: r * Math.cos(b), facing: out ? b : b + Math.PI, seconds };
 }
 
 /** 소품 배치(yard.ts)에 맞춘 자리. */
 export const ROAM_SPOTS: readonly RoamSpot[] = [
-  spot(8.4, 36, 'rest', 16, true),      // 벤치 앞
-  spot(9.2, 55, 'rest', 18, false),     // 나무 그늘
-  spot(7.7, 68, 'idle', 6, false),      // 나무통 옆
-  spot(8.0, 110, 'rest', 14, true),     // 동쪽 풀밭
-  spot(7.2, 138, 'idle', 8, true),      // 텃밭 구경
-  spot(9.4, 168, 'idle', 6, true),      // 우물
-  spot(8.6, 208, 'idle', 8, true),      // 빨래
-  spot(9.2, 246, 'rest', 16, false),    // 장작더미
-  spot(8.2, 278, 'rest', 18, true),     // 서쪽 풀밭
-  spot(8.8, 312, 'rest', 18, true),     // 해먹
-  spot(9.8, 340, 'idle', 6, true),      // 울타리 너머 구경
-  spot(6.6, 18, 'rest', 14, true),      // 현관 앞
+  spot(8.4, 36, 16, true),      // 벤치 앞
+  spot(9.2, 55, 18, false),     // 나무 그늘
+  spot(7.7, 68, 6, false),      // 나무통 옆
+  spot(8.0, 110, 14, true),     // 동쪽 풀밭
+  spot(7.2, 138, 8, true),      // 텃밭 구경
+  spot(9.4, 168, 6, true),      // 우물
+  spot(8.6, 208, 8, true),      // 빨래
+  spot(9.2, 246, 16, false),    // 장작더미
+  spot(8.2, 278, 18, true),     // 서쪽 풀밭
+  spot(8.8, 312, 18, true),     // 해먹
+  spot(9.8, 340, 6, true),      // 울타리 너머 구경
+  spot(6.6, 18, 14, true),      // 현관 앞
 ];
 
 const START: Record<ClassId, number> = { sword: 11, archer: 9, mage: 1, priest: 7 };

@@ -617,9 +617,10 @@ export class Game {
       if (this.run?.finalAim) hud.guardianCut = this.spectacle.cutIn.progress;
     }
     if (hud.phase === 'yard' && !hud.raid && !hud.teamName) hud.run = this.yardTally.value;
+    this.party.update(dt);
+    if (this.flow.mode === 'yard') hud.resting = this.party.restingHeroes;
     this.hud.update(hud);
     this.input.touchButton('tree')?.classList.toggle('glow', hud.canBuy);
-    this.party.update(dt);
     this.rig.update(dt);
     // 마당 가림: 마당·공격 박자 동안은 파티 전원을, 그 밖에는 초점을 가리지 않게
     const holding = yardViewHeld(mode, this.beat.holdsYard);
@@ -632,7 +633,7 @@ export class Game {
     this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt);
     this.horde.update(this.rig.focusX, this.rig.focusY, this.fxDt);
     this.effects.update(this.fxDt);
-    const flying = this.flow.mode === 'run' && this.beat.phase === 'follow' && !this.scene && !this.humanFall && !this.run?.sim.finished;
+    const flying = this.flow.mode === 'run' && this.run?.launch.chargeRatio === 1 && this.beat.phase === 'follow' && !this.scene && !this.humanFall && !this.run?.sim.finished;
     this.sounds.frame(this.flow.mode === 'yard' ? this.charge : 0, flying ? this.run?.speed ?? 0 : 0, this.effects.quiet);
   }
 
@@ -738,10 +739,15 @@ export class Game {
       // 유물: 풀차지·자동 발사·다섯 번째 발사 위력
       const boost = launchBoost(this.stats.relic, shot.chargeRatio, !!shot.auto, this.shotNo++);
       const launch = { ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch, boost, shotNo: this.shotNo - 1 };
-      // 자동 발사와 덜 모은 공격은 마당에 머문 채 날린다. 끝까지 모은 공격과 합동기만 카메라가 따라간다.
-      // 동시 공격 한도에 이르면 자동 발사는 이번은 쉬고, 직접 쏜 공격은 카메라가 따라간다
-      if (shot.auto) this.launchFromYard(launch);
-      else if (shot.chargeRatio >= 1 || this.pick.joined.length > 0 || !this.launchFromYard(launch)) { this.startRun(launch); return; }
+      // 자동 발사 한도는 노드로 정한다. 직접 연타하면 남은 자리를 먼저 써서 마당 조작을 유지한다.
+      if (shot.auto) {
+        if (this.hasShotSlot()) this.launchFromYard(launch);
+      } else if (shot.chargeRatio < 1 && !this.pick.joined.length && this.stowed.length < MAX_BACKGROUND_SHOTS) {
+        this.launchFromYard(launch);
+      } else {
+        this.startRun(launch);
+        return;
+      }
     }
     this.charge = this.flow.chargeRatio(tune);
     this.zoom = chargeZoom(this.charge);
@@ -996,7 +1002,7 @@ export class Game {
     if (this.spectacle.launch(launch.chargeRatio, union?.members)) this.sounds.startCut();
     this.beat.start(beatSeconds(this.spectacle.tier, this.data.balance.spectacle), union !== null);
     this.party.setCharge(union ? 1 : 0, union?.members);
-    const open = union ? openBeasts(p, this.data) : [];
+    const open = union && launch.chargeRatio >= 1 ? openBeasts(p, this.data) : [];
     this.effects.setBeasts(open);
     this.beastShot = -1;
     this.beastFlight.start(union ? union.members.filter((c) => open.includes(c)).length : 0);
@@ -1036,7 +1042,14 @@ export class Game {
     const sim = r.sim;
     if (this.humanFall) { this.castleFallFrame(dt); return; }
     if (this.scene) { this.sceneFrame(dt); return; }
-    if (this.stowGate.update(s) && this.canStow(r)) { this.stow(r); return; }
+    // 미완충 합동기는 컷인과 발사 동작까지 보여 준다. 연타로 세 자리가 다 찬 경우도
+    // 마당에 머물며, 자리가 나면 추적 없이 남은 공격을 넘긴다.
+    const follow = r.launch.chargeRatio >= 1;
+    if (!follow && !this.beat.holdsYard && (sim.finished || this.stowed.length < MAX_BACKGROUND_SHOTS)) {
+      this.stow(r);
+      return;
+    }
+    if (follow && this.stowGate.update(s) && this.canStow(r)) { this.stow(r); return; }
     // 컷인·신수 연출 건너뛰기(발사 입력의 누르기만 읽는다: 입력 상태는 그대로)
     const skip = s.firePressed || this.cutTap;
     if (skip) { this.sounds.skipCut(); this.spectacle.skip(); this.effects.skipBeasts(); }
@@ -1068,7 +1081,7 @@ export class Game {
     // 카메라가 따라붙기 전에 기술이 달아나지 않게(앞쪽에서 부서지는 것을 놓치지 않는다)
     r.scale = Math.min(r.scale, launchSpeedCap(r.flown, beatSeconds(this.spectacle.tier, this.data.balance.spectacle)) / r.stats.flightSpeed);
     this.effects.quiet = r.scale > QUIET_SCALE;
-    this.steerFrame(s, dt, r);
+    if (follow) this.steerFrame(s, dt, r);
     // 공격 동작이 무기를 휘두르는 때에 맞춰 기술이 나간다
     const n = this.beat.phase === 'beat' && this.beat.elapsed < STRIKE_AT ? 0 : this.stepper.advance(fx, r.scale);
     this.stepsTotal += n;
@@ -1078,10 +1091,10 @@ export class Game {
     // 이벤트는 만들어진 그 단계에서 곧바로 화면에 넘긴다(다음 판의 같은 번호 몬스터에 늦게 닿지 않게)
     for (let i = 0; i < n && !sim.finished && !this.humanFall && !this.scene; i++) {
       for (const e of sim.step(step)) this.onSimEvent(r, e);
-      this.checkWonders(r);
+      if (follow) this.checkWonders(r);
     }
     const speed = r.stats.flightSpeed * r.scale;
-    this.rig.drama = sim.union && !sim.finished ? 1 : 0;
+    this.rig.drama = follow && sim.union && !sim.finished ? 1 : 0;
     if (!sim.finished) r.speed = speed;
     this.effects.setFlightSpeed(speed);
     this.effects.sync(sim.projectiles);
@@ -1089,13 +1102,14 @@ export class Game {
     if (sim.finished && this.endsStory(r)) { this.endRun(); return; }
     // 컷인(시간이 멈춘 사이)과 공격 박자 동안 카메라는 확대를 풀며 마당 백뷰로 파티를 붙잡고,
     // 박자가 끝나면 추적 카메라로 부드럽게 넘어간다(CameraRig 모드 섞기, 그동안 기술은 이미 날아가고 있다)
-    if (this.beat.holdsYard) this.rig.setYard(r.launch.ox, r.launch.oy, r.launch.bearing, 0, this.pitch);
+    if (!follow || this.beat.holdsYard) this.rig.setYard(r.launch.ox, r.launch.oy, r.launch.bearing, 0, this.pitch);
     else if (beast) this.beastCamera(r, beast.seconds, beast.beasts, beast.h);
     else {
       this.followLead(dt);
       if (this.beastFlight.cutsBack) this.rig.snap();
     }
-    this.spectacle.run(dt, speed, !sim.finished, this.effects.chainLevel);
+    this.spectacle.run(dt, speed, follow && !sim.finished, this.effects.chainLevel);
+    if (!follow) return;
     if (sim.finished) {
       r.linger += dt;
       if (r.linger >= LINGER_SECONDS - FADE_OUT && !this.endsStory(r) && !this.bestAhead(r)) this.blackout.close();
@@ -1216,7 +1230,8 @@ export class Game {
       this.freezeOnKill = null;
     }
     if (m.type === 'humanCastle') {
-      this.humanFall = true;
+      if (r.launch.chargeRatio >= 1) this.humanFall = true;
+      else this.world.setHumanCollapse(1);
       this.audio.play('castle', .95);
       this.hud.goldBurst(e.gold, 'Human Castle Taken!');
     }
@@ -1378,7 +1393,7 @@ export class Game {
 
   /** 추적 중이던 공격은 그대로 두고 마당으로 돌아온다. */
   private stow(r: RunState): void {
-    this.keepFlying(r, false);
+    this.keepFlying(r, r.launch.chargeRatio < 1);
     this.yardTally.add(r.kills, r.gold);
     this.flow.finishRun();
     this.flow.closeResult('yard');
@@ -1401,8 +1416,7 @@ export class Game {
   }
 
   /** 자동 발사와 덜 모은 공격은 카메라를 마당에 둔다. */
-  private launchFromYard(launch: Launch): boolean {
-    if (!this.hasShotSlot() || this.title || this.intro) return false;
+  private launchFromYard(launch: Launch): void {
     const p = this.progress;
     const stats = computeStats(p, this.data);
     const taken = this.stowed.flatMap((x) => x.run.sim.result().landmarksKilled);
@@ -1425,7 +1439,6 @@ export class Game {
     });
     this.effects.onEvent({ type: 'launch', cls: stats.main, projId: id }, this.companionShots);
     this.view.setField(this.fieldSeed(), p.landmarksDone);
-    return true;
   }
 
   /** 마당에서 날린 공격도 각자 고정 간격으로 진행하고 정산한다. */
