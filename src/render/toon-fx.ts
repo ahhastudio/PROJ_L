@@ -179,11 +179,12 @@ function streakGeometry(): THREE.BufferGeometry {
 }
 
 /** 붓으로 그린 효과는 자체 먹선을 쓴다. 깊이를 검사하되 기록하지 않아 뒤쪽 경계가 잉크 후처리로 다시 그려지지 않는다. */
-function painted(geo: THREE.BufferGeometry, c: FxColors, order: number, body: string): THREE.Mesh {
+function painted(geo: THREE.BufferGeometry, c: FxColors, order: number, body: string, motion = ''): THREE.Mesh {
   const material = new THREE.ShaderMaterial({
     uniforms: uniforms(c), side: THREE.DoubleSide, transparent: true, depthWrite: false,
     vertexShader: /* glsl */ `${VERT_HEAD}
-void main() { vec3 q = position; ${VERT_TAIL}`,
+uniform float uTime;
+void main() { vec3 q = position; ${motion} ${VERT_TAIL}`,
     fragmentShader: /* glsl */ `${FRAG_HEAD}
 void main() {
   ${body}
@@ -194,6 +195,67 @@ void main() {
   mesh.renderOrder = order;
   return mesh;
 }
+
+/** 비행용 화염탄. -Z의 둥근 머리에서 +Z로 좁아지는 입체 심과 뒤로 찢어지는 다섯 줄기. */
+export function makeFlyingFire(): { core: THREE.Mesh; tail: THREE.Mesh } {
+  const profile: THREE.Vector2[] = [];
+  for (let i = 0; i <= 12; i++) {
+    const a = i / 12 * Math.PI / 2;
+    profile.push(new THREE.Vector2(Math.sin(a), -Math.cos(a) * 1.15));
+  }
+  for (let i = 1; i <= 14; i++) {
+    const t = i / 14;
+    profile.push(new THREE.Vector2(Math.cos(t * Math.PI / 2), t * 2.45));
+  }
+  const core = painted(new THREE.LatheGeometry(profile, 32).rotateX(Math.PI / 2), FIRE, 2, /* glsl */ `
+  float rim = abs(dot(normalize(vN),normalize(vV)));
+  float stream = n3(vec3(vP.xy*3.,vP.z*1.2-uTime*8.));
+  float heat = rim + .51*(stream-.45) - .115*max(vP.z,0.);
+  vec3 col = heat > .41 ? uHot : heat > .17 ? uWarm : uDeep;
+  if (rim < .18) col = uInk;
+  if (rim > .22 && heat > .59) col = mix(uHot,vec3(1.),.75);
+  gl_FragColor = vec4(col,1.);`);
+  (core.material as THREE.ShaderMaterial).side = THREE.FrontSide;
+  // 등 뒤에서도 심과 양옆의 불길이 따로 읽히도록 폭과 길이가 다른 곡면 띠를 한 번에 그린다.
+  const pos: number[] = [], uv: number[] = [], index: number[] = [];
+  const strands = [
+    // 옆, 높이, 뒤로 뻗은 길이, 반폭, 기울기
+    [0, -.22, 7.9, .89, 0], [-.75, .22, 5.8, .5, .58], [.74, .1, 6.7, .46, -.48],
+    [-.54, -.4, 4.6, .42, -.75], [.46, -.23, 5.25, .39, .83],
+  ];
+  strands.forEach(([x, y, length, width, tilt], strand) => {
+    for (let j = 0; j <= 20; j++) {
+      const t = j / 20, base = pos.length / 3;
+      const wave = Math.sin(t * 8 + strand * 2.8) * t;
+      for (const sign of [-1, 1]) {
+        const w = sign * width * (1 - t * .75);
+        pos.push(x * (1 + t * .54) + .28 * wave + w, y + .22 * wave + tilt * w, t * length);
+        uv.push(sign, t);
+      }
+      if (j > 0) index.push(base - 2, base - 1, base, base, base - 1, base + 1);
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  const tail = painted(geo, FIRE, 1, /* glsl */ `
+  float t = vUv.y;
+  float flow = vP.z*1.3-uTime*12.;
+  float tear = n3(vec3(vP.xy*2.7,flow));
+  float x = abs(vUv.x + t*.29*sin(flow*.9+vP.x*3.));
+  float edge = x+.5*t+.7*(.48-tear)*t;
+  if (edge > 1. || t > .67+.37*tear) discard;
+  vec3 col = edge < .34 ? uHot : edge < .67 ? uWarm : edge < .9 ? uDeep : uInk;
+  float alpha = 1.-smoothstep(.26+.29*uEnergy,.53+.47*uEnergy,t);
+  gl_FragColor = vec4(col,alpha);`, /* glsl */ `
+  float sweep = position.z*1.9-uTime*15.;
+  q.xy += vec2(.14*sin(sweep),.085*cos(sweep*.76))*uv.y;
+  q.z += .33*sin(sweep*.6+position.x*1.5)*uv.y;`);
+  return { core, tail };
+}
+
 
 /** 뒤로 흐르는 잔광. 빛의 심 양쪽에 가느다란 획이 갈라져 나가며 끊긴다. */
 export function makeWake(c: FxColors, width: number, length: number): THREE.Mesh {

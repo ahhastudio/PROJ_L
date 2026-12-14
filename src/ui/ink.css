@@ -60,7 +60,7 @@ body .touch-knob { background: var(--paper); border: 3px solid var(--ink); box-s
 
 /* ── 얼굴 칸 ── */
 body .hud-slot, body .hud-slot.main { border: 4px solid var(--ink); border-radius: var(--wob); background: var(--sheet); box-shadow: var(--drop); }
-body .hud-slot .hud-slot-icon { border-radius: 9px 6px 11px 5px / 6px 10px 5px 9px; }
+body .hud-slot { --slot-inner: 9px 5px 11px 4px / 5px 10px 4px 9px; }
 body .hud-slot:not([data-state='locked']):not([data-state='cleaning']) .hud-slot-icon::after { content: ''; position: absolute; inset: 0; background: var(--hatch); mask: linear-gradient(135deg, transparent 58%, #000 100%); -webkit-mask: linear-gradient(135deg, transparent 58%, #000 100%); }
 body .hud-slot.main { box-shadow: 0 0 0 3px #ffd24a, 0 0 0 6px var(--ink), 6px 8px 0 rgba(29, 20, 32, 0.7); }
 body .hud-slots { gap: 14px; }
@@ -69,7 +69,6 @@ body .hud-slot.ready { animation-name: ink-ready; }
 body .hud-slot.ready.fresh { animation-name: ink-ready, hud-fresh; }
 @keyframes ink-ready { from { box-shadow: 0 0 0 0 var(--c), var(--drop); } to { box-shadow: 0 0 0 5px var(--c), var(--drop); } }
 body .hud-slot.joined { transform: translateY(-6px) rotate(-2deg); border-color: #fff8e4; outline: 3px solid var(--ink); }
-body .hud-slot.cooling::after { border-radius: 8px; background: conic-gradient(rgba(29, 20, 32, 0.74) var(--wait, 0deg), transparent 0); }
 body .hud-slot-sub { color: #fff6e0; font-size: 11px; font-weight: 900; }
 body .hud-slot-key { font-size: 12px; font-weight: 900; color: #fff6e0; z-index: 1; left: 3px; }
 body .hud-slot-star { z-index: 1; font-size: 15px; }

@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { BeastPack } from '../../src/render/beasts';
+import { beastPhase } from '../../src/beast-phase';
+import { CLASS_ORDER } from '../../src/sim/types';
 import { CameraRig } from '../../src/render/camera';
 import type { Stage } from '../../src/render/scene';
 import { MAKERS, bindEnergy, flightEnergy, setArrowWidth, setWaveScale } from '../../src/render/skill-visuals';
@@ -11,6 +14,45 @@ vi.mock(import('../../src/render/toon'), async (original) => ({
   ...await original(),
   glowTexture: () => new THREE.CanvasTexture({} as HTMLCanvasElement),
 }));
+
+vi.mock('../../src/render/prop-assets', () => ({
+  bakedProp: () => new THREE.BufferGeometry(),
+}));
+
+describe('신수 동행', () => {
+  it.each(CLASS_ORDER)('%s 차지 중에는 옆에 서고 발사 후에는 공격 중심을 유지한다', cls => {
+    const pack = new BeastPack();
+    pack.setMembers([cls], [cls]);
+    const actor = pack.group.children.find(c => c.visible && c instanceof THREE.Group)!;
+    pack.flank(.3, 1, true);
+    expect(Math.abs(actor.position.x)).toBeGreaterThan(1);
+    for (const time of [0, .12, .6, 1.4]) {
+      pack.flank(time, 1);
+      expect(actor.position.x).toBe(0);
+    }
+  });
+
+  it.each([2, 3])('%i인 합동기는 열린 신수만 같은 방향으로 돌며 지면 위에 남는다', n => {
+    const pack = new BeastPack();
+    const members = CLASS_ORDER.slice(0, n);
+    const phase = beastPhase(Infinity, n);
+    const height = 2.2;
+    pack.setMembers(members, members.slice(1));
+    const actors = pack.group.children.filter(c => c.visible && c instanceof THREE.Group);
+    expect(actors).toHaveLength(n);
+    for (let step = 0; step < 12; step++) {
+      const spin = step * Math.PI / 6;
+      pack.update(phase, step / 12, spin, 3.22, true, height);
+      actors.forEach((actor, i) => {
+        expect(actor.children[0].visible).toBe(i > 0);
+        const angle = spin + i * 2 * Math.PI / n;
+        expect(actor.position.x).toBeCloseTo(3.22 * 1.47 * Math.cos(angle));
+        expect(actor.position.y + height).toBeGreaterThan(1.5);
+        expect(actor.rotation.z).toBeCloseTo(angle - Math.PI / 2);
+      });
+    }
+  });
+});
 
 describe('공격 이펙트', () => {
   it('검기는 폭과 추적 거리가 변해도 앞날 전체가 수평이고 중앙이 진행 방향으로 앞선다', () => {
@@ -113,6 +155,21 @@ describe('공격 이펙트', () => {
     setArrowWidth(v, 0.5);
     expect(arrow.scale.toArray()).toEqual([1, 1, 1]);
     expect(v.height).toBe(height);
+  });
+
+  it('파이어볼의 앞은 입체로 둥글고 꼬리는 비행 방향의 뒤로만 뻗는다', () => {
+    const v = MAKERS.mage();
+    const core = v.anim[0] as THREE.Mesh, tail = v.anim[3] as THREE.Mesh;
+    const front = new THREE.Box3().setFromObject(core);
+    const wake = new THREE.Box3().setFromObject(tail);
+    expect(front.min.z).toBeLessThan(-.8);
+    expect(front.max.z).toBeGreaterThan(1);
+    expect(wake.min.z).toBeGreaterThanOrEqual(0);
+    expect(wake.max.z).toBeGreaterThan(6);
+    expect(wake.max.y).toBeLessThan(1);
+    v.group.rotation.y = -Math.PI / 2;
+    const turned = new THREE.Box3().setFromObject(v.group);
+    expect(turned.min.x).toBeLessThan(-6);
   });
 
   it('화살, 불덩이, 폭발은 가려짐을 검사하되 잉크 후처리에 깊이를 남기지 않는다', () => {

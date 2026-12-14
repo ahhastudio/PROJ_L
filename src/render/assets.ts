@@ -36,7 +36,7 @@ export interface Actor {
   setVisitorPose?(pose: VisitorPose | null, phase: number): void;
   setSwordReach?(reach: number | null, lift?: number): void;
   /** 합동기 컷 전용. 3인일 때는 왼쪽·오른쪽·주인공 순서. null이면 본 장면 자세로 복귀. */
-  setCutPose?(t: number | null, trioSlot?: number, squadSlot?: number): void;
+  setCutPose?(t: number | null, slot?: number, count?: number): void;
 }
 
 export type RestStyle = 'lie' | 'seat';
@@ -956,10 +956,10 @@ class GlbActor implements Actor {
     return tex;
   }
 
-  setCutPose(t: number | null, trioSlot?: number, squadSlot?: number): void {
+  setCutPose(t: number | null, slot = 0, count = 2): void {
     if (!this.cls) return;
     // 애니메이션 믹서와 일반 차지 자세의 저장본을 건드리지 않는다.
-    const joints = this.cutJoints ??= [...this.bones, ...['thigh_r', 'calf_r', 'foot_r', 'thigh_l', 'calf_l', 'foot_l']
+    const joints = this.cutJoints ??= [...this.bones, ...['thigh_r', 'calf_r', 'foot_r', 'thigh_l', 'calf_l', 'foot_l', 'spine_03', 'Head']
       .map(name => this.act.getObjectByName(name) ?? null)];
     const saved = this.cutBones ??= joints.map(() => new THREE.Quaternion());
     if (t === null) {
@@ -974,7 +974,8 @@ class GlbActor implements Actor {
     if (this.face) {
       this.cutFace = this.face.offset.x;
       this.face.offset.x = FACES.indexOf('fierce') / FACES.length;
-      if (this.faceMaterial && squadSlot !== undefined && t >= .115 + .032 * squadSlot) {
+      const shout = count === 4 ? t >= .115 + .032 * slot : count === 2 && t >= (slot ? .42 : .55);
+      if (this.faceMaterial && shout) {
         this.faceMaterial.map = this.shoutFace();
         this.lowerBeard();
       }
@@ -982,8 +983,8 @@ class GlbActor implements Actor {
     this.object.updateWorldMatrix(true, true);
     this.act.getWorldQuaternion(this.qa);
     const [, upR, loR, upL, loL] = this.bones;
-    if (squadSlot !== undefined) {
-      const side = squadSlot % 2 ? -1 : 1;
+    if (count === 4) {
+      const side = slot % 2 ? -1 : 1;
       const push = THREE.MathUtils.smoothstep(t, .27, .57);
       const lift = -.64 + .48 * push + .3 * THREE.MathUtils.smoothstep(t, .77, .87);
       this.aimBone(upR, loR, [side * .46 - .3, lift, .72], 1);
@@ -992,13 +993,13 @@ class GlbActor implements Actor {
       this.aimBone(loL, this.handL, [side * .65, .52 - .64 * push, 1], 1);
       return;
     }
-    if (trioSlot !== undefined) {
+    if (count === 3) {
       // 자기 차례에만 팔을 당겼다가 내뻗는다. 두 동료는 서로 반대 손으로 치고 주인공은 양손으로 마무리한다.
-      const phase = t - TRIO_STRIKES[trioSlot];
+      const phase = t - TRIO_STRIKES[slot];
       const pull = THREE.MathUtils.smoothstep(phase, -.19, -.09);
       const push = THREE.MathUtils.smoothstep(phase, -.085, .01);
       const bank = THREE.MathUtils.smoothstep(phase, .016, .145);
-      const side = trioSlot === 2 ? 0 : trioSlot === 0 ? 1 : -1;
+      const side = slot === 2 ? 0 : slot === 0 ? 1 : -1;
       for (const sign of [-1, 1]) {
         const upper = sign < 0 ? upR : upL, lower = sign < 0 ? loR : loL;
         const hand = sign < 0 ? this.handR : this.handL;
@@ -1022,12 +1023,22 @@ class GlbActor implements Actor {
       }
       return;
     }
-    const reach = THREE.MathUtils.smoothstep(t, 0.47, 0.8);
-    // 앞팔은 문양을 밀고, 접혀 있던 반대쪽 팔은 두 빛이 합쳐질 때 뻗는다.
-    this.aimBone(upR, loR, [0.18 + reach * 0.61, -0.55 + reach * 0.32, 0.86], 1);
-    this.aimBone(loR, this.handR, [1.1 + reach * 0.21, 0.32 - reach * 0.46, 1], 1);
-    this.aimBone(upL, loL, [0.78 + reach * 0.42, -0.82 + reach * 0.39, 0.62 + reach * 0.38], 1);
-    this.aimBone(loL, this.handL, [-0.36 + reach * 0.94, 0.37 - reach * 0.31, 1], 1);
+    // 2인은 앞 용사가 한 팔로 버티고, 등 뒤의 동료가 같은 방향으로 힘을 보탠다.
+    const rear = slot === 1;
+    const reach = THREE.MathUtils.smoothstep(t, rear ? .29 : .45, rear ? .6 : .69);
+    const spine = joints[this.bones.length + 6], head = joints[this.bones.length + 7];
+    const side = rear ? 1 : -1;
+    this.aimBone(spine, head, [side * .18, 1, .13 + .31 * reach], .83);
+    const arm = rear ? upL : upR, fore = rear ? loL : loR;
+    this.aimBone(arm, fore, [side * (.74 - .4 * reach), -.73 + .55 * reach, .18 + .84 * reach], 1);
+    this.aimBone(fore, rear ? this.handL : this.handR, [side * (-.86 + 1.24 * reach), .52 - (rear ? .61 : .53) * reach, .9], 1);
+    if (rear) {
+      this.aimBone(upR, loR, [.3, -.33, 1], 1);
+      this.aimBone(loR, this.handR, [1.24, .12, .83], 1);
+    } else {
+      this.aimBone(upL, loL, [.67, -.88, -.22], 1);
+      this.aimBone(loL, this.handL, [.14, -.95, .49], 1);
+    }
   }
 
   /** 검은 어깨에 걸치고 지팡이는 손 앞에서 세워 든다. */

@@ -281,7 +281,7 @@ describe('용사 glb(공유 애니메이션 묶음·직업 색·쥔 무기)', ()
   });
 });
 
-it('3인·4인 모두 처음부터 함께 집중하고 컷인 뒤 평소 표정을 되찾는다', async () => {
+it('합동기 참여자 모두 처음부터 함께 집중하고 컷인 뒤 평소 표정을 되찾는다', async () => {
   const { T, A } = await fresh();
   const { FACES } = await import('../../src/render/face');
   await A.preloadAssets({
@@ -297,8 +297,8 @@ it('3인·4인 모두 처음부터 함께 집중하고 컷인 뒤 평소 표정�
   const mesh = hero.object.getObjectByProperty('isSkinnedMesh', true) as import('three').SkinnedMesh<import('three').BufferGeometry, import('three').MeshToonMaterial>;
   const face = mesh.material.map!;
   const previous = face.offset.x;
-  for (const count of [3, 4]) for (let slot = 0; slot < count; slot++) for (const progress of [0, .3, .49, .7, .95]) {
-    hero.setCutPose!(progress, count === 3 ? slot : undefined, count === 4 ? slot : undefined);
+  for (const count of [2, 3, 4]) for (let slot = 0; slot < count; slot++) for (const progress of [0, .3, .49, .7, .95]) {
+    hero.setCutPose!(progress, slot, count);
     expect(face.offset.x).toBeCloseTo(FACES.indexOf('fierce') / FACES.length);
     hero.setCutPose!(null);
     expect(mesh.material.map).toBe(face);

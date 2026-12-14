@@ -249,7 +249,7 @@ export class BeastPack {
     for (const [cls, b] of this.beasts) b.holder.visible = members.includes(cls);
   }
 
-  /** 영웅 옆에 차오르거나, 고유 합동기 양옆에서 나란히 나는 신수. 조준선과 기술 중앙은 비운다. */
+  /** 조준 중에는 영웅 옆, 1인 발사 후에는 공격 중심을 따라간다. */
   flank(time: number, amount: number, charging = false): void {
     this.splash.visible = false;
     this.group.visible = amount > 0 && this.open.length > 0;
@@ -263,10 +263,10 @@ export class BeastPack {
       const side = middle ? 0 : n === 4 ? (index - 1.5) * .96 : index === 0 ? -1 : 1;
       const airborne = cls === 'mage' || cls === 'archer';
       const size = (charging ? (airborne ? .22 : .36) : (airborne ? .48 : .74)) * amount;
-      const x = side * (charging ? (n === 1 ? 1.33 : 1.65) : (n === 1 ? 4.2 : 5.45));
-      const y = (charging ? (middle ? 2.65 : n === 4 && Math.abs(side) < 1 ? 2.22 : 1.25) : (middle ? 3.12 : -.24)) + (airborne ? size * 1.8 : 0);
-      b.holder.position.set(x + .21 * m.drift, y + m.y * size, (charging ? -.86 : middle ? 3.85 : 1.72) + .42 * m.surge);
-      b.holder.rotation.set(m.pitch, m.yaw + side * (charging ? .72 : .28), m.roll);
+      const x = charging ? side * (n === 1 ? 1.33 : 1.65) + .21 * m.drift : 0;
+      const y = (charging ? (middle ? 2.65 : n === 4 && Math.abs(side) < 1 ? 2.22 : 1.25) : .03) + (airborne ? size * 1.8 : 0);
+      b.holder.position.set(x, y + m.y * size, -.86 + .42 * m.surge);
+      b.holder.rotation.set(m.pitch, m.yaw + (charging ? side * .72 : 0), m.roll);
       b.body.visible = true;
       b.body.scale.setScalar(size);
       b.aura.visible = true;
@@ -288,7 +288,7 @@ export class BeastPack {
   }
 
   /** spin: 나선이 지금 돈 각도, radius: 나선 반지름(m), flies: 꼬인 뒤에도 나선을 이끌고 난다. */
-  update(p: BeastPhase, time: number, spin: number, radius: number, flies: boolean): void {
+  update(p: BeastPhase, time: number, spin: number, radius: number, flies: boolean, bodyHeight?: number): void {
     this.group.visible = p.light < 1 || p.twist < 1 || flies;
     this.splash.visible = p.solo >= 0;
     if (!this.group.visible) return;
@@ -323,18 +323,21 @@ export class BeastPack {
       const lane = n === 4 ? SQUAD_LANE[cls] : undefined;
       const side = (lane ? lane[0] : (i - (n - 1) / 2) * gap) + m.drift;
       const depth = lane ? lane[1] : b.look.kind === 'phoenix' ? -3.3 : -.8;
+      // 고유 합동기는 신수가 몸체를 둘러싸고 돈다. 아래로 돌 때도 지면 위에 남도록 궤도를 올린다.
+      const orbit = bodyHeight !== undefined;
       const a = spin + (i / n) * Math.PI * 2;
+      const rise = orbit ? Math.max(0, radius + 1.55 - bodyHeight) : 0;
       const k = p.light;
       b.holder.position.set(
-        side * (1 - k) + Math.cos(a) * radius * k,
-        ((mine ? b.look.y + lift : 0) + hop) * (1 - k) + Math.sin(a) * radius * k,
-        (1 - p.grow) * 6 + (depth + m.surge) * (1 - k) - (flies ? 1.2 * p.twist : 0),
+        side * (1 - k) + Math.cos(a) * radius * k * (orbit ? 1 + .47 * p.twist : 1),
+        ((mine ? b.look.y + lift : 0) + hop) * (1 - k) + (Math.sin(a) * radius + rise * p.twist) * k,
+        (1 - p.grow) * 6 + (depth + m.surge) * (1 - k) + (orbit ? 1.55 : flies ? -1.2 : 0) * p.twist,
       );
       // 나선으로 모일수록 제 몸짓은 잦아든다. 나선을 이끌 때는 등이 바깥을 본다
       b.holder.rotation.set(m.pitch * (1 - k), m.yaw * (1 - k), m.roll * (1 - k));
       if (flies) b.holder.rotation.z = (a - Math.PI / 2) * (p.twist > 0 ? 1 : 0);
       const s = p.grow * RUN_SCALE;
-      if (flies) b.body.scale.setScalar(s + (FLY_SCALE - s) * k);
+      if (flies) b.body.scale.setScalar(s + ((orbit ? .5 : FLY_SCALE) - s) * k);
       else b.body.scale.set(s * (1 - 0.75 * k), s * (1 - 0.75 * k), s * (1 + 0.3 * k));
       b.body.visible = mine && (flies || k < 1);
       b.aura.visible = p.twist < 1;
