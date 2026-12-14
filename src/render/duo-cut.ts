@@ -52,12 +52,12 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   vec3 gold = vec3(1.0,0.76,0.31);
   float wide = smoothstep(1.0,1.76,aspect);
   float compact = 1.0-max(wide,tall);
-  vec2 front = mix(vec2(0.048+0.005*wide,-0.105),vec2(0.04,-0.085),tall);
+  vec2 front = mix(vec2(0.048+0.005*wide,-0.058),vec2(0.04,-0.085),tall);
   front.x -= (0.15-0.105*tall) * (1.0-enter);
   front += vec2(-0.07,-0.04)*strain + vec2(0.033,0.018)*link - vec2(0.025,0.01)*fire;
   front.y += sin(t*145.0)*0.009*strain;
-  vec2 rear = mix(vec2(-0.25-0.22*wide,0.135),vec2(-0.095,0.49),tall) - vec2(0.14,0.10)*(1.0-enter);
-  vec2 joint = mix(vec2(0.30+0.16*wide,-0.248),vec2(0.22,-0.40),tall);
+  vec2 rear = mix(vec2(-0.25-0.245*wide,0.065),vec2(-0.095,0.49),tall) - vec2(0.14,0.10)*(1.0-enter);
+  vec2 joint = mix(vec2(0.262+0.061*wide,-0.318),vec2(0.22,-0.40),tall);
   vec2 q = p - joint;
   float r = length(q);
   float angle = atan(q.y,q.x);
@@ -81,12 +81,12 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   c += (gold+0.35)*step(0.66,star)*smoothstep(0.18,0.34,ra)*(1.0-smoothstep(0.05,0.33,spark))*abs(sin(star*38.0+t*6.0));
 
   float veil = enter * (0.66 + 0.16*link);
-  c = portrait(c,(p-rear)/(1.24+0.17*tall-0.39*compact)+vec2(0.5,0.60),1.0,b,veil);
+  c = portrait(c,(p-rear)/(1.045+0.285*tall-0.245*compact)+vec2(0.5,0.54),1.0,b,veil);
   // 동료가 건네는 빛은 앞사람의 어깨 뒤로 보낸다.
   vec2 relay = p - rear;
   float wave = relay.y + 0.18 + relay.x*0.37 - 0.035*sin(relay.x*12.0-t*8.0);
   c += (b+0.45)*enter*exp(-abs(wave)*49.0)*smoothstep(0.01,0.18,relay.x);
-  c = portrait(c,(p-front)/(1.54-0.12*tall-0.19*enter-0.38*compact*enter)+vec2(0.5,0.60),0.0,a,1.0);
+  c = portrait(c,(p-front)/(1.42-0.1*tall-0.19*enter-0.32*compact*enter)+vec2(0.5,0.54),0.0,a,1.0);
 
   // 두 색의 띠가 각자의 문양을 감싸고 한 점에서 포개진다.
   float radius = (0.072 + 0.043*enter + 0.041*link)*(1.0-0.25*compact) + 0.106*fire;

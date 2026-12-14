@@ -488,9 +488,9 @@ function beastScene(seconds: number, members: ClassId[], open = members): SceneS
         p.d += 40 * step;
         effects.update(step);
       }
-      const c = beastCamera(seconds, open);
-      eye.set(c.right, 1 + c.up, -c.ahead);
-      look.set(0, 2, -c.look);
+      const c = beastCamera(seconds, open, members.length === 4, stage.camera.aspect);
+      eye.set(c.right, c.up, -c.ahead);
+      look.set(0, c.lookY, -c.look);
       rig.setStatic(eye, look, 0, p.d);
       rig.snap();
     };

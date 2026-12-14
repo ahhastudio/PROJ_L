@@ -1,3 +1,4 @@
+import { TRIO_STRIKES } from '../spectacle';
 import { SOLO_SECONDS } from '../beast-phase';
 import type { Attacker, ClassId } from '../sim/types';
 import type { Cue, SoundOutput } from './mixer';
@@ -5,7 +6,7 @@ import type { Cue, SoundOutput } from './mixer';
 const calls = { sword: 'tiger', archer: 'dragon', mage: 'phoenix', priest: 'tortoise' } as const;
 const cuts: Record<number, [number, Cue][]> = {
   2: [[.26, 'echo'], [.58, 'lock'], [.78, 'roar']],
-  3: [[.41, 'late'], [.62, 'lock'], [.8, 'roar']],
+  3: [[TRIO_STRIKES[0], 'rush'], [TRIO_STRIKES[1], 'rush'], [TRIO_STRIKES[2], 'roar']],
   4: [[.23, 'echo'], [.53, 'lock'], [.79, 'roar']],
 };
 const weight = { hit: .19, pop: .32, boss: .62, wood: .29, stone: .22, house: .5, pulse: .34, blast: .52 };
@@ -41,7 +42,10 @@ export class SoundDirector {
     // 프레임을 건너뛰면 지난 소리를 몰아 틀지 않고 가장 최근 박자만 맞춘다.
     let cue: Cue | undefined;
     while (marks?.[this.nextCut] && progress >= marks[this.nextCut][0]) cue = marks[this.nextCut++][1];
-    if (cue) this.out.play(cue, .74, count === 4 ? .89 : 1);
+    if (count === 3 && cue === 'rush') {
+      const left = this.nextCut === 1;
+      this.out.play(cue, .58, left ? 1.16 : 1.34, left ? -.48 : .48);
+    } else if (cue) this.out.play(cue, .74, count === 4 ? .89 : 1);
   }
 
   beasts(seconds: number, members: readonly ClassId[]): void {

@@ -614,7 +614,7 @@ export class Effects {
   /** 지금 나는 합동기의 신수 연출이 흐른 시간(초)과 신수의 수, 그 높이(m). 신수가 없으면 null. */
   beastAge(): { seconds: number; beasts: readonly ClassId[]; h: number } | null {
     for (const v of this.visuals.values()) {
-      if (v.age !== undefined && v.age < beastSeconds(v.beastList!.length)) return { seconds: v.age, beasts: v.beastList!, h: v.group.position.y };
+      if (v.age !== undefined && v.age < beastSeconds(v.beastList!.length, !v.body)) return { seconds: v.age, beasts: v.beastList!, h: v.group.position.y };
     }
     return null;
   }
@@ -813,7 +813,7 @@ export class Effects {
       const spin = t * 6;
       v.anim[0].rotation.z = spin;
       // 신수가 빛으로 풀리며 나선이 된다
-      const ph = beastPhase(v.age ?? Infinity, v.beastList?.length ?? 0);
+      const ph = beastPhase(v.age ?? Infinity, v.beastList?.length ?? 0, !v.body);
       // 나선으로 다 꼬이면 그 조합의 몸이 된다(넷은 나선 그대로 난다)
       v.anim[0].visible = v.anim[2].visible = ph.twist > 0 && (ph.twist < 1 || !v.body);
       if (v.body) {
@@ -846,7 +846,7 @@ export class Effects {
 
   /** 합동기가 나선으로 터져 나가는 순간의 충격과, 나는 동안의 맥박(땅이 갈라지며 양옆으로 흙이 솟는다). */
   private unionRush(v: ProjVisual, dt: number): void {
-    if (dt <= 0 || !v.group.visible || beastPhase(v.age ?? Infinity, v.beastList?.length ?? 0).twist < 1) return;
+    if (dt <= 0 || !v.group.visible || beastPhase(v.age ?? Infinity, v.beastList?.length ?? 0, !v.body).twist < 1) return;
     const wx = v.wx!, wy = v.wy!, size = v.group.scale.x;
     if (!v.burst) {
       v.burst = true;
@@ -889,7 +889,7 @@ export class Effects {
     const at = (dd: number, xx: number) => toWorld(dd, xx, p.ox, p.oy, p.bearing);
     if (v.cls === 'union') {
       // 참여자 색 알갱이가 나선 자리에서 뒤로 흩어진다
-      if (beastPhase(v.age ?? Infinity, v.beastList?.length ?? 0).light <= 0) return;      // 아직 신수다
+      if (beastPhase(v.age ?? Infinity, v.beastList?.length ?? 0, !v.body).light <= 0) return;      // 아직 신수다
       const spin = v.anim[0].rotation.z;
       const colors = unionColors(p.union?.members ?? []);
       for (let c = 0; c < colors.length; c++) {

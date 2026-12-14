@@ -3,6 +3,7 @@ import { DETAILED, ILLUSTRATED } from './art-direction';
 // asset-manifest.json에 kind가 있고 그 glb를 불러왔으면 glb 복제본, 아니면 코드로 만든 도형 배우를 돌려준다.
 // 부르는 쪽은 Actor 인터페이스만 쓰므로 glb든 도형이든(섞여 있어도) 바뀌지 않는다.
 import * as THREE from 'three';
+import { TRIO_STRIKES } from '../spectacle';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import manifest from './asset-manifest.json';
@@ -34,7 +35,7 @@ export interface Actor {
   setBed?(on: boolean): void;
   setVisitorPose?(pose: VisitorPose | null, phase: number): void;
   setSwordReach?(reach: number | null, lift?: number): void;
-  /** 합동기 컷 전용. 3인일 때는 왼쪽·오른쪽·지각한 용사 순서. null이면 본 장면 자세로 복귀. */
+  /** 합동기 컷 전용. 3인일 때는 왼쪽·오른쪽·주인공 순서. null이면 본 장면 자세로 복귀. */
   setCutPose?(t: number | null, trioSlot?: number, squadSlot?: number): void;
 }
 
@@ -503,10 +504,12 @@ class GlbActor implements Actor {
     model.traverse((o) => {
       const mesh = o as THREE.Mesh, m = mesh.material as THREE.MeshToonMaterial | undefined;
       if (stencil && (Array.isArray(m) ? m.some(mat => mat.stencilWrite) : m?.stencilWrite)) mesh.onBeforeRender = stencil;
+      if (this.cls === 'mage' && m?.name === 'Hair') this.beard = mesh;
       if (m?.name !== 'Face' || !m.map) return;
       // 표정은 배우마다 따로 바뀐다(그림 자체는 나눠 쓴다)
       const own = m.clone();
       own.map = this.face = m.map.clone();
+      this.faceMaterial = own;
       mesh.material = own;
     });
     for (const [name, mid] of tpl.strideMid) {
@@ -891,24 +894,90 @@ class GlbActor implements Actor {
     act.scale.set(1 / Math.sqrt(s), s, 1 / Math.sqrt(s));
   }
 
+  private cutJoints?: (THREE.Object3D | null)[];
   private cutBones?: THREE.Quaternion[];
   private cutFace = 0;
+  private faceMaterial?: THREE.MeshToonMaterial;
+  private shout?: THREE.CanvasTexture;
+  private beard?: THREE.Mesh;
+  private beardShapes?: { mesh: THREE.Mesh; rest: THREE.BufferGeometry; open: THREE.BufferGeometry }[];
+
+  /** 외칠 때 입을 덮는 마법사의 수염과 외곽선만 아래로 벌린다. 원본 메시와 대기 표정은 보존한다. */
+  private lowerBeard(): void {
+    if (!this.beard) return;
+    this.beardShapes ??= [this.beard, ...this.beard.children].filter((m): m is THREE.Mesh => m instanceof THREE.Mesh).map(mesh => {
+      const rest = mesh.geometry, open = rest.clone();
+      const p = open.getAttribute('position');
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        const jaw = THREE.MathUtils.smoothstep(z, .18, .43) * (1 - THREE.MathUtils.smoothstep(y, 1.48, 1.58));
+        const drop = jaw * (1 - THREE.MathUtils.smoothstep(Math.abs(x), .07, .38));
+        p.setY(i, y - .175 * drop);
+      }
+      open.computeBoundingSphere();
+      return { mesh, rest, open };
+    });
+    for (const b of this.beardShapes) b.mesh.geometry = b.open;
+  }
+
+  /** 표정 시트의 집중한 눈과 눈썹은 그대로 두고, 열린 입을 그린 컷인 전용 한 칸을 캐시한다. */
+  private shoutFace(): THREE.Texture | null {
+    if (this.shout || !this.face?.image || typeof document === 'undefined') return this.shout ?? this.face;
+    const image = this.face.image as HTMLImageElement;
+    const canvas = document.createElement('canvas');
+    const w = canvas.width = image.width / FACES.length, h = canvas.height = image.height;
+    const c = canvas.getContext('2d')!;
+    c.drawImage(image, FACES.indexOf('fierce') * w, 0, w, h, 0, 0, w, h);
+    // 얼굴 UV의 폭은 0.9m, 아래 끝은 높이 1.22m. 수염이 있는 마법사는 입을 조금 올린다.
+    const y = this.cls === 'mage' ? 1.409 : this.cls === 'priest' ? 1.375 : 1.385;
+    c.translate(w / 2, h - (y - 1.22) * w / .9);
+    c.scale(w / 512, w / 512);
+    c.beginPath();
+    c.moveTo(-68, -10);
+    c.bezierCurveTo(-66,-54,66,-54,68,-10);
+    c.bezierCurveTo(73,78,-73,78,-68,-10);
+    c.closePath();
+    c.fillStyle = '#541525';
+    c.fill();
+    c.save();
+    c.clip();
+    c.fillStyle = '#ff7771';
+    c.beginPath(); c.ellipse(0,54,48,31,0,0,Math.PI*2); c.fill();
+    c.fillStyle = '#fff9e8';
+    c.beginPath(); c.ellipse(0,-44,82,28,0,0,Math.PI*2); c.fill();
+    c.restore();
+    c.beginPath(); c.moveTo(-68,-10); c.bezierCurveTo(-66,-54,66,-54,68,-10);
+    c.bezierCurveTo(73,78,-73,78,-68,-10);
+    c.strokeStyle = '#261423'; c.lineWidth = 10; c.stroke();
+    const tex = this.shout = new THREE.CanvasTexture(canvas);
+    tex.flipY = this.face.flipY;
+    tex.colorSpace = this.face.colorSpace;
+    tex.repeat.set(FACES.length, 1);
+    return tex;
+  }
 
   setCutPose(t: number | null, trioSlot?: number, squadSlot?: number): void {
     if (!this.cls) return;
     // 애니메이션 믹서와 일반 차지 자세의 저장본을 건드리지 않는다.
-    const saved = this.cutBones ??= this.bones.map(() => new THREE.Quaternion());
+    const joints = this.cutJoints ??= [...this.bones, ...['thigh_r', 'calf_r', 'foot_r', 'thigh_l', 'calf_l', 'foot_l']
+      .map(name => this.act.getObjectByName(name) ?? null)];
+    const saved = this.cutBones ??= joints.map(() => new THREE.Quaternion());
     if (t === null) {
-      this.bones.forEach((b, i) => b?.quaternion.copy(saved[i]));
+      joints.forEach((b, i) => b?.quaternion.copy(saved[i]));
       if (this.face) this.face.offset.x = this.cutFace;
+      if (this.faceMaterial) this.faceMaterial.map = this.face;
+      if (this.beardShapes) for (const b of this.beardShapes) b.mesh.geometry = b.rest;
       this.object.updateWorldMatrix(true, true);
       return;
     }
-    this.bones.forEach((b, i) => { if (b) saved[i].copy(b.quaternion); });
+    joints.forEach((b, i) => { if (b) saved[i].copy(b.quaternion); });
     if (this.face) {
       this.cutFace = this.face.offset.x;
-      const look = trioSlot === 2 && t < 0.56 ? (t < 0.43 ? 'sleep' : 'yawn') : 'fierce';
-      this.face.offset.x = FACES.indexOf(look) / FACES.length;
+      this.face.offset.x = FACES.indexOf('fierce') / FACES.length;
+      if (this.faceMaterial && squadSlot !== undefined && t >= .115 + .032 * squadSlot) {
+        this.faceMaterial.map = this.shoutFace();
+        this.lowerBeard();
+      }
     }
     this.object.updateWorldMatrix(true, true);
     this.act.getWorldQuaternion(this.qa);
@@ -924,24 +993,41 @@ class GlbActor implements Actor {
       return;
     }
     if (trioSlot !== undefined) {
-      const late = trioSlot === 2;
-      const push = THREE.MathUtils.smoothstep(t, 0.54, 0.74);
-      const startle = late ? Math.sin(Math.PI * THREE.MathUtils.smoothstep(t, 0.39, 0.62)) : 0;
-      const inward = late ? 0 : trioSlot === 0 ? -0.5 : 0.5;
-      const lift = -0.61 + startle * 1.3 + push * 0.38;
-      const spread = 0.45 + startle * 0.52 - push * 0.19;
-      this.aimBone(upR, loR, [inward - spread, lift, 0.52 + push], 1);
-      this.aimBone(upL, loL, [inward + spread, lift, 0.52 + push], 1);
-      this.aimBone(loR, this.handR, [inward + 0.23, 0.37 + startle - push * 0.55, 1], 1);
-      this.aimBone(loL, this.handL, [inward - 0.23, 0.37 + startle - push * 0.55, 1], 1);
+      // 자기 차례에만 팔을 당겼다가 내뻗는다. 두 동료는 서로 반대 손으로 치고 주인공은 양손으로 마무리한다.
+      const phase = t - TRIO_STRIKES[trioSlot];
+      const pull = THREE.MathUtils.smoothstep(phase, -.19, -.09);
+      const push = THREE.MathUtils.smoothstep(phase, -.085, .01);
+      const bank = THREE.MathUtils.smoothstep(phase, .016, .145);
+      const side = trioSlot === 2 ? 0 : trioSlot === 0 ? 1 : -1;
+      for (const sign of [-1, 1]) {
+        const upper = sign < 0 ? upR : upL, lower = sign < 0 ? loR : loL;
+        const hand = sign < 0 ? this.handR : this.handL;
+        // 돌진할 때 한 무릎을 올리고 반대 발은 뒤로 뻗는다. 컷이 끝나면 원래 차지 자세로 복원한다.
+        const leg = this.bones.length + (sign < 0 ? 0 : 3);
+        const high = sign === (side || 1);
+        const stride = .5 + .5 * Math.sin(phase * 21);
+        const knee = high ? .45 + .55 * pull : -.55 + .22 * stride;
+        this.aimBone(joints[leg], joints[leg + 1], [sign * .26, -.88 + .55 * pull, knee], 1);
+        this.aimBone(joints[leg + 1], joints[leg + 2], [sign * .1, high ? -.8 : -.36, -.65 - .46 * push], 1);
+        const strike = !side || sign === side;
+        const reach = strike ? push : 0;
+        this.aimBone(upper, lower, [
+          sign * (.54 + .3 * pull - .68 * reach) + side * .48 * reach,
+          -.71 + .57 * reach + .12 * bank,
+          .61 - .48 * pull + 1.33 * reach - (strike ? 0 : .86 * push),
+        ], 1);
+        this.aimBone(lower, hand, [
+          -sign * (.34 - .28 * reach) + side * .32 * reach, .52 + .32 * pull - 1.01 * reach, 1,
+        ], 1);
+      }
       return;
     }
     const reach = THREE.MathUtils.smoothstep(t, 0.47, 0.8);
     // 앞팔은 문양을 밀고, 접혀 있던 반대쪽 팔은 두 빛이 합쳐질 때 뻗는다.
-    this.aimBone(upR, loR, [-0.65, -0.48 + reach * 0.36, 0.74 + reach], 1);
-    this.aimBone(loR, this.handR, [-0.46, 0.28 - reach * 0.12, 1], 1);
-    this.aimBone(upL, loL, [0.15 - reach * 0.54, -0.88 + reach * 0.56, 0.62], 1);
-    this.aimBone(loL, this.handL, [-0.8, 0.1, 1], 1);
+    this.aimBone(upR, loR, [0.18 + reach * 0.61, -0.55 + reach * 0.32, 0.86], 1);
+    this.aimBone(loR, this.handR, [1.1 + reach * 0.21, 0.32 - reach * 0.46, 1], 1);
+    this.aimBone(upL, loL, [0.78 + reach * 0.42, -0.82 + reach * 0.39, 0.62 + reach * 0.38], 1);
+    this.aimBone(loL, this.handL, [-0.36 + reach * 0.94, 0.37 - reach * 0.31, 1], 1);
   }
 
   /** 검은 어깨에 걸치고 지팡이는 손 앞에서 세워 든다. */

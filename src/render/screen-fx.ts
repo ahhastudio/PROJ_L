@@ -4,7 +4,7 @@
 // 모든 층이 0이면 사각형을 숨겨 비용이 없다.
 import * as THREE from 'three';
 import { CUT_ART, DUO_SHADER } from './duo-cut';
-import { FORMATION_START, SQUAD_SHADER } from './squad-cut';
+import { SQUAD_SHADER } from './squad-cut';
 import { TRIO_SHADER } from './trio-cut';
 import { CUT_FAR, CUT_SLANT } from './cut-in';
 
@@ -38,7 +38,7 @@ const TEAM_FADE_IN = 0.075;
 /** 컷 시작과 종료의 투명 구간에는 뒤쪽 장면도 보여야 한다. */
 export function coversScene(s: Pick<ScreenFxState, 'cutCount' | 'cutProgress' | 'cutOut'>): boolean {
   if (s.cutOut > 0) return false;
-  if (s.cutCount === 4) return s.cutProgress >= FORMATION_START;
+  if (s.cutCount === 4) return s.cutProgress >= TEAM_FADE_IN;
   return (s.cutCount === 2 || s.cutCount === 3) && s.cutProgress >= TEAM_FADE_IN;
 }
 
@@ -142,8 +142,8 @@ void main() {
   if (uFlash > 0.0) acc = over(acc, uFlashColor, uFlash);
 
   // 발사 컷인: 화면을 비스듬히 나눈 잉크 만화 칸 n개(칸마다 번갈아 위·아래에서 내리꽂힌다)
-  if (uCutN == 4.0 && uCutProgress >= ${FORMATION_START}) {
-    acc = over(acc, squadCut(uv, aspect, uCutProgress), 1.0 - uCutOut * uCutOut);
+  if (uCutN == 4.0) {
+    acc = over(acc, squadCut(uv, aspect, uCutProgress), smoothstep(0.0, ${TEAM_FADE_IN}, uCutProgress) * (1.0 - uCutOut * uCutOut));
   } else if (uCutN == 2.0 || uCutN == 3.0) {
     float opacity = smoothstep(0.0, ${TEAM_FADE_IN}, uCutProgress) * (1.0 - uCutOut * uCutOut);
     vec3 panel = uCutN == 3.0 ? trioCut(uv, aspect, uCutProgress) : duoCut(uv, aspect, uCutProgress);

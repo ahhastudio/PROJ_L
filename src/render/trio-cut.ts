@@ -1,135 +1,115 @@
-// 양옆의 두 용사가 먼저 준비하고, 졸던 용사가 가운데로 미끄러져 와서 삼각진을 닫는다.
-// portrait, seal, turn2는 2인 컷과 공유한다. 길이 단위는 화면의 짧은 변.
+import { TRIO_STRIKES } from '../spectacle';
+
+// 대열을 따라 시선이 정면으로 돈다. 두 동료가 번갈아 공격하고 비켜나면 주인공이 두 잔광을 끌어모은다.
 export const TRIO_SHADER = /* glsl */ `
-float stroke3(vec2 p, vec2 a, vec2 b) {
-  vec2 v = b-a;
-  return length(p-a-v*clamp(dot(p-a,v)/max(dot(v,v),0.00001),0.0,1.0));
-}
-
-// 잠꼬대와 느낌표는 작게 그려도 읽히게 먹선으로 감싼다.
-vec3 comicMark(vec3 c, vec2 q, float show, bool sleepy) {
-  vec2 a = vec2(-0.35,-0.45), b = -a;
-  float z = min(stroke3(q,a,b),stroke3(vec2(q.x,abs(q.y)),vec2(-0.35,0.45),b));
-  float bang = min(stroke3(q,vec2(0.0,0.56),vec2(0.0,-0.12)), length(q-vec2(0.0,-0.46)));
-  float d = sleepy ? z-0.1 : bang-0.135;
-  c = mix(c,vec3(0.08,0.04,0.14),show*(1.0-smoothstep(0.06,0.12,d)));
-  return mix(c,sleepy ? vec3(0.86,0.99,1.0) : vec3(1.0,0.8,0.12),show*(1.0-smoothstep(-0.025,0.025,d)));
-}
-
 vec3 trioCut(vec2 uv, float aspect, float t) {
-  float wide = smoothstep(1.0,1.76,aspect);
-  float tall = smoothstep(1.0,2.0,1.0/aspect);
-  float arrive = smoothstep(0.16,0.425,t);
-  float bump = sin(3.14159*smoothstep(0.385,0.57,t));
-  float join = smoothstep(0.485,0.643,t);
-  float launch = smoothstep(0.765,0.93,t);
-  vec2 p = (uv-0.5)*uRes/min(uRes.x,uRes.y);
-  p += bump*vec2(sin(164.0*t),cos(135.0*t))*0.013;
-  p = turn2(0.055*(1.0-join)) * p / (1.0 + 0.01*join + 0.052*launch);
-  vec3 gold = vec3(1.0,0.74,0.26);
-  vec3 ink = vec3(0.065,0.04,0.14);
-  float span = 0.246+0.244*wide;
-  float sideY = -0.038+0.057*wide-0.035*tall;
-  float apex = -0.022+0.154*tall;
-  vec2 late = vec2((1.0-arrive)*max(1.1,aspect*0.8)-0.065*bump,0.2+0.273*tall-0.023*bump);
-  vec2 top = vec2(0.0,apex);
-  vec2 base = vec2(0.207+0.103*wide,-0.3-0.113*tall);
-  vec2 origin = vec2(0.0,(apex+base.y*2.0)/3.0);
-  vec2 q = p-origin;
-  float r = length(q), a = atan(q.y,q.x);
-  float band = (a/6.283185+0.5)*108.0;
-  float seed = hash(floor(band));
-  float streak = (1.0-smoothstep(0.03,0.34,abs(fract(band)-0.5)))
-    *smoothstep(0.25,1.0,fract(seed*8.0+t*(0.8+seed)+r));
-  vec3 dye = mix(uCutCol[0],uCutCol[1],smoothstep(-0.16,0.16,p.x));
-  dye = mix(dye,uCutCol[2],smoothstep(0.0,0.34,p.y-abs(p.x)*0.6)*arrive);
-  vec3 c = ink + vec3(0.04,0.035,0.15)*(1.0-uv.y) + dye*(0.16+0.28*streak+0.3*exp(-4.0*r));
-  // 밤하늘의 별과 삼각진 뒤로 회전하는 두 겹의 금빛 눈금
-  vec2 grid = (p+vec2(0.0,-t*0.22))*9.0;
-  vec2 s = fract(grid)-0.5;
-  float sparkle = dot(s,s)+1.9*abs(s.x*s.y);
-  c += (gold+0.23)*step(0.65,cutHash(floor(grid)))*(1.0-smoothstep(0.001,0.018,sparkle));
-  float dial = 0.47+0.13*wide+0.18*tall;
-  float orbit = abs(r-dial);
-  float tick = cos(60.0*(a+t*0.38));
-  c += gold * (0.4+0.4*join) * (exp(-orbit*185.0) + exp(-abs(orbit-0.042)*260.0)
-    + smoothstep(0.92,0.99,tick)*(1.0-smoothstep(0.01,0.03,orbit)));
-  // 뒤쪽 용사. 급정거할 때 모자가 기울고, 속도선이 길게 남는다.
-  float skid = smoothstep(0.20,0.32,t)*(1.0-smoothstep(0.45,0.57,t));
-  vec2 trail = p-late;
-  float lane = floor(trail.y*48.0);
-  c += (uCutCol[2]+0.34)*skid*smoothstep(0.09,0.29,trail.x)*(1.0-smoothstep(0.02,0.19,abs(trail.y)))
-    *smoothstep(0.45,0.95,hash(lane+13.0))*(1.0-smoothstep(0.05,0.22,abs(fract(trail.y*48.0)-0.5)));
-  float lateSize = 0.706+0.044*wide+0.37*tall;
-  if (t >= 0.16) {
-    float fade = smoothstep(-0.43,-0.27,trail.y/lateSize);
-    c = portrait(c,trail/lateSize+vec2(0.5,0.60),2.0,uCutCol[2],fade);
-  }
-  for (int i=0;i<2;i++) {
-    float signX = float(i)*2.0-1.0;
-    float ready = smoothstep(0.0,0.16,t);
-    vec2 face = vec2(signX*(span+0.13*(1.0-ready)+0.025*bump),sideY);
-    float size = 0.742+0.349*wide+0.056*tall;
-    c += uCutCol[i]*0.27*exp(-5.0*length(p-face));
-    c = portrait(c,(p-face)/size+vec2(0.5,0.6),float(i),uCutCol[i],1.0);
-  }
+  vec2 p = (uv - .5) * uRes / min(uRes.x,uRes.y);
+  float wide = smoothstep(1.,1.78,aspect);
+  float tall = smoothstep(1.,1.94,1./aspect);
+  float width = .28+.23*wide-.065*tall;
+  float depth = .1+.36*tall;
+  float size = .91+.21*wide+.16*tall;
+  vec3 beat = vec3(${TRIO_STRIKES.join(',')});
+  float first = smoothstep(.09,beat.x,t);
+  float next = smoothstep(beat.x+.01,beat.y,t);
+  float swapSides = smoothstep(.235,.405,t);
+  float lead = smoothstep(beat.y+.01,beat.z,t);
+  float finish = smoothstep(beat.z,.946,t);
+  vec2 focus = vec2(0.,-.218-.018*tall);
+  vec2 eye = vec2(.25*width*(1.-lead),.115+.17*tall);
+  vec2 sky = p-eye;
+  float r = length(sky);
+  float angle = atan(sky.y,sky.x);
+  float lane = 153.*(.5+angle/6.2831853);
+  float seed = hash(floor(lane));
+  float sweep = fract(r*.64 - t*(2.1+seed*1.9)+seed*18.);
+  float dash = (1.-smoothstep(.012,.22,abs(fract(lane)-.5))) * smoothstep(.13,.91,sweep);
+  vec3 dye = mix(uCutCol[0],uCutCol[1],smoothstep(.28,.42,t));
+  dye = mix(dye,uCutCol[2],smoothstep(.53,.69,t));
+  vec3 ink = vec3(.055,.036,.119);
+  float dots = 1.-smoothstep(.15,.26,length(fract(turn2(.5)*p*69.)-.5));
+  vec3 c = ink+dye*(.16+.38*seed+.86*dash-.12*dots)*smoothstep(.04,.61,r);
+  c += (dye+.21)*.45*exp(-3.3*r);
+  c += vec3(.91,.83,.62)*dash*step(.62,seed)*smoothstep(.29,.94,r);
 
-  // 빈자리의 졸음 표시가 도착과 함께 느낌표로 바뀐다.
-  float sleep = 1.0-smoothstep(0.39,0.45,t);
-  vec2 zz = mix(vec2(-0.06,late.y),late-vec2(0.21+0.10*tall,0.01),smoothstep(0.30,0.385,t));
-  for(int i=0;i<2;i++) {
-    float k = float(i);
-    vec2 z = p-zz-vec2(-0.074*k,0.10*k+0.02*sin(14.0*t+k));
-    c = comicMark(c,turn2(0.25)*z/(0.081+0.024*k),sleep,true);
-  }
-  float surprise = smoothstep(0.4,0.445,t)*(1.0-smoothstep(0.555,0.62,t));
-  c = comicMark(c,turn2(0.27)*(trail-vec2(0.198+0.080*tall,0.076))/0.159,surprise,false);
-
-  // 양쪽에서 출발한 빛이 꼭짓점에 닿으면 세 색의 문양이 중앙의 큰 별을 깨운다.
-  vec2 left = vec2(-base.x,base.y);
-  float x = abs(p.x);
-  vec2 mirrored = vec2(x,p.y);
-  vec2 path = top-base;
-  float u = clamp(dot(mirrored-base,path)/dot(path,path),0.0,1.0);
-  float height = (p.y-base.y)/(top.y-base.y);
-  float bound = min(p.y-base.y,(1.0-height)*base.x-x);
-  float inside = smoothstep(-0.008,0.004,bound);
-  vec3 thread = mix(mix(uCutCol[0],uCutCol[1],smoothstep(-0.04,0.04,p.x)),uCutCol[2],u);
-  c = mix(c,ink+thread*0.13,inside*join*0.84);
-  float beam = stroke3(p,left,base);
-  float glow = smoothstep(0.04,0.2,t);
-  if (join>0.0) {
-    beam = min(beam,stroke3(mirrored,base,base+path*join));
-    float tip = length(mirrored-base-path*join);
-    c += (thread+0.56)*exp(-tip*37.0)*sin(join*3.14159);
-  }
-  c = mix(c,ink,glow*0.74*(1.0-smoothstep(0.004,0.015,beam)));
-  c += (thread+0.14)*glow*0.71*exp(-beam*48.0);
-  c = mix(c,thread+0.78,glow*(1.0-smoothstep(0.003,0.007,beam)));
-  c += gold*join*(1.0-smoothstep(0.001,0.004,abs(bound-0.022)));
-  // 문양 사이로 흐르는 빛 구슬
-  vec2 bead = base+path*fract(t*4.0);
-  c += join*(gold+0.4)*exp(-56.0*length(mirrored-bead));
-  for (int i=0;i<3;i++) {
-    vec2 node = i==2 ? top : i==0 ? left : base;
-    vec2 d = p-node;
-    float activeSeal = i==2 ? smoothstep(0.44,0.56,t) : smoothstep(0.04,0.2,t);
-    float radius = (0.056+wide*0.016+0.014*join)*(1.0+0.16*bump);
-    float ring = abs(length(d)-radius);
+  // 세 영웅이 이미 달려오는 한 줄. 뒷사람부터 그려 앞사람이 비켜날 때 다음 얼굴이 드러난다.
+  for (int i=2;i>=0;i--) {
+    float phase = t-beat[i];
+    float side = i==0 ? -1. : 1.;
     vec3 col = uCutCol[i];
-    float outline = (1.0-smoothstep(0.002,0.007,ring));
-    c = mix(c,ink,(0.41+0.53*activeSeal)*(1.0-smoothstep(radius,radius+0.006,length(d))));
-    c += col*activeSeal*0.72*exp(-ring*62.0);
-    float mark = 1.0-smoothstep(0.0,0.065,seal(d/radius,uCutClasses[i]));
-    c = mix(c,col+0.45,activeSeal*max(outline,mark));
-    c += (1.0-activeSeal)*0.65*outline*step(0.12,cos(atan(d.y,d.x)*10.0+8.0*t));
+    float drive = smoothstep(-.18,.012,phase);
+    float pass = i==2 ? 0. : smoothstep(.018,.152,phase);
+    if (pass >= 1.) continue;
+    vec2 face;
+    float scale;
+    if (i==0) {
+      face = mix(vec2(-width,-depth+.073),vec2(-width*.55,-.024),first);
+      scale = size*(.86+.31*drive);
+    } else if (i==1) {
+      face = mix(vec2(0.,0.),vec2(.48*width,.018),first);
+      face.y += .13*tall*first*(1.-next);
+      scale = size*(.66+.19*next+.32*drive);
+    } else {
+      face = mix(vec2(width,depth),vec2(width*.96,depth*1.28),first);
+      face = mix(face,vec2(-.42*width,depth),swapSides);
+      face.y -= .105*(1.-tall)*sin(3.14159*swapSides);
+      face = mix(face,vec2(0.,.018+.104*tall),lead);
+      scale = size*(.55+.19*next+.16*lead+.22*drive+.14*finish);
+    }
+    float bank = sin(pass*3.14159);
+    face += vec2(side*pass*(.55*max(1.,aspect)+.74),.128*bank-.16*pass);
+    scale *= 1.+.23*bank;
+    vec2 offset = p-face;
+    float rim = length(offset)/scale;
+    c += (.23+drive*.25)*(col+.18)*exp(-5.*rim);
+    // 빠져나가는 방향과 반대로 잉크 속도선이 길게 끌린다.
+    float row = floor(offset.y*74.);
+    float line = 1.-smoothstep(.018,.18,abs(fract(offset.y*74.)-.5));
+    c += (col+.34)*bank*line*step(.58,hash(row+float(i)))
+       *smoothstep(.05,.35,-offset.x*side)*(1.-smoothstep(.1,.42,abs(offset.y)))
+       *(1.-smoothstep(.28,1.14,abs(offset.x)));
+    vec2 tile = turn2(side*.32*bank)*offset/scale;
+    c = portrait(c,tile+vec2(.5,.55),float(i),col,1.);
+
+    // 손에서 터지는 두 번의 교차 타격. 궤적은 화면 양쪽에 남는다.
+    if (i<2) {
+      vec2 fist = face+scale*vec2(-side*.17,-.175);
+      vec2 v = p-fist;
+      float time = smoothstep(-.027,.103,phase);
+      float power = sin(3.14159*time);
+      float ring = abs(length(v)-.06-.57*time);
+      vec2 blade = turn2(side*.58)*v;
+      float slash = abs(blade.y+.14*blade.x*blade.x);
+      c += (col+.57)*power*(.68*exp(-ring*93.)+1.38*exp(-slash*73.)+1.86*exp(-length(v)*19.));
+      c += vec3(1.)*power*(1.-smoothstep(.001,.02,slash))*exp(-abs(blade.x)*2.);
+    }
   }
-  float charge = smoothstep(0.63,0.785,t);
-  float core = (0.07+0.036*wide+0.054*tall)*(1.0+launch*3.2);
-  vec2 ray = turn2(t*2.1)*q/core;
-  float star = pow(abs(ray.x),0.55)+pow(abs(ray.y),0.55);
-  float wheel = abs(r-core*0.82);
-  c += charge*(gold+0.24)*(0.61*exp(-wheel*185.0)+0.74*exp(-r*14.0)+1.3*(1.0-smoothstep(0.83,1.2,star)));
-  c += launch*(gold+0.35)*(exp(-abs(r-launch*0.93)*27.0)+1.5*exp(-abs(q.y)*28.0)+0.42*streak+0.36*launch);
-  return min(vec3(1.0),c);
-}`;
+
+  // 앞선 두 색이 마지막 주먹 앞으로 휘어들어 한 덩어리가 된다.
+  vec2 q = p-focus;
+  for (int i=0;i<2;i++) {
+    float side = i==0 ? -1. : 1.;
+    float phase = t-beat[i];
+    float trail = smoothstep(.02,.105,phase)*(1.-finish);
+    float x = side*q.x;
+    float tip = (.31+.22*wide)*(1.-lead);
+    float h = q.y-.27*x*x+.052*sin(9.*x-14.*t);
+    float d = abs(h);
+    float ribbon = trail*smoothstep(tip-.075,tip+.06,x)*(1.-smoothstep(1.,1.7,x));
+    c += (uCutCol[i]+.12)*ribbon*(.7*exp(-d*18.)+exp(-d*90.));
+    c += vec3(.95,.91,.74)*ribbon*(1.-smoothstep(.003,.011,d));
+  }
+
+  float burst = smoothstep(.65,beat.z,t);
+  float radius = length(q);
+  float a = atan(q.y,q.x);
+  float star = abs(q.x*q.y);
+  float shell = .077*burst+finish*(.95+.42*max(aspect,1./aspect));
+  float spokes = .5+.5*cos(3.*a-18.*t);
+  vec3 flare = mix(uCutCol[0],uCutCol[1],spokes);
+  c += (uCutCol[2]+.42)*burst*(exp(-radius*8.)+exp(-star*610.-radius*3.));
+  c += (flare+.37)*burst*exp(-abs(radius-shell)*42.);
+  c = mix(c,vec3(1.,.982,.87),burst*(1.-smoothstep(shell*.68,shell+.015,radius)));
+  return min(vec3(1.),c);
+}
+`;

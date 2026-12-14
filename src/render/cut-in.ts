@@ -7,7 +7,9 @@ import type { ClassId } from '../sim/types';
 import { FACE_SIZE_DEFAULT, FACE_SOCKET } from './assets';
 import { WEAPON_CORE } from './hero-weapons';
 import type { Stage } from './scene';
-import { FORMATION_START } from './squad-cut';
+import { TRIO_STRIKES } from '../spectacle';
+import { GUARDIAN_ENTRY } from './squad-cut';
+import { BEASTS, BeastPack } from './beasts';
 import { toonTarget } from './toon';
 
 /** 컷인 카메라만 보는 층(배우와 빛에 더 켠다). */
@@ -33,24 +35,27 @@ export function faceSpan(tileAspect: number, head: number): number {
 }
 
 /** 발동 때 한 번만 뽑는다. 컷인용 배열만 바꾸므로 실제 대형과 기술 순서는 유지된다. */
-export function orderCutCast<T extends { cls: ClassId }>(cast: T[], main: ClassId, random = Math.random): T[] {
+export function orderCutCast<T extends { cls: ClassId }>(cast: T[], main: ClassId): T[] {
   if (cast.length === 2 && cast[1].cls === main) cast.reverse();
   if (cast.length === 3) {
-    const [late] = cast.splice(Math.floor(random() * 3), 1);
-    cast.push(late);
+    // 마당의 왼쪽, 오른쪽 동료가 먼저 공격하고 중앙의 주인공이 마무리한다.
+    const center = cast.findIndex(m => m.cls === main);
+    if (center >= 0) cast.push(...cast.splice(center, 1));
   }
   return cast;
 }
 
-/** 총 길이와 건너뛰기 시점은 고정하고 2인 동조와 3인 지각 반응에 시간을 더 배분한다. */
+/** 총 길이와 건너뛰기 시점은 고정하고 2인 동조에 시간을 더 배분한다. */
 export function cutActProgress(count: number, t: number): number {
   if (count === 2) return t + 0.075 * Math.sin(Math.PI * t);
-  if (count === 3) return t + 0.065 * Math.sin(2 * Math.PI * t);
   return t;
 }
 
 export class CutInRenderer {
   readonly target: THREE.WebGLRenderTarget;
+  private readonly guardians = new BeastPack();
+  private readonly panel = new THREE.Scene();
+  private readonly frontal = new THREE.PerspectiveCamera(34, 1, .05, CUT_FAR);
   private readonly cam = new THREE.PerspectiveCamera(30, 4, 0.05, CUT_FAR);
   private sun: THREE.DirectionalLight | null = null;
   private readonly faces = new WeakMap<THREE.Object3D, THREE.Object3D | null>();
@@ -66,6 +71,7 @@ export class CutInRenderer {
   constructor(private readonly stage: Stage) {
     this.target = toonTarget(1280, 720, 4);
     this.cam.layers.set(CUTIN_LAYER);
+    this.panel.add(this.guardians.group);
     // 빛도 카메라 층을 따르므로 장면의 빛에 컷인 층을 켠다
     stage.scene.traverse((o) => {
       if ((o as THREE.Light).isLight) {
@@ -76,7 +82,7 @@ export class CutInRenderer {
   }
 
   /** objects[i]를 칸 i에 그린다. t: 컷인 진행 0..1(천천히 다가간다). party: 칸에 끼어들지 않게 숨길 파티 모두. */
-  render(objects: readonly THREE.Object3D[], t: number, party: readonly THREE.Object3D[] = objects): void {
+  render(objects: readonly THREE.Object3D[], t: number, party: readonly THREE.Object3D[] = objects, panels: readonly (ClassId | undefined)[] = []): void {
     const r = this.stage.renderer;
     const scene = this.stage.scene;
     const n = Math.min(MAX_TILES, objects.length);
@@ -102,18 +108,26 @@ export class CutInRenderer {
     r.clear(true, true, true);
     const shown = party.map((o) => o.visible);
     const screen = this.size.x / Math.max(1, this.size.y), wide = screen >= 1, tile = cutTileAspect(screen, n);
-    // 합류 후에는 네 배우가 같은 크기로 한 칸씩 차지한다.
-    const assembled = n === 4 && t >= FORMATION_START;
+    const assembled = n === 4;
     const cols = assembled ? 2 : wide ? n : 1;
     const rows = assembled ? 2 : wide ? 1 : n;
     for (let i = 0; i < n; i++) {
-      // 지각한 용사가 화면 밖에 있을 때는 해당 칸을 그리지 않는다.
-      if (n === 3 && i === 2 && t < 0.16) continue;
       const w = W / cols, h = H / rows, x = i % cols * w, y = Math.floor(i / cols) * h;
       this.target.viewport.set(x, y, w, h);
       this.target.scissor.set(x, y, w, h);
       this.target.scissorTest = true;
       r.setRenderTarget(this.target);
+      const cls = panels[i];
+      if (assembled && cls && t >= GUARDIAN_ENTRY && this.guardians.ready) {
+        const k = THREE.MathUtils.smoothstep(t, GUARDIAN_ENTRY, 1.23);
+        this.guardians.portrait(cls, t * 2.5);
+        const height = BEASTS[cls].y * .8 + (cls === 'sword' || cls === 'priest' ? 2.2 : 0);
+        const distance = (cls === 'mage' ? 24 : cls === 'archer' ? 17 : 14) * (1.12 - .39 * k);
+        this.frontal.position.set(.5 * (1 - k), height + 1.1, -distance);
+        this.frontal.lookAt(0, height, 0);
+        r.render(this.panel, this.frontal);
+        continue;
+      }
       this.aim(objects[i], i, t, tile, n);
       // 칸마다 한 명: 곁에 선 동료가 끼어들지 않게
       for (const o of party) o.visible = o === objects[i];
@@ -135,8 +149,8 @@ export class CutInRenderer {
 
   /** 칸 하나의 카메라: 얼굴 앞 조금 옆에서 비스듬히(칸마다 반대로 기울여) 본다. 해는 카메라 쪽 위에서 얼굴을 비춘다. */
   private aim(obj: THREE.Object3D, i: number, t: number, aspect: number, count: number): void {
-    const duo = count === 2, trio = count === 3, late = trio && i === 2;
-    const rise = THREE.MathUtils.smoothstep(t, 0.26, 0.78);
+    const duo = count === 2, trio = count === 3, center = trio && i === 2;
+    const phase = trio ? t - TRIO_STRIKES[i] : 0;
     obj.updateWorldMatrix(true, true);
     let face = this.faces.get(obj);
     if (face === undefined) {
@@ -154,27 +168,30 @@ export class CutInRenderer {
     if (this.fwd.lengthSq() < 1e-6) this.fwd.set(0, 0, 1);
     this.fwd.normalize();
     this.right.crossVectors(this.fwd, this.up).normalize();
-    const side = late ? 0 : duo || i % 2 === 0 ? 1 : -1;
+    const side = center ? 0 : duo || i % 2 === 0 ? 1 : -1;
     // 세로로 보이는 폭(m). 머리 크기(얼굴 소켓의 faceSize, 매니페스트 size)에 맞춰
     // 줄이고 늘려 어느 모델이든 얼굴이 도형 머리처럼 칸을 채운다
     const head = (face?.userData.faceSize as number | undefined) ?? FACE_SIZE_DEFAULT;
-    // 2·3인 컷은 정사각형으로 촬영한다. 삼각진이 닫힐 때 아래에서 눈높이로 올라온다.
-    const squad = count === 4 && t >= FORMATION_START;
-    const span = squad ? head * 3.05 : trio ? head * 3.1 : duo ? head * 2.78 : faceSpan(aspect, head);
-    const dist = DIST * (1 - 0.14 * t);
+    const squad = count === 4;
+    // 2인은 두 문양이 합쳐질 때 정면을 본다. 3인은 공격 직전 각자의 정면을 거쳐 옆으로 비켜선다.
+    const align = duo ? THREE.MathUtils.smoothstep(t, .17, .77) : 0;
+    const rush = trio ? THREE.MathUtils.smoothstep(phase, -.2, .01) : 0;
+    const bank = trio && !center ? THREE.MathUtils.smoothstep(phase, .01, .15) : 0;
+    const span = squad ? head * 3.2 : trio ? head * 3.58 : duo ? head * 3.24 : faceSpan(aspect, head);
+    const dist = DIST * (1 - (trio ? .15 * rush : .14 * t));
     const cam = this.cam;
-    cam.position.copy(this.face).addScaledVector(this.fwd, dist).addScaledVector(this.right, side * dist * (squad ? 0.52 : trio ? 0.66 - 0.31 * rise : duo ? 0.94 - 0.29 * t : 0.32));
-    cam.position.y -= squad ? 0.36 : trio ? 0.42 - 0.38 * rise : duo ? 0.28 : 0.1;
+    const angle = trio ? .48 * (1 - rush) + .12 + .75 * bank : squad ? .35 - .27 * THREE.MathUtils.smoothstep(t, .07, .48) : duo ? .30 - .19 * align : .32;
+    cam.position.copy(this.face).addScaledVector(this.fwd, dist).addScaledVector(this.right, side * dist * angle);
+    cam.position.y -= squad ? .18 : trio ? .32 - .18 * rush : duo ? .17 : .1;
     cam.aspect = duo || trio || squad ? 1 : aspect;
     cam.fov = (2 * Math.atan(span / 2 / DIST) * 180) / Math.PI;
     cam.updateProjectionMatrix();
     cam.up.set(0, 1, 0);
     // 얼굴을 칸 한가운데보다 조금 위에
-    this.face.y -= span * (duo || trio || squad ? 0.095 : 0.04);
+    this.face.y -= span * (trio ? .046 : duo ? .035 : squad ? .025 : .04);
     cam.lookAt(this.face);
-    const roll = late ? -0.62 * (1 - rise) + 0.34 * Math.sin(rise * Math.PI)
-      : side * (0.16 - rise * 0.13);
-    cam.rotateZ(trio ? roll : duo ? 0.14 - t * 0.12 : side * 0.08);
+    const roll = side * (.13 - .2 * rush + .55 * bank);
+    cam.rotateZ(trio ? roll : duo ? .045 * (1 - align) : side * .08);
     if (this.sun) {
       this.sun.position.copy(this.sun.target.position)
         .addScaledVector(this.fwd, 60).addScaledVector(this.right, side * 30);
