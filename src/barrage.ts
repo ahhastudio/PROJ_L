@@ -25,6 +25,7 @@ export function insetRect(slot: number, small: number, shut: number, W: number, 
   const top = H * 0.2, gap = 12;
   const h = Math.min(W * 0.26 * 9 / 16, (H * 0.7) / 3 - gap), w = h * 16 / 9;
   const k = small * small * (3 - 2 * small), open = Math.max(0, 1 - shut);
-  const x = (W - w - 16) * k, y = (top + slot * (h + gap)) * k, rw = W + (w - W) * k, rh = H + (h - H) * k;
+  // 오른쪽 끝 둥근 단추 줄(약 60px) 왼쪽에 놓는다
+  const x = (W - w - 74) * k, y = (top + slot * (h + gap)) * k, rw = W + (w - W) * k, rh = H + (h - H) * k;
   return { x: x + rw * (1 - open) / 2, y: y + rh * (1 - open) / 2, w: rw * open, h: rh * open };
 }

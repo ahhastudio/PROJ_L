@@ -29,7 +29,8 @@ describe('연속공격', () => {
     for (const [W, H] of [[1600, 900], [2560, 1080], [844, 390], [390, 844]]) {
       expect(insetRect(1, 0, 0, W, H)).toEqual({ x: 0, y: 0, w: W, h: H });
       const r = [0, 1, 2].map((i) => insetRect(i, 1, 0, W, H));
-      for (const a of r) { expect(a.x).toBeGreaterThan(W / 2); expect(a.x + a.w).toBeLessThan(W); expect(a.y + a.h).toBeLessThan(H); }
+      // 오른쪽 끝의 둥근 단추 줄(스킬·지도·자동 발사)을 가리지 않게 64px 넘게 비운다
+      for (const a of r) { expect(a.x).toBeGreaterThan(W / 2); expect(a.x + a.w).toBeLessThan(W - 64); expect(a.y + a.h).toBeLessThan(H); }
       expect(r[0].y + r[0].h).toBeLessThan(r[1].y);
       expect(insetRect(0, 1, 1, W, H).w).toBe(0);
     }

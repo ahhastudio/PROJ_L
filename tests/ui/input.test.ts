@@ -400,6 +400,17 @@ describe('Input: 마우스', () => {
     win.dispatchEvent(ev('pointerout', { pointerType: 'mouse', relatedTarget: null }));
     expect(input.poll(0.5).turn).toBe(0);
   });
+
+  it('가장자리라도 단추(HUD 조작) 위에 올린 마우스로는 돌지 않는다', () => {
+    const { win, input } = setup();
+    const onButton = mouse('pointermove', { clientX: 995 });
+    // 오른쪽 위 단추(스킬·지도·자동 발사)는 가장자리 띠 안에 있다
+    Object.defineProperty(onButton, 'target', { value: { closest: (sel: string) => (sel.includes('[role="button"]') ? {} : null) } });
+    win.dispatchEvent(onButton);
+    expect(input.poll(0.5).turn).toBe(0);
+    win.dispatchEvent(mouse('pointermove', { clientX: 995 }));
+    expect(input.poll(0.5).turn).toBeGreaterThan(0);
+  });
 });
 
 describe('Input: 차지가 갇히지 않는다 (Review Focus 2)', () => {

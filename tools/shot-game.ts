@@ -1387,6 +1387,32 @@ const gameUnion: Scenario = async (ctx) => {
 };
 
 // 자동 발사: 마당 화면은 그대로이고 공격은 작은 창에서 날아간다. 끝나면 골드가 들어오고 창이 닫힌다.
+// 자동 발사 단추: F나 단추로 끄면 마당에서 쏘지 않고(저장된다), 다시 누르면 쏜다.
+const gameAutoToggle: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 2);
+  await page.evaluate((k) => {
+    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { sword_root: 3, sword_edge: 1, common_charge: 1, common_aim: 1, lazy_autofire: 1 }, runs: 12, raidsCleared: 4, bestDistance: 300 }));
+  }, SAVE_KEY);
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
+  check(ctx, await visible(ctx, '.hud-autobtn'), '자동 발사 노드가 있으면 단추가 보인다');
+  await page.keyboard.press('KeyF');
+  await frames(ctx, 3);
+  const saved = await page.evaluate((k) => (JSON.parse(localStorage.getItem(k) ?? '{}') as { autoFireOff?: boolean }).autoFireOff, SAVE_KEY);
+  check(ctx, saved === true, `F로 끄면 저장된다 (${saved})`);
+  check(ctx, await page.evaluate(() => document.querySelector('.hud-autobtn')!.classList.contains('off')), '단추가 꺼진 모양');
+  await snap(ctx, 'game-auto-off');
+  const runs = (await frames(ctx, 2)).runs;
+  await page.waitForTimeout(6000);
+  const quiet = await frames(ctx, 2);
+  check(ctx, quiet.stowed.length === 0 && quiet.runs === runs, `꺼진 동안은 쏘지 않는다 (작은 창 ${quiet.stowed.length})`);
+  await page.click('.hud-autobtn');
+  // 단추는 화면 가장자리 띠 안에 있지만 마우스를 올려 두어도 시점이 돌지 않아 곧 다시 쏜다
+  await waitState(ctx, '단추로 다시 켜면 쏜다', (st) => st.stowed.length > 0);
+  await snap(ctx, 'game-auto-on');
+};
+
 // 습격에 진 뒤: 망가진 집과 잔해 → 덧댄 집 → 원래 집. 혼자면 주인공이 마당을 쓴다.
 const gameRepairs: Scenario = async (ctx) => {
   const { page } = ctx;
@@ -1841,6 +1867,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-main': guard(gameMain),
   'game-auto': guard(gameAuto),
   'game-repairs': guard(gameRepairs),
+  'game-auto-toggle': guard(gameAutoToggle),
   'game-companions': guard(gameCompanions),
   'game-yard': guard(gameYard),
   'game-map': guard(gameMap),
