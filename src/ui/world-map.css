@@ -27,3 +27,36 @@ body:has(.world-map[open]) :is(.hud, .place, .touch-ui, .flight-window) { visibi
 .world-map-defense span { padding: 0 .72em; }
 .world-map-defense span + span { border-left: 1px solid #ffe2a670; }
 .world-map-defense span:last-child { color: #ffd668; }
+.world-map:has(.density-layer:not([hidden])) .world-map-canvas { visibility: hidden; }
+.density-toggle {
+  position: absolute; z-index: 2; top: max(12px, env(safe-area-inset-top)); right: max(70px, calc(env(safe-area-inset-right) + 58px));
+  padding: .52em .92em; border: 2px solid #ffe2a6; border-radius: 22px; box-shadow: 0 4px #110b17;
+  color: #241931; background: #ffcd65; cursor: pointer; font: inherit;
+}
+.density-toggle:hover, .density-toggle:focus-visible { background: #ffe69f; }
+.density-layer:not([hidden]) {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse, #324553 0%, #191627 78%); gap: .5em;
+  padding: 52px 6px 18px;
+}
+.density-layer strong { color: #ffe19c; font-size: clamp(17px, 3.5vh, 32px); }
+.density-layer canvas { width: 100%; height: 100%; min-height: 0; flex: 1; }
+.density-layer div { display: flex; align-items: center; gap: .3em; }
+.density-layer i { width: 1.2em; height: .8em; border-radius: 3px; }
+.density-layer i:first-child { margin-left: .45em; }
+.density-layer i:last-child { margin-right: .45em; }
+.world-map:has(.world-map-defense:not(:empty)) .density-layer { padding-bottom: 62px; }
+@media (max-height: 500px) and (min-width: 600px) {
+  .density-layer:not([hidden]) { padding-top: 16px; }
+  .density-layer div { font-size: .9em; }
+}
+@media (max-width: 550px) {
+  .world-map-paused, .density-toggle { font-size: 12px; padding: .7em .75em; }
+  .density-layer:not([hidden]) { padding-top: 78px; }
+  .density-layer strong { font-size: 5.4vw; text-align: center; white-space: nowrap; }
+  .density-layer div { font-size: 14px; }
+}
+@media (max-width: 350px) {
+  .world-map-paused { font-size: 0; padding: 9px; }
+  .world-map-paused::before { font-size: 14px; margin: 0; }
+}

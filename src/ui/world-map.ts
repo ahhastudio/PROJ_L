@@ -1,6 +1,7 @@
 // 전체 지도: 화면을 덮는 정북이 위인 잉크 지도. 밝혀진 곳에만 보물·우두머리·볼거리·성이 보이고,
 // 나머지는 안개(fog-layer.ts)로 덮인다. 미니맵과 같은 거리 압축(mapPoint)을 쓴다.
 import './world-map.css';
+import { DensityMap } from './density-map';
 import { formatDistance, formatNumber } from './format';
 import type { RaidPhase } from '../game-flow';
 import type { RaidInfo } from '../game-view';
@@ -63,6 +64,7 @@ const shapeOf = (svg: string): Path2D => new Path2D(/ d="([^"]+)"/.exec(svg)![1]
 
 export class WorldMap {
   readonly el = document.createElement('dialog');
+  readonly density = new DensityMap();
   private readonly title = document.createElement('strong');
   private readonly readout = document.createElement('div');
   private readonly canvas = document.createElement('canvas');
@@ -87,7 +89,7 @@ export class WorldMap {
     close.textContent = '×';
     close.setAttribute('aria-label', 'Close map and resume');
     close.addEventListener('click', () => this.onDismiss());
-    this.el.append(this.title, this.canvas, this.readout, close);
+    this.el.append(this.title, this.canvas, this.density.layer, this.density.button, this.readout, close);
     this.el.addEventListener('cancel', e => { e.preventDefault(); this.onDismiss(); });
     this.el.addEventListener('click', e => { if (e.target === this.el) this.onDismiss(); });
     parent.append(this.el);
@@ -97,6 +99,7 @@ export class WorldMap {
 
   open(defense?: DefenseSnapshot): void {
     this.title.textContent = defense ? 'Defense paused' : 'Game paused';
+    this.density.reset();
     this.readout.replaceChildren();
     if (defense) for (const label of defenseReadout(defense)) {
       const tag = document.createElement('span');
@@ -113,6 +116,7 @@ export class WorldMap {
   /** 열려 있을 때만, 바뀐 것이 있을 때만 다시 그린다. */
   update(v: WorldMapView): void {
     if (!this.isOpen) return;
+    if (this.density.visible) { this.density.draw(v.aim); return; }
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (w <= 0 || h <= 0) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2), pw = Math.round(w * dpr), ph = Math.round(h * dpr);

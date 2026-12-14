@@ -12,6 +12,32 @@ export interface KV {
 export const SAVE_KEY = 'lazyhero.save.v1';
 
 /** 저장소가 막혀 있어도 게임은 계속된다. */
+/** 저장소를 감싸 마지막으로 읽거나 쓴 값을 기억한다. 다른 탭·도구가 그 뒤에 바꿨는지 알 수 있다. */
+export class OwnedKV implements KV {
+  private readonly last = new Map<string, string | null>();
+  constructor(private readonly raw: KV) {}
+  getItem(k: string): string | null {
+    const v = this.raw.getItem(k);
+    this.last.set(k, v);
+    return v;
+  }
+  /** 그사이 남이 바꿨으면(다른 탭·도구) 덮어쓰지 않는다. 다시 읽은 뒤에는 쓴다. */
+  setItem(k: string, v: string): void {
+    if (this.changedElsewhere(k)) return;
+    this.raw.setItem(k, v);
+    this.last.set(k, v);
+  }
+  removeItem(k: string): void {
+    this.raw.removeItem(k);
+    this.last.set(k, null);
+  }
+  /** 이 저장소를 거치지 않고 값이 바뀌었다(한 번도 읽거나 쓰지 않았으면 false). */
+  changedElsewhere(k: string): boolean {
+    if (!this.last.has(k)) return false;
+    try { return this.raw.getItem(k) !== this.last.get(k); } catch { return false; }
+  }
+}
+
 export function saveProgress(kv: KV, p: Progress): void {
   try {
     kv.setItem(SAVE_KEY, JSON.stringify(p));
@@ -109,6 +135,8 @@ function parse(raw: string, data: GameData): Progress {
   return {
     version: 1,
     gold: num(o.gold),
+    ...(isPlainObject(o.population) && o.population.version === 1
+      ? { population: o.population as unknown as Progress['population'] } : {}),
     levels,
     bestDistance: num(o.bestDistance, data.balance.roadLength),
     runs: int(o.runs),

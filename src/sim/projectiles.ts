@@ -54,10 +54,12 @@ function withinHeight(p: Projectile, m: Monster, b: Balance): boolean {
   return p.slope === 0 || m.blocksRoad || projectileHeight(p, m.d) - b.shot.halfHeight <= m.height;
 }
 
-function sanctuaryFactor(p: Projectile, m: Monster, stats: PartyStats): number {
-  if (!stats.active.includes('priest') || m.d > stats.priest.reach) return 1;
-  if (p.cls === 'sword') return 1 - Math.min(SAVE_CAP, stats.priest.powerSave + stats.combo.holyBlade);
-  return 1 - stats.priest.powerSave;
+// 마당 무리를 쓸어도 멀리 날아가는 공격의 힘은 대부분 남겨 둔다.
+function powerCostFactor(p: Projectile, m: Monster, stats: PartyStats): number {
+  const cost = m.visitor ? .12 : 1;
+  if (!stats.active.includes('priest') || m.d > stats.priest.reach) return cost;
+  if (p.cls === 'sword') return cost * (1 - Math.min(SAVE_CAP, stats.priest.powerSave + stats.combo.holyBlade));
+  return cost * (1 - stats.priest.powerSave);
 }
 
 function endProjectile(p: Projectile, out: SimEvent[], reason?: ProjEndReason): void {
@@ -71,6 +73,7 @@ function clipped(p: Projectile, d1: number): boolean {
 }
 
 export function killMonster(m: Monster, by: Attacker, stats: PartyStats, out: SimEvent[]): void {
+  if (m.worldId !== undefined && m.population && !m.population.kill(m.worldId)) return;
   m.hp = 0;
   m.alive = false;
   out.push({ type: 'kill', monsterId: m.id, gold: m.gold * stats.goldMult, by });
@@ -144,7 +147,7 @@ function stepFireball(
     const x = hit.blocksRoad ? at : hit.radius > 10 ? Math.max(at - stats.mage.halfWidth, Math.min(at + stats.mage.halfWidth, hit.x)) : hit.x;
     const inSanctuary = stats.active.includes('priest') && hit.d <= stats.priest.reach;
     const damage = p.power * (inSanctuary ? 1 + stats.priest.powerSave : 1);
-    const spent = (hit.hp / (hit.burned ? 1 + stats.combo.shatter : 1)) * stats.mage.cost * sanctuaryFactor(p, hit, stats);
+    const spent = (hit.hp / (hit.burned ? 1 + stats.combo.shatter : 1)) * stats.mage.cost * powerCostFactor(p, hit, stats);
     explodeAt(hit.d, x, stats.mage.radius, damage, 'mage', p.id, monsters, stats, out, p.slope === 0 ? 0 : projectileHeight(p, hit.d));
     p.d = hit.d;
     p.x = x;
@@ -268,7 +271,7 @@ function stepShot(
     const damage = Math.min(p.power * mult, hpBefore);
     m.hp = hpBefore - damage;
     // 빛의 물결은 힘이 줄지 않는다
-    if (!wave) p.power -= (damage / mult) * classFactor * (m.blocksRoad ? 1 : ease) * sanctuaryFactor(p, m, stats);
+    if (!wave) p.power -= (damage / mult) * classFactor * (m.blocksRoad ? 1 : ease) * powerCostFactor(p, m, stats);
     p.d = m.d;
     p.x = p.lane = lane(m.d);
     out.push({ type: 'hit', projId: p.id, monsterId: m.id, damage });
