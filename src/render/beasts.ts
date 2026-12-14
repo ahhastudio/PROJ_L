@@ -69,7 +69,10 @@ void main() {
   c *= lit > 0.35 ? 1.0 : lit > -0.1 ? 0.86 : 0.62;
   if (lit < 0.0) c *= 1.0 - 0.45 * hatch;
   c = mix(c, uGlow, pow(1.0 - facing, 2.6) * 0.5);
-  c = mix(c, uGlow, min(1.0, uLight * 1.6));
+  // 무늬를 남겨두고 풀려 나가는 가장자리부터 빛이 붙는다.
+  float edge = (1.0 - smoothstep(0.0, 0.14, grain - uLight * 1.05)) * smoothstep(0.0, 0.18, uLight);
+  c = mix(c, uGlow, min(1.0, uLight * 0.68 + edge));
+  c = mix(c, vec3(1.0, 0.92, 0.69), edge * 0.68);
   c = mix(c, vec3(0.055, 0.035, 0.05), uHull);
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
@@ -114,7 +117,13 @@ void main() {
   float w = a * 84.0, wc = floor(w), from = 0.36 + 0.3 * h1(wc + beat);
   float wedge = step(abs(fract(w) - 0.5), clamp((r - from) * 1.6, 0.0, 0.42)) * step(0.35, h1(wc * 3.1 + beat));
   vec3 col = mix(uColor * 1.25 + 0.08, uColor * 0.62, smoothstep(0.1, 0.75, r));
-  col = mix(col, vec3(1.0, 0.97, 0.88), smoothstep(0.34, 0.0, r) * 0.8);
+  // 컷인의 망점을 신수 등장 컷까지 잇는다. 축소될 때는 무늬를 지운다.
+  vec2 grid = vec2(vQ.x * 1.5, vQ.y) * 42.0;
+  grid.x += 0.5 * mod(floor(grid.y), 2.0);
+  float dots = length(fract(grid) - 0.5);
+  float coverage = 1.0 - smoothstep(0.15, 0.45, fwidth(vQ.y) * 42.0);
+  col *= 1.0 - 0.36 * coverage * (1.0 - smoothstep(0.15, 0.25, dots)) * smoothstep(0.2, 0.62, r);
+  col = mix(col, vec3(1.0, 0.97, 0.88), (1.0 - smoothstep(0.0, 0.34, r)) * 0.8);
   col = mix(col, vec3(0.055, 0.035, 0.05), wedge);
   col = mix(col, vec3(0.055, 0.035, 0.05), step(rim - 0.022, r));
   gl_FragColor = vec4(col, 1.0);

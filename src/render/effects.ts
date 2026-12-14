@@ -15,10 +15,10 @@ import { Debris, type Fragment } from './debris';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
 import { beastPhase, beastSeconds } from '../beast-phase';
-import { MAKERS, animateRush, UNION_SPIRAL_RADIUS, basic, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, shrinkOf, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, animateRush, UNION_SPIRAL_RADIUS, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, shrinkOf, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
-import { fxTime, makeBlast, shapeTexture, type FxShape } from './toon-fx';
+import { fxTime, makeBlast, makeWake, shapeTexture, type FxShape } from './toon-fx';
 import { groundLight } from './ground-light';
 import type { BrokenProp } from './props';
 import type { World } from './world';
@@ -75,7 +75,7 @@ interface Particle {
   vx: number; vy: number; vz: number; grav: number; s0: number; s1: number; op: number;
 }
 /** 잠깐 커지며 사라지는 덩어리(번쩍임) 또는 땅 위 고리(충격파). */
-interface Pop { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; life: number; max: number; s0: number; s1: number; op: number; }
+interface Pop { cluster?: boolean; mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; life: number; max: number; s0: number; s1: number; op: number; }
 
 /** 큰 처치·땅 박힘을 연출 쪽(시간 멈춤·화면 번쩍임)에 알린다. */
 export interface ImpactSink {
@@ -173,7 +173,7 @@ export class Effects {
   private nextRing = 0;
   private popBudget = POP_BUDGET;
   private readonly blobGeo = new THREE.IcosahedronGeometry(1, 1);
-  private readonly ringGeo = new THREE.RingGeometry(0.78, 1, 40).rotateX(-Math.PI / 2);
+  private readonly ringGeo = new THREE.RingGeometry(0.65, 1, 48).rotateX(-Math.PI / 2);
   private readonly streakGeo = trailGeometry(1, 0.55);
   private readonly lightGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   /** 지금 보이는 기술 속도(m/s, 배속 포함): 꼬리 길이 */
@@ -221,7 +221,7 @@ export class Effects {
     }
     const hidden: THREE.Object3D[] = [this.breach];
     for (const list of Object.values(this.spare)) for (const v of list) hidden.push(v.group, v.light!);
-    for (const shape of ['puff', 'star', 'burst', 'flare', 'ember'] as const) this.stage.renderer.initTexture(shapeTexture(shape));
+    for (const shape of ['puff', 'star', 'burst', 'flare', 'ember', 'shock', 'impact', 'popStar'] as const) this.stage.renderer.initTexture(shapeTexture(shape));
     for (const o of hidden) o.visible = true;
     this.stage.renderer.compile(this.stage.scene, this.stage.camera);
     this.numbers.update(1);   // 준비용 숫자는 남쪽을 보는 카메라에도 보이지 않게 바로 거둔다
@@ -231,10 +231,12 @@ export class Effects {
   /** 속도감 꼬리를 모양에 붙인다(한 번만). */
   private ensureStreak(v: ProjVisual): void {
     if (v.streak) return;
-    v.streak = new THREE.Mesh(this.streakGeo, new THREE.MeshBasicMaterial({
-      color: SKILL_COLOR[v.cls], vertexColors: true, transparent: true, depthWrite: false, fog: false,
-      blending: THREE.AdditiveBlending, side: THREE.DoubleSide, opacity: 0.6,
-    }));
+    v.streak = v.cls === 'union'
+      ? makeWake({ hot: 0xfffce4, warm: 0xffdb56, deep: 0xff7316, ink: 0x341738 }, 2.2, 1)
+      : new THREE.Mesh(this.streakGeo, new THREE.MeshBasicMaterial({
+        color: SKILL_COLOR[v.cls], vertexColors: true, transparent: true, depthWrite: false, fog: false,
+        blending: THREE.AdditiveBlending, side: THREE.DoubleSide, opacity: 0.45,
+      }));
     v.streak.position.y = isWave(v.cls) ? 0.9 : 0;
     v.streak.frustumCulled = false;
     v.group.add(v.streak);
@@ -328,7 +330,11 @@ export class Effects {
         if (this.burstBudget > 0) {
           this.burstBudget--;
           const k = this.destructionScale();
-          this.burst(wx, wy, y, 4 + this.tier, p ? SKILL_COLOR[p.cls] : 0xffffff, { flash: (1.6 + Math.min(m.radius, 4)) * k, size: 0.3 * k, life: 0.35 });
+          // 일반 적은 연쇄 처치 배율이 커져도 피격선이 옆 적까지 덮지 않게 한다.
+          const flash = m.blocksRoad || m.boss ? k : Math.min(1.36, k);
+          this.burst(wx, wy, y, 4 + this.tier, p ? SKILL_COLOR[p.cls] : 0xffffff, {
+            flash: (1.6 + Math.min(m.radius, 4)) * flash, size: 0.3 * k, life: 0.35,
+          });
           if (m.blocksRoad && this.dfx.ring > 0) {
             // 결계·문지기를 때리면 화면이 울린다(단계 1부터)
             this.camera.shake(this.dfx.shake * 0.4);
@@ -365,11 +371,11 @@ export class Effects {
         if (this.popBudget > 0 && d.blob > 0) {
           this.popBudget--;
           // 터지기 직전의 흰 번쩍임과 발밑 충격파, 흙먼지(단계 1부터)
-          const flashScale = big ? k : Math.min(1.45, k);
+          const flashScale = big ? k : Math.min(1.12, k);
           this.blob(wx, wy, y, (0.5 + size * 0.9) * flashScale, (0.9 + size * 1.5) * flashScale,
-            sp.destruction.flashSeconds + (big ? 0.04 : 0.01) * this.tier, d.blob);
+            sp.destruction.flashSeconds + (big ? 0.04 : 0.01) * this.tier, d.blob * (big ? 0.62 : 0.32));
           const rk = d.ring * (1 + this.chain.level * 0.6 * d.chain);
-          this.ring(wx, wy, 0.15, size * 0.8, (3 + size * 3.5) * rk, 0.45, col);
+          this.ring(wx, wy, 0.15, size * 0.8, (3 + size * 3.5) * rk, 0.45, col, !big);
           for (let i = 0; i < d.dust; i++) {
             const a = Math.random() * Math.PI * 2, s = 1 + Math.random() * 2;
             this.spawn(wx, wy, 0.4, 0x9a8a72, {
@@ -388,8 +394,8 @@ export class Effects {
             const a = i * 2.4, speed = 3 + Math.random() * 3;
             this.spawn(wx, wy, y, i % 2 ? 0xffdf4a : col, {
               vx: Math.cos(a) * speed, vy: 3 + Math.random() * 4, vz: Math.sin(a) * speed,
-              life: 0.57 + Math.random() * 0.23, s0: Math.min(1.35, (0.76 + size * 0.4) * k),
-              s1: 0.04, grav: 12, additive: false, shape: 'popStar',
+              life: 0.57 + Math.random() * 0.23, s0: Math.min(1, (0.62 + size * 0.3) * k),
+              s1: 0.04, grav: 12, additive: false, shape: i % 3 ? 'ember' : 'popStar',
             });
           }
         }
@@ -511,7 +517,7 @@ export class Effects {
       // 속도감: 빠르고 단계가 높을수록 길게 늘어나는 꼬리(검기는 몸이 넓어 이미 x로 커져 있다)
       const stretch = this.streakLength();
       // 검기는 넓은 몸 자체가 잔상을 끌고 가므로 꼬리를 달지 않는다(넓은 띠가 흰 판처럼 보인다)
-      v.streak!.visible = this.tier >= 1 && !isWave(p.cls) && stretch > 0.5;
+      v.streak!.visible = this.tier >= 1 && !isWave(p.cls) && !v.body && stretch > 0.5;
       v.streak!.scale.set(1, 1, stretch);
       const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
       const h = projectileHeight(p, p.d);
@@ -531,7 +537,7 @@ export class Effects {
       const lean = p.d > v.lastD + 1e-6 && p.cls !== 'mage' ? Math.atan2((p.lane ?? 0) - (v.lastLane ?? 0), p.d - v.lastD) : 0;
       v.yaw = (v.yaw ?? 0) + (Math.max(-0.5, Math.min(0.5, lean * 1.5)) - (v.yaw ?? 0)) * 0.2;
       v.lastLane = p.lane ?? 0;
-      v.group.rotation.z = -v.yaw * 1.3;
+      v.group.rotation.z = v.cls === 'sword' ? 0 : -v.yaw * 1.3;
       const lit = groundLight(h), lm = v.light!;
       lm.visible = lit.strength > 0.01;
       simToWorld(w.wx + ox, w.wy + oy, lm.position, 0.15);
@@ -637,7 +643,7 @@ export class Effects {
       case 'sword_archer_mage':  // 폭탄이 튕길 때마다 크게
         this.boom(wx, wy, radius);
         this.ring(wx, wy, 0.2, radius * 0.4, radius * 1.4, 0.6, 0xffb040);
-        this.blob(wx, wy, 2, radius * 0.2, radius * 0.6, 0.2, 0.8);
+        this.blob(wx, wy, 2, radius * 0.2, radius * 0.55, 0.2, 0.38);
         return;
       case 'sword_archer_priest': {  // 따르릉: 노란 소리 고리
         for (let i = 0; i < 3; i++) this.ring(wx, wy, 0.4 + i * 1.6, radius * 0.15, radius * (1 - i * 0.2), 0.6, i % 2 ? 0xff6a5a : 0xffe04a);
@@ -673,19 +679,19 @@ export class Effects {
 
   /** 합동기가 끝나는 자리의 큰 폭발: 참여자 색 고리와 불꽃이 함께 퍼진다. */
   private unionBlast(wx: number, wy: number, radius: number, colors: readonly number[]): void {
-    this.sink?.flash(0.6);
+    this.sink?.flash(0.36);
     this.camera.shake(0.8);
     for (let c = 0; c < colors.length; c++) {
       const col = colors[c];
-      this.ring(wx, wy, 0.15 + c * 0.05, radius * 0.2, radius * (1.2 + c * 0.25), 0.7 + c * 0.08, col);
+      this.ring(wx, wy, 0.15 + c * 0.05, radius * (0.15 + c * 0.09), radius * (0.88 + c * 0.32), 0.66, col);
       for (let i = 0; i < 12; i++) {
         const a = Math.random() * Math.PI * 2, sp = radius * (0.4 + Math.random() * 0.6);
         this.spawn(wx, wy, 1 + Math.random() * 2, col, {
-          vx: Math.cos(a) * sp, vy: 4 + Math.random() * 6, vz: Math.sin(a) * sp, life: 0.9, s0: 2.2, s1: 0.2, grav: 4, additive: true,
+          vx: Math.cos(a) * sp, vy: 4 + Math.random() * 6, vz: Math.sin(a) * sp, life: 0.9, s0: 2.2, s1: 0.2, grav: 4, additive: false, shape: i % 3 ? 'ember' : 'star',
         });
       }
     }
-    this.blob(wx, wy, 2, radius * 0.3, radius * 0.9, 0.35, 1);
+    this.blob(wx, wy, 2, radius * 0.22, radius * 0.62, 0.26, 0.46);
   }
 
   update(dt: number): void {
@@ -727,7 +733,7 @@ export class Effects {
   // ── 날아가는 모양 ──────────────────────────────────────────────
 
   private animateVisual(v: ProjVisual, t: number): void {
-    if (isWave(v.cls)) {
+    if (v.cls === 'priest') {
       // 폭에 맞춰 늘린 몸 안에서 기울이면 일그러지므로 늘린 바깥에서 살짝만 흔든다
       v.group.rotation.z = Math.sin(t * 9) * 0.025;
     } else if (v.cls === 'archer') {
@@ -752,7 +758,7 @@ export class Effects {
       v.beasts?.update(ph, t, spin, (UNION_SPIRAL_RADIUS + (flies ? 1 : 0)) / g, flies);
       if (v.beasts && this.holdBeasts) v.beasts.group.visible = false;
       animateRush(v, t, ph.twist);
-    } else {
+    } else if (v.cls === 'mage') {
       v.anim[0].scale.setScalar(0.85 + Math.sin(t * 13) * 0.045);
       const k = 1 + Math.sin(t * 25) * 0.1;
       v.anim[1].scale.setScalar(3.2 * k);
@@ -769,7 +775,7 @@ export class Effects {
       v.beatIn = 0.4;
       this.camera.kick(16, 2);
       this.camera.shake(0.8);
-      this.sink?.flash(0.5);
+      this.sink?.flash(0.26);
       for (let i = 0; i < 3; i++) this.ring(wx, wy, 0.3 + i * 0.8, 2, 26 - i * 6, 0.7, UNION_RING[i]);
     }
     const low = v.group.position.y < 9;
@@ -872,8 +878,8 @@ export class Effects {
   private burst(wx: number, wy: number, y: number, n: number, color: number,
     o: { speed?: number; life?: number; size?: number; flash?: number } = {}): void {
     if (o.flash) {
-      this.spawn(wx, wy, y, 0xfff6c0, { vx: 0, vy: 0, vz: 0, life: 0.2, s0: o.flash * 0.7, s1: o.flash * 1.15, grav: 0, additive: false, shape: 'burst' });
-      this.spawn(wx, wy, y, color, { vx: 0, vy: 0, vz: 0, life: 0.22, s0: o.flash, s1: o.flash * 1.6, grav: 0, additive: true });
+      this.spawn(wx, wy, y, 0xfff6c0, { vx: 0, vy: 0, vz: 0, life: 0.2, s0: o.flash * 0.64, s1: o.flash * 1.04, grav: 0, additive: false, shape: 'impact' });
+      this.spawn(wx, wy, y, color, { vx: 0, vy: 0, vz: 0, life: 0.12, s0: o.flash * 0.5, s1: o.flash, grav: 0, additive: true, op: 0.24 });
     }
     const sp = o.speed ?? 3;
     for (let i = 0; i < n; i++) {
@@ -1052,7 +1058,8 @@ export class Effects {
     }
     if (this.popBudget > 0) {
       this.popBudget--;
-      this.ring(p.wx, p.wy, 0.1, p.reach, p.reach + 2 + h * 0.8, 0.4, 0xfff0d0);
+      this.ring(p.wx, p.wy, 0.1, p.reach, p.reach + 2 + h * 0.8, 0.4,
+        house ? 0xffb879 : tree ? 0xa5cf55 : 0xb6c9e6);
     }
   };
 
@@ -1084,7 +1091,7 @@ export class Effects {
     let p: Pop;
     if (list.length < MAX_POPS) {
       const mat = ring
-        ? new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })
+        ? new THREE.MeshBasicMaterial({ map: shapeTexture('shock'), transparent: true, depthWrite: false, fog: false })
         : new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, fog: false });
       const mesh = new THREE.Mesh(ring ? this.ringGeo : this.blobGeo, mat);
       mesh.frustumCulled = false;
@@ -1111,11 +1118,23 @@ export class Effects {
   }
 
   /** 땅 위로 퍼지는 충격파 고리(반지름 r0 → r1). */
-  private ring(wx: number, wy: number, y: number, r0: number, r1: number, life: number, color: number): void {
+  private ring(wx: number, wy: number, y: number, r0: number, r1: number, life: number, color: number, cluster = false): void {
+    // 같은 무리에서 연달아 처치한 경우 첫 파동만 넓힌다. 풀은 최대 28개.
+    if (cluster) {
+      simToWorld(wx, wy, this.sv, y);
+      for (const ring of this.rings) {
+        if (ring.life <= 0 || ring.max - ring.life > 0.12 || !ring.cluster) continue;
+        if (ring.mesh.position.distanceToSquared(this.sv) > r1 * r1 * 0.5) continue;
+        ring.s1 = Math.max(ring.s1, r1 * 1.22);
+        return;
+      }
+    }
     const p = this.pop(this.rings, true);
+    p.cluster = cluster;
+    p.mesh.rotation.y = Math.random() * Math.PI * 2;
     simToWorld(wx, wy, p.mesh.position, y);
     p.mat.color.setHex(color).lerp(this.tint.setRGB(1, 1, 1), 0.45);
-    p.life = p.max = life; p.s0 = r0; p.s1 = r1; p.op = 1;
+    p.life = p.max = life; p.s0 = r0; p.s1 = r1; p.op = cluster ? 0.7 : 0.86;
   }
 
   private updatePops(list: Pop[], dt: number): void {
@@ -1141,8 +1160,9 @@ export class Effects {
       flash.renderOrder = 2;
       const light = this.groundGlow(0xff9a30);
       light.position.y = 0.15;
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 32), basic(0xffc040, false, 0.9));
-      ring.rotation.x = -Math.PI / 2;
+      const ring = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({
+        map: shapeTexture('shock'), color: 0xffc040, transparent: true, depthWrite: false, fog: false,
+      }));
       ring.position.y = 0.08;
       group.add(ball, flash, light, ring);
       this.stage.origin.add(group);
@@ -1163,7 +1183,7 @@ export class Effects {
       const a = Math.random() * Math.PI * 2, sp = radius * (2 + Math.random() * 1.6);
       // 안쪽은 불똥, 바깥쪽은 뭉게연기
       const hot = i % 2 === 0;
-      this.spawn(wx, wy, 0.8, hot ? 0xffa030 : 0xb8a8a4, {
+      this.spawn(wx, wy, 0.8, hot ? 0xffa030 : 0x897887, {
         vx: Math.cos(a) * sp, vy: 2 + Math.random() * (hot ? 6 : 3), vz: Math.sin(a) * sp,
         life: hot ? 0.6 : 0.95, s0: chunk * (hot ? 0.16 : 0.2), s1: chunk * (hot ? 0.04 : 0.42), grav: hot ? 9 : 1, additive: false, shape: hot ? 'ember' : 'puff',
       });

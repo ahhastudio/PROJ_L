@@ -26,13 +26,6 @@ export function trailGeometry(length: number, width: number): THREE.BufferGeomet
   return g;
 }
 
-export function basic(color: number, additive: boolean, opacity = 1): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({
-    color, transparent: true, opacity, depthWrite: false, fog: false, side: THREE.DoubleSide,
-    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-  });
-}
-
 // ── 날아가는 기술 모양 ────────────────────────────────────────────
 
 export interface ProjVisual {
@@ -64,7 +57,7 @@ export interface ProjVisual {
 
 function makeSword(): ProjVisual {
   const group = makeSlash(ICE_BLADE);
-  return { cls: 'sword', group, height: 0, anim: [], lastD: 0, lastX: 0 };
+  return { cls: 'sword', group, height: 1.02, anim: [], lastD: 0, lastX: 0 };
 }
 
 function makeLight(): ProjVisual {
@@ -77,6 +70,11 @@ export function setWaveScale(v: ProjVisual, halfWidth: number, size: number, vie
   // 앞을 가리지 않게 높이는 상한을 둔다
   const k = Math.min(1.9, (0.75 + halfWidth * 0.13) * might * size) * Math.sqrt(view) * shrink;
   const width = halfWidth * size * (0.4 + 0.6 * shrink);
+  // 폭이 좁을 때도 고속 추적 배율 때문에 칼날이 길쭉한 화살 모양이 되지 않는다.
+  if (v.cls === 'sword') {
+    v.group.scale.set(width, Math.min(1.4, k), Math.min(width * 0.55, k));
+    return;
+  }
   v.group.scale.set(width, k, k);
   if (v.cls === 'priest') v.anim[0].scale.x = width > 0 ? k / width : 1;
 }
@@ -94,6 +92,7 @@ function makeArrow(): ProjVisual {
   const group = new THREE.Group();
   const arrow = new THREE.Group();
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xe8ff7a, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  glow.material.opacity = 0.36;
   glow.scale.setScalar(1.6);
   glow.position.z = -0.3;
   arrow.add(makeArrowhead(), makeWake(ARROW, 1.48, 8.6), glow);
@@ -185,8 +184,8 @@ function makeUnion(): ProjVisual {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.045, 5, 40), new THREE.MeshBasicMaterial({ color: UNION_COLORS[i % UNION_COLORS.length], transparent: true, depthWrite: false, fog: false }));
     rush.add(ring);
   }
-  const beam = makeBeam({ hot: 0xfffbe0, warm: 0xffe25a, deep: 0xff9a1f, ink: UNION_INK }, 7);
-  beam.scale.set(0.75, 0.75, 1);
+  const beam = makeBeam({ hot: 0xfffbe0, warm: 0xffe25a, deep: 0xff9a1f, ink: UNION_INK }, 9);
+  beam.scale.set(0.94, 0.94, 1);
   core.add(beam);
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffd88a, blending: THREE.AdditiveBlending, opacity: 0.3, depthWrite: false, fog: false }));
   halo.scale.setScalar(2.6);
