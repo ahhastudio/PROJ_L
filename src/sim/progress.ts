@@ -2,6 +2,7 @@ import { applyRegionClears, regionsOf } from './regions';
 import type { Rng } from './rng';
 import { computeStats } from './stats';
 import type { ClassId, FoeId, GameData, NodeDef, Progress, RunResult, WonderId } from './types';
+import { relicCostMult } from './relics';
 
 export function newProgress(): Progress {
   return {
@@ -16,6 +17,13 @@ export function nodeCost(def: NodeDef, level: number): number {
   return Math.floor(def.baseCost * def.costGrowth ** level);
 }
 
+/** 지금 이 노드 한 레벨을 사는 값(상인의 인장 할인 포함). */
+export function nodePrice(p: Progress, def: NodeDef, data: GameData): number {
+  const base = nodeCost(def, p.levels[def.id] ?? 0);
+  const k = relicCostMult(p, data);
+  return k === 1 ? base : Math.floor(base * k);
+}
+
 /** 선행 조건: requires가 비었거나, 그중 하나라도 레벨 1 이상(OR). requiresAll이면 모두. */
 export function requirementsMet(p: Progress, def: NodeDef): boolean {
   const has = (r: string): boolean => (p.levels[r] ?? 0) >= 1;
@@ -28,7 +36,7 @@ export function canBuy(p: Progress, nodeId: string, data: GameData): boolean {
   const level = p.levels[nodeId] ?? 0;
   if (level >= def.maxLevel) return false;
   if (!requirementsMet(p, def)) return false;
-  return p.gold >= nodeCost(def, level);
+  return p.gold >= nodePrice(p, def, data);
 }
 
 /** 살 수 있으면 골드를 내고 레벨을 1 올린다. 못 사면 p를 건드리지 않고 false. */
@@ -36,7 +44,7 @@ export function buyNode(p: Progress, nodeId: string, data: GameData): boolean {
   if (!canBuy(p, nodeId, data)) return false;
   const def = data.nodes.find((n) => n.id === nodeId)!;
   const level = p.levels[nodeId] ?? 0;
-  p.gold -= nodeCost(def, level);
+  p.gold -= nodePrice(p, def, data);
   p.levels[nodeId] = level + 1;
   return true;
 }
@@ -49,6 +57,7 @@ export function applyRunResult(
 ): { bestBonus: number; newBest: boolean; regions: string[]; regionBonus: number } {
   const b = data.balance;
   p.runs += 1;
+  if (r.gold > (p.bestRunGold ?? 0)) p.bestRunGold = r.gold;
   let bestBonus = 0;
   const distance = Math.min(r.distance, b.roadLength);
   // 막는 몬스터가 없는 왕국 쪽으로 쏜 것은 기록이 아니다

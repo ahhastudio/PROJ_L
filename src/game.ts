@@ -65,6 +65,7 @@ import { ResultPanel } from './ui/result';
 import { TreeScreen } from './ui/tree';
 import { TitleMenu } from './ui/title';
 import { loadOptions, saveOptions } from './options';
+import { launchBoost } from './sim/relics';
 
 declare global {
   interface Window { __sceneReady?: boolean; __shotFreeze?: boolean; }
@@ -343,6 +344,10 @@ export class Game {
   private maxRunScale = 1;
   private maxFrameDt = 0;
 
+  /** 이번 실행에서 쏜 횟수(태양의 펜던트) */
+  private shotNo = 0;
+  /** 황금망치 1분 시계 */
+  private incomeClock = 0;
   /** 저장소(다른 탭·도구가 바꿨는지 알 수 있게 감싼다) */
   private readonly kv: OwnedKV;
 
@@ -670,10 +675,25 @@ export class Game {
     this.aim = this.viewBearing = normBearing(Math.atan2(current.wx - this.x, current.wy - this.y));
   }
 
+  /** 드워프 왕의 황금망치: 마당에 있으면 1분마다 최고 한 판 골드의 일부가 들어온다 */
+  private yardIncome(dt: number): void {
+    const k = this.stats.relic?.yardIncome ?? 0;
+    const best = this.progress.bestRunGold ?? 0;
+    if (k <= 0 || best <= 0) return;
+    this.incomeClock += dt;
+    if (this.incomeClock < 60) return;
+    this.incomeClock -= 60;
+    const gold = Math.floor(k * best);
+    if (gold <= 0) return;
+    this.progress.gold += gold;
+    this.hud.goldBurst(gold, 'Dwarven Hammer');
+  }
+
   private yardFrame(s: InputState, dt: number): void {
     if (this.stowed.length === 0 && this.raidHeld && !this.flow.charging) { this.startHeldRaid(); return; }
     if (s.openTree && !this.flow.charging) { this.openTree(); return; }
     const b = this.data.balance;
+    this.yardIncome(dt);
     this.slotFrame(s);
     // 합동기의 힘을 모으는 동안은 다 같이 집중한다(자동 공격을 쉰다)
     if (!(this.flow.charging && this.pick.joined.length > 0)) this.companionFrame(dt, playerActive(s));
@@ -691,7 +711,9 @@ export class Game {
     if (moving) this.audio.play('step', .2);
     const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire && !this.progress.autoFireOff && !this.debugNoAutoFire, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch, this.stats.autoFireDelay);
     if (shot) {
-      const launch = { ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch };
+      // 유물: 풀차지·자동 발사·다섯 번째 발사 위력
+      const boost = launchBoost(this.stats.relic, shot.chargeRatio, !!shot.auto, this.shotNo++);
+      const launch = { ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch, boost };
       // 자동 발사와 덜 모은 공격은 마당 화면 그대로 작은 창에서 날아간다. 끝까지 모은 공격과 합동기만 카메라가 따라간다.
       // 빈 창이 없으면 자동 발사는 이번은 쉬고, 직접 쏜 공격은 카메라가 따라간다
       if (shot.auto) this.launchToWindow(launch);

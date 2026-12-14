@@ -61,3 +61,72 @@ describe('ownership and stats', () => {
     expect([s.critChance, s.critDamage, s.costMult, s.bossMult]).toEqual([0.08, 2, 0.95, 1.3]);
   });
 });
+
+import { relicHitMult, greedMult, launchBoost, roll } from '../../src/sim/relics';
+import { applyRunResult, buyNode, nodeCost, nodePrice } from '../../src/sim/progress';
+import type { Monster, RelicStats } from '../../src/sim/types';
+
+const BASE: RelicStats = { critChance: 0, critDamage: 1.5, boostFull: 1, boostAuto: 1, boostSun: 1, greed: 0, costMult: 1, bossMult: 1, reachPower: 0, yardIncome: 0 };
+const mon = (o: Partial<Monster> = {}) => ({ id: 3, d: 0, boss: false, blocksRoad: false, ...o }) as Monster;
+
+describe('relic combat hooks', () => {
+  it('roll은 같은 입력에 같은 값, 0..1', () => {
+    expect(roll(5, 9)).toBe(roll(5, 9));
+    const vs = Array.from({ length: 2000 }, (_, i) => roll(i, 1));
+    expect(Math.min(...vs)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...vs)).toBeLessThan(1);
+    const share = vs.filter((v) => v < 0.1).length / vs.length;
+    expect(share).toBeGreaterThan(0.07);
+    expect(share).toBeLessThan(0.13);
+  });
+  it('발사 위력: 풀차지·자동·다섯 번째', () => {
+    const r = { ...BASE, boostFull: 1.1, boostAuto: 1.15, boostSun: 1.5 };
+    expect(launchBoost(r, 1, false, 0)).toBeCloseTo(1.1);
+    expect(launchBoost(r, 0.7, true, 0)).toBeCloseTo(1.15);
+    expect(launchBoost(r, 0.7, false, 4)).toBeCloseTo(1.5);
+    expect(launchBoost(r, 0.7, false, 3)).toBe(1);
+    expect(launchBoost(undefined, 1, true, 4)).toBe(1);
+  });
+  it('치명타: 확률 1이면 늘 배율, 0이면 없음', () => {
+    expect(relicHitMult({ ...BASE, critChance: 1 }, 1, mon())).toBeCloseTo(1.5);
+    expect(relicHitMult(BASE, 1, mon())).toBe(1);
+    expect(relicHitMult(undefined, 1, mon())).toBe(1);
+  });
+  it('보스·벽에만 보스 배율, 멀수록 돌격창 배율', () => {
+    const r = { ...BASE, bossMult: 1.3, reachPower: 0.03 };
+    expect(relicHitMult(r, 1, mon({ boss: true }))).toBeCloseTo(1.3);
+    expect(relicHitMult(r, 1, mon({ blocksRoad: true }))).toBeCloseTo(1.3);
+    expect(relicHitMult(r, 1, mon({ d: 10000 }))).toBeCloseTo(1.3);
+    expect(relicHitMult(r, 1, mon({ d: 0 }))).toBe(1);
+  });
+  it('탐욕의 왕관: 약 10% 처치가 두 배', () => {
+    const r = { ...BASE, greed: 0.1 };
+    const ms = Array.from({ length: 3000 }, (_, i) => greedMult(r, mon({ id: i })));
+    expect(new Set(ms)).toEqual(new Set([1, 2]));
+    const share = ms.filter((m) => m === 2).length / ms.length;
+    expect(share).toBeGreaterThan(0.07);
+    expect(share).toBeLessThan(0.13);
+    expect(greedMult(undefined, mon())).toBe(1);
+  });
+});
+
+describe('merchant seal and dwarf hammer', () => {
+  it('상인의 인장: 노드 값 ×0.95, 실제로 그만큼 낸다', () => {
+    const p = newProgress();
+    const def = data.nodes.find((n) => n.id === 'sword_root')!;
+    expect(nodePrice(p, def, data)).toBe(nodeCost(def, 0));
+    p.landmarksDone.push(data.relics.find((r) => r.id === 'merchant_seal')!.source.id);
+    const price = nodePrice(p, def, data);
+    expect(price).toBe(Math.floor(nodeCost(def, 0) * 0.95));
+    p.gold = price;
+    expect(buyNode(p, 'sword_root', data)).toBe(true);
+    expect(p.gold).toBe(0);
+  });
+  it('한 판 최고 골드를 기억한다', () => {
+    const p = newProgress();
+    const r = { distance: 100, kills: 1, gold: 500, demonLordKilled: false, landmarksKilled: [] };
+    applyRunResult(p, r, data);
+    applyRunResult(p, { ...r, gold: 200 }, data);
+    expect(p.bestRunGold).toBe(500);
+  });
+});
