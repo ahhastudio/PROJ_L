@@ -77,6 +77,9 @@ export class RaidSim {
   private readonly lastY: Float64Array;
   /** 동료별 다음 발사까지 남은 초 */
   private readonly wait: Record<ClassId, number>;
+  // 사거리 밖에서 0.18초마다 과녁만 다시 찾을 때는 공격 예고를 반복하지 않는다.
+  private readonly searching = new Set<ClassId>();
+  secondsToShot(cls: ClassId): number { return this.searching.has(cls) ? Infinity : this.wait[cls]; }
   /** 동료 기술의 닿는 거리 */
   private readonly reach = new Map<number, number>();
   private readonly near: Monster[] = [];
@@ -415,7 +418,8 @@ export class RaidSim {
       if (this.wait[cls] > 0) continue;
       const at = this.pos[cls];
       const m = this.target(cls, at);
-      if (!m) { this.wait[cls] = .18; continue; }
+      if (!m) { this.searching.add(cls); this.wait[cls] = .18; continue; }
+      this.searching.delete(cls);
       this.wait[cls] += r.companionInterval * stats.house.tower;
       const p = this.launch(cls, { ox: at.x, oy: at.y, bearing: Math.atan2(m.wx - at.x, m.wy - at.y), chargeRatio: 0, pitch: 0 }, stats, out);
       p.power *= r.companionPower;

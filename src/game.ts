@@ -11,7 +11,7 @@ import { SoundDirector } from './audio/director';
 import { cutActProgress } from './render/cut-in';
 import { WONDERS } from './render/wonders';
 import {
-  DoubleTap, mainSwitchAllowed,
+  AUTO_FIRE_DELAY, DoubleTap, mainSwitchAllowed,
   FixedStepper, GameFlow, MAX_FRAME_DT, RaidAttack, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, playerActive, startPose,
   stepCleanup, walkStep, yardViewHeld, zoomSensitivity, type GameMode, type RaidPhase, type ResultKind,
 } from './game-flow';
@@ -715,7 +715,7 @@ export class Game {
       if (this.run?.finalAim) hud.guardianCut = this.spectacle.cutIn.progress;
     }
     if (hud.phase === 'yard' && !hud.raid && !hud.teamName) hud.run = this.yardTally.value;
-    const stepped = this.party.update(dt);
+    const stepped = this.party.update(dt, this.untilAutoShot);
     if (stepped && this.flow.mode === 'yard') this.audio.play('step', .2);
     if (this.flow.mode === 'yard') {
       hud.resting = this.party.restingHeroes;
@@ -901,6 +901,21 @@ export class Game {
   }
 
   /** 마당에 있는 동안 동료들이 알아서 쏘아 골드를 번다. 날아가는 기술은 보여 주기만 한다. */
+  /** 발사 타이머를 읽기만 한다. 수동 차지와 합동기에는 자동 자세를 섞지 않는다. */
+  private readonly untilAutoShot = (cls: ClassId): number => {
+    if (!this.stats.active.includes(cls)) return Infinity;
+    if (this.flow.mode === 'raid' && this.raid?.clock.fighting) {
+      if (cls !== this.stats.main) return this.raid.sim.secondsToShot(cls) / this.raidScale;
+      return this.debugNoAutoFire ? Infinity : this.raidAttack.secondsToShot;
+    }
+    if (this.flow.mode !== 'yard' || (this.flow.charging && this.pick.joined.length)) return Infinity;
+    if (cls !== this.stats.main) return this.companionSim.secondsToShot(cls);
+    if (!this.stats.autoFire || this.progress.autoFireOff || this.debugNoAutoFire ||
+        this.flow.charging || !this.hasShotSlot() || this.party.sweepWhenIdle) return Infinity;
+    const delay = this.stats.autoFireDelay ?? AUTO_FIRE_DELAY;
+    return delay * (1 - this.flow.autoProgress(delay));
+  };
+
   private companionFrame(dt: number, active: boolean): void {
     const was = this.companionSim.resting;
     const shots = this.companionSim.step(dt, this.stats, active);
@@ -912,7 +927,7 @@ export class Game {
       const spot = this.party.heroSpots(this.spots).find((h) => h.cls === shot.cls);
       if (!spot) { this.earn(shot.gold, this.x, this.y, 1); continue; }
       // 저마다 서 있는 데서 울타리 밖으로 쏜다
-      const bearing = Math.atan2(spot.wx, spot.wy) + (Math.random() - 0.5) * 0.5;
+      const bearing = this.party.companionBearing(shot.cls);
       const id = --this.companionShotId;          // 판의 기술 번호(양수)와 겹치지 않게
       this.companionShots.push({
         id, cls: shot.cls, d: 0, x: 0, ox: spot.wx, oy: spot.wy, bearing,
