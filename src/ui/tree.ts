@@ -3,7 +3,7 @@ import { tr, bindAria, bindText } from '../i18n';
 // 스킬트리 화면. 규칙(가격·구매 가능)은 src/sim/progress.ts가 정하고, 여기서는 배치·분류·표시·조작만 한다.
 // 순수 함수(layoutNodes, classifyNode, describeEffects, formatCost, clampView 등)와 DOM 없는 TreeModel은 단위 테스트 대상이고,
 // TreeScreen은 그 위에 SVG/DOM을 얹은 껍데기다.
-import { OPTION_RANGE, type Options } from '../options';
+import { OPTION_RANGE, SLIDERS, SLIDER_NAMES, type Options } from '../options';
 import { playerLevel } from '../sim/regions';
 import './tree.css';
 import './portrait.css';
@@ -518,18 +518,17 @@ export class TreeScreen {
         o.onSettings?.();
         this.refresh();
       }));
-      const names = { volume: 'Sound Effects', music: 'Music', mouse: 'Mouse Speed', shake: 'Screen Shake' };
-      for (const k of ['volume', 'music', 'mouse', 'shake'] as const) {
+      for (const k of SLIDERS) {
         const label = el('label', '');
         const name = el('span', '');
-        bindText(name, names[k]);
+        bindText(name, SLIDER_NAMES[k]);
         const bar = el('input', 'tree-volume-bar'), value = el('b', '');
         const [lo, hi] = OPTION_RANGE[k];
         bar.type = 'range';
         bar.min = String(lo);
         bar.max = String(hi);
         bar.step = '0.05';
-        bindAria(bar, names[k]);
+        bindAria(bar, SLIDER_NAMES[k]);
         bar.addEventListener('input', () => {
           settings[k] = Number(bar.value);
           this.syncOptions();

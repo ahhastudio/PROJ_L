@@ -13,17 +13,25 @@ export interface Options {
   shake: number;
   volume: number;
   music: number;
+  ambience: number;
+  uiVolume: number;
 }
 
-export const OPTION_RANGE: Record<Exclude<keyof Options, 'language'>, readonly [number, number]> = { mouse: [0.3, 2], shake: [0, 1], volume: [0, 1], music: [0, 1] };
+export const OPTION_RANGE: Record<Exclude<keyof Options, 'language'>, readonly [number, number]> = { mouse: [0.3, 2], shake: [0, 1], volume: [0, 1], music: [0, 1], ambience: [0, 1], uiVolume: [0, 1] };
+export const SLIDERS = ['music', 'ambience', 'volume', 'uiVolume', 'mouse', 'shake'] as const;
+export const SLIDER_NAMES = {
+  volume: 'Sound Effects', music: 'Music', ambience: 'Ambience', uiVolume: 'UI Sounds',
+  mouse: 'Mouse Speed', shake: 'Screen Shake',
+} as const;
 
 export function loadOptions(kv: KV): Options {
-  const out: Options = { language: 'en', mouse: 1, shake: 1, volume: .7, music: .7 };
+  const out: Options = { language: 'en', mouse: 1, shake: 1, volume: .7, music: .7, ambience: .7, uiVolume: .7 };
   try {
     const o = JSON.parse(kv.getItem(KEY) ?? '{}') as Record<string, unknown> | null;
     if (o?.language === 'zh-CN') out.language = o.language;
-    for (const k of ['mouse', 'shake', 'volume', 'music'] as const) {
-      const v = o?.[k] ?? (k === 'music' ? o?.volume : undefined), [lo, hi] = OPTION_RANGE[k];
+    // 기존 저장의 음소거 및 효과음 음량을 새 채널도 이어받는다.
+    for (const k of SLIDERS) {
+      const v = o?.[k] ?? (k === 'music' || k === 'ambience' || k === 'uiVolume' ? o?.volume : undefined), [lo, hi] = OPTION_RANGE[k];
       if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.min(hi, Math.max(lo, v));
     }
   } catch {

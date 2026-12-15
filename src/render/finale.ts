@@ -56,8 +56,8 @@ export class Finale {
     this.layer.append(this.message, this.logo, this.skipHint, this.flash);
     this.ui.classList.add('in-finale');
     this.ui.append(this.layer);
-    this.audio.play('boss', .55, .78);
-    if (won) this.audio.play('stone', .95, .72);
+    this.audio.play('boss', .44, .78);
+    if (won) this.audio.play('stone', .57, .72);
     this.update(0);
   }
 
@@ -70,10 +70,10 @@ export class Finale {
     const t = this.time = this.skip ? (this.won ? this.homeAt + HOME_SECONDS : BLOCK_END) : was + dt;
     const crossed = (at: number) => !this.skip && was < at && t >= at;
     const hall = t - (this.won ? ENTER_HALL : 0);
-    if (this.won && crossed(ENTER_HALL + LORD_HIT)) this.audio.play('finale', .94, .82);
-    if (this.won && crossed(ENTER_HALL)) this.audio.play('rush', .61, .9);
+    if (this.won && crossed(ENTER_HALL + LORD_HIT)) this.audio.play('pierce', .65);
+    if (this.won && crossed(ENTER_HALL)) this.audio.play('rush', .43, .9);
     if (!this.won && crossed(LORD_HIT)) this.audio.play('denied', .8, .75);
-    if (crossed(COLLAPSE) && this.won) this.audio.play('castle', .94);
+    if (crossed(COLLAPSE) && this.won) this.audio.play('castle', .6);
     const end = t - this.homeAt;
     this.message.hidden = this.won || t < 1.42;
     this.logo.hidden = !this.won || end < 3.72;
@@ -112,9 +112,9 @@ export class Finale {
         this.world.setCastleCollapse(1);
         this.home = new Homecoming(this.stage, this.party);
         this.scene = this.home.scene;
-        this.audio.play('victory', .68);
+        // 귀환 음악에 이미 종소리가 있어 승리 팡파레를 겹치지 않는다.
       }
-      for (let i = 0; i < 5; i++) if (crossed(this.homeAt + .55 * i)) this.audio.play('pop', .29, 1 + .07 * i);
+      for (let i = 0; i < 5; i++) if (crossed(this.homeAt + .55 * i)) this.audio.play('pop', .12, .86 + .05 * i);
       for (const at of [1.44, 1.94, 2.44]) if (crossed(this.homeAt + at)) this.audio.play('step', .25, .7);
       this.home.update(end, dt, cam);
     }

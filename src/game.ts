@@ -188,6 +188,8 @@ interface RaidState {
 
 interface RunState {
   sim: RunSim;
+  /** 자동 발사만 마당에서 조용히 재생한다. 수동 단발도 같은 화면을 쓴다. */
+  automatic?: boolean;
   launch: Launch;
   finalAim: boolean;
   stats: PartyStats;
@@ -307,7 +309,7 @@ export class Game {
   private readonly options;
   private readonly audio: GameAudio;
   private readonly sounds: SoundDirector;
-  private lastVolume = { volume: .7, music: .7 };
+  private lastVolume = { volume: .7, music: .7, ambience: .7, uiVolume: .7 };
   private readonly flow: GameFlow;
   private readonly guide: AimGuide;
   private readonly chestPts: { x: number; y: number; h: number }[] = [];
@@ -389,14 +391,14 @@ export class Game {
     const b = this.data.balance;
     this.options = loadOptions(kv);
     setLanguage(this.options.language);
-    this.audio = new GameAudio(this.options.volume, this.options.music);
+    this.audio = new GameAudio(this.options.volume, this.options.music, this.options.ambience, this.options.uiVolume);
     this.sounds = new SoundDirector(this.audio);
     window.addEventListener('keydown', (e) => {
       if (e.code !== 'KeyV' || e.repeat || e.altKey || e.ctrlKey || e.metaKey || this.title) return;
-      const { volume, music } = this.options;
-      const mute = volume > 0 || music > 0;
-      if (mute) this.lastVolume = { volume, music };
-      Object.assign(this.options, mute ? { volume: 0, music: 0 } : this.lastVolume);
+      const { volume, music, ambience, uiVolume } = this.options;
+      const mute = volume > 0 || music > 0 || ambience > 0 || uiVolume > 0;
+      if (mute) this.lastVolume = { volume, music, ambience, uiVolume };
+      Object.assign(this.options, mute ? { volume: 0, music: 0, ambience: 0, uiVolume: 0 } : this.lastVolume);
       this.applyOptions();
       this.tree?.syncOptions();
       this.hud.toast(mute ? 'Sound off' : 'Sound on', 1);
@@ -611,7 +613,9 @@ export class Game {
       this.audio.play('victory', .7);
       this.hud.toast('World cleared!  ·  10,000,000 / 10,000,000', 6);
     }
-    this.audio.score(this.musicScene());
+    const windingUp = this.flow.mode === 'run' && !!this.run?.sim.union && !this.finale
+      && (this.spectacle.cutting || (this.beat.phase === 'beat' && this.beat.elapsed < STRIKE_AT));
+    this.audio.score(this.musicScene(), windingUp);
   }
 
   private musicScene() {
@@ -621,7 +625,7 @@ export class Game {
     if (this.intro || this.unlocks?.playing || this.flow.mode === 'tree') return 'quiet';
     if (this.flow.mode === 'raid') return 'raid';
     if (this.flow.mode === 'run') return this.run?.sim.union?.members.length === 4 ? 'team' : 'flight';
-    return 'yard';
+    return this.flow.mode === 'yard' && this.companionSim.loafing ? 'rest' : 'yard';
   }
 
   private updateGame(dt: number): void {
@@ -742,9 +746,9 @@ export class Game {
 
   private applyOptions(): void {
     this.rig.userShake = this.options.shake;
-    this.audio.setVolume(this.options.volume, this.options.music);
+    this.audio.setVolume(this.options.volume, this.options.music, this.options.ambience, this.options.uiVolume);
     saveOptions(this.kv, this.options);
-    this.audio.play('tap');
+    this.audio.play('tap', .25);
   }
 
   // ---------- 메인 화면 ----------
@@ -849,7 +853,7 @@ export class Game {
       const launch = { ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch, boost, shotNo: this.shotNo - 1 };
       // 자동 발사 한도는 노드로 정한다. 직접 연타하면 남은 자리를 먼저 써서 마당 조작을 유지한다.
       if (shot.auto) {
-        if (this.hasShotSlot()) this.launchFromYard(launch);
+        if (this.hasShotSlot()) this.launchFromYard(launch, true);
       } else if (shot.chargeRatio < 1 && !this.pick.joined.length && this.stowed.length < MAX_BACKGROUND_SHOTS) {
         this.launchFromYard(launch);
       } else {
@@ -911,7 +915,7 @@ export class Game {
       });
       this.effects.onEvent({ type: 'launch', cls: shot.cls, projId: id }, this.companionShots);
       this.party.fire(shot.cls, [], bearing);
-      this.sounds.fire(shot.cls, 1, true);
+      this.sounds.fire(shot.cls, 1, true, true);
       this.earn(shot.gold, spot.wx, spot.wy, 2.3);
     }
     this.moveCompanionShots(dt);
@@ -1153,7 +1157,7 @@ export class Game {
       const shot = seconds < SQUAD_MERGE ? 0 : 1;
       if (shot !== this.beastShot) {
         this.beastShot = shot;
-        this.audio.play(shot ? 'assemble' : 'rush', .73);
+        this.audio.play(shot ? 'assemble' : 'pack', shot ? .36 : .48);
         this.spectacle.flash(shot ? .2 : .16);
       }
       return;
@@ -1328,7 +1332,7 @@ export class Game {
     if (e.type === 'sanctuary') this.audio.play('sanctuary', .35);
     if (e.type === 'kill' && r.sim.monsters[e.monsterId]?.type === 'demonLord') { r.kills++; return; }
     if (e.type === 'finished' && this.endsStory(r)) return;
-    if (e.type === 'finished' && r.endCls) this.audio.play('finale', r.endCls === 'union' ? .97 : .69);
+    if (e.type === 'finished' && r.endCls) this.audio.play('finale', r.endCls === 'union' ? .67 : .34);
     const fu = this.freezeUnion;
     if (fu && 'blast' in fu && e.type === 'explode' && !e.pulse && r.sim.union && this.freezeCountdown < 0) {
       this.freezeCountdown = fu.blast;
@@ -1549,7 +1553,7 @@ export class Game {
   }
 
   /** 자동 발사와 덜 모은 공격은 카메라를 마당에 둔다. */
-  private launchFromYard(launch: Launch): void {
+  private launchFromYard(launch: Launch, automatic = false): void {
     const p = this.progress;
     const stats = computeStats(p, this.data);
     const taken = this.stowed.flatMap((x) => x.run.sim.result().landmarksKilled);
@@ -1558,7 +1562,7 @@ export class Game {
     const sim = this.worldRun(launch, stats, [], done);
     const monsters = sim.monsters;
     const r: RunState = {
-      sim, launch, finalAim: false, stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
+      sim, launch, automatic, finalAim: false, stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
       leadWx: launch.ox, leadWy: launch.oy, leadH: this.data.balance.shot.launchHeight, landmarks: [],
       wonders: monsters.filter((m) => m.key.startsWith(WONDER_PREFIX)),
     };
@@ -1599,11 +1603,16 @@ export class Game {
     // 자동 발사는 마당의 영웅들이 실제로 휘두른다
     if (e.type === 'launch' && this.flow.mode === 'yard') {
       this.party.fire(e.cls, [], r.launch.bearing);
-      this.sounds.fire(e.cls, 1, e.cls !== 'union' && e.cls !== r.stats.main);
+      this.sounds.fire(e.cls, 1, e.cls !== 'union' && e.cls !== r.stats.main, r.automatic);
     }
     if (e.type === 'hit' || e.type === 'kill') {
       const m = r.sim.monsters[e.monsterId];
-      if (m) this.view.onImpact(e, m);
+      if (m) {
+        this.view.onImpact(e, m);
+        if (e.type === 'kill' && this.flow.mode === 'yard' && m.visitor) {
+          this.sounds.impact('pop', m.wx - this.x, m.wy - this.y, this.viewBearing, r.automatic);
+        }
+      }
     }
     applyRelicCooldown(e, this.progress, r.stats.relic);
     if (e.type === 'explode') {
@@ -2140,7 +2149,7 @@ export class Game {
           }
           this.save();
           this.refreshParty();
-          this.audio.play(id.endsWith('_unlock') ? 'hire' : 'upgrade', .62);
+          this.audio.play(id.endsWith('_unlock') ? 'hire' : 'upgrade', .37);
         },
         onTap: () => this.audio.play('tap', .36),
         settings: this.options, onSettings: () => this.applyOptions(),

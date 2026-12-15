@@ -1,13 +1,13 @@
 import score from './theme.json';
 
 export type Track = keyof typeof score.clips;
-export type MusicScene = Track | 'title' | 'quiet';
+export type MusicScene = Track | 'title' | 'quiet' | 'rest';
 
 // 타이틀과 메뉴는 마당 선율을 이어서 재생한다. 승리 뒤의 짧은 종소리는 한 번만.
 const levels: Record<MusicScene, number> = {
-  title: .45, yard: .38, quiet: .21, flight: .26, team: .30, raid: .29, lord: .31, home: .5,
+  title: .31, yard: .085, rest: 0, quiet: .07, flight: .18, team: .24, raid: .23, lord: .19, home: .24,
 };
-const trackOf = (scene: MusicScene): Track => scene === 'title' || scene === 'quiet' ? 'yard' : scene;
+const trackOf = (scene: MusicScene): Track => scene === 'title' || scene === 'quiet' || scene === 'rest' ? 'yard' : scene;
 type Part = { track: Track; source: AudioBufferSourceNode; gain: GainNode; started: number };
 
 export class Music {
@@ -32,7 +32,7 @@ export class Music {
     const track = trackOf(scene), now = this.ctx.currentTime;
     const prev = this.active;
     if (prev?.track === track) {
-      prev.gain.gain.setTargetAtTime(levels[scene], now, .13);
+      prev.gain.gain.setTargetAtTime(levels[scene], now, scene === 'rest' ? .85 : .23);
       return;
     }
     if (prev) {

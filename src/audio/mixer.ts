@@ -1,5 +1,6 @@
 import { Music, type MusicScene } from './music';
 import themeUrl from './theme.mp3';
+import yardUrl from './yard.mp3';
 import bank from './clips.json';
 import bankUrl from './effects.wav';
 
@@ -12,9 +13,10 @@ export interface SoundOutput {
 
 // 짧은 효과는 한 번만 디코딩한다. 시작/끝을 잘라 두어 배속을 바꿔도 이웃 소리는 섞이지 않는다.
 export const MAX_VOICES = 16;
-const foreground = new Set<Cue>(['duo', 'trio', 'union', 'finale', 'roar', 'castle', 'warning', 'victory', 'defeat', 'hire', 'best', 'upgrade']);
+const uiCues = new Set<Cue>(['tap', 'join', 'leave', 'denied', 'coin', 'upgrade', 'hire', 'best']);
+const foreground = new Set<Cue>(['pack', 'pierce', 'duo', 'trio', 'union', 'finale', 'roar', 'castle', 'warning', 'victory', 'defeat', 'hire', 'best', 'upgrade']);
 const cooldown: Partial<Record<Cue, number>> = {
-  tap: .08, denied: .18, coin: .38, step: .12, blast: .17, pulse: .14, hit: .085, pop: .092,
+  tap: .11, denied: .18, coin: .68, step: .12, blast: .2, pulse: .17, hit: .12, pop: .15,
   boss: .21, wood: .17, stone: .18, house: .26, castle: 1, sanctuary: .55,
   sword: .09, archer: .09, mage: .12, priest: .15, ready: .3,
 };
@@ -28,10 +30,10 @@ export class Mixer implements SoundOutput {
   private readonly voices = new Set<Voice>();
   private readonly loops = new Map<Bed, Voice>();
   private readonly last = new Map<Cue, number>();
-  private readonly master: GainNode;
-  private readonly bus: DynamicsCompressorNode;
+  private readonly effects: GainNode;
+  private readonly ui: GainNode;
 
-  constructor(private readonly ctx: BaseAudioContext, decoded: AudioBuffer, volume: number) {
+  constructor(private readonly ctx: BaseAudioContext, decoded: AudioBuffer, volume: number, uiVolume = volume) {
     for (const key of Object.keys(bank.clips) as Cue[]) {
       const takes = bank.clips[key].map(([start, size]) => {
         const from = Math.round(start * decoded.sampleRate / bank.rate);
@@ -48,14 +50,22 @@ export class Mixer implements SoundOutput {
     limiter.ratio.value = 8;
     limiter.attack.value = .002;
     limiter.release.value = .14;
-    this.master = ctx.createGain();
-    this.master.gain.value = volume;
-    limiter.connect(this.master).connect(ctx.destination);
-    this.bus = limiter;
+    this.effects = ctx.createGain();
+    this.ui = ctx.createGain();
+    this.effects.gain.value = volume;
+    this.ui.gain.value = uiVolume;
+    this.effects.connect(limiter);
+    this.ui.connect(limiter);
+    limiter.connect(ctx.destination);
   }
 
-  setVolume(value: number): void {
-    this.master.gain.setTargetAtTime(value, this.ctx.currentTime, .012);
+  setVolume(value: number, uiVolume = value): void {
+    this.effects.gain.setTargetAtTime(value, this.ctx.currentTime, .012);
+    this.ui.gain.setTargetAtTime(uiVolume, this.ctx.currentTime, .012);
+    if (!value) {
+      for (const loop of this.loops.values()) this.fade(loop);
+      this.loops.clear();
+    }
   }
 
   private start(key: Cue, gain: number, rate: number, pan: number, loop: boolean): Voice {
@@ -68,11 +78,12 @@ export class Mixer implements SoundOutput {
     source.playbackRate.value = rate;
     level.gain.value = gain;
     source.connect(level);
+    const channel = uiCues.has(key) ? this.ui : this.effects;
     if (pan && this.ctx.createStereoPanner) {
       const stereo = this.ctx.createStereoPanner();
       stereo.pan.value = Math.max(-1, Math.min(1, pan));
-      level.connect(stereo).connect(this.bus);
-    } else level.connect(this.bus);
+      level.connect(stereo).connect(channel);
+    } else level.connect(channel);
     source.start();
     return { source, level };
   }
@@ -130,12 +141,15 @@ export class GameAudio implements SoundOutput {
   private ctx?: AudioContext;
   private mixer?: Mixer;
   private music?: Music;
+  private forest?: GainNode;
+  private hushed = false;
   private mapOpen = false;
   private scene: MusicScene = 'yard';
   private pendingTapUntil = 0;
   private readonly data = fetch(bankUrl).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
 
-  constructor(private volume: number, private musicLevel = volume) {
+  constructor(private volume: number, private musicLevel = volume,
+    private ambience = volume, private uiVolume = volume) {
     for (const event of ['pointerdown', 'pointerup', 'keydown']) window.addEventListener(event, this.unlock, true);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
@@ -157,9 +171,22 @@ export class GameAudio implements SoundOutput {
           this.music = new Music(ctx, buffer, this.musicVolume);
           this.music.change(this.scene);
         }).catch(() => { /* 음악을 못 읽어도 효과음은 독립적으로 재생한다. */ });
+        // 한 번만 시작해 화면을 오갈 때 같은 새소리가 처음부터 반복되지 않게 한다.
+        void fetch(yardUrl).then(async response => {
+          if (!response.ok) return;
+          const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+          const source = ctx.createBufferSource();
+          source.buffer = buffer;
+          source.loop = true;
+          this.forest = ctx.createGain();
+          this.forest.gain.value = 0;
+          source.connect(this.forest).connect(ctx.destination);
+          source.start();
+          this.mixScene();
+        }).catch(() => { /* 환경음은 선택 사항이다. */ });
         void this.data.then(async bytes => {
           if (!bytes) return;
-          this.mixer = new Mixer(ctx, await ctx.decodeAudioData(bytes), this.volume);
+          this.mixer = new Mixer(ctx, await ctx.decodeAudioData(bytes), this.volume, this.uiVolume);
           if (performance.now() < this.pendingTapUntil) this.play('tap');
         }).catch(() => { /* 디코딩 실패 시 무음 */ });
       } catch { return; }
@@ -167,31 +194,42 @@ export class GameAudio implements SoundOutput {
     if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
   };
 
-  private get musicVolume(): number { return this.musicLevel * (this.mapOpen ? .4 : 1); }
+  private get musicVolume(): number { return this.musicLevel * (this.mapOpen ? .4 : this.hushed ? .15 : 1); }
+
+  private mixScene(): void {
+    this.music?.setVolume(this.musicVolume);
+    if (!this.ctx || !this.forest) return;
+    const outdoors = this.scene === 'yard' || this.scene === 'rest' || this.scene === 'home' || this.scene === 'title';
+    const level = outdoors ? this.ambience * (this.mapOpen ? .08 : this.scene === 'title' ? .1 : .19) : 0;
+    this.forest.gain.setTargetAtTime(level, this.ctx.currentTime, !this.ambience ? .012 : outdoors ? .55 : .15);
+  }
 
   setMapOpen(open: boolean): void {
     this.mapOpen = open;
-    this.music?.setVolume(this.musicVolume);
+    this.mixScene();
   }
 
-  score(scene: MusicScene): void {
+  score(scene: MusicScene, hushed = false): void {
+    if (scene === this.scene && this.hushed === hushed) return;
     this.scene = scene;
+    this.hushed = hushed;
     this.music?.change(scene);
+    this.mixScene();
   }
 
-  setVolume(value: number, music = value): void {
+  setVolume(value: number, music = value, ambience = value, uiVolume = value): void {
     this.volume = value;
     this.musicLevel = music;
-    this.music?.setVolume(this.musicVolume);
-    this.mixer?.setVolume(value);
-    if (!value) {
-      this.pendingTapUntil = 0;
-      this.mixer?.stop();
-    }
+    this.ambience = ambience;
+    this.uiVolume = uiVolume;
+    this.mixScene();
+    this.mixer?.setVolume(value, uiVolume);
+    if (!uiVolume) this.pendingTapUntil = 0;
+    if (!value && !uiVolume) this.mixer?.stop();
   }
 
   play(key: Cue, volume?: number, rate?: number, pan?: number): void {
-    if (!this.volume || document.hidden || !this.ctx) return;
+    if (!(uiCues.has(key) ? this.uiVolume : this.volume) || document.hidden || !this.ctx) return;
     // 첫 클릭 직후 디코딩 중인 경우만 잠깐 기다린다. 정지 중 쌓인 전투음은 재생하지 않는다.
     if (!this.mixer && key === 'tap') this.pendingTapUntil = performance.now() + 180;
     if (this.ctx.state === 'running') this.mixer?.play(key, volume, rate, pan);

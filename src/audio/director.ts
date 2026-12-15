@@ -9,7 +9,7 @@ const cuts: Record<number, [number, Cue][]> = {
   3: [[TRIO_STRIKES[0], 'rush'], [TRIO_STRIKES[1], 'rush'], [TRIO_STRIKES[2], 'roar']],
   4: [[.23, 'echo'], [.53, 'lock'], [.79, 'roar']],
 };
-const weight = { hit: .19, pop: .32, boss: .62, wood: .29, stone: .22, house: .5, pulse: .34, blast: .52 };
+const weight = { hit: .14, pop: .27, boss: .53, wood: .21, stone: .17, house: .4, pulse: .24, blast: .39 };
 export type Impact = keyof typeof weight;
 type Strike = { key: Impact; volume: number; pan: number };
 
@@ -32,7 +32,7 @@ export class SoundDirector {
   startCut(): void {
     this.nextCut = 0;
     this.shot = -1;
-    this.out.play('slice', .76);
+    this.out.play('slice', .42);
   }
 
   skipCut(): void { this.nextCut = Infinity; }
@@ -44,8 +44,8 @@ export class SoundDirector {
     while (marks?.[this.nextCut] && progress >= marks[this.nextCut][0]) cue = marks[this.nextCut++][1];
     if (count === 3 && cue === 'rush') {
       const left = this.nextCut === 1;
-      this.out.play(cue, .58, left ? 1.16 : 1.34, left ? -.48 : .48);
-    } else if (cue) this.out.play(cue, .74, count === 4 ? .89 : 1);
+      this.out.play(cue, .43, left ? 1.16 : 1.34, left ? -.48 : .48);
+    } else if (cue) this.out.play(cue, cue === 'roar' ? .52 : .41, count === 4 ? .89 : 1);
   }
 
   beasts(seconds: number, members: readonly ClassId[]): void {
@@ -53,20 +53,21 @@ export class SoundDirector {
     const shot = seconds >= group + .75 ? members.length + 1 : Math.floor(seconds / SOLO_SECONDS);
     if (this.shot === shot) return;
     this.shot = shot;
-    if (shot < members.length) this.out.play(calls[members[shot]], .74, 1, shot % 2 ? .28 : -.28);
-    else this.out.play(shot === members.length ? 'assemble' : 'rush', .62);
+    if (shot < members.length) this.out.play(calls[members[shot]], .5, 1, shot % 2 ? .28 : -.28);
+    else this.out.play(shot === members.length ? 'assemble' : 'rush', .43);
   }
 
-  fire(cls: Attacker, count: number, support = false): void {
+  fire(cls: Attacker, count: number, support = false, automatic = false): void {
     const cue = cls !== 'union' ? cls : count === 2 ? 'duo' : count === 3 ? 'trio' : 'union';
-    this.out.play(cue, support ? .21 : cls === 'union' ? .92 : .76);
+    const gain = support ? .19 : cls === 'union' ? .65 : .46;
+    this.out.play(cue, automatic ? gain * .3 : gain);
   }
 
   /** 같은 프레임에서 재질·몬스터·폭발별로 가장 선명한 한 건만 남긴다. */
-  impact(key: Impact, dx: number, dy: number, bearing: number): void {
+  impact(key: Impact, dx: number, dy: number, bearing: number, automatic = false): void {
     const group = key === 'hit' || key === 'pop' || key === 'boss' ? 'foe'
       : key === 'pulse' || key === 'blast' ? 'magic' : 'prop';
-    const gain = weight[key];
+    const gain = weight[key] * (automatic ? .3 : 1);
     const prev = this.impacts.get(group);
     if (prev && prev.volume >= gain) return;
     const at = position(dx, dy, bearing);
@@ -76,11 +77,11 @@ export class SoundDirector {
   }
 
   frame(charge: number, speed: number, quiet: boolean): void {
-    if (charge >= 1 && !this.charged) this.out.play('ready', .43);
+    if (charge >= 1 && !this.charged) this.out.play('ready', .26);
     this.charged = charge >= 1;
-    this.out.sustain('charge', charge > 0 ? .12 + .19 * charge : 0, .76 + charge * .94);
+    this.out.sustain('charge', charge > 0 ? .055 + .095 * charge : 0, .82 + charge * .52);
     const wind = Math.min(1, speed / 500);
-    this.out.sustain('flight', speed > 0 ? .115 + wind * .095 : 0, .88 + .48 * wind);
+    this.out.sustain('flight', speed > 0 ? .066 + wind * .064 : 0, .88 + .48 * wind);
     for (const { key, volume, pan } of this.impacts.values()) {
       // 별도 음높이 순환으로 게임 난수열은 그대로 유지한다.
       this.variant = (this.variant + 7) % 19;

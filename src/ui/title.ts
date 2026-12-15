@@ -4,7 +4,7 @@ import { tr, bindText, bindAria } from '../i18n';
 import './title.css';
 import artUrl from './title/art.webp';
 import { gameLogo } from './game-logo';
-import { OPTION_RANGE, type Options } from '../options';
+import { OPTION_RANGE, SLIDERS, SLIDER_NAMES, type Options } from '../options';
 
 export interface TitleMenuOptions {
   parent: HTMLElement;
@@ -95,16 +95,15 @@ export class TitleMenu {
 
   private options(): void {
     this.back = () => this.main();
-    const names: Record<keyof typeof OPTION_RANGE, string> = { mouse: 'Mouse Speed', shake: 'Screen Shake', volume: 'Sound Effects', music: 'Music' };
-    const rows = (['volume', 'music', 'mouse', 'shake'] as const).map((k) => {
+    const rows = SLIDERS.map((k) => {
       const row = document.createElement('label'), bar = document.createElement('input'), [lo, hi] = OPTION_RANGE[k];
       row.className = 'title-plank title-slider';
       const value = document.createElement('b');
       const refresh = () => { value.textContent = Math.round(this.o.options[k] * 100) + '%'; };
       refresh();
-      bindAria(bar, names[k]);
+      bindAria(bar, SLIDER_NAMES[k]);
       const label = document.createElement('span');
-      bindText(label, names[k]);
+      bindText(label, SLIDER_NAMES[k]);
       row.append(label, value, bar);
       bar.type = 'range';
       bar.min = String(lo); bar.max = String(hi); bar.step = '0.05'; bar.value = String(this.o.options[k]);

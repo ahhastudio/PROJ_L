@@ -39,6 +39,19 @@ it('인원에 맞는 발사음을 고르고 동료의 개별 공격은 작게 �
   expect(out.play.mock.calls[3][1]).toBeLessThan(out.play.mock.calls[2][1]);
 });
 
+it('자동 공격은 음색과 박자를 유지하며 마당의 발사음과 처치음만 낮춘다', () => {
+  const { director, out, cues } = setup();
+  for (const auto of [false, true]) {
+    director.fire('sword', 1, false, auto);
+    director.impact('pop', 0, 4, 0, auto);
+    director.frame(0, 0, false);
+  }
+  expect(cues()).toEqual(['sword', 'pop', 'sword', 'pop']);
+  const levels = out.play.mock.calls.map(call => call[1]);
+  expect(levels[2]).toBeCloseTo(levels[0] * .3);
+  expect(levels[3]).toBeCloseTo(levels[1] * .3);
+});
+
 it('연사와 파괴는 서로 다른 샘플을 쓰고 이어지는 배경음은 하나씩만 쓴다', () => {
   const wav = readFileSync('src/audio/effects.wav');
   for (const key of ['sword', 'archer', 'mage', 'priest', 'hit', 'pop', 'wood', 'stone', 'blast'] as const) {
@@ -105,13 +118,15 @@ it('음량이 없던 옵션과 음소거를 유지하며 범위를 벗어난 값
   let data = '{"mouse":0.6,"shake":0}';
   const kv = { getItem: () => data, setItem: (_: string, v: string) => { data = v; }, removeItem: vi.fn() };
   const options = loadOptions(kv);
-  expect(options).toEqual({ language: 'en', mouse: .6, shake: 0, volume: .7, music: .7 });
+  expect(options).toEqual({ language: 'en', mouse: .6, shake: 0, volume: .7, music: .7, ambience: .7, uiVolume: .7 });
   saveOptions(kv, { ...options, volume: 0, language: 'zh-CN' });
   expect(loadOptions(kv).language).toBe('zh-CN');
   expect(loadOptions(kv).volume).toBe(0);
   expect(loadOptions(kv).music).toBe(.7);
   data = '{"volume":0}';
-  expect(loadOptions(kv).music).toBe(0);
+  expect(loadOptions(kv)).toMatchObject({ music: 0, uiVolume: 0, ambience: 0 });
+  data = '{"volume":0.5,"music":0,"uiVolume":0.3,"ambience":0.8}';
+  expect(loadOptions(kv)).toMatchObject({ volume: .5, music: 0, uiVolume: .3, ambience: .8 });
   data = '{"volume":2}';
   expect(loadOptions(kv).volume).toBe(1);
 });
@@ -133,6 +148,7 @@ it('재생 제한으로 건너뛴 공격은 다음 소리를 소모하지 않고
   };
   const decoded = { sampleRate: 48000, getChannelData: () => new Float32Array() };
   const mixer = new Mixer(ctx as unknown as BaseAudioContext, decoded as unknown as AudioBuffer, .7);
+  gains.length = 0; // 채널 레벨을 제외하고 재생된 각 음의 세기만 비교한다.
   for (const now of [0, .01, .15, .3, 1]) {
     ctx.currentTime = now;
     mixer.play('sword', .8);
@@ -140,8 +156,8 @@ it('재생 제한으로 건너뛴 공격은 다음 소리를 소모하지 않고
   expect(takes).toHaveLength(4);
   expect(new Set(takes.slice(0, 3)).size).toBe(3);
   expect(takes[3]).toBe(takes[0]);
-  expect(gains[2]).toBeLessThan(gains[1]);
-  expect(gains[4]).toBe(gains[1]);
+  expect(gains[1]).toBeLessThan(gains[0]);
+  expect(gains[3]).toBe(gains[0]);
 });
 
 it('3인 컷인은 동료 둘의 돌진음을 좌우로 나누고 중앙에서 마무리한다', () => {
