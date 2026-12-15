@@ -21,7 +21,7 @@ Goal: placement gives real choices (how many where, which way, how to bend the f
 ## Non-goals
 
 - Balance tuning. Numbers below are starting values in `balance.json`; the user tunes balance later (standing project decision).
-- New sound effects. New items reuse existing cues (`wood` for the sofa being placed is not needed; the sprinkler is silent). No new clips.
+- New sound effects. No new clips are recorded; the sofa and the sprinkler are silent for now.
 - Phone-specific layout work. PC is the target; touch must keep working but is not polished here.
 - Changing the main hero. The player still aims and fires the main hero by hand from the placed spot; the arc rule applies to companions only.
 - More than these two items, item selling/loadouts, or a shared item cap.
@@ -65,7 +65,7 @@ Things with a facing: the four heroes (as companions), Electric Fan, Sofa Barric
 
 A low wall that bends the flow.
 
-- Occupies a straight run of grid cells centered on its position, perpendicular to its facing, snapped to the nearest of the 4 grid directions (horizontal, vertical, two diagonals are not needed: snap to horizontal/vertical only). Length: 3 cells (6 m) at Lv 1–2, 4 cells at Lv 3–4, 5 cells at Lv 5.
+- Occupies a straight run of grid cells centered on its position, perpendicular to its facing. The run is snapped to the grid: horizontal or vertical only, whichever is nearer (no diagonals). Length: 3 cells (6 m) at Lv 1–2, 4 cells at Lv 3–4, 5 cells at Lv 5.
 - Cells become solid for monsters (they path around it through the existing flow field).
 - Hero shots and item projectiles fly over it: it does not block `shotLimit`/`covered`, and blasts do not carve it. It is marked with a new surface code so those checks can tell it from a wall.
 - It lasts the whole raid and is removed when the raid ends (the grid is rebuilt per raid).
