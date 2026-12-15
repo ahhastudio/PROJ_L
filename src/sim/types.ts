@@ -71,6 +71,8 @@ export interface Balance {
             pillow: { interval: number; range: number; speed: number; radius: number; share: number; shareLevel: number };
             clock: { trigger: number; delay: number; radius: number; share: number; shareLevel: number; rest: number };
             fan: { range: number; rangeLevel: number; half: number; slow: number; slowLevel: number };
+            /** 소파: 막는 칸 수(레벨마다 cellsLevel칸씩, 내림), 집에서 떨어져야 하는 거리(m) */
+            sofa: { cells: number; cellsLevel: number; minHouse: number };
           };
           warnSeconds: number; lingerSeconds: number; camera: { /** 초점에서 뒤로 떨어진 거리 */ eye: number; up: number; look: number }; breachFlash: number; breachShake: number };
   /**

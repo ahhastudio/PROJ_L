@@ -1,4 +1,4 @@
-import { FloodGrid, FloodHorde, pickRaidMap, type FloodSetup } from './flood';
+import { FloodGrid, FloodHorde, SIDE, pickRaidMap, type FloodSetup } from './flood';
 import { RelicCombat, relicReach } from './relic-combat';
 import { companions } from './companions';
 import { ALL_INSTANCES, classOf, copies, copyOf, hasFacing, instanceKey, itemOf, normalizeKey, ownedInstances } from './instances';
@@ -87,6 +87,8 @@ export class RaidSim {
   private readonly fixed = new Set<string>();
   /** 플레이어가 돌려 놓은 방위(세계, 라디안). 없으면 집 바깥쪽. */
   private readonly face: Record<string, number | undefined> = {};
+  /** 나온 소파마다 막고 있는 칸 */
+  private readonly runs = new Map<string, number[]>();
   /** 지난 단계의 몬스터 위치(베개가 앞질러 노리는 데 쓴다) */
   private readonly lastX: Float64Array;
   private readonly lastY: Float64Array;
@@ -180,8 +182,57 @@ export class RaidSim {
   turn(key: Placeable, bearing: number): boolean {
     const k = known(key);
     if (!hasFacing(k) || !Number.isFinite(bearing)) return false;
-    this.face[k] = Math.atan2(Math.sin(bearing), Math.cos(bearing));
+    const to = Math.atan2(Math.sin(bearing), Math.cos(bearing)), who = this.who();
+    if (itemOf(k) === 'sofa' && who.includes(k)) {
+      if (!this.sofaFits(k, this.pos[k].x, this.pos[k].y, to, who)) return false;
+      this.face[k] = to;
+      this.syncFurniture();
+    } else this.face[k] = to;
     return true;
+  }
+
+  /** 소파가 (x, y)에서 facing을 볼 때 막는 칸: 바라보는 쪽과 직각으로(가로 아니면 세로) 늘어선다. 격자를 벗어나면 null. */
+  sofaCells(x: number, y: number, facing: number): number[] | null {
+    const g = this.grid, at = g.local(x, y), c = g.index(at.x, at.d);
+    if (c < 0) return null;
+    const v = g.local(Math.sin(facing), Math.cos(facing));
+    const step = Math.abs(v.d) >= Math.abs(v.x) ? 1 : SIDE;
+    const S = this.data.balance.raid.items.sofa, n = Math.floor(S.cells + S.cellsLevel * (Math.max(1, this.levels.sofa) - 1));
+    const cells: number[] = [];
+    for (let k = 0; k < n; k++) {
+      const i = c + (k - Math.floor((n - 1) / 2)) * step;
+      if (i < 0 || i >= SIDE * SIDE || (step === 1 && Math.floor(i / SIDE) !== Math.floor(c / SIDE))) return null;
+      cells.push(i);
+    }
+    return cells;
+  }
+
+  /** 소파를 거기 놓아도 되나: 모든 칸이 집에서 충분히 먼 빈 땅이고, 남이 선 칸을 덮지 않고, 집으로 가는 길을 끊지 않는다. */
+  private sofaFits(k: string, x: number, y: number, facing: number, others: readonly string[]): boolean {
+    const g = this.grid, r = this.data.balance.raid, cells = this.sofaCells(x, y, facing), own = this.runs.get(k) ?? [];
+    if (!cells) return false;
+    for (const i of cells) {
+      if (!own.includes(i) && (g.hp[i] || g.surface[i])) return false;
+      const dist = Math.hypot(g.x(i), g.d(i));
+      if (dist < r.items.sofa.minHouse || dist > r.placeRange) return false;
+    }
+    for (const o of others) {
+      if (o === k) continue;
+      const l = g.local(this.pos[o].x, this.pos[o].y);
+      if (cells.includes(g.index(l.x, l.d))) return false;
+    }
+    return !g.sealedBy(cells, own);
+  }
+
+  /** 나온 소파들의 칸을 격자에 새로 깐다. */
+  private syncFurniture(): void {
+    this.runs.clear();
+    for (const k of this.who()) {
+      if (itemOf(k) !== 'sofa') continue;
+      const cells = this.sofaCells(this.pos[k].x, this.pos[k].y, this.facingOf(k));
+      if (cells) this.runs.set(k, cells);
+    }
+    this.grid.setFurniture([...this.runs.values()].flat());
   }
 
   /** 세계 방위 → 맵 방위(좌우 뒤집기를 되돌린 값) */
@@ -206,22 +257,32 @@ export class RaidSim {
     this.settle();
   }
 
-  /** (x, y)에 놓을 수 있나: 집 둘레 placeRange 안의 빈 땅이고, present 중 다른 것과 placeGap 이상 떨어졌다. */
-  canPlace(key: Placeable, x: number, y: number, present?: readonly Placeable[]): boolean {
+  /**
+   * (x, y)에 놓을 수 있나: 집 둘레 placeRange 안의 빈 땅이고, present 중 다른 것과 placeGap 이상 떨어졌다.
+   * facing을 주면 그쪽을 보게 돌려 놓는 것으로 따진다(소파는 방향에 따라 막는 칸이 다르다).
+   */
+  canPlace(key: Placeable, x: number, y: number, present?: readonly Placeable[], facing?: number): boolean {
     const k = known(key);
     const r = this.data.balance.raid, dist = Math.hypot(x, y);
     if (!(dist <= r.placeRange && dist >= this.data.balance.yardRadius + 3)) return false;
     const at = this.grid.local(x, y), i = this.grid.index(at.x, at.d);
-    if (i < 0 || this.grid.hp[i] || this.grid.surface[i] === 1) return false;
-    return this.who(present).every(o => o === k || Math.hypot(this.pos[o].x - x, this.pos[o].y - y) >= r.placeGap);
+    const sofa = itemOf(k) === 'sofa';
+    // 소파는 제 칸 위로 옮겨도 된다(나머지 규칙은 sofaFits)
+    if (i < 0 || (!sofa && this.grid.hp[i]) || this.grid.surface[i] === 1) return false;
+    const who = this.who(present);
+    if (!who.every(o => o === k || Math.hypot(this.pos[o].x - x, this.pos[o].y - y) >= r.placeGap)) return false;
+    return !sofa || this.sofaFits(k, x, y, facing ?? this.face[k] ?? Math.atan2(x, y), who);
   }
 
-  /** 영웅이나 물건을 (x, y)에 놓는다. 놓을 수 없는 곳이면 그대로 두고 false. */
-  placeAt(key: Placeable, x: number, y: number, present?: readonly Placeable[]): boolean {
+  /** 영웅이나 물건을 (x, y)에 놓는다(facing을 주면 그쪽을 보게). 놓을 수 없는 곳이면 그대로 두고 false. */
+  placeAt(key: Placeable, x: number, y: number, present?: readonly Placeable[], facing?: number): boolean {
     const k = known(key);
-    if (!this.canPlace(k, x, y, present)) return false;
+    if (facing !== undefined && (!hasFacing(k) || !Number.isFinite(facing))) facing = undefined;
+    if (!this.canPlace(k, x, y, present, facing)) return false;
     this.pos[k] = { x, y };
+    if (facing !== undefined) this.face[k] = Math.atan2(Math.sin(facing), Math.cos(facing));
     this.fixed.add(k);
+    if (itemOf(k) === 'sofa' && this.who().includes(k)) this.syncFurniture();
     return true;
   }
 
@@ -258,9 +319,18 @@ export class RaidSim {
   /** 나온 것끼리 겹치지 않게 자리를 고른다: 불러왔거나 직접 놓은 것 먼저, 나머지는 가까운 빈 땅. */
   private settle(): void {
     const who = this.who(), placed: string[] = [];
+    // 소파는 자리가 정해지는 대로 칸을 막아, 뒤에 고르는 것들이 피해 서게 한다
+    this.runs.clear();
+    this.grid.setFurniture([]);
+    const seat = (k: string) => {
+      placed.push(k);
+      if (itemOf(k) !== 'sofa') return;
+      const cells = this.sofaCells(this.pos[k].x, this.pos[k].y, this.facingOf(k));
+      if (cells) { this.runs.set(k, cells); this.grid.setFurniture([...this.runs.values()].flat()); }
+    };
     for (const k of ALL_INSTANCES) {
       if (!who.includes(k) || !this.fixed.has(k)) continue;
-      if (this.canPlace(k, this.pos[k].x, this.pos[k].y, placed)) placed.push(k);
+      if (this.canPlace(k, this.pos[k].x, this.pos[k].y, placed)) seat(k);
       else this.fixed.delete(k);
     }
     for (const k of ALL_INSTANCES) {
@@ -270,7 +340,7 @@ export class RaidSim {
       const d = item && copyOf(k) > 0 && !this.fixed.has(k) ? this.pos[item] : this.pos[k];
       if (!who.includes(k)) { if (!this.fixed.has(k)) this.pos[k] = { x: d.x, y: d.y }; continue; }
       this.pos[k] = this.canPlace(k, d.x, d.y, placed) ? { x: d.x, y: d.y } : this.freeNear(k, d.x, d.y, placed);
-      placed.push(k);
+      seat(k);
     }
   }
 
