@@ -24,6 +24,9 @@ export const AUTO_FIRE_RATIO = 0.7;
 export class FixedStepper {
   private acc = 0;
 
+  /** 다음 고정 단계까지 쌓인 시간. 느린 재생에서 화면 위치를 이어 그리는 데만 쓴다. */
+  get remainder(): number { return this.acc; }
+
   constructor(readonly step: number, readonly maxSteps: number) {}
 
   advance(realDt: number, scale = 1): number {
