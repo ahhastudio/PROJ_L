@@ -33,8 +33,8 @@ export interface ProjVisual {
   streak?: THREE.Mesh;
   /** 4인 광선의 입체 꼬리 길이 배율. */
   beamTail?: THREE.IUniform<number>;
-  /** 관통 중 줌이 바뀌어도 줄기의 화면상 반경을 유지하는 비율. */
-  beamContact?: THREE.IUniform<number>;
+  /** 마왕 피격 후 경과 시간(초). 비행 중과 성문에서는 0. */
+  beamImpactAge?: THREE.IUniform<number>;
   /** 보이는 남은 힘 1..0(실제 값을 부드럽게 따라간다) */
   life?: number;
   powerAt?: number;
@@ -201,15 +201,15 @@ function makeUnion(): ProjVisual {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.045, 5, 40), new THREE.MeshBasicMaterial({ color: UNION_COLORS[i % UNION_COLORS.length], transparent: true, depthWrite: false, fog: false }));
     rush.add(ring);
   }
-  const beamTail = { value: 1 }, beamContact = { value: 0 };
-  const beam = makeBeam({ hot: 0xfffbe0, warm: 0xffe25a, deep: 0xff9a1f, ink: UNION_INK }, 9, beamTail, beamContact);
+  const beamTail = { value: 1 }, beamImpactAge = { value: 0 };
+  const beam = makeBeam({ hot: 0xfffbe0, warm: 0xffe25a, deep: 0xff9a1f, ink: UNION_INK }, 9, beamTail, beamImpactAge);
   beam.scale.set(0.94, 0.94, 1);
   core.add(beam);
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffd88a, blending: THREE.AdditiveBlending, opacity: 0.3, depthWrite: false, fog: false }));
   halo.scale.setScalar(2.6);
   const beasts = new BeastPack();
   group.add(spin, core, halo, rush, beasts.group);
-  return { cls: 'union', group, height: BODY_HEIGHT, anim: [spin, halo, core, rush], beamTail, beamContact, lastD: 0, lastX: 0, beasts, age: Infinity, bodies: new Map() };
+  return { cls: 'union', group, height: BODY_HEIGHT, anim: [spin, halo, core, rush], beamTail, beamImpactAge, lastD: 0, lastX: 0, beasts, age: Infinity, bodies: new Map() };
 }
 
 /** 앞을 뚫는 송곳: 하얗게 달군 뿔에 먹선 나사날이 감긴다. */

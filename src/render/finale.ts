@@ -81,7 +81,7 @@ export class Finale {
     const pulse = (d: number, width: number) => 1 - ease(Math.abs(d), 0, width);
     const impact = this.won ? .91 * pulse(hall - LORD_HIT - .08, .13) : .72 * pulse(hall - LORD_HIT, .22);
     const gate = this.won ? Math.max(.33 * pulse(t - .04, .13), .62 * pulse(hall, .155)) : 0;
-    const white = this.won ? ease(t, COLLAPSE - .45, COLLAPSE) * (1 - ease(t, COLLAPSE, COLLAPSE + .48)) : 0;
+    const white = this.won ? ease(t, COLLAPSE - .77, COLLAPSE - .14) * (1 - ease(t, COLLAPSE, COLLAPSE + .48)) : 0;
     this.flash.style.background = '#fff9e7';
     this.flash.style.opacity = String(Math.max(impact, gate, white, this.won ? pulse(end, .32) : 0));
     if (this.won && t < COLLAPSE) fxTime.value += dt;
