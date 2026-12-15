@@ -30,7 +30,8 @@ function measure(fight: boolean) {
   const horde = fight ? null : new FloodHorde(raid.monsters, grid);
   const samples: number[] = [];
   let leaks = 0, maxInGap = 0, next = stats.chargeTime;
-  for (let step = 0; step < 75 * FLOOD_HZ; step++) {
+  // 무리가 줄 서서 들어오므로 다 빠지는 데 시간이 걸린다
+  for (let step = 0; step < 300 * FLOOD_HZ; step++) {
     const t = step * dt, then = performance.now();
     if (horde) {
       horde.step(dt, t, () => 8);
@@ -53,7 +54,7 @@ function measure(fight: boolean) {
     }
     samples.push(performance.now() - then);
     let gap = 0;
-    for (const m of raid.monsters) if (m.alive) {
+    for (const m of raid.monsters) if (m.alive && !m.queued) {
       const i = grid.index(grid.cos*m.wx - grid.sin*m.wy, grid.sin*m.wx + grid.cos*m.wy);
       if (!(i >= 0) || grid.hp[i]) throw Error(`Invalid position at step ${step}, id ${m.id}`);
       if (start[i]) gap++;

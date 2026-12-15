@@ -96,7 +96,7 @@ export class RaidSim {
     const r = data.balance.raid;
     // 화가 나서 온 무리(기사단·용·해골)는 언제나 같은 크기다
     const order = foe ? data.balance.foes[foe] : null;
-    const size = order ? { ...order, tier: 0, budget: order.count, hpFactor: order.hp } : raidSize(raidIndex, data);
+    const size = order ? { ...order, tier: 0, budget: order.budget ?? order.count, hpFactor: order.hp } : raidSize(raidIndex, data);
     if (flood?.count) size.count = flood.count;
     const gate = order ? order.r : data.zones.gatekeepers[size.tier];
     const types = order ? [order.type] : data.zones.zones.find((z) => z.from === gate)!.types;
@@ -310,7 +310,7 @@ export class RaidSim {
         const at = this.pos.pillow;
         let best: Monster | null = null, bd = I.pillow.range;
         for (const m of this.monsters) {
-          if (!m.alive) continue;
+          if (!m.alive || m.queued) continue;
           const d = Math.hypot(m.wx - at.x, m.wy - at.y);
           if (d < bd && !this.covered(at.x, at.y, m)) { bd = d; best = m; }
         }
@@ -362,7 +362,7 @@ export class RaidSim {
   private blast(item: ItemId, x: number, y: number, radius: number, share: number, stats: PartyStats, out: SimEvent[]): void {
     const damage = this.unitHp * share;
     for (const m of this.monsters) {
-      if (!m.alive || Math.hypot(m.wx - x, m.wy - y) > radius + m.radius || this.covered(x, y, m)) continue;
+      if (!m.alive || m.queued || Math.hypot(m.wx - x, m.wy - y) > radius + m.radius || this.covered(x, y, m)) continue;
       m.hp -= damage;
       if (m.hp <= 0) killMonster(m, stats.main, stats, out);
     }
@@ -453,7 +453,7 @@ export class RaidSim {
     let best: Monster | null = null;
     let score = -Infinity;
     for (const m of this.monsters) {
-      if (!m.alive) continue;
+      if (!m.alive || m.queued) continue;
       const d2 = (m.wx - at.x)**2 + (m.wy - at.y)**2;
       if (d2 > range*range) continue;
       const d = Math.sqrt(d2);

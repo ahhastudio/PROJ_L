@@ -3,7 +3,7 @@ import type { FoeId, GameData, Monster, RaidMapDef } from './types';
 import type { Rng } from './rng';
 
 // A broad reservoir feeds staggered islands. Coordinates are metres across / away from the yard.
-export const FLOOD_COUNT = 100_000;
+export const FLOOD_COUNT = 25_000;
 export const FLOOD_HZ = 20;
 
 // Reproducible presets for the disposable raid. Never change the normal raid cap.
@@ -35,6 +35,12 @@ export function floodSetup(count?: string | null, map?: string | null): FloodSet
 export const CELL = 2, SIDE = 120, WIDTH = SIDE * CELL, HALF = WIDTH / 2;
 /** 몬스터 한 마리의 몸 지름(m). 그릴 때 이 간격의 자리에 한 마리씩 앉힌다. */
 export const BODY = .9;
+/** 한 칸(2 m × 2 m)에 들어가는 몸의 수. 꽉 찬 칸으로는 들어가지 못하고 기다린다. */
+export const FLOOD_CAP = 5;
+/** 대기열이 서 있는 깊이(m): 맵 밖, 동료가 닿지 않는 곳 */
+const QUEUE_DEPTH = WIDTH + 40;
+/** 집 앞에서 앞 칸이 막혔을 때 비켜 보는 방향(라디안, 가까운 쪽부터) */
+const SIDESTEP = [.7, -.7, 1.4, -1.4];
 const N = SIDE * SIDE;
 /** 먼 쪽 웅덩이가 시작되는 깊이(m). 무리는 여기 모였다가 미로 입구로 쏟아진다. */
 export const RESERVOIR = 180;
@@ -265,7 +271,7 @@ class FloodFluid {
         const open = a+b+c+e;
         if (!open) continue;
         const div = x[i+1]-x[i]+d[i+SIDE]-d[i];
-        const excess = Math.min(.32,Math.max(0,n[i]-26)*.006);
+        const excess = Math.min(.32,Math.max(0,n[i]-(FLOOD_CAP-1))*.03);
         const correction = 1.58*(excess-div)/open;
         x[i] -= a*correction;
         x[i+1] += b*correction;
@@ -297,6 +303,11 @@ export class FloodHorde {
   private readonly next: Int32Array;
   private readonly cells: Int32Array;
 
+  /** 맵 밖에서 들어갈 차례를 기다리는 마리(앞에서부터) */
+  private readonly queue: Monster[] = [];
+  private queueHead = 0;
+  private seed = 1;
+
   constructor(private readonly monsters: readonly Monster[], readonly grid: FloodGrid) {
     const n = monsters.length;
     this.fluid = new FloodFluid(n);
@@ -306,6 +317,50 @@ export class FloodHorde {
     this.next = new Int32Array(n);
     this.cells = new Int32Array(n);
     this.reindex();
+    // 처음 자리에 몸이 다 들어가지 않으면 넘치는 마리(뒷번호부터)는 맵 밖에 줄을 선다
+    const tally = new Uint8Array(N);
+    let over = false;
+    for (const m of monsters) {
+      const i = this.cells[m.id];
+      // 이미 줄 서 있던 마리(같은 무리를 다시 맡았을 때)는 그 순서대로 이어 받는다
+      if (m.alive && m.queued) { this.queue.push(m); continue; }
+      if (!m.alive || m.boss || i < 0) continue;
+      if (tally[i] < FLOOD_CAP) tally[i]++;
+      else { this.park(m); over = true; }
+    }
+    if (over) this.reindex();
+  }
+
+  private random() {
+    this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0;
+    return this.seed / 4294967296;
+  }
+  private park(m: Monster) {
+    m.queued = true;
+    const w = this.grid.world((this.random() - .5) * WIDTH, QUEUE_DEPTH);
+    m.wx = w.wx; m.wy = w.wy;
+    this.queue.push(m);
+  }
+  /** 대기열 앞에서부터 먼 쪽 웅덩이의 빈칸으로 들여보낸다 */
+  private admit(): number {
+    const g = this.grid, n = this.counts;
+    let misses = 0, entered = 0;
+    while (this.queueHead < this.queue.length && misses < 64) {
+      const m = this.queue[this.queueHead];
+      if (!m.alive) { this.queueHead++; continue; }
+      const x = (this.random() * 2 - 1) * 113;
+      const top = 212 + 14*Math.cos(x*.1) + 8*Math.sin(x*.26);
+      const d = top - 24 * this.random();
+      const i = g.index(x, d);
+      if (i < 0 || g.hp[i] || g.distance[i] >= INF || n[i] >= FLOOD_CAP) { misses++; continue; }
+      n[i]++;
+      m.queued = false;
+      const w = g.world(x, d);
+      m.wx = w.wx; m.wy = w.wy;
+      this.queueHead++;
+      entered++;
+    }
+    return entered;
   }
 
   private reindex() {
@@ -363,8 +418,15 @@ export class FloodHorde {
     flow.project(g,n,time);
     const fade = Math.exp(-3.5*dt);
     const ok = (index: number) => index >= 0 && !hp[index];
+    const room = (from: number, to: number) => to < 0 || to === from || n[to] < FLOOD_CAP;
+    const move = (id: number, from: number, to: number) => {
+      if (to === from) return;
+      if (from >= 0) n[from]--;
+      if (to >= 0) n[to]++;
+      this.cells[id] = to;
+    };
     for (const m of this.monsters) {
-      if (!m.alive || m.frozen) continue;
+      if (!m.alive || m.frozen || m.queued) continue;
       const id = m.id, i = this.cells[id], travel = speedOf(m)*dt;
       const x = g.cos*m.wx - g.sin*m.wy, d = g.sin*m.wx + g.cos*m.wy;
       if (m.boss || x*x+d*d < 25*25 || i < SIDE) {
@@ -376,6 +438,18 @@ export class FloodHorde {
           this.kickX[id] *= fade; this.kickD[id] *= fade;
           if (!ok(g.index(nx, nd)) && g.index(nx, nd) >= 0) { nx = x*k; nd = d*k; }
         }
+        // 앞 칸이 꽉 차 있으면 비스듬히 옆 칸으로 비켜 가고, 거기도 차 있으면 제자리에서 기다린다
+        if (!room(i, g.index(nx, nd))) {
+          const sx = nx - x, sd = nd - d;
+          let found = false;
+          for (const turn of SIDESTEP) {
+            const c = Math.cos(turn), s = Math.sin(turn);
+            const tx = x + c*sx - s*sd, td = d + s*sx + c*sd, t = g.index(tx, td);
+            if ((t < 0 || ok(t)) && room(i, t)) { nx = tx; nd = td; found = true; break; }
+          }
+          if (!found) { nx = x; nd = d; }
+        }
+        move(id, i, g.index(nx, nd));
         m.wx = g.cos*nx + g.sin*nd;
         m.wy = g.cos*nd - g.sin*nx;
         continue;
@@ -392,13 +466,21 @@ export class FloodHorde {
       const max = Math.max(Math.abs(a),Math.abs(b));
       if (max > CELL*.9) { a *= CELL*.9/max; b *= CELL*.9/max; }
       const xx = x+a, dd = d+b;
-      const nx = ok(g.index(xx,d)) ? xx : x;
-      const nd = ok(g.index(x,dd)) && ok(g.index(nx,dd)) ? dd : d;
+      let nx = ok(g.index(xx,d)) ? xx : x;
+      let nd = ok(g.index(x,dd)) && ok(g.index(nx,dd)) ? dd : d;
+      // 꽉 찬 칸으로는 들어가지 않는다: 한 축이라도 비었으면 그쪽으로, 아니면 제자리에서 기다린다
+      if (!room(i, g.index(nx, nd))) {
+        if (room(i, g.index(nx, d))) nd = d;
+        else if (room(i, g.index(x, nd))) nx = x;
+        else { nx = x; nd = d; }
+      }
+      move(id, i, g.index(nx, nd));
       flow.velocityX[id] = (nx-x)/Math.max(.01,travel);
       flow.velocityD[id] = (nd-d)/Math.max(.01,travel);
       m.wx = g.cos*nx + g.sin*nd;
       m.wy = g.cos*nd - g.sin*nx;
     }
     this.reindex();
+    if (this.admit()) this.reindex();
   }
 }
