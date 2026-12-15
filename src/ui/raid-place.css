@@ -27,3 +27,8 @@ body .place-pad { width:var(--pad,60px); height:var(--pad,60px); touch-action:no
 .place-pad:not(.filled)::after { content:'+'; font:900 22px/1 system-ui; color:#231836a3; }
 @media(max-width:500px) { body .place-head { left:10px; transform:none; max-width:calc(100vw - 98px); font-size:13px; } }
 @media(max-height:460px) { body .place-go { bottom:10px; padding:4px 26px; } }
+
+/* 자유 배치: 고른 것이 있을 때만 땅이 누름을 받는다 */
+.place-ground { position: absolute; inset: 0; pointer-events: none; }
+.place-ground.on { pointer-events: auto; cursor: crosshair; }
+.place.moving .place-pad:not(.held):not(.picked) { opacity: .75; }

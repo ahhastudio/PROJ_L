@@ -38,7 +38,7 @@ function run(sim: RaidSim, stats: PartyStats, seconds = 200): SimEvent[] {
 }
 /** 작은 습격(단위 테스트용). 전체 체력과 누수 한도는 마릿수에 비례해 같다. */
 const N = 3000;
-const mk = (index: number, seed: number, over: { count?: number; map?: string; bearing?: number } = {}) =>
+const mk = (index: number, seed: number, over: { count?: number; map?: string; bearing?: number; mirror?: boolean } = {}) =>
   new RaidSim(data, index, seed, null, undefined, undefined, { count: N, ...over });
 const cellOf = (sim: RaidSim, x: number, y: number) => { const l = sim.grid.local(x, y); return sim.grid.index(l.x, l.d); };
 const launches = (es: SimEvent[]) => es.flatMap((e) => (e.type === 'launch' ? [e.cls] : []));
@@ -185,31 +185,20 @@ describe('발사', () => {
   it('동료는 사거리 안에 적이 오면 자기 자리에서 스스로 쏜다', () => {
     const sim = mk(0, 1);
     const stats = mkStats(['sword', 'archer']);
-    const posts = sim.posts;
-    sim.place('archer', 4);
+    const post = sim.positionOf('archer');
     const es: SimEvent[] = [];
     for (let i = 0; i < 25 / DT && launches(es).length === 0; i++) es.push(...sim.step(stats, DT));
     expect(launches(es)).toEqual(['archer']);
     const p = sim.projectiles[0];
-    expect([p.ox, p.oy]).toEqual([posts[4].x, posts[4].y]);
+    expect([p.ox, p.oy]).toEqual([post.x, post.y]);
     expect(Math.max(...sim.monsters.map((m) => r.companionRange.archer - Math.hypot(m.wx - p.ox, m.wy - p.oy)))).toBeGreaterThanOrEqual(0);
     expect(p.power).toBeCloseTo(60 * b.minChargeMult * r.companionPower, 6);
-  });
-
-  it('동료의 자리는 겹치지 않고, 남의 자리에 놓으면 서로 바꾼다', () => {
-    const sim = mk(0, 1);
-    const idx = () => ALL.map((c) => sim.postOf(c));
-    expect(new Set(idx()).size).toBe(4);
-    const [s, a] = [sim.postOf('sword'), sim.postOf('archer')];
-    sim.place('sword', a);
-    expect([sim.postOf('sword'), sim.postOf('archer')]).toEqual([a, s]);
-    expect(new Set(idx()).size).toBe(4);
   });
 
   it('성직자의 자리 둘레에서는 적이 느려진다', () => {
     const slow = mk(0, 1), fast = mk(0, 1);
     for (const sim of [slow, fast]) {
-      const p = sim.posts[sim.postOf('priest')];
+      const p = sim.positionOf('priest');
       sim.monsters[0].wx = p.x; sim.monsters[0].wy = p.y;
     }
     const d0 = range(slow.monsters[0]);
@@ -331,8 +320,7 @@ describe('습격 미로', () => {
 
   it('동료는 벽 너머의 몬스터를 노리지 않는다', () => {
     const sim = mk(0, 4, { map: 'pine_fork', bearing: 0 });
-    sim.place('archer', 2);
-    const post = sim.posts[2];
+    const post = sim.positionOf('archer');
     let a = 0, wall = Infinity;
     for (let k = -3; k < 3 && !(wall > 6 && wall < 60); k += .01) { a = k; wall = sim.shotLimit(post.x, post.y, a); }
     sim.monsters.forEach((m, i) => { if (i > 1) m.alive = false; });
@@ -359,6 +347,68 @@ describe('습격 미로', () => {
       expect(sim.monsters.filter((m) => m.alive).length, map).toBe(0);
     }
   }, 60000);
+});
+
+describe('자유 배치', () => {
+  const at = (sim: RaidSim, x: number, d: number) => sim.grid.world(sim.grid.mirror ? -x : x, d);
+  it('집 둘레 placeRange 안의 빈 땅에만 놓고, 벽·먼 곳·집 안·다른 것 바로 옆은 거절한다', () => {
+    const sim = mk(0, 1, { map: 'pine_fork', bearing: 0, count: 10 });
+    const g = sim.grid;
+    const open = at(sim, 0, 40), wall = at(sim, 40, 40);
+    expect(g.hp[g.index(0, 40)]).toBe(0);
+    expect(g.hp[g.index(40, 40)]).toBeGreaterThan(0);
+    expect(sim.placeAt('archer', open.wx, open.wy)).toBe(false); // 베개의 기본 자리 바로 옆
+    expect(sim.placeAt('archer', open.wx, open.wy, ['archer', 'mage'])).toBe(true);
+    expect(sim.positionOf('archer')).toEqual({ x: open.wx, y: open.wy });
+    expect(sim.placeAt('mage', wall.wx, wall.wy)).toBe(false);
+    const far = at(sim, 0, r.placeRange + 6);
+    expect(sim.placeAt('mage', far.wx, far.wy)).toBe(false);
+    expect(sim.placeAt('mage', 0, b.yardRadius - 1)).toBe(false);
+    expect(sim.placeAt('mage', open.wx + 1, open.wy)).toBe(false);
+    expect(sim.placeAt('mage', open.wx + 1, open.wy, ['mage', 'sword'])).toBe(true);
+  });
+
+  it('기본 자리는 어느 맵·뒤집기에서도 놓을 수 있는 서로 떨어진 빈 땅이다', () => {
+    for (const map of data.raidMaps) for (const mirror of [false, true]) {
+      const sim = mk(0, 1, { map: map.id, count: 10, mirror });
+      const keys = ['sword', 'archer', 'mage', 'priest', 'pillow', 'clock', 'fan'] as const;
+      for (const k of keys) { const p = sim.positionOf(k); expect(sim.canPlace(k, p.x, p.y), `${map.id} ${k}`).toBe(true); }
+    }
+  });
+
+  it('배치는 맵 좌표로 저장되고 좌우가 뒤집힌 같은 맵에서는 뒤집힌 자리로 돌아온다', () => {
+    const a = mk(0, 1, { map: 'maple_bends', bearing: 0.4, count: 10 });
+    const w = at(a, -18, 34);
+    expect(a.placeAt('archer', w.wx, w.wy)).toBe(true);
+    const layout = a.layout();
+    expect(layout.archer![0]).toBeCloseTo(-18, 1);
+    expect(layout.archer![1]).toBeCloseTo(34, 1);
+    const b2 = new RaidSim(data, 0, 2, null, layout, undefined, { map: 'maple_bends', bearing: 2.1, count: 10, mirror: true });
+    const p = b2.positionOf('archer'), l = b2.grid.local(p.x, p.y);
+    expect(l.x).toBeCloseTo(18, 1);
+    expect(l.d).toBeCloseTo(34, 1);
+  });
+
+  it('놓을 수 없는 저장 자리는 기본 자리로 돌아간다', () => {
+    const fresh = mk(0, 1, { map: 'pine_fork', bearing: 0, count: 10 }).layout();
+    const bad = new RaidSim(data, 0, 1, null, { sword: [40, 40], fan: [0, 500], archer: [NaN, 3] } as never, undefined, { map: 'pine_fork', bearing: 0, count: 10 });
+    expect(bad.layout()).toEqual(fresh);
+  });
+
+  it('벽 바로 옆에 둔 동료도 앞의 적을 쏜다', () => {
+    const sim = mk(0, 1, { map: 'pine_fork', bearing: 0, count: 2 });
+    const g = sim.grid;
+    // 길 가장자리(오른쪽이 벽)인 칸
+    let edge = { x: 0, d: 40 };
+    while (!g.hp[g.index(edge.x + 2, edge.d)]) edge = { x: edge.x + 2, d: edge.d };
+    const w = at(sim, edge.x, edge.d);
+    expect(sim.placeAt('archer', w.wx, w.wy, ['archer'])).toBe(true);
+    const m = sim.monsters[0];
+    sim.monsters[1].alive = false;
+    const f = at(sim, edge.x - 3, edge.d + 12);
+    m.wx = f.wx; m.wy = f.wy; m.frozen = 1e9;
+    expect(launches(run(sim, mkStats(['sword', 'archer']), 2))).toContain('archer');
+  });
 });
 
 describe('습격 종류', () => {

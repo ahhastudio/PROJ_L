@@ -61,7 +61,7 @@ export interface Balance {
           rewardMult: number; counts: number[]; budget: number[]; hpFactors: number[];
           streams: number[]; frontHalf: number; leakShare: number; fenceSeconds: number; knock: number; unionSpeed: number;
           endlessEvery: number; endlessHp: number; endlessCount: number; countCap: number;
-          placeSeconds: number; companionInterval: number; companionPower: number; companionRange: Record<ClassId, number>;
+          placeSeconds: number; placeRange: number; placeGap: number; companionInterval: number; companionPower: number; companionRange: Record<ClassId, number>;
           slowRadius: number; slowFactor: number;
           slots: [number, number][];
           items: {
@@ -184,6 +184,9 @@ export interface RaidMapDef {
   /** 먼 쪽 웅덩이로 이어지는 길(paths 번호) */
   entrances: number[];
 }
+
+/** 습격 배치: 맵 좌표 [x, d](m). 좌우 뒤집기와 상관없이 같은 맵이면 같은 길목이다. */
+export type RaidLayout = Partial<Record<Placeable, [number, number]>>;
 
 export interface RelicDef {
   id: string; name: string; rarity: RelicRarity; file: string;
@@ -369,7 +372,8 @@ export interface Progress {
   /** 밝혀진 지도 칸(sim/fog.ts의 글자, 비면 처음 상태) */
   fog: string;
   /** 습격 배치: 영웅·물건마다 자리 번호(balance.raid.slots) */
-  raidLayout: Partial<Record<Placeable, number>>;
+  /** 맵마다의 습격 배치(맵 id → 영웅·물건의 맵 좌표 [x, d]) */
+  raidLayouts: Record<string, RaidLayout>;
   /** 처음 깬 구역(sim/regions.ts의 id) */
   regionsCleared: string[];
 }

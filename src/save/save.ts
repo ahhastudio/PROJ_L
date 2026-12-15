@@ -1,7 +1,7 @@
 import { regionsOf } from '../sim/regions';
 import { newProgress } from '../sim/progress';
 import { CLASS_ORDER, ITEM_ORDER } from '../sim/types';
-import type { ClassId, GameData, Progress, FoeId } from '../sim/types';
+import type { ClassId, GameData, Progress, FoeId, RaidLayout } from '../sim/types';
 
 export interface KV {
   getItem(k: string): string | null;
@@ -177,18 +177,23 @@ function parse(raw: string, data: GameData): Progress {
     unionSeen: cleanBool(o.unionSeen),
     autoFireOff: cleanBool(o.autoFireOff),
     fog: cleanFog(o.fog),
-    raidLayout: cleanLayout(o.raidLayout, data.balance.raid.slots.length),
+    raidLayouts: cleanLayouts(o.raidLayouts),
     regionsCleared: Array.isArray(o.regionsCleared) ? regionsOf(data).map((r) => r.id).filter((id) => (o.regionsCleared as unknown[]).includes(id)) : [],
   };
 }
 
-/** 습격 배치: 아는 영웅·물건의 정수 자리 번호만 남긴다. */
-function cleanLayout(v: unknown, slots: number): Progress['raidLayout'] {
-  const out: Progress['raidLayout'] = {};
+/** 맵마다의 습격 배치: 아는 영웅·물건의 유한한 [x, d]만 남긴다. 예전의 자리 번호 배치(raidLayout)는 버린다. */
+function cleanLayouts(v: unknown): Progress['raidLayouts'] {
+  const out: Progress['raidLayouts'] = {};
   if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
-  for (const k of [...CLASS_ORDER, ...ITEM_ORDER]) {
-    const n = (v as Record<string, unknown>)[k];
-    if (Number.isInteger(n) && (n as number) >= 0 && (n as number) < slots) out[k] = n as number;
+  for (const [id, layout] of Object.entries(v as Record<string, unknown>)) {
+    if (!layout || typeof layout !== 'object' || Array.isArray(layout)) continue;
+    const one: RaidLayout = {};
+    for (const k of [...CLASS_ORDER, ...ITEM_ORDER]) {
+      const p = (layout as Record<string, unknown>)[k];
+      if (Array.isArray(p) && p.length === 2 && p.every(n => typeof n === 'number' && Number.isFinite(n))) one[k] = [p[0], p[1]];
+    }
+    out[id] = one;
   }
   return out;
 }

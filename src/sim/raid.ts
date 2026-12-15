@@ -10,12 +10,12 @@ import { monsterGold, monsterHp } from './spawn';
 import { CLASS_ORDER, ITEM_ORDER } from './types';
 import { unionReach } from './union-moves';
 import { findUnion } from './unions';
-import type { ClassId, FoeId, GameData, ItemId, Placeable, Launch, Monster, PartyStats, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
+import type { ClassId, FoeId, GameData, ItemId, Placeable, RaidLayout, Launch, Monster, PartyStats, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
 
 const EPS = 1e-9;
 const PROJECTILE_OVERSHOOT = 50;   // 시작 구역 끝을 이만큼 넘으면 기술 소멸(m)
 
-/** 처음 자리(balance.raid.slots 번호). 뒷줄 0..4, 앞줄 5..8 */
+/** 기본 자리(balance.raid.slots 번호). 뒷줄 0..4, 앞줄 5..8. 벽에 걸리면 가까운 빈 땅으로 옮긴다. */
 const DEFAULT_POST: Record<Placeable, number> = { archer: 1, pillow: 2, mage: 3, clock: 5, priest: 6, sword: 7, fan: 8 };
 const PLACEABLE: readonly Placeable[] = [...CLASS_ORDER, ...ITEM_ORDER];
 const NO_ITEMS: Record<ItemId, number> = { pillow: 0, clock: 0, fan: 0 };
@@ -64,7 +64,7 @@ export class RaidSim {
   private readonly candidates: Monster[] = [];
   private readonly leakLimit: number;
   private readonly schedule: Scheduled[] = [];
-  private readonly post: Record<Placeable, number> = { ...DEFAULT_POST };
+  private readonly pos = {} as Record<Placeable, { x: number; y: number }>;
   /** 한 마리 몫의 체력(물건 피해의 기준) */
   private readonly unitHp: number;
   private pillowWait = 0.5;
@@ -90,7 +90,7 @@ export class RaidSim {
   private gold = 0;
 
   constructor(private readonly data: GameData, raidIndex: number, seed: number, readonly foe: FoeId | null = null,
-    layout?: Partial<Record<Placeable, number>>, population?: Population, flood?: Partial<FloodSetup>) {
+    layout?: RaidLayout, population?: Population, flood?: Partial<FloodSetup>) {
     this.shotNo = seed;
     const rng = new Rng(seed);
     const r = data.balance.raid;
@@ -113,7 +113,7 @@ export class RaidSim {
     }
     // 습격 방향의 지역 미로. 무리는 먼 쪽 웅덩이에 모였다가 길로 쏟아진다.
     const fixed = data.raidMaps.find(m => m.id === flood?.map);
-    const pick = fixed ? { map: fixed, mirror: false } : pickRaidMap(data, this.bearing, foe, seed);
+    const pick = fixed ? { map: fixed, mirror: !!flood?.mirror } : pickRaidMap(data, this.bearing, foe, seed);
     this.grid = new FloodGrid(pick.map, this.bearing, pick.mirror, data.balance.yardRadius);
     this.mapId = pick.map.id;
     this.terrain = { theme: pick.map.theme, seed, bearing: this.bearing, flood: this.grid };
@@ -143,43 +143,72 @@ export class RaidSim {
     this.unitHp = grunts.reduce((a, m) => a + m.maxHp, 0) / Math.max(1, grunts.length);
     // 기본 자리가 벽에 걸리면 가장 가까운 빈 땅으로 옮긴다.
     this.posts = r.slots.map(([a, d]) => this.openNear(toWorld(d, 0, 0, 0, this.bearing + a)));
+    for (const k of PLACEABLE) this.pos[k] = this.posts[DEFAULT_POST[k]];
     this.lastX = Float64Array.from(this.monsters, m => m.wx);
     this.lastY = Float64Array.from(this.monsters, m => m.wy);
-    if (layout) this.useLayout(layout);
+    if (layout) this.applyLayout(layout);
     // 어긋나게 시작해 한꺼번에 쏘지 않는다
     const gap = r.companionInterval / CLASS_ORDER.length;
     this.wait = { sword: gap, archer: gap * 2, mage: gap * 3, priest: gap * 4 };
   }
 
-  /** 영웅(동료일 때)이나 물건이 서는 자리(posts의 번호). */
-  postOf(key: Placeable): number { return this.post[key]; }
+  /** 영웅(동료일 때)이나 물건이 선 자리(세계 좌표). */
+  positionOf(key: Placeable): { x: number; y: number } { return this.pos[key]; }
 
-  /** 영웅이나 물건을 그 자리에 놓는다. 누가 있던 자리면 서로 바꾼다. */
-  place(key: Placeable, index: number): void {
-    if (!Number.isInteger(index) || index < 0 || index >= this.posts.length) return;
-    const other = PLACEABLE.find((c) => c !== key && this.post[c] === index);
-    if (other) this.post[other] = this.post[key];
-    this.post[key] = index;
+  /** (x, y)에 놓을 수 있나: 집 둘레 placeRange 안의 빈 땅이고, present 중 다른 것과 placeGap 이상 떨어졌다. */
+  canPlace(key: Placeable, x: number, y: number, present: readonly Placeable[] = PLACEABLE): boolean {
+    const r = this.data.balance.raid, dist = Math.hypot(x, y);
+    if (!(dist <= r.placeRange && dist >= this.data.balance.yardRadius + 3)) return false;
+    const at = this.grid.local(x, y), i = this.grid.index(at.x, at.d);
+    if (i < 0 || this.grid.hp[i] || this.grid.surface[i] === 1) return false;
+    return present.every(k => k === key || Math.hypot(this.pos[k].x - x, this.pos[k].y - y) >= r.placeGap);
   }
 
-  /** 지금 배치(저장해서 다음 습격에 다시 쓴다). */
-  layout(): Record<Placeable, number> { return { ...this.post }; }
+  /** 영웅이나 물건을 (x, y)에 놓는다. 놓을 수 없는 곳이면 그대로 두고 false. */
+  placeAt(key: Placeable, x: number, y: number, present: readonly Placeable[] = PLACEABLE): boolean {
+    if (!this.canPlace(key, x, y, present)) return false;
+    this.pos[key] = { x, y };
+    return true;
+  }
 
-  /** 저장된 배치를 쓴다. 칸 번호가 틀리거나 겹치면 통째로 버린다. 빠진 것은 기본 자리, 차 있으면 빈 자리. */
-  private useLayout(layout: Partial<Record<Placeable, number>>): void {
-    const given = PLACEABLE.filter(k => layout[k] !== undefined);
-    const ok = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) < this.posts.length;
-    const slots = given.map(k => layout[k]);
-    if (!given.every(k => ok(layout[k])) || new Set(slots).size !== slots.length) return;
-    const taken = new Set(slots);
-    for (const k of given) this.post[k] = layout[k]!;
+  /** 지금 배치: 맵 좌표 [x, d](좌우 뒤집기를 되돌린 값). 같은 맵의 다음 습격에 다시 쓴다. */
+  layout(): RaidLayout {
+    const out: RaidLayout = {}, flip = this.grid.mirror ? -1 : 1;
     for (const k of PLACEABLE) {
-      if (layout[k] !== undefined) continue;
-      let at = DEFAULT_POST[k];
-      if (taken.has(at)) at = this.posts.findIndex((_, i) => !taken.has(i));
-      this.post[k] = at;
-      taken.add(at);
+      const l = this.grid.local(this.pos[k].x, this.pos[k].y);
+      out[k] = [Math.round(flip * l.x * 100) / 100, Math.round(l.d * 100) / 100];
     }
+    return out;
+  }
+
+  /** 저장된 배치를 쓴다. 놓을 수 없는 자리는 기본 자리, 기본 자리가 막혔으면 가장 가까운 놓을 수 있는 곳. */
+  applyLayout(layout: RaidLayout): void {
+    const flip = this.grid.mirror ? -1 : 1;
+    const placed: Placeable[] = [];
+    for (const k of PLACEABLE) {
+      const v = layout[k];
+      if (!Array.isArray(v) || v.length !== 2 || !v.every(Number.isFinite)) continue;
+      const w = this.grid.world(flip * v[0], v[1]);
+      if (this.canPlace(k, w.wx, w.wy, placed)) { this.pos[k] = { x: w.wx, y: w.wy }; placed.push(k); }
+    }
+    for (const k of PLACEABLE) {
+      if (placed.includes(k)) continue;
+      const d = this.pos[k];
+      if (!this.canPlace(k, d.x, d.y, placed)) this.pos[k] = this.freeNear(k, d.x, d.y, placed);
+      placed.push(k);
+    }
+  }
+
+  /** (x, y)에서 가장 가까운, k를 놓을 수 있는 칸 가운데 */
+  private freeNear(k: Placeable, x: number, y: number, present: readonly Placeable[]): { x: number; y: number } {
+    const g = this.grid;
+    let best = { x, y }, bestD = Infinity;
+    for (let i = 0; i < g.hp.length; i++) {
+      if (g.hp[i] || g.d(i) > this.data.balance.raid.placeRange) continue;
+      const w = g.world(g.x(i), g.d(i)), dd = (w.wx - x) ** 2 + (w.wy - y) ** 2;
+      if (dd < bestD && this.canPlace(k, w.wx, w.wy, present)) { bestD = dd; best = { x: w.wx, y: w.wy }; }
+    }
+    return best;
   }
 
   /** 주인공이 한 번 쏜다. unionMembers가 둘 이상이면 그들의 합동기. */
@@ -213,7 +242,7 @@ export class RaidSim {
     const items = stats.items ?? NO_ITEMS;
     this.itemShots(items, stats, dt, out);
 
-    const slow = companions(stats).includes('priest') ? this.posts[this.post.priest] : null;
+    const slow = companions(stats).includes('priest') ? this.pos.priest : null;
     const breeze = this.breeze(items.fan);
     if (items.pillow) for (const m of this.monsters) { this.lastX[m.id] = m.wx; this.lastY[m.id] = m.wy; }
     this.horde.step(dt, this.time, (m) => {
@@ -275,7 +304,7 @@ export class RaidSim {
     if (items.pillow > 0) {
       this.pillowWait -= dt;
       if (this.pillowWait <= 0) {
-        const at = this.posts[this.post.pillow];
+        const at = this.pos.pillow;
         let best: Monster | null = null, bd = I.pillow.range;
         for (const m of this.monsters) {
           if (!m.alive) continue;
@@ -311,7 +340,7 @@ export class RaidSim {
       this.blast('pillow', p.tx, p.ty, I.pillow.radius, I.pillow.share + I.pillow.shareLevel * (items.pillow - 1), stats, out);
     }
     if (items.clock > 0) {
-      const at = this.posts[this.post.clock];
+      const at = this.pos.clock;
       if (this.clockRest > 0) this.clockRest -= dt;
       else if (this.clockRing >= 0) {
         if ((this.clockRing -= dt) <= 0) {
@@ -342,7 +371,7 @@ export class RaidSim {
   private breeze(level: number): { has(m: Monster): boolean; slow: number } | null {
     if (level <= 0) return null;
     const F = this.data.balance.raid.items.fan;
-    const at = this.posts[this.post.fan], len = Math.hypot(at.x, at.y) || 1;
+    const at = this.pos.fan, len = Math.hypot(at.x, at.y) || 1;
     const ux = at.x / len, uy = at.y / len, range = F.range + F.rangeLevel * (level - 1), cos = Math.cos(F.half);
     return {
       slow: Math.max(0.1, F.slow - F.slowLevel * (level - 1)),
@@ -381,7 +410,7 @@ export class RaidSim {
     for (const cls of companions(stats)) {
       this.wait[cls] -= dt;
       if (this.wait[cls] > 0) continue;
-      const at = this.posts[this.post[cls]];
+      const at = this.pos[cls];
       const m = this.target(cls, at);
       if (!m) { this.wait[cls] = .18; continue; }
       this.wait[cls] += r.companionInterval * stats.house.tower;

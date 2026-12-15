@@ -164,7 +164,7 @@ export function simulatePlaythrough(data: GameData, seed: number, rush: Rush = '
     // 습격: 일정 간격으로 덜 찬 차지로 쏜다
     if (raidReady(p)) {
       const rs = computeStats(p, data);
-      const raid = new RaidSim(data, p.raidsCleared, rng.int(1, SEED_SPACE), p.foePending, p.raidLayout);
+      const raid = new RaidSim(data, p.raidsCleared, rng.int(1, SEED_SPACE), p.foePending);
       const interval = rs.chargeTime * RAID_FIRE_FRACTION;
       const ratio = chargeRatio(interval, rs.chargeTime);
       let nextFire = interval;
