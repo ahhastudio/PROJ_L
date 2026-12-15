@@ -49,3 +49,9 @@ export const ALL_INSTANCES: readonly string[] = [
   ...CLASS_ORDER,
   ...ITEM_ORDER.flatMap((id) => Array.from({ length: MAX_COPIES }, (_, n) => instanceKey(id, n))),
 ];
+
+/** 바라보는 방향을 정할 수 있는 것: 영웅, 선풍기, 소파 */
+export function hasFacing(key: string): boolean {
+  const item = itemOf(key);
+  return item ? item === 'fan' || item === 'sofa' : classOf(key) !== null;
+}

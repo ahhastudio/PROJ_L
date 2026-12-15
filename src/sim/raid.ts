@@ -1,7 +1,7 @@
 import { FloodGrid, FloodHorde, pickRaidMap, type FloodSetup } from './flood';
 import { RelicCombat, relicReach } from './relic-combat';
 import { companions } from './companions';
-import { ALL_INSTANCES, classOf, copies, copyOf, instanceKey, itemOf, normalizeKey, ownedInstances } from './instances';
+import { ALL_INSTANCES, classOf, copies, copyOf, hasFacing, instanceKey, itemOf, normalizeKey, ownedInstances } from './instances';
 import { toWorld } from './field';
 import type { RaidTerrain } from './raid-terrain';
 import { burnDemonic, createProjectile, killMonster, stepProjectile } from './projectiles';
@@ -85,6 +85,8 @@ export class RaidSim {
   private saved: RaidLayout = {};
   /** 저장에서 불러왔거나 플레이어가 놓은 것. 자리를 다시 고를 때 먼저 챙긴다. */
   private readonly fixed = new Set<string>();
+  /** 플레이어가 돌려 놓은 방위(세계, 라디안). 없으면 집 바깥쪽. */
+  private readonly face: Record<string, number | undefined> = {};
   /** 지난 단계의 몬스터 위치(베개가 앞질러 노리는 데 쓴다) */
   private readonly lastX: Float64Array;
   private readonly lastY: Float64Array;
@@ -168,6 +170,30 @@ export class RaidSim {
   /** 영웅(동료일 때)이나 물건이 선 자리(세계 좌표). */
   positionOf(key: Placeable): { x: number; y: number } { return this.pos[known(key)]; }
 
+  /** 바라보는 방위(라디안, 0 = 정북, 시계 방향). 돌려 놓지 않았으면 집에서 바깥쪽. */
+  facingOf(key: Placeable): number {
+    const k = known(key), at = this.pos[k];
+    return this.face[k] ?? Math.atan2(at.x, at.y);
+  }
+
+  /** 바라보는 쪽을 돌린다. 방향이 없는 것이면 false. */
+  turn(key: Placeable, bearing: number): boolean {
+    const k = known(key);
+    if (!hasFacing(k) || !Number.isFinite(bearing)) return false;
+    this.face[k] = Math.atan2(Math.sin(bearing), Math.cos(bearing));
+    return true;
+  }
+
+  /** 세계 방위 → 맵 방위(좌우 뒤집기를 되돌린 값) */
+  private mapBearing(bearing: number): number {
+    const v = this.grid.local(Math.sin(bearing), Math.cos(bearing));
+    return Math.atan2((this.grid.mirror ? -1 : 1) * v.x, v.d);
+  }
+  private worldBearing(map: number): number {
+    const w = this.grid.world((this.grid.mirror ? -1 : 1) * Math.sin(map), Math.cos(map));
+    return Math.atan2(w.wx, w.wy);
+  }
+
   /** 이번 습격에 나온 것. 따로 알리지 않았으면 영웅 넷과 예전 물건 셋. */
   private who(present?: readonly Placeable[]): readonly string[] {
     return present ? present.map(known) : this.present ?? OLD_PRESENT;
@@ -206,6 +232,8 @@ export class RaidSim {
       if (!who.includes(k)) { if (this.saved[k]) out[k] = this.saved[k]; continue; }
       const l = this.grid.local(this.pos[k].x, this.pos[k].y);
       out[k] = [Math.round(flip * l.x * 100) / 100, Math.round(l.d * 100) / 100];
+      const f = this.face[k];
+      if (f !== undefined) out[k] = [out[k][0], out[k][1], Math.round(this.mapBearing(f) * 1000) / 1000];
     }
     return out;
   }
@@ -222,6 +250,7 @@ export class RaidSim {
       const w = this.grid.world(flip * v[0], v[1]);
       // 땅만 본다(간격은 settle에서 나온 것끼리 따진다)
       if (this.canPlace(k, w.wx, w.wy, [])) { this.pos[k] = { x: w.wx, y: w.wy }; this.fixed.add(k); }
+      if (v.length === 3 && hasFacing(k)) this.face[k] = this.worldBearing(v[2]);
     }
     this.settle();
   }
@@ -419,14 +448,14 @@ export class RaidSim {
     out.push({ type: 'item', item, n, act: 'blast', x, y, radius });
   }
 
-  /** 선풍기 바람: 선풍기마다 바깥쪽으로 퍼지는 부채꼴. 그 안의 몬스터는 slow배로 걷는다(여러 대가 겹쳐도 한 번만). */
+  /** 선풍기 바람: 선풍기마다 바라보는 쪽으로 퍼지는 부채꼴. 그 안의 몬스터는 slow배로 걷는다(여러 대가 겹쳐도 한 번만). */
   private breeze(level: number): { has(m: Monster): boolean; slow: number } | null {
     if (level <= 0) return null;
     const F = this.data.balance.raid.items.fan;
     const range = F.range + F.rangeLevel * (level - 1), cos = Math.cos(F.half);
     const fans = Array.from({ length: copies(level) }, (_, n) => {
-      const at = this.pos[instanceKey('fan', n)], len = Math.hypot(at.x, at.y) || 1;
-      return { at, ux: at.x / len, uy: at.y / len };
+      const key = instanceKey('fan', n), at = this.pos[key], f = this.facingOf(key);
+      return { at, ux: Math.sin(f), uy: Math.cos(f) };
     });
     return {
       slow: Math.max(0.1, F.slow - F.slowLevel * (level - 1)),
@@ -466,11 +495,12 @@ export class RaidSim {
       this.wait[cls] -= dt;
       if (this.wait[cls] > 0) continue;
       const at = this.pos[cls];
-      const m = this.target(cls, at);
-      if (!m) { this.wait[cls] = .18; continue; }
+      const aim = this.target(cls, at);
+      if (!aim) { this.wait[cls] = .18; continue; }
+      const m = aim.m;
       this.wait[cls] += r.companionInterval * stats.house.tower;
       const p = this.launch(cls, { ox: at.x, oy: at.y, bearing: Math.atan2(m.wx - at.x, m.wy - at.y), chargeRatio: 0, pitch: 0 }, stats, out);
-      p.power *= r.companionPower;
+      p.power *= r.companionPower * (aim.inArc ? r.aim.power : 1);
       this.reach.set(p.id, r.companionRange[cls]);
     }
   }
@@ -499,21 +529,27 @@ export class RaidSim {
     return this.shotLimit(x, y, Math.atan2(dx, dy)) <= Math.hypot(dx, dy);
   }
 
-  /** 동료의 과녁: 검사·성직자는 가까운 놈, 궁수는 집에 가장 가까운 놈, 마법사는 가장 빽빽한 곳. */
-  private target(cls: ClassId, at: { x: number; y: number }): Monster | null {
-    const range = this.data.balance.raid.companionRange[cls];
-    let best: Monster | null = null;
+  /**
+   * 동료의 과녁: 검사·성직자는 가까운 놈, 궁수는 집에 가장 가까운 놈, 마법사는 가장 빽빽한 곳.
+   * 열쇠 구멍 모양으로만 본다: 둘레 near 안은 어느 쪽이든, 그 밖은 바라보는 쪽 ±half 안만. inArc는 부채꼴 안의 적인가.
+   */
+  private target(cls: ClassId, at: { x: number; y: number }): { m: Monster; inArc: boolean } | null {
+    const r = this.data.balance.raid, range = r.companionRange[cls];
+    const f = this.facingOf(cls), fx = Math.sin(f), fy = Math.cos(f), cos = Math.cos(r.aim.half);
+    let best: Monster | null = null, bestArc = false;
     let score = -Infinity;
     for (const m of this.monsters) {
       if (!m.alive || m.queued) continue;
-      const d2 = (m.wx - at.x)**2 + (m.wy - at.y)**2;
+      const dx = m.wx - at.x, dy = m.wy - at.y, d2 = dx*dx + dy*dy;
       if (d2 > range*range) continue;
       const d = Math.sqrt(d2);
+      const inArc = d < 1e-6 || (dx * fx + dy * fy) / d >= cos;
+      if (!inArc && d > r.aim.near) continue;
       const s = cls === 'archer' ? -m.d : cls === 'mage' ? this.horde.density(m.wx, m.wy) * 1000 - d : -d;
       if (s <= score || this.covered(at.x, at.y, m)) continue;
-      score = s; best = m;
+      score = s; best = m; bestArc = inArc;
     }
-    return best;
+    return best && { m: best, inArc: bestArc };
   }
 
   private fly(p: Projectile, party: PartyStats, dt: number, out: SimEvent[]): void {
