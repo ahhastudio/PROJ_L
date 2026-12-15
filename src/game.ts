@@ -1142,7 +1142,7 @@ export class Game {
       if (shot !== this.beastShot) {
         this.beastShot = shot;
         this.audio.play(shot ? 'assemble' : 'rush', .73);
-        this.spectacle.flash(shot ? .2 : .56);
+        this.spectacle.flash(shot ? .2 : .16);
       }
       return;
     }
@@ -1222,7 +1222,7 @@ export class Game {
       this.followLead(dt);
       if (this.beastFlight.cutsBack) this.rig.snap();
     }
-    this.spectacle.run(dt, speed, follow && !sim.finished, this.effects.chainLevel, this.beat.holdsYard);
+    this.spectacle.run(dt, speed, follow && !sim.finished, this.effects.chainLevel, this.beat.holdsYard, beast?.seconds);
     if (!follow) return;
     if (sim.finished) {
       r.linger += dt;
@@ -1364,6 +1364,8 @@ export class Game {
   private earn(gold: number, wx: number, wy: number, h: number, count = 1): void {
     if (!(gold > 0)) return;
     this.progress.gold += gold;
+    // 갤러리와 신수 분할 화면에 처치 금화가 겹치지 않게 한다.
+    if (this.previewEnd || this.spectacle.squadTransition) return;
     const c = this.onScreen(wx, wy, h);
     this.coins.drop(gold, c.x, c.y, count);
   }

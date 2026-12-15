@@ -33,6 +33,7 @@ export class SpectacleView implements ImpactSink {
   private readonly panels: (ClassId | undefined)[] = [];
   private bridge = false;
   private bridgeTime = 0;
+  private reveal = 0;
   get squadTransition(): boolean { return this.bridge && !this.cutIn.active; }
   private readonly chargeFx: ChargeFx;
   private readonly cutRenderer: CutInRenderer;
@@ -161,7 +162,7 @@ export class SpectacleView implements ImpactSink {
   launch(ratio: number, union: readonly ClassId[] = [], open: readonly ClassId[] = [], levels?: SpiritLevels): boolean {
     this.cutRenderer.spiritLevels = levels;
     this.panels.length = 0;
-    this.bridgeTime = 0;
+    this.bridgeTime = this.reveal = 0;
     this.bridge = false;
     this.wasFull = false;
     this.spirits.group.visible = false;
@@ -172,6 +173,11 @@ export class SpectacleView implements ImpactSink {
     this.cutObjects.length = 0;
     this.cutActors.length = 0;
     const cast = orderCutCast(this.party.members.filter(m => union.includes(m.cls) && m.visible && !m.cleaning), this.party.main);
+    // 정면 카메라에서 보이는 실제 대열에 맞춰 공중 두 마리는 위, 지상 두 마리는 아래에 둔다.
+    if (cast.length === 4 && open.length === 4) {
+      const front: ClassId[] = ['mage', 'archer', 'priest', 'sword'];
+      cast.sort((a, b) => front.indexOf(a.cls) - front.indexOf(b.cls));
+    }
     for (const m of cast) {
       const i = this.cutObjects.length;
       this.screen.state.cutColors[i].set(this.t.colors[m.cls]);
@@ -217,7 +223,7 @@ export class SpectacleView implements ImpactSink {
   }
 
   /** 판 한 프레임(그리고 결과 화면): 속도선·추적 화각·속도 흔들림·연속 처치 맥동, 컷인 조각. speed: 보이는 속도(m/s). */
-  run(dt: number, speed: number, flying: boolean, chain: number, holdingYard = false): void {
+  run(dt: number, speed: number, flying: boolean, chain: number, holdingYard = false, beastAge?: number): void {
     const s = this.screen.state;
     const f = flightFx(this.tierValue, speed, this.t, this.flight);
     const target = flying && !this.cutIn.active ? f.lines : 0;
@@ -239,7 +245,9 @@ export class SpectacleView implements ImpactSink {
     s.keep = this.cutIn.active ? 0 : KEEP * this.held;
     // 발사 준비 동작이 끝날 때까지 분할 화면을 유지해 정면 질주 사이에 마당이 끼지 않게 한다.
     if (this.bridge && !this.cutIn.active) {
-      this.bridge = holdingYard;
+      // 첫 정면 질주 위로 칸막이를 열어 실제 신수가 중앙을 뚫고 나오게 한다.
+      this.reveal = holdingYard ? 0 : THREE.MathUtils.smoothstep(beastAge ?? 1, 0, .38);
+      this.bridge = this.reveal < 1;
       this.bridgeTime += dt;
     }
     this.updateCutState();
@@ -334,7 +342,7 @@ export class SpectacleView implements ImpactSink {
     for (let i = 0; i < MAX_CUT_SLIVERS; i++) s.cutAppear[i] = s.cutCount === 4
       ? (this.panels[i] ? 1 : 0)
       : i < s.cutCount ? this.cutIn.appear(i) : 0;
-    s.cutOut = this.bridge ? 0 : this.cutIn.out;
+    s.cutOut = this.bridge ? this.reveal : this.cutIn.out;
   }
 
   private lightningFlash(): void {
