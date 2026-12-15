@@ -30,6 +30,12 @@ const ramp = (a: number, b: number, s: number): number => {
   return k * k * (3 - 2 * k);
 };
 
+/** 대열이 빛으로 바뀔 때까지 보폭을 지키고 나선이 완성되며 비행 속도로 가속한다. */
+export function squadRelease(seconds: number): number {
+  const k = ramp(SQUAD_MERGE + .18, beastSeconds(4, true), seconds);
+  return k * k;
+}
+
 /** solo 홀로 비추는 신수의 번째(다 같이면 -1)와 그 진행 shot, grow 튀어나오며 커짐, light 빛으로 풀림, twist 나선으로 꼬임(0..1). */
 export interface BeastPhase { solo: number; shot: number; grow: number; light: number; twist: number; dash?: number; }
 

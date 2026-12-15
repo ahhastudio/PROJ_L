@@ -1,6 +1,11 @@
 // Lazy Hero custom meshes face -Z. G and B are the bend and paw weights baked in COLOR_0.
 export const TIGER_SPEED = 10.8;
 export const TORTOISE_SPEED = 6;
+export const RUN_SCALE = 1.25;
+export const SQUAD_CADENCE = 1.22;
+const STRIDE = 6;
+// 발이 지면에 닿는 동안 모델이 뒤로 미는 거리와 대열의 전진 속도를 맞춘다.
+export const SQUAD_RUN_SPEED = STRIDE * RUN_SCALE * TIGER_SPEED * SQUAD_CADENCE / (2 * Math.PI);
 
 // A gallop alternates a gathered flight with a stretched flight. During each
 // contact window all four paws travel at the same speed relative to the ground.
@@ -29,7 +34,7 @@ export const TIGER_GAIT = `
     float p = fract(cycle-.052*side-(fore<0. ? .485 : 0.));
     float flight = clamp((p-.23)/.77,0.,1.);
     float reach = sin(3.14159265*flight);
-    float z = 6.*p-.69;
+    float z = ${STRIDE.toFixed(1)}*p-.69;
     if(p>.23){
       // Smooth arcs through toe-off, fold, reach, and the next touchdown.
       if(flight<.20){
@@ -72,7 +77,7 @@ export const TIGER_GAIT = `
 
 // Loaded feet press back (+Z) for most of the step. Lift only on the forward
 // return. Stagger the diagonal pairs slightly to keep the shell supported.
-export const TORTOISE_GAIT = `
+export const tortoiseGait = (dash: string) => `
   float stride = uTime * ${TORTOISE_SPEED.toFixed(1)};
   float side = sign(q.x);
   float p = fract(stride/6.2831853 + (q.x*q.z>0. ? .5 : 0.) + (q.z>0. ? .07 : 0.));
@@ -80,8 +85,21 @@ export const TORTOISE_GAIT = `
   float swing = clamp((p-.61)/.39,0.,1.);
   float arch = sin(3.14159265*swing);
   float stepZ = 1.8*(p-.305)-1.8*smoothstep(0.,1.,swing);
-  float roll = .036*sin(stride-.34);
-  float weight = .044-.044*cos(2.*stride-.55);
+  // 네 신수가 달릴 때는 대각선 발을 짧게 딛고, 공중에서 다음 보폭을 준비한다.
+  float dash = ${dash};
+  float gallop = uTime*${TIGER_SPEED.toFixed(1)};
+  if (dash > 0.) {
+    float phase = fract(gallop/6.2831853 + (q.x*q.z > 0. ? .5 : 0.));
+    float flight = clamp((phase-.22)/.78,0.,1.);
+    float z = ${STRIDE.toFixed(1)}*(phase-.11);
+    if (phase>.22) {
+      z = .66*cos(3.14159265*flight)+.745*sin(6.2831853*flight);
+    }
+    stepZ = mix(stepZ,z,dash);
+    arch = mix(arch,sin(3.14159265*flight),dash);
+  }
+  float roll = .036*mix(sin(stride-.34),sin(gallop-.34),dash);
+  float weight = .044-.044*mix(cos(2.*stride-.55),cos(2.*gallop-.55),dash);
   q.z += leg*stepZ;
   q.y += leg*.34*arch*arch + (1.-leg)*(weight+q.x*roll);
   q.x += side*leg*.14*arch + (1.-leg)*.092*cos(stride+.57);
@@ -89,3 +107,4 @@ export const TORTOISE_GAIT = `
   q.x += sin(uTime*3.2-3.4)*.33*sn;
   q.z += cos(uTime*2.1-2.7)*.19*sn;
 `;
+export const TORTOISE_GAIT = tortoiseGait('0.');

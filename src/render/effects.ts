@@ -16,6 +16,7 @@ import { Debris, type Fragment } from './debris';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
 import { BeastPack } from './beasts';
+import { SQUAD_CADENCE } from './guardian-gait';
 import { beastPhase, beastSeconds, orbitSpin } from '../beast-phase';
 import { MAKERS, animateRush, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
@@ -593,6 +594,19 @@ export class Effects {
     }
   }
 
+  /** 느린 질주 중에는 물리 틱 사이에도 신수와 카메라를 같은 위치로 전진시킨다. */
+  squadFocus(p: Projectile, ahead: number): { wx: number; wy: number; h: number } {
+    const d = p.endReason ? Math.min(p.endD, p.d + ahead) : p.d + ahead;
+    const x = THREE.MathUtils.clamp(p.x + (p.steer ?? 0) * (d - p.d), -GAME_DATA.balance.steer.limit, GAME_DATA.balance.steer.limit);
+    const w = toWorld(d, x, p.ox, p.oy, p.bearing);
+    const v = this.visuals.get(p.id);
+    if (v) {
+      v.group.position.set(w.wx, v.group.position.y + (d - p.d) * p.slope, -w.wy);
+      if (v.light) v.light.position.set(w.wx, v.light.position.y, -w.wy);
+    }
+    return { ...w, h: v?.group.position.y ?? projectileHeight(p, d) };
+  }
+
   /** 고배속에서도 마지막 220m를 성문 연출에 남긴다. sync 직후 광선과 추적 시점만 함께 늦춘다. */
   approachGate(distance: number): number {
     if (distance >= 1200) return 0;
@@ -864,7 +878,7 @@ export class Effects {
         const radius = v.body ? THREE.MathUtils.lerp(UNION_SPIRAL_RADIUS, 3.22, ph.twist)
           : THREE.MathUtils.lerp(UNION_SPIRAL_RADIUS + 1, SQUAD_ORBIT, ph.twist);
         // 분할 컷의 발 구름부터 이어 간다. 다음 공격에 이전 판의 전체 시계가 섞이지 않게 한다.
-        const stride = count === 4 && Number.isFinite(age) ? age + 3.31 : t;
+        const stride = count === 4 && Number.isFinite(age) ? age * SQUAD_CADENCE + 3.31 : t;
         v.beasts.update(ph, stride, spin, radius / g, !v.body || orbit, orbit ? v.group.position.y / (scale * g) : undefined);
       }
       if (v.beasts && this.holdBeasts) v.beasts.group.visible = false;

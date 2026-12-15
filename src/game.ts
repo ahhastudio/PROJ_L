@@ -38,7 +38,8 @@ import { StowGate, YardTally } from './barrage';
 import { STRIKE_AT } from './render/hero-pose';
 import { Blackout, FADE_OUT } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
-import { BeastFlight, SOLO_SECONDS, SQUAD_MERGE, beastCamera } from './beast-phase';
+import { BeastFlight, SOLO_SECONDS, SQUAD_MERGE, beastCamera, squadRelease } from './beast-phase';
+import { SQUAD_RUN_SPEED } from './render/guardian-gait';
 import { formationCenter } from './formation';
 import { Population, type WorldPoint } from './sim/population';
 import { ARRIVAL_RANGE, YardVisitors } from './sim/yard-visitors';
@@ -1126,7 +1127,11 @@ export class Game {
   private beastCamera(r: RunState, seconds: number, beasts: readonly ClassId[], h: number): void {
     const lead = r.sim.projectiles.find((p) => p.union && p.alive);
     if (!lead) return;
-    const w = toWorld(lead.d, lead.x, lead.ox, lead.oy, lead.bearing);
+    const position = beasts.length === 4
+      ? this.effects.squadFocus(lead, this.stepper.remainder * r.stats.flightSpeed * (1 - squadRelease(seconds)))
+      : undefined;
+    const w = position ?? toWorld(lead.d, lead.x, lead.ox, lead.oy, lead.bearing);
+    h = position?.h ?? h;
     r.leadWx = w.wx; r.leadWy = w.wy; r.leadH = h;
     const fx = Math.sin(lead.bearing), fy = Math.cos(lead.bearing);
     const squad = r.sim.union?.members.length === 4;
@@ -1194,6 +1199,11 @@ export class Game {
     if (sim.leadDistance() > 0) r.flown += fx;
     // 카메라가 따라붙기 전에 기술이 달아나지 않게(앞쪽에서 부서지는 것을 놓치지 않는다)
     r.scale = Math.min(r.scale, launchSpeedCap(r.flown, beatSeconds(this.spectacle.tier, this.data.balance.spectacle)) / r.stats.flightSpeed);
+    // 배속만 끄면 강화된 비행 속도로 지면이 미끄러진다. 연출 중에만 전투 재생 시계를 늦춘다.
+    if (beast?.beasts.length === 4 && !this.beat.holdsYard && !sim.finished) {
+      const run = Math.min(r.scale, SQUAD_RUN_SPEED / r.stats.flightSpeed);
+      r.scale = run + (r.scale - run) * squadRelease(beast.seconds);
+    }
     this.effects.quiet = r.scale > QUIET_SCALE;
     if (follow) this.steerFrame(s, dt, r);
     // 공격 동작이 무기를 휘두르는 때에 맞춰 기술이 나간다
