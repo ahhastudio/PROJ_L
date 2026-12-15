@@ -46,6 +46,11 @@ export class FixedStepper {
   reset(): void {
     this.acc = 0;
   }
+
+  /** 다음 단계까지 지난 몫(0~1). 화면은 직전 두 단계 사이를 이만큼 이어 그린다. */
+  get alpha(): number {
+    return Math.min(1, this.acc / this.step);
+  }
 }
 
 /** 마당 시작 자리: 북쪽 문 바로 안, 정북을 본다. */

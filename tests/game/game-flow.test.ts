@@ -19,6 +19,14 @@ const TUNE = { chargeTime: 1.5, sway: 0 };
 const SWAY = { chargeTime: 1.5, sway: 0.35 };
 
 describe('FixedStepper', () => {
+  it('alpha는 다음 단계까지 지난 몫(0~1)이라 화면이 두 단계 사이를 이어 그린다', () => {
+    const s = new FixedStepper(1 / 20, 4);
+    expect(s.alpha).toBe(0);
+    s.advance(0.025);
+    expect(s.alpha).toBeCloseTo(0.5, 6);
+    expect(s.advance(0.04)).toBe(1);
+    expect(s.alpha).toBeCloseTo(0.3, 6);
+  });
   it('1/simHz씩 쌓아 정수 단계를 돌려주고 나머지는 다음 프레임으로 넘긴다', () => {
     const s = new FixedStepper(1 / 60, 1000);
     expect(s.advance(1 / 60)).toBe(1);
