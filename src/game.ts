@@ -624,7 +624,7 @@ export class Game {
     }
     const windingUp = this.flow.mode === 'run' && !!this.run?.sim.union && !this.finale
       && (this.spectacle.cutting || (this.beat.phase === 'beat' && this.beat.elapsed < STRIKE_AT));
-    this.audio.score(this.musicScene(), windingUp);
+    this.audio.score(this.musicScene(), windingUp || !!this.raidOrder?.scene.hushed);
   }
 
   private musicScene() {
