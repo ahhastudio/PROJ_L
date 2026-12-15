@@ -1,0 +1,138 @@
+.raid-order {
+  --paper: #fff3cc;
+  --black: #120e21;
+  --accent: #ffe253;
+  --wash: #604395;
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  z-index: 30;
+  pointer-events: auto;
+  user-select: none;
+  touch-action: manipulation;
+  overflow: hidden;
+  color: var(--black);
+  font: 900 16px/1.1 system-ui, sans-serif;
+  background: radial-gradient(ellipse at 56% 42%, var(--wash), var(--black) 88%);
+  cursor: pointer;
+}
+.raid-order[data-panel="2"] { --wash: #1f766c; }
+.raid-order[data-panel="3"] { --wash: #d52d31; }
+.raid-order::before, .raid-order::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background: radial-gradient(#08031755 24%, transparent 28%) 0 0/7px 7px;
+}
+.raid-order::after {
+  background: repeating-conic-gradient(from 15deg at 56% 46%, #120b2e96 0 1deg, transparent 1.4deg 6deg, #10072777 6.1deg 6.5deg, transparent 7deg 13deg);
+  mask-image: radial-gradient(ellipse,transparent 24%,#000 87%);
+}
+.ro-stage {position: absolute; inset: 0;}
+.ro-frame {
+  --turn: -2deg;
+  position: absolute;
+  top: 45%;
+  left: 57%;
+  width: min(76vw, 114vh);
+  aspect-ratio: 1.5;
+  padding: clamp(4px, .85vmin, 11px);
+  background: var(--paper);
+  box-shadow: 0 0 0 .52vmin var(--black), 1.25vmin 1.45vmin 0 .35vmin var(--black);
+  transform: translate(-50%,-50%) rotate(var(--turn));
+  animation: ro-enter .34s cubic-bezier(.17,.93,.2,1.14);
+}
+.ro-art-0:not(.ro-past) {left:50%;}
+.ro-art-1 {--turn: 2.2deg;}
+.ro-art-3 {--turn: 1deg; animation: ro-slam .34s ease-out;}
+.ro-frame > div {
+  position: absolute;
+  inset: clamp(4px, .85vmin, 11px);
+  border: max(2px,.46vmin) solid var(--black);
+  overflow: hidden;
+  background: var(--black);
+}
+.ro-frame > div::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--ro-art) 0 0/200% 200%;
+  transform: scale(1.012);
+  animation: ro-focus 3.1s ease-out forwards;
+}
+.ro-art-1 > div::before {background-position: 100% 0;}
+.ro-art-2 > div::before {background-position: 0 100%; transform-origin: 35% 78%;}
+.ro-art-3 > div::before {background-position: 100% 100%;}
+.ro-past {
+  left: 10%;
+  top: 39%;
+  transform: translate(-50%,-50%) rotate(-10deg) scale(.73);
+  opacity: .76;
+  filter: grayscale(.75) brightness(.77);
+  animation: ro-past .27s ease-out;
+}
+.ro-past > div::before {animation: none;}
+.ro-dialogue {
+  position: absolute;
+  bottom: 5.7%;
+  left: max(5vw,calc(50vw - 65vh));
+  background: #fff8df;
+  width: min(42vw, 78vh);
+  padding: 1.05em 1.12em .78em;
+  border: max(3px,.62vmin) solid var(--black);
+  border-radius: 1em .65em 1em .7em;
+  box-shadow: .22em .22em 0 var(--black);
+  transform: rotate(-2deg);
+  font-size: clamp(17px,min(2.18vw,4.3vh),50px);
+  letter-spacing: -.035em;
+  text-align: center;
+  text-wrap: balance;
+  animation: ro-say .2s .11s cubic-bezier(.18,.86,.26,1.2) backwards;
+}
+.ro-dialogue::before, .ro-dialogue::after {
+  content: ""; position:absolute; bottom: 99%; right: 18%;
+  width: 2em; height: 1.3em; background:var(--black);
+  clip-path:polygon(0 100%,100% 0,58% 100%);
+}
+.ro-dialogue::after {bottom: calc(99% - .21em); transform: scale(.77);background:#fff8df;}
+.ro-dialogue b {
+  position:absolute;left:4%;top:0;
+  transform:translateY(-60%) rotate(-3deg) skewX(-9deg);
+  padding:.28em .72em;
+  font-size: .68em;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  background:var(--accent);
+  border:.15em solid var(--black);
+  box-shadow:.12em .12em var(--black);
+}
+.ro-dialogue strong {font-weight: 950;}
+.raid-order[data-panel="3"] .ro-dialogue strong {color:#ac1826; font-style: italic; font-size:1.2em;}
+.raid-order button {position:absolute; right: max(3vw, env(safe-area-inset-right)); cursor:pointer; font: inherit; border: 2px solid var(--black); box-shadow: 3px 3px 0 var(--black); transform: skew(-8deg); color:var(--black);}
+.ro-skip {top:max(3.2vh,env(safe-area-inset-top)); background:#fff4d8; font-size:clamp(13px,2.2vmin,24px)!important; padding:.52em 1em; text-transform:uppercase;}
+.ro-next {bottom:max(5vh,env(safe-area-inset-bottom)); background:var(--accent); width:clamp(44px,8vmin,80px); aspect-ratio:1;}
+.ro-next::before {content:""; position:absolute;inset:24%;background:var(--black);clip-path:polygon(0 0,48% 0,100% 50%,48% 100%,0 100%,52% 50%);}
+.raid-order button:hover {background:white;}
+.ro-steps {position:absolute;top:max(4.4vh,env(safe-area-inset-top));left:4vw; display:flex; gap:4px; transform:skew(-20deg);}
+.ro-steps i {width:clamp(20px,3.4vw,68px); height:clamp(6px,1.1vmin,14px);background:#72627b; border:2px solid var(--black);}
+.ro-steps i.read {background:var(--accent);}
+@keyframes ro-enter {from{transform:translate(28%,-48%) rotate(10deg);opacity:0;}}
+@keyframes ro-slam {0%{transform:translate(-50%,-50%) scale(1.5) rotate(-6deg);}46%{transform:translate(-51%,-49%) scale(.98);}68%{transform:translate(-49%,-51%);}84%{transform:translate(-50%,-49%);}}
+@keyframes ro-focus {to{transform:scale(1.072);}}
+@keyframes ro-past {from{opacity:0;}}
+@keyframes ro-say {from{transform:scale(.73) rotate(5deg);opacity:0;}}
+@media (max-aspect-ratio: 11/10) {
+  .ro-frame {width:min(91vw,103vh);left:50%; top:44%;}
+  .ro-past {top:12%;left:41%;transform:translate(-50%,-50%) rotate(-8deg) scale(.78);}
+  .ro-dialogue {box-sizing:border-box;width:78vw;left:6vw;bottom:7.5%;font-size: min(4.6vw,3.7vh);}
+  .ro-next {right:3vw; bottom:4%;}
+}
+@media (max-aspect-ratio: 3/4) {
+  .ro-frame:not(.ro-past){top:45%;}
+  .ro-dialogue {top:calc(45% + 29vw);bottom:auto;width:86vw;left:6vw;font-size: min(5.5vw,3.1vh);}
+}
+@media (prefers-reduced-motion: reduce) {
+  .raid-order *, .ro-frame > div::before {animation:none!important;}
+}

@@ -1,6 +1,6 @@
 // 게으른 용사 진입점. ?scene이 없으면 게임을 시작한다(?debug=1 또는 개발 서버면 window.__game).
 // ?debug=gold: 현재 진행도의 임시 복사본으로 마당에서 시작한다. 골드 +100조.
-// ?debug=flood&count=200000&map=pine_ring: 임시 습격 전투. 기본값은 10만 마리와 pine_fork.
+// ?debug=flood&count=200000&map=pine_ring: 마왕의 명령 뒤 곧바로 임시 습격 전투. 기본값은 10만 마리와 pine_fork.
 // ?debug=full: 임시 진행도에 전 영웅·스킬 최대 강화, 합동기 대기 시간 없음.
 // 확인용 장면(?scene=…):
 //   마당 ?scene=yard|yard-e|yard-s|yard-w  집 둘레 네 방향에 서서 그쪽을 본다
@@ -639,20 +639,21 @@ async function startGame(params: URLSearchParams): Promise<void> {
   const { Game } = await import('./game');
   const { playUnionShow, showStorage } = await import('./union-show');
   const show = params.get('show') === 'union';
+  const raidPreview = params.get('show') === 'raid';
   const [assets] = await Promise.all([preloadAssets(), preloadProps()]);
   // 몬스터 모델까지 기다린다(너무 늦으면 도형으로 시작한다). 도중에 들어오면 멈칫하고 모습도 섞인다
   await Promise.race([assets.background, new Promise((r) => setTimeout(r, MONSTER_WAIT_MS))]);
   const touch = params.get('touch') === '1' || window.matchMedia?.('(pointer: coarse)').matches === true;
   const dev = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV === true;
-  const debug = params.getAll('debug');
+  const debug = raidPreview ? [] : params.getAll('debug');
   const goldTest = !show && debug.includes('gold');
   const fullTest = !show && debug.includes('full');
   const flood = !show && debug.includes('flood') ? floodSetup(params.get('count'), params.get('map')) : undefined;
   const sandbox = goldTest || fullTest || !!flood;
-  const kv = show ? showStorage() : storage();
+  const kv = show || raidPreview ? showStorage() : storage();
   const game = new Game(
     document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, flood ? temporaryStorage() : sandbox ? temporaryStorage(kv) : kv,
-    { touch, fullTest, flood, shot: params.get('shot') === '1', title: !show && !sandbox && (params.get('shot') !== '1' || params.get('title') === '1') },
+    { touch, raidPreview, fullTest, flood, shot: params.get('shot') === '1', title: !show && !raidPreview && !sandbox && (params.get('shot') !== '1' || params.get('title') === '1') },
   );
   if (dev || flood || debug.includes('1')) window.__game = game;
   if (sandbox) document.title = '[DEV · Unsaved] ' + document.title;

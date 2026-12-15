@@ -50,6 +50,7 @@ import { applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidRead
 import { projectileHeight, shotLife } from './sim/projectiles';
 import { Rng } from './sim/rng';
 import { RaidSim } from './sim/raid';
+import { RaidOrder } from './ui/raid-order';
 import { RaidPlace } from './ui/raid-place';
 import { HordeView } from './render/horde-view';
 import { RaidItemsView } from './render/raid-items';
@@ -80,6 +81,8 @@ export interface GameOptions {
   shot: boolean;
   /** 메인 화면부터 시작한다 */
   title?: boolean;
+  /** ?show=raid uses a disposable save and jumps to the story. */
+  raidPreview?: boolean;
   /** 임시 세이브에서 전 스킬과 합동기를 자유롭게 시험한다. */
   fullTest?: boolean;
   /** ?debug=flood starts a disposable stress-test raid. */
@@ -312,6 +315,8 @@ export class Game {
   private charge = 0;
   private run: RunState | null = null;
   private raid: RaidState | null = null;
+  private raidOrder: { scene: RaidOrder; immediate: boolean } | null = null;
+  private lastOrder = -1;
   /** 지금(또는 마지막) 결과 패널이 보여 주는 것 */
   private resultKind: ResultKind = 'run';
   /** 엔딩이 시작된 뒤 흐른 실제 초(엔딩이 아니면 -1) */
@@ -378,6 +383,13 @@ export class Game {
     });
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (this.raidOrder) {
+        if (['Space', 'Enter', 'Escape'].includes(e.code)) {
+          e.preventDefault();
+          this.raidOrder.scene.key(e.code);
+        }
+        return;
+      }
       if (this.finale && !this.resultPanel.isOpen && ['Space', 'Enter', 'Escape'].includes(e.code)) {
         e.preventDefault();
         this.finale.skip = true;
@@ -483,6 +495,9 @@ export class Game {
     if (this.opts.flood) {
       this.flow.mode = 'raid';
       this.startRaid(true);
+    } else if (this.opts.raidPreview) {
+      this.flow.mode = 'raid';
+      this.startRaid();
     } else if (this.opts.title) this.openTitle();
     this.tick(1 / 60);
     this.rig.snap();
@@ -506,7 +521,7 @@ export class Game {
     this.last = now;
     this.maxFrameDt = Math.max(this.maxFrameDt, dt);
     this.tick(dt);
-    if (this.flow.mode !== 'tree' && !this.title && !this.worldMap.isOpen) {
+    if (this.flow.mode !== 'tree' && !this.title && !this.worldMap.isOpen && !this.raidOrder) {
       if (!this.intro && !this.finale && !this.unlocks?.playing) this.spectacle.beforeRender(dt);
       this.stage.render(this.unlocks?.playing ? this.unlocks.scene : this.finale?.scene ?? this.intro?.scene);
     }
@@ -550,6 +565,7 @@ export class Game {
 
   private musicScene() {
     if (this.title) return 'title';
+    if (this.raidOrder) return 'lord';
     if (this.finale) return this.finale.atHome ? 'home' : 'lord';
     if (this.intro || this.unlocks?.playing || this.flow.mode === 'tree') return 'quiet';
     if (this.flow.mode === 'raid') return 'raid';
@@ -558,6 +574,15 @@ export class Game {
   }
 
   private updateGame(dt: number): void {
+    if (this.raidOrder) {
+      this.blackout.update(dt);
+      this.blackoutLayer.update(this.blackout);
+      if (!this.raidOrder.scene.update(dt)) return;
+      const { immediate } = this.raidOrder;
+      this.raidOrder = null;
+      this.enterRaid(immediate);
+      dt = 0;
+    }
     // 패널을 닫은 키·버튼의 처리기 안이 아니라 여기(다음 프레임)에서 입력을 되살린다
     if (this.pendingTreeClose) { this.pendingTreeClose = false; this.closeTree(); if (!this.unlocks?.playing) this.input.resume(); }
     if (this.unlocks?.playing) {
@@ -589,6 +614,7 @@ export class Game {
       this.rig.snap();
       dt = 0;
     }
+    if (this.raidOrder) return; // A best-distance result or a finale can start the story above.
     const s = this.input.poll(dt);
     this.usingTouch = s.usingTouch;
     this.playTime += dt;
@@ -603,7 +629,7 @@ export class Game {
     else if (mode === 'run') this.runFrame(s, dt);
     else if (mode === 'raid') this.raidFrame(s, dt);
     else if (mode === 'result') { this.followLead(dt); this.spectacle.idle(dt); }
-    if (this.finale) return;
+    if (this.finale || this.raidOrder) return;
     this.yardTally.tick(dt, this.stowed.length > 0);
     this.stowedFrame(dt);
     this.cleanupFrame(dt);
@@ -1398,8 +1424,7 @@ export class Game {
     this.enterYardField();
     this.blackout.reopen();
     if (next === 'raid') {
-      this.input.suspend();
-      this.startRaid();     // 입력은 배치가 끝나면(없으면 바로) 되살린다
+      this.startRaid();
       return;
     }
     this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
@@ -1597,8 +1622,22 @@ export class Game {
 
   // ---------- 습격 ----------
 
-  /** 습격 시작: 몬스터가 한 방향에서 멀리 서 있고, 집 방어 경고 동안은 움직이지 않는다. */
+  /** flood 미리보기에서는 기사단 맵도 명령 장면을 보여 주고 원래의 진입 방식을 유지한다. */
   private startRaid(immediate = false): void {
+    this.input.suspend();
+    const p = this.progress;
+    const repeat = this.lastOrder === p.raidsCleared;
+    if (repeat || (!this.opts.flood && (p.foePending || p.demonLordDefeated))) {
+      this.enterRaid(immediate);
+      return;
+    }
+    this.input.releasePointer();
+    this.lastOrder = p.raidsCleared;
+    this.raidOrder = { scene: new RaidOrder(this.uiRoot, this.audio, tr), immediate };
+  }
+
+  /** 연출이 끝난 뒤에만 적을 소집하고 배치·경고·전투 시계를 시작한다. */
+  private enterRaid(immediate: boolean): void {
     const p = this.progress;
     const b = this.data.balance;
     this.effects.setBeasts(this.stats.union.spirits ?? [], false, undefined, this.stats.union.spiritLevels);
@@ -1976,6 +2015,7 @@ export class Game {
     delete this.progress.codexOrder;
     this.tracked = undefined;
     Object.assign(this.progress, fresh);
+    this.lastOrder = -1;
     if (this.opts.fullTest) this.prepareFullTest();
     this.fog = loadFog('', this.data);
     this.trail = new TrailReveal();
