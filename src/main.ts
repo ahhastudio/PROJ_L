@@ -654,7 +654,10 @@ async function startGame(params: URLSearchParams): Promise<void> {
   const kv = openingPreview ? temporaryStorage() : show || raidPreview ? showStorage() : storage();
   const game = new Game(
     document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, flood ? temporaryStorage() : sandbox ? temporaryStorage(kv) : kv,
-    { touch, raidPreview, openingPreview, fullTest, flood, floodPlace: Math.min(5, Math.max(0, Math.floor(Number(params.get('place')) || 0))), shot: params.get('shot') === '1', title: !show && !raidPreview && !openingPreview && !sandbox && (params.get('shot') !== '1' || params.get('title') === '1') },
+    { touch, raidPreview, openingPreview, fullTest, flood,
+      onAchievements: show || raidPreview || openingPreview || debug.length || params.has('shot') ? undefined
+        : ids => window.dispatchEvent(new CustomEvent('lazyhero:achievements', { detail: ids })),
+      floodPlace: Math.min(5, Math.max(0, Math.floor(Number(params.get('place')) || 0))), shot: params.get('shot') === '1', title: !show && !raidPreview && !openingPreview && !sandbox && (params.get('shot') !== '1' || params.get('title') === '1') },
   );
   if (dev || flood || debug.includes('1')) window.__game = game;
   if (sandbox) document.title = '[DEV · Unsaved] ' + document.title;

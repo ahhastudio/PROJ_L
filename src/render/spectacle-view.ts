@@ -302,7 +302,6 @@ export class SpectacleView implements ImpactSink {
         this.cutRenderer.render(this.cutObjects, t, this.party.members.map((m) => m.actor.object), this.panels,
           this.screen.state.squadHands, this.bridge ? this.livePack : undefined, this.reveal,
           (t - 1) * this.cutIn.total - beatSeconds(this.tierValue, this.t));
-        if (this.cutActors.length === 2) this.screen.state.duoHands.copy(this.cutRenderer.hands);
       } finally {
         for (const a of this.cutActors) a.setCutPose?.(null);
       }

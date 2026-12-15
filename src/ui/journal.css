@@ -147,7 +147,7 @@ body .map-targets button:is(:hover,:focus-visible) { translate:0; box-shadow:0 0
   color:var(--vellum); box-shadow:var(--cut); border-radius:6px; font-size:clamp(12px,1.2vw,17px); pointer-events:none;
 }
 .map-targets:empty + .map-hint,.world-map:has(.density-layer:not([hidden])) :is(.map-targets,.map-hint) { display:none; }
-@media (max-aspect-ratio: 3/2) { .map-hint { bottom:2%; left:50%; transform:translateX(-50%); white-space:nowrap; padding:4px 8px; } }
+@media (max-aspect-ratio: 3/2) { .map-hint { bottom:2%; left:50%; transform:translateX(-50%); width:max-content; max-width:90%; text-align:center; text-wrap:balance; padding:4px 8px; } }
 
 
 .map-targets button.inspect { width:21px; border:none; cursor:help; }

@@ -377,6 +377,8 @@ export interface Progress {
   foePending: FoeId | null;
   /** 끝난 볼거리(부순 드워프 굴·거인의 뼈, 잡은 용) */
   wondersDone: WonderId[];
+  /** 최초 달성 기록. 만화를 건너뛰어도 업적과 장궁은 유지한다. */
+  landmarkEvents?: import('./landmark-events').LandmarkLog;
   landmarksDone: string[];
   /** 플레이어가 고른 주인공 */
   main: ClassId;

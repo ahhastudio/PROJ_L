@@ -177,6 +177,7 @@ export class RaidAttack {
 
   /** 다음 발까지 얼마나 찼나(0..1). */
   get ratio(): number { return Math.min(1, this.elapsed / this.interval); }
+  get secondsToShot(): number { return Math.max(this.hold, this.interval - this.elapsed); }
 
   /** 한 프레임. picked: 이번 프레임에 동료를 골랐다. 쏠 때가 됐으면 true. */
   update(dt: number, interval: number, picked: boolean): boolean {
