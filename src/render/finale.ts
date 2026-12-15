@@ -39,7 +39,8 @@ export class Finale {
     const rotation = stage.camera.quaternion.clone();
     this.lord = new LordScene(awake, shot, rotation);
     this.scene = this.lord.scene;
-    if (won && shot) this.breach = new CastleBreach(stage, world.demonGate, data.zones.demonLordAt, shot, rotation);
+    if (won && shot) this.breach = new CastleBreach(stage, world.demonCastle, data.zones.demonLordAt, shot, rotation);
+    if (won) world.setWardBroken(data.zones.barrierAt, 0);
     this.homeAt = COLLAPSE + data.balance.ending.collapseSeconds;
     this.fieldVisible = world.field.origin.visible;
     this.overVisible = !!stage.overlay?.visible;
@@ -80,7 +81,7 @@ export class Finale {
     this.skipHint.hidden = this.done;
     const pulse = (d: number, width: number) => 1 - ease(Math.abs(d), 0, width);
     const impact = this.won ? .93 * pulse(hall - LORD_HIT - .18, .2) : .72 * pulse(hall - LORD_HIT, .22);
-    const gate = this.won ? Math.max(.26 * pulse(t - GATE_HIT, .13), pulse(hall, .155)) : 0;
+    const gate = this.won ? Math.max(.2 * pulse(t - GATE_HIT, .13), .62 * pulse(hall, .155)) : 0;
     const white = this.won ? ease(t, COLLAPSE - .45, COLLAPSE) * (1 - ease(t, COLLAPSE, COLLAPSE + .48)) : 0;
     this.flash.style.background = '#fff9e7';
     this.flash.style.opacity = String(Math.max(impact, gate, white, this.won ? pulse(end, .32) : 0));

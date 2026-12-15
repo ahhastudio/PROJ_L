@@ -57,7 +57,7 @@ export class CastleBreach {
   private readonly chips = new T.InstancedMesh(new T.DodecahedronGeometry(1), new T.MeshBasicMaterial(), 160);
   private readonly chip = new T.Object3D();
 
-  constructor(stage: Stage, gate: T.Object3D, targetY: number, private readonly shot: ProjVisual, private readonly rotation: T.Quaternion) {
+  constructor(stage: Stage, castle: T.Object3D, targetY: number, private readonly shot: ProjVisual, private readonly rotation: T.Quaternion) {
     const cam = stage.camera;
     this.eye = cam.position.clone();
     this.eye.x += stage.focusX;
@@ -72,13 +72,14 @@ export class CastleBreach {
     const colors = [0x321c3b, 0xf48733, 0x643555, 0xffe789, 0x201527];
     for (let i = 0; i < this.chips.count; i++) this.chips.setColorAt(i, new T.Color(colors[i % colors.length]));
     // 성문의 외벽, 석상과 외곽선을 같은 구멍으로 관통한다. 공유 재질은 건드리지 않는다.
-    gate.updateWorldMatrix(true, true);
-    gate.traverse(o => {
+    castle.updateWorldMatrix(true, true);
+    castle.traverse(o => {
       if (!(o instanceof T.Mesh)) return;
       const original: T.Material = o.material, m = original.clone();
       // 무너지는 성문과 구멍이 같이 움직이게 피격 전 석재의 위치를 고정한다.
       const stone = o.matrixWorld.clone();
       stone.elements[12] += stage.focusX;
+      stone.elements[14] += targetY - stage.focusY;
       o.material = m;
       this.restore.push(() => { o.material = original; m.dispose(); });
       m.customProgramCacheKey = () => 'gate-breach-' + original.customProgramCacheKey();
@@ -86,15 +87,16 @@ export class CastleBreach {
         original.onBeforeCompile.call(m, s, renderer);
         s.uniforms.hole = this.radius;
         s.uniforms.stone = { value: stone };
-        s.vertexShader = 'uniform mat4 stone; varying vec2 wall;\n' + s.vertexShader.replace('#include <project_vertex>',
-          '#include <project_vertex>\nwall=(stone*vec4(transformed,1.)).xy-vec2(0.,26.);');
-        s.fragmentShader = 'varying vec2 wall; uniform float hole;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
+        s.vertexShader = 'uniform mat4 stone; varying vec3 wall;\n' + s.vertexShader.replace('#include <project_vertex>',
+          '#include <project_vertex>\nwall=(stone*vec4(transformed,1.)).xyz-vec3(0.,26.,0.);');
+        s.fragmentShader = 'varying vec3 wall; uniform float hole;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
           if(hole>0.){
             float a=atan(wall.y,wall.x);
-            float edge=length(wall)-hole*(1.+.074*sin(17.*a)+.036*cos(43.*a));
+            float edge=length(wall.xy)-hole*(1.+.087*sin(17.*a)+.045*cos(43.*a));
             if(edge<0.) discard;
-            outgoingLight=mix(outgoingLight,vec3(1.,.36,.015),1.-smoothstep(0.,4.,edge));
-            outgoingLight=mix(outgoingLight,vec3(1.,1.,.8),1.-smoothstep(0.,1.4,edge));
+            float heat=1.-.86*smoothstep(10.,90.,-wall.z);
+            outgoingLight=mix(outgoingLight,vec3(1.,.36,.015),heat*(1.-smoothstep(0.,6.,edge)));
+            outgoingLight=mix(outgoingLight,vec3(1.,1.,.8),heat*(1.-smoothstep(0.,2.,edge)));
           }
           #include <opaque_fragment>`);
       };

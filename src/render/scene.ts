@@ -147,6 +147,8 @@ export class Stage {
   render(scene = this.scene): void {
     this.adapt();
     this.resize();
+    // 카메라는 들판의 자식이다. 왕좌·침실 등 별도 장면에서는 Three가 이 행렬을 갱신하지 않는다.
+    if (scene !== this.scene) this.camera.updateMatrixWorld();
     // 불투명한 합동기 컷 뒤에 가려진 들판은 그리지 않는다.
     if (scene === this.scene && this.overlay?.visible && this.overlayCoversScene) {
       this.renderer.render(this.overlay, this.camera);

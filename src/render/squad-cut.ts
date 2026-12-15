@@ -47,7 +47,9 @@ vec3 squadCut(vec2 uv, float aspect, float t) {
   vec2 point = p + vec2(.009*sin(157.*t+slot),.012*cos(173.*t+slot))*cry;
   point = mix(point, local, beast);
   float faceY = mix(.54,.5,beast);
-  c = portrait(c,point/scale+vec2(.5,faceY),slot,col,1.);
+  vec3 portraitColor = portrait(c,point/scale+vec2(.5,faceY),slot,col,1.);
+  // 실제 신수가 보이는 순간에는 속도선만 바깥으로 흘려 두 모습이 겹치지 않게 한다.
+  c = mix(portraitColor, c, beast*smoothstep(.04,.31,uCutOut));
   if (beast < .5) {
     vec4 hands = (uSquadHands[i] - vec4(0.,faceY-.5,0.,faceY-.5)) * scale;
     vec3 glow = uSquadLight[i];
@@ -69,7 +71,7 @@ vec3 squadCut(vec2 uv, float aspect, float t) {
   c += vec3(1.,.95,.85)*pop*(.25+.85*activePanel);
   float center = length((uv-.5)*uRes/min(uRes.x,uRes.y));
   c += (col+.43)*smoothstep(.75,1.,t)*exp(-center*6.);
-  c += vec3(1.,.92,.75)*smoothstep(1.11,1.23,t);
+  c += vec3(1.,.92,.75)*.22*smoothstep(1.11,1.23,t);
   return min(c,vec3(1.));
 }
 `;
