@@ -17,7 +17,7 @@ import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
 import { BeastPack } from './beasts';
 import { beastPhase, beastSeconds, orbitSpin } from '../beast-phase';
-import { MAKERS, animateRush, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, animateRush, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import { fxTime, makeBlast, makeWake, shapeTexture, type FxShape } from './toon-fx';
@@ -495,6 +495,7 @@ export class Effects {
         v.group.scale.setScalar(size);
         if (p.cls === 'archer') setArrowWidth(v, this.archerHalfWidth);
         if (p.union) {
+          if (v.beamTail) v.beamTail.value = 1;
           setUnionArms(v, p.union.members);
           setUnionBody(v, p.union.id);
           const open = p.extra ? [] : p.union.members.filter((c) => this.beastsOpen.includes(c));
@@ -595,8 +596,10 @@ export class Effects {
   /** 고배속에서도 마지막 220m를 성문 연출에 남긴다. sync 직후 광선과 추적 시점만 함께 늦춘다. */
   approachGate(distance: number): number {
     if (distance >= 1200) return 0;
-    const lag = 220 * (1 - THREE.MathUtils.smoothstep(distance, 0, 1200));
+    const approach = 1 - THREE.MathUtils.smoothstep(distance, 0, 1200);
+    const lag = 220 * approach;
     for (const v of this.visuals.values()) if (v.cls === 'union') {
+      if (!v.body && approach > 0) setRushTrail(v, approach, v.streak?.scale.z);
       v.group.position.z += lag;
       if (v.light) v.light.position.z += lag;
     }
