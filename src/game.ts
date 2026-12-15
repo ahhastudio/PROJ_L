@@ -51,6 +51,9 @@ import { applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidRead
 import { projectileHeight, shotLife } from './sim/projectiles';
 import { Rng } from './sim/rng';
 import { RaidSim } from './sim/raid';
+import { landmarkAchievements, nextLandmark, type LandmarkEvent } from './sim/landmark-events';
+import { LandmarkComic } from './ui/landmark-comic';
+import type { Comic } from './ui/comic';
 import { RaidOrder } from './ui/raid-order';
 import { RaidPlace } from './ui/raid-place';
 import { PlaceRing } from './render/place-ring';
@@ -98,6 +101,7 @@ export interface GameOptions {
   fullTest?: boolean;
   /** ?debug=flood starts a disposable stress-test raid. */
   flood?: FloodSetup;
+  onAchievements?: (ids: string[]) => void;
 }
 
 /** 한 프레임에 돌리는 고정 단계의 상한(60Hz 기준 프레임당 sim 8초). */
@@ -329,7 +333,10 @@ export class Game {
   private charge = 0;
   private run: RunState | null = null;
   private raid: RaidState | null = null;
-  private raidOrder: { scene: RaidOrder; immediate: boolean } | null = null;
+  private raidOrder: { scene: Comic; landmark?: LandmarkEvent; resume: () => void } | null = null;
+  private readonly resetSlots = new Set<ClassId>();
+  private resetBow = false;
+  private readonly reportedAchievements = new Set<string>();
   private lastOrder = -1;
   /** 지금(또는 마지막) 결과 패널이 보여 주는 것 */
   private resultKind: ResultKind = 'run';
@@ -437,6 +444,8 @@ export class Game {
     });
     this.bindRaidZoom();
     this.progress = loadProgress(this.kv, this.data);
+    this.reportAchievements();
+    this.raidHeld = !!this.progress.foePending;
     if (opts.flood) {
       this.progress.runs = 4 + opts.flood.variant;
       this.progress.foePending = opts.flood.foe;
@@ -485,13 +494,13 @@ export class Game {
     this.codex = new Codex(uiRoot, this.data);
     this.codex.onDismiss = () => this.closeCodex();
     this.worldMap.density.snapshot = () => this.population.census(this.visitors.guests.map(g => g.monster), this.raid?.sim.monsters ?? []);
-    this.worldMap.onAim = (x, y, name) => {
+    this.worldMap.onAim = (x, y, name, hp) => {
       if (this.flow.mode !== 'yard') return;
       this.closeMap();
       this.tracked = undefined;
       this.pitch = 0;
       this.aim = this.viewBearing = normBearing(Math.atan2(x - this.x, y - this.y));
-      this.hud.toast(name, 1.25);
+      this.hud.toast(hp ? tr(name) + ' · ' + hp : name, hp ? 2.6 : 1.25);
     };
     this.worldMap.density.onTarget = target => {
       if (this.flow.mode !== 'yard') return;
@@ -620,7 +629,7 @@ export class Game {
 
   private musicScene() {
     if (this.title) return 'title';
-    if (this.raidOrder) return 'lord';
+    if (this.raidOrder) return this.raidOrder.landmark === 'tree' ? 'quiet' : 'lord';
     if (this.finale) return this.finale.atHome ? 'home' : 'lord';
     if (this.intro || this.unlocks?.playing || this.flow.mode === 'tree') return 'quiet';
     if (this.flow.mode === 'raid') return 'raid';
@@ -633,9 +642,13 @@ export class Game {
       this.blackout.update(dt);
       this.blackoutLayer.update(this.blackout);
       if (!this.raidOrder.scene.update(dt)) return;
-      const { immediate } = this.raidOrder;
+      const { resume, landmark } = this.raidOrder;
       this.raidOrder = null;
-      this.enterRaid(immediate);
+      if (landmark && this.progress.landmarkEvents) {
+        this.progress.landmarkEvents[landmark] = 'seen';
+        this.save();
+      }
+      resume();
       dt = 0;
     }
     // 패널을 닫은 키·버튼의 처리기 안이 아니라 여기(다음 프레임)에서 입력을 되살린다
@@ -722,6 +735,17 @@ export class Game {
       if (this.party.sweepingMain) hud.cleaning = [this.party.main];
     }
     this.hud.update(hud);
+    // Wait for visible portraits. Story panels and the projectile camera hide them.
+    if (this.resetSlots.size && hud.phase === 'yard' && !this.resultPanel.isOpen
+        && !nextLandmark(this.progress) && !this.raidHeld && !this.raidOrder) {
+      const ready = [...this.resetSlots].filter(c => this.progress.cooldowns[c] === 0 && this.stats.active.includes(c));
+      if (ready.length) {
+        this.hud.cooldownReset(ready, this.resetBow ? relicFrom('wonder', 'tree', this.data) : undefined);
+        this.audio.play('ready', .38, 1.15);
+      }
+      this.resetSlots.clear();
+      this.resetBow = false;
+    }
     this.input.touchButton('tree')?.classList.toggle('glow', hud.canBuy);
     this.rig.update(dt);
     // 마당 가림: 마당·공격 박자 동안은 파티 전원을, 그 밖에는 초점을 가리지 않게
@@ -801,7 +825,16 @@ export class Game {
 
   // ---------- 마당 ----------
 
+  private reportAchievements(): void {
+    if (!this.opts.onAchievements) return;
+    const ids = landmarkAchievements(this.progress).filter(id => !this.reportedAchievements.has(id));
+    if (!ids.length) return;
+    for (const id of ids) this.reportedAchievements.add(id);
+    this.opts.onAchievements(ids);
+  }
+
   private save(): void {
+    this.reportAchievements();
     const found = syncJournal(this.progress, this.data);
     if (found.length) this.hud.relic(found[found.length - 1]);
     this.worldSaveTimer = 0;
@@ -835,6 +868,10 @@ export class Game {
 
   private yardFrame(s: InputState, dt: number): void {
     if (this.stowed.length === 0 && this.raidHeld && !this.flow.charging) { this.startHeldRaid(); return; }
+    if (!this.flow.charging && !this.stowed.length && nextLandmark(this.progress)) {
+      this.playLandmark(() => this.input.resume());
+      return;
+    }
     if (s.openTree && !this.flow.charging) { this.openTree(); return; }
     const b = this.data.balance;
     this.yardIncome(dt);
@@ -852,7 +889,9 @@ export class Game {
     if (s.turn || s.pitch || moving) this.tracked = undefined;
     this.trackMonster();
     if (this.tracked) tune.sway = 0;
-    const shot = this.flow.yardFrame(s, dt, this.aim, tune, this.stats.autoFire && !this.progress.autoFireOff && !this.debugNoAutoFire, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch, this.stats.autoFireDelay);
+    const auto = this.stats.autoFire && !this.progress.autoFireOff && !this.debugNoAutoFire
+      && !this.raidHeld && !nextLandmark(this.progress);
+    const shot = this.flow.yardFrame(s, dt, this.aim, tune, auto, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch, this.stats.autoFireDelay);
     if (shot) {
       // 유물: 풀차지·자동 발사·다섯 번째 발사 위력
       const boost = launchBoost(this.stats.relic, shot.chargeRatio, !!shot.auto, this.shotNo++);
@@ -1335,9 +1374,24 @@ export class Game {
     this.rig.snap();
   }
 
-  private relicNotice(e: SimEvent): void {
+  private queueReset(bow: boolean): void {
+    for (const c of CLASS_ORDER) {
+      if (this.progress.cooldowns[c] <= 0) continue;
+      this.resetSlots.add(c);
+      this.resetBow ||= bow;
+    }
+  }
+
+  private settleShot(result: ReturnType<RunSim['result']>) {
+    if (result.wonders?.tree === 'fallen') this.queueReset(false);
+    return applyRunResult(this.progress, { ...result, gold: 0 }, this.data);
+  }
+
+  private relicNotice(e: SimEvent, stats: PartyStats): void {
     if (e.type !== 'relic') return;
-    const id = e.kind === 'reset' ? 'world_tree_bow' : e.kind === 'giant' ? 'yeti_gauntlet'
+    if (e.kind === 'reset') this.queueReset(true);
+    applyRelicCooldown(e, this.progress, stats.relic);
+    const id = e.kind === 'giant' ? 'yeti_gauntlet'
       : e.kind === 'echo' ? 'echo_dagger' : e.kind === 'breath' ? 'dragon_heart' : undefined;
     if (!id) return;
     const relic = this.data.relics.find(r => r.id === id);
@@ -1360,9 +1414,8 @@ export class Game {
       this.freezeUnion = null;
     }
     this.view.onEvent(e);
-    applyRelicCooldown(e, this.progress, r.stats.relic);
     this.effects.onEvent(e, r.sim.projectiles);
-    this.relicNotice(e);
+    this.relicNotice(e, r.stats);
     if (e.type === 'projEnd') {
       const p = r.sim.projectiles.find((x) => x.id === e.projId);
       if (p && !r.sim.projectiles.some((x) => x.alive)) {
@@ -1470,7 +1523,7 @@ export class Game {
     const reveal = result.sealBlocked && !this.progress.sealSeen && !defeatedBefore;
     // 처치 골드는 터질 때마다 이미 받았다
     const previous = this.progress.bestDistance;
-    const bonus = applyRunResult(this.progress, { ...result, gold: 0 }, this.data);
+    const bonus = this.settleShot(result);
     const regions = newRegions(previous, this.progress.bestDistance, this.data);
     this.save();
     this.regionCleared(bonus);
@@ -1635,12 +1688,11 @@ export class Game {
         }
       }
     }
-    applyRelicCooldown(e, this.progress, r.stats.relic);
     if (e.type === 'explode') {
       const p = r.sim.projectiles.find(q => q.id === e.projId);
       if (p) this.effects.breakBlast(p, e);
     }
-    this.relicNotice(e);
+    this.relicNotice(e, r.stats);
     if (e.type === 'projEnd') {
       const p = r.sim.projectiles.find((q) => q.id === e.projId);
       if (p) { this.leadTo(r, p, e.d, e.x); r.endCls = e.reason === 'sky' ? null : p.cls; }
@@ -1673,7 +1725,7 @@ export class Game {
     this.stowed = this.stowed.filter((y) => y !== x);
     const result = x.run.sim.result();
     const previous = this.progress.bestDistance;
-    const bonus = applyRunResult(this.progress, { ...result, gold: 0 }, this.data);
+    const bonus = this.settleShot(result);
     this.yardTally.add(0, bonus.bestBonus + bonus.regionBonus);
     const regions = newRegions(previous, this.progress.bestDistance, this.data);
     this.save();
@@ -1703,7 +1755,7 @@ export class Game {
   /** 남은 공격을 모두 지금까지의 결과로 끝낸다(엔딩). */
   private dropStowed(): void {
     for (const x of this.stowed) {
-      applyRunResult(this.progress, { ...x.run.sim.result(), gold: 0 }, this.data);
+      this.settleShot(x.run.sim.result());
     }
     this.stowed = [];
     this.yardTally.reset();
@@ -1726,10 +1778,22 @@ export class Game {
 
   // ---------- 습격 ----------
 
+  private playLandmark(resume: () => void): boolean {
+    const landmark = nextLandmark(this.progress);
+    if (!landmark) return false;
+    this.input.suspend();
+    this.input.releasePointer();
+    const fallen = landmark === 'kingdom' ? this.progress.castleFallen : this.progress.wondersDone.includes(landmark);
+    const scene = new LandmarkComic(this.uiRoot, this.audio, tr, landmark, fallen);
+    this.raidOrder = { scene, landmark, resume };
+    return true;
+  }
+
   /** flood 미리보기에서는 기사단 맵도 명령 장면을 보여 주고 원래의 진입 방식을 유지한다. */
   private startRaid(immediate = false): void {
     this.input.suspend();
     const p = this.progress;
+    if (this.playLandmark(() => this.startRaid(immediate))) return;
     const repeat = this.lastOrder === p.raidsCleared;
     if (repeat || (!this.opts.flood && (p.foePending || p.demonLordDefeated))) {
       this.enterRaid(immediate);
@@ -1737,7 +1801,7 @@ export class Game {
     }
     this.input.releasePointer();
     this.lastOrder = p.raidsCleared;
-    this.raidOrder = { scene: new RaidOrder(this.uiRoot, this.audio, tr), immediate };
+    this.raidOrder = { scene: new RaidOrder(this.uiRoot, this.audio, tr), resume: () => this.enterRaid(immediate) };
   }
 
   /** 연출이 끝난 뒤에만 적을 소집하고 배치·경고·전투 시계를 시작한다. */
@@ -2037,9 +2101,8 @@ export class Game {
       this.sounds.fire(e.cls, members?.length ?? 1, e.cls !== 'union' && e.cls !== this.stats.main);
     }
     this.view.onEvent(e);
-    applyRelicCooldown(e, this.progress, this.stats.relic);
     this.effects.onEvent(e, sim.projectiles);
-    this.relicNotice(e);
+    this.relicNotice(e, this.stats);
     if (e.type === 'item') {
       this.raidItems.onEvent(e);
       if (e.act === 'ring') this.audio.play('warning', .3, 1.6);
@@ -2204,6 +2267,9 @@ export class Game {
     resetProgress(this.kv);
     const fresh = newProgress();
     delete this.progress.population;
+    delete this.progress.landmarkEvents;
+    this.resetSlots.clear();
+    this.resetBow = false;
     delete this.progress.codexSeen;
     delete this.progress.codexRead;
     delete this.progress.codexOrder;

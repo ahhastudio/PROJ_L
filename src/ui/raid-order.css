@@ -154,3 +154,16 @@
   .opening .ro-art-2 > div::before { transform-origin: 50% 50%; }
 }
 @keyframes comic-focus {to{transform:scale(1.029);}}
+
+.raid-order.kingdom { --wash: #344d9c; }
+.raid-order.dragon { --wash: #9c3530; }
+.raid-order.tree { --wash: #32684b; --accent: #86ffca; }
+.raid-order.bones { --wash: #19405c; --accent: #79efff; }
+.raid-order.kingdom[data-panel="3"],.raid-order.dragon[data-panel="2"] { --wash: #c6411f; }
+.raid-order.tree[data-panel="3"],.raid-order.dragon[data-panel="3"] { --wash: #88702f; }
+.raid-order:is(.tree,.dragon) .ro-art-3 { animation-name: ro-enter; }
+@media (prefers-reduced-motion: no-preference) {
+  .raid-order:is(.tree,.kingdom,.dragon,.bones) .ro-art-0 > div::before { animation-name: comic-focus; }
+  .raid-order:is(.bones,.dragon) .ro-art-1 > div::before { animation: eye-open 1.45s ease-out both; }
+  @keyframes eye-open { from { transform:scale(1.31); filter:brightness(1.75); } to { transform:scale(1.04); } }
+}
