@@ -89,6 +89,8 @@ export class RaidSim {
   private readonly face: Record<string, number | undefined> = {};
   /** 나온 소파마다 막고 있는 칸 */
   private readonly runs = new Map<string, number[]>();
+  /** 몬스터마다 젖은 채로 남은 초 */
+  private wetLeft: Float32Array | null = null;
   /** 지난 단계의 몬스터 위치(베개가 앞질러 노리는 데 쓴다) */
   private readonly lastX: Float64Array;
   private readonly lastY: Float64Array;
@@ -386,6 +388,7 @@ export class RaidSim {
     this.companionShots(stats, dt, out);
     const items = stats.items ?? NO_ITEMS;
     if (!this.present) this.equip([...stats.active, ...ownedInstances(items)], items);
+    this.soak(items.sprinkler, dt);
     this.itemShots(items, stats, dt, out);
 
     const slow = companions(stats).includes('priest') ? this.pos.priest : null;
@@ -408,7 +411,7 @@ export class RaidSim {
         const k = b.yardRadius / Math.max(m.d, 0.01);
         m.wx *= k; m.wy *= k; m.d = b.yardRadius;
         this.gnawed += m.boss ? dt * this.leakLimit : dt;
-        if (!m.boss) m.hp -= m.maxHp * stats.house.spikes * dt;
+        if (!m.boss) m.hp -= m.maxHp * stats.house.spikes * dt * (m.wet ?? 1);
         if (m.hp <= 0) killMonster(m, stats.main, stats, out);
         continue;
       }
@@ -499,6 +502,20 @@ export class RaidSim {
     }
   }
 
+  /** 스프링클러: 둘레 안의 몬스터를 적신다. 젖은 몬스터는 모든 피해를 더 받고, 벗어나도 linger초 동안 젖어 있다. 여러 대가 겹쳐도 한 번. */
+  private soak(level: number, dt: number): void {
+    if (level <= 0 && !this.wetLeft) return;
+    const S = this.data.balance.raid.items.sprinkler, left = this.wetLeft ??= new Float32Array(this.monsters.length);
+    const radius = S.radius + S.radiusLevel * (level - 1), mult = 1 + S.bonus + S.bonusLevel * (level - 1);
+    const at = Array.from({ length: copies(level) }, (_, n) => this.pos[instanceKey('sprinkler', n)]);
+    for (const m of this.monsters) {
+      if (!m.alive) continue;
+      if (!m.queued && at.some(p => (m.wx - p.x) ** 2 + (m.wy - p.y) ** 2 <= radius * radius)) left[m.id] = S.linger;
+      else if (left[m.id] > 0) left[m.id] -= dt;
+      m.wet = left[m.id] > 0 ? mult : undefined;
+    }
+  }
+
   /** 복사본의 상태. 베개 대포는 서로 어긋나게 쏘기 시작한다. */
   private gearOf(key: string, n: number): Gear {
     let g = this.gear.get(key);
@@ -511,7 +528,7 @@ export class RaidSim {
     const damage = this.unitHp * share;
     for (const m of this.monsters) {
       if (!m.alive || m.queued || Math.hypot(m.wx - x, m.wy - y) > radius + m.radius || this.covered(x, y, m)) continue;
-      m.hp -= damage;
+      m.hp -= damage * (m.wet ?? 1);
       if (m.hp <= 0) killMonster(m, stats.main, stats, out);
     }
     this.horde.shove(x, y, radius + 2, this.data.balance.raid.knock, m => this.covered(x, y, m));

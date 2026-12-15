@@ -73,6 +73,8 @@ export interface Balance {
             fan: { range: number; rangeLevel: number; half: number; slow: number; slowLevel: number };
             /** 소파: 막는 칸 수(레벨마다 cellsLevel칸씩, 내림), 집에서 떨어져야 하는 거리(m) */
             sofa: { cells: number; cellsLevel: number; minHouse: number };
+            /** 스프링클러: 둘레(m, 레벨마다 radiusLevel), 젖은 몬스터가 더 받는 피해(레벨마다 bonusLevel), 벗어난 뒤에도 젖어 있는 초 */
+            sprinkler: { radius: number; radiusLevel: number; bonus: number; bonusLevel: number; linger: number };
           };
           warnSeconds: number; lingerSeconds: number; camera: { /** 초점에서 뒤로 떨어진 거리 */ eye: number; up: number; look: number }; breachFlash: number; breachShake: number };
   /**
@@ -291,6 +293,8 @@ export interface Monster {
   frozen?: number;
   /** 큰 습격: 맵에 자리가 없어 바깥에서 들어갈 차례를 기다린다(맞지 않고 그리지 않는다) */
   queued?: boolean;
+  /** 스프링클러에 젖어 있는 동안 받는 피해 배율(습격에서만). 안 젖었으면 없다. */
+  wet?: number;
   visitor?: true;
   worldId?: number;
   population?: import('./population').Population;
