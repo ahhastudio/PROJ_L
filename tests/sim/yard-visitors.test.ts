@@ -35,7 +35,7 @@ describe('마당 밖 고블린', () => {
     expect(v.guests.every(g => g.range <= 40)).toBe(true);
   });
 
-  it('모인 뒤 각자 놀다가 순차적으로 잠들고 조준한 쪽만 놀라 일부가 도망간다', () => {
+  it('모인 뒤 각자 놀다가 순차적으로 잠들고 조준한 쪽만 놀라 도망간다', () => {
     const v = new YardVisitors(data);
     advance(v, 80);
     const poses = new Set(v.guests.map(g => g.pose));
@@ -52,6 +52,24 @@ describe('마당 밖 고블린', () => {
     advance(v, .7, true);
     expect(v.guests.some(g => g.pose === 'flee')).toBe(true);
     expect(v.guests.some(g => g.pose === 'wait')).toBe(true);
+  });
+
+  it('짧게 쏜 뒤 연사해도 놀람을 반복하지 않고 발사 추적 중에도 계속 달아난다', () => {
+    const v = new YardVisitors(data);
+    advance(v, 80);
+    v.onAttack(0, 11.5, 0);
+    const startled = v.guests.filter(g => g.pose === 'startle');
+    expect(startled.length).toBeGreaterThan(0);
+    const before = startled.map(g => g.range);
+    advance(v, .4);
+    v.onAttack(0, 11.5, 0);
+    v.stepEscapes(.75);
+    startled.forEach((g, i) => {
+      expect(g.pose).toBe('flee');
+      expect(g.range - before[i]).toBeGreaterThan(4);
+    });
+    v.stepEscapes(.5);
+    expect(startled.every(g => g.pose === 'wait' && g.speed === 0)).toBe(true);
   });
 
   it('자동 공격과 수동 공격이 겹쳐도 처치와 골드는 한 번만 발생한다', () => {

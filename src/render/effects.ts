@@ -123,6 +123,8 @@ export class Effects {
   private nextParticle = 0;
   private readonly debris: Debris;
   private readonly numbers: NumberPops;
+  private readonly defeats: { sprite: THREE.Sprite; life: number; x: number; y: number }[] = [];
+  private defeatBudget = 4;
   private readonly booms: Boom[] = [];
   private nextBoom = 0;
   private readonly monsters: MonsterLookup | null;
@@ -225,7 +227,7 @@ export class Effects {
     }
     const hidden: THREE.Object3D[] = [this.breach];
     for (const list of Object.values(this.spare)) for (const v of list) hidden.push(v.group, v.light!);
-    for (const shape of ['puff', 'star', 'burst', 'flare', 'ember', 'shock', 'impact', 'popStar'] as const) this.stage.renderer.initTexture(shapeTexture(shape));
+    for (const shape of ['puff', 'star', 'burst', 'flare', 'ember', 'shock', 'impact', 'popStar', 'defeat'] as const) this.stage.renderer.initTexture(shapeTexture(shape));
     for (const o of hidden) o.visible = true;
     this.stage.renderer.compile(this.stage.scene, this.stage.camera);
     this.numbers.update(1);   // 준비용 숫자는 남쪽을 보는 카메라에도 보이지 않게 바로 거둔다
@@ -350,7 +352,9 @@ export class Effects {
         }
         if (showNumber) {
           this.numberBudget--;
-          this.numbers.pop(formatNumber(e.damage), wx, wy, y + 0.9, '#ffffff', '#3a1020');
+          // 처치 표식은 머리 위로, 마지막 피해 숫자는 몸 쪽에 두어 세로 화면에서도 분리한다.
+          const lethal = !m.alive && !m.boss && !m.blocksRoad && !m.key.startsWith(LANDMARK_KEY);
+          this.numbers.pop(formatNumber(e.damage), wx, wy, lethal ? y - .35 : y + .9, '#ffffff', '#3a1020');
         }
         return;
       }
@@ -801,6 +805,7 @@ export class Effects {
     this.shardBudget = SHARD_BUDGET;
     // 신수가 보이는 동안은 고리와 큰 파편이 몸을 가리지 않게
     const beasts = this.beastAge() !== null;
+    this.updateDefeats(dt, beasts);
     this.propDebrisBudget = beasts ? 0 : PROP_DEBRIS_BUDGET;
     this.burstBudget = BURST_BUDGET;
     this.popBudget = beasts ? 0 : POP_BUDGET;
@@ -978,6 +983,59 @@ export class Effects {
   }
 
   // ── 알갱이 ────────────────────────────────────────────────────
+
+  /** 처치 직전 화면에 보였던 위치에서 잠시 떠오른다. 추적 카메라가 지나쳐도 읽힌다. */
+  defeat(wx: number, wy: number, h: number): void {
+    if (this.defeatBudget <= 0) return;
+    const camera = this.stage.camera;
+    const pos = simToWorld(wx - this.stage.focusX, wy - this.stage.focusY, this.sv, h)
+      .applyMatrix4(camera.matrixWorldInverse);
+    if (pos.z >= -1 || pos.z < -100) return;
+    pos.applyMatrix4(camera.projectionMatrix);
+    if (Math.abs(pos.x) > .97 || Math.abs(pos.y) > .94) return;
+    const x = pos.x * camera.aspect, y = pos.y;
+    // 한꺼번에 쓸어도 같은 자리에 도장을 겹쳐 찍지 않는다.
+    if (this.defeats.some(d => d.life > .18 && Math.hypot(d.x - x, d.y - y) < .16)) return;
+    let d = this.defeats.find(d => d.life <= 0);
+    if (!d) {
+      if (this.defeats.length >= 7) return;
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: shapeTexture('defeat'), depthWrite: false, depthTest: false, transparent: true, fog: false,
+      }));
+      sprite.renderOrder = 910;
+      camera.add(sprite);
+      d = { sprite, life: 0, x: 0, y: 0 };
+      this.defeats.push(d);
+    }
+    this.defeatBudget--;
+    d.life = .4;
+    d.x = x;
+    d.y = y;
+    d.sprite.visible = true;
+    for (const side of [-1, 1]) {
+      this.spawn(wx, wy, h, 0xffdc46, {
+        vx: side * 4, vy: 5, vz: -side * 2, life: .44, s0: .76, s1: .12, grav: 14, additive: false, shape: 'popStar',
+      });
+    }
+  }
+
+  private updateDefeats(dt: number, beasts: boolean): void {
+    this.defeatBudget = beasts ? 0 : 4;
+    const unit = 1 / this.stage.camera.projectionMatrix.elements[5];
+    const size = unit * THREE.MathUtils.clamp(this.stage.camera.aspect, .78, 1);
+    for (const d of this.defeats) {
+      if (d.life <= 0) continue;
+      d.life = beasts ? 0 : d.life - dt;
+      const s = d.sprite;
+      if (d.life <= 0) { s.visible = false; continue; }
+      const k = 1 - d.life / .4;
+      const side = d.x < 0 ? -1 : 1;
+      s.position.set((d.x + side * .09 * k) * unit, (d.y + .3 * k * (2 - k)) * unit, -1);
+      s.scale.setScalar(size * (.125 + .042 * Math.sin(Math.PI * Math.min(k * 2.6, 1))));
+      s.material.rotation = -side * (.08 + .36 * k);
+      s.material.opacity = 1 - THREE.MathUtils.smoothstep(k, .48, 1);
+    }
+  }
 
   /** 날아가는 몸이 작아질 때 같은 자리에서 한 번만 만화풍 연기와 별로 이어 준다. */
   scatter(wx: number, wy: number, h: number, color: number): void {

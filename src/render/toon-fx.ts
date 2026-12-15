@@ -430,7 +430,7 @@ void main() {
 // ── 알갱이 그림 ───────────────────────────────────────────────────
 
 /** 알갱이 모양. puff 뭉게연기, star 네모별 반짝임, burst 만화 터짐, flare 폭발 섬광, ember 불똥 방울. */
-export type FxShape = 'puff' | 'star' | 'popStar' | 'burst' | 'flare' | 'ember' | 'shock' | 'impact';
+export type FxShape = 'puff' | 'star' | 'popStar' | 'burst' | 'flare' | 'ember' | 'shock' | 'impact' | 'defeat';
 const textures = new Map<FxShape, THREE.Texture>();
 const INK = '#2b1a20';
 
@@ -463,6 +463,30 @@ const DRAW: Record<FxShape, (g: CanvasRenderingContext2D) => void> = {
       arc(a + 0.02, span * 0.94, 62, w * 0.9, '#fff');
       arc(a + 0.12, span * 0.56, 60 - w, 2.2, '#fff');
     }
+  },
+  defeat(g) {
+    // 일반 피격선과 구분되는 작은 해골. 밝은 기술 위에서도 외곽선이 남게 한다.
+    g.lineJoin = g.lineCap = 'round';
+    spiky(g, 9, 61, 35, .27);
+    g.strokeStyle = INK; g.lineWidth = 6; g.stroke();
+    g.fillStyle = '#ffad27'; g.fill();
+    g.beginPath();
+    g.moveTo(46, 84);
+    g.bezierCurveTo(10, 68, 25, 25, 64, 25);
+    g.bezierCurveTo(103, 25, 118, 68, 82, 84);
+    g.lineTo(80, 98); g.lineTo(48, 98); g.closePath();
+    g.fillStyle = '#fff9db'; g.fill(); g.stroke();
+    g.lineWidth = 7;
+    for (const x of [48, 80]) {
+      g.beginPath();
+      g.moveTo(x - 6, 53); g.lineTo(x + 6, 66);
+      g.moveTo(x + 6, 53); g.lineTo(x - 6, 66);
+      g.stroke();
+    }
+    g.lineWidth = 5;
+    g.beginPath();
+    g.moveTo(58, 98); g.lineTo(58, 89);
+    g.moveTo(70, 98); g.lineTo(70, 89); g.stroke();
   },
   impact(g) {
     // 타격 중심은 비워 둬 몬스터의 색과 표정이 남는다.

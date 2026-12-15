@@ -777,12 +777,20 @@ class GlbActor implements Actor {
   private applyVisitorPose(): void {
     this.saveBones();
     const pose = this.visitorPose;
+    this.act.rotation.set(0, 0, 0);
     if (!pose || this.shot || this.restLevel > 0) return;
     const [, right, foreR, left, foreL, foot] = this.bones;
     const t = this.visitorPhase;
-    if (pose !== 'taunt' && pose !== 'wait' && pose !== 'startle' && pose !== 'chat') return;
+    if (pose !== 'taunt' && pose !== 'wait' && pose !== 'startle' && pose !== 'chat' && pose !== 'flee') return;
+    const wave = Math.sin(t * 16);
+    if (pose === 'flee') this.act.rotation.set(.23, 0, .12 * wave);
     this.act.getWorldQuaternion(this.qa);
-    if (pose === 'wait') {
+    if (pose === 'flee') {
+      this.aimBone(right, foreR, [-1, .16 + .75 * wave, -.4], 1);
+      this.aimBone(left, foreL, [1, .16 - .75 * wave, -.4], 1);
+      this.aimBone(foreR, this.handR, [-.8, .65 + wave, .5 * wave], 1);
+      this.aimBone(foreL, this.handL, [.8, .65 - wave, -.5 * wave], 1);
+    } else if (pose === 'wait') {
       this.aimBone(right, foreR, [-.3, -.9, .65], 1);
       this.aimBone(left, foreL, [.3, -.8, .65], 1);
       this.aimBone(foreR, this.handR, [1, .28, .4], 1);

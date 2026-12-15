@@ -22,7 +22,7 @@ interface Guest extends Visitor {
   pace: number;
   delay: number;
   mood: number;
-  flee: boolean;
+  escapeSpeed: number;
   alert: boolean;
   napDelay: number;
   wander: number;
@@ -31,6 +31,8 @@ interface Guest extends Visitor {
 interface Obstacle { wx: number; wy: number; radius: number }
 const MOODS = ['taunt', 'sleep', 'wait', 'sit', 'walk', 'wait'] as const;
 const PAIRS = 48;
+const JUMP = .28;
+const ESCAPE_END = JUMP + 1.25;
 export const ARRIVAL_RANGE = 78;
 
 /** 마당 무리는 들판 개체 번호를 유지한다. 습격과 일시정지 동안에는 움직이지 않는다. */
@@ -73,7 +75,7 @@ export class YardVisitors {
             monster, angle, home: r, range: replacing ? ARRIVAL_RANGE : range, pace: this.rng.range(.55, 1), delay: 0, wander: 0,
             pose: 'walk', phase: this.rng.range(0, 5), yaw: angle, hop: 0, speed: 0,
             mood: this.rng.int(0, MOODS.length - 1), napDelay: this.rng.range(.4, 14),
-            flee: this.rng.next() < .32, alert: false, alertTime: 0,
+            escapeSpeed: this.rng.range(4.8, 6.2), alert: false, alertTime: 0,
           });
         }
         break;
@@ -92,6 +94,51 @@ export class YardVisitors {
       height: def.height, radius: def.radius, demonic: def.demonic, blocksRoad: false, alive: !this.population || worldId !== undefined, burned: false,
       worldId, population: this.population,
     };
+  }
+
+  private alert(g: Guest, x: number, y: number, bearing: number): void {
+    const local = toLocal(g.monster.wx, g.monster.wy, x, y, bearing);
+    const inSight = local.d > 0 && local.d < 34 && Math.abs(local.x) < 3 + .52 * local.d;
+    if (inSight && !g.alert && g.pose !== 'startle' && g.pose !== 'flee') {
+      g.pose = 'startle';
+      g.alertTime = g.wander = g.speed = 0;
+      g.yaw = Math.atan2(g.monster.wx - x, g.monster.wy - y);
+    }
+    g.alert = inSight;
+  }
+
+  /** 짧은 탭과 자동 발사는 차지 프레임이 없어도 반응한다. */
+  onAttack(x: number, y: number, bearing: number): void {
+    for (const g of this.guests) if (g.monster.alive) this.alert(g, x, y, bearing);
+  }
+
+  /** 놀란 뒤에는 조준이 풀려도 장애물이 없는 진입 경로를 거슬러 달린다. */
+  private escape(g: Guest, dt: number): void {
+    const prev = g.alertTime;
+    const t = g.alertTime = Math.min(ESCAPE_END, prev + dt);
+    if (t < JUMP) {
+      g.hop = .55 * Math.sin(Math.PI * t / JUMP);
+      if (t < .12) return;
+    } else {
+      g.range = Math.min(ARRIVAL_RANGE, g.range + (t - Math.max(prev, JUMP)) * g.escapeSpeed);
+      g.pose = t < ESCAPE_END && g.range < ARRIVAL_RANGE ? 'flee' : 'wait';
+      g.speed = g.pose === 'flee' ? g.escapeSpeed : 0;
+      g.hop = g.speed ? .095 * Math.abs(Math.sin((t - JUMP) * 15)) : 0;
+    }
+    const turn = g.angle + Math.PI - g.yaw;
+    g.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 19));
+    g.monster.wx = Math.sin(g.angle) * g.range;
+    g.monster.wy = Math.cos(g.angle) * g.range;
+  }
+
+  /** 카메라가 발사체를 따라갈 때는 이미 시작한 도주만 이어 간다. */
+  stepEscapes(dt: number): void {
+    if (!(dt > 0)) return;
+    for (const g of this.guests) {
+      if (!g.monster.alive || (g.pose !== 'startle' && g.pose !== 'flee')) continue;
+      g.phase += dt;
+      this.escape(g, dt);
+    }
   }
 
   step(dt: number, x: number, y: number, bearing: number, charging: boolean, loafing: boolean): void {
@@ -116,24 +163,16 @@ export class YardVisitors {
       g.hop = 0;
       g.speed = 0;
       const m = g.monster;
-      const local = toLocal(m.wx, m.wy, x, y, bearing);
-      const inSight = charging && local.d > 0 && local.d < 34 && Math.abs(local.x) < 3 + .52 * local.d;
-      if (inSight && !g.alert) g.alertTime = 0;
-      g.alert = inSight;
+      if (charging) this.alert(g, x, y, bearing);
+      else g.alert = false;
+      if (g.pose === 'startle' || g.pose === 'flee') {
+        this.escape(g, dt);
+        continue;
+      }
       let yaw = g.angle;
-      if (inSight || (g.pose === 'startle' && g.alertTime < .62)) {
-        g.alertTime += dt;
-        g.wander = 0;
+      if (g.alert) {
+        g.pose = 'wait';
         yaw = Math.atan2(m.wx - x, m.wy - y);
-        if (g.alertTime < .62) {
-          g.pose = 'startle';
-          g.hop = .49 * Math.sin(Math.PI * Math.min(1, g.alertTime / .45));
-        } else if (g.flee && g.alertTime < 1.65 && g.range < ARRIVAL_RANGE - 1) {
-          g.pose = 'flee';
-          g.speed = 3.3;
-          g.range += dt * g.speed;
-          yaw = g.angle + Math.PI;
-        } else g.pose = 'wait';
       } else if (g.wander > 0) {
         g.pose = 'walk';
         g.speed = g.pace;

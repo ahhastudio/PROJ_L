@@ -466,6 +466,7 @@ export class Game {
     this.visitors = new YardVisitors(this.data, this.world.yardObstacles(ARRIVAL_RANGE), this.population, this.progress.population);
     this.view.setVisitors(this.visitors.guests);
     this.effects = new Effects(this.world.field, this.rig, this.world, this.view);
+    this.view.onDefeat = (x, y, h) => this.effects.defeat(x, y, h);
     this.view.onScatter = (x, y, h, color) => this.effects.scatter(x, y, h, color);
     this.effects.impact = (kind, x, y) => {
       this.sounds.impact(kind, x - this.rig.focusX, y - this.rig.focusY, this.viewBearing);
@@ -1042,6 +1043,7 @@ export class Game {
   private fieldSeed(): number { return 1; }
 
   private worldRun(launch: Launch, stats: PartyStats, members: ClassId[], landmarksDone: string[]): RunSim {
+    this.visitors.onAttack(launch.ox, launch.oy, launch.bearing);
     const progress = { ...this.progress, landmarksDone };
     const reach = Math.max(220, stats.active.includes('priest') ? stats.priest.reach : 0);
     const load = (from: number, until: number) => corridorMonsters(this.fieldSeed(), launch.ox, launch.oy,
@@ -1182,6 +1184,7 @@ export class Game {
     // 컷인 동안 0, 큰 처치 멈춤 동안 느리게: sim 고정 단계와 이펙트가 이 시간으로 간다(실제 시간 기록은 그대로)
     const fx = this.spectacle.runDt(dt);
     this.fxDt = fx;
+    this.visitors.stepEscapes(fx);
     const cut = this.spectacle.cutIn;
     if (cut.active) this.sounds.cut(cut.count, cutActProgress(cut.count, cut.progress));
     if (wasCut && !this.spectacle.cutting) {

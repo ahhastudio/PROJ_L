@@ -59,7 +59,7 @@ interface Rec {
 }
 
 const POP_SECONDS = 0.68;
-const SCATTER_AT = 0.67;
+const SCATTER_AT = 0.51;
 interface Dying {
   actor: Actor; kind: string; t: number; pop: boolean; yaw: number; side: number;
   x: number; z: number; pivot: number; scattered: boolean;
@@ -67,6 +67,7 @@ interface Dying {
 
 export class MonsterView implements MonsterLookup {
   /** 공중에서 몸이 흩어지는 자리. */
+  onDefeat?: (wx: number, wy: number, height: number) => void;
   onScatter?: (wx: number, wy: number, height: number, color: number) => void;
   private readonly stage: Stage;
   private readonly data: GameData;
@@ -213,7 +214,13 @@ export class MonsterView implements MonsterLookup {
   onImpact(e: Extract<SimEvent, { type: 'hit' | 'kill' }>, m: Monster): void {
     if (WARD_TYPES.has(m.type)) this.ward(m, e.type === 'kill');
     const r = this.records.get(m.key);
-    if (e.type === 'kill') this.killed = true;
+    if (e.type === 'kill') {
+      this.killed = true;
+      if (!this.hidden && r && !r.special && !m.boss && !m.blocksRoad && !NO_ACTOR.has(m.type)) {
+        const target = r.visitor?.monster ?? m;
+        this.onDefeat?.(target.wx, target.wy, target.height * .86 + (r.visitor?.hop ?? 0));
+      }
+    }
     if (!r?.actor) return;
     if (e.type === 'hit') { r.actor.play('hit'); return; }
     const actor = r.actor;
@@ -277,7 +284,7 @@ export class MonsterView implements MonsterLookup {
         const v = r.visitor, actor = r.actor!;
         actor.setVisitorPose?.(v.pose, v.phase);
         actor.play(v.pose === 'sit' ? 'rest' : v.speed > 0 ? 'walk' : 'idle');
-        if (v.speed > 0) actor.setWalkSpeed?.(Math.min(1.45, v.speed));
+        if (v.speed > 0) actor.setWalkSpeed?.(v.speed);
         this.castShadow(actor, r.shadow);
         this.stage.place(actor.object, m.wx, m.wy, v.hop, v.yaw);
         actor.update(dt);
@@ -299,10 +306,10 @@ export class MonsterView implements MonsterLookup {
       dd.t += dt;
       dd.actor.update(dt);
       if (dd.pop) {
-        // 발밑이 눌리는 0.06초 뒤 뒤로 한 바퀴. 마지막에는 별과 함께 작아진다.
+        // 첫 프레임부터 위로 튀며 뒤로 한 바퀴. 마지막에는 별과 함께 작아진다.
         const body = dd.actor.object;
-        const k = THREE.MathUtils.clamp((dd.t - 0.06) / (POP_SECONDS - 0.06), 0, 1);
-        const squeeze = 1 - 0.48 * Math.sin(Math.PI * Math.min(dd.t / 0.09, 1)) + 0.23 * Math.sin(k * Math.PI * 2);
+        const k = THREE.MathUtils.clamp(dd.t / POP_SECONDS, 0, 1);
+        const squeeze = 1 - 0.32 * Math.sin(Math.PI * Math.min(dd.t / 0.07, 1)) + 0.27 * Math.sin(k * Math.PI * 2);
         const fade = 1 - THREE.MathUtils.smoothstep(k, 0.54, 1);
         const w = fade / Math.sqrt(squeeze);
         body.scale.set(w, squeeze * fade, w);
@@ -310,7 +317,7 @@ export class MonsterView implements MonsterLookup {
         body.rotation.set(-k * Math.PI * 1.85, dd.yaw, dd.side * k * 0.85, 'YXZ');
         const travel = 3.5 * k * (1 - 0.35 * k);
         const lift = THREE.MathUtils.lerp(squeeze, 1, THREE.MathUtils.smoothstep(k, 0, 0.16));
-        const height = 6.6 * k * (1 - k) + dd.pivot * lift;
+        const height = 8.8 * k * (1 - k) + dd.pivot * lift;
         const offset = this.pos.set(0, dd.pivot * body.scale.y, 0).applyQuaternion(body.quaternion);
         body.position.set(dd.x - Math.sin(dd.yaw) * travel, height, dd.z - Math.cos(dd.yaw) * travel).sub(offset);
         if (!dd.scattered && k >= SCATTER_AT) this.scatter(dd);
@@ -336,7 +343,7 @@ export class MonsterView implements MonsterLookup {
   // ── 내부 ──────────────────────────────────────────────────────
 
   private current(r: Rec): Monster | null {
-    return this.run.get(r.key) ?? r.visitor?.monster ?? r.field;
+    return r.visitor?.monster ?? this.run.get(r.key) ?? r.field;
   }
 
   /** 배우가 서는 자리: 몬스터 자리, 이벤트 대상은 소굴 입구 앞·받침돌 위. */
