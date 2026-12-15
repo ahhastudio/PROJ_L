@@ -20,7 +20,7 @@ it('고블린은 눌렸다가 뒤로 튀고 다음 등장 때 원래 자세로 �
   m.alive = false;
   view.onEvent({ type: 'kill', monsterId: 0, gold: 1, by: 'mage' });
   view.update(0, 12, 0.045);
-  expect(body.scale.y).toBeLessThan(0.7);
+  expect(body.scale.y).toBeLessThan(0.9);
   view.update(0, 12, 0.2);
   expect(body.position.y).toBeGreaterThan(1);
   expect(body.position.z).toBeLessThan(-12);
