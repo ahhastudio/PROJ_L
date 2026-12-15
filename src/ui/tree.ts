@@ -325,7 +325,7 @@ export class TreeModel {
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const DRAG_THRESHOLD = 6;
 const BRANCH_CLASS: Record<Branch, string> = {
-  sword: 'b-sword', archer: 'b-archer', mage: 'b-mage', priest: 'b-priest', combo: 'b-combo', common: 'b-common', lazy: 'b-lazy', house: 'b-house',
+  sword: 'b-sword', archer: 'b-archer', mage: 'b-mage', priest: 'b-priest', combo: 'b-combo', common: 'b-common', lazy: 'b-lazy', house: 'b-house', item: 'b-item',
 };
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
@@ -390,7 +390,7 @@ export class TreeScreen {
   private readonly buyBtn: HTMLButtonElement;
   private readonly nodes = new Map<string, NodeView>();
   private readonly edgeEls: { line: SVGGElement; from: string; to: string }[] = [];
-  private readonly faces = new Map<ClassId | 'combo', HTMLButtonElement>();
+  private readonly faces = new Map<ClassId | 'combo' | 'item', HTMLButtonElement>();
   /** 지금 보이는 노드(새로 나타난 것을 톡 튀어나오게 하려고 기억한다) */
   private shown: Set<string> | null = null;
   private glide = 0;
@@ -653,9 +653,9 @@ export class TreeScreen {
       e.line.setAttribute('class', `tree-edge ${BRANCH_CLASS[this.model.def(e.to).branch]}${open ? ' on' : ''}${path.has(e.to) && path.has(e.from) ? ' chosen' : ''}`);
     }
     for (const [cls, b] of this.faces) {
-      b.hidden = cls === 'combo' ? !this.model.data.nodes.some((n) => n.branch === 'combo' && this.shown!.has(n.id)) : !this.shown.has(FACE_NODE[cls]);
+      b.hidden = cls === 'combo' || cls === 'item' ? !this.model.data.nodes.some((n) => n.branch === cls && this.shown!.has(n.id)) : !this.shown.has(FACE_NODE[cls]);
       b.setAttribute('aria-pressed', String(!!this.model.selected && this.model.def(this.model.selected).branch === cls));
-      b.classList.toggle('off', cls !== 'combo' && cls !== 'sword' && (p.levels[FACE_NODE[cls]] ?? 0) < 1);
+      b.classList.toggle('off', cls !== 'combo' && cls !== 'item' && cls !== 'sword' && (p.levels[FACE_NODE[cls]] ?? 0) < 1);
       b.classList.toggle('can', this.model.data.nodes.some((n) => n.branch === cls && this.model.state(n.id).kind === 'affordable'));
     }
     this.renderPanel();
@@ -668,10 +668,12 @@ export class TreeScreen {
   private buildFaces(): HTMLElement {
     const box = el('div', 'tree-faces');
     box.addEventListener('pointerdown', (e) => e.stopPropagation());
-    for (const cls of [...CLASS_ORDER, 'combo'] as const) {
+    for (const cls of [...CLASS_ORDER, 'combo', 'item'] as const) {
       const b = el('button', `tree-face portrait portrait-${cls} ${BRANCH_CLASS[cls]}`, cls === 'combo' ? '★' : '');
+      // 방어 물건 단추: 베개 대포 그림
+      if (cls === 'item') b.append(skillEmblem('item_pillow'));
       b.type = 'button';
-      bindAria(b, cls);
+      bindAria(b, cls === 'item' ? 'Defense items' : cls);
       b.addEventListener('click', () => {
         const available = this.model.data.nodes.filter(n => n.branch === cls && this.shown?.has(n.id));
         // 별 단추는 가장 많은 용사가 모이는 합동기를 먼저 보여 준다.
@@ -874,7 +876,7 @@ export class TreeScreen {
     const badge = el('div', 'tree-badge ' + BRANCH_CLASS[def.branch]);
     if (d.kind !== 'locked') badge.append(skillEmblem(def.id));
     const names = el('div', 'tree-labels');
-    names.append(el('b', '', team ? tr('{0}P TEAM ATTACK', team.members.length) : def.branch.toUpperCase()),
+    names.append(el('b', '', team ? tr('{0}P TEAM ATTACK', team.members.length) : def.branch === 'item' ? tr('DEFENSE') : def.branch.toUpperCase()),
       el('h2', 'tree-name', d.title));
     badge.append(names);
     scroll.append(back, badge);

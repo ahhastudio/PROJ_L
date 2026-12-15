@@ -8,7 +8,7 @@ export function newProgress(): Progress {
   return {
     version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false, raidAtRun: 0,
     cleanup: { classes: [], remaining: 0 }, sealSeen: false, demonLordDefeated: false, castleFallen: false, foePending: null, wondersDone: [], landmarksDone: [],
-    main: 'sword', cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 }, unionSeen: false, autoFireOff: false, fog: '', raidLayouts: {}, regionsCleared: [],
+    main: 'sword', cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 }, unionSeen: false, autoFireOff: false, fog: '', raidLayouts: {}, raidSeen: false, regionsCleared: [],
   };
 }
 
@@ -27,6 +27,7 @@ export function nodePrice(p: Progress, def: NodeDef, data: GameData): number {
 /** 선행 조건: requires가 비었거나, 그중 하나라도 레벨 1 이상(OR). requiresAll이면 모두. */
 export function requirementsMet(p: Progress, def: NodeDef): boolean {
   const has = (r: string): boolean => (p.levels[r] ?? 0) >= 1;
+  if (def.afterRaid && !p.raidSeen) return false;
   return def.requires.length === 0 || (def.requiresAll ? def.requires.every(has) : def.requires.some(has));
 }
 
@@ -105,6 +106,7 @@ export function applyRaidResult(
   p: Progress, success: boolean, gold: number, unlocked: ClassId[], data: GameData, rng: Rng, foe: FoeId | null = null, bossKilled = false,
 ): ClassId[] {
   p.gold += gold;
+  p.raidSeen = true;
   if (foe) p.foePending = null;
   if (foe === 'dragon' && bossKilled) finishWonder(p, 'dragon');
   if (success) {

@@ -148,9 +148,11 @@ export interface PriestStats {
   power: number; halfWidth: number; demonMult: number; range: number;
 }
 export interface Effect { stat: string; op: 'add' | 'mul' | 'set'; value: number; }
-export type Branch = ClassId | 'combo' | 'common' | 'lazy' | 'house';
+export type Branch = ClassId | 'combo' | 'common' | 'lazy' | 'house' | 'item';
 export interface NodeDef {
   id: string; name: string; desc: string; branch: Branch; pos: [number, number];
+  /** 첫 습격을 치른 뒤에야 나타난다(방어 물건) */
+  afterRaid?: boolean;
   /** 참이면 requires가 모두 레벨 1 이상이어야 한다 */
   requiresAll?: boolean;
   requires: string[];          // 이 중 하나라도 레벨 1 이상이면 구매 가능. 빈 배열이면 처음부터 가능
@@ -369,6 +371,8 @@ export interface Progress {
   cooldowns: Record<ClassId, number>;
   /** 합동기 긴 포즈 연출을 이미 봤나(처음 한 번만 길게) */
   unionSeen: boolean;
+  /** 습격을 한 번이라도 치렀다(이기든 지든). 방어 물건 노드가 열린다. */
+  raidSeen: boolean;
   /** 플레이어가 마당 자동 발사를 꺼 두었다(단추·F 키) */
   autoFireOff: boolean;
   /** 밝혀진 지도 칸(sim/fog.ts의 글자, 비면 처음 상태) */

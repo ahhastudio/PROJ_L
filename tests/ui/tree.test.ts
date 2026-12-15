@@ -77,6 +77,29 @@ describe('보이는 노드', () => {
   });
 });
 
+describe('방어 물건 노드', () => {
+  const ITEMS = ['item_pillow', 'item_clock', 'item_fan'];
+  it('방어 물건은 집 가지와 따로 모인 한 무리다(베개 대포가 뿌리)', () => {
+    for (const id of ITEMS) expect(node(id).branch).toBe('item');
+    expect(node('item_pillow').requires).toEqual([]);
+    expect(node('item_clock').requires).toEqual(['item_pillow']);
+    expect(node('item_fan').requires).toEqual(['item_clock']);
+    expect(GAME_DATA.nodes.filter(n => n.branch === 'item').map(n => n.id).sort()).toEqual([...ITEMS].sort());
+    // 다른 가지와 자리가 겹치지 않는다
+    const taken = new Set(GAME_DATA.nodes.filter(n => n.branch !== 'item').map(n => n.pos.join(',')));
+    for (const id of ITEMS) expect(taken.has(node(id).pos.join(','))).toBe(false);
+  });
+  it('첫 습격을 치르기 전에는 숨고, 이기든 지든 치른 뒤에 나타난다', () => {
+    const p = newProgress();
+    for (const n of GAME_DATA.nodes) if (n.branch !== 'item') p.levels[n.id] = 1;
+    expect(visibleNodes(p, GAME_DATA).filter(id => ITEMS.includes(id))).toEqual([]);
+    expect(canBuy({ ...p, gold: 1e12 }, 'item_pillow', GAME_DATA)).toBe(false);
+    p.raidSeen = true;
+    expect(visibleNodes(p, GAME_DATA).filter(id => ITEMS.includes(id))).toEqual(['item_pillow']);
+    expect(canBuy({ ...p, gold: 1e12 }, 'item_pillow', GAME_DATA)).toBe(true);
+  });
+});
+
 describe('classifyNode', () => {
   const data = GAME_DATA;
   it('골드가 모자라면 too-expensive, 부족분을 알려 준다', () => {
