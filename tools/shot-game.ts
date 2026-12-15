@@ -1817,7 +1817,8 @@ const gameTitle: Scenario = async (ctx) => {
   s = await state(page);
   check(ctx, s.gold === 0 && s.runs === 0, `새 게임은 처음부터 (${s.gold}, ${s.runs})`);
   check(ctx, s.suspended && s.playTime === 0 && await page.locator('.opening').isVisible(), '새 게임 도입 중 입력과 시간 정지');
-  await page.keyboard.press('Space');
+  await page.waitForSelector('.opening[data-panel="0"]');
+  await page.keyboard.press('Escape');
   await waitState(ctx, '도입 건너뛰기', s => !s.suspended);
   s = await state(page);
   check(ctx, s.mode === 'yard' && s.charge === 0 && await page.locator('.hud-hint').isVisible(), '건너뛴 키가 발사로 이어지지 않는다');
