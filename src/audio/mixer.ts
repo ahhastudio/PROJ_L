@@ -13,10 +13,10 @@ export interface SoundOutput {
 
 // 짧은 효과는 한 번만 디코딩한다. 시작/끝을 잘라 두어 배속을 바꿔도 이웃 소리는 섞이지 않는다.
 export const MAX_VOICES = 16;
-const uiCues = new Set<Cue>(['tap', 'join', 'leave', 'denied', 'coin', 'upgrade', 'hire', 'best']);
+const uiCues = new Set<Cue>(['tap', 'menuMove', 'join', 'leave', 'denied', 'coin', 'upgrade', 'hire', 'best']);
 const foreground = new Set<Cue>(['pack', 'pierce', 'duo', 'trio', 'union', 'finale', 'roar', 'castle', 'warning', 'victory', 'defeat', 'hire', 'best', 'upgrade']);
 const cooldown: Partial<Record<Cue, number>> = {
-  tap: .11, denied: .18, coin: .68, step: .12, blast: .2, pulse: .17, hit: .12, pop: .15,
+  tap: .11, menuMove: .085, denied: .18, coin: .68, step: .12, blast: .2, pulse: .17, hit: .12, pop: .15,
   boss: .21, wood: .17, stone: .18, house: .26, castle: 1, sanctuary: .55,
   sword: .09, archer: .09, mage: .12, priest: .15, ready: .3,
 };
@@ -30,6 +30,7 @@ export class Mixer implements SoundOutput {
   private readonly voices = new Set<Voice>();
   private readonly loops = new Map<Bed, Voice>();
   private readonly last = new Map<Cue, number>();
+  private breath?: Voice;
   private readonly effects: GainNode;
   private readonly ui: GainNode;
 
@@ -68,6 +69,25 @@ export class Mixer implements SoundOutput {
     }
   }
 
+  // 숨소리는 UI나 전투 효과의 음량·동시 재생 제한과 독립된 환경음이다.
+  setBreath(volume: number, clock?: () => number): void {
+    if (!clock || !volume) {
+      if (this.breath) this.fade(this.breath);
+      this.breath = undefined;
+      return;
+    }
+    if (!this.breath) {
+      const source = this.ctx.createBufferSource(), level = this.ctx.createGain();
+      source.buffer = this.buffers.get('sleepBreath')!.takes[0];
+      source.loop = true;
+      level.gain.value = 0;
+      source.connect(level).connect(this.ctx.destination);
+      source.start(0, clock() % source.buffer.duration);
+      this.breath = { source, level };
+    }
+    this.breath.level.gain.setTargetAtTime(.085 * volume, this.ctx.currentTime, .07);
+  }
+
   private start(key: Cue, gain: number, rate: number, pan: number, loop: boolean): Voice {
     const source = this.ctx.createBufferSource(), level = this.ctx.createGain();
     // 재생이 허용된 경우에만 다음 소리로 넘어간다. 같은 효과의 모든 버전이 재생 간격을 공유한다.
@@ -88,7 +108,7 @@ export class Mixer implements SoundOutput {
     return { source, level };
   }
 
-  play(key: Cue, volume = .52, rate = 1, pan = 0): void {
+  play(key: Cue, volume = key === 'menuMove' ? .16 : .52, rate = 1, pan = 0): void {
     const now = this.ctx.currentTime;
     // 충돌이 빽빽해도 결정타·보상·경보가 들어갈 자리는 남겨 둔다.
     const limit = foreground.has(key) ? MAX_VOICES : MAX_VOICES - 3;
@@ -145,7 +165,8 @@ export class GameAudio implements SoundOutput {
   private hushed = false;
   private mapOpen = false;
   private scene: MusicScene = 'yard';
-  private pendingTapUntil = 0;
+  private breathClock?: () => number;
+  private pendingUi?: { key: 'tap' | 'menuMove'; until: number };
   private readonly data = fetch(bankUrl).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
 
   constructor(private volume: number, private musicLevel = volume,
@@ -153,7 +174,8 @@ export class GameAudio implements SoundOutput {
     for (const event of ['pointerdown', 'pointerup', 'keydown']) window.addEventListener(event, this.unlock, true);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
-        this.pendingTapUntil = 0;
+        this.pendingUi = undefined;
+        this.mixer?.setBreath(0);
         this.mixer?.stop();
         void this.ctx?.suspend().catch(() => {});
       } else if (this.ctx) this.unlock();
@@ -165,6 +187,7 @@ export class GameAudio implements SoundOutput {
     if (!this.ctx) {
       try {
         const ctx = this.ctx = new AudioContext();
+        ctx.onstatechange = () => this.syncTitleAudio();
         void fetch(themeUrl).then(async response => {
           if (!response.ok) return;
           const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
@@ -187,12 +210,25 @@ export class GameAudio implements SoundOutput {
         void this.data.then(async bytes => {
           if (!bytes) return;
           this.mixer = new Mixer(ctx, await ctx.decodeAudioData(bytes), this.volume, this.uiVolume);
-          if (performance.now() < this.pendingTapUntil) this.play('tap');
+          this.syncTitleAudio();
         }).catch(() => { /* 디코딩 실패 시 무음 */ });
       } catch { return; }
     }
     if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
   };
+
+  setTitleBreath(clock?: () => number): void {
+    this.breathClock = clock;
+    this.syncTitleAudio();
+  }
+
+  private syncTitleAudio(): void {
+    if (document.hidden || this.ctx?.state !== 'running' || !this.mixer) return;
+    this.mixer.setBreath(this.ambience, this.breathClock);
+    const cue = this.pendingUi;
+    this.pendingUi = undefined;
+    if (cue && performance.now() < cue.until) this.play(cue.key);
+  }
 
   private get musicVolume(): number { return this.musicLevel * (this.mapOpen ? .4 : this.hushed ? .15 : 1); }
 
@@ -224,14 +260,21 @@ export class GameAudio implements SoundOutput {
     this.uiVolume = uiVolume;
     this.mixScene();
     this.mixer?.setVolume(value, uiVolume);
-    if (!uiVolume) this.pendingTapUntil = 0;
+    if (!uiVolume) this.pendingUi = undefined;
+    this.syncTitleAudio();
     if (!value && !uiVolume) this.mixer?.stop();
   }
 
   play(key: Cue, volume?: number, rate?: number, pan?: number): void {
-    if (!(uiCues.has(key) ? this.uiVolume : this.volume) || document.hidden || !this.ctx) return;
-    // 첫 클릭 직후 디코딩 중인 경우만 잠깐 기다린다. 정지 중 쌓인 전투음은 재생하지 않는다.
-    if (!this.mixer && key === 'tap') this.pendingTapUntil = performance.now() + 180;
+    if (!(uiCues.has(key) ? this.uiVolume : this.volume) || document.hidden) return;
+    // 호버만으로 재생할 수 있는 환경에서도 첫 팻말 이동부터 들리게 한다.
+    if (key === 'menuMove' && !this.ctx) this.unlock();
+    if (!this.ctx) return;
+    // 첫 키 입력으로 오디오가 열릴 때만 짧게 기다린다. 뒤늦은 이동음은 확정음을 덮지 않는다.
+    if ((!this.mixer || this.ctx.state !== 'running') && (key === 'tap' || key === 'menuMove')) {
+      this.pendingUi = { key, until: performance.now() + (key === 'tap' ? 180 : 120) };
+      return;
+    }
     if (this.ctx.state === 'running') this.mixer?.play(key, volume, rate, pan);
   }
 
