@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { toonMaterial } from './toon';
 
-export function bedroom() {
+export function bedroom(night = false) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xfff8da);
   const sun = new THREE.DirectionalLight(0xffedba, 2.15);
@@ -21,18 +21,18 @@ export function bedroom() {
     return m;
   }
   // 판자 마루, 벽의 들보와 걸레받이
-  for (let i = 0; i < 20; i++) {
-    part([0xbf7046, 0xda8951, 0xd3814b][i % 3], i * .62 - 6, -.11, 1, .614, .22, 8);
+  for (let i = -12; i < 32; i++) {
+    part([0xbf7046, 0xda8951, 0xd3814b][(i + 12) % 3], i * .62 - 6, -.11, 1, .614, .22, 8);
   }
-  part(0xffdb9c, 0, 2.4, -2.22, 13, 5, .2);
-  for (const x of [-4.2, -.36, .93, 3.38, 4.8]) part(wood, x, 2, -2, .19, 4.4, .26);
-  for (const y of [.16, 3.24]) part(wood, 0, y, -2.02, 13, .3, .26);
+  part(0xffdb9c, 0, 2.4, -2.22, 28, 9, .2);
+  for (const x of [-4.2, -.36, .93, 3.38, 4.8]) part(wood, x, 3.4, -2, .19, 7, .26);
+  for (const y of [.16, 3.24]) part(wood, 0, y, -2.02, 28, .3, .26);
   for (let i = 0; i < 3; i++) part([0x873438, 0xffbe54, 0xb74036][i], 1.4, .01 + i * .01, .35, 3 - .18 * i, .012, 1.55 - .17 * i);
   // 아침 창과 양쪽으로 걷은 커튼
   part(wood, -2.25, 2.03, -1.99, 2.94, 1.95, .22);
   const sky = part(-0x94dcff, -2.25, 2.03, -1.86, 2.65, 1.71, .02);
   const sunDisc = part(-0xfff7b1, -1.68, 2.51, -1.83, .27, .27, .03, scene, ball);
-  for (let i = 0; i < 6; i++) part(-0xafce50, -3.4 + .45 * i, 1.23, -1.81, .42, .27 + .1 * (i % 3), .04, scene, ball);
+  for (let i = 0; i < 6; i++) part(night ? -0x493869 : -0xafce50, -3.4 + .45 * i, 1.23, -1.81, .42, .27 + .1 * (i % 3), .04, scene, ball);
   part(wood, -2.25, 2, -1.73, .09, 1.88, .1);
   part(wood, -2.25, 2.05, -1.73, 2.74, .1, .1);
   part(honey, -2.25, 1.11, -1.72, 3.1, .14, .42);
@@ -67,6 +67,15 @@ export function bedroom() {
   const motes = Array.from({ length: 29 }, (_, i) => part(-0xfff5ba, Math.sin(i * 3.7) * 2.9 - .6, 0, Math.cos(i * 7) * 1.5, .014, .014, .014, scene, ball));
   return {
     scene, door, shadow, sky, sunDisc, sun,
+    futon(x: number, z: number, yaw: number, color: number) {
+      const pad = new THREE.Group();
+      pad.position.set(x, 0, z);
+      pad.rotation.y = yaw;
+      scene.add(pad);
+      part(color, 0, .085, 0, 1.91, .095, 2.49, pad);
+      part(0xffedcb, 0, .158, 0, 1.83, .065, 2.39, pad);
+      for (const side of [-1, 1]) part(color, .87 * side, .195, 0, .05, .018, 2.39, pad);
+    },
     drift(t: number) { motes.forEach((m, i) => { m.position.y = (i * .673 + t * .13) % 3; }); },
     dispose() {
       cube.dispose();

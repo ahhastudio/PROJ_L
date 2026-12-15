@@ -13,7 +13,7 @@ import { Homecoming } from './homecoming';
 import { CastleBreach, ENTER_HALL, GATE_HIT } from './castle-breach';
 import { fxTime } from './toon-fx';
 
-const COLLAPSE = ENTER_HALL + 4.45, BLOCK_END = 4.6;
+const COLLAPSE = ENTER_HALL + 4.45, BLOCK_END = 4.6, HOME_SECONDS = 5.6;
 const ease = T.MathUtils.smoothstep;
 
 /** 판 결과를 저장한 뒤에만 시작한다. 패널에서 계속하기를 누를 때까지 마지막 장면을 유지한다. */
@@ -61,11 +61,11 @@ export class Finale {
 
   get atHome(): boolean { return this.won && this.time >= this.homeAt; }
 
-  get done(): boolean { return this.time >= (this.won ? this.homeAt + 4.45 : BLOCK_END); }
+  get done(): boolean { return this.time >= (this.won ? this.homeAt + HOME_SECONDS : BLOCK_END); }
 
   update(dt: number): void {
     const was = this.time, cam = this.stage.camera;
-    const t = this.time = this.skip ? (this.won ? this.homeAt + 4.45 : BLOCK_END) : was + dt;
+    const t = this.time = this.skip ? (this.won ? this.homeAt + HOME_SECONDS : BLOCK_END) : was + dt;
     const crossed = (at: number) => !this.skip && was < at && t >= at;
     const hall = t - (this.won ? ENTER_HALL : 0);
     if (this.won && crossed(GATE_HIT)) this.audio.play('stone', .95, .72);
@@ -75,7 +75,7 @@ export class Finale {
     if (crossed(COLLAPSE) && this.won) this.audio.play('castle', .94);
     const end = t - this.homeAt;
     this.message.hidden = this.won || t < 1.42;
-    this.logo.hidden = !this.won || end < 3;
+    this.logo.hidden = !this.won || end < 3.72;
     this.skipHint.hidden = this.done;
     const pulse = (d: number, width: number) => 1 - ease(Math.abs(d), 0, width);
     const impact = (this.won ? .36 : .72) * pulse(hall - 1.25, .22);
@@ -112,7 +112,7 @@ export class Finale {
         this.audio.play('victory', .68);
       }
       for (let i = 0; i < 5; i++) if (crossed(this.homeAt + .55 * i)) this.audio.play('pop', .29, 1 + .07 * i);
-      if (crossed(this.homeAt + 2.42)) this.audio.play('step', .32, .66);
+      for (const at of [1.44, 1.94, 2.44]) if (crossed(this.homeAt + at)) this.audio.play('step', .25, .7);
       this.home.update(end, dt, cam);
     }
   }

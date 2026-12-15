@@ -11,6 +11,7 @@ import type { Actor } from './assets';
 import type { Party } from './actors';
 import type { CameraRig } from './camera';
 import { BeastPack } from './beasts';
+import { GUARDIANS } from '../ui/seals';
 import { ChargeFx } from './charge-fx';
 import { CUTIN_LAYER, CutInRenderer, cutActProgress, orderCutCast } from './cut-in';
 import type { ImpactSink } from './effects';
@@ -174,6 +175,7 @@ export class SpectacleView implements ImpactSink {
     for (const m of cast) {
       const i = this.cutObjects.length;
       this.screen.state.cutColors[i].set(this.t.colors[m.cls]);
+      if (cast.length === 4) srgbColor(GUARDIANS[m.cls][1], this.screen.state.squadLight[i]);
       if (cast.length === 4 && open.includes(m.cls) && this.spirits.ready) this.panels[i] = m.cls;
       if (hasTeamCut(cast.length)) {
         this.cutActors.push(m.actor);
@@ -287,7 +289,7 @@ export class SpectacleView implements ImpactSink {
       this.firstCutFrame = false;
       try {
         this.cutActors.forEach((a, i) => a.setCutPose?.(t, i, this.cutActors.length));
-        this.cutRenderer.render(this.cutObjects, t, this.party.members.map((m) => m.actor.object), this.panels);
+        this.cutRenderer.render(this.cutObjects, t, this.party.members.map((m) => m.actor.object), this.panels, this.screen.state.squadHands);
         if (this.cutActors.length === 2) this.screen.state.duoHands.copy(this.cutRenderer.hands);
       } finally {
         for (const a of this.cutActors) a.setCutPose?.(null);

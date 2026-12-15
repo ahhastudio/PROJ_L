@@ -15,9 +15,18 @@ const PULL_SECONDS = 0.55;
 export class Bed {
   readonly group = new THREE.Group();
   private readonly quilt = new THREE.Group();
+  private readonly pillow: THREE.Mesh;
 
-  constructor() {
-    const pillow = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12).scale(0.72, 0.15, 0.42), toonMaterial(0xfff6e6));
+  constructor(shared?: Bed) {
+    if (shared) {
+      // 침실의 손님 이불은 검사와 형상·재질만 공유하고 각자 다른 박자로 움직인다.
+      this.quilt.copy(shared.quilt);
+      this.pillow = shared.pillow.clone();
+      this.group.add(this.pillow, this.quilt);
+      this.update(0);
+      return;
+    }
+    const pillow = this.pillow = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12).scale(0.72, 0.15, 0.42), toonMaterial(0xfff6e6));
     pillow.position.set(0, 0.12, -0.62);
     addOutline(pillow, 0.03);
     const cloth = new THREE.Mesh(quiltGeometry(), toonMaterial(0xffffff));

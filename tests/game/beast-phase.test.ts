@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BeastFlight, SOLO_SECONDS, beastCamera, beastPhase, beastSeconds } from '../../src/beast-phase';
 import { CLASS_ORDER } from '../../src/sim/types';
-import { chaseView } from '../../src/chase';
+import { chaseView, TEAM_SIDE } from '../../src/chase';
 
 const BEAST_SECONDS = beastSeconds(4), GROUP = 4 * SOLO_SECONDS;
 const at = (s: number) => beastPhase(s, 4);
@@ -39,20 +39,24 @@ describe('신수 연출의 박자', () => {
     }
   });
 
-  it('카메라는 늘 뒤에서 앞을 보고, 옆 뒤에서 시작해 추적 구도로 끝난다', () => {
-    expect(beastCamera(0, CLASS_ORDER).right).toBeGreaterThan(6);
-    for (let i = 0; i < 4; i++) expect(beastCamera((i + 0.5) * SOLO_SECONDS, CLASS_ORDER).right).toBeGreaterThan(6);
-    for (let s = 0; s <= BEAST_SECONDS; s += 0.1) {
-      const c = beastCamera(s, CLASS_ORDER);
-      expect(c.ahead).toBeLessThan(-1);
-      expect(c.look).toBeGreaterThan(0);
-      expect(c.up).toBeGreaterThan(1);
+  it.each([2, 3])('%i인 개별 컷 이후 측면에서 발사 사선까지 돌고 그 각도를 유지한다', count => {
+    const cast = CLASS_ORDER.slice(0, count), start = count * SOLO_SECONDS;
+    for (let i = 0; i < count; i++) expect(beastCamera((i + .5) * SOLO_SECONDS, cast).right).toBeGreaterThan(6);
+    const side = beastCamera(start + .2, cast);
+    expect(side.ahead).toBeCloseTo(0);
+    expect(side.right).toBeGreaterThan(10);
+    let angle = 0;
+    for (let s = start; s < beastSeconds(count); s += .03) {
+      const c = beastCamera(s, cast), yaw = Math.atan2(-c.ahead, c.right);
+      expect(yaw).toBeGreaterThanOrEqual(angle - 1e-6);
+      expect(yaw).toBeLessThanOrEqual(Math.atan(1 / TEAM_SIDE) + 1e-6);
+      angle = yaw;
     }
-    const end = beastCamera(BEAST_SECONDS, CLASS_ORDER), chase = chaseView(0);
+    const end = beastCamera(beastSeconds(count), cast), chase = chaseView(0);
     expect(end.ahead).toBeCloseTo(-chase.back);
-    expect(end.up).toBeCloseTo(chase.up);
+    expect(end.up).toBeCloseTo(chase.up * .85);
     expect(end.look).toBeCloseTo(chase.ahead);
-    expect(Math.abs(end.right)).toBeLessThan(0.5);
+    expect(end.right).toBeCloseTo(chase.back * TEAM_SIDE);
   });
 });
 
@@ -106,7 +110,7 @@ describe('4인 합동기의 신수 대열', () => {
     expect(camera(end, .46).lookY).toBeCloseTo(chaseView(0).lookY);
   });
 
-  it.each([1, 2, 3, 4])('신수 %i마리가 정면에서 함께 달리고 카메라가 옆을 지나 뒤에 도착하면 합쳐진다', count => {
+  it.each([1, 2, 3, 4])('신수 %i마리가 정면에서 함께 달리고 카메라가 옆을 지나 사선에서 합쳐진다', count => {
     const cast = CLASS_ORDER.slice(0, count);
     const end = beastSeconds(count, true);
     expect(beastPhase(0, count, true)).toMatchObject({ solo: -1, grow: 1, light: 0 });
@@ -121,7 +125,7 @@ describe('4인 합동기의 신수 대열', () => {
     expect(beastPhase(end, count, true).twist).toBe(1);
     const rear = beastCamera(end, cast, true);
     expect(rear.ahead).toBeCloseTo(-chaseView(0).back);
-    expect(rear.right).toBeCloseTo(0);
+    expect(rear.right).toBeCloseTo(chaseView(0).back * TEAM_SIDE);
     expect(rear.look).toBeCloseTo(chaseView(0).ahead);
   });
 });

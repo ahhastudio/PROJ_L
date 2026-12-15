@@ -92,7 +92,7 @@ export class CastleBreach {
     const tall = Math.max(0, 1 - cam.aspect);
     const shakeY = shake * Math.sin(h * 65) * 2.4 * (1 - ease(Math.abs(h), 0, .23));
     const back = this.eye.z - this.start.z;
-    cam.position.set(lerp(this.eye.x, 84 + tall * 14, lift) - (76 + tall * 14) * dive,
+    cam.position.set(lerp(this.eye.x, 84 + tall * 14, lift) - (64 + tall * 14) * dive,
       lerp(this.eye.y, 61, lift) - 30 * dive + shakeY,
       z + lerp(back, 129 + 60 * tall, lift) - (81 + 60 * tall) * dive);
     cam.fov = lerp(this.fov, 53 + 46 * tall, lift);
