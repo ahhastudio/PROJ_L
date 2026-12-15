@@ -10,7 +10,9 @@ const GATE_FACE = 25, TIP_LENGTH = 27;
 const BEAM_HEIGHT = 12, BEAM_WIDTH = 6.4, BEAM_LENGTH = BEAM_WIDTH * 1.36;
 const CONTACT = GATE_FACE + TIP_LENGTH;
 const gateDistance = (tall: number) => 191 + 65 * tall;
-const beamZ = (h: number) => 30 - 64 * Math.min(h, 0) - 30 * ease(h, 0, .16) - 10 * ease(h, 1.55, 2.45);
+// 선두는 피격 후에도 같은 방향으로 진행한다. 소멸 후반에는 긴 꼬리까지 왕좌 뒤로 빠져나간다.
+export const STRIKE_Y = 9.3;
+const beamZ = (h: number) => 30 - 64 * h - 117 * Math.max(0, h - 1.15) ** 2;
 const gateFov = (tall: number) => Math.min(90, 53 + 60 * tall);
 const eye = new T.Vector3(), center = new T.Vector3();
 
@@ -62,13 +64,11 @@ export function frameStrike(cam: T.PerspectiveCamera, rotation: T.Quaternion, ha
 }
 
 export function strikeLord(shot: ProjVisual, dt: number, h: number): void {
-  // 섬광 속에서 송곳만 걷어내고, 소멸이 끝날 때까지 광선의 심을 몸통에 고정한다.
-  const contact = ease(h, 0, .16);
-  driveBeam(shot, dt, lerp(BEAM_HEIGHT, 9.3, contact), beamZ(h));
+  driveBeam(shot, dt, lerp(BEAM_HEIGHT, STRIKE_Y, ease(h, -.35, .1)), beamZ(h));
+  // 확대할 때 평면 잔광이 입체 광선의 양쪽으로 튀어나오지 않도록 폭을 맞춘다.
+  const contact = ease(h, .06, .64);
   if (shot.beamContact) shot.beamContact.value = contact;
-  if (shot.streak) shot.streak.scale.x *= 1 - .88 * contact;
-  if (shot.drill) shot.drill.visible = h < .08;
-  shot.anim[0].visible = shot.anim[1].visible = shot.anim[3].visible = h < .08;
+  if (shot.streak) shot.streak.scale.x *= lerp(1, .32, contact);
 }
 
 /** 합체한 광선을 그대로 빌린다. 비행 중의 나선 위상과 색은 바꾸지 않는다. */
@@ -102,7 +102,7 @@ export class CastleBreach {
       const originalScale = wake.scale.clone(), visible = wake.visible;
       this.restore.push(() => { wake.scale.copy(originalScale); wake.visible = visible; });
     }
-    const head = [shot.anim[0], shot.anim[1], shot.anim[3], shot.drill];
+    const head = [shot.anim[0], shot.anim[1], shot.anim[3]];
     for (const part of head) if (part) {
       const visible = part.visible;
       this.restore.push(() => { part.visible = visible; });

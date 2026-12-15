@@ -17,7 +17,7 @@ import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
 import { BeastPack } from './beasts';
 import { frameGateApproach } from './castle-breach';
-import { SQUAD_CADENCE } from './guardian-gait';
+import { SQUAD_TEMPO, squadStride } from './guardian-gait';
 import { beastPhase, beastSeconds, orbitSpin } from '../beast-phase';
 import { MAKERS, animateRush, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
@@ -812,7 +812,9 @@ export class Effects {
     this.time += dt;
     const t = fxTime.value = this.time;
     for (const v of this.visuals.values()) {
-      if (v.age !== undefined && !this.holdBeasts) v.age += dt;
+      if (v.age !== undefined && !this.holdBeasts) {
+        v.age += dt * (v.beastList?.length === 4 ? SQUAD_TEMPO : 1);
+      }
       this.animateVisual(v, t);
       if (v.cls === 'union' && v.wx !== undefined) this.unionRush(v, dt);
     }
@@ -875,7 +877,7 @@ export class Effects {
         const radius = v.body ? THREE.MathUtils.lerp(UNION_SPIRAL_RADIUS, 3.22, ph.twist)
           : THREE.MathUtils.lerp(UNION_SPIRAL_RADIUS + 1, SQUAD_ORBIT, ph.twist);
         // 분할 컷의 발 구름부터 이어 간다. 다음 공격에 이전 판의 전체 시계가 섞이지 않게 한다.
-        const stride = count === 4 && Number.isFinite(age) ? age * SQUAD_CADENCE + 3.31 : t;
+        const stride = count === 4 && Number.isFinite(age) ? squadStride(age / SQUAD_TEMPO) : t;
         v.beasts.update(ph, stride, spin, radius / g, !v.body || orbit, orbit ? v.group.position.y / (scale * g) : undefined);
       }
       if (v.beasts && this.holdBeasts) v.beasts.group.visible = false;

@@ -1,7 +1,7 @@
 // 마왕의 왕좌와 결계. 트레일러의 정면 표정과 재가 되는 효과를 실제 피격 시각에 맞춘다.
 import * as T from 'three';
 import type { ClassId } from '../sim/types';
-import { frameStrike, LORD_HIT, strikeLord } from './castle-breach';
+import { frameStrike, LORD_HIT, STRIKE_Y, strikeLord } from './castle-breach';
 import { cracks, drawSeals } from '../ui/seals';
 import { createActor } from './assets';
 import type { ProjVisual } from './skill-visuals';
@@ -88,6 +88,7 @@ export class LordScene {
   private readonly turn = new T.Quaternion();
   private readonly burn = { value: -1 };
   private readonly room = new T.Group();
+  private readonly breach = { value: 0 };
   private readonly afterglow = new T.Color(0xfff8df);
   private readonly ward;
   private readonly key = new T.DirectionalLight(0xffecce, 1.7);
@@ -108,7 +109,7 @@ export class LordScene {
     scene.background = new T.Color(0x2a0c27);
     this.key.position.set(3, 6, 14);
     scene.add(this.set, body, this.key, new T.HemisphereLight(0xffdcdf, 0xdd4676, 1.25));
-    this.impact.position.set(0, 9.3, 2);
+    this.impact.position.set(0, STRIKE_Y, 2);
     this.impact.renderOrder = 91;
     this.set.add(this.ward, this.sparks, this.room, this.impact);
     this.sparks.frustumCulled = false;
@@ -118,6 +119,22 @@ export class LordScene {
     }
     const box = (x: number, y: number, z: number, w: number, h: number, d: number, color: number) => {
       const m = new T.Mesh(new T.BoxGeometry(w, h, d), toonMaterial(color));
+      // 왕좌와 뒷벽도 같은 축으로 관통해야 뒤로 빠져나가는 나선이 가려지지 않는다.
+      if (win && z < 0) {
+        m.material.onBeforeCompile = shader => {
+          shader.uniforms.breach = this.breach;
+          shader.vertexShader = 'varying vec2 strike;\n' + shader.vertexShader.replace('#include <project_vertex>',
+            `#include <project_vertex>\nstrike=(modelMatrix*vec4(transformed,1.)).xy-vec2(0.,${STRIKE_Y});`);
+          shader.fragmentShader = 'varying vec2 strike; uniform float breach;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
+            if (breach > 0.) {
+              float a = atan(strike.y, strike.x);
+              float edge = length(strike) - breach * (1. + .06*sin(13.*a) + .04*cos(27.*a));
+              if (edge < 0.) discard;
+              outgoingLight += vec3(1.5,.61,.13) * (1. - smoothstep(0., 3., edge));
+            }
+            #include <opaque_fragment>`);
+        };
+      }
       m.position.set(x, y, z); this.room.add(m); return m;
     };
     box(0, -1, 0, 230, 2, 300, 0x391832);
@@ -228,6 +245,7 @@ export class LordScene {
     this.key.intensity = 1.8 + 5 * Math.exp(-Math.abs(h) * 9) + (win ? 1.7 * ease(h, -.25, 1.05) : 0);
     this.burn.value = win && h > .23 ? ease(h, .23, 2.93) : -1;
     if (win) {
+      this.breach.value = 28 * ease(h, .14, .68);
       const light = ease(h, -.08, 2.55);
       for (const child of this.room.children) {
         const m = (child as T.Mesh<T.BoxGeometry, T.MeshToonMaterial>).material;
