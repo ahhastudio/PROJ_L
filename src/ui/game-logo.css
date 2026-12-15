@@ -1,18 +1,9 @@
-.game-logo { container-type: inline-size; pointer-events: none; }
-.game-logo img { display: block; width: 100%; }
-.game-logo strong { display: none; }
-.game-logo:lang(zh-CN) strong {
-  position: relative; display: flex; align-items: center; justify-content: center;
-  width: max-content; margin: -.43em auto 0; padding: .1em .86em .19em;
-  color: #fff2cc; background: #241828;
-  font: 900 8cqw/1.12 "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-  white-space: nowrap; letter-spacing: .065em; text-shadow: 0 .055em #b65c28;
-  transform: rotate(-2deg) skewX(-6deg);
-  clip-path: polygon(0 5%, 48% 0, 100% 4%, 95% 50%, 99% 91%, 63% 100%, 1% 95%, 5% 48%);
+.game-logo {
+  pointer-events: none;
+  aspect-ratio: 1167 / 300;
+  background: url('./title/logo.webp') center / contain no-repeat;
 }
-.game-logo strong::before, .game-logo strong::after {
-  content: ''; position: absolute; width: .25em; height: .25em;
-  background: #ffca32; transform: rotate(45deg);
+.game-logo:lang(zh-CN) {
+  aspect-ratio: 2172 / 596;
+  background-image: url('./title/logo-zh-CN.webp');
 }
-.game-logo strong::before { left: .5em; }
-.game-logo strong::after { right: .5em; }
