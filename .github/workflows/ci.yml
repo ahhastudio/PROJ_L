@@ -43,3 +43,7 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+      - name: Link guardian comparison
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: echo "[신수 비교 페이지 열기](${PAGE_URL%/}/guardian.html)" >> "$GITHUB_STEP_SUMMARY"
