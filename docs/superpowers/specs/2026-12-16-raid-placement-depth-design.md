@@ -16,7 +16,7 @@ Goal: placement gives real choices (how many where, which way, how to bend the f
 1. **Heroes stay one each.** Only items multiply.
 2. **Copies follow the item's skill level:** Lv 1–2 → 1 copy, Lv 3–4 → 2 copies, Lv 5 → 3 copies. No new tree nodes for counts.
 3. **New items: Sofa Barricade and Sprinkler.**
-4. **Hero aim is a hard arc:** a hero fires only inside the arc they face, and gets a bonus in return.
+4. **Hero aim is a keyhole:** a companion hero fires in any direction inside a small circle around them, and beyond that circle only inside the arc they face, out to full range. Shots at targets inside the arc get a bonus. (The user's answer after review showed that a pure arc would leave monsters gnawing the fence untouched: "a narrow circle around them + long range in one direction".)
 
 ## Non-goals
 
@@ -28,7 +28,7 @@ Goal: placement gives real choices (how many where, which way, how to bend the f
 
 ## Anti-goals
 
-- A player who never touches the aim handle must not end up worse off than today in an ordinary raid: default facing has to be sensible.
+- A player who never touches the aim handle must still get a sensible defense: default facing points away from the house, and the near circle lets front-row heroes keep shooting monsters at the fence.
 - No guide text on the play screen (project rule). Every new control must explain itself by shape.
 - Placement must never make a raid unwinnable or unloseable by sealing the map.
 
@@ -56,9 +56,9 @@ A placed thing is an **instance**: heroes keep their class id as key (`sword`), 
 Things with a facing: the four heroes (as companions), Electric Fan, Sofa Barricade. Pillow Cannon, Alarm Clock and Sprinkler have none.
 
 - **Default facing:** straight away from the house through the instance's position (what the fan does today).
-- **Heroes (companions):** `target()` only considers monsters whose bearing from the hero is within `raid.aim.half` of the facing. Starting values: `half = 0.9` rad (about 103° total arc), and shots fired under the arc rule get `raid.aim.power = 1.25` × power. Target choice inside the arc is unchanged (sword/priest nearest, archer closest to the house, mage densest).
+- **Heroes (companions):** `target()` considers a monster in range only if it is within `raid.aim.near` metres of the hero (any direction) or its bearing from the hero is within `raid.aim.half` of the facing. Starting values: `near = 24` m, `half = 0.9` rad (about 103° total arc). A shot at a target inside the arc (near or far) gets `raid.aim.power = 1.25` × power; a near-circle shot outside the arc gets normal power. Target choice among allowed monsters is unchanged (sword/priest nearest, archer closest to the house, mage densest).
 - **Main hero:** unaffected; no arc, no bonus.
-- **Fan:** the breeze cone points along its facing instead of always outward.
+- **Fan:** the breeze cone points along its facing instead of always outward. Overlapping breezes from several fans do not multiply: a monster in any cone gets the slow once.
 - **Sofa:** the facing sets which way the sofa looks; the wall runs perpendicular to it.
 
 ### 4. Sofa Barricade (`sofa`)
@@ -69,7 +69,7 @@ A low wall that bends the flow.
 - Cells become solid for monsters (they path around it through the existing flow field).
 - Hero shots and item projectiles fly over it: it does not block `shotLimit`/`covered`, and blasts do not carve it. It is marked with a new surface code so those checks can tell it from a wall.
 - It lasts the whole raid and is removed when the raid ends (the grid is rebuilt per raid).
-- **Placement rule:** every cell of the run must be open ground inside the placement zone, not under another instance, and the wall must not cut the house off: after adding the cells, the monster entry band must still have a route to the house. Otherwise the drop is refused like any other bad spot. Rotating a placed sofa is refused the same way if the new run does not fit.
+- **Placement rule:** every cell of the run must be at least 26 m from the house (inside 25 m monsters steer straight at the house and ignore walls, so a sofa there would do nothing), open ground inside the placement zone, not under another instance, and the wall must not cut the house off: after adding the cells, the monster entry band must still have a route to the house. Otherwise the drop is refused like any other bad spot. Rotating a placed sofa is refused the same way if the new run does not fit.
 - Other instances cannot be placed on sofa cells.
 
 ### 5. Sprinkler (`sprinkler`)
@@ -94,8 +94,13 @@ All five item descriptions say what a level does and that Lv 3 and Lv 5 add anot
 - One pad per owned instance (up to 4 heroes + 15 items). Pads of the same item look the same; no numbering.
 - Dragging or tap-then-tap moves an instance exactly as today.
 - **Aim handle:** every instance with a facing shows, while the placement screen is open, a ground wedge for its arc (heroes: firing arc out to their range; fan: breeze cone; sofa: the wall run itself as a bar) and a round handle at the wedge tip. Dragging the handle turns the facing toward the pointer. Mouse wheel over a pad or while dragging it turns it in 15° steps.
+- The wedge for a hero is the keyhole: the near circle plus the arc out to the hero's range.
 - The hover preview while dragging shows the same wedge/bar and turns red when the spot is refused.
 - Every successful move or turn saves the layout immediately (as moves do today).
+
+### 7b. Placement time
+
+`raid.placeSeconds` goes from 20 to 45: there are up to 19 pads and 10 aim handles now. The Start button still skips the wait.
 
 ### 8. During the raid
 
@@ -106,7 +111,7 @@ All five item descriptions say what a level does and that Lv 3 and Lv 5 add anot
 ## Approaches considered
 
 - **Copies:** (a) by skill level — picked by the user: no new nodes, levels feel bigger; (b) separate "one more" nodes — five more tree nodes for little gain; (c) one shared cap across items — more choice but needs a loadout screen.
-- **Aim:** (a) hard arc with a bonus — picked by the user: deepest placement choice; (b) preferred direction with fallback — safer but the choice barely matters; (c) only the fan turns — smallest change.
+- **Aim:** (a) hard arc with a bonus — picked by the user, then refined by them into the keyhole (near circle + arc) so the fence is still defended; (b) preferred direction with fallback — safer but the choice barely matters; (c) only the fan turns — smallest change.
 - **Sofa as grid cells vs. a separate obstacle list:** grid cells reuse the flow field, the cell cap and the body renderer's wall callback with no new collision code. A separate list would need its own avoidance. Grid cells picked.
 - **Sofa durability:** indestructible with a no-seal rule (picked: deterministic, simple) vs. monsters gnawing it down (needs passable-at-a-cost routing in the fluid sim; deferred).
 - **Aim control:** a draggable handle on the ground (picked: self-explanatory without text, works with touch) vs. right-drag or keys only (invisible without a hint).
