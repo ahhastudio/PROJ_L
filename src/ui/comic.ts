@@ -3,6 +3,7 @@ import './raid-order.css';
 
 type Panel = {
   seconds: number;
+  effect?: (art: HTMLElement) => (seconds: number) => void;
   sounds?: readonly (readonly [Cue, number, number])[];
 } & ({ voice: string; line: string } | { voice?: never; line?: never });
 
@@ -22,6 +23,7 @@ export class Comic {
   private elapsed = 0;
   private next = false;
   private done = false;
+  private effect?: (seconds: number) => void;
 
   constructor(parent: HTMLElement, private readonly audio: SoundOutput,
               private readonly translate: (line: string) => string,
@@ -67,11 +69,13 @@ export class Comic {
     stage.querySelector('.ro-dialogue')?.remove();
     const frame = document.createElement('div');
     frame.className = 'ro-frame ro-art-' + i;
-    frame.innerHTML = '<div></div>';
+    const art = document.createElement('div');
+    frame.append(art);
     stage.append(frame);
     this.root.dataset.panel = String(i);
     this.root.querySelectorAll('.ro-steps i').forEach((step, k) => step.classList.toggle('read', k <= i));
     const panel = this.story.panels[i];
+    this.effect = panel.effect?.(art);
     for (const cue of panel.sounds ?? []) this.audio.play(...cue);
     if (!panel.line) return;
     const bubble = document.createElement('div');
@@ -99,6 +103,7 @@ export class Comic {
       else this.done = true;
     }
     if (this.done) this.root.remove();
+    else this.effect?.(this.elapsed);
     return this.done;
   }
 }
