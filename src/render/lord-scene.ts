@@ -1,7 +1,7 @@
 // 마왕의 왕좌와 결계. 트레일러의 정면 표정과 재가 되는 효과를 실제 피격 시각에 맞춘다.
 import * as T from 'three';
 import type { ClassId } from '../sim/types';
-import { driveBeam } from './castle-breach';
+import { frameStrike, LORD_HIT, strikeLord } from './castle-breach';
 import { cracks, drawSeals } from '../ui/seals';
 import { createActor } from './assets';
 import type { ProjVisual } from './skill-visuals';
@@ -117,7 +117,7 @@ export class LordScene {
   private readonly shotParent;
   private hit = false;
 
-  constructor(awake: readonly ClassId[], private readonly shot: ProjVisual | undefined) {
+  constructor(awake: readonly ClassId[], private readonly shot: ProjVisual | undefined, private readonly rotation: T.Quaternion) {
     const scene = this.scene, body = this.actor.object;
     this.ward = barrier(awake);
     this.ward.position.set(0, 12, 8);
@@ -203,7 +203,7 @@ export class LordScene {
   }
 
   update(t: number, dt: number, win: boolean, cam: T.PerspectiveCamera): void {
-    const h = t - 1.25, body = this.actor.object;
+    const h = t - LORD_HIT, body = this.actor.object;
     if (win && h >= 0 && !this.hit) { this.hit = true; this.actor.play('hit', false); }
     if (win && t >= .64 && !this.hit) this.actor.play('idle');
     this.actor.update(this.hit ? dt * .045 : dt);
@@ -225,11 +225,7 @@ export class LordScene {
     const shot = this.shot;
     if (shot && win) {
       // 충돌 직후 나선이 왕좌 너머로 빠져나가며 밝은 잔광 속에서 얼굴이 드러난다.
-      const pierce = ease(h, .03, .62);
-      driveBeam(shot, dt, 12, 30 - 64 * h - 159 * pierce, 3.5 + 3.25 * ease(h, -.21, .06));
-      shot.group.scale.z = 7.35 + 1.8 * ease(h, -.21, .06);
-      shot.group.scale.multiplyScalar(1 - ease(h, .25, .45));
-      shot.group.visible = h < .45;
+      strikeLord(shot, dt, h);
     } else if (shot) {
       shot.group.visible = t >= .64 && h < .01;
       shot.group.position.set(0, 12, 55 - 46 * ease(t, .62, 1.25));
@@ -255,19 +251,13 @@ export class LordScene {
       (this.scene.background as T.Color).setHex(0x2a0c27).lerp(this.flashColor, light);
     }
     this.particles(h, win);
+    if (win) {
+      frameStrike(cam, this.rotation, t);
+      return;
+    }
     cam.fov = Math.min(90, 51 * Math.max(1, 1.25 / cam.aspect));
     cam.updateProjectionMatrix();
-    if (win) {
-      // 광선 뒤에서 성문을 통과한 각도를 고정하고 그 축을 따라 마왕에게 접근한다.
-      const advance = ease(t, 0, 1.48), close = ease(h, .25, 1.38), release = ease(h, 1.56, 2.99);
-      const tall = Math.max(0, 1 - cam.aspect);
-      const distance = (161 - 92 * advance - 55 * close + 11 * release) * (1 + .32 * tall);
-      const x = -(14 - 8 * tall) * (1 - advance) - 5 * advance * (1 - close);
-      const y = 12 + 3.6 * close;
-      const z = 3 - 6 * close;
-      cam.position.set(x + .46 * distance, y + 14 * (1 - advance) - 3.8 * close, z + distance);
-      cam.lookAt(x, y, z);
-    } else if (t < .64) {
+    if (t < .64) {
       cam.position.set(2, 13, 20 - t * 5); cam.lookAt(0, 14, 0);
     } else if (h < .08) {
       cam.position.set(39, 14, 36 - 20 * t); cam.lookAt(0, 12, 11 - 6 * h);

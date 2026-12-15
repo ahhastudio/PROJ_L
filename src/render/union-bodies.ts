@@ -213,25 +213,24 @@ const BUILD: Record<string, (g: THREE.Group) => UnionBody['update']> = {
       });
     };
   },
-  // 불똥 화살비: 각기 다른 높이에서 한 곳을 향해 비스듬히 내리꽂히는 유성 화살.
+  // 불똥 화살비: 선두를 중심으로 아홉 발이 진행 축과 평행하게 날고 불꼬리만 맥동한다.
   archer_mage(g) {
-    const head = new THREE.OctahedronGeometry(1).scale(.37, .37, 1.18);
-    const arrows = [-1, .25, .74, -.48, 1, -.1, -.75, .5, 0].map((lane, i) => {
+    const head = new THREE.OctahedronGeometry(1).scale(.42, .42, 1.3);
+    const arrows = Array.from({ length: 9 }, (_, i) => {
+      const lane = i - 4, rank = Math.abs(lane);
       const a = new THREE.Group();
-      solid(a, head, 0xffd24c, [0, 0, -.34], 0xb94000);
+      a.position.set(lane * 1.48, rank % 2 ? 1.42 : .22, -3.9 + rank * 1.23);
+      a.scale.setScalar(rank ? 1.04 : 1.59);
+      solid(a, head, 0xffdc5a, [0, 0, -.48], 0xb94000);
       const tail = makeBeam(FIRE, 9);
-      tail.scale.set(.32, .32, .53);
+      tail.scale.set(.34, .34, .8);
       a.add(tail);
       halo(a, 0xff4d13, 2.1);
       g.add(a);
-      return { a, lane, phase: i / 9 };
+      return { tail, rank };
     });
-    return (t) => arrows.forEach(({ a, lane, phase }) => {
-      const k = (t * 1.18 + phase) % 1;
-      const drop = k * k;
-      a.position.set(lane * (5.4 - 1.6 * drop), 4.75 - 6.3 * drop, .85 - 5.45 * k);
-      a.rotation.set(-Math.atan(.6 + 2.1 * k), lane * .2, 0, 'YXZ');
-      a.scale.setScalar(1.25 * THREE.MathUtils.smoothstep(k, 0, .18) * (1 - THREE.MathUtils.smoothstep(k, .85, 1)));
+    return (t) => arrows.forEach(({ tail, rank }) => {
+      tail.scale.z = .85 + .16 * Math.sin(t * 13 - rank * 1.3);
     });
   },
   // 빛줄기 화살: 별 모양 조준진을 관통하는 한 발. 마름모 깃이 빛의 축을 따라 흐른다.
