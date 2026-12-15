@@ -1,0 +1,109 @@
+// 무리를 그리는 몸: 그림은 자기 몬스터가 실제로 움직인 만큼 그대로 움직인다(순간 이동 없음).
+// 계산에서 한 칸에 몸이 들어가는 만큼만 서므로 모든 마리를 그리고, 그린 몸끼리만 살짝 밀어내 겹치지 않게 한다.
+import { BODY, HALF, WIDTH } from '../sim/flood';
+
+const BACK = 30;
+const COLS = Math.ceil(WIDTH / BODY) + 4, ROWS = Math.ceil((WIDTH + BACK) / BODY) + 4;
+/** 한 박자에 실제 위치 쪽으로 당기는 몫(밀려난 몸이 제 몬스터 곁으로 돌아오게) */
+const PULL = .12;
+/** 겹친 만큼 한 번에 풀어내는 몫(한꺼번에 튀지 않게) */
+const RELAX = .9;
+/** 한 박자에 흐려지거나 나타나는 양(5박자 = 0.25초) */
+const FADE = .2;
+/** 한 칸에서 살펴보는 몸의 수 상한 */
+const MANY = 12;
+/** 한 박자에 밀어내는 횟수 */
+const PASSES = 1;
+/** 앞쪽 이웃 칸: 오른쪽, 아랫줄 왼쪽·가운데·오른쪽 */
+const AHEAD = [1, COLS - 1, COLS, COLS + 1];
+
+function cellOf(x: number, d: number): number {
+  const c = Math.min(COLS - 1, Math.max(0, Math.floor((x + HALF) / BODY) + 2));
+  const r = Math.min(ROWS - 1, Math.max(0, Math.floor((d + BACK) / BODY) + 2));
+  return r * COLS + c;
+}
+
+export class FloodBodies {
+  /** 그린 위치(맵 좌표) */
+  readonly x: Float32Array;
+  readonly d: Float32Array;
+  /** 0(안 보임)~1(다 보임) */
+  readonly vis: Float32Array;
+  private readonly shown: Uint8Array;
+  private readonly px: Float32Array;
+  private readonly pd: Float32Array;
+  private readonly ox: Float32Array;
+  private readonly od: Float32Array;
+  private readonly head = new Int32Array(COLS * ROWS);
+  private readonly next: Int32Array;
+  private first = true;
+
+  /** solid(x, d): 그 자리가 벽이면 true. 밀려서 벽 속으로 들어가지 않게 한다. */
+  constructor(count: number, private readonly solid: (x: number, d: number) => boolean = () => false) {
+    this.x = new Float32Array(count); this.d = new Float32Array(count); this.vis = new Float32Array(count);
+    this.shown = new Uint8Array(count);
+    this.px = new Float32Array(count); this.pd = new Float32Array(count);
+    this.ox = new Float32Array(count); this.od = new Float32Array(count);
+    this.next = new Int32Array(count);
+  }
+
+  step(n: number, xs: Float32Array, ds: Float32Array, alive: Uint8Array): void {
+    const { x, d, vis, shown, px, pd, ox, od, head, next } = this;
+    // 1) 그린 몸은 제 몬스터가 움직인 만큼 움직이고, 실제 위치 쪽으로 조금 당겨진다
+    for (let j = 0; j < n; j++) {
+      if (!alive[j]) { shown[j] = 0; continue; }
+      if (shown[j] && !this.first) {
+        x[j] += xs[j] - px[j]; d[j] += ds[j] - pd[j];
+        x[j] += (xs[j] - x[j]) * PULL; d[j] += (ds[j] - d[j]) * PULL;
+      } else if (!shown[j]) {
+        // 맵에 막 들어온 마리는 제 자리에서 서서히 나타난다
+        shown[j] = 1; x[j] = xs[j]; d[j] = ds[j];
+      }
+      px[j] = xs[j]; pd[j] = ds[j];
+    }
+    this.first = false;
+    // 2) 그린 몸을 칸에 나눠 담는다
+    head.fill(-1);
+    for (let j = 0; j < n; j++) {
+      if (!shown[j]) continue;
+      const c = cellOf(x[j], d[j]);
+      next[j] = head[c]; head[c] = j;
+      ox[j] = x[j]; od[j] = d[j];
+    }
+    // 3) 겹친 짝을 밀어낸다: 칸마다 같은 칸과 앞쪽 이웃 네 칸만 보아 한 짝을 한 번씩.
+    //    한 칸에 몰려도 느려지지 않게 칸마다 앞의 MANY마리만 본다.
+    const B2 = BODY * BODY, H = head.length;
+    for (let pass = 0; pass < PASSES; pass++) {
+      for (let c = 0; c < H; c++) {
+        let ka = 0;
+        for (let a = head[c]; a >= 0 && ka < MANY; a = next[a], ka++) {
+          const ax = x[a], ad = d[a];
+          let mx = 0, md = 0;
+          for (let k = -1; k < 4; k++) {
+            const q = k < 0 ? c : c + AHEAD[k];
+            if (q >= H) continue;
+            let kb = 0;
+            for (let b = k < 0 ? next[a] : head[q]; b >= 0 && kb < MANY; b = next[b], kb++) {
+              let gx = x[b] - ax, gd = d[b] - ad;
+              const r2 = gx * gx + gd * gd;
+              if (r2 >= B2) continue;
+              let r = Math.sqrt(r2);
+              if (r < 1e-4) { const t = (a * 12.9898 + b * 78.233) % 6.283; gx = Math.cos(t); gd = Math.sin(t); r = 0; }
+              else { gx /= r; gd /= r; }
+              // 겹친 두 몸을 반씩 떼어 놓는다
+              const push = (BODY - r) * .5 * RELAX;
+              mx -= gx * push; md -= gd * push;
+              x[b] += gx * push; d[b] += gd * push;
+            }
+          }
+          x[a] = ax + mx; d[a] = ad + md;
+        }
+      }
+    }
+    // 밀려서 벽 속으로 들어간 몸은 밀리기 전 자리로
+    for (let j = 0; j < n; j++) {
+      if (shown[j] && this.solid(x[j], d[j]) && !this.solid(ox[j], od[j])) { x[j] = ox[j]; d[j] = od[j]; }
+    }
+    for (let j = 0; j < n; j++) vis[j] = shown[j] ? Math.min(1, vis[j] + FADE) : Math.max(0, vis[j] - FADE);
+  }
+}
