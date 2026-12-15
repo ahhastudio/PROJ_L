@@ -1,4 +1,5 @@
 export type ClassId = 'sword' | 'archer' | 'mage' | 'priest';
+export type SpiritLevels = Partial<Record<ClassId, number>>;
 export const CLASS_ORDER: ClassId[] = ['sword', 'archer', 'mage', 'priest'];
 /** 습격 전에 놓는 집안 물건 */
 export type ItemId = 'pillow' | 'clock' | 'fan';
@@ -79,7 +80,7 @@ export interface Balance {
    * (조합별 칸 unions.json이 덮어쓸 수 있다). 힘 = 참여자 힘의 합 × powerMult × union.power × 차지 배율, 힘 소모 계수 cost(1 미만),
    * 끝난 자리에서 반경 blastRadius·피해 = 처음 힘 × blastPower의 폭발.
    */
-  /** beasts: 최대까지 올리면 그 영웅의 신수가 열리는 노드 */
+  /** beasts: 첫 포인트에 정령이 태어나고 최대 레벨에 신수가 각성하는 노드 */
   union: { beasts: Record<ClassId, string>; cooldown: number; powerMult: number[]; halfWidth: number[]; cost: number; blastRadius: number[]; blastPower: number };
   ending: { collapseSeconds: number; panelDelay: number; shake: number; focusBack: number; eye: number[]; lookHeight: number };
   /** 화면 연출만(규칙과 무관): 진행 단계 문턱, 흔들림·번쩍임 배율, 층별 해금 단계와 세기. src/spectacle.ts가 읽는다. */
@@ -225,7 +226,8 @@ export interface PartyStats {
   priest: PriestStats;
   combo: { holyBlade: number; fireArrow: number; shatter: number };
   /** by: 조합(unions.json의 id)마다 더 붙는 배율. 없으면 1 */
-  union: { beasts?: ClassId[]; power: number; cooldownMult: number; by?: Record<string, number> };
+  /** spirits는 전투에 나오는 정령 전부, beasts는 마왕의 봉인을 풀 수 있는 성체만. */
+  union: { spirits?: ClassId[]; spiritLevels?: SpiritLevels; beasts?: ClassId[]; power: number; cooldownMult: number; by?: Record<string, number> };
   /**
    * 집: 습격에서 버티는 힘 hp(배율), 울타리 fence(0이면 떼를 못 막는다), 가시 spikes(매달린 몬스터가 초당 잃는 최대 체력 비율),
    * 휴식 효율 rest(합동 쿨타임을 나눈다), 집 정리 시간 배율 tidy, 습격 때 동료 발사 간격 배율 tower

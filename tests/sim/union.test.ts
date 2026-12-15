@@ -4,7 +4,7 @@ import { RunSim } from '../../src/sim/run';
 import { RaidSim } from '../../src/sim/raid';
 import { computeStats } from '../../src/sim/stats';
 import { canBuy, newProgress } from '../../src/sim/progress';
-import { UnionPick, canJoin, cooldownLeft, findUnion, openBeasts, startCooldowns, tickCooldowns, unionPower } from '../../src/sim/unions';
+import { UnionPick, fourAwake, canJoin, cooldownLeft, findUnion, openBeasts, startCooldowns, tickCooldowns, unionPower } from '../../src/sim/unions';
 import { chargeMult } from '../../src/sim/aim';
 import { CLASS_ORDER } from '../../src/sim/types';
 import { loadProgress, type KV } from '../../src/save/save';
@@ -301,7 +301,22 @@ describe('쿨타임 저장', () => {
 describe('openBeasts: 최종 업그레이드를 끝낸 영웅의 신수', () => {
   const max = (id: string) => data.nodes.find((n) => n.id === id)!.maxLevel;
 
-  it('마지막 노드를 최대까지 올려야 열린다', () => {
+  it('모든 최종 노드에서 첫 포인트에 정령이 나오고 성체 넷만 봉인을 푼다', () => {
+    const p = newProgress();
+    expect(computeStats(p, data).union.spirits).toEqual([]);
+    for (const c of CLASS_ORDER) p.levels[u.beasts[c]] = 1;
+    for (let level = 1; level <= 5; level++) {
+      p.levels[u.beasts.sword] = level;
+      const stats = computeStats(p, data);
+      expect(stats.union.spirits).toEqual(CLASS_ORDER);
+      expect(stats.union.spiritLevels?.sword).toBe(level);
+      expect(fourAwake(stats, CLASS_ORDER)).toBe(false);
+    }
+    for (const c of CLASS_ORDER) p.levels[u.beasts[c]] = max(u.beasts[c]);
+    expect(fourAwake(computeStats(p, data), CLASS_ORDER)).toBe(true);
+  });
+
+  it('최대 성장한 신수만 각성한다', () => {
     const p = newProgress();
     expect(openBeasts(p, data)).toEqual([]);
     p.levels['archer_final'] = max('archer_final') - 1;

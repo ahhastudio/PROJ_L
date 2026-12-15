@@ -2,7 +2,7 @@
 // 큰 처치의 잠깐 멈춤과 번쩍임을 묶고, 화면 덧그림(ScreenFx)과 카메라(흔들림·화각)에 값을 넣는다.
 // 화면만 다룬다: sim 규칙·입력 상태는 건드리지 않는다. 컷인·멈춤은 Game이 runDt()로 받은 늘인 시간으로 sim을 돌려서 생긴다.
 import * as THREE from 'three';
-import type { ClassId, SpectacleTuning } from '../sim/types';
+import type { ClassId, SpiritLevels, SpectacleTuning } from '../sim/types';
 import { CLASS_ORDER } from '../sim/types';
 import {
   CutIn, HitStop, MAX_TIER, TRIO_STRIKES, chargeLayers, cutInSeconds, flightFx, hasTeamCut, newChargeLayers, newFlightFx, perTier,
@@ -108,7 +108,7 @@ export class SpectacleView implements ImpactSink {
   // ── 마당 ───────────────────────────────────────────────────────
 
   /** 마당 한 프레임: 차지 비율에 따라 층을 켜고, 만충 순간의 박자를 친다. */
-  yard(dt: number, ratio: number, charging: boolean, open: readonly ClassId[] = []): void {
+  yard(dt: number, ratio: number, charging: boolean, open: readonly ClassId[] = [], levels?: SpiritLevels): void {
     this.spiritTime += dt;
     const participants = this.party.chargers;
     const g = this.spirits.group;
@@ -116,7 +116,7 @@ export class SpectacleView implements ImpactSink {
     if (charging && ratio > .22 && open.length) {
       const lead = this.party.members.find(m => m.cls === this.party.main)!;
       const awake = open.filter(c => c === this.party.main || participants.includes(c));
-      this.spirits.setMembers(awake, awake);
+      this.spirits.setMembers(awake, awake, levels);
       g.position.copy(lead.actor.object.position);
       g.rotation.y = lead.actor.object.rotation.y + Math.PI;
       this.spirits.flank(this.spiritTime, THREE.MathUtils.smoothstep(ratio, .22, .84), participants.length > 1 ? 'team' : 'solo');
@@ -157,7 +157,8 @@ export class SpectacleView implements ImpactSink {
    * 발사(판 시작). 합동기(union: 참여자)면 그들의 얼굴 컷인을 시작하고 true(차지 자세와 연출은 컷인이 끝날 때까지 붙잡아 둔다).
    * 혼자 쏘면 곧바로 화각 차기.
    */
-  launch(ratio: number, union: readonly ClassId[] = [], open: readonly ClassId[] = []): boolean {
+  launch(ratio: number, union: readonly ClassId[] = [], open: readonly ClassId[] = [], levels?: SpiritLevels): boolean {
+    this.cutRenderer.spiritLevels = levels;
     this.panels.length = 0;
     this.bridgeTime = 0;
     this.bridge = false;

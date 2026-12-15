@@ -30,7 +30,7 @@ import * as THREE from 'three';
 import { Stage, simToWorld } from './render/scene';
 import { World } from './render/world';
 import { OwnedKV, SAVE_KEY, loadProgress, resetProgress, saveProgress, type KV } from './save/save';
-import { UnionPick, castleAim, fourAwake, canJoin, openBeasts, tickCooldowns } from './sim/unions';
+import { UnionPick, castleAim, fourAwake, canJoin, tickCooldowns } from './sim/unions';
 import { CompanionSim } from './sim/companions';
 import { GAME_DATA } from './sim/data';
 import { chaseView, endGlide, launchSpeedCap } from './chase';
@@ -784,7 +784,7 @@ export class Game {
     // 화면 효과가 비워 둘 파티 자리: 카메라가 지난 프레임에 실제로 쓴 구도(확대·마당 둘레에 따라 옮겨 간다)
     this.spectacle.setHeroAnchor(this.rig.frameResult.anchorX, this.rig.frameResult.anchorY);
     this.rig.setYard(this.x, this.y, this.viewBearing, this.zoom, this.pitch);
-    this.spectacle.yard(dt, this.charge, this.flow.charging, this.stats.union.beasts);
+    this.spectacle.yard(dt, this.charge, this.flow.charging, this.stats.union.spirits, this.stats.union.spiritLevels);
   }
 
   /** 직업 칸(숫자키·초상화): 한 번 누르면 그 동료가 다음 발사에 합류하고(다시 누르면 빠진다), 빠르게 두 번 누르면 주인공이 된다. */
@@ -1024,11 +1024,11 @@ export class Game {
     // 합동기는 참여자들의 얼굴 컷인부터(그동안 판은 멈춘다). 그다음 공격 박자, 그다음 추적.
     if (union) this.party.assemble(union.members);
     const full = launch.chargeRatio >= 1;
-    const open = full || union ? openBeasts(p, this.data) : [];
-    if (this.spectacle.launch(launch.chargeRatio, union?.members, open)) this.sounds.startCut();
+    const open = full || union ? this.stats.union.spirits ?? [] : [];
+    if (this.spectacle.launch(launch.chargeRatio, union?.members, open, this.stats.union.spiritLevels)) this.sounds.startCut();
     this.beat.start(beatSeconds(this.spectacle.tier, this.data.balance.spectacle), union !== null);
     this.party.setCharge(union ? 1 : 0, union?.members);
-    this.effects.setBeasts(open, full, !union && full ? this.stats.main : undefined);
+    this.effects.setBeasts(open, full, !union && full ? this.stats.main : undefined, this.stats.union.spiritLevels);
     this.beastShot = -1;
     this.beastFlight.start(union && full ? union.members.filter((c) => open.includes(c)).length : 0, union?.members.length === 4);
     this.effects.setFlightSpeed(this.stats.flightSpeed);
@@ -1601,7 +1601,7 @@ export class Game {
   private startRaid(immediate = false): void {
     const p = this.progress;
     const b = this.data.balance;
-    this.effects.setBeasts(openBeasts(p, this.data), false);
+    this.effects.setBeasts(this.stats.union.spirits ?? [], false, undefined, this.stats.union.spiritLevels);
     this.stats = computeStats(p, this.data);
     this.tracked = undefined;
     const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.foePending, p.raidLayout, this.population, this.opts.flood);
@@ -1929,9 +1929,12 @@ export class Game {
       this.tree = new TreeScreen({
         parent: document.body, data: this.data, progress: this.progress,
         onBuy: id => {
-          const before = this.stats.union.beasts ?? [];
           for (const cls of newlyHired(this.unlocked, unlockedClasses(this.progress, this.data))) this.reveals.push({ kind: 'hire', cls });
-          for (const cls of openBeasts(this.progress, this.data)) if (!before.includes(cls)) this.reveals.push({ kind: 'guardian', cls });
+          // 같은 방문에 여러 번 키워도 트리를 닫을 때 마지막 모습만 보여 준다.
+          const cls = CLASS_ORDER.find(c => this.data.balance.union.beasts[c] === id);
+          if (cls && !this.reveals.some(q => q.kind === 'guardian' && q.cls === cls)) {
+            this.reveals.push({ kind: 'guardian', cls });
+          }
           this.save();
           this.refreshParty();
           this.audio.play(id.endsWith('_unlock') ? 'hire' : 'upgrade', .62);
@@ -1956,7 +1959,7 @@ export class Game {
     this.refreshParty();
     if (this.reveals.length) {
       this.unlocks ??= new Unlocks(this.stage, this.world, this.party, this.audio, this.uiRoot);
-      this.unlocks.start(this.reveals, this.stats.union.beasts ?? [], this.opts.touch || this.usingTouch);
+      this.unlocks.start(this.reveals, this.stats.union.beasts ?? [], this.opts.touch || this.usingTouch, this.stats.union.spiritLevels);
       this.reveals.length = 0;
     }
   }
