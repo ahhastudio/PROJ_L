@@ -267,7 +267,7 @@ export class RelicCombat {
       const target = closest(this.raid, at, 34, []);
       cue(out, 'knight', at, 1, target);
       if (!target) continue;
-      target.hp -= stats[stats.main].power * k;
+      target.hp -= stats[stats.main].power * k * (target.wet ?? 1);
       if (target.hp <= 0) killMonster(target, stats.main, stats, out);
     }
   }

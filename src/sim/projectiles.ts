@@ -109,7 +109,7 @@ export function burnDemonic(monsters: Monster[], stats: PartyStats, dt: number, 
   if (!stats.active.includes('priest')) return;
   for (const m of monsters) {
     if (!m.alive || !m.demonic || m.type === 'demonLord' || m.blocksRoad || m.d > stats.priest.reach) continue;
-    m.hp -= Math.min(stats.priest.demonDps * dt, m.hp);
+    m.hp -= Math.min(stats.priest.demonDps * dt * (m.wet ?? 1), m.hp);
     if (m.hp <= 0) killMonster(m, 'priest', stats, out);
   }
 }
