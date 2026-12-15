@@ -139,7 +139,8 @@ export class LordScene {
     box(0, -1, 0, 230, 2, 300, 0x391832);
     // 광선 옆으로 지나가는 기둥들이 왕좌까지 남은 거리를 보여 준다.
     for (const side of [-1, 1]) for (let i = 0; i < 5; i++) {
-      const x = side * 68, z = 28 + i * 21;
+      // 입구로 갈수록 열을 벌려 세로 화면의 긴 진입 경로도 비워 둔다.
+      const x = side * (68 + 7 * i), z = 28 + i * 21;
       box(x, 20, z, 6, 52, 7, 0x561839);
       box(x - 3 * side, 17, z, .45, 31, 3, gold);
       box(x, 4, z, 7, 6, 8, 0x912441);
