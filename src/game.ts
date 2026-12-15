@@ -442,7 +442,7 @@ export class Game {
       this.progress.runs = 4 + opts.flood.variant;
       this.progress.foePending = opts.flood.foe;
       Object.assign(this.progress.levels, { sword_wide: 2, common_charge: 5 });
-      if (opts.floodPlace) Object.assign(this.progress.levels, { archer_unlock: 1, mage_unlock: 1, item_pillow: 1, item_clock: 1, item_fan: 1 });
+      if (opts.floodPlace) Object.assign(this.progress.levels, { archer_unlock: 1, mage_unlock: 1, item_pillow: 1, item_clock: 1, item_fan: 1, item_sofa: 1, item_sprinkler: 1 });
     }
     if (opts.fullTest) this.prepareFullTest();
     syncJournal(this.progress, this.data);

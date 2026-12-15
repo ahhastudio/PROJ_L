@@ -127,6 +127,10 @@ export const skillArt: Readonly<Record<string, string>> = {
   item_pillow: speed + at(pillow,35,29,.87,-31) + star(47,46),
   item_clock: clock + p('M4 22Q4 0 23 7ZM41 7Q60 0 60 22Z',red) + line('M19 52 15 59M46 52 50 59',5),
   item_fan: c(32,31,27,pearl) + [0,120,240].map(a => at(p('M32 31Q10 9 34 10Q46 10 35 31Z',ice,3),32,32,1,a)).join('') + c(32,31,5,gold,3),
+  item_sofa: p('M10 14H54Q58 14 58 20V38H6V20Q6 14 10 14Z',rose) + p('M3 30Q3 24 10 24Q16 24 16 31V52H3Z',red) +
+    p('M48 31Q48 24 54 24Q61 24 61 30V52H48Z',red) + p('M16 36H48V50H16Z',pearl) + line('M32 36V50') + line('M8 52V58M56 52V58',5),
+  item_sprinkler: p('M27 34H37V54H27Z',metal) + p('M17 52H47V60H17Z',brown) + c(32,28,9,ice) +
+    line('M24 21Q14 10 4 12M40 21Q50 10 60 12M32 18V4M27 19Q22 8 15 4M37 19Q42 8 49 4',4),
   u_sword_archer: wind + blade,
   u_sword_mage: fire + blade,
   u_sword_priest: sun + blade,

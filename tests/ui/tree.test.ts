@@ -78,12 +78,14 @@ describe('보이는 노드', () => {
 });
 
 describe('방어 물건 노드', () => {
-  const ITEMS = ['item_pillow', 'item_clock', 'item_fan'];
+  const ITEMS = ['item_pillow', 'item_clock', 'item_fan', 'item_sofa', 'item_sprinkler'];
   it('방어 물건은 집 가지와 따로 모인 한 무리다(베개 대포가 뿌리)', () => {
     for (const id of ITEMS) expect(node(id).branch).toBe('item');
     expect(node('item_pillow').requires).toEqual([]);
     expect(node('item_clock').requires).toEqual(['item_pillow']);
     expect(node('item_fan').requires).toEqual(['item_clock']);
+    expect(node('item_sofa').requires).toEqual(['item_fan']);
+    expect(node('item_sprinkler').requires).toEqual(['item_sofa']);
     expect(GAME_DATA.nodes.filter(n => n.branch === 'item').map(n => n.id).sort()).toEqual([...ITEMS].sort());
     // 다른 가지와 자리가 겹치지 않는다
     const taken = new Set(GAME_DATA.nodes.filter(n => n.branch !== 'item').map(n => n.pos.join(',')));
