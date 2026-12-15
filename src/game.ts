@@ -728,7 +728,8 @@ export class Game {
     this.world.update(this.rig.focusX, this.rig.focusY);
     this.updateGuide(dt);
     this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt);
-    this.horde.update(this.fxDt);
+    // 습격 중이면 계산 박자 사이를 지난 몫만큼 이어 그린다(경고 중에는 박자가 돌지 않아 0)
+    this.horde.update(this.fxDt, mode === 'raid' ? this.raid?.stepper.alpha : undefined);
     this.effects.update(this.fxDt);
     if (this.run?.finalAim && !this.run.sim.finished) {
       const { demonLordAt, barrierAt } = this.data.zones;

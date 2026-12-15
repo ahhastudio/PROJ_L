@@ -150,10 +150,11 @@ export class HordeView {
     });
   }
 
-  update(dt: number): void {
+  /** phase: 큰 습격 계산 박자 사이에서 지난 몫(0~1). 무리 그림이 두 박자 사이를 끊김 없이 잇는다. */
+  update(dt: number, phase?: number): void {
     if (!this.root.visible) return;
     if (this.flood) {
-      this.flood.update(dt,this.stage.renderer.domElement.height);
+      this.flood.update(dt,this.stage.renderer.domElement.height,phase);
       return;
     }
     this.time.value += dt;
