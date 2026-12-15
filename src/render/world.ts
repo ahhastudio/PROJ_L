@@ -40,6 +40,7 @@ export class World {
   private readonly yard: Yard;
   private readonly moat: THREE.MeshBasicMaterial;
   private readonly castle: Ruin;
+  readonly demonGate: THREE.Object3D;
   private readonly human: Ruin;
   /** 마왕성이 무너진 정도(0 서 있음 .. 1 다 무너짐). */
   get castleCollapse(): number { return this.castle.k; }
@@ -69,6 +70,7 @@ export class World {
     c.scale.setScalar(CASTLE_SCALE);
     stage.place(c, 0, data.zones.demonLordAt);
     stage.origin.add(c);
+    this.demonGate = c.children[0];
     this.castle = new Ruin(c);
     // 인간 성은 정남에서 집을 마주 본다
     const h = humanCastle();

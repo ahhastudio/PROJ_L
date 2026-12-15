@@ -61,14 +61,15 @@ export function beastCamera(seconds: number, beasts: readonly ClassId[], squad =
     const rear = ramp(SQUAD_REAR, beastSeconds(beasts.length, true), seconds);
     const chase = chaseView(0);
     // 옆으로 돌 때 가장 가까운 현무까지 프레임 안에 넣는다. 합체하면 추적 카메라와 같은 위치로 복귀.
-    const angle = Math.PI * turn;
+    // 측면을 빠르게 스쳐 지나가지 않도록 회전 중간에서 각속도를 줄인다.
+    const angle = Math.PI * turn + .18 * Math.sin(2 * Math.PI * turn);
     const side = Math.sin(angle);
     const distance = 27 - 5 * ramp(0, .52, seconds) + 6 * side;
     const far = 1 + (Math.min(3.4, portrait) - 1) * (1 - rear);
     const radius = (distance + (chase.back - distance) * rear) * far;
     return {
       ahead: Math.cos(angle) * radius, right: side * radius,
-      up: (5 + 6 * side + (chase.up - 5) * rear) * far,
+      up: (4 + 5 * side + (chase.up - 4) * rear) * far,
       look: chase.ahead * rear, lookY: 5 + (chase.lookY - 5) * rear,
     };
   }

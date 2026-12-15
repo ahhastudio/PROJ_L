@@ -1,13 +1,13 @@
 // 마왕의 왕좌와 결계. 트레일러의 정면 표정과 재가 되는 효과를 실제 피격 시각에 맞춘다.
 import * as T from 'three';
 import type { ClassId } from '../sim/types';
-import { beastPhase } from '../beast-phase';
+import { driveBeam } from './castle-breach';
 import { cracks, drawSeals } from '../ui/seals';
 import { createActor } from './assets';
-import { animateRush, UNION_SPIRAL_RADIUS, type ProjVisual } from './skill-visuals';
+import type { ProjVisual } from './skill-visuals';
 import { toonMaterial } from './toon';
 
-const ease = T.MathUtils.smoothstep;
+const { smoothstep: ease, lerp } = T.MathUtils;
 const gold = 0xffbf44;
 
 function expression() {
@@ -27,7 +27,14 @@ function expression() {
         p.lineWidth = 28;
         p.stroke(new Path2D(pain ? 'M45 90 Q110 92 171 114' : 'M42 137 Q120 121 173 65'));
         p.translate(0, a); p.lineWidth = 20;
-        if (pain) {
+        if (hit > .22) {
+          const eye = new Path2D('M52 175 Q82 100 154 136 Q189 201 136 212 Q68 229 52 175Z');
+          p.fillStyle = '#fff8bf'; p.lineWidth = 13; p.fill(eye); p.stroke(eye);
+          p.fillStyle = ink;
+          p.beginPath(); p.ellipse(91 + a, 171, 10, 20, 0, 0, Math.PI * 2); p.fill();
+          p.lineWidth = 5;
+          p.stroke(new Path2D('M52 202 L77 221 M128 226 L162 211 M175 138 L189 126 M173 153 L195 148'));
+        } else if (pain) {
           p.stroke(new Path2D('M154 142 L65 180 L146 212 M160 179L135 179'));
           p.lineWidth = 6; p.stroke(new Path2D('M86 201 L119 221 M137 232 L162 219'));
         } else {
@@ -75,7 +82,32 @@ export class LordScene {
   readonly scene = new T.Scene();
   private readonly actor = createActor('demonLord');
   private readonly face = expression();
-  private readonly burn = { value: -10 };
+  private readonly arms = ['upperarm_l', 'upperarm_r'].map(name => this.actor.object.getObjectByName(name));
+  private readonly armAxis = new T.Vector3(0, 1, 0);
+  private readonly recoil = new T.Vector3();
+  private readonly turn = new T.Quaternion();
+  private readonly burn = { value: -1 };
+  private readonly room = new T.Group();
+  private readonly flashColor = new T.Color(0xfff1bc);
+  private readonly glare = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({
+    uniforms: { age: { value: 0 } },
+    depthWrite: false,
+    vertexShader: `varying vec2 screen;
+      void main(){ screen=position.xy; gl_Position=vec4(screen,1.,1.); }`,
+    fragmentShader: `varying vec2 screen; uniform float age;
+      void main(){
+        float v=screen.y-.14*screen.x;
+        float seed=fract(sin(floor(v*102.)*71.13)*834.5);
+        float line=smoothstep(.72,1.,fract(.5*screen.x+seed-age*(1.5+seed)));
+        float rim=smoothstep(.35,1.25,abs(v)+line*.15+seed*.12);
+        vec3 gold=mix(vec3(1.,.87,.47),vec3(1.,.27,.035),rim);
+        float fade=smoothstep(1.65,3.,age);
+        float speed=1.-smoothstep(.45,1.6,age);
+        line+=speed*(.67*step(.82,seed)+.46*smoothstep(.4,.9,abs(v)));
+        gl_FragColor=vec4(mix(vec3(1.,.99,.89),gold,(1.-fade)*(.13+.6*rim+.27*line)),1.);
+        #include <colorspace_fragment>
+      }`,
+  }));
   private readonly ward;
   private readonly key = new T.DirectionalLight(0xffecce, 1.7);
   private readonly sparks = new T.InstancedMesh(new T.OctahedronGeometry(1), new T.MeshBasicMaterial({ transparent: true, depthWrite: false }), 2800);
@@ -92,7 +124,9 @@ export class LordScene {
     scene.background = new T.Color(0x2a0c27);
     this.key.position.set(3, 6, 14);
     scene.add(this.set, body, this.key, new T.HemisphereLight(0xffdcdf, 0xdd4676, 1.25));
-    this.set.add(this.ward, this.sparks);
+    this.set.add(this.ward, this.sparks, this.room, this.glare);
+    this.glare.frustumCulled = false;
+    this.glare.renderOrder = -10;
     this.sparks.frustumCulled = false;
     this.sparks.renderOrder = 90;
     for (let i = 0; i < this.sparks.count; i++) {
@@ -100,9 +134,16 @@ export class LordScene {
     }
     const box = (x: number, y: number, z: number, w: number, h: number, d: number, color: number) => {
       const m = new T.Mesh(new T.BoxGeometry(w, h, d), toonMaterial(color));
-      m.position.set(x, y, z); this.set.add(m); return m;
+      m.position.set(x, y, z); this.room.add(m); return m;
     };
-    box(0, -1, 0, 230, 2, 190, 0x391832);
+    box(0, -1, 0, 230, 2, 300, 0x391832);
+    // 광선 옆으로 지나가는 기둥들이 왕좌까지 남은 거리를 보여 준다.
+    for (const side of [-1, 1]) for (let i = 0; i < 5; i++) {
+      const x = side * 68, z = 28 + i * 21;
+      box(x, 20, z, 6, 52, 7, 0x561839);
+      box(x - 3 * side, 17, z, .45, 31, 3, gold);
+      box(x, 4, z, 7, 6, 8, 0x912441);
+    }
     box(0, .05, 26, 14, .1, 78, 0xa0153a);
     box(0, 12, -10, 20, 28, 4, 0x270f33);
     box(0, 12, -7.8, 17, 25, 1, 0x8d1532);
@@ -140,10 +181,15 @@ export class LordScene {
         shader.fragmentShader = 'varying vec3 localPt; uniform float burn;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
           vec3 q=localPt;
           float grain=fract(sin(dot(floor(q*6.),vec3(32.52,99.31,72.5)))*3728.37);
-          float edge=q.y-burn+q.x*.17-q.z*.08+.55*sin(q.x*1.5+q.z)+.4*cos(q.y*3.+q.x*3.)+grain*1.4;
-          if(edge<0.) discard;
-          outgoingLight=mix(outgoingLight,vec3(1.,.38,.025),1.-smoothstep(.1,1.45,edge));
-          outgoingLight=mix(outgoingLight,vec3(1.,1.,.84),1.-smoothstep(.08,.67,edge));
+          if(burn>=0.){
+            float row=floor((q.y-.14*q.x)*9.);
+            float streak=fract(sin(row*43.73)*1527.31);
+            float edge=14.-burn*25.+q.x*.86-abs(q.y-14.)*.53+streak*2.8+grain*.78;
+            if(edge<0.) discard;
+            outgoingLight=mix(outgoingLight,vec3(.078,.019,.038),smoothstep(.26,.78,burn)*.82);
+            outgoingLight=mix(outgoingLight,vec3(1.,.43,.038),1.-smoothstep(.3,2.2,edge));
+            outgoingLight=mix(outgoingLight,vec3(1.,1.,.84),1.-smoothstep(.08,.9,edge));
+          }
           #include <opaque_fragment>`);
       };
       this.materials.add(m);
@@ -164,40 +210,65 @@ export class LordScene {
     this.face.draw(win ? h : -1);
     body.position.y = 3.3 * (1 - (win ? ease(t, .61, 1.23) : 0));
     body.rotation.x = win ? -.14 * ease(h, 0, .23) : .045 * Math.sin(16 * Math.max(0, h));
+    const push = win ? ease(h, .01, .44) : 0;
+    if (push > 0) {
+      body.position.z = -2.2 * push;
+      body.position.y += push * (1.1 + .09 * Math.sin(h * 31));
+      // 충격에 양팔이 밀리며 벌어진다. 매 프레임 애니메이션의 관절 방향을 기준으로 덧씌운다.
+      this.arms.forEach((arm, i) => {
+        if (!arm?.parent) return;
+        arm.parent.getWorldQuaternion(this.turn).invert();
+        this.recoil.set(i ? -1 : 1, .15 + .13 * Math.sin(h * 14), -.88).normalize().applyQuaternion(this.turn);
+        arm.quaternion.slerp(this.turn.setFromUnitVectors(this.armAxis, this.recoil), push);
+      });
+    }
     const shot = this.shot;
-    if (shot) {
-      const u = ease(t, .64, 1.65);
-      shot.group.visible = t >= .64 && h < (win ? .4 : .01);
-      shot.group.position.set(0, 12, win ? 53 - 62 * u : 55 - 46 * ease(t, .62, 1.25));
-      shot.group.scale.setScalar(win ? 4.6 + 1.55 * u : 2);
-      if (win) {
-        const spin = t * 6, gather = 1 - ease(t, .63, 1.15);
-        shot.anim[0].rotation.z = spin;
-        animateRush(shot, t, 1);
-        if (shot.beasts) {
-          shot.beasts.update(beastPhase(Infinity, 4), t, spin, UNION_SPIRAL_RADIUS + 1, true);
-          shot.beasts.group.scale.setScalar(gather);
-          shot.beasts.group.visible = gather > 0;
-        }
-      } else if (shot.cls === 'sword' || shot.cls === 'priest') shot.group.scale.set(10, 4, 4);
+    if (shot && win) {
+      // 충돌 직후 나선이 왕좌 너머로 빠져나가며 밝은 잔광 속에서 얼굴이 드러난다.
+      const pierce = ease(h, .03, .62);
+      driveBeam(shot, dt, 12, 30 - 60 * h - 159 * pierce, 5.1 + 1.7 * ease(h, -.2, .13));
+      shot.group.scale.z *= 1.4;
+      shot.group.visible = h < .63;
+    } else if (shot) {
+      shot.group.visible = t >= .64 && h < .01;
+      shot.group.position.set(0, 12, 55 - 46 * ease(t, .62, 1.25));
+      shot.group.scale.setScalar(2);
+      if (shot.cls === 'sword' || shot.cls === 'priest') shot.group.scale.set(10, 4, 4);
     }
     const broken = win ? ease(h, -.07, .26) : 0;
     this.ward.scale.setScalar(1 + .036 * Math.sin(15 * t) + broken * .6);
     this.ward.material.opacity = (.86 + .13 * Math.sin(t * 8)) * (1 - broken);
     this.ward.visible = t > .55 && broken < 1;
     this.key.intensity = 1.8 + 5 * Math.exp(-Math.abs(h) * 9) + broken * 1.7;
-    const age = Math.max(0, h - .37);
-    this.burn.value = win && age > 0 ? 9.8 * age + 4.2 * Math.max(0, age - 1.7) : -10;
+    this.burn.value = win && h > .58 ? ease(h, .58, 2.93) : -1;
+    this.glare.visible = win && h >= .32;
+    this.glare.material.uniforms.age.value = h;
+    this.room.visible = !this.glare.visible;
+    if (win && this.room.visible) {
+      const light = ease(h, -.05, .32);
+      for (const child of this.room.children) {
+        const m = (child as T.Mesh<T.BoxGeometry, T.MeshToonMaterial>).material;
+        m.emissive.setRGB(light, light * .85, light * .55);
+      }
+      (this.scene.background as T.Color).setHex(0x2a0c27).lerp(this.flashColor, light);
+    }
     this.particles(h, win);
     cam.fov = Math.min(90, 51 * Math.max(1, 1.25 / cam.aspect));
     cam.updateProjectionMatrix();
-    if (t < .64) {
+    if (win) {
+      // 전진하다가 광선 우측으로 빠져 피격을 옆에서 본다. 광선이 지나가면 얼굴을 따라 한 번에 당긴다.
+      const turn = ease(t, .02, 1.28), close = ease(h, .05, 1.32), release = ease(h, 1.5, 3);
+      const angle = close * 1.24;
+      const distance = 52 - 38 * close + 10 * release;
+      const tall = Math.max(0, 1 - cam.aspect);
+      cam.position.set(lerp(23, distance * Math.cos(angle), turn) + tall * (20 - 14 * close),
+        25 - 15 * turn + close * 2, 11 + (1 - turn) * (147 - 75 * t) + distance * Math.sin(angle) - 13 * close);
+      cam.lookAt(0, 12 + 3.6 * close, 7 + (1 - turn) * (82 - 50 * t) - 10 * close);
+      cam.rotateZ(.095 * Math.sin(turn * Math.PI) - .11 * close);
+    } else if (t < .64) {
       cam.position.set(2, 13, 20 - t * 5); cam.lookAt(0, 14, 0);
-    } else if (h < (win ? .4 : .08)) {
+    } else if (h < .08) {
       cam.position.set(39, 14, 36 - 20 * t); cam.lookAt(0, 12, 11 - 6 * h);
-    } else if (win) {
-      const k = ease(age, 0, 2.5);
-      cam.position.set(1.3 - .85 * k, 13 + 1.1 * k, 11 + 8.1 * k); cam.lookAt(0, 14.1 + .86 * k, -2.2);
     } else {
       cam.position.set(0, 14, 48 - 4 * ease(h, 0, 3)); cam.lookAt(0, 10, 0);
     }
@@ -209,13 +280,24 @@ export class LordScene {
     for (let i = 0; i < 2800 && h >= 0; i++) {
       const a = i * 2.39996, k = (i * .75487766) % 1, shard = i < 270;
       const y = (i * .44371 % 1) * 23;
-      const t = shard ? h - k * .15 : (this.burn.value - y) / 11;
-      if (t < 0 || t > 1.15 || (!shard && !win)) continue;
-      const radius = shard ? 3 + t * (9 + k * 20) : 5.5 * k + 16 * t * t;
-      obj.position.set(radius * Math.cos(a), (shard ? 12 + radius * Math.sin(a) : y + 7 * t), shard ? 9 + 6 * t : 4 * Math.sin(a) + 3 - 8 * t);
-      const size = (shard ? .1 + k * .34 : .035 + .11 * k) * (1.15 - t);
-      obj.scale.set(size, size * (shard ? 4 : 1.5), size);
-      obj.rotation.set(t * 4, a + t, a + t * 7);
+      if (shard) {
+        const t = h - k * .15;
+        if (t < 0 || t > 1.15) continue;
+        const radius = 3 + t * (9 + k * 20), size = (.1 + k * .34) * (1.15 - t);
+        obj.position.set(radius * Math.cos(a), 12 + radius * Math.sin(a), 9 + 6 * t - (win ? 45 * t * t * k : 0));
+        obj.scale.set(size, size * 4, size);
+        obj.rotation.set(t * 4, a + t, a + t * 7);
+      } else {
+        if (!win) break;
+        const x = 6.6 * Math.cos(a);
+        const age = this.burn.value - (15.7 + .86 * x - Math.abs(y - 14) * .53) / 25;
+        if (age < 0 || age > .36) continue;
+        const drift = age * (18 + k * 86);
+        const size = (.023 + .115 * k) * (1 - age / .36);
+        obj.position.set(x + drift, y + drift * .14, Math.sin(a) * 3 - 2.2 - drift * .38);
+        obj.scale.set(size * (i % 4 ? 1.5 : 25), size, size);
+        obj.rotation.set(0, .35, .14);
+      }
       obj.updateMatrix(); this.sparks.setMatrixAt(n++, obj.matrix);
     }
     this.sparks.count = n; this.sparks.instanceMatrix.needsUpdate = true;
