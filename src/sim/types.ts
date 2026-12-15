@@ -129,6 +129,8 @@ export type FoeId = 'knights' | 'allKnights' | 'dragon' | 'bones';
 /** type·count 떼의 종류와 마릿수, hp: 거리 r(m)에 사는 그 종류 체력의 몇 배, from: 온 곳(세계 좌표), boss: 우두머리(hp는 그 종류 체력의 몇 배) */
 export interface FoeDef {
   type: string; count: number; streams: number; hp: number; from: number[]; r: number;
+  /** 총 체력·보상의 몫(없으면 count). 마릿수를 줄여도 무리 전체의 힘은 그대로 둔다. */
+  budget?: number;
   boss?: { type: string; hp: number; radius: number; height: number };
 }
 export interface ZonesData { zones: ZoneDef[]; gatekeepers: number[]; barrierAt: number; demonLordAt: number; /** 인간 성: 정남으로 이만큼 */ humanCastleAt: number; }
@@ -282,6 +284,8 @@ export interface Monster {
   hp: number; maxHp: number; gold: number;
   radius: number; height: number; demonic: boolean; blocksRoad: boolean; alive: boolean; burned: boolean;
   frozen?: number;
+  /** 큰 습격: 맵에 자리가 없어 바깥에서 들어갈 차례를 기다린다(맞지 않고 그리지 않는다) */
+  queued?: boolean;
   visitor?: true;
   worldId?: number;
   population?: import('./population').Population;

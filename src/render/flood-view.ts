@@ -4,7 +4,7 @@ import { BODY, CELL, SIDE, HALF, WIDTH, FLOOD_HZ, type FloodGrid } from '../sim/
 import { Rng } from '../sim/rng';
 import type { PropKind, PropModel } from './models';
 import { toonMaterial } from './toon';
-import { FloodSeats } from './flood-seats';
+import { FloodBodies } from './flood-bodies';
 import kinds from './raid-mobs.json';
 
 /** 자리가 없어 그리지 않는 마리의 높이 표시 */
@@ -35,7 +35,8 @@ export class FloodView {
       uniform float clock, pixels, progress, girth;
       attribute vec3 previous;
       attribute vec4 look;
-      varying float tone, size;
+      attribute float fade;
+      varying float tone, size, seen;
       varying vec2 tile;
       varying vec3 body;
       void main() {
@@ -43,6 +44,7 @@ export class FloodView {
         float phase = fract(seed*.61803);
         tone = fract(seed*.731);
         body = look.rgb / 255.;
+        seen = fade;
         float stride = sin(clock * 11. + phase * 6.28);
         float frame = step(0., stride);
         tile = vec2(mod(look.w, 5.), floor(look.w / 5.) + 2. * frame);
@@ -64,10 +66,12 @@ export class FloodView {
       #include <logdepthbuf_pars_fragment>
       uniform sampler2D atlas;
       uniform bool ready;
-      varying float tone, size;
+      varying float tone, size, seen;
       varying vec2 tile;
       varying vec3 body;
       void main() {
+        // 나타나고 흐려질 때 점점이 비워 낸다
+        if (seen < 1. && fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) > seen) discard;
         vec3 col;
         if (size < 6. || !ready) {
           // 전체 시점의 2~5픽셀 무리는 밝은 윗면과 짙은 턱만 남긴다.
@@ -88,14 +92,15 @@ export class FloodView {
   });
   readonly mesh = new THREE.Points(this.geometry,this.material);
   private last = -1;
-  private readonly seats: FloodSeats;
+  private readonly bodies: FloodBodies;
   private readonly xs: Float32Array;
   private readonly ds: Float32Array;
   private readonly alive: Uint8Array;
   constructor(private monsters: readonly Monster[], private grid: FloodGrid) {
     this.mesh.frustumCulled = false;
     const n = monsters.length;
-    this.seats = new FloodSeats(n);
+    this.bodies = new FloodBodies(n, (x, d) => { const i = grid.index(x, d); return i >= 0 && grid.hp[i] > 0; });
+    this.geometry.setAttribute('fade', new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
     this.xs = new Float32Array(n); this.ds = new Float32Array(n); this.alive = new Uint8Array(n);
     for (const key of ['position','previous']) {
       this.geometry.setAttribute(key,new THREE.BufferAttribute(new Float32Array(3*monsters.length),3).setUsage(THREE.DynamicDrawUsage));
@@ -122,26 +127,30 @@ export class FloodView {
       for (let j = 0; j < n; j++) {
         const m = this.monsters[j];
         xs[j] = g.cos*m.wx - g.sin*m.wy; ds[j] = g.sin*m.wx + g.cos*m.wy;
-        alive[j] = m.alive ? 1 : 0;
+        // 맵 밖에서 차례를 기다리는 마리는 그리지 않는다(죽은 것과 다르다)
+        alive[j] = m.alive && !m.queued ? 1 : 0;
       }
       // 몸 지름 간격의 자리에 한 마리씩 앉혀 그린다. 자리가 없으면(무리 한가운데 깔림) 그리지 않는다.
-      const seat = this.seats.assign(n, xs, ds, alive);
+      // 그림은 제 몬스터가 움직인 만큼 움직이고, 그린 몸끼리 겹치지 않게 밀어낸다
+      const b = this.bodies, fade = this.geometry.getAttribute('fade') as THREE.BufferAttribute;
+      b.step(n, xs, ds, alive);
       for (let j = 0; j < n; j++) {
-        const s = seat[j];
         const stamp = old[j*3+1];
+        fade.array[j] = b.vis[j];
+        if (this.monsters[j].alive && this.monsters[j].queued) { array[j*3+1] = HIDDEN; fade.array[j] = 0; continue; }
         if (!alive[j]) {
           // 죽으면 마지막으로 그린 자리에서 짧게 튀어 오른다(음수 높이 = 죽은 시각)
           array[j*3] = old[j*3]; array[j*3+2] = old[j*3+2];
           array[j*3+1] = stamp < 0 ? stamp : stamp > 100 ? -1e-4 : -u.clock.value;
+          fade.array[j] = 1;
           continue;
         }
-        let x = xs[j], d = ds[j];
-        // 자리 안에서 마리마다 조금 비켜 서서 줄이 딱딱해 보이지 않게(그림 지름 88%라 겹치지 않는다)
-        if (s >= 0) { const c = FloodSeats.center(s); x = c.x + BODY*.06*Math.sin(j*12.9898); d = c.d + BODY*.06*Math.sin(j*78.233); }
+        const x = b.x[j], d = b.d[j];
         array[j*3] = g.cos*x + g.sin*d;
-        array[j*3+1] = s >= 0 ? .6 : HIDDEN;
+        array[j*3+1] = b.vis[j] > 0 ? .6 : HIDDEN;
         array[j*3+2] = -(g.cos*d - g.sin*x);
       }
+      fade.needsUpdate = true;
       current.needsUpdate = true;
       this.geometry.setAttribute('position',current);
       this.geometry.setAttribute('previous',prev);

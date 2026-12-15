@@ -78,6 +78,8 @@ describe('물결', () => {
       for (const m of sim.monsters) {
         const at = sim.grid.local(m.wx, m.wy), c = sim.grid.index(at.x, at.d);
         expect(at.d).toBeGreaterThan(100);
+        // 처음 자리에 다 들어가지 않으면 맵 밖에 줄을 선다
+        if (m.queued) { expect(c).toBe(-1); continue; }
         expect(sim.grid.hp[c]).toBe(0);
         expect(sim.grid.distance[c]).toBeLessThan(65535);
       }

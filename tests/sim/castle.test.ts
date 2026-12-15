@@ -88,7 +88,8 @@ describe('기사단 습격', () => {
     const stats = computeStats(p, data);
     const sim = new RaidSim(data, p.raidsCleared, 5, force);
     let t = 0;
-    while (sim.outcome === 'ongoing' && sim.time < 120) {
+    // 무리가 줄 서서 들어오므로 반쯤 키운 파티가 버티다 지는 데 몇 분 걸린다
+    while (sim.outcome === 'ongoing' && sim.time < 400) {
       if (sim.time >= t) { sim.fire(stats, { ox: 0, oy: 0, bearing: sim.streams[Math.floor(t * 2) % sim.streams.length] + Math.sin(t * 3) * 0.06, chargeRatio: 1, pitch: 0 }); t += stats.chargeTime; }
       sim.step(stats, 1 / 20); // 습격은 게임에서도 20Hz로 돈다
     }
@@ -99,7 +100,8 @@ describe('기사단 습격', () => {
     const sim = new RaidSim(data, 0, 5, 'knights');
     expect(sim.bearing).toBeCloseTo(SOUTH, 6);
     expect(sim.monsters).toHaveLength(data.balance.foes.knights.count);
-    const elite = monsterHp('demon', data.zones.demonLordAt, data);
+    // 마릿수를 줄인 만큼 한 마리가 단단하다(무리 전체의 체력은 그대로)
+    const k = data.balance.foes.knights, elite = monsterHp('demon', data.zones.demonLordAt, data) * (k.budget ?? k.count) / k.count;
     for (const m of sim.monsters) { expect(m.type).toBe('knight'); expect(m.maxHp).toBeCloseTo(elite, 3); }
   });
 
@@ -111,17 +113,17 @@ describe('기사단 습격', () => {
   it('초반에는 반드시 진다', () => {
     expect(battle(newProgress())).toBe('fail');
     expect(battle(levels(0.5))).toBe('fail');
-  }, 120_000);
-  it('다 키우면 막을 수 있다', () => { expect(battle(levels(1))).toBe('success'); }, 120_000);
+  }, 300_000);
+  it('다 키우면 막을 수 있다', () => { expect(battle(levels(1))).toBe('success'); }, 300_000);
   it('성을 잃은 모든 기사단은 훨씬 많지만, 성을 부술 힘이면 막을 수 있다', () => {
     const { knights: some, allKnights: all } = data.balance.foes;
-    expect(some.count).toBeGreaterThanOrEqual(30000);
+    expect(some.count).toBeGreaterThanOrEqual(10000);
     expect(all.count).toBeGreaterThanOrEqual(some.count * 2);
     expect(new RaidSim(data, 0, 5, 'allKnights').monsters).toHaveLength(all.count);
     expect(battle(levels(0.5), 'allKnights')).toBe('fail');
     expect(battle(levels(0.85), 'allKnights')).toBe('success');
     expect(battle(levels(1), 'allKnights')).toBe('success');
-  }, 240_000);
+  }, 600_000);
 
   it('막아도 보상 배수가 없다', () => {
     const sim = new RaidSim(data, 0, 5, 'knights');
