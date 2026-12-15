@@ -63,7 +63,7 @@
   animation: ro-focus 3.1s ease-out forwards;
 }
 .ro-art-1 > div::before {background-position: 100% 0;}
-.ro-art-2 > div::before {background-position: 0 100%; transform-origin: 35% 78%;}
+.ro-art-2 > div::before {background-position: 0 100%; transform-origin: 38% 47%;}
 .ro-art-3 > div::before {background-position: 100% 100%;}
 .ro-past {
   left: 10%;
