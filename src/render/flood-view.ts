@@ -16,13 +16,14 @@ export class FloodView {
       #include <logdepthbuf_pars_vertex>
       uniform float clock, pixels, progress;
       attribute vec3 previous;
-      attribute float variety;
-      varying float tone, kind;
+      attribute vec3 dye;
+      varying float tone, rim, size;
+      varying vec3 body;
       void main() {
         float seed = float(gl_VertexID);
         float phase = fract(seed*.61803);
         tone = fract(seed*.731);
-        kind = variety;
+        body = dye;
         vec3 q = mix(previous, position, progress);
         float age = position.y < 0. ? clamp((clock+position.y)*3.6,0.,1.) : 0.;
         q.y = .6 + .1*abs(sin(clock*11. + phase*6.28)) + 10.*age*(1.-age);
@@ -30,24 +31,38 @@ export class FloodView {
         vec4 mv = modelViewMatrix*vec4(q,1.);
         gl_Position = projectionMatrix * mv;
         if (age >= 1.) gl_Position = vec4(2.,2.,2.,1.);
-        gl_PointSize = clamp(pixels * projectionMatrix[1][1] * (.58 + phase*.2) / -mv.z, 3.2, 24.) * (1.-age);
+        gl_PointSize = clamp(pixels * projectionMatrix[1][1] * (.9 + phase*.22) / -mv.z, 4., 30.) * (1.-age);
+        // about 1.5 px of the edge stays clear, so packed bodies read one by one (less on tiny sprites)
+        rim = min(.3, (gl_PointSize < 7. ? 1.6 : 3.) / max(gl_PointSize, 1.));
+        size = gl_PointSize;
         #include <logdepthbuf_vertex>
       }`,
     fragmentShader: `
       #include <common>
       #include <logdepthbuf_pars_fragment>
-      varying float tone, kind;
+      varying float tone, rim, size;
+      varying vec3 body;
       void main() {
         vec2 p = gl_PointCoord*2.-1.;
         float x = abs(p.x);
-        bool ear = x > .47 && p.y < -.28 && x < .93 && p.y > .68-1.68*x;
-        if (!ear && dot(p,p) > .91) discard;
-        vec3 ink = vec3(.012,.004,.03);
-        vec3 dye = mix(vec3(.085,.018,.23),vec3(.39,.061,.63),tone);
-        if (kind > .5) dye = mix(vec3(.038,.016,.13),vec3(.14,.064,.46),tone);
-        vec3 col = (p.y > .4 || dot(p,p) > .72) ? ink : dye;
-        if (ear || (p.y < -.5 && x < .38)) col = mix(dye,vec3(.54,.29,.95),.36);
-        if (tone > .86 && p.y > .04 && p.y < .32 && x < .49) col = x > .16 ? vec3(1.,.8,.23) : ink;
+        float edge = 1. - rim;
+        bool ear = x > .47 && p.y < -.28 && x < .93*edge && p.y > .68-1.68*x;
+        float r = length(p);
+        if (!ear && r > .95*edge) discard;
+        vec3 dye = body * (.82 + .3*tone);
+        vec3 ink = body * .45;
+        // a thin dark outline just inside the clear rim, light from the upper left
+        float line = size < 10. ? 0. : rim*1.2;
+        vec3 col = r > .95*edge - line ? ink : dye;
+        if (size < 10.) { gl_FragColor = vec4(p.y < -.2 ? mix(dye, vec3(1.), .2) : dye, 1.);
+          #include <logdepthbuf_fragment>
+          #include <colorspace_fragment>
+          return; }
+        if (r < .95*edge - rim*1.2 && dot(p, vec2(-.6,-.8)) > .38) col = mix(dye, vec3(1.), .28);
+        if (p.y > .55 && r < .95*edge - rim*1.2) col = dye * .62;
+        if (ear) col = dye * .85;
+        if (p.y > .02 && p.y < .3 && x > .14 && x < .42) col = tone > .8 ? vec3(1.,.8,.23) : vec3(.97,.95,.88);
+        if (p.y > .08 && p.y < .26 && x > .2 && x < .32) col = ink;
         gl_FragColor = vec4(col,1.);
         #include <logdepthbuf_fragment>
         #include <colorspace_fragment>
@@ -60,8 +75,9 @@ export class FloodView {
     for (const key of ['position','previous']) {
       this.geometry.setAttribute(key,new THREE.BufferAttribute(new Float32Array(3*monsters.length),3).setUsage(THREE.DynamicDrawUsage));
     }
-    this.geometry.setAttribute('variety', new THREE.BufferAttribute(Float32Array.from(monsters,
-      m => ['wolf','spider','golem','knight'].includes(m.type) ? 1 : 0),1));
+    const dye = new Float32Array(3*monsters.length), c = new THREE.Color();
+    monsters.forEach((m, j) => { c.setHex(BODY[m.type] ?? 0x7a52a0); dye.set([c.r, c.g, c.b], 3*j); });
+    this.geometry.setAttribute('dye', new THREE.BufferAttribute(dye, 3));
   }
   update(dt: number, height: number) {
     const u = this.uniforms;
@@ -92,6 +108,17 @@ export class FloodView {
     this.material.dispose();
   }
 }
+
+/** 무리 점의 몸 색: 몬스터 모델의 주색과 같다(primitive-rigs ACTOR_COLORS) */
+const BODY: Record<string, number> = {
+  goblin: 0x6cbf3a, wolf: 0x7f8aa4, orc: 0x7a8f3a, spider: 0x7a52a0, skeleton: 0xe8e2cc,
+  golem: 0x8d8a83, demon: 0xc8302a, knight: 0xd4dae6, dragon: 0xd23c34, giantBones: 0xf0e6cc,
+};
+
+/** 판 밖으로 이어지는 들쭉날쭉한 숲의 깊이(칸) */
+const FRINGE = 14;
+/** 길가 장식: 테마마다 두 가지 */
+const decor = { default: ['flowers','mushroom'], autumn: ['bush','mushroom'], snow: ['snowdrift','pebble'], kingdom: ['flowers','bush'] } as const;
 
 const styles = {
   default: ['#c6d775','#183e38','#42815b','pine','pine2'],
@@ -128,7 +155,7 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
     const box = source.boundingBox!, size = box.getSize(new THREE.Vector3());
     const geo = source.translate(-(box.min.x+box.max.x)/2,-box.min.y,-(box.min.z+box.max.z)/2);
     geo.scale(1/size.x,1/size.y,1/size.z);
-    const mesh = new THREE.InstancedMesh(geo,toonMaterial(0xffffff,{vertexColors:true}),Math.ceil(g.hp.length/4));
+    const mesh = new THREE.InstancedMesh(geo,toonMaterial(0xffffff,{vertexColors:true}),g.hp.length + 4*SIDE*FRINGE);
     mesh.frustumCulled = false;
     mesh.count = 0;
     root.add(mesh);
@@ -208,7 +235,10 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
   for (let i = 0; i < g.hp.length; i++) {
     draw(i,false);
     const col = i % SIDE, row = Math.floor(i/SIDE);
-    if (!g.hp[i] || g.surface[i] === 1 || col%2 || row%2) continue;
+    if (!g.hp[i] || g.surface[i] === 1) continue;
+    // 길에 닿은 벽 칸에는 작은 나무를 하나씩, 안쪽은 4 m마다 큰 나무. 격자 계단이 보이지 않게 흩는다.
+    const rim = !castle && [i+1,i-1,i+SIDE,i-SIDE].some(j => j >= 0 && j < g.hp.length && !g.hp[j] && g.surface[j] !== 1);
+    if (!rim && (col%2 || row%2)) continue;
     let layer: number;
     if (castle) {
       const horizontal = !g.hp[i+2*SIDE] || !g.hp[i-2*SIDE];
@@ -230,8 +260,9 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
       }
     } else {
       layer = rng.next() < .73 ? 0 : 1;
-      const w = rng.range(3.25,6.25), h = rng.range(3.2,8.4);
-      dummy.position.set(g.x(i)+rng.range(-.75,.75),0,-g.d(i)+rng.range(-.75,.75));
+      const w = rim ? rng.range(2.4,3.9) : rng.range(3.25,6.25), h = rim ? rng.range(2.6,5.4) : rng.range(3.2,8.4);
+      const j = rim ? 1.1 : .75;
+      dummy.position.set(g.x(i)+rng.range(-j,j),0,-g.d(i)+rng.range(-j,j));
       dummy.rotation.y = rng.range(-.7,.7);
       dummy.scale.set(w,layer && second === 'rock2' ? 3 : h,w);
     }
@@ -239,6 +270,55 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
     const mesh = layers[layer];
     owner.set(i,{layer,slot:mesh.count});
     mesh.setMatrixAt(mesh.count++,dummy.matrix);
+  }
+  // 판 바깥 양옆: 벽이 숲(또는 성벽 뒤 마을)으로 이어지다가 들쭉날쭉하게 성기어져 세상으로 녹아든다.
+  for (let row = 0; row < SIDE; row += 2) for (const side of [-1, 1]) {
+    const depth = FRINGE * (.55 + .3*Math.sin(row*.21 + seed) + .25*Math.sin(row*.07 - seed*.3));
+    for (let k = 0; k < FRINGE; k += 1) {
+      if (k > depth || rng.next() < k/Math.max(1,depth)*.7) continue;
+      const x = side*(HALF + (k+.5)*CELL) + rng.range(-1.2,1.2), d = row*CELL + rng.range(-1.4,1.4);
+      if (castle && rng.next() < .6) continue;
+      const layer = castle ? (rng.next() < .3 ? 2 : 3) : rng.next() < .73 ? 0 : 1;
+      const w = castle && layer === 2 ? 6.8 : rng.range(3.2,6.4);
+      dummy.position.set(x,0,-d);
+      dummy.rotation.y = rng.range(-.7,.7);
+      dummy.scale.set(w,castle ? w : layer && second === 'rock2' ? 3 : rng.range(3.4,8.8),w);
+      dummy.updateMatrix();
+      const mesh = layers[layer];
+      if (mesh.count < mesh.instanceMatrix.count) mesh.setMatrixAt(mesh.count++,dummy.matrix);
+    }
+  }
+  // 길가 장식(밟고 지나가는 그림일 뿐, 막지 않는다)
+  for (const [n, key] of decor[g.theme].entries()) {
+    const src = models[key].geometry.clone();
+    src.computeBoundingBox();
+    const box = src.boundingBox!, size = box.getSize(new THREE.Vector3());
+    src.translate(-(box.min.x+box.max.x)/2,-box.min.y,-(box.min.z+box.max.z)/2).scale(1/size.x,1/size.y,1/size.z);
+    const mesh = new THREE.InstancedMesh(src,toonMaterial(0xffffff,{vertexColors:true}),Math.ceil(g.hp.length/12));
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    for (let i = n; i < g.hp.length && mesh.count < mesh.instanceMatrix.count; i += 3) {
+      if (g.hp[i] || g.surface[i] || !(g.hp[i+1] || g.hp[i-1] || g.hp[i+SIDE] || g.hp[i-SIDE]) || rng.next() < .62) continue;
+      if (Math.hypot(g.x(i), g.d(i)) < 26) continue;
+      const w = rng.range(.9,1.7);
+      dummy.position.set(g.x(i)+rng.range(-.8,.8),0,-g.d(i)+rng.range(-.8,.8));
+      dummy.rotation.y = rng.range(0,6.28);
+      dummy.scale.set(w,w*rng.range(.6,1),w);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(mesh.count++,dummy.matrix);
+    }
+    root.add(mesh);
+    layers.push(mesh);
+  }
+  // 칸 모서리를 흐려 땅의 계단 무늬를 지운다
+  {
+    const copy = document.createElement('canvas');
+    copy.width = canvas.width; copy.height = canvas.height;
+    copy.getContext('2d')!.drawImage(canvas,0,0);
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.filter = `blur(${scale*.35}px)`;
+    ctx.drawImage(copy,0,0);
+    ctx.filter = 'none';
   }
   // Low-contrast distant canopy, rendered into the ground instead of adding thousands of meshes.
   for (let row = SIDE-1; row >= -18; row--) {
