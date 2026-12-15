@@ -6,7 +6,7 @@ const pop = (t: number) => {
   return 1 + 4 * x ** 3 + 3 * x ** 2;
 };
 
-// The overlay uses the same 1152 × 768 coordinate system as the four illustrations.
+// Each 3:2 panel uses a 1152 × 768 SVG viewBox, independent of the atlas resolution.
 // All marks advance on comic time, so an early page turn cancels pending cues.
 function layer(art: HTMLElement) {
   const ns = 'http://www.w3.org/2000/svg';
@@ -31,7 +31,7 @@ const z = '<path d="M-52 -50H56V-27L-6 26H52V54H-59V30L5 -22H-52Z" fill="#fff8be
 const star = '<path d="M0 -55Q5 -5 37 0Q5 6 0 52Q-6 6 -37 0Q-6 -6 0 -55Z" fill="#fffcce" stroke="#ed9c32" stroke-width="6"/>';
 
 // Hand-lettered, so the sound is legible even when the device lacks a heavy display font.
-function knock(fill: string) {
+function knock(fill: string, rays: boolean) {
   const k = 'M0 0H19V27L37 -2H59L34 34L56 74H34L19 44V74H0Z';
   const word = `<path d="${k}"/>
     <path d="M62 74V0H80L98 36V0H116V74H98L80 38V74Z"/>
@@ -41,7 +41,7 @@ function knock(fill: string) {
   return `<g transform="skewX(-10) translate(-151 -37)" stroke-linejoin="round">
     <g transform="translate(2 7)" fill="#2c1228" stroke="#2c1228" stroke-width="13">${word}</g>
     <g fill="${fill}" stroke="#2c1228" stroke-width="12" paint-order="stroke">${word}</g>
-    <path d="M-10 -12L-37 -40L-19 -47ZM-19 7L-57 -2L-51 -19Z" fill="${fill}" stroke="#2c1228" stroke-width="7"/>
+    ${rays ? `<path d="M-10 -12L-37 -40L-19 -47ZM-19 7L-57 -2L-51 -19Z" fill="${fill}" stroke="#2c1228" stroke-width="7"/>` : ''}
   </g>`;
 }
 
@@ -49,7 +49,7 @@ export function sleeping(audio: SoundOutput) {
   return (art: HTMLElement) => {
     const { mark, reduced } = layer(art);
     const letters = [mark(z), mark(z), mark(z)];
-    const hits = [mark(knock('#fff7c2')), mark(knock('#ffda35'))];
+    const hits = [mark(knock('#fff7c2', true)), mark(knock('#ffda35', false))];
     const beats = [1, 1.375];
     let played = 0;
     return (t: number) => {
@@ -62,13 +62,13 @@ export function sleeping(audio: SoundOutput) {
         const t0 = reduced ? 1 : t - .1 - i * .16;
         const drift = reduced ? 0 : Math.sin(t0 * 4) * 10;
         const size = [.47, .67, .91][i] * pop(t0);
-        draw(344 - 77 * i + drift - 90 * scatter, 297 - i * 84 - drift - scatter * (44 + i * 32),
+        draw(300 - 72 * i + drift - 90 * scatter, 288 - i * 84 - drift - scatter * (44 + i * 32),
           size, (i === 1 ? 9 : -10) - scatter * 40, 1 - scatter);
       });
       hits.forEach((draw, i) => {
         const elapsed = t - beats[i];
         const scale = reduced ? Number(elapsed >= 0) : pop(elapsed);
-        draw(i ? 935 : 847, i ? 238 : 115, (i ? 1.02 : .9) * scale, i ? 6 : -9);
+        draw(i ? 932 : 773, i ? 215 : 101, (i ? .87 : .8) * scale, i ? 6 : -9);
       });
       if (!reduced && played) {
         const phase = unit((t - beats[played - 1]) / .18);
@@ -84,8 +84,8 @@ export function herald(art: HTMLElement) {
   const shout = mark('<path d="M-159 -41L-21 -4L-28 30L-172 13Z M-98 -115L11 -39L-5 -14L-134 -75Z M-163 71L-34 49L-24 75L-153 119Z" fill="#ffdb34" stroke="#29162b" stroke-width="10"/>');
   const seal = mark(star);
   return (t: number) => {
-    shout(438, 160, reduced ? 1 : pop(t - .2));
-    seal(497, 476, reduced ? 0 : .83 * Math.sin(Math.PI * unit((t - .6) / .52)), t * 120);
+    shout(462, 165, reduced ? .94 : .94 * pop(t - .2));
+    seal(460, 509, reduced ? 0 : .83 * Math.sin(Math.PI * unit((t - .6) / .52)), t * 120);
   };
 }
 
@@ -94,7 +94,7 @@ export function yawn(art: HTMLElement) {
   const breath = mark('<path d="M-64 29Q-31 18 -31 -4C-41 -34 -7 -49 13 -32C49 -48 68 -2 38 14Q27 38 5 22Q-28 19 -64 29Z" fill="#fffde7" stroke="#8b6161" stroke-width="4"/>');
   return (t: number) => {
     const u = unit((t - .45) / 1.2);
-    breath(552 + u * 153, 369 - u * 99, .24 + .91 * u, -u * 16, reduced ? 0 : .87 * Math.sin(Math.PI * u));
+    breath(562 + u * 172, 262 - u * 144, .24 + .91 * u, -u * 16, reduced ? 0 : .87 * Math.sin(Math.PI * u));
   };
 }
 
@@ -104,6 +104,6 @@ export function glints(art: HTMLElement) {
   return (t: number) => stars.forEach((draw, i) => {
     const u = t - .14 - i * .14;
     const size = reduced ? 1 : pop(u) * (.82 + .18 * Math.cos(6 * u));
-    draw([870, 962, 1034][i], [130, 229, 165][i], [1, .64, .48][i] * size);
+    draw([913, 973, 1041][i], [132, 234, 164][i], [1, .64, .48][i] * size);
   });
 }
