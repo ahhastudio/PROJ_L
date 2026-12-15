@@ -3,8 +3,10 @@ import { chromium } from 'playwright';
 import { build } from 'esbuild';
 import { writeFile } from 'node:fs/promises';
 
+// Add "opening" to bake the new-game page with the same WebP layout.
+const opening = process.argv[2] === 'opening';
 const bundle = await build({
-  entryPoints: ['tools/raid-panels.js'], bundle: true, format: 'esm', write: false,
+  entryPoints: [opening ? 'tools/opening-panels.js' : 'tools/raid-panels.js'], bundle: true, format: 'esm', write: false,
 });
 const browser = await chromium.launch({args: ['--enable-unsafe-swiftshader','--use-angle=swiftshader']});
 try {
@@ -21,7 +23,7 @@ try {
   await page.addScriptTag({type: 'module', content: bundle.outputFiles[0].text});
   const url = await page.evaluate(() => window.bake());
   if (!url.startsWith('data:image/webp;')) throw new Error('WebP encoder unavailable');
-  await writeFile('src/ui/raid-order.webp', Buffer.from(url.split(',')[1], 'base64'));
+  await writeFile(opening ? 'src/ui/opening.webp' : 'src/ui/raid-order.webp', Buffer.from(url.split(',')[1], 'base64'));
 } finally {
   await browser.close();
 }

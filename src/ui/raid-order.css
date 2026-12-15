@@ -136,3 +136,10 @@
 @media (prefers-reduced-motion: reduce) {
   .raid-order *, .ro-frame > div::before {animation:none!important;}
 }
+
+.raid-order.opening { --wash: #358491; }
+.raid-order.opening[data-panel="1"] { --wash: #a7672c; }
+.raid-order.opening[data-panel="2"] { --wash: #634d91; }
+.raid-order.opening[data-panel="3"] { --wash: #348052; }
+.opening .ro-art-3 { animation: ro-enter .34s cubic-bezier(.17,.93,.2,1.14); }
+.opening[data-panel="3"] .ro-dialogue strong { color: #174632; font-size: 1.08em; }

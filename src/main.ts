@@ -640,20 +640,21 @@ async function startGame(params: URLSearchParams): Promise<void> {
   const { playUnionShow, showStorage } = await import('./union-show');
   const show = params.get('show') === 'union';
   const raidPreview = params.get('show') === 'raid';
+  const openingPreview = params.get('show') === 'opening';
   const [assets] = await Promise.all([preloadAssets(), preloadProps()]);
   // 몬스터 모델까지 기다린다(너무 늦으면 도형으로 시작한다). 도중에 들어오면 멈칫하고 모습도 섞인다
   await Promise.race([assets.background, new Promise((r) => setTimeout(r, MONSTER_WAIT_MS))]);
   const touch = params.get('touch') === '1' || window.matchMedia?.('(pointer: coarse)').matches === true;
   const dev = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV === true;
-  const debug = raidPreview ? [] : params.getAll('debug');
+  const debug = raidPreview || openingPreview ? [] : params.getAll('debug');
   const goldTest = !show && debug.includes('gold');
   const fullTest = !show && debug.includes('full');
   const flood = !show && debug.includes('flood') ? floodSetup(params.get('count'), params.get('map')) : undefined;
   const sandbox = goldTest || fullTest || !!flood;
-  const kv = show || raidPreview ? showStorage() : storage();
+  const kv = openingPreview ? temporaryStorage() : show || raidPreview ? showStorage() : storage();
   const game = new Game(
     document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, flood ? temporaryStorage() : sandbox ? temporaryStorage(kv) : kv,
-    { touch, raidPreview, fullTest, flood, floodPlace: params.get('place') === '1', shot: params.get('shot') === '1', title: !show && !raidPreview && !sandbox && (params.get('shot') !== '1' || params.get('title') === '1') },
+    { touch, raidPreview, openingPreview, fullTest, flood, floodPlace: params.get('place') === '1', shot: params.get('shot') === '1', title: !show && !raidPreview && !openingPreview && !sandbox && (params.get('shot') !== '1' || params.get('title') === '1') },
   );
   if (dev || flood || debug.includes('1')) window.__game = game;
   if (sandbox) document.title = '[DEV · Unsaved] ' + document.title;
