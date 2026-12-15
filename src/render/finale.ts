@@ -10,7 +10,7 @@ import type { World } from './world';
 import type { ProjVisual } from './skill-visuals';
 import { LordScene } from './lord-scene';
 import { Homecoming } from './homecoming';
-import { CastleBreach, ENTER_HALL, GATE_HIT, LORD_HIT } from './castle-breach';
+import { CastleBreach, ENTER_HALL, LORD_HIT } from './castle-breach';
 import { fxTime } from './toon-fx';
 
 const COLLAPSE = ENTER_HALL + 4.45, BLOCK_END = 4.6, HOME_SECONDS = 5.6;
@@ -57,6 +57,7 @@ export class Finale {
     this.ui.classList.add('in-finale');
     this.ui.append(this.layer);
     this.audio.play('boss', .55, .78);
+    if (won) this.audio.play('stone', .95, .72);
     this.update(0);
   }
 
@@ -69,7 +70,7 @@ export class Finale {
     const t = this.time = this.skip ? (this.won ? this.homeAt + HOME_SECONDS : BLOCK_END) : was + dt;
     const crossed = (at: number) => !this.skip && was < at && t >= at;
     const hall = t - (this.won ? ENTER_HALL : 0);
-    if (this.won && crossed(GATE_HIT)) this.audio.play('stone', .95, .72);
+    if (this.won && crossed(ENTER_HALL + LORD_HIT)) this.audio.play('finale', .94, .82);
     if (this.won && crossed(ENTER_HALL)) this.audio.play('rush', .61, .9);
     if (!this.won && crossed(LORD_HIT)) this.audio.play('denied', .8, .75);
     if (crossed(COLLAPSE) && this.won) this.audio.play('castle', .94);
@@ -78,8 +79,8 @@ export class Finale {
     this.logo.hidden = !this.won || end < 3.72;
     this.skipHint.hidden = this.done;
     const pulse = (d: number, width: number) => 1 - ease(Math.abs(d), 0, width);
-    const impact = this.won ? 0 : .72 * pulse(hall - LORD_HIT, .22);
-    const gate = this.won ? Math.max(.2 * pulse(t - GATE_HIT, .13), .62 * pulse(hall, .155)) : 0;
+    const impact = this.won ? .91 * pulse(hall - LORD_HIT - .08, .13) : .72 * pulse(hall - LORD_HIT, .22);
+    const gate = this.won ? Math.max(.33 * pulse(t - .04, .13), .62 * pulse(hall, .155)) : 0;
     const white = this.won ? ease(t, COLLAPSE - .45, COLLAPSE) * (1 - ease(t, COLLAPSE, COLLAPSE + .48)) : 0;
     this.flash.style.background = '#fff9e7';
     this.flash.style.opacity = String(Math.max(impact, gate, white, this.won ? pulse(end, .32) : 0));
@@ -88,9 +89,7 @@ export class Finale {
       this.scene = this.stage.scene;
       this.breach.update(t, dt, cam, this.shake);
       this.world.update(0, this.data.zones.demonLordAt);
-      // 광선이 외곽 결계에 닿으면 결계 전체가 꺼진다. 성문은 그 뒤에도 닫혀 있다.
-      const barrier = this.data.zones.demonLordAt - this.data.zones.barrierAt;
-      this.world.fadeWard(this.data.zones.barrierAt, ease(barrier - this.breach.tipZ, 0, 42));
+      this.world.fadeWard(this.data.zones.barrierAt, 1);
       return;
     }
     this.breach?.enterHall();
