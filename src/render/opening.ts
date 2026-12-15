@@ -1,7 +1,7 @@
 import type { SoundOutput } from '../audio/mixer';
 import { Comic } from '../ui/comic';
 import { sleeping, herald, yawn, glints } from './opening-marks';
-import art from '../ui/opening.webp';
+import art from '../ui/opening-ink.webp';
 
 export class Opening extends Comic {
   constructor(parent: HTMLElement, audio: SoundOutput, translate: (line: string) => string) {
