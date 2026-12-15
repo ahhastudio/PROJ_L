@@ -23,8 +23,21 @@ export interface HeroPose {
 export const ATTACK_SECONDS = 0.8;
 export const STRIKE_AT = 0.17;
 /** 자세로 들어가고 나오는 시간(초). */
-const ENTER = 0.07;
+const ENTER = 0.11;
 const LEAVE = 0.2;
+
+// 자동 공격은 먼저 돌아서고, 자세를 잡아 한 박자 머문 뒤 발사 직전에 힘을 싣는다.
+const PREP_SECONDS: Record<ClassId, number> = { archer: .68, mage: .6, priest: .56, sword: .52 };
+export function windupProgress(cls: ClassId, secondsLeft: number): number {
+  return Math.max(0, Math.min(1, 1 - secondsLeft / PREP_SECONDS[cls]));
+}
+
+/** 궁수의 반동은 놓은 뒤에, 다른 직업은 뻗는 순간에 발사한다. */
+export function windupTime(cls: ClassId, progress: number): number {
+  const loaded = Math.min(1, Math.max(0, (progress - .38) / .42));
+  const release = cls === 'archer' ? 0 : Math.max(0, (progress - .8) / .2);
+  return .1 * loaded + (STRIKE_AT - .1) * release;
+}
 
 const TAU = Math.PI * 2;
 interface Key extends HeroPose { t: number; }
@@ -95,11 +108,25 @@ export function heroPose(cls: ClassId, t: number): HeroPose {
   while (i < tr.length - 1 && tr[i + 1].t <= t) i++;
   const a = tr[i], b = tr[Math.min(i + 1, tr.length - 1)];
   const k = b.t > a.t ? smooth(Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t)))) : 0;
+  return mixPose(a, b, k);
+}
+
+function mixPose(a: HeroPose, b: HeroPose, k: number): HeroPose {
   const n = (x: number, y: number): number => x + (y - x) * k;
   return {
     armR: mix3(a.armR, b.armR, k), armL: mix3(a.armL, b.armL, k), wy: mix3(a.wy, b.wy, k), wz: mix3(a.wz, b.wz, k),
     lean: n(a.lean, b.lean), spin: n(a.spin, b.spin), up: n(a.up, b.up), step: n(a.step, b.step), squash: n(a.squash, b.squash),
   };
+}
+
+/** 연사 때는 회전을 마친 쪽에서 다음 준비 자세로 이어 한 바퀴 거꾸로 돌지 않는다. */
+export function attackPose(cls: ClassId, time: number, windup: number): HeroPose {
+  const pose = heroPose(cls, time);
+  if (windup <= 0 || time <= .34) return pose;
+  const next = heroPose(cls, windupTime(cls, windup));
+  const blend = smooth(Math.min(1, (time - .34) / .2)) * Math.max(1 - attackWeight(time), smooth(Math.min(1, windup * 1.25)));
+  pose.spin = wrapSpin(pose.spin);
+  return mixPose(pose, next, blend);
 }
 
 /** 공격 자세의 세기 0..1. */

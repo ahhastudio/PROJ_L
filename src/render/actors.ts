@@ -3,6 +3,7 @@
 // 모두 stage.origin(떠다니는 원점) 아래 Stage.place로 놓인다. 들판 몬스터는 monster-view.ts.
 import * as THREE from 'three';
 import { Bed } from './bed';
+import { windupProgress } from './hero-pose';
 import { SwingTrail } from './swing-trail';
 import { clampToYard, toWorld } from '../sim/field';
 import { CLASS_ORDER } from '../sim/types';
@@ -45,7 +46,7 @@ interface Hero {
   /** 발사 박자의 차례 공격: 남은 초(음수면 예약 없음), 이번 박자에 이미 휘둘렀나, 박자가 열려 있나(sim 발사를 아직 안 받음) */
   volleyIn: number; volleyDone: boolean; volleyOpen: boolean;
   /** 쏘느라 일어나 있는 남은 초와 그때 보는 방위 */
-  awake: number; shotBearing: number;
+  awake: number; shotBearing: number; windup: number;
 }
 
 const chargeable = (a: Actor): a is ChargeableActor => typeof (a as Partial<ChargeableActor>).setCharge === 'function';
@@ -104,7 +105,7 @@ export class Party {
       actor.play('idle');
       const trail = new SwingTrail(balance.spectacle.colors[cls]);
       stage.origin.add(trail.mesh);
-      this.heroes.push({ trail, swing: 0, cls, actor, walker: new Walker(), settled: false, glow, flash: 0, cleaning: false, visible: false, loop: 'idle', volleyIn: -1, volleyDone: false, volleyOpen: false, awake: 0, shotBearing: 0 });
+      this.heroes.push({ trail, swing: 0, cls, actor, walker: new Walker(), settled: false, glow, flash: 0, cleaning: false, visible: false, loop: 'idle', volleyIn: -1, volleyDone: false, volleyOpen: false, awake: 0, shotBearing: 0, windup: 0 });
     }
     stage.origin.add(this.bed.group);
     this.place();
@@ -213,7 +214,6 @@ export class Party {
     this.charge = Math.min(1, Math.max(0, ratio));
     // 새 차지: 지난 박자의 '이미 휘두름'이 남지 않게
     if (this.charge > 0) for (const h of this.heroes) { if (h.volleyIn < 0) { h.volleyDone = false; h.volleyOpen = false; } }
-    for (const h of this.heroes) if (chargeable(h.actor)) h.actor.setCharge(this.charging(h) ? this.charge : 0);
     this.place();
   }
 
@@ -330,10 +330,26 @@ export class Party {
     h.volleyIn = -1;
     h.swing = SWING_SECONDS;
     h.actor.play('attack');
+    h.windup = 0;
+  }
+
+  /** 마당 동료가 준비하는 동안 정한 방향으로 그대로 발사한다. */
+  companionBearing(cls: ClassId): number {
+    const h = this.heroes.find(hero => hero.cls === cls)!;
+    return h.windup > 0 ? h.shotBearing : Math.atan2(h.walker.x, h.walker.y) + (Math.random() - .5) * .5;
   }
 
   /** 실제로 이동한 선두가 이번 프레임에 발을 디뎠으면 true. */
-  update(dt: number): boolean {
+  update(dt: number, untilShot?: (cls: ClassId) => number): boolean {
+    for (const h of this.heroes) {
+      const next = untilShot && h.visible && !h.cleaning && !this.charging(h) && this.asleep === null
+        ? windupProgress(h.cls, untilShot(h.cls)) : 0;
+      if (next > 0 && !h.windup && h.cls !== this.mainCls && !this.posted(h.cls)) h.shotBearing = this.companionBearing(h.cls);
+      // 잠을 깨거나 합동기 준비를 취소한 직후에도 한 프레임에 자세가 바뀌지 않게 한다.
+      h.windup = Math.min(next, h.windup + dt / .36);
+      h.actor.setWindup?.(h.windup);
+      if (chargeable(h.actor)) h.actor.setCharge(this.charging(h) ? this.charge : Math.min(1, h.windup * 1.6));
+    }
     const movingLead = this.walk(dt);
     const t = performance.now() / 1000;
     for (const h of this.heroes) {
@@ -345,11 +361,12 @@ export class Party {
       this.swingTrail(h, dt);
       h.flash = Math.max(0, h.flash - dt * 4);
       const charging = this.charging(h);
+      const hint = h.windup ** 2;
       const g = this.glowGain;
-      const s = (charging ? (0.25 + this.charge * 1.1 * (1 + Math.sin(t * 18) * 0.06)) * g : 0) + h.flash * 1.8;
+      const s = (charging ? (0.25 + this.charge * 1.1 * (1 + Math.sin(t * 18) * 0.06)) * g : hint * .54) + h.flash * 1.8;
       h.glow.visible = h.visible && s > 0.01;
       h.glow.scale.setScalar(s);
-      h.glow.material.opacity = Math.min(1, (charging ? (0.35 + this.charge * 0.65) * Math.min(1, g) : 0) + h.flash);
+      h.glow.material.opacity = Math.min(1, (charging ? (0.35 + this.charge * 0.65) * Math.min(1, g) : hint * .64) + h.flash);
     }
     return !!movingLead?.visible && movingLead.actor.stepped === true;
   }
@@ -397,7 +414,7 @@ export class Party {
     const lead = this.heroes.find((h) => h.cls === this.mainCls);
     const charging = this.charge > 0;
     const moved = lead?.settled && Math.hypot(this.x - lead.walker.x, this.y - lead.walker.y) > 1e-6;
-    if (lead?.settled) lead.walker.drive(this.x, this.y, this.bearing, charging, dt);
+    if (lead?.settled) lead.walker.drive(this.x, this.y, this.bearing, charging || lead.windup > 0, dt);
     this.formBearing = followBearing(this.formBearing, this.bearing, charging || (lead?.walker.walking ?? false));
     this.formBack = this.backOff();
     const fit = (x: number, y: number) => clampToYard(x, y, this.balance);
@@ -411,7 +428,7 @@ export class Party {
       } else if (!this.roaming(h)) {
         const [tx, ty] = this.spotOf(h.cls, this.balance);
         w.seek(tx, ty, this.bearing, dt, fit, charging ? DASH : HURRY);
-      } else if (h.awake > 0) w.seek(w.x, w.y, h.shotBearing, dt, fit);
+      } else if (h.awake > 0 || h.windup > 0) w.seek(w.x, w.y, h.shotBearing, dt, fit);
       else {
         const s = this.roam.spot(h.cls);
         w.seek(s.x, s.y, s.facing, dt, fit, STROLL);
@@ -433,7 +450,7 @@ export class Party {
   }
 
   private restingNow(h: Hero): boolean {
-    if (h.awake > 0 || h.swing > 0) return false;
+    if (h.awake > 0 || h.swing > 0 || h.windup > 0) return false;
     // 동료의 휴식 자세는 공격과 수입을 멈추는 타이머에만 맞춘다.
     return this.resting || (this.loafing && h.cls === this.mainCls);
   }
@@ -454,7 +471,7 @@ export class Party {
         h.settled = true;
         if (this.asleep !== null && h.cls === this.mainCls) this.stage.place(this.bed.group, w.x, w.y, 0, w.facing + Math.PI);
         if (this.asleep !== null && h.cls === this.mainCls) loop = 'idle';
-        else if (this.charging(h) && (h.cls === this.mainCls || !w.walking)) loop = 'charge';
+        else if ((this.charging(h) || h.windup > 0) && (h.cls === this.mainCls || !w.walking)) loop = 'charge';
         else if (w.walking) loop = 'walk';
         else if (this.sweepWhenIdle && h.cls === this.mainCls && h.swing <= 0) loop = 'sweep';
         else loop = this.restingNow(h) ? 'rest' : 'idle';

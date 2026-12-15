@@ -46,6 +46,12 @@ export class CompanionSim {
     return this.still >= (this.overtime > 0 ? Math.min(loafAfter, restAfter) : restAfter);
   }
 
+  /** 마당에서 실제 발사 전에 자세를 준비한다. 휴식이 먼저라면 예고하지 않는다. */
+  secondsToShot(cls: ClassId): number {
+    const left = this.left[cls];
+    return this.still + left < this.data.balance.idle.restAfter + this.overtime ? left : Infinity;
+  }
+
   /** 다시 일하게 한다(마당을 떠날 때). */
   wake(): void { this.still = 0; }
 

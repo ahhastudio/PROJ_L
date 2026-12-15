@@ -14,7 +14,7 @@ import { ACTOR_COLORS, BUILDERS as RIG_BUILDERS, bindWeaponCharge, type Rig } fr
 import { CLASS_ORDER, type ClassId } from '../sim/types';
 import type { VisitorPose } from '../sim/yard-visitors';
 import { chargeClipWeight, followCharge, poseAmount, trembleAmp } from './charge-pose';
-import { STAFF, STRIKE_AT, attackWeight, heroPose, staffDirection, wrapSpin } from './hero-pose';
+import { STAFF, STRIKE_AT, attackPose, attackWeight, heroPose, staffDirection, windupTime, wrapSpin } from './hero-pose';
 import { WEAPON_CORE } from './hero-weapons';
 import { FACES, faceOf } from './face';
 import { SweepDust } from './repairs';
@@ -29,6 +29,7 @@ export interface Actor {
   update(dt: number): void;
   /** 걷는 속도(m/s): 걸음 빠르기를 맞춘다. */
   setWalkSpeed?(v: number): void;
+  setWindup?(progress: number): void;
   /** 방금 update에서 발을 디뎠는가. */
   readonly stepped?: boolean;
   setCheering?(on: boolean): void;
@@ -431,6 +432,10 @@ class GlbActor implements Actor {
   private readonly saved: THREE.Quaternion[] = [];
   private readonly weaponFx: ((pull: number, t: number) => void) | null;
   private chargeTarget = 0;
+  private windup = 0;
+  private preparedShot = false;
+
+  setWindup(progress: number): void { this.windup = progress; }
   private chargeLevel = 0;
   private pull = 0;
   private clock = 0;
@@ -665,7 +670,8 @@ class GlbActor implements Actor {
     }
     if (this.shot === 'death') return;     // 쓰러지는 중에는 다른 동작을 받지 않는다
     this.shot = anim;
-    this.shotT = 0;
+    this.preparedShot = anim === 'attack' && this.windup > .8;
+    this.shotT = this.preparedShot && this.cls ? windupTime(this.cls, 1) : 0;
     this.pose.rotation.x = 0;              // 앞의 맞음 젖힘이 남지 않게
     const a = this.action(anim);
     if (a && this.blending) this.leaveBlend(a, ATTACK_FADE);     // 차지 자세에서 공격으로: 튀지 않게 조금 길게 섞는다
@@ -725,7 +731,7 @@ class GlbActor implements Actor {
     this.applyHeroPose();
     if (!this.cls && this.bones.length) this.applyVisitorPose();
     // 쏘는 순간까지는 시위를 당긴 채로
-    const drawn = this.shot === 'attack' && this.shotT < STRIKE_AT ? 1 : 0;
+    const drawn = this.shot === 'attack' && !this.preparedShot && this.shotT < STRIKE_AT ? 1 : 0;
     const want = this.chargeTarget > 0 && this.shot !== 'death' ? this.chargeLevel : drawn;
     this.pull += (want - this.pull) * (1 - Math.exp(-(want > this.pull ? 10 : 40) * dt));
     this.weaponFx?.(this.pull, this.clock);
@@ -879,13 +885,14 @@ class GlbActor implements Actor {
       return;
     }
     const attacking = this.shot === 'attack', charge = poseAmount(this.chargeLevel);
-    const w = attacking ? Math.max(attackWeight(this.shotT), this.shotT < 0.2 ? charge : 0) : charge;
+    const w = attacking ? Math.max(attackWeight(this.shotT), this.shotT < 0.2 || this.windup > 0 ? charge : 0) : charge;
     // 손목의 대기·걷기 회전이 지팡이를 등 뒤로 넘기지 않게 기본 자세에서 차지로 잇는다.
     const carry = this.cls === 'sword' ? SHOULDER : this.cls === 'mage' ? STAFF : null;
     if (carry && w < 1 && this.loopAnim !== 'sweep' && this.loopAnim !== 'rest') this.carryWeapon(carry, 1);
     if (w <= 0.001) return;
-    const p = heroPose(this.cls, attacking ? this.shotT : 0);
-    const shake = attacking ? 0 : Math.sin(this.clock * 41) * trembleAmp(this.chargeLevel);
+    const p = attacking ? attackPose(this.cls, this.shotT, this.windup)
+      : heroPose(this.cls, windupTime(this.cls, this.windup));
+    const shake = attacking || this.windup > 0 ? 0 : Math.sin(this.clock * 41) * trembleAmp(this.chargeLevel);
     act.rotation.set((p.lean + shake) * w, wrapSpin(p.spin) * w, 0, 'YXZ');
     act.position.set(0, p.up * w, p.step * w);
     this.object.updateWorldMatrix(true, true);
