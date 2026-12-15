@@ -81,6 +81,8 @@ export interface GameOptions {
   shot: boolean;
   /** 메인 화면부터 시작한다 */
   title?: boolean;
+  /** 임시 습격(flood)을 동료·물건과 함께 배치 화면부터 시작한다 */
+  floodPlace?: boolean;
   /** 임시 세이브에서 전 스킬과 합동기를 자유롭게 시험한다. */
   fullTest?: boolean;
   /** ?debug=flood starts a disposable stress-test raid. */
@@ -410,6 +412,7 @@ export class Game {
       this.progress.runs = 4 + opts.flood.variant;
       this.progress.foePending = opts.flood.foe;
       Object.assign(this.progress.levels, { sword_wide: 2, common_charge: 5 });
+      if (opts.floodPlace) Object.assign(this.progress.levels, { archer_unlock: 1, mage_unlock: 1, item_pillow: 1, item_clock: 1, item_fan: 1 });
     }
     if (opts.fullTest) this.prepareFullTest();
     syncJournal(this.progress, this.data);
@@ -489,7 +492,7 @@ export class Game {
   start(): void {
     if (this.opts.flood) {
       this.flow.mode = 'raid';
-      this.startRaid(true);
+      this.startRaid(!this.opts.floodPlace);
     } else if (this.opts.title) this.openTitle();
     this.tick(1 / 60);
     this.rig.snap();
@@ -1650,6 +1653,7 @@ export class Game {
           const g = key && this.groundAt(x, y);
           if (!key || !g) { this.placeRing.hide(); return; }
           this.placeRing.show(g.x, g.y, this.reachOf(key), sim.canPlace(key, g.x, g.y, who()));
+          this.placeRing.showZone(this.data.balance.raid.placeRange);
         },
         drop: (key, x, y) => {
           this.placeRing.hide();

@@ -110,7 +110,8 @@ export class RaidPlace {
       moved = true;
       this.dragging = key;
       this.picked = null;
-      this.move(b!, x, y);
+      // 손가락·커서 위로 띄워 발밑 원이 보이게 한다
+      this.move(b!, x, y - this.size * .9);
       this.handlers.hover(key, x, y);
     });
     b.addEventListener('lostpointercapture', () => {
