@@ -25,7 +25,7 @@ function measure(fight: boolean) {
   const save = newProgress();
   save.levels = { sword_wide: 2, common_charge: 5 };
   const stats = computeStats(save, GAME_DATA);
-  const origin = raid.posts[raid.postOf('sword')];
+  const origin = raid.positionOf('sword');
   // In the transport case keep the sink open even after the normal defeat threshold.
   const horde = fight ? null : new FloodHorde(raid.monsters, grid);
   const samples: number[] = [];

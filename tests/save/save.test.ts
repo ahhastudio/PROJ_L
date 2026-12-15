@@ -50,11 +50,16 @@ describe('save', () => {
     expect(loadProgress(real, DATA)).toMatchObject({ gold: 42, levels: { root: 1 } });
   });
 
-  it('keeps a raid layout of known heroes and supplies on whole slot numbers, and drops the rest', () => {
-    expect(loadRaw(save({ raidLayout: { sword: 2, pillow: 8 } })).raidLayout).toEqual({ sword: 2, pillow: 8 });
-    expect(loadRaw(save({ raidLayout: { sword: 2, ghost: 1, fan: 1.5, clock: -1, mage: 99, archer: '3' } })).raidLayout).toEqual({ sword: 2 });
-    expect(loadRaw(save({ raidLayout: [1, 2] })).raidLayout).toEqual({});
-    expect(loadRaw(save({})).raidLayout).toEqual({});
+  it('keeps per-map raid layouts of known heroes and supplies at finite [x, d], and drops the rest', () => {
+    expect(loadRaw(save({ raidLayouts: { pine_fork: { sword: [3, 40], pillow: [-8.5, 30] } } })).raidLayouts).toEqual({ pine_fork: { sword: [3, 40], pillow: [-8.5, 30] } });
+    expect(loadRaw(save({ raidLayouts: { a: { sword: [1, 2], ghost: [1, 1], fan: [1], clock: [1, 'x'], mage: 3 }, b: [1, 2] } })).raidLayouts).toEqual({ a: { sword: [1, 2] } });
+    expect(loadRaw(save({})).raidLayouts).toEqual({});
+  });
+
+  it('old saves with a slot-number raidLayout load with no layouts (default spots)', () => {
+    const p = loadRaw(save({ raidLayout: { sword: 2, pillow: 8 } }));
+    expect(p.raidLayouts).toEqual({});
+    expect('raidLayout' in p).toBe(false);
   });
 
   it('round-trips', () => {
@@ -64,7 +69,7 @@ describe('save', () => {
       raidsCleared: 2, raidPending: true, raidAtRun: 3, autoFireOff: true, cleanup: { classes: ['mage', 'sword'], remaining: 30 },
       sealSeen: true, demonLordDefeated: true, castleFallen: true, foePending: 'knights', wondersDone: ['dwarf'], landmarksDone: ['boar_chief', 'yeti_bro'],
       main: 'mage', cooldowns: { sword: 0, archer: 12, mage: 0, priest: 3.5 }, unionSeen: true, fog: 'AAAA',
-      raidLayout: { sword: 3, fan: 0 }, regionsCleared: ['north-meadow'],
+      raidLayouts: { pine_fork: { sword: [3, 40], fan: [0, 26] } }, regionsCleared: ['north-meadow'],
     };
     saveProgress(kv, p);
     expect(loadProgress(kv, DATA)).toEqual(p);

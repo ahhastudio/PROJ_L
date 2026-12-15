@@ -59,7 +59,7 @@
     "rewardMult": 5, "counts": [40000, 60000, 80000, 100000], "budget": [12, 24, 36, 48], "hpFactors": [1.2, 2.0, 7.5, 30.0],
     "streams": [1, 2, 2, 3], "frontHalf": 0.68, "leakShare": 0.1, "fenceSeconds": 4, "knock": 14, "unionSpeed": 55,
     "endlessEvery": 5, "endlessHp": 1.5, "endlessCount": 1.1, "countCap": 100000,
-    "placeSeconds": 20, "companionInterval": 1.2, "companionPower": 0.35,
+    "placeSeconds": 20, "placeRange": 70, "placeGap": 3, "companionInterval": 1.2, "companionPower": 0.35,
     "companionRange": { "sword": 60, "archer": 170, "mage": 110, "priest": 90 },
     "slowRadius": 22, "slowFactor": 0.55,
     "slots": [[-0.6, 40], [-0.3, 40], [0, 40], [0.3, 40], [0.6, 40], [-0.75, 26], [-0.25, 26], [0.25, 26], [0.75, 26]],

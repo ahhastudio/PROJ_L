@@ -985,21 +985,30 @@ async function snapFrozen(ctx: ScenarioCtx, shot: string): Promise<void> {
   console.log(path);
 }
 
-/** 배치 화면: 검사 말고 동료 하나를 들어 빈자리로 옮긴 뒤 [시작]. */
+/** 배치 화면: 동료 하나를 끌어 빈 땅에 놓은 뒤 [시작]. 놓을 수 있는 곳을 몇 군데 시도한다. */
 async function placeParty(ctx: ScenarioCtx): Promise<void> {
   const { page } = ctx;
   await frames(ctx, 2);
-  const labels = () => page.evaluate(() => [...document.querySelectorAll('.place-pad')].map((e) => e.getAttribute('aria-label') ?? ''));
-  const before = await labels();
-  check(ctx, before.filter((x) => x !== 'Empty').length >= 3, `동료와 물건이 미리 놓여 있다 (${before.join(',')})`);
+  const pads = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.place-pad')].filter((e) => !e.hidden)
+    .map((e) => { const r = e.getBoundingClientRect(); return { label: e.getAttribute('aria-label') ?? '', x: r.x + r.width / 2, y: r.y + r.height / 2 }; }));
+  const before = await pads();
+  check(ctx, before.length >= 3, `동료와 물건이 미리 놓여 있다 (${before.map((p) => p.label).join(',')})`);
   await snap(ctx, 'game-raid-place');
-  const from = before.findIndex((x) => x !== 'Empty'), to = before.indexOf('Empty');
-  // 프레임 dt를 아주 작게 해 두었으니 시간은 안 다 된다
-  await page.evaluate((i) => (document.querySelectorAll('.place-pad')[i] as HTMLElement).click(), from);
-  await page.evaluate((i) => (document.querySelectorAll('.place-pad')[i] as HTMLElement).click(), to);
-  await frames(ctx, 2);
-  const after = await labels();
-  check(ctx, after[to] === before[from] && after[from] === 'Empty', `누르고 눌러 자리를 옮긴다 (${after.join(',')})`);
+  const p = before[0];
+  let moved = false;
+  for (const [dx, dy] of [[0, -70], [70, -40], [-70, -40], [40, -110], [-40, -110], [0, -150], [110, 0], [-110, 0]]) {
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    await page.mouse.move(p.x + dx / 2, p.y + dy / 2, { steps: 4 });
+    await page.mouse.move(p.x + dx, p.y + dy, { steps: 4 });
+    await frames(ctx, 2);
+    if (!moved && dx === 0) await snap(ctx, 'game-raid-place-drag');
+    await page.mouse.up();
+    await frames(ctx, 2);
+    const after = (await pads()).find((q) => q.label === p.label)!;
+    if (Math.hypot(after.x - p.x, after.y - p.y) > 20) { moved = true; break; }
+  }
+  check(ctx, moved, `끌어서 빈 땅에 놓는다 (${p.label})`);
   await page.evaluate(() => (document.querySelector('.place-go') as HTMLElement).click());
 }
 
@@ -1009,6 +1018,8 @@ async function enterRaid(ctx: ScenarioCtx, speed: number): Promise<DebugState> {
   await page.evaluate((sp) => {
     window.__game!.debugProgress({ bestDistance: 1000, runs: 20, raidPending: true });
     window.__game!.debugRaidSpeed(sp);
+    // 소프트웨어 렌더링에서는 수만 마리가 너무 느리다. 화면 확인은 작은 습격으로 한다.
+    window.__game!.debugRaidCount(4000);
   }, speed);
   await page.evaluate((p) => window.__game!.debugFire(0, 1, p), -15 * DEG);
   await untilResult(ctx);
@@ -1044,7 +1055,7 @@ const gameRaidFail: Scenario = async (ctx) => {
   await frames(ctx, 2);
   await page.evaluate(() => window.__game!.debugAutoFire(false));
   const f = await enterRaid(ctx, 4);
-  check(ctx, f.raid !== null && f.raid.left === 300, `첫 습격은 300마리 (${f.raid?.left})`);
+  check(ctx, f.raid !== null && f.raid.left > 0 && f.raid.left <= 4000, `작은 시험 습격 (${f.raid?.left})`);
   await frames(ctx, 2);
   await checkRaidHud(ctx, await state(page));
   await snap(ctx, 'game-raid-approach');
@@ -1245,11 +1256,11 @@ const gameKnights: Scenario = async (ctx) => {
   await page.evaluate(() => { window.__game!.debugBearing(Math.PI); });
   await frames(ctx, 3);
   await snap(ctx, 'game-kingdom-yard');
-  await page.evaluate(() => { window.__game!.debugProgress({ foePending: 'knights' }); window.__game!.debugFire(Math.PI, 1, -0.26); });
+  await page.evaluate(() => { window.__game!.debugProgress({ foePending: 'knights' }); window.__game!.debugRaidCount(4000); window.__game!.debugFire(Math.PI, 1, -0.26); });
   await untilResult(ctx);
   await page.evaluate(() => window.__game!.debugFrameDt(0.1));
   const w = await waitState(ctx, '기사단 경고', (s) => s.raid?.phase === 'warn');
-  check(ctx, w.foe === 'knights' && w.raid?.left === 3000, `기사 3000명 (${w.raid?.left})`);
+  check(ctx, w.foe === 'knights' && w.raid?.left === 4000, `시험용 기사 4000명 (${w.raid?.left})`);
   await snap(ctx, 'game-knights-warn');
   await waitState(ctx, '기사가 다가온다', (s) => s.raid !== null && (s.raid.nearest ?? 999) < 70);
   await snap(ctx, 'game-knights');

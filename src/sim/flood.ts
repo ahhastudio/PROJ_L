@@ -13,6 +13,8 @@ export interface FloodSetup {
   variant: number;
   foe: 'knights' | 'allKnights' | null;
   map: string;
+  /** 시험용: 맵을 좌우로 뒤집는다 */
+  mirror?: boolean;
 }
 export const FLOOD_MAPS = [
   'pine_fork', 'pine_ring', 'maple_stream', 'maple_bends',

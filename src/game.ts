@@ -51,6 +51,7 @@ import { projectileHeight, shotLife } from './sim/projectiles';
 import { Rng } from './sim/rng';
 import { RaidSim } from './sim/raid';
 import { RaidPlace } from './ui/raid-place';
+import { PlaceRing } from './render/place-ring';
 import { HordeView } from './render/horde-view';
 import { RaidItemsView } from './render/raid-items';
 import { RunSim } from './sim/run';
@@ -281,6 +282,7 @@ export class Game {
   private readonly horde: HordeView;
   private readonly raidItems: RaidItemsView;
   private readonly padAt = new THREE.Vector3();
+  private readonly placeRing: PlaceRing;
   private tree: TreeScreen | null = null;
   private finale: Finale | null = null;
   private readonly reveals: Reveal[] = [];
@@ -324,6 +326,8 @@ export class Game {
   private debugNoAutoFire = false;
   /** 디버그: 습격 sim 배속(느린 스크린샷 환경용) */
   private raidScale = 1;
+  /** 스크린샷용: 다음 습격들의 마릿수(소프트웨어 렌더링에서 수만 마리는 너무 느리다). null이면 실제 */
+  private debugCount: number | null = null;
   /** 다음 발사에 합류할 동료 고르기 */
   private readonly pick = new UnionPick();
   private readonly raidAttack = new RaidAttack(RAID_PICK_HOLD);
@@ -465,7 +469,8 @@ export class Game {
     this.resultPanel = new ResultPanel(uiRoot);
     this.blackoutLayer = new BlackoutLayer(uiRoot);
     this.coins = new CoinLayer(uiRoot, this.hud.coin, () => this.audio.play('coin', .1));
-    this.raidPlace = new RaidPlace(uiRoot, b.spectacle.colors, b.raid.slots.length, () => this.toggleMap());
+    this.raidPlace = new RaidPlace(uiRoot, b.spectacle.colors, () => this.toggleMap());
+    this.placeRing = new PlaceRing(this.stage);
     this.input = new Input({
       target: canvas, uiRoot, initialTouch: opts.touch, turnSpeed: b.camera.turnSpeed, pitchScale: b.camera.pitchScale,
       sensitivity: () => zoomSensitivity(this.zoom, b.camera) * this.options.mouse,
@@ -1604,7 +1609,9 @@ export class Game {
     this.effects.setBeasts(openBeasts(p, this.data), false);
     this.stats = computeStats(p, this.data);
     this.tracked = undefined;
-    const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.foePending, p.raidLayout, this.population, this.opts.flood);
+    const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.foePending, undefined, this.population,
+      this.debugCount ? { ...this.opts.flood, count: this.debugCount } : this.opts.flood);
+    sim.applyLayout(p.raidLayouts[sim.mapId] ?? {});
     // 습격 무리는 흐름 렌더러가 모두 그린다(죽는 모습까지). 필드 배우는 만들지 않는다.
     // 습격 중에는 떼만 보인다(서 있는 들판 무리와 헷갈리지 않게)
     this.view.setHidden(true);
@@ -1634,12 +1641,24 @@ export class Game {
       this.input.resume();
       this.raidCamera();
     } else if (placing) {
-      this.raidPlace.open((key, i) => {
-        sim.place(key, i);
-        p.raidLayout = sim.layout();
-        saveProgress(this.kv, p);
-        this.placeParty();
-      }, () => clock.ready());
+      const who = (): Placeable[] => [...this.stats.active, ...this.ownedItems()];
+      this.raidPlace.open({
+        hover: (key, x, y) => {
+          const g = key && this.groundAt(x, y);
+          if (!key || !g) { this.placeRing.hide(); return; }
+          this.placeRing.show(g.x, g.y, this.reachOf(key), sim.canPlace(key, g.x, g.y, who()));
+        },
+        drop: (key, x, y) => {
+          this.placeRing.hide();
+          const g = this.groundAt(x, y);
+          if (!g || !sim.placeAt(key, g.x, g.y, who())) return false;
+          p.raidLayouts[sim.mapId] = sim.layout();
+          saveProgress(this.kv, p);
+          this.placeParty();
+          return true;
+        },
+        start: () => clock.ready(),
+      });
     } else this.warnRaid();
   }
 
@@ -1647,13 +1666,13 @@ export class Game {
   private placeParty(): void {
     const sim = this.raid?.sim;
     if (!sim) return;
-    const main = sim.posts[sim.postOf(this.stats.main)];
+    const main = sim.positionOf(this.stats.main);
     this.x = main.x;
     this.y = main.y;
     this.party.setPose(this.x, this.y, this.aim);
-    this.party.setPosts(new Map(CLASS_ORDER.map((c) => [c, sim.posts[sim.postOf(c)]])), sim.bearing);
+    this.party.setPosts(new Map(CLASS_ORDER.map((c) => [c, sim.positionOf(c)])), sim.bearing);
     const owned = this.ownedItems();
-    for (const id of ITEM_ORDER) this.raidItems.place(id, owned.includes(id) ? sim.posts[sim.postOf(id)] : null);
+    for (const id of ITEM_ORDER) this.raidItems.place(id, owned.includes(id) ? sim.positionOf(id) : null);
   }
 
   /** 산 습격 물건 */
@@ -1665,6 +1684,7 @@ export class Game {
   private warnRaid(): void {
     this.audio.play('warning', .66);
     this.raidPlace.close();
+    this.placeRing.hide();
     this.input.resume();
     this.hud.alert(this.raid!.sim.foe ? FOE_ALERT[this.raid!.sim.foe] : 'DEFEND THE HOUSE!');
     this.input.setTouchButtons({ fire: false, tree: false });
@@ -1691,7 +1711,7 @@ export class Game {
     this.rig.snap();
   }
 
-  /** 배치 한 프레임: 싸울 때와 같은 시점에서 자리 단추를 화면에 맞춘다. */
+  /** 배치 한 프레임: 싸울 때와 같은 시점에서 영웅·물건 단추를 선 자리 위에 맞춘다. */
   private placeFrame(r: RaidState): void {
     this.raidCamera();
     const cam = this.stage.camera;
@@ -1700,12 +1720,34 @@ export class Game {
     const w = this.uiRoot.clientWidth, h = this.uiRoot.clientHeight;
     const who: Placeable[] = [...this.stats.active, ...this.ownedItems()];
     this.raidPlace.update({
-      seconds: r.clock.placeLeft, main: this.stats.main, width: w, height: h,
-      pads: r.sim.posts.map((p, i) => {
+      seconds: r.clock.placeLeft, main: this.stats.main,
+      units: who.map(key => {
+        const p = r.sim.positionOf(key);
         const v = this.padAt.set(p.x + at.x, at.y, -p.y + at.z).project(cam);
-        return { x: (v.x * 0.5 + 0.5) * w, y: (0.5 - v.y * 0.5) * h, key: who.find((c) => r.sim.postOf(c) === i) ?? null };
+        return { key, x: (v.x * 0.5 + 0.5) * w, y: (0.5 - v.y * 0.5) * h };
       }),
     });
+  }
+
+  /** ui 화면 (x, y)가 가리키는 땅(세계 좌표). 하늘이면 null. */
+  private groundAt(x: number, y: number): { x: number; y: number } | null {
+    const cam = this.stage.camera;
+    cam.updateMatrixWorld();
+    const w = this.uiRoot.clientWidth, h = this.uiRoot.clientHeight;
+    const v = this.padAt.set((x / w) * 2 - 1, 1 - (y / h) * 2, 0.5).unproject(cam).sub(cam.position);
+    if (v.y >= -1e-6) return null;
+    const at = this.stage.origin.position;
+    const k = (at.y - cam.position.y) / v.y;
+    return { x: cam.position.x + v.x * k - at.x, y: -(cam.position.z + v.z * k - at.z) };
+  }
+
+  /** 배치 때 보이는 사거리(m) */
+  private reachOf(key: Placeable): number {
+    const r = this.data.balance.raid;
+    if (key === 'pillow') return r.items.pillow.range;
+    if (key === 'clock') return r.items.clock.trigger;
+    if (key === 'fan') return r.items.fan.range + r.items.fan.rangeLevel * Math.max(0, (this.stats.items?.fan ?? 1) - 1);
+    return r.companionRange[key];
   }
 
   /** 공격 방향: 커서가 가리키는 땅 쪽(움직였을 때만). 터치·좌우 키로도 돌린다. */
@@ -2236,6 +2278,11 @@ export class Game {
   /** 습격 sim 배속(느린 스크린샷 환경에서 몬스터가 다가오는 시간을 줄인다, 1이 실제). */
   debugRaidSpeed(scale: number): void {
     this.raidScale = Number.isFinite(scale) && scale > 0 ? Math.min(8, scale) : 1;
+  }
+
+  /** 다음 습격들의 마릿수를 바꾼다(스크린샷 도구 전용). null이면 실제 마릿수. 전체 체력·누수 한도는 비례해 같다. */
+  debugRaidCount(n: number | null): void {
+    this.debugCount = n !== null && Number.isInteger(n) && n > 0 ? n : null;
   }
 
   /** 주인공을 바꾼다(고용하지 않았거나 정리 중이면 false). */

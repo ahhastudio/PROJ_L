@@ -448,7 +448,7 @@ function hordeScene(index: number, seconds: number, shot = false): SceneSetup {
     const spot: Spot = { x: 0, y: 0, bearing: sim.bearing };
     spot.x = Math.sin(sim.bearing) * 11.5; spot.y = Math.cos(sim.bearing) * 11.5;
     const party = partyAt(stage, spot);
-    party.setPosts(new Map(ALL.map((c) => [c, sim.posts[sim.postOf(c)]])), sim.bearing);
+    party.setPosts(new Map(ALL.map((c) => [c, sim.positionOf(c)])), sim.bearing);
     for (let i = 0; i < seconds * 60; i++) sim.step(idle, 1 / 60);
     let t = 0;
     let hit = !shot;
