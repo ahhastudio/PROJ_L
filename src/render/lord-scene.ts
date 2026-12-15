@@ -5,7 +5,7 @@ import { frameStrike, LORD_HIT, strikeLord } from './castle-breach';
 import { cracks, drawSeals } from '../ui/seals';
 import { createActor } from './assets';
 import type { ProjVisual } from './skill-visuals';
-import { toonMaterial } from './toon';
+import { glowTexture, toonMaterial } from './toon';
 
 const ease = T.MathUtils.smoothstep;
 const gold = 0xffbf44;
@@ -92,6 +92,9 @@ export class LordScene {
   private readonly ward;
   private readonly key = new T.DirectionalLight(0xffecce, 1.7);
   private readonly sparks = new T.InstancedMesh(new T.OctahedronGeometry(1), new T.MeshBasicMaterial({ transparent: true, depthWrite: false }), 2800);
+  private readonly impact = new T.Sprite(new T.SpriteMaterial({
+    map: glowTexture(), blending: T.AdditiveBlending, color: 0xffd055, depthTest: false, depthWrite: false,
+  }));
   private readonly temp = new T.Object3D();
   private readonly materials = new Set<T.Material>();
   private readonly set = new T.Group();
@@ -105,7 +108,9 @@ export class LordScene {
     scene.background = new T.Color(0x2a0c27);
     this.key.position.set(3, 6, 14);
     scene.add(this.set, body, this.key, new T.HemisphereLight(0xffdcdf, 0xdd4676, 1.25));
-    this.set.add(this.ward, this.sparks, this.room);
+    this.impact.position.set(0, 9.3, 2);
+    this.impact.renderOrder = 91;
+    this.set.add(this.ward, this.sparks, this.room, this.impact);
     this.sparks.frustumCulled = false;
     this.sparks.renderOrder = 90;
     for (let i = 0; i < this.sparks.count; i++) {
@@ -208,7 +213,6 @@ export class LordScene {
     }
     const shot = this.shot;
     if (shot && win) {
-      // 충돌 직후 나선이 왕좌 너머로 빠져나가며 밝은 잔광 속에서 얼굴이 드러난다.
       strikeLord(shot, dt, h);
     } else if (shot) {
       shot.group.visible = t >= .64 && h < .01;
@@ -221,8 +225,7 @@ export class LordScene {
     this.ward.material.opacity = (.86 + .13 * Math.sin(t * 8)) * (1 - broken);
     if (win) this.ward.material.opacity *= ease(t, .24, .58);
     this.ward.visible = t > (win ? .24 : .55) && broken < 1;
-    // 봉인에 막힐 때만 순간광을 쓴다. 승리 시에는 방과 조명이 소멸을 따라 서서히 밝아진다.
-    this.key.intensity = 1.8 + (win ? 1.7 * ease(h, -.25, 1.05) : 5 * Math.exp(-Math.abs(h) * 9));
+    this.key.intensity = 1.8 + 5 * Math.exp(-Math.abs(h) * 9) + (win ? 1.7 * ease(h, -.25, 1.05) : 0);
     this.burn.value = win && h > .23 ? ease(h, .23, 2.93) : -1;
     if (win) {
       const light = ease(h, -.08, 2.55);
@@ -231,6 +234,15 @@ export class LordScene {
         m.emissive.copy(this.afterglow).multiplyScalar(light);
       }
       (this.scene.background as T.Color).setHex(0x2a0c27).lerp(this.afterglow, light);
+    }
+    this.impact.visible = win && h >= 0;
+    if (this.impact.visible) {
+      const burst = Math.exp(-h * 6), heat = ease(h, 1.55, 2.85);
+      // 몸이 사라지면 빛도 왕좌까지 밀려 들어가 꼬리 끝과 함께 흰 화면으로 녹는다.
+      this.impact.position.z = 2 - 9 * ease(h, 1.55, 2.45);
+      this.impact.material.color.setHex(0xffd055).lerp(this.afterglow, heat);
+      this.impact.scale.setScalar(9 + 23 * burst + 22 * heat + .7 * Math.sin(h * 43));
+      this.impact.material.opacity = .75 + burst + .25 * heat;
     }
     this.particles(h, win);
     if (win) {
@@ -251,12 +263,20 @@ export class LordScene {
   private particles(h: number, win: boolean): void {
     const obj = this.temp;
     let n = 0;
-    // 실패 시 방패 조각과 승리 시 몸에서 흩어지는 먼지는 동시에 내보내지 않는다.
-    const count = win ? 2530 : 270;
+    // 피격 직후 퍼지는 불꽃과 뒤이어 몸에서 흩어지는 먼지를 한 번에 그린다.
+    const count = win ? 2800 : 270;
     for (let i = 0; i < count && h >= 0; i++) {
       const a = i * 2.39996, k = (i * .75487766) % 1;
       const y = (i * .44371 % 1) * 23;
-      if (!win) {
+      if (win && i < 270) {
+        const t = h - k * .09;
+        if (t < 0 || t > .68) continue;
+        const radius = 2 + (11 + k * 24) * (1 - Math.exp(-t * 4));
+        const size = (.18 + k * .48) * (1 - t / .68);
+        obj.position.set(radius * Math.cos(a), 12 + radius * Math.sin(a) - 18 * t * t, 2 + k * t * 32);
+        obj.scale.set(size * (4 + k * 5), size, size);
+        obj.rotation.set(0, -.3 * k, a);
+      } else if (!win) {
         const t = h - k * .15;
         if (t < 0 || t > 1.15) continue;
         const radius = 3 + t * (9 + k * 20), size = (.1 + k * .34) * (1.15 - t);
@@ -284,6 +304,7 @@ export class LordScene {
       this.shotParent.add(this.shot.group);
     }
     this.sparks.dispose();
+    this.impact.material.dispose();
     this.face.tex.dispose(); this.ward.material.map?.dispose();
     this.materials.forEach(m => m.dispose());
     this.set.traverse(o => { if (o instanceof T.Mesh) { o.geometry.dispose(); o.material.dispose(); } });

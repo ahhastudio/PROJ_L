@@ -730,6 +730,10 @@ export class Game {
     this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt);
     this.horde.update(this.fxDt);
     this.effects.update(this.fxDt);
+    if (this.run?.finalAim && !this.run.sim.finished) {
+      const { demonLordAt, barrierAt } = this.data.zones;
+      this.effects.approachGate(demonLordAt, barrierAt);
+    }
     const flying = this.flow.mode === 'run' && this.run?.launch.chargeRatio === 1 && this.beat.phase === 'follow' && !this.scene && !this.humanFall && !this.run?.sim.finished;
     this.sounds.frame(this.flow.mode === 'yard' ? this.charge : 0, flying ? this.run?.speed ?? 0 : 0, this.effects.quiet);
   }
@@ -1390,7 +1394,6 @@ export class Game {
   private followLead(dt: number, r = this.run): void {
     if (!r) return;
     this.trackLead(r);
-    if (r.finalAim && !r.sim.finished) r.leadWy -= this.effects.approachGate(this.data.zones.demonLordAt - r.leadWy);
     this.chase(r, dt);
   }
 

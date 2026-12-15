@@ -99,26 +99,26 @@ void main() {
 }
 
 /** 굵은 빛줄기: 둥근 머리(-z), 뒤로 가늘어지다 불길처럼 갈라지는 줄기. 흰 심에서 바깥으로 색이 나뉘고 결이 뒤로 흐른다. */
-export function makeBeam(c: FxColors, length: number, tailScale = { value: 1 }): THREE.Mesh {
+export function makeBeam(c: FxColors, length: number, tailScale = { value: 1 }, contact = { value: 0 }): THREE.Mesh {
   const pts: THREE.Vector2[] = [];
   for (let i = 0; i <= 10; i++) { const a = (i / 10) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(0.001, Math.sin(a)), -Math.cos(a))); }
   for (let i = 1; i <= 16; i++) { const k = i / 16; pts.push(new THREE.Vector2(Math.max(0.001, (1 - k) ** 0.75), k * length)); }
   const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 32).rotateX(Math.PI / 2), new THREE.ShaderMaterial({
-    uniforms: uniforms(c, { uLength: { value: length }, uTailScale: tailScale }), side: THREE.DoubleSide,
+    uniforms: uniforms(c, { uLength: { value: length }, uTailScale: tailScale, uContact: contact }), side: THREE.DoubleSide,
     vertexShader: /* glsl */ `${VERT_HEAD}
-uniform float uTailScale, uLength;
+uniform float uTailScale, uLength, uContact;
 void main() {
   vec3 q = position;
   // 긴 합체 광선은 카메라와의 거리와 화각이 달라져도 화면 짧은 변 기준으로 같은 굵기다.
   // 송곳 머리와의 접점 및 뒤로 사라지는 끝부분은 기존 형상을 살린다.
-  if (q.z > 0. && uTailScale > 1.) {
-    float tail = q.z / uLength;
-    q.z *= uTailScale;
+  if ((q.z > 0. || uContact > 0.) && uTailScale > 1.) {
+    float tail = max(0., q.z) / uLength;
+    if (q.z > 0.) q.z *= uTailScale;
     float depth = -(modelViewMatrix[3].z + modelViewMatrix[2].z * q.z);
     float lens = max(projectionMatrix[0][0], projectionMatrix[1][1]);
     float radius = .16 * max(0.,depth) / max(.0001, lens * length(modelViewMatrix[0].xyz));
-    float join = smoothstep(1.,4.,uTailScale) * smoothstep(.0,.07,tail);
-    float taper = 1.-smoothstep(.38,1.,tail);
+    float join = smoothstep(1.,4.,uTailScale) * mix(smoothstep(.0,.07,tail), 1., uContact);
+    float taper = q.z <= 0. ? length(q.xy) : 1.-smoothstep(.38,1.,tail);
     q.xy = mix(q.xy, normalize(q.xy) * clamp(radius, .0, 1.32) * taper, join);
   }
   ${VERT_TAIL}`,

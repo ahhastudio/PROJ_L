@@ -33,6 +33,9 @@ export interface ProjVisual {
   streak?: THREE.Mesh;
   /** 4인 광선의 입체 꼬리 길이 배율. */
   beamTail?: THREE.IUniform<number>;
+  /** 충돌 후 송곳을 걷고 광선의 심을 접점까지 잇는 비율. */
+  beamContact?: THREE.IUniform<number>;
+  drill?: THREE.Group;
   /** 보이는 남은 힘 1..0(실제 값을 부드럽게 따라간다) */
   life?: number;
   powerAt?: number;
@@ -192,22 +195,23 @@ function makeUnion(): ProjVisual {
     spin.add(arm);
   }
   const core = new THREE.Group();
-  core.add(makeDrill());
+  const drill = makeDrill();
+  core.add(drill);
   // 뒤로 밀려나며 퍼지는 충격 고리
   const rush = new THREE.Group();
   for (let i = 0; i < RUSH_RINGS; i++) {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.045, 5, 40), new THREE.MeshBasicMaterial({ color: UNION_COLORS[i % UNION_COLORS.length], transparent: true, depthWrite: false, fog: false }));
     rush.add(ring);
   }
-  const beamTail = { value: 1 };
-  const beam = makeBeam({ hot: 0xfffbe0, warm: 0xffe25a, deep: 0xff9a1f, ink: UNION_INK }, 9, beamTail);
+  const beamTail = { value: 1 }, beamContact = { value: 0 };
+  const beam = makeBeam({ hot: 0xfffbe0, warm: 0xffe25a, deep: 0xff9a1f, ink: UNION_INK }, 9, beamTail, beamContact);
   beam.scale.set(0.94, 0.94, 1);
   core.add(beam);
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffd88a, blending: THREE.AdditiveBlending, opacity: 0.3, depthWrite: false, fog: false }));
   halo.scale.setScalar(2.6);
   const beasts = new BeastPack();
   group.add(spin, core, halo, rush, beasts.group);
-  return { cls: 'union', group, height: BODY_HEIGHT, anim: [spin, halo, core, rush], beamTail, lastD: 0, lastX: 0, beasts, age: Infinity, bodies: new Map() };
+  return { cls: 'union', group, height: BODY_HEIGHT, anim: [spin, halo, core, rush], beamTail, beamContact, drill, lastD: 0, lastX: 0, beasts, age: Infinity, bodies: new Map() };
 }
 
 /** 앞을 뚫는 송곳: 하얗게 달군 뿔에 먹선 나사날이 감긴다. */

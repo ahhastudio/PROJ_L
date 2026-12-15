@@ -16,6 +16,7 @@ import { Debris, type Fragment } from './debris';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
 import { BeastPack } from './beasts';
+import { frameGateApproach } from './castle-breach';
 import { SQUAD_CADENCE } from './guardian-gait';
 import { beastPhase, beastSeconds, orbitSpin } from '../beast-phase';
 import { MAKERS, animateRush, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
@@ -607,15 +608,12 @@ export class Effects {
     return { ...w, h: v?.group.position.y ?? projectileHeight(p, d) };
   }
 
-  /** 고배속에서도 마지막 220m를 성문 연출에 남긴다. sync 직후 광선과 추적 시점만 함께 늦춘다. */
-  approachGate(distance: number): number {
-    if (distance >= 1200) return 0;
-    const lag = 220 * (1 - THREE.MathUtils.smoothstep(distance, 0, 1200));
-    for (const v of this.visuals.values()) if (v.cls === 'union') {
-      v.group.position.z += lag;
-      if (v.light) v.light.position.z += lag;
+  /** 실제 비행 속도는 유지하고, 마지막 구간에서만 성문 구도로 이동한다. */
+  approachGate(target: number, barrier: number): void {
+    for (const v of this.visuals.values()) if (v.cls === 'union' && !v.body) {
+      const tip = frameGateApproach(this.stage, v, target);
+      if (tip < target - barrier) this.world?.fadeWard(barrier, THREE.MathUtils.smoothstep(target - barrier - tip, 0, 42));
     }
-    return lag;
   }
 
   /** 도착 직후, 반환한 기술을 결계 장면에서 잠시 빌린다. 연출 동안에는 판을 진행하지 않는다. */
