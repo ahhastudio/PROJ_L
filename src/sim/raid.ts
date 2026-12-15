@@ -1,4 +1,4 @@
-import { FloodGrid, FloodHorde, SIDE, pickRaidMap, type FloodSetup } from './flood';
+import { CELL, FloodGrid, FloodHorde, SIDE, pickRaidMap, type FloodSetup } from './flood';
 import { RelicCombat, relicReach } from './relic-combat';
 import { companions } from './companions';
 import { ALL_INSTANCES, classOf, copies, copyOf, hasFacing, instanceKey, itemOf, normalizeKey, ownedInstances } from './instances';
@@ -17,6 +17,13 @@ const EPS = 1e-9;
 const PROJECTILE_OVERSHOOT = 50;   // 시작 구역 끝을 이만큼 넘으면 기술 소멸(m)
 
 /** 기본 자리(balance.raid.slots 번호). 뒷줄 0..4, 앞줄 5..8. 벽에 걸리면 가까운 빈 땅으로 옮긴다. */
+/** 처음 놓일 때 복사본끼리 벌리는 거리(m): 배치 화면의 단추가 겹치지 않을 만큼 */
+const COPY_SPREAD = 9;
+/** at을 집 둘레로 COPY_SPREAD m만큼 옆으로(side: 1이면 시계 방향, -1이면 반대) 옮긴 자리 */
+function beside(at: { x: number; y: number }, side: number): { x: number; y: number } {
+  const dist = Math.hypot(at.x, at.y), a = Math.atan2(at.x, at.y) + side * COPY_SPREAD / Math.max(COPY_SPREAD, dist);
+  return { x: Math.sin(a) * dist, y: Math.cos(a) * dist };
+}
 const DEFAULT_POST: Record<ClassId | ItemId, number> = { sofa: 0, archer: 1, pillow: 2, mage: 3, sprinkler: 4, clock: 5, priest: 6, sword: 7, fan: 8 };
 /** 따로 알려 주지 않았을 때 자리에 있다고 보는 것: 영웅 넷과 예전 물건 셋 하나씩 */
 const OLD_PRESENT: readonly Placeable[] = [...CLASS_ORDER, 'pillow', 'clock', 'fan'];
@@ -180,6 +187,11 @@ export class RaidSim {
     return this.face[k] ?? Math.atan2(at.x, at.y);
   }
 
+  /** (x, y)로 옮겨 놓으면 바라볼 방위: 돌려 둔 방향이 있으면 그대로, 없으면 그 자리에서 집 바깥쪽. */
+  facingAt(key: Placeable, x: number, y: number): number {
+    return this.face[known(key)] ?? Math.atan2(x, y);
+  }
+
   /** 바라보는 쪽을 돌린다. 방향이 없는 것이면 false. */
   turn(key: Placeable, bearing: number): boolean {
     const k = known(key);
@@ -207,6 +219,15 @@ export class RaidSim {
       cells.push(i);
     }
     return cells;
+  }
+
+  /** 소파가 (x, y)에서 facing을 볼 때 가로놓이는 모양(그리기용): 가운데(세계 좌표), 늘어선 방위, 길이(m). 격자를 벗어나면 null. */
+  sofaSpan(x: number, y: number, facing: number): { x: number; y: number; along: number; length: number } | null {
+    const cells = this.sofaCells(x, y, facing), g = this.grid;
+    if (!cells) return null;
+    const a = cells[0], b = cells[cells.length - 1];
+    const mid = g.world((g.x(a) + g.x(b)) / 2, (g.d(a) + g.d(b)) / 2), dir = g.world(g.x(b) - g.x(a), g.d(b) - g.d(a));
+    return { x: mid.wx, y: mid.wy, along: cells.length > 1 ? Math.atan2(dir.wx, dir.wy) : facing + Math.PI / 2, length: cells.length * CELL };
   }
 
   /** 소파를 거기 놓아도 되나: 모든 칸이 집에서 충분히 먼 빈 땅이고, 남이 선 칸을 덮지 않고, 집으로 가는 길을 끊지 않는다. */
@@ -338,8 +359,8 @@ export class RaidSim {
     for (const k of ALL_INSTANCES) {
       const item = itemOf(k);
       if (this.fixed.has(k) && who.includes(k)) continue;
-      // 둘째 복사본부터는 첫 복사본 곁에서 자리를 찾는다
-      const d = item && copyOf(k) > 0 && !this.fixed.has(k) ? this.pos[item] : this.pos[k];
+      // 둘째 복사본부터는 첫 복사본의 양옆(집 둘레로 COPY_SPREAD m)에서 자리를 찾는다
+      const d = item && copyOf(k) > 0 && !this.fixed.has(k) ? beside(this.pos[item], copyOf(k) === 1 ? 1 : -1) : this.pos[k];
       if (!who.includes(k)) { if (!this.fixed.has(k)) this.pos[k] = { x: d.x, y: d.y }; continue; }
       this.pos[k] = this.canPlace(k, d.x, d.y, placed) ? { x: d.x, y: d.y } : this.freeNear(k, d.x, d.y, placed);
       seat(k);

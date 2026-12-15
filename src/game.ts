@@ -53,12 +53,13 @@ import { Rng } from './sim/rng';
 import { RaidSim } from './sim/raid';
 import { RaidOrder } from './ui/raid-order';
 import { RaidPlace } from './ui/raid-place';
-import { PlaceRing } from './render/place-ring';
+import { PlaceRing, type Arc } from './render/place-ring';
+import { bearingTo, handleSpot, spinBy } from './ui/raid-place-view';
 import { HordeView } from './render/horde-view';
 import { RaidItemsView } from './render/raid-items';
 import { RunSim } from './sim/run';
 import { MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from './sim/stats';
-import { itemOf, ownedInstances } from './sim/instances';
+import { classOf, hasFacing, itemOf, ownedInstances } from './sim/instances';
 import { CLASS_ORDER, ITEM_ORDER, type ClassId, type Placeable, type FoeId, type LandmarkDef, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
 import { LaunchBeat, beatSeconds, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { CLASS_LABEL, Hud } from './ui/hud';
@@ -90,7 +91,8 @@ export interface GameOptions {
   /** 메인 화면부터 시작한다 */
   title?: boolean;
   /** 임시 습격(flood)을 동료·물건과 함께 배치 화면부터 시작한다 */
-  floodPlace?: boolean;
+  /** 임시 습격을 배치 화면부터: 물건 레벨(1~5). 0이면 곧바로 싸운다. */
+  floodPlace?: number;
   /** ?show=raid uses a disposable save and jumps to the story. */
   raidPreview?: boolean;
   /** Preview the new-game comic with temporary progress. */
@@ -442,7 +444,8 @@ export class Game {
       this.progress.runs = 4 + opts.flood.variant;
       this.progress.foePending = opts.flood.foe;
       Object.assign(this.progress.levels, { sword_wide: 2, common_charge: 5 });
-      if (opts.floodPlace) Object.assign(this.progress.levels, { archer_unlock: 1, mage_unlock: 1, item_pillow: 1, item_clock: 1, item_fan: 1, item_sofa: 1, item_sprinkler: 1 });
+      const lv = opts.floodPlace;
+      if (lv) Object.assign(this.progress.levels, { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1, item_pillow: lv, item_clock: lv, item_fan: lv, item_sofa: lv, item_sprinkler: lv });
     }
     if (opts.fullTest) this.prepareFullTest();
     syncJournal(this.progress, this.data);
@@ -1735,7 +1738,9 @@ export class Game {
     this.tracked = undefined;
     const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.foePending, undefined, this.population,
       this.debugCount ? { ...this.opts.flood, count: this.debugCount } : this.opts.flood);
-    sim.applyLayout(p.raidLayouts[sim.mapId] ?? {}, [...this.stats.active, ...this.ownedItems()]);
+    // 무엇이 몇 레벨로 나오는지 먼저 알려야 소파 길이·복사본 수에 맞춰 자리를 잡는다
+    sim.equip([...this.stats.active, ...this.ownedItems()], this.stats.items ?? { pillow: 0, clock: 0, fan: 0, sofa: 0, sprinkler: 0 });
+    sim.applyLayout(p.raidLayouts[sim.mapId] ?? {});
     // 습격 무리는 흐름 렌더러가 모두 그린다(죽는 모습까지). 필드 배우는 만들지 않는다.
     // 습격 중에는 떼만 보인다(서 있는 들판 무리와 헷갈리지 않게)
     this.view.setHidden(true);
@@ -1767,21 +1772,44 @@ export class Game {
       this.raidCamera();
     } else if (placing) {
       const who = (): Placeable[] => [...this.stats.active, ...this.ownedItems()];
+      const save = () => { p.raidLayouts[sim.mapId] = sim.layout(); saveProgress(this.kv, p); };
+      const hover = (key: Placeable | null, x: number, y: number) => {
+        const g = key && this.groundAt(x, y);
+        if (!key || !g) { this.placeRing.hide(); if (!key) this.hovering = null; return; }
+        // 끄는 동안 휠로 돌린 방향은 놓을 때까지 들고 있는다
+        const turned = this.hovering?.key === key ? this.hovering.facing : undefined;
+        this.hovering = { key, x, y, facing: turned };
+        const facing = turned ?? sim.facingAt(key, g.x, g.y);
+        const ok = sim.canPlace(key, g.x, g.y, who(), turned);
+        const arc = this.arcOf(sim, key, g.x, g.y, facing);
+        this.placeRing.show(g.x, g.y, arc ? .001 : this.reachOf(key), ok);
+        this.placeRing.preview(arc, ok);
+        this.placeRing.showZone(this.data.balance.raid.placeRange);
+      };
       this.raidPlace.open({
-        hover: (key, x, y) => {
-          const g = key && this.groundAt(x, y);
-          if (!key || !g) { this.placeRing.hide(); return; }
-          this.placeRing.show(g.x, g.y, this.reachOf(key), sim.canPlace(key, g.x, g.y, who()));
-          this.placeRing.showZone(this.data.balance.raid.placeRange);
-        },
+        hover,
         drop: (key, x, y) => {
+          const turned = this.hovering?.key === key ? this.hovering.facing : undefined;
+          this.hovering = null;
           this.placeRing.hide();
           const g = this.groundAt(x, y);
-          if (!g || !sim.placeAt(key, g.x, g.y, who())) return false;
-          p.raidLayouts[sim.mapId] = sim.layout();
-          saveProgress(this.kv, p);
+          if (!g || !sim.placeAt(key, g.x, g.y, who(), turned)) return false;
+          save();
           this.placeParty();
           return true;
+        },
+        turn: (key, x, y, done) => {
+          const g = this.groundAt(x, y), to = g && bearingTo(sim.positionOf(key), g);
+          if (to !== null && sim.turn(key, to)) this.placeParty();
+          if (done) save();
+        },
+        spin: (key, steps) => {
+          const h = this.hovering;
+          if (h?.key === key) {
+            const g = this.groundAt(h.x, h.y);
+            h.facing = spinBy(h.facing ?? (g ? sim.facingAt(key, g.x, g.y) : sim.facingOf(key)), steps);
+            hover(key, h.x, h.y);
+          } else if (sim.turn(key, spinBy(sim.facingOf(key), steps))) { this.placeParty(); save(); }
         },
         start: () => clock.ready(),
       });
@@ -1796,12 +1824,34 @@ export class Game {
     this.x = main.x;
     this.y = main.y;
     this.party.setPose(this.x, this.y, this.aim);
-    this.party.setPosts(new Map(CLASS_ORDER.map((c) => [c, sim.positionOf(c)])), sim.bearing);
-    const owned = this.ownedItems();
-    for (const id of ITEM_ORDER) this.raidItems.place(id, owned.includes(id) ? sim.positionOf(id) : null);
+    this.party.setPosts(new Map(CLASS_ORDER.map((c) => [c, { ...sim.positionOf(c), facing: sim.facingOf(c) }])), sim.bearing);
+    const owned = this.ownedItems(), S = this.data.balance.raid.items.sprinkler;
+    this.raidItems.keep(owned);
+    for (const key of owned) {
+      const at = sim.positionOf(key), facing = sim.facingOf(key), item = itemOf(key);
+      this.raidItems.place(key, {
+        ...at, facing,
+        span: item === 'sofa' ? sim.sofaSpan(at.x, at.y, facing) ?? undefined : undefined,
+        radius: item === 'sprinkler' ? S.radius + S.radiusLevel * Math.max(0, (this.stats.items?.sprinkler ?? 1) - 1) : undefined,
+      });
+    }
   }
 
-  /** 산 습격 물건 */
+  private readonly arcColor = new THREE.Color();
+  /** 배치 중 끌고 있는 것과, 휠로 돌려 둔 방향 */
+  private hovering: { key: Placeable; x: number; y: number; facing?: number } | null = null;
+
+  /** key를 (x, y)에 facing으로 놓았을 때 땅에 그릴 조준 모양. 방향이 없는 것과 주인공은 null. */
+  private arcOf(sim: RaidSim, key: Placeable, x: number, y: number, facing: number): Arc | null {
+    const r = this.data.balance.raid, item = itemOf(key), cls = classOf(key);
+    if (cls) return cls === this.stats.main ? null
+      : { key, kind: 'keyhole', x, y, facing, near: r.aim.near, half: r.aim.half, range: r.companionRange[cls], color: this.arcColor.set(this.data.balance.spectacle.colors[cls]).getHex() };
+    if (item === 'fan') return { key, kind: 'cone', x, y, facing, half: r.items.fan.half, range: this.reachOf(key), color: 0x9fe6ff };
+    if (item !== 'sofa') return null;
+    const span = sim.sofaSpan(x, y, facing);
+    return span && { key, kind: 'bar', x: span.x, y: span.y, along: span.along, length: span.length, width: 2, color: 0xffb27a };
+  }
+
   /** 가진 물건의 복사본 이름들(레벨에 따라 물건마다 1~3개) */
   private ownedItems(): Placeable[] {
     return ownedInstances(this.stats.items);
@@ -1811,7 +1861,8 @@ export class Game {
   private warnRaid(): void {
     this.audio.play('warning', .66);
     this.raidPlace.close();
-    this.placeRing.hide();
+    this.placeRing.clear();
+    this.hovering = null;
     this.input.resume();
     this.hud.alert(this.raid!.sim.foe ? FOE_ALERT[this.raid!.sim.foe] : 'DEFEND THE HOUSE!');
     this.input.setTouchButtons({ fire: false, tree: false });
@@ -1869,6 +1920,8 @@ export class Game {
     window.addEventListener('wheel', e => {
       if (!on()) return;
       e.preventDefault();
+      // 배치 중 단추 위나 끄는 중의 휠은 그것을 돌린다
+      if (this.raidPlace.wheel(e)) return;
       set(this.raidZoom * Math.exp(Math.sign(e.deltaY) * Math.min(1, Math.abs(e.deltaY) / 100) * .15));
     }, { passive: false });
     const spread = () => { const [a, b] = [...this.pinch.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
@@ -1898,14 +1951,22 @@ export class Game {
     const at = this.stage.origin.position;
     const w = this.uiRoot.clientWidth, h = this.uiRoot.clientHeight;
     const who: Placeable[] = [...this.stats.active, ...this.ownedItems()];
+    const arcs: Arc[] = [];
+    const screen = (p: { x: number; y: number }) => {
+      const v = this.padAt.set(p.x + at.x, at.y, -p.y + at.z).project(cam);
+      return { x: (v.x * 0.5 + 0.5) * w, y: (0.5 - v.y * 0.5) * h };
+    };
     this.raidPlace.update({
       seconds: r.clock.placeLeft, main: this.stats.main,
       units: who.map(key => {
-        const p = r.sim.positionOf(key);
-        const v = this.padAt.set(p.x + at.x, at.y, -p.y + at.z).project(cam);
-        return { key, x: (v.x * 0.5 + 0.5) * w, y: (0.5 - v.y * 0.5) * h };
+        const p = r.sim.positionOf(key), spot = screen(p);
+        if (!hasFacing(key) || key === this.stats.main) return { key, ...spot };
+        const facing = r.sim.facingOf(key), arc = this.arcOf(r.sim, key, p.x, p.y, facing);
+        if (arc) arcs.push(arc);
+        return { key, ...spot, handle: screen(handleSpot(p, facing)) };
       }),
     });
+    this.placeRing.setArcs(arcs);
   }
 
   /** ui 화면 (x, y)가 가리키는 땅(세계 좌표). 하늘이면 null. */
@@ -1950,7 +2011,7 @@ export class Game {
   private raidFrame(s: InputState, dt: number): void {
     const r = this.raid!;
     const sim = r.sim;
-    this.raidItems.update(dt, (this.stats.items?.fan ?? 0) > 0 && r.clock.fighting);
+    this.raidItems.update(dt, r.clock.fighting);
     if (r.clock.phase === 'place') {
       this.placeFrame(r);
       if (r.clock.update(dt, sim.outcome) === 'warn') this.warnRaid();

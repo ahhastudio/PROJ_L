@@ -32,3 +32,11 @@ body .place-pad { width:var(--pad,60px); height:var(--pad,60px); touch-action:no
 .place-ground { position: absolute; inset: 0; pointer-events: none; }
 .place-ground.on { pointer-events: auto; cursor: crosshair; }
 .place.moving .place-pad:not(.held):not(.picked) { opacity: .75; }
+
+/* 조준 손잡이: 끌어서 바라보는 쪽을 돌린다 */
+.place-handle { position: absolute; left: 0; top: 0; width: calc(var(--pad, 60px) * .44); height: calc(var(--pad, 60px) * .44); padding: 0; border-radius: 50%; border: 2px solid #fff; background: var(--c); box-shadow: 0 1px 4px #000a; cursor: grab; touch-action: none; }
+.place-handle[hidden] { display: none; }
+.place-handle.held { cursor: grabbing; outline: 3px solid #ffe7a0; outline-offset: 2px; }
+.place-handle:hover, .place-handle:focus-visible { outline: 3px solid #ffe7a0; outline-offset: 2px; }
+.place.moving .place-handle { opacity: .5; }
+body .place-pad.item { width: calc(var(--pad, 60px) * .7); height: calc(var(--pad, 60px) * .7); }

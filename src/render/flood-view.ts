@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Monster } from '../sim/types';
-import { CELL, SIDE, HALF, WIDTH, FLOOD_HZ, type FloodGrid } from '../sim/flood';
+import { CELL, SIDE, HALF, WIDTH, FLOOD_HZ, FURNITURE, type FloodGrid } from '../sim/flood';
 import { Rng } from '../sim/rng';
 import type { PropKind, PropModel } from './models';
 import { toonMaterial } from './toon';
@@ -244,8 +244,9 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
   ctx.globalAlpha = 1;
   const draw = (i: number, damage: boolean) => {
     const x = (i%SIDE+pad)*scale, y = (SIDE-1-Math.floor(i/SIDE))*scale;
-    const wall = g.hp[i] > 0;
     const surface = g.surface[i];
+    // 가구(소파)는 땅 위에 놓인 물건이라 땅 그대로 그린다
+    const wall = g.hp[i] > 0 && surface !== FURNITURE;
     const d = g.d(i), u = g.x(i);
     const edge = Math.min(1,(WIDTH-d)/12,Math.max(d/14,(Math.abs(u)-28)/24),Math.max(0,(Math.hypot(u,d)-15)/14));
     ctx.clearRect(x,y,scale,scale);
@@ -300,7 +301,7 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
   for (let i = 0; i < g.hp.length; i++) {
     draw(i,false);
     const col = i % SIDE, row = Math.floor(i/SIDE);
-    if (!g.hp[i] || g.surface[i] === 1) continue;
+    if (!g.hp[i] || g.surface[i] === 1 || g.surface[i] === FURNITURE) continue;
     // 길에 닿은 벽 칸에는 작은 나무를 하나씩, 안쪽은 4 m마다 큰 나무. 격자 계단이 보이지 않게 흩는다.
     const rim = !castle && [i+1,i-1,i+SIDE,i-SIDE].some(j => j >= 0 && j < g.hp.length && !g.hp[j] && g.surface[j] !== 1);
     if (!rim && (col%2 || row%2)) continue;
@@ -412,8 +413,10 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
     version = g.version;
     for (let i = 0; i < old.length; i++) {
       if (old[i] === g.hp[i]) continue;
+      // 가구가 놓이거나 치워진 칸(255)은 깎인 자국 없이 땅으로 그린다
+      const carved = old[i] !== 255 && g.hp[i] !== 255;
       old[i] = g.hp[i];
-      draw(i,true);
+      draw(i,carved);
       const ref = owner.get(i);
       if (ref && !g.hp[i]) {
         const mesh = layers[ref.layer];

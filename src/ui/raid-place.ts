@@ -3,6 +3,7 @@ import './raid-place.css';
 import { itemOf } from '../sim/instances';
 import type { ClassId, ItemId, Placeable } from '../sim/types';
 import { CLASS_LABEL, ICON } from './hud';
+import { wheelSteps } from './raid-place-view';
 
 /** 물건 그림(단추 안) */
 const ITEM_ICON: Record<ItemId, string> = {
@@ -13,12 +14,14 @@ const ITEM_ICON: Record<ItemId, string> = {
   sprinkler: '<svg viewBox="0 0 24 24"><path d="M12 21v-8" stroke="#6b5a45" stroke-width="2.4" stroke-linecap="round"/><rect x="7" y="19.5" width="10" height="2.5" rx="1.2" fill="#6b5a45"/><circle cx="12" cy="11.5" r="2.6" fill="#3f9fd0" stroke="#1f5f86" stroke-width="1.2"/><path d="M8.5 9.5C6 7 4.5 6.5 2.5 6.5M15.5 9.5C18 7 19.5 6.5 21.5 6.5M12 8V3M9.6 8.2C8.6 5.6 7.6 4.4 6 3.4M14.4 8.2c1-2.6 2-3.8 3.6-4.8" stroke="#3f9fd0" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>',
 };
 const ITEM_LABEL: Record<ItemId, string> = { pillow: 'Pillow Cannon', clock: 'Alarm Clock', fan: 'Electric Fan', sofa: 'Sofa Barricade', sprinkler: 'Sprinkler' };
+/** 물건 단추의 크기(영웅 단추에 대한 비) */
+const ITEM_PAD = .7;
 /** 놓인 것의 이름(영어 원문) */
 const labelOf = (k: Placeable): string => { const item = itemOf(k); return item ? ITEM_LABEL[item] : CLASS_LABEL[k as ClassId]; };
 
 export interface PlaceView {
-  /** 놓인 영웅·물건마다: 화면 위치(px, ui 기준) */
-  units: readonly { key: Placeable; x: number; y: number }[];
+  /** 놓인 영웅·물건마다: 화면 위치(px, ui 기준). handle은 돌릴 수 있는 것의 조준 손잡이 자리. */
+  units: readonly { key: Placeable; x: number; y: number; handle?: { x: number; y: number } }[];
   seconds: number;
   main?: ClassId;
 }
@@ -28,6 +31,10 @@ export interface PlaceHandlers {
   hover(key: Placeable | null, x: number, y: number): void;
   /** 화면 (x, y)의 땅에 놓는다. 놓을 수 없으면 false(제자리로 돌아간다). */
   drop(key: Placeable, x: number, y: number): boolean;
+  /** 조준 손잡이를 화면 (x, y)로 끄는 중: 그 땅 쪽을 보게 돌린다. done이면 손을 뗐다. */
+  turn(key: Placeable, x: number, y: number, done: boolean): void;
+  /** 휠로 steps칸(한 칸 15도) 돌린다. */
+  spin(key: Placeable, steps: number): void;
   start(): void;
 }
 
@@ -41,7 +48,8 @@ export class RaidPlace {
   private view: PlaceView = { units: [], seconds: 0 };
   private picked: Placeable | null = null;
   private dragging: Placeable | null = null;
-  private handlers: PlaceHandlers = { hover() {}, drop: () => false, start() {} };
+  private readonly handles = new Map<Placeable, HTMLButtonElement>();
+  private handlers: PlaceHandlers = { hover() {}, drop: () => false, turn() {}, spin() {}, start() {} };
 
   constructor(parent: HTMLElement, private readonly colors: Record<ClassId, string>, onMap: () => void) {
     this.root.className = 'place';
@@ -91,6 +99,7 @@ export class RaidPlace {
     b = document.createElement('button');
     b.type = 'button';
     b.className = 'place-pad filled';
+    if (itemOf(key)) b.classList.add('item');
     const face = document.createElement('span');
     const item = itemOf(key);
     face.className = item ? 'place-item' : `portrait portrait-${key}`;
@@ -145,9 +154,60 @@ export class RaidPlace {
     return b;
   }
 
+  /** 조준 손잡이: 끌면 그쪽을 본다 */
+  private handle(key: Placeable): HTMLButtonElement {
+    let b = this.handles.get(key);
+    if (b) return b;
+    b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'place-handle';
+    b.setAttribute('aria-label', tr('{0} · Aim', tr(labelOf(key))));
+    const item = itemOf(key);
+    b.style.setProperty('--c', item ? '#c9a46a' : this.colors[key as ClassId]);
+    let pointer: number | undefined;
+    b.addEventListener('pointerdown', e => {
+      if (!e.isPrimary || e.button !== 0) return;
+      pointer = e.pointerId;
+      b!.setPointerCapture(pointer);
+      this.held.add(pointer);
+      this.picked = null;
+      b!.classList.add('held');
+    });
+    b.addEventListener('pointermove', e => {
+      if (pointer === e.pointerId && this.isOpen && !this.root.inert) this.handlers.turn(key, ...this.at(e), false);
+    });
+    b.addEventListener('pointerup', e => {
+      if (pointer === e.pointerId && this.isOpen && !this.root.inert) this.handlers.turn(key, ...this.at(e), true);
+    });
+    b.addEventListener('lostpointercapture', e => {
+      this.held.delete(e.pointerId);
+      pointer = undefined;
+      b!.classList.remove('held');
+    });
+    this.handles.set(key, b);
+    this.root.append(b);
+    return b;
+  }
+
+  /** 휠: 끌거나 고른 것, 아니면 커서 밑의 단추·손잡이의 주인을 돌린다. 돌릴 것이 없으면 false(화면 당기기에 쓴다). */
+  wheel(e: WheelEvent): boolean {
+    if (!this.isOpen || this.root.inert) return false;
+    let key = this.dragging ?? this.picked;
+    if (!key && e.target instanceof Node) {
+      for (const m of [this.units, this.handles]) for (const [k, b] of m) if (b.contains(e.target)) key = k;
+    }
+    if (!key || !this.turnable.has(key)) return false;
+    const steps = wheelSteps(e.deltaY);
+    if (steps) this.handlers.spin(key, steps);
+    return true;
+  }
+  private turnable = new Set<Placeable>();
+
   private size = 52;
   private move(b: HTMLElement, x: number, y: number): void {
-    b.style.transform = `translate(${(x - this.size / 2).toFixed(1)}px, ${(y - this.size / 2).toFixed(1)}px)`;
+    // 물건 단추는 영웅보다 작다(복사본이 많아 화면을 덜 가리게)
+    const size = this.size * (b.classList.contains('item') ? ITEM_PAD : 1);
+    b.style.transform = `translate(${(x - size / 2).toFixed(1)}px, ${(y - size / 2).toFixed(1)}px)`;
   }
 
   setPaused(paused: boolean): void { this.root.inert = paused; }
@@ -162,7 +222,7 @@ export class RaidPlace {
 
   close(): void {
     this.root.hidden = true;
-    for (const b of this.units.values()) for (const id of [...this.held]) if (b.hasPointerCapture(id)) b.releasePointerCapture(id);
+    for (const b of [...this.units.values(), ...this.handles.values()]) for (const id of [...this.held]) if (b.hasPointerCapture(id)) b.releasePointerCapture(id);
     this.held.clear();
     this.picked = this.dragging = null;
     this.handlers.hover(null, 0, 0);
@@ -186,6 +246,8 @@ export class RaidPlace {
     this.root.style.setProperty('--pad', this.size + 'px');
     const shown = new Set(v.units.map(u => u.key));
     for (const [k, b] of this.units) b.hidden = !shown.has(k);
+    this.turnable = new Set(v.units.filter(u => u.handle).map(u => u.key));
+    for (const [k, b] of this.handles) b.hidden = !this.turnable.has(k) || this.dragging === k;
     for (const u of v.units) {
       const b = this.unit(u.key);
       b.hidden = false;
@@ -193,6 +255,10 @@ export class RaidPlace {
       b.classList.toggle('leader', u.key === v.main);
       b.classList.toggle('picked', u.key === this.picked);
       b.setAttribute('aria-pressed', String(u.key === this.picked));
+      if (!u.handle) continue;
+      const hd = this.handle(u.key), hs = this.size * .44;
+      hd.hidden = this.dragging === u.key;
+      hd.style.transform = `translate(${(u.handle.x - hs / 2).toFixed(1)}px, ${(u.handle.y - hs / 2).toFixed(1)}px)`;
     }
   }
 
