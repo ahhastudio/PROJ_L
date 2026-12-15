@@ -1988,6 +1988,7 @@ export class Game {
     if (item === 'pillow') return r.items.pillow.range;
     if (item === 'clock') return r.items.clock.trigger;
     if (item === 'fan') return r.items.fan.range + r.items.fan.rangeLevel * Math.max(0, (this.stats.items?.fan ?? 1) - 1);
+    if (item === 'sprinkler') return r.items.sprinkler.radius + r.items.sprinkler.radiusLevel * Math.max(0, (this.stats.items?.sprinkler ?? 1) - 1);
     if (item) return 0;
     return r.companionRange[key as ClassId];
   }

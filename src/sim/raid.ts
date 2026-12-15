@@ -213,8 +213,10 @@ export class RaidSim {
     const step = Math.abs(v.d) >= Math.abs(v.x) ? 1 : SIDE;
     const S = this.data.balance.raid.items.sofa, n = Math.floor(S.cells + S.cellsLevel * (Math.max(1, this.levels.sofa) - 1));
     const cells: number[] = [];
+    // 짝수 칸이면 한쪽이 한 칸 길다. 뒤집힌 맵에서는 가로로 반대쪽이 길어야 맵의 같은 칸을 막는다.
+    const lead = step === 1 && g.mirror ? Math.ceil((n - 1) / 2) : Math.floor((n - 1) / 2);
     for (let k = 0; k < n; k++) {
-      const i = c + (k - Math.floor((n - 1) / 2)) * step;
+      const i = c + (k - lead) * step;
       if (i < 0 || i >= SIDE * SIDE || (step === 1 && Math.floor(i / SIDE) !== Math.floor(c / SIDE))) return null;
       cells.push(i);
     }
@@ -327,14 +329,18 @@ export class RaidSim {
     const flip = this.grid.mirror ? -1 : 1;
     if (present) this.present = present.map(known);
     this.saved = {};
+    // 기본 자리에 놓여 있던 소파의 칸이 저장된 자리를 가리지 않게 먼저 걷는다(settle이 다시 깐다)
+    this.runs.clear();
+    this.grid.setFurniture([]);
     for (const [key, v] of Object.entries(layout)) {
       const k = normalizeKey(key);
       if (!k || !Array.isArray(v) || v.length < 2 || v.length > 3 || !v.every(Number.isFinite)) continue;
       this.saved[k] = v;
       const w = this.grid.world(flip * v[0], v[1]);
+      // 방향을 먼저 읽는다: 소파는 방향에 따라 그 자리에 맞기도 안 맞기도 한다
+      if (v.length === 3 && hasFacing(k)) this.face[k] = this.worldBearing(v[2]);
       // 땅만 본다(간격은 settle에서 나온 것끼리 따진다)
       if (this.canPlace(k, w.wx, w.wy, [])) { this.pos[k] = { x: w.wx, y: w.wy }; this.fixed.add(k); }
-      if (v.length === 3 && hasFacing(k)) this.face[k] = this.worldBearing(v[2]);
     }
     this.settle();
   }

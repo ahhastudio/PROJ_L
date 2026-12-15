@@ -142,4 +142,51 @@ describe('소파 바리케이드', () => {
     const p = b.positionOf('sofa');
     expect(b.canPlace('sofa', p.x, p.y)).toBe(true);
   });
+  it('돌려 놓은 소파는 다음 습격에도 그 자리에 그 방향으로 있다(좁은 길에 세로로 놓은 것)', () => {
+    const a = raid('lane');
+    a.equip(['sofa'], { ...NONE, sofa: 1 });
+    expect(a.placeAt('sofa', ...spot(a, 1, 45), undefined, sideways(a))).toBe(true);
+    const cells = furniture(a);
+    // 게임 순서(equip 뒤 applyLayout)와 생성자에 넘기는 순서 둘 다
+    const b = raid('lane');
+    b.equip(['sofa'], { ...NONE, sofa: 1 });
+    b.applyLayout(a.layout());
+    const c = new RaidSim(D, 0, 3, null, a.layout(), undefined, { map: 'lane', count: 300 });
+    c.equip(['sofa'], { ...NONE, sofa: 1 });
+    for (const sim of [b, c]) {
+      const p = sim.positionOf('sofa'), want = spot(sim, 1, 45);
+      expect(p.x).toBeCloseTo(want[0], 6);
+      expect(p.y).toBeCloseTo(want[1], 6);
+      expect(furniture(sim)).toEqual(cells);
+    }
+  });
+  it('저장한 자리가 소파의 기본 자리와 겹쳐도 저장한 대로 불러온다', () => {
+    const items = { ...NONE, sofa: 3 }, who = ['sword', 'archer', 'sofa', 'sofa:1'];
+    const a = raid('open');
+    a.equip(who, items);
+    const first = a.positionOf('sofa'), second = a.positionOf('sofa:1');
+    // 둘째 소파를 치우고, 첫 소파를 둘째의 기본 자리에, 궁수를 첫 소파의 기본 자리에 둔다
+    expect(a.placeAt('sofa:1', ...spot(a, 40, 50))).toBe(true);
+    expect(a.placeAt('sofa', second.x, second.y)).toBe(true);
+    expect(a.placeAt('archer', first.x, first.y)).toBe(true);
+    const b = raid('open');
+    b.equip(who, items);
+    b.applyLayout(a.layout());
+    for (const k of who) {
+      // 저장은 소수 둘째 자리까지
+      expect(b.positionOf(k).x).toBeCloseTo(a.positionOf(k).x, 1);
+      expect(b.positionOf(k).y).toBeCloseTo(a.positionOf(k).y, 1);
+    }
+  });
+  it('네 칸 소파는 뒤집힌 맵에서도 맵의 같은 칸을 막는다', () => {
+    const mapX = (mirror: boolean) => {
+      const sim = new RaidSim(D, 0, 3, null, undefined, undefined, { map: 'open', count: 300, mirror });
+      sim.equip(['sofa'], { ...NONE, sofa: 3 });
+      const flip = mirror ? -1 : 1;
+      expect(sim.placeAt('sofa', ...spot(sim, flip * 11, 41), undefined, ahead(sim))).toBe(true);
+      return furniture(sim).map(i => flip * sim.grid.x(i)).sort((p, q) => p - q);
+    };
+    expect(mapX(false)).toHaveLength(4);
+    expect(mapX(true)).toEqual(mapX(false));
+  });
 });
