@@ -1,5 +1,7 @@
 // 만화풍 이펙트의 재료: 색이 또렷하게 나뉘는 불꽃·참격 물결·폭발 셰이더와, 먹선 테두리를 두른 알갱이 그림(연기·별·터짐·불똥).
 import * as THREE from 'three';
+import { bladePoint, STREAKS } from './sword-wave';
+export { ICE_BLADE } from './sword-wave';
 
 /** 모든 이펙트 셰이더가 같이 쓰는 시계(초). Effects가 매 프레임 채운다. */
 export const fxTime = { value: 0 };
@@ -39,7 +41,6 @@ const FRAG_TAIL = /* glsl */ `
 /** 밝은 심 → 바탕 → 짙은 가장자리 → 먹선. */
 export interface FxColors { hot: number; warm: number; deep: number; ink: number; }
 export const FIRE: FxColors = { hot: 0xfff3a0, warm: 0xff9a1f, deep: 0xe8391a, ink: 0x4a1018 };
-export const ICE_BLADE: FxColors = { hot: 0xffffff, warm: 0x48d3ff, deep: 0x2171ef, ink: 0x151942 };
 export const HOLY: FxColors = { hot: 0xfffde8, warm: 0xffdf6a, deep: 0xf78a16, ink: 0x54223a };
 export const ARROW: FxColors = { hot: 0xfff36a, warm: 0xc4ff44, deep: 0x009655, ink: 0x102639 };
 
@@ -162,10 +163,7 @@ function bladeGeometry(): THREE.BufferGeometry {
     const v = j / nv;
     for (let i = 0; i <= nu; i++) {
       const u = -1 + (2 * i) / nu;
-      const x = Math.sin(u * 1.35) / Math.sin(1.35);
-      const curve = (1 - Math.cos(u * 1.35)) / (1 - Math.cos(1.35));
-      const chord = (1 - curve) * v;
-      pos.push(x, -0.32 * chord, 1.94 * curve + 1.67 * chord);
+      pos.push(...bladePoint(u, v));
       uv.push(u, v);
     }
   }
@@ -180,13 +178,6 @@ function bladeGeometry(): THREE.BufferGeometry {
   g.computeVertexNormals();
   return g;
 }
-
-/** 칼날에서 뒤로 곧게 뻗는 줄기들: [가로 자리, 시작 z, 높이, 길이, 굵기]. 두 뿔의 것이 가장 길다. */
-const STREAKS: readonly (readonly [number, number, number, number, number])[] = [
-  [-0.96, 1.3, -0.03, 5.5, 0.038], [0.96, 1.3, -0.03, 6.3, 0.035],
-  [-0.87, 1.1, -0.07, 3.7, 0.019], [0.82, 1, -0.09, 3.1, 0.024],
-  [-0.46, 0.65, -0.12, 2.2, 0.014], [0.53, 0.72, -0.12, 2.6, 0.014],
-];
 
 function streakGeometry(): THREE.BufferGeometry {
   const pos: number[] = [], uv: number[] = [];

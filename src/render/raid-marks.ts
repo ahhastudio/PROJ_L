@@ -22,20 +22,6 @@ export function smug(art: HTMLElement) {
   };
 }
 
-export function shot(art: HTMLElement) {
-  const { mark, reduced } = layer(art);
-  if (reduced) return () => {};
-  const tip = mark(star);
-  const trail = [0, 1, 2].map(() => mark('<path d="M-94 0L0 -7L40 0L0 7Z" fill="#fffdea"/>'));
-  return (t: number) => {
-    tip(862, 302, .86 + .22 * Math.sin(t * 15), t * 102);
-    trail.forEach((draw, i) => {
-      const u = (t * 2.4 + i / 3) % 1;
-      draw(862 + 370 * u, 303 - 56 * u + (i - 1) * 9, .92, -9, Math.sin(u * Math.PI));
-    });
-  };
-}
-
 export function fury(art: HTMLElement) {
   const { mark, reduced } = layer(art);
   const vein = mark('<path d="M-52 -10 Q-12 -9 -12 -52 M10 -52 Q9 -11 52 -10 M52 12 Q11 10 10 52 M-12 52 Q-11 10 -52 12" stroke="#4b0f2d" stroke-width="19" fill="none" stroke-linecap="round"/><path d="M-52 -10 Q-12 -9 -12 -52 M10 -52 Q9 -11 52 -10 M52 12 Q11 10 10 52 M-12 52 Q-11 10 -52 12" stroke="#ff5434" stroke-width="10" fill="none" stroke-linecap="round"/>');
