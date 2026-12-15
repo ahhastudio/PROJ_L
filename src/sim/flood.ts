@@ -44,6 +44,8 @@ const SIDESTEP = [.7, -.7, 1.4, -1.4];
 const N = SIDE * SIDE;
 /** 먼 쪽 웅덩이가 시작되는 깊이(m). 무리는 여기 모였다가 미로 입구로 쏟아진다. */
 export const RESERVOIR = 180;
+/** 바닥 종류: 가구(소파). 몬스터는 못 지나가고 공격은 위로 넘어간다. 깎이지 않는다. */
+export const FURNITURE = 4;
 const INF = 65535;
 const directions = [-1, 1, -SIDE, SIDE, -SIDE-1, -SIDE+1, SIDE-1, SIDE+1];
 const dx = [-1,1,0,0,-1,1,-1,1], dy = [0,0,-1,1,-1,-1,1,1];
@@ -75,7 +77,7 @@ export function pickRaidMap(data: GameData, bearing: number, foe: FoeId | null, 
 export class FloodGrid {
   readonly hp = new Uint8Array(N);
   // The river blocks walkers, but shots pass over it. Bridges and lake ice are walkable.
-  readonly surface = new Uint8Array(N); // 0 ground, 1 river, 2 bridge, 3 ice
+  readonly surface = new Uint8Array(N); // 0 ground, 1 river, 2 bridge, 3 ice, 4 furniture
   readonly distance = new Uint16Array(N);
   readonly ux = new Float32Array(N);
   readonly ud = new Float32Array(N);
@@ -155,11 +157,42 @@ export class FloodGrid {
     let t = 0;
     while (t <= limit && col >= 0 && col < SIDE && row >= 0 && row < SIDE) {
       const i = row*SIDE + col;
-      if (this.hp[i] && this.surface[i] !== 1) return t;
+      if (this.hp[i] && this.surface[i] !== 1 && this.surface[i] !== FURNITURE) return t;
       if (tx < td) { t = tx; tx += ax; col += sx; }
       else { t = td; td += ad; row += sd; }
     }
     return Infinity;
+  }
+
+  private furniture: number[] = [];
+  /** 가구가 차지한 칸을 바꾼다(예전 칸은 빈 땅으로 돌아간다). 길을 바로 다시 잰다. */
+  setFurniture(cells: readonly number[]): void {
+    for (const i of this.furniture) { this.hp[i] = 0; this.surface[i] = 0; }
+    this.furniture = [...cells];
+    for (const i of this.furniture) { this.hp[i] = 255; this.surface[i] = FURNITURE; }
+    this.version++;
+    this.rebuild();
+  }
+
+  /** cells를 막으면(ignore는 빈 땅으로 치고) 지금 집에 닿는 먼 쪽(d ≥ 100) 칸 가운데 길이 끊기는 곳이 생기나. */
+  sealedBy(cells: readonly number[], ignore: readonly number[] = []): boolean {
+    const shut = new Uint8Array(N), seen = new Uint8Array(N), queue: number[] = [];
+    for (let i = 0; i < N; i++) shut[i] = this.hp[i] ? 1 : 0;
+    for (const i of ignore) shut[i] = 0;
+    for (const i of cells) shut[i] = 1;
+    for (let i = 0; i < SIDE * Math.ceil(this.yard/CELL); i++)
+      if (!shut[i] && this.x(i)**2 + this.d(i)**2 <= this.yard**2) { seen[i] = 1; queue.push(i); }
+    for (let head = 0; head < queue.length; head++) {
+      const i = queue[head];
+      for (let k = 0; k < 8; k++) {
+        const j = i + directions[k];
+        if (j < 0 || j >= N || shut[j] || seen[j]) continue;
+        if (k >= 4 && (shut[i+dx[k]] || shut[i+dy[k]*SIDE])) continue;
+        seen[j] = 1; queue.push(j);
+      }
+    }
+    for (let i = SIDE * Math.floor(100/CELL); i < N; i++) if (this.distance[i] < INF && !seen[i]) return true;
+    return false;
   }
 
   carve(wx: number, wy: number, radius: number): number {
