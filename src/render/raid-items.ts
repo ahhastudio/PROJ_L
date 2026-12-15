@@ -101,7 +101,8 @@ export class RaidItemsView {
 
   /** 물건을 놓을 자리(세계 좌표)와 바라볼 방향(집에서 바깥, 라디안). 없는 물건은 null. */
   place(id: ItemId, at: { x: number; y: number } | null): void {
-    const g = this.models.get(id)!;
+    const g = this.models.get(id);
+    if (!g) return;
     g.visible = at !== null;
     if (!at) return;
     g.position.set(at.x, 0, -at.y);

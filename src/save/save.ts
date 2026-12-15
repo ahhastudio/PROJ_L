@@ -1,6 +1,7 @@
+import { normalizeKey } from '../sim/instances';
 import { regionsOf } from '../sim/regions';
 import { newProgress } from '../sim/progress';
-import { CLASS_ORDER, ITEM_ORDER } from '../sim/types';
+import { CLASS_ORDER } from '../sim/types';
 import type { ClassId, GameData, Progress, FoeId, RaidLayout } from '../sim/types';
 
 export interface KV {
@@ -184,16 +185,17 @@ function parse(raw: string, data: GameData): Progress {
   };
 }
 
-/** 맵마다의 습격 배치: 아는 영웅·물건의 유한한 [x, d]만 남긴다. 예전의 자리 번호 배치(raidLayout)는 버린다. */
+/** 맵마다의 습격 배치: 아는 영웅·물건 복사본의 유한한 [x, d] 또는 [x, d, 방위]만 남긴다. 예전의 자리 번호 배치(raidLayout)는 버린다. */
 function cleanLayouts(v: unknown): Progress['raidLayouts'] {
   const out: Progress['raidLayouts'] = {};
   if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
   for (const [id, layout] of Object.entries(v as Record<string, unknown>)) {
     if (!layout || typeof layout !== 'object' || Array.isArray(layout)) continue;
     const one: RaidLayout = {};
-    for (const k of [...CLASS_ORDER, ...ITEM_ORDER]) {
-      const p = (layout as Record<string, unknown>)[k];
-      if (Array.isArray(p) && p.length === 2 && p.every(n => typeof n === 'number' && Number.isFinite(n))) one[k] = [p[0], p[1]];
+    for (const [key, p] of Object.entries(layout as Record<string, unknown>)) {
+      const k = normalizeKey(key);
+      if (!k || !Array.isArray(p) || (p.length !== 2 && p.length !== 3) || !p.every(n => typeof n === 'number' && Number.isFinite(n))) continue;
+      one[k] = p.length === 3 ? [p[0], p[1], p[2]] : [p[0], p[1]];
     }
     out[id] = one;
   }

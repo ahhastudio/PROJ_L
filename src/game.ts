@@ -58,7 +58,8 @@ import { HordeView } from './render/horde-view';
 import { RaidItemsView } from './render/raid-items';
 import { RunSim } from './sim/run';
 import { MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from './sim/stats';
-import { CLASS_ORDER, ITEM_ORDER, type ClassId, type ItemId, type Placeable, type FoeId, type LandmarkDef, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
+import { itemOf, ownedInstances } from './sim/instances';
+import { CLASS_ORDER, ITEM_ORDER, type ClassId, type Placeable, type FoeId, type LandmarkDef, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
 import { LaunchBeat, beatSeconds, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { CLASS_LABEL, Hud } from './ui/hud';
 import { WorldMap } from './ui/world-map';
@@ -1801,8 +1802,9 @@ export class Game {
   }
 
   /** 산 습격 물건 */
-  private ownedItems(): ItemId[] {
-    return ITEM_ORDER.filter((id) => (this.stats.items?.[id] ?? 0) > 0);
+  /** 가진 물건의 복사본 이름들(레벨에 따라 물건마다 1~3개) */
+  private ownedItems(): Placeable[] {
+    return ownedInstances(this.stats.items);
   }
 
   /** 배치가 끝났다: 마당 시점으로 돌아와 집 방어 경고. */
@@ -1921,10 +1923,12 @@ export class Game {
   /** 배치 때 보이는 사거리(m) */
   private reachOf(key: Placeable): number {
     const r = this.data.balance.raid;
-    if (key === 'pillow') return r.items.pillow.range;
-    if (key === 'clock') return r.items.clock.trigger;
-    if (key === 'fan') return r.items.fan.range + r.items.fan.rangeLevel * Math.max(0, (this.stats.items?.fan ?? 1) - 1);
-    return r.companionRange[key];
+    const item = itemOf(key);
+    if (item === 'pillow') return r.items.pillow.range;
+    if (item === 'clock') return r.items.clock.trigger;
+    if (item === 'fan') return r.items.fan.range + r.items.fan.rangeLevel * Math.max(0, (this.stats.items?.fan ?? 1) - 1);
+    if (item) return 0;
+    return r.companionRange[key as ClassId];
   }
 
   /** 공격 방향: 커서가 가리키는 땅 쪽(움직였을 때만). 터치·좌우 키로도 돌린다. */

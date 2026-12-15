@@ -16,7 +16,7 @@ const I = data.balance.raid.items;
 /** 동료 없이 물건만 가진 파티 */
 function kit(items: Partial<Record<ItemId, number>>): PartyStats {
   const p = newProgress();
-  return { ...computeStats(p, data), items: { pillow: 0, clock: 0, fan: 0, ...items } };
+  return { ...computeStats(p, data), items: { pillow: 0, clock: 0, fan: 0, sofa: 0, sprinkler: 0, ...items } };
 }
 /** 몬스터를 하나만 남기고 그 자리로 옮긴다 */
 function lone(sim: RaidSim, x: number, y: number): Monster {
@@ -165,6 +165,6 @@ describe('물건 구매', () => {
     const p = newProgress();
     p.levels.item_pillow = 2;
     p.levels.item_fan = 1;
-    expect(computeStats(p, data).items).toEqual({ pillow: 2, clock: 0, fan: 1 });
+    expect(computeStats(p, data).items).toEqual({ pillow: 2, clock: 0, fan: 1, sofa: 0, sprinkler: 0 });
   });
 });
