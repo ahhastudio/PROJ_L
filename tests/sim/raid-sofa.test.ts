@@ -189,4 +189,19 @@ describe('소파 바리케이드', () => {
     expect(mapX(false)).toHaveLength(4);
     expect(mapX(true)).toEqual(mapX(false));
   });
+  it('놓을 자리가 하나도 없으면 소파는 아무 칸도 막지 않고, 벽도 그대로다', () => {
+    // 집에서 떨어져야 하는 거리가 놓을 수 있는 구역보다 멀다: 어디에도 못 놓는다
+    const items = { ...data.balance.raid.items, sofa: { ...data.balance.raid.items.sofa, minHouse: r.placeRange + 10 } };
+    const none = { ...D, balance: { ...data.balance, raid: { ...r, items } } };
+    const make = () => new RaidSim(none, 0, 3, null, undefined, undefined, { map: 'pine_fork', count: 300 });
+    const walls = [...make().grid.hp];
+    const sim = make();
+    sim.equip(['sword', 'sofa', 'sofa:1', 'sofa:2'], { ...NONE, sofa: 5 });
+    const p = sim.positionOf('sofa');
+    expect(sim.canPlace('sofa', p.x, p.y)).toBe(false);
+    expect(furniture(sim)).toEqual([]);
+    // 다시 자리를 잡고 소파를 빼도 벽이 지워지지 않는다
+    sim.equip(['sword'], NONE);
+    expect([...sim.grid.hp]).toEqual(walls);
+  });
 });

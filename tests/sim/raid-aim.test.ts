@@ -85,6 +85,25 @@ describe('영웅의 조준(열쇠 구멍 모양)', () => {
     expect(sim.turn('archer', Math.atan2(m.wx - at.x, m.wy - at.y))).toBe(true);
     expect(shots(sim, stats, 2).length).toBeGreaterThan(0);
   });
+  it('뒤집힌 맵에서 저장한 방향은 안 뒤집힌 맵에서 좌우가 바뀐 쪽을 본다(맵에서는 같은 쪽)', () => {
+    const make = (mirror: boolean, layout?: RaidLayout) => {
+      const sim = new RaidSim(D, 0, 3, null, layout, undefined, { map: 'open', count: 200, mirror });
+      sim.equip(['sword', 'archer'], NONE);
+      return sim;
+    };
+    const a = make(true);
+    expect(a.grid.mirror).toBe(true);
+    // 맵에서 '앞쪽 오른편 45도': 뒤집힌 격자에서는 가로가 반대다
+    const side = a.grid.world(-1, 0), ahead = a.grid.world(0, 1);
+    expect(a.turn('archer', Math.atan2(side.wx + ahead.wx, side.wy + ahead.wy))).toBe(true);
+    const saved = a.layout();
+    expect(saved.archer![2]).toBeCloseTo(Math.PI / 4, 2);
+    const b = make(false, saved);
+    expect(b.grid.mirror).toBe(false);
+    const right = b.grid.world(1, 0), front = b.grid.world(0, 1);
+    expect(b.facingOf('archer')).toBeCloseTo(Math.atan2(right.wx + front.wx, right.wy + front.wy), 2);
+    expect(b.layout().archer![2]).toBeCloseTo(Math.PI / 4, 2);
+  });
   it('주인공이 직접 쏘는 것은 방향도 덤도 상관없다', () => {
     const { sim, spot } = posted(), stats = party({}, ['sword']);
     lone(sim, ...spot(-80, 30));

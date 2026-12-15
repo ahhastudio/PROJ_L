@@ -354,7 +354,9 @@ export class RaidSim {
     const seat = (k: string) => {
       placed.push(k);
       if (itemOf(k) !== 'sofa') return;
-      const cells = this.sofaCells(this.pos[k].x, this.pos[k].y, this.facingOf(k));
+      // 놓을 자리를 끝내 못 찾은 소파는 칸을 막지 않는다(벽 칸을 가구로 덮어썼다가 지우는 일이 없게)
+      const at = this.pos[k], facing = this.facingOf(k);
+      const cells = this.sofaFits(k, at.x, at.y, facing, placed) ? this.sofaCells(at.x, at.y, facing) : null;
       if (cells) { this.runs.set(k, cells); this.grid.setFurniture([...this.runs.values()].flat()); }
     };
     for (const k of ALL_INSTANCES) {
@@ -401,6 +403,10 @@ export class RaidSim {
     const b = this.data.balance;
     const r = b.raid;
     this.dropFinished();
+    const items = stats.items ?? NO_ITEMS;
+    if (!this.present) this.equip([...stats.active, ...ownedInstances(items)], items);
+    // 이번 틱의 모든 피해보다 먼저 적신다
+    this.soak(items.sprinkler, dt);
     this.relics.tick(dt, this.projectiles, stats, out);
 
     if (this.sanctuaryPending) {
@@ -413,9 +419,6 @@ export class RaidSim {
     }
     this.relics.knights(stats, dt, this.bearing, b.yardRadius - 2, out);
     this.companionShots(stats, dt, out);
-    const items = stats.items ?? NO_ITEMS;
-    if (!this.present) this.equip([...stats.active, ...ownedInstances(items)], items);
-    this.soak(items.sprinkler, dt);
     this.itemShots(items, stats, dt, out);
 
     const slow = companions(stats).includes('priest') ? this.pos.priest : null;

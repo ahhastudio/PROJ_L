@@ -3,7 +3,7 @@ import './raid-place.css';
 import { itemOf } from '../sim/instances';
 import type { ClassId, ItemId, Placeable } from '../sim/types';
 import { CLASS_LABEL, ICON } from './hud';
-import { wheelSteps } from './raid-place-view';
+import { wheelTurn } from './raid-place-view';
 
 /** 물건 그림(단추 안) */
 const ITEM_ICON: Record<ItemId, string> = {
@@ -164,25 +164,35 @@ export class RaidPlace {
     b.setAttribute('aria-label', tr('{0} · Aim', tr(labelOf(key))));
     const item = itemOf(key);
     b.style.setProperty('--c', item ? '#c9a46a' : this.colors[key as ClassId]);
-    let pointer: number | undefined;
+    // last: 끄는 중 마지막으로 돌린 자리. 손을 떼면(또는 끌기가 끊기면) 그 방향을 저장하게 알린다.
+    let pointer: number | undefined, last: [number, number] | null = null;
     b.addEventListener('pointerdown', e => {
       if (!e.isPrimary || e.button !== 0) return;
       pointer = e.pointerId;
       b!.setPointerCapture(pointer);
       this.held.add(pointer);
+      // 고르던 것은 내려놓는다(땅의 미리보기도 걷는다)
       this.picked = null;
+      this.handlers.hover(null, 0, 0);
       b!.classList.add('held');
     });
     b.addEventListener('pointermove', e => {
-      if (pointer === e.pointerId && this.isOpen && !this.root.inert) this.handlers.turn(key, ...this.at(e), false);
+      if (pointer !== e.pointerId || !this.isOpen || this.root.inert) return;
+      last = this.at(e);
+      this.handlers.turn(key, ...last, false);
     });
     b.addEventListener('pointerup', e => {
-      if (pointer === e.pointerId && this.isOpen && !this.root.inert) this.handlers.turn(key, ...this.at(e), true);
+      if (pointer !== e.pointerId || !this.isOpen || this.root.inert) return;
+      this.handlers.turn(key, ...this.at(e), true);
+      last = null;
     });
     b.addEventListener('lostpointercapture', e => {
       this.held.delete(e.pointerId);
       pointer = undefined;
       b!.classList.remove('held');
+      // 끌기가 끊겼다(시스템 제스처·창 전환·배치 끝): 돌려 둔 데까지는 저장한다
+      if (last) this.handlers.turn(key, ...last, true);
+      last = null;
     });
     this.handles.set(key, b);
     this.root.append(b);
@@ -197,10 +207,16 @@ export class RaidPlace {
       for (const m of [this.units, this.handles]) for (const [k, b] of m) if (b.contains(e.target)) key = k;
     }
     if (!key || !this.turnable.has(key)) return false;
-    const steps = wheelSteps(e.deltaY);
-    if (steps) this.handlers.spin(key, steps);
+    // 줄 단위로 알려 주는 휠은 한 줄을 한 칸의 1/3로 본다. 굴림이 끊겼다 이어지면 모아 둔 것은 버린다.
+    const delta = e.deltaMode === 1 ? e.deltaY * 34 : e.deltaY;
+    const t = wheelTurn(e.timeStamp - this.wheelAt > 300 ? 0 : this.wheelCarry, delta);
+    this.wheelAt = e.timeStamp;
+    this.wheelCarry = t.carry;
+    if (t.steps) this.handlers.spin(key, t.steps);
     return true;
   }
+  private wheelCarry = 0;
+  private wheelAt = 0;
   private turnable = new Set<Placeable>();
 
   private size = 52;

@@ -100,4 +100,30 @@ describe('스프링클러', () => {
     expect(dry).toBeGreaterThan(0);
     expect(lost(1) / dry).toBeCloseTo(1 + S.bonus, 2);
   });
+  it('젖은 악마는 성역에도 더 많이 탄다', () => {
+    const lost = (level: number) => {
+      const base = party({ sprinkler: level });
+      const stats: PartyStats = { ...base, active: ['sword', 'priest'], priest: { ...base.priest, reach: 100, demonDps: 50 } };
+      const { sim, m } = setup(stats, level ? { sprinkler: [0, 44] } : {}, [0, 50]);
+      m.demonic = true;
+      m.d = 50;
+      steps(sim, stats, 0.5);
+      return HP - m.hp;
+    };
+    const dry = lost(0);
+    expect(dry).toBeGreaterThan(0);
+    expect(lost(1) / dry).toBeCloseTo(1 + S.bonus, 2);
+  });
+  it('젖은 몬스터는 기사 유물의 칼에도 더 많이 깎인다', () => {
+    const lost = (level: number) => {
+      const base = party({ sprinkler: level });
+      const stats: PartyStats = { ...base, relic: { ...base.relic!, knights: 1 } };
+      const { sim, m } = setup(stats, level ? { sprinkler: [0, 30] } : {}, [0, 32]);
+      sim.step(stats, DT);
+      return HP - m.hp;
+    };
+    const dry = lost(0);
+    expect(dry).toBeGreaterThan(0);
+    expect(lost(1) / dry).toBeCloseTo(1 + S.bonus, 3);
+  });
 });

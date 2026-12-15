@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HANDLE_REACH, SPIN_STEP, bearingTo, handleSpot, spinBy, wheelSteps } from '../../src/ui/raid-place-view';
+import { HANDLE_REACH, SPIN_STEP, bearingTo, handleSpot, spinBy, wheelTurn } from '../../src/ui/raid-place-view';
 
 describe('배치 화면의 조준 손잡이 계산', () => {
   it('손잡이는 바라보는 쪽으로 HANDLE_REACH만큼 떨어져 있다(방위 0은 +y, 시계 방향)', () => {
@@ -23,10 +23,20 @@ describe('배치 화면의 조준 손잡이 계산', () => {
     expect(spinBy(Math.PI - 0.1, 1)).toBeCloseTo(-Math.PI - 0.1 + Math.PI / 12, 6);
     expect(Math.abs(spinBy(3, 5))).toBeLessThanOrEqual(Math.PI);
   });
-  it('휠을 아래로 굴리면 시계 방향 한 칸, 위로는 반대. 0이면 돌지 않는다', () => {
-    expect(wheelSteps(120)).toBe(1);
-    expect(wheelSteps(3)).toBe(1);
-    expect(wheelSteps(-240)).toBe(-1);
-    expect(wheelSteps(0)).toBe(0);
+  it('마우스 휠 한 칸(100 안팎)은 한 칸: 아래로 시계 방향, 위로 반대', () => {
+    expect(wheelTurn(0, 100)).toEqual({ steps: 1, carry: 0 });
+    expect(wheelTurn(0, 120)).toEqual({ steps: 1, carry: 0 });
+    expect(wheelTurn(0, -240)).toEqual({ steps: -1, carry: 0 });
+    expect(wheelTurn(30, 0)).toEqual({ steps: 0, carry: 30 });
+  });
+  it('터치패드·고해상도 휠의 잔 굴림은 100이 모일 때마다 한 칸', () => {
+    let carry = 0, steps = 0;
+    for (let i = 0; i < 25; i++) { const t = wheelTurn(carry, 8); carry = t.carry; steps += t.steps; }
+    expect(steps).toBe(2);
+    expect(carry).toBeCloseTo(0, 6);
+    // 방향을 바꾸면 모아 둔 것은 버린다
+    expect(wheelTurn(90, -8)).toEqual({ steps: 0, carry: -8 });
+    // 큰 굴림이 한 번 지나가면 모아 둔 것도 비운다
+    expect(wheelTurn(40, 100)).toEqual({ steps: 1, carry: 0 });
   });
 });

@@ -1860,6 +1860,11 @@ export class Game {
   /** 배치가 끝났다: 마당 시점으로 돌아와 집 방어 경고. */
   private warnRaid(): void {
     this.audio.play('warning', .66);
+    // 배치가 끝났다: 손잡이를 끌던 중이었어도 지금 놓인 그대로 저장한다
+    if (this.raidPlace.isOpen && this.raid) {
+      this.progress.raidLayouts[this.raid.sim.mapId] = this.raid.sim.layout();
+      saveProgress(this.kv, this.progress);
+    }
     this.raidPlace.close();
     this.placeRing.clear();
     this.hovering = null;
