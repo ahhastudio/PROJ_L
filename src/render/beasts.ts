@@ -300,6 +300,9 @@ export class BeastPack {
   /** 신수 몸을 불러왔는가(못 불러왔으면 처음부터 나선만). */
   get ready(): boolean { return this.beasts.size === CLASS_ORDER.length; }
 
+  poseTime = 0;
+  bodyOf(cls: ClassId) { return this.beasts.get(cls)?.body; }
+
   /** members: 합동기 참여자, open: 그중 신수가 열린 영웅(나머지는 빛 구슬로 함께 난다). */
   setMembers(members: readonly ClassId[], open: readonly ClassId[], levels?: SpiritLevels): void {
     this.members = members;
@@ -361,6 +364,7 @@ export class BeastPack {
 
   /** spin: 나선이 지금 돈 각도, radius: 나선 반지름(m), flies: 꼬인 뒤에도 나선을 이끌고 난다. */
   update(p: BeastPhase, time: number, spin: number, radius: number, flies: boolean, bodyHeight?: number): void {
+    this.poseTime = time;
     this.group.visible = p.light < 1 || p.twist < 1 || flies;
     this.splash.visible = p.solo >= 0;
     if (!this.group.visible) return;

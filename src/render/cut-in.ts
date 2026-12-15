@@ -56,7 +56,11 @@ export class CutInRenderer {
   spiritLevels?: SpiritLevels;
   private readonly guardians = new BeastPack();
   private readonly panel = new THREE.Scene();
-  private readonly frontal = new THREE.PerspectiveCamera(34, 1, .05, CUT_FAR);
+  private readonly match = new THREE.Matrix4();
+  private readonly dest = new THREE.Vector3();
+  private readonly scale = new THREE.Vector3();
+  private readonly rotation = new THREE.Quaternion();
+  private readonly frontal = new THREE.PerspectiveCamera(34, 1, .05, CUT_FAR * 3);
   private readonly cam = new THREE.PerspectiveCamera(30, 4, 0.05, CUT_FAR);
   private sun: THREE.DirectionalLight | null = null;
   /** 각 배우의 정사각형 타일 중심을 원점으로 한 발사 손의 위치. */
@@ -86,7 +90,7 @@ export class CutInRenderer {
   }
 
   /** objects[i]를 칸 i에 그린다. t: 컷인 진행 0..1(천천히 다가간다). party: 칸에 끼어들지 않게 숨길 파티 모두. */
-  render(objects: readonly THREE.Object3D[], t: number, party: readonly THREE.Object3D[] = objects, panels: readonly (ClassId | undefined)[] = [], palms?: THREE.Vector4[]): void {
+  render(objects: readonly THREE.Object3D[], t: number, party: readonly THREE.Object3D[] = objects, panels: readonly (ClassId | undefined)[] = [], palms?: THREE.Vector4[], live?: BeastPack, reveal = 0): void {
     const r = this.stage.renderer;
     const scene = this.stage.scene;
     const n = Math.min(MAX_TILES, objects.length);
@@ -113,6 +117,13 @@ export class CutInRenderer {
     const shown = party.map((o) => o.visible);
     const screen = this.size.x / Math.max(1, this.size.y), wide = screen >= 1, tile = cutTileAspect(screen, n);
     const assembled = n === 4;
+    const joined = assembled && panels.filter(Boolean).length === 4 && t >= GUARDIAN_ENTRY && this.guardians.ready;
+    const target = joined && reveal > 0 ? live : undefined;
+    if (target) {
+      this.stage.camera.updateMatrixWorld();
+      // 이번 프레임의 신수는 컷인에 한 번만 그린다. 다음 전투 갱신 때 가시성이 복원된다.
+      target.group.visible = false;
+    }
     const cols = assembled ? 2 : wide ? n : 1;
     const rows = assembled ? 2 : wide ? 1 : n;
     for (let i = 0; i < n; i++) {
@@ -125,7 +136,8 @@ export class CutInRenderer {
       if (assembled && cls && t >= GUARDIAN_ENTRY && this.guardians.ready) {
         const k = THREE.MathUtils.smoothstep(t - .016 * i, GUARDIAN_ENTRY, 1.13);
         const bound = Math.sin(k * Math.PI);
-        this.guardians.portrait(cls, t * 2.5 + .21 * k, this.spiritLevels);
+        const stride = t * 2.5 + .21 * k;
+        this.guardians.portrait(cls, target ? THREE.MathUtils.lerp(stride, target.poseTime, reveal) : stride, this.spiritLevels);
         // Compose around the eyes, not the bounding box of the tail and wings.
         const level = this.spiritLevels?.[cls] ?? 5;
         const height = BEASTS[cls].y * .8 + {sword:3.02,archer:1.25,mage:1.43,priest:3.34}[cls];
@@ -137,6 +149,21 @@ export class CutInRenderer {
         this.frontal.position.set((i % 2 ? -1 : 1) * (.9 * (1-k) + .45 * bound), height + .85 - 1.26 * k, -distance);
         this.frontal.lookAt(0, height - .19 * bound, 0);
         this.frontal.rotateZ((i % 2 ? -1 : 1) * .057 * bound);
+        if (joined) {
+          // 칸을 밀어내지 않고 각 칸의 시야를 화면 전체로 넓힌다.
+          const left = 1 - reveal;
+          this.target.viewport.set(0, 0, W, H);
+          this.target.scissor.set(x * left, (h - y) * left, W - w * left, H - h * left);
+          r.setRenderTarget(this.target);
+          if (target) this.matchFlight(cls, target, reveal);
+          const p = this.frontal.projectionMatrix.elements, end = this.stage.camera.projectionMatrix.elements;
+          const crop = .5 * (1.09 + .26 * THREE.MathUtils.smoothstep(t, GUARDIAN_ENTRY, 1.22));
+          p[0] = THREE.MathUtils.lerp(p[0] * crop, end[0], reveal);
+          p[5] = THREE.MathUtils.lerp(p[5] * crop, end[5], reveal);
+          p[8] = (i % 2 ? -.5 : .5) * left;
+          p[9] = (i < 2 ? -.5 : .5) * left;
+          this.frontal.projectionMatrixInverse.copy(this.frontal.projectionMatrix).invert();
+        }
         r.render(this.panel, this.frontal);
         continue;
       }
@@ -168,6 +195,17 @@ export class CutInRenderer {
     r.autoClear = prevAuto;
     r.shadowMap.autoUpdate = true;
     r.setRenderTarget(prevTarget);
+  }
+
+  /** 전투 카메라를 신수의 몸 기준으로 변환해 위치·회전·배율을 모두 일치시킨다. */
+  private matchFlight(cls: ClassId, live: BeastPack, weight: number): void {
+    const source = this.guardians.bodyOf(cls)!, destination = live.bodyOf(cls)!;
+    source.updateWorldMatrix(true, false);
+    destination.updateWorldMatrix(true, false);
+    this.match.copy(destination.matrixWorld).invert().premultiply(source.matrixWorld).multiply(this.stage.camera.matrixWorld);
+    this.match.decompose(this.dest, this.rotation, this.scale);
+    this.frontal.position.lerp(this.dest, weight);
+    this.frontal.quaternion.slerp(this.rotation, weight);
   }
 
   /** 칸 하나의 카메라: 얼굴 앞 조금 옆에서 비스듬히(칸마다 반대로 기울여) 본다. 해는 카메라 쪽 위에서 얼굴을 비춘다. */

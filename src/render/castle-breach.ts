@@ -3,24 +3,31 @@ import { beastPhase } from '../beast-phase';
 import type { Stage } from './scene';
 import { animateRush, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, type ProjVisual } from './skill-visuals';
 
-export const GATE_HIT = .68, ENTER_HALL = 1.25, LORD_HIT = 1.25;
+export const GATE_HIT = .78, ENTER_HALL = 1.64, LORD_HIT = 1.25;
 const { smoothstep: ease, lerp } = T.MathUtils;
 
+// demonFacade의 닫힌 아치 앞면과 광선의 중심에서 송곳 끝까지의 거리.
+const GATE_FACE = 25, TIP_LENGTH = 27;
 const BEAM_HEIGHT = 12, BEAM_WIDTH = 3.5, BEAM_LENGTH = 7.35;
 const beamZ = (h: number) => 30 - 64 * h - 159 * ease(h, .03, .62);
 
 // 좁은 화면은 입구에서 광선과 마왕을 함께 잡을 거리만큼 물러났다가 피격 전에 따라붙는다.
 const hallPull = (tall: number, hall: number) => 1 + tall * lerp(1.09, .57, ease(hall, 0, LORD_HIT));
 
-/** 마지막 비행 프레임의 시선을 유지한 채 마왕의 얼굴을 향해 직선으로만 전진한다. */
+function strikeDistance(tall: number, t: number): number {
+  return (17 + 163 * Math.max(0, 1 - t / 3.25) ** 2) * hallPull(tall, t);
+}
+
+/** 피격 시점에 카메라를 고정한다. 이후에는 원근과 시선이 바뀌지 않도록 렌즈만 당긴다. */
 export function frameStrike(cam: T.PerspectiveCamera, rotation: T.Quaternion, hall: number, fromFov = cam.fov, zoom = 1): void {
   const tall = Math.max(0, 1 - cam.aspect);
-  const left = Math.max(0, 1 - hall / 3.25);
-  const distance = (17 + 163 * left * left) * hallPull(tall, hall);
+  const distance = strikeDistance(tall, Math.min(hall, LORD_HIT));
+  const magnification = distance / strikeDistance(tall, hall);
   cam.quaternion.copy(rotation);
   cam.position.set(0, 15.3, -2.8);
   cam.translateZ(distance);
-  cam.fov = lerp(fromFov, Math.min(90, 53 + 60 * tall), zoom);
+  const fov = lerp(fromFov, Math.min(90, 53 + 60 * tall), zoom);
+  cam.fov = 2 * T.MathUtils.RAD2DEG * Math.atan(Math.tan(fov * T.MathUtils.DEG2RAD / 2) / magnification);
   cam.updateProjectionMatrix();
 }
 
@@ -46,12 +53,13 @@ function driveBeam(shot: ProjVisual, dt: number, y: number, z: number, size: num
 
 /** 비행 마지막 프레임의 카메라와 광선을 성문 기준 좌표로 옮겨 이어 찍는다. */
 export class CastleBreach {
+  get tipZ(): number { return this.shot.group.position.z - TIP_LENGTH; }
   private readonly eye: T.Vector3;
   private readonly offset = new T.Vector3();
   private readonly fov: number;
   private readonly start: T.Vector3;
   private readonly size: number;
-  private readonly radius = { value: 0 };
+  private readonly hitAge = { value: -1 };
   private readonly hall: T.Object3D;
   private readonly restore: (() => void)[] = [];
   private readonly chips = new T.InstancedMesh(new T.DodecahedronGeometry(1), new T.MeshBasicMaterial(), 160);
@@ -85,18 +93,28 @@ export class CastleBreach {
       m.customProgramCacheKey = () => 'gate-breach-' + original.customProgramCacheKey();
       m.onBeforeCompile = (s, renderer) => {
         original.onBeforeCompile.call(m, s, renderer);
-        s.uniforms.hole = this.radius;
+        s.uniforms.hitAge = this.hitAge;
         s.uniforms.stone = { value: stone };
         s.vertexShader = 'uniform mat4 stone; varying vec3 wall;\n' + s.vertexShader.replace('#include <project_vertex>',
           '#include <project_vertex>\nwall=(stone*vec4(transformed,1.)).xyz-vec3(0.,26.,0.);');
-        s.fragmentShader = 'varying vec3 wall; uniform float hole;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
-          if(hole>0.){
-            float a=atan(wall.y,wall.x);
-            float edge=length(wall.xy)-hole*(1.+.087*sin(17.*a)+.045*cos(43.*a));
+        s.fragmentShader = 'varying vec3 wall; uniform float hitAge;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `
+          if(hitAge>0.){
+            // 충격파가 겉돌에서 안쪽으로 번진 뒤에만 해당 깊이의 돌을 깎는다.
+            float depth = max(0.,${GATE_FACE.toFixed(1)}-wall.z);
+            float age = hitAge - depth / 195.;
+            float radius = 29.*smoothstep(.15,.51,age);
+            float a = atan(wall.y,wall.x);
+            float d = length(wall.xy);
+            float rim = 1.+.087*sin(17.*a)+.067*cos(9.*a)+.04*cos(43.*a);
+            float edge = d-radius*rim;
             if(edge<0.) discard;
-            float heat=1.-.86*smoothstep(10.,90.,-wall.z);
-            outgoingLight=mix(outgoingLight,vec3(1.,.36,.015),heat*(1.-smoothstep(0.,6.,edge)));
-            outgoingLight=mix(outgoingLight,vec3(1.,1.,.8),heat*(1.-smoothstep(0.,2.,edge)));
+            float heat = 1.-smoothstep(3.,33.,depth);
+            float wave = 39.*smoothstep(0.,.21,age);
+            float cracks = pow(max(0.,cos(11.*a+.47*sin(.84*d+3.*a)+.8*sin(5.*a))),28.);
+            cracks *= (1.-smoothstep(wave*.67,wave+1.,d/rim))*smoothstep(0.,.04,age);
+            float glow = smoothstep(.02,.17,age)*(1.-smoothstep(0.,4.,edge));
+            outgoingLight += vec3(1.6,.42,.045)*heat*(cracks+glow);
+            outgoingLight += vec3(.9,.8,.52)*heat*glow*glow;
           }
           #include <opaque_fragment>`);
       };
@@ -105,9 +123,13 @@ export class CastleBreach {
 
   update(t: number, dt: number, cam: T.PerspectiveCamera, shake: number): void {
     const h = t - GATE_HIT, lift = ease(t, 0, .55), hall = t - ENTER_HALL;
-    const dive = ease(t, GATE_HIT, ENTER_HALL - .14);
+    const dive = ease(t, GATE_HIT + .23, ENTER_HALL - .11);
     const travel = Math.min(1, t / GATE_HIT);
-    const z = 47 + (this.start.z - 47) * (1 - travel) ** 2 - 135 * h * travel;
+    // 송곳 끝이 문에 닿은 채 잠깐 버티다가 최초 균열을 뚫고 들어간다.
+    const contact = GATE_FACE + TIP_LENGTH;
+    const penetration = Math.max(0, h - .15) / (ENTER_HALL - GATE_HIT - .15);
+    const z = contact + (this.start.z - contact) * (1 - travel) ** 2
+      + 135 * Math.max(0, -h) * travel - (contact + 33) * penetration ** 1.18;
     // 성문과 왕좌는 단위가 다르다. 문을 통과할 때 광선과 카메라 사이 벡터도
     // 광선과 같은 비율로 바꿔, 장면 경계 양쪽에서 화면상의 위치와 크기가 일치하게 한다.
     const tall = Math.max(0, 1 - cam.aspect);
@@ -128,21 +150,21 @@ export class CastleBreach {
     offset.z -= beamZ(hall - LORD_HIT);
     offset.multiplyScalar(scale);
     cam.position.set(0, 0, 191 + 65 * tall).applyQuaternion(this.rotation);
-    cam.position.z -= 47;
+    cam.position.z -= contact;
     cam.position.lerp(offset, dive);
     offset.subVectors(this.eye, this.start);
     cam.position.lerp(offset, 1 - lift).add(this.shot.group.position);
     cam.position.y += shake * Math.sin(h * 65) * 2.4 * (1 - ease(Math.abs(h), 0, .23));
 
-    this.radius.value = 35 * ease(h, -.02, .23);
+    this.hitAge.value = h;
     this.chips.visible = h > 0;
     if (h <= 0) return;
     const chip = this.chip;
     for (let i = 0; i < this.chips.count; i++) {
-      const a = i * 2.4, k = i * .618 % 1, age = Math.max(0, h - k * .09);
-      const r = 12 + age * (90 + k * 122);
-      chip.position.set(r * Math.cos(a), 26 + r * Math.sin(a) - 85 * age * age, 26 + age * (i * 37 % 125));
-      const size = (1.4 + 2.4 * k) * (1 - ease(h, .29, .56));
+      const a = i * 2.4, k = i * .618 % 1, age = Math.max(0, h - .055 - k * .17);
+      const r = 4 + 11 * k + age * (62 + k * 87);
+      chip.position.set(r * Math.cos(a), 26 + r * Math.sin(a) - 85 * age * age, GATE_FACE + age * (i * 37 % 108));
+      const size = (1.1 + 3.4 * k) * ease(age, 0, .04) * (1 - ease(age, .23, .5));
       chip.scale.set(size, size * .58, size * 1.3);
       chip.rotation.set(a, h * 12, a + h * 7);
       chip.updateMatrix();

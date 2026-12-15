@@ -65,7 +65,9 @@ export function beastCamera(seconds: number, beasts: readonly ClassId[], squad =
       - Math.atan(TEAM_SIDE) * ramp(.5, 1, turn);
     const side = Math.sin(angle), profile = Math.sin(Math.PI * turn);
     // 측면을 지나면 가까운 현무와 주작의 날개까지 프레임에 남긴다.
-    const distance = 32 - 11 * ramp(0, .54, seconds) + 7 * profile + 5 * ramp(.5, 1, turn);
+    // 가까운 청룡 머리 위로 여백을 남기고 옆으로 돌면서 원래 높이로 돌아온다.
+    const front = beasts.length === 4 ? 1 - ramp(.78, 1.32, seconds) : 0;
+    const distance = 32 - 11 * ramp(0, .54, seconds) + 7 * profile + 5 * ramp(.5, 1, turn) + 2.5 * front;
     const far = 1 + (Math.min(3.4, portrait) - 1) * (1 - merge);
     const end = chase.back * Math.hypot(1, TEAM_SIDE);
     const radius = (distance + (end - distance) * merge + 3 * Math.sin(Math.PI * merge)) * far;
@@ -73,7 +75,7 @@ export function beastCamera(seconds: number, beasts: readonly ClassId[], squad =
     return {
       ahead: Math.cos(angle) * radius, right: side * radius,
       up: (height + (chase.up * .85 - height) * merge) * far,
-      look: chase.ahead * merge, lookY: 5 + (chase.lookY - 5) * merge,
+      look: chase.ahead * merge, lookY: 5 + 1.86 * front + (chase.lookY - 5) * merge,
     };
   }
   const far = Math.min(2.2, portrait);

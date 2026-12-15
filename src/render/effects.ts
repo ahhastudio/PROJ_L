@@ -628,9 +628,9 @@ export class Effects {
   }
 
   /** 지금 나는 합동기의 신수 연출이 흐른 시간(초)과 신수의 수, 그 높이(m). 신수가 없으면 null. */
-  beastAge(): { seconds: number; beasts: readonly ClassId[]; h: number } | null {
+  beastAge(): { seconds: number; beasts: readonly ClassId[]; h: number; pack?: BeastPack } | null {
     for (const v of this.visuals.values()) {
-      if (v.age !== undefined && v.age < beastSeconds(v.beastList!.length, !v.body)) return { seconds: v.age, beasts: v.beastList!, h: v.group.position.y };
+      if (v.age !== undefined && v.age < beastSeconds(v.beastList!.length, !v.body)) return { seconds: v.age, beasts: v.beastList!, h: v.group.position.y, pack: v.beasts };
     }
     return null;
   }
@@ -860,7 +860,9 @@ export class Effects {
         v.beasts.group.scale.setScalar(g);
         const radius = v.body ? THREE.MathUtils.lerp(UNION_SPIRAL_RADIUS, 3.22, ph.twist)
           : THREE.MathUtils.lerp(UNION_SPIRAL_RADIUS + 1, SQUAD_ORBIT, ph.twist);
-        v.beasts.update(ph, t, spin, radius / g, !v.body || orbit, orbit ? v.group.position.y / (scale * g) : undefined);
+        // 분할 컷의 발 구름부터 이어 간다. 다음 공격에 이전 판의 전체 시계가 섞이지 않게 한다.
+        const stride = count === 4 && Number.isFinite(age) ? age + 3.31 : t;
+        v.beasts.update(ph, stride, spin, radius / g, !v.body || orbit, orbit ? v.group.position.y / (scale * g) : undefined);
       }
       if (v.beasts && this.holdBeasts) v.beasts.group.visible = false;
       animateRush(v, t, ph.twist, width);

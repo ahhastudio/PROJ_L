@@ -210,11 +210,11 @@ export class LordScene {
     this.actor.update(this.hit ? dt * .045 : dt);
     this.face.draw(win ? h : -1);
     body.position.y = 3.3 * (1 - (win ? ease(t, .61, 1.23) : 0));
-    body.rotation.x = win ? -.14 * ease(h, 0, .23) : .045 * Math.sin(16 * Math.max(0, h));
+    body.rotation.x = win ? 0 : .045 * Math.sin(16 * Math.max(0, h));
     const push = win ? ease(h, .01, .44) : 0;
     if (push > 0) {
-      body.position.z = -2.2 * push;
-      body.position.y += push * (1.1 + .09 * Math.sin(h * 31));
+      body.position.z = -.72 * push;
+      body.position.y += push * (.32 + .06 * Math.sin(h * 31));
       // 충격에 양팔이 밀리며 벌어진다. 매 프레임 애니메이션의 관절 방향을 기준으로 덧씌운다.
       this.arms.forEach((arm, i) => {
         if (!arm?.parent) return;

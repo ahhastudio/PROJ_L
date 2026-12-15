@@ -146,17 +146,24 @@ void main() {
 
   // 발사 컷인: 화면을 비스듬히 나눈 잉크 만화 칸 n개(칸마다 번갈아 위·아래에서 내리꽂힌다)
   if (uCutN == 4.0) {
-    // 네 칸이 바깥으로 밀리며 밝은 십자선 뒤로 전투 화면을 드러낸다.
-    vec2 offset = uv - .5;
-    vec2 shift = sign(offset) * uCutOut * .51;
-    vec2 panelUV = clamp(uv - shift, .001, .999);
-    vec2 seam = abs(offset) - abs(shift);
-    float edge = min(seam.x * aspect, seam.y);
-    float split = step(1., uCutProgress) * smoothstep(0., .12, uCutOut);
-    vec3 panel = squadCut(mix(uv, panelUV, split), aspect, uCutProgress);
-    float mask = mix(1., smoothstep(-.032,.004,edge), split);
-    acc = over(acc, panel, mask * smoothstep(0.0, ${TEAM_FADE_IN}, uCutProgress) * (1. - uCutOut * uCutOut));
-    acc = addc(acc, vec3(1.,.84,.52), split * (1.-uCutOut) * exp(-abs(edge)*70.));
+    if (joinedSquad(uCutProgress)) {
+      vec3 panel = squadCut(uv, aspect, uCutProgress);
+      acc = over(acc, panel, 1.-smoothstep(.03,.88,uCutOut));
+      vec4 actor = texture2D(uCutTex,uv);
+      acc = over(acc, toSRGB(actor.rgb/max(.01,actor.a)), actor.a);
+    } else {
+      // 일부만 개방된 파티는 기존처럼 칸을 양옆으로 연다.
+      vec2 offset = uv - .5;
+      vec2 shift = sign(offset) * uCutOut * .51;
+      vec2 panelUV = clamp(uv - shift, .001, .999);
+      vec2 seam = abs(offset) - abs(shift);
+      float edge = min(seam.x * aspect, seam.y);
+      float split = step(1., uCutProgress) * smoothstep(0., .12, uCutOut);
+      vec3 panel = squadCut(mix(uv, panelUV, split), aspect, uCutProgress);
+      float mask = mix(1., smoothstep(-.032,.004,edge), split);
+      acc = over(acc, panel, mask * smoothstep(0.0, ${TEAM_FADE_IN}, uCutProgress) * (1. - uCutOut * uCutOut));
+      acc = addc(acc, vec3(1.,.84,.52), split * (1.-uCutOut) * exp(-abs(edge)*70.));
+    }
   } else if (uCutN == 2.0 || uCutN == 3.0) {
     float opacity = smoothstep(0.0, ${TEAM_FADE_IN}, uCutProgress) * (1.0 - uCutOut * uCutOut);
     vec3 panel = uCutN == 3.0 ? trioCut(uv, aspect, uCutProgress) : duoCut(uv, aspect, uCutProgress);

@@ -121,6 +121,8 @@ export class World {
     this.yard.update(this.cam[0], this.cam[1], cam.position.y, focusX, focusY, dt);
   }
 
+  fadeWard(distance: number, fade: number): void { this.wards.fadeRing(distance, fade); }
+
   /** 마왕성이 무너진다(t 0 → 1). */
   setCastleCollapse(t: number): void { this.castle.set(t); }
 
