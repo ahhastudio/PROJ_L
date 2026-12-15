@@ -61,6 +61,8 @@
 .title-plank:nth-child(4) { left: 5.47%; top: 76.94%; width: 16.77%; height: 7.59%; rotate: -6.5deg; }
 /* 고른 팻말: 그림의 먹선은 남기고 노랗게 */
 button.title-plank:focus, .title-slider:focus-within { background: #ffd23f; mix-blend-mode: multiply; }
+/* 저장이 없을 때의 Continue: 팻말은 그대로, 글자만 흐리게 */
+button.title-plank:disabled { opacity: .3; cursor: default; }
 .title-note { cursor: default; font-size: 1.7vw; }
 .title-slider { flex-direction: column; gap: 0.3vw; font-size: 1.7vw; }
 .title-slider input { width: 90%; height: 1vw; min-height: 10px; margin: 0; accent-color: #e8452f; cursor: pointer; }

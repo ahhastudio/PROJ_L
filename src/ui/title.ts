@@ -19,7 +19,14 @@ export interface TitleMenuOptions {
 /** 고른 뒤 까맣게 닫히는 시간(초). */
 const LEAVE_SECONDS = 0.4;
 
-interface Item { label: string; act: () => void; }
+interface Item { label: string; act: () => void; /** 흐리게, 누를 수 없음. */ off?: boolean; }
+
+export type MainLabel = 'Continue' | 'New Game' | 'Options' | 'Quit';
+
+/** 첫 화면 메뉴. 그림의 팻말이 4개라 저장이 없어도 Continue를 흐리게 남겨 빈 팻말이 없게 한다. */
+export function mainMenu(hasSave: boolean): { label: MainLabel; off?: boolean }[] {
+  return [{ label: 'Continue', off: !hasSave }, { label: 'New Game' }, { label: 'Options' }, { label: 'Quit' }];
+}
 
 export class TitleMenu {
   private readonly root = document.createElement('div');
@@ -69,12 +76,13 @@ export class TitleMenu {
   private main(): void {
     const { hasSave } = this.o;
     this.back = null;
-    this.show([
-      ...(hasSave ? [{ label: 'Continue', act: () => this.play(false) }] : []),
-      { label: 'New Game', act: () => (hasSave ? this.confirm() : this.play(true)) },
-      { label: 'Options', act: () => this.options() },
-      { label: 'Quit', act: () => this.quit() },
-    ]);
+    const acts: Record<MainLabel, () => void> = {
+      Continue: () => this.play(false),
+      'New Game': () => (hasSave ? this.confirm() : this.play(true)),
+      Options: () => this.options(),
+      Quit: () => this.quit(),
+    };
+    this.show(mainMenu(hasSave).map((it) => ({ ...it, act: acts[it.label] })));
   }
 
   private confirm(): void {
@@ -136,13 +144,14 @@ export class TitleMenu {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'title-plank';
+      b.disabled = !!it.off;
       bindText(b, it.label);
       b.addEventListener('click', () => { if (!this.busy) { this.o.onTap?.(); it.act(); } });
       b.addEventListener('pointerenter', () => b.focus());
       return b;
     });
     this.sign.replaceChildren(...before, ...buttons);
-    const first = this.sign.querySelector<HTMLElement>('[aria-pressed=true]') ?? this.sign.querySelector<HTMLElement>('input, button');
+    const first = this.sign.querySelector<HTMLElement>('[aria-pressed=true]') ?? this.sign.querySelector<HTMLElement>('input, button:enabled');
     first?.focus({ preventScroll: true });
   }
 
@@ -152,7 +161,7 @@ export class TitleMenu {
     const step = e.code === 'ArrowDown' || e.code === 'KeyS' ? 1 : e.code === 'ArrowUp' || e.code === 'KeyW' ? -1 : 0;
     if (!step) return;
     e.preventDefault();
-    const all = [...this.sign.querySelectorAll<HTMLElement>('button, input')];
+    const all = [...this.sign.querySelectorAll<HTMLElement>('button:enabled, input')];
     const at = all.indexOf(document.activeElement as HTMLElement);
     all[(at < 0 ? (step > 0 ? 0 : all.length - 1) : at + step + all.length) % all.length]?.focus();
   };
