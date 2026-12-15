@@ -326,6 +326,8 @@ export class Game {
   private debugNoAutoFire = false;
   /** 디버그: 습격 sim 배속(느린 스크린샷 환경용) */
   private raidScale = 1;
+  /** 습격 카메라가 따라가는 무리 앞머리 거리(m, 부드럽게) */
+  private raidFront = 110;
   /** 스크린샷용: 다음 습격들의 마릿수(소프트웨어 렌더링에서 수만 마리는 너무 느리다). null이면 실제 */
   private debugCount: number | null = null;
   /** 다음 발사에 합류할 동료 고르기 */
@@ -1632,6 +1634,7 @@ export class Game {
       ? new RaidClock(0, b.raid.lingerSeconds)
       : new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds, placing ? b.raid.placeSeconds : 0);
     const stepper = new FixedStepper(1 / FLOOD_HZ, 4);
+    this.raidFront = 110;
     this.raid = { sim, clock, stepper, pullback: immediate ? 1 : 0, info: null, paid: 0 };
     // 몰려오는 쪽을 보고 시작한다
     this.aim = this.viewBearing = sim.bearing;
@@ -1699,10 +1702,12 @@ export class Game {
     // Keep the close placement view, then reveal the incoming front during the warning.
     const k = this.raid!.pullback, zoom = k*k*(3-2*k);
     const portrait = Math.min(1.42, Math.max(1, .84 / this.stage.camera.aspect));
-    const t = Math.min(1,Math.max(0,(this.raid!.sim.time-6)/13));
-    const closing = t*t*(3-2*t);
-    const up = c.up + ((160 - 35*closing)*portrait - c.up)*zoom;
-    const look = c.look + (49 - 14*closing - c.look)*zoom;
+    // 싸움 시점은 무리의 앞머리를 따라간다: 앞머리가 멀면 넓게, 다가오면 가까이 내려온다.
+    const f = Math.min(110, Math.max(22, this.raid!.info?.distance ?? 110));
+    this.raidFront += (f - this.raidFront) * .04;
+    const span = this.raidFront;
+    const up = c.up + ((30 + .8*span)*portrait - c.up)*zoom;
+    const look = c.look + (4 + .42*span - c.look)*zoom;
     const eye = c.eye - 11*zoom;
     this.poseEye.set(-fx * eye, up, fy * eye);
     this.poseLook.set(fx * look, 0, -fy * look);
