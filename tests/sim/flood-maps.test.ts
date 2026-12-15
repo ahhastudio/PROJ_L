@@ -13,13 +13,17 @@ const open = (g: FloodGrid, x: number, d: number) => {
 describe('raid maps', () => {
   const variants = GAME_DATA.raidMaps.flatMap(map => [false, true].map(mirror => ({ map, mirror, g: new FloodGrid(map, 0, mirror, YARD) })));
 
-  it('ids are unique: two maps per region, kingdom maps are for knights and one has 5 entrances', () => {
+  it('ids are unique: four maps per wild region, two kingdom maps for knights and one has 5 entrances', () => {
     const maps = GAME_DATA.raidMaps;
     expect(new Set(maps.map(m => m.id)).size).toBe(maps.length);
-    for (const theme of ['default', 'autumn', 'snow', 'kingdom'] as const) expect(maps.filter(m => m.theme === theme)).toHaveLength(2);
+    for (const theme of ['default', 'autumn', 'snow'] as const) expect(maps.filter(m => m.theme === theme)).toHaveLength(4);
+    expect(maps.filter(m => m.theme === 'kingdom')).toHaveLength(2);
     expect(maps.filter(m => m.theme === 'kingdom').every(m => m.knights)).toBe(true);
     expect(maps.some(m => m.theme === 'kingdom' && m.entrances.length === 5)).toBe(true);
-    for (const m of maps) expect(Math.min(...m.paths.map(p => p.w))).toBeGreaterThanOrEqual(12);
+    // 좁은 목은 6 m까지. 넓은 맵만 있지 않게 지역마다 좁은 목(10 m 이하)이 있는 맵이 둘씩 있다.
+    for (const m of maps) expect(Math.min(...m.paths.map(p => p.w)), m.id).toBeGreaterThanOrEqual(6);
+    for (const theme of ['default', 'autumn', 'snow'] as const)
+      expect(maps.filter(m => m.theme === theme && Math.min(...m.paths.map(p => p.w)) <= 10)).toHaveLength(2);
   });
 
   it('every entrance reaches the yard', () => {
@@ -50,7 +54,7 @@ describe('raid maps', () => {
     }
   });
 
-  it('paths are at least 12 m wide along their centerlines', () => {
+  it('paths are as wide as they say along their centerlines', () => {
     for (const { map, mirror, g } of variants) {
       const s = mirror ? -1 : 1;
       for (const p of map.paths) for (let k = 1; k < p.pts.length; k++) {
@@ -61,7 +65,7 @@ describe('raid maps', () => {
           if (cd > 236 || cd < p.w / 2 + 2 || Math.abs(cx) > 112) continue;
           let span = 0;
           for (const side of [-1, 1]) for (let r = .5; r < 40 && open(g, s * (cx + side * nx * r), cd + side * nd * r); r += .5) span += .5;
-          expect(span, `${map.id} at ${cx.toFixed(0)},${cd.toFixed(0)}`).toBeGreaterThanOrEqual(11);
+          expect(span, `${map.id} at ${cx.toFixed(0)},${cd.toFixed(0)}`).toBeGreaterThanOrEqual(Math.min(11, p.w - 1));
         }
       }
     }
@@ -72,6 +76,26 @@ describe('raid maps', () => {
       let n = 0;
       for (let i = 0; i < g.hp.length; i++) if (!g.hp[i] && g.x(i) ** 2 + g.d(i) ** 2 < 70 * 70 && g.x(i) ** 2 + g.d(i) ** 2 > YARD * YARD) n++;
       expect(n, map.id).toBeGreaterThanOrEqual(400);
+    }
+  });
+
+  it('a narrow neck inside the sofa zone can be closed off by sofas when another way round exists', () => {
+    // 좁은 목이 있는 맵마다: 소파를 놓을 수 있는 구역(집에서 27~70 m)에 너비 다섯 칸 이하인 길목이 있다
+    for (const { map, mirror, g } of variants) {
+      if (mirror || Math.min(...map.paths.map(p => p.w)) > 10) continue;
+      let necks = 0;
+      for (let i = 0; i < g.hp.length; i++) {
+        const r = Math.hypot(g.x(i), g.d(i));
+        if (g.hp[i] || g.surface[i] || r < 27 || r > 70) continue;
+        for (const step of [1, SIDE]) {
+          // i에서 한 방향으로 벽에서 벽까지 이어진 빈 칸 수
+          if (!g.hp[i - step]) continue;
+          let n = 0;
+          while (n < 8 && !g.hp[i + n * step]) n++;
+          if (n >= 3 && n <= 5 && g.hp[i + n * step]) necks++;
+        }
+      }
+      expect(necks, map.id).toBeGreaterThanOrEqual(6);
     }
   });
 
@@ -124,7 +148,8 @@ describe('raid maps', () => {
     expect(at(0, null, 7)).toEqual(at(0, null, 7));
     const seen = new Set<string>();
     for (let s = 0; s < 40; s++) { const p = at(0, null, s); seen.add(`${p.map.id}:${p.mirror}`); }
-    expect(seen.size).toBe(4);
+    // 맵 넷 × 좌우 뒤집기
+    expect(seen.size).toBe(8);
     expect(SIDE * CELL).toBe(240);
   });
 });
