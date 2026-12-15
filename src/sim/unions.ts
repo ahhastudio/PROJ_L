@@ -19,7 +19,18 @@ export function findUnion(members: readonly ClassId[], data: GameData): UnionSpe
   };
 }
 
-/** 최종 업그레이드(balance.union.beasts)를 최대까지 올려 합동기에 신수가 나오는 영웅들. */
+/** 전투에 참여하는 정령. 성장 정보는 저장된 최종 노드 레벨 하나에서만 읽는다. */
+export function spiritGrowth(p: Progress, data: GameData) {
+  const spiritLevels: Partial<Record<ClassId, number>> = {};
+  const spirits = CLASS_ORDER.filter(c => {
+    const level = p.levels[data.balance.union.beasts[c]] ?? 0;
+    if (level > 0) spiritLevels[c] = level;
+    return level > 0;
+  });
+  return { spirits, spiritLevels };
+}
+
+/** 최대 성장한 신수만 마왕성의 봉인을 풀 수 있다. */
 export function openBeasts(p: Progress, data: GameData): ClassId[] {
   return CLASS_ORDER.filter((c) => {
     const node = data.nodes.find((n) => n.id === data.balance.union.beasts[c]);

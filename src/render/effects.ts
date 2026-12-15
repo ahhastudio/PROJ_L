@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { GAME_DATA } from '../sim/data';
 import { toWorld } from '../sim/field';
 import { projectileHeight } from '../sim/projectiles';
-import { CLASS_ORDER, type ClassesData, type ClassId, type Monster, type PartyStats, type Projectile, type ShotClass, type SimEvent, type SpectacleTuning } from '../sim/types';
+import { CLASS_ORDER, type ClassesData, type ClassId, type SpiritLevels, type Monster, type PartyStats, type Projectile, type ShotClass, type SimEvent, type SpectacleTuning } from '../sim/types';
 import { KillChain, MAX_TIER, destructionFx, launchBlend, newDestructionFx } from '../spectacle';
 import type { CameraRig } from './camera';
 import { Debris, type Fragment } from './debris';
@@ -501,7 +501,7 @@ export class Effects {
           setUnionArms(v, p.union.members);
           setUnionBody(v, p.union.id);
           const open = p.extra ? [] : p.union.members.filter((c) => this.beastsOpen.includes(c));
-          v.beasts?.setMembers(p.union.members, open);
+          v.beasts?.setMembers(p.union.members, open, this.spiritLevels);
           v.age = this.showEntrance && open.length > 0 && v.beasts?.ready ? 0 : Infinity;
           v.beastList = open;
           v.burst = false;
@@ -511,7 +511,7 @@ export class Effects {
             v.beasts = new BeastPack();
             v.group.add(v.beasts.group);
           }
-          v.beasts.setMembers([p.cls], [p.cls]);
+          v.beasts.setMembers([p.cls], [p.cls], this.spiritLevels);
           v.beasts.group.visible = true;
         } else if (v.beasts) v.beasts.group.visible = false;
         this.ensureStreak(v);
@@ -599,6 +599,7 @@ export class Effects {
   lastShot(cls: ShotClass): ProjVisual | undefined { return this.spare[cls].at(-1); }
 
   /** 합동기에서 신수가 튀어나오는 직업들. */
+  private spiritLevels?: SpiritLevels;
   private beastsOpen: readonly ClassId[] = [];
   /** 신수가 아직 나오지 않고 기다린다. */
   holdBeasts = false;
@@ -606,7 +607,8 @@ export class Effects {
   private showEntrance = true;
   private soloBeast?: ClassId;
 
-  setBeasts(open: readonly ClassId[], entrance = true, solo?: ClassId): void {
+  setBeasts(open: readonly ClassId[], entrance = true, solo?: ClassId, levels?: SpiritLevels): void {
+    this.spiritLevels = levels;
     this.beastsOpen = open;
     this.showEntrance = entrance;
     this.soloBeast = solo && open.includes(solo) ? solo : undefined;

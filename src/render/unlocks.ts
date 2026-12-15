@@ -5,7 +5,7 @@ import { beastCamera, beastPhase, SOLO_SECONDS } from '../beast-phase';
 import type { Party } from './actors';
 import type { Stage } from './scene';
 import type { World } from './world';
-import type { ClassId } from '../sim/types';
+import type { ClassId, SpiritLevels } from '../sim/types';
 import type { SoundOutput } from '../audio/mixer';
 import { CLASS_LABEL } from '../ui/hud';
 import { GUARDIANS, drawSeals } from '../ui/seals';
@@ -22,6 +22,8 @@ export class Unlocks {
   private readonly message = document.createElement('div');
   private readonly hint = document.createElement('span');
   private queue: Reveal[] = [];
+  private levels?: SpiritLevels;
+  private duration = AWAKEN_SECONDS;
   private awake: ClassId[] = [];
   private time = 0;
   private overlayVisible = false;
@@ -38,7 +40,8 @@ export class Unlocks {
   get scene(): T.Scene { return this.queue[0]?.kind === 'guardian' ? this.backdrop : this.stage.scene; }
   get playing(): boolean { return this.queue.length > 0; }
 
-  start(queue: Reveal[], awake: readonly ClassId[], touch: boolean): void {
+  start(queue: Reveal[], awake: readonly ClassId[], touch: boolean, levels?: SpiritLevels): void {
+    this.levels = levels;
     this.queue = queue.slice();
     this.awake = awake.filter(c => !queue.some(q => q.kind === 'guardian' && q.cls === c));
     this.skip = false;
@@ -54,6 +57,7 @@ export class Unlocks {
     const { cls, kind } = this.queue[0];
     this.time = 0;
     const sub = document.createElement('strong');
+    this.duration = HIRE_SECONDS;
     if (kind === 'hire') {
       for (const h of this.party.members) h.actor.object.visible = h.cls === cls;
       this.message.textContent = tr('{0} joined!', tr(CLASS_LABEL[cls]));
@@ -61,14 +65,33 @@ export class Unlocks {
       this.world.setYardTargets([{ x: 0, y: 6.9, h: 1 }]);
       this.audio.play('join', .62);
     } else {
-      this.awake.push(cls);
-      this.pack.setMembers([cls], [cls]);
+      const level = this.levels?.[cls] ?? 5;
+      const adult = level >= 5;
+      this.duration = adult ? AWAKEN_SECONDS : level === 1 ? 2.8 : 1.95;
+      if (adult) this.awake.push(cls);
+      this.pack.setMembers([cls], [cls], this.levels);
       this.backdrop.background = new T.Color(BEASTS[cls].card);
-      this.message.textContent = tr('{0} awakened!', tr(GUARDIANS[cls][0]));
-      sub.textContent = this.awake.length === 4 ? tr('Aim north with all four heroes!') : tr('Guardians  ·  {0}/4', this.awake.length);
+      const name = tr(GUARDIANS[cls][0]);
+      this.message.textContent = tr(adult ? '{0} awakened!' : level === 1 ? '{0} spirit joined!' : '{0} grew!', name);
+      sub.textContent = adult
+        ? this.awake.length === 4 ? tr('Aim north with all four heroes!') : tr('Guardians  ·  {0}/4', this.awake.length)
+        : tr('Spirit Lv. {0}/5  ·  Awakens at Lv. 5', level);
       const seals = document.createElement('canvas');
       seals.width = 400; seals.height = 110;
-      drawSeals(seals.getContext('2d')!, 200, 55, 38, this.awake);
+      const ctx = seals.getContext('2d')!;
+      if (adult) drawSeals(ctx, 200, 55, 38, this.awake);
+      else {
+        ctx.translate(200, 55);
+        ctx.rotate(Math.PI/4);
+        for (let i = 0; i < 5; i++) {
+          const d = (i-2)*44;
+          ctx.fillStyle = i < level ? GUARDIANS[cls][1] : '#57435f';
+          ctx.strokeStyle = '#23152f';
+          ctx.lineWidth = 6;
+          ctx.fillRect(d-16,-d-16,32,32);
+          ctx.strokeRect(d-16,-d-16,32,32);
+        }
+      }
       this.message.prepend(seals);
       this.audio.play(BEASTS[cls].kind, .66);
     }
@@ -77,7 +100,7 @@ export class Unlocks {
   }
 
   update(dt: number): void {
-    if (this.skip || this.time + dt >= (this.queue[0].kind === 'guardian' ? AWAKEN_SECONDS : HIRE_SECONDS)) {
+    if (this.skip || this.time + dt >= this.duration) {
       const q = this.queue.shift()!;
       if (q.kind === 'hire') this.party.members.find(h => h.cls === q.cls)!.actor.play('idle');
       if (this.skip) this.queue.length = 0;
@@ -112,14 +135,27 @@ export class Unlocks {
       this.world.update(0, 0);
       if ((t < jump && hero.stepped) || (t - dt < land && t >= land)) this.audio.play('step', .38);
     } else {
-      const seconds = Math.min(.995, t / AWAKEN_SECONDS) * SOLO_SECONDS;
-      const c = beastCamera(seconds, [cls]);
-      const far = (cls === 'mage' ? 1.32 : 1.48) * Math.max(1, .87 / cam.aspect);
-      const swing = .35 * T.MathUtils.smoothstep(t, .52, AWAKEN_SECONDS);
-      cam.position.set((c.right * Math.cos(swing) + c.ahead * Math.sin(swing)) * far, c.up * far,
-        (c.right * Math.sin(swing) - c.ahead * Math.cos(swing)) * far);
+      const seconds = Math.min(.995, t / this.duration) * SOLO_SECONDS;
+      const level = this.levels?.[cls] ?? 5;
       const center = BEASTS[cls].y * .8 + (cls === 'sword' || cls === 'priest' ? 1.84 : .3);
-      cam.lookAt(0, center - .14 * Math.tan(cam.fov * Math.PI / 360) * Math.hypot(c.right, c.ahead) * far, .8 - 1.6 * seconds / SOLO_SECONDS);
+      const z = .8 - 1.6 * seconds / SOLO_SECONDS;
+      const tan = Math.tan(cam.fov * Math.PI / 360);
+      if (level < 5) {
+        // Bring the small face around from three-quarter view. Frame the wings by width on phones.
+        const k = T.MathUtils.smoothstep(t, .14, this.duration);
+        const angle = 1.17 - .88*k;
+        const span = cls === 'mage' ? 4.1 + 2.92*(level-1) : 3.5 + 1.52*(level-1);
+        const radius = Math.max((3.1 + .93*level)*(cls === 'mage' ? 1.24 : 1), span/(1.35*cam.aspect)) / tan;
+        cam.position.set(Math.sin(angle)*radius, center+.21*radius, z-Math.cos(angle)*radius);
+        cam.lookAt(0, center-.14*tan*radius, z);
+      } else {
+        const c = beastCamera(seconds, [cls]);
+        const far = (cls === 'mage' ? 1.32 : 1.48) * Math.max(1, .87 / cam.aspect);
+        const swing = -.45 - 1.12 * T.MathUtils.smoothstep(t, .22, this.duration);
+        cam.position.set((c.right * Math.cos(swing) + c.ahead * Math.sin(swing)) * far, c.up * far,
+          (c.right * Math.sin(swing) - c.ahead * Math.cos(swing)) * far);
+        cam.lookAt(0, center - .14*tan*Math.hypot(c.right,c.ahead)*far, z);
+      }
       cam.updateMatrixWorld(); // 카메라는 별도 배경이 아닌 본 장면에 붙어 있다.
       this.pack.update(beastPhase(seconds, 1), t, 0, 0, false);
       if (t - dt < .51 && t >= .51) this.audio.play('assemble', .46);
