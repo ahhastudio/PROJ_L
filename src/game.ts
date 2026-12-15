@@ -1605,8 +1605,7 @@ export class Game {
     this.stats = computeStats(p, this.data);
     this.tracked = undefined;
     const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.foePending, p.raidLayout, this.population, this.opts.flood);
-    // The flood renderer owns all raid bodies, including deaths. Do not create 100k hidden field actors.
-    if (!sim.terrain.flood) this.view.setRun(sim.monsters);
+    // 습격 무리는 흐름 렌더러가 모두 그린다(죽는 모습까지). 필드 배우는 만들지 않는다.
     // 습격 중에는 떼만 보인다(서 있는 들판 무리와 헷갈리지 않게)
     this.view.setHidden(true);
     this.world.setRaidTerrain(sim.terrain);
@@ -1625,7 +1624,7 @@ export class Game {
     const clock = immediate
       ? new RaidClock(0, b.raid.lingerSeconds)
       : new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds, placing ? b.raid.placeSeconds : 0);
-    const stepper = sim.terrain.flood ? new FixedStepper(1 / FLOOD_HZ, 4) : this.stepper;
+    const stepper = new FixedStepper(1 / FLOOD_HZ, 4);
     this.raid = { sim, clock, stepper, pullback: immediate ? 1 : 0, info: null, paid: 0 };
     // 몰려오는 쪽을 보고 시작한다
     this.aim = this.viewBearing = sim.bearing;
@@ -1734,7 +1733,7 @@ export class Game {
       if (r.clock.update(dt, sim.outcome) === 'warn') this.warnRaid();
       return;
     }
-    if (sim.terrain.flood) r.pullback = Math.min(1,r.pullback+dt/1.2);
+    r.pullback = Math.min(1, r.pullback + dt / 1.2);
     this.raidAim(s);
     this.charge = this.zoom = 0;
     if (r.clock.fighting) {
@@ -1763,7 +1762,7 @@ export class Game {
         const events = sim.step(this.stats, r.stepper.step);
         let gold = 0, leaks = 0;
         for (const e of events) {
-          if (sim.terrain.flood) {
+          {
             // Batch visual/audio feedback only. The sim has already credited each individual kill.
             if (e.type === 'kill') {
               gold += e.gold;
@@ -1788,7 +1787,7 @@ export class Game {
       }
     }
     this.effects.sync(sim.projectiles);
-    if (!sim.terrain.flood || r.clock.fighting) r.info = nearestRaider(sim.monsters, this.x, this.y);
+    if (r.clock.fighting) r.info = nearestRaider(sim.monsters, this.x, this.y);
     const entered = r.clock.update(dt, sim.outcome);
     if (entered === 'fight') this.hud.alert(null);
     if (entered === 'done') this.endRaid();

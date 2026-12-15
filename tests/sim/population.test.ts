@@ -83,8 +83,8 @@ describe('하나의 유한한 세계', () => {
     expect(sum(c.bins)).toBe(WORLD_TOTAL);
     for (const m of sim.monsters.slice(0, 41)) killMonster(m, 'sword', stats, []);
     let leaks = 0;
-    for (let i = 0; i < 4600 && sim.outcome === 'ongoing'; i++) {
-      leaks += sim.step(stats, 1 / 60).filter(e => e.type === 'raidLeak').length;
+    for (let i = 0; i < 4600 / 3 && sim.outcome === 'ongoing'; i++) {
+      leaks += sim.step(stats, 1 / 20).filter(e => e.type === 'raidLeak').length;
     }
     expect(sim.outcome).toBe('fail');
     expect(leaks).toBeGreaterThan(0);
@@ -98,7 +98,7 @@ describe('하나의 유한한 세계', () => {
     for (const m of repeat.monsters) killMonster(m, 'mage', stats, []);
     w.standDown();
     expect(w.remaining).toBe(WORLD_TOTAL - 41 - repeat.monsters.length);
-  });
+  }, 120_000);
 
   it('멀리 있는 무리도 전진하고 마왕 이후 추격이 빨라진다. 저장 뒤 번호와 위치가 유지된다', () => {
     const w = new Population(data);
