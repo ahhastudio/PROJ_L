@@ -2,7 +2,7 @@ import { sectorAt } from './field';
 import type { FoeId, GameData, Monster, RaidMapDef } from './types';
 import type { Rng } from './rng';
 
-// A broad reservoir feeds staggered islands. Coordinates are metres across / away from the yard.
+// Coordinates are metres across / away from the yard. The preview defaults to a late-game raid.
 export const FLOOD_COUNT = 25_000;
 export const FLOOD_HZ = 20;
 
@@ -24,7 +24,7 @@ export const FLOOD_MAPS = [
 export function floodSetup(count?: string | null, map?: string | null): FloodSetup {
   const index = Math.max(0, FLOOD_MAPS.findIndex(name => name === map));
   return {
-    count: count === '200000' ? 200_000 : count === '300000' ? 300_000 : FLOOD_COUNT,
+    count: count === '100000' ? 100_000 : count === '200000' ? 200_000 : count === '300000' ? 300_000 : FLOOD_COUNT,
     bearing: [0, Math.PI/2, -Math.PI/2, Math.PI][index >> 1],
     variant: index % 2,
     foe: index === 6 ? 'knights' : index === 7 ? 'allKnights' : null,
@@ -33,10 +33,10 @@ export function floodSetup(count?: string | null, map?: string | null): FloodSet
 }
 
 export const CELL = 2, SIDE = 120, WIDTH = SIDE * CELL, HALF = WIDTH / 2;
-/** 몬스터 한 마리의 몸 지름(m). 그릴 때 이 간격의 자리에 한 마리씩 앉힌다. */
-export const BODY = .9;
+/** 무리 안에서 두 몬스터의 중심 사이에 확보할 간격(m). */
+export const BODY = .75;
 /** 한 칸(2 m × 2 m)에 들어가는 몸의 수. 꽉 찬 칸으로는 들어가지 못하고 기다린다. */
-export const FLOOD_CAP = 5;
+export const FLOOD_CAP = Math.round((CELL / BODY) ** 2);
 /** 대기열이 서 있는 깊이(m): 맵 밖, 동료가 닿지 않는 곳 */
 const QUEUE_DEPTH = WIDTH + 40;
 /** 집 앞에서 앞 칸이 막혔을 때 비켜 보는 방향(라디안, 가까운 쪽부터) */
@@ -86,6 +86,11 @@ export class FloodGrid {
   tick = 0;
   private dirty = false;
   private refreshIn = 0;
+  // 통로가 붐비면 뒤따라오는 무리는 조금 멀더라도 다른 통로로 흘러간다.
+  private readonly traffic = new Float32Array(N);
+  /** 집에 가까운 순으로 처리할 칸. 도달할 수 없는 칸은 맨 뒤에 둔다. */
+  readonly order = new Uint16Array(N);
+  private readonly buckets: number[][] = [];
 
   readonly theme: RaidMapDef['theme'];
 
@@ -172,14 +177,22 @@ export class FloodGrid {
     if (cleared) this.dirty = true;
     return cleared;
   }
-  refresh(dt: number) {
+  refresh(dt: number, counts?: Uint32Array) {
     this.refreshIn -= dt;
-    if (this.dirty && this.refreshIn <= 1e-6) this.rebuild();
+    if (this.refreshIn > 1e-6 || (!counts && !this.dirty)) return;
+    if (counts) {
+      for (let i = 0; i < N; i++) {
+        const load = Math.min(1, counts[i] / FLOOD_CAP);
+        this.traffic[i] += .4 * (load * load - this.traffic[i]);
+      }
+    }
+    this.rebuild();
   }
 
   // Integer Dijkstra buckets. Diagonals cannot leak between touching wall corners.
   private rebuild() {
-    const dist = this.distance.fill(INF), buckets: number[][] = [];
+    const dist = this.distance.fill(INF), buckets = this.buckets;
+    let ordered = 0;
     const push = (i: number, cost: number) => {
       dist[i] = cost;
       (buckets[cost] ??= []).push(i);
@@ -191,16 +204,21 @@ export class FloodGrid {
       if (!list) continue;
       for (const i of list) {
         if (dist[i] !== cost) continue;
+        this.order[ordered++] = i;
+        // 빈 길 한 칸이 10이다. 꽉 찬 길에서는 최대 세 칸만큼 돌아갈 수 있다.
+        const delay = Math.round(30 * this.traffic[i]);
         for (let k = 0; k < 8; k++) {
-          const j = i + directions[k], next = cost + (k < 4 ? 10 : 14);
+          const j = i + directions[k], next = cost + delay + (k < 4 ? 10 : 14);
           if (j < 0 || j >= N || this.hp[j] || dist[j] <= next) continue;
           if (k >= 4 && (this.hp[i+dx[k]] || this.hp[i+dy[k]*SIDE])) continue;
           push(j,next);
         }
       }
+      list.length = 0;
     }
     for (let i = 0; i < N; i++) {
-      if (dist[i] === INF || dist[i] === 0) continue;
+      if (dist[i] === INF) { this.order[ordered++] = i; continue; }
+      if (dist[i] === 0) continue;
       let x = 0, d = 0;
       for (let k = 0; k < 8; k++) {
         const j = i + directions[k];
@@ -214,7 +232,7 @@ export class FloodGrid {
       this.ux[i] = x/length; this.ud[i] = d/length;
     }
     this.dirty = false;
-    this.refreshIn = .25;
+    this.refreshIn = .35;
   }
 }
 
@@ -271,7 +289,7 @@ class FloodFluid {
         const open = a+b+c+e;
         if (!open) continue;
         const div = x[i+1]-x[i]+d[i+SIDE]-d[i];
-        const excess = Math.min(.32,Math.max(0,n[i]-(FLOOD_CAP-1))*.03);
+        const excess = Math.max(0, n[i] / FLOOD_CAP - .65) * .5;
         const correction = 1.58*(excess-div)/open;
         x[i] -= a*correction;
         x[i+1] += b*correction;
@@ -299,7 +317,8 @@ export class FloodHorde {
   private readonly kickX: Float32Array;
   private readonly kickD: Float32Array;
   private readonly drift: Float32Array;
-  private readonly head = new Int32Array(N);
+  // 마지막 목록은 지도 바깥으로 밀려난 개체용이다. 입장 대기열은 별도로 둔다.
+  private readonly head = new Int32Array(N + 1);
   private readonly next: Int32Array;
   private readonly cells: Int32Array;
 
@@ -342,9 +361,9 @@ export class FloodHorde {
     this.queue.push(m);
   }
   /** 대기열 앞에서부터 먼 쪽 웅덩이의 빈칸으로 들여보낸다 */
-  private admit(): number {
+  private admit() {
     const g = this.grid, n = this.counts;
-    let misses = 0, entered = 0;
+    let misses = 0;
     while (this.queueHead < this.queue.length && misses < 64) {
       const m = this.queue[this.queueHead];
       if (!m.alive) { this.queueHead++; continue; }
@@ -354,13 +373,14 @@ export class FloodHorde {
       const i = g.index(x, d);
       if (i < 0 || g.hp[i] || g.distance[i] >= INF || n[i] >= FLOOD_CAP) { misses++; continue; }
       n[i]++;
+      this.cells[m.id] = i;
+      this.next[m.id] = this.head[i];
+      this.head[i] = m.id;
       m.queued = false;
       const w = g.world(x, d);
       m.wx = w.wx; m.wy = w.wy;
       this.queueHead++;
-      entered++;
     }
-    return entered;
   }
 
   private reindex() {
@@ -368,12 +388,13 @@ export class FloodHorde {
     this.head.fill(-1);
     this.counts.fill(0);
     const g = this.grid;
-    for (const m of this.monsters) if (m.alive) {
+    for (const m of this.monsters) if (m.alive && !m.queued) {
       const i = g.index(g.cos*m.wx - g.sin*m.wy, g.sin*m.wx + g.cos*m.wy);
       this.cells[m.id] = i;
+      const cell = i < 0 ? N : i;
+      this.next[m.id] = this.head[cell];
+      this.head[cell] = m.id;
       if (i < 0) continue;
-      this.next[m.id] = this.head[i];
-      this.head[i] = m.id;
       this.counts[i]++;
       this.fluid.deposit(i,m.id);
     }
@@ -410,9 +431,23 @@ export class FloodHorde {
     this.impulse(x,y,r*1.4,speed,false,blocked);
   }
 
+  /** 한 칸에서 함께 막힌 앞줄이 향할 빈 이웃. 벽 모서리와 끊긴 길은 건너지 않는다. */
+  private detour(i: number): number {
+    const { hp, distance } = this.grid, n = this.counts;
+    let best = -1, score = -Infinity;
+    for (let k = 0; k < 8; k++) {
+      const j = i + directions[k];
+      if (j < 0 || j >= N || hp[j] || n[j] >= FLOOD_CAP || distance[j] > distance[i] + 6) continue;
+      if (k >= 4 && (hp[i+dx[k]] || hp[i+dy[k]*SIDE])) continue;
+      const value = (distance[i] - distance[j]) * (k < 4 ? 1 : .71) - n[j] * 3;
+      if (value > score) { score = value; best = j; }
+    }
+    return best;
+  }
+
   step(dt: number, time: number, speedOf: (m: Monster) => number) {
     const g = this.grid, n = this.counts, hp = g.hp;
-    g.refresh(dt);
+    g.refresh(dt, n);
     g.tick++;
     const flow = this.fluid;
     flow.project(g,n,time);
@@ -425,62 +460,86 @@ export class FloodHorde {
       if (to >= 0) n[to]++;
       this.cells[id] = to;
     };
-    for (const m of this.monsters) {
-      if (!m.alive || m.frozen || m.queued) continue;
-      const id = m.id, i = this.cells[id], travel = speedOf(m)*dt;
-      const x = g.cos*m.wx - g.sin*m.wy, d = g.sin*m.wx + g.cos*m.wy;
-      if (m.boss || x*x+d*d < 25*25 || i < SIDE) {
-        // 집 앞 빈터(벽이 없다)와 하늘은 곧게 다가온다. 폭발에 밀린 힘은 여기서도 받는다(우두머리 제외).
-        const k = Math.max(0, 1 - travel / Math.max(.001, Math.sqrt(x*x+d*d)));
-        let nx = x*k, nd = d*k;
-        if (!m.boss) {
-          nx += dt*this.kickX[id]; nd += dt*this.kickD[id];
-          this.kickX[id] *= fade; this.kickD[id] *= fade;
-          if (!ok(g.index(nx, nd)) && g.index(nx, nd) >= 0) { nx = x*k; nd = d*k; }
-        }
-        // 앞 칸이 꽉 차 있으면 비스듬히 옆 칸으로 비켜 가고, 거기도 차 있으면 제자리에서 기다린다
-        if (!room(i, g.index(nx, nd))) {
-          const sx = nx - x, sd = nd - d;
-          let found = false;
-          for (const turn of SIDESTEP) {
-            const c = Math.cos(turn), s = Math.sin(turn);
-            const tx = x + c*sx - s*sd, td = d + s*sx + c*sd, t = g.index(tx, td);
-            if ((t < 0 || ok(t)) && room(i, t)) { nx = tx; nd = td; found = true; break; }
+    // 앞줄부터 처리해야 같은 박자에 방금 비워진 칸을 뒤줄이 채울 수 있다.
+    // 연결 목록은 박자가 끝날 때만 갱신하므로 한 마리는 한 번만 움직인다.
+    for (let rank = 0; rank <= N; rank++) {
+      const cell = rank === N ? N : g.order[rank];
+      // 한 칸의 우회 방향을 공유하되 그곳이 차면 다시 찾는다.
+      let bypass: number | undefined;
+      for (let id = this.head[cell]; id >= 0; id = this.next[id]) {
+        const m = this.monsters[id];
+        if (!m.alive || m.frozen) continue;
+        const i = this.cells[id], travel = speedOf(m)*dt;
+        const x = g.cos*m.wx - g.sin*m.wy, d = g.sin*m.wx + g.cos*m.wy;
+        if (m.boss || x*x+d*d < 25*25 || i < 0) {
+          // 집 앞 빈터(벽이 없다)와 하늘은 곧게 다가온다. 폭발에 밀린 힘은 여기서도 받는다(우두머리 제외).
+          const k = Math.max(0, 1 - travel / Math.max(.001, Math.sqrt(x*x+d*d)));
+          let nx = x*k, nd = d*k;
+          if (!m.boss) {
+            nx += dt*this.kickX[id]; nd += dt*this.kickD[id];
+            this.kickX[id] *= fade; this.kickD[id] *= fade;
+            if (!ok(g.index(nx, nd))) { nx = x*k; nd = d*k; }
           }
-          if (!found) { nx = x; nd = d; }
+          // 앞 칸이 꽉 차 있으면 비스듬히 옆 칸으로 비켜 가고, 거기도 차 있으면 제자리에서 기다린다
+          if (!room(i, g.index(nx, nd))) {
+            const sx = nx - x, sd = nd - d;
+            let found = false;
+            for (const turn of SIDESTEP) {
+              const c = Math.cos(turn), s = Math.sin(turn);
+              const tx = x + c*sx - s*sd, td = d + s*sx + c*sd, t = g.index(tx, td);
+              if (ok(t) && room(i, t)) { nx = tx; nd = td; found = true; break; }
+            }
+            if (!found) { nx = x; nd = d; }
+          }
+          move(id, i, g.index(nx, nd));
+          m.wx = g.cos*nx + g.sin*nd;
+          m.wy = g.cos*nd - g.sin*nx;
+          continue;
+        }
+        flow.sample(id,i,(x+HALF)/CELL-i%SIDE,d/CELL-Math.floor(i/SIDE));
+        const jitter = this.drift[id];
+        // 유체는 굽이와 옆 흐름을 살리되, 소용돌이 안에서도 집 쪽 추진력은 남긴다.
+        const ux = g.ux[i], ud = g.ud[i];
+        let u = .68*flow.velocityX[id] + .32*ux + jitter*ud;
+        let v = .68*flow.velocityD[id] + .32*ud - jitter*ux;
+        const boost = Math.max(0, .85 - (u*ux + v*ud));
+        u += ux*boost;
+        v += ud*boost;
+        const k = travel / Math.max(1,Math.sqrt(u*u+v*v)/1.65);
+        let a = k*u + dt*this.kickX[id], b = k*v + dt*this.kickD[id];
+        this.kickX[id] *= fade; this.kickD[id] *= fade;
+        // Axis sweeps stop even stacked blasts at a single intact cell.
+        const max = Math.max(Math.abs(a),Math.abs(b));
+        if (max > CELL*.9) { a *= CELL*.9/max; b *= CELL*.9/max; }
+        const xx = x+a, dd = d+b;
+        let nx = ok(g.index(xx,d)) ? xx : x;
+        let nd = ok(g.index(x,dd)) && ok(g.index(nx,dd)) ? dd : d;
+        // 꽉 찬 칸으로는 들어가지 않는다: 한 축이라도 비었으면 그쪽으로, 아니면 제자리에서 기다린다
+        if (!room(i, g.index(nx, nd))) {
+          if (room(i, g.index(nx, d))) nd = d;
+          else if (room(i, g.index(x, nd))) nx = x;
+          else { nx = x; nd = d; }
+        }
+        // 막힌 앞줄에서는 대각선으로 벽 모서리를 가로지르지 않는 빈 칸을 찾는다.
+        if ((nx-x)**2 + (nd-d)**2 < .16*travel*travel && g.distance[i] < INF) {
+          if (bypass === undefined || (bypass >= 0 && n[bypass] >= FLOOD_CAP)) {
+            bypass = this.detour(i);
+          }
+          if (bypass >= 0) {
+            const sx = g.x(bypass)-x, sd = g.d(bypass)-d;
+            const step = Math.min(1, travel / Math.max(.001, Math.sqrt(sx*sx + sd*sd)));
+            nx = x + sx * step; nd = d + sd * step;
+            if (!room(i, g.index(nx,nd))) { nx = x; nd = d; }
+          }
         }
         move(id, i, g.index(nx, nd));
+        flow.velocityX[id] = (nx-x)/Math.max(.01,travel);
+        flow.velocityD[id] = (nd-d)/Math.max(.01,travel);
         m.wx = g.cos*nx + g.sin*nd;
         m.wy = g.cos*nd - g.sin*nx;
-        continue;
       }
-      flow.sample(id,i,(x+HALF)/CELL-i%SIDE,d/CELL-Math.floor(i/SIDE));
-      const jitter = this.drift[id];
-      // Keep a little individual steering so stragglers leave quiet eddies.
-      const u = .76*flow.velocityX[id] + .24*g.ux[i] + jitter*g.ud[i];
-      const v = .76*flow.velocityD[id] + .24*g.ud[i] - jitter*g.ux[i];
-      const k = travel / Math.max(1,Math.sqrt(u*u+v*v)/1.65);
-      let a = k*u + dt*this.kickX[id], b = k*v + dt*this.kickD[id];
-      this.kickX[id] *= fade; this.kickD[id] *= fade;
-      // Axis sweeps stop even stacked blasts at a single intact cell.
-      const max = Math.max(Math.abs(a),Math.abs(b));
-      if (max > CELL*.9) { a *= CELL*.9/max; b *= CELL*.9/max; }
-      const xx = x+a, dd = d+b;
-      let nx = ok(g.index(xx,d)) ? xx : x;
-      let nd = ok(g.index(x,dd)) && ok(g.index(nx,dd)) ? dd : d;
-      // 꽉 찬 칸으로는 들어가지 않는다: 한 축이라도 비었으면 그쪽으로, 아니면 제자리에서 기다린다
-      if (!room(i, g.index(nx, nd))) {
-        if (room(i, g.index(nx, d))) nd = d;
-        else if (room(i, g.index(x, nd))) nx = x;
-        else { nx = x; nd = d; }
-      }
-      move(id, i, g.index(nx, nd));
-      flow.velocityX[id] = (nx-x)/Math.max(.01,travel);
-      flow.velocityD[id] = (nd-d)/Math.max(.01,travel);
-      m.wx = g.cos*nx + g.sin*nd;
-      m.wy = g.cos*nd - g.sin*nx;
     }
     this.reindex();
-    if (this.admit()) this.reindex();
+    this.admit();
   }
 }

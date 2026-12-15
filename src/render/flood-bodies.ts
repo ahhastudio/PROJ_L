@@ -14,7 +14,7 @@ const FADE = .2;
 const SMOOTH = .25;
 /** 밀려난 만큼을 다음 걸음에 얹는 몫(밀리고 되돌아오는 떨림을 막는다) */
 const CARRY = .8;
-/** 제 걸음으로 걸을 때 한 박자에 가는 거리(m, 8 m/s ÷ 20박자보다 조금 짧게) */
+/** 한 박자에 이만큼 나아가면 달리기 동작을 온전히 보여 준다(m) */
 const STRIDE = .35;
 /** 한 칸에서 살펴보는 몸의 수 상한 */
 const MANY = 12;
@@ -64,7 +64,10 @@ export class FloodBodies {
     for (let j = 0; j < n; j++) {
       if (!alive[j]) { shown[j] = 0; continue; }
       if (shown[j] && !this.first) {
-        const tx = xs[j] - px[j] + (xs[j] - x[j]) * PULL, td = ds[j] - pd[j] + (ds[j] - d[j]) * PULL;
+        const ex = xs[j] - x[j], ed = ds[j] - d[j];
+        // 병목에서 밀려난 경우에만 더 빨리 따라잡고, 평소에는 기존 보간을 유지한다.
+        const pull = PULL + .14 * Math.min(1, Math.max(0, (ex*ex + ed*ed) / (BODY*BODY) - 5) / 5);
+        const tx = xs[j] - px[j] + ex * pull, td = ds[j] - pd[j] + ed * pull;
         vx[j] += (tx - vx[j]) * SMOOTH; vd[j] += (td - vd[j]) * SMOOTH;
         // 걷는 동작은 제 몬스터의 실제 걸음으로 정한다(밀려 미끄러지는 것은 걸음이 아니다)
         this.pace[j] += (Math.min(1, Math.hypot(xs[j] - px[j], ds[j] - pd[j]) / STRIDE) - this.pace[j]) * SMOOTH;
