@@ -129,6 +129,13 @@ export interface HudConfig {
   onSlot?: (slot: number) => void;   // 직업 칸(0~3)을 눌렀다
 }
 
+const FACE_URL: Record<ClassId, string> = {
+  sword: new URL('./portraits/sword.png', import.meta.url).href,
+  archer: new URL('./portraits/archer.png', import.meta.url).href,
+  mage: new URL('./portraits/mage.png', import.meta.url).href,
+  priest: new URL('./portraits/priest.png', import.meta.url).href,
+};
+
 export const CLASS_LABEL: Record<ClassId, string> = { sword: 'Swordsman', archer: 'Archer', mage: 'Mage', priest: 'Priest' };
 
 /** 화면 곳곳에서 같이 쓰는 그림 글자. */
@@ -279,7 +286,13 @@ export class Hud {
       const box = el('div', `hud-slot hud-slot-${c}`, row);
       box.setAttribute('role', 'button');
       bindAria(box, CLASS_LABEL[c]);
-      el('span', `hud-slot-icon portrait portrait-${c}`, box);
+      // 초상은 슬롯과 함께 한 번만 만들고 잠금·청소·쿨타임은 그 위에서 바꾼다.
+      const icon = el('span', 'hud-slot-icon', box, ICON.lock);
+      const face = new Image();
+      face.alt = '';
+      face.draggable = false;
+      face.src = FACE_URL[c];
+      icon.appendChild(face);
       slots[c] = { box, sub: el('span', 'hud-slot-sub', box) };
       const clean = el('span', 'hud-clean', box, ICON.broom);
       clean.setAttribute('aria-hidden', 'true');
@@ -440,7 +453,6 @@ export class Hud {
       const state = !v.unlocked.includes(cls) ? 'locked' : v.cleaning.includes(cls) ? 'cleaning' : 'active';
       if (s.box.dataset.state !== state) {
         s.box.dataset.state = state;
-        (s.box.firstChild as HTMLElement).innerHTML = state === 'locked' ? ICON.lock : '';
         bindAria(s.box, CLASS_LABEL[cls] + (state === 'cleaning' ? ', cleaning' : ''));
       }
       const sleeping = state === 'active' && !v.raid && !!v.resting?.includes(cls);
