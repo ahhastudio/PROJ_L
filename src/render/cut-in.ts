@@ -8,6 +8,7 @@ import { FACE_SIZE_DEFAULT, FACE_SOCKET } from './assets';
 import { WEAPON_CORE } from './hero-weapons';
 import type { Stage } from './scene';
 import { TRIO_STRIKES } from '../spectacle';
+import { squadStride } from './guardian-gait';
 import { GUARDIAN_ENTRY } from './squad-cut';
 import { BEASTS, BeastPack } from './beasts';
 import { toonTarget } from './toon';
@@ -90,7 +91,7 @@ export class CutInRenderer {
   }
 
   /** objects[i]를 칸 i에 그린다. t: 컷인 진행 0..1(천천히 다가간다). party: 칸에 끼어들지 않게 숨길 파티 모두. */
-  render(objects: readonly THREE.Object3D[], t: number, party: readonly THREE.Object3D[] = objects, panels: readonly (ClassId | undefined)[] = [], palms?: THREE.Vector4[], live?: BeastPack, reveal = 0): void {
+  render(objects: readonly THREE.Object3D[], t: number, party: readonly THREE.Object3D[] = objects, panels: readonly (ClassId | undefined)[] = [], palms?: THREE.Vector4[], live?: BeastPack, reveal = 0, sinceLaunch = 0): void {
     const r = this.stage.renderer;
     const scene = this.stage.scene;
     const n = Math.min(MAX_TILES, objects.length);
@@ -136,7 +137,7 @@ export class CutInRenderer {
       if (assembled && cls && t >= GUARDIAN_ENTRY && this.guardians.ready) {
         const k = THREE.MathUtils.smoothstep(t - .016 * i, GUARDIAN_ENTRY, 1.13);
         const bound = Math.sin(k * Math.PI);
-        const stride = t * 2.5 + .21 * k;
+        const stride = joined ? squadStride(sinceLaunch) : t * 2.5 + .21 * k;
         this.guardians.portrait(cls, target ? THREE.MathUtils.lerp(stride, target.poseTime, reveal) : stride, this.spiritLevels);
         // Compose around the eyes, not the bounding box of the tail and wings.
         const level = this.spiritLevels?.[cls] ?? 5;

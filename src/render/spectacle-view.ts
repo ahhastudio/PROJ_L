@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { ClassId, SpiritLevels, SpectacleTuning } from '../sim/types';
 import { CLASS_ORDER } from '../sim/types';
 import {
-  CutIn, HitStop, MAX_TIER, TRIO_STRIKES, chargeLayers, cutInSeconds, flightFx, hasTeamCut, newChargeLayers, newFlightFx, perTier,
+  CutIn, HitStop, MAX_TIER, TRIO_STRIKES, beatSeconds, chargeLayers, cutInSeconds, flightFx, hasTeamCut, newChargeLayers, newFlightFx, perTier,
 } from '../spectacle';
 import type { Actor } from './assets';
 import type { Party } from './actors';
@@ -300,7 +300,8 @@ export class SpectacleView implements ImpactSink {
       try {
         this.cutActors.forEach((a, i) => a.setCutPose?.(t, i, this.cutActors.length));
         this.cutRenderer.render(this.cutObjects, t, this.party.members.map((m) => m.actor.object), this.panels,
-          this.screen.state.squadHands, this.bridge ? this.livePack : undefined, this.reveal);
+          this.screen.state.squadHands, this.bridge ? this.livePack : undefined, this.reveal,
+          (t - 1) * this.cutIn.total - beatSeconds(this.tierValue, this.t));
         if (this.cutActors.length === 2) this.screen.state.duoHands.copy(this.cutRenderer.hands);
       } finally {
         for (const a of this.cutActors) a.setCutPose?.(null);
