@@ -144,7 +144,7 @@
 .opening .ro-art-3 { animation: ro-enter .34s cubic-bezier(.17,.93,.2,1.14); }
 .opening[data-panel="3"] .ro-dialogue strong { color: #174632; font-size: 1.08em; }
 /* Anchor the moving glint to the sword tip while the panel zooms. */
-.raid .ro-art-2 > div::before { transform-origin: 74.8% 39.3%; }
+.raid .ro-art-2 > div::before { transform-origin: 79.7% 38.5%; }
 /* The painted full-body shots need a gentler zoom than the close-ups. */
 @media (prefers-reduced-motion: no-preference) {
   .raid .ro-frame:not(.ro-past, .ro-art-3) > div::before,

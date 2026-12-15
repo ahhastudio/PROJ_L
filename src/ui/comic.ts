@@ -4,7 +4,7 @@ import './raid-order.css';
 
 type Panel = {
   seconds: number;
-  effect?: (art: HTMLElement) => (seconds: number) => void;
+  effect?: (art: HTMLElement, audio: SoundOutput) => (seconds: number) => void;
   sounds?: readonly (readonly [Cue, number, number])[];
 } & ({ voice: string; line: string } | { voice?: never; line?: never });
 
@@ -76,7 +76,7 @@ export class Comic {
     this.root.dataset.panel = String(i);
     this.root.querySelectorAll('.ro-steps i').forEach((step, k) => step.classList.toggle('read', k <= i));
     const panel = this.story.panels[i];
-    this.effect = panel.effect?.(art);
+    this.effect = panel.effect?.(art, this.audio);
     for (const cue of panel.sounds ?? []) this.audio.play(...cue);
     if (!panel.line) return;
     const bubble = document.createElement('div');
