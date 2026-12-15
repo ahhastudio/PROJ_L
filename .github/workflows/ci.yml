@@ -43,7 +43,8 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
-      - name: Link guardian comparison
+      - name: Link preview pages
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: echo "[신수 비교 페이지 열기](${PAGE_URL%/}/guardian.html)" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "[컷씬 모아보기](${PAGE_URL%/}/cutscenes.html) · [4인 합동기 엔딩](${PAGE_URL%/}/cutscenes.html?scene=ending) · [신수 비교 페이지 열기](${PAGE_URL%/}/guardian.html)" >> "$GITHUB_STEP_SUMMARY"

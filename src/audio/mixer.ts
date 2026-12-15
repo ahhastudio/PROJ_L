@@ -146,7 +146,7 @@ export class GameAudio implements SoundOutput {
     });
   }
 
-  private readonly unlock = (event?: Event): void => {
+  readonly unlock = (event?: Event): void => {
     if (event?.isTrusted === false || document.hidden || !window.AudioContext) return;
     if (!this.ctx) {
       try {

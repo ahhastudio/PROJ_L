@@ -1,0 +1,16 @@
+import './ui/ink.css';
+import './ui/battle.css';
+import { Game } from './game';
+import { preloadAssets } from './render/assets';
+import { preloadProps } from './render/prop-assets';
+import { temporaryStorage } from './save/save';
+import type { ClassId } from './sim/types';
+
+export async function playBattle(kind: 'hire' | 'guardian' | 'attack' | 'ending', cast: ClassId[],
+                                 canvas: HTMLCanvasElement, ui: HTMLElement, done: () => void) {
+  const [assets] = await Promise.all([preloadAssets(), preloadProps()]);
+  await Promise.race([assets.background, new Promise(resolve => setTimeout(resolve, 8000))]);
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const game = new Game(canvas, ui, temporaryStorage(), { touch, shot: false, fullTest: true });
+  game.playPreview(kind, cast, done);
+}

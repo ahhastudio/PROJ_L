@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <title>Lazy Hero · 컷씬 모아보기</title>
+    <meta name="theme-color" content="#181320">
+  </head>
+  <body>
+    <main id="library">
+      <header>
+        <img src="./src/ui/title/logo.webp" alt="Lazy Hero">
+        <h1>컷씬 모아보기</h1>
+        <nav><a href="./guardian.html">신수 비교</a><a href="./index.html">게임으로 ↗</a></nav>
+      </header>
+      <a id="feature" href="?scene=ending">
+        <span class="tag">엔딩 · 4인 합동기</span>
+        <strong>마왕의 최후</strong>
+        <span class="pitch">사방신의 돌진부터 마왕성 붕괴까지</span>
+        <span class="watch"><i></i> 엔딩 보기</span>
+      </a>
+      <section>
+        <h2>이야기</h2>
+        <div class="posters" id="stories"></div>
+      </section>
+      <section>
+        <h2>합동 공격</h2>
+        <div class="posters" id="teams"></div>
+      </section>
+      <footer>모든 장면은 임시 데이터로 재생돼요. 게임 진행도는 그대로 유지돼요.</footer>
+    </main>
+    <div id="theater" hidden>
+      <canvas id="game"></canvas>
+      <div id="ui"></div>
+      <a id="leave" href="./cutscenes.html">‹ 목록</a>
+      <div id="curtain">
+        <span id="status" role="status">불러오는 중</span>
+        <h2 id="scene-name"></h2>
+        <nav hidden>
+          <a href="./cutscenes.html">목록</a>
+          <a id="again" href="">다시 보기</a>
+          <a id="next" href="">다음 장면 ›</a>
+        </nav>
+      </div>
+    </div>
+    <script type="module" src="./src/cutscenes.ts"></script>
+  </body>
+</html>
