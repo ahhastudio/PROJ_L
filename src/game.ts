@@ -1616,7 +1616,7 @@ export class Game {
     this.tracked = undefined;
     const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.foePending, undefined, this.population,
       this.debugCount ? { ...this.opts.flood, count: this.debugCount } : this.opts.flood);
-    sim.applyLayout(p.raidLayouts[sim.mapId] ?? {});
+    sim.applyLayout(p.raidLayouts[sim.mapId] ?? {}, [...this.stats.active, ...this.ownedItems()]);
     // 습격 무리는 흐름 렌더러가 모두 그린다(죽는 모습까지). 필드 배우는 만들지 않는다.
     // 습격 중에는 떼만 보인다(서 있는 들판 무리와 헷갈리지 않게)
     this.view.setHidden(true);
