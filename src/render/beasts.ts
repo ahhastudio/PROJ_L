@@ -400,19 +400,26 @@ export class BeastPack {
       const gap = n > 2 ? 6.8 : 6;
       const lift = b.look.kind === 'phoenix' ? 6.6 : b.look.kind === 'dragon' ? 5.2 : 0;
       const lane = n === 4 ? SQUAD_LANE[cls] : undefined;
-      const side = (lane ? lane[0] : (i - (n - 1) / 2) * gap) + m.drift;
-      const depth = lane ? lane[1] : b.look.kind === 'phoenix' ? -3.3 : -.8;
+      const dash = lane ? p.dash ?? 1 : 1;
+      const bound = Math.sin(Math.PI * dash);
+      const air = b.look.kind === 'dragon' || b.look.kind === 'phoenix';
+      const leapY = air ? -.82 * bound : (b.look.kind === 'tiger' ? .96 : .31) * bound;
+      const side = (lane ? lane[0] * (1 - .19 * bound) : (i - (n - 1) / 2) * gap) + m.drift;
+      // 측면에서 가까운 신수를 앞세워 사선으로 돌아설 때도 서로 가리지 않는다.
+      const depth = lane ? lane[1] : -1.5 - (i - (n - 1) / 2) * (n === 2 ? 7 : 5.5);
       // 고유 합동기는 신수가 몸체를 둘러싸고 돈다. 아래로 돌 때도 지면 위에 남도록 궤도를 올린다.
       const a = spin + (i / n) * Math.PI * 2;
       const rise = orbit ? Math.max(0, radius + 1.55 - bodyHeight) : 0;
       const k = p.light, leap = orbit ? Math.sin(Math.PI * k) : 0;
       b.holder.position.set(
         side * (1 - k) + Math.cos(a) * radius * k * (orbit ? 1 + .47 * p.twist : 1),
-        ((mine ? b.look.y + lift : 0) + hop) * (1 - k) + (Math.sin(a) * radius + rise) * k + leap,
-        (1 - p.grow) * 6 + (depth + m.surge) * (1 - k) + (orbit ? 1.55 : flies ? -1.2 : 0) * p.twist - 1.65 * leap,
+        ((mine ? b.look.y + lift : 0) + hop + leapY) * (1 - k) + (Math.sin(a) * radius + rise) * k + leap,
+        (1 - p.grow) * 6 + (depth + m.surge + 4 * (1 - dash) - 1.25 * bound) * (1 - k) + (orbit ? 1.55 : flies ? -1.2 : 0) * p.twist - 1.65 * leap,
       );
       // 나선으로 모일수록 제 몸짓은 잦아든다. 나선을 이끌 때는 등이 바깥을 본다
-      b.holder.rotation.set(m.pitch * (1 - k), m.yaw * (1 - k), m.roll * (1 - k));
+      const pitch = air ? -.11 * bound : .09 * Math.sin(2 * Math.PI * dash) * bound;
+      b.holder.rotation.set((m.pitch + pitch) * (1 - k), m.yaw * (1 - k),
+        (m.roll + (air ? .2 * bound * Math.sign(side) : 0)) * (1 - k));
       if (orbit) b.holder.rotation.z += (a - Math.PI / 2) * k;
       else if (flies) b.holder.rotation.z = (a - Math.PI / 2) * (p.twist > 0 ? 1 : 0);
       const s = p.grow * RUN_SCALE;

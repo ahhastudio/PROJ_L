@@ -1122,7 +1122,7 @@ export class Game {
     };
   }
 
-  /** 신수 카메라: 기술과 함께 움직이며 앞에서 뒤로 돌아간다. */
+  /** 신수 카메라: 기술과 함께 움직이며 측면을 거쳐 발사 사선에 멈춘다. */
   private beastCamera(r: RunState, seconds: number, beasts: readonly ClassId[], h: number): void {
     const lead = r.sim.projectiles.find((p) => p.union && p.alive);
     if (!lead) return;
@@ -1393,7 +1393,7 @@ export class Game {
 
   private chase(r: RunState, dt: number): void {
     const b = r.launch.bearing, g = r.sim.finished ? endGlide(chaseView(r.speed).back, r.linger) : 0;
-    this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b + this.steer * STEER_CAMERA, dt, r.leadH, r.speed, !!r.sim.union && r.sim.union.members.length < 4);
+    this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b + this.steer * STEER_CAMERA, dt, r.leadH, r.speed, !!r.sim.union);
   }
 
   private leadTo(r: RunState, p: Projectile, d: number, x: number): void {

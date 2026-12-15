@@ -1,4 +1,4 @@
-import { chaseView } from './chase';
+import { chaseView, TEAM_SIDE } from './chase';
 import type { ClassId } from './sim/types';
 
 // 합동기 신수 연출의 박자: 신수가 하나씩 튀어나온다 → 다 같이 달린다 → 빛으로 풀린다 → 나선으로 꼬인다. 실제 시간(초)만으로 정해진다.
@@ -12,8 +12,8 @@ const TWIST_FROM = .735;
 const TWIST_END = 1.46;
 // 고유 공격이 완성된 뒤에도 한 박자 더 따라가며 추적 구도에 안착한다.
 const GROUP_SECONDS = 1.78;
-/** 다 같이 나온 뒤 카메라가 뒤로 다 돌아간 때(초). */
-const CAMERA_BEHIND = 1.48;
+/** 다 같이 나온 뒤 카메라가 발사 사선에 도달한 때(초). */
+const CAMERA_AIM = 1.16;
 
 /** 나란히 달리던 시점부터 회전한다. 발사 시각에 따라 진입 각도가 바뀌지 않는다. */
 export const orbitSpin = (seconds: number, count: number): number =>
@@ -21,7 +21,7 @@ export const orbitSpin = (seconds: number, count: number): number =>
 
 /** 신수 count마리의 연출 길이(초). */
 export const SQUAD_MERGE = 2.28;
-const SQUAD_REAR = 2.16;
+const SQUAD_AIM = 2.1;
 export const beastSeconds = (count: number, squad = false): number =>
   squad ? SQUAD_MERGE + .87 : count * SOLO_SECONDS + GROUP_SECONDS;
 
@@ -31,12 +31,12 @@ const ramp = (a: number, b: number, s: number): number => {
 };
 
 /** solo 홀로 비추는 신수의 번째(다 같이면 -1)와 그 진행 shot, grow 튀어나오며 커짐, light 빛으로 풀림, twist 나선으로 꼬임(0..1). */
-export interface BeastPhase { solo: number; shot: number; grow: number; light: number; twist: number; }
+export interface BeastPhase { solo: number; shot: number; grow: number; light: number; twist: number; dash?: number; }
 
 export function beastPhase(seconds: number, count: number, squad = false): BeastPhase {
-  // 네 칸에서 이미 얼굴을 보인 신수는 한 대열로 달리다가 카메라가 뒤에 자리 잡은 뒤 합친다.
+  // 네 칸을 뚫고 나온 신수가 한 대열로 달리다가 발사 각도에서 합친다.
   if (squad) return {
-    solo: -1, shot: 0, grow: 1, light: ramp(SQUAD_MERGE, SQUAD_MERGE + .59, seconds),
+    solo: -1, shot: 0, grow: 1, dash: ramp(0, .69, seconds), light: ramp(SQUAD_MERGE, SQUAD_MERGE + .59, seconds),
     twist: ramp(SQUAD_MERGE + .22, beastSeconds(count, true), seconds),
   };
   const s = Math.min(beastSeconds(count), Math.max(0, seconds)), g = s - count * SOLO_SECONDS;
@@ -57,20 +57,23 @@ const SHOTS: Record<ClassId, readonly [number, number, number]> = { sword: [0.64
 export function beastCamera(seconds: number, beasts: readonly ClassId[], squad = false, aspect = Infinity): { ahead: number; right: number; up: number; look: number; lookY: number } {
   const portrait = Math.max(1, 1.2 / aspect);
   if (squad) {
-    const turn = ramp(.34, SQUAD_REAR, seconds);
-    const rear = ramp(SQUAD_REAR, beastSeconds(beasts.length, true), seconds);
+    const turn = ramp(.4, SQUAD_AIM, seconds);
+    const merge = ramp(SQUAD_AIM, beastSeconds(beasts.length, true), seconds);
     const chase = chaseView(0);
-    // 옆으로 돌 때 가장 가까운 현무까지 프레임 안에 넣는다. 합체하면 추적 카메라와 같은 위치로 복귀.
-    // 측면을 빠르게 스쳐 지나가지 않도록 회전 중간에서 각속도를 줄인다.
-    const angle = Math.PI * turn + .18 * Math.sin(2 * Math.PI * turn);
-    const side = Math.sin(angle);
-    const distance = 27 - 5 * ramp(0, .52, seconds) + 6 * side;
-    const far = 1 + (Math.min(3.4, portrait) - 1) * (1 - rear);
-    const radius = (distance + (chase.back - distance) * rear) * far;
+    // 정면으로 뛰어드는 동안 낮게 붙고, 측면을 지나 추적 구도에 도달하면 더 돌지 않는다.
+    const angle = Math.PI * turn + .16 * Math.sin(2 * Math.PI * turn)
+      - Math.atan(TEAM_SIDE) * ramp(.5, 1, turn);
+    const side = Math.sin(angle), profile = Math.sin(Math.PI * turn);
+    // 측면을 지나면 가까운 현무와 주작의 날개까지 프레임에 남긴다.
+    const distance = 32 - 11 * ramp(0, .54, seconds) + 7 * profile + 5 * ramp(.5, 1, turn);
+    const far = 1 + (Math.min(3.4, portrait) - 1) * (1 - merge);
+    const end = chase.back * Math.hypot(1, TEAM_SIDE);
+    const radius = (distance + (end - distance) * merge + 3 * Math.sin(Math.PI * merge)) * far;
+    const height = 4.2 - 1.7 * ramp(0, .53, seconds) + 5.5 * profile + 3.5 * turn;
     return {
       ahead: Math.cos(angle) * radius, right: side * radius,
-      up: (4 + 5 * side + (chase.up - 4) * rear) * far,
-      look: chase.ahead * rear, lookY: 5 + (chase.lookY - 5) * rear,
+      up: (height + (chase.up * .85 - height) * merge) * far,
+      look: chase.ahead * merge, lookY: 5 + (chase.lookY - 5) * merge,
     };
   }
   const far = Math.min(2.2, portrait);
@@ -82,18 +85,20 @@ export function beastCamera(seconds: number, beasts: readonly ClassId[], squad =
   }
   const chase = chaseView(0);
   const g = seconds - count * SOLO_SECONDS;
-  const turn = ramp(.25, CAMERA_BEHIND, g);
+  const turn = ramp(.25, CAMERA_AIM, g);
   const release = ramp(LIGHT_END, GROUP_SECONDS, g);
-  const angle = (.84 + .16 * turn) * Math.PI;
+  const angle = Math.PI / 2 + (Math.PI / 2 - Math.atan(TEAM_SIDE)) * turn;
   const framing = 1 + (far - 1) * (1 - release);
   // 공중 신수까지 잡은 채 옆에서 파고들고, 합체 순간 살짝 물러나 진행 방향을 열어 준다.
   const pull = 2.4 * Math.sin(Math.PI * ramp(.87, GROUP_SECONDS, g));
-  const dist = (chase.back + (14 + count * 2 - chase.back) * (1 - turn) + pull) * framing;
+  const end = chase.back * Math.hypot(1, TEAM_SIDE);
+  const wide = count === 3 ? 25 : 18;
+  const dist = (end + (wide - end) * (1 - turn) + pull) * framing;
   return {
     ahead: Math.cos(angle) * dist, right: Math.sin(angle) * dist,
-    up: (chase.up + 1.6 * (1 - turn) + pull * .35) * framing,
-    look: 3 + (chase.ahead - 3) * release,
-    lookY: chase.lookY + 3.6 * (1 - turn) + (turn - release),
+    up: (chase.up * .85 + 2.5 * (1 - turn) + pull * .35) * framing,
+    look: 1.5 + (chase.ahead - 1.5) * release,
+    lookY: chase.lookY + (count === 3 ? 4.4 : 3.6) * (1 - turn) + (turn - release),
   };
 }
 
@@ -101,13 +106,13 @@ export function beastCamera(seconds: number, beasts: readonly ClassId[], squad =
 export class BeastFlight {
   private phase: 'off' | 'waiting' | 'flying' = 'off';
   private last = 0;
-  private behind = 0;
+  private aimTime = 0;
   /** 이번 프레임에 연출이 카메라가 돌기 전에 끊겼다(섞지 말고 끊어 넘길 것). */
   cutsBack = false;
 
   /** count: 이 판의 합동기에 나오는 신수의 수. */
   start(count: number, squad = false): void {
-    this.behind = squad ? SQUAD_REAR : count * SOLO_SECONDS + CAMERA_BEHIND;
+    this.aimTime = squad ? SQUAD_AIM : count * SOLO_SECONDS + CAMERA_AIM;
     this.phase = count > 0 ? 'waiting' : 'off';
     this.cutsBack = false;
   }
@@ -121,7 +126,7 @@ export class BeastFlight {
       this.last = age;
     } else if (this.phase === 'flying') {
       this.phase = 'off';
-      this.cutsBack = this.last < this.behind;
+      this.cutsBack = this.last < this.aimTime;
     } else if (launched) this.phase = 'off';            // 신수 몸을 불러오지 못했다
   }
 

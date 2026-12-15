@@ -4,7 +4,7 @@
 // 모드가 바뀔 때만 이전 자리에서 새 자리로 잠깐 섞는다.
 import * as THREE from 'three';
 import { capFov, pitchZoomCap, yardFrame, type FrameResult, type FrameTuning, type Vec3, type YardFrameInput } from '../yard-frame';
-import { chaseView } from '../chase';
+import { chaseView, TEAM_SIDE } from '../chase';
 import { simToWorld, type Stage } from './scene';
 
 type Mode = 'yard' | 'follow' | 'raid' | 'static';
@@ -302,7 +302,8 @@ export class CameraRig {
       // 세로에서는 비스듬한 시점을 유지하면서 나선 중심을 화면 안으로 당긴다.
       const portrait = Math.max(0, 1 - aspect) * d;
       const back = lerp(c.back, near * 1.1, d) + near * portrait * 0.55;
-      const off = d * back * (0.3 + 0.12 * Math.sin(this.clock * 1.1)), up = lerp(c.up, c.up * 0.85 * (near / c.back), d);
+      const off = d * back * TEAM_SIDE;
+      const up = lerp(c.up, c.up * 0.85 * (near / c.back), d);
       const recenter = off * c.ahead / back * Math.min(1, portrait * 1.8);
       simToWorld(tx - fx * back + rx * off, ty - fy * back + ry * off, eye, Math.max(up * 0.5, up + lift));
       simToWorld(tx + fx * c.ahead - rx * recenter, ty + fy * c.ahead - ry * recenter, look, c.lookY + lift);

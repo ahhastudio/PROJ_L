@@ -9,6 +9,9 @@ const LAUNCH_RELEASE = 0.22;
 
 const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
 
+/** 합동기 신수의 합체와 발사 후 추적에서 공통으로 쓰는 카메라의 옆 거리 / 뒤 거리. */
+export const TEAM_SIDE = .56;
+
 /** back 뒤·up 위에서, ahead 앞·높이 lookY를 본다(m). speed: 화면에 보이는 속도(m/s). */
 export function chaseView(speed: number): { back: number; up: number; ahead: number; lookY: number } {
   const v = Number.isFinite(speed) ? Math.min(FAST, Math.max(SLOW, speed)) : SLOW;

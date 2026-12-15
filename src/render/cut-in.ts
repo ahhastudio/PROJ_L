@@ -86,7 +86,7 @@ export class CutInRenderer {
   }
 
   /** objects[i]를 칸 i에 그린다. t: 컷인 진행 0..1(천천히 다가간다). party: 칸에 끼어들지 않게 숨길 파티 모두. */
-  render(objects: readonly THREE.Object3D[], t: number, party: readonly THREE.Object3D[] = objects, panels: readonly (ClassId | undefined)[] = []): void {
+  render(objects: readonly THREE.Object3D[], t: number, party: readonly THREE.Object3D[] = objects, panels: readonly (ClassId | undefined)[] = [], palms?: THREE.Vector4[]): void {
     const r = this.stage.renderer;
     const scene = this.stage.scene;
     const n = Math.min(MAX_TILES, objects.length);
@@ -123,8 +123,9 @@ export class CutInRenderer {
       r.setRenderTarget(this.target);
       const cls = panels[i];
       if (assembled && cls && t >= GUARDIAN_ENTRY && this.guardians.ready) {
-        const k = THREE.MathUtils.smoothstep(t, GUARDIAN_ENTRY, 1.23);
-        this.guardians.portrait(cls, t * 2.5, this.spiritLevels);
+        const k = THREE.MathUtils.smoothstep(t - .016 * i, GUARDIAN_ENTRY, 1.13);
+        const bound = Math.sin(k * Math.PI);
+        this.guardians.portrait(cls, t * 2.5 + .21 * k, this.spiritLevels);
         // Compose around the eyes, not the bounding box of the tail and wings.
         const level = this.spiritLevels?.[cls] ?? 5;
         const height = BEASTS[cls].y * .8 + {sword:3.02,archer:1.25,mage:1.43,priest:3.34}[cls];
@@ -132,13 +133,25 @@ export class CutInRenderer {
         // Sample the full 2x2 tile. The old square crop sliced the primary feathers in mid-air.
         this.frontal.aspect = screen;
         this.frontal.updateProjectionMatrix();
-        const distance = far * (.46+.135*(level-1)) * (1.04-.24*k) / Math.min(1,screen);
-        this.frontal.position.set(.23*(1-k), height+.55, -distance);
-        this.frontal.lookAt(0, height, 0);
+        const distance = far * (.46+.135*(level-1)) * (1.33-.56*k) / Math.min(1,screen);
+        this.frontal.position.set((i % 2 ? -1 : 1) * (.9 * (1-k) + .45 * bound), height + .85 - 1.26 * k, -distance);
+        this.frontal.lookAt(0, height - .19 * bound, 0);
+        this.frontal.rotateZ((i % 2 ? -1 : 1) * .057 * bound);
         r.render(this.panel, this.frontal);
         continue;
       }
       this.aim(objects[i], i, t, tile, n);
+      if (assembled && palms) {
+        this.cam.updateMatrixWorld();
+        const pair = palms[i];
+        for (const j of [0, 1]) {
+          const bone = objects[i].getObjectByName(j ? 'hand_l' : 'hand_r');
+          if (bone) bone.getWorldPosition(this.hand).project(this.cam);
+          else this.hand.set(j ? .24 : -.24, -.4, 0);
+          pair.setComponent(j * 2, .5 * this.hand.x);
+          pair.setComponent(j * 2 + 1, .5 * this.hand.y);
+        }
+      }
       // 칸마다 한 명: 곁에 선 동료가 끼어들지 않게
       for (const o of party) o.visible = o === objects[i];
       // 큰 무기가 얼굴을 가리지 않게 얼굴만 그린다
@@ -187,7 +200,7 @@ export class CutInRenderer {
     const align = duo ? THREE.MathUtils.smoothstep(t, .17, .77) : 0;
     const rush = trio ? THREE.MathUtils.smoothstep(phase, -.2, .01) : 0;
     const bank = trio && !center ? THREE.MathUtils.smoothstep(phase, .01, .15) : 0;
-    const span = squad ? head * 3.2 : trio ? head * 3.58 : duo ? head * 3.24 : faceSpan(aspect, head);
+    const span = squad ? head * 3.47 : trio ? head * 3.58 : duo ? head * 3.24 : faceSpan(aspect, head);
     const dist = DIST * (duo ? .89 - .095 * align : 1 - (trio ? .15 * rush : .14 * t));
     const cam = this.cam;
     const angle = trio ? .48 * (1 - rush) + .12 + .75 * bank : squad ? .35 - .27 * THREE.MathUtils.smoothstep(t, .07, .48) : duo ? .27 - .18 * align : .32;
@@ -198,7 +211,7 @@ export class CutInRenderer {
     cam.updateProjectionMatrix();
     cam.up.set(0, 1, 0);
     // 얼굴을 칸 한가운데보다 조금 위에
-    this.face.y -= span * (trio ? .046 : duo ? .094 : squad ? .025 : .04);
+    this.face.y -= span * (trio ? .046 : duo ? .094 : squad ? .108 : .04);
     cam.lookAt(this.face);
     const roll = side * (.13 - .2 * rush + .55 * bank);
     cam.rotateZ(trio ? roll : duo ? side * (.095 - .06 * align) : side * .08);

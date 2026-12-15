@@ -984,13 +984,22 @@ class GlbActor implements Actor {
     this.act.getWorldQuaternion(this.qa);
     const [, upR, loR, upL, loL] = this.bones;
     if (count === 4) {
-      const side = slot % 2 ? -1 : 1;
-      const push = THREE.MathUtils.smoothstep(t, .27, .57);
-      const lift = -.64 + .48 * push + .3 * THREE.MathUtils.smoothstep(t, .77, .87);
-      this.aimBone(upR, loR, [side * .46 - .3, lift, .72], 1);
-      this.aimBone(upL, loL, [side * .46 + .3, lift, .72], 1);
-      this.aimBone(loR, this.handR, [side * .65, .52 - .64 * push, 1], 1);
-      this.aimBone(loL, this.handL, [side * .65, .52 - .64 * push, 1], 1);
+      // 팔꿈치는 바깥으로, 손은 가슴 앞에서 모아 앞으로 내민다.
+      const pull = THREE.MathUtils.smoothstep(t, .04, .35);
+      const push = THREE.MathUtils.smoothstep(t, .36, .57);
+      const mage = this.cls === 'mage';
+      for (const sign of [-1, 1]) {
+        const upper = sign < 0 ? upR : upL, lower = sign < 0 ? loR : loL;
+        const hand = sign < 0 ? this.handR : this.handL;
+        this.aimBone(upper, lower, [
+          sign * ((mage ? .84 : .66) - .37 * pull - .29 * push),
+          -.74 + .27 * pull + .31 * push, .34 + .3 * pull + .41 * push,
+        ], 1);
+        this.aimBone(lower, hand, [
+          -sign * (.28 + .58 * pull - .4 * push),
+          (mage ? .29 : .37) - .19 * pull - .16 * push, .82 + .18 * push,
+        ], 1);
+      }
       return;
     }
     if (count === 3) {

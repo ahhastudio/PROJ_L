@@ -7,7 +7,7 @@ import { createActor } from './assets';
 import type { ProjVisual } from './skill-visuals';
 import { toonMaterial } from './toon';
 
-const { smoothstep: ease, lerp } = T.MathUtils;
+const ease = T.MathUtils.smoothstep;
 const gold = 0xffbf44;
 
 function expression() {
@@ -226,9 +226,10 @@ export class LordScene {
     if (shot && win) {
       // 충돌 직후 나선이 왕좌 너머로 빠져나가며 밝은 잔광 속에서 얼굴이 드러난다.
       const pierce = ease(h, .03, .62);
-      driveBeam(shot, dt, 12, 30 - 60 * h - 159 * pierce, 5.1 + 1.7 * ease(h, -.2, .13));
-      shot.group.scale.z *= 1.4;
-      shot.group.visible = h < .63;
+      driveBeam(shot, dt, 12, 30 - 64 * h - 159 * pierce, 3.5 + 3.25 * ease(h, -.21, .06));
+      shot.group.scale.z = 7.35 + 1.8 * ease(h, -.21, .06);
+      shot.group.scale.multiplyScalar(1 - ease(h, .25, .45));
+      shot.group.visible = h < .45;
     } else if (shot) {
       shot.group.visible = t >= .64 && h < .01;
       shot.group.position.set(0, 12, 55 - 46 * ease(t, .62, 1.25));
@@ -238,7 +239,8 @@ export class LordScene {
     const broken = win ? ease(h, -.07, .26) : 0;
     this.ward.scale.setScalar(1 + .036 * Math.sin(15 * t) + broken * .6);
     this.ward.material.opacity = (.86 + .13 * Math.sin(t * 8)) * (1 - broken);
-    this.ward.visible = t > .55 && broken < 1;
+    if (win) this.ward.material.opacity *= ease(t, .24, .58);
+    this.ward.visible = t > (win ? .24 : .55) && broken < 1;
     this.key.intensity = 1.8 + 5 * Math.exp(-Math.abs(h) * 9) + broken * 1.7;
     this.burn.value = win && h > .58 ? ease(h, .58, 2.93) : -1;
     this.glare.visible = win && h >= .32;
@@ -256,15 +258,15 @@ export class LordScene {
     cam.fov = Math.min(90, 51 * Math.max(1, 1.25 / cam.aspect));
     cam.updateProjectionMatrix();
     if (win) {
-      // 전진하다가 광선 우측으로 빠져 피격을 옆에서 본다. 광선이 지나가면 얼굴을 따라 한 번에 당긴다.
-      const turn = ease(t, .02, 1.28), close = ease(h, .05, 1.32), release = ease(h, 1.5, 3);
-      const angle = close * 1.24;
-      const distance = 52 - 38 * close + 10 * release;
+      // 광선 뒤에서 성문을 통과한 각도를 고정하고 그 축을 따라 마왕에게 접근한다.
+      const advance = ease(t, 0, 1.48), close = ease(h, .25, 1.38), release = ease(h, 1.56, 2.99);
       const tall = Math.max(0, 1 - cam.aspect);
-      cam.position.set(lerp(23, distance * Math.cos(angle), turn) + tall * (20 - 14 * close),
-        25 - 15 * turn + close * 2, 11 + (1 - turn) * (147 - 75 * t) + distance * Math.sin(angle) - 13 * close);
-      cam.lookAt(0, 12 + 3.6 * close, 7 + (1 - turn) * (82 - 50 * t) - 10 * close);
-      cam.rotateZ(.095 * Math.sin(turn * Math.PI) - .11 * close);
+      const distance = (161 - 92 * advance - 55 * close + 11 * release) * (1 + .32 * tall);
+      const x = -(14 - 8 * tall) * (1 - advance) - 5 * advance * (1 - close);
+      const y = 12 + 3.6 * close;
+      const z = 3 - 6 * close;
+      cam.position.set(x + .46 * distance, y + 14 * (1 - advance) - 3.8 * close, z + distance);
+      cam.lookAt(x, y, z);
     } else if (t < .64) {
       cam.position.set(2, 13, 20 - t * 5); cam.lookAt(0, 14, 0);
     } else if (h < .08) {

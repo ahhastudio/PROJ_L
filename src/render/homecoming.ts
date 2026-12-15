@@ -1,14 +1,38 @@
 import * as T from 'three';
-import type { Party } from './actors';
+import type { Party, PartyMember } from './actors';
+import { Bed } from './bed';
 import { bedroom } from './bedroom';
 import type { Stage } from './scene';
 
 const ease = T.MathUtils.smoothstep;
 
-/** 도입과 같은 침실. 창문 너머로만 폭죽이 보인다. */
+const BEDS = {
+  sword:  { x: -1.85, y: .5, z: 0, yaw: 0, at: -2, color: 0xe65343 },
+  archer: { x: .42, y: .19, z: -.03, yaw: -.08, at: 1.09, color: 0x368677 },
+  mage:   { x: -1.68, y: .19, z: 2.72, yaw: .08, at: 1.59, color: 0x624986 },
+  priest: { x: .56, y: .19, z: 2.65, yaw: -.11, at: 2.09, color: 0xd78236 },
+};
+
+function sleepMark() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.font = 'italic 900 97px sans-serif';
+  ctx.lineJoin = 'round'; ctx.textAlign = 'center';
+  ctx.lineWidth = 14; ctx.strokeStyle = '#2b183a'; ctx.fillStyle = '#fff3aa';
+  ctx.strokeText('Z', 60, 98); ctx.fillText('Z', 60, 98);
+  const map = new T.CanvasTexture(canvas);
+  map.colorSpace = T.SRGBColorSpace;
+  return new T.SpriteMaterial({ map, depthWrite: false });
+}
+
+/** 폭죽이 터지는 동안 이불을 하나씩 덮고, 마지막에는 네 자리를 한 화면에 담는다. */
 export class Homecoming {
-  private readonly room = bedroom();
+  private readonly room = bedroom(true);
+  private lastTime = 0;
   readonly scene = this.room.scene;
+  private readonly mark = sleepMark();
+  private readonly sleepers: { hero: PartyMember; bed: Bed; zzz: T.Sprite[] }[] = [];
   private readonly sky = document.createElement('canvas');
   private readonly fireworks = new T.CanvasTexture(this.sky);
   private readonly glass = new T.MeshBasicMaterial({ map: this.fireworks });
@@ -19,11 +43,16 @@ export class Homecoming {
     this.room.sky.material = this.glass;
     this.room.sunDisc.visible = this.room.shadow.visible = false;
     this.room.sun.color.setHex(0xffbc87);
-    const bed = party.bed.group;
-    bed.visible = true; bed.position.set(-1.85, .5, 0); bed.rotation.set(0, 0, 0);
-    this.scene.add(bed);
-    for (const { actor, cls } of party.members) {
-      this.scene.add(actor.object);
+    for (const hero of party.members) {
+      const { actor, cls } = hero, place = BEDS[cls];
+      const bed = cls === 'sword' ? party.bed : new Bed(party.bed);
+      if (cls !== 'sword') this.room.futon(place.x, place.z, place.yaw, place.color);
+      bed.group.visible = true;
+      bed.group.position.set(place.x, place.y, place.z);
+      bed.group.rotation.set(0, place.yaw, 0);
+      const zzz = [new T.Sprite(this.mark), new T.Sprite(this.mark)];
+      this.scene.add(bed.group, actor.object, ...zzz);
+      this.sleepers.push({ hero, bed, zzz });
       actor.object.visible = true;
       actor.play('idle');
       actor.setBed?.(cls === 'sword');
@@ -33,28 +62,36 @@ export class Homecoming {
   }
 
   update(t: number, dt: number, cam: T.PerspectiveCamera): void {
-    const pull = ease(t, 1.2, 2.7);
+    const pull = ease(t, 0, 2.75);
+    const jumped = t - this.lastTime > .4;
+    this.lastTime = t;
     this.room.drift(t);
     this.bursts(t);
-    this.party.bed.update(2 + t);
-    if (t > 2.42) this.party.bed.coverHead(ease(t, 2.42, 2.95));
-    let i = 0;
-    for (const { actor, cls } of this.party.members) {
-      if (cls === 'sword') {
-        actor.object.position.set(-1.85, .5, 0);
-        actor.object.rotation.y = 0;
-      } else {
-        const hop = Math.max(0, Math.sin(9 * t - i * 1.9));
-        actor.object.position.set(-.22 + i * 1.18, .37 * hop, -.45 + .21 * i);
-        actor.object.rotation.y = -.28 - .19 * i;
-        i++;
-      }
-      actor.update(dt);
+    for (const { hero: { actor, cls }, bed, zzz } of this.sleepers) {
+      const { x, y, z, yaw, at } = BEDS[cls], age = t - at;
+      const settle = ease(age, -.52, 0);
+      const hop = .22 * Math.sin(Math.PI * settle);
+      actor.object.position.set(x + .24 * (1 - settle), y + hop, z + .48 * (1 - settle));
+      actor.object.rotation.y = yaw - .52 * (1 - settle);
+      actor.setCheering?.(age < 0);
+      actor.setBed?.(age >= 0);
+      // 건너뛴 첫 프레임에도 눕는 동작을 끝낸다.
+      actor.update(jumped ? .45 : dt);
+      bed.update(Math.max(0, age));
+      zzz.forEach((sprite, i) => {
+        const phase = (age - .7 - i * .87) / 1.74;
+        sprite.visible = phase > 0;
+        if (!sprite.visible) return;
+        const k = phase % 1;
+        sprite.position.set(x + Math.sign(x) * (.47 + .39 * k), y + .85 + k * .41, z - .37 - k * .47);
+        sprite.scale.setScalar(.32 * Math.sin(Math.PI * k) ** .5);
+      });
     }
-    cam.fov = Math.min(87, (44 - 9 * pull) * Math.max(1, 1.32 / cam.aspect));
+    const tall = Math.max(0, Math.min(1, (1.25 - cam.aspect) / .75));
+    cam.fov = 46 + tall * 20;
     cam.updateProjectionMatrix();
-    cam.position.set(1.64 - 2.3 * pull, 2.21 + 1.24 * pull, 5.13 - 2.44 * pull);
-    cam.lookAt(-.12 - 1.67 * pull, 1.19 - .22 * pull, -.27);
+    cam.position.set(-.85 + .39 * pull, 2.53 + (4.84 + 1.38 * tall) * pull, 2.65 + 2.93 * pull);
+    cam.lookAt(-1.63 + 1.04 * pull, 1.09 - .48 * pull, 1.15 * pull);
   }
 
   private bursts(t: number): void {
@@ -86,6 +123,7 @@ export class Homecoming {
       actor.object.visible = visible;
       actor.setBed?.(false); actor.setCheering?.(false); actor.update(.5);
     }
+    this.mark.map?.dispose(); this.mark.dispose();
     this.fireworks.dispose(); this.glass.dispose(); this.room.dispose();
   }
 }
