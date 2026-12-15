@@ -9,11 +9,17 @@ const stories = [
   { id: 'raid', name: '마왕의 습격 명령' },
   { id: 'guardian', name: '사방신 각성' },
 ] as const;
+const landmarks = [
+  { id: 'kingdom', name: '왕의 역습' },
+  { id: 'dragon', name: '잠자는 용의 코끝' },
+  { id: 'tree', name: '세계수의 선물' },
+  { id: 'bones', name: '일어나라' },
+] as const;
 const attacks = unions.map(({ id, members }) => ({
   id, name: members.map(c => names[c as ClassId]).join(' · '),
   cast: members as ClassId[],
 }));
-const scenes = [...stories, ...attacks, { id: 'ending', name: '마왕의 최후' } as const];
+const scenes = [...stories, ...landmarks, ...attacks, { id: 'ending', name: '마왕의 최후' } as const];
 const byId = (id: string) => document.getElementById(id)!;
 const link = (id: string) => '?scene=' + encodeURIComponent(id);
 
@@ -30,6 +36,7 @@ function poster(id: string, title: string, art: string, parent: string) {
 
 function library() {
   for (const s of stories) poster(s.id, s.name, s.id, 'stories');
+  for (const s of landmarks) poster(s.id, s.name, s.id, 'landmarks');
   for (const size of [2, 3, 4]) {
     const choices = attacks.filter(a => a.cast.length === size);
     const title = size + '인 합동기';
@@ -75,7 +82,7 @@ async function theater(index: number) {
   };
   try {
     const ui = byId('ui');
-    if (scene.id === 'opening' || scene.id === 'raid') {
+    if (!('cast' in scene) && scene.id !== 'hire' && scene.id !== 'guardian' && scene.id !== 'ending') {
       // 만화는 게임 월드나 3D 에셋을 불러오지 않는다.
       const { playComic } = await import('./comic-preview');
       playComic(scene.id, ui, finish);

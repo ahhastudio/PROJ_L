@@ -14,6 +14,7 @@ import { REGIONS, regionColor, type RegionColor } from '../sim/regions';
 import { FOG_BINS } from '../sim/fog';
 import { ICON } from './hud';
 import { closedPath } from './ink-shape';
+import { monsterHp } from '../sim/spawn';
 import { mapPoint } from './minimap';
 
 const TAU = Math.PI * 2;
@@ -66,7 +67,7 @@ const shapeOf = (svg: string): Path2D => new Path2D(/ d="([^"]+)"/.exec(svg)![1]
 export class WorldMap {
   readonly el = document.createElement('dialog');
   readonly density = new DensityMap();
-  onAim?: (x: number, y: number, name: string) => void;
+  onAim?: (x: number, y: number, name: string, hp?: string) => void;
   private readonly targets = document.createElement('div');
   private readonly levels = document.createElement('button');
   private levelView = false;
@@ -225,18 +226,20 @@ export class WorldMap {
     this.levels.textContent = this.levelView ? tr('‹ Landmarks') : tr('Regions {0}/{1}  ›', v.regionsCleared?.length ?? 0, REGIONS.length);
     this.levels.setAttribute('aria-pressed', String(this.levelView));
     this.hint.textContent = prompt;
-    const target = (px: number, py: number, x: number, y: number, name: string, done = false) => {
+    const target = (px: number, py: number, x: number, y: number, name: string, done = false, maxHp?: number) => {
       const aim = this.density.canAim && this.onAim && !done;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.style.left = cx + px + 'px';
       btn.style.top = cy + py + 'px';
       btn.classList.toggle('inspect', !aim);
-      const label = (aim ? tr('Aim at {0}', tr(name)) : (done ? '✓ ' : '') + tr(name)) + ' · ' + formatDistance(Math.round(Math.hypot(x, y)));
+      // Round up instead of abbreviating a near miss as enough damage.
+      const hp = maxHp && !done ? 'HP ' + Math.ceil(maxHp).toLocaleString('en-US') : undefined;
+      const label = (aim ? tr('Aim at {0}', tr(name)) : (done ? '✓ ' : '') + tr(name)) + ' · ' + formatDistance(Math.round(Math.hypot(x, y))) + (hp ? ' · ' + hp : '');
       btn.setAttribute('aria-label', label);
       btn.onfocus = btn.onmouseenter = () => { this.hint.textContent = label; };
       btn.onblur = btn.onmouseleave = () => { this.hint.textContent = prompt; };
-      btn.onclick = () => { if (aim) this.onAim?.(x, y, name); else this.hint.textContent = label; };
+      btn.onclick = () => { if (aim) this.onAim?.(x, y, name, hp); else this.hint.textContent = label; };
       this.targets.append(btn);
     };
     // 표식
@@ -259,11 +262,12 @@ export class WorldMap {
         const b = Math.atan2(wd.x, wd.y), r = Math.hypot(wd.x, wd.y);
         if (!seen(b, r)) continue;
         const p = at(b, r), done = v.wondersDone.includes(wd.id);
-        target(p.x, p.y, wd.x, wd.y, WONDER_NAME[wd.id], done);
+        target(p.x, p.y, wd.x, wd.y, WONDER_NAME[wd.id], done, monsterHp(wd.type, r, this.data));
         this.badge(p.x, p.y, this.shape.wonder[wd.id], done ? '#b9b4ac' : '#7fe0c8', done ? big * .62 : big, done);
       }
       const keep = at(Math.PI, this.data.zones.humanCastleAt);
-      if (!v.castleFallen) target(keep.x, keep.y, 0, -this.data.zones.humanCastleAt, 'Human Castle');
+      if (!v.castleFallen) target(keep.x, keep.y, 0, -this.data.zones.humanCastleAt, 'Human Castle', false,
+        monsterHp('humanCastle', this.data.zones.demonLordAt, this.data));
       this.badge(keep.x, keep.y, this.shape.castle, v.castleFallen ? '#b9b4ac' : '#8fc0ff', big * 1.1, v.castleFallen);
       this.label('Human Castle', keep.x, keep.y + big * 0.9, INK, PAPER);
       if (v.seals || v.demonLordDefeated || seen(0, this.max - 1)) {

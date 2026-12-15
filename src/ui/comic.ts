@@ -1,14 +1,18 @@
+import type { LandmarkEvent } from '../sim/landmark-events';
 import type { Cue, SoundOutput } from '../audio/mixer';
 import './raid-order.css';
 
 type Panel = {
   seconds: number;
-  effect?: (art: HTMLElement) => (seconds: number) => void;
+  hush?: boolean;
+  /** Delay sound and dialogue together. Turning the page cancels both. */
+  cueAt?: number;
+  effect?: (art: HTMLElement, audio: SoundOutput) => (seconds: number) => void;
   sounds?: readonly (readonly [Cue, number, number])[];
 } & ({ voice: string; line: string } | { voice?: never; line?: never });
 
-interface Story {
-  kind: 'opening' | 'raid';
+export interface Story {
+  kind: 'opening' | 'raid' | LandmarkEvent;
   title: string;
   art: string;
   panels: readonly [Panel, Panel, Panel, Panel];
@@ -22,6 +26,7 @@ export class Comic {
   private index = -1;
   private elapsed = 0;
   private next = false;
+  private cued = false;
   private done = false;
   private effect?: (seconds: number) => void;
 
@@ -50,6 +55,8 @@ export class Comic {
     parent.append(root);
   }
 
+  get hushed(): boolean { return !!this.story.panels[this.index]?.hush; }
+
   key(code: string): void {
     if (code === 'Escape') this.done = true;
     else if (code === 'Space' || code === 'Enter') this.advance();
@@ -75,7 +82,12 @@ export class Comic {
     this.root.dataset.panel = String(i);
     this.root.querySelectorAll('.ro-steps i').forEach((step, k) => step.classList.toggle('read', k <= i));
     const panel = this.story.panels[i];
-    this.effect = panel.effect?.(art);
+    this.effect = panel.effect?.(art, this.audio);
+    this.cued = false;
+  }
+
+  private cue(panel: Panel): void {
+    this.cued = true;
     for (const cue of panel.sounds ?? []) this.audio.play(...cue);
     if (!panel.line) return;
     const bubble = document.createElement('div');
@@ -86,14 +98,14 @@ export class Comic {
     const line = document.createElement('strong');
     line.textContent = this.translate(panel.line);
     bubble.append(speaker, line);
-    stage.append(bubble);
+    this.root.querySelector('.ro-stage')!.append(bubble);
   }
 
   /** Finish on a game tick so the click that turns the page cannot place a hero. */
   update(dt: number): boolean {
     this.elapsed += dt;
     if (!this.done && this.index < 0) {
-      if (!this.sheet.complete && this.elapsed < 3) return false;
+      if (!this.sheet.complete && this.elapsed < 12) return false;
       if (!this.sheet.naturalWidth) this.done = true;
     }
     if (!this.done && (this.index < 0 || this.next || this.elapsed >= this.story.panels[this.index].seconds)) {
@@ -103,7 +115,11 @@ export class Comic {
       else this.done = true;
     }
     if (this.done) this.root.remove();
-    else this.effect?.(this.elapsed);
+    else {
+      const panel = this.story.panels[this.index];
+      if (!this.cued && this.elapsed >= (panel.cueAt ?? 0)) this.cue(panel);
+      this.effect?.(this.elapsed);
+    }
     return this.done;
   }
 }

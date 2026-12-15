@@ -321,3 +321,31 @@ body:has(.touch-ui.on) .hud-tree-key { display: none; }
 /* 새 게임의 첫 발사와 강화 안내 */
 .hud-hint { position: absolute; top: 9%; left: 50%; transform: translateX(-50%) rotate(-1deg); padding: .44em 1em; color: var(--ink); background: var(--sheet); border: 3px solid var(--ink); border-radius: var(--wob); box-shadow: var(--drop); font-size: clamp(13px, 2.35vh, 26px); text-align: center; pointer-events: none; }
 @media (max-aspect-ratio: 1/1) { .hud-hint { top: 24%; width: 75%; font-size: 15px; } }
+
+.hud-reset-source, .hud-reset-flash {
+  position: absolute; z-index: 8; pointer-events: none;
+  animation: reset-fade 1.9s both;
+}
+.hud-reset-source {
+  display: flex; align-items: center; gap: 6px; white-space: nowrap;
+  bottom: calc(100% + 9px); align-self: center;
+  color: #b5ffda; background: #132837; padding: 3px 10px;
+  border: 2px solid #77f5bb; border-radius: 10px 6px; box-shadow: 2px 3px #181324;
+  font-size: clamp(12px,1.1vw,16px); font-weight: 900;
+}
+.hud-reset-source img { width: 2em; height: 2em; }
+.hud-reset-flash {
+  inset: -3px; border-radius: inherit;
+  box-shadow: inset 0 0 0 3px #6affae, 0 0 12px 3px #41e796;
+  display: flex; align-items: end; justify-content: center;
+}
+.hud-reset-flash b {
+  font: 1000 clamp(10px,1.1vw,14px)/1.1 system-ui,sans-serif; letter-spacing: -.04em;
+  color: #091e25; background: #87ffc1; border: 2px solid #102532;
+  padding: 1px 3px; border-radius: 4px; transform: rotate(-5deg);
+}
+@keyframes reset-fade { 0%,100% {opacity:0} 9%,78% {opacity:1} }
+@media (prefers-reduced-motion: no-preference) {
+  .hud-reset-flash b { animation: reset-bounce .32s ease-out; }
+  @keyframes reset-bounce { 0% {scale:.5} 56% {scale:1.18} }
+}
