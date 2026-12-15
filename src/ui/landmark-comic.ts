@@ -36,6 +36,29 @@ function drift(kind: 'leaf' | 'soul' | 'ember') {
   };
 }
 
+function honorGuard(fallen: boolean) {
+  return (art: HTMLElement, audio: SoundOutput) => {
+    const motes = drift('soul')(art);
+    const { mark, reduced } = layer(art);
+    const eyes = [549, 623].map(x => ({
+      x, glow: mark('<ellipse rx="24" ry="14" fill="#18fffa" opacity=".34"/><path d="M-32 0L-8 -3L0 -12L8 -3L32 0L8 3L0 12L-8 3Z" fill="#e4ffff"/>'),
+    }));
+    let sounded = false;
+    return (t: number) => {
+      motes(t);
+      if (!sounded && t >= .44) {
+        sounded = true;
+        audio.play('lock', .35, .65);
+      }
+      if (reduced) return;
+      const light = Math.sin(Math.PI * unit((t - .35) / .74));
+      for (const eye of eyes) eye.glow(eye.x, 148, light, 0, light);
+      // A lethal first strike ends the vision here, without starting a skeleton raid.
+      if (fallen) art.style.opacity = String(1 - unit((t - 1.63) / .78));
+    };
+  };
+}
+
 function story(kind: LandmarkEvent, fallen: boolean): Story {
   switch (kind) {
     case 'kingdom': return { kind, title: 'Human Castle', art: kingdom, panels: [
@@ -58,9 +81,10 @@ function story(kind: LandmarkEvent, fallen: boolean): Story {
     ] };
     case 'bones': return { kind, title: "Giant's Bones", art: bones, panels: [
       { seconds: 1.46, effect: swordWave(304, 365, 16, .85, ['stone', .54, .8]) },
-      { seconds: 1.85, voice: 'Ancient Giant', line: 'Rise, my army!', effect: drift('soul'), sounds: [['boss', .42, .77]] },
-      { seconds: 1.38, effect: drift('soul'), sounds: [['stone', .44, 1.38], ['rush', .41, .86]] },
-      { seconds: 2.4, voice: 'Skeleton', line: fallen ? 'Forget the sword! RUN!' : 'Wait! I’m still putting myself together!', sounds: [['pack', .55, 1.25]] },
+      { seconds: 1.65, hush: true, effect: drift('soul'), sounds: [['boss', .4, .72]] },
+      { seconds: 2.38, hush: true, cueAt: .76, voice: 'Ancient Giant', line: 'Arise.',
+        effect: drift('soul'), sounds: [['echo', .47, .58], ['pulse', .37, .65]] },
+      { seconds: 2.5, effect: honorGuard(fallen), sounds: [['assemble', .51, .7], ['hit', .39, .64]] },
     ] };
   }
 }

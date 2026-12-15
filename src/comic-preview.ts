@@ -10,7 +10,8 @@ export function playComic(kind: 'opening' | 'raid' | LandmarkEvent, ui: HTMLElem
   try { setLanguage(loadOptions(window.localStorage).language); } catch { setLanguage('en'); }
   const audio = new GameAudio(.7, .7);
   audio.unlock();
-  audio.score(kind === 'opening' || kind === 'tree' ? 'quiet' : 'lord');
+  const score = kind === 'opening' || kind === 'tree' ? 'quiet' : 'lord';
+  audio.score(score);
   const comic = kind === 'opening' ? new Opening(ui, audio, tr) :
     kind === 'raid' ? new RaidOrder(ui, audio, tr) : new LandmarkComic(ui, audio, tr, kind);
   function key(e: KeyboardEvent) {
@@ -23,8 +24,10 @@ export function playComic(kind: 'opening' | 'raid' | LandmarkEvent, ui: HTMLElem
   const frame = (now: number) => {
     const dt = Math.min(.1, (now - last) / 1000);
     last = now;
-    if (!comic.update(dt)) requestAnimationFrame(frame);
-    else {
+    if (!comic.update(dt)) {
+      audio.score(score, comic.hushed);
+      requestAnimationFrame(frame);
+    } else {
       window.removeEventListener('keydown', key);
       audio.setVolume(0);
       done();

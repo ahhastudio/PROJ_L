@@ -13,7 +13,7 @@ const landmarks = [
   { id: 'kingdom', name: '왕의 역습' },
   { id: 'dragon', name: '잠자는 용의 코끝' },
   { id: 'tree', name: '세계수의 선물' },
-  { id: 'bones', name: '거인의 기상 명령' },
+  { id: 'bones', name: '일어나라' },
 ] as const;
 const attacks = unions.map(({ id, members }) => ({
   id, name: members.map(c => names[c as ClassId]).join(' · '),
