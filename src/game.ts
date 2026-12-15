@@ -530,9 +530,33 @@ export class Game {
     requestAnimationFrame(this.frame);
   }
 
+  private previewEnd?: () => void;
+
+  /** 컷씬 모아보기 전용. 임시 진행에서 실제 합류·각성·발사 경로를 한 번만 재생한다. */
+  playPreview(scene: 'hire' | 'guardian' | 'attack' | 'ending', cast: readonly ClassId[], done: () => void): void {
+    this.audio.unlock();
+    this.start();
+    this.input.suspend();
+    this.previewEnd = done;
+    if (scene === 'hire' || scene === 'guardian') {
+      this.unlocks = new Unlocks(this.stage, this.world, this.party, this.audio, this.uiRoot);
+      this.unlocks.start(cast.map(cls => ({ kind: scene, cls })), this.stats.union.beasts ?? [], this.opts.touch, this.stats.union.spiritLevels);
+      return;
+    }
+    this.debugSpectacleTier(4);
+    if (cast[0] !== this.party.main) this.applyMain(cast[0]);
+    for (const cls of cast.slice(1)) this.pick.press(cls, this.progress, this.stats);
+    this.debugFire(scene === 'ending' ? 0 : 324 * Math.PI / 180, 1);
+  }
+
   // ---------- 프레임 ----------
 
   private readonly frame = (now: number): void => {
+    if (this.previewEnd && !this.unlocks?.playing && (this.flow.mode === 'yard' || this.flow.mode === 'result' || this.finale?.done)) {
+      this.audio.setVolume(0);
+      this.previewEnd();
+      return;
+    }
     // 스크린샷 도구(?shot=1)가 찍는 동안은 게임을 멈추고 빈 프레임만 돈다(무거운 렌더가 화면 캡처를 굶기지 않게).
     // 풀리면 그대로 이어서 진행한다. 다른 경우에는 이 전역을 따르지 않는다.
     if (this.opts.shot && window.__shotFreeze) {
