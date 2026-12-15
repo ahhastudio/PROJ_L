@@ -22,7 +22,16 @@ export function spinBy(facing: number, steps: number): number {
   return Math.atan2(Math.sin(a), Math.cos(a));
 }
 
-/** 휠 굴림을 칸 수로: 아래로 +1, 위로 -1 */
-export function wheelSteps(deltaY: number): number {
-  return Math.sign(deltaY);
+/** 잔 굴림이 이만큼 모이면 한 칸 */
+const NOTCH = 100;
+
+/**
+ * 휠 굴림을 칸 수로: 아래로 +, 위로 -. 마우스 휠의 한 칸(큰 굴림)은 그대로 한 칸이고,
+ * 터치패드·고해상도 휠의 잔 굴림은 carry에 모아 NOTCH마다 한 칸. 방향을 바꾸면 모은 것을 버린다.
+ */
+export function wheelTurn(carry: number, deltaY: number): { steps: number; carry: number } {
+  if (!deltaY) return { steps: 0, carry };
+  if (Math.abs(deltaY) >= NOTCH / 2) return { steps: Math.sign(deltaY), carry: 0 };
+  const sum = (Math.sign(carry) === -Math.sign(deltaY) ? 0 : carry) + deltaY, steps = Math.trunc(sum / NOTCH) + 0;
+  return { steps, carry: sum - steps * NOTCH };
 }
