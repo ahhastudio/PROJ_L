@@ -4,6 +4,19 @@ These excerpts are from [CC0 1.0](https://creativecommons.org/publicdomain/zero/
 
 Run `python3 tools/bake-sfx.py` from the repository with NumPy and SciPy installed. The game loads its effects from `src/audio/effects.wav` and `src/audio/clips.json`. Each cue lists one or more pairs of start frame and frame count. Repeated sounds rotate through the pairs in order. The source clips and build script stay out of the runtime bundle.
 
+## [Pop sounds](https://opengameart.org/content/pop-sounds-0)
+
+These Sound Effects created by EZduzziteh from OpenGameArt.org. CC0 1.0.
+`bubble1/2/3/6/8.wav` use the corresponding complete `pop1/2/3/6/8.wav` files,
+downmixed to mono at 24 kHz with a 50 Hz high-pass and a 6.8 kHz low-pass.
+The game combines them with impact textures and soft plucked notes.
+
+## [Forest Ambience](https://opengameart.org/content/forest-ambience)
+
+TinyWorlds, CC0 1.0. The stereo loop plays in the yard, at the title and on returning home.
+Rebuild the runtime copy from the original download with
+`ffmpeg -i Forest_Ambience.mp3 -af "highpass=f=105,lowpass=f=6100,volume=22dB,aresample=24000" -ac 2 -b:a 80k -map_metadata -1 src/audio/yard.mp3`.
+
 ## [Swishes Sound Pack](https://opengameart.org/content/swishes-sound-pack)
 
 artisticdude

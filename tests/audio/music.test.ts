@@ -15,7 +15,7 @@ function playback() {
 
 it('마당, 타이틀, 메뉴 사이에서는 곡을 다시 시작하지 않고 마스터 음량을 따른다', () => {
   const { music, ctx, sources } = playback();
-  for (const scene of ['title', 'yard', 'quiet', 'quiet', 'yard'] as const) music.change(scene);
+  for (const scene of ['title', 'yard', 'quiet', 'quiet', 'yard', 'rest', 'yard'] as const) music.change(scene);
   expect(sources).toHaveLength(1);
   expect(sources[0].value.loop).toBe(true);
   music.setVolume(0);

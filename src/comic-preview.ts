@@ -21,7 +21,7 @@ export function playComic(kind: 'opening' | 'raid', ui: HTMLElement, done: () =>
     if (!comic.update(dt)) requestAnimationFrame(frame);
     else {
       window.removeEventListener('keydown', key);
-      audio.score('quiet');
+      audio.setVolume(0);
       done();
     }
   };

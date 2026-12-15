@@ -80,15 +80,25 @@ def chime(key, notes, gap=.065, decay=.105):
     save(key, y)
 
 
-# Menu feedback and the coin pickup use the same bright D-major palette.
-chime('tap', [740, 988], .023, .033)
-chime('join', [440, 659, 880])
-chime('leave', [659, 440], .045, .07)
+# A plucked, felt-damped D major palette shared by the menu and the yard.
+def pluck(notes, gap, decay, length):
+    y = np.zeros(round(HZ * length))
+    u = clock(decay * 5)
+    for i, f in enumerate(notes):
+        tone = sum(a * np.sin(TAU*f*n*u) * envelope(u, decay / n**.8, .004)
+                   for n, a in [(1, 1), (2, .21), (3.02, .09), (5.2, .035)])
+        add(y, i*gap, tone * .84**i)
+    return 0, y / level(y)
+
+
+chime('tap', [493.88], .018, .037)
+chime('join', [369.99, 554.37], .06, .082)
+chime('leave', [369.99, 293.66], .055, .061)
 chime('denied', [185, 146.83], .062, .043)
-chime('coin', [1244, 1865], .045, .059)
-chime('upgrade', [587, 740, 880, 1175], .055)
+chime('coin', [880, 1174.66], .05, .047)
+chime('upgrade', [369.99, 440, 587.33], .057)
 chime('hire', [293.66, 440, 587, 740, 880, 1175], .076, .18)
-chime('ready', [880, 1319, 1760], .045, .123)
+chime('ready', [440, 659.25, 880], .044, .092)
 chime('best', [587, 880, 1175, 1480], .106, .21)
 chime('victory', [293.66, 440, 587, 880, 740, 880, 1175], .123, .25)
 chime('defeat', [392, 329.63, 293.66, 220, 196], .145, .25)
@@ -103,8 +113,8 @@ save('warning', y)
 
 # Continuous beds. Integer cycles for the hum and a wrapped noise crossfade.
 t = clock(1)
-save('charge', (.78 + .22*np.cos(8*TAU*t)) * sum(np.sin(TAU*f*t)*a for f, a in
-     [(146, 1), (147, .38), (294, .54), (440, .26), (586, .12)]), True)
+save('charge', (.86 + .14*np.cos(2*TAU*t)) * sum(np.sin(TAU*f*t)*a for f, a in
+     [(147, .8), (220, .46), (294, .27), (440, .11)]), True)
 t = clock(1.6)
 y = noise(t, 56, 310) + .25 * noise(t, 380, 1500) + .11 * noise(t, 2200, 5800)
 k = HZ // 5
@@ -230,9 +240,17 @@ def mix(key, length, synthetic, *layers, base=None):
 for foot in ('boot', 'step'):
     mix('step', .19, .4, layer(foot, .87, 1.12))
 
+# Each repeat has a slightly different, short attack. No hard metallic click.
+for pop, rate in [('bubble2', .86), ('bubble1', .89), ('bubble8', .78)]:
+    mix('tap', .135, .27, layer(pop, .75, rate), layer('tap', .26, 1.36))
+for notes in [(739.99, 880), (587.33, 880), (659.25, 987.77)]:
+    mix('coin', .24, .1, pluck(notes, .043, .046, .24), layer('bubble1', .24, 1.1))
+mix('upgrade', .53, .13, pluck([369.99, 554.37, 739.99], .064, .116, .53),
+    layer('bubble6', .32, .82), layer('grace', .16, 1.28, .045))
+
 # Separate the four heroes by attack shape as well as pitch.
 for swish, metal, rate in [('swipe', 'steel', .81), ('swing', 'ring', .71), ('whip', 'slash', .86)]:
-    mix('sword', .56, .52, layer(swish, 1, rate), layer(metal, .39, rate, .028),
+    mix('sword', .56, .36, layer(swish, 1, rate), layer(metal, .19, rate, .028),
         layer('gale', .37, 1.58, .01))
 for string, air, rate in [('bow', 'flick', 1.06), ('twang', 'swipe', 1.22), ('bow2', 'swing', 1.15)]:
     mix('archer', .41, .09, layer(string, .96, .8), layer('fletch', .37, rate),
@@ -241,9 +259,9 @@ for flame, rate in [('burst', 1.12), ('flare', 1.25), ('flame', 1.14)]:
     mix('mage', .74, .45, layer(flame, 1, rate), layer('crack', .43, 1.52),
         layer('swipe', .66, .7))
 for light, rate in [('bless', 1.31), ('heal', 1.19), ('grace', 1.34)]:
-    mix('priest', .8, .78, layer(light, .87, rate), layer('swing', .7, .76))
+    mix('priest', .8, .36, layer(light, .58, rate * .85), layer('swing', .81, .76))
 mix('sanctuary', 1.17, .87, layer('bless', .63, .87), layer('grace', .42, 1.17, .14))
-mix('ready', .55, .83, layer('heal', .58, 1.6), layer('ring', .23, 1.03))
+mix('ready', .55, .44, layer('heal', .5, 1.29), pluck([440, 659.25], .066, .13, .55))
 
 # Cut-ins and releases. The late arrival keeps the comic pitch bend.
 mix('slice', .34, .42, layer('whip', 1, 1.21), layer('steel', .54, 1.18))
@@ -267,10 +285,10 @@ mix('assemble', .77, .68, layer('spark', .78, 1.6), layer('rise', .51, 1.12))
 mix('rush', 1.16, .44, layer('surge', .61, 1.17), layer('gale', .87, .96), layer('sub', .63))
 
 # Keep rapid hits brief so a dense wave leaves room for the next launch.
-for hit, heavy, air, speed in [('knock', 'thump', 'flick', 1.16), ('punch', 'thud', 'swipe', 1.08),
-                               ('tap', 'slam', 'swing', 1.29)]:
+for hit, pop, air, speed in [('knock', 'bubble3', 'flick', 1.16), ('punch', 'bubble6', 'swipe', 1.08),
+                             ('tap', 'bubble8', 'swing', 1.29)]:
     mix('hit', .18, .41, layer(hit, 1, speed), layer(air, .32, speed), layer('snap', .23, speed))
-    mix('pop', .29, .76, layer(heavy, 1, speed), layer('chips', .27, speed, .012))
+    mix('pop', .25, .34, layer(pop, .9, speed * .74, .009), layer(hit, .31, speed), layer(air, .17, speed, .03))
 mix('boss', .68, .37, layer('grunt', .98, .88), layer('thud', 1), layer('earth', .76, 1.16))
 for crack, fall, rock, rate in [('snap', 'wood', 'rubble', .87), ('split', 'planks', 'rocks', 1.04)]:
     mix('wood', .48, .17, layer('log', .73, rate), layer(crack, .84, .68 * rate),
@@ -294,6 +312,17 @@ for freq, gain, decay in [(129, .49, .062), (203, 1, .043), (337, .65, .029),
     tap += gain * np.sin(TAU * freq * t) * np.exp(-t / decay)
 save('doorKnock', tap)
 takes['doorKnock'] = [synth.pop('doorKnock')]
+
+# The pack arrives together, then hands off to the merge. The last chord
+# dissolves with the light before the separate castle collapse.
+mix('pack', 1.54, .1, layer('gale', .72, .88), layer('snarl', .46, .86, .06),
+    layer('earth', .6, 1.05, .21), layer('flare', .33, .84, .38),
+    layer('growl', .5, .91, .55), layer('rise', .45, .95, .86), base='rush')
+u = clock(2.9)
+shine = wind(u, 1950) + sum(.22*np.sin(TAU*f*u) for f in (146.83, 220, 293.66, 440.25)) * np.sin(np.pi*u/2.9)**2
+mix('pierce', 2.93, .18, layer('thud', .87), layer('thunder', .86, .93, .075),
+    layer('surge', .62, .78, .13), (0, shine * (.49 / level(shine))),
+    layer('grace', .29, .71, .86), layer('heal', .26, .86, 1.39), base='finale')
 
 bank, cues, cursor = [], {}, 0
 for key in dict.fromkeys([*synth, *takes]):
