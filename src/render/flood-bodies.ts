@@ -1,4 +1,4 @@
-// 무리를 그리는 몸: 그림은 자기 몬스터가 실제로 움직인 만큼 그대로 움직인다(순간 이동 없음).
+// 무리를 그리는 몸: 그림은 자기 몬스터의 걸음을 부드럽게 따라 걷는다(순간 이동·멈칫 없음).
 // 계산에서 한 칸에 몸이 들어가는 만큼만 서므로 모든 마리를 그리고, 그린 몸끼리만 살짝 밀어내 겹치지 않게 한다.
 import { BODY, HALF, WIDTH } from '../sim/flood';
 
@@ -10,6 +10,12 @@ const PULL = .12;
 const RELAX = .9;
 /** 한 박자에 흐려지거나 나타나는 양(5박자 = 0.25초) */
 const FADE = .2;
+/** 한 박자에 걸음 빠르기를 실제 걸음 쪽으로 맞추는 몫(작을수록 부드럽다) */
+const SMOOTH = .25;
+/** 밀려난 만큼을 다음 걸음에 얹는 몫(밀리고 되돌아오는 떨림을 막는다) */
+const CARRY = .8;
+/** 제 걸음으로 걸을 때 한 박자에 가는 거리(m, 8 m/s ÷ 20박자보다 조금 짧게) */
+const STRIDE = .35;
 /** 한 칸에서 살펴보는 몸의 수 상한 */
 const MANY = 12;
 /** 한 박자에 밀어내는 횟수 */
@@ -29,10 +35,14 @@ export class FloodBodies {
   readonly d: Float32Array;
   /** 0(안 보임)~1(다 보임) */
   readonly vis: Float32Array;
+  /** 걷는 빠르기 0(서 있음)~1(제 걸음). 기다리는 마리는 제자리 달리기 대신 멈춰 선다. */
+  readonly pace: Float32Array;
   private readonly shown: Uint8Array;
   private readonly px: Float32Array;
   private readonly pd: Float32Array;
   private readonly ox: Float32Array;
+  private readonly vx: Float32Array;
+  private readonly vd: Float32Array;
   private readonly od: Float32Array;
   private readonly head = new Int32Array(COLS * ROWS);
   private readonly next: Int32Array;
@@ -40,24 +50,28 @@ export class FloodBodies {
 
   /** solid(x, d): 그 자리가 벽이면 true. 밀려서 벽 속으로 들어가지 않게 한다. */
   constructor(count: number, private readonly solid: (x: number, d: number) => boolean = () => false) {
-    this.x = new Float32Array(count); this.d = new Float32Array(count); this.vis = new Float32Array(count);
+    this.x = new Float32Array(count); this.d = new Float32Array(count); this.vis = new Float32Array(count); this.pace = new Float32Array(count);
     this.shown = new Uint8Array(count);
     this.px = new Float32Array(count); this.pd = new Float32Array(count);
     this.ox = new Float32Array(count); this.od = new Float32Array(count);
+    this.vx = new Float32Array(count); this.vd = new Float32Array(count);
     this.next = new Int32Array(count);
   }
 
   step(n: number, xs: Float32Array, ds: Float32Array, alive: Uint8Array): void {
-    const { x, d, vis, shown, px, pd, ox, od, head, next } = this;
-    // 1) 그린 몸은 제 몬스터가 움직인 만큼 움직이고, 실제 위치 쪽으로 조금 당겨진다
+    const { x, d, vis, shown, px, pd, ox, od, vx, vd, head, next } = this;
+    // 1) 그린 몸의 걸음은 제 몬스터의 걸음(+ 제 몬스터 쪽으로 조금 당김)을 부드럽게 따라간다
     for (let j = 0; j < n; j++) {
       if (!alive[j]) { shown[j] = 0; continue; }
       if (shown[j] && !this.first) {
-        x[j] += xs[j] - px[j]; d[j] += ds[j] - pd[j];
-        x[j] += (xs[j] - x[j]) * PULL; d[j] += (ds[j] - d[j]) * PULL;
+        const tx = xs[j] - px[j] + (xs[j] - x[j]) * PULL, td = ds[j] - pd[j] + (ds[j] - d[j]) * PULL;
+        vx[j] += (tx - vx[j]) * SMOOTH; vd[j] += (td - vd[j]) * SMOOTH;
+        // 걷는 동작은 제 몬스터의 실제 걸음으로 정한다(밀려 미끄러지는 것은 걸음이 아니다)
+        this.pace[j] += (Math.min(1, Math.hypot(xs[j] - px[j], ds[j] - pd[j]) / STRIDE) - this.pace[j]) * SMOOTH;
+        x[j] += vx[j]; d[j] += vd[j];
       } else if (!shown[j]) {
         // 맵에 막 들어온 마리는 제 자리에서 서서히 나타난다
-        shown[j] = 1; x[j] = xs[j]; d[j] = ds[j];
+        shown[j] = 1; x[j] = xs[j]; d[j] = ds[j]; vx[j] = vd[j] = 0; this.pace[j] = 0;
       }
       px[j] = xs[j]; pd[j] = ds[j];
     }
@@ -102,7 +116,9 @@ export class FloodBodies {
     }
     // 밀려서 벽 속으로 들어간 몸은 밀리기 전 자리로
     for (let j = 0; j < n; j++) {
-      if (shown[j] && this.solid(x[j], d[j]) && !this.solid(ox[j], od[j])) { x[j] = ox[j]; d[j] = od[j]; }
+      if (!shown[j]) continue;
+      if (this.solid(x[j], d[j]) && !this.solid(ox[j], od[j])) { x[j] = ox[j]; d[j] = od[j]; }
+      vx[j] += (x[j] - ox[j]) * CARRY; vd[j] += (d[j] - od[j]) * CARRY;
     }
     for (let j = 0; j < n; j++) vis[j] = shown[j] ? Math.min(1, vis[j] + FADE) : Math.max(0, vis[j] - FADE);
   }

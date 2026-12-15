@@ -5,6 +5,7 @@ import { Rng } from '../sim/rng';
 import type { PropKind, PropModel } from './models';
 import { toonMaterial } from './toon';
 import { FloodBodies } from './flood-bodies';
+import { TickTween } from './tick-tween';
 import kinds from './raid-mobs.json';
 
 /** 자리가 없어 그리지 않는 마리의 높이 표시 */
@@ -35,7 +36,7 @@ export class FloodView {
       uniform float clock, pixels, progress, girth;
       attribute vec3 previous;
       attribute vec4 look;
-      attribute float fade;
+      attribute float fade, pace;
       varying float tone, size, seen;
       varying vec2 tile;
       varying vec3 body;
@@ -46,12 +47,13 @@ export class FloodView {
         body = look.rgb / 255.;
         seen = fade;
         float stride = sin(clock * 11. + phase * 6.28);
-        float frame = step(0., stride);
+        // 기다리는 마리는 걷는 동작을 멈추고 선다
+        float frame = pace > .3 ? step(0., stride) : 0.;
         tile = vec2(mod(look.w, 5.), floor(look.w / 5.) + 2. * frame);
         vec3 q = mix(previous, position, progress);
         bool hidden = position.y > 100. || previous.y > 100.;
         float age = position.y < 0. ? clamp((clock+position.y)*3.6,0.,1.) : 0.;
-        q.y = .6 + .1*abs(stride) + 10.*age*(1.-age);
+        q.y = .6 + .1*abs(stride)*pace + 10.*age*(1.-age);
         q.xz += vec2(cos(phase*6.28),sin(phase*6.28)) * (age*2.5);
         vec4 mv = modelViewMatrix*vec4(q,1.);
         gl_Position = projectionMatrix * mv;
@@ -92,6 +94,7 @@ export class FloodView {
   });
   readonly mesh = new THREE.Points(this.geometry,this.material);
   private last = -1;
+  private readonly tween = new TickTween(FLOOD_HZ);
   private readonly bodies: FloodBodies;
   private readonly xs: Float32Array;
   private readonly ds: Float32Array;
@@ -100,7 +103,7 @@ export class FloodView {
     this.mesh.frustumCulled = false;
     const n = monsters.length;
     this.bodies = new FloodBodies(n, (x, d) => { const i = grid.index(x, d); return i >= 0 && grid.hp[i] > 0; });
-    this.geometry.setAttribute('fade', new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
+    for (const key of ['fade', 'pace']) this.geometry.setAttribute(key, new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
     this.xs = new Float32Array(n); this.ds = new Float32Array(n); this.alive = new Uint8Array(n);
     for (const key of ['position','previous']) {
       this.geometry.setAttribute(key,new THREE.BufferAttribute(new Float32Array(3*monsters.length),3).setUsage(THREE.DynamicDrawUsage));
@@ -116,11 +119,16 @@ export class FloodView {
     atlas.minFilter = THREE.LinearMipmapNearestFilter;
     this.uniforms.atlas.value = atlas;
   }
-  update(dt: number, height: number) {
+  /**
+   * phase: 계산 박자 사이에서 지난 몫(0~1, FixedStepper.alpha). 주면 직전 두 박자 사이를 그만큼 이어 그려서
+   * 박자가 바뀌는 순간에도 위치가 끊기지 않는다. 안 주면 박자가 올 때마다 0부터 다시 센다.
+   */
+  update(dt: number, height: number, phase?: number) {
     const u = this.uniforms;
     u.clock.value += dt;
     u.pixels.value = height;
-    if (this.grid.tick !== this.last) {
+    const fresh = this.grid.tick !== this.last;
+    if (fresh) {
       const prev = this.geometry.getAttribute('position'), current = this.geometry.getAttribute('previous');
       const array = current.array, old = prev.array, g = this.grid, n = this.monsters.length;
       const xs = this.xs, ds = this.ds, alive = this.alive;
@@ -132,11 +140,12 @@ export class FloodView {
       }
       // 몸 지름 간격의 자리에 한 마리씩 앉혀 그린다. 자리가 없으면(무리 한가운데 깔림) 그리지 않는다.
       // 그림은 제 몬스터가 움직인 만큼 움직이고, 그린 몸끼리 겹치지 않게 밀어낸다
-      const b = this.bodies, fade = this.geometry.getAttribute('fade') as THREE.BufferAttribute;
+      const b = this.bodies, fade = this.geometry.getAttribute('fade') as THREE.BufferAttribute, pace = this.geometry.getAttribute('pace') as THREE.BufferAttribute;
       b.step(n, xs, ds, alive);
       for (let j = 0; j < n; j++) {
         const stamp = old[j*3+1];
         fade.array[j] = b.vis[j];
+        pace.array[j] = b.pace[j];
         if (this.monsters[j].alive && this.monsters[j].queued) { array[j*3+1] = HIDDEN; fade.array[j] = 0; continue; }
         if (!alive[j]) {
           // 죽으면 마지막으로 그린 자리에서 짧게 튀어 오른다(음수 높이 = 죽은 시각)
@@ -151,13 +160,15 @@ export class FloodView {
         array[j*3+2] = -(g.cos*d - g.sin*x);
       }
       fade.needsUpdate = true;
+      pace.needsUpdate = true;
       current.needsUpdate = true;
       this.geometry.setAttribute('position',current);
       this.geometry.setAttribute('previous',prev);
-      u.progress.value = this.last < 0 ? 1 : 0;
+      // 첫 박자는 이어 그릴 앞 박자가 없으니 같은 자리에서 시작한다
+      if (this.last < 0) { (old as Float32Array).set(array as Float32Array); prev.needsUpdate = true; }
       this.last = this.grid.tick;
     }
-    u.progress.value = Math.min(1,u.progress.value + dt*FLOOD_HZ);
+    u.progress.value = this.tween.frame(dt, fresh, phase);
   }
   dispose() {
     this.mesh.removeFromParent();

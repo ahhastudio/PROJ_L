@@ -50,4 +50,61 @@ describe('drawn raiders move at their own speed', () => {
     expect(big / moving).toBeLessThan(.01);
     expect(close / pairs).toBeLessThan(.02);
   }, 120000);
+
+  it('drawn raiders walk smoothly: no sudden stops, no back-and-forth shaking, no speed jolts', () => {
+  const sim = new RaidSim(GAME_DATA, 0, 4, null, undefined, undefined, { map: 'pine_fork', bearing: 0, count: 25000 });
+  const horde = (sim as unknown as { horde: FloodHorde }).horde;
+  const n = sim.monsters.length, b = new FloodBodies(n, (x, d) => { const i = sim.grid.index(x, d); return i >= 0 && sim.grid.hp[i] > 0; });
+  const xs = new Float32Array(n), ds = new Float32Array(n), alive = new Uint8Array(n);
+  const P = [new Float32Array(n), new Float32Array(n)], Q = [new Float32Array(n), new Float32Array(n)];
+  const rv = [new Float32Array(n), new Float32Array(n)], dv = [new Float32Array(n), new Float32Array(n)];
+  const st = { simMoves: 0, simStopGo: 0, simReverse: 0, drawMoves: 0, drawStopGo: 0, drawReverse: 0, drawSpeedJump: 0 };
+  let prevSimX = new Float32Array(n), prevSimD = new Float32Array(n), prevDX = new Float32Array(n), prevDD = new Float32Array(n);
+  let sdx = new Float32Array(n), sdd = new Float32Array(n), ddx = new Float32Array(n), ddd = new Float32Array(n);
+  for (let i = 0; i < 30 * FLOOD_HZ; i++) {
+    horde.step(1 / FLOOD_HZ, i / FLOOD_HZ, () => 8);
+    for (let j = 0; j < n; j++) { const m = sim.monsters[j], l = sim.grid.local(m.wx, m.wy); xs[j] = l.x; ds[j] = l.d; alive[j] = m.alive && !m.queued ? 1 : 0; }
+    b.step(n, xs, ds, alive);
+    for (let j = 0; j < n; j++) {
+      const ax = xs[j] - prevSimX[j], ad = ds[j] - prevSimD[j], bx = b.x[j] - prevDX[j], bd = b.d[j] - prevDD[j];
+      if (i > 8 * FLOOD_HZ && alive[j] && ds[j] > 20) {
+        const s0 = Math.hypot(sdx[j], sdd[j]), s1 = Math.hypot(ax, ad);
+        if (s0 > .15) { st.simMoves++; if (s1 < .03) st.simStopGo++; if (ax * sdx[j] + ad * sdd[j] < 0) st.simReverse++; }
+        const t0 = Math.hypot(ddx[j], ddd[j]), t1 = Math.hypot(bx, bd);
+        if (t0 > .15) { st.drawMoves++; if (t1 < .03) st.drawStopGo++; if (bx * ddx[j] + bd * ddd[j] < 0) st.drawReverse++; if (t1 > 2 * t0 || t1 < .5 * t0) st.drawSpeedJump++; }
+      }
+      sdx[j] = ax; sdd[j] = ad; ddx[j] = bx; ddd[j] = bd;
+      prevSimX[j] = xs[j]; prevSimD[j] = ds[j]; prevDX[j] = b.x[j]; prevDD[j] = b.d[j];
+    }
+  }
+    // 움직이던 몸이 다음 박자에 멈추거나, 뒤로 떨거나, 빠르기가 두 배로 바뀌는 일은 드물다
+    expect(st.drawMoves).toBeGreaterThan(100000);
+    expect(st.drawStopGo / st.drawMoves).toBeLessThan(.01);
+    expect(st.drawReverse / st.drawMoves).toBeLessThan(.01);
+    expect(st.drawSpeedJump / st.drawMoves).toBeLessThan(.04);
+  }, 300000);
+
+  it('raiders that wait in place stand still instead of running on the spot', () => {
+    const sim = new RaidSim(GAME_DATA, 0, 4, null, undefined, undefined, { map: 'pine_fork', bearing: 0, count: 25000 });
+    const horde = (sim as unknown as { horde: FloodHorde }).horde;
+    const n = sim.monsters.length, b = new FloodBodies(n), xs = new Float32Array(n), ds = new Float32Array(n);
+    const still = new Uint16Array(n), lx = new Float32Array(n), ld = new Float32Array(n);
+    let waiting = 0, calm = 0, walking = 0, striding = 0;
+    for (let i = 0; i < 20 * FLOOD_HZ; i++) {
+      horde.step(1 / FLOOD_HZ, i / FLOOD_HZ, () => 8);
+      sim.monsters.forEach((m, j) => { const l = sim.grid.local(m.wx, m.wy); xs[j] = l.x; ds[j] = l.d; });
+      b.step(n, xs, ds, Uint8Array.from(sim.monsters, m => +(m.alive && !m.queued)));
+      for (let j = 0; j < n; j++) {
+        const moved = Math.hypot(xs[j] - lx[j], ds[j] - ld[j]);
+        still[j] = moved < .01 ? still[j] + 1 : 0;
+        lx[j] = xs[j]; ld[j] = ds[j];
+        if (i < 8 * FLOOD_HZ || !sim.monsters[j].alive || sim.monsters[j].queued) continue;
+        if (still[j] >= 20) { waiting++; if (b.pace[j] < .25) calm++; }
+        if (moved > .3) { walking++; if (b.pace[j] > .6) striding++; }
+      }
+    }
+    expect(waiting).toBeGreaterThan(1000);
+    expect(calm / waiting).toBeGreaterThan(.9);
+    expect(striding / walking).toBeGreaterThan(.9);
+  }, 300000);
 });

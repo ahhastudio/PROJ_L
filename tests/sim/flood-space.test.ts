@@ -26,6 +26,9 @@ describe('flood bodies are drawn without overlap', () => {
     expect(close / pairs).toBeLessThan(.03);
     expect(min).toBeGreaterThan(BODY * .5);
     // 그린 자리는 실제 위치에서 멀지 않다
-    for (const j of shown) expect(Math.hypot(bodies.x[j] - xs[j], bodies.d[j] - ds[j])).toBeLessThan(3 * BODY);
+    // (걸음을 부드럽게 따라가므로 조금 뒤처질 수 있다)
+    const gaps = shown.map(j => Math.hypot(bodies.x[j] - xs[j], bodies.d[j] - ds[j])).sort((a, b) => a - b);
+    expect(gaps[gaps.length - 1]).toBeLessThan(7 * BODY);
+    expect(gaps[Math.floor(gaps.length * .99)]).toBeLessThan(3.5 * BODY);
   }, 60000);
 });
