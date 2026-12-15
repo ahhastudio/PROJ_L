@@ -99,34 +99,41 @@ void main() {
 }
 
 /** 굵은 빛줄기: 둥근 머리(-z), 뒤로 가늘어지다 불길처럼 갈라지는 줄기. 흰 심에서 바깥으로 색이 나뉘고 결이 뒤로 흐른다. */
-export function makeBeam(c: FxColors, length: number, tailScale = { value: 1 }, contact = { value: 0 }): THREE.Mesh {
+export function makeBeam(c: FxColors, length: number, tailScale = { value: 1 }, impactAge = { value: 0 }): THREE.Mesh {
   const pts: THREE.Vector2[] = [];
   for (let i = 0; i <= 10; i++) { const a = (i / 10) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(0.001, Math.sin(a)), -Math.cos(a))); }
   for (let i = 1; i <= 16; i++) { const k = i / 16; pts.push(new THREE.Vector2(Math.max(0.001, (1 - k) ** 0.75), k * length)); }
   const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 32).rotateX(Math.PI / 2), new THREE.ShaderMaterial({
-    uniforms: uniforms(c, { uLength: { value: length }, uTailScale: tailScale, uContact: contact }), side: THREE.DoubleSide,
+    uniforms: uniforms(c, { uLength: { value: length }, uTailScale: tailScale, uImpactAge: impactAge }), side: THREE.DoubleSide,
     vertexShader: /* glsl */ `${VERT_HEAD}
-uniform float uTailScale, uLength, uContact;
+uniform float uTailScale, uLength, uImpactAge;
 void main() {
   vec3 q = position;
   // 긴 합체 광선은 카메라와의 거리와 화각이 달라져도 화면 짧은 변 기준으로 같은 굵기다.
   // 송곳 머리와의 접점 및 뒤로 사라지는 끝부분은 기존 형상을 살린다.
-  if ((q.z > 0. || uContact > 0.) && uTailScale > 1.) {
+  float contact = smoothstep(.08,.62,uImpactAge);
+  if ((q.z > 0. || contact > 0.) && uTailScale > 1.) {
     float tail = max(0., q.z) / uLength;
     if (q.z > 0.) q.z *= uTailScale;
     float depth = -(modelViewMatrix[3].z + modelViewMatrix[2].z * q.z);
     float lens = max(projectionMatrix[0][0], projectionMatrix[1][1]);
-    float radius = .16 * max(0.,depth) / max(.0001, lens * length(modelViewMatrix[0].xyz));
-    float join = smoothstep(1.,4.,uTailScale) * mix(smoothstep(.0,.07,tail), 1., uContact);
-    float taper = q.z <= 0. ? length(q.xy) : 1.-smoothstep(.38,1.,tail);
-    q.xy = mix(q.xy, normalize(q.xy) * clamp(radius, .0, 1.32) * taper, join);
+    float unit = max(.0001, length(modelViewMatrix[0].xyz));
+    float radius = min(1.32, .16 * max(0.,depth) / (lens * unit));
+    float join = smoothstep(1.,4.,uTailScale) * mix(smoothstep(.0,.07,tail), 1., contact);
+    // 카메라가 확대돼도 몸통을 덮는 반경을 지킨다. 얼굴이 재로 흩어질 때 빛이 솟구친다.
+    float surge = smoothstep(1.55,2.86,uImpactAge);
+    float width = 6.7 + 1.5*smoothstep(.58,1.65,uImpactAge) + 14.*surge;
+    radius = mix(radius, max(radius, width / unit), contact);
+    float taper = q.z <= 0. ? length(q.xy) : 1.-(1.-contact)*smoothstep(.38,1.,tail);
+    q.xy = mix(q.xy, normalize(q.xy) * radius * taper, join);
   }
   ${VERT_TAIL}`,
     fragmentShader: /* glsl */ `${FRAG_HEAD}
-uniform float uLength;
+uniform float uLength, uImpactAge;
 void main() {
-  // 꼬리는 불길처럼 갈라져 흩어진다
-  float tail = clamp(vP.z / uLength, 0.0, 1.0), turn = atan(vP.y, vP.x);
+  // 마왕을 관통할 때는 끝이 갈라지지 않고 온전한 줄기가 계속 흐른다.
+  float tail = clamp(vP.z / uLength, 0.0, 1.0) * (1.-smoothstep(.08,.62,uImpactAge));
+  float turn = atan(vP.y, vP.x);
   float torn = n3(vec3(cos(turn) * 1.6, sin(turn) * 1.6, vP.z * 0.55 - uTime * 9.0)) * 1.25 + 0.1 - smoothstep(0.2, 0.95, tail) * 1.2;
   if (torn < 0.0) discard;
   // 가운데 줄 0 → 옆 둘레 1(머리에서는 앞끝이 1)
@@ -137,6 +144,7 @@ void main() {
   float cut = fract(vP.z * 2.8 + vP.x * 5.0 + vP.y * 4.0 - uTime * 3.0);
   if (e > 0.76 && cut < 0.18) col = uInk;
   if (tail > 0.2 && torn < 0.09) col = uInk; else if (tail > 0.2 && torn < 0.2) col = uDeep;
+  col = mix(col, vec3(1.,.95,.81), smoothstep(1.57,2.94,uImpactAge));
   gl_FragColor = vec4(col, 1.0);
   ${FRAG_TAIL}`,
   }));

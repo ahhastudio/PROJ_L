@@ -10,9 +10,9 @@ const GATE_FACE = 25, TIP_LENGTH = 27;
 const BEAM_HEIGHT = 12, BEAM_WIDTH = 6.4, BEAM_LENGTH = BEAM_WIDTH * 1.36;
 const CONTACT = GATE_FACE + TIP_LENGTH;
 const gateDistance = (tall: number) => 191 + 65 * tall;
-// 선두는 피격 후에도 같은 방향으로 진행한다. 소멸 후반에는 긴 꼬리까지 왕좌 뒤로 빠져나간다.
 export const STRIKE_Y = 9.3;
-const beamZ = (h: number) => 30 - 64 * h - 117 * Math.max(0, h - 1.15) ** 2;
+// 첫 충격에서 잠깐 버틴 뒤 왕좌 너머로 관통한다. 흰 화면이 될 때까지 끝단은 카메라 뒤에 둔다.
+const beamZ = (h: number) => 30 - 64 * Math.min(h, 0) - 86 * Math.max(0, h - .12);
 const gateFov = (tall: number) => Math.min(90, 53 + 60 * tall);
 const eye = new T.Vector3(), center = new T.Vector3();
 
@@ -64,11 +64,14 @@ export function frameStrike(cam: T.PerspectiveCamera, rotation: T.Quaternion, ha
 }
 
 export function strikeLord(shot: ProjVisual, dt: number, h: number): void {
-  driveBeam(shot, dt, lerp(BEAM_HEIGHT, STRIKE_Y, ease(h, -.35, .1)), beamZ(h));
-  // 확대할 때 평면 잔광이 입체 광선의 양쪽으로 튀어나오지 않도록 폭을 맞춘다.
-  const contact = ease(h, .06, .64);
-  if (shot.beamContact) shot.beamContact.value = contact;
-  if (shot.streak) shot.streak.scale.x *= lerp(1, .32, contact);
+  const speed = h < 0 ? 1 : ease(h, .08, .18);
+  driveBeam(shot, dt * speed, lerp(BEAM_HEIGHT, STRIKE_Y, ease(h, -.35, .1)), beamZ(h));
+  if (shot.beamImpactAge) shot.beamImpactAge.value = Math.max(0, h);
+  // 피격 뒤에는 입체 광선이 화면을 채운다. 평면 잔광이 얼굴을 가리지 않게 거둔다.
+  if (shot.streak) {
+    shot.streak.visible = h < .55;
+    shot.streak.scale.x *= 1 - ease(h, .08, .55);
+  }
 }
 
 /** 합체한 광선을 그대로 빌린다. 비행 중의 나선 위상과 색은 바꾸지 않는다. */
@@ -107,8 +110,8 @@ export class CastleBreach {
       const visible = part.visible;
       this.restore.push(() => { part.visible = visible; });
     }
-    const contact = shot.beamContact;
-    if (contact) this.restore.push(() => { contact.value = 0; });
+    const impactAge = shot.beamImpactAge;
+    if (impactAge) this.restore.push(() => { impactAge.value = 0; });
     if (tail) this.restore.push(() => { tail.value = 1; });
     this.chips.frustumCulled = false;
     const colors = [0x321c3b, 0xf48733, 0x643555, 0xffe789, 0x201527];

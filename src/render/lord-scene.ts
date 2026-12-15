@@ -87,6 +87,7 @@ export class LordScene {
   private readonly recoil = new T.Vector3();
   private readonly turn = new T.Quaternion();
   private readonly burn = { value: -1 };
+  private readonly engulf = { value: 0 };
   private readonly room = new T.Group();
   private readonly breach = { value: 0 };
   private readonly afterglow = new T.Color(0xfff8df);
@@ -180,11 +181,24 @@ export class LordScene {
       m.onBeforeCompile = (shader, renderer) => {
         old.onBeforeCompile.call(m, shader, renderer);
         shader.uniforms.burn = this.burn;
-        shader.vertexShader = 'varying vec3 localPt;\n' + shader.vertexShader.replace('#include <project_vertex>',
-          '#include <project_vertex>\n localPt=(modelMatrix*vec4(transformed,1.)).xyz;');
-        shader.fragmentShader = 'varying vec3 localPt; uniform float burn;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
+        shader.uniforms.engulf = this.engulf;
+        // 광선 속 상반신을 같은 화각에 겹친다. 화면 좌표와 표정은 그대로 두고 깊이만 당긴다.
+        shader.vertexShader = 'varying vec3 localPt; uniform float engulf;\n' + shader.vertexShader.replace('#include <logdepthbuf_vertex>', `
+          localPt=(modelMatrix*vec4(transformed,1.)).xyz;
+          if(engulf>0.) gl_Position=projectionMatrix*vec4(mvPosition.xyz*(1.-.55*engulf),1.);
+          #include <logdepthbuf_vertex>
+        `);
+        shader.fragmentShader = 'varying vec3 localPt; uniform float burn, engulf;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
           vec3 q=localPt;
           float grain=fract(sin(dot(floor(q*6.),vec3(32.52,99.31,72.5)))*3728.37);
+          if(engulf>0.){
+            float rise=smoothstep(.27,.76,burn);
+            float rim=q.y-.19*q.x-6.6-5.4*rise+.57*grain;
+            if(rim<0.) discard;
+            float glow=1.-smoothstep(0.,2.8,rim);
+            outgoingLight=mix(outgoingLight,vec3(1.,.59,.09),glow*engulf);
+            outgoingLight=mix(outgoingLight,vec3(1.,.97,.72),engulf*(1.-smoothstep(.5,1.9,rim)));
+          }
           if(burn>=0.){
             float row=floor((q.y-.14*q.x)*9.);
             float streak=fract(sin(row*43.73)*1527.31);
@@ -243,7 +257,8 @@ export class LordScene {
     if (win) this.ward.material.opacity *= ease(t, .24, .58);
     this.ward.visible = t > (win ? .24 : .55) && broken < 1;
     this.key.intensity = 1.8 + 5 * Math.exp(-Math.abs(h) * 9) + (win ? 1.7 * ease(h, -.25, 1.05) : 0);
-    this.burn.value = win && h > .23 ? ease(h, .23, 2.93) : -1;
+    this.engulf.value = win ? ease(h, .34, .6) : 0;
+    this.burn.value = win && h > .82 ? ease(h, .82, 2.66) : -1;
     if (win) {
       this.breach.value = 28 * ease(h, .14, .68);
       const light = ease(h, -.08, 2.55);
@@ -256,8 +271,8 @@ export class LordScene {
     this.impact.visible = win && h >= 0;
     if (this.impact.visible) {
       const burst = Math.exp(-h * 6), heat = ease(h, 1.55, 2.85);
-      // 몸이 사라지면 빛도 왕좌까지 밀려 들어가 꼬리 끝과 함께 흰 화면으로 녹는다.
-      this.impact.position.z = 2 - 9 * ease(h, 1.55, 2.45);
+      // 관통 지점에서 번지는 빛이 마왕의 실루엣을 삼킨다.
+      this.impact.position.y = STRIKE_Y - 2.1 * this.engulf.value;
       this.impact.material.color.setHex(0xffd055).lerp(this.afterglow, heat);
       this.impact.scale.setScalar(9 + 23 * burst + 22 * heat + .7 * Math.sin(h * 43));
       this.impact.material.opacity = .75 + burst + .25 * heat;
