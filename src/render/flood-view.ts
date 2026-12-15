@@ -1,20 +1,24 @@
 import * as THREE from 'three';
 import type { Monster } from '../sim/types';
-import { CELL, SIDE, HALF, WIDTH, FLOOD_HZ, type FloodGrid } from '../sim/flood';
+import { BODY, CELL, SIDE, HALF, WIDTH, FLOOD_HZ, type FloodGrid } from '../sim/flood';
 import { Rng } from '../sim/rng';
 import type { PropKind, PropModel } from './models';
 import { toonMaterial } from './toon';
+import { FloodSeats } from './flood-seats';
+
+/** 자리가 없어 그리지 않는 마리의 높이 표시 */
+const HIDDEN = 500;
 
 // Two position buffers, one point per actual raider. The GPU supplies the in-between frames.
 export class FloodView {
   private readonly geometry = new THREE.BufferGeometry();
-  private readonly uniforms = { clock: { value: 0 }, pixels: { value: 0 }, progress: { value: 1 } };
+  private readonly uniforms = { clock: { value: 0 }, pixels: { value: 0 }, progress: { value: 1 }, girth: { value: BODY / 2 } };
   private readonly material = new THREE.ShaderMaterial({
     uniforms: this.uniforms,
     vertexShader: `
       #include <common>
       #include <logdepthbuf_pars_vertex>
-      uniform float clock, pixels, progress;
+      uniform float clock, pixels, progress, girth;
       attribute vec3 previous;
       attribute vec3 dye;
       varying float tone, rim, size;
@@ -25,13 +29,14 @@ export class FloodView {
         tone = fract(seed*.731);
         body = dye;
         vec3 q = mix(previous, position, progress);
+        bool hidden = position.y > 100. || previous.y > 100.;
         float age = position.y < 0. ? clamp((clock+position.y)*3.6,0.,1.) : 0.;
         q.y = .6 + .1*abs(sin(clock*11. + phase*6.28)) + 10.*age*(1.-age);
         q.xz += vec2(cos(phase*6.28),sin(phase*6.28)) * (age*2.5);
         vec4 mv = modelViewMatrix*vec4(q,1.);
         gl_Position = projectionMatrix * mv;
-        if (age >= 1.) gl_Position = vec4(2.,2.,2.,1.);
-        gl_PointSize = clamp(pixels * projectionMatrix[1][1] * (.9 + phase*.22) / -mv.z, 4., 30.) * (1.-age);
+        if (age >= 1. || hidden) gl_Position = vec4(2.,2.,2.,1.);
+        gl_PointSize = clamp(pixels * projectionMatrix[1][1] * girth * (.84 + phase*.04) / -mv.z, 1.5, 48.) * (1.-age);
         // about 1.5 px of the edge stays clear, so packed bodies read one by one (less on tiny sprites)
         rim = min(.3, (gl_PointSize < 7. ? 1.6 : 3.) / max(gl_PointSize, 1.));
         size = gl_PointSize;
@@ -70,13 +75,20 @@ export class FloodView {
   });
   readonly mesh = new THREE.Points(this.geometry,this.material);
   private last = -1;
+  private readonly seats: FloodSeats;
+  private readonly xs: Float32Array;
+  private readonly ds: Float32Array;
+  private readonly alive: Uint8Array;
   constructor(private monsters: readonly Monster[], private grid: FloodGrid) {
     this.mesh.frustumCulled = false;
+    const n = monsters.length;
+    this.seats = new FloodSeats(n);
+    this.xs = new Float32Array(n); this.ds = new Float32Array(n); this.alive = new Uint8Array(n);
     for (const key of ['position','previous']) {
       this.geometry.setAttribute(key,new THREE.BufferAttribute(new Float32Array(3*monsters.length),3).setUsage(THREE.DynamicDrawUsage));
     }
     const dye = new Float32Array(3*monsters.length), c = new THREE.Color();
-    monsters.forEach((m, j) => { c.setHex(BODY[m.type] ?? 0x7a52a0); dye.set([c.r, c.g, c.b], 3*j); });
+    monsters.forEach((m, j) => { c.setHex(TINT[m.type] ?? 0x7a52a0); dye.set([c.r, c.g, c.b], 3*j); });
     this.geometry.setAttribute('dye', new THREE.BufferAttribute(dye, 3));
   }
   update(dt: number, height: number) {
@@ -85,14 +97,30 @@ export class FloodView {
     u.pixels.value = height;
     if (this.grid.tick !== this.last) {
       const prev = this.geometry.getAttribute('position'), current = this.geometry.getAttribute('previous');
-      const array = current.array;
-      for (let j = 0; j < this.monsters.length; j++) {
+      const array = current.array, old = prev.array, g = this.grid, n = this.monsters.length;
+      const xs = this.xs, ds = this.ds, alive = this.alive;
+      for (let j = 0; j < n; j++) {
         const m = this.monsters[j];
-        array[j*3] = m.wx;
-        // Negative height stores the time of death, so the GPU can finish the short arc.
-        const stamp = prev.array[j*3+1];
-        array[j*3+1] = m.alive ? .6 : stamp < 0 ? stamp : -u.clock.value;
-        array[j*3+2] = -m.wy;
+        xs[j] = g.cos*m.wx - g.sin*m.wy; ds[j] = g.sin*m.wx + g.cos*m.wy;
+        alive[j] = m.alive ? 1 : 0;
+      }
+      // 몸 지름 간격의 자리에 한 마리씩 앉혀 그린다. 자리가 없으면(무리 한가운데 깔림) 그리지 않는다.
+      const seat = this.seats.assign(n, xs, ds, alive);
+      for (let j = 0; j < n; j++) {
+        const s = seat[j];
+        const stamp = old[j*3+1];
+        if (!alive[j]) {
+          // 죽으면 마지막으로 그린 자리에서 짧게 튀어 오른다(음수 높이 = 죽은 시각)
+          array[j*3] = old[j*3]; array[j*3+2] = old[j*3+2];
+          array[j*3+1] = stamp < 0 ? stamp : stamp > 100 ? -1e-4 : -u.clock.value;
+          continue;
+        }
+        let x = xs[j], d = ds[j];
+        // 자리 안에서 마리마다 조금 비켜 서서 줄이 딱딱해 보이지 않게(그림 지름 88%라 겹치지 않는다)
+        if (s >= 0) { const c = FloodSeats.center(s); x = c.x + BODY*.06*Math.sin(j*12.9898); d = c.d + BODY*.06*Math.sin(j*78.233); }
+        array[j*3] = g.cos*x + g.sin*d;
+        array[j*3+1] = s >= 0 ? .6 : HIDDEN;
+        array[j*3+2] = -(g.cos*d - g.sin*x);
       }
       current.needsUpdate = true;
       this.geometry.setAttribute('position',current);
@@ -110,7 +138,7 @@ export class FloodView {
 }
 
 /** 무리 점의 몸 색: 몬스터 모델의 주색과 같다(primitive-rigs ACTOR_COLORS) */
-const BODY: Record<string, number> = {
+const TINT: Record<string, number> = {
   goblin: 0x6cbf3a, wolf: 0x7f8aa4, orc: 0x7a8f3a, spider: 0x7a52a0, skeleton: 0xe8e2cc,
   golem: 0x8d8a83, demon: 0xc8302a, knight: 0xd4dae6, dragon: 0xd23c34, giantBones: 0xf0e6cc,
 };

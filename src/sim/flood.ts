@@ -33,6 +33,8 @@ export function floodSetup(count?: string | null, map?: string | null): FloodSet
 }
 
 export const CELL = 2, SIDE = 120, WIDTH = SIDE * CELL, HALF = WIDTH / 2;
+/** 몬스터 한 마리의 몸 지름(m). 그릴 때 이 간격의 자리에 한 마리씩 앉힌다. */
+export const BODY = .6;
 const N = SIDE * SIDE;
 /** 먼 쪽 웅덩이가 시작되는 깊이(m). 무리는 여기 모였다가 미로 입구로 쏟아진다. */
 export const RESERVOIR = 180;
@@ -213,6 +215,9 @@ export class FloodGrid {
 
 // Pressure projection adapted from Matthias Müller, Ten Minute Physics 18 (MIT).
 // Full notice in public/flood-license.txt. Velocities here are in multiples of walking speed.
+/** 한 칸(2 m)에 이보다 많으면 밀어 퍼뜨린다. 그릴 자리(BODY 벌집, 칸마다 약 13)가 모자라지 않게. */
+const CROWD = 8;
+
 class FloodFluid {
   readonly velocityX: Float32Array;
   readonly velocityD: Float32Array;
@@ -263,7 +268,7 @@ class FloodFluid {
         const open = a+b+c+e;
         if (!open) continue;
         const div = x[i+1]-x[i]+d[i+SIDE]-d[i];
-        const excess = Math.min(.32,Math.max(0,n[i]-26)*.006);
+        const excess = Math.min(.6,Math.max(0,n[i]-CROWD)*.03);
         const correction = 1.58*(excess-div)/open;
         x[i] -= a*correction;
         x[i+1] += b*correction;
