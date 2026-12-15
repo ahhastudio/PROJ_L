@@ -1222,7 +1222,7 @@ export class Game {
       this.followLead(dt);
       if (this.beastFlight.cutsBack) this.rig.snap();
     }
-    this.spectacle.run(dt, speed, follow && !sim.finished, this.effects.chainLevel, this.beat.holdsYard, beast?.seconds);
+    this.spectacle.run(dt, speed, follow && !sim.finished, this.effects.chainLevel, this.beat.holdsYard, beast?.seconds, beast?.pack);
     if (!follow) return;
     if (sim.finished) {
       r.linger += dt;

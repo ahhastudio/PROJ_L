@@ -40,7 +40,6 @@ export class Finale {
     this.lord = new LordScene(awake, shot, rotation);
     this.scene = this.lord.scene;
     if (won && shot) this.breach = new CastleBreach(stage, world.demonCastle, data.zones.demonLordAt, shot, rotation);
-    if (won) world.setWardBroken(data.zones.barrierAt, 0);
     this.homeAt = COLLAPSE + data.balance.ending.collapseSeconds;
     this.fieldVisible = world.field.origin.visible;
     this.overVisible = !!stage.overlay?.visible;
@@ -90,6 +89,9 @@ export class Finale {
       this.scene = this.stage.scene;
       this.breach.update(t, dt, cam, this.shake);
       this.world.update(0, this.data.zones.demonLordAt);
+      // 광선이 외곽 결계에 닿으면 결계 전체가 꺼진다. 성문은 그 뒤에도 닫혀 있다.
+      const barrier = this.data.zones.demonLordAt - this.data.zones.barrierAt;
+      this.world.fadeWard(this.data.zones.barrierAt, ease(barrier - this.breach.tipZ, 0, 42));
       return;
     }
     this.breach?.enterHall();
@@ -105,6 +107,7 @@ export class Finale {
       cam.fov = Math.min(90, 43 * Math.max(1, 1.25 / cam.aspect)); cam.updateProjectionMatrix();
       cam.lookAt(tremor * 5, e.lookHeight + 57 * (1 - k), 0);
       this.world.update(0, this.data.zones.demonLordAt);
+      this.world.fadeWard(this.data.zones.barrierAt, 1);
     } else {
       if (!this.home) {
         this.breach?.dispose(); this.breach = undefined;

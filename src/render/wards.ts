@@ -78,6 +78,12 @@ export class Wards {
     (this.sanctuary.material as THREE.MeshBasicMaterial).opacity = 0.75 + Math.sin(t * 4) * 0.12;
   }
 
+  /** 이번 프레임에만 적용한다. 다음 update에서 원래 밝기로 돌아간다. */
+  fadeRing(distance: number, fade: number): void {
+    const ring = this.ring(distance);
+    if (ring) ring.mat.opacity *= 1 - fade;
+  }
+
   /** distance 고리의 bearing 둘레를 뚫는다. 같은 자리는 한 번만 센다. */
   setBroken(distance: number, bearing: number): void {
     const r = this.ring(distance);

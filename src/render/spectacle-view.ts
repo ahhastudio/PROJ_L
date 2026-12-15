@@ -34,6 +34,7 @@ export class SpectacleView implements ImpactSink {
   private bridge = false;
   private bridgeTime = 0;
   private reveal = 0;
+  private livePack?: BeastPack;
   get squadTransition(): boolean { return this.bridge && !this.cutIn.active; }
   private readonly chargeFx: ChargeFx;
   private readonly cutRenderer: CutInRenderer;
@@ -223,7 +224,8 @@ export class SpectacleView implements ImpactSink {
   }
 
   /** 판 한 프레임(그리고 결과 화면): 속도선·추적 화각·속도 흔들림·연속 처치 맥동, 컷인 조각. speed: 보이는 속도(m/s). */
-  run(dt: number, speed: number, flying: boolean, chain: number, holdingYard = false, beastAge?: number): void {
+  run(dt: number, speed: number, flying: boolean, chain: number, holdingYard = false, beastAge?: number, livePack?: BeastPack): void {
+    this.livePack = livePack;
     const s = this.screen.state;
     const f = flightFx(this.tierValue, speed, this.t, this.flight);
     const target = flying && !this.cutIn.active ? f.lines : 0;
@@ -245,8 +247,8 @@ export class SpectacleView implements ImpactSink {
     s.keep = this.cutIn.active ? 0 : KEEP * this.held;
     // 발사 준비 동작이 끝날 때까지 분할 화면을 유지해 정면 질주 사이에 마당이 끼지 않게 한다.
     if (this.bridge && !this.cutIn.active) {
-      // 첫 정면 질주 위로 칸막이를 열어 실제 신수가 중앙을 뚫고 나오게 한다.
-      this.reveal = holdingYard ? 0 : THREE.MathUtils.smoothstep(beastAge ?? 1, 0, .38);
+      // 네 칸의 시점을 달리는 신수의 전투 카메라로 모은다.
+      this.reveal = holdingYard ? 0 : THREE.MathUtils.smoothstep(beastAge ?? 1, 0, this.panels.filter(Boolean).length === 4 ? .52 : .38);
       this.bridge = this.reveal < 1;
       this.bridgeTime += dt;
     }
@@ -297,7 +299,8 @@ export class SpectacleView implements ImpactSink {
       this.firstCutFrame = false;
       try {
         this.cutActors.forEach((a, i) => a.setCutPose?.(t, i, this.cutActors.length));
-        this.cutRenderer.render(this.cutObjects, t, this.party.members.map((m) => m.actor.object), this.panels, this.screen.state.squadHands);
+        this.cutRenderer.render(this.cutObjects, t, this.party.members.map((m) => m.actor.object), this.panels,
+          this.screen.state.squadHands, this.bridge ? this.livePack : undefined, this.reveal);
         if (this.cutActors.length === 2) this.screen.state.duoHands.copy(this.cutRenderer.hands);
       } finally {
         for (const a of this.cutActors) a.setCutPose?.(null);
