@@ -51,6 +51,12 @@ describe('영웅의 조준(열쇠 구멍 모양)', () => {
     const { sim, at } = posted();
     expect(sim.facingOf('archer')).toBeCloseTo(Math.atan2(at.x, at.y), 6);
   });
+  it('옮겨 볼 자리에서의 방향: 돌려 둔 적 없으면 그 자리의 집 바깥쪽, 돌려 뒀으면 그 방향 그대로', () => {
+    const { sim } = posted();
+    expect(sim.facingAt('archer', 30, 30)).toBeCloseTo(Math.PI / 4, 6);
+    expect(sim.turn('archer', 1.2)).toBe(true);
+    expect(sim.facingAt('archer', 30, 30)).toBeCloseTo(1.2, 6);
+  });
   it('보는 쪽 부채꼴 안의 먼 적은 더 세게 쏜다', () => {
     const { sim, spot } = posted(), stats = party();
     lone(sim, ...spot(0, 90));

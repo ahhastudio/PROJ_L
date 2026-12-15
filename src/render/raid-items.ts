@@ -1,6 +1,7 @@
-// 습격 물건(베개 대포·자명종·선풍기)과 그 효과를 그린다. 위에서 내려다보는 습격 카메라에서도 보이게 크게 만든다.
+// 습격 물건(베개 대포·자명종·선풍기·소파·스프링클러)과 그 효과를 그린다. 물건마다 여러 개 놓일 수 있어 복사본 이름으로 모델을 둔다. 위에서 내려다보는 습격 카메라에서도 보이게 크게 만든다.
 import * as THREE from 'three';
-import type { ItemId, SimEvent } from '../sim/types';
+import { instanceKey, itemOf } from '../sim/instances';
+import type { SimEvent } from '../sim/types';
 import { merge, part } from './models';
 import type { Stage } from './scene';
 import { toonMaterial } from './toon';
@@ -59,85 +60,171 @@ function fanBlades(): THREE.BufferGeometry {
   return merge(blades);
 }
 
+/** 소파: 길이 length(m)로 가로누운 모양. 앞(-z)이 바라보는 쪽, 등받이는 뒤(+z). 미터 단위로 만든다. */
+function sofa(length: number): THREE.BufferGeometry {
+  const arm = 0.7, seat = Math.max(0.6, length - arm * 2);
+  return merge([
+    part(new THREE.BoxGeometry(seat, 0.9, 1.5), 0xf0a57e, { y: 0.45, z: -0.05 }),
+    part(new THREE.BoxGeometry(length, 1.9, 0.55), 0xc96f4a, { y: 0.95, z: 0.72 }),
+    part(new THREE.BoxGeometry(arm, 1.35, 1.7), 0xde8a62, { x: -(length - arm) / 2, y: 0.68 }),
+    part(new THREE.BoxGeometry(arm, 1.35, 1.7), 0xde8a62, { x: (length - arm) / 2, y: 0.68 }),
+    part(new THREE.BoxGeometry(seat * 0.46, 0.22, 1.2), 0xf8c9a8, { x: -seat * 0.25, y: 1.0, z: -0.1 }),
+    part(new THREE.BoxGeometry(seat * 0.46, 0.22, 1.2), 0xf8c9a8, { x: seat * 0.25, y: 1.0, z: -0.1 }),
+  ]);
+}
+
+function sprinkler(): THREE.BufferGeometry {
+  return merge([
+    part(new THREE.CylinderGeometry(0.55, 0.65, 0.16, 12), 0x6b5a45, { y: 0.08 }),
+    part(new THREE.CylinderGeometry(0.09, 0.09, 0.9, 8), 0x8a8578, { y: 0.55 }),
+    part(new THREE.SphereGeometry(0.26, 10, 8), 0x3f9fd0, { y: 1.05 }),
+    part(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 6), 0x3f9fd0, { y: 1.12, rz: Math.PI / 2 }),
+    part(new THREE.SphereGeometry(0.1, 6, 5), 0xdff3f8, { x: -0.48, y: 1.12 }),
+    part(new THREE.SphereGeometry(0.1, 6, 5), 0xdff3f8, { x: 0.48, y: 1.12 }),
+  ]);
+}
+
 interface Flight { mesh: THREE.Mesh; x: number; y: number; tx: number; ty: number; t: number; T: number; }
 interface Blast { mesh: THREE.Mesh; t: number; radius: number; }
+/** 놓인 물건 하나. body는 반동·흔들림을 주는 몸통, blades는 선풍기 날개, arm은 스프링클러의 도는 팔 */
+interface Model { root: THREE.Group; body: THREE.Object3D; blades?: THREE.Mesh; arm?: THREE.Object3D; disc?: THREE.Mesh; length?: number; }
+/** 물건을 놓는 모양: 자리, 바라보는 방위, 소파면 가로놓인 모양, 스프링클러면 젖는 둘레(m) */
+export interface ItemPose {
+  x: number; y: number; facing: number;
+  span?: { x: number; y: number; along: number; length: number };
+  radius?: number;
+}
 
 export class RaidItemsView {
   private readonly root = new THREE.Group();
   private readonly material = toonMaterial(0xffffff, { vertexColors: true });
-  private readonly models = new Map<ItemId, THREE.Group>();
-  private readonly blades: THREE.Mesh;
+  private readonly models = new Map<string, Model>();
   private readonly pillow = new THREE.SphereGeometry(1.1, 10, 8).scale(1.3, 0.6, 1);
   private readonly pillowMat = toonMaterial(0xf8f4ea);
   private readonly ringGeo = new THREE.RingGeometry(0.8, 1, 40).rotateX(-Math.PI / 2);
+  private readonly discGeo = new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
+  private readonly wetMat = new THREE.MeshBasicMaterial({ color: 0x5fc4ee, transparent: true, opacity: 0.16, depthWrite: false });
+  private readonly geo = { cannon: cannon(), clock: clock(), fanBody: fanBody(), fanHead: fanHead(), fanBlades: fanBlades(), sprinkler: sprinkler() };
+  private readonly sofas = new Map<number, THREE.BufferGeometry>();
   private flights: Flight[] = [];
   private blasts: Blast[] = [];
-  private ringing = 0;
+  private readonly ringing = new Set<string>();
   private spin = 0;
 
   constructor(stage: Stage) {
-    const make = (id: ItemId, geo: THREE.BufferGeometry) => {
-      const g = new THREE.Group();
-      g.add(new THREE.Mesh(geo, this.material));
-      g.scale.setScalar(SCALE);
-      g.visible = false;
-      this.models.set(id, g);
-      this.root.add(g);
-      return g;
-    };
-    make('pillow', cannon());
-    make('clock', clock()).children[0].rotation.x = -LEAN;
-    const fan = make('fan', fanBody());
-    const head = new THREE.Mesh(fanHead(), this.material);
-    head.position.y = 1.6;
-    head.rotation.x = LEAN;
-    this.blades = new THREE.Mesh(fanBlades(), this.material);
-    this.blades.position.z = -0.08;
-    head.add(this.blades);
-    fan.children[0].add(head);
     this.root.visible = false;
     stage.origin.add(this.root);
   }
 
-  /** 물건을 놓을 자리(세계 좌표)와 바라볼 방향(집에서 바깥, 라디안). 없는 물건은 null. */
-  place(id: ItemId, at: { x: number; y: number } | null): void {
-    const g = this.models.get(id);
-    if (!g) return;
-    g.visible = at !== null;
-    if (!at) return;
-    g.position.set(at.x, 0, -at.y);
-    // 모델의 앞(-z)이 집 반대쪽을 본다
-    g.rotation.y = -Math.atan2(at.x, at.y);
+  private make(key: string): Model | null {
+    const item = itemOf(key);
+    if (!item) return null;
+    const root = new THREE.Group();
+    let m: Model;
+    if (item === 'sofa') {
+      const body = new THREE.Mesh(this.sofaGeo(2), this.material);
+      root.add(body);
+      m = { root, body, length: 2 };
+    } else {
+      const body = new THREE.Mesh(item === 'pillow' ? this.geo.cannon : item === 'clock' ? this.geo.clock : item === 'fan' ? this.geo.fanBody : this.geo.sprinkler, this.material);
+      const scaled = new THREE.Group();
+      scaled.add(body);
+      scaled.scale.setScalar(SCALE);
+      root.add(scaled);
+      m = { root, body };
+      if (item === 'clock') body.rotation.x = -LEAN;
+      if (item === 'fan') {
+        const head = new THREE.Mesh(this.geo.fanHead, this.material);
+        head.position.y = 1.6;
+        head.rotation.x = LEAN;
+        m.blades = new THREE.Mesh(this.geo.fanBlades, this.material);
+        m.blades.position.z = -0.08;
+        head.add(m.blades);
+        body.add(head);
+      }
+      if (item === 'sprinkler') {
+        m.arm = body;
+        m.disc = new THREE.Mesh(this.discGeo, this.wetMat);
+        m.disc.position.y = 0.14;
+        m.disc.renderOrder = 3;
+        root.add(m.disc);
+      }
+    }
+    this.models.set(key, m);
+    this.root.add(root);
+    return m;
+  }
+
+  private sofaGeo(length: number): THREE.BufferGeometry {
+    let g = this.sofas.get(length);
+    if (!g) this.sofas.set(length, g = sofa(length));
+    return g;
+  }
+
+  /** 물건 복사본을 놓는다(세계 좌표). 없는 것은 null로 치운다. */
+  place(key: string, pose: ItemPose | null): void {
+    const m = this.models.get(key) ?? (pose ? this.make(key) : null);
+    if (!m) return;
+    m.root.visible = pose !== null;
+    if (!pose) return;
+    if (pose.span && m.length !== undefined) {
+      // 소파는 막는 칸 위에 가로눕고, 앉는 쪽이 바라보는 쪽을 향한다
+      if (m.length !== pose.span.length) { (m.body as THREE.Mesh).geometry = this.sofaGeo(pose.span.length); m.length = pose.span.length; }
+      m.root.position.set(pose.span.x, 0, -pose.span.y);
+      const across = pose.span.along - Math.PI / 2;
+      m.root.rotation.y = -(Math.cos(pose.facing - across) >= 0 ? across : across + Math.PI);
+    } else {
+      m.root.position.set(pose.x, 0, -pose.y);
+      // 모델의 앞(-z)이 바라보는 쪽을 본다
+      m.root.rotation.y = -pose.facing;
+    }
+    if (m.disc && pose.radius) m.disc.scale.setScalar(pose.radius);
     this.root.visible = true;
+  }
+
+  /** keep에 없는 물건을 모두 치운다. */
+  keep(keys: readonly string[]): void {
+    for (const [k, m] of this.models) if (!keys.includes(k)) m.root.visible = false;
   }
 
   onEvent(e: SimEvent): void {
     if (e.type !== 'item') return;
+    const key = instanceKey(e.item, e.n ?? 0);
     if (e.act === 'shot' && e.tx !== undefined && e.ty !== undefined) {
       const mesh = new THREE.Mesh(this.pillow, this.pillowMat);
       this.root.add(mesh);
       this.flights.push({ mesh, x: e.x, y: e.y, tx: e.tx, ty: e.ty, t: 0, T: e.t ?? 1 });
-      this.models.get('pillow')!.children[0].position.z = 0.25;      // 반동
+      const m = this.models.get(key);
+      if (m) m.body.position.z = 0.25;      // 반동
     }
-    if (e.act === 'ring') this.ringing = 1;
+    if (e.act === 'ring') this.ringing.add(key);
     if (e.act === 'blast') {
       const color = e.item === 'clock' ? 0xffb347 : 0xffffff;
       const mesh = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false }));
       mesh.position.set(e.x, 0.3, -e.y);
       this.root.add(mesh);
       this.blasts.push({ mesh, t: 0, radius: e.radius ?? 3 });
-      if (e.item === 'clock') this.ringing = 0;
+      if (e.item === 'clock') this.ringing.delete(key);
     }
   }
 
-  update(dt: number, fanOn: boolean): void {
+  /** on: 싸우는 중(선풍기와 스프링클러가 돈다) */
+  update(dt: number, on: boolean): void {
     if (!this.root.visible) return;
-    if (fanOn) this.blades.rotation.z = (this.spin += dt * 18);
-    const body = this.models.get('pillow')!.children[0];
-    body.position.z = Math.max(0, body.position.z - dt * 1.2);
-    const clockBody = this.models.get('clock')!.children[0];
-    clockBody.rotation.z = this.ringing > 0 ? Math.sin(performance.now() * 0.06) * 0.18 : 0;
-    clockBody.position.y = this.ringing > 0 ? Math.abs(Math.sin(performance.now() * 0.03)) * 0.15 : 0;
+    if (on) this.spin += dt;
+    const now = performance.now();
+    for (const [key, m] of this.models) {
+      if (!m.root.visible) continue;
+      const item = itemOf(key);
+      if (m.blades) m.blades.rotation.z = this.spin * 18;
+      if (m.arm) m.arm.rotation.y = this.spin * 5;
+      if (item === 'pillow') m.body.position.z = Math.max(0, m.body.position.z - dt * 1.2);
+      if (item === 'clock') {
+        const ring = this.ringing.has(key);
+        m.body.rotation.z = ring ? Math.sin(now * 0.06) * 0.18 : 0;
+        m.body.position.y = ring ? Math.abs(Math.sin(now * 0.03)) * 0.15 : 0;
+      }
+    }
     this.flights = this.flights.filter((f) => {
       f.t += dt;
       const k = Math.min(1, f.t / f.T);
@@ -165,8 +252,8 @@ export class RaidItemsView {
     for (const b of this.blasts) { this.root.remove(b.mesh); (b.mesh.material as THREE.Material).dispose(); }
     this.flights = [];
     this.blasts = [];
-    this.ringing = 0;
-    for (const g of this.models.values()) g.visible = false;
+    this.ringing.clear();
+    for (const m of this.models.values()) m.root.visible = false;
     this.root.visible = false;
   }
 }

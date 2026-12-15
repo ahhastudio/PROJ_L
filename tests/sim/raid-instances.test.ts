@@ -60,6 +60,16 @@ describe('여러 개 놓인 물건', () => {
       expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThanOrEqual(data.balance.raid.placeGap);
     }
   });
+  it('처음 놓일 때 복사본은 첫 복사본의 양옆으로 벌려 선다(배치 화면에서 단추가 겹치지 않게)', () => {
+    const sim = raid(3);
+    sim.equip(['sword', ...ownedInstances({ ...NONE, pillow: 5, clock: 5 })], { ...NONE, pillow: 5, clock: 5 });
+    for (const item of ['pillow', 'clock'] as const) {
+      const [a, b, c] = [0, 1, 2].map(n => sim.positionOf(instanceKey(item, n)));
+      for (const [p, q] of [[a, b], [a, c], [b, c]]) expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThan(8);
+      // 집에서의 거리는 비슷하다(옆으로만 벌린다)
+      for (const p of [b, c]) expect(Math.abs(Math.hypot(p.x, p.y) - Math.hypot(a.x, a.y))).toBeLessThan(3);
+    }
+  });
   it('레벨 1이면 한 대만 쏜다', () => {
     const sim = raid(3), stats = kit({ pillow: 1 });
     lone(sim, 0, 45);
