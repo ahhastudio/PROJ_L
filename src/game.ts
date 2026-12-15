@@ -89,6 +89,8 @@ export interface GameOptions {
   floodPlace?: boolean;
   /** ?show=raid uses a disposable save and jumps to the story. */
   raidPreview?: boolean;
+  /** Preview the new-game comic with temporary progress. */
+  openingPreview?: boolean;
   /** 임시 세이브에서 전 스킬과 합동기를 자유롭게 시험한다. */
   fullTest?: boolean;
   /** ?debug=flood starts a disposable stress-test raid. */
@@ -415,9 +417,11 @@ export class Game {
         this.unlocks.skip = true;
         return;
       }
-      if (this.intro && ['Space', 'Enter', 'Escape'].includes(e.code)) {
-        e.preventDefault();
-        this.intro.skip = true;
+      if (this.intro) {
+        if (['Space', 'Enter', 'Escape'].includes(e.code)) {
+          e.preventDefault();
+          this.intro.key(e.code);
+        }
         return;
       }
       if (e.code === 'KeyM') this.toggleMap();
@@ -516,7 +520,8 @@ export class Game {
     } else if (this.opts.raidPreview) {
       this.flow.mode = 'raid';
       this.startRaid();
-    } else if (this.opts.title) this.openTitle();
+    } else if (this.opts.openingPreview) this.startOpening();
+    else if (this.opts.title) this.openTitle();
     this.tick(1 / 60);
     this.rig.snap();
     this.stage.warmUp(() => this.spectacle.warmUp());
@@ -539,9 +544,9 @@ export class Game {
     this.last = now;
     this.maxFrameDt = Math.max(this.maxFrameDt, dt);
     this.tick(dt);
-    if (this.flow.mode !== 'tree' && !this.title && !this.worldMap.isOpen && !this.raidOrder) {
-      if (!this.intro && !this.finale && !this.unlocks?.playing) this.spectacle.beforeRender(dt);
-      this.stage.render(this.unlocks?.playing ? this.unlocks.scene : this.finale?.scene ?? this.intro?.scene);
+    if (this.flow.mode !== 'tree' && !this.title && !this.worldMap.isOpen && !this.raidOrder && !this.intro) {
+      if (!this.finale && !this.unlocks?.playing) this.spectacle.beforeRender(dt);
+      this.stage.render(this.unlocks?.playing ? this.unlocks.scene : this.finale?.scene);
     }
     if (++this.frames === 3) window.__sceneReady = true;
     if (this.freezeCountdown >= 0 && this.freezeCountdown-- === 0) window.__shotFreeze = true;
@@ -623,7 +628,6 @@ export class Game {
     }
     if (this.intro) {
       if (!this.intro.update(dt)) return;
-      this.intro.dispose();
       this.intro = null;
       this.firstPlay = true;
       this.input.resume();
@@ -727,6 +731,12 @@ export class Game {
     };
   }
 
+  private startOpening(): void {
+    this.input.suspend();
+    this.input.releasePointer();
+    this.intro = new Opening(this.uiRoot, this.audio, tr);
+  }
+
   private titleFrame(dt: number): void {
     const t = this.title!;
     if (t.out === null) return;
@@ -738,7 +748,7 @@ export class Game {
     this.world.raiseFence(false, 9);
     if (t.fresh) {
       this.resetSave();
-      this.intro = new Opening(this.stage, this.world, this.party, this.audio, this.uiRoot, this.data.zones.demonLordAt, this.y, this.opts.touch);
+      this.startOpening();
       return;
     }
     this.input.resume();
@@ -2127,7 +2137,6 @@ export class Game {
   private readonly onCutTap = (e: PointerEvent): void => {
     if (this.worldMap.isOpen || (e.target instanceof Element && e.target.closest('.hud-map, .hud-mapbtn'))) return;
     if (this.unlocks?.playing) this.unlocks.skip = true;
-    if (this.intro) this.intro.skip = true;
     if (this.finale && !this.resultPanel.isOpen) this.finale.skip = true;
     if (this.flow.mode === 'run' && (this.spectacle.cutting || this.beastFlight.skippable)) this.cutTap = true;
   };
