@@ -40,11 +40,10 @@ export function frameStrike(cam: T.PerspectiveCamera, rotation: T.Quaternion, ha
 }
 
 export function strikeLord(shot: ProjVisual, dt: number, h: number): void {
-  const flare = ease(h, -.21, .06);
-  driveBeam(shot, dt, BEAM_HEIGHT, beamZ(h), BEAM_WIDTH + .75 * flare, BEAM_LENGTH + 1.8 * flare,
-    1 - ease(h, .035, .22));
-  shot.group.scale.multiplyScalar(1 - ease(h, .13, .29));
-  shot.group.visible = h < .29;
+  // 피격 순간에는 팽창하지 않고 꼬리부터 왕좌 뒤로 흘려보낸다.
+  driveBeam(shot, dt, BEAM_HEIGHT, beamZ(h), BEAM_WIDTH, BEAM_LENGTH, 1 - ease(h, .01, .22));
+  shot.group.scale.multiplyScalar(1 - ease(h, .08, .33));
+  shot.group.visible = h < .33;
 }
 
 /** 합체한 광선을 그대로 빌린다. 비행 중의 나선 위상과 색은 바꾸지 않는다. */

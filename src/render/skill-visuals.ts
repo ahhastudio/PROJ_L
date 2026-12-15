@@ -229,12 +229,12 @@ function makeDrill(): THREE.Group {
   return g;
 }
 
-/** 마왕성에 접근할 때부터 왕좌까지 광선의 심과 바깥 잔광을 함께 잇는다. */
-export function setRushTrail(v: ProjVisual, amount: number, baseLength = 9): void {
+/** 광선이 합쳐질 때부터 왕좌까지 광선의 심과 바깥 잔광을 함께 잇는다. */
+export function setRushTrail(v: ProjVisual, amount: number): void {
   if (v.beamTail) v.beamTail.value = THREE.MathUtils.lerp(1, 7, amount);
   if (v.streak) {
     v.streak.visible = amount > 0;
-    v.streak.scale.set(SQUAD_BEAM_WIDTH, 1, THREE.MathUtils.lerp(baseLength, 48, amount));
+    v.streak.scale.set(SQUAD_BEAM_WIDTH, 1, THREE.MathUtils.lerp(9, 48, amount));
   }
 }
 

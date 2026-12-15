@@ -88,26 +88,7 @@ export class LordScene {
   private readonly turn = new T.Quaternion();
   private readonly burn = { value: -1 };
   private readonly room = new T.Group();
-  private readonly flashColor = new T.Color(0xfff1bc);
-  private readonly glare = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({
-    uniforms: { age: { value: 0 } },
-    depthWrite: false,
-    vertexShader: `varying vec2 screen;
-      void main(){ screen=position.xy; gl_Position=vec4(screen,1.,1.); }`,
-    fragmentShader: `varying vec2 screen; uniform float age;
-      void main(){
-        float v=screen.y-.14*screen.x;
-        float seed=fract(sin(floor(v*102.)*71.13)*834.5);
-        float line=smoothstep(.72,1.,fract(.5*screen.x+seed-age*(1.5+seed)));
-        float rim=smoothstep(.35,1.25,abs(v)+line*.15+seed*.12);
-        vec3 gold=mix(vec3(1.,.87,.47),vec3(1.,.27,.035),rim);
-        float fade=smoothstep(1.65,3.,age);
-        float speed=1.-smoothstep(.45,1.6,age);
-        line+=speed*(.67*step(.82,seed)+.46*smoothstep(.4,.9,abs(v)));
-        gl_FragColor=vec4(mix(vec3(1.,.99,.89),gold,(1.-fade)*(.13+.6*rim+.27*line)),1.);
-        #include <colorspace_fragment>
-      }`,
-  }));
+  private readonly afterglow = new T.Color(0xfff8df);
   private readonly ward;
   private readonly key = new T.DirectionalLight(0xffecce, 1.7);
   private readonly sparks = new T.InstancedMesh(new T.OctahedronGeometry(1), new T.MeshBasicMaterial({ transparent: true, depthWrite: false }), 2800);
@@ -117,16 +98,14 @@ export class LordScene {
   private readonly shotParent;
   private hit = false;
 
-  constructor(awake: readonly ClassId[], private readonly shot: ProjVisual | undefined, private readonly rotation: T.Quaternion) {
+  constructor(awake: readonly ClassId[], private readonly shot: ProjVisual | undefined, private readonly rotation: T.Quaternion, win: boolean) {
     const scene = this.scene, body = this.actor.object;
     this.ward = barrier(awake);
     this.ward.position.set(0, 12, 8);
     scene.background = new T.Color(0x2a0c27);
     this.key.position.set(3, 6, 14);
     scene.add(this.set, body, this.key, new T.HemisphereLight(0xffdcdf, 0xdd4676, 1.25));
-    this.set.add(this.ward, this.sparks, this.room, this.glare);
-    this.glare.frustumCulled = false;
-    this.glare.renderOrder = -10;
+    this.set.add(this.ward, this.sparks, this.room);
     this.sparks.frustumCulled = false;
     this.sparks.renderOrder = 90;
     for (let i = 0; i < this.sparks.count; i++) {
@@ -162,7 +141,9 @@ export class LordScene {
     const crest = box(0, 25, -7, 6, 6, 1, gold);
     crest.rotation.z = .785;
     body.scale.setScalar(3.1);
-    box(0, 1.65, -2.3, 15, 3.3, 10, 0x741736);
+    // 승리 장면에서는 좌판 앞에 발을 디딜 공간을 둔다. 등받이 쪽 끝은 고정한다.
+    const depth = win ? 4 : 10;
+    box(0, 1.65, -7.3 + depth / 2, 15, 3.3, depth, 0x741736);
     this.actor.play('rest');
     this.actor.update(.45);
     body.position.y = 3.3;
@@ -209,11 +190,13 @@ export class LordScene {
     if (win && t >= .64 && !this.hit) this.actor.play('idle');
     this.actor.update(this.hit ? dt * .045 : dt);
     this.face.draw(win ? h : -1);
-    body.position.y = 3.3 * (1 - (win ? ease(t, .61, 1.23) : 0));
+    const stand = win ? ease(t, .61, 1.23) : 0;
+    body.position.y = 3.3 * (1 - stand);
+    body.position.z = win ? -4.8 * (1 - stand) : 0;
     body.rotation.x = win ? 0 : .045 * Math.sin(16 * Math.max(0, h));
     const push = win ? ease(h, .01, .44) : 0;
     if (push > 0) {
-      body.position.z = -.72 * push;
+      body.position.z -= .72 * push;
       body.position.y += push * (.32 + .06 * Math.sin(h * 31));
       // 충격에 양팔이 밀리며 벌어진다. 매 프레임 애니메이션의 관절 방향을 기준으로 덧씌운다.
       this.arms.forEach((arm, i) => {
@@ -233,23 +216,21 @@ export class LordScene {
       shot.group.scale.setScalar(2);
       if (shot.cls === 'sword' || shot.cls === 'priest') shot.group.scale.set(10, 4, 4);
     }
-    const broken = win ? ease(h, -.07, .26) : 0;
-    this.ward.scale.setScalar(1 + .036 * Math.sin(15 * t) + broken * .6);
+    const broken = win ? ease(h, -.21, .02) : 0;
+    this.ward.scale.setScalar(1 + .036 * Math.sin(15 * t));
     this.ward.material.opacity = (.86 + .13 * Math.sin(t * 8)) * (1 - broken);
     if (win) this.ward.material.opacity *= ease(t, .24, .58);
     this.ward.visible = t > (win ? .24 : .55) && broken < 1;
-    this.key.intensity = 1.8 + 5 * Math.exp(-Math.abs(h) * 9) + broken * 1.7;
-    this.burn.value = win && h > .58 ? ease(h, .58, 2.93) : -1;
-    this.glare.visible = win && h >= .32;
-    this.glare.material.uniforms.age.value = h;
-    this.room.visible = !this.glare.visible;
-    if (win && this.room.visible) {
-      const light = ease(h, -.05, .32);
+    // 봉인에 막힐 때만 순간광을 쓴다. 승리 시에는 방과 조명이 소멸을 따라 서서히 밝아진다.
+    this.key.intensity = 1.8 + (win ? 1.7 * ease(h, -.25, 1.05) : 5 * Math.exp(-Math.abs(h) * 9));
+    this.burn.value = win && h > .23 ? ease(h, .23, 2.93) : -1;
+    if (win) {
+      const light = ease(h, -.08, 2.55);
       for (const child of this.room.children) {
         const m = (child as T.Mesh<T.BoxGeometry, T.MeshToonMaterial>).material;
-        m.emissive.setRGB(light, light * .85, light * .55);
+        m.emissive.copy(this.afterglow).multiplyScalar(light);
       }
-      (this.scene.background as T.Color).setHex(0x2a0c27).lerp(this.flashColor, light);
+      (this.scene.background as T.Color).setHex(0x2a0c27).lerp(this.afterglow, light);
     }
     this.particles(h, win);
     if (win) {
@@ -270,18 +251,19 @@ export class LordScene {
   private particles(h: number, win: boolean): void {
     const obj = this.temp;
     let n = 0;
-    for (let i = 0; i < 2800 && h >= 0; i++) {
-      const a = i * 2.39996, k = (i * .75487766) % 1, shard = i < 270;
+    // 실패 시 방패 조각과 승리 시 몸에서 흩어지는 먼지는 동시에 내보내지 않는다.
+    const count = win ? 2530 : 270;
+    for (let i = 0; i < count && h >= 0; i++) {
+      const a = i * 2.39996, k = (i * .75487766) % 1;
       const y = (i * .44371 % 1) * 23;
-      if (shard) {
+      if (!win) {
         const t = h - k * .15;
         if (t < 0 || t > 1.15) continue;
         const radius = 3 + t * (9 + k * 20), size = (.1 + k * .34) * (1.15 - t);
-        obj.position.set(radius * Math.cos(a), 12 + radius * Math.sin(a), 9 + 6 * t - (win ? 45 * t * t * k : 0));
+        obj.position.set(radius * Math.cos(a), 12 + radius * Math.sin(a), 9 + 6 * t);
         obj.scale.set(size, size * 4, size);
         obj.rotation.set(t * 4, a + t, a + t * 7);
       } else {
-        if (!win) break;
         const x = 6.6 * Math.cos(a);
         const age = this.burn.value - (15.7 + .86 * x - Math.abs(y - 14) * .53) / 25;
         if (age < 0 || age > .36) continue;

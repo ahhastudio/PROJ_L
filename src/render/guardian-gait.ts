@@ -2,7 +2,7 @@
 export const TIGER_SPEED = 10.8;
 export const TORTOISE_SPEED = 6;
 export const RUN_SCALE = 1.25;
-export const SQUAD_CADENCE = 1.22;
+export const SQUAD_CADENCE = 1.4;
 const STRIDE = 6;
 // 발이 지면에 닿는 동안 모델이 뒤로 미는 거리와 대열의 전진 속도를 맞춘다.
 export const SQUAD_RUN_SPEED = STRIDE * RUN_SCALE * TIGER_SPEED * SQUAD_CADENCE / (2 * Math.PI);
