@@ -157,6 +157,8 @@ function taperedTube(pts: THREE.Vector3[], radius: number, both = false): THREE.
   return g;
 }
 
+/** 4인기는 합체 후 광선의 폭과 신수 궤도를 함께 넓힌다. */
+export const SQUAD_BEAM_WIDTH = 2.7, SQUAD_ORBIT = 4.25;
 /** 합동기 나선 반지름(m)과 감긴 길이(m). */
 export const UNION_SPIRAL_RADIUS = 1.6;
 const UNION_INK = 0x2b1a20;
@@ -276,4 +278,3 @@ export function unionColors(members: readonly ClassId[]): number[] {
 }
 
 export const MAKERS: Record<ShotClass, () => ProjVisual> = { sword: makeSword, archer: makeArrow, mage: makeFireball, priest: makeLight, union: makeUnion };
-

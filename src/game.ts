@@ -1354,6 +1354,7 @@ export class Game {
   private followLead(dt: number, r = this.run): void {
     if (!r) return;
     this.trackLead(r);
+    if (r.finalAim && !r.sim.finished) r.leadWy -= this.effects.approachGate(this.data.zones.demonLordAt - r.leadWy);
     this.chase(r, dt);
   }
 

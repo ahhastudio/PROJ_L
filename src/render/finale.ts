@@ -10,14 +10,17 @@ import type { World } from './world';
 import type { ProjVisual } from './skill-visuals';
 import { LordScene } from './lord-scene';
 import { Homecoming } from './homecoming';
+import { CastleBreach, ENTER_HALL, GATE_HIT } from './castle-breach';
+import { fxTime } from './toon-fx';
 
-const COLLAPSE = 4.45, BLOCK_END = 4.6;
+const COLLAPSE = ENTER_HALL + 4.45, BLOCK_END = 4.6;
 const ease = T.MathUtils.smoothstep;
 
 /** 판 결과를 저장한 뒤에만 시작한다. 패널에서 계속하기를 누를 때까지 마지막 장면을 유지한다. */
 export class Finale {
   private readonly lord: LordScene;
   private home?: Homecoming;
+  private breach?: CastleBreach;
   private readonly layer = document.createElement('div');
   private readonly flash = document.createElement('div');
   private readonly message = document.createElement('div');
@@ -35,6 +38,7 @@ export class Finale {
               shot: ProjVisual | undefined, awake: readonly ClassId[], touch: boolean, private readonly shake: number) {
     this.lord = new LordScene(awake, shot);
     this.scene = this.lord.scene;
+    if (won && shot) this.breach = new CastleBreach(stage, world.demonGate, data.zones.demonLordAt, shot);
     this.homeAt = COLLAPSE + data.balance.ending.collapseSeconds;
     this.fieldVisible = world.field.origin.visible;
     this.overVisible = !!stage.overlay?.visible;
@@ -63,21 +67,33 @@ export class Finale {
     const was = this.time, cam = this.stage.camera;
     const t = this.time = this.skip ? (this.won ? this.homeAt + 4.45 : BLOCK_END) : was + dt;
     const crossed = (at: number) => !this.skip && was < at && t >= at;
-    if (crossed(1.25)) this.audio.play(this.won ? 'finale' : 'denied', .8, .75);
-    if (crossed(1.7) && this.won) this.audio.play('roar', .57, .84);
+    const hall = t - (this.won ? ENTER_HALL : 0);
+    if (this.won && crossed(GATE_HIT)) this.audio.play('stone', .95, .72);
+    if (this.won && crossed(ENTER_HALL)) this.audio.play('rush', .61, .9);
+    if (crossed(this.won ? ENTER_HALL + 1.25 : 1.25)) this.audio.play(this.won ? 'finale' : 'denied', .8, .75);
+    if (crossed(ENTER_HALL + 1.7) && this.won) this.audio.play('roar', .57, .84);
     if (crossed(COLLAPSE) && this.won) this.audio.play('castle', .94);
     const end = t - this.homeAt;
     this.message.hidden = this.won || t < 1.42;
     this.logo.hidden = !this.won || end < 3;
     this.skipHint.hidden = this.done;
-    const impact = .72 * (1 - ease(Math.abs(t - 1.25), 0, .22));
-    const rise = this.won ? ease(t, 2.85, COLLAPSE) : 0;
-    const fade = 1 - ease(t, COLLAPSE, COLLAPSE + .48);
-    this.flash.style.background = rise > 0 && t < COLLAPSE
-      ? `radial-gradient(circle, #fffdee ${120 * rise}%, transparent ${120 * rise + 24}%)` : '#fff9e7';
-    this.flash.style.opacity = String(Math.max(impact, ease(rise, 0, .35) * fade, this.won ? 1 - ease(Math.abs(end), 0, .32) : 0));
+    const pulse = (d: number, width: number) => 1 - ease(Math.abs(d), 0, width);
+    const impact = (this.won ? .36 : .72) * pulse(hall - 1.25, .22);
+    const gate = this.won ? Math.max(.26 * pulse(t - GATE_HIT, .13), pulse(hall, .155)) : 0;
+    const white = this.won ? ease(t, COLLAPSE - .45, COLLAPSE) * (1 - ease(t, COLLAPSE, COLLAPSE + .48)) : 0;
+    this.flash.style.background = '#fff9e7';
+    this.flash.style.opacity = String(Math.max(impact, gate, white, this.won ? pulse(end, .32) : 0));
+    if (this.won && t < COLLAPSE) fxTime.value += dt;
+    if (this.breach && hall < 0) {
+      this.scene = this.stage.scene;
+      this.breach.update(t, dt, cam, this.shake);
+      this.world.update(0, this.data.zones.demonLordAt);
+      return;
+    }
+    this.breach?.enterHall();
     if (!this.won || t < COLLAPSE) {
-      this.lord.update(t, dt, this.won, cam);
+      this.scene = this.lord.scene;
+      this.lord.update(Math.max(0, hall), dt, this.won, cam);
     } else if (end < 0) {
       this.scene = this.stage.scene;
       const e = this.data.balance.ending, k = (t - COLLAPSE) / e.collapseSeconds;
@@ -89,6 +105,7 @@ export class Finale {
       this.world.update(0, this.data.zones.demonLordAt);
     } else {
       if (!this.home) {
+        this.breach?.dispose(); this.breach = undefined;
         this.world.setCastleCollapse(1);
         this.home = new Homecoming(this.stage, this.party);
         this.scene = this.home.scene;
@@ -101,6 +118,7 @@ export class Finale {
   }
 
   dispose(): void {
+    this.breach?.dispose();
     this.home?.dispose();
     this.lord.dispose();
     this.world.field.origin.visible = this.fieldVisible;

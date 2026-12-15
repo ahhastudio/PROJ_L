@@ -17,7 +17,7 @@ import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
 import { BeastPack } from './beasts';
 import { beastPhase, beastSeconds, orbitSpin } from '../beast-phase';
-import { MAKERS, animateRush, UNION_SPIRAL_RADIUS, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, animateRush, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import { fxTime, makeBlast, makeWake, shapeTexture, type FxShape } from './toon-fx';
@@ -42,9 +42,6 @@ const PULSE_BUDGET = 8;
 /** 합동기가 날며 맥박치는 간격(초)과 터져 나갈 때의 고리 색. */
 const UNION_BEAT = 0.45;
 const UNION_RING = [0xffffff, 0xffe25a, 0xff7a2a];
-/** 4인기는 합체 후 광선의 폭과 신수 궤도를 함께 넓힌다. */
-const SQUAD_BEAM_WIDTH = 2.7;
-const SQUAD_ORBIT = 4.25;
 // 한 프레임에 하는 일의 상한(update에서 다시 채운다). 배속 중 한 프레임에 처치가 몰려도 일의 양은 일정하다.
 // 넘친 이벤트는 숫자·파편·번쩍임만 건너뛴다(몬스터 쓰러짐은 MonsterView가 그대로 보여 준다).
 const NUMBER_BUDGET = 6;     // 숫자 팝업(캔버스 다시 그리기)
@@ -593,6 +590,17 @@ export class Effects {
       this.spare[v.cls].push(v);
       this.visuals.delete(id);
     }
+  }
+
+  /** 고배속에서도 마지막 220m를 성문 연출에 남긴다. sync 직후 광선과 추적 시점만 함께 늦춘다. */
+  approachGate(distance: number): number {
+    if (distance >= 1200) return 0;
+    const lag = 220 * (1 - THREE.MathUtils.smoothstep(distance, 0, 1200));
+    for (const v of this.visuals.values()) if (v.cls === 'union') {
+      v.group.position.z += lag;
+      if (v.light) v.light.position.z += lag;
+    }
+    return lag;
   }
 
   /** 도착 직후, 반환한 기술을 결계 장면에서 잠시 빌린다. 연출 동안에는 판을 진행하지 않는다. */
