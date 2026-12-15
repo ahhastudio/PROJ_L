@@ -1,3 +1,4 @@
+import { TIGER_GAIT, TORTOISE_GAIT, TIGER_SPEED, TORTOISE_SPEED } from '../render/guardian-gait';
 // Preview of the five-rank Lazy Hero meshes. The bundled GLB stores pigment,
 // unlock rank and limb weights in COLOR_0; it has no skeletal clips.
 import * as T from 'three';
@@ -7,31 +8,7 @@ const BEASTS = {
     body: 0xe9f1ff,
     accent: 0x1c2740,
     glow: 0xffffff,
-    // 앞뒤 다리의 원래 길이와 좌우로 엇갈린 발 위치를 기준으로 어깨, 팔꿈치, 발을 나눠 움직인다.
-    move: `
-      float fore = q.z < 0.0 ? 1.0 : -1.0;
-      float side = sign(q.x);
-      float stride = uTime * 10.8;
-      float phase = stride - .39 * side + (fore < 0.0 ? 2.84 : 0.0);
-      // 발은 착지 구간에서 뒤로 밀고, 회수할 때 들어 올린다. 두 관절 길이로 팔꿈치의 굽힘을 구한다.
-      float push = cos(phase);
-      float lift = max(0., -sin(phase));
-      vec2 paw = vec2(-.97 * push, .33 * push * push + .52 * lift);
-      vec2 axis = paw + vec2(0., -1.363);
-      float span = length(axis);
-      vec2 bend = fore * vec2(-axis.y, axis.x) / span;
-      vec2 elbow = axis * .5 + bend * sqrt(max(.0, .562 - .25 * span * span));
-      vec2 offset = (elbow - vec2(fore * .31, -.698)) * color.g + paw * color.b;
-      // 뒷발이 앞으로 모일 때 허리가 휘고 도약하면 펴진다. 발까지 골반과 함께 옮긴다.
-      float tuck = .5 - .5*cos(stride-.18);
-      float hip = smoothstep(-.52,1.37,q.z);
-      q.z += hip*(.105-.28*tuck);
-      q.y += (.225*tuck-.085) * (1.-smoothstep(.06,1.51,abs(q.z-.43))) * (1.-color.b);
-      q.zy += offset;
-      float tail = smoothstep(2.46,3.56,q.z) * smoothstep(1.13,1.72,q.y);
-      q.x += sin(q.z * 1.2 - uTime * 5.1) * .25 * tail;
-      q.y += cos(q.z * 1.2 - uTime * 5.1) * .12 * tail;
-    `,
+    move: TIGER_GAIT,
   },
   archer: {
     kind: 'dragon',
@@ -54,8 +31,7 @@ const BEASTS = {
     body: 0x24358f,
     accent: 0x2fd6bd,
     glow: 0x9fd0ff,
-    // 헤엄치듯 대각선 다리끼리 노를 젓고(앞으로 갈 때 든다), 뱀은 천천히 머리를 흔들며 둘러본다
-    move: 'float lg = color.b; float ph = uTime * 6.0 + (q.x * q.z > 0.0 ? 0.0 : 3.1416); q.z += sin(ph) * lg * 0.54; q.y += max(0.0, cos(ph)) * lg * 0.3; float sn = smoothstep(2.63, 3.41, q.y); q.x += sin(uTime * 3.2 - 3.4) * .33 * sn; q.z += cos(uTime * 2.1 - 2.7) * .19 * sn;',
+    move: TORTOISE_GAIT,
   },
 };
 
@@ -128,10 +104,10 @@ void main() {
 }`;
 
 const profiles = {
-  tiger: [0x28daff, 10.8, 1.78, 4.05],
+  tiger: [0x28daff, TIGER_SPEED, 1.78, 4.05],
   phoenix: [0xffc229, 7, 1.05, 8.3],
   dragon: [0xffbc20, 5.5, 0.55, 6.35],
-  tortoise: [0x19ffb4, 6, 2.21, 5],
+  tortoise: [0x19ffb4, TORTOISE_SPEED, 2.21, 5],
 };
 
 export function makeGuardian(asset, kind) {
@@ -177,21 +153,13 @@ export function makeGuardian(asset, kind) {
       uTime.value = time;
       uLevel.value = level;
       const phase = time * speed;
-      const lift =
-        kind === 'tiger'
-          ? 0.075 * (1 - Math.cos(2 * phase))
-          : kind === 'phoenix'
-            ? -0.35 * Math.sin(phase + 0.6 * Math.sin(phase))
-            : kind === 'dragon'
-              ? 0.32 * Math.sin(phase)
-              : 0.18 * Math.abs(Math.sin(phase));
-      body.position.y = lift - cy;
-      body.rotation.x =
-        kind === 'tiger'
-          ? -0.065 * Math.sin(phase + 0.9)
-          : kind === 'phoenix'
-            ? 0.05 * Math.cos(phase)
-            : -0.03 * Math.sin(phase * 2);
+      if (kind === 'phoenix') {
+        body.position.y = -.35 * Math.sin(phase + .6 * Math.sin(phase)) - cy;
+        body.rotation.x = .05 * Math.cos(phase);
+      } else if (kind === 'dragon') {
+        body.position.y = .32 * Math.sin(phase) - cy;
+        body.rotation.x = -.03 * Math.sin(phase * 2);
+      }
     },
   };
 }

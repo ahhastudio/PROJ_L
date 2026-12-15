@@ -119,7 +119,7 @@ function updateLayout() {
   by('count').hidden = own;
   by('levels').hidden = by('credit').hidden = !own;
   if (own) {
-    const move = ['질주', '비행', '비행', '헤엄'][index];
+    const move = ['질주', '비행', '비행', '걸음'][index];
     by('customLabel').firstChild.textContent = '직접 제작 · Lv. ' + level;
     by('credit').textContent =
       '직접 제작 · Lazy Hero · ' + move + (external ? '  /  동작 선택은 원본과 게임풍에 적용' : '');
