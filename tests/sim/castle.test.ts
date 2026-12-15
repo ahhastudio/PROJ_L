@@ -90,7 +90,7 @@ describe('기사단 습격', () => {
     let t = 0;
     while (sim.outcome === 'ongoing' && sim.time < 120) {
       if (sim.time >= t) { sim.fire(stats, { ox: 0, oy: 0, bearing: sim.streams[Math.floor(t * 2) % sim.streams.length] + Math.sin(t * 3) * 0.06, chargeRatio: 1, pitch: 0 }); t += stats.chargeTime; }
-      sim.step(stats, 1 / 60);
+      sim.step(stats, 1 / 20); // 습격은 게임에서도 20Hz로 돈다
     }
     return sim.outcome;
   };
@@ -111,17 +111,17 @@ describe('기사단 습격', () => {
   it('초반에는 반드시 진다', () => {
     expect(battle(newProgress())).toBe('fail');
     expect(battle(levels(0.5))).toBe('fail');
-  }, 60_000);
-  it('다 키우면 막을 수 있다', () => { expect(battle(levels(1))).toBe('success'); }, 60_000);
+  }, 120_000);
+  it('다 키우면 막을 수 있다', () => { expect(battle(levels(1))).toBe('success'); }, 120_000);
   it('성을 잃은 모든 기사단은 훨씬 많지만, 성을 부술 힘이면 막을 수 있다', () => {
     const { knights: some, allKnights: all } = data.balance.foes;
-    expect(some.count).toBeGreaterThanOrEqual(3000);
+    expect(some.count).toBeGreaterThanOrEqual(30000);
     expect(all.count).toBeGreaterThanOrEqual(some.count * 2);
     expect(new RaidSim(data, 0, 5, 'allKnights').monsters).toHaveLength(all.count);
     expect(battle(levels(0.5), 'allKnights')).toBe('fail');
     expect(battle(levels(0.85), 'allKnights')).toBe('success');
     expect(battle(levels(1), 'allKnights')).toBe('success');
-  }, 60_000);
+  }, 240_000);
 
   it('막아도 보상 배수가 없다', () => {
     const sim = new RaidSim(data, 0, 5, 'knights');

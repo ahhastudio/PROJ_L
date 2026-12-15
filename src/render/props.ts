@@ -370,13 +370,8 @@ export class PropField {
     this.raidClear = null;
     if (terrain) {
       const c = Math.cos(terrain.bearing), s = Math.sin(terrain.bearing);
-      this.raidClear = (x, y) => {
-        if (terrain.flood) return x*s + y*c > 14 && Math.abs(x*c-y*s) < 235;
-        if (x * x + y * y > 130 * 130) return false;
-        const d = x * s + y * c, lateral = x * c - y * s;
-        if (d > 14 && Math.abs(lateral) < d + 14) return true;
-        return terrain.obstacles.some(k => (x - k.x) ** 2 + (y - k.y) ** 2 < (k.r + 3) ** 2);
-      };
+      // 미로와 그 둘레의 숲이 덮는 곳(집 앞 반원 밖)은 들판의 큰 소품을 비운다.
+      this.raidClear = (x, y) => x*s + y*c > 14 && Math.abs(x*c - y*s) < 235;
     }
     if (this.largeState) this.largeState.lastX = Number.NaN;
   }

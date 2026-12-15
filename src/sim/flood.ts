@@ -364,8 +364,16 @@ export class FloodHorde {
       const id = m.id, i = this.cells[id], travel = speedOf(m)*dt;
       const x = g.cos*m.wx - g.sin*m.wy, d = g.sin*m.wx + g.cos*m.wy;
       if (m.boss || x*x+d*d < 25*25 || i < SIDE) {
+        // 집 앞 빈터(벽이 없다)와 하늘은 곧게 다가온다. 폭발에 밀린 힘은 여기서도 받는다(우두머리 제외).
         const k = Math.max(0, 1 - travel / Math.max(.001, Math.sqrt(x*x+d*d)));
-        m.wx *= k; m.wy *= k;
+        let nx = x*k, nd = d*k;
+        if (!m.boss) {
+          nx += dt*this.kickX[id]; nd += dt*this.kickD[id];
+          this.kickX[id] *= fade; this.kickD[id] *= fade;
+          if (!ok(g.index(nx, nd)) && g.index(nx, nd) >= 0) { nx = x*k; nd = d*k; }
+        }
+        m.wx = g.cos*nx + g.sin*nd;
+        m.wy = g.cos*nd - g.sin*nx;
         continue;
       }
       flow.sample(id,i,(x+HALF)/CELL-i%SIDE,d/CELL-Math.floor(i/SIDE));

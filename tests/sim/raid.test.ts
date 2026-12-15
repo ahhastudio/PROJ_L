@@ -36,6 +36,11 @@ function run(sim: RaidSim, stats: PartyStats, seconds = 200): SimEvent[] {
   for (let i = 0; i < seconds / DT && sim.outcome === 'ongoing'; i++) all.push(...sim.step(stats, DT));
   return all;
 }
+/** 작은 습격(단위 테스트용). 전체 체력과 누수 한도는 마릿수에 비례해 같다. */
+const N = 3000;
+const mk = (index: number, seed: number, over: { count?: number; map?: string; bearing?: number } = {}) =>
+  new RaidSim(data, index, seed, null, undefined, undefined, { count: N, ...over });
+const cellOf = (sim: RaidSim, x: number, y: number) => { const l = sim.grid.local(x, y); return sim.grid.index(l.x, l.d); };
 const launches = (es: SimEvent[]) => es.flatMap((e) => (e.type === 'launch' ? [e.cls] : []));
 
 describe('습격의 크기', () => {
@@ -61,45 +66,38 @@ describe('습격의 크기', () => {
   });
 
   it('씨앗이 같으면 같고 다르면 다르다', () => {
-    expect(new RaidSim(data, 2, 77).monsters).toEqual(new RaidSim(data, 2, 77).monsters);
-    expect(new RaidSim(data, 2, 77).bearing).not.toBe(new RaidSim(data, 2, 78).bearing);
+    expect(mk(2, 77).monsters).toEqual(mk(2, 77).monsters);
+    expect(mk(2, 77).bearing).not.toBe(mk(2, 78).bearing);
   });
 });
 
 describe('물결', () => {
-  it('멀리서 시작하고 중앙과 양쪽을 모두 채운 넓은 전선으로 몰려온다', () => {
+  it('먼 쪽 웅덩이와 길의 빈 땅에서 출발하고, 모두 집까지 이어진다', () => {
     r.counts.forEach((_, i) => {
-      const sim = new RaidSim(data, i, 5);
-      expect(sim.streams).toHaveLength(r.streams[i]);
-      const bins = new Array(8).fill(0);
+      const sim = mk(i, 5);
       for (const m of sim.monsters) {
-        expect(range(m)).toBeGreaterThanOrEqual(r.startMin - 1e-6);
-        expect(range(m)).toBeLessThanOrEqual(r.startMax + 1e-6);
-        const a = off(m, sim.bearing);
-        expect(Math.abs(a)).toBeLessThanOrEqual(r.frontHalf);
-        bins[Math.floor((a / r.frontHalf + 1) * 4)]++;
+        const at = sim.grid.local(m.wx, m.wy), c = sim.grid.index(at.x, at.d);
+        expect(at.d).toBeGreaterThan(100);
+        expect(sim.grid.hp[c]).toBe(0);
+        expect(sim.grid.distance[c]).toBeLessThan(65535);
       }
-      expect(Math.min(...bins)).toBeGreaterThan(sim.monsters.length * .06);
-      for (const s of sim.streams) expect(Math.abs(off({ wx: Math.sin(s), wy: Math.cos(s) } as Monster, sim.bearing))).toBeLessThanOrEqual(r.spread + 1e-6);
     });
   });
 
-  it('모두 집 쪽으로 다가오고 바위 속으로 들어가지 않는다', () => {
-    const sim = new RaidSim(data, 1, 5);
-    const before = sim.monsters.map(range);
-    run(sim, mkStats(['sword']), 10);
-    const after = sim.monsters.map(range);
-    expect(after.every((d, i) => d < before[i])).toBe(true);
-    run(sim, mkStats(['sword']), 8);
-    expect(sim.rocks.length).toBeGreaterThan(0);
-    for (const m of sim.monsters) if (m.alive) for (const k of sim.rocks) {
-      expect(Math.hypot(m.wx - k.x, m.wy - k.y)).toBeGreaterThan(k.r - 0.5);
+  it('집 쪽으로 다가오고 벽 속으로 들어가지 않는다', () => {
+    const sim = mk(1, 5);
+    const mean = () => sim.monsters.reduce((a, m) => a + range(m), 0) / sim.monsters.length;
+    const before = mean();
+    for (let k = 0; k < 18 * 20; k++) {
+      sim.step(mkStats(['sword']), 1 / 20);
+      if (k % 10 === 0) expect(sim.monsters.filter(m => m.alive && sim.grid.hp[cellOf(sim, m.wx, m.wy)]).length).toBe(0);
     }
+    expect(mean()).toBeLessThan(before - 40);
   });
 
   it('한곳에 겹친 무리는 저절로 옆으로 번진다', () => {
-    const sim = new RaidSim(data, 0, 5);
-    const w = { x: Math.sin(sim.bearing) * 150, y: Math.cos(sim.bearing) * 150 };
+    const sim = mk(0, 5);
+    const w = { x: Math.sin(sim.bearing) * 210, y: Math.cos(sim.bearing) * 210 };
     // 웨이브 규모와 관계없이 2m 사각형 한곳에 겹쳐 둔다.
     sim.monsters.forEach((m, i) => { m.wx = w.x + (i % 10) * 0.2; m.wy = w.y + (Math.floor(i / 10) % 10) * 0.2; });
     const spread = () => {
@@ -112,9 +110,13 @@ describe('물결', () => {
   });
 
   it('폭발은 살아남은 무리를 바깥으로 민다', () => {
-    const sim = new RaidSim(data, 0, 6), quiet = new RaidSim(data, 0, 6); // 성문이 열린 중앙을 겨눈다
+    const sim = mk(0, 6), quiet = mk(0, 6);
+    // 집에서 곧게 트인 길 위에 모아 두고 그 한가운데를 터뜨린다
+    let a = sim.bearing;
+    for (let k = 0; sim.shotLimit(0, 0, a) < 70; k++) a = sim.bearing + (k % 2 ? 1 : -1) * k * .005;
+    for (const s of [sim, quiet]) s.monsters.forEach((m, i) => { m.wx = Math.sin(a) * (45 + (i % 30) * .1); m.wy = Math.cos(a) * (45 + (i % 30) * .1); });
     const stats = mkStats(['mage'], { main: 'mage', mage: { power: 1e-6, halfWidth: 4, radius: 25, cost: 1 } });
-    sim.fire(stats, FULL(sim.bearing));
+    sim.fire(stats, FULL(a));
     run(sim, stats, 1);
     run(quiet, stats, 1);
     const moved = sim.monsters.map((m, i) => Math.hypot(m.wx - quiet.monsters[i].wx, m.wy - quiet.monsters[i].wy));
@@ -122,23 +124,23 @@ describe('물결', () => {
   });
 
   it('매 단계 뒤 살아 있는 몬스터의 d는 집에서의 거리, x는 0', () => {
-    const sim = new RaidSim(data, 0, 4);
+    const sim = mk(0, 4);
     const stats = mkStats(ALL);
     sim.fire(stats, FULL(sim.bearing));
-    for (let i = 0; i < 200; i++) {
-      sim.step(stats, DT);
-      for (const m of sim.monsters) if (m.alive) { expect(m.d).toBeCloseTo(range(m), 9); expect(m.x).toBe(0); }
+    for (let i = 0; i < 40; i++) {
+      sim.step(stats, 1 / 20);
+      expect(sim.monsters.filter(m => m.alive && (Math.abs(m.d - range(m)) > 1e-9 || m.x !== 0)).length).toBe(0);
     }
   });
 });
 
 describe('이기고 지기', () => {
   it('가만히 있으면 조금씩 새어 들어 leakShare를 넘을 때 진다', () => {
-    const sim = new RaidSim(data, 0, 1);
+    const sim = mk(0, 1);
     const es = run(sim, mkStats(['sword']));
     expect(sim.outcome).toBe('fail');
     const leaks = es.filter((e) => e.type === 'raidLeak').length;
-    expect(leaks).toBeGreaterThanOrEqual(r.counts[0] * r.leakShare);
+    expect(leaks).toBeGreaterThanOrEqual(N * r.leakShare);
     expect(sim.house).toBe(0);
     expect(es.filter((e) => e.type === 'raidBreach')).toHaveLength(1);
     expect(es[es.length - 1]).toEqual({ type: 'finished' });
@@ -146,21 +148,21 @@ describe('이기고 지기', () => {
   });
 
   it('몇 마리 새어도 나머지를 다 잡으면 이긴다(집은 그만큼 어질러진다)', () => {
-    const sim = new RaidSim(data, 0, 1);
+    const sim = mk(0, 1);
     sim.monsters.slice(0, 5).forEach((m) => { m.wx = 0; m.wy = b.yardRadius; });
     run(sim, wide(), 0.1);
-    expect(sim.house).toBeCloseTo(1 - 5 / (r.counts[0] * r.leakShare), 6);
+    expect(sim.house).toBeCloseTo(1 - 5 / (N * r.leakShare), 6);
     // 장애물 안쪽까지 다가온 적을 한 번에 정리한다.
-    for (const m of sim.monsters) if (m.alive) { m.wx = Math.sin(sim.bearing) * 30; m.wy = Math.cos(sim.bearing) * 30; }
+    for (const m of sim.monsters) if (m.alive) { m.wx = Math.sin(sim.bearing) * 25; m.wy = Math.cos(sim.bearing) * 25; }
     sim.fire(wide(), FULL(sim.bearing));
     run(sim, wide());
     expect(sim.outcome).toBe('success');
-    expect(sim.result().kills).toBe(r.counts[0] - 5);
+    expect(sim.result().kills).toBe(N - 5);
   });
 
   it('이기면 골드에 rewardMult를 곱하고 더 움직이지 않는다', () => {
-    const sim = new RaidSim(data, 0, 1);
-    for (const m of sim.monsters) { m.wx = Math.sin(sim.bearing) * 30; m.wy = Math.cos(sim.bearing) * 30; }
+    const sim = mk(0, 1);
+    for (const m of sim.monsters) { m.wx = Math.sin(sim.bearing) * 25; m.wy = Math.cos(sim.bearing) * 25; }
     sim.fire(wide(), FULL(sim.bearing));
     const es = run(sim, wide());
     expect(sim.outcome).toBe('success');
@@ -173,7 +175,7 @@ describe('이기고 지기', () => {
 describe('발사', () => {
   it('플레이어의 발사에는 주인공만 쏜다', () => {
     for (const main of ALL) {
-      const sim = new RaidSim(data, 0, 1);
+      const sim = mk(0, 1);
       const stats = mkStats(ALL, { main });
       sim.fire(stats, FULL(sim.bearing));
       expect(launches(sim.step(stats, DT))).toEqual([main]);
@@ -181,7 +183,7 @@ describe('발사', () => {
   });
 
   it('동료는 사거리 안에 적이 오면 자기 자리에서 스스로 쏜다', () => {
-    const sim = new RaidSim(data, 0, 1);
+    const sim = mk(0, 1);
     const stats = mkStats(['sword', 'archer']);
     const posts = sim.posts;
     sim.place('archer', 4);
@@ -195,7 +197,7 @@ describe('발사', () => {
   });
 
   it('동료의 자리는 겹치지 않고, 남의 자리에 놓으면 서로 바꾼다', () => {
-    const sim = new RaidSim(data, 0, 1);
+    const sim = mk(0, 1);
     const idx = () => ALL.map((c) => sim.postOf(c));
     expect(new Set(idx()).size).toBe(4);
     const [s, a] = [sim.postOf('sword'), sim.postOf('archer')];
@@ -205,11 +207,10 @@ describe('발사', () => {
   });
 
   it('성직자의 자리 둘레에서는 적이 느려진다', () => {
-    const slow = new RaidSim(data, 0, 1), fast = new RaidSim(data, 0, 1);
+    const slow = mk(0, 1), fast = mk(0, 1);
     for (const sim of [slow, fast]) {
       const p = sim.posts[sim.postOf('priest')];
-      sim.monsters.forEach((m, i) => { if (i > 0) { m.wx *= 0.99; m.wy *= 0.99; } });
-      sim.monsters[0].wx = p.x * 1.2; sim.monsters[0].wy = p.y * 1.2;
+      sim.monsters[0].wx = p.x; sim.monsters[0].wy = p.y;
     }
     const d0 = range(slow.monsters[0]);
     slow.step(mkStats(['sword', 'priest'], { priest: { ...mkStats([]).priest, power: 0.001 } }), DT);
@@ -218,7 +219,7 @@ describe('발사', () => {
   });
 
   it('합동기는 신수가 보이게 unionSpeed보다 빨리 날지 않는다', () => {
-    const sim = new RaidSim(data, 0, 1);
+    const sim = mk(0, 1);
     const stats = mkStats(['sword', 'mage']);
     sim.fire(stats, FULL(sim.bearing), ['sword', 'mage']);
     run(sim, stats, 0.5);
@@ -227,7 +228,7 @@ describe('발사', () => {
   });
 
   it('끝난 기술은 목록에 쌓이지 않는다', () => {
-    const sim = new RaidSim(data, 0, 1);
+    const sim = mk(0, 1);
     const stats = mkStats(['sword']);
     for (let i = 0; i < 20; i++) { sim.fire(stats, FULL(sim.bearing + Math.PI)); run(sim, stats, 0.5); }
     expect(sim.projectiles.length).toBeLessThan(4);
@@ -237,11 +238,11 @@ describe('발사', () => {
 describe('집 업그레이드', () => {
   const house = (x: Partial<PartyStats['house']>, active: ClassId[] = ['sword']) => mkStats(active, { house: { ...mkStats([]).house, ...x } });
   const atDoor = (n: number) => {
-    const sim = new RaidSim(data, 0, 1);
+    const sim = mk(0, 1);
     sim.monsters.forEach((m, i) => { if (i < n) { m.wx = Math.sin(i) * b.yardRadius; m.wy = Math.cos(i) * b.yardRadius; } });
     return sim;
   };
-  const limit = r.counts[0] * r.leakShare;
+  const limit = N * r.leakShare;
 
   it('벽이 튼튼할수록 같은 수가 새어도 덜 어질러진다', () => {
     const sim = atDoor(5);
@@ -276,91 +277,108 @@ describe('집 업그레이드', () => {
 
   it('망루가 있으면 동료가 더 자주 쏜다', () => {
     const count = (tower: number) => {
-      const sim = new RaidSim(data, 3, 1);
+      const sim = mk(3, 1);
       return launches(run(sim, house({ tower }, ['sword', 'archer']), 8)).length;
     };
     expect(count(0.5)).toBeGreaterThan(count(1) * 1.6);
   });
 });
 
-describe('습격 장애물', () => {
-  /** 첫 바위와 그 뒤의 몬스터 하나만 남긴 습격 */
-  const behindRock = () => {
-    const sim = new RaidSim(data, 0, 4); // 단독 나무
-    const rock = sim.rocks[0];
-    const d = Math.hypot(rock.x, rock.y);
-    const at = (dist: number) => ({ wx: (rock.x / d) * dist, wy: (rock.y / d) * dist });
+describe('습격 미로', () => {
+  /** 집에서 벽까지 곧게 쏠 수 있는 방향과 그 벽 뒤의 몬스터 하나 */
+  const behindWall = () => {
+    const sim = mk(0, 4, { map: 'pine_fork', bearing: 0 });
+    let bearing = 0, d = Infinity;
+    for (let a = -1.2; a < 1.2 && !(d > 32 && d < 90); a += .01) { bearing = a; d = sim.shotLimit(0, 0, a); }
+    const at = (dist: number) => ({ wx: Math.sin(bearing) * dist, wy: Math.cos(bearing) * dist });
     sim.monsters.forEach((m, i) => { if (i > 1) m.alive = false; });
-    Object.assign(sim.monsters[0], at(d + 12));
+    Object.assign(sim.monsters[0], at(d + 8));
     Object.assign(sim.monsters[1], at(d + 100));
-    return { sim, bearing: Math.atan2(rock.x, rock.y), d, rock };
+    return { sim, bearing, d };
   };
   const strong = { power: 1e9, halfWidth: 2.5 };
 
-  it.each(['sword', 'archer', 'priest'] as const)('%s 기술은 장애물 앞에서 멈춘다', main => {
-    const { sim, bearing, d, rock } = behindRock();
+  it.each(['sword', 'archer', 'priest'] as const)('%s 기술은 벽 앞에서 멈추고 벽을 깎는다', main => {
+    const { sim, bearing, d } = behindWall();
     const stats = mkStats(['sword'], { sword: { ...strong, keep: 0 } });
     stats.main = main;
     stats.active = [main];
     stats.flightSpeed = 10000;
+    const hp = sim.grid.hp.reduce((a, v) => a + (v < 255 ? v : 0), 0);
     sim.fire(stats, FULL(bearing));
     const end = run(sim, stats, .4).find(e => e.type === 'projEnd');
     expect(end?.reason).toBe('terrain');
-    expect(end?.d).toBeCloseTo(d - rock.r);
+    expect(end?.d).toBeCloseTo(d, 0);
     expect(sim.monsters[0].alive).toBe(true);
+    expect(sim.grid.hp.reduce((a, v) => a + (v < 255 ? v : 0), 0)).toBeLessThan(hp);
   });
 
-  it('파이어볼은 장애물 앞에서 터지고 뒤편의 적은 보호된다', () => {
-    const { sim, bearing, d } = behindRock();
+  it('같은 곳을 계속 쏘면 벽이 뚫려 뒤의 적도 맞는다', () => {
+    const { sim, bearing } = behindWall();
+    const stats = mkStats(['sword'], { sword: { ...strong, keep: 0 }, flightSpeed: 10000 });
+    for (let k = 0; k < 40 && sim.monsters[0].alive; k++) { sim.fire(stats, FULL(bearing)); run(sim, stats, .3); }
+    expect(sim.monsters[0].alive).toBe(false);
+  });
+
+  it('파이어볼은 벽 앞에서 터지고 뒤편의 적은 보호된다', () => {
+    const { sim, bearing, d } = behindWall();
     const stats = { ...mkStats(['mage'], { mage: { power: 1e9, halfWidth: 2, radius: 4, cost: 1 } }), main: 'mage' as const };
     sim.fire(stats, FULL(bearing));
     const boom = run(sim, stats, 0.4).find((e) => e.type === 'explode');
-    expect(boom?.d).toBeCloseTo(d - sim.rocks[0].r);
+    expect(boom?.d).toBeCloseTo(d, 0);
     expect(sim.monsters[0].alive).toBe(true);
   });
 
-  it('동료는 장애물 너머의 몬스터를 노리지 않는다', () => {
-    const { sim, rock } = behindRock();
+  it('동료는 벽 너머의 몬스터를 노리지 않는다', () => {
+    const sim = mk(0, 4, { map: 'pine_fork', bearing: 0 });
     sim.place('archer', 2);
     const post = sim.posts[2];
-    const a = Math.atan2(rock.x - post.x, rock.y - post.y), dist = Math.hypot(rock.x - post.x, rock.y - post.y) + 8;
-    for (const m of sim.monsters.slice(0, 2)) { m.wx = post.x + Math.sin(a) * dist; m.wy = post.y + Math.cos(a) * dist; }
+    let a = 0, wall = Infinity;
+    for (let k = -3; k < 3 && !(wall > 6 && wall < 60); k += .01) { a = k; wall = sim.shotLimit(post.x, post.y, a); }
+    sim.monsters.forEach((m, i) => { if (i > 1) m.alive = false; });
+    for (const m of sim.monsters.slice(0, 2)) { m.wx = post.x + Math.sin(a) * (wall + 8); m.wy = post.y + Math.cos(a) * (wall + 8); m.frozen = 1e9; }
     const stats = mkStats(['sword', 'archer']);
     expect(launches(run(sim, stats, .7))).not.toContain('archer');
-    Object.assign(sim.monsters[1], { wx: post.x, wy: post.y + 16 });
+    const near = sim.monsters[1];
+    near.wx = post.x + Math.sin(a) * Math.min(4, wall / 2); near.wy = post.y + Math.cos(a) * Math.min(4, wall / 2);
     expect(launches(run(sim, stats, 1.3))).toContain('archer');
   });
 
-  it('앞에 있는 적은 맞히고 합동기의 마지막 폭발도 장애물에서 멈춘다', () => {
-    const { sim, bearing, d, rock } = behindRock();
-    const stats = mkStats(['sword'], { sword: { ...strong, keep: 0 } });
-    const m = sim.monsters[1];
-    m.wx = Math.sin(bearing) * 30;
-    m.wy = Math.cos(bearing) * 30;
-    sim.fire(stats, FULL(bearing), ['sword', 'archer']);
-    const es = run(sim, stats, 1);
-    expect(m.alive).toBe(false);
-    expect(sim.monsters[0].alive).toBe(true);
-    expect(es.find(e => e.type === 'projEnd')?.d).toBeCloseTo(d - rock.r);
-    expect(es.some(e => e.type === 'explode')).toBe(true);
-  });
-
-  it('바위끼리 겹쳐 오목한 틈을 만들지 않는다', () => {
-    for (const index of [0, 1, 2, 3, 9]) {
-      const { rocks } = new RaidSim(data, index, 1);
-      rocks.forEach((p, i) => rocks.slice(i + 1).forEach((q) => expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThan(p.r + q.r)));
+  it('기본 자리는 어느 맵에서나 빈 땅이다', () => {
+    for (const map of data.raidMaps) for (const seed of [1, 2]) {
+      const sim = mk(0, seed, { map: map.id, count: 10 });
+      for (const p of sim.posts) expect(sim.grid.hp[cellOf(sim, p.x, p.y)], map.id).toBe(0);
     }
   });
 
-  it('바위 뒤에 끼어 멈추는 몬스터가 없다', () => {
-    const left: number[] = [];
-    // 예전에 수백 마리가 끼었던 판들
-    for (const [index, seed] of [[1, 5], [3, 13]]) {
-      const sim = new RaidSim(data, index, seed);
+  it('지키지 않으면 끼어 멈추는 몬스터 없이 모두 집에 닿는다', () => {
+    for (const map of ['pine_ring', 'kingdom_gate3']) {
+      const sim = mk(1, 5, { map });
       const stats = mkStats(['sword'], { house: { ...mkStats([]).house, hp: 1e9 } });
-      for (let t = 0; t < 90 && sim.outcome === 'ongoing'; t += DT) sim.step(stats, DT);
-      left.push(sim.monsters.filter((m) => m.alive).length);
+      for (let t = 0; t < 120 && sim.monsters.some(m => m.alive); t += .05) sim.step(stats, .05);
+      expect(sim.monsters.filter((m) => m.alive).length, map).toBe(0);
     }
-    expect(left).toEqual(left.map(() => 0));
   }, 60000);
+});
+
+describe('습격 종류', () => {
+  it('모든 습격이 지역 미로를 쓴다: 기사단은 왕국, 총공격은 다섯 갈래 왕국', () => {
+    const sector = (i: number, seed: number) => mk(i, seed, { count: 10 });
+    for (let seed = 1; seed < 12; seed++) {
+      const sim = sector(seed % 4, seed);
+      expect(sim.grid.theme).toBe(data.raidMaps.find(m => m.id === sim.mapId)!.theme);
+    }
+    const knights = new RaidSim(data, 0, 1, 'knights', undefined, undefined, { count: 10 });
+    expect(knights.grid.theme).toBe('kingdom');
+    const all = new RaidSim(data, 0, 1, 'allKnights', undefined, undefined, { count: 10 });
+    expect(all.mapId).toBe('kingdom_gate5');
+  });
+
+  it('용은 벽 위로 날아온다', () => {
+    const sim = new RaidSim(data, 0, 1, 'dragon', undefined, undefined, { count: 10 });
+    const boss = sim.monsters.find(m => m.boss)!;
+    const d0 = range(boss);
+    run(sim, mkStats(['sword'], { house: { ...mkStats([]).house, hp: 1e9 } }), 5);
+    expect(d0 - range(boss)).toBeGreaterThan(5 * r.walkSpeed * .9);
+  });
 });
