@@ -175,6 +175,8 @@ function parse(raw: string, data: GameData): Progress {
     main: CLASS_ORDER.includes(o.main as ClassId) ? (o.main as ClassId) : 'sword',
     cooldowns: cleanCooldowns(o.cooldowns, data.balance.union.cooldown),
     unionSeen: cleanBool(o.unionSeen),
+    // 예전 저장: 습격을 이긴 적이 있으면 치른 것으로 본다
+    raidSeen: cleanBool(o.raidSeen) || (typeof o.raidsCleared === 'number' && o.raidsCleared > 0),
     autoFireOff: cleanBool(o.autoFireOff),
     fog: cleanFog(o.fog),
     raidLayouts: cleanLayouts(o.raidLayouts),

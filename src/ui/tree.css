@@ -58,7 +58,7 @@
 /* 노드. 가지 색은 --b */
 .tree-svg text { text-anchor: middle; font-family: inherit; pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: 7px; stroke-linejoin: round; }
 .b-sword { --b: #ef6b5f; } .b-archer { --b: #6fd27a; } .b-mage { --b: #6e8fff; } .b-priest { --b: #f3e08c; }
-.b-combo { --b: #c984ff; } .b-common { --b: #7fc6d8; } .b-lazy { --b: #ff9fc9; } .b-house { --b: #e0a15a; }
+.b-combo { --b: #c984ff; } .b-common { --b: #7fc6d8; } .b-lazy { --b: #ff9fc9; } .b-house { --b: #e0a15a; } .b-item { --b: #8fd0a0; }
 
 .tree-edge { stroke: var(--b); stroke-opacity: 0.22; stroke-width: 3; stroke-dasharray: 3 7; }
 .tree-edge.on { stroke-opacity: 0.9; stroke-width: 4; stroke-dasharray: none; }
@@ -139,6 +139,8 @@
 @media (prefers-reduced-motion: reduce) { .tree-node .pop { animation: none; } }
 .tree-node .face ~ .lvl { fill: #fff; stroke: var(--bg); stroke-width: 4px; }
 .tree-face.portrait-combo { color: var(--b); font-size: 24px; line-height: 1; }
+.tree-face.portrait-item { display: grid; place-items: center; padding: 4px; }
+.tree-face.portrait-item svg { width: 100%; height: 100%; }
 
 .tree-volume { display: none; white-space: nowrap; }
 .tree-top:has(.tree-options:not([hidden])) + .tree-volume {

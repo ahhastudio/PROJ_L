@@ -62,6 +62,12 @@ describe('save', () => {
     expect('raidLayout' in p).toBe(false);
   });
 
+  it('remembers that a raid was fought; older saves that cleared one count as seen', () => {
+    expect(loadRaw(save({})).raidSeen).toBe(false);
+    expect(loadRaw(save({ raidsCleared: 1 })).raidSeen).toBe(true);
+    expect(loadRaw(save({ raidSeen: true })).raidSeen).toBe(true);
+  });
+
   it('round-trips', () => {
     const kv = memKV();
     const p: Progress = {
@@ -69,7 +75,7 @@ describe('save', () => {
       raidsCleared: 2, raidPending: true, raidAtRun: 3, autoFireOff: true, cleanup: { classes: ['mage', 'sword'], remaining: 30 },
       sealSeen: true, demonLordDefeated: true, castleFallen: true, foePending: 'knights', wondersDone: ['dwarf'], landmarksDone: ['boar_chief', 'yeti_bro'],
       main: 'mage', cooldowns: { sword: 0, archer: 12, mage: 0, priest: 3.5 }, unionSeen: true, fog: 'AAAA',
-      raidLayouts: { pine_fork: { sword: [3, 40], fan: [0, 26] } }, regionsCleared: ['north-meadow'],
+      raidLayouts: { pine_fork: { sword: [3, 40], fan: [0, 26] } }, raidSeen: true, regionsCleared: ['north-meadow'],
     };
     saveProgress(kv, p);
     expect(loadProgress(kv, DATA)).toEqual(p);

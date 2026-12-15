@@ -20,7 +20,7 @@ describe('progress', () => {
     expect(newProgress()).toEqual({
       version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false, raidAtRun: 0,
       cleanup: { classes: [], remaining: 0 }, sealSeen: false, demonLordDefeated: false, castleFallen: false, foePending: null, wondersDone: [], landmarksDone: [],
-      main: 'sword', cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 }, unionSeen: false, autoFireOff: false, fog: '', raidLayouts: {}, regionsCleared: [],
+      main: 'sword', cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 }, unionSeen: false, autoFireOff: false, fog: '', raidLayouts: {}, raidSeen: false, regionsCleared: [],
     });
   });
 
@@ -93,3 +93,17 @@ describe('progress', () => {
     expect(p.gold).toBe(0);
   });
 });
+
+describe('습격을 치렀다', () => {
+  it('이기든 지든 습격 결과가 나면 raidSeen이 켜진다(기사단처럼 세지 않는 습격도)', async () => {
+    const { applyRaidResult, newProgress } = await import('../../src/sim/progress');
+    const { GAME_DATA } = await import('../../src/sim/data');
+    const { Rng } = await import('../../src/sim/rng');
+    for (const [win, foe] of [[false, null], [true, null], [true, 'knights']] as const) {
+      const p = newProgress();
+      applyRaidResult(p, win, 0, ['sword'], GAME_DATA, new Rng(1), foe);
+      expect(p.raidSeen).toBe(true);
+    }
+  });
+});
+
