@@ -389,6 +389,22 @@ describe('자유 배치', () => {
     expect(l.d).toBeCloseTo(34, 1);
   });
 
+  it('없는 영웅의 기본 자리 옆에 둔 물건도 다음 습격에 그 자리로 돌아온다', () => {
+    const present = ['sword', 'pillow'] as const;
+    const a = mk(0, 1, { map: 'pine_fork', bearing: 0, count: 10 });
+    const arch = a.positionOf('archer');
+    let spot: { x: number; y: number } | null = null;
+    for (let t = 0; t < 6.28 && !spot; t += .2) {
+      const x = arch.x + 1.5 * Math.sin(t), y = arch.y + 1.5 * Math.cos(t);
+      if (a.placeAt('pillow', x, y, [...present])) spot = { x, y };
+    }
+    expect(spot).not.toBeNull();
+    const b2 = new RaidSim(data, 0, 2, null, undefined, undefined, { map: 'pine_fork', bearing: 0, count: 10 });
+    b2.applyLayout(a.layout(), [...present]);
+    expect(b2.positionOf('pillow').x).toBeCloseTo(spot!.x, 1);
+    expect(b2.positionOf('pillow').y).toBeCloseTo(spot!.y, 1);
+  });
+
   it('놓을 수 없는 저장 자리는 기본 자리로 돌아간다', () => {
     const fresh = mk(0, 1, { map: 'pine_fork', bearing: 0, count: 10 }).layout();
     const bad = new RaidSim(data, 0, 1, null, { sword: [40, 40], fan: [0, 500], archer: [NaN, 3] } as never, undefined, { map: 'pine_fork', bearing: 0, count: 10 });

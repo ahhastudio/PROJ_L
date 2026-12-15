@@ -99,12 +99,13 @@ export class RaidPlace {
       if (!e.isPrimary || e.button !== 0) return;
       pointer = e.pointerId;
       b!.setPointerCapture(pointer);
+      this.held.add(pointer);
       [sx, sy] = this.at(e);
       moved = false;
       b!.classList.add('held');
     });
     b.addEventListener('pointermove', e => {
-      if (pointer !== e.pointerId) return;
+      if (pointer !== e.pointerId || !this.isOpen || this.root.inert) return;
       const [x, y] = this.at(e);
       if (!moved && Math.hypot(x - sx, y - sy) < 8) return;
       moved = true;
@@ -114,9 +115,16 @@ export class RaidPlace {
       this.move(b!, x, y - this.size * .9);
       this.handlers.hover(key, x, y);
     });
-    b.addEventListener('lostpointercapture', () => {
+    b.addEventListener('lostpointercapture', e => {
+      this.held.delete(e.pointerId);
       pointer = undefined;
       b!.classList.remove('held');
+      // 끌기가 끊기면(시스템 제스처·창 전환·배치 끝) 단추는 제자리로, 원은 걷는다
+      if (this.dragging === key) {
+        this.dragging = null;
+        moved = false;
+        this.handlers.hover(null, 0, 0);
+      }
     });
     b.addEventListener('pointerup', e => {
       if (pointer !== e.pointerId || !this.isOpen || this.root.inert) return;
@@ -149,8 +157,14 @@ export class RaidPlace {
 
   close(): void {
     this.root.hidden = true;
+    for (const b of this.units.values()) for (const id of [...this.held]) if (b.hasPointerCapture(id)) b.releasePointerCapture(id);
+    this.held.clear();
     this.picked = this.dragging = null;
+    this.handlers.hover(null, 0, 0);
   }
+
+  /** 단추가 잡고 있는 포인터들 */
+  private readonly held = new Set<number>();
 
   update(v: PlaceView): void {
     this.view = v;

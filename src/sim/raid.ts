@@ -182,20 +182,23 @@ export class RaidSim {
   }
 
   /** 저장된 배치를 쓴다. 놓을 수 없는 자리는 기본 자리, 기본 자리가 막혔으면 가장 가까운 놓을 수 있는 곳. */
-  applyLayout(layout: RaidLayout): void {
+  applyLayout(layout: RaidLayout, present: readonly Placeable[] = PLACEABLE): void {
     const flip = this.grid.mirror ? -1 : 1;
-    const placed: Placeable[] = [];
+    // 간격은 실제로 데려온 것끼리만 본다. 없는 영웅·물건은 남과 겹쳐도 된다.
+    const placed: Placeable[] = [], restored = new Set<Placeable>();
+    const room = (k: Placeable) => present.includes(k) ? placed : [];
+    const settle = (k: Placeable) => { restored.add(k); if (present.includes(k)) placed.push(k); };
     for (const k of PLACEABLE) {
       const v = layout[k];
       if (!Array.isArray(v) || v.length !== 2 || !v.every(Number.isFinite)) continue;
       const w = this.grid.world(flip * v[0], v[1]);
-      if (this.canPlace(k, w.wx, w.wy, placed)) { this.pos[k] = { x: w.wx, y: w.wy }; placed.push(k); }
+      if (this.canPlace(k, w.wx, w.wy, room(k))) { this.pos[k] = { x: w.wx, y: w.wy }; settle(k); }
     }
     for (const k of PLACEABLE) {
-      if (placed.includes(k)) continue;
+      if (restored.has(k)) continue;
       const d = this.pos[k];
-      if (!this.canPlace(k, d.x, d.y, placed)) this.pos[k] = this.freeNear(k, d.x, d.y, placed);
-      placed.push(k);
+      if (!this.canPlace(k, d.x, d.y, room(k))) this.pos[k] = this.freeNear(k, d.x, d.y, room(k));
+      settle(k);
     }
   }
 
