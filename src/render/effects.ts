@@ -610,10 +610,8 @@ export class Effects {
   /** 고배속에서도 마지막 220m를 성문 연출에 남긴다. sync 직후 광선과 추적 시점만 함께 늦춘다. */
   approachGate(distance: number): number {
     if (distance >= 1200) return 0;
-    const approach = 1 - THREE.MathUtils.smoothstep(distance, 0, 1200);
-    const lag = 220 * approach;
+    const lag = 220 * (1 - THREE.MathUtils.smoothstep(distance, 0, 1200));
     for (const v of this.visuals.values()) if (v.cls === 'union') {
-      if (!v.body && approach > 0) setRushTrail(v, approach, v.streak?.scale.z);
       v.group.position.z += lag;
       if (v.light) v.light.position.z += lag;
     }
@@ -867,7 +865,8 @@ export class Effects {
       if (!v.body) v.group.position.y = Math.max(v.group.position.y, width * v.group.scale.y);
       const flare = v.body ? 1 + 1.45 * Math.sin(Math.PI * ph.twist) : 1;
       v.anim[1].scale.setScalar(Math.max(0.001, 2.6 * flare * width * ph.light * (1 + Math.sin(t * 22) * 0.12)));
-      if (v.streak) v.streak.visible = v.streak.visible && ph.twist >= 1;
+      // 합체가 끝나는 시점에 이미 성문과 같은 굵기와 길이가 되도록 한다.
+      if (!v.body) setRushTrail(v, THREE.MathUtils.smoothstep(ph.twist, .45, 1));
       // 2·3인은 고유 투사체를 유지하고, 열린 신수만 네 명 합동기와 같은 각속도로 회전한다.
       if (v.beasts) {
         const orbit = !!v.body && !!v.beastList?.length;
@@ -882,7 +881,7 @@ export class Effects {
         v.beasts.update(ph, stride, spin, radius / g, !v.body || orbit, orbit ? v.group.position.y / (scale * g) : undefined);
       }
       if (v.beasts && this.holdBeasts) v.beasts.group.visible = false;
-      animateRush(v, t, ph.twist, width);
+      animateRush(v, t, ph.twist, width, !v.body);
     } else if (v.cls === 'mage') {
       v.anim[0].scale.setScalar(0.85 + Math.sin(t * 13) * 0.045);
       // 발사 직후 꼬리가 뒤의 용사를 뚫지 않게 이동한 거리만큼 펴고, 고속 확대 시에는 길이만 제한한다.

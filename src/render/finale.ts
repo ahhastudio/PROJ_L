@@ -37,7 +37,7 @@ export class Finale {
               private readonly data: GameData, private readonly audio: SoundOutput, private readonly ui: HTMLElement,
               shot: ProjVisual | undefined, awake: readonly ClassId[], touch: boolean, private readonly shake: number) {
     const rotation = stage.camera.quaternion.clone();
-    this.lord = new LordScene(awake, shot, rotation);
+    this.lord = new LordScene(awake, shot, rotation, won);
     this.scene = this.lord.scene;
     if (won && shot) this.breach = new CastleBreach(stage, world.demonCastle, data.zones.demonLordAt, shot, rotation);
     this.homeAt = COLLAPSE + data.balance.ending.collapseSeconds;
@@ -71,15 +71,14 @@ export class Finale {
     const hall = t - (this.won ? ENTER_HALL : 0);
     if (this.won && crossed(GATE_HIT)) this.audio.play('stone', .95, .72);
     if (this.won && crossed(ENTER_HALL)) this.audio.play('rush', .61, .9);
-    if (crossed(this.won ? ENTER_HALL + LORD_HIT : LORD_HIT)) this.audio.play(this.won ? 'finale' : 'denied', .8, .75);
-    if (crossed(ENTER_HALL + 1.7) && this.won) this.audio.play('roar', .57, .84);
+    if (!this.won && crossed(LORD_HIT)) this.audio.play('denied', .8, .75);
     if (crossed(COLLAPSE) && this.won) this.audio.play('castle', .94);
     const end = t - this.homeAt;
     this.message.hidden = this.won || t < 1.42;
     this.logo.hidden = !this.won || end < 3.72;
     this.skipHint.hidden = this.done;
     const pulse = (d: number, width: number) => 1 - ease(Math.abs(d), 0, width);
-    const impact = this.won ? .93 * pulse(hall - LORD_HIT - .18, .2) : .72 * pulse(hall - LORD_HIT, .22);
+    const impact = this.won ? 0 : .72 * pulse(hall - LORD_HIT, .22);
     const gate = this.won ? Math.max(.2 * pulse(t - GATE_HIT, .13), .62 * pulse(hall, .155)) : 0;
     const white = this.won ? ease(t, COLLAPSE - .45, COLLAPSE) * (1 - ease(t, COLLAPSE, COLLAPSE + .48)) : 0;
     this.flash.style.background = '#fff9e7';
