@@ -2,10 +2,10 @@ export type ClassId = 'sword' | 'archer' | 'mage' | 'priest';
 export type SpiritLevels = Partial<Record<ClassId, number>>;
 export const CLASS_ORDER: ClassId[] = ['sword', 'archer', 'mage', 'priest'];
 /** 습격 전에 놓는 집안 물건 */
-export type ItemId = 'pillow' | 'clock' | 'fan';
-export const ITEM_ORDER: ItemId[] = ['pillow', 'clock', 'fan'];
-/** 습격 자리를 차지하는 것: 영웅 또는 물건 */
-export type Placeable = ClassId | ItemId;
+export type ItemId = 'pillow' | 'clock' | 'fan' | 'sofa' | 'sprinkler';
+export const ITEM_ORDER: ItemId[] = ['pillow', 'clock', 'fan', 'sofa', 'sprinkler'];
+/** 습격 자리를 차지하는 것의 이름: 영웅(직업 이름) 또는 물건 복사본(`pillow`, `pillow:1` …). sim/instances.ts 참고. */
+export type Placeable = string;
 
 export interface Balance {
   regions: { levels: Record<string, number>; greenGold: number; clearBonus: number; rampTo: number };
@@ -191,7 +191,8 @@ export interface RaidMapDef {
 }
 
 /** 습격 배치: 맵 좌표 [x, d](m). 좌우 뒤집기와 상관없이 같은 맵이면 같은 길목이다. */
-export type RaidLayout = Partial<Record<Placeable, [number, number]>>;
+/** 놓인 것마다 맵 좌표 [x, d] 또는 [x, d, 바라보는 방위] */
+export type RaidLayout = Record<string, [number, number] | [number, number, number]>;
 
 export interface RelicDef {
   id: string; name: string; rarity: RelicRarity; file: string;
@@ -339,7 +340,7 @@ export type SimEvent =
   /** 몬스터 하나가 마당에 닿아 사라졌다 */
   | { type: 'raidLeak'; monsterId: number }
   /** 습격 물건: 베개를 쐈다(x,y → tx,ty, t초 비행), 자명종이 울린다, 터졌다(radius) */
-  | { type: 'item'; item: ItemId; act: 'shot' | 'ring' | 'blast'; x: number; y: number; tx?: number; ty?: number; t?: number; radius?: number }
+  | { type: 'item'; item: ItemId; /** 몇 번째 복사본 */ n?: number; act: 'shot' | 'ring' | 'blast'; x: number; y: number; tx?: number; ty?: number; t?: number; radius?: number }
   | { type: 'raidBreach' }
   | { type: 'sealBlocked' }
   | { type: 'finished' };

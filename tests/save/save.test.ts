@@ -53,6 +53,9 @@ describe('save', () => {
   it('keeps per-map raid layouts of known heroes and supplies at finite [x, d], and drops the rest', () => {
     expect(loadRaw(save({ raidLayouts: { pine_fork: { sword: [3, 40], pillow: [-8.5, 30] } } })).raidLayouts).toEqual({ pine_fork: { sword: [3, 40], pillow: [-8.5, 30] } });
     expect(loadRaw(save({ raidLayouts: { a: { sword: [1, 2], ghost: [1, 1], fan: [1], clock: [1, 'x'], mage: 3 }, b: [1, 2] } })).raidLayouts).toEqual({ a: { sword: [1, 2] } });
+    // 복사본과 바라보는 방위도 남긴다. 첫 복사본의 다른 이름(pillow:0)은 pillow로, 없는 복사본·모르는 이름은 버린다.
+    expect(loadRaw(save({ raidLayouts: { a: { 'pillow:1': [1, 2], 'fan:0': [3, 4, 1.5], 'sofa:2': [5, 6, 0], 'pillow:7': [1, 1], 'bogus:1': [1, 1], sword: [1, 2, Infinity], clock: [1, 2, 3, 4] } } })).raidLayouts)
+      .toEqual({ a: { 'pillow:1': [1, 2], fan: [3, 4, 1.5], 'sofa:2': [5, 6, 0] } });
     expect(loadRaw(save({})).raidLayouts).toEqual({});
   });
 

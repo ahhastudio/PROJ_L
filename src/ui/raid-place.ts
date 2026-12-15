@@ -1,5 +1,6 @@
 import { tr, bindAria } from '../i18n';
 import './raid-place.css';
+import { itemOf } from '../sim/instances';
 import type { ClassId, ItemId, Placeable } from '../sim/types';
 import { CLASS_LABEL, ICON } from './hud';
 
@@ -8,9 +9,12 @@ const ITEM_ICON: Record<ItemId, string> = {
   pillow: '<svg viewBox="0 0 24 24"><rect x="2.5" y="6.5" width="19" height="11" rx="5.5" fill="#fffaf0" stroke="#6b5a45" stroke-width="1.5"/><path d="M7.5 12h9" stroke="#a8977e" stroke-width="1.4" stroke-linecap="round"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><circle cx="6.5" cy="5.5" r="3" fill="#f2c14e" stroke="#6b5a45"/><circle cx="17.5" cy="5.5" r="3" fill="#f2c14e" stroke="#6b5a45"/><circle cx="12" cy="13.5" r="8" fill="#d8413a"/><circle cx="12" cy="13.5" r="6" fill="#fff7e0"/><path d="M12 9.5v4h3" stroke="#2a2a2a" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>',
   fan: '<svg viewBox="0 0 24 24"><rect x="10.8" y="17" width="2.4" height="5" fill="#8a8578"/><circle cx="12" cy="10.5" r="8.5" fill="#dff3f8" stroke="#2f7f99" stroke-width="1.6"/><path d="M12 10.5c-.6-3.6.6-6 2.6-6s1.6 3.9-2.6 6zM12 10.5c3.4 1.4 4.8 3.4 3.8 5.1s-3.9-.9-3.8-5.1zM12 10.5c-2.8 2.4-5.4 2.4-6.2.6s2.6-2.9 6.2-.6z" fill="#2f7f99"/></svg>',
+  sofa: '<svg viewBox="0 0 24 24"><rect x="2" y="8" width="20" height="7" rx="2.5" fill="#c96f4a" stroke="#6b3a25" stroke-width="1.4"/><rect x="1.5" y="12" width="4.5" height="7" rx="2" fill="#de8a62" stroke="#6b3a25" stroke-width="1.4"/><rect x="18" y="12" width="4.5" height="7" rx="2" fill="#de8a62" stroke="#6b3a25" stroke-width="1.4"/><rect x="6" y="13.5" width="12" height="4.5" rx="1.5" fill="#f0a57e" stroke="#6b3a25" stroke-width="1.4"/></svg>',
+  sprinkler: '<svg viewBox="0 0 24 24"><path d="M12 21v-8" stroke="#6b5a45" stroke-width="2.4" stroke-linecap="round"/><rect x="7" y="19.5" width="10" height="2.5" rx="1.2" fill="#6b5a45"/><circle cx="12" cy="11.5" r="2.6" fill="#3f9fd0" stroke="#1f5f86" stroke-width="1.2"/><path d="M8.5 9.5C6 7 4.5 6.5 2.5 6.5M15.5 9.5C18 7 19.5 6.5 21.5 6.5M12 8V3M9.6 8.2C8.6 5.6 7.6 4.4 6 3.4M14.4 8.2c1-2.6 2-3.8 3.6-4.8" stroke="#3f9fd0" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>',
 };
-const ITEM_LABEL: Record<ItemId, string> = { pillow: 'Pillow Cannon', clock: 'Alarm Clock', fan: 'Electric Fan' };
-const isItem = (k: Placeable): k is ItemId => k in ITEM_ICON;
+const ITEM_LABEL: Record<ItemId, string> = { pillow: 'Pillow Cannon', clock: 'Alarm Clock', fan: 'Electric Fan', sofa: 'Sofa Barricade', sprinkler: 'Sprinkler' };
+/** 놓인 것의 이름(영어 원문) */
+const labelOf = (k: Placeable): string => { const item = itemOf(k); return item ? ITEM_LABEL[item] : CLASS_LABEL[k as ClassId]; };
 
 export interface PlaceView {
   /** 놓인 영웅·물건마다: 화면 위치(px, ui 기준) */
@@ -88,11 +92,12 @@ export class RaidPlace {
     b.type = 'button';
     b.className = 'place-pad filled';
     const face = document.createElement('span');
-    face.className = isItem(key) ? 'place-item' : `portrait portrait-${key}`;
-    face.innerHTML = isItem(key) ? ITEM_ICON[key] : '';
+    const item = itemOf(key);
+    face.className = item ? 'place-item' : `portrait portrait-${key}`;
+    face.innerHTML = item ? ITEM_ICON[item] : '';
     b.append(face);
-    b.setAttribute('aria-label', tr(isItem(key) ? ITEM_LABEL[key] : CLASS_LABEL[key]));
-    b.style.setProperty('--c', isItem(key) ? '#c9a46a' : this.colors[key as ClassId]);
+    b.setAttribute('aria-label', tr(labelOf(key)));
+    b.style.setProperty('--c', item ? '#c9a46a' : this.colors[key as ClassId]);
     // 끌어 놓기. 거의 안 움직였으면 고르기(다음에 누른 땅에 놓는다).
     let pointer: number | undefined, sx = 0, sy = 0, moved = false;
     b.addEventListener('pointerdown', e => {
@@ -169,7 +174,7 @@ export class RaidPlace {
   update(v: PlaceView): void {
     this.view = v;
     const picked = this.picked ?? this.dragging;
-    const prompt = picked ? tr('{0} · Choose a spot', tr(isItem(picked) ? ITEM_LABEL[picked] : CLASS_LABEL[picked])) : tr('Drag a hero onto open ground');
+    const prompt = picked ? tr('{0} · Choose a spot', tr(labelOf(picked))) : tr('Drag a hero onto open ground');
     if (this.guide.textContent !== prompt) this.guide.textContent = prompt;
     this.root.classList.toggle('moving', !!picked);
     this.ground.classList.toggle('on', !!this.picked);

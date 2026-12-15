@@ -1,13 +1,14 @@
 import { FloodGrid, FloodHorde, pickRaidMap, type FloodSetup } from './flood';
 import { RelicCombat, relicReach } from './relic-combat';
 import { companions } from './companions';
+import { ALL_INSTANCES, classOf, copies, copyOf, instanceKey, itemOf, normalizeKey, ownedInstances } from './instances';
 import { toWorld } from './field';
 import type { RaidTerrain } from './raid-terrain';
 import { burnDemonic, createProjectile, killMonster, stepProjectile } from './projectiles';
 import type { Population } from './population';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
-import { CLASS_ORDER, ITEM_ORDER } from './types';
+import { CLASS_ORDER } from './types';
 import { unionReach } from './union-moves';
 import { findUnion } from './unions';
 import type { ClassId, FoeId, GameData, ItemId, Placeable, RaidLayout, Launch, Monster, PartyStats, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
@@ -16,9 +17,17 @@ const EPS = 1e-9;
 const PROJECTILE_OVERSHOOT = 50;   // 시작 구역 끝을 이만큼 넘으면 기술 소멸(m)
 
 /** 기본 자리(balance.raid.slots 번호). 뒷줄 0..4, 앞줄 5..8. 벽에 걸리면 가까운 빈 땅으로 옮긴다. */
-const DEFAULT_POST: Record<Placeable, number> = { archer: 1, pillow: 2, mage: 3, clock: 5, priest: 6, sword: 7, fan: 8 };
-const PLACEABLE: readonly Placeable[] = [...CLASS_ORDER, ...ITEM_ORDER];
-const NO_ITEMS: Record<ItemId, number> = { pillow: 0, clock: 0, fan: 0 };
+const DEFAULT_POST: Record<ClassId | ItemId, number> = { sofa: 0, archer: 1, pillow: 2, mage: 3, sprinkler: 4, clock: 5, priest: 6, sword: 7, fan: 8 };
+/** 따로 알려 주지 않았을 때 자리에 있다고 보는 것: 영웅 넷과 예전 물건 셋 하나씩 */
+const OLD_PRESENT: readonly Placeable[] = [...CLASS_ORDER, 'pillow', 'clock', 'fan'];
+const NO_ITEMS: Record<ItemId, number> = { pillow: 0, clock: 0, fan: 0, sofa: 0, sprinkler: 0 };
+/** 물건 복사본마다의 상태. wait: 다음 베개까지, ring: 자명종이 터지기까지(안 울리면 -1), rest: 자명종이 쉬는 시간 */
+interface Gear { wait: number; ring: number; rest: number; }
+function known(key: Placeable): string {
+  const k = normalizeKey(key);
+  if (!k) throw new Error('Unknown raid placeable: ' + key);
+  return k;
+}
 /** 날아가는 베개: (x,y)에서 (tx,ty)로 T초 */
 interface Pillow { tx: number; ty: number; t: number; T: number; }
 
@@ -67,11 +76,15 @@ export class RaidSim {
   private readonly pos = {} as Record<Placeable, { x: number; y: number }>;
   /** 한 마리 몫의 체력(물건 피해의 기준) */
   private readonly unitHp: number;
-  private pillowWait = 0.5;
   private readonly pillows: Pillow[] = [];
-  /** 자명종: 울리는 중이면 터지기까지 남은 초(아니면 -1), 쉬는 시간 */
-  private clockRing = -1;
-  private clockRest = 0;
+  private readonly gear = new Map<string, Gear>();
+  /** 이번 습격에 실제로 나온 영웅·물건 복사본(equip 전에는 null) */
+  private present: readonly string[] | null = null;
+  private levels: Record<ItemId, number> = NO_ITEMS;
+  /** 불러온 배치(안 나온 것의 자리를 다음 저장에도 남긴다) */
+  private saved: RaidLayout = {};
+  /** 저장에서 불러왔거나 플레이어가 놓은 것. 자리를 다시 고를 때 먼저 챙긴다. */
+  private readonly fixed = new Set<string>();
   /** 지난 단계의 몬스터 위치(베개가 앞질러 노리는 데 쓴다) */
   private readonly lastX: Float64Array;
   private readonly lastY: Float64Array;
@@ -143,7 +156,7 @@ export class RaidSim {
     this.unitHp = grunts.reduce((a, m) => a + m.maxHp, 0) / Math.max(1, grunts.length);
     // 기본 자리가 벽에 걸리면 가장 가까운 빈 땅으로 옮긴다.
     this.posts = r.slots.map(([a, d]) => this.openNear(toWorld(d, 0, 0, 0, this.bearing + a)));
-    for (const k of PLACEABLE) this.pos[k] = this.posts[DEFAULT_POST[k]];
+    for (const k of ALL_INSTANCES) this.pos[k] = this.posts[DEFAULT_POST[classOf(k) ?? itemOf(k)!]];
     this.lastX = Float64Array.from(this.monsters, m => m.wx);
     this.lastY = Float64Array.from(this.monsters, m => m.wy);
     if (layout) this.applyLayout(layout);
@@ -153,28 +166,44 @@ export class RaidSim {
   }
 
   /** 영웅(동료일 때)이나 물건이 선 자리(세계 좌표). */
-  positionOf(key: Placeable): { x: number; y: number } { return this.pos[key]; }
+  positionOf(key: Placeable): { x: number; y: number } { return this.pos[known(key)]; }
+
+  /** 이번 습격에 나온 것. 따로 알리지 않았으면 영웅 넷과 예전 물건 셋. */
+  private who(present?: readonly Placeable[]): readonly string[] {
+    return present ? present.map(known) : this.present ?? OLD_PRESENT;
+  }
+
+  /** 누가 나왔고 물건이 몇 레벨인지 알린다. 겹치거나 못 서는 자리는 가까운 빈 땅으로 옮긴다. */
+  equip(present: readonly Placeable[], items: Record<ItemId, number>): void {
+    this.present = present.map(known);
+    this.levels = { ...items };
+    this.settle();
+  }
 
   /** (x, y)에 놓을 수 있나: 집 둘레 placeRange 안의 빈 땅이고, present 중 다른 것과 placeGap 이상 떨어졌다. */
-  canPlace(key: Placeable, x: number, y: number, present: readonly Placeable[] = PLACEABLE): boolean {
+  canPlace(key: Placeable, x: number, y: number, present?: readonly Placeable[]): boolean {
+    const k = known(key);
     const r = this.data.balance.raid, dist = Math.hypot(x, y);
     if (!(dist <= r.placeRange && dist >= this.data.balance.yardRadius + 3)) return false;
     const at = this.grid.local(x, y), i = this.grid.index(at.x, at.d);
     if (i < 0 || this.grid.hp[i] || this.grid.surface[i] === 1) return false;
-    return present.every(k => k === key || Math.hypot(this.pos[k].x - x, this.pos[k].y - y) >= r.placeGap);
+    return this.who(present).every(o => o === k || Math.hypot(this.pos[o].x - x, this.pos[o].y - y) >= r.placeGap);
   }
 
   /** 영웅이나 물건을 (x, y)에 놓는다. 놓을 수 없는 곳이면 그대로 두고 false. */
-  placeAt(key: Placeable, x: number, y: number, present: readonly Placeable[] = PLACEABLE): boolean {
-    if (!this.canPlace(key, x, y, present)) return false;
-    this.pos[key] = { x, y };
+  placeAt(key: Placeable, x: number, y: number, present?: readonly Placeable[]): boolean {
+    const k = known(key);
+    if (!this.canPlace(k, x, y, present)) return false;
+    this.pos[k] = { x, y };
+    this.fixed.add(k);
     return true;
   }
 
-  /** 지금 배치: 맵 좌표 [x, d](좌우 뒤집기를 되돌린 값). 같은 맵의 다음 습격에 다시 쓴다. */
+  /** 지금 배치: 맵 좌표 [x, d](좌우 뒤집기를 되돌린 값). 같은 맵의 다음 습격에 다시 쓴다. 안 나온 것은 불러온 자리를 그대로 남긴다. */
   layout(): RaidLayout {
-    const out: RaidLayout = {}, flip = this.grid.mirror ? -1 : 1;
-    for (const k of PLACEABLE) {
+    const out: RaidLayout = {}, flip = this.grid.mirror ? -1 : 1, who = this.who();
+    for (const k of ALL_INSTANCES) {
+      if (!who.includes(k)) { if (this.saved[k]) out[k] = this.saved[k]; continue; }
       const l = this.grid.local(this.pos[k].x, this.pos[k].y);
       out[k] = [Math.round(flip * l.x * 100) / 100, Math.round(l.d * 100) / 100];
     }
@@ -182,28 +211,42 @@ export class RaidSim {
   }
 
   /** 저장된 배치를 쓴다. 놓을 수 없는 자리는 기본 자리, 기본 자리가 막혔으면 가장 가까운 놓을 수 있는 곳. */
-  applyLayout(layout: RaidLayout, present: readonly Placeable[] = PLACEABLE): void {
+  applyLayout(layout: RaidLayout, present?: readonly Placeable[]): void {
     const flip = this.grid.mirror ? -1 : 1;
-    // 간격은 실제로 데려온 것끼리만 본다. 없는 영웅·물건은 남과 겹쳐도 된다.
-    const placed: Placeable[] = [], restored = new Set<Placeable>();
-    const room = (k: Placeable) => present.includes(k) ? placed : [];
-    const settle = (k: Placeable) => { restored.add(k); if (present.includes(k)) placed.push(k); };
-    for (const k of PLACEABLE) {
-      const v = layout[k];
-      if (!Array.isArray(v) || v.length !== 2 || !v.every(Number.isFinite)) continue;
+    if (present) this.present = present.map(known);
+    this.saved = {};
+    for (const [key, v] of Object.entries(layout)) {
+      const k = normalizeKey(key);
+      if (!k || !Array.isArray(v) || v.length < 2 || v.length > 3 || !v.every(Number.isFinite)) continue;
+      this.saved[k] = v;
       const w = this.grid.world(flip * v[0], v[1]);
-      if (this.canPlace(k, w.wx, w.wy, room(k))) { this.pos[k] = { x: w.wx, y: w.wy }; settle(k); }
+      // 땅만 본다(간격은 settle에서 나온 것끼리 따진다)
+      if (this.canPlace(k, w.wx, w.wy, [])) { this.pos[k] = { x: w.wx, y: w.wy }; this.fixed.add(k); }
     }
-    for (const k of PLACEABLE) {
-      if (restored.has(k)) continue;
-      const d = this.pos[k];
-      if (!this.canPlace(k, d.x, d.y, room(k))) this.pos[k] = this.freeNear(k, d.x, d.y, room(k));
-      settle(k);
+    this.settle();
+  }
+
+  /** 나온 것끼리 겹치지 않게 자리를 고른다: 불러왔거나 직접 놓은 것 먼저, 나머지는 가까운 빈 땅. */
+  private settle(): void {
+    const who = this.who(), placed: string[] = [];
+    for (const k of ALL_INSTANCES) {
+      if (!who.includes(k) || !this.fixed.has(k)) continue;
+      if (this.canPlace(k, this.pos[k].x, this.pos[k].y, placed)) placed.push(k);
+      else this.fixed.delete(k);
+    }
+    for (const k of ALL_INSTANCES) {
+      const item = itemOf(k);
+      if (this.fixed.has(k) && who.includes(k)) continue;
+      // 둘째 복사본부터는 첫 복사본 곁에서 자리를 찾는다
+      const d = item && copyOf(k) > 0 && !this.fixed.has(k) ? this.pos[item] : this.pos[k];
+      if (!who.includes(k)) { if (!this.fixed.has(k)) this.pos[k] = { x: d.x, y: d.y }; continue; }
+      this.pos[k] = this.canPlace(k, d.x, d.y, placed) ? { x: d.x, y: d.y } : this.freeNear(k, d.x, d.y, placed);
+      placed.push(k);
     }
   }
 
   /** (x, y)에서 가장 가까운, k를 놓을 수 있는 칸 가운데 */
-  private freeNear(k: Placeable, x: number, y: number, present: readonly Placeable[]): { x: number; y: number } {
+  private freeNear(k: string, x: number, y: number, present: readonly string[]): { x: number; y: number } {
     const g = this.grid;
     let best = { x, y }, bestD = Infinity;
     for (let i = 0; i < g.hp.length; i++) {
@@ -243,6 +286,7 @@ export class RaidSim {
     this.relics.knights(stats, dt, this.bearing, b.yardRadius - 2, out);
     this.companionShots(stats, dt, out);
     const items = stats.items ?? NO_ITEMS;
+    if (!this.present) this.equip([...stats.active, ...ownedInstances(items)], items);
     this.itemShots(items, stats, dt, out);
 
     const slow = companions(stats).includes('priest') ? this.pos.priest : null;
@@ -304,37 +348,35 @@ export class RaidSim {
   /** 베개 대포와 자명종. */
   private itemShots(items: Record<ItemId, number>, stats: PartyStats, dt: number, out: SimEvent[]): void {
     const I = this.data.balance.raid.items;
-    if (items.pillow > 0) {
-      this.pillowWait -= dt;
-      if (this.pillowWait <= 0) {
-        const at = this.pos.pillow;
-        let best: Monster | null = null, bd = I.pillow.range;
-        for (const m of this.monsters) {
-          if (!m.alive || m.queued) continue;
-          const d = Math.hypot(m.wx - at.x, m.wy - at.y);
-          if (d < bd && !this.covered(at.x, at.y, m)) { bd = d; best = m; }
-        }
-        if (best) {
-          // 몬스터가 지난 걸음대로 계속 걸으면 베개가 떨어질 때 설 자리를 노린다
-          const vx = (best.wx - this.lastX[best.id]) / Math.max(dt, 1e-6), vy = (best.wy - this.lastY[best.id]) / Math.max(dt, 1e-6);
-          let tx = best.wx, ty = best.wy, T = bd / I.pillow.speed;
-          for (let k = 0; k < 2; k++) {
-            tx = best.wx + vx * T;
-            ty = best.wy + vy * T;
-            T = Math.hypot(tx - at.x, ty - at.y) / I.pillow.speed;
-          }
-          const angle = Math.atan2(tx - at.x, ty - at.y);
-          const limit = this.shotLimit(at.x, at.y, angle);
-          if (limit < T * I.pillow.speed) {
-            tx = at.x + Math.sin(angle) * limit;
-            ty = at.y + Math.cos(angle) * limit;
-            T = limit / I.pillow.speed;
-          }
-          this.pillows.push({ tx, ty, t: 0, T });
-          out.push({ type: 'item', item: 'pillow', act: 'shot', x: at.x, y: at.y, tx, ty, t: T });
-          this.pillowWait += I.pillow.interval;
-        } else this.pillowWait = 0;
+    for (let n = 0; n < copies(items.pillow); n++) {
+      const g = this.gearOf(instanceKey('pillow', n), n), at = this.pos[instanceKey('pillow', n)];
+      g.wait -= dt;
+      if (g.wait > 0) continue;
+      let best: Monster | null = null, bd = I.pillow.range;
+      for (const m of this.monsters) {
+        if (!m.alive || m.queued) continue;
+        const d = Math.hypot(m.wx - at.x, m.wy - at.y);
+        if (d < bd && !this.covered(at.x, at.y, m)) { bd = d; best = m; }
       }
+      if (!best) { g.wait = 0; continue; }
+      // 몬스터가 지난 걸음대로 계속 걸으면 베개가 떨어질 때 설 자리를 노린다
+      const vx = (best.wx - this.lastX[best.id]) / Math.max(dt, 1e-6), vy = (best.wy - this.lastY[best.id]) / Math.max(dt, 1e-6);
+      let tx = best.wx, ty = best.wy, T = bd / I.pillow.speed;
+      for (let k = 0; k < 2; k++) {
+        tx = best.wx + vx * T;
+        ty = best.wy + vy * T;
+        T = Math.hypot(tx - at.x, ty - at.y) / I.pillow.speed;
+      }
+      const angle = Math.atan2(tx - at.x, ty - at.y);
+      const limit = this.shotLimit(at.x, at.y, angle);
+      if (limit < T * I.pillow.speed) {
+        tx = at.x + Math.sin(angle) * limit;
+        ty = at.y + Math.cos(angle) * limit;
+        T = limit / I.pillow.speed;
+      }
+      this.pillows.push({ tx, ty, t: 0, T });
+      out.push({ type: 'item', item: 'pillow', n, act: 'shot', x: at.x, y: at.y, tx, ty, t: T });
+      g.wait += I.pillow.interval;
     }
     for (let i = this.pillows.length - 1; i >= 0; i--) {
       const p = this.pillows[i];
@@ -342,24 +384,31 @@ export class RaidSim {
       this.pillows.splice(i, 1);
       this.blast('pillow', p.tx, p.ty, I.pillow.radius, I.pillow.share + I.pillow.shareLevel * (items.pillow - 1), stats, out);
     }
-    if (items.clock > 0) {
-      const at = this.pos.clock;
-      if (this.clockRest > 0) this.clockRest -= dt;
-      else if (this.clockRing >= 0) {
-        if ((this.clockRing -= dt) <= 0) {
-          this.clockRing = -1;
-          this.clockRest = I.clock.rest;
-          this.blast('clock', at.x, at.y, I.clock.radius, I.clock.share + I.clock.shareLevel * (items.clock - 1), stats, out);
+    for (let n = 0; n < copies(items.clock); n++) {
+      const g = this.gearOf(instanceKey('clock', n), n), at = this.pos[instanceKey('clock', n)];
+      if (g.rest > 0) g.rest -= dt;
+      else if (g.ring >= 0) {
+        if ((g.ring -= dt) <= 0) {
+          g.ring = -1;
+          g.rest = I.clock.rest;
+          this.blast('clock', at.x, at.y, I.clock.radius, I.clock.share + I.clock.shareLevel * (items.clock - 1), stats, out, n);
         }
       } else if (this.monsters.some(m => m.alive && Math.hypot(m.wx - at.x, m.wy - at.y) < I.clock.trigger)) {
-        this.clockRing = I.clock.delay;
-        out.push({ type: 'item', item: 'clock', act: 'ring', x: at.x, y: at.y });
+        g.ring = I.clock.delay;
+        out.push({ type: 'item', item: 'clock', n, act: 'ring', x: at.x, y: at.y });
       }
     }
   }
 
+  /** 복사본의 상태. 베개 대포는 서로 어긋나게 쏘기 시작한다. */
+  private gearOf(key: string, n: number): Gear {
+    let g = this.gear.get(key);
+    if (!g) this.gear.set(key, g = { wait: 0.5 + n * this.data.balance.raid.items.pillow.interval / 3, ring: -1, rest: 0 });
+    return g;
+  }
+
   /** 물건이 터졌다: 둘레의 무리가 한 마리 몫 체력의 share만큼 잃고 밀려난다. */
-  private blast(item: ItemId, x: number, y: number, radius: number, share: number, stats: PartyStats, out: SimEvent[]): void {
+  private blast(item: ItemId, x: number, y: number, radius: number, share: number, stats: PartyStats, out: SimEvent[], n?: number): void {
     const damage = this.unitHp * share;
     for (const m of this.monsters) {
       if (!m.alive || m.queued || Math.hypot(m.wx - x, m.wy - y) > radius + m.radius || this.covered(x, y, m)) continue;
@@ -367,21 +416,24 @@ export class RaidSim {
       if (m.hp <= 0) killMonster(m, stats.main, stats, out);
     }
     this.horde.shove(x, y, radius + 2, this.data.balance.raid.knock, m => this.covered(x, y, m));
-    out.push({ type: 'item', item, act: 'blast', x, y, radius });
+    out.push({ type: 'item', item, n, act: 'blast', x, y, radius });
   }
 
-  /** 선풍기 바람: 선풍기에서 바깥쪽으로 퍼지는 부채꼴. 그 안의 몬스터는 slow배로 걷는다. */
+  /** 선풍기 바람: 선풍기마다 바깥쪽으로 퍼지는 부채꼴. 그 안의 몬스터는 slow배로 걷는다(여러 대가 겹쳐도 한 번만). */
   private breeze(level: number): { has(m: Monster): boolean; slow: number } | null {
     if (level <= 0) return null;
     const F = this.data.balance.raid.items.fan;
-    const at = this.pos.fan, len = Math.hypot(at.x, at.y) || 1;
-    const ux = at.x / len, uy = at.y / len, range = F.range + F.rangeLevel * (level - 1), cos = Math.cos(F.half);
+    const range = F.range + F.rangeLevel * (level - 1), cos = Math.cos(F.half);
+    const fans = Array.from({ length: copies(level) }, (_, n) => {
+      const at = this.pos[instanceKey('fan', n)], len = Math.hypot(at.x, at.y) || 1;
+      return { at, ux: at.x / len, uy: at.y / len };
+    });
     return {
       slow: Math.max(0.1, F.slow - F.slowLevel * (level - 1)),
-      has: (m) => {
+      has: (m) => fans.some(({ at, ux, uy }) => {
         const dx = m.wx - at.x, dy = m.wy - at.y, d = Math.hypot(dx, dy);
         return d < range && (d < 1 || (dx * ux + dy * uy) / d > cos);
-      },
+      }),
     };
   }
 
