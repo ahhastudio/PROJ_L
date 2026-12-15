@@ -1,3 +1,4 @@
+import type { LandmarkEvent } from '../sim/landmark-events';
 import type { Cue, SoundOutput } from '../audio/mixer';
 import './raid-order.css';
 
@@ -7,8 +8,8 @@ type Panel = {
   sounds?: readonly (readonly [Cue, number, number])[];
 } & ({ voice: string; line: string } | { voice?: never; line?: never });
 
-interface Story {
-  kind: 'opening' | 'raid';
+export interface Story {
+  kind: 'opening' | 'raid' | LandmarkEvent;
   title: string;
   art: string;
   panels: readonly [Panel, Panel, Panel, Panel];
@@ -93,7 +94,7 @@ export class Comic {
   update(dt: number): boolean {
     this.elapsed += dt;
     if (!this.done && this.index < 0) {
-      if (!this.sheet.complete && this.elapsed < 3) return false;
+      if (!this.sheet.complete && this.elapsed < 12) return false;
       if (!this.sheet.naturalWidth) this.done = true;
     }
     if (!this.done && (this.index < 0 || this.next || this.elapsed >= this.story.panels[this.index].seconds)) {

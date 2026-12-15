@@ -14,7 +14,8 @@ export function applyRelicCooldown(e: SimEvent, progress: Progress, r?: RelicSta
 export function relicOwned(def: RelicDef, p: Progress): boolean {
   switch (def.source.kind) {
     case 'landmark': return p.landmarksDone.includes(def.source.id);
-    case 'wonder': return (p.wondersDone as string[]).includes(def.source.id);
+    case 'wonder': return (def.source.id === 'tree' && !!p.landmarkEvents?.tree)
+      || (p.wondersDone as string[]).includes(def.source.id);
     case 'castle': return p.castleFallen;
   }
 }

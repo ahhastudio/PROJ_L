@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { loadProgress, saveProgress, temporaryStorage } from '../../src/save/save';
+import { landmarkAchievements, nextLandmark } from '../../src/sim/landmark-events';
 import { GAME_DATA } from '../../src/sim/data';
 import { corridorMonsters } from '../../src/sim/field';
 import { applyRaidResult, applyRunResult, newProgress, raidReady } from '../../src/sim/progress';
@@ -34,6 +36,52 @@ describe('볼거리는 쏠 수 있는 목표', () => {
   it('힘이 모자라면 hit', () => { expect(shoot('dragon', 4e5).wonders?.dragon).toBe('hit'); });
   it('끝난 볼거리는 다시 나오지 않는다', () => {
     expect(shoot('dwarf', 1e12, { ...newProgress(), wondersDone: ['dwarf'] }).wonders?.dwarf).toBeUndefined();
+  });
+});
+
+describe('랜드마크 첫 달성 및 재생', () => {
+  it('명중은 한 번 기록하고 시청 여부와 무관하게 업적은 유지한다', () => {
+    const p = newProgress(), kv = temporaryStorage();
+    applyRunResult(p, result('tree', 'hit'), data);
+    expect(nextLandmark(p)).toBeUndefined();
+    applyRunResult(p, result('tree', 'fallen'), data);
+    saveProgress(kv, p);
+    const q = loadProgress(kv, data);
+    expect(nextLandmark(q)).toBe('tree');
+    expect(computeStats(q, data).relic?.reset).toBe(.08);
+    q.landmarkEvents!.tree = 'seen';
+    q.cooldowns.sword = 9;
+    applyRunResult(q, shoot('tree', 1e12, q), data);
+    expect(q.cooldowns.sword).toBe(0);
+    expect(nextLandmark(q)).toBeUndefined();
+    expect(landmarkAchievements(q)).toEqual(['ACH_WORLD_TREE']);
+    expect(computeStats(q, data).relic?.reset).toBe(.08);
+  });
+
+  it.each(['dragon', 'bones'] as const)('%s: 연속 공격으로 쓰러진 뒤에는 반격하지 않는다', id => {
+    const p = newProgress();
+    applyRunResult(p, result(id, 'hit'), data);
+    expect(p.foePending).toBe(id);
+    applyRunResult(p, result(id, 'fallen'), data);
+    applyRunResult(p, result(id, 'hit'), data);
+    expect(p.foePending).toBeNull();
+    expect(nextLandmark(p)).toBe(id);
+    expect(landmarkAchievements(p)).toHaveLength(2);
+  });
+
+  it('왕의 명령은 한 번, 기사 출동은 매번, 성을 무너뜨리면 총출동', () => {
+    const p = newProgress(), hit = { ...result('tree', 'hit'), castle: 'hit' as const };
+    applyRunResult(p, hit, data);
+    expect(nextLandmark(p)).toBe('kingdom');
+    p.landmarkEvents!.kingdom = 'seen';
+    p.foePending = null;
+    applyRunResult(p, hit, data);
+    expect(p.foePending).toBe('knights');
+    applyRunResult(p, { ...hit, castle: 'fallen' }, data);
+    applyRunResult(p, hit, data);
+    expect(p.foePending).toBe('allKnights');
+    expect(nextLandmark(p)).toBeUndefined();
+    expect(landmarkAchievements(p)).toEqual(['ACH_ROYAL_RETALIATION', 'ACH_CASTLE_FALL']);
   });
 });
 

@@ -1,3 +1,4 @@
+import { cleanLandmarkLog } from '../sim/landmark-events';
 import { regionsOf } from '../sim/regions';
 import { newProgress } from '../sim/progress';
 import { CLASS_ORDER, ITEM_ORDER } from '../sim/types';
@@ -169,6 +170,7 @@ function parse(raw: string, data: GameData): Progress {
     sealSeen: cleanBool(o.sealSeen) || cleanBool(o.demonLordDefeated),
     demonLordDefeated: cleanBool(o.demonLordDefeated),
     castleFallen: cleanBool(o.castleFallen),
+    landmarkEvents: cleanLandmarkLog(o.landmarkEvents),
     wondersDone: Array.isArray(o.wondersDone) ? data.wonders.map((w) => w.id).filter((id) => (o.wondersDone as unknown[]).includes(id)) : [],
     foePending: typeof o.foePending === 'string' && o.foePending in data.balance.foes ? (o.foePending as FoeId) : null,
     landmarksDone: cleanLandmarks(o.landmarksDone, data),

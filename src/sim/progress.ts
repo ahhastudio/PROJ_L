@@ -1,3 +1,4 @@
+import { recordLandmarks } from './landmark-events';
 import { applyRegionClears, regionsOf } from './regions';
 import type { Rng } from './rng';
 import { computeStats } from './stats';
@@ -76,12 +77,16 @@ export function applyRunResult(
   p.gold += r.gold + bestBonus + regionBonus;
   if (r.sealBlocked || r.demonLordKilled) p.sealSeen = true;
   if (r.demonLordKilled) p.demonLordDefeated = true;
-  if (r.castle) p.foePending = r.castle === 'fallen' ? 'allKnights' : 'knights';
+  recordLandmarks(p, r);
+  if (r.castle && !p.castleFallen) p.foePending = r.castle === 'fallen' ? 'allKnights' : 'knights';
   const w = r.wonders ?? {};
   if (w.tree === 'fallen') p.cooldowns = { sword: 0, archer: 0, mage: 0, priest: 0 };    // 세계수의 열매
   for (const id of ['dwarf', 'dragon', 'bones'] as const) {
-    if (w[id] === 'fallen') finishWonder(p, id);
-    else if (w[id] === 'hit' && id !== 'dwarf') p.foePending = id;
+    if (p.wondersDone.includes(id)) continue;
+    if (w[id] === 'fallen') {
+      finishWonder(p, id);
+      if (p.foePending === id) p.foePending = null;
+    } else if (w[id] === 'hit' && id !== 'dwarf') p.foePending = id;
   }
   if (r.castle === 'fallen') p.castleFallen = true;
   for (const id of r.landmarksKilled) if (!p.landmarksDone.includes(id)) p.landmarksDone.push(id);
