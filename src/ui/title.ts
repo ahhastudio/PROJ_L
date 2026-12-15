@@ -3,6 +3,14 @@ import { tr, bindText, bindAria } from '../i18n';
 // 메인 화면의 글자: 제목과 팻말에 얹힌 메뉴(그림은 title/art.webp).
 import './title.css';
 import artUrl from './title/art.webp';
+import continueEn from './title/continue.webp';
+import continueZh from './title/continue-zh-CN.webp';
+import newGameEn from './title/new-game.webp';
+import newGameZh from './title/new-game-zh-CN.webp';
+import optionsEn from './title/options.webp';
+import optionsZh from './title/options-zh-CN.webp';
+import quitEn from './title/quit.webp';
+import quitZh from './title/quit-zh-CN.webp';
 import { gameLogo } from './game-logo';
 import { OPTION_RANGE, SLIDERS, SLIDER_NAMES, type Options } from '../options';
 
@@ -19,9 +27,14 @@ export interface TitleMenuOptions {
 /** 고른 뒤 까맣게 닫히는 시간(초). */
 const LEAVE_SECONDS = 0.4;
 
-interface Item { label: string; act: () => void; /** 흐리게, 누를 수 없음. */ off?: boolean; }
+interface Item { label: string; lettering?: string; act: () => void; /** 흐리게, 누를 수 없음. */ off?: boolean; }
 
 export type MainLabel = 'Continue' | 'New Game' | 'Options' | 'Quit';
+
+const LETTERING: Record<Options['language'], Record<MainLabel, string>> = {
+  en: { Continue: continueEn, 'New Game': newGameEn, Options: optionsEn, Quit: quitEn },
+  'zh-CN': { Continue: continueZh, 'New Game': newGameZh, Options: optionsZh, Quit: quitZh },
+};
 
 /** 첫 화면 메뉴. 그림의 팻말이 4개라 저장이 없어도 Continue를 흐리게 남겨 빈 팻말이 없게 한다. */
 export function mainMenu(hasSave: boolean): { label: MainLabel; off?: boolean }[] {
@@ -82,7 +95,8 @@ export class TitleMenu {
       Options: () => this.options(),
       Quit: () => this.quit(),
     };
-    this.show(mainMenu(hasSave).map((it) => ({ ...it, act: acts[it.label] })));
+    const art = LETTERING[this.o.options.language];
+    this.show(mainMenu(hasSave).map((it) => ({ ...it, act: acts[it.label], lettering: art[it.label] })));
   }
 
   private confirm(): void {
@@ -138,15 +152,47 @@ export class TitleMenu {
     setTimeout(() => window.addEventListener('keydown', wake), 0);
   }
 
+  /** 설정이나 확인창으로 즉시 바뀌어도 별은 팻말 자리에서 사라진다. */
+  private stamp(button: HTMLButtonElement): void {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    button.classList.add('stamped');
+    const box = button.getBoundingClientRect();
+    const spark = document.createElement('div');
+    spark.className = 'title-spark';
+    spark.style.left = `${box.left + box.width * .86}px`;
+    spark.style.top = `${box.top + box.height * .21}px`;
+    spark.style.width = `${box.width * .11}px`;
+    this.root.append(spark);
+    spark.addEventListener('animationend', () => spark.remove(), { once: true });
+  }
+
   private show(items: readonly Item[], before: readonly HTMLElement[] = []): void {
     const buttons = items.map((it) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'title-plank';
       b.disabled = !!it.off;
-      bindText(b, it.label);
-      b.addEventListener('click', () => { if (!this.busy) { this.o.onTap?.(); it.act(); } });
-      b.addEventListener('pointerenter', () => b.focus());
+      if (it.lettering) {
+        b.classList.add('title-ink');
+        const text = document.createElement('span');
+        bindText(text, it.label);
+        const ink = new Image();
+        ink.alt = '';
+        ink.draggable = false;
+        // 이미지가 준비될 때까지 번역된 글자를 남기고 버튼 이름으로도 쓴다.
+        ink.onload = () => b.classList.add('ink-ready');
+        ink.src = it.lettering;
+        b.append(text, ink, document.createElement('i'));
+      } else {
+        bindText(b, it.label);
+      }
+      b.addEventListener('click', () => {
+        if (this.busy) return;
+        this.o.onTap?.();
+        if (it.lettering) this.stamp(b);
+        it.act();
+      });
+      b.addEventListener('pointerenter', () => { if (!this.busy) b.focus({ preventScroll: true }); });
       return b;
     });
     this.sign.replaceChildren(...before, ...buttons);

@@ -60,7 +60,7 @@
 .title-plank:nth-child(3) { left: 4.74%; top: 67.50%; width: 18.12%; height: 7.78%; rotate: -3.3deg; }
 .title-plank:nth-child(4) { left: 5.47%; top: 76.94%; width: 16.77%; height: 7.59%; rotate: -6.5deg; }
 /* 고른 팻말: 그림의 먹선은 남기고 노랗게 */
-button.title-plank:focus, .title-slider:focus-within { background: #ffd23f; mix-blend-mode: multiply; }
+button.title-plank:not(.title-ink):focus, .title-slider:focus-within { background: #ffd23f; mix-blend-mode: multiply; }
 /* 저장이 없을 때의 Continue: 팻말은 그대로, 글자만 흐리게 */
 button.title-plank:disabled { opacity: .3; cursor: default; }
 .title-note { cursor: default; font-size: 1.7vw; }
@@ -71,9 +71,77 @@ button.title-plank:disabled { opacity: .3; cursor: default; }
 .title-ui .title-sign:not(:has(.title-slider)) button.title-plank:focus-visible {
   box-shadow: none; outline: none;
 }
-.title-sign:not(:has(.title-slider)) button.title-plank:focus::before {
+.title-sign:not(:has(.title-slider)) button.title-plank:not(.title-ink):focus::before {
   content: ''; position: absolute; left: 5%; width: .32em; height: .5em;
   background: var(--ink); clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+/* 메인 팻말. 그림과 효과는 버튼의 터치 영역을 바꾸지 않는다. */
+.title-ink {
+  isolation: isolate; touch-action: manipulation; user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.title-ink > * { pointer-events: none; }
+.title-ink.ink-ready span { position: absolute; opacity: 0; }
+.title-ink img { display: none; height: 67%; max-width: 78%; object-fit: contain; }
+.title-ink.ink-ready img { display: block; }
+.title-ink:nth-child(2) img { height: 63%; }
+.title-ink:nth-child(3) img { height: 70%; }
+.title-ink:lang(zh-CN) img { height: 73%; }
+.title-ink::before {
+  content: ''; position: absolute; z-index: -1; inset: 1% 0;
+  background: linear-gradient(177deg, #ffe36b 5%, #ffc126 72%, #ffb332);
+  clip-path: polygon(0 21%, 9% 14%, 4% 8%, 47% 5%, 36% 1%, 93% 3%, 100% 10%,
+    96% 19%, 100% 20%, 98% 50%, 100% 52%, 96% 77%, 99% 83%, 82% 87%, 95% 92%,
+    19% 98%, 28% 93%, 1% 93%, 4% 84%, 0 81%, 3% 70%, 0 51%, 3% 43%);
+  transform: scaleX(0); transform-origin: left; transition: transform .12s ease-out;
+}
+.title-ink:is(:focus, .stamped)::before { transform: scaleX(1); }
+.title-ink i {
+  display: none; position: absolute; left: 2.6%; height: 36%; aspect-ratio: 1;
+  transform: rotate(-9deg); filter: drop-shadow(0 .06em #fff2bd);
+}
+.title-ink i::before, .title-ink i::after {
+  content: ''; position: absolute; inset: 0; background: #311827;
+  clip-path: polygon(3% 2%, 98% 50%, 3% 98%, 18% 50%);
+}
+.title-ink i::after { inset: 14% 19% 14% 13%; background: #ef4838; }
+.title-ink:is(:focus, .stamped) i { display: block; animation: title-point .22s ease-out; }
+.title-ink:focus img {
+  transform: scale(1.055); filter: drop-shadow(0 .035em #ffed9b);
+  animation: title-hop .29s ease-out;
+}
+.title-ink:enabled:active img { animation: none; transform: translateY(5%) scale(.98, .87); }
+.title-ink:enabled:active::before { filter: brightness(.91); }
+.title-ink.stamped img { animation: title-stamp .3s ease-out; }
+.title-ink.stamped::before { animation: title-flash .35s ease-out; }
+.title-spark {
+  position: fixed; z-index: 1; pointer-events: none; aspect-ratio: 1;
+  filter: drop-shadow(0 1px 1px #5e2a19);
+  animation: title-spark .42s ease-out forwards;
+}
+.title-spark::before, .title-spark::after {
+  content: ''; position: absolute; inset: 0; background: #fffde2;
+  clip-path: polygon(50% 0, 65% 35%, 100% 50%, 65% 65%, 50% 100%, 35% 65%, 0 50%, 35% 35%);
+}
+.title-spark::after { inset: 90% 33% -55% 2%; }
+@keyframes title-point { from { translate: -45% 0; opacity: 0; } }
+@keyframes title-hop {
+  0% { transform: scale(1); }
+  28% { transform: translateY(-7%) scale(1.065, 1.16) rotate(-1deg); }
+  66% { transform: scale(1.08, .99); }
+}
+@keyframes title-stamp {
+  0% { transform: scale(.96, .83); }
+  40% { transform: scale(1.085, 1.14); }
+}
+@keyframes title-flash { 0% { filter: brightness(.93); } 32% { filter: brightness(1.27); } }
+@keyframes title-spark {
+  0% { opacity: 0; transform: scale(.2); }
+  26% { opacity: 1; transform: translate(12%, -10%) scale(1.15); }
+  100% { opacity: 0; transform: translate(65%, -82%) rotate(34deg) scale(.65); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .title-ink::before, .title-ink i, .title-ink img { animation: none !important; transition: none; }
 }
 /* 16:9보다 높은 화면에서 남는 윗부분은 로고의 배경으로 쓴다. */
 @media (max-aspect-ratio: 16/9) {
