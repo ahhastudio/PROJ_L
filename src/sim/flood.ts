@@ -19,13 +19,15 @@ export interface FloodSetup {
 export const FLOOD_MAPS = [
   'pine_fork', 'pine_ring', 'maple_stream', 'maple_bends',
   'snow_canyon', 'snow_lake', 'kingdom_gate3', 'kingdom_gate5',
+  // 뒤에 더한 맵: 둘씩 소나무·단풍·눈
+  'pine_gap', 'pine_maze', 'maple_moat', 'maple_switchback', 'snow_pass', 'snow_flank',
 ] as const;
 
 export function floodSetup(count?: string | null, map?: string | null): FloodSetup {
   const index = Math.max(0, FLOOD_MAPS.findIndex(name => name === map));
   return {
     count: count === '100000' ? 100_000 : count === '200000' ? 200_000 : count === '300000' ? 300_000 : FLOOD_COUNT,
-    bearing: [0, Math.PI/2, -Math.PI/2, Math.PI][index >> 1],
+    bearing: [0, Math.PI/2, -Math.PI/2, Math.PI, 0, Math.PI/2, -Math.PI/2][index >> 1],
     variant: index % 2,
     foe: index === 6 ? 'knights' : index === 7 ? 'allKnights' : null,
     map: FLOOD_MAPS[index],
@@ -71,7 +73,9 @@ export function pickRaidMap(data: GameData, bearing: number, foe: FoeId | null, 
   const region = sectorAt(bearing, data).theme;
   const theme = region === 'autumn' || region === 'kingdom' || region === 'snow' ? region : 'default';
   const pool = maps.filter(m => m.theme === theme);
-  return { map: pool[(seed >>> 0) % pool.length], mirror };
+  // 맵 번호 다음 자리의 비트로 뒤집는다: 맵이 몇 개든 모든 맵이 양쪽으로 다 나온다(둘일 때는 예전과 같다)
+  const turn = (seed >>> 0) % (pool.length * 2);
+  return { map: pool[turn % pool.length], mirror: turn >= pool.length };
 }
 
 export class FloodGrid {
