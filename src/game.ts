@@ -75,6 +75,9 @@ declare global {
   interface Window { __sceneReady?: boolean; __shotFreeze?: boolean; }
 }
 
+/** 습격 화면 확대 범위(카메라 거리 배율) */
+const RAID_ZOOM_MIN = .3, RAID_ZOOM_MAX = 1.8;
+
 export interface GameOptions {
   /** 터치 기기(첫 안내 문구를 터치용으로) */
   touch: boolean;
@@ -335,6 +338,10 @@ export class Game {
   private raidScale = 1;
   /** 습격 카메라가 따라가는 무리 앞머리 거리(m, 부드럽게) */
   private raidFront = 110;
+  /** 습격 화면 확대(1 = 기본, 작을수록 가까이) */
+  private raidZoom = 1;
+  private readonly pinch = new Map<number, { x: number; y: number }>();
+  private pinchDist = 0;
   /** 스크린샷용: 다음 습격들의 마릿수(소프트웨어 렌더링에서 수만 마리는 너무 느리다). null이면 실제 */
   private debugCount: number | null = null;
   /** 다음 발사에 합류할 동료 고르기 */
@@ -419,6 +426,7 @@ export class Game {
       else if (e.code === 'Escape' && this.codex.isOpen) { e.preventDefault(); this.closeCodex(); }
       else if (e.code === 'Escape' && this.worldMap.isOpen) { e.preventDefault(); this.closeMap(); }
     });
+    this.bindRaidZoom();
     this.progress = loadProgress(this.kv, this.data);
     if (opts.flood) {
       this.progress.runs = 4 + opts.flood.variant;
@@ -1749,14 +1757,44 @@ export class Game {
     const f = Math.min(110, Math.max(22, this.raid!.info?.distance ?? 110));
     this.raidFront += (f - this.raidFront) * .04;
     const span = this.raidFront;
-    const up = c.up + ((30 + .8*span)*portrait - c.up)*zoom;
+    const up = c.up + ((48 + .95*span)*portrait - c.up)*zoom;
     const look = c.look + (4 + .42*span - c.look)*zoom;
     const eye = c.eye - 11*zoom;
-    this.poseEye.set(-fx * eye, up, fy * eye);
+    // 휠·두 손가락으로 당기고 민다: 보는 점은 그대로, 카메라만 다가가거나 물러난다.
+    const z = this.raidZoom;
     this.poseLook.set(fx * look, 0, -fy * look);
+    this.poseEye.set(fx * look + (-fx * eye - fx * look) * z, up * z, -fy * look + (fy * eye + fy * look) * z);
     const front = this.data.balance.yardRadius - 2.5;
     this.rig.setStatic(this.poseEye, this.poseLook, fx * front, fy * front, true);
     this.rig.snap();
+  }
+
+  /** 습격 중 휠과 두 손가락 벌리기로 화면을 당기고 민다. */
+  private bindRaidZoom(): void {
+    const on = () => this.flow.mode === 'raid' && !!this.raid && !this.worldMap.isOpen && !this.codex.isOpen;
+    const set = (z: number) => { this.raidZoom = Math.min(RAID_ZOOM_MAX, Math.max(RAID_ZOOM_MIN, z)); };
+    window.addEventListener('wheel', e => {
+      if (!on()) return;
+      e.preventDefault();
+      set(this.raidZoom * Math.exp(Math.sign(e.deltaY) * Math.min(1, Math.abs(e.deltaY) / 100) * .15));
+    }, { passive: false });
+    const spread = () => { const [a, b] = [...this.pinch.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    window.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'touch' || !on()) return;
+      this.pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.pinch.size === 2) this.pinchDist = spread();
+    });
+    window.addEventListener('pointermove', e => {
+      if (!this.pinch.has(e.pointerId)) return;
+      this.pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.pinch.size !== 2 || !this.pinchDist || !on()) return;
+      const d = spread();
+      if (d > 0) set(this.raidZoom * this.pinchDist / d);
+      this.pinchDist = d;
+    });
+    const up = (e: PointerEvent) => { this.pinch.delete(e.pointerId); if (this.pinch.size < 2) this.pinchDist = 0; };
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   }
 
   /** 배치 한 프레임: 싸울 때와 같은 시점에서 영웅·물건 단추를 선 자리 위에 맞춘다. */
