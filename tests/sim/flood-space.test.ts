@@ -5,7 +5,7 @@ import { RaidSim } from '../../src/sim/raid';
 import { FloodSeats, REACH } from '../../src/render/flood-seats';
 
 describe('flood bodies are drawn without overlap', () => {
-  it('after the horde pours into the maze, drawn bodies keep a body apart and most raiders are drawn', () => {
+  it('after the horde pours into the maze, drawn bodies keep a body apart and fill the ground the crowd covers', () => {
     const sim = new RaidSim(GAME_DATA, 0, 4, null, undefined, undefined, { map: 'pine_fork', bearing: 0, count: 30000 });
     const horde = (sim as unknown as { horde: FloodHorde }).horde;
     const seats = new FloodSeats(sim.monsters.length);
@@ -18,8 +18,18 @@ describe('flood bodies are drawn without overlap', () => {
     }
     const drawn = [...seat].filter(s => s >= 0);
     expect(new Set(drawn).size).toBe(drawn.length);
-    const alive = sim.monsters.filter(m => m.alive).length;
-    expect(drawn.length / alive).toBeGreaterThan(.85);
+    // 무리가 있는 곳은 빈틈없이 그려진다: 빽빽한 2 m 칸(10마리 이상)마다 그린 몸이 셋 이상
+    const per = new Map<number, [number, number]>();
+    seat.forEach((_, j) => {
+      if (!sim.monsters[j].alive) return;
+      const k = Math.floor(xs[j] / 2) * 1000 + Math.floor(ds[j] / 2), v = per.get(k) ?? [0, 0];
+      v[0]++;
+      per.set(k, v);
+    });
+    for (const s of drawn) { const c = FloodSeats.center(s), k = Math.floor(c.x / 2) * 1000 + Math.floor(c.d / 2); const v = per.get(k); if (v) v[1]++; }
+    const dense = [...per.values()].filter(v => v[0] >= 10);
+    expect(dense.length).toBeGreaterThan(100);
+    expect(dense.filter(v => v[1] >= 3).length / dense.length).toBeGreaterThan(.95);
     // 자리 가운데끼리의 최소 거리 = 몸 지름
     const p = drawn.slice(0, 2000).map(FloodSeats.center);
     let min = Infinity;

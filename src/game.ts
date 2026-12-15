@@ -77,6 +77,8 @@ declare global {
 
 /** 습격 화면 확대 범위(카메라 거리 배율) */
 const RAID_ZOOM_MIN = .3, RAID_ZOOM_MAX = 1.8;
+/** 습격 화면에서 집이 놓이는 가장 높은 자리(화면 세로, -1 아래 끝 ~ 1 위 끝). 아래 막대에 가리지 않을 만큼 위 */
+const HOUSE_LOW = -.78;
 
 export interface GameOptions {
   /** 터치 기기(첫 안내 문구를 터치용으로) */
@@ -1772,11 +1774,31 @@ export class Game {
     const eye = c.eye - 11*zoom;
     // 휠·두 손가락으로 당기고 민다: 보는 점은 그대로, 카메라만 다가가거나 물러난다.
     const z = this.raidZoom;
-    this.poseLook.set(fx * look, 0, -fy * look);
-    this.poseEye.set(fx * look + (-fx * eye - fx * look) * z, up * z, -fy * look + (fy * eye + fy * look) * z);
     const front = this.data.balance.yardRadius - 2.5;
-    this.rig.setStatic(this.poseEye, this.poseLook, fx * front, fy * front, true);
-    this.rig.snap();
+    const pose = (pan: number) => {
+      const l = look + pan;
+      this.poseLook.set(fx * l, 0, -fy * l);
+      this.poseEye.set(fx * l - fx * (eye + look) * z, up * z, -fy * l + fy * (eye + look) * z);
+      this.rig.setStatic(this.poseEye, this.poseLook, fx * front, fy * front, true);
+      this.rig.snap();
+    };
+    // 집이 화면 아래 끝(HOUSE_LOW)보다 위로 떠 보이면 앞으로 밀어 집을 아래 끝에 둔다(물러날수록 앞이 넓게 보인다).
+    const houseY = () => {
+      const cam = this.stage.camera, at = this.stage.origin.position;
+      cam.updateMatrixWorld();
+      const v = this.padAt.set(at.x, at.y, at.z).project(cam);
+      // 카메라 뒤로 넘어가면 화면 아래 밖으로 친다
+      return v.z > 1 ? -Infinity : v.y;
+    };
+    pose(0);
+    if (houseY() <= HOUSE_LOW) return;
+    let lo = 0, hi = 40 + 160 * z;
+    for (let k = 0; k < 14; k++) {
+      const mid = (lo + hi) / 2;
+      pose(mid);
+      if (houseY() > HOUSE_LOW) lo = mid; else hi = mid;
+    }
+    pose(hi);
   }
 
   /** 습격 중 휠과 두 손가락 벌리기로 화면을 당기고 민다. */
