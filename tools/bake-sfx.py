@@ -286,6 +286,15 @@ mix('castle', 2.14, .19, layer('thunder', .89, .87), layer('blast', .84, .93),
 mix('finale', 1.53, .25, layer('blast', .86, .9), layer('thunder', .87, 1.08),
     layer('grace', .58, .75, .17), layer('sub', .7, .73, .11))
 
+# A short knuckle tap and the decaying modes of a hollow wooden door.
+t = clock(.29)
+tap = noise(t, 820, 3900) * np.exp(-t/.0038) * .59
+for freq, gain, decay in [(129, .49, .062), (203, 1, .043), (337, .65, .029),
+                          (528, .39, .023), (826, .41, .013), (1460, .18, .009)]:
+    tap += gain * np.sin(TAU * freq * t) * np.exp(-t / decay)
+save('doorKnock', tap)
+takes['doorKnock'] = [synth.pop('doorKnock')]
+
 bank, cues, cursor = [], {}, 0
 for key in dict.fromkeys([*synth, *takes]):
     cues[key] = []
