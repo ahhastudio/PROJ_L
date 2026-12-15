@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Monster } from '../sim/types';
-import { BODY, CELL, SIDE, HALF, WIDTH, FLOOD_HZ, type FloodGrid } from '../sim/flood';
+import { CELL, SIDE, HALF, WIDTH, FLOOD_HZ, type FloodGrid } from '../sim/flood';
 import { Rng } from '../sim/rng';
 import type { PropKind, PropModel } from './models';
 import { toonMaterial } from './toon';
@@ -8,8 +8,10 @@ import { FloodBodies } from './flood-bodies';
 import { TickTween } from './tick-tween';
 import kinds from './raid-mobs.json';
 
-/** 자리가 없어 그리지 않는 마리의 높이 표시 */
+/** 맵 바깥에서 입장 대기 중인 마리의 높이 표시 */
 const HIDDEN = 500;
+// 스프라이트의 투명한 여백까지 포함한 너비. 대열이 조밀해져도 그림 크기는 줄이지 않는다.
+const SPRITE_WIDTH = 1.07;
 
 const TINT: Record<string, number> = {
   goblin: 0x79cf35, wolf: 0x8699ce, orc: 0xa2b332, spider: 0x824299, skeleton: 0xffe6b3,
@@ -26,7 +28,7 @@ export class FloodView {
   private readonly geometry = new THREE.BufferGeometry();
   private readonly uniforms = {
     atlas: { value: null as THREE.Texture | null }, ready: { value: false },
-    clock: { value: 0 }, pixels: { value: 0 }, progress: { value: 1 }, girth: { value: BODY / 2 },
+    clock: { value: 0 }, pixels: { value: 0 }, progress: { value: 1 }, girth: { value: SPRITE_WIDTH / 2 },
   };
   private readonly material = new THREE.ShaderMaterial({
     uniforms: this.uniforms,
@@ -46,7 +48,7 @@ export class FloodView {
         tone = fract(seed*.731);
         body = look.rgb / 255.;
         seen = fade;
-        float stride = sin(clock * 11. + phase * 6.28);
+        float stride = sin(clock * 15. + phase * 6.28);
         // 기다리는 마리는 걷는 동작을 멈추고 선다
         float frame = pace > .3 ? step(0., stride) : 0.;
         tile = vec2(mod(look.w, 5.), floor(look.w / 5.) + 2. * frame);
@@ -58,7 +60,7 @@ export class FloodView {
         vec4 mv = modelViewMatrix*vec4(q,1.);
         gl_Position = projectionMatrix * mv;
         if (age >= 1. || hidden) gl_Position = vec4(2.,2.,2.,1.);
-        float width = look.w == ${kinds.indexOf('dragon')}. ? 6. : .85 + phase*.03;
+        float width = look.w == ${kinds.indexOf('dragon')}. ? 4.3 : .85 + phase*.03;
         gl_PointSize = clamp(pixels * projectionMatrix[1][1] * girth * width / -mv.z, 1.5, 64.) * (1.-age);
         size = gl_PointSize;
         #include <logdepthbuf_vertex>
@@ -138,7 +140,6 @@ export class FloodView {
         // 맵 밖에서 차례를 기다리는 마리는 그리지 않는다(죽은 것과 다르다)
         alive[j] = m.alive && !m.queued ? 1 : 0;
       }
-      // 몸 지름 간격의 자리에 한 마리씩 앉혀 그린다. 자리가 없으면(무리 한가운데 깔림) 그리지 않는다.
       // 그림은 제 몬스터가 움직인 만큼 움직이고, 그린 몸끼리 겹치지 않게 밀어낸다
       const b = this.bodies, fade = this.geometry.getAttribute('fade') as THREE.BufferAttribute, pace = this.geometry.getAttribute('pace') as THREE.BufferAttribute;
       b.step(n, xs, ds, alive);

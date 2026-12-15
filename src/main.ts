@@ -1,6 +1,6 @@
 // 게으른 용사 진입점. ?scene이 없으면 게임을 시작한다(?debug=1 또는 개발 서버면 window.__game).
 // ?debug=gold: 현재 진행도의 임시 복사본으로 마당에서 시작한다. 골드 +100조.
-// ?debug=flood&count=200000&map=pine_ring: 마왕의 명령 뒤 곧바로 임시 습격 전투. 기본값은 10만 마리와 pine_fork. &place=1이면 동료·물건과 배치 화면부터.
+// ?debug=flood&count=200000&map=pine_ring: 마왕의 명령 뒤 곧바로 임시 습격 전투. 기본값은 2만 5천 마리와 pine_fork. &place=1이면 동료·물건과 배치 화면부터.
 // ?debug=full: 임시 진행도에 전 영웅·스킬 최대 강화, 합동기 대기 시간 없음.
 // 확인용 장면(?scene=…):
 //   마당 ?scene=yard|yard-e|yard-s|yard-w  집 둘레 네 방향에 서서 그쪽을 본다

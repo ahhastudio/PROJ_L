@@ -1,7 +1,7 @@
 // Run separately from the fast tests with: node --import tsx tools/raid-flood.ts [200000] [maple_stream] [--fight]
 import assert from 'node:assert/strict';
 import { GAME_DATA } from '../src/sim/data';
-import { floodSetup, FLOOD_HZ, FloodHorde } from '../src/sim/flood';
+import { floodSetup, FLOOD_HZ, FloodHorde, RESERVOIR } from '../src/sim/flood';
 import { Population, WORLD_TOTAL } from '../src/sim/population';
 import { newProgress } from '../src/sim/progress';
 import { RaidSim } from '../src/sim/raid';
@@ -29,12 +29,16 @@ function measure(fight: boolean) {
   // In the transport case keep the sink open even after the normal defeat threshold.
   const horde = fight ? null : new FloodHorde(raid.monsters, grid);
   const samples: number[] = [];
+  const corridors = grid.distance.reduce((total, cost, i) =>
+    total + Number(cost > 0 && cost < 65535 && grid.d(i) < RESERVOIR), 0);
+  const seen = new Uint32Array(grid.hp.length);
+  let firstArrival: number | undefined, peakCells = 0;
   let leaks = 0, maxInGap = 0, next = stats.chargeTime;
   // 무리가 줄 서서 들어오므로 다 빠지는 데 시간이 걸린다
   for (let step = 0; step < 300 * FLOOD_HZ; step++) {
     const t = step * dt, then = performance.now();
     if (horde) {
-      horde.step(dt, t, () => 8);
+      horde.step(dt, t, () => GAME_DATA.balance.raid.walkSpeed);
       for (const m of raid.monsters) if (m.alive && m.wx*m.wx + m.wy*m.wy <= grid.yard**2) {
         m.alive = false;
         leaks++;
@@ -53,12 +57,18 @@ function measure(fight: boolean) {
       for (const e of raid.step(stats, dt)) if (e.type === 'raidLeak') leaks++;
     }
     samples.push(performance.now() - then);
-    let gap = 0;
+    if (leaks && firstArrival === undefined) firstArrival = t + dt;
+    let gap = 0, occupied = 0;
     for (const m of raid.monsters) if (m.alive && !m.queued) {
       const i = grid.index(grid.cos*m.wx - grid.sin*m.wy, grid.sin*m.wx + grid.cos*m.wy);
       if (!(i >= 0) || grid.hp[i]) throw Error(`Invalid position at step ${step}, id ${m.id}`);
       if (start[i]) gap++;
+      if (!start[i] && grid.distance[i] && grid.d(i) < RESERVOIR && seen[i] !== step + 1) {
+        seen[i] = step + 1;
+        occupied++;
+      }
     }
+    peakCells = Math.max(peakCells, occupied);
     maxInGap = Math.max(maxInGap, gap);
     if (raid.outcome !== 'ongoing' || leaks === count) break;
   }
@@ -67,6 +77,7 @@ function measure(fight: boolean) {
   console.log({
     test: fight ? 'automatic sword' : 'open drain', count,
     seconds: samples.length/FLOOD_HZ, kills, leaks, outcome: raid.outcome,
+    firstArrival, peakCorridorPercent: Math.round(100 * peakCells / corridors),
     cleared: start.filter((v,i) => v && !grid.hp[i]).length, maxInGap,
     meanMs: samples.reduce((a,b) => a+b,0) / samples.length, p95Ms: samples[Math.floor(samples.length*.95)],
   });
