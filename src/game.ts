@@ -761,11 +761,17 @@ export class Game {
       menu: new TitleMenu({
         parent: this.uiRoot, options: this.options,
         hasSave: p.runs > 0 || p.gold > 0 || Object.values(p.levels).some((n) => n > 0),
-        onPlay: (fresh) => { const t = this.title; if (t) { t.out = 0; t.fresh = fresh; } },
+        onPlay: (fresh) => {
+          this.audio.setTitleBreath();
+          const t = this.title;
+          if (t) { t.out = 0; t.fresh = fresh; }
+        },
+        onMove: () => this.audio.play('menuMove'),
         onTap: () => this.audio.play('tap'),
         onOptions: () => this.applyOptions(),
       }),
     };
+    this.audio.setTitleBreath(() => this.title?.menu.breathTime() ?? 0);
   }
 
   private startOpening(): void {

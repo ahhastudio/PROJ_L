@@ -22,6 +22,7 @@ export interface TitleMenuOptions {
   onPlay: (fresh: boolean) => void;
   onOptions: (o: Options) => void;
   onTap?: () => void;
+  onMove?: () => void;
 }
 
 /** 고른 뒤 까맣게 닫히는 시간(초). */
@@ -84,6 +85,13 @@ export class TitleMenu {
     o.parent.classList.add('in-title');
     window.addEventListener('keydown', this.onKey);
     this.main();
+  }
+
+  /** 오디오가 늦게 시작되거나 탭으로 돌아와도 잠방울의 현재 위치에서 재생한다. */
+  breathTime(): number {
+    const bubble = this.art.getAnimations({ subtree: true })
+      .find(a => a instanceof CSSAnimation && a.animationName === 'title-breathe');
+    return Number(bubble?.currentTime ?? 0) / 1000;
   }
 
   private main(): void {
@@ -192,12 +200,23 @@ export class TitleMenu {
         if (it.lettering) this.stamp(b);
         it.act();
       });
-      b.addEventListener('pointerenter', () => { if (!this.busy) b.focus({ preventScroll: true }); });
+      b.addEventListener('pointerenter', e => {
+        if (this.busy || b.disabled) return;
+        // 터치 한 번에는 확정음만 낸다.
+        if (e.pointerType === 'touch') b.focus({ preventScroll: true });
+        else this.moveTo(b);
+      });
       return b;
     });
     this.sign.replaceChildren(...before, ...buttons);
     const first = this.sign.querySelector<HTMLElement>('[aria-pressed=true]') ?? this.sign.querySelector<HTMLElement>('input, button:enabled');
     first?.focus({ preventScroll: true });
+  }
+
+  private moveTo(target: HTMLElement): void {
+    if (document.activeElement === target) return;
+    target.focus();
+    if (document.activeElement === target) this.o.onMove?.();
   }
 
   private readonly onKey = (e: KeyboardEvent): void => {
@@ -208,7 +227,8 @@ export class TitleMenu {
     e.preventDefault();
     const all = [...this.sign.querySelectorAll<HTMLElement>('button:enabled, input')];
     const at = all.indexOf(document.activeElement as HTMLElement);
-    all[(at < 0 ? (step > 0 ? 0 : all.length - 1) : at + step + all.length) % all.length]?.focus();
+    const next = all[(at < 0 ? (step > 0 ? 0 : all.length - 1) : at + step + all.length) % all.length];
+    if (next) this.moveTo(next);
   };
 
   /** 화면이 까맣게 닫히면 게임으로 넘긴다(now: 고른 뒤 흐른 초). */

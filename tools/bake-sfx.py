@@ -324,6 +324,30 @@ mix('pierce', 2.93, .18, layer('thud', .87), layer('thunder', .86, .93, .075),
     layer('surge', .62, .78, .13), (0, shine * (.49 / level(shine))),
     layer('grace', .29, .71, .86), layer('heal', .26, .86, 1.39), base='finale')
 
+# A fingertip on a small dry plank. Shorter and lower than the confirm chime.
+t = clock(.105)
+for pitch in (1, .943, 1.059):
+    tick = noise(t, 540, 3100) * envelope(t, .004, .0006) * .32
+    for freq, gain, decay in [(345, .66, .016), (592, 1, .012), (997, .47, .008), (1682, .22, .006)]:
+        tick += gain * np.sin(TAU * freq * pitch * t) * envelope(t, decay, .001)
+    mix('menuMove', .105, 0, (0, tick))
+
+# The title bubble expands for 52% of each 3.3 s cycle. Low, rounded
+# exhalation, a brief pause, then lighter air drawn back through the nose.
+t = clock(3.3)
+def puff(start, duration):
+    u = np.clip((t - start) / duration, 0, 1)
+    return np.sin(np.pi * u)**1.5 * (1.2 - .5*u)
+
+out = puff(.035, 1.64)
+inhale = puff(1.8, 1.29)
+air = noise(t, 180, 620) * .52 + noise(t, 640, 1230) * .26
+nose = noise(t, 990, 1560) * .39 + noise(t, 1670, 2750) * .18
+pitch = 117 - 14 * t + 2.3 * np.sin(TAU * t * 1.75)
+hum = sum(a * osc(pitch * n) for n, a in [(1, .24), (2, .31), (3, .15)])
+breath = out * (air + .17*nose + hum*out) + inhale * (.42*air + .76*nose)
+takes['sleepBreath'] = [breath * (.18 / level(breath))]
+
 bank, cues, cursor = [], {}, 0
 for key in dict.fromkeys([*synth, *takes]):
     cues[key] = []
