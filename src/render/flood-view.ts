@@ -5,14 +5,28 @@ import { Rng } from '../sim/rng';
 import type { PropKind, PropModel } from './models';
 import { toonMaterial } from './toon';
 import { FloodSeats } from './flood-seats';
+import kinds from './raid-mobs.json';
 
 /** 자리가 없어 그리지 않는 마리의 높이 표시 */
 const HIDDEN = 500;
 
-// Two position buffers, one point per actual raider. The GPU supplies the in-between frames.
+const TINT: Record<string, number> = {
+  goblin: 0x79cf35, wolf: 0x8699ce, orc: 0xa2b332, spider: 0x824299, skeleton: 0xffe6b3,
+  golem: 0xac8066, demon: 0xe33337, knight: 0xbad4ff, dragon: 0xd23c34, giantBones: 0xf0e6cc,
+};
+// 몸 색과 아틀라스 칸 번호를 4바이트로 한 번만 올린다. 용은 우두머리로 크게 보인다.
+const LOOKS = new Map(kinds.map((type, tile) => {
+  const c = new THREE.Color(TINT[type]);
+  return [type, [Math.round(255*c.r), Math.round(255*c.g), Math.round(255*c.b), tile]];
+}));
+
+// 두 위치 버퍼 사이의 이동과 달리는 두 자세 모두 GPU에서 처리한다. 한 마리당 점 하나.
 export class FloodView {
   private readonly geometry = new THREE.BufferGeometry();
-  private readonly uniforms = { clock: { value: 0 }, pixels: { value: 0 }, progress: { value: 1 }, girth: { value: BODY / 2 } };
+  private readonly uniforms = {
+    atlas: { value: null as THREE.Texture | null }, ready: { value: false },
+    clock: { value: 0 }, pixels: { value: 0 }, progress: { value: 1 }, girth: { value: BODY / 2 },
+  };
   private readonly material = new THREE.ShaderMaterial({
     uniforms: this.uniforms,
     vertexShader: `
@@ -20,55 +34,54 @@ export class FloodView {
       #include <logdepthbuf_pars_vertex>
       uniform float clock, pixels, progress, girth;
       attribute vec3 previous;
-      attribute vec3 dye;
-      varying float tone, rim, size;
+      attribute vec4 look;
+      varying float tone, size;
+      varying vec2 tile;
       varying vec3 body;
       void main() {
         float seed = float(gl_VertexID);
         float phase = fract(seed*.61803);
         tone = fract(seed*.731);
-        body = dye;
+        body = look.rgb / 255.;
+        float stride = sin(clock * 11. + phase * 6.28);
+        float frame = step(0., stride);
+        tile = vec2(mod(look.w, 5.), floor(look.w / 5.) + 2. * frame);
         vec3 q = mix(previous, position, progress);
         bool hidden = position.y > 100. || previous.y > 100.;
         float age = position.y < 0. ? clamp((clock+position.y)*3.6,0.,1.) : 0.;
-        q.y = .6 + .1*abs(sin(clock*11. + phase*6.28)) + 10.*age*(1.-age);
+        q.y = .6 + .1*abs(stride) + 10.*age*(1.-age);
         q.xz += vec2(cos(phase*6.28),sin(phase*6.28)) * (age*2.5);
         vec4 mv = modelViewMatrix*vec4(q,1.);
         gl_Position = projectionMatrix * mv;
         if (age >= 1. || hidden) gl_Position = vec4(2.,2.,2.,1.);
-        gl_PointSize = clamp(pixels * projectionMatrix[1][1] * girth * (.84 + phase*.04) / -mv.z, 1.5, 48.) * (1.-age);
-        // about 1.5 px of the edge stays clear, so packed bodies read one by one (less on tiny sprites)
-        rim = min(.3, (gl_PointSize < 7. ? 1.6 : 3.) / max(gl_PointSize, 1.));
+        float width = look.w == ${kinds.indexOf('dragon')}. ? 6. : .85 + phase*.03;
+        gl_PointSize = clamp(pixels * projectionMatrix[1][1] * girth * width / -mv.z, 1.5, 64.) * (1.-age);
         size = gl_PointSize;
         #include <logdepthbuf_vertex>
       }`,
     fragmentShader: `
       #include <common>
       #include <logdepthbuf_pars_fragment>
-      varying float tone, rim, size;
+      uniform sampler2D atlas;
+      uniform bool ready;
+      varying float tone, size;
+      varying vec2 tile;
       varying vec3 body;
       void main() {
-        vec2 p = gl_PointCoord*2.-1.;
-        float x = abs(p.x);
-        float edge = 1. - rim;
-        bool ear = x > .47 && p.y < -.28 && x < .93*edge && p.y > .68-1.68*x;
-        float r = length(p);
-        if (!ear && r > .95*edge) discard;
-        vec3 dye = body * (.82 + .3*tone);
-        vec3 ink = body * .45;
-        // a thin dark outline just inside the clear rim, light from the upper left
-        float line = size < 10. ? 0. : rim*1.2;
-        vec3 col = r > .95*edge - line ? ink : dye;
-        if (size < 10.) { gl_FragColor = vec4(p.y < -.2 ? mix(dye, vec3(1.), .2) : dye, 1.);
-          #include <logdepthbuf_fragment>
-          #include <colorspace_fragment>
-          return; }
-        if (r < .95*edge - rim*1.2 && dot(p, vec2(-.6,-.8)) > .38) col = mix(dye, vec3(1.), .28);
-        if (p.y > .55 && r < .95*edge - rim*1.2) col = dye * .62;
-        if (ear) col = dye * .85;
-        if (p.y > .02 && p.y < .3 && x > .14 && x < .42) col = tone > .8 ? vec3(1.,.8,.23) : vec3(.97,.95,.88);
-        if (p.y > .08 && p.y < .26 && x > .2 && x < .32) col = ink;
-        gl_FragColor = vec4(col,1.);
+        vec3 col;
+        if (size < 6. || !ready) {
+          // 전체 시점의 2~5픽셀 무리는 밝은 윗면과 짙은 턱만 남긴다.
+          vec2 p = gl_PointCoord*2.-1.;
+          if (dot(p,p) > .61) discard;
+          col = body * (p.y > .31 ? .36 : p.y < -.21 ? 1.32 : .9);
+        } else {
+          // 각 칸은 64px. 가장 작은 밉도 8px로 제한해서 이웃 칸 색을 피한다.
+          vec2 uv = (tile + clamp(gl_PointCoord, .0625, .9375)) / vec2(5.,4.);
+          vec4 sprite = textureLod(atlas, uv, clamp(log2(48./size), 0., 3.));
+          if (sprite.a < .48) discard;
+          col = mix(sprite.rgb, body, .38 * (1. - smoothstep(6., 12., size)));
+        }
+        gl_FragColor = vec4(col * (.83 + .34*tone),1.);
         #include <logdepthbuf_fragment>
         #include <colorspace_fragment>
       }`,
@@ -87,9 +100,16 @@ export class FloodView {
     for (const key of ['position','previous']) {
       this.geometry.setAttribute(key,new THREE.BufferAttribute(new Float32Array(3*monsters.length),3).setUsage(THREE.DynamicDrawUsage));
     }
-    const dye = new Float32Array(3*monsters.length), c = new THREE.Color();
-    monsters.forEach((m, j) => { c.setHex(TINT[m.type] ?? 0x7a52a0); dye.set([c.r, c.g, c.b], 3*j); });
-    this.geometry.setAttribute('dye', new THREE.BufferAttribute(dye, 3));
+    const look = new Uint8Array(4*n);
+    const fallback = LOOKS.get('goblin')!;
+    for (let i = 0; i < n; i++) look.set(LOOKS.get(monsters[i].type) ?? fallback, 4*i);
+    this.geometry.setAttribute('look', new THREE.BufferAttribute(look, 4));
+    const atlas = new THREE.TextureLoader().load(new URL('./raid-mobs.png', import.meta.url).href,
+      () => { this.uniforms.ready.value = true; });
+    atlas.flipY = false;
+    atlas.colorSpace = THREE.SRGBColorSpace;
+    atlas.minFilter = THREE.LinearMipmapNearestFilter;
+    this.uniforms.atlas.value = atlas;
   }
   update(dt: number, height: number) {
     const u = this.uniforms;
@@ -133,15 +153,11 @@ export class FloodView {
   dispose() {
     this.mesh.removeFromParent();
     this.geometry.dispose();
+    this.uniforms.atlas.value?.dispose();
     this.material.dispose();
   }
 }
 
-/** 무리 점의 몸 색: 몬스터 모델의 주색과 같다(primitive-rigs ACTOR_COLORS) */
-const TINT: Record<string, number> = {
-  goblin: 0x6cbf3a, wolf: 0x7f8aa4, orc: 0x7a8f3a, spider: 0x7a52a0, skeleton: 0xe8e2cc,
-  golem: 0x8d8a83, demon: 0xc8302a, knight: 0xd4dae6, dragon: 0xd23c34, giantBones: 0xf0e6cc,
-};
 
 /** 판 밖으로 이어지는 들쭉날쭉한 숲의 깊이(칸) */
 const FRINGE = 14;
