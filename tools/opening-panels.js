@@ -1,6 +1,6 @@
 // Four stills for the new-game comic. Use the actual bedroom, quilt, party rig and cottage.
 import * as T from 'three';
-import { V, pos, W, H, renderer, atlas, ctx, align, aim, block, shadow, path, glow } from './comic-stage';
+import { V, pos, W, H, renderer, atlas, ctx, align, aim, block, shadow, glow } from './comic-stage';
 import { createActor, preloadAssets } from '../src/render/assets';
 import { bakedProp, preloadProps } from '../src/render/prop-assets';
 import { house } from '../src/render/models';
@@ -94,27 +94,9 @@ function accents(i) {
   shade.addColorStop(1,'#310e21a6');
   ctx.fillStyle=shade;
   ctx.fillRect(0,0,W,H);
-  if(i===3) {
-    glow(W,H*.1,542,'#fff09990');
-    for(const [x,y,s] of [[870,130,1],[962,229,.6],[1034,165,.4]]) {
-      ctx.save();
-      ctx.translate(x,y); ctx.scale(s,s);
-      path('M0 -55 Q5 -5 37 0 Q5 6 0 52 Q-6 6 -37 0 Q-6 -6 0 -55Z','#fffcce',6,'#ed9c32');
-      ctx.restore();
-    }
-  }
-  if(i===1) {
-    path('M279 119 L417 156 L410 190 L266 173Z M340 45 L449 121 L433 146 L304 85Z M275 231 L404 209 L414 235 L285 279Z','#ffdb34',10);
-  }
-  if(i===0) {
-    glow(W,0,664,'#ffef9d95');
-    for(const [x,y,r,k] of [[333,312,-.18,.49],[283,223,.13,.71],[181,131,-.12,.92]]) {
-      ctx.save();
-      ctx.translate(x,y); ctx.rotate(r); ctx.scale(k,k);
-      path('M-52 -50 H56 V-27 L-6 26 H52 V54 H-59 V30 L5 -22 H-52Z','#fff8be',15,'#352444');
-      ctx.restore();
-    }
-  }
+  // Lettering, emphasis marks and glints are timed separately by the comic player.
+  if(i===3) glow(W,H*.1,542,'#fff09990');
+  if(i===0) glow(W,0,664,'#ffef9d95');
 }
 
 function panel(i) {
