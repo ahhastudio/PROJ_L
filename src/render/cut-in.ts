@@ -64,8 +64,6 @@ export class CutInRenderer {
   private readonly frontal = new THREE.PerspectiveCamera(34, 1, .05, CUT_FAR * 3);
   private readonly cam = new THREE.PerspectiveCamera(30, 4, 0.05, CUT_FAR);
   private sun: THREE.DirectionalLight | null = null;
-  /** 각 배우의 정사각형 타일 중심을 원점으로 한 발사 손의 위치. */
-  readonly hands = new THREE.Vector4();
   private readonly hand = new THREE.Vector3();
   private readonly faces = new WeakMap<THREE.Object3D, THREE.Object3D | null>();
   private readonly face = new THREE.Vector3();
@@ -169,7 +167,8 @@ export class CutInRenderer {
         continue;
       }
       this.aim(objects[i], i, t, tile, n);
-      if (assembled && palms) {
+      // 2인·4인 컷인 모두 각 타일 중심을 기준으로 두 손을 투영한다.
+      if ((assembled || n === 2) && palms) {
         this.cam.updateMatrixWorld();
         const pair = palms[i];
         for (const j of [0, 1]) {
@@ -239,10 +238,10 @@ export class CutInRenderer {
     const align = duo ? THREE.MathUtils.smoothstep(t, .17, .77) : 0;
     const rush = trio ? THREE.MathUtils.smoothstep(phase, -.2, .01) : 0;
     const bank = trio && !center ? THREE.MathUtils.smoothstep(phase, .01, .15) : 0;
-    const span = squad ? head * 3.47 : trio ? head * 3.58 : duo ? head * 3.24 : faceSpan(aspect, head);
+    const span = squad ? head * 3.47 : trio ? head * 3.58 : duo ? head * (i ? 4.36 : 4.14) : faceSpan(aspect, head);
     const dist = DIST * (duo ? .89 - .095 * align : 1 - (trio ? .15 * rush : .14 * t));
     const cam = this.cam;
-    const angle = trio ? .48 * (1 - rush) + .12 + .75 * bank : squad ? .35 - .27 * THREE.MathUtils.smoothstep(t, .07, .48) : duo ? .27 - .18 * align : .32;
+    const angle = trio ? .48 * (1 - rush) + .12 + .75 * bank : squad ? .35 - .27 * THREE.MathUtils.smoothstep(t, .07, .48) : duo ? (i ? .28 + .04 * align : .27 - .18 * align) : .32;
     cam.position.copy(this.face).addScaledVector(this.fwd, dist).addScaledVector(this.right, side * dist * angle);
     cam.position.y -= squad ? .18 : trio ? .32 - .18 * rush : duo ? .24 : .1;
     cam.aspect = duo || trio || squad ? 1 : aspect;
@@ -250,20 +249,10 @@ export class CutInRenderer {
     cam.updateProjectionMatrix();
     cam.up.set(0, 1, 0);
     // 얼굴을 칸 한가운데보다 조금 위에
-    this.face.y -= span * (trio ? .046 : duo ? .094 : squad ? .108 : .04);
+    this.face.y -= span * (trio ? .046 : duo ? (i ? .078 : .066) : squad ? .108 : .04);
     cam.lookAt(this.face);
     const roll = side * (.13 - .2 * rush + .55 * bank);
     cam.rotateZ(trio ? roll : duo ? side * (.095 - .06 * align) : side * .08);
-    if (duo) {
-      // 애니메이션과 영웅마다 다른 실제 손 위치를 이 프레임의 카메라로 투영한다.
-      const hand = obj.getObjectByName(i ? 'hand_l' : 'hand_r');
-      if (hand) {
-        cam.updateMatrixWorld();
-        hand.getWorldPosition(this.hand).project(cam);
-      } else this.hand.set(i ? .36 : -.36, -.25, 0);
-      this.hands.setComponent(i * 2, .5 * this.hand.x);
-      this.hands.setComponent(i * 2 + 1, .5 * this.hand.y);
-    }
     if (this.sun) {
       this.sun.position.copy(this.sun.target.position)
         .addScaledVector(this.fwd, 60).addScaledVector(this.right, side * 30);

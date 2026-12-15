@@ -911,6 +911,7 @@ class GlbActor implements Actor {
 
   private cutJoints?: (THREE.Object3D | null)[];
   private cutBones?: THREE.Quaternion[];
+  private readonly cutArmScale = new THREE.Vector3();
   private cutFace = 0;
   private faceMaterial?: THREE.MeshToonMaterial;
   private shout?: THREE.CanvasTexture;
@@ -977,8 +978,10 @@ class GlbActor implements Actor {
     const joints = this.cutJoints ??= [...this.bones, ...['thigh_r', 'calf_r', 'foot_r', 'thigh_l', 'calf_l', 'foot_l', 'spine_03', 'Head']
       .map(name => this.act.getObjectByName(name) ?? null)];
     const saved = this.cutBones ??= joints.map(() => new THREE.Quaternion());
+    const [, upR, loR, upL, loL] = this.bones;
     if (t === null) {
       joints.forEach((b, i) => b?.quaternion.copy(saved[i]));
+      upR?.scale.copy(this.cutArmScale);
       if (this.face) this.face.offset.x = this.cutFace;
       if (this.faceMaterial) this.faceMaterial.map = this.face;
       if (this.beardShapes) for (const b of this.beardShapes) b.mesh.geometry = b.rest;
@@ -986,6 +989,7 @@ class GlbActor implements Actor {
       return;
     }
     joints.forEach((b, i) => { if (b) saved[i].copy(b.quaternion); });
+    if (upR) this.cutArmScale.copy(upR.scale);
     if (this.face) {
       this.cutFace = this.face.offset.x;
       this.face.offset.x = FACES.indexOf('fierce') / FACES.length;
@@ -997,7 +1001,6 @@ class GlbActor implements Actor {
     }
     this.object.updateWorldMatrix(true, true);
     this.act.getWorldQuaternion(this.qa);
-    const [, upR, loR, upL, loL] = this.bones;
     if (count === 4) {
       // 팔꿈치는 바깥으로, 손은 가슴 앞에서 모아 앞으로 내민다.
       const pull = THREE.MathUtils.smoothstep(t, .04, .35);
@@ -1051,15 +1054,18 @@ class GlbActor implements Actor {
     const rear = slot === 1;
     const reach = THREE.MathUtils.smoothstep(t, rear ? .29 : .45, rear ? .6 : .69);
     const spine = joints[this.bones.length + 6], head = joints[this.bones.length + 7];
-    const side = rear ? 1 : -1;
-    this.aimBone(spine, head, [side * .18, 1, .13 + .31 * reach], .83);
-    const arm = rear ? upL : upR, fore = rear ? loL : loR;
-    this.aimBone(arm, fore, [side * (.74 - .4 * reach), -.73 + .55 * reach, .18 + .84 * reach], 1);
-    this.aimBone(fore, rear ? this.handL : this.handR, [side * (-.86 + 1.24 * reach), .52 - (rear ? .61 : .53) * reach, .9], 1);
+    this.aimBone(spine, head, rear ? [0, 1, .26] : [-.18, 1, .13 + .31 * reach], .83);
     if (rear) {
-      this.aimBone(upR, loR, [.3, -.33, 1], 1);
-      this.aimBone(loR, this.handR, [1.24, .12, .83], 1);
+      // 뒷사람의 오른팔은 가슴을 가로질러 광구 아래를 받친다. 컷인에서만 원근을 과장한다.
+      const mage = this.cls === 'mage';
+      upR?.scale.multiplyScalar(1 + (mage ? .5 : .47) * reach);
+      this.aimBone(upL, loL, [.75 - .57 * reach, -.78 + .15 * reach, .49 + .65 * reach], 1);
+      this.aimBone(loL, this.handL, [-.55 + .46 * reach, .65 - .37 * reach, 1.1], 1);
+      this.aimBone(upR, loR, [-.36 + .36 * reach, mage ? -1 : -1.26, 1.5], 1);
+      this.aimBone(loR, this.handR, [.74 + .76 * reach, .26 - (mage ? .84 : 1.24) * reach, 1.1], 1);
     } else {
+      this.aimBone(upR, loR, [-.74 + .4 * reach, -.73 + .55 * reach, .18 + .84 * reach], 1);
+      this.aimBone(loR, this.handR, [.86 - 1.24 * reach, .52 - .53 * reach, .9], 1);
       this.aimBone(upL, loL, [.67, -.88, -.22], 1);
       this.aimBone(loL, this.handL, [.14, -.95, .49], 1);
     }
