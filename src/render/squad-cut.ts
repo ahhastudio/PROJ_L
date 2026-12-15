@@ -29,6 +29,7 @@ vec3 squadCut(vec2 uv, float aspect, float t) {
   c += vec3(1.,.92,.66)*step(.86,seed)*streak*smoothstep(.27,.73,r);
   float scale = mix(1.21+.15*shout+.16*cry+.07*charge,1.14+.21*rush,beast);
   vec2 point = p + vec2(.009*sin(157.*t+slot),.012*cos(173.*t+slot))*cry;
+  point = mix(point, local, beast);
   float faceY = mix(.54,.5,beast);
   c = portrait(c,point/scale+vec2(.5,faceY),slot,col,1.);
   float edge = min(.5-abs(local.x),.5-abs(local.y));

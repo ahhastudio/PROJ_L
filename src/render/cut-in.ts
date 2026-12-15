@@ -3,7 +3,7 @@
 // 바탕은 투명하다. 그 그림을 ScreenFx가 비스듬히 나뉜 만화 칸 안에 붙이며 깊이·색의 경계에 먹선을 긋는다.
 // 컷인이 도는 동안만 그린다.
 import * as THREE from 'three';
-import type { ClassId } from '../sim/types';
+import type { ClassId, SpiritLevels } from '../sim/types';
 import { FACE_SIZE_DEFAULT, FACE_SOCKET } from './assets';
 import { WEAPON_CORE } from './hero-weapons';
 import type { Stage } from './scene';
@@ -53,6 +53,7 @@ export function cutActProgress(count: number, t: number): number {
 
 export class CutInRenderer {
   readonly target: THREE.WebGLRenderTarget;
+  spiritLevels?: SpiritLevels;
   private readonly guardians = new BeastPack();
   private readonly panel = new THREE.Scene();
   private readonly frontal = new THREE.PerspectiveCamera(34, 1, .05, CUT_FAR);
@@ -123,10 +124,16 @@ export class CutInRenderer {
       const cls = panels[i];
       if (assembled && cls && t >= GUARDIAN_ENTRY && this.guardians.ready) {
         const k = THREE.MathUtils.smoothstep(t, GUARDIAN_ENTRY, 1.23);
-        this.guardians.portrait(cls, t * 2.5);
-        const height = BEASTS[cls].y * .8 + (cls === 'sword' || cls === 'priest' ? 2.2 : 0);
-        const distance = (cls === 'mage' ? 24 : cls === 'archer' ? 17 : 14) * (1.12 - .39 * k);
-        this.frontal.position.set(.5 * (1 - k), height + 1.1, -distance);
+        this.guardians.portrait(cls, t * 2.5, this.spiritLevels);
+        // Compose around the eyes, not the bounding box of the tail and wings.
+        const level = this.spiritLevels?.[cls] ?? 5;
+        const height = BEASTS[cls].y * .8 + {sword:3.02,archer:1.25,mage:1.43,priest:3.34}[cls];
+        const far = {sword:15.4,archer:19.8,mage:17.6,priest:19.6}[cls];
+        // Sample the full 2x2 tile. The old square crop sliced the primary feathers in mid-air.
+        this.frontal.aspect = screen;
+        this.frontal.updateProjectionMatrix();
+        const distance = far * (.46+.135*(level-1)) * (1.04-.24*k) / Math.min(1,screen);
+        this.frontal.position.set(.23*(1-k), height+.55, -distance);
         this.frontal.lookAt(0, height, 0);
         r.render(this.panel, this.frontal);
         continue;

@@ -1,4 +1,4 @@
-import { openBeasts } from './unions';
+import { openBeasts, spiritGrowth } from './unions';
 import { CLASS_ORDER } from './types';
 import type { ClassId, GameData, PartyStats, Progress } from './types';
 import { ownedRelics } from './relics';
@@ -113,7 +113,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
       power: v['priest.power'], halfWidth: v['priest.halfWidth'], demonMult: v['priest.demonMult'], range: v['priest.range'],
     },
     combo: { holyBlade: v['combo.holyBlade'], fireArrow: v['combo.fireArrow'], shatter: v['combo.shatter'] },
-    union: { beasts: openBeasts(progress, data), power: v['union.power'], cooldownMult: v['union.cooldownMult'], by: Object.fromEntries(UNION_KEYS.map((k) => [k.slice('union.'.length), v[k]])) },
+    union: { ...spiritGrowth(progress, data), beasts: openBeasts(progress, data), power: v['union.power'], cooldownMult: v['union.cooldownMult'], by: Object.fromEntries(UNION_KEYS.map((k) => [k.slice('union.'.length), v[k]])) },
     house: { hp: v['house.hp'], fence: v['house.fence'], spikes: v['house.spikes'], rest: v['house.rest'], tidy: v['house.tidy'], tower: v['house.tower'] },
     items: { pillow: v['item.pillow'], clock: v['item.clock'], fan: v['item.fan'] },
     relic: {

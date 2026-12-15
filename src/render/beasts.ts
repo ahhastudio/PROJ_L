@@ -1,7 +1,8 @@
+import { TIGER_GAIT, TORTOISE_GAIT } from './guardian-gait';
 // 합동기의 사방신: 검사 백호, 궁수 청룡, 마법사 주작, 성직자 현무. 몸은 public/assets/beasts.glb(tools/bake-beasts.py).
 // 나란히 달리다가 빛으로 풀리며 가운데 나선의 자기 팔 자리로 모인다(박자는 src/beast-phase.ts). 앞은 -z.
 import * as THREE from 'three';
-import { CLASS_ORDER, type ClassId } from '../sim/types';
+import { CLASS_ORDER, type ClassId, type SpiritLevels } from '../sim/types';
 import type { BeastPhase } from '../beast-phase';
 import { bakedProp } from './prop-assets';
 import { glowTexture } from './toon';
@@ -13,65 +14,62 @@ interface BeastLook { kind: BeastKind; body: number; accent: number; glow: numbe
 export const BEASTS: Record<ClassId, BeastLook> = {
   sword: {
     kind: 'tiger', body: 0xe9f1ff, accent: 0x1c2740, glow: 0xffffff, light: 0xe4f0ff, card: 0xe0352b, y: -1.9,
-    // 앞뒤 다리의 원래 길이와 좌우로 엇갈린 발 위치를 기준으로 어깨, 팔꿈치, 발을 나눠 움직인다.
-    move: `
-      float fore = q.z < 0.0 ? 1.0 : -1.0;
-      float side = sign(q.x);
-      float stride = uTime * 10.8;
-      float phase = stride - .39 * side + (fore < 0.0 ? 2.84 : 0.0);
-      // 발은 착지 구간에서 뒤로 밀고, 회수할 때 들어 올린다. 두 관절 길이로 팔꿈치의 굽힘을 구한다.
-      float push = cos(phase);
-      float lift = max(0., -sin(phase));
-      vec2 paw = vec2(-.73 * push, .24 * push * push + .44 * lift);
-      vec2 axis = paw + vec2(0., -1.022);
-      float span = length(axis);
-      vec2 bend = fore * vec2(-axis.y, axis.x) / span;
-      vec2 elbow = axis * .5 + bend * sqrt(max(.0, .326 - .25 * span * span));
-      vec2 offset = (elbow - vec2(fore * .235, -.524)) * color.g + paw * color.b;
-      q.zy += offset;
-      q.y += .05 * sin(stride + 1.1) * (1. - smoothstep(.12,1.48,abs(q.z))) * (1. - color.b);
-      float tail = smoothstep(1.53,2.65,q.z) * smoothstep(1.13,1.72,q.y);
-      q.x += sin(q.z * 1.2 - uTime * 5.1) * .25 * tail;
-      q.y += cos(q.z * 1.2 - uTime * 5.1) * .12 * tail;
-    `,
+    move: TIGER_GAIT,
   },
   archer: {
-    kind: 'dragon', body: 0x1f7bff, accent: 0xb8f4ff, glow: 0x9fe4ff, light: 0x3aa0ff, card: 0xf2c531, y: 1.0,
+    kind: 'dragon', body: 0x1064cf, accent: 0xb8f4ff, glow: 0x9fe4ff, light: 0x3aa0ff, card: 0xf2c531, y: 1.0,
     // 하늘을 헤엄치듯 위아래로 물결친다(옆으로도 조금): 머리는 곧고 꼬리로 갈수록 크게, 물결은 머리에서 꼬리로 흘러간다
     move: 'float w = smoothstep(-4.5, 0.5, q.z) * (0.45 + 0.11 * max(0.0, q.z + 1.0)); float ph = q.z * 0.5 - uTime * 5.5; q.y += sin(ph) * w * 1.25; q.x += sin(ph * 0.7 - 0.8) * w * 0.6;',
   },
   mage: {
     kind: 'phoenix', body: 0xff3d12, accent: 0xffd23a, glow: 0xffe08a, light: 0xff5a1e, card: 0x3b2fa0, y: 1.2,
     // 날갯짓: 내리칠 때 빠르고 올릴 때 느리다. 깃끝은 늦게 따라 휜다. 꼬리깃은 너울진다
-    move: 'float ax = max(0.0, abs(q.x) - 0.4) * (1.0 - smoothstep(1.6, 2.8, q.z)); float fl = sin(uTime * 7.0 + 0.6 * sin(uTime * 7.0)); float tip = sin(uTime * 7.0 - 0.18 * ax + 0.6 * sin(uTime * 7.0)); q.y += (fl * 0.38 + 0.1) * ax + tip * 0.05 * ax * ax; float tl = max(0.0, q.z - 1.0); q.x += sin(q.z * 0.9 - uTime * 4.5) * 0.16 * tl; q.y += cos(q.z * 0.9 - uTime * 4.5) * 0.1 * tl;',
+    move: 'float ax = max(0.0, abs(q.x) - 0.67) * (1.0 - smoothstep(1.6, 2.8, q.z)); float fl = sin(uTime * 7.0 + 0.6 * sin(uTime * 7.0)); float tip = sin(uTime * 7.0 - 0.18 * ax + 0.6 * sin(uTime * 7.0)); q.y += (fl * 0.43 + 0.1) * ax + tip * 0.05 * ax * ax; float tl = max(0.0, q.z - 1.0); q.x += sin(q.z * 0.9 - uTime * 4.5) * 0.16 * tl; q.y += cos(q.z * 0.9 - uTime * 4.5) * 0.1 * tl;',
   },
   priest: {
     kind: 'tortoise', body: 0x24358f, accent: 0x2fd6bd, glow: 0x9fd0ff, light: 0x4a62e8, card: 0xf08a2c, y: -1.4,
-    // 헤엄치듯 대각선 다리끼리 노를 젓고(앞으로 갈 때 든다), 뱀은 천천히 머리를 흔들며 둘러본다
-    move: 'float lg = smoothstep(1.1, 1.85, abs(q.x)) * (1.0 - smoothstep(0.5, 1.0, q.y)); float ph = uTime * 6.0 + (q.x * q.z > 0.0 ? 0.0 : 3.1416); q.z += sin(ph) * lg * 0.7; q.y += max(0.0, cos(ph)) * lg * 0.3; float sn = max(0.0, q.y - 2.2); q.x += sin(uTime * 3.2 - q.y * 1.1) * 0.32 * sn; q.z += cos(uTime * 2.1 - q.y * 0.9) * 0.15 * sn;',
+    move: TORTOISE_GAIT,
   },
 };
 
-const VERTEX = (move: string) => `
+// Shorter plumes, a tighter coil, and a compact stride while still a spirit.
+// Apply after the joint animation so the feet and tail stay attached.
+const GROW: Record<BeastKind,string> = {
+  tiger: 'q.z *= .74 + .26 * growth; q.y = mix(1.48,q.y,.85+.15*growth);',
+  dragon: 'q.z *= .56 + .44*growth; q.x *= .83+.17*growth;',
+  phoenix: 'q.x *= .59+.41*growth; q.z *= .59+.41*growth; q.y *= .8+.2*growth;',
+  tortoise: 'q.y -= max(0.,q.y-2.)*.44*(1.-growth); q.z *= .76+.24*growth;',
+};
+
+// The exporter packs ten pigments per rank in the red channel.
+const VERTEX = (move: string, kind: BeastKind) => `
 #include <common>
 #include <logdepthbuf_pars_vertex>
 attribute vec3 color;
-uniform float uTime; uniform float uExpand;
+uniform float uTime; uniform float uExpand; uniform float uLevel;
 varying float vAccent; varying vec3 vN; varying vec3 vView; varying vec3 vP;
 void main() {
   vec3 q = position;
-  vP = position; vAccent = color.r;
+  vP = position;
+  float mark = floor(color.r * 50. + .5);
+  vAccent = mod(mark,10.);
+  float growth = (uLevel-1.)*.25;
   ${move}
-  q += normal * uExpand;
+  ${GROW[kind]}
+  float width = vAccent == 5. ? .32 : vAccent == 4. ? .12 : 1.;
+  q += normal * uExpand * width;
+  float size = .39 + .61*growth;
+  q = vec3(0.,${kind === 'tiger' || kind === 'tortoise' ? '1.4' : '0.'},0.)*(1.-size)+q*size;
   vec4 mv = modelViewMatrix * vec4(q, 1.0);
   vN = normalMatrix * normal; vView = -mv.xyz;
   gl_Position = projectionMatrix * mv;
+  if (floor(mark/10.) >= uLevel) gl_Position = vec4(2.,2.,2.,1.);
   #include <logdepthbuf_vertex>
 }`;
 const FRAGMENT = `
 #include <common>
 #include <logdepthbuf_pars_fragment>
-uniform vec3 uBody; uniform vec3 uAccent; uniform vec3 uGlow; uniform float uLight; uniform float uTime; uniform float uHull;
+uniform float uLevel; uniform vec3 uEye; uniform vec3 uBody; uniform vec3 uAccent; uniform vec3 uGlow; uniform float uLight; uniform float uTime; uniform float uHull;
 varying float vAccent; varying vec3 vN; varying vec3 vView; varying vec3 vP;
 float n3(vec3 p) { return fract(sin(dot(floor(p), vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 void main() {
@@ -81,16 +79,36 @@ void main() {
   if (grain < uLight * 1.05) discard;
   vec3 n = normalize(vN); vec3 v = normalize(vView);
   float facing = abs(dot(n, v));
-  vec3 c = mix(uBody, uAccent, smoothstep(0.35, 0.65, vAccent));
-  float lit = dot(n, normalize(vec3(0.35, 0.8, 0.45)));
-  c *= lit > 0.35 ? 1.0 : lit > -0.1 ? 0.86 : 0.62;
-  if (lit < -.1) c *= vec3(.92,.96,1.09);
-  c = mix(c, uGlow, pow(1.0 - facing, 2.6) * 0.5);
+  vec3 ink = vec3(.008,.005,.022);
+  float pigment = floor(vAccent+.5);
+  vec3 c = uBody;
+  if (pigment == 1.) c = uAccent;
+  if (pigment == 2.) c = ink;
+  if (pigment == 3.) c = vec3(1.,.48,.039);
+  if (pigment == 4.) c = uEye;
+  if (pigment == 5.) c = vec3(1.,.935,.785);
+  if (pigment == 6.) c = vec3(.079,.002,.016);
+  if (pigment == 7.) c = vec3(.7,.028,.073);
+  if (pigment == 8.) c = mix(ink,uBody,.24);
+  if (pigment == 9.) c = uGlow;
+  float lit = dot(n, normalize(vec3(.28,.82,.48)));
+  float spirit = 1.-smoothstep(1.,4.,uLevel);
+  vec3 ether = mix(uBody,uGlow,.32);
+  float rim = pow(1. - facing, 2.4);
+  c *= lit > .34 ? 1. : lit > -.12 ? .8 : .49;
+  if (lit < -.12) c *= vec3(.85,.93,1.06);
+  if (pigment != 2. && pigment != 6.) {
+    c = mix(c,uGlow,.28*rim);
+    c += uGlow*.36*smoothstep(.67,.76,rim);
+    // A luminous spirit gradually takes on solid ink and local colour.
+    c = mix(c,mix(c*.33,ether,.22) + ether*(.08+.86*rim),spirit);
+  }
+  if (pigment == 4. || pigment == 9.) c = mix(uEye,vec3(1.),.42)+uEye*.29;
   // 무늬를 남겨두고 풀려 나가는 가장자리부터 빛이 붙는다.
   float edge = (1.0 - smoothstep(0.0, 0.14, grain - uLight * 1.05)) * smoothstep(0.0, 0.18, uLight);
   c = mix(c, uGlow, min(1.0, uLight * 0.68 + edge));
   c = mix(c, vec3(1.0, 0.92, 0.69), edge * 0.68);
-  c = mix(c, vec3(0.055, 0.035, 0.05), uHull);
+  c = mix(c, mix(ink,ether,.53*spirit), uHull);
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
 }`;
@@ -201,6 +219,7 @@ function drawArc(mesh: THREE.Mesh, x: number, y: number, z: number, p: BeastPhas
 
 interface Beast {
   arc?: THREE.Mesh;
+  level: number;
   look: BeastLook; holder: THREE.Group; body: THREE.Mesh; aura: THREE.Sprite; uniforms: Record<string, THREE.IUniform>[];
 }
 
@@ -209,9 +228,8 @@ function bodyMotion(kind: BeastKind, t: number, i: number): { y: number; pitch: 
   const lane = Math.sin(t * 0.9 + i * 2.1), lag = Math.sin(t * 0.7 + i * 1.3);
   switch (kind) {
     case 'tiger': {
-      // 질주: 한 걸음에 한 번 솟고, 솟을 때 머리를 들고 내려올 때 숙인다
-      const g = t * 10.8;
-      return { y: (1 - Math.cos(g * 2)) * .075, pitch: Math.sin(g + .9) * .065, yaw: lane * 0.05, roll: lane * 0.04, drift: lane * 0.5, surge: lag * 0.6 };
+      // 척추와 어깨의 상하 운동은 접지한 발과 함께 셰이더에서 처리한다.
+      return { y: 0, pitch: 0, yaw: lane * .027, roll: 0, drift: lane * .5, surge: lag * .6 };
     }
     case 'dragon': {
       // 물결을 따라 몸이 기울고, 높이가 천천히 오르내린다
@@ -224,9 +242,8 @@ function bodyMotion(kind: BeastKind, t: number, i: number): { y: number; pitch: 
       return { y: -Math.sin(f) * 0.35 + Math.sin(t * 1.1 + i) * 0.4, pitch: -Math.cos(f) * 0.05, yaw: lane * 0.06, roll: Math.sin(t * 1.3 + i) * 0.16, drift: lane * 1.1, surge: lag * 0.7 };
     }
     default: {
-      // 노를 저을 때마다 앞으로 쏠리고, 등딱지가 천천히 좌우로 흔들린다
-      const p = t * 6;
-      return { y: Math.abs(Math.sin(p)) * 0.18, pitch: Math.sin(p * 2) * 0.03, yaw: lane * 0.04, roll: Math.sin(p) * 0.05, drift: lane * 0.4, surge: Math.cos(p * 2) * 0.25 + lag * 0.3 };
+      // 발을 땅에 둔 채 등딱지만 기울인다.
+      return { y: 0, pitch: 0, yaw: lane * .024, roll: 0, drift: lane * .4, surge: lag * .3 };
     }
   }
 }
@@ -256,17 +273,18 @@ export class BeastPack {
       const mat = (expand: number, hull: number) => {
         const u = {
           uBody: { value: new THREE.Color(look.body) }, uAccent: { value: new THREE.Color(look.accent) }, uGlow: { value: new THREE.Color(look.glow) },
+          uLevel: { value: 5 }, uEye: { value: new THREE.Color({ sword: 0x28daff, archer: 0xffbc20, mage: 0xffc229, priest: 0x19ffb4 }[cls]) },
           uLight: { value: 0 }, uTime: { value: 0 }, uExpand: { value: expand }, uHull: { value: hull },
         };
         uniforms.push(u);
         return new THREE.ShaderMaterial({
-          uniforms: u, vertexShader: VERTEX(look.move), fragmentShader: FRAGMENT, side: hull ? THREE.BackSide : THREE.FrontSide,
+          uniforms: u, vertexShader: VERTEX(look.move,look.kind), fragmentShader: FRAGMENT, side: hull ? THREE.BackSide : THREE.FrontSide,
           transparent: true,       // 만화 칸(SPLASH_ORDER) 위에 그려지게 투명한 것들과 함께 줄 세운다
         });
       };
       body.material = mat(0, 0);
       body.frustumCulled = false;
-      const hull = new THREE.Mesh(geo, mat(0.085, 1));
+      const hull = new THREE.Mesh(geo, mat(0.039, 1));
       body.renderOrder = SPLASH_ORDER + 2;
       hull.renderOrder = SPLASH_ORDER + 1;
       hull.frustumCulled = false;
@@ -275,7 +293,7 @@ export class BeastPack {
       aura.renderOrder = SPLASH_ORDER + 3;
       holder.add(body, aura);
       this.group.add(holder);
-      this.beasts.set(cls, { look, holder, body, aura, uniforms });
+      this.beasts.set(cls, { look, holder, body, aura, uniforms, level: 5 });
     }
   }
 
@@ -283,11 +301,16 @@ export class BeastPack {
   get ready(): boolean { return this.beasts.size === CLASS_ORDER.length; }
 
   /** members: 합동기 참여자, open: 그중 신수가 열린 영웅(나머지는 빛 구슬로 함께 난다). */
-  setMembers(members: readonly ClassId[], open: readonly ClassId[]): void {
+  setMembers(members: readonly ClassId[], open: readonly ClassId[], levels?: SpiritLevels): void {
     this.members = members;
     this.open = open;
     for (const [cls, b] of this.beasts) {
       b.holder.visible = members.includes(cls);
+      const level = levels?.[cls] ?? 5;
+      if (b.holder.visible && level !== b.level) {
+        b.level = level;
+        for (const u of b.uniforms) u.uLevel.value = level;
+      }
       if (b.arc) b.arc.visible = false;
     }
   }
@@ -330,8 +353,8 @@ export class BeastPack {
   }
 
   /** 4분할 칸에서 한 신수만 정면으로 달린다. 굵은 만화 테두리와 배경은 화면 셰이더가 그린다. */
-  portrait(cls: ClassId, seconds: number): void {
-    this.setMembers([cls], [cls]);
+  portrait(cls: ClassId, seconds: number, levels?: SpiritLevels): void {
+    this.setMembers([cls], [cls], levels);
     this.update({ solo: 0, shot: .5, grow: 1, light: 0, twist: 0 }, seconds, 0, 0, false);
     this.splash.visible = false;
   }
@@ -348,7 +371,8 @@ export class BeastPack {
       if (!b) return;
       const mine = this.open.includes(cls);
       const m = bodyMotion(b.look.kind, time, i);
-      const hop = m.y;
+      const young = b.level < 5;
+      const hop = m.y + (young ? .16*Math.sin(time*4+i) : 0);
       if (b.arc) b.arc.visible = false;
       for (const u of b.uniforms) { u.uLight.value = flies ? p.light * (1 - p.twist) * (orbit ? .22 : 1) : p.light; u.uTime.value = time; }
       b.holder.visible = star === undefined || cls === star;
@@ -359,7 +383,12 @@ export class BeastPack {
         b.holder.position.set(0, b.look.y * 0.8 + hop, (1 - p.grow) * 9 + 0.8 - p.shot * 1.6);
         b.body.visible = true;
         b.body.scale.setScalar(s);
-        b.aura.visible = false;
+        b.aura.visible = young;
+        if (young) {
+          b.aura.position.y = cls === 'sword' || cls === 'priest' ? 1.95 : 0;
+          b.aura.scale.setScalar((4+b.level)*p.grow);
+          b.aura.material.opacity = .34+.08*Math.cos(time*5);
+        }
         this.splash.position.set(0, b.look.y * 0.8 + 1.6, 0);
         const u = this.splash.material.uniforms;
         u.uColor.value.setHex(b.look.card);
