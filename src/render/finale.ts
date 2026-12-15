@@ -10,7 +10,7 @@ import type { World } from './world';
 import type { ProjVisual } from './skill-visuals';
 import { LordScene } from './lord-scene';
 import { Homecoming } from './homecoming';
-import { CastleBreach, ENTER_HALL, GATE_HIT } from './castle-breach';
+import { CastleBreach, ENTER_HALL, GATE_HIT, LORD_HIT } from './castle-breach';
 import { fxTime } from './toon-fx';
 
 const COLLAPSE = ENTER_HALL + 4.45, BLOCK_END = 4.6, HOME_SECONDS = 5.6;
@@ -36,9 +36,10 @@ export class Finale {
   constructor(readonly won: boolean, private readonly stage: Stage, private readonly world: World, private readonly party: Party,
               private readonly data: GameData, private readonly audio: SoundOutput, private readonly ui: HTMLElement,
               shot: ProjVisual | undefined, awake: readonly ClassId[], touch: boolean, private readonly shake: number) {
-    this.lord = new LordScene(awake, shot);
+    const rotation = stage.camera.quaternion.clone();
+    this.lord = new LordScene(awake, shot, rotation);
     this.scene = this.lord.scene;
-    if (won && shot) this.breach = new CastleBreach(stage, world.demonGate, data.zones.demonLordAt, shot);
+    if (won && shot) this.breach = new CastleBreach(stage, world.demonGate, data.zones.demonLordAt, shot, rotation);
     this.homeAt = COLLAPSE + data.balance.ending.collapseSeconds;
     this.fieldVisible = world.field.origin.visible;
     this.overVisible = !!stage.overlay?.visible;
@@ -70,7 +71,7 @@ export class Finale {
     const hall = t - (this.won ? ENTER_HALL : 0);
     if (this.won && crossed(GATE_HIT)) this.audio.play('stone', .95, .72);
     if (this.won && crossed(ENTER_HALL)) this.audio.play('rush', .61, .9);
-    if (crossed(this.won ? ENTER_HALL + 1.25 : 1.25)) this.audio.play(this.won ? 'finale' : 'denied', .8, .75);
+    if (crossed(this.won ? ENTER_HALL + LORD_HIT : LORD_HIT)) this.audio.play(this.won ? 'finale' : 'denied', .8, .75);
     if (crossed(ENTER_HALL + 1.7) && this.won) this.audio.play('roar', .57, .84);
     if (crossed(COLLAPSE) && this.won) this.audio.play('castle', .94);
     const end = t - this.homeAt;
@@ -78,7 +79,7 @@ export class Finale {
     this.logo.hidden = !this.won || end < 3.72;
     this.skipHint.hidden = this.done;
     const pulse = (d: number, width: number) => 1 - ease(Math.abs(d), 0, width);
-    const impact = (this.won ? .36 : .72) * pulse(hall - 1.25, .22);
+    const impact = this.won ? .93 * pulse(hall - LORD_HIT - .18, .2) : .72 * pulse(hall - LORD_HIT, .22);
     const gate = this.won ? Math.max(.26 * pulse(t - GATE_HIT, .13), pulse(hall, .155)) : 0;
     const white = this.won ? ease(t, COLLAPSE - .45, COLLAPSE) * (1 - ease(t, COLLAPSE, COLLAPSE + .48)) : 0;
     this.flash.style.background = '#fff9e7';

@@ -415,7 +415,7 @@ export class Effects {
         if (union && e.pulse) {
           const p = projectiles.find((x) => x.id === e.projId)!;
           const from = toWorld(p.d, p.x, f.ox, f.oy, f.bearing);
-          this.unionPulse(union.id, w.wx, w.wy, e.radius, from);
+          this.unionPulse(union.id, w.wx, w.wy, e.radius, from, f.bearing);
           this.world?.breakProps(w.wx, w.wy, w.wx, w.wy, e.radius, this.onPropBreak, 0, 0);
           return;
         }
@@ -705,7 +705,7 @@ export class Effects {
   }
 
   /** 합동기가 나아가며 내는 터짐: 조합마다 다르게 보인다. from: 기술의 자리. */
-  private unionPulse(id: string, wx: number, wy: number, radius: number, from: { wx: number; wy: number }): void {
+  private unionPulse(id: string, wx: number, wy: number, radius: number, from: { wx: number; wy: number }, bearing: number): void {
     if (this.pulseBudget <= 0) return;
     this.pulseBudget--;
     const rnd = (k: number): number => (Math.random() * 2 - 1) * k;
@@ -716,8 +716,15 @@ export class Effects {
         this.ring(wx, wy, 0.15, radius * 0.4, radius, 0.5, 0xff7a20);
         return;
       }
-      case 'archer_mage': {      // 하늘에서 불화살이 꽂힌다
-        for (let i = 0; i < 4; i++) this.spawn(wx - i * 0.5, wy, 2 + i * 2.6, i ? 0xffa030 : 0xfff3a0, { ...still, vy: -16, life: 0.28, s0: 1.8 - i * 0.25, s1: 0.3, additive: false, shape: 'ember' });
+      case 'archer_mage': {      // 불꽃도 화살이 지나간 방향으로 뻗는다.
+        const dx = Math.sin(bearing), dy = Math.cos(bearing);
+        for (let i = 0; i < 4; i++) {
+          const back = i * 1.3;
+          this.spawn(wx - dx * back, wy - dy * back, 1.6, i ? 0xffa030 : 0xfff3a0, {
+            vx: dx * 24, vy: 0, vz: -dy * 24, grav: 0, life: .22,
+            s0: 1.8 - i * .25, s1: .3, additive: false, shape: 'ember',
+          });
+        }
         this.boom(wx, wy, radius, false);
         return;
       }
