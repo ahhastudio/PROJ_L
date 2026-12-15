@@ -194,7 +194,8 @@ describe('발사', () => {
     const p = sim.projectiles[0];
     expect([p.ox, p.oy]).toEqual([post.x, post.y]);
     expect(Math.max(...sim.monsters.map((m) => r.companionRange.archer - Math.hypot(m.wx - p.ox, m.wy - p.oy)))).toBeGreaterThanOrEqual(0);
-    expect(p.power).toBeCloseTo(60 * b.minChargeMult * r.companionPower, 6);
+    // 바라보는 쪽(집 바깥) 부채꼴 안의 적이라 조준 덤이 붙는다
+    expect(p.power).toBeCloseTo(60 * b.minChargeMult * r.companionPower * r.aim.power, 6);
   });
 
   it('성직자의 자리 둘레에서는 적이 느려진다', () => {

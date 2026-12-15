@@ -63,6 +63,8 @@ export interface Balance {
           streams: number[]; frontHalf: number; leakShare: number; fenceSeconds: number; knock: number; unionSpeed: number;
           endlessEvery: number; endlessHp: number; endlessCount: number; countCap: number;
           placeSeconds: number; placeRange: number; placeGap: number; companionInterval: number; companionPower: number; companionRange: Record<ClassId, number>;
+          /** 동료의 조준: near(m) 안은 어느 쪽이든, 그 밖은 바라보는 쪽 ±half(라디안)만 쏜다. 부채꼴 안의 적을 쏘면 power배. */
+          aim: { near: number; half: number; power: number };
           slowRadius: number; slowFactor: number;
           slots: [number, number][];
           items: {
