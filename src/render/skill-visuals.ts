@@ -31,6 +31,8 @@ export interface ProjVisual {
   cls: ShotClass; group: THREE.Group; height: number; anim: THREE.Object3D[]; lastD: number; lastX: number;
   /** 속도감: 뒤로 길게 늘어나는 빛 꼬리(Effects가 붙인다) */
   streak?: THREE.Mesh;
+  /** 4인 광선의 입체 꼬리 길이 배율. */
+  beamTail?: THREE.IUniform<number>;
   /** 보이는 남은 힘 1..0(실제 값을 부드럽게 따라간다) */
   life?: number;
   powerAt?: number;
@@ -197,14 +199,15 @@ function makeUnion(): ProjVisual {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.045, 5, 40), new THREE.MeshBasicMaterial({ color: UNION_COLORS[i % UNION_COLORS.length], transparent: true, depthWrite: false, fog: false }));
     rush.add(ring);
   }
-  const beam = makeBeam({ hot: 0xfffbe0, warm: 0xffe25a, deep: 0xff9a1f, ink: UNION_INK }, 9);
+  const beamTail = { value: 1 };
+  const beam = makeBeam({ hot: 0xfffbe0, warm: 0xffe25a, deep: 0xff9a1f, ink: UNION_INK }, 9, beamTail);
   beam.scale.set(0.94, 0.94, 1);
   core.add(beam);
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffd88a, blending: THREE.AdditiveBlending, opacity: 0.3, depthWrite: false, fog: false }));
   halo.scale.setScalar(2.6);
   const beasts = new BeastPack();
   group.add(spin, core, halo, rush, beasts.group);
-  return { cls: 'union', group, height: BODY_HEIGHT, anim: [spin, halo, core, rush], lastD: 0, lastX: 0, beasts, age: Infinity, bodies: new Map() };
+  return { cls: 'union', group, height: BODY_HEIGHT, anim: [spin, halo, core, rush], beamTail, lastD: 0, lastX: 0, beasts, age: Infinity, bodies: new Map() };
 }
 
 /** 앞을 뚫는 송곳: 하얗게 달군 뿔에 먹선 나사날이 감긴다. */
@@ -226,12 +229,21 @@ function makeDrill(): THREE.Group {
   return g;
 }
 
+/** 마왕성에 접근할 때부터 왕좌까지 광선의 심과 바깥 잔광을 함께 잇는다. */
+export function setRushTrail(v: ProjVisual, amount: number, baseLength = 9): void {
+  if (v.beamTail) v.beamTail.value = THREE.MathUtils.lerp(1, 7, amount);
+  if (v.streak) {
+    v.streak.visible = amount > 0;
+    v.streak.scale.set(SQUAD_BEAM_WIDTH, 1, THREE.MathUtils.lerp(baseLength, 48, amount));
+  }
+}
+
 /** 충격 고리의 수. */
 const RUSH_RINGS = 5;
 
 /** 나선이 나는 동안의 움직임: 맥박치듯 부풀며 빠르게 돌고, 고리가 뒤로 밀려난다. */
-export function animateRush(v: ProjVisual, t: number, twist: number, width = 1): void {
-  const beat = Math.max(0, 1 - ((t * 2.2) % 1) * 2.2);
+export function animateRush(v: ProjVisual, t: number, twist: number, width = 1, steady = false): void {
+  const beat = steady ? 0 : Math.max(0, 1 - ((t * 2.2) % 1) * 2.2);
   const [spin, , core, rush] = v.anim;
   // 추적 화면에서는 단면만 키운다. 길이까지 늘리면 합체 직후 꼬리가 카메라를 덮는다.
   const size = v.body ? 1 : 0.78 + 0.1 * beat;

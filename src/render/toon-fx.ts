@@ -99,14 +99,19 @@ void main() {
 }
 
 /** 굵은 빛줄기: 둥근 머리(-z), 뒤로 가늘어지다 불길처럼 갈라지는 줄기. 흰 심에서 바깥으로 색이 나뉘고 결이 뒤로 흐른다. */
-export function makeBeam(c: FxColors, length: number): THREE.Mesh {
+export function makeBeam(c: FxColors, length: number, tailScale = { value: 1 }): THREE.Mesh {
   const pts: THREE.Vector2[] = [];
   for (let i = 0; i <= 10; i++) { const a = (i / 10) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(0.001, Math.sin(a)), -Math.cos(a))); }
   for (let i = 1; i <= 16; i++) { const k = i / 16; pts.push(new THREE.Vector2(Math.max(0.001, (1 - k) ** 0.75), k * length)); }
   const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 32).rotateX(Math.PI / 2), new THREE.ShaderMaterial({
-    uniforms: uniforms(c, { uLength: { value: length } }), side: THREE.DoubleSide,
+    uniforms: uniforms(c, { uLength: { value: length }, uTailScale: tailScale }), side: THREE.DoubleSide,
     vertexShader: /* glsl */ `${VERT_HEAD}
-void main() { vec3 q = position; ${VERT_TAIL}`,
+uniform float uTailScale;
+void main() {
+  vec3 q = position;
+  // 앞머리와 나선의 접점은 고정하고 뒤쪽만 늘린다.
+  if (q.z > 0.) q.z *= uTailScale;
+  ${VERT_TAIL}`,
     fragmentShader: /* glsl */ `${FRAG_HEAD}
 uniform float uLength;
 void main() {

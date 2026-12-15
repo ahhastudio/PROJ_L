@@ -1,14 +1,16 @@
 import * as T from 'three';
 import { beastPhase } from '../beast-phase';
 import type { Stage } from './scene';
-import { animateRush, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, type ProjVisual } from './skill-visuals';
+import { animateRush, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, type ProjVisual } from './skill-visuals';
 
 export const GATE_HIT = .78, ENTER_HALL = 1.64, LORD_HIT = 1.25;
 const { smoothstep: ease, lerp } = T.MathUtils;
 
 // demonFacade의 닫힌 아치 앞면과 광선의 중심에서 송곳 끝까지의 거리.
 const GATE_FACE = 25, TIP_LENGTH = 27;
-const BEAM_HEIGHT = 12, BEAM_WIDTH = 3.5, BEAM_LENGTH = 7.35;
+const BEAM_HEIGHT = 12, BEAM_WIDTH = 6.4, BEAM_LENGTH = BEAM_WIDTH * 1.36;
+const CONTACT = GATE_FACE + TIP_LENGTH;
+const gateDistance = (tall: number) => 191 + 65 * tall;
 const beamZ = (h: number) => 30 - 64 * h - 159 * ease(h, .03, .62);
 
 // 좁은 화면은 입구에서 광선과 마왕을 함께 잡을 거리만큼 물러났다가 피격 전에 따라붙는다.
@@ -21,8 +23,14 @@ function strikeDistance(tall: number, t: number): number {
 /** 피격 시점에 카메라를 고정한다. 이후에는 원근과 시선이 바뀌지 않도록 렌즈만 당긴다. */
 export function frameStrike(cam: T.PerspectiveCamera, rotation: T.Quaternion, hall: number, fromFov = cam.fov, zoom = 1): void {
   const tall = Math.max(0, 1 - cam.aspect);
-  const distance = strikeDistance(tall, Math.min(hall, LORD_HIT));
-  const magnification = distance / strikeDistance(tall, hall);
+  // 입구에서 광선까지의 카메라 깊이를 성문 피격 때와 똑같이 맞춘다.
+  // 회전한 카메라의 로컬 +Z가 광선 축과 이루는 각도를 반영한다.
+  const axis = cam.position.set(0, 0, 1).applyQuaternion(rotation);
+  const entry = gateDistance(tall) + (beamZ(-LORD_HIT) + 2.8 - CONTACT) * axis.z - (15.3 - BEAM_HEIGHT) * axis.y;
+  const approach = Math.max(0, 1 - Math.max(0, hall) / LORD_HIT);
+  const distance = strikeDistance(tall, T.MathUtils.clamp(hall, 0, LORD_HIT))
+    + (entry - strikeDistance(tall, 0)) * approach ** 2;
+  const magnification = hall <= LORD_HIT ? 1 : distance / strikeDistance(tall, hall);
   cam.quaternion.copy(rotation);
   cam.position.set(0, 15.3, -2.8);
   cam.translateZ(distance);
@@ -33,27 +41,27 @@ export function frameStrike(cam: T.PerspectiveCamera, rotation: T.Quaternion, ha
 
 export function strikeLord(shot: ProjVisual, dt: number, h: number): void {
   const flare = ease(h, -.21, .06);
-  driveBeam(shot, dt, BEAM_HEIGHT, beamZ(h), BEAM_WIDTH + 3.25 * flare);
-  shot.group.scale.z = BEAM_LENGTH + 1.8 * flare;
+  driveBeam(shot, dt, BEAM_HEIGHT, beamZ(h), BEAM_WIDTH + .75 * flare, BEAM_LENGTH + 1.8 * flare,
+    1 - ease(h, .035, .22));
   shot.group.scale.multiplyScalar(1 - ease(h, .13, .29));
   shot.group.visible = h < .29;
 }
 
 /** 합체한 광선을 그대로 빌린다. 비행 중의 나선 위상과 색은 바꾸지 않는다. */
-function driveBeam(shot: ProjVisual, dt: number, y: number, z: number, size: number): void {
+function driveBeam(shot: ProjVisual, dt: number, y: number, z: number, size: number, length: number, trail: number): void {
   shot.group.visible = true;
   shot.group.position.set(0, y, z);
-  shot.group.scale.setScalar(size);
-  if (shot.streak) shot.streak.visible = false;
+  shot.group.scale.set(size, size, length);
+  setRushTrail(shot, trail);
   if (shot.beasts) shot.beasts.group.visible = false;
   shot.anim[0].visible = shot.anim[2].visible = true;
   shot.anim[0].rotation.z += dt * 6;
-  animateRush(shot, shot.anim[0].rotation.z / 6, 1, SQUAD_BEAM_WIDTH);
+  animateRush(shot, shot.anim[0].rotation.z / 6, 1, SQUAD_BEAM_WIDTH, true);
 }
 
 /** 비행 마지막 프레임의 카메라와 광선을 성문 기준 좌표로 옮겨 이어 찍는다. */
 export class CastleBreach {
-  get tipZ(): number { return this.shot.group.position.z - TIP_LENGTH; }
+  get tipZ(): number { return this.crossing.position.z - TIP_LENGTH * this.crossing.scale.z; }
   private readonly eye: T.Vector3;
   private readonly offset = new T.Vector3();
   private readonly fov: number;
@@ -61,6 +69,7 @@ export class CastleBreach {
   private readonly size: number;
   private readonly hitAge = { value: -1 };
   private readonly hall: T.Object3D;
+  private readonly crossing = new T.Group();
   private readonly restore: (() => void)[] = [];
   private readonly chips = new T.InstancedMesh(new T.DodecahedronGeometry(1), new T.MeshBasicMaterial(), 160);
   private readonly chip = new T.Object3D();
@@ -75,7 +84,14 @@ export class CastleBreach {
     this.start.z += targetY;
     this.size = shot.group.scale.x;
     this.hall = shot.group.parent!;
-    stage.scene.add(shot.group, this.chips);
+    this.crossing.add(shot.group);
+    stage.scene.add(this.crossing, this.chips);
+    const wake = shot.streak, tail = shot.beamTail;
+    if (wake) {
+      const originalScale = wake.scale.clone(), visible = wake.visible;
+      this.restore.push(() => { wake.scale.copy(originalScale); wake.visible = visible; });
+    }
+    if (tail) this.restore.push(() => { tail.value = 1; });
     this.chips.frustumCulled = false;
     const colors = [0x321c3b, 0xf48733, 0x643555, 0xffe789, 0x201527];
     for (let i = 0; i < this.chips.count; i++) this.chips.setColorAt(i, new T.Color(colors[i % colors.length]));
@@ -122,38 +138,35 @@ export class CastleBreach {
   }
 
   update(t: number, dt: number, cam: T.PerspectiveCamera, shake: number): void {
-    const h = t - GATE_HIT, lift = ease(t, 0, .55), hall = t - ENTER_HALL;
+    const h = t - GATE_HIT, lift = ease(t, 0, .55);
     const dive = ease(t, GATE_HIT + .23, ENTER_HALL - .11);
     const travel = Math.min(1, t / GATE_HIT);
     // 송곳 끝이 문에 닿은 채 잠깐 버티다가 최초 균열을 뚫고 들어간다.
-    const contact = GATE_FACE + TIP_LENGTH;
     const penetration = Math.max(0, h - .15) / (ENTER_HALL - GATE_HIT - .15);
-    const z = contact + (this.start.z - contact) * (1 - travel) ** 2
-      + 135 * Math.max(0, -h) * travel - (contact + 33) * penetration ** 1.18;
-    // 성문과 왕좌는 단위가 다르다. 문을 통과할 때 광선과 카메라 사이 벡터도
-    // 광선과 같은 비율로 바꿔, 장면 경계 양쪽에서 화면상의 위치와 크기가 일치하게 한다.
+    const z = CONTACT + (this.start.z - CONTACT) * (1 - travel) ** 2
+      + 135 * Math.max(0, -h) * travel - (CONTACT + 33) * penetration ** 1.18;
+    // 같은 광선을 그대로 통과시킨다. 성문과 왕좌의 공간 단위만 카메라와 함께 변환한다.
     const tall = Math.max(0, 1 - cam.aspect);
-    const scale = .23 / hallPull(tall, hall);
-    const size = lerp(this.size, 6.4, lift);
-    driveBeam(this.shot, dt, lerp(this.start.y, 26, lift), z, lerp(size, BEAM_WIDTH * scale, dive));
-    this.shot.group.position.x = this.start.x * (1 - lift);
-    this.shot.group.scale.z = lerp(size * (1 + .36 * lift), BEAM_LENGTH * scale, dive);
+    const unit = lerp(1, .13, dive);
+    const size = lerp(this.size, BEAM_WIDTH, lift);
+    this.crossing.position.set(this.start.x * (1 - lift), lerp(this.start.y, 26, lift), z);
+    this.crossing.scale.setScalar(unit);
+    driveBeam(this.shot, dt, 0, 0, size, lerp(this.size, BEAM_LENGTH, lift), 1);
     const pack = this.shot.beasts;
     if (pack && t < .48) {
       const spin = this.shot.anim[0].rotation.z;
       pack.update(beastPhase(Infinity, 4, true), spin / 6, spin, SQUAD_ORBIT, true);
       pack.group.scale.setScalar(1 - ease(t, .02, .48));
     }
-    frameStrike(cam, this.rotation, hall, this.fov, lift);
+    frameStrike(cam, this.rotation, 0, this.fov, lift);
     const offset = this.offset.copy(cam.position);
     offset.y -= BEAM_HEIGHT;
-    offset.z -= beamZ(hall - LORD_HIT);
-    offset.multiplyScalar(scale);
-    cam.position.set(0, 0, 191 + 65 * tall).applyQuaternion(this.rotation);
-    cam.position.z -= contact;
-    cam.position.lerp(offset, dive);
+    offset.z -= beamZ(-LORD_HIT);
+    cam.position.set(0, 0, gateDistance(tall)).applyQuaternion(this.rotation);
+    cam.position.z -= CONTACT;
+    cam.position.lerp(offset, dive).multiplyScalar(unit);
     offset.subVectors(this.eye, this.start);
-    cam.position.lerp(offset, 1 - lift).add(this.shot.group.position);
+    cam.position.lerp(offset, 1 - lift).add(this.crossing.position);
     cam.position.y += shake * Math.sin(h * 65) * 2.4 * (1 - ease(Math.abs(h), 0, .23));
 
     this.hitAge.value = h;
@@ -176,6 +189,7 @@ export class CastleBreach {
   enterHall(): void {
     if (!this.chips.parent) return;
     this.hall.add(this.shot.group);
+    this.crossing.removeFromParent();
     this.chips.removeFromParent();
     this.chips.dispose(); this.chips.geometry.dispose(); this.chips.material.dispose();
   }
