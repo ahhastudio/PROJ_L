@@ -1,12 +1,11 @@
 // 발도 시안. 실제 발사 프레임을 0으로 삼아 세 재생 모드에서 같은 궤적을 쓴다.
 import * as T from 'three';
-import type { PoseSample } from '../render/assets';
+import { mix, type Pose } from './pose';
 import { toonMaterial, addOutline } from '../render/toon';
 import { ATTACK_SECONDS, STRIKE_AT } from '../render/hero-pose';
-import { LEAD, type Clip } from './clip';
+import type { Clip } from './clip';
 
-type V = PoseSample['armR'];
-type Pose = Required<PoseSample>;
+
 // 상체 앞에 오른쪽 팔꿈치를 내고 왼손은 칼집에 남긴다. 손을 맞추려고 배를 가로지르지 않는다.
 const rest: Pose = {
   armR: [-.59,-.49,1], foreR:[.71,-.13,1], armL:[1,-.36,.2], foreL:[.53,-1,.83],
@@ -28,16 +27,9 @@ const beats: [number, Pose][] = [
   [.49, {...ready,spin:.24,step:.025,lean:.06,squash:.98}],
   [ATTACK_SECONDS - STRIKE_AT,rest],
 ];
-const mix = (a: Pose, b: Pose, k: number): Pose => {
-  const n = (x: number,y: number) => x+(y-x)*k;
-  const v = (x: V,y: V): V => [n(x[0],y[0]),n(x[1],y[1]),n(x[2],y[2])];
-  return { armR:v(a.armR,b.armR), foreR:v(a.foreR,b.foreR), armL:v(a.armL,b.armL), foreL:v(a.foreL,b.foreL),
-    wy:v(a.wy,b.wy),wz:v(a.wz,b.wz), lean:n(a.lean,b.lean),spin:n(a.spin,b.spin),
-    up:n(a.up,b.up),step:n(a.step,b.step),squash:n(a.squash,b.squash) };
-};
 function sample(c: Clip, seconds: number): Pose {
   const t = seconds - c.strike;
-  const from = LEAD - c.strike;
+  const from = c.lead - c.strike;
   const end = c.mode === 'tap' ? -.11 : c.mode === 'auto' ? -.18 : -.41;
   if (t <= end) return mix(rest,ready,T.MathUtils.smoothstep(t,from,end));
   let prev = end, a = ready;
@@ -57,17 +49,29 @@ function drawn(t: number) {
   return T.MathUtils.smoothstep(t,-.1,-.053) * (1 - T.MathUtils.smoothstep(t,.425,.49));
 }
 
-export function drawPose(c: Clip, seconds: number): Pose {
-  const p = sample(c,seconds);
+export function swordMotion(c: Clip, seconds: number, walkOffset: number) {
+  const t = seconds - c.strike;
+  const elapsed = seconds - c.lead;
+  // 노차지도 같은 발사 프레임을 지키도록 손을 올리는 시간만 줄인다.
+  const reachTime = Math.min(.24, c.strike - c.lead - .105);
+  const reach = T.MathUtils.smoothstep(elapsed,0,reachTime) * (1-T.MathUtils.smoothstep(t,.55,.84));
+  const weight = 1-T.MathUtils.smoothstep(elapsed,0,Math.min(reachTime,.16))
+    + T.MathUtils.smoothstep(seconds,c.duration-.2,c.duration);
+  const time = (t > .5 ? seconds - c.duration : seconds) + walkOffset;
+  const swing = weight * Math.sin(time * 2*Math.PI/.75);
+  const loose: Pose = { ...rest, spin:0, armR:[-.64,-1,.52*swing-.16], foreR:[-.08,-1,.54*swing+.34] };
+  const reachPose: Pose = { ...rest, armR:[-.95,-.62,.97], foreR:[.17,-.21,1] };
+  const p = reach < .5 ? mix(loose,reachPose,2*reach) : mix(reachPose,sample(c,seconds),2*reach-1);
   const k = drawn(seconds - c.strike);
   // 모델의 +Y는 검끝, +Z는 날. 수평 회전 중 날이 원호의 접선을 향하도록 돌린다.
   const [x,,z] = p.wy;
   const roll = k * Math.PI / 2;
   const side = Math.sin(roll) / Math.hypot(x,z);
-  return { ...p, wz: [-z * side, Math.cos(roll), x * side] };
+  p.wz = [-z * side, Math.cos(roll), x * side];
+  return { pose:p, walk:{time,weight}, held:T.MathUtils.smoothstep(reach,.78,1) };
 }
 
-// 검은 처음부터 끝까지 원본 오른손 소켓에 둔다. 왼손에는 칼집만 연결한다.
+// 같은 검을 걷는 동안은 칼집에, 손이 닿으면 오른손에 고정한다.
 export class DrawCostume {
   private readonly dock = new T.Group();
   private readonly left: T.Object3D;
@@ -77,6 +81,7 @@ export class DrawCostume {
   private readonly neutral = new T.Quaternion();
   private readonly inverse = new T.Matrix4();
   private readonly axis = new T.Vector3();
+  private readonly home = new T.Vector3();
   private readonly local = new T.Vector3();
   private readonly cross = new T.Vector3();
   private readonly up = new T.Vector3(0,1,0);
@@ -104,16 +109,21 @@ export class DrawCostume {
     band(1.07,.11,.135,0xffc354);
   }
 
-  update(relative: number) {
+  update(relative: number, held: number) {
     const k = drawn(relative);
     // 몸의 회전·기울기·눌림을 빼고 두 손 사이의 방향을 구한다.
     this.inverse.copy(this.dock.parent!.matrixWorld).invert();
-    const right = this.local.setFromMatrixPosition(this.grip.matrixWorld).applyMatrix4(this.inverse);
+    const parent = this.grip.parent!;
+    const right = this.local.setFromMatrixPosition(parent.matrixWorld).applyMatrix4(this.inverse);
     const socket = this.dock.position.set(0,.08,0).applyMatrix4(this.left.matrixWorld).applyMatrix4(this.inverse);
     socket.x -= .04;
     socket.y -= .034;
     socket.z -= .052;
-    const axis = this.axis.subVectors(socket,right);
+    // 손이 닿기 전에는 칼집 방향이 팔 흔들림의 영향을 받지 않는다.
+    this.home.set(-.025,.651,.435).lerp(right,held);
+    this.grip.position.copy(this.home).applyMatrix4(this.dock.parent!.matrixWorld)
+      .applyMatrix4(this.basis.copy(parent.matrixWorld).invert());
+    const axis = this.axis.subVectors(socket,this.home);
     const depth = axis.length();
     axis.normalize().lerp(this.local.set(.83,-.36,-.43),k).normalize();
     const across = this.cross.crossVectors(axis,this.up).normalize();
@@ -124,7 +134,7 @@ export class DrawCostume {
     // 칼집에 있을 때만 양손의 실제 각도로 맞춘다. 되감아도 이전 회전이 누적되지 않는다.
     this.grip.quaternion.identity();
     if (k < 1) {
-      this.inverse.invert().premultiply(this.basis.copy(this.grip.parent!.matrixWorld).invert());
+      this.inverse.invert().premultiply(this.basis.copy(parent.matrixWorld).invert());
       const target = axis.transformDirection(this.inverse);
       this.grip.quaternion.setFromUnitVectors(this.local.set(0,1,0),target);
       this.grip.quaternion.slerp(this.neutral,k);

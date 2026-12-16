@@ -560,8 +560,9 @@ class GlbActor implements Actor {
   private bed = false;
 
   private samplePose?: PoseSample;
+  private sampleWalk = 0;
 
-  sampleMotion(seconds: number, level: number, windup: number, attack: number | null, pose?: PoseSample): void {
+  sampleMotion(seconds: number, level: number, windup: number, attack: number | null, pose?: PoseSample, walk?: {time: number; weight: number}): void {
     if (!this.blending) this.play('charge');
     this.clock = seconds;
     this.chargeTarget = this.chargeLevel = level;
@@ -570,9 +571,18 @@ class GlbActor implements Actor {
     this.shotT = attack ?? 0;
     this.pull = attack === null ? level : level * Math.exp(-40 * Math.max(0, attack - STRIKE_AT));
     for (const a of this.actions.values()) a.time = seconds % a.getClip().duration;
+    this.sampleWalk = walk?.weight ?? 0;
+    if (walk) {
+      const stride = this.action('walk');
+      if (stride) {
+        stride.time = THREE.MathUtils.euclideanModulo(walk.time, stride.getClip().duration);
+        stride.setEffectiveWeight(walk.weight).play();
+      }
+    }
     this.samplePose = pose;
     this.update(0);
     this.samplePose = undefined;
+    this.sampleWalk = 0;
     this.object.updateMatrixWorld(true);
   }
 
@@ -675,9 +685,10 @@ class GlbActor implements Actor {
 
   private applyBlendWeights(): void {
     const idle = this.actions.get('idle'), charge = this.actions.get('charge');
-    const w = chargeClipWeight(this.chargeLevel);
-    idle?.setEffectiveWeight(1 - w);
-    charge?.setEffectiveWeight(w);
+    // 궁수 시안은 양팔을 직접 움직이므로 조준 클립의 어깨 회전을 겹치지 않는다.
+    const w = this.samplePose && this.cls === 'archer' ? 0 : chargeClipWeight(this.chargeLevel);
+    idle?.setEffectiveWeight((1 - w) * (1 - this.sampleWalk));
+    charge?.setEffectiveWeight(w * (1 - this.sampleWalk));
   }
 
   play(anim: Anim, loop?: boolean): void {

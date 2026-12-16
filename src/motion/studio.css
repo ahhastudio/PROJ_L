@@ -30,6 +30,8 @@ h2 { margin:9px 0 18px; font:italic 1000 clamp(28px,5.2vh,60px)/1.1 system-ui; l
 #variant button { min-height:32px;padding:0 12px; }
 #camera { position:absolute; bottom:4%; left:50%; transform:translateX(-50%); }
 #phase { position:absolute; right:4%; top:6%; border-radius:6px; min-width:85px; text-align:center; padding:9px 13px; font-weight:900; pointer-events:none; }
+#attack { position:absolute; top:calc(6% + 47px); right:4%; color:#151822; background:var(--gold); box-shadow:0 3px 0 #764621; font-weight:900; min-width:85px; }
+#attack:active { transform:translateY(2px); }
 #phase[data-strike=true] { background:var(--gold);color:#172035; }
 #loading { position:absolute;inset:0;background:#191d29; display:grid;place-items:center;color:var(--gold); }
 footer { border-top:2px solid #111420; padding:14px clamp(18px,5vw,100px) max(12px,env(safe-area-inset-bottom)); }
@@ -55,7 +57,7 @@ output { color:var(--soft); font:600 14px ui-monospace,monospace; }
 @media(max-width:930px) {
   h1 span { display:none; } nav button { padding-right:9px; }
   button { padding:0 10px; } .checks { margin-right:0; gap:12px; }
-  .identity { top:4%; left:3%; } #phase { top:4%; right:3%; }
+  .identity { top:4%; left:3%; } #phase { top:4%; right:3%; } #attack { top:calc(4% + 45px);right:3%; }
   footer { padding-inline:16px; }
 }
 @media(max-width:760px) {
@@ -63,7 +65,7 @@ output { color:var(--soft); font:600 14px ui-monospace,monospace; }
   h1,a { display:none; }
   nav { gap:5px; } nav button { padding:3px 6px 3px 3px; gap:4px; font-size:12px; } nav .portrait { width:30px; height:30px; }
   #number { display:none; } h2 { font-size:24px; margin:0 0 10px; }
-  #phase { min-width:66px; padding:6px; } #variant button,#camera button { min-height:30px; padding:0 9px; font-size:12px; }
+  #attack { min-width:66px;top:calc(4% + 36px);min-height:30px; } #phase { min-width:66px; padding:6px; } #variant button,#camera button { min-height:30px; padding:0 9px; font-size:12px; }
   .config { flex-wrap:wrap; gap:8px; padding-bottom:8px; }
   .config .tabs { flex:1; } .config button { min-height:30px; padding:0 8px; flex:1; }
   .checks { font-size:12px; gap:8px; } input[type=checkbox] { width:14px; height:14px; }
