@@ -13,6 +13,7 @@ const query = new URLSearchParams(location.search);
 let hero = CLASS_ORDER.find(k=>k===query.get('hero')) ?? 'sword';
 let mode:Mode = query.get('mode')==='tap' ? 'tap' : query.get('mode')==='auto' ? 'auto' : 'full';
 let draw = query.get('variant')!=='base';
+let walkOffset=0;
 let speed = 1, t=0, playing = !query.has('pause');
 let active = clip(hero,mode);
 let stage:Awaited<ReturnType<typeof studio>>;
@@ -33,11 +34,15 @@ function change(keep=false) {
   mark('roster',hero);mark('mode',mode);mark('variant',draw?'draw':'base');
   by('name').textContent=names[hero];
   by('number').textContent='HERO  0'+(CLASS_ORDER.indexOf(hero)+1);
-  by('variant').hidden=hero!=='sword';
+  const archer=hero==='archer';
+  by('variant').hidden=hero!=='sword' && !archer;
+  by('variant').children[0].textContent=archer?'활 모션 시안':'발도 시안';
+  by('variant').children[1].textContent=archer?'기존 모션':'기존 회전 베기';
+  if(!keep)walkOffset=0;
   input('trail').parentElement!.hidden=hero==='archer';
   seek.max=String(active.duration);
   by('track').style.setProperty('--hit',100*active.strike/active.duration+'%');
-  stage.select(active,hero==='sword' && draw);
+  stage.select(active,(hero==='sword'||archer) && draw);
   dirty=true;
 }
 function play(on:boolean) {
@@ -51,7 +56,7 @@ function pauseAt(time:number) {
   play(false); t=Math.min(active.duration,Math.max(0,time));
 }
 function frame(){
-  stage.render(active,t,input('trail').checked);
+  stage.render(active,t,input('trail').checked,walkOffset);
   seek.value=String(t);
   by('track').style.setProperty('--pos',100*t/active.duration+'%');
   const phase = active.sample(t).phase;
@@ -113,7 +118,12 @@ async function init(){
   buttons('speed',v=>{speed=Number(v);});
   mark('speed','1');mark('camera','three');
   by('play').onclick=()=>play(!playing);
-  by('restart').onclick=()=>{t=0;play(true);};
+  by('restart').onclick=()=>{walkOffset=0;t=0;play(true);};
+  by('attack').onclick=()=>{
+    walkOffset=hero==='sword' && t<active.lead ? walkOffset+t-active.lead : 0;
+    t=active.lead;
+    play(true);
+  };
   by('prev').onclick=()=>pauseAt(t-1/60);
   by('next').onclick=()=>pauseAt(t+1/60);
   by('strike').onclick=()=>pauseAt(active.strike);
@@ -122,7 +132,7 @@ async function init(){
   input('trail').onchange=()=>{dirty=true;};
   window.addEventListener('keydown',e=>{
     if(e.altKey||e.metaKey||e.ctrlKey||e.target instanceof HTMLInputElement && e.target!==seek)return;
-    const action=({Space:'play',KeyF:'strike',ArrowLeft:'prev',ArrowRight:'next'} as Record<string,string>)[e.code];
+    const action=({Space:'play',KeyA:'attack',KeyF:'strike',ArrowLeft:'prev',ArrowRight:'next'} as Record<string,string>)[e.code];
     if(!action)return;
     e.preventDefault();
     if(!e.repeat||e.code.startsWith('Arrow'))by(action).click();

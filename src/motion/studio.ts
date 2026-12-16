@@ -7,7 +7,8 @@ import { SwingTrail } from '../render/swing-trail';
 import { CLASS_ORDER, type ClassId } from '../sim/types';
 import balance from '../data/balance.json';
 import { chargeZoom } from '../game-flow';
-import { DrawCostume, drawPose } from './draw';
+import { DrawCostume, swordMotion } from './draw';
+import { BowCostume, bowMotion } from './bow';
 import type { Clip } from './clip';
 
 // 한 바퀴 돌려 보아도 같은 훈련장. 배경은 한 번만 그려 두고 발밑 그림자는 실시간으로 갱신한다.
@@ -100,16 +101,22 @@ function landscape(stage: Stage) {
 
 function model(cls: ClassId, draw: boolean) {
   const actor=createMotionActor(cls);
-  const costume=draw ? new DrawCostume(actor.object) : null;
+  const costume=draw && cls==='sword' ? new DrawCostume(actor.object) : null;
+  const bow=draw && cls==='archer' ? new BowCostume(actor.object) : null;
   actor.object.rotation.y=Math.PI;
   const tip=costume?.tip ?? actor.object.getObjectByName('weaponTip')!;
   const grip=costume?.grip ?? actor.object.getObjectByName('weaponCore')!;
   const trail=new SwingTrail(draw ? 0x81eaff : manifest[cls].color);
   const samples: {at:number;tip:T.Vector3;grip:T.Vector3}[]=[];
-  function pose(c: Clip, t:number) {
+  function pose(c: Clip, t:number, walkOffset=0) {
     const {level,windup,attack}=c.sample(t);
-    actor.sampleMotion(t,level,windup,attack,draw ? drawPose(c,t) : undefined);
-    costume?.update(t-c.strike);
+    const sword=costume ? swordMotion(c,t,walkOffset) : null;
+    const archer=bow ? bowMotion(c,t) : null;
+    const walk=sword?.walk ?? (cls==='sword' ? {time:t+walkOffset,weight:1-T.MathUtils.smoothstep(t,c.lead,c.lead+.13)} : undefined);
+    bow?.restore();
+    actor.sampleMotion(t,level,windup,attack,sword?.pose ?? archer?.pose,walk);
+    if(sword)costume!.update(t-c.strike,sword.held);
+    if(archer)bow!.update(archer);
   }
   function prepare(c: Clip) {
     samples.length=0;
@@ -120,8 +127,8 @@ function model(cls: ClassId, draw: boolean) {
       samples.push({at,tip:tip.getWorldPosition(new T.Vector3()),grip:grip.getWorldPosition(new T.Vector3())});
     }
   }
-  function show(c:Clip,t:number,showTrail:boolean){
-    pose(c,t);
+  function show(c:Clip,t:number,showTrail:boolean,walkOffset:number){
+    pose(c,t,walkOffset);
     // 되감기와 속도 변경에도 궤적이 동일하게 남는다.
     trail.update(1);
     if(!showTrail)return;
@@ -148,7 +155,7 @@ export async function studio(canvas:HTMLCanvasElement) {
   const camera=stage.camera;
   function select(c:Clip,draw:boolean) {
     if(current)stage.origin.remove(current.actor.object,current.trail.mesh);
-    const key=draw?'draw':c.cls;
+    const key=draw?c.cls+'-preview':c.cls;
     if(!cache.has(key))cache.set(key,model(c.cls,draw));
     current=cache.get(key)!;
     stage.origin.add(current.actor.object,current.trail.mesh);
@@ -158,15 +165,15 @@ export async function studio(canvas:HTMLCanvasElement) {
     view=v; distance=1; tilt=.14;
     yaw=({three:.65,front:0,side:Math.PI/2,back:Math.PI,game:Math.PI,free:yaw})[v];
   }
-  function render(c:Clip,t:number,trail:boolean){
+  function render(c:Clip,t:number,trail:boolean,walkOffset:number){
     stage.resize();
-    current!.show(c,t,trail);
+    current!.show(c,t,trail,walkOffset);
     if(view==='game'){
       const zoom=c.mode==='full' ? chargeZoom(c.sample(t).level) : 0;
       rig.setYard(0,0,0,zoom);rig.snap();
     } else {
       // 검사 준비 자세에서 왼손과 칼집이 몸 뒤로 가려지지 않는 쪽을 쓴다.
-      if(view==='three')yaw=c.cls==='sword'?-.38:.65;
+      if(view==='three')yaw=c.cls==='sword'?-.38:c.cls==='archer'?1.84:.65;
       const h=c.cls==='priest'?1.32:c.cls==='mage'?1.17:1;
       camera.fov=32;camera.updateProjectionMatrix();
       const radius=distance*Math.max(c.cls==='sword'?5.25:c.cls==='archer'?5.8:7.1, (c.cls==='mage'?9.5:7.65)/camera.aspect);
