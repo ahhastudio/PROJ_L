@@ -6,6 +6,10 @@ import { studio, type View } from './studio';
 const by = (id:string) => document.getElementById(id)!;
 const input = (id:string) => by(id) as HTMLInputElement;
 const names = { sword:'검사',archer:'궁수',mage:'마법사',priest:'성직자' };
+const variants = {
+  sword:['발도 시안','기존 회전 베기'], archer:['활 모션 시안','기존 모션'],
+  mage:null, priest:['신의 심판','기존 회전 점프'],
+};
 const colors = { sword:'#ff8666',archer:'#89c96c',mage:'#bd94ed',priest:'#ffd267' };
 const canvas = by('stage') as HTMLCanvasElement;
 const seek = input('seek');
@@ -48,13 +52,13 @@ function change(keep=false) {
   mark('roster',hero);mark('mode',mode);mark('variant',draw?'draw':'base');
   by('name').textContent=names[hero];
   by('number').textContent='HERO  0'+(CLASS_ORDER.indexOf(hero)+1);
-  const archer=hero==='archer';
-  by('variant').hidden=hero!=='sword' && !archer;
-  by('variant').children[0].textContent=archer?'활 모션 시안':'발도 시안';
-  by('variant').children[1].textContent=archer?'기존 모션':'기존 회전 베기';
+  const labels=variants[hero];
+  by('variant').hidden=!labels;
+  labels?.forEach((text,i)=>by('variant').children[i].textContent=text);
+  by('trailLabel').textContent=hero==='priest' && draw ? '이펙트' : '잔상';
   input('trail').parentElement!.hidden=hero==='archer';
   timeline();
-  stage.select(active,(hero==='sword'||archer) && draw);
+  stage.select(active,!!labels && draw);
   dirty=true;
 }
 function play(on:boolean) {
@@ -74,7 +78,7 @@ function frame(){
   seek.value=String(t);
   by('track').style.setProperty('--pos',100*t/duration()+'%');
   const phase = active.sample(sampleTime).phase;
-  by('phase').textContent=phase;
+  by('phase').textContent=hero==='priest' && draw && phase==='차지' ? '기도' : phase;
   by('phase').dataset.strike=String(phase==='발사');
   by('time').textContent=t.toFixed(3)+' / '+duration().toFixed(3)+' s';
   dirty=false;
