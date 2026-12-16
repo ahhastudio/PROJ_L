@@ -1917,14 +1917,15 @@ export class Game {
     this.y = main.y;
     this.party.setPose(this.x, this.y, this.aim);
     this.party.setPosts(new Map(CLASS_ORDER.map((c) => [c, { ...sim.positionOf(c), facing: sim.facingOf(c) }])), sim.bearing);
-    const owned = this.ownedItems(), S = this.data.balance.raid.items.sprinkler;
+    const owned = this.ownedItems(), items = this.data.balance.raid.items;
     this.raidItems.keep(owned);
     for (const key of owned) {
       const at = sim.positionOf(key), facing = sim.facingOf(key), item = itemOf(key);
       this.raidItems.place(key, {
         ...at, facing,
         span: item === 'sofa' ? sim.sofaSpan(at.x, at.y, facing) ?? undefined : undefined,
-        radius: item === 'sprinkler' ? S.radius + S.radiusLevel * Math.max(0, (this.stats.items?.sprinkler ?? 1) - 1) : undefined,
+        radius: item === 'sprinkler' || item === 'fan' ? this.reachOf(key) : item === 'clock' ? items.clock.radius : undefined,
+        half: item === 'fan' ? items.fan.half : undefined,
       });
     }
   }
@@ -2122,7 +2123,6 @@ export class Game {
   private raidFrame(s: InputState, dt: number): void {
     const r = this.raid!;
     const sim = r.sim;
-    this.raidItems.update(dt, r.clock.fighting);
     if (r.clock.phase === 'overview') {
       const next = r.clock.update(dt, sim.outcome);
       if (next === 'place') this.placeFrame(r);
@@ -2191,6 +2191,7 @@ export class Game {
         }
       }
     }
+    this.raidItems.update(dt, r.clock.fighting, sim.time + r.stepper.alpha * r.stepper.step);
     this.effects.sync(sim.projectiles);
     if (r.clock.fighting) r.info = nearestRaider(sim.monsters, this.x, this.y);
     const entered = r.clock.update(dt, sim.outcome);
@@ -2211,7 +2212,7 @@ export class Game {
     this.effects.onEvent(e, sim.projectiles);
     this.relicNotice(e, this.stats);
     if (e.type === 'item') {
-      this.raidItems.onEvent(e);
+      this.raidItems.onEvent(e, sim.time);
       if (e.act === 'ring') this.audio.play('warning', .3, 1.6);
       if (e.act === 'blast') {
         this.horde.exploded(e.x, e.y, e.radius ?? 3);
