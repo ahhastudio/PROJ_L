@@ -453,6 +453,23 @@ describe('습격·엔딩 흐름', () => {
     expect(c.phase).toBe('done');
   });
 
+  it('전장 확인과 카메라 이동 중에는 배치 시간이 흐르지 않는다', () => {
+    const c = new RaidClock(2, 1, 45, .75);
+    expect(c.update(60, 'ongoing')).toBeNull();
+    expect(c.phase).toBe('overview');
+    expect(c.overview).toBe(1);
+    c.ready();
+    c.update(.375, 'ongoing');
+    expect(c.overview).toBeCloseTo(.5);
+    c.ready();
+    expect(c.update(.375, 'ongoing')).toBe('place');
+    expect(c.placeLeft).toBe(45);
+    expect(c.overview).toBe(0);
+    c.ready();
+    expect(c.update(0, 'ongoing')).toBe('warn');
+    expect(c.update(2, 'ongoing')).toBe('fight');
+  });
+
   it('동료가 있으면 배치부터: 시간이 다 되거나 준비를 마치면 경고', () => {
     const c = new RaidClock(2, 1, 10);
     expect(c.phase).toBe('place');

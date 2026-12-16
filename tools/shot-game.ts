@@ -181,6 +181,8 @@ const gameMapPause: Scenario = async ctx => {
     game.debugProgress({ bestDistance: 1000, runs: 20, raidPending: true, cooldowns: { sword: 40 } });
     game.debugFire(0, 1, -.26);
   });
+  await deployRaid(ctx);
+  await page.locator('.place-go').click();
   await waitState(ctx, '습격 전투', s => s.raid?.phase === 'fight');
   await page.keyboard.press('KeyM');
   const paused = await state(page);
@@ -986,6 +988,13 @@ async function snapFrozen(ctx: ScenarioCtx, shot: string): Promise<void> {
 }
 
 /** 배치 화면: 동료 하나를 끌어 빈 땅에 놓은 뒤 [시작]. 놓을 수 있는 곳을 몇 군데 시도한다. */
+async function deployRaid(ctx: ScenarioCtx): Promise<DebugState> {
+  const overview = await waitState(ctx, '전장 확인', s => s.raid?.phase === 'overview');
+  check(ctx, overview.raid?.time === 0 && overview.suspended, '전장 확인 중에는 적이 움직이지 않는다');
+  await ctx.page.locator('.place-go').click();
+  return waitState(ctx, '배치', s => s.raid?.phase === 'place');
+}
+
 async function placeParty(ctx: ScenarioCtx): Promise<void> {
   const { page } = ctx;
   await frames(ctx, 2);
@@ -1025,8 +1034,8 @@ async function enterRaid(ctx: ScenarioCtx, speed: number): Promise<DebugState> {
   await untilResult(ctx);
   // 경고(게임 시간 2초)를 폴링 사이에 놓치지 않게 프레임 dt를 잠깐 작게 고정한다
   await page.evaluate(() => window.__game!.debugFrameDt(0.04));
-  const pl = await waitState(ctx, '판이 끝나면 습격', (s) => s.mode === 'raid' && s.raid !== null);
-  if (pl.raid?.phase === 'place') await placeParty(ctx);
+  await deployRaid(ctx);
+  await placeParty(ctx);
   const w = await waitState(ctx, '습격 경고', (s) => s.raid?.phase === 'warn');
   check(ctx, w.raid?.phase === 'warn' && !w.treeOpen && !w.suspended, `습격 준비가 됐으면 결과 뒤에 트리 대신 습격 경고 (${w.raid?.phase})`);
   check(ctx, (await hudText(ctx, '.hud-alert')).length > 0 && await visible(ctx, '.hud-alert.on'), "'습격!' 경고가 보인다");
@@ -1259,6 +1268,8 @@ const gameKnights: Scenario = async (ctx) => {
   await page.evaluate(() => { window.__game!.debugProgress({ foePending: 'knights' }); window.__game!.debugRaidCount(4000); window.__game!.debugFire(Math.PI, 1, -0.26); });
   await untilResult(ctx);
   await page.evaluate(() => window.__game!.debugFrameDt(0.1));
+  await deployRaid(ctx);
+  await ctx.page.locator('.place-go').click();
   const w = await waitState(ctx, '기사단 경고', (s) => s.raid?.phase === 'warn');
   check(ctx, w.foe === 'knights' && w.raid?.left === 4000, `시험용 기사 4000명 (${w.raid?.left})`);
   await snap(ctx, 'game-knights-warn');
@@ -1278,8 +1289,9 @@ const gameCastleFall: Scenario = async (ctx) => {
   await page.evaluate(() => window.__game!.debugFreezeAtEnding(2.6));
   await page.waitForFunction(() => window.__shotFreeze === true, undefined, { timeout: WAIT_MS, polling: 1000 });
   await snapFrozen(ctx, 'game-castle-fall1');
-  const pl = await waitState(ctx, '모든 기사단', (s) => s.foe === 'allKnights');
-  if (pl.raid?.phase === 'place') await placeParty(ctx);
+  const pl = await deployRaid(ctx);
+  check(ctx, pl.foe === 'allKnights', '모든 기사단');
+  await placeParty(ctx);
   await page.evaluate(() => window.__game!.debugFrameDt(0.1));
   await waitState(ctx, '기사가 다가온다', (s) => s.mode !== 'raid' || (s.raid?.nearest ?? 999) < 85);
   await snap(ctx, 'game-knights-all');
@@ -1313,8 +1325,8 @@ const gameDragonRaid: Scenario = async (ctx) => {
   await page.evaluate(() => { const g = window.__game!; g.debugAutoFire(false); g.debugRaidSpeed(2); g.debugProgress({ foePending: 'dragon' }); g.debugFire(1, 1, -0.26); });
   await untilResult(ctx);
   await page.evaluate(() => window.__game!.debugFrameDt(0.25));
-  const w = await waitState(ctx, '용', (s) => s.raid?.phase === 'fight' || s.raid?.phase === 'place');
-  if (w.raid?.phase === 'place') await placeParty(ctx);
+  const w = await deployRaid(ctx);
+  await placeParty(ctx);
   check(ctx, w.foe === 'dragon', '용의 습격');
   await waitState(ctx, '용이 다가온다', (s) => s.mode !== 'raid' || (s.raid?.time ?? 0) > 15);
   await snap(ctx, 'game-dragon-raid');

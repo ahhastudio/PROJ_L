@@ -1,4 +1,4 @@
-import { FLOOD_HZ, type FloodSetup } from './sim/flood';
+import { FLOOD_HZ, HALF as RAID_HALF, type FloodSetup } from './sim/flood';
 import { setLanguage, tr } from './i18n';
 // 게임 본체: 마당(걷기·조준·차지) → 판(기술 비행, 고정 간격 진행) → 결과 → 스킬트리 → 마당, 그리고 마당 ↔ 스킬트리.
 // 결과를 닫을 때 습격 준비가 됐으면 습격(경고 → 마당에서 연사 → 습격 결과 → 스킬트리), 처음 마왕을 쓰러뜨린 판 뒤에는 엔딩.
@@ -340,7 +340,6 @@ export class Game {
   private readonly resetSlots = new Set<ClassId>();
   private resetBow = false;
   private readonly reportedAchievements = new Set<string>();
-  private lastOrder = -1;
   /** 지금(또는 마지막) 결과 패널이 보여 주는 것 */
   private resultKind: ResultKind = 'run';
   /** 엔딩이 시작된 뒤 흐른 실제 초(엔딩이 아니면 -1) */
@@ -694,7 +693,9 @@ export class Game {
     const mode = this.flow.mode;
     if (mode === 'tree') return;          // 트리가 열린 동안 게임은 멈춘다(집 정리 시간도)
     this.fxDt = dt;
-    tickCooldowns(this.progress, dt);     // 실제 시간(판의 배속과 무관)
+    // 전장을 살펴보는 동안은 기한이 없다. 기다려서 재사용 대기·청소 시간을 줄이지 않는다.
+    const reviewing = this.raid?.clock.phase === 'overview';
+    if (!reviewing) tickCooldowns(this.progress, dt);
     if (mode !== 'yard') { this.companionSim.wake(); this.party.setResting(false); this.party.setLoafing(false); }
     if (mode === 'yard') this.yardFrame(s, dt);
     else if (mode === 'run') this.runFrame(s, dt);
@@ -703,14 +704,14 @@ export class Game {
     if (this.finale || this.raidOrder) return;
     this.yardTally.tick(dt, this.stowed.length > 0);
     this.stowedFrame(dt);
-    this.cleanupFrame(dt);
+    if (!reviewing) this.cleanupFrame(dt);
 
     this.coins.update(dt);
     const hud = buildHudView({
       mode: this.flow.mode, bearing: this.viewBearing, progress: this.progress, fog: this.fog, stats: this.stats,
       unlocked: this.unlocked, charge: this.charge, pitch: this.flow.mode === 'raid' ? 0 : this.pitch,
       run: this.run ? { kills: this.run.kills, gold: this.run.gold, lead: this.run.sim.leadDistance(), fastForward: 1, life: this.run.sim.life() } : null,
-      raid: this.raid?.info ?? null, house: this.raid?.sim.house, fence: this.raid?.sim.fence, placing: this.flow.mode === 'raid' && this.raid?.clock.phase === 'place', joined: this.pick.joined, fresh: [...this.fresh],
+      raid: this.raid?.info ?? null, house: this.raid?.sim.house, fence: this.raid?.sim.fence, placing: this.raidPlace.isOpen, joined: this.pick.joined, fresh: [...this.fresh],
     }, this.data);
     hud.gold = Math.max(0, hud.gold - this.coins.flow.pending);      // 날아가는 금화는 닿을 때 더해 보인다
     hud.level = playerLevel(this.progress);
@@ -1793,19 +1794,21 @@ export class Game {
     return true;
   }
 
-  /** flood 미리보기에서는 기사단 맵도 명령 장면을 보여 주고 원래의 진입 방식을 유지한다. */
-  private startRaid(immediate = false): void {
+  /** 이번 습격의 명령을 한 번만 보여 준다. 첫 피격 만화가 이미 명령을 담고 있으면 그 장면을 쓴다. */
+  private startRaid(immediate = false, orderShown = false): void {
     this.input.suspend();
-    const p = this.progress;
-    if (this.playLandmark(() => this.startRaid(immediate))) return;
-    const repeat = this.lastOrder === p.raidsCleared;
-    if (repeat || (!this.opts.flood && (p.foePending || p.demonLordDefeated))) {
-      this.enterRaid(immediate);
-      return;
-    }
     this.input.releasePointer();
-    this.lastOrder = p.raidsCleared;
-    this.raidOrder = { scene: new RaidOrder(this.uiRoot, this.audio, tr), resume: () => this.enterRaid(immediate) };
+    const p = this.progress, foe = p.foePending;
+    const story = foe === 'knights' || foe === 'allKnights' ? 'kingdom' : foe;
+    const pending = nextLandmark(p);
+    if (pending && this.playLandmark(() => this.startRaid(immediate, orderShown || pending === story))) return;
+    const resume = () => this.enterRaid(immediate);
+    if (!this.opts.flood && (orderShown || (!story && p.demonLordDefeated))) { resume(); return; }
+    // 재습격은 업적 기록을 건드리지 않고 해당 세력의 만화만 재생한다.
+    const scene = story && !this.opts.flood
+      ? new LandmarkComic(this.uiRoot, this.audio, tr, story, foe === 'allKnights')
+      : new RaidOrder(this.uiRoot, this.audio, tr);
+    this.raidOrder = { scene, resume };
   }
 
   /** 연출이 끝난 뒤에만 적을 소집하고 배치·경고·전투 시계를 시작한다. */
@@ -1835,10 +1838,9 @@ export class Game {
     this.input.setFreeCursor(true);
     this.input.setTouchButtons({ fire: false, tree: false });
     this.charge = this.zoom = 0;
-    const placing = this.stats.active.length > 0 || this.ownedItems().length > 0;
     const clock = immediate
       ? new RaidClock(0, b.raid.lingerSeconds)
-      : new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds, placing ? b.raid.placeSeconds : 0);
+      : new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds, b.raid.placeSeconds, .75);
     const stepper = new FixedStepper(1 / FLOOD_HZ, 4);
     this.raidFront = 110;
     this.raid = { sim, clock, stepper, pullback: immediate ? 1 : 0, info: null, paid: 0 };
@@ -1849,7 +1851,8 @@ export class Game {
     if (clock.fighting) {
       this.input.resume();
       this.raidCamera();
-    } else if (placing) {
+    } else {
+      this.raidZoom = 1;
       const who = (): Placeable[] => [...this.stats.active, ...this.ownedItems()];
       const save = () => { p.raidLayouts[sim.mapId] = sim.layout(); saveProgress(this.kv, p); };
       const hover = (key: Placeable | null, x: number, y: number) => {
@@ -1891,8 +1894,9 @@ export class Game {
           } else if (sim.turn(key, spinBy(sim.facingOf(key), steps))) { this.placeParty(); save(); }
         },
         start: () => clock.ready(),
-      });
-    } else this.warnRaid();
+      }, sim.mapId, sim.monsters.length);
+      this.raidCamera();
+    }
   }
 
   /** 주인공도 배치한 자리에서 조준하고 발사한다. */
@@ -1987,19 +1991,32 @@ export class Game {
       return v.z > 1 ? -Infinity : v.y;
     };
     pose(0);
-    if (houseY() <= HOUSE_LOW) return;
-    let lo = 0, hi = 40 + 160 * z;
-    for (let k = 0; k < 14; k++) {
-      const mid = (lo + hi) / 2;
-      pose(mid);
-      if (houseY() > HOUSE_LOW) lo = mid; else hi = mid;
+    if (houseY() > HOUSE_LOW) {
+      let lo = 0, hi = 40 + 160 * z;
+      for (let k = 0; k < 14; k++) {
+        const mid = (lo + hi) / 2;
+        pose(mid);
+        if (houseY() > HOUSE_LOW) lo = mid; else hi = mid;
+      }
+      pose(hi);
     }
-    pose(hi);
+    // 실제 배치 시점에서 전경까지 보간한다. 좌우 반전과 침공 방향도 전투와 같다.
+    const overview = this.raid!.clock.overview;
+    if (overview > 0) {
+      const half = RAID_HALF + 18;
+      const height = half / Math.tan(this.data.balance.camera.fovYard * Math.PI / 360)
+        / Math.min(1, this.stage.camera.aspect);
+      const center = RAID_HALF - front - 8;
+      this.poseLook.lerp(this.padAt.set(fx*center, 0, -fy*center), overview);
+      this.poseEye.lerp(this.padAt.set(fx*(center-18), height, -fy*(center-18)), overview);
+      this.rig.setStatic(this.poseEye, this.poseLook, fx * front, fy * front, true);
+      this.rig.snap();
+    }
   }
 
   /** 습격 중 휠과 두 손가락 벌리기로 화면을 당기고 민다. */
   private bindRaidZoom(): void {
-    const on = () => this.flow.mode === 'raid' && !!this.raid && !this.worldMap.isOpen && !this.codex.isOpen;
+    const on = () => this.flow.mode === 'raid' && !!this.raid && this.raid.clock.phase !== 'overview' && !this.worldMap.isOpen && !this.codex.isOpen;
     const set = (z: number) => { this.raidZoom = Math.min(RAID_ZOOM_MAX, Math.max(RAID_ZOOM_MIN, z)); };
     window.addEventListener('wheel', e => {
       if (!on()) return;
@@ -2097,6 +2114,16 @@ export class Game {
     const r = this.raid!;
     const sim = r.sim;
     this.raidItems.update(dt, r.clock.fighting);
+    if (r.clock.phase === 'overview') {
+      const next = r.clock.update(dt, sim.outcome);
+      if (next === 'place') this.placeFrame(r);
+      else if (next === 'warn') this.warnRaid();
+      else {
+        this.raidPlace.approach(r.clock.overview);
+        this.raidCamera();
+      }
+      return;
+    }
     if (r.clock.phase === 'place') {
       this.placeFrame(r);
       if (r.clock.update(dt, sim.outcome) === 'warn') this.warnRaid();
@@ -2346,7 +2373,6 @@ export class Game {
     delete this.progress.codexOrder;
     this.tracked = undefined;
     Object.assign(this.progress, fresh);
-    this.lastOrder = -1;
     if (this.opts.fullTest) this.prepareFullTest();
     this.fog = loadFog('', this.data);
     this.trail = new TrailReveal();
@@ -2388,7 +2414,7 @@ export class Game {
     if (this.worldMap.isOpen) { this.closeMap(); return; }
     if (this.codex.isOpen) return;
     // 배치 화면은 이미 게임 입력을 잠갔다. 제목·결과·연출과는 지도를 겹치지 않는다.
-    if (this.title || this.flow.mode === 'tree' || (this.input.isSuspended && !this.raidPlace.isOpen)) return;
+    if (this.title || this.flow.mode === 'tree' || this.raid?.clock.phase === 'overview' || (this.input.isSuspended && !this.raidPlace.isOpen)) return;
     this.input.suspend();
     this.input.releasePointer();
     this.raidPlace.setPaused(true);
