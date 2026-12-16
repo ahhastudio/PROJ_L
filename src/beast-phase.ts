@@ -1,12 +1,12 @@
 import { chaseView, TEAM_SIDE } from './chase';
 import type { ClassId } from './sim/types';
 
-// 합동기 신수 연출의 박자: 신수가 하나씩 튀어나온다 → 다 같이 달린다 → 빛으로 풀린다 → 나선으로 꼬인다. 실제 시간(초)만으로 정해진다.
+// 합동기 신수 연출의 박자: 신수가 하나씩 튀어나온다 → 빛을 두르고 날아간다 → 모인다 → 나선으로 꼬인다. 실제 시간(초)만으로 정해진다.
 
 /** 신수 하나를 비추는 시간(초). */
 export const SOLO_SECONDS = 0.6;
-/** 다 같이 나온 뒤: 달리기 / 빛으로 변하기 / 나선으로 꼬이기가 끝나는 때, 꼬이기 시작하는 때(초). */
-const RUN_END = .55;
+/** 다 같이 나온 뒤: 직진 / 궤도 진입 / 나선으로 꼬이기가 끝나는 때, 꼬이기 시작하는 때(초). */
+const STRAIGHT_END = .55;
 const LIGHT_END = 1.18;
 const TWIST_FROM = .735;
 const TWIST_END = 1.46;
@@ -15,9 +15,9 @@ const GROUP_SECONDS = 1.78;
 /** 다 같이 나온 뒤 카메라가 발사 사선에 도달한 때(초). */
 const CAMERA_AIM = 1.16;
 
-/** 나란히 달리던 시점부터 회전한다. 발사 시각에 따라 진입 각도가 바뀌지 않는다. */
+/** 직진이 끝나면 회전한다. 발사 시각에 따라 진입 각도가 바뀌지 않는다. */
 export const orbitSpin = (seconds: number, count: number): number =>
-  Math.max(0, seconds - count * SOLO_SECONDS - RUN_END) * 6;
+  Math.max(0, seconds - count * SOLO_SECONDS - STRAIGHT_END) * 6;
 
 /** 신수 count마리의 연출 길이(초). */
 export const SQUAD_MERGE = 2.28;
@@ -30,7 +30,7 @@ const ramp = (a: number, b: number, s: number): number => {
   return k * k * (3 - 2 * k);
 };
 
-/** 대열이 빛으로 바뀔 때까지 보폭을 지키고 나선이 완성되며 비행 속도로 가속한다. */
+/** 빛줄기가 모일 때까지 속도를 유지하고 나선이 완성되며 비행 속도로 가속한다. */
 export function squadRelease(seconds: number): number {
   const k = ramp(SQUAD_MERGE + .18, beastSeconds(4, true), seconds);
   return k * k;
@@ -40,7 +40,7 @@ export function squadRelease(seconds: number): number {
 export interface BeastPhase { solo: number; shot: number; grow: number; light: number; twist: number; dash?: number; }
 
 export function beastPhase(seconds: number, count: number, squad = false): BeastPhase {
-  // 네 칸을 뚫고 나온 신수가 한 대열로 달리다가 발사 각도에서 합친다.
+  // 네 칸을 뚫고 나온 신수가 빛을 두르고 날아가다 발사 각도에서 합친다.
   if (squad) return {
     solo: -1, shot: 0, grow: 1, dash: ramp(0, .69, seconds), light: ramp(SQUAD_MERGE, SQUAD_MERGE + .59, seconds),
     twist: ramp(SQUAD_MERGE + .22, beastSeconds(count, true), seconds),
@@ -50,7 +50,7 @@ export function beastPhase(seconds: number, count: number, squad = false): Beast
     const solo = Math.min(count - 1, Math.floor(s / SOLO_SECONDS)), t = s - solo * SOLO_SECONDS;
     return { solo, shot: t / SOLO_SECONDS, grow: ramp(-0.1, 0.12, t), light: 0, twist: 0 };
   }
-  return { solo: -1, shot: 0, grow: ramp(-0.12, 0.2, g), light: ramp(RUN_END, LIGHT_END, g), twist: ramp(TWIST_FROM, TWIST_END, g) };
+  return { solo: -1, shot: 0, grow: ramp(-0.12, 0.2, g), light: ramp(STRAIGHT_END, LIGHT_END, g), twist: ramp(TWIST_FROM, TWIST_END, g) };
 }
 
 /** 홀로 비출 때의 카메라(신수마다): 도는 각(π의 몇 배, 1이면 바로 뒤), 거리, 높이(m). */
@@ -58,7 +58,7 @@ const SHOTS: Record<ClassId, readonly [number, number, number]> = { sword: [0.64
 
 /**
  * 신수를 따라가는 카메라의 자리(기술 기준 앞 ahead, 오른쪽 right, 위 up m)와 바라보는 앞쪽 거리 look.
- * 가는 쪽이 늘 화면 앞이게 옆 뒤에서 하나씩 비추고, 다 같이 달릴 때 추적 구도로 끝난다.
+ * 가는 쪽이 늘 화면 앞이게 옆 뒤에서 하나씩 비추고, 빛줄기가 모일 때 추적 구도로 끝난다.
  */
 export function beastCamera(seconds: number, beasts: readonly ClassId[], squad = false, aspect = Infinity): { ahead: number; right: number; up: number; look: number; lookY: number } {
   const portrait = Math.max(1, 1.2 / aspect);
@@ -66,7 +66,7 @@ export function beastCamera(seconds: number, beasts: readonly ClassId[], squad =
     const turn = ramp(.4, SQUAD_AIM, seconds);
     const merge = ramp(SQUAD_AIM, beastSeconds(beasts.length, true), seconds);
     const chase = chaseView(0);
-    // 정면으로 뛰어드는 동안 낮게 붙고, 측면을 지나 추적 구도에 도달하면 더 돌지 않는다.
+    // 정면에서 날아오는 동안 낮게 붙고, 측면을 지나 추적 구도에 도달하면 더 돌지 않는다.
     const angle = Math.PI * turn + .16 * Math.sin(2 * Math.PI * turn)
       - Math.atan(TEAM_SIDE) * ramp(.5, 1, turn);
     const side = Math.sin(angle), profile = Math.sin(Math.PI * turn);

@@ -48,6 +48,9 @@ export interface HudLandmark {
   reachable: boolean;           // 지금 힘으로 닿는 거리면 밝게
 }
 
+type RaidSlot = ClassId | 'pillow' | 'clock';
+type AttackTimer = { left: number; total: number; ringing?: boolean };
+
 export interface HudView {
   /** yard: 마당(게이지·슬롯·조준점), run: 추적 중(기술 위치·판 중 처치/골드), hidden: HUD 전체 숨김(결과·트리 패널 등) */
   phase: 'yard' | 'run' | 'hidden';
@@ -113,7 +116,7 @@ export interface HudView {
   codexNew?: boolean;
   hint?: string;
   guardianCut?: number;
-  raid?: { left: number; distance: number; house: number; fence?: number | null } | null;
+  raid?: { left: number; distance: number; house: number; fence?: number | null; timers?: Map<RaidSlot, AttackTimer[]> } | null;
 }
 
 
@@ -214,6 +217,7 @@ export class Hud {
   private lastBearing = 0;
   private readonly proc: HTMLElement;
   private readonly raidHealth: HTMLElement;
+  private readonly attackMeters = new Map<RaidSlot, { box: HTMLElement; label: HTMLElement; bars: HTMLElement[] }>();
   private procUntil = 0;
   private procPriority = 0;
   private passedBest = false;
@@ -310,6 +314,17 @@ export class Hud {
       box.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onSlot?.(i); });
     });
     this.slots = slots;
+    for (const id of [...CLASS_ORDER, 'pillow', 'clock'] as const) {
+      const tower = id === 'pillow' || id === 'clock';
+      const box = tower ? el('div', 'raid-tower hud-off', row) : slots[id].box;
+      if (tower) {
+        box.append(skillEmblem('item_' + id));
+        bindAria(box, id === 'pillow' ? 'Pillow Cannon' : 'Alarm Clock');
+      }
+      const meter = el('div', 'raid-reload', box);
+      const bars = Array.from({ length: tower ? 3 : 1 }, () => el('i', '', meter));
+      this.attackMeters.set(id, { box, bars, label: el('b', '', meter) });
+    }
     this.raidHealth = el('div', 'defense-meter', this.top);
     this.proc = el('div', 'hud-relic', right);
     this.proc.setAttribute('role', 'status');
@@ -439,7 +454,8 @@ export class Hud {
     this.updateTeam(v);
     if (!yard) return;
     const c = Math.min(1, Math.max(0, Number.isFinite(v.charge) ? v.charge : 0));
-    setShown(this.charge, c > 0);
+    this.updateAttackMeters(raid?.timers);
+    setShown(this.charge, c > 0 && !raid?.timers);
     if (c > 0) setText(this.chargeText, c >= 1 ? tr('MAX!') : `${Math.floor(c * 100)}%`);
     this.crosshair.classList.toggle('targeted', !!v.onTarget);
     this.crosshair.classList.toggle('charging', c > 0);
@@ -476,6 +492,34 @@ export class Hud {
       if (s.box.getAttribute('aria-pressed') !== String(selected)) s.box.setAttribute('aria-pressed', String(selected));
       setText(s.sub, state === 'cleaning' ? formatSeconds(v.cleanupRemaining) 
         : cool ? formatSeconds(cool.seconds) : '');
+    }
+  }
+
+  /** 아래 막대는 개별 공격, 초상화 안의 기존 테두리는 합동기 대기 시간. */
+  private updateAttackMeters(timers?: Map<RaidSlot, AttackTimer[]>): void {
+    if (!timers && !this.bottom.classList.contains('fighting')) return;
+    this.bottom.classList.toggle('fighting', !!timers);
+    for (const [id, m] of this.attackMeters) {
+      const group = timers?.get(id);
+      if (id === 'pillow' || id === 'clock') setShown(m.box, !!group);
+      m.box.classList.toggle('timed', !!group);
+      if (!group) continue;
+      let next = group[0];
+      m.bars.forEach((bar, i) => {
+        const t = group[i];
+        setShown(bar, !!t);
+        if (!t) return;
+        // 여러 대면 울리는 자명종을 우선하고, 같은 상태끼리는 가장 빠른 한 대의 시간을 쓴다.
+        if (!!t.ringing !== !!next.ringing ? t.ringing : t.left < next.left) next = t;
+        const fill = Math.max(0, 1 - t.left / Math.max(.001, t.total));
+        bar.style.setProperty('--loaded', Math.round(100 * fill) + '%');
+        bar.classList.toggle('armed', t.left <= 0);
+        bar.classList.toggle('ringing', !!t.ringing);
+      });
+      m.label.classList.toggle('ringing', !!next.ringing);
+      m.label.classList.toggle('armed', next.left <= 0);
+      const s = Math.ceil(next.left * 10) / 10;
+      setText(m.label, (next.ringing ? '! ' : '') + (s > 0 ? s.toFixed(1) + 's' : '✓'));
     }
   }
 

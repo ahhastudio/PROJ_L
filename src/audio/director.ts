@@ -1,4 +1,4 @@
-import { TRIO_STRIKES } from '../spectacle';
+import { SQUAD_CUT, TRIO_STRIKES } from '../spectacle';
 import { SOLO_SECONDS } from '../beast-phase';
 import type { Attacker, ClassId } from '../sim/types';
 import type { Cue, SoundOutput } from './mixer';
@@ -7,7 +7,7 @@ const calls = { sword: 'tiger', archer: 'dragon', mage: 'phoenix', priest: 'tort
 const cuts: Record<number, [number, Cue][]> = {
   2: [[.26, 'echo'], [.58, 'lock'], [.78, 'roar']],
   3: [[TRIO_STRIKES[0], 'rush'], [TRIO_STRIKES[1], 'rush'], [TRIO_STRIKES[2], 'roar']],
-  4: [[.23, 'echo'], [.53, 'lock'], [.79, 'roar']],
+  4: [[.19, 'echo'], [SQUAD_CUT.eyes, 'lock'], [SQUAD_CUT.cry, 'roar']],
 };
 const weight = { hit: .14, pop: .27, boss: .53, wood: .21, stone: .17, house: .4, pulse: .24, blast: .39 };
 export type Impact = keyof typeof weight;

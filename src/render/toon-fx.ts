@@ -99,6 +99,48 @@ void main() {
   return m;
 }
 
+/** 몸 뒤에서만 흐르는 속성 잔광. 시선에 수직으로 폭을 잡아 측면에서도 얇아지지 않는다. */
+export function makeGuardianTrail(color: number): THREE.Mesh {
+  const trail = new THREE.Mesh(new THREE.PlaneGeometry(1,1), new THREE.ShaderMaterial({
+    uniforms: { uTime: fxTime, uTint: { value: new THREE.Color(color) } },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: `#include <common>
+#include <logdepthbuf_pars_vertex>
+varying vec2 vTrail;
+void main() {
+  vTrail = vec2(uv.x,uv.y*2.-1.);
+  vec3 axis = modelViewMatrix[2].xyz;
+  vec3 across = cross(normalize(axis),normalize(-modelViewMatrix[3].xyz));
+  across /= max(.08,length(across));
+  vec4 mv = modelViewMatrix[3];
+  mv.xyz += axis * (uv.x*16.) + across * (vTrail.y*3.4*length(modelViewMatrix[0].xyz));
+  gl_Position = projectionMatrix*mv;
+  #include <logdepthbuf_vertex>
+}`,
+    fragmentShader: `#include <common>
+#include <logdepthbuf_pars_fragment>
+varying vec2 vTrail;
+uniform vec3 uTint;
+uniform float uTime;
+void main() {
+  float t = vTrail.x;
+  float y = vTrail.y/(1.-.82*t);
+  float flow = t*19.-uTime*17.;
+  float d = abs(y+.026*sin(flow));
+  float flare = exp(-d*d*3.7);
+  float core = 1.-smoothstep(.08,.24,d+.04*sin(flow*1.3));
+  float lines = 1.-smoothstep(.012,.058,abs(d-.47-.05*sin(flow*.5)));
+  lines *= smoothstep(-.45,.64,sin(flow+4.*y));
+  float a = (flare*.8 + lines + core)*smoothstep(0.,.12,t)*(1.-smoothstep(.26,1.,t));
+  gl_FragColor = vec4(mix(uTint,vec3(1.),.94*max(core,lines)),min(.93,a));
+  #include <logdepthbuf_fragment>
+  #include <colorspace_fragment>
+}`,
+  }));
+  trail.frustumCulled = false;
+  return trail;
+}
+
 /** 굵은 빛줄기: 둥근 머리(-z), 뒤로 가늘어지다 불길처럼 갈라지는 줄기. 흰 심에서 바깥으로 색이 나뉘고 결이 뒤로 흐른다. */
 export function makeBeam(c: FxColors, length: number, tailScale = { value: 1 }, impactAge = { value: 0 }): THREE.Mesh {
   const pts: THREE.Vector2[] = [];
@@ -112,18 +154,19 @@ void main() {
   vec3 q = position;
   // 긴 합체 광선은 카메라와의 거리와 화각이 달라져도 화면 짧은 변 기준으로 같은 굵기다.
   // 송곳 머리와의 접점 및 뒤로 사라지는 끝부분은 기존 형상을 살린다.
-  float contact = smoothstep(.08,.62,uImpactAge);
+  float contact = smoothstep(.0,.36,uImpactAge);
   if ((q.z > 0. || contact > 0.) && uTailScale > 1.) {
     float tail = max(0., q.z) / uLength;
     if (q.z > 0.) q.z *= uTailScale;
     float depth = -(modelViewMatrix[3].z + modelViewMatrix[2].z * q.z);
     float lens = max(projectionMatrix[0][0], projectionMatrix[1][1]);
     float unit = max(.0001, length(modelViewMatrix[0].xyz));
-    float radius = min(1.32, .16 * max(0.,depth) / (lens * unit));
+    float radius = min(1.42, .20 * max(0.,depth) / (lens * unit));
     float join = smoothstep(1.,4.,uTailScale) * mix(smoothstep(.0,.07,tail), 1., contact);
     // 카메라가 확대돼도 몸통을 덮는 반경을 지킨다. 얼굴이 재로 흩어질 때 빛이 솟구친다.
     float surge = smoothstep(1.55,2.86,uImpactAge);
-    float width = 6.7 + 1.5*smoothstep(.58,1.65,uImpactAge) + 14.*surge;
+    // 머리가 지나가기 전에 꼬리가 양 뿔·망토와 발끝까지 덮는다.
+    float width = 16.5 + 2.*smoothstep(.36,1.65,uImpactAge) + 12.*surge;
     radius = mix(radius, max(radius, width / unit), contact);
     float taper = q.z <= 0. ? length(q.xy) : 1.-(1.-contact)*smoothstep(.38,1.,tail);
     q.xy = mix(q.xy, normalize(q.xy) * radius * taper, join);
@@ -133,7 +176,7 @@ void main() {
 uniform float uLength, uImpactAge;
 void main() {
   // 마왕을 관통할 때는 끝이 갈라지지 않고 온전한 줄기가 계속 흐른다.
-  float tail = clamp(vP.z / uLength, 0.0, 1.0) * (1.-smoothstep(.08,.62,uImpactAge));
+  float tail = clamp(vP.z / uLength, 0.0, 1.0) * (1.-smoothstep(.0,.36,uImpactAge));
   float turn = atan(vP.y, vP.x);
   float torn = n3(vec3(cos(turn) * 1.6, sin(turn) * 1.6, vP.z * 0.55 - uTime * 9.0)) * 1.25 + 0.1 - smoothstep(0.2, 0.95, tail) * 1.2;
   if (torn < 0.0) discard;
@@ -182,8 +225,11 @@ function bladeGeometry(): THREE.BufferGeometry {
 function streakGeometry(): THREE.BufferGeometry {
   const pos: number[] = [], uv: number[] = [];
   for (const [x, z, y, len, w] of STREAKS) {
-    pos.push(x - w, y, z, x + w, y, z, x, y, z + len);
-    uv.push(0, 0, 1, 0, 0.5, 1);
+    // 끝으로 갈수록 가늘어지는 두 삼각형. 뒤쪽은 살짝 들려 낮은 각도에서도 보인다.
+    const tip = x * 1.14;
+    pos.push(x-w,y,z, x+w,y,z, tip+.003,y+.24,z+len,
+      x-w,y,z, tip+.003,y+.24,z+len, tip-.003,y+.24,z+len);
+    uv.push(0,0, 1,0, 1,1, 0,0, 1,1, 0,1);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -311,17 +357,33 @@ export function makeArrowhead(): THREE.Mesh {
 export function makeSlash(c: FxColors): THREE.Group {
   const group = new THREE.Group();
   group.add(
+    // 비행 중 양옆으로 흘러나가는 흰 심과 푸른 속도선.
     painted(streakGeometry(), c, 1, /* glsl */ `
   float t = vUv.y;
-  float spark = sin(t * 17.0 - uTime * 16.0 + vP.x * 23.0);
-  if (spark < -0.65 && t > 0.2) discard;
-  gl_FragColor = vec4(vUv.x < 0.3 ? uInk : spark > 0.33 ? uHot : uDeep, (1.0 - t) * (0.14 + 0.8 * uEnergy));`),
+  float dash = sin(vP.z * 2.7 - uTime * 31.0 + vP.x * 24.0);
+  float edge = abs(2.0*vUv.x-1.0);
+  if (dash < -.52 && t > .18) discard;
+  vec3 col = edge > .82 ? uDeep : edge > .5 ? uWarm : dash > -.1 ? uHot : uWarm;
+  gl_FragColor = vec4(col, (1.-smoothstep(.12,.95,t))*(.10+.78*uEnergy));`, /* glsl */ `
+  q.z += uv.y * (.72*sin(uTime*18.+position.x*11.));
+  q.x += uv.y * .045*cos(uTime*16.+position.x*12.);`),
+    // 두 줄의 부서진 초승달 잔상. 앞날은 수평을 지키고 잔상만 뒤로 흘려 보낸다.
+    painted(bladeGeometry(), c, 1, /* glsl */ `
+  float x = abs(vUv.x), v = vUv.y;
+  float flow = fract(uTime*3.8-v*1.72);
+  float dash = sin(x*17.-uTime*10.+v*4.);
+  if (flow > .20+.13*dash || x > .97-.14*v) discard;
+  vec3 ink = flow < .05 ? uDeep : flow < .17 ? uHot : uWarm;
+  gl_FragColor = vec4(ink, (.18+.72*uEnergy)*(1.-v)*(.72+.28*dash));`, /* glsl */ `
+  q.z = 1.32 + 1.48*position.x*position.x + uv.y*3.45;
+  q.y = -.21 + uv.y*.16;
+  q.x *= 1.+uv.y*.18;`),
     painted(bladeGeometry(), c, 2, /* glsl */ `
   float v = vUv.y, x = abs(vUv.x);
-  float phase = x * 14.0 - uTime * 7.0;
+  float phase = x * 14.0 - uTime * 14.0;
   float stroke = sin(phase) * 0.018;
   float tooth = sin(vUv.x * 32.0 + sin(phase)) * 0.032;
-  float tail = 0.62 + stroke + tooth + 0.23 * x * x;
+  float tail = 0.67 + stroke + tooth + 0.18 * x * x;
   float glint = smoothstep(0.87, 1.0, cos(phase * 0.41));
   vec3 col = uInk;
   float a = 1.0;
@@ -333,7 +395,7 @@ export function makeSlash(c: FxColors): THREE.Group {
     col = dash > 0.6 ? uHot : uWarm;
     a = 0.86 * uEnergy;
   } else if (v > 0.078 && v < tail - 0.082) {
-    float split = 0.235 + 0.08 * x + 0.044 * sin(x * 7.0 + v);
+    float split = 0.30 + 0.08 * x + 0.044 * sin(x * 7.0 + v);
     col = v < 0.135 ? uDeep : v < split ? uHot : v < tail - 0.26 ? uWarm : uDeep;
     if (abs(v - split - 0.085) < 0.016 && x > 0.12) col = uHot;
     if (v > tail - 0.21 && fract(vUv.x * 36.0 + v * 3.0) < 0.26) col = uInk;

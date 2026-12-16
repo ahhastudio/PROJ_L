@@ -162,7 +162,7 @@ function taperedTube(pts: THREE.Vector3[], radius: number, both = false): THREE.
 }
 
 /** 4인기는 합체 후 광선의 폭과 신수 궤도를 함께 넓힌다. */
-export const SQUAD_BEAM_WIDTH = 2.7, SQUAD_ORBIT = 4.25;
+export const SQUAD_BEAM_WIDTH = 3.35, SQUAD_ORBIT = 4.85;
 /** 합동기 나선 반지름(m)과 감긴 길이(m). */
 export const UNION_SPIRAL_RADIUS = 1.6;
 const UNION_INK = 0x2b1a20;

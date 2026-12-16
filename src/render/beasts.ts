@@ -1,11 +1,15 @@
-import { TIGER_GAIT, tortoiseGait, RUN_SCALE } from './guardian-gait';
+import { TIGER_GAIT, TORTOISE_GAIT, RUN_SCALE } from './guardian-gait';
 // 합동기의 사방신: 검사 백호, 궁수 청룡, 마법사 주작, 성직자 현무. 몸은 public/assets/beasts.glb(tools/bake-beasts.py).
-// 나란히 달리다가 빛으로 풀리며 가운데 나선의 자기 팔 자리로 모인다(박자는 src/beast-phase.ts). 앞은 -z.
+// 빛을 두르고 날아가며 나선의 자기 팔 자리로 모인다(박자는 src/beast-phase.ts). 앞은 -z.
 import * as THREE from 'three';
 import { CLASS_ORDER, type ClassId, type SpiritLevels } from '../sim/types';
 import type { BeastPhase } from '../beast-phase';
 import { bakedProp } from './prop-assets';
 import { glowTexture } from './toon';
+import { makeGuardianTrail } from './toon-fx';
+
+// 합동기에서는 네 발을 내뻗은 채 활공한다. 각성 장면과 단독 공격은 기존 보행을 쓴다.
+const FLIGHT_POSE: Record<ClassId, number> = { sword: .475, archer: .33, mage: .16, priest: .27 };
 
 export type BeastKind = 'tiger' | 'dragon' | 'phoenix' | 'tortoise';
 /** body 몸, accent 무늬·갈기, glow 테두리 빛, light 나선의 색, card 홀로 나올 때 뒤에 까는 만화 칸의 색, y 달리는 높이(기술 가운데 기준 m), move 꼭짓점 움직임(GLSL). */
@@ -28,7 +32,7 @@ export const BEASTS: Record<ClassId, BeastLook> = {
   },
   priest: {
     kind: 'tortoise', body: 0x24358f, accent: 0x2fd6bd, glow: 0x9fd0ff, light: 0x4a62e8, card: 0xf08a2c, y: -1.4,
-    move: tortoiseGait('uDash'),
+    move: TORTOISE_GAIT,
   },
 };
 
@@ -46,7 +50,7 @@ const VERTEX = (move: string, kind: BeastKind) => `
 #include <common>
 #include <logdepthbuf_pars_vertex>
 attribute vec3 color;
-uniform float uDash; uniform float uTime; uniform float uExpand; uniform float uLevel;
+uniform float uTime; uniform float uExpand; uniform float uLevel;
 varying float vAccent; varying vec3 vN; varying vec3 vView; varying vec3 vP;
 void main() {
   vec3 q = position;
@@ -69,7 +73,7 @@ void main() {
 const FRAGMENT = `
 #include <common>
 #include <logdepthbuf_pars_fragment>
-uniform float uLevel; uniform vec3 uEye; uniform vec3 uBody; uniform vec3 uAccent; uniform vec3 uGlow; uniform float uLight; uniform float uTime; uniform float uHull;
+uniform float uFlight; uniform float uLevel; uniform vec3 uEye; uniform vec3 uBody; uniform vec3 uAccent; uniform vec3 uGlow; uniform float uLight; uniform float uTime; uniform float uHull;
 varying float vAccent; varying vec3 vN; varying vec3 vView; varying vec3 vP;
 float n3(vec3 p) { return fract(sin(dot(floor(p), vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 void main() {
@@ -109,6 +113,13 @@ void main() {
   c = mix(c, uGlow, min(1.0, uLight * 0.68 + edge));
   c = mix(c, vec3(1.0, 0.92, 0.69), edge * 0.68);
   c = mix(c, mix(ink,ether,.53*spirit), uHull);
+  // 눈과 입은 선명하게 두고, 바깥 윤곽과 등 쪽으로만 빛을 두른다.
+  if (uFlight > 0.) {
+    float edgeLight = smoothstep(.2,.98,rim);
+    float back = smoothstep(-1.,3.8,vP.z);
+    float band = uHull > 0. ? .16+.7*back : .68*edgeLight+.38*back;
+    if (pigment != 2. && pigment != 6.) c += uGlow * band * uFlight;
+  }
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
 }`;
@@ -219,6 +230,7 @@ function drawArc(mesh: THREE.Mesh, x: number, y: number, z: number, p: BeastPhas
 
 interface Beast {
   arc?: THREE.Mesh;
+  trail?: THREE.Mesh;
   level: number;
   look: BeastLook; holder: THREE.Group; body: THREE.Mesh; aura: THREE.Sprite; uniforms: Record<string, THREE.IUniform>[];
 }
@@ -274,7 +286,7 @@ export class BeastPack {
         const u = {
           uBody: { value: new THREE.Color(look.body) }, uAccent: { value: new THREE.Color(look.accent) }, uGlow: { value: new THREE.Color(look.glow) },
           uLevel: { value: 5 }, uEye: { value: new THREE.Color({ sword: 0x28daff, archer: 0xffbc20, mage: 0xffc229, priest: 0x19ffb4 }[cls]) },
-          uLight: { value: 0 }, uTime: { value: 0 }, uDash: { value: 0 }, uExpand: { value: expand }, uHull: { value: hull },
+          uFlight: { value: 0 }, uLight: { value: 0 }, uTime: { value: 0 }, uExpand: { value: expand }, uHull: { value: hull },
         };
         uniforms.push(u);
         return new THREE.ShaderMaterial({
@@ -300,7 +312,6 @@ export class BeastPack {
   /** 신수 몸을 불러왔는가(못 불러왔으면 처음부터 나선만). */
   get ready(): boolean { return this.beasts.size === CLASS_ORDER.length; }
 
-  poseTime = 0;
   bodyOf(cls: ClassId) { return this.beasts.get(cls)?.body; }
 
   /** members: 합동기 참여자, open: 그중 신수가 열린 영웅(나머지는 빛 구슬로 함께 난다). */
@@ -315,6 +326,7 @@ export class BeastPack {
         for (const u of b.uniforms) u.uLevel.value = level;
       }
       if (b.arc) b.arc.visible = false;
+      if (b.trail) b.trail.visible = false;
     }
   }
 
@@ -341,23 +353,22 @@ export class BeastPack {
       b.aura.scale.setScalar(size * 6);
       b.aura.material.opacity = .14;
       for (const u of b.uniforms) {
-        u.uDash.value = 0;
+        u.uFlight.value = 0;
         u.uLight.value = .46 * (1 - amount);
         u.uTime.value = time;
       }
     }
   }
 
-  /** 4분할 칸에서 한 신수만 정면으로 달린다. 굵은 만화 테두리와 배경은 화면 셰이더가 그린다. */
-  portrait(cls: ClassId, seconds: number, levels?: SpiritLevels): void {
+  /** 분할 칸과 전투의 첫 프레임은 같은 자세를 쓴다. */
+  portrait(cls: ClassId, levels?: SpiritLevels): void {
     this.setMembers([cls], [cls], levels);
-    this.update({ solo: 0, shot: .5, grow: 1, light: 0, twist: 0 }, seconds, 0, 0, false);
+    this.update({ solo: 0, shot: .5, grow: 1, light: 0, twist: 0 }, FLIGHT_POSE[cls], 0, 0, false);
     this.splash.visible = false;
   }
 
   /** spin: 나선이 지금 돈 각도, radius: 나선 반지름(m), flies: 꼬인 뒤에도 나선을 이끌고 난다. */
   update(p: BeastPhase, time: number, spin: number, radius: number, flies: boolean, bodyHeight?: number): void {
-    this.poseTime = time;
     this.group.visible = p.light < 1 || p.twist < 1 || flies;
     this.splash.visible = p.solo >= 0;
     if (!this.group.visible) return;
@@ -367,28 +378,44 @@ export class BeastPack {
       const b = this.beasts.get(cls);
       if (!b) return;
       const mine = this.open.includes(cls);
-      const m = bodyMotion(b.look.kind, time, i);
+      const pose = flies ? FLIGHT_POSE[cls] : time;
+      const m = bodyMotion(b.look.kind, pose, flies ? 0 : i);
       const young = b.level < 5;
-      const hop = m.y + (young ? .16*Math.sin(time*4+i) : 0);
+      const hop = m.y + (young ? .16*Math.sin(pose*4+i) : 0);
+      // 합체 후에도 신수는 사라지지 않는다. 다리는 고정하고 빛과 꼬리깃만 뒤로 흐른다.
+      const flight = mine && flies ? (star ? p.grow : orbit ? 1 : THREE.MathUtils.smoothstep(p.dash ?? 1, 0, .76)) : 0;
+      const ground = cls === 'sword' || cls === 'priest';
       if (b.arc) b.arc.visible = false;
+      if (b.trail) b.trail.visible = false;
       for (const u of b.uniforms) {
-        u.uLight.value = flies ? p.light * (1 - p.twist) * (orbit ? .22 : 1) : p.light;
-        u.uTime.value = time;
-        u.uDash.value = n === 4 && open.length === 4 ? THREE.MathUtils.smoothstep(p.dash ?? 0, 0, .85) : 0;
+        u.uLight.value = flies ? 0 : p.light;
+        u.uFlight.value = flight;
+        u.uTime.value = pose + (!ground && flies ? flight * .038 * Math.sin(time * 6 + i) : 0);
       }
       b.holder.visible = star === undefined || cls === star;
       b.holder.rotation.set(m.pitch, m.yaw, m.roll);
+      if (flight > 0 && b.holder.visible) {
+        if (!b.trail) {
+          b.trail = makeGuardianTrail(b.look.light);
+          b.trail.renderOrder = SPLASH_ORDER + 3;
+          b.body.add(b.trail);
+        }
+        const size = (.39 + .61 * (b.level-1) / 4) * flight;
+        b.trail.visible = true;
+        b.trail.position.set(0, ground ? 1.6 : 0, -.9 * size);
+        b.trail.scale.set(size, size, size * (1 - .58*p.twist));
+      }
       if (cls === star) {
         // 홀로: 뒤에서 덮쳐들어 화면 가운데를 천천히 앞지른다
         const s = SOLO_SCALE * p.grow * (1 + 0.25 * Math.max(0, 1 - p.shot * 5));
         b.holder.position.set(0, b.look.y * 0.8 + hop, (1 - p.grow) * 9 + 0.8 - p.shot * 1.6);
-        b.body.visible = true;
+        b.body.visible = mine;
         b.body.scale.setScalar(s);
-        b.aura.visible = young;
-        if (young) {
+        b.aura.visible = young || flies;
+        if (b.aura.visible) {
           b.aura.position.y = cls === 'sword' || cls === 'priest' ? 1.95 : 0;
-          b.aura.scale.setScalar((4+b.level)*p.grow);
-          b.aura.material.opacity = .34+.08*Math.cos(time*5);
+          b.aura.scale.setScalar((5+b.level)*p.grow);
+          b.aura.material.opacity = .65+.06*Math.cos(time*5);
         }
         this.splash.position.set(0, b.look.y * 0.8 + 1.6, 0);
         const u = this.splash.material.uniforms;
@@ -397,20 +424,18 @@ export class BeastPack {
         u.uTime.value = time;
         return;
       }
-      // 달릴 때의 나란한 자리 → 나선의 자기 팔 자리
+      // 속성별 빛줄기가 합체하는 나선의 자리로 모인다.
       const gap = n > 2 ? 6.8 : 6;
       const lift = b.look.kind === 'phoenix' ? 6.6 : b.look.kind === 'dragon' ? 5.2 : 0;
       const lane = n === 4 ? SQUAD_LANE[cls] : undefined;
       const dash = lane ? p.dash ?? 1 : 1;
       const bound = Math.sin(Math.PI * dash);
       const air = b.look.kind === 'dragon' || b.look.kind === 'phoenix';
-      // 착지한 뒤에는 앞발이 바닥에 닿고, 나선으로 모이면서 다시 떠오른다.
-      const landing = !air && n === 4 && open.length === 4 ? dash * (cls === 'priest' ? .65 : .24) : 0;
-      const leapY = air ? -.82 * bound : (b.look.kind === 'tiger' ? .96 : .31) * bound - landing;
+      const leapY = air ? -.82 * bound : .86 * bound + flight * 1.4;
       const side = (lane ? lane[0] * (1 - .19 * bound) : (i - (n - 1) / 2) * gap) + m.drift;
       // 측면에서 가까운 신수를 앞세워 사선으로 돌아설 때도 서로 가리지 않는다.
       const depth = lane ? lane[1] : -1.5 - (i - (n - 1) / 2) * (n === 2 ? 7 : 5.5);
-      // 고유 합동기는 신수가 몸체를 둘러싸고 돈다. 아래로 돌 때도 지면 위에 남도록 궤도를 올린다.
+      // 고유 합동기는 빛줄기가 몸체를 둘러싸고 돈다. 아래로 돌 때도 지면 위에 남도록 궤도를 올린다.
       const a = spin + (i / n) * Math.PI * 2;
       const rise = orbit ? Math.max(0, radius + 1.55 - bodyHeight) : 0;
       const k = p.light, leap = orbit ? Math.sin(Math.PI * k) : 0;
@@ -419,7 +444,7 @@ export class BeastPack {
         ((mine ? b.look.y + lift : 0) + hop + leapY) * (1 - k) + (Math.sin(a) * radius + rise) * k + leap,
         (1 - p.grow) * 6 + (depth + m.surge + 4 * (1 - dash) - 1.25 * bound) * (1 - k) + (orbit ? 1.55 : flies ? -1.2 : 0) * p.twist - 1.65 * leap,
       );
-      // 나선으로 모일수록 제 몸짓은 잦아든다. 나선을 이끌 때는 등이 바깥을 본다
+      // 합체 시 빛줄기의 진행축과 나선의 축을 맞춘다.
       const pitch = air ? -.11 * bound : .09 * Math.sin(2 * Math.PI * dash) * bound;
       b.holder.rotation.set((m.pitch + pitch) * (1 - k), m.yaw * (1 - k),
         (m.roll + (air ? .2 * bound * Math.sign(side) : 0)) * (1 - k));
@@ -428,11 +453,11 @@ export class BeastPack {
       const s = p.grow * RUN_SCALE;
       if (flies) b.body.scale.setScalar(s + ((orbit ? .5 : FLY_SCALE) - s) * k);
       else b.body.scale.set(s * (1 - 0.75 * k), s * (1 - 0.75 * k), s * (1 + 0.3 * k));
-      b.body.visible = mine && (flies || k < 1);
-      b.aura.visible = p.twist < 1;
-      b.aura.position.y = mine ? 1.6 * (1 - k) : 0;        // 달리는 동안은 몸 가운데에(땅에 잘리지 않게)
-      b.aura.scale.setScalar(p.grow * (mine ? 3.2 + 2.8 * k : 2.2 + 1.5 * k) * (1 - p.twist));
-      b.aura.material.opacity = (mine ? 0.3 * k : 0.6) * (1 - p.twist);
+      b.body.visible = mine;
+      b.aura.visible = flight > 0 || p.twist < 1;
+      b.aura.position.y = ground && mine ? 1.55*b.body.scale.y : 0;
+      b.aura.scale.setScalar(mine ? (5+b.level)*b.body.scale.y : p.grow*(2.2 + 1.5*k)*(1-p.twist));
+      b.aura.material.opacity = mine ? flight*(.78+.08*Math.sin(time*12+i)) : .6*(1-p.twist);
       if (orbit && k > 0 && p.twist < 1) {
         if (!b.arc) {
           b.arc = makeArc(b.look.light);

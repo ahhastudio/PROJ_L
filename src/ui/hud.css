@@ -349,3 +349,37 @@ body:has(.touch-ui.on) .hud-tree-key { display: none; }
   .hud-reset-flash b { animation: reset-bounce .32s ease-out; }
   @keyframes reset-bounce { 0% {scale:.5} 56% {scale:1.18} }
 }
+
+/* 전투 중에는 초상화와 공격형 물건을 한 줄에 모은다. 복사본마다 막대 한 칸. */
+.raid-reload { display:none; }
+body .hud-bottom.raid.fighting {
+  --tile:clamp(36px, min(12.7vw, 8vh), 54px);
+  left:50%; transform:translateX(-50%); bottom:calc(max(6px,env(safe-area-inset-bottom)) + 29px);
+}
+body .fighting .hud-slots {
+  gap:clamp(6px,2.1vw,12px); align-items:center; padding:6px 10px 28px; margin-bottom:-28px;
+  background:linear-gradient(160deg,#191527ee,#241932e8); border:2px solid #151223;
+  border-radius:12px 8px 13px 8px; box-shadow:inset 0 1px #ffffff42, 2px 3px #100e1da1;
+}
+body .fighting .hud-slot, .raid-tower {
+  position:relative; width:var(--tile); height:var(--tile); box-sizing:border-box;
+  border-width:3px;
+}
+body .fighting .hud-slot.main { box-shadow:0 0 0 2px #ffdc52,0 0 0 4px var(--ink); }
+.raid-tower { --c:#7bdfff; border:3px solid #151223; border-radius:50%; background:linear-gradient(#fef9dc,#e5b571); padding:2px; }
+.raid-tower .skill-symbol { width:100%; height:100%; }
+.timed .raid-reload {
+  position:absolute; inset:calc(100% + 6px) -3px auto; display:flex; gap:2px; pointer-events:none;
+}
+.raid-reload i {
+  height:4px; flex:1; border-radius:2px; background:linear-gradient(to right,var(--c) var(--loaded),#52435f 0);
+}
+.raid-reload b {
+  position:absolute; width:100%; top:6px; text-align:center; color:#fff6e4; white-space:nowrap;
+  font:800 clamp(10px,2.9vw,12px)/1.15 system-ui,sans-serif; font-variant-numeric:tabular-nums;
+}
+.raid-reload .armed { --c:#87ffae; color:#87ffae; }
+.raid-reload .ringing { --c:#ff9d49; color:#ffbf56; }
+@media (max-height: 510px), (max-width: 360px) {
+  body .fighting :is(.hud-slot-key,.hud-slot-star) { font-size:9px; width:13px; line-height:13px; }
+}

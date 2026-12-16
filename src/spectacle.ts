@@ -10,6 +10,9 @@ export const MAX_TIER = 4;
 /** 3인 컷인 진행률. 왼쪽 동료, 오른쪽 동료, 주인공의 타격 순간을 카메라·동작·빛·소리가 공유한다. */
 export const TRIO_STRIKES = [.25, .5, .79] as const;
 
+/** 4인 컷인 안에서 공유하는 동작과 신수 전환 시점. */
+export const SQUAD_CUT = { brace: .275, eyes: .4, cry: .464, guardian: .70 } as const;
+
 const clamp01 = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
 const finite = (v: number): number => (Number.isFinite(v) ? v : 0);
 
@@ -57,7 +60,7 @@ export function chargeLayers(tier: number, ratio: number, t: SpectacleTuning, ou
   const u = t.unlocks;
   const ease = r * r * (3 - 2 * r);
   out.glow = r * perTier(t.charge.glow, tier);
-  out.edge = (0.25 + 0.75 * ease) * (r > 0 ? 1 : 0) * layerGain(tier, u.edge);
+  out.edge = clamp01((ease - .06) / .94) * layerGain(tier, u.edge);
   out.aura = ease * layerGain(tier, u.aura);
   out.dust = r * layerGain(tier, u.dust);
   out.cracks = clamp01((r - 0.3) / 0.7) * layerGain(tier, u.cracks);
