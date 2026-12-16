@@ -49,13 +49,13 @@ function drawn(t: number) {
   return T.MathUtils.smoothstep(t,-.1,-.053) * (1 - T.MathUtils.smoothstep(t,.425,.49));
 }
 
-export function swordMotion(c: Clip, seconds: number, walkOffset: number | null) {
+export function swordMotion(c: Clip, seconds: number, walkOffset: number | null, stride?: ReturnType<Clip['walk']>) {
   const t = seconds - c.strike;
   const elapsed = seconds - c.lead;
   // 노차지도 같은 발사 프레임을 지키도록 손을 올리는 시간만 줄인다.
   const reachTime = Math.min(.24, c.strike - c.lead - .105);
   const reach = T.MathUtils.smoothstep(elapsed,0,reachTime) * (1-T.MathUtils.smoothstep(t,.55,.84));
-  const walk = c.walk(seconds,walkOffset,Math.min(reachTime,.16));
+  const walk = stride ?? c.walk(seconds,walkOffset,Math.min(reachTime,.16));
   const swing = walk.swing;
   const loose: Pose = { ...rest, spin:0, armL:[1,-.55,-.33], foreL:[1.08,-1,.16],
     wy:[.25,-.28,-.93], armR:[-1.16,-1,.52*swing-.16], foreR:[-.67,-1,.54*swing+.34] };
@@ -72,7 +72,7 @@ export function swordMotion(c: Clip, seconds: number, walkOffset: number | null)
 
 // 같은 검을 걷는 동안은 칼집에, 손이 닿으면 오른손에 고정한다.
 export class DrawCostume {
-  private readonly dock = new T.Group();
+  readonly dock = new T.Group();
   private readonly left: T.Object3D;
   readonly grip: T.Object3D;
   readonly tip: T.Object3D;

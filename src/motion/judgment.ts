@@ -1,6 +1,8 @@
 import * as T from 'three';
 import classes from '../data/classes.json';
 import type { Face } from '../render/face';
+import type { Actor } from '../render/assets';
+import { ATTACK_SECONDS, PREP_SECONDS, STRIKE_AT } from '../render/hero-pose';
 import type { Clip } from './clip';
 import { mix, type Pose } from './pose';
 import { fxTime, makeHolyWave, shapeTexture } from '../render/toon-fx';
@@ -18,15 +20,18 @@ const rest: Pose = { ...planted, lean:.015,spin:0,squash:1, step:.04, armL:[1,-.
   wy:[.07,1,.02], armR:[-1,-.91,-.25],foreR:[-.57,-1,.32] };
 
 export function judgmentPose(c:Clip, seconds:number) {
-  const t=seconds-c.strike;
-  const span=c.strike-c.lead;
+  return sampleJudgment(seconds-c.strike,c.strike-c.lead,c.mode==='tap');
+}
+
+// t=0은 지팡이가 바닥에 닿는 순간. 미리보기와 본편이 같은 관절·표정 곡선을 쓴다.
+function sampleJudgment(t:number,span:number,tap:boolean) {
   const lift=Math.min(.32,span*.67);
   const peak=Math.min(.105,span*.4);
   const rise=smooth(t,-lift,-peak);
   const drop=smooth(t,-peak,0);
   const weight=smooth(t,-span,Math.min(-lift,-span+.3))*(1-smooth(t,.34,.62));
   const pose=mix(mix(mix(prayer,raised,rise),planted,drop),rest,smooth(t,.095,.34));
-  const face: Face | undefined = t>=-.04 && t<.28 ? 'fierce' : t<-.04 && c.mode!=='tap' && weight>.2 ? 'blink' :
+  const face: Face | undefined = t>=-.04 && t<.28 ? 'fierce' : t<-.04 && !tap && weight>.2 ? 'blink' :
     t>=.28 && t<.63 ? 'sleepy' : undefined;
   return { ...pose, weight, face };
 }
@@ -71,40 +76,34 @@ function sun(halo: boolean) {
   return disc;
 }
 
-export class Judgment {
-  private readonly effects=new T.Group();
-  private readonly halo=sun(true);
-  private readonly circle=sun(false);
-  private readonly light=makeHolyWave();
+class JudgmentMarks {
+  protected readonly effects=new T.Group();
+  protected readonly halo=sun(true);
+  protected readonly circle=sun(false);
   private readonly sparks=Array.from({length:12},()=>new T.Sprite(new T.SpriteMaterial({
     map:shapeTexture('star'),color:0xffdc5c,depthWrite:false,
   })));
-  private readonly head:T.Object3D;
-
-  constructor(private readonly root:T.Object3D) {
-    this.head=root.getObjectByName('Head')!;
+  constructor(private readonly root:T.Object3D, private readonly head:T.Object3D) {
     this.halo.rotation.x+=.19;
-    this.light.wave.rotation.y=Math.PI;
-    this.effects.add(this.halo,this.circle,this.light.wave,...this.sparks);
+    this.effects.visible=false;
+    this.effects.add(this.halo,this.circle,...this.sparks);
     root.add(this.effects);
   }
 
   // 타임라인을 거꾸로 움직여도 문양은 타격 순간의 지팡이 끝에 고정된다.
   capture(grip:T.Object3D) {
-    const p=this.circle.position.set(0,-.4,0);
+    this.contact(grip,this.circle.position);
+  }
+
+  protected contact(grip:T.Object3D,p:T.Vector3) {
+    p.set(0,-.4,0);
     this.root.worldToLocal(grip.localToWorld(p));
     p.y=.014;
   }
 
-  show(c:Clip,seconds:number,enabled:boolean) {
-    const t=seconds-c.strike;
-    this.effects.visible=enabled;
-    if(!enabled)return;
-    fxTime.value=seconds;
+  protected marks(t:number,charge:number) {
     const {halo,circle,sparks}=this;
-    const {wave,seal}=this.light;
-    const charge=seconds-c.lead-classes.common.chargeTime;
-    halo.visible=c.mode==='full' && charge>=0 && t<.1;
+    halo.visible=charge>=0 && t<.1;
     if(halo.visible){
       this.root.worldToLocal(this.head.getWorldPosition(halo.position));
       halo.position.y+=.89+.05*Math.sin(charge*16);
@@ -127,11 +126,103 @@ export class Judgment {
       s.position.set(p.x+r*Math.sin(i*2.4),.09+age*(1-age)*(2+i%3),p.z+r*Math.cos(i*2.4));
       s.scale.setScalar((.32+.12*(i%2))*(1-age));
     }
+  }
+}
+
+// 테스트 페이지에서만 별도의 물결을 그린다. 본편의 투사체와 셰이더 시계는 Effects가 관리한다.
+export class Judgment extends JudgmentMarks {
+  private readonly light=makeHolyWave();
+  constructor(root:T.Object3D) {
+    super(root,root.getObjectByName('Head')!);
+    this.light.wave.rotation.y=Math.PI;
+    this.effects.add(this.light.wave);
+  }
+
+  show(c:Clip,seconds:number,enabled:boolean) {
+    this.effects.visible=enabled;
+    if(!enabled)return;
+    const t=seconds-c.strike;
+    fxTime.value=seconds;
+    this.marks(t,c.mode==='full' ? seconds-c.lead-classes.common.chargeTime : -1);
+    const {wave,seal}=this.light;
+    const p=this.circle.position;
     wave.visible=t>=0 && t<.84;
     if(!wave.visible)return;
     const size=.09+.47*smooth(t,.025,.23), width=.16+2.3*smooth(t,.04,.32);
     wave.scale.set(width,size,size);
     seal.scale.x=size/width;
     wave.position.set(p.x*(1-smooth(t,0,.2)),.02,p.z+.1+10.5*t);
+  }
+}
+
+// 발사 예약은 입력 시점, 동료·습격의 발사 알림은 이미 공격이 나간 시점이다.
+export class PriestCast extends JudgmentMarks {
+  private t=Infinity;
+  private held=-1;
+  private charge=0;
+  private struck=false;
+
+  constructor(origin:T.Object3D,head:T.Object3D,private readonly grip:T.Object3D) {
+    super(origin,head);
+    // 본편은 뒤에서 보므로 후광을 카메라 쪽으로 기울인다.
+    this.halo.rotation.x=-Math.PI/2-.18;
+  }
+
+  origin(out:T.Vector3) {
+    this.contact(this.grip,out);
+  }
+
+  strike(launched:boolean) {
+    this.t=launched ? 0 : -STRIKE_AT;
+    this.struck=false;
+  }
+
+  reset() {
+    this.effects.visible=false;
+    this.t=Infinity;
+    this.charge=0;
+    this.held=-1;
+  }
+
+  update(actor:Actor,dt:number,ratio:number,windup:number) {
+    const casting=this.t<ATTACK_SECONDS;
+    // 입력을 놓고 다음 프레임에 발사 박자가 시작될 때까지 한 프레임 자세를 유지한다.
+    const charge=ratio || (!casting && !windup ? this.charge : 0);
+    if(!casting && !charge && !windup && this.held<0){
+      actor.update(dt);
+      return;
+    }
+    if(charge>=1)this.held=this.held<0 ? 0 : this.held+dt;
+    else if(casting && this.held>=0)this.held+=dt;
+    else this.held=-1;
+    // 만충을 계속 누르면 치켜든 채 기다린다. 자동 준비 중에는 후광이 없다.
+    const span=classes.common.chargeTime+.15+STRIKE_AT;
+    const ready=Math.min(-.105,-span+charge*classes.common.chargeTime+Math.max(0,this.held));
+    const prep=windup>0 ? sampleJudgment((windup-1)*PREP_SECONDS.priest,PREP_SECONDS.priest,false)
+      : sampleJudgment(ready,span,false);
+    let pose=prep;
+    if(casting) {
+      // 프레임이 길어도 접지 자세는 한 번 보여 준다.
+      this.t=this.struck ? this.t+dt : Math.min(0,this.t+dt);
+      const tap=this.held<0 && this.charge<.1;
+      const peak=Math.min(-.105,-.15-STRIKE_AT+this.held);
+      pose=sampleJudgment(Math.max(this.t,peak),tap ? STRIKE_AT : span,tap);
+      // 연속 공격이라면 대기 자세를 거치지 않고 다음 기도로 이어 간다.
+      if(this.t>.095 && prep.weight>0) {
+        const k=smooth(this.t,.095,.34);
+        pose={...mix(pose,prep,k),weight:Math.max(pose.weight,prep.weight),face:k>.5 ? prep.face : pose.face};
+      }
+    }
+    const t=this.t;
+    if(!casting || t>=0)this.charge=ratio;
+    actor.update(dt,pose);
+    // 마당 좌표에 한 번만 찍어, 발사 뒤 몸을 돌려도 문양이 발밑을 따라오지 않는다.
+    if(casting && !this.struck && t>=0){
+      this.capture(this.grip);
+      this.circle.position.y=.055;
+      this.struck=true;
+    }
+    this.effects.visible=this.held>=0 || (t>=0 && t<.55);
+    if(this.effects.visible)this.marks(casting ? t : ready,this.held);
   }
 }

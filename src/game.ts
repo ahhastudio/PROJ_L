@@ -376,7 +376,7 @@ export class Game {
   private readonly doubleTap: DoubleTap;
   private companionSim: CompanionSim;
   /** 동료가 쏜 보여 주기용 기술 */
-  private companionShots: Projectile[] = [];
+  private companionShots: (Projectile & { windup?: number })[] = [];
   private companionShotId = 0;
   private unsavedShots = 0;
   /** 새로 고용해 아직 눌러 보지 않은 직업(초상화 강조) */
@@ -988,12 +988,19 @@ export class Game {
 
   /** 이미 쏜 동료의 기술을 날린다. */
   private moveCompanionShots(dt: number): void {
-    for (const p of this.companionShots) p.d += COMPANION_SHOT_SPEED * dt;
+    for (const p of this.companionShots) {
+      if (p.windup && p.windup > 0) {
+        p.windup = Math.max(0, p.windup - dt);
+        continue;
+      }
+      p.d += COMPANION_SHOT_SPEED * dt;
+    }
     for (const p of this.companionShots) if (p.d >= p.endD) { p.d = p.endD; p.alive = false; }
     this.revealTrail(this.companionShots);
     this.companionShots = this.companionShots.filter((p) => p.alive);
     this.effects.setFlightSpeed(COMPANION_SHOT_SPEED);
-    this.effects.sync(this.companionShots, true);
+    const visible = this.companionShots.some(p => p.windup) ? this.companionShots.filter(p => !p.windup) : this.companionShots;
+    this.effects.sync(visible, true);
   }
 
   private saveCompanionGold(): void {
@@ -1649,6 +1656,8 @@ export class Game {
     // 본 화면에서도 영웅이 쏜 기술이 마당 밖으로 날아가는 게 보인다(카메라는 따라가지 않는다)
     const id = --this.companionShotId;
     this.companionShots.push({
+      // 마당용 복제 이펙트만 수동 공격의 발사 프레임까지 기다린다. 실제 공격은 이미 진행 중이다.
+      windup: stats.main !== 'mage' && !automatic ? STRIKE_AT : 0,
       id, cls: stats.main, d: 0, x: 0, ox: launch.ox, oy: launch.oy, bearing: launch.bearing,
       power: 0, skipUntilD: 0, alive: true, blast: 0,
       h0: this.data.balance.shot.launchHeight, slope: Math.tan(launch.pitch), endD: YARD_SHOT_RANGE, endReason: null,
@@ -1681,7 +1690,7 @@ export class Game {
   private onStowedEvent(r: RunState, e: SimEvent): void {
     // 자동 발사는 마당의 영웅들이 실제로 휘두른다
     if (e.type === 'launch' && this.flow.mode === 'yard') {
-      this.party.fire(e.cls, [], r.launch.bearing);
+      this.party.fire(e.cls, [], r.launch.bearing, r.automatic === false && e.cls === r.stats.main);
       this.sounds.fire(e.cls, 1, e.cls !== 'union' && e.cls !== r.stats.main, r.automatic);
     }
     if (e.type === 'hit' || e.type === 'kill') {
