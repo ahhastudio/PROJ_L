@@ -27,7 +27,7 @@ const ENTER = 0.11;
 const LEAVE = 0.2;
 
 // 자동 공격은 먼저 돌아서고, 자세를 잡아 한 박자 머문 뒤 발사 직전에 힘을 싣는다.
-const PREP_SECONDS: Record<ClassId, number> = { archer: .68, mage: .6, priest: .56, sword: .52 };
+export const PREP_SECONDS: Record<ClassId, number> = { archer: .68, mage: .6, priest: .56, sword: .52 };
 export function windupProgress(cls: ClassId, secondsLeft: number): number {
   return Math.max(0, Math.min(1, 1 - secondsLeft / PREP_SECONDS[cls]));
 }

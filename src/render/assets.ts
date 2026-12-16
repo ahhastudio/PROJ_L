@@ -14,7 +14,7 @@ import { ACTOR_COLORS, BUILDERS as RIG_BUILDERS, bindWeaponCharge, type Rig } fr
 import { CLASS_ORDER, type ClassId } from '../sim/types';
 import type { VisitorPose } from '../sim/yard-visitors';
 import { chargeClipWeight, followCharge, poseAmount, trembleAmp } from './charge-pose';
-import { STAFF, STRIKE_AT, attackPose, attackWeight, heroPose, staffDirection, windupTime, wrapSpin } from './hero-pose';
+import { type HeroPose, STAFF, STRIKE_AT, attackPose, attackWeight, heroPose, staffDirection, windupTime, wrapSpin } from './hero-pose';
 import { WEAPON_CORE } from './hero-weapons';
 import { FACES, faceOf } from './face';
 import { SweepDust } from './repairs';
@@ -233,6 +233,14 @@ export async function preloadAssets(opts: PreloadOptions = {}): Promise<PreloadR
     }
   }).concat(early)).then(() => undefined);
   return { background };
+}
+
+// 모션 페이지에서만 쓰는 절대 시간 샘플러. 본편과 같은 클립, 표정, 관절 보정을 쓴다.
+export type PoseSample = HeroPose & { foreR?: HeroPose['armR']; foreL?: HeroPose['armL'] };
+export function createMotionActor(cls: ClassId) {
+  const actor = createActor(cls);
+  if (!(actor instanceof GlbActor)) throw new Error(cls + ' 모델 로딩 실패');
+  return actor;
 }
 
 /** kind는 ClassId 또는 monsters.json의 키. */
@@ -550,6 +558,23 @@ class GlbActor implements Actor {
     this.bed = pose === 'sleep';
   }
   private bed = false;
+
+  private samplePose?: PoseSample;
+
+  sampleMotion(seconds: number, level: number, windup: number, attack: number | null, pose?: PoseSample): void {
+    if (!this.blending) this.play('charge');
+    this.clock = seconds;
+    this.chargeTarget = this.chargeLevel = level;
+    this.windup = windup;
+    this.shot = attack === null ? null : 'attack';
+    this.shotT = attack ?? 0;
+    this.pull = attack === null ? level : level * Math.exp(-40 * Math.max(0, attack - STRIKE_AT));
+    for (const a of this.actions.values()) a.time = seconds % a.getClip().duration;
+    this.samplePose = pose;
+    this.update(0);
+    this.samplePose = undefined;
+    this.object.updateMatrixWorld(true);
+  }
 
   /** 차지 비율 0..1(용사만 자세가 바뀐다). */
   setCharge(ratio: number): void {
@@ -885,13 +910,13 @@ class GlbActor implements Actor {
       return;
     }
     const attacking = this.shot === 'attack', charge = poseAmount(this.chargeLevel);
-    const w = attacking ? Math.max(attackWeight(this.shotT), this.shotT < 0.2 || this.windup > 0 ? charge : 0) : charge;
+    const w = this.samplePose ? 1 : attacking ? Math.max(attackWeight(this.shotT), this.shotT < 0.2 || this.windup > 0 ? charge : 0) : charge;
     // 손목의 대기·걷기 회전이 지팡이를 등 뒤로 넘기지 않게 기본 자세에서 차지로 잇는다.
     const carry = this.cls === 'sword' ? SHOULDER : this.cls === 'mage' ? STAFF : null;
     if (carry && w < 1 && this.loopAnim !== 'sweep' && this.loopAnim !== 'rest') this.carryWeapon(carry, 1);
     if (w <= 0.001) return;
-    const p = attacking ? attackPose(this.cls, this.shotT, this.windup)
-      : heroPose(this.cls, windupTime(this.cls, this.windup));
+    const p: PoseSample = this.samplePose ?? (attacking ? attackPose(this.cls, this.shotT, this.windup)
+      : heroPose(this.cls, windupTime(this.cls, this.windup)));
     const shake = attacking || this.windup > 0 ? 0 : Math.sin(this.clock * 41) * trembleAmp(this.chargeLevel);
     act.rotation.set((p.lean + shake) * w, wrapSpin(p.spin) * w, 0, 'YXZ');
     act.position.set(0, p.up * w, p.step * w);
@@ -899,9 +924,9 @@ class GlbActor implements Actor {
     act.getWorldQuaternion(this.qa);
     const [, upR, loR, upL, loL] = this.bones, handR = this.handR, handL = this.handL;
     this.aimBone(upR, loR, p.armR, w);
-    this.aimBone(loR, handR, p.armR, w);
+    this.aimBone(loR, handR, p.foreR ?? p.armR, w);
     this.aimBone(upL, loL, p.armL, w);
-    this.aimBone(loL, handL, p.armL, w);
+    this.aimBone(loL, handL, p.foreL ?? p.armL, w);
     // 손목을 먼저 돌리고 나서 몸 기준으로 방향을 잡아야 반쯤 차지해도 등 뒤로 꺾이지 않는다.
     if (this.cls === 'mage') this.turnWeapon(staffDirection(p, w), p.wz, 1);
     else this.turnWeapon(p.wy, p.wz, w);
