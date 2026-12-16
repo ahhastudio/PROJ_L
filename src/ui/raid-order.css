@@ -156,46 +156,7 @@
 @keyframes comic-focus {to{transform:scale(1.029);}}
 
 .raid-order.kingdom { --wash: #344d9c; }
-.raid-order.dragon { --wash: #9c3530; }
-.raid-order.tree { --wash: #32684b; --accent: #86ffca; }
-.raid-order.bones { --wash: #19405c; --accent: #79efff; }
-.raid-order.kingdom[data-panel="3"],.raid-order.dragon[data-panel="2"] { --wash: #c6411f; }
-.raid-order.tree[data-panel="3"],.raid-order.dragon[data-panel="3"] { --wash: #88702f; }
-.raid-order:is(.tree,.dragon) .ro-art-3 { animation-name: ro-enter; }
+.raid-order.kingdom[data-panel="3"] { --wash: #c6411f; }
 @media (prefers-reduced-motion: no-preference) {
-  .raid-order:is(.tree,.kingdom,.dragon,.bones) .ro-art-0 > div::before { animation-name: comic-focus; }
-  .raid-order:is(.bones,.dragon) .ro-art-1 > div::before { animation: eye-open 1.45s ease-out both; }
-  @keyframes eye-open { from { transform:scale(1.31); filter:brightness(1.75); } to { transform:scale(1.04); } }
-}
-
-/* Giant's oath. Let the ranks fill the frame, with only the command in the margin. */
-.raid-order.bones[data-panel]:not([data-panel="0"]) {
-  --wash: #152c44; --black: #050917; --paper: #9cc5c6;
-}
-.bones:not([data-panel="0"])::after { opacity: .28; }
-.bones .ro-frame:not(.ro-art-0,.ro-past) {
-  --turn: 0deg; left: 50%; width: min(88vw,119vh);
-  animation: oath-enter .52s ease-out;
-}
-.bones .ro-past { opacity: .29; }
-.bones .ro-art-3 > div::before { transform-origin: 51% 19%; }
-.bones .ro-dialogue {
-  inset: auto 0 4.5%; width: 100%; padding: .36em 0; transform: none; pointer-events: none;
-  background: linear-gradient(90deg, transparent 7%, #040917ed 39% 61%, transparent 93%);
-  border: 0; border-radius: 0; box-shadow: none; color: #ddffff;
-  text-shadow: 0 0 .28em #1df7fc99, 0 2px 3px black;
-  font: 600 clamp(27px,7vmin,72px)/1.15 Georgia,serif; letter-spacing: .15em;
-  text-transform: uppercase; animation: oath-command .44s ease-out both;
-}
-.bones .ro-dialogue b { clip-path: inset(50%); }
-.bones .ro-dialogue::before, .bones .ro-dialogue::after {
-  left: 50%; top: 0; transform: translateX(-50%); clip-path:none;
-  width: min(64vw,11em); height: 1px; background: linear-gradient(90deg,transparent,#87fcff,transparent);
-}
-.bones .ro-dialogue::after { top: 100%; }
-@keyframes oath-enter { from { opacity: 0; translate: 0 4%; } }
-@keyframes oath-command { from { opacity: 0; letter-spacing: .35em; } }
-@media (max-aspect-ratio: 11/10) {
-  .bones .ro-frame:not(.ro-art-0,.ro-past) { width: 92vw; }
-  .bones .ro-dialogue { bottom: auto; top: calc(45% + 28vw); font-size: min(8vw,5vh); }
+  .raid-order.kingdom .ro-art-0 > div::before { animation-name: comic-focus; }
 }

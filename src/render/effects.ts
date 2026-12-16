@@ -18,7 +18,7 @@ import { NumberPops } from './effect-numbers';
 import { BeastPack } from './beasts';
 import { frameGateApproach } from './castle-breach';
 import { beastPhase, beastSeconds, orbitSpin } from '../beast-phase';
-import { MAKERS, animateRush, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, animateRush, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import { fxTime, makeBlast, makeWake, shapeTexture, type FxShape } from './toon-fx';
@@ -472,8 +472,10 @@ export class Effects {
     }
   }
 
-  /** 살아 있는 기술마다 모양을 하나씩 붙이고(발사 방위를 향하게), 끝난 기술의 모양은 거둔다. showOnly: 보여 주기만 하는 작은 기술(소품을 부수지 않는다). */
-  sync(projectiles: Projectile[], showOnly = false): void {
+  /** 마당의 미리보기는 소품을 부수지 않는다. 추적 중에만 수평 비행 높이를 보정한다. */
+  sync(projectiles: Projectile[], mode: 'normal' | 'yard' | 'follow' = 'normal'): void {
+    const showOnly = mode === 'yard';
+    const view = showOnly ? 1 : viewScale(this.flightSpeed);
     const seen = new Set<number>();
     for (const p of projectiles) {
       this.remember(p);
@@ -533,17 +535,16 @@ export class Effects {
       const energy = flightEnergy(v, showOnly ? 1 : this.life(p), this.clock);
       const glow = 0.18 + 0.82 * energy;
       const might = p.cls === 'union' || showOnly ? 1 : this.might[p.cls];
-      if (p.cls === 'archer' || p.cls === 'mage') v.group.scale.setScalar(size * (showOnly ? 1 : viewScale(this.flightSpeed)) * might);
+      if (p.cls === 'archer' || p.cls === 'mage') v.group.scale.setScalar(size * view * might);
       if (p.cls === 'union') {
         v.grown! += ((p.grown ?? 0) - v.grown!) * 0.15;
         // 거대화 유물과 추적 확대가 겹쳐도 네 신수와 진행 방향이 화면에 남게 한다.
-        const zoom = showOnly ? 1 : viewScale(this.flightSpeed);
         const follow = v.body && v.beastList?.length
           ? THREE.MathUtils.smoothstep((v.age ?? Infinity) - beastSeconds(v.beastList.length), 0, .28) : 1;
-        const scale = (v.body || showOnly ? size : Math.sqrt(size)) * Math.sqrt(1 + (zoom - 1) * follow);
+        const scale = (v.body || showOnly ? size : Math.sqrt(size)) * Math.sqrt(1 + (view - 1) * follow);
         v.group.scale.setScalar(scale * (1 + v.grown!));
       }
-      if (isWave(p.cls)) setWaveScale(v, this.waveHalfWidth(p.cls), size, showOnly ? 1 : viewScale(this.flightSpeed), might);
+      if (isWave(p.cls)) setWaveScale(v, this.waveHalfWidth(p.cls), size, view, might);
       if (p.cls === 'sword') {
         // 마당에서 발사하는 순간 긴 줄기가 영웅 뒤까지 튀어나오지 않게 한다.
         const z = v.group.scale.z;
@@ -564,8 +565,9 @@ export class Effects {
       const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
       const h = projectileHeight(p, p.d);
       if (!showOnly && (p.d !== v.lastD || p.x !== v.lastX)) this.breakSegment(p, v.lastD, v.lastX);
-      // 기술 모양은 실제 높이를 따라 오르내리고 높낮이만큼 기운다(수평 발사면 그대로)
-      this.trailLift = h - p.h0;
+      // 시각 보정만 본체·잔광·바닥광에 공유한다. 조준 탄도와 피격·지형 판정에는 쓰지 않는다.
+      const lift = mode === 'follow' && p.slope === 0 ? flightLift(v, p.d, view) : 0;
+      this.trailLift = h - p.h0 + lift;
       let ox = 0, oy = 0, oh = 0;
       const off = this.launchOffsets.get(p.id);
       if (off) {
@@ -581,7 +583,7 @@ export class Effects {
       v.yaw = (v.yaw ?? 0) + (Math.max(-0.5, Math.min(0.5, lean * 1.5)) - (v.yaw ?? 0)) * 0.2;
       v.lastLane = p.lane ?? 0;
       v.group.rotation.z = v.cls === 'sword' ? 0 : -v.yaw * 1.3;
-      const lit = groundLight(h), lm = v.light!;
+      const lit = groundLight(h + lift), lm = v.light!;
       lm.visible = lit.strength > 0.01;
       simToWorld(w.wx + ox, w.wy + oy, lm.position, 0.15);
       const lr = LIGHT_RADIUS * size * lit.size;
@@ -592,9 +594,9 @@ export class Effects {
       v.group.rotation.x = Math.atan(p.slope);
       if (energy === 1 || Math.random() < glow) this.trail(v, p);
       v.wx = w.wx; v.wy = w.wy; v.bearing = p.bearing;
-      if (h < 3.5 && v.cls === 'sword') {
-        if (Math.random() < Math.min(.55, (p.d - v.lastD) * .33)) this.groundKick(w.wx, w.wy, p.bearing, v.group.scale.x);
-      } else if (h < 3.5 && this.tier >= 1 && Math.random() < 0.35 + 0.15 * this.tier) this.groundKick(w.wx, w.wy, p.bearing);
+      if (h + lift < 3.5 && v.cls === 'sword') {
+        if (Math.random() < Math.min(.55, (p.d - v.lastD) * .33) / (1 + lift)) this.groundKick(w.wx, w.wy, p.bearing, v.group.scale.x);
+      } else if (h + lift < 3.5 && this.tier >= 1 && Math.random() < 0.35 + 0.15 * this.tier) this.groundKick(w.wx, w.wy, p.bearing);
       v.lastD = p.d; v.lastX = p.x;
     }
     for (const [id, v] of this.visuals) {

@@ -1,10 +1,8 @@
-import type { LandmarkEvent } from '../sim/landmark-events';
 import type { Cue, SoundOutput } from '../audio/mixer';
 import './raid-order.css';
 
 type Panel = {
   seconds: number;
-  hush?: boolean;
   /** Delay sound and dialogue together. Turning the page cancels both. */
   cueAt?: number;
   effect?: (art: HTMLElement, audio: SoundOutput) => (seconds: number) => void;
@@ -12,7 +10,7 @@ type Panel = {
 } & ({ voice: string; line: string } | { voice?: never; line?: never });
 
 export interface Story {
-  kind: 'opening' | 'raid' | LandmarkEvent;
+  kind: 'opening' | 'raid' | 'kingdom';
   title: string;
   art: string;
   panels: readonly [Panel, Panel, Panel, Panel];
@@ -55,7 +53,6 @@ export class Comic {
     parent.append(root);
   }
 
-  get hushed(): boolean { return !!this.story.panels[this.index]?.hush; }
 
   key(code: string): void {
     if (code === 'Escape') this.done = true;

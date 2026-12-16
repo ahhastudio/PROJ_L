@@ -9,7 +9,6 @@ import { setLanguage, tr } from './i18n';
 import { GameAudio } from './audio/mixer';
 import { SoundDirector } from './audio/director';
 import { cutActProgress } from './render/cut-in';
-import { WONDERS } from './render/wonders';
 import {
   AUTO_FIRE_DELAY, DoubleTap, mainSwitchAllowed,
   FixedStepper, GameFlow, MAX_FRAME_DT, RaidAttack, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, playerActive, startPose,
@@ -50,8 +49,8 @@ import { applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidRead
 import { projectileHeight, shotLife } from './sim/projectiles';
 import { Rng } from './sim/rng';
 import { RaidSim } from './sim/raid';
-import { landmarkAchievements, nextLandmark, type LandmarkEvent } from './sim/landmark-events';
-import { LandmarkComic } from './ui/landmark-comic';
+import { landmarkAchievements, raidStory } from './sim/landmark-events';
+import { KingOrder } from './ui/landmark-comic';
 import type { Comic } from './ui/comic';
 import { RaidOrder } from './ui/raid-order';
 import { RaidPlace } from './ui/raid-place';
@@ -252,10 +251,8 @@ export class Game {
   /** 디버그: 이 반지름 이상 몬스터를 처치하면 frames 프레임 뒤 스크린샷용으로 루프를 멈춘다 */
   /** 인간 성이 무너지는 중 */
   private humanFall = false;
-  /** 볼거리 이벤트 연출 중(판은 멈춘다). t는 초 */
-  private scene: { id: WonderId; state: 'hit' | 'fallen'; t: number } | null = null;
-  /** 이번 판에 이미 연출한 볼거리 */
-  private readonly sceneDone = new Set<WonderId>();
+  /** 비행을 멈추지 않고 필드에서 동시에 재생하는 랜드마크 반응. */
+  private readonly reactions = new Map<WonderId, { state: 'hit' | 'fallen'; t: number }>();
   private freezeOnKill: { radius: number; frames: number; kills: number } | null = null;
   private freezeCountdown = -1;
   /** 디버그: 발사 박자가 이 단계(그리고 공격 박자면 이만큼 흐른 뒤)에 이르면 그 프레임을 그리고 루프를 멈춘다 */
@@ -336,7 +333,7 @@ export class Game {
   private charge = 0;
   private run: RunState | null = null;
   private raid: RaidState | null = null;
-  private raidOrder: { scene: Comic; landmark?: LandmarkEvent; resume: () => void } | null = null;
+  private raidOrder: { scene: Comic; resume: () => void } | null = null;
   private readonly resetSlots = new Set<ClassId>();
   private resetBow = false;
   private readonly reportedAchievements = new Set<string>();
@@ -592,7 +589,7 @@ export class Game {
     }
     if (++this.frames === 3) window.__sceneReady = true;
     if (this.freezeCountdown >= 0 && this.freezeCountdown-- === 0) window.__shotFreeze = true;
-    if (this.freezeAtEnding !== null && ((this.flow.mode === 'ending' && this.endingT >= this.freezeAtEnding) || (this.scene !== null && this.scene.t >= this.freezeAtEnding)
+    if (this.freezeAtEnding !== null && ((this.flow.mode === 'ending' && this.endingT >= this.freezeAtEnding)
       || (this.humanFall && this.world.humanCollapse * this.data.balance.ending.collapseSeconds >= this.freezeAtEnding))) {
       this.freezeAtEnding = null;
       window.__shotFreeze = true;
@@ -627,12 +624,12 @@ export class Game {
     }
     const windingUp = this.flow.mode === 'run' && !!this.run?.sim.union && !this.finale
       && (this.spectacle.cutting || (this.beat.phase === 'beat' && this.beat.elapsed < STRIKE_AT));
-    this.audio.score(this.musicScene(), windingUp || !!this.raidOrder?.scene.hushed);
+    this.audio.score(this.musicScene(), windingUp);
   }
 
   private musicScene() {
     if (this.title) return 'title';
-    if (this.raidOrder) return this.raidOrder.landmark === 'tree' ? 'quiet' : 'lord';
+    if (this.raidOrder) return 'lord';
     if (this.finale) return this.finale.atHome ? 'home' : 'lord';
     if (this.intro || this.unlocks?.playing || this.flow.mode === 'tree') return 'quiet';
     if (this.flow.mode === 'raid') return 'raid';
@@ -645,12 +642,8 @@ export class Game {
       this.blackout.update(dt);
       this.blackoutLayer.update(this.blackout);
       if (!this.raidOrder.scene.update(dt)) return;
-      const { resume, landmark } = this.raidOrder;
+      const { resume } = this.raidOrder;
       this.raidOrder = null;
-      if (landmark && this.progress.landmarkEvents) {
-        this.progress.landmarkEvents[landmark] = 'seen';
-        this.save();
-      }
       resume();
       dt = 0;
     }
@@ -693,6 +686,7 @@ export class Game {
     const mode = this.flow.mode;
     if (mode === 'tree') return;          // 트리가 열린 동안 게임은 멈춘다(집 정리 시간도)
     this.fxDt = dt;
+    this.updateLandmarks(dt);
     // 전장을 살펴보는 동안은 기한이 없다. 기다려서 재사용 대기·청소 시간을 줄이지 않는다.
     const reviewing = this.raid?.clock.phase === 'overview';
     if (!reviewing) tickCooldowns(this.progress, dt);
@@ -762,7 +756,7 @@ export class Game {
     this.hud.update(hud);
     // Wait for visible portraits. Story panels and the projectile camera hide them.
     if (this.resetSlots.size && hud.phase === 'yard' && !this.resultPanel.isOpen
-        && !nextLandmark(this.progress) && !this.raidHeld && !this.raidOrder) {
+        && !this.raidHeld && !this.raidOrder) {
       const ready = [...this.resetSlots].filter(c => this.progress.cooldowns[c] === 0 && this.stats.active.includes(c));
       if (ready.length) {
         this.hud.cooldownReset(ready, this.resetBow ? relicFrom('wonder', 'tree', this.data) : undefined);
@@ -789,7 +783,7 @@ export class Game {
       const { demonLordAt, barrierAt } = this.data.zones;
       this.effects.approachGate(demonLordAt, barrierAt);
     }
-    const flying = this.flow.mode === 'run' && this.run?.launch.chargeRatio === 1 && this.beat.phase === 'follow' && !this.scene && !this.humanFall && !this.run?.sim.finished;
+    const flying = this.flow.mode === 'run' && this.run?.launch.chargeRatio === 1 && this.beat.phase === 'follow' && !this.run?.sim.finished;
     this.sounds.frame(this.flow.mode === 'yard' ? this.charge : 0, flying ? this.run?.speed ?? 0 : 0, this.effects.quiet);
   }
 
@@ -893,10 +887,6 @@ export class Game {
 
   private yardFrame(s: InputState, dt: number): void {
     if (this.stowed.length === 0 && this.raidHeld && !this.flow.charging) { this.startHeldRaid(); return; }
-    if (!this.flow.charging && !this.stowed.length && nextLandmark(this.progress)) {
-      this.playLandmark(() => this.input.resume());
-      return;
-    }
     if (s.openTree && !this.flow.charging) { this.openTree(); return; }
     const b = this.data.balance;
     this.yardIncome(dt);
@@ -915,7 +905,7 @@ export class Game {
     this.trackMonster();
     if (this.tracked) tune.sway = 0;
     const auto = this.stats.autoFire && !this.progress.autoFireOff && !this.debugNoAutoFire
-      && !this.raidHeld && !nextLandmark(this.progress);
+      && !this.raidHeld;
     const shot = this.flow.yardFrame(s, dt, this.aim, tune, auto, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch, this.stats.autoFireDelay);
     if (shot) {
       // 유물: 풀차지·자동 발사·다섯 번째 발사 위력
@@ -1023,7 +1013,7 @@ export class Game {
     this.companionShots = this.companionShots.filter((p) => p.alive);
     this.effects.setFlightSpeed(COMPANION_SHOT_SPEED);
     const visible = this.companionShots.some(p => p.windup) ? this.companionShots.filter(p => !p.windup) : this.companionShots;
-    this.effects.sync(visible, true);
+    this.effects.sync(visible, 'yard');
   }
 
   private saveCompanionGold(): void {
@@ -1034,7 +1024,7 @@ export class Game {
   /** 마당을 떠난다: 날던 동료 기술을 거둔다. */
   private clearCompanionShots(): void {
     this.companionShots = [];
-    this.effects.sync(this.companionShots, true);
+    this.effects.sync(this.companionShots, 'yard');
   }
 
   /** 주인공 바꾸기. 바꿨거나 바꾸려 했으면 true, 지금은 바꾸는 때가 아니면(이미 주인공, 차지 중 등) false. */
@@ -1125,7 +1115,11 @@ export class Game {
     this.world.setSanctuary(0, 0);
     this.world.breakFence(null);
     this.world.setLandmarks(p.landmarksDone);
-    if (p.foePending !== 'dragon') this.world.wonders.rest(p.wondersDone);      // 깨어 날아오는 용은 산에 없다
+    // 깨어 날아오는 용은 산에 없다.
+    if (p.foePending !== 'dragon') {
+      this.reactions.clear();
+      this.world.wonders.rest(p.wondersDone);
+    }
     this.view.setField(this.fieldSeed(), p.landmarksDone);
     this.spectacle.reset();
     this.refreshParty();
@@ -1203,7 +1197,7 @@ export class Game {
     this.view.setRun(monsters);
     this.applyShotWidths();
     this.world.wonders.rest(p.wondersDone);
-    this.sceneDone.clear();
+    this.reactions.clear();
     this.stepper.reset();
     this.steer = this.steerPush = 0;
     this.charge = this.zoom = 0;
@@ -1265,8 +1259,6 @@ export class Game {
   private runFrame(s: InputState, dt: number): void {
     const r = this.run!;
     const sim = r.sim;
-    if (this.humanFall) { this.castleFallFrame(dt); return; }
-    if (this.scene) { this.sceneFrame(dt); return; }
     // 미완충 합동기는 컷인과 발사 동작까지 보여 준다. 연타로 세 자리가 다 찬 경우도
     // 마당에 머물며, 자리가 나면 추적 없이 남은 공격을 넘긴다.
     const follow = r.launch.chargeRatio >= 1;
@@ -1320,15 +1312,15 @@ export class Game {
     this.maxRunScale = Math.max(this.maxRunScale, r.scale);
     const step = this.stepper.step;
     // 이벤트는 만들어진 그 단계에서 곧바로 화면에 넘긴다(다음 판의 같은 번호 몬스터에 늦게 닿지 않게)
-    for (let i = 0; i < n && !sim.finished && !this.humanFall && !this.scene; i++) {
+    for (let i = 0; i < n && !sim.finished; i++) {
       for (const e of sim.step(step)) this.onSimEvent(r, e);
-      if (follow) this.checkWonders(r);
     }
+    if (follow && n) this.checkWonders(r);
     const speed = r.stats.flightSpeed * r.scale;
     this.rig.drama = follow && sim.union && !sim.finished ? 1 : 0;
     if (!sim.finished) r.speed = speed;
     this.effects.setFlightSpeed(speed);
-    this.effects.sync(sim.projectiles);
+    this.effects.sync(sim.projectiles, follow ? 'follow' : 'normal');
     this.revealTrail(sim.projectiles);
     if (sim.finished && this.endsStory(r)) { this.endRun(); return; }
     // 컷인(시간이 멈춘 사이)과 공격 박자 동안 카메라는 확대를 풀며 마당 백뷰로 파티를 붙잡고,
@@ -1363,50 +1355,25 @@ export class Game {
     for (const m of r.wonders) {
       if (m.hp >= m.maxHp) continue;
       const id = m.key.slice(WONDER_PREFIX.length) as WonderId, state = m.alive ? 'hit' : 'fallen';
-      if (this.sceneDone.has(id) || (m.alive && (id === 'tree' || id === 'dwarf'))) continue;
-      this.sceneDone.add(id);
-      this.scene = { id, state, t: 0 };
+      if (this.reactions.get(id)?.state === state || (m.alive && (id === 'tree' || id === 'dwarf'))) continue;
+      this.reactions.set(id, { state, t: 0 });
       if (state === 'fallen' && id === 'tree') this.hud.toast('Fruit of the World Tree!', 3);
       if (state === 'fallen' && id === 'bones') this.hud.toast("The Giant's Greatsword! Attack up", 4);
-      return;
     }
   }
 
-  private sceneFrame(dt: number): void {
-    const sc = this.scene!;
-    const w = WONDERS.find((k) => k.id === sc.id)!;
-    this.fxDt = dt;
-    sc.t += dt;
-    const k = sc.t / (sc.id === 'tree' ? TREE_SECONDS : SCENE_SECONDS);
-    this.world.wonders.play(sc.id, sc.state, k);
-    const R = Math.hypot(w.x, w.y), [dist, up, look] = w.view;
-    this.poseEye.set(0, up, 0);
-    this.poseLook.set((w.x / R) * dist, look, (-w.y / R) * dist);
-    this.rig.setStatic(this.poseEye, this.poseLook, w.x * (1 - dist / R), w.y * (1 - dist / R));
-    this.rig.snap();
-    if (sc.id !== 'tree') this.rig.shake(this.data.balance.ending.shake * dt);
-    this.spectacle.idle(dt);
-    if (k < 1) return;
-    this.scene = null;
-    this.followLead(dt);
-    this.rig.snap();
-  }
-
-  /** 인간 성이 무너지는 동안: 판을 멈추고 성을 비춘다. 다 무너지면 기술은 가던 길을 간다. */
-  private castleFallFrame(dt: number): void {
-    const e = this.data.balance.ending;
-    this.fxDt = dt;
-    const k = this.world.humanCollapse + dt / e.collapseSeconds;
-    this.world.setHumanCollapse(k);
-    this.poseEye.set(e.eye[0], e.eye[1], e.eye[2]);
-    this.poseLook.set(0, e.lookHeight, e.focusBack);
-    this.rig.setStatic(this.poseEye, this.poseLook, 0, e.focusBack - this.data.zones.humanCastleAt);
-    this.rig.shake(e.shake * dt);
-    this.spectacle.idle(dt);
-    if (k < 1) return;
-    this.humanFall = false;
-    this.followLead(dt);
-    this.rig.snap();
+  private updateLandmarks(dt: number): void {
+    for (const [id, reaction] of this.reactions) {
+      const seconds = id === 'tree' ? TREE_SECONDS : SCENE_SECONDS;
+      if (reaction.t >= seconds) continue;
+      reaction.t += dt;
+      this.world.wonders.play(id, reaction.state, reaction.t / seconds);
+    }
+    if (this.humanFall) {
+      const k = Math.min(1, this.world.humanCollapse + dt / this.data.balance.ending.collapseSeconds);
+      this.world.setHumanCollapse(k);
+      this.humanFall = k < 1;
+    }
   }
 
   private queueReset(bow: boolean): void {
@@ -1815,32 +1782,16 @@ export class Game {
 
   // ---------- 습격 ----------
 
-  private playLandmark(resume: () => void): boolean {
-    const landmark = nextLandmark(this.progress);
-    if (!landmark) return false;
+  /** 용·거인의 반격은 만화나 카메라 전환 없이 바로 배치 단계로 이어진다. */
+  private startRaid(immediate = false): void {
     this.input.suspend();
     this.input.releasePointer();
-    const fallen = landmark === 'kingdom' ? this.progress.castleFallen : this.progress.wondersDone.includes(landmark);
-    const scene = new LandmarkComic(this.uiRoot, this.audio, tr, landmark, fallen);
-    this.raidOrder = { scene, landmark, resume };
-    return true;
-  }
-
-  /** 이번 습격의 명령을 한 번만 보여 준다. 첫 피격 만화가 이미 명령을 담고 있으면 그 장면을 쓴다. */
-  private startRaid(immediate = false, orderShown = false): void {
-    this.input.suspend();
-    this.input.releasePointer();
-    const p = this.progress, foe = p.foePending;
-    const story = foe === 'knights' || foe === 'allKnights' ? 'kingdom' : foe;
-    const pending = nextLandmark(p);
-    if (pending && this.playLandmark(() => this.startRaid(immediate, orderShown || pending === story))) return;
-    const resume = () => this.enterRaid(immediate);
-    if (!this.opts.flood && (orderShown || (!story && p.demonLordDefeated))) { resume(); return; }
-    // 재습격은 업적 기록을 건드리지 않고 해당 세력의 만화만 재생한다.
-    const scene = story && !this.opts.flood
-      ? new LandmarkComic(this.uiRoot, this.audio, tr, story, foe === 'allKnights')
+    const story = this.opts.flood && !this.progress.foePending ? 'raid' : raidStory(this.progress);
+    if (!story) { this.enterRaid(immediate); return; }
+    const scene = story === 'kingdom'
+      ? new KingOrder(this.uiRoot, this.audio, tr, this.progress.foePending === 'allKnights')
       : new RaidOrder(this.uiRoot, this.audio, tr);
-    this.raidOrder = { scene, resume };
+    this.raidOrder = { scene, resume: () => this.enterRaid(immediate) };
   }
 
   /** 연출이 끝난 뒤에만 적을 소집하고 배치·경고·전투 시계를 시작한다. */
