@@ -963,7 +963,6 @@ class GlbActor implements Actor {
 
   private cutJoints?: (THREE.Object3D | null)[];
   private cutBones?: THREE.Quaternion[];
-  private readonly cutArmScale = new THREE.Vector3();
   private cutFace = 0;
   private faceMaterial?: THREE.MeshToonMaterial;
   private shout?: THREE.CanvasTexture;
@@ -1035,7 +1034,6 @@ class GlbActor implements Actor {
     const [, upR, loR, upL, loL] = this.bones;
     if (t === null) {
       joints.forEach((b, i) => b?.quaternion.copy(saved[i]));
-      upR?.scale.copy(this.cutArmScale);
       if (this.face) this.face.offset.x = this.cutFace;
       if (this.faceMaterial) this.faceMaterial.map = this.face;
       if (this.beardShapes) for (const b of this.beardShapes) b.mesh.geometry = b.rest;
@@ -1043,7 +1041,6 @@ class GlbActor implements Actor {
       return;
     }
     joints.forEach((b, i) => { if (b) saved[i].copy(b.quaternion); });
-    if (upR) this.cutArmScale.copy(upR.scale);
     if (this.face) {
       this.cutFace = this.face.offset.x;
       this.face.offset.x = FACES.indexOf('fierce') / FACES.length;
@@ -1117,13 +1114,12 @@ class GlbActor implements Actor {
     const spine = joints[this.bones.length + 6], head = joints[this.bones.length + 7];
     this.aimBone(spine, head, rear ? [0, 1, .26] : [-.18, 1, .13 + .31 * reach], .83);
     if (rear) {
-      // 뒷사람의 오른팔은 가슴을 가로질러 광구 아래를 받친다. 컷인에서만 원근을 과장한다.
+      // 팔꿈치를 굽힌 채 손을 모은다. 손끝부터 광구까지는 빛으로 연결한다.
       const mage = this.cls === 'mage';
-      upR?.scale.multiplyScalar(1 + (mage ? .5 : .47) * reach);
       this.aimBone(upL, loL, [.75 - .57 * reach, -.78 + .15 * reach, .49 + .65 * reach], 1);
       this.aimBone(loL, this.handL, [-.55 + .46 * reach, .65 - .37 * reach, 1.1], 1);
-      this.aimBone(upR, loR, [-.36 + .36 * reach, mage ? -1 : -1.26, 1.5], 1);
-      this.aimBone(loR, this.handR, [.74 + .76 * reach, .26 - (mage ? .84 : 1.24) * reach, 1.1], 1);
+      this.aimBone(upR, loR, [-.36 + .63 * reach, mage ? -.93 : -1.1, 1.38], 1);
+      this.aimBone(loR, this.handR, [.74 + .66 * reach, .26 - (mage ? .59 : .81) * reach, 1.1], 1);
     } else {
       this.aimBone(upR, loR, [-.74 + .4 * reach, -.73 + .55 * reach, .18 + .84 * reach], 1);
       this.aimBone(loR, this.handR, [.86 - 1.24 * reach, .52 - .53 * reach, .9], 1);

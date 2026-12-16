@@ -1,6 +1,7 @@
 import { SQUAD_CUT } from '../spectacle';
 
 export const GUARDIAN_ENTRY = SQUAD_CUT.guardian;
+export const GUARDIAN_PUNCH = GUARDIAN_ENTRY + .136;
 export const SQUAD_SHADER = /* glsl */ `
 // 손바닥에서 피어나는 잉크 섬광. 원화와 같은 먹선, 속성색 면, 흰 심을 겹친다.
 vec3 palmLight(vec3 bg, vec2 v, vec3 tint, float t, float power) {
@@ -21,11 +22,63 @@ vec3 palmLight(vec3 bg, vec2 v, vec3 tint, float t, float power) {
 }
 
 float squadFlash(float t) {
-  return smoothstep(${GUARDIAN_ENTRY}-.045,${GUARDIAN_ENTRY},t) * (1.-smoothstep(${GUARDIAN_ENTRY},${GUARDIAN_ENTRY}+.057,t));
+  return smoothstep(${GUARDIAN_ENTRY}-.026,${GUARDIAN_ENTRY},t) * (1.-smoothstep(${GUARDIAN_ENTRY},${GUARDIAN_ENTRY}+.031,t));
 }
 
 bool joinedSquad(float t) {
   return t >= ${GUARDIAN_ENTRY} && all(greaterThan(uCutAppear,vec4(.5)));
+}
+
+vec3 guardianRays(vec2 p, float slot, vec3 col, float t, float charge, float shout, float breath, float rush, float launch) {
+  int i = int(slot);
+  vec3 ink = vec3(.055,.029,.104);
+  vec2 q = p-vec2(0.,mix(-.12,.04,shout));
+  float a = atan(q.y,q.x);
+  float r = length(q);
+  float ray = floor((a/6.283185+.5)*124.);
+  float seed = hash(ray+17.*slot);
+  float streak = smoothstep(.16,.98,fract(seed*7.+r*.92-t*(2.4+2.*seed)));
+  float dots = 1.-smoothstep(.14,.28,length(fract(turn2(.57)*p*55.)-.5));
+  vec3 c = ink+col*(.48+.38*step(.56,seed)-.16*dots+streak*(.24+.64*charge));
+  c += (col+.43)*(.36+.53*shout)*exp(-1.87*r);
+  c += vec3(1.,.92,.66)*step(.86,seed)*streak*smoothstep(.27,.73,r);
+  c *= 1.-.49*breath;
+  // 신수가 앞으로 치고 나올 때 각 칸의 중심에서 잉크 파편과 공기 고리가 퍼진다.
+  if (launch > 0.) {
+    float radius = .10 + .84*rush;
+    float band = abs(r - radius - .024*sin(a*9.+slot));
+    float burst = smoothstep(.09,.3,rush) * (1.-smoothstep(.74,1.,rush));
+    float bolt = smoothstep(.12+.28*seed,.51+.33*seed,r) * step(.62,seed);
+    float travel = fract(seed*3.+r*.82-rush*1.53);
+    c = mix(c,ink,.72*bolt*launch*(1.-travel));
+    c += (uSquadLight[i]+.48)*launch*bolt*smoothstep(.48,.96,travel);
+    c = mix(c,vec3(1.,.99,.89),burst*(1.-smoothstep(.012,.038,band)) * step(.28,seed));
+  }
+  return c;
+}
+
+// 비스듬히 열린 칸의 테두리보다 신수를 앞에 그려 발톱과 날개가 밖으로 뻗게 한다.
+vec4 soloCut(vec4 acc, vec2 uv, float aspect, float t) {
+  float rush = smoothstep(0.,.65,t);
+  float enter = smoothstep(0.,.18,t);
+  float leave = smoothstep(.72,1.,t);
+  vec2 local = uv - vec2(.5,.63-.08*rush);
+  vec2 p = local * vec2(max(aspect,1.),max(1.,1./aspect));
+  float slash = local.y - .12*local.x;
+  float edge = (.16+.074*rush)*enter*(1.-leave)-abs(slash);
+  vec3 col = uCutCol[0];
+  vec3 c = guardianRays(p,0.,col,${GUARDIAN_ENTRY}+.21*t,1.,1.,0.,rush,1.-leave);
+  c = mix(vec3(.055,.029,.104),c,smoothstep(.005,.011,edge));
+  c += (uSquadLight[0]+.48)*exp(-abs(edge-.016)*270.);
+  acc = over(acc,min(c,vec3(1.)),smoothstep(-.003,.003,edge)*enter*(1.-leave));
+  // 좁은 화면에서는 날개가 렌더 타깃 끝에 닿아도 화면 안쪽에 잘린 단면이 생기지 않는다.
+  float scale = mix(1.04,.78+.17*rush,smoothstep(.7,1.2,aspect));
+  vec2 tc = local/(scale+.44*leave)+.5;
+  vec4 actor = texture2D(uCutTex,clamp(tc,0.,1.));
+  float mask = 1.-smoothstep(.485,.5,max(abs(tc.x-.5),abs(tc.y-.5)));
+  vec3 body = toSRGB(actor.rgb/max(.01,actor.a));
+  body = mix(body,uSquadLight[0]+.4,.6*leave);
+  return over(acc,body,actor.a*mask*enter*(1.-leave));
 }
 
 vec3 squadCut(vec2 uv, float aspect, float t) {
@@ -42,21 +95,17 @@ vec3 squadCut(vec2 uv, float aspect, float t) {
   float charge = smoothstep(.14,.38,t);
   float activePanel = appearOf(i);
   float beast = activePanel * step(${GUARDIAN_ENTRY}, t);
-  float rush = smoothstep(${GUARDIAN_ENTRY},1.22,t);
+  float rush = smoothstep(${GUARDIAN_ENTRY},${GUARDIAN_PUNCH},t);
+  float launch = beast*(1.-smoothstep(${GUARDIAN_PUNCH},.98,t));
   vec2 q = p-vec2(0.,mix(-.12,.04,shout));
   float a = atan(q.y,q.x);
   float r = length(q);
+  vec3 c = guardianRays(p,slot,col,t,charge,shout,breath,rush,launch);
   float ray = floor((a/6.283185+.5)*124.);
   float seed = hash(ray+17.*slot);
-  float streak = smoothstep(.16,.98,fract(seed*7.+r*.92-t*(2.4+2.*seed)));
-  float dots = 1.-smoothstep(.14,.28,length(fract(turn2(.57)*p*55.)-.5));
-  vec3 c = ink+col*(.48+.38*step(.56,seed)-.16*dots+streak*(.24+.64*charge));
-  c += (col+.43)*(.36+.53*shout)*exp(-1.87*r);
-  c += vec3(1.,.92,.66)*step(.86,seed)*streak*smoothstep(.27,.73,r);
-  c *= 1.-.49*breath;
   // 가로는 얼굴에 더 바짝 붙고, 세로는 양쪽 볼까지 프레임 안에 둔다.
   float zoom = smoothstep(.98,1.6,aspect)*.41 + .055;
-  float scale = mix(1.18+.07*charge+zoom*shout+.04*cry,1.09+.26*rush,beast);
+  float scale = mix(1.18+.07*charge+zoom*shout+.04*cry,1.09+.19*rush,beast);
   vec2 point = p + vec2(.005*sin(157.*t+slot),.007*cos(173.*t+slot))*cry;
   point = mix(point, local, beast);
   float faceY = mix(.54,.5,max(shout,beast));
