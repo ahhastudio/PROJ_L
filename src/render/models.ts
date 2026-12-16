@@ -1,6 +1,6 @@
 import { pennant } from './heraldry';
 import { windBent } from './grove';
-import { DETAILED } from './art-direction';
+import { DETAILED, ILLUSTRATED } from './art-direction';
 // 배경 모델을 한곳에 모은다. 구운 공개 에셋(prop-assets.ts)이 있는 종류는 그것을, 나머지는 코드로 만든 저폴리 형상을 쓴다.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -101,6 +101,15 @@ export interface PropModel {
   geometry: THREE.BufferGeometry;
   outline: number;          // 0이면 외곽선 없음
   glow: boolean;            // 빛을 받지 않고 스스로 빛남(용암)
+}
+
+/** 들판과 습격의 소품이 같은 잎·나무껍질·바위 표현을 쓴다. */
+export function propMaterial(kind: PropKind, model: PropModel) {
+  if (model.glow) return new THREE.MeshBasicMaterial({ vertexColors: true });
+  const mat = toonMaterial(0xffffff, { vertexColors: true });
+  if (ILLUSTRATED && /Tree|pine|bush|Pine/.test(kind)) mat.defines = { ...mat.defines, INK_FOLIAGE: 1 };
+  if (DETAILED && (kind === 'rock' || kind === 'rock2')) mat.defines = { ...mat.defines, INK_STONE: 1 };
+  return mat;
 }
 
 function grass(): THREE.BufferGeometry {

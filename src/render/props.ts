@@ -1,4 +1,3 @@
-import { DETAILED, ILLUSTRATED } from './art-direction';
 // 초점 주변 상세 소품. 땅을 2차원 칸으로 나눠 칸마다 결정적 해시로 소품 하나를 고른다(같은 칸엔 늘 같은 것).
 // 매번 초점 반경 안의 칸만 InstancedMesh 풀에 다시 채운다. 바깥 가장자리에서는 크기가 0으로 줄어들어
 // 원경 덩어리(vista.ts)와 자연스럽게 바통을 주고받는다.
@@ -8,10 +7,10 @@ import { WONDERS } from './wonders';
 import * as THREE from 'three';
 import type { RaidTerrain } from '../sim/raid-terrain';
 import type { GameData } from '../sim/types';
-import { propModels, type PropKind, type PropModel } from './models';
+import { propMaterial, propModels, type PropKind, type PropModel } from './models';
 import { hash2, pickWeighted, smoothstep, THEMES, Weights, ZONES, type ThemeId, type ZoneId } from './palettes';
 import { simToWorld, type Stage } from './scene';
-import { addOutline, toonMaterial } from './toon';
+import { addOutline } from './toon';
 
 type Tint = readonly [number, number, number];
 /** [소품, 가중치, 색 배율, 크기 배율] */
@@ -242,9 +241,7 @@ export class PropField {
         const model = this.models[kind];
         let mat = mats.get(kind);
         if (!mat) {
-          mat = model.glow ? new THREE.MeshBasicMaterial({ vertexColors: true }) : toonMaterial(0xffffff, { vertexColors: true });
-          if (ILLUSTRATED && /Tree|pine|bush|Pine/.test(kind)) mat.defines = { ...mat.defines, INK_FOLIAGE: 1 };
-          if (DETAILED && (kind === 'rock' || kind === 'rock2')) mat.defines!.INK_STONE = 1;
+          mat = propMaterial(kind, model);
           if (model.glow) this.glowMats.push(mat as THREE.MeshBasicMaterial);
           mats.set(kind, mat);
         }

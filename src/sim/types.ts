@@ -188,8 +188,8 @@ export interface RaidMapDef {
   knights?: boolean;
   paths: { pts: [number, number][]; w: number }[];
   clearings?: { x: number; d: number; r: number }[];
-  /** 빈 땅 안에 선 기둥·섬(가로 w, 세로 h m의 네모). 길과 공터가 연 땅을 다시 막는다. 마당과 먼 쪽 웅덩이는 막지 않는다. */
-  blocks?: { x: number; d: number; w: number; h: number }[];
+  /** 빈 땅 안에 선 기둥·섬(가로 w, 세로 h m, round면 타원). 길과 공터가 연 땅을 다시 막는다. 마당과 먼 쪽 웅덩이는 막지 않는다. */
+  blocks?: { x: number; d: number; w: number; h: number; round?: boolean }[];
   /** 걸을 수 없고 사격은 지나간다. 길이 건너면 다리가 된다. */
   water?: { pts: [number, number][]; w: number }[];
   /** 걸을 수 있는 빙판 */

@@ -19,7 +19,7 @@ export interface FloodSetup {
 export const FLOOD_MAPS = [
   'pine_fork', 'pine_ring', 'maple_stream', 'maple_bends',
   'snow_canyon', 'snow_lake', 'kingdom_gate3', 'kingdom_gate5',
-  // 뒤에 더한 맵: 둘씩 소나무·단풍·눈
+  // 기존 배치 저장 키를 유지한다. 소나무·단풍·눈 두 곳씩.
   'pine_comb', 'pine_trench', 'maple_moat', 'maple_horseshoe', 'snow_pillars', 'snow_plaza',
 ] as const;
 
@@ -116,7 +116,13 @@ export class FloodGrid {
       for (const p of map.paths) if (!open && lineDistance(p.pts, x, d) < p.w/2 + rough) open = true;
       for (const c of map.clearings ?? []) if (!open && Math.hypot(x-c.x, d-c.d) < c.r + rough) open = true;
       // 기둥·섬: 연 땅을 다시 막는다(마당과 웅덩이는 그대로)
-      for (const b of map.blocks ?? []) if (open && !fixed && Math.abs(x-b.x) < b.w/2 && Math.abs(d-b.d) < b.h/2) open = false;
+      if (open && !fixed && map.blocks) for (const b of map.blocks) {
+        const dx = x-b.x, dd = d-b.d;
+        if (Math.abs(dx) >= b.w/2 || Math.abs(dd) >= b.h/2) continue;
+        if (b.round && (dx / (b.w/2))**2 + (dd / (b.h/2))**2 >= 1) continue;
+        open = false;
+        break;
+      }
       let water = false;
       for (const w of map.water ?? []) if (lineDistance(w.pts, x, d) < w.w/2 + .5*rough) water = true;
       if (water) {
