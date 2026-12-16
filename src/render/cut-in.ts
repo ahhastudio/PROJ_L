@@ -56,6 +56,7 @@ export class CutInRenderer {
   readonly target: THREE.WebGLRenderTarget;
   spiritLevels?: SpiritLevels;
   private readonly guardians = new BeastPack();
+  get guardiansReady(): boolean { return this.guardians.ready; }
   private readonly panel = new THREE.Scene();
   private readonly match = new THREE.Matrix4();
   private readonly dest = new THREE.Vector3();
