@@ -4,7 +4,7 @@ import type { Clip } from './clip';
 import { mix, type Pose } from './pose';
 
 const rest: Pose = {
-  armL:[.92,-1,-.23], foreL:[.63,-1,.38], armR:[-.67,-1,0], foreR:[-.2,-1,.4],
+  armL:[.92,-1,-.23], foreL:[.63,-1,.38], armR:[-1.12,-1,0], foreR:[-.66,-1,.4],
   wy:[-.26,.35,1], wz:[.16,-1,.32], lean:.02, spin:0, step:0, up:0, squash:1,
 };
 const lift: Pose = {
@@ -28,7 +28,7 @@ export function bowMotion(c: Clip, seconds: number, walkOffset: number | null) {
   const { swing, weight } = walk;
   const carry: Pose = { ...rest,
     armL:[.92,-1,-.23-.23*swing], foreL:[.63,-1,.38-.26*swing],
-    armR:[-.67,-1,.54*swing], foreR:[-.2,-1,.4+.52*swing],
+    armR:[-1.12,-1,.54*swing], foreR:[-.66,-1,.4+.52*swing],
     wy:[-.26-.04*weight,.35-.17*weight-.095*swing,1],
   };
   const raise = T.MathUtils.smoothstep(seconds,c.lead,c.lead+liftTime);
