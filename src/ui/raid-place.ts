@@ -3,7 +3,25 @@ import './raid-place.css';
 import { itemOf } from '../sim/instances';
 import type { ClassId, ItemId, Placeable } from '../sim/types';
 import { CLASS_LABEL, ICON } from './hud';
+import type { FLOOD_MAPS } from '../sim/flood';
 import { wheelTurn } from './raid-place-view';
+
+const MAP_NAMES: Record<typeof FLOOD_MAPS[number], string> = {
+  pine_fork: 'Pine Fork',
+  pine_ring: 'Pine Hollow',
+  maple_stream: 'Maple Creek',
+  maple_bends: 'Maple Bend',
+  snow_canyon: 'Frostbite Canyon',
+  snow_lake: 'Frozen Lake',
+  kingdom_gate3: 'Three Gates',
+  kingdom_gate5: 'Five Gates',
+  pine_comb: 'Pine Isles',
+  pine_trench: 'Splitwood Pass',
+  maple_moat: 'Three Bridges',
+  maple_horseshoe: 'Horseshoe Lake',
+  snow_pillars: 'Shattered Glacier',
+  snow_plaza: 'Snowfall Square',
+};
 
 /** 물건 그림(단추 안) */
 const ITEM_ICON: Record<ItemId, string> = {
@@ -41,6 +59,8 @@ export interface PlaceHandlers {
 /** 습격 전 배치 화면: 영웅·물건 단추를 끌어 집 둘레의 빈 땅 아무 데나 놓는다. 눌러서 고른 뒤 땅을 눌러도 된다. */
 export class RaidPlace {
   private readonly root = document.createElement('div');
+  private readonly go = document.createElement('button');
+  private readonly caption = document.createElement('span');
   private readonly ground = document.createElement('div');
   private readonly guide = document.createElement('strong');
   private readonly sub = document.createElement('div');
@@ -76,11 +96,11 @@ export class RaidPlace {
     bindAria(map, 'World map');
     map.addEventListener('click', onMap);
     this.root.append(map);
-    const go = document.createElement('button');
+    const go = this.go;
     go.type = 'button';
     go.className = 'place-go';
     go.innerHTML = ICON.play;
-    bindAria(go, 'Start');
+    go.append(this.caption);
     go.addEventListener('click', () => this.handlers.start());
     this.root.append(go);
     parent.append(this.root);
@@ -230,7 +250,15 @@ export class RaidPlace {
 
   get isOpen(): boolean { return !this.root.hidden; }
 
-  open(handlers: PlaceHandlers): void {
+  open(handlers: PlaceHandlers, mapId: string, count: number): void {
+    this.root.classList.add('overview');
+    this.root.style.opacity = '';
+    this.root.classList.remove('moving', 'urgent');
+    this.ground.classList.remove('on');
+    this.guide.textContent = tr(MAP_NAMES[mapId as keyof typeof MAP_NAMES] ?? mapId);
+    this.sub.textContent = tr('{0} incoming', count.toLocaleString('en-US'));
+    this.caption.textContent = tr('Deploy');
+    bindAria(this.go, 'Deploy');
     this.handlers = handlers;
     this.picked = this.dragging = null;
     this.root.hidden = false;
@@ -244,10 +272,20 @@ export class RaidPlace {
     this.handlers.hover(null, 0, 0);
   }
 
+  approach(progress: number): void {
+    this.root.style.opacity = String(progress);
+  }
+
   /** 단추가 잡고 있는 포인터들 */
   private readonly held = new Set<number>();
 
   update(v: PlaceView): void {
+    if (this.root.classList.contains('overview')) {
+      this.root.classList.remove('overview');
+      this.root.style.opacity = '';
+      this.caption.textContent = tr('Start battle');
+      bindAria(this.go, 'Start battle');
+    }
     this.view = v;
     const picked = this.picked ?? this.dragging;
     const prompt = picked ? tr('{0} · Choose a spot', tr(labelOf(picked))) : tr('Drag a hero onto open ground');

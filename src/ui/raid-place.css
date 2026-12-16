@@ -10,9 +10,6 @@
 .place-pad .place-item svg { width: 70%; height: 70%; }
 .place-pad.filled { border-style: solid; border-color: var(--c); background: color-mix(in srgb, var(--c) 45%, rgba(10, 14, 24, 0.75)); }
 .place-pad:hover, .place-pad:focus-visible, .place-pad.picked { outline: 3px solid #ffe7a0; outline-offset: 2px; }
-.place-go { position: absolute; left: 50%; bottom: 36px; transform: translateX(-50%); padding: 12px 34px; border: 0; border-radius: 10px; background: #3f9a4c; line-height: 0; }
-.place-go svg { width: 28px; height: 28px; fill: currentColor; }
-.place-go:hover, .place-go:focus-visible { background: #4fb35d; }
 .place-map {
   position: absolute; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
   display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%;
@@ -26,7 +23,6 @@ body .place-pad { width:var(--pad,60px); height:var(--pad,60px); touch-action:no
 .place-pad.leader::after { content:'★'; position:absolute; right:0; top:-2px; color:#ffdf57; font:bold 17px/1 system-ui; -webkit-text-stroke:3px #211833; paint-order:stroke fill; }
 .place-pad:not(.filled)::after { content:'+'; font:900 22px/1 system-ui; color:#231836a3; }
 @media(max-width:500px) { body .place-head { left:10px; transform:none; max-width:calc(100vw - 98px); font-size:13px; } }
-@media(max-height:460px) { body .place-go { bottom:10px; padding:4px 26px; } }
 
 /* 자유 배치: 고른 것이 있을 때만 땅이 누름을 받는다 */
 .place-ground { position: absolute; inset: 0; pointer-events: none; }
@@ -40,3 +36,50 @@ body .place-pad { width:var(--pad,60px); height:var(--pad,60px); touch-action:no
 .place-handle:hover, .place-handle:focus-visible { outline: 3px solid #ffe7a0; outline-offset: 2px; }
 .place.moving .place-handle { opacity: .5; }
 body .place-pad.item { width: calc(var(--pad, 60px) * .7); height: calc(var(--pad, 60px) * .7); }
+
+/* 전장 전경에서는 지도 위에 놓인 단추를 가리고 양 모서리에 정보와 다음 행동만 남긴다. */
+.place.overview :is(.place-map, .place-pad, .place-handle) { display:none; }
+.place.overview {
+  --edge: #171326;
+  --fade: var(--edge) calc(50% - 47vmin), transparent calc(50% - 38vmin),
+    transparent calc(50% + 38vmin), var(--edge) calc(50% + 47vmin);
+  background:linear-gradient(to right,var(--fade)),linear-gradient(to bottom,var(--fade));
+}
+.place.overview::before {
+  content:''; position:absolute; inset:0; pointer-events:none;
+  background:radial-gradient(#e1cbfe16 1px,transparent 1.4px) 0 0/6px 6px;
+  mask-image:radial-gradient(circle,transparent 43vmin,black 63vmin);
+}
+.place.overview .place-head {
+  top:max(4vh,env(safe-area-inset-top)); left:max(3vw,env(safe-area-inset-left)); transform:rotate(-2deg);
+  display:block; padding:0; max-width:92%; text-align:left; background:none; border:0; box-shadow:none;
+}
+.place.overview .place-guide {
+  display:block; padding:.22em .6em .28em .46em; background:#1b162b; color:#fff4d7;
+  font:italic 1000 clamp(21px,3.8vmin,39px)/1.06 system-ui,sans-serif; text-transform:uppercase;
+  border-left:6px solid #ffcf47; box-shadow:3px 4px #100d1bd9; transform:skew(-6deg);
+}
+.place.overview .place-sub {
+  width:fit-content; padding:.32em .8em; margin:0 0 0 8px; background:#ffce42; color:#23182a;
+  font-weight:900; font-size:clamp(13px,2.2vmin,20px); opacity:1; text-shadow:none;
+  box-shadow:3px 3px #181225; transform:skew(-6deg);
+}
+.place .place-go {
+  display:flex; position:absolute; align-items:center; gap:.5em; right:max(3vw,env(safe-area-inset-right));
+  bottom:max(4vh,env(safe-area-inset-bottom)); transform:skew(-5deg); padding:.7em 1.2em;
+  background:#ffce42; color:#20152a; border:3px solid currentColor; border-radius:6px;
+  font:italic 900 clamp(15px,2.45vmin,23px)/1.1 system-ui,sans-serif; text-transform:uppercase;
+  box-shadow:3px 4px #181225; text-shadow:none;
+}
+.place .place-go svg { width:1.1em; height:1.1em; }
+.place .place-go:is(:hover,:focus-visible) { background:#ffea85; }
+.place .place-go:active { transform:translate(2px,3px) skew(-5deg); box-shadow:none; }
+
+@media (orientation:portrait) {
+  .place.overview .place-head { top:max(5vh,env(safe-area-inset-top)); left:6vw; }
+  .place.overview .place-go { right:6vw; bottom:max(6vh,env(safe-area-inset-bottom)); }
+  .place:not(.overview) .place-go { font-size:14px; padding:.62em .86em; bottom:max(10px,env(safe-area-inset-bottom)); }
+}
+@media (max-height:460px) {
+  .place .place-go { font-size:14px; padding:.54em .84em; bottom:max(10px,env(safe-area-inset-bottom)); }
+}
