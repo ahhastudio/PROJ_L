@@ -10,7 +10,7 @@ const open = (g: FloodGrid, x: number, d: number) => {
   return i >= 0 && !g.hp[i];
 };
 
-/** 뒤에 더한 맵: 빗살 대로, 참호 그물, 다리 셋인 강, 호수를 도는 말굽, 기둥 들판, 다섯 길이 모이는 광장 */
+/** 뒤에 더한 맵: 솔섬 들판, 갈림 숲길, 세 다리 해자, 말굽 호수, 조각 빙하, 눈 광장 */
 const SHAPED = ['pine_comb', 'pine_trench', 'maple_moat', 'maple_horseshoe', 'snow_pillars', 'snow_plaza'];
 
 describe('raid maps', () => {
