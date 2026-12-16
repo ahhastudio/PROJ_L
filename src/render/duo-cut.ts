@@ -27,6 +27,8 @@ vec3 portrait(vec3 bg, vec2 uv, float slot, vec3 tint, float opacity) {
   // 동료는 원래 직업색 위에 푸른 역광이 번지는 영체로 보인다.
   f = mix(f, f * vec3(.62,.85,1.) + vec3(.025,.092,.135), veil * .78);
   f += tint * (0.08 + veil * 0.09) * (1.0-uv.y);
+  // 뒤 용사의 얼굴 안에서는 집중선의 대비를 낮춰 눈과 입을 살린다.
+  bg = mix(bg, tint*.62, veil*body.a*opacity*.88);
   bg = mix(bg, tint + 0.45, edge * (1.0-body.a) * weight);
   return mix(bg, f, body.a * weight);
 }
@@ -45,6 +47,19 @@ float palmLight(vec2 q, vec2 hand, float side) {
   return exp(-38.*dist)*.32 + .48*(1.-smoothstep(.001,.007,dist));
 }
 
+// 흰 바탕 위에 폭과 길이가 다른 먹선을 찍는다. 광구 쪽으로 갈수록 가늘어진다.
+float duoInk(float angle, float radius, float count, float seed, float press) {
+  float lane = angle*count;
+  float id = floor(lane);
+  float rnd = hash(id+seed);
+  float start = (.16+.38*rnd)*(1.-.38*press);
+  float tip = smoothstep(start,start+.42,radius);
+  float center = .28+.44*hash(id*3.78+seed);
+  float width = (.045+.23*hash(id*1.77-seed))*tip;
+  float aa = min(.28, .10*count/(max(radius,.1)*min(uRes.x,uRes.y)));
+  return tip*(1.-smoothstep(width-aa,width+aa,abs(fract(lane)-center)));
+}
+
 vec3 duoCut(vec2 uv, float aspect, float t) {
   vec2 p = (uv-.5)*uRes/min(uRes.x,uRes.y);
   float tall = smoothstep(1.,1.95,1./aspect);
@@ -58,23 +73,25 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   vec3 cold = mix(vec3(.17,.62,1.),b,.33);
   vec3 ice = vec3(.68,.92,1.);
   vec3 ink = vec3(.04,.035,.11);
-  float frontSize = 1.22 + .175*wide + .045*tall - .18*enter + .07*press;
-  float rearSize = 1.035 + .04*tall + .038*press;
+  float frontSize = 1.22 + .175*wide + .045*tall - .23*enter + .05*press;
+  float rearSize = 1.49 + .13*wide + .16*tall + .24*press;
   vec2 front = vec2(.218+.066*wide,-.092-.026*tall);
+  front -= vec2(.051-.029*wide,.103+.047*tall)*enter;
   front.x -= (.21+.045*wide)*(1.-enter);
   front += vec2(-.018,.008)*press + vec2(.012,.006)*hit;
   // 팔을 짧게 내민 자세에서는 몸도 함께 조금 더 다가간다.
   front.x -= clamp(uSquadHands[0].x+.13,0.,.045)*press*wide;
   vec2 palm = front + uSquadHands[0].xy*frontSize;
   vec2 joint = palm + vec2(-.086,-.032)*press;
-  // 두 손 사이를 광구의 왼쪽 가장자리에 맞추되, 머리와 발은 화면 안에 남긴다.
-  vec2 grip = mix(uSquadHands[1].xy, uSquadHands[1].zw, .63);
-  vec2 home = vec2(-.18-.026*wide,.013+.004*tall);
+  // 뒷사람은 앞사람 어깨 너머로 몸을 기울인다. 실제 손 위치에 맞춰 몸 전체만 이동한다.
+  mat2 lean = turn2((.234-.136*tall)*enter);
+  vec2 grip = lean*mix(uSquadHands[1].xy, uSquadHands[1].zw, .63);
+  vec2 home = vec2(-.134-.024*wide+.104*tall,.169+.091*tall);
   vec2 contact = joint - grip*rearSize - vec2(.061,0.);
-  vec2 rear = mix(home,clamp(contact,home-vec2(.045,.016),home+vec2(.035,.014)),press);
-  rear -= vec2(.085,.03)*(1.-enter);
-  vec2 lower = rear + uSquadHands[1].xy*rearSize;
-  vec2 upper = rear + uSquadHands[1].zw*rearSize;
+  vec2 rear = mix(home,clamp(contact,home-vec2(.019,.024),home+vec2(.026,.018)),press);
+  rear -= vec2(.085,.056)*(1.-enter);
+  vec2 lower = rear + lean*uSquadHands[1].xy*rearSize;
+  vec2 upper = rear + lean*uSquadHands[1].zw*rearSize;
   vec2 q = p-joint;
   float r = length(q);
   float theta = atan(q.y,q.x);
@@ -90,13 +107,26 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   sky = mix(sky,ink,stripe*step(seed,.28)*edge);
   // 어깨 뒤에서 몸 전체에 한 번만 반투명을 적용한다.
   sky = mix(sky,ink+.37*cold,.78*enter*(1.-smoothstep(.14,.62,length(p-rear))));
-  vec3 c = portrait(sky,(p-rear)/rearSize+.5,1.,cold,enter*(.72+.18*press));
+  float punch = smoothstep(.34,.64,t)*(1.-smoothstep(.78,.93,t));
+  float angle = theta/6.2831853+.5;
+  float lines = duoInk(angle,r,213.,17.,press) + .79*duoInk(angle,r,373.,41.,press);
+  vec3 paper = mix(ice,vec3(1.),.61+hit*.35);
+  vec3 burst = mix(paper,ink,clamp(lines,0.,1.));
+  sky = mix(sky,burst,punch*(.65+.34*smoothstep(.13,.45,r)));
+  vec3 c = portrait(sky,(p-rear)*lean/rearSize+.5,1.,cold,enter*(.76+.14*press));
   // 양손에만 옅은 빛을 얹어 팔 윤곽을 살린다.
   float touch = exp(-length(p-lower)*26.) + exp(-length(p-upper)*26.);
   float stream = palmLight(q,lower-joint,-1.) + palmLight(q,upper-joint,1.);
   c += enter*(cold+.24)*touch*(.115+.075*press);
-  c += ice*stream*smoothstep(.41,.6,t)*(1.-fire)*.76;
+  float link = smoothstep(.41,.6,t)*(1.-fire);
+  c = mix(c,ink+.08*cold,.46*link*smoothstep(.08,.27,stream));
+  c += (ice+.14)*stream*link;
   c = portrait(c,(p-front)/frontSize+.5,0.,a,1.);
+  // 테두리에서만 몇 획이 인물 위로 넘어온다. 두 얼굴과 손은 비워 둔다.
+  vec2 frame = abs(uv-.5)*2.;
+  float rim = smoothstep(.69,.99,max(frame.x,frame.y));
+  float outside = smoothstep(.31,.52,length(p-rear-vec2(0.,.20)));
+  c = mix(c,ink,.67*rim*punch*min(lines,1.)*outside);
   // 한 점에서 렌즈 쪽으로 밀려오는 빛. 발사 직전 손과 표정이 함께 보이는 박자를 둔다.
   float radius = .018 + .047*load + .011*hit + fire*(.4+.93*fire);
   float wave = r - radius;
