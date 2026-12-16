@@ -169,6 +169,8 @@ void main() {
     float opacity = smoothstep(0.0, ${TEAM_FADE_IN}, uCutProgress) * (1.0 - uCutOut * uCutOut);
     vec3 panel = uCutN == 3.0 ? trioCut(uv, aspect, uCutProgress) : duoCut(uv, aspect, uCutProgress);
     acc = over(acc, panel, opacity);
+  } else if (uCutN == 1.0) {
+    acc = soloCut(acc,uv,aspect,uCutProgress);
   } else if (uCutN > 0.5) {
     float n = uCutN;
     bool wide = aspect >= 1.0;

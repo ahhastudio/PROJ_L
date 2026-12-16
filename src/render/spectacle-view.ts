@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { ClassId, SpiritLevels, SpectacleTuning } from '../sim/types';
 import { CLASS_ORDER } from '../sim/types';
 import {
-  CutIn, HitStop, MAX_TIER, TRIO_STRIKES, chargeLayers, cutInSeconds, flightFx, hasTeamCut, newChargeLayers, newFlightFx, perTier,
+  CutIn, HitStop, MAX_TIER, TRIO_STRIKES, beatSeconds, chargeLayers, cutInSeconds, flightFx, hasTeamCut, newChargeLayers, newFlightFx, perTier,
 } from '../spectacle';
 import type { Actor } from './assets';
 import type { Party } from './actors';
@@ -31,6 +31,7 @@ export class SpectacleView implements ImpactSink {
   private readonly panels: (ClassId | undefined)[] = [];
   private bridge = false;
   private bridgeTime = 0;
+  private soloProgress = 1;
   private reveal = 0;
   private livePack?: BeastPack;
   get squadTransition(): boolean { return this.bridge && !this.cutIn.active; }
@@ -147,6 +148,7 @@ export class SpectacleView implements ImpactSink {
   launch(ratio: number, union: readonly ClassId[] = [], open: readonly ClassId[] = [], levels?: SpiritLevels): boolean {
     this.cutRenderer.spiritLevels = levels;
     this.panels.length = 0;
+    this.soloProgress = 1;
     this.bridgeTime = this.reveal = 0;
     this.bridge = false;
     this.wasFull = false;
@@ -181,6 +183,18 @@ export class SpectacleView implements ImpactSink {
       this.pendingKick = true;
       return true;
     }
+    // 혼자 만충한 경우 발사 박자 안에서만 신수를 띄운다. 합동기처럼 전투를 멈추지 않는다.
+    const main = this.party.main;
+    if (ratio >= 1 && !union.length && open.includes(main) && this.cutRenderer.guardiansReady) {
+      const hero = this.party.members.find(m => m.cls === main && m.visible && !m.cleaning);
+      if (hero) {
+        this.soloProgress = 0;
+        this.panels.push(main);
+        this.cutObjects.push(hero.actor.object);
+        this.screen.state.cutColors[0].set(this.t.colors[main]);
+        srgbColor(GUARDIANS[main][1], this.screen.state.squadLight[0]);
+      }
+    }
     // 연타로 마당의 동시 발사 한도를 넘어도 만충 섬광은 내지 않는다.
     if (ratio >= 1) this.kick();
     return false;
@@ -190,6 +204,7 @@ export class SpectacleView implements ImpactSink {
   skip(): void {
     this.debugFreezeCut = -1;          // 스크린샷용 붙잡기도 풀어 건너뛰기가 실제로 끝나게
     this.bridge = false;
+    this.soloProgress = 1;
     this.cutIn.skip();
   }
 
@@ -236,6 +251,9 @@ export class SpectacleView implements ImpactSink {
       this.bridge = this.reveal < 1;
       this.bridgeTime += dt;
     }
+    if (this.soloProgress < 1) {
+      this.soloProgress = holdingYard ? Math.min(1, this.soloProgress + dt / beatSeconds(this.tierValue, this.t)) : 1;
+    }
     this.updateCutState();
     this.decayFlash(dt);
   }
@@ -257,6 +275,7 @@ export class SpectacleView implements ImpactSink {
   reset(): void {
     if (this.cutIn.active) this.endCut();
     this.bridge = false;
+    this.soloProgress = 1;
     this.cutIn.cancel();
     this.hitStopper.reset();
     this.held = 0;
@@ -269,7 +288,8 @@ export class SpectacleView implements ImpactSink {
   beforeRender(dt: number): void {
     this.avgDt += (dt - this.avgDt) * 0.1;
     this.frameNo++;
-    if (this.cutIn.active || this.bridge) this.stage.resize();
+    const solo = this.soloProgress < 1 && this.screen.state.cutCount === 1;
+    if (solo || this.cutIn.active || this.bridge) this.stage.resize();
     this.stage.overlayCoversScene = coversScene(this.screen.state);
     // 느린 기기(평균 24fps 미만)에서는 컷인 얼굴을 두 프레임에 한 번만 다시 그린다(그림은 남아 있다)
     const slow = this.avgDt > 1 / 24;
@@ -278,7 +298,8 @@ export class SpectacleView implements ImpactSink {
     const t = this.screen.state.cutProgress;
     // 느린 기기에서도 세 번의 타격과 이탈 동작은 생략하지 않는다.
     const pushing = trio && TRIO_STRIKES.some(hit => t >= hit - .09 && t < hit + .13);
-    if ((this.cutIn.active || this.bridge) && (!slow || squad || pushing || (this.frameNo & 1) === 0 || this.firstCutFrame)) {
+    const redraw = !slow || squad || pushing || (this.frameNo & 1) === 0 || this.firstCutFrame;
+    if (solo || ((this.cutIn.active || this.bridge) && redraw)) {
       this.firstCutFrame = false;
       try {
         this.cutActors.forEach((a, i) => a.setCutPose?.(t, i, this.cutActors.length));
@@ -321,6 +342,12 @@ export class SpectacleView implements ImpactSink {
 
   private updateCutState(): void {
     const s = this.screen.state;
+    if (this.soloProgress < 1) {
+      s.cutCount = 1;
+      s.cutProgress = this.soloProgress;
+      s.cutOut = 0;
+      return;
+    }
     if (!this.cutIn.active && !this.bridge) { s.cutCount = 0; return; }
     s.cutCount = this.cutIn.count;
     s.cutProgress = this.squadTransition ? 1 + this.bridgeTime / this.cutIn.total : cutActProgress(s.cutCount, this.cutIn.progress);
