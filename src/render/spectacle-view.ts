@@ -10,7 +10,7 @@ import {
 import type { Actor } from './assets';
 import type { Party } from './actors';
 import type { CameraRig } from './camera';
-import { BeastPack } from './beasts';
+import type { BeastPack } from './beasts';
 import { GUARDIANS } from '../ui/seals';
 import { ChargeFx } from './charge-fx';
 import { CUTIN_LAYER, CutInRenderer, cutActProgress, orderCutCast } from './cut-in';
@@ -28,8 +28,6 @@ export class SpectacleView implements ImpactSink {
   readonly hitStopper: HitStop;
   private tierValue = 0;
   private readonly screen: ScreenFx;
-  private readonly spirits = new BeastPack();
-  private spiritTime = 0;
   private readonly panels: (ClassId | undefined)[] = [];
   private bridge = false;
   private bridgeTime = 0;
@@ -68,8 +66,6 @@ export class SpectacleView implements ImpactSink {
     this.cutIn = new CutIn(t.cutIn);
     this.hitStopper = new HitStop(t.hitStop);
     this.chargeFx = new ChargeFx(stage, lin, t.charge.readySeconds);
-    this.spirits.group.visible = false;
-    stage.origin.add(this.spirits.group);
     party.enableLayer(CUTIN_LAYER);
     this.cutRenderer = new CutInRenderer(stage);
     this.screen = new ScreenFx(stage.renderer, stage.scene, this.cutRenderer.target);
@@ -111,19 +107,7 @@ export class SpectacleView implements ImpactSink {
   // ── 마당 ───────────────────────────────────────────────────────
 
   /** 마당 한 프레임: 차지 비율에 따라 층을 켜고, 만충 순간의 박자를 친다. */
-  yard(dt: number, ratio: number, charging: boolean, open: readonly ClassId[] = [], levels?: SpiritLevels): void {
-    this.spiritTime += dt;
-    const participants = this.party.chargers;
-    const g = this.spirits.group;
-    g.visible = false;
-    if (charging && ratio > .22 && open.length) {
-      const lead = this.party.members.find(m => m.cls === this.party.main)!;
-      const awake = open.filter(c => c === this.party.main || participants.includes(c));
-      this.spirits.setMembers(awake, awake, levels);
-      g.position.copy(lead.actor.object.position);
-      g.rotation.y = lead.actor.object.rotation.y + Math.PI;
-      this.spirits.flank(this.spiritTime, THREE.MathUtils.smoothstep(ratio, .22, .84), participants.length > 1 ? 'team' : 'solo');
-    }
+  yard(dt: number, ratio: number, charging: boolean): void {
     const L = chargeLayers(this.tierValue, charging ? ratio : 0, this.t, this.layers);
     const full = charging && ratio >= 0.999;
     if (full && !this.wasFull) {
@@ -166,7 +150,6 @@ export class SpectacleView implements ImpactSink {
     this.bridgeTime = this.reveal = 0;
     this.bridge = false;
     this.wasFull = false;
-    this.spirits.group.visible = false;
     this.heldRatio = ratio;
     this.held = 1;
     this.rig.fovScale = 1;
@@ -183,7 +166,7 @@ export class SpectacleView implements ImpactSink {
       const i = this.cutObjects.length;
       this.screen.state.cutColors[i].set(this.t.colors[m.cls]);
       if (cast.length === 4) srgbColor(GUARDIANS[m.cls][1], this.screen.state.squadLight[i]);
-      if (cast.length === 4 && open.includes(m.cls) && this.spirits.ready) this.panels[i] = m.cls;
+      if (cast.length === 4 && open.includes(m.cls) && this.cutRenderer.guardiansReady) this.panels[i] = m.cls;
       if (hasTeamCut(cast.length)) {
         this.cutActors.push(m.actor);
       }
@@ -258,7 +241,6 @@ export class SpectacleView implements ImpactSink {
 
   /** 트리·결과 등: 차지 연출을 끄고 덧그림을 가라앉힌다. */
   idle(dt: number): void {
-    this.spirits.group.visible = false;
     this.chargeFx.hide();
     this.rig.rumble = 0;
     this.rig.fovScale = 1;

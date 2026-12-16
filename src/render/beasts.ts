@@ -318,9 +318,8 @@ export class BeastPack {
     }
   }
 
-  /** 1인은 조준부터 발사까지 공격 중심선을 유지하고, 합동기 준비 중에만 대형을 벌린다. */
-  flank(time: number, amount: number, mode: 'solo' | 'team' | 'flight' = 'flight'): void {
-    const charging = mode !== 'flight';
+  /** 1인 풀차지 발사 후 공격 중심선을 따라간다. */
+  flank(time: number, amount: number): void {
     this.splash.visible = false;
     this.group.visible = amount > 0 && this.open.length > 0;
     if (!this.group.visible) return;
@@ -328,30 +327,23 @@ export class BeastPack {
       const index = this.open.indexOf(cls);
       b.holder.visible = index >= 0;
       if (index < 0) continue;
-      const n = this.open.length, m = bodyMotion(b.look.kind, time * (charging ? .52 : 1), index);
-      const middle = n === 3 && index === 1;
-      const side = middle ? 0 : n === 4 ? (index - 1.5) * .96 : index === 0 ? -1 : 1;
+      const m = bodyMotion(b.look.kind, time, index);
       const airborne = cls === 'mage' || cls === 'archer';
-      const size = (charging ? (airborne ? .22 : .36) : (airborne ? .48 : .74)) * amount;
-      const x = mode === 'team' ? side * (n === 1 ? 1.33 : 1.65) + .21 * m.drift : 0;
-      const height = mode === 'team' ? (middle ? 2.65 : n === 4 && Math.abs(side) < 1 ? 2.22 : 1.25)
-        : charging ? (airborne ? 2.45 : 2.9) : .03;
-      const y = height + (airborne ? size * 1.8 : 0);
-      // 차지 중에는 용사 앞, 발사 시에는 검기 앞날의 정중앙에 붙인다.
-      const z = mode === 'solo' ? -3.5 : -.86 + .42 * m.surge;
-      const centered = cls === 'sword' && mode !== 'team';
-      b.holder.position.set(x, y + m.y * size, centered && !charging ? 0 : z);
-      b.holder.rotation.set(m.pitch, centered ? 0 : m.yaw + (mode === 'team' ? side * .72 : 0), m.roll);
+      const size = (airborne ? .48 : .74) * amount;
+      const y = .03 + (airborne ? size * 1.8 : 0);
+      const centered = cls === 'sword';
+      b.holder.position.set(0, y + m.y * size, centered ? 0 : -.86 + .42 * m.surge);
+      b.holder.rotation.set(m.pitch, centered ? 0 : m.yaw, m.roll);
       b.body.visible = true;
       b.body.scale.setScalar(size);
       b.aura.visible = true;
       b.aura.position.y = airborne ? 0 : size * 1.4;
       b.aura.scale.setScalar(size * 6);
-      b.aura.material.opacity = charging ? .31 * amount : .14;
+      b.aura.material.opacity = .14;
       for (const u of b.uniforms) {
         u.uDash.value = 0;
-        u.uLight.value = charging ? .56 * (1 - amount) + .1 : .46 * (1 - amount);
-        u.uTime.value = time * (charging ? .52 : 1);
+        u.uLight.value = .46 * (1 - amount);
+        u.uTime.value = time;
       }
     }
   }

@@ -925,7 +925,7 @@ export class Game {
     // 화면 효과가 비워 둘 파티 자리: 카메라가 지난 프레임에 실제로 쓴 구도(확대·마당 둘레에 따라 옮겨 간다)
     this.spectacle.setHeroAnchor(this.rig.frameResult.anchorX, this.rig.frameResult.anchorY);
     this.rig.setYard(this.x, this.y, this.viewBearing, this.zoom, this.pitch);
-    this.spectacle.yard(dt, this.charge, this.flow.charging, this.stats.union.spirits, this.stats.union.spiritLevels);
+    this.spectacle.yard(dt, this.charge, this.flow.charging);
   }
 
   /** 직업 칸(숫자키·초상화): 한 번 누르면 그 동료가 다음 발사에 합류하고(다시 누르면 빠진다), 빠르게 두 번 누르면 주인공이 된다. */
