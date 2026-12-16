@@ -49,17 +49,16 @@ function drawn(t: number) {
   return T.MathUtils.smoothstep(t,-.1,-.053) * (1 - T.MathUtils.smoothstep(t,.425,.49));
 }
 
-export function swordMotion(c: Clip, seconds: number, walkOffset: number) {
+export function swordMotion(c: Clip, seconds: number, walkOffset: number | null) {
   const t = seconds - c.strike;
   const elapsed = seconds - c.lead;
   // 노차지도 같은 발사 프레임을 지키도록 손을 올리는 시간만 줄인다.
   const reachTime = Math.min(.24, c.strike - c.lead - .105);
   const reach = T.MathUtils.smoothstep(elapsed,0,reachTime) * (1-T.MathUtils.smoothstep(t,.55,.84));
-  const weight = 1-T.MathUtils.smoothstep(elapsed,0,Math.min(reachTime,.16))
-    + T.MathUtils.smoothstep(seconds,c.duration-.2,c.duration);
-  const time = (t > .5 ? seconds - c.duration : seconds) + walkOffset;
-  const swing = weight * Math.sin(time * 2*Math.PI/.75);
-  const loose: Pose = { ...rest, spin:0, armR:[-.64,-1,.52*swing-.16], foreR:[-.08,-1,.54*swing+.34] };
+  const walk = c.walk(seconds,walkOffset,Math.min(reachTime,.16));
+  const swing = walk.swing;
+  const loose: Pose = { ...rest, spin:0, armL:[1,-.55,-.33], foreL:[1.08,-1,.16],
+    wy:[.25,-.28,-.93], armR:[-.64,-1,.52*swing-.16], foreR:[-.08,-1,.54*swing+.34] };
   const reachPose: Pose = { ...rest, armR:[-.95,-.62,.97], foreR:[.17,-.21,1] };
   const p = reach < .5 ? mix(loose,reachPose,2*reach) : mix(reachPose,sample(c,seconds),2*reach-1);
   const k = drawn(seconds - c.strike);
@@ -68,7 +67,7 @@ export function swordMotion(c: Clip, seconds: number, walkOffset: number) {
   const roll = k * Math.PI / 2;
   const side = Math.sin(roll) / Math.hypot(x,z);
   p.wz = [-z * side, Math.cos(roll), x * side];
-  return { pose:p, walk:{time,weight}, held:T.MathUtils.smoothstep(reach,.78,1) };
+  return { pose:p, walk, carry:1-T.MathUtils.smoothstep(reach,0,.83), held:T.MathUtils.smoothstep(reach,.78,1) };
 }
 
 // 같은 검을 걷는 동안은 칼집에, 손이 닿으면 오른손에 고정한다.
@@ -82,6 +81,7 @@ export class DrawCostume {
   private readonly inverse = new T.Matrix4();
   private readonly axis = new T.Vector3();
   private readonly home = new T.Vector3();
+  private readonly forward = new T.Vector3(-.025,.651,.435);
   private readonly local = new T.Vector3();
   private readonly cross = new T.Vector3();
   private readonly up = new T.Vector3(0,1,0);
@@ -109,18 +109,19 @@ export class DrawCostume {
     band(1.07,.11,.135,0xffc354);
   }
 
-  update(relative: number, held: number) {
+  update(relative: number, held: number, carry: number) {
     const k = drawn(relative);
     // 몸의 회전·기울기·눌림을 빼고 두 손 사이의 방향을 구한다.
     this.inverse.copy(this.dock.parent!.matrixWorld).invert();
     const parent = this.grip.parent!;
     const right = this.local.setFromMatrixPosition(parent.matrixWorld).applyMatrix4(this.inverse);
     const socket = this.dock.position.set(0,.08,0).applyMatrix4(this.left.matrixWorld).applyMatrix4(this.inverse);
-    socket.x -= .04;
+    socket.x -= .04 - .02*carry;
     socket.y -= .034;
     socket.z -= .052;
-    // 손이 닿기 전에는 칼집 방향이 팔 흔들림의 영향을 받지 않는다.
-    this.home.set(-.025,.651,.435).lerp(right,held);
+    // 이동할 때는 왼손을 기준으로 칼집을 허리 옆에서 뒤로 보낸다.
+    // 공격 준비 중 왼손이 손잡이를 앞으로 내밀고, 오른손이 닿을 때 잡는다.
+    this.home.set(-.098,.112,.365).add(socket).lerp(this.forward,1-carry).lerp(right,held);
     this.grip.position.copy(this.home).applyMatrix4(this.dock.parent!.matrixWorld)
       .applyMatrix4(this.basis.copy(parent.matrixWorld).invert());
     const axis = this.axis.subVectors(socket,this.home);

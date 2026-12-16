@@ -21,8 +21,11 @@
       <button value="draw">발도 시안</button><button value="base">기존 회전 베기</button>
     </div>
   </div>
-  <div id="phase"></div>
-  <button id="attack" title="선택한 공격 시작 (A)">공격</button>
+  <div class="actions">
+    <div id="phase"></div>
+    <button id="walk" title="걷기만 보기 (W)" aria-pressed="false">걷기만</button>
+    <button id="attack" title="선택한 공격 시작 (A)">공격</button>
+  </div>
   <div class="tabs" id="camera" aria-label="카메라">
     <button value="three">사선</button><button value="front">정면</button><button value="side">측면</button><button value="back">후면</button><button value="game" title="본편 마당 카메라 구도로 고정">플레이 시점</button>
   </div>

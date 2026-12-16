@@ -13,7 +13,8 @@ const query = new URLSearchParams(location.search);
 let hero = CLASS_ORDER.find(k=>k===query.get('hero')) ?? 'sword';
 let mode:Mode = query.get('mode')==='tap' ? 'tap' : query.get('mode')==='auto' ? 'auto' : 'full';
 let draw = query.get('variant')!=='base';
-let walkOffset=0;
+let walkOffset:number|null=0;
+let walkOnly=query.get('mode')==='walk';
 let speed = 1, t=0, playing = !query.has('pause');
 let active = clip(hero,mode);
 let stage:Awaited<ReturnType<typeof studio>>;
@@ -27,10 +28,23 @@ function buttons(group:string, action:(value:string)=>void) {
     mark(group,b.value); action(b.value); dirty=true;
   };
 }
+function duration() {
+  return walkOnly ? active.lead : active.duration;
+}
+function timeline() {
+  seek.max=String(duration());
+  by('walk').setAttribute('aria-pressed',String(walkOnly));
+  by('strike').hidden=by('mark').hidden=walkOnly;
+  by('track').style.setProperty('--hit',100*active.strike/active.duration+'%');
+}
 function change(keep=false) {
   const old=active;
   active=clip(hero,mode);
-  if(!keep) t=playing ? 0 : Math.max(0,Math.min(active.duration,active.strike+t-old.strike));
+  if(!keep && !walkOnly) {
+    if(playing)t=0;
+    else if(t>=old.lead)t=Math.min(active.duration,active.strike+t-old.strike);
+    walkOffset=0;
+  }
   mark('roster',hero);mark('mode',mode);mark('variant',draw?'draw':'base');
   by('name').textContent=names[hero];
   by('number').textContent='HERO  0'+(CLASS_ORDER.indexOf(hero)+1);
@@ -38,31 +52,31 @@ function change(keep=false) {
   by('variant').hidden=hero!=='sword' && !archer;
   by('variant').children[0].textContent=archer?'활 모션 시안':'발도 시안';
   by('variant').children[1].textContent=archer?'기존 모션':'기존 회전 베기';
-  if(!keep)walkOffset=0;
   input('trail').parentElement!.hidden=hero==='archer';
-  seek.max=String(active.duration);
-  by('track').style.setProperty('--hit',100*active.strike/active.duration+'%');
+  timeline();
   stage.select(active,(hero==='sword'||archer) && draw);
   dirty=true;
 }
 function play(on:boolean) {
-  if(on && t>=active.duration)t=0;
+  if(on && t>=duration())t=0;
   playing=on;
   by('play').setAttribute('aria-label',on?'일시정지':'재생');
   by('glyph').setAttribute('d',on?'M6 4h4v16H6zM14 4h4v16h-4z':'M6 3l14 9-14 9z');
   dirty=true;
 }
 function pauseAt(time:number) {
-  play(false); t=Math.min(active.duration,Math.max(0,time));
+  play(false); t=Math.min(duration(),Math.max(0,time));
 }
 function frame(){
-  stage.render(active,t,input('trail').checked,walkOffset);
+  if(t<active.lead && walkOffset===null)walkOffset=0;
+  const sampleTime=walkOnly && t>=active.lead ? 0 : t;
+  stage.render(active,sampleTime,input('trail').checked,walkOffset);
   seek.value=String(t);
-  by('track').style.setProperty('--pos',100*t/active.duration+'%');
-  const phase = active.sample(t).phase;
+  by('track').style.setProperty('--pos',100*t/duration()+'%');
+  const phase = active.sample(sampleTime).phase;
   by('phase').textContent=phase;
   by('phase').dataset.strike=String(phase==='발사');
-  by('time').textContent=t.toFixed(3)+' / '+active.duration.toFixed(3)+' s';
+  by('time').textContent=t.toFixed(3)+' / '+duration().toFixed(3)+' s';
   dirty=false;
 }
 let last=0;
@@ -71,9 +85,9 @@ function animate(now:number) {
   last=now;
   if(playing){
     t+=dt*speed;
-    if(t>=active.duration) {
-      if(input('loop').checked)t%=active.duration;
-      else pauseAt(active.duration);
+    if(t>=duration()) {
+      if(input('loop').checked)t%=duration();
+      else pauseAt(duration());
     }
   }
   if(dirty||playing)frame();
@@ -119,20 +133,29 @@ async function init(){
   mark('speed','1');mark('camera','three');
   by('play').onclick=()=>play(!playing);
   by('restart').onclick=()=>{walkOffset=0;t=0;play(true);};
+  by('walk').onclick=()=>{
+    walkOnly=!walkOnly;
+    if(walkOnly && t>=active.lead){ t=0;walkOffset=0; }
+    timeline();
+    play(true);
+  };
   by('attack').onclick=()=>{
-    walkOffset=hero==='sword' && t<active.lead ? walkOffset+t-active.lead : 0;
+    const step=active.walk(t,walkOffset,.13);
+    walkOffset=step.weight>.5 ? step.time-active.lead : null;
+    walkOnly=false;
+    timeline();
     t=active.lead;
     play(true);
   };
   by('prev').onclick=()=>pauseAt(t-1/60);
   by('next').onclick=()=>pauseAt(t+1/60);
-  by('strike').onclick=()=>pauseAt(active.strike);
+  by('strike').onclick=()=>{walkOnly=false;timeline();pauseAt(active.strike);};
   seek.oninput=()=>pauseAt(Number(seek.value));
   seek.onpointerdown=()=>play(false);
   input('trail').onchange=()=>{dirty=true;};
   window.addEventListener('keydown',e=>{
     if(e.altKey||e.metaKey||e.ctrlKey||e.target instanceof HTMLInputElement && e.target!==seek)return;
-    const action=({Space:'play',KeyA:'attack',KeyF:'strike',ArrowLeft:'prev',ArrowRight:'next'} as Record<string,string>)[e.code];
+    const action=({Space:'play',KeyW:'walk',KeyA:'attack',KeyF:'strike',ArrowLeft:'prev',ArrowRight:'next'} as Record<string,string>)[e.code];
     if(!action)return;
     e.preventDefault();
     if(!e.repeat||e.code.startsWith('Arrow'))by(action).click();
@@ -140,7 +163,7 @@ async function init(){
   new ResizeObserver(()=>{dirty=true;}).observe(canvas);
   orbit();
   change();
-  if(!playing)t=active.strike;
+  if(!playing && !walkOnly)t=active.strike;
   play(playing);
   frame();
   by('loading').hidden=true;
