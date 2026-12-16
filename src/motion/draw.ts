@@ -58,7 +58,7 @@ export function swordMotion(c: Clip, seconds: number, walkOffset: number | null)
   const walk = c.walk(seconds,walkOffset,Math.min(reachTime,.16));
   const swing = walk.swing;
   const loose: Pose = { ...rest, spin:0, armL:[1,-.55,-.33], foreL:[1.08,-1,.16],
-    wy:[.25,-.28,-.93], armR:[-.64,-1,.52*swing-.16], foreR:[-.08,-1,.54*swing+.34] };
+    wy:[.25,-.28,-.93], armR:[-1.16,-1,.52*swing-.16], foreR:[-.67,-1,.54*swing+.34] };
   const reachPose: Pose = { ...rest, armR:[-.95,-.62,.97], foreR:[.17,-.21,1] };
   const p = reach < .5 ? mix(loose,reachPose,2*reach) : mix(reachPose,sample(c,seconds),2*reach-1);
   const k = drawn(seconds - c.strike);
