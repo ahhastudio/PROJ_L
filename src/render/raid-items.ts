@@ -4,6 +4,7 @@ import { instanceKey, itemOf } from '../sim/instances';
 import type { SimEvent } from '../sim/types';
 import { merge, part } from './models';
 import type { Stage } from './scene';
+import { RaidItemFx } from './raid-item-fx';
 import { toonMaterial } from './toon';
 
 const SCALE = 3.2;
@@ -84,24 +85,22 @@ function sprinkler(): THREE.BufferGeometry {
   ]);
 }
 
-interface Flight { mesh: THREE.Mesh; x: number; y: number; tx: number; ty: number; t: number; T: number; }
-interface Blast { mesh: THREE.Mesh; t: number; radius: number; }
+interface Flight { x: number; y: number; tx: number; ty: number; facing: number; start: number; duration: number; }
+interface Blast { x: number; y: number; alarm: boolean; t: number; radius: number; }
 /** 놓인 물건 하나. body는 반동·흔들림을 주는 몸통, blades는 선풍기 날개, arm은 스프링클러의 도는 팔 */
-interface Model { root: THREE.Group; body: THREE.Object3D; blades?: THREE.Mesh; arm?: THREE.Object3D; disc?: THREE.Mesh; length?: number; }
+interface Model { root: THREE.Group; body: THREE.Object3D; blades?: THREE.Mesh; arm?: THREE.Object3D; disc?: THREE.Mesh; length?: number; radius?: number; half?: number; }
 /** 물건을 놓는 모양: 자리, 바라보는 방위, 소파면 가로놓인 모양, 스프링클러면 젖는 둘레(m) */
 export interface ItemPose {
   x: number; y: number; facing: number;
   span?: { x: number; y: number; along: number; length: number };
-  radius?: number;
+  radius?: number; half?: number;
 }
 
 export class RaidItemsView {
   private readonly root = new THREE.Group();
   private readonly material = toonMaterial(0xffffff, { vertexColors: true });
   private readonly models = new Map<string, Model>();
-  private readonly pillow = new THREE.SphereGeometry(1.1, 10, 8).scale(1.3, 0.6, 1);
-  private readonly pillowMat = toonMaterial(0xf8f4ea);
-  private readonly ringGeo = new THREE.RingGeometry(0.8, 1, 40).rotateX(-Math.PI / 2);
+  private fx?: RaidItemFx;
   private readonly discGeo = new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
   private readonly wetMat = new THREE.MeshBasicMaterial({ color: 0x5fc4ee, transparent: true, opacity: 0.16, depthWrite: false });
   private readonly geo = { cannon: cannon(), clock: clock(), fanBody: fanBody(), fanHead: fanHead(), fanBlades: fanBlades(), sprinkler: sprinkler() };
@@ -150,6 +149,7 @@ export class RaidItemsView {
         root.add(m.disc);
       }
     }
+    this.fx ??= new RaidItemFx(this.root);
     this.models.set(key, m);
     this.root.add(root);
     return m;
@@ -178,6 +178,8 @@ export class RaidItemsView {
       // 모델의 앞(-z)이 바라보는 쪽을 본다
       m.root.rotation.y = -pose.facing;
     }
+    m.radius = pose.radius;
+    m.half = pose.half;
     if (m.disc && pose.radius) m.disc.scale.setScalar(pose.radius);
     this.root.visible = true;
   }
@@ -187,73 +189,120 @@ export class RaidItemsView {
     for (const [k, m] of this.models) if (!keys.includes(k)) m.root.visible = false;
   }
 
-  onEvent(e: SimEvent): void {
+  onEvent(e: SimEvent, time: number): void {
     if (e.type !== 'item') return;
     const key = instanceKey(e.item, e.n ?? 0);
     if (e.act === 'shot' && e.tx !== undefined && e.ty !== undefined) {
-      const mesh = new THREE.Mesh(this.pillow, this.pillowMat);
-      this.root.add(mesh);
-      this.flights.push({ mesh, x: e.x, y: e.y, tx: e.tx, ty: e.ty, t: 0, T: e.t ?? 1 });
+      const facing = Math.atan2(e.tx - e.x, e.ty - e.y);
       const m = this.models.get(key);
-      if (m) m.body.position.z = 0.25;      // 반동
+      if (m) {
+        m.root.rotation.y = -facing;
+        m.body.position.z = .36;
+      }
+      const offset = Math.min(2.7, Math.hypot(e.tx-e.x, e.ty-e.y) * .5);
+      this.flights.push({
+        x: e.x + Math.sin(facing)*offset, y: e.y + Math.cos(facing)*offset,
+        tx: e.tx, ty: e.ty, facing, start: time, duration: e.t ?? 1,
+      });
     }
     if (e.act === 'ring') this.ringing.add(key);
     if (e.act === 'blast') {
-      const color = e.item === 'clock' ? 0xffb347 : 0xffffff;
-      const mesh = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false }));
-      mesh.position.set(e.x, 0.3, -e.y);
-      this.root.add(mesh);
-      this.blasts.push({ mesh, t: 0, radius: e.radius ?? 3 });
-      if (e.item === 'clock') this.ringing.delete(key);
+      const alarm = e.item === 'clock';
+      this.blasts.push({ x:e.x, y:e.y, alarm, t:0, radius:e.radius ?? 3 });
+      if (alarm) this.ringing.delete(key);
+      else {
+        // 같은 표적을 여러 대가 노려도 이번에 도착한 한 발만 치운다.
+        const i = this.flights.findIndex(f => f.tx === e.x && f.ty === e.y);
+        if (i >= 0) this.flights.splice(i, 1);
+      }
     }
   }
 
-  /** on: 싸우는 중(선풍기와 스프링클러가 돈다) */
-  update(dt: number, on: boolean): void {
-    if (!this.root.visible) return;
+  /** 바람은 실제 감속 부채꼴 안에서, 물방울은 회전하는 양쪽 노즐에서 뻗는다. */
+  private streams(fx: RaidItemFx, m: Model, x: number, y: number) {
+    if (!m.radius) return;
+    if (m.blades && m.half) {
+      for (let i=0; i<6; i++) {
+        const k = (this.spin * .88 + i * .386) % 1;
+        const a = -m.root.rotation.y + ((i%3)-1) * m.half * .69;
+        const r = 3 + (m.radius-6)*k;
+        fx.put('wind', x+r*Math.sin(a), y+r*Math.cos(a), 1.6, 4, 6, a, .85*Math.sin(k*Math.PI));
+      }
+    }
+    if (m.arm) {
+      for (let i=0; i<14; i++) {
+        const k = (this.spin * 1.65 + (i%7)/7) % 1;
+        const a = -m.root.rotation.y - (this.spin - k/1.65) * 5 + (i<7 ? .5 : -.5) * Math.PI;
+        const r = 1.45 + (m.radius-1.45)*k;
+        const px = x+r*Math.sin(a), py = y+r*Math.cos(a);
+        fx.put('water', px, py, 1 + (1-k)*2.55 + 7*k*(1-k), 1.95, 2.85, a, .9);
+        if (k>.83) fx.put('ripple', px, py, 1.1, 4, 4, a, (1-k)*4);
+      }
+    }
+  }
+
+  update(dt: number, on: boolean, time: number): void {
+    const fx = this.fx;
+    if (!this.root.visible || !fx) return;
     if (on) this.spin += dt;
-    const now = performance.now();
     for (const [key, m] of this.models) {
       if (!m.root.visible) continue;
       const item = itemOf(key);
+      const x = m.root.position.x, y = -m.root.position.z;
       if (m.blades) m.blades.rotation.z = this.spin * 18;
       if (m.arm) m.arm.rotation.y = this.spin * 5;
-      if (item === 'pillow') m.body.position.z = Math.max(0, m.body.position.z - dt * 1.2);
+      if (on) this.streams(fx, m, x, y);
+      if (item === 'pillow') m.body.position.z = Math.max(0, m.body.position.z - dt * 1.8);
       if (item === 'clock') {
         const ring = this.ringing.has(key);
-        m.body.rotation.z = ring ? Math.sin(now * 0.06) * 0.18 : 0;
-        m.body.position.y = ring ? Math.abs(Math.sin(now * 0.03)) * 0.15 : 0;
+        m.body.rotation.z = ring ? Math.sin(this.spin * 60) * .18 : 0;
+        m.body.position.y = ring ? Math.abs(Math.sin(this.spin * 30)) * .15 : 0;
+        if (ring) {
+          const pulse = .5 + .5*Math.sin(this.spin * 24), size = 10+2*pulse;
+          const diameter = (m.radius ?? 0)*2.32;
+          fx.put('shock',x,y,1.45,diameter,diameter,this.spin,.4+.45*pulse);
+          fx.put('sound',x,y,5,size,size,-m.root.rotation.y);
+        }
       }
     }
-    this.flights = this.flights.filter((f) => {
-      f.t += dt;
-      const k = Math.min(1, f.t / f.T);
-      f.mesh.position.set(f.x + (f.tx - f.x) * k, 1.5 + Math.sin(k * Math.PI) * ARC, -(f.y + (f.ty - f.y) * k));
-      f.mesh.rotation.set(k * 6, k * 4, 0);
-      if (k < 1) return true;
-      this.root.remove(f.mesh);
-      return false;
-    });
-    this.blasts = this.blasts.filter((b) => {
+    // 비행은 전투 시계에 맞추고 짧은 충격 효과는 배속에서도 보이게 실제 시간으로 그린다.
+    for (const f of this.flights) {
+      const age = Math.max(0,time-f.start);
+      const k = Math.min(1,age/Math.max(.001,f.duration));
+      const x = f.x+(f.tx-f.x)*k, y = f.y+(f.ty-f.y)*k;
+      const h = 1.55 + (1-k)*3 + 4*k*(1-k)*Math.min(ARC, f.duration*9);
+      if (age<.17) fx.put('puff',f.x,f.y,5,7,7,f.facing,1-age/.17);
+      const length = Math.min(10, Math.hypot(x-f.x,y-f.y));
+      fx.put('trail',x-.5*length*Math.sin(f.facing),y-.5*length*Math.cos(f.facing),h,3.8,length,f.facing,.85);
+      fx.put('pillow',x,y,h+.05,4.6,4.6,f.facing + age*5);
+    }
+    for (let i=this.blasts.length-1; i>=0; i--) {
+      const b = this.blasts[i], k = b.t / BLAST_SECONDS;
+      const width = b.radius * 2.32 * (1-.8*(1-Math.min(1,k*1.8))**3);
+      const star = (b.alarm ? 15 : 8.5) * (1-.6*k);
+      fx.put(b.alarm?'shock':'ripple', b.x,b.y,1.8,width,width,k,1-k*k);
+      fx.put(b.alarm?'alarm':'puff',b.x,b.y,b.alarm?5.5:2.1,star,star,-k,1-k*k);
+      for (let j=0; j<7; j++) {
+        const a = j*2*Math.PI/7, r = b.radius*(.28+.8*Math.sqrt(k));
+        fx.put(b.alarm?'sound':'trail', b.x+r*Math.sin(a),b.y+r*Math.cos(a),2.6+8*k*(1-k),2.2,4,a,1-k);
+      }
       b.t += dt;
-      const k = b.t / BLAST_SECONDS;
-      b.mesh.scale.setScalar(b.radius * (0.3 + 0.7 * Math.min(1, k * 1.5)));
-      (b.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - k);
-      if (k < 1) return true;
-      this.root.remove(b.mesh);
-      (b.mesh.material as THREE.Material).dispose();
-      return false;
-    });
+      if (b.t >= BLAST_SECONDS) this.blasts.splice(i,1);
+    }
+    fx.flush();
   }
 
-  /** 습격이 끝났다: 물건과 효과를 모두 치운다. */
   stop(): void {
-    for (const f of this.flights) this.root.remove(f.mesh);
-    for (const b of this.blasts) { this.root.remove(b.mesh); (b.mesh.material as THREE.Material).dispose(); }
     this.flights = [];
     this.blasts = [];
     this.ringing.clear();
-    for (const m of this.models.values()) m.root.visible = false;
+    this.spin = 0;
+    this.fx?.flush();
+    for (const m of this.models.values()) {
+      m.root.visible = false;
+      m.body.position.set(0,0,0);
+      m.body.rotation.z = 0;
+    }
     this.root.visible = false;
   }
 }
