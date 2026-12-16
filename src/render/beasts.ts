@@ -366,15 +366,17 @@ export class BeastPack {
       b.holder.visible = amount > .005 && this.open.includes(cls);
       if (!b.holder.visible) continue;
       const air = cls === 'mage' || cls === 'archer';
-      const size = (air ? .65 : .84) * amount * (1 + .08*surge);
-      const wave = Math.sin(time*5.2);
+      // 백호는 검기 중심에 고정하고 타격 반응은 광채와 발톱 잔상에만 준다.
+      const thrust = cls === 'sword' ? 0 : surge;
+      const wave = cls === 'sword' ? 0 : Math.sin(time*5.2);
+      const size = (air ? .65 : .84) * amount * (1 + .08*thrust);
       const baseline = cls === 'priest' ? .83 : air ? .97 : -.24;
       const pose = FLIGHT_POSE[cls] + (air ? .057*wave : 0);
-      b.holder.position.set(0, baseline*amount + size*(.34*surge+.105*wave),
-        -.62*amount - 1.28*surge);
-      b.holder.rotation.set(.036*wave-.15*surge, 0, air ? .12*Math.sin(time*3.8) : .033*wave);
+      b.holder.position.set(0, baseline*amount + size*(.34*thrust+.105*wave),
+        -.62*amount - 1.28*thrust);
+      b.holder.rotation.set(.036*wave-.15*thrust, 0, air ? .12*Math.sin(time*3.8) : .033*wave);
       b.body.visible = true;
-      b.body.scale.set(size, size, size*(1+.26*surge));
+      b.body.scale.set(size, size, size*(1+.26*thrust));
       b.aura.visible = true;
       b.aura.position.y = air ? 0 : size * 1.4;
       b.aura.scale.setScalar(size * (5.3 + 2*surge));
