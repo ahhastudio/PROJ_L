@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadProgress, saveProgress, temporaryStorage } from '../../src/save/save';
-import { landmarkAchievements, nextLandmark } from '../../src/sim/landmark-events';
+import { cleanLandmarkLog, landmarkAchievements, raidStory } from '../../src/sim/landmark-events';
 import { GAME_DATA } from '../../src/sim/data';
 import { corridorMonsters } from '../../src/sim/field';
 import { applyRaidResult, applyRunResult, newProgress, raidReady } from '../../src/sim/progress';
@@ -39,21 +39,20 @@ describe('볼거리는 쏠 수 있는 목표', () => {
   });
 });
 
-describe('랜드마크 첫 달성 및 재생', () => {
+describe('랜드마크 달성과 습격 명령', () => {
   it('명중은 한 번 기록하고 시청 여부와 무관하게 업적은 유지한다', () => {
     const p = newProgress(), kv = temporaryStorage();
     applyRunResult(p, result('tree', 'hit'), data);
-    expect(nextLandmark(p)).toBeUndefined();
+    expect(p.landmarkEvents?.tree).toBeUndefined();
     applyRunResult(p, result('tree', 'fallen'), data);
     saveProgress(kv, p);
     const q = loadProgress(kv, data);
-    expect(nextLandmark(q)).toBe('tree');
+    expect(q.landmarkEvents?.tree).toBe('seen');
     expect(computeStats(q, data).relic?.reset).toBe(.08);
-    q.landmarkEvents!.tree = 'seen';
     q.cooldowns.sword = 9;
     applyRunResult(q, shoot('tree', 1e12, q), data);
     expect(q.cooldowns.sword).toBe(0);
-    expect(nextLandmark(q)).toBeUndefined();
+    expect(q.landmarkEvents?.tree).toBe('seen');
     expect(landmarkAchievements(q)).toEqual(['ACH_WORLD_TREE']);
     expect(computeStats(q, data).relic?.reset).toBe(.08);
   });
@@ -62,25 +61,33 @@ describe('랜드마크 첫 달성 및 재생', () => {
     const p = newProgress();
     applyRunResult(p, result(id, 'hit'), data);
     expect(p.foePending).toBe(id);
+    expect(raidStory(p)).toBeNull();
     applyRunResult(p, result(id, 'fallen'), data);
     applyRunResult(p, result(id, 'hit'), data);
     expect(p.foePending).toBeNull();
-    expect(nextLandmark(p)).toBe(id);
+    expect(p.landmarkEvents?.[id]).toBe('seen');
     expect(landmarkAchievements(p)).toHaveLength(2);
   });
 
-  it('왕의 명령은 한 번, 기사 출동은 매번, 성을 무너뜨리면 총출동', () => {
+  it('마왕 명령은 일반 습격에서만 재생하며 옛 저장의 대기 기록은 업적으로 유지한다', () => {
+    const p = newProgress();
+    expect(raidStory(p)).toBe('raid');
+    p.demonLordDefeated = true;
+    expect(raidStory(p)).toBeNull();
+    expect(cleanLandmarkLog({ tree: 'pending', bones: 'seen' })).toEqual({ tree: 'seen', bones: 'seen' });
+  });
+
+  it('기사 출동과 총출동 모두 왕의 명령만 재생한다', () => {
     const p = newProgress(), hit = { ...result('tree', 'hit'), castle: 'hit' as const };
     applyRunResult(p, hit, data);
-    expect(nextLandmark(p)).toBe('kingdom');
-    p.landmarkEvents!.kingdom = 'seen';
+    expect(raidStory(p)).toBe('kingdom');
     p.foePending = null;
     applyRunResult(p, hit, data);
     expect(p.foePending).toBe('knights');
     applyRunResult(p, { ...hit, castle: 'fallen' }, data);
     applyRunResult(p, hit, data);
     expect(p.foePending).toBe('allKnights');
-    expect(nextLandmark(p)).toBeUndefined();
+    expect(raidStory(p)).toBe('kingdom');
     expect(landmarkAchievements(p)).toEqual(['ACH_ROYAL_RETALIATION', 'ACH_CASTLE_FALL']);
   });
 });

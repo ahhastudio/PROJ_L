@@ -84,6 +84,19 @@ export function setWaveScale(v: ProjVisual, halfWidth: number, size: number, vie
   if (v.cls === 'priest') v.anim[0].scale.x = width > 0 ? k / width : 1;
 }
 
+/** 수평 추적 때만 확대된 형상의 아랫면과 지면 사이에 간격을 둔다.
+ * 발사구에서 자연스럽게 분리한 뒤에는 카메라의 후퇴량과 함께 상한에 도달한다. */
+export function flightLift(v: ProjVisual, distance: number, view: number): number {
+  if (v.cls === 'union') return 0; // 합동기는 각 기술의 minHeight와 관통 구도를 유지한다.
+  const gap = .36 + .72 * (view - 1);
+  const scale = v.group.scale.y;
+  let lift = gap;
+  if (v.cls === 'mage') lift = Math.max(gap, .94 * scale + gap - v.height);
+  if (v.cls === 'archer') lift = Math.max(gap, .59 * scale * v.anim[1].scale.y + gap - v.height);
+  if (v.cls === 'priest') lift *= .58; // 날개와 문양 자체가 이미 지면 위에 있다.
+  return lift * THREE.MathUtils.smoothstep(distance, 6, 42);
+}
+
 /** 비행 중에는 밝기와 잔광만 약해진다. 재사용한 기술의 새 재질도 같은 값을 보게 한다. */
 export function bindEnergy(v: ProjVisual): void {
   const energy = v.energy ??= { value: 1 };

@@ -10,14 +10,13 @@ import { addOutline, toonMaterial } from './toon';
 
 type Geo = THREE.BufferGeometry;
 export interface WonderSpot { id: WonderId; x: number; y: number; /** 둘레를 비우는 반지름 */ r: number; size: number; }
-/** 크기 배율, 둘레를 비우는 반지름, 이벤트 때 집 쪽 view[0]m 앞·높이 view[1]m에서 높이 view[2]m를 본다 */
-const LOOK: Record<WonderId, { r: number; size: number; view: readonly [number, number, number] }> = {
-  tree: { r: 290, size: 2.2, view: [1500, 45, 270] },
-  dwarf: { r: 340, size: 1.5, view: [520, 60, 120] },
-  dragon: { r: 860, size: 1.8, view: [1300, 320, 340] },
-  bones: { r: 440, size: 1.8, view: [900, 45, 160] },
+const LOOK: Record<WonderId, Pick<WonderSpot, 'r' | 'size'>> = {
+  tree: { r: 290, size: 2.2 },
+  dwarf: { r: 340, size: 1.5 },
+  dragon: { r: 860, size: 1.8 },
+  bones: { r: 440, size: 1.8 },
 };
-export const WONDERS: readonly (WonderSpot & { view: readonly [number, number, number] })[] = GAME_DATA.wonders.map((w) => ({ id: w.id, x: w.x, y: w.y, ...LOOK[w.id] }));
+export const WONDERS: readonly WonderSpot[] = GAME_DATA.wonders.map((w) => ({ id: w.id, x: w.x, y: w.y, ...LOOK[w.id] }));
 
 const ball = (r: number, d = 2): Geo => new THREE.IcosahedronGeometry(r, d);
 const fract = (v: number): number => v - Math.floor(v);
