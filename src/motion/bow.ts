@@ -4,8 +4,8 @@ import type { Clip } from './clip';
 import { mix, type Pose } from './pose';
 
 const rest: Pose = {
-  armL:[.8,-1,0], foreL:[.45,-.92,.4], armR:[-.67,-1,0], foreR:[-.2,-1,.4],
-  wy:[.87,.42,-.15], wz:[.2,.04,1], lean:.02, spin:0, step:0, up:0, squash:1,
+  armL:[.92,-1,-.23], foreL:[.63,-1,.38], armR:[-.67,-1,0], foreR:[-.2,-1,.4],
+  wy:[-.26,.35,1], wz:[.16,-1,.32], lean:.02, spin:0, step:0, up:0, squash:1,
 };
 const lift: Pose = {
   ...rest, armL:[.62,-.36,.74], foreL:[-.42,.15,1], armR:[-.46,-.37,1], foreR:[.79,.53,1],
@@ -19,19 +19,27 @@ const recoil: Pose = {
   ...aim, armR:[-1,.27,.55], foreR:[-.36,.24,1], lean:-.07, step:-.12, squash:1.025,
 };
 
-export function bowMotion(c: Clip, seconds: number) {
+export function bowMotion(c: Clip, seconds: number, walkOffset: number | null) {
   const t = seconds - c.strike;
   const span = c.strike - c.lead;
   const liftTime = Math.min(.34,span*.44);
+  const walk = c.walk(seconds,walkOffset,Math.min(.16,liftTime));
+  // 대기 중에는 활을 옆으로 눕히고, 걸을 때는 손과 활 끝이 보폭을 따라 흔들린다.
+  const { swing, weight } = walk;
+  const carry: Pose = { ...rest,
+    armL:[.92,-1,-.23-.23*swing], foreL:[.63,-1,.38-.26*swing],
+    armR:[-.67,-1,.54*swing], foreR:[-.2,-1,.4+.52*swing],
+    wy:[-.26-.04*weight,.35-.17*weight-.095*swing,1],
+  };
   const raise = T.MathUtils.smoothstep(seconds,c.lead,c.lead+liftTime);
   const pull = T.MathUtils.smoothstep(seconds,c.lead+liftTime,c.strike-Math.min(.15,.1*span));
   const release = T.MathUtils.smoothstep(t,0,.055);
   const lower = T.MathUtils.smoothstep(t,.14,.59);
-  const p = mix(mix(rest,lift,raise),aim,pull);
-  const pose = mix(mix(p,recoil,T.MathUtils.smoothstep(t,0,.11)),rest,lower);
+  const p = mix(mix(carry,lift,raise),aim,pull);
+  const pose = mix(mix(p,recoil,T.MathUtils.smoothstep(t,0,.11)),carry,lower);
   pose.wy = [pose.wy[0]+.52*Math.sin(Math.PI*raise)+.52*Math.sin(Math.PI*lower),pose.wy[1],pose.wy[2]];
   const contact = T.MathUtils.smoothstep(raise,.78,.99) * (1-release);
-  return { pose, contact, head:raise*(1-lower), arrow:raise>=.99 && t<=0 };
+  return { pose, walk, contact, head:raise*(1-lower), arrow:raise>=.99 && t<=0 };
 }
 
 // 활 손잡이와 시위 끝은 왼손 좌표계에 있다. 양쪽 시위와 화살이 만나는 점은 오른손에서 얻는다.

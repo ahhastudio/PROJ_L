@@ -108,14 +108,16 @@ function model(cls: ClassId, draw: boolean) {
   const grip=costume?.grip ?? actor.object.getObjectByName('weaponCore')!;
   const trail=new SwingTrail(draw ? 0x81eaff : manifest[cls].color);
   const samples: {at:number;tip:T.Vector3;grip:T.Vector3}[]=[];
-  function pose(c: Clip, t:number, walkOffset=0) {
+  function pose(c: Clip, t:number, walkOffset: number | null = 0) {
     const {level,windup,attack}=c.sample(t);
     const sword=costume ? swordMotion(c,t,walkOffset) : null;
-    const archer=bow ? bowMotion(c,t) : null;
-    const walk=sword?.walk ?? (cls==='sword' ? {time:t+walkOffset,weight:1-T.MathUtils.smoothstep(t,c.lead,c.lead+.13)} : undefined);
+    const archer=bow ? bowMotion(c,t,walkOffset) : null;
+    const walk=sword?.walk ?? archer?.walk ?? c.walk(t,walkOffset,.13);
+    // 걷기 구간이 늘어도 기존 공격 클립은 같은 프레임을 쓴다.
+    const seconds = Math.max(0,t-c.clipOffset);
     bow?.restore();
-    actor.sampleMotion(t,level,windup,attack,sword?.pose ?? archer?.pose,walk);
-    if(sword)costume!.update(t-c.strike,sword.held);
+    actor.sampleMotion(seconds,level,windup,attack,sword?.pose ?? archer?.pose,walk);
+    if(sword)costume!.update(t-c.strike,sword.held,sword.carry);
     if(archer)bow!.update(archer);
   }
   function prepare(c: Clip) {
@@ -127,7 +129,7 @@ function model(cls: ClassId, draw: boolean) {
       samples.push({at,tip:tip.getWorldPosition(new T.Vector3()),grip:grip.getWorldPosition(new T.Vector3())});
     }
   }
-  function show(c:Clip,t:number,showTrail:boolean,walkOffset:number){
+  function show(c:Clip,t:number,showTrail:boolean,walkOffset:number|null){
     pose(c,t,walkOffset);
     // 되감기와 속도 변경에도 궤적이 동일하게 남는다.
     trail.update(1);
@@ -165,7 +167,7 @@ export async function studio(canvas:HTMLCanvasElement) {
     view=v; distance=1; tilt=.14;
     yaw=({three:.65,front:0,side:Math.PI/2,back:Math.PI,game:Math.PI,free:yaw})[v];
   }
-  function render(c:Clip,t:number,trail:boolean,walkOffset:number){
+  function render(c:Clip,t:number,trail:boolean,walkOffset:number|null){
     stage.resize();
     current!.show(c,t,trail,walkOffset);
     if(view==='game'){
