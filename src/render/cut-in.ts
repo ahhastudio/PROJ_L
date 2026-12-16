@@ -15,6 +15,13 @@ import { toonTarget } from './toon';
 /** 컷인 카메라만 보는 층(배우와 빛에 더 켠다). */
 export const CUTIN_LAYER = 5;
 const MAX_TILES = 4;
+// 정면 돌진 끝의 화각 배율과 얼굴 중심 높이(정사각형 칸 기준). 청룡은 머리가 높고 현무는 낮다.
+const SQUAD_CLOSE = {
+  sword:  { zoom: 1.53, focus: .19 },
+  archer: { zoom: 1.58, focus: .49 },
+  mage:   { zoom: 1.79, focus: .10 },
+  priest: { zoom: 1.57, focus: -.21 },
+} as const;
 /** 그림의 긴 변 상한(px). */
 const MAX_SIDE = 2048;
 /** 칸의 빗변: 화면 짧은 쪽을 가로지르는 동안 옆으로 밀리는 몫(화면 높이·폭 대비, screen-fx.ts와 같은 값). */
@@ -142,9 +149,15 @@ export class CutInRenderer {
         const level = this.spiritLevels?.[cls] ?? 5;
         const height = BEASTS[cls].y * .8 + {sword:3.02,archer:1.25,mage:1.43,priest:3.34}[cls];
         const far = {sword:15.4,archer:19.8,mage:17.6,priest:19.6}[cls];
-        // Sample the full 2x2 tile. The old square crop sliced the primary feathers in mid-air.
+        // 초반에는 전신을 보이고, 마지막에 얼굴을 중심으로 각 칸을 채운다.
+        const close = assembled ? THREE.MathUtils.smoothstep(k, .30, 1) : 0;
+        const { zoom, focus } = SQUAD_CLOSE[cls];
         this.frontal.aspect = screen;
+        const portrait = 1 + .16 * (1 - THREE.MathUtils.smoothstep(screen, .48, 1));
+        this.frontal.zoom = 1 + (zoom * portrait - 1) * close;
         this.frontal.updateProjectionMatrix();
+        const projection = this.frontal.projectionMatrix;
+        projection.elements[9] = focus * close * this.frontal.zoom * Math.min(1, screen) * (1 + .12*follow);
         const near = cls === 'archer' || cls === 'mage' ? .99 : .89;
         const distance = far * (.46+.135*(level-1)) * (THREE.MathUtils.lerp(1.87, near, k) - .084*follow) / Math.min(1,screen);
         const side = i % 2 ? -1 : 1;
@@ -163,9 +176,9 @@ export class CutInRenderer {
           p[0] = THREE.MathUtils.lerp(p[0] * crop, end[0], reveal);
           p[5] = THREE.MathUtils.lerp(p[5] * crop, end[5], reveal);
           p[8] = (i % 2 ? -.5 : .5) * left;
-          p[9] = (i < 2 ? -.5 : .5) * left;
-          this.frontal.projectionMatrixInverse.copy(this.frontal.projectionMatrix).invert();
+          p[9] = ((i < 2 ? -.5 : .5) + p[9]*crop) * left;
         }
+        this.frontal.projectionMatrixInverse.copy(projection).invert();
         r.render(this.panel, this.frontal);
         continue;
       }
