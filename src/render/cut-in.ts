@@ -135,7 +135,7 @@ export class CutInRenderer {
       if (assembled && cls && t >= GUARDIAN_ENTRY && this.guardians.ready) {
         const k = THREE.MathUtils.smoothstep(t - .016 * i, GUARDIAN_ENTRY, 1.13);
         const bound = Math.sin(k * Math.PI);
-        this.guardians.portrait(cls, this.spiritLevels);
+        this.guardians.portrait(cls, this.spiritLevels, target);
         // Compose around the eyes, not the bounding box of the tail and wings.
         const level = this.spiritLevels?.[cls] ?? 5;
         const height = BEASTS[cls].y * .8 + {sword:3.02,archer:1.25,mage:1.43,priest:3.34}[cls];

@@ -1,7 +1,7 @@
 // 만화풍 이펙트의 재료: 색이 또렷하게 나뉘는 불꽃·참격 물결·폭발 셰이더와, 먹선 테두리를 두른 알갱이 그림(연기·별·터짐·불똥).
 import * as THREE from 'three';
-import { bladePoint, STREAKS } from './sword-wave';
-export { ICE_BLADE } from './sword-wave';
+import { bladePoint, ICE_BLADE, STREAKS } from './sword-wave';
+export { ICE_BLADE };
 
 /** 모든 이펙트 셰이더가 같이 쓰는 시계(초). Effects가 매 프레임 채운다. */
 export const fxTime = { value: 0 };
@@ -131,12 +131,13 @@ void main() {
   float core = 1.-smoothstep(.08,.24,d+.04*sin(flow*1.3));
   float lines = 1.-smoothstep(.012,.058,abs(d-.47-.05*sin(flow*.5)));
   lines *= smoothstep(-.45,.64,sin(flow+4.*y));
-  float a = (flare*.8 + lines + core)*smoothstep(0.,.12,t)*(1.-smoothstep(.26,1.,t));
+  float a = (flare*.54 + lines + core)*smoothstep(0.,.14,t)*(1.-smoothstep(.2,1.,t));
   gl_FragColor = vec4(mix(uTint,vec3(1.),.94*max(core,lines)),min(.93,a));
   #include <logdepthbuf_fragment>
   #include <colorspace_fragment>
 }`,
   }));
+  trail.material.forceSinglePass = true;
   trail.frustumCulled = false;
   return trail;
 }
@@ -239,7 +240,7 @@ function streakGeometry(): THREE.BufferGeometry {
 }
 
 /** 붓으로 그린 효과는 자체 먹선을 쓴다. 깊이를 검사하되 기록하지 않아 뒤쪽 경계가 잉크 후처리로 다시 그려지지 않는다. */
-function painted(geo: THREE.BufferGeometry, c: FxColors, order: number, body: string, motion = ''): THREE.Mesh {
+function painted(geo: THREE.BufferGeometry, c: FxColors, order: number, body: string, motion = '') {
   const material = new THREE.ShaderMaterial({
     uniforms: uniforms(c), side: THREE.DoubleSide, transparent: true, depthWrite: false,
     vertexShader: /* glsl */ `${VERT_HEAD}
@@ -613,4 +614,122 @@ export function shapeTexture(shape: FxShape): THREE.Texture {
     textures.set(shape, t);
   }
   return t;
+}
+
+// 앞날과 함께 날아가는 공기층. 여덟 붓획을 한 메시로 그리고 중심은 비워 둔다.
+// position.z는 획 번호, uv.x는 붓의 진행률, uv.y는 붓의 좌우 가장자리다.
+const currents = {
+  sword: /* glsl */ `
+    float u = t*.96+.04;
+    float x = .35 + .63*u;
+    float rise = sin(u*3.14159);
+    q.x = side * (x + .032*lane + .12*age*u);
+    q.y = rise*(.36 + .84*age + .082*lane) + edge*.105*tip;
+    q.z = 1.94*x*x + age*(.78+2.4*u) + .10*lane - edge*.12*tip;`,
+  archer: /* glsl */ `
+    // 관통 폭 양끝까지 쐐기처럼 벌어지는 압력선.
+    float x = .04 + .96*t;
+    float helix = age*4.2 + t*4.9 + lane*1.57;
+    q.x = x*side;
+    q.y = .62*tip*sin(helix) + .085*edge*tip;
+    q.z = -.75 + t*2.94 + age*(.87+3.3*t) - .135*edge*tip;`,
+  mage: /* glsl */ `
+    float a = side*1.57 + 1.58*lane + 2.68*t - age*1.4;
+    float r = (.86+.46*sin(3.14159*t)+.22*age) * (1.-.48*t) + edge*tip*.145;
+    q = vec3(cos(a)*r, .73*sin(a)*r + .39*t, -.52+age*2.34+t*4.31);`,
+  priest: /* glsl */ `
+    // 날개 끝에서 쌍으로 흩어지는 빛의 깃.
+    float u = .26+.19*lane;
+    q.x = side*(u + t*.18 + age*.22 + edge*.022*tip);
+    q.y = 1.4 + .64*u + (1.18-.17*lane)*sin(2.74*t) + age*.49 - edge*tip*.107;
+    q.z = u*u*1.4 + t*(3.88-.35*lane) + age*3.55;`,
+};
+
+function brushGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  const points: number[] = [], uv: number[] = [], idx: number[] = [];
+  for (let strip = 0; strip < 8; strip++) {
+    for (let i = 0; i <= 24; i++) {
+      const j = points.length / 3;
+      points.push(0, 0, strip, 0, 0, strip);
+      uv.push(i / 24, 0, i / 24, 1);
+      if (i > 0) idx.push(j-2, j-1, j, j, j-1, j+1);
+    }
+  }
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  return geo;
+}
+
+export function makeCurrent(cls: keyof typeof currents): THREE.Mesh {
+  const geo = brushGeometry();
+  const palette = { sword: ICE_BLADE, mage: FIRE, archer: ARROW, priest: HOLY };
+  const mesh = painted(geo, palette[cls], 3, /* glsl */ `
+    float age = fract(uTime*2.48 + floor(vP.z*.5+.01)*.25);
+    float edge = abs(vUv.y*2.-1.);
+    float glow = sin(3.14159*age);
+    float split = sin(vUv.x*27.-uTime*22.+vP.z*8.);
+    if (vUv.x>.5 && split>.62 && edge>.34) discard;
+    vec3 col = edge > .84 ? uInk : edge > .59 ? uDeep : vUv.x < .46 ? uHot : uWarm;
+    gl_FragColor = vec4(col, glow*(.22+.75*uEnergy)*(1.-.46*vUv.x));`, /* glsl */ `
+    float lane = floor(position.z*.5), side = mod(position.z, 2.)*2.-1.;
+    float age = fract(uTime*2.48 + lane*.25);
+    float t = uv.x, edge = uv.y*2.-1., tip = sin(t*3.14159);
+    ${currents[cls]}`);
+  // 위치는 정점 셰이더에서 결정된다.
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 3.8), 5.6);
+  return mesh;
+}
+
+// 신수의 몸을 감싸며 뒤로 빠지는 획. 등 쪽은 열어 두고, 얼굴 앞을 가로지르지 않는다.
+// 셋은 좌우 한 쌍씩 속성을 표현하고 마지막 한 쌍이 어깨에서 퍼지는 충격파를 그린다.
+const mantle = {
+  sword: /* glsl */ `
+    float sweep = sin(t*2.71);
+    q.x = side * (1.06 + lane*.34 + 1.04*sweep + .38*age + edge*width);
+    q.y = .54 - lane*.56 - .91*sweep + edge*width;
+    q.z = -2.7 + lane*.54 + age*2.54 + t*7.8;`,
+  archer: /* glsl */ `
+    float a = side*1.57 + lane*2.09 + t*4.92 - age*2.1;
+    float zig = abs(fract(t*5.+lane*.24)-.5);
+    float r = 1.46 + .75*tip + age*.59 + .54*zig + width*edge;
+    q = vec3(cos(a)*r, sin(a)*r*.85, -3.44 + t*10.8 + age*2.7);`,
+  mage: /* glsl */ `
+    float feather = t*5.6 - age*3.1 + lane;
+    q.x = side*(2.5 + lane*1.15 + .64*tip - 2.35*t*t + width*edge*1.46);
+    q.y = .85 + lane*.7 + .7*sin(feather)*t - t*.64 - width*edge*1.68;
+    q.z = .47 + age*2.27 + t*(9.6-1.28*lane);`,
+  priest: /* glsl */ `
+    float a = t*2.54 - 1.27;
+    float r = (2.36 + .58*age + lane*.21 + edge*width) / cos(mod(a+.5236,1.0472)-.5236);
+    q = vec3(side*r*cos(a), .17 + .82*r*sin(a), -1.52+lane*1.2+age*3.6+.74*edge*width);`,
+};
+
+export function makeSpiritMantle(cls: keyof typeof mantle, order: number) {
+  const palette = {
+    sword: ICE_BLADE, archer: { ...ARROW, warm: 0x74ffdf, deep: 0x188fe8 },
+    mage: FIRE, priest: { ...HOLY, warm: 0x54ffe2, deep: 0x2356bf },
+  };
+  const mesh = painted(brushGeometry(), palette[cls], order, /* glsl */ `
+    float age = fract(uTime*1.78 + floor(vP.z*.5+.01)*.25);
+    float edge = abs(2.*vUv.y-1.);
+    float ray = vP.z > 5.5 ? .85 : 1.;
+    float dash = sin(vUv.x*19. - uTime*15. + vP.z*2.);
+    if (vUv.x > .52 && dash < -.5 && edge > .24) discard;
+    vec3 col = edge > .84 ? uInk : edge > .56 ? uDeep : dash > .2 ? uHot : uWarm;
+    gl_FragColor = vec4(col, sin(3.14159*age)*ray*(1.-.44*vUv.x)*uEnergy);`, /* glsl */ `
+    float lane = floor(position.z*.5), side = mod(position.z,2.)*2.-1.;
+    float age = fract(uTime*1.78 + lane*.25);
+    float t = uv.x, edge = uv.y*2.-1., tip = sin(3.14159*t);
+    float width = tip*(.16-.06*age);
+    if (lane < 2.5) {
+      ${mantle[cls]}
+    } else {
+      float a = (t-.5)*2.46;
+      float r = 1.76 + age*2.15 + edge*width;
+      q = vec3(side*cos(a)*r, sin(a)*r*.86, -1.76 + age*6.2 - edge*width);
+    }`);
+  mesh.frustumCulled = false;
+  return mesh;
 }
