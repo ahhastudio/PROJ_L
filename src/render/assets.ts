@@ -26,9 +26,11 @@ export type Anim = 'idle' | 'charge' | 'attack' | 'hit' | 'death' | 'walk' | 'sw
 export interface Actor {
   object: THREE.Object3D;
   play(anim: Anim, loop?: boolean): void;
-  update(dt: number): void;
+  update(dt: number, pose?: MotionSample): void;
   /** 걷는 속도(m/s): 걸음 빠르기를 맞춘다. */
   setWalkSpeed?(v: number): void;
+  walkSample?(dt: number): {time: number; weight: number; swing: number};
+  sheath?: THREE.Object3D;
   setWindup?(progress: number): void;
   /** 방금 update에서 발을 디뎠는가. */
   readonly stepped?: boolean;
@@ -580,9 +582,7 @@ class GlbActor implements Actor {
         stride.setEffectiveWeight(walk.weight).play();
       }
     }
-    this.samplePose = pose;
-    this.update(0);
-    this.samplePose = undefined;
+    this.update(0, pose);
     this.sampleWalk = 0;
     this.object.updateMatrixWorld(true);
   }
@@ -596,6 +596,17 @@ class GlbActor implements Actor {
   private stride = 1;
   /** 얼굴 그림(칸을 옮겨 표정을 바꾼다) */
   private face: THREE.Texture | null = null;
+
+  sheath?: THREE.Object3D;
+
+  /** 실제 걷기 클립의 다음 발걸음 위상. 팔을 별도 타이머로 흔들지 않는다. */
+  walkSample(dt: number) {
+    const walk = this.actions.get('walk');
+    if (!walk?.isRunning()) return { time: 0, weight: 0, swing: 0 };
+    const time = walk.time + dt * walk.timeScale;
+    const weight = walk.getEffectiveWeight();
+    return { time, weight, swing: weight * Math.sin(2 * Math.PI * time / walk.getClip().duration) };
+  }
 
   setWalkSpeed(v: number): void {
     const walk = v > 0 ? this.action('walk') : null;
@@ -742,7 +753,8 @@ class GlbActor implements Actor {
     this.object.visible = true;
   }
 
-  update(dt: number): void {
+  update(dt: number, pose?: MotionSample): void {
+    this.samplePose = pose;
     // 지난 프레임에 더한 뼈 회전을 걷어 낸다(클립이 다루지 않는 뼈에 쌓이지 않게)
     for (let i = 0; i < this.bones.length; i++) this.bones[i]?.quaternion.copy(this.saved[i]);
     for (const s of this.strides) s.bone.quaternion.copy(s.saved);
@@ -778,11 +790,13 @@ class GlbActor implements Actor {
       this.broom.visible = sweeping;
       if (this.weapon) this.weapon.visible = !this.cheering && this.reach === null && !sweeping && this.loopAnim !== 'rest' && !this.bed;     // 놀 때는 빈손
     }
+    if (this.sheath) this.sheath.visible = !!this.weapon?.visible;
     this.applyRest(dt);
     if (this.face) {
       const look = this.samplePose?.face ?? faceOf({ charge: this.chargeTarget, shot: this.shot, resting: this.loopAnim === 'rest' || this.bed, clock: this.clock + this.faceShift });
       this.face.offset.x = FACES.indexOf(look) / FACES.length;
     }
+    this.samplePose = undefined;
     if (!this.shot) return;
     this.shotT += dt;
     if (this.shot === 'hit' && !this.tpl.clips.has('hit')) {
@@ -1011,6 +1025,7 @@ class GlbActor implements Actor {
 
   setCutPose(t: number | null, slot = 0, count = 2): void {
     if (!this.cls) return;
+    if (this.sheath) this.sheath.visible = t === null && !!this.weapon?.visible;
     // 애니메이션 믹서와 일반 차지 자세의 저장본을 건드리지 않는다.
     const joints = this.cutJoints ??= [...this.bones, ...['thigh_r', 'calf_r', 'foot_r', 'thigh_l', 'calf_l', 'foot_l', 'spine_03', 'Head']
       .map(name => this.act.getObjectByName(name) ?? null)];

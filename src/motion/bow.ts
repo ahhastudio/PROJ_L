@@ -19,11 +19,11 @@ const recoil: Pose = {
   ...aim, armR:[-1,.27,.55], foreR:[-.36,.24,1], lean:-.07, step:-.12, squash:1.025,
 };
 
-export function bowMotion(c: Clip, seconds: number, walkOffset: number | null) {
+export function bowMotion(c: Clip, seconds: number, walkOffset: number | null, stride?: ReturnType<Clip['walk']>) {
   const t = seconds - c.strike;
   const span = c.strike - c.lead;
   const liftTime = Math.min(.34,span*.44);
-  const walk = c.walk(seconds,walkOffset,Math.min(.16,liftTime));
+  const walk = stride ?? c.walk(seconds,walkOffset,Math.min(.16,liftTime));
   // 대기 중에는 활을 옆으로 눕히고, 걸을 때는 손과 활 끝이 보폭을 따라 흔들린다.
   const { swing, weight } = walk;
   const carry: Pose = { ...rest,

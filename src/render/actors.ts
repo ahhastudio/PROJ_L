@@ -2,6 +2,9 @@
 // 합동기에 부르면(setGather) 달려와 주인공 양옆 조금 앞에 느슨한 대형으로 선다.
 // 모두 stage.origin(떠다니는 원점) 아래 Stage.place로 놓인다. 들판 몬스터는 monster-view.ts.
 import * as THREE from 'three';
+import { FieldMotion } from '../motion/field';
+import { PriestCast } from '../motion/judgment';
+import { WEAPON_CORE } from './hero-weapons';
 import { Bed } from './bed';
 import { windupProgress } from './hero-pose';
 import { SwingTrail } from './swing-trail';
@@ -41,7 +44,7 @@ export interface PartyMember { readonly cls: ClassId; readonly actor: Actor; rea
 
 interface Hero {
   /** 공격하는 동안 남는 빛 띠와 남은 시간(초) */
-  trail: SwingTrail; swing: number;
+  trail: SwingTrail; swing: number; judgment?: PriestCast; motion?: FieldMotion;
   cls: ClassId; actor: Actor; walker: Walker; settled: boolean; glow: THREE.Sprite; flash: number; cleaning: boolean; visible: boolean; loop: Anim;
   /** 발사 박자의 차례 공격: 남은 초(음수면 예약 없음), 이번 박자에 이미 휘둘렀나, 박자가 열려 있나(sim 발사를 아직 안 받음) */
   volleyIn: number; volleyDone: boolean; volleyOpen: boolean;
@@ -101,11 +104,19 @@ export class Party {
         transparent: true, depthWrite: false, fog: false,
       }));
       glow.visible = false;
-      (actor.object.getObjectByName(WEAPON_TIP) ?? actor.object).add(glow);
+      const model = actor.object.getObjectByName('glbModel');
+      const motion = model && (cls === 'sword' || cls === 'archer') ? new FieldMotion(cls, actor) : undefined;
+      // 검을 뽑기 전에도 차지 빛이 보이도록 날밑에 붙인다.
+      const anchor = motion && cls === 'sword' ? actor.object.getObjectByName(WEAPON_CORE) : actor.object.getObjectByName(WEAPON_TIP);
+      (anchor ?? actor.object).add(glow);
+      if (motion && cls === 'sword') glow.position.y = .16;
       actor.play('idle');
       const trail = new SwingTrail(balance.spectacle.colors[cls]);
       stage.origin.add(trail.mesh);
-      this.heroes.push({ trail, swing: 0, cls, actor, walker: new Walker(), settled: false, glow, flash: 0, cleaning: false, visible: false, loop: 'idle', volleyIn: -1, volleyDone: false, volleyOpen: false, awake: 0, shotBearing: 0, windup: 0 });
+      const grip = cls === 'priest' && actor.object.getObjectByName(WEAPON_CORE);
+      const head = grip && actor.object.getObjectByName('Head');
+      const judgment = grip && head ? new PriestCast(stage.origin, head, grip) : undefined;
+      this.heroes.push({ motion, judgment, trail, swing: 0, cls, actor, walker: new Walker(), settled: false, glow, flash: 0, cleaning: false, visible: false, loop: 'idle', volleyIn: -1, volleyDone: false, volleyOpen: false, awake: 0, shotBearing: 0, windup: 0 });
     }
     stage.origin.add(this.bed.group);
     this.place();
@@ -239,9 +250,9 @@ export class Party {
    * 그 직업의 기술이 나갔다(sim 발사 이벤트): 무기 끝 번쩍임. 발사 박자의 차례 공격이 아직이면 지금 휘두르고,
    * 이미 휘둘렀으면 번쩍임만. 박자가 없으면(확인용 장면) 그냥 공격 동작. bearing: 놀던 동료가 일어나 그쪽을 보고 쏜다.
    */
-  fire(cls: ClassId | 'union', members: readonly ClassId[] = [], bearing?: number): void {
+  fire(cls: ClassId | 'union', members: readonly ClassId[] = [], bearing?: number, manual = false): void {
     // 합동기: 참여자(members) 모두가 한꺼번에 휘두른다
-    if (cls === 'union') { for (const h of this.heroes) if (h.visible && !h.cleaning && members.includes(h.cls)) { h.flash = 1; if (!(h.volleyOpen && h.volleyDone)) this.strike(h); h.volleyOpen = false; } return; }
+    if (cls === 'union') { for (const h of this.heroes) if (h.visible && !h.cleaning && members.includes(h.cls)) { h.flash = 1; if (!(h.volleyOpen && h.volleyDone)) this.strike(h, true); h.volleyOpen = false; } return; }
     const h = this.heroes.find((x) => x.cls === cls);
     if (!h || h.cleaning) return;
     h.flash = 1;
@@ -250,7 +261,7 @@ export class Party {
     const swung = h.volleyOpen && h.volleyDone;
     h.volleyOpen = false;
     if (swung) return;
-    this.strike(h);
+    this.strike(h, !manual);
   }
 
   /**
@@ -286,7 +297,7 @@ export class Party {
     return out;
   }
 
-  /** 무기 끝의 sim 자리(wx, wy)와 높이(m). 없으면 null. */
+  /** 발사점(성직자는 지팡이 바닥, 그 외는 무기 끝)의 sim 자리(wx, wy)와 높이(m). 없으면 null. */
   weaponTip(cls: ClassId, out: { wx: number; wy: number; h: number }): boolean {
     const h = this.heroes.find((x) => x.cls === cls);
     if (!h || !h.visible || h.cleaning) return false;
@@ -294,7 +305,8 @@ export class Party {
     if (!tip) return false;
     h.actor.object.updateWorldMatrix(true, true);
     // stage.origin 기준 자리는 simToWorld(wx, wy, h) = (wx, h, -wy)
-    tip.getWorldPosition(this.tmp).sub(this.stage.origin.position);
+    if (h.judgment) h.judgment.origin(this.tmp);
+    else tip.getWorldPosition(this.tmp).sub(this.stage.origin.position);
     out.wx = this.tmp.x;
     out.wy = -this.tmp.z;
     out.h = this.tmp.y;
@@ -314,7 +326,8 @@ export class Party {
   private swingTrail(h: Hero, dt: number): void {
     if (h.swing > 0) {
       h.swing -= dt;
-      const tip = h.cls !== 'archer' && h.visible ? h.actor.object.getObjectByName(WEAPON_TIP) : null;
+      if (h.judgment) return; // 지팡이를 찍을 때는 휘두르는 빛 띠 대신 바닥 문양만 남긴다.
+      const tip = h.cls !== 'archer' && h.visible && (!h.motion || h.motion.slash) ? h.actor.object.getObjectByName(WEAPON_TIP) : null;
       const grip = tip && h.actor.object.getObjectByName('weaponCore');
       if (tip && grip) {
         h.actor.object.updateWorldMatrix(true, true);
@@ -325,7 +338,9 @@ export class Party {
     h.trail.update(dt);
   }
 
-  private strike(h: Hero): void {
+  private strike(h: Hero, launched = false): void {
+    h.motion?.strike(launched);
+    h.judgment?.strike(launched);
     h.volleyDone = true;
     h.volleyIn = -1;
     h.swing = SWING_SECONDS;
@@ -357,10 +372,16 @@ export class Party {
         h.volleyIn -= dt;
         if (h.volleyIn <= 0) { this.strike(h); h.flash = Math.max(h.flash, 0.8); }
       }
-      h.actor.update(dt);
+      const charging = this.charging(h);
+      const motion = h.motion ?? h.judgment;
+      if (motion && h.visible && !h.cleaning && h.loop !== 'rest' && h.loop !== 'sweep' && !(this.asleep !== null && h.cls === this.mainCls)) {
+        motion.update(h.actor, dt, charging ? this.charge : 0, h.windup);
+      } else {
+        motion?.reset();
+        h.actor.update(dt);
+      }
       this.swingTrail(h, dt);
       h.flash = Math.max(0, h.flash - dt * 4);
-      const charging = this.charging(h);
       const hint = h.windup ** 2;
       const g = this.glowGain;
       const s = (charging ? (0.25 + this.charge * 1.1 * (1 + Math.sin(t * 18) * 0.06)) * g : hint * .54) + h.flash * 1.8;
