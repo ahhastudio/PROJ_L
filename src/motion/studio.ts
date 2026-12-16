@@ -165,6 +165,8 @@ export async function studio(canvas:HTMLCanvasElement) {
       const zoom=c.mode==='full' ? chargeZoom(c.sample(t).level) : 0;
       rig.setYard(0,0,0,zoom);rig.snap();
     } else {
+      // 검사 준비 자세에서 왼손과 칼집이 몸 뒤로 가려지지 않는 쪽을 쓴다.
+      if(view==='three')yaw=c.cls==='sword'?-.38:.65;
       const h=c.cls==='priest'?1.32:c.cls==='mage'?1.17:1;
       camera.fov=32;camera.updateProjectionMatrix();
       const radius=distance*Math.max(c.cls==='sword'?5.25:c.cls==='archer'?5.8:7.1, (c.cls==='mage'?9.5:7.65)/camera.aspect);
