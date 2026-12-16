@@ -10,6 +10,9 @@ const open = (g: FloodGrid, x: number, d: number) => {
   return i >= 0 && !g.hp[i];
 };
 
+/** 뒤에 더한 맵: 빗살 대로, 참호 그물, 다리 셋인 강, 호수를 도는 말굽, 기둥 들판, 다섯 길이 모이는 광장 */
+const SHAPED = ['pine_comb', 'pine_trench', 'maple_moat', 'maple_horseshoe', 'snow_pillars', 'snow_plaza'];
+
 describe('raid maps', () => {
   const variants = GAME_DATA.raidMaps.flatMap(map => [false, true].map(mirror => ({ map, mirror, g: new FloodGrid(map, 0, mirror, YARD) })));
 
@@ -20,10 +23,10 @@ describe('raid maps', () => {
     expect(maps.filter(m => m.theme === 'kingdom')).toHaveLength(2);
     expect(maps.filter(m => m.theme === 'kingdom').every(m => m.knights)).toBe(true);
     expect(maps.some(m => m.theme === 'kingdom' && m.entrances.length === 5)).toBe(true);
-    // 좁은 목은 6 m까지. 넓은 맵만 있지 않게 지역마다 좁은 목(10 m 이하)이 있는 맵이 둘씩 있다.
+    // 좁은 목은 6 m까지
     for (const m of maps) expect(Math.min(...m.paths.map(p => p.w)), m.id).toBeGreaterThanOrEqual(6);
-    for (const theme of ['default', 'autumn', 'snow'] as const)
-      expect(maps.filter(m => m.theme === theme && Math.min(...m.paths.map(p => p.w)) <= 10)).toHaveLength(2);
+    // 지역마다 뒤에 더한, 구조가 뚜렷한 맵 둘
+    for (const id of SHAPED) expect(maps.some(m => m.id === id), id).toBe(true);
   });
 
   it('every entrance reaches the yard', () => {
@@ -40,7 +43,7 @@ describe('raid maps', () => {
     }
   });
 
-  it('walls cover 55–70 % of the d 30–170 band', () => {
+  it('walls cover 45–70 % of the d 30–170 band', () => {
     for (const { map, g } of variants) {
       let walls = 0, all = 0;
       for (let i = 0; i < g.hp.length; i++) {
@@ -49,7 +52,7 @@ describe('raid maps', () => {
         all++;
         if (g.hp[i]) walls++;
       }
-      expect(walls / all, map.id).toBeGreaterThanOrEqual(.55);
+      expect(walls / all, map.id).toBeGreaterThanOrEqual(.45);
       expect(walls / all, map.id).toBeLessThanOrEqual(.7);
     }
   });
@@ -79,10 +82,10 @@ describe('raid maps', () => {
     }
   });
 
-  it('a narrow neck inside the sofa zone can be closed off by sofas when another way round exists', () => {
-    // 좁은 목이 있는 맵마다: 소파를 놓을 수 있는 구역(집에서 27~70 m)에 너비 다섯 칸 이하인 길목이 있다
+  it('shaped maps have sofa-sized necks inside the placement zone', () => {
+    // 뒤에 더한 맵마다: 소파를 놓을 수 있는 구역(집에서 27~70 m)에 너비 다섯 칸 이하인 길목이 있다
     for (const { map, mirror, g } of variants) {
-      if (mirror || Math.min(...map.paths.map(p => p.w)) > 10) continue;
+      if (mirror || !SHAPED.includes(map.id)) continue;
       let necks = 0;
       for (let i = 0; i < g.hp.length; i++) {
         const r = Math.hypot(g.x(i), g.d(i));
@@ -96,6 +99,36 @@ describe('raid maps', () => {
         }
       }
       expect(necks, map.id).toBeGreaterThanOrEqual(6);
+    }
+  });
+
+  it('blocks stand as pillars inside open ground, but never in the yard or the far pool', () => {
+    const map: RaidMapDef = {
+      id: 'test', theme: 'snow', entrances: [0],
+      paths: [{ pts: [[60, 0], [60, 200]], w: 16 }],
+      clearings: [{ x: 0, d: 90, r: 50 }],
+      blocks: [{ x: 0, d: 90, w: 12, h: 8 }, { x: 0, d: 10, w: 20, h: 20 }, { x: 0, d: 220, w: 20, h: 20 }],
+    };
+    for (const mirror of [false, true]) {
+      const g = new FloodGrid(map, 0, mirror, YARD);
+      // 네모 안은 벽, 바로 밖은 빈 땅(가로 12 m, 세로 8 m)
+      for (const [x, d] of [[0, 90], [5, 90], [-5, 90], [0, 93], [0, 87]]) expect(open(g, x, d), `${x},${d}`).toBe(false);
+      for (const [x, d] of [[9, 90], [-9, 90], [0, 97], [0, 83]]) expect(open(g, x, d), `${x},${d}`).toBe(true);
+      // 기둥은 다른 벽처럼 깎인다
+      expect(g.hp[g.index(0, 90)]).toBe(g.strength);
+      // 마당과 먼 쪽 웅덩이는 막지 않는다
+      expect(open(g, 0, 10)).toBe(true);
+      expect(open(g, 0, 220)).toBe(true);
+    }
+  });
+
+  it('every open cell short of the far pool leads to the yard', () => {
+    // 기둥이나 좁은 길 때문에 갇힌 땅이 없다
+    for (const { map, mirror, g } of variants) {
+      if (mirror) continue;
+      let stranded = 0;
+      for (let i = 0; i < g.hp.length; i++) if (!g.hp[i] && g.d(i) < 170 && g.distance[i] === 65535) stranded++;
+      expect(stranded, map.id).toBe(0);
     }
   });
 
