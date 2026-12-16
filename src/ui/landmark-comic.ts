@@ -40,7 +40,7 @@ function honorGuard(fallen: boolean) {
   return (art: HTMLElement, audio: SoundOutput) => {
     const motes = drift('soul')(art);
     const { mark, reduced } = layer(art);
-    const eyes = [549, 623].map(x => ({
+    const eyes = [522, 633].map(x => ({
       x, glow: mark('<ellipse rx="24" ry="14" fill="#18fffa" opacity=".34"/><path d="M-32 0L-8 -3L0 -12L8 -3L32 0L8 3L0 12L-8 3Z" fill="#e4ffff"/>'),
     }));
     let sounded = false;
@@ -52,7 +52,7 @@ function honorGuard(fallen: boolean) {
       }
       if (reduced) return;
       const light = Math.sin(Math.PI * unit((t - .35) / .74));
-      for (const eye of eyes) eye.glow(eye.x, 148, light, 0, light);
+      for (const eye of eyes) eye.glow(eye.x, 183, light, 0, light);
       // A lethal first strike ends the vision here, without starting a skeleton raid.
       if (fallen) art.style.opacity = String(1 - unit((t - 1.63) / .78));
     };
