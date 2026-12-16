@@ -63,8 +63,12 @@ export class FloodView {
         vec3 q = mix(previous, position, progress);
         bool hidden = position.y > 100. || previous.y > 100.;
         float age = position.y < 0. ? clamp((clock+position.y)*3.6,0.,1.) : 0.;
-        q.y = .6 + .1*abs(stride)*pace + 10.*age*(1.-age);
-        q.xz += vec2(cos(phase*6.28),sin(phase*6.28)) * (age*2.5);
+        // 기존 피격 시각만으로 버티는 적은 움찔하고, 쓰러진 적은 집 바깥쪽으로 튄다.
+        float recoil = 4.*hit*(1.-hit);
+        vec2 outward = q.xz / max(1., length(q.xz));
+        q.y = .6 + .1*abs(stride)*pace + 12.*age*(1.-age) + .46*recoil;
+        q.xz += outward*(.48*recoil + 3.7*age*(2.-age))
+              + vec2(cos(phase*6.28),sin(phase*6.28)) * (age*1.92);
         vec4 mv = modelViewMatrix*vec4(q,1.);
         gl_Position = projectionMatrix * mv;
         if (age >= 1. || hidden) gl_Position = vec4(2.,2.,2.,1.);

@@ -479,6 +479,13 @@ export class Game {
     this.effects = new Effects(this.world.field, this.rig, this.world, this.view);
     this.view.onDefeat = (x, y, h) => this.effects.defeat(x, y, h);
     this.view.onScatter = (x, y, h, color) => this.effects.scatter(x, y, h, color);
+    this.effects.accent = cls => {
+      if (this.run?.automatic) return;
+      if (cls === 'sword') this.audio.play('slice', .28, .81);
+      if (cls === 'archer') this.audio.play('rush', .22, 1.42);
+      if (cls === 'mage') this.audio.play('hit', .32, .72);
+      if (cls === 'priest') this.audio.play('sanctuary', .25, 1.24);
+    };
     this.effects.impact = (kind, x, y) => {
       this.sounds.impact(kind, x - this.rig.focusX, y - this.rig.focusY, this.viewBearing);
     };
@@ -1415,6 +1422,13 @@ export class Game {
       this.freezeCountdown = fu.blast;
       this.freezeUnion = null;
     }
+    if (e.type === 'explode' && !e.pulse) {
+      const p = r.sim.projectiles.find(q => q.id === e.projId);
+      if (p) {
+        const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing);
+        this.view.blast(w.wx, w.wy, e.radius);
+      }
+    }
     this.view.onEvent(e);
     this.effects.onEvent(e, r.sim.projectiles);
     this.relicNotice(e, r.stats);
@@ -1687,6 +1701,13 @@ export class Game {
       const m = r.sim.monsters[e.monsterId];
       if (m) {
         this.view.onImpact(e, m);
+        if (e.type === 'hit' && this.flow.mode === 'yard' &&
+          (m.visitor || (m.wx - this.x) ** 2 + (m.wy - this.y) ** 2 < 42 ** 2)) {
+          const cls = r.sim.projectiles.find(p => p.id === e.projId)?.cls ?? r.stats.main;
+          if (this.effects.strikes.emit(cls, m.wx, m.wy, m.height * .55, 1.85 + Math.min(m.radius, 2))) {
+            this.sounds.impact('hit', m.wx - this.x, m.wy - this.y, this.viewBearing, r.automatic);
+          }
+        }
         if (e.type === 'kill' && this.flow.mode === 'yard' && m.visitor) {
           this.sounds.impact('pop', m.wx - this.x, m.wy - this.y, this.viewBearing, r.automatic);
         }
@@ -1694,7 +1715,18 @@ export class Game {
     }
     if (e.type === 'explode') {
       const p = r.sim.projectiles.find(q => q.id === e.projId);
-      if (p) this.effects.breakBlast(p, e);
+      if (p) {
+        this.effects.breakBlast(p, e);
+        if (this.flow.mode === 'yard' && !e.pulse) {
+          const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing);
+          if ((w.wx - this.x) ** 2 + (w.wy - this.y) ** 2 < 42 ** 2) {
+            this.view.blast(w.wx, w.wy, e.radius);
+            if (this.effects.strikes.emit(p.cls, w.wx, w.wy, 1.35, Math.min(6, 2.3 + e.radius * .84))) {
+              this.sounds.impact('blast', w.wx - this.x, w.wy - this.y, this.viewBearing, r.automatic);
+            }
+          }
+        }
+      }
     }
     this.relicNotice(e, r.stats);
     if (e.type === 'projEnd') {
@@ -2147,7 +2179,7 @@ export class Game {
         for (const p of sim.projectiles) if (p.alive) r.previous.set(p.id, { d: p.d, x: p.x });
         const stood = sim.fence !== 0;
         const events = sim.step(this.stats, r.stepper.step);
-        let gold = 0, leaks = 0;
+        let gold = 0, leaks = 0, marks = 0, sampled = 0;
         for (const e of events) {
           {
             // Batch visual/audio feedback only. The sim has already credited each individual kill.
@@ -2156,7 +2188,15 @@ export class Game {
               if (sim.monsters[e.monsterId].boss) this.hud.goldBurst(e.gold, "Dragon's Hoard!");
               continue;
             }
-            if (e.type === 'hit') continue;
+            if (e.type === 'hit') {
+              // 10만 마리가 몰려도 판정 단계마다 최대 8개만 검사하고 세 곳만 그린다.
+              if (marks < 3 && sampled++ < 8) {
+                const m = sim.monsters[e.monsterId];
+                const p = sim.projectiles.find(q => q.id === e.projId);
+                if (p && this.effects.strikes.emit(p.cls, m.wx, m.wy, m.height * .6, 3.6)) marks++;
+              }
+              continue;
+            }
             if (e.type === 'raidLeak' && leaks++ > 0) continue;
           }
           this.onRaidEvent(e);

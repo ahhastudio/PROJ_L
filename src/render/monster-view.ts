@@ -56,13 +56,24 @@ interface Rec {
   dist: number;
   want: boolean;
   shadow: boolean;
+  struckAt?: number;
+  impulseYaw?: number;
 }
 
+// 타격 종류마다 몸이 먼저 쏠리는 방향과 최고점, 회전량이 다르다.
+const THROW = {
+  sword:  { range: 5.7, apex: 2.45, roll: 2.3, turns: .86, spread: .55 },
+  archer: { range: 7.6, apex: 1.58, roll: .66, turns: .68, spread: .09 },
+  mage:   { range: 4.8, apex: 3.85, roll: 2.9, turns: 1.14, spread: .18 },
+  priest: { range: 2.6, apex: 4.18, roll: .76, turns: .46, spread: .2 },
+  union:  { range: 7.8, apex: 3.55, roll: 2.6, turns: 1.2, spread: .38 },
+};
 const POP_SECONDS = 0.68;
 const SCATTER_AT = 0.51;
 interface Dying {
   actor: Actor; kind: string; t: number; pop: boolean; yaw: number; side: number;
   x: number; z: number; pivot: number; scattered: boolean;
+  impulseYaw: number; power: typeof THROW[keyof typeof THROW];
 }
 
 export class MonsterView implements MonsterLookup {
@@ -203,6 +214,33 @@ export class MonsterView implements MonsterLookup {
     return m;
   }
 
+  /** 폭발은 개별 hit를 보내지 않는다. 화면에 있는 배우만 폭심 반대쪽으로 민다. */
+  blast(x: number, y: number, radius: number): void {
+    for (const r of this.withActor) {
+      const m = this.current(r);
+      if (!m || !m.burned || r.special || m.blocksRoad || m.boss) continue;
+      const dx = m.wx - x, dy = m.wy - y;
+      if (dx*dx + dy*dy > (radius + m.radius) ** 2) continue;
+      r.struckAt = this.time;
+      r.impulseYaw = dx || dy ? Math.atan2(dx, dy) : Math.atan2(m.wx, m.wy);
+      if (m.alive) r.actor!.play('hit');
+    }
+  }
+
+  private recoil(r: Rec): void {
+    if (r.struckAt === undefined) return;
+    const t = Math.min(1, (this.time - r.struckAt) / .25);
+    const punch = Math.sin(Math.PI * Math.sqrt(t)) * (1 - t);
+    const body = r.actor!.object;
+    const a = r.impulseYaw!;
+    body.position.x += Math.sin(a) * .66 * punch;
+    body.position.z -= Math.cos(a) * .66 * punch;
+    body.position.y += .28 * punch;
+    body.rotation.x = -.34 * punch;
+    body.scale.set(1 + .14*punch, 1 - .22*punch, 1 + .14*punch);
+    if (t === 1) r.struckAt = undefined;
+  }
+
   onEvent(e: SimEvent): void {
     if (e.type !== 'hit' && e.type !== 'kill') return;
     const key = this.idToKey.get(e.monsterId);
@@ -222,7 +260,14 @@ export class MonsterView implements MonsterLookup {
       }
     }
     if (!r?.actor) return;
-    if (e.type === 'hit') { r.actor.play('hit'); return; }
+    if (e.type === 'hit') {
+      r.actor.play('hit');
+      if (!r.special && !m.boss && !m.blocksRoad) {
+        r.struckAt = this.time;
+        r.impulseYaw = Math.atan2(m.wx, m.wy);
+      }
+      return;
+    }
     const actor = r.actor;
     if (r.visitor) actor.setVisitorPose?.(null, 0);
     r.actor = null;
@@ -238,7 +283,8 @@ export class MonsterView implements MonsterLookup {
     actor.play(pop ? 'hit' : 'death');
     const { x, z } = actor.object.position;
     this.dying.push({ actor, kind: r.type, t: 0, pop, yaw: actor.object.rotation.y, side: m.id % 2 ? 1 : -1,
-      x, z, pivot: m.height * 0.5, scattered: false });
+      impulseYaw: r.struckAt === this.time ? r.impulseYaw! : Math.atan2(m.wx, m.wy),
+      power: THROW[e.by], x, z, pivot: m.height * 0.5, scattered: false });
   }
 
   private scatter(d: Dying): void {
@@ -270,6 +316,7 @@ export class MonsterView implements MonsterLookup {
       const pool = this.pools.get(r.type);
       if (!pool?.length) { if (!r.special && budget <= 0) continue; budget--; }
       r.actor = this.acquire(r.type);
+      r.struckAt = undefined;
       this.withActor.add(r);
       r.lastWx = Number.NaN;
       this.crowdDirty = true;
@@ -288,6 +335,7 @@ export class MonsterView implements MonsterLookup {
         this.castShadow(actor, r.shadow);
         this.stage.place(actor.object, m.wx, m.wy, v.hop, v.yaw);
         actor.update(dt);
+        this.recoil(r);
         if (m.alive) this.emotes.show(v, r.dist);
         continue;
       }
@@ -300,26 +348,31 @@ export class MonsterView implements MonsterLookup {
       this.castShadow(r.actor!, r.shadow);
       this.stage.place(r.actor!.object, this.spot.wx, this.spot.wy, this.spot.h, Math.atan2(m.wx, m.wy));
       r.actor!.update(dt);
+      this.recoil(r);
     }
     for (let i = this.dying.length - 1; i >= 0; i--) {
       const dd = this.dying[i];
       dd.t += dt;
       dd.actor.update(dt);
       if (dd.pop) {
-        // 첫 프레임부터 위로 튀며 뒤로 한 바퀴. 마지막에는 별과 함께 작아진다.
+        // 접촉 순간 납작해졌다가 빠르게 튕겨 나가고 공중에서 감속한다.
         const body = dd.actor.object;
         const k = THREE.MathUtils.clamp(dd.t / POP_SECONDS, 0, 1);
-        const squeeze = 1 - 0.32 * Math.sin(Math.PI * Math.min(dd.t / 0.07, 1)) + 0.27 * Math.sin(k * Math.PI * 2);
+        const punch = 1 - THREE.MathUtils.smoothstep(dd.t, .027, .091);
+        const squeeze = 1 - .38 * punch + .31 * Math.sin(k * Math.PI * 2);
+        const impulse = 1 - (1 - k) ** 2;
+        const power = dd.power;
         const fade = 1 - THREE.MathUtils.smoothstep(k, 0.54, 1);
         const w = fade / Math.sqrt(squeeze);
         body.scale.set(w, squeeze * fade, w);
         // 발이 아닌 몸 중심이 포물선을 그려야 뒤집힐 때도 먼지와 몸이 같은 궤적을 잇는다.
-        body.rotation.set(-k * Math.PI * 1.85, dd.yaw, dd.side * k * 0.85, 'YXZ');
-        const travel = 3.5 * k * (1 - 0.35 * k);
+        body.rotation.set(-impulse * Math.PI * 2 * power.turns, dd.yaw, dd.side * impulse * power.roll, 'YXZ');
+        const travel = power.range * impulse;
+        const angle = dd.impulseYaw + dd.side * power.spread;
         const lift = THREE.MathUtils.lerp(squeeze, 1, THREE.MathUtils.smoothstep(k, 0, 0.16));
-        const height = 8.8 * k * (1 - k) + dd.pivot * lift;
+        const height = 4 * power.apex * k * (1 - k) + dd.pivot * lift;
         const offset = this.pos.set(0, dd.pivot * body.scale.y, 0).applyQuaternion(body.quaternion);
-        body.position.set(dd.x - Math.sin(dd.yaw) * travel, height, dd.z - Math.cos(dd.yaw) * travel).sub(offset);
+        body.position.set(dd.x + Math.sin(angle) * travel, height, dd.z - Math.cos(angle) * travel).sub(offset);
         if (!dd.scattered && k >= SCATTER_AT) this.scatter(dd);
       }
       if (dd.t >= (dd.pop ? POP_SECONDS : ANIM_SECONDS.death)) {

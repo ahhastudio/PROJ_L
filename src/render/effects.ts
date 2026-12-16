@@ -3,6 +3,7 @@
 // 모든 것은 stage.origin(떠다니는 원점) 아래 sim 세계 좌표에 simToWorld / Stage.place로 놓인다.
 // 기술과 explode·projEnd 이벤트의 d·x는 그 기술의 발사 좌표계라 toWorld(d, x, ox, oy, bearing)로 바꾼다.
 // 숫자는 캔버스 글자 스프라이트(HTML 아님).
+import { StrikeInk } from './strike-ink';
 import { RelicFx } from './relic-fx';
 import { viewScale } from '../chase';
 import * as THREE from 'three';
@@ -17,7 +18,7 @@ import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
 import { BeastPack } from './beasts';
 import { frameGateApproach } from './castle-breach';
-import { beastPhase, beastSeconds, orbitSpin } from '../beast-phase';
+import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE } from '../beast-phase';
 import { MAKERS, animateRush, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
@@ -63,6 +64,7 @@ const DIRT = [0x7a5a3a, 0x5e4630, 0x9a7a52];
 const MAX_FRAMES = 64;
 /** 보여 주기만 하는 기술(동료의 자동 공격)의 크기 배율. */
 const SHOW_ONLY_SCALE = 0.5;
+const SQUAD_RATE = 2.05;
 
 /** 넓은 물결로 나는 기술인가(몸 폭이 능력치를 따르고 꼬리 띠가 없다). */
 const isWave = (cls: ShotClass): boolean => cls === 'sword' || cls === 'priest';
@@ -98,7 +100,7 @@ export interface StandSpot { wx: number; wy: number; h: number; }
 /** 맞음·처치 이벤트의 monsterId를 몬스터와 그 배우의 세계 자리로. MonsterView가 구현한다(목록을 따로 들고 있지 않는다). */
 export interface MonsterLookup { monsterAt(id: number, out: StandSpot): Monster | undefined; }
 /** 기술 하나의 발사 좌표계. */
-interface Frame { ox: number; oy: number; bearing: number; h0: number; slope: number; }
+interface Frame { cls: ShotClass; ox: number; oy: number; bearing: number; h0: number; slope: number; }
 
 /** 큰 수는 K·M·B로 줄여 쓴다. */
 export function formatNumber(v: number): string {
@@ -135,6 +137,10 @@ export class Effects {
   private readonly launched = new Set<number>();
   /** 이펙트 시계(초, update의 dt 합) */
   private clock = 0;
+  readonly strikes: StrikeInk;
+  private firstContact = false;
+  private contactAt = -Infinity;
+  accent?: (cls: ShotClass) => void;
   /** projId → 발사 좌표계. sync()에서 채운다(이벤트를 처리할 때 기술이 목록에 없어도 자리를 찾는다). */
   private readonly frames = new Map<number, Frame>();
   /** 마지막으로 본 기술의 방위(처치 파편이 그쪽으로 더 튄다). */
@@ -190,6 +196,7 @@ export class Effects {
    */
   constructor(stage: Stage, camera: CameraRig, world?: World, monsters?: MonsterLookup) {
     this.stage = stage;
+    this.strikes = new StrikeInk(stage.origin);
     this.camera = camera;
     this.world = world ?? null;
     this.monsters = monsters ?? null;
@@ -315,6 +322,22 @@ export class Effects {
     this.mageHalfWidth = mage;
   }
 
+  /** 추적 공격의 첫 접촉에만 한 박자를 준다. 연쇄 타격은 흐름을 끊지 않는다. */
+  private contact(cls: ShotClass, x: number, y: number, h: number, radius: number, heavy = false): void {
+    const visible = this.strikes.emit(cls, x, y, h, radius);
+    // 관통 중 다시 무리를 치면 신수의 윤곽만 짧게 맥동한다. 추가 멈춤이나 진동은 없다.
+    if (visible && this.soloBeast === cls && this.clock - this.contactAt >= .52) this.contactAt = this.clock;
+    if (!this.firstContact || this.quiet || cls === 'union') return;
+    this.firstContact = false;
+    this.contactAt = this.clock;
+    this.accent?.(cls);
+    // 큰 적의 처치 멈춤은 kill에서 처리한다.
+    if (!heavy) {
+      this.sink?.hitStop(this.dfx.hitStop * .8);
+      this.camera.shake(this.dfx.shake * .62);
+    }
+  }
+
   onEvent(e: SimEvent, projectiles: Projectile[]): void {
     if (e.type === 'launch') { if (this.launched.size > 64) this.launched.clear(); this.launched.add(e.projId); return; }
     switch (e.type) {
@@ -340,8 +363,11 @@ export class Effects {
           const k = this.destructionScale();
           // 일반 적은 연쇄 처치 배율이 커져도 피격선이 옆 적까지 덮지 않게 한다.
           const flash = m.blocksRoad || m.boss ? k : Math.min(1.36, k);
-          this.burst(wx, wy, y, 4 + this.tier, p ? SKILL_COLOR[p.cls] : 0xffffff, {
-            flash: (1.6 + Math.min(m.radius, 4)) * flash, size: 0.3 * k, life: 0.35,
+          const cls = p?.cls ?? this.frames.get(e.projId)?.cls;
+          if (cls) this.contact(cls, wx, wy, y, (1.65 + Math.min(m.radius, 4)) * flash,
+            !m.alive && (m.blocksRoad || m.boss || m.radius >= this.spectacle.hitStop.bigRadius));
+          this.burst(wx, wy, y, 3 + this.tier, cls ? SKILL_COLOR[cls] : 0xffffff, {
+            speed: 6.8 * flash, size: .24 * flash, life: .28,
           });
           if (m.blocksRoad && this.dfx.ring > 0) {
             // 결계·문지기를 때리면 화면이 울린다(단계 1부터)
@@ -424,6 +450,8 @@ export class Effects {
           this.world?.breakProps(w.wx, w.wy, w.wx, w.wy, e.radius, this.onPropBreak, 0, 0);
           return;
         }
+        if (f.cls === 'mage') this.contact('mage', w.wx, w.wy, Math.max(1.35, projectileHeight(f, e.d)),
+          Math.min(8, 2.3 + e.radius * .84));
         if (union) this.unionBlast(w.wx, w.wy, e.radius, unionColors(union.members));
         this.boom(w.wx, w.wy, e.radius);
         if (this.popBudget > 0 && this.dfx.ring > 0) {
@@ -517,6 +545,7 @@ export class Effects {
             v.beasts = new BeastPack();
             v.group.add(v.beasts.group);
           }
+          v.spiritStart = this.clock;
           v.beasts.setMembers([p.cls], [p.cls], this.spiritLevels);
           v.beasts.group.visible = true;
         } else if (v.beasts) v.beasts.group.visible = false;
@@ -528,6 +557,8 @@ export class Effects {
         if (this.launchOrigin && fresh && p.cls !== 'union' && this.launchOrigin(p.cls, this.tipSpot)) {
           const w0 = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
           const y0 = v.height + projectileHeight(p, p.d) - p.h0;
+          if (!p.extra) this.strikes.emit(p.cls, this.tipSpot.wx, this.tipSpot.wy, this.tipSpot.h,
+            showOnly ? 1.32 : 2.05, 'fire');
           this.launchOffsets.set(p.id, { dx: this.tipSpot.wx - w0.wx, dy: this.tipSpot.wy - w0.wy, dh: this.tipSpot.h - y0, d0: p.d, t0: this.clock });
         }
       }
@@ -535,7 +566,12 @@ export class Effects {
       const energy = flightEnergy(v, showOnly ? 1 : this.life(p), this.clock);
       const glow = 0.18 + 0.82 * energy;
       const might = p.cls === 'union' || showOnly ? 1 : this.might[p.cls];
-      if (p.cls === 'archer' || p.cls === 'mage') v.group.scale.setScalar(size * view * might);
+      if (p.cls === 'archer' || p.cls === 'mage') {
+        // 시야가 멀어질 때 카메라 보정·공격력·폭 강화가 서로 곱해져 화면을 덮지 않게 한다.
+        const scale = size * Math.sqrt(view * might);
+        v.group.scale.setScalar(scale);
+        if (p.cls === 'archer') v.current!.scale.x = Math.max(1, this.archerHalfWidth * size / scale);
+      }
       if (p.cls === 'union') {
         v.grown! += ((p.grown ?? 0) - v.grown!) * 0.15;
         // 거대화 유물과 추적 확대가 겹쳐도 네 신수와 진행 방향이 화면에 남게 한다.
@@ -545,6 +581,14 @@ export class Effects {
         v.group.scale.setScalar(scale * (1 + v.grown!));
       }
       if (isWave(p.cls)) setWaveScale(v, this.waveHalfWidth(p.cls), size, view, might);
+      if (p.cls === 'archer') {
+        v.anim[1].children[1].scale.z = Math.min(1, (.6 + p.d) / (8.6 * v.group.scale.z));
+      }
+      if (v.current) {
+        v.current.scale.y = 1;
+        v.current.visible = !p.extra && p.d > .45;
+        v.current.scale.z = Math.min(1, p.d / (8 * v.group.scale.z));
+      }
       if (p.cls === 'sword') {
         // 마당에서 발사하는 순간 긴 줄기가 영웅 뒤까지 튀어나오지 않게 한다.
         const z = v.group.scale.z;
@@ -643,6 +687,9 @@ export class Effects {
   private soloBeast?: ClassId;
 
   setBeasts(open: readonly ClassId[], entrance = true, solo?: ClassId, levels?: SpiritLevels): void {
+    // 신수 개방 여부와 관계없이 단독 풀차지마다 한 번만 첫 타격을 강조한다.
+    this.firstContact = solo !== undefined;
+    this.contactAt = -Infinity;
     this.spiritLevels = levels;
     this.beastsOpen = open;
     this.showEntrance = entrance;
@@ -706,9 +753,9 @@ export class Effects {
   /** 기술의 발사 좌표계를 기억한다(가장 오래된 것부터 잊는다). */
   private remember(p: Projectile): void {
     const f = this.frames.get(p.id);
-    if (f && f.ox === p.ox && f.oy === p.oy && f.bearing === p.bearing && f.h0 === p.h0 && f.slope === p.slope) return;
+    if (f && f.cls === p.cls && f.ox === p.ox && f.oy === p.oy && f.bearing === p.bearing && f.h0 === p.h0 && f.slope === p.slope) return;
     this.frames.delete(p.id);
-    this.frames.set(p.id, { ox: p.ox, oy: p.oy, bearing: p.bearing, h0: p.h0, slope: p.slope });
+    this.frames.set(p.id, { cls: p.cls, ox: p.ox, oy: p.oy, bearing: p.bearing, h0: p.h0, slope: p.slope });
     if (this.frames.size > MAX_FRAMES) this.frames.delete(this.frames.keys().next().value!);
   }
 
@@ -810,6 +857,7 @@ export class Effects {
   }
 
   update(dt: number): void {
+    this.strikes.update(dt);
     this.clock += Number.isFinite(dt) && dt > 0 ? dt : 0;
     this.numberBudget = NUMBER_BUDGET;
     this.shardBudget = SHARD_BUDGET;
@@ -828,7 +876,7 @@ export class Effects {
     const t = fxTime.value = this.time;
     for (const v of this.visuals.values()) {
       if (v.age !== undefined && !this.holdBeasts) {
-        v.age += dt * (v.body ? 1.65 : 2.05);
+        v.age += dt * (v.body ? 1.65 : SQUAD_RATE);
       }
       this.animateVisual(v, t);
       if (v.cls === 'union' && v.wx !== undefined) this.unionRush(v, dt);
@@ -853,9 +901,16 @@ export class Effects {
 
   private animateVisual(v: ProjVisual, t: number): void {
     if (v.cls !== 'union' && v.beasts?.group.visible) {
-      const size = .82 * Math.sqrt(viewScale(this.flightSpeed));
+      const age = this.clock - v.spiritStart!;
+      const reveal = THREE.MathUtils.smoothstep(age, .015, .19);
+      const entry = THREE.MathUtils.smoothstep(age, .06, .38);
+      const impact = THREE.MathUtils.smoothstep(this.clock - this.contactAt, 0, .22);
+      const sweep = this.contactAt < v.spiritStart! + .38 ? entry : impact;
+      const surge = Math.sin(Math.PI*sweep);
+      const size = .94 * Math.sqrt(viewScale(this.flightSpeed));
       v.beasts.group.scale.setScalar(size).divide(v.group.scale);
-      v.beasts.flank(t, 1);
+      v.beasts.flank(t, reveal, sweep, v.energy!.value, surge);
+      if (v.current) v.current.scale.y = 1 + .38*surge;
     }
     if (v.cls === 'priest') {
       // 폭에 맞춰 늘린 몸 안에서 기울이면 일그러지므로 늘린 바깥에서 살짝만 흔든다
@@ -864,7 +919,9 @@ export class Effects {
       v.anim[0].scale.setScalar(1.5 + Math.sin(t * 40) * 0.3);
     } else if (v.cls === 'union') {
       const age = v.age ?? Infinity, count = v.beastList?.length ?? 0;
-      const spin = v.body && Number.isFinite(age) ? orbitSpin(age, count) : t * 6;
+      // 네 신수도 매번 같은 각도에서 궤도에 진입하고 합체 광선의 네 줄기와 함께 돈다.
+      const spin = !Number.isFinite(age) ? t * 6 : v.body ? orbitSpin(age, count)
+        : Math.max(0, age - SQUAD_MERGE) * (6 / SQUAD_RATE);
       v.anim[0].rotation.z = spin;
       const ph = beastPhase(age, count, !v.body);
       // 네 명만 광선으로 합체한다. 둘·셋은 신수의 궤도 안에서 고유 공격을 바로 형성한다.
@@ -1115,7 +1172,7 @@ export class Effects {
   finale(wx: number, wy: number, h: number, cls: ShotClass, k: number): void {
     const col = SKILL_COLOR[cls], s = 2.2 * k;
     const y = Math.max(h, s * 0.4);
-    this.spawn(wx, wy, y, 0xffffff, { vx: 0, vy: 0, vz: 0, life: 0.45, s0: s * 1.4, s1: s * 2.6, grav: 0, additive: false, shape: 'burst' });
+    this.strikes.emit(cls, wx, wy, y, s * 2.15, 'finish');
     this.burst(wx, wy, y, 18, col, { speed: 5 * k, life: 0.8, size: 0.5 * k });
     this.ring(wx, wy, 0.15, s * 0.6, s * 3.2, 0.6, col);
     this.camera.shake(0.35);

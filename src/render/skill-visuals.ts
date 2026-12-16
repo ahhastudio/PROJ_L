@@ -2,10 +2,11 @@
 // 모두 원점을 기술 위치로 하는 Group이고 앞은 -z. 부르는 쪽이 Stage.place로 높이 height에 놓고 방위로 돌린다.
 import * as THREE from 'three';
 import { glowTexture } from './toon';
-import { ARROW, ICE_BLADE, makeArrowhead, makeBeam, makeFlyingFire, makeHolyWave, makeSlash, makeWake } from './toon-fx';
+import { ARROW, ICE_BLADE, makeArrowhead, makeBeam, makeCurrent, makeFlyingFire, makeHolyWave, makeSlash, makeWake } from './toon-fx';
 import { BEASTS, BeastPack } from './beasts';
 import { BODY_HEIGHT, makeUnionBody, type UnionBody } from './union-bodies';
 import { CLASS_ORDER } from '../sim/types';
+import { guardianAngle } from '../beast-phase';
 import type { ClassId, ShotClass } from '../sim/types';
 
 // ── 형상 ──────────────────────────────────────────────────────────
@@ -31,6 +32,7 @@ export interface ProjVisual {
   cls: ShotClass; group: THREE.Group; height: number; anim: THREE.Object3D[]; lastD: number; lastX: number;
   /** 속도감: 뒤로 길게 늘어나는 빛 꼬리(Effects가 붙인다) */
   streak?: THREE.Mesh;
+  current?: THREE.Mesh;
   /** 4인 광선의 입체 꼬리 길이 배율. */
   beamTail?: THREE.IUniform<number>;
   /** 마왕 피격 후 경과 시간(초). 비행 중과 성문에서는 0. */
@@ -51,6 +53,8 @@ export interface ProjVisual {
   yaw?: number;
   lastLane?: number;
   age?: number;
+  /** 합동기 카메라 시간과 분리된 단독 신수의 발사 시각. */
+  spiritStart?: number;
   /** 합동기: 튀어나오는 신수들, 나선이 터져 나갔는가, 다음 맥박까지 남은 시간(초), 지금 자리 */
   beastList?: readonly ClassId[];
   burst?: boolean;
@@ -62,12 +66,16 @@ export interface ProjVisual {
 
 function makeSword(): ProjVisual {
   const group = makeSlash(ICE_BLADE);
-  return { cls: 'sword', group, height: 1.02, anim: [], lastD: 0, lastX: 0 };
+  const current = makeCurrent('sword');
+  group.add(current);
+  return { cls: 'sword', current, group, height: 1.02, anim: [], lastD: 0, lastX: 0 };
 }
 
 function makeLight(): ProjVisual {
   const { wave, seal } = makeHolyWave();
-  return { cls: 'priest', group: wave, height: 0, anim: [seal], lastD: 0, lastX: 0 };
+  const current = makeCurrent('priest');
+  wave.add(current);
+  return { cls: 'priest', current, group: wave, height: 0, anim: [seal], lastD: 0, lastX: 0 };
 }
 
 /** 검기의 배율: 폭은 실제로 베는 폭, 높이와 길이는 폭·카메라 거리(view)·세기(might)에 맞춰 커진다. 남은 힘과 관계없이 판정 폭을 유지한다. */
@@ -101,11 +109,15 @@ export function flightLift(v: ProjVisual, distance: number, view: number): numbe
 export function bindEnergy(v: ProjVisual): void {
   const energy = v.energy ??= { value: 1 };
   energy.value = 1;
-  v.group.traverse(o => {
-    if (o instanceof THREE.Mesh && o.material instanceof THREE.ShaderMaterial && o.material.uniforms.uEnergy) {
-      o.material.uniforms.uEnergy = energy;
-    }
-  });
+  // 신수의 잔광은 따로 감쇠한다. 풀에서 재사용할 때 그 밝기가 발사체까지 바뀌지 않도록 한다.
+  for (const child of v.group.children) {
+    if (child === v.beasts?.group) continue;
+    child.traverse(o => {
+      if (o instanceof THREE.Mesh && o.material instanceof THREE.ShaderMaterial && o.material.uniforms.uEnergy) {
+        o.material.uniforms.uEnergy = energy;
+      }
+    });
+  }
 }
 
 export function flightEnergy(v: ProjVisual, remaining: number, now: number): number {
@@ -131,14 +143,17 @@ function makeArrow(): ProjVisual {
   glow.position.z = -0.3;
   arrow.add(makeArrowhead(), makeWake(ARROW, 1.48, 8.6), glow);
   group.add(arrow);
-  return { cls: 'archer', group, height: 1.2, anim: [glow, arrow], lastD: 0, lastX: 0 };
+  const current = makeCurrent('archer');
+  group.add(current);
+  return { cls: 'archer', current, group, height: 1.2, anim: [glow, arrow], lastD: 0, lastX: 0 };
 }
 
 /** 후방 카메라를 가리지 않도록 폭보다 높이를 완만하게 키운다. */
 export function setArrowWidth(v: ProjVisual, halfWidth: number): void {
-  const width = 1 + 0.74 * Math.max(0, halfWidth - 0.5);
-  v.anim[1].scale.set(width, Math.min(Math.sqrt(width), 2.2), 1);
-  v.height = Math.min(Math.max(1.2, 0.35 + halfWidth * 0.45), 3);
+  // 넓어진 관통 범위는 양옆의 바람이 표시한다. 중심 화살촉과 잔광은 따로 제한한다.
+  const width = Math.min(2.7, 1 + .61 * Math.max(0, halfWidth - .5));
+  v.anim[1].scale.set(width, Math.min(Math.sqrt(width), 1.38), 1);
+  v.height = Math.min(Math.max(1.2, 0.35 + halfWidth * 0.45), 1.9);
 }
 
 function makeFireball(): ProjVisual {
@@ -152,7 +167,9 @@ function makeFireball(): ProjVisual {
   const halo = new THREE.Sprite(glowMat(0xffb040, true));
   halo.scale.setScalar(3.2);
   group.add(outer, tail, core, halo);
-  return { cls: 'mage', group, height: 1.6, anim: [core, halo, outer, tail], lastD: 0, lastX: 0 };
+  const current = makeCurrent('mage');
+  group.add(current);
+  return { cls: 'mage', current, group, height: 1.6, anim: [core, halo, outer, tail], lastD: 0, lastX: 0 };
 }
 
 /** 합동기의 네 색(직업 순서): 저마다의 신수의 빛. */
@@ -283,7 +300,7 @@ export function setUnionArms(v: ProjVisual, members: readonly ClassId[]): void {
   v.anim[0].children.forEach((arm, c) => {
     const i = members.indexOf(CLASS_ORDER[c]);
     arm.visible = i >= 0;
-    arm.rotation.z = (Math.max(0, i) / Math.max(1, members.length)) * Math.PI * 2;
+    arm.rotation.z = guardianAngle(Math.max(0, i), members.length);
   });
 }
 

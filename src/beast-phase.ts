@@ -15,6 +15,11 @@ const GROUP_SECONDS = 1.78;
 /** 다 같이 나온 뒤 카메라가 발사 사선에 도달한 때(초). */
 const CAMERA_AIM = 1.16;
 
+/** 네 명은 정면 대열의 좌우를 유지하며 감긴다. 몸과 빛줄기가 같은 각도를 쓴다. */
+export function guardianAngle(index: number, count: number): number {
+  return count === 4 ? Math.PI - index * Math.PI / 2 : index * 2 * Math.PI / Math.max(1, count);
+}
+
 /** 직진이 끝나면 회전한다. 발사 시각에 따라 진입 각도가 바뀌지 않는다. */
 export const orbitSpin = (seconds: number, count: number): number =>
   Math.max(0, seconds - count * SOLO_SECONDS - STRAIGHT_END) * 6;
@@ -100,7 +105,8 @@ export function beastCamera(seconds: number, beasts: readonly ClassId[], squad =
   // 공중 신수까지 잡은 채 옆에서 파고들고, 합체 순간 살짝 물러나 진행 방향을 열어 준다.
   const pull = 2.4 * Math.sin(Math.PI * ramp(.87, GROUP_SECONDS, g));
   const end = chase.back * Math.hypot(1, TEAM_SIDE);
-  const wide = count === 3 ? 25 : 18;
+  // 큰 날개와 신수 잔광이 측면 컷의 위아래까지 닿기 전에 여백을 확보한다.
+  const wide = (count === 3 ? 29 : 20) + (beasts.includes('mage') ? 3 : 0);
   const dist = (end + (wide - end) * (1 - turn) + pull) * framing;
   return {
     ahead: Math.cos(angle) * dist, right: Math.sin(angle) * dist,
