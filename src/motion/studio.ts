@@ -9,6 +9,7 @@ import balance from '../data/balance.json';
 import { chargeZoom } from '../game-flow';
 import { DrawCostume, swordMotion } from './draw';
 import { BowCostume, bowMotion } from './bow';
+import { Judgment, judgmentPose } from './judgment';
 import type { Clip } from './clip';
 
 // 한 바퀴 돌려 보아도 같은 훈련장. 배경은 한 번만 그려 두고 발밑 그림자는 실시간으로 갱신한다.
@@ -103,6 +104,7 @@ function model(cls: ClassId, draw: boolean) {
   const actor=createMotionActor(cls);
   const costume=draw && cls==='sword' ? new DrawCostume(actor.object) : null;
   const bow=draw && cls==='archer' ? new BowCostume(actor.object) : null;
+  const judgment=draw && cls==='priest' ? new Judgment(actor.object) : null;
   actor.object.rotation.y=Math.PI;
   const tip=costume?.tip ?? actor.object.getObjectByName('weaponTip')!;
   const grip=costume?.grip ?? actor.object.getObjectByName('weaponCore')!;
@@ -112,16 +114,22 @@ function model(cls: ClassId, draw: boolean) {
     const {level,windup,attack}=c.sample(t);
     const sword=costume ? swordMotion(c,t,walkOffset) : null;
     const archer=bow ? bowMotion(c,t,walkOffset) : null;
+    const priest=judgment ? judgmentPose(c,t) : undefined;
     const walk=sword?.walk ?? archer?.walk ?? c.walk(t,walkOffset,.13);
     // 걷기 구간이 늘어도 기존 공격 클립은 같은 프레임을 쓴다.
     const seconds = Math.max(0,t-c.clipOffset);
     bow?.restore();
-    actor.sampleMotion(seconds,level,windup,attack,sword?.pose ?? archer?.pose,walk);
+    actor.sampleMotion(seconds,level,windup,attack,sword?.pose ?? archer?.pose ?? priest,walk);
     if(sword)costume!.update(t-c.strike,sword.held,sword.carry);
     if(archer)bow!.update(archer);
   }
   function prepare(c: Clip) {
     samples.length=0;
+    if(judgment){
+      pose(c,c.strike);
+      judgment.capture(grip);
+      return;
+    }
     if(cls==='archer'||!grip||!tip)return;
     const from=draw ? c.strike-.066 : c.start, to=draw ? c.strike+.102 : c.start+.5;
     for(let at=from;at<=to;at+=1/75){
@@ -131,6 +139,7 @@ function model(cls: ClassId, draw: boolean) {
   }
   function show(c:Clip,t:number,showTrail:boolean,walkOffset:number|null){
     pose(c,t,walkOffset);
+    if(judgment)return judgment.show(c,t,showTrail);
     // 되감기와 속도 변경에도 궤적이 동일하게 남는다.
     trail.update(1);
     if(!showTrail)return;
@@ -175,8 +184,8 @@ export async function studio(canvas:HTMLCanvasElement) {
       rig.setYard(0,0,0,zoom);rig.snap();
     } else {
       // 검사 준비 자세에서 왼손과 칼집이 몸 뒤로 가려지지 않는 쪽을 쓴다.
-      if(view==='three')yaw=c.cls==='sword'?-.38:c.cls==='archer'?1.84:.65;
-      const h=c.cls==='priest'?1.32:c.cls==='mage'?1.17:1;
+      if(view==='three')yaw=c.cls==='sword'?-.38:c.cls==='archer'?1.84:c.cls==='priest'?.76:.65;
+      const h=c.cls==='priest'?1.14:c.cls==='mage'?1.17:1;
       camera.fov=32;camera.updateProjectionMatrix();
       const radius=distance*Math.max(c.cls==='sword'?5.25:c.cls==='archer'?5.8:7.1, (c.cls==='mage'?9.5:7.65)/camera.aspect);
       const flat=radius*Math.cos(tilt);
