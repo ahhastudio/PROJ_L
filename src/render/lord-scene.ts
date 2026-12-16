@@ -257,7 +257,7 @@ export class LordScene {
     if (win) this.ward.material.opacity *= ease(t, .24, .58);
     this.ward.visible = t > (win ? .24 : .55) && broken < 1;
     this.key.intensity = 1.8 + 5 * Math.exp(-Math.abs(h) * 9) + (win ? 1.7 * ease(h, -.25, 1.05) : 0);
-    this.engulf.value = win ? ease(h, .34, .6) : 0;
+    this.engulf.value = win ? ease(h, .08, .31) : 0;
     this.burn.value = win && h > .82 ? ease(h, .82, 2.66) : -1;
     if (win) {
       this.breach.value = 28 * ease(h, .14, .68);

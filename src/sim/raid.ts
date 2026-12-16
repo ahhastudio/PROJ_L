@@ -549,6 +549,14 @@ export class RaidSim {
     }
   }
 
+  /** HUD는 이미 진행 중인 대기 시간만 읽는다. 아직 적이 없으면 준비 상태다. */
+  itemTimer(item: 'pillow' | 'clock', n: number) {
+    const g = this.gear.get(instanceKey(item, n)), items = this.data.balance.raid.items;
+    if (item === 'pillow') return { left: g?.wait ?? .5 + n * items.pillow.interval / 3, total: items.pillow.interval };
+    if (g && g.ring >= 0) return { left: g.ring, total: items.clock.delay, ringing: true };
+    return { left: Math.max(0, g?.rest ?? 0), total: items.clock.rest };
+  }
+
   /** 복사본의 상태. 베개 대포는 서로 어긋나게 쏘기 시작한다. */
   private gearOf(key: string, n: number): Gear {
     let g = this.gear.get(key);

@@ -10,7 +10,7 @@ const GATE_FACE = 25, TIP_LENGTH = 27;
 const BEAM_HEIGHT = 12, BEAM_WIDTH = 6.4, BEAM_LENGTH = BEAM_WIDTH * 1.36;
 const CONTACT = GATE_FACE + TIP_LENGTH;
 const gateDistance = (tall: number) => 191 + 65 * tall;
-export const STRIKE_Y = 9.3;
+export const STRIKE_Y = 11.8;
 // 첫 충격에서 잠깐 버틴 뒤 왕좌 너머로 관통한다. 흰 화면이 될 때까지 끝단은 카메라 뒤에 둔다.
 const beamZ = (h: number) => 30 - 64 * Math.min(h, 0) - 86 * Math.max(0, h - .12);
 const gateFov = (tall: number) => Math.min(90, 53 + 60 * tall);

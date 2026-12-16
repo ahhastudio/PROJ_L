@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { ClassId, SpiritLevels, SpectacleTuning } from '../sim/types';
 import { CLASS_ORDER } from '../sim/types';
 import {
-  CutIn, HitStop, MAX_TIER, TRIO_STRIKES, beatSeconds, chargeLayers, cutInSeconds, flightFx, hasTeamCut, newChargeLayers, newFlightFx, perTier,
+  CutIn, HitStop, MAX_TIER, TRIO_STRIKES, chargeLayers, cutInSeconds, flightFx, hasTeamCut, newChargeLayers, newFlightFx, perTier,
 } from '../spectacle';
 import type { Actor } from './assets';
 import type { Party } from './actors';
@@ -181,7 +181,8 @@ export class SpectacleView implements ImpactSink {
       this.pendingKick = true;
       return true;
     }
-    this.kick();
+    // 연타로 마당의 동시 발사 한도를 넘어도 만충 섬광은 내지 않는다.
+    if (ratio >= 1) this.kick();
     return false;
   }
 
@@ -230,7 +231,7 @@ export class SpectacleView implements ImpactSink {
     s.keep = this.cutIn.active ? 0 : KEEP * this.held;
     // 발사 준비 동작이 끝날 때까지 분할 화면을 유지해 정면 질주 사이에 마당이 끼지 않게 한다.
     if (this.bridge && !this.cutIn.active) {
-      // 네 칸의 시점을 달리는 신수의 전투 카메라로 모은다.
+      // 네 칸의 시점을 신수가 활공하기 전에 전투 카메라로 모은다.
       this.reveal = holdingYard ? 0 : THREE.MathUtils.smoothstep(beastAge ?? 1, 0, this.panels.filter(Boolean).length === 4 ? .52 : .38);
       this.bridge = this.reveal < 1;
       this.bridgeTime += dt;
@@ -282,8 +283,7 @@ export class SpectacleView implements ImpactSink {
       try {
         this.cutActors.forEach((a, i) => a.setCutPose?.(t, i, this.cutActors.length));
         this.cutRenderer.render(this.cutObjects, t, this.party.members.map((m) => m.actor.object), this.panels,
-          this.screen.state.squadHands, this.bridge ? this.livePack : undefined, this.reveal,
-          (t - 1) * this.cutIn.total - beatSeconds(this.tierValue, this.t));
+          this.screen.state.squadHands, this.bridge ? this.livePack : undefined, this.reveal);
       } finally {
         for (const a of this.cutActors) a.setCutPose?.(null);
       }

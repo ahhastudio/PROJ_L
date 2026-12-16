@@ -78,6 +78,7 @@ export class Party {
   private loafing = false;
   /** 무기 끝 차지 빛의 세기 배율(연출 단계: 처음엔 은은하게) */
   private glowGain = 1;
+  private volleyFlash = .8;
   /** 습격에서 동료가 서는 자리(없으면 대형) */
   private posts: ReadonlyMap<ClassId, { x: number; y: number }> | null = null;
   private postBearing = 0;
@@ -111,7 +112,7 @@ export class Party {
       (anchor ?? actor.object).add(glow);
       if (motion && cls === 'sword') glow.position.y = .16;
       actor.play('idle');
-      const trail = new SwingTrail(balance.spectacle.colors[cls]);
+      const trail = new SwingTrail(cls === 'sword' ? '#54d8ff' : balance.spectacle.colors[cls]);
       stage.origin.add(trail.mesh);
       const grip = cls === 'priest' && actor.object.getObjectByName(WEAPON_CORE);
       const head = grip && actor.object.getObjectByName('Head');
@@ -221,6 +222,9 @@ export class Party {
 
   /** 차지 비율 0..1. 주인공이(members가 있으면 그들이) 자세를 잡고 무기 끝에 빛이 모인다. */
   setCharge(ratio: number, members: readonly ClassId[] = []): void {
+    if (ratio > 0 && !this.charge) for (const h of this.heroes) {
+      if (h.cls === this.mainCls || members.includes(h.cls)) h.flash = 0;
+    }
     this.posing = members;
     this.charge = Math.min(1, Math.max(0, ratio));
     // 새 차지: 지난 박자의 '이미 휘두름'이 남지 않게
@@ -255,7 +259,7 @@ export class Party {
     if (cls === 'union') { for (const h of this.heroes) if (h.visible && !h.cleaning && members.includes(h.cls)) { h.flash = 1; if (!(h.volleyOpen && h.volleyDone)) this.strike(h, true); h.volleyOpen = false; } return; }
     const h = this.heroes.find((x) => x.cls === cls);
     if (!h || h.cleaning) return;
-    h.flash = 1;
+    h.flash = manual ? .18 : (h.volleyOpen ? this.volleyFlash : 1);
     if (bearing !== undefined) { h.awake = AWAKE; h.shotBearing = bearing; }
     // 박자 안에서 이미 휘둘렀으면 번쩍임만(그리고 박자를 닫는다). 박자 밖이면 늘 공격 동작.
     const swung = h.volleyOpen && h.volleyDone;
@@ -268,7 +272,8 @@ export class Party {
    * 발사 박자: 주인공이 delay(0)초 뒤에 공격 동작을 한다(실제 시간).
    * sim 발사가 먼저 오면 그때 휘두른다(fire). 한 박자에 한 번씩.
    */
-  volley(delay: (index: number) => number): void {
+  volley(delay: (index: number) => number, full = true): void {
+    this.volleyFlash = full ? .8 : .18;
     for (const h of this.heroes) {
       const on = h.visible && !h.cleaning && h.cls === this.mainCls;
       h.volleyDone = false;
@@ -370,7 +375,7 @@ export class Party {
     for (const h of this.heroes) {
       if (h.volleyIn >= 0 && !h.volleyDone) {
         h.volleyIn -= dt;
-        if (h.volleyIn <= 0) { this.strike(h); h.flash = Math.max(h.flash, 0.8); }
+        if (h.volleyIn <= 0) { this.strike(h); h.flash = this.volleyFlash; }
       }
       const charging = this.charging(h);
       const motion = h.motion ?? h.judgment;
@@ -384,10 +389,10 @@ export class Party {
       h.flash = Math.max(0, h.flash - dt * 4);
       const hint = h.windup ** 2;
       const g = this.glowGain;
-      const s = (charging ? (0.25 + this.charge * 1.1 * (1 + Math.sin(t * 18) * 0.06)) * g : hint * .54) + h.flash * 1.8;
+      const s = (charging ? (this.charge * 1.35 * (1 + Math.sin(t * 18) * 0.06)) * g : hint * .54) + h.flash * 1.8;
       h.glow.visible = h.visible && s > 0.01;
       h.glow.scale.setScalar(s);
-      h.glow.material.opacity = Math.min(1, (charging ? (0.35 + this.charge * 0.65) * Math.min(1, g) : hint * .64) + h.flash);
+      h.glow.material.opacity = Math.min(1, (charging ? this.charge * Math.min(1, g) : hint * .64) + h.flash);
     }
     return !!movingLead?.visible && movingLead.actor.stepped === true;
   }

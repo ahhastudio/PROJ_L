@@ -17,7 +17,6 @@ import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
 import { BeastPack } from './beasts';
 import { frameGateApproach } from './castle-breach';
-import { SQUAD_TEMPO, squadStride } from './guardian-gait';
 import { beastPhase, beastSeconds, orbitSpin } from '../beast-phase';
 import { MAKERS, animateRush, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
@@ -487,7 +486,8 @@ export class Effects {
         }
         continue;
       }
-      const size = (showOnly ? SHOW_ONLY_SCALE : 1) * (p.giant ?? 1);
+      const yardScale = p.cls === 'sword' ? .78 : SHOW_ONLY_SCALE;
+      const size = (showOnly ? yardScale : 1) * (p.giant ?? 1);
       seen.add(p.id);
       this.lastBearing = p.bearing;
       let v = this.visuals.get(p.id);
@@ -544,6 +544,12 @@ export class Effects {
         v.group.scale.setScalar(scale * (1 + v.grown!));
       }
       if (isWave(p.cls)) setWaveScale(v, this.waveHalfWidth(p.cls), size, showOnly ? 1 : viewScale(this.flightSpeed), might);
+      if (p.cls === 'sword') {
+        // 마당에서 발사하는 순간 긴 줄기가 영웅 뒤까지 튀어나오지 않게 한다.
+        const z = v.group.scale.z;
+        v.group.children[0].scale.z = Math.min(1, (.9 + p.d) / (10 * z));
+        v.group.children[1].scale.z = Math.min(1, (.9 + p.d) / (6 * z));
+      }
       // 속도감: 빠르고 단계가 높을수록 길게 늘어나는 꼬리(검기는 몸이 넓어 이미 x로 커져 있다)
       const stretch = this.streakLength() * (0.42 + 0.58 * energy);
       if (v.streak!.material instanceof THREE.MeshBasicMaterial) v.streak!.material.opacity = 0.45 * glow;
@@ -586,7 +592,9 @@ export class Effects {
       v.group.rotation.x = Math.atan(p.slope);
       if (energy === 1 || Math.random() < glow) this.trail(v, p);
       v.wx = w.wx; v.wy = w.wy; v.bearing = p.bearing;
-      if (h < 3.5 && this.tier >= 1 && Math.random() < 0.35 + 0.15 * this.tier) this.groundKick(w.wx, w.wy, p.bearing);
+      if (h < 3.5 && v.cls === 'sword') {
+        if (Math.random() < Math.min(.55, (p.d - v.lastD) * .33)) this.groundKick(w.wx, w.wy, p.bearing, v.group.scale.x);
+      } else if (h < 3.5 && this.tier >= 1 && Math.random() < 0.35 + 0.15 * this.tier) this.groundKick(w.wx, w.wy, p.bearing);
       v.lastD = p.d; v.lastX = p.x;
     }
     for (const [id, v] of this.visuals) {
@@ -818,7 +826,7 @@ export class Effects {
     const t = fxTime.value = this.time;
     for (const v of this.visuals.values()) {
       if (v.age !== undefined && !this.holdBeasts) {
-        v.age += dt * (v.beastList?.length === 4 ? SQUAD_TEMPO : 1);
+        v.age += dt * (v.body ? 1.65 : 2.05);
       }
       this.animateVisual(v, t);
       if (v.cls === 'union' && v.wx !== undefined) this.unionRush(v, dt);
@@ -881,9 +889,7 @@ export class Effects {
         v.beasts.group.scale.setScalar(g);
         const radius = v.body ? THREE.MathUtils.lerp(UNION_SPIRAL_RADIUS, 3.22, ph.twist)
           : THREE.MathUtils.lerp(UNION_SPIRAL_RADIUS + 1, SQUAD_ORBIT, ph.twist);
-        // 분할 컷의 발 구름부터 이어 간다. 다음 공격에 이전 판의 전체 시계가 섞이지 않게 한다.
-        const stride = count === 4 && Number.isFinite(age) ? squadStride(age / SQUAD_TEMPO) : t;
-        v.beasts.update(ph, stride, spin, radius / g, !v.body || orbit, orbit ? v.group.position.y / (scale * g) : undefined);
+        v.beasts.update(ph, t, spin, radius / g, !v.body || orbit, orbit ? v.group.position.y / (scale * g) : undefined);
       }
       if (v.beasts && this.holdBeasts) v.beasts.group.visible = false;
       animateRush(v, t, ph.twist, width, !v.body);
@@ -970,9 +976,18 @@ export class Effects {
         this.spawn(w.wx, w.wy, this.trailLift + 1.6 + (Math.random() - 0.5) * 0.6, fire, {
           vx: (Math.random() - 0.5) * 1.2, vy: 1.2 + Math.random(), vz: (Math.random() - 0.5) * 1.2, life: 0.38, s0: 0.29, s1: 0.04, grav: -2, additive: false, shape: 'ember',
         });
-      } else if (isWave(v.cls)) {
+      } else if (v.cls === 'sword') {
+        // 칼날 한가운데는 비우고 양 끝에서 튀어나온 파편만 짧게 남긴다.
+        const side = i % 2 ? 1 : -1;
+        const w = at(d - 1.6, x + side * v.group.scale.x * (.72 + .28 * Math.random()));
+        const speed = side * (2 + Math.random() * 3);
+        this.spawn(w.wx, w.wy, Math.max(.12, this.trailLift + .8), i % 2 ? 0x62dfff : 0xdfffff, {
+          vx: Math.cos(p.bearing) * speed, vy: Math.random()*3, vz: Math.sin(p.bearing) * speed,
+          life: .13 + .07*Math.random(), s0: .15 + .19*Math.random(), s1: .02, grav: 9, additive: false, shape: 'star',
+        });
+      } else if (v.cls === 'priest') {
         const w = at(d - 0.4, x + (Math.random() * 2 - 1) * v.group.scale.x);
-        this.spawn(w.wx, w.wy, Math.max(0.1, this.trailLift + 0.6 + Math.random() * 0.5), v.cls === 'priest' ? 0xffd76a : 0x9ae0ff, {
+        this.spawn(w.wx, w.wy, Math.max(0.1, this.trailLift + 0.6 + Math.random() * 0.5), 0xffd76a, {
           vx: 0, vy: 0.4, vz: 0, life: 0.45, s0: 0.7, s1: 0.05, grav: 0, additive: false, shape: 'star',
         });
       } else {
@@ -1279,13 +1294,14 @@ export class Effects {
   }
 
   /** 낮게 나는 기술 밑에서 흙먼지가 양옆으로 튄다(땅을 긁고 지나가는 느낌). */
-  private groundKick(wx: number, wy: number, bearing: number): void {
+  private groundKick(wx: number, wy: number, bearing: number, blade = 0): void {
     const side = Math.random() < 0.5 ? 1 : -1;
     const rx = Math.cos(bearing) * side, ry = -Math.sin(bearing) * side;
     const s = 3 + Math.random() * 3;
     simToWorld(rx * s, ry * s, this.fwd);
-    this.spawn(wx + rx * 0.8, wy + ry * 0.8, 0.2, 0xb8a48a, {
-      vx: this.fwd.x, vy: 1 + Math.random(), vz: this.fwd.z, life: 0.5, s0: 0.4, s1: 1.2, grav: 1, additive: false, op: 0.9, shape: 'puff',
+    const offset = blade ? blade * .86 : .8;
+    this.spawn(wx + rx * offset, wy + ry * offset, 0.2, 0xb8a48a, {
+      vx: this.fwd.x, vy: 1 + Math.random(), vz: this.fwd.z, life: blade ? .29 : .5, s0: .4, s1: blade ? .85 : 1.2, grav: 1, additive: false, op: blade ? .62 : .9, shape: 'puff',
     });
   }
 

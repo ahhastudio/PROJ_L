@@ -1,20 +1,27 @@
-// 좌상단에서 우하단까지 외침을 이어받고, 열린 신수가 같은 칸에서 앞으로 뛰쳐나온다.
-export const GUARDIAN_ENTRY = .58;
+import { SQUAD_CUT } from '../spectacle';
+
+export const GUARDIAN_ENTRY = SQUAD_CUT.guardian;
 export const SQUAD_SHADER = /* glsl */ `
-// 각 손에 불꽃이 감기다가 두 손 사이에서 한 점으로 뭉친다.
+// 손바닥에서 피어나는 잉크 섬광. 원화와 같은 먹선, 속성색 면, 흰 심을 겹친다.
 vec3 palmLight(vec3 bg, vec2 v, vec3 tint, float t, float power) {
-  float d = length(v);
-  float r = .018 + power*.058;
-  float a = atan(v.y,v.x);
-  float core = 1.-smoothstep(.42,1.,d/r);
-  float rim = 1.-smoothstep(.015,.12,abs(d/r-1.-.08*sin(6.*a-28.*t)));
-  float spark = pow(max(0.,cos(7.*a+22.*t+13.*d)),14.) * smoothstep(.68,.98,fract(d*5.+t*6.));
-  vec3 shell = tint*tint;
-  vec3 shade = vec3(.09,.04,.17) + shell*.21;
-  float veil = (1.-smoothstep(1.04,1.68,d/r)) * smoothstep(.08,.58,power);
-  vec3 orb = mix(shade, shell, 1.-smoothstep(.88,1.17,d/r));
-  orb += rim*.48 + core*core*.95;
-  return mix(bg, orb, veil) + power * tint * (.29*exp(-d/r) + spark*exp(-d*4.));
+  if (power <= .01) return bg;
+  float r = .086*power*(1.+.05*sin(t*71.));
+  vec2 q = v/r;
+  vec2 d = abs(turn2(.21*sin(t*14.))*q);
+  vec2 b = abs(turn2(.76)*q);
+  float diamond = max(d.x,d.y)+3.55*min(d.x,d.y);
+  float spark = min(diamond,1.65*(max(b.x,b.y)+3.*min(b.x,b.y)));
+  vec3 ink = vec3(.085,.045,.16);
+  vec3 c = bg + .29*tint*exp(-dot(q,q)*1.6)*power;
+  float aa = clamp(fwidth(spark),.025,.22);
+  c = mix(c, ink, 1.-smoothstep(1.-aa,1.+aa,spark));
+  c = mix(c, tint, 1.-smoothstep(.73-aa,.73+aa,spark));
+  c = mix(c, vec3(1.,.995,.84), 1.-smoothstep(.36-aa,.36+aa,spark));
+  return mix(bg,c,smoothstep(.02,.29,power));
+}
+
+float squadFlash(float t) {
+  return smoothstep(${GUARDIAN_ENTRY}-.045,${GUARDIAN_ENTRY},t) * (1.-smoothstep(${GUARDIAN_ENTRY},${GUARDIAN_ENTRY}+.057,t));
 }
 
 bool joinedSquad(float t) {
@@ -29,15 +36,14 @@ vec3 squadCut(vec2 uv, float aspect, float t) {
   vec2 p = local * vec2(max(aspect,1.),max(1.,1./aspect));
   vec3 col = uCutCol[i];
   vec3 ink = vec3(.055,.029,.104);
-  float shout = smoothstep(.08,.19,t-.032*slot);
-  float cry = sin(3.14159*smoothstep(.085,.33,t-.032*slot));
-  float charge = smoothstep(.4,.8,t);
-  float change = smoothstep(.51,.65,t);
-  float pop = sin(change*3.14159);
+  float breath = smoothstep(.21,.34,t) * (1.-smoothstep(.37,${SQUAD_CUT.eyes},t));
+  float shout = smoothstep(${SQUAD_CUT.eyes},${SQUAD_CUT.cry},t);
+  float cry = shout * (1.-smoothstep(.50,.60,t));
+  float charge = smoothstep(.14,.38,t);
   float activePanel = appearOf(i);
   float beast = activePanel * step(${GUARDIAN_ENTRY}, t);
-  float rush = smoothstep(.58,1.22,t);
-  vec2 q = p-vec2(0.,-.12);
+  float rush = smoothstep(${GUARDIAN_ENTRY},1.22,t);
+  vec2 q = p-vec2(0.,mix(-.12,.04,shout));
   float a = atan(q.y,q.x);
   float r = length(q);
   float ray = floor((a/6.283185+.5)*124.);
@@ -47,33 +53,43 @@ vec3 squadCut(vec2 uv, float aspect, float t) {
   vec3 c = ink+col*(.48+.38*step(.56,seed)-.16*dots+streak*(.24+.64*charge));
   c += (col+.43)*(.36+.53*shout)*exp(-1.87*r);
   c += vec3(1.,.92,.66)*step(.86,seed)*streak*smoothstep(.27,.73,r);
-  float scale = mix(1.18+.09*shout+.09*cry+.05*charge,1.09+.26*rush,beast);
-  vec2 point = p + vec2(.009*sin(157.*t+slot),.012*cos(173.*t+slot))*cry;
+  c *= 1.-.49*breath;
+  // 가로는 얼굴에 더 바짝 붙고, 세로는 양쪽 볼까지 프레임 안에 둔다.
+  float zoom = smoothstep(.98,1.6,aspect)*.41 + .055;
+  float scale = mix(1.18+.07*charge+zoom*shout+.04*cry,1.09+.26*rush,beast);
+  vec2 point = p + vec2(.005*sin(157.*t+slot),.007*cos(173.*t+slot))*cry;
   point = mix(point, local, beast);
-  float faceY = mix(.54,.5,beast);
+  float faceY = mix(.54,.5,max(shout,beast));
   if (!joinedSquad(t)) {
     vec3 portraitColor = portrait(c,point/scale+vec2(.5,faceY),slot,col,1.);
     c = mix(portraitColor, c, beast*smoothstep(.04,.31,uCutOut));
   }
-  if (beast < .5) {
+  if (beast < .5 && shout < 1.) {
     vec4 hands = (uSquadHands[i] - vec4(0.,faceY-.5,0.,faceY-.5)) * scale;
     vec3 glow = uSquadLight[i];
-    float power = smoothstep(.07+.018*slot,.32,t);
-    float fuse = smoothstep(.26,.52,t);
+    float power = smoothstep(.04+.012*slot,.23,t);
+    float fuse = smoothstep(.18,.35,t);
     vec2 core = (hands.xy + hands.zw) * .5;
-    float flame = power * (.68 - .56*fuse);
-    c = palmLight(c,point-hands.xy,glow,t,flame);
-    c = palmLight(c,point-hands.zw,glow,t,flame);
-    c = palmLight(c,point-core,glow,t,fuse*(1.+.14*sin(t*72.)));
+    float flame = .82 * power * (1.-smoothstep(.26,.86,fuse));
+    // 양손의 작은 빛이 손을 따라 움직이다 중앙에 한 번만 맺힌다.
+    c = palmLight(c,point-mix(hands.xy,core,fuse),glow,t,flame);
+    c = palmLight(c,point-mix(hands.zw,core,fuse),glow,t,flame);
     vec2 v = point-core;
-    c += glow * fuse * exp(-abs(v.y)*156.-abs(v.x)*5.);
+    c += glow * (.28*fuse) * exp(-dot(v,v)*93.);
+    c = palmLight(c,v,glow,t,1.38*fuse*(1.-shout));
   }
+  // 함성 순간의 잉크 집중선. 눈·입이 있는 중앙은 비운다.
+  float impact = shout*(1.-smoothstep(.61,${GUARDIAN_ENTRY},t));
+  float lineStart = .36 + .18*seed + .05*sin(t*49.+ray);
+  float inkRay = smoothstep(lineStart,lineStart+.2,r)*step(.68,seed);
+  c = mix(c,ink,.82*impact*inkRay);
+  c += impact*(.8+.2*col)*step(.84,seed)*smoothstep(lineStart+.08,lineStart+.32,r);
   float edge = min(.5-abs(local.x),.5-abs(local.y));
   float line = min(abs(uv.x-.5)*aspect,abs(uv.y-.5))*max(1.,1./aspect);
   c += (col+.33)*(cry+.54*charge)*exp(-edge*15.);
   c = mix(c,ink,1.-smoothstep(.006,.009,line));
   c += (col+.5)*exp(-line*390.);
-  c += vec3(1.,.95,.85)*pop*(.25+.85*activePanel);
+  if (!joinedSquad(t)) c = mix(c,mix(uSquadLight[i],vec3(1.),.82),squadFlash(t)*(.16+.84*activePanel));
   float center = length((uv-.5)*uRes/min(uRes.x,uRes.y));
   c += (col+.43)*smoothstep(.75,1.,t)*exp(-center*6.);
   return min(c,vec3(1.));

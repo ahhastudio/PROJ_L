@@ -3,7 +3,8 @@ import { DETAILED, ILLUSTRATED } from './art-direction';
 // asset-manifest.json에 kind가 있고 그 glb를 불러왔으면 glb 복제본, 아니면 코드로 만든 도형 배우를 돌려준다.
 // 부르는 쪽은 Actor 인터페이스만 쓰므로 glb든 도형이든(섞여 있어도) 바뀌지 않는다.
 import * as THREE from 'three';
-import { TRIO_STRIKES } from '../spectacle';
+import { squadFace, type SquadFace } from './squad-face';
+import { SQUAD_CUT, TRIO_STRIKES } from '../spectacle';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import manifest from './asset-manifest.json';
@@ -966,6 +967,7 @@ class GlbActor implements Actor {
   private cutFace = 0;
   private faceMaterial?: THREE.MeshToonMaterial;
   private shout?: THREE.CanvasTexture;
+  private squadFaces?: Partial<Record<SquadFace, THREE.CanvasTexture>>;
   private beard?: THREE.Mesh;
   private beardShapes?: { mesh: THREE.Mesh; rest: THREE.BufferGeometry; open: THREE.BufferGeometry }[];
 
@@ -1045,8 +1047,12 @@ class GlbActor implements Actor {
     if (this.face) {
       this.cutFace = this.face.offset.x;
       this.face.offset.x = FACES.indexOf('fierce') / FACES.length;
-      const shout = count === 4 ? t >= .115 + .032 * slot : count === 2 && t >= (slot ? .42 : .55);
-      if (this.faceMaterial && shout) {
+      if (count === 4 && this.faceMaterial && this.face.image && typeof document !== 'undefined') {
+        const pose = t >= SQUAD_CUT.cry ? 'cry' : t >= SQUAD_CUT.brace && t < SQUAD_CUT.eyes ? 'brace' : 'focus';
+        this.squadFaces ??= {};
+        this.faceMaterial.map = this.squadFaces[pose] ??= squadFace(this.face, this.cls, pose);
+        if (pose === 'cry') this.lowerBeard();
+      } else if (this.faceMaterial && count === 2 && t >= (slot ? .42 : .55)) {
         this.faceMaterial.map = this.shoutFace();
         this.lowerBeard();
       }
@@ -1055,8 +1061,11 @@ class GlbActor implements Actor {
     this.act.getWorldQuaternion(this.qa);
     if (count === 4) {
       // 팔꿈치는 바깥으로, 손은 가슴 앞에서 모아 앞으로 내민다.
-      const pull = THREE.MathUtils.smoothstep(t, .04, .35);
-      const push = THREE.MathUtils.smoothstep(t, .36, .57);
+      const pull = THREE.MathUtils.smoothstep(t, .04, .31);
+      const push = THREE.MathUtils.smoothstep(t, SQUAD_CUT.eyes, .54);
+      const bow = THREE.MathUtils.smoothstep(t, .21, .34) - THREE.MathUtils.smoothstep(t, .37, .45);
+      const head = joints[this.bones.length + 7];
+      head?.rotateX(.235 * bow - .045 * push);
       const mage = this.cls === 'mage';
       for (const sign of [-1, 1]) {
         const upper = sign < 0 ? upR : upL, lower = sign < 0 ? loR : loL;

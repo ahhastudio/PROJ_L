@@ -182,7 +182,7 @@ export class ChargeFx {
 
   /** 전부 끈다(트리·판 끝). */
   hide(): void {
-    for (const f of this.fx.values()) f.root.visible = false;
+    for (const f of this.fx.values()) { f.root.visible = f.wave.visible = false; f.waveT = -1; }
     for (let i = 0; i < MAX_DUST; i++) { this.dLife[i] = 0; this.dust[i].visible = false; }
     for (const b of this.bolts) { b.life = 0; b.mesh.visible = false; }
   }
@@ -197,9 +197,9 @@ export class ChargeFx {
       const f = this.fx.get(m.cls)!;
       const on = charging && (m.cls === main || group.includes(m.cls)) && m.visible && !m.cleaning;
       if (on && f.parent !== m.actor.object) { m.actor.object.add(f.root); f.parent = m.actor.object; }
+      // 차지를 놓은 직후 다음 클릭에 앞선 만충 파동이 이어지지 않게 한다.
+      if (!on || m.cls !== main) { f.waveT = -1; f.wave.visible = false; }
       f.root.visible = on && (L.aura > 0 || L.cracks > 0 || f.waveT >= 0);
-      // 주인공이 아닌 쪽에 켜진 만충 파동이 나중에(주인공이 됐을 때) 터지지 않게
-      if (m.cls !== main) f.waveT = -1;
       if (!on) continue;
       if (m.cls === main && !leaderSet) { this.leader.copy(m.actor.object.position); leaderSet = true; }
       const flick = 1 + Math.sin(t * 23 + m.cls.length) * 0.08 + Math.sin(t * 41) * 0.05;

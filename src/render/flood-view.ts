@@ -45,8 +45,8 @@ export class FloodView {
       uniform float clock, pixels, progress, girth;
       attribute vec3 previous;
       attribute vec4 look;
-      attribute float fade, pace;
-      varying float tone, size, seen;
+      attribute float fade, pace, hitUntil;
+      varying float tone, size, seen, hit;
       varying vec2 tile;
       varying vec3 body;
       void main() {
@@ -55,6 +55,7 @@ export class FloodView {
         tone = fract(seed*.731);
         body = look.rgb / 255.;
         seen = fade;
+        hit = clamp((hitUntil-clock) / .17, 0., 1.);
         float stride = sin(clock * 15. + phase * 6.28);
         // 기다리는 마리는 걷는 동작을 멈추고 선다
         float frame = pace > .3 ? step(0., stride) : 0.;
@@ -70,7 +71,7 @@ export class FloodView {
         float width = look.w == ${kinds.indexOf('dragon')}. ? 4.3 : .85 + phase*.03;
         // 멀리서도 머리색과 아래쪽 먹선이 각각 최소 한 픽셀은 남게 한다.
         float projected = pixels * projectionMatrix[1][1] * girth * width / -mv.z;
-        gl_PointSize = clamp(projected, 3.4, 64.) * (1.-age);
+        gl_PointSize = clamp(projected, 3.4, 64.) * (1.-age) * (1.+.42*hit);
         size = gl_PointSize;
         #include <logdepthbuf_vertex>
       }`,
@@ -79,7 +80,7 @@ export class FloodView {
       #include <logdepthbuf_pars_fragment>
       uniform sampler2D atlas;
       uniform bool ready;
-      varying float tone, size, seen;
+      varying float tone, size, seen, hit;
       varying vec2 tile;
       varying vec3 body;
       void main() {
@@ -109,7 +110,10 @@ export class FloodView {
           col = mix(sprite.rgb, body*fill, .54*distant);
           col *= mix(.32,1.,smoothstep(.48,.83,sprite.a));
         }
-        gl_FragColor = vec4(col * (.83 + .34*tone),1.);
+        // 하얗게 맞고 주황빛이 걷힌다. 외곽은 남겨 밀집한 몸을 구별한다.
+        vec3 flare = mix(vec3(1.,.14,.018), vec3(1.,1.,.86), smoothstep(.45,.9,hit));
+        float mask = .18 + .82*smoothstep(.02,.19,max(col.r,max(col.g,col.b)));
+        gl_FragColor = vec4(mix(col*(.83+.34*tone), flare, mask*smoothstep(0.,.68,hit)),1.);
         #include <logdepthbuf_fragment>
         #include <colorspace_fragment>
       }`,
@@ -121,11 +125,13 @@ export class FloodView {
   private readonly xs: Float32Array;
   private readonly ds: Float32Array;
   private readonly alive: Uint8Array;
+  private readonly hp: Float64Array;
   constructor(private monsters: readonly Monster[], private grid: FloodGrid) {
     this.mesh.frustumCulled = false;
     const n = monsters.length;
     this.bodies = new FloodBodies(n, (x, d) => { const i = grid.index(x, d); return i >= 0 && grid.hp[i] > 0; });
-    for (const key of ['fade', 'pace']) this.geometry.setAttribute(key, new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
+    this.hp = Float64Array.from(monsters, m => m.hp);
+    for (const key of ['fade', 'pace', 'hitUntil']) this.geometry.setAttribute(key, new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
     this.xs = new Float32Array(n); this.ds = new Float32Array(n); this.alive = new Uint8Array(n);
     for (const key of ['position','previous']) {
       this.geometry.setAttribute(key,new THREE.BufferAttribute(new Float32Array(3*monsters.length),3).setUsage(THREE.DynamicDrawUsage));
@@ -155,8 +161,16 @@ export class FloodView {
       const prev = this.geometry.getAttribute('position'), current = this.geometry.getAttribute('previous');
       const array = current.array, old = prev.array, g = this.grid, n = this.monsters.length;
       const xs = this.xs, ds = this.ds, alive = this.alive;
+      // 물건의 범위 피해와 지속 피해도 포함한다. 별도의 피격 객체를 만들지 않는다.
+      const hits = this.geometry.getAttribute('hitUntil') as THREE.BufferAttribute;
+      let changed = false;
       for (let j = 0; j < n; j++) {
         const m = this.monsters[j];
+        if (m.hp < this.hp[j] && (hits.array[j] <= u.clock.value || !m.alive)) {
+          hits.array[j] = u.clock.value + .17;
+          changed = true;
+        }
+        this.hp[j] = m.hp;
         xs[j] = g.cos*m.wx - g.sin*m.wy; ds[j] = g.sin*m.wx + g.cos*m.wy;
         // 맵 밖에서 차례를 기다리는 마리는 그리지 않는다(죽은 것과 다르다)
         alive[j] = m.alive && !m.queued ? 1 : 0;
@@ -183,6 +197,7 @@ export class FloodView {
       }
       fade.needsUpdate = true;
       pace.needsUpdate = true;
+      if (changed) hits.needsUpdate = true;
       current.needsUpdate = true;
       this.geometry.setAttribute('position',current);
       this.geometry.setAttribute('previous',prev);

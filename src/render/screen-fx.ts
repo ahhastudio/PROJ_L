@@ -97,7 +97,7 @@ void main() {
     float inner = mix(0.97, 0.72, uEdge);
     float wob = 0.02 * sin(ang * 6.2831853 * 11.0 + uTime * 6.0) * uEdge;
     float g = smoothstep(inner + wob, 1.0, e) * keep;
-    acc = addc(acc, uTint, g * (0.2 + 0.45 * uEdge));
+    acc = addc(acc, uTint, g * 0.65 * uEdge);
     acc = over(acc, uTint * 0.35, g * 0.25 * uEdge);
   }
   if (uPulse > 0.0) acc = addc(acc, uTint, uPulse * 0.4 * smoothstep(0.6, 1.15, r));
@@ -150,6 +150,8 @@ void main() {
       acc = over(acc, panel, 1.-smoothstep(.03,.88,uCutOut));
       vec4 actor = texture2D(uCutTex,uv);
       acc = over(acc, toSRGB(actor.rgb/max(.01,actor.a)), actor.a);
+      int slot = int(floor(uv.x*2.) + 2.*(1.-floor(uv.y*2.)));
+      acc = over(acc,mix(uSquadLight[slot],vec3(1.),.82),squadFlash(uCutProgress));
     } else {
       // 일부만 개방된 파티는 기존처럼 칸을 양옆으로 연다.
       vec2 offset = uv - .5;

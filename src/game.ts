@@ -39,7 +39,6 @@ import { STRIKE_AT } from './render/hero-pose';
 import { Blackout, FADE_OUT } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
 import { BeastFlight, SOLO_SECONDS, SQUAD_MERGE, beastCamera, squadRelease } from './beast-phase';
-import { SQUAD_RUN_SPEED } from './render/guardian-gait';
 import { formationCenter } from './formation';
 import { Population, type WorldPoint } from './sim/population';
 import { ARRIVAL_RANGE, YardVisitors } from './sim/yard-visitors';
@@ -62,7 +61,7 @@ import { HordeView } from './render/horde-view';
 import { RaidItemsView } from './render/raid-items';
 import { RunSim } from './sim/run';
 import { MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from './sim/stats';
-import { classOf, hasFacing, itemOf, ownedInstances } from './sim/instances';
+import { classOf, copies, hasFacing, itemOf, ownedInstances } from './sim/instances';
 import { CLASS_ORDER, ITEM_ORDER, type ClassId, type Placeable, type FoeId, type LandmarkDef, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
 import { LaunchBeat, beatSeconds, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { CLASS_LABEL, Hud } from './ui/hud';
@@ -187,6 +186,7 @@ interface RaidState {
   sim: RaidSim;
   clock: RaidClock;
   stepper: FixedStepper;
+  previous: Map<number, { d: number; x: number }>;
   pullback: number;
   info: RaidInfo | null;
   /** 처치할 때마다 이미 받은 골드 */
@@ -739,6 +739,26 @@ export class Game {
       hud.resting = this.party.restingHeroes;
       if (this.party.sweepingMain) hud.cleaning = [this.party.main];
     }
+    if (hud.raid && this.raid?.clock.fighting) {
+      const { sim, stepper } = this.raid;
+      const timers: NonNullable<typeof hud.raid.timers> = new Map();
+      hud.raid.timers = timers;
+      // 주인공은 실제 시간, 동료와 물건은 전투 배속으로 흐른다.
+      const seconds = (t: number) => Math.max(0, t - stepper.remainder) / this.raidScale;
+      for (const cls of this.stats.active) {
+        const main = cls === this.stats.main;
+        const t = main ? this.raidAttack.secondsToShot : sim.secondsToShot(cls);
+        const total = main ? this.stats.chargeTime : this.data.balance.raid.companionInterval * this.stats.house.tower / this.raidScale;
+        timers.set(cls, [{ left: main ? t : Number.isFinite(t) ? seconds(t) : 0, total }]);
+      }
+      for (const item of ['pillow', 'clock'] as const) {
+        const count = copies(this.stats.items?.[item] ?? 0);
+        if (count) timers.set(item, Array.from({ length: count }, (_, n) => {
+          const t = sim.itemTimer(item, n);
+          return { left: seconds(t.left), total: t.total / this.raidScale, ringing: t.ringing };
+        }));
+      }
+    }
     this.hud.update(hud);
     // Wait for visible portraits. Story panels and the projectile camera hide them.
     if (this.resetSlots.size && hud.phase === 'yard' && !this.resultPanel.isOpen
@@ -993,7 +1013,10 @@ export class Game {
         p.windup = Math.max(0, p.windup - dt);
         continue;
       }
-      p.d += COMPANION_SHOT_SPEED * dt;
+      // 마당 검기만 발도 직후 빠르게 뻗게 한다. 실제 판정은 RunSim이 맡는다.
+      const speed = p.cls === 'sword' && p.endD === YARD_SHOT_RANGE
+        ? 60 + 24 * Math.max(0, 1 - p.d / 18) : COMPANION_SHOT_SPEED;
+      p.d += speed * dt;
     }
     for (const p of this.companionShots) if (p.d >= p.endD) { p.d = p.endD; p.alive = false; }
     this.revealTrail(this.companionShots);
@@ -1272,10 +1295,10 @@ export class Game {
     if (this.beat.update(dt, wasCut)) {
       const tune = this.data.balance.spectacle;
       const len = beatSeconds(this.spectacle.tier, tune);
-      this.party.volley((i) => volleyDelay(i, len, tune));
+      this.party.volley((i) => volleyDelay(i, len, tune), follow || !!sim.union);
     }
     r.realElapsed += dt;
-    // 신수가 달리는 동안은 배속하지 않는다(카메라를 앞질러 안 보이게 되지 않게)
+    // 신수 등장 중에는 배속하지 않는다(카메라를 앞질러 안 보이게 되지 않게)
     this.effects.holdBeasts = this.beat.holdsYard;      // 카메라가 마당을 떠난 뒤에 튀어나온다
     const beast = this.effects.beastAge();
     this.beastFlight.update(beast?.seconds ?? null, sim.leadDistance() > 0);
@@ -1283,10 +1306,10 @@ export class Game {
     if (sim.leadDistance() > 0) r.flown += fx;
     // 카메라가 따라붙기 전에 기술이 달아나지 않게(앞쪽에서 부서지는 것을 놓치지 않는다)
     r.scale = Math.min(r.scale, launchSpeedCap(r.flown, beatSeconds(this.spectacle.tier, this.data.balance.spectacle)) / r.stats.flightSpeed);
-    // 배속만 끄면 강화된 비행 속도로 지면이 미끄러진다. 연출 중에만 전투 재생 시계를 늦춘다.
+    // 신수 정면에서 빛으로 전환되는 동안 카메라가 따라갈 속도로 제한한다.
     if (beast?.beasts.length === 4 && !this.beat.holdsYard && !sim.finished) {
-      const run = Math.min(r.scale, SQUAD_RUN_SPEED / r.stats.flightSpeed);
-      r.scale = run + (r.scale - run) * squadRelease(beast.seconds);
+      const launch = Math.min(r.scale, 84 / r.stats.flightSpeed);
+      r.scale = launch + (r.scale - launch) * squadRelease(beast.seconds);
     }
     this.effects.quiet = r.scale > QUIET_SCALE;
     if (follow) this.steerFrame(s, dt, r);
@@ -1852,7 +1875,7 @@ export class Game {
       : new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds, b.raid.placeSeconds, .75);
     const stepper = new FixedStepper(1 / FLOOD_HZ, 4);
     this.raidFront = 110;
-    this.raid = { sim, clock, stepper, pullback: immediate ? 1 : 0, info: null, paid: 0 };
+    this.raid = { sim, clock, stepper, previous: new Map(), pullback: immediate ? 1 : 0, info: null, paid: 0 };
     // 몰려오는 쪽을 보고 시작한다
     this.aim = this.viewBearing = sim.bearing;
     this.placeParty();
@@ -2000,13 +2023,18 @@ export class Game {
       // 카메라 뒤로 넘어가면 화면 아래 밖으로 친다
       return v.z > 1 ? -Infinity : v.y;
     };
-    pose(0);
-    if (houseY() > HOUSE_LOW) {
-      let lo = 0, hi = 40 + 160 * z;
+    // 전투 때만 중앙 하단의 공격 대기 줄 위로 집이 드러나게 한다.
+    const height = Math.max(320, this.uiRoot.clientHeight);
+    const space = Math.min(.42, .08 + 90 / height);
+    const low = HOUSE_LOW + space * zoom;
+    const minPan = -.24 * up * z * zoom;
+    pose(minPan);
+    if (houseY() > low) {
+      let lo = minPan, hi = 40 + 160 * z;
       for (let k = 0; k < 14; k++) {
         const mid = (lo + hi) / 2;
         pose(mid);
-        if (houseY() > HOUSE_LOW) lo = mid; else hi = mid;
+        if (houseY() > low) lo = mid; else hi = mid;
       }
       pose(hi);
     }
@@ -2163,6 +2191,9 @@ export class Game {
       const n = r.stepper.advance(dt, this.raidScale);
       this.stepsTotal += n;
       for (let i = 0; i < n && sim.outcome === 'ongoing'; i++) {
+        // 20Hz 판정은 그대로 두고, 무리와 투사체를 같은 두 시점 사이에 그린다.
+        r.previous.clear();
+        for (const p of sim.projectiles) if (p.alive) r.previous.set(p.id, { d: p.d, x: p.x });
         const stood = sim.fence !== 0;
         const events = sim.step(this.stats, r.stepper.step);
         let gold = 0, leaks = 0;
@@ -2192,7 +2223,13 @@ export class Game {
       }
     }
     this.raidItems.update(dt, r.clock.fighting, sim.time + r.stepper.alpha * r.stepper.step);
-    this.effects.sync(sim.projectiles);
+    const alpha = sim.outcome === 'ongoing' ? r.stepper.alpha : 1;
+    this.effects.sync(sim.projectiles.map(p => {
+      if (!p.alive || alpha === 1) return p;
+      const prev = r.previous.get(p.id);
+      // 이번 틱에 생긴 기술은 발사점부터 출발한다.
+      return { ...p, d: p.d * alpha + (prev?.d ?? 0) * (1-alpha), x: p.x * alpha + (prev?.x ?? 0) * (1-alpha) };
+    }));
     if (r.clock.fighting) r.info = nearestRaider(sim.monsters, this.x, this.y);
     const entered = r.clock.update(dt, sim.outcome);
     if (entered === 'fight') this.hud.alert(null);

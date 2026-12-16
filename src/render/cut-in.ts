@@ -7,8 +7,7 @@ import type { ClassId, SpiritLevels } from '../sim/types';
 import { FACE_SIZE_DEFAULT, FACE_SOCKET } from './assets';
 import { WEAPON_CORE } from './hero-weapons';
 import type { Stage } from './scene';
-import { TRIO_STRIKES } from '../spectacle';
-import { squadStride } from './guardian-gait';
+import { SQUAD_CUT, TRIO_STRIKES } from '../spectacle';
 import { GUARDIAN_ENTRY } from './squad-cut';
 import { BEASTS, BeastPack } from './beasts';
 import { toonTarget } from './toon';
@@ -90,7 +89,7 @@ export class CutInRenderer {
   }
 
   /** objects[i]를 칸 i에 그린다. t: 컷인 진행 0..1(천천히 다가간다). party: 칸에 끼어들지 않게 숨길 파티 모두. */
-  render(objects: readonly THREE.Object3D[], t: number, party: readonly THREE.Object3D[] = objects, panels: readonly (ClassId | undefined)[] = [], palms?: THREE.Vector4[], live?: BeastPack, reveal = 0, sinceLaunch = 0): void {
+  render(objects: readonly THREE.Object3D[], t: number, party: readonly THREE.Object3D[] = objects, panels: readonly (ClassId | undefined)[] = [], palms?: THREE.Vector4[], live?: BeastPack, reveal = 0): void {
     const r = this.stage.renderer;
     const scene = this.stage.scene;
     const n = Math.min(MAX_TILES, objects.length);
@@ -136,8 +135,7 @@ export class CutInRenderer {
       if (assembled && cls && t >= GUARDIAN_ENTRY && this.guardians.ready) {
         const k = THREE.MathUtils.smoothstep(t - .016 * i, GUARDIAN_ENTRY, 1.13);
         const bound = Math.sin(k * Math.PI);
-        const stride = joined ? squadStride(sinceLaunch) : t * 2.5 + .21 * k;
-        this.guardians.portrait(cls, target ? THREE.MathUtils.lerp(stride, target.poseTime, reveal) : stride, this.spiritLevels);
+        this.guardians.portrait(cls, this.spiritLevels);
         // Compose around the eyes, not the bounding box of the tail and wings.
         const level = this.spiritLevels?.[cls] ?? 5;
         const height = BEASTS[cls].y * .8 + {sword:3.02,archer:1.25,mage:1.43,priest:3.34}[cls];
@@ -145,9 +143,12 @@ export class CutInRenderer {
         // Sample the full 2x2 tile. The old square crop sliced the primary feathers in mid-air.
         this.frontal.aspect = screen;
         this.frontal.updateProjectionMatrix();
-        const distance = far * (.46+.135*(level-1)) * (1.33-.56*k) / Math.min(1,screen);
+        // 얼굴을 이어받은 신수가 전신을 드러낸 뒤 전투 카메라로 연결된다.
+        const enter = THREE.MathUtils.smoothstep(t, GUARDIAN_ENTRY, GUARDIAN_ENTRY + .14);
+        const distance = far * (.46+.135*(level-1)) * (.63+.70*enter-.56*k) / Math.min(1,screen);
         this.frontal.position.set((i % 2 ? -1 : 1) * (.9 * (1-k) + .45 * bound), height + .85 - 1.26 * k, -distance);
-        this.frontal.lookAt(0, height - .19 * bound, 0);
+        const eyeOffset = { sword: .25, archer: -.26, mage: .25, priest: 1.55 }[cls];
+        this.frontal.lookAt(0, height - .19 * bound - eyeOffset*(1-enter)*(.4+.12*level), 0);
         this.frontal.rotateZ((i % 2 ? -1 : 1) * .057 * bound);
         if (joined) {
           // 칸을 밀어내지 않고 각 칸의 시야를 화면 전체로 넓힌다.
@@ -239,21 +240,24 @@ export class CutInRenderer {
     const align = duo ? THREE.MathUtils.smoothstep(t, .17, .77) : 0;
     const rush = trio ? THREE.MathUtils.smoothstep(phase, -.2, .01) : 0;
     const bank = trio && !center ? THREE.MathUtils.smoothstep(phase, .01, .15) : 0;
-    const span = squad ? head * 3.47 : trio ? head * 3.58 : duo ? head * (i ? 4.36 : 4.14) : faceSpan(aspect, head);
+    // 눈을 뜨는 순간 빠르게 당기고 함성 동안은 천천히 더 다가간다.
+    const close = squad ? THREE.MathUtils.smoothstep(t, SQUAD_CUT.eyes - .02, SQUAD_CUT.cry + .02) : 0;
+    const press = squad ? THREE.MathUtils.smoothstep(t, SQUAD_CUT.cry, GUARDIAN_ENTRY) : 0;
+    const span = squad ? head * (3.47 - 1.29 * close - .12 * press) : trio ? head * 3.58 : duo ? head * (i ? 4.36 : 4.14) : faceSpan(aspect, head);
     const dist = DIST * (duo ? .89 - .095 * align : 1 - (trio ? .15 * rush : .14 * t));
     const cam = this.cam;
-    const angle = trio ? .48 * (1 - rush) + .12 + .75 * bank : squad ? .35 - .27 * THREE.MathUtils.smoothstep(t, .07, .48) : duo ? (i ? .28 + .04 * align : .27 - .18 * align) : .32;
+    const angle = trio ? .48 * (1 - rush) + .12 + .75 * bank : squad ? .35 - .325 * THREE.MathUtils.smoothstep(t, .07, .46) : duo ? (i ? .28 + .04 * align : .27 - .18 * align) : .32;
     cam.position.copy(this.face).addScaledVector(this.fwd, dist).addScaledVector(this.right, side * dist * angle);
-    cam.position.y -= squad ? .18 : trio ? .32 - .18 * rush : duo ? .24 : .1;
+    cam.position.y -= squad ? .18 - .14 * close : trio ? .32 - .18 * rush : duo ? .24 : .1;
     cam.aspect = duo || trio || squad ? 1 : aspect;
     cam.fov = (2 * Math.atan(span / 2 / DIST) * 180) / Math.PI;
     cam.updateProjectionMatrix();
     cam.up.set(0, 1, 0);
     // 얼굴을 칸 한가운데보다 조금 위에
-    this.face.y -= span * (trio ? .046 : duo ? (i ? .078 : .066) : squad ? .108 : .04);
+    this.face.y -= span * (trio ? .046 : duo ? (i ? .078 : .066) : squad ? .108 - .088 * close : .04);
     cam.lookAt(this.face);
     const roll = side * (.13 - .2 * rush + .55 * bank);
-    cam.rotateZ(trio ? roll : duo ? side * (.095 - .06 * align) : side * .08);
+    cam.rotateZ(trio ? roll : duo ? side * (.095 - .06 * align) : side * (.08 - .062 * close));
     if (this.sun) {
       this.sun.position.copy(this.sun.target.position)
         .addScaledVector(this.fwd, 60).addScaledVector(this.right, side * 30);
