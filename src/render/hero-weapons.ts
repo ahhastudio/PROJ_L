@@ -46,17 +46,19 @@ function shiny(parent: THREE.Object3D, g: THREE.BufferGeometry, color: number, e
 export function buildGreatSword(parent: THREE.Object3D): void {
   const g = core(parent);
   g.scale.setScalar(1.25);
-  shiny(g, shared('swBlade', () => slab([[-0.085, 0.16], [0.085, 0.16], [0.13, 0.78], [0.115, 0.92], [0, 1.16], [-0.115, 0.92], [-0.13, 0.78]], 0.03, 0.016)), 0xe9f2ff, 0x2a3140);
+  const blade = group(g);
+  blade.name = 'swordBlade';
+  shiny(blade, shared('swBlade', () => slab([[-0.085, 0.16], [0.085, 0.16], [0.13, 0.78], [0.115, 0.92], [0, 1.16], [-0.115, 0.92], [-0.13, 0.78]], 0.03, 0.016)), 0xe9f2ff, 0x2a3140);
   // 날의 한쪽은 조금 어둡게, 가운데는 빛나는 심
-  add(g, shared('swShade', () => slab([[-0.01, 0.2], [0.07, 0.2], [0.108, 0.78], [0.095, 0.9], [0.0, 1.09]], 0.066, 0)), 0xb4c8ea, {}, 0);
-  add(g, shared('swCore', () => slab([[-0.026, 0.2], [0.026, 0.2], [0.034, 0.7], [0, 0.86], [-0.034, 0.7]], 0.075, 0)), 0x56b8ff, {}, 0, true);
+  add(blade, shared('swShade', () => slab([[-0.01, 0.2], [0.07, 0.2], [0.108, 0.78], [0.095, 0.9], [0.0, 1.09]], 0.066, 0)), 0xb4c8ea, {}, 0);
+  add(blade, shared('swCore', () => slab([[-0.026, 0.2], [0.026, 0.2], [0.034, 0.7], [0, 0.86], [-0.034, 0.7]], 0.075, 0)), 0x56b8ff, {}, 0, true);
   // 날밑: 위로 휜 금빛 날개
   add(g, shared('swGuard', () => slab([[-0.26, 0.22], [-0.2, 0.1], [0, 0.07], [0.2, 0.1], [0.26, 0.22], [0.13, 0.17], [0, 0.18], [-0.13, 0.17]], 0.07, 0.012)), GOLD, {}, 0.018);
   for (const s of [1, -1]) add(g, shared('swGem', () => new THREE.OctahedronGeometry(0.055)), 0xff3b4e, { x: s * 0.055, y: 0.125, sx: 0.6, sy: 1.15 }, 0.01);
   add(g, cyl(0.03, 0.034, 0.22, 8), LEATHER, { y: -0.02 }, 0.018);
   for (const y of [-0.08, 0, 0.06]) add(g, cyl(0.039, 0.039, 0.02, 8), GOLD_DARK, { y }, 0);
   add(g, ball(0.06, 10), GOLD, { y: -0.16 }, 0.018);
-  tipAt(g, 1.12);
+  tipAt(blade, 1.12);
 }
 
 /** 크게 휜 활: 나뭇결 몸통, 금빛 끝, 잎사귀 장식. item은 +y가 위, +z가 앞. */
