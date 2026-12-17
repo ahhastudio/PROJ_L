@@ -549,6 +549,11 @@ export class RaidSim {
     }
   }
 
+  /** 소파 충돌 연출용. 기존 격자의 밀도만 읽고 무리를 다시 순회하지 않는다. */
+  raidersAt(x: number, y: number): number {
+    return this.horde.density(x, y);
+  }
+
   /** HUD는 이미 진행 중인 대기 시간만 읽는다. 아직 적이 없으면 준비 상태다. */
   itemTimer(item: 'pillow' | 'clock', n: number) {
     const g = this.gear.get(instanceKey(item, n)), items = this.data.balance.raid.items;

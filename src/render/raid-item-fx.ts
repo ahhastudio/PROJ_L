@@ -1,13 +1,20 @@
 import * as THREE from 'three';
 
 // 지면에 평행한 만화 효과. 물건·탄·물방울을 한 장의 텍스처와 한 번의 그리기로 묶는다.
-const tiles = ['pillow','trail','puff','alarm','shock','sound','wind','water','ripple'] as const;
+const tiles = [
+  'pillow', 'trail', 'puff', 'alarm',
+  'shock', 'sound', 'wind', 'water',
+  'ripple', 'cotton', 'feather', 'leaf',
+  'jet', 'splash', 'bolt', 'bump', 'shadow',
+] as const;
+const COLS = 4, ROWS = Math.ceil(tiles.length / COLS), TILE = 160;
 type Tile = typeof tiles[number];
 const CAPACITY = 256;
 
 function artwork() {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 576;
+  canvas.width = COLS * TILE;
+  canvas.height = ROWS * TILE;
   const g = canvas.getContext('2d')!;
   const ink = '#2a2147', sky = '#6fe9ff', gold = '#ffbc29', white = '#ffffef';
   g.lineJoin = g.lineCap = 'round';
@@ -21,8 +28,18 @@ function artwork() {
   }
   for (const [i,tile] of tiles.entries()) {
     g.save();
-    g.translate(i%3*192+96,Math.floor(i/3)*192+96);
+    g.translate((i % COLS + .5) * TILE, (Math.floor(i / COLS) + .5) * TILE);
+    g.scale(TILE / 204, TILE / 204);
     switch (tile) {
+      case 'shadow': {
+        const shade = g.createRadialGradient(0, 0, 28, 0, 0, 92);
+        shade.addColorStop(0, '#211631');
+        shade.addColorStop(.72, '#211631ba');
+        shade.addColorStop(1, '#21163100');
+        g.fillStyle = shade;
+        g.fillRect(-94, -94, 188, 188);
+        break;
+      }
       case 'pillow':
         draw(new Path2D('M-78 -56 Q-24 -42 57 -74 Q85 -83 69 -47 Q56 -2 80 42 Q91 63 62 57 Q5 46 -58 77 Q-87 85 -72 53 Q-58 5 -82 -35 Q-91 -53 -78 -56Z'), '#90baff', ink, 12);
         draw(new Path2D('M-72 -48 Q-8 -40 64 -68 Q48 -28 67 32 Q2 25 -62 59 Q-48 4 -72 -48Z'), white, white, 2);
@@ -50,8 +67,37 @@ function artwork() {
           line(new Path2D('M48 -39 Q78 0 48 39 M64 -56 Q105 0 64 56'),gold,10);
         }
         break;
+      case 'cotton':
+        draw(new Path2D('M-74 18 Q-96 -18 -58 -33 C-59 -70 -24 -79 -6 -60 Q27 -91 53 -50 Q94 -43 74 -7 C101 32 59 55 38 51 Q8 86 -22 62 Q-70 76 -74 18Z'), '#a6caf9', ink, 10);
+        draw(new Path2D('M-69 9 Q-88 -18 -51 -24 Q-47 -68 -11 -49 Q22 -81 49 -39 Q79 -43 65 -9 Q79 22 39 28 Q17 52 -4 35 Q-45 53 -43 21Z'), white, white, 3);
+        break;
+      case 'feather':
+        draw(new Path2D('M-44 56 Q-71 28 -51 -22 L-37 -9 L-42 -43 Q-9 -90 62 -79 Q69 -49 48 -9 L18 4 L39 4 Q17 50 -44 56Z'), white, ink, 12);
+        line(new Path2D('M-69 78 Q-28 46 25 -38'), '#9bcceb', 7);
+        break;
+      case 'leaf':
+        draw(new Path2D('M-46 68 Q-88 -34 56 -80 Q83 60 -46 68Z'), '#a8f87a', '#0a494a', 14);
+        line(new Path2D('M-49 73 L28 -36'), '#247451', 4, '#247451');
+        break;
+      case 'bolt':
+        draw(new Path2D('M-5 -82 56 -68 13 -8 46 -10 -46 83 -20 15 -54 18Z'), gold, ink, 14);
+        draw(new Path2D('M0 -69 29 -61 -29 4Z'), white, white, 2);
+        break;
+      case 'bump':
+        draw(new Path2D('M-78 49 -70 -18 -37 9 -30 -69 6 -8 54 -63 49 4 83 -3 47 60Z'), gold, ink, 11);
+        draw(new Path2D('M-55 41 -27 21 -21 -19 6 17 34 -19 29 31 54 20 35 52Z'), white, white, 2);
+        break;
       case 'wind':
-        line(new Path2D('M-15 82 Q-52 15 -29 -48 C-7 -100 55 -77 38 -36 Q27 -13 6 -34 M16 52 Q5 22 9 5'),white,10,'#177699');
+        line(new Path2D('M-10 85 Q-51 11 -28 -44 C-8 -96 57 -77 39 -35 Q27 -15 10 -32'), '#81ffe2', 18, '#145664');
+        line(new Path2D('M10 62 Q-8 25 -2 0 M48 39 L60 7'), white, 9, '#137467');
+        break;
+      case 'jet':
+        draw(new Path2D('M-9 86 Q-39 56 -32 2 Q-32 -59 9 -84 Q-5 -26 25 34 Q43 85 -9 86Z'), '#37afff', '#165f9e', 8);
+        draw(new Path2D('M-8 67 Q-34 11 -2 -53 Q-14 -9 12 60Z'), '#e0ffff', white, 3);
+        break;
+      case 'splash':
+        line(new Path2D('M-78 27 Q-45 -14 -13 -8 M9 -9 Q55 -9 77 24 M-54 47 Q0 73 55 44'), sky, 9, '#185ea3');
+        draw(new Path2D('M-44 16 Q-99 -59 -37 -19 L-29 -54 Q-24 -76 -11 -52 L1 -22 Q56 -90 32 -18 Q84 -43 43 10Z'), white, '#1583c9', 9);
         break;
       case 'water':
         draw(new Path2D('M0 84 Q-83 -64 0 -80 Q83 -64 0 84Z'),sky,'#16498b',12);
@@ -105,7 +151,7 @@ export class RaidItemFx {
       const j=this.count*4+i, u=i===1||i===2 ? 1 : 0, v=i>=2 ? 1 : 0;
       const dx=(u-.5)*w, dy=(v-.5)*h;
       this.positions.setXYZ(j,x+dx*c+dy*s,height,-y+dx*s-dy*c);
-      this.uv.setXY(j,(id%3+u)/3,(2-Math.floor(id/3)+v)/3);
+      this.uv.setXY(j,(id%COLS+u)/COLS,(ROWS-1-Math.floor(id/COLS)+v)/ROWS);
       this.tint.setXYZW(j,1,1,1,alpha);
     }
     this.count++;

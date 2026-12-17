@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 66" fill="none" stroke="#21172a" stroke-linejoin="round" stroke-linecap="round">
+  <!-- Impact flash and a pair of tapered slash marks -->
+  <path d="m13 37 13-1-9-15 16 7-3-18 12 13 7-18 1 24 20-6-9 14 19 6-22 3 6 12-21-10-24 9 8-12Z" fill="#ffcb38" stroke-width="3"/>
+  <path d="M8 50Q39 49 78 17 63 42 28 51Z" fill="#fff8ca" stroke-width="2.5"/>
+  <path d="M55 49 74 43Q70 50 55 49M9 42l13 1-10 3Z" fill="#fff7cf" stroke="none"/>
+  <!-- Sword, split bevel and wrapped grip -->
+  <g stroke-width="4">
+    <path d="m18 57 16-19 8 7-19 17Z" fill="#95412f"/>
+    <path d="m30 37 27-26 18-5-6 19-27 24Z" fill="#ffffed"/>
+    <path d="m38 41 34-32-5 15-25 22Z" fill="#7ed6ee" stroke="none"/>
+    <path d="M39 41 63 19" stroke-width="1.8"/>
+    <path d="m18 27 12 3 19 18 3 11-11-3-19-18Z" fill="#ffb31d"/>
+    <path d="m22 31 7 2 17 16-1 3Z" fill="#fff2a5" stroke="none"/>
+    <path d="m14 57 5-7 9 8-6 6Z" fill="#ffc132"/>
+    <path d="m28 47 3 6" stroke-width="2"/>
+    <circle cx="35" cy="43" r="5.5" fill="#ed4034" stroke-width="3"/>
+  </g>
+  <path d="m59 5 1.8 6 6.2 2-6.2 2-1.8 7-2-7-6-2 6-2Z" fill="#fff" stroke-width="1.7"/>
+</svg>
