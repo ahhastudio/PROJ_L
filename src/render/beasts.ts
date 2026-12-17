@@ -357,7 +357,7 @@ export class BeastPack {
     b.mantle.material.uniforms.uEnergy.value = intensity;
   }
 
-  /** 1인 풀차지에서는 발사체의 심에서 탄생해 중심선을 따라 활공한다. */
+  /** 단독 추격의 활공 자세. 기술과의 거리와 합류 시점은 SpiritFusion이 정한다. */
   flank(time: number, amount: number, sweep = 1, energy = 1, surge = 0): void {
     this.splash.visible = false;
     this.group.visible = this.open.length > 0;
@@ -366,7 +366,7 @@ export class BeastPack {
       b.holder.visible = amount > .005 && this.open.includes(cls);
       if (!b.holder.visible) continue;
       const air = cls === 'mage' || cls === 'archer';
-      // 몸은 발사체 중심에 고정하고 타격 반응은 광채와 잔상에만 준다.
+      // 비행 축은 흔들지 않고 광채와 잔상으로 가속을 표현한다.
       const size = (air ? .65 : .84) * amount;
       const baseline = cls === 'priest' ? .83 : air ? .97 : -.24;
       const pose = FLIGHT_POSE[cls] + (air ? .057 * Math.sin(time * 5.2) : 0);

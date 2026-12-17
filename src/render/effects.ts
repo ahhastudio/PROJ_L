@@ -16,7 +16,8 @@ import type { CameraRig } from './camera';
 import { Debris, type Fragment } from './debris';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
-import { BeastPack } from './beasts';
+import type { BeastPack } from './beasts';
+import { SpiritFusion } from './spirit-fusion';
 import { frameGateApproach } from './castle-breach';
 import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE } from '../beast-phase';
 import { MAKERS, animateRush, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
@@ -325,7 +326,7 @@ export class Effects {
   /** 추적 공격의 첫 접촉에만 한 박자를 준다. 연쇄 타격은 흐름을 끊지 않는다. */
   private contact(cls: ShotClass, x: number, y: number, h: number, radius: number, heavy = false): void {
     const visible = this.strikes.emit(cls, x, y, h, radius);
-    // 관통 중 다시 무리를 치면 신수의 윤곽만 짧게 맥동한다. 추가 멈춤이나 진동은 없다.
+    // 관통 중 다시 무리를 치면 합류한 신수의 전광이 짧게 맥동한다. 추가 멈춤이나 진동은 없다.
     if (visible && this.soloBeast === cls && this.clock - this.contactAt >= .52) this.contactAt = this.clock;
     if (!this.firstContact || this.quiet || cls === 'union') return;
     this.firstContact = false;
@@ -364,15 +365,16 @@ export class Effects {
           // 일반 적은 연쇄 처치 배율이 커져도 피격선이 옆 적까지 덮지 않게 한다.
           const flash = m.blocksRoad || m.boss ? k : Math.min(1.36, k);
           const cls = p?.cls ?? this.frames.get(e.projId)?.cls;
+          const tint = this.visuals.get(e.projId)?.fusion?.trailColor ?? (cls ? SKILL_COLOR[cls] : 0xffffff);
           if (cls) this.contact(cls, wx, wy, y, (1.65 + Math.min(m.radius, 4)) * flash,
             !m.alive && (m.blocksRoad || m.boss || m.radius >= this.spectacle.hitStop.bigRadius));
-          this.burst(wx, wy, y, 3 + this.tier, cls ? SKILL_COLOR[cls] : 0xffffff, {
+          this.burst(wx, wy, y, 3 + this.tier, tint, {
             speed: 6.8 * flash, size: .24 * flash, life: .28,
           });
           if (m.blocksRoad && this.dfx.ring > 0) {
             // 결계·문지기를 때리면 화면이 울린다(단계 1부터)
             this.camera.shake(this.dfx.shake * 0.4);
-            this.ring(wx, wy, 0.3, 2, 6 * k * this.dfx.ring, 0.35, p ? SKILL_COLOR[p.cls] : 0xffffff);
+            this.ring(wx, wy, 0.3, 2, 6 * k * this.dfx.ring, 0.35, tint);
           }
         }
         if (showNumber) {
@@ -470,7 +472,7 @@ export class Effects {
         if (!f) return;
         this.burstBudget--;
         const p = projectiles.find((x) => x.id === e.projId);
-        const col = p ? SKILL_COLOR[p.cls] : 0xffffff;
+        const col = this.visuals.get(e.projId)?.fusion?.trailColor ?? (p ? SKILL_COLOR[p.cls] : 0xffffff);
         const w = toWorld(e.d, e.x, f.ox, f.oy, f.bearing);
         if (e.reason === 'terrain') {
           this.ring(w.wx, w.wy, .18, .35, 2.6, .23, col);
@@ -540,16 +542,12 @@ export class Effects {
           v.beastList = open;
           v.burst = false;
           v.beatIn = 0;
-        } else if (p.cls !== 'union' && !showOnly && !p.extra && p.cls === this.soloBeast) {
-          if (!v.beasts) {
-            v.beasts = new BeastPack();
-            v.group.add(v.beasts.group);
-          }
-          v.spiritStart = this.clock;
-          v.beasts.setMembers([p.cls], [p.cls], this.spiritLevels);
-          v.beasts.group.visible = true;
-        } else if (v.beasts) v.beasts.group.visible = false;
+        }
         this.ensureStreak(v);
+        if (p.cls !== 'union' && mode === 'follow' && !p.extra && p.cls === this.soloBeast) {
+          v.fusion ??= new SpiritFusion(p.cls, v);
+          v.fusion.launch(this.spiritLevels);
+        }
         bindEnergy(v);
         this.launchOffsets.delete(p.id);
         const fresh = this.launched.delete(p.id);
@@ -648,6 +646,7 @@ export class Effects {
       this.launchOffsets.delete(id);
       v.group.visible = false;
       v.light!.visible = false;
+      v.fusion?.reset();
       this.spare[v.cls].push(v);
       this.visuals.delete(id);
     }
@@ -900,17 +899,9 @@ export class Effects {
   // ── 날아가는 모양 ──────────────────────────────────────────────
 
   private animateVisual(v: ProjVisual, t: number): void {
-    if (v.cls !== 'union' && v.beasts?.group.visible) {
-      const age = this.clock - v.spiritStart!;
-      const reveal = THREE.MathUtils.smoothstep(age, .015, .19);
-      const entry = THREE.MathUtils.smoothstep(age, .06, .38);
-      const impact = THREE.MathUtils.smoothstep(this.clock - this.contactAt, 0, .22);
-      const sweep = this.contactAt < v.spiritStart! + .38 ? entry : impact;
-      const surge = Math.sin(Math.PI*sweep);
-      const size = .94 * Math.sqrt(viewScale(this.flightSpeed));
-      v.beasts.group.scale.setScalar(size).divide(v.group.scale);
-      v.beasts.flank(t, reveal, sweep, v.energy!.value, surge);
-      if (v.current) v.current.scale.y = 1 + .38*surge;
+    if (v.fusion?.update(v, this.stage.camera, this.clock, this.contactAt, this.holdBeasts)) {
+      this.camera.kick(4.5, 7);
+      this.camera.shake(.16);
     }
     if (v.cls === 'priest') {
       // 폭에 맞춰 늘린 몸 안에서 기울이면 일그러지므로 늘린 바깥에서 살짝만 흔든다
@@ -1026,11 +1017,12 @@ export class Effects {
       }
       return;
     }
+    const spirit = v.fusion?.trailColor;
     for (let i = 0; i < n; i++) {
       const k = Math.random();
       const d = v.lastD + (p.d - v.lastD) * k, x = v.lastX + (p.x - v.lastX) * k;
       if (v.cls === 'mage') {
-        const fire = Math.random() < 0.5 ? 0xff9a2a : 0xff4a10;
+        const fire = Math.random() < 0.5 ? (spirit ?? 0xff9a2a) : 0xff4a10;
         const w = at(d - 0.8, x + (Math.random() < 0.5 ? -1 : 1) * (0.48 + Math.random() * 0.6));
         this.spawn(w.wx, w.wy, this.trailLift + 1.6 + (Math.random() - 0.5) * 0.6, fire, {
           vx: (Math.random() - 0.5) * 1.2, vy: 1.2 + Math.random(), vz: (Math.random() - 0.5) * 1.2, life: 0.38, s0: 0.29, s1: 0.04, grav: -2, additive: false, shape: 'ember',
@@ -1040,18 +1032,18 @@ export class Effects {
         const side = i % 2 ? 1 : -1;
         const w = at(d - 1.6, x + side * v.group.scale.x * (.72 + .28 * Math.random()));
         const speed = side * (2 + Math.random() * 3);
-        this.spawn(w.wx, w.wy, Math.max(.12, this.trailLift + .8), i % 2 ? 0x62dfff : 0xdfffff, {
+        this.spawn(w.wx, w.wy, Math.max(.12, this.trailLift + .8), i % 2 ? (spirit ?? 0x62dfff) : 0xdfffff, {
           vx: Math.cos(p.bearing) * speed, vy: Math.random()*3, vz: Math.sin(p.bearing) * speed,
           life: .13 + .07*Math.random(), s0: .15 + .19*Math.random(), s1: .02, grav: 9, additive: false, shape: 'star',
         });
       } else if (v.cls === 'priest') {
         const w = at(d - 0.4, x + (Math.random() * 2 - 1) * v.group.scale.x);
-        this.spawn(w.wx, w.wy, Math.max(0.1, this.trailLift + 0.6 + Math.random() * 0.5), 0xffd76a, {
+        this.spawn(w.wx, w.wy, Math.max(0.1, this.trailLift + 0.6 + Math.random() * 0.5), spirit ?? 0xffd76a, {
           vx: 0, vy: 0.4, vz: 0, life: 0.45, s0: 0.7, s1: 0.05, grav: 0, additive: false, shape: 'star',
         });
       } else {
         const w = at(d - 0.6, x + (Math.random() - 0.5) * 1.5);
-        this.spawn(w.wx, w.wy, this.trailLift + 1.2, 0x7ed321, { vx: 0, vy: 0, vz: 0, life: 0.35, s0: 0.42, s1: 0.05, grav: 0, additive: false, shape: 'star' });
+        this.spawn(w.wx, w.wy, this.trailLift + 1.2, spirit ?? 0x7ed321, { vx: 0, vy: 0, vz: 0, life: 0.35, s0: 0.42, s1: 0.05, grav: 0, additive: false, shape: 'star' });
       }
     }
   }

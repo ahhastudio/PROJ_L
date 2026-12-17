@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { glowTexture } from './toon';
 import { ARROW, ICE_BLADE, makeArrowhead, makeBeam, makeCurrent, makeFlyingFire, makeHolyWave, makeSlash, makeWake } from './toon-fx';
+import type { SpiritFusion } from './spirit-fusion';
 import { BEASTS, BeastPack } from './beasts';
 import { BODY_HEIGHT, makeUnionBody, type UnionBody } from './union-bodies';
 import { CLASS_ORDER } from '../sim/types';
@@ -53,8 +54,8 @@ export interface ProjVisual {
   yaw?: number;
   lastLane?: number;
   age?: number;
-  /** 합동기 카메라 시간과 분리된 단독 신수의 발사 시각. */
-  spiritStart?: number;
+  /** 단독 풀차지의 신수 추격과 합류 후 잔광. */
+  fusion?: SpiritFusion;
   /** 합동기: 튀어나오는 신수들, 나선이 터져 나갔는가, 다음 맥박까지 남은 시간(초), 지금 자리 */
   beastList?: readonly ClassId[];
   burst?: boolean;
@@ -111,7 +112,7 @@ export function bindEnergy(v: ProjVisual): void {
   energy.value = 1;
   // 신수의 잔광은 따로 감쇠한다. 풀에서 재사용할 때 그 밝기가 발사체까지 바뀌지 않도록 한다.
   for (const child of v.group.children) {
-    if (child === v.beasts?.group) continue;
+    if (child === v.beasts?.group || child === v.fusion?.group) continue;
     child.traverse(o => {
       if (o instanceof THREE.Mesh && o.material instanceof THREE.ShaderMaterial && o.material.uniforms.uEnergy) {
         o.material.uniforms.uEnergy = energy;

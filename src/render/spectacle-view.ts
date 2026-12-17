@@ -38,6 +38,9 @@ export class SpectacleView implements ImpactSink {
   private reveal = 0;
   private livePack?: BeastPack;
   get squadTransition(): boolean { return this.bridge && !this.cutIn.active; }
+  get panelProgress(): number {
+    return this.squadTransition ? (this.cutIn.elapsed + this.bridgeTime) / this.cutIn.total : this.cutIn.progress;
+  }
   private readonly chargeFx: ChargeFx;
   private readonly cutRenderer: CutInRenderer;
   private readonly layers = newChargeLayers();
@@ -223,9 +226,15 @@ export class SpectacleView implements ImpactSink {
     if (this.cutIn.active) {
       const hold = this.debugFreezeCut;
       this.cutIn.update(hold < 0 ? dt : Math.min(dt, Math.max(0, hold * this.cutIn.total - this.cutIn.elapsed)));
+      // 네 신수의 얼굴을 당기는 마지막 0.35초에 마당 발사를 준비한다.
+      // 화면과 콘티는 같은 시계를 계속 쓰고 실제 대열이 준비되면 겹쳐서 넘긴다.
+      if (this.bridge && hold < 0 && this.panels.filter(Boolean).length === 4 && this.cutIn.remaining <= .35) {
+        this.cutIn.cancel();
+      }
       if (!this.cutIn.active) this.endCut();
       return 0;
     }
+    if (this.bridge) this.bridgeTime += dt;
     return this.hitStopper.advance(dt);
   }
 
@@ -256,7 +265,6 @@ export class SpectacleView implements ImpactSink {
       // 네 칸이 열리는 후반부는 전투 카메라의 회전과 겹친다.
       this.reveal = holdingYard ? 0 : THREE.MathUtils.smoothstep(beastAge ?? 1, 0, this.panels.filter(Boolean).length === 4 ? .44 : .38);
       this.bridge = this.reveal < 1;
-      this.bridgeTime += dt;
     }
     if (this.soloProgress < 1) {
       this.soloProgress = holdingYard ? Math.min(1, this.soloProgress + dt / beatSeconds(this.tierValue, this.t)) : 1;
@@ -309,7 +317,7 @@ export class SpectacleView implements ImpactSink {
     if (solo || ((this.cutIn.active || this.bridge) && redraw)) {
       this.firstCutFrame = false;
       try {
-        const at = solo ? this.soloProgress : this.squadTransition ? 1 : this.cutIn.progress;
+        const at = solo ? this.soloProgress : Math.min(1, this.panelProgress);
         cutFrames(this.screen.frames,activeBoard,this.cast,this.stage.camera.aspect<1,at*1000,this.panels,solo || t>=GUARDIAN_ENTRY);
         this.cutActors.forEach((a, i) => a.setCutPose?.(t, i, this.cutActors.length));
         this.cutRenderer.render(this.cutObjects, t, this.party.members.map((m) => m.actor.object), this.panels,
@@ -359,7 +367,7 @@ export class SpectacleView implements ImpactSink {
     }
     if (!this.cutIn.active && !this.bridge) { s.cutCount = 0; return; }
     s.cutCount = this.cutIn.count;
-    s.cutProgress = this.squadTransition ? 1 + this.bridgeTime / this.cutIn.total : cutActProgress(s.cutCount, this.cutIn.progress);
+    s.cutProgress = cutActProgress(s.cutCount, this.panelProgress);
     for (let i = 0; i < MAX_CUT_SLIVERS; i++) s.cutAppear[i] = s.cutCount === 4
       ? (this.panels[i] ? 1 : 0)
       : i < s.cutCount ? this.cutIn.appear(i) : 0;
