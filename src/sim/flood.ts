@@ -36,7 +36,7 @@ export function floodSetup(count?: string | null, map?: string | null): FloodSet
 
 export const CELL = 2, SIDE = 120, WIDTH = SIDE * CELL, HALF = WIDTH / 2;
 /** 무리 안에서 두 몬스터의 중심 사이에 확보할 간격(m). */
-export const BODY = .75;
+export const BODY = .64;
 /** 한 칸(2 m × 2 m)에 들어가는 몸의 수. 꽉 찬 칸으로는 들어가지 못하고 기다린다. */
 export const FLOOD_CAP = Math.round((CELL / BODY) ** 2);
 /** 대기열이 서 있는 깊이(m): 맵 밖, 동료가 닿지 않는 곳 */
@@ -152,7 +152,9 @@ export class FloodGrid {
       const x = rng.range(-113,113);
       const lip = 122 + 10*Math.sin(x*.15) + 7*Math.cos(x*.37) + 4*Math.sin(x*.86);
       const top = 212 + 14*Math.cos(x*.1) + 8*Math.sin(x*.26);
-      const d = lip + (top - lip) * rng.next();
+      // 앞쪽 통로에 선두를 두텁게 모으고, 뒤로 갈수록 넓게 흩어지게 한다.
+      const t = rng.next();
+      const d = lip + (top - lip) * t * (.3 + .7*t);
       if (this.distance[this.index(x,d)] < INF) return this.world(x,d);
     }
     throw new Error('No reachable flood spawn in ' + this.theme);
@@ -406,24 +408,22 @@ export class FloodHorde {
     m.wx = w.wx; m.wy = w.wy;
     this.queue.push(m);
   }
-  /** 대기열 앞에서부터 먼 쪽 웅덩이의 빈칸으로 들여보낸다 */
+  /** 매 박자마다 웅덩이 전체에 흩어 넣되, 한 칸에 한 마리만 들이고 이동할 한 자리는 남긴다. */
   private admit() {
     const g = this.grid, n = this.counts;
-    let misses = 0;
-    while (this.queueHead < this.queue.length && misses < 64) {
+    const first = SIDE * Math.ceil(RESERVOIR / CELL), area = N - first;
+    for (let k = 0; this.queueHead < this.queue.length && k < area; k++) {
       const m = this.queue[this.queueHead];
       if (!m.alive) { this.queueHead++; continue; }
-      const x = (this.random() * 2 - 1) * 113;
-      const top = 212 + 14*Math.cos(x*.1) + 8*Math.sin(x*.26);
-      const d = top - 24 * this.random();
-      const i = g.index(x, d);
-      if (i < 0 || g.hp[i] || g.distance[i] >= INF || n[i] >= FLOOD_CAP) { misses++; continue; }
+      // 3600칸과 서로소인 보폭으로 한 바퀴에 모든 칸을 한 번씩 방문한다.
+      const i = first + ((k + 1) * 137) % area;
+      if (g.hp[i] || g.distance[i] >= INF || n[i] >= FLOOD_CAP - 1) continue;
       n[i]++;
       this.cells[m.id] = i;
       this.next[m.id] = this.head[i];
       this.head[i] = m.id;
       m.queued = false;
-      const w = g.world(x, d);
+      const w = g.world(g.x(i) + (this.random() - .5) * CELL, g.d(i) + (this.random() - .5) * CELL);
       m.wx = w.wx; m.wy = w.wy;
       this.queueHead++;
     }
@@ -515,8 +515,11 @@ export class FloodHorde {
       for (let id = this.head[cell]; id >= 0; id = this.next[id]) {
         const m = this.monsters[id];
         if (!m.alive || m.frozen) continue;
-        const i = this.cells[id], travel = speedOf(m)*dt;
+        const i = this.cells[id];
         const x = g.cos*m.wx - g.sin*m.wy, d = g.sin*m.wx + g.cos*m.wy;
+        // 먼 곳의 무리가 입구를 빠르게 밀고 들어오되, 방어선에 닿으면 본래 걸음으로 돌아온다.
+        const rush = m.boss ? 0 : Math.min(1, Math.max(0, (d - 70) / 42));
+        const travel = speedOf(m)*dt * (1 + .35*rush);
         if (m.boss || x*x+d*d < 25*25 || i < 0) {
           // 집 앞 빈터(벽이 없다)와 하늘은 곧게 다가온다. 폭발에 밀린 힘은 여기서도 받는다(우두머리 제외).
           const k = Math.max(0, 1 - travel / Math.max(.001, Math.sqrt(x*x+d*d)));

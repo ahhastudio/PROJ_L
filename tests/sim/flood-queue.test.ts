@@ -35,7 +35,11 @@ describe('the horde queues instead of piling up', () => {
     const near: unknown[] = [];
     // 대기 중인 마리는 맵 위의 공격에 걸리지 않는다
     for (const m of sim.monsters.filter(m => m.queued).slice(0, 50)) expect(horde.nearby(m.wx, m.wy, 3 * CELL, near as never).filter(o => (o as { queued?: boolean }).queued).length).toBe(0);
-    for (let i = 0; i < 30 * FLOOD_HZ; i++) horde.step(1 / FLOOD_HZ, i / FLOOD_HZ, () => 8);
+    for (let i = 0; i < 30 * FLOOD_HZ; i++) {
+      horde.step(1 / FLOOD_HZ, i / FLOOD_HZ, () => 8);
+      // 후방 전체에서 입장한다. 여유 공간이 있는데도 한쪽에서 대기하지 않는다.
+      if (i + 1 === FLOOD_HZ) expect(sim.monsters.length - queued()).toBeGreaterThan(40000);
+    }
     expect(queued()).toBeLessThan(start - 1000);
   }, 180000);
 

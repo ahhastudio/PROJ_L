@@ -412,6 +412,10 @@ export class RaidSim {
     this.soak(items.sprinkler, dt);
     this.relics.tick(dt, this.projectiles, stats, out);
 
+    // 들판용 사거리가 습격 맵을 넘어가도 성역은 방어선 안에서만 작동한다.
+    if (stats.active.includes('priest') && stats.priest.reach > r.placeRange) {
+      stats = { ...stats, priest: { ...stats.priest, reach: r.placeRange } };
+    }
     if (this.sanctuaryPending) {
       this.sanctuaryPending = false;
       out.push({ type: 'sanctuary', reach: stats.priest.reach });
@@ -710,7 +714,7 @@ export class RaidSim {
     const mid = (from+to)/2;
     const candidates = this.horde.nearby(ox+s*mid,oy+c*mid,Math.hypot((to-from)/2,half), this.candidates);
     for (const m of candidates) {
-      if (!m.alive) continue;
+      if (!m.alive || m.queued) continue;
       const dx = m.wx - p.ox, dy = m.wy - p.oy;
       const d = dx * s + dy * c, x = dx * c - dy * s;
       if (d < from || d > to || Math.abs(x - (p.lane ?? 0)) > half) continue;

@@ -54,7 +54,7 @@
     }
   },
   "raid": {
-    "unlockAt": [800, 2500, 5000, 8000], "firstRuns": 10,
+    "unlockAt": [1600, 2500, 5000, 8000], "firstRuns": 10,
     "startMin": 120, "startMax": 220, "walkSpeed": 12, "spread": 0.45,
     "rewardMult": 5, "counts": [10000, 15000, 20000, 25000], "budget": [12, 24, 36, 48], "hpFactors": [1.2, 2.0, 7.5, 30.0],
     "streams": [1, 2, 2, 3], "frontHalf": 0.68, "leakShare": 0.1, "fenceSeconds": 4, "knock": 14, "unionSpeed": 55,
