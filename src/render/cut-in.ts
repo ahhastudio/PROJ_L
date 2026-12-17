@@ -249,7 +249,8 @@ export class CutInRenderer {
     if (this.fwd.lengthSq() < 1e-6) this.fwd.set(0, 0, 1);
     this.fwd.normalize();
     this.right.crossVectors(this.fwd, this.up).normalize();
-    const side = center ? 0 : duo || i % 2 === 0 ? 1 : -1;
+    const rear = duo && i === 1;
+    const side = center || rear ? 0 : duo || i % 2 === 0 ? 1 : -1;
     // 세로로 보이는 폭(m). 머리 크기(얼굴 소켓의 faceSize, 매니페스트 size)에 맞춰
     // 줄이고 늘려 어느 모델이든 얼굴이 도형 머리처럼 칸을 채운다
     const head = (face?.userData.faceSize as number | undefined) ?? FACE_SIZE_DEFAULT;
@@ -265,15 +266,17 @@ export class CutInRenderer {
     const span = squad ? head * (3.47 - 1.29 * close - .12 * press - .22 * punch) : trio ? head * 3.58 : duo ? head * (i ? 4.36 : 4.14) : faceSpan(aspect, head);
     const dist = DIST * (duo ? .89 - .095 * align : 1 - (trio ? .15 * rush : .14 * t));
     const cam = this.cam;
-    const angle = trio ? .48 * (1 - rush) + .12 + .75 * bank : squad ? .35 - .325 * THREE.MathUtils.smoothstep(t, .07, .46) : duo ? (i ? .28 + .04 * align : .27 - .18 * align) : .32;
+    const angle = trio ? .48 * (1 - rush) + .12 + .75 * bank : squad ? .35 - .325 * THREE.MathUtils.smoothstep(t, .07, .46) : duo ? .27 - .18 * align : .32;
     cam.position.copy(this.face).addScaledVector(this.fwd, dist).addScaledVector(this.right, side * dist * angle);
-    cam.position.y -= squad ? .18 - .14 * close : trio ? .32 - .18 * rush : duo ? .24 : .1;
+    // 뒤 영웅은 카메라와 시선을 함께 내려 아래에서 올려다보는 각도를 없앤다.
+    const faceDrop = span * (trio ? .046 : duo ? (rear ? .078 : .066) : squad ? .108 - .088 * close : .04);
+    cam.position.y -= rear ? faceDrop : squad ? .18 - .14 * close : trio ? .32 - .18 * rush : duo ? .24 : .1;
     cam.aspect = duo || trio || squad ? 1 : aspect;
     cam.fov = (2 * Math.atan(span / 2 / DIST) * 180) / Math.PI;
     cam.updateProjectionMatrix();
     cam.up.set(0, 1, 0);
     // 얼굴을 칸 한가운데보다 조금 위에
-    this.face.y -= span * (trio ? .046 : duo ? (i ? .078 : .066) : squad ? .108 - .088 * close : .04);
+    this.face.y -= faceDrop;
     cam.lookAt(this.face);
     const roll = side * (.13 - .2 * rush + .55 * bank);
     cam.rotateZ(trio ? roll : duo ? side * (.095 - .06 * align) : side * (.08 - .062 * close));

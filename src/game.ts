@@ -1214,7 +1214,10 @@ export class Game {
     const full = launch.chargeRatio >= 1;
     const open = full || union ? this.stats.union.spirits ?? [] : [];
     if (this.spectacle.launch(launch.chargeRatio, union?.members, open, this.stats.union.spiritLevels)) this.sounds.startCut();
-    this.beat.start(beatSeconds(this.spectacle.tier, this.data.balance.spectacle), union !== null);
+    // 네 신수가 화면을 채우면 마당 동작이 끝나기 전에 발사 직후부터 비행 카메라를 쓴다.
+    const squadRush = full && union?.members.length === 4 && open.length === 4;
+    const beat = beatSeconds(this.spectacle.tier, this.data.balance.spectacle);
+    this.beat.start(squadRush ? Math.min(beat, STRIKE_AT + .13) : beat, union !== null);
     this.party.setCharge(union ? 1 : 0, union?.members);
     this.effects.setBeasts(open, full, !union && full ? this.stats.main : undefined, this.stats.union.spiritLevels);
     this.beastShot = -1;
@@ -1298,7 +1301,9 @@ export class Game {
     }
     r.realElapsed += dt;
     // 신수 등장 중에는 배속하지 않는다(카메라를 앞질러 안 보이게 되지 않게)
-    this.effects.holdBeasts = this.beat.holdsYard;      // 카메라가 마당을 떠난 뒤에 튀어나온다
+    // 첫 물리 틱에서 생성한 신수 대열을 다음 프레임에 읽는다. 그 전까지는 네 칸을 유지한다.
+    const holdYard = this.beat.holdsYard || (this.spectacle.squadTransition && sim.time === 0 && !sim.finished);
+    this.effects.holdBeasts = holdYard;
     const beast = this.effects.beastAge();
     this.beastFlight.update(beast?.seconds ?? null, sim.leadDistance() > 0);
     r.scale = sim.finished || this.beastFlight.holdsSpeed ? 1 : timeScale(sim.leadDistance(), r.stats.flightSpeed, r.realElapsed, this.data.balance);
@@ -1332,13 +1337,13 @@ export class Game {
     if (sim.finished && this.endsStory(r)) { this.endRun(); return; }
     // 컷인(시간이 멈춘 사이)과 공격 박자 동안 카메라는 확대를 풀며 마당 백뷰로 파티를 붙잡고,
     // 박자가 끝나면 추적 카메라로 부드럽게 넘어간다(CameraRig 모드 섞기, 그동안 기술은 이미 날아가고 있다)
-    if (!follow || this.beat.holdsYard) this.rig.setYard(r.launch.ox, r.launch.oy, r.launch.bearing, 0, this.pitch);
+    if (!follow || holdYard) this.rig.setYard(r.launch.ox, r.launch.oy, r.launch.bearing, 0, this.pitch);
     else if (beast) this.beastCamera(r, beast.seconds, beast.beasts, beast.h);
     else {
       this.followLead(dt);
       if (this.beastFlight.cutsBack) this.rig.snap();
     }
-    this.spectacle.run(dt, speed, follow && !sim.finished, this.effects.chainLevel, this.beat.holdsYard, beast?.seconds, beast?.pack);
+    this.spectacle.run(dt, speed, follow && !sim.finished, this.effects.chainLevel, holdYard, beast?.seconds, beast?.pack);
     if (!follow) return;
     if (sim.finished) {
       r.linger += dt;

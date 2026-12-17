@@ -5,7 +5,7 @@ import { beatSeconds, cutInSeconds } from '../spectacle';
 import { Stage } from '../render/scene';
 import manifest from '../render/asset-manifest.json';
 import { createMotionActor, preloadAssets, type ManifestEntry } from '../render/assets';
-import { preloadProps } from '../render/prop-assets';
+import { preloadBeasts } from '../render/prop-assets';
 import { CUTIN_LAYER, CutInRenderer, cutActProgress } from '../render/cut-in';
 import { ScreenFx, srgbColor } from '../render/screen-fx';
 import { GUARDIAN_ENTRY } from '../render/squad-cut';
@@ -31,7 +31,13 @@ export const beastsAt = (mode: Mode, at: number) =>
 
 export async function makeStage(canvas: HTMLCanvasElement) {
   const files = Object.fromEntries([...CLASS_ORDER,'demonLord'].map(cls=>[cls,manifest[cls as keyof typeof manifest]]));
-  const [assets] = await Promise.all([preloadAssets({manifest:files as Record<string,ManifestEntry>,heroTimeoutMs:30000}),preloadProps()]);
+  const data = document.getElementById('local-models')?.textContent;
+  const models: Record<string,string> | undefined = data ? JSON.parse(data) : undefined;
+  const [assets] = await Promise.all([
+    preloadAssets({manifest:files as Record<string,ManifestEntry>,heroTimeoutMs:30000,
+      fileUrl:models ? file=>models[file] : undefined}),
+    preloadBeasts(models?.['beasts.glb']),
+  ]);
   await assets.background;
   const stage = new Stage(canvas), cam = stage.camera;
   const sun = new T.DirectionalLight(0xfff1d9,2);

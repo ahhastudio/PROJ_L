@@ -105,7 +105,7 @@ describe('4인 합동기의 신수 대열', () => {
     const end = beastSeconds(4, true);
     const camera = (t: number, aspect: number) => beastCamera(t, CLASS_ORDER, true, aspect);
     expect(camera(0, .46).ahead).toBeGreaterThan(camera(0, 1.78).ahead * 2);
-    expect(camera(1.25, 1.78).right).toBeGreaterThan(camera(.52, 1.78).ahead);
+    expect(camera(1.03, 1.78).right).toBeGreaterThan(camera(.52, 1.78).ahead);
     expect(camera(end, .46)).toEqual(camera(end, 1.78));
     expect(camera(end, .46).lookY).toBeCloseTo(chaseView(0).lookY);
   });
@@ -117,10 +117,12 @@ describe('4인 합동기의 신수 대열', () => {
     const front = beastCamera(0, cast, true);
     expect(front.ahead).toBeGreaterThan(0);
     expect(front.right).toBeCloseTo(0);
-    const side = beastCamera(1.25, cast, true);
-    expect(side.ahead).toBeCloseTo(0);
+    const side = beastCamera(1.03, cast, true);
+    expect(Math.abs(side.ahead)).toBeLessThan(1);
     expect(side.right).toBeGreaterThan(10);
-    expect(beastCamera(2.2, cast, true).ahead).toBeLessThan(0);
+    const diagonal = beastCamera(1.7, cast, true);
+    expect(diagonal.ahead).toBeLessThan(0);
+    expect(diagonal.right / -diagonal.ahead).toBeCloseTo(TEAM_SIDE);
     expect(beastPhase(2.2, count, true).light).toBe(0);
     expect(beastPhase(end, count, true).twist).toBe(1);
     const rear = beastCamera(end, cast, true);

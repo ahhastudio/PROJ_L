@@ -30,8 +30,8 @@ vec3 portrait(vec3 bg, vec2 uv, float slot, vec3 tint, float opacity) {
   // 동료는 원래 직업색 위에 푸른 역광이 번지는 영체로 보인다.
   f = mix(f, f * vec3(.62,.85,1.) + vec3(.025,.092,.135), veil * .78);
   f += tint * (0.08 + veil * 0.09) * (1.0-uv.y);
-  // 뒤 용사의 얼굴 안에서는 집중선의 대비를 낮춰 눈과 입을 살린다.
-  bg = mix(bg, tint*.62, veil*body.a*opacity*.88);
+  // 뒤 영웅의 반투명한 부분에는 집중선 대신 단색 역광을 비춘다.
+  bg = mix(bg, tint*.62, veil*body.a*smoothstep(0.,.76,opacity));
   bg = mix(bg, tint + 0.45, edge * (1.0-body.a) * weight);
   return mix(bg, f, body.a * weight);
 }
@@ -39,17 +39,6 @@ vec3 portrait(vec3 bg, vec2 uv, float slot, vec3 tint, float opacity) {
 `;
 
 export const DUO_SHADER = /* glsl */ `
-// 동료가 손을 내미는 동안 두 손끝에서 광구 위아래로 빛이 휘어 들어간다.
-float palmLight(vec2 q, vec2 hand, float side) {
-  vec2 tip = vec2(-.027, .051*side);
-  vec2 path = tip-hand;
-  float along = clamp(dot(q-hand,path)/max(.0001,dot(path,path)),0.,1.);
-  vec2 arc = mix(hand,tip,along);
-  arc.y += side*.045*along*(1.-along);
-  float dist = length(q-arc);
-  return exp(-38.*dist)*.32 + .48*(1.-smoothstep(.001,.007,dist));
-}
-
 // 흰 바탕 위에 폭과 길이가 다른 먹선을 찍는다. 광구 쪽으로 갈수록 가늘어진다.
 float duoInk(float angle, float radius, float count, float seed, float press) {
   float lane = angle*count;
@@ -90,15 +79,14 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   frontSize *= uFrame[0].z;
   vec2 palm = front + turn*uSquadHands[0].xy*frontSize;
   vec2 joint = palm + vec2(-.086,-.032)*press;
-  // 뒷사람은 앞사람 어깨 너머로 몸을 기울인다. 실제 손 위치에 맞춰 몸 전체만 이동한다.
-  mat2 lean = turn2((.234-.136*tall)*enter);
-  vec2 grip = lean*mix(uSquadHands[1].xy, uSquadHands[1].zw, .63);
+  // 뒤 영웅은 정면을 유지한 채 실제 손 위치에 맞춰 이동한다. 회전은 콘티 값만 적용한다.
+  vec2 grip = mix(uSquadHands[1].xy, uSquadHands[1].zw, .63);
   vec2 home = vec2(-.134-.024*wide+.104*tall,.169+.091*tall);
   vec2 contact = joint - grip*rearSize - vec2(.061,0.);
   vec2 rear = mix(home,clamp(contact,home-vec2(.019,.024),home+vec2(.026,.018)),press);
   rear -= vec2(.085,.056)*(1.-enter);
   rear += uFrame[1].xy*canvasSize;
-  lean = turn2(uFrame[1].w)*lean;
+  mat2 lean = turn2(uFrame[1].w);
   rearSize *= uFrame[1].z;
   vec2 lower = rear + lean*uSquadHands[1].xy*rearSize;
   vec2 upper = rear + lean*uSquadHands[1].zw*rearSize;
@@ -115,7 +103,7 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   sky += (cold+.2)*enter*.55*exp(-2.9*length(p-rear));
   sky += (ice+.15)*stripe*edge*(.23+.78*streak)*step(.29,seed);
   sky = mix(sky,ink,stripe*step(seed,.28)*edge);
-  // 어깨 뒤에서 몸 전체에 한 번만 반투명을 적용한다.
+  // 집중선과 발사 순간의 광선은 모두 인물 뒤에 그린다.
   sky = mix(sky,ink+.37*cold,.78*enter*(1.-smoothstep(.14,.62,length(p-rear))));
   float punch = smoothstep(.34,.64,t)*(1.-smoothstep(.78,.93,t));
   float angle = theta/6.2831853+.5;
@@ -123,24 +111,19 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   vec3 paper = mix(ice,vec3(1.),.61+hit*.35);
   vec3 burst = mix(paper,ink,clamp(lines,0.,1.));
   sky = mix(sky,burst,punch*(.65+.34*smoothstep(.13,.45,r)));
+  vec2 frame = abs(uv-.5)*2.;
+  float rim = smoothstep(.69,.99,max(frame.x,frame.y));
+  sky = mix(sky,ink,.67*rim*punch*min(lines,1.));
+  vec3 flame = mix(a,cold,.5+.5*sin(theta*2.+t*13.-r*10.));
+  sky += ice*hit*.09*stripe*edge + (.32+flame)*fire*stripe*(.24+streak);
   vec3 c = portrait(sky,(p-rear)*lean/rearSize+.5,1.,cold,enter*(.76+.14*press));
   // 양손에만 옅은 빛을 얹어 팔 윤곽을 살린다.
   float touch = exp(-length(p-lower)*26.) + exp(-length(p-upper)*26.);
-  float stream = palmLight(q,lower-joint,-1.) + palmLight(q,upper-joint,1.);
   c += enter*(cold+.24)*touch*(.115+.075*press);
-  float link = smoothstep(.41,.6,t)*(1.-fire);
-  c = mix(c,ink+.08*cold,.46*link*smoothstep(.08,.27,stream));
-  c += (ice+.14)*stream*link;
   c = portrait(c,(p-front)*turn/frontSize+.5,0.,a,1.);
-  // 테두리에서만 몇 획이 인물 위로 넘어온다. 두 얼굴과 손은 비워 둔다.
-  vec2 frame = abs(uv-.5)*2.;
-  float rim = smoothstep(.69,.99,max(frame.x,frame.y));
-  float outside = smoothstep(.31,.52,length(p-rear-vec2(0.,.20)));
-  c = mix(c,ink,.67*rim*punch*min(lines,1.)*outside);
   // 한 점에서 렌즈 쪽으로 밀려오는 빛. 발사 직전 손과 표정이 함께 보이는 박자를 둔다.
   float radius = .018 + .047*load + .011*hit + fire*(.4+.93*fire);
   float wave = r - radius;
-  vec3 flame = mix(a,cold,.5+.5*sin(theta*2.+t*13.-r*10.));
   float corona = radius*(1.24+.053*sin(theta*9.+t*39.)+.048*sin(theta*5.-t*62.));
   float lip = 1.-smoothstep(.002,.009,abs(r-corona));
   float gleam = exp(-abs(q.y+.09*q.x)*123.-r*4.)*press;
@@ -148,7 +131,6 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   c += (cold+.23)*exp(-abs(wave)*12.)*.29;
   c = mix(c, .24*ink+.86*flame, .88*(1.-smoothstep(.001,.012,r-corona)));
   c += lip*(.55*ice+.3*flame) + ice*gleam*.31;
-  c += ice*hit*.09*stripe*edge + (.32+flame)*fire*stripe*(.24+streak);
   c = mix(c, mix(vec3(1.), ice, .45*smoothstep(-.04,0.,wave)),1.-smoothstep(-.007,.004,wave));
   return min(c,vec3(1.));
 }`;

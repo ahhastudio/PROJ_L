@@ -27,10 +27,18 @@ export function propGeometry(src: THREE.BufferGeometry): THREE.BufferGeometry {
 
 type Load = (url: string) => Promise<{ scene: THREE.Object3D }>;
 
+function assetDir() {
+  const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
+  return `${base.endsWith('/') ? base : `${base}/`}assets/`;
+}
+
+export function preloadBeasts(url = assetDir() + 'beasts.glb'): Promise<void> {
+  return loadFile(url, u => new GLTFLoader().loadAsync(u));
+}
+
 export async function preloadProps(load?: Load): Promise<void> {
   if (baked.size > 0) return;
-  const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
-  const dir = `${base.endsWith('/') ? base : `${base}/`}assets/`;
+  const dir = assetDir();
   await Promise.all(['props.glb', 'beasts.glb', 'mobs.glb', 'repairs.glb'].map((f) => loadFile(dir + f, load ?? ((u) => new GLTFLoader().loadAsync(u)))));
   // 용사와 같은 그림체로 새로 빚은 것(tools/bake-lumpy.py)이 같은 이름의 앞선 것을 갈음한다
   await loadFile(`${dir}lumpy.glb`, load ?? ((u) => new GLTFLoader().loadAsync(u)));
