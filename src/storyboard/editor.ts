@@ -32,6 +32,17 @@ const button = (text: string, fn: ()=>void) => {
   b.textContent=text; b.onclick=fn;
   return b;
 };
+const local = location.protocol === 'file:';
+if (local) {
+  document.querySelector('h1')!.textContent = '콘티 편집실 · 로컬';
+  document.querySelector('header a')?.removeAttribute('href');
+  document.querySelector('header a')?.removeAttribute('title');
+  document.querySelector('footer a')?.remove();
+  btn('apply').hidden = true;
+  btn('save').classList.add('gold');
+  document.querySelector('.tip strong')!.textContent = '온라인 콘티는 JSON으로 가져오세요';
+  document.querySelector('.tip p')!.textContent = '작업을 공유할 때는 JSON 내보내기로 편집실과 같은 폴더에 저장하세요.';
+}
 const empty: Board = {version:1,tracks:{}};
 let board = loadBoard(DRAFT) ?? loadBoard(APPLIED) ?? structuredClone(published);
 let mode: Mode = 'duo', cast: ClassId[] = [], selected=1, at=600, tall=false, original=false;
@@ -176,10 +187,11 @@ function changeMode(next: Mode) {
   const options=count>1?unions.filter(u=>u.members.length===count).map(u=>new Option(u.members.map(c=>names[c as ClassId]).join(' · '),u.id))
     :CLASS_ORDER.map(c=>new Option(beasts[c]+' · '+names[c],c));
   choose.replaceChildren(...options);
+  if(local && mode==='duo') choose.value='sword_archer';
   choose.hidden=mode==='squad'||mode==='ending';
   lead.hidden=mode!=='duo'&&mode!=='trio';
   Array.from(el('modes').children).forEach((b,i)=>pressed(b,Object.keys(titles)[i]===mode));
-  at={solo:620,duo:600,trio:190,squad:900,awaken:460,ending:430}[mode];
+  at={solo:620,duo:local?755:600,trio:190,squad:900,awaken:460,ending:430}[mode];
   el('beats').replaceChildren(...marks[mode].map(([pos,name])=>button(name,()=>jump(pos))));
   el('ticks').replaceChildren(...Array.from({length:11},(_,i)=>{
     const span=document.createElement('span');span.style.left=i*10+'%';span.textContent=(durations[mode]*i/10).toFixed(2);return span;

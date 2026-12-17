@@ -26,7 +26,7 @@ export const orbitSpin = (seconds: number, count: number): number =>
 
 /** 신수 count마리의 연출 길이(초). */
 export const SQUAD_MERGE = 2.28;
-const SQUAD_AIM = 2.1;
+const SQUAD_AIM = 1.64;
 export const beastSeconds = (count: number, squad = false): number =>
   squad ? SQUAD_MERGE + .87 : count * SOLO_SECONDS + GROUP_SECONDS;
 
@@ -68,21 +68,21 @@ const SHOTS: Record<ClassId, readonly [number, number, number]> = { sword: [0.64
 export function beastCamera(seconds: number, beasts: readonly ClassId[], squad = false, aspect = Infinity): { ahead: number; right: number; up: number; look: number; lookY: number } {
   const portrait = Math.max(1, 1.2 / aspect);
   if (squad) {
-    const turn = ramp(.4, SQUAD_AIM, seconds);
+    const turn = ramp(.18, SQUAD_AIM, seconds);
     const merge = ramp(SQUAD_AIM, beastSeconds(beasts.length, true), seconds);
     const chase = chaseView(0);
-    // 정면에서 날아오는 동안 낮게 붙고, 측면을 지나 추적 구도에 도달하면 더 돌지 않는다.
-    const angle = Math.PI * turn + .16 * Math.sin(2 * Math.PI * turn)
-      - Math.atan(TEAM_SIDE) * ramp(.5, 1, turn);
+    // 분할 화면이 열리는 중에 출발한다. 옆을 지날 때 속도를 유지하고 발사 사선에서 감속한다.
+    const sweep = turn + .04 * Math.sin(2 * Math.PI * turn);
+    const angle = (Math.PI - Math.atan(TEAM_SIDE)) * sweep;
     const side = Math.sin(angle), profile = Math.sin(Math.PI * turn);
     // 측면을 지나면 가까운 현무와 주작의 날개까지 프레임에 남긴다.
     // 가까운 청룡 머리 위로 여백을 남기고 옆으로 돌면서 원래 높이로 돌아온다.
-    const front = beasts.length === 4 ? 1 - ramp(.78, 1.32, seconds) : 0;
-    const distance = 32 - 11 * ramp(0, .54, seconds) + 7 * profile + 5 * ramp(.5, 1, turn) + 2.5 * front;
+    const front = beasts.length === 4 ? 1 - ramp(.12, .62, turn) : 0;
+    const distance = 32 - 11 * ramp(0, .44, seconds) + 7 * profile + 5 * ramp(.5, 1, turn) + 2.5 * front;
     const far = 1 + (Math.min(3.4, portrait) - 1) * (1 - merge);
     const end = chase.back * Math.hypot(1, TEAM_SIDE);
     const radius = (distance + (end - distance) * merge + 3 * Math.sin(Math.PI * merge)) * far;
-    const height = 4.2 - 1.7 * ramp(0, .53, seconds) + 5.5 * profile + 3.5 * turn;
+    const height = 4.2 - 1.7 * ramp(0, .44, seconds) + 5.5 * profile + 3.5 * turn;
     return {
       ahead: Math.cos(angle) * radius, right: side * radius,
       up: (height + (chase.up * .85 - height) * merge) * far,

@@ -253,8 +253,8 @@ export class SpectacleView implements ImpactSink {
     s.keep = this.cutIn.active ? 0 : KEEP * this.held;
     // 발사 준비 동작이 끝날 때까지 분할 화면을 유지해 정면 질주 사이에 마당이 끼지 않게 한다.
     if (this.bridge && !this.cutIn.active) {
-      // 네 칸의 시점을 신수가 활공하기 전에 전투 카메라로 모은다.
-      this.reveal = holdingYard ? 0 : THREE.MathUtils.smoothstep(beastAge ?? 1, 0, this.panels.filter(Boolean).length === 4 ? .52 : .38);
+      // 네 칸이 열리는 후반부는 전투 카메라의 회전과 겹친다.
+      this.reveal = holdingYard ? 0 : THREE.MathUtils.smoothstep(beastAge ?? 1, 0, this.panels.filter(Boolean).length === 4 ? .44 : .38);
       this.bridge = this.reveal < 1;
       this.bridgeTime += dt;
     }
