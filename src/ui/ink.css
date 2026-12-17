@@ -55,6 +55,51 @@ body .hud-tree.glow, body .touch-tree.glow { background: var(--grain), #ffcf3f; 
 @keyframes ink-glow { from { transform: scale(1); box-shadow: var(--drop); } to { transform: scale(1.12) rotate(5deg); box-shadow: 0 0 0 4px #fff3b0, 5px 6px 0 4px rgba(29, 20, 32, 0.85); } }
 body .touch-fire { background: var(--hatch), #ff6a3c; color: #fff6e0; }
 body .touch-fire.charging { background: var(--hatch), #ffb02e; }
+
+/* 세로 터치 공격. 아래 글자는 언어 설정을 따르고 누를 때도 터치 영역은 고정된다. */
+@media (orientation: portrait) {
+  body .touch-fire, body .touch-fire.charging {
+    --fire-face: #f65b30;
+    --fire-shade: #b73128;
+    --fire-rim: #ffc546;
+    flex-direction: column;
+    background:
+      radial-gradient(circle at 50% 39%, transparent 53%, var(--fire-shade) 54%),
+      var(--hatch), var(--fire-face);
+    box-shadow: inset 0 0 0 2px #ffefae, inset 0 0 0 5px var(--fire-rim),
+      inset 0 0 0 8px var(--ink), 0 4px 0 var(--ink), 2px 7px 0 #21172a55;
+    font: italic 1000 18px/22px var(--headline, system-ui, sans-serif);
+    text-transform: uppercase;
+    letter-spacing: .5px;
+    color: #fff7d6;
+    -webkit-text-stroke: 5px var(--ink);
+    paint-order: stroke fill;
+    text-shadow: 0 2px var(--ink);
+  }
+  body .touch-fire::before {
+    content: "";
+    width: 76px; height: 57px; margin: -5px 0 -3px;
+    background: url('./fire.svg') center / contain no-repeat;
+    pointer-events: none;
+  }
+  body .touch-fire.charging {
+    --fire-face: #ffcf34;
+    --fire-shade: #eb7727;
+    --fire-rim: #fff4ac;
+    transform: none;
+    box-shadow: inset 0 0 0 4px var(--fire-rim), inset 0 0 0 8px var(--ink),
+      0 1px 0 var(--ink), 0 0 0 4px #ffdf55, 0 0 14px 5px #ffb52299;
+  }
+  body .touch-fire.charging::before { transform: translateY(2px) rotate(-9deg) scale(.94); }
+  /* 습격 때는 영웅과 포탑의 재사용 대기시간이 화면 아래 한 줄을 차지한다. */
+  body:has(.hud-bottom.raid.fighting) .touch-fire {
+    bottom: calc(112px + env(safe-area-inset-bottom));
+  }
+}
+@media (orientation: portrait) and (max-width: 340px) {
+  body .touch-fire { right: max(8px, env(safe-area-inset-right)); }
+  body .hud-bottom:not(.raid) .hud-slots { gap: 5px; }
+}
 body .touch-stick { background: rgba(245, 232, 202, 0.35); border: 3px solid var(--ink); }
 body .touch-knob { background: var(--paper); border: 3px solid var(--ink); box-sizing: border-box; }
 

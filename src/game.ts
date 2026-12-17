@@ -2218,7 +2218,7 @@ export class Game {
         }
       }
     }
-    this.raidItems.update(dt, r.clock.fighting, sim.time + r.stepper.alpha * r.stepper.step);
+    this.raidItems.update(dt, r.clock.fighting, sim.time + r.stepper.alpha * r.stepper.step, sim);
     const alpha = sim.outcome === 'ongoing' ? r.stepper.alpha : 1;
     this.effects.sync(sim.projectiles.map(p => {
       if (!p.alive || alpha === 1) return p;
