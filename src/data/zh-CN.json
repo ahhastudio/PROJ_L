@@ -629,7 +629,7 @@
   "Breaking terrain sends out a shockwave.": "破坏地形时释放冲击波。",
   "Carried by Sand-Eating Mole King.": "由食沙鼹鼠王携带。",
   "Frost Lord's Scepter": "霜寒领主权杖",
-  "Attacks freeze monsters.": "攻击可冻结怪物。",
+  "Attacks freeze monsters. In raids, the first impact also freezes enemies within 4 m.": "攻击可冻结怪物。防守时，每次攻击首次命中还会冻结周围4米内的敌人。",
   "Carried by Snowman Captain.": "由雪人队长携带。",
   "Frostpeak Gauntlet": "霜峰护手",
   "Now and then, a giant-sized attack.": "偶尔发动巨型攻击。",

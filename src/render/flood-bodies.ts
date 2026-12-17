@@ -7,7 +7,7 @@ const COLS = Math.ceil(WIDTH / BODY) + 4, ROWS = Math.ceil((WIDTH + BACK) / BODY
 /** 한 박자에 실제 위치 쪽으로 당기는 몫(밀려난 몸이 제 몬스터 곁으로 돌아오게) */
 const PULL = .12;
 /** 겹친 만큼 한 번에 풀어내는 몫(한꺼번에 튀지 않게) */
-const RELAX = .9;
+const RELAX = .64;
 /** 한 박자에 흐려지거나 나타나는 양(5박자 = 0.25초) */
 const FADE = .2;
 /** 한 박자에 걸음 빠르기를 실제 걸음 쪽으로 맞추는 몫(작을수록 부드럽다) */
@@ -19,7 +19,7 @@ const STRIDE = .35;
 /** 한 칸에서 살펴보는 몸의 수 상한 */
 const MANY = 12;
 /** 한 박자에 밀어내는 횟수 */
-const PASSES = 1;
+const PASSES = 2;
 /** 앞쪽 이웃 칸: 오른쪽, 아랫줄 왼쪽·가운데·오른쪽 */
 const AHEAD = [1, COLS - 1, COLS, COLS + 1];
 
@@ -46,6 +46,7 @@ export class FloodBodies {
   private readonly od: Float32Array;
   private readonly head = new Int32Array(COLS * ROWS);
   private readonly next: Int32Array;
+  private readonly occupied: Int32Array;
   private first = true;
 
   /** solid(x, d): 그 자리가 벽이면 true. 밀려서 벽 속으로 들어가지 않게 한다. */
@@ -56,6 +57,7 @@ export class FloodBodies {
     this.ox = new Float32Array(count); this.od = new Float32Array(count);
     this.vx = new Float32Array(count); this.vd = new Float32Array(count);
     this.next = new Int32Array(count);
+    this.occupied = new Int32Array(Math.min(count, this.head.length));
   }
 
   step(n: number, xs: Float32Array, ds: Float32Array, alive: Uint8Array): void {
@@ -90,8 +92,14 @@ export class FloodBodies {
     // 3) 겹친 짝을 밀어낸다: 칸마다 같은 칸과 앞쪽 이웃 네 칸만 보아 한 짝을 한 번씩.
     //    한 칸에 몰려도 느려지지 않게 칸마다 앞의 MANY마리만 본다.
     const B2 = BODY * BODY, H = head.length;
+    // 좁아진 간격을 두 번에 나눠 풀어 뒤로 튀지 않게 한다. 두 번째는 빈 칸을 건너뛴다.
+    let used = 0;
     for (let pass = 0; pass < PASSES; pass++) {
-      for (let c = 0; c < H; c++) {
+      const limit = pass === 0 ? H : used;
+      for (let i = 0; i < limit; i++) {
+        const c = pass === 0 ? i : this.occupied[i];
+        if (head[c] < 0) continue;
+        if (pass === 0) this.occupied[used++] = c;
         let ka = 0;
         for (let a = head[c]; a >= 0 && ka < MANY; a = next[a], ka++) {
           const ax = x[a], ad = d[a];

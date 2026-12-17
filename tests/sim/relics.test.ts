@@ -143,6 +143,8 @@ describe('merchant seal and dwarf hammer', () => {
 });
 
 import { RunSim } from '../../src/sim/run';
+import { Population } from '../../src/sim/population';
+import { createProjectile } from '../../src/sim/projectiles';
 import { RaidSim } from '../../src/sim/raid';
 import { applyRelicCooldown } from '../../src/sim/relics';
 import type { ClassId, SimEvent } from '../../src/sim/types';
@@ -257,6 +259,58 @@ describe('유물의 추가 공격과 실제 발동 위치', () => {
       expect(Object.values(p.cooldowns)).toEqual(Array(4).fill(reset ? 0 : 4.5));
     }
   });
+  it('차출된 병사도 유물 추가 피해를 받으며 죽을 때만 보상과 세계 인구를 정산한다', () => {
+    const pop = new Population(data);
+    const sim = new RaidSim(data, 0, 4, null, undefined, pop, { count: 2, map: 'pine_fork' });
+    const stats = computeStats(newProgress(), data);
+    stats.relic!.lightning = 1;
+    const shot = createProjectile(1, 'sword', launch, stats, data.balance, 0);
+    const [a, b] = sim.monsters;
+    b.wx = a.wx + 1; b.wy = a.wy; b.hp = 1000;
+    const before = pop.remaining;
+    const chain = () => {
+      const events: SimEvent[] = [{ type: 'hit', monsterId: a.id, projId: shot.id, damage: 1 }];
+      sim.relics.after(shot, 0, 0, sim.monsters, stats, events, 0);
+      return events.filter(e => e.type === 'kill');
+    };
+    expect(pop.inField(b.worldId!)).toBe(false);
+    expect(chain()).toHaveLength(0);
+    expect(b.alive).toBe(true);
+    expect(b.hp).toBeLessThan(1000);
+    expect(pop.remaining).toBe(before);
+    b.hp = 1;
+    expect(chain()).toMatchObject([{ monsterId: b.id, gold: b.gold }]);
+    expect(chain()).toHaveLength(0);
+    expect(pop.remaining).toBe(before - 1);
+  });
+
+  it('습격 빙결은 첫 적이 즉사해도 주변에 한 번만 퍼지며 보스와 대기열은 제외한다', () => {
+    const sim = new RaidSim(data, 0, 3, null, undefined, undefined, { count: 6 });
+    const stats = computeStats(newProgress(), data);
+    stats.relic!.freeze = 1.2;
+    const shot = createProjectile(1, 'sword', launch, stats, data.balance, 0);
+    const [dead, close, far, boss, queued, next] = sim.monsters;
+    for (const m of sim.monsters) { m.wx = 0; m.wy = 30; }
+    dead.alive = false;
+    close.wx = 4; far.wx = 4.1; boss.boss = true; queued.queued = true; next.wx = 5;
+    const events: SimEvent[] = [];
+    for (const m of [dead, next]) {
+      events.push({ type: 'hit', monsterId: m.id, projId: shot.id, damage: 1 });
+      sim.relics.after(shot, 0, 0, sim.monsters, stats, events, events.length - 1);
+    }
+    expect(close.frozen).toBe(1.2);
+    expect(next.frozen).toBe(1.2);
+    for (const m of [dead, far, boss, queued]) expect(m.frozen).toBeFalsy();
+    expect(events.filter(e => e.type === 'relic' && e.radius === 4)).toHaveLength(1);
+  });
+
+  it('들판의 빙결은 기존대로 직접 맞은 적에게만 적용된다', () => {
+    const f = fight('sword', { freeze: 1.2 }, [[7, 0, 1000], [7, 3.9, 1000]]);
+    f.step(15);
+    expect(f.monsters[0].frozen).toBeGreaterThan(0);
+    expect(f.monsters[1].frozen).toBeFalsy();
+  });
+
   it('습격에서 두 기사가 지원하고 얼어붙은 몬스터는 멈췄다가 풀린다', () => {
     const sim = new RaidSim(data, 0, 13);
     const stats = computeStats(newProgress(), data);

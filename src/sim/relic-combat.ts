@@ -10,6 +10,7 @@ type BreakTerrain = (p: Projectile, from: number, x: number, broken: (at: Spot) 
 
 const ECHO_DELAY = 0.17, GIANT_SIZE = 1.8, GIANT_POWER = 1.5;
 const FLAME_STEP = 5, BURN_INTERVAL = 0.18, FUSE = 0.32;
+const RAID_FROST_RADIUS = 4;
 const HOPS = 3, CHAIN_RANGE = 7, STREAK = 12, STREAK_GAP = 1.2;
 /** 최대 연쇄 거리만큼만 판정 대상을 넓힌다. 유물이 없으면 기존 범위를 유지한다. */
 export function relicReach(stats: PartyStats, radius: number): number {
@@ -27,7 +28,7 @@ function cue(out: Cues, kind: RelicCue['kind'], at: Spot, radius: number, target
 
 // 추가 피해는 다시 유물을 발동시키지 않는다. 관문과 마왕은 본체가 직접 맞혀야 한다.
 function targetable(m: Monster): boolean {
-  return m.alive && !m.blocksRoad && m.type !== 'demonLord';
+  return m.alive && !m.queued && !m.blocksRoad && m.type !== 'demonLord';
 }
 function mobile(m: Monster): boolean {
   return targetable(m) && !m.boss && m.type !== 'chest' && m.type !== 'miniboss' &&
@@ -35,7 +36,14 @@ function mobile(m: Monster): boolean {
 }
 function harm(m: Monster, power: number, p: Projectile, stats: PartyStats, out: Cues): void {
   if (!targetable(m) || power <= 0) return;
-  if (m.population && m.worldId !== undefined && !m.visitor && !m.population.inField(m.worldId)) { m.alive = false; return; }
+  if (m.population && m.worldId !== undefined) {
+    // 차출된 습격병도 방문객처럼 들판에서만 빠져 있다. 실제 처치는 killMonster에서 정산한다.
+    const away = m.visitor || m.key.startsWith('raid:');
+    if (!(away ? m.population.alive(m.worldId) : m.population.inField(m.worldId))) {
+      m.alive = false;
+      return;
+    }
+  }
   const damage = Math.min(m.hp, power * relicHitMult(stats.relic, p.id, m));
   m.hp -= damage;
   if (m.hp <= 0) killMonster(m, p.cls, stats, out);
@@ -65,6 +73,7 @@ export class RelicCombat {
   private streak = 0;
   private gap = 0;
   private knightWait = 0;
+  private readonly frostShots = new WeakSet<Projectile>();
   private readonly frozen = new Set<Monster>();
   constructor(private readonly raid?: Monster[]) {}
 
@@ -192,7 +201,7 @@ export class RelicCombat {
     for (let i = start; i < end; i++) {
       const e = out[i];
       if (e.type !== 'hit' && e.type !== 'explode') continue;
-      const hit = e.type === 'hit' ? near.find(m => m.id === e.monsterId) : undefined;
+      const hit = e.type === 'hit' ? (this.raid?.[e.monsterId] ?? near.find(m => m.id === e.monsterId)) : undefined;
       const pos = e.type === 'explode' ? point(p, e.d, e.x) : hit;
       if (!pos) continue;
       if (hit?.blocksRoad && !hit.alive && r.quake) {
@@ -200,6 +209,17 @@ export class RelicCombat {
         splash(near, pos, 6, power * r.quake, p, stats, out);
       }
       if (r.freeze) {
+        // 습격은 첫 타격이 즉사여도 주위에 냉기를 남긴다. 관통·폭발이 겹쳐도 한 발에 한 번.
+        if (this.raid && !this.frostShots.has(p)) {
+          this.frostShots.add(p);
+          let spread = false;
+          for (const m of near) {
+            if (m === hit || m.frozen || !mobile(m) || dist(pos, m) > RAID_FROST_RADIUS) continue;
+            this.freeze(m, r.freeze, out, false);
+            spread = true;
+          }
+          if (spread) cue(out, 'freeze', pos, RAID_FROST_RADIUS);
+        }
         if (hit) this.freeze(hit, r.freeze, out);
         else if (e.type === 'explode') for (const m of near) {
           if (dist(pos, m) <= e.radius + m.radius && projectileHeight(p, e.d) <= e.radius + m.height) this.freeze(m, r.freeze, out);
@@ -239,9 +259,9 @@ export class RelicCombat {
     }
   }
 
-  private freeze(m: Monster, seconds: number, out: Cues): void {
+  private freeze(m: Monster, seconds: number, out: Cues, show = true): void {
     if (!mobile(m)) return;
-    if (!m.frozen) cue(out, 'freeze', m, m.radius + 0.6);
+    if (show && !m.frozen) cue(out, 'freeze', m, m.radius + 0.6);
     m.frozen = seconds;
     this.frozen.add(m);
   }

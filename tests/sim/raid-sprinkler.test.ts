@@ -100,6 +100,21 @@ describe('스프링클러', () => {
     expect(dry).toBeGreaterThan(0);
     expect(lost(1) / dry).toBeCloseTo(1 + S.bonus, 2);
   });
+  it('긴 성역도 습격에서는 배치 반경까지 보이고 그 밖의 악마를 태우지 않는다', () => {
+    const stats = party({});
+    stats.active.push('priest');
+    stats.priest.reach = 2500;
+    const range = data.balance.raid.placeRange;
+    const { sim, m, spot } = setup(stats, {}, [0, range + 12]);
+    m.demonic = true;
+    sim.fire(stats, { ox: 0, oy: 0, bearing: sim.bearing + Math.PI, chargeRatio: 1, pitch: 0 });
+    expect(sim.step(stats, DT)).toContainEqual({ type: 'sanctuary', reach: range });
+    expect(m.hp).toBe(HP);
+    [m.wx, m.wy] = spot(0, range - 2);
+    sim.step(stats, DT);
+    expect(m.hp).toBeLessThan(HP);
+    expect(stats.priest.reach).toBe(2500);
+  });
   it('젖은 악마는 성역에도 더 많이 탄다', () => {
     const lost = (level: number) => {
       const base = party({ sprinkler: level });
