@@ -27,6 +27,7 @@ export type Anim = 'idle' | 'charge' | 'attack' | 'hit' | 'death' | 'walk' | 'sw
 export interface Actor {
   object: THREE.Object3D;
   play(anim: Anim, loop?: boolean): void;
+  resetPreview?(): void;
   update(dt: number, pose?: MotionSample): void;
   /** 걷는 속도(m/s): 걸음 빠르기를 맞춘다. */
   setWalkSpeed?(v: number): void;
@@ -741,6 +742,12 @@ class GlbActor implements Actor {
     if (this.shot === 'hit' && !this.tpl.clips.has('hit')) return;
     this.shot = null;
     this.pose.rotation.x = 0;
+  }
+
+  resetPreview(): void {
+    this.revive();
+    this.clock = 0;
+    this.mixer.setTime(0);
   }
 
   private revive(): void {

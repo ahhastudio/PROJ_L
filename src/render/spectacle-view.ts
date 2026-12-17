@@ -16,6 +16,9 @@ import { ChargeFx } from './charge-fx';
 import { CUTIN_LAYER, CutInRenderer, cutActProgress, orderCutCast } from './cut-in';
 import type { ImpactSink } from './effects';
 import { MAX_CUT_SLIVERS, ScreenFx, coversScene, srgbColor } from './screen-fx';
+import { activeBoard } from '../storyboard/tracks';
+import { cutFrames } from '../storyboard/framing';
+import { GUARDIAN_ENTRY } from './squad-cut';
 import type { Stage } from './scene';
 
 const FLASH_DECAY = 7;          // 1/초
@@ -47,6 +50,7 @@ export class SpectacleView implements ImpactSink {
   /** 컷인 동안(그리고 그 뒤 잠깐) 차지 연출을 붙잡아 둔다 */
   private held = 0;
   private heldRatio = 0;
+  private readonly cast: ClassId[] = [];
   private readonly cutActors: Actor[] = [];
   private readonly cutObjects: THREE.Object3D[] = [];
   private speed = 0;
@@ -148,6 +152,7 @@ export class SpectacleView implements ImpactSink {
   launch(ratio: number, union: readonly ClassId[] = [], open: readonly ClassId[] = [], levels?: SpiritLevels): boolean {
     this.cutRenderer.spiritLevels = levels;
     this.panels.length = 0;
+    this.cast.length = 0;
     this.soloProgress = 1;
     this.bridgeTime = this.reveal = 0;
     this.bridge = false;
@@ -165,6 +170,7 @@ export class SpectacleView implements ImpactSink {
       cast.sort((a, b) => front.indexOf(a.cls) - front.indexOf(b.cls));
     }
     for (const m of cast) {
+      this.cast.push(m.cls);
       const i = this.cutObjects.length;
       this.screen.state.cutColors[i].set(this.t.colors[m.cls]);
       if (cast.length === 4) srgbColor(GUARDIANS[m.cls][1], this.screen.state.squadLight[i]);
@@ -189,6 +195,7 @@ export class SpectacleView implements ImpactSink {
       const hero = this.party.members.find(m => m.cls === main && m.visible && !m.cleaning);
       if (hero) {
         this.soloProgress = 0;
+        this.cast.push(main);
         this.panels.push(main);
         this.cutObjects.push(hero.actor.object);
         this.screen.state.cutColors[0].set(this.t.colors[main]);
@@ -302,9 +309,11 @@ export class SpectacleView implements ImpactSink {
     if (solo || ((this.cutIn.active || this.bridge) && redraw)) {
       this.firstCutFrame = false;
       try {
+        const at = solo ? this.soloProgress : this.squadTransition ? 1 : this.cutIn.progress;
+        cutFrames(this.screen.frames,activeBoard,this.cast,this.stage.camera.aspect<1,at*1000,this.panels,solo || t>=GUARDIAN_ENTRY);
         this.cutActors.forEach((a, i) => a.setCutPose?.(t, i, this.cutActors.length));
         this.cutRenderer.render(this.cutObjects, t, this.party.members.map((m) => m.actor.object), this.panels,
-          this.screen.state.squadHands, this.bridge ? this.livePack : undefined, this.reveal);
+          this.screen.state.squadHands, this.bridge ? this.livePack : undefined, this.reveal, this.screen.frames);
       } finally {
         for (const a of this.cutActors) a.setCutPose?.(null);
       }

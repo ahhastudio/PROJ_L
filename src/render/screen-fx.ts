@@ -49,6 +49,11 @@ const FRAG = /* glsl */ `
 varying vec2 vUv;
 uniform vec2 uRes;
 uniform vec4 uSquadHands[4];
+uniform vec4 uFrame[4];
+#ifdef EDIT_BOARD
+uniform bool uPick;
+float picked = 0.;
+#endif
 uniform vec3 uSquadLight[4];
 uniform float uCutProgress;
 uniform float uTime, uFocus, uSpeed, uDark, uFlash, uPulse, uGather, uEdge, uDpr, uCutN, uCutOut;
@@ -240,6 +245,9 @@ void main() {
     }
   }
   gl_FragColor = acc;
+#ifdef EDIT_BOARD
+  if (uPick) gl_FragColor = vec4(picked/8.,0.,0.,1.);
+#endif
 }`;
 
 export class ScreenFx {
@@ -253,21 +261,23 @@ export class ScreenFx {
     cutColors: [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()],
     keep: 0, keepRect: new THREE.Vector4(0.25, 0.3, 0.25, 0.35),
   };
+  readonly frames = Array.from({length: 4}, () => new THREE.Vector4(0,0,1,0));
   readonly mesh: THREE.Mesh;
   private readonly mat: THREE.ShaderMaterial;
   private readonly size = new THREE.Vector2();
   private time = 0;
 
-  constructor(private readonly renderer: THREE.WebGLRenderer, scene: THREE.Scene, cut: THREE.WebGLRenderTarget) {
+  constructor(private readonly renderer: THREE.WebGLRenderer, scene: THREE.Scene, cut: THREE.WebGLRenderTarget, editor = false) {
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG,
+      defines: editor ? { EDIT_BOARD: 1 } : {},
       uniforms: {
         uRes: { value: new THREE.Vector2(1280, 720) }, uTime: { value: 0 },
         uFocus: { value: 0 }, uGather: { value: 0 }, uEdge: { value: 0 }, uDpr: { value: 1 }, uSpeed: { value: 0 }, uDark: { value: 0 }, uFlash: { value: 0 }, uPulse: { value: 0 },
         uTint: { value: new THREE.Vector3() }, uFlashColor: { value: new THREE.Vector3() },
         uGrade: { value: new THREE.Vector3(0.05, 0.02, 0.1) },
         uSquadHands: { value: this.state.squadHands }, uSquadLight: { value: this.state.squadLight },
-        uCutProgress: { value: 0 },
+        uCutProgress: { value: 0 }, uFrame: { value: this.frames }, uPick: { value: false },
         uCutN: { value: 0 }, uCutOut: { value: 0 }, uCutAppear: { value: new THREE.Vector4() },
         uCutCol: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
         uCutTex: { value: cut.texture }, uCutDepth: { value: cut.depthTexture },
@@ -281,6 +291,21 @@ export class ScreenFx {
     this.mesh.renderOrder = 10000;
     this.mesh.visible = false;
     scene.add(this.mesh);
+  }
+
+  // 편집기에서만 손가락 아래의 불투명한 배우를 읽는다. 조합에 따라 겹치는 순서도 그대로 따른다.
+  pick(camera: THREE.Camera, x: number, y: number): number {
+    const r = this.renderer, pixel = new Uint8Array(4), gl = r.getContext();
+    const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    this.mat.uniforms.uPick.value = true;
+    try {
+      r.render(this.mesh,camera);
+      gl.readPixels(Math.min(w-1,Math.floor(x*w)),Math.min(h-1,Math.floor((1-y)*h)),1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+      return Math.round(pixel[0]*8/255)-1;
+    } finally {
+      this.mat.uniforms.uPick.value = false;
+      r.render(this.mesh,camera);
+    }
   }
 
   /** 셰이더를 미리 컴파일해 처음 켤 때 멈칫하지 않게 한다. */

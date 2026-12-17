@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#12141b">
+  <title>Lazy Hero · 콘티 편집실</title>
+</head>
+<body>
+  <header>
+    <a href="./cutscenes.html" title="컷씬 모아보기"><img src="./src/ui/title/logo.webp" alt="Lazy Hero"></a>
+    <h1>콘티 편집실</h1><span id="saved" role="status">불러오는 중</span>
+    <div class="spacer"></div>
+    <button id="undo" title="실행 취소 (Ctrl Z)" aria-label="실행 취소">↶</button>
+    <button id="redo" title="다시 실행 (Ctrl Shift Z)" aria-label="다시 실행">↷</button>
+    <button id="read">가져오기</button><input id="file" type="file" accept="application/json,.json" hidden>
+    <button id="save">JSON 내보내기</button>
+    <button class="gold" id="apply">게임에 적용</button>
+  </header>
+  <main>
+    <section id="work">
+      <div class="toolbar">
+        <nav id="modes" aria-label="장면 선택"></nav>
+        <select id="cast" aria-label="등장 영웅"></select>
+        <select id="main" aria-label="주인공"></select>
+        <div class="spacer"></div>
+        <button id="compare" aria-pressed="false">원본 보기</button>
+        <nav id="aspect" aria-label="화면 방향">
+          <button aria-pressed="true"><i></i>가로</button>
+          <button aria-pressed="false"><i></i>세로</button>
+        </nav>
+      </div>
+      <div id="desk">
+        <div id="screen">
+          <canvas id="view" aria-label="콘티 미리보기"></canvas>
+          <div id="grid" hidden></div>
+          <span id="original" hidden>원본</span>
+        </div>
+        <div id="loading" role="status">게임 모델을 불러오는 중…</div>
+      </div>
+      <section id="transport">
+        <div id="player">
+          <button id="start" title="처음으로" aria-label="처음으로">|◀</button>
+          <button id="prev" title="이전 프레임 (←)" aria-label="이전 프레임">◀</button>
+          <button class="gold" id="play" title="재생 / 정지 (Space)" aria-label="재생">▶</button>
+          <button id="next" title="다음 프레임 (→)" aria-label="다음 프레임">▶</button>
+          <output id="time"></output>
+          <select id="speed" aria-label="재생 속도"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option></select>
+          <div class="spacer"></div>
+          <label><input type="checkbox" id="loop"> 반복</label>
+          <label><input type="checkbox" id="guide"> 안내선</label>
+          <button id="add" title="선택한 대상의 현재 구도를 저장 (K)">◇ 키 추가</button>
+        </div>
+        <div id="timeline">
+          <div id="ticks"></div><div id="rail"></div>
+          <input type="range" id="seek" min="0" max="1000" step="1" aria-label="콘티 시간">
+          <div id="keys"></div><div id="cursor"></div>
+        </div>
+        <div id="beats"></div>
+      </section>
+    </section>
+    <aside>
+      <section>
+        <h2>편집 대상 <small id="count"></small></h2>
+        <div id="layers"></div>
+      </section>
+      <section>
+        <h2>구도 <button id="reset" title="현재 시점에 기본 구도 저장">기본값</button></h2>
+        <div id="fields"></div>
+        <div class="keyrow"><button id="back" aria-label="이전 키">‹</button><span id="keyState"></span><button id="forward" aria-label="다음 키">›</button><button id="remove">키 삭제</button></div>
+      </section>
+      <section class="tip">
+        <strong>콘티 잡는 법</strong>
+        <p>화면에서 대상을 끌고 휠로 크기를 바꿔요. 조절할 때마다 현재 시점에 키가 생겨요.</p>
+        <p>시작 구도를 유지하려면 먼저 <b>◇ 키 추가</b>를 누른 뒤 다른 시점에서 움직여 보세요.</p>
+        <p id="note"></p>
+      </section>
+      <footer><button id="clearTrack">선택 대상 키 모두 삭제</button><a href="./cutscenes.html">컷씬 모아보기 ↗</a></footer>
+    </aside>
+  </main>
+  <dialog id="applyDialog">
+    <h2>게임에 적용</h2>
+    <p>저장된 모든 장면을 이 브라우저의 게임과 컷씬 갤러리에 적용해요. 이미 열려 있는 화면은 새로고침해 주세요.</p>
+    <p>다른 기기로 옮기거나 배포할 때는 JSON을 내보내세요. 게임 진행도는 바뀌지 않아요.</p>
+    <div><button id="unapply">적용 해제</button><button id="cancel">취소</button><button class="gold" id="confirm">이 브라우저에 적용</button></div>
+  </dialog>
+  <div id="notice" role="status" hidden></div>
+  <script type="module" src="./src/storyboard/editor.ts"></script>
+</body>
+</html>

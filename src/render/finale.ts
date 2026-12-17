@@ -1,3 +1,5 @@
+import { frameScene } from '../storyboard/framing';
+import { activeBoard, sample, track } from '../storyboard/tracks';
 import { tr } from '../i18n';
 import * as T from 'three';
 import type { SoundOutput } from '../audio/mixer';
@@ -96,6 +98,7 @@ export class Finale {
     if (!this.won || t < COLLAPSE) {
       this.scene = this.lord.scene;
       this.lord.update(Math.max(0, hall), dt, this.won, cam);
+      if (this.won) frameScene(cam,sample(activeBoard.tracks[track('ending',cam.aspect<1,'camera')],1000*hall/(COLLAPSE-ENTER_HALL)));
     } else if (end < 0) {
       this.scene = this.stage.scene;
       const e = this.data.balance.ending, k = (t - COLLAPSE) / e.collapseSeconds;
