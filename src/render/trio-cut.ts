@@ -59,6 +59,10 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
     float bank = sin(pass*3.14159);
     face += vec2(side*pass*(.55*max(1.,aspect)+.74),.128*bank-.16*pass);
     scale *= 1.+.23*bank;
+    vec4 layoutKey = uFrame[i];
+    face += layoutKey.xy*uRes/min(uRes.x,uRes.y);
+    scale *= layoutKey.z;
+    mat2 spin = turn2(layoutKey.w);
     vec2 offset = p-face;
     float rim = length(offset)/scale;
     c += (.23+drive*.25)*(col+.18)*exp(-5.*rim);
@@ -68,12 +72,12 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
     c += (col+.34)*bank*line*step(.58,hash(row+float(i)))
        *smoothstep(.05,.35,-offset.x*side)*(1.-smoothstep(.1,.42,abs(offset.y)))
        *(1.-smoothstep(.28,1.14,abs(offset.x)));
-    vec2 tile = turn2(side*.32*bank)*offset/scale;
+    vec2 tile = turn2(side*.32*bank)*offset*spin/scale;
     c = portrait(c,tile+vec2(.5,.55),float(i),col,1.);
 
     // 손에서 터지는 두 번의 교차 타격. 궤적은 화면 양쪽에 남는다.
     if (i<2) {
-      vec2 fist = face+scale*vec2(-side*.17,-.175);
+      vec2 fist = face+scale*spin*vec2(-side*.17,-.175);
       vec2 v = p-fist;
       float time = smoothstep(-.027,.103,phase);
       float power = sin(3.14159*time);
@@ -86,6 +90,8 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
   }
 
   // 앞선 두 색이 마지막 주먹 앞으로 휘어들어 한 덩어리가 된다.
+  vec2 last = vec2(0.,.018+.104*tall);
+  focus = last + uFrame[2].xy*uRes/min(uRes.x,uRes.y) + turn2(uFrame[2].w)*(focus-last)*uFrame[2].z;
   vec2 q = p-focus;
   for (int i=0;i<2;i++) {
     float side = i==0 ? -1. : 1.;

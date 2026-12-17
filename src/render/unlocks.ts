@@ -1,3 +1,5 @@
+import { frameScene } from '../storyboard/framing';
+import { activeBoard, sample, track, type Board } from '../storyboard/tracks';
 import { tr } from '../i18n';
 import * as T from 'three';
 import { BEASTS, BeastPack } from './beasts';
@@ -10,7 +12,8 @@ import type { SoundOutput } from '../audio/mixer';
 import { CLASS_LABEL } from '../ui/hud';
 import { GUARDIANS, drawSeals } from '../ui/seals';
 
-const AWAKEN_SECONDS = 3.6, HIRE_SECONDS = 1.92;
+export const AWAKEN_SECONDS = 3.6;
+const HIRE_SECONDS = 1.92;
 
 export type Reveal = { kind: 'hire' | 'guardian'; cls: ClassId };
 
@@ -135,30 +138,38 @@ export class Unlocks {
       this.world.update(0, 0);
       if ((t < jump && hero.stepped) || (t - dt < land && t >= land)) this.audio.play('step', .38);
     } else {
-      const seconds = Math.min(.995, t / this.duration) * SOLO_SECONDS;
-      const level = this.levels?.[cls] ?? 5;
-      const center = BEASTS[cls].y * .8 + (cls === 'sword' || cls === 'priest' ? 1.84 : .3);
-      const z = .8 - 1.6 * seconds / SOLO_SECONDS;
-      const tan = Math.tan(cam.fov * Math.PI / 360);
-      if (level < 5) {
-        // Bring the small face around from three-quarter view. Frame the wings by width on phones.
-        const k = T.MathUtils.smoothstep(t, .14, this.duration);
-        const angle = 1.17 - .88*k;
-        const span = cls === 'mage' ? 4.1 + 2.92*(level-1) : 3.5 + 1.52*(level-1);
-        const radius = Math.max((3.1 + .93*level)*(cls === 'mage' ? 1.24 : 1), span/(1.35*cam.aspect)) / tan;
-        cam.position.set(Math.sin(angle)*radius, center+.21*radius, z-Math.cos(angle)*radius);
-        cam.lookAt(0, center-.14*tan*radius, z);
-      } else {
-        const c = beastCamera(seconds, [cls]);
-        const far = (cls === 'mage' ? 1.32 : 1.48) * Math.max(1, .87 / cam.aspect);
-        const swing = -.45 - 1.12 * T.MathUtils.smoothstep(t, .22, this.duration);
-        cam.position.set((c.right * Math.cos(swing) + c.ahead * Math.sin(swing)) * far, c.up * far,
-          (c.right * Math.sin(swing) - c.ahead * Math.cos(swing)) * far);
-        cam.lookAt(0, center - .14*tan*Math.hypot(c.right,c.ahead)*far, z);
-      }
-      cam.updateMatrixWorld(); // 카메라는 별도 배경이 아닌 본 장면에 붙어 있다.
-      this.pack.update(beastPhase(seconds, 1), t, 0, 0, false);
+      showGuardian(this.pack,cam,cls,t,this.duration,this.levels,activeBoard);
       if (t - dt < .51 && t >= .51) this.audio.play('assemble', .46);
     }
+  }
+}
+
+export function showGuardian(pack: BeastPack, cam: T.PerspectiveCamera, cls: ClassId, t: number,
+                             duration: number, levels: SpiritLevels | undefined, board: Board) {
+  const seconds = Math.min(.995, t / duration) * SOLO_SECONDS;
+  const level = levels?.[cls] ?? 5;
+  const center = BEASTS[cls].y * .8 + (cls === 'sword' || cls === 'priest' ? 1.84 : .3);
+  const z = .8 - 1.6 * seconds / SOLO_SECONDS;
+  const tan = Math.tan(cam.fov * Math.PI / 360);
+  if (level < 5) {
+    // Bring the small face around from three-quarter view. Frame the wings by width on phones.
+    const k = T.MathUtils.smoothstep(t, .14, duration);
+    const angle = 1.17 - .88*k;
+    const span = cls === 'mage' ? 4.1 + 2.92*(level-1) : 3.5 + 1.52*(level-1);
+    const radius = Math.max((3.1 + .93*level)*(cls === 'mage' ? 1.24 : 1), span/(1.35*cam.aspect)) / tan;
+    cam.position.set(Math.sin(angle)*radius, center+.21*radius, z-Math.cos(angle)*radius);
+    cam.lookAt(0, center-.14*tan*radius, z);
+  } else {
+    const c = beastCamera(seconds, [cls]);
+    const far = (cls === 'mage' ? 1.32 : 1.48) * Math.max(1, .87 / cam.aspect);
+    const swing = -.45 - 1.12 * T.MathUtils.smoothstep(t, .22, duration);
+    cam.position.set((c.right * Math.cos(swing) + c.ahead * Math.sin(swing)) * far, c.up * far,
+      (c.right * Math.sin(swing) - c.ahead * Math.cos(swing)) * far);
+    cam.lookAt(0, center - .14*tan*Math.hypot(c.right,c.ahead)*far, z);
+  }
+  cam.updateMatrixWorld(); // 카메라는 별도 배경이 아닌 본 장면에 붙어 있다.
+  pack.update(beastPhase(seconds, 1), t, 0, 0, false);
+  if (level === 5) {
+    frameScene(cam,sample(board.tracks[track('awaken',cam.aspect<1,cls)],1000*t/duration));
   }
 }

@@ -22,6 +22,9 @@ vec3 portrait(vec3 bg, vec2 uv, float slot, vec3 tint, float opacity) {
   edge = max(edge, max(texture2D(uCutTex,tc+vec2(d.x,-d.y)).a,texture2D(uCutTex,tc+vec2(-d.x,d.y)).a));
   float weight = opacity * smoothstep(.015, mix(.17, .042, veil), uv.y)
     * smoothstep(0.012, 0.034, min(box.x,box.y));
+#ifdef EDIT_BOARD
+  if (body.a*weight > .18) picked = 1.+slot;
+#endif
   vec3 f = toSRGB(body.rgb / max(0.01,body.a));
   f = mix(f, f*f*(3.0-2.0*f), 0.35);
   // 동료는 원래 직업색 위에 푸른 역광이 번지는 영체로 보인다.
@@ -81,7 +84,11 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   front += vec2(-.018,.008)*press + vec2(.012,.006)*hit;
   // 팔을 짧게 내민 자세에서는 몸도 함께 조금 더 다가간다.
   front.x -= clamp(uSquadHands[0].x+.13,0.,.045)*press*wide;
-  vec2 palm = front + uSquadHands[0].xy*frontSize;
+  vec2 canvasSize = uRes/min(uRes.x,uRes.y);
+  mat2 turn = turn2(uFrame[0].w);
+  front += uFrame[0].xy*canvasSize;
+  frontSize *= uFrame[0].z;
+  vec2 palm = front + turn*uSquadHands[0].xy*frontSize;
   vec2 joint = palm + vec2(-.086,-.032)*press;
   // 뒷사람은 앞사람 어깨 너머로 몸을 기울인다. 실제 손 위치에 맞춰 몸 전체만 이동한다.
   mat2 lean = turn2((.234-.136*tall)*enter);
@@ -90,6 +97,9 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   vec2 contact = joint - grip*rearSize - vec2(.061,0.);
   vec2 rear = mix(home,clamp(contact,home-vec2(.019,.024),home+vec2(.026,.018)),press);
   rear -= vec2(.085,.056)*(1.-enter);
+  rear += uFrame[1].xy*canvasSize;
+  lean = turn2(uFrame[1].w)*lean;
+  rearSize *= uFrame[1].z;
   vec2 lower = rear + lean*uSquadHands[1].xy*rearSize;
   vec2 upper = rear + lean*uSquadHands[1].zw*rearSize;
   vec2 q = p-joint;
@@ -121,7 +131,7 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   float link = smoothstep(.41,.6,t)*(1.-fire);
   c = mix(c,ink+.08*cold,.46*link*smoothstep(.08,.27,stream));
   c += (ice+.14)*stream*link;
-  c = portrait(c,(p-front)/frontSize+.5,0.,a,1.);
+  c = portrait(c,(p-front)*turn/frontSize+.5,0.,a,1.);
   // 테두리에서만 몇 획이 인물 위로 넘어온다. 두 얼굴과 손은 비워 둔다.
   vec2 frame = abs(uv-.5)*2.;
   float rim = smoothstep(.69,.99,max(frame.x,frame.y));

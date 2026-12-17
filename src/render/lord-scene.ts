@@ -220,11 +220,25 @@ export class LordScene {
     }
   }
 
-  update(t: number, dt: number, win: boolean, cam: T.PerspectiveCamera): void {
+  /** 콘티에서 뒤로 이동해도 앞서 재생한 피격 자세와 광선 회전을 물려받지 않는다. */
+  previewAt(t: number, cam: T.PerspectiveCamera): void {
+    this.hit = false;
+    this.actor.resetPreview?.();
+    this.actor.play('rest');
+    this.actor.update(.45 + Math.min(t,.64));
+    if (t >= .64) {
+      this.actor.play('idle');
+      this.actor.update(Math.min(t,LORD_HIT)-.64);
+    }
+    if (this.shot) this.shot.anim[0].rotation.z = 6 * (Math.min(t,LORD_HIT)+Math.max(0,t-LORD_HIT-.13));
+    this.update(t,0,true,cam,Math.max(0,t-LORD_HIT)*.045);
+  }
+
+  update(t: number, dt: number, win: boolean, cam: T.PerspectiveCamera, poseDt?: number): void {
     const h = t - LORD_HIT, body = this.actor.object;
     if (win && h >= 0 && !this.hit) { this.hit = true; this.actor.play('hit', false); }
     if (win && t >= .64 && !this.hit) this.actor.play('idle');
-    this.actor.update(this.hit ? dt * .045 : dt);
+    this.actor.update(poseDt ?? (this.hit ? dt * .045 : dt));
     this.face.draw(win ? h : -1);
     const stand = win ? ease(t, .61, 1.23) : 0;
     body.position.y = 3.3 * (1 - stand);

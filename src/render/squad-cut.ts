@@ -73,7 +73,8 @@ vec4 soloCut(vec4 acc, vec2 uv, float aspect, float t) {
   acc = over(acc,min(c,vec3(1.)),smoothstep(-.003,.003,edge)*enter*(1.-leave));
   // 좁은 화면에서는 날개가 렌더 타깃 끝에 닿아도 화면 안쪽에 잘린 단면이 생기지 않는다.
   float scale = mix(1.04,.78+.17*rush,smoothstep(.7,1.2,aspect));
-  vec2 tc = local/(scale+.44*leave)+.5;
+  vec2 size = vec2(aspect,1.);
+  vec2 tc = ((local-uFrame[0].xy)*size)*turn2(uFrame[0].w)/size/((scale+.44*leave)*uFrame[0].z)+.5;
   vec4 actor = texture2D(uCutTex,clamp(tc,0.,1.));
   float mask = 1.-smoothstep(.485,.5,max(abs(tc.x-.5),abs(tc.y-.5)));
   vec3 body = toSRGB(actor.rgb/max(.01,actor.a));
@@ -108,6 +109,11 @@ vec3 squadCut(vec2 uv, float aspect, float t) {
   float scale = mix(1.18+.07*charge+zoom*shout+.04*cry,1.09+.19*rush,beast);
   vec2 point = p + vec2(.005*sin(157.*t+slot),.007*cos(173.*t+slot))*cry;
   point = mix(point, local, beast);
+  if (!joinedSquad(t)) {
+    vec2 size = vec2(max(aspect,1.),max(1.,1./aspect));
+    vec2 unit = mix(vec2(1.),size,beast);
+    point = ((point*unit-uFrame[i].xy*size)*turn2(uFrame[i].w))/unit/uFrame[i].z;
+  }
   float faceY = mix(.54,.5,max(shout,beast));
   if (!joinedSquad(t)) {
     vec3 portraitColor = portrait(c,point/scale+vec2(.5,faceY),slot,col,1.);

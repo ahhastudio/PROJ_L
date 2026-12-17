@@ -10,6 +10,7 @@ import type { Stage } from './scene';
 import { SQUAD_CUT, TRIO_STRIKES } from '../spectacle';
 import { GUARDIAN_ENTRY, GUARDIAN_PUNCH } from './squad-cut';
 import { BEASTS, BeastPack } from './beasts';
+import { framePanel } from '../storyboard/framing';
 import { toonTarget } from './toon';
 
 /** 컷인 카메라만 보는 층(배우와 빛에 더 켠다). */
@@ -96,7 +97,7 @@ export class CutInRenderer {
   }
 
   /** objects[i]를 칸 i에 그린다. t: 컷인 진행 0..1(천천히 다가간다). party: 칸에 끼어들지 않게 숨길 파티 모두. */
-  render(objects: readonly THREE.Object3D[], t: number, party: readonly THREE.Object3D[] = objects, panels: readonly (ClassId | undefined)[] = [], palms?: THREE.Vector4[], live?: BeastPack, reveal = 0): void {
+  render(objects: readonly THREE.Object3D[], t: number, party: readonly THREE.Object3D[] = objects, panels: readonly (ClassId | undefined)[] = [], palms?: THREE.Vector4[], live?: BeastPack, reveal = 0, frames?: THREE.Vector4[]): void {
     const r = this.stage.renderer;
     const scene = this.stage.scene;
     const n = Math.min(MAX_TILES, objects.length);
@@ -171,11 +172,14 @@ export class CutInRenderer {
           this.target.scissor.set(x * left, (h - y) * left, W - w * left, H - h * left);
           r.setRenderTarget(this.target);
           if (target) this.matchFlight(cls, target, reveal);
+          if (frames) framePanel(this.frontal,frames[i]);
           const p = this.frontal.projectionMatrix.elements, end = this.stage.camera.projectionMatrix.elements;
           const crop = .5 * (1.09 + .19*k + .07*follow);
           p[0] = THREE.MathUtils.lerp(p[0] * crop, end[0], reveal);
           p[5] = THREE.MathUtils.lerp(p[5] * crop, end[5], reveal);
-          p[8] = (i % 2 ? -.5 : .5) * left;
+          p[1] *= crop * left;
+          p[4] *= crop * left;
+          p[8] = ((i % 2 ? -.5 : .5) + p[8]*crop) * left;
           p[9] = ((i < 2 ? -.5 : .5) + p[9]*crop) * left;
         }
         this.frontal.projectionMatrixInverse.copy(projection).invert();
