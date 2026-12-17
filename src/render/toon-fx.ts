@@ -733,3 +733,37 @@ export function makeSpiritMantle(cls: keyof typeof mantle, order: number) {
   mesh.frustumCulled = false;
   return mesh;
 }
+
+// 신수 합류 후, 폭이 넓은 기술은 양끝으로 방전하고 화살·화염탄은 꼬리를 따라 감긴다.
+export function makeSpiritArcs(cls: keyof typeof currents, palette: FxColors) {
+  const wave = cls === 'sword' || cls === 'priest';
+  const motion = wave ? `
+    float x = t*(.78+.27*seed);
+    q = vec3(side*x, .12 + tip*(.54+.34*lane+jag) + width*edge,
+      x*x*2. + lane*.6 + age*1.64 + jag*.76);
+    ${cls === 'priest' ? 'q.y += .26*x;' : ''}
+  ` : `
+    float a = lane*1.64 + side*1.47 + t*3.8 + seed*1.73;
+    float radius = (.66 + tip*.68 + jag) * (1.-t*.32);
+    q = vec3(cos(a)*radius, sin(a)*radius + width*edge, -.75 + 6.4*t + age*1.3 + jag*.46);
+  `;
+  const arcs = painted(brushGeometry(), palette, 5, /* glsl */ `
+    float edge = abs(vUv.y*2.-1.);
+    float age = fract(uTime*8. + vP.z*.31);
+    float bolt = sin(3.14159*age);
+    if (bolt < .28 || uEnergy < .01) discard;
+    vec3 col = edge < .34 ? vec3(1.) : edge < .73 ? mix(uWarm,uDeep,.38) : uInk;
+    gl_FragColor = vec4(col, smoothstep(.28,.69,bolt)*(.5+.5*uEnergy));
+  `, /* glsl */ `
+    float lane = floor(position.z*.5), side = mod(position.z,2.)*2.-1.;
+    float tick = uTime*8. + position.z*.31;
+    float age = fract(tick), t = uv.x, tip = sin(t*3.14159);
+    float seed = h31(vec3(floor(tick),position.z,8.));
+    float jag = (h31(vec3(floor(tick),position.z,floor(t*24.+.5)))-.5)*.74;
+    float width = (.147+.074*seed)*tip;
+    float edge = uv.y*2.-1.;
+    ${motion}
+  `);
+  arcs.frustumCulled = false;
+  return arcs;
+}

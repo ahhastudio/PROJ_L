@@ -731,7 +731,7 @@ export class Game {
     }
     if (this.spectacle.squadTransition || (this.spectacle.cutting && hasTeamCut(this.spectacle.cutIn.count))) {
       hud.phase = 'hidden';
-      if (this.run?.finalAim) hud.guardianCut = this.spectacle.cutIn.progress;
+      if (this.run?.finalAim) hud.guardianCut = Math.min(1, this.spectacle.panelProgress);
     }
     if (hud.phase === 'yard' && !hud.raid && !hud.teamName) hud.run = this.yardTally.value;
     const stepped = this.party.update(dt, this.untilAutoShot);

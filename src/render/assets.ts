@@ -1062,10 +1062,10 @@ class GlbActor implements Actor {
       }
     }
     const torso = this.bones.length + 6;
-    if (count === 2) {
-      // 일반 공격의 비틀림을 풀고, 선두만 오른쪽 어깨를 내민다. 시선은 정면에 둔다.
+    if (count === 2 || count === 4) {
+      // 차지 동작의 몸통과 고개 회전을 풀고 2인 선두만 오른쪽 어깨를 내민다. 시선은 정면에 둔다.
       for (let i = torso; i < joints.length; i++) joints[i]?.quaternion.identity();
-      if (slot === 0) {
+      if (count === 2 && slot === 0) {
         const twist = .35;
         joints[torso]?.rotateY(twist);
         joints[torso + 1]?.rotateY(-twist);
@@ -1077,9 +1077,6 @@ class GlbActor implements Actor {
       // 팔꿈치는 바깥으로, 손은 가슴 앞에서 모아 앞으로 내민다.
       const pull = THREE.MathUtils.smoothstep(t, .04, .31);
       const push = THREE.MathUtils.smoothstep(t, SQUAD_CUT.eyes, .54);
-      const bow = THREE.MathUtils.smoothstep(t, .21, .34) - THREE.MathUtils.smoothstep(t, .37, .45);
-      const head = joints[torso + 1];
-      head?.rotateX(.235 * bow - .045 * push);
       const mage = this.cls === 'mage';
       for (const sign of [-1, 1]) {
         const upper = sign < 0 ? upR : upL, lower = sign < 0 ? loR : loL;

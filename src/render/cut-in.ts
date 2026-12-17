@@ -143,7 +143,8 @@ export class CutInRenderer {
       if (cls && (n === 1 || (assembled && t >= GUARDIAN_ENTRY)) && this.guardians.ready) {
         // 단독 발사는 짧은 한 칸, 합동기는 네 칸이 동시에 렌즈를 향해 돌진한다.
         const k = n === 1 ? THREE.MathUtils.smoothstep(t, 0, .65) : THREE.MathUtils.smoothstep(t, GUARDIAN_ENTRY, GUARDIAN_PUNCH);
-        const follow = n === 1 ? THREE.MathUtils.smoothstep(t, .65, 1) : THREE.MathUtils.smoothstep(t, GUARDIAN_PUNCH, 1.14);
+        const follow = n === 1 ? THREE.MathUtils.smoothstep(t, .65, 1)
+          : THREE.MathUtils.smoothstep(t, joined ? GUARDIAN_PUNCH - .045 : GUARDIAN_PUNCH, joined ? 1.065 : 1.14);
         const bound = Math.sin(k * Math.PI);
         this.guardians.portrait(cls, this.spiritLevels, target);
         // Compose around the eyes, not the bounding box of the tail and wings.
@@ -151,7 +152,9 @@ export class CutInRenderer {
         const height = BEASTS[cls].y * .8 + {sword:3.02,archer:1.25,mage:1.43,priest:3.34}[cls];
         const far = {sword:15.4,archer:19.8,mage:17.6,priest:19.6}[cls];
         // 초반에는 전신을 보이고, 마지막에 얼굴을 중심으로 각 칸을 채운다.
-        const close = assembled ? THREE.MathUtils.smoothstep(k, .30, 1) : 0;
+        // 대열이 전진하는 동안 줌을 시작하고, 네 칸이 열리기까지 얼굴로 계속 접근한다.
+        const rush = assembled ? THREE.MathUtils.smoothstep(k, .30, 1) : 0;
+        const close = joined ? .35 * rush + .65 * THREE.MathUtils.smoothstep(t, .81, 1.04) : rush;
         const { zoom, focus } = SQUAD_CLOSE[cls];
         this.frontal.aspect = screen;
         const portrait = 1 + .16 * (1 - THREE.MathUtils.smoothstep(screen, .48, 1));
@@ -249,12 +252,12 @@ export class CutInRenderer {
     if (this.fwd.lengthSq() < 1e-6) this.fwd.set(0, 0, 1);
     this.fwd.normalize();
     this.right.crossVectors(this.fwd, this.up).normalize();
-    const rear = duo && i === 1;
-    const side = center || rear ? 0 : duo || i % 2 === 0 ? 1 : -1;
+    const rear = duo && i === 1, squad = count === 4;
+    const straight = rear || squad;
+    const side = center || straight ? 0 : duo || i % 2 === 0 ? 1 : -1;
     // 세로로 보이는 폭(m). 머리 크기(얼굴 소켓의 faceSize, 매니페스트 size)에 맞춰
     // 줄이고 늘려 어느 모델이든 얼굴이 도형 머리처럼 칸을 채운다
     const head = (face?.userData.faceSize as number | undefined) ?? FACE_SIZE_DEFAULT;
-    const squad = count === 4;
     // 2인은 손을 뻗을 때 정면을 본다. 3인은 공격 직전 각자의 정면을 거쳐 옆으로 비켜선다.
     const align = duo ? THREE.MathUtils.smoothstep(t, .17, .77) : 0;
     const rush = trio ? THREE.MathUtils.smoothstep(phase, -.2, .01) : 0;
@@ -266,11 +269,11 @@ export class CutInRenderer {
     const span = squad ? head * (3.47 - 1.29 * close - .12 * press - .22 * punch) : trio ? head * 3.58 : duo ? head * (i ? 4.36 : 4.14) : faceSpan(aspect, head);
     const dist = DIST * (duo ? .89 - .095 * align : 1 - (trio ? .15 * rush : .14 * t));
     const cam = this.cam;
-    const angle = trio ? .48 * (1 - rush) + .12 + .75 * bank : squad ? .35 - .325 * THREE.MathUtils.smoothstep(t, .07, .46) : duo ? .27 - .18 * align : .32;
+    const angle = trio ? .48 * (1 - rush) + .12 + .75 * bank : duo ? .27 - .18 * align : .32;
     cam.position.copy(this.face).addScaledVector(this.fwd, dist).addScaledVector(this.right, side * dist * angle);
-    // 뒤 영웅은 카메라와 시선을 함께 내려 아래에서 올려다보는 각도를 없앤다.
+    // 정면 구도는 카메라와 초점을 함께 내려 눈높이를 유지한다.
     const faceDrop = span * (trio ? .046 : duo ? (rear ? .078 : .066) : squad ? .108 - .088 * close : .04);
-    cam.position.y -= rear ? faceDrop : squad ? .18 - .14 * close : trio ? .32 - .18 * rush : duo ? .24 : .1;
+    cam.position.y -= straight ? faceDrop : trio ? .32 - .18 * rush : duo ? .24 : .1;
     cam.aspect = duo || trio || squad ? 1 : aspect;
     cam.fov = (2 * Math.atan(span / 2 / DIST) * 180) / Math.PI;
     cam.updateProjectionMatrix();
