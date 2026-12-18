@@ -4,7 +4,17 @@ import type { GameData, Monster } from './types';
 
 export const WORLD_TOTAL = 10_000_000;
 const PACK = 40, PACKS = WORLD_TOTAL / PACK;
-const PAGE = 4096, BYTES = WORLD_TOTAL / 8;
+const PAGE = 4096;
+// 첫 증원 때 기존 25만 무리의 배열 전체를 복사하지 않는다.
+const CAPACITY = PACKS + 4096;
+export const PORTAL_INTERVAL = 30;
+const PORTAL_IDS = ['portal_west', 'portal_north', 'portal_east'];
+/** 증원 무리(40마리) 가운데 뒤쪽 8마리는 방면마다 다른 종이다: 서쪽 해골, 북쪽 늑대, 동쪽 거미. */
+export const PORTAL_MIX = ['skeleton', 'wolf', 'spider'] as const;
+const MIX_FROM = 32;
+// 원래 1천만 개체 번호 뒤에 방면별 40마리씩 교대로 붙인다. 닫힌 쪽 번호는 건너뛴다.
+const portalPack = (side: number, wave: number) => PACKS + (side + 3 - PACKS % 3) % 3 + wave * 3;
+const waveOf = (pack: number) => Math.floor((pack - PACKS) / 3);
 const STEP = 8, STRIPES = 256, DEG = Math.PI / 180;
 const SPREAD = 26;
 const SIDES = [-Math.PI / 2, 0, Math.PI / 2];
@@ -15,13 +25,20 @@ export interface PopulationSave {
   time: number;
   pursuit: number;
   finalMarch?: number;
+  /** mixFrom: 방면별로 이 물결부터 섞인 종이 나온다(그 전 물결은 모두 고블린). 없으면 예전 저장이다. */
+  portals?: { start: number; waves: number[]; mixFrom?: number[] };
   pages: Record<number, string>;
+  /** 마당 자리별 [개체 번호, 집에서의 거리]. 빈 자리는 -1. */
   yard: [number, number][];
+  /** 마당 무리별 [차선, 도착 순번]. 없으면 예전(두 마리씩) 저장이다. */
+  troops?: [number, number][];
 }
 
 export interface WorldPoint { id: number; wx: number; wy: number }
 export interface Census {
   remaining: number;
+  spawned: number;
+  portals: { bearing: number; r: number }[];
   sides: number[];
   deployed: number;
   front?: number;
@@ -30,6 +47,25 @@ export interface Census {
 }
 export const BEARINGS = 90, RINGS = 50;
 export const LAST_TARGETS = 1000;
+/** 주기 period 가운데 처음 32초만 걷는다. time까지 걸은 시간. */
+function walked(time: number, period: number): number {
+  return Math.floor(time / period) * 32 + Math.min(32, time % period);
+}
+
+/** 이 거리 안의 무리는 지도에 개체마다 센다. */
+const NEAR_CENSUS = 2000;
+
+/** 구간 [lo, hi)가 0..count-1 칸과 겹치는 비율: [칸, 비율, 칸, 비율, …]. 범위 밖은 끝 칸에 붙인다. */
+function overlap(lo: number, hi: number, count: number, out: number[]): void {
+  const width = Math.max(1e-9, hi - lo);
+  const first = clamp(Math.floor(lo), 0, count - 1), last = clamp(Math.floor(hi), 0, count - 1);
+  for (let k = first; k <= last; k++) {
+    const from = k === 0 ? -Infinity : k, to = k === count - 1 ? Infinity : k + 1;
+    const part = Math.min(hi, to) - Math.max(lo, from);
+    if (part > 0) out.push(k, part / width);
+  }
+  if (!out.length) out.push(first, 1);
+}
 
 // 무리와 개체는 순회 순서에 무관하게 같은 난수를 쓴다.
 function noise(i: number): number {
@@ -41,27 +77,40 @@ function noise(i: number): number {
 // 첫 100m는 마당 손님이 쓴다. 서쪽·북쪽·동쪽에 같은 면적당 비슷한 수를 둔다.
 function sideOf(pack: number): number { return pack % 3; }
 const packOf = (id: number) => Math.floor(id / PACK);
-const validId = (id: number) => Number.isInteger(id) && id >= 0 && id < WORLD_TOTAL;
+// 한 번에 수십 시간분을 확보해 발사 중 재할당을 피한다.
+function grow<T extends Uint8Array | Float64Array | Int32Array>(a: T, length: number): T {
+  const next = new (a.constructor as new (length: number) => T)(length);
+  next.set(a);
+  return next;
+}
 
 export class Population {
-  private readonly bits = new Uint8Array(BYTES);
+  private packLimit = PACKS;
+  private portalStart = 0;
+  private readonly waves = [0, 0, 0];
+  private readonly mixFrom = [0, 0, 0];
+  /** 실험용: false면 증원이 모두 고블린이다. */
+  mix = true;
+  /** 실험용: 증원 무리의 접근 속도 배율. 처음 1천만 마리의 속도는 바꾸지 않는다. */
+  portalSpeed = 1;
+  private readonly portals;
+  private bits = new Uint8Array(CAPACITY * PACK / 8);
   private readonly dirty = new Set<number>();
   private readonly pages: Record<number, string> = {};
-  private readonly counts = new Uint8Array(PACKS).fill(PACK);
+  private counts = new Uint8Array(CAPACITY).fill(PACK, 0, PACKS);
   private readonly initial = [0, 0, 0];
   private readonly sides = [0, 0, 0];
   private readonly away = new Set<number>();
   private readonly deployed = new Set<number>();
-  private readonly yard = new Map<number, number>();
-  private readonly angle = new Float64Array(PACKS);
-  private readonly range = new Float64Array(PACKS);
-  private readonly radial = new Float64Array(PACKS);
-  private readonly u = new Float64Array(PACKS);
-  private readonly v = new Float64Array(PACKS);
+  private angle = new Float64Array(CAPACITY);
+  private range = new Float64Array(CAPACITY);
+  private radial = new Float64Array(CAPACITY);
+  private u = new Float64Array(CAPACITY);
+  private v = new Float64Array(CAPACITY);
   private readonly heads: Int32Array;
-  private readonly links = new Int32Array(PACKS);
-  private readonly previous = new Int32Array(PACKS);
-  private readonly buckets = new Int32Array(PACKS).fill(-1);
+  private links = new Int32Array(CAPACITY);
+  private previous = new Int32Array(CAPACITY);
+  private buckets = new Int32Array(CAPACITY).fill(-1);
   private readonly stride: number;
   private readonly cell: number;
   private readonly radius: number;
@@ -73,7 +122,11 @@ export class Population {
   get remaining(): number { return this.total; }
   get revision(): number { return this.epoch; }
 
-  constructor(private readonly data: GameData, saved?: PopulationSave) {
+  get sealed(): boolean { return this.portals.every(p => !p || this.done.includes(p.id)); }
+  get cleared(): boolean { return this.total === 0 && this.sealed; }
+
+  constructor(private readonly data: GameData, saved?: PopulationSave, private readonly done: readonly string[] = []) {
+    this.portals = PORTAL_IDS.map(id => data.landmarks.find(l => l.kind === 'portal' && l.id === id));
     this.cell = data.balance.cellSize;
     this.radius = data.balance.roadLength;
     this.stride = 2 * Math.ceil(this.radius / this.cell) + 4;
@@ -96,8 +149,41 @@ export class Population {
     this.index(0, Math.floor(this.seconds * STRIPES / STEP), true);
   }
 
+  private addWaves(side: number, until: number): void {
+    const portal = this.portals[side];
+    if (!portal || until <= this.waves[side]) return;
+    this.packLimit = Math.max(this.packLimit, PACKS + until * 3);
+    if (this.packLimit > this.counts.length) {
+      const n = this.packLimit + Math.max(12288, this.packLimit - PACKS);
+      this.bits = grow(this.bits, n * PACK / 8);
+      this.counts = grow(this.counts, n);
+      this.angle = grow(this.angle, n);
+      this.range = grow(this.range, n);
+      this.radial = grow(this.radial, n);
+      this.u = grow(this.u, n);
+      this.v = grow(this.v, n);
+      this.links = grow(this.links, n);
+      this.previous = grow(this.previous, n);
+      this.buckets = grow(this.buckets, n).fill(-1, this.buckets.length);
+    }
+    while (this.waves[side] < until) {
+      const i = portalPack(side, this.waves[side]++);
+      this.counts[i] = PACK;
+      this.range[i] = portal.r;
+      this.angle[i] = (portal.bearingDeg > 180 ? portal.bearingDeg - 360 : portal.bearingDeg) * DEG;
+      this.total += PACK;
+      this.sides[side] += PACK;
+      this.initial[side] += PACK;
+    }
+    this.epoch++;
+  }
+
   /** 이동·동원 뒤에도 원래 소속 구역의 종을 유지한다. */
   species(id: number): string {
+    if (id >= WORLD_TOTAL) {
+      const pack = packOf(id), side = sideOf(pack);
+      return this.mix && waveOf(pack) >= this.mixFrom[side] && id % PACK >= MIX_FROM ? PORTAL_MIX[side] : 'goblin';
+    }
     const birth = this.range[packOf(id)];
     const zones = this.data.zones.zones;
     const types = (zones.find(z => z.to > birth) ?? zones[zones.length - 1]).types;
@@ -105,7 +191,8 @@ export class Population {
   }
 
   alive(id: number): boolean {
-    return validId(id) && !(this.bits[id >>> 3] & (1 << (id & 7)));
+    return Number.isInteger(id) && id >= 0 && id < this.packLimit * PACK && !!this.counts[packOf(id)]
+      && !(this.bits[id >>> 3] & (1 << (id & 7)));
   }
 
   inField(id: number): boolean { return this.alive(id) && !this.away.has(id); }
@@ -124,10 +211,15 @@ export class Population {
 
   // 마당에서 보낸 시간만 전진한다. 무리마다 출발·휴식 시각이 달라 동시에 밀려오지 않는다.
   step(dt: number, afterEnding: boolean): void {
-    if (!(dt > 0) || !this.total) return;
+    if (!(dt > 0) || this.cleared) return;
     const before = Math.floor(this.seconds * STRIPES / STEP);
-    if (afterEnding && this.total <= LAST_TARGETS) this.finalMarch ??= this.seconds;
+    if (afterEnding && this.sealed && this.total <= LAST_TARGETS) this.finalMarch ??= this.seconds;
     this.seconds += dt;
+    const wave = Math.floor((this.seconds - this.portalStart + 1e-8) / PORTAL_INTERVAL);
+    for (let side = 0; side < 3; side++) {
+      const portal = this.portals[side];
+      if (wave > this.waves[side] && portal && !this.done.includes(portal.id)) this.addWaves(side, wave);
+    }
     if (afterEnding) this.pursuit += dt;
     const tick = Math.floor(this.seconds * STRIPES / STEP);
     if (tick !== before) this.index(before + 1, tick, false);
@@ -150,8 +242,7 @@ export class Population {
         const start = this.range[i], side = SIDES[sideOf(i)];
         const period = start < 1500 ? 64 : start < 7500 ? 176 : 400;
         const phase = noise(i + 317) * period;
-        const active = (time: number) => Math.floor(time / period) * 32 + Math.min(32, time % period);
-        const walking = active(t + phase) - active(phase);
+        const walking = walked(t + phase, period) - walked(phase, period);
         const pace = (.53 + .45 * noise(i + 1881)) * (start < 1500 ? 1 : .55);
         // 밀집 한계. 외곽의 수백만 마리가 집 앞 한 칸에 쌓이지 않게 한다.
         const advance = Math.min(start * .12, walking * pace) + Math.min(start * .24, chase * pace);
@@ -160,32 +251,47 @@ export class Population {
         const drift = Math.sin((walking + chase) / 80) * (noise(i + 2201) - .5) * Math.min(90, advance);
         const limit = Math.PI / 4 - Math.asin(SPREAD / r);
         const a = clamp(this.angle[i] + drift / r, side - limit, side + limit);
-        this.radial[i] = r;
-        this.u[i] = Math.sin(a);
-        this.v[i] = Math.cos(a);
-        const k = this.bucket(Math.floor(r * this.u[i] / this.cell), Math.floor(r * this.v[i] / this.cell));
-        const old = this.buckets[i];
-        if (k === old) continue;
-        if (old >= 0) {
-          const prev = this.previous[i], next = this.links[i];
-          if (prev < 0) this.heads[old] = next;
-          else this.links[prev] = next;
-          if (next >= 0) this.previous[next] = prev;
-        }
-        this.buckets[i] = k;
-        this.previous[i] = -1;
-        this.links[i] = this.heads[k];
-        if (this.heads[k] >= 0) this.previous[this.heads[k]] = i;
-        this.heads[k] = i;
+        this.locate(i, r, a);
       }
     }
+    // 증원은 방면 안에서 부채꼴로 갈라져 전진한다. 포탈이 닫혀도 이미 나온 무리는 남는다.
+    const now = last * STEP / STRIPES;
+    for (let i = PACKS; i < this.packLimit; i++) {
+      if (!this.counts[i]) continue;
+      const age = Math.max(0, now - this.portalStart - (waveOf(i) + 1) * PORTAL_INTERVAL);
+      const travel = age * (10 + 5 * noise(i + 314)) * this.portalSpeed;
+      const r = Math.max(45 + noise(i) * 80, this.range[i] - travel);
+      const a = this.angle[i] + (noise(i + 271) - .5) * .84 * Math.min(1, travel / 3600);
+      this.locate(i, r, a);
+    }
+  }
+
+  private locate(i: number, r: number, a: number): void {
+    this.radial[i] = r;
+    this.u[i] = Math.sin(a);
+    this.v[i] = Math.cos(a);
+    const k = this.bucket(Math.floor(r * this.u[i] / this.cell), Math.floor(r * this.v[i] / this.cell));
+    const old = this.buckets[i];
+    if (k === old) return;
+    if (old >= 0) {
+      const prev = this.previous[i], next = this.links[i];
+      if (prev < 0) this.heads[old] = next;
+      else this.links[prev] = next;
+      if (next >= 0) this.previous[next] = prev;
+    }
+    this.buckets[i] = k;
+    this.previous[i] = -1;
+    this.links[i] = this.heads[k];
+    if (this.heads[k] >= 0) this.previous[this.heads[k]] = i;
+    this.heads[k] = i;
   }
 
   // 무리 반경을 넘지 않는 고정 오프셋. 공격·렌더링·잔당 조준이 같은 좌표를 쓴다.
   position(id: number, out: WorldPoint = { id, wx: 0, wy: 0 }): WorldPoint {
     const i = packOf(id);
-    const a = (noise(2 * id + 1) - .5) * Math.SQRT2 * SPREAD;
-    const b = (noise(2 * id + 2) - .5) * Math.SQRT2 * SPREAD;
+    const spread = i < PACKS ? SPREAD : 6;
+    const a = (noise(2 * id + 1) - .5) * Math.SQRT2 * spread;
+    const b = (noise(2 * id + 2) - .5) * Math.SQRT2 * spread;
     out.id = id;
     out.wx = this.radial[i] * this.u[i] + a;
     out.wy = this.radial[i] * this.v[i] + b;
@@ -209,34 +315,60 @@ export class Population {
     }
   }
 
-  // 마당의 각 자리에는 실제로 남아 있는 같은 방면의 가까운 개체만 배정한다.
-  visit(slot: number, bearing: number): number | undefined {
-    const old = this.yard.get(slot);
-    if (old !== undefined && this.alive(old)) return old;
-    this.yard.delete(slot);
+  /**
+   * 마당으로 걸어올 한 무리: 같은 방면에서 bearing 쪽의 가장 가까운 무리 하나에서 고블린을 want마리까지 데려온다.
+   * 데려온 개체는 들판에서 빠지고(away) 마당이 그린다. reach보다 먼 무리는 오지 않는다.
+   */
+  recruit(bearing: number, want: number, reach: number): number[] {
     const side = clamp(Math.round(bearing / (Math.PI / 2)) + 1, 0, 2);
-    if (!this.sides[side]) return;
-    let best = Infinity, chosen: number | undefined;
-    for (let i = side; i < PACKS; i += 3) {
+    if (!this.sides[side] || want <= 0) return [];
+    let best = Infinity, chosen = -1;
+    for (let i = side; i < this.packLimit; i += 3) {
       if (!this.counts[i]) continue;
-      const r = this.radial[i];
-      // 멀리 남은 개체를 집 앞으로 순간이동시키지 않는다.
-      if (this.range[i] > 1500 || this.range[i] > best * 1.6) break;
-      if (r > 225) continue;
-      const score = r * (1 + 4 * Math.abs(this.angle[i] - bearing));
-      if (score >= best) continue;
-      for (let id = i * PACK; id < (i + 1) * PACK; id++) {
-        if (!this.inField(id) || this.species(id) !== 'goblin') continue;
-        best = score;
-        chosen = id;
-        break;
+      // 처음 무리는 가까운 순서라 멀어지면 증원 무리로 건너뛴다. 멀리 남은 개체를 집 앞으로 순간이동시키지 않는다.
+      if (i < PACKS && (this.range[i] > 1500 || this.range[i] > best * 1.6)) {
+        i = portalPack(side, 0) - 3;
+        continue;
       }
+      const r = this.radial[i];
+      if (r > reach) continue;
+      const da = Math.abs(Math.atan2(this.u[i] * Math.cos(bearing) - this.v[i] * Math.sin(bearing),
+        this.v[i] * Math.cos(bearing) + this.u[i] * Math.sin(bearing)));
+      const score = r * (1 + 4 * da);
+      if (score >= best || !this.goblins(i)) continue;
+      best = score;
+      chosen = i;
     }
-    if (chosen !== undefined) {
-      this.away.add(chosen);
-      this.yard.set(slot, chosen);
+    const ids: number[] = [];
+    for (let id = chosen * PACK; chosen >= 0 && id < (chosen + 1) * PACK && ids.length < want; id++) {
+      if (!this.inField(id) || !this.yardKind(id)) continue;
+      this.away.add(id);
+      ids.push(id);
     }
-    return chosen;
+    return ids;
+  }
+
+  private goblins(pack: number): boolean {
+    for (let id = pack * PACK; id < (pack + 1) * PACK; id++) if (this.inField(id) && this.yardKind(id)) return true;
+    return false;
+  }
+
+  /** 마당에 설 수 있는 개체: 처음 무리는 고블린만, 증원은 섞인 종까지. 들판의 늑대·오크가 마당으로 몰리지 않는다. */
+  private yardKind(id: number): boolean {
+    return id >= WORLD_TOTAL || this.species(id) === 'goblin';
+  }
+
+  /** 실험·집계용: 증원 무리마다 방면, 물결, 지금 집에서의 거리, 남은 수(마당·습격에 나간 개체 포함). */
+  portalPacks(): { side: number; wave: number; r: number; alive: number }[] {
+    const out: { side: number; wave: number; r: number; alive: number }[] = [];
+    // 번호는 방면마다 번갈아 붙는다. 봉인한 방면은 번호만 있고 만들어지지 않은 칸이 있으니 실제 물결만 돌려준다.
+    for (let i = PACKS; i < this.packLimit; i++) if (waveOf(i) < this.waves[sideOf(i)]) out.push({ side: sideOf(i), wave: waveOf(i), r: this.radial[i], alive: this.counts[i] });
+    return out;
+  }
+
+  /** 개체의 방면(0 서, 1 북, 2 동)과 증원 출신 여부. */
+  origin(id: number): { side: number; portal: boolean } {
+    return { side: sideOf(packOf(id)), portal: id >= WORLD_TOTAL };
   }
 
   /** 남은 비율만큼 동원한다. 방면이 전멸하면 일반 습격 후보에서 빠진다. */
@@ -249,18 +381,18 @@ export class Population {
       const packs = Math.ceil(requested * 4 / PACK);
       // 해당 습격의 출발 구역부터 동원한다. 그 구역이 모자라면 같은 방면의 생존자가 합류한다.
       let start = s;
-      while (start < PACKS && this.range[start] < gate) start += 3;
-      if (start >= PACKS) start = s;
+      while (start < this.packLimit && this.range[start] < gate) start += 3;
+      if (start >= this.packLimit) start = s;
       let front = 0;
       for (let i = start, n = 0; n < packs; n++, i += 3) {
-        if (i >= PACKS) i = s;
+        if (i >= this.packLimit) i = s;
         front += this.counts[i];
       }
       const supply = .25 + .75 * front / (packs * PACK);
       const quota = Math.max(1, Math.floor(requested * this.sides[s] / this.initial[s] * supply));
       const ids: number[] = [];
-      for (let i = start, n = 0; n < PACKS && ids.length < quota; n += 3, i += 3) {
-        if (i >= PACKS) i = s;
+      for (let i = start, n = 0; n < this.packLimit && ids.length < quota; n += 3, i += 3) {
+        if (i >= this.packLimit) i = s;
         if (n && i === start) break;
         if (!this.counts[i]) continue;
         for (let id = i * PACK; id < (i + 1) * PACK && ids.length < quota; id++) {
@@ -287,40 +419,79 @@ export class Population {
     const targets: WorldPoint[] = [];
     let sx = 0, sy = 0;
     const detail = this.total <= LAST_TARGETS;
+    const ringOf = (r: number) => r / this.radius * RINGS;
+    const bearingOf = (a: number) => (a / DEG + 135) * BEARINGS / 270;
     const add = (wx: number, wy: number, n: number) => {
-      const a = clamp(Math.floor((Math.atan2(wx, wy) / DEG + 135) * BEARINGS / 270), 0, BEARINGS - 1);
-      const r = Math.min(RINGS - 1, Math.floor(Math.hypot(wx, wy) / this.radius * RINGS));
+      const a = clamp(Math.floor(bearingOf(Math.atan2(wx, wy))), 0, BEARINGS - 1);
+      const r = clamp(Math.floor(ringOf(Math.hypot(wx, wy))), 0, RINGS - 1);
       bins[r * BEARINGS + a] += n;
     };
-    for (let i = 0; i < PACKS; i++) {
+    // 마당·습격에 나가 있는 개체는 무리에서 빼고 실제 자리에 센다.
+    const out = new Map<number, Monster>();
+    for (const m of [...guests, ...raiders]) if (m.worldId !== undefined && this.away.has(m.worldId)) out.set(m.worldId, m);
+    const outOf = new Map<number, number>();
+    for (const id of out.keys()) outOf.set(packOf(id), (outOf.get(packOf(id)) ?? 0) + 1);
+    const point: WorldPoint = { id: 0, wx: 0, wy: 0 };
+    const cells: number[] = [];
+    for (let i = 0; i < this.packLimit; i++) {
       if (!this.counts[i]) continue;
-      if (!detail) add(this.radial[i] * this.u[i], this.radial[i] * this.v[i], this.counts[i]);
-      else for (let id = i * PACK; id < (i + 1) * PACK; id++) if (this.inField(id)) {
-        const p = this.position(id);
-        targets.push(p);
-        add(p.wx, p.wy, 1);
+      if (detail) {
+        for (let id = i * PACK; id < (i + 1) * PACK; id++) if (this.inField(id)) {
+          const p = this.position(id);
+          targets.push(p);
+          add(p.wx, p.wy, 1);
+        }
+        continue;
       }
+      const r = this.radial[i];
+      if (r < NEAR_CENSUS) {
+        // 가까운 무리는 개체마다 실제 자리에 센다. 무리 하나가 칸 경계에 걸쳐도 한 칸에 몰리지 않는다.
+        for (let id = i * PACK; id < (i + 1) * PACK; id++) {
+          if (!this.alive(id) || out.has(id)) continue;
+          this.position(id, point);
+          add(point.wx, point.wy, 1);
+        }
+        continue;
+      }
+      // 먼 무리는 무리가 퍼진 범위(가로세로 ±spread)와 겹치는 비율대로 이웃 칸에 나눈다.
+      const n = this.counts[i] - (outOf.get(i) ?? 0);
+      if (n <= 0) continue;
+      const half = (i < PACKS ? SPREAD : 6) * Math.SQRT1_2;
+      const a = Math.atan2(this.u[i], this.v[i]);
+      overlap(ringOf(r - half), ringOf(r + half), RINGS, cells);
+      const rings = cells.splice(0);
+      overlap(bearingOf(a - half / r), bearingOf(a + half / r), BEARINGS, cells);
+      const sectors = cells.splice(0);
+      let given = 0, last = -1, lastShare = -1;
+      for (let x = 0; x < rings.length; x += 2) for (let y = 0; y < sectors.length; y += 2) {
+        const share = rings[x + 1] * sectors[y + 1];
+        const k = rings[x] * BEARINGS + sectors[y], m = Math.floor(n * share);
+        bins[k] += m;
+        given += m;
+        if (share > lastShare) { last = k; lastShare = share; }
+      }
+      // 나누고 남은 몇 마리는 가장 많이 겹친 칸에 둔다. 칸 합계는 생존 수와 정확히 같다.
+      bins[last] += n - given;
     }
-    for (const m of [...guests, ...raiders]) {
-      const id = m.worldId;
-      if (id === undefined || !this.away.has(id)) continue;
-      const i = packOf(id);
-      if (!detail) add(this.radial[i] * this.u[i], this.radial[i] * this.v[i], -1);
+    for (const [id, m] of out) {
       if (this.deployed.has(id)) { sx += m.wx; sy += m.wy; }
       if (detail) targets.push({ id, wx: m.wx, wy: m.wy });
       add(m.wx, m.wy, 1);
     }
-    return { remaining: this.total, sides: [...this.sides], deployed: this.deployed.size, front: this.deployed.size ? Math.atan2(sx, sy) : undefined, bins, targets };
+    const portals = this.portals.flatMap(p => p && !this.done.includes(p.id) ? [{ bearing: p.bearingDeg * DEG, r: p.r }] : []);
+    return { remaining: this.total, spawned: this.initial[0] + this.initial[1] + this.initial[2], portals, sides: [...this.sides], deployed: this.deployed.size, front: this.deployed.size ? Math.atan2(sx, sy) : undefined, bins, targets };
   }
 
-  save(guests: readonly Monster[]): PopulationSave {
+  save(guests: readonly Monster[], troops?: [number, number][]): PopulationSave {
     for (const page of this.dirty) {
-      const chunk = this.bits.subarray(page * PAGE, (page + 1) * PAGE);
+      const chunk = this.bits.subarray(page * PAGE, Math.min((page + 1) * PAGE, this.packLimit * PACK / 8));
       this.pages[page] = btoa(String.fromCharCode(...chunk));
     }
     this.dirty.clear();
     const yard: [number, number][] = guests.map(m => [m.worldId ?? -1, Math.hypot(m.wx, m.wy)]);
-    return { version: 1, time: this.seconds, pursuit: this.pursuit, finalMarch: this.finalMarch, pages: { ...this.pages }, yard };
+    const out: PopulationSave = { version: 1, portals: { start: this.portalStart, waves: [...this.waves], mixFrom: [...this.mixFrom] }, time: this.seconds, pursuit: this.pursuit, finalMarch: this.finalMarch, pages: { ...this.pages }, yard };
+    if (troops) out.troops = troops.map(t => [t[0], t[1]]);
+    return out;
   }
 
   private restore(saved: PopulationSave): void {
@@ -329,12 +500,27 @@ export class Population {
     this.seconds = time(saved.time);
     this.pursuit = Math.min(this.seconds, time(saved.pursuit));
     if (saved.finalMarch !== undefined) this.finalMarch = Math.min(this.seconds, time(saved.finalMarch));
-    for (let page = 0; page * PAGE < BYTES; page++) {
+    // 구버전 저장은 불러온 시각부터 증원한다. 지난 플레이 시간분을 소급하지 않는다.
+    this.portalStart = saved.portals ? Math.min(this.seconds, time(saved.portals.start)) : this.seconds;
+    const maxWaves = Math.floor((this.seconds - this.portalStart + 1e-8) / PORTAL_INTERVAL);
+    if (maxWaves > 500000) this.portalStart = this.seconds;
+    else for (let s = 0; s < 3; s++) {
+      const n = saved.portals?.waves?.[s];
+      if (n && Number.isInteger(n) && n <= maxWaves) this.addWaves(s, n);
+    }
+    // 섞인 종 이전의 저장: 이미 나온 증원은 고블린 그대로 두고, 불러온 뒤 생성분부터 섞는다.
+    for (let s = 0; s < 3; s++) {
+      const m = saved.portals?.mixFrom?.[s];
+      this.mixFrom[s] = Number.isInteger(m) && m! >= 0 ? m! : this.waves[s];
+    }
+    const bytesUsed = this.packLimit * PACK / 8;
+    for (let page = 0; page * PAGE < bytesUsed; page++) {
       const str = saved.pages[page];
-      const len = Math.min(PAGE, BYTES - page * PAGE);
-      if (typeof str !== 'string' || str.length !== 4 * Math.ceil(len / 3) || !/^[a-zA-Z0-9+/]+={0,2}$/.test(str)) continue;
+      // 마지막 페이지는 마지막 사망 이후 증원이 추가되었으면 현재 길이보다 짧을 수 있다.
+      const len = Math.min(PAGE, bytesUsed - page * PAGE);
+      if (typeof str !== 'string' || str.length > 4 * Math.ceil(len / 3) || str.length % 4 || !/^[a-zA-Z0-9+/]+={0,2}$/.test(str)) continue;
       const bytes = atob(str);
-      if (bytes.length !== len) continue;
+      if (bytes.length > len || bytes.length < Math.min(PAGE, WORLD_TOTAL / 8 - page * PAGE)) continue;
       for (let j = 0; j < bytes.length; j++) {
         const byte = bytes.charCodeAt(j);
         if (!byte) continue;
@@ -343,12 +529,11 @@ export class Population {
       this.pages[page] = str;
     }
     this.dirty.clear();
-    saved.yard.slice(0, 96).forEach((entry, slot) => {
-      if (!Array.isArray(entry)) return;
+    for (const entry of saved.yard) {
+      if (!Array.isArray(entry)) continue;
       const id = entry[0];
-      if (!this.alive(id) || this.away.has(id)) return;
+      if (!this.alive(id) || this.away.has(id)) continue;
       this.away.add(id);
-      this.yard.set(slot, id);
-    });
+    }
   }
 }

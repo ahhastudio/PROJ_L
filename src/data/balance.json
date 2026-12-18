@@ -18,7 +18,7 @@
   "corridorHalf": 60,
   "steer": { "limit": 45, "slope": 0.6, "ease": 0.6 },
   "swayAngleScale": 0.048,
-  "field": { "hp": 0.2, "gold": 0.6 },
+  "field": { "hp": 0.2, "gold": 0.2 },
   "regions": {
     "levels": { "north-meadow": 15, "north-forest": 120, "north-waste": 240, "east-meadow": 60, "east-forest": 170, "east-waste": 320, "west-meadow": 120, "west-forest": 240, "west-waste": 370 },
     "greenGold": 0.5, "clearBonus": 400, "rampTo": 1500
@@ -58,7 +58,7 @@
     "startMin": 120, "startMax": 220, "walkSpeed": 12, "spread": 0.45,
     "rewardMult": 5, "counts": [10000, 15000, 20000, 25000], "budget": [12, 24, 36, 48], "hpFactors": [1.2, 2.0, 7.5, 30.0],
     "streams": [1, 2, 2, 3], "frontHalf": 0.68, "leakShare": 0.1, "fenceSeconds": 4, "knock": 14, "unionSpeed": 55,
-    "endlessEvery": 5, "endlessHp": 1.5, "endlessCount": 1.1, "countCap": 100000,
+    "endlessEvery": 50, "endlessHp": 1.5, "endlessCount": 1.1, "countCap": 100000,
     "placeSeconds": 45, "placeRange": 70, "placeGap": 3, "companionInterval": 1.2, "companionPower": 0.35, "aim": { "near": 24, "half": 0.9, "power": 1.25 },
     "companionRange": { "sword": 60, "archer": 170, "mage": 110, "priest": 90 },
     "slowRadius": 22, "slowFactor": 0.55,

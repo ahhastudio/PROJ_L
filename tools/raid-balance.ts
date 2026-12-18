@@ -190,7 +190,6 @@ function grow(profile: string, seed: number) {
         data,
         new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)),
         sim.foe,
-        sim.bossKilled,
       );
       if (!sim.foe) attempt = res.out === 'success' ? 0 : attempt + 1;
       if (attempt >= 20) break;

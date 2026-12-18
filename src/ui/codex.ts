@@ -167,6 +167,7 @@ export class Codex {
       el('small', 'codex-equipped', this.detail, '✓  Always active');
     }
     el('p', 'codex-hint', this.detail, def.hint);
+    if (!owned) el('small', 'codex-equipped', this.detail, 'Manual full charge or team attack required.');
     if (owned && def.lore) el('p', 'codex-lore', this.detail, def.lore);
   }
 }

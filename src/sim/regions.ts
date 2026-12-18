@@ -59,8 +59,8 @@ export function regionColor(player: number, level: number): RegionColor {
 }
 
 /** 그 구역 적의 골드 배율: 초록이면 balance.regions.greenGold. */
-export function regionGoldFactor(region: Region, p: Progress, data: GameData = GAME_DATA): number {
-  return regionColor(playerLevel(p), region.level) === 'green' ? data.balance.regions.greenGold : 1;
+export function regionGoldFactor(region: Region, p: Progress, data: GameData = GAME_DATA, level = playerLevel(p)): number {
+  return regionColor(level, region.level) === 'green' ? data.balance.regions.greenGold : 1;
 }
 
 /** 방위 bearing으로 distance까지 날아가면 깨는 구역들(안쪽부터). */
@@ -72,7 +72,7 @@ export function regionsClearedBy(bearing: number, distance: number, regions: rea
 /** 구역을 처음 깼을 때의 골드: 바깥 끝 적 한 마리 골드 × clearBonus. */
 export function clearBonus(region: Region, data: GameData = GAME_DATA): number {
   const b = data.balance;
-  return b.regions.clearBonus * b.baseGold * b.field.gold * sectorScale(region.sector.goldMult, region.zone.to, b)
+  return b.regions.clearBonus * b.baseGold * (b.regions.clearGold ?? b.field.gold) * sectorScale(region.sector.goldMult, region.zone.to, b)
     * Math.exp(b.hpGrowthPerMeter * b.goldExponent * region.zone.to);
 }
 

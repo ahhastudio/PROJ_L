@@ -13,6 +13,7 @@ const PILLAR_HEIGHT = 260;
 const PILLAR_RADIUS = 3;
 const COLORS: Record<LandmarkDef['kind'], { flag: number; beam: number }> = {
   miniboss: { flag: 0xc0392b, beam: 0xff5a3a },
+  portal: { flag: 0x6d32c3, beam: 0xaf62ff },
   chest: { flag: 0xf2c94c, beam: 0xffd84a },
 };
 
@@ -69,7 +70,8 @@ export class LandmarkMarkers {
       if (l.hidden) continue;   // 숨은 상자는 자리 표식(깃발·빛기둥)이 없다
       const g = new THREE.Group();
       const { flag, beam } = COLORS[l.kind];
-      g.add(base(l.kind, flag), pillar(beam));
+      if (l.kind !== 'portal') g.add(base(l.kind, flag));
+      g.add(pillar(beam));
       const b = (l.bearingDeg * Math.PI) / 180;
       stage.place(g, l.r * Math.sin(b), l.r * Math.cos(b), 0, b);   // 앞(-z)이 바깥, 입구(+z)가 집 쪽
       stage.origin.add(g);

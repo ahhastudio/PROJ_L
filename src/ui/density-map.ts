@@ -1,5 +1,6 @@
 import { tr, bindAria } from '../i18n';
-import { BEARINGS, RINGS, WORLD_TOTAL, type Census, type WorldPoint } from '../sim/population';
+import { BEARINGS, RINGS, type Census, type WorldPoint } from '../sim/population';
+import { densityLevels } from './density-grid';
 import { mapPoint } from './minimap';
 
 const DEG = Math.PI / 180;
@@ -15,6 +16,8 @@ export class DensityMap {
   private readonly legend = document.createElement('div');
   private readonly guide = document.createElement('div');
   private readonly pins: { x: number; y: number; p: WorldPoint }[] = [];
+  private readonly rifts: { x: number; y: number; wx: number; wy: number }[] = [];
+  onPortal?: (wx: number, wy: number) => void;
   private data?: Census;
   private size = '';
   canAim = false;
@@ -36,11 +39,12 @@ export class DensityMap {
       this.button.textContent = tr('World map');
       this.button.setAttribute('aria-pressed', 'true');
       this.layer.hidden = false;
-      const { remaining, deployed, targets } = this.data;
-      this.count.textContent = remaining === 0 ? tr('World cleared') : format(remaining) + ' / ' + format(WORLD_TOTAL);
-      const cleared = Math.floor((WORLD_TOTAL - remaining) / WORLD_TOTAL * 10000) / 100;
+      const { remaining, deployed, targets, spawned, portals } = this.data;
+      this.count.textContent = remaining === 0 && !portals.length ? tr('World cleared') : format(remaining) + ' / ' + format(spawned);
+      const cleared = Math.floor((spawned - remaining) / spawned * 10000) / 100;
       this.guide.textContent = deployed ? tr('{0} on the march', format(deployed))
         : targets.length && this.canAim ? tr('Select a survivor to aim')
+        : portals.length ? tr('◆ Open rifts {0} · Full charge or team attack', portals.length)
         : tr('{0}% cleared', cleared.toFixed(2));
       this.legend.textContent = targets.length ? tr('Survivors') : tr('Sparse');
       if (!targets.length) {
@@ -55,6 +59,12 @@ export class DensityMap {
     this.canvas.addEventListener('click', e => {
       if (!this.canAim) return;
       const rect = this.canvas.getBoundingClientRect();
+      for (const p of this.rifts) {
+        if (Math.hypot(e.clientX - rect.left - p.x, e.clientY - rect.top - p.y) < 16) {
+          this.onPortal?.(p.wx, p.wy);
+          return;
+        }
+      }
       let best: WorldPoint | undefined, closest = 22;
       for (const { x, y, p } of this.pins) {
         const d = Math.hypot(e.clientX - rect.left - x, e.clientY - rect.top - y);
@@ -94,17 +104,24 @@ export class DensityMap {
     g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, r, 45 * DEG, 135 * DEG);
     g.fillStyle = '#33485a'; g.fill();
     // 칸 면적은 중심에서 멀수록 커진다. 같은 면적당 마릿수로 색을 정한다.
-    if (!data.targets.length) for (let i = 0; i < RINGS; i++) {
-      const inner = scale(i), outer = scale(i + 1);
-      g.lineWidth = outer - inner + .55;
-      for (let a = 0; a < BEARINGS; a++) {
-        const n = data.bins[i * BEARINGS + a];
-        if (!n) continue;
-        const k = n / ((2 * i + 1) * WORLD_TOTAL / (BEARINGS * RINGS ** 2));
-        g.strokeStyle = COLORS[k > 1.45 ? 4 : k > 1.15 ? 3 : k > .85 ? 2 : k > .52 ? 1 : 0];
-        g.beginPath();
-        g.arc(0, 0, (inner + outer) / 2, (a * 270 / BEARINGS - 225.12) * DEG, ((a + 1) * 270 / BEARINGS - 224.88) * DEG);
-        g.stroke();
+    if (!data.targets.length) {
+      const levels = densityLevels(data.bins);
+      for (let i = 0; i < RINGS; i++) {
+        const inner = scale(i), outer = scale(i + 1);
+        g.lineWidth = outer - inner + .55;
+        // 같은 색이 이어지는 칸은 한 호로 그린다(묶은 안쪽 칸 사이에 이음매가 생기지 않게).
+        for (let a = 0; a < BEARINGS;) {
+          const level = levels[i * BEARINGS + a];
+          let b = a + 1;
+          while (b < BEARINGS && levels[i * BEARINGS + b] === level) b++;
+          if (level) {
+            g.strokeStyle = COLORS[level - 1];
+            g.beginPath();
+            g.arc(0, 0, (inner + outer) / 2, (a * 270 / BEARINGS - 225.12) * DEG, (b * 270 / BEARINGS - 224.88) * DEG);
+            g.stroke();
+          }
+          a = b;
+        }
       }
     }
     g.strokeStyle = '#211d3066'; g.lineWidth = 1;
@@ -134,6 +151,17 @@ export class DensityMap {
     label(tr('W') + '  ' + format(data.sides[0]), -Math.min(r, x - 52), 0);
     label(tr('E') + '  ' + format(data.sides[2]), Math.min(r, x - 52), 0);
     label(tr('Kingdom'), 0, r * .72);
+    this.rifts.length = 0;
+    for (const portal of data.portals) {
+      const { bearing, r: distance } = portal;
+      const at = mapPoint(bearing, distance, 0, 10000);
+      this.rifts.push({ x: x + at.x * r, y: y + at.y * r, wx: distance * Math.sin(bearing), wy: distance * Math.cos(bearing) });
+      g.save(); g.translate(at.x * r, at.y * r); g.rotate(Math.PI / 4);
+      g.fillStyle = '#bf69ff'; g.strokeStyle = '#251838'; g.lineWidth = 2;
+      g.fillRect(-7, -7, 14, 14); g.strokeRect(-7, -7, 14, 14);
+      g.fillStyle = '#fff1f9'; g.fillRect(-3, -3, 6, 6);
+      g.restore();
+    }
     this.pins.length = 0;
     for (const p of data.targets) {
       const { x: dx, y: dy } = mapPoint(Math.atan2(p.wx, p.wy), Math.hypot(p.wx, p.wy), 0, 10000);

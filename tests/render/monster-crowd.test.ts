@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
+import type { Visitor } from '../../src/sim/yard-visitors';
 import type { Monster } from '../../src/sim/types';
 import { createActor } from '../../src/render/assets';
 import { MonsterView } from '../../src/render/monster-view';
@@ -60,4 +61,24 @@ it('초점이 멀리 이동하면 화면 원점을 옮겨도 보이는 무리만
   const matrix = new THREE.Matrix4();
   mesh.getMatrixAt(0, matrix);
   expect(matrix.elements[14]).toBe(-2020);
+});
+
+it('마당이 커지면 기존 배우를 재등록하지 않고 새 손님도 그린다', () => {
+  const stage = stageForTest();
+  const view = new MonsterView(stage, GAME_DATA, undefined, 0);
+  const guest = (id: number): Visitor => ({
+    monster: { ...monster(id, 20 + id), visitor: true }, pose: 'wait',
+    phase: 0, yaw: 0, speed: 0, hop: 0, alertTime: 0,
+  });
+  const guests = [guest(0)];
+  view.setVisitors(guests);
+  view.update(0, 0, .1);
+  const mesh = stage.origin.getObjectByName('field-goblin') as THREE.InstancedMesh;
+  expect(mesh.count).toBe(1);
+  guests.push(guest(1), guest(2));
+  view.update(0, 0, .1);
+  expect(mesh.count).toBe(3);
+  view.setVisitors([]);
+  view.update(0, 0, .1);
+  expect(mesh.visible).toBe(false);
 });

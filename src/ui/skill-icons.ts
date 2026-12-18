@@ -79,6 +79,8 @@ export const skillArt: Readonly<Record<string, string>> = {
   lazy_barrage: at(arrow,20,22,.63) + at(arrow,41,42,.63) + at(arrow,33,31,.96),
   lazy_autofire: moon + at(arrow,39,23,.74) + star(47,48,.33),
   lazy_snooze: moon + p('M30 12H58L42 32H55V40H24L40 21H30Z',pearl,3),
+  lazy_deepnap: duo(moon,zap) + star(48,12,.3),
+  lazy_sleepwalk: moon + at(target,40,38,.62),
   archer_unlock: bow,
   archer_power: shining(bow),
   archer_keep: arrow + star(20,18,.42),

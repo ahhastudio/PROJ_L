@@ -7,6 +7,7 @@ import type { GameData } from '../sim/types';
 import { OcclusionTrack, approachAlpha, type Point3 } from '../yard-occlusion';
 import { garden, house, type PropKind, type PropModel } from './models';
 import type { Stage } from './scene';
+import { RelicPile } from './relic-pile';
 import { YardRepairs } from './repairs';
 import { addOutline, toonMaterial } from './toon';
 import { barrels, bench, clothesline, fenceSpikes, hammock, mailbox, path, ringFence, well, woodpile, yardGate } from './yard-models';
@@ -64,6 +65,8 @@ export class Yard {
   private readonly faders: Fader[] = [];
   private readonly house: Fader;
   readonly repairs = new YardRepairs(house());
+  /** 집 옆에 쌓아 둔 유물 */
+  readonly relics = new RelicPile();
   /** 울타리 칸들 */
   private readonly fence: { fader: Fader; bearing: number; spikes: THREE.Mesh | null }[] = [];
   /** 습격 때만 솟는 것들(울타리 칸과 돌문)과 솟은 정도 0..1 */
@@ -126,6 +129,8 @@ export class Yard {
     add(well(), 11.2, 166);
     add(bench(), 9.6, 36, 36);
     add(barrels(), 6.3, 64);
+    // 집 서쪽 옆: 문·조준선·습격 자리와 떨어진 곳
+    add(this.relics.root, 6.0, 282, 282 + 200);
     const mb = mailbox();
     stage.place(mb, 2.1, R - 1.0, 0, Math.PI);
     stage.origin.add(mb);

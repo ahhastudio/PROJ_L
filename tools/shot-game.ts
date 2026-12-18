@@ -135,6 +135,19 @@ const gameYard: Scenario = async (ctx) => {
   await snap(ctx, 'game-yard');
 };
 
+/** 시작 정면에 겹쳐 선 고블린 무리, 그리고 시간이 지나 들판에서 걸어온 무리. */
+const gameYardHorde: Scenario = async (ctx) => {
+  const s = await frames(ctx, 3);
+  check(ctx, s.yardGuests > 150, `시작부터 마당 밖에 무리가 서 있다(${s.yardGuests}마리)`);
+  await snap(ctx, 'game-yard-horde');
+  await ctx.page.evaluate(() => window.__game!.debugAutoFire(false));
+  await ctx.page.keyboard.down('ArrowLeft');
+  await ctx.page.waitForTimeout(500);
+  await ctx.page.keyboard.up('ArrowLeft');
+  await frames(ctx, 3);
+  await snap(ctx, 'game-yard-horde-left');
+};
+
 const gameMap: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
@@ -1957,6 +1970,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-auto-toggle': guard(gameAutoToggle),
   'game-companions': guard(gameCompanions),
   'game-yard': guard(gameYard),
+  'game-yard-horde': guard(gameYardHorde),
   'game-map': guard(gameMap),
   'game-map-pause': guard(gameMapPause),
   'game-walk': guard(gameWalk),

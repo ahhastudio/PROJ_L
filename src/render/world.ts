@@ -144,6 +144,8 @@ export class World {
 
   /** 울타리가 그 방위에서 무너졌다(null이면 다시 세운다). */
   breakFence(bearing: number | null): void { this.yard.breakFence(bearing); }
+  /** 마당 유물 더미: 가진 유물만 놓는다. */
+  setRelics(owned: readonly string[]): void { this.yard.relics.set(owned); }
 
   /** 울타리와 돌문을 땅에서 올리거나(up) 내린다. */
   raiseFence(up: boolean, dt: number): void { this.yard.raiseFence(up, dt); }

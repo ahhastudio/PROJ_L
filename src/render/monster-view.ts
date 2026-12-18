@@ -100,6 +100,7 @@ export class MonsterView implements MonsterLookup {
   private readonly records = new Map<string, Rec>();
   private specials: Rec[] = [];
   private visitors: Rec[] = [];
+  private visitorSource: readonly Visitor[] = [];
   private readonly emotes: VisitorEmotes;
   private doneKey: string | null = null;
   private readonly runOnly = new Set<Rec>();
@@ -110,6 +111,8 @@ export class MonsterView implements MonsterLookup {
   private candidatesDirty = true;
   private wanted: Rec[] = [];
   private crowdRecs: Rec[] = [];
+  /** 묶어 그리는 무리에 마당 손님이 있다(걸어오거나 달아나므로 매 프레임 다시 쓴다). */
+  private crowdMoves = false;
   private readonly withActor = new Set<Rec>();
   private readonly pools = new Map<string, Actor[]>();
   private readonly dying: Dying[] = [];
@@ -142,12 +145,20 @@ export class MonsterView implements MonsterLookup {
 
   setVisitors(visitors: readonly Visitor[]): void {
     for (const r of this.visitors) this.drop(r);
-    this.visitors = visitors.map(v => {
+    this.visitors.length = 0;
+    this.visitorSource = visitors;
+    this.appendVisitors();
+  }
+
+  /** 새 자리만 등록해 기존 배우와 도주 동작을 그대로 둔다. */
+  private appendVisitors(): void {
+    while (this.visitors.length < this.visitorSource.length) {
+      const v = this.visitorSource[this.visitors.length];
       const r = newRec(v.monster, false);
       r.visitor = v;
       this.records.set(r.key, r);
-      return r;
-    });
+      this.visitors.push(r);
+    }
     this.candidatesDirty = true;
   }
 
@@ -302,6 +313,7 @@ export class MonsterView implements MonsterLookup {
       this.cells.clear();
       this.cellX = this.cellY = Number.NaN;
     }
+    if (this.visitorSource.length > this.visitors.length) this.appendVisitors();
     this.refreshCells(focusX, focusY);
     if (this.candidatesDirty) this.rebuildCandidates();
     const moved = Math.hypot(focusX - this.selX, focusY - this.selY);
@@ -322,7 +334,7 @@ export class MonsterView implements MonsterLookup {
       this.crowdDirty = true;
     }
     this.primed = true;
-    if (this.frustum.update(this.stage, focusX, focusY) || this.crowdDirty) this.writeCrowd();
+    if (this.frustum.update(this.stage, focusX, focusY) || this.crowdDirty || this.crowdMoves) this.writeCrowd();
 
     this.emotes.clear();
     for (const r of this.withActor) {
@@ -510,6 +522,16 @@ export class MonsterView implements MonsterLookup {
     const wanted: Rec[] = [];
     for (const r of this.candidates) {
       r.want = false;
+      // 마당 자리는 죽은 고블린 자리를 늑대·거미·해골이 다시 쓸 수 있다. 옛 외형을 남기지 않는다.
+      if (r.visitor && r.visitor.monster.type !== r.type) {
+        if (r.actor) {
+          r.actor.setVisitorPose?.(null, 0);
+          this.release(r.type, r.actor);
+          r.actor = null;
+          this.withActor.delete(r);
+        }
+        r.type = r.visitor.monster.type;
+      }
       const m = this.current(r);
       if (!m || !m.alive || NO_ACTOR.has(r.type)) continue;
       if (this.hidden) continue;
@@ -536,6 +558,7 @@ export class MonsterView implements MonsterLookup {
     wanted.forEach((r, i) => { r.shadow = r.special || i < SHADOW_ACTORS; });
     this.wanted = wanted;
     this.crowdRecs = near.length > n ? near.slice(n) : [];
+    this.crowdMoves = this.crowdRecs.some(r => r.visitor);
     for (const r of this.withActor) {
       if (r.want) continue;
       this.release(r.type, r.actor!);
@@ -552,7 +575,7 @@ export class MonsterView implements MonsterLookup {
     const put = (r: Rec) => {
       const m = this.current(r);
       if (!m?.alive || r.special || !this.frustum.visible(m.wx, m.wy, m.height, m.radius)) return;
-      const mesh = this.mobOf(r.type);
+      const mesh = this.mobOf(r.visitor ? r.visitor.monster.type : r.type);
       simToWorld(m.wx, m.wy, this.pos, r.visitor?.hop);
       this.turn.setFromAxisAngle(UP, r.visitor ? -r.visitor.yaw : Math.atan2(-m.wx, m.wy));
       mesh.setMatrixAt(mesh.count++, this.m4.compose(this.pos, this.turn, this.scl));
@@ -597,7 +620,8 @@ export class MonsterView implements MonsterLookup {
   }
 
   private release(kind: string, actor: Actor): void {
-    if (kind === 'goblin') actor.setVisitorPose?.(null, 0);
+    // 마당 자세(잠·앉기 등)는 고블린만이 아니라 증원 종도 쓴다. 풀로 돌아가면 풀어 둔다.
+    actor.setVisitorPose?.(null, 0);
     actor.object.visible = false;
     actor.object.rotation.set(0, 0, 0, 'XYZ');
     actor.object.scale.setScalar(1);
