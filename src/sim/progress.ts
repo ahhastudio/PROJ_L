@@ -15,7 +15,7 @@ export function newProgress(): Progress {
 
 /** 현재 레벨이 level일 때 다음 레벨을 사는 가격. */
 export function nodeCost(def: NodeDef, level: number): number {
-  return Math.floor(def.baseCost * def.costGrowth ** level);
+  return def.earlyCosts?.[level] ?? Math.floor(def.baseCost * def.costGrowth ** level);
 }
 
 /** 지금 이 노드 한 레벨을 사는 값(상인의 인장 할인 포함). */

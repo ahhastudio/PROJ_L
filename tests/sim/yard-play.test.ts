@@ -4,6 +4,25 @@ import { newProgress } from '../../src/sim/progress';
 import { YardPlay } from '../../tools/yard-play';
 
 describe('마당 플레이 봇', () => {
+  it('정령 등장과 완전 각성을 각 단계의 구매 시각으로 구분한다', () => {
+    const p = newProgress();
+    const id = data.balance.union.beasts.sword;
+    p.levels.sword_master = 1;
+    p.gold = 10_000_000;
+    const play = new YardPlay(data, 1, { progress: p, replay: [
+      { f: 0, k: 'tree', buy: [id] },
+      { f: 1, k: 'tree', buy: [id, id, id, id] },
+    ] });
+    play.frame();
+    expect(play.milestones.firstSpirit).toBe(play.minutes);
+    expect(play.milestones.firstAwakening).toBeUndefined();
+    play.frame();
+    expect(play.milestones.firstAwakening).toBe(play.minutes);
+    expect(play.milestones.firstSpirit).toBeLessThan(play.milestones.firstAwakening);
+    expect(play.milestones.spirit_sword_5).toBe(play.milestones.firstAwakening);
+    expect(play.milestones.beastsMax).toBeUndefined();
+  });
+
   it('같은 입력을 다시 넣으면 사건·인구·골드가 같고, 골드는 시작 + 수입 − 지출과 맞는다', () => {
     const live = new YardPlay(data, 3, { style: 'mixed', maxMinutes: 6 }).run();
     const again = new YardPlay(data, 3, { style: 'mixed', maxMinutes: 6, replay: live.record }).run();

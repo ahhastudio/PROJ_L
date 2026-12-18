@@ -24,9 +24,12 @@ describe('progress', () => {
     });
   });
 
-  it('nodeCost = floor(baseCost * costGrowth ** level)', () => {
+  it('초반 지정 가격을 먼저 쓰고 그 이후에는 현재 레벨의 성장 공식을 따른다', () => {
     for (const def of [...DATA.nodes, ...GAME_DATA.nodes]) {
-      for (let n = 0; n <= def.maxLevel; n++) {
+      const early = def.earlyCosts ?? [];
+      expect(early.length).toBeLessThanOrEqual(def.maxLevel);
+      expect(early.map((_, n) => nodeCost(def, n))).toEqual(early);
+      for (let n = early.length; n <= def.maxLevel; n++) {
         expect(nodeCost(def, n)).toBe(Math.floor(def.baseCost * def.costGrowth ** n));
       }
     }

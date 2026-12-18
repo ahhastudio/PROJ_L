@@ -18,6 +18,8 @@ for (const spec of (process.env.NODE_COST ?? '').split(',').filter(Boolean)) {
   const n = GAME_DATA.nodes.find(x => x.id === id);
   if (!n) throw new Error(`no node ${id}`);
   n.baseCost = Number(base);
+  // NODE_COST로 가격을 지정한 실험에서는 초반 고정 가격도 덮어쓴다.
+  delete n.earlyCosts;
   if (growth) n.costGrowth = Number(growth);
 }
 const t0 = Date.now();
