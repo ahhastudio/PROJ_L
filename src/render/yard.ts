@@ -66,7 +66,7 @@ export class Yard {
   private readonly house: Fader;
   readonly repairs = new YardRepairs(house());
   /** 집 옆에 쌓아 둔 유물 */
-  readonly relics = new RelicPile();
+  private readonly relics = new RelicPile();
   /** 울타리 칸들 */
   private readonly fence: { fader: Fader; bearing: number; spikes: THREE.Mesh | null }[] = [];
   /** 습격 때만 솟는 것들(울타리 칸과 돌문)과 솟은 정도 0..1 */
@@ -130,7 +130,7 @@ export class Yard {
     add(bench(), 9.6, 36, 36);
     add(barrels(), 6.3, 64);
     // 집 서쪽 옆: 문·조준선·습격 자리와 떨어진 곳
-    add(this.relics.root, 6.0, 282, 282 + 200);
+    add(this.relics.root, 6.65, 282, 282 + 188);
     const mb = mailbox();
     stage.place(mb, 2.1, R - 1.0, 0, Math.PI);
     stage.origin.add(mb);
@@ -147,7 +147,20 @@ export class Yard {
     tree('roundTree', 12.4, 326, 1.15);
     tree('roundTree', 12.4, 226, 1.0);
     for (const [r, deg] of [[12.8, 25], [12.9, 68], [12.8, 112], [12.6, 200], [12.9, 292], [12.7, 338]]) tree('bush', r, deg, 0.8);
-    for (const [r, deg] of [[5.2, 140], [5.3, 170], [5.2, 200], [5.4, 225], [6.2, 300], [6.0, 92]]) tree('flowers', r, deg, 1.0);
+    for (const [r, deg] of [[5.2, 140], [5.3, 170], [5.2, 200], [5.4, 225], [6.2, 314], [6.0, 92]]) tree('flowers', r, deg, 1.0);
+  }
+
+  /** 저장 복원이나 획득으로 더미의 크기와 외곽선이 달라지면 가림 범위도 다시 잡는다. */
+  setRelics(owned: readonly string[], stage: Stage): void {
+    if (!this.relics.set(owned)) return;
+    const root = this.relics.root;
+    const index = this.faders.findIndex(f => f.root === root);
+    if (index >= 0) {
+      this.fade(this.faders[index], 1);
+      this.faders.splice(index, 1);
+    }
+    root.visible = root.children.length > 0;
+    if (root.visible) this.fadeIfTall(root, stage);
   }
 
   /** 울타리와 돌문이 땅에서 솟거나(up) 땅속으로 내려간다. */
