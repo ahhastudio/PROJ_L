@@ -72,7 +72,7 @@ import { ResultPanel } from './ui/result';
 import { TreeScreen } from './ui/tree';
 import { TitleMenu } from './ui/title';
 import { loadOptions, saveOptions } from './options';
-import { applyRelicCooldown, launchBoost, relicFrom } from './sim/relics';
+import { applyRelicCooldown, launchBoost, ownedRelics, relicFrom } from './sim/relics';
 import { Codex, codexUnseen, syncJournal } from './ui/codex';
 
 declare global {
@@ -142,6 +142,8 @@ export interface DebugState {
   runs: number; gold: number; best: number; levels: Record<string, number>; unlocked: ClassId[]; main: ClassId;
   /** 날고 있는 동료 기술 수, 강조 중인 새 직업 */
   companionShots: number; resting: boolean; fresh: ClassId[];
+  /** 마당 밖에 서 있거나 걸어오는 고블린 수 */
+  yardGuests: number;
   linger: number | null;
   /** 마당으로 돌아온 뒤에도 날고 있는 공격들이 간 거리(m) */
   stowed: number[];
@@ -468,11 +470,12 @@ export class Game {
 
     this.stage = new Stage(canvas);
     this.world = new World(this.stage, this.data);
+    this.world.setRelics(ownedRelics(this.progress, this.data).map(r => r.id));
     this.rig = new CameraRig(this.stage, { ...b.camera, aimHeight: b.shot.launchHeight });
     this.rig.userShake = this.options.shake;
     this.party = new Party(this.stage, b);
     this.view = new MonsterView(this.world.field, this.data, this.world);
-    this.population = new Population(this.data, this.progress.population);
+    this.population = new Population(this.data, this.progress.population, this.progress.landmarksDone);
     this.view.population = this.population;
     this.visitors = new YardVisitors(this.data, this.world.yardObstacles(ARRIVAL_RANGE), this.population, this.progress.population);
     this.view.setVisitors(this.visitors.guests);
@@ -501,14 +504,15 @@ export class Game {
     this.codex = new Codex(uiRoot, this.data);
     this.codex.onDismiss = () => this.closeCodex();
     this.worldMap.density.snapshot = () => this.population.census(this.visitors.guests.map(g => g.monster), this.raid?.sim.monsters ?? []);
-    this.worldMap.onAim = (x, y, name, hp) => {
+    this.worldMap.onAim = (x, y, name, hp, manual) => {
       if (this.flow.mode !== 'yard') return;
       this.closeMap();
       this.tracked = undefined;
       this.pitch = 0;
       this.aim = this.viewBearing = normBearing(Math.atan2(x - this.x, y - this.y));
-      this.hud.toast(hp ? tr(name) + ' · ' + hp : name, hp ? 2.6 : 1.25);
+      this.hud.toast([tr(name), hp, manual && tr('Full charge or team attack')].filter(Boolean).join(' · '), manual || hp ? 2.6 : 1.25);
     };
+    this.worldMap.density.onPortal = (x, y) => this.worldMap.onAim?.(x, y, 'Monster Rift', undefined, true);
     this.worldMap.density.onTarget = target => {
       if (this.flow.mode !== 'yard') return;
       this.closeMap();
@@ -622,12 +626,12 @@ export class Game {
     // 정지 중에는 해상도 변화만 반영한다. dt=0으로도 예약 발사·입력·장면 전환이 실행될 수 있다.
     if (this.worldMap.isOpen) { this.drawMap(); return; }
     if (this.codex.isOpen) return;
-    const before = this.population.remaining;
+    const wasClear = this.population.cleared;
     this.updateGame(dt);
-    if (before > 0 && !this.population.remaining) {
+    if (!wasClear && this.population.cleared) {
       this.save();
       this.audio.play('victory', .7);
-      this.hud.toast('World cleared!  ·  10,000,000 / 10,000,000', 6);
+      this.hud.toast(tr('World cleared'), 6);
     }
     const windingUp = this.flow.mode === 'run' && !!this.run?.sim.union && !this.finale
       && (this.spectacle.cutting || (this.beat.phase === 'beat' && this.beat.elapsed < STRIKE_AT));
@@ -864,7 +868,7 @@ export class Game {
     const found = syncJournal(this.progress, this.data);
     if (found.length) this.hud.relic(found[found.length - 1]);
     this.worldSaveTimer = 0;
-    this.progress.population = this.population.save(this.visitors.guests.map(g => g.monster));
+    this.progress.population = this.population.save(this.visitors.guests.map(g => g.monster), this.visitors.saveTroops());
     saveProgress(this.kv, this.progress);
   }
 
@@ -913,14 +917,16 @@ export class Game {
     if (this.tracked) tune.sway = 0;
     const auto = this.stats.autoFire && !this.progress.autoFireOff && !this.debugNoAutoFire
       && !this.raidHeld;
-    const shot = this.flow.yardFrame(s, dt, this.aim, tune, auto, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch, this.stats.autoFireDelay);
+    const shot = this.flow.yardFrame(s, dt, this.aim, tune, auto, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch, this.stats.autoFireDelay, this.stats.autoCharge);
+    // 잠결 조준: 자동 발사만 무리 쪽으로 돌린다. 지도로 고른 대상을 쫓는 중이면 손대지 않는다.
+    if (shot?.auto && this.stats.autoAim && !this.tracked) shot.bearing = this.visitors.aimFor(this.x, this.y, shot.bearing) ?? shot.bearing;
     if (shot) {
       // 유물: 풀차지·자동 발사·다섯 번째 발사 위력
       const boost = launchBoost(this.stats.relic, shot.chargeRatio, !!shot.auto, this.shotNo++);
-      const launch = { ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch, boost, shotNo: this.shotNo - 1 };
+      const launch = { auto: shot.auto, ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch, boost, shotNo: this.shotNo - 1 };
       // 자동 발사 한도는 노드로 정한다. 직접 연타하면 남은 자리를 먼저 써서 마당 조작을 유지한다.
       if (shot.auto) {
-        if (this.hasShotSlot()) this.launchFromYard(launch, true);
+        if (this.hasShotSlot()) this.launchFromYard(launch);
       } else if (shot.chargeRatio < 1 && !this.pick.joined.length && this.stowed.length < MAX_BACKGROUND_SHOTS) {
         this.launchFromYard(launch);
       } else {
@@ -1165,6 +1171,7 @@ export class Game {
 
   private refreshParty(): void {
     this.stats = computeStats(this.progress, this.data);
+    this.world.setRelics(ownedRelics(this.progress, this.data).map(r => r.id));
     this.applyShotWidths();
     const before = this.unlocked;
     this.pick.sync(this.progress, this.stats);
@@ -1648,7 +1655,8 @@ export class Game {
   }
 
   /** 자동 발사와 덜 모은 공격은 카메라를 마당에 둔다. */
-  private launchFromYard(launch: Launch, automatic = false): void {
+  private launchFromYard(launch: Launch): void {
+    const automatic = !!launch.auto;
     const p = this.progress;
     const stats = computeStats(p, this.data);
     const taken = this.stowed.flatMap((x) => x.run.sim.result().landmarksKilled);
@@ -2285,7 +2293,8 @@ export class Game {
     const res = sim.result();
     // 처치 골드는 터질 때마다 이미 받았으니 성공 보상만 더한다
     const bonus = Math.max(0, res.gold - this.raid!.paid);
-    applyRaidResult(p, success, bonus, unlockedClasses(p, this.data), this.data, new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)), sim.foe, sim.bossKilled);
+    applyRaidResult(p, success, bonus, unlockedClasses(p, this.data), this.data, new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)), sim.foe);
+    if (sim.foe === 'dragon' && sim.bossKilled) this.hud.toast(tr('Dragon repelled! Claim the relic at its lair.'), 4);
     this.save();
     this.flow.finishRaid();
     this.resultKind = 'raid';
@@ -2421,10 +2430,11 @@ export class Game {
     this.trail = new TrailReveal();
     this.fresh.clear();
     this.pick.clear();
-    this.population = new Population(this.data, this.progress.population);
+    this.population = new Population(this.data, this.progress.population, this.progress.landmarksDone);
     this.view.population = this.population;
     this.visitors = new YardVisitors(this.data, this.world.yardObstacles(ARRIVAL_RANGE), this.population, this.progress.population);
     this.view.setVisitors(this.visitors.guests);
+    this.world.setRelics(ownedRelics(this.progress, this.data).map(r => r.id));
     this.companionSim = new CompanionSim(this.data);
     this.playTime = 0;
     this.stowed = [];
@@ -2481,6 +2491,7 @@ export class Game {
 
   /** 중간보스·상자를 해냈을 때 뜨는 글: 유물이 걸려 있으면 유물 이름 */
   private landmarkLabel(def: LandmarkDef): string {
+    if (def.kind === 'portal') return tr('{0} sealed! Reinforcements stopped.', tr(def.name));
     const relic = relicFrom('landmark', def.id, this.data);
     if (relic) return tr('Relic found: {0}', tr(relic.name));
     return def.kind === 'chest' ? tr('{0} found!', tr(def.name)) : tr('{0} down!', tr(def.name));
@@ -2544,6 +2555,7 @@ export class Game {
       runs: this.progress.runs, gold: this.progress.gold, best: this.progress.bestDistance,
       levels: { ...this.progress.levels }, unlocked: [...this.unlocked], main: this.party.main,
       companionShots: this.companionShots.length, resting: this.companionSim.resting, fresh: [...this.fresh],
+      yardGuests: this.visitors.count,
       linger: r ? r.linger : null, stowed: this.stowed.map((x) => x.run.sim.leadDistance()),
       simTime: r ? r.sim.time : null, lead: r ? r.sim.leadDistance() : null, lane: r ? r.sim.projectiles[0]?.lane ?? 0 : null, kills: r ? r.kills : null,
       runGold: r ? r.gold : null, scale: r ? r.scale : null, finished: r ? r.sim.finished : null,

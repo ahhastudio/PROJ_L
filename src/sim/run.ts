@@ -1,3 +1,4 @@
+import { relicFrom } from './relics';
 import { RelicCombat, relicReach } from './relic-combat';
 import { burnDemonic, createProjectile, shotLife, stepProjectile } from './projectiles';
 import { WONDER_PREFIX, peacefulAt } from './field';
@@ -7,6 +8,15 @@ import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, RunRes
 
 const EPS = 1e-9;
 const LANDMARK_PREFIX = 'landmark:';
+
+// 발사 시점의 조작만 본다. 카메라를 마당에 돌려도 직접 쏜 풀차지의 자격은 유지된다.
+function protectedTarget(m: Monster, data: GameData): boolean {
+  if (m.type === 'portal') return true;
+  if (m.type === 'humanCastle') return data.relics.some(r => r.source.kind === 'castle');
+  if (m.key.startsWith(LANDMARK_PREFIX)) return !!relicFrom('landmark', m.key.slice(LANDMARK_PREFIX.length), data);
+  if (m.key.startsWith(WONDER_PREFIX)) return !!relicFrom('wonder', m.key.slice(WONDER_PREFIX.length), data);
+  return false;
+}
 
 /**
  * 한 판: 주인공의 기술 하나를(unionMembers가 둘 이상이면 그들의 합동기를) 발사하고, 모두 끝날 때까지 규칙 간격으로 진행한다.
@@ -27,6 +37,8 @@ export class RunSim {
   private maxD = 0;
   private kills = 0;
   private gold = 0;
+  /** 상자·보스·결계·볼거리·마왕·광산처럼 일반 몬스터가 아닌 대상에서 번 골드. */
+  private specialGold = 0;
   private blocked = false;
   /** 성역 사거리 안의 악마속성(배열 순서 유지). 사거리는 판 도중 바뀌지 않는다. */
   private readonly sanctified: Monster[];
@@ -50,13 +62,15 @@ export class RunSim {
     private readonly launch: Launch,
     unionMembers: readonly ClassId[] = [],
   ) {
-    this.ordered = monsters;
     this.union = findUnion(unionMembers, data);
+    // 원본은 화면·이벤트 ID용으로 보존한다. 폭발·연쇄·잔상도 같은 충돌 대상만 본다.
+    const canClaim = !launch.auto && (launch.chargeRatio >= 1 || !!this.union);
+    this.ordered = canClaim ? monsters : monsters.filter(m => !protectedTarget(m, data));
     this.mine = monsters.find((m) => m.key === `${WONDER_PREFIX}dwarf`);
     this.mineHp = this.mine?.hp ?? 0;
     this.flying = [this.union ? 'union' : stats.main];
     this.sanctified = stats.active.includes('priest')
-      ? monsters.filter((m) => m.demonic && !m.blocksRoad && m.d <= stats.priest.reach) : [];
+      ? this.ordered.filter((m) => m.demonic && !m.blocksRoad && m.d <= stats.priest.reach) : [];
     let maxRadius = 0;
     for (const m of monsters) maxRadius = Math.max(maxRadius, m.radius);
     const radius = Math.max(stats.mage.radius, data.balance.fireArrowRadius, this.union ? unionReach(this.union) : 0);
@@ -106,7 +120,7 @@ export class RunSim {
 
   stream(loaded: number, more: (from: number, until: number) => Monster[]): void {
     this.loaded = loaded;
-    this.ordered = this.monsters.slice();
+    if (this.ordered === this.monsters) this.ordered = this.monsters.slice();
     this.more = more;
   }
 
@@ -144,13 +158,18 @@ export class RunSim {
       const gold = m.gold * this.stats.goldMult * b.gemShare * (this.mineHp - m.hp) / m.maxHp;
       this.mineHp = m.hp;
       this.gold += gold;
+      this.specialGold += gold;
       out.push({ type: 'gems', monsterId: m.id, gold });
     }
 
     this.relics.streaks(this.stats, out, this.monsters);
     for (const e of out) {
       if (e.type === 'sealBlocked') this.blocked = true;
-      if (e.type === 'kill') { this.kills++; this.gold += e.gold; }
+      if (e.type === 'kill') {
+        this.kills++;
+        this.gold += e.gold;
+        if (isSpecial(this.monsters[e.monsterId])) this.specialGold += e.gold;
+      }
     }
     const spent = !this.relics.pending && this.launched >= this.flying.length && !this.projectiles.some((p) => p.alive);
     if (spent || this.time >= b.maxRunSimSeconds) {
@@ -182,7 +201,7 @@ export class RunSim {
     }
     const castle = this.monsters.find((m) => m.type === 'humanCastle');
     return {
-      distance: this.maxD, bearing: this.launch.bearing, peaceful: peacefulAt(this.launch.bearing, this.data) || undefined, kills: this.kills, gold: this.gold,
+      distance: this.maxD, bearing: this.launch.bearing, peaceful: peacefulAt(this.launch.bearing, this.data) || undefined, kills: this.kills, gold: this.gold, specialGold: this.specialGold,
       sealBlocked: this.blocked || undefined,
       demonLordKilled: this.monsters.some((m) => m.type === 'demonLord' && !m.alive),
       landmarksKilled: this.monsters
@@ -192,4 +211,10 @@ export class RunSim {
       castle: !castle || castle.hp >= castle.maxHp ? undefined : castle.alive ? 'hit' : 'fallen',
     };
   }
+}
+
+const SPECIAL_TYPES = new Set(['demonLord', 'gatekeeper', 'barrier', 'humanCastle']);
+/** 일반 몬스터(마당 손님·들판 무리)가 아닌 대상. 골드 통계를 나눌 때만 쓴다. */
+function isSpecial(m: Monster | undefined): boolean {
+  return !!m && (!!m.boss || m.blocksRoad || SPECIAL_TYPES.has(m.type) || /^(landmark|ward|wonder|lord|castle)/.test(m.key));
 }

@@ -21,10 +21,11 @@ describe('하나의 유한한 세계', () => {
   it('마당·들판·지도와 손상되지 않은 예전 세이브가 같은 1천만 마리로 시작한다', () => {
     const w = new Population(data);
     const v = new YardVisitors(data, [], w);
-    const guests = v.guests.map(g => g.monster);
+    const guests = v.guests.map(g => g.monster).filter(m => m.alive);
     const ids = new Set(guests.map(g => g.worldId!));
-    expect(ids.size).toBe(96);
-    expect(guests.every(m => m.alive && !w.inField(m.worldId!))).toBe(true);
+    expect(ids.size).toBe(guests.length);
+    expect(ids.size).toBeGreaterThan(150);
+    expect(guests.every(m => !w.inField(m.worldId!))).toBe(true);
     const c = w.census(guests, []);
     expect(sum(c.bins)).toBe(WORLD_TOTAL);
     expect(sum(c.sides)).toBe(WORLD_TOTAL);
@@ -38,7 +39,8 @@ describe('하나의 유한한 세계', () => {
     expect(field.size).toBeGreaterThan(2000);
     killMonster(guests[0], 'sword', stats, []);
     for (let i = 0; i < 80; i++) v.step(.1, 0, 11.5, 0, false, false);
-    expect(v.guests[0].monster.worldId).not.toBe(guests[0].worldId);
+    // 죽은 자리는 되살아나지 않는다. 새 개체는 들판에서 무리째 걸어온다.
+    expect(v.guests[0].monster.alive).toBe(false);
     expect(w.remaining).toBe(WORLD_TOTAL - 1);
     expect(w.alive(guests[0].worldId!)).toBe(false);
   });
@@ -113,18 +115,18 @@ describe('하나의 유한한 세계', () => {
     const v = new YardVisitors(data, [], w);
     const guests = v.guests.map(g => g.monster);
     const p = newProgress();
-    p.population = w.save(guests);
+    p.population = w.save(guests, v.saveTroops());
     let raw = '';
     const kv = { getItem: () => raw, setItem: (_k: string, value: string) => { raw = value; }, removeItem: () => {} };
     saveProgress(kv, p);
     const save = loadProgress(kv, data);
     const restored = new Population(data, save.population);
     const again = new YardVisitors(data, [], restored, save.population);
-    expect(restored.remaining).toBe(WORLD_TOTAL - 4);
+    expect(restored.remaining).toBe(WORLD_TOTAL + 30 * 3 * 40 - 4);
     expect(restored.position(id)).toEqual(w.position(id));
     expect(restored.alive(WORLD_TOTAL - 1)).toBe(false);
     expect(again.guests.map(g => g.monster.worldId)).toEqual(guests.map(m => m.worldId));
-    expect(sum(restored.census(again.guests.map(g => g.monster), []).bins)).toBe(WORLD_TOTAL - 4);
+    expect(sum(restored.census(again.guests.map(g => g.monster), []).bins)).toBe(restored.remaining);
   });
 
   it('마지막 한 마리의 위치를 표시하고 전멸 후에는 마당도 습격도 다시 생기지 않는다', () => {
@@ -134,7 +136,7 @@ describe('하나의 유한한 세계', () => {
       if (!offset) bits[0] = 254;
       saved.pages[offset / 4096] = btoa(String.fromCharCode(...bits));
     }
-    const w = new Population(data, saved);
+    const w = new Population(data, saved, data.landmarks.filter(l => l.kind === 'portal').map(l => l.id));
     expect(w.remaining).toBe(1);
     expect(w.census([], []).targets).toEqual([w.position(0)]);
     const last = w.muster(500, Math.PI / 2, false);
@@ -147,4 +149,20 @@ describe('하나의 유한한 세계', () => {
     expect(new YardVisitors(data, [], w).targets()).toEqual([]);
     expect(w.remaining).toBe(0);
   });
+
+  it('지도 칸의 합, 방면별 생존 수의 합, 세계 생존 수가 일치하고 가까운 칸은 무리를 개체 자리대로 나눈다', () => {
+    const w = new Population(data);
+    const v = new YardVisitors(data, [], w);
+    for (let t = 0; t < 1200; t++) { w.step(.5, false); v.step(.5, 0, 11.5, 0, false, false); }
+    for (const n of [5, 40000, 123456, 9_000_000]) w.kill(n);
+    const raid = w.muster(300, 0, false);
+    expect(raid.ids.length).toBeGreaterThan(0);
+    const raiders = raid.ids.map((id, k) => ({ ...v.guests[0].monster, worldId: id, wx: k % 7, wy: 30 + k % 11, alive: true }));
+    const c = w.census(v.guests.map(g => g.monster), raiders);
+    expect(sum(c.bins)).toBe(w.remaining);
+    expect(sum(c.sides)).toBe(w.remaining);
+    // 집 근처 첫 고리는 3° 칸 하나에 40마리씩 몰리지 않는다.
+    const ring = Array.from(c.bins.slice(0, 90)).filter(n => n > 0);
+    expect(ring.filter(n => n % 40 === 0).length).toBeLessThan(ring.length / 2);
+  }, 120_000);
 });

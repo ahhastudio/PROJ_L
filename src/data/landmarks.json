@@ -33,5 +33,8 @@
   {"id": "relic_ash_chest", "kind": "chest", "name": "Ash-Covered Chest", "bearingDeg": 78, "r": 6900, "hpMult": 8, "goldMult": 40, "hidden": true},
   {"id": "relic_icicle", "kind": "chest", "name": "Icicle-Hung Chest", "bearingDeg": 228, "r": 3100, "hpMult": 8, "goldMult": 40, "hidden": true},
   {"id": "relic_drift", "kind": "chest", "name": "Drift-Buried Trunk", "bearingDeg": 312, "r": 4300, "hpMult": 8, "goldMult": 40, "hidden": true},
-  {"id": "relic_frost_tomb", "kind": "chest", "name": "Frost-Sealed Tomb", "bearingDeg": 247, "r": 7000, "hpMult": 8, "goldMult": 40, "hidden": true}
+  {"id": "relic_frost_tomb", "kind": "chest", "name": "Frost-Sealed Tomb", "bearingDeg": 247, "r": 7000, "hpMult": 8, "goldMult": 40, "hidden": true},
+  {"id": "portal_west", "kind": "portal", "name": "West Rift", "bearingDeg": 286, "r": 9630, "hpMult": 30, "goldMult": 60},
+  {"id": "portal_north", "kind": "portal", "name": "North Rift", "bearingDeg": 344, "r": 9630, "hpMult": 30, "goldMult": 60},
+  {"id": "portal_east", "kind": "portal", "name": "East Rift", "bearingDeg": 106, "r": 9630, "hpMult": 30, "goldMult": 60}
 ]

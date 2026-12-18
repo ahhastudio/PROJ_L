@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { GAME_DATA as data } from '../../src/sim/data';
+import { newProgress } from '../../src/sim/progress';
+import { YardPlay } from '../../tools/yard-play';
+
+describe('마당 플레이 봇', () => {
+  it('같은 입력을 다시 넣으면 사건·인구·골드가 같고, 골드는 시작 + 수입 − 지출과 맞는다', () => {
+    const live = new YardPlay(data, 3, { style: 'mixed', maxMinutes: 6 }).run();
+    const again = new YardPlay(data, 3, { style: 'mixed', maxMinutes: 6, replay: live.record }).run();
+    expect(again.events).toEqual(live.events);
+    expect(again.p.gold).toBe(live.p.gold);
+    expect(again.world.remaining).toBe(live.world.remaining);
+    expect(live.summary().gold.auditError).toBeCloseTo(0, 6);
+    expect(live.inputs.autoShots).toBeGreaterThan(0);
+    expect(live.milestones.firstPurchase).toBeLessThan(.5);
+  }, 120_000);
+
+  it('자동 발사는 임의로 방향을 바꾸지 않고, 동시에 세 발을 넘지 않는다', () => {
+    const p = newProgress();
+    p.levels = { lazy_autofire: 1 };
+    let most = 0;
+    const play = new YardPlay(data, 1, { style: 'auto', progress: p, maxMinutes: 3, onFrame: (y) => { most = Math.max(most, y.flyingCount); } }).run();
+    const bearings = new Set(play.events.filter(e => e.type === 'settle' && e.auto).map(e => e.bearing));
+    expect(bearings.size).toBeLessThanOrEqual(play.inputs.aimChanges + 1);
+    expect(most).toBeLessThanOrEqual(3);
+  }, 120_000);
+
+  it('봉인한 포탈은 진행의 landmarksDone으로 인구 모델에 이어진다', () => {
+    const p = newProgress();
+    p.landmarksDone.push('portal_west', 'portal_north', 'portal_east');
+    const play = new YardPlay(data, 1, { progress: p, maxMinutes: 2 });
+    expect(play.world.sealed).toBe(true);
+  });
+});

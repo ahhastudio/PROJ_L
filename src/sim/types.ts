@@ -8,7 +8,8 @@ export const ITEM_ORDER: ItemId[] = ['pillow', 'clock', 'fan', 'sofa', 'sprinkle
 export type Placeable = string;
 
 export interface Balance {
-  regions: { levels: Record<string, number>; greenGold: number; clearBonus: number; rampTo: number };
+  /** clearGold(실험): 구역 보너스에 쓸 골드 배율. 없으면 field.gold를 따른다. */
+  regions: { levels: Record<string, number>; greenGold: number; clearBonus: number; rampTo: number; clearGold?: number };
   /** doubleTapSeconds: 직업 칸을 두 번 눌렀다고 보는 간격(초) */
   input: { doubleTapSeconds: number };
   /** 동료의 자동 공격: interval초마다 한 번, 수익 계수 rate */
@@ -28,7 +29,8 @@ export interface Balance {
    */
   shot: { launchHeight: number; ceiling: number; halfHeight: number; maxPitchDeg: number };
   /** 들판 떼의 체력·골드 배율: 수가 많은 대신 하나하나는 약하다(습격·결계·이벤트 대상에는 쓰지 않는다) */
-  field: { hp: number; gold: number };
+  /** gold: 일반 몬스터 골드 배율. goldNear(실험): 가까운 곳만 mult배로 깎고 to(m)까지 부드럽게 1로 돌아온다. */
+  field: { hp: number; gold: number; goldNear?: { mult: number; to: number } };
   packMin: number; packMax: number; packSpread: number; safeRadius: number;
   yardRadius: number; houseRadius: number;
   // 세로 화각(도): 마당 기본 / 차지 최대 확대, 회전(라디안/초: 방향키·가장자리), 걷기(m/s),
@@ -173,7 +175,7 @@ export interface SectorDef {
 }
 /** 정해진 위치의 이벤트 대상(중간보스·보물상자). */
 export interface LandmarkDef {
-  id: string; kind: 'miniboss' | 'chest'; name: string;
+  id: string; kind: 'miniboss' | 'chest' | 'portal'; name: string;
   bearingDeg: number; r: number; hpMult: number; goldMult: number;
   /** 숨은 상자: 지도·미니맵·빛기둥에 나오지 않는다 */
   hidden?: boolean;
@@ -251,6 +253,10 @@ export interface PartyStats {
   chargeTime: number; sway: number; flightSpeed: number; goldMult: number; autoFire: boolean;
   /** 자동 발사 간격(초): 마당에서 가만히 있을 때 이만큼마다 쏜다 */
   autoFireDelay?: number;
+  /** 자동 발사 차지 비율(0.7~1). 없으면 0.7. */
+  autoCharge?: number;
+  /** 빈 곳을 계속 쏘면 가장 큰 고블린 무리 쪽으로 자동 조준한다. */
+  autoAim?: boolean;
   /** ease: 넓어진 만큼 보통 몬스터 하나에 힘을 덜 쓴다(1 = 그대로) */
   sword: { power: number; halfWidth: number; keep: number; ease?: number };
   archer: { power: number; halfWidth: number; pierceKeep: number; ease?: number };
@@ -356,8 +362,8 @@ export type SimEvent =
   | { type: 'finished' };
 /** ox·oy: 발사 지점 세계 좌표, bearing: 방위(라디안, 흔들림 반영 후), chargeRatio: 0..1, pitch: 높낮이(라디안, 0 수평, 위 +) */
 /** boost: 유물이 더하는 발사 위력 배율(없으면 1) */
-export interface Launch { ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; boost?: number; shotNo?: number; }
-export interface RunResult { distance: number; /** 쏜 방위(라디안) */ bearing?: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
+export interface Launch { auto?: boolean; ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; boost?: number; shotNo?: number; }
+export interface RunResult { distance: number; /** 쏜 방위(라디안) */ bearing?: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; /** 그중 일반 몬스터가 아닌 대상의 골드 */ specialGold?: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
 export interface Progress {
   population?: import('./population').PopulationSave;
   version: 1; gold: number; levels: Record<string, number>; bestDistance: number; runs: number;

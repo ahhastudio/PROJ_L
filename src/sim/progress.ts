@@ -106,14 +106,13 @@ export function raidReady(p: Progress): boolean {
   return p.foePending !== null || (p.raidPending && (p.cleanup.remaining <= 0 || p.cleanup.classes.length === 0));
 }
 
-/** 습격 결과 반영(foe: 화가 나서 온 무리면 습격 횟수에 세지 않는다. bossKilled: 우두머리를 잡았다). 실패하면 동료(주인공이 아닌 해금 직업) 중 일부가 집 정리에 불려가고, 그 직업들을 돌려준다. */
+/** 습격 결과 반영(foe: 화가 나서 온 무리면 습격 횟수에 세지 않는다. 습격에서 쓰러진 용은 둥지로 돌아가며 유물은 들판에서만 얻는다). 실패하면 동료(주인공이 아닌 해금 직업) 중 일부가 집 정리에 불려가고, 그 직업들을 돌려준다. */
 export function applyRaidResult(
-  p: Progress, success: boolean, gold: number, unlocked: ClassId[], data: GameData, rng: Rng, foe: FoeId | null = null, bossKilled = false,
+  p: Progress, success: boolean, gold: number, unlocked: ClassId[], data: GameData, rng: Rng, foe: FoeId | null = null,
 ): ClassId[] {
   p.gold += gold;
   p.raidSeen = true;
   if (foe) p.foePending = null;
-  if (foe === 'dragon' && bossKilled) finishWonder(p, 'dragon');
   if (success) {
     if (!p.cleanup.classes.length) p.cleanup = { classes: [], remaining: 0 };
     if (foe) return [];

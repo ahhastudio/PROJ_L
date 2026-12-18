@@ -136,13 +136,10 @@ describe('잠자는 용', () => {
     sim.step(computeStats(newProgress(), data), 1 / 60);
     expect(sim.outcome).toBe('fail');
   });
-  it('떨어진 용은 다시 오지 않는다', () => {
+  it('습격에서 용을 물리쳐도 둥지와 유물은 남는다', () => {
     const p: Progress = { ...newProgress(), foePending: 'dragon' };
-    applyRaidResult(p, false, 0, ['sword'], data, new Rng(1), 'dragon', true);
-    expect([p.foePending, p.wondersDone]).toEqual([null, ['dragon']]);
-    const q: Progress = { ...newProgress(), foePending: 'dragon' };
-    applyRaidResult(q, false, 0, ['sword'], data, new Rng(1), 'dragon', false);
-    expect([q.foePending, q.wondersDone]).toEqual([null, []]);
+    applyRaidResult(p, true, 0, ['sword'], data, new Rng(1), 'dragon');
+    expect([p.foePending, p.wondersDone]).toEqual([null, []]);
   });
 });
 

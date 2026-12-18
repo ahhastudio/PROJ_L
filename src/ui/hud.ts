@@ -44,7 +44,7 @@ export function facesCastle(bearing: number): boolean {
 export interface HudLandmark {
   bearing: number;              // 라디안, 정북 0, 시계 방향
   r: number;                    // 집에서의 거리(m)
-  kind: 'miniboss' | 'chest';
+  kind: 'miniboss' | 'chest' | 'portal';
   reachable: boolean;           // 지금 힘으로 닿는 거리면 밝게
 }
 
@@ -146,6 +146,7 @@ export const ICON = {
   house: '<svg viewBox="0 0 24 24"><path d="M12 3 2 12h3v9h5v-6h4v6h5v-9h3z"/></svg>',
   castle: '<svg viewBox="0 0 24 24"><path d="M2 22V10h3V7h2v3h2V3h6v7h2V7h2v3h3v12h-7v-5a2 2 0 0 0-4 0v5z"/></svg>',
   miniboss: '<svg viewBox="0 0 24 24"><path d="M3 2l4 6a7 7 0 0 1 10 0l4-6-1 9a8 8 0 0 1-16 0zM9 12a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>',
+  portal: '<svg viewBox="0 0 24 24"><path d="M12 0L23 12 12 24 1 12ZM12 5L6 12 12 19 18 12ZM12 8L15 12 12 16 9 12Z"/></svg>',
   chest: '<svg viewBox="0 0 24 24"><path d="M5 4h14l2 5H3zM3 10h18v10H3zm8 2v4h2v-4z"/></svg>',
   auto: '<svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 1 7.4 5H22l-3.5 4.5L15 9h2.2A5.5 5.5 0 0 0 6.6 10.5L4.2 9.6A8 8 0 0 1 12 4zm-7.5 6.5L8 15H5.8a5.5 5.5 0 0 0 10.6 1.5l2.4.9A8 8 0 0 1 4.6 15H2z"/></svg>',
   map: '<svg viewBox="0 0 24 24"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zm6 0v13l6 2V7z"/></svg>',

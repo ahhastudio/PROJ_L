@@ -67,7 +67,7 @@ const shapeOf = (svg: string): Path2D => new Path2D(/ d="([^"]+)"/.exec(svg)![1]
 export class WorldMap {
   readonly el = document.createElement('dialog');
   readonly density = new DensityMap();
-  onAim?: (x: number, y: number, name: string, hp?: string) => void;
+  onAim?: (x: number, y: number, name: string, hp?: string, manual?: boolean) => void;
   private readonly targets = document.createElement('div');
   private readonly levels = document.createElement('button');
   private levelView = false;
@@ -77,7 +77,7 @@ export class WorldMap {
   private readonly readout = document.createElement('div');
   private readonly canvas = document.createElement('canvas');
   private readonly g = this.canvas.getContext('2d')!;
-  private readonly shape = { house: shapeOf(ICON.house), castle: shapeOf(ICON.castle), miniboss: shapeOf(ICON.miniboss), chest: shapeOf(ICON.chest), wonder: {
+  private readonly shape = { house: shapeOf(ICON.house), castle: shapeOf(ICON.castle), miniboss: shapeOf(ICON.miniboss), portal: shapeOf(ICON.portal), chest: shapeOf(ICON.chest), wonder: {
     tree: shapeOf(ICON.tree),
     dwarf: new Path2D('M1 9 12 2 23 9V11H1ZM4 12H8V20H4ZM16 12H20V20H16ZM2 21H22V23H2Z'),
     dragon: new Path2D('M1 4 10 8 14 2 15 8 22 11 19 16 13 14 18 22H4L9 14 2 16 6 11Z'),
@@ -226,7 +226,7 @@ export class WorldMap {
     this.levels.textContent = this.levelView ? tr('‹ Landmarks') : tr('Regions {0}/{1}  ›', v.regionsCleared?.length ?? 0, REGIONS.length);
     this.levels.setAttribute('aria-pressed', String(this.levelView));
     this.hint.textContent = prompt;
-    const target = (px: number, py: number, x: number, y: number, name: string, done = false, maxHp?: number) => {
+    const target = (px: number, py: number, x: number, y: number, name: string, done = false, maxHp?: number, manual = true) => {
       const aim = this.density.canAim && this.onAim && !done;
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -235,11 +235,12 @@ export class WorldMap {
       btn.classList.toggle('inspect', !aim);
       // Round up instead of abbreviating a near miss as enough damage.
       const hp = maxHp && !done ? 'HP ' + Math.ceil(maxHp).toLocaleString('en-US') : undefined;
-      const label = (aim ? tr('Aim at {0}', tr(name)) : (done ? '✓ ' : '') + tr(name)) + ' · ' + formatDistance(Math.round(Math.hypot(x, y))) + (hp ? ' · ' + hp : '');
+      const label = (aim ? tr('Aim at {0}', tr(name)) : (done ? '✓ ' : '') + tr(name)) + ' · ' + formatDistance(Math.round(Math.hypot(x, y))) + (hp ? ' · ' + hp : '')
+        + (manual && !done ? ' · ' + tr('Full charge or team attack') : '');
       btn.setAttribute('aria-label', label);
       btn.onfocus = btn.onmouseenter = () => { this.hint.textContent = label; };
       btn.onblur = btn.onmouseleave = () => { this.hint.textContent = prompt; };
-      btn.onclick = () => { if (aim) this.onAim?.(x, y, name, hp); else this.hint.textContent = label; };
+      btn.onclick = () => { if (aim) this.onAim?.(x, y, name, hp, manual); else this.hint.textContent = label; };
       this.targets.append(btn);
     };
     // 표식
@@ -250,13 +251,13 @@ export class WorldMap {
     } else {
       for (const l of this.data.landmarks) {
         const b = l.bearingDeg * DEG;
-        if (!seen(b, l.r)) continue;
+        if (l.kind !== 'portal' && !seen(b, l.r)) continue;
         const done = v.landmarksDone.includes(l.id);
         // 숨은 상자는 찾기 전에는 지도에 나오지 않는다
         if (l.hidden && !done) continue;
         const p = at(b, l.r);
         target(p.x, p.y, l.r * Math.sin(b), l.r * Math.cos(b), l.name, done);
-        this.badge(p.x, p.y, this.shape[l.kind], done ? '#b9b4ac' : l.kind === 'chest' ? '#ffd23a' : '#ff6a4a', done ? big * .62 : big, done);
+        this.badge(p.x, p.y, this.shape[l.kind], done ? '#b9b4ac' : l.kind === 'portal' ? '#d185ff' : l.kind === 'chest' ? '#ffd23a' : '#ff6a4a', done ? big * .62 : big, done);
       }
       for (const wd of this.data.wonders) {
         const b = Math.atan2(wd.x, wd.y), r = Math.hypot(wd.x, wd.y);
@@ -272,7 +273,7 @@ export class WorldMap {
       this.label('Human Castle', keep.x, keep.y + big * 0.9, INK, PAPER);
       if (v.seals || v.demonLordDefeated || seen(0, this.max - 1)) {
         const lair = at(0, this.max);
-        if (!v.demonLordDefeated) target(lair.x, lair.y + big * .3, 0, this.max, 'Demon Castle');
+        if (!v.demonLordDefeated) target(lair.x, lair.y + big * .3, 0, this.max, 'Demon Castle', false, undefined, false);
         this.badge(lair.x, lair.y + big * 0.3, this.shape.castle, v.demonLordDefeated ? '#b9b4ac' : '#d59bff', big * 1.2, v.demonLordDefeated);
         if (v.seals && !v.demonLordDefeated) {
           cracks(g, lair.x, lair.y + big * .3, big * .9, v.seals);

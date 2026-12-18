@@ -32,7 +32,7 @@ export class Minimap {
   private zoom = START_ZOOM;
   private readonly zoomIn: HTMLButtonElement;
   private readonly zoomOut: HTMLButtonElement;
-  private readonly shape = { house: shapeOf(ICON.house), castle: shapeOf(ICON.castle), miniboss: shapeOf(ICON.miniboss), chest: shapeOf(ICON.chest) };
+  private readonly shape = { house: shapeOf(ICON.house), castle: shapeOf(ICON.castle), miniboss: shapeOf(ICON.miniboss), portal: shapeOf(ICON.portal), chest: shapeOf(ICON.chest) };
 
   private rim = new Path2D();
   private rimR = 0;
@@ -117,7 +117,7 @@ export class Minimap {
     for (const l of v.landmarks) {
       if (l.r > max || !seen(l.bearing, l.r)) continue;
       const p = mapPoint(l.bearing, l.r, bearing, max);
-      this.badge(p.x * R, p.y * R, this.shape[l.kind], !l.reachable ? '#b9b4ac' : l.kind === 'chest' ? '#ffd23a' : '#ff6a4a', l.reachable ? 16 : 12);
+      this.badge(p.x * R, p.y * R, this.shape[l.kind], !l.reachable ? '#b9b4ac' : l.kind === 'portal' ? '#d185ff' : l.kind === 'chest' ? '#ffd23a' : '#ff6a4a', l.reachable ? 16 : 12);
     }
     // 마왕성은 반경 밖이면 가장자리에서 그쪽을 가리킨다
     const castle = mapPoint(0, this.max, bearing, max);

@@ -212,9 +212,10 @@ describe('landmarks', () => {
   const sectorOf = (deg: number) => GAME_DATA.sectors.find((s) => mod(deg - s.fromDeg) < s.toDeg - s.fromDeg)!.id;
   const ringOf = (r: number) => GAME_DATA.zones.zones.find((z) => r >= z.from && r < z.to)!.id;
 
-  it('35개, id 중복 없음, 중간보스 5·유물 상자 20·숨은 상자 10, 이름이 있다', () => {
-    expect(lms).toHaveLength(35);
-    expect(new Set(lms.map((l) => l.id)).size).toBe(35);
+  it('38개, 포탈 3, id 중복 없음, 중간보스 5·유물 상자 20·숨은 상자 10, 이름이 있다', () => {
+    expect(lms).toHaveLength(38);
+    expect(lms.filter(l => l.kind === 'portal')).toHaveLength(3);
+    expect(new Set(lms.map((l) => l.id)).size).toBe(38);
     expect(lms.filter((l) => l.kind === 'miniboss')).toHaveLength(5);
     expect(lms.filter((l) => l.kind === 'chest' && !l.hidden)).toHaveLength(20);
     expect(lms.filter((l) => l.kind === 'chest' && l.hidden)).toHaveLength(10);

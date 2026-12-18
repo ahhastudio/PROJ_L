@@ -1,0 +1,532 @@
+// 마당 플레이 봇(작업지시서 2단계): 본편 src/game.ts의 마당 프레임을 화면 없이 그대로 따라 한다.
+// 공통 부품만 쓴다: GameFlow(차지·자동 발사 박자), CompanionSim(동료·휴식), UnionPick(합동기), FixedStepper·timeScale(날아가는 공격),
+// launchBoost(유물), Population·YardVisitors(세계·마당), RaidSim·RaidClock·RaidAttack(습격), applyRunResult·applyRaidResult(정산).
+// 본편과 다른 점(화면에만 있는 것): 컷인·공격 박자는 고정 초로 기다리고, 히트스톱·지형 파괴 연출과 스크린 효과는 없다.
+//
+// 플레이어(정책)는 입력만 만든다: 조준 변경, 차지 누름·뗌, 동료 고르기, 스킬트리 열기·구매. 같은 입력 기록을 replay로 다시 넣으면
+// 정책 없이 같은 결과가 나와야 한다(tools/yard-replay-check.ts).
+import { GameFlow, FixedStepper, RaidAttack, RaidClock, AUTO_FIRE_RATIO } from '../src/game-flow';
+import { nearestRaider } from '../src/game-view';
+import { CompanionSim } from '../src/sim/companions';
+import { FLOOD_HZ } from '../src/sim/flood';
+import { ownedInstances } from '../src/sim/instances';
+import { raidStory } from '../src/sim/landmark-events';
+import { timeScale } from '../src/sim/pacing';
+import { Population } from '../src/sim/population';
+import {
+  applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, nodeCost, raidReady,
+} from '../src/sim/progress';
+import { RaidSim } from '../src/sim/raid';
+import { REGIONS, playerLevel } from '../src/sim/regions';
+import { launchBoost, ownedRelics } from '../src/sim/relics';
+import { Rng } from '../src/sim/rng';
+import { RunSim } from '../src/sim/run';
+import { MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from '../src/sim/stats';
+import { UnionPick, castleAim, fourAwake, tickCooldowns } from '../src/sim/unions';
+import { corridorMonsters } from '../src/sim/field';
+import { stepCleanup } from '../src/game-flow';
+import { CLASS_ORDER, type ClassId, type GameData, type Launch, type Monster, type NodeDef, type PartyStats, type Progress, type SimEvent } from '../src/sim/types';
+import { YardVisitors } from '../src/sim/yard-visitors';
+
+/** 본편 상수(src/game.ts·src/render/hero-pose.ts와 같은 값). */
+const LINGER_SECONDS = 1.3;
+const MAX_STEPS_PER_FRAME = 480;
+const STRIKE_AT = 0.17;
+/** 본편 시작 자리: 북문 앞. */
+const HERO_X = 0, HERO_Y = 11.5;
+/** 화면 연출 대기(근사): 풀차지 컷인 + 공격 박자, 합동기 컷인 + 공격 박자. 최고 기록 창 닫기, 습격 이야기 장면, 스킬트리 한 번. */
+const SOLO_CUT_SECONDS = 0.65 + 0.55;
+const UNION_CUT_SECONDS = 2.5 + 0.6;
+const BEST_PANEL_SECONDS = 2;
+const RAID_STORY_SECONDS = 4;
+const TREE_SECONDS = 3;
+/** 빠른 습격(후보 선별용): 45초 만에 이긴 것으로 친다. 골드·동원 없음. */
+const QUICK_RAID_SECONDS = 45;
+const AUTO_NODES = new Set(['lazy_autofire', 'lazy_snooze', 'lazy_deepnap', 'lazy_sleepwalk']);
+
+export type Style = 'manual' | 'auto' | 'mixed';
+export type IncomePath = 'yard' | 'field' | 'chest' | 'boss' | 'landmark' | 'gems' | 'bestBonus' | 'regionBonus' | 'companion' | 'relicIncome' | 'raidKills' | 'raidBonus';
+export type Clock = 'yard' | 'run' | 'menu' | 'raid';
+
+/** 플레이어 입력 하나(프레임 번호에 묶인다). */
+export type Input =
+  | { f: number; k: 'aim'; bearing: number }
+  | { f: number; k: 'hold' }
+  | { f: number; k: 'release' }
+  | { f: number; k: 'join'; cls: ClassId }
+  | { f: number; k: 'tree'; buy: string[] };
+
+export interface PlayEvent { t: number; type: string; [k: string]: unknown }
+
+export interface PlayOptions {
+  style?: Style;
+  quickRaids?: boolean;
+  /** 마당 프레임 길이(초). 본편은 화면 프레임(1/60)이다. 길수록 빠르다. */
+  frame?: number;
+  /** 총 시간 상한(분). */
+  maxMinutes?: number;
+  mix?: boolean;
+  /** 이 입력 기록을 그대로 다시 넣는다(정책은 쓰지 않는다). */
+  replay?: Input[];
+  /** 초기 진행(없으면 새 게임). */
+  progress?: Progress;
+  /** 프레임마다 부른다(실험용 개입). */
+  onFrame?: (play: YardPlay) => void;
+}
+
+interface Flying { sim: RunSim; stepper: FixedStepper; auto: boolean; realElapsed: number; linger: number; launch: Launch; stats: PartyStats }
+
+export class YardPlay {
+  readonly p: Progress;
+  readonly world: Population;
+  readonly visitors: YardVisitors;
+  readonly flow: GameFlow;
+  readonly companions: CompanionSim;
+  readonly pick = new UnionPick();
+  stats: PartyStats;
+  aim = 0;
+  frameNo = 0;
+  readonly clocks: Record<Clock, number> = { yard: 0, run: 0, menu: 0, raid: 0 };
+  readonly income: Record<IncomePath, number> = {
+    yard: 0, field: 0, chest: 0, boss: 0, landmark: 0, gems: 0, bestBonus: 0, regionBonus: 0, companion: 0, relicIncome: 0, raidKills: 0, raidBonus: 0,
+  };
+  spent = 0;
+  readonly startGold: number;
+  readonly inputs = { manualShots: 0, autoShots: 0, unionShots: 0, aimChanges: 0, joins: 0, treeVisits: 0, purchases: 0, mapPicks: 0, raidPlacements: 0 };
+  readonly events: PlayEvent[] = [];
+  readonly milestones: Record<string, number> = {};
+  /** 10분 구간별 수동·자동 발사, 수입. */
+  readonly buckets: { manual: number; auto: number; gold: number }[] = [];
+  readonly record: Input[] = [];
+  private flying: Flying[] = [];
+  private shotNo = 0;
+  private incomeClock = 0;
+  private readonly rng: Rng;
+  private readonly dt: number;
+  private holding = false;
+  /** 본편 raidHeld: 판 정산 때 습격이 준비돼 있으면 켜진다. 날던 공격이 다 끝나면 습격으로 간다. */
+  private raidHeld = false;
+  private autoSinceManual = 0;
+  private replayAt = 0;
+  private lastBuyAt = 0;
+  longestGap = { from: 0, to: 0, seconds: 0, cheapest: '' as string };
+
+  constructor(private readonly data: GameData, readonly seed: number, readonly opts: PlayOptions = {}) {
+    this.p = opts.progress ? structuredClone(opts.progress) : newProgress();
+    this.startGold = this.p.gold;
+    // 본편과 같다: 인구는 진행의 landmarksDone 배열을 그대로 읽어 봉인한 포탈의 새 증원을 멈춘다
+    this.world = new Population(data, this.p.population, this.p.landmarksDone);
+    if (opts.mix === false) this.world.mix = false;
+    this.visitors = new YardVisitors(data, [], this.world, this.p.population);
+    this.rng = new Rng(seed);
+    this.flow = new GameFlow(data.balance, new Rng(seed ^ 0x51f7));
+    this.companions = new CompanionSim(data);
+    this.stats = computeStats(this.p, data);
+    this.dt = opts.frame ?? 0.25;
+  }
+
+  get time(): number { return this.clocks.yard + this.clocks.run + this.clocks.menu + this.clocks.raid; }
+  get minutes(): number { return this.time / 60; }
+  get done(): boolean { return this.p.demonLordDefeated; }
+  get totalIncome(): number { return Object.values(this.income).reduce((a, b) => a + b, 0); }
+
+  private log(type: string, extra: Record<string, unknown> = {}): void {
+    this.events.push({ t: +this.time.toFixed(3), type, ...extra });
+  }
+  private mark(name: string): void {
+    if (!(name in this.milestones)) { this.milestones[name] = this.minutes; this.log('milestone', { name }); }
+  }
+  private bucket() {
+    const i = Math.floor(this.time / 600);
+    while (this.buckets.length <= i) this.buckets.push({ manual: 0, auto: 0, gold: 0 });
+    return this.buckets[i];
+  }
+  private earn(path: IncomePath, gold: number): void {
+    if (!(gold > 0)) return;
+    this.p.gold += gold;
+    this.income[path] += gold;
+    this.bucket().gold += gold;
+  }
+
+  /** 본편과 같은 판(src/game.ts worldRun). */
+  private worldRun(launch: Launch, stats: PartyStats, members: ClassId[]): RunSim {
+    this.visitors.onAttack(launch.ox, launch.oy, launch.bearing);
+    const taken = this.flying.flatMap((x) => x.sim.result().landmarksKilled);
+    const progress = { ...this.p, landmarksDone: [...this.p.landmarksDone, ...taken] };
+    const reach = Math.max(220, stats.active.includes('priest') ? stats.priest.reach : 0);
+    const load = (from: number, until: number) => corridorMonsters(1, launch.ox, launch.oy, launch.bearing, this.data, progress,
+      from === 0 ? this.visitors.targets() : [], this.world, from, until);
+    const sim = new RunSim(this.data, stats, load(0, reach), launch, members);
+    sim.stream(reach, load);
+    return sim;
+  }
+
+  private onRunEvent(sim: RunSim, e: SimEvent): void {
+    if (e.type !== 'kill' && e.type !== 'gems') return;
+    const m: Monster | undefined = sim.monsters[e.monsterId];
+    this.earn(e.type === 'gems' ? 'gems' : pathOf(m), e.gold);
+  }
+
+  /** 판 정산(본편 settleShot·endRun·settleStowed): 처치 골드는 이미 받았다. */
+  private settle(sim: RunSim, launch: Launch, tracked: boolean): void {
+    const result = sim.result();
+    const before = this.p.gold;
+    const bonus = applyRunResult(this.p, { ...result, gold: 0 }, this.data);
+    // applyRunResult가 더한 몫(최고 기록·구역 보너스)을 경로별로 옮겨 적는다
+    this.p.gold = before;
+    this.earn('bestBonus', bonus.bestBonus);
+    this.earn('regionBonus', bonus.regionBonus);
+    this.log('settle', { auto: !!launch.auto, ratio: launch.chargeRatio, bearing: +launch.bearing.toFixed(4), distance: Math.round(result.distance), kills: result.kills, landmarks: result.landmarksKilled, regions: bonus.regions });
+    if (result.landmarksKilled.some(id => id.startsWith('portal_'))) this.mark('firstPortal');
+    if (result.demonLordKilled) this.mark('demonLord');
+    if (tracked && bonus.newBest && !result.sealBlocked) this.advanceMenu(BEST_PANEL_SECONDS);
+    this.refresh();
+    // 본편 leaveResult·settleStowed: 습격은 판이 정산될 때만 잡힌다(실패 뒤 곧바로 다시 오지 않는다)
+    this.raidHeld = this.raidAvailable();
+  }
+
+  private refresh(): void {
+    const before = this.stats;
+    this.stats = computeStats(this.p, this.data);
+    this.pick.sync(this.p, this.stats);
+    const s = this.stats;
+    if (s.autoFire && !before.autoFire) this.mark('autoFireUnlock');
+    if ((s.autoCharge ?? AUTO_FIRE_RATIO) >= 1) this.mark('autoFullCharge');
+    if (s.autoAim) this.mark('sleepwalkUnlock');
+    for (const c of unlockedClasses(this.p, this.data)) if (c !== 'sword') this.mark(`join_${c}`);
+    if ((s.union.beasts?.length ?? 0) > 0) this.mark('firstBeast');
+    if (fourAwake(s, CLASS_ORDER)) this.mark('beastsMax');
+    if (ownedRelics(this.p, this.data).length > 0) this.mark('firstRelic');
+  }
+
+  private advanceMenu(sec: number): void { this.clocks.menu += sec; }
+
+  private hasShotSlot(): boolean {
+    const slots = (this.stats.barrage ?? 0) + autoShotSlots(this.stats);
+    return this.flying.length < Math.min(MAX_BACKGROUND_SHOTS, Math.max(1, slots));
+  }
+
+  private launchFromYard(launch: Launch): void {
+    const stats = computeStats(this.p, this.data);
+    const sim = this.worldRun(launch, stats, []);
+    this.flying.push({ sim, stepper: new FixedStepper(1 / this.data.balance.simHz, MAX_STEPS_PER_FRAME), auto: !!launch.auto, realElapsed: 0, linger: 0, launch, stats });
+  }
+
+  /** 날아가는 공격(본편 stowedFrame). 마당·추적·결과 화면 어디서나 흐른다(트리 제외). */
+  private flyingFrame(dt: number): void {
+    for (const x of [...this.flying]) {
+      const sim = x.sim;
+      x.realElapsed += dt;
+      if (sim.finished) {
+        x.linger += dt;
+        if (x.linger < LINGER_SECONDS) continue;
+        this.flying = this.flying.filter((y) => y !== x);
+        this.settle(sim, x.launch, false);
+        continue;
+      }
+      const scale = timeScale(sim.leadDistance(), x.stats.flightSpeed, x.realElapsed, this.data.balance);
+      const n = x.stepper.advance(dt, scale);
+      for (let i = 0; i < n && !sim.finished; i++) for (const e of sim.step(x.stepper.step)) this.onRunEvent(sim, e);
+    }
+  }
+
+  /** 추적하는 판(풀차지·합동기): 본편 startRun → runFrame → endRun. 그동안 마당 세계와 동료는 멈춘다. */
+  private trackedRun(launch: Launch): void {
+    this.stats = computeStats(this.p, this.data);
+    const members = this.pick.take(this.p, this.stats, this.data);
+    if (members.length) { this.p.unionSeen = true; this.inputs.unionShots++; this.mark('firstUnion'); }
+    const locked = !this.p.demonLordDefeated && fourAwake(this.stats, members) ? castleAim(launch, this.data.zones.demonLordAt) : null;
+    if (locked) launch = locked;
+    const sim = this.worldRun(launch, this.stats, members);
+    this.log('tracked', { members, bearing: +launch.bearing.toFixed(4), ratio: launch.chargeRatio });
+    const stepper = new FixedStepper(1 / this.data.balance.simHz, MAX_STEPS_PER_FRAME);
+    const wait = members.length ? UNION_CUT_SECONDS : SOLO_CUT_SECONDS;
+    const dt = this.dt;
+    let real = 0, linger = 0;
+    this.companions.wake();
+    for (;;) {
+      const step = this.tick(dt, 'run');
+      real += step;
+      if (real < wait + STRIKE_AT) continue;
+      if (!sim.finished) {
+        const scale = timeScale(sim.leadDistance(), this.stats.flightSpeed, real - wait, this.data.balance);
+        const n = stepper.advance(step, scale);
+        for (let i = 0; i < n && !sim.finished; i++) for (const e of sim.step(stepper.step)) this.onRunEvent(sim, e);
+        continue;
+      }
+      linger += step;
+      if (linger >= LINGER_SECONDS) break;
+    }
+    this.settle(sim, launch, true);
+  }
+
+  /** 모든 시계에 공통인 한 틱: 재사용 대기·집 정리·날아가는 공격. 마당 세계는 yardFrame만 움직인다. */
+  private tick(dt: number, clock: Clock): number {
+    this.clocks[clock] += dt;
+    tickCooldowns(this.p, dt);
+    this.flyingFrame(dt);
+    if (stepCleanup(this.p, dt).ended) this.refresh();
+    return dt;
+  }
+
+  /** 본편 yardIncome: 드워프 왕의 황금망치. */
+  private yardIncome(dt: number): void {
+    const k = this.stats.relic?.yardIncome ?? 0;
+    const best = this.p.bestRunGold ?? 0;
+    if (k <= 0 || best <= 0) return;
+    this.incomeClock += dt;
+    if (this.incomeClock < 60) return;
+    this.incomeClock -= 60;
+    this.earn('relicIncome', Math.floor(k * best));
+  }
+
+  /** 마당 한 프레임(본편 yardFrame). 입력은 이 프레임에 들어온 것들. */
+  private yardFrame(inputs: Input[]): void {
+    const dt = this.dt;
+    let turned = false, release = false, joined = false;
+    for (const i of inputs) {
+      if (i.k === 'aim') { this.aim = i.bearing; turned = true; this.inputs.aimChanges++; }
+      else if (i.k === 'hold') this.holding = true;
+      else if (i.k === 'release') { release = true; }
+      else if (i.k === 'join') { joined = true; if (this.pick.press(i.cls, this.p, this.stats) === 'joined') this.inputs.joins++; }
+      else if (i.k === 'tree') { this.tree(i.buy); return; }
+    }
+    this.yardIncome(dt);
+    const active = turned || joined || this.holding || release;
+    if (!(this.flow.charging && this.pick.joined.length > 0)) {
+      for (const shot of this.companions.step(dt, this.stats, active)) {
+        this.earn('companion', shot.gold);
+        this.mark('firstCompanionShot');
+      }
+    }
+    this.world.step(dt, this.p.demonLordDefeated);
+    this.visitors.step(dt, HERO_X, HERO_Y, this.aim, this.holding, this.companions.loafing);
+    const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
+    // 본편 raidHeld: 습격이 준비되면 자동 발사를 멈추고, 날던 공격이 다 끝나면 습격으로 간다
+    const auto = this.stats.autoFire && !this.p.autoFireOff && !this.raidHeld;
+    const edges = { charging: this.holding && !release, firePressed: false, fireReleased: release, fireCancelled: false };
+    const shot = this.flow.yardFrame(edges, dt, this.aim, tune, auto, turned || joined, 0, this.stats.autoFireDelay, this.stats.autoCharge);
+    if (release) this.holding = false;
+    this.tick(dt, 'yard');
+    if (!shot) return;
+    if (shot.auto && this.stats.autoAim) shot.bearing = this.visitors.aimFor(HERO_X, HERO_Y, shot.bearing) ?? shot.bearing;
+    const boost = launchBoost(this.stats.relic, shot.chargeRatio, !!shot.auto, this.shotNo++);
+    const launch: Launch = { auto: shot.auto, ox: HERO_X, oy: HERO_Y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch, boost, shotNo: this.shotNo - 1 };
+    if (shot.auto) {
+      if (!this.hasShotSlot()) return;
+      this.inputs.autoShots++; this.bucket().auto++; this.autoSinceManual++;
+      this.mark('firstAutoShot');
+      this.launchFromYard(launch);
+    } else {
+      this.inputs.manualShots++; this.bucket().manual++; this.autoSinceManual = 0;
+      if (shot.chargeRatio < 1 && !this.pick.joined.length && this.flying.length < MAX_BACKGROUND_SHOTS) this.launchFromYard(launch);
+      else this.trackedRun(launch);
+    }
+  }
+
+  /** 스킬트리: 그동안 게임이 멈춘다(본편 mode === 'tree'). */
+  private tree(buy: string[]): void {
+    this.inputs.treeVisits++;
+    this.advanceMenu(TREE_SECONDS);
+    for (const id of buy) {
+      const before = this.p.gold;
+      if (!buyNode(this.p, id, this.data)) continue;
+      this.spent += before - this.p.gold;
+      this.inputs.purchases++;
+      this.mark('firstPurchase');
+      const gap = this.time - this.lastBuyAt;
+      if (gap > this.longestGap.seconds) this.longestGap = { from: this.lastBuyAt, to: this.time, seconds: gap, cheapest: id };
+      this.lastBuyAt = this.time;
+      this.log('buy', { id, level: this.p.levels[id], cost: before - this.p.gold });
+    }
+    this.refresh();
+  }
+
+  /** 습격(본편 startRaid → enterRaid → raidFrame → endRaid). */
+  private raid(): void {
+    const p = this.p;
+    if (raidStory(p)) this.advanceMenu(RAID_STORY_SECONDS);
+    this.stats = computeStats(p, this.data);
+    if (this.opts.quickRaids) {
+      for (let t = 0; t < QUICK_RAID_SECONDS; t += 1) this.tick(1, 'raid');
+      applyRaidResult(p, true, 0, unlockedClasses(p, this.data), this.data, new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)), p.foePending);
+      this.log('raid', { quick: true, success: true });
+      this.refresh();
+      return;
+    }
+    const b = this.data.balance;
+    const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.foePending, undefined, this.world);
+    sim.equip([...this.stats.active, ...ownedInstances(this.stats.items)], this.stats.items ?? { pillow: 0, clock: 0, fan: 0, sofa: 0, sprinkler: 0 });
+    sim.applyLayout(p.raidLayouts[sim.mapId] ?? {});
+    const clock = new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds, b.raid.placeSeconds, .75);
+    // 봇은 저장된 배치(없으면 기본 자리)를 그대로 쓰고 바로 준비를 누른다(배치 입력 없음)
+    clock.ready();
+    const attack = new RaidAttack(0.6);
+    const stepper = new FixedStepper(1 / FLOOD_HZ, 4);
+    const dt = 1 / FLOOD_HZ;
+    let paid = 0;
+    while (clock.phase !== 'done') {
+      this.tick(dt, 'raid');
+      if (clock.phase === 'place') clock.ready();
+      if (clock.fighting) {
+        const near = nearestRaider(sim.monsters, HERO_X, HERO_Y);
+        const bearing = near?.bearing ?? sim.bearing;
+        if (attack.update(dt, this.stats.chargeTime, false)) sim.fire(this.stats, { ox: HERO_X, oy: HERO_Y, bearing, chargeRatio: 1, pitch: 0 }, []);
+      }
+      if (clock.phase !== 'warn' && clock.phase !== 'overview' && clock.phase !== 'place') {
+        const n = stepper.advance(dt, 1);
+        for (let i = 0; i < n && sim.outcome === 'ongoing'; i++) {
+          for (const e of sim.step(this.stats, stepper.step)) if (e.type === 'kill') { paid += e.gold; this.earn('raidKills', e.gold); }
+        }
+      }
+      clock.update(dt, sim.outcome);
+      if (this.clocks.raid > 4 * 3600) break;
+    }
+    this.world.standDown();
+    const success = sim.outcome === 'success';
+    const bonus = Math.max(0, sim.result().gold - paid);
+    const before = p.gold;
+    applyRaidResult(p, success, bonus, unlockedClasses(p, this.data), this.data, new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)), sim.foe);
+    const added = p.gold - before;
+    p.gold = before;
+    this.earn('raidBonus', added);
+    this.log('raid', { quick: false, success, time: +sim.time.toFixed(1), kills: sim.result().kills, bonus: added });
+    this.refresh();
+  }
+
+  private raidAvailable(): boolean {
+    return raidReady(this.p) && (this.world.canRaid || this.p.foePending === 'dragon');
+  }
+
+  /** 한 프레임. 마당이면 마당 프레임, 습격이 준비됐고 날아가는 공격이 없으면 습격. */
+  frame(): void {
+    if (this.raidHeld && this.flying.length === 0 && !this.holding) { this.raidHeld = false; if (this.raidAvailable()) { this.raid(); return; } }
+    const inputs = this.opts.replay ? this.replayInputs() : policy(this);
+    for (const i of inputs) this.record.push(i);
+    this.yardFrame(inputs);
+    this.frameNo++;
+    this.opts.onFrame?.(this);
+  }
+
+  private replayInputs(): Input[] {
+    const out: Input[] = [];
+    const r = this.opts.replay!;
+    while (this.replayAt < r.length && r[this.replayAt].f === this.frameNo) out.push(r[this.replayAt++]);
+    return out;
+  }
+
+  run(): this {
+    const limit = (this.opts.maxMinutes ?? 900) * 60;
+    while (!this.done && this.time < limit) this.frame();
+    this.refresh();
+    return this;
+  }
+
+  // ---- 정책이 읽는 값 ----
+  get charging(): boolean { return this.holding; }
+  get chargeHeld(): number { return this.flow.chargeRatio({ chargeTime: this.stats.chargeTime, sway: this.stats.sway }); }
+  get autoStreak(): number { return this.autoSinceManual; }
+  get flyingCount(): number { return this.flying.length; }
+  rngRange(a: number, b: number): number { return this.rng.range(a, b); }
+
+  summary() {
+    const round = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round(v * 10) / 10]));
+    const audit = this.startGold + this.totalIncome - this.spent;
+    return {
+      seed: this.seed, style: this.opts.style ?? 'mixed', quickRaids: !!this.opts.quickRaids, frame: this.dt,
+      minutes: +this.minutes.toFixed(1), done: this.done,
+      clocks: round(Object.fromEntries(Object.entries(this.clocks).map(([k, v]) => [k, v / 60]))),
+      milestones: round(this.milestones),
+      inputs: this.inputs,
+      income: Object.fromEntries(Object.entries(this.income).map(([k, v]) => [k, Math.round(v)])),
+      gold: { start: this.startGold, income: Math.round(this.totalIncome), spent: Math.round(this.spent), end: Math.round(this.p.gold), auditError: +(this.p.gold - audit).toFixed(6) },
+      longestGap: { fromMin: +(this.longestGap.from / 60).toFixed(1), toMin: +(this.longestGap.to / 60).toFixed(1), minutes: +(this.longestGap.seconds / 60).toFixed(1), nextBuy: this.longestGap.cheapest },
+      buckets: this.buckets.map((b, i) => ({ min: i * 10, manual: b.manual, auto: b.auto, goldPerMin: Math.round(b.gold / 10) })),
+      population: { remaining: this.world.remaining, yard: this.visitors.count },
+      last: { levels: Object.keys(this.p.levels).length, bestDistance: Math.round(this.p.bestDistance), landmarks: this.p.landmarksDone.length, relics: ownedRelics(this.p, this.data).length },
+    };
+  }
+}
+
+const SPECIAL = new Set(['demonLord', 'gatekeeper', 'barrier', 'humanCastle', 'miniboss', 'portal']);
+function pathOf(m: Monster | undefined): IncomePath {
+  if (!m) return 'field';
+  if (m.visitor) return 'yard';
+  if (m.type === 'chest') return 'chest';
+  if (m.boss || SPECIAL.has(m.type)) return 'boss';
+  if (m.blocksRoad || /^(landmark|ward|wonder|lord|castle)/.test(m.key)) return 'landmark';
+  return 'field';
+}
+
+// ---- 정책(플레이어) ----
+
+/** 결계를 본 뒤에는 신수 노드(최대까지)와 그 앞 노드만 산다. 이전 봇과 같은 구매 규칙. */
+function beastPath(p: Progress, data: GameData): Set<string> | null {
+  if (!p.sealSeen || p.demonLordDefeated) return null;
+  const want = new Set<string>();
+  const byId = new Map(data.nodes.map((n) => [n.id, n]));
+  const add = (id: string, full: boolean): void => {
+    const n = byId.get(id)!;
+    const lv = p.levels[id] ?? 0;
+    if (full ? lv >= n.maxLevel : lv >= 1) return;
+    want.add(id);
+    for (const r of n.requires) add(r, false);
+  };
+  for (const id of Object.values(data.balance.union.beasts)) add(id, true);
+  return want.size ? want : null;
+}
+
+/** 살 수 있는 가장 싼 노드를 차례로 고른다(진행을 바꾸지 않고 복사본으로 계산). */
+export function shoppingList(p: Progress, data: GameData, skip?: ReadonlySet<string>): string[] {
+  const q = structuredClone({ ...p, population: undefined }) as Progress;
+  const out: string[] = [];
+  for (;;) {
+    let pick: NodeDef | null = null, pickCost = Infinity;
+    const only = beastPath(q, data);
+    for (const n of data.nodes) {
+      if (only && !only.has(n.id)) continue;
+      if (skip?.has(n.id) || !canBuy(q, n.id, data)) continue;
+      const cost = nodeCost(n, q.levels[n.id] ?? 0);
+      if (cost < pickCost) { pick = n; pickCost = cost; }
+    }
+    if (!pick || !buyNode(q, pick.id, data)) return out;
+    out.push(pick.id);
+  }
+}
+
+/** 조준: 아직 못 깬 구역 중 내 레벨로 갈 만한 가장 낮은 구역의 한가운데. 다 깼으면 정북. 임의로 흔들지 않는다. */
+function regionAim(p: Progress): number {
+  const lv = playerLevel(p);
+  const open = REGIONS.filter((r) => !p.regionsCleared.includes(r.id)).sort((a, b) => a.level - b.level);
+  const pick = open.find((r) => r.level <= lv) ?? open[0];
+  if (!pick) return 0;
+  return ((pick.sector.fromDeg + pick.sector.toDeg) / 2) * Math.PI / 180;
+}
+
+/**
+ * 플레이어 정책. manual: 자동 노드를 사지 않고 매번 풀차지. auto: 자동 발사를 사면 맡기고, 그 전에는 풀차지.
+ * mixed: 자동 발사 네 발마다 한 번 직접 풀차지. 공통: 네 신수가 모이고 재사용 대기가 끝나면 4인 합동기로 마왕성.
+ * 살 수 있는 노드가 생기면 그 프레임에 트리를 연다(트리 안에서 살 수 있는 만큼 산다).
+ */
+function policy(play: YardPlay): Input[] {
+  const f = play.frameNo, p = play.p, stats = play.stats, data = (play as unknown as { data: GameData }).data;
+  const style = play.opts.style ?? 'mixed';
+  const out: Input[] = [];
+  if (!play.charging) {
+    const list = shoppingList(p, data, style === 'manual' ? AUTO_NODES : undefined);
+    if (list.length) return [{ f, k: 'tree', buy: list }];
+  }
+  const union = !p.demonLordDefeated && fourAwake(stats, stats.active) && stats.active.every(c => p.cooldowns[c] <= 0);
+  const want = union ? 0 : regionAim(p);
+  if (!play.charging && Math.abs(want - play.aim) > 1e-9) out.push({ f, k: 'aim', bearing: want });
+  if (play.charging) {
+    if (play.chargeHeld >= 1) out.push({ f, k: 'release' });
+    return out;
+  }
+  const autoOn = stats.autoFire && style !== 'manual';
+  const manualTurn = union || !autoOn || (style === 'mixed' && play.autoStreak >= 4);
+  if (!manualTurn) return out;
+  if (union) for (const c of stats.active) if (c !== stats.main) out.push({ f, k: 'join', cls: c });
+  out.push({ f, k: 'hold' });
+  return out;
+}

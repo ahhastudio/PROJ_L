@@ -1,5 +1,5 @@
 // 360도 들판: 집이 원점, wx = 동쪽, wy = 북쪽(m). 방위는 라디안, 0 = 정북, 시계 방향.
-import { regionAt, regionGoldFactor, regionsOf } from './regions';
+import { playerLevel, regionAt, regionGoldFactor, regionsOf } from './regions';
 import type { Population } from './population';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
@@ -62,6 +62,15 @@ export function sectorAt(bearing: number, data: GameData): SectorDef {
 }
 
 /** 방향마다 다른 배율은 집 근처에서는 거의 1이고, regions.rampTo(m)까지 가며 다 걸린다(처음에는 어느 쪽으로 쏴도 벌린다). */
+/** 거리 r(m)의 일반 몬스터 골드 배율: field.gold에 근거리 감액 곡선(field.goldNear, 실험용)을 곱한다. */
+export function fieldGold(r: number, b: Balance): number {
+  const near = b.field.goldNear;
+  if (!near) return b.field.gold;
+  const k = Math.min(1, Math.max(0, r / near.to));
+  const s = k * k * (3 - 2 * k);
+  return b.field.gold * (near.mult + (1 - near.mult) * s);
+}
+
 export function sectorScale(mult: number, r: number, b: Balance): number {
   return mult ** Math.min(1, Math.max(0, r) / b.regions.rampTo);
 }
@@ -109,7 +118,7 @@ export function populationCell(pop: Population, cx: number, cy: number, data: Ga
     const m = makeMonster('world:' + id, type, wx, wy,
       // 동·서쪽은 멀어질수록 세진다(cellMonsters와 같은 배율)
       monsterHp(type, r, data) * sectorScale(sector.hpMult, r, b) * b.field.hp,
-      monsterGold(type, r, data) * sectorScale(sector.goldMult, r, b) * b.field.gold, data);
+      monsterGold(type, r, data) * sectorScale(sector.goldMult, r, b) * fieldGold(r, b), data);
     m.worldId = id;
     m.population = pop;
     emit(m);
@@ -142,7 +151,7 @@ export function cellMonsters(seed: number, cx: number, cy: number, data: GameDat
       if (peacefulAt(bearingOf(wx, wy), data)) continue;      // 이웃 구역의 무리가 왕국으로 넘어오지 않는다
       out.push(makeMonster(
         `${cx}:${cy}:${i}:${j}`, type, wx, wy,
-        monsterHp(type, r, data) * sectorScale(sector.hpMult, r, b) * b.field.hp, monsterGold(type, r, data) * sectorScale(sector.goldMult, r, b) * b.field.gold, data,
+        monsterHp(type, r, data) * sectorScale(sector.hpMult, r, b) * b.field.hp, monsterGold(type, r, data) * sectorScale(sector.goldMult, r, b) * fieldGold(r, b), data,
       ));
     }
   }
@@ -226,10 +235,11 @@ export function corridorMonsters(
 
   // 내 레벨이 넉넉히 높은(초록) 구역의 적은 골드가 줄어든다(마당 손님은 판마다 같은 개체라 한 번만 줄이지 않도록 뺀다)
   const regions = regionsOf(data);
+  const level = playerLevel(progress);
   for (const m of out) {
     if (m.visitor) continue;
     const g = regionAt(m.wx, m.wy, regions, data);
-    if (g) m.gold *= regionGoldFactor(g, progress, data);
+    if (g) m.gold *= regionGoldFactor(g, progress, data, level);
   }
   if (from > 0) return out.sort((a, b) => a.d - b.d);
 
