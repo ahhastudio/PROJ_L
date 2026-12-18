@@ -194,7 +194,9 @@ export class YardPlay {
     if ((s.autoCharge ?? AUTO_FIRE_RATIO) >= 1) this.mark('autoFullCharge');
     if (s.autoAim) this.mark('sleepwalkUnlock');
     for (const c of unlockedClasses(this.p, this.data)) if (c !== 'sword') this.mark(`join_${c}`);
-    if ((s.union.beasts?.length ?? 0) > 0) this.mark('firstBeast');
+    // 정령이 나타나는 1단계와 결계를 풀 수 있는 최대 단계를 구분한다.
+    if (s.union.spirits?.length) this.mark('firstSpirit');
+    if (s.union.beasts?.length) this.mark('firstAwakening');
     if (fourAwake(s, CLASS_ORDER)) this.mark('beastsMax');
     if (ownedRelics(this.p, this.data).length > 0) this.mark('firstRelic');
   }
@@ -334,6 +336,8 @@ export class YardPlay {
       this.spent += before - this.p.gold;
       this.inputs.purchases++;
       this.mark('firstPurchase');
+      const guardian = CLASS_ORDER.find(cls => this.data.balance.union.beasts[cls] === id);
+      if (guardian) this.mark(`spirit_${guardian}_${this.p.levels[id]}`);
       const gap = this.time - this.lastBuyAt;
       if (gap > this.longestGap.seconds) this.longestGap = { from: this.lastBuyAt, to: this.time, seconds: gap, cheapest: id };
       this.lastBuyAt = this.time;

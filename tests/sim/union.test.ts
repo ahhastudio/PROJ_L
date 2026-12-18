@@ -3,7 +3,7 @@ import { GAME_DATA } from '../../src/sim/data';
 import { RunSim } from '../../src/sim/run';
 import { RaidSim } from '../../src/sim/raid';
 import { computeStats } from '../../src/sim/stats';
-import { canBuy, newProgress } from '../../src/sim/progress';
+import { buyNode, canBuy, newProgress, nodeCost, nodePrice } from '../../src/sim/progress';
 import { UnionPick, fourAwake, canJoin, cooldownLeft, findUnion, openBeasts, startCooldowns, tickCooldowns, unionPower } from '../../src/sim/unions';
 import { chargeMult } from '../../src/sim/aim';
 import { CLASS_ORDER } from '../../src/sim/types';
@@ -300,6 +300,29 @@ describe('쿨타임 저장', () => {
 
 describe('openBeasts: 최종 업그레이드를 끝낸 영웅의 신수', () => {
   const max = (id: string) => data.nodes.find((n) => n.id === id)!.maxLevel;
+
+  it('신수 1~3단계만 할인하고 4~5단계는 원래 가격으로 구매한다', () => {
+    for (const c of CLASS_ORDER) {
+      const node = data.nodes.find(n => n.id === u.beasts[c])!;
+      const p = newProgress();
+      for (const req of node.requires) p.levels[req] = 1;
+      let last = 0;
+      for (let level = 0; level < node.maxLevel; level++) {
+        const cost = nodeCost(node, level);
+        const original = Math.floor(node.baseCost * node.costGrowth ** level);
+        if (level < 3) expect(cost).toBeLessThan(original);
+        else expect(cost).toBe(original);
+        expect(cost).toBeGreaterThan(last);
+        expect(nodePrice(p, node, data)).toBe(cost);
+        p.gold = cost - 1;
+        expect(canBuy(p, node.id, data)).toBe(false);
+        p.gold = cost;
+        expect(buyNode(p, node.id, data)).toBe(true);
+        expect(p.gold).toBe(0);
+        last = cost;
+      }
+    }
+  });
 
   it('모든 최종 노드에서 첫 포인트에 정령이 나오고 성체 넷만 봉인을 푼다', () => {
     const p = newProgress();

@@ -166,6 +166,8 @@ export interface NodeDef {
   /** 참이면 requires가 모두 레벨 1 이상이어야 한다 */
   requiresAll?: boolean;
   requires: string[];          // 이 중 하나라도 레벨 1 이상이면 구매 가능. 빈 배열이면 처음부터 가능
+  /** 첫 레벨부터 순서대로 적용할 고정 가격. 이후에는 원래 레벨의 가격 공식을 따른다. */
+  earlyCosts?: number[];
   maxLevel: number; baseCost: number; costGrowth: number; effects: Effect[];
 }
 /** 방위 구역. fromDeg~toDeg(도, 정북 0, 시계 방향). fromDeg는 포함, toDeg는 다음 구역 몫. */
