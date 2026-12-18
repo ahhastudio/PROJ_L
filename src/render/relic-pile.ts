@@ -1,120 +1,174 @@
-// 마당 한구석의 유물 더미: 정리하기 귀찮아 상자 옆에 쌓아 둔 모습. 얻은 유물만 놓인다.
-// 지금은 시안 5종(강철 장검, 수호 방패, 초대 왕의 왕관, 드워프 왕의 망치, 심연의 마도서)만 모델이 있다.
-// 원점은 더미 가운데 바닥, 앞(-z)이 집 바깥을 본다. 모두 꼭짓점 색 메시 + 외곽선.
+// 집 서쪽에 가지런히 정리하지 않고 기대 둔 전리품. 뒷줄부터 앞줄까지, 단위 cm.
 import * as THREE from 'three';
-import { box, cone, cyl, ico, merge, part, WOOD, WOOD_LIGHT } from './models';
+import { box, ico, merge, part, WOOD } from './models';
 import { addOutline, toonMaterial } from './toon';
+import { PILE_RELICS, relicModel, type DisplayRelic } from './relic-models';
 
-const STEEL = 0xd6dde6, STEEL_DARK = 0x8d98a8, GOLD = 0xf2c14e, GOLD_DARK = 0xb8862b;
-const RED = 0xd2384a, BLUE = 0x3d6fd1, LEATHER = 0x6b3f2a, VIOLET = 0x5b2f86, GEM = 0x7be0d6;
+export { PILE_RELICS };
 
-function mesh(parts: THREE.BufferGeometry[], outline = 0.025): THREE.Mesh {
-  const m = new THREE.Mesh(merge(parts), toonMaterial(0xffffff, { vertexColors: true }));
-  if (outline > 0) addOutline(m, outline);
-  return m;
-}
+type Slot = [id: DisplayRelic, width: number, tilt: number, turn: number, roll: number, size?: number];
 
-/** 상자에 비스듬히 기댄 장검. 손잡이가 위다. */
-function longsword(): THREE.Mesh {
-  return mesh([
-    part(box(0.12, 1.15, 0.03), STEEL, { y: 0.62 }),
-    part(cone(0.06, 0.14, 4), STEEL, { y: 1.26, ry: Math.PI / 4, sz: .35 }),
-    part(box(0.04, 1.05, 0.035), STEEL_DARK, { y: 0.6 }),
-    part(box(0.42, 0.07, 0.09), GOLD, { y: 0.02 }),
-    part(cyl(0.035, 0.035, 0.26, 6), LEATHER, { y: -0.13 }),
-    part(ico(0.06), GOLD, { y: -0.29 }),
-  ]);
-}
+// tilt는 뒤로 기운 정도, turn은 좌우 방향, roll은 정면에서 보이는 기울기(도).
+const rows: Slot[][] = [
+  [
+    ['hydra_bow', 44, -7, -30, 15],
+    ['beast_lance', 46, -5, -16, 9],
+    ['frost_scepter', 55, -6, 15, 5],
+    ['command_banner', 55, -6, -22, 2, 1.17],
+    ['primordial_greatsword', 52, -3, 11, -4, 1.12],
+    ['phoenix_staff', 58, -7, 16, -6],
+    ['giant_axe', 60, -2, 29, -8, 1.1],
+    ['piercing_spear', 30, -8, -16, -9],
+    ['world_tree_bow', 43, -5, 20, -15],
+  ],
+  [
+    ['earthsplitter_pick', 61, -6, -27, 15, 1.18],
+    ['thunder_hammer', 60, -5, -13, 7, 1.14],
+    ['twin_moons', 57, -3, 16, 6, 1.33],
+    ['volcanic_mace', 57, -6, 6, -6, 1.13],
+    ['dwarf_king_hammer', 64, -5, -17, -6, 1.24],
+    ['steel_longsword', 43, -3, 17, -13, 1.09],
+    ['smith_hammer', 57, -6, 28, -14, 1.25],
+  ],
+  [
+    ['black_knight_helm', 55, -7, -24, 0, 0.88],
+    ['mage_crystal', 47, 0, 12, 0],
+    ['seraph_tome', 48, -42, -18, 0, 0.87],
+    ['dragon_heart', 58, -15, -6, 6, 0.87],
+    ['first_king_crown', 56, 0, 9, 0],
+    ['chronomancer_glass', 42, 0, -20, 0, 0.93],
+    ['elemental_orb', 57, 0, 17, 0, 0.86],
+    ['berserker_helm', 63, -4, 26, 0, 0.87],
+  ],
+  [
+    ['swift_boots', 54, 0, -24, 0, 0.85],
+    ['yeti_gauntlet', 46, -27, 15, -18],
+    ['greed_crown', 51, 0, -10, 0, 0.92],
+    ['guardian_shield', 75, -22, -13, -8, 0.86],
+    ['abyss_grimoire', 48, -49, 11, 0, 0.92],
+    ['silver_cloak', 54, -24, 9, -6, 0.82],
+    ['storm_gloves', 40, -32, -12, -8],
+    ['echo_dagger', 48, -35, 16, -32, 0.9],
+  ],
+  [
+    ['merchant_seal', 43, -103, -44, 0],
+    ['fang_necklace', 48, -78, 21, 0, 0.86],
+    ['gold_ring', 40, -62, 13, 0],
+    ['hawk_ring', 49, -61, -22, 0],
+    ['sun_pendant', 45, -78, 16, 0, 0.87],
+    ['mana_bracelet', 39, -59, -11, 0],
+    ['sage_necklace', 46, -80, 14, 0, 0.85],
+    ['wind_dagger', 72, -79, -61, 0, 0.91],
+  ],
+];
+const deg = THREE.MathUtils.DEG2RAD;
+const heights = [49, 64, 53, 42];
 
-/** 세워 둔 둥근 방패. 앞면에 파란 바탕과 금테. */
-function shield(): THREE.Mesh {
-  return mesh([
-    part(cyl(0.42, 0.42, 0.07, 16), GOLD_DARK, { rx: Math.PI / 2 }),
-    part(cyl(0.36, 0.36, 0.08, 16), BLUE, { rx: Math.PI / 2, z: -0.01 }),
-    part(box(0.1, 0.6, 0.02), GOLD, { z: -0.05 }),
-    part(box(0.6, 0.1, 0.02), GOLD, { z: -0.05 }),
-    part(ico(0.09), STEEL, { z: -0.06 }),
-  ]);
-}
-
-/** 바닥에 굴러 있는 왕관. */
-function crown(): THREE.Mesh {
-  const parts = [part(cyl(0.2, 0.2, 0.12, 12), GOLD, { y: 0.06 }), part(cyl(0.21, 0.21, 0.04, 12), GOLD_DARK, { y: 0.01 })];
-  for (let i = 0; i < 5; i++) {
-    const a = i / 5 * Math.PI * 2;
-    parts.push(part(cone(0.05, 0.14, 4), GOLD, { x: Math.sin(a) * 0.18, y: 0.19, z: Math.cos(a) * 0.18 }));
-    parts.push(part(ico(0.03), i % 2 ? RED : GEM, { x: Math.sin(a) * 0.205, y: 0.07, z: Math.cos(a) * 0.205 }));
+function crate(x: number, w: number, h: number, index: number) {
+  const parts = [part(box(w - 2, h - 4, 60), WOOD, { x, y: h / 2 })];
+  for (let i = 0; i < 3; i++) {
+    parts.push(part(box(w - 4, h / 3 - 1, 62), [0xb76a39, 0xce884a, 0xdf9753][i], { x, y: ((i + 0.5) * h) / 3 }));
   }
-  return mesh(parts, 0.02);
+  for (const s of [-1, 1]) {
+    const edge = x + s * (w / 2 - 6);
+    parts.push(part(box(7, h, 66), WOOD, { x: edge, y: h / 2 }));
+    for (const y of [7, h - 7]) parts.push(part(ico(2), 0xe9af5b, { x: edge, y, z: 33 }));
+  }
+  // 상자 뚜껑 너머로 흘러내린 천 조각.
+  if (index % 2 === 1) {
+    const cloth = index === 1 ? 0x9e263d : 0x275995;
+    parts.push(
+      part(box(w * 0.6, 2, 64), cloth, { x, y: h - 1 }),
+      part(box(w * 0.6, 21, 2), cloth, { x, y: h - 10, z: 32 }),
+      part(box(w * 0.6, 3, 2), 0xffbc43, { x, y: h - 17, z: 33 }),
+    );
+  }
+  return parts;
 }
 
-/** 눕혀 둔 드워프 왕의 망치. */
-function hammer(): THREE.Mesh {
-  return mesh([
-    part(cyl(0.04, 0.045, 0.9, 6), WOOD, { y: 0.45 }),
-    part(box(0.46, 0.24, 0.24), STEEL_DARK, { y: 0.95 }),
-    part(box(0.5, 0.06, 0.26), GOLD, { y: 1.04 }),
-    part(box(0.5, 0.06, 0.26), GOLD, { y: 0.86 }),
-    part(ico(0.06), RED, { y: 0.95, z: -0.13 }),
-  ]);
-}
+function arrange(slots: Slot[][], cache: Map<DisplayRelic, THREE.BufferGeometry>) {
+  const parts: THREE.BufferGeometry[] = [];
+  const widths = slots.map((row) => row.reduce((sum, [, w]) => sum + w, 0));
+  // 상자 위에 놓을 유물 두 개씩 너비를 맞춰, 높이가 다른 뚜껑 사이에 걸치지 않게 한다.
+  const span = Math.max(100, widths[0] * 0.78, widths[1] * 0.85, widths[2], widths[3] * 0.81, widths[4] * 0.68);
+  const count = Math.min(heights.length, Math.max(Math.ceil(span / 125), Math.ceil(slots[2].length / 2)));
+  const crates = heights.slice(0, count).map((h, i) => {
+    const top = slots[2].slice(Math.round((i * slots[2].length) / count), Math.round(((i + 1) * slots[2].length) / count));
+    const used = top.reduce((total, [, w]) => total + w, 0);
+    return { h, used, width: Math.max(66, used), top };
+  });
+  const baseWidth = crates.reduce((sum, c) => sum + c.width, 0);
+  const padding = Math.max(0, span - baseWidth) / count;
+  let left = -Math.max(span, baseWidth) / 2;
+  for (const [i, crateInfo] of crates.entries()) {
+    const { h, used, width, top } = crateInfo;
+    const w = width + padding;
+    parts.push(...crate(left + w / 2, w, h, i));
+    placeRow(top, left + (w - used) / 2, h, 0, 5);
+    left += w;
+  }
+  // 초반에는 상자 앞쪽을 채운다. 방패·투구가 생기면 짧은 무기도 뒤로 옮긴다.
+  const leanInFront = !slots[3].length && slots[1].length <= 3;
+  const frontOccupied = slots[3].length > 0 || (leanInFront && slots[1].length > 0);
+  placeRow(slots[0], -widths[0] / 2, 0, slots[1].length && !leanInFront ? -83 : -57, 7);
+  placeRow(slots[1], -widths[1] / 2, 0, leanInFront ? 58 : -51, 4);
+  placeRow(slots[3], -widths[3] / 2, 0, 59, 7);
+  placeRow(slots[4], -widths[4] / 2, 0, frontOccupied ? 117 : 64, 8);
 
-/** 상자 위에 얹은 두꺼운 마도서. */
-function grimoire(): THREE.Mesh {
-  return mesh([
-    part(box(0.42, 0.13, 0.32), VIOLET, { y: 0.065 }),
-    part(box(0.38, 0.1, 0.3), WOOD_LIGHT, { y: 0.065, x: 0.02 }),
-    part(box(0.06, 0.14, 0.33), GOLD_DARK, { x: -0.19, y: 0.065 }),
-    part(ico(0.06), GEM, { y: 0.135, x: 0.05 }),
-  ], 0.02);
+  function placeRow(row: Slot[], cursor: number, top: number, depth: number, stagger: number) {
+    row.forEach(([id, width, tilt, turn, roll, size = 1], i) => {
+      if (!cache.has(id)) cache.set(id, relicModel(id));
+      const model = cache.get(id)!.clone();
+      const frontWeapon = row === slots[1] && leanInFront;
+      model
+        .scale(size, size, size)
+        .rotateZ(roll * deg)
+        .rotateX((frontWeapon ? -16 : tilt) * deg)
+        .rotateY(turn * deg);
+      model.computeBoundingBox();
+      const bounds = model.boundingBox!;
+      const center = bounds.getCenter(new THREE.Vector3());
+      const x = cursor + width / 2;
+      const z = depth + (i % 2 ? stagger : -stagger);
+      model.translate(x - center.x, top - bounds.min.y, z - center.z);
+      parts.push(model);
+      cursor += width;
+    });
+  }
+  return merge(parts).scale(0.01, 0.01, 0.01);
 }
-
-function crate(): THREE.Mesh {
-  const parts = [part(box(0.9, 0.62, 0.7), 0xc89a62, { y: 0.31 })];
-  for (const y of [0.08, 0.54]) parts.push(part(box(0.93, 0.07, 0.73), WOOD, { y }));
-  parts.push(part(box(0.07, 0.62, 0.73), WOOD, { x: -0.42, y: 0.31 }), part(box(0.07, 0.62, 0.73), WOOD, { x: 0.42, y: 0.31 }));
-  return mesh(parts, 0.03);
-}
-
-/** 유물 번호 → 더미 안의 모델과 놓인 자세. */
-const PIECES: Record<string, { make: () => THREE.Mesh; at: [number, number, number]; rot: [number, number, number] }> = {
-  steel_longsword: { make: longsword, at: [0.55, 0.3, -0.05], rot: [0, 0.3, -0.42] },
-  guardian_shield: { make: shield, at: [-0.15, 0.4, -0.5], rot: [-0.22, 0.25, 0] },
-  first_king_crown: { make: crown, at: [0.55, 0, -0.65], rot: [0.35, 0.8, 0.25] },
-  dwarf_king_hammer: { make: hammer, at: [-0.75, 0.1, 0.05], rot: [0, -0.5, Math.PI / 2 - 0.08] },
-  abyss_grimoire: { make: grimoire, at: [0.08, 0.62, 0.08], rot: [0, 0.35, 0] },
-};
-/** 모델이 있는 유물(시안). */
-export const PILE_RELICS = Object.keys(PIECES);
 
 export class RelicPile {
   readonly root = new THREE.Group();
-  private readonly base = crate();
-  private readonly pieces = new Map<string, THREE.Mesh>();
+  private readonly material = toonMaterial(0xffffff, { vertexColors: true });
+  private readonly cache = new Map<DisplayRelic, THREE.BufferGeometry>();
   private key = '';
 
   constructor() {
     this.root.name = 'relic-pile';
-    this.root.add(this.base);
     this.root.visible = false;
   }
 
-  /** 가진 유물만 놓는다. 모델이 있는 유물을 하나도 갖지 않았으면 상자도 두지 않는다. */
-  set(owned: readonly string[]): void {
-    const shown = owned.filter(id => id in PIECES).sort();
-    const key = shown.join(',');
-    if (key === this.key) return;
+  /** 수집품이 바뀔 때만 한 번 합친다. 40종을 다 모아도 본체와 외곽선 두 번으로 그린다. */
+  set(owned: readonly string[]): boolean {
+    const slots = rows.map((row) => row.filter(([id]) => owned.includes(id)));
+    const key = slots
+      .flat()
+      .map(([id]) => id)
+      .join(',');
+    if (key === this.key) return false;
     this.key = key;
-    for (const [id, m] of this.pieces) m.visible = shown.includes(id);
-    for (const id of shown) {
-      if (this.pieces.has(id)) continue;
-      const { make, at, rot } = PIECES[id];
-      const m = make();
-      m.position.set(...at);
-      m.rotation.set(...rot);
-      this.root.add(m);
-      this.pieces.set(id, m);
+    this.root.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.geometry.dispose();
+    });
+    this.root.clear();
+    this.root.visible = !!key;
+    if (key) {
+      const pile = new THREE.Mesh(arrange(slots, this.cache), this.material);
+      pile.receiveShadow = true;
+      addOutline(pile, 0.012);
+      this.root.add(pile);
     }
-    this.root.visible = shown.length > 0;
+    return true;
   }
 }
