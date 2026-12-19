@@ -5,6 +5,7 @@ import { isSpecial, maxShotDistance } from './field';
 import { scatter, sizedUnion } from './union-moves';
 import { greedMult, relicHitMult, roll } from './relics';
 import { fourAwake, unionPower } from './unions';
+import { focusMult } from './archer';
 import type { Attacker, Balance, ClassId, Launch, Monster, PartyStats, ProjEndReason, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
 
 /** 기술 하나. union이 있으면 그 조합의 합동기(cls는 'union'). */
@@ -103,11 +104,15 @@ export function explodeAt(
   for (const m of touched) m.burned = true;
 }
 
-/** 이번 간격(p.d → d1) 안의 거리 d에서 기술이 발사선에서 좌우로 벗어난 거리(m). */
+/**
+ * 이번 간격(p.d → d1) 안의 거리 d에서 기술이 발사선에서 좌우로 벗어난 거리(m).
+ * Multishot 화살은 벌어진 기울기(spread)만큼 조향 한계 밖으로도 날아간다.
+ */
 function laneOf(p: Projectile, b: Balance, d1: number): (d: number) => number {
-  const d0 = p.d, from = p.lane ?? 0;
-  if (!p.steer || d1 <= d0) return () => from;
-  const { limit } = b.steer, to = Math.max(-limit, Math.min(limit, from + p.steer * (d1 - d0)));
+  const d0 = p.d, from = p.lane ?? 0, slope = (p.steer ?? 0) + (p.spread ?? 0);
+  if (!slope || d1 <= d0) return () => from;
+  const limit = b.steer.limit + Math.abs(p.spread ?? 0) * maxShotDistance(b);
+  const to = Math.max(-limit, Math.min(limit, from + slope * (d1 - d0)));
   return (d) => from + (to - from) * Math.max(0, Math.min(1, (d - d0) / (d1 - d0)));
 }
 
@@ -157,10 +162,11 @@ function stepFireball(
 /**
  * 검기·화살·파이어볼·빛의 물결·합동기를 dt초 전진시키며 닿는 몬스터에 힘을 쓴다. 몬스터와 기술을 직접 바꾼다.
  * 합동기는 끝나는 자리(힘이 다함·땅·하늘·사거리 끝)에서 한 번 크게 터진다.
+ * archerHits: Multishot 판에서 몬스터별로 맞은 궁수 화살 수(Focus Fire). 화살이 맞힐 때마다 센다.
  */
 export function stepProjectile(
   p: Projectile, monsters: Monster[], stats: PartyStats, b: Balance,
-  dt: number, slack: number, out: SimEvent[], relics?: RelicCombat,
+  dt: number, slack: number, out: SimEvent[], relics?: RelicCombat, archerHits?: Map<number, number>,
 ): void {
   if (!p.alive) return;
   if (dt <= 0) return;
@@ -172,7 +178,7 @@ export function stepProjectile(
       ...(p.cls === 'mage' ? { radius: stats.mage.radius * p.giant } : {}) } };
   }
   const impact = p.power;
-  stepShot(p, monsters, stats, b, dt, slack, out);
+  stepShot(p, monsters, stats, b, dt, slack, out, archerHits);
   if (p.union?.move?.pulse) pulseAlong(p, monsters, stats, out);
   if (p.union && !p.alive && p.blast > 0) {
     const h = p.slope === 0 ? 0 : Math.max(0, projectileHeight(p, p.d));
@@ -225,7 +231,7 @@ function meetSeal(p: Projectile, lord: Monster, x: number, stats: PartyStats, ou
 
 function stepShot(
   p: Projectile, monsters: Monster[], stats: PartyStats, b: Balance,
-  dt: number, slack: number, out: SimEvent[],
+  dt: number, slack: number, out: SimEvent[], archerHits?: Map<number, number>,
 ): void {
   if (p.power <= 0) {
     endProjectile(p, out);
@@ -243,13 +249,15 @@ function stepShot(
     return;
   }
   const blade = p.cls === 'sword', arrow = p.cls === 'archer';
+  // Multishot 화살은 합쳐지기 전까지 관통이 짧고 Pierce 갈래 보너스(치명타·Siege)를 받지 않는다
+  const light = arrow && !!p.light && !stats.archer.merged;
   const pressure = blade ? stats.sword.pressure ?? 0 : 0;
   const halfWidth = p.union ? p.union.halfWidth * (1 + (p.grown ?? 0))
     : blade ? bladeWidth(stats, d1) + pressure : arrow ? stats.archer.halfWidth : stats.priest.halfWidth;
   p.width = halfWidth;
   // 노드로 추가된 양옆은 일반 몬스터에만 무료로 닿는다. 원래 궤도와 보스·결계의 힘 소모는 그대로다.
   const coreWidth = halfWidth / (p.union ? stats.union.size ?? 1 : 1);
-  const classFactor = p.cls === 'archer' ? 1 - stats.archer.pierceKeep
+  const classFactor = p.cls === 'archer' ? (1 - stats.archer.pierceKeep) * (light ? 2 : 1)
     : p.cls === 'union' ? move?.cost ?? b.union.cost
     : p.cls === 'sword' ? 1 - stats.sword.keep : 1;
 
@@ -272,15 +280,17 @@ function stepShot(
       return;
     }
     const special = isSpecial(m) || m.type === 'miniboss';
-    const crit = stats.archer.crit ?? 0;
+    const crit = light ? 0 : stats.archer.crit ?? 0;
     const critical = arrow && crit > 0 && roll(p.seed ?? 0, m.id + p.id * 31) < crit;
     const fringe = pressure > 0 && !m.blocksRoad && Math.abs(m.x - lane(m.d)) > halfWidth - pressure + m.radius;
     // 검기 한 번의 피해에만 적용한다. 검압은 중앙 판정 폭에 포함하지 않는다.
     const focus = blade && Math.abs(m.x - lane(m.d)) <= (halfWidth - pressure) / 2 ? stats.sword.center ?? 0 : 0;
     const distance = blade ? (stats.sword.distance ?? 0) * Math.min(1, Math.max(0, m.d / 120)) : 0;
     const bonus = blade ? (1 + focus + distance) * (special ? 1 + (stats.sword.crush ?? 0) : 1) * (fringe ? .45 : 1)
-      : arrow ? (critical ? 1.5 + 2 * crit : 1) * (special ? 1 + crit + (stats.archer.crush ?? 0) : 1) : 1;
-    const mult = bonus * (m.demonic ? move?.demon ?? 1 : 1) * relicHitMult(stats.relic, p.id, m);
+      : arrow ? (critical ? 1.5 + 2 * crit : 1) * (special && !light ? 1 + crit + (stats.archer.crush ?? 0) : 1) : 1;
+    const seen = arrow && archerHits ? archerHits.get(m.id) ?? 0 : 0;
+    if (arrow && archerHits) archerHits.set(m.id, seen + 1);
+    const mult = bonus * (seen ? focusMult(seen, stats) : 1) * (m.demonic ? move?.demon ?? 1 : 1) * relicHitMult(stats.relic, p.id, m);
     const hpBefore = m.hp;
     const damage = Math.min(p.power * mult, hpBefore);
     m.hp = hpBefore - damage;

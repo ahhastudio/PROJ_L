@@ -343,7 +343,11 @@ export interface Monster {
 }
 /** d·x는 발사 기준 좌표. ox·oy·bearing은 그 좌표계(발사 지점과 방위). */
 export interface Projectile {
-  extra?: 'moon' | 'echo';
+  extra?: 'moon' | 'echo' | 'volley' | 'ricochet';
+  /** Multishot: 가운데에서 벌어진 좌우 기울기(옆 m / 앞 m). 조향에 더해진다. */
+  spread?: number;
+  /** Multishot 화살: 합쳐지기 전에는 관통 비용 2배, Pierce 갈래 보너스 없음 */
+  light?: boolean;
   /** 한 발에서 갈라진 판정이 공유하는 화면상의 기술 ID. */
   visualId?: number;
   seed?: number; width?: number;
