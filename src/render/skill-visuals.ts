@@ -136,41 +136,23 @@ export function mightOf(power: number, base: number): number {
   return Math.max(1, Math.min(2, 1 + 0.09 * Math.log2(Math.max(1, power / base))));
 }
 
-// 번개 한 발이 지나가는 꼭짓점. 첫 획은 발사점에서 출발한다.
-const corner = (index: number) => index === 0 ? 0 : index % 2 ? -1 : 1;
-
-export function arrowStroke(v: ProjVisual, p: Projectile, speed: number, chase: boolean, span: number, view: number, clock: number): number {
-  // 꺾는 각도는 화면에서 45°로 보이게 한다: 뒤에서 내려다보는 추적 카메라에서는 앞으로 간 거리가 (거리/높이)만큼
-  // 눌려 보이므로 그만큼 더 앞으로 가며 꺾어야 옆으로 누운 화살이 되지 않는다. 아주 빨라져도 한 번 꺾는 데
-  // 최소 ZIG_SECONDS가 걸려 한 프레임에 한 획을 넘어 좌우로 떨지 않는다. 꼬리는 화살촉 뒤로 같은 꺾임을 그린다.
+export function arrowStroke(v: ProjVisual, p: Projectile, speed: number, chase: boolean): number {
+  // 화살촉은 곧게 날고 뒤에 45°로 꺾인 번개 꼬리를 단다. 추적 카메라는 촉을 따라가므로 촉이 좌우로 흔들리면
+  // 제자리에서 떠는 것처럼만 보이고, 비행이 빨라지면 땅에 고정한 꺾임은 한 프레임에 한 칸 넘게 지나가 떨린다.
+  // 그래서 꼬리 모양은 촉에 붙여 두고(전기 갈래가 깜박인다), 앞으로 가는 느낌은 땅과 속도선이 준다.
+  // 내려다보는 카메라에서는 앞뒤가 (거리/높이)만큼 눌려 보이므로 그만큼 길게 꺾어야 화면에서 45°가 된다.
+  // 세 번 꺾은 꼬리가 카메라까지 거리의 3/4에 들어가게 해 화면에서 늘 같은 크기로 보인다.
   const b = v.bolt!;
   const c = chaseView(speed), squash = chase ? THREE.MathUtils.clamp((c.back + c.ahead) / c.up, 1, 6) : 1;
-  // 카메라가 멀어지는 만큼 폭도 넓혀 화면에서 보이는 폭이 줄지 않게 한다
-  if (chase) span *= view;
-  const depth = chase ? 13 * view : 10, stride = 2 * Math.max(0.5, span) * squash;
-  if (b.index < 0) { b.index = 0; b.phase = 0; b.lastD = p.d; b.lastT = clock; }
-  const advance = Math.max(0, p.d - b.lastD) / stride, dt = Math.max(0, clock - b.lastT);
-  b.lastD = p.d; b.lastT = clock;
-  b.phase += Math.min(advance, dt / ZIG_SECONDS);
-  const index = Math.floor(b.phase), t = b.phase - index;
-  const from = corner(index) * span, to = corner(index + 1) * span, prevX = index > 0 ? corner(index - 1) * span : from;
-  b.index = index;
-  const x = THREE.MathUtils.lerp(from, to, t);
-  // 촉을 회전축으로 두고 방전과 깃을 그 뒤에 둔다. 잔상도 똑같은 두 꼭짓점을 통과한다.
-  const grade = Math.hypot(1, p.slope);
-  const yaw = -Math.atan2(to - from, stride * grade);
-  v.anim[1].rotation.y = v.anim[3].rotation.y = yaw;
-  const scale = v.group.scale.x;
-  const back = t * stride * grade, prevBack = index > 0 ? (t + 1) * stride * grade : back;
-  b.path.set(from - x, back, prevX - x, prevBack).multiplyScalar(1 / scale);
-  b.reach.value = Math.max(depth * .71, stride * .8) / scale;
-  const flare = index ? Math.max(0, 1 - t * 4) : 0;
-  v.anim[0].scale.setScalar(4.1+1.7*flare);
-  v.anim[3].scale.setScalar(.78 + .36*flare);
-  return (p.lane ?? p.x) + x - p.x;
+  const scale = Math.max(0.001, v.group.scale.x);
+  const leg = (chase ? 0.25 * c.back : 4) * Math.hypot(1, p.slope) / scale, side = leg / squash;
+  v.anim[1].rotation.y = v.anim[3].rotation.y = 0;
+  b.path.set(side, leg, -side, 3 * leg);
+  b.reach.value = 3.2 * leg;
+  v.anim[0].scale.setScalar(4.1);
+  v.anim[3].scale.setScalar(.78);
+  return (p.lane ?? p.x) - p.x;
 }
-// 한 번 꺾는 데 최소 3프레임: 이보다 빠르면 꺾임이 프레임 사이에서 떨려 보인다
-const ZIG_SECONDS = 0.05;
 
 function makeArrow(): ProjVisual {
   const group = new THREE.Group(), arrow = new THREE.Group();
