@@ -259,17 +259,19 @@ function stepShot(
   const bonus = arrow ? run : undefined;
   const pierce = bonus && pierceBranch(stats) ? bonus : undefined;
   const a = stats.archer;
+  // 합쳐지기 전 가벼운 화살은 Pierce 갈래의 폭(Zigzag Flight)·관통(Pointy Tip)을 받지 않는다
+  const bow = light ? a.trunk ?? a : a;
   const pressure = blade ? stats.sword.pressure ?? 0 : 0;
   const halfWidth = p.union ? p.union.halfWidth * (1 + (p.grown ?? 0))
-    : blade ? bladeWidth(stats, d1) + pressure : arrow ? stats.archer.halfWidth : stats.priest.halfWidth;
+    : blade ? bladeWidth(stats, d1) + pressure : arrow ? bow.halfWidth : stats.priest.halfWidth;
   p.width = halfWidth;
   // 노드로 추가된 양옆은 일반 몬스터에만 무료로 닿는다. 원래 궤도와 보스·결계의 힘 소모는 그대로다.
   const coreWidth = halfWidth / (p.union ? stats.union.size ?? 1 : 1);
-  const classFactor = p.cls === 'archer' ? (1 - stats.archer.pierceKeep) * (light ? 2 : 1)
+  const classFactor = p.cls === 'archer' ? (1 - bow.pierceKeep) * (light ? 2 : 1)
     : p.cls === 'union' ? move?.cost ?? b.union.cost
     : p.cls === 'sword' ? 1 - stats.sword.keep : 1;
 
-  const ease = p.cls === 'sword' || p.cls === 'archer' ? stats[p.cls].ease ?? 1 : 1;
+  const ease = p.cls === 'archer' ? bow.ease ?? 1 : p.cls === 'sword' ? stats.sword.ease ?? 1 : 1;
 
   const lane = laneOf(p, b, d1);
   const targets = monsters

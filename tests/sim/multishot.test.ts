@@ -122,6 +122,34 @@ describe('Multishot', () => {
     expect(strong.light).toBeUndefined();
   });
 
+  it('unmerged volley arrows use the trunk width and keep, not Zigzag Flight or Pointy Tip', () => {
+    const trunk = { halfWidth: 0.5, pierceKeep: 0.1, ease: 1 };
+    const volleyArrow = (merged: boolean) => {
+      const stats = mkStats({ merged, halfWidth: 3.3, pierceKeep: 0.6, trunk });
+      const main = createProjectile(1, 'archer', launch(), stats, b, 0);
+      const [p] = spawnVolley(main, stats, () => 2);
+      p.spread = 0;
+      return { p, stats };
+    };
+    // 옆으로 2m: 가벼운 화살(반폭 0.5 + 몸 0.5)은 지나치고, 합쳐진 뒤(반폭 3.3)에는 맞힌다
+    for (const merged of [false, true]) {
+      const { p, stats } = volleyArrow(merged);
+      const out: SimEvent[] = [];
+      stepProjectile(p, [mk(10, 2, 10)], stats, b, 1 / 30, 0, out);
+      expect(out.some((e) => e.type === 'hit')).toBe(merged);
+    }
+    const { p, stats } = volleyArrow(false);
+    const before = p.power;
+    stepProjectile(p, [mk(10, 0, 10)], stats, b, 1 / 30, 0, []);
+    expect(before - p.power).toBeCloseTo(10 * (1 - 0.1) * 2);
+    // 가운데 무거운 화살(가볍지 않음)은 그대로
+    const heavy = mkStats({ halfWidth: 3.3, pierceKeep: 0.6, trunk, heavyCenter: true, mode: 'pierce' });
+    const h = createProjectile(1, 'archer', launch(), heavy, b, 0);
+    const hb = h.power;
+    stepProjectile(h, [mk(10, 0, 10)], heavy, b, 1 / 30, 0, []);
+    expect(hb - h.power).toBeCloseTo(10 * (1 - 0.6));
+  });
+
   it('보조 화살 관통 비용은 2배, 합쳐진 뒤에는 1배', () => {
     const cost = (merged: boolean) => {
       const stats = mkStats({ merged });
