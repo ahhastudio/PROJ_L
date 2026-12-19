@@ -20,7 +20,8 @@ const BUNDLES: Record<string, string[]> = {
   archer_eagle: ['archer_eagle', 'archer_eagle_ii'],
   archer_keep: ['archer_keep', 'archer_through'],
 };
-const GONE = ['archer_heavy', 'archer_fletch_ii', 'archer_eagle_ii', 'archer_through'];
+/** 저장 파일에 이 값이 있으면 합친 뒤 형식이다(예전 저장에는 없다). */
+export const ARCHER_NODES_MARKER = 2;
 
 function spent(def: OldNode, level: number): number {
   let gold = 0;
@@ -33,10 +34,11 @@ function oldLevel(levels: Record<string, unknown>, id: string): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
 }
 
-/** 합쳐진 궁수 노드 4개를 예전 저장에서 골드 환산으로 옮긴다. 없어진 id가 저장에 있을 때만 돈다(새 세이브는 그대로). */
-export function migrateArcher(levels: Record<string, unknown>, data: GameData): { levels: Record<string, unknown>; refund: number } {
-  const out: Record<string, unknown> = { ...levels };
-  if (!GONE.some((id) => Object.prototype.hasOwnProperty.call(levels, id))) return { levels: out, refund: 0 };
+/** 합쳐진 궁수 노드 4개를 예전 저장에서 골드 환산으로 옮긴다. 저장에 archerNodes 표식이 없고(예전 저장) 묶음 id가 있을 때만 돈다. */
+export function migrateArcher(levels: Record<string, unknown>, data: GameData, archerNodes?: unknown): { levels: Record<string, number>; refund: number } {
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(levels)) out[k] = typeof v === 'number' ? v : 0;
+  if (archerNodes !== undefined) return { levels: out, refund: 0 };
 
   let refund = 0;
   for (const [newId, oldIds] of Object.entries(BUNDLES)) {
@@ -49,7 +51,8 @@ export function migrateArcher(levels: Record<string, unknown>, data: GameData): 
     const e = oldLevel(levels, extraId) ?? Math.max(0, b - base.maxLevel);
     let gold = spent(base, Math.min(b, base.maxLevel)) + spent(extra, Math.min(e, extra.maxLevel));
     let level = 0;
-    while (level < def.maxLevel && nodeCost(def, level) <= gold) gold -= nodeCost(def, level++);
+    while (level < def.maxLevel && nodeCost(def, level) <= gold + 10) gold -= nodeCost(def, level++);
+    gold = Math.max(0, gold);
     for (const id of oldIds) delete out[id];
     if (level > 0) out[newId] = level;
     refund += gold;

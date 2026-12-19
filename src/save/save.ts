@@ -1,5 +1,5 @@
 import { RETIRED_NODES } from '../sim/retired-nodes';
-import { migrateArcher } from './archer-migrate';
+import { ARCHER_NODES_MARKER, migrateArcher } from './archer-migrate';
 import { normalizeKey } from '../sim/instances';
 import { cleanLandmarkLog } from '../sim/landmark-events';
 import { regionsOf } from '../sim/regions';
@@ -62,7 +62,7 @@ export class OwnedKV implements KV {
 
 export function saveProgress(kv: KV, p: Progress): void {
   try {
-    kv.setItem(SAVE_KEY, JSON.stringify(p));
+    kv.setItem(SAVE_KEY, JSON.stringify({ ...p, archerNodes: ARCHER_NODES_MARKER }));
   } catch {
     // 저장 실패는 무시한다.
   }
@@ -144,7 +144,7 @@ function parse(raw: string, data: GameData): Progress {
   if (!isPlainObject(o.levels)) throw new BadSave();
 
   // 합쳐진 궁수 노드는 쓴 골드로 환산한다(_ii 이동 규칙보다 먼저)
-  const archer = migrateArcher(o.levels, data);
+  const archer = migrateArcher(o.levels, data, o.archerNodes);
   const saved = archer.levels;
   const levels: Record<string, number> = {};
   for (const def of data.nodes) {
