@@ -87,12 +87,12 @@ export function killMonster(m: Monster, by: Attacker, stats: PartyStats, out: Si
  */
 export function explodeAt(
   d: number, x: number, radius: number, damage: number, by: Attacker, projId: number,
-  monsters: Monster[], stats: PartyStats, out: SimEvent[], h = 0, burn = true,
+  monsters: Monster[], stats: PartyStats, out: SimEvent[], h = 0, burn = true, skip?: Monster,
 ): void {
   out.push({ type: 'explode', projId, d, x, radius });
   const touched: Monster[] = [];
   for (const m of monsters) {
-    if (!m.alive || m.type === 'demonLord') continue;
+    if (!m.alive || m.type === 'demonLord' || m === skip) continue;
     const reach = radius + m.radius;
     const dist = m.blocksRoad ? Math.abs(m.d - d) : Math.hypot(m.d - d, m.x - x);
     if (dist > reach || (!m.blocksRoad && h - m.height > radius)) continue;
@@ -189,7 +189,7 @@ export function stepProjectile(
     p.blast = 0;
   }
   relics?.after(p, from, x, monsters, stats, out, start, impact);
-  return spent && archer ? ricochetFrom(p, monsters, stats, archer.nextId) : null;
+  return spent && archer ? ricochetFrom(p, archer.targets?.() ?? monsters, stats, archer.nextId) : null;
 }
 
 /** 합동기가 나아간 만큼 터진다(UnionMove.pulse). */
@@ -232,7 +232,7 @@ function meetSeal(p: Projectile, lord: Monster, x: number, stats: PartyStats, ou
   endProjectile(p, out);
 }
 
-/** 화살이 몬스터에 막혀(힘이 다했거나 못 쓰러뜨려) 끝났으면 참. */
+/** 화살이 몬스터에 막혀(힘이 다했거나 못 쓰러뜨려) 끝났으면 참. 길을 막는 결계에 막혔으면 거짓(튕겨서 건너뛸 수 없다). */
 function stepShot(
   p: Projectile, monsters: Monster[], stats: PartyStats, b: Balance,
   dt: number, slack: number, out: SimEvent[], archerHits?: Map<number, number>, run?: ArcherRun,
@@ -331,7 +331,7 @@ function stepShot(
       (p.passed ??= new Set()).add(m.id);     // 못 쓰러뜨려도 지나간다(문지기·결계에는 막힌다)
     } else {
       endProjectile(p, out);
-      return true;
+      return !m.blocksRoad;
     }
     if (p.power <= 0) {
       p.power = 0;
@@ -362,7 +362,7 @@ function archerAftereffects(
   const a = stats.archer;
   if (critical && a.critBurst > 0) {
     const h = p.slope === 0 ? 0 : Math.max(0, projectileHeight(p, m.d));
-    explodeAt(m.d, m.x, a.critBurst, damage * 0.25, 'archer', p.id, monsters.filter((o) => o !== m), stats, out, h, false);
+    explodeAt(m.d, m.x, a.critBurst, damage * 0.25, 'archer', p.id, monsters, stats, out, h, false, m);
   }
   if (m.hp <= 0) return;
   if (a.afterimage > 0) run.afterimage(m.id, damage * a.afterimage, p.id);
