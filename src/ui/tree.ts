@@ -107,46 +107,77 @@ interface MapEdge {
   spoke?: boolean;
 }
 
-// 집을 둘러싼 5×5 격자의 네 변 중앙과 서로 마주 보는 두 모서리.
+// 가지가 고리에서 나가는 칸: 네 변 중앙, 합동기는 오른쪽 위 모서리, 집은 왼쪽 아래 바깥 칸.
 const exits = {
-  sword: [0, -2], archer: [2, 0], mage: [0, 2], priest: [-2, 0],
-  combo: [2, -2], house: [-2, 2],
+  sword: [0, -1], archer: [1, 0], mage: [0, 1], priest: [-1, 0],
+  combo: [1, -1], house: [-1, 2],
 } as const;
+// 대각선 두 가지의 갈림길. 그 자리에 놓인 노드(폭신한 침대·베개 대포)가 곧 갈림길이 된다.
 export const forks: Record<string, { x: number; y: number }> = {
-  combo: { x: 3 * GRID, y: -3 * GRID },
-  house: { x: -3 * GRID, y: 3 * GRID },
+  combo: { x: 2 * GRID, y: -2 * GRID },
+  house: { x: -2 * GRID, y: 3 * GRID },
 };
 
+/**
+ * 지도의 선. 노드마다 선은 하나만 들어온다: 고리는 집에서 퍼져 나가는 나무로 잇고(고를 수 있으면 구매 조건으로 이어진 쪽),
+ * 가지 안에서 조건이 여럿이면 옆 칸에 있는 것 하나만 긋는다. 가지는 고리의 연결점(또는 갈림길)에서 뿌리로 뻗는다.
+ */
 export function mapBranches(nodes: NodeDef[]): MapEdge[] {
   const groups = new Map(nodes.map(n => [n.id, mapGroup(n)]));
+  const byId = new Map(nodes.map(n => [n.id, n]));
   const common = nodes.filter(n => groups.get(n.id) === 'common');
+  const key = (x: number, y: number) => `${x},${y}`;
+  const at = new Map(common.map(n => [key(n.pos[0], n.pos[1]), n]));
+  const near = (a: NodeDef, b: NodeDef) => Math.abs(a.pos[0] - b.pos[0]) <= 1 && Math.abs(a.pos[1] - b.pos[1]) <= 1;
   const paths: MapEdge[] = [];
-  // 고리는 이웃 칸끼리만 연결한다. 양방향 고리가 선행 조건 추적에 섞이지 않게 한다.
-  for (const a of common) {
-    for (const b of common) {
-      const dx = b.pos[0] - a.pos[0], dy = b.pos[1] - a.pos[1];
-      if ((dx === 1 && dy === 0) || (dx === 0 && dy === 1)) {
-        paths.push({ from: a.id, to: b.id, ring: true });
-      }
-    }
-  }
-  for (const [key, [x, y]] of Object.entries(exits)) {
-    const anchor = common.find(n => n.pos[0] === x && n.pos[1] === y);
+  const exitRoots = new Map<string, string[]>();
+  for (const [branch, [x, y]] of Object.entries(exits)) {
+    const anchor = at.get(key(x, y));
+    if (!anchor) continue;
     const roots: string[] = [];
     for (const n of nodes) {
-      if (groups.get(n.id) !== key) continue;
-      const parents = n.requires.filter(id => groups.get(id) === key);
-      if (!parents.length) roots.push(n.id);
-      for (const from of parents) paths.push({ from, to: n.id });
+      if (groups.get(n.id) !== branch) continue;
+      const parents = n.requires.filter(id => groups.get(id) === branch);
+      if (!parents.length) { roots.push(n.id); continue; }
+      const from = parents.find(id => near(byId.get(id)!, n)) ?? parents[0];
+      paths.push({ from, to: n.id });
     }
-    if (!anchor || !roots.length) continue;
-    // 연결점이 잠겨 있어도 먼저 열린 검사 등은 집까지 선이 이어져야 한다.
-    paths.push({ from: null, to: anchor.id, roots: [anchor.id, ...roots] });
-    if (forks[key]) {
-      paths.push({ from: anchor.id, to: key, roots, spoke: true });
-      for (const id of roots) paths.push({ from: key, to: id });
+    if (!roots.length) continue;
+    const fork = forks[branch];
+    if (fork) {
+      paths.push({ from: anchor.id, to: branch, roots, spoke: true });
+      for (const id of roots) {
+        const n = byId.get(id)!;
+        if (n.pos[0] * GRID !== fork.x || n.pos[1] * GRID !== fork.y) paths.push({ from: branch, to: id });
+      }
     } else {
       for (const id of roots) paths.push({ from: anchor.id, to: id, spoke: true });
+    }
+    exitRoots.set(anchor.id, [...(exitRoots.get(anchor.id) ?? []), ...roots]);
+  }
+  // 고리: 집 바로 옆 네 칸에서 시작해 이웃 칸으로 한 줄씩 뻗는다.
+  const placed = new Set<string>();
+  for (const n of common) {
+    if (Math.abs(n.pos[0]) + Math.abs(n.pos[1]) !== 1) continue;
+    placed.add(key(n.pos[0], n.pos[1]));
+    // 연결점이 잠겨 있어도 먼저 열린 가지는 집까지 선이 이어져야 한다.
+    paths.push({ from: null, to: n.id, roots: [n.id, ...(exitRoots.get(n.id) ?? [])] });
+  }
+  for (let grew = true; grew;) {
+    grew = false;
+    const found: [NodeDef, NodeDef][] = [];
+    for (const n of common) {
+      if (placed.has(key(n.pos[0], n.pos[1]))) continue;
+      const around = [[0, -1], [1, 0], [0, 1], [-1, 0]]
+        .map(([dx, dy]) => key(n.pos[0] + dx, n.pos[1] + dy))
+        .filter(k => placed.has(k)).map(k => at.get(k)!);
+      if (!around.length) continue;
+      found.push([n, around.find(p => n.requires.includes(p.id) || p.requires.includes(n.id)) ?? around[0]]);
+    }
+    for (const [child, parent] of found) {
+      placed.add(key(child.pos[0], child.pos[1]));
+      paths.push({ from: parent.id, to: child.id, ring: true });
+      grew = true;
     }
   }
   return paths;

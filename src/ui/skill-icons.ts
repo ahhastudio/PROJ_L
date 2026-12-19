@@ -176,6 +176,8 @@ export function skillEmblem(id: string): SVGSVGElement {
   el.setAttribute('stroke', ink);
   el.setAttribute('stroke-linejoin', 'round');
   el.setAttribute('stroke-linecap', 'round');
-  el.innerHTML = skillArt[id] ?? unionArt[id] ?? spark;
+  // 둘로 나눈 노드의 뒷부분(id_ii)은 앞부분 그림을 쓴다
+  const base = id.endsWith('_ii') ? id.slice(0, -3) : id;
+  el.innerHTML = skillArt[base] ?? unionArt[base] ?? spark;
   return el;
 }

@@ -8,6 +8,7 @@ import { BEASTS, BeastPack } from './beasts';
 import { BODY_HEIGHT, makeUnionBody, type UnionBody } from './union-bodies';
 import { CLASS_ORDER } from '../sim/types';
 import { guardianAngle } from '../beast-phase';
+import { chaseView } from '../chase';
 import type { ClassId, Projectile, ShotClass } from '../sim/types';
 
 // ── 형상 ──────────────────────────────────────────────────────────
@@ -53,7 +54,7 @@ export interface ProjVisual {
   /** 좌우로 꺾느라 튼 각(라디안)과 지난 프레임에 벗어나 있던 거리(m) */
   yaw?: number;
   lastLane?: number;
-  bolt?: { index: number; start: number; end: number; from: number; to: number; prevD: number; prevX: number; path: THREE.Vector4; reach: THREE.IUniform<number> };
+  bolt?: { index: number; phase: number; lastD: number; lastT: number; path: THREE.Vector4; reach: THREE.IUniform<number> };
   age?: number;
   /** 단독 풀차지의 신수 추격과 합류 후 잔광. */
   fusion?: SpiritFusion;
@@ -136,40 +137,37 @@ export function mightOf(power: number, base: number): number {
 }
 
 // 번개 한 발이 지나가는 꼭짓점. 첫 획은 발사점에서 출발한다.
-const corner = (index: number) => index % 2 ? -1 : 1;
+const corner = (index: number) => index === 0 ? 0 : index % 2 ? -1 : 1;
 
-// 한 획의 양 끝은 꺾는 순간에만 정한다. 배속과 카메라 거리가 변해도 이미 지나온 경로는 고정된다.
-export function arrowStroke(v: ProjVisual, p: Projectile, speed: number, chase: boolean, span: number, view: number): number {
+export function arrowStroke(v: ProjVisual, p: Projectile, speed: number, chase: boolean, span: number, view: number, clock: number): number {
+  // 꺾는 각도는 화면에서 45°로 보이게 한다: 뒤에서 내려다보는 추적 카메라에서는 앞으로 간 거리가 (거리/높이)만큼
+  // 눌려 보이므로 그만큼 더 앞으로 가며 꺾어야 옆으로 누운 화살이 되지 않는다. 아주 빨라져도 한 번 꺾는 데
+  // 최소 ZIG_SECONDS가 걸려 한 프레임에 한 획을 넘어 좌우로 떨지 않는다. 꼬리는 화살촉 뒤로 같은 꺾임을 그린다.
   const b = v.bolt!;
-  const depth = chase ? 13 * view : 10;
-  const stride = chase ? THREE.MathUtils.clamp(speed * .116, depth * .73, depth * 1.48) : 11;
-  if (b.index < 0) {
-    b.index = b.start = b.from = b.prevD = b.prevX = 0;
-    b.end = stride;
-    b.to = corner(1) * span;
-  }
-  while (p.d >= b.end) {
-    b.prevX = b.from; b.prevD = b.start;
-    b.from = b.to; b.start = b.end;
-    b.end += stride;
-    b.index++;
-    b.to = corner(b.index + 1) * span;
-  }
-  const length = b.end - b.start;
-  const t = (p.d - b.start) / length;
-  const x = THREE.MathUtils.lerp(b.from, b.to, t);
+  const c = chaseView(speed), squash = chase ? THREE.MathUtils.clamp((c.back + c.ahead) / c.up, 1, 6) : 1;
+  const depth = chase ? 13 * view : 10, stride = 2 * Math.max(0.5, span) * squash;
+  if (b.index < 0) { b.index = 0; b.phase = 0; b.lastD = p.d; b.lastT = clock; }
+  const advance = Math.max(0, p.d - b.lastD) / stride, dt = Math.max(0, clock - b.lastT);
+  b.lastD = p.d; b.lastT = clock;
+  b.phase += Math.min(advance, dt / ZIG_SECONDS);
+  const index = Math.floor(b.phase), t = b.phase - index;
+  const from = corner(index) * span, to = corner(index + 1) * span, prevX = index > 0 ? corner(index - 1) * span : from;
+  b.index = index;
+  const x = THREE.MathUtils.lerp(from, to, t);
   // 촉을 회전축으로 두고 방전과 깃을 그 뒤에 둔다. 잔상도 똑같은 두 꼭짓점을 통과한다.
   const grade = Math.hypot(1, p.slope);
-  const yaw = -Math.atan2(b.to - b.from, length * grade);
+  const yaw = -Math.atan2(to - from, stride * grade);
   v.anim[1].rotation.y = v.anim[3].rotation.y = yaw;
   const scale = v.group.scale.x;
-  b.path.set(b.from-x, (p.d-b.start)*grade, b.prevX-x, (p.d-b.prevD)*grade).multiplyScalar(1/scale);
-  b.reach.value = depth * .71 / scale;
-  const flare = b.index ? Math.max(0, 1-t*4) : 0;
+  const back = t * stride * grade, prevBack = index > 0 ? (t + 1) * stride * grade : back;
+  b.path.set(from - x, back, prevX - x, prevBack).multiplyScalar(1 / scale);
+  b.reach.value = Math.max(depth * .71, stride * .8) / scale;
+  const flare = index ? Math.max(0, 1 - t * 4) : 0;
   v.anim[0].scale.setScalar(4.1+1.7*flare);
   v.anim[3].scale.setScalar(.78 + .36*flare);
   return (p.lane ?? p.x) + x - p.x;
 }
+const ZIG_SECONDS = 0.3;
 
 function makeArrow(): ProjVisual {
   const group = new THREE.Group(), arrow = new THREE.Group();
@@ -179,7 +177,7 @@ function makeArrow(): ProjVisual {
   arrow.add(makeArrowhead());
   const electricity = makeDischarge();
   group.add(arrow, trail, glow, electricity);
-  return { cls: 'archer', group, height: 1.2, anim: [glow, arrow, trail, electricity], bolt: {index: -1, start: 0, end: 0, from: 0, to: 0, prevD: 0, prevX: 0, path, reach}, lastD: 0, lastX: 0 };
+  return { cls: 'archer', group, height: 1.2, anim: [glow, arrow, trail, electricity], bolt: {index: -1, phase: 0, lastD: 0, lastT: 0, path, reach}, lastD: 0, lastX: 0 };
 }
 
 /** 후방 카메라를 가리지 않도록 폭보다 높이를 완만하게 키운다. */

@@ -51,9 +51,18 @@ describe('save', () => {
       sword_center: 3, archer_fletch: 10, mage_heavy: 2, priest_noon: 1 } }));
     const p = loadProgress(kv, GAME_DATA);
     expect(p.gold).toBe(1800 + 1150 + 8050 + 40 + 300);
-    expect(p.levels).toEqual({ sword_center: 3, archer_fletch: 10, mage_heavy: 2, priest_noon: 1 });
+    // 12레벨이던 곧은 깃은 6+6으로 나눠 넘친 레벨이 뒷부분으로 간다
+    expect(p.levels).toEqual({ sword_center: 3, archer_fletch: 6, archer_fletch_ii: 4, mage_heavy: 2, priest_noon: 1 });
     saveProgress(kv, p);
     expect(loadProgress(kv, GAME_DATA).gold).toBe(p.gold);
+  });
+  it('10레벨이 넘던 노드를 둘로 나누면 예전 레벨을 그대로 옮긴다(골드 환급 없음)', () => {
+    const load = (raw: string) => { const kv = memKV(); kv.setItem(SAVE_KEY, raw); return loadProgress(kv, GAME_DATA); };
+    const p = load(save({ gold: 7, levels: { sword_master: 15, mage_radius: 3, archer_eagle: 9, archer_eagle_ii: 2 } }));
+    expect(p.gold).toBe(7);
+    expect(p.levels).toEqual({ sword_master: 8, sword_master_ii: 7, mage_radius: 3, archer_eagle: 8, archer_eagle_ii: 2 });
+    // 다시 읽어도 그대로다
+    expect(load(JSON.stringify(p)).levels).toEqual(p.levels);
   });
   it('삭제된 검사·궁수 기술은 골드로 한 번 환급하고 화살 범위는 보존한다', () => {
     const levels = { sword_echo: 1, sword_reprise: 2, sword_triple: 1, archer_fan: 2, archer_burst: 1,

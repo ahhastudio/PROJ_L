@@ -148,6 +148,15 @@ function parse(raw: string, data: GameData): Progress {
     const value = (o.levels as Record<string, unknown>)[def.id];
     levels[def.id] = typeof value === 'number' ? cleanInt(value, def.maxLevel) : 0;
   }
+  // 10레벨이 넘던 노드는 둘로 나눴다(id_ii가 뒷부분). 예전 저장의 넘친 레벨은 뒷부분으로 옮긴다.
+  for (const def of data.nodes) {
+    if (!def.id.endsWith('_ii') || Object.prototype.hasOwnProperty.call(o.levels, def.id)) continue;
+    const first = data.nodes.find(n => n.id === def.id.slice(0, -3));
+    const old = first && (o.levels as Record<string, unknown>)[first.id];
+    if (!first || typeof old !== 'number') continue;
+    const over = cleanInt(Math.max(0, cleanNumber(old) - first.maxLevel));
+    if (over > 0) levels[def.id] = Math.min(def.maxLevel, over);
+  }
   // 없앤 노드에 쓴 골드는 돌려준다(돌려준 뒤 저장하면 그 노드는 사라지므로 한 번만)
   let refund = 0;
   for (const r of RETIRED_NODES) {

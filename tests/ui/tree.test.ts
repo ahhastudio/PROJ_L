@@ -15,38 +15,54 @@ const node = (id: string): NodeDef => {
 
 describe('layoutNodes', () => {
   const layout = layoutNodes(GAME_DATA.nodes);
-  it('공통 16개는 집을 둘러싸는 한 칸 간격의 닫힌 고리다', () => {
+  it('공통 16개는 집 바로 옆 3×3 고리와 그 바깥 여덟 칸에 모이고, 집에서 퍼져 나가는 나무로 이어진다', () => {
     const common = GAME_DATA.nodes.filter(n => n.branch === 'common' || n.branch === 'lazy');
-    const ring = mapBranches(GAME_DATA.nodes).filter(e => e.ring);
+    const paths = mapBranches(GAME_DATA.nodes);
     expect(common).toHaveLength(16);
-    expect(ring).toHaveLength(16);
     for (const { id, pos: [x, y] } of common) {
-      expect(Math.max(Math.abs(x), Math.abs(y))).toBe(2);
-      expect(ring.filter(e => e.from === id || e.to === id)).toHaveLength(2);
+      const near = Math.max(Math.abs(x), Math.abs(y));
+      expect(near === 1 || (Math.abs(x) + Math.abs(y) === 3 && near === 2), id).toBe(true);
+      // 고리 노드마다 선은 하나만 들어온다(집에서 또는 이웃 칸에서)
+      const incoming = paths.filter(e => e.to === id && (e.ring || e.from === null));
+      expect(incoming, id).toHaveLength(1);
+      if (incoming[0].from === null) expect(Math.abs(x) + Math.abs(y), id).toBe(1);
+      else {
+        const [px, py] = node(incoming[0].from!).pos;
+        expect(Math.abs(px - x) + Math.abs(py - y), id).toBe(1);
+      }
     }
   });
-  it('공통 고리에서 네 영웅은 상하좌우로, 합동기와 습격은 대각선으로 연결된다', () => {
+  it('노드마다 들어오는 선은 하나다', () => {
+    const paths = mapBranches(GAME_DATA.nodes);
+    const onFork = (n: NodeDef) => Object.values(forks).some(f => f.x === layout.positions[n.id].x && f.y === layout.positions[n.id].y);
+    for (const n of GAME_DATA.nodes) expect(paths.filter(e => e.to === n.id).length, n.id).toBe(onFork(n) ? 0 : 1);
+    // 갈림길 자리에는 폭신한 침대와 베개 대포가 놓인다
+    expect(GAME_DATA.nodes.filter(onFork).map(n => n.id).sort()).toEqual(['house_rest', 'item_pillow']);
+  });
+  it('네 영웅은 고리의 상하좌우에서, 합동기와 집은 대각선 갈림길에서 뻗는다', () => {
     const paths = mapBranches(GAME_DATA.nodes);
     const step = layout.positions.sword_root.y - layout.positions.sword_edge.y;
-    const points = { ...layout.positions, ...forks };
+    const points: Record<string, { x: number; y: number }> = { ...layout.positions, ...forks };
     const exits = paths.filter(e => e.spoke);
     expect(exits).toHaveLength(6);
     const visited = new Set<string>();
-    for (const [id, x, y, count] of [
-      ['sword_root', 0, -1, 11], ['archer_unlock', 1, 0, 12],
-      ['mage_unlock', 0, 1, 12], ['priest_unlock', -1, 0, 12],
-      ['combo', 1, -1, 8], ['house', -1, 1, 15],
+    for (const [id, ax, ay, x, y, count] of [
+      ['sword_root', 0, -1, 0, -3, 13], ['archer_unlock', 1, 0, 2, 0, 14],
+      ['mage_unlock', 0, 1, 0, 2, 14], ['priest_unlock', -1, 0, -2, 0, 12],
+      ['combo', 1, -1, 2, -2, 8], ['house', -1, 2, -2, 3, 15],
     ] as const) {
       const anchor = exits.find(e => e.to === id)!.from!;
-      expect(points[anchor]).toMatchObject({ x: 2 * step * x, y: 2 * step * y });
-      expect(points[id]).toMatchObject({ x: 3 * step * x, y: 3 * step * y });
-      expect(paths.some(e => e.from === null && e.to === anchor)).toBe(true);
+      expect(points[anchor], id).toMatchObject({ x: step * ax, y: step * ay });
+      expect(points[id], id).toMatchObject({ x: step * x, y: step * y });
+      expect(paths.some(e => e.from === null && e.to === anchor) || paths.some(e => e.ring && e.to === anchor)).toBe(true);
       const branch = new Set<string>([id]);
+      // 갈림길 자리에 놓인 노드는 선 없이 갈림길에 붙는다
+      for (const n of GAME_DATA.nodes) if (n.pos[0] * step === points[id].x && n.pos[1] * step === points[id].y && n.id !== id) branch.add(n.id);
       for (const parent of branch) {
-        for (const edge of paths) if (edge.from === parent) branch.add(edge.to);
+        for (const edge of paths) if (edge.from === parent && !edge.ring) branch.add(edge.to);
       }
       const skills = [...branch].filter(k => layout.positions[k]);
-      expect(skills).toHaveLength(count);
+      expect(skills, id).toHaveLength(count);
       for (const skill of skills) visited.add(skill);
     }
     expect(visited.size).toBe(GAME_DATA.nodes.length - 16);
@@ -134,7 +150,9 @@ describe('방어 물건 노드', () => {
     expect(node('device_pierce').requires).toEqual(['device_range', 'item_fan']);
     const group = [...ITEMS, ...DEVICES];
     expect(GAME_DATA.nodes.filter(n => n.branch === 'item').map(n => n.id).sort()).toEqual([...group].sort());
-    for (const id of DEVICES) expect(node(id).pos[1]).toBe(node('item_pillow').pos[1] + 1);
+    // 베개 대포(갈림길) 아래로 가구 줄, 그 아래 장치 줄이 나란히 간다
+    for (const id of ITEMS.slice(1)) expect(node(id).pos[1]).toBe(node('item_pillow').pos[1] + 1);
+    for (const id of DEVICES) expect(node(id).pos[1]).toBe(node('item_pillow').pos[1] + 2);
     // 다른 가지와, 서로 자리가 겹치지 않는다
     const taken = new Set(GAME_DATA.nodes.filter(n => n.branch !== 'item').map(n => n.pos.join(',')));
     for (const id of group) expect(taken.has(node(id).pos.join(','))).toBe(false);
