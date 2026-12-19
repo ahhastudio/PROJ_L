@@ -660,7 +660,7 @@ export class Effects {
       const path = p.x;
       const advance = Math.max(0, p.d - v.lastD);
       if (p.cls === 'archer') {
-        const offset = arrowStroke(v, p, this.flightSpeed, this.tracking, this.arrowSpan, view, this.clock);
+        const offset = arrowStroke(v, p, this.flightSpeed, this.tracking);
         ox += Math.cos(p.bearing) * offset;
         oy -= Math.sin(p.bearing) * offset;
       }
