@@ -60,7 +60,8 @@ import { bearingTo, handleSpot, spinBy } from './ui/raid-place-view';
 import { HordeView } from './render/horde-view';
 import { RaidItemsView } from './render/raid-items';
 import { RunSim, shotCorridorHalf } from './sim/run';
-import { MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from './sim/stats';
+import { GoldRate } from './sim/gold-rate';
+import { AUTO_FIRE_RATIO, MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from './sim/stats';
 import { classOf, copies, hasFacing, itemOf, ownedInstances } from './sim/instances';
 import { CLASS_ORDER, ITEM_ORDER, type ClassId, type Placeable, type FoeId, type LandmarkDef, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
 import { LaunchBeat, beatSeconds, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
@@ -131,6 +132,11 @@ const COMPANION_SHOT_SPEED = 40;
 /** 자동·부분 충전 공격이 마당에서 날아가 보이는 거리(m). */
 const YARD_SHOT_RANGE = 120;
 const COMPANION_SHOT_RANGE = 70;
+/** 동시에 날아가는 동료 공격의 최대 수. 넘치면 그 공격은 빈손으로 끝난다. */
+const MAX_COMPANION_RUNS = 6;
+/** 동료 공격이 노리지 않는 것: 이벤트 대상, 볼거리, 마왕, 인간 성, 포탈. */
+const ordinaryTarget = (m: Monster): boolean => !m.key.startsWith(LANDMARK_PREFIX) && !m.key.startsWith(WONDER_PREFIX)
+  && m.type !== 'demonLord' && m.type !== 'humanCastle' && m.type !== 'portal';
 /** 동료 공격 몇 번마다 저장하나. */
 const SAVE_EVERY_SHOTS = 5;
 const LANDMARK_PREFIX = 'landmark:';
@@ -279,6 +285,10 @@ export class Game {
   private readonly yardTally = new YardTally();
   /** auto는 마당에서 바로 쏜 공격으로, 연속공격 한도와 별개다. */
   private stowed: { run: RunState; stepper: FixedStepper; auto: boolean }[] = [];
+  /** 동료가 쏜 실제 공격(판으로 세지 않고, 잡은 만큼만 번다) */
+  /** 영웅마다 최근에 번 초당 골드(초상화 위에 보인다) */
+  private readonly goldRate = new GoldRate();
+  private companionRuns: { run: RunState; stepper: FixedStepper }[] = [];
   private readonly stowGate = new StowGate();
   /** 모든 공격이 끝나면 습격을 시작한다 */
   private raidHeld = false;
@@ -376,7 +386,7 @@ export class Game {
   private readonly doubleTap: DoubleTap;
   private companionSim: CompanionSim;
   /** 동료가 쏜 보여 주기용 기술 */
-  private companionShots: (Projectile & { windup?: number; manual?: boolean })[] = [];
+  private companionShots: (Projectile & { windup?: number })[] = [];
   private companionShotId = 0;
   private unsavedShots = 0;
   /** 새로 고용해 아직 눌러 보지 않은 직업(초상화 강조) */
@@ -699,6 +709,7 @@ export class Game {
     if (mode === 'tree') return;          // 트리가 열린 동안 게임은 멈춘다(집 정리 시간도)
     if (mode === 'yard' || mode === 'run') tickRaid(this.progress, dt, this.data);
     this.fxDt = dt;
+    this.goldRate.tick(dt);
     this.updateLandmarks(dt);
     // 전장을 살펴보는 동안은 기한이 없다. 기다려서 재사용 대기·청소 시간을 줄이지 않는다.
     const reviewing = this.raid?.clock.phase === 'overview';
@@ -711,6 +722,7 @@ export class Game {
     if (this.finale || this.raidOrder) return;
     this.yardTally.tick(dt, this.stowed.length > 0);
     this.stowedFrame(dt);
+    this.companionRunsFrame(dt);
     if (!reviewing) this.cleanupFrame(dt);
 
     this.coins.update(dt);
@@ -766,6 +778,7 @@ export class Game {
         }));
       }
     }
+    hud.goldRate = this.goldRate.rates();
     this.hud.update(hud);
     // Wait for visible portraits. Story panels and the projectile camera hide them.
     if (this.resetSlots.size && hud.phase === 'yard' && !this.resultPanel.isOpen
@@ -785,13 +798,6 @@ export class Game {
     const groupShot = holding && this.party.chargers.length > 1;
     this.world.setYardTargets(holding ? this.party.chestPoints(groupShot ? 0.5 : this.data.balance.camera.frame.chestHeight, this.chestPts) : NO_POINTS, groupShot);
     this.world.raiseFence(mode === 'raid', dt);
-    // 자동 조준과 동료의 공격에는 반응하지 않아 연사 중 울타리가 깜빡이지 않는다.
-    if (mode === 'yard' || mode === 'run') {
-      this.world.clearFence(this.x, this.y, this.viewBearing);
-      for (const shot of this.companionShots) {
-        if (shot.manual && shot.alive) this.world.clearFence(shot.ox, shot.oy, shot.bearing, shot.d);
-      }
-    }
     this.world.update(this.rig.focusX, this.rig.focusY);
     this.updateGuide(dt);
     this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt);
@@ -1016,9 +1022,35 @@ export class Game {
       this.effects.onEvent({ type: 'launch', cls: shot.cls, projId: id }, this.companionShots);
       this.party.fire(shot.cls, [], bearing);
       this.sounds.fire(shot.cls, 1, true, true);
-      this.earn(shot.gold, spot.wx, spot.wy, 2.3);
+      this.companionAttack(shot.cls, spot.wx, spot.wy, bearing);
     }
     this.moveCompanionShots(dt);
+  }
+
+  /**
+   * 동료의 공격도 실제로 몬스터를 쓰러뜨린다: 주인공의 자동 공격과 같은 세기로 한 방을 그 자리에서 날린다.
+   * 평범한 몬스터와 마당 손님, 결계만 맞히고, 골드는 동료 몫(idle.rate)만큼 받는다.
+   */
+  private companionAttack(cls: ClassId, ox: number, oy: number, bearing: number): void {
+    if (this.companionRuns.length >= MAX_COMPANION_RUNS) return;
+    const stats: PartyStats = { ...this.stats, main: cls, goldMult: this.stats.goldMult * this.data.balance.idle.rate };
+    const launch: Launch = { auto: true, ox, oy, bearing, chargeRatio: this.stats.autoCharge ?? AUTO_FIRE_RATIO, pitch: 0 };
+    const sim = this.worldRun(launch, stats, [], this.progress.landmarksDone, ordinaryTarget);
+    this.companionRuns.push({ run: this.yardRunState(sim, launch, stats), stepper: new FixedStepper(1 / this.data.balance.simHz, MAX_STEPS_PER_FRAME) });
+  }
+
+  private companionRunsFrame(dt: number): void {
+    for (const x of [...this.companionRuns]) {
+      const r = x.run, sim = r.sim;
+      r.realElapsed += dt;
+      if (sim.finished) { this.companionRuns = this.companionRuns.filter(y => y !== x); continue; }
+      r.flown += dt;
+      r.scale = timeScale(sim.leadDistance(), r.stats.flightSpeed, r.realElapsed, this.data.balance);
+      const n = x.stepper.advance(dt, r.scale);
+      for (let i = 0; i < n && !sim.finished; i++) for (const e of sim.step(x.stepper.step)) this.onStowedEvent(r, e, true);
+      this.effects.trackTerrain(sim.projectiles, r.stats);
+      this.revealTrail(sim.projectiles);
+    }
   }
 
   /** 이미 쏜 동료의 기술을 날린다. */
@@ -1160,13 +1192,16 @@ export class Game {
   /** 같은 배치를 유지한다. 개체 이동은 Population이 갱신한다. */
   private fieldSeed(): number { return 1; }
 
-  private worldRun(launch: Launch, stats: PartyStats, members: ClassId[], landmarksDone: string[]): RunSim {
+  private worldRun(launch: Launch, stats: PartyStats, members: ClassId[], landmarksDone: string[], only?: (m: Monster) => boolean): RunSim {
     this.visitors.onAttack(launch.ox, launch.oy, launch.bearing);
     const progress = { ...this.progress, landmarksDone };
     const reach = Math.max(220, stats.active.includes('priest') ? stats.priest.reach : 0);
     const half = shotCorridorHalf(this.data, stats, members);
-    const load = (from: number, until: number) => corridorMonsters(this.fieldSeed(), launch.ox, launch.oy,
-      launch.bearing, this.data, progress, from === 0 ? this.visitors.targets() : [], this.population, from, until, half);
+    const load = (from: number, until: number) => {
+      const ms = corridorMonsters(this.fieldSeed(), launch.ox, launch.oy,
+        launch.bearing, this.data, progress, from === 0 ? this.visitors.targets() : [], this.population, from, until, half);
+      return only ? ms.filter(only) : ms;
+    };
     const sim = new RunSim(this.data, stats, load(0, reach), launch, members);
     sim.stream(reach, load);
     sim.relics.breakTerrain = this.effects.terrainFor(stats);
@@ -1468,11 +1503,13 @@ export class Game {
     if (e.type === 'finished' && r.endCls) this.effects.finale(r.leadWx, r.leadWy, r.leadH, r.endCls, chaseView(r.speed).back / 13);
     if (e.type === 'gems') {
       r.gold += e.gold;
+      this.goldRate.add(r.stats.main, e.gold);
       this.earnAt(e.gold, e.monsterId);
     }
     if (e.type !== 'kill') return;
     r.kills++;
     r.gold += e.gold;
+    this.goldRate.add(e.by, e.gold, r.sim.union?.members);
     this.earnAt(e.gold, e.monsterId);
     const m = r.sim.monsters[e.monsterId]?.id === e.monsterId ? r.sim.monsters[e.monsterId] : r.sim.monsters.find((x) => x.id === e.monsterId);
     if (!m) return;
@@ -1676,18 +1713,11 @@ export class Game {
     const done = [...p.landmarksDone, ...taken];
     // 실제 세계의 개체를 날아간 만큼 이어 불러온다(본 화면의 판과 같다)
     const sim = this.worldRun(launch, stats, [], done);
-    const monsters = sim.monsters;
-    const r: RunState = {
-      sim, launch, automatic, finalAim: false, stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
-      leadWx: launch.ox, leadWy: launch.oy, leadH: this.data.balance.shot.launchHeight, landmarks: [],
-      wonders: monsters.filter((m) => m.key.startsWith(WONDER_PREFIX)),
-    };
-    this.keepFlying(r, true);
+    this.keepFlying(this.yardRunState(sim, launch, stats), true);
     // 본 화면에서도 영웅이 쏜 기술이 마당 밖으로 날아가는 게 보인다(카메라는 따라가지 않는다)
     const id = --this.companionShotId;
     this.companionShots.push({
       // 마당용 복제 이펙트만 수동 공격의 발사 프레임까지 기다린다. 실제 공격은 이미 진행 중이다.
-      manual: !automatic,
       windup: stats.main !== 'mage' && !automatic ? STRIKE_AT : 0,
       id, cls: stats.main, d: 0, x: 0, ox: launch.ox, oy: launch.oy, bearing: launch.bearing,
       power: 0, skipUntilD: 0, alive: true, blast: 0,
@@ -1695,6 +1725,15 @@ export class Game {
     });
     this.effects.onEvent({ type: 'launch', cls: stats.main, projId: id }, this.companionShots);
     this.view.setField(this.fieldSeed(), p.landmarksDone);
+  }
+
+  /** 마당에서 날려 카메라가 따라가지 않는 공격의 상태. */
+  private yardRunState(sim: RunSim, launch: Launch, stats: PartyStats): RunState {
+    return {
+      sim, launch, automatic: !!launch.auto, finalAim: false, stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
+      leadWx: launch.ox, leadWy: launch.oy, leadH: this.data.balance.shot.launchHeight, landmarks: [],
+      wonders: sim.monsters.filter((m) => m.key.startsWith(WONDER_PREFIX)),
+    };
   }
 
   /** 마당에서 날린 공격도 각자 고정 간격으로 진행하고 정산한다. */
@@ -1718,9 +1757,10 @@ export class Game {
     }
   }
 
-  private onStowedEvent(r: RunState, e: SimEvent): void {
+  /** companion: 동료의 공격. 휘두르기는 이미 했고, 골드는 쓰러진 자리에서 동전으로 받는다. */
+  private onStowedEvent(r: RunState, e: SimEvent, companion = false): void {
     // 자동 발사는 마당의 영웅들이 실제로 휘두른다
-    if (e.type === 'launch' && this.flow.mode === 'yard') {
+    if (e.type === 'launch' && this.flow.mode === 'yard' && !companion) {
       this.party.fire(e.cls, [], r.launch.bearing, r.automatic === false && e.cls === r.stats.main);
       this.sounds.fire(e.cls, 1, e.cls !== 'union' && e.cls !== r.stats.main, r.automatic);
     }
@@ -1762,6 +1802,14 @@ export class Game {
     }
     if (e.type !== 'kill' && e.type !== 'gems') return;
     r.gold += e.gold;
+    this.goldRate.add(e.type === 'kill' ? e.by : r.stats.main, e.gold, r.sim.union?.members);
+    if (companion) {
+      const m = r.sim.monsters[e.monsterId];
+      if (m && this.flow.mode === 'yard') this.earn(e.gold, m.wx, m.wy, m.height * .6);
+      else this.progress.gold += e.gold;
+      if (e.type === 'kill') r.kills++;
+      return;
+    }
     this.progress.gold += e.gold;
     this.yardTally.add(e.type === 'kill' ? 1 : 0, e.gold);
     if (e.type !== 'kill') return;
@@ -1821,6 +1869,7 @@ export class Game {
       this.settleShot(x.run.sim.result());
     }
     this.stowed = [];
+    this.companionRuns = [];
     this.yardTally.reset();
     this.save();
   }
@@ -2439,6 +2488,7 @@ export class Game {
     delete this.progress.landmarkEvents;
     this.resetSlots.clear();
     this.resetBow = false;
+    this.goldRate.reset();
     delete this.progress.codexSeen;
     delete this.progress.codexRead;
     delete this.progress.codexOrder;
@@ -2457,6 +2507,7 @@ export class Game {
     this.companionSim = new CompanionSim(this.data);
     this.playTime = 0;
     this.stowed = [];
+    this.companionRuns = [];
     this.yardTally.reset();
     this.raidHeld = false;
     this.world.setCastleCollapse(0);

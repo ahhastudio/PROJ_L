@@ -186,10 +186,12 @@ export class WorldMap {
       g.beginPath(); g.moveTo(Math.cos(a) * 18, Math.sin(a) * 18); g.lineTo(Math.cos(a) * R, Math.sin(a) * R); g.stroke();
     }
     g.setLineDash([]);
-    // 문지기 고리와 마왕령 결계
+    // 문지기 고리와 마왕령 결계: 인간 왕국 쪽은 비운다
+    const calm = this.data.sectors.find(s => s.densityMult === 0);
+    const open = calm ? calm.toDeg * DEG - Math.PI / 2 : 0, shut = calm ? (calm.fromDeg + 360) * DEG - Math.PI / 2 : TAU;
     g.setLineDash([7, 6]);
-    for (const wr of this.data.zones.gatekeepers) { g.beginPath(); g.arc(0, 0, radius(wr), 0, TAU); g.lineWidth = 1.6; g.strokeStyle = 'rgba(29, 20, 32, 0.55)'; g.stroke(); }
-    g.beginPath(); g.arc(0, 0, radius(this.data.zones.barrierAt), 0, TAU); g.lineWidth = 3; g.strokeStyle = '#8a3fd1'; g.stroke();
+    for (const wr of this.data.zones.gatekeepers) { g.beginPath(); g.arc(0, 0, radius(wr), open, shut); g.lineWidth = 1.6; g.strokeStyle = 'rgba(29, 20, 32, 0.55)'; g.stroke(); }
+    g.beginPath(); g.arc(0, 0, radius(this.data.zones.barrierAt), open, shut); g.lineWidth = 3; g.strokeStyle = '#8a3fd1'; g.stroke();
     g.setLineDash([]);
     this.clouds(v.fog, R);
     g.restore();

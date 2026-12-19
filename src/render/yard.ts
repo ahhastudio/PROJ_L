@@ -6,7 +6,7 @@ import { ILLUSTRATED } from './art-direction';
 // 카메라가 몸통 안에 들어가면 아예 숨긴다. 판정은 src/yard-occlusion.ts(이력이 있어 가장자리에서 깜빡이지 않는다).
 import * as THREE from 'three';
 import type { GameData } from '../sim/types';
-import { OcclusionTrack, approachAlpha, fenceCrossing, type Point3 } from '../yard-occlusion';
+import { OcclusionTrack, approachAlpha, type Point3 } from '../yard-occlusion';
 import { garden, house, type PropKind, type PropModel } from './models';
 import type { Stage } from './scene';
 import { RelicPile } from './relic-pile';
@@ -34,8 +34,6 @@ const FENCE_GROW_MAX = 0.6;
 const FENCE_BREAK_HALF = 0.75;
 /** 울타리와 돌문이 솟고 내려가는 빠르기(1/초) */
 const FENCE_RATE = 5;
-const GAP_OPEN = Math.cos(35 * DEG);
-const GAP_CLOSE = Math.cos(39 * DEG);
 /** 울타리 자리에 남는 경계선: 폭(m)과 색 */
 const EDGE_WIDTH = 0.28, EDGE_COLOR = 0xd9c48c;
 
@@ -53,8 +51,8 @@ interface Fader {
   broken?: boolean;
   /** 땅속에 내려가 있다 */
   sunk?: boolean;
-  /** 조준선 또는 아직 마당을 벗어나지 않은 수동 검기가 지나가는 칸 */
-  clearAim?: boolean;
+  /** 낮은 울타리 칸: 시야를 가리지 않아 흐리지 않는다 */
+  solid?: boolean;
 }
 
 function fadablesOf(root: THREE.Object3D): Fadable[] {
@@ -115,7 +113,9 @@ export class Yard {
       section.add(mesh);
       stage.origin.add(section);
       this.addFader(section, { x: R * Math.sin(bearing), y: R * Math.cos(bearing), radius: R * half + .3, height: FENCE_HEIGHT });
-      this.fence.push({ rail: mesh, fader: this.faders[this.faders.length - 1], bearing, half, spikes: null });
+      const fader = this.faders[this.faders.length - 1];
+      fader.solid = true;
+      this.fence.push({ rail: mesh, fader, bearing, half, spikes: null });
     }
     add(yardGate(GATE_WIDTH), R, 0);
     this.gate = this.faders[this.faders.length - 1];
@@ -176,7 +176,6 @@ export class Yard {
     this.up = approachAlpha(this.up, up ? 1 : 0, FENCE_RATE, dt);
     const scale = LOW_FENCE_SCALE + (this.defenseScale - LOW_FENCE_SCALE) * this.up;
     for (const { fader, spikes } of this.fence) {
-      fader.clearAim = false;
       fader.root.scale.y = scale;
       fader.track.o.height = FENCE_HEIGHT * scale;
       if (spikes) {
@@ -188,22 +187,6 @@ export class Yard {
     gate.root.position.y = -(1 - this.up) * gate.track.o.height * 1.1;
     gate.sunk = this.up < .01;
     gate.root.visible = !gate.sunk && gate.alpha > .02;
-  }
-
-  /** 먼저 조준 방향을 비운 뒤, 발사 직후 시선을 돌려도 남은 수동 공격의 길을 함께 비운다. */
-  clearFence(x: number, y: number, bearing: number, travelled = 0): void {
-    const crossing = fenceCrossing(this.radius, x, y, bearing, travelled);
-    if (crossing === null) return;
-    // 집 중심으로 부채꼴을 자르면 문 앞에서는 양옆 울타리까지 전부 사라진다.
-    // 영웅 시점의 35°를 기준으로 하되, 가까워서 중심점이 벗어나는 칸도 통과점에 걸치면 비운다.
-    const dx = Math.sin(bearing), dy = Math.cos(bearing);
-    for (const { fader: f, bearing: angle, half } of this.fence) {
-      if (f.clearAim) continue;
-      const vx = f.track.o.x - x, vy = f.track.o.y - y;
-      const edge = f.alpha < .99 ? GAP_CLOSE : GAP_OPEN;
-      f.clearAim = vx * dx + vy * dy >= edge * Math.hypot(vx, vy)
-        || Math.cos(angle - crossing) >= Math.cos(half + .015);
-    }
   }
 
   setFence(level: number, spikes: boolean): void {
@@ -256,8 +239,9 @@ export class Yard {
     }
     for (const f of this.faders) {
       f.track.update(cam, targets);
-      const want = f.clearAim || f.track.hidden || f.track.inside ? f.faded : 1;
-      this.fade(f, approachAlpha(f.alpha, want, f.clearAim ? 25 : FADE_RATE, dt));
+      if (f.solid) continue;
+      const want = f.track.hidden || f.track.inside ? f.faded : 1;
+      this.fade(f, approachAlpha(f.alpha, want, FADE_RATE, dt));
     }
     // 집: 가리면 반투명, 카메라가 몸통(처마 포함 상자) 안이면 숨긴다(안에서 보이는 반투명 벽이 파티를 가리지 않게)
     const h = this.house;

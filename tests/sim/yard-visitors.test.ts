@@ -157,10 +157,10 @@ describe('들판에서 걸어오는 무리', () => {
         const id = g.monster.worldId!;
         if (before.has(id)) continue;
         arrivals++;
-        // 출발점은 들판 개체의 실제 자리다(1초 걸은 만큼만 차이 난다).
+        // 출발점은 들판 개체의 실제 자리다. 손님이 1초 걸은 만큼(4m)과, 들판 무리가 8초마다 한 번에 옮겨지는 걸음(8m)만큼만 차이 난다.
         const p = w.position(id);
         const moved = Math.hypot(g.monster.wx - p.wx, g.monster.wy - p.wy);
-        expect(moved).toBeLessThan(4);
+        expect(moved).toBeLessThan(12);
         if (Math.hypot(p.wx, p.wy) > ARRIVE_FAR) far++;
       }
     }

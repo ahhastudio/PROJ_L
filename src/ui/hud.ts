@@ -94,6 +94,8 @@ export interface HudView {
   charge: number;
   /** 합동 쿨타임이 도는 동료: 남은 비율 0..1과 초 */
   cooldowns: Partial<Record<ClassId, { left: number; seconds: number }>>;
+  /** 영웅마다 최근 30초 동안 번 초당 골드. 초상화 위에 보인다. */
+  goldRate?: Partial<Record<ClassId, number>>;
   /** 합동기에 부를 수 있는 동료(초상화가 빛난다) */
   ready: readonly ClassId[];
   /** 다음 발사에 합류하기로 고른 동료 */
@@ -208,7 +210,7 @@ export class Hud {
   private readonly powerText: HTMLElement;
   private readonly chargeFill: HTMLElement;
   private readonly power: HTMLElement;
-  private readonly slots: Record<ClassId, { box: HTMLElement; sub: HTMLElement }>;
+  private readonly slots: Record<ClassId, { box: HTMLElement; sub: HTMLElement; rate: HTMLElement; rateText: HTMLElement }>;
   private readonly toastEl: HTMLElement;
   private readonly alertEl: HTMLElement;
   private readonly raidArrow: HTMLElement;
@@ -286,7 +288,7 @@ export class Hud {
     this.chargeFill = el('div', 'hud-charge-fill', el('div', 'hud-charge-track', this.charge));
     this.chargeText = el('span', 'hud-meter-label', this.charge);
     const row = el('div', 'hud-slots', this.bottom);
-    const slots = {} as Record<ClassId, { box: HTMLElement; sub: HTMLElement }>;
+    const slots = {} as Record<ClassId, { box: HTMLElement; sub: HTMLElement; rate: HTMLElement; rateText: HTMLElement }>;
     CLASS_ORDER.forEach((c, i) => {
       const box = el('div', `hud-slot hud-slot-${c}`, row);
       box.setAttribute('role', 'button');
@@ -298,7 +300,10 @@ export class Hud {
       face.draggable = false;
       face.src = FACE_URL[c];
       icon.appendChild(face);
-      slots[c] = { box, sub: el('span', 'hud-slot-sub', box) };
+      // 이 영웅이 최근에 버는 초당 골드
+      const rate = el('span', 'hud-slot-rate', box);
+      el('i', 'hud-coin', rate);
+      slots[c] = { box, sub: el('span', 'hud-slot-sub', box), rate, rateText: el('b', '', rate) };
       const clean = el('span', 'hud-clean', box, ICON.broom);
       clean.setAttribute('aria-hidden', 'true');
       bindText(el('b', '', clean), 'Cleaning');
@@ -491,6 +496,9 @@ export class Hud {
       s.box.classList.toggle('joined', joined);
       const selected = cls === v.main || joined;
       if (s.box.getAttribute('aria-pressed') !== String(selected)) s.box.setAttribute('aria-pressed', String(selected));
+      const earning = state === 'active' && !v.raid ? v.goldRate?.[cls] ?? 0 : 0;
+      setShown(s.rate, earning > 0);
+      if (earning > 0) setText(s.rateText, tr('{0}/s', earning < 10 ? earning.toFixed(1) : formatNumber(earning)));
       setText(s.sub, state === 'cleaning' ? formatSeconds(v.cleanupRemaining) 
         : cool ? formatSeconds(cool.seconds) : '');
     }
