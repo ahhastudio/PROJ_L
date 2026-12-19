@@ -18,6 +18,27 @@ vec3 strokePaint(vec3 base, float d, vec3 dye, float aa) {
   return mix(c,paperWhite,1.-smoothstep(-.087-aa,-.087+aa,d));
 }
 
+// 가운데 빛은 손에 고정하고, 바깥 붓획만 떨리게 한다.
+vec3 chargeOrb(vec3 base, vec2 delta, vec3 dye, float power, float nearHand, float time) {
+  float charge = smoothstep(.03,.95,power);
+  float radius = mix(.013,.058,charge)*(1.+.024*sin(time));
+  vec2 p = delta/radius;
+  float r = length(p);
+  float aa = clamp(fwidth(r)*.64,.012,.15);
+  // 비대칭 색면과 끊어지는 테두리로 둥근 기의 밝은 쪽을 열어 둔다.
+  float edge = r-1.;
+  float lip = .046+.044*dot(p,vec2(.55,-.8));
+  float core = length(p-vec2(-.085,.09))-(.54+.14*charge);
+  vec3 color = mix(dye,paperWhite,.13);
+  color = mix(color,mix(dye,paperWhite,.54),1.-smoothstep(.18-aa,.18+aa,core));
+  color = mix(color,paperWhite,1.-smoothstep(-aa,aa,core));
+  color = mix(color,nib,smoothstep(-aa,aa,edge));
+  // 가까운 손가락은 가장자리를 덮고, 중심의 빛은 손바닥 위에 남긴다.
+  float mask = 1.-smoothstep(lip-aa,lip+aa,edge);
+  mask *= 1.-nearHand*smoothstep(.71,.97,r);
+  return mix(base,color,mask*smoothstep(.045,.31,power));
+}
+
 // 3D 손의 깊이로 소매·손가락을 가려 준다. 손등과 아래턱에는 명암을 두 단계로 나눠 넣는다.
 vec3 chargeInk(vec3 c, vec2 tc, vec2 tile, vec2 delta, vec3 dye, float power, float palmZ, float seed) {
   if (power < .02 || dot(delta,delta) > .058) return c;
@@ -76,6 +97,11 @@ vec3 chargeInk(vec3 c, vec2 tc, vec2 tile, vec2 delta, vec3 dye, float power, fl
   }
   vec3 behind = strokePaint(c,back,dye,aa);
   c = mix(c,behind,(1.-nearHand)*smoothstep(.02,.38,power));
+  // 2인 컷인의 뒷사람은 앞손으로 기를 보낸다. 구체는 발사점에 하나만 둔다.
+  if (uCutN != 2. || seed == 0.) {
+    vec2 offset = uCutN == 2. ? vec2(-.032,-.012)*smoothstep(.43,.69,uCutProgress) : vec2(0.);
+    c = chargeOrb(c,delta-offset,dye,power,nearHand,sweepTime);
+  }
   c = mix(c,strokePaint(c,front,dye,aa),smoothstep(.12,.54,power));
   return c;
 }

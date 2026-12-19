@@ -5,3 +5,13 @@ shots/
 __pycache__/
 .astra/
 astra/
+
+# 트레일러 편집 소스와 영상은 로컬에만 보관
+/docs/trailer/
+*.mp4
+*.webm
+*.mov
+*.mkv
+*.m4v
+*.avi
+Lazy-Hero-Trailer-Source*.zip
