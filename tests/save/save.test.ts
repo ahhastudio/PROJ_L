@@ -38,7 +38,7 @@ describe('save', () => {
   const loadG = (raw: string) => { const kv = memKV(); kv.setItem(SAVE_KEY, raw); return loadProgress(kv, GAME_DATA); };
   it('합친 노드는 쓴 골드만큼 레벨로 바꾸고 남는 골드를 돌려준다', () => {
     const p = loadG(save({ gold: 0, levels: { archer_unlock: 1, archer_power: 10, archer_heavy: 10 } }));
-    expect(p.levels.archer_power).toBeGreaterThanOrEqual(9);
+    expect(p.levels.archer_power).toBe(10);
     expect(p.levels.archer_heavy).toBeUndefined();
     expect(p.gold).toBeGreaterThanOrEqual(0);
   });
@@ -46,13 +46,48 @@ describe('save', () => {
     const p = loadG(save({ gold: 0, levels: { archer_fletch: 6, archer_fletch_ii: 4 } }));
     expect(p.levels.archer_fletch).toBeGreaterThan(0);
     expect(p.levels.archer_fletch_ii).toBeUndefined();
-    expect(loadG(JSON.stringify(p))).toMatchObject({ gold: p.gold, levels: p.levels });
+    const kv = memKV();
+    saveProgress(kv, p);
+    expect(loadProgress(kv, GAME_DATA)).toMatchObject({ gold: p.gold, levels: p.levels });
   });
   it('새 세이브(예전 id 없음)는 그대로', () => {
-    const p = loadG(save({ gold: 5, levels: { archer_power: 3 } }));
+    const p = loadG(save({ gold: 5, archerNodes: 2, levels: { archer_power: 3 } }));
     expect(p.levels.archer_power).toBe(3);
     expect(p.gold).toBe(5);
   });
+  it('표식 없는 예전 저장은 묶음 id 하나만 있어도 골드로 환산한다', () => {
+    const p = loadG(save({ gold: 0, levels: { archer_power: 3 } }));
+    expect(p.levels.archer_power).toBeUndefined(); // 15+34+79=128 < 165: 새 1레벨은 못 사고 전부 환급
+    expect(p.gold).toBe(128);
+  });
+  it('저장 결과에는 archerNodes 표식이 들어간다', () => {
+    const kv = memKV();
+    saveProgress(kv, newProgress());
+    expect(JSON.parse(kv.store.get(SAVE_KEY)!).archerNodes).toBe(2);
+  });
+  // 묶음별 정확한 환산: 예전 비용표(15×2.3^l 등)로 쓴 골드를 새 노드 비용으로 다시 산다
+  const spend = (b: number, g: number, n: number) => { let t = 0; for (let l = 0; l < n; l++) t += Math.floor(b * g ** l); return t; };
+  const rebuy = (id: string, gold: number) => {
+    const def = GAME_DATA.nodes.find(n => n.id === id)!;
+    let l = 0, g = gold;
+    while (l < def.maxLevel && Math.floor(def.baseCost * def.costGrowth ** l) <= g + 10) g -= Math.floor(def.baseCost * def.costGrowth ** l++);
+    return { level: l, left: Math.max(0, g) };
+  };
+  const cases: [string, Record<string, number>, number][] = [
+    ['archer_power', { archer_power: 7, archer_heavy: 4 }, spend(15, 2.3, 7) + spend(150, 2.3, 4)],
+    ['archer_fletch', { archer_fletch: 6, archer_fletch_ii: 3 }, spend(40, 2.35, 6) + spend(6737.009580625001, 2.35, 3)],
+    ['archer_eagle', { archer_eagle: 8, archer_eagle_ii: 5 }, spend(500, 1.9, 8) + spend(84917.81520499996, 1.9, 5)],
+    ['archer_keep', { archer_keep: 8, archer_through: 2 }, spend(400, 2.55, 8) + spend(6200, 9, 2)],
+  ];
+  for (const [id, lv, gold] of cases) {
+    it(`${id} 묶음은 예전 비용표 골드 ${'${'}id}를 새 비용으로 환산한다`.replace('${id}', id), () => {
+      const want = rebuy(id, gold);
+      const p = loadG(save({ gold: 0, levels: lv }));
+      expect(p.levels[id]).toBe(want.level);
+      expect(p.gold).toBe(want.left);
+      for (const k of Object.keys(lv)) if (k !== id) expect(p.levels[k]).toBeUndefined();
+    });
+  }
   it('Good Swing만 환급하고 영웅 고용과 다른 강화는 보존한다', () => {
     const kv = memKV();
     const kept = { archer_unlock: 1, priest_unlock: 1, mage_unlock: 1, sword_master: 2 };
