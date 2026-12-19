@@ -1,10 +1,10 @@
-import { tr, bindAria } from '../i18n';
+import { currentLanguage, tr, bindAria } from '../i18n';
 import { BEARINGS, RINGS, type Census, type WorldPoint } from '../sim/population';
 import { densityLevels } from './density-grid';
 import { mapPoint } from './minimap';
 
 const DEG = Math.PI / 180;
-const format = (n: number) => n.toLocaleString('en-US');
+const format = (n: number) => n.toLocaleString(currentLanguage());
 const COLORS = ['#559372', '#9fc061', '#f6c657', '#ea783d', '#d73748'];
 
 /** 일시정지한 지도의 별도 겹. 열 때 한 번만 집계하고, 크기가 바뀔 때만 다시 그린다. */

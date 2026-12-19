@@ -3,7 +3,15 @@ import type { KV } from './save/save';
 
 const KEY = 'lazyhero.options.v1';
 
-export type Language = 'en' | 'zh-CN';
+export const LANGUAGES = {
+  en: 'English', de: 'Deutsch', es: 'Español', 'pt-BR': 'Português (Brasil)',
+  tr: 'Türkçe', ja: '日本語', 'zh-CN': '简体中文',
+} as const;
+export type Language = keyof typeof LANGUAGES;
+
+export function isLanguage(value: unknown): value is Language {
+  return typeof value === 'string' && Object.hasOwn(LANGUAGES, value);
+}
 
 export interface Options {
   language: Language;
@@ -28,7 +36,7 @@ export function loadOptions(kv: KV): Options {
   const out: Options = { language: 'en', mouse: 1, shake: 1, volume: .7, music: .7, ambience: .7, uiVolume: .7 };
   try {
     const o = JSON.parse(kv.getItem(KEY) ?? '{}') as Record<string, unknown> | null;
-    if (o?.language === 'zh-CN') out.language = o.language;
+    if (isLanguage(o?.language)) out.language = o.language;
     // 기존 저장의 음소거 및 효과음 음량을 새 채널도 이어받는다.
     for (const k of SLIDERS) {
       const v = o?.[k] ?? (k === 'music' || k === 'ambience' || k === 'uiVolume' ? o?.volume : undefined), [lo, hi] = OPTION_RANGE[k];

@@ -1,4 +1,4 @@
-import { tr } from '../i18n';
+import { currentLanguage, tr } from '../i18n';
 // 최고 기록과 엔딩 패널.
 // 패널은 화면 가운데에서 위아래로 펼쳐지는 양피지 두루마리(CSS만)이고, 펼쳐진 뒤 항목이 차례로 나타난다.
 // 아무 곳이나 누르거나 Space·Enter·Esc로 닫는다(포인터 잠금 중의 클릭도 창으로 올라오므로 닫힌다).
@@ -23,7 +23,7 @@ export interface RunReport {
 
 /** 정산은 한 판 단위로 읽을 수 있도록 정수부를 모두 표시한다. */
 export function reportAmount(n: number): string {
-  return n >= 1e12 ? formatNumber(n) : Math.floor(Math.max(0, n)).toLocaleString('en-US');
+  return n >= 1e12 ? formatNumber(n) : Math.floor(Math.max(0, n)).toLocaleString(currentLanguage());
 }
 
 export function reportTotal(run: RunReport): number {

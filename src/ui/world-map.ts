@@ -1,4 +1,4 @@
-import { tr, bindAria } from '../i18n';
+import { currentLanguage, tr, bindAria } from '../i18n';
 // 전체 지도: 화면을 덮는 정북이 위인 잉크 지도. 밝혀진 곳에만 보물·우두머리·볼거리·성이 보이고,
 // 나머지는 안개(fog-layer.ts)로 덮인다. 미니맵과 같은 거리 압축(mapPoint)을 쓴다.
 import './world-map.css';
@@ -234,7 +234,7 @@ export class WorldMap {
       btn.style.top = cy + py + 'px';
       btn.classList.toggle('inspect', !aim);
       // Round up instead of abbreviating a near miss as enough damage.
-      const hp = maxHp && !done ? 'HP ' + Math.ceil(maxHp).toLocaleString('en-US') : undefined;
+      const hp = maxHp && !done ? 'HP ' + Math.ceil(maxHp).toLocaleString(currentLanguage()) : undefined;
       const label = (aim ? tr('Aim at {0}', tr(name)) : (done ? '✓ ' : '') + tr(name)) + ' · ' + formatDistance(Math.round(Math.hypot(x, y))) + (hp ? ' · ' + hp : '')
         + (manual && !done ? ' · ' + tr('Full charge or team attack') : '');
       btn.setAttribute('aria-label', label);
