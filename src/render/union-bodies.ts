@@ -175,7 +175,7 @@ const BUILD: Record<string, (g: THREE.Group) => UnionBody['update']> = {
   },
   // 아침 햇살 베기: 수평으로 갈라지는 빛 위로 한 쌍의 날개와 성검이 펼쳐진다.
   sword_priest(g) {
-    const slash = makeSlash(HOLY);
+    const slash = makeSlash(HOLY, true);
     slash.scale.set(6.8, 1.7, 1.85);
     slash.position.y = -.55;
     g.add(slash);

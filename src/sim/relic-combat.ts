@@ -1,3 +1,4 @@
+import { fragmentRadius } from './techniques';
 import { toWorld } from './field';
 import { killMonster, projectileHeight } from './projectiles';
 import { relicHitMult, roll } from './relics';
@@ -104,7 +105,7 @@ export class RelicCombat {
     }
     if (r.echo && roll(no, 25) < r.echo) {
       const power = p.power * 0.55;
-      this.echoes.push({ wait: ECHO_DELAY, shot: { ...p, id: nextId(), extra: 'echo', dragon: false, power, full: power, blast: p.blast * 0.55 } });
+      this.echoes.push({ wait: ECHO_DELAY, shot: { ...p, id: nextId(), visualId: p.cls === 'archer' ? p.id : undefined, extra: 'echo', dragon: false, power, full: power, blast: p.blast * 0.55 } });
     }
   }
 
@@ -152,13 +153,66 @@ export class RelicCombat {
     }
   }
 
+  /** 한 번의 충돌에서 나온 처치만 읽는다. 유폭·파편은 다시 분열하지 않는다. */
+  private techniques(p: Projectile, near: Monster[], stats: PartyStats, out: Cues, start: number, end: number, power: number): void {
+    if (p.extra === 'moon' || p.extra === 'echo') return;
+    const m = stats.mage;
+    if (p.cls !== 'mage' || !(m.chain || m.burn || m.split || m.rim)) return;
+    const blast = out[start];
+    if (blast?.type !== 'explode' || projectileHeight(p, blast.d) > 5) return;
+    const at = point(p, blast.d, blast.x), r = blast.radius;
+    // 1차 폭발이 벽과 마왕을 처리한다. 후속타는 첫 충돌에서 보이던 적에게만 닿는다.
+    const targets = near.filter(n => targetable(n) && dist(n, at) <= r * 1.46 + n.radius);
+    const zone = (pos: Spot, radius: number, damage: number, delay: number, ticks = 1) => {
+      if (this.zones.length >= 48) return;
+      this.zones.push({ kind: ticks > 1 ? 'flame' : 'eruption', at: pos, radius, damage, remaining: delay, ticks, p, targets });
+    };
+    if (m.rim) {
+      for (const n of targets) {
+        const d = dist(n, at);
+        if (d >= r * .68 && d <= r * 1.06 + n.radius) harm(n, power * m.rim, p, stats, out);
+      }
+    }
+    if (m.burn) {
+      cue(out, 'flame', at, r * .8);
+      zone(at, r * .8, power * m.burn, BURN_INTERVAL, 3);
+    }
+    if (m.chain) {
+      // 폭발로 죽은 적을 고르게 골라 연달아 터뜨린다.
+      const victims: Monster[] = [];
+      for (let i = start; i < end; i++) {
+        const e = out[i];
+        if (e.type !== 'kill') continue;
+        const n = this.raid?.[e.monsterId] ?? near.find(move => move.id === e.monsterId);
+        if (n && !n.blocksRoad) victims.push(n);
+        if (victims.length >= 32) break;
+      }
+      const count = Math.min(5, m.chain, victims.length);
+      for (let i = 0; i < count; i++) {
+        const n = victims[Math.floor((i + .5) * victims.length / count)];
+        zone({ wx: n.wx, wy: n.wy }, r * .28, power * .32, .05 * (i + 1));
+      }
+    }
+    if (m.split) {
+      const spokes = (m.fragments ?? 0) >= .249 ? 4 : 2;
+      const spread = .82 * r, radius = fragmentRadius(stats);
+      for (let i = 0; i < spokes; i++) {
+        const angle = p.bearing + i * Math.PI * 2 / spokes;
+        const pos = { wx: at.wx + spread * Math.cos(angle), wy: at.wy - spread * Math.sin(angle) };
+        cue(out, 'cinder', at, radius, pos);
+        zone(pos, radius, power * (m.split + (m.fragments ?? 0)), .14);
+      }
+    }
+  }
+
   /** 1차 명중과 폭발만 읽고, 추가 효과가 낸 이벤트는 재귀 처리하지 않는다. */
-  after(p: Projectile, from: number, x: number, near: Monster[], stats: PartyStats, out: Cues, start: number): void {
+  after(p: Projectile, from: number, x: number, near: Monster[], stats: PartyStats, out: Cues, start: number, impact = p.power): void {
+    const end = out.length;
+    if (start < end) this.techniques(p, near, stats, out, start, end, impact);
     const r = stats.relic;
     if (!r || p.extra) return;
     if (!(r.quake || p.dragon || r.flame || r.eruption || r.element || r.split || r.lightning || r.judgment || r.freeze)) return;
     const power = p.full ?? p.power, at = point(p);
-    const end = out.length;
     const low = projectileHeight(p, p.d) <= 5;
     if (r.quake && this.breakTerrain) {
       const broken = (spot: Spot) => {

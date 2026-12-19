@@ -152,13 +152,15 @@ export interface ClassesData {
   archer: { power: number; halfWidth: number; pierceKeep: number };
   /** cost: 쓰러뜨린 몬스터 체력의 몇 배만큼 힘을 잃나(클수록 관통이 약하다) */
   mage: { power: number; halfWidth: number; radius: number; cost: number };
-  /** reach·powerSave·demonDps: 성역. power·halfWidth·demonMult(악마속성에게 주는 피해 배율)·range(닿는 거리 m): 빛의 물결 */
-  priest: PriestStats;
+  /** 성직자는 몬스터를 치지 않고 동료를 축복한다. power·halfWidth는 합동기·연출 자리 맞춤용(노드로 자라지 않는다). */
+  priest: PriestStats & { bless: BlessStats };
 }
-export interface PriestStats {
-  reach: number; powerSave: number; demonDps: number;
-  power: number; halfWidth: number; demonMult: number; range: number;
-}
+export interface PriestStats { power: number; halfWidth: number }
+/**
+ * 성직자의 축복: 받은 영웅의 공격력 ×power, 공격 속도 ×speed(차지·자동 발사·동료 공격 간격을 나눈다), 범위 ×range(폭·폭발 반경).
+ * time: 지속(초), every: 동료일 때 주인공에게 와서 축복하는 간격(초), share: 다른 영웅에게도 이 비율만큼 나눠 준다(0~1).
+ */
+export interface BlessStats { power: number; speed: number; range: number; time: number; every: number; share: number }
 export interface Effect { stat: string; op: 'add' | 'mul' | 'set'; value: number; }
 export type Branch = ClassId | 'combo' | 'common' | 'lazy' | 'house' | 'item';
 export interface NodeDef {
@@ -262,10 +264,19 @@ export interface PartyStats {
   /** 빈 곳을 계속 쏘면 가장 큰 고블린 무리 쪽으로 자동 조준한다. */
   autoAim?: boolean;
   /** ease: 넓어진 만큼 보통 몬스터 하나에 힘을 덜 쓴다(1 = 그대로) */
-  sword: { power: number; halfWidth: number; keep: number; ease?: number };
-  archer: { power: number; halfWidth: number; pierceKeep: number; ease?: number };
-  mage: { power: number; halfWidth: number; radius: number; cost: number };
+  sword: { power: number; halfWidth: number; keep: number; ease?: number;
+    center?: number; distance?: number; expand?: number; draw?: number; crush?: number; pressure?: number };
+  archer: { power: number; halfWidth: number; pierceKeep: number; ease?: number;
+    crit?: number; draw?: number; crush?: number };
+  mage: { power: number; halfWidth: number; radius: number; cost: number;
+    chain?: number; rim?: number; split?: number; fragments?: number; burn?: number };
   priest: PriestStats;
+  /** 없으면 축복이 없는 것(성직자 미고용 테스트 등) */
+  bless?: BlessStats;
+  /** 축복받은 영웅의 공격 속도 배율(동료 공격 간격을 나눈다). 없으면 1. */
+  haste?: Partial<Record<ClassId, number>>;
+  /** 지금 축복받은 영웅과 세기(0~1). 화면 표시용. */
+  blessed?: Partial<Record<ClassId, number>>;
   /**
    * spirits는 전투에 나오는 정령 전부, beasts는 마왕의 봉인을 풀 수 있는 성체만.
    * size: 합동기 폭·폭발 반경 배율(없으면 1), gold: 합동기로 잡은 적의 금화 추가 비율(없으면 0)
@@ -319,6 +330,9 @@ export interface Monster {
 /** d·x는 발사 기준 좌표. ox·oy·bearing은 그 좌표계(발사 지점과 방위). */
 export interface Projectile {
   extra?: 'moon' | 'echo';
+  /** 한 발에서 갈라진 판정이 공유하는 화면상의 기술 ID. */
+  visualId?: number;
+  seed?: number; width?: number;
   giant?: number;
   dragon?: boolean;
   id: number; cls: ShotClass; d: number; x: number;
@@ -343,7 +357,7 @@ export interface Projectile {
 export type ProjEndReason = 'ground' | 'sky' | 'terrain';
 export type RelicCue = {
   type: 'relic';
-  kind: 'moon' | 'split' | 'flame' | 'judgment' | 'echo' | 'arc' | 'pull' | 'fuse' | 'eruption' | 'element' |
+  kind: 'cinder' | 'moon' | 'split' | 'flame' | 'judgment' | 'echo' | 'arc' | 'pull' | 'fuse' | 'eruption' | 'element' |
     'time' | 'quake' | 'freeze' | 'giant' | 'reset' | 'breath' | 'knight';
   wx: number; wy: number; radius: number;
   tx?: number; ty?: number;
@@ -352,7 +366,7 @@ export type SimEvent =
   | RelicCue
   | { type: 'launch'; cls: Attacker; projId: number }
   | { type: 'sanctuary'; reach: number }
-  | { type: 'hit'; projId: number; monsterId: number; damage: number }
+  | { type: 'hit'; projId: number; monsterId: number; damage: number; critical?: boolean }
   | { type: 'explode'; projId: number; d: number; x: number; radius: number; /** 합동기가 나아가며 낸 터짐 */ pulse?: true }
   | { type: 'kill'; monsterId: number; gold: number; by: Attacker }
   /** 드워프 굴에서 보석이 튀어나왔다 */

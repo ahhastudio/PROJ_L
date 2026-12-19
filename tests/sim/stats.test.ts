@@ -82,29 +82,29 @@ describe('computeStats', () => {
     const nums: number[] = [
       s.chargeTime, s.sway, s.flightSpeed, s.goldMult,
       ...Object.values(s.sword), ...Object.values(s.archer), ...Object.values(s.mage),
-      ...Object.values(s.priest), s.union.power, s.union.cooldownMult, s.union.size!, s.union.gold!,
+      ...Object.values(s.priest), ...Object.values(s.bless!), s.union.power, s.union.cooldownMult, s.union.size!, s.union.gold!,
     ];
     expect(nums.every((v) => Number.isFinite(v))).toBe(true);
-    expect(s.priest.reach).toBeGreaterThanOrEqual(10000);
+    expect(s.bless!.power).toBeGreaterThan(2);
     expect(s.archer.pierceKeep).toBeLessThanOrEqual(0.95);
-    expect(s.priest.powerSave).toBeLessThanOrEqual(0.95);
+    expect(s.bless!.share).toBeLessThanOrEqual(1);
     expect(s.autoFire).toBe(true);
     expect(s.active).toEqual(['sword', 'archer', 'mage', 'priest']);
   });
 
-  it('pierceKeep·powerSave가 0.95를 넘으면 0.95로 자른다', () => {
+  it('pierceKeep이 0.95를 넘으면 0.95로 자르고, 축복 나누기는 1까지', () => {
     const data: GameData = {
       ...GAME_DATA,
       nodes: [
         node('k', [{ stat: 'archer.pierceKeep', op: 'add', value: 0.3 }]),
-        node('s', [{ stat: 'priest.powerSave', op: 'add', value: 0.3 }]),
+        node('s', [{ stat: 'bless.share', op: 'add', value: 0.3 }]),
       ],
     };
     const p = newProgress();
     p.levels = { k: 5, s: 5 };
     const s = computeStats(p, data);
     expect(s.archer.pierceKeep).toBe(0.95);
-    expect(s.priest.powerSave).toBe(0.95);
+    expect(s.bless!.share).toBe(1);
   });
 
   it('입력 GameData를 바꾸지 않는다', () => {

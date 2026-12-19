@@ -33,7 +33,7 @@ import { OwnedKV, SAVE_KEY, loadProgress, resetProgress, saveProgress, type KV }
 import { UnionPick, castleAim, fourAwake, canJoin, tickCooldowns } from './sim/unions';
 import { CompanionSim } from './sim/companions';
 import { GAME_DATA } from './sim/data';
-import { chaseView, endGlide, launchSpeedCap } from './chase';
+import { chaseView, endGlide, launchRush, launchSpeedCap } from './chase';
 import { StowGate, YardTally } from './barrage';
 import { STRIKE_AT } from './render/hero-pose';
 import { Blackout, FADE_OUT } from './nap';
@@ -61,6 +61,9 @@ import { HordeView } from './render/horde-view';
 import { RaidItemsView } from './render/raid-items';
 import { RunSim, shotCorridorHalf } from './sim/run';
 import { GoldRate } from './sim/gold-rate';
+import { bladeWidth } from './sim/techniques';
+import { Blessings, raidBlessing } from './sim/blessing';
+import { BlessingFx } from './render/blessing-fx';
 import { AUTO_FIRE_RATIO, MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from './sim/stats';
 import { classOf, copies, hasFacing, itemOf, ownedInstances } from './sim/instances';
 import { CLASS_ORDER, ITEM_ORDER, type ClassId, type Placeable, type FoeId, type LandmarkDef, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
@@ -288,6 +291,11 @@ export class Game {
   /** 동료가 쏜 실제 공격(판으로 세지 않고, 잡은 만큼만 번다) */
   /** 영웅마다 최근에 번 초당 골드(초상화 위에 보인다) */
   private readonly goldRate = new GoldRate();
+  /** 성직자의 축복(마당에서 흐르는 시계)과 그 연출 */
+  private readonly blessings = new Blessings();
+  private blessingFx!: BlessingFx;
+  /** 동료 성직자가 주인공에게 축복하러 걸어가는 중이면 걸어간 초(아니면 -1) */
+  private priestVisit = -1;
   private companionRuns: { run: RunState; stepper: FixedStepper }[] = [];
   private readonly stowGate = new StowGate();
   /** 모든 공격이 끝나면 습격을 시작한다 */
@@ -485,6 +493,8 @@ export class Game {
     this.rig = new CameraRig(this.stage, { ...b.camera, aimHeight: b.shot.launchHeight });
     this.rig.userShake = this.options.shake;
     this.party = new Party(this.stage, b);
+    this.blessingFx = new BlessingFx(this.stage);
+    this.blessingFx.setLevels(this.data.nodes, this.progress.levels);
     this.view = new MonsterView(this.world.field, this.data, this.world);
     this.population = new Population(this.data, this.progress.population, this.progress.landmarksDone);
     this.view.population = this.population;
@@ -710,6 +720,7 @@ export class Game {
     if (mode === 'yard' || mode === 'run') tickRaid(this.progress, dt, this.data);
     this.fxDt = dt;
     this.goldRate.tick(dt);
+    if ((mode === 'yard' || mode === 'run') && this.blessings.step(dt)) this.refreshBlessing();
     this.updateLandmarks(dt);
     // 전장을 살펴보는 동안은 기한이 없다. 기다려서 재사용 대기·청소 시간을 줄이지 않는다.
     const reviewing = this.raid?.clock.phase === 'overview';
@@ -753,6 +764,10 @@ export class Game {
     }
     if (hud.phase === 'yard' && !hud.raid && !hud.teamName) hud.run = this.yardTally.value;
     const stepped = this.party.update(dt, this.untilAutoShot);
+    this.blessingFx.update(dt, this.flow.mode === 'raid' ? {} : this.blessings.remaining(), (cls) => this.party.heroSpots(this.spots).find((h) => h.cls === cls) ?? null);
+    for (const cls of this.blessingFx.landed) this.party.flash(cls);
+    hud.blessingColor = this.blessingFx.color;
+    hud.blessed = this.flow.mode === 'raid' ? {} : this.blessings.remaining();
     if (stepped && this.flow.mode === 'yard') this.audio.play('step', .2);
     if (this.flow.mode === 'yard') {
       hud.resting = this.party.restingHeroes;
@@ -766,8 +781,9 @@ export class Game {
       const seconds = (t: number) => Math.max(0, t - stepper.remainder) / this.raidScale;
       for (const cls of this.stats.active) {
         const main = cls === this.stats.main;
-        const t = main ? this.raidAttack.secondsToShot : sim.secondsToShot(cls);
-        const total = main ? this.stats.chargeTime : this.data.balance.raid.companionInterval * this.stats.house.tower / this.raidScale;
+        const haste = this.stats.haste?.[cls] ?? 1;
+        const t = main ? this.raidAttack.secondsToShot : sim.secondsToShot(cls) / haste;
+        const total = main ? this.stats.chargeTime : this.data.balance.raid.companionInterval * this.stats.house.tower / haste / this.raidScale;
         timers.set(cls, [{ left: main ? t : Number.isFinite(t) ? seconds(t) : 0, total }]);
       }
       for (const item of ['pillow', 'clock'] as const) {
@@ -937,8 +953,11 @@ export class Game {
     // 잠결 조준: 자동 발사만 무리 쪽으로 돌린다. 지도로 고른 대상을 쫓는 중이면 손대지 않는다.
     if (shot?.auto && this.stats.autoAim && !this.tracked) shot.bearing = this.visitors.aimFor(this.x, this.y, shot.bearing) ?? shot.bearing;
     // 덜 모은 공격이 이미 꽉 차게 날고 있으면 막 누른 한 번은 쏘지 않는다(연타가 멀리 따라가는 큰 공격으로 바뀌지 않게)
+    // 성직자 혼자 쏘면 몬스터가 아니라 동료를 축복한다(합동기는 그대로 날아간다)
+    const blessing = !!shot && this.stats.main === 'priest' && !this.pick.joined.length;
+    if (shot && blessing) this.priestShot(shot.bearing, shot.chargeRatio, !!shot.auto);
     const spare = !!shot && !shot.auto && shot.chargeRatio < 1 && !this.pick.joined.length && this.stowed.length >= MAX_BACKGROUND_SHOTS;
-    if (shot && !spare) {
+    if (shot && !spare && !blessing) {
       // 유물: 풀차지·자동 발사·다섯 번째 발사 위력
       const boost = launchBoost(this.stats.relic, shot.chargeRatio, !!shot.auto, this.shotNo++);
       const launch = { auto: shot.auto, ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch, boost, shotNo: this.shotNo - 1 };
@@ -994,6 +1013,7 @@ export class Game {
       return this.debugNoAutoFire ? Infinity : this.raidAttack.secondsToShot;
     }
     if (this.flow.mode !== 'yard' || (this.flow.charging && this.pick.joined.length)) return Infinity;
+    if (cls === 'priest' && cls !== this.stats.main) return Infinity;      // 동료 성직자는 걸어가서 축복한다
     if (cls !== this.stats.main) return this.companionSim.secondsToShot(cls);
     if (!this.stats.autoFire || this.progress.autoFireOff || this.debugNoAutoFire ||
         this.flow.charging || !this.hasShotSlot() || this.party.sweepWhenIdle) return Infinity;
@@ -1008,6 +1028,11 @@ export class Game {
     this.party.setResting(this.companionSim.resting);
     this.party.setLoafing(this.companionSim.loafing);
     for (const shot of shots) {
+      if (shot.cls === 'priest') {
+        // 성직자는 쏘지 않고 주인공에게 걸어가 축복한다
+        if (this.priestVisit < 0 && this.stats.main !== 'priest') { this.priestVisit = 0; this.party.visit('priest'); }
+        continue;
+      }
       if (++this.unsavedShots >= SAVE_EVERY_SHOTS) this.saveCompanionGold();
       const spot = this.party.heroSpots(this.spots).find((h) => h.cls === shot.cls);
       if (!spot) { this.earn(shot.gold, this.x, this.y, 1); continue; }
@@ -1015,6 +1040,7 @@ export class Game {
       const bearing = this.party.companionBearing(shot.cls);
       const id = --this.companionShotId;          // 판의 기술 번호(양수)와 겹치지 않게
       this.companionShots.push({
+        width: shot.cls === 'archer' ? this.stats.archer.halfWidth : undefined,
         id, cls: shot.cls, d: 0, x: 0, ox: spot.wx, oy: spot.wy, bearing,
         power: 0, skipUntilD: 0, alive: true, blast: 0,
         h0: this.data.balance.shot.launchHeight, slope: 0, endD: COMPANION_SHOT_RANGE, endReason: null,
@@ -1025,6 +1051,7 @@ export class Game {
       this.companionAttack(shot.cls, spot.wx, spot.wy, bearing);
     }
     this.moveCompanionShots(dt);
+    this.priestVisitFrame(dt);
   }
 
   /**
@@ -1060,10 +1087,11 @@ export class Game {
         p.windup = Math.max(0, p.windup - dt);
         continue;
       }
-      // 마당 검기만 발도 직후 빠르게 뻗게 한다. 실제 판정은 RunSim이 맡는다.
-      const speed = p.cls === 'sword' && p.endD === YARD_SHOT_RANGE
-        ? 60 + 24 * Math.max(0, 1 - p.d / 18) : COMPANION_SHOT_SPEED;
+      // 마당에서 보이는 짧은 공격도 발사 순간에 빠르게 뻗는다. 실제 판정은 RunSim이 맡는다.
+      const speed = p.cls === 'archer' || p.cls === 'sword'
+        ? launchRush(p.cls, 0, COMPANION_SHOT_SPEED) : COMPANION_SHOT_SPEED;
       p.d += speed * dt;
+      if (p.cls === 'sword') p.width = bladeWidth(this.stats, p.d) + (this.stats.sword.pressure ?? 0);
     }
     for (const p of this.companionShots) if (p.d >= p.endD) { p.d = p.endD; p.alive = false; }
     this.revealTrail(this.companionShots);
@@ -1195,7 +1223,7 @@ export class Game {
   private worldRun(launch: Launch, stats: PartyStats, members: ClassId[], landmarksDone: string[], only?: (m: Monster) => boolean): RunSim {
     this.visitors.onAttack(launch.ox, launch.oy, launch.bearing);
     const progress = { ...this.progress, landmarksDone };
-    const reach = Math.max(220, stats.active.includes('priest') ? stats.priest.reach : 0);
+    const reach = 220;
     const half = shotCorridorHalf(this.data, stats, members);
     const load = (from: number, until: number) => {
       const ms = corridorMonsters(this.fieldSeed(), launch.ox, launch.oy,
@@ -1217,8 +1245,68 @@ export class Game {
     fx.setBreakWidths(stats.archer.halfWidth, stats.mage.halfWidth);
   }
 
+  /** 노드·유물로 계산한 능력치에 지금 축복을 입힌다. */
+  private partyStats(p: Progress = this.progress): PartyStats {
+    const base = computeStats(p, this.data);
+    return this.flow.mode === 'raid' ? raidBlessing(base) : this.blessings.apply(base);
+  }
+
+  /** 축복이 걸리거나 끝났을 때 능력치와 기술 모양을 다시 맞춘다. */
+  private refreshBlessing(): void {
+    this.stats = this.partyStats();
+    this.applyShotWidths();
+  }
+
+  /**
+   * 성직자의 축복 한 번: target을 세기 k로. 받은 영웅에게 빛 구슬이 날아가고 능력치가 바로 바뀐다.
+   * 받은 영웅이 없으면(고용한 동료가 없다) false.
+   */
+  private blessHero(target: ClassId | null, k: number): boolean {
+    if (!target) return false;
+    const given = this.blessings.bless(target, k, this.stats);
+    if (!given.length) return false;
+    this.party.blessPose('priest', target);
+    this.blessingFx.cast('priest', given);
+    this.audio.play('sanctuary', .3, 1.24);
+    this.refreshBlessing();
+    return true;
+  }
+
+  /** 주인공 성직자가 쏜 축복: 자동 발사면 축복이 가장 먼저 끝나는 영웅, 아니면 조준 방향에 가장 가까운 영웅. */
+  private priestShot(bearing: number, ratio: number, auto: boolean): void {
+    const k = Math.max(.25, Math.min(1, ratio));
+    let target: ClassId | null = auto ? this.blessings.neediest(this.stats) : null;
+    if (!auto) {
+      let best = -Infinity;
+      for (const h of this.party.heroSpots(this.spots)) {
+        if (h.cls === 'priest' || !this.stats.active.includes(h.cls)) continue;
+        const dx = h.wx - this.x, dy = h.wy - this.y;
+        const facing = Math.cos(Math.atan2(dx, dy) - bearing);
+        if (facing > best) { best = facing; target = h.cls; }
+      }
+    }
+    if (!this.blessHero(target, k)) this.audio.play('denied', .35);
+  }
+
+  /** 동료 성직자가 주인공 곁에 닿으면(오래 걸리면 그 자리에서) 축복한다. */
+  private priestVisitFrame(dt: number): void {
+    if (this.priestVisit < 0) return;
+    const main = this.stats.main;
+    if (main === 'priest' || !this.stats.active.includes('priest')) { this.endPriestVisit(); return; }
+    this.priestVisit += dt;
+    if (!this.party.arrived('priest') && this.priestVisit < 6) return;
+    this.blessHero(main, this.stats.autoCharge ?? AUTO_FIRE_RATIO);
+    this.endPriestVisit();
+  }
+
+  private endPriestVisit(): void {
+    this.priestVisit = -1;
+    this.party.leave('priest');
+  }
+
   private refreshParty(): void {
-    this.stats = computeStats(this.progress, this.data);
+    this.blessingFx.setLevels(this.data.nodes, this.progress.levels);
+    this.stats = this.partyStats();
     this.world.setRelics(ownedRelics(this.progress, this.data).map(r => r.id));
     this.applyShotWidths();
     const before = this.unlocked;
@@ -1246,7 +1334,7 @@ export class Game {
     this.party.setAsleep(null);
     this.clearCompanionShots();
     const p = this.progress;
-    this.stats = computeStats(p, this.data);
+    this.stats = this.partyStats(p);
     const members = this.takeUnion();
     const locked = !p.demonLordDefeated && fourAwake(this.stats, members)
       ? castleAim(launch, this.data.zones.demonLordAt) : null;
@@ -1272,7 +1360,9 @@ export class Game {
     // 네 신수가 화면을 채우면 마당 동작이 끝나기 전에 발사 직후부터 비행 카메라를 쓴다.
     const squadRush = full && union?.members.length === 4 && open.length === 4;
     const beat = beatSeconds(this.spectacle.tier, this.data.balance.spectacle);
-    this.beat.start(squadRush ? Math.min(beat, STRIKE_AT + .13) : beat, union !== null);
+    const soloRush = full && !union && (this.stats.main === 'archer' || this.stats.main === 'sword');
+    const hold = soloRush ? STRIKE_AT + (this.stats.main === 'archer' ? .075 : .15) : beat;
+    this.beat.start(squadRush ? Math.min(beat, STRIKE_AT + .13) : Math.min(beat, hold), union !== null);
     this.party.setCharge(union ? 1 : 0, union?.members);
     this.effects.setBeasts(open, full, !union && full ? this.stats.main : undefined, this.stats.union.spiritLevels);
     this.beastShot = -1;
@@ -1364,7 +1454,12 @@ export class Game {
     r.scale = sim.finished || this.beastFlight.holdsSpeed ? 1 : timeScale(sim.leadDistance(), r.stats.flightSpeed, r.realElapsed, this.data.balance);
     if (sim.leadDistance() > 0) r.flown += fx;
     // 카메라가 따라붙기 전에 기술이 달아나지 않게(앞쪽에서 부서지는 것을 놓치지 않는다)
-    r.scale = Math.min(r.scale, launchSpeedCap(r.flown, beatSeconds(this.spectacle.tier, this.data.balance.spectacle)) / r.stats.flightSpeed);
+    const solo = !sim.union && follow ? r.stats.main : null;
+    const rush = solo === 'archer' || solo === 'sword';
+    const hold = rush ? (solo === 'archer' ? .075 : .15) : beatSeconds(this.spectacle.tier, this.data.balance.spectacle);
+    const base = Math.min(r.scale * r.stats.flightSpeed, launchSpeedCap(r.flown, hold));
+    // 충돌 간격은 그대로 두고 화면 한 프레임에 진행할 고정 틱 수만 조정한다.
+    r.scale = (rush ? launchRush(solo, r.flown, base) : base) / r.stats.flightSpeed;
     // 신수 정면에서 빛으로 전환되는 동안 카메라가 따라갈 속도로 제한한다.
     if (beast?.beasts.length === 4 && !this.beat.holdsYard && !sim.finished) {
       const launch = Math.min(r.scale, 84 / r.stats.flightSpeed);
@@ -1562,13 +1657,19 @@ export class Game {
     for (const p of r.sim.projectiles) if (p.alive && (!lead || p.d > lead.d)) lead = p;
     if (lead) {
       const d = Math.min(lead.d, r.sim.leadDistance());
-      this.leadTo(r, lead, d, lead.x);
+      // 유도 목표와 양옆 전광이 바뀌어도 카메라는 플레이어가 겨눈 축을 지킨다.
+      if (lead.visualId !== undefined) {
+        const last = (r.leadWx - r.launch.ox) * Math.sin(r.launch.bearing) + (r.leadWy - r.launch.oy) * Math.cos(r.launch.bearing);
+        if (d < last) return;
+      }
+      this.leadTo(r, lead, d, lead.cls === 'archer' ? lead.lane ?? 0 : lead.x);
     }
   }
 
   private chase(r: RunState, dt: number): void {
     const b = r.launch.bearing, g = r.sim.finished ? endGlide(chaseView(r.speed).back, r.linger) : 0;
-    this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b + this.steer * STEER_CAMERA, dt, r.leadH, r.speed, !!r.sim.union);
+    this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b + this.steer * STEER_CAMERA, dt, r.leadH, r.speed, !!r.sim.union,
+      !r.sim.union && r.stats.main === 'archer' ? this.effects.arrowSpan : 0);
   }
 
   private leadTo(r: RunState, p: Projectile, d: number, x: number): void {
@@ -1708,7 +1809,7 @@ export class Game {
   private launchFromYard(launch: Launch): void {
     const automatic = !!launch.auto;
     const p = this.progress;
-    const stats = computeStats(p, this.data);
+    const stats = this.partyStats(p);
     const taken = this.stowed.flatMap((x) => x.run.sim.result().landmarksKilled);
     const done = [...p.landmarksDone, ...taken];
     // 실제 세계의 개체를 날아간 만큼 이어 불러온다(본 화면의 판과 같다)
@@ -1719,6 +1820,7 @@ export class Game {
     this.companionShots.push({
       // 마당용 복제 이펙트만 수동 공격의 발사 프레임까지 기다린다. 실제 공격은 이미 진행 중이다.
       windup: stats.main !== 'mage' && !automatic ? STRIKE_AT : 0,
+      width: stats.main === 'archer' ? stats.archer.halfWidth : undefined,
       id, cls: stats.main, d: 0, x: 0, ox: launch.ox, oy: launch.oy, bearing: launch.bearing,
       power: 0, skipUntilD: 0, alive: true, blast: 0,
       h0: this.data.balance.shot.launchHeight, slope: Math.tan(launch.pitch), endD: YARD_SHOT_RANGE, endReason: null,
@@ -1759,6 +1861,9 @@ export class Game {
 
   /** companion: 동료의 공격. 휘두르기는 이미 했고, 골드는 쓰러진 자리에서 동전으로 받는다. */
   private onStowedEvent(r: RunState, e: SimEvent, companion = false): void {
+    if (e.type === 'relic' && this.flow.mode === 'yard' && (e.wx - this.x) ** 2 + (e.wy - this.y) ** 2 < 90 ** 2) {
+      this.effects.onEvent(e, r.sim.projectiles);
+    }
     // 자동 발사는 마당의 영웅들이 실제로 휘두른다
     if (e.type === 'launch' && this.flow.mode === 'yard' && !companion) {
       this.party.fire(e.cls, [], r.launch.bearing, r.automatic === false && e.cls === r.stats.main);
@@ -1907,7 +2012,8 @@ export class Game {
     const p = this.progress;
     const b = this.data.balance;
     this.effects.setBeasts(this.stats.union.spirits ?? [], false, undefined, this.stats.union.spiritLevels);
-    this.stats = computeStats(p, this.data);
+    this.stats = raidBlessing(computeStats(p, this.data));
+    this.applyShotWidths();
     this.tracked = undefined;
     const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.foePending, undefined, this.population,
       this.debugCount ? { ...this.opts.flood, count: this.debugCount } : this.opts.flood);
@@ -2454,7 +2560,7 @@ export class Game {
           this.audio.play(id.endsWith('_unlock') ? 'hire' : 'upgrade', .37);
         },
         onTap: () => this.audio.play('tap', .36),
-        settings: this.options, onSettings: () => this.applyOptions(),
+        settings: this.options, onSettings: () => this.applyOptions(), goldRate: () => this.goldRate.rates(),
         onClose: () => { this.pendingTreeClose = true; },
         onReset: () => this.resetSave(),
         onMenu: () => location.reload(),
@@ -2489,6 +2595,8 @@ export class Game {
     this.resetSlots.clear();
     this.resetBow = false;
     this.goldRate.reset();
+    this.blessings.clear();
+    this.endPriestVisit();
     delete this.progress.codexSeen;
     delete this.progress.codexRead;
     delete this.progress.codexOrder;

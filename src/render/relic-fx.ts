@@ -9,7 +9,7 @@ const WHITE = 0xfffce9, GOLD = 0xffbd24, ICE = 0x5ef6ff, BLUE = 0x3662ff;
 const LIME = 0x9aff45, GREEN = 0x00c999, VIOLET = 0xae54ff, PINK = 0xff64bb;
 const LAVA = 0xff4525, INK = 0x321d50;
 const duration: Record<RelicCue['kind'], number> = {
-  moon: .29, split: .24, flame: .56, judgment: .38, echo: .38, arc: .23, pull: .28,
+  cinder: .14, moon: .29, split: .24, flame: .56, judgment: .38, echo: .38, arc: .23, pull: .28,
   fuse: .32, eruption: .5, element: .44, time: .64, quake: .46, freeze: 1.2, giant: .51,
   reset: .84, breath: .35, knight: .86,
 };
@@ -140,6 +140,16 @@ export class RelicFx {
     const x = e.wx, z = -e.wy, r = e.radius, dx = (e.tx ?? x) - x, dz = -(e.ty ?? e.wy) - z;
     const k = 1 - t, ease = 1 - k * k, swell = Math.min(1, k * 3);
     switch (e.kind) {
+      case 'cinder': {
+        const h = 1 + 4 * t * k * Math.min(6, 1.6 + r * .32);
+        const size = Math.min(1.6, .66 + r * .09);
+        const trail = Math.max(0, t - .28);
+        this.cut(x + dx * trail, h, z + dz * trail, x + dx * t, h, z + dz * t, size * .45, LAVA);
+        this.cut(x + dx * trail, h + .18, z + dz * trail, x + dx * t, h + .18, z + dz * t, size * .2, GOLD);
+        this.rot.identity();
+        this.put(this.flames, x + dx * t, h, z + dz * t, size, size, WHITE);
+        return;
+      }
       case 'arc': {
         let a = x, b = 1, c = z;
         for (let j = 1; j <= 7; j++) {

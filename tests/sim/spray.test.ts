@@ -34,7 +34,7 @@ describe('아무 데나 막 쏴도 벌린다', () => {
   });
   it('힘을 올리면 더 멀리, 폭을 넓히면 훨씬 많이 잡고 번다(거리는 그대로)', () => {
     const base = { sword_root: 10, sword_edge: 8 };
-    const a = spray(base), power = spray({ ...base, sword_heavy: 2 }), wide = spray({ ...base, sword_wide: 2 });
+    const a = spray(base), power = spray({ ...base, sword_master: 1 }), wide = spray({ ...base, sword_wide: 2 });
     expect(power.distance).toBeGreaterThan(a.distance * 1.05);
     expect(wide.kills).toBeGreaterThan(a.kills * 1.3);
     expect(wide.gold).toBeGreaterThan(a.gold * 1.25);

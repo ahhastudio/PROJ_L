@@ -163,6 +163,12 @@ body:has(.touch-ui.on) .hud-tree-key { display: none; }
   font-size: 12px; line-height: 16px; font-weight: 800; color: #ffd75e; font-variant-numeric: tabular-nums;
 }
 .hud-slot-rate .hud-coin { width: 15px; height: 15px; }
+/* 성직자의 축복: 조합색 테두리와 남은 초(초상화 왼쪽 가운데, 번호 키 아래) */
+.hud-slot.blessed { box-shadow: 0 0 0 3px var(--blessing, #ffd65a), 0 0 14px 4px color-mix(in srgb, var(--blessing, #ffd65a) 60%, transparent); }
+.hud-slot-bless {
+  position: absolute; left: -16px; top: 24px; z-index: 3; padding: 1px 5px; border-radius: 9px; pointer-events: none;
+  background: color-mix(in srgb, var(--blessing, #ffd65a) 36%, white); color: #171228; border: 2px solid #1d1420; font-size: 12px; font-weight: 900; line-height: 1.2;
+}
 .hud-slot {
   position: relative; width: 68px; height: 68px; box-sizing: border-box; border-radius: 12px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;

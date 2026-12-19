@@ -7,9 +7,11 @@ const nodes = GAME_DATA.nodes;
 const byId = new Map(nodes.map((n) => [n.id, n]));
 
 describe('nodes.json 구조', () => {
-  it('노드 수가 40~100개', () => {
-    expect(nodes.length).toBeGreaterThanOrEqual(40);
-    expect(nodes.length).toBeLessThanOrEqual(100);
+  it('직업마다 고용을 제외하고 각성을 포함해 11개 노드', () => {
+    for (const cls of ['sword', 'archer', 'mage', 'priest']) {
+      const branch = nodes.filter(n => n.branch === cls && !n.effects.some(e => e.stat.startsWith('unlock.')));
+      expect(branch).toHaveLength(11);
+    }
   });
 
   it('id가 중복되지 않는다', () => {
@@ -21,11 +23,11 @@ describe('nodes.json 구조', () => {
     expect(missing).toEqual([]);
   });
 
-  it('뿌리는 requires가 빈 sword.power 노드 하나이고 집(0,0) 바로 위에 있다(습격 뒤에 열리는 방어 물건 무리는 따로)', () => {
+  it('뿌리는 requires가 빈 sword.power 노드 하나이고 집(0,0) 위쪽에 있다(습격 뒤에 열리는 방어 물건 무리는 따로)', () => {
     const roots = nodes.filter((n) => n.requires.length === 0 && !n.afterRaid);
     expect(roots.length).toBe(1);
     expect(roots[0].effects.map((e) => e.stat)).toEqual(['sword.power']);
-    expect(roots[0].pos).toEqual([0, -1]);
+    expect(roots[0].pos).toEqual([0, -3]);
   });
 
   it('뿌리에서 requires를 따라 모든 노드에 도달할 수 있다', () => {
@@ -53,7 +55,7 @@ describe('nodes.json 구조', () => {
       sword: ['sword.power', 'sword.halfWidth'],
       archer: ['unlock.archer', 'archer.power', 'archer.pierceKeep'],
       mage: ['unlock.mage', 'mage.power', 'mage.radius', 'mage.cost'],
-      priest: ['unlock.priest', 'priest.reach', 'priest.powerSave', 'priest.demonDps'],
+      priest: ['unlock.priest', 'bless.power', 'bless.speed', 'bless.range', 'bless.time', 'bless.every', 'bless.share'],
       combo: ['union.power', 'union.cooldownMult', 'union.size', 'union.gold'],
       common: ['chargeTime', 'sway', 'flightSpeed', 'goldMult'],
       lazy: ['autoFire', 'autoFireDelay', 'overtime', 'barrage'],
@@ -67,9 +69,9 @@ describe('nodes.json 구조', () => {
     expect(missing).toEqual([]);
   });
 
-  it('sword.power는 add와 mul 노드가 각각 여러 개', () => {
+  it('검사의 고정 공격력 증가는 한 노드로 통합', () => {
     const ops = nodes.flatMap((n) => n.effects.filter((e) => e.stat === 'sword.power').map((e) => e.op));
-    expect(ops.filter((o) => o === 'add').length).toBeGreaterThanOrEqual(2);
+    expect(ops.filter((o) => o === 'add').length).toBe(1);
     expect(ops.filter((o) => o === 'mul').length).toBeGreaterThanOrEqual(2);
   });
 
@@ -79,9 +81,12 @@ describe('nodes.json 구조', () => {
     expect(n.effects[0].value).toBeLessThan(1);
   });
 
-  it('priest.reach는 mul 노드로 키운다', () => {
-    const ops = nodes.flatMap((n) => n.effects.filter((e) => e.stat === 'priest.reach').map((e) => e.op));
-    expect(ops).toContain('mul');
+  it('성직자는 축복 세 가지(공격력·속도·범위)를 줄마다 키운다', () => {
+    const priest = nodes.filter((n) => n.branch === 'priest');
+    expect(priest.length).toBe(12);
+    for (const stat of ['bless.power', 'bless.speed', 'bless.range']) {
+      expect(priest.filter((n) => n.effects.some((e) => e.stat === stat)).length).toBe(stat === 'bless.power' ? 2 : 3);
+    }
   });
 
   it('chargeTime·sway는 1보다 작은 mul로 줄인다', () => {
@@ -102,9 +107,11 @@ describe('nodes.json 구조', () => {
     }
   });
 
-  it('autoFire 노드는 초반에 산다: 집 바로 옆 노드에 붙고 1,000골드 이하', () => {
+  it('autoFire 노드는 초반에 산다: 조준 강화 바로 다음이고 1,000골드 이하', () => {
     const auto = nodes.find((n) => n.effects.some((e) => e.stat === 'autoFire'))!;
-    expect(Math.hypot(auto.pos[0], auto.pos[1])).toBeLessThanOrEqual(2.5);
+    expect(auto.requires).toEqual(['common_aim']);
+    const aim = byId.get('common_aim')!;
+    expect(Math.hypot(auto.pos[0] - aim.pos[0], auto.pos[1] - aim.pos[1])).toBe(1);
     expect(auto.baseCost).toBeLessThanOrEqual(1000);
   });
 
@@ -129,7 +136,6 @@ describe('nodes.json 구조', () => {
     expect(max('sword.halfWidth', 2)).toBeGreaterThanOrEqual(14);
     expect(max('archer.halfWidth', 0.5)).toBeGreaterThanOrEqual(14);
     expect(max('mage.radius', 5)).toBeGreaterThanOrEqual(14);
-    expect(max('priest.halfWidth', 3)).toBeGreaterThanOrEqual(14);
   });
 
   it('모든 effect의 stat이 허용 목록에 있다', () => {

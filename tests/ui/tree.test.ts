@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  TreeModel, labelBoxes, labelText, nodeCircle, isBigNode, classifyNode, clampView, describeEffects, formatCost, fitView, initialView, layoutNodes, visibleNodes, zoomAt,
+  TreeModel, labelBoxes, labelText, nodeCircle, isBigNode, classifyNode, clampView, describeEffects, formatCost, fitView, initialView, layoutNodes, forks, mapBranches, visibleNodes, zoomAt,
   type View,
 } from '../../src/ui/tree';
 import { GAME_DATA } from '../../src/sim/data';
@@ -15,6 +15,45 @@ const node = (id: string): NodeDef => {
 
 describe('layoutNodes', () => {
   const layout = layoutNodes(GAME_DATA.nodes);
+  it('공통 16개는 집을 둘러싸는 한 칸 간격의 닫힌 고리다', () => {
+    const common = GAME_DATA.nodes.filter(n => n.branch === 'common' || n.branch === 'lazy');
+    const ring = mapBranches(GAME_DATA.nodes).filter(e => e.ring);
+    expect(common).toHaveLength(16);
+    expect(ring).toHaveLength(16);
+    for (const { id, pos: [x, y] } of common) {
+      expect(Math.max(Math.abs(x), Math.abs(y))).toBe(2);
+      expect(ring.filter(e => e.from === id || e.to === id)).toHaveLength(2);
+    }
+  });
+  it('공통 고리에서 네 영웅은 상하좌우로, 합동기와 습격은 대각선으로 연결된다', () => {
+    const paths = mapBranches(GAME_DATA.nodes);
+    const step = layout.positions.sword_root.y - layout.positions.sword_edge.y;
+    const points = { ...layout.positions, ...forks };
+    const exits = paths.filter(e => e.spoke);
+    expect(exits).toHaveLength(6);
+    const visited = new Set<string>();
+    for (const [id, x, y, count] of [
+      ['sword_root', 0, -1, 11], ['archer_unlock', 1, 0, 12],
+      ['mage_unlock', 0, 1, 12], ['priest_unlock', -1, 0, 12],
+      ['combo', 1, -1, 8], ['house', -1, 1, 15],
+    ] as const) {
+      const anchor = exits.find(e => e.to === id)!.from!;
+      expect(points[anchor]).toMatchObject({ x: 2 * step * x, y: 2 * step * y });
+      expect(points[id]).toMatchObject({ x: 3 * step * x, y: 3 * step * y });
+      expect(paths.some(e => e.from === null && e.to === anchor)).toBe(true);
+      const branch = new Set<string>([id]);
+      for (const parent of branch) {
+        for (const edge of paths) if (edge.from === parent) branch.add(edge.to);
+      }
+      const skills = [...branch].filter(k => layout.positions[k]);
+      expect(skills).toHaveLength(count);
+      for (const skill of skills) visited.add(skill);
+    }
+    expect(visited.size).toBe(GAME_DATA.nodes.length - 16);
+    for (const { x, y } of Object.values(points)) {
+      expect(Number.isInteger(x / step) && Number.isInteger(y / step)).toBe(true);
+    }
+  });
   it('가운데(집)는 비우고 네 직업이 네 방향으로 뻗는다', () => {
     for (const n of GAME_DATA.nodes) {
       const { x, y } = layout.positions[n.id];
@@ -67,7 +106,7 @@ describe('보이는 노드', () => {
   });
   it('fitView는 그 칸들을 화면 가운데에 담는다', () => {
     const layout = layoutNodes(GAME_DATA.nodes), size = { w: 900, h: 600 };
-    const ids = ['mage_unlock', 'mage_power', 'mage_heat'];
+    const ids = ['mage_unlock', 'mage_power', 'mage_radius'];
     const v = fitView(layout, ids, size);
     for (const id of ids) {
       const x = layout.positions[id].x * v.scale + v.tx, y = layout.positions[id].y * v.scale + v.ty;
@@ -191,7 +230,7 @@ describe('describeEffects', () => {
     expect(describeEffects(node('sword_edge'), 1)).toEqual(['Blade power ×1.15 → ×1.32']);
   });
   it('퍼센트·미터 단위', () => {
-    expect(describeEffects(node('archer_keep'), 0)).toEqual(['Power kept when piercing +0% → +5%']);
+    expect(describeEffects(node('archer_keep'), 0)).toEqual(['Power kept when piercing +0% → +4%']);
     expect(describeEffects(node('sword_wide'), 0)).toEqual(['Blade width +0m → +1m']);
   });
   it('해금·자동 발사', () => {
@@ -302,7 +341,7 @@ describe('TreeModel', () => {
   });
   it('선행의 선행도 안 열렸으면 이름을 ???로 보인다', () => {
     const { model } = make();
-    model.select('sword_heavy');
+    model.select('sword_master');
     expect(model.detail()!.reason).toBe('Requires: ???');
   });
 });
@@ -353,7 +392,7 @@ describe('선행 규칙은 sim과 같다', () => {
   it('여러 진행 상태에서 affordable은 canBuy와 일치하고, 부족분은 항상 양수', () => {
     const golds = [0, 14, 15, 100, 5000, 1e9];
     const sets: Record<string, number>[] = [
-      {}, { sword_root: 1 }, { sword_root: 10, sword_edge: 1 }, { common_charge: 1 }, { sword_root: 1, sword_edge: 10, sword_heavy: 3 },
+      {}, { sword_root: 1 }, { sword_root: 10, sword_edge: 1 }, { common_charge: 1 }, { sword_root: 1, sword_edge: 10, sword_master: 3 },
     ];
     for (const levels of sets) for (const gold of golds) {
       const p = newProgress(); p.gold = gold; Object.assign(p.levels, levels);

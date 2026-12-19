@@ -81,7 +81,7 @@
   },
   "relicPower": 1.25, "gemShare": 0.1,
   "foes": {
-    "knights": { "type": "knight", "count": 10000, "budget": 30000, "streams": 3, "hp": 1, "from": [0, -4600], "r": 10000 },
+    "knights": { "type": "knight", "count": 10000, "budget": 30000, "streams": 3, "hp": 2, "from": [0, -4600], "r": 10000 },
     "allKnights": { "type": "knight", "count": 20000, "budget": 60000, "streams": 5, "hp": 3, "from": [0, -4600], "r": 10000 },
     "dragon": { "type": "wolf", "count": 5000, "budget": 15000, "streams": 3, "hp": 0.5, "from": [-6900, 2700], "r": 7400, "boss": { "type": "dragon", "hp": 4, "radius": 7, "height": 14 } },
     "bones": { "type": "skeleton", "count": 10000, "budget": 30000, "streams": 3, "hp": 0.5, "from": [-4300, 6100], "r": 7460 }

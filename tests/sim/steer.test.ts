@@ -20,7 +20,7 @@ const run = (main: ClassId, ms: Monster[], steer: number, members: ClassId[] = [
 
 describe('날아가는 기술을 좌우로 꺾는다', () => {
   it('꺾은 쪽으로 휘어 그 길의 몬스터를 맞히고 가던 길의 것은 비껴간다', () => {
-    for (const main of ['sword', 'archer', 'mage', 'priest'] as ClassId[]) {
+    for (const main of ['sword', 'archer', 'mage'] as ClassId[]) {
       const side = mk(0, 100, 30), front = mk(1, 100, 0);
       run(main, [side, front], 0.3);
       expect([main, side.alive, front.alive]).toEqual([main, false, true]);

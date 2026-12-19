@@ -63,7 +63,7 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
     sword: { power: 30, halfWidth: 2.5, keep: 0 },
     archer: { power: 60, halfWidth: 0.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 0.5, radius: 4, cost: 6 },
-    priest: { reach: 150, powerSave: 0.25, demonDps: 1, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
+    priest: { power: 100, halfWidth: 3 },
     union: { power: 1, cooldownMult: 1 },
     house: { hp: 1, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 },
     ...over,
@@ -262,9 +262,9 @@ describe('UnionPick: 함께 쏠 동료 고르기', () => {
 });
 
 describe('합동기 판', () => {
-  it('참여자 힘의 합 × 인원수 배율 × union.power × 차지 배율', () => {
+  it('참여자 힘의 합 × 인원수 배율 × union.power × 차지 배율(성직자는 치지 않고 축복만 곱한다)', () => {
     const s = mkStats({ union: { power: 1.5, cooldownMult: 1 } });
-    for (const [members, sum] of [[['sword', 'archer'], 90], [['sword', 'mage', 'priest'], 180], [ALL, 240]] as [ClassId[], number][]) {
+    for (const [members, sum] of [[['sword', 'archer'], 90], [['sword', 'mage', 'priest'], 80], [ALL, 140]] as [ClassId[], number][]) {
       const want = sum * u.powerMult[members.length - 2] * 1.5 * chargeMult(1, b);
       expect(unionPower(findUnion(members, data)!, s, 1, b)).toBeCloseTo(want);
       const { sim, events } = play(s, [], members);
@@ -302,7 +302,7 @@ describe('합동기 판', () => {
   });
 
   it('힘 소모가 1보다 작고 처치는 union 몫', () => {
-    const s = mkStats({ priest: { reach: 0, powerSave: 0, demonDps: 0, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 } });
+    const s = mkStats({ priest: { power: 100, halfWidth: 3 } });
     const hp = unionPower(findUnion(ALL, data)!, s, 1, b) / 4;
     const { events } = play(s, Array.from({ length: 12 }, (_, i) => mk(200 + i * 5, hp)), ALL);
     const kills = events.filter((e) => e.type === 'kill') as Extract<SimEvent, { type: 'kill' }>[];

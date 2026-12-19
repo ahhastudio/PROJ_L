@@ -24,7 +24,7 @@ describe('relic data', () => {
     expect(src('common').every((l) => l.kind === 'chest' && !l.hidden)).toBe(true);
     expect(src('rare').every((l) => l.kind === 'chest' && l.hidden)).toBe(true);
   });
-  it('특수 유물 16종은 획득한 뒤에만 전투 규칙에 등록된다', () => {
+  it('특수 유물 15종은 획득한 뒤에만 전투 규칙에 등록된다', () => {
     const p = newProgress();
     const initial = computeStats(p, data).relic!;
     p.landmarksDone = data.landmarks.map(l => l.id);
@@ -32,7 +32,7 @@ describe('relic data', () => {
     p.castleFallen = true;
     const all = computeStats(p, data).relic!;
     const effects = data.relics.flatMap(r => r.effects.filter(e => e.stat.startsWith('relic.')));
-    expect(effects).toHaveLength(16);
+    expect(effects).toHaveLength(15);
     for (const e of effects) {
       const key = e.stat.slice(6) as keyof typeof all;
       expect(initial[key]).toBe(0);
@@ -185,7 +185,7 @@ describe('유물의 추가 공격과 실제 발동 위치', () => {
       f.step(3);
       expect(f.count(kind)).toBe(hits);
       expect(f.monsters.filter(m => m.hp < m.maxHp)).toHaveLength(hits + 1);
-      expect(f.monsters[0].hp).toBe(40);
+      expect(f.monsters[0].hp).toBe(100 - data.classes.archer.power);
     }
   });
   it('불길은 경로에 남아 피해를 세 번 주고 꺼진다', () => {
@@ -193,14 +193,8 @@ describe('유물의 추가 공격과 실제 발동 위치', () => {
     f.step(6);
     expect(f.monsters[0].hp).toBe(100);
     f.step(40);
-    expect(f.monsters[0].hp).toBe(64);
+    expect(f.monsters[0].hp).toBeCloseTo(100 - 3 * .12 * data.classes.mage.power);
     expect(f.monsters[0].burned).toBe(true);
-  });
-  it('성서의 빛기둥은 물결 좌우에 떨어진다', () => {
-    const f = fight('priest', { judgment: .45 }, [[2,0,100],[2,5,5],[2,-5,5]]);
-    f.step(6);
-    expect(f.count('judgment')).toBe(2);
-    expect(f.sim.result().kills).toBe(2);
   });
   it('흡인은 실제 좌표와 발사선 좌표를 함께 갱신하고 빙결시킨다', () => {
     const f = fight('sword', { pull: 6, freeze: 1.2 }, [[7,6,100]]);

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
 import { corridorMonsters, maxShotDistance, monstersNear } from '../../src/sim/field';
-import { burnDemonic, createProjectile, stepProjectile } from '../../src/sim/projectiles';
+import { createProjectile, stepProjectile } from '../../src/sim/projectiles';
 import { castleAim } from '../../src/sim/unions';
+import { RelicCombat } from '../../src/sim/relic-combat';
 import { RunSim } from '../../src/sim/run';
 import { computeStats } from '../../src/sim/stats';
 import { newProgress } from '../../src/sim/progress';
@@ -21,7 +22,7 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
     sword: { power: 30, halfWidth: 2.5, keep: 0 },
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 2, radius: 4, cost: 6 },
-    priest: { reach: 150, powerSave: 0.25, demonDps: 1, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
+    priest: { power: 100, halfWidth: 3 },
     union: { power: 1, cooldownMult: 1 },
     house: { hp: 1, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 },
     ...over,
@@ -82,19 +83,12 @@ describe('RunSim', () => {
     expect(c.events.length).toBe(a.events.length);
   });
 
-  it.each(CLASS_ORDER)('with a full party only the main hero (%s) fires, and the sanctuary still spreads', (main) => {
+  it.each(CLASS_ORDER)('with a full party only the main hero (%s) fires', (main) => {
     const { events, launchTimes, sim } = play(withActive([...CLASS_ORDER], { main }), [mk(5000, 1)]);
     expect(launchTimes.map((l) => l.cls)).toEqual([main]);
     expect(launchTimes[0].time).toBeLessThanOrEqual(1 / b.simHz + 1e-9);
     expect(sim.finished).toBe(true);
-    expect(count(events, 'sanctuary')).toBe(1);
-  });
-
-  it('emits one sanctuary event only when the priest is active', () => {
-    const withP = play(withActive(['sword', 'priest']), [mk(5000, 1)]);
-    expect(count(withP.events, 'sanctuary')).toBe(1);
-    expect(count(withP.events, 'launch')).toBe(1);
-    expect(count(play(withActive(['sword']), [mk(5000, 1)]).events, 'sanctuary')).toBe(0);
+    expect(count(events, 'launch')).toBe(1);
   });
 
   it('ends at the road length on an empty road, finished emitted once and last', () => {
@@ -103,15 +97,6 @@ describe('RunSim', () => {
     expect(count(events, 'finished')).toBe(1);
     expect(events[events.length - 1].type).toBe('finished');
     expect(sim.step(1 / b.simHz)).toEqual([]);
-  });
-
-  it('finishes when sanctuary burns every demonic and flight stops early', () => {
-    const stats = withActive(['sword', 'priest'], { sword: { power: 0.001, halfWidth: 2.5, keep: 0 } });
-    const ms = [mk(50, 1, { demonic: true, x: 5 }), mk(80, 1, { demonic: true, x: -5 })];
-    const { sim } = play(stats, ms);
-    expect(sim.finished).toBe(true);
-    expect(ms.every((m) => !m.alive)).toBe(true);
-    expect(sim.result().kills).toBe(2);
   });
 
   it('blocks even an overwhelming solo shot at the Demon Lord', () => {
@@ -179,23 +164,23 @@ describe('RunSim', () => {
 /** RunSim.step과 같은 간격 진행을 몬스터 창 없이 전체 목록으로 돌리는 기준 구현. */
 function referenceRun(stats: PartyStats, monsters: Monster[], launch: Launch): SimEvent[][] {
   const flying = [stats.main];
+  const effects = new RelicCombat();
   const projectiles = [] as ReturnType<typeof createProjectile>[];
   const dt = 1 / b.simHz;
   const steps: SimEvent[][] = [];
   let time = 0, launched = 0, nextId = 1;
   for (;;) {
     const out: SimEvent[] = [];
-    if (time === 0 && stats.active.includes('priest')) out.push({ type: 'sanctuary', reach: stats.priest.reach });
+    effects.tick(dt, projectiles, stats, out);
     while (launched < flying.length && time + 1e-9 >= launched * b.launchGap) {
       const p = createProjectile(nextId++, flying[launched], launch, stats, b, 0);
       projectiles.push(p);
       launched++;
       out.push({ type: 'launch', cls: p.cls, projId: p.id });
     }
-    burnDemonic(monsters, stats, dt, out);
-    for (const p of projectiles) stepProjectile(p, monsters, stats, b, dt, 0, out);
+    for (const p of projectiles) stepProjectile(p, monsters, stats, b, dt, 0, out, effects);
     time += dt;
-    const spent = launched >= flying.length && !projectiles.some((p) => p.alive);
+    const spent = !effects.pending && launched >= flying.length && !projectiles.some((p) => p.alive);
     if (spent || time >= b.maxRunSimSeconds) out.push({ type: 'finished' });
     steps.push(out);
     if (out.some((e) => e.type === 'finished')) return steps;
@@ -206,7 +191,7 @@ describe('RunSim monster window', () => {
   const p = newProgress();
   for (const n of data.nodes) p.levels[n.id] = Math.round(n.maxLevel * 0.8);
 
-  it.each([[7, 0, 'sword'], [8, 2.0, 'archer'], [9, 4.1, 'mage'], [10, 4.9, 'priest']] as [number, number, ClassId][])('matches the windowless reference (seed %i, bearing %f, main %s)', (seed, bearing, main) => {
+  it.each([[7, 0, 'sword'], [8, 2.0, 'archer'], [9, 4.1, 'mage']] as [number, number, ClassId][])('matches the windowless reference (seed %i, bearing %f, main %s)', (seed, bearing, main) => {
     const strong = computeStats({ ...p, main }, data);
     expect(strong.main).toBe(main);
     expect(strong.active).toEqual(['sword', 'archer', 'mage', 'priest']);
@@ -217,7 +202,6 @@ describe('RunSim monster window', () => {
     while (!sim.finished) got.push(sim.step(1 / b.simHz));
     expect(got).toEqual(want);
     expect(want.flat().filter((e) => e.type === 'kill').length).toBeGreaterThan(20);
-    expect(want.flat().some((e) => e.type === 'kill' && e.by === 'priest')).toBe(true);
     // 파이어볼만 터진다(불화살 연계는 없앴다)
     expect(want.flat().some((e) => e.type === 'explode')).toBe(main === 'mage');
   }, 60_000);
@@ -247,9 +231,8 @@ describe('Demon Castle', () => {
     expect(play(stats, [lord()], FULL, CLASS_ORDER).sim.result().demonLordKilled).toBe(true);
   });
 
-  it('rejects passive sanctuary damage and an indirect explosion', () => {
+  it('rejects an indirect explosion', () => {
     const stats = withActive(CLASS_ORDER, { main: 'mage' });
-    stats.priest.demonDps = 1e12;
     const m = lord();
     const hit = play(stats, [mk(98, 1e6), m]);
     expect(m.hp).toBe(1);
@@ -266,5 +249,63 @@ describe('Demon Castle', () => {
   });
   it('leaves no lord at a fallen castle', () => {
     expect(corridorMonsters(1, 0, 0, 0, data, { ...newProgress(), demonLordDefeated: true }).some(m => m.type === 'demonLord')).toBe(false);
+  });
+});
+
+describe('영웅별 기술', () => {
+  it('검기는 한 번만 맞으며 중앙과 비행 거리 보너스를 더한다', () => {
+    const s = computeStats({ ...newProgress(), levels: { sword_master: 1, sword_center: 10, sword_distance: 5 } }, data);
+    expect(s.sword.power).toBeCloseTo(data.classes.sword.power * 1.52);
+    const full = createProjectile(1, 'sword', FULL, s, b, 0).power;
+    for (const [d, x, mult] of [[60, 1, 1.575], [60, 1.1, 1.225], [120, 0, 1.8], [180, 0, 1.8]]) {
+      const target = mk(d, full * 3, { x, wx: x, wy: d });
+      const { events, sim } = play(s, [target]);
+      expect(sim.projectiles).toHaveLength(1);
+      expect(count(events, 'hit')).toBe(1);
+      expect(target.hp).toBeCloseTo(full * (3 - mult));
+    }
+  });
+
+  it('궁수의 범위를 키워도 직선으로 한 발만 쏘고 범위 밖으로 튕기지 않는다', () => {
+    const s = computeStats({ ...newProgress(), main: 'archer', levels: { archer_unlock: 1, archer_wide: 10 } }, data);
+    expect(s.archer.halfWidth).toBeCloseTo(16);
+    const line = [-15, 0, 15, 18].map(x => mk(80, 1, { x, wx: x, wy: 80 }));
+    const { events, sim } = play(s, line);
+    expect(sim.projectiles).toHaveLength(1);
+    expect(count(events, 'kill')).toBe(3);
+    expect(line[3].alive).toBe(true);
+    expect(sim.projectiles[0].x).toBe(0);
+  });
+
+  it('번개 화살의 위력, 관통, 완충과 구조물 강화는 한 발에 적용된다', () => {
+    const s = computeStats({ ...newProgress(), main: 'archer', levels: {
+      archer_unlock: 1, archer_fletch: 2, archer_through: 2, archer_overcharge: 10, archer_breaker: 10,
+    } }, data);
+    expect(s.archer.power).toBeCloseTo(data.classes.archer.power * 1.15 ** 2);
+    expect(s.archer.pierceKeep).toBeCloseTo(data.classes.archer.pierceKeep + .1);
+    const full = createProjectile(1, 'archer', FULL, s, b, 0).power;
+    expect(full).toBeCloseTo(s.archer.power * 1.5);
+    const wall = mk(10, 2 * full, { blocksRoad: true, wy: 10 });
+    const { sim } = play(s, [wall]);
+    expect(sim.projectiles).toHaveLength(1);
+    expect(wall.hp).toBeCloseTo(full * .4);
+  });
+
+  it('폭발 이후 파편 두 쌍이 날아가고 쓰러진 적은 한 번만 유폭된다', () => {
+    const s = withActive(['mage'], { main: 'mage' });
+    Object.assign(s.mage, { chain: 5, split: .4, fragments: .25 });
+    const { events } = play(s, [mk(12, 1, { wy: 12 }), mk(12, 1, { x: 5, wx: 5, wy: 12 })]);
+    expect(count(events, 'kill')).toBe(2);
+    expect(events.filter(e => e.type === 'relic' && e.kind === 'cinder')).toHaveLength(4);
+    expect(events.filter(e => e.type === 'relic' && e.kind === 'eruption')).toHaveLength(5);
+  });
+
+  it('화염구가 멈춰도 바닥의 화염은 정확히 세 번 남는다', () => {
+    const s = withActive(['mage'], { main: 'mage' });
+    s.mage.burn = .09;
+    const full = createProjectile(1, 'mage', FULL, s, b, 0).power;
+    const target = mk(12, 2 * full, { wy: 12 });
+    play(s, [target]);
+    expect(target.hp).toBeCloseTo(.73 * full);
   });
 });

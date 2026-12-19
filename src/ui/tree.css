@@ -154,3 +154,14 @@
   .tree-top:has(.tree-options:not([hidden])) + .tree-volume { font-size: 13px; gap: 6px; }
   .tree-volume-bar { width: 37vw; }
 }
+
+.tree-blessing {
+  display: flex; align-items: center; justify-content: center; gap: 24px; height: 54px;
+  background: #17162c; color: #fff8da; border-radius: 10px; margin-bottom: 10px;
+}
+.tree-blessing-orb {
+  display: grid; place-items: center; width: var(--size); height: var(--size);
+  font-size: var(--size); line-height: 1; color: white; border: 2px solid var(--aura);
+  border-radius: 50%; box-shadow: 0 0 10px var(--aura), inset 0 0 9px var(--aura);
+  text-shadow: 0 0 4px var(--aura);
+}

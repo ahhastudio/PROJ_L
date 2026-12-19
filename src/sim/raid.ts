@@ -5,7 +5,9 @@ import { companions } from './companions';
 import { ALL_INSTANCES, classOf, copies, copyOf, hasFacing, instanceKey, itemOf, normalizeKey, ownedInstances } from './instances';
 import { toWorld } from './field';
 import type { RaidTerrain } from './raid-terrain';
-import { burnDemonic, createProjectile, killMonster, stepProjectile } from './projectiles';
+import { shotSpeed, skillReach } from './techniques';
+import { raidBlessing } from './blessing';
+import { createProjectile, killMonster, stepProjectile } from './projectiles';
 import type { Population } from './population';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
@@ -110,12 +112,10 @@ export class RaidSim {
   private readonly wait: Record<ClassId, number>;
   // 사거리 밖에서 0.18초마다 과녁만 다시 찾을 때는 공격 예고를 반복하지 않는다.
   private readonly searching = new Set<ClassId>();
-  secondsToShot(cls: ClassId): number { return this.searching.has(cls) ? Infinity : this.wait[cls]; }
+  secondsToShot(cls: ClassId): number { return cls === 'priest' || this.searching.has(cls) ? Infinity : this.wait[cls]; }
   /** 동료 기술의 닿는 거리 */
   private readonly reach = new Map<number, number>();
   private readonly near: Monster[] = [];
-  private sanctuaryPending = false;
-  private sanctuaryDone = false;
   private nextProjId = 1;
   private leaked = 0;
   /** 울타리가 갉힌 양(마리·초) */
@@ -399,11 +399,9 @@ export class RaidSim {
   /** 주인공이 한 번 쏜다. unionMembers가 둘 이상이면 그들의 합동기. */
   fire(stats: PartyStats, launch: Launch, unionMembers: readonly ClassId[] = []): void {
     const union = findUnion(unionMembers, this.data);
+    if (!union && stats.main === 'priest') return;
+    stats = raidBlessing(stats);     // 성직자 혼자서는 치지 않는다(습격 내내 축복 중)
     this.schedule.push(union ? { cls: 'union', launch, stats, union } : { cls: stats.main, launch, stats });
-    if (!this.sanctuaryDone && stats.active.includes('priest')) {
-      this.sanctuaryDone = true;
-      this.sanctuaryPending = true;
-    }
   }
 
   step(stats: PartyStats, dt: number): SimEvent[] {
@@ -418,16 +416,11 @@ export class RaidSim {
     const chill = this.chill(items.sprinkler, dt);
     this.relics.tick(dt, this.projectiles, stats, out);
 
-    // 들판용 사거리가 습격 맵을 넘어가도 성역은 방어선 안에서만 작동한다.
-    if (stats.active.includes('priest') && stats.priest.reach > r.placeRange) {
-      stats = { ...stats, priest: { ...stats.priest, reach: r.placeRange } };
-    }
-    if (this.sanctuaryPending) {
-      this.sanctuaryPending = false;
-      out.push({ type: 'sanctuary', reach: stats.priest.reach });
-    }
+    // 성직자는 쏘지 않고 싸우는 내내 모든 동료를 축복한다
+    stats = raidBlessing(stats);
     for (const s of this.schedule.splice(0)) {
       const shot = this.launch(s.cls, { ...s.launch, pitch: 0, boost: launchBoost(stats.relic, s.launch.chargeRatio, false, this.shotNo) }, s.stats, out, s.union);
+      shot.seed = this.shotNo;
       this.relics.launch(shot, this.shotNo++, stats, () => this.nextProjId++, this.projectiles, out);
     }
     this.relics.knights(stats, dt, this.bearing, b.yardRadius - 2, out);
@@ -472,8 +465,6 @@ export class RaidSim {
       return out;
     }
 
-    // 성역은 집을 중심으로 한 원: 거리는 집에서 잰다
-    burnDemonic(this.monsters, stats, dt, out);
     for (const p of this.projectiles) this.fly(p, stats, dt, out);
     this.relics.streaks(stats, out, this.monsters);
     for (const m of this.monsters) if (m.alive) { m.d = Math.sqrt(m.wx * m.wx + m.wy * m.wy); m.x = 0; }
@@ -662,7 +653,8 @@ export class RaidSim {
   private companionShots(stats: PartyStats, dt: number, out: SimEvent[]): void {
     const r = this.data.balance.raid;
     for (const cls of companions(stats)) {
-      this.wait[cls] -= dt;
+      if (cls === 'priest') continue;          // 성직자는 쏘지 않고 축복한다(raidBlessing)
+      this.wait[cls] -= dt * (stats.haste?.[cls] ?? 1);
       if (this.wait[cls] > 0) continue;
       const at = this.pos[cls];
       const aim = this.target(cls, at);
@@ -672,6 +664,7 @@ export class RaidSim {
       this.wait[cls] += r.companionInterval * stats.house.tower;
       const p = this.launch(cls, { ox: at.x, oy: at.y, bearing: Math.atan2(m.wx - at.x, m.wy - at.y), chargeRatio: 0, pitch: 0, boost: stats.relic?.boostAuto ?? 1 }, stats, out);
       p.power *= r.companionPower * (aim.inArc ? r.aim.power : 1);
+      p.full = p.power;
       this.reach.set(p.id, r.companionRange[cls]);
     }
   }
@@ -729,9 +722,10 @@ export class RaidSim {
     // 합동기는 신수가 떼를 뚫고 달리는 것이 보이게 늦춘다
     const stats = p.union ? { ...party, flightSpeed: Math.min(party.flightSpeed, b.raid.unionSpeed) } : party;
     const slack = 1.5 * b.raid.walkSpeed * dt;
-    const blast = relicReach(party, Math.max(stats.mage.radius, p.union ? unionReach(p.union) : 0)) + 5;
-    const half = (p.union ? p.union.halfWidth : stats[p.cls as ClassId].halfWidth * (p.giant ?? 1)) + blast;
-    const from = p.d - slack - blast, to = p.d + stats.flightSpeed * (p.union?.move?.speed ?? 1) * dt + blast;
+    const blast = relicReach(party, p.union ? unionReach(p.union)
+      : p.cls === 'mage' ? skillReach('mage', stats) : 0) + 5;
+    const half = (p.union ? p.union.halfWidth : skillReach(p.cls as ClassId, stats) * (p.giant ?? 1)) + blast;
+    const from = p.d - slack - blast, to = p.d + shotSpeed(p, stats) * dt + blast;
     const s = Math.sin(p.bearing), c = Math.cos(p.bearing);
     // 달빛 검기 등 평행하게 날아가는 유물 탄도 각자 출발선에서 한 번만 잰다.
     const ox = p.ox + (p.lane ?? 0) * c, oy = p.oy - (p.lane ?? 0) * s;
@@ -768,7 +762,7 @@ export class RaidSim {
     // The current shot is spent first. Only later projectiles can use the opening.
     if (!p.alive && p.endReason === 'terrain' && p.d >= p.endD - EPS) {
       const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
-      const radius = p.union ? p.union.blastRadius*(1+(p.grown ?? 0)) : p.cls === 'mage' ? stats.mage.radius*(p.giant ?? 1) : half-blast;
+      const radius = p.union ? p.union.blastRadius*(1+(p.grown ?? 0)) : p.cls === 'mage' ? stats.mage.radius*(p.giant ?? 1) : p.width ?? stats[p.cls as ClassId].halfWidth;
       grid.carve(w.wx,w.wy,Math.max(4, radius));
     }
     if (p.alive && p.d > (this.reach.get(p.id) ?? b.raid.startMax + PROJECTILE_OVERSHOOT)) {

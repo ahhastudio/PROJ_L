@@ -88,6 +88,8 @@ export class Party {
   readonly bed = new Bed();
   /** 합동기에 불려 와 주인공 곁에 서는 동료 */
   private gather: readonly ClassId[] = [];
+  /** 축복하러 주인공 곁에 와 있는 동료(성직자) */
+  private readonly visiting = new Set<ClassId>();
   private readonly tmp = new THREE.Vector3();
   private readonly tmp2 = new THREE.Vector3();
 
@@ -181,6 +183,34 @@ export class Party {
       if (Math.hypot(x - h.walker.x, y - h.walker.y) > ARRIVED) h.settled = false;
     }
     this.place();
+  }
+
+  /** cls가 주인공 곁으로 걸어온다(축복하러). leave로 다시 놀러 간다. */
+  visit(cls: ClassId): void { if (cls !== this.mainCls) this.visiting.add(cls); }
+  leave(cls: ClassId): void { this.visiting.delete(cls); }
+
+  /** 무기 끝을 잠깐 번쩍인다(축복을 받은 순간). */
+  flash(cls: ClassId): void {
+    const h = this.heroes.find((x) => x.cls === cls);
+    if (h) h.flash = 1;
+  }
+
+  /** 축복하러 온 동료가 주인공 곁에 닿았나. */
+  arrived(cls: ClassId): boolean {
+    const h = this.heroes.find((x) => x.cls === cls);
+    if (!h || !h.visible || h.cleaning) return false;
+    const [x, y] = this.spotOf(cls, this.balance);
+    return Math.hypot(x - h.walker.x, y - h.walker.y) < ARRIVED * 2;
+  }
+
+  /** 지팡이를 들어 축복하는 동작(쏘는 동작을 빌린다). 주인공 쪽을 본다. */
+  blessPose(cls: ClassId, toward: ClassId): void {
+    const h = this.heroes.find((x) => x.cls === cls), t = this.heroes.find((x) => x.cls === toward);
+    if (!h || !t) return;
+    const bearing = Math.atan2(t.walker.x - h.walker.x, t.walker.y - h.walker.y);
+    h.shotBearing = bearing;
+    h.awake = AWAKE;
+    this.strike(h);
   }
 
   /** 습격: 동료를 저마다의 자리에 세워 제 facing(없으면 bearing)을 보게 한다. null이면 대형으로 돌아온다. */
@@ -320,7 +350,7 @@ export class Party {
 
   /** 마당에서 제멋대로 노는 동료인가. */
   private roaming(h: Hero): boolean {
-    return h.cls !== this.mainCls && !h.cleaning && !this.gather.includes(h.cls) && !this.posted(h.cls);
+    return h.cls !== this.mainCls && !h.cleaning && !this.gather.includes(h.cls) && !this.visiting.has(h.cls) && !this.posted(h.cls);
   }
 
   private charging(h: Hero): boolean {
@@ -405,6 +435,11 @@ export class Party {
     if (cls === this.mainCls) return [this.x, this.y];
     const post = this.posted(cls);
     if (post) return [post.x, post.y];
+    if (this.visiting.has(cls) && !this.gather.includes(cls)) {
+      // 주인공 왼쪽 조금 뒤에 선다
+      const w = toWorld(-0.5, -1.3, this.x, this.y, this.bearing), c = clampToYard(w.wx, w.wy, b);
+      return [c.wx, c.wy];
+    }
     if (!this.gather.includes(cls)) { const s = this.roam.spot(cls); return [s.x, s.y]; }
     const { d, x } = formation(CLASS_ORDER.filter((c) => this.gather.includes(c))).get(cls)!;
     const w = toWorld(d - this.formBack, x, this.x, this.y, this.formBearing);

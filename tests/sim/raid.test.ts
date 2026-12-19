@@ -22,7 +22,7 @@ function mkStats(active: ClassId[], over: Partial<PartyStats> = {}): PartyStats 
     sword: { power: 30, halfWidth: 2.5, keep: 0 },
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 2, radius: 4, cost: 6 },
-    priest: { reach: 0, powerSave: 0.25, demonDps: 0, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
+    priest: { power: 100, halfWidth: 3 },
     union: { power: 1, cooldownMult: 1 },
     house: { hp: 1, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 },
     ...over,
@@ -177,12 +177,12 @@ describe('이기고 지기', () => {
 });
 
 describe('발사', () => {
-  it('플레이어의 발사에는 주인공만 쏜다', () => {
+  it('플레이어의 발사에는 주인공만 쏜다(성직자는 쏘지 않고 축복한다)', () => {
     for (const main of ALL) {
       const sim = mk(0, 1);
       const stats = mkStats(ALL, { main });
       sim.fire(stats, FULL(sim.bearing));
-      expect(launches(sim.step(stats, DT))).toEqual([main]);
+      expect(launches(sim.step(stats, DT))).toEqual(main === 'priest' ? [] : [main]);
     }
   });
 
@@ -292,7 +292,7 @@ describe('습격 미로', () => {
   };
   const strong = { power: 1e9, halfWidth: 2.5 };
 
-  it.each(['sword', 'archer', 'priest'] as const)('%s 기술은 벽 앞에서 멈추고 벽을 깎는다', main => {
+  it.each(['sword', 'archer'] as const)('%s 기술은 벽 앞에서 멈추고 벽을 깎는다', main => {
     const { sim, bearing, d } = behindWall();
     const stats = mkStats(['sword'], { sword: { ...strong, keep: 0 } });
     stats.main = main;

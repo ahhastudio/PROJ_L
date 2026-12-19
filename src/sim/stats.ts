@@ -20,11 +20,13 @@ export function autoShotSlots(stats: Pick<PartyStats, 'autoFire' | 'autoFireDela
 /** 노드 효과가 바꿀 수 있는 능력치 경로. */
 export const STAT_KEYS = [
   'chargeTime', 'sway', 'flightSpeed', 'goldMult', 'autoFire', 'autoFireDelay', 'autoCharge', 'autoAim', 'overtime', 'barrage',
+  'sword.center', 'sword.distance', 'sword.expand', 'sword.draw', 'sword.crush', 'sword.pressure',
   'sword.power', 'sword.halfWidth', 'sword.keep',
+  'archer.draw', 'archer.crush', 'archer.crit',
   'archer.power', 'archer.halfWidth', 'archer.pierceKeep',
+  'mage.chain', 'mage.rim', 'mage.split', 'mage.fragments', 'mage.burn',
   'mage.power', 'mage.halfWidth', 'mage.radius', 'mage.cost',
-  'priest.reach', 'priest.powerSave', 'priest.demonDps',
-  'priest.power', 'priest.halfWidth', 'priest.demonMult', 'priest.range',
+  'bless.power', 'bless.speed', 'bless.range', 'bless.time', 'bless.every', 'bless.share',
   'unlock.archer', 'unlock.mage', 'unlock.priest',
   'union.power', 'union.cooldownMult', 'union.size', 'union.gold',
   'house.hp', 'house.fence', 'house.spikes', 'house.rest', 'house.tidy', 'house.tower',
@@ -36,7 +38,7 @@ export const STAT_KEYS = [
 ] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
 
-/** archer.pierceKeep·priest.powerSave·sword.keep 상한. */
+/** archer.pierceKeep·sword.keep 상한. */
 export const SAVE_CAP = 0.95;
 
 /** 보통 몬스터의 몸 반지름(m). */
@@ -49,11 +51,14 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
   const v: Record<StatKey, number> = {
     chargeTime: c.common.chargeTime, sway: c.common.sway, flightSpeed: c.common.flightSpeed,
     goldMult: c.common.goldMult, autoFire: 0, autoFireDelay: AUTO_FIRE_DELAY, autoCharge: AUTO_FIRE_RATIO, autoAim: 0, overtime: 0, barrage: 0,
+    'sword.center': 0, 'sword.distance': 0, 'sword.expand': 0, 'sword.draw': 0, 'sword.crush': 0, 'sword.pressure': 0,
     'sword.power': c.sword.power, 'sword.halfWidth': c.sword.halfWidth, 'sword.keep': c.sword.keep,
+    'archer.draw': 0, 'archer.crush': 0, 'archer.crit': 0,
     'archer.power': c.archer.power, 'archer.halfWidth': c.archer.halfWidth, 'archer.pierceKeep': c.archer.pierceKeep,
+    'mage.chain': 0, 'mage.rim': 0, 'mage.split': 0, 'mage.fragments': 0, 'mage.burn': 0,
     'mage.power': c.mage.power, 'mage.halfWidth': c.mage.halfWidth, 'mage.radius': c.mage.radius, 'mage.cost': c.mage.cost,
-    'priest.reach': c.priest.reach, 'priest.powerSave': c.priest.powerSave, 'priest.demonDps': c.priest.demonDps,
-    'priest.power': c.priest.power, 'priest.halfWidth': c.priest.halfWidth, 'priest.demonMult': c.priest.demonMult, 'priest.range': c.priest.range,
+    'bless.power': c.priest.bless.power, 'bless.speed': c.priest.bless.speed, 'bless.range': c.priest.bless.range,
+    'bless.time': c.priest.bless.time, 'bless.every': c.priest.bless.every, 'bless.share': c.priest.bless.share,
     'unlock.archer': 0, 'unlock.mage': 0, 'unlock.priest': 0,
     'union.power': 1, 'union.cooldownMult': 1, 'union.size': 1, 'union.gold': 0,
     'house.hp': 1, 'house.fence': 0, 'house.spikes': 0, 'house.rest': 1, 'house.tidy': 1, 'house.tower': 1,
@@ -102,12 +107,16 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     chargeTime: v.chargeTime, sway: v.sway, flightSpeed: v.flightSpeed, goldMult: v.goldMult,
     autoFire: v.autoFire > 0, autoFireDelay: Math.max(AUTO_FIRE_MIN_DELAY, v.autoFireDelay), overtime: v.overtime, barrage: v.barrage,
     autoCharge: Math.min(1, Math.max(AUTO_FIRE_RATIO, v.autoCharge)), autoAim: v.autoAim > 0,
-    sword: { power: v['sword.power'], halfWidth: v['sword.halfWidth'], keep: Math.min(SAVE_CAP, v['sword.keep']), ease: ease(c.sword.halfWidth, v['sword.halfWidth']) },
-    archer: { power: v['archer.power'], halfWidth: v['archer.halfWidth'], pierceKeep: Math.min(SAVE_CAP, v['archer.pierceKeep']), ease: ease(c.archer.halfWidth, v['archer.halfWidth']) },
-    mage: { power: v['mage.power'], halfWidth: v['mage.halfWidth'], radius: v['mage.radius'], cost: v['mage.cost'] },
-    priest: {
-      reach: v['priest.reach'], powerSave: Math.min(SAVE_CAP, v['priest.powerSave']), demonDps: v['priest.demonDps'],
-      power: v['priest.power'], halfWidth: v['priest.halfWidth'], demonMult: v['priest.demonMult'], range: v['priest.range'],
+    sword: { center: v['sword.center'], distance: v['sword.distance'], expand: v['sword.expand'], draw: v['sword.draw'], crush: v['sword.crush'], pressure: v['sword.pressure'],
+      power: v['sword.power'], halfWidth: v['sword.halfWidth'], keep: Math.min(SAVE_CAP, v['sword.keep']), ease: ease(c.sword.halfWidth, v['sword.halfWidth']) },
+    archer: { draw: v['archer.draw'], crush: v['archer.crush'], crit: v['archer.crit'],
+      power: v['archer.power'], halfWidth: v['archer.halfWidth'], pierceKeep: Math.min(SAVE_CAP, v['archer.pierceKeep']), ease: ease(c.archer.halfWidth, v['archer.halfWidth']) },
+    mage: { chain: v['mage.chain'], rim: v['mage.rim'], split: v['mage.split'], fragments: v['mage.fragments'], burn: v['mage.burn'],
+      power: v['mage.power'], halfWidth: v['mage.halfWidth'], radius: v['mage.radius'], cost: v['mage.cost'] },
+    priest: { power: c.priest.power, halfWidth: c.priest.halfWidth },
+    bless: {
+      power: v['bless.power'], speed: v['bless.speed'], range: v['bless.range'],
+      time: v['bless.time'], every: Math.max(2, v['bless.every']), share: Math.min(1, v['bless.share']),
     },
     union: { ...spiritGrowth(progress, data), beasts: openBeasts(progress, data), power: v['union.power'], cooldownMult: v['union.cooldownMult'], size: v['union.size'], gold: v['union.gold'] },
     house: { hp: v['house.hp'], fence: v['house.fence'], spikes: v['house.spikes'], rest: v['house.rest'], tidy: v['house.tidy'], tower: v['house.tower'] },

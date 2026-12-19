@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA as D } from '../../src/sim/data';
-import { burnDemonic, createProjectile, stepProjectile } from '../../src/sim/projectiles';
+import { createProjectile, stepProjectile } from '../../src/sim/projectiles';
 import { newProgress } from '../../src/sim/progress';
 import { computeStats } from '../../src/sim/stats';
 import type { ClassId, Monster, PartyStats, SimEvent } from '../../src/sim/types';
@@ -25,9 +25,9 @@ function shoot(cls: ClassId, s: PartyStats, ms: Monster[], slack = 0) {
   return { p, out };
 }
 /** 딱 power만큼의 힘으로 쏠 때 한 줄로 선 체력 hp 몬스터를 몇 마리 잡나. */
-function line(cls: ClassId, s: PartyStats): number {
+function line(cls: ClassId, s: PartyStats, hp = 10): number {
   const eq = { ...s, [cls]: { ...s[cls], power: 100 } } as PartyStats;
-  const ms = Array.from({ length: 400 }, (_, i) => mk(20 + i * 30, 10));
+  const ms = Array.from({ length: 400 }, (_, i) => mk(20 + i * 30, hp));
   shoot(cls, eq, ms);
   return ms.filter((m) => !m.alive).length;
 }
@@ -42,9 +42,11 @@ describe('직업 특징: 처음', () => {
     expect(base.archer.halfWidth).toBeLessThan(base.sword.halfWidth);
     expect(base.sword.halfWidth).toBeLessThan(base.mage.radius);
   });
-  it('성직자: 일반 몬스터에게는 검사보다 약하고 악마속성에는 더 강하다', () => {
-    expect(base.priest.power).toBeLessThan(base.sword.power);
-    expect(base.priest.power * base.priest.demonMult).toBeGreaterThan(base.sword.power);
+  it('성직자: 직접 치지 않고 축복으로 공격력·속도·범위를 올린다', () => {
+    expect(base.priest.power).toBe(0);
+    expect(base.bless!.power).toBeGreaterThan(1);
+    expect(base.bless!.speed).toBeGreaterThan(1);
+    expect(base.bless!.range).toBeGreaterThan(1);
   });
 });
 
@@ -60,13 +62,14 @@ describe('직업 특징: 업그레이드', () => {
   it('검사는 폭과 관통이 둘 다 늘되 관통은 궁수와 마법사 사이', () => {
     expect(full.sword.halfWidth).toBeGreaterThan(base.sword.halfWidth);
     expect(line('sword', full)).toBeGreaterThan(line('sword', base));
-    expect(line('sword', full)).toBeLessThan(line('archer', full));
+    // HP 10에서는 양쪽 모두 도로 끝까지 도달하므로 더 튼튼한 표적으로 관통을 비교한다.
+    const sword = line('sword', full, 25), archer = line('archer', full, 25);
+    expect(archer).toBeLessThan(334);
+    expect(sword).toBeLessThan(archer);
   });
-  it('성직자는 거리·폭·악마속성 피해가 늘고, 다 키우면 길 끝까지 닿는다', () => {
-    expect(full.priest.range).toBeGreaterThanOrEqual(b.roadLength);
-    expect(base.priest.range).toBeLessThan(1500);
-    expect(full.priest.halfWidth).toBeGreaterThan(base.priest.halfWidth);
-    expect(full.priest.demonMult).toBeGreaterThan(base.priest.demonMult);
+  it('성직자는 축복의 공격력·속도·범위·시간이 는다', () => {
+    for (const k of ['power', 'speed', 'range', 'time', 'share'] as const) expect(full.bless![k]).toBeGreaterThan(base.bless![k]);
+    expect(full.bless!.every).toBeLessThan(base.bless!.every);
   });
 });
 
@@ -102,44 +105,6 @@ describe('마법사: 뚫을 때 힘을 크게 잃는다', () => {
   });
 });
 
-describe('성직자: 닿는 거리 안의 모두를 뚫고 지나간다', () => {
-  const s = { ...base, priest: { ...base.priest, power: 10, demonMult: 4, range: 300, halfWidth: 3 } };
-  it('힘이 줄지 않아 모두에게 같은 피해를 주고, 못 쓰러뜨려도 지나간다', () => {
-    const ms = [mk(20, 100), mk(50, 10), mk(90, 100), mk(290, 100)];
-    const { p } = shoot('priest', s, ms);
-    expect(ms.map((m) => m.hp)).toEqual([90, 0, 90, 90]);
-    expect(p.power).toBe(10);
-  });
-  it('range에서 끝나고 그 너머에는 닿지 않는다', () => {
-    const ms = [mk(299, 5), mk(301, 5)];
-    const { p } = shoot('priest', s, ms);
-    expect(ms.map((m) => m.alive)).toEqual([false, true]);
-    expect(p.d).toBe(300);
-    expect(p.alive).toBe(false);
-  });
-  it('range가 아무리 커도 최대 사거리에서 끝난다', () => {
-    expect(shoot('priest', { ...s, priest: { ...s.priest, range: 1e6 } }, []).p.d).toBeLessThanOrEqual(b.roadLength + b.yardRadius);
-  });
-  it('악마속성에는 demonMult배', () => {
-    const m = mk(50, 100, { demonic: true });
-    shoot('priest', s, [m]);
-    expect(m.hp).toBe(60);
-  });
-  it('문지기와 결계에는 막힌다. 쓰러뜨리면 지나간다', () => {
-    const wall = [mk(50, 100, { blocksRoad: true }), mk(80, 5)];
-    expect(shoot('priest', s, wall).p.d).toBe(50);
-    expect(wall[1].alive).toBe(true);
-    const weak = [mk(50, 10, { blocksRoad: true }), mk(80, 5)];
-    shoot('priest', s, weak);
-    expect(weak[1].alive).toBe(false);
-  });
-  it('다가오는 몬스터(습격)를 한 물결에 두 번 때리지 않는다', () => {
-    const m = mk(50, 100);
-    const { out } = shoot('priest', s, [m], 5);
-    expect(out.filter((e) => e.type === 'hit')).toHaveLength(1);
-  });
-});
-
 describe('검사: 힘 절약', () => {
   it('sword.keep만큼 힘을 덜 쓴다', () => {
     const s = { ...base, sword: { power: 100, halfWidth: 2, keep: 0.4 } };
@@ -153,11 +118,5 @@ describe('악마속성', () => {
   it('해골·악마·마왕과 문지기·결계', () => {
     const demonic = Object.entries(D.monsters).filter(([, m]) => m.demonic).map(([k]) => k).sort();
     expect(demonic).toEqual(['barrier', 'demon', 'demonLord', 'gatekeeper', 'skeleton']);
-  });
-  it('성역은 길을 막는 것(문지기·결계)을 태우지 않는다', () => {
-    const s = { ...base, active: ['priest'] as ClassId[], priest: { ...base.priest, reach: 100, demonDps: 5 } };
-    const ms = [mk(50, 20, { demonic: true }), mk(50, 20, { demonic: true, blocksRoad: true }), mk(50, 20)];
-    burnDemonic(ms, s, 1, []);
-    expect(ms.map((m) => m.hp)).toEqual([15, 20, 20]);
   });
 });

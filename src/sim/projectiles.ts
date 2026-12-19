@@ -1,8 +1,9 @@
 import type { RelicCombat } from './relic-combat';
+import { bladeWidth, shotSpeed } from './techniques';
 import { chargeMult } from './aim';
 import { isSpecial, maxShotDistance } from './field';
 import { scatter, sizedUnion } from './union-moves';
-import { greedMult, relicHitMult } from './relics';
+import { greedMult, relicHitMult, roll } from './relics';
 import { fourAwake, unionPower } from './unions';
 import type { Attacker, Balance, ClassId, Launch, Monster, PartyStats, ProjEndReason, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
 
@@ -11,7 +12,8 @@ export function createProjectile(
   id: number, cls: ShotClass, launch: Launch,
   stats: PartyStats, b: Balance, startD: number, union?: UnionSpec,
 ): Projectile {
-  const power = (union ? unionPower(union, stats, launch.chargeRatio, b) : stats[cls as ClassId].power * chargeMult(launch.chargeRatio, b)) * (launch.boost ?? 1);
+  const draw = (cls === 'sword' || cls === 'archer') && launch.chargeRatio >= 1 ? 1 + (stats[cls].draw ?? 0) : 1;
+  const power = draw * (union ? unionPower(union, stats, launch.chargeRatio, b) : stats[cls as ClassId].power * chargeMult(launch.chargeRatio, b)) * (launch.boost ?? 1);
   // 직선 탄도: 아래로 쏘면 땅(높이 0), 위로 쏘면 천장에 닿는 거리에서 끝난다. 수평이면 끝이 없다.
   const h0 = b.shot.launchHeight;
   const pitch = Number.isFinite(launch.pitch) ? launch.pitch : 0;
@@ -22,7 +24,7 @@ export function createProjectile(
   if (slope < 0) { endD = h0 / -slope; endReason = 'ground'; }
   else if (slope > 0) { endD = (b.shot.ceiling - h0) / slope; endReason = 'sky'; }
   return {
-    id, cls, d: startD, x: 0,
+    id, cls, d: startD, x: 0, seed: launch.shotNo ?? id,
     ox: launch.ox, oy: launch.oy, bearing: launch.bearing,
     power, full: power,
     skipUntilD: 0,
@@ -37,7 +39,6 @@ export function createProjectile(
 export function shotLife(p: Projectile, stats: PartyStats): number {
   if (!p.alive) return 0;
   let life = p.full ? p.power / p.full : 1;
-  if (p.cls === 'priest') life = Math.min(life, 1 - p.d / stats.priest.range);
   if (p.endReason && p.endReason !== 'terrain') life = Math.min(life, 1 - p.d / p.endD);
   return Math.max(0, Math.min(1, life));
 }
@@ -56,10 +57,8 @@ function withinHeight(p: Projectile, m: Monster, b: Balance): boolean {
 }
 
 // 마당 무리를 쓸어도 멀리 날아가는 공격의 힘은 대부분 남겨 둔다.
-function powerCostFactor(p: Projectile, m: Monster, stats: PartyStats): number {
-  const cost = m.visitor ? .12 : 1;
-  if (!stats.active.includes('priest') || m.d > stats.priest.reach) return cost;
-  return cost * (1 - stats.priest.powerSave);
+function powerCostFactor(_p: Projectile, m: Monster, _stats: PartyStats): number {
+  return m.visitor ? .12 : 1;
 }
 
 function endProjectile(p: Projectile, out: SimEvent[], reason?: ProjEndReason): void {
@@ -104,16 +103,6 @@ export function explodeAt(
   for (const m of touched) m.burned = true;
 }
 
-/** 생츄어리: 사거리 안의 악마속성(길을 막는 문지기·결계는 빼고)을 초당 demonDps로 태운다. */
-export function burnDemonic(monsters: Monster[], stats: PartyStats, dt: number, out: SimEvent[]): void {
-  if (!stats.active.includes('priest')) return;
-  for (const m of monsters) {
-    if (!m.alive || m.queued || !m.demonic || m.type === 'demonLord' || m.blocksRoad || m.d > stats.priest.reach) continue;
-    m.hp -= Math.min(stats.priest.demonDps * dt, m.hp);
-    if (m.hp <= 0) killMonster(m, 'priest', stats, out);
-  }
-}
-
 /** 이번 간격(p.d → d1) 안의 거리 d에서 기술이 발사선에서 좌우로 벗어난 거리(m). */
 function laneOf(p: Projectile, b: Balance, d1: number): (d: number) => number {
   const d0 = p.d, from = p.lane ?? 0;
@@ -147,8 +136,7 @@ function stepFireball(
     // 아주 큰 것은 한가운데가 아니라 맞은 자리에서 터진다
     const at = lane(hit.d);
     const x = hit.blocksRoad ? at : hit.radius > 10 ? Math.max(at - stats.mage.halfWidth, Math.min(at + stats.mage.halfWidth, hit.x)) : hit.x;
-    const inSanctuary = stats.active.includes('priest') && hit.d <= stats.priest.reach;
-    const damage = p.power * (inSanctuary ? 1 + stats.priest.powerSave : 1);
+    const damage = p.power;
     const spent = hit.hp * stats.mage.cost * powerCostFactor(p, hit, stats);
     explodeAt(hit.d, x, stats.mage.radius, damage, 'mage', p.id, monsters, stats, out, p.slope === 0 ? 0 : projectileHeight(p, hit.d));
     p.d = hit.d;
@@ -175,6 +163,7 @@ export function stepProjectile(
   dt: number, slack: number, out: SimEvent[], relics?: RelicCombat,
 ): void {
   if (!p.alive) return;
+  if (dt <= 0) return;
   const from = p.d, x = p.x, start = out.length;
   relics?.pull(p, monsters, stats, dt, out);
   if (p.giant && p.cls !== 'union') {
@@ -182,6 +171,7 @@ export function stepProjectile(
     stats = { ...stats, [p.cls]: { ...base, halfWidth: base.halfWidth * p.giant,
       ...(p.cls === 'mage' ? { radius: stats.mage.radius * p.giant } : {}) } };
   }
+  const impact = p.power;
   stepShot(p, monsters, stats, b, dt, slack, out);
   if (p.union?.move?.pulse) pulseAlong(p, monsters, stats, out);
   if (p.union && !p.alive && p.blast > 0) {
@@ -190,7 +180,7 @@ export function stepProjectile(
     explodeAt(p.d, p.x, p.union.blastRadius * k, p.blast * k, 'union', p.id, monsters, stats, out, h);
     p.blast = 0;
   }
-  relics?.after(p, from, x, monsters, stats, out, start);
+  relics?.after(p, from, x, monsters, stats, out, start, impact);
 }
 
 /** 합동기가 나아간 만큼 터진다(UnionMove.pulse). */
@@ -244,25 +234,26 @@ function stepShot(
 
   const d0 = p.d;
   const move = p.union?.move;
-  const free = d0 + stats.flightSpeed * (move?.speed ?? 1) * dt;
-  const wave = p.cls === 'priest';
-  // 빛의 물결은 range까지만 닿는다
-  const limit = wave ? Math.min(stats.priest.range, maxShotDistance(b)) : maxShotDistance(b);
-  const end = clipped(p, free) ? Math.max(d0, p.endD) : free;
-  const reason = clipped(p, free) && !(wave && end > limit) ? p.endReason : null;
-  const d1 = wave ? Math.min(end, limit) : end;
+  const free = d0 + shotSpeed(p, stats) * dt;
+  const limit = maxShotDistance(b);
+  const d1 = clipped(p, free) ? Math.max(d0, p.endD) : free;
+  const reason = clipped(p, free) ? p.endReason : null;
   if (p.cls === 'mage') {
     stepFireball(p, monsters, stats, b, d1, slack, out, reason);
     return;
   }
-  const halfWidth = p.union ? p.union.halfWidth * (1 + (p.grown ?? 0)) : stats[p.cls as ClassId].halfWidth;
+  const blade = p.cls === 'sword', arrow = p.cls === 'archer';
+  const pressure = blade ? stats.sword.pressure ?? 0 : 0;
+  const halfWidth = p.union ? p.union.halfWidth * (1 + (p.grown ?? 0))
+    : blade ? bladeWidth(stats, d1) + pressure : arrow ? stats.archer.halfWidth : stats.priest.halfWidth;
+  p.width = halfWidth;
   // 노드로 추가된 양옆은 일반 몬스터에만 무료로 닿는다. 원래 궤도와 보스·결계의 힘 소모는 그대로다.
   const coreWidth = halfWidth / (p.union ? stats.union.size ?? 1 : 1);
   const classFactor = p.cls === 'archer' ? 1 - stats.archer.pierceKeep
     : p.cls === 'union' ? move?.cost ?? b.union.cost
     : p.cls === 'sword' ? 1 - stats.sword.keep : 1;
 
-  const ease = p.cls === 'sword' ? stats.sword.ease ?? 1 : p.cls === 'archer' ? stats.archer.ease ?? 1 : 1;
+  const ease = p.cls === 'sword' || p.cls === 'archer' ? stats[p.cls].ease ?? 1 : 1;
 
   const lane = laneOf(p, b, d1);
   const targets = monsters
@@ -280,15 +271,26 @@ function stepShot(
       meetSeal(p, m, lane(m.d), stats, out);
       return;
     }
-    const mult = (m.demonic ? (p.cls === 'priest' ? stats.priest.demonMult : move?.demon ?? 1) : 1) * relicHitMult(stats.relic, p.id, m);
+    const special = isSpecial(m) || m.type === 'miniboss';
+    const crit = stats.archer.crit ?? 0;
+    const critical = arrow && crit > 0 && roll(p.seed ?? 0, m.id + p.id * 31) < crit;
+    const fringe = pressure > 0 && !m.blocksRoad && Math.abs(m.x - lane(m.d)) > halfWidth - pressure + m.radius;
+    // 검기 한 번의 피해에만 적용한다. 검압은 중앙 판정 폭에 포함하지 않는다.
+    const focus = blade && Math.abs(m.x - lane(m.d)) <= (halfWidth - pressure) / 2 ? stats.sword.center ?? 0 : 0;
+    const distance = blade ? (stats.sword.distance ?? 0) * Math.min(1, Math.max(0, m.d / 120)) : 0;
+    const bonus = blade ? (1 + focus + distance) * (special ? 1 + (stats.sword.crush ?? 0) : 1) * (fringe ? .45 : 1)
+      : arrow ? (critical ? 1.5 + 2 * crit : 1) * (special ? 1 + crit + (stats.archer.crush ?? 0) : 1) : 1;
+    const mult = bonus * (m.demonic ? move?.demon ?? 1 : 1) * relicHitMult(stats.relic, p.id, m);
     const hpBefore = m.hp;
     const damage = Math.min(p.power * mult, hpBefore);
     m.hp = hpBefore - damage;
     const extra = coreWidth < halfWidth && Math.abs(m.x - lane(m.d)) > coreWidth + m.radius && !isSpecial(m);
-    if (!wave && !extra) p.power -= (damage / mult) * classFactor * (m.blocksRoad ? 1 : ease) * powerCostFactor(p, m, stats);
+    // 합동기의 악마 배율만큼 세게 맞고, 힘은 배율로 나눈 만큼만 줄어든다
+    if (!extra) p.power -= (damage / mult) * classFactor * (m.blocksRoad ? 1 : ease) * powerCostFactor(p, m, stats);
     p.d = m.d;
-    p.x = p.lane = lane(m.d);
-    out.push({ type: 'hit', projId: p.id, monsterId: m.id, damage });
+    p.x = lane(m.d);
+    p.lane = p.x;
+    out.push({ type: 'hit', projId: p.id, monsterId: m.id, damage, critical: critical || undefined });
     if (m.hp <= 0) {
       killMonster(m, p.cls, stats, out);
       if (move?.grow) {
@@ -296,7 +298,7 @@ function stepShot(
         p.grown = (p.grown ?? 0) + more;
         p.power += (p.full ?? 0) * more;
       }
-    } else if (extra || (wave && !m.blocksRoad)) {
+    } else if (extra) {
       (p.passed ??= new Set()).add(m.id);     // 못 쓰러뜨려도 지나간다(문지기·결계에는 막힌다)
     } else {
       endProjectile(p, out);
@@ -310,7 +312,8 @@ function stepShot(
   }
 
   p.d = d1;
-  p.x = p.lane = lane(d1);
+  p.x = lane(d1);
+  p.lane = p.x;
   if (reason) endProjectile(p, out, reason);
   else if (d1 >= limit) endProjectile(p, out);
 }
