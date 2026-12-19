@@ -7,6 +7,7 @@ import es from '../../src/data/es.json';
 import pt from '../../src/data/pt-BR.json';
 import tr from '../../src/data/tr.json';
 import ja from '../../src/data/ja.json';
+import nodesData from '../../src/data/nodes.json';
 
 describe('언어 옵션', () => {
   it.each(Object.keys(LANGUAGES))('%s 설정을 저장하고 다시 읽는다', language => {
@@ -44,4 +45,14 @@ describe('언어 옵션', () => {
       }
     });
   }
+
+  it('모든 노드 이름·설명·이정표 설명이 6개 언어에 번역되어 있다', () => {
+    const list = (Array.isArray(nodesData) ? nodesData : (nodesData as any).nodes) as { name: string; desc: string; milestones?: { desc: string }[] }[];
+    for (const [lang, catalog] of Object.entries({ 'zh-CN': zh, de, es, 'pt-BR': pt, tr, ja })) {
+      const cat = catalog as Record<string, string>;
+      for (const n of list) {
+        for (const s of [n.name, n.desc, ...(n.milestones ?? []).map(m => m.desc)]) expect(cat[s], lang + ': ' + s).toBeTruthy();
+      }
+    }
+  });
 });
