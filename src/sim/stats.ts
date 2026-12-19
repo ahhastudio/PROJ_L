@@ -56,6 +56,22 @@ const BODY = 0.5;
 
 const OP_ORDER = ['add', 'mul', 'set'] as const;
 
+/** Pierce 갈래의 뿌리 노드. 이것과 그 아래 노드는 합쳐지기 전 Multishot 가벼운 화살의 폭·관통에 붙지 않는다. */
+const PIERCE_ROOT = 'archer_keep';
+const TRUNK_KEYS = ['archer.halfWidth', 'archer.pierceKeep'] as const;
+
+/** PIERCE_ROOT와 그것을 (거쳐) 요구하는 노드 id */
+function pierceSubtree(data: GameData): Set<string> {
+  const out = new Set([PIERCE_ROOT]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const n of data.nodes) {
+      if (!out.has(n.id) && n.requires.some((r) => out.has(r))) { out.add(n.id); grew = true; }
+    }
+  }
+  return out;
+}
+
 export function computeStats(progress: Progress, data: GameData): PartyStats {
   const c = data.classes;
   const v: Record<StatKey, number> = {
@@ -92,17 +108,25 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
       .map((m) => ({ id: `${node.id}@${m.level}`, effects: m.effects, level: 1 }))),
     ...ownedRelics(progress, data).map((r) => ({ id: r.id, effects: r.effects, level: 1 })),
   ];
+  // 줄기: Pierce 갈래 노드를 뺀 궁수 반폭·관통(합쳐지기 전 Multishot 가벼운 화살용)
+  const pierceNodes = pierceSubtree(data);
+  const trunk: Record<(typeof TRUNK_KEYS)[number], number> = { 'archer.halfWidth': v['archer.halfWidth'], 'archer.pierceKeep': v['archer.pierceKeep'] };
+  const apply = (into: Record<string, number>, key: string, op: (typeof OP_ORDER)[number], value: number, level: number): void => {
+    if (op === 'add') into[key] += value * level;
+    else if (op === 'mul') into[key] *= value ** level;
+    else into[key] = value;
+  };
   for (const op of OP_ORDER) {
     for (const node of sources) {
       const level = node.level;
       if (level < 1) continue;
+      const inPierce = pierceNodes.has(node.id.split('@')[0]);
       for (const e of node.effects) {
         if (e.op !== op) continue;
         if (!(e.stat in v)) throw new Error(`알 수 없는 능력치: ${e.stat} (${node.id})`);
         const key = e.stat as StatKey;
-        if (op === 'add') v[key] += e.value * level;
-        else if (op === 'mul') v[key] *= e.value ** level;
-        else v[key] = e.value;
+        apply(v, key, op, e.value, level);
+        if (!inPierce && (TRUNK_KEYS as readonly string[]).includes(key)) apply(trunk, key, op, e.value, level);
       }
     }
   }
@@ -132,6 +156,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
       power: v['sword.power'], halfWidth: v['sword.halfWidth'], keep: Math.min(SAVE_CAP, v['sword.keep']), ease: ease(c.sword.halfWidth, v['sword.halfWidth']) },
     archer: { draw: v['archer.draw'], crush: v['archer.crush'], crit: v['archer.crit'],
       power: v['archer.power'], halfWidth: v['archer.halfWidth'], pierceKeep: Math.min(SAVE_CAP, v['archer.pierceKeep']), ease: ease(c.archer.halfWidth, v['archer.halfWidth']),
+      trunk: { halfWidth: trunk['archer.halfWidth'], pierceKeep: Math.min(SAVE_CAP, trunk['archer.pierceKeep']), ease: ease(c.archer.halfWidth, trunk['archer.halfWidth']) },
       mode: progress.archerMode === 'multi' && multi ? 'multi' : 'pierce', merged: multi && (progress.levels.archer_final ?? 0) >= 5,
       arrows: Math.round(v['archer.arrows']), fanDeg: v['archer.fan'], volley: v['archer.volley'], focus: v['archer.focus'], homing: v['archer.homing'],
       ricochet: Math.round(v['archer.ricochet']), speed: v['archer.speed'], sway: v['archer.sway'], firstCrit: v['archer.firstCrit'] > 0,

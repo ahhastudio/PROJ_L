@@ -278,6 +278,8 @@ export interface PartyStats {
    * speed·sway: 화살 속도·조준 흔들림 배율. critBurst: 치명타 별 반지름(m). bossPin: 보스에 박혀 지속 피해(초).
    */
   archer: { power: number; halfWidth: number; pierceKeep: number; ease?: number;
+    /** 줄기 반폭·관통·ease: Pierce 갈래 노드(Pointy Tip·Zigzag Flight 등)를 뺀 값. 합쳐지기 전 Multishot 가벼운 화살이 쓴다. 없으면 위의 값. */
+    trunk?: { halfWidth: number; pierceKeep: number; ease: number };
     crit?: number; draw?: number; crush?: number;
     mode: ArcherMode; merged: boolean; arrows: number; fanDeg: number; volley: number; focus: number; homing: number; ricochet: number;
     speed: number; sway: number; firstCrit: boolean; smallKeep: number; killRefund: number; afterimage: number;

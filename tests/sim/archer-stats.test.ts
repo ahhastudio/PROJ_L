@@ -38,6 +38,20 @@ describe('궁수 노드 개편', () => {
     expect(stats({ archer_unlock: 1, archer_wide: 10 }).archer.halfWidth).toBeCloseTo(3.3);
   });
 
+  it('trunk (unmerged volley) width and keep leave out Pierce-branch nodes', () => {
+    const base = stats({ archer_unlock: 1 }).archer;
+    expect(base.trunk).toEqual({ halfWidth: 0.5, pierceKeep: 0.1, ease: 1 });
+    const pierced = stats({ archer_unlock: 1, archer_power: 4, archer_keep: 10, archer_wide: 10 }).archer;
+    expect(pierced.halfWidth).toBeCloseTo(3.3);
+    expect(pierced.pierceKeep).toBeCloseTo(0.1 + 0.42);
+    expect(pierced.trunk).toEqual({ halfWidth: 0.5, pierceKeep: 0.1, ease: 1 });
+    // New String 10레벨의 +0.3은 줄기 보너스라 가벼운 화살에도 붙는다
+    const strung = stats({ archer_unlock: 1, archer_power: 10, archer_wide: 10 }).archer;
+    expect(strung.trunk!.halfWidth).toBeCloseTo(0.8);
+    expect(strung.trunk!.ease).toBeLessThan(1);
+    expect(strung.trunk!.ease).toBeGreaterThan(strung.ease!);
+  });
+
   it('기본값: 화살 3발, 부채꼴 12도, 보조 화살 위력 0.45, 나머지 0/1/false', () => {
     const a = stats({ archer_unlock: 1 }).archer;
     expect(a).toMatchObject({
