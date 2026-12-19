@@ -39,8 +39,8 @@ describe('하나의 유한한 세계', () => {
     expect(field.size).toBeGreaterThan(2000);
     killMonster(guests[0], 'sword', stats, []);
     for (let i = 0; i < 80; i++) v.step(.1, 0, 11.5, 0, false, false);
-    // 죽은 자리는 되살아나지 않는다. 새 개체는 들판에서 무리째 걸어온다.
-    expect(v.guests[0].monster.alive).toBe(false);
+    // 죽은 개체는 되살아나지 않는다. 빈자리에는 들판에서 새 개체가 걸어온다.
+    expect(guests[0].alive).toBe(false);
     expect(w.remaining).toBe(WORLD_TOTAL - 1);
     expect(w.alive(guests[0].worldId!)).toBe(false);
   });

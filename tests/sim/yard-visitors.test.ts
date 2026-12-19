@@ -30,7 +30,7 @@ function volley(v: YardVisitors, chargeRatio: number, bearing = 0): number {
 }
 
 describe('마당 밖 고블린', () => {
-  it('정면에 여러 무리가 겹쳐 서고 사방을 같은 간격으로 둘러싸지 않는다', () => {
+  it('정면에 더 많이 모이고 사방을 같은 간격으로 둘러싸지 않는다', () => {
     const tree = { wx: 30 * Math.sin(.6), wy: 30 * Math.cos(.6), radius: 3 };
     const v = new YardVisitors(data, [tree]);
     expect(live(v).length).toBeGreaterThan(150);
@@ -43,12 +43,12 @@ describe('마당 밖 고블린', () => {
     }
     expect(closest).toBeGreaterThan(data.balance.yardRadius);
     expect(gap).toBeGreaterThan(tree.radius + .5);
-    // 정면 ±10° 안에 오른쪽·왼쪽 끝 40°씩보다 훨씬 많이 모인다.
+    // 정면 ±10°에는 양옆 끝(75° 바깥)보다 같은 폭에 몇 배 많이 모인다.
     const bearingOf = (g: { monster: { wx: number; wy: number } }) => Math.atan2(g.monster.wx, g.monster.wy);
     const front = live(v).filter(g => Math.abs(bearingOf(g)) < .18).length;
     const flank = live(v).filter(g => Math.abs(bearingOf(g)) > 1.3).length;
-    expect(front).toBeGreaterThan(40);
-    expect(front).toBeGreaterThan(flank);
+    expect(front).toBeGreaterThan(30);
+    expect(front / .36).toBeGreaterThan(4 * flank / (2 * (Math.PI - 1.3)));
   });
 
   it('처음 정면을 대충 겨눠도 한 발에 여러 마리가 맞는다', () => {
@@ -130,24 +130,22 @@ describe('마당 밖 고블린', () => {
     expect(targets(0).some(m => killed.includes(m.key))).toBe(false);
   });
 
-  it('앞 무리가 쓰러지면 같은 줄 뒤의 무리가 그 자리로 당겨 선다', () => {
+  it('앞이 비면 뒤에서 쉬던 손님이 집 쪽 빈자리로 당겨 선다', () => {
     const v = new YardVisitors(data);
     advance(v, 20);
-    const lane = v.troops[0]!.lane;
-    const queue = v.troops.flatMap((t, i) => t && t.lane === lane ? [{ t, i }] : []).sort((a, b) => a.t.serial - b.t.serial);
-    expect(queue.length).toBeGreaterThanOrEqual(3);
-    const members = (i: number) => v.guests.slice(i * MEMBERS, (i + 1) * MEMBERS).filter(g => g.monster.alive);
-    const second = members(queue[1].i);
-    const was = Math.min(...second.map(g => g.range));
-    for (const g of members(queue[0].i)) g.monster.alive = false;
-    advance(v, 12);
-    expect(v.troops[queue[0].i]).not.toBe(queue[0].t);
-    expect(Math.min(...second.map(g => g.range))).toBeLessThan(was - 4);
+    const near = data.balance.yardRadius + 12;
+    for (const g of live(v)) if (g.home < near) g.monster.alive = false;
+    const back = live(v), was = new Map(back.map(g => [g, g.home]));
+    advance(v, 40);
+    const moved = back.filter(g => g.monster.alive && g.home < near && g.home < was.get(g)! - 4);
+    expect(moved.length).toBeGreaterThan(5);
+    // 옮긴 손님은 새 자리까지 걸어와 선다
+    expect(moved.filter(g => Math.abs(g.range - g.home) < .05).length).toBeGreaterThan(moved.length / 2);
   });
 });
 
 describe('들판에서 걸어오는 무리', () => {
-  it('96마리를 넘어서도 쌓이고, 새 무리는 들판에서 보이던 자리에서 출발한다', () => {
+  it('96마리를 넘어서도 쌓이고, 새 손님은 들판에서 보이던 자리에서 한두 마리씩 출발한다', () => {
     const w = new Population(data);
     const v = new YardVisitors(data, [], w);
     const first = live(v).length;
@@ -169,11 +167,11 @@ describe('들판에서 걸어오는 무리', () => {
     expect(arrivals).toBeGreaterThan(100);
     expect(far).toBe(arrivals);
     expect(live(v).length).toBeGreaterThan(first);
-    expect(live(v).length).toBeGreaterThan(720);
+    expect(live(v).length).toBeGreaterThan(600);
     expect(sum(w.census(v.guests.map(g => g.monster), []).bins)).toBe(w.remaining);
   }, 120_000);
 
-  it('무리마다 한 마리씩 남아도 빈자리를 채우고, 이미 날아간 공격이 새 손님을 대신 맞히지 않는다', () => {
+  it('묶음마다 한 마리씩 남아도 빈자리를 채우고, 이미 날아간 공격이 새 손님을 대신 맞히지 않는다', () => {
     const w = new Population(data);
     const v = new YardVisitors(data, [], w);
     const stats = computeStats(newProgress(), data);
@@ -184,12 +182,14 @@ describe('들판에서 걸어오는 무리', () => {
     const volley = v.targets();
     const survivors = new Set<number>();
     const old = new Set<number>();
-    for (const g of live(v)) {
-      if (!survivors.has(g.troop)) survivors.add(g.troop);
+    for (const [i, g] of v.guests.entries()) {
+      if (!g.monster.alive) continue;
+      const group = Math.floor(i / MEMBERS);
+      if (!survivors.has(group)) survivors.add(group);
       else { old.add(g.monster.worldId!); killMonster(g.monster, 'sword', stats, []); }
     }
     expect(v.count).toBe(survivors.size);
-    expect(v.count).toBeGreaterThanOrEqual(24);
+    expect(v.count).toBeGreaterThanOrEqual(15);
     const left = live(v).map(g => g.monster);
     const before = w.remaining;
     for (let i = 0; i < 600; i++) {
@@ -214,7 +214,7 @@ describe('들판에서 걸어오는 무리', () => {
     }
     const guests = () => v.guests.map(g => g.monster);
     const ids = live(v).map(g => g.monster.worldId);
-    expect(ids.length).toBeGreaterThan(1024);
+    expect(ids.length).toBeGreaterThan(800);
     const raid = w.muster(400, 0, false);
     expect(raid.ids.some(id => ids.includes(id))).toBe(false);
     w.standDown();

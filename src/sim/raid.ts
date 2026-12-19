@@ -1,5 +1,6 @@
 import { CELL, FloodGrid, FloodHorde, SIDE, pickRaidMap, type FloodSetup } from './flood';
 import { RelicCombat, relicReach } from './relic-combat';
+import { launchBoost } from './relics';
 import { companions } from './companions';
 import { ALL_INSTANCES, classOf, copies, copyOf, hasFacing, instanceKey, itemOf, normalizeKey, ownedInstances } from './instances';
 import { toWorld } from './field';
@@ -426,7 +427,7 @@ export class RaidSim {
       out.push({ type: 'sanctuary', reach: stats.priest.reach });
     }
     for (const s of this.schedule.splice(0)) {
-      const shot = this.launch(s.cls, { ...s.launch, pitch: 0 }, s.stats, out, s.union);
+      const shot = this.launch(s.cls, { ...s.launch, pitch: 0, boost: launchBoost(stats.relic, s.launch.chargeRatio, false, this.shotNo) }, s.stats, out, s.union);
       this.relics.launch(shot, this.shotNo++, stats, () => this.nextProjId++, this.projectiles, out);
     }
     this.relics.knights(stats, dt, this.bearing, b.yardRadius - 2, out);
@@ -669,7 +670,7 @@ export class RaidSim {
       this.searching.delete(cls);
       const m = aim.m;
       this.wait[cls] += r.companionInterval * stats.house.tower;
-      const p = this.launch(cls, { ox: at.x, oy: at.y, bearing: Math.atan2(m.wx - at.x, m.wy - at.y), chargeRatio: 0, pitch: 0 }, stats, out);
+      const p = this.launch(cls, { ox: at.x, oy: at.y, bearing: Math.atan2(m.wx - at.x, m.wy - at.y), chargeRatio: 0, pitch: 0, boost: stats.relic?.boostAuto ?? 1 }, stats, out);
       p.power *= r.companionPower * (aim.inArc ? r.aim.power : 1);
       this.reach.set(p.id, r.companionRange[cls]);
     }
