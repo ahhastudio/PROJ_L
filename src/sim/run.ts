@@ -87,13 +87,18 @@ export class RunSim {
   private readonly mine: Monster | undefined;
   private mineHp = 0;
 
+  private readonly stats: PartyStats;
+
   constructor(
     private readonly data: GameData,
-    private readonly stats: PartyStats,
+    stats: PartyStats,
     readonly monsters: Monster[],
     private readonly launch: Launch,
     unionMembers: readonly ClassId[] = [],
   ) {
+    // 동료 궁수는 주인공의 궁수 유형·보너스 없이 평범한 관통 화살을 쏜다(New String 5의 빠른 화살도 주인공 것)
+    if (launch.companion && stats.main === 'archer') stats = { ...stats, archer: { ...stats.archer, mode: 'pierce', merged: false, speed: 1 } };
+    this.stats = stats;
     this.union = findUnion(unionMembers, data);
     // 원본은 화면·이벤트 ID용으로 보존한다. 폭발·연쇄·잔상도 같은 충돌 대상만 본다.
     const canClaim = !launch.auto && (launch.chargeRatio >= 1 || !!this.union);
@@ -103,7 +108,7 @@ export class RunSim {
     this.mineHp = this.mine?.hp ?? 0;
     this.flying = [this.union ? 'union' : stats.main];
     if (this.volleys()) this.archerHits = new Map();
-    if (!this.union && stats.main === 'archer') this.archer = new ArcherRun(() => this.nextProjId++);
+    if (!this.union && !launch.companion && stats.main === 'archer') this.archer = new ArcherRun(() => this.nextProjId++);
     let maxRadius = fieldBody(data);
     for (const m of monsters) maxRadius = Math.max(maxRadius, m.radius);
     // 튕긴 화살은 ricochetReach 안의 몬스터를 찾는다

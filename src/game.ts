@@ -1062,7 +1062,7 @@ export class Game {
   private companionAttack(cls: ClassId, ox: number, oy: number, bearing: number): void {
     if (this.companionRuns.length >= MAX_COMPANION_RUNS) return;
     const stats: PartyStats = { ...this.stats, main: cls, goldMult: this.stats.goldMult * this.data.balance.idle.rate };
-    const launch: Launch = { auto: true, ox, oy, bearing, chargeRatio: this.stats.autoCharge ?? AUTO_FIRE_RATIO, pitch: 0 };
+    const launch: Launch = { auto: true, companion: true, ox, oy, bearing, chargeRatio: this.stats.autoCharge ?? AUTO_FIRE_RATIO, pitch: 0 };
     const sim = this.worldRun(launch, stats, [], this.progress.landmarksDone, ordinaryTarget);
     this.companionRuns.push({ run: this.yardRunState(sim, launch, stats), stepper: new FixedStepper(1 / this.data.balance.simHz, MAX_STEPS_PER_FRAME) });
   }
