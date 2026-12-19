@@ -3,7 +3,7 @@ import { GAME_DATA } from '../../src/sim/data';
 import { corridorMonsters } from '../../src/sim/field';
 import { RunSim, shotCorridorHalf } from '../../src/sim/run';
 import { RaidSim } from '../../src/sim/raid';
-import { computeStats } from '../../src/sim/stats';
+import { computeStats, ARCHER_DEFAULTS } from '../../src/sim/stats';
 import { buyNode, canBuy, newProgress, nodeCost, nodePrice } from '../../src/sim/progress';
 import { UnionPick, fourAwake, canJoin, cooldownLeft, findUnion, openBeasts, startCooldowns, tickCooldowns, unionPower } from '../../src/sim/unions';
 import { chargeMult } from '../../src/sim/aim';
@@ -61,7 +61,7 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
   return {
     active: ['sword', 'archer', 'mage', 'priest'], main: 'sword', chargeTime: 1.5, sway: 0, flightSpeed: 1000, goldMult: 1, autoFire: false,
     sword: { power: 30, halfWidth: 2.5, keep: 0 },
-    archer: { power: 60, halfWidth: 0.5, pierceKeep: 0.5 },
+    archer: { ...ARCHER_DEFAULTS, power: 60, halfWidth: 0.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 0.5, radius: 4, cost: 6 },
     priest: { power: 100, halfWidth: 3 },
     union: { power: 1, cooldownMult: 1 },

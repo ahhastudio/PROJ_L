@@ -5,7 +5,7 @@ import { createProjectile, stepProjectile } from '../../src/sim/projectiles';
 import { castleAim } from '../../src/sim/unions';
 import { RelicCombat } from '../../src/sim/relic-combat';
 import { RunSim } from '../../src/sim/run';
-import { computeStats } from '../../src/sim/stats';
+import { computeStats, ARCHER_DEFAULTS } from '../../src/sim/stats';
 import { newProgress } from '../../src/sim/progress';
 import { CLASS_ORDER } from '../../src/sim/types';
 import type { Attacker, ClassId, Launch, Monster, PartyStats, SimEvent } from '../../src/sim/types';
@@ -20,7 +20,7 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
   return {
     active: ['sword'], main: 'sword', chargeTime: 1.5, sway: 0, flightSpeed: 1000, goldMult: 1, autoFire: false,
     sword: { power: 30, halfWidth: 2.5, keep: 0 },
-    archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
+    archer: { ...ARCHER_DEFAULTS, power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 2, radius: 4, cost: 6 },
     priest: { power: 100, halfWidth: 3 },
     union: { power: 1, cooldownMult: 1 },
@@ -268,8 +268,8 @@ describe('영웅별 기술', () => {
 
   it('궁수의 범위를 키워도 직선으로 한 발만 쏘고 범위 밖으로 튕기지 않는다', () => {
     const s = computeStats({ ...newProgress(), main: 'archer', levels: { archer_unlock: 1, archer_wide: 10 } }, data);
-    expect(s.archer.halfWidth).toBeCloseTo(16);
-    const line = [-15, 0, 15, 18].map(x => mk(80, 1, { x, wx: x, wy: 80 }));
+    expect(s.archer.halfWidth).toBeCloseTo(3.3);
+    const line = [-3, 0, 3, 4].map(x => mk(80, 1, { x, wx: x, wy: 80 }));
     const { events, sim } = play(s, line);
     expect(sim.projectiles).toHaveLength(1);
     expect(count(events, 'kill')).toBe(3);
@@ -277,12 +277,12 @@ describe('영웅별 기술', () => {
     expect(sim.projectiles[0].x).toBe(0);
   });
 
-  it('번개 화살의 위력, 관통, 완충과 구조물 강화는 한 발에 적용된다', () => {
+  it('화살의 위력, 관통, 완충과 구조물 강화는 한 발에 적용된다', () => {
     const s = computeStats({ ...newProgress(), main: 'archer', levels: {
-      archer_unlock: 1, archer_fletch: 2, archer_through: 2, archer_overcharge: 10, archer_breaker: 10,
+      archer_unlock: 1, archer_fletch: 2, archer_keep: 2, archer_overcharge: 10, archer_breaker: 10,
     } }, data);
-    expect(s.archer.power).toBeCloseTo(data.classes.archer.power * 1.15 ** 2);
-    expect(s.archer.pierceKeep).toBeCloseTo(data.classes.archer.pierceKeep + .1);
+    expect(s.archer.power).toBeCloseTo(data.classes.archer.power * 1.183 ** 2);
+    expect(s.archer.pierceKeep).toBeCloseTo(data.classes.archer.pierceKeep + .084);
     const full = createProjectile(1, 'archer', FULL, s, b, 0).power;
     expect(full).toBeCloseTo(s.archer.power * 1.5);
     const wall = mk(10, 2 * full, { blocksRoad: true, wy: 10 });
