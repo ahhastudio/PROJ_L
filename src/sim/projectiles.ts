@@ -1,7 +1,7 @@
 import type { RelicCombat } from './relic-combat';
 import { bladeWidth, shotSpeed } from './techniques';
 import { chargeMult } from './aim';
-import { isSpecial, maxShotDistance } from './field';
+import { WONDER_PREFIX, isSpecial, maxShotDistance } from './field';
 import { scatter, sizedUnion } from './union-moves';
 import { greedMult, relicHitMult, roll } from './relics';
 import { fourAwake, unionPower } from './unions';
@@ -348,10 +348,11 @@ function stepShot(
   return false;
 }
 
-/** 구조물: 보스·문지기·결계·마왕(령)이 아닌 특별 대상(성·랜드마크·볼거리 등). */
+/** 한 방에 부술 수 있는 구조물: 보스·문지기·결계·마왕(령)이 아닌 특별 대상. 인간 성·볼거리·랜드마크는 한 방에 부서지지 않는다. */
 function structure(m: Monster): boolean {
   return isSpecial(m) && !m.boss && !m.blocksRoad && m.type !== 'miniboss' && m.type !== 'gatekeeper' && m.type !== 'barrier' &&
-    m.type !== 'demonLord' && !m.key.startsWith('lord');
+    m.type !== 'demonLord' && !m.key.startsWith('lord') &&
+    m.type !== 'humanCastle' && !m.key.startsWith(WONDER_PREFIX) && !m.key.startsWith('landmark:');
 }
 
 /** Pierce 갈래 화살이 한 번 맞힌 뒤: 치명타 별(Deadeye 5), 잔상(Zigzag Flight 10), 보스에 박힘(Siege Arrow 10). */
