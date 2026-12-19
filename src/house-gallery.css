@@ -1,0 +1,78 @@
+* { box-sizing: border-box }
+:root { --ink: #302333; --gold: #ffd251; --paper: #fff8df }
+body {
+  margin: 0; color: var(--ink); font: 700 16px/1.3 system-ui, sans-serif;
+  background: radial-gradient(#62433820 1px, transparent 1.4px) 0 0 / 6px 6px, #efdfba;
+}
+main { width: min(1440px, 95%); margin: 0 auto; padding: 3vh 0 }
+header, h1, .views, .states { display: flex; align-items: center; gap: 10px }
+header { justify-content: space-between; margin-bottom: 20px }
+h1, h2, h3, p { margin: 0 }
+h1 { font-size: clamp(20px, 2.6vw, 38px); font-weight: 1000; letter-spacing: -.06em }
+i { font: italic 1000 .74em/1 Arial,sans-serif; color: var(--gold); background: var(--ink);
+  padding: .32em .52em; transform: rotate(-3deg); letter-spacing: -.03em; border-radius: 5px }
+button, a {
+  border: 2px solid var(--ink); border-radius: 8px; background: var(--paper);
+  color: inherit; cursor: pointer; text-decoration: none; text-align: center;
+  padding: .6em .8em; font: inherit; white-space: nowrap; box-shadow: 0 3px var(--ink)
+}
+button[aria-pressed=true] { background: var(--gold); box-shadow: inset 0 -3px #d5972e }
+@media (hover: hover) { button:hover, a:hover { background-color: #ffe7a2; transform: translateY(-2px) } }
+button:active, a:active { transform: translateY(2px) }
+:focus-visible { outline: 3px solid #1968dc; outline-offset: 2px }
+.layout { display: grid; grid-template-columns: 1fr clamp(350px,31vw,480px); gap: 20px }
+section, aside {
+  background: var(--paper); border: 3px solid; border-radius: 16px;
+  overflow: hidden; box-shadow: 3px 5px var(--ink); min-width: 0
+}
+section { display: flex; flex-direction: column }
+.scene { position: relative; background: #a6ddec; flex: 1; min-height: clamp(440px, 71vh, 850px) }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab }
+canvas:active { cursor: grabbing }
+#status { position: absolute; inset: 0; background: var(--paper); z-index: 1; text-align: center; align-content: center }
+h2 { position: absolute; left: 14px; top: 16px; font-size: clamp(18px, 1.6vw, 24px);
+  color: var(--paper); background: var(--ink); padding: 5px 14px; transform: rotate(-2deg); pointer-events: none }
+h2 b { font-style: italic; color: var(--gold); margin-right: 5px }
+.states { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); gap: 6px }
+.views { justify-content: center; border-top: 3px solid; padding: 13px 5px 16px; gap: 6px }
+.views button { font-size: 15px }
+#spin { margin-left: 8px; background-color: #bcead4 }
+#spin[aria-pressed=true] { background-color: var(--gold) }
+aside { padding: 16px; align-content: center }
+h3 { margin-bottom: 12px; font-size: 22px; letter-spacing: -.06em }
+#homes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 8px }
+#homes button { padding: 0 0 7px; overflow: hidden; font-size: clamp(13px, 1.07vw, 17px) }
+#homes button::before {
+  display: block; content: ''; aspect-ratio: 1; margin-bottom: 6px;
+  background: url('./ui/title/homes.webp') var(--pos) center / auto 100% no-repeat;
+  border-bottom: 2px solid var(--ink)
+}
+#homes [aria-pressed=true] { outline: 3px solid #f18a26; outline-offset: 0 }
+p { font-size: 14px; color: #6e5547; margin-top: 19px; text-align: center }
+@media (max-width: 980px) {
+  .layout { grid-template-columns: 1fr; gap: 14px }
+  main { max-width: 740px; padding: 14px 0 24px }
+  .scene { min-height: min(92vw, 65svh) }
+  aside { padding: 12px }
+  #homes { grid-template-columns: repeat(3,1fr) }
+  #homes button::before { aspect-ratio: auto; height: clamp(64px, 17vw, 110px); background-color: #f2e7c3;
+    width: clamp(64px, 17vw, 110px); margin: 0 auto 3px; border: 0 }
+  #homes button { padding: 4px 0; font-size: 14px }
+}
+@media (max-width: 550px) {
+  header { margin-bottom: 12px }
+  h2 { top: 10px; left: 10px; font-size: 15px }
+  h3 { font-size: 17px; margin-bottom: 9px }
+  .states { bottom: 10px }
+  .views { gap: 4px; padding: 9px 4px 12px }
+  #spin { margin-left: 0 }
+  button, .views button, a { font-size: clamp(11px, 3.3vw, 14px); padding: 8px 1.6vw }
+  p { font-size: 12px }
+}
+@media (max-width: 550px) {
+  h3, aside p { display: none }
+  #homes { gap: 9px 6px }
+  #homes button { font-size: 12px }
+  #homes button::before { height: min(16vw, 7.2svh); width: min(16vw, 7.2svh) }
+  .scene { min-height: min(93vw, 41svh) }
+}

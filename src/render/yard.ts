@@ -1,3 +1,5 @@
+import type { HouseSkin } from '../options';
+import { preloadHomes } from './prop-assets';
 import { ILLUSTRATED } from './art-direction';
 // 마당: 한가운데 집, 둘레 둥근 울타리와 정북 문, 문에서 울타리 문까지 오솔길, 사방에 흩어진 소품.
 // 카메라와 파티 사이를 가리는 것(집·나무·소품·울타리 칸)은 흐려진다: 집은 반투명, 나머지는 사라진다.
@@ -64,6 +66,7 @@ function fadablesOf(root: THREE.Object3D): Fadable[] {
 export class Yard {
   private readonly faders: Fader[] = [];
   private readonly house: Fader;
+  private skin: HouseSkin = 'original';
   readonly repairs = new YardRepairs(house());
   /** 집 옆에 쌓아 둔 유물 */
   private readonly relics = new RelicPile();
@@ -237,10 +240,25 @@ export class Yard {
     h.root.visible = !this.houseInside && h.alpha > 0.02;
   }
 
+  async setHouseSkin(skin: HouseSkin): Promise<void> {
+    if (skin === this.skin) return;
+    this.skin = skin;
+    if (skin !== 'original') await preloadHomes();
+    // 읽는 중 옵션을 다시 바꿔도 마지막으로 선택한 집만 붙인다.
+    if (skin !== this.skin) return;
+    if (!this.repairs.setSkin(skin)) {
+      this.skin = 'original';
+      this.repairs.setSkin('original');
+    }
+    const h = this.house;
+    h.parts = fadablesOf(h.root);
+    this.fade(h, h.alpha, true);
+  }
+
   private houseInside = false;
 
-  private fade(f: Fader, alpha: number): void {
-    if (alpha === f.alpha) return;
+  private fade(f: Fader, alpha: number, force = false): void {
+    if (!force && alpha === f.alpha) return;
     f.alpha = alpha;
     const faded = alpha < 0.999;
     // 다 사라졌으면 그리지 않는다(투명 재질의 정렬·외곽선이 남지 않게)

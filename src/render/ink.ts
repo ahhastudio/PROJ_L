@@ -101,7 +101,7 @@ const PAINT = /* glsl */ `
     vec3 eye = normalize(vViewPosition);
     // 축을 갈아타지 않고 물체 좌표에 비스듬히 투영해 둥근 면에서도 획이 이어진다.
     vec2 q = vInkP.xy + vInkP.z * vec2(.74,-.26);
-    #if defined(INK_SKIN) || defined(INK_COTTAGE) || defined(USE_MAP)
+    #if defined(INK_SKIN) || defined(INK_COTTAGE) || defined(INK_HOME) || defined(USE_MAP)
       float stroke = .5;
     #else
       float stroke = detail > .0 ? inkNoise(vInkP * 3.7) : .5;
@@ -122,7 +122,7 @@ const PAINT = /* glsl */ `
     #ifndef USE_MAP
       outgoingLight += vec3(.39,.26,.105) * rim;
       // 피부와 회벽은 명암 면으로만 읽히게 하고 깊은 옷 주름에만 가는 펜 선을 남긴다.
-      #if !defined(INK_SKIN) && !defined(INK_COTTAGE) && !defined(INK_HAIR)
+      #if !defined(INK_SKIN) && !defined(INK_COTTAGE) && !defined(INK_HOME) && !defined(INK_HAIR)
         vec2 pen = mat2(.84,-.54,.54,.84)*q;
         outgoingLight *= 1. - .18 * nib(pen * 8.,.085) * detail * occlusion;
       #endif

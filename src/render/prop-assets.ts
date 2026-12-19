@@ -59,3 +59,18 @@ async function loadFile(url: string, load: Load): Promise<void> {
     clearTimeout(timer);
   }
 }
+
+// 기본 집으로 플레이할 때는 추가 주택 묶음을 요청하지 않는다.
+let homes: Promise<void> | undefined;
+export function preloadHomes(load: Load = url => new GLTFLoader().loadAsync(url)): Promise<void> {
+  return homes ??= loadFile(assetDir() + 'homes.glb', load).then(() => {
+    if (!baked.has('homeIntact')) homes = undefined;
+  });
+}
+
+// 주택 전시에서는 몬스터, 신수, 전투 소품을 내려받지 않는다.
+export async function preloadHouseGallery(): Promise<void> {
+  const loader = new GLTFLoader();
+  await Promise.all([preloadHomes(), ...['lumpy.glb', 'repairs.glb'].map(file =>
+    loadFile(assetDir() + file, url => loader.loadAsync(url)))]);
+}

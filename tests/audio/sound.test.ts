@@ -118,7 +118,7 @@ it('음량이 없던 옵션과 음소거를 유지하며 범위를 벗어난 값
   let data = '{"mouse":0.6,"shake":0}';
   const kv = { getItem: () => data, setItem: (_: string, v: string) => { data = v; }, removeItem: vi.fn() };
   const options = loadOptions(kv);
-  expect(options).toEqual({ language: 'en', mouse: .6, shake: 0, volume: .7, music: .7, ambience: .7, uiVolume: .7 });
+  expect(options).toEqual({ language: 'en', houseSkin: 'original', mouse: .6, shake: 0, volume: .7, music: .7, ambience: .7, uiVolume: .7 });
   saveOptions(kv, { ...options, volume: 0, language: 'zh-CN' });
   expect(loadOptions(kv).language).toBe('zh-CN');
   expect(loadOptions(kv).volume).toBe(0);

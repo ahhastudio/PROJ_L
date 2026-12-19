@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Lazy Hero · 주택 도감</title>
+  <link rel="stylesheet" href="./src/house-gallery.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1><i>LAZY HERO</i> 주택 도감</h1>
+      <a href="./index.html">게임으로 ↗</a>
+    </header>
+    <div class="layout">
+      <section aria-label="주택 미리보기">
+        <div class="scene">
+          <canvas aria-label="드래그로 회전, 휠이나 두 손가락으로 확대 및 축소"></canvas>
+          <div id="status" role="status">마당을 불러오는 중…</div>
+          <h2 aria-live="polite"><b></b> <span></span></h2>
+          <div class="states" role="group" aria-label="주택 상태">
+            <button data-remaining="0" aria-pressed="true">평상시</button>
+            <button data-remaining="10">파손</button>
+            <button data-remaining="4">수리 중</button>
+          </div>
+        </div>
+        <div class="views" role="group" aria-label="카메라">
+          <button data-view="0">정면</button>
+          <button data-view="90">측면</button>
+          <button data-view="180">뒷면</button>
+          <button id="spin" aria-pressed="false">자동 회전</button>
+          <button id="reset">시점 초기화</button>
+        </div>
+      </section>
+      <aside>
+        <h3>주택 스킨</h3>
+        <div id="homes" role="group" aria-label="주택 스킨 선택"></div>
+        <p>게임에서는 옵션에서 주택을 바꿀 수 있어요.</p>
+      </aside>
+    </div>
+  </main>
+  <script type="module" src="./src/house-gallery.ts"></script>
+</body>
+</html>
