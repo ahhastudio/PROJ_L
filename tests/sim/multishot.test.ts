@@ -3,7 +3,7 @@ import { GAME_DATA } from '../../src/sim/data';
 import { createProjectile, stepProjectile } from '../../src/sim/projectiles';
 import { RunSim, shotCorridorHalf } from '../../src/sim/run';
 import { ARCHER_DEFAULTS } from '../../src/sim/stats';
-import { focusMult, homingTurn, spawnVolley, volleyLanes } from '../../src/sim/archer';
+import { VOLLEY_MAX_OFFSET, focusMult, homingTurn, spawnVolley, volleyLanes } from '../../src/sim/archer';
 import type { Launch, Monster, PartyStats, Projectile, RelicStats, SimEvent } from '../../src/sim/types';
 
 const data = GAME_DATA;
@@ -176,10 +176,29 @@ describe('Multishot', () => {
     expect(sim.projectiles[0].power).toBeCloseTo(sim.projectiles[0].full!);
   });
 
-  it('Multishot이면 불러오는 폭이 부채꼴 끝까지 넓어진다', () => {
+  it('보조 화살은 1000m를 날아도 발사선에서 60m + 조향 한계 밖으로 벌어지지 않는다', () => {
+    const stats = mkStats({ fanDeg: 30 });
+    const main = createProjectile(1, 'archer', launch(), stats, b, 0);
+    const [p] = spawnVolley(main, stats, () => 2);
+    p.steer = -0.5;   // 조향까지 같은 쪽으로
+    let widest = 0;
+    while (p.alive && p.d < 1000) {
+      stepProjectile(p, [], stats, b, 1 / 30, 0, []);
+      widest = Math.max(widest, Math.abs(p.lane ?? 0));
+    }
+    expect(p.d).toBeGreaterThanOrEqual(1000);
+    expect(widest).toBeLessThanOrEqual(VOLLEY_MAX_OFFSET + b.steer.limit + 1e-9);
+    expect(widest).toBeCloseTo(VOLLEY_MAX_OFFSET + b.steer.limit);
+  });
+
+  // 지시는 '100m 미만'이었지만 조향 한계 45m + 60m + 반폭 + 몸집 = 106.5m라 그 식으로는 불가능하다: 식 그대로 고정한다.
+  it('Multishot이면 불러오는 폭이 60m 더 넓어지고, 부채꼴을 다 벌려도 조향 한계 + 60m + 반폭 + 몸집에 그친다', () => {
     const pierce = shotCorridorHalf(data, mkStats({ mode: 'pierce' }), []);
     const multi = shotCorridorHalf(data, mkStats(), []);
-    expect(pierce).toBeLessThan(TAN12 * (b.roadLength + b.yardRadius));
-    expect(multi).toBeGreaterThan(b.steer.limit + TAN12 * (b.roadLength + b.yardRadius));
+    expect(multi).toBeGreaterThanOrEqual(b.steer.limit + VOLLEY_MAX_OFFSET);
+    expect(multi).toBeGreaterThan(pierce);
+    const maxed = shotCorridorHalf(data, mkStats({ fanDeg: 12 + 3 * 5, arrows: 8 }), []);
+    expect(maxed).toBe(multi);   // 부채꼴 각도와 상관없다
+    expect(maxed).toBeLessThan(b.steer.limit + VOLLEY_MAX_OFFSET + 10);
   });
 });

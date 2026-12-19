@@ -5,7 +5,7 @@ import { isSpecial, maxShotDistance } from './field';
 import { scatter, sizedUnion } from './union-moves';
 import { greedMult, relicHitMult, roll } from './relics';
 import { fourAwake, unionPower } from './unions';
-import { focusMult } from './archer';
+import { VOLLEY_MAX_OFFSET, focusMult } from './archer';
 import type { Attacker, Balance, ClassId, Launch, Monster, PartyStats, ProjEndReason, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
 
 /** 기술 하나. union이 있으면 그 조합의 합동기(cls는 'union'). */
@@ -106,12 +106,12 @@ export function explodeAt(
 
 /**
  * 이번 간격(p.d → d1) 안의 거리 d에서 기술이 발사선에서 좌우로 벗어난 거리(m).
- * Multishot 화살은 벌어진 기울기(spread)만큼 조향 한계 밖으로도 날아간다.
+ * Multishot 화살은 벌어진 기울기(spread)만큼 조향 한계 밖으로도 날아가되, VOLLEY_MAX_OFFSET까지만 벌어진다.
  */
 function laneOf(p: Projectile, b: Balance, d1: number): (d: number) => number {
   const d0 = p.d, from = p.lane ?? 0, slope = (p.steer ?? 0) + (p.spread ?? 0);
   if (!slope || d1 <= d0) return () => from;
-  const limit = b.steer.limit + Math.abs(p.spread ?? 0) * maxShotDistance(b);
+  const limit = b.steer.limit + (p.spread === undefined ? 0 : VOLLEY_MAX_OFFSET);
   const to = Math.max(-limit, Math.min(limit, from + slope * (d1 - d0)));
   return (d) => from + (to - from) * Math.max(0, Math.min(1, (d - d0) / (d1 - d0)));
 }
