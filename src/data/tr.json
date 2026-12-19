@@ -768,5 +768,11 @@
   "✓ Lv {0}: {1}": "✓ Sv {0}: {1}",
   "Lv {0}: {1}": "Sv {0}: {1}",
   "1 more level: {0}": "1 seviye daha: {0}",
-  "{0} more levels: {1}": "{0} seviye daha: {1}"
+  "{0} more levels: {1}": "{0} seviye daha: {1}",
+  "Multishot arrows": "Çoklu Atış okları",
+  "Fan angle (degrees)": "Yelpaze açısı (derece)",
+  "Volley arrow power": "Salvo oku gücü",
+  "Focus Fire damage": "Odaklı Ateş hasarı",
+  "Homing strength": "Güdüm gücü",
+  "Ricochet strength": "Sekme gücü"
 }

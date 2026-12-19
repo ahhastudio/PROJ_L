@@ -768,5 +768,11 @@
   "✓ Lv {0}: {1}": "✓ Lv {0}: {1}",
   "Lv {0}: {1}": "Lv {0}: {1}",
   "1 more level: {0}": "Noch 1 Stufe: {0}",
-  "{0} more levels: {1}": "Noch {0} Stufen: {1}"
+  "{0} more levels: {1}": "Noch {0} Stufen: {1}",
+  "Multishot arrows": "Multishot-Pfeile",
+  "Fan angle (degrees)": "Fächerwinkel (Grad)",
+  "Volley arrow power": "Salvenpfeil-Kraft",
+  "Focus Fire damage": "Fokusfeuer-Schaden",
+  "Homing strength": "Lenkstärke",
+  "Ricochet strength": "Abprallstärke"
 }

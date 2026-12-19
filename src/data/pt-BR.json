@@ -768,5 +768,11 @@
   "✓ Lv {0}: {1}": "✓ Nv {0}: {1}",
   "Lv {0}: {1}": "Nv {0}: {1}",
   "1 more level: {0}": "Mais 1 nível: {0}",
-  "{0} more levels: {1}": "Mais {0} níveis: {1}"
+  "{0} more levels: {1}": "Mais {0} níveis: {1}",
+  "Multishot arrows": "Flechas do Multitiro",
+  "Fan angle (degrees)": "Ângulo do leque (graus)",
+  "Volley arrow power": "Poder da flecha da rajada",
+  "Focus Fire damage": "Dano do fogo concentrado",
+  "Homing strength": "Força do teleguiamento",
+  "Ricochet strength": "Força do ricochete"
 }
