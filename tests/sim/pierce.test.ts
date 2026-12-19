@@ -138,12 +138,27 @@ describe('Pierce 보너스 효과', () => {
 
   it('structureBreak 1이면 구조물 한 방, 보스·결계는 아니다', () => {
     const stats = mkStats({ structureBreak: 1 });
-    const castle = mk(10, 0, 1e9, { type: 'humanCastle', key: 'castle' });
-    fly(arrow(stats), ids([castle]), stats);
-    expect(castle.alive).toBe(false);
+    const wall = mk(10, 0, 1e9, { type: 'wall', key: 'castle:wall' });
+    fly(arrow(stats), ids([wall]), stats);
+    expect(wall.alive).toBe(false);
     const boss = mk(10, 0, 1e9, { boss: true });
     fly(arrow(stats), ids([boss]), stats);
     expect(boss.alive).toBe(true);
+  });
+
+  it('structureBreak never one-shots the human castle, a wonder or a landmark', () => {
+    const stats = mkStats({ structureBreak: 1 });
+    const targets = [
+      mk(10, 0, 1e9, { type: 'humanCastle', key: 'castle' }),
+      mk(10, 0, 1e9, { type: 'dragon', key: 'wonder:dragon' }),
+      mk(10, 0, 1e9, { type: 'worldTree', key: 'wonder:worldTree' }),
+      mk(10, 0, 1e9, { type: 'portal', key: 'landmark:gate' }),
+    ];
+    for (const t of targets) {
+      const out = fly(arrow(stats), ids([t]), stats);
+      expect(t.alive).toBe(true);
+      expect(hits(out, 0)[0].damage).toBeLessThan(1e9);
+    }
   });
 
   it('bossPin 2: 2초 지속 피해 총량 = 피해 × 0.5, pin 이벤트', () => {
