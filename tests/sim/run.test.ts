@@ -5,7 +5,7 @@ import { createProjectile, killMonster, stepProjectile } from '../../src/sim/pro
 import { ArcherRun } from '../../src/sim/archer';
 import { castleAim } from '../../src/sim/unions';
 import { RelicCombat } from '../../src/sim/relic-combat';
-import { RunSim } from '../../src/sim/run';
+import { RunSim, protectedTarget } from '../../src/sim/run';
 import { computeStats, ARCHER_DEFAULTS } from '../../src/sim/stats';
 import { newProgress } from '../../src/sim/progress';
 import { CLASS_ORDER } from '../../src/sim/types';
@@ -172,15 +172,20 @@ function referenceRun(stats: PartyStats, monsters: Monster[], launch: Launch): S
   let time = 0, launched = 0, nextId = 1;
   // 단독 궁수 판의 보너스 효과(잔상·박힌 화살·Ricochet)도 RunSim과 같은 순서로
   const archer = stats.main === 'archer' ? new ArcherRun(() => nextId++) : undefined;
+  // 손으로 쏜 풀차지: 튕긴 화살은 보호 대상을 빼고 고르고 맞힌다(RunSim과 같게)
+  const open = monsters.filter((m) => !protectedTarget(m, data));
+  if (archer) archer.targets = () => open;
   for (;;) {
     const out: SimEvent[] = [];
     effects.tick(dt, projectiles, stats, out);
-    archer?.tick(dt, (id) => monsters.find((m) => m.id === id), (m, damage, projId) => {
+    const byId = (id: number) => monsters.find((m) => m.id === id);
+    const hurt = (m: Monster, damage: number, projId?: number) => {
       const dealt = Math.min(damage, m.hp);
       m.hp -= dealt;
       if (projId !== undefined) out.push({ type: 'hit', projId, monsterId: m.id, damage: dealt });
       if (m.hp <= 0) killMonster(m, 'archer', stats, out);
-    });
+    };
+    archer?.tick(dt, byId, hurt);
     while (launched < flying.length && time + 1e-9 >= launched * b.launchGap) {
       const p = createProjectile(nextId++, flying[launched], launch, stats, b, 0);
       projectiles.push(p);
@@ -189,13 +194,14 @@ function referenceRun(stats: PartyStats, monsters: Monster[], launch: Launch): S
     }
     const bounced: Projectile[] = [];
     for (const p of projectiles) {
-      const r = stepProjectile(p, monsters, stats, b, dt, 0, out, effects, undefined, archer);
+      const r = stepProjectile(p, p.extra === 'ricochet' ? open : monsters, stats, b, dt, 0, out, effects, undefined, archer);
       if (!r) continue;
       bounced.push(r);
       const toD = r.until ?? r.d;
       out.push({ type: 'ricochet', projId: r.id, fromD: p.d, fromX: p.x, toD, toX: p.x + (r.spread ?? 0) * (toD - p.d) });
     }
     projectiles.push(...bounced);
+    if (archer && launched >= flying.length && !projectiles.some((p) => p.alive)) archer.settle(byId, hurt);
     time += dt;
     const spent = !effects.pending && !archer?.pending && launched >= flying.length && !projectiles.some((p) => p.alive);
     if (spent || time >= b.maxRunSimSeconds) out.push({ type: 'finished' });

@@ -37,7 +37,8 @@ const EPS = 1e-9;
 const LANDMARK_PREFIX = 'landmark:';
 
 // 발사 시점의 조작만 본다. 카메라를 마당에 돌려도 직접 쏜 풀차지의 자격은 유지된다.
-function protectedTarget(m: Monster, data: GameData): boolean {
+/** 포털·성·유물 지점: 보조 화살·튕긴 화살은 맞히지 않는다. */
+export function protectedTarget(m: Monster, data: GameData): boolean {
   if (m.type === 'portal') return true;
   if (m.type === 'humanCastle') return data.relics.some(r => r.source.kind === 'castle');
   if (m.key.startsWith(LANDMARK_PREFIX)) return !!relicFrom('landmark', m.key.slice(LANDMARK_PREFIX.length), data);
@@ -170,12 +171,7 @@ export class RunSim {
 
     this.relics.tick(dt, this.projectiles, this.stats, out);
     // 잔상·박힌 화살: 시계를 이번 간격 끝으로 돌리고 때가 된 피해를 넣는다(이번 간격에 맞힌 것은 그 끝에서부터 잰다)
-    this.archer?.tick(dt, (id) => this.monsters[id], (m, damage, projId) => {
-      const dealt = Math.min(damage, m.hp);
-      m.hp -= dealt;
-      if (projId !== undefined) out.push({ type: 'hit', projId, monsterId: m.id, damage: dealt });
-      if (m.hp <= 0) killMonster(m, 'archer', this.stats, out);
-    });
+    this.archer?.tick(dt, this.byId, this.hurt(out));
     while (this.launched < this.flying.length && this.time + EPS >= this.launched * b.launchGap) {
       const cls = this.flying[this.launched];
       const p = createProjectile(this.nextProjId++, cls, this.launch, this.stats, b, 0, this.union ?? undefined);
@@ -189,6 +185,8 @@ export class RunSim {
 
     const near = this.window(dt);
     let open: Monster[] | undefined;
+    // 튕긴 화살은 보조 화살과 같은 목록(보호 대상 빼고)으로 날므로 표적도 거기서 고른다
+    if (this.archer) this.archer.targets = () => (open ??= this.claims ? near.filter(m => !protectedTarget(m, this.data)) : near);
     const bounced: Projectile[] = [];
     for (const p of this.projectiles) {
       let bounce: Projectile | null;
@@ -212,6 +210,7 @@ export class RunSim {
       }
     }
     this.projectiles.push(...bounced);
+    if (this.archer && this.launched >= this.flying.length && !this.projectiles.some((p) => p.alive)) this.archer.settle(this.byId, this.hurt(out));
     this.time += dt;
     if (this.mine && this.mine.hp < this.mineHp) {
       const m = this.mine;
@@ -237,6 +236,18 @@ export class RunSim {
       out.push({ type: 'finished' });
     }
     return out;
+  }
+
+  private readonly byId = (id: number): Monster | undefined => this.monsters[id];
+
+  /** 잔상·박힌 화살 피해(hit 이벤트는 잔상만) */
+  private hurt(out: SimEvent[]): (m: Monster, damage: number, projId?: number) => void {
+    return (m, damage, projId) => {
+      const dealt = Math.min(damage, m.hp);
+      m.hp -= dealt;
+      if (projId !== undefined) out.push({ type: 'hit', projId, monsterId: m.id, damage: dealt });
+      if (m.hp <= 0) killMonster(m, 'archer', this.stats, out);
+    };
   }
 
   /** 살아 있는 기술 중 가장 큰 d, 없으면 지금까지의 최대 d. */

@@ -84,15 +84,18 @@ export function ricochetReach(ricochet: number): number {
 /**
  * 몬스터에 막혀 힘이 다한 궁수 주 화살(합쳐진 뒤엔 보조 화살도)이 앞쪽 반경 15 + 5 × ricochet m 안 가장 가까운 살아 있는 몬스터 쪽으로
  * 튕겨 나가는 화살. 힘은 full × (0.2 + 0.1 × ricochet), RICOCHET_FLIGHT m를 난다(표적이 더 멀면 표적까지). 튕긴 화살은 다시 튕기지 않는다.
- * 화살은 앞으로만 나아가므로 지금 자리보다 앞(d가 큰) 몬스터만 고른다.
+ * 화살은 앞으로만 나아가므로 지금 자리보다 앞(d가 큰) 몬스터만, 살아 있는 결계·마왕보다 가까운 것만 고른다.
  */
 export function ricochetFrom(p: Projectile, monsters: Monster[], stats: PartyStats, nextId: () => number): Projectile | null {
   const a = stats.archer;
   if (p.cls !== 'archer' || !a.ricochet || !pierceBranch(stats)) return null;
   if (p.extra && !(p.extra === 'volley' && a.merged)) return null;
+  // 살아 있는 결계 너머로는 튕기지 않는다
+  let wall = Infinity;
+  for (const m of monsters) if (m.alive && (m.blocksRoad || m.type === 'demonLord') && m.d > p.d) wall = Math.min(wall, m.d);
   let best: Monster | undefined, reach = ricochetReach(a.ricochet);
   for (const m of monsters) {
-    if (!m.alive || m.blocksRoad || m.type === 'demonLord' || m.d <= p.d || p.passed?.has(m.id)) continue;
+    if (!m.alive || m.blocksRoad || m.type === 'demonLord' || m.d <= p.d || m.d >= wall || p.passed?.has(m.id)) continue;
     const dist = Math.hypot(m.d - p.d, m.x - p.x);
     if (dist <= reach) { best = m; reach = dist; }
   }
@@ -121,6 +124,9 @@ export class ArcherRun {
   private readonly afterimages: Afterimage[] = [];
   private readonly pins: Pin[] = [];
 
+  /** 튕긴 화살이 맞힐 수 있는 몬스터(RunSim이 이번 간격의 목록을 준다. 없으면 맞힌 화살이 본 목록). */
+  targets?: () => Monster[];
+
   constructor(readonly nextId: () => number) {}
 
   /** 아직 들어갈 잔상·박힌 화살 피해가 있다. */
@@ -134,6 +140,19 @@ export class ArcherRun {
 
   pin(monsterId: number, dps: number, seconds: number): void {
     this.pins.push({ monsterId, dps, left: seconds });
+  }
+
+  /**
+   * 화살이 다 끝나 박힌 화살 피해만 남았으면 남은 피해를 한 번에 넣는다(판을 붙잡지 않게, 총량은 같다).
+   * 잔상이 남아 있으면 기다린다.
+   */
+  settle(byId: (id: number) => Monster | undefined, hurt: (m: Monster, damage: number) => void): void {
+    if (this.afterimages.length) return;
+    for (const pin of this.pins) {
+      const m = byId(pin.monsterId);
+      if (m?.alive) hurt(m, pin.dps * pin.left);
+    }
+    this.pins.length = 0;
   }
 
   /**

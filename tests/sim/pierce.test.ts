@@ -179,6 +179,41 @@ describe('Pierce 보너스 효과', () => {
     expect(wider.out.some((e) => e.type === 'ricochet')).toBe(true);
   });
 
+  it('ricochet: 결계에 막히면 튕기지 않고, 살아 있는 결계 너머로도 튕기지 않는다', () => {
+    const barrier = () => mk(10, 0, 1e9, { type: 'barrier', blocksRoad: true, key: 'ward:1' });
+    const behind = mk(20, 0, 50);
+    const { out } = runSim(mkStats({ ricochet: 1 }), [barrier(), behind]);
+    expect(out.some((e) => e.type === 'ricochet')).toBe(false);
+    expect(behind.alive).toBe(true);
+    // 고블린 벽에 막힌 뒤에도 앞의 결계(15m) 너머 고블린(20m)은 고르지 않는다
+    const far = mk(20, 0, 50);
+    const walled = runSim(mkStats({ ricochet: 1 }), [mk(8, 0, 1e9), { ...barrier(), d: 15 }, far]);
+    expect(walled.out.some((e) => e.type === 'ricochet')).toBe(false);
+    expect(far.alive).toBe(true);
+  });
+
+  it('ricochet: 맞힐 수 없는 보호 대상(포털)은 표적으로 고르지 않는다', () => {
+    const portal = mk(14, 0, 10, { type: 'portal', key: 'landmark:gate' });
+    const goblin = mk(22, 3, 50);
+    const { sim } = runSim(mkStats({ ricochet: 1 }), [mk(10, 0, 1e9), portal, goblin]);
+    const shot = sim.projectiles.find((p) => p.extra === 'ricochet');
+    expect(shot).toBeDefined();
+    expect(shot!.spread).toBeCloseTo(3 / 12);
+    expect(portal.hp).toBe(10);
+    expect(goblin.alive).toBe(false);
+  });
+
+  it('bossPin은 판을 붙잡지 않는다: 화살이 다 끝나면 남은 지속 피해를 한 번에 넣고 끝난다', () => {
+    const boss = mk(10, 0, 1e9, { boss: true });
+    const sim = new RunSim(data, mkStats({ bossPin: 2 }), ids([boss]), launch());
+    const out: SimEvent[] = [];
+    let steps = 0;
+    while (!sim.finished && steps < 300) { out.push(...sim.step(1 / 30)); steps++; }
+    const dealt = hits(out, 0)[0].damage;
+    expect(steps).toBeLessThan(10);
+    expect(1e9 - boss.hp).toBeCloseTo(dealt * 1.5, 0);
+  });
+
   it('ricochet 화살은 다시 튕기지 않음', () => {
     const { out } = runSim(mkStats({ ricochet: 3 }), [mk(10, 0, 1e9), mk(20, 0, 1e9), mk(25, 0, 50)]);
     expect(out.filter((e) => e.type === 'ricochet')).toHaveLength(1);
