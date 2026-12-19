@@ -1,4 +1,3 @@
-import { fitSleeveOutline } from './sleepwear';
 import { ILLUSTRATED } from './art-direction';
 // 툰 재질과 뒤집힌 외곽선(inverted hull)
 import * as THREE from 'three';
@@ -59,8 +58,8 @@ const outlineMaterials = new Map<string, THREE.MeshBasicMaterial>();
 const outlineGeometries = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
 
 /** 법선 방향으로 thickness만큼 부풀린 뒷면만 그리는 재질. */
-function outlineMaterial(thickness: number, ref: number, sleeves: boolean): THREE.MeshBasicMaterial {
-  const key = `${thickness}:${ref}:${sleeves}`;
+function outlineMaterial(thickness: number, ref: number): THREE.MeshBasicMaterial {
+  const key = `${thickness}:${ref}`;
   let mat = outlineMaterials.get(key);
   if (mat) return mat;
   mat = new THREE.MeshBasicMaterial({ color: OUTLINE_COLOR, side: THREE.BackSide });
@@ -80,8 +79,7 @@ function outlineMaterial(thickness: number, ref: number, sleeves: boolean): THRE
       `#include <project_vertex>\nmvPosition.xyz += normalize(mvPosition.xyz) * ${(thickness * OUTLINE_PUSH).toFixed(4)} * length(modelViewMatrix[0].xyz);\ngl_Position = projectionMatrix * mvPosition;`,
     );
   };
-  if (sleeves) fitSleeveOutline(mat);
-  mat.customProgramCacheKey = () => `outline-${thickness}-${sleeves}`;
+  mat.customProgramCacheKey = () => `outline-${thickness}`;
   outlineMaterials.set(key, mat);
   return mat;
 }
@@ -118,9 +116,7 @@ export function addOutline(mesh: THREE.Mesh, thickness = 0.06, silhouette?: keyo
       fill.stencilZPass = THREE.ReplaceStencilOp;
     }
   }
-  const sleeves = !Array.isArray(mesh.material) && mesh.material instanceof THREE.MeshToonMaterial
-    && !!mesh.material.defines?.HERO_SLEEPWEAR && !!mesh.material.defines?.INK_SKIN;
-  const mat = outlineMaterial(thickness, ref, sleeves);
+  const mat = outlineMaterial(thickness, ref);
   let outline: THREE.Mesh;
   if (mesh instanceof THREE.SkinnedMesh) {
     const skinned = new THREE.SkinnedMesh(geo, mat);

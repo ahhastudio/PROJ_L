@@ -1,10 +1,7 @@
-import { CLOTH, CLOTH_PARS } from './sleepwear';
-
 // 캐릭터는 스키닝 전, 배경은 인스턴스 변환 전의 모델 좌표에 그린다.
 // 화면에서 한 픽셀보다 가늘어지는 획은 부드럽게 지워 멀리서의 깜빡임을 막는다.
 export const BRUSH = /* glsl */ `
 varying vec3 vRest;
-${CLOTH_PARS}
 float fillShape(float d) {
   float w = max(.0001, .65*fwidth(d));
   return 1. - smoothstep(-w, w, d);
@@ -27,7 +24,6 @@ float thread(float along, float across, float pitch) {
 `;
 
 export const COSTUME = /* glsl */ `
-${CLOTH}
 #ifdef INK_CLOTH
   vec2 fabric = vRest.xy;
   float offset = vRest.x+.29*vRest.z;
@@ -76,9 +72,11 @@ ${CLOTH}
 `;
 
 export const NIGHTCAP = /* glsl */ `
-#ifdef INK_COTTAGE
+#if defined(INK_COTTAGE) || defined(INK_HOME)
   vec3 p = vRest;
   vec3 dye = diffuseColor.rgb;
+  float distanceFade = 1.-smoothstep(.065,.185,length(fwidth(p)));
+  #ifdef INK_COTTAGE
   float cap = step(dye.r+.07,dye.g)*step(4.,p.y);
   float cuff = step(.72,dye.g)*step(3.91,p.y)*step(p.y,5.3);
   float turn = atan(-p.z,p.x+.25);
@@ -90,12 +88,12 @@ export const NIGHTCAP = /* glsl */ `
     + twinkle(p.zy-vec2(-1.25,6.17),.157)
     + twinkle(p.zy-vec2(-.88,7.22),.111)
     + twinkle(p.zy-vec2(.52,6.03),.09);
-  float distanceFade = 1.-smoothstep(.065,.185,length(fwidth(p)));
   float overlap = penSlash(p.zy,vec2(1.99,5.1),vec2(1.29,5.97),.084)
     + penSlash(p.zy,vec2(1.89,5.1),vec2(1.21,5.71),.034);
   outgoingLight *= 1. - distanceFade*(.54*cuff*cotton+.42*cap*min(1.,overlap));
   outgoingLight += cap*distanceFade*vec3(.19,.26,.16)*min(1.,filigree);
   outgoingLight = mix(outgoingLight,vec3(1.,.7,.18)*(.98-.36*shade),cap*distanceFade*min(1.,stars));
+  #endif
   // 셔터에만 얇은 판재 경계를 넣고 회벽과 얼굴은 단색으로 남긴다.
   float shutter = step(2.85,p.x)*step(.85,abs(p.z))*step(2.51,p.y)*step(p.y,3.77)*step(.48,dye.r)*step(dye.g,.43);
   outgoingLight *= 1.-.095*shutter*distanceFade*fillShape(abs(fract(p.y*4.)-.5)-.045);

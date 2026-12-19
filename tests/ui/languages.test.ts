@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isLanguage, LANGUAGES, loadOptions, saveOptions } from '../../src/options';
+import { HOUSE_SKINS, isHouseSkin, isLanguage, LANGUAGES, loadOptions, saveOptions } from '../../src/options';
 import { temporaryStorage } from '../../src/save/save';
 import zh from '../../src/data/zh-CN.json';
 import de from '../../src/data/de.json';
@@ -14,6 +14,19 @@ describe('언어 옵션', () => {
     const kv = temporaryStorage();
     saveOptions(kv, { ...loadOptions(kv), language });
     expect(loadOptions(kv).language).toBe(language);
+  });
+
+  it('주택은 언어를 바꿔도 유지되며 예전 옵션은 기본 집으로 시작한다', () => {
+    const kv = temporaryStorage();
+    expect(loadOptions(kv).houseSkin).toBe('original');
+    for (const houseSkin of Object.keys(HOUSE_SKINS)) {
+      if (!isHouseSkin(houseSkin)) throw new Error(houseSkin);
+      saveOptions(kv, { ...loadOptions(kv), houseSkin, language: 'ja' });
+      saveOptions(kv, { ...loadOptions(kv), language: 'es' });
+      expect(loadOptions(kv)).toMatchObject({ houseSkin, language: 'es' });
+    }
+    expect(isHouseSkin('constructor')).toBe(false);
+    expect(isHouseSkin('en')).toBe(false);
   });
 
   it('지원하지 않는 언어와 상속 속성은 선택할 수 없다', () => {

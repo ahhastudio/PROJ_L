@@ -470,6 +470,7 @@ export class Game {
 
     this.stage = new Stage(canvas);
     this.world = new World(this.stage, this.data);
+    void this.world.setHouseSkin(this.options.houseSkin);
     this.world.setRelics(ownedRelics(this.progress, this.data).map(r => r.id));
     this.rig = new CameraRig(this.stage, { ...b.camera, aimHeight: b.shot.launchHeight });
     this.rig.userShake = this.options.shake;
@@ -799,6 +800,7 @@ export class Game {
   }
 
   private applyOptions(): void {
+    void this.world.setHouseSkin(this.options.houseSkin);
     this.rig.userShake = this.options.shake;
     this.audio.setVolume(this.options.volume, this.options.music, this.options.ambience, this.options.uiVolume);
     saveOptions(this.kv, this.options);

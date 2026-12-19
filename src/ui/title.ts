@@ -1,4 +1,4 @@
-import { languageControl } from './language';
+import { houseControl, languageControl } from './language';
 import { tr, bindText, bindAria } from '../i18n';
 // 메인 화면의 글자: 제목과 팻말에 얹힌 메뉴(그림은 title/art.webp).
 import './title.css';
@@ -133,7 +133,11 @@ export class TitleMenu {
       return row;
     });
     const full = (): void => { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch(() => {}); };
-    this.show([...(document.fullscreenEnabled ? [{ label: 'Fullscreen', act: full }] : []), { label: 'Back', act: () => this.main() }], [languageControl(this.o.options, () => this.o.onOptions(this.o.options)), ...rows]);
+    this.show([...(document.fullscreenEnabled ? [{ label: 'Fullscreen', act: full }] : []), { label: 'Back', act: () => this.main() }], [
+      languageControl(this.o.options, () => this.o.onOptions(this.o.options)),
+      houseControl(this.o.options, () => this.o.onOptions(this.o.options)),
+      ...rows,
+    ]);
   }
 
   private play(fresh: boolean): void {

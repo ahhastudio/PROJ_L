@@ -2,6 +2,7 @@
 // update(focusX, focusY)가 초점을 화면 원점으로 옮기고, 초점 주변 상세 소품을 다시 채우고, 대기를 맞춘다.
 // 부분: 땅·길(ground.ts), 마당(yard.ts), 상세 소품(props.ts), 원경(vista.ts), 결계·성역(wards.ts),
 // 이벤트 대상 표식(landmarks.ts), 하늘·대기(atmosphere.ts), 색(palettes.ts).
+import type { HouseSkin } from '../options';
 import * as THREE from 'three';
 import type { GameData } from '../sim/types';
 import type { RaidTerrain } from '../sim/raid-terrain';
@@ -144,6 +145,8 @@ export class World {
 
   /** 울타리가 그 방위에서 무너졌다(null이면 다시 세운다). */
   breakFence(bearing: number | null): void { this.yard.breakFence(bearing); }
+  setHouseSkin(skin: HouseSkin): Promise<void> { return this.yard.setHouseSkin(skin); }
+
   /** 마당 유물 더미: 가진 유물만 놓는다. */
   setRelics(owned: readonly string[]): void { this.yard.setRelics(owned, this.stage); }
 
