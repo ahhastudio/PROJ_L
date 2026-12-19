@@ -1,4 +1,5 @@
 import { RETIRED_NODES } from '../sim/retired-nodes';
+import { migrateArcher } from './archer-migrate';
 import { normalizeKey } from '../sim/instances';
 import { cleanLandmarkLog } from '../sim/landmark-events';
 import { regionsOf } from '../sim/regions';
@@ -142,23 +143,26 @@ function parse(raw: string, data: GameData): Progress {
   if (!isPlainObject(o) || o.version !== 1) throw new BadSave();
   if (!isPlainObject(o.levels)) throw new BadSave();
 
+  // 합쳐진 궁수 노드는 쓴 골드로 환산한다(_ii 이동 규칙보다 먼저)
+  const archer = migrateArcher(o.levels, data);
+  const saved = archer.levels;
   const levels: Record<string, number> = {};
   for (const def of data.nodes) {
-    if (!Object.prototype.hasOwnProperty.call(o.levels, def.id)) continue;
-    const value = (o.levels as Record<string, unknown>)[def.id];
+    if (!Object.prototype.hasOwnProperty.call(saved, def.id)) continue;
+    const value = saved[def.id];
     levels[def.id] = typeof value === 'number' ? cleanInt(value, def.maxLevel) : 0;
   }
   // 10레벨이 넘던 노드는 둘로 나눴다(id_ii가 뒷부분). 예전 저장의 넘친 레벨은 뒷부분으로 옮긴다.
   for (const def of data.nodes) {
-    if (!def.id.endsWith('_ii') || Object.prototype.hasOwnProperty.call(o.levels, def.id)) continue;
+    if (!def.id.endsWith('_ii') || Object.prototype.hasOwnProperty.call(saved, def.id)) continue;
     const first = data.nodes.find(n => n.id === def.id.slice(0, -3));
-    const old = first && (o.levels as Record<string, unknown>)[first.id];
+    const old = first && saved[first.id];
     if (!first || typeof old !== 'number') continue;
     const over = cleanInt(Math.max(0, cleanNumber(old) - first.maxLevel));
     if (over > 0) levels[def.id] = Math.min(def.maxLevel, over);
   }
   // 없앤 노드에 쓴 골드는 돌려준다(돌려준 뒤 저장하면 그 노드는 사라지므로 한 번만)
-  let refund = 0;
+  let refund = archer.refund;
   for (const r of RETIRED_NODES) {
     const value = (o.levels as Record<string, unknown>)[r.id];
     if (typeof value !== 'number' || !Object.prototype.hasOwnProperty.call(o.levels, r.id)) continue;
