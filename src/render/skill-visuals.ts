@@ -2,7 +2,7 @@
 // 모두 원점을 기술 위치로 하는 Group이고 앞은 -z. 부르는 쪽이 Stage.place로 높이 height에 놓고 방위로 돌린다.
 import * as THREE from 'three';
 import { glowTexture } from './toon';
-import { ICE_BLADE, makeArrowhead, makeBoltTrail, makeDischarge, makeBeam, makeCurrent, makeFlyingFire, makeHolyWave, makeSlash } from './toon-fx';
+import { ICE_BLADE, makeArrowhead, makeBeam, makeCurrent, makeFlyingFire, makeHolyWave, makeSlash } from './toon-fx';
 import type { SpiritFusion } from './spirit-fusion';
 import { BEASTS, BeastPack } from './beasts';
 import { BODY_HEIGHT, makeUnionBody, type UnionBody } from './union-bodies';
@@ -54,7 +54,8 @@ export interface ProjVisual {
   /** 좌우로 꺾느라 튼 각(라디안)과 지난 프레임에 벗어나 있던 거리(m) */
   yaw?: number;
   lastLane?: number;
-  bolt?: { index: number; phase: number; lastD: number; lastT: number; path: THREE.Vector4; reach: THREE.IUniform<number> };
+  /** 화살의 좌우 흔들림: 지금 획의 번호와 진행(획 단위), 지난 프레임의 d와 시각 */
+  bolt?: { index: number; phase: number; lastD: number; lastT: number };
   age?: number;
   /** 단독 풀차지의 신수 추격과 합류 후 잔광. */
   fusion?: SpiritFusion;
@@ -136,56 +137,102 @@ export function mightOf(power: number, base: number): number {
   return Math.max(1, Math.min(2, 1 + 0.09 * Math.log2(Math.max(1, power / base))));
 }
 
-// 번개 한 발이 지나가는 꼭짓점. 첫 획은 발사점에서 출발한다.
+// 흔들리며 나는 화살이 지나가는 꼭짓점. 첫 획은 발사점에서 출발한다.
 const corner = (index: number) => index === 0 ? 0 : index % 2 ? -1 : 1;
 
-export function arrowStroke(v: ProjVisual, p: Projectile, speed: number, chase: boolean, span: number, view: number, clock: number): number {
+/** 좌우로 흔들리며 나는 화살: span(m)만큼 양옆을 번갈아 찍으며 화살촉을 꺾는 쪽으로 돌린다. 발사선 기준 화면상 옆 차이(m)를 돌려준다. */
+export function arrowStroke(v: ProjVisual, p: Projectile, speed: number, chase: boolean, span: number, clock: number): number {
   // 꺾는 각도는 화면에서 45°로 보이게 한다: 뒤에서 내려다보는 추적 카메라에서는 앞으로 간 거리가 (거리/높이)만큼
   // 눌려 보이므로 그만큼 더 앞으로 가며 꺾어야 옆으로 누운 화살이 되지 않는다. 아주 빨라져도 한 번 꺾는 데
-  // 최소 ZIG_SECONDS가 걸려 한 프레임에 한 획을 넘어 좌우로 떨지 않는다. 꼬리는 화살촉 뒤로 같은 꺾임을 그린다.
+  // 최소 ZIG_SECONDS가 걸려 한 프레임에 한 획을 넘어 좌우로 떨지 않는다.
   const b = v.bolt!;
   const c = chaseView(speed), squash = chase ? THREE.MathUtils.clamp((c.back + c.ahead) / c.up, 1, 6) : 1;
-  const depth = chase ? 13 * view : 10, stride = 2 * Math.max(0.5, span) * squash;
+  const stride = 2 * Math.max(0.5, span) * squash;
   if (b.index < 0) { b.index = 0; b.phase = 0; b.lastD = p.d; b.lastT = clock; }
   const advance = Math.max(0, p.d - b.lastD) / stride, dt = Math.max(0, clock - b.lastT);
   b.lastD = p.d; b.lastT = clock;
   b.phase += Math.min(advance, dt / ZIG_SECONDS);
   const index = Math.floor(b.phase), t = b.phase - index;
-  const from = corner(index) * span, to = corner(index + 1) * span, prevX = index > 0 ? corner(index - 1) * span : from;
+  const from = corner(index) * span, to = corner(index + 1) * span;
   b.index = index;
   const x = THREE.MathUtils.lerp(from, to, t);
-  // 촉을 회전축으로 두고 방전과 깃을 그 뒤에 둔다. 잔상도 똑같은 두 꼭짓점을 통과한다.
+  // 촉을 회전축으로 두고 깃털 꼬리는 그 뒤에서 함께 돈다.
   const grade = Math.hypot(1, p.slope);
-  const yaw = -Math.atan2(to - from, stride * grade);
-  v.anim[1].rotation.y = v.anim[3].rotation.y = yaw;
-  const scale = v.group.scale.x;
-  const back = t * stride * grade, prevBack = index > 0 ? (t + 1) * stride * grade : back;
-  b.path.set(from - x, back, prevX - x, prevBack).multiplyScalar(1 / scale);
-  b.reach.value = Math.max(depth * .71, stride * .8) / scale;
+  v.anim[1].rotation.y = -Math.atan2(to - from, stride * grade);
   const flare = index ? Math.max(0, 1 - t * 4) : 0;
-  v.anim[0].scale.setScalar(4.1+1.7*flare);
-  v.anim[3].scale.setScalar(.78 + .36*flare);
+  v.anim[0].scale.setScalar(ARROW_GLOW + 1.7 * flare);
   return (p.lane ?? p.x) + x - p.x;
 }
-const ZIG_SECONDS = 0.3;
 
+/** 곧게 나는 화살(보조 화살·튕긴 화살): 흔들림 없이 촉이 정면을 본다. 발사선 기준 화면상 옆 차이(m)를 돌려준다. */
+export function arrowStraight(v: ProjVisual, p: Projectile): number {
+  v.anim[1].rotation.y = 0;
+  v.anim[0].scale.setScalar(ARROW_GLOW);
+  return (p.lane ?? p.x) - p.x;
+}
+const ZIG_SECONDS = 0.3;
+const ARROW_GLOW = 4.1;
+/** 굵은 활시위(look.thick)의 화살 굵기 배율 */
+export const THICK_ARROW = 1.4;
+
+/** 화살 뒤로 끌리는 짧은 깃털 잔상: 촉 뒤의 깃 두 쌍과, 끝으로 갈수록 어두워져 사라지는 십자 띠. 앞은 -z, 촉 끝이 원점. */
+function makeFeatherTail(color: number, length: number, width: number): THREE.Mesh {
+  const start = 4.4;
+  const pos: number[] = [], col: number[] = [];
+  // 깃: 촉 뒤에서 양옆·위아래로 비스듬히 벌어진 네 장
+  for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    pos.push(0, 0, start, ax * width, ay * width, start + .7, ax * width * .8, ay * width * .8, start + 1.5);
+    pos.push(0, 0, start, ax * width * .8, ay * width * .8, start + 1.5, 0, 0, start + 1.2);
+    col.push(1, 1, 1, .8, .8, .8, .55, .55, .55, 1, 1, 1, .55, .55, .55, .7, .7, .7);
+  }
+  const ribbon = trailGeometry(length, width * .55).translate(0, 0, start + .6);
+  pos.push(...ribbon.getAttribute('position').array);
+  col.push(...Array.from(ribbon.getAttribute('color').array, c => c * .8));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+    color, vertexColors: true, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  }));
+  mesh.renderOrder = 3;
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+/** 화살: 빛의 화살촉, 짧은 깃털 잔상(또는 매 깃털 꼬리), 둘레의 빛. anim = [빛, 화살(촉과 꼬리), 깃털 꼬리, 매 깃털 꼬리]. */
 function makeArrow(): ProjVisual {
   const group = new THREE.Group(), arrow = new THREE.Group();
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x407dff, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-  const path = new THREE.Vector4(), reach = { value: 1 };
-  const trail = makeBoltTrail(path, reach);
-  arrow.add(makeArrowhead());
-  const electricity = makeDischarge();
-  group.add(arrow, trail, glow, electricity);
-  return { cls: 'archer', group, height: 1.2, anim: [glow, arrow, trail, electricity], bolt: {index: -1, phase: 0, lastD: 0, lastT: 0, path, reach}, lastD: 0, lastX: 0 };
+  const feathers = makeFeatherTail(0x8fc8ff, 2.4, .42);
+  const hawk = makeFeatherTail(0xffc06a, 4.6, .78);
+  hawk.visible = false;
+  arrow.add(makeArrowhead(), feathers, hawk);
+  group.add(arrow, glow);
+  return { cls: 'archer', group, height: 1.2, anim: [glow, arrow, feathers, hawk], bolt: { index: -1, phase: 0, lastD: 0, lastT: 0 }, lastD: 0, lastX: 0 };
 }
 
-/** 후방 카메라를 가리지 않도록 폭보다 높이를 완만하게 키운다. */
-export function setArrowWidth(v: ProjVisual, halfWidth: number): void {
-  // 넓어진 관통 범위는 양옆의 바람이 표시한다. 중심 화살촉과 잔광은 따로 제한한다.
+/** 보스에 박힌 화살(Siege Pin): 촉 끝이 원점, 깃털이 +z 뒤로 비스듬히 솟는다. 부르는 쪽이 박힌 자리에 놓고 쏜 방위로 돌린다. */
+export function makePinnedArrow(): THREE.Group {
+  const group = new THREE.Group(), tilt = new THREE.Group();
+  tilt.add(makeArrowhead(), makeFeatherTail(0x8fc8ff, 1.2, .42));
+  tilt.rotation.x = -.45;
+  tilt.scale.setScalar(.42);
+  group.add(tilt);
+  return group;
+}
+
+/** 후방 카메라를 가리지 않도록 폭보다 높이를 완만하게 키운다. thick이면 화살이 1.4배 굵다. */
+export function setArrowWidth(v: ProjVisual, halfWidth: number, thick = false): void {
+  // 중심 화살촉과 잔광은 따로 제한한다.
   const width = Math.min(1.95, 1 + .49 * Math.max(0, halfWidth - .5));
-  v.anim[1].scale.set(width, Math.min(Math.sqrt(width), 1.38), 1);
+  v.anim[1].scale.set(width * (thick ? THICK_ARROW : 1), Math.min(Math.sqrt(width), 1.38), 1);
   v.height = Math.min(Math.max(1.2, 0.35 + halfWidth * 0.45), 1.9);
+}
+
+/** 매 깃털 꼬리(look.tail)를 달면 기본 깃털 잔상 대신 길고 넓은 금빛 꼬리가 끌린다. */
+export function setArrowTail(v: ProjVisual, hawk: boolean): void {
+  v.anim[2].visible = !hawk;
+  v.anim[3].visible = hawk;
 }
 
 function makeFireball(): ProjVisual {
