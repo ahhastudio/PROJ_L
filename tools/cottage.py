@@ -250,11 +250,10 @@ def sleepy_eye(s, sign, wreck):
 
 
 def yawning_door(s):
-    wood, ink, cream, gold = "935332", "402536", "fff0bd", "ffbf3f"
-    # A yawn framed by timber, one milk tooth, a tongue-shaped welcome mat.
+    wood, ink, gold = "935332", "402536", "ffbf3f"
+    # A yawn framed by timber and a tongue-shaped welcome mat.
     s.bun((3.012, 0, 1.257), (0.322, 1.051, 1.257), wood, 0.82, n=28)
     s.bun((3.177, 0, 1.21), (0.294, 0.891, 1.136), ink, 0.83, n=28)
-    s.bun((3.415, -0.21, 2.06), (0.133, 0.226, 0.194), cream, 0.53)
     s.bun((3.383, 0.664, 1.207), (0.144, 0.142, 0.152), gold)
     s.bun((3.521, 0, 0.155), (0.802, 1.15, 0.155), 'cc9670', 0.5)
     s.bun((3.668, 0, 0.348), (0.693, 0.669, 0.156), 'df6263', 0.67)
