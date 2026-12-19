@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
 import { createProjectile, explodeAt, stepProjectile } from '../../src/sim/projectiles';
 import type { ClassId, Monster, PartyStats, SimEvent } from '../../src/sim/types';
+import { ARCHER_DEFAULTS } from '../../src/sim/stats';
 
 const b = GAME_DATA.balance;
 
@@ -9,7 +10,7 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
   return {
     active: ['mage'], main: 'sword', chargeTime: 1.5, sway: 0, flightSpeed: 1000, goldMult: 1, autoFire: false,
     sword: { power: 30, halfWidth: 2.5, keep: 0 },
-    archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
+    archer: { ...ARCHER_DEFAULTS, power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 40, halfWidth: 2, radius: 4, cost: 6 },
     priest: { power: 100, halfWidth: 3 },
     union: { power: 1, cooldownMult: 1 },

@@ -173,7 +173,13 @@ export interface NodeDef {
   /** 첫 레벨부터 순서대로 적용할 고정 가격. 이후에는 원래 레벨의 가격 공식을 따른다. */
   earlyCosts?: number[];
   maxLevel: number; baseCost: number; costGrowth: number; effects: Effect[];
+  /** 그 레벨에 닿으면 한 번 더 붙는 보너스(레벨 1로 적용). desc는 툴팁에 쓰는 영어 한 줄. */
+  milestones?: NodeMilestone[];
 }
+export interface NodeMilestone { level: 5 | 10; effects: Effect[]; desc: string }
+export type ArcherMode = 'pierce' | 'multi';
+/** 궁수 노드 보너스가 바꾸는 화살 그림. */
+export interface ArcherLook { thick: boolean; tail: boolean; bigCharge: boolean; zigzag: number }
 /** 방위 구역. fromDeg~toDeg(도, 정북 0, 시계 방향). fromDeg는 포함, toDeg는 다음 구역 몫. */
 export interface SectorDef {
   id: string; name: string; fromDeg: number; toDeg: number; theme: string;
@@ -266,8 +272,16 @@ export interface PartyStats {
   /** ease: 넓어진 만큼 보통 몬스터 하나에 힘을 덜 쓴다(1 = 그대로) */
   sword: { power: number; halfWidth: number; keep: number; ease?: number;
     center?: number; distance?: number; expand?: number; draw?: number; crush?: number; pressure?: number };
+  /**
+   * mode: 지금 쏘는 타입(Spread Quiver 전에는 늘 pierce). merged: Over Yonder 5 + Spread Quiver로 두 타입이 합쳐졌다.
+   * arrows: Multishot 화살 수, fanDeg: 가운데에서 바깥 화살까지 각도(도), volley: 보조 화살 한 발 위력 = power × volley.
+   * speed·sway: 화살 속도·조준 흔들림 배율. critBurst: 치명타 별 반지름(m). bossPin: 보스에 박혀 지속 피해(초).
+   */
   archer: { power: number; halfWidth: number; pierceKeep: number; ease?: number;
-    crit?: number; draw?: number; crush?: number };
+    crit?: number; draw?: number; crush?: number;
+    mode: ArcherMode; merged: boolean; arrows: number; fanDeg: number; volley: number; focus: number; homing: number; ricochet: number;
+    speed: number; sway: number; firstCrit: boolean; smallKeep: number; killRefund: number; afterimage: number;
+    critBurst: number; critStreak: number; structureBreak: number; bossPin: number; heavyCenter: boolean; look: ArcherLook };
   mage: { power: number; halfWidth: number; radius: number; cost: number;
     chain?: number; rim?: number; split?: number; fragments?: number; burn?: number };
   priest: PriestStats;
@@ -409,6 +423,8 @@ export interface Progress {
   landmarksDone: string[];
   /** 플레이어가 고른 주인공 */
   main: ClassId;
+  /** 고른 궁수 타입(없으면 pierce). Spread Quiver 전에는 multi여도 pierce로 쏜다. */
+  archerMode?: ArcherMode;
   /** 직업별 남은 합동 쿨타임(초, 0이면 준비됨) */
   cooldowns: Record<ClassId, number>;
   /** 합동기 긴 포즈 연출을 이미 봤나(처음 한 번만 길게) */

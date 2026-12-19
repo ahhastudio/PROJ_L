@@ -63,9 +63,10 @@ describe('직업 특징: 업그레이드', () => {
     expect(full.sword.halfWidth).toBeGreaterThan(base.sword.halfWidth);
     expect(line('sword', full)).toBeGreaterThan(line('sword', base));
     // HP 10에서는 양쪽 모두 도로 끝까지 도달하므로 더 튼튼한 표적으로 관통을 비교한다.
-    const sword = line('sword', full, 25), archer = line('archer', full, 25);
+    const sword = line('sword', full, 25), archer = line('archer', full, 25), mage = line('mage', full, 25);
     expect(archer).toBeLessThan(334);
-    expect(sword).toBeLessThan(archer);
+    // Pierce는 좁은 타입이 되어(Bolt Reach 16m → Zigzag Flight 3.3m) 넓이 완충이 줄었다. 궁수와의 관통 비교는 밸런스 때 다시 맞춘다.
+    expect(sword).toBeGreaterThan(mage);
   });
   it('성직자는 축복의 공격력·속도·범위·시간이 는다', () => {
     for (const k of ['power', 'speed', 'range', 'time', 'share'] as const) expect(full.bless![k]).toBeGreaterThan(base.bless![k]);

@@ -47,7 +47,7 @@ describe('layoutNodes', () => {
     expect(exits).toHaveLength(6);
     const visited = new Set<string>();
     for (const [id, ax, ay, x, y, count] of [
-      ['sword_root', 0, -1, 0, -3, 13], ['archer_unlock', 1, 0, 2, 0, 14],
+      ['sword_root', 0, -1, 0, -3, 13], ['archer_unlock', 1, 0, 2, 0, 17],
       ['mage_unlock', 0, 1, 0, 2, 14], ['priest_unlock', -1, 0, -2, 0, 12],
       ['combo', 1, -1, 2, -2, 8], ['house', -1, 2, -2, 3, 15],
     ] as const) {
@@ -248,7 +248,7 @@ describe('describeEffects', () => {
     expect(describeEffects(node('sword_edge'), 1)).toEqual(['Blade power ×1.15 → ×1.32']);
   });
   it('퍼센트·미터 단위', () => {
-    expect(describeEffects(node('archer_keep'), 0)).toEqual(['Power kept when piercing +0% → +4%']);
+    expect(describeEffects(node('archer_keep'), 0)).toEqual(['Power kept when piercing +0% → +4.2%']);
     expect(describeEffects(node('sword_wide'), 0)).toEqual(['Blade width +0m → +1m']);
   });
   it('해금·자동 발사', () => {

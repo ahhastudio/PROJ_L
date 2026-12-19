@@ -1,6 +1,6 @@
 import { openBeasts, spiritGrowth } from './unions';
 import { CLASS_ORDER } from './types';
-import type { ClassId, GameData, PartyStats, Progress } from './types';
+import type { ClassId, Effect, GameData, PartyStats, Progress } from './types';
 import { ownedRelics } from './relics';
 
 /** 자동 발사 기본 간격(초)과, 노드를 다 올렸을 때의 가장 짧은 간격. */
@@ -24,6 +24,9 @@ export const STAT_KEYS = [
   'sword.power', 'sword.halfWidth', 'sword.keep',
   'archer.draw', 'archer.crush', 'archer.crit',
   'archer.power', 'archer.halfWidth', 'archer.pierceKeep',
+  'archer.multi', 'archer.arrows', 'archer.fan', 'archer.volley', 'archer.focus', 'archer.homing', 'archer.ricochet', 'archer.speed', 'archer.sway',
+  'archer.firstCrit', 'archer.smallKeep', 'archer.killRefund', 'archer.afterimage', 'archer.critBurst', 'archer.critStreak',
+  'archer.structureBreak', 'archer.bossPin', 'archer.heavyCenter', 'archer.chargeTime', 'archer.thick', 'archer.tail', 'archer.bigCharge', 'archer.zigzag',
   'mage.chain', 'mage.rim', 'mage.split', 'mage.fragments', 'mage.burn',
   'mage.power', 'mage.halfWidth', 'mage.radius', 'mage.cost',
   'bless.power', 'bless.speed', 'bless.range', 'bless.time', 'bless.every', 'bless.share',
@@ -37,6 +40,13 @@ export const STAT_KEYS = [
   'crit.chance', 'crit.damage', 'boost.full', 'boost.auto', 'boost.sun', 'gold.double', 'cost.mult', 'boss.mult', 'reach.power', 'yard.income',
 ] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
+
+/** 궁수 타입 능력치의 기본값(노드를 하나도 안 찍었을 때). 손으로 만든 PartyStats에도 펼쳐 쓴다. */
+export const ARCHER_DEFAULTS = {
+  mode: 'pierce', merged: false, arrows: 3, fanDeg: 12, volley: 0.45, focus: 0, homing: 0, ricochet: 0, speed: 1, sway: 1,
+  firstCrit: false, smallKeep: 0, killRefund: 0, afterimage: 0, critBurst: 0, critStreak: 0, structureBreak: 0, bossPin: 0,
+  heavyCenter: false, look: { thick: false, tail: false, bigCharge: false, zigzag: 0 },
+} as const satisfies Omit<PartyStats['archer'], 'power' | 'halfWidth' | 'pierceKeep'>;
 
 /** archer.pierceKeep·sword.keep 상한. */
 export const SAVE_CAP = 0.95;
@@ -55,6 +65,11 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     'sword.power': c.sword.power, 'sword.halfWidth': c.sword.halfWidth, 'sword.keep': c.sword.keep,
     'archer.draw': 0, 'archer.crush': 0, 'archer.crit': 0,
     'archer.power': c.archer.power, 'archer.halfWidth': c.archer.halfWidth, 'archer.pierceKeep': c.archer.pierceKeep,
+    'archer.multi': 0, 'archer.arrows': ARCHER_DEFAULTS.arrows, 'archer.fan': ARCHER_DEFAULTS.fanDeg, 'archer.volley': ARCHER_DEFAULTS.volley,
+    'archer.focus': 0, 'archer.homing': 0, 'archer.ricochet': 0, 'archer.speed': 1, 'archer.sway': 1,
+    'archer.firstCrit': 0, 'archer.smallKeep': 0, 'archer.killRefund': 0, 'archer.afterimage': 0, 'archer.critBurst': 0, 'archer.critStreak': 0,
+    'archer.structureBreak': 0, 'archer.bossPin': 0, 'archer.heavyCenter': 0, 'archer.chargeTime': 1,
+    'archer.thick': 0, 'archer.tail': 0, 'archer.bigCharge': 0, 'archer.zigzag': 0,
     'mage.chain': 0, 'mage.rim': 0, 'mage.split': 0, 'mage.fragments': 0, 'mage.burn': 0,
     'mage.power': c.mage.power, 'mage.halfWidth': c.mage.halfWidth, 'mage.radius': c.mage.radius, 'mage.cost': c.mage.cost,
     'bless.power': c.priest.bless.power, 'bless.speed': c.priest.bless.speed, 'bless.range': c.priest.bless.range,
@@ -69,9 +84,12 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     'crit.chance': 0, 'crit.damage': 1.5, 'boost.full': 1, 'boost.auto': 1, 'boost.sun': 1, 'gold.double': 0, 'cost.mult': 1, 'boss.mult': 1, 'reach.power': 0, 'yard.income': 0,
   };
 
-  // 노드(레벨만큼)와 가진 유물(한 번씩)이 같은 순서로 붙는다
-  const sources = [
+  // 노드(레벨만큼), 닿은 5·10레벨 보너스(한 번씩), 가진 유물(한 번씩)이 같은 순서로 붙는다
+  const sources: { id: string; effects: Effect[]; level: number }[] = [
     ...data.nodes.map((node) => ({ id: node.id, effects: node.effects, level: progress.levels[node.id] ?? 0 })),
+    ...data.nodes.flatMap((node) => (node.milestones ?? [])
+      .filter((m) => (progress.levels[node.id] ?? 0) >= m.level)
+      .map((m) => ({ id: `${node.id}@${m.level}`, effects: m.effects, level: 1 }))),
     ...ownedRelics(progress, data).map((r) => ({ id: r.id, effects: r.effects, level: 1 })),
   ];
   for (const op of OP_ORDER) {
@@ -101,16 +119,25 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
   // 고른 주인공이 쏠 수 없으면: 고용 전이면 검사, 검사도 못 쏘면(정리 중) 활동 중인 첫 직업
   const wanted = unlocked[progress.main] ? progress.main : 'sword';
   const main = active.includes(wanted) || active.length === 0 ? wanted : active[0];
+  // 궁수 보너스(조준 흔들림·차지 시간)는 궁수가 쏠 때만
+  const heroMul = (key: 'archer.chargeTime' | 'archer.sway'): number => (main === 'archer' ? v[key] : 1);
+  const multi = v['archer.multi'] > 0;
 
   return {
     active, main,
-    chargeTime: v.chargeTime, sway: v.sway, flightSpeed: v.flightSpeed, goldMult: v.goldMult,
+    chargeTime: v.chargeTime * heroMul('archer.chargeTime'), sway: v.sway * heroMul('archer.sway'), flightSpeed: v.flightSpeed, goldMult: v.goldMult,
     autoFire: v.autoFire > 0, autoFireDelay: Math.max(AUTO_FIRE_MIN_DELAY, v.autoFireDelay), overtime: v.overtime, barrage: v.barrage,
     autoCharge: Math.min(1, Math.max(AUTO_FIRE_RATIO, v.autoCharge)), autoAim: v.autoAim > 0,
     sword: { center: v['sword.center'], distance: v['sword.distance'], expand: v['sword.expand'], draw: v['sword.draw'], crush: v['sword.crush'], pressure: v['sword.pressure'],
       power: v['sword.power'], halfWidth: v['sword.halfWidth'], keep: Math.min(SAVE_CAP, v['sword.keep']), ease: ease(c.sword.halfWidth, v['sword.halfWidth']) },
     archer: { draw: v['archer.draw'], crush: v['archer.crush'], crit: v['archer.crit'],
-      power: v['archer.power'], halfWidth: v['archer.halfWidth'], pierceKeep: Math.min(SAVE_CAP, v['archer.pierceKeep']), ease: ease(c.archer.halfWidth, v['archer.halfWidth']) },
+      power: v['archer.power'], halfWidth: v['archer.halfWidth'], pierceKeep: Math.min(SAVE_CAP, v['archer.pierceKeep']), ease: ease(c.archer.halfWidth, v['archer.halfWidth']),
+      mode: progress.archerMode === 'multi' && multi ? 'multi' : 'pierce', merged: multi && (progress.levels.archer_final ?? 0) >= 5,
+      arrows: Math.round(v['archer.arrows']), fanDeg: v['archer.fan'], volley: v['archer.volley'], focus: v['archer.focus'], homing: v['archer.homing'],
+      ricochet: Math.round(v['archer.ricochet']), speed: v['archer.speed'], sway: v['archer.sway'], firstCrit: v['archer.firstCrit'] > 0,
+      smallKeep: v['archer.smallKeep'], killRefund: v['archer.killRefund'], afterimage: v['archer.afterimage'], critBurst: v['archer.critBurst'],
+      critStreak: v['archer.critStreak'], structureBreak: v['archer.structureBreak'], bossPin: v['archer.bossPin'], heavyCenter: v['archer.heavyCenter'] > 0,
+      look: { thick: v['archer.thick'] > 0, tail: v['archer.tail'] > 0, bigCharge: v['archer.bigCharge'] > 0, zigzag: v['archer.zigzag'] } },
     mage: { chain: v['mage.chain'], rim: v['mage.rim'], split: v['mage.split'], fragments: v['mage.fragments'], burn: v['mage.burn'],
       power: v['mage.power'], halfWidth: v['mage.halfWidth'], radius: v['mage.radius'], cost: v['mage.cost'] },
     priest: { power: c.priest.power, halfWidth: c.priest.halfWidth },

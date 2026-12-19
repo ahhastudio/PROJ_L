@@ -81,7 +81,7 @@ describe('computeStats', () => {
     const s = computeStats(p, GAME_DATA);
     const nums: number[] = [
       s.chargeTime, s.sway, s.flightSpeed, s.goldMult,
-      ...Object.values(s.sword), ...Object.values(s.archer), ...Object.values(s.mage),
+      ...Object.values(s.sword), ...Object.values(s.archer).filter((v): v is number => typeof v === 'number'), s.archer.look.zigzag, ...Object.values(s.mage),
       ...Object.values(s.priest), ...Object.values(s.bless!), s.union.power, s.union.cooldownMult, s.union.size!, s.union.gold!,
     ];
     expect(nums.every((v) => Number.isFinite(v))).toBe(true);
