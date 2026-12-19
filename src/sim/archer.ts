@@ -2,6 +2,8 @@ import type { Monster, PartyStats, Projectile } from './types';
 
 /** 유도 깃털이 찾는 거리(m) */
 const HOMING_RANGE = 6;
+/** 보조 화살이 발사선에서 벌어질 수 있는 최대 거리(m, 조향 한계 위로). 여기 닿으면 그 옆줄로 곧게 난다. */
+export const VOLLEY_MAX_OFFSET = 60;
 
 /** Multishot을 쏘는가: 고른 타입이 multi이거나 두 타입이 합쳐졌다. */
 export function multishot(stats: PartyStats): boolean {

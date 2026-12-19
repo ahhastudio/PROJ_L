@@ -2,10 +2,10 @@ import { skillReach } from './techniques';
 import { relicFrom } from './relics';
 import { RelicCombat, relicReach } from './relic-combat';
 import { createProjectile, shotLife, stepProjectile } from './projectiles';
-import { WONDER_PREFIX, peacefulAt, isSpecial, maxShotDistance } from './field';
+import { WONDER_PREFIX, peacefulAt, isSpecial } from './field';
 import { sizedUnion, unionReach } from './union-moves';
 import { findUnion } from './unions';
-import { homingTurn, multishot, spawnVolley } from './archer';
+import { VOLLEY_MAX_OFFSET, homingTurn, multishot, spawnVolley } from './archer';
 import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, RunResult, ShotClass, SimEvent, UnionSpec, WonderId } from './types';
 
 // 첫 구간을 읽은 뒤에도 더 큰 종류가 이어서 들어올 수 있다.
@@ -23,8 +23,8 @@ export function shotCorridorHalf(data: GameData, stats: PartyStats, members: rea
   if (members.length < 2) {
     const reach = skillReach(stats.main, stats);
     const moons = stats.main === 'sword' && stats.relic?.moons ? 1.85 * stats.sword.halfWidth : 0;
-    // Multishot 바깥 화살은 사거리 끝에서 tan(fanDeg) × 사거리만큼 벌어진다(반폭은 reach에 이미 있다)
-    const fan = stats.main === 'archer' && multishot(stats) ? Math.tan((stats.archer.fanDeg * Math.PI) / 180) * maxShotDistance(b) : 0;
+    // Multishot 바깥 화살은 VOLLEY_MAX_OFFSET까지 벌어진다(반폭은 reach에 이미 있다)
+    const fan = stats.main === 'archer' && multishot(stats) ? VOLLEY_MAX_OFFSET : 0;
     return Math.max(b.corridorHalf, b.steer.limit + fan + relicReach(stats, moons + reach) + fieldBody(data));
   }
   const spec = findUnion(members, data);
