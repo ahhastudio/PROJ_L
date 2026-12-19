@@ -235,3 +235,29 @@ describe('Multishot', () => {
     expect(maxed).toBeLessThan(b.steer.limit + VOLLEY_MAX_OFFSET + 10);
   });
 });
+
+describe('companion archer', () => {
+  it('a companion archer shot ignores the hero archer type: one plain arrow, no ricochet or bonus effects', () => {
+    const stats = mkStats({ mode: 'multi', ricochet: 3, homing: 0.5, speed: 1.2, afterimage: 0.3, bossPin: 2 });
+    const wall = mk(10, 0, 1e9), side = mk(20, 6, 50);
+    const { sim, out } = run(stats, [wall, side], 120, launch({ auto: true, companion: true }));
+    expect(sim.projectiles).toHaveLength(1);
+    expect(sim.projectiles[0].extra).toBeUndefined();
+    expect(sim.projectiles[0].light).toBeFalsy();
+    expect(out.some((e) => e.type === 'ricochet' || e.type === 'pin')).toBe(false);
+    expect(out.filter((e) => e.type === 'launch')).toHaveLength(1);
+  });
+
+  it('the same shot from the hero (yard auto-fire) still fires the volley', () => {
+    const { sim } = run(mkStats({ mode: 'multi' }), [mk(50, 0, 10)], 2, launch({ auto: true }));
+    expect(sim.projectiles.filter((p) => p.extra === 'volley')).toHaveLength(2);
+  });
+
+  it('a companion archer flies at plain speed even with New String Lv5', () => {
+    const go = (companion: boolean) => {
+      const { sim } = run(mkStats({ mode: 'pierce', speed: 1.2 }, { flightSpeed: 100 }), [], 3, launch({ auto: true, companion }));
+      return sim.projectiles[0].d;
+    };
+    expect(go(false) / go(true)).toBeCloseTo(1.2);
+  });
+});
