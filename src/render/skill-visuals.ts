@@ -145,6 +145,8 @@ export function arrowStroke(v: ProjVisual, p: Projectile, speed: number, chase: 
   // 최소 ZIG_SECONDS가 걸려 한 프레임에 한 획을 넘어 좌우로 떨지 않는다. 꼬리는 화살촉 뒤로 같은 꺾임을 그린다.
   const b = v.bolt!;
   const c = chaseView(speed), squash = chase ? THREE.MathUtils.clamp((c.back + c.ahead) / c.up, 1, 6) : 1;
+  // 카메라가 멀어지는 만큼 폭도 넓혀 화면에서 보이는 폭이 줄지 않게 한다
+  if (chase) span *= view;
   const depth = chase ? 13 * view : 10, stride = 2 * Math.max(0.5, span) * squash;
   if (b.index < 0) { b.index = 0; b.phase = 0; b.lastD = p.d; b.lastT = clock; }
   const advance = Math.max(0, p.d - b.lastD) / stride, dt = Math.max(0, clock - b.lastT);
@@ -167,7 +169,8 @@ export function arrowStroke(v: ProjVisual, p: Projectile, speed: number, chase: 
   v.anim[3].scale.setScalar(.78 + .36*flare);
   return (p.lane ?? p.x) + x - p.x;
 }
-const ZIG_SECONDS = 0.3;
+// 한 번 꺾는 데 최소 3프레임: 이보다 빠르면 꺾임이 프레임 사이에서 떨려 보인다
+const ZIG_SECONDS = 0.05;
 
 function makeArrow(): ProjVisual {
   const group = new THREE.Group(), arrow = new THREE.Group();
