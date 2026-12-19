@@ -165,6 +165,7 @@ export function setArcherMode(p: Progress, mode: ArcherMode, data: GameData): bo
   return true;
 }
 
-function hasMultishot(p: Progress, data: GameData): boolean {
+/** Spread Quiver(archer.multi)를 샀는가. */
+export function hasMultishot(p: Progress, data: GameData): boolean {
   return data.nodes.some((n) => (p.levels[n.id] ?? 0) >= 1 && n.effects.some((e) => e.stat === 'archer.multi'));
 }
