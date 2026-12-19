@@ -15,12 +15,15 @@ const CLOCK_LEAN = 1.04, FAN_LEAN = 1.26;
 const SPRAY_SPEED = 2.3, DROP_SECONDS = .53;
 const TAU = 2 * Math.PI;
 type GearState = Pick<RaidSim, 'raidersAt' | 'itemTimer'>;
-/** 베개가 그리는 포물선의 꼭대기 높이(m) */
-const ARC = 10;
+/** 베개 곡사포가 그리는 포물선의 꼭대기 높이(m): 오래 날수록 높이, 이 높이까지 */
+const ARC = 30;
+/** 게틀링 탄 궤적이 보이는 시간(실제 초) */
+const TRACER_SECONDS = .09;
 const BLAST_SECONDS = .57;
 
 interface Flight { x: number; y: number; tx: number; ty: number; facing: number; start: number; duration: number; }
 interface Blast { x: number; y: number; alarm: boolean; t: number; radius: number; }
+interface Tracer { x: number; y: number; tx: number; ty: number; t: number; }
 interface Model {
   item: ItemId;
   copy: number;
@@ -57,6 +60,7 @@ export class RaidItemsView {
   private readonly sofas = new Map<number, THREE.BufferGeometry>();
   private flights: Flight[] = [];
   private blasts: Blast[] = [];
+  private tracers: Tracer[] = [];
   private spin = 0;
 
   constructor(stage: Stage) {
@@ -146,6 +150,13 @@ export class RaidItemsView {
 
   onEvent(e: SimEvent, time: number): void {
     if (e.type !== 'item') return;
+    if (e.item === 'fan' && e.act === 'shot' && e.tx !== undefined && e.ty !== undefined) {
+      // 게틀링: 쏘는 쪽으로 고개를 돌리고, 짧은 탄 궤적을 남긴다
+      const m = this.models.get(instanceKey('fan', e.n ?? 0));
+      if (m) m.root.rotation.y = -Math.atan2(e.tx - e.x, e.ty - e.y);
+      if (this.tracers.length < 48) this.tracers.push({ x: e.x, y: e.y, tx: e.tx, ty: e.ty, t: 0 });
+      return;
+    }
     if (e.act === 'shot' && e.tx !== undefined && e.ty !== undefined) {
       const facing = Math.atan2(e.tx - e.x, e.ty - e.y);
       const m = this.models.get(instanceKey(e.item, e.n ?? 0));
@@ -166,22 +177,6 @@ export class RaidItemsView {
         // 같은 표적을 여러 대가 노려도 이번에 도착한 한 발만 치운다.
         const i = this.flights.findIndex(f => f.tx === e.x && f.ty === e.y);
         if (i >= 0) this.flights.splice(i, 1);
-      }
-    }
-  }
-
-  /** 감속 부채꼴을 따라 짧은 바람 줄기와 잎이 바깥쪽으로 퍼진다. */
-  private wind(fx: RaidItemFx, m: Model, x: number, y: number, phase: number) {
-    if (!m.radius || !m.half) return;
-    for (let i = 0; i < 6; i++) {
-      const k = (phase * 1.21 + i * .38) % 1;
-      const a = -m.root.rotation.y + ((i%3)-1) * m.half * .64 + .046*Math.sin(phase*6+i);
-      const r = 3.5 + (m.radius-6)*k;
-      const px = x+r*Math.sin(a), py = y+r*Math.cos(a);
-      const alpha = Math.sin(k*Math.PI);
-      fx.put('wind', px, py, 2.3, 3.8+2*k, 6+3*k, a, .9*alpha);
-      if (i%2 === 0) {
-        fx.put('leaf', px-2*Math.cos(a), py+2*Math.sin(a), 2.6, 2.1, 2.6, a+k*7, alpha);
       }
     }
   }
@@ -259,10 +254,7 @@ export class RaidItemsView {
       // 바닥 접지와 물방울, 폭발은 같은 배치에 그린다.
       const shadow = m.sofa ? m.sofa.length * 1.42 : 8.4;
       fx.put('shadow', x, y, .22, shadow, m.sofa ? 5.8 : 6.4, -m.root.rotation.y, .32);
-      if (m.blades) {
-        m.blades.rotation.z = this.spin * 13;
-        if (on) this.wind(fx, m, x, y, phase);
-      }
+      if (m.blades) m.blades.rotation.z = this.spin * 31;
       if (m.disc) {
         m.body.rotation.y = phase * SPRAY_SPEED;
         if (on) this.spray(fx, m, x, y, phase);
@@ -296,7 +288,7 @@ export class RaidItemsView {
       const age = Math.max(0,time-f.start);
       const k = Math.min(1,age/Math.max(.001,f.duration));
       const x = f.x+(f.tx-f.x)*k, y = f.y+(f.ty-f.y)*k;
-      const h = 1.55 + (1-k)*(gear.MUZZLE.height*SCALE-1.55) + 4*k*(1-k)*Math.min(ARC, f.duration*9);
+      const h = 1.55 + (1-k)*(gear.MUZZLE.height*SCALE-1.55) + 4*k*(1-k)*Math.min(ARC, f.duration*12);
       if (age<.19) {
         const size = 5 + age*15;
         fx.put('puff',f.x,f.y,5.5,size,size,f.facing,1-age/.19);
@@ -304,6 +296,16 @@ export class RaidItemsView {
       const length = Math.min(10, Math.hypot(x-f.x,y-f.y));
       fx.put('trail',x-.5*length*Math.sin(f.facing),y-.5*length*Math.cos(f.facing),h,3.8,length,f.facing,.85);
       fx.put('pillow',x,y,h+.05,5.1,4.25,f.facing + .3*Math.sin(age*11));
+    }
+    for (let i=this.tracers.length-1; i>=0; i--) {
+      const t = this.tracers[i], k = t.t / TRACER_SECONDS;
+      const a = Math.atan2(t.tx-t.x, t.ty-t.y), length = Math.hypot(t.tx-t.x, t.ty-t.y);
+      const from = Math.min(length, 2.4), mid = length > .01 ? .5 + from / length / 2 : 0;
+      if (length > from) fx.put('trail', t.x+(t.tx-t.x)*mid, t.y+(t.ty-t.y)*mid, 2.4, 1.3, length-from, a, .9*(1-k));
+      if (k < .5) fx.put('puff', t.x+Math.sin(a)*from, t.y+Math.cos(a)*from, 2.6, 2.6, 2.6, a, 1-2*k);
+      fx.put('puff', t.tx, t.ty, 1.6, 2+2*k, 2+2*k, a+k, .8*(1-k));
+      t.t += dt;
+      if (t.t >= TRACER_SECONDS) this.tracers.splice(i,1);
     }
     for (let i=this.blasts.length-1; i>=0; i--) {
       const b = this.blasts[i], k = b.t / BLAST_SECONDS;
@@ -340,6 +342,7 @@ export class RaidItemsView {
   stop(): void {
     this.flights = [];
     this.blasts = [];
+    this.tracers = [];
     this.spin = 0;
     this.fx?.flush();
     for (const m of this.models.values()) {

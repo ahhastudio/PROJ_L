@@ -7,9 +7,9 @@ const nodes = GAME_DATA.nodes;
 const byId = new Map(nodes.map((n) => [n.id, n]));
 
 describe('nodes.json 구조', () => {
-  it('노드 수가 40~90개', () => {
+  it('노드 수가 40~100개', () => {
     expect(nodes.length).toBeGreaterThanOrEqual(40);
-    expect(nodes.length).toBeLessThanOrEqual(90);
+    expect(nodes.length).toBeLessThanOrEqual(100);
   });
 
   it('id가 중복되지 않는다', () => {
@@ -54,7 +54,7 @@ describe('nodes.json 구조', () => {
       archer: ['unlock.archer', 'archer.power', 'archer.pierceKeep'],
       mage: ['unlock.mage', 'mage.power', 'mage.radius', 'mage.cost'],
       priest: ['unlock.priest', 'priest.reach', 'priest.powerSave', 'priest.demonDps'],
-      combo: ['combo.holyBlade', 'combo.fireArrow', 'combo.shatter'],
+      combo: ['union.power', 'union.cooldownMult', 'union.size', 'union.gold'],
       common: ['chargeTime', 'sway', 'flightSpeed', 'goldMult'],
       lazy: ['autoFire', 'autoFireDelay', 'overtime', 'barrage'],
       house: ['house.hp', 'house.fence', 'house.spikes', 'house.rest', 'house.tidy', 'house.tower'],
@@ -99,20 +99,6 @@ describe('nodes.json 구조', () => {
           expect(n.maxLevel).toBe(1);
         }
       }
-    }
-  });
-
-  it('조합 노드는 관련된 두 직업 가지에서 이어진다', () => {
-    const pairs: Record<string, string[]> = {
-      'combo.holyBlade': ['sword', 'priest'],
-      'combo.fireArrow': ['archer', 'mage'],
-      'combo.shatter': ['mage', 'sword'],
-    };
-    for (const [stat, branches] of Object.entries(pairs)) {
-      const entry = nodes.filter((n) => n.effects.some((e) => e.stat === stat))
-        .find((n) => n.requires.some((r) => byId.get(r)!.branch !== 'combo'))!;
-      const reqBranches = entry.requires.map((r) => byId.get(r)!.branch).sort();
-      expect(reqBranches).toEqual([...branches].sort());
     }
   });
 

@@ -1,3 +1,4 @@
+import { RETIRED_NODES } from '../sim/retired-nodes';
 import { normalizeKey } from '../sim/instances';
 import { cleanLandmarkLog } from '../sim/landmark-events';
 import { regionsOf } from '../sim/regions';
@@ -147,6 +148,13 @@ function parse(raw: string, data: GameData): Progress {
     const value = (o.levels as Record<string, unknown>)[def.id];
     levels[def.id] = typeof value === 'number' ? cleanInt(value, def.maxLevel) : 0;
   }
+  // 없앤 노드에 쓴 골드는 돌려준다(돌려준 뒤 저장하면 그 노드는 사라지므로 한 번만)
+  let refund = 0;
+  for (const r of RETIRED_NODES) {
+    const value = (o.levels as Record<string, unknown>)[r.id];
+    if (typeof value !== 'number' || !Object.prototype.hasOwnProperty.call(o.levels, r.id)) continue;
+    for (let l = 0; l < cleanInt(value, r.maxLevel); l++) refund += Math.floor(r.baseCost * r.costGrowth ** l);
+  }
 
   // 없는 필드는 기본값을 쓴다(나중에 필드가 늘어도 예전 저장이 살아남는다). 있는데 형식이 틀리면 저장 전체를 버린다.
   const num = (v: unknown, max = Infinity): number => (v === undefined ? 0 : cleanNumber(v, max));
@@ -154,7 +162,7 @@ function parse(raw: string, data: GameData): Progress {
 
   return {
     version: 1,
-    gold: num(o.gold),
+    gold: num(o.gold) + refund,
     ...(isPlainObject(o.population) && o.population.version === 1
       ? { population: o.population as unknown as Progress['population'] } : {}),
     levels,
@@ -165,8 +173,9 @@ function parse(raw: string, data: GameData): Progress {
     ...(typeof o.bestRunGold === 'number' && o.bestRunGold > 0 && Number.isFinite(o.bestRunGold) ? { bestRunGold: o.bestRunGold } : {}),
     runs: int(o.runs),
     raidsCleared: int(o.raidsCleared),
-    raidAtRun: Math.min(int(o.runs), o.raidAtRun === undefined ? Infinity : int(o.raidAtRun)),
-    raidPending: cleanBool(o.raidPending),
+    // 이전 저장의 거리·발사 횟수 예약은 폐기하고 플레이 시간만 이어받는다.
+    raidElapsed: num(o.raidElapsed, data.balance.raid.interval.maxSeconds),
+    raidPending: o.raidElapsed !== undefined && cleanBool(o.raidPending),
     cleanup: cleanCleanup(o.cleanup, data.balance.cleanupSeconds),
     sealSeen: cleanBool(o.sealSeen) || cleanBool(o.demonLordDefeated),
     demonLordDefeated: cleanBool(o.demonLordDefeated),

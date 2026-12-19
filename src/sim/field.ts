@@ -189,7 +189,7 @@ export function landmarkMonster(def: LandmarkDef, data: GameData): Monster {
  */
 export function corridorMonsters(
   seed: number, ox: number, oy: number, bearing: number, data: GameData, progress: Progress,
-  visitors: Monster[] = [], population?: Population, from = 0, until = Infinity,
+  visitors: Monster[] = [], population?: Population, from = 0, until = Infinity, corridorHalf = data.balance.corridorHalf,
 ): Monster[] {
   const b = data.balance;
   const L = maxShotDistance(b);
@@ -205,14 +205,14 @@ export function corridorMonsters(
   if (from === 0 && (population || !peacefulAt(bearing, data))) {
     for (const m of visitors) {
       const l = place(m);
-      if (m.alive && l.d > 0 && l.d <= L && Math.abs(l.x) <= b.corridorHalf) out.push(m);
+      if (m.alive && l.d > 0 && l.d <= L && Math.abs(l.x) <= corridorHalf) out.push(m);
     }
   }
 
   // 들판: 무리 중심이 발사선에서 corridorHalf + packSpread 안에 있을 수 있는 칸을 모두 훑는다
   const start = toWorld(from, 0, ox, oy, bearing);
   const end = toWorld(Math.min(L, until), 0, ox, oy, bearing);
-  const pad = b.corridorHalf + (population ? 0 : b.packSpread);
+  const pad = corridorHalf + (population ? 0 : b.packSpread);
   const cellPad = pad + (cs * Math.SQRT2) / 2;
   for (let cx = Math.floor((Math.min(start.wx, end.wx) - pad) / cs); cx <= Math.floor((Math.max(start.wx, end.wx) + pad) / cs); cx++) {
     for (let cy = Math.floor((Math.min(start.wy, end.wy) - pad) / cs); cy <= Math.floor((Math.max(start.wy, end.wy) + pad) / cs); cy++) {
@@ -222,13 +222,13 @@ export function corridorMonsters(
       if (population) {
         populationCell(population, cx, cy, data, m => { place(m); out.push(m); }, (wx, wy) => {
           const l = toLocal(wx, wy, ox, oy, bearing);
-          return l.d > from && l.d <= until && l.d <= L && Math.abs(l.x) <= b.corridorHalf;
+          return l.d > from && l.d <= until && l.d <= L && Math.abs(l.x) <= corridorHalf;
         });
         continue;
       }
       for (const m of cellMonsters(seed, cx, cy, data)) {
         const l = place(m);
-        if (l.d > 0 && l.d <= L && Math.abs(l.x) <= b.corridorHalf) out.push(m);
+        if (l.d > 0 && l.d <= L && Math.abs(l.x) <= corridorHalf) out.push(m);
       }
     }
   }
@@ -277,10 +277,16 @@ export function corridorMonsters(
   const specials = [...(progress.demonLordDefeated ? [] : [lord]), ...(progress.castleFallen ? [] : [castle]), ...wonders, ...data.landmarks.filter((l) => !progress.landmarksDone.includes(l.id)).map((l) => landmarkMonster(l, data))];
   for (const m of specials) {
     const l = place(m);
-    if (l.d > 0 && l.d <= L && Math.abs(l.x) <= b.corridorHalf + m.radius) out.push(m);
+    if (l.d > 0 && l.d <= L && Math.abs(l.x) <= corridorHalf + m.radius) out.push(m);
   }
 
   out.sort((a, c) => a.d - c.d);
   out.forEach((m, i) => { m.id = i; });
   return out;
+}
+
+const SPECIAL_TYPES = new Set(['demonLord', 'gatekeeper', 'barrier', 'humanCastle']);
+/** 보스·결계·랜드마크 등 일반 무리와 구분하는 대상. */
+export function isSpecial(m: Monster | undefined): boolean {
+  return !!m && (!!m.boss || m.blocksRoad || SPECIAL_TYPES.has(m.type) || /^(landmark|ward|wonder|lord|castle)/.test(m.key));
 }

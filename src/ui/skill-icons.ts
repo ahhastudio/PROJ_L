@@ -110,14 +110,12 @@ export const skillArt: Readonly<Record<string, string>> = {
   priest_calm: speed + at(sun,39,24,.72),
   priest_wave2: sun,
   priest_noon: line('M6 32 10 17M58 30 54 18',4) + c(32,51,8,brown) + p('M10 50Q18 43 17 28A15 15 0 0 1 47 28Q47 43 54 50Z',gold) + line('M29 11V6H35V11M18 43H46'),
-  combo_holy: duo(blade,cross),
-  combo_holy2: shield + at(wing,35,31,.76),
-  combo_shatter: duo(fire,blade),
-  combo_shatter2: p('M7 57 25 44 35 50 43 39 60 57Z',metal) + at(fire,31,25,.78) + c(10,24,4,ink,0),
-  combo_fire: duo(fire,arrow),
-  combo_fire2: fire + arrow,
   union_power: duo(notes,crown),
   union_charge: duo(eye,clock),
+  union_power2: at(notes,22,30,.7) + at(notes,42,28,.7) + at(crown,32,14,.5),
+  union_charge2: at(eye,32,26,.8) + line('M14 50Q32 60 50 50',5),
+  union_size: c(32,32,25,ice) + line('M14 32H50M32 14V50',4) + p('M6 32 14 26V38ZM58 32 50 26V38ZM32 6 26 14H38ZM32 58 26 50H38Z',gold),
+  union_gold: c(24,38,14,gold) + c(40,30,14,gold) + line('M40 24V36M24 32V44',4),
   house_wall: at(fence,31,32,.94) + p('M5 37 53 19 58 32 10 50Z',gold) + line('M16 41 17 41M46 29 47 29',5),
   house_fence: fence,
   house_spikes: p('M7 49 12 9 23 40 32 4 42 39 55 11 57 49Z',ice) + p('M5 43H59V55H5Z',brown),
@@ -133,6 +131,14 @@ export const skillArt: Readonly<Record<string, string>> = {
     p('M48 31Q48 24 54 24Q61 24 61 30V52H48Z',red) + p('M16 36H48V50H16Z',pearl) + line('M32 36V50') + line('M8 52V58M56 52V58',5),
   item_sprinkler: p('M27 34H37V54H27Z',metal) + p('M17 52H47V60H17Z',brown) + c(32,28,9,ice) +
     line('M24 21Q14 10 4 12M40 21Q50 10 60 12M32 18V4M27 19Q22 8 15 4M37 19Q42 8 49 4',4),
+  device_power: p('M20 10H44V58H20Z',gold) + p('M27 4H37V10H27Z',metal) + p('M34 18 24 36H32L28 50 40 30H32Z',red),
+  device_speed: c(32,32,22,metal) + c(32,32,9,pearl) + [0,45,90,135,180,225,270,315].map(a => at(p('M28 6H36V14H28Z',metal),32,32,1,a)).join('') + line('M50 54Q60 46 58 36',4),
+  device_range: line('M10 50Q22 20 40 34T58 14',5) + p('M4 44H16V58H4Z',brown) + p('M52 8H62V20H52Z',gold) + line('M55 4V8M59 4V8',3),
+  device_pierce: [14,30,46].map(x => c(x,32,7,metal)).join('') + line('M4 32H60',4) + p('M54 24 62 32 54 40Z',red),
+};
+
+/** 합동기 표식(HUD·결과 화면). 예전에는 조합별 노드 도안이었다. */
+export const unionArt: Readonly<Record<string, string>> = {
   u_sword_archer: wind + blade,
   u_sword_mage: fire + blade,
   u_sword_priest: sun + blade,
@@ -154,6 +160,6 @@ export function skillEmblem(id: string): SVGSVGElement {
   el.setAttribute('stroke', ink);
   el.setAttribute('stroke-linejoin', 'round');
   el.setAttribute('stroke-linecap', 'round');
-  el.innerHTML = skillArt[id] ?? spark;
+  el.innerHTML = skillArt[id] ?? unionArt[id] ?? spark;
   return el;
 }

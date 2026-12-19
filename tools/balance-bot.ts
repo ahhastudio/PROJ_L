@@ -6,14 +6,14 @@ import { GAME_DATA } from '../src/sim/data';
 import { corridorMonsters } from '../src/sim/field';
 import { timeScale } from '../src/sim/pacing';
 import {
-  applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, nodeCost, raidReady, tickCleanup,
+  applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, nodeCost, raidReady, tickCleanup, tickRaid,
 } from '../src/sim/progress';
 import { Population } from '../src/sim/population';
 import { RaidSim } from '../src/sim/raid';
 import { REGIONS, playerLevel } from '../src/sim/regions';
 import { AUTO_FIRE_DELAY, AUTO_FIRE_RATIO } from '../src/game-flow';
 import { Rng } from '../src/sim/rng';
-import { RunSim } from '../src/sim/run';
+import { RunSim, shotCorridorHalf } from '../src/sim/run';
 import { fourAwake, startCooldowns, tickCooldowns } from '../src/sim/unions';
 import { autoShotSlots, computeStats, unlockedClasses } from '../src/sim/stats';
 import type {
@@ -198,8 +198,9 @@ export function simulatePlaythrough(data: GameData, seed: number, rushOrOptions:
     shots++;
     if (!auto) clicks++;
     const fieldSeed = rng.int(1, SEED_SPACE);
-    const load = (from: number, until: number) => corridorMonsters(fieldSeed, 0, oy, bearing, data, p, from === 0 && yard ? yard.targets() : [], world, from, until);
-    const monsters = world ? load(0, 220) : corridorMonsters(fieldSeed, 0, 0, bearing, data, p);
+    const half = shotCorridorHalf(data, stats, members);
+    const load = (from: number, until: number) => corridorMonsters(fieldSeed, 0, oy, bearing, data, p, from === 0 && yard ? yard.targets() : [], world, from, until, half);
+    const monsters = world ? load(0, 220) : corridorMonsters(fieldSeed, 0, 0, bearing, data, p, [], undefined, 0, Infinity, half);
     const { result, realSeconds } = playRun(data, stats, monsters, { ox: 0, oy, bearing, auto, chargeRatio: ratio, pitch: 0 }, members,
       world ? { loaded: 220, more: load } : undefined);
     if (world) {
@@ -212,8 +213,9 @@ export function simulatePlaythrough(data: GameData, seed: number, rushOrOptions:
     // 자동 발사는 여러 발이 겹쳐 날 수 있다: 간격과 (간격 + 비행)/동시 공격 수 중 긴 쪽마다 한 발
     const flight = Math.min(RUN_REAL_CAP, realSeconds);
     const delay = stats.autoFireDelay ?? AUTO_FIRE_DELAY;
-    advance((auto ? Math.max(delay, (delay + flight) / Math.max(1, autoShotSlots(stats))) : stats.chargeTime + flight)
-      + (stats.autoFire ? RESULT_TREE_SECONDS_AUTO : RESULT_TREE_SECONDS));
+    const activeSeconds = auto ? Math.max(delay, (delay + flight) / Math.max(1, autoShotSlots(stats))) : stats.chargeTime + flight;
+    tickRaid(p, activeSeconds, data);
+    advance(activeSeconds + (stats.autoFire ? RESULT_TREE_SECONDS_AUTO : RESULT_TREE_SECONDS));
     const levelBefore = playerLevel(p);
     const got = applyRunResult(p, result, data);
     if (world) {

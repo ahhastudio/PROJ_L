@@ -16,7 +16,6 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 2, radius: 4, cost: 6 },
     priest: { reach: 150, powerSave: 0.25, demonDps: 1, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
-    combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { power: 1, cooldownMult: 1 },
     house: { hp: 1, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 },
     ...over,

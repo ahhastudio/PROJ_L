@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
-import { RunSim } from '../../src/sim/run';
+import { corridorMonsters } from '../../src/sim/field';
+import { RunSim, shotCorridorHalf } from '../../src/sim/run';
 import { RaidSim } from '../../src/sim/raid';
 import { computeStats } from '../../src/sim/stats';
 import { buyNode, canBuy, newProgress, nodeCost, nodePrice } from '../../src/sim/progress';
 import { UnionPick, fourAwake, canJoin, cooldownLeft, findUnion, openBeasts, startCooldowns, tickCooldowns, unionPower } from '../../src/sim/unions';
 import { chargeMult } from '../../src/sim/aim';
+import { createProjectile, killMonster } from '../../src/sim/projectiles';
 import { CLASS_ORDER } from '../../src/sim/types';
 import { loadProgress, type KV } from '../../src/save/save';
 import type { ClassId, Launch, Monster, PartyStats, SimEvent } from '../../src/sim/types';
@@ -16,30 +18,42 @@ const u = b.union;
 const FULL: Launch = { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 };
 const ALL: ClassId[] = ['sword', 'archer', 'mage', 'priest'];
 
-describe('조합마다의 강화 칸', () => {
-  const nodeOf = (id: string) => data.nodes.find((n) => n.effects.some((e) => e.stat === `union.${id}`))!;
-  it('열한 조합 모두 칸이 하나씩 있고, 그 조합의 직업을 모두 고용해야 열린다', () => {
-    for (const un of data.unions) {
-      const n = nodeOf(un.id);
-      expect(n, un.id).toBeDefined();
-      const hires = un.members.map((c) => (c === 'sword' ? 'sword_root' : `${c}_unlock`));
-      expect(new Set(n.requires)).toEqual(new Set(hires));
-      const p = newProgress();
-      p.gold = 1e12;
-      for (const h of hires.slice(1)) p.levels[h] = 1;
-      expect(canBuy(p, n.id, data), un.id).toBe(false);
-      p.levels[hires[0]] = 1;
-      expect(canBuy(p, n.id, data), un.id).toBe(true);
-    }
+describe('합동기 공통 노드', () => {
+  const node = (id: string) => data.nodes.find((n) => n.id === id)!;
+  it('조합별 칸 없이 위력 둘(5·4레벨), 쿨타임 둘(5·4레벨), 크기, 금화 노드만 있다', () => {
+    expect(data.nodes.some((n) => n.id.startsWith('u_') || n.id.startsWith('combo_'))).toBe(false);
+    expect([node('union_power').maxLevel, node('union_power2').maxLevel, node('union_charge').maxLevel, node('union_charge2').maxLevel]).toEqual([5, 4, 5, 4]);
+    expect(node('union_power2').requires).toEqual(['union_power']);
+    expect(node('union_charge2').requires).toEqual(['union_charge']);
   });
-  it('찍으면 그 조합의 합동기만 세진다', () => {
+  it('위력은 모든 조합에 같이 붙는다', () => {
     const p = newProgress();
     const power = (m: ClassId[]) => unionPower(findUnion(m, data)!, computeStats(p, data), 1, b);
-    const pair = power(['sword', 'archer']), other = power(['sword', 'mage']), three = power(['sword', 'archer', 'mage']);
-    p.levels[nodeOf('sword_archer').id] = 2;
-    expect(power(['sword', 'archer'])).toBeCloseTo(pair * 1.5, 6);
-    expect(power(['sword', 'mage'])).toBeCloseTo(other, 6);
-    expect(power(['sword', 'archer', 'mage'])).toBeCloseTo(three, 6);
+    const pair = power(['sword', 'archer']), three = power(['sword', 'archer', 'mage']);
+    p.levels.union_power = 5; p.levels.union_power2 = 4;
+    const k = 1.2 ** 5 * 1.25 ** 4;
+    expect(power(['sword', 'archer'])).toBeCloseTo(pair * k, 6);
+    expect(power(['sword', 'archer', 'mage'])).toBeCloseTo(three * k, 6);
+  });
+  it('크기 노드는 합동기 폭과 폭발 반경을 키운다', () => {
+    const p = newProgress();
+    const spec = findUnion(['sword', 'archer'], data)!;
+    p.levels.union_size = 5;
+    const shot = createProjectile(1, 'union', FULL, computeStats(p, data), b, 0, spec);
+    expect(shot.union!.halfWidth).toBeCloseTo(spec.halfWidth * 1.08 ** 5, 6);
+    expect(shot.union!.blastRadius).toBeCloseTo(spec.blastRadius * 1.08 ** 5, 6);
+    expect(createProjectile(1, 'union', FULL, computeStats(newProgress(), data), b, 0, spec).union).toBe(spec);
+  });
+  it('금화 노드는 합동기로 잡은 적의 금화만 늘린다', () => {
+    const p = newProgress();
+    p.levels.union_gold = 2;
+    const s = computeStats(p, data);
+    const gold = (by: 'union' | 'sword') => {
+      const out: SimEvent[] = [];
+      killMonster({ id: 1, gold: 10, alive: true, hp: 1 } as Monster, by, s, out);
+      return (out[0] as Extract<SimEvent, { type: 'kill' }>).gold;
+    };
+    expect(gold('union')).toBeCloseTo(gold('sword') * 1.4, 6);
   });
 });
 
@@ -50,7 +64,6 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
     archer: { power: 60, halfWidth: 0.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 0.5, radius: 4, cost: 6 },
     priest: { reach: 150, powerSave: 0.25, demonDps: 1, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
-    combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { power: 1, cooldownMult: 1 },
     house: { hp: 1, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 },
     ...over,
@@ -72,6 +85,40 @@ function play(stats: PartyStats, monsters: Monster[], members: ClassId[] = [], l
   for (let i = 0; i < b.maxRunSimSeconds * b.simHz + 10 && !sim.finished; i++) events.push(...sim.step(dt));
   return { sim, events };
 }
+
+describe('합동기 크기 강화의 실제 판정', () => {
+  it('앞뒤 탐색과 좌우 몬스터 로딩 모두 강화된 폭발 반경까지 닿는다', () => {
+    const stats = mkStats({ union: { power: 1, cooldownMult: 1, size: 1.08 ** 5 } });
+    const half = shotCorridorHalf(data, stats, ALL);
+    const side = mk(100, 1, { wx: 75 });
+    const targets = corridorMonsters(1, 0, 0, 0, data, newProgress(), [side], undefined, 0, 100, half);
+    expect(targets).toContain(side);
+    const ahead = mk(175, 1), behind = mk(30, 1, { x: 36, wx: 36 }), beyond = mk(182, 1);
+    const { events } = play(stats, [behind, side, ahead, beyond], ALL,
+      { ...FULL, pitch: -Math.atan(b.shot.launchHeight / 100) });
+    expect(events.some(e => e.type === 'explode' && e.radius > 80 && !e.pulse)).toBe(true);
+    expect(events.some(e => e.type === 'explode' && e.pulse && e.radius > 29)).toBe(true);
+    expect([behind.alive, side.alive, ahead.alive, beyond.alive]).toEqual([false, false, false, true]);
+  });
+
+  it('추가 폭으로 맞힌 일반 몬스터 때문에 원래 경로의 비거리가 줄지 않는다', () => {
+    const fire = (level: number) => {
+      const stats = mkStats({ union: { power: 1, cooldownMult: 1, size: 1.08 ** level } });
+      const flank = mk(10, 10000, { x: 12, wx: 12 });
+      const wall = mk(100, 10000, { blocksRoad: true });
+      const { sim } = play(stats, [flank, wall], ['sword', 'archer']);
+      return { d: sim.result().distance, flank: flank.hp, wall: wall.hp };
+    };
+    const base = fire(0);
+    expect(base.d).toBe(100);
+    for (const level of [1, 5]) {
+      const wider = fire(level);
+      expect(wider.d).toBe(base.d);
+      expect(wider.flank).toBeLessThan(base.flank);
+      expect(wider.wall).toBe(base.wall);
+    }
+  });
+});
 
 describe('조합별 합동기 칸', () => {
   it('2인 6개, 3인 4개, 4인 1개: 모든 조합이 하나씩, id와 이름이 겹치지 않는다', () => {
@@ -113,7 +160,7 @@ describe('조합별 합동기 칸', () => {
 describe('합동기 노드', () => {
   it('해금 노드는 없고 힘·쿨타임 노드가 있다', () => {
     const ids = data.nodes.filter((n) => n.id.startsWith('union_')).map((n) => n.id).sort();
-    expect(ids).toEqual(['union_charge', 'union_power']);
+    expect(ids).toEqual(['union_charge', 'union_charge2', 'union_gold', 'union_power', 'union_power2', 'union_size']);
     expect(computeStats(newProgress(), data).union).toMatchObject({ power: 1, cooldownMult: 1 });
     const s = computeStats({ ...newProgress(), levels: { union_power: 2, union_charge: 1 } }, data).union;
     expect(s.power).toBeGreaterThan(1);

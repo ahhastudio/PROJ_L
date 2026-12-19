@@ -18,7 +18,7 @@ const DATA: GameData = {
 describe('progress', () => {
   it('newProgress 기본값', () => {
     expect(newProgress()).toEqual({
-      version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false, raidAtRun: 0,
+      version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false, raidElapsed: 0,
       cleanup: { classes: [], remaining: 0 }, sealSeen: false, demonLordDefeated: false, castleFallen: false, foePending: null, wondersDone: [], landmarksDone: [],
       main: 'sword', cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 }, unionSeen: false, autoFireOff: false, fog: '', raidLayouts: {}, raidSeen: false, regionsCleared: [],
     });

@@ -1042,8 +1042,8 @@ async function enterRaid(ctx: ScenarioCtx, speed: number): Promise<DebugState> {
     window.__game!.debugRaidSpeed(sp);
     // 소프트웨어 렌더링에서는 수만 마리가 너무 느리다. 화면 확인은 작은 습격으로 한다.
     window.__game!.debugRaidCount(4000);
+    window.__game!.debugFire(0, 1, -15 * Math.PI / 180);
   }, speed);
-  await page.evaluate((p) => window.__game!.debugFire(0, 1, p), -15 * DEG);
   await untilResult(ctx);
   // 경고(게임 시간 2초)를 폴링 사이에 놓치지 않게 프레임 dt를 잠깐 작게 고정한다
   await page.evaluate(() => window.__game!.debugFrameDt(0.04));
@@ -1100,7 +1100,7 @@ const gameRaidFail: Scenario = async (ctx) => {
   await snap(ctx, 'game-raid-near');
   const r = await waitState(ctx, '습격 끝', (s) => s.mode !== 'raid');
   check(ctx, r.mode === 'yard' && (await hudText(ctx, '.hud-toast')).includes('The house is a mess'), `쏘지 않으면 실패하고 바로 마당 (${r.mode})`);
-  check(ctx, r.cleanup.classes.length === 0 && r.raidPending && r.raidsCleared === 0, `검사 혼자면 정리에 불려 가는 직업 없음, 습격은 남는다 (${JSON.stringify(r.cleanup)})`);
+  check(ctx, r.cleanup.classes.length === 0 && !r.raidPending && r.raidsCleared === 0, `검사 혼자면 정리에 불려 가는 직업 없음, 다음 습격까지 쉰다 (${JSON.stringify(r.cleanup)})`);
   await page.waitForTimeout(500);
   await snap(ctx, 'game-raid-fail');
   const y = await closeResultToYard(ctx);

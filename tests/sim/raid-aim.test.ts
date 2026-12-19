@@ -134,31 +134,24 @@ describe('영웅의 조준(열쇠 구멍 모양)', () => {
 });
 
 describe('선풍기의 방향', () => {
-  /** 선풍기에서 맵 좌표 (dx, dd)만큼 떨어진 몬스터가 seconds 동안 걸은 거리 */
-  function walked(level: number, turnTo: number | null, dx: number, dd: number, second?: [number, number]): number {
-    const sim = raid(3), stats = party({ fan: level }, ['sword']);
+  /** 선풍기에서 맵 좌표 (dx, dd)만큼 떨어진 몬스터를 seconds 동안 쏜 발 수 */
+  function shots(turnTo: number | null, dx: number, dd: number): number {
+    const sim = raid(3), stats = party({ fan: 1 }, ['sword']);
     const spot = (x: number, d: number): [number, number] => { const w = sim.grid.world(x, d); return [w.wx, w.wy]; };
-    sim.equip(['sword', ...(second ? ['fan', 'fan:1'] : ['fan'])], stats.items!);
+    sim.equip(['sword', 'fan'], stats.items!);
     expect(sim.placeAt('fan', ...spot(0, 40))).toBe(true);
-    if (second) expect(sim.placeAt('fan:1', ...spot(...second))).toBe(true);
     if (turnTo !== null) { const v = spot(Math.sin(turnTo), Math.cos(turnTo)); expect(sim.turn('fan', Math.atan2(v[0], v[1]))).toBe(true); }
-    const m = lone(sim, ...spot(dx, 40 + dd)), x0 = m.wx, y0 = m.wy;
-    for (let i = 0; i < 0.5 / DT; i++) sim.step(stats, DT);
-    return Math.hypot(m.wx - x0, m.wy - y0);
+    const m = lone(sim, ...spot(dx, 40 + dd));
+    m.hp = m.maxHp = 1e9;
+    let n = 0;
+    for (let i = 0; i < 1 / DT; i++) n += sim.step(stats, DT).filter(e => e.type === 'item' && e.item === 'fan').length;
+    return n;
   }
-  it('돌린 쪽으로 바람이 분다', () => {
-    const free = walked(0, null, 15, 0);
-    // 기본(앞쪽)에서는 옆의 몬스터가 바람 밖, 옆으로 돌리면 바람 안
-    expect(walked(1, null, 15, 0)).toBeCloseTo(free, 3);
-    expect(walked(1, Math.PI / 2, 15, 0)).toBeLessThan(free * 0.8);
-    // 옆으로 돌리면 앞쪽은 바람 밖이 된다
-    expect(walked(1, null, 0, 15)).toBeLessThan(walked(0, null, 0, 15) * 0.8);
-    expect(walked(1, Math.PI / 2, 0, 15)).toBeCloseTo(walked(0, null, 0, 15), 3);
-  });
-  it('두 대의 바람이 겹쳐도 한 번만 느려진다', () => {
-    const one = walked(3, null, 0, 12);
-    const two = walked(3, null, 0, 12, [0, 44]);
-    expect(two).toBeCloseTo(one, 3);
-    expect(one).toBeLessThan(walked(0, null, 0, 12) * 0.8);
+  it('돌린 쪽의 적만 쏜다', () => {
+    // 기본(앞쪽)에서는 옆의 몬스터를 못 쏘고, 옆으로 돌리면 쏜다
+    expect(shots(null, 15, 0)).toBe(0);
+    expect(shots(Math.PI / 2, 15, 0)).toBeGreaterThan(0);
+    expect(shots(null, 0, 15)).toBeGreaterThan(0);
+    expect(shots(Math.PI / 2, 0, 15)).toBe(0);
   });
 });

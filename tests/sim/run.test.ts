@@ -22,7 +22,6 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 2, radius: 4, cost: 6 },
     priest: { reach: 150, powerSave: 0.25, demonDps: 1, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
-    combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { power: 1, cooldownMult: 1 },
     house: { hp: 1, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 },
     ...over,
@@ -211,7 +210,6 @@ describe('RunSim monster window', () => {
     const strong = computeStats({ ...p, main }, data);
     expect(strong.main).toBe(main);
     expect(strong.active).toEqual(['sword', 'archer', 'mage', 'priest']);
-    expect(strong.combo.fireArrow).toBeGreaterThan(0);
     const launch: Launch = { ox: 4, oy: -6, bearing, chargeRatio: 1, pitch: 0 };
     const want = referenceRun(strong, corridorMonsters(seed, 4, -6, bearing, data, newProgress()), launch);
     const sim = new RunSim(data, strong, corridorMonsters(seed, 4, -6, bearing, data, newProgress()), launch);
@@ -220,8 +218,8 @@ describe('RunSim monster window', () => {
     expect(got).toEqual(want);
     expect(want.flat().filter((e) => e.type === 'kill').length).toBeGreaterThan(20);
     expect(want.flat().some((e) => e.type === 'kill' && e.by === 'priest')).toBe(true);
-    // 파이어볼과 불화살만 터진다
-    expect(want.flat().some((e) => e.type === 'explode')).toBe(main === 'mage' || main === 'archer');
+    // 파이어볼만 터진다(불화살 연계는 없앴다)
+    expect(want.flat().some((e) => e.type === 'explode')).toBe(main === 'mage');
   }, 60_000);
 
   it('still burns a monster the fireball already passed when the blast reaches back', () => {

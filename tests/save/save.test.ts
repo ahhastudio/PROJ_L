@@ -35,6 +35,15 @@ function save(over: Record<string, unknown>): string {
 }
 
 describe('save', () => {
+  it('없앤 합동기·연계 노드에 쓴 골드를 한 번 돌려준다', () => {
+    // u_sword_archer: 2000×2.65^l, combo_fire: 10000×2.65^l
+    const p = loadRaw(save({ gold: 100, levels: { u_sword_archer: 2, combo_fire: 1, nope: 3 } }));
+    expect(p.gold).toBe(100 + 2000 + Math.floor(2000 * 2.65) + 10000);
+    expect(p.levels.u_sword_archer).toBeUndefined();
+    // 다시 읽어도 더 주지 않는다
+    expect(loadRaw(JSON.stringify(p)).gold).toBe(p.gold);
+    expect(loadRaw(save({ gold: 5, levels: { u_sword_archer: 99 } })).gold).toBeGreaterThan(5);
+  });
   it('임시 골드 테스트의 구매·저장·초기화가 원본에 남지 않는다', () => {
     const real = memKV();
     saveProgress(real, { ...newProgress(), gold: 42, levels: { root: 1 } });
@@ -75,7 +84,7 @@ describe('save', () => {
     const kv = memKV();
     const p: Progress = {
       version: 1, gold: 123.5, levels: { root: 2, other: 3 }, bestDistance: 4321, runs: 7,
-      raidsCleared: 2, raidPending: true, raidAtRun: 3, autoFireOff: true, cleanup: { classes: ['mage', 'sword'], remaining: 30 },
+      raidsCleared: 2, raidPending: true, raidElapsed: 600, autoFireOff: true, cleanup: { classes: ['mage', 'sword'], remaining: 30 },
       sealSeen: true, demonLordDefeated: true, castleFallen: true, foePending: 'knights', wondersDone: ['dwarf'], landmarksDone: ['boar_chief', 'yeti_bro'],
       main: 'mage', cooldowns: { sword: 0, archer: 12, mage: 0, priest: 3.5 }, unionSeen: true, fog: 'AAAA',
       raidLayouts: { pine_fork: { sword: [3, 40], fan: [0, 26] } }, raidSeen: true, regionsCleared: ['north-meadow'],
@@ -165,11 +174,12 @@ describe('save', () => {
     expect(loadRaw(save({ bestDistance: 250.5 })).bestDistance).toBe(250.5);
   });
 
-  it('raidsCleared is an integer >= 0 (네 번 뒤로도 센다), raidAtRun은 없으면 판 수', () => {
+  it('구버전은 방어 기록을 유지하고 시간 예약만 새로 시작한다', () => {
+    expect(loadRaw(save({ runs: 40, raidsCleared: 4, raidAtRun: 30, raidElapsed: undefined, raidPending: true })))
+      .toMatchObject({ raidsCleared: 4, raidPending: false, raidElapsed: 0, raidSeen: true });
+    expect(loadRaw(save({ raidElapsed: 599.75 })).raidElapsed).toBe(599.75);
+    expect(loadRaw(save({ raidElapsed: -3 })).raidElapsed).toBe(0);
     expect(loadRaw(save({ raidsCleared: 99 })).raidsCleared).toBe(99);
-    expect(loadRaw(save({ runs: 40, raidAtRun: undefined })).raidAtRun).toBe(40);
-    expect(loadRaw(save({ runs: 40, raidAtRun: 37 })).raidAtRun).toBe(37);
-    expect(loadRaw(save({ runs: 40, raidAtRun: 90 })).raidAtRun).toBe(40);
     expect(loadRaw(save({ raidsCleared: -3 })).raidsCleared).toBe(0);
     expect(loadRaw(save({ raidsCleared: 2.9 })).raidsCleared).toBe(2);
   });

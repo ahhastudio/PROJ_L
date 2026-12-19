@@ -17,12 +17,6 @@ export function autoShotSlots(stats: Pick<PartyStats, 'autoFire' | 'autoFireDela
   return Math.min(MAX_BACKGROUND_SHOTS, 1 + Math.ceil((AUTO_FIRE_DELAY - (stats.autoFireDelay ?? AUTO_FIRE_DELAY)) / 0.6 - 1e-9));
 }
 
-/** 합동기 조합마다의 강화 배율(unions.json의 id) */
-const UNION_KEYS = [
-  'union.sword_archer', 'union.sword_mage', 'union.sword_priest', 'union.archer_mage', 'union.archer_priest', 'union.mage_priest',
-  'union.sword_archer_mage', 'union.sword_archer_priest', 'union.sword_mage_priest', 'union.archer_mage_priest', 'union.sword_archer_mage_priest',
-] as const;
-
 /** 노드 효과가 바꿀 수 있는 능력치 경로. */
 export const STAT_KEYS = [
   'chargeTime', 'sway', 'flightSpeed', 'goldMult', 'autoFire', 'autoFireDelay', 'autoCharge', 'autoAim', 'overtime', 'barrage',
@@ -31,11 +25,11 @@ export const STAT_KEYS = [
   'mage.power', 'mage.halfWidth', 'mage.radius', 'mage.cost',
   'priest.reach', 'priest.powerSave', 'priest.demonDps',
   'priest.power', 'priest.halfWidth', 'priest.demonMult', 'priest.range',
-  'combo.holyBlade', 'combo.fireArrow', 'combo.shatter',
   'unlock.archer', 'unlock.mage', 'unlock.priest',
-  'union.power', 'union.cooldownMult', ...UNION_KEYS,
+  'union.power', 'union.cooldownMult', 'union.size', 'union.gold',
   'house.hp', 'house.fence', 'house.spikes', 'house.rest', 'house.tidy', 'house.tower',
   'item.pillow', 'item.clock', 'item.fan', 'item.sofa', 'item.sprinkler',
+  'device.power', 'device.speed', 'device.range', 'device.pierce',
   'relic.moons', 'relic.split', 'relic.flame', 'relic.judgment', 'relic.echo', 'relic.lightning', 'relic.pull', 'relic.eruption',
   'relic.element', 'relic.haste', 'relic.quake', 'relic.freeze', 'relic.giant', 'relic.reset', 'relic.breath', 'relic.knights',
   'crit.chance', 'crit.damage', 'boost.full', 'boost.auto', 'boost.sun', 'gold.double', 'cost.mult', 'boss.mult', 'reach.power', 'yard.income',
@@ -60,11 +54,11 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     'mage.power': c.mage.power, 'mage.halfWidth': c.mage.halfWidth, 'mage.radius': c.mage.radius, 'mage.cost': c.mage.cost,
     'priest.reach': c.priest.reach, 'priest.powerSave': c.priest.powerSave, 'priest.demonDps': c.priest.demonDps,
     'priest.power': c.priest.power, 'priest.halfWidth': c.priest.halfWidth, 'priest.demonMult': c.priest.demonMult, 'priest.range': c.priest.range,
-    'combo.holyBlade': 0, 'combo.fireArrow': 0, 'combo.shatter': 0,
     'unlock.archer': 0, 'unlock.mage': 0, 'unlock.priest': 0,
-    'union.power': 1, 'union.cooldownMult': 1, ...(Object.fromEntries(UNION_KEYS.map((k) => [k, 1])) as Record<(typeof UNION_KEYS)[number], number>),
+    'union.power': 1, 'union.cooldownMult': 1, 'union.size': 1, 'union.gold': 0,
     'house.hp': 1, 'house.fence': 0, 'house.spikes': 0, 'house.rest': 1, 'house.tidy': 1, 'house.tower': 1,
     'item.pillow': 0, 'item.clock': 0, 'item.fan': 0, 'item.sofa': 0, 'item.sprinkler': 0,
+    'device.power': 1, 'device.speed': 1, 'device.range': 1, 'device.pierce': 0,
     'relic.moons': 0, 'relic.split': 0, 'relic.flame': 0, 'relic.judgment': 0, 'relic.echo': 0, 'relic.lightning': 0, 'relic.pull': 0, 'relic.eruption': 0,
     'relic.element': 0, 'relic.haste': 0, 'relic.quake': 0, 'relic.freeze': 0, 'relic.giant': 0, 'relic.reset': 0, 'relic.breath': 0, 'relic.knights': 0,
     'crit.chance': 0, 'crit.damage': 1.5, 'boost.full': 1, 'boost.auto': 1, 'boost.sun': 1, 'gold.double': 0, 'cost.mult': 1, 'boss.mult': 1, 'reach.power': 0, 'yard.income': 0,
@@ -115,10 +109,10 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
       reach: v['priest.reach'], powerSave: Math.min(SAVE_CAP, v['priest.powerSave']), demonDps: v['priest.demonDps'],
       power: v['priest.power'], halfWidth: v['priest.halfWidth'], demonMult: v['priest.demonMult'], range: v['priest.range'],
     },
-    combo: { holyBlade: v['combo.holyBlade'], fireArrow: v['combo.fireArrow'], shatter: v['combo.shatter'] },
-    union: { ...spiritGrowth(progress, data), beasts: openBeasts(progress, data), power: v['union.power'], cooldownMult: v['union.cooldownMult'], by: Object.fromEntries(UNION_KEYS.map((k) => [k.slice('union.'.length), v[k]])) },
+    union: { ...spiritGrowth(progress, data), beasts: openBeasts(progress, data), power: v['union.power'], cooldownMult: v['union.cooldownMult'], size: v['union.size'], gold: v['union.gold'] },
     house: { hp: v['house.hp'], fence: v['house.fence'], spikes: v['house.spikes'], rest: v['house.rest'], tidy: v['house.tidy'], tower: v['house.tower'] },
     items: { pillow: v['item.pillow'], clock: v['item.clock'], fan: v['item.fan'], sofa: v['item.sofa'], sprinkler: v['item.sprinkler'] },
+    device: { power: v['device.power'], speed: v['device.speed'], range: v['device.range'], pierce: v['device.pierce'] },
     relic: {
       moons: v['relic.moons'], split: v['relic.split'], flame: v['relic.flame'], judgment: v['relic.judgment'],
       echo: v['relic.echo'], lightning: v['relic.lightning'], pull: v['relic.pull'], eruption: v['relic.eruption'],

@@ -49,10 +49,8 @@ export function launchBoost(r: RelicStats | undefined, chargeRatio: number, auto
 
 /** 한 번 맞힐 때의 유물 피해 배율: 치명타, 보스·벽·결계, 날아간 거리. */
 export function relicHitMult(r: RelicStats | undefined, projId: number, m: Monster): number {
-  // 젖은 몬스터(습격의 스프링클러)는 유물이 없어도 더 받는다
-  const wet = m.wet ?? 1;
-  if (!r) return wet;
-  let k = wet * (roll(projId, m.id) < r.critChance ? r.critDamage : 1);
+  if (!r) return 1;
+  let k = roll(projId, m.id) < r.critChance ? r.critDamage : 1;
   if (m.boss || m.blocksRoad || BIG_TYPES.has(m.type)) k *= r.bossMult;
   if (r.reachPower > 0) k *= 1 + r.reachPower * Math.max(0, m.d) / 1000;
   return k;

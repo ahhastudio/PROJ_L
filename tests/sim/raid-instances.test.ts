@@ -50,7 +50,8 @@ describe('여러 개 놓인 물건', () => {
   it('베개 대포 세 대는 서로 떨어진 자리에서 저마다 쏜다', () => {
     const sim = raid(3), stats = kit({ pillow: 5 });
     lone(sim, 0, 45);
-    const shots = run(sim, stats, 2).filter(e => e.type === 'item' && e.act === 'shot') as Extract<SimEvent, { type: 'item' }>[];
+    // 세 대가 interval/3씩 어긋나 쏘기 시작한다
+    const shots = run(sim, stats, 3).filter(e => e.type === 'item' && e.act === 'shot') as Extract<SimEvent, { type: 'item' }>[];
     const origins = new Set(shots.map(e => `${e.x.toFixed(1)},${e.y.toFixed(1)}`));
     expect(origins.size).toBe(3);
     expect(new Set(shots.map(e => e.n)).size).toBe(3);

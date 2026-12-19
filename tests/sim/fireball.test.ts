@@ -12,7 +12,6 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 40, halfWidth: 2, radius: 4, cost: 6 },
     priest: { reach: 150, powerSave: 0.25, demonDps: 1, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
-    combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { power: 1, cooldownMult: 1 },
     house: { hp: 1, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 },
     ...over,
@@ -84,15 +83,6 @@ describe('explodeAt', () => {
     expect(near.burned && wall.burned).toBe(true);
     expect(side.burned).toBe(false);
     expect(out).toEqual([{ type: 'explode', projId: 7, d: 10, x: 0, radius: 3 }]);
-  });
-  it('amplifies by shatter only monsters burned before the blast', () => {
-    const old = mk(10, 100, { burned: true });
-    const fresh = mk(10, 100);
-    const stats = mkStats({ combo: { holyBlade: 0, fireArrow: 0, shatter: 0.5 } });
-    explodeAt(10, 0, 3, 20, 'mage', 1, [old, fresh], stats, []);
-    expect(old.hp).toBe(70);
-    expect(fresh.hp).toBe(80);
-    expect(fresh.burned).toBe(true);
   });
   it('caps damage at remaining hp and reports kills by the given class', () => {
     const m = mk(10, 5);
