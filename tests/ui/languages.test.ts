@@ -7,6 +7,7 @@ import es from '../../src/data/es.json';
 import pt from '../../src/data/pt-BR.json';
 import tr from '../../src/data/tr.json';
 import ja from '../../src/data/ja.json';
+import { STAT_TEXT } from '../../src/ui/tree';
 import nodesData from '../../src/data/nodes.json';
 
 describe('언어 옵션', () => {
@@ -53,6 +54,13 @@ describe('언어 옵션', () => {
       for (const n of list) {
         for (const s of [n.name, n.desc, ...(n.milestones ?? []).map(m => m.desc)]) expect(cat[s], lang + ': ' + s).toBeTruthy();
       }
+    }
+  });
+
+  it('모든 능력치 표시 이름이 6개 언어에 번역되어 있다', () => {
+    for (const [lang, catalog] of Object.entries({ 'zh-CN': zh, de, es, 'pt-BR': pt, tr, ja })) {
+      const cat = catalog as Record<string, string>;
+      for (const { label } of Object.values(STAT_TEXT)) expect(cat[label], lang + ': ' + label).toBeTruthy();
     }
   });
 });

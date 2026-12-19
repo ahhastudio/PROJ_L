@@ -214,7 +214,7 @@ export function visibleNodes(p: Progress, data: GameData): string[] {
 // ---------- 글자 ----------
 
 interface StatText { label: string; unit?: 'pct' | 'm' | 'power' }
-const STAT_TEXT: Record<string, StatText> = {
+export const STAT_TEXT: Record<string, StatText> = {
   chargeTime: { label: 'Charge time' }, sway: { label: 'Aim sway' }, flightSpeed: { label: 'Flight speed' },
   goldMult: { label: 'Gold', unit: 'pct' }, autoFire: { label: 'Auto fire' }, autoFireDelay: { label: 'Auto fire delay (s)' },
   overtime: { label: 'Ally overtime (s)' }, barrage: { label: 'Attacks in flight' },
@@ -231,8 +231,8 @@ const STAT_TEXT: Record<string, StatText> = {
   'archer.power': { label: 'Arrow power', unit: 'power' }, 'archer.halfWidth': { label: 'Zigzag Flight', unit: 'm' },
   'archer.pierceKeep': { label: 'Power kept when piercing', unit: 'pct' },
   'archer.multi': { label: 'Multishot' }, 'archer.arrows': { label: 'Multishot arrows' }, 'archer.fan': { label: 'Fan angle (degrees)' },
-  'archer.volley': { label: 'Side arrow power' }, 'archer.focus': { label: 'Focus Fire damage', unit: 'pct' },
-  'archer.homing': { label: 'Homing strength', unit: 'pct' }, 'archer.ricochet': { label: 'Ricochet bounces' },
+  'archer.volley': { label: 'Volley arrow power' }, 'archer.focus': { label: 'Focus Fire damage', unit: 'pct' },
+  'archer.homing': { label: 'Homing strength', unit: 'pct' }, 'archer.ricochet': { label: 'Ricochet strength' },
   'mage.chain': { label: 'Chain Reaction' },
   'mage.rim': { label: 'Shock Front', unit: 'pct' },
   'mage.split': { label: 'Scatterfire', unit: 'pct' },

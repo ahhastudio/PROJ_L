@@ -768,5 +768,11 @@
   "✓ Lv {0}: {1}": "✓ {0} 级：{1}",
   "Lv {0}: {1}": "{0} 级：{1}",
   "1 more level: {0}": "还差 1 级：{0}",
-  "{0} more levels: {1}": "还差 {0} 级：{1}"
+  "{0} more levels: {1}": "还差 {0} 级：{1}",
+  "Multishot arrows": "多重射击箭数",
+  "Fan angle (degrees)": "扇面角度（度）",
+  "Volley arrow power": "齐射箭威力",
+  "Focus Fire damage": "集火伤害",
+  "Homing strength": "追踪强度",
+  "Ricochet strength": "弹射强度"
 }

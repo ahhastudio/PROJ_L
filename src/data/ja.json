@@ -768,5 +768,11 @@
   "✓ Lv {0}: {1}": "✓ Lv{0}：{1}",
   "Lv {0}: {1}": "Lv{0}：{1}",
   "1 more level: {0}": "あと1レベル：{0}",
-  "{0} more levels: {1}": "あと{0}レベル：{1}"
+  "{0} more levels: {1}": "あと{0}レベル：{1}",
+  "Multishot arrows": "マルチショットの矢数",
+  "Fan angle (degrees)": "扇の角度（度）",
+  "Volley arrow power": "一斉射の矢の威力",
+  "Focus Fire damage": "集中砲火ダメージ",
+  "Homing strength": "追尾の強さ",
+  "Ricochet strength": "跳弾の強さ"
 }
