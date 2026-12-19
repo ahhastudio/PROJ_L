@@ -1,7 +1,10 @@
+import { CLOTH, CLOTH_PARS } from './sleepwear';
+
 // 캐릭터는 스키닝 전, 배경은 인스턴스 변환 전의 모델 좌표에 그린다.
 // 화면에서 한 픽셀보다 가늘어지는 획은 부드럽게 지워 멀리서의 깜빡임을 막는다.
 export const BRUSH = /* glsl */ `
 varying vec3 vRest;
+${CLOTH_PARS}
 float fillShape(float d) {
   float w = max(.0001, .65*fwidth(d));
   return 1. - smoothstep(-w, w, d);
@@ -24,6 +27,7 @@ float thread(float along, float across, float pitch) {
 `;
 
 export const COSTUME = /* glsl */ `
+${CLOTH}
 #ifdef INK_CLOTH
   vec2 fabric = vRest.xy;
   float offset = vRest.x+.29*vRest.z;

@@ -1,3 +1,4 @@
+import { dressHero } from './sleepwear';
 import { DETAILED, ILLUSTRATED } from './art-direction';
 // 배우(캐릭터·몬스터) 만들기의 단일 입구.
 // asset-manifest.json에 kind가 있고 그 glb를 불러왔으면 glb 복제본, 아니면 코드로 만든 도형 배우를 돌려준다.
@@ -300,6 +301,7 @@ function toonFrom(src: THREE.Material, cache: Map<THREE.Material, THREE.Material
     if (kind === 'demonLord' && s.name === 'Horn') defs.INK_ROYAL = 1;
     if (kind === 'golem' && /^(RockA|RockB)$/.test(s.name)) defs.INK_STONE = 1;
     if (s.name === 'Hair') defs.INK_LOCKS = 1;
+    if (HERO_KINDS.has(kind)) dressHero(toon, s.name, kind as ClassId);
   }
   if (s.map) toon.map = s.map;
   if (s.emissive) toon.emissive.copy(s.emissive);

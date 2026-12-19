@@ -1,12 +1,22 @@
+import de from './data/de.json';
+import es from './data/es.json';
+import ptBR from './data/pt-BR.json';
+import trTR from './data/tr.json';
+import ja from './data/ja.json';
 import zhCN from './data/zh-CN.json';
 import type { Language } from './options';
 
 // 영어 원문을 키로 사용한다. 번역이 없는 새 문구는 원문으로 표시한다.
 let language: Language = 'en';
-const chinese: Readonly<Record<string, string>> = zhCN;
+const messages: Record<Language, Readonly<Record<string, string>>> = {
+  en: {}, de, es, 'pt-BR': ptBR, tr: trTR, ja, 'zh-CN': zhCN,
+};
+
+export function currentLanguage(): Language { return language; }
 
 export function tr(source: string, ...args: (string | number)[]): string {
-  const text = language === 'zh-CN' && Object.hasOwn(chinese, source) ? chinese[source] : source;
+  const catalog = messages[language];
+  const text = Object.hasOwn(catalog, source) ? catalog[source] : source;
   return args.length ? text.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)])) : text;
 }
 

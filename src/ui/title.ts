@@ -32,7 +32,7 @@ interface Item { label: string; lettering?: string; act: () => void; /** 흐리�
 
 export type MainLabel = 'Continue' | 'New Game' | 'Options' | 'Quit';
 
-const LETTERING: Record<Options['language'], Record<MainLabel, string>> = {
+const LETTERING: Partial<Record<Options['language'], Record<MainLabel, string>>> = {
   en: { Continue: continueEn, 'New Game': newGameEn, Options: optionsEn, Quit: quitEn },
   'zh-CN': { Continue: continueZh, 'New Game': newGameZh, Options: optionsZh, Quit: quitZh },
 };
@@ -104,7 +104,7 @@ export class TitleMenu {
       Quit: () => this.quit(),
     };
     const art = LETTERING[this.o.options.language];
-    this.show(mainMenu(hasSave).map((it) => ({ ...it, act: acts[it.label], lettering: art[it.label] })));
+    this.show(mainMenu(hasSave).map((it) => ({ ...it, act: acts[it.label], lettering: art?.[it.label] })));
   }
 
   private confirm(): void {
@@ -180,7 +180,7 @@ export class TitleMenu {
       b.type = 'button';
       b.className = 'title-plank';
       b.disabled = !!it.off;
-      if (it.lettering) {
+      if (!this.back) {
         b.classList.add('title-ink');
         const text = document.createElement('span');
         bindText(text, it.label);
@@ -188,8 +188,10 @@ export class TitleMenu {
         ink.alt = '';
         ink.draggable = false;
         // 이미지가 준비될 때까지 번역된 글자를 남기고 버튼 이름으로도 쓴다.
-        ink.onload = () => b.classList.add('ink-ready');
-        ink.src = it.lettering;
+        if (it.lettering) {
+          ink.onload = () => b.classList.add('ink-ready');
+          ink.src = it.lettering;
+        }
         b.append(text, ink, document.createElement('i'));
       } else {
         bindText(b, it.label);
@@ -197,7 +199,7 @@ export class TitleMenu {
       b.addEventListener('click', () => {
         if (this.busy) return;
         this.o.onTap?.();
-        if (it.lettering) this.stamp(b);
+        if (!this.back) this.stamp(b);
         it.act();
       });
       b.addEventListener('pointerenter', e => {
@@ -209,7 +211,7 @@ export class TitleMenu {
       return b;
     });
     this.sign.replaceChildren(...before, ...buttons);
-    const first = this.sign.querySelector<HTMLElement>('[aria-pressed=true]') ?? this.sign.querySelector<HTMLElement>('input, button:enabled');
+    const first = this.sign.querySelector<HTMLElement>('select') ?? this.sign.querySelector<HTMLElement>('input, button:enabled');
     first?.focus({ preventScroll: true });
   }
 
@@ -222,10 +224,11 @@ export class TitleMenu {
   private readonly onKey = (e: KeyboardEvent): void => {
     if (this.busy) return;
     if (e.code === 'Escape') { this.back?.(); return; }
+    if (e.target instanceof HTMLSelectElement) return;
     const step = e.code === 'ArrowDown' || e.code === 'KeyS' ? 1 : e.code === 'ArrowUp' || e.code === 'KeyW' ? -1 : 0;
     if (!step) return;
     e.preventDefault();
-    const all = [...this.sign.querySelectorAll<HTMLElement>('button:enabled, input')];
+    const all = [...this.sign.querySelectorAll<HTMLElement>('button:enabled, input, select')];
     const at = all.indexOf(document.activeElement as HTMLElement);
     const next = all[(at < 0 ? (step > 0 ? 0 : all.length - 1) : at + step + all.length) % all.length];
     if (next) this.moveTo(next);

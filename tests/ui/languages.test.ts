@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { isLanguage, LANGUAGES, loadOptions, saveOptions } from '../../src/options';
+import { temporaryStorage } from '../../src/save/save';
+import zh from '../../src/data/zh-CN.json';
+import de from '../../src/data/de.json';
+import es from '../../src/data/es.json';
+import pt from '../../src/data/pt-BR.json';
+import tr from '../../src/data/tr.json';
+import ja from '../../src/data/ja.json';
+
+describe('언어 옵션', () => {
+  it.each(Object.keys(LANGUAGES))('%s 설정을 저장하고 다시 읽는다', language => {
+    if (!isLanguage(language)) throw new Error(language);
+    const kv = temporaryStorage();
+    saveOptions(kv, { ...loadOptions(kv), language });
+    expect(loadOptions(kv).language).toBe(language);
+  });
+
+  it('지원하지 않는 언어와 상속 속성은 선택할 수 없다', () => {
+    expect(isLanguage('pt')).toBe(false);
+    expect(isLanguage('constructor')).toBe(false);
+  });
+
+  for (const [lang, catalog] of Object.entries({ de, es, 'pt-BR': pt, tr, ja })) {
+    it(lang + ' 번역의 키와 치환 값이 원문과 일치한다', () => {
+      expect(Object.keys(catalog).sort()).toEqual(Object.keys(zh).sort());
+      const slots = (s: string) => (s.match(/\{\d+\}/g) ?? []).sort();
+      for (const [source, translation] of Object.entries(catalog)) {
+        expect(translation, source).not.toBe('');
+        expect(slots(translation), source).toEqual(slots(source));
+      }
+    });
+  }
+});

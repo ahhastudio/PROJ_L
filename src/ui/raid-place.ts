@@ -1,4 +1,4 @@
-import { tr, bindAria } from '../i18n';
+import { currentLanguage, tr, bindAria } from '../i18n';
 import './raid-place.css';
 import { itemOf } from '../sim/instances';
 import type { ClassId, ItemId, Placeable } from '../sim/types';
@@ -256,7 +256,7 @@ export class RaidPlace {
     this.root.classList.remove('moving', 'urgent');
     this.ground.classList.remove('on');
     this.guide.textContent = tr(MAP_NAMES[mapId as keyof typeof MAP_NAMES] ?? mapId);
-    this.sub.textContent = tr('{0} incoming', count.toLocaleString('en-US'));
+    this.sub.textContent = tr('{0} incoming', count.toLocaleString(currentLanguage()));
     this.caption.textContent = tr('Deploy');
     bindAria(this.go, 'Deploy');
     this.handlers = handlers;
