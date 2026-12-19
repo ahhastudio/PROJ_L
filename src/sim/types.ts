@@ -370,6 +370,10 @@ export interface Projectile {
   union?: UnionSpec;
   /** 빛의 물결이 때렸지만 쓰러뜨리지 못하고 지나친 몬스터 id(두 번 때리지 않게) */
   passed?: Set<number>;
+  /** 궁수 화살이 이미 한 번 맞혔다(Straight Feathers 10: 첫 피해는 치명타) */
+  struck?: boolean;
+  /** 이 d에서 끝난다(튕긴 화살) */
+  until?: number;
 }
 /** 기술이 땅에 닿았다 / 하늘로 날아갔다. */
 export type ProjEndReason = 'ground' | 'sky' | 'terrain';
@@ -396,6 +400,10 @@ export type SimEvent =
   | { type: 'item'; item: ItemId; /** 몇 번째 복사본 */ n?: number; act: 'shot' | 'ring' | 'blast'; x: number; y: number; tx?: number; ty?: number; t?: number; radius?: number }
   | { type: 'raidBreach' }
   | { type: 'sealBlocked' }
+  /** 궁수 화살이 튕겼다: (fromD, fromX)에서 (toD, toX)까지 곧게 난다(to는 날 길의 끝, 표적을 지난다) */
+  | { type: 'ricochet'; projId: number; fromD: number; fromX: number; toD: number; toX: number }
+  /** 궁수 화살이 보스에 박혀 time초 동안 지속 피해 */
+  | { type: 'pin'; monsterId: number; time: number }
   | { type: 'finished' };
 /** ox·oy: 발사 지점 세계 좌표, bearing: 방위(라디안, 흔들림 반영 후), chargeRatio: 0..1, pitch: 높낮이(라디안, 0 수평, 위 +) */
 /** boost: 유물이 더하는 발사 위력 배율(없으면 1) */

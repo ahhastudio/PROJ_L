@@ -1,11 +1,11 @@
 import { skillReach } from './techniques';
 import { relicFrom } from './relics';
 import { RelicCombat, relicReach } from './relic-combat';
-import { createProjectile, shotLife, stepProjectile } from './projectiles';
+import { createProjectile, killMonster, shotLife, stepProjectile } from './projectiles';
 import { WONDER_PREFIX, peacefulAt, isSpecial } from './field';
 import { sizedUnion, unionReach } from './union-moves';
 import { findUnion } from './unions';
-import { VOLLEY_MAX_OFFSET, homingTurn, multishot, spawnVolley } from './archer';
+import { ArcherRun, VOLLEY_MAX_OFFSET, homedSpread, multishot, ricochetReach, spawnVolley } from './archer';
 import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, RunResult, ShotClass, SimEvent, UnionSpec, WonderId } from './types';
 
 // 첫 구간을 읽은 뒤에도 더 큰 종류가 이어서 들어올 수 있다.
@@ -23,8 +23,8 @@ export function shotCorridorHalf(data: GameData, stats: PartyStats, members: rea
   if (members.length < 2) {
     const reach = skillReach(stats.main, stats);
     const moons = stats.main === 'sword' && stats.relic?.moons ? 1.85 * stats.sword.halfWidth : 0;
-    // Multishot 바깥 화살은 VOLLEY_MAX_OFFSET까지 벌어진다(반폭은 reach에 이미 있다)
-    const fan = stats.main === 'archer' && multishot(stats) ? VOLLEY_MAX_OFFSET : 0;
+    // Multishot 바깥 화살은 VOLLEY_MAX_OFFSET까지 벌어지고, 튕긴 화살은 그 옆으로 ricochetReach만큼 더 간다(반폭은 reach에 이미 있다)
+    const fan = stats.main === 'archer' ? (multishot(stats) ? VOLLEY_MAX_OFFSET : 0) + ricochetReach(stats.archer.ricochet) : 0;
     return Math.max(b.corridorHalf, b.steer.limit + fan + relicReach(stats, moons + reach) + fieldBody(data));
   }
   const spec = findUnion(members, data);
@@ -76,6 +76,8 @@ export class RunSim {
   private readonly claims: boolean;
   /** Multishot 판이면 몬스터별로 맞은 궁수 화살 수(Focus Fire) */
   private readonly archerHits?: Map<number, number>;
+  /** 단독 궁수 판이면 잔상·박힌 화살·연속 치명타 등 보너스 효과 상태 */
+  private readonly archer?: ArcherRun;
   private loaded = 0;
   private more?: (from: number, until: number) => Monster[];
   onMore?: (ms: Monster[]) => void;
@@ -100,10 +102,12 @@ export class RunSim {
     this.mineHp = this.mine?.hp ?? 0;
     this.flying = [this.union ? 'union' : stats.main];
     if (this.volleys()) this.archerHits = new Map();
+    if (!this.union && stats.main === 'archer') this.archer = new ArcherRun(() => this.nextProjId++);
     let maxRadius = fieldBody(data);
     for (const m of monsters) maxRadius = Math.max(maxRadius, m.radius);
+    // 튕긴 화살은 ricochetReach 안의 몬스터를 찾는다
     const radius = this.union ? unionReach(sizedUnion(this.union, stats.union.size))
-      : stats.main === 'mage' ? skillReach('mage', stats) : 0;
+      : stats.main === 'mage' ? skillReach('mage', stats) : this.archer ? ricochetReach(stats.archer.ricochet) : 0;
     this.margin = relicReach(stats, radius) + maxRadius;
   }
 
@@ -122,7 +126,7 @@ export class RunSim {
     }
     if (this.launched < this.flying.length || this.relics.waitingEcho) lo = Math.min(lo, 0);   // 아직 발사 전인 기술은 집에서 출발
     lo -= this.margin;
-    hi += this.stats.flightSpeed * (this.union?.move?.speed ?? 1) * dt + this.margin;
+    hi += this.stats.flightSpeed * (this.union?.move?.speed ?? (this.archer ? this.stats.archer.speed ?? 1 : 1)) * dt + this.margin;
     if (this.more && hi > this.loaded && this.loaded < this.data.balance.roadLength + this.data.balance.yardRadius) {
       const end = Math.max(hi, this.loaded + 180);
       const next = this.more(this.loaded, end);
@@ -165,6 +169,13 @@ export class RunSim {
     const b = this.data.balance;
 
     this.relics.tick(dt, this.projectiles, this.stats, out);
+    // 잔상·박힌 화살: 시계를 이번 간격 끝으로 돌리고 때가 된 피해를 넣는다(이번 간격에 맞힌 것은 그 끝에서부터 잰다)
+    this.archer?.tick(dt, (id) => this.monsters[id], (m, damage, projId) => {
+      const dealt = Math.min(damage, m.hp);
+      m.hp -= dealt;
+      if (projId !== undefined) out.push({ type: 'hit', projId, monsterId: m.id, damage: dealt });
+      if (m.hp <= 0) killMonster(m, 'archer', this.stats, out);
+    });
     while (this.launched < this.flying.length && this.time + EPS >= this.launched * b.launchGap) {
       const cls = this.flying[this.launched];
       const p = createProjectile(this.nextProjId++, cls, this.launch, this.stats, b, 0, this.union ?? undefined);
@@ -178,18 +189,29 @@ export class RunSim {
 
     const near = this.window(dt);
     let open: Monster[] | undefined;
+    const bounced: Projectile[] = [];
     for (const p of this.projectiles) {
-      p.steer = this.steer;
-      if (p.extra === 'volley') {
+      let bounce: Projectile | null;
+      if (p.extra === 'volley' || p.extra === 'ricochet') {
         if (!p.alive) continue;
+        // 튕긴 화살은 표적 쪽으로 곧게 난다(조향을 따르지 않는다)
+        if (p.extra === 'volley') p.steer = this.steer;
         open ??= this.claims ? near.filter(m => !protectedTarget(m, this.data)) : near;
-        if (this.stats.archer.homing) p.spread = (p.spread ?? 0) + homingTurn(p, open, this.stats);
-        stepProjectile(p, open, this.stats, b, dt, 0, out, this.relics, this.archerHits);
-        continue;   // 카메라·거리 기록은 가운데 화살만 따라간다
+        if (p.extra === 'volley' && this.stats.archer.homing) p.spread = homedSpread(p, open, this.stats);
+        bounce = stepProjectile(p, open, this.stats, b, dt, 0, out, this.relics, this.archerHits, this.archer);
+        // 카메라·거리 기록은 가운데 화살만 따라간다
+      } else {
+        p.steer = this.steer;
+        bounce = stepProjectile(p, near, this.stats, b, dt, 0, out, this.relics, this.archerHits, this.archer);
+        this.maxD = Math.max(this.maxD, Math.min(p.d, b.roadLength));
       }
-      stepProjectile(p, near, this.stats, b, dt, 0, out, this.relics, this.archerHits);
-      this.maxD = Math.max(this.maxD, Math.min(p.d, b.roadLength));
+      if (bounce) {
+        bounced.push(bounce);
+        const toD = bounce.until ?? bounce.d;
+        out.push({ type: 'ricochet', projId: bounce.id, fromD: p.d, fromX: p.x, toD, toX: p.x + (bounce.spread ?? 0) * (toD - p.d) });
+      }
     }
+    this.projectiles.push(...bounced);
     this.time += dt;
     if (this.mine && this.mine.hp < this.mineHp) {
       const m = this.mine;
@@ -209,7 +231,7 @@ export class RunSim {
         if (isSpecial(this.monsters[e.monsterId])) this.specialGold += e.gold;
       }
     }
-    const spent = !this.relics.pending && this.launched >= this.flying.length && !this.projectiles.some((p) => p.alive);
+    const spent = !this.relics.pending && !this.archer?.pending && this.launched >= this.flying.length && !this.projectiles.some((p) => p.alive);
     if (spent || this.time >= b.maxRunSimSeconds) {
       this.finished = true;
       out.push({ type: 'finished' });
@@ -220,14 +242,14 @@ export class RunSim {
   /** 살아 있는 기술 중 가장 큰 d, 없으면 지금까지의 최대 d. */
   leadDistance(): number {
     let lead = -1;
-    for (const p of this.projectiles) if (p.alive && p.extra !== 'volley') lead = Math.max(lead, p.d);
+    for (const p of this.projectiles) if (p.alive && p.extra !== 'volley' && p.extra !== 'ricochet') lead = Math.max(lead, p.d);
     return lead < 0 ? this.maxD : Math.min(lead, this.data.balance.roadLength);
   }
 
   /** 날아가는 기술의 남은 힘 1..0(아직 쏘기 전이면 1). */
   life(): number {
     let p: Projectile | undefined;
-    for (const candidate of this.projectiles) if (candidate.alive && candidate.extra !== 'volley' && (!p || candidate.d > p.d)) p = candidate;
+    for (const candidate of this.projectiles) if (candidate.alive && candidate.extra !== 'volley' && candidate.extra !== 'ricochet' && (!p || candidate.d > p.d)) p = candidate;
     if (!p && this.projectiles.length) return 0;
     return p ? shotLife(p, this.stats) : 1;
   }

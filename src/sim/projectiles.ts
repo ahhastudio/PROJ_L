@@ -5,7 +5,7 @@ import { isSpecial, maxShotDistance } from './field';
 import { scatter, sizedUnion } from './union-moves';
 import { greedMult, relicHitMult, roll } from './relics';
 import { fourAwake, unionPower } from './unions';
-import { VOLLEY_MAX_OFFSET, focusMult } from './archer';
+import { VOLLEY_MAX_OFFSET, focusMult, pierceBranch, ricochetFrom, type ArcherRun } from './archer';
 import type { Attacker, Balance, ClassId, Launch, Monster, PartyStats, ProjEndReason, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
 
 /** 기술 하나. union이 있으면 그 조합의 합동기(cls는 'union'). */
@@ -82,12 +82,12 @@ export function killMonster(m: Monster, by: Attacker, stats: PartyStats, out: Si
 }
 
 /**
- * 폭발: 반경 안의 살아 있는 몬스터 전부에 피해를 주고 불태운다. 이미 불탄 몬스터는 파쇄 배율을 받는다.
+ * 폭발: 반경 안의 살아 있는 몬스터 전부에 피해를 주고 불태운다(burn이 거짓이면 태우지 않는다). 이미 불탄 몬스터는 파쇄 배율을 받는다.
  * h: 폭발 높이(m). 몬스터 키 위로 반경보다 높이 떨어진 폭발은 닿지 않는다(기본 0 = 땅).
  */
 export function explodeAt(
   d: number, x: number, radius: number, damage: number, by: Attacker, projId: number,
-  monsters: Monster[], stats: PartyStats, out: SimEvent[], h = 0,
+  monsters: Monster[], stats: PartyStats, out: SimEvent[], h = 0, burn = true,
 ): void {
   out.push({ type: 'explode', projId, d, x, radius });
   const touched: Monster[] = [];
@@ -101,7 +101,7 @@ export function explodeAt(
     touched.push(m);
     if (m.hp <= 0) killMonster(m, by, stats, out);
   }
-  for (const m of touched) m.burned = true;
+  if (burn) for (const m of touched) m.burned = true;
 }
 
 /**
@@ -163,13 +163,15 @@ function stepFireball(
  * 검기·화살·파이어볼·빛의 물결·합동기를 dt초 전진시키며 닿는 몬스터에 힘을 쓴다. 몬스터와 기술을 직접 바꾼다.
  * 합동기는 끝나는 자리(힘이 다함·땅·하늘·사거리 끝)에서 한 번 크게 터진다.
  * archerHits: Multishot 판에서 몬스터별로 맞은 궁수 화살 수(Focus Fire). 화살이 맞힐 때마다 센다.
+ * archer: 주 공격 판의 궁수 보너스 효과 상태(없으면 첫 치명타·잔상·Ricochet 등이 없다).
+ * 궁수 화살이 몬스터에 막혀 끝나 튕기면(Ricochet) 그 새 화살을 돌려준다. 부르는 쪽이 기술 목록에 넣는다.
  */
 export function stepProjectile(
   p: Projectile, monsters: Monster[], stats: PartyStats, b: Balance,
-  dt: number, slack: number, out: SimEvent[], relics?: RelicCombat, archerHits?: Map<number, number>,
-): void {
-  if (!p.alive) return;
-  if (dt <= 0) return;
+  dt: number, slack: number, out: SimEvent[], relics?: RelicCombat, archerHits?: Map<number, number>, archer?: ArcherRun,
+): Projectile | null {
+  if (!p.alive) return null;
+  if (dt <= 0) return null;
   const from = p.d, x = p.x, start = out.length;
   relics?.pull(p, monsters, stats, dt, out);
   if (p.giant && p.cls !== 'union') {
@@ -178,7 +180,7 @@ export function stepProjectile(
       ...(p.cls === 'mage' ? { radius: stats.mage.radius * p.giant } : {}) } };
   }
   const impact = p.power;
-  stepShot(p, monsters, stats, b, dt, slack, out, archerHits);
+  const spent = stepShot(p, monsters, stats, b, dt, slack, out, archerHits, archer);
   if (p.union?.move?.pulse) pulseAlong(p, monsters, stats, out);
   if (p.union && !p.alive && p.blast > 0) {
     const h = p.slope === 0 ? 0 : Math.max(0, projectileHeight(p, p.d));
@@ -187,6 +189,7 @@ export function stepProjectile(
     p.blast = 0;
   }
   relics?.after(p, from, x, monsters, stats, out, start, impact);
+  return spent && archer ? ricochetFrom(p, monsters, stats, archer.nextId) : null;
 }
 
 /** 합동기가 나아간 만큼 터진다(UnionMove.pulse). */
@@ -229,28 +232,33 @@ function meetSeal(p: Projectile, lord: Monster, x: number, stats: PartyStats, ou
   endProjectile(p, out);
 }
 
+/** 화살이 몬스터에 막혀(힘이 다했거나 못 쓰러뜨려) 끝났으면 참. */
 function stepShot(
   p: Projectile, monsters: Monster[], stats: PartyStats, b: Balance,
-  dt: number, slack: number, out: SimEvent[], archerHits?: Map<number, number>,
-): void {
+  dt: number, slack: number, out: SimEvent[], archerHits?: Map<number, number>, run?: ArcherRun,
+): boolean {
   if (p.power <= 0) {
     endProjectile(p, out);
-    return;
+    return false;
   }
 
   const d0 = p.d;
   const move = p.union?.move;
-  const free = d0 + shotSpeed(p, stats) * dt;
-  const limit = maxShotDistance(b);
+  const limit = Math.min(maxShotDistance(b), p.until ?? Infinity);
+  const free = Math.min(d0 + shotSpeed(p, stats) * dt, p.until ?? Infinity);
   const d1 = clipped(p, free) ? Math.max(d0, p.endD) : free;
   const reason = clipped(p, free) ? p.endReason : null;
   if (p.cls === 'mage') {
     stepFireball(p, monsters, stats, b, d1, slack, out, reason);
-    return;
+    return false;
   }
   const blade = p.cls === 'sword', arrow = p.cls === 'archer';
   // Multishot 화살은 합쳐지기 전까지 관통이 짧고 Pierce 갈래 보너스(치명타·Siege)를 받지 않는다
   const light = arrow && !!p.light && !stats.archer.merged;
+  // 노드 5·10레벨 보너스는 주 공격 판(run)의 궁수 화살에만. Pierce 갈래 것은 Pierce를 쏘거나 합쳐졌을 때만.
+  const bonus = arrow ? run : undefined;
+  const pierce = bonus && pierceBranch(stats) ? bonus : undefined;
+  const a = stats.archer;
   const pressure = blade ? stats.sword.pressure ?? 0 : 0;
   const halfWidth = p.union ? p.union.halfWidth * (1 + (p.grown ?? 0))
     : blade ? bladeWidth(stats, d1) + pressure : arrow ? stats.archer.halfWidth : stats.priest.halfWidth;
@@ -277,32 +285,43 @@ function stepShot(
     if (p.passed?.has(m.id)) continue;
     if (m.type === 'demonLord') {
       meetSeal(p, m, lane(m.d), stats, out);
-      return;
+      return false;
     }
     const special = isSpecial(m) || m.type === 'miniboss';
     const crit = light ? 0 : stats.archer.crit ?? 0;
-    const critical = arrow && crit > 0 && roll(p.seed ?? 0, m.id + p.id * 31) < crit;
+    const streak = !!pierce && a.critStreak > 0 && pierce.streak >= a.critStreak;
+    const sure = !!bonus && ((a.firstCrit && !p.struck) || streak);
+    const critical = arrow && (sure || (crit > 0 && roll(p.seed ?? 0, m.id + p.id * 31) < crit));
+    if (pierce && a.critStreak > 0) pierce.streak = streak ? 0 : critical ? pierce.streak + 1 : 0;
+    if (arrow) p.struck = true;
     const fringe = pressure > 0 && !m.blocksRoad && Math.abs(m.x - lane(m.d)) > halfWidth - pressure + m.radius;
     // 검기 한 번의 피해에만 적용한다. 검압은 중앙 판정 폭에 포함하지 않는다.
     const focus = blade && Math.abs(m.x - lane(m.d)) <= (halfWidth - pressure) / 2 ? stats.sword.center ?? 0 : 0;
     const distance = blade ? (stats.sword.distance ?? 0) * Math.min(1, Math.max(0, m.d / 120)) : 0;
-    const bonus = blade ? (1 + focus + distance) * (special ? 1 + (stats.sword.crush ?? 0) : 1) * (fringe ? .45 : 1)
+    const hitMult = blade ? (1 + focus + distance) * (special ? 1 + (stats.sword.crush ?? 0) : 1) * (fringe ? .45 : 1)
       : arrow ? (critical ? 1.5 + 2 * crit : 1) * (special && !light ? 1 + crit + (stats.archer.crush ?? 0) : 1) : 1;
     const seen = arrow && archerHits ? archerHits.get(m.id) ?? 0 : 0;
     if (arrow && archerHits) archerHits.set(m.id, seen + 1);
-    const mult = bonus * (seen ? focusMult(seen, stats) : 1) * (m.demonic ? move?.demon ?? 1 : 1) * relicHitMult(stats.relic, p.id, m);
+    const mult = hitMult * (seen ? focusMult(seen, stats) : 1) * (m.demonic ? move?.demon ?? 1 : 1) * relicHitMult(stats.relic, p.id, m);
     const hpBefore = m.hp;
     const damage = Math.min(p.power * mult, hpBefore);
-    m.hp = hpBefore - damage;
+    // Siege Arrow 5: 구조물을 한 번에 부순다(힘은 보통 한 방만큼만 쓴다)
+    const broken = !!pierce && a.structureBreak > 0 && structure(m) && roll(p.seed ?? 0, m.id * 7 + p.id * 131 + 17) < a.structureBreak;
+    m.hp = broken ? 0 : hpBefore - damage;
     const extra = coreWidth < halfWidth && Math.abs(m.x - lane(m.d)) > coreWidth + m.radius && !isSpecial(m);
+    // Pointy Tip 5: 보스·구조물·문지기가 아닌 몬스터에는 힘을 덜 쓴다
+    const small = pierce && !special ? 1 - a.smallKeep : 1;
     // 합동기의 악마 배율만큼 세게 맞고, 힘은 배율로 나눈 만큼만 줄어든다
-    if (!extra) p.power -= (damage / mult) * classFactor * (m.blocksRoad ? 1 : ease) * powerCostFactor(p, m, stats);
+    if (!extra) p.power -= (damage / mult) * classFactor * (m.blocksRoad ? 1 : ease) * powerCostFactor(p, m, stats) * small;
     p.d = m.d;
     p.x = lane(m.d);
     p.lane = p.x;
-    out.push({ type: 'hit', projId: p.id, monsterId: m.id, damage, critical: critical || undefined });
+    out.push({ type: 'hit', projId: p.id, monsterId: m.id, damage: broken ? hpBefore : damage, critical: critical || undefined });
+    if (pierce) archerAftereffects(p, m, damage, critical, pierce, monsters, stats, out);
     if (m.hp <= 0) {
       killMonster(m, p.cls, stats, out);
+      // Pointy Tip 10: 처치마다 힘을 조금 되찾는다
+      if (pierce && a.killRefund > 0) p.power = Math.min(p.full ?? 0, p.power + (p.full ?? 0) * a.killRefund);
       if (move?.grow) {
         const more = Math.min(move.grow.perKill, move.grow.max - (p.grown ?? 0));
         p.grown = (p.grown ?? 0) + more;
@@ -312,12 +331,12 @@ function stepShot(
       (p.passed ??= new Set()).add(m.id);     // 못 쓰러뜨려도 지나간다(문지기·결계에는 막힌다)
     } else {
       endProjectile(p, out);
-      return;
+      return true;
     }
     if (p.power <= 0) {
       p.power = 0;
       endProjectile(p, out);
-      return;
+      return true;
     }
   }
 
@@ -326,4 +345,29 @@ function stepShot(
   p.lane = p.x;
   if (reason) endProjectile(p, out, reason);
   else if (d1 >= limit) endProjectile(p, out);
+  return false;
+}
+
+/** 구조물: 보스·문지기·결계·마왕(령)이 아닌 특별 대상(성·랜드마크·볼거리 등). */
+function structure(m: Monster): boolean {
+  return isSpecial(m) && !m.boss && !m.blocksRoad && m.type !== 'miniboss' && m.type !== 'gatekeeper' && m.type !== 'barrier' &&
+    m.type !== 'demonLord' && !m.key.startsWith('lord');
+}
+
+/** Pierce 갈래 화살이 한 번 맞힌 뒤: 치명타 별(Deadeye 5), 잔상(Zigzag Flight 10), 보스에 박힘(Siege Arrow 10). */
+function archerAftereffects(
+  p: Projectile, m: Monster, damage: number, critical: boolean, run: ArcherRun,
+  monsters: Monster[], stats: PartyStats, out: SimEvent[],
+): void {
+  const a = stats.archer;
+  if (critical && a.critBurst > 0) {
+    const h = p.slope === 0 ? 0 : Math.max(0, projectileHeight(p, m.d));
+    explodeAt(m.d, m.x, a.critBurst, damage * 0.25, 'archer', p.id, monsters.filter((o) => o !== m), stats, out, h, false);
+  }
+  if (m.hp <= 0) return;
+  if (a.afterimage > 0) run.afterimage(m.id, damage * a.afterimage, p.id);
+  if (a.bossPin > 0 && (m.boss || m.type === 'miniboss') && m.type !== 'demonLord') {
+    run.pin(m.id, damage * 0.25, a.bossPin);
+    out.push({ type: 'pin', monsterId: m.id, time: a.bossPin });
+  }
 }

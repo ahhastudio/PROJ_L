@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
 import { corridorMonsters, maxShotDistance, monstersNear } from '../../src/sim/field';
-import { createProjectile, stepProjectile } from '../../src/sim/projectiles';
+import { createProjectile, killMonster, stepProjectile } from '../../src/sim/projectiles';
+import { ArcherRun } from '../../src/sim/archer';
 import { castleAim } from '../../src/sim/unions';
 import { RelicCombat } from '../../src/sim/relic-combat';
 import { RunSim } from '../../src/sim/run';
 import { computeStats, ARCHER_DEFAULTS } from '../../src/sim/stats';
 import { newProgress } from '../../src/sim/progress';
 import { CLASS_ORDER } from '../../src/sim/types';
-import type { Attacker, ClassId, Launch, Monster, PartyStats, SimEvent } from '../../src/sim/types';
+import type { Attacker, ClassId, Launch, Monster, PartyStats, Projectile, SimEvent } from '../../src/sim/types';
 
 const data = GAME_DATA;
 const b = data.balance;
@@ -169,18 +170,34 @@ function referenceRun(stats: PartyStats, monsters: Monster[], launch: Launch): S
   const dt = 1 / b.simHz;
   const steps: SimEvent[][] = [];
   let time = 0, launched = 0, nextId = 1;
+  // 단독 궁수 판의 보너스 효과(잔상·박힌 화살·Ricochet)도 RunSim과 같은 순서로
+  const archer = stats.main === 'archer' ? new ArcherRun(() => nextId++) : undefined;
   for (;;) {
     const out: SimEvent[] = [];
     effects.tick(dt, projectiles, stats, out);
+    archer?.tick(dt, (id) => monsters.find((m) => m.id === id), (m, damage, projId) => {
+      const dealt = Math.min(damage, m.hp);
+      m.hp -= dealt;
+      if (projId !== undefined) out.push({ type: 'hit', projId, monsterId: m.id, damage: dealt });
+      if (m.hp <= 0) killMonster(m, 'archer', stats, out);
+    });
     while (launched < flying.length && time + 1e-9 >= launched * b.launchGap) {
       const p = createProjectile(nextId++, flying[launched], launch, stats, b, 0);
       projectiles.push(p);
       launched++;
       out.push({ type: 'launch', cls: p.cls, projId: p.id });
     }
-    for (const p of projectiles) stepProjectile(p, monsters, stats, b, dt, 0, out, effects);
+    const bounced: Projectile[] = [];
+    for (const p of projectiles) {
+      const r = stepProjectile(p, monsters, stats, b, dt, 0, out, effects, undefined, archer);
+      if (!r) continue;
+      bounced.push(r);
+      const toD = r.until ?? r.d;
+      out.push({ type: 'ricochet', projId: r.id, fromD: p.d, fromX: p.x, toD, toX: p.x + (r.spread ?? 0) * (toD - p.d) });
+    }
+    projectiles.push(...bounced);
     time += dt;
-    const spent = !effects.pending && launched >= flying.length && !projectiles.some((p) => p.alive);
+    const spent = !effects.pending && !archer?.pending && launched >= flying.length && !projectiles.some((p) => p.alive);
     if (spent || time >= b.maxRunSimSeconds) out.push({ type: 'finished' });
     steps.push(out);
     if (out.some((e) => e.type === 'finished')) return steps;
@@ -202,8 +219,9 @@ describe('RunSim monster window', () => {
     while (!sim.finished) got.push(sim.step(1 / b.simHz));
     expect(got).toEqual(want);
     expect(want.flat().filter((e) => e.type === 'kill').length).toBeGreaterThan(20);
-    // 파이어볼만 터진다(불화살 연계는 없앴다)
-    expect(want.flat().some((e) => e.type === 'explode')).toBe(main === 'mage');
+    // 파이어볼만 터진다(불화살 연계는 없앴다). 궁수는 Deadeye 5 치명타 별만
+    const star = (e: SimEvent) => main === 'archer' && e.type === 'explode' && e.radius === strong.archer.critBurst;
+    expect(want.flat().some((e) => e.type === 'explode' && !star(e))).toBe(main === 'mage');
   }, 60_000);
 
   it('still burns a monster the fireball already passed when the blast reaches back', () => {
