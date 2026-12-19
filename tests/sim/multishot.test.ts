@@ -3,7 +3,7 @@ import { GAME_DATA } from '../../src/sim/data';
 import { createProjectile, stepProjectile } from '../../src/sim/projectiles';
 import { RunSim, shotCorridorHalf } from '../../src/sim/run';
 import { ARCHER_DEFAULTS } from '../../src/sim/stats';
-import { VOLLEY_MAX_OFFSET, focusMult, homingTurn, spawnVolley, volleyLanes } from '../../src/sim/archer';
+import { VOLLEY_MAX_OFFSET, focusMult, homedSpread, homingTurn, spawnVolley, volleyLanes } from '../../src/sim/archer';
 import type { Launch, Monster, PartyStats, Projectile, RelicStats, SimEvent } from '../../src/sim/types';
 
 const data = GAME_DATA;
@@ -168,6 +168,39 @@ describe('Multishot', () => {
     const { sim } = run(mkStats({ homing: 0.2 }), monsters, 3);
     const side = sim.projectiles.filter((s) => s.extra === 'volley');
     expect(side.every((s) => Math.abs(s.spread!) < TAN12)).toBe(true);
+  });
+
+  it('Homing은 이미 지나친(passed) 몬스터 쪽으로 돌지 않는다', () => {
+    const stats = mkStats({ homing: 0.2 });
+    const target = mk(14, 1, 10);
+    const p = { d: 10, x: 0, lane: 0, spread: 0, steer: 0, extra: 'volley', passed: new Set([target.id]) } as Projectile;
+    expect(homingTurn(p, [target], stats)).toBe(0);
+  });
+
+  it('유도 뒤 기울기는 ±tan(fanDeg)를 넘지 않는다', () => {
+    const stats = mkStats({ homing: 0.5 });
+    // 바깥 화살(tan12°)이 더 바깥 몬스터 쪽으로 끌려도 부채꼴 끝에 멈춘다
+    const p = { d: 10, x: 0, lane: 0, spread: TAN12, steer: 0, extra: 'volley' } as Projectile;
+    expect(homedSpread(p, [mk(12, 3, 10)], stats)).toBeCloseTo(TAN12);
+    const q = { ...p, spread: -TAN12 };
+    expect(homedSpread(q, [mk(12, -3, 10)], stats)).toBeCloseTo(-TAN12);
+    // 안쪽으로는 돈다
+    expect(homedSpread(p, [mk(12, 0, 10)], stats)).toBeCloseTo(0);
+  });
+
+  it('Focus Fire: Multishot 판에서는 같은 몬스터를 맞힌 다음 화살이 세지고, Pierce 판에서는 아니다', () => {
+    const damages = (mode: 'multi' | 'pierce') => {
+      const big = mk(10, 0, 1e12, { radius: 10 });
+      const { out } = run(mkStats({ mode, focus: 0.5 }), [big], 5);
+      return out.flatMap((e) => (e.type === 'hit' && e.monsterId === big.id ? [e.damage] : []));
+    };
+    const multi = damages('multi');
+    expect(multi).toHaveLength(3);
+    expect(multi[1] / multi[0]).toBeCloseTo(1.5);
+    expect(multi[2] / multi[0]).toBeCloseTo(2);
+    const pierce = damages('pierce');
+    expect(pierce).toHaveLength(1);
+    expect(pierce[0]).toBeCloseTo(mkStats().archer.power);
   });
 
   it('pierce 모드에서는 화살 1발', () => {
