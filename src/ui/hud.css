@@ -163,6 +163,14 @@ body:has(.touch-ui.on) .hud-tree-key { display: none; }
   font-size: 12px; line-height: 16px; font-weight: 800; color: #ffd75e; font-variant-numeric: tabular-nums;
 }
 .hud-slot-rate .hud-coin { width: 15px; height: 15px; }
+/* 궁수 타입(PIERCE / MULTI / BOTH): 초상화 위쪽 가운데(번호 키와 별 사이, 쿨타임 글자와 겹치지 않게) */
+.hud-slot-type {
+  position: absolute; left: 50%; top: 2px; transform: translateX(-50%); z-index: 3; pointer-events: none;
+  padding: 0 4px; border-radius: 6px; border: 1px solid #1d1420; background: #e8f3d0; color: #1d2410;
+  font-size: 9px; line-height: 12px; font-weight: 900; letter-spacing: .04em; white-space: nowrap;
+}
+.hud-slot-type[data-type='multi'] { background: #ffe1a6; color: #3a2408; }
+.hud-slot-type[data-type='both'] { background: linear-gradient(90deg, #e8f3d0, #ffe1a6); }
 /* 성직자의 축복: 조합색 테두리와 남은 초(초상화 왼쪽 가운데, 번호 키 아래) */
 .hud-slot.blessed { box-shadow: 0 0 0 3px var(--blessing, #ffd65a), 0 0 14px 4px color-mix(in srgb, var(--blessing, #ffd65a) 60%, transparent); }
 .hud-slot-bless {

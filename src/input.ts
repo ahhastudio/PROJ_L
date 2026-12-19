@@ -27,6 +27,8 @@ export interface InputState {
   firePressed: boolean;
   /** 이번 프레임에 떼었다 = 발사(한 번). 같은 프레임에 firePressed도 참일 수 있다(아주 짧은 클릭). */
   fireReleased: boolean;
+  /** 지금(또는 방금 끝난) 차지를 시작한 마우스 버튼. 스페이스·터치로 시작했으면 null */
+  chargeButton: ChargeButton | null;
   /** 이번 프레임에 차지가 발사 없이 취소됐다(창 blur·탭 숨김·포인터 잠금 상실·터치 취소) */
   fireCancelled: boolean;
   /** 스킬트리 열기(한 번) */
@@ -36,6 +38,12 @@ export interface InputState {
   /** 마지막 입력이 터치였다(터치 UI가 보이는 중) */
   usingTouch: boolean;
 }
+
+export type ChargeButton = 'left' | 'right';
+/** 마우스 오른쪽 버튼 누름의 ChargeLatch 이름(왼쪽은 'mouse'). */
+const RIGHT_MOUSE = 'mouse:right';
+const chargeButtonOf = (source: string): ChargeButton | null =>
+  source === RIGHT_MOUSE ? 'right' : source === 'mouse' ? 'left' : null;
 
 /** 시험용으로 바꿔 끼울 수 있는 window·document. 기본값은 브라우저의 것. */
 export interface InputEnv {
@@ -131,14 +139,18 @@ export class ChargeLatch {
   private pressed = false;
   private released = false;
   private cancelled = false;
+  private first = '';
 
   get charging(): boolean { return this.held.size > 0; }
+
+  /** 지금(또는 마지막) 차지를 처음 시작한 입력 이름. 새 차지가 시작될 때까지 남는다(떼는 프레임에도 읽힌다). */
+  get startedBy(): string { return this.first; }
 
   holds(source: string): boolean { return this.held.has(source); }
 
   press(source: string): void {
     if (this.held.has(source)) return;
-    if (this.held.size === 0) this.pressed = true;
+    if (this.held.size === 0) { this.pressed = true; this.first = source; }
     this.held.add(source);
   }
 
@@ -382,7 +394,7 @@ export class Input {
   poll(dt: number): InputState {
     if (this.suspended) {
       return {
-        moveX: 0, moveY: 0, turn: 0, pitch: 0, charging: false, firePressed: false, fireReleased: false, fireCancelled: false,
+        moveX: 0, moveY: 0, turn: 0, pitch: 0, charging: false, firePressed: false, fireReleased: false, fireCancelled: false, chargeButton: null,
         openTree: false, slots: [], usingTouch: this.usingTouch,
       };
     }
@@ -412,7 +424,7 @@ export class Input {
     const edges = this.latch.take();
     const state: InputState = {
       moveX: move.x, moveY: move.y, turn, pitch,
-      charging: this.latch.charging, ...edges,
+      charging: this.latch.charging, ...edges, chargeButton: chargeButtonOf(this.latch.startedBy),
       openTree: this.openTree, slots: this.slots, usingTouch: this.usingTouch,
     };
     this.openTree = false;
@@ -538,13 +550,13 @@ export class Input {
     this.keys.delete(code);
   }
 
-  /** 캔버스 위 누르기: 마우스는 차지(왼쪽), 터치는 스틱·회전. */
+  /** 캔버스 위 누르기: 마우스는 차지(왼쪽·오른쪽), 터치는 스틱·회전. */
   private onTargetDown(e: AnyEvent): void {
     if (this.suspended) { if (e.pointerType !== 'touch') this.mouseButtons = e.buttons ?? 0; return; }
     if (e.pointerType === 'touch') { this.onTouchStart(e, null); return; }
     this.setTouchMode(false);
     this.applyMouseButtons(e.buttons ?? 0, true);
-    if (e.button === 0 && !this.locked) this.requestLock();
+    if ((e.button === 0 || e.button === 2) && !this.locked) this.requestLock();
   }
 
   /** 캔버스 밖(HUD 패널 등)에서 누른 마우스는 차지하지 않지만 버튼 상태는 맞춰 둔다. */
@@ -589,7 +601,8 @@ export class Input {
   }
 
   /**
-   * 마우스 버튼 비트 변화: 왼쪽(1)이 새로 눌리면 차지(캔버스에서일 때만), 떨어지면 발사; 오른쪽(2)이 새로 눌리면 합동기.
+   * 마우스 버튼 비트 변화: 왼쪽(1)·오른쪽(2)이 새로 눌리면 차지(캔버스에서일 때만), 둘 다 떨어지면 발사.
+   * 어느 버튼으로 차지를 시작했는지는 chargeButton으로 알린다(궁수: 오른쪽 = Multishot).
    * pointerup을 놓쳐도(창 밖에서 뗌) 다음 움직임의 buttons로 떼기를 알아챈다.
    */
   private applyMouseButtons(buttons: number, onTarget: boolean): void {
@@ -599,6 +612,8 @@ export class Input {
     this.mouseButtons = buttons;
     if (gained & 1 && onTarget) this.latch.press('mouse');
     if (lost & 1) this.latch.release('mouse');
+    if (gained & 2 && onTarget) this.latch.press(RIGHT_MOUSE);
+    if (lost & 2) this.latch.release(RIGHT_MOUSE);
   }
 
   /** 이 포인터가 배정된 손가락이거나 터치 버튼을 누른 마우스·펜인가. */
