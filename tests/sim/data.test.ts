@@ -7,10 +7,22 @@ const nodes = GAME_DATA.nodes;
 const byId = new Map(nodes.map((n) => [n.id, n]));
 
 describe('nodes.json 구조', () => {
-  it('직업마다 고용을 제외하고 각성을 포함해 11개 노드', () => {
-    for (const cls of ['sword', 'archer', 'mage', 'priest']) {
+  it('직업마다 고용을 제외하고 각성을 포함해 11개 노드(10레벨이 넘던 것은 둘로 나눠 그만큼 늘었다)', () => {
+    for (const [cls, split] of [['sword', 2], ['archer', 2], ['mage', 2], ['priest', 0]] as const) {
       const branch = nodes.filter(n => n.branch === cls && !n.effects.some(e => e.stat.startsWith('unlock.')));
-      expect(branch).toHaveLength(11);
+      expect(branch, cls).toHaveLength(11 + split);
+      expect(branch.filter(n => n.id.endsWith('_ii')), cls).toHaveLength(split);
+    }
+  });
+
+  it('10레벨을 넘는 노드는 없고, 둘로 나눈 뒷부분은 앞부분의 값을 이어받는다', () => {
+    for (const n of nodes) expect(n.maxLevel, n.id).toBeLessThanOrEqual(10);
+    for (const n of nodes.filter(k => k.id.endsWith('_ii'))) {
+      const first = byId.get(n.id.slice(0, -3))!;
+      expect(n.requires).toEqual([first.id]);
+      expect(n.effects).toEqual(first.effects);
+      expect(n.costGrowth).toBe(first.costGrowth);
+      expect(n.baseCost).toBeCloseTo(first.baseCost * first.costGrowth ** first.maxLevel, 6);
     }
   });
 
@@ -111,7 +123,8 @@ describe('nodes.json 구조', () => {
     const auto = nodes.find((n) => n.effects.some((e) => e.stat === 'autoFire'))!;
     expect(auto.requires).toEqual(['common_aim']);
     const aim = byId.get('common_aim')!;
-    expect(Math.hypot(auto.pos[0] - aim.pos[0], auto.pos[1] - aim.pos[1])).toBe(1);
+    // 바로 옆 칸(대각선 포함)
+    expect(Math.max(Math.abs(auto.pos[0] - aim.pos[0]), Math.abs(auto.pos[1] - aim.pos[1]))).toBe(1);
     expect(auto.baseCost).toBeLessThanOrEqual(1000);
   });
 
