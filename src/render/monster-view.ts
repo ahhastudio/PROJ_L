@@ -38,6 +38,18 @@ const MAX_DYING = 32;
 const NO_ACTOR: ReadonlySet<string> = new Set(['barrier', 'humanCastle', 'worldTree', 'dwarfHall', 'dragon', 'giantBones']);
 const WARD_TYPES: ReadonlySet<string> = new Set(['gatekeeper', 'barrier']);
 const UP = new THREE.Vector3(0, 1, 0);
+/** 도형 배우의 앞(+z): 걸음마다 좌우로 기우는 축 */
+const FORWARD = new THREE.Vector3(0, 0, 1);
+/** 먼 무리 걸음걸이: 멈춘 뒤에도 잠깐 걷는 모습을 잇고, 이 간격마다 걷기 시작한 몬스터를 살핀다 */
+const WALK_LINGER = 0.5, CROWD_LOOK = 0.25;
+/** 걸음 빠르기(rad/s), 뛰는 높이(m), 좌우 기울기(rad) */
+const WALK_STEP = 9, WALK_HOP = 0.07, WALK_SWAY = 0.09;
+/** 몬스터마다 발을 다르게 맞춘다 */
+function strideOf(key: string): number {
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;
+  return (h & 1023) / 1023 * Math.PI * 2;
+}
 const LANDMARK_PREFIX = 'landmark:';
 /** 중간보스는 소굴(바위 무더기) 입구 앞, 집 쪽으로 이만큼 나와 선다. 보물상자는 받침돌 위. */
 const MINIBOSS_STAND = 7;
@@ -58,6 +70,9 @@ interface Rec {
   shadow: boolean;
   struckAt?: number;
   impulseYaw?: number;
+  /** 묶어 그리는 먼 몬스터가 마지막으로 움직인 때와 걷던 방향(걸음걸이 흔들림용) */
+  walkUntil?: number;
+  walkYaw?: number;
 }
 
 // 타격 종류마다 몸이 먼저 쏠리는 방향과 최고점, 회전량이 다르다.
@@ -122,6 +137,10 @@ export class MonsterView implements MonsterLookup {
   /** 처치가 있었다(곧 다시 고른다) */
   private killed = false;
   private crowdDirty = true;
+  /** 묶어 그리는 먼 무리 중 걷는 몬스터가 있다(매 프레임 다시 쓴다) */
+  private crowdWalking = false;
+  /** 먼 무리를 마지막으로 다시 쓴 뒤 지난 시간: 걷기 시작한 몬스터를 늦지 않게 알아챈다 */
+  private crowdAge = 0;
   private selX = Number.NaN;
   private selY = Number.NaN;
   private selT = 0;
@@ -134,6 +153,7 @@ export class MonsterView implements MonsterLookup {
   private readonly turn = new THREE.Quaternion();
   private readonly pos = new THREE.Vector3();
   private readonly scl = new THREE.Vector3(1, 1, 1);
+  private readonly roll = new THREE.Quaternion();
 
   /** world를 주면 결계 고리가 맞을 때 그 자리가 번쩍이고, 깨지면 뚫린다. */
   constructor(stage: Stage, data: GameData, world?: World, private readonly detail = DETAIL_MAX) {
@@ -334,7 +354,8 @@ export class MonsterView implements MonsterLookup {
       this.crowdDirty = true;
     }
     this.primed = true;
-    if (this.frustum.update(this.stage, focusX, focusY) || this.crowdDirty || this.crowdMoves) this.writeCrowd();
+    this.crowdAge += dt;
+    if (this.frustum.update(this.stage, focusX, focusY) || this.crowdDirty || this.crowdMoves || this.crowdWalking || this.crowdAge > CROWD_LOOK) this.writeCrowd();
 
     this.emotes.clear();
     for (const r of this.withActor) {
@@ -571,17 +592,37 @@ export class MonsterView implements MonsterLookup {
   /** 개별 배우가 아직 배정되지 않은 개체도 같은 모델로 그린다. */
   private writeCrowd(): void {
     this.crowdDirty = false;
+    this.crowdAge = 0;
+    let walking = false;
     for (const mesh of this.mobs.values()) mesh.count = 0;
     const put = (r: Rec) => {
       const m = this.current(r);
-      if (!m?.alive || r.special || !this.frustum.visible(m.wx, m.wy, m.height, m.radius)) return;
+      if (!m?.alive || r.special) return;
+      // 먼 몬스터는 배우 없이 한 모양으로 그리므로, 움직이는 동안은 걷는 쪽을 보며 통통 흔들어 걷는 티를 낸다
+      let hop = r.visitor?.hop ?? 0, yaw = r.visitor ? -r.visitor.yaw : Math.atan2(-m.wx, m.wy), sway = 0;
+      if (!r.visitor) {
+        const dx = m.wx - r.lastWx, dy = m.wy - r.lastWy;
+        if (dx * dx + dy * dy > 1e-8) { r.walkUntil = this.time + WALK_LINGER; r.walkYaw = Math.atan2(dx, -dy); }
+        r.lastWx = m.wx;
+        r.lastWy = m.wy;
+        if ((r.walkUntil ?? 0) > this.time) {
+          walking = true;
+          const step = this.time * WALK_STEP + strideOf(r.key);
+          hop = WALK_HOP * Math.abs(Math.sin(step));
+          sway = WALK_SWAY * Math.sin(step);
+          yaw = r.walkYaw ?? yaw;
+        }
+      }
+      if (!this.frustum.visible(m.wx, m.wy, m.height, m.radius)) return;
       const mesh = this.mobOf(r.visitor ? r.visitor.monster.type : r.type);
-      simToWorld(m.wx, m.wy, this.pos, r.visitor?.hop);
-      this.turn.setFromAxisAngle(UP, r.visitor ? -r.visitor.yaw : Math.atan2(-m.wx, m.wy));
+      simToWorld(m.wx, m.wy, this.pos, hop);
+      this.turn.setFromAxisAngle(UP, yaw);
+      if (sway) this.turn.multiply(this.roll.setFromAxisAngle(FORWARD, sway));
       mesh.setMatrixAt(mesh.count++, this.m4.compose(this.pos, this.turn, this.scl));
     };
     for (const r of this.wanted) if (!r.actor) put(r);
     for (const r of this.crowdRecs) put(r);
+    this.crowdWalking = walking;
     for (const mesh of this.mobs.values()) {
       mesh.visible = mesh.count > 0;
       if (!mesh.visible) continue;

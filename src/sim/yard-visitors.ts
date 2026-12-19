@@ -16,16 +16,11 @@ export interface Visitor {
 }
 
 interface Guest extends Visitor {
-  troop: number;
+  /** 자리 방위와 그 방위를 따라 잰 거리: range는 지금, home은 자리. lateral은 그 선에서 옆으로 벗어난 거리. */
   angle: number;
   home: number;
   range: number;
-  /** 차선 중심선에서 옆으로 떨어진 거리(m). 대열 안의 자리. */
   lateral: number;
-  /** 무리 맨 앞줄에서 이 자리까지의 거리(줄 간격 + 흔들림). */
-  rank: number;
-  /** 자리 이동 중에도 옆으로 순간이동하지 않게 목표 좌표를 분리한다. */
-  targetX: number;
   pace: number;
   march: number;
   mood: number;
@@ -33,89 +28,71 @@ interface Guest extends Visitor {
   alert: boolean;
   napDelay: number;
   wander: number;
+  /** 저마다의 걸음: 갈지자 위상·폭, 멀리서 옆으로 벌어진 정도, 출발 늦음(초) */
+  weave: number;
+  weaveWidth: number;
+  spread: number;
+  delay: number;
 }
 
-/** 같은 차선에 줄 서는 한 무리. 먼저 온 무리가 앞에 선다. */
-interface Troop { lane: number; serial: number; size: number; live: number }
-interface Lane { angle: number; front: number; depth: number; weight: number }
 interface Obstacle { wx: number; wy: number; radius: number }
+interface Spot { angle: number; r: number }
 
 const MOODS = ['taunt', 'sleep', 'wait', 'sit', 'walk', 'wait'] as const;
-/** 저장과 렌더링에서 방문자 자리를 묶는 단위. 무리 수와 무관하다. */
+/** 저장과 렌더링에서 방문자 자리를 묶는 단위. */
 export const MEMBERS = 30;
-// 가로 네 줄 대열의 폭은 약 3.2m로, 기본 검기 폭 4m 안에 들어간다.
-const ROW = 4, GAP_X = 1.05, GAP_Y = 1.25;
 const JUMP = .28;
 const ESCAPE_END = JUMP + 1.25;
-/** 놀라 달아나는 한계 거리. */
+/** 놀라 달아나는 한계 거리이자 자리를 잡는 가장 먼 거리. */
 export const ARRIVAL_RANGE = 78;
 /** 이 거리 안의 들판 무리만 마당으로 걸어온다. 증원 무리는 포탈에서 이 안까지 내려온다. */
 export const RECRUIT_RANGE = 260;
-const FIRST_TROOPS = 10;
-// 시작 정면(방위 0)에 무리가 겹겹이 서고, 옆으로 갈수록 듬성해진다.
-const LANE_PLAN: [angle: number, depth: number, weight: number][] = [
-  [0, 4, 6], [-.3, 3, 4], [.3, 3, 4], [-.62, 2, 2.5], [.6, 2, 2.5],
-  [-.95, 2, 1.6], [.92, 1, 1.4], [-1.3, 1, 1], [1.27, 2, 1], [-1.66, 1, .7], [1.62, 1, .7], [-2.02, 1, .5], [2.05, 1, .5],
+/** 손님 자리끼리 떨어진 거리 */
+const SPACING = 1.05;
+const FIRST_GUESTS = 200, MAX_GUESTS = 1500;
+// 자리를 고르는 방위: 시작 정면(방위 0)에 많이, 옆으로 갈수록 듬성하게. 사이사이도 고르게 메운다.
+const HEADING: [angle: number, weight: number][] = [
+  [0, 6], [-.3, 4], [.3, 4], [-.62, 2.5], [.6, 2.5], [-.95, 1.6], [.92, 1.4], [-1.3, 1], [1.27, 1], [-1.66, .7], [1.62, .7], [-2.02, .5], [2.05, .5],
 ];
+const HEADING_TOTAL = HEADING.reduce((n, h) => n + h[1], 0);
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
 /**
- * 마당 무리는 들판 개체 번호를 그대로 쓴다. 습격과 일시정지 동안에는 움직이지 않는다.
- * 새 무리는 들판에 실제로 있던 자리에서 걸어오므로 집 앞에서 갑자기 생기지 않는다.
+ * 마당 손님: 들판의 개체가 한 마리씩 제각각 집 둘레의 빈자리를 골라 걸어온다. 정면 쪽에 더 많이 모이고,
+ * 앞이 비면 뒤에서 쉬던 손님이 당겨 선다. 앞에서는 놀고 자다가 조준하면 놀라 달아난다.
+ * 마당 손님은 들판 개체 번호를 그대로 쓴다. 습격과 일시정지 동안에는 움직이지 않는다.
+ * 새 손님은 들판에 실제로 있던 자리에서 걸어오므로 집 앞에서 갑자기 생기지 않는다.
  */
 export class YardVisitors {
-  /** 자리 i는 무리 ⌊i / MEMBERS⌋의 (i mod MEMBERS)번째 자리다. 빈 자리는 죽은 몬스터로 둔다. */
+  /** 자리 i는 묶음 ⌊i / MEMBERS⌋의 (i mod MEMBERS)번째 자리다. 빈 자리는 죽은 몬스터로 둔다. */
   readonly guests: Guest[] = [];
-  readonly troops: (Troop | null)[] = [];
-  private readonly lanes: Lane[] = [];
+  private readonly inner: number;
   private napTime = 0;
   private time = 0;
-  private serial = 0;
   private nextArrival: number;
+  private nextShuffle = 0;
   private readonly rng = new Rng(827);
   private readonly point: WorldPoint = { id: 0, wx: 0, wy: 0 };
 
-  constructor(private readonly data: GameData, obstacles: Obstacle[] = [],
+  constructor(private readonly data: GameData, private readonly obstacles: Obstacle[] = [],
     private readonly population?: Population, saved?: PopulationSave) {
-    const inner = data.balance.yardRadius + 2.6;
-    const blocked = (a: number, from: number, to: number) => {
-      for (const side of [-1, 1]) {
-        const lat = side * (ROW * GAP_X / 2 + .2), u = Math.sin(a), v = Math.cos(a);
-        if (peacefulAt(wrap(a + lat / from), data)) return true;
-        for (const o of obstacles) {
-          // 대열 가장자리 선이 장애물과 만나면 그 차선은 막힌 것으로 본다.
-          const along = Math.max(from, Math.min(to, u * o.wx + v * o.wy));
-          const px = along * u + lat * v, py = along * v - lat * u;
-          if ((px - o.wx) ** 2 + (py - o.wy) ** 2 < (o.radius + .7) ** 2) return true;
-        }
-      }
-      return false;
-    };
-    for (const [angle, depth, weight] of LANE_PLAN) {
-      // 막혔으면 조금 비켜 보고, 그래도 막히면 그 차선을 쓰지 않는다.
-      // 줄이 다 찼을 때의 맨 뒤까지만 비어 있으면 된다. 더 먼 장애물은 걸어오며 비켜 간다.
-      const a = [0, .07, -.07, .14, -.14].map(d => angle + d).find(x => !blocked(x, inner, inner + depth * 9 + 4));
-      if (a !== undefined) this.lanes.push({ angle: a, front: inner + this.rng.range(0, 1.4), depth, weight });
-    }
-
-    this.nextArrival = this.rng.range(2, 4);
+    this.inner = data.balance.yardRadius + 2.6;
+    this.nextArrival = this.rng.range(.5, 1.5);
     if (saved?.yard?.length) this.restore(saved);
     else this.opening();
   }
 
-  private grow(): number {
-    const index = this.troops.length;
-    this.troops.push(null);
+  private grow(): void {
     for (let i = 0; i < MEMBERS; i++) this.guests.push(this.empty(this.guests.length));
-    return index;
   }
 
   private empty(slot: number): Guest {
     return {
-      monster: this.placeholder(slot), troop: Math.floor(slot / MEMBERS), angle: 0, home: 0, range: 0, lateral: 0, targetX: 0, rank: 0,
+      monster: this.placeholder(slot), angle: 0, home: 0, range: 0, lateral: 0,
       pace: 1, march: 3, pose: 'wait', phase: 0, yaw: 0, hop: 0, speed: 0, mood: 0, napDelay: 0,
-      escapeSpeed: 5, alert: false, alertTime: 0, wander: 0,
+      escapeSpeed: 5, alert: false, alertTime: 0, wander: 0, weave: 0, weaveWidth: 0, spread: 0, delay: 0,
     };
   }
 
@@ -127,134 +104,129 @@ export class YardVisitors {
     };
   }
 
+  private freeSlot(): number {
+    const slot = this.guests.findIndex(g => !g.monster.alive);
+    if (slot >= 0) return slot;
+    this.grow();
+    return this.guests.length - MEMBERS;
+  }
+
   get count(): number { return this.guests.reduce((n, g) => n + (g.monster.alive ? 1 : 0), 0); }
 
-  /** 새 게임: 정면에 여러 무리가 겹쳐 서 있고, 나머지도 이미 도착해 있다. */
-  private opening(): void {
-    const order = [0, 0, 0, 1, 2, 1, 2, 3, 4, 0];
-    for (let n = 0; n < FIRST_TROOPS; n++) {
-      const lane = n < order.length && order[n] < this.lanes.length ? order[n] : this.pickLane();
-      if (lane < 0 || this.troops.filter(t => t?.lane === lane).length >= this.lanes[lane].depth) continue;
-      this.recruit(lane, true);
+  private bearing(): number {
+    let pick = this.rng.range(0, HEADING_TOTAL);
+    for (const [angle, weight] of HEADING) {
+      if ((pick -= weight) <= 0) return angle + this.rng.range(-.2, .2) + this.rng.range(-.2, .2);
     }
+    return 0;
   }
 
-  /** 차선 앞쪽은 개별 동작을 하는 손님이다. 뒤에 쌓인 무리는 들판 인덱스에 그대로 남아
-   * 공격·습격·히트맵에 계속 참여한다. 무리 하나가 자리를 독점하지 않게 생존 수로 센다. */
-  private queued(lane: number): number {
-    return this.troops.reduce((n, t) => n + (t?.lane === lane ? t.live : 0), 0);
-  }
-
-  private free(lane: number): number {
-    const rows = Math.floor((ARRIVAL_RANGE - this.lanes[lane].front) / GAP_Y);
-    return rows * ROW - this.queued(lane);
-  }
-
-  private pickLane(skip?: Set<number>): number {
-    let best = Infinity, pick = -1;
-    for (const [i, l] of this.lanes.entries()) {
-      if (skip?.has(i) || this.free(i) <= 0) continue;
-      // 빈 차선을 우선 채우고, 정면의 대열은 조금 더 두껍게 유지한다.
-      const score = (this.queued(i) + this.rng.range(0, MEMBERS)) / (l.weight + 1);
-      if (score < best) { best = score; pick = i; }
-    }
-    return pick;
-  }
-
-  private recruit(lane: number, arrived: boolean): boolean {
-    const { angle } = this.lanes[lane];
-    const want = Math.min(this.free(lane), this.rng.int(12, 28));
-    if (want <= 0) return false;
-    const ids: (number | undefined)[] = this.population
-      ? this.population.recruit(angle, want, RECRUIT_RANGE) : new Array(want).fill(undefined);
-    if (!ids.length) return false;
-    // 살아 있는 개체·공격의 참조는 건드리지 않고, 비어 있는 같은 차선 자리부터 쓴다.
-    let at = this.queued(lane);
-    const fallback = arrived ? this.lanes[lane].front + this.rng.range(3, 9) : this.rng.range(56, ARRIVAL_RANGE);
-    let cursor = 0;
-    while (cursor < ids.length) {
-      let slot = arrived ? -1 : this.troops.findIndex(t => t?.lane === lane && t.live < MEMBERS);
-      if (slot < 0) slot = this.troops.indexOf(null);
-      if (slot < 0) slot = this.grow();
-      const troop = this.troops[slot] ??= { lane, serial: this.serial++, size: 0, live: 0 };
-      for (let m = 0; m < MEMBERS && cursor < ids.length; m++) {
-        const index = slot * MEMBERS + m, g = this.guests[index];
-        if (g.monster.alive) continue;
-        const id = ids[cursor++];
-        this.place(g, lane, at++);
-        let range = Math.max(g.home + 1, fallback + g.rank), drift = 0;
-        if (id !== undefined && !arrived) {
-          const p = this.population!.position(id, this.point);
-          const u = Math.sin(angle), v = Math.cos(angle);
-          range = p.wx * u + p.wy * v;
-          drift = p.wx * v - p.wy * u - g.lateral;
-        }
-        this.arrive(g, index, range, drift, id);
-        troop.size = Math.max(troop.size, m + 1);
-        troop.live++;
-      }
+  /** 그 자리에 설 수 있나: 평화 지대·큰 소품·다른 손님의 자리와 겹치지 않는다. */
+  private fits(angle: number, r: number, self?: Guest): boolean {
+    if (peacefulAt(wrap(angle), this.data)) return false;
+    const x = r * Math.sin(angle), y = r * Math.cos(angle);
+    for (const o of this.obstacles) if ((x - o.wx) ** 2 + (y - o.wy) ** 2 < (o.radius + .7) ** 2) return false;
+    for (const g of this.guests) {
+      if (g === self || !g.monster.alive) continue;
+      const hx = g.home * Math.sin(g.angle) - x, hy = g.home * Math.cos(g.angle) - y;
+      if (hx * hx + hy * hy < SPACING * SPACING) return false;
     }
     return true;
   }
 
-  private place(g: Guest, lane: number, member: number): void {
-    g.angle = this.lanes[lane].angle;
-    g.lateral = g.targetX = (member % ROW - (ROW - 1) / 2) * GAP_X + this.rng.range(-.18, .18);
-    g.rank = Math.floor(member / ROW) * GAP_Y + this.rng.range(-.2, .2);
-    g.home = this.lanes[lane].front + g.rank;
+  /** 지금 선 곳에서 그 자리까지 곧게 걸어가도 큰 소품을 지나지 않는다. */
+  private clear(g: Guest, angle: number, r: number): boolean {
+    const x = r * Math.sin(angle), y = r * Math.cos(angle);
+    for (let k = 1; k < 6; k++) {
+      const t = k / 6, px = g.monster.wx + (x - g.monster.wx) * t, py = g.monster.wy + (y - g.monster.wy) * t;
+      for (const o of this.obstacles) if ((px - o.wx) ** 2 + (py - o.wy) ** 2 < (o.radius + .7) ** 2) return false;
+    }
+    return true;
   }
 
-  private arrive(g: Guest, slot: number, range: number, drift: number, id: number | undefined): void {
-    g.range = range;
-    g.lateral += drift;
-    g.monster = this.spawn(slot, range, g.angle, id);
+  /** 빈자리 하나: 몇 곳을 떠보고 집에서 가장 가까운 곳. near를 주면 같이 온 손님 곁(2m 안팎)에서 찾는다. */
+  private spot(near?: Spot): Spot | undefined {
+    let best: Spot | undefined;
+    for (let k = 0; k < 14; k++) {
+      const r = near ? Math.max(this.inner, near.r + this.rng.range(-1.6, 1.6))
+        : this.inner + this.rng.range(0, 1.4) + this.rng.range(0, ARRIVAL_RANGE - 2 - this.inner);
+      const angle = near ? near.angle + this.rng.range(-2, 2) / r : this.bearing();
+      if ((best && r >= best.r) || !this.fits(angle, r)) continue;
+      best = { angle, r };
+    }
+    return best;
+  }
+
+  /** 새 게임: 집 둘레에 이미 흩어져 와 있다. */
+  private opening(): void {
+    for (let miss = 0; this.count < FIRST_GUESTS && miss < 20;) if (this.recruit(true) === 0) miss++;
+  }
+
+  /** 자리 하나를 고르고, 그 방위의 들판 무리에서 한두 마리가 나와 저마다 그 둘레로 온다. 데려온 수를 돌려준다. */
+  private recruit(arrived: boolean): number {
+    const first = this.spot();
+    if (!first) return 0;
+    const roll = this.rng.next(), want = roll < .55 ? 1 : roll < .85 ? 2 : 3;
+    const ids: (number | undefined)[] = this.population
+      ? this.population.recruit(first.angle, want, RECRUIT_RANGE) : new Array(want).fill(undefined);
+    let came = 0, lead = -1;
+    for (const id of ids) {
+      const place = came === 0 ? first : this.spot(first);
+      if (!place) {
+        if (id !== undefined) this.population?.putBack(id);
+        continue;
+      }
+      // 같이 온 둘은 짝 자리(i, i^1)에 둔다: 도착하면 서로 수다를 떤다
+      const slot = lead >= 0 && !this.guests[lead ^ 1].monster.alive ? lead ^ 1 : this.freeSlot();
+      if (lead < 0) lead = slot;
+      this.add(slot, id, place, arrived || id === undefined ? place.r : undefined);
+      came++;
+    }
+    return came;
+  }
+
+  /** 손님 하나를 들인다. range가 없으면 들판에 실제로 있던 자리에서 걸어온다. */
+  private add(slot: number, id: number | undefined, at: Spot, range: number | undefined): void {
+    const g = this.guests[slot];
+    g.angle = at.angle;
+    g.home = at.r;
+    let lateral = 0, along = range ?? at.r;
+    if (range === undefined && id !== undefined && this.population) {
+      const p = this.population.position(id, this.point), u = Math.sin(at.angle), v = Math.cos(at.angle);
+      along = p.wx * u + p.wy * v;
+      lateral = p.wx * v - p.wy * u;
+    }
+    g.range = along;
+    g.lateral = lateral;
+    g.monster = this.spawn(slot, along, at.angle, id);
     g.pace = this.rng.range(.8, 1.25);
-    g.march = this.rng.range(2.6, 3.4);
+    g.march = this.rng.range(2.1, 3.9);
     g.phase = this.rng.range(0, 5);
     g.mood = this.rng.int(0, MOODS.length - 1);
     g.napDelay = this.rng.range(.4, 14);
     g.escapeSpeed = this.rng.range(4.8, 6.2);
+    g.weave = this.rng.range(0, Math.PI * 2);
+    g.weaveWidth = this.rng.range(.4, 1.4);
+    g.spread = this.rng.range(-1, 1) * this.rng.range(0, 3);
+    // 한꺼번에 출발하지 않는다
+    g.delay = range === undefined ? this.rng.range(0, 2.5) : 0;
     g.pose = 'walk';
     g.alert = false;
     g.alertTime = g.wander = g.speed = g.hop = 0;
-    g.yaw = g.angle + Math.PI;
+    g.yaw = at.angle + Math.PI;
     this.locate(g);
   }
 
   private restore(saved: PopulationSave): void {
-    const lanes = saved.troops;
-    const legacy = !Array.isArray(lanes);
-    for (let t = 0; t * MEMBERS < saved.yard.length; t++) {
-      this.grow();
-      const entry = legacy ? undefined : lanes![t];
-      const members: [number, number][] = [];
-      for (let m = 0; m < MEMBERS; m++) {
-        const e = saved.yard[t * MEMBERS + m];
-        if (Array.isArray(e) && Number.isFinite(e[1]) && (!this.population || this.population.alive(e[0]))) members.push(e);
-        else members.push([-1, 0]);
-      }
-      const size = members.reduce((n, e, i) => (e[0] >= 0 ? i + 1 : n), 0);
-      if (!size) continue;
-      // 예전 저장은 두 마리씩 흩어져 있었다. 정면부터 차례로 차선에 세운다.
-      let lane = legacy ? [0, 1, 2, 0][t] ?? this.pickLane() : entry?.[0];
-      if (lane === undefined || !Number.isInteger(lane) || lane < 0 || lane >= this.lanes.length) lane = this.pickLane();
-      if (lane < 0) continue;
-      const troop: Troop = { lane, serial: legacy ? t : Math.max(0, Math.floor(entry?.[1] ?? t)), size, live: members.filter(e => e[0] >= 0).length };
-      this.troops[t] = troop;
-      this.serial = Math.max(this.serial, troop.serial + 1);
-    }
-    for (const [t, troop] of this.troops.entries()) {
-      if (!troop) continue;
-      let at = this.troops.reduce((n, other) =>
-        n + (other?.lane === troop.lane && other.serial < troop.serial ? other.live : 0), 0);
-      for (let m = 0; m < troop.size; m++) {
-        const slot = t * MEMBERS + m, e = saved.yard[slot] as [number, number];
-        const g = this.guests[slot];
-        if (!Array.isArray(e) || e[0] < 0 || !Number.isFinite(e[1]) || (this.population && !this.population.alive(e[0]))) continue;
-        this.place(g, troop.lane, at++);
-        this.arrive(g, slot, Math.max(g.home, Math.min(RECRUIT_RANGE, e[1])), 0, this.population ? e[0] : undefined);
-        g.pose = g.range > g.home + .5 ? 'walk' : 'wait';
-      }
+    // 예전 저장의 차선 자리는 쓰지 않는다. 같은 칸에, 저장된 거리만큼 떨어진 곳에서 새로 고른 자리로 온다.
+    while (this.guests.length < saved.yard.length) this.grow();
+    for (const [slot, e] of saved.yard.entries()) {
+      if (!Array.isArray(e) || e[0] < 0 || !Number.isFinite(e[1]) || (this.population && !this.population.alive(e[0]))) continue;
+      const at = this.spot();
+      if (!at) break;
+      this.add(slot, this.population ? e[0] : undefined, at, Math.max(at.r, Math.min(RECRUIT_RANGE, e[1])));
+      const g = this.guests[slot];
+      g.pose = g.range > g.home + .5 ? 'walk' : 'wait';
     }
   }
 
@@ -280,12 +252,21 @@ export class YardVisitors {
     return m;
   }
 
-  /** 차선 좌표 → 세계 좌표. 출발 때의 옆 차이는 집에 가까워질수록 줄어든다. */
+  /** 자리 선 좌표 → 세계 좌표. */
   private locate(g: Guest): void {
-    const lat = g.lateral;
     const u = Math.sin(g.angle), v = Math.cos(g.angle);
-    g.monster.wx = u * g.range + v * lat;
-    g.monster.wy = v * g.range - u * lat;
+    g.monster.wx = u * g.range + v * g.lateral;
+    g.monster.wy = v * g.range - u * g.lateral;
+  }
+
+  /** 지금 선 곳은 그대로 두고 자리만 바꾼다. */
+  private reframe(g: Guest, angle: number, home: number): void {
+    const wx = g.monster.wx, wy = g.monster.wy, u = Math.sin(angle), v = Math.cos(angle);
+    g.angle = angle;
+    g.home = home;
+    g.range = wx * u + wy * v;
+    g.lateral = wx * v - wy * u;
+    g.spread = 0;
   }
 
   private alert(g: Guest, x: number, y: number, bearing: number): void {
@@ -304,7 +285,7 @@ export class YardVisitors {
     for (const g of this.guests) if (g.monster.alive) this.alert(g, x, y, bearing);
   }
 
-  /** 놀란 뒤에는 조준이 풀려도 장애물이 없는 진입 경로를 거슬러 달린다. */
+  /** 놀란 뒤에는 조준이 풀려도 집 반대쪽으로 달린다. */
   private escape(g: Guest, dt: number): void {
     const prev = g.alertTime;
     const t = g.alertTime = Math.min(ESCAPE_END, prev + dt);
@@ -333,29 +314,22 @@ export class YardVisitors {
     }
   }
 
-  /** 피해를 입은 차선만 재정렬한다. 여러 무리에 한 마리씩 남아도 네 마리씩 한 줄을 채운다. */
-  private regroup(): void {
-    let changed = 0;
-    for (let t = 0; t < this.troops.length; t++) {
-      const troop = this.troops[t];
-      if (!troop) continue;
-      let live = 0;
-      for (let m = 0; m < troop.size; m++) if (this.guests[t * MEMBERS + m].monster.alive) live++;
-      if (live === troop.live) continue;
-      changed |= 1 << troop.lane;
-      troop.live = live;
-      if (!live) this.troops[t] = null;
-    }
-    for (let lane = 0; changed; lane++, changed >>>= 1) {
-      if (!(changed & 1)) continue;
-      const line = this.guests.filter(g => g.monster.alive && this.troops[g.troop]?.lane === lane);
-      line.sort((a,b) => a.home - b.home || a.lateral - b.lateral);
-      for (let i = 0; i < line.length; i++) {
-        const g = line[i];
-        g.targetX = (i % ROW - (ROW - 1) / 2) * GAP_X;
-        g.rank = Math.floor(i / ROW) * GAP_Y;
-        g.home = this.lanes[lane].front + g.rank;
+  /** 앞이 비면 뒤에서 쉬던 손님이 가끔 한 마리씩 집 쪽 빈자리로 옮긴다. */
+  private shuffle(): void {
+    for (let tries = 0; tries < 6 && this.guests.length; tries++) {
+      const g = this.guests[this.rng.int(0, this.guests.length - 1)];
+      if (!g.monster.alive || g.alert || g.wander > 0 || g.pose === 'startle' || g.pose === 'flee'
+        || g.range > g.home + .01 || g.home < this.inner + 3) continue;
+      let best: Spot | undefined;
+      for (let k = 0; k < 8; k++) {
+        const angle = g.angle + this.rng.range(-.12, .12), r = this.rng.range(this.inner, g.home - 1.5);
+        if ((best && r >= best.r) || !this.fits(angle, r, g) || !this.clear(g, angle, r)) continue;
+        best = { angle, r };
       }
+      if (!best) continue;
+      this.reframe(g, best.angle, best.r);
+      g.delay = this.rng.range(0, 1.2);
+      return;
     }
   }
 
@@ -363,20 +337,16 @@ export class YardVisitors {
     if (!(dt > 0)) return;
     this.time += dt;
     this.napTime = loafing ? this.napTime + dt : 0;
-    this.regroup();
     this.nextArrival -= dt;
     if (this.nextArrival <= 0) {
-      // 빈 자리가 있으면 몇 초마다 한 무리씩 들판에서 걸어온다. 들판에 남은 무리가 없으면 오지 않는다.
-      // 한 방면에 공급이 끊겨도 남은 방면의 증원을 다음 주기로 미루지 않는다.
-      const tried = new Set<number>();
-      let came = false;
-      for (;;) {
-        const lane = this.pickLane(tried);
-        if (lane < 0) break;
-        if (this.recruit(lane, false)) { came = true; break; }
-        tried.add(lane);
-      }
-      this.nextArrival = came ? this.rng.range(4, 8) : 2;
+      // 한두 마리씩 쉬지 않고 들판에서 걸어온다. 그 방면 들판이 비었으면 잠깐 쉬었다가 다른 방위를 고른다.
+      const came = this.count < MAX_GUESTS ? this.recruit(false) : 0;
+      this.nextArrival = came > 0 ? this.rng.range(.25, .75) * came : 1;
+    }
+    this.nextShuffle -= dt;
+    if (this.nextShuffle <= 0) {
+      this.nextShuffle = this.rng.range(.3, .8);
+      this.shuffle();
     }
     for (const [i, g] of this.guests.entries()) {
       if (!g.monster.alive) continue;
@@ -390,8 +360,8 @@ export class YardVisitors {
         this.escape(g, dt);
         continue;
       }
-      const forward = g.range - g.home, across = g.lateral - g.targetX;
-      let yaw = g.angle;
+      const forward = g.range - g.home;
+      let across = g.lateral, yaw = g.angle;
       if (g.alert) {
         g.pose = 'wait';
         yaw = Math.atan2(m.wx - x, m.wy - y);
@@ -401,8 +371,15 @@ export class YardVisitors {
         yaw += Math.PI;
         g.range += Math.min(dt, g.wander) * g.speed;
         g.wander = Math.max(0, g.wander - dt);
+      } else if (g.delay > 0 && forward > 1) {
+        g.delay -= dt;
+        g.pose = 'wait';
+        yaw += Math.PI * .5 * Math.sin(g.weave);
       } else if (Math.abs(forward) > .01 || Math.abs(across) > .01) {
         g.pose = 'walk';
+        // 멀리서는 저마다 조금씩 갈지자로 걷고, 자리에 가까워지면 곧게 들어선다
+        across -= g.spread * clamp01((forward - 5) / 18);
+        across += Math.sin(g.phase * .8 + g.weave) * g.weaveWidth * clamp01((forward - 3) / 8);
         const d = Math.hypot(forward, across);
         g.speed = d > 12 ? g.march : g.pace;
         const k = Math.min(1, g.speed * dt / d);
@@ -412,16 +389,19 @@ export class YardVisitors {
       } else {
         g.range = g.home;
         const mate = this.guests[i ^ 1];
-        const talking = (this.time + (i >> 1) * 3) % 19 < 5 && mate.monster.alive && mate.range <= mate.home + .01
-          && !mate.alert && this.napTime < Math.min(g.napDelay, mate.napDelay);
+        const mx = mate.monster.wx - m.wx, my = mate.monster.wy - m.wy;
+        const talking = (this.time + (i >> 1) * 3) % 19 < 5 && mate.monster.alive && mx * mx + my * my < 2.6 * 2.6
+          && mate.range <= mate.home + .01 && !mate.alert && this.napTime < Math.min(g.napDelay, mate.napDelay);
         if (talking) {
           g.pose = 'chat';
-          yaw = Math.atan2(m.wx - mate.monster.wx, m.wy - mate.monster.wy);
+          yaw = Math.atan2(-mx, -my);
           g.hop = .08 * Math.max(0, Math.sin(this.time * 5) * (i % 2 ? 1 : -1));
         } else {
           g.pose = this.napTime >= g.napDelay && i % 3 !== 0 ? 'sleep'
             : MOODS[(g.mood + Math.floor(g.phase / 7)) % MOODS.length];
           if (g.pose === 'sleep') yaw += i % 2 ? 1.1 : -1.1;
+          // 잠깐 바깥으로 거닌다. 큰 소품 쪽이면 제자리에서 기다린다.
+          if (g.pose === 'walk' && !this.clear(g, g.angle, g.home + 1.3 * g.pace + .3)) g.pose = 'wait';
           if (g.pose === 'walk') {
             g.wander = 1.3;
             yaw += Math.PI;
@@ -434,7 +414,7 @@ export class YardVisitors {
   }
 
   /**
-   * 잠결 조준: 조준선(폭 5m, 80m) 안에 고블린이 세 마리도 없으면 가장 큰 무리 쪽 방위를 돌려준다.
+   * 잠결 조준: 조준선(폭 5m, 80m) 안에 마물이 세 마리도 없으면 손님이 가장 많이 모인 방위를 돌려준다.
    * 맞을 무리가 있으면 그대로 둔다(undefined). 주인공의 조준 자체는 바꾸지 않는다.
    */
   aimFor(x: number, y: number, bearing: number): number | undefined {
@@ -444,23 +424,35 @@ export class YardVisitors {
       const l = toLocal(g.monster.wx, g.monster.wy, x, y, bearing);
       if (l.d > 0 && l.d < 80 && Math.abs(l.x) < 2.5 && ++inLine >= 3) return undefined;
     }
+    const SECTORS = 36;
+    const count = new Array<number>(SECTORS).fill(0), sx = new Array<number>(SECTORS).fill(0), sy = new Array<number>(SECTORS).fill(0);
+    for (const g of this.guests) {
+      if (!g.monster.alive || g.range > 90) continue;
+      const a = Math.atan2(g.monster.wx - x, g.monster.wy - y);
+      const s = ((Math.floor((a + Math.PI) / (Math.PI * 2) * SECTORS) % SECTORS) + SECTORS) % SECTORS;
+      count[s]++;
+      sx[s] += g.monster.wx;
+      sy[s] += g.monster.wy;
+    }
     let best = 0, out: number | undefined;
-    for (const [t, troop] of this.troops.entries()) {
-      if (!troop) continue;
-      let n = 0, sx = 0, sy = 0;
-      for (let m = 0; m < troop.size; m++) {
-        const g = this.guests[t * MEMBERS + m];
-        if (!g.monster.alive || g.range > 90) continue;
-        n++; sx += g.monster.wx; sy += g.monster.wy;
-      }
-      if (n > best) { best = n; out = Math.atan2(sx / n - x, sy / n - y); }
+    for (let s = 0; s < SECTORS; s++) {
+      const n = count[s] + count[(s + 1) % SECTORS] + count[(s + SECTORS - 1) % SECTORS];
+      if (!count[s] || n <= best) continue;
+      best = n;
+      out = Math.atan2(sx[s] / count[s] - x, sy[s] / count[s] - y);
     }
     return out;
   }
 
-  /** 저장용 무리 정보: [차선, 도착 순번]. 빈 자리는 [-1, 0]. */
+  /** 저장용 묶음 정보(예전 저장과 같은 모양: [차선, 순번]). 빈 묶음은 [-1, 0]. */
   saveTroops(): [number, number][] {
-    return this.troops.map(t => t ? [t.lane, t.serial] : [-1, 0]);
+    const out: [number, number][] = [];
+    for (let t = 0; t * MEMBERS < this.guests.length; t++) {
+      let any = false;
+      for (let m = 0; m < MEMBERS && !any; m++) any = this.guests[t * MEMBERS + m].monster.alive;
+      out.push(any ? [0, t] : [-1, 0]);
+    }
+    return out;
   }
 
   /** 각 발사는 자기 좌표와 id를 갖지만 동시에 날아가는 공격들이 같은 체력과 처치 여부를 본다. */

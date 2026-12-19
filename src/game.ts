@@ -930,7 +930,9 @@ export class Game {
     const shot = this.flow.yardFrame(s, dt, this.aim, tune, auto, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch, this.stats.autoFireDelay, this.stats.autoCharge);
     // 잠결 조준: 자동 발사만 무리 쪽으로 돌린다. 지도로 고른 대상을 쫓는 중이면 손대지 않는다.
     if (shot?.auto && this.stats.autoAim && !this.tracked) shot.bearing = this.visitors.aimFor(this.x, this.y, shot.bearing) ?? shot.bearing;
-    if (shot) {
+    // 덜 모은 공격이 이미 꽉 차게 날고 있으면 막 누른 한 번은 쏘지 않는다(연타가 멀리 따라가는 큰 공격으로 바뀌지 않게)
+    const spare = !!shot && !shot.auto && shot.chargeRatio < 1 && !this.pick.joined.length && this.stowed.length >= MAX_BACKGROUND_SHOTS;
+    if (shot && !spare) {
       // 유물: 풀차지·자동 발사·다섯 번째 발사 위력
       const boost = launchBoost(this.stats.relic, shot.chargeRatio, !!shot.auto, this.shotNo++);
       const launch = { auto: shot.auto, ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch, boost, shotNo: this.shotNo - 1 };

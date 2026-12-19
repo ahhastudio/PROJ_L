@@ -348,6 +348,11 @@ export class Population {
     return ids;
   }
 
+  /** 데려가려다 마당에 설 자리가 없어 들판에 그대로 둔다. */
+  putBack(id: number): void {
+    this.away.delete(id);
+  }
+
   private goblins(pack: number): boolean {
     for (let id = pack * PACK; id < (pack + 1) * PACK; id++) if (this.inField(id) && this.yardKind(id)) return true;
     return false;
