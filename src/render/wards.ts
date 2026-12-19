@@ -53,12 +53,21 @@ function hexTexture(bg: string, line: string): THREE.CanvasTexture {
   return tex;
 }
 
+/** 결계가 없는 인간 왕국 쪽 구역: 가운데 방위와 반폭(라디안). 없으면 반폭 -1. */
+function calmSector(data: GameData): THREE.Vector2 {
+  const s = data.sectors.find(x => x.densityMult === 0);
+  if (!s) return new THREE.Vector2(0, -1);
+  return new THREE.Vector2((s.fromDeg + s.toDeg) / 2 * Math.PI / 180, (s.toDeg - s.fromDeg) / 2 * Math.PI / 180);
+}
+
 export class Wards {
   private readonly rings: Ring[] = [];
   private readonly sanctuary: THREE.Mesh;
+  private readonly calm: THREE.Vector2;
 
   constructor(stage: Stage, data: GameData) {
     const z = data.zones;
+    this.calm = calmSector(data);
     // 구간 경계 고리는 낮은 벽(10m)에 옅은 무늬: 마당에서 확대해도 마왕성 쪽 시야를 덮지 않는다.
     // 마왕령 결계는 더 높고 짙지만, 성(첨탑 약 260m)의 실루엣이 그 위로 드러나도록 성 높이의 1/4 정도로.
     const light = hexTexture('rgba(10,22,30,1)', 'rgba(40,85,115,1)');
@@ -144,6 +153,7 @@ export class Wards {
       shader.uniforms.wardGaps = { value: gaps };
       shader.uniforms.wardFlash = flash;
       shader.uniforms.wardRadius = { value: R };
+      shader.uniforms.wardCalm = { value: this.calm };
       shader.vertexShader = 'varying vec2 vWardP;\nvarying float vWardDepth;\n' + shader.vertexShader
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWardP = position.xz;')
         .replace('#include <project_vertex>', '#include <project_vertex>\n  vWardDepth = -mvPosition.z;');
@@ -152,10 +162,12 @@ varying float vWardDepth;
 uniform vec4 wardGaps[${MAX_GAPS}];
 uniform vec2 wardFlash;
 uniform float wardRadius;
+uniform vec2 wardCalm;
 float wardDist( float a, float b ) { float d = mod( a - b + 3.14159265, 6.2831853 ) - 3.14159265; return abs( d ) * wardRadius; }
 ` + shader.fragmentShader.replace('#include <opaque_fragment>', `
   float wardAng = atan( vWardP.x, -vWardP.y );
-  float wardKeep = 1.0;
+  // 인간 왕국 쪽은 결계가 없다(경계 20m 안쪽에서 스러진다)
+  float wardKeep = wardCalm.y < 0.0 ? 1.0 : smoothstep( wardCalm.y * wardRadius - 20.0, wardCalm.y * wardRadius, wardDist( wardAng, wardCalm.x ) );
   for ( int i = 0; i < ${MAX_GAPS}; i ++ ) {
     if ( wardGaps[ i ].y > 0.5 ) wardKeep *= smoothstep( ${(GAP_HALF * 0.6).toFixed(1)}, ${GAP_HALF.toFixed(1)}, wardDist( wardAng, wardGaps[ i ].x ) );
   }

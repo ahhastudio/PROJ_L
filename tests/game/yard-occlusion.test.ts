@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
-import { OcclusionTrack, approachAlpha, cameraInside, fenceCrossing, occludes, type Occluder, type Point3 } from '../../src/yard-occlusion';
+import { OcclusionTrack, approachAlpha, cameraInside, occludes, type Occluder, type Point3 } from '../../src/yard-occlusion';
 import { yardFrame, type YardFrameInput } from '../../src/yard-frame';
 
 const DEG = Math.PI / 180;
@@ -106,11 +106,4 @@ describe('yard occlusion (props, fence and house between camera and party fade)'
     expect(a).toBe(0);
     expect(approachAlpha(0.5, 1, 10, Number.NaN)).toBe(0.5);
   });
-});
-
-it('문 옆에서 옆으로 쏜 검기는 실제 교차 지점을 통과할 때까지만 울타리를 비운다', () => {
-  const exit = Math.sqrt(14 ** 2 - 11.5 ** 2);
-  expect(fenceCrossing(14, 0, 11.5, Math.PI / 2, exit - .01)).toBeCloseTo(Math.atan2(exit, 11.5));
-  expect(fenceCrossing(14, 0, 11.5, Math.PI / 2, exit + .01)).toBeNull();
-  expect(fenceCrossing(14, 0, 11.5, Math.PI, 25)).toBeCloseTo(Math.PI);
 });

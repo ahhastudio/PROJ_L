@@ -255,6 +255,8 @@ export function corridorMonsters(
     if (disc < 0) continue;
     const t = -pu + Math.sqrt(disc);
     if (!(t > 0 && t <= L)) continue;
+    // 인간 왕국 쪽에는 결계가 없다
+    if (peacefulAt(Math.atan2(ox + t * ux, oy + t * uy), data)) continue;
     const m = makeMonster(`ward:${R}`, type, ox + t * ux, oy + t * uy,
       monsterHp(type, R, data), monsterGold(type, R, data), data);
     m.d = t;

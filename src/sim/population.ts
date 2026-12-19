@@ -17,6 +17,8 @@ const portalPack = (side: number, wave: number) => PACKS + (side + 3 - PACKS % 3
 const waveOf = (pack: number) => Math.floor((pack - PACKS) / 3);
 const STEP = 8, STRIPES = 256, DEG = Math.PI / 180;
 const SPREAD = 26;
+/** 증원 무리가 멈추는 집에서의 거리 범위. 넓이에 고르게 흩는다. */
+const STOP_IN = 70, STOP_OUT = 400;
 const SIDES = [-Math.PI / 2, 0, Math.PI / 2];
 const clamp = (x: number, low: number, high: number) => Math.max(low, Math.min(high, x));
 
@@ -138,11 +140,8 @@ export class Population {
       // 번호가 작은 무리부터 집에 가깝다. 이웃한 세 무리는 서로 다른 방면이다.
       const fraction = (i + .5) / PACKS;
       this.range[i] = Math.sqrt(100 ** 2 + fraction * ((this.radius - SPREAD) ** 2 - 100 ** 2));
-      const angle = (noise(i + 94711) - .5) * Math.PI / 2;
-      // 무리가 모여드는 띠와 한산한 들판을 만들되 방면 경계는 보존한다.
-      const bend = .064 * Math.sin(10 * angle + this.range[i] / 900)
-        + .028 * Math.sin(19 * angle - this.range[i] / 415);
-      this.angle[i] = SIDES[side] + angle + bend * Math.cos(2 * angle);
+      // 방면 안에 고르게 흩는다. 띠나 덩어리를 만들지 않는다.
+      this.angle[i] = SIDES[side] + (noise(i + 94711) - .5) * Math.PI / 2;
     }
     if (saved?.version === 1) this.restore(saved);
     this.heads.fill(-1);
@@ -254,14 +253,17 @@ export class Population {
         this.locate(i, r, a);
       }
     }
-    // 증원은 방면 안에서 부채꼴로 갈라져 전진한다. 포탈이 닫혀도 이미 나온 무리는 남는다.
+    // 증원은 방면 안에서 부채꼴로 갈라져 전진하고, 집 둘레(STOP_IN~STOP_OUT)에 고르게 흩어져 멈춘다. 포탈이 닫혀도 이미 나온 무리는 남는다.
     const now = last * STEP / STRIPES;
     for (let i = PACKS; i < this.packLimit; i++) {
       if (!this.counts[i]) continue;
       const age = Math.max(0, now - this.portalStart - (waveOf(i) + 1) * PORTAL_INTERVAL);
       const travel = age * (10 + 5 * noise(i + 314)) * this.portalSpeed;
-      const r = Math.max(45 + noise(i) * 80, this.range[i] - travel);
-      const a = this.angle[i] + (noise(i + 271) - .5) * .84 * Math.min(1, travel / 3600);
+      const stop = Math.sqrt(STOP_IN ** 2 + noise(i) * (STOP_OUT ** 2 - STOP_IN ** 2));
+      const r = Math.max(stop, this.range[i] - travel);
+      const side = SIDES[sideOf(i)], limit = Math.PI / 4 - Math.asin(SPREAD / stop);
+      const goal = side + (noise(i + 271) - .5) * 2 * limit;
+      const a = this.angle[i] + (goal - this.angle[i]) * Math.min(1, travel / Math.max(1, this.range[i] - stop));
       this.locate(i, r, a);
     }
   }
@@ -289,7 +291,7 @@ export class Population {
   // 무리 반경을 넘지 않는 고정 오프셋. 공격·렌더링·잔당 조준이 같은 좌표를 쓴다.
   position(id: number, out: WorldPoint = { id, wx: 0, wy: 0 }): WorldPoint {
     const i = packOf(id);
-    const spread = i < PACKS ? SPREAD : 6;
+    const spread = SPREAD;
     const a = (noise(2 * id + 1) - .5) * Math.SQRT2 * spread;
     const b = (noise(2 * id + 2) - .5) * Math.SQRT2 * spread;
     out.id = id;
@@ -461,7 +463,7 @@ export class Population {
       // 먼 무리는 무리가 퍼진 범위(가로세로 ±spread)와 겹치는 비율대로 이웃 칸에 나눈다.
       const n = this.counts[i] - (outOf.get(i) ?? 0);
       if (n <= 0) continue;
-      const half = (i < PACKS ? SPREAD : 6) * Math.SQRT1_2;
+      const half = SPREAD * Math.SQRT1_2;
       const a = Math.atan2(this.u[i], this.v[i]);
       overlap(ringOf(r - half), ringOf(r + half), RINGS, cells);
       const rings = cells.splice(0);

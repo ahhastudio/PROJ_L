@@ -40,8 +40,8 @@ describe('인간 성', () => {
     expect(hp).toBeLessThan(lord * 1.5);
   });
 
-  it('못 닿으면 아무 일 없고, 맞히기만 하면 hit, 부수면 fallen', () => {
-    expect(shoot(100).castle).toBeUndefined();
+  it('막는 결계가 없어 약한 공격도 닿으면 hit, 부수면 fallen', () => {
+    expect(shoot(100).castle).toBe('hit');
     expect(shoot(1e5).castle).toBe('hit');
     expect(shoot(1e12).castle).toBe('fallen');
   });

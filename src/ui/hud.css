@@ -154,7 +154,15 @@ body:has(.touch-ui.on) .hud-tree-key { display: none; }
 .hud-charge-fill { height: 100%; width: 0; background: linear-gradient(to right, #ffcf5a, #ff7a2e); }
 .hud-charge-fill.full { background: linear-gradient(to right, #ffe9a0, #fff); box-shadow: 0 0 8px #fff; }
 
-.hud-slots { display: flex; gap: 8px; align-items: flex-end; }
+.hud-slots { display: flex; gap: 8px; align-items: flex-end; margin-top: 18px; }
+/* 초상화 위: 이 영웅이 최근 30초 동안 번 초당 골드 */
+.hud-slot-rate {
+  position: absolute; left: 50%; bottom: calc(100% + 3px); transform: translateX(-50%); z-index: 2;
+  display: flex; align-items: center; gap: 2px; white-space: nowrap; pointer-events: none;
+  padding: 0 6px 0 2px; border-radius: 8px; background: rgba(10, 14, 24, 0.62);
+  font-size: 12px; line-height: 16px; font-weight: 800; color: #ffd75e; font-variant-numeric: tabular-nums;
+}
+.hud-slot-rate .hud-coin { width: 15px; height: 15px; }
 .hud-slot {
   position: relative; width: 68px; height: 68px; box-sizing: border-box; border-radius: 12px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
