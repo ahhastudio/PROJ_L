@@ -1253,6 +1253,7 @@ export class Game {
     fx.setSwordHalfWidth(stats.sword.halfWidth);
     fx.setPriestHalfWidth(stats.priest.halfWidth);
     fx.setBreakWidths(stats.archer.halfWidth, stats.mage.halfWidth);
+    fx.setArcherLook(stats.archer.look);
   }
 
   /** 노드·유물로 계산한 능력치에 지금 축복을 입힌다. */
