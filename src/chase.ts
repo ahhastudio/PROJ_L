@@ -24,6 +24,16 @@ export function launchSpeedCap(t: number, hold: number): number {
   return LAUNCH_SPEED * Math.exp(Math.max(0, t - hold) / LAUNCH_RELEASE);
 }
 
+/** 단독 발도·사격은 발사와 동시에 가속한다. 후반에는 원래 장거리 배속에 합류한다.
+ * 최소 속도는 초반에도 비슷한 타격 박자가 나오게 하고 속도 업그레이드는 그대로 더해진다. */
+export function launchRush(cls: 'sword' | 'archer', flown: number, base: number): number {
+  const archer = cls === 'archer';
+  const peak = archer ? 185 : 115;
+  const fade = Math.min(1, Math.max(0, (flown - .5) / .85));
+  const boost = 1 - fade * fade * (3 - 2 * fade);
+  return base + Math.max(0, peak - SLOW) * boost;
+}
+
 /** 카메라가 물러난 만큼 작은 기술(화살·불덩이)을 키우는 배율. */
 export function viewScale(speed: number): number {
   return Math.min(2.4, chaseView(speed).back / chaseView(SLOW).back);

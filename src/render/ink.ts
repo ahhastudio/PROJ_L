@@ -3,6 +3,7 @@ import { DETAILED, ILLUSTRATED } from './art-direction';
 // 잉크 만화풍(주소에 ?ink=0을 붙이면 끈다): 그늘의 펜 빗금과 얼룩진 색은 툰 재질에서, 안쪽 잉크선과 종이 느낌은 화면 한 장에서 그린다.
 // 빗금은 물체 자리에 붙어 움직이고, 멀어지면 굵기를 유지하며 성기어진다.
 import * as THREE from 'three';
+import { CombatLight, COMBAT_HALO, COMBAT_POST } from './combat-light';
 import { toonTarget } from './toon';
 
 export const INK = typeof location !== 'undefined' && new URLSearchParams(location.search).get('ink') !== '0';
@@ -160,6 +161,7 @@ const POST = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D tColor, tDepth;
 uniform vec2 uRes; uniform float uFar, uDpr;
+${COMBAT_POST}
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1,0)), f.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y); }
@@ -168,7 +170,8 @@ vec3 chroma(vec3 c) { return c / max(dot(c, vec3(1.0)), 0.25); }
 void main() {
   vec2 px = uDpr / uRes;
   // 화면에 고정된 흔들림·굵기 무늬는 움직일 때 선이 지글거려서 쓰지 않는다
-  vec2 uv = clamp(vUv, px * 3.0, 1.0 - px * 3.0);
+  vec2 sampleUV = waveUV(vUv);
+  vec2 uv = clamp(sampleUV, px * 3.0, 1.0 - px * 3.0);
   float z = distAt(uv);
   float w = mix(1.15, 0.6, smoothstep(8.0, 40.0, z));
   vec2 e = px * w;
@@ -179,7 +182,9 @@ void main() {
   vec3 c1 = chroma(texture2D(tColor, uv + e).rgb), c2 = chroma(texture2D(tColor, uv - e).rgb), c3 = chroma(texture2D(tColor, uv + vec2(e.x, -e.y)).rgb), c4 = chroma(texture2D(tColor, uv + vec2(-e.x, e.y)).rgb);
   edge = max(edge, smoothstep(0.2, 0.42, max(distance(c1, c2), distance(c3, c4))) * 0.7 * (1.0 - smoothstep(9.0, 20.0, z)));
   edge *= 1.0 - smoothstep(45.0, 130.0, z);
-  vec3 c = texture2D(tColor, vUv).rgb;
+  vec3 c = texture2D(tColor, sampleUV).rgb;
+  castLight(c, edge, sampleUV, z);
+  c = min(c,vec3(1.));
   // 색: 채도를 조금 낮추고 대비를 올린 뒤 종이 결
   float y = dot(c, vec3(0.299, 0.587, 0.114));
   #ifdef ILLUSTRATED
@@ -217,11 +222,15 @@ function inkSamples(): number {
 export class InkPass {
   private readonly target: THREE.WebGLRenderTarget;
   private readonly mat: THREE.ShaderMaterial;
+  private readonly halo = new THREE.WebGLRenderTarget(1, 1, {
+    depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
+  });
+  private readonly bright = new THREE.Scene();
   private readonly quad = new THREE.Scene();
   private readonly cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly size = new THREE.Vector2();
 
-  constructor(private readonly gl: THREE.WebGLRenderer) {
+  constructor(private readonly gl: THREE.WebGLRenderer, private readonly battle = new CombatLight()) {
     this.target = toonTarget(4, 4, inkSamples());
     // 화면에 바로 그릴 때와 같은 색·섞기로 그리게 한다(sRGB 값 그대로 담는다)
     this.target.texture.colorSpace = THREE.SRGBColorSpace;
@@ -230,12 +239,23 @@ export class InkPass {
     this.mat = new THREE.ShaderMaterial({
       defines: ILLUSTRATED ? { ILLUSTRATED: 1 } : {},
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: POST,
-      uniforms: { tColor: { value: this.target.texture }, tDepth: { value: this.target.depthTexture }, uRes: { value: new THREE.Vector2() }, uFar: { value: 1 }, uDpr: { value: 1 } },
+      uniforms: {
+        tHalo: { value: this.halo.texture },
+        uSource: { value: battle.light }, uShock: { value: battle.shock }, uDye: { value: battle.tint }, uBeat: { value: battle.beat },
+        tColor: { value: this.target.texture }, tDepth: { value: this.target.depthTexture }, uRes: { value: new THREE.Vector2() }, uFar: { value: 1 }, uDpr: { value: 1 } },
       depthTest: false, depthWrite: false, toneMapped: false,
     });
     const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat);
     m.frustumCulled = false;
     this.quad.add(m);
+    const { tColor, uRes, uSource, uShock, uBeat } = this.mat.uniforms;
+    const filter = new THREE.Mesh(m.geometry, new THREE.ShaderMaterial({
+      uniforms: { tColor, uRes, uSource, uShock, uBeat },
+      vertexShader: this.mat.vertexShader, fragmentShader: COMBAT_HALO,
+      depthTest: false, depthWrite: false, toneMapped: false,
+    }));
+    filter.frustumCulled = false;
+    this.bright.add(filter);
   }
 
   /** over: 잉크를 입히지 않고 맨 위에 그대로 올릴 화면 덧그림. */
@@ -247,8 +267,16 @@ export class InkPass {
     if (over) over.visible = false;
     gl.setRenderTarget(this.target);
     gl.render(scene, camera);
-    gl.setRenderTarget(null);
+    if (this.battle.isIn(scene)) this.battle.prepare(camera);
+    else this.battle.beat.set(0, 0, 0, 0);
     (u.uRes.value as THREE.Vector2).copy(this.size);
+    if (this.battle.beat.x > .001) {
+      const factor = Math.min(.25, 512 / Math.max(this.size.x, this.size.y));
+      this.halo.setSize(Math.ceil(this.size.x * factor), Math.ceil(this.size.y * factor));
+      gl.setRenderTarget(this.halo);
+      gl.render(this.bright, this.cam);
+    }
+    gl.setRenderTarget(null);
     u.uFar.value = camera.far;
     u.uDpr.value = gl.getPixelRatio();
     gl.render(this.quad, this.cam);

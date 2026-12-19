@@ -58,7 +58,11 @@ describe('CompanionSim', () => {
     const sim = new CompanionSim(D);
     const s = stats();
     const shots = run(sim, s, I.interval * 4);
-    for (const c of ['archer', 'mage', 'priest'] as const) expect(shots.filter((x) => x.cls === c).length).toBe(4);
+    for (const c of ['archer', 'mage'] as const) expect(shots.filter((x) => x.cls === c).length).toBe(4);
+    // 성직자는 쏘지 않고 bless.every마다 축복하러 온다(골드 없음)
+    const priest = shots.filter((x) => x.cls === 'priest');
+    expect(priest.length).toBe(Math.floor((I.interval * 4 - I.interval / 4 * 4) / s.bless!.every) + 1);
+    expect(priest.every((x) => x.gold === 0)).toBe(true);
     expect(shots.some((x) => x.cls === 'sword')).toBe(false);
     // 한 걸음에 둘이 함께 쏘지 않는다
     const fresh = new CompanionSim(D);
@@ -142,7 +146,7 @@ describe('놀기: 플레이어가 가만히 있으면 동료도 쉰다', () => {
     expect(sim.loafing).toBe(true);
     go(I.restAfter);
     expect(sim.resting).toBe(false);
-    expect(go(100)).toBeGreaterThan(60);
+    expect(go(100)).toBeGreaterThan(40);
     go(100);
     expect(sim.resting).toBe(true);
     expect(go(60)).toBe(0);

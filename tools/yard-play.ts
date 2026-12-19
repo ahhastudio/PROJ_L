@@ -7,6 +7,7 @@
 // 정책 없이 같은 결과가 나와야 한다(tools/yard-replay-check.ts).
 import { GameFlow, FixedStepper, RaidAttack, RaidClock, AUTO_FIRE_RATIO } from '../src/game-flow';
 import { nearestRaider } from '../src/game-view';
+import { Blessings, raidBlessing } from '../src/sim/blessing';
 import { CompanionSim } from '../src/sim/companions';
 import { FLOOD_HZ } from '../src/sim/flood';
 import { ownedInstances } from '../src/sim/instances';
@@ -89,6 +90,7 @@ export class YardPlay {
   readonly visitors: YardVisitors;
   readonly flow: GameFlow;
   readonly companions: CompanionSim;
+  private readonly blessings = new Blessings();
   readonly pick = new UnionPick();
   stats: PartyStats;
   aim = 0;
@@ -158,7 +160,7 @@ export class YardPlay {
     this.visitors.onAttack(launch.ox, launch.oy, launch.bearing);
     const taken = this.flying.flatMap((x) => x.sim.result().landmarksKilled);
     const progress = { ...this.p, landmarksDone: [...this.p.landmarksDone, ...taken] };
-    const reach = Math.max(220, stats.active.includes('priest') ? stats.priest.reach : 0);
+    const reach = 220;
     const half = shotCorridorHalf(this.data, stats, members);
     const load = (from: number, until: number) => corridorMonsters(1, launch.ox, launch.oy, launch.bearing, this.data, progress,
       from === 0 ? this.visitors.targets() : [], this.world, from, until, half);
@@ -191,7 +193,7 @@ export class YardPlay {
 
   private refresh(): void {
     const before = this.stats;
-    this.stats = computeStats(this.p, this.data);
+    this.stats = this.blessings.apply(computeStats(this.p, this.data));
     this.pick.sync(this.p, this.stats);
     const s = this.stats;
     if (s.autoFire && !before.autoFire) this.mark('autoFireUnlock');
@@ -215,7 +217,7 @@ export class YardPlay {
   }
 
   private launchFromYard(launch: Launch): void {
-    const stats = computeStats(this.p, this.data);
+    const stats = this.stats;
     const sim = this.worldRun(launch, stats, []);
     this.flying.push({ sim, stepper: new FixedStepper(1 / this.data.balance.simHz, MAX_STEPS_PER_FRAME), auto: !!launch.auto, realElapsed: 0, linger: 0, launch, stats });
   }
@@ -240,7 +242,7 @@ export class YardPlay {
 
   /** 추적하는 판(풀차지·합동기): 본편 startRun → runFrame → endRun. 그동안 마당 세계와 동료는 멈춘다. */
   private trackedRun(launch: Launch): void {
-    this.stats = computeStats(this.p, this.data);
+    this.stats = this.blessings.apply(computeStats(this.p, this.data));
     const members = this.pick.take(this.p, this.stats, this.data);
     if (members.length) { this.p.unionSeen = true; this.inputs.unionShots++; this.mark('firstUnion'); }
     const locked = !this.p.demonLordDefeated && fourAwake(this.stats, members) ? castleAim(launch, this.data.zones.demonLordAt) : null;
@@ -271,7 +273,10 @@ export class YardPlay {
   /** 모든 시계에 공통인 한 틱: 재사용 대기·집 정리·날아가는 공격. 마당 세계는 yardFrame만 움직인다. */
   private tick(dt: number, clock: Clock): number {
     this.clocks[clock] += dt;
-    if (clock === 'yard' || clock === 'run') tickRaid(this.p, dt, this.data);
+    if (clock === 'yard' || clock === 'run') {
+      tickRaid(this.p, dt, this.data);
+      if (this.blessings.step(dt)) this.refresh();
+    }
     tickCooldowns(this.p, dt);
     this.flyingFrame(dt);
     if (stepCleanup(this.p, dt).ended) this.refresh();
@@ -304,6 +309,12 @@ export class YardPlay {
     const active = turned || joined || this.holding || release;
     if (!(this.flow.charging && this.pick.joined.length > 0)) {
       for (const shot of this.companions.step(dt, this.stats, active)) {
+        // 화면 없는 봇은 성직자의 걷는 시간만 생략한다.
+        if (shot.cls === 'priest') {
+          this.blessings.bless(this.stats.main, this.stats.autoCharge ?? AUTO_FIRE_RATIO, this.stats);
+          this.refresh();
+          continue;
+        }
         this.earn('companion', shot.gold);
         this.mark('firstCompanionShot');
       }
@@ -318,6 +329,12 @@ export class YardPlay {
     if (release) this.holding = false;
     this.tick(dt, 'yard');
     if (!shot) return;
+    if (this.stats.main === 'priest' && !this.pick.joined.length) {
+      const target = this.blessings.neediest(this.stats);
+      if (target) this.blessings.bless(target, Math.max(.25, shot.chargeRatio), this.stats);
+      this.refresh();
+      return;
+    }
     if (shot.auto && this.stats.autoAim) shot.bearing = this.visitors.aimFor(HERO_X, HERO_Y, shot.bearing) ?? shot.bearing;
     const boost = launchBoost(this.stats.relic, shot.chargeRatio, !!shot.auto, this.shotNo++);
     const launch: Launch = { auto: shot.auto, ox: HERO_X, oy: HERO_Y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch, boost, shotNo: this.shotNo - 1 };
@@ -357,7 +374,7 @@ export class YardPlay {
   private raid(): void {
     const p = this.p;
     if (raidStory(p)) this.advanceMenu(RAID_STORY_SECONDS);
-    this.stats = computeStats(p, this.data);
+    this.stats = raidBlessing(computeStats(p, this.data));
     if (this.opts.quickRaids) {
       for (let t = 0; t < QUICK_RAID_SECONDS; t += 1) this.tick(1, 'raid');
       applyRaidResult(p, true, 0, unlockedClasses(p, this.data), this.data, new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)), p.foePending);

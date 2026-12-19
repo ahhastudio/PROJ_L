@@ -56,6 +56,7 @@ export class CameraRig {
   private followH: number;
   /** 추적: 기술의 속도(m/s, 부드럽게). */
   private followSpeed = 0;
+  private followSpan = 0;
   private mode: Mode = 'yard';
   /** 세계를 그릴 초점(sim 세계 좌표). World.update에 넘긴다. */
   focusX = 0;
@@ -159,7 +160,8 @@ export class CameraRig {
   }
 
   /** 기술 (wx, wy)의 뒤에서 bearing 방향으로 부드럽게 따라간다. speed(m/s)가 빠를수록 물러나 위에서 본다(chase.ts). h: 기술 높이(m, 기본 발사 높이) — 높낮이 그대로 따라 오르내린다. */
-  follow(wx: number, wy: number, bearing: number, dt: number, h = this.aimHeight, speed = 0, movingShot = false): void {
+  follow(wx: number, wy: number, bearing: number, dt: number, h = this.aimHeight, speed = 0, movingShot = false, span = 0): void {
+    this.followSpan = span;
     const carry = movingShot && this.mode === 'static';
     if (this.mode !== 'follow') this.followSpeed = 0;
     this.setMode('follow');
@@ -301,13 +303,15 @@ export class CameraRig {
       const d = this.dramaNow, near = c.back < 14 ? c.back : 14 + (c.back - 14) * 0.4;
       // 세로에서는 비스듬한 시점을 유지하면서 나선 중심을 화면 안으로 당긴다.
       const portrait = Math.max(0, 1 - aspect) * d;
-      const back = lerp(c.back, near * 1.1, d) + near * portrait * 0.55;
+      fov = capFov(this.fovFor(0) + this.followFovAdd + this.fovKick, aspect, MAX_ACROSS_FOLLOW);
+      // 좌우 반전 때 화살촉이 잘리지 않도록 카메라 거리를 한 발의 전체 폭에 맞춘다.
+      const minBack = this.followSpan / (.79 * Math.tan(fov * DEG * .5) * aspect);
+      const back = Math.max(minBack, lerp(c.back, near * 1.1, d) + near * portrait * 0.55);
       const off = d * back * TEAM_SIDE;
       const up = lerp(c.up, c.up * 0.85 * (near / c.back), d);
       const recenter = off * c.ahead / back * Math.min(1, portrait * 1.8);
       simToWorld(tx - fx * back + rx * off, ty - fy * back + ry * off, eye, Math.max(up * 0.5, up + lift));
       simToWorld(tx + fx * c.ahead - rx * recenter, ty + fy * c.ahead - ry * recenter, look, c.lookY + lift);
-      fov = capFov(this.fovFor(0) + this.followFovAdd + this.fovKick, aspect, MAX_ACROSS_FOLLOW);
     } else {
       // 습격 전선과 집을 함께 담도록 가로가 긴 화면에서도 상하 시야를 유지한다.
       if (this.fixedVerticalFov) fov = this.fovFor(0);

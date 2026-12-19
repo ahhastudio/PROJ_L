@@ -38,10 +38,20 @@ export function openBeasts(p: Progress, data: GameData): ClassId[] {
   });
 }
 
-/** 합동기의 처음 힘 = 참여자 힘의 합 × 조합 배율 × union.power × 차지 배율. */
+/**
+ * 합동기의 처음 힘 = 공격하는 참여자 힘의 합 × 조합 배율 × union.power × 차지 배율.
+ * 성직자는 직접 치지 않는다: 함께하면 나머지의 합에 축복 세기(bless.power)를 곱한다.
+ */
 export function unionPower(spec: UnionSpec, stats: PartyStats, chargeRatio: number, b: Balance): number {
   let sum = 0;
-  for (const c of spec.members) sum += stats[c].power;
+  const withPriest = spec.members.includes('priest');
+  const grace = stats.bless?.power ?? 1;
+  for (const c of spec.members) {
+    if (c === 'priest') continue;
+    // 참여한 성직자는 기존 축복을 최대치로 올린다. 같은 배율을 두 번 곱하지 않는다.
+    const applied = 1 + (grace - 1) * (stats.blessed?.[c] ?? 0);
+    sum += stats[c].power * (withPriest ? grace / applied : 1);
+  }
   return sum * spec.powerMult * stats.union.power * chargeMult(chargeRatio, b);
 }
 

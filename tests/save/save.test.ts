@@ -35,6 +35,36 @@ function save(over: Record<string, unknown>): string {
 }
 
 describe('save', () => {
+  it('Good Swing만 환급하고 영웅 고용과 다른 강화는 보존한다', () => {
+    const kv = memKV();
+    const kept = { archer_unlock: 1, priest_unlock: 1, mage_unlock: 1, sword_master: 2 };
+    kv.setItem(SAVE_KEY, save({ levels: { ...kept, sword_heavy: 2 } }));
+    const p = loadProgress(kv, GAME_DATA);
+    expect(p.gold).toBe(150 + 345);
+    expect(p.levels).toEqual(kept);
+    saveProgress(kv, p);
+    expect(loadProgress(kv, GAME_DATA).gold).toBe(p.gold);
+  });
+  it('영웅별 12개로 통합하면서 사라진 네 노드만 한 번 환급한다', () => {
+    const kv = memKV();
+    kv.setItem(SAVE_KEY, save({ levels: { sword_stroke: 1, archer_wire: 2, mage_kindle: 1, priest_bright: 1,
+      sword_center: 3, archer_fletch: 10, mage_heavy: 2, priest_noon: 1 } }));
+    const p = loadProgress(kv, GAME_DATA);
+    expect(p.gold).toBe(1800 + 1150 + 8050 + 40 + 300);
+    expect(p.levels).toEqual({ sword_center: 3, archer_fletch: 10, mage_heavy: 2, priest_noon: 1 });
+    saveProgress(kv, p);
+    expect(loadProgress(kv, GAME_DATA).gold).toBe(p.gold);
+  });
+  it('삭제된 검사·궁수 기술은 골드로 한 번 환급하고 화살 범위는 보존한다', () => {
+    const levels = { sword_echo: 1, sword_reprise: 2, sword_triple: 1, archer_fan: 2, archer_burst: 1,
+      archer_seek: 1, archer_bounce: 1, archer_wide: 4 };
+    const raw = save({ gold: 30, levels });
+    const load = (value: string) => loadProgress({ ...memKV(), getItem: () => value }, GAME_DATA);
+    const p = load(raw);
+    expect(p.gold).toBe(30 + 1800 + 90 + 202 + 2800 + 1150 + 8050 + 6200 + 380 + 600);
+    expect(p.levels).toEqual({ archer_wide: 4 });
+    expect(load(JSON.stringify(p)).gold).toBe(p.gold);
+  });
   it('없앤 합동기·연계 노드에 쓴 골드를 한 번 돌려준다', () => {
     // u_sword_archer: 2000×2.65^l, combo_fire: 10000×2.65^l
     const p = loadRaw(save({ gold: 100, levels: { u_sword_archer: 2, combo_fire: 1, nope: 3 } }));

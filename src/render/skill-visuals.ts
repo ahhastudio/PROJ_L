@@ -2,13 +2,13 @@
 // 모두 원점을 기술 위치로 하는 Group이고 앞은 -z. 부르는 쪽이 Stage.place로 높이 height에 놓고 방위로 돌린다.
 import * as THREE from 'three';
 import { glowTexture } from './toon';
-import { ARROW, ICE_BLADE, makeArrowhead, makeBeam, makeCurrent, makeFlyingFire, makeHolyWave, makeSlash, makeWake } from './toon-fx';
+import { ICE_BLADE, makeArrowhead, makeBoltTrail, makeDischarge, makeBeam, makeCurrent, makeFlyingFire, makeHolyWave, makeSlash } from './toon-fx';
 import type { SpiritFusion } from './spirit-fusion';
 import { BEASTS, BeastPack } from './beasts';
 import { BODY_HEIGHT, makeUnionBody, type UnionBody } from './union-bodies';
 import { CLASS_ORDER } from '../sim/types';
 import { guardianAngle } from '../beast-phase';
-import type { ClassId, ShotClass } from '../sim/types';
+import type { ClassId, Projectile, ShotClass } from '../sim/types';
 
 // ── 형상 ──────────────────────────────────────────────────────────
 
@@ -53,6 +53,7 @@ export interface ProjVisual {
   /** 좌우로 꺾느라 튼 각(라디안)과 지난 프레임에 벗어나 있던 거리(m) */
   yaw?: number;
   lastLane?: number;
+  bolt?: { index: number; start: number; end: number; from: number; to: number; prevD: number; prevX: number; path: THREE.Vector4; reach: THREE.IUniform<number> };
   age?: number;
   /** 단독 풀차지의 신수 추격과 합류 후 잔광. */
   fusion?: SpiritFusion;
@@ -134,25 +135,57 @@ export function mightOf(power: number, base: number): number {
   return Math.max(1, Math.min(2, 1 + 0.09 * Math.log2(Math.max(1, power / base))));
 }
 
-/** 굵기 업그레이드 후에도 화살촉과 꼬리가 한 방향을 가리킨다. */
+// 번개 한 발이 지나가는 꼭짓점. 첫 획은 발사점에서 출발한다.
+const corner = (index: number) => index % 2 ? -1 : 1;
+
+// 한 획의 양 끝은 꺾는 순간에만 정한다. 배속과 카메라 거리가 변해도 이미 지나온 경로는 고정된다.
+export function arrowStroke(v: ProjVisual, p: Projectile, speed: number, chase: boolean, span: number, view: number): number {
+  const b = v.bolt!;
+  const depth = chase ? 13 * view : 10;
+  const stride = chase ? THREE.MathUtils.clamp(speed * .116, depth * .73, depth * 1.48) : 11;
+  if (b.index < 0) {
+    b.index = b.start = b.from = b.prevD = b.prevX = 0;
+    b.end = stride;
+    b.to = corner(1) * span;
+  }
+  while (p.d >= b.end) {
+    b.prevX = b.from; b.prevD = b.start;
+    b.from = b.to; b.start = b.end;
+    b.end += stride;
+    b.index++;
+    b.to = corner(b.index + 1) * span;
+  }
+  const length = b.end - b.start;
+  const t = (p.d - b.start) / length;
+  const x = THREE.MathUtils.lerp(b.from, b.to, t);
+  // 촉을 회전축으로 두고 방전과 깃을 그 뒤에 둔다. 잔상도 똑같은 두 꼭짓점을 통과한다.
+  const grade = Math.hypot(1, p.slope);
+  const yaw = -Math.atan2(b.to - b.from, length * grade);
+  v.anim[1].rotation.y = v.anim[3].rotation.y = yaw;
+  const scale = v.group.scale.x;
+  b.path.set(b.from-x, (p.d-b.start)*grade, b.prevX-x, (p.d-b.prevD)*grade).multiplyScalar(1/scale);
+  b.reach.value = depth * .71 / scale;
+  const flare = b.index ? Math.max(0, 1-t*4) : 0;
+  v.anim[0].scale.setScalar(4.1+1.7*flare);
+  v.anim[3].scale.setScalar(.78 + .36*flare);
+  return (p.lane ?? p.x) + x - p.x;
+}
+
 function makeArrow(): ProjVisual {
-  const group = new THREE.Group();
-  const arrow = new THREE.Group();
-  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xe8ff7a, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-  glow.material.opacity = 0.36;
-  glow.scale.setScalar(1.6);
-  glow.position.z = -0.3;
-  arrow.add(makeArrowhead(), makeWake(ARROW, 1.48, 8.6), glow);
-  group.add(arrow);
-  const current = makeCurrent('archer');
-  group.add(current);
-  return { cls: 'archer', current, group, height: 1.2, anim: [glow, arrow], lastD: 0, lastX: 0 };
+  const group = new THREE.Group(), arrow = new THREE.Group();
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x407dff, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  const path = new THREE.Vector4(), reach = { value: 1 };
+  const trail = makeBoltTrail(path, reach);
+  arrow.add(makeArrowhead());
+  const electricity = makeDischarge();
+  group.add(arrow, trail, glow, electricity);
+  return { cls: 'archer', group, height: 1.2, anim: [glow, arrow, trail, electricity], bolt: {index: -1, start: 0, end: 0, from: 0, to: 0, prevD: 0, prevX: 0, path, reach}, lastD: 0, lastX: 0 };
 }
 
 /** 후방 카메라를 가리지 않도록 폭보다 높이를 완만하게 키운다. */
 export function setArrowWidth(v: ProjVisual, halfWidth: number): void {
   // 넓어진 관통 범위는 양옆의 바람이 표시한다. 중심 화살촉과 잔광은 따로 제한한다.
-  const width = Math.min(2.7, 1 + .61 * Math.max(0, halfWidth - .5));
+  const width = Math.min(1.95, 1 + .49 * Math.max(0, halfWidth - .5));
   v.anim[1].scale.set(width, Math.min(Math.sqrt(width), 1.38), 1);
   v.height = Math.min(Math.max(1.2, 0.35 + halfWidth * 0.45), 1.9);
 }

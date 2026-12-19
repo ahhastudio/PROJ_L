@@ -316,3 +316,24 @@ body .tree-buy:disabled { color: #423122; }
   body .tree-effects { padding: 5px 8px; margin-bottom: 6px; }
 }
 .tree-options:not([hidden]) { display: flex; align-items: center; gap: 8px; }
+
+/* 업그레이드 ↔ 영웅 상태표 탭과 상태 카드 */
+.tree-tabs { display: flex; gap: 6px; margin: 0 0 12px; }
+.tree-tab {
+  flex: 1; padding: 6px 8px; font: inherit; font-weight: 850; font-size: 15px; cursor: pointer; color: var(--ink);
+  background: var(--paper-dark); border: 3px solid var(--ink); border-radius: var(--wob);
+}
+.tree-tab[aria-pressed='true'] { background: #ffd24a; box-shadow: 2px 3px 0 rgba(29, 20, 32, 0.7); }
+.tree-sheet { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 10px; }
+.tree-sheet-title { margin: 6px 0 0; font-size: 15px; }
+.tree-card { padding: 8px 10px; background: var(--paper); border: 3px solid var(--ink); border-radius: var(--wob); }
+.tree-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 16px; }
+.tree-card-face { width: 30px; height: 30px; flex: none; border: 2px solid var(--ink); }
+.tree-card-rate { margin-left: auto; display: flex; align-items: center; gap: 3px; font-size: 13px; font-weight: 800; }
+.tree-card-rows { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; margin: 0; font-size: 13.5px; }
+.tree-card-rows dt { color: #705135; font-weight: 700; }
+.tree-card-rows dd { margin: 0; text-align: right; font-weight: 850; font-variant-numeric: tabular-nums; }
+.tree-card-rows .up { color: var(--ink); }
+.tree-card-rows dt.up { font-weight: 850; }
+.tree-card-next { color: #1f8a4c; }
+body .hud-slot.blessed { box-shadow: 0 0 0 3px var(--blessing, #ffd65a), 0 0 0 6px var(--ink), 0 0 16px 6px color-mix(in srgb, var(--blessing, #ffd65a) 60%, transparent); }

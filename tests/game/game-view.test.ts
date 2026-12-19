@@ -99,7 +99,7 @@ describe('buildHudView', () => {
     for (const h of hidden) expect(v.landmarks.some((l) => Math.abs(l.bearing - h.bearingDeg * DEG) < 1e-9 && l.r === h.r)).toBe(false);
   });
 
-  it('골드·정리 중 직업·남은 시간은 진행 상태에서, 성역은 성직자가 활동 중일 때만', () => {
+  it('골드·정리 중 직업·남은 시간은 진행 상태에서, 성역은 없다(성직자는 축복한다)', () => {
     const p = newProgress();
     p.gold = 777;
     const s0 = buildHudView(state({ progress: p }), GAME_DATA);
@@ -109,7 +109,7 @@ describe('buildHudView', () => {
 
     const stats = computeStats(p, GAME_DATA);
     const withPriest = { ...stats, active: [...stats.active, 'priest' as const] };
-    expect(buildHudView(state({ progress: p, stats: withPriest }), GAME_DATA).sanctuaryRadius).toBe(stats.priest.reach);
+    expect(buildHudView(state({ progress: p, stats: withPriest }), GAME_DATA).sanctuaryRadius).toBe(0);
 
     p.cleanup = { classes: ['archer'], remaining: 12 };
     const s1 = buildHudView(state({ progress: p }), GAME_DATA);

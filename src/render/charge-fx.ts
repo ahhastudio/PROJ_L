@@ -30,23 +30,40 @@ interface Bolt { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; pos: THREE.Buff
 let auraTex: THREE.CanvasTexture | null = null;
 let crackTex: THREE.CanvasTexture | null = null;
 
-/** 빛기둥 무늬: 아래가 짙고 위로 사라지는 세로 줄무늬. */
+/** 발밑에서 위쪽으로 휘어 나가는 붓획. 둘레를 따라 돌려도 이음새가 드러나지 않도록 양끝에 이어 그린다. */
 function auraTexture(): THREE.CanvasTexture {
   if (auraTex) return auraTex;
   const c = document.createElement('canvas');
-  c.width = 64; c.height = 128;
+  c.width = 512; c.height = 256;
   const g = c.getContext('2d')!;
-  for (let x = 0; x < 64; x += 2) {
-    const a = 0.35 + Math.random() * 0.65;
-    const top = Math.random() * 50;
-    const grad = g.createLinearGradient(0, 128, 0, top);
-    grad.addColorStop(0, `rgba(255,255,255,${a})`);
-    grad.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grad;
-    g.fillRect(x, top, 2, 128 - top);
+  for (let i = -2; i < 18; i++) {
+    const j = (i + 16) % 16;
+    const top = 12 + (j * 73) % 137;
+    const w = 13 + (j * 7) % 12;
+    g.save();
+    g.translate(i * 32, 0);
+    g.beginPath();
+    g.moveTo(-w, 256);
+    g.quadraticCurveTo(-w*.9, 176, 14, top);
+    g.lineTo(8, top + 76);
+    g.lineTo(19, top + 58);
+    g.quadraticCurveTo(4, 190, w, 256);
+    g.closePath();
+    g.fillStyle = 'rgba(255,255,255,.72)';
+    g.fill();
+    g.lineWidth = 3;
+    g.strokeStyle = 'white';
+    g.stroke();
+    g.beginPath();
+    g.moveTo(2, 256);
+    g.lineTo(7, top + 61);
+    g.lineTo(-7, 256);
+    g.fillStyle = 'white';
+    g.fill();
+    g.restore();
   }
   auraTex = new THREE.CanvasTexture(c);
-  auraTex.wrapS = auraTex.wrapT = THREE.RepeatWrapping;
+  auraTex.wrapS = THREE.RepeatWrapping;
   return auraTex;
 }
 
@@ -117,7 +134,7 @@ export class ChargeFx {
   constructor(private readonly stage: Stage, colors: Record<ClassId, THREE.Color>, private readonly readySeconds: number) {
     this.colors = colors;
     const ringGeo = new THREE.RingGeometry(0.92, 1.0, 48).rotateX(-Math.PI / 2);
-    const auraGeo = new THREE.CylinderGeometry(0.5, 0.8, 2.6, 20, 1, true).translate(0, 1.3, 0);
+    const auraGeo = new THREE.CylinderGeometry(1.07, 0.72, 2.6, 32, 1, true).translate(0, 1.3, 0);
     const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     for (const cls of Object.keys(colors) as ClassId[]) {
       const col = colors[cls];
@@ -211,7 +228,7 @@ export class ChargeFx {
       // 기운: 차지가 오를수록 굵고 밝게
       f.aura.visible = L.aura > 0;
       // 백뷰에서 조준점에 겹치지 않게 머리 높이까지만
-      f.aura.scale.set(0.6 + L.aura * 0.9 * flick, 0.45 + L.aura * 0.15, 0.6 + L.aura * 0.9 * flick);
+      f.aura.scale.set(0.6 + L.aura * 0.9 * flick, (0.45 + L.aura * 0.23) * flick, 0.6 + L.aura * 0.9 * flick);
       f.auraMat.opacity = L.aura * 0.75 * near * veil;
       f.glow.visible = L.aura > 0;
       f.glow.scale.setScalar((1.2 + L.aura * 1.6) * flick);
@@ -238,7 +255,7 @@ export class ChargeFx {
         }
       }
     }
-    if (auraTex) auraTex.offset.y = -t * 0.9;
+    if (auraTex) auraTex.offset.x = t * .28;
     this.updateDust(dt, leaderSet ? L.dust : 0);
     this.updateBolts(dt, leaderSet ? L.lightning : 0);
   }

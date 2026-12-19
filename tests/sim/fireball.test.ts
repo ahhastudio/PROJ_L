@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
-import { burnDemonic, createProjectile, explodeAt, stepProjectile } from '../../src/sim/projectiles';
+import { createProjectile, explodeAt, stepProjectile } from '../../src/sim/projectiles';
 import type { ClassId, Monster, PartyStats, SimEvent } from '../../src/sim/types';
 
 const b = GAME_DATA.balance;
@@ -11,7 +11,7 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
     sword: { power: 30, halfWidth: 2.5, keep: 0 },
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 40, halfWidth: 2, radius: 4, cost: 6 },
-    priest: { reach: 150, powerSave: 0.25, demonDps: 1, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
+    priest: { power: 100, halfWidth: 3 },
     union: { power: 1, cooldownMult: 1 },
     house: { hp: 1, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 },
     ...over,
@@ -45,14 +45,6 @@ describe('fireball', () => {
     expect(explosions(out)[0]).toMatchObject({ d: 50, radius: 4 });
     expect(out.filter((e) => e.type === 'kill')).toHaveLength(3);
     expect(out.find((e) => e.type === 'kill')).toMatchObject({ by: 'mage', gold: 3 });
-  });
-  it('deals power x (1 + powerSave) when exploding inside the sanctuary', () => {
-    const m = mk(100, 100);
-    flyFireball([m], mkStats({ active: ['mage', 'priest'] }));
-    expect(m.hp).toBe(50);
-    const far = mk(200, 100);
-    flyFireball([far], mkStats({ active: ['mage', 'priest'] }));
-    expect(far.hp).toBe(60);
   });
   it('contacts a blocksRoad monster regardless of x', () => {
     const m = mk(50, 30, { x: 5, blocksRoad: true });

@@ -96,12 +96,12 @@ describe('기사단 습격', () => {
     return sim.outcome;
   };
 
-  it('성 쪽(남쪽)에서 기사만 온다. 하나하나가 마왕군 정예만큼 단단하다', () => {
+  it('성 쪽(남쪽)에서 기사만 온다. 마왕군 정예 기준으로 기사단 전용 체력 배율을 적용한다', () => {
     const sim = new RaidSim(data, 0, 5, 'knights');
     expect(sim.bearing).toBeCloseTo(SOUTH, 6);
     expect(sim.monsters).toHaveLength(data.balance.foes.knights.count);
     // 마릿수를 줄인 만큼 한 마리가 단단하다(무리 전체의 체력은 그대로)
-    const k = data.balance.foes.knights, elite = monsterHp('demon', data.zones.demonLordAt, data) * (k.budget ?? k.count) / k.count;
+    const k = data.balance.foes.knights, elite = monsterHp('demon', data.zones.demonLordAt, data) * k.hp * (k.budget ?? k.count) / k.count;
     for (const m of sim.monsters) { expect(m.type).toBe('knight'); expect(m.maxHp).toBeCloseTo(elite, 3); }
   });
 

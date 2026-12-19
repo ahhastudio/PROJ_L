@@ -134,7 +134,7 @@ void main() {
     acc = addc(acc, uTint, uFocus * 0.45 * smoothstep(0.65, 1.2, r) * keep);
   }
 
-  // 속도선: 가운데에서 바깥으로 흘러가는 흰 줄
+  // 빠를수록 화면 가장자리에서 굵어지는 붓획. 조준점과 기술이 보이는 가운데는 비운다.
   if (uSpeed > 0.0) {
     float a = ang * 110.0;
     float cell = floor(a);
@@ -143,9 +143,15 @@ void main() {
     float dash = smoothstep(0.0, 0.04, ph) * (1.0 - smoothstep(0.2, 0.5, ph));
     float w = 0.06 + 0.16 * hash(cell * 4.71);
     float on = step(1.0 - uSpeed * 0.8, hash(cell * 7.77));
-    float line = on * step(abs(fract(a) - 0.5), w) * dash * smoothstep(0.22, 0.7, r);
-    acc = addc(acc, vec3(1.0), line * (0.35 + 0.5 * uSpeed));
-    acc = over(acc, vec3(0.0), uSpeed * 0.18 * smoothstep(0.7, 1.2, r));
+    float tip = smoothstep(.34,.82,r);
+    float edge = abs(fract(a)-.5);
+    float line = on * step(edge,w * (.27+tip)) * dash * tip;
+    float ink = on * step(edge,w * (.39+tip)) * dash * tip;
+    float fringe = smoothstep(.48,.91,r) * uSpeed;
+    acc = over(acc, vec3(.018,.009,.055), .23 * fringe + ink*.8*uSpeed);
+    acc = over(acc, mix(uTint,vec3(1.),.7), line*(.3+.62*uSpeed));
+    float broken = step(.76, rnd) * step(abs(fract(a)-.86),.035*tip);
+    acc = addc(acc, uTint, broken * fringe * dash * .76);
   }
 
   if (uFlash > 0.0) acc = over(acc, uFlashColor, uFlash);

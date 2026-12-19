@@ -9,20 +9,21 @@ import './tree.css';
 import './portrait.css';
 import { closedPath, wobbly } from './ink-shape';
 import { computeStats } from '../sim/stats';
+import { blessingStyle, BRANCHES, COLORS } from '../render/blessing-style';
 import { skillEmblem } from './skill-icons';
 import { ICON } from './hud';
 import { buyNode, canBuy, nodePrice, requirementsMet } from '../sim/progress';
 import { CLASS_ORDER } from '../sim/types';
 import type { Branch, ClassId, GameData, NodeDef, Progress } from '../sim/types';
 import { formatNumber } from './format';
+import { heroSheet, sheetValue, type SheetCard } from './hero-sheet';
 
 /** 가격·골드 표시(1.2K · 3.4M · 1.0e15). */
 export const formatCost = formatNumber;
 
 // ---------- 배치 ----------
 
-const GAP_X = 140;
-const GAP_Y = 150;          // 세로 이웃 사이에 이름·가격 글자 아래로도 선이 보일 만큼
+const GRID = 150;          // 세로 이웃 사이에 이름·가격 글자 아래로도 선이 보일 만큼
 const NODE_R = 26;
 const UNLOCK_R = 36;
 const HUB_R = 44;           // 한가운데 집
@@ -75,8 +76,8 @@ export function layoutNodes(nodes: NodeDef[]): Layout {
   const bounds: Bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
   for (const n of nodes) {
     const r = isBigNode(n) ? UNLOCK_R : NODE_R;
-    const x = n.pos[0] * GAP_X;
-    const y = n.pos[1] * GAP_Y;
+    const x = n.pos[0] * GRID;
+    const y = n.pos[1] * GRID;
     positions[n.id] = { x, y, r };
     bounds.minX = Math.min(bounds.minX, x - r - PAD);
     bounds.maxX = Math.max(bounds.maxX, x + r + PAD);
@@ -85,6 +86,70 @@ export function layoutNodes(nodes: NodeDef[]): Layout {
     for (const from of n.requires) edges.push({ from, to: n.id });
   }
   return { positions, edges, bounds };
+}
+
+// 지도에서는 공통 고리와 여섯 가지로 묶는다. 그룹 밖의 구매 조건은 원래 requires에 남긴다.
+function shortcutGroup(n: NodeDef): Branch {
+  return n.effects.some(e => e.stat === 'house.rest') ? 'combo' : n.branch;
+}
+
+function mapGroup(n: NodeDef): Branch {
+  if (n.branch === 'lazy') return 'common';
+  if (n.branch === 'item') return 'house';
+  return shortcutGroup(n);
+}
+
+interface MapEdge {
+  from: string | null;
+  to: string;
+  roots?: string[];
+  ring?: boolean;
+  spoke?: boolean;
+}
+
+// 집을 둘러싼 5×5 격자의 네 변 중앙과 서로 마주 보는 두 모서리.
+const exits = {
+  sword: [0, -2], archer: [2, 0], mage: [0, 2], priest: [-2, 0],
+  combo: [2, -2], house: [-2, 2],
+} as const;
+export const forks: Record<string, { x: number; y: number }> = {
+  combo: { x: 3 * GRID, y: -3 * GRID },
+  house: { x: -3 * GRID, y: 3 * GRID },
+};
+
+export function mapBranches(nodes: NodeDef[]): MapEdge[] {
+  const groups = new Map(nodes.map(n => [n.id, mapGroup(n)]));
+  const common = nodes.filter(n => groups.get(n.id) === 'common');
+  const paths: MapEdge[] = [];
+  // 고리는 이웃 칸끼리만 연결한다. 양방향 고리가 선행 조건 추적에 섞이지 않게 한다.
+  for (const a of common) {
+    for (const b of common) {
+      const dx = b.pos[0] - a.pos[0], dy = b.pos[1] - a.pos[1];
+      if ((dx === 1 && dy === 0) || (dx === 0 && dy === 1)) {
+        paths.push({ from: a.id, to: b.id, ring: true });
+      }
+    }
+  }
+  for (const [key, [x, y]] of Object.entries(exits)) {
+    const anchor = common.find(n => n.pos[0] === x && n.pos[1] === y);
+    const roots: string[] = [];
+    for (const n of nodes) {
+      if (groups.get(n.id) !== key) continue;
+      const parents = n.requires.filter(id => groups.get(id) === key);
+      if (!parents.length) roots.push(n.id);
+      for (const from of parents) paths.push({ from, to: n.id });
+    }
+    if (!anchor || !roots.length) continue;
+    // 연결점이 잠겨 있어도 먼저 열린 검사 등은 집까지 선이 이어져야 한다.
+    paths.push({ from: null, to: anchor.id, roots: [anchor.id, ...roots] });
+    if (forks[key]) {
+      paths.push({ from: anchor.id, to: key, roots, spoke: true });
+      for (const id of roots) paths.push({ from: key, to: id });
+    } else {
+      for (const id of roots) paths.push({ from: anchor.id, to: id, spoke: true });
+    }
+  }
+  return paths;
 }
 
 // ---------- 상태 분류 ----------
@@ -122,15 +187,28 @@ const STAT_TEXT: Record<string, StatText> = {
   chargeTime: { label: 'Charge time' }, sway: { label: 'Aim sway' }, flightSpeed: { label: 'Flight speed' },
   goldMult: { label: 'Gold', unit: 'pct' }, autoFire: { label: 'Auto fire' }, autoFireDelay: { label: 'Auto fire delay (s)' },
   overtime: { label: 'Ally overtime (s)' }, barrage: { label: 'Attacks in flight' },
+  'sword.center': { label: 'Center Cut', unit: 'pct' },
+  'sword.distance': { label: 'Long Arc', unit: 'pct' },
+  'sword.expand': { label: 'Horizon', unit: 'pct' },
+  'sword.draw': { label: 'Flash Draw', unit: 'pct' },
+  'sword.crush': { label: 'Siegebreaker', unit: 'pct' },
+  'sword.pressure': { label: 'Blade width', unit: 'm' },
   'sword.power': { label: 'Blade power', unit: 'power' }, 'sword.halfWidth': { label: 'Blade width', unit: 'm' }, 'sword.keep': { label: 'Blade power saved', unit: 'pct' },
-  'archer.power': { label: 'Arrow power', unit: 'power' }, 'archer.halfWidth': { label: 'Arrow width', unit: 'm' },
+  'archer.draw': { label: 'Overcharge', unit: 'pct' },
+  'archer.crush': { label: 'Stormbreaker', unit: 'pct' },
+  'archer.crit': { label: 'Deadeye', unit: 'pct' },
+  'archer.power': { label: 'Arrow power', unit: 'power' }, 'archer.halfWidth': { label: 'Bolt Reach', unit: 'm' },
   'archer.pierceKeep': { label: 'Power kept when piercing', unit: 'pct' },
+  'mage.chain': { label: 'Chain Reaction' },
+  'mage.rim': { label: 'Shock Front', unit: 'pct' },
+  'mage.split': { label: 'Scatterfire', unit: 'pct' },
+  'mage.fragments': { label: 'Firestorm', unit: 'pct' },
+  'mage.burn': { label: 'Hellfire', unit: 'pct' },
   'mage.power': { label: 'Fireball power', unit: 'power' }, 'mage.halfWidth': { label: 'Fireball width', unit: 'm' },
   'mage.radius': { label: 'Blast radius', unit: 'm' }, 'mage.cost': { label: 'Piercing cost' },
-  'priest.reach': { label: 'Sanctuary reach' }, 'priest.powerSave': { label: 'Power saved in sanctuary', unit: 'pct' },
-  'priest.demonDps': { label: 'Demon damage per second', unit: 'power' },
-  'priest.power': { label: 'Light wave power', unit: 'power' }, 'priest.halfWidth': { label: 'Light wave width', unit: 'm' },
-  'priest.demonMult': { label: 'Light wave demon damage', unit: 'pct' }, 'priest.range': { label: 'Light wave range', unit: 'm' },
+  'bless.power': { label: 'Blessing power', unit: 'pct' }, 'bless.speed': { label: 'Blessing speed', unit: 'pct' },
+  'bless.range': { label: 'Blessing range', unit: 'pct' }, 'bless.time': { label: 'Blessing time' },
+  'bless.every': { label: 'Priest visits every' }, 'bless.share': { label: 'Blessing shared', unit: 'pct' },
   'union.power': { label: 'Team attack power' }, 'union.cooldownMult': { label: 'Team cooldown' },
   'house.hp': { label: 'House toughness', unit: 'pct' }, 'house.fence': { label: 'Fence strength' },
   'house.spikes': { label: 'Spike damage (health/s)', unit: 'pct' }, 'house.rest': { label: 'Rest', unit: 'pct' },
@@ -180,12 +258,14 @@ function upgradeEffects(def: NodeDef, level: number, p: Progress, data: GameData
   const next = maxed ? null : computeStats({ ...p, levels: { ...p.levels, [def.id]: level + 1 } }, data);
   for (const [i, effect] of def.effects.entries()) {
     const key = effect.stat, stat = STAT_TEXT[key];
-    if (!stat || effect.op === 'set' || (maxed && stat.unit !== 'power')) continue;
+    if (!stat || effect.op === 'set' || (maxed && stat.unit !== 'power' && !key.startsWith('bless.') && key !== 'archer.halfWidth')) continue;
     const read = (from: typeof current): unknown => key.split('.').reduce<unknown>((o, field) =>
       o && typeof o === 'object' ? (o as Record<string, unknown>)[field] : undefined, from);
     const a = read(current), b = next ? read(next) : a;
     if (typeof a !== 'number' || typeof b !== 'number') continue;
     const fmt = (n: number) => {
+      if (key === 'bless.time' || key === 'bless.every') return trim(n, 2) + ' s';
+      if (BRANCHES.includes(key)) return '×' + trim(n, 3);
       if (stat.unit === 'power') return String(Math.round(n));
       if (stat.unit === 'pct') return trim(n * 100, 1) + '%';
       if (key.endsWith('.halfWidth')) return trim(n * 2, 2) + ' m';
@@ -347,6 +427,7 @@ function inkLine(a: { x: number; y: number }, b: { x: number; y: number }): SVGG
 }
 
 /** 직업을 나타내는 노드(얼굴을 그린다): 검사는 뿌리, 나머지는 고용 */
+const HERO_NAME: Record<ClassId, string> = { sword: 'Swordsman', archer: 'Archer', mage: 'Mage', priest: 'Priest' };
 const FACE_NODE: Record<ClassId, string> = { sword: 'sword_root', archer: 'archer_unlock', mage: 'mage_unlock', priest: 'priest_unlock' };
 const GLIDE_MS = 320;
 
@@ -367,6 +448,8 @@ export interface TreeScreenOptions {
   onTap?: () => void;
   settings?: Options;
   onSettings?: () => void;
+  /** 영웅별 최근 초당 골드(상태표에 보인다) */
+  goldRate?: () => Partial<Record<ClassId, number>>;
 }
 
 /** 열자마자 결과 패널을 닫은 Space가 이어서 트리까지 닫지 않게 기다리는 시간(밀리초). */
@@ -384,7 +467,7 @@ export class TreeScreen {
   private readonly panel: HTMLElement;
   private readonly buyBtn: HTMLButtonElement;
   private readonly nodes = new Map<string, NodeView>();
-  private readonly edgeEls: { line: SVGGElement; from: string; to: string }[] = [];
+  private readonly edgeEls: (MapEdge & { line: SVGGElement })[] = [];
   private readonly faces = new Map<ClassId | 'combo' | 'item', HTMLButtonElement>();
   /** 지금 보이는 노드(새로 나타난 것을 톡 튀어나오게 하려고 기억한다) */
   private shown: Set<string> | null = null;
@@ -418,6 +501,9 @@ export class TreeScreen {
 
   private options: HTMLElement | null = null;
   private visited = false;
+  /** 아무것도 고르지 않았을 때 패널: 살 수 있는 업그레이드 목록 또는 영웅 상태표 */
+  private tab: 'upgrades' | 'stats' = 'upgrades';
+  private readonly goldRate?: () => Partial<Record<ClassId, number>>;
   private readonly updateSliders: (() => void)[] = [];
 
   syncOptions(): void {
@@ -427,6 +513,7 @@ export class TreeScreen {
   constructor(o: TreeScreenOptions) {
     this.model = new TreeModel(o.data, o.progress, o.onBuy);
     this.onClose = o.onClose;
+    this.goldRate = o.goldRate;
     this.layout = layoutNodes(o.data.nodes);
 
     this.root = el('div', 'tree-root');
@@ -571,7 +658,7 @@ export class TreeScreen {
     if (!this.visited) {
       const core = [...this.shown!].filter(id => {
         const p = this.layout.positions[id];
-        return Math.abs(p.x) < 200 && Math.abs(p.y) < 310;
+        return Math.abs(p.x) <= GRID * 3 && Math.abs(p.y) <= GRID * 3;
       });
       const start = fitView(this.layout, core, this.size, true);
       // 좁은 세로 화면에서는 허브 주위부터 읽을 수 있게 연다. 전체 보기와 핀치 배율은 그대로.
@@ -621,7 +708,7 @@ export class TreeScreen {
       const v = this.nodes.get(def.id)!;
       const st = this.model.state(def.id);
       const hidden = st.kind === 'locked';
-      v.g.setAttribute('class', `tree-node ${BRANCH_CLASS[def.branch]} k-${st.kind}${st.bought ? ' bought' : ''}${this.model.selected === def.id ? ' sel' : ''}${isBigNode(def) ? ' big' : ''}`);
+      v.g.setAttribute('class', `tree-node ${BRANCH_CLASS[mapGroup(def)]} k-${st.kind}${st.bought ? ' bought' : ''}${this.model.selected === def.id ? ' sel' : ''}${isBigNode(def) ? ' big' : ''}`);
       const on = this.shown.has(def.id);
       v.g.style.display = on ? '' : 'none';
       if (on && before && !before.has(def.id)) v.pop.classList.add('pop');
@@ -638,19 +725,24 @@ export class TreeScreen {
     const trace = (id: string) => {
       if (path.has(id)) return;
       path.add(id);
-      for (const parent of this.model.def(id).requires) trace(parent);
+      for (const edge of this.edgeEls) {
+        if (!edge.ring && edge.to === id && edge.from) trace(edge.from);
+      }
     };
     if (this.model.selected) trace(this.model.selected);
     for (const e of this.edgeEls) {
-      const open = (p.levels[e.from] ?? 0) >= 1;
-      e.line.style.display = this.shown.has(e.from) && this.shown.has(e.to) ? '' : 'none';
-      e.line.setAttribute('class', `tree-edge ${BRANCH_CLASS[this.model.def(e.to).branch]}${open ? ' on' : ''}${path.has(e.to) && path.has(e.from) ? ' chosen' : ''}`);
+      const targets = e.roots ?? [e.to];
+      const parent = e.from && !e.spoke && !forks[e.from] ? e.from : null;
+      const visible = targets.some(id => this.shown!.has(id)) && (!parent || this.shown.has(parent));
+      const open = parent ? !!p.levels[parent] && (!e.ring || !!p.levels[e.to]) : targets.some(id => p.levels[id]);
+      e.line.style.display = visible ? '' : 'none';
+      e.line.setAttribute('class', `tree-edge ${BRANCH_CLASS[mapGroup(this.model.def(targets[0]))]}${open ? ' on' : ''}${!e.ring && path.has(e.to) ? ' chosen' : ''}`);
     }
     for (const [cls, b] of this.faces) {
-      b.hidden = cls === 'combo' || cls === 'item' ? !this.model.data.nodes.some((n) => n.branch === cls && this.shown!.has(n.id)) : !this.shown.has(FACE_NODE[cls]);
-      b.setAttribute('aria-pressed', String(!!this.model.selected && this.model.def(this.model.selected).branch === cls));
+      b.hidden = cls === 'combo' || cls === 'item' ? !this.model.data.nodes.some((n) => shortcutGroup(n) === cls && this.shown!.has(n.id)) : !this.shown.has(FACE_NODE[cls]);
+      b.setAttribute('aria-pressed', String(!!this.model.selected && shortcutGroup(this.model.def(this.model.selected)) === cls));
       b.classList.toggle('off', cls !== 'combo' && cls !== 'item' && cls !== 'sword' && (p.levels[FACE_NODE[cls]] ?? 0) < 1);
-      b.classList.toggle('can', this.model.data.nodes.some((n) => n.branch === cls && this.model.state(n.id).kind === 'affordable'));
+      b.classList.toggle('can', this.model.data.nodes.some((n) => shortcutGroup(n) === cls && this.model.state(n.id).kind === 'affordable'));
     }
     this.renderPanel();
   }
@@ -669,7 +761,7 @@ export class TreeScreen {
       b.type = 'button';
       bindAria(b, cls === 'item' ? 'Defense items' : cls);
       b.addEventListener('click', () => {
-        const available = this.model.data.nodes.filter(n => n.branch === cls && this.shown?.has(n.id));
+        const available = this.model.data.nodes.filter(n => shortcutGroup(n) === cls && this.shown?.has(n.id));
         const pick = available.find(n => this.model.state(n.id).kind === 'affordable')
           ?? available.find(n => this.model.state(n.id).kind !== 'maxed') ?? available[0];
         if (pick) this.focusSkill(pick.id);
@@ -690,6 +782,9 @@ export class TreeScreen {
       node.animate([{ scale:'1.16' }, { scale:'1' }], { duration:240, easing:'ease-out' });
     }
   }
+
+  /** 노드를 골라 그쪽으로 화면을 옮긴다. */
+  focus(id: string): void { this.focusSkill(id); }
 
   private focusSkill(id: string): void {
     this.model.select(id);
@@ -721,19 +816,12 @@ export class TreeScreen {
     const edges = svg('g');
     const nodes = svg('g');
     this.world.append(edges, nodes);
-    // 뿌리에서 동·남·서로 가는 길은 한가운데 집을 거친다
-    const hub = (id: string): boolean => id.startsWith('common_');
-    for (const e of this.layout.edges) {
-      const a = e.from === 'sword_root' && hub(e.to) ? { x: 0, y: 0 } : this.layout.positions[e.from];
-      const b = this.layout.positions[e.to];
-      const line = inkLine(a, b);
+    const point = (id: string) => forks[id] ?? this.layout.positions[id];
+    for (const edge of mapBranches(this.model.data.nodes)) {
+      const line = inkLine(edge.from ? point(edge.from) : { x: 0, y: 0 }, point(edge.to));
       edges.append(line);
-      this.edgeEls.push({ line, from: e.from, to: e.to });
+      this.edgeEls.push({ ...edge, line });
     }
-    const root = this.layout.positions['sword_root'];
-    const stem = inkLine(root, { x: 0, y: 0 });
-    edges.append(stem);
-    this.edgeEls.push({ line: stem, from: 'sword_root', to: 'sword_root' });
     const home = svg('g', 'tree-hub');
     const disc = svg('path', 'disc'); disc.setAttribute('d', closedPath(wobbly(HUB_R, 2)));
     const roof = svg('g'); roof.setAttribute('transform', 'translate(-29 -29) scale(2.4)');
@@ -778,6 +866,17 @@ export class TreeScreen {
       symbol.setAttribute('x', String(-side / 2));
       symbol.setAttribute('y', String(-side / 2 - 5));
       pop.insertBefore(symbol, levelBg);
+      const channel = BRANCHES.indexOf(def.effects[0]?.stat);
+      if (channel >= 0) {
+        const gem = svg('circle');
+        gem.setAttribute('cx', String(p.r * .68));
+        gem.setAttribute('cy', String(-p.r * .68));
+        gem.setAttribute('r', '7');
+        gem.setAttribute('stroke', '#24172b');
+        gem.setAttribute('stroke-width', '2.5');
+        gem.setAttribute('fill', COLORS[1 << channel]);
+        pop.append(gem);
+      }
       lvl.setAttribute('y', String(p.r - 8));
       nodes.append(g);
       this.nodes.set(def.id, { g, pop, lvl, name, nameBg, price });
@@ -815,7 +914,7 @@ export class TreeScreen {
     scroll.append(el('h2', 'tree-name', heading));
     const list = el('div', 'tree-upgrades');
     for (const { def, state } of (ready.length ? ready : options.slice(0, 4))) {
-      const item = el('button', 'tree-option ' + BRANCH_CLASS[def.branch]);
+      const item = el('button', 'tree-option ' + BRANCH_CLASS[mapGroup(def)]);
       item.type = 'button';
       const icon = el('span', 'tree-option-icon');
       icon.append(skillEmblem(def.id));
@@ -830,12 +929,63 @@ export class TreeScreen {
     scroll.append(list, el('p', 'tree-hint', 'Drag to explore. Select a skill to see what changes.'));
   }
 
+  /**
+   * 영웅 상태표. preview(고른 노드)가 있으면 한 단계 올렸을 때 바뀌는 카드만, 바뀌는 값을 '→'로 보인다.
+   * 없으면 고용한 영웅과 파티 카드를 모두 보이고 영웅마다 최근 초당 골드를 단다.
+   */
+  private showSheet(scroll: HTMLElement, preview?: string): void {
+    const cards = heroSheet(this.model.getProgress(), this.model.data, preview);
+    const shown = preview ? cards.filter((c) => c.rows.some((r) => r.next !== undefined)) : cards.filter((c) => c.hired);
+    if (!shown.length) return;
+    const rates = preview ? undefined : this.goldRate?.();
+    const box = el('div', 'tree-sheet' + (preview ? ' preview' : ''));
+    if (preview) box.append(el('h3', 'tree-sheet-title', 'Stats after this upgrade'));
+    for (const card of shown) box.append(this.sheetCard(card, rates?.[card.cls as ClassId]));
+    scroll.append(box);
+  }
+
+  private sheetCard(card: SheetCard, rate: number | undefined): HTMLElement {
+    const box = el('section', 'tree-card ' + (card.cls === 'party' ? 'b-common' : BRANCH_CLASS[card.cls]));
+    const head = el('header', 'tree-card-head');
+    if (card.cls !== 'party') head.append(el('span', `tree-card-face portrait portrait-${card.cls}`));
+    head.append(el('b', '', card.cls === 'party' ? 'Party' : HERO_NAME[card.cls]));
+    if (rate !== undefined && rate > 0) {
+      const earn = el('span', 'tree-card-rate');
+      earn.append(el('span', 'hud-coin'), document.createTextNode(tr('{0}/s', rate < 10 ? rate.toFixed(1) : formatNumber(rate))));
+      head.append(earn);
+    }
+    box.append(head);
+    const rows = el('dl', 'tree-card-rows');
+    for (const r of card.rows) {
+      const dd = el('dd', r.next === undefined ? '' : 'up');
+      dd.textContent = sheetValue(r.unit, r.now);
+      if (r.next !== undefined) {
+        const next = el('span', 'tree-card-next');
+        next.textContent = ' → ' + sheetValue(r.unit, r.next);
+        dd.append(next);
+      }
+      rows.append(el('dt', r.next === undefined ? '' : 'up', r.label), dd);
+    }
+    box.append(rows);
+    return box;
+  }
+
   private renderPanel(): void {
     const d = this.model.detail();
     this.panel.textContent = '';
     const scroll = el('div', 'tree-panel-scroll');
     if (!d) {
-      this.showUpgrades(scroll);
+      const tabs = el('div', 'tree-tabs');
+      for (const [key, label] of [['upgrades', 'Upgrades'], ['stats', 'Stats']] as const) {
+        const b = el('button', 'tree-tab', label);
+        b.type = 'button';
+        b.setAttribute('aria-pressed', String(this.tab === key));
+        b.addEventListener('click', () => { this.tab = key; this.renderPanel(); });
+        tabs.append(b);
+      }
+      scroll.append(tabs);
+      if (this.tab === 'stats') this.showSheet(scroll);
+      else this.showUpgrades(scroll);
       this.panel.append(scroll);
       return;
     }
@@ -843,13 +993,32 @@ export class TreeScreen {
     const back = el('button', 'tree-back', '‹ All upgrades');
     back.type = 'button';
     back.addEventListener('click', () => { this.model.select(null); this.refresh(); });
-    const badge = el('div', 'tree-badge ' + BRANCH_CLASS[def.branch]);
+    const badge = el('div', 'tree-badge ' + BRANCH_CLASS[mapGroup(def)]);
     if (d.kind !== 'locked') badge.append(skillEmblem(def.id));
     const names = el('div', 'tree-labels');
-    names.append(el('b', '', def.branch === 'item' ? tr('DEFENSE') : def.branch.toUpperCase()),
+    names.append(el('b', '', def.branch === 'item' ? tr('DEFENSE') : shortcutGroup(def).toUpperCase()),
       el('h2', 'tree-name', d.title));
     badge.append(names);
     scroll.append(back, badge);
+    if (def.branch === 'priest' && d.kind !== 'locked') {
+      const { levels } = this.model.getProgress();
+      const lv = levels[def.id] ?? 0;
+      const mix = el('div', 'tree-blessing');
+      const seal = (at: number) => {
+        const style = blessingStyle(this.model.data.nodes, { ...levels, [def.id]: at });
+        const orb = el('span', 'tree-blessing-orb', '✦');
+        orb.style.setProperty('--aura', style.color);
+        orb.style.setProperty('--size', (24 + style.strength * 12) + 'px');
+        const labels = BRANCHES.filter((_, i) => style.mask & (1 << i)).map(k => tr(STAT_TEXT[k].label));
+        orb.title = labels.join(' + ') || tr('Priest');
+        orb.setAttribute('role', 'img');
+        orb.setAttribute('aria-label', orb.title);
+        return orb;
+      };
+      mix.append(seal(lv));
+      if (lv < def.maxLevel && BRANCHES.includes(def.effects[0]?.stat)) mix.append('→', seal(lv + 1));
+      scroll.append(mix);
+    }
     scroll.append(el('p', 'tree-desc', d.desc));
     const rows = el('dl', 'tree-rows');
     const row = (k: string, v: string) => { rows.append(el('dt', '', k), el('dd', '', v)); };
@@ -860,6 +1029,7 @@ export class TreeScreen {
       for (const t of d.effects) ul.append(el('li', '', t));
       scroll.append(ul);
     }
+    if (d.kind !== 'locked') this.showSheet(scroll, d.id);
     if (d.canBuy) {
       const { count, cost } = this.model.quote(5);
       if (count > 1) {

@@ -88,7 +88,7 @@ export function buildHudView(s: HudState, data: GameData): HudView {
     raid: raid ? { left: raid.left, distance: raid.distance, house: s.house ?? 1, fence: s.fence ?? null } : null,
     bestDistance: p.bestDistance,
     humanCastle: p.castleFallen ? null : data.zones.humanCastleAt,
-    sanctuaryRadius: s.stats.active.includes('priest') ? s.stats.priest.reach : 0,
+    sanctuaryRadius: 0,
     skillDistance: flying && s.run ? s.run.lead : null,
     power: s.mode === 'run' && s.run ? s.run.life ?? null : null,
     gold: p.gold,

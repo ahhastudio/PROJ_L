@@ -16,6 +16,7 @@ import { RaidSim } from '../src/sim/raid';
 import { RunSim } from '../src/sim/run';
 import { Population } from '../src/sim/population';
 import { computeStats, unlockedClasses } from '../src/sim/stats';
+import { raidBlessing } from '../src/sim/blessing';
 import { RaidAttack } from '../src/game-flow';
 import {
   applyRaidResult,
@@ -66,6 +67,7 @@ function prepare(sim: RaidSim, stats: PartyStats) {
   sim.applyLayout({});
 }
 function fight(sim: RaidSim, stats: PartyStats) {
+  stats = raidBlessing(stats);
   const origin = sim.positionOf(stats.main),
     attack = new RaidAttack(0);
   let leaks = 0,
@@ -132,7 +134,7 @@ function grow(profile: string, seed: number) {
       mid = (sector.fromDeg + sector.toDeg) / 2;
     const bearing = ((mid + rng.range(-34, 34)) * Math.PI) / 180;
     const ratio = profile === 'farm' && p.runs % 3 !== 2 ? 0.7 : 1;
-    const reach = Math.max(220, stats.active.includes('priest') ? stats.priest.reach : 0);
+    const reach = 220;
     pop.step(stats.chargeTime * ratio, false);
     const load = (from: number, until: number) => corridorMonsters(1, 0, 0, bearing, data, p, [], pop, from, until);
     const run = new RunSim(data, stats, load(0, reach), {

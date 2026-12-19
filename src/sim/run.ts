@@ -1,6 +1,7 @@
+import { skillReach } from './techniques';
 import { relicFrom } from './relics';
 import { RelicCombat, relicReach } from './relic-combat';
-import { burnDemonic, createProjectile, shotLife, stepProjectile } from './projectiles';
+import { createProjectile, shotLife, stepProjectile } from './projectiles';
 import { WONDER_PREFIX, peacefulAt, isSpecial } from './field';
 import { sizedUnion, unionReach } from './union-moves';
 import { findUnion } from './unions';
@@ -15,10 +16,14 @@ function fieldBody(data: GameData): number {
   return radius;
 }
 
-/** 조향 한계까지 꺾어도 합동기와 그 폭발이 닿는 몬스터를 불러온다. 단독기는 기존 폭을 유지한다. */
+/** 조향 한계까지 꺾어도 합동기와 그 폭발이 닿는 몬스터를 불러온다. 조향·축복·분열을 포함한 단독기의 최대 폭도 반영한다. */
 export function shotCorridorHalf(data: GameData, stats: PartyStats, members: readonly ClassId[]): number {
   const b = data.balance;
-  if (members.length < 2) return b.corridorHalf;
+  if (members.length < 2) {
+    const reach = skillReach(stats.main, stats);
+    const moons = stats.main === 'sword' && stats.relic?.moons ? 1.85 * stats.sword.halfWidth : 0;
+    return Math.max(b.corridorHalf, b.steer.limit + relicReach(stats, moons + reach) + fieldBody(data));
+  }
   const spec = findUnion(members, data);
   if (!spec) return b.corridorHalf;
   const reach = relicReach(stats, unionReach(sizedUnion(spec, stats.union.size)));
@@ -59,8 +64,6 @@ export class RunSim {
   /** 상자·보스·결계·볼거리·마왕·광산처럼 일반 몬스터가 아닌 대상에서 번 골드. */
   private specialGold = 0;
   private blocked = false;
-  /** 성역 사거리 안의 악마속성(배열 순서 유지). 사거리는 판 도중 바뀌지 않는다. */
-  private readonly sanctified: Monster[];
   /** 기술이 한 간격에 닿을 수 있는 d 범위 밖 여유: 가장 큰 폭발 반지름 + 가장 큰 몬스터 반지름. */
   private readonly margin: number;
   /** 이 순번보다 앞의 몬스터는 죽었거나 모든 기술 뒤로 margin보다 멀다. */
@@ -88,11 +91,10 @@ export class RunSim {
     this.mine = monsters.find((m) => m.key === `${WONDER_PREFIX}dwarf`);
     this.mineHp = this.mine?.hp ?? 0;
     this.flying = [this.union ? 'union' : stats.main];
-    this.sanctified = stats.active.includes('priest')
-      ? this.ordered.filter((m) => m.demonic && !m.blocksRoad && m.d <= stats.priest.reach) : [];
-    let maxRadius = this.union ? fieldBody(data) : 0;
+    let maxRadius = fieldBody(data);
     for (const m of monsters) maxRadius = Math.max(maxRadius, m.radius);
-    const radius = Math.max(stats.mage.radius, this.union ? unionReach(sizedUnion(this.union, stats.union.size)) : 0);
+    const radius = this.union ? unionReach(sizedUnion(this.union, stats.union.size))
+      : stats.main === 'mage' ? skillReach('mage', stats) : 0;
     this.margin = relicReach(stats, radius) + maxRadius;
   }
 
@@ -148,9 +150,6 @@ export class RunSim {
     if (this.finished) return out;
     const b = this.data.balance;
 
-    if (this.time === 0 && this.stats.active.includes('priest')) {
-      out.push({ type: 'sanctuary', reach: this.stats.priest.reach });
-    }
     this.relics.tick(dt, this.projectiles, this.stats, out);
     while (this.launched < this.flying.length && this.time + EPS >= this.launched * b.launchGap) {
       const cls = this.flying[this.launched];
@@ -161,10 +160,6 @@ export class RunSim {
       this.relics.launch(p, this.launch.shotNo ?? 0, this.stats, () => this.nextProjId++, this.projectiles, out);
     }
 
-    for (const m of this.sanctified) {
-      if (m.population && m.worldId !== undefined && !m.population.inField(m.worldId)) m.alive = false;
-    }
-    burnDemonic(this.sanctified, this.stats, dt, out);
     const near = this.window(dt);
     for (const p of this.projectiles) {
       p.steer = this.steer;

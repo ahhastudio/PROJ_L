@@ -11,7 +11,7 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
     sword: { power: 30, halfWidth: 2.5, keep: 0 },
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 2, radius: 4, cost: 6 },
-    priest: { reach: 150, powerSave: 0.25, demonDps: 1, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
+    priest: { power: 100, halfWidth: 3 },
     union: { power: 1, cooldownMult: 1 },
     house: { hp: 1, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 },
     ...over,
@@ -67,14 +67,10 @@ describe('sword wave and arrow', () => {
     expect(ms.every((m) => !m.alive)).toBe(true);
     expect(p.power).toBe(20);
   });
-  it('sanctuary reduces cost inside reach only', () => {
-    const s = withPriest(mkStats({ sword: { power: 100, halfWidth: 2.5, keep: 0 } }));
-    expect(fire('sword', [mk(100, 20)], s).p.power).toBe(100 - 15);
-    expect(fire('sword', [mk(200, 20)], s).p.power).toBe(100 - 20);
-  });
-  it('no sanctuary when priest is not active', () => {
+  it('a hired priest no longer changes how much power a hit spends', () => {
     const s = mkStats({ sword: { power: 100, halfWidth: 2.5, keep: 0 } });
     expect(fire('sword', [mk(100, 20)], s).p.power).toBe(80);
+    expect(fire('sword', [mk(100, 20)], withPriest(s)).p.power).toBe(80);
   });
   it('ends at road length with no monsters', () => {
     const s = mkStats();
@@ -141,11 +137,8 @@ describe('shotLife: 기술이 얼마나 더 갈 수 있나', () => {
     expect(shotLife(at([10]), s)).toBeCloseTo(2 / 3);
     expect(shotLife(at([100]), s)).toBe(0);
   });
-  it('빛의 물결은 남은 사거리, 땅·하늘로 쏜 기술은 남은 거리도 본다', () => {
-    const s = mkStats({ priest: { ...mkStats().priest, range: 400 } });
-    const p = createProjectile(1, 'priest', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 }, s, b, 0);
-    p.d = 100;
-    expect(shotLife(p, s)).toBeCloseTo(0.75);
+  it('땅·하늘로 쏜 기술은 남은 거리도 본다', () => {
+    const s = mkStats();
     const g = createProjectile(1, 'sword', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: -0.1 }, s, b, 0);
     g.d = g.endD / 2;
     expect(shotLife(g, s)).toBeCloseTo(0.5);

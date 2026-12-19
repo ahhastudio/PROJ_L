@@ -29,9 +29,10 @@ export class StrikeInk {
     origin.add(this.mesh);
   }
 
-  emit(cls: ShotClass, x: number, y: number, h: number, radius: number, phase: 'fire' | 'hit' | 'finish' = 'hit'): boolean {
+  emit(cls: ShotClass, x: number, y: number, h: number, radius: number, phase: 'fire' | 'hit' | 'critical' | 'finish' = 'hit'): boolean {
     let slot = this.count;
-    if (phase === 'hit') {
+    const critical = phase === 'critical';
+    if (phase === 'hit' || critical) {
       if (!this.budget) return false;
       let oldest = .34;
       // 밀집한 무리의 같은 자리에 여러 겹으로 터지지 않게 한다.
@@ -41,15 +42,19 @@ export class StrikeInk {
         if (this.count >= LIMIT - 4 && age > oldest) { oldest = age; slot = i; }
         if (age > .32) continue;
         const dx = x - this.center.getX(i), dy = y + this.center.getZ(i);
-        if (dx * dx + dy * dy < radius * radius * .28) return false;
+        if (dx * dx + dy * dy < radius * radius * .28) {
+          // 같은 자리에 치명타가 터지면 일반 피격 대신 큰 한 획만 남긴다.
+          if (critical && this.style.getY(i) !== 5) { slot = i; break; }
+          return false;
+        }
       }
       if (slot === this.count && this.count >= LIMIT - 4) return false;
       this.budget--;
     }
     if (slot === LIMIT) return false;
     if (slot === this.count) this.count++;
-    this.center.setXYZW(slot, x, h, -y, radius);
-    this.style.setXYZW(slot, 0, STYLE[cls], (++this.serial * .618034) % 1, phase === 'fire' ? -1 : phase === 'finish' ? 1 : 0);
+    this.center.setXYZW(slot, x, h, -y, radius * (critical ? 1.8 : 1));
+    this.style.setXYZW(slot, 0, critical ? 5 : STYLE[cls], (++this.serial * .618034) % 1, phase === 'fire' ? -1 : phase === 'finish' ? 1 : 0);
     return true;
   }
 
@@ -109,23 +114,37 @@ void main() {
   float ring = .026 * (1. - t) - abs(r - front);
   float cut;
   vec3 color, rim;
-  if (kind < .5) {
+  if (kind > 4.5) {
+    // 금색과 청록색이 교차하는 치명타 섬광. 심은 빠르게 줄고 갈라진 외곽만 남는다.
+    vec2 q = mat2(.8,-.6,.6,.8)*p;
+    vec2 v = vec2(q.x, q.y+.18*q.x*q.x);
+    float crossCut = max(lance(v,.99,.115),lance(q.yx,.76,.071));
+    cut = max(crossCut,.24 - r - .11*abs(sin(a*4.)));
+    ring = .055*(1.-t)-abs(r-front-.12*cos(4.*a+seed));
+    ring -= .28*max(0.,cos(a*4.+seed));
+    color = vec3(1.,.77,.047);
+    rim = vec3(.012,.55,.27);
+  } else if (kind < .5) {
     color = vec3(.09,.82,1.); rim = vec3(.015,.17,.93);
     float slope = sign(seed-.5)*(.14+.43*fract(seed*5.));
     float lengthScale = .75+.24*fract(seed*3.);
     vec2 q = vec2(p.x, p.y - slope*p.x + .13*p.x*p.x);
-    cut = max(lance(q, lengthScale, .069), lance(vec2(q.x+.12,q.y-.10),.65,.018));
+    float slash = lance(q, lengthScale, .099);
+    float rake = lance(vec2(q.x+.12,q.y-.14),.65,.022);
+    float spark = lance(vec2(q.y, q.x+.24*q.y),.54,.026);
+    cut = max(max(slash,rake), spark);
     ring -= .17 * max(0., sin(2.*a+.4));
   } else if (kind < 1.5) {
-    color = vec3(.55,1.,.045); rim = vec3(.0,.41,.24);
+    color = vec3(.36,.9,1.); rim = vec3(.014,.14,.97);
     vec2 axis = vec2(p.x + (.5-seed)*.47*p.y, p.y);
     cut = max(lance(axis.yx,.66+.26*seed,.038), lance(axis,.59,.034));
     ring = max(ring, .035*(1.-t) - abs(abs(p.x)+abs(p.y)-front*.83));
   } else if (kind < 2.5) {
     color = vec3(1.,.52,.028); rim = vec3(.86,.035,.005);
-    float jag = .09*cos(7.*a+seed*6.) + .055*cos(13.*a+seed);
-    cut = .32 + jag + .16*max(0.,sin(a)) - r;
-    ring = .082*(1.-t) - abs(r-front-jag);
+    // 폭발 중심은 불덩이 자체가 채운다. 갈라진 가장자리와 뜨거운 수평 섬광만 남긴다.
+    float jag = .075*cos(5.*a+seed*6.) + .045*cos(17.*a+seed);
+    cut = max(lance(p,.96,.077),lance(vec2(p.y,p.x+p.y*.24),.61,.045));
+    ring = .039*(1.-t) - abs(r-front-jag) - .26*max(0.,cos(a*3.+seed));
   } else {
     color = vec3(1.,.83,.20); rim = vec3(1.,.31,.022);
     float shaft = abs(p.x) + .09*abs(p.y) - .10;
@@ -140,7 +159,7 @@ void main() {
   float s = (a / 6.2831853 + seed)*12.;
   float hash = fract(floor(mod(s,12.))*.38197 + seed);
   float d = r - (.12 + (.46 + .29*hash)*open);
-  float chip = (.018+.042*hash)*(1.-t*.84) * (1.-abs(d)/(.09+.12*hash))
+  float chip = (.022+.048*hash)*(1.-t*.84) * (1.-abs(d)/(.09+.12*hash))
              - abs(fract(s)-.5)*r*.524;
   float mark = max(chip, ring);
   if (punch > .01) mark = max(mark, min(cut, .99*punch - r));

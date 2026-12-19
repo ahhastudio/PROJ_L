@@ -18,6 +18,7 @@ export function companionGold(cls: ClassId, stats: PartyStats, data: GameData): 
   return b.baseGold * (hit / b.baseHp) ** b.goldExponent * stats.goldMult * b.idle.rate;
 }
 
+/** 동료의 차례: 성직자(cls 'priest')는 공격이 아니라 주인공을 축복하러 오는 차례다(gold 0). */
 export interface CompanionShot { cls: ClassId; gold: number; }
 
 /** 동료들의 자동 공격 박자. 마당에 있는 동안만 step을 부른다(부르지 않으면 멈춘다). */
@@ -27,6 +28,7 @@ export class CompanionSim {
 
   /** 플레이어가 가만히 있은 시간(초) */
   private still = 0;
+  private haste: PartyStats['haste'];
 
   constructor(private readonly data: GameData) {
     // 처음부터 어긋나게 시작해 한꺼번에 쏘지 않는다
@@ -48,7 +50,7 @@ export class CompanionSim {
 
   /** 마당에서 실제 발사 전에 자세를 준비한다. 휴식이 먼저라면 예고하지 않는다. */
   secondsToShot(cls: ClassId): number {
-    const left = this.left[cls];
+    const left = this.left[cls] / (this.haste?.[cls] ?? 1);
     return this.still + left < this.data.balance.idle.restAfter + this.overtime ? left : Infinity;
   }
 
@@ -59,14 +61,17 @@ export class CompanionSim {
   step(dt: number, stats: PartyStats, active: boolean): CompanionShot[] {
     const out: CompanionShot[] = [];
     if (!(dt > 0)) return out;
+    this.haste = stats.haste;
     this.overtime = stats.overtime ?? 0;
     this.still = active ? 0 : this.still + dt;
     if (this.resting) return out;
     for (const cls of companions(stats)) {
-      this.left[cls] -= dt;
+      this.left[cls] -= dt * (stats.haste?.[cls] ?? 1);
       if (this.left[cls] > 1e-9) continue;
-      this.left[cls] += this.data.balance.idle.interval;
-      out.push({ cls, gold: companionGold(cls, stats, this.data) });
+      // 성직자는 쏘지 않고 bless.every마다 주인공에게 와서 축복한다(골드 없음)
+      const priest = cls === 'priest';
+      this.left[cls] += priest ? stats.bless?.every ?? this.data.balance.idle.interval : this.data.balance.idle.interval;
+      out.push({ cls, gold: priest ? 0 : companionGold(cls, stats, this.data) });
     }
     return out;
   }

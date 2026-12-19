@@ -1,5 +1,32 @@
-// 없앤 노드의 값: 예전 저장에서 이 노드들에 쓴 골드를 돌려줄 때만 쓴다(2026-12 합동기·연계 노드 정리).
+// 없앤 노드의 값: 예전 저장에서 이 노드들에 쓴 골드를 돌려줄 때만 쓴다(2026-12 합동기·연계 노드 정리, 성직자 축복 개편).
 export const RETIRED_NODES: readonly { id: string; maxLevel: number; baseCost: number; costGrowth: number }[] = [
+  { id: 'sword_heavy', maxLevel: 10, baseCost: 150, costGrowth: 2.3 },
+  // 영웅별 12개로 통합한 강화
+  { id: 'sword_stroke', maxLevel: 1, baseCost: 1800, costGrowth: 1 },
+  { id: 'archer_wire', maxLevel: 2, baseCost: 1150, costGrowth: 7 },
+  { id: 'mage_kindle', maxLevel: 10, baseCost: 40, costGrowth: 2.35 },
+  { id: 'priest_bright', maxLevel: 10, baseCost: 300, costGrowth: 2.65 },
+  // 영웅별 13개로 통합한 강화
+  { id: 'sword_sharp', maxLevel: 10, baseCost: 300, costGrowth: 2.35 },
+  { id: 'sword_arc', maxLevel: 10, baseCost: 1200, costGrowth: 2.35 },
+  { id: 'sword_wide2', maxLevel: 5, baseCost: 3000, costGrowth: 2.65 },
+  { id: 'archer_draw', maxLevel: 10, baseCost: 300, costGrowth: 2.35 },
+  { id: 'archer_volley', maxLevel: 10, baseCost: 1200, costGrowth: 2.35 },
+  { id: 'archer_keep2', maxLevel: 5, baseCost: 30000, costGrowth: 2.85 },
+  { id: 'mage_heat', maxLevel: 10, baseCost: 300, costGrowth: 2.35 },
+  { id: 'mage_blaze', maxLevel: 10, baseCost: 1200, costGrowth: 2.35 },
+  { id: 'mage_radius2', maxLevel: 5, baseCost: 20000, costGrowth: 2.65 },
+  { id: 'priest_dawn', maxLevel: 10, baseCost: 40, costGrowth: 2.35 },
+  { id: 'priest_sky', maxLevel: 10, baseCost: 1200, costGrowth: 2.35 },
+  { id: 'priest_halo', maxLevel: 5, baseCost: 5000, costGrowth: 2.65 },
+  // 단일 검기·번개 화살 개편 전 구매분
+  { id: 'sword_echo', maxLevel: 1, baseCost: 1800, costGrowth: 1 },
+  { id: 'sword_reprise', maxLevel: 10, baseCost: 90, costGrowth: 2.25 },
+  { id: 'sword_triple', maxLevel: 5, baseCost: 2800, costGrowth: 2.4 },
+  { id: 'archer_fan', maxLevel: 2, baseCost: 1150, costGrowth: 7 },
+  { id: 'archer_burst', maxLevel: 2, baseCost: 6200, costGrowth: 9 },
+  { id: 'archer_seek', maxLevel: 10, baseCost: 380, costGrowth: 2.35 },
+  { id: 'archer_bounce', maxLevel: 10, baseCost: 600, costGrowth: 2.4 },
   { id: 'combo_holy', maxLevel: 5, baseCost: 60000, costGrowth: 2.65 },
   { id: 'combo_holy2', maxLevel: 4, baseCost: 400000, costGrowth: 2.85 },
   { id: 'combo_shatter', maxLevel: 5, baseCost: 15000, costGrowth: 2.65 },
@@ -17,4 +44,16 @@ export const RETIRED_NODES: readonly { id: string; maxLevel: number; baseCost: n
   { id: 'u_sword_mage_priest', maxLevel: 5, baseCost: 120000, costGrowth: 2.65 },
   { id: 'u_archer_mage_priest', maxLevel: 5, baseCost: 150000, costGrowth: 2.65 },
   { id: 'u_sword_archer_mage_priest', maxLevel: 5, baseCost: 400000, costGrowth: 2.65 },
+  { id: 'priest_calm', maxLevel: 10, baseCost: 15000, costGrowth: 2.45 },
+  // 2026-12 성직자를 축복 보조로 바꾸며 없앤 빛의 물결·성역 노드
+  { id: 'priest_reach', maxLevel: 8, baseCost: 25000, costGrowth: 2.35 },
+  { id: 'priest_dps', maxLevel: 10, baseCost: 30000, costGrowth: 2.35 },
+  { id: 'priest_save', maxLevel: 6, baseCost: 40000, costGrowth: 2.55 },
+  { id: 'priest_hymn', maxLevel: 10, baseCost: 80000, costGrowth: 2.45 },
+  { id: 'priest_reach2', maxLevel: 5, baseCost: 300000, costGrowth: 2.85 },
+  { id: 'priest_save2', maxLevel: 4, baseCost: 500000, costGrowth: 2.85 },
+  { id: 'priest_wave', maxLevel: 10, baseCost: 15000, costGrowth: 2.3 },
+  { id: 'priest_wide', maxLevel: 10, baseCost: 12000, costGrowth: 2.35 },
+  { id: 'priest_smite', maxLevel: 5, baseCost: 60000, costGrowth: 2.65 },
+  { id: 'priest_wave2', maxLevel: 5, baseCost: 300000, costGrowth: 2.35 },
 ];

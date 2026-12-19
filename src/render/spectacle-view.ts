@@ -354,7 +354,7 @@ export class SpectacleView implements ImpactSink {
     if (this.tierValue < 1) return;     // 단계 0은 그냥 날아간다
     const f = this.t.flight;
     this.rig.kick(perTier(f.fovKick, this.tierValue), f.kickDecay);
-    this.flash(0.15 + 0.05 * this.tierValue, this.leaderColor());
+    if (this.cast.length > 1 || this.party.main === 'priest') this.flash(0.15 + 0.05 * this.tierValue, this.leaderColor());
     this.rig.shake(0.1 + 0.08 * this.tierValue);
   }
 

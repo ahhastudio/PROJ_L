@@ -335,7 +335,7 @@ const FX_STATS: PartyStats = {
   sword: { power: 40, halfWidth: 3, keep: 0 },
   archer: { power: 9, halfWidth: 0.5, pierceKeep: 0.5 },
   mage: { power: 40, halfWidth: 0.5, radius: 4, cost: 6 },
-  priest: { reach: 60, powerSave: 0.25, demonDps: 5, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
+  priest: { power: 0, halfWidth: 3 },
   union: { power: 1, cooldownMult: 1 },
     house: { hp: 1, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 },
 };

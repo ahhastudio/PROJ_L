@@ -82,19 +82,4 @@ describe('스프링클러', () => {
     expect(lost(0)).toBeGreaterThan(0);
     expect(lost(1)).toBeCloseTo(lost(0), 6);
   });
-  it('긴 성역도 습격에서는 배치 반경까지 보이고 그 밖의 악마를 태우지 않는다', () => {
-    const stats = party({});
-    stats.active.push('priest');
-    stats.priest.reach = 2500;
-    const range = data.balance.raid.placeRange;
-    const { sim, m, spot } = setup(stats, {}, [0, range + 12]);
-    m.demonic = true;
-    sim.fire(stats, { ox: 0, oy: 0, bearing: sim.bearing + Math.PI, chargeRatio: 1, pitch: 0 });
-    expect(sim.step(stats, DT)).toContainEqual({ type: 'sanctuary', reach: range });
-    expect(m.hp).toBe(HP);
-    [m.wx, m.wy] = spot(0, range - 2);
-    sim.step(stats, DT);
-    expect(m.hp).toBeLessThan(HP);
-    expect(stats.priest.reach).toBe(2500);
-  });
 });
