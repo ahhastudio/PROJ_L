@@ -7,7 +7,7 @@ import { relicCostMult } from './relics';
 
 export function newProgress(): Progress {
   return {
-    version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false, raidAtRun: 0,
+    version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false, raidElapsed: 0,
     cleanup: { classes: [], remaining: 0 }, sealSeen: false, demonLordDefeated: false, castleFallen: false, foePending: null, wondersDone: [], landmarksDone: [],
     main: 'sword', cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 }, unionSeen: false, autoFireOff: false, fog: '', raidLayouts: {}, raidSeen: false, regionsCleared: [],
   };
@@ -51,8 +51,6 @@ export function buyNode(p: Progress, nodeId: string, data: GameData): boolean {
   return true;
 }
 
-const RAID_COUNT = 4;
-
 /** 한 판의 결과를 진행에 반영한다. 최고 거리를 넘으면 보너스 골드를 준다. 잡은 이벤트 대상은 다시 나오지 않는다. */
 export function applyRunResult(
   p: Progress, r: RunResult, data: GameData,
@@ -90,16 +88,26 @@ export function applyRunResult(
   }
   if (r.castle === 'fallen') p.castleFallen = true;
   for (const id of r.landmarksKilled) if (!p.landmarksDone.includes(id)) p.landmarksDone.push(id);
-  const due = p.raidsCleared < RAID_COUNT
-    ? p.bestDistance >= b.raid.unlockAt[p.raidsCleared] && (p.raidsCleared > 0 || p.runs >= b.raid.firstRuns)
-    : p.runs - p.raidAtRun >= b.raid.endlessEvery;
-  // 첫 습격은 예전 저장에서 일찍 잡혀 있어도 조건을 다시 따진다
-  p.raidPending = due || (p.raidPending && p.raidsCleared > 0);
   return { bestBonus, newBest, regions: clears.cleared, regionBonus };
 }
 
 function finishWonder(p: Progress, id: WonderId): void {
   if (!p.wondersDone.includes(id)) p.wondersDone.push(id);
+}
+
+/** 초반에는 같은 간격으로 오고, 방어에 성공할수록 다음 습격까지 더 오래 쉰다. */
+export function raidInterval(cleared: number, data: GameData): number {
+  const i = data.balance.raid.interval;
+  const steps = Math.max(0, cleared + 1 - i.growAfter);
+  return Math.min(i.maxSeconds, i.baseSeconds + steps * i.stepSeconds);
+}
+
+/** 마당과 일반 공격 중에만 호출한다. 한 번 예약하면 방어가 끝날 때까지 중복 예약하지 않는다. */
+export function tickRaid(p: Progress, dt: number, data: GameData): void {
+  if (p.raidPending || dt <= 0) return;
+  const delay = raidInterval(p.raidsCleared, data);
+  p.raidElapsed = Math.min(delay, p.raidElapsed + dt);
+  if (p.raidElapsed + 1e-8 >= delay) p.raidPending = true;
 }
 
 export function raidReady(p: Progress): boolean {
@@ -113,19 +121,20 @@ export function applyRaidResult(
   p.gold += gold;
   p.raidSeen = true;
   if (foe) p.foePending = null;
+  else {
+    p.raidElapsed = 0;
+    p.raidPending = false;
+    if (success) p.raidsCleared += 1;
+  }
   if (success) {
     if (!p.cleanup.classes.length) p.cleanup = { classes: [], remaining: 0 };
-    if (foe) return [];
-    p.raidsCleared += 1;
-    p.raidPending = false;
-    p.raidAtRun = p.runs;
     return [];
   }
   const count = unlocked.length >= 4 ? 2 : unlocked.length >= 2 ? 1 : 0;
   const pool = unlocked.filter((c) => c !== p.main);
   const picked: ClassId[] = [];
   for (let i = 0; i < count; i++) picked.push(pool.splice(rng.int(0, pool.length - 1), 1)[0]);
-  // 혼자일 때도 집은 망가지지만 조작과 재도전은 막지 않는다.
+  // 혼자일 때도 집은 망가지지만 조작은 막지 않는다.
   const duration = data.balance.cleanupSeconds * computeStats(p, data).house.tidy;
   p.cleanup = { classes: picked, remaining: duration, duration };
   return picked;

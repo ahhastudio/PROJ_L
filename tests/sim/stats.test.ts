@@ -25,7 +25,7 @@ describe('computeStats', () => {
     expect(s.active).toEqual(['sword']);
     expect(s.sword.power).toBe(30);
     expect(s.autoFire).toBe(false);
-    expect(s.combo).toEqual({ holyBlade: 0, fireArrow: 0, shatter: 0 });
+    expect(s.union).toMatchObject({ power: 1, cooldownMult: 1, size: 1, gold: 0 });
   });
 
   it('add 5 레벨 3 + mul 1.5 레벨 2 → (30+15)*2.25', () => {
@@ -82,7 +82,7 @@ describe('computeStats', () => {
     const nums: number[] = [
       s.chargeTime, s.sway, s.flightSpeed, s.goldMult,
       ...Object.values(s.sword), ...Object.values(s.archer), ...Object.values(s.mage),
-      ...Object.values(s.priest), ...Object.values(s.combo),
+      ...Object.values(s.priest), s.union.power, s.union.cooldownMult, s.union.size!, s.union.gold!,
     ];
     expect(nums.every((v) => Number.isFinite(v))).toBe(true);
     expect(s.priest.reach).toBeGreaterThanOrEqual(10000);

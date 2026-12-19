@@ -1,10 +1,29 @@
 import { relicFrom } from './relics';
 import { RelicCombat, relicReach } from './relic-combat';
 import { burnDemonic, createProjectile, shotLife, stepProjectile } from './projectiles';
-import { WONDER_PREFIX, peacefulAt } from './field';
-import { unionReach } from './union-moves';
+import { WONDER_PREFIX, peacefulAt, isSpecial } from './field';
+import { sizedUnion, unionReach } from './union-moves';
 import { findUnion } from './unions';
 import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, RunResult, ShotClass, SimEvent, UnionSpec, WonderId } from './types';
+
+// 첫 구간을 읽은 뒤에도 더 큰 종류가 이어서 들어올 수 있다.
+function fieldBody(data: GameData): number {
+  let radius = 0;
+  for (const zone of data.zones.zones) {
+    for (const type of zone.types) radius = Math.max(radius, data.monsters[type].radius);
+  }
+  return radius;
+}
+
+/** 조향 한계까지 꺾어도 합동기와 그 폭발이 닿는 몬스터를 불러온다. 단독기는 기존 폭을 유지한다. */
+export function shotCorridorHalf(data: GameData, stats: PartyStats, members: readonly ClassId[]): number {
+  const b = data.balance;
+  if (members.length < 2) return b.corridorHalf;
+  const spec = findUnion(members, data);
+  if (!spec) return b.corridorHalf;
+  const reach = relicReach(stats, unionReach(sizedUnion(spec, stats.union.size)));
+  return Math.max(b.corridorHalf, b.steer.limit + reach + fieldBody(data));
+}
 
 const EPS = 1e-9;
 const LANDMARK_PREFIX = 'landmark:';
@@ -71,9 +90,9 @@ export class RunSim {
     this.flying = [this.union ? 'union' : stats.main];
     this.sanctified = stats.active.includes('priest')
       ? this.ordered.filter((m) => m.demonic && !m.blocksRoad && m.d <= stats.priest.reach) : [];
-    let maxRadius = 0;
+    let maxRadius = this.union ? fieldBody(data) : 0;
     for (const m of monsters) maxRadius = Math.max(maxRadius, m.radius);
-    const radius = Math.max(stats.mage.radius, data.balance.fireArrowRadius, this.union ? unionReach(this.union) : 0);
+    const radius = Math.max(stats.mage.radius, this.union ? unionReach(sizedUnion(this.union, stats.union.size)) : 0);
     this.margin = relicReach(stats, radius) + maxRadius;
   }
 
@@ -211,10 +230,4 @@ export class RunSim {
       castle: !castle || castle.hp >= castle.maxHp ? undefined : castle.alive ? 'hit' : 'fallen',
     };
   }
-}
-
-const SPECIAL_TYPES = new Set(['demonLord', 'gatekeeper', 'barrier', 'humanCastle']);
-/** 일반 몬스터(마당 손님·들판 무리)가 아닌 대상. 골드 통계를 나눌 때만 쓴다. */
-function isSpecial(m: Monster | undefined): boolean {
-  return !!m && (!!m.boss || m.blocksRoad || SPECIAL_TYPES.has(m.type) || /^(landmark|ward|wonder|lord|castle)/.test(m.key));
 }

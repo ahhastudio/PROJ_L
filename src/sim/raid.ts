@@ -11,6 +11,7 @@ import { monsterGold, monsterHp } from './spawn';
 import { CLASS_ORDER } from './types';
 import { unionReach } from './union-moves';
 import { findUnion } from './unions';
+import { NO_DEVICE, clockSpec, fanSpec, pillowSpec, sprinklerSpec, type DeviceStats } from './devices';
 import type { ClassId, FoeId, GameData, ItemId, Placeable, RaidLayout, Launch, Monster, PartyStats, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
 
 const EPS = 1e-9;
@@ -40,15 +41,15 @@ interface Pillow { tx: number; ty: number; t: number; T: number; }
 
 interface Scheduled { cls: ShotClass; launch: Launch; stats: PartyStats; union?: UnionSpec; }
 
-/** index번째(0부터) 습격의 마릿수, 몇 마리 몫인지, 체력 배율, 갈래 수. 네 번 뒤로는 끝없이 세진다. */
+/** index번째(0부터) 습격의 마릿수, 몇 마리 몫인지, 체력 배율, 갈래 수. 마지막 난이도 이후에도 물량과 체력이 늘어난다. */
 export function raidSize(index: number, data: GameData): { tier: number; count: number; budget: number; hpFactor: number; streams: number } {
   const r = data.balance.raid;
-  const tier = Math.min(index, r.counts.length - 1);
-  const extra = index - tier;
+  const tier = Math.min(index, r.difficulty.length - 1);
+  const extra = index - tier, stage = r.difficulty[tier];
   return {
-    tier, budget: r.budget[tier], streams: r.streams[tier],
-    count: Math.min(r.countCap, Math.round(r.counts[tier] * r.endlessCount ** extra)),
-    hpFactor: r.hpFactors[tier] * r.endlessHp ** extra,
+    tier, budget: stage.budget, streams: stage.streams,
+    count: Math.min(r.countCap, Math.round(stage.count * r.countGrowth ** extra)),
+    hpFactor: stage.hpFactor * r.hpGrowth ** extra,
   };
 }
 
@@ -97,7 +98,10 @@ export class RaidSim {
   /** 나온 소파마다 막고 있는 칸 */
   private readonly runs = new Map<string, number[]>();
   /** 몬스터마다 젖은 채로 남은 초 */
-  private wetLeft: Float32Array | null = null;
+  /** 스프링클러 감속이 남은 초(몬스터 id별) */
+  private chillLeft: Float32Array | null = null;
+  /** 이번 틱의 장치 공통 강화(HUD 타이머도 읽는다) */
+  private device: DeviceStats = NO_DEVICE;
   /** 지난 단계의 몬스터 위치(베개가 앞질러 노리는 데 쓴다) */
   private readonly lastX: Float64Array;
   private readonly lastY: Float64Array;
@@ -127,7 +131,8 @@ export class RaidSim {
     const order = foe ? data.balance.foes[foe] : null;
     const size = order ? { ...order, tier: 0, budget: order.budget ?? order.count, hpFactor: order.hp } : raidSize(raidIndex, data);
     if (flood?.count) size.count = flood.count;
-    const gate = order ? order.r : data.zones.gatekeepers[size.tier];
+    const stage = r.difficulty[size.tier];
+    const gate = order ? order.r : data.zones.gatekeepers[stage.gateIndex];
     const types = order ? [order.type] : data.zones.zones.find((z) => z.from === gate)!.types;
     const share = size.budget / size.count;
     const bearing = flood?.bearing ?? (order ? Math.atan2(order.from[0], order.from[1]) : rng.range(0, 2 * Math.PI));
@@ -166,7 +171,7 @@ export class RaidSim {
         radius, height, demonic: false, blocksRoad: false, alive: true, burned: false, boss: true,
       });
     }
-    this.leakLimit = Math.max(1, size.count * r.leakShare);
+    this.leakLimit = Math.max(1, size.count * (order ? r.leakShare : stage.leakShare ?? r.leakShare));
     this.horde = new FloodHorde(this.monsters, this.grid);
     const grunts = this.monsters.filter(m => !m.boss);
     this.unitHp = grunts.reduce((a, m) => a + m.maxHp, 0) / Math.max(1, grunts.length);
@@ -408,8 +413,8 @@ export class RaidSim {
     this.dropFinished();
     const items = stats.items ?? NO_ITEMS;
     if (!this.present) this.equip([...stats.active, ...ownedInstances(items)], items);
-    // 이번 틱의 모든 피해보다 먼저 적신다
-    this.soak(items.sprinkler, dt);
+    this.device = stats.device ?? NO_DEVICE;
+    const chill = this.chill(items.sprinkler, dt);
     this.relics.tick(dt, this.projectiles, stats, out);
 
     // 들판용 사거리가 습격 맵을 넘어가도 성역은 방어선 안에서만 작동한다.
@@ -429,11 +434,10 @@ export class RaidSim {
     this.itemShots(items, stats, dt, out);
 
     const slow = companions(stats).includes('priest') ? this.pos.priest : null;
-    const breeze = this.breeze(items.fan);
     if (items.pillow) for (const m of this.monsters) { this.lastX[m.id] = m.wx; this.lastY[m.id] = m.wy; }
     this.horde.step(dt, this.time, (m) => {
       let v = slow && (m.wx-slow.x)**2 + (m.wy-slow.y)**2 < r.slowRadius**2 ? r.walkSpeed * r.slowFactor : r.walkSpeed;
-      if (breeze && breeze.has(m)) v *= breeze.slow;
+      if (chill && this.chillLeft![m.id] > 0) v *= chill;
       return v;
     });
     // 울타리: 실패하게 될 마릿수가 fenceSeconds × fence초 동안 갉아야 무너진다
@@ -448,7 +452,7 @@ export class RaidSim {
         const k = b.yardRadius / Math.max(m.d, 0.01);
         m.wx *= k; m.wy *= k; m.d = b.yardRadius;
         this.gnawed += m.boss ? dt * this.leakLimit : dt;
-        if (!m.boss) m.hp -= m.maxHp * stats.house.spikes * dt * (m.wet ?? 1);
+        if (!m.boss) m.hp -= m.maxHp * stats.house.spikes * dt;
         if (m.hp <= 0) killMonster(m, stats.main, stats, out);
         continue;
       }
@@ -484,74 +488,119 @@ export class RaidSim {
     return out;
   }
 
-  /** 베개 대포와 자명종. */
+  /** 베개 곡사포, 자명종, 선풍기 게틀링. */
   private itemShots(items: Record<ItemId, number>, stats: PartyStats, dt: number, out: SimEvent[]): void {
-    const I = this.data.balance.raid.items;
+    const I = this.data.balance.raid.items, d = this.device;
+    const P = pillowSpec(I, items.pillow, d);
     for (let n = 0; n < copies(items.pillow); n++) {
       const g = this.gearOf(instanceKey('pillow', n), n), at = this.pos[instanceKey('pillow', n)];
       g.wait -= dt;
       if (g.wait > 0) continue;
-      let best: Monster | null = null, bd = I.pillow.range;
+      // 곡사포라 바로 앞(minRange 안)은 못 쏜다
+      let best: Monster | null = null, bd = P.range;
       for (const m of this.monsters) {
         if (!m.alive || m.queued) continue;
-        const d = Math.hypot(m.wx - at.x, m.wy - at.y);
-        if (d < bd && !this.covered(at.x, at.y, m)) { bd = d; best = m; }
+        const dist = Math.hypot(m.wx - at.x, m.wy - at.y);
+        if (dist < bd && dist >= P.minRange && !this.covered(at.x, at.y, m)) { bd = dist; best = m; }
       }
       if (!best) { g.wait = 0; continue; }
       // 몬스터가 지난 걸음대로 계속 걸으면 베개가 떨어질 때 설 자리를 노린다
       const vx = (best.wx - this.lastX[best.id]) / Math.max(dt, 1e-6), vy = (best.wy - this.lastY[best.id]) / Math.max(dt, 1e-6);
-      let tx = best.wx, ty = best.wy, T = bd / I.pillow.speed;
+      let tx = best.wx, ty = best.wy, T = bd / P.speed;
       for (let k = 0; k < 2; k++) {
         tx = best.wx + vx * T;
         ty = best.wy + vy * T;
-        T = Math.hypot(tx - at.x, ty - at.y) / I.pillow.speed;
+        T = Math.hypot(tx - at.x, ty - at.y) / P.speed;
       }
       const angle = Math.atan2(tx - at.x, ty - at.y);
       const limit = this.shotLimit(at.x, at.y, angle);
-      if (limit < T * I.pillow.speed) {
+      if (limit < T * P.speed) {
         tx = at.x + Math.sin(angle) * limit;
         ty = at.y + Math.cos(angle) * limit;
-        T = limit / I.pillow.speed;
+        T = limit / P.speed;
       }
       this.pillows.push({ tx, ty, t: 0, T });
       out.push({ type: 'item', item: 'pillow', n, act: 'shot', x: at.x, y: at.y, tx, ty, t: T });
-      g.wait += I.pillow.interval;
+      g.wait += P.interval;
     }
     for (let i = this.pillows.length - 1; i >= 0; i--) {
       const p = this.pillows[i];
       if ((p.t += dt) < p.T) continue;
       this.pillows.splice(i, 1);
-      this.blast('pillow', p.tx, p.ty, I.pillow.radius, I.pillow.share + I.pillow.shareLevel * (items.pillow - 1), stats, out);
+      this.blast('pillow', p.tx, p.ty, P.radius, P.share, stats, out);
     }
+    const C = clockSpec(I, items.clock, d);
     for (let n = 0; n < copies(items.clock); n++) {
       const g = this.gearOf(instanceKey('clock', n), n), at = this.pos[instanceKey('clock', n)];
       if (g.rest > 0) g.rest -= dt;
       else if (g.ring >= 0) {
         if ((g.ring -= dt) <= 0) {
           g.ring = -1;
-          g.rest = I.clock.rest;
-          this.blast('clock', at.x, at.y, I.clock.radius, I.clock.share + I.clock.shareLevel * (items.clock - 1), stats, out, n);
+          g.rest = C.rest;
+          this.blast('clock', at.x, at.y, C.radius, C.share, stats, out, n);
         }
-      } else if (this.monsters.some(m => m.alive && Math.hypot(m.wx - at.x, m.wy - at.y) < I.clock.trigger)) {
-        g.ring = I.clock.delay;
+      } else if (this.monsters.some(m => m.alive && Math.hypot(m.wx - at.x, m.wy - at.y) < C.trigger)) {
+        g.ring = C.delay;
         out.push({ type: 'item', item: 'clock', n, act: 'ring', x: at.x, y: at.y });
+      }
+    }
+    const F = fanSpec(I, items.fan, d);
+    for (let n = 0; n < copies(items.fan); n++) {
+      const key = instanceKey('fan', n), g = this.gearOf(key, n), at = this.pos[key];
+      g.wait -= dt;
+      // 간격이 틱보다 짧으면 한 틱에 여러 발
+      while (g.wait <= 0) {
+        if (!this.gatling(at, this.facingOf(key), F, stats, out, n)) { g.wait = 0; break; }
+        g.wait += F.interval;
       }
     }
   }
 
-  /** 스프링클러: 둘레 안의 몬스터를 적신다. 젖은 몬스터는 모든 피해를 더 받고, 벗어나도 linger초 동안 젖어 있다. 여러 대가 겹쳐도 한 번. */
-  private soak(level: number, dt: number): void {
-    if (level <= 0 && !this.wetLeft) return;
-    const S = this.data.balance.raid.items.sprinkler, left = this.wetLeft ??= new Float32Array(this.monsters.length);
-    const radius = S.radius + S.radiusLevel * (level - 1), mult = 1 + S.bonus + S.bonusLevel * (level - 1);
+  /** 게틀링 한 발: 부채꼴 안의 가장 가까운 적을 노리고, 그 방향 직선에서 가까운 순서로 hits마리를 맞힌다. 쏠 적이 없으면 false. */
+  private gatling(at: { x: number; y: number }, facing: number, F: ReturnType<typeof fanSpec>, stats: PartyStats, out: SimEvent[], n: number): boolean {
+    const ux = Math.sin(facing), uy = Math.cos(facing), cos = Math.cos(F.half);
+    let best: Monster | null = null, bd = F.range;
+    for (const m of this.monsters) {
+      if (!m.alive || m.queued) continue;
+      const dx = m.wx - at.x, dy = m.wy - at.y, dist = Math.hypot(dx, dy);
+      if (dist >= bd || (dist > 1 && (dx * ux + dy * uy) / dist < cos) || this.covered(at.x, at.y, m)) continue;
+      bd = dist; best = m;
+    }
+    if (!best) return false;
+    const dist = Math.max(bd, 1e-6), ax = (best.wx - at.x) / dist, ay = (best.wy - at.y) / dist;
+    const line: { m: Monster; along: number }[] = [];
+    for (const m of this.monsters) {
+      if (!m.alive || m.queued) continue;
+      const dx = m.wx - at.x, dy = m.wy - at.y, along = dx * ax + dy * ay;
+      if (along <= 0 || along > F.range || Math.abs(dx * ay - dy * ax) > F.width + m.radius || this.covered(at.x, at.y, m)) continue;
+      line.push({ m, along });
+    }
+    line.sort((a, b) => a.along - b.along);
+    const hit = line.slice(0, F.hits), damage = this.unitHp * F.share;
+    for (const { m } of hit) {
+      m.hp -= damage;
+      if (m.hp <= 0) killMonster(m, stats.main, stats, out);
+    }
+    const end = hit.length ? hit[hit.length - 1].along : bd;
+    out.push({ type: 'item', item: 'fan', n, act: 'shot', x: at.x, y: at.y, tx: at.x + ax * end, ty: at.y + ay * end, t: 0 });
+    return true;
+  }
+
+  /** 스프링클러: 둘레 안의 몬스터는 느리게 걷고, 벗어나도 linger초 동안 느리다. 여러 대가 겹쳐도 한 번. 감속 배율(없으면 null)을 돌려준다. */
+  private chill(level: number, dt: number): number | null {
+    if (level <= 0) return null;
+    const S = sprinklerSpec(this.data.balance.raid.items, level, this.device), left = this.chillLeft ??= new Float32Array(this.monsters.length);
     const at = Array.from({ length: copies(level) }, (_, n) => this.pos[instanceKey('sprinkler', n)]);
     for (const m of this.monsters) {
       if (!m.alive) continue;
-      if (!m.queued && at.some(p => (m.wx - p.x) ** 2 + (m.wy - p.y) ** 2 <= radius * radius)) left[m.id] = S.linger;
+      if (!m.queued && at.some(p => (m.wx - p.x) ** 2 + (m.wy - p.y) ** 2 <= S.radius * S.radius)) left[m.id] = S.linger;
       else if (left[m.id] > 0) left[m.id] -= dt;
-      m.wet = left[m.id] > 0 ? mult : undefined;
     }
+    return S.slow;
   }
+
+  /** 스프링클러 감속 중인가(테스트·연출용). */
+  chilled(m: Monster): boolean { return (this.chillLeft?.[m.id] ?? 0) > 0; }
 
   /** 소파 충돌 연출용. 기존 격자의 밀도만 읽고 무리를 다시 순회하지 않는다. */
   raidersAt(x: number, y: number): number {
@@ -561,9 +610,10 @@ export class RaidSim {
   /** HUD는 이미 진행 중인 대기 시간만 읽는다. 아직 적이 없으면 준비 상태다. */
   itemTimer(item: 'pillow' | 'clock', n: number) {
     const g = this.gear.get(instanceKey(item, n)), items = this.data.balance.raid.items;
-    if (item === 'pillow') return { left: g?.wait ?? .5 + n * items.pillow.interval / 3, total: items.pillow.interval };
-    if (g && g.ring >= 0) return { left: g.ring, total: items.clock.delay, ringing: true };
-    return { left: Math.max(0, g?.rest ?? 0), total: items.clock.rest };
+    if (item === 'pillow') { const P = pillowSpec(items, 1, this.device); return { left: g?.wait ?? .5 + n * P.interval / 3, total: P.interval }; }
+    const C = clockSpec(items, 1, this.device);
+    if (g && g.ring >= 0) return { left: g.ring, total: C.delay, ringing: true };
+    return { left: Math.max(0, g?.rest ?? 0), total: C.rest };
   }
 
   /** 복사본의 상태. 베개 대포는 서로 어긋나게 쏘기 시작한다. */
@@ -578,29 +628,11 @@ export class RaidSim {
     const damage = this.unitHp * share;
     for (const m of this.monsters) {
       if (!m.alive || m.queued || Math.hypot(m.wx - x, m.wy - y) > radius + m.radius || this.covered(x, y, m)) continue;
-      m.hp -= damage * (m.wet ?? 1);
+      m.hp -= damage;
       if (m.hp <= 0) killMonster(m, stats.main, stats, out);
     }
     this.horde.shove(x, y, radius + 2, this.data.balance.raid.knock, m => this.covered(x, y, m));
     out.push({ type: 'item', item, n, act: 'blast', x, y, radius });
-  }
-
-  /** 선풍기 바람: 선풍기마다 바라보는 쪽으로 퍼지는 부채꼴. 그 안의 몬스터는 slow배로 걷는다(여러 대가 겹쳐도 한 번만). */
-  private breeze(level: number): { has(m: Monster): boolean; slow: number } | null {
-    if (level <= 0) return null;
-    const F = this.data.balance.raid.items.fan;
-    const range = F.range + F.rangeLevel * (level - 1), cos = Math.cos(F.half);
-    const fans = Array.from({ length: copies(level) }, (_, n) => {
-      const key = instanceKey('fan', n), at = this.pos[key], f = this.facingOf(key);
-      return { at, ux: Math.sin(f), uy: Math.cos(f) };
-    });
-    return {
-      slow: Math.max(0.1, F.slow - F.slowLevel * (level - 1)),
-      has: (m) => fans.some(({ at, ux, uy }) => {
-        const dx = m.wx - at.x, dy = m.wy - at.y, d = Math.hypot(dx, dy);
-        return d < range && (d < 1 || (dx * ux + dy * uy) / d > cos);
-      }),
-    };
   }
 
   /** 우두머리를 잡았나. */
@@ -696,7 +728,7 @@ export class RaidSim {
     // 합동기는 신수가 떼를 뚫고 달리는 것이 보이게 늦춘다
     const stats = p.union ? { ...party, flightSpeed: Math.min(party.flightSpeed, b.raid.unionSpeed) } : party;
     const slack = 1.5 * b.raid.walkSpeed * dt;
-    const blast = relicReach(party, Math.max(b.fireArrowRadius, stats.mage.radius, p.union ? unionReach(p.union) : 0)) + 5;
+    const blast = relicReach(party, Math.max(stats.mage.radius, p.union ? unionReach(p.union) : 0)) + 5;
     const half = (p.union ? p.union.halfWidth : stats[p.cls as ClassId].halfWidth * (p.giant ?? 1)) + blast;
     const from = p.d - slack - blast, to = p.d + stats.flightSpeed * (p.union?.move?.speed ?? 1) * dt + blast;
     const s = Math.sin(p.bearing), c = Math.cos(p.bearing);

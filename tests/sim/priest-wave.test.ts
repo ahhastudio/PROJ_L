@@ -35,12 +35,9 @@ describe('priest light wave', () => {
     expect(out.find((e) => e.type === 'kill')).toMatchObject({ by: 'priest' });
   });
 
-  it('hurts the demonic demonMult times as much, stacking with the burned bonus', () => {
+  it('hurts the demonic demonMult times as much', () => {
     expect(wave(mk(150)).m.hp).toBe(50);
     expect(wave(mk(250, { demonic: true })).m.hp).toBe(50);
-    const s = stats();
-    s.combo = { ...s.combo, shatter: 0.5 };
-    expect(wave(mk(350, { demonic: true, burned: true }), s).m.hp).toBe(50);
   });
 
   it('reaches halfWidth plus the monster radius sideways', () => {

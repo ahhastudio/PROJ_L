@@ -1,0 +1,20 @@
+// 없앤 노드의 값: 예전 저장에서 이 노드들에 쓴 골드를 돌려줄 때만 쓴다(2026-12 합동기·연계 노드 정리).
+export const RETIRED_NODES: readonly { id: string; maxLevel: number; baseCost: number; costGrowth: number }[] = [
+  { id: 'combo_holy', maxLevel: 5, baseCost: 60000, costGrowth: 2.65 },
+  { id: 'combo_holy2', maxLevel: 4, baseCost: 400000, costGrowth: 2.85 },
+  { id: 'combo_shatter', maxLevel: 5, baseCost: 15000, costGrowth: 2.65 },
+  { id: 'combo_shatter2', maxLevel: 5, baseCost: 200000, costGrowth: 2.85 },
+  { id: 'combo_fire', maxLevel: 5, baseCost: 10000, costGrowth: 2.65 },
+  { id: 'combo_fire2', maxLevel: 5, baseCost: 150000, costGrowth: 2.85 },
+  { id: 'u_sword_archer', maxLevel: 5, baseCost: 2000, costGrowth: 2.65 },
+  { id: 'u_sword_mage', maxLevel: 5, baseCost: 6000, costGrowth: 2.65 },
+  { id: 'u_sword_priest', maxLevel: 5, baseCost: 30000, costGrowth: 2.65 },
+  { id: 'u_archer_mage', maxLevel: 5, baseCost: 8000, costGrowth: 2.65 },
+  { id: 'u_archer_priest', maxLevel: 5, baseCost: 40000, costGrowth: 2.65 },
+  { id: 'u_mage_priest', maxLevel: 5, baseCost: 60000, costGrowth: 2.65 },
+  { id: 'u_sword_archer_mage', maxLevel: 5, baseCost: 25000, costGrowth: 2.65 },
+  { id: 'u_sword_archer_priest', maxLevel: 5, baseCost: 90000, costGrowth: 2.65 },
+  { id: 'u_sword_mage_priest', maxLevel: 5, baseCost: 120000, costGrowth: 2.65 },
+  { id: 'u_archer_mage_priest', maxLevel: 5, baseCost: 150000, costGrowth: 2.65 },
+  { id: 'u_sword_archer_mage_priest', maxLevel: 5, baseCost: 400000, costGrowth: 2.65 },
+];

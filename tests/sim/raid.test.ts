@@ -23,7 +23,6 @@ function mkStats(active: ClassId[], over: Partial<PartyStats> = {}): PartyStats 
     archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 2, radius: 4, cost: 6 },
     priest: { reach: 0, powerSave: 0.25, demonDps: 0, power: 100, halfWidth: 3, demonMult: 1, range: 1e5 },
-    combo: { holyBlade: 0, fireArrow: 0, shatter: 0 },
     union: { power: 1, cooldownMult: 1 },
     house: { hp: 1, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 },
     ...over,
@@ -38,28 +37,31 @@ function run(sim: RaidSim, stats: PartyStats, seconds = 200): SimEvent[] {
 }
 /** 작은 습격(단위 테스트용). 전체 체력과 누수 한도는 마릿수에 비례해 같다. */
 const N = 3000;
+const firstLeakLimit = N * (r.difficulty[0].leakShare ?? r.leakShare);
 const mk = (index: number, seed: number, over: { count?: number; map?: string; bearing?: number; mirror?: boolean } = {}) =>
   new RaidSim(data, index, seed, null, undefined, undefined, { count: N, ...over });
 const cellOf = (sim: RaidSim, x: number, y: number) => { const l = sim.grid.local(x, y); return sim.grid.index(l.x, l.d); };
 const launches = (es: SimEvent[]) => es.flatMap((e) => (e.type === 'launch' ? [e.cls] : []));
 
 describe('습격의 크기', () => {
-  it('네 번은 counts 그대로, 그 뒤로는 점점 많아지되 countCap까지', () => {
-    r.counts.forEach((n, i) => expect(raidSize(i, data).count).toBe(n));
-    expect(raidSize(4, data).count).toBe(Math.min(r.countCap, Math.round(r.counts[3] * r.endlessCount)));
+  it('난이도별 규모를 적용하고 이후 물량은 countCap까지 증가한다', () => {
+    const n = r.difficulty.length, last = r.difficulty[n - 1];
+    r.difficulty.forEach(({ count }, i) => expect(raidSize(i, data).count).toBe(count));
+    expect(raidSize(n, data).count).toBe(Math.min(r.countCap, Math.round(last.count * r.countGrowth)));
     expect(raidSize(50, data).count).toBe(r.countCap);
-    expect(raidSize(5, data).hpFactor).toBeCloseTo(r.hpFactors[3] * r.endlessHp ** 2, 6);
+    expect(raidSize(n + 1, data).hpFactor).toBeCloseTo(last.hpFactor * r.hpGrowth ** 2, 6);
   });
 
   it('몬스터 하나의 체력·골드는 budget 마리 몫을 마릿수로 나눈 것', () => {
-    data.zones.gatekeepers.forEach((gate, i) => {
+    r.difficulty.forEach((stage, i) => {
+      const gate = data.zones.gatekeepers[stage.gateIndex];
       const sim = new RaidSim(data, i, 3);
-      expect(sim.monsters).toHaveLength(r.counts[i]);
-      const share = r.budget[i] / r.counts[i];
+      expect(sim.monsters).toHaveLength(stage.count);
+      const share = stage.budget / stage.count;
       const zone = data.zones.zones.find((z) => z.from === gate)!;
       for (const m of sim.monsters.slice(0, 50)) {
         expect(zone.types).toContain(m.type);
-        expect(m.maxHp).toBeCloseTo(monsterHp(m.type, gate, data) * r.hpFactors[i] * share, 6);
+        expect(m.maxHp).toBeCloseTo(monsterHp(m.type, gate, data) * stage.hpFactor * share, 6);
         expect(m.gold).toBeCloseTo(monsterGold(m.type, gate, data) * share, 6);
       }
     });
@@ -73,7 +75,7 @@ describe('습격의 크기', () => {
 
 describe('물결', () => {
   it('먼 쪽 웅덩이와 길의 빈 땅에서 출발하고, 모두 집까지 이어진다', () => {
-    r.counts.forEach((_, i) => {
+    r.difficulty.forEach((_, i) => {
       const sim = mk(i, 5);
       for (const m of sim.monsters) {
         const at = sim.grid.local(m.wx, m.wy), c = sim.grid.index(at.x, at.d);
@@ -142,7 +144,7 @@ describe('이기고 지기', () => {
     const es = run(sim, mkStats(['sword']));
     expect(sim.outcome).toBe('fail');
     const leaks = es.filter((e) => e.type === 'raidLeak').length;
-    expect(leaks).toBeGreaterThanOrEqual(N * r.leakShare);
+    expect(leaks).toBeGreaterThanOrEqual(firstLeakLimit);
     expect(sim.house).toBe(0);
     expect(es.filter((e) => e.type === 'raidBreach')).toHaveLength(1);
     expect(es[es.length - 1]).toEqual({ type: 'finished' });
@@ -153,7 +155,7 @@ describe('이기고 지기', () => {
     const sim = mk(0, 1);
     sim.monsters.slice(0, 5).forEach((m) => { m.wx = 0; m.wy = b.yardRadius; });
     run(sim, wide(), 0.1);
-    expect(sim.house).toBeCloseTo(1 - 5 / (N * r.leakShare), 6);
+    expect(sim.house).toBeCloseTo(1 - 5 / firstLeakLimit, 6);
     // 장애물 안쪽까지 다가온 적을 한 번에 정리한다.
     for (const m of sim.monsters) if (m.alive) { m.wx = Math.sin(sim.bearing) * 25; m.wy = Math.cos(sim.bearing) * 25; }
     sim.fire(wide(), FULL(sim.bearing));
@@ -234,7 +236,7 @@ describe('집 업그레이드', () => {
     sim.monsters.forEach((m, i) => { if (i < n) { m.wx = Math.sin(i) * b.yardRadius; m.wy = Math.cos(i) * b.yardRadius; } });
     return sim;
   };
-  const limit = N * r.leakShare;
+  const limit = firstLeakLimit;
 
   it('벽이 튼튼할수록 같은 수가 새어도 덜 어질러진다', () => {
     const sim = atDoor(5);

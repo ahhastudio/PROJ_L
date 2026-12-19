@@ -145,18 +145,66 @@ describe('습격 물건', () => {
     expect(run(sim, stats, 2).some(e => e.type === 'item' && e.act === 'ring')).toBe(false);
   });
 
-  it('선풍기 바람 속의 몬스터는 느리게 걷는다', () => {
-    const walked = (level: number) => {
+  it('선풍기 게틀링은 바라보는 쪽의 적을 빠르게 쏘아 깎는다', () => {
+    const sim = raid(0, 3);
+    const at = toward(sim, 'fan', 12);
+    const m = lone(sim, at.x, at.y);
+    m.hp = m.maxHp = 1e9;
+    const shots = run(sim, kit({ fan: 1 }), 1.5).filter(e => e.type === 'item' && e.item === 'fan' && e.act === 'shot');
+    // 첫 발은 0.5초 뒤, 그다음은 interval마다(적이 선풍기를 지나쳐 등 뒤로 가기 전까지)
+    expect(shots.length).toBeGreaterThanOrEqual(5);
+    expect(m.hp).toBeLessThan(1e9);
+  });
+
+  it('선풍기는 등 뒤의 적은 쏘지 않는다', () => {
+    const sim = raid(0, 3);
+    const f = sim.positionOf('fan'), facing = sim.facingOf('fan');
+    lone(sim, f.x - Math.sin(facing) * 10, f.y - Math.cos(facing) * 10).hp = 1e9;
+    expect(run(sim, kit({ fan: 1 }), 0.5).some(e => e.type === 'item' && e.item === 'fan')).toBe(false);
+  });
+
+  it('관통 강화만큼 한 줄로 선 적을 더 맞힌다', () => {
+    const hit = (pierce: number) => {
+      const sim = raid(0, 3);
+      const f = sim.positionOf('fan'), facing = sim.facingOf('fan');
+      sim.monsters.forEach((m, i) => {
+        m.alive = i < 4;
+        m.wx = f.x + Math.sin(facing) * (8 + 2 * i); m.wy = f.y + Math.cos(facing) * (8 + 2 * i);
+        m.hp = m.maxHp = 1e9;
+      });
+      const stats = kit({ fan: 1 });
+      stats.device = { ...stats.device!, pierce };
+      // 첫 발만
+      for (let i = 0; i < 40 && !sim.monsters.slice(0, 4).some(m => m.hp < 1e9); i++) sim.step(stats, DT);
+      return sim.monsters.slice(0, 4).filter(m => m.hp < 1e9).length;
+    };
+    expect(hit(0)).toBe(1);
+    expect(hit(2)).toBe(3);
+  });
+
+  it('베개 곡사포는 최소 사거리 안의 적은 쏘지 않는다', () => {
+    const sim = raid(0, 3);
+    const at = toward(sim, 'pillow', I.pillow.minRange - 4);
+    lone(sim, at.x, at.y).hp = 1e9;
+    expect(run(sim, kit({ pillow: 1 }), 0.5).some(e => e.type === 'item' && e.item === 'pillow')).toBe(false);
+  });
+
+  it('장치 위력·속도 강화가 피해와 발사 간격에 붙는다', () => {
+    const shots = (speed: number, power: number) => {
       const sim = raid(0, 3);
       const at = toward(sim, 'fan', 12);
       const m = lone(sim, at.x, at.y);
-      m.hp = 1e9;
-      const before = Math.hypot(m.wx, m.wy);
-      run(sim, kit({ fan: level }), 1);
-      return before - Math.hypot(m.wx, m.wy);
+      // 한 발 피해가 작아도 차감량의 유효 자릿수를 유지하면서 사격 내내 버티게 한다.
+      m.maxHp *= 100;
+      m.hp = m.maxHp;
+      const stats = kit({ fan: 1 });
+      stats.device = { ...stats.device!, speed, power };
+      const n = run(sim, stats, 2).filter(e => e.type === 'item' && e.item === 'fan').length;
+      return { n, lost: m.maxHp - m.hp };
     };
-    expect(walked(1)).toBeLessThan(walked(0) * 0.7);
-    expect(walked(5)).toBeLessThan(walked(1));
+    const base = shots(1, 1), fast = shots(0.5, 1), strong = shots(1, 2);
+    expect(fast.n).toBeGreaterThan(base.n * 1.7);
+    expect(strong.lost / base.lost).toBeCloseTo(2, 6);
   });
 });
 

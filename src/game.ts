@@ -1,3 +1,4 @@
+import { clockSpec, fanSpec, pillowSpec, sprinklerSpec } from './sim/devices';
 import { FLOOD_HZ, HALF as RAID_HALF, type FloodSetup } from './sim/flood';
 import { setLanguage, tr } from './i18n';
 // 게임 본체: 마당(걷기·조준·차지) → 판(기술 비행, 고정 간격 진행) → 결과 → 스킬트리 → 마당, 그리고 마당 ↔ 스킬트리.
@@ -45,7 +46,7 @@ import { WONDER_PREFIX, corridorMonsters, normBearing, toWorld } from './sim/fie
 import { TrailReveal } from './trail-reveal';
 import { timeScale } from './sim/pacing';
 import { REGIONS, playerLevel, regionName } from './sim/regions';
-import { applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidReady, setMain } from './sim/progress';
+import { applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidReady, setMain, tickRaid } from './sim/progress';
 import { projectileHeight, shotLife } from './sim/projectiles';
 import { Rng } from './sim/rng';
 import { RaidSim } from './sim/raid';
@@ -58,7 +59,7 @@ import { PlaceRing, type Arc } from './render/place-ring';
 import { bearingTo, handleSpot, spinBy } from './ui/raid-place-view';
 import { HordeView } from './render/horde-view';
 import { RaidItemsView } from './render/raid-items';
-import { RunSim } from './sim/run';
+import { RunSim, shotCorridorHalf } from './sim/run';
 import { MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from './sim/stats';
 import { classOf, copies, hasFacing, itemOf, ownedInstances } from './sim/instances';
 import { CLASS_ORDER, ITEM_ORDER, type ClassId, type Placeable, type FoeId, type LandmarkDef, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
@@ -446,7 +447,6 @@ export class Game {
     this.bindRaidZoom();
     this.progress = loadProgress(this.kv, this.data);
     this.reportAchievements();
-    this.raidHeld = !!this.progress.foePending;
     if (opts.flood) {
       this.progress.runs = 4 + opts.flood.variant;
       this.progress.foePending = opts.flood.foe;
@@ -697,6 +697,7 @@ export class Game {
     this.blackoutLayer.update(this.blackout);
     const mode = this.flow.mode;
     if (mode === 'tree') return;          // 트리가 열린 동안 게임은 멈춘다(집 정리 시간도)
+    if (mode === 'yard' || mode === 'run') tickRaid(this.progress, dt, this.data);
     this.fxDt = dt;
     this.updateLandmarks(dt);
     // 전장을 살펴보는 동안은 기한이 없다. 기다려서 재사용 대기·청소 시간을 줄이지 않는다.
@@ -905,6 +906,7 @@ export class Game {
   }
 
   private yardFrame(s: InputState, dt: number): void {
+    this.raidHeld = this.raidAvailable();
     if (this.stowed.length === 0 && this.raidHeld && !this.flow.charging) { this.startHeldRaid(); return; }
     if (s.openTree && !this.flow.charging) { this.openTree(); return; }
     const b = this.data.balance;
@@ -1160,8 +1162,9 @@ export class Game {
     this.visitors.onAttack(launch.ox, launch.oy, launch.bearing);
     const progress = { ...this.progress, landmarksDone };
     const reach = Math.max(220, stats.active.includes('priest') ? stats.priest.reach : 0);
+    const half = shotCorridorHalf(this.data, stats, members);
     const load = (from: number, until: number) => corridorMonsters(this.fieldSeed(), launch.ox, launch.oy,
-      launch.bearing, this.data, progress, from === 0 ? this.visitors.targets() : [], this.population, from, until);
+      launch.bearing, this.data, progress, from === 0 ? this.visitors.targets() : [], this.population, from, until, half);
     const sim = new RunSim(this.data, stats, load(0, reach), launch, members);
     sim.stream(reach, load);
     sim.relics.breakTerrain = this.effects.terrainFor(stats);
@@ -1952,12 +1955,14 @@ export class Game {
       this.raidItems.place(key, {
         ...at, facing,
         span: item === 'sofa' ? sim.sofaSpan(at.x, at.y, facing) ?? undefined : undefined,
-        radius: item === 'sprinkler' || item === 'fan' ? this.reachOf(key) : item === 'clock' ? items.clock.radius : undefined,
+        radius: item === 'sprinkler' || item === 'fan' ? this.reachOf(key) : item === 'clock' ? clockSpec(items, this.stats.items?.clock ?? 1, this.stats.device).radius : undefined,
         half: item === 'fan' ? items.fan.half : undefined,
       });
     }
   }
 
+  /** 마지막 게틀링 소리(습격 시계, 초) */
+  private fanSoundAt = -1;
   private readonly arcColor = new THREE.Color();
   /** 배치 중 끌고 있는 것과, 휠로 돌려 둔 방향 */
   private hovering: { key: Placeable; x: number; y: number; facing?: number } | null = null;
@@ -2129,10 +2134,11 @@ export class Game {
   private reachOf(key: Placeable): number {
     const r = this.data.balance.raid;
     const item = itemOf(key);
-    if (item === 'pillow') return r.items.pillow.range;
-    if (item === 'clock') return r.items.clock.trigger;
-    if (item === 'fan') return r.items.fan.range + r.items.fan.rangeLevel * Math.max(0, (this.stats.items?.fan ?? 1) - 1);
-    if (item === 'sprinkler') return r.items.sprinkler.radius + r.items.sprinkler.radiusLevel * Math.max(0, (this.stats.items?.sprinkler ?? 1) - 1);
+    const lv = item ? this.stats.items?.[item] ?? 1 : 0, d = this.stats.device;
+    if (item === 'pillow') return pillowSpec(r.items, lv, d).range;
+    if (item === 'clock') return clockSpec(r.items, lv, d).trigger;
+    if (item === 'fan') return fanSpec(r.items, lv, d).range;
+    if (item === 'sprinkler') return sprinklerSpec(r.items, lv, d).radius;
     if (item) return 0;
     return r.companionRange[key as ClassId];
   }
@@ -2264,6 +2270,8 @@ export class Game {
     if (e.type === 'item') {
       this.raidItems.onEvent(e, sim.time);
       if (e.act === 'ring') this.audio.play('warning', .3, 1.6);
+      // 게틀링은 초당 여러 발이라 소리는 0.09초에 한 번만
+      if (e.item === 'fan' && e.act === 'shot' && Math.abs(sim.time - this.fanSoundAt) >= .09) { this.fanSoundAt = sim.time; this.audio.play('tap', .12, 2.4); }
       if (e.act === 'blast') {
         this.horde.exploded(e.x, e.y, e.radius ?? 3);
         this.audio.play(e.item === 'clock' ? 'house' : 'hit', e.item === 'clock' ? .5 : .25, e.item === 'clock' ? 1.3 : 1.4);

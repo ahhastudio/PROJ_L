@@ -8,7 +8,6 @@ import { playerLevel } from '../sim/regions';
 import './tree.css';
 import './portrait.css';
 import { closedPath, wobbly } from './ink-shape';
-import { findUnion } from '../sim/unions';
 import { computeStats } from '../sim/stats';
 import { skillEmblem } from './skill-icons';
 import { ICON } from './hud';
@@ -37,15 +36,9 @@ export interface NodePlace { x: number; y: number; r: number; }
 export interface Bounds { minX: number; minY: number; maxX: number; maxY: number; }
 export interface Layout { positions: Record<string, NodePlace>; edges: { from: string; to: string }[]; bounds: Bounds; }
 
-/** 조합 하나의 합동기를 키우는 노드면 그 조합의 직업들. */
-function unionOf(def: NodeDef): readonly ClassId[] | null {
-  const id = def.effects.find((e) => /^union\.(sword|archer|mage|priest)/.test(e.stat))?.stat.slice('union.'.length);
-  return id ? id.split('_') as ClassId[] : null;
-}
-
 /** 직업 해금 노드와 뿌리(선행이 없는 노드)는 크게. */
 export function isBigNode(def: NodeDef): boolean {
-  return def.requires.length === 0 || unionOf(def) !== null || def.effects.some((e) => e.stat.startsWith('unlock.'));
+  return def.requires.length === 0 || def.effects.some((e) => e.stat.startsWith('unlock.'));
 }
 
 /** 지도에 쓰는 이름: 길면 줄이고 …를 붙인다. */
@@ -89,7 +82,7 @@ export function layoutNodes(nodes: NodeDef[]): Layout {
     bounds.maxX = Math.max(bounds.maxX, x + r + PAD);
     bounds.minY = Math.min(bounds.minY, y - r - PAD);
     bounds.maxY = Math.max(bounds.maxY, y + r + 48 + PAD);
-    if (!n.requiresAll) for (const from of n.requires) edges.push({ from, to: n.id });
+    for (const from of n.requires) edges.push({ from, to: n.id });
   }
   return { positions, edges, bounds };
 }
@@ -112,7 +105,7 @@ export function classifyNode(def: NodeDef, p: Progress, data: GameData): NodeSta
   const base = { level, maxLevel: def.maxLevel, bought: level >= 1 };
   if (level >= def.maxLevel) return { ...base, kind: 'maxed', cost: null, shortfall: 0, missing: [] };
   const cost = nodePrice(p, def, data);
-  if (!requirementsMet(p, def)) return { ...base, kind: 'locked', cost, shortfall: 0, missing: [...def.requires] };
+  if (!requirementsMet(p, def)) return { ...base, kind: 'locked', cost, shortfall: 0, missing: def.requires.filter(id => !p.levels[id]) };
   if (canBuy(p, def.id, data)) return { ...base, kind: 'affordable', cost, shortfall: 0, missing: [] };
   return { ...base, kind: 'too-expensive', cost, shortfall: cost - p.gold, missing: [] };
 }
@@ -144,8 +137,9 @@ const STAT_TEXT: Record<string, StatText> = {
   'house.tidy': { label: 'Cleanup time' }, 'house.tower': { label: 'Ally firing interval' },
   'item.pillow': { label: 'Pillow Cannon level' }, 'item.clock': { label: 'Alarm Clock level' }, 'item.fan': { label: 'Electric Fan level' },
   'item.sofa': { label: 'Sofa Barricade level' }, 'item.sprinkler': { label: 'Sprinkler level' },
-  'combo.holyBlade': { label: 'Blade power saved in sanctuary', unit: 'pct' }, 'combo.fireArrow': { label: 'Fire arrow explosion', unit: 'pct' },
-  'combo.shatter': { label: 'Extra damage to burned', unit: 'pct' },
+  'device.power': { label: 'Device damage', unit: 'pct' }, 'device.speed': { label: 'Device reload time', unit: 'pct' },
+  'device.range': { label: 'Device reach', unit: 'pct' }, 'device.pierce': { label: 'Fan pellets pierce' },
+  'union.size': { label: 'Team attack size' }, 'union.gold': { label: 'Team attack gold', unit: 'pct' },
 };
 const UNLOCK_NAME: Record<string, string> = { 'unlock.archer': 'Archer', 'unlock.mage': 'Mage', 'unlock.priest': 'Priest' };
 
@@ -172,7 +166,7 @@ export function describeEffects(def: NodeDef, level: number): string[] {
       const label = STAT_TEXT[e.stat]?.label ?? e.stat;
       return tr(maxed ? '{0} (max)' : '{0} (off → on)', tr(label));
     }
-    const st = unionOf(def) ? { label: 'This team attack', unit: 'pct' as const } : STAT_TEXT[e.stat] ?? { label: e.stat };
+    const st = STAT_TEXT[e.stat] ?? { label: e.stat };
     const at = (lv: number) => (e.op === 'add' ? amount(st, 'add', e.value * lv) : amount(st, 'mul', e.value ** lv));
     return maxed ? tr('{0} (max)', `${tr(st.label)} ${at(level)}`) : `${tr(st.label)} ${at(level)} → ${at(level + 1)}`;
   });
@@ -305,7 +299,7 @@ export class TreeModel {
     const hidden = s.kind === 'locked';
     let reason: string | null = null;
     if (s.kind === 'locked') {
-      reason = tr('Requires: {0}', s.missing.map(m => this.revealed(m) ? tr(this.def(m).name) : '???').join(tr(' or ')));
+      reason = tr('Requires: {0}', s.missing.map(m => this.revealed(m) ? tr(this.def(m).name) : '???').join(def.requiresAll ? ' + ' : tr(' or ')));
     } else if (s.kind === 'too-expensive') reason = tr('{0} more gold needed', formatCost(s.shortfall));
     else if (s.kind === 'maxed') reason = 'Max level';
     return {
@@ -676,12 +670,7 @@ export class TreeScreen {
       bindAria(b, cls === 'item' ? 'Defense items' : cls);
       b.addEventListener('click', () => {
         const available = this.model.data.nodes.filter(n => n.branch === cls && this.shown?.has(n.id));
-        // 별 단추는 가장 많은 용사가 모이는 합동기를 먼저 보여 준다.
-        const largest = cls === 'combo' ? available.reduce<NodeDef | undefined>((best, node) => {
-          const size = unionOf(node)?.length ?? 0;
-          return size > (best ? unionOf(best)!.length : 0) ? node : best;
-        }, undefined) : undefined;
-        const pick = largest ?? available.find(n => this.model.state(n.id).kind === 'affordable')
+        const pick = available.find(n => this.model.state(n.id).kind === 'affordable')
           ?? available.find(n => this.model.state(n.id).kind !== 'maxed') ?? available[0];
         if (pick) this.focusSkill(pick.id);
       });
@@ -817,23 +806,6 @@ export class TreeScreen {
     return box;
   }
 
-  private teamPicker(scroll: HTMLElement, selected: string): void {
-    const teams = this.model.data.nodes.filter(n => this.shown?.has(n.id) && unionOf(n));
-    const index = teams.findIndex(n => n.id === selected);
-    if (teams.length < 2 || index < 0) return;
-    const nav = el('div', 'tree-teams');
-    for (const step of [-1, 1]) {
-      const next = teams[(index + step + teams.length) % teams.length];
-      const btn = el('button', 'tree-btn', step < 0 ? '‹' : '›');
-      btn.type = 'button';
-      btn.setAttribute('aria-label', tr(next.name));
-      btn.addEventListener('click', () => this.focusSkill(next.id));
-      nav.append(btn);
-      if (step < 0) nav.append(el('b', '', tr('Teams  {0} / {1}', index + 1, teams.length)));
-    }
-    scroll.append(nav);
-  }
-
   private showUpgrades(scroll: HTMLElement): void {
     const options = this.model.data.nodes.map(def => ({ def, state: this.model.state(def.id) }))
       .filter(({ state }) => state.kind === 'affordable' || state.kind === 'too-expensive')
@@ -871,28 +843,17 @@ export class TreeScreen {
     const back = el('button', 'tree-back', '‹ All upgrades');
     back.type = 'button';
     back.addEventListener('click', () => { this.model.select(null); this.refresh(); });
-    const party = unionOf(def);
-    const team = party && findUnion(party, this.model.data);
     const badge = el('div', 'tree-badge ' + BRANCH_CLASS[def.branch]);
     if (d.kind !== 'locked') badge.append(skillEmblem(def.id));
     const names = el('div', 'tree-labels');
-    names.append(el('b', '', team ? tr('{0}P TEAM ATTACK', team.members.length) : def.branch === 'item' ? tr('DEFENSE') : def.branch.toUpperCase()),
+    names.append(el('b', '', def.branch === 'item' ? tr('DEFENSE') : def.branch.toUpperCase()),
       el('h2', 'tree-name', d.title));
     badge.append(names);
     scroll.append(back, badge);
-    if (team && d.kind !== 'locked') {
-      const members = el('div', 'tree-members');
-      for (const c of team.members) members.append(el('span', 'portrait portrait-' + c));
-      scroll.append(members);
-    }
     scroll.append(el('p', 'tree-desc', d.desc));
     const rows = el('dl', 'tree-rows');
     const row = (k: string, v: string) => { rows.append(el('dt', '', k), el('dd', '', v)); };
     row('Level', d.level);
-    if (team) {
-      row('Blast radius', `${team.blastRadius} m`);
-      if (team.move?.pulse) row('Shockwave', tr('Every {0} m', team.move.pulse.every));
-    }
     scroll.append(rows);
     if (d.effects.length > 0) {
       const ul = el('ul', 'tree-effects');
@@ -910,7 +871,6 @@ export class TreeScreen {
       }
     }
     if (d.reason) scroll.append(el('b', 'r-' + d.kind, d.reason));
-    if (team) this.teamPicker(scroll, d.id);
     this.panel.append(scroll);
     this.buyBtn.disabled = !d.canBuy;
     this.buyBtn.textContent = '';

@@ -6,7 +6,7 @@ import type { Game } from './game';
 /** 보여 줄 때의 강화(신수 넷과 4인 합동이 열려 있고, 한 번에 너무 멀리 가지 않는 정도). */
 const LEVELS: Record<string, number> = {
   sword_root: 1, sword_final: 5, archer_unlock: 1, archer_final: 5, mage_unlock: 1, mage_final: 5,
-  priest_unlock: 1, priest_noon: 5, common_charge: 4, u_sword_archer_mage_priest: 1,
+  priest_unlock: 1, priest_noon: 5, common_charge: 4,
 };
 /** 고블린 무리가 있는 쪽. */
 const BEARING = (324 * Math.PI) / 180;

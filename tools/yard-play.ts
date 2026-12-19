@@ -14,13 +14,13 @@ import { raidStory } from '../src/sim/landmark-events';
 import { timeScale } from '../src/sim/pacing';
 import { Population } from '../src/sim/population';
 import {
-  applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, nodeCost, raidReady,
+  applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, nodeCost, raidReady, tickRaid,
 } from '../src/sim/progress';
 import { RaidSim } from '../src/sim/raid';
 import { REGIONS, playerLevel } from '../src/sim/regions';
 import { launchBoost, ownedRelics } from '../src/sim/relics';
 import { Rng } from '../src/sim/rng';
-import { RunSim } from '../src/sim/run';
+import { RunSim, shotCorridorHalf } from '../src/sim/run';
 import { MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from '../src/sim/stats';
 import { UnionPick, castleAim, fourAwake, tickCooldowns } from '../src/sim/unions';
 import { corridorMonsters } from '../src/sim/field';
@@ -43,6 +43,9 @@ const TREE_SECONDS = 3;
 /** 빠른 습격(후보 선별용): 45초 만에 이긴 것으로 친다. 골드·동원 없음. */
 const QUICK_RAID_SECONDS = 45;
 const AUTO_NODES = new Set(['lazy_autofire', 'lazy_snooze', 'lazy_deepnap', 'lazy_sleepwalk']);
+/** 목표 지향 우선 노드: 자동화 + 동료 고용 + 신수 노드 첫 레벨('@1'). */
+const GOAL_NODES = (data: GameData) => new Set([...AUTO_NODES, 'archer_unlock', 'mage_unlock', 'priest_unlock',
+  ...Object.values(data.balance.union.beasts).map(id => id + '@1')]);
 
 export type Style = 'manual' | 'auto' | 'mixed';
 export type IncomePath = 'yard' | 'field' | 'chest' | 'boss' | 'landmark' | 'gems' | 'bestBonus' | 'regionBonus' | 'companion' | 'relicIncome' | 'raidKills' | 'raidBonus';
@@ -70,6 +73,10 @@ export interface PlayOptions {
   replay?: Input[];
   /** 초기 진행(없으면 새 게임). */
   progress?: Progress;
+  /** false면 자동화 노드를 먼저 사지 않는다(싼 것부터만). 자동·혼합의 기본은 자동화 우선. */
+  priority?: boolean;
+  /** 목표 지향: 동료 고용과 신수 노드 첫 레벨도 살 수 있으면 먼저 산다. */
+  goals?: boolean;
   /** 프레임마다 부른다(실험용 개입). */
   onFrame?: (play: YardPlay) => void;
 }
@@ -104,8 +111,6 @@ export class YardPlay {
   private readonly rng: Rng;
   private readonly dt: number;
   private holding = false;
-  /** 본편 raidHeld: 판 정산 때 습격이 준비돼 있으면 켜진다. 날던 공격이 다 끝나면 습격으로 간다. */
-  private raidHeld = false;
   private autoSinceManual = 0;
   private replayAt = 0;
   private lastBuyAt = 0;
@@ -154,8 +159,9 @@ export class YardPlay {
     const taken = this.flying.flatMap((x) => x.sim.result().landmarksKilled);
     const progress = { ...this.p, landmarksDone: [...this.p.landmarksDone, ...taken] };
     const reach = Math.max(220, stats.active.includes('priest') ? stats.priest.reach : 0);
+    const half = shotCorridorHalf(this.data, stats, members);
     const load = (from: number, until: number) => corridorMonsters(1, launch.ox, launch.oy, launch.bearing, this.data, progress,
-      from === 0 ? this.visitors.targets() : [], this.world, from, until);
+      from === 0 ? this.visitors.targets() : [], this.world, from, until, half);
     const sim = new RunSim(this.data, stats, load(0, reach), launch, members);
     sim.stream(reach, load);
     return sim;
@@ -181,8 +187,6 @@ export class YardPlay {
     if (result.demonLordKilled) this.mark('demonLord');
     if (tracked && bonus.newBest && !result.sealBlocked) this.advanceMenu(BEST_PANEL_SECONDS);
     this.refresh();
-    // 본편 leaveResult·settleStowed: 습격은 판이 정산될 때만 잡힌다(실패 뒤 곧바로 다시 오지 않는다)
-    this.raidHeld = this.raidAvailable();
   }
 
   private refresh(): void {
@@ -199,6 +203,8 @@ export class YardPlay {
     if (s.union.beasts?.length) this.mark('firstAwakening');
     if (fourAwake(s, CLASS_ORDER)) this.mark('beastsMax');
     if (ownedRelics(this.p, this.data).length > 0) this.mark('firstRelic');
+    if (this.p.sealSeen) this.mark('sealSeen');
+    if (this.p.bestDistance >= this.data.balance.roadLength) this.mark('castleReach');
   }
 
   private advanceMenu(sec: number): void { this.clocks.menu += sec; }
@@ -265,6 +271,7 @@ export class YardPlay {
   /** 모든 시계에 공통인 한 틱: 재사용 대기·집 정리·날아가는 공격. 마당 세계는 yardFrame만 움직인다. */
   private tick(dt: number, clock: Clock): number {
     this.clocks[clock] += dt;
+    if (clock === 'yard' || clock === 'run') tickRaid(this.p, dt, this.data);
     tickCooldowns(this.p, dt);
     this.flyingFrame(dt);
     if (stepCleanup(this.p, dt).ended) this.refresh();
@@ -305,7 +312,7 @@ export class YardPlay {
     this.visitors.step(dt, HERO_X, HERO_Y, this.aim, this.holding, this.companions.loafing);
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
     // 본편 raidHeld: 습격이 준비되면 자동 발사를 멈추고, 날던 공격이 다 끝나면 습격으로 간다
-    const auto = this.stats.autoFire && !this.p.autoFireOff && !this.raidHeld;
+    const auto = this.stats.autoFire && !this.p.autoFireOff && !this.raidAvailable();
     const edges = { charging: this.holding && !release, firePressed: false, fireReleased: release, fireCancelled: false };
     const shot = this.flow.yardFrame(edges, dt, this.aim, tune, auto, turned || joined, 0, this.stats.autoFireDelay, this.stats.autoCharge);
     if (release) this.holding = false;
@@ -404,7 +411,7 @@ export class YardPlay {
 
   /** 한 프레임. 마당이면 마당 프레임, 습격이 준비됐고 날아가는 공격이 없으면 습격. */
   frame(): void {
-    if (this.raidHeld && this.flying.length === 0 && !this.holding) { this.raidHeld = false; if (this.raidAvailable()) { this.raid(); return; } }
+    if (this.raidAvailable() && this.flying.length === 0 && !this.holding) { this.raid(); return; }
     const inputs = this.opts.replay ? this.replayInputs() : policy(this);
     for (const i of inputs) this.record.push(i);
     this.yardFrame(inputs);
@@ -481,12 +488,18 @@ function beastPath(p: Progress, data: GameData): Set<string> | null {
 }
 
 /** 살 수 있는 가장 싼 노드를 차례로 고른다(진행을 바꾸지 않고 복사본으로 계산). */
-export function shoppingList(p: Progress, data: GameData, skip?: ReadonlySet<string>): string[] {
+export function shoppingList(p: Progress, data: GameData, skip?: ReadonlySet<string>, first?: ReadonlySet<string>): string[] {
   const q = structuredClone({ ...p, population: undefined }) as Progress;
   const out: string[] = [];
   for (;;) {
     let pick: NodeDef | null = null, pickCost = Infinity;
     const only = beastPath(q, data);
+    // 우선 노드(자동화)를 살 수 있으면 먼저 산다. 돈을 모아 두지는 않는다(모으면 30~55분씩 아무것도 못 사는 구간이 생겼다).
+    const ready = first && !only ? data.nodes.filter(n => (first.has(n.id) || (first.has(n.id + '@1') && !(q.levels[n.id] ?? 0))) && !skip?.has(n.id) && canBuy(q, n.id, data)) : [];
+    if (ready.length) {
+      const next = ready.reduce((a, n) => nodeCost(n, q.levels[n.id] ?? 0) < nodeCost(a, q.levels[a.id] ?? 0) ? n : a);
+      if (buyNode(q, next.id, data)) { out.push(next.id); continue; }
+    }
     for (const n of data.nodes) {
       if (only && !only.has(n.id)) continue;
       if (skip?.has(n.id) || !canBuy(q, n.id, data)) continue;
@@ -517,7 +530,7 @@ function policy(play: YardPlay): Input[] {
   const style = play.opts.style ?? 'mixed';
   const out: Input[] = [];
   if (!play.charging) {
-    const list = shoppingList(p, data, style === 'manual' ? AUTO_NODES : undefined);
+    const list = shoppingList(p, data, style === 'manual' ? AUTO_NODES : undefined, style === 'manual' || play.opts.priority === false ? undefined : play.opts.goals ? GOAL_NODES(data) : AUTO_NODES);
     if (list.length) return [{ f, k: 'tree', buy: list }];
   }
   const union = !p.demonLordDefeated && fourAwake(stats, stats.active) && stats.active.every(c => p.cooldowns[c] <= 0);

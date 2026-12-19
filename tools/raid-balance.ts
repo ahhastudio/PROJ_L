@@ -25,7 +25,9 @@ import {
   newProgress,
   nodePrice,
   raidReady,
+  raidInterval,
   tickCleanup,
+  tickRaid,
 } from '../src/sim/progress';
 import { ownedInstances, hasFacing, copyOf, itemOf } from '../src/sim/instances';
 import { corridorMonsters } from '../src/sim/field';
@@ -120,7 +122,10 @@ function grow(profile: string, seed: number) {
     rng = new Rng(seed);
   let income = 0,
     attempt = 0;
-  while (p.runs < 1600 && p.raidsCleared < 4) {
+  const stages = data.balance.raid.difficulty;
+  // 한 판에 최소 3초로 추산하고 재도전할 시간도 남긴다.
+  const maxRuns = Math.ceil(stages.reduce((sum, _, i) => sum + raidInterval(i, data), 0) * 2 / 3);
+  while (p.runs < maxRuns && p.raidsCleared < stages.length) {
     const stats = computeStats(p, data);
     const region = REGIONS.filter((r) => !p.regionsCleared.includes(r.id)).sort((a, b) => a.level - b.level)[0];
     const sector = region?.sector ?? data.sectors[0],
@@ -144,7 +149,9 @@ function grow(profile: string, seed: number) {
     const prev = p.gold;
     applyRunResult(p, run.result(), data);
     income += p.gold - prev;
-    tickCleanup(p, stats.chargeTime * ratio + 3);
+    const activeSeconds = stats.chargeTime * ratio + 3;
+    tickCleanup(p, activeSeconds);
+    tickRaid(p, activeSeconds, data);
     if (p.runs % 20 === 0) console.log('field', p.runs, Math.round(p.bestDistance), income, playerLevel(p));
     if (raidReady(p)) {
       const tier = p.raidsCleared + 1,
@@ -196,7 +203,7 @@ function grow(profile: string, seed: number) {
     }
     shop(p, profile, income);
   }
-  if (p.raidsCleared < 4) throw Error('Growth stopped before clearing all four stages');
+  if (p.raidsCleared < stages.length) throw Error('Growth stopped before clearing all raid difficulty samples');
 }
 
 const plans: Record<string, Record<string, number[]>> = {
@@ -278,7 +285,7 @@ function deploy(sim: RaidSim, stats: PartyStats, kind: string, seed: number) {
 }
 
 function trial(profile: string, tier: number, map: string, kind: string, seed: number, variant: string) {
-  if (!profiles.includes(profile) || !Number.isInteger(tier) || tier < 1 || tier > 4 || !Number.isSafeInteger(seed))
+  if (!profiles.includes(profile) || !Number.isInteger(tier) || tier < 1 || !Number.isSafeInteger(seed))
     throw Error('Invalid profile, tier or seed');
   if (!data.raidMaps.some((m) => m.id === map)) throw Error('Unknown map ' + map);
   if (!layouts.includes(kind)) throw Error('Unknown layout ' + kind);

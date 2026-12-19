@@ -1,8 +1,7 @@
 import type { RelicCombat } from './relic-combat';
 import { chargeMult } from './aim';
-import { maxShotDistance } from './field';
-import { SAVE_CAP } from './stats';
-import { scatter } from './union-moves';
+import { isSpecial, maxShotDistance } from './field';
+import { scatter, sizedUnion } from './union-moves';
 import { greedMult, relicHitMult } from './relics';
 import { fourAwake, unionPower } from './unions';
 import type { Attacker, Balance, ClassId, Launch, Monster, PartyStats, ProjEndReason, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
@@ -30,7 +29,7 @@ export function createProjectile(
     alive: true,
     h0, slope, endD, endReason,
     blast: union ? power * b.union.blastPower : 0,
-    union,
+    union: union && sizedUnion(union, stats.union.size),
   };
 }
 
@@ -60,7 +59,6 @@ function withinHeight(p: Projectile, m: Monster, b: Balance): boolean {
 function powerCostFactor(p: Projectile, m: Monster, stats: PartyStats): number {
   const cost = m.visitor ? .12 : 1;
   if (!stats.active.includes('priest') || m.d > stats.priest.reach) return cost;
-  if (p.cls === 'sword') return cost * (1 - Math.min(SAVE_CAP, stats.priest.powerSave + stats.combo.holyBlade));
   return cost * (1 - stats.priest.powerSave);
 }
 
@@ -78,7 +76,9 @@ export function killMonster(m: Monster, by: Attacker, stats: PartyStats, out: Si
   if (m.worldId !== undefined && m.population && !m.population.kill(m.worldId)) return;
   m.hp = 0;
   m.alive = false;
-  out.push({ type: 'kill', monsterId: m.id, gold: m.gold * stats.goldMult * greedMult(stats.relic, m), by });
+  // 합동기로 잡으면 합동기 금화 노드만큼 더 준다
+  const team = by === 'union' ? 1 + (stats.union.gold ?? 0) : 1;
+  out.push({ type: 'kill', monsterId: m.id, gold: m.gold * stats.goldMult * team * greedMult(stats.relic, m), by });
 }
 
 /**
@@ -96,7 +96,7 @@ export function explodeAt(
     const reach = radius + m.radius;
     const dist = m.blocksRoad ? Math.abs(m.d - d) : Math.hypot(m.d - d, m.x - x);
     if (dist > reach || (!m.blocksRoad && h - m.height > radius)) continue;
-    const mult = (m.burned || m.frozen ? 1 + stats.combo.shatter : 1) * relicHitMult(stats.relic, projId, m);
+    const mult = relicHitMult(stats.relic, projId, m);
     m.hp -= Math.min(damage * mult, m.hp);
     touched.push(m);
     if (m.hp <= 0) killMonster(m, by, stats, out);
@@ -109,7 +109,7 @@ export function burnDemonic(monsters: Monster[], stats: PartyStats, dt: number, 
   if (!stats.active.includes('priest')) return;
   for (const m of monsters) {
     if (!m.alive || m.queued || !m.demonic || m.type === 'demonLord' || m.blocksRoad || m.d > stats.priest.reach) continue;
-    m.hp -= Math.min(stats.priest.demonDps * dt * (m.wet ?? 1), m.hp);
+    m.hp -= Math.min(stats.priest.demonDps * dt, m.hp);
     if (m.hp <= 0) killMonster(m, 'priest', stats, out);
   }
 }
@@ -149,7 +149,7 @@ function stepFireball(
     const x = hit.blocksRoad ? at : hit.radius > 10 ? Math.max(at - stats.mage.halfWidth, Math.min(at + stats.mage.halfWidth, hit.x)) : hit.x;
     const inSanctuary = stats.active.includes('priest') && hit.d <= stats.priest.reach;
     const damage = p.power * (inSanctuary ? 1 + stats.priest.powerSave : 1);
-    const spent = (hit.hp / (hit.burned || hit.frozen ? 1 + stats.combo.shatter : 1)) * stats.mage.cost * powerCostFactor(p, hit, stats);
+    const spent = hit.hp * stats.mage.cost * powerCostFactor(p, hit, stats);
     explodeAt(hit.d, x, stats.mage.radius, damage, 'mage', p.id, monsters, stats, out, p.slope === 0 ? 0 : projectileHeight(p, hit.d));
     p.d = hit.d;
     p.x = x;
@@ -256,6 +256,8 @@ function stepShot(
     return;
   }
   const halfWidth = p.union ? p.union.halfWidth * (1 + (p.grown ?? 0)) : stats[p.cls as ClassId].halfWidth;
+  // 노드로 추가된 양옆은 일반 몬스터에만 무료로 닿는다. 원래 궤도와 보스·결계의 힘 소모는 그대로다.
+  const coreWidth = halfWidth / (p.union ? stats.union.size ?? 1 : 1);
   const classFactor = p.cls === 'archer' ? 1 - stats.archer.pierceKeep
     : p.cls === 'union' ? move?.cost ?? b.union.cost
     : p.cls === 'sword' ? 1 - stats.sword.keep : 1;
@@ -278,12 +280,12 @@ function stepShot(
       meetSeal(p, m, lane(m.d), stats, out);
       return;
     }
-    const mult = (m.burned || m.frozen ? 1 + stats.combo.shatter : 1) * (m.demonic ? (p.cls === 'priest' ? stats.priest.demonMult : move?.demon ?? 1) : 1) * relicHitMult(stats.relic, p.id, m);
+    const mult = (m.demonic ? (p.cls === 'priest' ? stats.priest.demonMult : move?.demon ?? 1) : 1) * relicHitMult(stats.relic, p.id, m);
     const hpBefore = m.hp;
     const damage = Math.min(p.power * mult, hpBefore);
     m.hp = hpBefore - damage;
-    // 빛의 물결은 힘이 줄지 않는다
-    if (!wave) p.power -= (damage / mult) * classFactor * (m.blocksRoad ? 1 : ease) * powerCostFactor(p, m, stats);
+    const extra = coreWidth < halfWidth && Math.abs(m.x - lane(m.d)) > coreWidth + m.radius && !isSpecial(m);
+    if (!wave && !extra) p.power -= (damage / mult) * classFactor * (m.blocksRoad ? 1 : ease) * powerCostFactor(p, m, stats);
     p.d = m.d;
     p.x = p.lane = lane(m.d);
     out.push({ type: 'hit', projId: p.id, monsterId: m.id, damage });
@@ -294,9 +296,7 @@ function stepShot(
         p.grown = (p.grown ?? 0) + more;
         p.power += (p.full ?? 0) * more;
       }
-      const boom = p.cls === 'archer' ? stats.combo.fireArrow * Math.max(p.power, 0) : 0;
-      if (boom > 0) explodeAt(m.d, m.x, b.fireArrowRadius, boom, 'archer', p.id, monsters, stats, out, p.slope === 0 ? 0 : projectileHeight(p, m.d));
-    } else if (wave && !m.blocksRoad) {
+    } else if (extra || (wave && !m.blocksRoad)) {
       (p.passed ??= new Set()).add(m.id);     // 못 쓰러뜨려도 지나간다(문지기·결계에는 막힌다)
     } else {
       endProjectile(p, out);

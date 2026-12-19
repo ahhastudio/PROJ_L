@@ -21,7 +21,7 @@ export interface Balance {
   roadLength: number; roadHalf: number;
   minChargeMult: number; launchGap: number; simHz: number; maxRunSimSeconds: number;
   baseHp: number; baseGold: number; hpGrowthPerMeter: number; goldExponent: number;
-  bestBonusPerMeter: number; cleanupSeconds: number; fireArrowRadius: number;
+  bestBonusPerMeter: number; cleanupSeconds: number;
   cellSize: number; corridorHalf: number; swayAngleScale: number;
   /**
    * 기술 탄도: 발사 높이(m), 이보다 높으면 하늘로 날아가 끝(m), 기술의 세로 반폭(m, 몬스터 키에 더해 닿음을 본다),
@@ -52,31 +52,33 @@ export interface Balance {
    * 화면만: camera 주인공 뒤 back·위 up(m)에서 앞 look(m) 땅을 내려다본다, breachFlash·breachShake 들이닥칠 때 번쩍임·흔들림
    */
   /**
-   * 습격(대물량): counts 마릿수, budget 이 몇 마리 몫의 체력·골드를 나눠 갖나, streams 대표 방위 수, frontHalf 습격 전선의 반폭(라디안), leakShare 마당에
-   * 닿아도 되는 몫, knock 폭발에 밀리는 빠르기(m/s), endless* 네 번 막은 뒤의 주기(판)·배율, companion* 동료 발사, slow* 성직자 자리 둘레
+   * 습격(대물량): count 마릿수, budget 이 몇 마리 몫의 체력·골드를 나눠 갖나, streams 대표 방위 수, frontHalf 습격 전선의 반폭(라디안), leakShare 마당에
+   * 닿아도 되는 몫, knock 폭발에 밀리는 빠르기(m/s), interval 방어 성공 횟수에 따른 간격(초), companion* 동료 발사, slow* 성직자 자리 둘레
    */
-  /** 습격. unlockAt: n번째 습격이 열리는 최고 거리(m), firstRuns: 첫 습격까지 최소 판 수 */
   /** 거인의 대검이 올리는 공격력 배율, 드워프 굴을 다 깎았을 때의 보석이 부순 돈의 몇 할인가 */
   relicPower: number; gemShare: number;
   /** 화가 나서 쳐들어오는 무리 */
   foes: Record<FoeId, FoeDef>;
-  raid: { unlockAt: number[]; firstRuns: number; startMin: number; startMax: number; walkSpeed: number; spread: number;
-          rewardMult: number; counts: number[]; budget: number[]; hpFactors: number[];
-          streams: number[]; frontHalf: number; leakShare: number; fenceSeconds: number; knock: number; unionSpeed: number;
-          endlessEvery: number; endlessHp: number; endlessCount: number; countCap: number;
+  raid: { interval: { baseSeconds: number; growAfter: number; stepSeconds: number; maxSeconds: number };
+          difficulty: { gateIndex: number; count: number; budget: number; hpFactor: number; streams: number; leakShare?: number }[];
+          startMin: number; startMax: number; walkSpeed: number; spread: number;
+          rewardMult: number; frontHalf: number; leakShare: number; fenceSeconds: number; knock: number; unionSpeed: number;
+          hpGrowth: number; countGrowth: number; countCap: number;
           placeSeconds: number; placeRange: number; placeGap: number; companionInterval: number; companionPower: number; companionRange: Record<ClassId, number>;
           /** 동료의 조준: near(m) 안은 어느 쪽이든, 그 밖은 바라보는 쪽 ±half(라디안)만 쏜다. 부채꼴 안의 적을 쏘면 power배. */
           aim: { near: number; half: number; power: number };
           slowRadius: number; slowFactor: number;
           slots: [number, number][];
           items: {
-            pillow: { interval: number; range: number; speed: number; radius: number; share: number; shareLevel: number };
+            /** 곡사포: minRange(m) 안은 쏘지 않는다, speed는 수평 속도(m/s) */
+            pillow: { interval: number; range: number; minRange: number; speed: number; radius: number; share: number; shareLevel: number };
             clock: { trigger: number; delay: number; radius: number; share: number; shareLevel: number; rest: number };
-            fan: { range: number; rangeLevel: number; half: number; slow: number; slowLevel: number };
+            /** 게틀링: 바라보는 쪽 ±half 안의 가장 가까운 적을 interval초마다 쏜다. 탄은 width(m) 폭의 직선으로 1+관통 마리를 맞힌다 */
+            fan: { interval: number; range: number; rangeLevel: number; half: number; width: number; share: number; shareLevel: number };
             /** 소파: 막는 칸 수(레벨마다 cellsLevel칸씩, 내림), 집에서 떨어져야 하는 거리(m) */
             sofa: { cells: number; cellsLevel: number; minHouse: number };
-            /** 스프링클러: 둘레(m, 레벨마다 radiusLevel), 젖은 몬스터가 더 받는 피해(레벨마다 bonusLevel), 벗어난 뒤에도 젖어 있는 초 */
-            sprinkler: { radius: number; radiusLevel: number; bonus: number; bonusLevel: number; linger: number };
+            /** 스프링클러: 둘레(m, 레벨마다 radiusLevel), 둘레 안 걷는 속도 배율(레벨마다 slowLevel씩 더 느리게), 벗어난 뒤에도 느린 초 */
+            sprinkler: { radius: number; radiusLevel: number; slow: number; slowLevel: number; linger: number };
           };
           warnSeconds: number; lingerSeconds: number; camera: { /** 초점에서 뒤로 떨어진 거리 */ eye: number; up: number; look: number }; breachFlash: number; breachShake: number };
   /**
@@ -264,10 +266,11 @@ export interface PartyStats {
   archer: { power: number; halfWidth: number; pierceKeep: number; ease?: number };
   mage: { power: number; halfWidth: number; radius: number; cost: number };
   priest: PriestStats;
-  combo: { holyBlade: number; fireArrow: number; shatter: number };
-  /** by: 조합(unions.json의 id)마다 더 붙는 배율. 없으면 1 */
-  /** spirits는 전투에 나오는 정령 전부, beasts는 마왕의 봉인을 풀 수 있는 성체만. */
-  union: { spirits?: ClassId[]; spiritLevels?: SpiritLevels; beasts?: ClassId[]; power: number; cooldownMult: number; by?: Record<string, number> };
+  /**
+   * spirits는 전투에 나오는 정령 전부, beasts는 마왕의 봉인을 풀 수 있는 성체만.
+   * size: 합동기 폭·폭발 반경 배율(없으면 1), gold: 합동기로 잡은 적의 금화 추가 비율(없으면 0)
+   */
+  union: { spirits?: ClassId[]; spiritLevels?: SpiritLevels; beasts?: ClassId[]; power: number; cooldownMult: number; size?: number; gold?: number };
   /**
    * 집: 습격에서 버티는 힘 hp(배율), 울타리 fence(0이면 떼를 못 막는다), 가시 spikes(매달린 몬스터가 초당 잃는 최대 체력 비율),
    * 휴식 효율 rest(합동 쿨타임을 나눈다), 집 정리 시간 배율 tidy, 습격 때 동료 발사 간격 배율 tower
@@ -275,6 +278,8 @@ export interface PartyStats {
   house: { hp: number; fence: number; spikes: number; rest: number; tidy: number; tower: number };
   /** 습격 물건의 레벨(0이면 없다) */
   items?: Record<ItemId, number>;
+  /** 습격 장치 공통 강화: 피해 배율, 발사 간격 배율, 사거리 배율, 선풍기 탄 관통 수 */
+  device?: { power: number; speed: number; range: number; pierce: number };
   /** 유물 효과(없으면 기본값) */
   relic?: RelicStats;
 }
@@ -303,8 +308,6 @@ export interface Monster {
   frozen?: number;
   /** 큰 습격: 맵에 자리가 없어 바깥에서 들어갈 차례를 기다린다(맞지 않고 그리지 않는다) */
   queued?: boolean;
-  /** 스프링클러에 젖어 있는 동안 받는 피해 배율(습격에서만). 안 젖었으면 없다. */
-  wet?: number;
   visitor?: true;
   worldId?: number;
   population?: import('./population').Population;
@@ -376,8 +379,8 @@ export interface Progress {
   codexRead?: string[];
   codexOrder?: string[];
   raidsCleared: number; raidPending: boolean;
-  /** 마지막으로 습격을 막았을 때의 판 수 */
-  raidAtRun: number;
+  /** 직전 시간제 습격 이후 마당과 공격 비행에서 흐른 초 */
+  raidElapsed: number;
   cleanup: { classes: ClassId[]; remaining: number; duration?: number };
   sealSeen: boolean;
   demonLordDefeated: boolean;

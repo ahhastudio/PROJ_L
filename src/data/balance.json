@@ -11,7 +11,6 @@
   "goldExponent": 0.45,
   "bestBonusPerMeter": 0.165,
   "cleanupSeconds": 60,
-  "fireArrowRadius": 2,
   "cellSize": 100,
   "idle": { "interval": 4, "rate": 0.6, "restAfter": 30, "loafAfter": 6 },
   "input": { "doubleTapSeconds": 0.35 },
@@ -54,21 +53,28 @@
     }
   },
   "raid": {
-    "unlockAt": [1600, 2500, 5000, 8000], "firstRuns": 10,
+    "interval": { "baseSeconds": 600, "growAfter": 3, "stepSeconds": 120, "maxSeconds": 1200 },
+    "difficulty": [
+      { "gateIndex": 0, "count": 4000,  "budget": 6,  "hpFactor": 0.8,  "streams": 1, "leakShare": 0.3 },
+      { "gateIndex": 0, "count": 8000,  "budget": 12, "hpFactor": 1.2,  "streams": 1, "leakShare": 0.18 },
+      { "gateIndex": 1, "count": 12000, "budget": 18, "hpFactor": 1.6,  "streams": 2 },
+      { "gateIndex": 1, "count": 15000, "budget": 24, "hpFactor": 2.0,  "streams": 2 },
+      { "gateIndex": 2, "count": 20000, "budget": 36, "hpFactor": 7.5,  "streams": 2 },
+      { "gateIndex": 3, "count": 25000, "budget": 48, "hpFactor": 30.0, "streams": 3 }
+    ],
     "startMin": 120, "startMax": 220, "walkSpeed": 12, "spread": 0.45,
-    "rewardMult": 5, "counts": [10000, 15000, 20000, 25000], "budget": [12, 24, 36, 48], "hpFactors": [1.2, 2.0, 7.5, 30.0],
-    "streams": [1, 2, 2, 3], "frontHalf": 0.68, "leakShare": 0.1, "fenceSeconds": 4, "knock": 14, "unionSpeed": 55,
-    "endlessEvery": 50, "endlessHp": 1.5, "endlessCount": 1.1, "countCap": 100000,
+    "rewardMult": 5, "frontHalf": 0.68, "leakShare": 0.1, "fenceSeconds": 4, "knock": 14, "unionSpeed": 55,
+    "hpGrowth": 1.5, "countGrowth": 1.1, "countCap": 100000,
     "placeSeconds": 45, "placeRange": 70, "placeGap": 3, "companionInterval": 1.2, "companionPower": 0.35, "aim": { "near": 24, "half": 0.9, "power": 1.25 },
     "companionRange": { "sword": 60, "archer": 170, "mage": 110, "priest": 90 },
     "slowRadius": 22, "slowFactor": 0.55,
     "slots": [[-0.6, 40], [-0.3, 40], [0, 40], [0.3, 40], [0.6, 40], [-0.75, 26], [-0.25, 26], [0.25, 26], [0.75, 26]],
     "items": {
-      "pillow": { "interval": 1.6, "range": 75, "speed": 38, "radius": 3.5, "share": 0.2, "shareLevel": 0.08 },
+      "pillow": { "interval": 2.4, "range": 120, "minRange": 14, "speed": 32, "radius": 5, "share": 0.3, "shareLevel": 0.1 },
       "clock": { "trigger": 9, "delay": 1, "radius": 12, "share": 0.5, "shareLevel": 0.15, "rest": 18 },
-      "fan": { "range": 24, "rangeLevel": 2, "half": 0.45, "slow": 0.55, "slowLevel": 0.05 },
+      "fan": { "interval": 0.12, "range": 36, "rangeLevel": 3, "half": 0.6, "width": 1.2, "share": 0.035, "shareLevel": 0.01 },
       "sofa": { "cells": 3, "cellsLevel": 0.5, "minHouse": 27 },
-      "sprinkler": { "radius": 14, "radiusLevel": 2, "bonus": 0.25, "bonusLevel": 0.05, "linger": 3 }
+      "sprinkler": { "radius": 14, "radiusLevel": 2, "slow": 0.6, "slowLevel": 0.05, "linger": 1.5 }
     },
     "warnSeconds": 2, "lingerSeconds": 1.2,
     "camera": { "eye": 37, "up": 109, "look": 32 }, "breachFlash": 0.6, "breachShake": 0.5

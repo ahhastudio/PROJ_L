@@ -44,11 +44,12 @@ describe('layoutNodes', () => {
       expect(p.y + p.r).toBeLessThanOrEqual(layout.bounds.maxY);
     }
   });
-  it('requires마다 선 하나(OR 관계도 각각). 모두 필요한 칸은 선이 없다', () => {
-    const want = GAME_DATA.nodes.filter((n) => !n.requiresAll).reduce((s, n) => s + n.requires.length, 0);
+  it('모든 선행 조건을 연결한다(선풍기와 사거리에서 관통까지 두 줄)', () => {
+    const want = GAME_DATA.nodes.reduce((s, n) => s + n.requires.length, 0);
     expect(layout.edges).toHaveLength(want);
-    expect(layout.edges).toContainEqual({ from: 'combo_holy', to: 'combo_holy2' });
-    expect(layout.edges.some((e) => e.to === 'combo_holy')).toBe(false);
+    expect(layout.edges).toContainEqual({ from: 'item_fan', to: 'device_pierce' });
+    expect(layout.edges).toContainEqual({ from: 'device_range', to: 'device_pierce' });
+    expect(layout.edges).toContainEqual({ from: 'union_power', to: 'union_power2' });
   });
 });
 
@@ -79,6 +80,7 @@ describe('보이는 노드', () => {
 
 describe('방어 물건 노드', () => {
   const ITEMS = ['item_pillow', 'item_clock', 'item_fan', 'item_sofa', 'item_sprinkler'];
+  const DEVICES = ['device_power', 'device_speed', 'device_range', 'device_pierce'];
   it('방어 물건은 집 가지와 따로 모인 한 무리다(베개 대포가 뿌리)', () => {
     for (const id of ITEMS) expect(node(id).branch).toBe('item');
     expect(node('item_pillow').requires).toEqual([]);
@@ -86,10 +88,31 @@ describe('방어 물건 노드', () => {
     expect(node('item_fan').requires).toEqual(['item_clock']);
     expect(node('item_sofa').requires).toEqual(['item_fan']);
     expect(node('item_sprinkler').requires).toEqual(['item_sofa']);
-    expect(GAME_DATA.nodes.filter(n => n.branch === 'item').map(n => n.id).sort()).toEqual([...ITEMS].sort());
-    // 다른 가지와 자리가 겹치지 않는다
+    // 장치 공통 강화는 베개 대포 아래 한 줄로 이어진다(관통은 선풍기도 있어야 열린다)
+    expect(node('device_power').requires).toEqual(['item_pillow']);
+    expect(node('device_speed').requires).toEqual(['device_power']);
+    expect(node('device_range').requires).toEqual(['device_speed']);
+    expect(node('device_pierce').requires).toEqual(['device_range', 'item_fan']);
+    const group = [...ITEMS, ...DEVICES];
+    expect(GAME_DATA.nodes.filter(n => n.branch === 'item').map(n => n.id).sort()).toEqual([...group].sort());
+    for (const id of DEVICES) expect(node(id).pos[1]).toBe(node('item_pillow').pos[1] + 1);
+    // 다른 가지와, 서로 자리가 겹치지 않는다
     const taken = new Set(GAME_DATA.nodes.filter(n => n.branch !== 'item').map(n => n.pos.join(',')));
-    for (const id of ITEMS) expect(taken.has(node(id).pos.join(','))).toBe(false);
+    for (const id of group) expect(taken.has(node(id).pos.join(','))).toBe(false);
+    expect(new Set(group.map(id => node(id).pos.join(','))).size).toBe(group.length);
+  });
+  it('관통은 선풍기와 사거리 강화를 모두 산 뒤에만 노출되고 구매된다', () => {
+    const p = newProgress();
+    p.raidSeen = true;
+    p.gold = 1e6;
+    p.levels = { item_pillow: 1, item_clock: 1, device_power: 1, device_speed: 1 };
+    for (const [fan, range] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      p.levels.item_fan = fan;
+      p.levels.device_range = range;
+      const ready = !!(fan && range);
+      expect(visibleNodes(p, GAME_DATA).includes('device_pierce')).toBe(ready);
+      expect(canBuy(p, 'device_pierce', GAME_DATA)).toBe(ready);
+    }
   });
   it('첫 습격을 치르기 전에는 숨고, 이기든 지든 치른 뒤에 나타난다', () => {
     const p = newProgress();
@@ -254,7 +277,7 @@ describe('TreeModel', () => {
     progress.levels.sword_edge = 10;
     expect(model.detail()!.effects).toEqual(['Blade power  243 (max)']);
     model.select('union_power');
-    expect(model.detail()!.effects).toEqual(['Team attack power  ×1 → ×1.25']);
+    expect(model.detail()!.effects).toEqual(['Team attack power  ×1 → ×1.2']);
     model.select('mage_radius');
     expect(model.detail()!.effects[0]).toContain('5 m → 5.8 m');
   });

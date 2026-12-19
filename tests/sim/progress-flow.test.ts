@@ -1,62 +1,58 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
 import { Rng } from '../../src/sim/rng';
-import { applyRaidResult, applyRunResult, newProgress, raidReady, tickCleanup } from '../../src/sim/progress';
+import { applyRaidResult, applyRunResult, newProgress, raidReady, tickCleanup, tickRaid } from '../../src/sim/progress';
 import type { ClassId, RunResult } from '../../src/sim/types';
 
 const data = GAME_DATA;
-const gates = data.zones.gatekeepers;
 const run = (distance: number, over: Partial<RunResult> = {}): RunResult =>
   ({ distance, kills: 0, gold: 0, demonLordKilled: false, landmarksKilled: [], ...over });
 const ALL: ClassId[] = ['sword', 'archer', 'mage', 'priest'];
 
+describe('시간제 습격 시계', () => {
+  it('거리와 발사 횟수에 상관없이 10분에 첫 습격을 한 번만 예약한다', () => {
+    const p = newProgress();
+    for (let i = 0; i < 100; i++) applyRunResult(p, run(9000), data);
+    expect(p.runs).toBe(100);
+    tickRaid(p, 599.75, data);
+    expect(raidReady(p)).toBe(false);
+    tickRaid(p, .25, data);
+    expect(raidReady(p)).toBe(true);
+    tickRaid(p, 1800, data);
+    applyRunResult(p, run(100), data);
+    expect(p.raidElapsed).toBe(600);
+    expect(raidReady(p)).toBe(true);
+  });
+
+  it('초반 10분 간격에서 점차 늘어나며 후반에도 같은 규칙으로 반복한다', () => {
+    const p = newProgress();
+    for (const minutes of [10, 10, 10, 12, 14, 16, 18, 20, 20]) {
+      tickRaid(p, minutes * 60 - 1, data);
+      expect(raidReady(p)).toBe(false);
+      tickRaid(p, 1, data);
+      expect(raidReady(p)).toBe(true);
+      applyRaidResult(p, true, 0, ALL, data, new Rng(1));
+      expect(p.raidElapsed).toBe(0);
+      expect(raidReady(p)).toBe(false);
+    }
+    expect(p.raidsCleared).toBe(9);
+  });
+
+  it('랜드마크 반격은 시간제 습격의 시간과 예약을 소모하지 않는다', () => {
+    const p = newProgress();
+    tickRaid(p, 300, data);
+    applyRaidResult(p, true, 0, ALL, data, new Rng(1), 'knights');
+    expect(p.raidElapsed).toBe(300);
+    tickRaid(p, 300, data);
+    applyRaidResult(p, false, 0, ALL, data, new Rng(1), 'knights');
+    expect(p).toMatchObject({ raidsCleared: 0, raidPending: true });
+    expect(raidReady(p)).toBe(false);
+    tickCleanup(p, data.balance.cleanupSeconds);
+    expect(raidReady(p)).toBe(true);
+  });
+});
+
 describe('applyRunResult', () => {
-  it('첫 습격은 거리(unlockAt)와 판 수(firstRuns)를 모두 채워야 온다', () => {
-    const { unlockAt, firstRuns } = data.balance.raid;
-    const p = newProgress();
-    applyRunResult(p, run(unlockAt[0] + 50, { gold: 5 }), data);
-    expect(p.runs).toBe(1);
-    expect(p.gold).toBeGreaterThanOrEqual(5);
-    expect(p.raidPending).toBe(false);
-    while (p.runs < firstRuns - 1) applyRunResult(p, run(10), data);
-    expect(p.raidPending).toBe(false);
-    applyRunResult(p, run(10), data);
-    expect(p.raidPending).toBe(true);
-    const near = { ...newProgress(), runs: 100 };
-    applyRunResult(near, run(unlockAt[0] - 1), data);
-    expect(near.raidPending).toBe(false);
-  });
-
-  it('예전 저장에서 너무 일찍 잡힌 첫 습격은 물린다', () => {
-    const p = { ...newProgress(), raidPending: true, bestDistance: 250 };
-    applyRunResult(p, run(10), data);
-    expect(p.raidPending).toBe(false);
-  });
-
-  it('uses the next distance after a cleared raid', () => {
-    const at = data.balance.raid.unlockAt;
-    const p = newProgress();
-    p.raidsCleared = 1;
-    applyRunResult(p, run(at[1] - 1), data);
-    expect(p.raidPending).toBe(false);
-    applyRunResult(p, run(at[1] + 100), data);
-    expect(p.raidPending).toBe(true);
-  });
-
-  it('네 번 막은 뒤에는 마지막으로 막은 때부터 endlessEvery판마다 다시 온다', () => {
-    const every = data.balance.raid.endlessEvery;
-    const p = newProgress();
-    p.raidsCleared = 4;
-    p.runs = p.raidAtRun = 20;
-    for (let i = 1; i < every; i++) { applyRunResult(p, run(10), data); expect(p.raidPending).toBe(false); }
-    applyRunResult(p, run(10), data);
-    expect(p.raidPending).toBe(true);
-    applyRaidResult(p, true, 0, ALL, data, new Rng(1));
-    expect([p.raidsCleared, p.raidPending, p.raidAtRun]).toEqual([5, false, 20 + every]);
-    applyRunResult(p, run(10), data);
-    expect(p.raidPending).toBe(false);
-  });
-
   it('pays the best bonus per formula and no bonus when the best is not beaten', () => {
     const b = data.balance;
     const p = newProgress();
@@ -115,7 +111,7 @@ describe('applyRaidResult and cleanup', () => {
     expect(picked).toHaveLength(2);
     expect(new Set(picked).size).toBe(2);
     expect(p.cleanup).toEqual({ classes: picked, remaining: data.balance.cleanupSeconds, duration: data.balance.cleanupSeconds });
-    expect(p.raidPending).toBe(true);
+    expect(p.raidPending).toBe(false);
     expect(p.raidsCleared).toBe(0);
   });
 
@@ -126,19 +122,19 @@ describe('applyRaidResult and cleanup', () => {
     expect(p.cleanup.remaining).toBe(data.balance.cleanupSeconds);
   });
 
-  it('solo repairs leave the hero and raid retry available', () => {
+  it('solo repairs leave the hero available without an immediate retry', () => {
     const p = newProgress();
     p.raidPending = true;
     const picked = applyRaidResult(p, false, 0, ['sword'], data, new Rng(4));
     expect(picked).toEqual([]);
     expect(p.cleanup.classes).toEqual([]);
     expect(p.cleanup.remaining).toBe(data.balance.cleanupSeconds);
-    expect(raidReady(p)).toBe(true);
+    expect(raidReady(p)).toBe(false);
     applyRaidResult(p, true, 0, ['sword'], data, new Rng(4));
     expect(p.cleanup.remaining).toBe(0);
   });
 
-  it('raid is not ready during cleanup and is after the timer runs out', () => {
+  it('패배 직후에는 집 정리를 마쳐도 같은 단계의 시간이 다시 차야 한다', () => {
     const p = newProgress();
     p.raidPending = true;
     applyRaidResult(p, false, 0, ALL, data, new Rng(5));
@@ -148,6 +144,8 @@ describe('applyRaidResult and cleanup', () => {
     tickCleanup(p, data.balance.cleanupSeconds);
     expect(p.cleanup.remaining).toBe(0);
     expect(p.cleanup.classes).toEqual([]);
+    expect(raidReady(p)).toBe(false);
+    tickRaid(p, 600, data);
     expect(raidReady(p)).toBe(true);
   });
 

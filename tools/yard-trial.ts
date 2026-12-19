@@ -24,9 +24,9 @@ for (const spec of (process.env.NODE_COST ?? '').split(',').filter(Boolean)) {
 }
 const t0 = Date.now();
 const play = new YardPlay(GAME_DATA, Number(seed), {
-  style: style as Style, quickRaids: process.env.FULL_RAIDS !== '1', mix: process.env.MIX !== '0',
+  style: style as Style, quickRaids: process.env.FULL_RAIDS !== '1', mix: process.env.MIX !== '0', priority: process.env.PRIORITY !== '0', goals: process.env.GOALS === '1',
   maxMinutes: flag('minutes') ? Number(flag('minutes')) : undefined, frame: flag('frame') ? Number(flag('frame')) : undefined,
 }).run();
 const events = flag('events');
 if (events) writeFileSync(events, JSON.stringify({ inputs: play.record, events: play.events }));
-console.log(JSON.stringify({ fieldGold: Number(k), knobs: { goldNear: process.env.GOLD_NEAR ?? null, clearGold: process.env.CLEAR_GOLD ?? null, nodeCost: process.env.NODE_COST ?? null }, ...play.summary(), wallSeconds: Math.round((Date.now() - t0) / 1000) }));
+console.log(JSON.stringify({ fieldGold: Number(k), knobs: { goldNear: process.env.GOLD_NEAR ?? null, clearGold: process.env.CLEAR_GOLD ?? null, nodeCost: process.env.NODE_COST ?? null, goals: process.env.GOALS === '1' }, ...play.summary(), wallSeconds: Math.round((Date.now() - t0) / 1000) }));
