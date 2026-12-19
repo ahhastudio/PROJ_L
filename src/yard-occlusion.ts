@@ -59,3 +59,14 @@ export function approachAlpha(alpha: number, target: number, rate: number, dt: n
   const a = alpha + (target - alpha) * (1 - Math.exp(-rate * d));
   return Math.abs(a - target) < 0.005 ? target : a;
 }
+
+/** 마당 안 발사점에서 조준선이 둥근 울타리를 지나는 방위. 이미 밖으로 나간 공격은 제외한다. */
+export function fenceCrossing(radius: number, x: number, y: number, bearing: number, travelled = 0): number | null {
+  const dx = Math.sin(bearing), dy = Math.cos(bearing);
+  const along = x * dx + y * dy;
+  const disc = radius * radius - x * x - y * y + along * along;
+  if (disc < 0) return null;
+  const distance = Math.sqrt(disc) - along;
+  if (distance < travelled) return null;
+  return Math.atan2(x + dx * distance, y + dy * distance);
+}

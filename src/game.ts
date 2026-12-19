@@ -375,7 +375,7 @@ export class Game {
   private readonly doubleTap: DoubleTap;
   private companionSim: CompanionSim;
   /** 동료가 쏜 보여 주기용 기술 */
-  private companionShots: (Projectile & { windup?: number })[] = [];
+  private companionShots: (Projectile & { windup?: number; manual?: boolean })[] = [];
   private companionShotId = 0;
   private unsavedShots = 0;
   /** 새로 고용해 아직 눌러 보지 않은 직업(초상화 강조) */
@@ -783,8 +783,14 @@ export class Game {
     const holding = yardViewHeld(mode, this.beat.holdsYard);
     const groupShot = holding && this.party.chargers.length > 1;
     this.world.setYardTargets(holding ? this.party.chestPoints(groupShot ? 0.5 : this.data.balance.camera.frame.chestHeight, this.chestPts) : NO_POINTS, groupShot);
-    // 울타리와 돌문은 습격 때만 솟는다
     this.world.raiseFence(mode === 'raid', dt);
+    // 자동 조준과 동료의 공격에는 반응하지 않아 연사 중 울타리가 깜빡이지 않는다.
+    if (mode === 'yard' || mode === 'run') {
+      this.world.clearFence(this.x, this.y, this.viewBearing);
+      for (const shot of this.companionShots) {
+        if (shot.manual && shot.alive) this.world.clearFence(shot.ox, shot.oy, shot.bearing, shot.d);
+      }
+    }
     this.world.update(this.rig.focusX, this.rig.focusY);
     this.updateGuide(dt);
     this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt);
@@ -1676,6 +1682,7 @@ export class Game {
     const id = --this.companionShotId;
     this.companionShots.push({
       // 마당용 복제 이펙트만 수동 공격의 발사 프레임까지 기다린다. 실제 공격은 이미 진행 중이다.
+      manual: !automatic,
       windup: stats.main !== 'mage' && !automatic ? STRIKE_AT : 0,
       id, cls: stats.main, d: 0, x: 0, ox: launch.ox, oy: launch.oy, bearing: launch.bearing,
       power: 0, skipUntilD: 0, alive: true, blast: 0,

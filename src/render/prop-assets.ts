@@ -44,14 +44,14 @@ export async function preloadProps(load?: Load): Promise<void> {
   await loadFile(`${dir}lumpy.glb`, load ?? ((u) => new GLTFLoader().loadAsync(u)));
 }
 
-async function loadFile(url: string, load: Load): Promise<void> {
+async function loadFile(url: string, load: Load, only?: string[]): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('시간 초과')), PROPS_TIMEOUT_MS); });
   try {
     const gltf = await Promise.race([load(url), timeout]);
     gltf.scene.traverse((o) => {
       const m = o as THREE.Mesh;
-      if (m.isMesh && m.geometry.getAttribute('color')) baked.set(m.name, propGeometry(m.geometry));
+      if (m.isMesh && (!only || only.includes(m.name)) && m.geometry.getAttribute('color')) baked.set(m.name, propGeometry(m.geometry));
     });
   } catch (err) {
     console.warn('구운 형상을 불러오지 못해 기본 모양을 씁니다', url, err);
@@ -68,9 +68,11 @@ export function preloadHomes(load: Load = url => new GLTFLoader().loadAsync(url)
   });
 }
 
-// 주택 전시에서는 몬스터, 신수, 전투 소품을 내려받지 않는다.
+// 주택 전시에서는 몬스터, 신수, 전투 효과를 내려받지 않는다.
 export async function preloadHouseGallery(): Promise<void> {
   const loader = new GLTFLoader();
-  await Promise.all([preloadHomes(), ...['lumpy.glb', 'repairs.glb'].map(file =>
-    loadFile(assetDir() + file, url => loader.loadAsync(url)))]);
+  const load: Load = url => loader.loadAsync(url);
+  // props의 구형 house가 lumpy의 기본 집을 덮어쓰지 않도록 문과 울타리만 꺼낸다.
+  await Promise.all([preloadHomes(), loadFile(assetDir() + 'lumpy.glb', load),
+    loadFile(assetDir() + 'repairs.glb', load), loadFile(assetDir() + 'props.glb', load, ['arch', 'fence'])]);
 }
