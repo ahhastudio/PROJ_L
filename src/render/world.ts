@@ -153,6 +153,10 @@ export class World {
   /** 울타리와 돌문을 땅에서 올리거나(up) 내린다. */
   raiseFence(up: boolean, dt: number): void { this.yard.raiseFence(up, dt); }
 
+  clearFence(x: number, y: number, bearing: number, travelled = 0): void {
+    this.yard.clearFence(x, y, bearing, travelled);
+  }
+
   /** 성역: 집 중심 반지름 reach × progress01의 원. */
   setSanctuary(reach: number, progress01: number): void {
     this.wards.setSanctuary(Math.max(0, reach * Math.min(1, Math.max(0, progress01))));

@@ -5,7 +5,7 @@ body {
   background: radial-gradient(#62433820 1px, transparent 1.4px) 0 0 / 6px 6px, #efdfba;
 }
 main { width: min(1440px, 95%); margin: 0 auto; padding: 3vh 0 }
-header, h1, .views, .states { display: flex; align-items: center; gap: 10px }
+header, h1, .views, .states, .scales { display: flex; align-items: center; gap: 10px }
 header { justify-content: space-between; margin-bottom: 20px }
 h1, h2, h3, p { margin: 0 }
 h1 { font-size: clamp(20px, 2.6vw, 38px); font-weight: 1000; letter-spacing: -.06em }
@@ -33,6 +33,8 @@ canvas:active { cursor: grabbing }
 h2 { position: absolute; left: 14px; top: 16px; font-size: clamp(18px, 1.6vw, 24px);
   color: var(--paper); background: var(--ink); padding: 5px 14px; transform: rotate(-2deg); pointer-events: none }
 h2 b { font-style: italic; color: var(--gold); margin-right: 5px }
+.scales { position: absolute; top: 12px; right: 12px; gap: 4px }
+.scales button { padding: .45em .8em }
 .states { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); gap: 6px }
 .views { justify-content: center; border-top: 3px solid; padding: 13px 5px 16px; gap: 6px }
 .views button { font-size: 15px }
@@ -63,6 +65,8 @@ p { font-size: 14px; color: #6e5547; margin-top: 19px; text-align: center }
   header { margin-bottom: 12px }
   h2 { top: 10px; left: 10px; font-size: 15px }
   h3 { font-size: 17px; margin-bottom: 9px }
+  .scales { top: 8px; right: 8px }
+  .scales button { padding: 7px 1.8vw }
   .states { bottom: 10px }
   .views { gap: 4px; padding: 9px 4px 12px }
   #spin { margin-left: 0 }

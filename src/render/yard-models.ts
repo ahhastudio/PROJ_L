@@ -3,6 +3,8 @@ import { ILLUSTRATED } from './art-direction';
 // 모두 꼭짓점 색을 합친 메시 하나 + 외곽선. 원점은 바닥 가운데, 앞은 -z.
 import * as THREE from 'three';
 import { groundDetail } from './ground-detail';
+import type { HouseSkin } from '../options';
+import { regionalRail } from './fence-style';
 import { box, cone, cyl, merge, part, prism, WOOD, WOOD_LIGHT } from './models';
 import { bakedProp } from './prop-assets';
 import { simToWorld, yawOf } from './scene';
@@ -24,6 +26,16 @@ function toXZ(wx: number, wy: number): [number, number] {
 
 /** 구운 울타리 한 칸의 길이(m, x 방향) */
 const RAIL_LEN = 2.31;
+export const GATE_WIDTH = 3.6;
+export const LOW_FENCE_SCALE = .4;
+
+/** 울타리 전용 형상과 채색 재질을 놓는다. 외곽선 재질은 다른 모델도 공유한다. */
+export function disposeRail(rail: THREE.Mesh): void {
+  rail.removeFromParent();
+  rail.geometry.dispose();
+  (rail.material as THREE.Material).dispose();
+  for (const o of rail.children) if (o.name === 'outline' && o instanceof THREE.Mesh) o.geometry.dispose();
+}
 
 /** 집 원점 기준 방위 b, 반지름 r 자리의 화면 좌표 (x, z). */
 function polar(r: number, b: number): [number, number] {
@@ -34,12 +46,14 @@ function polar(r: number, b: number): [number, number] {
  * 반지름 radius의 둥근 울타리를 sectors칸으로 나눈 메시들(칸마다 따로 흐리게 할 수 있게). 정북 ±gapHalf(라디안)는 문 자리로 비운다.
  * 원점은 집. 칸 i의 가운데 방위(라디안)도 돌려준다.
  */
-export function ringFence(radius: number, gapHalf: number, sectors = 1): { mesh: THREE.Mesh; bearing: number }[] {
+export function ringFence(radius: number, gapHalf: number, sectors = 1, skin: HouseSkin = 'original'): { mesh: THREE.Mesh; bearing: number; half: number }[] {
   const span = Math.PI * 2 - gapHalf * 2;
   const n = Math.max(8, Math.round((span * radius) / 2));
   const S = Math.max(1, Math.min(n, sectors));
-  const rail = bakedProp('fence');
-  const out: { mesh: THREE.Mesh; bearing: number }[] = [];
+  const rail = skin === 'original' ? bakedProp('fence') : regionalRail(skin);
+  const width = skin === 'original' ? RAIL_LEN : 2;
+  const height = skin === 'original' ? .95 : 1;
+  const out: { mesh: THREE.Mesh; bearing: number; half: number }[] = [];
   for (let k = 0; k < S; k++) {
     const i0 = Math.round((n * k) / S), i1 = Math.round((n * (k + 1)) / S);
     const parts: THREE.BufferGeometry[] = [];
@@ -58,7 +72,7 @@ export function ringFence(radius: number, gapHalf: number, sectors = 1): { mesh:
         const ry = -Math.atan2(dz, dx);
         const mx = (x + prev[0]) / 2, mz = (z + prev[1]) / 2;
         if (rail) {
-          parts.push(rail.clone().scale(len / RAIL_LEN, 0.95, 1).rotateY(ry).translate(mx, 0, mz));
+          parts.push(rail.clone().scale(len / width, height, 1).rotateY(ry).translate(mx, 0, mz));
           prev = [x, z];
           continue;
         }
@@ -67,7 +81,7 @@ export function ringFence(radius: number, gapHalf: number, sectors = 1): { mesh:
       }
       prev = [x, z];
     }
-    out.push({ mesh: mesh(parts, 0.035), bearing: gapHalf + (span * (i0 + i1)) / (2 * n) });
+    out.push({ mesh: mesh(parts, 0.035), bearing: gapHalf + (span * (i0 + i1)) / (2 * n), half: span * (i1 - i0) / (2 * n) });
   }
   return out;
 }
