@@ -175,6 +175,7 @@ export class SpectacleView implements ImpactSink {
     for (const m of cast) {
       this.cast.push(m.cls);
       const i = this.cutObjects.length;
+      this.screen.state.cutClasses.setComponent(i, CLASS_ORDER.indexOf(m.cls));
       this.screen.state.cutColors[i].set(this.t.colors[m.cls]);
       if (cast.length === 4) srgbColor(GUARDIANS[m.cls][1], this.screen.state.squadLight[i]);
       if (cast.length === 4 && open.includes(m.cls) && this.cutRenderer.guardiansReady) this.panels[i] = m.cls;
@@ -321,7 +322,7 @@ export class SpectacleView implements ImpactSink {
         cutFrames(this.screen.frames,activeBoard,this.cast,this.stage.camera.aspect<1,at*1000,this.panels,solo || t>=GUARDIAN_ENTRY);
         this.cutActors.forEach((a, i) => a.setCutPose?.(t, i, this.cutActors.length));
         this.cutRenderer.render(this.cutObjects, t, this.party.members.map((m) => m.actor.object), this.panels,
-          this.screen.state.squadHands, this.bridge ? this.livePack : undefined, this.reveal, this.screen.frames);
+          this.screen.state.squadHands, this.bridge ? this.livePack : undefined, this.reveal, this.screen.frames, this.screen.state.palmDepth);
       } finally {
         for (const a of this.cutActors) a.setCutPose?.(null);
       }

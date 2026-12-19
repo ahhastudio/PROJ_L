@@ -21,7 +21,7 @@ export interface ScreenFxState {
   tint: THREE.Color; flashColor: THREE.Color;
   /** 컷인 조각 수(0이면 없음), 조각별 들어온 정도·색, 빠져나가기 */
   cutProgress: number;
-  squadHands: THREE.Vector4[]; squadLight: THREE.Color[];
+  squadHands: THREE.Vector4[]; palmDepth: THREE.Vector2[]; cutClasses: THREE.Vector4; squadLight: THREE.Color[];
   cutCount: number; cutAppear: number[]; cutColors: THREE.Color[]; cutOut: number;
   /** 용사 자리 비우기: 숄더뷰의 파티가 선 화면 영역(uv 가운데 x·y, 반지름 x·y)에서 가장자리 빛·집중선·빛줄기를 이만큼(0..1) 걷어 낸다 */
   keep: number; keepRect: THREE.Vector4;
@@ -49,6 +49,8 @@ const FRAG = /* glsl */ `
 varying vec2 vUv;
 uniform vec2 uRes;
 uniform vec4 uSquadHands[4];
+uniform vec2 uPalmDepth[4];
+uniform vec4 uCutClasses;
 uniform vec4 uFrame[4];
 #ifdef EDIT_BOARD
 uniform bool uPick;
@@ -255,6 +257,8 @@ export class ScreenFx {
     focus: 0, speed: 0, dark: 0, flash: 0, pulse: 0, gather: 0, edge: 0,
     tint: new THREE.Color(1, 1, 1), flashColor: new THREE.Color(1, 1, 1),
     cutProgress: 0,
+    cutClasses: new THREE.Vector4(),
+    palmDepth: Array.from({ length: 4 }, () => new THREE.Vector2()),
     squadHands: Array.from({ length: 4 }, () => new THREE.Vector4()),
     squadLight: Array.from({ length: 4 }, () => new THREE.Color()),
     cutCount: 0, cutAppear: [0, 0, 0, 0], cutOut: 0,
@@ -276,6 +280,8 @@ export class ScreenFx {
         uFocus: { value: 0 }, uGather: { value: 0 }, uEdge: { value: 0 }, uDpr: { value: 1 }, uSpeed: { value: 0 }, uDark: { value: 0 }, uFlash: { value: 0 }, uPulse: { value: 0 },
         uTint: { value: new THREE.Vector3() }, uFlashColor: { value: new THREE.Vector3() },
         uGrade: { value: new THREE.Vector3(0.05, 0.02, 0.1) },
+        uCutClasses: { value: this.state.cutClasses },
+        uPalmDepth: { value: this.state.palmDepth },
         uSquadHands: { value: this.state.squadHands }, uSquadLight: { value: this.state.squadLight },
         uCutProgress: { value: 0 }, uFrame: { value: this.frames }, uPick: { value: false },
         uCutN: { value: 0 }, uCutOut: { value: 0 }, uCutAppear: { value: new THREE.Vector4() },

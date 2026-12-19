@@ -97,7 +97,7 @@ export class CutInRenderer {
   }
 
   /** objects[i]를 칸 i에 그린다. t: 컷인 진행 0..1(천천히 다가간다). party: 칸에 끼어들지 않게 숨길 파티 모두. */
-  render(objects: readonly THREE.Object3D[], t: number, party: readonly THREE.Object3D[] = objects, panels: readonly (ClassId | undefined)[] = [], palms?: THREE.Vector4[], live?: BeastPack, reveal = 0, frames?: THREE.Vector4[]): void {
+  render(objects: readonly THREE.Object3D[], t: number, party: readonly THREE.Object3D[] = objects, panels: readonly (ClassId | undefined)[] = [], palms?: THREE.Vector4[], live?: BeastPack, reveal = 0, frames?: THREE.Vector4[], palmDepth?: THREE.Vector2[]): void {
     const r = this.stage.renderer;
     const scene = this.stage.scene;
     const n = Math.min(MAX_TILES, objects.length);
@@ -190,14 +190,20 @@ export class CutInRenderer {
         continue;
       }
       this.aim(objects[i], i, t, tile, n);
-      // 2인·4인 컷인 모두 각 타일 중심을 기준으로 두 손을 투영한다.
-      if ((assembled || n === 2) && palms) {
+      // 합동기 컷인은 각 타일 중심을 기준으로 두 손을 투영한다.
+      if (n >= 2 && palms) {
         this.cam.updateMatrixWorld();
         const pair = palms[i];
         for (const j of [0, 1]) {
           const bone = objects[i].getObjectByName(j ? 'hand_l' : 'hand_r');
-          if (bone) bone.getWorldPosition(this.hand).project(this.cam);
-          else this.hand.set(j ? .24 : -.24, -.4, 0);
+          if (bone) {
+            bone.getWorldPosition(this.hand).applyMatrix4(this.cam.matrixWorldInverse);
+            palmDepth?.[i]?.setComponent(j, -this.hand.z);
+            this.hand.applyMatrix4(this.cam.projectionMatrix);
+          } else {
+            this.hand.set(j ? .24 : -.24, -.4, 0);
+            palmDepth?.[i]?.setComponent(j, DIST);
+          }
           pair.setComponent(j * 2, .5 * this.hand.x);
           pair.setComponent(j * 2 + 1, .5 * this.hand.y);
         }

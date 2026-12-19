@@ -1,9 +1,13 @@
+import { CHARGE_INK } from './charge-ink';
+
 // 두 실제 배우의 렌더 결과를 한 장에 합성한다. 뒤 용사의 투명도는 몸 전체에 한 번만 적용한다.
 // 길이 단위는 화면의 짧은 변, 좌표 원점은 화면 가운데. 시간은 건너뛰기까지 반영한 컷인 진행률.
 export const CUT_ART = /* glsl */ `
 mat2 turn2(float a) { float c = cos(a), s = sin(a); return mat2(c,s,-s,c); }
 
-vec3 portrait(vec3 bg, vec2 uv, float slot, vec3 tint, float opacity) {
+${CHARGE_INK}
+
+vec3 portrait(vec3 bg, vec2 uv, float slot, vec3 tint, float opacity, vec2 palm, float depth, vec3 dye, float power) {
   vec2 box = min(uv, 1.0 - uv);
   if (min(box.x, box.y) <= 0.0 || opacity <= 0.0) return bg;
   float veil = uCutN == 2.0 ? slot : 0.0;
@@ -33,7 +37,8 @@ vec3 portrait(vec3 bg, vec2 uv, float slot, vec3 tint, float opacity) {
   // 뒤 영웅의 반투명한 부분에는 집중선 대신 단색 역광을 비춘다.
   bg = mix(bg, tint*.62, veil*body.a*smoothstep(0.,.76,opacity));
   bg = mix(bg, tint + 0.45, edge * (1.0-body.a) * weight);
-  return mix(bg, f, body.a * weight);
+  vec3 c = mix(bg, f, body.a * weight);
+  return chargeInk(c,tc,tile,uv-.5-palm,dye,power*weight,depth,slot);
 }
 
 `;
@@ -78,7 +83,7 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   front += uFrame[0].xy*canvasSize;
   frontSize *= uFrame[0].z;
   vec2 palm = front + turn*uSquadHands[0].xy*frontSize;
-  vec2 joint = palm + vec2(-.086,-.032)*press;
+  vec2 joint = palm + vec2(-.032,-.012)*press*frontSize;
   // 뒤 영웅은 정면을 유지한 채 실제 손 위치에 맞춰 이동한다. 회전은 콘티 값만 적용한다.
   vec2 grip = mix(uSquadHands[1].xy, uSquadHands[1].zw, .63);
   vec2 home = vec2(-.134-.024*wide+.104*tall,.169+.091*tall);
@@ -88,8 +93,6 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   rear += uFrame[1].xy*canvasSize;
   mat2 lean = turn2(uFrame[1].w);
   rearSize *= uFrame[1].z;
-  vec2 lower = rear + lean*uSquadHands[1].xy*rearSize;
-  vec2 upper = rear + lean*uSquadHands[1].zw*rearSize;
   vec2 q = p-joint;
   float r = length(q);
   float theta = atan(q.y,q.x);
@@ -116,21 +119,9 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   sky = mix(sky,ink,.67*rim*punch*min(lines,1.));
   vec3 flame = mix(a,cold,.5+.5*sin(theta*2.+t*13.-r*10.));
   sky += ice*hit*.09*stripe*edge + (.32+flame)*fire*stripe*(.24+streak);
-  vec3 c = portrait(sky,(p-rear)*lean/rearSize+.5,1.,cold,enter*(.76+.14*press));
-  // 양손에만 옅은 빛을 얹어 팔 윤곽을 살린다.
-  float touch = exp(-length(p-lower)*26.) + exp(-length(p-upper)*26.);
-  c += enter*(cold+.24)*touch*(.115+.075*press);
-  c = portrait(c,(p-front)*turn/frontSize+.5,0.,a,1.);
-  // 한 점에서 렌즈 쪽으로 밀려오는 빛. 발사 직전 손과 표정이 함께 보이는 박자를 둔다.
-  float radius = .018 + .047*load + .011*hit + fire*(.4+.93*fire);
-  float wave = r - radius;
-  float corona = radius*(1.24+.053*sin(theta*9.+t*39.)+.048*sin(theta*5.-t*62.));
-  float lip = 1.-smoothstep(.002,.009,abs(r-corona));
-  float gleam = exp(-abs(q.y+.09*q.x)*123.-r*4.)*press;
-  // 2색 외곽선이 손과 광구의 경계를 구분하고 발사와 함께 화면 밖으로 퍼진다.
-  c += (cold+.23)*exp(-abs(wave)*12.)*.29;
-  c = mix(c, .24*ink+.86*flame, .88*(1.-smoothstep(.001,.012,r-corona)));
-  c += lip*(.55*ice+.3*flame) + ice*gleam*.31;
-  c = mix(c, mix(vec3(1.), ice, .45*smoothstep(-.04,0.,wave)),1.-smoothstep(-.007,.004,wave));
-  return min(c,vec3(1.));
+  vec3 c = portrait(sky,(p-rear)*lean/rearSize+.5,1.,cold,enter*(.76+.14*press),
+                    grip,min(uPalmDepth[1].x,uPalmDepth[1].y),cold,.64*press);
+  c = portrait(c,(p-front)*turn/frontSize+.5,0.,a,1.,uSquadHands[0].xy,
+               uPalmDepth[0].x,a,load*(1.-fire));
+  return inkBreak(c,q,fire,cold);
 }`;

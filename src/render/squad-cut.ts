@@ -3,24 +3,6 @@ import { SQUAD_CUT } from '../spectacle';
 export const GUARDIAN_ENTRY = SQUAD_CUT.guardian;
 export const GUARDIAN_PUNCH = GUARDIAN_ENTRY + .136;
 export const SQUAD_SHADER = /* glsl */ `
-// 손바닥에서 피어나는 잉크 섬광. 원화와 같은 먹선, 속성색 면, 흰 심을 겹친다.
-vec3 palmLight(vec3 bg, vec2 v, vec3 tint, float t, float power) {
-  if (power <= .01) return bg;
-  float r = .086*power*(1.+.05*sin(t*71.));
-  vec2 q = v/r;
-  vec2 d = abs(turn2(.21*sin(t*14.))*q);
-  vec2 b = abs(turn2(.76)*q);
-  float diamond = max(d.x,d.y)+3.55*min(d.x,d.y);
-  float spark = min(diamond,1.65*(max(b.x,b.y)+3.*min(b.x,b.y)));
-  vec3 ink = vec3(.085,.045,.16);
-  vec3 c = bg + .29*tint*exp(-dot(q,q)*1.6)*power;
-  float aa = clamp(fwidth(spark),.025,.22);
-  c = mix(c, ink, 1.-smoothstep(1.-aa,1.+aa,spark));
-  c = mix(c, tint, 1.-smoothstep(.73-aa,.73+aa,spark));
-  c = mix(c, vec3(1.,.995,.84), 1.-smoothstep(.36-aa,.36+aa,spark));
-  return mix(bg,c,smoothstep(.02,.29,power));
-}
-
 float squadFlash(float t) {
   return smoothstep(${GUARDIAN_ENTRY}-.026,${GUARDIAN_ENTRY},t) * (1.-smoothstep(${GUARDIAN_ENTRY},${GUARDIAN_ENTRY}+.031,t));
 }
@@ -116,22 +98,12 @@ vec3 squadCut(vec2 uv, float aspect, float t) {
   }
   float faceY = mix(.54,.5,max(shout,beast));
   if (!joinedSquad(t)) {
-    vec3 portraitColor = portrait(c,point/scale+vec2(.5,faceY),slot,col,1.);
+    vec2 core = .5*(uSquadHands[i].xy+uSquadHands[i].zw);
+    float power = smoothstep(.04+.012*slot,.29,t)*(1.-shout)*(1.-beast);
+    vec3 dye = mix(uSquadLight[i],col,.23);
+    vec3 portraitColor = portrait(c,point/scale+vec2(.5,faceY),slot,col,1.,core,
+                                  min(uPalmDepth[i].x,uPalmDepth[i].y),dye,power);
     c = mix(portraitColor, c, beast*smoothstep(.04,.31,uCutOut));
-  }
-  if (beast < .5 && shout < 1.) {
-    vec4 hands = (uSquadHands[i] - vec4(0.,faceY-.5,0.,faceY-.5)) * scale;
-    vec3 glow = uSquadLight[i];
-    float power = smoothstep(.04+.012*slot,.23,t);
-    float fuse = smoothstep(.18,.35,t);
-    vec2 core = (hands.xy + hands.zw) * .5;
-    float flame = .82 * power * (1.-smoothstep(.26,.86,fuse));
-    // 양손의 작은 빛이 손을 따라 움직이다 중앙에 한 번만 맺힌다.
-    c = palmLight(c,point-mix(hands.xy,core,fuse),glow,t,flame);
-    c = palmLight(c,point-mix(hands.zw,core,fuse),glow,t,flame);
-    vec2 v = point-core;
-    c += glow * (.28*fuse) * exp(-dot(v,v)*93.);
-    c = palmLight(c,v,glow,t,1.38*fuse*(1.-shout));
   }
   // 함성 순간의 잉크 집중선. 눈·입이 있는 중앙은 비운다.
   float impact = shout*(1.-smoothstep(.61,${GUARDIAN_ENTRY},t));

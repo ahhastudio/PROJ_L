@@ -1078,6 +1078,8 @@ class GlbActor implements Actor {
       const pull = THREE.MathUtils.smoothstep(t, .04, .31);
       const push = THREE.MathUtils.smoothstep(t, SQUAD_CUT.eyes, .54);
       const mage = this.cls === 'mage';
+      // 수염 양옆에서 손을 모은 뒤 앞으로 민다. 팔 길이는 그대로 둔다.
+      const belowBeard = mage ? 1 - push : 0;
       for (const sign of [-1, 1]) {
         const upper = sign < 0 ? upR : upL, lower = sign < 0 ? loR : loL;
         const hand = sign < 0 ? this.handR : this.handL;
@@ -1086,8 +1088,8 @@ class GlbActor implements Actor {
           -.74 + .27 * pull + .31 * push, .34 + .3 * pull + .41 * push,
         ], 1);
         this.aimBone(lower, hand, [
-          -sign * (.28 + .58 * pull - .4 * push),
-          (mage ? .29 : .37) - .19 * pull - .16 * push, .82 + .18 * push,
+          -sign * (.28 + .58 * pull - .4 * push - .34 * belowBeard),
+          .37 - .19 * pull - .16 * push - .61 * belowBeard, .82 + .18 * push,
         ], 1);
       }
       return;

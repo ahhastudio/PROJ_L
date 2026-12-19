@@ -15,7 +15,7 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
   float swapSides = smoothstep(.235,.405,t);
   float lead = smoothstep(beat.y+.01,beat.z,t);
   float finish = smoothstep(beat.z,.946,t);
-  vec2 focus = vec2(0.,-.218-.018*tall);
+  vec2 focus = vec2(0.);
   vec2 eye = vec2(.25*width*(1.-lead),.115+.17*tall);
   vec2 sky = p-eye;
   float r = length(sky);
@@ -73,25 +73,30 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
        *smoothstep(.05,.35,-offset.x*side)*(1.-smoothstep(.1,.42,abs(offset.y)))
        *(1.-smoothstep(.28,1.14,abs(offset.x)));
     vec2 tile = turn2(side*.32*bank)*offset*spin/scale;
-    c = portrait(c,tile+vec2(.5,.55),float(i),col,1.);
+    vec2 palm = i==0 ? uSquadHands[i].zw : uSquadHands[i].xy;
+    float depth = i==0 ? uPalmDepth[i].y : uPalmDepth[i].x;
+    if (i==2) {
+      palm = .5*(uSquadHands[i].xy+uSquadHands[i].zw);
+      depth = min(uPalmDepth[i].x,uPalmDepth[i].y);
+    }
+    c = portrait(c,tile+vec2(.5,.55),float(i),col,1.,palm,depth,col,drive*(1.-pass));
 
     // 손에서 터지는 두 번의 교차 타격. 궤적은 화면 양쪽에 남는다.
     if (i<2) {
-      vec2 fist = face+scale*spin*vec2(-side*.17,-.175);
+      // 손 좌표에 타일 이동·기울기·콘티 회전을 그리기와 반대 순서로 적용한다.
+      vec2 fist = face+scale*turn2(-side*.32*bank)*spin*(palm-vec2(0.,.05));
       vec2 v = p-fist;
       float time = smoothstep(-.027,.103,phase);
       float power = sin(3.14159*time);
-      float ring = abs(length(v)-.06-.57*time);
       vec2 blade = turn2(side*.58)*v;
-      float slash = abs(blade.y+.14*blade.x*blade.x);
-      c += (col+.57)*power*(.68*exp(-ring*93.)+1.38*exp(-slash*73.)+1.86*exp(-length(v)*19.));
-      c += vec3(1.)*power*(1.-smoothstep(.001,.02,slash))*exp(-abs(blade.x)*2.);
+      float slash = abs(blade.y+.14*blade.x*blade.x)-power*.047*max(0.,1.-abs(blade.x));
+      c = mix(c,strokePaint(c,slash*4.,col,.006),power);
+    } else {
+      focus = face+scale*spin*(palm-vec2(0.,.05));
     }
   }
 
   // 앞선 두 색이 마지막 주먹 앞으로 휘어들어 한 덩어리가 된다.
-  vec2 last = vec2(0.,.018+.104*tall);
-  focus = last + uFrame[2].xy*uRes/min(uRes.x,uRes.y) + turn2(uFrame[2].w)*(focus-last)*uFrame[2].z;
   vec2 q = p-focus;
   for (int i=0;i<2;i++) {
     float side = i==0 ? -1. : 1.;
@@ -99,23 +104,13 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
     float trail = smoothstep(.02,.105,phase)*(1.-finish);
     float x = side*q.x;
     float tip = (.31+.22*wide)*(1.-lead);
-    float h = q.y-.27*x*x+.052*sin(9.*x-14.*t);
-    float d = abs(h);
-    float ribbon = trail*smoothstep(tip-.075,tip+.06,x)*(1.-smoothstep(1.,1.7,x));
-    c += (uCutCol[i]+.12)*ribbon*(.7*exp(-d*18.)+exp(-d*90.));
-    c += vec3(.95,.91,.74)*ribbon*(1.-smoothstep(.003,.011,d));
+    // 두 사람의 잔상은 붓 끝처럼 가늘어지며 마지막 손의 바깥에서 끊긴다.
+    float k = x-max(.106,tip);
+    float h = q.y-.38*x*x+.19*x+.028*side;
+    float widthInk = min(.14*k,.084*(.70-k));
+    float d = min(abs(h)-widthInk,abs(h-.066+.045*x)-widthInk*.29);
+    c = mix(c,strokePaint(c,max(d,-widthInk)*5.,uCutCol[i],.008),trail);
   }
-
-  float burst = smoothstep(.65,beat.z,t);
-  float radius = length(q);
-  float a = atan(q.y,q.x);
-  float star = abs(q.x*q.y);
-  float shell = .077*burst+finish*(.95+.42*max(aspect,1./aspect));
-  float spokes = .5+.5*cos(3.*a-18.*t);
-  vec3 flare = mix(uCutCol[0],uCutCol[1],spokes);
-  c += (uCutCol[2]+.42)*burst*(exp(-radius*8.)+exp(-star*610.-radius*3.));
-  c += (flare+.37)*burst*exp(-abs(radius-shell)*42.);
-  c = mix(c,vec3(1.,.982,.87),burst*(1.-smoothstep(shell*.68,shell+.015,radius)));
-  return min(vec3(1.),c);
+  return inkBreak(c,q,finish,uCutCol[2]);
 }
 `;
