@@ -198,6 +198,7 @@ function parse(raw: string, data: GameData): Progress {
     foePending: typeof o.foePending === 'string' && o.foePending in data.balance.foes ? (o.foePending as FoeId) : null,
     landmarksDone: cleanLandmarks(o.landmarksDone, data),
     main: CLASS_ORDER.includes(o.main as ClassId) ? (o.main as ClassId) : 'sword',
+    ...(o.archerMode === 'multi' || o.archerMode === 'pierce' ? { archerMode: o.archerMode } : {}),
     cooldowns: cleanCooldowns(o.cooldowns, data.balance.union.cooldown),
     unionSeen: cleanBool(o.unionSeen),
     // 예전 저장: 습격을 이긴 적이 있으면 치른 것으로 본다

@@ -174,6 +174,16 @@ describe('save', () => {
     expect(loadRaw(save({ raidSeen: true })).raidSeen).toBe(true);
   });
 
+  it('remembers the last archer type across save and load; unknown values are dropped', () => {
+    for (const mode of ['multi', 'pierce'] as const) {
+      const kv = memKV();
+      saveProgress(kv, { ...loadRaw(save({})), archerMode: mode });
+      expect(loadProgress(kv, DATA).archerMode).toBe(mode);
+    }
+    expect(loadRaw(save({})).archerMode).toBeUndefined();
+    expect(loadRaw(save({ archerMode: 'laser' })).archerMode).toBeUndefined();
+  });
+
   it('round-trips', () => {
     const kv = memKV();
     const p: Progress = {
