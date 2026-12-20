@@ -134,6 +134,21 @@ Replace node `sword_bleed` with **`sword_swing`, Power Swing**. It is a Raid nod
 - **No save migration.** Test saves restart.
 - Values are first-pass. Balance comes later.
 
+## Calls made after the builder check
+
+- **Priest raid nodes need the priest placed as a companion.** A main-hero priest has no slow zone in the raid today, and none is added. This matches the sword and archer raid nodes, which work only through the placed companion.
+- **One burn model for the mage.**
+  - Each raider has a burn `{ dps, left }`, and the strongest dps wins.
+  - Standing in a patch refreshes the burn to `{ patch dps, 2 s }` every tick.
+  - A burning raider takes `dps` per second while `left > 0`, so it keeps burning for 2 s after leaving a patch.
+  - "Burning" means `left > 0`.
+  - Wildfire puts the same burn on raiders within reach of a burning raider that died.
+  - Wildfire jumps are queued and applied on the next tick, not recursively in the same tick.
+- **Patches come from every `explode` event of a mage companion projectile.** That includes its split or fragment blasts. Each patch takes that event's `radius` and dps = 25% of the projectile's launch power after companion scaling (`p.full`). At most 64 patches are active; the oldest drops first.
+- **Judgment applies to bosses too, and to every damage path in the raid.** That covers hits in projectiles.ts, relic-combat damage, devices, spikes and burn. Touching `projectiles.ts` and `relic-combat.ts` is in scope. The multiplier is set per raider only inside `RaidSim`, so the field game never sees it. Kills and gold use the normal paths.
+- **Hero and party buffs affect the main game too.** Warm Hearth (`bless.power`) and Blessed Edge (`sword.keep`) are not raid nodes.
+- **`requiresAll` already exists** (see requirementsMet in src/sim/progress.ts).
+
 ## Non-goals
 
 - No new attack types.
