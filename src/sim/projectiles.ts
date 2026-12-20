@@ -160,7 +160,7 @@ function stepFireball(
  */
 export function stepProjectile(
   p: Projectile, monsters: Monster[], stats: PartyStats, b: Balance,
-  dt: number, slack: number, out: SimEvent[], relics?: RelicCombat,
+  dt: number, slack: number, out: SimEvent[], relics?: RelicCombat, holdEnd = false,
 ): void {
   if (!p.alive) return;
   if (dt <= 0) return;
@@ -181,7 +181,8 @@ export function stepProjectile(
     explodeAt(p.d, p.x, p.union.blastRadius * k, p.blast * k, 'union', p.id, monsters, stats, out, h);
     p.blast = 0;
   }
-  relics?.after(p, from, x, monsters, stats, out, start, impact);
+  // holdEnd: the caller may still revive the shot (raid Ricochet) and runs the end-of-shot relic work itself.
+  relics?.after(p, from, x, monsters, stats, out, start, impact, !p.alive && !holdEnd);
 }
 
 /** 합동기가 나아간 만큼 터진다(UnionMove.pulse). */

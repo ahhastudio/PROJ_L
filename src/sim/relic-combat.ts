@@ -205,8 +205,11 @@ export class RelicCombat {
     }
   }
 
-  /** 1차 명중과 폭발만 읽고, 추가 효과가 낸 이벤트는 재귀 처리하지 않는다. */
-  after(p: Projectile, from: number, x: number, near: Monster[], stats: PartyStats, out: Cues, start: number, impact = p.power): void {
+  /**
+   * 1차 명중과 폭발만 읽고, 추가 효과가 낸 이벤트는 재귀 처리하지 않는다.
+   * ended: the shot is truly over (end-of-shot effects such as Eruption). A raid Ricochet arrow that may still bounce passes false.
+   */
+  after(p: Projectile, from: number, x: number, near: Monster[], stats: PartyStats, out: Cues, start: number, impact = p.power, ended = !p.alive): void {
     const end = out.length;
     if (start < end) this.techniques(p, near, stats, out, start, end, impact);
     const r = stats.relic;
@@ -242,11 +245,11 @@ export class RelicCombat {
         this.zones.push({ kind: 'flame', at: spot, remaining: BURN_INTERVAL, ticks: 3, radius: 3, damage: power * r.flame, p, targets: this.raid ?? near.slice() });
       }
     }
-    if (!p.alive && low && r.eruption) {
+    if (ended && low && r.eruption) {
       cue(out, 'fuse', at, 8);
       this.zones.push({ kind: 'eruption', at, remaining: FUSE, ticks: 1, radius: 8, damage: power * r.eruption, p, targets: this.raid ?? near.slice() });
     }
-    if (r.element && p.union && low && (!p.alive || Math.floor(p.d / 24) > Math.floor(from / 24))) {
+    if (r.element && p.union && low && (ended || Math.floor(p.d / 24) > Math.floor(from / 24))) {
       cue(out, 'element', at, 7);
       splash(near, at, 7, power * r.element, p, stats, out);
     }

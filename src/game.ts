@@ -2403,7 +2403,8 @@ export class Game {
       }
     }
     this.raidItems.update(dt, r.clock.fighting, sim.time + r.stepper.alpha * r.stepper.step, sim);
-    this.raidScorch.update(sim.patches, sim.time);
+    // Patches stop ticking once the raid is over; do not leave frozen ones on screen.
+    this.raidScorch.update(sim.outcome === 'ongoing' ? sim.patches : [], sim.time);
     const alpha = sim.outcome === 'ongoing' ? r.stepper.alpha : 1;
     this.effects.sync(sim.projectiles.map(p => {
       if (!p.alive || alpha === 1) return p;

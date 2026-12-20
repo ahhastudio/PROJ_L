@@ -18,6 +18,8 @@ import { NO_DEVICE, clockSpec, fanSpec, pillowSpec, sprinklerSpec, type DeviceSt
 import type { ClassId, FoeId, GameData, ItemId, Placeable, RaidLayout, Launch, Monster, PartyStats, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
 
 const EPS = 1e-9;
+/** Scorched Ground: the most burning patches kept at once (the view draws this many). */
+export const SCORCH_CAPACITY = 64;
 const PROJECTILE_OVERSHOOT = 50;   // 시작 구역 끝을 이만큼 넘으면 기술 소멸(m)
 
 /** 기본 자리(balance.raid.slots 번호). 뒷줄 0..4, 앞줄 5..8. 벽에 걸리면 가까운 빈 땅으로 옮긴다. */
@@ -503,7 +505,7 @@ export class RaidSim {
 
     const wildfire = (stats.mage.raidWildfire ?? 0) > 0;
     for (const e of out) {
-      if (e.type === 'kill') { this.kills++; this.gold += e.gold; if (wildfire) this.catchFire(e.monsterId); }
+      if (e.type === 'kill') { this.kills++; this.gold += e.gold; this.catchFire(e.monsterId, wildfire); }
     }
     if (!this.monsters.some((m) => m.alive)) {
       this.outcome = 'success';
@@ -634,9 +636,9 @@ export class RaidSim {
     return { dps: this.burnDps?.[m.id] ?? 0, left: this.burnLeft?.[m.id] ?? 0 };
   }
 
-  /** A mage companion blast leaves a burning patch. At most 64; the oldest goes first. */
+  /** A mage companion blast leaves a burning patch. At most SCORCH_CAPACITY; the oldest goes first. */
   private scorch(x: number, y: number, radius: number, dps: number, left: number): void {
-    if (this.scorched.length >= 64) this.scorched.shift();
+    if (this.scorched.length >= SCORCH_CAPACITY) this.scorched.shift();
     this.scorched.push({ x, y, radius, dps, left });
   }
 
@@ -687,17 +689,18 @@ export class RaidSim {
     for (const m of this.monsters) {
       const l = left[m.id];
       if (l <= 0 || !m.alive) continue;
-      left[m.id] = l - dt > 1e-6 ? l - dt : 0;
       this.burnHit(m, dps[m.id] * Math.min(dt, l), stats, out);
+      // A raider killed by its last tick still counts as burning, so Wildfire can spread it (catchFire clears it).
+      left[m.id] = !m.alive ? l : l - dt > 1e-6 ? l - dt : 0;
     }
   }
 
-  /** Wildfire: a burning raider died. Its fire jumps next step, once. */
-  private catchFire(id: number): void {
+  /** A raider died: its burn goes out. With Wildfire, a burning raider's fire jumps next step, once. */
+  private catchFire(id: number, wildfire: boolean): void {
     const left = this.burnLeft;
     if (!left || left[id] <= 0) return;
     const m = this.monsters[id];
-    this.sparks.push({ x: m.wx, y: m.wy, dps: this.burnDps![id] });
+    if (wildfire) this.sparks.push({ x: m.wx, y: m.wy, dps: this.burnDps![id] });
     left[id] = 0;
   }
 
@@ -926,12 +929,14 @@ export class RaidSim {
       near.push(m);
     }
     const n = out.length;
-    stepProjectile(p, near, stats, b, dt, slack, out, this.relics);
+    // A Ricochet arrow with bounces left must not trigger end-of-shot relics at a wall it will bounce off.
+    const hold = ricochet && (this.bounces.get(p.id) ?? 0) < (party.archer.raidBounce ?? 0);
+    stepProjectile(p, near, stats, b, dt, slack, out, this.relics, hold);
     for (let i = n; i < out.length; i++) {
       const e = out[i];
       // 튕긴 뒤 같은 화살에 두 번 맞지 않게 맞은 몬스터를 기억한다
       if (e.type === 'hit' && ricochet && e.projId === p.id) (p.passed ??= new Set()).add(e.monsterId);
-      if (e.type === 'hit' && p.cls === 'sword' && this.companionProj.has(e.projId)) this.swordHit(this.monsters[e.monsterId], p, stats);
+      if (e.type === 'hit' && p.cls === 'sword' && e.projId === p.id && this.companionProj.has(e.projId)) this.swordHit(this.monsters[e.monsterId], p, stats);
       if (e.type !== 'explode') continue;
       const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing);
       this.horde.knock(w.wx, w.wy, e.radius, b.raid.knock, m => this.covered(ox, oy, m));
@@ -943,6 +948,8 @@ export class RaidSim {
       const radius = p.union ? p.union.blastRadius*(1+(p.grown ?? 0)) : p.cls === 'mage' ? stats.mage.radius*(p.giant ?? 1) : p.width ?? stats[p.cls as ClassId].halfWidth;
       grid.carve(w.wx,w.wy,Math.max(4, radius));
     }
+    // The held arrow really ended (no bounce): now run its end-of-shot relic work, once.
+    if (hold && !p.alive) this.relics.after(p, p.d, p.x, near, stats, out, out.length);
     if (p.alive && p.d > (this.reach.get(p.id) ?? b.raid.startMax + PROJECTILE_OVERSHOOT)) {
       p.alive = false;
       out.push({ type: 'projEnd', projId: p.id, d: p.d, x: p.x });

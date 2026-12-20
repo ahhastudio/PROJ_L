@@ -1,9 +1,7 @@
 // Scorched Ground: the mage companion's burning patches drawn as flat glowing discs on the raid ground.
 import * as THREE from 'three';
 import { FIRE } from './toon-fx';
-
-/** RaidSim never keeps more patches than this. */
-export const SCORCH_CAPACITY = 64;
+import { SCORCH_CAPACITY } from '../sim/raid';
 /** Height above the ground (m), under the raiders. */
 const LIFT = 0.12;
 

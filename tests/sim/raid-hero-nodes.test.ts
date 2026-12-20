@@ -3,6 +3,8 @@ import { GAME_DATA } from '../../src/sim/data';
 import { RaidSim, companionRange, priestZone } from '../../src/sim/raid';
 import { createProjectile, stepProjectile } from '../../src/sim/projectiles';
 import { toWorld } from '../../src/sim/field';
+import { newProgress } from '../../src/sim/progress';
+import { computeStats } from '../../src/sim/stats';
 import type { ClassId, Monster, PartyStats, SimEvent } from '../../src/sim/types';
 
 const data = GAME_DATA;
@@ -139,10 +141,11 @@ describe('Ricochet and Watchtower (raid archer companion)', () => {
   /** 궁수 동료의 첫 화살을 끝날 때까지 따라간다: 구간(출발점·방위)마다 기록하고, 적중과 끝 이벤트를 모은다. */
   const follow = (sim: RaidSim, stats: PartyStats, onBounce?: (seg: Seg) => void, cls = 'archer', seconds = 20) => {
     let id = -1;
-    const segs: Seg[] = [], hits: SimEvent[] = [];
+    const segs: Seg[] = [], hits: SimEvent[] = [], all: SimEvent[] = [];
     let end: Extract<SimEvent, { type: 'projEnd' }> | null = null, step = 0, lastD = 0;
     for (let i = 0; i < seconds / DT && !end; i++) {
       const es = sim.step(stats, DT);
+      all.push(...es);
       for (const e of es) {
         if (id < 0 && e.type === 'launch' && e.cls === cls) id = e.projId;
         if (e.type === 'hit' && e.projId === id) hits.push(e);
@@ -159,7 +162,7 @@ describe('Ricochet and Watchtower (raid archer companion)', () => {
       lastD = p.d;
     }
     expect(id).toBeGreaterThanOrEqual(0);
-    return { id, segs, hits, end, step };
+    return { id, segs, hits, end, step, all };
   };
 
   it('ricochet: an archer arrow aimed at a wall at an angle continues past the wall face with a reflected bearing when raidBounce >= 1', () => {
@@ -251,6 +254,24 @@ describe('Ricochet and Watchtower (raid archer companion)', () => {
     expect(segs).toHaveLength(1);
     expect(end?.reason).toBe('terrain');
     expect(end!.d).toBeCloseTo(wall, 3);
+  });
+
+  it('ricochet: with the Eruption relic one arrow queues exactly one eruption, bounced or not', () => {
+    const relic = { ...computeStats(newProgress(), data).relic!, eruption: .6 };
+    const stats = { ...companionArcher({ raidBounce: 5 }), relic };
+    let bounced = 0, straight = 0;
+    for (let skip = 0; skip < 12; skip++) {
+      const { segs, end, all } = follow(wallShot(4, skip).sim, stats);
+      expect(end).not.toBeNull();
+      if (segs.length > 1) bounced++; else straight++;
+      expect(all.filter(e => e.type === 'relic' && e.kind === 'fuse')).toHaveLength(1);
+    }
+    expect(bounced).toBeGreaterThan(0);
+    // Without Ricochet the arrow ends on its first wall: still one eruption.
+    const plain = follow(wallShot(4, 0).sim, { ...companionArcher(), relic });
+    expect(plain.segs).toHaveLength(1);
+    expect(plain.all.filter(e => e.type === 'relic' && e.kind === 'fuse')).toHaveLength(1);
+    expect(straight + bounced).toBe(12);
   });
 
   it('watchtower: companionRange(\'archer\') equals balance range × 1.06^level, and the archer targets a monster just beyond the base range but within the boosted range', () => {
@@ -547,6 +568,30 @@ describe('Scorched Ground and Wildfire (raid mage companion)', () => {
     expect(sim.burnOf(b).left).toBeGreaterThan(1.9);
     expect(sim.burnOf(b).dps).toBeCloseTo(dps, 6);
     expect(sim.burnOf(c).left).toBeLessThanOrEqual(0);
+  });
+
+  it('wildfire: a raider killed by its last burn tick still spreads its fire', () => {
+    const sim = mk(2);
+    const { blast } = untilBlast(sim, companionMage({ raidScorch: 5 }));
+    const [a, b] = clear(sim, 2);
+    const R = blast.radius, reach = 3;
+    const stats = idleMage({ raidScorch: 5, raidWildfire: reach });
+    plant(a, blast.x, blast.y, 1e6);
+    sim.step(stats, DT);
+    expect(sim.burnOf(a).left).toBeGreaterThan(1.9);
+    // Walk it out of the patch and let its burn run down to the last tick.
+    const fx = blast.x + R + 20;
+    a.wx = fx; a.wy = blast.y;
+    plant(b, fx + 1, blast.y, 1e6);
+    while (sim.burnOf(a).left > DT + 1e-6) sim.step(stats, DT);
+    expect(sim.burnOf(a).left).toBeGreaterThan(0);
+    expect(sim.burnOf(b).left).toBeLessThanOrEqual(0);
+    a.hp = 1e-9;
+    const es = sim.step(stats, DT);
+    expect(es.some(e => e.type === 'kill' && e.monsterId === a.id && e.by === 'mage')).toBe(true);
+    sim.step(stats, DT);
+    expect(sim.burnOf(b).left).toBeGreaterThan(1.9);
+    expect(sim.burnOf(a).left).toBeLessThanOrEqual(0);
   });
 
   it('wildfire: a 200-raider clump all burning and dying finishes a step in under 50 ms and each death jumps once', () => {
