@@ -7,6 +7,7 @@
     { "id": "castle", "name": "Demon Castle", "from": 7500, "to": 10000, "density": 7.5, "types": ["demon"] }
   ],
   "gatekeepers": [200, 1500, 4000, 7500],
+  "gatekeeperGold": [21, 36, 99, 407],
   "barrierAt": 9900,
   "demonLordAt": 10000,
   "humanCastleAt": 4600

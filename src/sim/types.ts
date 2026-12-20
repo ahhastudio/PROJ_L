@@ -143,9 +143,9 @@ export interface FoeDef {
   budget?: number;
   boss?: { type: string; hp: number; radius: number; height: number };
 }
-export interface ZonesData { zones: ZoneDef[]; gatekeepers: number[]; barrierAt: number; demonLordAt: number; /** 인간 성: 정남으로 이만큼 */ humanCastleAt: number; }
+export interface ZonesData { zones: ZoneDef[]; gatekeepers: number[]; /** 결계 고리마다의 처치 골드(gatekeepers와 같은 순서) */ gatekeeperGold: number[]; barrierAt: number; demonLordAt: number; /** 인간 성: 정남으로 이만큼 */ humanCastleAt: number; }
 /** height: 키(m). 기술은 그 높이가 0..height(+기술 세로 반폭) 안일 때만 닿는다. 길을 막는 것(blocksRoad: 결계 고리·마왕령 결계)은 높이와 상관없이 막는다. */
-export interface MonsterDef { name: string; hpMult: number; goldMult: number; radius: number; height: number; demonic: boolean; blocksRoad: boolean; }
+export interface MonsterDef { name: string; hpMult: number; /** 처치 골드(정수, 거리와 무관) */ gold: number; radius: number; height: number; demonic: boolean; blocksRoad: boolean; }
 export interface ClassesData {
   common: { chargeTime: number; sway: number; flightSpeed: number; goldMult: number };
   sword: { power: number; halfWidth: number; keep: number };
@@ -186,7 +186,7 @@ export interface SectorDef {
 /** 정해진 위치의 이벤트 대상(중간보스·보물상자). */
 export interface LandmarkDef {
   id: string; kind: 'miniboss' | 'chest' | 'portal'; name: string;
-  bearingDeg: number; r: number; hpMult: number; goldMult: number;
+  bearingDeg: number; r: number; hpMult: number; /** 처치 골드(정수) */ gold: number;
   /** 숨은 상자: 지도·미니맵·빛기둥에 나오지 않는다 */
   hidden?: boolean;
 }

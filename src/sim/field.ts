@@ -1,5 +1,4 @@
 // 360도 들판: 집이 원점, wx = 동쪽, wy = 북쪽(m). 방위는 라디안, 0 = 정북, 시계 방향.
-import { playerLevel, regionAt, regionGoldFactor, regionsOf } from './regions';
 import type { Population } from './population';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
@@ -61,16 +60,7 @@ export function sectorAt(bearing: number, data: GameData): SectorDef {
   return data.sectors[0];
 }
 
-/** 방향마다 다른 배율은 집 근처에서는 거의 1이고, regions.rampTo(m)까지 가며 다 걸린다(처음에는 어느 쪽으로 쏴도 벌린다). */
-/** 거리 r(m)의 일반 몬스터 골드 배율: field.gold에 근거리 감액 곡선(field.goldNear, 실험용)을 곱한다. */
-export function fieldGold(r: number, b: Balance): number {
-  const near = b.field.goldNear;
-  if (!near) return b.field.gold;
-  const k = Math.min(1, Math.max(0, r / near.to));
-  const s = k * k * (3 - 2 * k);
-  return b.field.gold * (near.mult + (1 - near.mult) * s);
-}
-
+/** 방향마다 다른 배율은 집 근처에서는 거의 1이고, regions.rampTo(m)까지 가며 다 걸린다(체력에만 쓴다. 골드는 종마다 고정). */
 export function sectorScale(mult: number, r: number, b: Balance): number {
   return mult ** Math.min(1, Math.max(0, r) / b.regions.rampTo);
 }
@@ -118,7 +108,7 @@ export function populationCell(pop: Population, cx: number, cy: number, data: Ga
     const m = makeMonster('world:' + id, type, wx, wy,
       // 동·서쪽은 멀어질수록 세진다(cellMonsters와 같은 배율)
       monsterHp(type, r, data) * sectorScale(sector.hpMult, r, b) * b.field.hp,
-      monsterGold(type, r, data) * sectorScale(sector.goldMult, r, b) * fieldGold(r, b), data);
+      monsterGold(type, data), data);
     m.worldId = id;
     m.population = pop;
     emit(m);
@@ -151,7 +141,7 @@ export function cellMonsters(seed: number, cx: number, cy: number, data: GameDat
       if (peacefulAt(bearingOf(wx, wy), data)) continue;      // 이웃 구역의 무리가 왕국으로 넘어오지 않는다
       out.push(makeMonster(
         `${cx}:${cy}:${i}:${j}`, type, wx, wy,
-        monsterHp(type, r, data) * sectorScale(sector.hpMult, r, b) * b.field.hp, monsterGold(type, r, data) * sectorScale(sector.goldMult, r, b) * fieldGold(r, b), data,
+        monsterHp(type, r, data) * sectorScale(sector.hpMult, r, b) * b.field.hp, monsterGold(type, data), data,
       ));
     }
   }
@@ -174,13 +164,12 @@ export function monstersNear(seed: number, wx: number, wy: number, radius: numbe
   return out;
 }
 
-/** 이벤트 대상 하나를 몬스터로. 체력·골드는 LandmarkDef의 배율을 쓴다. */
+/** 이벤트 대상 하나를 몬스터로. 체력은 LandmarkDef의 배율, 골드는 LandmarkDef.gold 그대로. */
 export function landmarkMonster(def: LandmarkDef, data: GameData): Monster {
   const b = data.balance;
   const bearing = (def.bearingDeg * Math.PI) / 180;
   const hp = b.baseHp * def.hpMult * Math.exp(b.hpGrowthPerMeter * def.r);
-  const gold = b.baseGold * def.goldMult * Math.exp(b.hpGrowthPerMeter * b.goldExponent * def.r);
-  return makeMonster(`landmark:${def.id}`, def.kind, def.r * Math.sin(bearing), def.r * Math.cos(bearing), hp, gold, data);
+  return makeMonster(`landmark:${def.id}`, def.kind, def.r * Math.sin(bearing), def.r * Math.cos(bearing), hp, def.gold, data);
 }
 
 /**
@@ -233,24 +222,16 @@ export function corridorMonsters(
     }
   }
 
-  // 내 레벨이 넉넉히 높은(초록) 구역의 적은 골드가 줄어든다(마당 손님은 판마다 같은 개체라 한 번만 줄이지 않도록 뺀다)
-  const regions = regionsOf(data);
-  const level = playerLevel(progress);
-  for (const m of out) {
-    if (m.visitor) continue;
-    const g = regionAt(m.wx, m.wy, regions, data);
-    if (g) m.gold *= regionGoldFactor(g, progress, data, level);
-  }
   if (from > 0) return out.sort((a, b) => a.d - b.d);
 
   // 결계 고리: 발사선이 집 중심 반지름 R 원과 앞쪽에서 만나는 점
   const ux = Math.sin(bearing), uy = Math.cos(bearing);
   const pu = ox * ux + oy * uy;
-  const wards: [string, number][] = [
-    ...data.zones.gatekeepers.map((R): [string, number] => ['gatekeeper', R]),
-    ['barrier', data.zones.barrierAt],
+  const wards: [string, number, number][] = [
+    ...data.zones.gatekeepers.map((R, i): [string, number, number] => ['gatekeeper', R, data.zones.gatekeeperGold[i] ?? monsterGold('gatekeeper', data)]),
+    ['barrier', data.zones.barrierAt, monsterGold('barrier', data)],
   ];
-  for (const [type, R] of wards) {
+  for (const [type, R, gold] of wards) {
     const disc = pu * pu - (ox * ox + oy * oy) + R * R;
     if (disc < 0) continue;
     const t = -pu + Math.sqrt(disc);
@@ -258,7 +239,7 @@ export function corridorMonsters(
     // 인간 왕국 쪽에는 결계가 없다
     if (peacefulAt(Math.atan2(ox + t * ux, oy + t * uy), data)) continue;
     const m = makeMonster(`ward:${R}`, type, ox + t * ux, oy + t * uy,
-      monsterHp(type, R, data), monsterGold(type, R, data), data);
+      monsterHp(type, R, data), gold, data);
     m.d = t;
     m.x = 0;
     out.push(m);
@@ -267,14 +248,14 @@ export function corridorMonsters(
   // 마왕과 이벤트 대상: 몸 반지름까지 발사선에 걸리면
   const lordAt = data.zones.demonLordAt;
   const lord = makeMonster('lord', 'demonLord', 0, lordAt,
-    monsterHp('demonLord', lordAt, data), monsterGold('demonLord', lordAt, data), data);
+    monsterHp('demonLord', lordAt, data), monsterGold('demonLord', data), data);
   const keep = data.zones.humanCastleAt;
   // 인간 성은 가까이 있어도 마왕만큼 단단하다
   const castle = makeMonster('castle', 'humanCastle', 0, -keep,
-    monsterHp('humanCastle', lordAt, data), monsterGold('humanCastle', lordAt, data), data);
+    monsterHp('humanCastle', lordAt, data), monsterGold('humanCastle', data), data);
   const wonders = data.wonders.filter((w) => !progress.wondersDone.includes(w.id)).map((w) => {
     const r = Math.hypot(w.x, w.y);
-    return makeMonster(`${WONDER_PREFIX}${w.id}`, w.type, w.x, w.y, monsterHp(w.type, r, data), monsterGold(w.type, r, data), data);
+    return makeMonster(`${WONDER_PREFIX}${w.id}`, w.type, w.x, w.y, monsterHp(w.type, r, data), monsterGold(w.type, data), data);
   });
   const specials = [...(progress.demonLordDefeated ? [] : [lord]), ...(progress.castleFallen ? [] : [castle]), ...wonders, ...data.landmarks.filter((l) => !progress.landmarksDone.includes(l.id)).map((l) => landmarkMonster(l, data))];
   for (const m of specials) {

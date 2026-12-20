@@ -240,7 +240,7 @@ describe('corridorMonsters', () => {
     const lm = landmarkMonster(def, data);
     expect(hit!.maxHp).toBe(lm.maxHp);
     expect(lm.maxHp).toBeCloseTo(b.baseHp * def.hpMult * Math.exp(b.hpGrowthPerMeter * def.r), 6);
-    expect(lm.gold).toBeCloseTo(b.baseGold * def.goldMult * Math.exp(b.hpGrowthPerMeter * b.goldExponent * def.r), 6);
+    expect(lm.gold).toBe(def.gold);
     const done = { ...newProgress(), landmarksDone: [def.id] };
     expect(corridorMonsters(7, 0, 0, bearing, data, done).some((m) => m.key === `landmark:${def.id}`)).toBe(false);
   });

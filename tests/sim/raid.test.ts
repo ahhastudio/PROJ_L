@@ -75,7 +75,7 @@ describe('습격의 크기', () => {
       for (const m of sim.monsters.slice(0, 50)) {
         expect(zone.types).toContain(m.type);
         expect(m.maxHp).toBeCloseTo(monsterHp(m.type, gate, data) * stage.hpFactor * share, 6);
-        expect(m.gold).toBeCloseTo(monsterGold(m.type, gate, data) * share, 6);
+        expect(m.gold).toBeCloseTo(monsterGold(m.type, data) * share, 6);
       }
     });
   });
