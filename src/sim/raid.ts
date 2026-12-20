@@ -686,7 +686,7 @@ export class RaidSim {
       p.full = p.power;
       if (cls === 'sword' && ++this.swordShots % 5 === 0) {
         const swing = stats.sword.raidSwing ?? 0;
-        if (swing > 0) { p.power *= 1 + swing; p.full *= 1 + swing; p.giant = (p.giant ?? 1) * 1.5; }
+        if (swing > 0) { p.power *= 1 + swing; p.full *= 1 + swing; p.swing = 1.5; }
       }
       this.reach.set(p.id, companionRange(cls, stats, this.data));
       this.companionProj.add(p.id);
@@ -787,7 +787,7 @@ export class RaidSim {
     const slack = 1.5 * b.raid.walkSpeed * dt;
     const blast = relicReach(party, p.union ? unionReach(p.union)
       : p.cls === 'mage' ? skillReach('mage', stats) : 0) + 5;
-    const half = (p.union ? p.union.halfWidth : skillReach(p.cls as ClassId, stats) * (p.giant ?? 1)) + blast;
+    const half = (p.union ? p.union.halfWidth : skillReach(p.cls as ClassId, stats) * (p.giant ?? 1) * (p.swing ?? 1)) + blast;
     const from = p.d - slack - blast, to = p.d + shotSpeed(p, stats) * dt + blast;
     const s = Math.sin(p.bearing), c = Math.cos(p.bearing);
     // 달빛 검기 등 평행하게 날아가는 유물 탄도 각자 출발선에서 한 번만 잰다.

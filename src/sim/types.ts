@@ -344,6 +344,8 @@ export interface Projectile {
   visualId?: number;
   seed?: number; width?: number;
   giant?: number;
+  /** Raid sword Power Swing: extra blade width factor (no relic effects). */
+  swing?: number;
   dragon?: boolean;
   id: number; cls: ShotClass; d: number; x: number;
   ox: number; oy: number; bearing: number;
