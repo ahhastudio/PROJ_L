@@ -1,6 +1,6 @@
 // 게으른 용사 진입점. ?scene이 없으면 게임을 시작한다(?debug=1 또는 개발 서버면 window.__game).
 // ?debug=gold: 현재 진행도의 임시 복사본으로 마당에서 시작한다. 골드 +100조.
-// ?debug=flood&count=200000&map=pine_ring: 마왕의 명령 뒤 곧바로 임시 습격 전투. 기본값은 2만 5천 마리와 pine_fork. &place=1~5이면 동료·그 레벨의 물건과 배치 화면부터.
+// ?debug=flood&count=200000&map=pine_ring: 기본은 pine_fork 2만 5천 마리, 영웅 넷과 1레벨 물건 배치. &place=1~5로 물건 레벨 지정, &place=0은 배치 없이 즉시 전투.
 // ?debug=full: 임시 진행도에 전 영웅·스킬 최대 강화, 합동기 대기 시간 없음.
 // 확인용 장면(?scene=…):
 //   마당 ?scene=yard|yard-e|yard-s|yard-w  집 둘레 네 방향에 서서 그쪽을 본다
@@ -649,6 +649,9 @@ async function startGame(params: URLSearchParams): Promise<void> {
   const goldTest = !show && debug.includes('gold');
   const fullTest = !show && debug.includes('full');
   const flood = !show && debug.includes('flood') ? floodSetup(params.get('count'), params.get('map')) : undefined;
+  // 두 습격 디버그 주소 모두 기본은 배치부터. 즉시 전투는 명시적인 place=0만 허용한다.
+  const place = params.get('place');
+  const floodPlace = place === '0' ? 0 : Math.min(5, Math.max(1, Math.floor(Number(place) || 1)));
   const sandbox = goldTest || fullTest || !!flood;
   const kv = openingPreview ? temporaryStorage() : show || raidPreview ? showStorage() : storage();
   const game = new Game(
@@ -656,7 +659,8 @@ async function startGame(params: URLSearchParams): Promise<void> {
     { touch, raidPreview, openingPreview, fullTest, flood,
       onAchievements: show || raidPreview || openingPreview || debug.length || params.has('shot') ? undefined
         : ids => window.dispatchEvent(new CustomEvent('lazyhero:achievements', { detail: ids })),
-      floodPlace: Math.min(5, Math.max(0, Math.floor(Number(params.get('place')) || 0))), shot: params.get('shot') === '1', title: !show && !raidPreview && !openingPreview && !sandbox && (params.get('shot') !== '1' || params.get('title') === '1') },
+      floodPlace, shot: params.get('shot') === '1',
+      title: !show && !raidPreview && !openingPreview && !sandbox && (params.get('shot') !== '1' || params.get('title') === '1') },
   );
   if (dev || flood || debug.includes('1')) window.__game = game;
   if (sandbox) document.title = '[DEV · Unsaved] ' + document.title;
@@ -670,8 +674,8 @@ async function start(): Promise<void> {
   const params = new URLSearchParams(location.search);
   // 전용 주소는 기존 임시 습격을 사용한다. 본편 저장이나 다른 시연 모드로 넘어가지 않는다.
   if (document.documentElement.hasAttribute('data-raid-preview')) {
-    const raid = new URLSearchParams({ debug: 'flood', place: params.get('place') ?? '1' });
-    for (const key of ['map', 'count', 'touch', 'shot']) {
+    const raid = new URLSearchParams({ debug: 'flood' });
+    for (const key of ['place', 'map', 'count', 'touch', 'shot']) {
       if (params.has(key)) raid.set(key, params.get(key)!);
     }
     await startGame(raid);
