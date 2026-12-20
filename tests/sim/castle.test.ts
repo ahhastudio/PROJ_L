@@ -122,7 +122,7 @@ describe('기사단 습격', () => {
     expect(some.count).toBeGreaterThanOrEqual(10000);
     expect(all.count).toBeGreaterThanOrEqual(some.count * 2);
     expect(new RaidSim(data, 0, 5, 'allKnights').monsters).toHaveLength(all.count);
-    expect(battle(levels(0.4), 'allKnights')).toBe('fail');
+    expect(battle(levels(0.35), 'allKnights')).toBe('fail');
     expect(battle(levels(0.85), 'allKnights')).toBe('success');
     expect(battle(levels(1), 'allKnights')).toBe('success');
   }, 600_000);

@@ -155,7 +155,11 @@ export interface ClassesData {
   /** 성직자는 몬스터를 치지 않고 동료를 축복한다. power·halfWidth는 합동기·연출 자리 맞춤용(노드로 자라지 않는다). */
   priest: PriestStats & { bless: BlessStats };
 }
-export interface PriestStats { power: number; halfWidth: number }
+export interface PriestStats {
+  power: number; halfWidth: number;
+  /** 습격 전용: 느림 구역 반지름 배율·속도 배율(1이 기본), 구역 안 적이 더 받는 피해 비율 */
+  raidSlowRadius?: number; raidSlowFactor?: number; raidJudgment?: number;
+}
 /**
  * 성직자의 축복: 받은 영웅의 공격력 ×power, 공격 속도 ×speed(차지·자동 발사·동료 공격 간격을 나눈다), 범위 ×range(폭·폭발 반경).
  * time: 지속(초), every: 동료일 때 주인공에게 와서 축복하는 간격(초), share: 다른 영웅에게도 이 비율만큼 나눠 준다(0~1).
@@ -266,14 +270,16 @@ export interface PartyStats {
   /** ease: 넓어진 만큼 보통 몬스터 하나에 힘을 덜 쓴다(1 = 그대로) */
   sword: { power: number; halfWidth: number; keep: number; ease?: number;
     center?: number; distance?: number; expand?: number; draw?: number; crush?: number; pressure?: number;
-    /** 습격 전용: 벤 적이 3초간 입는 출혈(적중 피해의 초당 비율), 베인 적을 밀어내는 거리(m) */
-    raidBleed?: number; raidShove?: number };
+    /** 습격 전용: 동료 검사의 묵직한 휘두름(5번째마다) 위력 증가 비율, 베인 적을 밀어내는 거리(m) */
+    raidSwing?: number; raidShove?: number };
   archer: { power: number; halfWidth: number; pierceKeep: number; ease?: number;
     crit?: number; draw?: number; crush?: number;
     /** 습격 전용: 벽 반사 횟수, 사거리 배율(없으면 1) */
     raidBounce?: number; raidRange?: number };
   mage: { power: number; halfWidth: number; radius: number; cost: number;
-    chain?: number; rim?: number; split?: number; fragments?: number; burn?: number };
+    chain?: number; rim?: number; split?: number; fragments?: number; burn?: number;
+    /** 습격 전용: 불타는 땅 지속(초), 들불이 번지는 거리(m) */
+    raidScorch?: number; raidWildfire?: number };
   priest: PriestStats;
   /** 없으면 축복이 없는 것(성직자 미고용 테스트 등) */
   bless?: BlessStats;

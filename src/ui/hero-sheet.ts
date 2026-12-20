@@ -11,7 +11,7 @@ export interface SheetCard { cls: ClassId | 'party'; hired: boolean; rows: Sheet
 /** 영웅마다 보여 줄 줄. 공격하는 셋은 위력·폭·특기, 성직자는 축복. */
 type BaseRow = Omit<SheetRow, 'next'> & { def?: number };
 
-/** def가 있는 줄은 값이 def보다 클 때만 보인다(습격 전용 줄). */
+/** def가 있는 줄은 값(또는 미리 본 다음 값)이 def와 다를 때만 보인다(습격 전용 줄). */
 function heroRows(cls: ClassId, s: PartyStats): BaseRow[] {
   switch (cls) {
     case 'sword': return [
@@ -21,7 +21,7 @@ function heroRows(cls: ClassId, s: PartyStats): BaseRow[] {
       { label: 'Center Cut', unit: 'pct', now: s.sword.center ?? 0 },
       { label: 'Long Arc', unit: 'pct', now: s.sword.distance ?? 0 },
       { label: 'Flash Draw', unit: 'pct', now: s.sword.draw ?? 0 },
-      { label: 'Raid bleed', unit: 'pct', now: s.sword.raidBleed ?? 0, def: 0 },
+      { label: 'Raid heavy swing', unit: 'pct', now: s.sword.raidSwing ?? 0, def: 0 },
       { label: 'Raid shove', unit: 'm', now: s.sword.raidShove ?? 0, def: 0 },
     ];
     case 'archer': return [
@@ -41,6 +41,8 @@ function heroRows(cls: ClassId, s: PartyStats): BaseRow[] {
       { label: 'Chain Reaction', unit: 'power', now: s.mage.chain ?? 0 },
       { label: 'Scatterfire', unit: 'pct', now: (s.mage.split ?? 0) + (s.mage.fragments ?? 0) },
       { label: 'Hellfire', unit: 'pct', now: s.mage.burn ?? 0 },
+      { label: 'Raid burning ground', unit: 's', now: s.mage.raidScorch ?? 0, def: 0 },
+      { label: 'Raid wildfire reach', unit: 'm', now: s.mage.raidWildfire ?? 0, def: 0 },
     ];
     case 'priest': {
       const b = s.bless;
@@ -52,6 +54,9 @@ function heroRows(cls: ClassId, s: PartyStats): BaseRow[] {
         { label: 'Blessing time', unit: 's', now: b.time },
         { label: 'Visits the hero every', unit: 's', now: b.every },
         { label: 'Blessing shared', unit: 'pct', now: b.share },
+        { label: 'Raid slow zone', unit: 'x', now: s.priest.raidSlowRadius ?? 1, def: 1 },
+        { label: 'Raid slow', unit: 'x', now: s.priest.raidSlowFactor ?? 1, def: 1 },
+        { label: 'Raid judgment', unit: 'pct', now: s.priest.raidJudgment ?? 0, def: 0 },
       ];
     }
   }
@@ -84,7 +89,7 @@ export function heroSheet(progress: Progress, data: GameData, preview?: string):
       const { def, ...row } = r;
       const next = later?.[i].now;
       const out: SheetRow = next !== undefined && Math.abs(next - r.now) > 1e-9 * Math.max(1, Math.abs(r.now)) ? { ...row, next } : { ...row };
-      if (def !== undefined && !(r.now > def + 1e-9) && !((next ?? def) > def + 1e-9)) return [];
+      if (def !== undefined && !(Math.abs(r.now - def) > 1e-9) && !(Math.abs((next ?? def) - def) > 1e-9)) return [];
       return [out];
     });
   const cards: SheetCard[] = CLASS_ORDER.map((cls) => ({
