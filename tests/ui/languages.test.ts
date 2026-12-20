@@ -47,9 +47,9 @@ describe('언어 옵션', () => {
   }
 
   for (const [lang, catalog] of Object.entries({ zh, de, es, 'pt-BR': pt, tr, ja })) {
-    it(lang + ' 번역에 검사·궁수 노드의 이름과 설명이 모두 있다', () => {
+    it(lang + ' 번역에 모든 노드의 이름과 설명이 모두 있다', () => {
       const dict = catalog as Record<string, string>;
-      for (const n of nodes.filter(n => n.branch === 'sword' || n.branch === 'archer')) {
+      for (const n of nodes) {
         expect(dict[n.name], n.name).toBeTruthy();
         expect(dict[n.desc], n.desc).toBeTruthy();
       }
