@@ -71,24 +71,6 @@ export class PlaceRing {
     this.root.add(disc, ring, foot, edge);
     this.root.visible = false;
     stage.origin.add(this.root);
-    // 놓을 수 있는 구역(집 둘레 placeRange)
-    const zone = new THREE.Mesh(new THREE.RingGeometry(.985, 1, 128).rotateX(-Math.PI / 2), this.zoneMat);
-    const zoneFill = new THREE.Mesh(new THREE.CircleGeometry(1, 128).rotateX(-Math.PI / 2), this.zoneFill);
-    zone.renderOrder = zoneFill.renderOrder = 4;
-    this.zone.add(zoneFill, zone);
-    this.zone.position.y = .1;
-    this.zone.visible = false;
-    stage.origin.add(this.zone);
-  }
-
-  private readonly zone = new THREE.Group();
-  private readonly zoneMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .7, depthWrite: false, fog: false });
-  private readonly zoneFill = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .07, depthWrite: false, fog: false });
-
-  /** 놓을 수 있는 구역을 보인다(집 가운데, 반지름 m) */
-  showZone(radius: number): void {
-    this.zone.visible = true;
-    this.zone.scale.setScalar(radius);
   }
 
   /** (x, y)를 가운데로 반지름 radius(m)의 원을 보인다. */
@@ -146,8 +128,8 @@ export class PlaceRing {
     else { const e = this.arcs.get(HOVER); if (e) e.root.visible = false; }
   }
 
-  /** 끌던 것의 원과 구역을 걷는다(놓인 것들의 조준 모양은 그대로). */
-  hide(): void { this.root.visible = this.zone.visible = false; this.preview(null); }
+  /** 끌던 것의 원과 조준 모양을 걷는다(놓인 것들의 조준 모양은 그대로). */
+  hide(): void { this.root.visible = false; this.preview(null); }
 
   /** 배치가 끝났다: 모두 걷는다. */
   clear(): void {

@@ -302,7 +302,10 @@ export class RaidSim {
     for (const i of cells) {
       if (!own.includes(i) && (g.hp[i] || g.surface[i])) return false;
       const dist = Math.hypot(g.x(i), g.d(i));
-      if (dist < r.items.sofa.minHouse || dist > r.placeRange) return false;
+      if (dist < r.items.sofa.minHouse) return false;
+      // 소파는 지형을 막으므로 이미 몬스터가 서 있는 칸을 덮지 않는다.
+      const w = g.world(g.x(i), g.d(i));
+      if (this.horde.density(w.wx, w.wy)) return false;
     }
     for (const o of others) {
       if (o === k) continue;
@@ -346,13 +349,13 @@ export class RaidSim {
   }
 
   /**
-   * (x, y)에 놓을 수 있나: 집 둘레 placeRange 안의 빈 땅이고, present 중 다른 것과 placeGap 이상 떨어졌다.
+   * (x, y)에 놓을 수 있나: 마당 밖 전장의 빈 땅이고, present 중 다른 것과 placeGap 이상 떨어졌다.
    * facing을 주면 그쪽을 보게 돌려 놓는 것으로 따진다(소파는 방향에 따라 막는 칸이 다르다).
    */
   canPlace(key: Placeable, x: number, y: number, present?: readonly Placeable[], facing?: number): boolean {
     const k = known(key);
     const r = this.data.balance.raid, dist = Math.hypot(x, y);
-    if (!(dist <= r.placeRange && dist >= this.data.balance.yardRadius + 3)) return false;
+    if (!Number.isFinite(dist) || dist < this.data.balance.yardRadius + 3) return false;
     const at = this.grid.local(x, y), i = this.grid.index(at.x, at.d);
     const sofa = itemOf(k) === 'sofa';
     // 소파는 제 칸 위로 옮겨도 된다(나머지 규칙은 sofaFits)
@@ -443,7 +446,7 @@ export class RaidSim {
     const g = this.grid;
     let best = { x, y }, bestD = Infinity;
     for (let i = 0; i < g.hp.length; i++) {
-      if (g.hp[i] || g.d(i) > this.data.balance.raid.placeRange) continue;
+      if (g.hp[i]) continue;
       const w = g.world(g.x(i), g.d(i)), dd = (w.wx - x) ** 2 + (w.wy - y) ** 2;
       if (dd < bestD && this.canPlace(k, w.wx, w.wy, present)) { bestD = dd; best = { x: w.wx, y: w.wy }; }
     }

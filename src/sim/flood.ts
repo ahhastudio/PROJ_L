@@ -223,7 +223,7 @@ export class FloodGrid {
         seen[j] = 1; queue.push(j);
       }
     }
-    for (let i = SIDE * Math.floor(100/CELL); i < this.hp.length; i++) if (this.distance[i] < INF && !seen[i]) return true;
+    for (let i = SIDE * Math.floor(100/CELL); i < this.hp.length; i++) if (!shut[i] && this.distance[i] < INF && !seen[i]) return true;
     return false;
   }
 
