@@ -288,3 +288,62 @@ describe('Ricochet and Watchtower (raid archer companion)', () => {
     expect(shots(mkFar(), tower)).toBeGreaterThan(0);
   });
 });
+
+describe('Power Swing (raid sword companion)', () => {
+  /** 검사 동료의 첫 n발을 쏘는 순간의 발사 위력(full)·폭을 모은다. */
+  const swings = (stats: PartyStats, n: number, sim = mk(7)) => {
+    const out: { full: number; giant: number }[] = [];
+    for (let i = 0; i < 120 / DT && out.length < n && sim.outcome === 'ongoing'; i++) {
+      const es = sim.step(stats, DT);
+      for (const e of es) {
+        if (e.type !== 'launch' || e.cls !== 'sword') continue;
+        const p = sim.projectiles.find(q => q.id === e.projId)!;
+        out.push({ full: p.full ?? 0, giant: p.giant ?? 1 });
+      }
+    }
+    expect(out.length).toBeGreaterThanOrEqual(n);
+    return out;
+  };
+
+  it('power swing: the 5th, 10th sword companion shots carry x(1+raidSwing) power and a 1.5x blade; shots 1-4 are unchanged', () => {
+    const swing = swings(companionSword({ raidSwing: 1 }), 10);
+    const plain = swings(companionSword(), 10);
+    swing.forEach((s, i) => {
+      const heavy = (i + 1) % 5 === 0;
+      expect(s.giant).toBeCloseTo(heavy ? 1.5 : 1, 6);
+      expect(s.full / plain[i].full).toBeCloseTo(heavy ? 2 : 1, 6);
+    });
+  });
+
+  it('power swing: the player\'s own raid shot never counts or swings', () => {
+    const sim = mk(7);
+    const own = mkStats(['sword'], 'sword', { raidSwing: 1 });
+    const at = sim.positionOf('sword');
+    const seen: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      sim.fire(own, { ox: at.x, oy: at.y, bearing: 0, chargeRatio: 1, pitch: 0, boost: 1 });
+      sim.step(own, DT);
+      for (const p of sim.projectiles) if (p.cls === 'sword') seen.push(p.giant ?? 1);
+    }
+    expect(seen.length).toBeGreaterThanOrEqual(10);
+    expect(seen.every(g => g === 1)).toBe(true);
+    // the companion counter is untouched: its first heavy shot is still the 5th
+    const swing = swings(companionSword({ raidSwing: 1 }), 5, sim);
+    expect(swing.map(s => s.giant)).toEqual([1, 1, 1, 1, 1.5]);
+  });
+
+  it('power swing: raidSwing 0 leaves every shot unchanged', () => {
+    const zero = swings(companionSword({ raidSwing: 0 }), 10);
+    const plain = swings(companionSword(), 10);
+    expect(zero).toEqual(plain);
+    expect(zero.every(s => s.giant === 1)).toBe(true);
+  });
+
+  it('power swing: a new RaidSim starts counting from zero', () => {
+    const stats = companionSword({ raidSwing: 1 });
+    const a = swings(stats, 7);
+    const b = swings(stats, 7, mk(7));
+    expect(a.map(s => s.giant)).toEqual([1, 1, 1, 1, 1.5, 1, 1]);
+    expect(b.map(s => s.giant)).toEqual(a.map(s => s.giant));
+  });
+});

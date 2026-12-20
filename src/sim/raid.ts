@@ -110,6 +110,8 @@ export class RaidSim {
   private chillLeft: Float32Array | null = null;
   /** Raid companion projectiles (ids) of every class. Only these carry raid-only node effects (shove, ricochet). */
   private readonly companionProj = new Set<number>();
+  /** 검사 동료가 쏜 횟수(5번째마다 묵직한 일격) */
+  private swordShots = 0;
   /** Ricochet: walls each companion arrow (id) has already bounced off. */
   private readonly bounces = new Map<number, number>();
   /** 이번 틱의 장치 공통 강화(HUD 타이머도 읽는다) */
@@ -604,7 +606,7 @@ export class RaidSim {
   chilled(m: Monster): boolean { return (this.chillLeft?.[m.id] ?? 0) > 0; }
 
   /** A sword companion's hit: shove non-bosses away from its post. */
-  private swordHit(m: Monster, damage: number, p: Projectile, stats: PartyStats): void {
+  private swordHit(m: Monster, p: Projectile, stats: PartyStats): void {
     const shove = stats.sword.raidShove ?? 0;
     if (shove > 0 && m.alive && !m.boss) this.horde.push(m, p.ox, p.oy, shove);
   }
@@ -682,6 +684,10 @@ export class RaidSim {
       const p = this.launch(cls, { ox: at.x, oy: at.y, bearing: Math.atan2(m.wx - at.x, m.wy - at.y), chargeRatio: 0, pitch: 0, boost: stats.relic?.boostAuto ?? 1 }, stats, out);
       p.power *= r.companionPower * (aim.inArc ? r.aim.power : 1);
       p.full = p.power;
+      if (cls === 'sword' && ++this.swordShots % 5 === 0) {
+        const swing = stats.sword.raidSwing ?? 0;
+        if (swing > 0) { p.power *= 1 + swing; p.full *= 1 + swing; p.giant = (p.giant ?? 1) * 1.5; }
+      }
       this.reach.set(p.id, companionRange(cls, stats, this.data));
       this.companionProj.add(p.id);
     }
@@ -816,7 +822,7 @@ export class RaidSim {
       const e = out[i];
       // 튕긴 뒤 같은 화살에 두 번 맞지 않게 맞은 몬스터를 기억한다
       if (e.type === 'hit' && ricochet && e.projId === p.id) (p.passed ??= new Set()).add(e.monsterId);
-      if (e.type === 'hit' && p.cls === 'sword' && this.companionProj.has(e.projId)) this.swordHit(this.monsters[e.monsterId], e.damage, p, stats);
+      if (e.type === 'hit' && p.cls === 'sword' && this.companionProj.has(e.projId)) this.swordHit(this.monsters[e.monsterId], p, stats);
       if (e.type !== 'explode') continue;
       const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing);
       this.horde.knock(w.wx, w.wy, e.radius, b.raid.knock, m => this.covered(ox, oy, m));
