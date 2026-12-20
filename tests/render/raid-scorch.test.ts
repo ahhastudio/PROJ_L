@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { RaidScorchView, SCORCH_CAPACITY, scorchFade } from '../../src/render/raid-scorch';
+import { RaidScorchView, scorchFade } from '../../src/render/raid-scorch';
+import { SCORCH_CAPACITY } from '../../src/sim/raid';
 
 const patch = (x: number, y: number, radius = 4, left = 3) => ({ x, y, radius, left });
 
