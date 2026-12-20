@@ -214,7 +214,7 @@ export function visibleNodes(p: Progress, data: GameData): string[] {
 // ---------- 글자 ----------
 
 interface StatText { label: string; unit?: 'pct' | 'm' | 'power' }
-export const STAT_TEXT: Record<string, StatText> = {
+const STAT_TEXT: Record<string, StatText> = {
   chargeTime: { label: 'Charge time' }, sway: { label: 'Aim sway' }, flightSpeed: { label: 'Flight speed' },
   goldMult: { label: 'Gold', unit: 'pct' }, autoFire: { label: 'Auto fire' }, autoFireDelay: { label: 'Auto fire delay (s)' },
   overtime: { label: 'Ally overtime (s)' }, barrage: { label: 'Attacks in flight' },
@@ -226,13 +226,10 @@ export const STAT_TEXT: Record<string, StatText> = {
   'sword.pressure': { label: 'Blade width', unit: 'm' },
   'sword.power': { label: 'Blade power', unit: 'power' }, 'sword.halfWidth': { label: 'Blade width', unit: 'm' }, 'sword.keep': { label: 'Blade power saved', unit: 'pct' },
   'archer.draw': { label: 'Overcharge', unit: 'pct' },
-  'archer.crush': { label: 'Siege Arrow', unit: 'pct' },
+  'archer.crush': { label: 'Stormbreaker', unit: 'pct' },
   'archer.crit': { label: 'Deadeye', unit: 'pct' },
-  'archer.power': { label: 'Arrow power', unit: 'power' }, 'archer.halfWidth': { label: 'Zigzag Flight', unit: 'm' },
+  'archer.power': { label: 'Arrow power', unit: 'power' }, 'archer.halfWidth': { label: 'Bolt Reach', unit: 'm' },
   'archer.pierceKeep': { label: 'Power kept when piercing', unit: 'pct' },
-  'archer.multi': { label: 'Multishot' }, 'archer.arrows': { label: 'Multishot arrows' }, 'archer.fan': { label: 'Fan angle (degrees)' },
-  'archer.volley': { label: 'Volley arrow power' }, 'archer.focus': { label: 'Focus Fire damage', unit: 'pct' },
-  'archer.homing': { label: 'Homing strength', unit: 'pct' }, 'archer.ricochet': { label: 'Ricochet strength' },
   'mage.chain': { label: 'Chain Reaction' },
   'mage.rim': { label: 'Shock Front', unit: 'pct' },
   'mage.split': { label: 'Scatterfire', unit: 'pct' },
@@ -268,26 +265,8 @@ function amount(stat: StatText, op: 'add' | 'mul', v: number): string {
   return `${sign}${trim(a, 2)}`;
 }
 
-/**
- * 효과를 줄마다 "이름 현재 → 다음"으로. 최대 레벨이면 "이름 현재 (최대)".
- * 5·10레벨 보너스가 있으면 그 아래에: 달성한 것은 "✓ Lv 5: …", 다음 것은 "2 more levels: …", 그 뒤는 "Lv 10: …".
- */
+/** 효과를 줄마다 "이름 현재 → 다음"으로. 최대 레벨이면 "이름 현재 (최대)". */
 export function describeEffects(def: NodeDef, level: number): string[] {
-  return [...effectLines(def, level), ...milestoneLines(def, level)];
-}
-
-function milestoneLines(def: NodeDef, level: number): string[] {
-  const next = def.milestones?.find((m) => level < m.level);
-  return (def.milestones ?? []).map((m) => {
-    const desc = tr(m.desc);
-    if (level >= m.level) return tr('✓ Lv {0}: {1}', m.level, desc);
-    if (m !== next) return tr('Lv {0}: {1}', m.level, desc);
-    const left = m.level - level;
-    return left === 1 ? tr('1 more level: {0}', desc) : tr('{0} more levels: {1}', left, desc);
-  });
-}
-
-function effectLines(def: NodeDef, level: number): string[] {
   const maxed = level >= def.maxLevel;
   return def.effects.map((e) => {
     if (e.op === 'set') {

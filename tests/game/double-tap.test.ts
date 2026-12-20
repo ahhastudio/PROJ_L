@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DoubleTap, mainSwitchAllowed, shotMode } from '../../src/game-flow';
+import { DoubleTap, mainSwitchAllowed } from '../../src/game-flow';
 import { GAME_DATA } from '../../src/sim/data';
-import { newProgress } from '../../src/sim/progress';
-import { computeStats } from '../../src/sim/stats';
 
 describe('DoubleTap', () => {
   it('지도 전후에 같은 칸을 눌러도 주인공을 바꾸지 않는다', () => {
@@ -40,31 +38,5 @@ describe('mainSwitchAllowed', () => {
     expect(mainSwitchAllowed('raid', true, true)).toBe(false);
     expect(mainSwitchAllowed('raid', false, false)).toBe(false);
     for (const m of ['run', 'result', 'tree', 'ending'] as const) expect(mainSwitchAllowed(m, false, false)).toBe(false);
-  });
-});
-
-describe('shotMode (궁수 직접 발사 타입)', () => {
-  const stats = (levels: Record<string, number>, archerMode?: 'pierce' | 'multi') =>
-    computeStats({ ...newProgress(), levels, archerMode }, GAME_DATA);
-
-  it('왼쪽 Pierce, 오른쪽 Multishot', () => {
-    const s = stats({ archer_unlock: 1, archer_multi: 1 }, 'multi');
-    expect(shotMode('left', s, true)).toBe('pierce');
-    expect(shotMode('right', stats({ archer_unlock: 1, archer_multi: 1 }), true)).toBe('multi');
-  });
-
-  it('Spread Quiver 전에는 오른쪽도 Pierce', () => {
-    expect(shotMode('right', stats({ archer_unlock: 1 }), false)).toBe('pierce');
-  });
-
-  it('스페이스·터치는 마지막으로 쓴 타입', () => {
-    expect(shotMode(null, stats({ archer_unlock: 1, archer_multi: 1 }, 'multi'), true)).toBe('multi');
-    expect(shotMode(null, stats({ archer_unlock: 1, archer_multi: 1 }), true)).toBe('pierce');
-  });
-
-  it('합쳐진 뒤에는 버튼과 상관없이 그대로', () => {
-    const s = stats({ archer_unlock: 1, archer_multi: 1, archer_final: 5 }, 'multi');
-    expect(shotMode('left', s, true)).toBe('multi');
-    expect(shotMode('right', s, true)).toBe('multi');
   });
 });

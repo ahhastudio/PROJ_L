@@ -25,7 +25,7 @@ import { corridorMonsters, toWorld } from './sim/field';
 import { findUnion } from './sim/unions';
 import { newProgress } from './sim/progress';
 import { RaidSim } from './sim/raid';
-import { computeStats, ARCHER_DEFAULTS } from './sim/stats';
+import { computeStats } from './sim/stats';
 import { HordeView } from './render/horde-view';
 import { RunSim } from './sim/run';
 import { monsterGold, monsterHp } from './sim/spawn';
@@ -333,7 +333,7 @@ const chargeScene: SceneSetup = ({ stage, world, rig }) => {
 const FX_STATS: PartyStats = {
   active: ['sword', 'archer', 'mage'], main: 'sword', chargeTime: 1.5, sway: 0, flightSpeed: 40, goldMult: 1, autoFire: false,
   sword: { power: 40, halfWidth: 3, keep: 0 },
-  archer: { ...ARCHER_DEFAULTS, power: 9, halfWidth: 0.5, pierceKeep: 0.5 },
+  archer: { power: 9, halfWidth: 0.5, pierceKeep: 0.5 },
   mage: { power: 40, halfWidth: 0.5, radius: 4, cost: 6 },
   priest: { power: 0, halfWidth: 3 },
   union: { power: 1, cooldownMult: 1 },

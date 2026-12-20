@@ -7,10 +7,10 @@ const nodes = GAME_DATA.nodes;
 const byId = new Map(nodes.map((n) => [n.id, n]));
 
 describe('nodes.json 구조', () => {
-  it('직업마다 고용을 제외하고 각성을 포함해 11개 노드(10레벨이 넘던 것은 둘로 나눠 그만큼 늘었다), 궁수는 두 타입이라 16개', () => {
-    for (const [cls, count, split] of [['sword', 13, 2], ['archer', 16, 0], ['mage', 13, 2], ['priest', 11, 0]] as const) {
+  it('직업마다 고용을 제외하고 각성을 포함해 11개 노드(10레벨이 넘던 것은 둘로 나눠 그만큼 늘었다)', () => {
+    for (const [cls, split] of [['sword', 2], ['archer', 2], ['mage', 2], ['priest', 0]] as const) {
       const branch = nodes.filter(n => n.branch === cls && !n.effects.some(e => e.stat.startsWith('unlock.')));
-      expect(branch, cls).toHaveLength(count);
+      expect(branch, cls).toHaveLength(11 + split);
       expect(branch.filter(n => n.id.endsWith('_ii')), cls).toHaveLength(split);
     }
   });
@@ -140,14 +140,14 @@ describe('nodes.json 구조', () => {
     expect(autoShotSlots(computeStats(newProgress(), GAME_DATA))).toBe(0);
   });
 
-  it('범위 노드는 모두 사면 공격이 화면 절반 이상(반폭·반지름 14m 이상, 궁수는 Multishot 부채꼴이 120m에서)을 덮는다', () => {
+  it('범위 노드는 모두 사면 공격이 화면 절반 이상(반폭·반지름 14m 이상)을 덮는다', () => {
     const max = (stat: string, base: number) => {
       let v = base, mul = 1;
       for (const n of nodes) for (const e of n.effects) if (e.stat === stat) { if (e.op === 'add') v += e.value * n.maxLevel; else if (e.op === 'mul') mul *= e.value ** n.maxLevel; }
       return v * mul;
     };
     expect(max('sword.halfWidth', 2)).toBeGreaterThanOrEqual(14);
-    expect(Math.tan(max('archer.fan', 12) * Math.PI / 180) * 120).toBeGreaterThanOrEqual(14);
+    expect(max('archer.halfWidth', 0.5)).toBeGreaterThanOrEqual(14);
     expect(max('mage.radius', 5)).toBeGreaterThanOrEqual(14);
   });
 

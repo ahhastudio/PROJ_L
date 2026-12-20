@@ -29,16 +29,6 @@ describe('buildHudView', () => {
     expect(v.unlocked).toEqual(['sword']);
   });
 
-  it('궁수 타입 표시: Pierce·Multi, 합쳐지면 Both', () => {
-    const at = (levels: Record<string, number>, archerMode?: 'pierce' | 'multi') => {
-      const progress = { ...newProgress(), levels, archerMode };
-      return buildHudView(state({ progress, stats: computeStats(progress, GAME_DATA) }), GAME_DATA).archerType;
-    };
-    expect(at({ archer_unlock: 1 })).toBe('pierce');
-    expect(at({ archer_unlock: 1, archer_multi: 1 }, 'multi')).toBe('multi');
-    expect(at({ archer_unlock: 1, archer_multi: 1, archer_final: 5 }, 'multi')).toBe('both');
-  });
-
   it('합류 순서에 상관없이 실제 발동하는 기술명을 표시하고 해제하면 감춘다', () => {
     const s = state();
     for (const u of GAME_DATA.unions) {

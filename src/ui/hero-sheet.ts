@@ -1,19 +1,15 @@
 // 영웅 상태표: 지금 노드 레벨로 계산한 능력치를 영웅마다 몇 줄로 보여 준다.
 // 노드를 고르면 그 노드를 한 단계 더 올렸을 때의 값도 함께 계산해, 바뀌는 줄을 표시한다.
-import { hasMultishot } from '../sim/progress';
 import { computeStats } from '../sim/stats';
-import { tr } from '../i18n';
 import { CLASS_ORDER, type ClassId, type GameData, type PartyStats, type Progress } from '../sim/types';
 import { formatNumber } from './format';
 
-export type SheetUnit = 'power' | 'm' | 'pct' | 'x' | 's' | 'rate' | 'count' | 'deg' | 'type';
-/** 'type' 줄의 값: 궁수 타입 번호. */
-const ARCHER_TYPES = ['Pierce', 'Multishot', 'Both'] as const;
+export type SheetUnit = 'power' | 'm' | 'pct' | 'x' | 's' | 'rate';
 export interface SheetRow { label: string; unit: SheetUnit; now: number; next?: number }
 export interface SheetCard { cls: ClassId | 'party'; hired: boolean; rows: SheetRow[] }
 
-/** 영웅마다 보여 줄 줄. 공격하는 셋은 위력·폭·특기, 성직자는 축복. 궁수는 타입, Multishot을 열었으면 화살 수·부채 각도까지. */
-function heroRows(cls: ClassId, s: PartyStats, multishot: boolean): Omit<SheetRow, 'next'>[] {
+/** 영웅마다 보여 줄 줄. 공격하는 셋은 위력·폭·특기, 성직자는 축복. */
+function heroRows(cls: ClassId, s: PartyStats): Omit<SheetRow, 'next'>[] {
   switch (cls) {
     case 'sword': return [
       { label: 'Power', unit: 'power', now: s.sword.power },
@@ -28,13 +24,8 @@ function heroRows(cls: ClassId, s: PartyStats, multishot: boolean): Omit<SheetRo
       { label: 'Width', unit: 'm', now: s.archer.halfWidth * 2 },
       { label: 'Power kept when piercing', unit: 'pct', now: s.archer.pierceKeep },
       { label: 'Overcharge', unit: 'pct', now: s.archer.draw ?? 0 },
-      { label: 'Siege Arrow', unit: 'pct', now: s.archer.crush ?? 0 },
+      { label: 'Stormbreaker', unit: 'pct', now: s.archer.crush ?? 0 },
       { label: 'Deadeye', unit: 'pct', now: s.archer.crit ?? 0 },
-      { label: 'Type', unit: 'type', now: s.archer.merged ? 2 : s.archer.mode === 'multi' ? 1 : 0 },
-      ...(multishot ? [
-        { label: 'Arrows', unit: 'count', now: s.archer.arrows },
-        { label: 'Fan', unit: 'deg', now: s.archer.fanDeg },
-      ] as const : []),
     ];
     case 'mage': return [
       { label: 'Power', unit: 'power', now: s.mage.power },
@@ -86,11 +77,9 @@ export function heroSheet(progress: Progress, data: GameData, preview?: string):
       const next = later?.[i].now;
       return next !== undefined && Math.abs(next - r.now) > 1e-9 * Math.max(1, Math.abs(r.now)) ? { ...r, next } : { ...r };
     });
-  // 미리 보기로 새로 생기는 줄은 보이지 않는다(줄은 지금 것만 그린다). 그래서 둘 다 지금 기준으로 고른다.
-  const multishot = hasMultishot(progress, data);
   const cards: SheetCard[] = CLASS_ORDER.map((cls) => ({
     cls, hired: hiredOf(s, cls) || (after ? hiredOf(after, cls) : false),
-    rows: withNext(heroRows(cls, s, multishot), after ? heroRows(cls, after, multishot) : null),
+    rows: withNext(heroRows(cls, s), after ? heroRows(cls, after) : null),
   }));
   cards.push({ cls: 'party', hired: true, rows: withNext(partyRows(s), after ? partyRows(after) : null) });
   return cards;
@@ -106,8 +95,5 @@ export function sheetValue(unit: SheetUnit, v: number): string {
     case 'm': return `${v < 100 ? v.toFixed(1).replace(/\.0$/, '') : formatNumber(v)}m`;
     case 's': return `${v.toFixed(2).replace(/\.?0+$/, '')}s`;
     case 'rate': return `${v < 100 ? v.toFixed(1).replace(/\.0$/, '') : formatNumber(v)}/s`;
-    case 'count': return String(Math.round(v));
-    case 'deg': return `${Math.round(v)}°`;
-    case 'type': return tr(ARCHER_TYPES[Math.round(v)] ?? ARCHER_TYPES[0]);
   }
 }
