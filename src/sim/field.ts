@@ -228,7 +228,7 @@ export function corridorMonsters(
   const ux = Math.sin(bearing), uy = Math.cos(bearing);
   const pu = ox * ux + oy * uy;
   const wards: [string, number, number][] = [
-    ...data.zones.gatekeepers.map((R, i): [string, number, number] => ['gatekeeper', R, data.zones.gatekeeperGold[i] ?? monsterGold('gatekeeper', data)]),
+    ...data.zones.gatekeepers.map((R): [string, number, number] => ['gatekeeper', R, monsterGold('gatekeeper', data)]),
     ['barrier', data.zones.barrierAt, monsterGold('barrier', data)],
   ];
   for (const [type, R, gold] of wards) {
