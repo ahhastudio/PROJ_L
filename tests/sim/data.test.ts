@@ -8,10 +8,10 @@ const byId = new Map(nodes.map((n) => [n.id, n]));
 
 describe('nodes.json 구조', () => {
   it('직업마다 고용을 제외하고 각성을 포함해 11개 노드(10레벨이 넘던 것은 둘로 나눠 그만큼 늘었다, 검사·궁수는 습격·영웅·파티 지원 노드 넷이 더)', () => {
-    for (const [cls, split] of [['sword', 2 + 4], ['archer', 2 + 4], ['mage', 2], ['priest', 0]] as const) {
+    for (const [cls, split, extra] of [['sword', 2, 4], ['archer', 2, 4], ['mage', 2, 4], ['priest', 0, 4]] as const) {
       const branch = nodes.filter(n => n.branch === cls && !n.effects.some(e => e.stat.startsWith('unlock.')));
-      expect(branch, cls).toHaveLength(11 + split);
-      expect(branch.filter(n => n.id.endsWith('_ii')), cls).toHaveLength(Math.min(split, 2));
+      expect(branch, cls).toHaveLength(11 + split + extra);
+      expect(branch.filter(n => n.id.endsWith('_ii')), cls).toHaveLength(split);
     }
   });
 
@@ -64,10 +64,10 @@ describe('nodes.json 구조', () => {
 
   it('가지별 필수 stat이 모두 등장한다', () => {
     const required: Record<string, string[]> = {
-      sword: ['sword.power', 'sword.halfWidth', 'sword.raidBleed', 'sword.raidShove'],
+      sword: ['sword.power', 'sword.halfWidth', 'sword.raidSwing', 'sword.raidShove'],
       archer: ['unlock.archer', 'archer.power', 'archer.pierceKeep', 'archer.raidBounce', 'archer.raidRange'],
-      mage: ['unlock.mage', 'mage.power', 'mage.radius', 'mage.cost'],
-      priest: ['unlock.priest', 'bless.power', 'bless.speed', 'bless.range', 'bless.time', 'bless.every', 'bless.share'],
+      mage: ['unlock.mage', 'mage.power', 'mage.radius', 'mage.cost', 'mage.raidScorch', 'mage.raidWildfire'],
+      priest: ['unlock.priest', 'bless.power', 'bless.speed', 'bless.range', 'bless.time', 'bless.every', 'bless.share', 'priest.raidSlowRadius', 'priest.raidSlowFactor', 'priest.raidJudgment'],
       combo: ['union.power', 'union.cooldownMult', 'union.size', 'union.gold'],
       common: ['chargeTime', 'sway', 'flightSpeed', 'goldMult'],
       lazy: ['autoFire', 'autoFireDelay', 'overtime', 'barrage'],
@@ -95,7 +95,7 @@ describe('nodes.json 구조', () => {
 
   it('성직자는 축복 세 가지(공격력·속도·범위)를 줄마다 키운다', () => {
     const priest = nodes.filter((n) => n.branch === 'priest');
-    expect(priest.length).toBe(12);
+    expect(priest.length).toBe(16);
     for (const stat of ['bless.power', 'bless.speed', 'bless.range']) {
       expect(priest.filter((n) => n.effects.some((e) => e.stat === stat)).length).toBe(stat === 'bless.power' ? 2 : 3);
     }

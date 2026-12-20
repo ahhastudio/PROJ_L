@@ -48,7 +48,7 @@ describe('layoutNodes', () => {
     const visited = new Set<string>();
     for (const [id, ax, ay, x, y, count] of [
       ['sword_root', 0, -1, 0, -3, 17], ['archer_unlock', 1, 0, 2, 0, 18],
-      ['mage_unlock', 0, 1, 0, 2, 14], ['priest_unlock', -1, 0, -2, 0, 12],
+      ['mage_unlock', 0, 1, 0, 2, 18], ['priest_unlock', -1, 0, -2, 0, 16],
       ['combo', 1, -1, 2, -2, 8], ['house', -1, 2, -2, 3, 15],
     ] as const) {
       const anchor = exits.find(e => e.to === id)!.from!;

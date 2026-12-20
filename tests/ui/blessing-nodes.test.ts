@@ -19,7 +19,7 @@ it('성직자 고용 직후 세 축복을 독립적으로 구매해 연출실의
 });
 
 it('성직자 강화는 축복 전용이며 최대로 올리면 금색 광륜이 완성된다', () => {
-  const buffs = data.nodes.filter(n => n.branch === 'priest' && n.id !== 'priest_unlock');
+  const buffs = data.nodes.filter(n => n.branch === 'priest' && n.id !== 'priest_unlock' && n.effects.some(e => e.stat.startsWith('bless.')));
   for (const n of buffs) expect(n.effects.every(e => e.stat.startsWith('bless.')), n.id).toBe(true);
   const max = Object.fromEntries(buffs.map(n => [n.id, n.maxLevel]));
   expect(blessingStyle(data.nodes, max)).toMatchObject({ mask: 7, strength: 1 });
