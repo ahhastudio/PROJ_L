@@ -7,7 +7,7 @@ import { toWorld } from './field';
 import type { RaidTerrain } from './raid-terrain';
 import { shotSpeed, skillReach } from './techniques';
 import { raidBlessing } from './blessing';
-import { createProjectile, killMonster, stepProjectile } from './projectiles';
+import { createProjectile, killMonster, projectileHeight, stepProjectile } from './projectiles';
 import type { Population } from './population';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
@@ -45,6 +45,11 @@ interface Pillow { tx: number; ty: number; t: number; T: number; }
 interface Scheduled { cls: ShotClass; launch: Launch; stats: PartyStats; union?: UnionSpec; }
 
 /** index번째(0부터) 습격의 마릿수, 몇 마리 몫인지, 체력 배율, 갈래 수. 마지막 난이도 이후에도 물량과 체력이 늘어난다. */
+/** 습격 동료의 사거리(m). 궁수는 망루(Watchtower) 노드만큼 더 멀리 본다. */
+export function companionRange(cls: ClassId, stats: PartyStats, data: GameData): number {
+  return data.balance.raid.companionRange[cls] * (cls === 'archer' ? stats.archer.raidRange ?? 1 : 1);
+}
+
 export function raidSize(index: number, data: GameData): { tier: number; count: number; budget: number; hpFactor: number; streams: number } {
   const r = data.balance.raid;
   const tier = Math.min(index, r.difficulty.length - 1);
@@ -105,6 +110,8 @@ export class RaidSim {
   private chillLeft: Float32Array | null = null;
   /** Raid companion projectiles (ids) of every class. Only these carry raid-only node effects (bleed, shove, ricochet). */
   private readonly companionProj = new Set<number>();
+  /** Ricochet: walls each companion arrow (id) has already bounced off. */
+  private readonly bounces = new Map<number, number>();
   /** Bleed per monster id: hp lost per second and seconds left. Created on the first bleed. */
   private bleedDps: Float64Array | null = null;
   private bleedLeft: Float64Array | null = null;
@@ -685,6 +692,7 @@ export class RaidSim {
       if (this.projectiles[i].alive) continue;
       this.reach.delete(this.projectiles[i].id);
       this.companionProj.delete(this.projectiles[i].id);
+      this.bounces.delete(this.projectiles[i].id);
       this.projectiles.splice(i, 1);
     }
   }
@@ -696,7 +704,7 @@ export class RaidSim {
       this.wait[cls] -= dt * (stats.haste?.[cls] ?? 1);
       if (this.wait[cls] > 0) continue;
       const at = this.pos[cls];
-      const aim = this.target(cls, at);
+      const aim = this.target(cls, at, stats);
       if (!aim) { this.searching.add(cls); this.wait[cls] = .18; continue; }
       this.searching.delete(cls);
       const m = aim.m;
@@ -704,7 +712,7 @@ export class RaidSim {
       const p = this.launch(cls, { ox: at.x, oy: at.y, bearing: Math.atan2(m.wx - at.x, m.wy - at.y), chargeRatio: 0, pitch: 0, boost: stats.relic?.boostAuto ?? 1 }, stats, out);
       p.power *= r.companionPower * (aim.inArc ? r.aim.power : 1);
       p.full = p.power;
-      this.reach.set(p.id, r.companionRange[cls]);
+      this.reach.set(p.id, companionRange(cls, stats, this.data));
       this.companionProj.add(p.id);
     }
   }
@@ -737,8 +745,8 @@ export class RaidSim {
    * 동료의 과녁: 검사·성직자는 가까운 놈, 궁수는 집에 가장 가까운 놈, 마법사는 가장 빽빽한 곳.
    * 열쇠 구멍 모양으로만 본다: 둘레 near 안은 어느 쪽이든, 그 밖은 바라보는 쪽 ±half 안만. inArc는 부채꼴 안의 적인가.
    */
-  private target(cls: ClassId, at: { x: number; y: number }): { m: Monster; inArc: boolean } | null {
-    const r = this.data.balance.raid, range = r.companionRange[cls];
+  private target(cls: ClassId, at: { x: number; y: number }, stats: PartyStats): { m: Monster; inArc: boolean } | null {
+    const r = this.data.balance.raid, range = companionRange(cls, stats, this.data);
     const f = this.facingOf(cls), fx = Math.sin(f), fy = Math.cos(f), cos = Math.cos(r.aim.half);
     let best: Monster | null = null, bestArc = false;
     let score = -Infinity;
@@ -754,6 +762,45 @@ export class RaidSim {
       score = s; best = m; bestArc = inArc;
     }
     return best && { m: best, inArc: bestArc };
+  }
+
+  /**
+   * Ricochet: a companion arrow that died on a wall face bounces off it if it has bounces and reach left.
+   * The bearing is mirrored across the crossed cell edge (reversed at a corner) and a new segment starts 0.05 m off the face.
+   * The total path stays within the companion range. The wall is not carved at bounce points.
+   */
+  private bounce(p: Projectile, stats: PartyStats, ox: number, oy: number, from: number, out: SimEvent[]): boolean {
+    const used = this.bounces.get(p.id) ?? 0;
+    if (used >= (stats.archer.raidBounce ?? 0) || p.power <= 0 || p.endD <= EPS) return false;
+    const left = (this.reach.get(p.id) ?? 0) - p.d;
+    if (left <= 1) return false;
+    let end = -1;
+    for (let i = out.length - 1; i >= from; i--) {
+      const e = out[i];
+      if (e.type === 'projEnd' && e.projId === p.id) { end = i; break; }
+    }
+    if (end < 0) return false;
+    const g = this.grid, s = Math.sin(p.bearing), c = Math.cos(p.bearing);
+    const at = g.local(ox + s * p.d, oy + c * p.d), dir = g.local(s, c);
+    const e = 1e-4;
+    const before = g.index(at.x - dir.x * e, at.d - dir.d * e), after = g.index(at.x + dir.x * e, at.d + dir.d * e);
+    let flipX = before < 0 || after < 0 || g.x(before) !== g.x(after);
+    let flipD = before < 0 || after < 0 || g.d(before) !== g.d(after);
+    if (!flipX && !flipD) flipX = flipD = true;
+    const nx = flipX ? -dir.x : dir.x, nd = flipD ? -dir.d : dir.d;
+    const lx = at.x - (flipX ? Math.sign(dir.x) * .05 : 0), ld = at.d - (flipD ? Math.sign(dir.d) * .05 : 0);
+    const o = g.world(lx, ld), v = g.world(nx, nd);
+    out.splice(end, 1);
+    p.h0 = projectileHeight(p, p.d);
+    p.ox = o.wx; p.oy = o.wy;
+    p.bearing = Math.atan2(v.wx, v.wy);
+    p.d = 0; p.x = 0;
+    if (p.lane !== undefined) p.lane = 0;
+    p.endD = 0; p.endReason = null;
+    p.alive = true;
+    this.reach.set(p.id, left);
+    this.bounces.set(p.id, used + 1);
+    return true;
   }
 
   private fly(p: Projectile, party: PartyStats, dt: number, out: SimEvent[]): void {
@@ -781,7 +828,7 @@ export class RaidSim {
     const mid = (from+to)/2;
     const candidates = this.horde.nearby(ox+s*mid,oy+c*mid,Math.hypot((to-from)/2,half), this.candidates);
     for (const m of candidates) {
-      if (!m.alive || m.queued) continue;
+      if (!m.alive || m.queued || p.passed?.has(m.id)) continue;
       const dx = m.wx - p.ox, dy = m.wy - p.oy;
       const d = dx * s + dy * c, x = dx * c - dy * s;
       if (d < from || d > to || Math.abs(x - (p.lane ?? 0)) > half) continue;
@@ -793,15 +840,18 @@ export class RaidSim {
     }
     const n = out.length;
     stepProjectile(p, near, stats, b, dt, slack, out, this.relics);
+    const ricochet = p.cls === 'archer' && this.companionProj.has(p.id);
     for (let i = n; i < out.length; i++) {
       const e = out[i];
+      // 튕긴 뒤 같은 화살에 두 번 맞지 않게 맞은 몬스터를 기억한다
+      if (e.type === 'hit' && ricochet && e.projId === p.id) (p.passed ??= new Set()).add(e.monsterId);
       if (e.type === 'hit' && p.cls === 'sword' && this.companionProj.has(e.projId)) this.swordHit(this.monsters[e.monsterId], e.damage, p, stats);
       if (e.type !== 'explode') continue;
       const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing);
       this.horde.knock(w.wx, w.wy, e.radius, b.raid.knock, m => this.covered(ox, oy, m));
     }
     // The current shot is spent first. Only later projectiles can use the opening.
-    if (!p.alive && p.endReason === 'terrain' && p.d >= p.endD - EPS) {
+    if (!p.alive && p.endReason === 'terrain' && p.d >= p.endD - EPS && !(ricochet && this.bounce(p, party, ox, oy, n, out))) {
       const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
       const radius = p.union ? p.union.blastRadius*(1+(p.grown ?? 0)) : p.cls === 'mage' ? stats.mage.radius*(p.giant ?? 1) : p.width ?? stats[p.cls as ClassId].halfWidth;
       grid.carve(w.wx,w.wy,Math.max(4, radius));

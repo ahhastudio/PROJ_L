@@ -49,7 +49,7 @@ import { REGIONS, playerLevel, regionName } from './sim/regions';
 import { applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidReady, setMain, tickRaid } from './sim/progress';
 import { projectileHeight, shotLife } from './sim/projectiles';
 import { Rng } from './sim/rng';
-import { RaidSim } from './sim/raid';
+import { RaidSim, companionRange } from './sim/raid';
 import { landmarkAchievements, raidStory } from './sim/landmark-events';
 import { KingOrder } from './ui/landmark-comic';
 import type { Comic } from './ui/comic';
@@ -197,7 +197,7 @@ interface RaidState {
   sim: RaidSim;
   clock: RaidClock;
   stepper: FixedStepper;
-  previous: Map<number, { d: number; x: number }>;
+  previous: Map<number, { d: number; x: number; bearing: number }>;
   pullback: number;
   info: RaidInfo | null;
   /** 처치할 때마다 이미 받은 골드 */
@@ -2128,7 +2128,7 @@ export class Game {
   private arcOf(sim: RaidSim, key: Placeable, x: number, y: number, facing: number): Arc | null {
     const r = this.data.balance.raid, item = itemOf(key), cls = classOf(key);
     if (cls) return cls === this.stats.main ? null
-      : { key, kind: 'keyhole', x, y, facing, near: r.aim.near, half: r.aim.half, range: r.companionRange[cls], color: this.arcColor.set(this.data.balance.spectacle.colors[cls]).getHex() };
+      : { key, kind: 'keyhole', x, y, facing, near: r.aim.near, half: r.aim.half, range: companionRange(cls, this.stats, this.data), color: this.arcColor.set(this.data.balance.spectacle.colors[cls]).getHex() };
     if (item === 'fan') return { key, kind: 'cone', x, y, facing, half: r.items.fan.half, range: this.reachOf(key), color: 0x9fe6ff };
     if (item !== 'sofa') return null;
     const span = sim.sofaSpan(x, y, facing);
@@ -2297,7 +2297,7 @@ export class Game {
     if (item === 'fan') return fanSpec(r.items, lv, d).range;
     if (item === 'sprinkler') return sprinklerSpec(r.items, lv, d).radius;
     if (item) return 0;
-    return r.companionRange[key as ClassId];
+    return companionRange(key as ClassId, this.stats, this.data);
   }
 
   /** 공격 방향: 커서가 가리키는 땅 쪽(움직였을 때만). 터치·좌우 키로도 돌린다. */
@@ -2361,7 +2361,7 @@ export class Game {
       for (let i = 0; i < n && sim.outcome === 'ongoing'; i++) {
         // 20Hz 판정은 그대로 두고, 무리와 투사체를 같은 두 시점 사이에 그린다.
         r.previous.clear();
-        for (const p of sim.projectiles) if (p.alive) r.previous.set(p.id, { d: p.d, x: p.x });
+        for (const p of sim.projectiles) if (p.alive) r.previous.set(p.id, { d: p.d, x: p.x, bearing: p.bearing });
         const stood = sim.fence !== 0;
         const events = sim.step(this.stats, r.stepper.step);
         let gold = 0, leaks = 0, marks = 0, sampled = 0;
@@ -2402,8 +2402,8 @@ export class Game {
     const alpha = sim.outcome === 'ongoing' ? r.stepper.alpha : 1;
     this.effects.sync(sim.projectiles.map(p => {
       if (!p.alive || alpha === 1) return p;
-      const prev = r.previous.get(p.id);
-      // 이번 틱에 생긴 기술은 발사점부터 출발한다.
+      // 이번 틱에 생긴 기술과 벽에서 튕긴 화살(Ricochet, 방위가 바뀜)은 새 출발점부터 출발한다.
+      const last = r.previous.get(p.id), prev = last && last.bearing === p.bearing ? last : undefined;
       return { ...p, d: p.d * alpha + (prev?.d ?? 0) * (1-alpha), x: p.x * alpha + (prev?.x ?? 0) * (1-alpha) };
     }));
     if (r.clock.fighting) r.info = nearestRaider(sim.monsters, this.x, this.y);
