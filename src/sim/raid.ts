@@ -823,12 +823,14 @@ export class RaidSim {
       const limit = this.shotLimit(ox, oy, p.bearing);
       if (Number.isFinite(limit)) { p.endD = limit; p.endReason = 'terrain'; }
     }
+    // Ricochet arrows (companion archer) skip monsters they already hit; other shots keep them in near as before.
+    const ricochet = p.cls === 'archer' && this.companionProj.has(p.id);
     const near = this.near;
     near.length = 0;
     const mid = (from+to)/2;
     const candidates = this.horde.nearby(ox+s*mid,oy+c*mid,Math.hypot((to-from)/2,half), this.candidates);
     for (const m of candidates) {
-      if (!m.alive || m.queued || p.passed?.has(m.id)) continue;
+      if (!m.alive || m.queued || (ricochet && p.passed?.has(m.id))) continue;
       const dx = m.wx - p.ox, dy = m.wy - p.oy;
       const d = dx * s + dy * c, x = dx * c - dy * s;
       if (d < from || d > to || Math.abs(x - (p.lane ?? 0)) > half) continue;
@@ -840,7 +842,6 @@ export class RaidSim {
     }
     const n = out.length;
     stepProjectile(p, near, stats, b, dt, slack, out, this.relics);
-    const ricochet = p.cls === 'archer' && this.companionProj.has(p.id);
     for (let i = n; i < out.length; i++) {
       const e = out[i];
       // 튕긴 뒤 같은 화살에 두 번 맞지 않게 맞은 몬스터를 기억한다
