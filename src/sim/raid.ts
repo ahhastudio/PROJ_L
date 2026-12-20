@@ -33,6 +33,10 @@ function beside(at: { x: number; y: number }, side: number): { x: number; y: num
 const DEFAULT_POST: Record<ClassId | ItemId, number> = { sofa: 0, archer: 1, pillow: 2, mage: 3, sprinkler: 4, clock: 5, priest: 6, sword: 7, fan: 8 };
 /** 따로 알려 주지 않았을 때 자리에 있다고 보는 것: 영웅 넷과 예전 물건 셋 하나씩 */
 const OLD_PRESENT: readonly Placeable[] = [...CLASS_ORDER, 'pillow', 'clock', 'fan'];
+/** 돌려 두지 않은 것이 이만큼(m) 트인 쪽을 찾는다(openFacing) */
+const OPEN_REACH = 60;
+/** openFacing이 바깥쪽 ±90°를 나눠 보는 수(짝수) */
+const OPEN_STEPS = 36;
 const NO_ITEMS: Record<ItemId, number> = { pillow: 0, clock: 0, fan: 0, sofa: 0, sprinkler: 0 };
 /** 물건 복사본마다의 상태. wait: 다음 베개까지, ring: 자명종이 터지기까지(안 울리면 -1), rest: 자명종이 쉬는 시간 */
 interface Gear { wait: number; ring: number; rest: number; }
@@ -219,15 +223,40 @@ export class RaidSim {
   /** 영웅(동료일 때)이나 물건이 선 자리(세계 좌표). */
   positionOf(key: Placeable): { x: number; y: number } { return this.pos[known(key)]; }
 
-  /** 바라보는 방위(라디안, 0 = 정북, 시계 방향). 돌려 놓지 않았으면 집에서 바깥쪽. */
+  /** 바라보는 방위(라디안, 0 = 정북, 시계 방향). 돌려 놓지 않았으면 defaultFacing. */
   facingOf(key: Placeable): number {
     const k = known(key), at = this.pos[k];
-    return this.face[k] ?? Math.atan2(at.x, at.y);
+    return this.face[k] ?? this.defaultFacing(k, at.x, at.y);
   }
 
-  /** (x, y)로 옮겨 놓으면 바라볼 방위: 돌려 둔 방향이 있으면 그대로, 없으면 그 자리에서 집 바깥쪽. */
+  /** (x, y)로 옮겨 놓으면 바라볼 방위: 돌려 둔 방향이 있으면 그대로, 없으면 그 자리의 defaultFacing. */
   facingAt(key: Placeable, x: number, y: number): number {
-    return this.face[known(key)] ?? Math.atan2(x, y);
+    const k = known(key);
+    return this.face[k] ?? this.defaultFacing(k, x, y);
+  }
+
+  /** 돌려 두지 않은 쪽: 영웅은 openFacing, 물건은 집 바깥쪽 */
+  private defaultFacing(k: Placeable, x: number, y: number): number {
+    return classOf(k) ? this.openFacing(x, y) : Math.atan2(x, y);
+  }
+
+  /**
+   * 돌려 두지 않은 것이 보는 쪽: 집 바깥쪽. 그쪽이 OPEN_REACH m 안에서 막혔으면 바깥쪽 ±90° 안에서
+   * 가장 멀리 트인 쪽(같으면 바깥쪽에 가까운 쪽). 동료는 포탑처럼 보는 쪽으로만 쏘므로 벽을 보고 서 있지 않게.
+   */
+  private openFacing(x: number, y: number): number {
+    const out = Math.atan2(x, y);
+    if (this.shotLimit(x, y, out) >= OPEN_REACH) return out;
+    let best = out, far = -1;
+    for (let i = 0; i <= OPEN_STEPS; i++) {
+      // 0, +1, -1, +2, -2 … 순서로 바깥쪽에서 멀어진다
+      const k = i === 0 ? 0 : (i % 2 ? 1 : -1) * Math.ceil(i / 2);
+      const a = out + k * (Math.PI / 2) / (OPEN_STEPS / 2);
+      const reach = Math.min(OPEN_REACH, this.shotLimit(x, y, a));
+      if (reach > far + EPS) { far = reach; best = a; }
+      if (far >= OPEN_REACH) break;
+    }
+    return Math.atan2(Math.sin(best), Math.cos(best));
   }
 
   /** 바라보는 쪽을 돌린다. 방향이 없는 것이면 false. */
@@ -789,10 +818,9 @@ export class RaidSim {
       const aim = this.target(cls, at, stats);
       if (!aim) { this.searching.add(cls); this.wait[cls] = .18; continue; }
       this.searching.delete(cls);
-      const m = aim.m;
       this.wait[cls] += r.companionInterval * stats.house.tower;
-      const p = this.launch(cls, { ox: at.x, oy: at.y, bearing: Math.atan2(m.wx - at.x, m.wy - at.y), chargeRatio: 0, pitch: 0, boost: stats.relic?.boostAuto ?? 1 }, stats, out);
-      p.power *= r.companionPower * (aim.inArc ? r.aim.power : 1);
+      const p = this.launch(cls, { ox: at.x, oy: at.y, bearing: this.facingOf(cls), chargeRatio: 0, pitch: 0, boost: stats.relic?.boostAuto ?? 1 }, stats, out);
+      p.power *= r.companionPower * r.aim.power;
       p.full = p.power;
       if (cls === 'sword' && ++this.swordShots % 5 === 0) {
         const swing = stats.sword.raidSwing ?? 0;
@@ -828,26 +856,28 @@ export class RaidSim {
   }
 
   /**
-   * 동료의 과녁: 검사·성직자는 가까운 놈, 궁수는 집에 가장 가까운 놈, 마법사는 가장 빽빽한 곳.
-   * 열쇠 구멍 모양으로만 본다: 둘레 near 안은 어느 쪽이든, 그 밖은 바라보는 쪽 ±half 안만. inArc는 부채꼴 안의 적인가.
+   * 동료의 과녁: 포탑처럼 바라보는 한 방향으로만 곧게 쏜다. 그 줄(기술 반폭 안, 사거리와 벽 앞까지)에 든 적만 본다.
    */
-  private target(cls: ClassId, at: { x: number; y: number }, stats: PartyStats): { m: Monster; inArc: boolean } | null {
-    const r = this.data.balance.raid, range = companionRange(cls, stats, this.data);
-    const f = this.facingOf(cls), fx = Math.sin(f), fy = Math.cos(f), cos = Math.cos(r.aim.half);
-    let best: Monster | null = null, bestArc = false;
-    let score = -Infinity;
+  private target(cls: ClassId, at: { x: number; y: number }, stats: PartyStats): Monster | null {
+    const range = companionRange(cls, stats, this.data);
+    const f = this.facingOf(cls), fx = Math.sin(f), fy = Math.cos(f);
+    return this.lineTarget(cls, at, fx, fy, Math.min(range, this.shotLimit(at.x, at.y, f)), skillReach(cls, stats));
+  }
+
+  /**
+   * 줄 위의 과녁: (fx, fy) 쪽 reach m 앞까지, 옆으로 half m 안의 적.
+   * 궁수는 집에 가장 가까운 놈, 마법사는 가장 빽빽한 곳, 검사는 가장 가까운 놈.
+   */
+  private lineTarget(cls: ClassId, at: { x: number; y: number }, fx: number, fy: number, reach: number, half: number): Monster | null {
+    let best: Monster | null = null, score = -Infinity;
     for (const m of this.monsters) {
       if (!m.alive || m.queued) continue;
-      const dx = m.wx - at.x, dy = m.wy - at.y, d2 = dx*dx + dy*dy;
-      if (d2 > range*range) continue;
-      const d = Math.sqrt(d2);
-      const inArc = d < 1e-6 || (dx * fx + dy * fy) / d >= cos;
-      if (!inArc && d > r.aim.near) continue;
-      const s = cls === 'archer' ? -m.d : cls === 'mage' ? this.horde.density(m.wx, m.wy) * 1000 - d : -d;
-      if (s <= score || this.covered(at.x, at.y, m)) continue;
-      score = s; best = m; bestArc = inArc;
+      const dx = m.wx - at.x, dy = m.wy - at.y, along = dx * fx + dy * fy;
+      if (along <= 0 || along > reach || Math.abs(dx * fy - dy * fx) > half) continue;
+      const s = cls === 'archer' ? -m.d : cls === 'mage' ? this.horde.density(m.wx, m.wy) * 1000 - along : -along;
+      if (s > score) { score = s; best = m; }
     }
-    return best && { m: best, inArc: bestArc };
+    return best;
   }
 
   /**
@@ -940,7 +970,11 @@ export class RaidSim {
       if (e.type !== 'explode') continue;
       const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing);
       this.horde.knock(w.wx, w.wy, e.radius, b.raid.knock, m => this.covered(ox, oy, m));
-      if (scorch > 0) this.scorch(w.wx, w.wy, e.radius, 0.25 * (p.full ?? p.power), scorch);
+      if (scorch > 0) {
+        // A blast on a wall face leaves its fire 0.05 m in front of the wall, so the patch centre is never on the cell edge.
+        const f = p.endReason === 'terrain' && e.d >= p.endD - 1e-6 ? toWorld(e.d - .05, e.x, p.ox, p.oy, p.bearing) : w;
+        this.scorch(f.wx, f.wy, e.radius, 0.25 * (p.full ?? p.power), scorch);
+      }
     }
     // The current shot is spent first. Only later projectiles can use the opening.
     if (!p.alive && p.endReason === 'terrain' && p.d >= p.endD - EPS && !(ricochet && this.bounce(p, party, ox, oy, n, out))) {

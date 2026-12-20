@@ -42,7 +42,7 @@ function shots(sim: RaidSim, stats: PartyStats, seconds: number) {
 }
 const base = (stats: PartyStats) => stats.archer.power * chargeMult(0, data.balance) * r.companionPower;
 
-describe('영웅의 조준(열쇠 구멍 모양)', () => {
+describe('영웅의 조준(포탑처럼 한 방향)', () => {
   it('방향이 있는 것: 영웅 넷, 선풍기, 소파', () => {
     expect(['sword', 'archer', 'mage', 'priest', 'fan', 'fan:1', 'sofa:2'].every(hasFacing)).toBe(true);
     expect(['pillow', 'clock:1', 'sprinkler'].some(hasFacing)).toBe(false);
@@ -57,7 +57,7 @@ describe('영웅의 조준(열쇠 구멍 모양)', () => {
     expect(sim.turn('archer', 1.2)).toBe(true);
     expect(sim.facingAt('archer', 30, 30)).toBeCloseTo(1.2, 6);
   });
-  it('보는 쪽 부채꼴 안의 먼 적은 더 세게 쏜다', () => {
+  it('보는 쪽 줄 위의 먼 적을 바라보는 방향으로 더 세게 쏜다', () => {
     const { sim, spot } = posted(), stats = party();
     lone(sim, ...spot(0, 90));
     const got = shots(sim, stats, 3);
@@ -71,17 +71,23 @@ describe('영웅의 조준(열쇠 구멍 모양)', () => {
     expect(Math.hypot(sim.monsters[0].wx - sim.positionOf('archer').x, sim.monsters[0].wy - sim.positionOf('archer').y)).toBeGreaterThan(r.aim.near);
     expect(shots(sim, stats, 2)).toHaveLength(0);
   });
-  it('가까운 둘레 안이면 등 뒤라도 쏘지만 덤은 없다', () => {
+  it('바로 옆의 가까운 적도 줄 밖이면 쏘지 않는다', () => {
     const { sim, spot } = posted(), stats = party();
-    // 궁수 옆(부채꼴 밖)으로 15 m
-    lone(sim, ...spot(15, 40));
-    const got = shots(sim, stats, 1);
-    expect(got.length).toBeGreaterThan(0);
-    expect(got[0]).toBeCloseTo(base(stats), 6);
+    // 궁수 옆으로 15 m, 멈춰 있다
+    lone(sim, ...spot(15, 40)).frozen = 1e9;
+    expect(shots(sim, stats, 1)).toHaveLength(0);
+  });
+  it('쏜 화살은 과녁이 아니라 바라보는 쪽으로 날아간다', () => {
+    const { sim, spot } = posted(), stats = party();
+    lone(sim, ...spot(0, 90));
+    for (let i = 0; i < 3 / DT && !sim.projectiles.length; i++) sim.step(stats, DT);
+    expect(sim.projectiles.length).toBeGreaterThan(0);
+    expect(sim.projectiles[0].bearing).toBeCloseTo(sim.facingOf('archer'), 9);
   });
   it('돌려 세우면 그쪽의 먼 적을 쏜다', () => {
     const { sim, at, spot } = posted(), stats = party();
     const m = lone(sim, ...spot(-80, 30));
+    m.frozen = 1e9;
     expect(sim.turn('archer', Math.atan2(m.wx - at.x, m.wy - at.y))).toBe(true);
     expect(shots(sim, stats, 2).length).toBeGreaterThan(0);
   });

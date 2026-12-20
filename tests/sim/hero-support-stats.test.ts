@@ -63,6 +63,6 @@ describe('영웅 지원 노드 능력치', () => {
     expect(node('sword_whetstone').requiresAll).toBe(true);
     expect(node('archer_spotter').requiresAll).toBe(true);
     expect(node('mage_hearth').requiresAll).toBe(true);
-    expect(node('mage_hearth').requires).toEqual(['mage_power', 'priest_unlock']);
+    expect(node('mage_hearth').requires).toEqual(['mage_burn', 'priest_unlock']);
   });
 });
