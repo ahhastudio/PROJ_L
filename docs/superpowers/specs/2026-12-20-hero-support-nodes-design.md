@@ -69,7 +69,7 @@ Cost tiers:
 
 | id | Name | Kind | Effect |
 |---|---|---|---|
-| archer_volley | Volley Post | Raid | Raid only. The archer companion's shot also fires **1 extra arrow per level**, fanned evenly at **6°** steps around the aimed bearing. Extra arrows have the same power and range. New stat `archer.raidVolley` (add 1). |
+| archer_ricochet | Ricochet | Raid | Raid only. Laser-style: when the archer companion's arrow reaches a maze wall it bounces off (mirror reflection off the wall face it hit) and keeps flying, **1 bounce per level** (max 5). Power, piercing and hits carry on as if it were one shot; a monster already hit by this arrow is not hit again. The total path (all segments) still ends at the archer's raid range. Bounce points do not carve the wall; only the final stop carves as today. New stat `archer.raidBounce` (add 1). |
 | archer_tower | Watchtower | Raid | Raid only. The archer companion's range grows: `archer.raidRange` mul **1.06** per level. It multiplies `companionRange.archer` for targeting and reach. |
 | archer_spotter | Spotter | Hero buff | Calls targets for the mage. `mage.radius` add **0.2 m** per level. |
 | archer_eagle_call | Eagle Call | Party buff | Every hero's shot can crit: `crit.chance` add **0.015** per level. This reuses the relic crit stat, which already applies to all heroes. |
@@ -92,6 +92,13 @@ No save migration. Test saves restart from scratch (user decision). Saves writte
 - No persistent wounds for field monsters or bosses.
 - No changes to the mage, the priest or the existing common, lazy, combo, house and item branches.
 - No balance pass beyond the numbers above.
+
+## Raid roles (reference)
+
+Raid nodes follow the turret-upgrade pattern of the tower-defense game "Sir, We Have an Orc Problem": each tower type gets its own signature upgrades, and the towers work together through placement rather than global auras. Only the role pattern is borrowed; no names, art or numbers.
+- Sword = close-range crowd clearing (burn-like bleed, knockback).
+- Archer = laser: long straight line, bounces off walls, so it is strongest placed along narrow maze corridors.
+- Mage and priest raid nodes are a later project (mage: chain/stun, priest: slow and damage-taken support).
 
 ## Calls made after the builder check
 
