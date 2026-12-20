@@ -246,6 +246,8 @@ body .tree-svg .tree-node:not(.big) .lvl { font-size: 12px; }
 body .tree-node.sel .halo { stroke: #fff; filter: drop-shadow(0 0 3px var(--ink)); }
 body .tree-node .skill-symbol { pointer-events: none; fill: var(--ink); }
 body .tree-node:hover .body { stroke-width: 6; }
+/* 습격 전용 노드: 테두리만 습격 색 */
+body .tree-node.raid .body { stroke: #b8431f; }
 body .tree-panel { flex-basis: clamp(285px,26vw,400px); }
 body .tree-panel-scroll { touch-action: pan-y; padding: 20px; scrollbar-color: #997d57 transparent; }
 body .tree-name { line-height: 1.1; margin-bottom: 14px; }
