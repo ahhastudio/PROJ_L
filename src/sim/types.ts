@@ -336,6 +336,8 @@ export interface Monster {
   boss?: true;
   /** 습격에서 실제로 움직이는 방향 */
   raidYaw?: number;
+  /** Raid only (Judgment): damage-taken multiplier. Absent means 1. */
+  vulnerable?: number;
 }
 /** d·x는 발사 기준 좌표. ox·oy·bearing은 그 좌표계(발사 지점과 방위). */
 export interface Projectile {

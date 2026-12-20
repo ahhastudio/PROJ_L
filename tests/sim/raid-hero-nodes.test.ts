@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
-import { RaidSim, companionRange } from '../../src/sim/raid';
+import { RaidSim, companionRange, priestZone } from '../../src/sim/raid';
+import { createProjectile, stepProjectile } from '../../src/sim/projectiles';
 import { toWorld } from '../../src/sim/field';
 import type { ClassId, Monster, PartyStats, SimEvent } from '../../src/sim/types';
 
@@ -574,5 +575,160 @@ describe('Scorched Ground and Wildfire (raid mage companion)', () => {
     expect(sim.patches).toHaveLength(0);
     expect(lit).toBe(0);
     expect(sim.burnOf(witness).left).toBeLessThanOrEqual(0);
+  });
+});
+
+describe('Heavy Lullaby and Judgment (raid priest companion)', () => {
+  /** 성직자가 동료(주인공은 궁수, 직접 쏘지 않는다). extra: 함께 놓을 다른 동료 */
+  const withPriest = (priest: Partial<PartyStats['priest']> = {}, extra: ClassId[] = []) => {
+    const s = mkStats(['archer', ...extra, 'priest'], 'archer');
+    return { ...s, priest: { ...s.priest, ...priest } };
+  };
+  /** 몬스터 하나만 남겨 (x, y)에 세운다(얼리지 않는다). */
+  const only = (sim: RaidSim, m: Monster, x: number, y: number, hp = 1e6) => {
+    for (const q of sim.monsters) if (q !== m) q.alive = false;
+    m.alive = true; m.queued = false; m.wx = x; m.wy = y; m.hp = m.maxHp = hp;
+    return m;
+  };
+  /** 성직자 자리에서 집 반대쪽으로 dist m 떨어진 곳 */
+  const nearPriest = (sim: RaidSim, dist: number) => {
+    const p = sim.positionOf('priest'), r = Math.hypot(p.x, p.y);
+    return { x: p.x + p.x / r * dist, y: p.y + p.y / r * dist };
+  };
+
+  it('lullaby: priestZone grows radius ×1.1^lv and factor ×0.93^lv; raiders inside move slower than at level 0', () => {
+    const R = data.balance.raid;
+    const lv = 3, heavy = withPriest({ raidSlowRadius: 1.1 ** lv, raidSlowFactor: 0.93 ** lv }), plain = withPriest();
+    expect(priestZone(heavy, data).radius).toBeCloseTo(R.slowRadius * 1.1 ** lv, 9);
+    expect(priestZone(heavy, data).factor).toBeCloseTo(R.slowFactor * 0.93 ** lv, 9);
+    expect(priestZone(plain, data)).toEqual({ radius: R.slowRadius, factor: R.slowFactor });
+    const walked = (stats: PartyStats) => {
+      const sim = mk(3);
+      const at = nearPriest(sim, 4);
+      const m = only(sim, sim.monsters.find(q => !q.boss)!, at.x, at.y);
+      for (let i = 0; i < .5 / DT; i++) sim.step(stats, DT);
+      return Math.hypot(m.wx - at.x, m.wy - at.y);
+    };
+    const slow = walked(heavy), base = walked(plain);
+    expect(base).toBeGreaterThan(0);
+    expect(slow / base).toBeCloseTo(0.93 ** lv, 1);
+  });
+
+  it('judgment: a raider inside the zone loses (1 + raidJudgment) × the hp of an identical hit outside it (companion hit, spike tick, burn tick)', () => {
+    const J = 0.12;
+    // 동료 검사의 적중: 같은 씨앗의 두 판(심판 있음/없음)은 체력만 다르다. 단계 시작 때 영역 안이던 몸만 1.12배.
+    {
+      const zone = { raidSlowRadius: 2 };
+      const a = mk(3), b = mk(3);
+      const sa = withPriest({ ...zone, raidJudgment: J }, ['sword']), sb = withPriest(zone, ['sword']);
+      const radius = priestZone(sa, data).radius, p = a.positionOf('priest');
+      let inside = 0, outside = 0;
+      for (let i = 0; i < 20 / DT; i++) {
+        const before = a.monsters.map(m => ({ hp: m.hp, in: m.alive && !m.queued && Math.hypot(m.wx - p.x, m.wy - p.y) < radius }));
+        const hpB = b.monsters.map(m => m.hp);
+        a.step(sa, DT); b.step(sb, DT);
+        for (const m of b.monsters) {
+          const lossB = hpB[m.id] - m.hp;
+          if (lossB <= 0) continue;
+          const lossA = before[m.id].hp - a.monsters[m.id].hp;
+          expect(lossA / lossB).toBeCloseTo(before[m.id].in ? 1 + J : 1, 6);
+          if (before[m.id].in) inside++; else outside++;
+        }
+      }
+      expect(inside).toBeGreaterThan(0);
+      expect(outside).toBeGreaterThan(0);
+    }
+    // 가시 울타리: 성직자 쪽 울타리에 붙은 몸 대 반대쪽 몸
+    {
+      const spikes = (j: number, side: 1 | -1) => {
+        const sim = mk(3);
+        const p = sim.positionOf('priest'), r = Math.hypot(p.x, p.y), Y = data.balance.yardRadius + .05;
+        const m = only(sim, sim.monsters.find(q => !q.boss)!, side * p.x / r * Y, side * p.y / r * Y);
+        const stats = withPriest({ raidJudgment: j });
+        stats.house = { ...stats.house, fence: 1, spikes: .01 };
+        for (let i = 0; i < 1 / DT; i++) sim.step(stats, DT);
+        return 1e6 - m.hp;
+      };
+      expect(spikes(0, 1)).toBeGreaterThan(0);
+      expect(spikes(J, 1) / spikes(0, 1)).toBeCloseTo(1 + J, 6);
+      expect(spikes(J, -1) / spikes(0, -1)).toBeCloseTo(1, 6);
+    }
+    // 불길: 영역 안에서 타는 몸 대 밖에서 타는 몸
+    {
+      const burn = (j: number, dist: number) => {
+        const sim = mk(3);
+        const at = nearPriest(sim, dist);
+        const m = only(sim, sim.monsters.find(q => !q.boss)!, at.x, at.y);
+        m.frozen = 1e9;
+        (sim as unknown as { ignite(m: Monster, dps: number): void }).ignite(m, 100);
+        for (let i = 0; i < 1 / DT; i++) sim.step(withPriest({ raidJudgment: j }), DT);
+        return 1e6 - m.hp;
+      };
+      expect(burn(0, 3)).toBeCloseTo(100, 0);
+      expect(burn(J, 3) / burn(0, 3)).toBeCloseTo(1 + J, 6);
+      expect(burn(J, 60) / burn(0, 60)).toBeCloseTo(1, 6);
+    }
+  });
+
+  it('judgment: bosses are amplified too', () => {
+    const J = 0.3;
+    const burn = (j: number) => {
+      const sim = new RaidSim(data, 0, 5, 'dragon', undefined, undefined, { count: 50, map: 'pine_fork', bearing: 0 });
+      const boss = sim.monsters.find(m => m.boss)!;
+      const at = nearPriest(sim, 3);
+      only(sim, boss, at.x, at.y);
+      boss.frozen = 1e9;
+      (sim as unknown as { ignite(m: Monster, dps: number): void }).ignite(boss, 100);
+      const stats = withPriest({ raidJudgment: j });
+      sim.step(stats, DT);
+      if (j > 0) expect(boss.vulnerable).toBeCloseTo(1 + J, 9);
+      for (let i = 1; i < 1 / DT; i++) sim.step(stats, DT);
+      return 1e6 - boss.hp;
+    };
+    expect(burn(J) / burn(0)).toBeCloseTo(1 + J, 6);
+  });
+
+  it('judgment: without a placed priest, or at raidJudgment 0, no raider has vulnerable set', () => {
+    const none = (sim: RaidSim) => sim.monsters.every(m => m.vulnerable === undefined);
+    const run = (sim: RaidSim, stats: PartyStats, seconds: number) => {
+      for (let i = 0; i < seconds / DT; i++) { sim.step(stats, DT); expect(none(sim)).toBe(true); }
+    };
+    const noPriest = mkStats(['archer', 'sword'], 'archer');
+    run(mk(3), { ...noPriest, priest: { ...noPriest.priest, raidJudgment: .5 } }, 3);
+    run(mk(3), withPriest({ raidJudgment: 0, raidSlowRadius: 3 }), 3);
+    // the priest as the player's own hero is not placed: no judgment
+    const own = mkStats(['archer', 'priest'], 'priest');
+    run(mk(3), { ...own, priest: { ...own.priest, raidJudgment: .5, raidSlowRadius: 3 } }, 3);
+    // no stale value once judgment stops
+    const sim = mk(3);
+    const at = nearPriest(sim, 3);
+    const m = only(sim, sim.monsters.find(q => !q.boss)!, at.x, at.y);
+    m.frozen = 1e9;
+    sim.step(withPriest({ raidJudgment: .5 }), DT);
+    expect(m.vulnerable).toBeCloseTo(1.5, 9);
+    sim.step(withPriest(), DT);
+    expect(none(sim)).toBe(true);
+    sim.step(withPriest({ raidJudgment: .5 }), DT);
+    sim.step(noPriest, DT);
+    expect(none(sim)).toBe(true);
+  });
+
+  it('judgment: field (non-raid) damage is unchanged', () => {
+    const hit = (stats: PartyStats) => {
+      const m: Monster = {
+        id: 1, key: 'f1', type: 'goblin', d: 12, x: 0, wx: 0, wy: 12, hp: 1e6, maxHp: 1e6, gold: 1, radius: .5, height: 2,
+        demonic: false, blocksRoad: false, alive: true, burned: false,
+      };
+      const p = createProjectile(1, 'sword', { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 }, stats, data.balance, 0);
+      const out: SimEvent[] = [];
+      for (let i = 0; i < 2 / DT && p.alive; i++) stepProjectile(p, [m], stats, data.balance, DT, 0, out);
+      expect(m.vulnerable).toBeUndefined();
+      return { loss: 1e6 - m.hp, power: p.power };
+    };
+    const plain = mkStats(['sword', 'priest'], 'sword');
+    const judged = { ...plain, priest: { ...plain.priest, raidJudgment: .5, raidSlowRadius: 2, raidSlowFactor: .5 } };
+    const a = hit(plain), b = hit(judged);
+    expect(a.loss).toBeGreaterThan(0);
+    expect(b.loss).toBe(a.loss);
   });
 });

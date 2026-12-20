@@ -50,6 +50,12 @@ export function companionRange(cls: ClassId, stats: PartyStats, data: GameData):
   return data.balance.raid.companionRange[cls] * (cls === 'archer' ? stats.archer.raidRange ?? 1 : 1);
 }
 
+/** The priest companion's zone: raiders inside walk slower (Heavy Lullaby) and take more damage (Judgment). */
+export function priestZone(stats: PartyStats, data: GameData): { radius: number; factor: number } {
+  const r = data.balance.raid;
+  return { radius: r.slowRadius * (stats.priest.raidSlowRadius ?? 1), factor: r.slowFactor * (stats.priest.raidSlowFactor ?? 1) };
+}
+
 export function raidSize(index: number, data: GameData): { tier: number; count: number; budget: number; hpFactor: number; streams: number } {
   const r = data.balance.raid;
   const tier = Math.min(index, r.difficulty.length - 1);
@@ -120,6 +126,8 @@ export class RaidSim {
   /** Wildfire jumps waiting for the next step: where a burning raider died and the dps it carried. */
   private readonly sparks: { x: number; y: number; dps: number }[] = [];
   private readonly burnNear: Monster[] = [];
+  /** Judgment marked some raider last step (so the marks get cleared when it stops). */
+  private judged = false;
   /** Ricochet: walls each companion arrow (id) has already bounced off. */
   private readonly bounces = new Map<number, number>();
   /** 이번 틱의 장치 공통 강화(HUD 타이머도 읽는다) */
@@ -434,6 +442,8 @@ export class RaidSim {
     if (!this.present) this.equip([...stats.active, ...ownedInstances(items)], items);
     this.device = stats.device ?? NO_DEVICE;
     const chill = this.chill(items.sprinkler, dt);
+    const zone = priestZone(stats, this.data);
+    this.judge(stats, zone.radius);
     this.relics.tick(dt, this.projectiles, stats, out);
 
     // 성직자는 쏘지 않고 싸우는 내내 모든 동료를 축복한다
@@ -450,7 +460,7 @@ export class RaidSim {
     const slow = companions(stats).includes('priest') ? this.pos.priest : null;
     if (items.pillow) for (const m of this.monsters) { this.lastX[m.id] = m.wx; this.lastY[m.id] = m.wy; }
     this.horde.step(dt, this.time, (m) => {
-      let v = slow && (m.wx-slow.x)**2 + (m.wy-slow.y)**2 < r.slowRadius**2 ? r.walkSpeed * r.slowFactor : r.walkSpeed;
+      let v = slow && (m.wx-slow.x)**2 + (m.wy-slow.y)**2 < zone.radius**2 ? r.walkSpeed * zone.factor : r.walkSpeed;
       if (chill && this.chillLeft![m.id] > 0) v *= chill;
       return v;
     });
@@ -466,7 +476,7 @@ export class RaidSim {
         const k = b.yardRadius / Math.max(m.d, 0.01);
         m.wx *= k; m.wy *= k; m.d = b.yardRadius;
         this.gnawed += m.boss ? dt * this.leakLimit : dt;
-        if (!m.boss) m.hp -= m.maxHp * stats.house.spikes * dt;
+        if (!m.boss) m.hp -= m.maxHp * stats.house.spikes * dt * (m.vulnerable ?? 1);
         if (m.hp <= 0) killMonster(m, stats.main, stats, out);
         continue;
       }
@@ -592,7 +602,7 @@ export class RaidSim {
     line.sort((a, b) => a.along - b.along);
     const hit = line.slice(0, F.hits), damage = this.unitHp * F.share;
     for (const { m } of hit) {
-      m.hp -= damage;
+      m.hp -= damage * (m.vulnerable ?? 1);
       if (m.hp <= 0) killMonster(m, stats.main, stats, out);
     }
     const end = hit.length ? hit[hit.length - 1].along : bd;
@@ -638,9 +648,21 @@ export class RaidSim {
     l[m.id] = 2;
   }
 
+  /** Judgment: living raiders inside a placed priest's zone take 1 + raidJudgment times damage this step. Nobody else keeps a value. */
+  private judge(stats: PartyStats, radius: number): void {
+    const j = stats.priest.raidJudgment ?? 0;
+    const at = j > 0 && companions(stats).includes('priest') ? this.pos.priest : null;
+    if (!at && !this.judged) return;
+    this.judged = !!at;
+    for (const m of this.monsters) {
+      if (at && m.alive && !m.queued && (m.wx - at.x) ** 2 + (m.wy - at.y) ** 2 < radius * radius) m.vulnerable = 1 + j;
+      else if (m.vulnerable !== undefined) delete m.vulnerable;
+    }
+  }
+
   /** Every burn damage goes through here. */
   private burnHit(m: Monster, damage: number, stats: PartyStats, out: SimEvent[]): void {
-    m.hp -= damage;
+    m.hp -= damage * (m.vulnerable ?? 1);
     if (m.hp <= 0) killMonster(m, 'mage', stats, out);
   }
 
@@ -722,7 +744,7 @@ export class RaidSim {
     const damage = this.unitHp * share;
     for (const m of this.monsters) {
       if (!m.alive || m.queued || Math.hypot(m.wx - x, m.wy - y) > radius + m.radius || this.covered(x, y, m)) continue;
-      m.hp -= damage;
+      m.hp -= damage * (m.vulnerable ?? 1);
       if (m.hp <= 0) killMonster(m, stats.main, stats, out);
     }
     this.horde.shove(x, y, radius + 2, this.data.balance.raid.knock, m => this.covered(x, y, m));
