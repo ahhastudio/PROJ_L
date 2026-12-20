@@ -44,7 +44,7 @@ The roles are set like this:
   - Desc: "The arrow weaves as it flies. Hits 0.4 m wider on each side."
 - No other archer node changes.
 
-## New nodes (6 per hero)
+## New nodes (4 per hero: 2 raid, 1 hero buff, 1 party buff)
 
 All values below are first-pass numbers. Balance comes later (project rule).
 
@@ -62,10 +62,8 @@ Cost tiers:
 |---|---|---|---|
 | sword_bleed | Bleeding Edge | Raid | Raid only. Each sword companion hit makes the monster bleed for **3 s**. Bleed deals **10% × level** of that hit's damage per second. A new hit refreshes the bleed and keeps the stronger one; bleeds don't stack. New stat `sword.raidBleed` (add 0.1). |
 | sword_shove | Shoulder Shove | Raid | Raid only. Monsters hit by the sword companion are pushed back **2 m × level**, away from the sword. Bosses are not pushed. New stat `sword.raidShove` (add 2). |
-| sword_whetstone | Whetstone | Hero buff | Sharpens the archer's tips. `archer.power` mul **1.04** per level. |
-| sword_shield | Shield Wall | Hero buff | Covers the priest. Blessings last longer: `bless.time` add **0.8 s** per level. |
+| sword_whetstone | Whetstone | Hero buff | Sharpens the archer's tips. `archer.pierceKeep` add **0.03** per level (capped by the existing SAVE_CAP 0.95; max build ≈ 0.82). |
 | sword_warcry | War Cry | Party buff | `sword.power`, `archer.power` and `mage.power` each mul **1.02** per level. |
-| sword_charge | Lead the Charge | Party buff | Team attack comes back sooner: `union.cooldownMult` mul **0.96** per level. |
 
 ### Archer
 
@@ -74,13 +72,11 @@ Cost tiers:
 | archer_volley | Volley Post | Raid | Raid only. The archer companion's shot also fires **1 extra arrow per level**, fanned evenly at **6°** steps around the aimed bearing. Extra arrows have the same power and range. New stat `archer.raidVolley` (add 1). |
 | archer_tower | Watchtower | Raid | Raid only. The archer companion's range grows: `archer.raidRange` mul **1.06** per level. It multiplies `companionRange.archer` for targeting and reach. |
 | archer_spotter | Spotter | Hero buff | Calls targets for the mage. `mage.radius` add **0.2 m** per level. |
-| archer_cover | Covering Fire | Hero buff | Covers the sword's advance. `sword.power` mul **1.04** per level. |
 | archer_eagle_call | Eagle Call | Party buff | Every hero's shot can crit: `crit.chance` add **0.015** per level. This reuses the relic crit stat, which already applies to all heroes. |
-| archer_signal | Signal Arrow | Party buff | `union.power` mul **1.04** per level. |
 
 - **Descriptions:** short flavour line plus the exact effect, in English, in the style of the existing nodes.
 - **Translations:** all new names and descriptions go into the existing language files (de, es, ja, pt-BR, tr, zh-CN).
-- **Tree:** each hero's six nodes form a new group hanging off that hero's branch.
+- **Tree:** each hero's four nodes form a new group hanging off that hero's branch.
   - Sword nodes require `sword_root` or a later sword node.
   - Archer nodes require `archer_unlock` or a later archer node.
   - Raid nodes sit together, and buff nodes sit together.
