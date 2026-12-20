@@ -5,7 +5,8 @@ import { beastPhase } from '../../src/beast-phase';
 import { CLASS_ORDER } from '../../src/sim/types';
 import { CameraRig } from '../../src/render/camera';
 import type { Stage } from '../../src/render/scene';
-import { MAKERS, bindEnergy, flightEnergy, setArrowWidth, setWaveScale } from '../../src/render/skill-visuals';
+import { MAKERS, arrowStroke, bindEnergy, flightEnergy, setArrowWidth, setWaveScale } from '../../src/render/skill-visuals';
+import type { Projectile } from '../../src/sim/types';
 import { makeBlast } from '../../src/render/toon-fx';
 import { makeUnionBody } from '../../src/render/union-bodies';
 import { GAME_DATA } from '../../src/sim/data';
@@ -143,6 +144,35 @@ describe('공격 이펙트', () => {
     setArrowWidth(v, 0.5);
     expect(arrow.scale.toArray()).toEqual([1, 1, 1]);
     expect(v.height).toBe(height);
+  });
+
+  it('화살에는 번개 꼬리와 방전이 없고 칠한 재질은 화살촉 하나다', () => {
+    const v = MAKERS.archer();
+    const painted = v.group.getObjectsByProperty('isMesh', true)
+      .filter(o => (o as THREE.Mesh).material instanceof THREE.ShaderMaterial) as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[];
+    expect(painted).toHaveLength(1);
+    expect(painted.some(o => o.material.uniforms.uPath || o.material.uniforms.uReach)).toBe(false);
+    expect(v.bolt).not.toHaveProperty('path');
+    // 꼬리는 짧은 깃털 잔상: 화살촉과 함께 꺾이도록 화살 안에 있다.
+    expect(v.anim[1].children.length).toBeGreaterThan(1);
+  });
+
+  it('화살의 좌우 흔들림 폭은 span 인자를 따르고 비행 시간에 따라 바뀐다', () => {
+    for (const span of [0.8, 2]) {
+      const v = MAKERS.archer();
+      const p = { d: 0, x: 0, slope: 0 } as Projectile;
+      let widest = 0;
+      const seen = new Set<number>();
+      for (let i = 0; i < 60; i++) {
+        p.d = i * 0.5;
+        const off = arrowStroke(v, p, 60, false, span, i * 0.2);
+        seen.add(Math.round(off * 1000));
+        widest = Math.max(widest, Math.abs(off));
+      }
+      expect(widest).toBeCloseTo(span);
+      expect(seen.size).toBeGreaterThan(3);
+      expect(v.anim[1].rotation.y).not.toBe(0);
+    }
   });
 
   it('화살, 불덩이, 폭발은 가려짐을 검사하되 잉크 후처리에 깊이를 남기지 않는다', () => {
