@@ -7,6 +7,7 @@ import es from '../../src/data/es.json';
 import pt from '../../src/data/pt-BR.json';
 import tr from '../../src/data/tr.json';
 import ja from '../../src/data/ja.json';
+import nodes from '../../src/data/nodes.json';
 
 describe('언어 옵션', () => {
   it.each(Object.keys(LANGUAGES))('%s 설정을 저장하고 다시 읽는다', language => {
@@ -41,6 +42,16 @@ describe('언어 옵션', () => {
       for (const [source, translation] of Object.entries(catalog)) {
         expect(translation, source).not.toBe('');
         expect(slots(translation), source).toEqual(slots(source));
+      }
+    });
+  }
+
+  for (const [lang, catalog] of Object.entries({ zh, de, es, 'pt-BR': pt, tr, ja })) {
+    it(lang + ' 번역에 검사·궁수 노드의 이름과 설명이 모두 있다', () => {
+      const dict = catalog as Record<string, string>;
+      for (const n of nodes.filter(n => n.branch === 'sword' || n.branch === 'archer')) {
+        expect(dict[n.name], n.name).toBeTruthy();
+        expect(dict[n.desc], n.desc).toBeTruthy();
       }
     });
   }
