@@ -59,6 +59,7 @@ import { PlaceRing, type Arc } from './render/place-ring';
 import { bearingTo, handleSpot, spinBy } from './ui/raid-place-view';
 import { HordeView } from './render/horde-view';
 import { RaidItemsView } from './render/raid-items';
+import { RaidScorchView } from './render/raid-scorch';
 import { RunSim, shotCorridorHalf } from './sim/run';
 import { GoldRate } from './sim/gold-rate';
 import { bladeWidth } from './sim/techniques';
@@ -321,6 +322,7 @@ export class Game {
   private readonly raidPlace: RaidPlace;
   private readonly horde: HordeView;
   private readonly raidItems: RaidItemsView;
+  private readonly raidScorch: RaidScorchView;
   private readonly padAt = new THREE.Vector3();
   private readonly placeRing: PlaceRing;
   private tree: TreeScreen | null = null;
@@ -516,6 +518,7 @@ export class Game {
     this.spectacle = new SpectacleView(this.stage, this.rig, this.party, b.spectacle);
     this.horde = new HordeView(this.stage);
     this.raidItems = new RaidItemsView(this.stage);
+    this.raidScorch = new RaidScorchView(this.stage.origin);
     this.guide = new AimGuide(this.stage, b.shot);
     this.effects.life = (p) => shotLife(p, this.run?.stats ?? this.stats);
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
@@ -1213,6 +1216,7 @@ export class Game {
     this.view.setHidden(false);
     this.horde.stop();
     this.raidItems.stop();
+    this.raidScorch.update([]);
     this.world.setRaidTerrain(null);
     this.party.setPosts(null);
   }
@@ -2399,6 +2403,7 @@ export class Game {
       }
     }
     this.raidItems.update(dt, r.clock.fighting, sim.time + r.stepper.alpha * r.stepper.step, sim);
+    this.raidScorch.update(sim.patches, sim.time);
     const alpha = sim.outcome === 'ongoing' ? r.stepper.alpha : 1;
     this.effects.sync(sim.projectiles.map(p => {
       if (!p.alive || alpha === 1) return p;

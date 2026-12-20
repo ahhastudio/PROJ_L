@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
 import { RaidSim, companionRange } from '../../src/sim/raid';
+import { toWorld } from '../../src/sim/field';
 import type { ClassId, Monster, PartyStats, SimEvent } from '../../src/sim/types';
 
 const data = GAME_DATA;
@@ -346,5 +347,232 @@ describe('Power Swing (raid sword companion)', () => {
     const b = swings(stats, 7, mk(7));
     expect(a.map(s => s.swing)).toEqual([1, 1, 1, 1, 1.5, 1, 1]);
     expect(b.map(s => s.swing)).toEqual(a.map(s => s.swing));
+  });
+});
+
+describe('Scorched Ground and Wildfire (raid mage companion)', () => {
+  /** 마법사가 동료(주인공은 궁수, 직접 쏘지 않는다) */
+  const companionMage = (mage: Partial<PartyStats['mage']> = {}, haste = 1) => {
+    const s = mkStats(['archer', 'mage'], 'archer');
+    return { ...s, mage: { ...s.mage, ...mage }, haste: { mage: haste } };
+  };
+  /** 아무도 쏘지 않는다(이미 남은 불길만 진행) */
+  const idleMage = (mage: Partial<PartyStats['mage']> = {}) => {
+    const s = mkStats(['archer'], 'archer');
+    return { ...s, mage: { ...s.mage, ...mage } };
+  };
+  type Blast = { x: number; y: number; radius: number; full: number };
+  /** 이번 단계의 마법사 동료 폭발들(세계 좌표)과 그 탄의 발사 위력. */
+  const mageBlasts = (sim: RaidSim, es: SimEvent[], mageShots: Set<number>): Blast[] => {
+    for (const e of es) if (e.type === 'launch' && e.cls === 'mage') mageShots.add(e.projId);
+    const out: Blast[] = [];
+    for (const e of es) {
+      if (e.type !== 'explode' || !mageShots.has(e.projId)) continue;
+      const p = sim.projectiles.find(q => q.id === e.projId)!;
+      const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing);
+      out.push({ x: w.wx, y: w.wy, radius: e.radius, full: p.full ?? p.power });
+    }
+    return out;
+  };
+  /** 마법사 동료의 첫 폭발까지 돌린다. */
+  const untilBlast = (sim: RaidSim, stats: PartyStats, seconds = 40) => {
+    const shots = new Set<number>();
+    for (let i = 0; i < seconds / DT && sim.outcome === 'ongoing'; i++) {
+      const es = sim.step(stats, DT);
+      const blasts = mageBlasts(sim, es, shots);
+      if (blasts.length) return { blast: blasts[0], es, shots };
+    }
+    throw new Error('mage companion never exploded');
+  };
+  /** 몬스터 하나를 (x, y)에 얼려 세운다. */
+  const plant = (m: Monster, x: number, y: number, hp: number) => {
+    m.alive = true; m.queued = false; m.wx = x; m.wy = y; m.hp = m.maxHp = hp; m.frozen = 1e9;
+    return m;
+  };
+  /** 첫 폭발 뒤 모두 치우고, 습격이 끝나지 않게 멀리 하나만 얼려 둔다. 남은 몬스터 목록을 돌려준다. */
+  const clear = (sim: RaidSim, keep = 0) => {
+    const spare = sim.monsters.filter(m => !m.boss);
+    for (const m of sim.monsters) m.alive = false;
+    plant(spare[0], 0, 225, 1e9);
+    return spare.slice(1, 1 + keep);
+  };
+
+  it('scorch: a mage companion blast leaves a patch lasting raidScorch seconds with dps 0.25 × launch power', () => {
+    const sim = mk(2);
+    const { blast } = untilBlast(sim, companionMage({ raidScorch: 3 }));
+    expect(sim.patches.length).toBeGreaterThanOrEqual(1);
+    const q = sim.patches[0];
+    expect(q.x).toBeCloseTo(blast.x, 6);
+    expect(q.y).toBeCloseTo(blast.y, 6);
+    expect(q.radius).toBeCloseTo(blast.radius, 6);
+    expect(q.dps).toBeCloseTo(0.25 * blast.full, 6);
+    expect(q.left).toBeCloseTo(3, 6);
+    clear(sim);
+    let steps = 0;
+    while (sim.patches.length && steps < 10 / DT) { sim.step(idleMage({ raidScorch: 3 }), DT); steps++; }
+    expect(steps * DT).toBeCloseTo(3, 1);
+  });
+
+  it('scorch: raiders standing in a patch lose about dps × t hp, and keep burning 2 s after the patch ends', () => {
+    const sim = mk(2);
+    const { blast } = untilBlast(sim, companionMage({ raidScorch: 2 }));
+    const [m] = clear(sim, 1);
+    plant(m, blast.x, blast.y, 1e6);
+    const dps = sim.patches[0].dps, stats = idleMage({ raidScorch: 2 });
+    for (let i = 0; i < 1 / DT; i++) sim.step(stats, DT);
+    expect((1e6 - m.hp) / dps).toBeCloseTo(1, 2);
+    for (let i = 0; i < 1 / DT; i++) sim.step(stats, DT);
+    expect(sim.patches).toHaveLength(0);
+    expect(sim.burnOf(m).left).toBeGreaterThan(1.9);
+    expect(sim.burnOf(m).dps).toBeCloseTo(dps, 6);
+    // 둘레 밖으로 옮겨도 2초 더 탄다
+    m.wx += 50;
+    for (let i = 0; i < 2 / DT; i++) sim.step(stats, DT);
+    expect((1e6 - m.hp) / dps).toBeCloseTo(4, 1);
+    const after = m.hp;
+    for (let i = 0; i < 1 / DT; i++) sim.step(stats, DT);
+    expect(m.hp).toBe(after);
+    expect(sim.burnOf(m).left).toBeLessThanOrEqual(0);
+  });
+
+  it('scorch: overlapping patches don\'t stack', () => {
+    const sim = mk(2);
+    const stats = companionMage({ raidScorch: 30 }, 6);
+    const shots = new Set<number>();
+    let blasts: Blast[] = [];
+    // 두 패치가 겹치는 자리를 찾는다
+    let spot: { x: number; y: number } | null = null;
+    for (let i = 0; i < 60 / DT && !spot; i++) {
+      blasts = blasts.concat(mageBlasts(sim, sim.step(stats, DT), shots));
+      for (let a = 0; a < blasts.length && !spot; a++) for (let b = a + 1; b < blasts.length && !spot; b++) {
+        const A = blasts[a], B = blasts[b];
+        if (Math.hypot(A.x - B.x, A.y - B.y) < Math.min(A.radius, B.radius) * .5) spot = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 };
+      }
+    }
+    expect(spot).not.toBeNull();
+    const [m] = clear(sim, 1);
+    plant(m, spot!.x, spot!.y, 1e6);
+    const idle = idleMage({ raidScorch: 30 });
+    sim.step(idle, DT);
+    const inside = sim.patches.filter(q => Math.hypot(q.x - spot!.x, q.y - spot!.y) <= q.radius);
+    expect(inside.length).toBeGreaterThanOrEqual(2);
+    const strongest = Math.max(...inside.map(q => q.dps));
+    const hp = m.hp;
+    for (let i = 0; i < 1 / DT; i++) sim.step(idle, DT);
+    expect((hp - m.hp) / strongest).toBeCloseTo(1, 2);
+    expect(sim.burnOf(m).dps).toBeCloseTo(strongest, 6);
+  });
+
+  it('scorch: never more than 64 patches; oldest dropped first', () => {
+    const sim = mk(2);
+    const stats = companionMage({ raidScorch: 1000 }, 20);
+    const shots = new Set<number>();
+    const all: Blast[] = [];
+    for (let i = 0; i < 120 / DT && all.length < 80; i++) {
+      all.push(...mageBlasts(sim, sim.step(stats, DT), shots));
+      expect(sim.patches.length).toBeLessThanOrEqual(64);
+    }
+    expect(all.length).toBeGreaterThan(64);
+    expect(sim.patches).toHaveLength(64);
+    const last = all.slice(-64);
+    sim.patches.forEach((q, i) => { expect(q.x).toBeCloseTo(last[i].x, 6); expect(q.y).toBeCloseTo(last[i].y, 6); });
+  });
+
+  it('scorch: player\'s own mage raid shot leaves no patch; raidScorch 0 leaves no patch', () => {
+    const sim = mk(2);
+    const own = mkStats(['mage'], 'mage');
+    own.mage = { ...own.mage, raidScorch: 3 };
+    let exploded = false;
+    for (let k = 0; k < 20 && !exploded; k++) {
+      const m = sim.monsters.find(q => q.alive && !q.queued)!;
+      sim.fire(own, { ox: 0, oy: 0, bearing: Math.atan2(m.wx, m.wy), chargeRatio: 1, pitch: 0 });
+      for (let i = 0; i < 3 / DT && !exploded; i++) for (const e of sim.step(own, DT)) if (e.type === 'explode') exploded = true;
+    }
+    expect(exploded).toBe(true);
+    expect(sim.patches).toHaveLength(0);
+    const zero = mk(2);
+    untilBlast(zero, companionMage({ raidScorch: 0 }));
+    expect(zero.patches).toHaveLength(0);
+  });
+
+  it('burn kill: one kill event with normal gold, even if a hit lands the same step', () => {
+    const sim = mk(2);
+    const stats = companionMage({ raidScorch: 3 }, 4);
+    const { blast } = untilBlast(sim, stats);
+    // 패치 근처의 몸들을 약하게 만들어 불과 계속 날아오는 불덩이가 같이 잡게 한다
+    for (const m of sim.monsters) if (m.alive && !m.boss && Math.hypot(m.wx - blast.x, m.wy - blast.y) < blast.radius * 3) m.hp = m.maxHp = 2 + (m.id % 3) * 4;
+    const kills = new Map<number, Extract<SimEvent, { type: 'kill' }>[]>();
+    let burnKills = 0, together = 0, gold = 0;
+    for (let i = 0; i < 4 / DT && sim.outcome === 'ongoing'; i++) {
+      const burning = new Set(sim.monsters.filter(m => m.alive && sim.burnOf(m).left > 0).map(m => m.id));
+      const es = sim.step(stats, DT);
+      const hit = new Set(es.flatMap(e => (e.type === 'hit' ? [e.monsterId] : [])));
+      let burned = 0;
+      for (const e of es) {
+        if (e.type !== 'kill') continue;
+        kills.set(e.monsterId, [...(kills.get(e.monsterId) ?? []), e]);
+        gold += e.gold;
+        if (burning.has(e.monsterId) && !hit.has(e.monsterId)) {
+          // 불에 쓰러진 몸: 마법사 몫으로 보통 금화
+          expect(e.by).toBe('mage');
+          expect(e.gold).toBeCloseTo(sim.monsters[e.monsterId].gold, 9);
+          burned++;
+        }
+      }
+      burnKills += burned;
+      if (burned && es.some(e => e.type === 'hit' || e.type === 'explode')) together++;
+    }
+    expect(burnKills).toBeGreaterThan(0);
+    expect(together).toBeGreaterThan(0);
+    for (const list of kills.values()) expect(list).toHaveLength(1);
+    expect(sim.result().kills).toBe(kills.size);
+    expect(sim.result().gold).toBeCloseTo(gold, 6);
+  });
+
+  it('wildfire: a burning raider\'s death sets raiders within raidWildfire m burning next step, not the same step', () => {
+    const sim = mk(2);
+    const { blast } = untilBlast(sim, companionMage({ raidScorch: 5 }));
+    const [a, b, c] = clear(sim, 3);
+    const R = blast.radius, reach = R + 3;
+    const stats = idleMage({ raidScorch: 5, raidWildfire: reach });
+    plant(a, blast.x, blast.y, 1e-6);
+    plant(b, blast.x + R + 1.5, blast.y, 1e6);
+    plant(c, blast.x + R + 6, blast.y, 1e6);
+    const dps = sim.patches[0].dps;
+    const es = sim.step(stats, DT);
+    expect(es.some(e => e.type === 'kill' && e.monsterId === a.id && e.by === 'mage')).toBe(true);
+    expect(sim.burnOf(b).left).toBeLessThanOrEqual(0);
+    sim.step(stats, DT);
+    expect(sim.burnOf(b).left).toBeGreaterThan(1.9);
+    expect(sim.burnOf(b).dps).toBeCloseTo(dps, 6);
+    expect(sim.burnOf(c).left).toBeLessThanOrEqual(0);
+  });
+
+  it('wildfire: a 200-raider clump all burning and dying finishes a step in under 50 ms and each death jumps once', () => {
+    const sim = mk(2, 600);
+    const { blast } = untilBlast(sim, companionMage({ raidScorch: 1 }));
+    const clump = clear(sim, 201);
+    const witness = clump.pop()!;
+    expect(clump).toHaveLength(200);
+    clump.forEach((m, i) => plant(m, blast.x + Math.cos(i) * .5 * (i % 3) / 3, blast.y + Math.sin(i) * .5 * (i % 3) / 3, 1e-6));
+    const R = blast.radius;
+    plant(witness, blast.x + R + 1.5, blast.y, 1e9);
+    const stats = idleMage({ raidScorch: 1, raidWildfire: R + 3 });
+    let worst = 0, deaths = 0;
+    for (let i = 0; i < 3; i++) {
+      const t0 = performance.now();
+      const es = sim.step(stats, DT);
+      worst = Math.max(worst, performance.now() - t0);
+      deaths += es.filter(e => e.type === 'kill').length;
+    }
+    expect(deaths).toBe(200);
+    expect(worst).toBeLessThan(50);
+    expect(sim.burnOf(witness).left).toBeGreaterThan(1.9);
+    // 한 번씩만 번졌다: 2초 남짓 뒤 불이 꺼지고 다시 붙지 않는다
+    let lit = 0;
+    for (let i = 0; i < 4 / DT; i++) { sim.step(stats, DT); if (i > 2.1 / DT && sim.burnOf(witness).left > 0) lit++; }
+    expect(sim.patches).toHaveLength(0);
+    expect(lit).toBe(0);
+    expect(sim.burnOf(witness).left).toBeLessThanOrEqual(0);
   });
 });
