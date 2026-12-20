@@ -67,6 +67,8 @@ const shapeOf = (svg: string): Path2D => new Path2D(/ d="([^"]+)"/.exec(svg)![1]
 export class WorldMap {
   readonly el = document.createElement('dialog');
   readonly density = new DensityMap();
+  /** Chest click: the game decides between archer lock-on and a quiet turn. */
+  onLock?: (x: number, y: number, id: string) => void;
   onAim?: (x: number, y: number, name: string, hp?: string, manual?: boolean) => void;
   private readonly targets = document.createElement('div');
   private readonly levels = document.createElement('button');
@@ -228,7 +230,7 @@ export class WorldMap {
     this.levels.textContent = this.levelView ? tr('‹ Landmarks') : tr('Regions {0}/{1}  ›', v.regionsCleared?.length ?? 0, REGIONS.length);
     this.levels.setAttribute('aria-pressed', String(this.levelView));
     this.hint.textContent = prompt;
-    const target = (px: number, py: number, x: number, y: number, name: string, done = false, maxHp?: number, manual = true) => {
+    const target = (px: number, py: number, x: number, y: number, name: string, done = false, maxHp?: number, manual = true, lockId?: string) => {
       const aim = this.density.canAim && this.onAim && !done;
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -242,7 +244,7 @@ export class WorldMap {
       btn.setAttribute('aria-label', label);
       btn.onfocus = btn.onmouseenter = () => { this.hint.textContent = label; };
       btn.onblur = btn.onmouseleave = () => { this.hint.textContent = prompt; };
-      btn.onclick = () => { if (aim) this.onAim?.(x, y, name, hp, manual); else this.hint.textContent = label; };
+      btn.onclick = () => { if (aim && lockId && this.onLock) this.onLock(x, y, lockId); else if (aim) this.onAim?.(x, y, name, hp, manual); else this.hint.textContent = label; };
       this.targets.append(btn);
     };
     // 표식
@@ -258,7 +260,7 @@ export class WorldMap {
         // 숨은 상자는 찾기 전에는 지도에 나오지 않는다
         if (l.hidden && !done) continue;
         const p = at(b, l.r);
-        target(p.x, p.y, l.r * Math.sin(b), l.r * Math.cos(b), l.name, done);
+        target(p.x, p.y, l.r * Math.sin(b), l.r * Math.cos(b), l.name, done, undefined, true, l.kind === 'chest' ? l.id : undefined);
         this.badge(p.x, p.y, this.shape[l.kind], done ? '#b9b4ac' : l.kind === 'portal' ? '#d185ff' : l.kind === 'chest' ? '#ffd23a' : '#ff6a4a', done ? big * .62 : big, done);
       }
       for (const wd of this.data.wonders) {
