@@ -88,15 +88,7 @@ Cost tiers:
 
 ## Saves
 
-- **Saves from before the archer merge** have no `archerNodes` field. They load as before, with no migration.
-- **Saves written by the merged archer version** have `archerNodes: 2`. Their archer node levels follow a different cost and meaning.
-  - For these saves, refund all gold spent on archer nodes, using a frozen cost table of the merged version's archer nodes (taken from `archer-types` nodes.json).
-  - Set every archer node to 0 except `archer_unlock`.
-  - Drop `archerMode`.
-- **New saves** write `archerNodes: 3`. This keeps a save from being refunded twice.
-- **Tests:**
-  - A marker-2 save gets exactly the expected refund.
-  - A marker-3 save and a no-marker save get none.
+No save migration. Test saves restart from scratch (user decision). Saves written by the merged archer version just load: unknown node ids and `archerNodes`/`archerMode` fields are ignored as the c5bc679 loader already does.
 
 ## Non-goals
 
@@ -108,7 +100,6 @@ Cost tiers:
 ## Calls made after the builder check
 
 - A monster killed by bleed gives the same gold and drops as a direct kill.
-- The refund for `archerNodes: 2` saves uses the nominal cost formula: the sum of `floor(baseCost × costGrowth^i)` over the levels bought, with `earlyCosts` where they apply. It ignores the `cost.mult` discount.
 - From commit 6737c16, port only the arrow-visual change (no lightning, zigzag motion). Leave out its volley, ricochet, pin and thick-bow changes.
 
 ## Left to the builder
