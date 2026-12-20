@@ -112,6 +112,14 @@ export class RaidSim {
   private readonly companionProj = new Set<number>();
   /** 검사 동료가 쏜 횟수(5번째마다 묵직한 일격) */
   private swordShots = 0;
+  /** Scorched Ground: burning patches left by mage companion blasts (world coordinates), oldest first. */
+  private readonly scorched: { x: number; y: number; radius: number; dps: number; left: number }[] = [];
+  /** Burn per raider: damage per second and seconds left. Allocated on the first fire. */
+  private burnDps: Float64Array | null = null;
+  private burnLeft: Float64Array | null = null;
+  /** Wildfire jumps waiting for the next step: where a burning raider died and the dps it carried. */
+  private readonly sparks: { x: number; y: number; dps: number }[] = [];
+  private readonly burnNear: Monster[] = [];
   /** Ricochet: walls each companion arrow (id) has already bounced off. */
   private readonly bounces = new Map<number, number>();
   /** 이번 틱의 장치 공통 강화(HUD 타이머도 읽는다) */
@@ -421,6 +429,7 @@ export class RaidSim {
     const b = this.data.balance;
     const r = b.raid;
     this.dropFinished();
+    this.spread(stats.mage.raidWildfire ?? 0);
     const items = stats.items ?? NO_ITEMS;
     if (!this.present) this.equip([...stats.active, ...ownedInstances(items)], items);
     this.device = stats.device ?? NO_DEVICE;
@@ -476,13 +485,15 @@ export class RaidSim {
       return out;
     }
 
+    this.burn(stats, dt, out);
     for (const p of this.projectiles) this.fly(p, stats, dt, out);
     this.relics.streaks(stats, out, this.monsters);
     for (const m of this.monsters) if (m.alive) { m.d = Math.sqrt(m.wx * m.wx + m.wy * m.wy); m.x = 0; }
     this.time += dt;
 
+    const wildfire = (stats.mage.raidWildfire ?? 0) > 0;
     for (const e of out) {
-      if (e.type === 'kill') { this.kills++; this.gold += e.gold; }
+      if (e.type === 'kill') { this.kills++; this.gold += e.gold; if (wildfire) this.catchFire(e.monsterId); }
     }
     if (!this.monsters.some((m) => m.alive)) {
       this.outcome = 'success';
@@ -604,6 +615,80 @@ export class RaidSim {
 
   /** 스프링클러 감속 중인가(테스트·연출용). */
   chilled(m: Monster): boolean { return (this.chillLeft?.[m.id] ?? 0) > 0; }
+
+  /** Burning patches on the ground, for the view. */
+  get patches(): readonly { x: number; y: number; radius: number; dps: number; left: number }[] { return this.scorched; }
+
+  /** A raider's burn (tests, visuals). left <= 0 means not burning. */
+  burnOf(m: Monster): { dps: number; left: number } {
+    return { dps: this.burnDps?.[m.id] ?? 0, left: this.burnLeft?.[m.id] ?? 0 };
+  }
+
+  /** A mage companion blast leaves a burning patch. At most 64; the oldest goes first. */
+  private scorch(x: number, y: number, radius: number, dps: number, left: number): void {
+    if (this.scorched.length >= 64) this.scorched.shift();
+    this.scorched.push({ x, y, radius, dps, left });
+  }
+
+  /** Set a raider burning for 2 s. A stronger burn already running is kept. */
+  private ignite(m: Monster, dps: number): void {
+    const n = this.monsters.length;
+    const d = this.burnDps ??= new Float64Array(n), l = this.burnLeft ??= new Float64Array(n);
+    d[m.id] = l[m.id] > 0 ? Math.max(d[m.id], dps) : dps;
+    l[m.id] = 2;
+  }
+
+  /** Every burn damage goes through here. */
+  private burnHit(m: Monster, damage: number, stats: PartyStats, out: SimEvent[]): void {
+    m.hp -= damage;
+    if (m.hp <= 0) killMonster(m, 'mage', stats, out);
+  }
+
+  /** Patches set raiders inside them burning and tick down, then every burning raider takes its burn. */
+  private burn(stats: PartyStats, dt: number, out: SimEvent[]): void {
+    const P = this.scorched;
+    for (const q of P) {
+      for (const m of this.horde.nearby(q.x, q.y, q.radius, this.burnNear)) {
+        if (!m.alive || m.queued) continue;
+        const dx = m.wx - q.x, dy = m.wy - q.y, r = Math.hypot(dx, dy);
+        // Like the fireball blast, fire does not reach past a wall.
+        if (r > q.radius || (r > .01 && this.grid.raycast(q.x, q.y, Math.atan2(dx, dy), r) <= r)) continue;
+        this.ignite(m, q.dps);
+      }
+    }
+    let k = 0;
+    // Rounding must not keep a patch or a burn one extra step.
+    for (const q of P) if ((q.left -= dt) > 1e-6) P[k++] = q;
+    P.length = k;
+    const dps = this.burnDps, left = this.burnLeft;
+    if (!dps || !left) return;
+    for (const m of this.monsters) {
+      const l = left[m.id];
+      if (l <= 0 || !m.alive) continue;
+      left[m.id] = l - dt > 1e-6 ? l - dt : 0;
+      this.burnHit(m, dps[m.id] * Math.min(dt, l), stats, out);
+    }
+  }
+
+  /** Wildfire: a burning raider died. Its fire jumps next step, once. */
+  private catchFire(id: number): void {
+    const left = this.burnLeft;
+    if (!left || left[id] <= 0) return;
+    const m = this.monsters[id];
+    this.sparks.push({ x: m.wx, y: m.wy, dps: this.burnDps![id] });
+    left[id] = 0;
+  }
+
+  /** Wildfire: last step's jumps set raiders within reach burning. */
+  private spread(reach: number): void {
+    if (!this.sparks.length) return;
+    if (reach > 0) for (const s of this.sparks) {
+      for (const m of this.horde.nearby(s.x, s.y, reach, this.burnNear)) {
+        if (m.alive && !m.queued && (m.wx - s.x) ** 2 + (m.wy - s.y) ** 2 <= reach * reach) this.ignite(m, s.dps);
+      }
+    }
+    this.sparks.length = 0;
+  }
 
   /** A sword companion's hit: shove non-bosses away from its post. */
   private swordHit(m: Monster, p: Projectile, stats: PartyStats): void {
@@ -801,6 +886,8 @@ export class RaidSim {
     }
     // Ricochet arrows (companion archer) skip monsters they already hit; other shots keep them in near as before.
     const ricochet = p.cls === 'archer' && this.companionProj.has(p.id);
+    // Scorched Ground: only a mage placed in the raid leaves burning ground.
+    const scorch = p.cls === 'mage' && this.companionProj.has(p.id) ? party.mage.raidScorch ?? 0 : 0;
     const near = this.near;
     near.length = 0;
     const mid = (from+to)/2;
@@ -826,6 +913,7 @@ export class RaidSim {
       if (e.type !== 'explode') continue;
       const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing);
       this.horde.knock(w.wx, w.wy, e.radius, b.raid.knock, m => this.covered(ox, oy, m));
+      if (scorch > 0) this.scorch(w.wx, w.wy, e.radius, 0.25 * (p.full ?? p.power), scorch);
     }
     // The current shot is spent first. Only later projectiles can use the opening.
     if (!p.alive && p.endReason === 'terrain' && p.d >= p.endD - EPS && !(ricochet && this.bounce(p, party, ox, oy, n, out))) {
