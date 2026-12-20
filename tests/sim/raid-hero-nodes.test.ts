@@ -70,6 +70,7 @@ describe('Shoulder Shove (raid sword companion)', () => {
     const mkBoss = () => {
       const sim = new RaidSim(data, 0, 5, 'dragon', undefined, undefined, { count: 50, map: 'pine_fork', bearing: 0 });
       for (const m of sim.monsters) if (!m.boss) m.alive = false;
+      sim.turn('sword', -.12);
       return sim;
     };
     const push = mkBoss(), still = mkBoss();
@@ -130,7 +131,7 @@ describe('Ricochet and Watchtower (raid archer companion)', () => {
     let a = 0, wall = Infinity, found = 0;
     for (let k = -3; k < 3; k += .017) {
       const w = sim.shotLimit(post.x, post.y, k);
-      if (w > 10 && w < 60 && slanted(k) && found++ >= skip) { a = k; wall = w; break; }
+      if (w > 10 && w < 60 && post.y + Math.cos(k) * w > 3 && slanted(k) && found++ >= skip) { a = k; wall = w; break; }
     }
     expect(wall).toBeLessThan(60);
     const m = lone(sim, post.x + Math.sin(a) * wall / 2, post.y + Math.cos(a) * wall / 2, 1);
@@ -238,7 +239,7 @@ describe('Ricochet and Watchtower (raid archer companion)', () => {
     for (const n of per.values()) expect(n).toBeLessThanOrEqual(1);
   });
 
-  it('ricochet: the player\'s own raid arrow does not bounce', () => {
+  it('ricochet: the player\'s upgraded arrow bounces even with no target ahead', () => {
     const sim = new RaidSim(data, 0, 4, null, undefined, undefined, { count: 10, map: 'pine_fork', bearing: 0 });
     let a = 0, wall = Infinity;
     for (let k = -1.5; k < 1.5; k += .017) {
@@ -251,9 +252,11 @@ describe('Ricochet and Watchtower (raid archer companion)', () => {
     stats.archer = { ...stats.archer, raidBounce: 3 };
     sim.fire(stats, { ox: 0, oy: 0, bearing: a, chargeRatio: 1, pitch: 0 });
     const { segs, end } = follow(sim, stats);
-    expect(segs).toHaveLength(1);
-    expect(end?.reason).toBe('terrain');
-    expect(end!.d).toBeCloseTo(wall, 3);
+    expect(segs.length).toBeGreaterThan(1);
+    expect(segs.length).toBeLessThanOrEqual(4);
+    expect(Math.hypot(segs[1].ox, segs[1].oy)).toBeCloseTo(wall, 0);
+    expect(segs[1].bearing).not.toBeCloseTo(a);
+    expect(end).not.toBeNull();
   });
 
   it('ricochet: with the Eruption relic one arrow queues exactly one eruption, bounced or not', () => {
@@ -302,13 +305,9 @@ describe('Ricochet and Watchtower (raid archer companion)', () => {
       sim.turn('archer', a);
       return sim;
     };
-    const shots = (sim: RaidSim, stats: PartyStats) => {
-      let n = 0;
-      for (let i = 0; i < 2 / DT; i++) for (const e of sim.step(stats, DT)) if (e.type === 'launch' && e.cls === 'archer') n++;
-      return n;
-    };
-    expect(shots(mkFar(), companionArcher())).toBe(0);
-    expect(shots(mkFar(), tower)).toBeGreaterThan(0);
+    // Both archers fire. Only the upgraded arrow reaches the target.
+    expect(follow(mkFar(), companionArcher()).hits).toHaveLength(0);
+    expect(follow(mkFar(), tower).hits).toHaveLength(1);
   });
 });
 

@@ -280,12 +280,12 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
   const cols = SIDE+2*pad;
   const canvas = document.createElement('canvas');
   canvas.width = cols*scale;
-  canvas.height = (SIDE+20)*scale;
+  canvas.height = (g.rows+20)*scale;
   const ctx = canvas.getContext('2d')!;
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   // 길과 파괴 흔적은 기존 마스크로 유지하고, 본편의 잔디·흙 붓결과 실시간 그림자를 겹친다.
-  const ground = new THREE.PlaneGeometry(cols*CELL, WIDTH+40).rotateX(-Math.PI/2);
+  const ground = new THREE.PlaneGeometry(cols*CELL, g.depth+40).rotateX(-Math.PI/2);
   const soilBlend = { default: .15, autumn: .46, snow: .87, kingdom: .72 }[g.theme];
   ground.setAttribute('soil', new THREE.Float32BufferAttribute(new Float32Array(4).fill(soilBlend), 1));
   const paint = groundDetail(toonMaterial(0xffffff, { transparent: true }), 'field');
@@ -295,7 +295,7 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
   const plane = new THREE.Mesh(ground,paint);
   plane.receiveShadow = true;
   plane.renderOrder = -4;
-  plane.position.set(0,.055,20-WIDTH/2);
+  plane.position.set(0,.055,20-g.depth/2);
   root.add(plane);
   const castle = g.theme === 'kingdom';
   const keys: (PropKind | 'wall' | 'tower')[] = [first,second];
@@ -332,7 +332,7 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
       else if (frost) tint.setRGB(1.25,1.64,2.05);
       else tint.setRGB(.78+.35*patch,.85+.22*patch,1.03-.19*patch);
       const band = WIDTH/3;
-      const section = THREE.MathUtils.clamp(Math.floor((x+HALF)/band),0,2) + 3*THREE.MathUtils.clamp(Math.floor(-z/band),0,2);
+      const section = THREE.MathUtils.clamp(Math.floor((x+HALF)/band),0,2) + 3*THREE.MathUtils.clamp(Math.floor(-z*3/g.depth),0,2);
       let group = sections.get(section);
       if (!group) sections.set(section,group=[]);
       group.push({ matrix: dummy.matrix.clone().multiply(fit), color: tint.clone(), cell });
@@ -371,9 +371,9 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
   };
   const layers = keys.map(makeLayer);
   // Carry the biome beyond the playable edges so the adjacent world sectors never form seams.
-  for (let row = SIDE-1; row >= -20; row--) for (let col = -pad; col < SIDE+pad; col++) {
+  for (let row = g.rows-1; row >= -20; row--) for (let col = -pad; col < SIDE+pad; col++) {
     if (col >= 0 && col < SIDE && row >= 0) continue;
-    const x = (col+pad)*scale, y = (SIDE-1-row)*scale;
+    const x = (col+pad)*scale, y = (g.rows-1-row)*scale;
     const u = Math.abs((col+.5)*CELL-HALF), d = (row+.5)*CELL;
     const fade = Math.min(1, Math.max(0, (u - 30)/28), Math.max(0,(d+40)/24));
     ctx.globalAlpha = fade;
@@ -385,12 +385,12 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
   }
   ctx.globalAlpha = 1;
   const draw = (i: number, damage: boolean) => {
-    const x = (i%SIDE+pad)*scale, y = (SIDE-1-Math.floor(i/SIDE))*scale;
+    const x = (i%SIDE+pad)*scale, y = (g.rows-1-Math.floor(i/SIDE))*scale;
     const surface = g.surface[i];
     // 가구(소파)는 땅 위에 놓인 물건이라 땅 그대로 그린다
     const wall = g.hp[i] > 0 && surface !== FURNITURE;
     const d = g.d(i), u = g.x(i);
-    const edge = Math.min(1,(WIDTH-d)/12,Math.max(d/14,(Math.abs(u)-28)/24),Math.max(0,(Math.hypot(u,d)-15)/14));
+    const edge = Math.min(1,(g.depth-d)/12,Math.max(d/14,(Math.abs(u)-28)/24),Math.max(0,(Math.hypot(u,d)-15)/14));
     ctx.clearRect(x,y,scale,scale);
     ctx.globalAlpha = edge;
     const ice = surface === 3;
@@ -496,7 +496,7 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
       layers[layer].place();
     }
   }
-  for (let row = 0; row < SIDE; row += 2) for (const side of [-1, 1]) {
+  for (let row = 0; row < g.rows; row += 2) for (const side of [-1, 1]) {
     const depth = FRINGE * (.55 + .3*Math.sin(row*.21 + seed) + .25*Math.sin(row*.07 - seed*.3));
     for (let k = 0; k < FRINGE; k += 1) {
       if (k > depth || rng.next() < k/Math.max(1,depth)*.7) continue;
@@ -536,11 +536,11 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
     ctx.filter = 'none';
   }
   // Low-contrast distant canopy, rendered into the ground instead of adding thousands of meshes.
-  for (let row = SIDE-1; row >= 0; row--) {
+  for (let row = g.rows-1; row >= 0; row--) {
     for (let col = -pad; col < SIDE+pad; col++) {
       if (col >= 0 && col < SIDE) continue;
       if (rng.next() < .61) continue;
-      const x = (col+pad)*scale, y = (SIDE-1-row)*scale;
+      const x = (col+pad)*scale, y = (g.rows-1-row)*scale;
       const w = rng.range(8,17);
       ctx.fillStyle = '#172b38';
       ctx.globalAlpha = .62;

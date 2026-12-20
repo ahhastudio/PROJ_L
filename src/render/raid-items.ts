@@ -30,7 +30,7 @@ const BLAST_SECONDS = .57;
 
 interface Flight { x: number; y: number; tx: number; ty: number; facing: number; start: number; duration: number; }
 interface Blast { x: number; y: number; alarm: boolean; t: number; radius: number; }
-interface Tracer { x: number; y: number; tx: number; ty: number; t: number; }
+interface Tracer { miss?: boolean; x: number; y: number; tx: number; ty: number; t: number; }
 interface Model {
   item: ItemId;
   copy: number;
@@ -162,7 +162,7 @@ export class RaidItemsView {
       // 게틀링: 쏘는 쪽으로 고개를 돌리고, 짧은 탄 궤적을 남긴다
       const m = this.models.get(instanceKey('fan', e.n ?? 0));
       if (m) m.root.rotation.y = -Math.atan2(e.tx - e.x, e.ty - e.y);
-      if (this.tracers.length < 48) this.tracers.push({ x: e.x, y: e.y, tx: e.tx, ty: e.ty, t: 0 });
+      if (this.tracers.length < 48) this.tracers.push({ miss: e.miss, x: e.x, y: e.y, tx: e.tx, ty: e.ty, t: 0 });
       return;
     }
     if (e.act === 'shot' && e.tx !== undefined && e.ty !== undefined) {
@@ -338,8 +338,10 @@ export class RaidItemsView {
         fx.put('flash',mx,my,2.8,5,5,a,1-k/.55);
         fx.put('spark',mx,my,2.9,2.7,3.9,a,1-k/.55);
       }
-      fx.put('flash',t.tx,t.ty,1.7,6,6,a,(1-k)**2);
-      fx.put('spark',t.tx,t.ty,1.8,3.6+2*k,4+2*k,a+k,1-k);
+      if (!t.miss) {
+        fx.put('flash',t.tx,t.ty,1.7,6,6,a,(1-k)**2);
+        fx.put('spark',t.tx,t.ty,1.8,3.6+2*k,4+2*k,a+k,1-k);
+      }
       t.t += dt;
       if (t.t >= TRACER_SECONDS) this.tracers.splice(i,1);
     }

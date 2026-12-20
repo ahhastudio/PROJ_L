@@ -366,6 +366,8 @@ export interface Projectile {
   union?: UnionSpec;
   /** 빛의 물결이 때렸지만 쓰러뜨리지 못하고 지나친 몬스터 id(두 번 때리지 않게) */
   passed?: Set<number>;
+  /** 습격 화살이 지금까지 벽에서 반사된 횟수 */
+  bounces?: number;
 }
 /** 기술이 땅에 닿았다 / 하늘로 날아갔다. */
 export type ProjEndReason = 'ground' | 'sky' | 'terrain';
@@ -389,7 +391,7 @@ export type SimEvent =
   /** 몬스터 하나가 마당에 닿아 사라졌다 */
   | { type: 'raidLeak'; monsterId: number }
   /** 습격 물건: 베개를 쐈다(x,y → tx,ty, t초 비행), 자명종이 울린다, 터졌다(radius) */
-  | { type: 'item'; item: ItemId; /** 몇 번째 복사본 */ n?: number; act: 'shot' | 'ring' | 'blast'; x: number; y: number; tx?: number; ty?: number; t?: number; radius?: number }
+  | { type: 'item'; item: ItemId; /** 몇 번째 복사본 */ n?: number; act: 'shot' | 'ring' | 'blast'; x: number; y: number; tx?: number; ty?: number; t?: number; radius?: number; miss?: boolean }
   | { type: 'raidBreach' }
   | { type: 'sealBlocked' }
   | { type: 'finished' };

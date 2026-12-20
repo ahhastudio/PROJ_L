@@ -156,11 +156,21 @@ describe('습격 물건', () => {
     expect(m.hp).toBeLessThan(1e9);
   });
 
-  it('선풍기는 등 뒤의 적은 쏘지 않는다', () => {
+  it('선풍기는 등 뒤에만 적이 있으면 벽이나 사거리 끝까지 정면으로 공회전한다', () => {
     const sim = raid(0, 3);
     const f = sim.positionOf('fan'), facing = sim.facingOf('fan');
-    lone(sim, f.x - Math.sin(facing) * 10, f.y - Math.cos(facing) * 10).hp = 1e9;
-    expect(run(sim, kit({ fan: 1 }), 0.5).some(e => e.type === 'item' && e.item === 'fan')).toBe(false);
+    const m = lone(sim, f.x - Math.sin(facing) * 10, f.y - Math.cos(facing) * 10);
+    m.hp = m.maxHp = 1e9;
+    m.frozen = 1e9;
+    const shots = run(sim, kit({ fan: 1 }), 1).filter(e => e.type === 'item' && e.item === 'fan');
+    expect(shots.length).toBeGreaterThan(1);
+    const d = Math.min(I.fan.range, sim.shotLimit(f.x, f.y, facing));
+    for (const e of shots) if (e.type === 'item') {
+      expect(e.miss).toBe(true);
+      expect(e.tx).toBeCloseTo(f.x + d * Math.sin(facing));
+      expect(e.ty).toBeCloseTo(f.y + d * Math.cos(facing));
+    }
+    expect(m.hp).toBe(1e9);
   });
 
   it('관통 강화만큼 한 줄로 선 적을 더 맞힌다', () => {

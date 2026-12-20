@@ -10,8 +10,8 @@ const open = (g: FloodGrid, x: number, d: number) => {
   return i >= 0 && !g.hp[i];
 };
 
-/** 뒤에 더한 맵: 솔섬 들판, 갈림 숲길, 세 다리 해자, 말굽 호수, 조각 빙하, 눈 광장 */
-const SHAPED = ['pine_comb', 'pine_trench', 'maple_moat', 'maple_horseshoe', 'snow_pillars', 'snow_plaza'];
+/** 뒤에 더한 맵: 세 다리 해자, 말굽 호수, 조각 빙하, 눈 광장 */
+const SHAPED = ['maple_moat', 'maple_horseshoe', 'snow_pillars', 'snow_plaza'];
 
 describe('raid maps', () => {
   const variants = GAME_DATA.raidMaps.flatMap(map => [false, true].map(mirror => ({ map, mirror, g: new FloodGrid(map, 0, mirror, YARD) })));
@@ -25,7 +25,7 @@ describe('raid maps', () => {
     expect(maps.some(m => m.theme === 'kingdom' && m.entrances.length === 5)).toBe(true);
     // 좁은 목은 6 m까지
     for (const m of maps) expect(Math.min(...m.paths.map(p => p.w)), m.id).toBeGreaterThanOrEqual(6);
-    // 지역마다 뒤에 더한, 구조가 뚜렷한 맵 둘
+    // 동서의 좁은 길목이 있는 맵
     for (const id of SHAPED) expect(maps.some(m => m.id === id), id).toBe(true);
   });
 
@@ -34,17 +34,33 @@ describe('raid maps', () => {
       const s = mirror ? -1 : 1;
       for (const e of map.entrances) {
         const [x, d] = map.paths[e].pts.reduce((a, b) => (b[1] > a[1] ? b : a));
-        expect(d, map.id).toBeGreaterThanOrEqual(180);
-        const i = g.index(s * x, 176);
+        expect(d, map.id).toBeGreaterThanOrEqual(g.reservoir);
+        const i = g.index(s * x, g.reservoir - 4);
         expect(g.distance[i] < 65535, `${map.id} entrance ${e}`).toBe(true);
       }
       // 먼 쪽 웅덩이 전체가 집으로 이어진다
-      expect(g.distance[g.index(0, 220)] < 65535, map.id).toBe(true);
+      expect(g.distance[g.index(0, g.reservoir + 40)] < 65535, map.id).toBe(true);
+    }
+  });
+
+  it('north is a broad unbroken field while east and west extend across the screen', () => {
+    for (const { map, g } of variants) {
+      const side = map.theme === 'autumn' ? 1 : map.theme === 'snow' ? -1 : 0;
+      expect(g.side).toBe(side);
+      expect(g.depth).toBe(side ? 320 : 240);
+      expect(g.index(0, g.depth)).toBe(-1);
+      if (map.theme !== 'default') continue;
+      expect(map.paths).toHaveLength(0);
+      for (let d = 32; d < 180; d += CELL) {
+        const half = Math.min(58, d * .73);
+        for (let x = -half; x <= half; x += CELL) expect(open(g,x,d), map.id).toBe(true);
+      }
     }
   });
 
   it('walls cover 45–70 % of the d 30–170 band', () => {
     for (const { map, g } of variants) {
+      if (map.theme === 'default') continue;
       let walls = 0, all = 0;
       for (let i = 0; i < g.hp.length; i++) {
         const d = g.d(i);
@@ -65,7 +81,7 @@ describe('raid maps', () => {
         const len = Math.hypot(x1 - x0, d1 - d0), nx = -(d1 - d0) / len, nd = (x1 - x0) / len;
         for (let t = .25; t < .8; t += .25) {
           const cx = x0 + (x1 - x0) * t, cd = d0 + (d1 - d0) * t;
-          if (cd > 236 || cd < p.w / 2 + 2 || Math.abs(cx) > 112) continue;
+          if (cd > g.depth - 4 || cd < p.w / 2 + 2 || Math.abs(cx) > 112) continue;
           let span = 0;
           for (const side of [-1, 1]) for (let r = .5; r < 40 && open(g, s * (cx + side * nx * r), cd + side * nd * r); r += .5) span += .5;
           expect(span, `${map.id} at ${cx.toFixed(0)},${cd.toFixed(0)}`).toBeGreaterThanOrEqual(Math.min(11, p.w - 1));
@@ -118,7 +134,7 @@ describe('raid maps', () => {
       expect(g.hp[g.index(0, 90)]).toBe(g.strength);
       // 마당과 먼 쪽 웅덩이는 막지 않는다
       expect(open(g, 0, 10)).toBe(true);
-      expect(open(g, 0, 220)).toBe(true);
+      expect(open(g, 0, g.reservoir + 40)).toBe(true);
     }
   });
 
@@ -127,7 +143,7 @@ describe('raid maps', () => {
     for (const { map, mirror, g } of variants) {
       if (mirror) continue;
       let stranded = 0;
-      for (let i = 0; i < g.hp.length; i++) if (!g.hp[i] && g.d(i) < 170 && g.distance[i] === 65535) stranded++;
+      for (let i = 0; i < g.hp.length; i++) if (!g.hp[i] && g.d(i) < g.reservoir && g.distance[i] === 65535) stranded++;
       expect(stranded, map.id).toBe(0);
     }
   });

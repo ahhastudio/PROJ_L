@@ -120,7 +120,7 @@ export class RaidSim {
   /** 몬스터마다 젖은 채로 남은 초 */
   /** 스프링클러 감속이 남은 초(몬스터 id별) */
   private chillLeft: Float32Array | null = null;
-  /** Raid companion projectiles (ids) of every class. Only these carry raid-only node effects (shove, ricochet). */
+  /** Raid companion projectiles (ids) of every class. Tracks companion-only effects such as shove. */
   private readonly companionProj = new Set<number>();
   /** 검사 동료가 쏜 횟수(5번째마다 묵직한 일격) */
   private swordShots = 0;
@@ -134,8 +134,6 @@ export class RaidSim {
   private readonly burnNear: Monster[] = [];
   /** Judgment marked some raider last step (so the marks get cleared when it stops). */
   private judged = false;
-  /** Ricochet: walls each companion arrow (id) has already bounced off. */
-  private readonly bounces = new Map<number, number>();
   /** 이번 틱의 장치 공통 강화(HUD 타이머도 읽는다) */
   private device: DeviceStats = NO_DEVICE;
   /** 지난 단계의 몬스터 위치(베개가 앞질러 노리는 데 쓴다) */
@@ -143,9 +141,7 @@ export class RaidSim {
   private readonly lastY: Float64Array;
   /** 동료별 다음 발사까지 남은 초 */
   private readonly wait: Record<ClassId, number>;
-  // 사거리 밖에서 0.18초마다 과녁만 다시 찾을 때는 공격 예고를 반복하지 않는다.
-  private readonly searching = new Set<ClassId>();
-  secondsToShot(cls: ClassId): number { return cls === 'priest' || this.searching.has(cls) ? Infinity : this.wait[cls]; }
+  secondsToShot(cls: ClassId): number { return cls === 'priest' ? Infinity : this.wait[cls]; }
   /** 동료 기술의 닿는 거리 */
   private readonly reach = new Map<number, number>();
   private readonly near: Monster[] = [];
@@ -284,7 +280,7 @@ export class RaidSim {
     const lead = step === 1 && g.mirror ? Math.ceil((n - 1) / 2) : Math.floor((n - 1) / 2);
     for (let k = 0; k < n; k++) {
       const i = c + (k - lead) * step;
-      if (i < 0 || i >= SIDE * SIDE || (step === 1 && Math.floor(i / SIDE) !== Math.floor(c / SIDE))) return null;
+      if (i < 0 || i >= g.hp.length || (step === 1 && Math.floor(i / SIDE) !== Math.floor(c / SIDE))) return null;
       cells.push(i);
     }
     return cells;
@@ -605,14 +601,14 @@ export class RaidSim {
       g.wait -= dt;
       // 간격이 틱보다 짧으면 한 틱에 여러 발
       while (g.wait <= 0) {
-        if (!this.gatling(at, this.facingOf(key), F, stats, out, n)) { g.wait = 0; break; }
+        this.gatling(at, this.facingOf(key), F, stats, out, n);
         g.wait += F.interval;
       }
     }
   }
 
-  /** 게틀링 한 발: 부채꼴 안의 가장 가까운 적을 노리고, 그 방향 직선에서 가까운 순서로 hits마리를 맞힌다. 쏠 적이 없으면 false. */
-  private gatling(at: { x: number; y: number }, facing: number, F: ReturnType<typeof fanSpec>, stats: PartyStats, out: SimEvent[], n: number): boolean {
+  /** 게틀링 한 발: 부채꼴 안의 가장 가까운 적을 노리고, 그 방향 직선에서 가까운 순서로 hits마리를 맞힌다. 적이 없으면 정면으로 쏜다. */
+  private gatling(at: { x: number; y: number }, facing: number, F: ReturnType<typeof fanSpec>, stats: PartyStats, out: SimEvent[], n: number): void {
     const ux = Math.sin(facing), uy = Math.cos(facing), cos = Math.cos(F.half);
     let best: Monster | null = null, bd = F.range;
     for (const m of this.monsters) {
@@ -621,7 +617,12 @@ export class RaidSim {
       if (dist >= bd || (dist > 1 && (dx * ux + dy * uy) / dist < cos) || this.covered(at.x, at.y, m)) continue;
       bd = dist; best = m;
     }
-    if (!best) return false;
+    if (!best) {
+      const end = Math.min(F.range, this.shotLimit(at.x, at.y, facing));
+      out.push({ type: 'item', item: 'fan', n, act: 'shot', x: at.x, y: at.y,
+        tx: at.x + ux * end, ty: at.y + uy * end, t: 0, miss: true });
+      return;
+    }
     const dist = Math.max(bd, 1e-6), ax = (best.wx - at.x) / dist, ay = (best.wy - at.y) / dist;
     const line: { m: Monster; along: number }[] = [];
     for (const m of this.monsters) {
@@ -638,7 +639,6 @@ export class RaidSim {
     }
     const end = hit.length ? hit[hit.length - 1].along : bd;
     out.push({ type: 'item', item: 'fan', n, act: 'shot', x: at.x, y: at.y, tx: at.x + ax * end, ty: at.y + ay * end, t: 0 });
-    return true;
   }
 
   /** 스프링클러: 둘레 안의 몬스터는 느리게 걷고, 벗어나도 linger초 동안 느리다. 여러 대가 겹쳐도 한 번. 감속 배율(없으면 null)을 돌려준다. */
@@ -803,7 +803,6 @@ export class RaidSim {
       if (this.projectiles[i].alive) continue;
       this.reach.delete(this.projectiles[i].id);
       this.companionProj.delete(this.projectiles[i].id);
-      this.bounces.delete(this.projectiles[i].id);
       this.projectiles.splice(i, 1);
     }
   }
@@ -815,9 +814,6 @@ export class RaidSim {
       this.wait[cls] -= dt * (stats.haste?.[cls] ?? 1);
       if (this.wait[cls] > 0) continue;
       const at = this.pos[cls];
-      const aim = this.target(cls, at, stats);
-      if (!aim) { this.searching.add(cls); this.wait[cls] = .18; continue; }
-      this.searching.delete(cls);
       this.wait[cls] += r.companionInterval * stats.house.tower;
       const p = this.launch(cls, { ox: at.x, oy: at.y, bearing: this.facingOf(cls), chargeRatio: 0, pitch: 0, boost: stats.relic?.boostAuto ?? 1 }, stats, out);
       p.power *= r.companionPower * r.aim.power;
@@ -856,39 +852,14 @@ export class RaidSim {
   }
 
   /**
-   * 동료의 과녁: 포탑처럼 바라보는 한 방향으로만 곧게 쏜다. 그 줄(기술 반폭 안, 사거리와 벽 앞까지)에 든 적만 본다.
-   */
-  private target(cls: ClassId, at: { x: number; y: number }, stats: PartyStats): Monster | null {
-    const range = companionRange(cls, stats, this.data);
-    const f = this.facingOf(cls), fx = Math.sin(f), fy = Math.cos(f);
-    return this.lineTarget(cls, at, fx, fy, Math.min(range, this.shotLimit(at.x, at.y, f)), skillReach(cls, stats));
-  }
-
-  /**
-   * 줄 위의 과녁: (fx, fy) 쪽 reach m 앞까지, 옆으로 half m 안의 적.
-   * 궁수는 집에 가장 가까운 놈, 마법사는 가장 빽빽한 곳, 검사는 가장 가까운 놈.
-   */
-  private lineTarget(cls: ClassId, at: { x: number; y: number }, fx: number, fy: number, reach: number, half: number): Monster | null {
-    let best: Monster | null = null, score = -Infinity;
-    for (const m of this.monsters) {
-      if (!m.alive || m.queued) continue;
-      const dx = m.wx - at.x, dy = m.wy - at.y, along = dx * fx + dy * fy;
-      if (along <= 0 || along > reach || Math.abs(dx * fy - dy * fx) > half) continue;
-      const s = cls === 'archer' ? -m.d : cls === 'mage' ? this.horde.density(m.wx, m.wy) * 1000 - along : -along;
-      if (s > score) { score = s; best = m; }
-    }
-    return best;
-  }
-
-  /**
-   * Ricochet: a companion arrow that died on a wall face bounces off it if it has bounces and reach left.
+   * Ricochet: a raid arrow that died on a wall face bounces off it if it has bounces and reach left.
    * The bearing is mirrored across the crossed cell edge (reversed at a corner) and a new segment starts 0.05 m off the face.
-   * The total path stays within the companion range. The wall is not carved at bounce points.
+   * The total path stays within the original range. The wall is not carved at bounce points.
    */
   private bounce(p: Projectile, stats: PartyStats, ox: number, oy: number, from: number, out: SimEvent[]): boolean {
-    const used = this.bounces.get(p.id) ?? 0;
+    const used = p.bounces ?? 0;
     if (used >= (stats.archer.raidBounce ?? 0) || p.power <= 0 || p.endD <= EPS) return false;
-    const left = (this.reach.get(p.id) ?? 0) - p.d;
+    const left = this.shotRange(p) - p.d;
     if (left <= 1) return false;
     let end = -1;
     for (let i = out.length - 1; i >= from; i--) {
@@ -915,8 +886,12 @@ export class RaidSim {
     p.endD = 0; p.endReason = null;
     p.alive = true;
     this.reach.set(p.id, left);
-    this.bounces.set(p.id, used + 1);
+    p.bounces = used + 1;
     return true;
+  }
+
+  private shotRange(p: Projectile): number {
+    return this.reach.get(p.id) ?? this.data.balance.raid.startMax + PROJECTILE_OVERSHOOT;
   }
 
   private fly(p: Projectile, party: PartyStats, dt: number, out: SimEvent[]): void {
@@ -939,8 +914,8 @@ export class RaidSim {
       const limit = this.shotLimit(ox, oy, p.bearing);
       if (Number.isFinite(limit)) { p.endD = limit; p.endReason = 'terrain'; }
     }
-    // Ricochet arrows (companion archer) skip monsters they already hit; other shots keep them in near as before.
-    const ricochet = p.cls === 'archer' && this.companionProj.has(p.id);
+    // 주인공과 동료가 직접 쏜 화살 모두 반사한다. 유물의 추가 탄은 제외한다.
+    const ricochet = p.cls === 'archer' && !p.extra && (party.archer.raidBounce ?? 0) > 0;
     // Scorched Ground: only a mage placed in the raid leaves burning ground.
     const scorch = p.cls === 'mage' && this.companionProj.has(p.id) ? party.mage.raidScorch ?? 0 : 0;
     const near = this.near;
@@ -960,8 +935,10 @@ export class RaidSim {
     }
     const n = out.length;
     // A Ricochet arrow with bounces left must not trigger end-of-shot relics at a wall it will bounce off.
-    const hold = ricochet && (this.bounces.get(p.id) ?? 0) < (party.archer.raidBounce ?? 0);
-    stepProjectile(p, near, stats, b, dt, slack, out, this.relics, hold);
+    const hold = ricochet && (p.bounces ?? 0) < (party.archer.raidBounce ?? 0);
+    // 사거리 끝의 한 박자도 남은 거리까지만 진행한다. 밖에 있는 적이나 벽은 맞히지 않는다.
+    const flight = Math.min(dt, (this.shotRange(p) - p.d) / shotSpeed(p, stats));
+    stepProjectile(p, near, stats, b, flight, slack, out, this.relics, hold);
     for (let i = n; i < out.length; i++) {
       const e = out[i];
       // 튕긴 뒤 같은 화살에 두 번 맞지 않게 맞은 몬스터를 기억한다
@@ -984,7 +961,7 @@ export class RaidSim {
     }
     // The held arrow really ended (no bounce): now run its end-of-shot relic work, once.
     if (hold && !p.alive) this.relics.after(p, p.d, p.x, near, stats, out, out.length);
-    if (p.alive && p.d > (this.reach.get(p.id) ?? b.raid.startMax + PROJECTILE_OVERSHOOT)) {
+    if (p.alive && p.d >= this.shotRange(p)) {
       p.alive = false;
       out.push({ type: 'projEnd', projId: p.id, d: p.d, x: p.x });
       this.relics.after(p, p.d, p.x, near, stats, out, out.length);

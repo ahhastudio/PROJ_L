@@ -1,7 +1,7 @@
 // Run separately from the fast tests with: node --import tsx tools/raid-flood.ts [200000] [maple_stream] [--fight]
 import assert from 'node:assert/strict';
 import { GAME_DATA } from '../src/sim/data';
-import { floodSetup, FLOOD_HZ, FloodHorde, RESERVOIR } from '../src/sim/flood';
+import { floodSetup, FLOOD_HZ, FloodHorde } from '../src/sim/flood';
 import { Population, WORLD_TOTAL } from '../src/sim/population';
 import { newProgress } from '../src/sim/progress';
 import { RaidSim } from '../src/sim/raid';
@@ -30,7 +30,7 @@ function measure(fight: boolean) {
   const horde = fight ? null : new FloodHorde(raid.monsters, grid);
   const samples: number[] = [];
   const corridors = grid.distance.reduce((total, cost, i) =>
-    total + Number(cost > 0 && cost < 65535 && grid.d(i) < RESERVOIR), 0);
+    total + Number(cost > 0 && cost < 65535 && grid.d(i) < grid.reservoir), 0);
   const seen = new Uint32Array(grid.hp.length);
   let firstArrival: number | undefined, peakCells = 0;
   let leaks = 0, maxInGap = 0, next = stats.chargeTime;
@@ -63,7 +63,7 @@ function measure(fight: boolean) {
       const i = grid.index(grid.cos*m.wx - grid.sin*m.wy, grid.sin*m.wx + grid.cos*m.wy);
       if (!(i >= 0) || grid.hp[i]) throw Error(`Invalid position at step ${step}, id ${m.id}`);
       if (start[i]) gap++;
-      if (!start[i] && grid.distance[i] && grid.d(i) < RESERVOIR && seen[i] !== step + 1) {
+      if (!start[i] && grid.distance[i] && grid.d(i) < grid.reservoir && seen[i] !== step + 1) {
         seen[i] = step + 1;
         occupied++;
       }
@@ -87,8 +87,8 @@ function measure(fight: boolean) {
     assert.notEqual(raid.outcome, 'ongoing');
     // 기사단 맵은 갓 시작한 파티로는 첫 처치 전에 질 수 있다(밸런스는 나중)
     if (grid.theme !== 'kingdom') assert.ok(kills > 0);
-    // A straight shot through an open gate need not breach a wall.
-    if (grid.theme === 'default' && !setup.variant) assert.ok(maxInGap > 0);
+    // 북쪽은 길 없이 열린 들판이다. 새로 생긴 틈에는 실제로 벽이 깎인 경우에만 들어간다.
+    if (maxInGap > 0) assert.ok(start.some((v,i) => v && !grid.hp[i]));
   } else assert.equal(leaks, count);
 }
 

@@ -250,8 +250,9 @@ export class RaidPlace {
 
   get isOpen(): boolean { return !this.root.hidden; }
 
-  open(handlers: PlaceHandlers, mapId: string, count: number): void {
+  open(handlers: PlaceHandlers, mapId: string, count: number, side: -1 | 0 | 1 = 0): void {
     this.root.classList.add('overview');
+    this.root.classList.toggle('wide', side !== 0);
     this.root.style.opacity = '';
     this.root.classList.remove('moving', 'urgent');
     this.ground.classList.remove('on');

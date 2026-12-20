@@ -475,7 +475,7 @@ export class Game {
       this.progress.foePending = opts.flood.foe;
       Object.assign(this.progress.levels, { sword_wide: 2, common_charge: 5 });
       const lv = opts.floodPlace;
-      if (lv) Object.assign(this.progress.levels, { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1, item_pillow: lv, item_clock: lv, item_fan: lv, item_sofa: lv, item_sprinkler: lv });
+      if (lv) Object.assign(this.progress.levels, { archer_unlock: 1, archer_ricochet: 1, mage_unlock: 1, priest_unlock: 1, item_pillow: lv, item_clock: lv, item_fan: lv, item_sofa: lv, item_sprinkler: lv });
     }
     if (opts.fullTest) this.prepareFullTest();
     syncJournal(this.progress, this.data);
@@ -2041,7 +2041,7 @@ export class Game {
     this.world.setRaidTerrain(sim.terrain);
     sim.relics.breakTerrain = this.effects.terrainFor(this.stats);
     this.horde.start(sim.monsters, sim.terrain.flood, this.raidCombat.wound);
-    this.raidCombat.start(sim.bearing);
+    this.raidCombat.start(sim.bearing - sim.grid.side * Math.PI / 2);
     this.effects.quiet = true;        // 수천 마리: 마리마다의 숫자·멈춤은 끈다
     this.applyShotWidths();
     this.effects.setFlightSpeed(this.stats.flightSpeed);
@@ -2055,7 +2055,7 @@ export class Game {
       ? new RaidClock(0, b.raid.lingerSeconds)
       : new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds, b.raid.placeSeconds, .75);
     const stepper = new FixedStepper(1 / FLOOD_HZ, 4);
-    this.raidFront = 110;
+    this.raidFront = sim.grid.side ? 210 : 110;
     this.raidZoom = 1;
     this.pinch.clear();
     this.raid = { sim, clock, stepper, previous: new Map(), pullback: immediate ? 1 : 0, info: null, paid: 0 };
@@ -2108,7 +2108,7 @@ export class Game {
           } else if (sim.turn(key, spinBy(sim.facingOf(key), steps))) { this.placeParty(); save(); }
         },
         start: () => clock.ready(),
-      }, sim.mapId, sim.monsters.length);
+      }, sim.mapId, sim.monsters.length, sim.grid.side);
       this.raidCamera();
     }
   }
@@ -2187,47 +2187,63 @@ export class Game {
     const fx = Math.sin(b), fy = Math.cos(b);
     // Keep the close placement view, then reveal the incoming front during the warning.
     const k = this.raid!.pullback, zoom = k*k*(3-2*k);
-    const portrait = Math.min(1.42, Math.max(1, .84 / this.stage.camera.aspect));
+    const { side, depth } = this.raid!.sim.grid;
+    const aspect = this.stage.camera.aspect;
+    const portrait = Math.min(1.42, Math.max(1, .84 / aspect));
     // 싸움 시점은 무리의 앞머리를 따라간다: 앞머리가 멀면 넓게, 다가오면 가까이 내려온다.
     // 선두가 영웅을 지나쳐도 뒤따르는 무리와 양쪽 길목을 남긴다.
-    const f = Math.min(120, 40 + .85 * (this.raid!.info?.distance ?? 95));
+    const distance = this.raid!.info?.distance ?? (side ? 195 : 95);
+    const f = side ? Math.min(225, 65 + .82 * distance) : Math.min(120, 40 + .85 * distance);
     this.raidFront += (f - this.raidFront) * (1 - Math.exp(-2.45 * dt));
     const span = this.raidFront;
-    const up = c.up + ((48 + .95*span)*portrait - c.up)*zoom;
-    const look = c.look + (4 + .42*span - c.look)*zoom;
-    const eye = c.eye - 11*zoom;
-    // 축소할 때에는 집을 아래에 둔다. 확대는 이 기본 구도에서 선택한 지점을 중심으로 한다.
     const z = Math.max(1, this.raidZoom);
     const front = this.data.balance.yardRadius - 2.5;
-    const pose = (pan: number) => {
-      const l = look + pan;
-      this.poseLook.set(fx * l, 0, -fy * l);
-      this.poseEye.set(fx * l - fx * (eye + look) * z, up * z, -fy * l + fy * (eye + look) * z);
+    const tan = Math.tan(this.data.balance.camera.fovYard * Math.PI / 360);
+    // 동·서 전장은 진행축을 화면 가로에 맞춘다. 시선과 조준 모두 같은 세계 좌표를 쓴다.
+    const acrossX = -side * fy, acrossY = side * fx;
+    if (side) {
+      // 집을 화면 한쪽에 두고, 배치 구역과 선두 뒤의 대열까지 담는다.
+      const half = Math.max(52 * aspect, 84 + (.6 * span - 50) * zoom) * z;
+      const radius = half / (tan * aspect);
+      const look = half * .72 - front;
+      this.poseLook.set(fx * look, 0, -fy * look);
+      this.poseEye.set(fx * look - acrossX * radius * .4, radius * Math.sqrt(.84), -fy * look + acrossY * radius * .4);
       this.rig.setStatic(this.poseEye, this.poseLook, fx * front, fy * front, true);
       this.rig.snap();
-    };
-    // 집이 화면 아래 끝(HOUSE_LOW)보다 위로 떠 보이면 앞으로 밀어 집을 아래 끝에 둔다(물러날수록 앞이 넓게 보인다).
-    const houseY = () => {
-      const cam = this.stage.camera, at = this.stage.origin.position;
-      cam.updateMatrixWorld();
-      const v = this.padAt.set(at.x, at.y, at.z).project(cam);
-      // 카메라 뒤로 넘어가면 화면 아래 밖으로 친다
-      return v.z > 1 ? -Infinity : v.y;
-    };
-    // 전투 때만 중앙 하단의 공격 대기 줄 위로 집이 드러나게 한다.
-    const height = Math.max(320, this.uiRoot.clientHeight);
-    const space = Math.min(.42, .08 + 90 / height);
-    const low = HOUSE_LOW + space * zoom;
-    const minPan = -.24 * up * z * zoom;
-    pose(minPan);
-    if (houseY() > low) {
-      let lo = minPan, hi = 40 + 160 * z;
-      for (let k = 0; k < 14; k++) {
-        const mid = (lo + hi) / 2;
-        pose(mid);
-        if (houseY() > low) lo = mid; else hi = mid;
+    } else {
+      const up = c.up + ((48 + .95*span)*portrait - c.up)*zoom;
+      const look = c.look + (4 + .42*span - c.look)*zoom;
+      const eye = c.eye - 11*zoom;
+      const pose = (pan: number) => {
+        const l = look + pan;
+        this.poseLook.set(fx * l, 0, -fy * l);
+        this.poseEye.set(fx * l - fx * (eye + look) * z, up * z, -fy * l + fy * (eye + look) * z);
+        this.rig.setStatic(this.poseEye, this.poseLook, fx * front, fy * front, true);
+        this.rig.snap();
+      };
+      // 집이 화면 아래 끝(HOUSE_LOW)보다 위로 떠 보이면 앞으로 밀어 집을 아래 끝에 둔다(물러날수록 앞이 넓게 보인다).
+      const houseY = () => {
+        const cam = this.stage.camera, at = this.stage.origin.position;
+        cam.updateMatrixWorld();
+        const v = this.padAt.set(at.x, at.y, at.z).project(cam);
+        // 카메라 뒤로 넘어가면 화면 아래 밖으로 친다
+        return v.z > 1 ? -Infinity : v.y;
+      };
+      // 전투 때만 중앙 하단의 공격 대기 줄 위로 집이 드러나게 한다.
+      const height = Math.max(320, this.uiRoot.clientHeight);
+      const space = Math.min(.42, .08 + 90 / height);
+      const low = HOUSE_LOW + space * zoom;
+      const minPan = -.24 * up * z * zoom;
+      pose(minPan);
+      if (houseY() > low) {
+        let lo = minPan, hi = 40 + 160 * z;
+        for (let k = 0; k < 14; k++) {
+          const mid = (lo + hi) / 2;
+          pose(mid);
+          if (houseY() > low) lo = mid; else hi = mid;
+        }
+        pose(hi);
       }
-      pose(hi);
     }
     if (this.raidZoom < 1) {
       this.poseLook.lerp(this.raidPivot, 1 - this.raidZoom);
@@ -2238,12 +2254,11 @@ export class Game {
     // 실제 배치 시점에서 전경까지 보간한다. 좌우 반전과 침공 방향도 전투와 같다.
     const overview = this.raid!.clock.overview;
     if (overview > 0) {
-      const half = RAID_HALF + 18;
-      const height = half / Math.tan(this.data.balance.camera.fovYard * Math.PI / 360)
-        / Math.min(1, this.stage.camera.aspect);
-      const center = RAID_HALF - front - 8;
+      const height = Math.max(RAID_HALF + 18, (depth / 2 + 18) / aspect) / tan;
+      const center = depth / 2 - front - 8;
       this.poseLook.lerp(this.padAt.set(fx*center, 0, -fy*center), overview);
-      this.poseEye.lerp(this.padAt.set(fx*(center-18), height, -fy*(center-18)), overview);
+      const backX = side ? acrossX : fx, backY = side ? acrossY : fy;
+      this.poseEye.lerp(this.padAt.set(fx*center - backX*18, height, -fy*center + backY*18), overview);
       this.rig.setStatic(this.poseEye, this.poseLook, fx * front, fy * front, true);
       this.rig.snap();
     }
@@ -2261,7 +2276,7 @@ export class Game {
         const grid = this.raid!.sim.grid;
         const local = grid.local(at.x, at.y);
         const target = grid.world(THREE.MathUtils.clamp(local.x,-RAID_HALF,RAID_HALF),
-          THREE.MathUtils.clamp(local.d,0,2*RAID_HALF) - (this.data.balance.yardRadius - 2.5));
+          THREE.MathUtils.clamp(local.d,0,grid.depth) - (this.data.balance.yardRadius - 2.5));
         // 여러 번 다른 곳을 확대해도 커서 아래 땅을 고정한다. 축소하면 원래 구도로 돌아온다.
         this.raidPivot.lerp(this.padAt.set(target.wx, 0, -target.wy), (1 - z/old) / (1 - z));
       }
