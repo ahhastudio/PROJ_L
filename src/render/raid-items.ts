@@ -1,4 +1,4 @@
-// 습격 물건(베개 대포·자명종·선풍기·소파·스프링클러)과 그 효과를 그린다. 물건마다 여러 개 놓일 수 있어 복사본 이름으로 모델을 둔다. 위에서 내려다보는 습격 카메라에서도 보이게 크게 만든다.
+// 습격 물건(베개 대포·자명종·선풍기·소파·스프링클러)과 그 효과를 그린다. 물건마다 여러 개 놓일 수 있어 복사본 이름으로 모델을 둔다.
 import * as THREE from 'three';
 import { copyOf, instanceKey, itemOf } from '../sim/instances';
 import type { ItemId, SimEvent } from '../sim/types';
@@ -9,7 +9,14 @@ import type { Stage } from './scene';
 import { RaidItemFx } from './raid-item-fx';
 import { toonMaterial } from './toon';
 
-const SCALE = 3.2;
+// 모형과 장전탄, 비행탄은 같은 비율을 사용한다. 폭발·감속 범위는 판정에서 읽는다.
+const SIZE = { pillow: .65, clock: .60, fan: .65, sprinkler: .60, sofa: 1 };
+function modelScale(item: Exclude<ItemId, 'sofa'>): number {
+  return (item === 'fan' ? 2.85 : 3.2) * SIZE[item];
+}
+const CANNON_SCALE = modelScale('pillow');
+const SPRINKLER_SCALE = modelScale('sprinkler');
+const MUZZLE_HEIGHT = gear.MUZZLE.height * CANNON_SCALE;
 /** 위에서 내려다보는 카메라에 얼굴이 보이게 뒤로 젖힌다(라디안) */
 const CLOCK_LEAN = 1.04, FAN_LEAN = 1.26;
 const SPRAY_SPEED = 2.3, DROP_SECONDS = .53;
@@ -64,7 +71,7 @@ export class RaidItemsView {
   private spin = 0;
   private sprayAt = 0;
 
-  constructor(stage: Stage) {
+  constructor(stage: Pick<Stage, 'origin'>) {
     this.root.visible = false;
     stage.origin.add(this.root);
   }
@@ -84,7 +91,7 @@ export class RaidItemsView {
       const body = new THREE.Mesh(item === 'pillow' ? geo.cannon : item === 'clock' ? geo.clock : item === 'fan' ? geo.fanBody : geo.sprinkler, this.material);
       const scaled = new THREE.Group();
       scaled.add(body);
-      scaled.scale.setScalar(item === 'fan' ? 2.85 : SCALE);
+      scaled.scale.setScalar(modelScale(item));
       root.add(scaled);
       m = { item, copy, root, body };
       if (item === 'pillow') {
@@ -165,7 +172,7 @@ export class RaidItemsView {
         m.root.rotation.y = -facing;
         m.body.position.z = .62;
       }
-      const offset = Math.min(gear.MUZZLE.offset * SCALE, Math.hypot(e.tx-e.x, e.ty-e.y) * .5);
+      const offset = Math.min(gear.MUZZLE.offset * CANNON_SCALE, Math.hypot(e.tx-e.x, e.ty-e.y) * .5);
       this.flights.push({
         x: e.x + Math.sin(facing)*offset, y: e.y + Math.cos(facing)*offset,
         tx: e.tx, ty: e.ty, facing, start: time, duration: e.t ?? 1,
@@ -185,18 +192,18 @@ export class RaidItemsView {
   /** 물방울은 출발한 순간의 노즐 방향을 유지한다. 착수 후에는 그 자리에서 물결만 커진다. */
   private spray(fx: RaidItemFx, m: Model, x: number, y: number, phase: number) {
     if (!m.radius) return;
-    const start = gear.NOZZLE_RADIUS * SCALE, height = gear.NOZZLE_HEIGHT * SCALE;
+    const start = gear.NOZZLE_RADIUS * SPRINKLER_SCALE, height = gear.NOZZLE_HEIGHT * SPRINKLER_SCALE;
     for (let i = 0; i < gear.NOZZLES; i++) {
       const a = Math.PI/2 - gear.NOZZLE_ANGLE - i*TAU/gear.NOZZLES - m.root.rotation.y - m.body.rotation.y;
-      const jet = start + 1.65;
-      fx.put('jet', x+Math.sin(a)*jet, y+Math.cos(a)*jet, height+.6, 2.1, 4.9, a, .9);
+      const jet = start + 1.15;
+      fx.put('jet', x+Math.sin(a)*jet, y+Math.cos(a)*jet, height+.4, 1.7, 3.55, a, 1);
       for (let j = 0; j < 4; j++) {
         const k = ((phase / DROP_SECONDS + j*.325 + (i%2)*.16) % 1.3);
         const angle = a + SPRAY_SPEED*k*DROP_SECONDS;
         const r = start + (m.radius-start)*Math.min(1,k);
         const px = x+r*Math.sin(angle), py = y+r*Math.cos(angle);
         if (k < 1) {
-          fx.put('water', px, py, 1+(height-1)*(1-k)+8*k*(1-k), 2.1, 3.25, angle, .95);
+          fx.put('water', px, py, 1+(height-1)*(1-k)+8*k*(1-k), 1.7, 2.55, angle, 1);
         } else {
           const t = (k-1)/.3;
           fx.put('splash',px,py,1.15,3+2*t,3,angle,1-t);
@@ -253,8 +260,9 @@ export class RaidItemsView {
       const x = m.root.position.x, y = -m.root.position.z;
       const n = m.copy, phase = this.spin+n*.21;
       // 바닥 접지와 물방울, 폭발은 같은 배치에 그린다.
-      const shadow = m.sofa ? m.sofa.length * 1.42 : 8.4;
-      fx.put('shadow', x, y, .22, shadow, m.sofa ? 5.8 : 6.4, -m.root.rotation.y, .32);
+      const size = SIZE[m.item];
+      const shadow = m.sofa ? m.sofa.length * 1.42 : 8.4 * size;
+      fx.put('shadow', x, y, .22, shadow, m.sofa ? 5.8 : 6.4 * size, -m.root.rotation.y, .4);
       if (m.blades) m.blades.rotation.z = this.spin * 31;
       if (m.disc) {
         m.body.rotation.y = phase * SPRAY_SPEED;
@@ -283,12 +291,12 @@ export class RaidItemsView {
         m.body.rotation.z = ring ? Math.sin(this.spin * 49) * (.1+.17*charge) : 0;
         m.body.position.y = ring ? Math.abs(Math.sin(this.spin * 23)) * .18 : 0;
         if (ring) {
-          const pulse = .5 + .5*Math.sin(this.spin * 24), size = 10+2*pulse;
+          const pulse = .5 + .5*Math.sin(this.spin * 24), size = 7+2*pulse;
           const diameter = (m.radius ?? 0)*2.32;
           fx.put('shock',x,y,1.45,diameter,diameter,this.spin*.65,.38+.42*pulse);
           const wave = diameter*(1-.7*charge);
           fx.put('shock',x,y,1.5,wave,wave,-this.spin,.8*charge);
-          fx.put('sound',x,y,5,size,size,-m.root.rotation.y);
+          fx.put('sound',x,y,3.3,size,size,-m.root.rotation.y);
         }
       }
     }
@@ -297,16 +305,19 @@ export class RaidItemsView {
       const age = Math.max(0,time-f.start);
       const k = Math.min(1,age/Math.max(.001,f.duration));
       const x = f.x+(f.tx-f.x)*k, y = f.y+(f.ty-f.y)*k;
-      const h = 1.55 + (1-k)*(gear.MUZZLE.height*SCALE-1.55) + 4*k*(1-k)*Math.min(ARC, f.duration*12);
+      const h = 1.55 + (1-k)*(MUZZLE_HEIGHT-1.55) + 4*k*(1-k)*Math.min(ARC, f.duration*12);
       if (age<.19) {
-        const size = 5 + age*15;
-        fx.put('puff',f.x,f.y,5.5,size,size,f.facing,1-age/.19);
+        const t = age/.19, size = 4 + t*3;
+        fx.put('flash',f.x,f.y,MUZZLE_HEIGHT+.2,11,11,f.facing,(1-t)**2);
+        fx.put('puff',f.x,f.y,MUZZLE_HEIGHT+.3,size,size,f.facing,1-t);
       }
       const length = Math.min(10, Math.hypot(x-f.x,y-f.y));
-      fx.put('trail',x-.5*length*Math.sin(f.facing),y-.5*length*Math.cos(f.facing),h,3.8,length,f.facing,.85);
+      fx.put('trail',x-.5*length*Math.sin(f.facing),y-.5*length*Math.cos(f.facing),h,2.8,length,f.facing,.98);
       // 지면의 그림자가 비행 중인 탄과 낙하지점을 이어 준다.
-      fx.put('shadow',x,y,.23,4.9,3.6,f.facing,.45);
-      fx.put('pillow',x,y,h+.05,6.2,5.4,f.facing + age*5.3);
+      const w = 6.2 * SIZE.pillow;
+      fx.put('shadow',x,y,.23,4.9*SIZE.pillow,3.6*SIZE.pillow,f.facing,.55);
+      fx.put('flash',x,y,h,w*1.65,w*1.65,0,.45);
+      fx.put('pillow',x,y,h+.05,w,5.4*SIZE.pillow,f.facing + age*5.3);
       if(k>.72) {
         const w = 4+19*(1-k);
         fx.put('ripple',f.tx,f.ty,.39,w,w,f.facing,.67);
@@ -315,14 +326,19 @@ export class RaidItemsView {
     for (let i=this.tracers.length-1; i>=0; i--) {
       const t = this.tracers[i], k = t.t / TRACER_SECONDS;
       const a = Math.atan2(t.tx-t.x, t.ty-t.y), length = Math.hypot(t.tx-t.x, t.ty-t.y);
-      const from = Math.min(length, 2.4), mid = length > .01 ? .5 + from / length / 2 : 0;
+      const from = Math.min(length, 2.4 * SIZE.fan), mid = length > .01 ? .5 + from / length / 2 : 0;
       if (length > from) {
         const run = length-from;
         fx.put('tracer',t.x+(t.tx-t.x)*mid,t.y+(t.ty-t.y)*mid,2.4,2.15,run,a,.93*(1-k));
         const head = from + run*Math.min(.85,.16+1.9*k);
         fx.put('tracer',t.x+Math.sin(a)*head,t.y+Math.cos(a)*head,2.48,3.55,Math.min(4,run*.3),a,1-k);
       }
-      if (k < .5) fx.put('puff', t.x+Math.sin(a)*from, t.y+Math.cos(a)*from, 2.6, 2.6, 2.6, a, 1-2*k);
+      if (k < .55) {
+        const mx=t.x+Math.sin(a)*from, my=t.y+Math.cos(a)*from;
+        fx.put('flash',mx,my,2.8,5,5,a,1-k/.55);
+        fx.put('spark',mx,my,2.9,2.7,3.9,a,1-k/.55);
+      }
+      fx.put('flash',t.tx,t.ty,1.7,6,6,a,(1-k)**2);
       fx.put('spark',t.tx,t.ty,1.8,3.6+2*k,4+2*k,a+k,1-k);
       t.t += dt;
       if (t.t >= TRACER_SECONDS) this.tracers.splice(i,1);
@@ -331,6 +347,11 @@ export class RaidItemsView {
       const b = this.blasts[i], k = b.t / BLAST_SECONDS;
       const reach = 1-(1-Math.min(1,k*1.9))**3;
       const width = b.radius * 2.32 * reach;
+      // 빛만 먼저 터지고 그 위로 솜과 음파가 퍼진다.
+      if (k < .38) {
+        const diameter = b.radius * (2.4+2*k);
+        fx.put('flash', b.x,b.y,2,diameter,diameter,0,1-k/.38);
+      }
       if (b.alarm) {
         fx.put('shock', b.x,b.y,1.8,width,width,k,1-k*k);
         fx.put('sound', b.x,b.y,3.3,width*1.17,width*1.17,-k*.3,1-k);
@@ -366,7 +387,6 @@ export class RaidItemsView {
     this.blasts = [];
     this.tracers = [];
     this.spin = this.sprayAt = 0;
-    this.spin = 0;
     this.fx?.flush();
     for (const m of this.models.values()) {
       m.root.visible = false;
