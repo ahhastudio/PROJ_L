@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Group } from 'three';
+import { Group, Texture, TextureLoader } from 'three';
+import { FloodView } from '../../src/render/flood-view';
 import { RaidCombat, raidShot } from '../../src/render/raid-combat';
+import { RaidItemsView } from '../../src/render/raid-items';
+import { MUZZLE } from '../../src/render/raid-gear';
 import { GAME_DATA } from '../../src/sim/data';
 import { newProgress } from '../../src/sim/progress';
 import { computeStats } from '../../src/sim/stats';
@@ -34,6 +37,107 @@ const arrow = (): Projectile => ({
 });
 
 describe('습격 전투 연출', () => {
+  it('작아진 포구에서 같은 비율의 베개탄이 출발하고 원래 표적에 섬광이 터진다', () => {
+    const { sim, tiles } = scene();
+    const origin = new Group();
+    const gear = new RaidItemsView({ origin });
+    gear.place('pillow', { x: 0, y: 0, facing: 0 });
+    const scale = origin.children[0].children[0].children[0].scale.x;
+    expect(scale).toBeCloseTo(3.2 * .65);
+    gear.onEvent({ type: 'item', item: 'pillow', act: 'shot', x: 0, y: 0, tx: 0, ty: 32, t: 1 }, 0);
+    gear.update(.016, true, 0, sim);
+    const shot = tiles('pillow')[0];
+    expect(shot[2]).toBeCloseTo(MUZZLE.offset * scale);
+    expect(shot[3]).toBeCloseTo(MUZZLE.height * scale + .05);
+    expect(shot[4]).toBeCloseTo(6.2 * .65);
+    expect(shot[5]).toBeCloseTo(5.4 * .65);
+    expect(tiles('flash')[0][2]).toBeCloseTo(shot[2]);
+    put.mockClear();
+    gear.onEvent({ type: 'item', item: 'pillow', act: 'blast', x: 0, y: 32, radius: 5 }, 1);
+    gear.update(.016, true, 1, sim);
+    expect(tiles('pillow')).toHaveLength(0);
+    expect(tiles('flash')[0].slice(1, 3)).toEqual([0, 32]);
+  });
+
+  it('실제 피해를 한 번만 표시하고 대기 중이거나 집에 들어간 적은 제외한다', () => {
+    const { sim } = scene();
+    const hit = vi.fn();
+    const loader = vi.spyOn(TextureLoader.prototype, 'load').mockReturnValue(new Texture());
+    const grid = sim.terrain.flood;
+    const targets = sim.monsters.slice(0, 4).map(m => ({ ...m, hp: 10, alive: true, queued: false }));
+    const view = new FloodView(targets, grid, hit);
+    loader.mockRestore();
+    view.update(.016, 720);
+    expect(hit).not.toHaveBeenCalled();
+    targets[0].hp = 5;
+    Object.assign(targets[1], { hp: 0, alive: false });
+    Object.assign(targets[2], { hp: 5, alive: false });
+    Object.assign(targets[3], { hp: 5, queued: true });
+    grid.tick++;
+    view.update(.016, 720);
+    grid.tick++;
+    view.update(.2, 720);
+    expect(hit.mock.calls.map(c => c[0])).toEqual(targets.slice(0, 2));
+    view.dispose();
+  });
+
+  it('가까운 피격을 묶고 처치한 자리에만 핏자국을 잠시 남긴다', () => {
+    const { fx, sim, draw, tiles } = scene();
+    const target = { ...sim.monsters[0], wx: 0, wy: 0, alive: true };
+    fx.wound(target);
+    fx.wound({ ...target, wx: 1, alive: false });
+    fx.wound({ ...target, wx: 10 });
+    draw(.12);
+    expect(tiles('flash')).toHaveLength(2);
+    expect(tiles('spray')).toHaveLength(2);
+    put.mockClear();
+    draw(.2);
+    expect(tiles('flash')).toHaveLength(0);
+    expect(tiles('spray')).toHaveLength(2);
+    put.mockClear();
+    draw(2);
+    expect(tiles('spray')).toHaveLength(0);
+    expect(tiles('stain').map(c => c[1])).toEqual([0]);
+    put.mockClear();
+    draw();
+    expect(tiles('stain')).toHaveLength(0);
+  });
+
+  it('대량 처치 시 새로 튀는 효과를 한 프레임에 네 곳으로 제한한다', () => {
+    const { fx, sim, draw, tiles } = scene();
+    for (let i = 0; i < 1000; i++) fx.wound({ ...sim.monsters[0], wx: i * 5, wy: 0, alive: false });
+    draw();
+    expect(tiles('spray')).toHaveLength(4);
+  });
+
+  it('먼 표적까지 날아가는 동안 활에서 빛이 떨어지고 다음 발과 겹치지 않는다', () => {
+    const { fx, stats, draw, tiles } = scene();
+    stats.flightSpeed = 60;
+    const shot = arrow();
+    // 1초 전에 쏜 화살이 아직 비행 중일 때 두 번째 화살을 쏜다.
+    fx.trace({ ...shot, d: 63 }, stats);
+    fx.trace({ ...shot, id: 2, d: 3 }, stats);
+    draw();
+    const segments = tiles('ray').map(([, , y, , , length]) => [y - length/2, y + length/2]);
+    expect(segments).toEqual([[0, 3], [51, 63]]);
+    expect(tiles('orb')).toHaveLength(1);
+  });
+
+  it('궁수 주인공의 짧은 재장전에도 잔광 길이를 제한하고 착탄 뒤 지운다', () => {
+    const { fx, stats, draw, tiles } = scene();
+    stats.main = 'archer';
+    stats.chargeTime = .4;
+    stats.flightSpeed = 60;
+    fx.trace({ ...arrow(), d: 70, alive: false }, stats);
+    draw(.06);
+    expect(tiles('ray')[0][5]).toBeCloseTo(8.4);
+    draw(.06);
+    expect(tiles('ray')[1][5]).toBeCloseTo(4.2);
+    put.mockClear();
+    draw();
+    expect(tiles('ray')).toHaveLength(0);
+  });
+
   it('화살을 보간하고 벽에 닿으면 두 구간을 분리한다', () => {
     const { fx, stats, draw, tiles } = scene();
     const p = arrow();

@@ -7,6 +7,7 @@ const tiles = [
   'ripple', 'cotton', 'feather', 'leaf',
   'jet', 'splash', 'bolt', 'bump', 'shadow',
   'blade', 'ray', 'wake', 'flame', 'spark', 'sigil', 'orb', 'crater', 'smoke', 'blastRing', 'tracer', 'wave',
+  'flash', 'spray', 'stain',
 ] as const;
 const COLS = 4, ROWS = Math.ceil(tiles.length / COLS), TILE = 160;
 type Tile = typeof tiles[number];
@@ -65,6 +66,32 @@ function artwork() {
         draw(new Path2D('M-4 94 C-17 45 -74 34 -48 -18 L-32 9 Q-44 -40 -19 -76 L-10 -34 8 -94 Q15 -64 38 -40 L42 -68 C84 12 14 59 -4 94Z'), '#ff5315','#9e2222',7);
         draw(new Path2D('M0 83 C-10 46 -44 22 -27 -4 L-13 19 4 -63 Q16 -8 32 -26 C47 12 12 37 0 83Z'), '#ffca20','#ff9321',6);
         draw(new Path2D('M-2 74 L-12 12 1 22 7 -17 Q29 16 -2 74Z'),white,white,2);
+        break;
+      }
+      case 'flash': {
+        const glow = g.createRadialGradient(0,0,0,0,0,98);
+        glow.addColorStop(0, '#ffffff');
+        glow.addColorStop(.23, '#ffffedff');
+        glow.addColorStop(.39, '#fff895ee');
+        glow.addColorStop(.6, '#ffc12692');
+        glow.addColorStop(1, '#ff790000');
+        g.fillStyle = glow;
+        g.fillRect(-99,-99,198,198);
+        break;
+      }
+      case 'spray':
+      case 'stain': {
+        // 1장에 작은 핏방울을 모은다. 위쪽으로 긴 꼬리와 불규칙한 흩뿌림.
+        const wet = tile === 'spray';
+        if (!wet) {
+          draw(new Path2D('M-44 18 Q-60 -8 -32 -14 L-52 -43 -10 -26 Q3 -35 13 -18 L46 -38 33 -8 Q58 18 15 28 L-7 49 -16 30Z'), '#8f1b32','#56162c',5);
+        }
+        for (let j=0; j<19; j++) {
+          const a = j*2.4, r = 39 + 37*Math.abs(Math.sin(7.12*j));
+          const drop = new Path2D();
+          drop.ellipse(Math.sin(a)*r, -Math.cos(a)*r, 2+j%5, (wet ? 10 : 5)+j%7, a, 0, Math.PI*2);
+          draw(drop, wet ? (j%3 ? '#ed3035' : '#ff7050') : '#a71932', '#591126', wet ? 4 : 3);
+        }
         break;
       }
       case 'spark':

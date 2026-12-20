@@ -3,7 +3,7 @@ import type { Object3D } from 'three';
 import type { SoundOutput } from '../audio/mixer';
 import { toWorld } from '../sim/field';
 import { priestZone, type RaidSim } from '../sim/raid';
-import type { GameData, PartyStats, Projectile } from '../sim/types';
+import type { GameData, Monster, PartyStats, Projectile } from '../sim/types';
 import { RaidItemFx } from './raid-item-fx';
 
 type Trail = {
@@ -11,7 +11,8 @@ type Trail = {
   prevX: number; prevY: number; bearing: number; width: number; age: number; life: number; active: boolean;
 };
 type Mark = { x: number; y: number; age: number; radius: number; angle: number; hot: boolean };
-const MAX_TRAILS = 64, MAX_MARKS = 56;
+type Wound = { x: number; y: number; angle: number; age: number; size: number; fatal: boolean };
+const MAX_TRAILS = 64, MAX_MARKS = 56, MAX_WOUNDS = 48;
 const TAU = 2*Math.PI;
 
 // 유물의 추가 탄과 합동기는 고유 연출을 유지한다.
@@ -23,6 +24,7 @@ export class RaidCombat {
   private fx?: RaidItemFx;
   private readonly trails: Trail[] = [];
   private readonly marks: Mark[] = [];
+  private readonly wounds: Wound[] = [];
   private readonly bursts: { x: number; y: number; age: number; size: number }[] = [];
   private time = 0;
   private nextHalo = 0;
@@ -43,7 +45,7 @@ export class RaidCombat {
     this.cos = Math.cos(bearing);
     this.time = this.nextHalo = this.nextBreak = this.kills = this.loudest = 0;
     this.halo = undefined;
-    this.trails.length = this.marks.length = this.bursts.length = 0;
+    this.trails.length = this.marks.length = this.bursts.length = this.wounds.length = 0;
   }
 
   stop() { this.fx?.flush(); }
@@ -59,14 +61,14 @@ export class RaidCombat {
     let line = old;
     if (old && (old.x !== p.ox || old.y !== p.oy || old.bearing !== p.bearing)) {
       // 반사 후 새 원점이 직전 구간의 끝이다. 벽 너머로 두 끝을 잇지 않는다.
-      old.tx = p.ox; old.ty = p.oy; old.active = false;
+      old.tx = p.ox; old.ty = p.oy; old.active = false; old.age = 0;
       this.audio.play('raidRay', .14, 1.47, this.pan(p.ox,p.oy));
       line = undefined;
     }
     if (!line) {
       if (this.trails.length >= MAX_TRAILS) this.trails.shift();
       line = { id:p.id, type:p.cls, x:p.ox, y:p.oy, tx:p.ox, ty:p.oy, prevX:p.ox, prevY:p.oy, bearing:p.bearing,
-        width:1, age:0, life:p.cls === 'archer' ? .36 : p.cls === 'mage' ? .29 : .24, active:true };
+        width:1, age:0, life:p.cls === 'archer' ? .12 : p.cls === 'mage' ? .29 : .24, active:true };
       this.trails.push(line);
     }
     const w = toWorld(p.d,p.x,p.ox,p.oy,p.bearing);
@@ -97,19 +99,55 @@ export class RaidCombat {
     if (count > this.loudest) { this.loudest = count; this.centerX = x; this.centerY = y; }
   }
 
-  private drawTrail(fx: RaidItemFx, t: Trail, alpha: number) {
+  // 가까운 동시 피격은 한 자리에 모아 겹친 부분만 더 크게 튀게 한다.
+  readonly wound = (m: Monster) => {
+    let added = 0;
+    for (let i = this.wounds.length - 1; i >= 0; i--) {
+      const w = this.wounds[i];
+      if (w.age >= .12) break;
+      if (w.age === 0) added++;
+      if ((m.wx - w.x)**2 + (m.wy - w.y)**2 > 9) continue;
+      w.size = Math.min(7.6, w.size + .55);
+      w.fatal ||= !m.alive;
+      return;
+    }
+    if (added >= 4) return;
+    if (this.wounds.length === MAX_WOUNDS) this.wounds.shift();
+    this.wounds.push({ x: m.wx, y: m.wy, age: 0, angle: m.id * 2.4, size: m.alive ? 3.1 : 4.6, fatal: !m.alive });
+  };
+
+  private drawWounds(fx: RaidItemFx, dt: number) {
+    for (let i = this.wounds.length - 1; i >= 0; i--) {
+      const w = this.wounds[i];
+      const { x, y, age, size, angle } = w;
+      const life = w.fatal ? 1.85 : .28;
+      if (age >= life) { this.wounds.splice(i, 1); continue; }
+      w.age += dt;
+      if (w.fatal) {
+        fx.put('stain', x, y, .2, size*1.27, size, angle, .78*Math.min(1, age*8, (life-age)*1.7));
+      }
+      if (age >= .28) continue;
+      const t = age/.28, spread = size*(.43 + 1.1*t*(2-t));
+      fx.put('spray', x, y, 1.4+5*t*(1-t), spread, spread, angle, 1-t*t);
+      if (age < .095) fx.put('flash', x, y, 1.9, size, size, angle, 1-age/.095);
+    }
+  }
+
+  private drawTrail(fx: RaidItemFx, t: Trail, alpha: number, rayLength: number) {
     const k = t.active ? alpha : 1;
     const tx = t.prevX + (t.tx - t.prevX) * k, ty = t.prevY + (t.ty - t.prevY) * k;
     const dx=tx-t.x, dy=ty-t.y, d=Math.hypot(dx,dy);
     if (d < .08) return;
     const a=Math.atan2(dx,dy), fade=1-t.age/t.life;
     const sin=dx/d, cos=dy/d;
-    const x=(t.x+tx)/2, y=(t.y+ty)/2;
     if (t.type === 'archer') {
-      const w=Math.min(5, 2.4+t.width);
-      fx.put('ray',x,y,1.85,w*fade+.65,d*1.025,a,fade);
-      fx.put('spark',tx,ty,2.1,4*fade,6*fade,a+this.time*6,fade);
-      fx.put('orb',t.x,t.y,2.1,3,4,a,fade);
+      // 재장전 중에도 이전 화살은 날아간다. 발광 구간은 화살촉을 따라가고 착탄하면 앞쪽으로 걷힌다.
+      const glow = t.active ? 1 : fade;
+      const length = Math.min(d, rayLength) * glow;
+      const w = Math.min(5, 2.4 + t.width);
+      fx.put('ray', tx - sin*length/2, ty - cos*length/2, 1.85, w*glow+.65, length, a, glow);
+      fx.put('spark', tx, ty, 2.1, 4*glow, 6*glow, a+this.time*6, glow);
+      if (d < rayLength) fx.put('orb', t.x, t.y, 2.1, 3, 4, a, glow*(1-d/rayLength));
     } else if (t.type === 'sword') {
       const w=Math.min(30,Math.max(5,t.width*2.35)), length=Math.min(d,26);
       // 양쪽으로 벌어지는 검기와 뒤늦게 따라오는 두 줄의 충격파
@@ -139,7 +177,7 @@ export class RaidCombat {
     if (age>=life) return;
     const stain=Math.min(1,(life-age)*1.3);
     fx.put('crater',x,y,.17,2.46*r,2.13*r,a,stain*(hot ? .62 : .39));
-    if (age>.68 || fx.remaining < 210) return;
+    if (age>.68 || fx.remaining < 300) return;
     const k=age/.68, shock=Math.min(1,age/.34);
     const diameter=r*(.45+2.24*(1-(1-shock)**3));
     fx.put('blastRing',x,y,1.65,diameter,diameter,a,1-shock*shock);
@@ -212,6 +250,7 @@ export class RaidCombat {
       this.drawMark(fx,m);
       m.age+=dt;
     }
+    this.drawWounds(fx, dt);
     // 한 무리가 무너지는 자리에만 짧은 방사형 파편을 얹는다. 낱개 사망은 무리 셰이더에서 처리한다.
     for (let i=this.bursts.length-1; i>=0; i--) {
       const b=this.bursts[i], t=b.age/.36;
@@ -225,10 +264,13 @@ export class RaidCombat {
     if (active && stats.main!=='priest' && stats.active.includes('priest')) {
       this.support(fx,sim,priestZone(stats,data).radius,dt);
     } else this.halo=undefined;
+    const interval = stats.main === 'archer' ? stats.chargeTime
+      : data.balance.raid.companionInterval * stats.house.tower / (stats.haste?.archer ?? 1);
+    const rayLength = Math.min(26, stats.flightSpeed * Math.min(.2, interval * .35));
     for(let i=this.trails.length-1;i>=0;i--) {
       const t=this.trails[i];
       if(t.age>=t.life) { this.trails.splice(i,1); continue; }
-      this.drawTrail(fx,t,alpha);
+      this.drawTrail(fx,t,alpha,rayLength);
       t.age+=dt;
     }
     fx.flush();

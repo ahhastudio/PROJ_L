@@ -127,9 +127,9 @@ export class FloodView {
           col = mix(sprite.rgb, body*fill, .54*distant);
           col = mix(vec3(.015,.008,.032),col,smoothstep(.44,.87,sprite.a));
         }
-        // 하얗게 맞고 주황빛이 걷힌다. 외곽은 남겨 밀집한 몸을 구별한다.
-        vec3 flare = mix(vec3(1.,.14,.018), vec3(1.,1.,.86), smoothstep(.45,.9,hit));
-        float mask = .18 + .82*smoothstep(.02,.19,max(col.r,max(col.g,col.b)));
+        // 하얗게 맞고 붉은빛이 걷힌다. 외곽은 남겨 밀집한 몸을 구별한다.
+        vec3 flare = mix(vec3(1.,.025,.015), vec3(1.,1.,.92), smoothstep(.35,.76,hit));
+        float mask = .27 + .73*smoothstep(.02,.13,max(col.r,max(col.g,col.b)));
         gl_FragColor = vec4(mix(col*(.83+.34*tone), flare, mask*smoothstep(0.,.68,hit)),1.);
         #include <logdepthbuf_fragment>
         #include <colorspace_fragment>
@@ -149,7 +149,7 @@ export class FloodView {
   private readonly ds: Float32Array;
   private readonly alive: Uint8Array;
   private readonly hp: Float64Array;
-  constructor(private monsters: readonly Monster[], private grid: FloodGrid) {
+  constructor(private monsters: readonly Monster[], private grid: FloodGrid, private readonly onHit?: (m: Monster) => void) {
     this.mesh.frustumCulled = false;
     const n = monsters.length;
     this.bodies = new FloodBodies(n, (x, d) => { const i = grid.index(x, d); return i >= 0 && grid.hp[i] > 0; });
@@ -189,10 +189,12 @@ export class FloodView {
       // 물건의 범위 피해와 지속 피해도 포함한다. 별도의 피격 객체를 만들지 않는다.
       const hits = this.geometry.getAttribute('hitUntil') as THREE.BufferAttribute;
       const launch = this.geometry.getAttribute('launch') as THREE.BufferAttribute;
-      let changed = false, launched = false;
+      let changed = false, launched = false, sampled = 0;
       for (let j = 0; j < n; j++) {
         const m = this.monsters[j];
         if (m.hp < this.hp[j] && (hits.array[j] <= u.clock.value || !m.alive)) {
+          // 모든 몸의 피격은 셰이더로 처리하고, 튀는 효과는 한 박자에 최대 12곳만 후보로 쓴다.
+          if (!m.queued && (m.alive || m.hp <= 0) && sampled++ < 12) this.onHit?.(m);
           hits.array[j] = u.clock.value + .17;
           changed = true;
         }

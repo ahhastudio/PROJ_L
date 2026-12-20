@@ -825,7 +825,13 @@ export class Game {
     this.updateGuide(dt);
     this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt);
     // 습격 중이면 계산 박자 사이를 지난 몫만큼 이어 그린다(경고 중에는 박자가 돌지 않아 0)
-    this.horde.update(this.fxDt, mode === 'raid' ? this.raid?.stepper.alpha : undefined);
+    const raid = mode === 'raid' ? this.raid : null;
+    this.horde.update(this.fxDt, raid?.stepper.alpha);
+    // 무리의 체력 변화를 읽은 프레임에 피격 섬광도 같이 그린다.
+    if (raid && (raid.clock.fighting || raid.clock.phase === 'linger')) {
+      const active = raid.sim.outcome === 'ongoing';
+      this.raidCombat.update(dt, raid.sim, this.stats, this.data, active, active ? raid.stepper.alpha : 1);
+    }
     this.effects.update(this.fxDt);
     if (this.run?.finalAim && !this.run.sim.finished) {
       const { demonLordAt, barrierAt } = this.data.zones;
@@ -2034,7 +2040,7 @@ export class Game {
     this.view.setHidden(true);
     this.world.setRaidTerrain(sim.terrain);
     sim.relics.breakTerrain = this.effects.terrainFor(this.stats);
-    this.horde.start(sim.monsters, sim.terrain.flood);
+    this.horde.start(sim.monsters, sim.terrain.flood, this.raidCombat.wound);
     this.raidCombat.start(sim.bearing);
     this.effects.quiet = true;        // 수천 마리: 마리마다의 숫자·멈춤은 끈다
     this.applyShotWidths();
@@ -2454,7 +2460,6 @@ export class Game {
     // Patches stop ticking once the raid is over; do not leave frozen ones on screen.
     this.raidScorch.update(sim.outcome === 'ongoing' ? sim.patches : [], sim.time);
     const alpha = sim.outcome === 'ongoing' ? r.stepper.alpha : 1;
-    this.raidCombat.update(dt, sim, this.stats, this.data, r.clock.fighting && sim.outcome === 'ongoing', alpha);
     this.effects.sync(sim.projectiles.filter(p => !raidShot(p)).map(p => {
       if (!p.alive || alpha === 1) return p;
       // 이번 틱에 생긴 기술과 벽에서 튕긴 화살(Ricochet, 방위가 바뀜)은 새 출발점부터 출발한다.

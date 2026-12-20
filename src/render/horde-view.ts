@@ -76,11 +76,11 @@ export class HordeView {
   }
 
   /** 떼를 세운다(한 습격 동안 같은 배열). */
-  start(monsters: readonly Monster[], grid?: FloodGrid): void {
+  start(monsters: readonly Monster[], grid?: FloodGrid, onHit?: (m: Monster) => void): void {
     this.stop();
     this.monsters = monsters;
     if (grid) {
-      this.flood = new FloodView(monsters, grid);
+      this.flood = new FloodView(monsters, grid, onHit);
       this.root.add(this.flood.mesh);
       this.root.visible = true;
       return;
