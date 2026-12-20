@@ -348,6 +348,34 @@ hum = sum(a * osc(pitch * n) for n, a in [(1, .24), (2, .31), (3, .15)])
 breath = out * (air + .17*nose + hum*out) + inhale * (.42*air + .76*nose)
 takes['sleepBreath'] = [breath * (.18 / level(breath))]
 
+# Raid transients. The sweep and the low impact arrive on different beats.
+for rate in (.94, 1.06):
+    mix('raidCannon', .58, 0, layer('steel', .54, rate), layer('slash', .55, rate),
+        (.018, drum(clock(.52), 76*rate, .108)), layer('thump', .63, rate, .023))
+    t = clock(.34)
+    laser = osc((360+1750*np.exp(-t/.041))*rate)*envelope(t,.083)
+    mix('raidRay', .34, 0, (0, laser), layer('twang', .42, rate*1.48), layer('spark', .21, rate*1.7))
+    mix('raidFire', .71, 0, layer('flare', .67, rate), layer('flame', .9, rate, .077),
+        layer('gale', .47, 1.8*rate, .11))
+    mix('raidFan', .099, 0, layer('snap', .7, 1.56*rate), layer('punch', .42, 1.75*rate),
+        (.001, drum(clock(.085),180*rate,.024)))
+    mix('raidMortar', .4, 0, layer('thud', .62, 1.31*rate), layer('wind', .52, 2.1*rate, .04),
+        (0, sweep(clock(.25), 410*rate, 125*rate)))
+    # One sound for a whole swath of enemies folding, with staggered little impacts.
+    rattle = np.zeros(round(.38 * HZ))
+    for i in range(12):
+        t = clock(.09)
+        chip = noise(t, 450, 4700) * envelope(t,.012) + bell(t,RNG.uniform(220,740),.018)
+        add(rattle, .002*i*i, chip*(1-i/17))
+    mix('raidBreak', .48, 0, layer('crunch', .68, 1.2*rate), layer('rocks', .42, 1.55*rate, .03),
+        (0, rattle), (.015, drum(clock(.38),83*rate,.088)))
+mix('raidHalo', .8, 0, layer('heal', .47, 1.38), (.025, bell(clock(.66),587.33,.16)),
+    (.087, bell(clock(.6),880,.14)))
+mix('raidAlarm', .65, 0, layer('ring', .71, 1.26), layer('slam', .8, .87),
+    (.02, drum(clock(.59), 61, .163)))
+mix('raidSpray', .43, 0, (0, noise(clock(.43),1100,5400)*envelope(clock(.43),.116,.021)),
+    layer('bubble2', .42, 1.23, .03), layer('bubble6', .33, 1.8, .102))
+
 bank, cues, cursor = [], {}, 0
 for key in dict.fromkeys([*synth, *takes]):
     cues[key] = []

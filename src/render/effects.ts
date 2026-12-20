@@ -353,7 +353,7 @@ export class Effects {
     }
   }
 
-  onEvent(e: SimEvent, projectiles: Projectile[]): void {
+  onEvent(e: SimEvent, projectiles: Projectile[], raid = false): void {
     if (e.type === 'launch') { if (this.launched.size > 64) this.launched.clear(); this.launched.add(e.projId); return; }
     switch (e.type) {
       case 'relic':
@@ -458,6 +458,12 @@ export class Effects {
         if (!f) return;
         const w = toWorld(e.d, e.x, f.ox, f.oy, f.bearing);
         const union = projectiles.find((x) => x.id === e.projId)?.union;
+        // 습격의 연쇄 화염은 RaidCombat이 폭발·소리를 모아 그린다. 소품 파괴 판정은 유지한다.
+        if (raid && f.cls === 'mage') {
+          const h = Math.max(0, projectileHeight(f, e.d) - e.radius);
+          this.world?.breakProps(w.wx, w.wy, w.wx, w.wy, e.radius, this.onPropBreak, h, h);
+          return;
+        }
         this.impact?.(e.pulse ? 'pulse' : 'blast', w.wx, w.wy);
         if (union && e.pulse) {
           const p = projectiles.find((x) => x.id === e.projId)!;
@@ -757,16 +763,16 @@ export class Effects {
   }
 
   /** 화면 밖 공격은 메시 없이 투사체별 마지막 좌표만 기억한다. 공격마다 같은 ID를 쓰므로 객체를 키로 삼는다. */
-  private readonly terrainPoints = new WeakMap<Projectile, { d: number; x: number }>();
+  private readonly terrainPoints = new WeakMap<Projectile, { d: number; x: number; ox: number; oy: number }>();
 
   trackTerrain(shots: Projectile[], stats: PartyStats, handoff = false): void {
     for (const p of shots) this.trackSegment(p, stats, handoff);
   }
 
-  private trackSegment(p: Projectile, stats?: PartyStats, handoff = false): void {
+  trackSegment(p: Projectile, stats?: PartyStats, handoff = false): void {
     let last = this.terrainPoints.get(p);
-    if (!last) {
-      last = { d: 0, x: 0 };
+    if (!last || last.ox !== p.ox || last.oy !== p.oy) {
+      last = { d: 0, x: 0, ox: p.ox, oy: p.oy };
       this.terrainPoints.set(p, last);
     }
     if (!handoff && (p.d !== last.d || p.x !== last.x)) this.breakSegment(p, last.d, last.x, this.onPropBreak, stats);

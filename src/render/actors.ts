@@ -216,6 +216,10 @@ export class Party {
   /** 습격: 동료를 저마다의 자리에 세워 제 facing(없으면 bearing)을 보게 한다. null이면 대형으로 돌아온다. */
   setPosts(posts: ReadonlyMap<ClassId, { x: number; y: number; facing?: number }> | null, bearing = 0): void {
     if (posts || this.posts) this.settle();
+    // 습격 카메라에서는 영웅이 방어물 사이에 묻히지 않게 한다. 배치 갱신 때 중복 확대하지 않는다.
+    if (!!posts !== !!this.posts) {
+      for (const h of this.heroes) h.actor.object.scale.multiplyScalar(posts ? 2.25 : 1 / 2.25);
+    }
     this.posts = posts;
     this.postBearing = bearing;
     this.place();
@@ -527,7 +531,7 @@ export class Party {
         w.teleport(sx, sy, sb);
         loop = 'sweep';
       } else {
-        if (post) w.teleport(post.x, post.y, post.facing ?? this.postBearing);
+        if (post) w.teleport(post.x, post.y, h.awake > 0 ? h.shotBearing : post.facing ?? this.postBearing);
         else if (!h.settled) { const [wx, wy] = this.spotOf(h.cls, this.balance); w.teleport(wx, wy, this.roaming(h) ? this.roam.spot(h.cls).facing : this.bearing); }
         h.settled = true;
         if (this.asleep !== null && h.cls === this.mainCls) this.stage.place(this.bed.group, w.x, w.y, 0, w.facing + Math.PI);

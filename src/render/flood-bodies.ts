@@ -80,7 +80,11 @@ export class FloodBodies {
       }
       px[j] = xs[j]; pd[j] = ds[j];
     }
-    this.first = false;
+    // 배치 중에는 시뮬레이션이 멈춰 있다. 처음부터 서 있던 무리는 온전히 보인다.
+    if (this.first) {
+      vis.set(shown);
+      this.first = false;
+    }
     // 2) 그린 몸을 칸에 나눠 담는다
     head.fill(-1);
     for (let j = 0; j < n; j++) {

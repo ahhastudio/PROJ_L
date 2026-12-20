@@ -59,6 +59,7 @@ import { PlaceRing, type Arc } from './render/place-ring';
 import { bearingTo, handleSpot, spinBy } from './ui/raid-place-view';
 import { HordeView } from './render/horde-view';
 import { RaidItemsView } from './render/raid-items';
+import { RaidCombat, raidShot } from './render/raid-combat';
 import { RaidScorchView } from './render/raid-scorch';
 import { RunSim, shotCorridorHalf } from './sim/run';
 import { GoldRate } from './sim/gold-rate';
@@ -86,7 +87,7 @@ declare global {
 }
 
 /** 습격 화면 확대 범위(카메라 거리 배율) */
-const RAID_ZOOM_MIN = .3, RAID_ZOOM_MAX = 1.8;
+const RAID_ZOOM_MIN = .22, RAID_ZOOM_MAX = 1.8;
 /** 습격 화면에서 집이 놓이는 가장 높은 자리(화면 세로, -1 아래 끝 ~ 1 위 끝). 아래 막대에 가리지 않을 만큼 위 */
 const HOUSE_LOW = -.78;
 
@@ -323,6 +324,7 @@ export class Game {
   private readonly horde: HordeView;
   private readonly raidItems: RaidItemsView;
   private readonly raidScorch: RaidScorchView;
+  private readonly raidCombat: RaidCombat;
   private readonly padAt = new THREE.Vector3();
   private readonly placeRing: PlaceRing;
   private tree: TreeScreen | null = null;
@@ -376,6 +378,7 @@ export class Game {
   private raidFront = 110;
   /** 습격 화면 확대(1 = 기본, 작을수록 가까이) */
   private raidZoom = 1;
+  private readonly raidPivot = new THREE.Vector3();
   private readonly pinch = new Map<number, { x: number; y: number }>();
   private pinchDist = 0;
   /** 스크린샷용: 다음 습격들의 마릿수(소프트웨어 렌더링에서 수만 마리는 너무 느리다). null이면 실제 */
@@ -518,6 +521,7 @@ export class Game {
     this.spectacle = new SpectacleView(this.stage, this.rig, this.party, b.spectacle);
     this.horde = new HordeView(this.stage);
     this.raidItems = new RaidItemsView(this.stage);
+    this.raidCombat = new RaidCombat(this.stage.origin, this.audio);
     this.raidScorch = new RaidScorchView(this.stage.origin);
     this.guide = new AimGuide(this.stage, b.shot);
     this.effects.life = (p) => shotLife(p, this.run?.stats ?? this.stats);
@@ -1216,6 +1220,7 @@ export class Game {
     this.view.setHidden(false);
     this.horde.stop();
     this.raidItems.stop();
+    this.raidCombat.stop();
     this.raidScorch.update([]);
     this.world.setRaidTerrain(null);
     this.party.setPosts(null);
@@ -2030,6 +2035,7 @@ export class Game {
     this.world.setRaidTerrain(sim.terrain);
     sim.relics.breakTerrain = this.effects.terrainFor(this.stats);
     this.horde.start(sim.monsters, sim.terrain.flood);
+    this.raidCombat.start(sim.bearing);
     this.effects.quiet = true;        // 수천 마리: 마리마다의 숫자·멈춤은 끈다
     this.applyShotWidths();
     this.effects.setFlightSpeed(this.stats.flightSpeed);
@@ -2044,6 +2050,8 @@ export class Game {
       : new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds, b.raid.placeSeconds, .75);
     const stepper = new FixedStepper(1 / FLOOD_HZ, 4);
     this.raidFront = 110;
+    this.raidZoom = 1;
+    this.pinch.clear();
     this.raid = { sim, clock, stepper, previous: new Map(), pullback: immediate ? 1 : 0, info: null, paid: 0 };
     // 몰려오는 쪽을 보고 시작한다
     this.aim = this.viewBearing = sim.bearing;
@@ -2053,7 +2061,6 @@ export class Game {
       this.input.resume();
       this.raidCamera();
     } else {
-      this.raidZoom = 1;
       const who = (): Placeable[] => [...this.stats.active, ...this.ownedItems()];
       const save = () => { p.raidLayouts[sim.mapId] = sim.layout(); saveProgress(this.kv, p); };
       const hover = (key: Placeable | null, x: number, y: number) => {
@@ -2122,8 +2129,6 @@ export class Game {
     }
   }
 
-  /** 마지막 게틀링 소리(습격 시계, 초) */
-  private fanSoundAt = -1;
   private readonly arcColor = new THREE.Color();
   /** 배치 중 끌고 있는 것과, 휠로 돌려 둔 방향 */
   private hovering: { key: Placeable; x: number; y: number; facing?: number } | null = null;
@@ -2170,7 +2175,7 @@ export class Game {
   }
 
   /** 습격 카메라: 위에서 내려다보는 고정 시점. 집이 화면 아래, 떼가 오는 쪽이 위다(조준해도 돌지 않는다). */
-  private raidCamera(): void {
+  private raidCamera(dt = 0): void {
     const c = this.data.balance.raid.camera;
     const b = this.raid!.sim.bearing;
     const fx = Math.sin(b), fy = Math.cos(b);
@@ -2178,14 +2183,15 @@ export class Game {
     const k = this.raid!.pullback, zoom = k*k*(3-2*k);
     const portrait = Math.min(1.42, Math.max(1, .84 / this.stage.camera.aspect));
     // 싸움 시점은 무리의 앞머리를 따라간다: 앞머리가 멀면 넓게, 다가오면 가까이 내려온다.
-    const f = Math.min(110, Math.max(22, this.raid!.info?.distance ?? 110));
-    this.raidFront += (f - this.raidFront) * .04;
+    // 선두가 영웅을 지나쳐도 뒤따르는 무리와 양쪽 길목을 남긴다.
+    const f = Math.min(120, 40 + .85 * (this.raid!.info?.distance ?? 95));
+    this.raidFront += (f - this.raidFront) * (1 - Math.exp(-2.45 * dt));
     const span = this.raidFront;
     const up = c.up + ((48 + .95*span)*portrait - c.up)*zoom;
     const look = c.look + (4 + .42*span - c.look)*zoom;
     const eye = c.eye - 11*zoom;
-    // 휠·두 손가락으로 당기고 민다: 보는 점은 그대로, 카메라만 다가가거나 물러난다.
-    const z = this.raidZoom;
+    // 축소할 때에는 집을 아래에 둔다. 확대는 이 기본 구도에서 선택한 지점을 중심으로 한다.
+    const z = Math.max(1, this.raidZoom);
     const front = this.data.balance.yardRadius - 2.5;
     const pose = (pan: number) => {
       const l = look + pan;
@@ -2217,6 +2223,12 @@ export class Game {
       }
       pose(hi);
     }
+    if (this.raidZoom < 1) {
+      this.poseLook.lerp(this.raidPivot, 1 - this.raidZoom);
+      this.poseEye.lerp(this.raidPivot, 1 - this.raidZoom);
+      this.rig.setStatic(this.poseEye, this.poseLook, fx * front, fy * front, true);
+      this.rig.snap();
+    }
     // 실제 배치 시점에서 전경까지 보간한다. 좌우 반전과 침공 방향도 전투와 같다.
     const overview = this.raid!.clock.overview;
     if (overview > 0) {
@@ -2234,13 +2246,28 @@ export class Game {
   /** 습격 중 휠과 두 손가락 벌리기로 화면을 당기고 민다. */
   private bindRaidZoom(): void {
     const on = () => this.flow.mode === 'raid' && !!this.raid && this.raid.clock.phase !== 'overview' && !this.worldMap.isOpen && !this.codex.isOpen;
-    const set = (z: number) => { this.raidZoom = Math.min(RAID_ZOOM_MAX, Math.max(RAID_ZOOM_MIN, z)); };
+    const set = (zoom: number, x: number, y: number) => {
+      const z = Math.min(RAID_ZOOM_MAX, Math.max(RAID_ZOOM_MIN, zoom));
+      const old = Math.min(1, this.raidZoom);
+      if (z < old) {
+        const at = this.groundAt(x, y);
+        if (!at) return;
+        const grid = this.raid!.sim.grid;
+        const local = grid.local(at.x, at.y);
+        const target = grid.world(THREE.MathUtils.clamp(local.x,-RAID_HALF,RAID_HALF),
+          THREE.MathUtils.clamp(local.d,0,2*RAID_HALF) - (this.data.balance.yardRadius - 2.5));
+        // 여러 번 다른 곳을 확대해도 커서 아래 땅을 고정한다. 축소하면 원래 구도로 돌아온다.
+        this.raidPivot.lerp(this.padAt.set(target.wx, 0, -target.wy), (1 - z/old) / (1 - z));
+      }
+      this.raidZoom = z;
+      this.raidCamera();
+    };
     window.addEventListener('wheel', e => {
       if (!on()) return;
       e.preventDefault();
       // 배치 중 단추 위나 끄는 중의 휠은 그것을 돌린다
       if (this.raidPlace.wheel(e)) return;
-      set(this.raidZoom * Math.exp(Math.sign(e.deltaY) * Math.min(1, Math.abs(e.deltaY) / 100) * .15));
+      set(this.raidZoom * Math.exp(Math.sign(e.deltaY) * Math.min(1, Math.abs(e.deltaY) / 100) * .15), e.clientX, e.clientY);
     }, { passive: false });
     const spread = () => { const [a, b] = [...this.pinch.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
     window.addEventListener('pointerdown', e => {
@@ -2253,7 +2280,8 @@ export class Game {
       this.pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.pinch.size !== 2 || !this.pinchDist || !on()) return;
       const d = spread();
-      if (d > 0) set(this.raidZoom * this.pinchDist / d);
+      const [a, b] = [...this.pinch.values()];
+      if (d > 0) set(this.raidZoom * this.pinchDist / d, (a.x+b.x)/2, (a.y+b.y)/2);
       this.pinchDist = d;
     });
     const up = (e: PointerEvent) => { this.pinch.delete(e.pointerId); if (this.pinch.size < 2) this.pinchDist = 0; };
@@ -2363,7 +2391,7 @@ export class Game {
     this.party.setCharge(0);
     this.party.setPose(this.x, this.y, this.aim);
     this.spectacle.setHeroAnchor(this.rig.frameResult.anchorX, this.rig.frameResult.anchorY);
-    this.raidCamera();
+    this.raidCamera(dt);
     this.spectacle.yard(dt, 0, false);
 
     if (r.clock.phase !== 'warn') {
@@ -2376,13 +2404,20 @@ export class Game {
         for (const p of sim.projectiles) if (p.alive) r.previous.set(p.id, { d: p.d, x: p.x, bearing: p.bearing });
         const stood = sim.fence !== 0;
         const events = sim.step(this.stats, r.stepper.step);
-        let gold = 0, leaks = 0, marks = 0, sampled = 0;
+        for (const p of sim.projectiles) {
+          if (!raidShot(p)) continue;
+          this.raidCombat.trace(p, this.stats);
+          this.effects.trackSegment(p);
+        }
+        let gold = 0, leaks = 0, marks = 0, sampled = 0, kills = 0, firstKill = 0;
         for (const e of events) {
           {
             // Batch visual/audio feedback only. The sim has already credited each individual kill.
             if (e.type === 'kill') {
               gold += e.gold;
-              if (sim.monsters[e.monsterId].boss) this.hud.goldBurst(e.gold, "Dragon's Hoard!");
+              const m = sim.monsters[e.monsterId];
+              if (++kills === 1) firstKill = e.monsterId;
+              if (m.boss) this.hud.goldBurst(e.gold, "Dragon's Hoard!");
               continue;
             }
             if (e.type === 'hit') {
@@ -2398,6 +2433,10 @@ export class Game {
           }
           this.onRaidEvent(e);
         }
+        if (kills) {
+          const at = sim.monsters[firstKill];
+          this.raidCombat.fall(kills, at.wx, at.wy);
+        }
         if (gold > 0) {
           r.paid += gold;
           this.earn(gold, this.x, this.y, 1, 3);
@@ -2410,11 +2449,13 @@ export class Game {
         }
       }
     }
-    this.raidItems.update(dt, r.clock.fighting, sim.time + r.stepper.alpha * r.stepper.step, sim);
+    this.raidItems.update(dt, r.clock.fighting, sim.time + r.stepper.alpha * r.stepper.step, sim,
+      (x,y) => this.audio.play('raidSpray', .1, 1, this.raidCombat.pan(x,y)));
     // Patches stop ticking once the raid is over; do not leave frozen ones on screen.
     this.raidScorch.update(sim.outcome === 'ongoing' ? sim.patches : [], sim.time);
     const alpha = sim.outcome === 'ongoing' ? r.stepper.alpha : 1;
-    this.effects.sync(sim.projectiles.map(p => {
+    this.raidCombat.update(dt, sim, this.stats, this.data, r.clock.fighting && sim.outcome === 'ongoing', alpha);
+    this.effects.sync(sim.projectiles.filter(p => !raidShot(p)).map(p => {
       if (!p.alive || alpha === 1) return p;
       // 이번 틱에 생긴 기술과 벽에서 튕긴 화살(Ricochet, 방위가 바뀜)은 새 출발점부터 출발한다.
       const last = r.previous.get(p.id), prev = last && last.bearing === p.bearing ? last : undefined;
@@ -2429,36 +2470,39 @@ export class Game {
   private onRaidEvent(e: SimEvent): void {
     const sim = this.raid!.sim;
     if (e.type === 'launch') {
-      const union = sim.projectiles.find(p => p.id === e.projId)?.union;
-      const members = union?.members;
-      if (e.cls === 'union' && union) this.hud.teamAttack(union);
-      this.party.fire(e.cls, members);
-      this.sounds.fire(e.cls, members?.length ?? 1, e.cls !== 'union' && e.cls !== this.stats.main);
+      const p = sim.projectiles.find(p => p.id === e.projId);
+      if (p?.union) this.hud.teamAttack(p.union);
+      this.party.fire(e.cls, p?.union?.members, p?.bearing);
+      if (p && (e.cls === 'mage' || e.cls === 'archer' || e.cls === 'sword')) {
+        const cue = e.cls === 'mage' ? 'raidFire' : e.cls === 'archer' ? 'raidRay' : 'raidCannon';
+        this.audio.play(cue, e.cls === this.stats.main ? .52 : .34, p.swing ? .79 : 1, this.raidCombat.pan(p.ox, p.oy));
+      } else this.sounds.fire(e.cls, p?.union?.members.length ?? 1);
     }
     this.view.onEvent(e);
-    this.effects.onEvent(e, sim.projectiles);
+    this.effects.onEvent(e, sim.projectiles, true);
     this.relicNotice(e, this.stats);
     if (e.type === 'item') {
       this.raidItems.onEvent(e, sim.time);
-      if (e.act === 'ring') this.audio.play('warning', .3, 1.6);
-      // 게틀링은 초당 여러 발이라 소리는 0.09초에 한 번만
-      if (e.item === 'fan' && e.act === 'shot' && Math.abs(sim.time - this.fanSoundAt) >= .09) { this.fanSoundAt = sim.time; this.audio.play('tap', .12, 2.4); }
+      const pan = this.raidCombat.pan(e.x, e.y);
+      if (e.act === 'ring') this.audio.play('warning', .3, 1.6, pan);
+      if (e.act === 'shot') {
+        if (e.item === 'fan') this.audio.play('raidFan', .23, 1, pan);
+        if (e.item === 'pillow') this.audio.play('raidMortar', .41, 1, pan);
+      }
       if (e.act === 'blast') {
         this.horde.exploded(e.x, e.y, e.radius ?? 3);
-        this.audio.play(e.item === 'clock' ? 'house' : 'hit', e.item === 'clock' ? .5 : .25, e.item === 'clock' ? 1.3 : 1.4);
+        this.raidCombat.blast(e.x, e.y, e.radius ?? 3, false);
+        this.audio.play(e.item === 'clock' ? 'raidAlarm' : 'blast', e.item === 'clock' ? .57 : .33, 1, pan);
         if (e.item === 'clock') this.rig.shake(LEAK_SHAKE);
       }
     }
     if (e.type === 'explode') {
       const p = sim.projectiles.find((x) => x.id === e.projId);
-      if (p) { const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing); this.horde.exploded(w.wx, w.wy, e.radius); }
-    }
-    if (e.type === 'kill') {
-      this.horde.killed(e.monsterId);
-      if (sim.monsters[e.monsterId].boss) this.hud.goldBurst(e.gold, "Dragon's Hoard!");
-      this.raid!.paid += e.gold;
-      const m = sim.monsters[e.monsterId];
-      this.earn(e.gold, m.wx, m.wy, 1);
+      if (p) {
+        const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing);
+        this.horde.exploded(w.wx, w.wy, e.radius);
+        if (p.cls === 'mage') this.raidCombat.blast(w.wx, w.wy, e.radius, true);
+      }
     }
     if (e.type === 'projEnd' && e.reason === 'terrain') this.audio.play(sim.terrain.theme === 'kingdom' || sim.terrain.theme === 'snow' ? 'stone' : 'wood', .3);
     if (e.type === 'raidLeak') { this.audio.play('hit', .34, .72); this.rig.shake(LEAK_SHAKE); }

@@ -5,6 +5,17 @@ import { RaidSim } from '../../src/sim/raid';
 import { FloodBodies } from '../../src/render/flood-bodies';
 
 describe('drawn raiders move at their own speed', () => {
+  it('배치 때의 무리는 첫 화면부터 보이고 새로 입장한 마리만 서서히 나타난다', () => {
+    const b = new FloodBodies(2);
+    const xs = Float32Array.of(0, 5), ds = Float32Array.of(130, 140);
+    b.step(2, xs, ds, Uint8Array.of(1, 0));
+    expect(Array.from(b.vis)).toEqual([1, 0]);
+    b.step(2, xs, ds, Uint8Array.of(1, 1));
+    expect(b.vis[0]).toBe(1);
+    expect(b.vis[1]).toBeGreaterThan(0);
+    expect(b.vis[1]).toBeLessThan(1);
+  });
+
   it('moving raiders neither freeze-then-jump nor blink out, and drawn bodies barely touch', () => {
     const sim = new RaidSim(GAME_DATA, 0, 4, null, undefined, undefined, { map: 'pine_fork', bearing: 0, count: 30000 });
     const horde = (sim as unknown as { horde: FloodHorde }).horde;

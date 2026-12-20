@@ -18,7 +18,7 @@ type GearState = Pick<RaidSim, 'raidersAt' | 'itemTimer'>;
 /** 베개 곡사포가 그리는 포물선의 꼭대기 높이(m): 오래 날수록 높이, 이 높이까지 */
 const ARC = 30;
 /** 게틀링 탄 궤적이 보이는 시간(실제 초) */
-const TRACER_SECONDS = .09;
+const TRACER_SECONDS = .135;
 const BLAST_SECONDS = .57;
 
 interface Flight { x: number; y: number; tx: number; ty: number; facing: number; start: number; duration: number; }
@@ -62,6 +62,7 @@ export class RaidItemsView {
   private blasts: Blast[] = [];
   private tracers: Tracer[] = [];
   private spin = 0;
+  private sprayAt = 0;
 
   constructor(stage: Stage) {
     this.root.visible = false;
@@ -162,7 +163,7 @@ export class RaidItemsView {
       const m = this.models.get(instanceKey(e.item, e.n ?? 0));
       if (m) {
         m.root.rotation.y = -facing;
-        m.body.position.z = .36;
+        m.body.position.z = .62;
       }
       const offset = Math.min(gear.MUZZLE.offset * SCALE, Math.hypot(e.tx-e.x, e.ty-e.y) * .5);
       this.flights.push({
@@ -243,7 +244,7 @@ export class RaidItemsView {
     }
   }
 
-  update(dt: number, on: boolean, time: number, sim: GearState): void {
+  update(dt: number, on: boolean, time: number, sim: GearState, spray?: (x: number, y: number) => void): void {
     const fx = this.fx;
     if (!this.root.visible || !fx) return;
     if (on) this.spin += dt;
@@ -257,7 +258,15 @@ export class RaidItemsView {
       if (m.blades) m.blades.rotation.z = this.spin * 31;
       if (m.disc) {
         m.body.rotation.y = phase * SPRAY_SPEED;
-        if (on) this.spray(fx, m, x, y, phase);
+        if (on) {
+          this.spray(fx, m, x, y, phase);
+          const k = (phase*.96)%1, size = (m.radius ?? 0)*2.3;
+          fx.put('wave', x,y,1.4,size*k,size*k,phase*SPRAY_SPEED,.74*(1-k));
+          if (this.spin >= this.sprayAt) {
+            this.sprayAt = this.spin + 1.04;
+            spray?.(x,y);
+          }
+        }
       }
       if (m.sofa && on) this.cushions(fx, m, sim, dt, x, y);
       if (m.load) {
@@ -295,15 +304,26 @@ export class RaidItemsView {
       }
       const length = Math.min(10, Math.hypot(x-f.x,y-f.y));
       fx.put('trail',x-.5*length*Math.sin(f.facing),y-.5*length*Math.cos(f.facing),h,3.8,length,f.facing,.85);
-      fx.put('pillow',x,y,h+.05,5.1,4.25,f.facing + .3*Math.sin(age*11));
+      // 지면의 그림자가 비행 중인 탄과 낙하지점을 이어 준다.
+      fx.put('shadow',x,y,.23,4.9,3.6,f.facing,.45);
+      fx.put('pillow',x,y,h+.05,6.2,5.4,f.facing + age*5.3);
+      if(k>.72) {
+        const w = 4+19*(1-k);
+        fx.put('ripple',f.tx,f.ty,.39,w,w,f.facing,.67);
+      }
     }
     for (let i=this.tracers.length-1; i>=0; i--) {
       const t = this.tracers[i], k = t.t / TRACER_SECONDS;
       const a = Math.atan2(t.tx-t.x, t.ty-t.y), length = Math.hypot(t.tx-t.x, t.ty-t.y);
       const from = Math.min(length, 2.4), mid = length > .01 ? .5 + from / length / 2 : 0;
-      if (length > from) fx.put('trail', t.x+(t.tx-t.x)*mid, t.y+(t.ty-t.y)*mid, 2.4, 1.3, length-from, a, .9*(1-k));
+      if (length > from) {
+        const run = length-from;
+        fx.put('tracer',t.x+(t.tx-t.x)*mid,t.y+(t.ty-t.y)*mid,2.4,2.15,run,a,.93*(1-k));
+        const head = from + run*Math.min(.85,.16+1.9*k);
+        fx.put('tracer',t.x+Math.sin(a)*head,t.y+Math.cos(a)*head,2.48,3.55,Math.min(4,run*.3),a,1-k);
+      }
       if (k < .5) fx.put('puff', t.x+Math.sin(a)*from, t.y+Math.cos(a)*from, 2.6, 2.6, 2.6, a, 1-2*k);
-      fx.put('puff', t.tx, t.ty, 1.6, 2+2*k, 2+2*k, a+k, .8*(1-k));
+      fx.put('spark',t.tx,t.ty,1.8,3.6+2*k,4+2*k,a+k,1-k);
       t.t += dt;
       if (t.t >= TRACER_SECONDS) this.tracers.splice(i,1);
     }
@@ -313,6 +333,8 @@ export class RaidItemsView {
       const width = b.radius * 2.32 * reach;
       if (b.alarm) {
         fx.put('shock', b.x,b.y,1.8,width,width,k,1-k*k);
+        fx.put('sound', b.x,b.y,3.3,width*1.17,width*1.17,-k*.3,1-k);
+        fx.put('sound', b.x,b.y,3.3,width,width,Math.PI/2-k*.3,1-k);
         fx.put('shock', b.x,b.y,1.9,width*.79,width*.79,-k,.76*(1-k));
         const star = 16 * (1-.65*k);
         fx.put('alarm',b.x,b.y,6,star,star,-k,1-k*k);
@@ -343,6 +365,7 @@ export class RaidItemsView {
     this.flights = [];
     this.blasts = [];
     this.tracers = [];
+    this.spin = this.sprayAt = 0;
     this.spin = 0;
     this.fx?.flush();
     for (const m of this.models.values()) {
