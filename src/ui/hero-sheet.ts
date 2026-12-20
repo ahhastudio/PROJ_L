@@ -9,7 +9,10 @@ export interface SheetRow { label: string; unit: SheetUnit; now: number; next?: 
 export interface SheetCard { cls: ClassId | 'party'; hired: boolean; rows: SheetRow[] }
 
 /** 영웅마다 보여 줄 줄. 공격하는 셋은 위력·폭·특기, 성직자는 축복. */
-function heroRows(cls: ClassId, s: PartyStats): Omit<SheetRow, 'next'>[] {
+type BaseRow = Omit<SheetRow, 'next'> & { def?: number };
+
+/** def가 있는 줄은 값이 def보다 클 때만 보인다(습격 전용 줄). */
+function heroRows(cls: ClassId, s: PartyStats): BaseRow[] {
   switch (cls) {
     case 'sword': return [
       { label: 'Power', unit: 'power', now: s.sword.power },
@@ -18,6 +21,8 @@ function heroRows(cls: ClassId, s: PartyStats): Omit<SheetRow, 'next'>[] {
       { label: 'Center Cut', unit: 'pct', now: s.sword.center ?? 0 },
       { label: 'Long Arc', unit: 'pct', now: s.sword.distance ?? 0 },
       { label: 'Flash Draw', unit: 'pct', now: s.sword.draw ?? 0 },
+      { label: 'Raid bleed', unit: 'pct', now: s.sword.raidBleed ?? 0, def: 0 },
+      { label: 'Raid shove', unit: 'm', now: s.sword.raidShove ?? 0, def: 0 },
     ];
     case 'archer': return [
       { label: 'Power', unit: 'power', now: s.archer.power },
@@ -26,6 +31,8 @@ function heroRows(cls: ClassId, s: PartyStats): Omit<SheetRow, 'next'>[] {
       { label: 'Overcharge', unit: 'pct', now: s.archer.draw ?? 0 },
       { label: 'Stormbreaker', unit: 'pct', now: s.archer.crush ?? 0 },
       { label: 'Deadeye', unit: 'pct', now: s.archer.crit ?? 0 },
+      { label: 'Raid wall bounces', unit: 'power', now: s.archer.raidBounce ?? 0, def: 0 },
+      { label: 'Raid range', unit: 'x', now: s.archer.raidRange ?? 1, def: 1 },
     ];
     case 'mage': return [
       { label: 'Power', unit: 'power', now: s.mage.power },
@@ -50,7 +57,7 @@ function heroRows(cls: ClassId, s: PartyStats): Omit<SheetRow, 'next'>[] {
   }
 }
 
-function partyRows(s: PartyStats): Omit<SheetRow, 'next'>[] {
+function partyRows(s: PartyStats): BaseRow[] {
   return [
     { label: 'Charge time', unit: 's', now: s.chargeTime },
     { label: 'Flight speed', unit: 'rate', now: s.flightSpeed },
@@ -72,10 +79,13 @@ export function heroSheet(progress: Progress, data: GameData, preview?: string):
   if (node && (progress.levels[node.id] ?? 0) < node.maxLevel) {
     after = computeStats({ ...calm, levels: { ...progress.levels, [node.id]: (progress.levels[node.id] ?? 0) + 1 } }, data);
   }
-  const withNext = (rows: Omit<SheetRow, 'next'>[], later: Omit<SheetRow, 'next'>[] | null): SheetRow[] =>
-    rows.map((r, i) => {
+  const withNext = (rows: BaseRow[], later: BaseRow[] | null): SheetRow[] =>
+    rows.flatMap((r, i) => {
+      const { def, ...row } = r;
       const next = later?.[i].now;
-      return next !== undefined && Math.abs(next - r.now) > 1e-9 * Math.max(1, Math.abs(r.now)) ? { ...r, next } : { ...r };
+      const out: SheetRow = next !== undefined && Math.abs(next - r.now) > 1e-9 * Math.max(1, Math.abs(r.now)) ? { ...row, next } : { ...row };
+      if (def !== undefined && !(r.now > def + 1e-9) && !((next ?? def) > def + 1e-9)) return [];
+      return [out];
     });
   const cards: SheetCard[] = CLASS_ORDER.map((cls) => ({
     cls, hired: hiredOf(s, cls) || (after ? hiredOf(after, cls) : false),

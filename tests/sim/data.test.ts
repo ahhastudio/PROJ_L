@@ -7,11 +7,11 @@ const nodes = GAME_DATA.nodes;
 const byId = new Map(nodes.map((n) => [n.id, n]));
 
 describe('nodes.json 구조', () => {
-  it('직업마다 고용을 제외하고 각성을 포함해 11개 노드(10레벨이 넘던 것은 둘로 나눠 그만큼 늘었다)', () => {
-    for (const [cls, split] of [['sword', 2], ['archer', 2], ['mage', 2], ['priest', 0]] as const) {
+  it('직업마다 고용을 제외하고 각성을 포함해 11개 노드(10레벨이 넘던 것은 둘로 나눠 그만큼 늘었다, 검사·궁수는 습격·영웅·파티 지원 노드 넷이 더)', () => {
+    for (const [cls, split] of [['sword', 2 + 4], ['archer', 2 + 4], ['mage', 2], ['priest', 0]] as const) {
       const branch = nodes.filter(n => n.branch === cls && !n.effects.some(e => e.stat.startsWith('unlock.')));
       expect(branch, cls).toHaveLength(11 + split);
-      expect(branch.filter(n => n.id.endsWith('_ii')), cls).toHaveLength(split);
+      expect(branch.filter(n => n.id.endsWith('_ii')), cls).toHaveLength(Math.min(split, 2));
     }
   });
 
@@ -64,8 +64,8 @@ describe('nodes.json 구조', () => {
 
   it('가지별 필수 stat이 모두 등장한다', () => {
     const required: Record<string, string[]> = {
-      sword: ['sword.power', 'sword.halfWidth'],
-      archer: ['unlock.archer', 'archer.power', 'archer.pierceKeep'],
+      sword: ['sword.power', 'sword.halfWidth', 'sword.raidBleed', 'sword.raidShove'],
+      archer: ['unlock.archer', 'archer.power', 'archer.pierceKeep', 'archer.raidBounce', 'archer.raidRange'],
       mage: ['unlock.mage', 'mage.power', 'mage.radius', 'mage.cost'],
       priest: ['unlock.priest', 'bless.power', 'bless.speed', 'bless.range', 'bless.time', 'bless.every', 'bless.share'],
       combo: ['union.power', 'union.cooldownMult', 'union.size', 'union.gold'],

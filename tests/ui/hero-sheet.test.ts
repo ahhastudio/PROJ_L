@@ -22,6 +22,25 @@ describe('영웅 상태표', () => {
     expect(cards.every((c) => c.hired)).toBe(true);
   });
 
+  it('습격 줄은 기본값에선 없고 노드를 사면 나타난다', () => {
+    const labels = (cls: string, lv: Record<string, number>) => card(heroSheet(at(lv), GAME_DATA), cls).rows.map((r) => r.label);
+    expect(labels('sword', {})).not.toContain('Raid bleed');
+    expect(labels('archer', { archer_unlock: 1 })).not.toContain('Raid range');
+    const cards = heroSheet(at({ archer_unlock: 1, sword_bleed: 5, sword_shove: 3, archer_ricochet: 2, archer_tower: 2 }), GAME_DATA);
+    const row = (cls: string, label: string) => card(cards, cls).rows.find((r) => r.label === label);
+    expect(row('sword', 'Raid bleed')).toMatchObject({ unit: 'pct', now: 0.5 });
+    expect(row('sword', 'Raid shove')).toMatchObject({ unit: 'm', now: 6 });
+    expect(row('archer', 'Raid wall bounces')?.now).toBe(2);
+    expect(row('archer', 'Raid range')).toMatchObject({ unit: 'x' });
+    expect(row('archer', 'Raid range')!.now).toBeCloseTo(1.06 ** 2, 9);
+  });
+
+  it('습격 노드를 미리 보면 숨겨진 줄이 next와 함께 나타난다', () => {
+    const r = card(heroSheet(at({ sword_edge: 1 }), GAME_DATA, 'sword_bleed'), 'sword').rows.find((x) => x.label === 'Raid bleed');
+    expect(r).toMatchObject({ now: 0 });
+    expect(r!.next).toBeCloseTo(0.1, 9);
+  });
+
   it('노드를 미리 보면 한 레벨 올린 값이 바뀌는 줄에만 붙는다', () => {
     const cards = heroSheet(at({ sword_root: 1 }), GAME_DATA, 'sword_root');
     const sword = card(cards, 'sword');

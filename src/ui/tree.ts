@@ -248,6 +248,9 @@ const STAT_TEXT: Record<string, StatText> = {
   'item.sofa': { label: 'Sofa Barricade level' }, 'item.sprinkler': { label: 'Sprinkler level' },
   'device.power': { label: 'Device damage', unit: 'pct' }, 'device.speed': { label: 'Device reload time', unit: 'pct' },
   'device.range': { label: 'Device reach', unit: 'pct' }, 'device.pierce': { label: 'Fan pellets pierce' },
+  'sword.raidBleed': { label: 'Raid bleed (per s)', unit: 'pct' }, 'sword.raidShove': { label: 'Raid shove', unit: 'm' },
+  'archer.raidBounce': { label: 'Raid wall bounces' }, 'archer.raidRange': { label: 'Raid range' },
+  'crit.chance': { label: 'Crit chance', unit: 'pct' },
   'union.size': { label: 'Team attack size' }, 'union.gold': { label: 'Team attack gold', unit: 'pct' },
 };
 const UNLOCK_NAME: Record<string, string> = { 'unlock.archer': 'Archer', 'unlock.mage': 'Mage', 'unlock.priest': 'Priest' };
