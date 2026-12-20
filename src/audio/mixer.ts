@@ -18,6 +18,8 @@ const foreground = new Set<Cue>(['pack', 'pierce', 'duo', 'trio', 'union', 'fina
 const cooldown: Partial<Record<Cue, number>> = {
   tap: .11, menuMove: .085, denied: .18, coin: .68, step: .12, blast: .2, pulse: .17, hit: .12, pop: .15,
   boss: .21, wood: .17, stone: .18, house: .26, castle: 1, sanctuary: .55,
+  raidCannon: .095, raidRay: .068, raidFire: .14, raidFan: .072, raidMortar: .15,
+  raidBreak: .14, raidAlarm: .23, raidHalo: .38, raidSpray: .68,
   sword: .09, archer: .09, mage: .12, priest: .15, ready: .3,
 };
 interface Voice {

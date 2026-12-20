@@ -131,7 +131,10 @@ export class HordeView {
   }
 
   /** 폭발: 뒤이어 쓰러지는 놈들이 여기서 바깥으로 날아간다. */
-  exploded(x: number, y: number, r: number): void { this.blast = { x, y, r: r + 2 }; }
+  exploded(x: number, y: number, r: number): void {
+    if (this.flood) this.flood.exploded(x, y, r);
+    else this.blast = { x, y, r: r + 2 };
+  }
 
   /** 이번 프레임의 폭발은 끝났다. */
   settle(): void { this.blast = null; }

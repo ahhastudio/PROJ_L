@@ -12,7 +12,7 @@ import kinds from './raid-mobs.json';
 /** 맵 바깥에서 입장 대기 중인 마리의 높이 표시 */
 const HIDDEN = 500;
 // 스프라이트의 투명한 여백까지 포함한 너비. 대열이 조밀해져도 그림 크기는 줄이지 않는다.
-const SPRITE_WIDTH = 1.22;
+const SPRITE_WIDTH = 1.44;
 
 const TINT: Record<string, number> = {
   goblin: 0x91dd43, wolf: 0x858fd8, orc: 0xe6ae26, spider: 0xb044ba, skeleton: 0xffe6b3,
@@ -44,10 +44,11 @@ export class FloodView {
       #include <logdepthbuf_pars_vertex>
       uniform float clock, pixels, progress, girth;
       attribute vec3 previous;
+      attribute vec2 launch;
       attribute vec4 look;
       attribute float fade, pace, hitUntil;
       varying float tone, size, seen, hit;
-      varying vec2 tile;
+      varying vec2 tile, turn;
       varying vec3 body;
       void main() {
         float seed = float(gl_VertexID);
@@ -56,26 +57,36 @@ export class FloodView {
         body = look.rgb / 255.;
         seen = fade;
         hit = clamp((hitUntil-clock) / .17, 0., 1.);
-        float stride = sin(clock * 15. + phase * 6.28);
+        float stride = sin(clock * (13. + 4.*tone) + phase * 6.28);
         // 기다리는 마리는 걷는 동작을 멈추고 선다
         float frame = pace > .3 ? step(0., stride) : 0.;
         tile = vec2(mod(look.w, 5.), floor(look.w / 5.) + 2. * frame);
         vec3 q = mix(previous, position, progress);
         bool hidden = position.y > 100. || previous.y > 100.;
-        float age = position.y < 0. ? clamp((clock+position.y)*3.6,0.,1.) : 0.;
-        // 기존 피격 시각만으로 버티는 적은 움찔하고, 쓰러진 적은 집 바깥쪽으로 튄다.
+        bool blasted = dot(launch,launch) > .25;
+        float flight = (blasted ? .49 : .34) + .13*tone;
+        float age = position.y < 0. ? clamp((clock+position.y)/flight,0.,1.) : 0.;
         float recoil = 4.*hit*(1.-hit);
         vec2 outward = q.xz / max(1., length(q.xz));
-        q.y = .6 + .1*abs(stride)*pace + 12.*age*(1.-age) + .46*recoil;
-        q.xz += outward*(.48*recoil + 3.7*age*(2.-age))
-              + vec2(cos(phase*6.28),sin(phase*6.28)) * (age*1.92);
+        vec2 scatter = vec2(cos(phase*6.28),sin(phase*6.28));
+        // 폭심에서 방사형으로 튀어 오른다. 검기에 쓰러진 마리는 양옆으로 갈라진다.
+        vec2 impulse = blasted ? launch*(5.+5.*tone) + scatter*1.4
+                               : outward*(2.+3.*tone) + vec2(-outward.y,outward.x)*scatter.x*4.;
+        q.y = .58 + .14*abs(stride)*pace + 54.*flight*flight*age*(1.-age) + .46*recoil;
+        q.xz += outward*(.48*recoil) + impulse*age*(1.35-.35*age);
+        // 화면에서 실제로 이동하는 쪽으로 몸을 기울인다. 대기 중에는 정지한다.
+        vec2 travel = (mat3(modelViewMatrix)*vec3(position.x-previous.x,0.,position.z-previous.z)).xy;
+        float lean = clamp(travel.x / max(.28,length(travel)), -1., 1.);
+        float angle = (.13*stride-.38*lean)*pace + age*(phase < .5 ? -1. : 1.)*(3.+5.*tone);
+        turn = vec2(cos(angle),sin(angle));
         vec4 mv = modelViewMatrix*vec4(q,1.);
         gl_Position = projectionMatrix * mv;
         if (age >= 1. || hidden) gl_Position = vec4(2.,2.,2.,1.);
-        float width = look.w == ${kinds.indexOf('dragon')}. ? 4.3 : .85 + phase*.03;
+        float width = look.w == ${kinds.indexOf('dragon')}. ? 3.65 : .92 + phase*.12;
         // 멀리서도 머리색과 아래쪽 먹선이 각각 최소 한 픽셀은 남게 한다.
         float projected = pixels * projectionMatrix[1][1] * girth * width / -mv.z;
-        gl_PointSize = clamp(projected, 3.4, 64.) * (1.-age) * (1.+.42*hit);
+        projected *= mix(1.14,.86,smoothstep(5.,22.,projected));
+        gl_PointSize = clamp(projected, 4.3, 64.) * (1.-smoothstep(.43,1.,age)) * (1.+.32*hit);
         size = gl_PointSize;
         #include <logdepthbuf_vertex>
       }`,
@@ -85,13 +96,13 @@ export class FloodView {
       uniform sampler2D atlas;
       uniform bool ready;
       varying float tone, size, seen, hit;
-      varying vec2 tile;
+      varying vec2 tile, turn;
       varying vec3 body;
       void main() {
         // 나타나고 흐려질 때 점점이 비워 낸다
         if (seen < 1. && fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) > seen) discard;
         vec3 col;
-        if (size < 5.5 || !ready) {
+        if (size < 7.5 || !ready) {
           // 한 점 안에서 각진 머리와 남색 외곽선, 발밑 그림자를 함께 그린다.
           vec2 p = gl_PointCoord*2.-1.;
           vec2 a = abs(p);
@@ -100,19 +111,21 @@ export class FloodView {
           edge += .35*max(0.,p.y)*a.x;
           if (edge > .94) discard;
           vec3 ink = vec3(.014,.009,.038);
-          float shade = p.y < -.2 ? 1.06 : p.y > .08 ? .24 : .89;
-          float rim = smoothstep(.46,.86,edge + .15*p.y);
+          float shade = mix(.96,.18,smoothstep(-.25,.46,p.y));
+          float rim = smoothstep(.42,.93,edge + .21*p.y);
           col = mix(body*shade, ink, rim);
         } else {
           // 각 칸은 64px. 가장 작은 밉도 8px로 제한해서 이웃 칸 색을 피한다.
-          vec2 uv = (tile + clamp(gl_PointCoord, .0625, .9375)) / vec2(5.,4.);
+          vec2 st = mat2(turn.x,turn.y,-turn.y,turn.x)*(gl_PointCoord-.5)+.5;
+          if (any(greaterThan(abs(st-.5),vec2(.5)))) discard;
+          vec2 uv = (tile + clamp(st, .0625, .9375)) / vec2(5.,4.);
           vec4 sprite = textureLod(atlas, uv, clamp(log2(36./size), 0., 3.));
-          if (sprite.a < .48) discard;
+          if (sprite.a < .34) discard;
           // 깊은 그림자와 검은 선은 종족색에 섞지 않는다.
           float fill = smoothstep(.055,.23,max(max(sprite.r,sprite.g),sprite.b));
-          float distant = 1.-smoothstep(6.,13.,size);
+          float distant = 1.-smoothstep(7.,16.,size);
           col = mix(sprite.rgb, body*fill, .54*distant);
-          col *= mix(.32,1.,smoothstep(.48,.83,sprite.a));
+          col = mix(vec3(.015,.008,.032),col,smoothstep(.44,.87,sprite.a));
         }
         // 하얗게 맞고 주황빛이 걷힌다. 외곽은 남겨 밀집한 몸을 구별한다.
         vec3 flare = mix(vec3(1.,.14,.018), vec3(1.,1.,.86), smoothstep(.45,.9,hit));
@@ -124,6 +137,12 @@ export class FloodView {
   });
   readonly mesh = new THREE.Points(this.geometry,this.material);
   private last = -1;
+  private readonly blasts: { x: number; y: number; radius: number }[] = [];
+
+  exploded(x: number, y: number, radius: number) {
+    if (this.blasts.length < 32) this.blasts.push({ x, y, radius });
+  }
+
   private readonly tween = new TickTween(FLOOD_HZ);
   private readonly bodies: FloodBodies;
   private readonly xs: Float32Array;
@@ -134,6 +153,8 @@ export class FloodView {
     this.mesh.frustumCulled = false;
     const n = monsters.length;
     this.bodies = new FloodBodies(n, (x, d) => { const i = grid.index(x, d); return i >= 0 && grid.hp[i] > 0; });
+    // 폭발 방향만 두 바이트로 저장한다. 한 마리당 추가 메시·파티클이 없다.
+    this.geometry.setAttribute('launch', new THREE.BufferAttribute(new Int8Array(n*2), 2, true).setUsage(THREE.DynamicDrawUsage));
     this.hp = Float64Array.from(monsters, m => m.hp);
     for (const key of ['fade', 'pace', 'hitUntil']) this.geometry.setAttribute(key, new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
     this.xs = new Float32Array(n); this.ds = new Float32Array(n); this.alive = new Uint8Array(n);
@@ -167,7 +188,8 @@ export class FloodView {
       const xs = this.xs, ds = this.ds, alive = this.alive;
       // 물건의 범위 피해와 지속 피해도 포함한다. 별도의 피격 객체를 만들지 않는다.
       const hits = this.geometry.getAttribute('hitUntil') as THREE.BufferAttribute;
-      let changed = false;
+      const launch = this.geometry.getAttribute('launch') as THREE.BufferAttribute;
+      let changed = false, launched = false;
       for (let j = 0; j < n; j++) {
         const m = this.monsters[j];
         if (m.hp < this.hp[j] && (hits.array[j] <= u.clock.value || !m.alive)) {
@@ -188,9 +210,18 @@ export class FloodView {
         pace.array[j] = b.pace[j];
         if (this.monsters[j].alive && this.monsters[j].queued) { array[j*3+1] = HIDDEN; fade.array[j] = 0; continue; }
         if (!alive[j]) {
-          // 죽으면 마지막으로 그린 자리에서 짧게 튀어 오른다(음수 높이 = 죽은 시각)
+          const m = this.monsters[j];
+          // 집에 들어간 마리나 한 번도 그리지 않은 마리는 처치로 보이지 않게 한다.
+          if (m.hp > 0 || stamp === HIDDEN || this.last < 0) { array[j*3+1] = HIDDEN; continue; }
           array[j*3] = old[j*3]; array[j*3+2] = old[j*3+2];
-          array[j*3+1] = stamp < 0 ? stamp : stamp > 100 ? -1e-4 : -u.clock.value;
+          array[j*3+1] = stamp < 0 ? stamp : -Math.max(1e-4, u.clock.value);
+          if (stamp >= 0) for (const blast of this.blasts) {
+            const dx = m.wx - blast.x, dy = m.wy - blast.y, length = Math.hypot(dx, dy);
+            if (length < .001 || length > blast.radius + m.radius) continue;
+            launch.setXY(j, dx/length, -dy/length);
+            launched = true;
+            break;
+          }
           fade.array[j] = 1;
           continue;
         }
@@ -202,6 +233,8 @@ export class FloodView {
       fade.needsUpdate = true;
       pace.needsUpdate = true;
       if (changed) hits.needsUpdate = true;
+      if (launched) launch.needsUpdate = true;
+      this.blasts.length = 0;
       current.needsUpdate = true;
       this.geometry.setAttribute('position',current);
       this.geometry.setAttribute('previous',prev);

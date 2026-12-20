@@ -6,10 +6,12 @@ const tiles = [
   'shock', 'sound', 'wind', 'water',
   'ripple', 'cotton', 'feather', 'leaf',
   'jet', 'splash', 'bolt', 'bump', 'shadow',
+  'blade', 'ray', 'wake', 'flame', 'spark', 'sigil', 'orb', 'crater', 'smoke', 'blastRing', 'tracer', 'wave',
 ] as const;
 const COLS = 4, ROWS = Math.ceil(tiles.length / COLS), TILE = 160;
 type Tile = typeof tiles[number];
-const CAPACITY = 256;
+const CAPACITY = 512;
+let atlas: THREE.CanvasTexture | undefined;
 
 function artwork() {
   const canvas = document.createElement('canvas');
@@ -31,6 +33,91 @@ function artwork() {
     g.translate((i % COLS + .5) * TILE, (Math.floor(i / COLS) + .5) * TILE);
     g.scale(TILE / 204, TILE / 204);
     switch (tile) {
+      case 'ray':
+      case 'tracer':
+      case 'wake': {
+        const ray = tile === 'ray', wake = tile === 'wake';
+        const grad = g.createLinearGradient(-98,0,98,0);
+        const edge = ray ? '#004333' : wake ? '#842039' : '#873512';
+        const core = ray ? '#26ff98' : wake ? '#ff533d' : '#ffc433';
+        for (const sign of [-1,1]) {
+          grad.addColorStop(.5 + sign*.5, core+'00');
+          grad.addColorStop(.5 + sign*.26, edge+'76');
+          grad.addColorStop(.5 + sign*.17, edge);
+          grad.addColorStop(.5 + sign*.14, core);
+          grad.addColorStop(.5 + sign*.07, white);
+        }
+        g.fillStyle = grad;
+        g.fillRect(-99,-99,198,198);
+        break;
+      }
+      case 'blade':
+        draw(new Path2D('M-94 51 Q0 -144 94 51 Q0 -31 -94 51Z'), '#ff442a','#651333',9);
+        draw(new Path2D('M-85 40 Q0 -115 85 40 Q0 -65 -85 40Z'), '#fffadb','#ffc042',7);
+        for (const side of [-1,1]) {
+          g.save(); g.scale(side,1);
+          draw(new Path2D('M12 -57 L58 -77 39 -48 77 -55 49 -37Z'),'#ffe468','#992037',4);
+          g.restore();
+        }
+        break;
+      case 'flame': {
+        // 분사 방향은 그림의 위. 투명한 틈을 남겨 아래 무리가 보이게 한다.
+        draw(new Path2D('M-4 94 C-17 45 -74 34 -48 -18 L-32 9 Q-44 -40 -19 -76 L-10 -34 8 -94 Q15 -64 38 -40 L42 -68 C84 12 14 59 -4 94Z'), '#ff5315','#9e2222',7);
+        draw(new Path2D('M0 83 C-10 46 -44 22 -27 -4 L-13 19 4 -63 Q16 -8 32 -26 C47 12 12 37 0 83Z'), '#ffca20','#ff9321',6);
+        draw(new Path2D('M-2 74 L-12 12 1 22 7 -17 Q29 16 -2 74Z'),white,white,2);
+        break;
+      }
+      case 'spark':
+        draw(new Path2D('M0 -89 L16 -18 75 -29 29 4 42 48 5 24 -12 84 -19 27 -76 39 -36 -5 -68 -45 -17 -26Z'),white,'#ff8636',9);
+        break;
+      case 'sigil':
+        for(let j=0;j<8;j++) {
+          g.rotate(Math.PI/4);
+          const arc = new Path2D(); arc.arc(0,0,87,.063,.72);
+          line(arc,'#fff49b',3,'#723293');
+          draw(new Path2D('M79 0 L87 -5 95 0 87 5Z'),white,'#e29a27',2);
+        }
+        break;
+      case 'orb':
+        draw(new Path2D('M0 -87 Q20 -24 73 0 Q18 21 0 87 Q-18 21 -73 0 Q-20 -24 0 -87Z'),'#ffd448','#663383',12);
+        draw(new Path2D('M0 -44 L13 -12 42 0 13 12 0 44 -13 12 -42 0 -13 -12Z'),white,white,4);
+        break;
+      case 'crater': {
+        const heat = g.createRadialGradient(0,0,8,0,0,93);
+        heat.addColorStop(0,'#261627ce'); heat.addColorStop(.58,'#351b29de');
+        heat.addColorStop(.73,'#653132c8'); heat.addColorStop(1,'#7b332000');
+        g.fillStyle = heat;
+        g.fillRect(-95,-95,190,190);
+        for(let j=0;j<42;j++) {
+          g.rotate(2.4);
+          const d = 41 + 26*Math.sin(j*13);
+          g.fillStyle = j%4 ? '#311c27a8' : '#a74624b3';
+          g.beginPath(); g.ellipse(0,d,1+j%4,5+j%15,.22,0,Math.PI*2); g.fill();
+        }
+        break;
+      }
+      case 'smoke': {
+        for(let j=0;j<7;j++) {
+          const x = 38*Math.cos(j*2.4), y = 38*Math.sin(j*2.4);
+          const puff = g.createRadialGradient(x,y,4,x,y,53);
+          puff.addColorStop(0,'#f7ebcfaa'); puff.addColorStop(.68,'#6e53648c'); puff.addColorStop(1,'#3f374500');
+          g.fillStyle = puff;
+          g.fillRect(x-53,y-53,106,106);
+        }
+        break;
+      }
+      case 'blastRing':
+        for(let j=0;j<13;j++){
+          g.rotate(Math.PI*2/13);
+          draw(new Path2D('M-16 -70 Q0 -81 17 -70 L3 -67 0 -55 -4 -68Z'),white,'#ff9922',3);
+        }
+        break;
+      case 'wave':
+        for (let j=0;j<3;j++) {
+          const arc = new Path2D(); arc.arc(0,0,54+13*j,3.72,5.7);
+          line(arc, j===2 ? white : '#74eeff',5,'#176cb8');
+        }
+        break;
       case 'shadow': {
         const shade = g.createRadialGradient(0, 0, 28, 0, 0, 92);
         shade.addColorStop(0, '#211631');
@@ -128,7 +215,7 @@ export class RaidItemFx {
   private count = 0;
   private readonly mesh: THREE.Mesh;
 
-  constructor(root: THREE.Group) {
+  constructor(root: THREE.Object3D, order = 5) {
     const index: number[] = [];
     for(let i=0;i<CAPACITY*4;i+=4) index.push(i,i+1,i+2,i,i+2,i+3);
     this.geometry.setIndex(index);
@@ -136,13 +223,15 @@ export class RaidItemFx {
     this.geometry.setAttribute('uv',this.uv.setUsage(THREE.DynamicDrawUsage));
     this.geometry.setAttribute('color',this.tint.setUsage(THREE.DynamicDrawUsage));
     this.mesh = new THREE.Mesh(this.geometry,new THREE.MeshBasicMaterial({
-      map:artwork(), transparent:true, vertexColors:true, depthWrite:false, fog:false,
+      map:atlas ??= artwork(), transparent:true, vertexColors:true, depthWrite:false, fog:false,
     }));
-    this.mesh.renderOrder=5;
+    this.mesh.renderOrder=order;
     this.mesh.frustumCulled=false;
     this.mesh.visible=false;
     root.add(this.mesh);
   }
+
+  get remaining() { return CAPACITY - this.count; }
 
   put(tile: Tile, x: number, y: number, height: number, w: number, h: number, facing: number, alpha = 1) {
     if(alpha <= .01 || this.count >= CAPACITY)return;
