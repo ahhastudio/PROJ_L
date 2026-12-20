@@ -314,9 +314,9 @@ describe('Ricochet and Watchtower (raid archer companion)', () => {
 
 describe('Power Swing (raid sword companion)', () => {
   /** 검사 동료의 첫 n발을 쏘는 순간의 발사 위력(full)·폭을 모은다. */
-  const swings = (stats: PartyStats, n: number, sim = mk(7)) => {
+  const swings = (stats: PartyStats, n: number, sim = mk(7, 1000)) => {
     const out: { full: number; swing: number; giant?: number }[] = [];
-    for (let i = 0; i < 120 / DT && out.length < n && sim.outcome === 'ongoing'; i++) {
+    for (let i = 0; i < 400 / DT && out.length < n && sim.outcome === 'ongoing'; i++) {
       const es = sim.step(stats, DT);
       for (const e of es) {
         if (e.type !== 'launch' || e.cls !== 'sword') continue;
@@ -424,8 +424,8 @@ describe('Scorched Ground and Wildfire (raid mage companion)', () => {
     const { blast } = untilBlast(sim, companionMage({ raidScorch: 3 }));
     expect(sim.patches.length).toBeGreaterThanOrEqual(1);
     const q = sim.patches[0];
-    expect(q.x).toBeCloseTo(blast.x, 6);
-    expect(q.y).toBeCloseTo(blast.y, 6);
+    // at the blast, or 0.05 m in front of it when the blast is on a wall face
+    expect(Math.hypot(q.x - blast.x, q.y - blast.y)).toBeLessThanOrEqual(.05 + 1e-6);
     expect(q.radius).toBeCloseTo(blast.radius, 6);
     expect(q.dps).toBeCloseTo(0.25 * blast.full, 6);
     expect(q.left).toBeCloseTo(3, 6);
@@ -520,9 +520,9 @@ describe('Scorched Ground and Wildfire (raid mage companion)', () => {
   it('burn kill: one kill event with normal gold, even if a hit lands the same step', () => {
     const sim = mk(2);
     const stats = companionMage({ raidScorch: 3 }, 4);
-    const { blast } = untilBlast(sim, stats);
-    // 패치 근처의 몸들을 약하게 만들어 불과 계속 날아오는 불덩이가 같이 잡게 한다
-    for (const m of sim.monsters) if (m.alive && !m.boss && Math.hypot(m.wx - blast.x, m.wy - blast.y) < blast.radius * 3) m.hp = m.maxHp = 2 + (m.id % 3) * 4;
+    untilBlast(sim, stats);
+    // 모든 몸을 약하게 만들어 불과 계속 날아오는 불덩이(포탑처럼 한 줄로 날아온다)가 같이 잡게 한다
+    for (const m of sim.monsters) if (m.alive && !m.boss) m.hp = m.maxHp = 2 + (m.id % 3) * 4;
     const kills = new Map<number, Extract<SimEvent, { type: 'kill' }>[]>();
     let burnKills = 0, together = 0, gold = 0;
     for (let i = 0; i < 4 / DT && sim.outcome === 'ongoing'; i++) {
@@ -663,7 +663,8 @@ describe('Heavy Lullaby and Judgment (raid priest companion)', () => {
     const J = 0.12;
     // 동료 검사의 적중: 같은 씨앗의 두 판(심판 있음/없음)은 체력만 다르다. 단계 시작 때 영역 안이던 몸만 1.12배.
     {
-      const zone = { raidSlowRadius: 2 };
+      // 검사는 포탑처럼 한 줄로만 쏜다: 그 줄이 영역 안팎을 다 지나게 영역을 줄인다
+      const zone = { raidSlowRadius: 0.55 };
       const a = mk(3), b = mk(3);
       const sa = withPriest({ ...zone, raidJudgment: J }, ['sword']), sb = withPriest(zone, ['sword']);
       const radius = priestZone(sa, data).radius, p = a.positionOf('priest');

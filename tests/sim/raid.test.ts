@@ -41,6 +41,19 @@ const firstLeakLimit = N * (r.difficulty[0].leakShare ?? r.leakShare);
 const mk = (index: number, seed: number, over: { count?: number; map?: string; bearing?: number; mirror?: boolean } = {}) =>
   new RaidSim(data, index, seed, null, undefined, undefined, { count: N, ...over });
 const cellOf = (sim: RaidSim, x: number, y: number) => { const l = sim.grid.local(x, y); return sim.grid.index(l.x, l.d); };
+/** 동료(포탑처럼 한 방향으로 쏜다)를 몬스터 쪽으로 돌려 세운다 */
+const aimAt = (sim: RaidSim, m: { wx: number; wy: number }, key: ClassId = 'archer') => {
+  const p = sim.positionOf(key);
+  expect(sim.turn(key, Math.atan2(m.wx - p.x, m.wy - p.y))).toBe(true);
+};
+/** 동료가 바라보는 쪽 dist m 앞에 멈춘(죽지 않는) 몬스터 하나만 남긴다 */
+const ahead = (sim: RaidSim, dist: number, key: ClassId = 'archer') => {
+  const p = sim.positionOf(key), f = sim.facingOf(key), m = sim.monsters[0];
+  dist = Math.min(dist, sim.shotLimit(p.x, p.y, f) - 2);
+  sim.monsters.forEach((o, i) => { o.alive = i === 0; });
+  m.wx = p.x + Math.sin(f) * dist; m.wy = p.y + Math.cos(f) * dist; m.frozen = 1e9; m.hp = m.maxHp = 1e12; m.queued = false;
+  return m;
+};
 const launches = (es: SimEvent[]) => es.flatMap((e) => (e.type === 'launch' ? [e.cls] : []));
 
 describe('습격의 크기', () => {
@@ -189,14 +202,17 @@ describe('발사', () => {
   it('동료는 사거리 안에 적이 오면 자기 자리에서 스스로 쏜다', () => {
     const sim = mk(0, 1);
     const stats = mkStats(['sword', 'archer']);
+    sim.step(stats, DT);
     const post = sim.positionOf('archer');
+    ahead(sim, 60);
     const es: SimEvent[] = [];
     for (let i = 0; i < 25 / DT && launches(es).length === 0; i++) es.push(...sim.step(stats, DT));
     expect(launches(es)).toEqual(['archer']);
     const p = sim.projectiles[0];
     expect([p.ox, p.oy]).toEqual([post.x, post.y]);
     expect(Math.max(...sim.monsters.map((m) => r.companionRange.archer - Math.hypot(m.wx - p.ox, m.wy - p.oy)))).toBeGreaterThanOrEqual(0);
-    // 바라보는 쪽(집 바깥) 부채꼴 안의 적이라 조준 덤이 붙는다
+    // 바라보는 쪽으로 곧게 쏘고 조준 덤이 붙는다
+    expect(p.bearing).toBeCloseTo(sim.facingOf('archer'), 9);
     expect(p.power).toBeCloseTo(60 * b.minChargeMult * r.companionPower * r.aim.power, 6);
   });
 
@@ -271,8 +287,10 @@ describe('집 업그레이드', () => {
 
   it('망루가 있으면 동료가 더 자주 쏜다', () => {
     const count = (tower: number) => {
-      const sim = mk(3, 1);
-      return launches(run(sim, house({ tower }, ['sword', 'archer']), 8)).length;
+      const sim = mk(3, 1), stats = house({ tower }, ['sword', 'archer']);
+      sim.step(stats, DT);
+      ahead(sim, 60);
+      return launches(run(sim, stats, 8)).length;
     };
     expect(count(0.5)).toBeGreaterThan(count(1) * 1.6);
   });
@@ -330,6 +348,7 @@ describe('습격 미로', () => {
     for (let k = -3; k < 3 && !(wall > 6 && wall < 60); k += .01) { a = k; wall = sim.shotLimit(post.x, post.y, a); }
     sim.monsters.forEach((m, i) => { if (i > 1) m.alive = false; });
     for (const m of sim.monsters.slice(0, 2)) { m.wx = post.x + Math.sin(a) * (wall + 8); m.wy = post.y + Math.cos(a) * (wall + 8); m.frozen = 1e9; }
+    expect(sim.turn('archer', a)).toBe(true);
     const stats = mkStats(['sword', 'archer']);
     expect(launches(run(sim, stats, .7))).not.toContain('archer');
     const near = sim.monsters[1];
@@ -428,6 +447,7 @@ describe('자유 배치', () => {
     sim.monsters[1].alive = false;
     const f = at(sim, edge.x - 3, edge.d + 12);
     m.wx = f.wx; m.wy = f.wy; m.frozen = 1e9;
+    aimAt(sim, m);
     expect(launches(run(sim, mkStats(['sword', 'archer']), 2))).toContain('archer');
   });
 });

@@ -83,6 +83,7 @@ describe('소파 바리케이드', () => {
     expect(sim.placeAt('archer', ...spot(sim, 1, 35))).toBe(true);
     expect(sim.placeAt('sofa', ...spot(sim, 1, 41))).toBe(true);
     expect(sim.turn('sofa', ahead(sim))).toBe(true);
+    expect(sim.turn('archer', ahead(sim))).toBe(true);
     lone(sim, ...spot(sim, 1, 80));
     const me = sim.positionOf('archer');
     expect(sim.grid.raycast(me.x, me.y, ahead(sim), 100)).toBe(Infinity);

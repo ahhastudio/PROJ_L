@@ -49,7 +49,7 @@ import { REGIONS, playerLevel, regionName } from './sim/regions';
 import { applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidReady, setMain, tickRaid } from './sim/progress';
 import { projectileHeight, shotLife } from './sim/projectiles';
 import { Rng } from './sim/rng';
-import { RaidSim, companionRange } from './sim/raid';
+import { RaidSim, companionRange, priestZone } from './sim/raid';
 import { landmarkAchievements, raidStory } from './sim/landmark-events';
 import { KingOrder } from './ui/landmark-comic';
 import type { Comic } from './ui/comic';
@@ -62,7 +62,7 @@ import { RaidItemsView } from './render/raid-items';
 import { RaidScorchView } from './render/raid-scorch';
 import { RunSim, shotCorridorHalf } from './sim/run';
 import { GoldRate } from './sim/gold-rate';
-import { bladeWidth } from './sim/techniques';
+import { bladeWidth, skillReach } from './sim/techniques';
 import { Blessings, raidBlessing } from './sim/blessing';
 import { BlessingFx } from './render/blessing-fx';
 import { AUTO_FIRE_RATIO, MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from './sim/stats';
@@ -2131,8 +2131,16 @@ export class Game {
   /** key를 (x, y)에 facing으로 놓았을 때 땅에 그릴 조준 모양. 방향이 없는 것과 주인공은 null. */
   private arcOf(sim: RaidSim, key: Placeable, x: number, y: number, facing: number): Arc | null {
     const r = this.data.balance.raid, item = itemOf(key), cls = classOf(key);
-    if (cls) return cls === this.stats.main ? null
-      : { key, kind: 'keyhole', x, y, facing, near: r.aim.near, half: r.aim.half, range: companionRange(cls, this.stats, this.data), color: this.arcColor.set(this.data.balance.spectacle.colors[cls]).getHex() };
+    if (cls) {
+      if (cls === this.stats.main) return null;
+      const color = this.arcColor.set(this.data.balance.spectacle.colors[cls]).getHex();
+      // 성직자는 쏘지 않고 둘레를 느리게 한다
+      if (cls === 'priest') return { key, kind: 'cone', x, y, facing, half: Math.PI, range: priestZone(this.stats, this.data).radius, color };
+      // 포탑처럼 바라보는 쪽으로만 곧게 쏜다: 벽 앞까지, 기술 폭만큼(궁수는 얇은 한 줄)
+      const reach = Math.min(companionRange(cls, this.stats, this.data), sim.shotLimit(x, y, facing));
+      const width = cls === 'archer' ? .6 : 2 * skillReach(cls, this.stats);
+      return { key, kind: 'bar', x: x + Math.sin(facing) * reach / 2, y: y + Math.cos(facing) * reach / 2, along: facing, length: reach, width, color };
+    }
     if (item === 'fan') return { key, kind: 'cone', x, y, facing, half: r.items.fan.half, range: this.reachOf(key), color: 0x9fe6ff };
     if (item !== 'sofa') return null;
     const span = sim.sofaSpan(x, y, facing);
