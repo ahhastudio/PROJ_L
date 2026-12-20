@@ -147,8 +147,16 @@ describe('nodes.json 구조', () => {
       return v * mul;
     };
     expect(max('sword.halfWidth', 2)).toBeGreaterThanOrEqual(14);
-    expect(max('archer.halfWidth', 0.5)).toBeGreaterThanOrEqual(14);
+    expect(max('archer.halfWidth', 0.5)).toBeCloseTo(4.5, 6);
     expect(max('mage.radius', 5)).toBeGreaterThanOrEqual(14);
+  });
+
+  it('archer_wide는 Zigzag Flight: 번개 대신 흔들리는 화살의 폭을 0.4m씩 넓힌다', () => {
+    const n = nodes.find((x) => x.id === 'archer_wide')!;
+    expect(n.name).toBe('Zigzag Flight');
+    expect(n.desc).toBe('The arrow weaves as it flies. Hits 0.4 m wider on each side.');
+    expect(n.effects).toEqual([{ stat: 'archer.halfWidth', op: 'add', value: 0.4 }]);
+    expect([n.maxLevel, n.baseCost, n.costGrowth, n.pos]).toEqual([10, 300, 2.4, [5, -1]]);
   });
 
   it('모든 effect의 stat이 허용 목록에 있다', () => {

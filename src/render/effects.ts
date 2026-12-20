@@ -9,9 +9,6 @@ import { RelicFx } from './relic-fx';
 import { viewScale } from '../chase';
 import * as THREE from 'three';
 import { GAME_DATA } from '../sim/data';
-import { newProgress } from '../sim/progress';
-import { computeStats } from '../sim/stats';
-import { skillReach } from '../sim/techniques';
 import { toWorld } from '../sim/field';
 import { projectileHeight } from '../sim/projectiles';
 import { CLASS_ORDER, type ClassesData, type ClassId, type SpiritLevels, type Monster, type PartyStats, type Projectile, type ShotClass, type SimEvent, type SpectacleTuning } from '../sim/types';
@@ -31,15 +28,6 @@ import { fxTime, makeBlast, makeBlastCrown, makeWake, shapeTexture, type FxShape
 import { groundLight } from './ground-light';
 import type { BrokenProp } from './props';
 import type { World } from './world';
-
-// 스킬만 끝까지 올린 검기의 최종 반폭을 번개 궤적의 도달점으로 쓴다.
-const arrowRangeScale = (() => {
-  const progress = newProgress();
-  for (const n of GAME_DATA.nodes) progress.levels[n.id] = n.maxLevel;
-  const trained = computeStats(progress, GAME_DATA);
-  const base = GAME_DATA.classes.archer.halfWidth;
-  return (skillReach('sword', trained) - base) / Math.max(.01, trained.archer.halfWidth - base);
-})();
 
 const MAX_PARTICLES = 480;
 /** 기술 모양이 무기 끝에서 나가 보이게 sim 자리와의 차이를 줄여 가는 거리(m, 화면만). */
@@ -173,10 +161,9 @@ export class Effects {
   private priestHalfWidth = 3.5;
   /** 소품을 부수는 기술 폭(m): 검기·빛의 물결은 제 폭, 화살·파이어볼은 setBreakWidths. */
   private archerHalfWidth = 0.5;
-  // 한 줄의 판정 폭(p.width)은 분열 노드를 찍으면 줄어든다. 전체 폭으로 한 발의 궤적을 정한다.
+  /** 화살이 좌우로 흔들리는 폭(m): 실제 반폭(Zigzag Flight)과 같다. */
   get arrowSpan(): number {
-    const base = GAME_DATA.classes.archer.halfWidth;
-    return base + Math.max(0, this.archerHalfWidth - base) * arrowRangeScale;
+    return this.archerHalfWidth;
   }
   private mageHalfWidth = 0.5;
   private readonly tint = new THREE.Color();
@@ -660,7 +647,7 @@ export class Effects {
       const path = p.x;
       const advance = Math.max(0, p.d - v.lastD);
       if (p.cls === 'archer') {
-        const offset = arrowStroke(v, p, this.flightSpeed, this.tracking);
+        const offset = arrowStroke(v, p, this.flightSpeed, this.tracking, this.arrowSpan, this.clock);
         ox += Math.cos(p.bearing) * offset;
         oy -= Math.sin(p.bearing) * offset;
       }
