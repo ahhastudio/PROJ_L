@@ -173,13 +173,7 @@ export interface NodeDef {
   /** 첫 레벨부터 순서대로 적용할 고정 가격. 이후에는 원래 레벨의 가격 공식을 따른다. */
   earlyCosts?: number[];
   maxLevel: number; baseCost: number; costGrowth: number; effects: Effect[];
-  /** 그 레벨에 닿으면 한 번 더 붙는 보너스(레벨 1로 적용). desc는 툴팁에 쓰는 영어 한 줄. */
-  milestones?: NodeMilestone[];
 }
-export interface NodeMilestone { level: 5 | 10; effects: Effect[]; desc: string }
-export type ArcherMode = 'pierce' | 'multi';
-/** 궁수 노드 보너스가 바꾸는 화살 그림. */
-export interface ArcherLook { thick: boolean; tail: boolean; bigCharge: boolean; zigzag: number }
 /** 방위 구역. fromDeg~toDeg(도, 정북 0, 시계 방향). fromDeg는 포함, toDeg는 다음 구역 몫. */
 export interface SectorDef {
   id: string; name: string; fromDeg: number; toDeg: number; theme: string;
@@ -272,18 +266,8 @@ export interface PartyStats {
   /** ease: 넓어진 만큼 보통 몬스터 하나에 힘을 덜 쓴다(1 = 그대로) */
   sword: { power: number; halfWidth: number; keep: number; ease?: number;
     center?: number; distance?: number; expand?: number; draw?: number; crush?: number; pressure?: number };
-  /**
-   * mode: 지금 쏘는 타입(Spread Quiver 전에는 늘 pierce). merged: Over Yonder 5 + Spread Quiver로 두 타입이 합쳐졌다.
-   * arrows: Multishot 화살 수, fanDeg: 가운데에서 바깥 화살까지 각도(도), volley: 보조 화살 한 발 위력 = power × volley.
-   * speed·sway: 화살 속도·조준 흔들림 배율. critBurst: 치명타 별 반지름(m). bossPin: 보스에 박혀 지속 피해(초).
-   */
   archer: { power: number; halfWidth: number; pierceKeep: number; ease?: number;
-    /** 줄기 반폭·관통·ease: Pierce 갈래 노드(Pointy Tip·Zigzag Flight 등)를 뺀 값. 합쳐지기 전 Multishot 가벼운 화살이 쓴다. 없으면 위의 값. */
-    trunk?: { halfWidth: number; pierceKeep: number; ease: number };
-    crit?: number; draw?: number; crush?: number;
-    mode: ArcherMode; merged: boolean; arrows: number; fanDeg: number; volley: number; focus: number; homing: number; ricochet: number;
-    speed: number; sway: number; firstCrit: boolean; smallKeep: number; killRefund: number; afterimage: number;
-    critBurst: number; critStreak: number; structureBreak: number; bossPin: number; heavyCenter: boolean; look: ArcherLook };
+    crit?: number; draw?: number; crush?: number };
   mage: { power: number; halfWidth: number; radius: number; cost: number;
     chain?: number; rim?: number; split?: number; fragments?: number; burn?: number };
   priest: PriestStats;
@@ -345,11 +329,7 @@ export interface Monster {
 }
 /** d·x는 발사 기준 좌표. ox·oy·bearing은 그 좌표계(발사 지점과 방위). */
 export interface Projectile {
-  extra?: 'moon' | 'echo' | 'volley' | 'ricochet';
-  /** Multishot: 가운데에서 벌어진 좌우 기울기(옆 m / 앞 m). 조향에 더해진다. */
-  spread?: number;
-  /** Multishot 화살: 합쳐지기 전에는 관통 비용 2배, Pierce 갈래 보너스 없음 */
-  light?: boolean;
+  extra?: 'moon' | 'echo';
   /** 한 발에서 갈라진 판정이 공유하는 화면상의 기술 ID. */
   visualId?: number;
   seed?: number; width?: number;
@@ -372,10 +352,6 @@ export interface Projectile {
   union?: UnionSpec;
   /** 빛의 물결이 때렸지만 쓰러뜨리지 못하고 지나친 몬스터 id(두 번 때리지 않게) */
   passed?: Set<number>;
-  /** 궁수 화살이 이미 한 번 맞혔다(Straight Feathers 10: 첫 피해는 치명타) */
-  struck?: boolean;
-  /** 이 d에서 끝난다(튕긴 화살) */
-  until?: number;
 }
 /** 기술이 땅에 닿았다 / 하늘로 날아갔다. */
 export type ProjEndReason = 'ground' | 'sky' | 'terrain';
@@ -402,18 +378,10 @@ export type SimEvent =
   | { type: 'item'; item: ItemId; /** 몇 번째 복사본 */ n?: number; act: 'shot' | 'ring' | 'blast'; x: number; y: number; tx?: number; ty?: number; t?: number; radius?: number }
   | { type: 'raidBreach' }
   | { type: 'sealBlocked' }
-  /** 궁수 화살이 튕겼다: (fromD, fromX)에서 (toD, toX)까지 곧게 난다(to는 날 길의 끝, 표적을 지난다) */
-  | { type: 'ricochet'; projId: number; fromD: number; fromX: number; toD: number; toX: number }
-  /** 궁수 화살이 보스에 박혀 time초 동안 지속 피해 */
-  | { type: 'pin'; monsterId: number; time: number }
   | { type: 'finished' };
 /** ox·oy: 발사 지점 세계 좌표, bearing: 방위(라디안, 흔들림 반영 후), chargeRatio: 0..1, pitch: 높낮이(라디안, 0 수평, 위 +) */
 /** boost: 유물이 더하는 발사 위력 배율(없으면 1) */
-export interface Launch {
-  auto?: boolean;
-  /** 동료가 쏜 한 방: 궁수 유형(Multishot/Pierce)과 노드 5·10레벨 보너스 없이 평범한 관통 화살 */
-  companion?: boolean;
-  ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; boost?: number; shotNo?: number; }
+export interface Launch { auto?: boolean; ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; boost?: number; shotNo?: number; }
 export interface RunResult { distance: number; /** 쏜 방위(라디안) */ bearing?: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; /** 그중 일반 몬스터가 아닌 대상의 골드 */ specialGold?: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
 export interface Progress {
   population?: import('./population').PopulationSave;
@@ -441,8 +409,6 @@ export interface Progress {
   landmarksDone: string[];
   /** 플레이어가 고른 주인공 */
   main: ClassId;
-  /** 고른 궁수 타입(없으면 pierce). Spread Quiver 전에는 multi여도 pierce로 쏜다. */
-  archerMode?: ArcherMode;
   /** 직업별 남은 합동 쿨타임(초, 0이면 준비됨) */
   cooldowns: Record<ClassId, number>;
   /** 합동기 긴 포즈 연출을 이미 봤나(처음 한 번만 길게) */

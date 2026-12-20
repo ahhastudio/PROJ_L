@@ -47,7 +47,7 @@ describe('layoutNodes', () => {
     expect(exits).toHaveLength(6);
     const visited = new Set<string>();
     for (const [id, ax, ay, x, y, count] of [
-      ['sword_root', 0, -1, 0, -3, 13], ['archer_unlock', 1, 0, 2, 0, 17],
+      ['sword_root', 0, -1, 0, -3, 13], ['archer_unlock', 1, 0, 2, 0, 14],
       ['mage_unlock', 0, 1, 0, 2, 14], ['priest_unlock', -1, 0, -2, 0, 12],
       ['combo', 1, -1, 2, -2, 8], ['house', -1, 2, -2, 3, 15],
     ] as const) {
@@ -248,31 +248,13 @@ describe('describeEffects', () => {
     expect(describeEffects(node('sword_edge'), 1)).toEqual(['Blade power ×1.15 → ×1.32']);
   });
   it('퍼센트·미터 단위', () => {
-    expect(describeEffects(node('archer_keep'), 0)[0]).toBe('Power kept when piercing +0% → +4.2%');
+    expect(describeEffects(node('archer_keep'), 0)).toEqual(['Power kept when piercing +0% → +4%']);
     expect(describeEffects(node('sword_wide'), 0)).toEqual(['Blade width +0m → +1m']);
   });
   it('해금·자동 발사', () => {
     expect(describeEffects(node('archer_unlock'), 0)).toEqual(['Archer joins (no → yes)']);
     expect(describeEffects(node('archer_unlock'), 1)).toEqual(['Archer joins (max)']);
     expect(describeEffects(node('lazy_autofire'), 0)).toEqual(['Auto fire (off → on)']);
-  });
-  it('5·10레벨 보너스: 다음 보너스까지 남은 레벨, 달성한 것은 체크', () => {
-    const at3 = describeEffects(node('archer_power'), 3);
-    expect(at3).toContain('2 more levels: Arrows fly 20% faster');
-    expect(at3).toContain('Lv 10: Thicker arrows that hit a little wider');
-    expect(describeEffects(node('archer_power'), 4)).toContain('1 more level: Arrows fly 20% faster');
-    const at6 = describeEffects(node('archer_power'), 6);
-    expect(at6).toContain('✓ Lv 5: Arrows fly 20% faster');
-    expect(at6).toContain('4 more levels: Thicker arrows that hit a little wider');
-    const at10 = describeEffects(node('archer_power'), 10);
-    expect(at10.slice(-2)).toEqual(['✓ Lv 5: Arrows fly 20% faster', '✓ Lv 10: Thicker arrows that hit a little wider']);
-  });
-  it('보너스가 없는 노드는 효과 줄만', () => {
-    expect(describeEffects(node('sword_root'), 3)).toHaveLength(1);
-  });
-  it('궁수 폭·보스 피해 줄은 새 이름', () => {
-    expect(describeEffects(node('archer_wide'), 0)[0]).toMatch(/^Zigzag Flight/);
-    expect(describeEffects(node('archer_breaker'), 0)[0]).toMatch(/^Siege Arrow/);
   });
 });
 

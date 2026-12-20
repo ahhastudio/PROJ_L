@@ -106,7 +106,6 @@ export function buildHudView(s: HudState, data: GameData): HudView {
     teamName: s.joined?.length ? findUnion([s.stats.main, ...s.joined], data)?.name : undefined,
     fastForward: s.mode === 'run' && s.run ? s.run.fastForward : 1,
     aim: aimState(s.pitch ?? 0, data.balance.camera),
-    archerType: s.stats.archer.merged ? 'both' : s.stats.archer.mode,
   };
 }
 

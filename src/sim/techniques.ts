@@ -1,7 +1,7 @@
 import type { ClassId, PartyStats, Projectile } from './types';
 
 export function shotSpeed(p: Projectile, s: PartyStats): number {
-  return s.flightSpeed * (p.union?.move?.speed ?? 1) * (p.cls === 'archer' ? s.archer.speed ?? 1 : 1);
+  return s.flightSpeed * (p.union?.move?.speed ?? 1);
 }
 
 export function bladeWidth(s: PartyStats, d: number): number {

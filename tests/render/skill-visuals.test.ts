@@ -5,8 +5,7 @@ import { beastPhase } from '../../src/beast-phase';
 import { CLASS_ORDER } from '../../src/sim/types';
 import { CameraRig } from '../../src/render/camera';
 import type { Stage } from '../../src/render/scene';
-import { MAKERS, arrowStraight, arrowStroke, makePinnedArrow, bindEnergy, flightEnergy, setArrowTail, setArrowWidth, setWaveScale } from '../../src/render/skill-visuals';
-import type { Projectile } from '../../src/sim/types';
+import { MAKERS, bindEnergy, flightEnergy, setArrowWidth, setWaveScale } from '../../src/render/skill-visuals';
 import { makeBlast } from '../../src/render/toon-fx';
 import { makeUnionBody } from '../../src/render/union-bodies';
 import { GAME_DATA } from '../../src/sim/data';
@@ -146,54 +145,8 @@ describe('공격 이펙트', () => {
     expect(v.height).toBe(height);
   });
 
-  it('화살에는 번개 꼬리와 방전이 없고 칠한 재질은 화살촉 하나다', () => {
-    const v = MAKERS.archer();
-    const painted = v.group.getObjectsByProperty('isMesh', true)
-      .filter(o => (o as THREE.Mesh).material instanceof THREE.ShaderMaterial) as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[];
-    expect(painted).toHaveLength(1);
-    expect(painted.some(o => o.material.uniforms.uPath || o.material.uniforms.uReach)).toBe(false);
-    // 꼬리는 짧은 깃털 잔상: 화살촉과 함께 꺾이도록 화살 안에 있다.
-    expect(v.anim[1].children.length).toBeGreaterThan(1);
-  });
-
-  it('화살의 좌우 흔들림 폭은 span 인자를 따른다', () => {
-    for (const span of [0.8, 2]) {
-      const v = MAKERS.archer();
-      const p = { d: 0, x: 0, slope: 0 } as Projectile;
-      let widest = 0;
-      for (let i = 0; i < 60; i++) {
-        p.d = i * 0.5;
-        widest = Math.max(widest, Math.abs(arrowStroke(v, p, 60, false, span, i * 0.2)));
-      }
-      expect(widest).toBeCloseTo(span);
-    }
-  });
-
-  it('곧게 나는 보조 화살은 흔들림 없이 촉이 정면을 본다', () => {
-    const v = MAKERS.archer();
-    const p = { d: 0, x: 0, slope: 0 } as Projectile;
-    for (let i = 0; i < 6; i++) { p.d = i; arrowStroke(v, p, 60, false, 1, i * 0.2); }
-    expect(v.anim[1].rotation.y).not.toBe(0);
-    expect(arrowStraight(v, { d: 7, x: 3, lane: 2.5, slope: 0 } as Projectile)).toBeCloseTo(-0.5);
-    expect(v.anim[1].rotation.y).toBe(0);
-  });
-
-  it('굵은 화살은 1.4배 굵고 매 깃털 꼬리는 기본 꼬리를 바꾼다', () => {
-    const v = MAKERS.archer();
-    setArrowWidth(v, 0.5, true);
-    expect(v.anim[1].scale.x).toBeCloseTo(1.4);
-    setArrowWidth(v, 0.5);
-    expect(v.anim[1].scale.x).toBe(1);
-    const [feather, hawk] = [v.anim[2], v.anim[3]];
-    expect([feather.visible, hawk.visible]).toEqual([true, false]);
-    setArrowTail(v, true);
-    expect([feather.visible, hawk.visible]).toEqual([false, true]);
-    setArrowTail(v, false);
-    expect([feather.visible, hawk.visible]).toEqual([true, false]);
-  });
-
   it('화살, 불덩이, 폭발은 가려짐을 검사하되 잉크 후처리에 깊이를 남기지 않는다', () => {
-    for (const obj of [MAKERS.archer().group, makePinnedArrow(), MAKERS.mage().group, makeBlast().ball]) {
+    for (const obj of [MAKERS.archer().group, MAKERS.mage().group, makeBlast().ball]) {
       obj.traverse((child) => {
         if (!(child instanceof THREE.Mesh)) return;
         expect(child.material.depthTest).toBe(true);

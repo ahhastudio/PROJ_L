@@ -9,9 +9,12 @@ import { RelicFx } from './relic-fx';
 import { viewScale } from '../chase';
 import * as THREE from 'three';
 import { GAME_DATA } from '../sim/data';
+import { newProgress } from '../sim/progress';
+import { computeStats } from '../sim/stats';
+import { skillReach } from '../sim/techniques';
 import { toWorld } from '../sim/field';
 import { projectileHeight } from '../sim/projectiles';
-import { CLASS_ORDER, type ArcherLook, type ClassesData, type ClassId, type SpiritLevels, type Monster, type PartyStats, type Projectile, type ShotClass, type SimEvent, type SpectacleTuning } from '../sim/types';
+import { CLASS_ORDER, type ClassesData, type ClassId, type SpiritLevels, type Monster, type PartyStats, type Projectile, type ShotClass, type SimEvent, type SpectacleTuning } from '../sim/types';
 import { KillChain, MAX_TIER, destructionFx, launchBlend, newDestructionFx } from '../spectacle';
 import type { CameraRig } from './camera';
 import { Debris, type Fragment } from './debris';
@@ -21,7 +24,7 @@ import type { BeastPack } from './beasts';
 import { SpiritFusion } from './spirit-fusion';
 import { frameGateApproach } from './castle-breach';
 import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE } from '../beast-phase';
-import { MAKERS, animateRush, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStraight, arrowStroke, makePinnedArrow, setArrowTail, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, animateRush, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import { fxTime, makeBlast, makeBlastCrown, makeWake, shapeTexture, type FxShape } from './toon-fx';
@@ -29,14 +32,14 @@ import { groundLight } from './ground-light';
 import type { BrokenProp } from './props';
 import type { World } from './world';
 
-/** Zigzag Flight 5레벨(look.zigzag)마다 화살이 흔들리는 폭이 실제 반폭보다 커지는 몫. */
-const ZIGZAG_SPAN_STEP = .25;
-/** 보조 화살(Multishot 옆 화살·튕긴 화살)의 크기 배율. */
-const SIDE_ARROW_SCALE = .7;
-/** 풀차지 화살(look.bigCharge)의 크기 배율. */
-const BIG_CHARGE_SCALE = 1.3;
-/** 동시에 보이는 박힌 화살 수. */
-const MAX_PINS = 6;
+// 스킬만 끝까지 올린 검기의 최종 반폭을 번개 궤적의 도달점으로 쓴다.
+const arrowRangeScale = (() => {
+  const progress = newProgress();
+  for (const n of GAME_DATA.nodes) progress.levels[n.id] = n.maxLevel;
+  const trained = computeStats(progress, GAME_DATA);
+  const base = GAME_DATA.classes.archer.halfWidth;
+  return (skillReach('sword', trained) - base) / Math.max(.01, trained.archer.halfWidth - base);
+})();
 
 const MAX_PARTICLES = 480;
 /** 기술 모양이 무기 끝에서 나가 보이게 sim 자리와의 차이를 줄여 가는 거리(m, 화면만). */
@@ -170,13 +173,10 @@ export class Effects {
   private priestHalfWidth = 3.5;
   /** 소품을 부수는 기술 폭(m): 검기·빛의 물결은 제 폭, 화살·파이어볼은 setBreakWidths. */
   private archerHalfWidth = 0.5;
-  /** 화살 겉모습(능력치 archer.look). */
-  private archerLook: ArcherLook = { thick: false, tail: false, bigCharge: false, zigzag: 0 };
-  /** 보스에 박힌 화살: 남은 시간(초)이 다하거나 보스가 사라지면 거둔다. */
-  private readonly pins: { group: THREE.Group; monsterId: number; left: number; side: number }[] = [];
-  /** 화살이 좌우로 흔들리는 폭(m): 실제 반폭, Zigzag Flight 5레벨이면 한 단계 크게. */
+  // 한 줄의 판정 폭(p.width)은 분열 노드를 찍으면 줄어든다. 전체 폭으로 한 발의 궤적을 정한다.
   get arrowSpan(): number {
-    return this.archerHalfWidth * (1 + ZIGZAG_SPAN_STEP * Math.max(0, this.archerLook.zigzag));
+    const base = GAME_DATA.classes.archer.halfWidth;
+    return base + Math.max(0, this.archerHalfWidth - base) * arrowRangeScale;
   }
   private mageHalfWidth = 0.5;
   private readonly tint = new THREE.Color();
@@ -325,11 +325,6 @@ export class Effects {
   }
 
   private might: Record<ClassId, number> = { sword: 1, archer: 1, mage: 1, priest: 1 };
-
-  /** 화살 겉모습: 굵기, 매 깃털 꼬리, 풀차지 크기, 흔들림 폭 단계. */
-  setArcherLook(look: ArcherLook): void {
-    this.archerLook = { ...look };
-  }
 
   /** 힘 업그레이드만큼 기술을 크게 보인다. */
   setMight(s: Pick<PartyStats, ClassId>, base: Pick<ClassesData, ClassId>): void {
@@ -521,12 +516,6 @@ export class Effects {
         this.burst(w.wx, w.wy, y, 16, col, { speed: 4, life: 0.6, size: 0.5 });
         return;
       }
-      case 'ricochet':
-        this.ricochetSpark(e, projectiles);
-        return;
-      case 'pin':
-        this.pin(e.monsterId, e.time);
-        return;
       case 'sanctuary':
         this.sanctuaryReach = e.reach;
         this.sanctuaryT = 0;
@@ -577,10 +566,7 @@ export class Effects {
         v.yaw = 0; v.lastLane = p.x; if (v.bolt) v.bolt.index = -1;
         this.visuals.set(visualId, v);
         v.group.scale.setScalar(size);
-        if (p.cls === 'archer') {
-          setArrowWidth(v, p.width ?? this.archerHalfWidth, this.archerLook.thick);
-          setArrowTail(v, this.archerLook.tail);
-        }
+        if (p.cls === 'archer') setArrowWidth(v, p.width ?? this.archerHalfWidth);
         if (p.union) {
           if (v.beamTail) v.beamTail.value = 1;
           setUnionArms(v, p.union.members);
@@ -617,7 +603,7 @@ export class Effects {
         // 시야가 멀어질 때 카메라 보정·공격력·폭 강화가 서로 곱해져 화면을 덮지 않게 한다.
         const heat = p.cls === 'mage' ? 1 + .42 * (might - 1) * (view - 1) / 1.4 : 1;
         const scale = size * Math.sqrt(view * might) * heat;
-        v.group.scale.setScalar(scale * (p.cls === 'archer' ? this.arrowScale(p, mode) : 1));
+        v.group.scale.setScalar(scale);
       }
       if (p.cls === 'union') {
         v.grown! += ((p.grown ?? 0) - v.grown!) * 0.15;
@@ -674,7 +660,7 @@ export class Effects {
       const path = p.x;
       const advance = Math.max(0, p.d - v.lastD);
       if (p.cls === 'archer') {
-        const offset = sideArrow(p) ? arrowStraight(v, p) : arrowStroke(v, p, this.flightSpeed, this.tracking, this.arrowSpan, this.clock);
+        const offset = arrowStroke(v, p, this.flightSpeed, this.tracking);
         ox += Math.cos(p.bearing) * offset;
         oy -= Math.sin(p.bearing) * offset;
       }
@@ -706,9 +692,7 @@ export class Effects {
       (lm.material as THREE.MeshBasicMaterial).opacity = (p.extra ? .09 : p.cls === 'union' || isWave(p.cls) ? .2 : .34) * lit.strength * glow;
       v.group.rotation.order = 'YXZ';
       v.group.rotation.x = Math.atan(p.slope);
-      // 풀차지 화살(look.bigCharge)은 지나간 길에 바람 자국을 남긴다.
-      const windy = v.cls === 'archer' && this.bigArrow(p, mode);
-      if ((v.cls !== 'archer' || windy) && (energy === 1 || Math.random() < glow)) this.trail(v, p);
+      if (v.cls !== 'archer' && (energy === 1 || Math.random() < glow)) this.trail(v, p);
       v.wx = w.wx; v.wy = w.wy; v.bearing = p.bearing;
       // 추적 중에는 본체의 잔류 먼지만 그린다.
       if (!this.tracking && !p.extra && h + lift < 3.5 && p.d > v.lastD) {
@@ -842,66 +826,6 @@ export class Effects {
     return projectiles.find((x) => x.id === projId) ?? this.frames.get(projId);
   }
 
-  /** 풀차지로 쏜 가운데 화살인가(추적 시점은 풀차지에서만 쓴다). look.bigCharge가 있어야 크게 보인다. */
-  private bigArrow(p: Projectile, mode: 'normal' | 'yard' | 'follow'): boolean {
-    return this.archerLook.bigCharge && mode === 'follow' && !p.extra;
-  }
-
-  /** 화살 크기 배율: 보조 화살은 작게, look.bigCharge의 풀차지 화살은 크게. */
-  private arrowScale(p: Projectile, mode: 'normal' | 'yard' | 'follow'): number {
-    return sideArrow(p) ? SIDE_ARROW_SCALE : this.bigArrow(p, mode) ? BIG_CHARGE_SCALE : 1;
-  }
-
-  /** 튕긴 화살이 나가는 자리에 작은 불꽃. */
-  private ricochetSpark(e: Extract<SimEvent, { type: 'ricochet' }>, projectiles: Projectile[]): void {
-    if (this.burstBudget <= 0) return;
-    const f = this.frameOf(e.projId, projectiles);
-    if (!f) return;
-    this.burstBudget--;
-    const p = projectiles.find((x) => x.id === e.projId);
-    const w = toWorld(e.fromD, e.fromX, f.ox, f.oy, f.bearing);
-    const y = p ? Math.max(.3, 1.2 + projectileHeight(p, e.fromD) - p.h0) : 1.2;
-    this.burst(w.wx, w.wy, y, 6, 0xfff1b0, { speed: 5, life: .2, size: .22, flash: .9 });
-  }
-
-  /** 보스에 박힌 화살을 time초 동안 보인다. 가장 오래된 것부터 다시 쓴다. */
-  private pin(monsterId: number, time: number): void {
-    if (!(time > 0) || !this.monsters?.monsterAt(monsterId, this.spot)) return;
-    let pin = this.pins.find((x) => x.left <= 0);
-    if (!pin && this.pins.length < MAX_PINS) {
-      pin = { group: makePinnedArrow(), monsterId, left: 0, side: 0 };
-      this.stage.origin.add(pin.group);
-      this.pins.push(pin);
-    }
-    pin ??= this.pins.reduce((a, b) => (a.left <= b.left ? a : b));
-    pin.monsterId = monsterId;
-    pin.left = time;
-    pin.side = Math.random() * 2 - 1;
-    pin.group.rotation.set(0, 0, 0);
-    this.placePin(pin);
-  }
-
-  /** 박힌 화살을 보스 몸통 앞면(쏜 쪽)에 붙인다. 보스가 없거나 쓰러졌으면 거둔다. */
-  private placePin(pin: { group: THREE.Group; monsterId: number; left: number; side: number }): void {
-    const m = pin.left > 0 ? this.monsters?.monsterAt(pin.monsterId, this.spot) : undefined;
-    if (!m || !m.alive) { pin.left = 0; pin.group.visible = false; return; }
-    pin.group.visible = true;
-    const r = Math.min(m.radius, 4) * .8;
-    const back = this.lastBearing, side = back + Math.PI / 2;
-    // 방위 0은 북(+y), 시계 방향: 쏜 쪽(뒤)으로 반지름만큼, 옆으로 조금 흩는다.
-    const wx = this.spot.wx - Math.sin(back) * r + Math.sin(side) * pin.side * r * .5;
-    const wy = this.spot.wy - Math.cos(back) * r + Math.cos(side) * pin.side * r * .5;
-    this.stage.place(pin.group, wx, wy, this.spot.h + monsterMidY(m) + pin.side * .3, back);
-  }
-
-  private updatePins(dt: number): void {
-    for (const pin of this.pins) {
-      if (pin.left <= 0) continue;
-      pin.left -= dt;
-      this.placePin(pin);
-    }
-  }
-
   /**
    * 합동기 포즈: 용사 (wx, wy) 뒤에서 직업 색 연기가 뭉게뭉게 솟는다. strength 0..1(처음 터질 때 1, 이어지는 동안 작게).
    */
@@ -1010,7 +934,6 @@ export class Effects {
     this.pulseBudget = beasts ? 0 : PULSE_BUDGET;
     this.chain.update(dt);
     this.relicFx?.update(dt);
-    this.updatePins(dt);
     this.updatePops(this.blobs, dt);
     this.updatePops(this.rings, dt);
     this.time += dt;
@@ -1633,11 +1556,6 @@ export class Effects {
 
 
 /** 몬스터 몸 가운데쯤 높이(반경으로 어림). */
-/** Multishot 옆 화살과 튕긴 화살: 흔들리지 않고 곧게, 작게 난다. */
-function sideArrow(p: Projectile): boolean {
-  return p.extra === 'volley' || p.extra === 'ricochet';
-}
-
 function monsterMidY(m: Monster): number {
   return 0.4 + m.radius * 1.3;
 }

@@ -1,5 +1,4 @@
 import { RETIRED_NODES } from '../sim/retired-nodes';
-import { ARCHER_NODES_MARKER, migrateArcher } from './archer-migrate';
 import { normalizeKey } from '../sim/instances';
 import { cleanLandmarkLog } from '../sim/landmark-events';
 import { regionsOf } from '../sim/regions';
@@ -62,7 +61,7 @@ export class OwnedKV implements KV {
 
 export function saveProgress(kv: KV, p: Progress): void {
   try {
-    kv.setItem(SAVE_KEY, JSON.stringify({ ...p, archerNodes: ARCHER_NODES_MARKER }));
+    kv.setItem(SAVE_KEY, JSON.stringify(p));
   } catch {
     // 저장 실패는 무시한다.
   }
@@ -143,26 +142,23 @@ function parse(raw: string, data: GameData): Progress {
   if (!isPlainObject(o) || o.version !== 1) throw new BadSave();
   if (!isPlainObject(o.levels)) throw new BadSave();
 
-  // 합쳐진 궁수 노드는 쓴 골드로 환산한다(_ii 이동 규칙보다 먼저)
-  const archer = migrateArcher(o.levels, data, o.archerNodes);
-  const saved = archer.levels;
   const levels: Record<string, number> = {};
   for (const def of data.nodes) {
-    if (!Object.prototype.hasOwnProperty.call(saved, def.id)) continue;
-    const value = saved[def.id];
+    if (!Object.prototype.hasOwnProperty.call(o.levels, def.id)) continue;
+    const value = (o.levels as Record<string, unknown>)[def.id];
     levels[def.id] = typeof value === 'number' ? cleanInt(value, def.maxLevel) : 0;
   }
   // 10레벨이 넘던 노드는 둘로 나눴다(id_ii가 뒷부분). 예전 저장의 넘친 레벨은 뒷부분으로 옮긴다.
   for (const def of data.nodes) {
-    if (!def.id.endsWith('_ii') || Object.prototype.hasOwnProperty.call(saved, def.id)) continue;
+    if (!def.id.endsWith('_ii') || Object.prototype.hasOwnProperty.call(o.levels, def.id)) continue;
     const first = data.nodes.find(n => n.id === def.id.slice(0, -3));
-    const old = first && saved[first.id];
+    const old = first && (o.levels as Record<string, unknown>)[first.id];
     if (!first || typeof old !== 'number') continue;
     const over = cleanInt(Math.max(0, cleanNumber(old) - first.maxLevel));
     if (over > 0) levels[def.id] = Math.min(def.maxLevel, over);
   }
   // 없앤 노드에 쓴 골드는 돌려준다(돌려준 뒤 저장하면 그 노드는 사라지므로 한 번만)
-  let refund = archer.refund;
+  let refund = 0;
   for (const r of RETIRED_NODES) {
     const value = (o.levels as Record<string, unknown>)[r.id];
     if (typeof value !== 'number' || !Object.prototype.hasOwnProperty.call(o.levels, r.id)) continue;
@@ -198,7 +194,6 @@ function parse(raw: string, data: GameData): Progress {
     foePending: typeof o.foePending === 'string' && o.foePending in data.balance.foes ? (o.foePending as FoeId) : null,
     landmarksDone: cleanLandmarks(o.landmarksDone, data),
     main: CLASS_ORDER.includes(o.main as ClassId) ? (o.main as ClassId) : 'sword',
-    ...(o.archerMode === 'multi' || o.archerMode === 'pierce' ? { archerMode: o.archerMode } : {}),
     cooldowns: cleanCooldowns(o.cooldowns, data.balance.union.cooldown),
     unionSeen: cleanBool(o.unionSeen),
     // 예전 저장: 습격을 이긴 적이 있으면 치른 것으로 본다

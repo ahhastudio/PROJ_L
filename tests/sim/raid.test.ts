@@ -3,7 +3,6 @@ import { GAME_DATA } from '../../src/sim/data';
 import { RaidSim, raidSize } from '../../src/sim/raid';
 import { monsterGold, monsterHp } from '../../src/sim/spawn';
 import type { ClassId, Monster, PartyStats, SimEvent } from '../../src/sim/types';
-import { ARCHER_DEFAULTS } from '../../src/sim/stats';
 
 const data = GAME_DATA;
 const b = data.balance;
@@ -21,7 +20,7 @@ function mkStats(active: ClassId[], over: Partial<PartyStats> = {}): PartyStats 
   return {
     active, main: 'sword', chargeTime: 1.5, sway: 0, flightSpeed: 1000, goldMult: 1, autoFire: false,
     sword: { power: 30, halfWidth: 2.5, keep: 0 },
-    archer: { ...ARCHER_DEFAULTS, power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
+    archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 2, radius: 4, cost: 6 },
     priest: { power: 100, halfWidth: 3 },
     union: { power: 1, cooldownMult: 1 },

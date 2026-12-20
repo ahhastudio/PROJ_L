@@ -2,7 +2,7 @@ import { recordLandmarks } from './landmark-events';
 import { applyRegionClears, regionsOf } from './regions';
 import type { Rng } from './rng';
 import { computeStats } from './stats';
-import type { ArcherMode, ClassId, FoeId, GameData, NodeDef, Progress, RunResult, WonderId } from './types';
+import type { ClassId, FoeId, GameData, NodeDef, Progress, RunResult, WonderId } from './types';
 import { relicCostMult } from './relics';
 
 export function newProgress(): Progress {
@@ -156,16 +156,4 @@ export function setMain(p: Progress, cls: ClassId, data: GameData): boolean {
   if (!canBeMain(p, cls, data)) return false;
   p.main = cls;
   return true;
-}
-
-/** 궁수 타입을 고른다. Spread Quiver를 찍기 전에는 Multishot을 고를 수 없다(p를 건드리지 않고 false). */
-export function setArcherMode(p: Progress, mode: ArcherMode, data: GameData): boolean {
-  if (mode === 'multi' && !hasMultishot(p, data)) return false;
-  p.archerMode = mode;
-  return true;
-}
-
-/** Spread Quiver(archer.multi)를 샀는가. */
-export function hasMultishot(p: Progress, data: GameData): boolean {
-  return data.nodes.some((n) => (p.levels[n.id] ?? 0) >= 1 && n.effects.some((e) => e.stat === 'archer.multi'));
 }

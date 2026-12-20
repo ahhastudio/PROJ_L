@@ -39,22 +39,6 @@ describe('영웅 상태표', () => {
     expect(card(cards, 'sword').rows[0].next).toBeUndefined();
   });
 
-  it('궁수 카드: Type 줄, Multishot을 열면 Arrows·Fan 줄', () => {
-    const labels = (levels: Record<string, number>, extra = {}) =>
-      card(heroSheet({ ...at(levels), ...extra }, GAME_DATA), 'archer').rows;
-    const before = labels({ archer_unlock: 1 });
-    expect(before.map((r) => r.label)).toContain('Type');
-    expect(before.map((r) => r.label)).not.toContain('Arrows');
-    expect(before.map((r) => r.label)).toContain('Siege Arrow');
-    expect(sheetValue('type', before.find((r) => r.label === 'Type')!.now)).toBe('Pierce');
-    const multi = labels({ archer_unlock: 1, archer_multi: 1 }, { archerMode: 'multi' });
-    expect(sheetValue('type', multi.find((r) => r.label === 'Type')!.now)).toBe('Multishot');
-    expect(multi.find((r) => r.label === 'Arrows')).toMatchObject({ unit: 'count', now: 3 });
-    expect(multi.find((r) => r.label === 'Fan')).toMatchObject({ unit: 'deg', now: 12 });
-    const both = labels({ archer_unlock: 1, archer_multi: 1, archer_final: 5 });
-    expect(sheetValue('type', both.find((r) => r.label === 'Type')!.now)).toBe('Both');
-  });
-
   it('값 글자', () => {
     expect(sheetValue('power', 346.4)).toBe('346');
     expect(sheetValue('power', 346.6)).toBe('347');
@@ -64,7 +48,5 @@ describe('영웅 상태표', () => {
     expect(sheetValue('m', 4)).toBe('4m');
     expect(sheetValue('m', 5.25)).toBe('5.3m');
     expect(sheetValue('s', 1.5)).toBe('1.5s');
-    expect(sheetValue('count', 4)).toBe('4');
-    expect(sheetValue('deg', 12)).toBe('12°');
   });
 });

@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
 import { corridorMonsters, maxShotDistance, monstersNear } from '../../src/sim/field';
-import { createProjectile, killMonster, stepProjectile } from '../../src/sim/projectiles';
-import { ArcherRun } from '../../src/sim/archer';
+import { createProjectile, stepProjectile } from '../../src/sim/projectiles';
 import { castleAim } from '../../src/sim/unions';
 import { RelicCombat } from '../../src/sim/relic-combat';
-import { RunSim, protectedTarget } from '../../src/sim/run';
-import { computeStats, ARCHER_DEFAULTS } from '../../src/sim/stats';
+import { RunSim } from '../../src/sim/run';
+import { computeStats } from '../../src/sim/stats';
 import { newProgress } from '../../src/sim/progress';
 import { CLASS_ORDER } from '../../src/sim/types';
-import type { Attacker, ClassId, Launch, Monster, PartyStats, Projectile, SimEvent } from '../../src/sim/types';
+import type { Attacker, ClassId, Launch, Monster, PartyStats, SimEvent } from '../../src/sim/types';
 
 const data = GAME_DATA;
 const b = data.balance;
@@ -21,7 +20,7 @@ function mkStats(over: Partial<PartyStats> = {}): PartyStats {
   return {
     active: ['sword'], main: 'sword', chargeTime: 1.5, sway: 0, flightSpeed: 1000, goldMult: 1, autoFire: false,
     sword: { power: 30, halfWidth: 2.5, keep: 0 },
-    archer: { ...ARCHER_DEFAULTS, power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
+    archer: { power: 60, halfWidth: 2.5, pierceKeep: 0.5 },
     mage: { power: 50, halfWidth: 2, radius: 4, cost: 6 },
     priest: { power: 100, halfWidth: 3 },
     union: { power: 1, cooldownMult: 1 },
@@ -170,40 +169,18 @@ function referenceRun(stats: PartyStats, monsters: Monster[], launch: Launch): S
   const dt = 1 / b.simHz;
   const steps: SimEvent[][] = [];
   let time = 0, launched = 0, nextId = 1;
-  // 단독 궁수 판의 보너스 효과(잔상·박힌 화살·Ricochet)도 RunSim과 같은 순서로
-  const archer = stats.main === 'archer' ? new ArcherRun(() => nextId++) : undefined;
-  // 손으로 쏜 풀차지: 튕긴 화살은 보호 대상을 빼고 고르고 맞힌다(RunSim과 같게)
-  const open = monsters.filter((m) => !protectedTarget(m, data));
-  if (archer) archer.targets = () => open;
   for (;;) {
     const out: SimEvent[] = [];
     effects.tick(dt, projectiles, stats, out);
-    const byId = (id: number) => monsters.find((m) => m.id === id);
-    const hurt = (m: Monster, damage: number, projId?: number) => {
-      const dealt = Math.min(damage, m.hp);
-      m.hp -= dealt;
-      if (projId !== undefined) out.push({ type: 'hit', projId, monsterId: m.id, damage: dealt });
-      if (m.hp <= 0) killMonster(m, 'archer', stats, out);
-    };
-    archer?.tick(dt, byId, hurt);
     while (launched < flying.length && time + 1e-9 >= launched * b.launchGap) {
       const p = createProjectile(nextId++, flying[launched], launch, stats, b, 0);
       projectiles.push(p);
       launched++;
       out.push({ type: 'launch', cls: p.cls, projId: p.id });
     }
-    const bounced: Projectile[] = [];
-    for (const p of projectiles) {
-      const r = stepProjectile(p, p.extra === 'ricochet' ? open : monsters, stats, b, dt, 0, out, effects, undefined, archer);
-      if (!r) continue;
-      bounced.push(r);
-      const toD = r.until ?? r.d;
-      out.push({ type: 'ricochet', projId: r.id, fromD: p.d, fromX: p.x, toD, toX: p.x + (r.spread ?? 0) * (toD - p.d) });
-    }
-    projectiles.push(...bounced);
-    if (archer && launched >= flying.length && !projectiles.some((p) => p.alive)) archer.settle(byId, hurt);
+    for (const p of projectiles) stepProjectile(p, monsters, stats, b, dt, 0, out, effects);
     time += dt;
-    const spent = !effects.pending && !archer?.pending && launched >= flying.length && !projectiles.some((p) => p.alive);
+    const spent = !effects.pending && launched >= flying.length && !projectiles.some((p) => p.alive);
     if (spent || time >= b.maxRunSimSeconds) out.push({ type: 'finished' });
     steps.push(out);
     if (out.some((e) => e.type === 'finished')) return steps;
@@ -225,9 +202,8 @@ describe('RunSim monster window', () => {
     while (!sim.finished) got.push(sim.step(1 / b.simHz));
     expect(got).toEqual(want);
     expect(want.flat().filter((e) => e.type === 'kill').length).toBeGreaterThan(20);
-    // 파이어볼만 터진다(불화살 연계는 없앴다). 궁수는 Deadeye 5 치명타 별만
-    const star = (e: SimEvent) => main === 'archer' && e.type === 'explode' && e.radius === strong.archer.critBurst;
-    expect(want.flat().some((e) => e.type === 'explode' && !star(e))).toBe(main === 'mage');
+    // 파이어볼만 터진다(불화살 연계는 없앴다)
+    expect(want.flat().some((e) => e.type === 'explode')).toBe(main === 'mage');
   }, 60_000);
 
   it('still burns a monster the fireball already passed when the blast reaches back', () => {
@@ -292,8 +268,8 @@ describe('영웅별 기술', () => {
 
   it('궁수의 범위를 키워도 직선으로 한 발만 쏘고 범위 밖으로 튕기지 않는다', () => {
     const s = computeStats({ ...newProgress(), main: 'archer', levels: { archer_unlock: 1, archer_wide: 10 } }, data);
-    expect(s.archer.halfWidth).toBeCloseTo(3.3);
-    const line = [-3, 0, 3, 4].map(x => mk(80, 1, { x, wx: x, wy: 80 }));
+    expect(s.archer.halfWidth).toBeCloseTo(16);
+    const line = [-15, 0, 15, 18].map(x => mk(80, 1, { x, wx: x, wy: 80 }));
     const { events, sim } = play(s, line);
     expect(sim.projectiles).toHaveLength(1);
     expect(count(events, 'kill')).toBe(3);
@@ -301,12 +277,12 @@ describe('영웅별 기술', () => {
     expect(sim.projectiles[0].x).toBe(0);
   });
 
-  it('화살의 위력, 관통, 완충과 구조물 강화는 한 발에 적용된다', () => {
+  it('번개 화살의 위력, 관통, 완충과 구조물 강화는 한 발에 적용된다', () => {
     const s = computeStats({ ...newProgress(), main: 'archer', levels: {
-      archer_unlock: 1, archer_fletch: 2, archer_keep: 2, archer_overcharge: 10, archer_breaker: 10,
+      archer_unlock: 1, archer_fletch: 2, archer_through: 2, archer_overcharge: 10, archer_breaker: 10,
     } }, data);
-    expect(s.archer.power).toBeCloseTo(data.classes.archer.power * 1.183 ** 2);
-    expect(s.archer.pierceKeep).toBeCloseTo(data.classes.archer.pierceKeep + .084);
+    expect(s.archer.power).toBeCloseTo(data.classes.archer.power * 1.15 ** 2);
+    expect(s.archer.pierceKeep).toBeCloseTo(data.classes.archer.pierceKeep + .1);
     const full = createProjectile(1, 'archer', FULL, s, b, 0).power;
     expect(full).toBeCloseTo(s.archer.power * 1.5);
     const wall = mk(10, 2 * full, { blocksRoad: true, wy: 10 });

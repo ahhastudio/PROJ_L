@@ -111,8 +111,6 @@ export interface HudView {
   /** 조준점 상태: 수평 고정 / 땅에 박힘 / 하늘로 날아감(없으면 level) */
   aim?: 'level' | 'ground' | 'sky';
   /** 습격 중: 남은 몬스터 수, 가장 가까운 몬스터까지 거리(m), 집과 울타리의 상태(1..0, 울타리가 없으면 null). 습격이 아니면 null(또는 없음) */
-  /** 궁수가 쏘는 타입(초상화 아래 작은 표시). 합쳐진 뒤에는 both */
-  archerType?: 'pierce' | 'multi' | 'both';
   /** 마당에서: 지금 살 수 있는 스킬이 있다 */
   canBuy?: boolean;
   /** 자동 발사 단추: 켜짐 true, 꺼짐 false, 노드가 없으면 undefined(단추를 숨긴다) */
@@ -177,7 +175,6 @@ function el(tag: string, cls: string, parent?: HTMLElement, html?: string): HTML
 /** 같은 값이면 DOM을 건드리지 않는다(매 프레임 부르므로). */
 function setText(e: HTMLElement, s: string): void { if (e.textContent !== s) e.textContent = s; }
 function setShown(e: HTMLElement, on: boolean): void { e.classList.toggle('hud-off', !on); }
-const ARCHER_TYPE_BADGE = { pierce: 'PIERCE', multi: 'MULTI', both: 'BOTH' } as const;
 function setLeft(e: HTMLElement, f: number): void {
   const v = `${(f * 100).toFixed(2)}%`;
   if (e.style.left !== v) e.style.left = v;
@@ -217,7 +214,6 @@ export class Hud {
   private readonly chargeFill: HTMLElement;
   private readonly power: HTMLElement;
   private readonly slots: Record<ClassId, { box: HTMLElement; sub: HTMLElement; rate: HTMLElement; rateText: HTMLElement; bless: HTMLElement }>;
-  private readonly archerBadge: HTMLElement;
   private readonly toastEl: HTMLElement;
   private readonly alertEl: HTMLElement;
   private readonly raidArrow: HTMLElement;
@@ -327,8 +323,6 @@ export class Hud {
       box.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onSlot?.(i); });
     });
     this.slots = slots;
-    this.archerBadge = el('span', 'hud-slot-type', slots.archer.box);
-    this.archerBadge.setAttribute('aria-hidden', 'true');
     for (const id of [...CLASS_ORDER, 'pillow', 'clock'] as const) {
       const tower = id === 'pillow' || id === 'clock';
       const box = tower ? el('div', 'raid-tower hud-off', row) : slots[id].box;
@@ -518,12 +512,6 @@ export class Hud {
       if (earning > 0) setText(s.rateText, tr('{0}/s', earning < 10 ? earning.toFixed(1) : formatNumber(earning)));
       setText(s.sub, state === 'cleaning' ? formatSeconds(v.cleanupRemaining) 
         : cool ? formatSeconds(cool.seconds) : '');
-    }
-    const archerType = v.unlocked.includes('archer') ? v.archerType : undefined;
-    setShown(this.archerBadge, archerType !== undefined);
-    if (archerType) {
-      setText(this.archerBadge, tr(ARCHER_TYPE_BADGE[archerType]));
-      this.archerBadge.dataset.type = archerType;
     }
   }
 

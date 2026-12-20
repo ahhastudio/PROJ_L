@@ -364,31 +364,14 @@ describe('Input: 마우스', () => {
     expect(input.poll(0.016).charging).toBe(false);
   });
 
-  it('오른쪽 버튼도 같은 차지, chargeButton은 right이고 떼는 프레임까지 남는다', () => {
+  it('오른쪽 버튼은 아무 일도 하지 않는다(왼쪽 차지도 끊지 않는다)', () => {
     const { win, canvas, input } = setup();
     canvas.dispatchEvent(mouse('pointerdown', { button: 2, buttons: 2 }));
-    expect(canvas.lockRequests).toBe(1);
-    expect(input.poll(0.016)).toMatchObject({ charging: true, firePressed: true, chargeButton: 'right' });
-    win.dispatchEvent(mouse('pointerup', { button: 2, buttons: 0 }));
-    expect(input.poll(0.016)).toMatchObject({ charging: false, fireReleased: true, chargeButton: 'right' });
-  });
-
-  it('왼쪽으로 시작한 차지는 left(차지 중 오른쪽을 더 눌러도 그대로), 스페이스는 null', () => {
-    const { win, canvas, input } = setup();
+    expect(input.poll(0.016)).toMatchObject({ charging: false, firePressed: false });
+    canvas.dispatchEvent(mouse('pointerup', { button: 2, buttons: 0 }));
     canvas.dispatchEvent(mouse('pointerdown', { button: 0, buttons: 1 }));
     win.dispatchEvent(mouse('pointermove', { button: 2, buttons: 3 }));
-    expect(input.poll(0.016)).toMatchObject({ charging: true, chargeButton: 'left' });
-    win.dispatchEvent(mouse('pointerup', { buttons: 0 }));
-    expect(input.poll(0.016)).toMatchObject({ fireReleased: true, chargeButton: 'left' });
-    win.dispatchEvent(key('keydown', 'Space'));
-    expect(input.poll(0.016)).toMatchObject({ charging: true, chargeButton: null });
-  });
-
-  it('HUD 위에서 누른 오른쪽 버튼은 차지하지 않는다', () => {
-    const { win, input } = setup();
-    win.dispatchEvent(mouse('pointerdown', { button: 2, buttons: 2 }));
-    win.dispatchEvent(mouse('pointermove', { buttons: 2 }));
-    expect(input.poll(0.016).charging).toBe(false);
+    expect(input.poll(0.016).charging).toBe(true);
   });
 
   it('포인터 잠금 중에는 움직인 만큼 돌고 감도 함수가 곱해진다', () => {

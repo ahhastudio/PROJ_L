@@ -4,9 +4,8 @@
 import { chargeRatio as ratioOf, resolveBearing } from './sim/aim';
 import { clampToYard, normBearing } from './sim/field';
 import { tickCleanup } from './sim/progress';
-import type { ChargeButton } from './input';
 import type { Rng } from './sim/rng';
-import type { ArcherMode, Balance, PartyStats, Progress } from './sim/types';
+import type { Balance, Progress } from './sim/types';
 
 /** 프레임 하나가 진행시키는 실제 경과의 상한(초). 탭을 숨겼다 돌아와도 한 번에 튀지 않는다. */
 export const MAX_FRAME_DT = 0.25;
@@ -154,15 +153,6 @@ export function mainSwitchAllowed(mode: GameMode, charging: boolean, raidFightin
 }
 
 /** 끝난 것: 판 / 습격. */
-/**
- * 궁수가 직접 쏠 때의 타입: 왼쪽 클릭 Pierce, 오른쪽 클릭 Multishot(Spread Quiver를 샀을 때만, 아니면 왼쪽과 같다).
- * 스페이스·터치(button null)와 두 타입이 합쳐진 뒤에는 마지막으로 쓴 타입 그대로.
- */
-export function shotMode(button: ChargeButton | null, stats: PartyStats, multishot: boolean): ArcherMode {
-  if (button === null || stats.archer.merged) return stats.archer.mode;
-  return button === 'right' && multishot ? 'multi' : 'pierce';
-}
-
 export type ResultKind = 'run' | 'raid';
 
 /** 판·습격이 끝난 뒤 갈 곳: 판이고 습격 준비가 됐으면(raidReady) 습격, 아니면 바로 마당. 습격 뒤에는 늘 마당. */

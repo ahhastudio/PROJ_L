@@ -11,7 +11,7 @@ import { GameAudio } from './audio/mixer';
 import { SoundDirector } from './audio/director';
 import { cutActProgress } from './render/cut-in';
 import {
-  AUTO_FIRE_DELAY, DoubleTap, mainSwitchAllowed, shotMode,
+  AUTO_FIRE_DELAY, DoubleTap, mainSwitchAllowed,
   FixedStepper, GameFlow, MAX_FRAME_DT, RaidAttack, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, playerActive, startPose,
   stepCleanup, walkStep, yardViewHeld, zoomSensitivity, type GameMode, type RaidPhase, type ResultKind,
 } from './game-flow';
@@ -19,7 +19,7 @@ import { Finale } from './render/finale';
 import { Unlocks, type Reveal } from './render/unlocks';
 import { Opening } from './render/opening';
 import { buildHudView, firstPlayHint, newRegions, nearestRaider, newlyHired, type RaidInfo } from './game-view';
-import { Input, type ChargeButton, type InputState } from './input';
+import { Input, type InputState } from './input';
 import { Party } from './render/actors';
 import { AimGuide } from './render/aim-guide-view';
 import { CameraRig } from './render/camera';
@@ -46,7 +46,7 @@ import { WONDER_PREFIX, corridorMonsters, normBearing, toWorld } from './sim/fie
 import { TrailReveal } from './trail-reveal';
 import { timeScale } from './sim/pacing';
 import { REGIONS, playerLevel, regionName } from './sim/regions';
-import { applyRaidResult, applyRunResult, buyNode, canBuy, hasMultishot, newProgress, raidReady, setArcherMode, setMain, tickRaid } from './sim/progress';
+import { applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidReady, setMain, tickRaid } from './sim/progress';
 import { projectileHeight, shotLife } from './sim/projectiles';
 import { Rng } from './sim/rng';
 import { RaidSim } from './sim/raid';
@@ -950,7 +950,6 @@ export class Game {
     const auto = this.stats.autoFire && !this.progress.autoFireOff && !this.debugNoAutoFire
       && !this.raidHeld;
     const shot = this.flow.yardFrame(s, dt, this.aim, tune, auto, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch, this.stats.autoFireDelay, this.stats.autoCharge);
-    if (shot && !shot.auto) this.chooseArcherType(s.chargeButton);
     // 잠결 조준: 자동 발사만 무리 쪽으로 돌린다. 지도로 고른 대상을 쫓는 중이면 손대지 않는다.
     if (shot?.auto && this.stats.autoAim && !this.tracked) shot.bearing = this.visitors.aimFor(this.x, this.y, shot.bearing) ?? shot.bearing;
     // 덜 모은 공격이 이미 꽉 차게 날고 있으면 막 누른 한 번은 쏘지 않는다(연타가 멀리 따라가는 큰 공격으로 바뀌지 않게)
@@ -1062,7 +1061,7 @@ export class Game {
   private companionAttack(cls: ClassId, ox: number, oy: number, bearing: number): void {
     if (this.companionRuns.length >= MAX_COMPANION_RUNS) return;
     const stats: PartyStats = { ...this.stats, main: cls, goldMult: this.stats.goldMult * this.data.balance.idle.rate };
-    const launch: Launch = { auto: true, companion: true, ox, oy, bearing, chargeRatio: this.stats.autoCharge ?? AUTO_FIRE_RATIO, pitch: 0 };
+    const launch: Launch = { auto: true, ox, oy, bearing, chargeRatio: this.stats.autoCharge ?? AUTO_FIRE_RATIO, pitch: 0 };
     const sim = this.worldRun(launch, stats, [], this.progress.landmarksDone, ordinaryTarget);
     this.companionRuns.push({ run: this.yardRunState(sim, launch, stats), stepper: new FixedStepper(1 / this.data.balance.simHz, MAX_STEPS_PER_FRAME) });
   }
@@ -1111,15 +1110,6 @@ export class Game {
   private clearCompanionShots(): void {
     this.companionShots = [];
     this.effects.sync(this.companionShots, 'yard');
-  }
-
-  /** 궁수가 직접 쏘면 누른 버튼으로 타입을 정한다(오른쪽 = Multishot). 바뀌면 저장해 자동 발사·스페이스·터치도 그 타입을 쓴다. */
-  private chooseArcherType(button: ChargeButton | null): void {
-    if (this.stats.main !== 'archer') return;
-    const mode = shotMode(button, this.stats, hasMultishot(this.progress, this.data));
-    if (mode === this.stats.archer.mode || !setArcherMode(this.progress, mode, this.data)) return;
-    this.save();
-    this.refreshParty();
   }
 
   /** 주인공 바꾸기. 바꿨거나 바꾸려 했으면 true, 지금은 바꾸는 때가 아니면(이미 주인공, 차지 중 등) false. */
@@ -1253,7 +1243,6 @@ export class Game {
     fx.setSwordHalfWidth(stats.sword.halfWidth);
     fx.setPriestHalfWidth(stats.priest.halfWidth);
     fx.setBreakWidths(stats.archer.halfWidth, stats.mage.halfWidth);
-    fx.setArcherLook(stats.archer.look);
   }
 
   /** 노드·유물로 계산한 능력치에 지금 축복을 입힌다. */
