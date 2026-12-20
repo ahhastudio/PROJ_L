@@ -314,7 +314,11 @@ describe('Ricochet and Watchtower (raid archer companion)', () => {
 
 describe('Power Swing (raid sword companion)', () => {
   /** 검사 동료의 첫 n발을 쏘는 순간의 발사 위력(full)·폭을 모은다. */
-  const swings = (stats: PartyStats, n: number, sim = mk(7, 1000)) => {
+  const swings = (stats: PartyStats, n: number, sim = mk(7, 1)) => {
+    // 고정 사선에 표적을 두어 맵마다 달라지는 행렬 길이와 무관하게 열 번째 발사까지 검증한다.
+    const at = sim.positionOf('sword');
+    const target = toWorld(8, 0, at.x, at.y, sim.facingOf('sword'));
+    Object.assign(sim.monsters[0], target, { frozen: 1e9, queued: false });
     const out: { full: number; swing: number; giant?: number }[] = [];
     for (let i = 0; i < 400 / DT && out.length < n && sim.outcome === 'ongoing'; i++) {
       const es = sim.step(stats, DT);

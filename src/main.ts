@@ -668,6 +668,15 @@ async function startGame(params: URLSearchParams): Promise<void> {
 async function start(): Promise<void> {
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   const params = new URLSearchParams(location.search);
+  // 전용 주소는 기존 임시 습격을 사용한다. 본편 저장이나 다른 시연 모드로 넘어가지 않는다.
+  if (document.documentElement.hasAttribute('data-raid-preview')) {
+    const raid = new URLSearchParams({ debug: 'flood', place: params.get('place') ?? '1' });
+    for (const key of ['map', 'count', 'touch', 'shot']) {
+      if (params.has(key)) raid.set(key, params.get(key)!);
+    }
+    await startGame(raid);
+    return;
+  }
   const name = params.get('scene');
   if (name === null) { await startGame(params); return; }
   if (name === 'hud' || name === 'hud-run') {
