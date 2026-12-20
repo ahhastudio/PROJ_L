@@ -103,6 +103,11 @@ export class RaidSim {
   /** 몬스터마다 젖은 채로 남은 초 */
   /** 스프링클러 감속이 남은 초(몬스터 id별) */
   private chillLeft: Float32Array | null = null;
+  /** Raid companion projectiles (ids) of every class. Only these carry raid-only node effects (bleed, shove, ricochet). */
+  private readonly companionProj = new Set<number>();
+  /** Bleed per monster id: hp lost per second and seconds left. Created on the first bleed. */
+  private bleedDps: Float64Array | null = null;
+  private bleedLeft: Float64Array | null = null;
   /** 이번 틱의 장치 공통 강화(HUD 타이머도 읽는다) */
   private device: DeviceStats = NO_DEVICE;
   /** 지난 단계의 몬스터 위치(베개가 앞질러 노리는 데 쓴다) */
@@ -465,6 +470,7 @@ export class RaidSim {
       return out;
     }
 
+    this.bleed(stats, dt, out);
     for (const p of this.projectiles) this.fly(p, stats, dt, out);
     this.relics.streaks(stats, out, this.monsters);
     for (const m of this.monsters) if (m.alive) { m.d = Math.sqrt(m.wx * m.wx + m.wy * m.wy); m.x = 0; }
@@ -594,6 +600,38 @@ export class RaidSim {
   /** 스프링클러 감속 중인가(테스트·연출용). */
   chilled(m: Monster): boolean { return (this.chillLeft?.[m.id] ?? 0) > 0; }
 
+  /** Bleeding Edge: running bleeds take dps × min(dt, left) and kill like spikes do. */
+  private bleed(stats: PartyStats, dt: number, out: SimEvent[]): void {
+    const dps = this.bleedDps, left = this.bleedLeft;
+    if (!dps || !left) return;
+    for (const m of this.monsters) {
+      const id = m.id;
+      if (left[id] <= 0) continue;
+      if (!m.alive) { left[id] = 0; continue; }
+      m.hp -= dps[id] * Math.min(dt, left[id]);
+      left[id] -= dt;
+      if (m.hp <= 0) { left[id] = 0; killMonster(m, 'sword', stats, out); }
+    }
+  }
+
+  /** A sword companion's hit: start or refresh the bleed (keep the stronger, never stack) and shove non-bosses away from its post. */
+  private swordHit(m: Monster, damage: number, p: Projectile, stats: PartyStats): void {
+    const bleed = stats.sword.raidBleed ?? 0, shove = stats.sword.raidShove ?? 0;
+    if (bleed > 0 && m.alive) {
+      const dps = this.bleedDps ??= new Float64Array(this.monsters.length);
+      const left = this.bleedLeft ??= new Float64Array(this.monsters.length);
+      dps[m.id] = left[m.id] > 0 ? Math.max(dps[m.id], damage * bleed) : damage * bleed;
+      left[m.id] = 3;
+    }
+    if (shove > 0 && m.alive && !m.boss) this.horde.push(m, p.ox, p.oy, shove);
+  }
+
+  /** Running bleed of a monster (tests and effects). */
+  bleedOf(m: Monster): { dps: number; left: number } {
+    const left = Math.max(0, this.bleedLeft?.[m.id] ?? 0);
+    return { dps: left > 0 ? this.bleedDps![m.id] : 0, left };
+  }
+
   /** 소파 충돌 연출용. 기존 격자의 밀도만 읽고 무리를 다시 순회하지 않는다. */
   raidersAt(x: number, y: number): number {
     return this.horde.density(x, y);
@@ -646,6 +684,7 @@ export class RaidSim {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       if (this.projectiles[i].alive) continue;
       this.reach.delete(this.projectiles[i].id);
+      this.companionProj.delete(this.projectiles[i].id);
       this.projectiles.splice(i, 1);
     }
   }
@@ -666,6 +705,7 @@ export class RaidSim {
       p.power *= r.companionPower * (aim.inArc ? r.aim.power : 1);
       p.full = p.power;
       this.reach.set(p.id, r.companionRange[cls]);
+      this.companionProj.add(p.id);
     }
   }
 
@@ -755,6 +795,7 @@ export class RaidSim {
     stepProjectile(p, near, stats, b, dt, slack, out, this.relics);
     for (let i = n; i < out.length; i++) {
       const e = out[i];
+      if (e.type === 'hit' && p.cls === 'sword' && this.companionProj.has(e.projId)) this.swordHit(this.monsters[e.monsterId], e.damage, p, stats);
       if (e.type !== 'explode') continue;
       const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing);
       this.horde.knock(w.wx, w.wy, e.radius, b.raid.knock, m => this.covered(ox, oy, m));

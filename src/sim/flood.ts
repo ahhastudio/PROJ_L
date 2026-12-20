@@ -476,6 +476,15 @@ export class FloodHorde {
   knock(x: number, y: number, r: number, speed: number, blocked?: (m: Monster) => boolean) {
     this.impulse(x,y,r*1.4,speed,false,blocked);
   }
+  /** One monster is pushed about `metres` away from (fromX, fromY). The kick fades by exp(-3.5 dt), so speed = 3.5 × metres. Bosses don't move; step() keeps it out of walls. */
+  push(m: Monster, fromX: number, fromY: number, metres: number) {
+    if (!m.alive || m.boss || m.queued || !(metres > 0)) return;
+    const v = this.grid.local(m.wx-fromX, m.wy-fromY), len = Math.hypot(v.x, v.d);
+    if (len < 1e-6) return;
+    const k = 3.5 * metres / len;
+    this.kickX[m.id] += k*v.x;
+    this.kickD[m.id] += k*v.d;
+  }
 
   /** 한 칸에서 함께 막힌 앞줄이 향할 빈 이웃. 벽 모서리와 끊긴 길은 건너지 않는다. */
   private detour(i: number): number {
