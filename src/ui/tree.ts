@@ -42,6 +42,12 @@ export function isBigNode(def: NodeDef): boolean {
   return def.requires.length === 0 || def.effects.some((e) => e.stat.startsWith('unlock.'));
 }
 
+const HERO_BRANCHES = new Set(['sword', 'archer', 'mage', 'priest']);
+/** 영웅 가지 안의 습격 전용 노드(습격 뒤에 열린다). 테두리 색으로 구분한다. */
+export function isRaidNode(def: NodeDef): boolean {
+  return !!def.afterRaid && HERO_BRANCHES.has(def.branch);
+}
+
 /** 지도에 쓰는 이름: 길면 줄이고 …를 붙인다. */
 export function labelText(name: string): string {
   const chars = [...name];
@@ -745,7 +751,7 @@ export class TreeScreen {
       const v = this.nodes.get(def.id)!;
       const st = this.model.state(def.id);
       const hidden = st.kind === 'locked';
-      v.g.setAttribute('class', `tree-node ${BRANCH_CLASS[mapGroup(def)]} k-${st.kind}${st.bought ? ' bought' : ''}${this.model.selected === def.id ? ' sel' : ''}${isBigNode(def) ? ' big' : ''}`);
+      v.g.setAttribute('class', `tree-node ${BRANCH_CLASS[mapGroup(def)]} k-${st.kind}${st.bought ? ' bought' : ''}${this.model.selected === def.id ? ' sel' : ''}${isBigNode(def) ? ' big' : ''}${isRaidNode(def) ? ' raid' : ''}`);
       const on = this.shown.has(def.id);
       v.g.style.display = on ? '' : 'none';
       if (on && before && !before.has(def.id)) v.pop.classList.add('pop');

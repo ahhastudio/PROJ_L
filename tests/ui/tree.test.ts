@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  TreeModel, labelBoxes, labelText, nodeCircle, isBigNode, classifyNode, clampView, describeEffects, formatCost, fitView, initialView, layoutNodes, forks, mapBranches, visibleNodes, zoomAt,
+  TreeModel, labelBoxes, labelText, nodeCircle, isBigNode, isRaidNode, classifyNode, clampView, describeEffects, formatCost, fitView, initialView, layoutNodes, forks, mapBranches, visibleNodes, zoomAt,
   type View,
 } from '../../src/ui/tree';
 import { GAME_DATA } from '../../src/sim/data';
@@ -396,6 +396,13 @@ describe('글자 배치', () => {
     expect(isBigNode(node('sword_root'))).toBe(true);
     expect(isBigNode(node('mage_unlock'))).toBe(true);
     expect(isBigNode(node('sword_edge'))).toBe(false);
+  });
+  it('영웅 가지의 습격 노드만 습격 테두리를 쓴다(집 물건 가지는 자기 색이 있다)', () => {
+    for (const id of ['sword_swing', 'sword_shove', 'archer_ricochet', 'archer_tower', 'mage_scorch', 'mage_wildfire', 'priest_lullaby', 'priest_judgment'])
+      expect(isRaidNode(node(id)), id).toBe(true);
+    for (const id of ['sword_whetstone', 'archer_eagle_call', 'mage_hearth', 'priest_group', 'sword_edge'])
+      expect(isRaidNode(node(id)), id).toBe(false);
+    expect(GAME_DATA.nodes.filter(n => n.branch === 'item').some(isRaidNode)).toBe(false);
   });
 });
 

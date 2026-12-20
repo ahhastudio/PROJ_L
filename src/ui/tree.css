@@ -71,6 +71,7 @@
 .tree-node .price { font-size: 13px; font-weight: 700; }
 .tree-node.big .lvl { font-size: 15px; }
 .tree-node.big .body { stroke-width: 4; }
+.tree-node.raid .body { stroke: #e0703a; }
 
 .k-locked .body { fill: #14161d; stroke: var(--b); stroke-opacity: 0.3; stroke-dasharray: 4 4; }
 .k-locked .lvl, .k-locked .name { fill: #5d6378; }
