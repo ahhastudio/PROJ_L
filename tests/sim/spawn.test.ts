@@ -7,7 +7,7 @@ const D = GAME_DATA;
 describe('monsterHp / monsterGold', () => {
   it('goblin d=0은 baseHp x hpMult', () => {
     expect(monsterHp('goblin', 0, D)).toBe(D.balance.baseHp * D.monsters.goblin.hpMult);
-    expect(monsterGold('goblin', 0, D)).toBe(D.balance.baseGold * D.monsters.goblin.goldMult);
+    expect(monsterGold('goblin', D)).toBe(D.monsters.goblin.gold);
   });
   it('끝에서도 유한하고 크다', () => {
     const hp = monsterHp('goblin', 10000, D);

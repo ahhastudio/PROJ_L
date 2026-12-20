@@ -161,7 +161,7 @@ function makeMonster(id: number, type: string, d: number, x: number, ox = 0, oy 
   const r = Math.hypot(w.wx, w.wy);
   const hp = monsterHp(type, r, GAME_DATA);
   return {
-    id, key: `scene:${id}`, type, d, x, wx: w.wx, wy: w.wy, hp, maxHp: hp, gold: monsterGold(type, r, GAME_DATA),
+    id, key: `scene:${id}`, type, d, x, wx: w.wx, wy: w.wy, hp, maxHp: hp, gold: monsterGold(type, GAME_DATA),
     radius: def.radius, height: def.height, demonic: def.demonic, blocksRoad: def.blocksRoad, alive: true, burned: false,
   };
 }

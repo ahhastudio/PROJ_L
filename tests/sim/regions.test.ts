@@ -88,7 +88,7 @@ describe('지역 레벨을 판에 반영', () => {
     expect(applyRunResult(p, { ...base, distance: 1600, bearing: 10 * DEG }, GAME_DATA).regions).toEqual([]);
   });
 
-  it('초록 구역의 들판 적은 골드가 절반이다', async () => {
+  it('초록 구역이어도 들판 적의 처치 골드는 그대로다(골드는 종마다 고정)', async () => {
     const { corridorMonsters } = await import('../../src/sim/field');
     const p = newProgress();
     const fresh = corridorMonsters(5, 0, 0, 10 * DEG, GAME_DATA, p).filter((m) => m.key.includes(':') && !m.key.startsWith('ward'));
@@ -97,6 +97,6 @@ describe('지역 레벨을 판에 반영', () => {
     const byKey = new Map(easy.map((m) => [m.key, m]));
     const inMeadow = fresh.filter((m) => regionAt(m.wx, m.wy)?.id === 'north-meadow');
     expect(inMeadow.length).toBeGreaterThan(0);
-    for (const m of inMeadow) expect(byKey.get(m.key)!.gold).toBeCloseTo(m.gold * GAME_DATA.balance.regions.greenGold);
+    for (const m of inMeadow) expect(byKey.get(m.key)!.gold).toBe(m.gold);
   });
 });

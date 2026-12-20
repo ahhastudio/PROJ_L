@@ -1,4 +1,4 @@
-import { fieldGold, peacefulAt, toLocal } from './field';
+import { peacefulAt, toLocal } from './field';
 import type { Population, PopulationSave, WorldPoint } from './population';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
@@ -241,7 +241,7 @@ export class YardVisitors {
     // 어디서 걸어왔든, 저장을 다시 읽어도 값이 같다(20m와의 차이는 5% 남짓).
     const at = ARRIVAL_RANGE;
     m.hp = m.maxHp = monsterHp(type, at, this.data) * balance.field.hp;
-    m.gold = monsterGold(type, at, this.data) * fieldGold(at, balance);
+    m.gold = monsterGold(type, this.data);
     m.wx = r * Math.sin(angle);
     m.wy = r * Math.cos(angle);
     m.alive = !this.population || worldId !== undefined;

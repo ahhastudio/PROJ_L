@@ -188,7 +188,7 @@ export class RaidSim {
       const w = this.grid.spawn(rng);
       this.monsters.push({
         id: i, key: `raid:${i}`, type, d: Math.hypot(w.wx, w.wy), x: 0, worldId: draft?.ids[i], population,
-        wx: w.wx, wy: w.wy, hp, maxHp: hp, gold: monsterGold(type, gate, data) * share,
+        wx: w.wx, wy: w.wy, hp, maxHp: hp, gold: monsterGold(type, data) * share,
         radius: def.radius, height: def.height, demonic: def.demonic, blocksRoad: def.blocksRoad, alive: true, burned: false,
       });
     }
@@ -197,7 +197,7 @@ export class RaidSim {
       const { type, hp: times, radius, height } = order.boss, hp = monsterHp(type, gate, data) * times;
       const at = r.startMin + (r.startMax - r.startMin) * 0.25, w = toWorld(at, 0, 0, 0, this.bearing);
       this.monsters.push({
-        id: this.monsters.length, key: 'raid:boss', type, d: at, x: 0, wx: w.wx, wy: w.wy, hp, maxHp: hp, gold: monsterGold(type, gate, data),
+        id: this.monsters.length, key: 'raid:boss', type, d: at, x: 0, wx: w.wx, wy: w.wy, hp, maxHp: hp, gold: monsterGold(type, data),
         radius, height, demonic: false, blocksRoad: false, alive: true, burned: false, boss: true,
       });
     }
