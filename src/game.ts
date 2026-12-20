@@ -376,6 +376,8 @@ export class Game {
   private raidScale = 1;
   /** 습격 카메라가 따라가는 무리 앞머리 거리(m, 부드럽게) */
   private raidFront = 110;
+  /** 멀리 배치한 영웅과 장치까지 전투 화면에 담는 데 필요한 전경 비율 */
+  private raidExtent = 0;
   /** 습격 화면 확대(1 = 기본, 작을수록 가까이) */
   private raidZoom = 1;
   private readonly raidPivot = new THREE.Vector3();
@@ -2067,6 +2069,8 @@ export class Game {
       this.input.resume();
       this.raidCamera();
     } else {
+      // 처음에는 기본 배치 지점을 확대한다. 전방에 저장된 배치가 있으면 전장을 먼저 보여 준다.
+      if (!this.raidExtent) this.focusDeployment();
       const who = (): Placeable[] => [...this.stats.active, ...this.ownedItems()];
       const save = () => { p.raidLayouts[sim.mapId] = sim.layout(); saveProgress(this.kv, p); };
       const hover = (key: Placeable | null, x: number, y: number) => {
@@ -2080,7 +2084,6 @@ export class Game {
         const arc = this.arcOf(sim, key, g.x, g.y, facing);
         this.placeRing.show(g.x, g.y, arc ? .001 : this.reachOf(key), ok);
         this.placeRing.preview(arc, ok);
-        this.placeRing.showZone(this.data.balance.raid.placeRange);
       };
       this.raidPlace.open({
         hover,
@@ -2107,6 +2110,12 @@ export class Game {
             hover(key, h.x, h.y);
           } else if (sim.turn(key, spinBy(sim.facingOf(key), steps))) { this.placeParty(); save(); }
         },
+        zoom: key => {
+          if (this.raidZoom < 1) this.raidZoom = 1;
+          else this.focusDeployment(key);
+          this.placeRing.hide();
+          this.raidCamera();
+        },
         start: () => clock.ready(),
       }, sim.mapId, sim.monsters.length, sim.grid.side);
       this.raidCamera();
@@ -2123,6 +2132,13 @@ export class Game {
     this.party.setPose(this.x, this.y, this.aim);
     this.party.setPosts(new Map(CLASS_ORDER.map((c) => [c, { ...sim.positionOf(c), facing: sim.facingOf(c) }])), sim.bearing);
     const owned = this.ownedItems(), items = this.data.balance.raid.items;
+    this.raidExtent = 0;
+    for (const key of [...this.stats.active, ...owned]) {
+      const at = sim.positionOf(key), { x, d } = sim.grid.local(at.x, at.y);
+      const across = (Math.abs(x) - 40) / (RAID_HALF - 40);
+      const ahead = (d - 70) / (sim.grid.depth - 70);
+      this.raidExtent = Math.min(1, Math.max(this.raidExtent, across, ahead));
+    }
     this.raidItems.keep(owned);
     for (const key of owned) {
       const at = sim.positionOf(key), facing = sim.facingOf(key), item = itemOf(key);
@@ -2174,13 +2190,31 @@ export class Game {
     this.raidPlace.close();
     this.placeRing.clear();
     this.hovering = null;
+    this.raidZoom = 1;
     this.input.resume();
     this.hud.alert(this.raid!.sim.foe ? FOE_ALERT[this.raid!.sim.foe] : 'DEFEND THE HOUSE!');
     this.input.setTouchButtons({ fire: false, tree: false });
     this.raidCamera();
   }
 
-  /** 습격 카메라: 위에서 내려다보는 고정 시점. 집이 화면 아래, 떼가 오는 쪽이 위다(조준해도 돌지 않는다). */
+  /** 집과 맵 끝에 조작 여백을 남기는 전장 전체 보기의 세로 반폭(m) */
+  private fieldHalfHeight(depth: number): number {
+    return Math.max(RAID_HALF + 26, (depth / 2 + 26) / this.stage.camera.aspect);
+  }
+
+  /** 전장 전체에서 선택한 영웅이나 집 앞 기본 배치 지점을 중심으로 당긴다. */
+  private focusDeployment(key?: Placeable | null): void {
+    const sim = this.raid!.sim, grid = sim.grid;
+    const at = key && sim.positionOf(key);
+    const { x, d } = at ? grid.local(at.x, at.y) : { x: 0, d: 43 };
+    const half = this.fieldHalfHeight(grid.depth), aspect = this.stage.camera.aspect;
+    const z = Math.min(.4, THREE.MathUtils.clamp(54 * aspect, 44, 92) / (half * aspect));
+    const pivot = grid.world(x / (1-z), (d - grid.depth / 2 * z) / (1-z) - (this.data.balance.yardRadius - 2.5));
+    this.raidPivot.set(pivot.wx, 0, -pivot.wy);
+    this.raidZoom = z;
+  }
+
+  /** 배치 중에는 전장 전체, 전투 중에는 집과 선두를 기준으로 확대한다. */
   private raidCamera(dt = 0): void {
     const c = this.data.balance.raid.camera;
     const b = this.raid!.sim.bearing;
@@ -2201,7 +2235,10 @@ export class Game {
     const tan = Math.tan(this.data.balance.camera.fovYard * Math.PI / 360);
     // 동·서 전장은 진행축을 화면 가로에 맞춘다. 시선과 조준 모두 같은 세계 좌표를 쓴다.
     const acrossX = -side * fy, acrossY = side * fx;
-    if (side) {
+    const clock = this.raid!.clock;
+    const placing = clock.phase === 'overview' || clock.phase === 'place';
+    const field = placing ? 1 : this.raidExtent;
+    if (field < 1 && side) {
       // 집을 화면 한쪽에 두고, 배치 구역과 선두 뒤의 대열까지 담는다.
       const half = Math.max(52 * aspect, 84 + (.6 * span - 50) * zoom) * z;
       const radius = half / (tan * aspect);
@@ -2210,7 +2247,7 @@ export class Game {
       this.poseEye.set(fx * look - acrossX * radius * .4, radius * Math.sqrt(.84), -fy * look + acrossY * radius * .4);
       this.rig.setStatic(this.poseEye, this.poseLook, fx * front, fy * front, true);
       this.rig.snap();
-    } else {
+    } else if (field < 1) {
       const up = c.up + ((48 + .95*span)*portrait - c.up)*zoom;
       const look = c.look + (4 + .42*span - c.look)*zoom;
       const eye = c.eye - 11*zoom;
@@ -2245,20 +2282,19 @@ export class Game {
         pose(hi);
       }
     }
-    if (this.raidZoom < 1) {
-      this.poseLook.lerp(this.raidPivot, 1 - this.raidZoom);
-      this.poseEye.lerp(this.raidPivot, 1 - this.raidZoom);
-      this.rig.setStatic(this.poseEye, this.poseLook, fx * front, fy * front, true);
-      this.rig.snap();
-    }
-    // 실제 배치 시점에서 전경까지 보간한다. 좌우 반전과 침공 방향도 전투와 같다.
-    const overview = this.raid!.clock.overview;
-    if (overview > 0) {
-      const height = Math.max(RAID_HALF + 18, (depth / 2 + 18) / aspect) / tan;
-      const center = depth / 2 - front - 8;
-      this.poseLook.lerp(this.padAt.set(fx*center, 0, -fy*center), overview);
+    if (field > 0) {
+      const height = this.fieldHalfHeight(depth) / tan * z;
+      const center = depth / 2 - front;
       const backX = side ? acrossX : fx, backY = side ? acrossY : fy;
-      this.poseEye.lerp(this.padAt.set(fx*center - backX*18, height, -fy*center + backY*18), overview);
+      this.poseLook.lerp(this.padAt.set(fx*center, 0, -fy*center), field);
+      this.poseEye.lerp(this.padAt.set(fx*center - backX*18, height, -fy*center + backY*18), field);
+    }
+    const focus = (1 - clock.overview) * Math.max(0, 1 - this.raidZoom);
+    if (focus > 0) {
+      this.poseLook.lerp(this.raidPivot, focus);
+      this.poseEye.lerp(this.raidPivot, focus);
+    }
+    if (field > 0 || focus > 0) {
       this.rig.setStatic(this.poseEye, this.poseLook, fx * front, fy * front, true);
       this.rig.snap();
     }
@@ -2268,7 +2304,8 @@ export class Game {
   private bindRaidZoom(): void {
     const on = () => this.flow.mode === 'raid' && !!this.raid && this.raid.clock.phase !== 'overview' && !this.worldMap.isOpen && !this.codex.isOpen;
     const set = (zoom: number, x: number, y: number) => {
-      const z = Math.min(RAID_ZOOM_MAX, Math.max(RAID_ZOOM_MIN, zoom));
+      const placing = this.raid!.clock.phase === 'place';
+      const z = placing ? THREE.MathUtils.clamp(zoom, .06, 1) : THREE.MathUtils.clamp(zoom, RAID_ZOOM_MIN, RAID_ZOOM_MAX);
       const old = Math.min(1, this.raidZoom);
       if (z < old) {
         const at = this.groundAt(x, y);
@@ -2324,7 +2361,7 @@ export class Game {
       return { x: (v.x * 0.5 + 0.5) * w, y: (0.5 - v.y * 0.5) * h };
     };
     this.raidPlace.update({
-      seconds: r.clock.placeLeft, main: this.stats.main,
+      seconds: r.clock.placeLeft, main: this.stats.main, zoom: this.raidZoom,
       units: who.map(key => {
         const p = r.sim.positionOf(key), spot = screen(p);
         if (!hasFacing(key) || key === this.stats.main) return { key, ...spot };

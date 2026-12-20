@@ -41,6 +41,7 @@ export interface PlaceView {
   /** 놓인 영웅·물건마다: 화면 위치(px, ui 기준). handle은 돌릴 수 있는 것의 조준 손잡이 자리. */
   units: readonly { key: Placeable; x: number; y: number; handle?: { x: number; y: number } }[];
   seconds: number;
+  zoom: number;
   main?: ClassId;
 }
 
@@ -53,23 +54,25 @@ export interface PlaceHandlers {
   turn(key: Placeable, x: number, y: number, done: boolean): void;
   /** 휠로 steps칸(한 칸 15도) 돌린다. */
   spin(key: Placeable, steps: number): void;
+  zoom(key: Placeable | null): void;
   start(): void;
 }
 
-/** 습격 전 배치 화면: 영웅·물건 단추를 끌어 집 둘레의 빈 땅 아무 데나 놓는다. 눌러서 고른 뒤 땅을 눌러도 된다. */
+/** 습격 전 배치 화면: 영웅·물건 단추를 끌어 전장의 빈 땅 아무 데나 놓는다. 눌러서 고른 뒤 땅을 눌러도 된다. */
 export class RaidPlace {
   private readonly root = document.createElement('div');
+  private readonly zoom = document.createElement('button');
   private readonly go = document.createElement('button');
   private readonly caption = document.createElement('span');
   private readonly ground = document.createElement('div');
   private readonly guide = document.createElement('strong');
   private readonly sub = document.createElement('div');
   private readonly units = new Map<Placeable, HTMLButtonElement>();
-  private view: PlaceView = { units: [], seconds: 0 };
+  private view: PlaceView = { units: [], seconds: 0, zoom: 1 };
   private picked: Placeable | null = null;
   private dragging: Placeable | null = null;
   private readonly handles = new Map<Placeable, HTMLButtonElement>();
-  private handlers: PlaceHandlers = { hover() {}, drop: () => false, turn() {}, spin() {}, start() {} };
+  private handlers: PlaceHandlers = { hover() {}, drop: () => false, turn() {}, spin() {}, zoom() {}, start() {} };
 
   constructor(parent: HTMLElement, private readonly colors: Record<ClassId, string>, onMap: () => void) {
     this.root.className = 'place';
@@ -96,6 +99,11 @@ export class RaidPlace {
     bindAria(map, 'World map');
     map.addEventListener('click', onMap);
     this.root.append(map);
+    this.zoom.type = 'button';
+    this.zoom.className = 'place-map place-zoom';
+    this.zoom.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10" cy="10" r="7.5"/><path d="m16 16 5 5M6.5 10h7"/><path class="plus" d="M10 6.5v7"/></g></svg>';
+    this.zoom.addEventListener('click', () => this.handlers.zoom(this.picked));
+    this.root.append(this.zoom);
     const go = this.go;
     go.type = 'button';
     go.className = 'place-go';
@@ -287,6 +295,12 @@ export class RaidPlace {
       this.caption.textContent = tr('Start battle');
       bindAria(this.go, 'Start battle');
     }
+    const full = v.zoom === 1;
+    if ((this.view.zoom === 1) !== full || !this.zoom.hasAttribute('aria-label')) {
+      this.zoom.classList.toggle('full', full);
+      bindAria(this.zoom, full ? 'Zoom in' : 'Zoom out');
+      this.zoom.title = tr(full ? 'Zoom in' : 'Zoom out');
+    }
     this.view = v;
     const picked = this.picked ?? this.dragging;
     const prompt = picked ? tr('{0} · Choose a spot', tr(labelOf(picked))) : tr('Drag a hero onto open ground');
@@ -297,7 +311,8 @@ export class RaidPlace {
     const text = `${Math.ceil(v.seconds)}s`;
     if (this.sub.textContent !== text) this.sub.textContent = text;
     const h = this.root.clientHeight;
-    this.size = Math.min(56, Math.max(38, Math.floor(h * .085)));
+    // 전체 보기에서도 집 앞 단추가 서로를 가리지 않게 지도 축척에 맞춘다.
+    this.size = Math.min(56, Math.max(38, Math.floor(h * .085)), Math.max(22, Math.floor(h * .039 / v.zoom)));
     this.root.style.setProperty('--pad', this.size + 'px');
     const shown = new Set(v.units.map(u => u.key));
     for (const [k, b] of this.units) b.hidden = !shown.has(k);
@@ -312,7 +327,7 @@ export class RaidPlace {
       b.setAttribute('aria-pressed', String(u.key === this.picked));
       if (!u.handle) continue;
       const hd = this.handle(u.key), hs = this.size * .44;
-      hd.hidden = this.dragging === u.key;
+      hd.hidden = this.dragging === u.key || (v.zoom > .65 && this.picked !== u.key && !hd.classList.contains('held'));
       hd.style.transform = `translate(${(u.handle.x - hs / 2).toFixed(1)}px, ${(u.handle.y - hs / 2).toFixed(1)}px)`;
     }
   }
