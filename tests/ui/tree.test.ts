@@ -47,7 +47,7 @@ describe('layoutNodes', () => {
     expect(exits).toHaveLength(6);
     const visited = new Set<string>();
     for (const [id, ax, ay, x, y, count] of [
-      ['sword_root', 0, -1, 0, -3, 13], ['archer_unlock', 1, 0, 2, 0, 14],
+      ['sword_root', 0, -1, 0, -3, 17], ['archer_unlock', 1, 0, 2, 0, 18],
       ['mage_unlock', 0, 1, 0, 2, 14], ['priest_unlock', -1, 0, -2, 0, 12],
       ['combo', 1, -1, 2, -2, 8], ['house', -1, 2, -2, 3, 15],
     ] as const) {

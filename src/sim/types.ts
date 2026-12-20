@@ -265,9 +265,13 @@ export interface PartyStats {
   autoAim?: boolean;
   /** ease: 넓어진 만큼 보통 몬스터 하나에 힘을 덜 쓴다(1 = 그대로) */
   sword: { power: number; halfWidth: number; keep: number; ease?: number;
-    center?: number; distance?: number; expand?: number; draw?: number; crush?: number; pressure?: number };
+    center?: number; distance?: number; expand?: number; draw?: number; crush?: number; pressure?: number;
+    /** 습격 전용: 벤 적이 3초간 입는 출혈(적중 피해의 초당 비율), 베인 적을 밀어내는 거리(m) */
+    raidBleed?: number; raidShove?: number };
   archer: { power: number; halfWidth: number; pierceKeep: number; ease?: number;
-    crit?: number; draw?: number; crush?: number };
+    crit?: number; draw?: number; crush?: number;
+    /** 습격 전용: 벽 반사 횟수, 사거리 배율(없으면 1) */
+    raidBounce?: number; raidRange?: number };
   mage: { power: number; halfWidth: number; radius: number; cost: number;
     chain?: number; rim?: number; split?: number; fragments?: number; burn?: number };
   priest: PriestStats;
