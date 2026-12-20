@@ -40,6 +40,7 @@ import { Blackout, FADE_OUT } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
 import { BeastFlight, SOLO_SECONDS, SQUAD_MERGE, beastCamera, squadRelease } from './beast-phase';
 import { formationCenter } from './formation';
+import { mapClickAction } from './ui/map-aim';
 import { Population, type WorldPoint } from './sim/population';
 import { ARRIVAL_RANGE, YardVisitors } from './sim/yard-visitors';
 import { WONDER_PREFIX, corridorMonsters, normBearing, toWorld } from './sim/field';
@@ -257,6 +258,8 @@ export class Game {
   private visitors: YardVisitors;
   private population: Population;
   private tracked?: WorldPoint;
+  /** Archer lock-on on a found chest: aims at its fixed spot until the chest is opened. */
+  private trackedChest?: { id: string; x: number; y: number };
   private worldSaveTimer = 0;
   private readonly effects: Effects;
   private readonly spectacle: SpectacleView;
@@ -541,11 +544,22 @@ export class Game {
       this.hud.toast([tr(name), hp, manual && tr('Full charge or team attack')].filter(Boolean).join(' · '), manual || hp ? 2.6 : 1.25);
     };
     this.worldMap.density.onPortal = (x, y) => this.worldMap.onAim?.(x, y, 'Monster Rift', undefined, true);
+    this.worldMap.onLock = (x, y, id) => {
+      if (this.flow.mode !== 'yard') return;
+      this.closeMap();
+      this.tracked = undefined;
+      this.trackedChest = undefined;
+      if (mapClickAction(this.party.main) === 'lock') { this.trackedChest = { id, x, y }; this.trackMonster(); }
+      else this.turnToward(x, y);
+    };
     this.worldMap.density.onTarget = target => {
       if (this.flow.mode !== 'yard') return;
       this.closeMap();
-      this.tracked = target;
-      this.trackMonster();
+      this.trackedChest = undefined;
+      if (mapClickAction(this.party.main) === 'lock') { this.tracked = target; this.trackMonster(); return; }
+      this.tracked = undefined;
+      const at = this.visitors.guests.find(g => g.monster.worldId === target.id)?.monster ?? this.population.position(target.id);
+      this.turnToward(at.wx, at.wy);
     };
     // 창을 닫을 때 저장한다. 그사이 다른 탭(또는 도구)이 저장을 바꿨으면 덮어쓰지 않는다
     window.addEventListener('pagehide', () => { if (!this.title && !this.intro && !this.kv.changedElsewhere(SAVE_KEY)) this.save(); });
@@ -755,7 +769,7 @@ export class Game {
     hud.canBuy = mode === 'yard' && this.data.nodes.some((n) => canBuy(this.progress, n.id, this.data));
     hud.autoFire = this.stats.autoFire ? !this.progress.autoFireOff : undefined;
     hud.autoProgress = hud.autoFire ? this.flow.autoProgress(this.stats.autoFireDelay) : 0;
-    hud.onTarget = !!this.tracked;
+    hud.onTarget = !!this.tracked || !!this.trackedChest;
     hud.codexNew = codexUnseen(this.progress, this.data);
     if (this.firstPlay && this.flow.mode === 'yard') {
       hud.hint = firstPlayHint(this.progress, this.charge, hud.canBuy, s.usingTouch);
@@ -916,7 +930,19 @@ export class Game {
     saveProgress(this.kv, this.progress);
   }
 
+  private turnToward(x: number, y: number): void {
+    this.pitch = 0;
+    this.aim = this.viewBearing = normBearing(Math.atan2(x - this.x, y - this.y));
+  }
+
   private trackMonster(): void {
+    if (this.party.main !== 'archer') { this.tracked = undefined; this.trackedChest = undefined; return; }
+    const chest = this.trackedChest;
+    if (chest) {
+      if (this.progress.landmarksDone.includes(chest.id)) { this.trackedChest = undefined; return; }
+      this.turnToward(chest.x, chest.y);
+      return;
+    }
     const target = this.tracked;
     if (!target) return;
     if (!this.population.alive(target.id)) { this.tracked = undefined; return; }
@@ -957,14 +983,14 @@ export class Game {
     this.visitors.step(dt, this.x, this.y, this.aim, s.charging, this.companionSim.loafing);
     this.worldSaveTimer += dt;
     if (this.worldSaveTimer >= 30) this.save();
-    if (s.turn || s.pitch || moving) this.tracked = undefined;
+    if (s.turn || s.pitch || moving) { this.tracked = undefined; this.trackedChest = undefined; }
     this.trackMonster();
-    if (this.tracked) tune.sway = 0;
+    if (this.tracked || this.trackedChest) tune.sway = 0;
     const auto = this.stats.autoFire && !this.progress.autoFireOff && !this.debugNoAutoFire
       && !this.raidHeld;
     const shot = this.flow.yardFrame(s, dt, this.aim, tune, auto, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch, this.stats.autoFireDelay, this.stats.autoCharge);
     // 잠결 조준: 자동 발사만 무리 쪽으로 돌린다. 지도로 고른 대상을 쫓는 중이면 손대지 않는다.
-    if (shot?.auto && this.stats.autoAim && !this.tracked) shot.bearing = this.visitors.aimFor(this.x, this.y, shot.bearing) ?? shot.bearing;
+    if (shot?.auto && this.stats.autoAim && !this.tracked && !this.trackedChest) shot.bearing = this.visitors.aimFor(this.x, this.y, shot.bearing) ?? shot.bearing;
     // 덜 모은 공격이 이미 꽉 차게 날고 있으면 막 누른 한 번은 쏘지 않는다(연타가 멀리 따라가는 큰 공격으로 바뀌지 않게)
     // 성직자 혼자 쏘면 몬스터가 아니라 동료를 축복한다(합동기는 그대로 날아간다)
     const blessing = !!shot && this.stats.main === 'priest' && !this.pick.joined.length;
@@ -1134,6 +1160,7 @@ export class Game {
 
   private applyMain(cls: ClassId): boolean {
     if (!setMain(this.progress, cls, this.data)) return false;
+    if (cls !== 'archer') { this.tracked = undefined; this.trackedChest = undefined; }
     this.save();
     this.refreshParty();
     if (this.flow.mode === 'raid') this.placeParty();
@@ -2029,7 +2056,7 @@ export class Game {
     this.effects.setBeasts(this.stats.union.spirits ?? [], false, undefined, this.stats.union.spiritLevels);
     this.stats = raidBlessing(computeStats(p, this.data));
     this.applyShotWidths();
-    this.tracked = undefined;
+    this.tracked = undefined; this.trackedChest = undefined;
     const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.foePending, undefined, this.population,
       this.debugCount ? { ...this.opts.flood, count: this.debugCount } : this.opts.flood);
     // 무엇이 몇 레벨로 나오는지 먼저 알려야 소파 길이·복사본 수에 맞춰 자리를 잡는다
@@ -2678,7 +2705,7 @@ export class Game {
     delete this.progress.codexSeen;
     delete this.progress.codexRead;
     delete this.progress.codexOrder;
-    this.tracked = undefined;
+    this.tracked = undefined; this.trackedChest = undefined;
     Object.assign(this.progress, fresh);
     if (this.opts.fullTest) this.prepareFullTest();
     this.fog = loadFog('', this.data);
