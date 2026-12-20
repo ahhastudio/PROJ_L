@@ -268,8 +268,8 @@ describe('영웅별 기술', () => {
 
   it('궁수의 범위를 키워도 직선으로 한 발만 쏘고 범위 밖으로 튕기지 않는다', () => {
     const s = computeStats({ ...newProgress(), main: 'archer', levels: { archer_unlock: 1, archer_wide: 10 } }, data);
-    expect(s.archer.halfWidth).toBeCloseTo(16);
-    const line = [-15, 0, 15, 18].map(x => mk(80, 1, { x, wx: x, wy: 80 }));
+    expect(s.archer.halfWidth).toBeCloseTo(4.5);
+    const line = [-4, 0, 4, 6].map(x => mk(80, 1, { x, wx: x, wy: 80 }));
     const { events, sim } = play(s, line);
     expect(sim.projectiles).toHaveLength(1);
     expect(count(events, 'kill')).toBe(3);
