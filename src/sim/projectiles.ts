@@ -166,10 +166,11 @@ export function stepProjectile(
   if (dt <= 0) return;
   const from = p.d, x = p.x, start = out.length;
   relics?.pull(p, monsters, stats, dt, out);
-  if (p.giant && p.cls !== 'union') {
+  const wide = (p.giant ?? 1) * (p.swing ?? 1);
+  if (wide !== 1 && p.cls !== 'union') {
     const base = stats[p.cls];
-    stats = { ...stats, [p.cls]: { ...base, halfWidth: base.halfWidth * p.giant,
-      ...(p.cls === 'mage' ? { radius: stats.mage.radius * p.giant } : {}) } };
+    stats = { ...stats, [p.cls]: { ...base, halfWidth: base.halfWidth * wide,
+      ...(p.cls === 'mage' ? { radius: stats.mage.radius * wide } : {}) } };
   }
   const impact = p.power;
   stepShot(p, monsters, stats, b, dt, slack, out);

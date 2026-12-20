@@ -543,7 +543,7 @@ export class Effects {
       let v = this.visuals.get(visualId);
       if (v && p.visualId !== undefined && p.d < v.lastD) continue;
       const yardScale = p.cls === 'sword' ? .78 : SHOW_ONLY_SCALE;
-      const size = (showOnly ? yardScale : 1) * (p.giant ?? 1);
+      const size = (showOnly ? yardScale : 1) * (p.giant ?? 1) * (p.swing ?? 1);
       this.lastBearing = p.bearing;
       if (!v) {
         v = this.spare[p.cls].pop() ?? MAKERS[p.cls]();
@@ -796,7 +796,7 @@ export class Effects {
     const hw = stats && p.cls !== 'union' ? stats[p.cls].halfWidth
       : isWave(p.cls) ? this.waveHalfWidth(p.cls) : p.cls === 'archer' ? this.archerHalfWidth
       : p.union ? p.union.halfWidth * (1 + (p.grown ?? 0)) : this.mageHalfWidth;
-    this.world.breakProps(a.wx, a.wy, w.wx, w.wy, hw * (p.union ? 1 : p.giant ?? 1), onBreak, projectileHeight(p, lastD), projectileHeight(p, p.d));
+    this.world.breakProps(a.wx, a.wy, w.wx, w.wy, hw * (p.union ? 1 : (p.giant ?? 1) * (p.swing ?? 1)), onBreak, projectileHeight(p, lastD), projectileHeight(p, p.d));
   }
 
   /** 기술의 발사 좌표계를 기억한다(가장 오래된 것부터 잊는다). */
