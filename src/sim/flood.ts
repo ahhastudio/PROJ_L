@@ -39,11 +39,11 @@ export const CELL = 2, SIDE = 120, WIDTH = SIDE * CELL, HALF = WIDTH / 2;
 export const BODY = .64;
 /** 한 칸(2 m × 2 m)에 들어가는 몸의 수. 꽉 찬 칸으로는 들어가지 못하고 기다린다. */
 export const FLOOD_CAP = Math.round((CELL / BODY) ** 2);
-/** 대기열이 서 있는 깊이(m): 맵 밖, 동료가 닿지 않는 곳 */
-const QUEUE_DEPTH = WIDTH + 40;
+/** 동서 습격의 전장 길이(m). 폭과 셀 크기는 그대로 둔다. */
+export const LONG_DEPTH = 320;
 /** 집 앞에서 앞 칸이 막혔을 때 비켜 보는 방향(라디안, 가까운 쪽부터) */
 const SIDESTEP = [.7, -.7, 1.4, -1.4];
-const N = SIDE * SIDE;
+
 /** 먼 쪽 웅덩이가 시작되는 깊이(m). 무리는 여기 모였다가 미로 입구로 쏟아진다. */
 export const RESERVOIR = 180;
 /** 바닥 종류: 가구(소파). 몬스터는 못 지나가고 공격은 위로 넘어간다. 깎이지 않는다. */
@@ -79,12 +79,17 @@ export function pickRaidMap(data: GameData, bearing: number, foe: FoeId | null, 
 }
 
 export class FloodGrid {
-  readonly hp = new Uint8Array(N);
+  /** 화면에서 무리가 출발하는 쪽. 동쪽은 오른쪽, 서쪽은 왼쪽, 나머지는 위쪽. */
+  readonly side: -1 | 0 | 1;
+  readonly depth: number;
+  readonly rows: number;
+  readonly reservoir: number;
+  readonly hp: Uint8Array;
   // The river blocks walkers, but shots pass over it. Bridges and lake ice are walkable.
-  readonly surface = new Uint8Array(N); // 0 ground, 1 river, 2 bridge, 3 ice, 4 furniture
-  readonly distance = new Uint16Array(N);
-  readonly ux = new Float32Array(N);
-  readonly ud = new Float32Array(N);
+  readonly surface: Uint8Array; // 0 ground, 1 river, 2 bridge, 3 ice, 4 furniture
+  readonly distance: Uint16Array;
+  readonly ux: Float32Array;
+  readonly ud: Float32Array;
   readonly sin: number;
   readonly cos: number;
   readonly strength: number;
@@ -93,24 +98,36 @@ export class FloodGrid {
   private dirty = false;
   private refreshIn = 0;
   // 통로가 붐비면 뒤따라오는 무리는 조금 멀더라도 다른 통로로 흘러간다.
-  private readonly traffic = new Float32Array(N);
+  private readonly traffic: Float32Array;
   /** 집에 가까운 순으로 처리할 칸. 도달할 수 없는 칸은 맨 뒤에 둔다. */
-  readonly order = new Uint16Array(N);
+  readonly order: Uint16Array;
   private readonly buckets: number[][] = [];
 
   readonly theme: RaidMapDef['theme'];
 
   constructor(readonly map: RaidMapDef, bearing: number, readonly mirror: boolean, readonly yard: number) {
     this.theme = map.theme;
+    this.side = map.theme === 'autumn' ? 1 : map.theme === 'snow' ? -1 : 0;
+    this.depth = this.side ? LONG_DEPTH : WIDTH;
+    this.rows = this.depth / CELL;
+    this.reservoir = RESERVOIR + this.depth - WIDTH;
+    const size = SIDE * this.rows;
+    this.hp = new Uint8Array(size);
+    this.surface = new Uint8Array(size);
+    this.distance = new Uint16Array(size);
+    this.ux = new Float32Array(size);
+    this.ud = new Float32Array(size);
+    this.traffic = new Float32Array(size);
+    this.order = new Uint16Array(size);
     this.sin = Math.sin(bearing);
     this.cos = Math.cos(bearing);
     this.strength = { default: 2, autumn: 3, kingdom: 4, snow: 5 }[map.theme];
     const flip = mirror ? -1 : 1;
-    for (let i = 0; i < N; i++) {
+    for (let i = 0; i < this.hp.length; i++) {
       const x = flip * this.x(i), d = this.d(i);
       // 가장자리가 자로 잰 듯하지 않게 길과 웅덩이 둘레를 조금씩 넓힌다(좁히지는 않는다).
       const rough = 1.2 + .6*Math.sin(x*.43 + d*.14) + .6*Math.sin(d*.51 - x*.25);
-      const lip = RESERVOIR + 5*Math.sin(x*.07) + 3*Math.cos(x*.19);
+      const lip = this.reservoir + 5*Math.sin(x*.07) + 3*Math.cos(x*.19);
       const fixed = d > lip || x*x + d*d < 30*30;
       let open = fixed;
       for (const p of map.paths) if (!open && lineDistance(p.pts, x, d) < p.w/2 + rough) open = true;
@@ -130,7 +147,7 @@ export class FloodGrid {
         else { this.hp[i] = 255; this.surface[i] = 1; }
       } else if (!open) this.hp[i] = this.strength;
       for (const e of map.ice ?? []) if (!this.hp[i] && ((x-e.x)/e.rx)**2 + ((d-e.d)/e.rd)**2 < 1) this.surface[i] = 3;
-      if (Math.abs(this.x(i)) >= HALF - CELL || d > WIDTH - CELL) { this.hp[i] = 255; this.surface[i] = 0; }
+      if (Math.abs(this.x(i)) >= HALF - CELL || d > this.depth - CELL) { this.hp[i] = 255; this.surface[i] = 0; }
     }
     this.rebuild();
   }
@@ -138,7 +155,7 @@ export class FloodGrid {
   x(i: number): number { return (i % SIDE + .5) * CELL - HALF; }
   d(i: number): number { return (Math.floor(i / SIDE) + .5) * CELL; }
   index(x: number, d: number): number {
-    if (x < -HALF || x >= HALF || d < 0 || d >= WIDTH) return -1;
+    if (x < -HALF || x >= HALF || d < 0 || d >= this.depth) return -1;
     return Math.floor((x + HALF) / CELL) + SIDE * Math.floor(d / CELL);
   }
   world(x: number, d: number) {
@@ -150,8 +167,8 @@ export class FloodGrid {
   spawn(rng: Rng) {
     for (let attempt = 0; attempt < 128; attempt++) {
       const x = rng.range(-113,113);
-      const lip = 122 + 10*Math.sin(x*.15) + 7*Math.cos(x*.37) + 4*Math.sin(x*.86);
-      const top = 212 + 14*Math.cos(x*.1) + 8*Math.sin(x*.26);
+      const lip = this.reservoir - 58 + 10*Math.sin(x*.15) + 7*Math.cos(x*.37) + 4*Math.sin(x*.86);
+      const top = this.reservoir + 32 + 14*Math.cos(x*.1) + 8*Math.sin(x*.26);
       // 앞쪽 통로에 선두를 두텁게 모으고, 뒤로 갈수록 넓게 흩어지게 한다.
       const t = rng.next();
       const d = lip + (top - lip) * t * (.3 + .7*t);
@@ -170,7 +187,7 @@ export class FloodGrid {
     let tx = u === 0 ? Infinity : ((col + (sx > 0 ? 1 : 0))*CELL - HALF - x) / u;
     let td = v === 0 ? Infinity : ((row + (sd > 0 ? 1 : 0))*CELL - d) / v;
     let t = 0;
-    while (t <= limit && col >= 0 && col < SIDE && row >= 0 && row < SIDE) {
+    while (t <= limit && col >= 0 && col < SIDE && row >= 0 && row < this.rows) {
       const i = row*SIDE + col;
       if (this.hp[i] && this.surface[i] !== 1 && this.surface[i] !== FURNITURE) return t;
       if (tx < td) { t = tx; tx += ax; col += sx; }
@@ -191,8 +208,8 @@ export class FloodGrid {
 
   /** cells를 막으면(ignore는 빈 땅으로 치고) 지금 집에 닿는 먼 쪽(d ≥ 100) 칸 가운데 길이 끊기는 곳이 생기나. */
   sealedBy(cells: readonly number[], ignore: readonly number[] = []): boolean {
-    const shut = new Uint8Array(N), seen = new Uint8Array(N), queue: number[] = [];
-    for (let i = 0; i < N; i++) shut[i] = this.hp[i] ? 1 : 0;
+    const shut = new Uint8Array(this.hp.length), seen = new Uint8Array(this.hp.length), queue: number[] = [];
+    for (let i = 0; i < this.hp.length; i++) shut[i] = this.hp[i] ? 1 : 0;
     for (const i of ignore) shut[i] = 0;
     for (const i of cells) shut[i] = 1;
     for (let i = 0; i < SIDE * Math.ceil(this.yard/CELL); i++)
@@ -201,19 +218,19 @@ export class FloodGrid {
       const i = queue[head];
       for (let k = 0; k < 8; k++) {
         const j = i + directions[k];
-        if (j < 0 || j >= N || shut[j] || seen[j]) continue;
+        if (j < 0 || j >= this.hp.length || shut[j] || seen[j]) continue;
         if (k >= 4 && (shut[i+dx[k]] || shut[i+dy[k]*SIDE])) continue;
         seen[j] = 1; queue.push(j);
       }
     }
-    for (let i = SIDE * Math.floor(100/CELL); i < N; i++) if (this.distance[i] < INF && !seen[i]) return true;
+    for (let i = SIDE * Math.floor(100/CELL); i < this.hp.length; i++) if (this.distance[i] < INF && !seen[i]) return true;
     return false;
   }
 
   carve(wx: number, wy: number, radius: number): number {
     const {x,d} = this.local(wx,wy);
     let cleared = 0, hit = false;
-    for (let r = Math.max(0, Math.floor((d-radius)/CELL)); r <= Math.min(SIDE-1, (d+radius)/CELL); r++) {
+    for (let r = Math.max(0, Math.floor((d-radius)/CELL)); r <= Math.min(this.rows-1, (d+radius)/CELL); r++) {
       for (let c = Math.max(0, Math.floor((x+HALF-radius)/CELL)); c <= Math.min(SIDE-1, (x+HALF+radius)/CELL); c++) {
         const i = r*SIDE+c;
         if (!this.hp[i] || this.hp[i] === 255 || (this.x(i)-x)**2 + (this.d(i)-d)**2 > radius*radius) continue;
@@ -229,7 +246,7 @@ export class FloodGrid {
     this.refreshIn -= dt;
     if (this.refreshIn > 1e-6 || (!counts && !this.dirty)) return;
     if (counts) {
-      for (let i = 0; i < N; i++) {
+      for (let i = 0; i < this.hp.length; i++) {
         const load = Math.min(1, counts[i] / FLOOD_CAP);
         this.traffic[i] += .4 * (load * load - this.traffic[i]);
       }
@@ -257,14 +274,14 @@ export class FloodGrid {
         const delay = Math.round(30 * this.traffic[i]);
         for (let k = 0; k < 8; k++) {
           const j = i + directions[k], next = cost + delay + (k < 4 ? 10 : 14);
-          if (j < 0 || j >= N || this.hp[j] || dist[j] <= next) continue;
+          if (j < 0 || j >= this.hp.length || this.hp[j] || dist[j] <= next) continue;
           if (k >= 4 && (this.hp[i+dx[k]] || this.hp[i+dy[k]*SIDE])) continue;
           push(j,next);
         }
       }
       list.length = 0;
     }
-    for (let i = 0; i < N; i++) {
+    for (let i = 0; i < this.hp.length; i++) {
       if (dist[i] === INF) { this.order[ordered++] = i; continue; }
       if (dist[i] === 0) continue;
       let x = 0, d = 0;
@@ -290,14 +307,20 @@ export class FloodGrid {
 class FloodFluid {
   readonly velocityX: Float32Array;
   readonly velocityD: Float32Array;
-  private readonly sumX = new Float32Array(N);
-  private readonly sumD = new Float32Array(N);
-  readonly faceX = new Float32Array(N);
-  readonly faceD = new Float32Array(N);
-  readonly beforeX = new Float32Array(N);
-  readonly beforeD = new Float32Array(N);
+  private readonly sumX: Float32Array;
+  private readonly sumD: Float32Array;
+  readonly faceX: Float32Array;
+  readonly faceD: Float32Array;
+  readonly beforeX: Float32Array;
+  readonly beforeD: Float32Array;
 
-  constructor(count: number) {
+  constructor(count: number, cells: number) {
+    this.sumX = new Float32Array(cells);
+    this.sumD = new Float32Array(cells);
+    this.faceX = new Float32Array(cells);
+    this.faceD = new Float32Array(cells);
+    this.beforeX = new Float32Array(cells);
+    this.beforeD = new Float32Array(cells);
     this.velocityX = new Float32Array(count);
     this.velocityD = new Float32Array(count);
   }
@@ -313,7 +336,7 @@ class FloodFluid {
   }
 
   project(g: FloodGrid, n: Uint32Array, time: number) {
-    const wall = g.hp, x = this.faceX, d = this.faceD;
+    const N = g.hp.length, wall = g.hp, x = this.faceX, d = this.faceD;
     // Particle momentum on the staggered grid. Free surfaces can expand into empty cells.
     for (let i = SIDE; i < N; i++) {
       const nx = n[i]+n[i-1], nd = n[i]+n[i-SIDE];
@@ -360,13 +383,13 @@ class FloodFluid {
 
 // Density and pressure are shared per pixel. Each monster keeps its own collision, HP and impulse.
 export class FloodHorde {
-  private readonly counts = new Uint32Array(N);
+  private readonly counts: Uint32Array;
   private readonly fluid: FloodFluid;
   private readonly kickX: Float32Array;
   private readonly kickD: Float32Array;
   private readonly drift: Float32Array;
   // 마지막 목록은 지도 바깥으로 밀려난 개체용이다. 입장 대기열은 별도로 둔다.
-  private readonly head = new Int32Array(N + 1);
+  private readonly head: Int32Array;
   private readonly next: Int32Array;
   private readonly cells: Int32Array;
 
@@ -377,7 +400,9 @@ export class FloodHorde {
 
   constructor(private readonly monsters: readonly Monster[], readonly grid: FloodGrid) {
     const n = monsters.length;
-    this.fluid = new FloodFluid(n);
+    this.counts = new Uint32Array(grid.hp.length);
+    this.head = new Int32Array(grid.hp.length + 1);
+    this.fluid = new FloodFluid(n, grid.hp.length);
     this.kickX = new Float32Array(n);
     this.kickD = new Float32Array(n);
     this.drift = Float32Array.from(monsters, m => Math.sin(49.71*m.id)*.065);
@@ -385,7 +410,7 @@ export class FloodHorde {
     this.cells = new Int32Array(n);
     this.reindex();
     // 처음 자리에 몸이 다 들어가지 않으면 넘치는 마리(뒷번호부터)는 맵 밖에 줄을 선다
-    const tally = new Uint8Array(N);
+    const tally = new Uint8Array(grid.hp.length);
     let over = false;
     for (const m of monsters) {
       const i = this.cells[m.id];
@@ -404,14 +429,14 @@ export class FloodHorde {
   }
   private park(m: Monster) {
     m.queued = true;
-    const w = this.grid.world((this.random() - .5) * WIDTH, QUEUE_DEPTH);
+    const w = this.grid.world((this.random() - .5) * WIDTH, this.grid.depth + 40);
     m.wx = w.wx; m.wy = w.wy;
     this.queue.push(m);
   }
   /** 매 박자마다 웅덩이 전체에 흩어 넣되, 한 칸에 한 마리만 들이고 이동할 한 자리는 남긴다. */
   private admit() {
     const g = this.grid, n = this.counts;
-    const first = SIDE * Math.ceil(RESERVOIR / CELL), area = N - first;
+    const first = SIDE * Math.ceil(g.reservoir / CELL), area = g.hp.length - first;
     for (let k = 0; this.queueHead < this.queue.length && k < area; k++) {
       const m = this.queue[this.queueHead];
       if (!m.alive) { this.queueHead++; continue; }
@@ -437,7 +462,7 @@ export class FloodHorde {
     for (const m of this.monsters) if (m.alive && !m.queued) {
       const i = g.index(g.cos*m.wx - g.sin*m.wy, g.sin*m.wx + g.cos*m.wy);
       this.cells[m.id] = i;
-      const cell = i < 0 ? N : i;
+      const cell = i < 0 ? g.hp.length : i;
       this.next[m.id] = this.head[cell];
       this.head[cell] = m.id;
       if (i < 0) continue;
@@ -453,7 +478,7 @@ export class FloodHorde {
     const {x,d} = this.grid.local(wx,wy);
     const left = Math.max(0, Math.floor((x+HALF-radius)/CELL)), right = Math.min(SIDE-1,(x+HALF+radius)/CELL);
     out.length = 0;
-    for (let r = Math.max(0, Math.floor((d-radius)/CELL)); r <= Math.min(SIDE-1,(d+radius)/CELL); r++)
+    for (let r = Math.max(0, Math.floor((d-radius)/CELL)); r <= Math.min(this.grid.rows-1,(d+radius)/CELL); r++)
       for (let c = left; c <= right; c++)
         for (let j = this.head[r*SIDE+c]; j >= 0; j = this.next[j]) out.push(this.monsters[j]);
     return out;
@@ -492,7 +517,7 @@ export class FloodHorde {
     let best = -1, score = -Infinity;
     for (let k = 0; k < 8; k++) {
       const j = i + directions[k];
-      if (j < 0 || j >= N || hp[j] || n[j] >= FLOOD_CAP || distance[j] > distance[i] + 6) continue;
+      if (j < 0 || j >= hp.length || hp[j] || n[j] >= FLOOD_CAP || distance[j] > distance[i] + 6) continue;
       if (k >= 4 && (hp[i+dx[k]] || hp[i+dy[k]*SIDE])) continue;
       const value = (distance[i] - distance[j]) * (k < 4 ? 1 : .71) - n[j] * 3;
       if (value > score) { score = value; best = j; }
@@ -517,8 +542,8 @@ export class FloodHorde {
     };
     // 앞줄부터 처리해야 같은 박자에 방금 비워진 칸을 뒤줄이 채울 수 있다.
     // 연결 목록은 박자가 끝날 때만 갱신하므로 한 마리는 한 번만 움직인다.
-    for (let rank = 0; rank <= N; rank++) {
-      const cell = rank === N ? N : g.order[rank];
+    for (let rank = 0; rank <= hp.length; rank++) {
+      const cell = rank === hp.length ? hp.length : g.order[rank];
       // 한 칸의 우회 방향을 공유하되 그곳이 차면 다시 찾는다.
       let bypass: number | undefined;
       for (let id = this.head[cell]; id >= 0; id = this.next[id]) {

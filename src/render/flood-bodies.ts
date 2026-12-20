@@ -1,9 +1,9 @@
 // 무리를 그리는 몸: 그림은 자기 몬스터의 걸음을 부드럽게 따라 걷는다(순간 이동·멈칫 없음).
 // 계산에서 한 칸에 몸이 들어가는 만큼만 서므로 모든 마리를 그리고, 그린 몸끼리만 살짝 밀어내 겹치지 않게 한다.
-import { BODY, HALF, WIDTH } from '../sim/flood';
+import { BODY, HALF, LONG_DEPTH, WIDTH } from '../sim/flood';
 
 const BACK = 30;
-const COLS = Math.ceil(WIDTH / BODY) + 4, ROWS = Math.ceil((WIDTH + BACK) / BODY) + 4;
+const COLS = Math.ceil(WIDTH / BODY) + 4, ROWS = Math.ceil((LONG_DEPTH + BACK) / BODY) + 4;
 /** 한 박자에 실제 위치 쪽으로 당기는 몫(밀려난 몸이 제 몬스터 곁으로 돌아오게) */
 const PULL = .12;
 /** 겹친 만큼 한 번에 풀어내는 몫(한꺼번에 튀지 않게) */

@@ -45,6 +45,13 @@ body .place-pad.item { width: calc(var(--pad, 60px) * .7); height: calc(var(--pa
     transparent calc(50% + 38vmin), var(--edge) calc(50% + 47vmin);
   background:linear-gradient(to right,var(--fade)),linear-gradient(to bottom,var(--fade));
 }
+.place.overview.wide {
+  --extent: min(49vw, 65vh);
+  --border: min(8vw, 9vh);
+  --horizontal: var(--edge) calc(50% - var(--extent)), transparent calc(50% - var(--extent) + var(--border)),
+    transparent calc(50% + var(--extent) - var(--border)), var(--edge) calc(50% + var(--extent));
+  background:linear-gradient(to right,var(--horizontal)),linear-gradient(to bottom,var(--fade));
+}
 .place.overview::before {
   content:''; position:absolute; inset:0; pointer-events:none;
   background:radial-gradient(#e1cbfe16 1px,transparent 1.4px) 0 0/6px 6px;

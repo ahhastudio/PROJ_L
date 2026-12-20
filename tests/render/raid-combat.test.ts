@@ -138,6 +138,19 @@ describe('습격 전투 연출', () => {
     expect(tiles('ray')).toHaveLength(0);
   });
 
+  it('첫 박자에 벽을 맞힌 화살도 반사점에서 한 번만 빛과 소리를 낸다', () => {
+    const { fx, stats, draw, tiles, play } = scene();
+    const reflected = { ...arrow(), bounces: 1, d: 0, ox: 4, oy: 6, bearing: 1 };
+    fx.trace(reflected, stats);
+    draw(.2);
+    expect(tiles('flash')[0].slice(1, 3)).toEqual([4, 6]);
+    put.mockClear();
+    fx.trace({ ...reflected, d: 4 }, stats);
+    draw();
+    expect(tiles('flash')).toHaveLength(0);
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
   it('화살을 보간하고 벽에 닿으면 두 구간을 분리한다', () => {
     const { fx, stats, draw, tiles } = scene();
     const p = arrow();

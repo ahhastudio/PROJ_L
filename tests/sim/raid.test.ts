@@ -341,7 +341,7 @@ describe('습격 미로', () => {
     expect(sim.monsters[0].alive).toBe(true);
   });
 
-  it('동료는 벽 너머의 몬스터를 노리지 않는다', () => {
+  it('동료는 적이 벽 너머에만 있어도 발사하며 벽을 관통하지 않는다', () => {
     const sim = mk(0, 4, { map: 'pine_fork', bearing: 0 });
     const post = sim.positionOf('archer');
     let a = 0, wall = Infinity;
@@ -350,7 +350,9 @@ describe('습격 미로', () => {
     for (const m of sim.monsters.slice(0, 2)) { m.wx = post.x + Math.sin(a) * (wall + 8); m.wy = post.y + Math.cos(a) * (wall + 8); m.frozen = 1e9; }
     expect(sim.turn('archer', a)).toBe(true);
     const stats = mkStats(['sword', 'archer']);
-    expect(launches(run(sim, stats, .7))).not.toContain('archer');
+    const es = run(sim, stats, .7);
+    expect(launches(es)).toContain('archer');
+    expect(es.some(e => e.type === 'hit')).toBe(false);
     const near = sim.monsters[1];
     near.wx = post.x + Math.sin(a) * Math.min(4, wall / 2); near.wy = post.y + Math.cos(a) * Math.min(4, wall / 2);
     expect(launches(run(sim, stats, 1.3))).toContain('archer');

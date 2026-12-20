@@ -8,7 +8,7 @@ import { RaidItemFx } from './raid-item-fx';
 
 type Trail = {
   id: number; type: 'sword' | 'archer' | 'mage'; x: number; y: number; tx: number; ty: number;
-  prevX: number; prevY: number; bearing: number; width: number; age: number; life: number; active: boolean;
+  reflection?: number; prevX: number; prevY: number; bearing: number; width: number; age: number; life: number; active: boolean;
 };
 type Mark = { x: number; y: number; age: number; radius: number; angle: number; hot: boolean };
 type Wound = { x: number; y: number; angle: number; age: number; size: number; fatal: boolean };
@@ -62,13 +62,17 @@ export class RaidCombat {
     if (old && (old.x !== p.ox || old.y !== p.oy || old.bearing !== p.bearing)) {
       // 반사 후 새 원점이 직전 구간의 끝이다. 벽 너머로 두 끝을 잇지 않는다.
       old.tx = p.ox; old.ty = p.oy; old.active = false; old.age = 0;
-      this.audio.play('raidRay', .14, 1.47, this.pan(p.ox,p.oy));
       line = undefined;
     }
     if (!line) {
       if (this.trails.length >= MAX_TRAILS) this.trails.shift();
       line = { id:p.id, type:p.cls, x:p.ox, y:p.oy, tx:p.ox, ty:p.oy, prevX:p.ox, prevY:p.oy, bearing:p.bearing,
         width:1, age:0, life:p.cls === 'archer' ? .12 : p.cls === 'mage' ? .29 : .24, active:true };
+      // 첫 박자에 곧장 벽에 닿아도 반사점에서 짧게 빛나게 한다.
+      if (p.bounces) {
+        line.reflection = 0;
+        this.audio.play('raidRay', .21, 1.47, this.pan(p.ox,p.oy));
+      }
       this.trails.push(line);
     }
     const w = toWorld(p.d,p.x,p.ox,p.oy,p.bearing);
@@ -270,6 +274,12 @@ export class RaidCombat {
     for(let i=this.trails.length-1;i>=0;i--) {
       const t=this.trails[i];
       if(t.age>=t.life) { this.trails.splice(i,1); continue; }
+      if (t.reflection !== undefined && t.reflection < .18) {
+        const fade = 1 - t.reflection / .18;
+        fx.put('flash', t.x, t.y, 2.6, 9, 9, 0, fade);
+        fx.put('spark', t.x, t.y, 2.7, 5, 7, t.bearing, fade);
+        t.reflection += dt;
+      }
       this.drawTrail(fx,t,alpha,rayLength);
       t.age+=dt;
     }

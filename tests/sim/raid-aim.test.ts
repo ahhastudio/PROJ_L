@@ -64,18 +64,20 @@ describe('영웅의 조준(포탑처럼 한 방향)', () => {
     expect(got.length).toBeGreaterThan(0);
     for (const p of got) expect(p).toBeCloseTo(base(stats) * r.aim.power, 6);
   });
-  it('등 뒤의 먼 적은 쏘지 않는다', () => {
+  it('등 뒤에만 적이 있어도 정면으로 재장전마다 쏜다', () => {
     const { sim, spot } = posted(), stats = party();
     // 궁수 뒤(집 쪽)로 near보다 멀리: 맵의 옆쪽 먼 곳
     lone(sim, ...spot(-80, 30));
     expect(Math.hypot(sim.monsters[0].wx - sim.positionOf('archer').x, sim.monsters[0].wy - sim.positionOf('archer').y)).toBeGreaterThan(r.aim.near);
-    expect(shots(sim, stats, 2)).toHaveLength(0);
+    expect(shots(sim, stats, 2)).toHaveLength(2);
+    expect(sim.secondsToShot('archer')).toBeGreaterThan(0);
   });
-  it('바로 옆의 가까운 적도 줄 밖이면 쏘지 않는다', () => {
+  it('정면이 비어도 발사하고 줄 밖의 적에게는 피해를 주지 않는다', () => {
     const { sim, spot } = posted(), stats = party();
     // 궁수 옆으로 15 m, 멈춰 있다
     lone(sim, ...spot(15, 40)).frozen = 1e9;
-    expect(shots(sim, stats, 1)).toHaveLength(0);
+    expect(shots(sim, stats, 1)).toHaveLength(1);
+    expect(sim.monsters[0].hp).toBe(1e12);
   });
   it('쏜 화살은 과녁이 아니라 바라보는 쪽으로 날아간다', () => {
     const { sim, spot } = posted(), stats = party();
@@ -153,11 +155,11 @@ describe('선풍기의 방향', () => {
     for (let i = 0; i < 1 / DT; i++) n += sim.step(stats, DT).filter(e => e.type === 'item' && e.item === 'fan').length;
     return n;
   }
-  it('돌린 쪽의 적만 쏜다', () => {
-    // 기본(앞쪽)에서는 옆의 몬스터를 못 쏘고, 옆으로 돌리면 쏜다
-    expect(shots(null, 15, 0)).toBe(0);
-    expect(shots(Math.PI / 2, 15, 0)).toBeGreaterThan(0);
-    expect(shots(null, 0, 15)).toBeGreaterThan(0);
-    expect(shots(Math.PI / 2, 0, 15)).toBe(0);
+  it('적이 옆에 있어도 정면으로 같은 횟수를 쏜다', () => {
+    const count = shots(null, 0, 15);
+    expect(count).toBeGreaterThan(0);
+    expect(shots(null, 15, 0)).toBe(count);
+    expect(shots(Math.PI / 2, 15, 0)).toBe(count);
+    expect(shots(Math.PI / 2, 0, 15)).toBe(count);
   });
 });
