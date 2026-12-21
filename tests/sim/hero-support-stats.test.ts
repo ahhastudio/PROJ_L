@@ -42,7 +42,7 @@ describe('영웅 지원 노드 능력치', () => {
     expect(at({ archer_unlock: 1, sword_whetstone: 10 }).archer.pierceKeep - base.archer.pierceKeep).toBeCloseTo(0.3, 9);
     expect(at({ archer_spotter: 10 }).mage.radius - at({}).mage.radius).toBeCloseTo(2, 9);
     expect(at({ mage_hearth: 10 }).bless!.power - at({}).bless!.power).toBeCloseTo(0.2, 9);
-    expect(at({ priest_edge: 10 }).sword.keep - at({}).sword.keep).toBeCloseTo(0.3, 9);
+    expect(at({ priest_edge: 10 }).sword.keep - at({}).sword.keep).toBeCloseTo(0.15, 9);
     expect(at({ priest_edge: 10, sword_keep: 10 }).sword.keep).toBeLessThanOrEqual(SAVE_CAP);
   });
 

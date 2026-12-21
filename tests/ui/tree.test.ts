@@ -248,7 +248,7 @@ describe('describeEffects', () => {
     expect(describeEffects(node('sword_edge'), 1)).toEqual(['Blade power ×1.15 → ×1.32']);
   });
   it('퍼센트·미터 단위', () => {
-    expect(describeEffects(node('archer_keep'), 0)).toEqual(['Power kept when piercing +0% → +4%']);
+    expect(describeEffects(node('archer_keep'), 0)).toEqual(['Power kept when piercing +0% → +5%']);
     expect(describeEffects(node('sword_wide'), 0)).toEqual(['Blade width +0m → +1m']);
   });
   it('해금·자동 발사', () => {
@@ -330,9 +330,9 @@ describe('TreeModel', () => {
     const { progress, model } = make();
     progress.levels = { sword_root: 3, sword_edge: 2, archer_unlock: 1, mage_unlock: 1, mage_power: 1 };
     model.select('sword_edge');
-    expect(model.detail()!.effects).toEqual(['Blade power  79 → 91']);
+    expect(model.detail()!.effects).toEqual(['Blade power  49 → 56']);
     progress.levels.sword_edge = 10;
-    expect(model.detail()!.effects).toEqual(['Blade power  243 (max)']);
+    expect(model.detail()!.effects).toEqual(['Blade power  150 (max)']);
     model.select('union_power');
     expect(model.detail()!.effects).toEqual(['Team attack power  ×1 → ×1.2']);
     model.select('mage_radius');

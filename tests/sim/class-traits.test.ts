@@ -64,8 +64,9 @@ describe('직업 특징: 업그레이드', () => {
     expect(line('sword', full)).toBeGreaterThan(line('sword', base));
     // HP 10에서는 양쪽 모두 도로 끝까지 도달하므로 더 튼튼한 표적으로 관통을 비교한다.
     const sword = line('sword', full, 25), archer = line('archer', full, 25), mage = line('mage', full, 25);
-    expect(archer).toBeLessThan(334);
-    // 좁아진 화살(Bolt Reach 16m → Zigzag Flight 4.5m)은 넓이 완충이 줄었다. 궁수와 검사의 관통 비교는 밸런스 때 다시 맞춘다.
+    // 관통 유지 최대 0.90(Pointy Tip +0.05/lv)으로 화살은 도로 끝(334마리)까지 간다. 검사는 그보다 적다.
+    expect(archer).toBeLessThanOrEqual(334);
+    expect(sword).toBeLessThan(archer);
     expect(sword).toBeGreaterThan(mage);
   });
   it('성직자는 축복의 공격력·속도·범위·시간이 는다', () => {
