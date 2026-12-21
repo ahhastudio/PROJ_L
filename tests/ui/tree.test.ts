@@ -5,7 +5,8 @@ import {
 } from '../../src/ui/tree';
 import { treeDemoProgress } from '../../src/ui/tree-demo';
 import { GAME_DATA } from '../../src/sim/data';
-import { canBuy, newProgress, nodeCost, requirementsMet } from '../../src/sim/progress';
+import { applyRaidResult, buyNode, canBuy, newProgress, nodeCost, requirementsMet } from '../../src/sim/progress';
+import { Rng } from '../../src/sim/rng';
 import type { NodeDef } from '../../src/sim/types';
 
 const node = (id: string): NodeDef => {
@@ -198,18 +199,42 @@ describe('보이는 노드', () => {
   });
 });
 
+describe('첫 습격 후 영웅 기술', () => {
+  const branches = [
+    ['sword_swing', 'sword_shove'], ['archer_ricochet', 'archer_tower'],
+    ['mage_scorch', 'mage_wildfire'], ['priest_lullaby', 'priest_judgment'],
+  ];
+  it.each([true, false])('승리 여부(%s)와 관계없이 일반 강화 없이 1단계부터 구매한다', success => {
+    const p = treeDemoProgress('raid');
+    p.raidSeen = false;
+    expect(visibleNodes(p, GAME_DATA).filter(id => node(id).afterRaid)).toEqual([]);
+    applyRaidResult(p, success, 0, ['sword', 'archer', 'mage', 'priest'], GAME_DATA, new Rng(1));
+    for (const [first, second] of branches) {
+      expect(visibleNodes(p, GAME_DATA)).toContain(first);
+      expect(canBuy(p, second, GAME_DATA)).toBe(false);
+      expect(buyNode(p, first, GAME_DATA), first).toBe(true);
+      expect(canBuy(p, second, GAME_DATA), second).toBe(true);
+    }
+  });
+  it('기본 검사는 바로, 나머지는 고용하는 즉시 열린다', () => {
+    const p = newProgress();
+    p.raidSeen = true;
+    p.gold = 1e6;
+    expect(canBuy(p, 'sword_swing', GAME_DATA)).toBe(true);
+    for (const [id] of branches.slice(1)) expect(canBuy(p, id, GAME_DATA)).toBe(false);
+    for (const id of ['sword_root', 'common_charge', 'archer_unlock']) expect(buyNode(p, id, GAME_DATA)).toBe(true);
+    expect(canBuy(p, 'archer_ricochet', GAME_DATA)).toBe(true);
+  });
+});
+
 describe('방어 물건 노드', () => {
   const ITEMS = ['item_pillow', 'item_clock', 'item_fan', 'item_sofa', 'item_sprinkler'];
   const DEVICES = ['device_power', 'device_speed', 'device_range', 'device_pierce'];
   it('방어 물건은 집 가지와 따로 모인 한 무리다(베개 대포가 뿌리)', () => {
     for (const id of ITEMS) expect(node(id).branch).toBe('item');
-    expect(node('item_pillow').requires).toEqual([]);
-    expect(node('item_clock').requires).toEqual(['item_pillow']);
-    expect(node('item_fan').requires).toEqual(['item_clock']);
-    expect(node('item_sofa').requires).toEqual(['item_fan']);
-    expect(node('item_sprinkler').requires).toEqual(['item_sofa']);
+    for (const id of ITEMS) expect(node(id).requires).toEqual([]);
     // 장치 공통 강화는 베개 대포 아래 한 줄로 이어진다(관통은 선풍기도 있어야 열린다)
-    expect(node('device_power').requires).toEqual(['item_pillow']);
+    expect(node('device_power').requires).toEqual(['item_pillow', 'item_clock', 'item_fan']);
     expect(node('device_speed').requires).toEqual(['device_power']);
     expect(node('device_range').requires).toEqual(['device_speed']);
     expect(node('device_pierce').requires).toEqual(['device_range', 'item_fan']);
@@ -242,8 +267,13 @@ describe('방어 물건 노드', () => {
     expect(visibleNodes(p, GAME_DATA).filter(id => ITEMS.includes(id))).toEqual([]);
     expect(canBuy({ ...p, gold: 1e12 }, 'item_pillow', GAME_DATA)).toBe(false);
     p.raidSeen = true;
-    expect(visibleNodes(p, GAME_DATA).filter(id => ITEMS.includes(id))).toEqual(['item_pillow']);
-    expect(canBuy({ ...p, gold: 1e12 }, 'item_pillow', GAME_DATA)).toBe(true);
+    expect(visibleNodes(p, GAME_DATA).filter(id => ITEMS.includes(id))).toEqual(ITEMS);
+  });
+  it.each(ITEMS)('%s부터 구매할 수 있고 공격 장치가 생기면 위력 강화가 열린다', id => {
+    const p = treeDemoProgress('raid');
+    expect(canBuy(p, 'device_power', GAME_DATA)).toBe(false);
+    expect(buyNode(p, id, GAME_DATA)).toBe(true);
+    expect(canBuy(p, 'device_power', GAME_DATA)).toBe(['item_pillow', 'item_clock', 'item_fan'].includes(id));
   });
 });
 
