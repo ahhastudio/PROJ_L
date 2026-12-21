@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  TreeModel, labelBoxes, labelText, nodeCircle, isBigNode, isRaidNode, classifyNode, clampView, describeEffects, formatCost, fitView, hubView, initialView, layoutNodes, forks, mapBranches, visibleBranches, visibleNodes, zoomAt,
+  TreeModel, labelBoxes, labelText, nodeCircle, isBigNode, isRaidNode, classifyNode, clampView, describeEffects, formatCost, fitView, initialView, layoutNodes, zoomAt,
   type View,
 } from '../../src/ui/tree';
 import { treeDemoProgress } from '../../src/ui/tree-demo';
@@ -19,63 +19,24 @@ describe('layoutNodes', () => {
   const layout = layoutNodes(GAME_DATA.nodes);
   it('공통·게으름 기술 16개는 집에서 두 칸 안에 모이고 바로 옆 일곱 칸을 채운다', () => {
     const common = GAME_DATA.nodes.filter(n => n.branch === 'common' || n.branch === 'lazy');
-    const paths = mapBranches(GAME_DATA.nodes);
     expect(common).toHaveLength(16);
     const inner = common.filter(n => Math.max(...n.pos.map(Math.abs)) === 1);
     expect(inner).toHaveLength(7);
     expect(inner.every(n => n.branch === 'common')).toBe(true);
-    for (const { id, pos: [x, y] } of common) {
-      const near = Math.max(Math.abs(x), Math.abs(y));
-      expect(near, id).toBeLessThanOrEqual(2);
-      // 고리 노드마다 선은 하나만 들어온다(집에서 또는 이웃 칸에서)
-      const incoming = paths.filter(e => e.to === id && (e.ring || e.from === null));
-      expect(incoming, id).toHaveLength(1);
-      if (incoming[0].from === null) expect(Math.abs(x) + Math.abs(y), id).toBe(1);
-      else {
-        const [px, py] = node(incoming[0].from!).pos;
-        expect(Math.abs(px - x) + Math.abs(py - y), id).toBe(1);
+    for (const n of common) expect(Math.max(...n.pos.map(Math.abs))).toBeLessThanOrEqual(2);
+  });
+  it('모든 노드가 실제 선행 조건으로 검사 첫 기술부터 이어진다', () => {
+    const reached = new Set(['sword_root']);
+    for (const id of reached) {
+      for (const { from, to } of layout.edges) {
+        if (from !== id) continue;
+        expect(node(to).requires).toContain(from);
+        reached.add(to);
       }
     }
-  });
-  it('노드마다 들어오는 선은 하나다', () => {
-    const paths = mapBranches(GAME_DATA.nodes);
-    const onFork = (n: NodeDef) => Object.values(forks).some(f => f.x === layout.positions[n.id].x && f.y === layout.positions[n.id].y);
-    for (const n of GAME_DATA.nodes) expect(paths.filter(e => e.to === n.id).length, n.id).toBe(onFork(n) ? 0 : 1);
-    // 갈림길 자리에는 폭신한 침대와 베개 대포가 놓인다
-    expect(GAME_DATA.nodes.filter(onFork).map(n => n.id).sort()).toEqual(['house_rest', 'item_pillow']);
-  });
-  it('검사는 집 바로 위, 나머지 영웅은 고리 바깥, 합동기와 집은 대각선 갈림길에서 뻗는다', () => {
-    const paths = mapBranches(GAME_DATA.nodes);
-    const step = layout.positions.sword_root.y - layout.positions.sword_edge.y;
-    const points: Record<string, { x: number; y: number }> = { ...layout.positions, ...forks };
-    const exits = paths.filter(e => e.spoke);
-    expect(exits).toHaveLength(6);
-    const visited = new Set<string>();
-    for (const [id, ax, ay, x, y, count] of [
-      ['sword_root', 0, 0, 0, -1, 17], ['archer_unlock', 1, 0, 2, 0, 18],
-      ['mage_unlock', 0, 1, 0, 2, 18], ['priest_unlock', -1, 0, -2, 0, 16],
-      ['combo', 1, -1, 2, -2, 8], ['house', -1, 2, -2, 3, 15],
-    ] as const) {
-      const anchor = exits.find(e => e.to === id)!.from;
-      if (id === 'sword_root') expect(anchor).toBeNull();
-      else {
-        expect(points[anchor!], id).toMatchObject({ x: step * ax, y: step * ay });
-        expect(paths.some(e => e.to === anchor && (e.from === null || e.ring))).toBe(true);
-      }
-      expect(points[id], id).toMatchObject({ x: step * x, y: step * y });
-      const branch = new Set<string>([id]);
-      // 갈림길 자리에 놓인 노드는 선 없이 갈림길에 붙는다
-      for (const n of GAME_DATA.nodes) if (n.pos[0] * step === points[id].x && n.pos[1] * step === points[id].y && n.id !== id) branch.add(n.id);
-      for (const parent of branch) {
-        for (const edge of paths) if (edge.from === parent && !edge.ring) branch.add(edge.to);
-      }
-      const skills = [...branch].filter(k => layout.positions[k]);
-      expect(skills, id).toHaveLength(count);
-      for (const skill of skills) visited.add(skill);
-    }
-    expect(visited.size).toBe(GAME_DATA.nodes.length - 16);
-    for (const { x, y } of Object.values(points)) {
-      expect(Number.isInteger(x / step) && Number.isInteger(y / step)).toBe(true);
+    expect(reached.size).toBe(GAME_DATA.nodes.length);
+    for (const def of GAME_DATA.nodes) {
+      expect(layout.edges.filter(e => e.to === def.id).map(e => e.from)).toEqual(def.requires);
     }
   });
   it('가운데(집)는 비우고 네 직업이 네 방향으로 뻗는다', () => {
@@ -116,63 +77,53 @@ describe('layoutNodes', () => {
   });
 });
 
-describe('보이는 노드', () => {
-  const paths = mapBranches(GAME_DATA.nodes);
-  it('중반 미리보기에서 구매한 기술은 모두 선행 조건을 만족한다', () => {
-    const p = treeDemoProgress(null);
-    for (const id of Object.keys(p.levels)) expect(requirementsMet(p, node(id)), id).toBe(true);
-    expect(visibleNodes(p, GAME_DATA)).toContain('priest_often');
-  });
-  it('습격 후 베개 대포가 먼저 열리면 숨은 연결점은 선만 그린다', () => {
-    const p = newProgress();
-    expect(visibleBranches(paths, new Set(visibleNodes(p, GAME_DATA))).size).toBe(8);
-    p.raidSeen = true;
-    const shown = new Set(visibleNodes(p, GAME_DATA));
-    expect(shown.has('item_pillow')).toBe(true);
-    expect(shown.has('common_greed')).toBe(false);
-    const lines = visibleBranches(paths, shown);
-    expect(lines.has('house')).toBe(true);
-    expect(lines.has('common_greed')).toBe(true);
-    expect(lines.has('house_wall')).toBe(false);
-  });
-  it('전체 미리보기에는 습격 기술까지 모두 최고 레벨로 연결되고 작은 화면에도 들어간다', () => {
-    const p = treeDemoProgress('full');
-    const ids = visibleNodes(p, GAME_DATA);
-    expect(ids).toHaveLength(GAME_DATA.nodes.length);
-    expect(visibleBranches(paths, new Set(ids)).size).toBe(paths.length);
-    const layout = layoutNodes(GAME_DATA.nodes);
-    const size = { w: 390, h: 375 };
-    const v = fitView(layout, ids, size, true);
-    for (const id of ids) {
-      expect(classifyNode(node(id), p, GAME_DATA).kind, id).toBe('maxed');
-      const { x, y, r } = layout.positions[id];
-      expect((x - r) * v.scale + v.tx).toBeGreaterThan(0);
-      expect((x + r) * v.scale + v.tx).toBeLessThan(size.w);
-      expect((y - r) * v.scale + v.ty).toBeGreaterThan(0);
-      expect((y + r) * v.scale + v.ty).toBeLessThan(size.h);
+describe('전체 기술 미리보기', () => {
+  it('중반과 풀업 미리보기의 구매 기록은 실제 선행 조건을 만족한다', () => {
+    for (const stage of ['mid', 'full', 'raid']) {
+      const p = treeDemoProgress(stage);
+      for (const id of Object.keys(p.levels)) expect(requirementsMet(p, node(id)), id).toBe(true);
+      if (stage === 'full') {
+        for (const def of GAME_DATA.nodes) expect(classifyNode(def, p, GAME_DATA).kind).toBe('maxed');
+      }
     }
   });
-  it('첫 화면은 검사와 공통 기술 일곱 개를 보여 주되 실제 구매 조건은 그대로 유지한다', () => {
+  it('첫 화면부터 잠긴 기술의 이름·설명·가격·효과를 공개하며 구매만 차단한다', () => {
     const p = newProgress();
-    p.gold = 1e6;
-    const first = visibleNodes(p, GAME_DATA);
-    expect(new Set(first)).toEqual(new Set(['sword_root', 'common_charge', 'common_gold', 'common_flight',
-      'common_aim', 'common_swift', 'common_bounty', 'common_calm']));
-    expect(first.filter(id => canBuy(p, id, GAME_DATA))).toEqual(['sword_root']);
+    p.gold = 1e9;
     const model = new TreeModel(GAME_DATA, p, () => {});
-    model.select('common_charge');
-    expect(model.detail()).toMatchObject({ title: 'Hurry Up', reason: 'Requires: Lazy Swing', canBuy: false });
-    expect(model.buySelected()).toBe(false);
+    for (const n of GAME_DATA.nodes) {
+      model.select(n.id);
+      const detail = model.detail()!;
+      expect(detail).toMatchObject({ title: n.name, desc: n.desc, canBuy: n.id === 'sword_root' });
+      expect(detail.effects.length).toBeGreaterThan(0);
+      expect(detail.cost).toBe(formatCost(nodeCost(n, 0)));
+      if (n.id === 'sword_root') continue;
+      expect(detail.kind).toBe('locked');
+      expect(detail.reason).not.toContain('???');
+      expect(model.buySelected(5)).toBe(false);
+    }
+    expect(p.levels).toEqual({});
     model.select('sword_root');
     expect(model.buySelected()).toBe(true);
-    expect(new Set(visibleNodes(p, GAME_DATA))).toEqual(new Set([...first, 'sword_edge']));
-    expect(first.filter(id => canBuy(p, id, GAME_DATA))).toEqual(['sword_root', 'common_charge', 'common_gold', 'common_flight']);
+    expect(GAME_DATA.nodes.filter(n => canBuy(p, n.id, GAME_DATA)).map(n => n.id))
+      .toEqual(['sword_root', 'sword_edge', 'common_charge', 'common_gold', 'common_flight']);
   });
-  it.each([[940, 588], [390, 372], [580, 274]])('첫 화면 %i × %i에 집과 이웃 노드의 이름과 가격을 모두 담는다', (w, h) => {
-    const ids = visibleNodes(newProgress(), GAME_DATA), layout = layoutNodes(GAME_DATA.nodes);
-    const v = hubView(layout, ids, { w, h });
-    expect(v.tx).toBeCloseTo(w / 2);
-    expect(v.ty).toBeCloseTo(h / 2);
+  it('선택 경로에서 AND 조건은 모두, OR 조건은 이미 산 쪽을 따라간다', () => {
+    const p = newProgress();
+    const model = new TreeModel(GAME_DATA, p, () => {});
+    model.select('archer_spotter');
+    expect(model.route()).toContain('mage_unlock:archer_spotter');
+    expect(model.route()).toContain('archer_keep:archer_spotter');
+    model.select('common_aim');
+    expect(model.route()).toContain('common_charge:common_aim');
+    expect(model.route()).toContain('sword_edge:common_aim');
+    p.levels.sword_edge = 1;
+    expect(model.route()).not.toContain('common_charge:common_aim');
+    expect(model.route()).toContain('sword_root:sword_edge');
+  });
+  it.each([[940, 588], [390, 372], [580, 274]])('첫 화면 %i × %i에 전체 기술과 이름이 들어간다', (w, h) => {
+    const layout = layoutNodes(GAME_DATA.nodes), ids = Object.keys(layout.positions);
+    const v = initialView(layout, { w, h });
     for (const id of ids) {
       const p = layout.positions[id], { name, price } = labelBoxes(node(id), p);
       expect((p.y - nodeCircle(p).r) * v.scale + v.ty).toBeGreaterThan(0);
@@ -180,11 +131,6 @@ describe('보이는 노드', () => {
       expect(name.x0 * v.scale + v.tx).toBeGreaterThan(0);
       expect(name.x1 * v.scale + v.tx).toBeLessThan(w);
     }
-  });
-  it('다 찍으면 모두 보인다', () => {
-    const p = newProgress();
-    for (const n of GAME_DATA.nodes) p.levels[n.id] = 1;
-    expect(visibleNodes(p, GAME_DATA)).toHaveLength(GAME_DATA.nodes.length);
   });
   it('fitView는 그 칸들을 화면 가운데에 담는다', () => {
     const layout = layoutNodes(GAME_DATA.nodes), size = { w: 900, h: 600 };
@@ -199,31 +145,35 @@ describe('보이는 노드', () => {
   });
 });
 
-describe('첫 습격 후 영웅 기술', () => {
-  const branches = [
-    ['sword_swing', 'sword_shove'], ['archer_ricochet', 'archer_tower'],
-    ['mage_scorch', 'mage_wildfire'], ['priest_lullaby', 'priest_judgment'],
-  ];
-  it.each([true, false])('승리 여부(%s)와 관계없이 일반 강화 없이 1단계부터 구매한다', success => {
+describe('습격 전용 기술의 잠금', () => {
+  it.each([true, false])('첫 습격 승패(%s)와 상관없이 선행 기술을 사야만 열린다', success => {
     const p = treeDemoProgress('raid');
     p.raidSeen = false;
-    expect(visibleNodes(p, GAME_DATA).filter(id => node(id).afterRaid)).toEqual([]);
+    const model = new TreeModel(GAME_DATA, p, () => {});
+    model.select('priest_lullaby');
+    expect(model.detail()?.reason).toBe('Requires: Finish your first raid');
+    for (const n of GAME_DATA.nodes.filter(n => n.afterRaid)) expect(canBuy(p, n.id, GAME_DATA)).toBe(false);
     applyRaidResult(p, success, 0, ['sword', 'archer', 'mage', 'priest'], GAME_DATA, new Rng(1));
-    for (const [first, second] of branches) {
-      expect(visibleNodes(p, GAME_DATA)).toContain(first);
-      expect(canBuy(p, second, GAME_DATA)).toBe(false);
-      expect(buyNode(p, first, GAME_DATA), first).toBe(true);
-      expect(canBuy(p, second, GAME_DATA), second).toBe(true);
+    expect(canBuy(p, 'priest_lullaby', GAME_DATA)).toBe(true);
+    expect(canBuy(p, 'priest_judgment', GAME_DATA)).toBe(false);
+    for (const [ids, next] of [
+      [['sword_edge'], 'sword_swing'],
+      [['archer_power', 'archer_fletch', 'archer_through'], 'archer_ricochet'],
+      [['mage_power', 'mage_radius', 'mage_chain', 'mage_split'], 'mage_scorch'],
+      [['common_calm', 'common_greed', 'house_wall'], 'item_pillow'],
+    ] as const) {
+      for (const id of ids) {
+        expect(canBuy(p, next, GAME_DATA), next).toBe(false);
+        expect(buyNode(p, id, GAME_DATA), id).toBe(true);
+      }
+      expect(canBuy(p, next, GAME_DATA), next).toBe(true);
     }
   });
-  it('기본 검사는 바로, 나머지는 고용하는 즉시 열린다', () => {
+  it('첫 습격만으로는 선행 기술을 건너뛰지 않는다', () => {
     const p = newProgress();
+    p.gold = 1e9;
     p.raidSeen = true;
-    p.gold = 1e6;
-    expect(canBuy(p, 'sword_swing', GAME_DATA)).toBe(true);
-    for (const [id] of branches.slice(1)) expect(canBuy(p, id, GAME_DATA)).toBe(false);
-    for (const id of ['sword_root', 'common_charge', 'archer_unlock']) expect(buyNode(p, id, GAME_DATA)).toBe(true);
-    expect(canBuy(p, 'archer_ricochet', GAME_DATA)).toBe(true);
+    for (const n of GAME_DATA.nodes.filter(n => n.afterRaid)) expect(canBuy(p, n.id, GAME_DATA)).toBe(false);
   });
 });
 
@@ -232,9 +182,10 @@ describe('방어 물건 노드', () => {
   const DEVICES = ['device_power', 'device_speed', 'device_range', 'device_pierce'];
   it('방어 물건은 집 가지와 따로 모인 한 무리다(베개 대포가 뿌리)', () => {
     for (const id of ITEMS) expect(node(id).branch).toBe('item');
-    for (const id of ITEMS) expect(node(id).requires).toEqual([]);
+    expect(node('item_pillow').requires).toEqual(['house_wall']);
+    for (const [i, id] of ITEMS.slice(1).entries()) expect(node(id).requires).toEqual([ITEMS[i]]);
     // 장치 공통 강화는 베개 대포 아래 한 줄로 이어진다(관통은 선풍기도 있어야 열린다)
-    expect(node('device_power').requires).toEqual(['item_pillow', 'item_clock', 'item_fan']);
+    expect(node('device_power').requires).toEqual(['item_pillow']);
     expect(node('device_speed').requires).toEqual(['device_power']);
     expect(node('device_range').requires).toEqual(['device_speed']);
     expect(node('device_pierce').requires).toEqual(['device_range', 'item_fan']);
@@ -248,7 +199,7 @@ describe('방어 물건 노드', () => {
     for (const id of group) expect(taken.has(node(id).pos.join(','))).toBe(false);
     expect(new Set(group.map(id => node(id).pos.join(','))).size).toBe(group.length);
   });
-  it('관통은 선풍기와 사거리 강화를 모두 산 뒤에만 노출되고 구매된다', () => {
+  it('관통은 선풍기와 사거리 강화를 모두 산 뒤에만 구매된다', () => {
     const p = newProgress();
     p.raidSeen = true;
     p.gold = 1e6;
@@ -257,23 +208,19 @@ describe('방어 물건 노드', () => {
       p.levels.item_fan = fan;
       p.levels.device_range = range;
       const ready = !!(fan && range);
-      expect(visibleNodes(p, GAME_DATA).includes('device_pierce')).toBe(ready);
+      expect(classifyNode(node('device_pierce'), p, GAME_DATA).kind === 'locked').toBe(!ready);
       expect(canBuy(p, 'device_pierce', GAME_DATA)).toBe(ready);
     }
   });
-  it('첫 습격을 치르기 전에는 숨고, 이기든 지든 치른 뒤에 나타난다', () => {
-    const p = newProgress();
-    for (const n of GAME_DATA.nodes) if (n.branch !== 'item') p.levels[n.id] = 1;
-    expect(visibleNodes(p, GAME_DATA).filter(id => ITEMS.includes(id))).toEqual([]);
-    expect(canBuy({ ...p, gold: 1e12 }, 'item_pillow', GAME_DATA)).toBe(false);
-    p.raidSeen = true;
-    expect(visibleNodes(p, GAME_DATA).filter(id => ITEMS.includes(id))).toEqual(ITEMS);
-  });
-  it.each(ITEMS)('%s부터 구매할 수 있고 공격 장치가 생기면 위력 강화가 열린다', id => {
+  it('베개 대포부터 순서대로 해금되며 장치 강화도 베개 대포 구매 뒤 열린다', () => {
     const p = treeDemoProgress('raid');
+    p.levels.house_wall = 1;
     expect(canBuy(p, 'device_power', GAME_DATA)).toBe(false);
-    expect(buyNode(p, id, GAME_DATA)).toBe(true);
-    expect(canBuy(p, 'device_power', GAME_DATA)).toBe(['item_pillow', 'item_clock', 'item_fan'].includes(id));
+    for (const [i, id] of ITEMS.entries()) {
+      for (const later of ITEMS.slice(i + 1)) expect(canBuy(p, later, GAME_DATA)).toBe(false);
+      expect(buyNode(p, id, GAME_DATA), id).toBe(true);
+      expect(canBuy(p, 'device_power', GAME_DATA)).toBe(true);
+    }
   });
 });
 
@@ -356,12 +303,6 @@ describe('describeEffects', () => {
 describe('pan/zoom', () => {
   const layout = layoutNodes(GAME_DATA.nodes);
   const size = { w: 900, h: 600 };
-  it('초기 뷰는 뿌리가 화면 중앙', () => {
-    const v = initialView(layout, size);
-    expect(v.tx).toBeCloseTo(size.w / 2);
-    expect(v.ty).toBeCloseTo(size.h / 2);
-    expect(v.scale).toBe(1);
-  });
   it('끌어서 경계 밖으로 나갈 수 없다', () => {
     const v = clampView({ scale: 1, tx: 99999, ty: -99999 }, layout.bounds, size);
     expect(v.tx).toBeCloseTo(-layout.bounds.minX);
@@ -380,7 +321,7 @@ describe('pan/zoom', () => {
     expect(lo.scale).toBeGreaterThan(0.1);
   });
   it('zoomAt은 기준점 아래의 세계 좌표를 유지한다', () => {
-    const v0: View = initialView(layout, size);
+    const v0: View = { scale: 1, tx: size.w / 2, ty: size.h / 2 };
     const px = 600, py = 200;
     const wx = (px - v0.tx) / v0.scale, wy = (py - v0.ty) / v0.scale;
     const v1 = zoomAt(v0, 1.5, px, py, layout.bounds, size);
@@ -433,11 +374,11 @@ describe('TreeModel', () => {
     model.select('mage_radius');
     expect(model.detail()!.effects[0]).toContain('5 m → 5.8 m');
   });
-  it('detail: 잠긴 노드는 이름을 가리고 이유를 준다', () => {
+  it('detail: 잠긴 노드도 이름과 잠금 사유를 준다', () => {
     const { model } = make();
     model.select('sword_edge');
     const d = model.detail()!;
-    expect(d.title).toBe('???');
+    expect(d.title).toBe('Wipe the Blade');
     expect(d.reason).toBe('Requires: Lazy Swing');
     expect(d.canBuy).toBe(false);
   });
@@ -452,10 +393,10 @@ describe('TreeModel', () => {
     expect(d.level).toBe('0 / 10');
     expect(d.cost).toBe('15');
   });
-  it('선행의 선행도 안 열렸으면 이름을 ???로 보인다', () => {
+  it('잠긴 선행 기술도 이름이 보인다', () => {
     const { model } = make();
     model.select('sword_master');
-    expect(model.detail()!.reason).toBe('Requires: ???');
+    expect(model.detail()!.reason).toBe('Requires: Wipe the Blade');
   });
 });
 

@@ -171,8 +171,6 @@ export interface NodeDef {
   id: string; name: string; desc: string; branch: Branch; pos: [number, number];
   /** 선행 조건과 별개로 첫 습격을 치러야 열린다. */
   afterRaid?: boolean;
-  /** 구매 조건 없이 같은 줄에 놓는 기술의 지도상 연결점 */
-  mapFrom?: string;
   /** 참이면 requires가 모두 레벨 1 이상이어야 한다 */
   requiresAll?: boolean;
   requires: string[];          // 이 중 하나라도 레벨 1 이상이면 충족. 빈 배열이면 선행 기술 없음

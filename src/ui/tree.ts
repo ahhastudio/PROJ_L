@@ -37,9 +37,9 @@ export interface NodePlace { x: number; y: number; r: number; }
 export interface Bounds { minX: number; minY: number; maxX: number; maxY: number; }
 export interface Layout { positions: Record<string, NodePlace>; edges: { from: string; to: string }[]; bounds: Bounds; }
 
-/** 직업 해금 노드와 뿌리(선행이 없는 노드)는 크게. */
+/** 직업과 방어물의 시작점은 크게. */
 export function isBigNode(def: NodeDef): boolean {
-  return (!def.mapFrom && def.requires.length === 0) || def.effects.some((e) => e.stat.startsWith('unlock.'));
+  return def.requires.length === 0 || def.id === 'item_pillow' || def.effects.some((e) => e.stat.startsWith('unlock.'));
 }
 
 const HERO_BRANCHES = new Set(['sword', 'archer', 'mage', 'priest']);
@@ -94,116 +94,20 @@ export function layoutNodes(nodes: NodeDef[]): Layout {
   return { positions, edges, bounds };
 }
 
-// 지도에서는 공통 고리와 여섯 가지로 묶는다. 그룹 밖의 구매 조건은 원래 requires에 남긴다.
-function shortcutGroup(n: NodeDef): Branch {
-  return n.effects.some(e => e.stat === 'house.rest') ? 'combo' : n.branch;
-}
-
 function mapGroup(n: NodeDef): Branch {
-  if (n.branch === 'lazy') return 'common';
-  if (n.branch === 'item') return 'house';
-  return shortcutGroup(n);
+  return n.branch === 'lazy' ? 'common' : n.branch === 'item' ? 'house' : n.branch;
 }
 
-interface MapEdge {
-  from: string | null;
-  to: string;
-  roots?: string[];
-  ring?: boolean;
-  spoke?: boolean;
-}
-
-// 검사는 집에서 직접, 다른 영웅은 양옆과 아래, 합동기와 방어는 대각선으로 뻗는다.
-const exits = {
-  sword: [0, 0], archer: [1, 0], mage: [0, 1], priest: [-1, 0],
-  combo: [1, -1], house: [-1, 2],
-} as const;
-// 대각선 두 가지의 갈림길. 그 자리에 놓인 노드(폭신한 침대·베개 대포)가 곧 갈림길이 된다.
-export const forks: Record<string, { x: number; y: number }> = {
-  combo: { x: 2 * GRID, y: -2 * GRID },
-  house: { x: -2 * GRID, y: 3 * GRID },
+// 실제 선행 조건만 잇는다. 두 칸 이상 떨어져 중간에 다른 노드가 있으면 빈 통로로 돌아간다.
+const turns: Record<string, [number, number][]> = {
+  'lazy_deepnap:lazy_sleepwalk': [[-2.5, -.4], [-2.5, .55]],
+  'common_greed:common_doze': [[-.55, 1.63], [.55, 1.63]],
+  'common_charge:common_aim': [[.52, -.42], [.52, -1.37], [-.55, -1.37]],
+  'common_flight:common_swift': [[-.52, -.42], [-.52, -1.37], [.55, -1.37]],
+  'archer_unlock:sword_whetstone': [[1.5, -.4], [1.5, -4.35], [-1.45, -4.35]],
+  'mage_unlock:archer_spotter': [[.5, 2.65], [2.5, 2.65]],
+  'priest_unlock:mage_hearth': [[-1.5, .55], [-1.5, 5.65]],
 };
-
-/**
- * 지도의 선. 노드마다 선은 하나만 들어온다: 고리는 집에서 퍼져 나가는 나무로 잇고(고를 수 있으면 구매 조건으로 이어진 쪽),
- * 가지 안에서 조건이 여럿이면 옆 칸에 있는 것 하나만 긋는다. 가지는 고리의 연결점(또는 갈림길)에서 뿌리로 뻗는다.
- */
-export function mapBranches(nodes: NodeDef[]): MapEdge[] {
-  const groups = new Map(nodes.map(n => [n.id, mapGroup(n)]));
-  const byId = new Map(nodes.map(n => [n.id, n]));
-  const common = nodes.filter(n => groups.get(n.id) === 'common');
-  const key = (x: number, y: number) => `${x},${y}`;
-  const at = new Map(common.map(n => [key(n.pos[0], n.pos[1]), n]));
-  const near = (a: NodeDef, b: NodeDef) => Math.abs(a.pos[0] - b.pos[0]) <= 1 && Math.abs(a.pos[1] - b.pos[1]) <= 1;
-  const paths: MapEdge[] = [];
-  for (const [branch, [x, y]] of Object.entries(exits)) {
-    const anchor = at.get(key(x, y));
-    if (!anchor && branch !== 'sword') continue;
-    const roots: string[] = [];
-    for (const n of nodes) {
-      if (groups.get(n.id) !== branch) continue;
-      if (n.mapFrom) {
-        paths.push({ from: n.mapFrom, to: n.id });
-        continue;
-      }
-      const parents = n.requires.filter(id => groups.get(id) === branch);
-      if (!parents.length) { roots.push(n.id); continue; }
-      const from = parents.find(id => near(byId.get(id)!, n)) ?? parents[0];
-      paths.push({ from, to: n.id });
-    }
-    if (!roots.length) continue;
-    const fork = forks[branch];
-    if (fork && anchor) {
-      paths.push({ from: anchor.id, to: branch, roots, spoke: true });
-      for (const id of roots) {
-        const n = byId.get(id)!;
-        if (n.pos[0] * GRID !== fork.x || n.pos[1] * GRID !== fork.y) paths.push({ from: branch, to: id });
-      }
-    } else {
-      for (const id of roots) paths.push({ from: anchor?.id ?? null, to: id, spoke: true });
-    }
-  }
-  // 집 바로 옆 공통 기술 세 칸에서 이웃 칸으로 한 줄씩 뻗는다.
-  const placed = new Set<string>();
-  for (const n of common) {
-    if (Math.abs(n.pos[0]) + Math.abs(n.pos[1]) !== 1) continue;
-    placed.add(key(n.pos[0], n.pos[1]));
-    paths.push({ from: null, to: n.id });
-  }
-  for (let grew = true; grew;) {
-    grew = false;
-    const found: [NodeDef, NodeDef][] = [];
-    for (const n of common) {
-      if (placed.has(key(n.pos[0], n.pos[1]))) continue;
-      const around = [[0, -1], [1, 0], [0, 1], [-1, 0]]
-        .map(([dx, dy]) => key(n.pos[0] + dx, n.pos[1] + dy))
-        .filter(k => placed.has(k)).map(k => at.get(k)!);
-      if (!around.length) continue;
-      found.push([n, around.find(p => n.requires.includes(p.id) || p.requires.includes(n.id)) ?? around[0]]);
-    }
-    for (const [child, parent] of found) {
-      placed.add(key(child.pos[0], child.pos[1]));
-      paths.push({ from: parent.id, to: child.id, ring: true });
-      grew = true;
-    }
-  }
-  return paths;
-}
-
-/** 배치상 거치는 노드가 아직 숨겨져 있어도 보이는 가지의 선은 집까지 이어 준다. */
-export function visibleBranches(edges: readonly MapEdge[], shown: ReadonlySet<string>): Set<string> {
-  const incoming = new Map(edges.map(e => [e.to, e]));
-  const visible = new Set<string>();
-  for (const edge of edges) {
-    if (!shown.has(edge.to) && !edge.roots?.some(id => shown.has(id))) continue;
-    let link: MapEdge | undefined = edge;
-    while (link && !visible.has(link.to)) {
-      visible.add(link.to);
-      link = link.from ? incoming.get(link.from) : undefined;
-    }
-  }
-  return visible;
-}
 
 // ---------- 상태 분류 ----------
 
@@ -215,7 +119,7 @@ export interface NodeState {
   bought: boolean;            // 레벨 1 이상
   cost: number | null;        // 다음 레벨 가격(최대면 null)
   shortfall: number;          // 모자란 골드(살 수 있거나 잠겼으면 0)
-  missing: string[];          // locked일 때 선행 후보(OR) 노드 id
+  missing: string[];          // 잠금 해제에 필요한 미구매 기술
 }
 
 export function classifyNode(def: NodeDef, p: Progress, data: GameData): NodeState {
@@ -226,15 +130,6 @@ export function classifyNode(def: NodeDef, p: Progress, data: GameData): NodeSta
   if (!requirementsMet(p, def)) return { ...base, kind: 'locked', cost, shortfall: 0, missing: def.requires.filter(id => !p.levels[id]) };
   if (canBuy(p, def.id, data)) return { ...base, kind: 'affordable', cost, shortfall: 0, missing: [] };
   return { ...base, kind: 'too-expensive', cost, shortfall: cost - p.gold, missing: [] };
-}
-
-/** 집에 붙은 공통 기술은 구매 전에 이름과 선행 조건을 미리 보여 준다. */
-function hubSkill(n: NodeDef): boolean {
-  return n.branch === 'common' && Math.max(Math.abs(n.pos[0]), Math.abs(n.pos[1])) === 1;
-}
-
-export function visibleNodes(p: Progress, data: GameData): string[] {
-  return data.nodes.filter((n) => hubSkill(n) || (p.levels[n.id] ?? 0) >= 1 || requirementsMet(p, n)).map((n) => n.id);
 }
 
 // ---------- 글자 ----------
@@ -364,17 +259,9 @@ export function clampView(v: View, b: Bounds, size: Size): View {
   return { scale, tx: clampAxis(v.tx, b.minX, b.maxX, scale, size.w), ty: clampAxis(v.ty, b.minY, b.maxY, scale, size.h) };
 }
 
-/** 열 때의 뷰: 배율 1, 뿌리(세계 원점)가 화면 중앙. */
+/** 첫 진입과 전체 보기에서는 잠긴 기술까지 한 화면에 담는다. */
 export function initialView(layout: Layout, size: Size): View {
-  return clampView({ scale: 1, tx: size.w / 2, ty: size.h / 2 }, layout.bounds, size);
-}
-
-/** 첫 화면은 집을 중심에 고정한다. 좁은 화면에서도 한 칸 거리의 기술과 가격이 잘리지 않게 한다. */
-export function hubView(layout: Layout, ids: readonly string[], size: Size): View {
-  const starter = !ids.includes('sword_edge');
-  const preferred = starter ? 1.18 : Math.max(.82, fitView(layout, ids, size, true).scale);
-  const scale = Math.min(preferred, size.w / (2 * (GRID + 76)), size.h / (2 * (GRID + 82)));
-  return clampView({ scale, tx: size.w / 2, ty: size.h / 2 }, layout.bounds, size);
+  return fitView(layout, Object.keys(layout.positions), size, true);
 }
 
 /** 이 노드들이 다 들어오게(배율은 1까지만, 너무 작아지지 않게) 화면 가운데에 맞춘 뷰. */
@@ -422,9 +309,7 @@ export class TreeModel {
   state(id: string): NodeState {
     return classifyNode(this.def(id), this.progress, this.data);
   }
-  /** 집 주변 공통 기술과 이미 해금된 기술의 이름을 공개한다. */
-  revealed(id: string): boolean { return hubSkill(this.def(id)) || this.state(id).kind !== 'locked'; }
-  /** 별도 가격 공식을 쓰지 않고, 보유 유물과 최대 레벨을 포함한 실제 구매로 견적을 계산한다. */
+  /** 보유 유물과 최대 레벨을 포함해 실제 구매로 견적을 계산한다. */
   quote(limit: number): { count: number; cost: number } {
     const p = { ...this.progress, levels: { ...this.progress.levels } };
     let count = 0, cost = 0;
@@ -446,20 +331,38 @@ export class TreeModel {
     this.onBuy(this.selected);
     return true;
   }
+  /** 선택한 기술까지 필요한 경로. 대체 조건은 이미 구입한 쪽을 우선 표시한다. */
+  route(): Set<string> {
+    const edges = new Set<string>();
+    const visit = (id: string) => {
+      const n = this.def(id);
+      const bought = n.requires.filter(parent => this.progress.levels[parent]);
+      for (const parent of !n.requiresAll && bought.length ? bought : n.requires) {
+        const key = parent + ':' + id;
+        if (edges.has(key)) continue;
+        edges.add(key);
+        visit(parent);
+      }
+    };
+    if (this.selected) visit(this.selected);
+    return edges;
+  }
   detail(): Detail | null {
     if (!this.selected) return null;
     const def = this.def(this.selected);
     const s = this.state(def.id);
-    const hidden = s.kind === 'locked' && !hubSkill(def);
     let reason: string | null = null;
     if (s.kind === 'locked') {
-      reason = tr('Requires: {0}', s.missing.map(m => hubSkill(def) || this.revealed(m) ? tr(this.def(m).name) : '???').join(def.requiresAll ? ' + ' : tr(' or ')));
+      const conditions: string[] = [];
+      if (s.missing.length) conditions.push(s.missing.map(id => tr(this.def(id).name)).join(def.requiresAll ? ' + ' : tr(' or ')));
+      if (def.afterRaid && !this.progress.raidSeen) conditions.push(tr('Finish your first raid'));
+      reason = tr('Requires: {0}', conditions.join(' + '));
     } else if (s.kind === 'too-expensive') reason = tr('{0} more gold needed', formatCost(s.shortfall));
     else if (s.kind === 'maxed') reason = 'Max level';
     return {
-      id: def.id, title: hidden ? '???' : def.name, desc: hidden ? '???' : def.desc, kind: s.kind,
+      id: def.id, title: def.name, desc: def.desc, kind: s.kind,
       level: `${s.level} / ${s.maxLevel}`, cost: s.cost === null ? null : formatCost(s.cost),
-      effects: hidden ? [] : upgradeEffects(def, s.level, this.progress, this.data), reason, canBuy: s.kind === 'affordable',
+      effects: upgradeEffects(def, s.level, this.progress, this.data), reason, canBuy: s.kind === 'affordable',
     };
   }
   def(id: string): NodeDef {
@@ -489,13 +392,15 @@ function svg<K extends keyof SVGElementTagNameMap>(tag: K, cls = ''): SVGElement
   return e;
 }
 
-/** 먹선을 두른 길 하나(굵은 먹선 위에 색 선). */
-function inkLine(a: { x: number; y: number }, b: { x: number; y: number }): SVGGElement {
+function inkLine(layout: Layout, from: string, to: string): SVGGElement {
   const g = svg('g');
+  const a = layout.positions[from], b = layout.positions[to];
+  const bends = turns[from + ':' + to] ?? [];
+  const points = [a, ...bends.map(([x, y]) => ({ x: x * GRID, y: y * GRID })), b];
   for (const cls of ['case', 'core']) {
-    const l = svg('line', cls);
-    for (const [k, v] of [['x1', a.x], ['y1', a.y], ['x2', b.x], ['y2', b.y]] as const) l.setAttribute(k, String(v));
-    g.append(l);
+    const line = svg('polyline', cls);
+    line.setAttribute('points', points.map(p => p.x + ',' + p.y).join(' '));
+    g.append(line);
   }
   return g;
 }
@@ -541,10 +446,8 @@ export class TreeScreen {
   private readonly panel: HTMLElement;
   private readonly buyBtn: HTMLButtonElement;
   private readonly nodes = new Map<string, NodeView>();
-  private readonly edgeEls: (MapEdge & { line: SVGGElement })[] = [];
+  private readonly edgeEls: { from: string; to: string; line: SVGGElement; secondary: boolean }[] = [];
   private readonly faces = new Map<ClassId | 'combo' | 'item', HTMLButtonElement>();
-  /** 지금 보이는 노드(새로 나타난 것을 톡 튀어나오게 하려고 기억한다) */
-  private shown: Set<string> | null = null;
   private glide = 0;
   private view: View = { scale: 1, tx: 0, ty: 0 };
   private size: Size = { w: 1, h: 1 };
@@ -715,13 +618,12 @@ export class TreeScreen {
 
   get isOpen(): boolean { return this.opened; }
 
-  /** 최초에는 뿌리 주변을 맞추고 이후에는 이전 위치와 선택을 유지한다. */
+  /** 최초에는 전체 기술을 보여 주고 이후에는 이전 위치와 선택을 유지한다. */
   open(progress?: Progress): void {
     if (progress) this.model.setProgress(progress);
     if (!this.visited) this.model.select(null);
     this.resetPointers();
     this.root.hidden = false;
-    this.shown = null;
     this.opened = true;
     this.openedAt = performance.now();
     if (this.confirmBox) this.confirmBox.hidden = true;
@@ -730,11 +632,7 @@ export class TreeScreen {
     this.measure();
     this.refresh();
     if (!this.visited) {
-      const core = [...this.shown!].filter(id => {
-        const p = this.layout.positions[id];
-        return Math.abs(p.x) <= GRID * 2 && Math.abs(p.y) <= GRID * 2;
-      });
-      this.setView(hubView(this.layout, core, this.size));
+      this.setView(initialView(this.layout, this.size));
       this.visited = true;
     }
   }
@@ -771,61 +669,39 @@ export class TreeScreen {
     const p = this.model.getProgress();
     this.gold.textContent = '';
     this.gold.append(el('span', 'hud-level tree-level', tr('Lv {0}', playerLevel(p))), el('span', 'hud-coin'), el('b', 'tree-gold-num', formatCost(p.gold)));
-    const before = this.shown;
-    this.shown = new Set(visibleNodes(p, this.model.data));
-    if (this.model.selected && !this.shown.has(this.model.selected)) this.model.select(null);
+    const path = this.model.route();
     for (const def of this.model.data.nodes) {
       const v = this.nodes.get(def.id)!;
       const st = this.model.state(def.id);
-      const hidden = st.kind === 'locked';
+      const locked = st.kind === 'locked';
+      const unlocked = !locked && v.g.classList.contains('k-locked');
       v.g.setAttribute('class', `tree-node ${BRANCH_CLASS[mapGroup(def)]} k-${st.kind}${st.bought ? ' bought' : ''}${this.model.selected === def.id ? ' sel' : ''}${isBigNode(def) ? ' big' : ''}${isRaidNode(def) ? ' raid' : ''}`);
-      const on = this.shown.has(def.id);
-      v.g.style.display = on ? '' : 'none';
-      if (on && before && !before.has(def.id)) v.pop.classList.add('pop');
-      else if (!on) v.pop.classList.remove('pop');
-      v.lvl.textContent = hidden ? '' : st.kind === 'maxed' ? tr('MAX') : `${st.level}/${st.maxLevel}`;
+      v.pop.classList.toggle('pop', unlocked);
+      v.lvl.textContent = locked ? '' : st.kind === 'maxed' ? tr('MAX') : `${st.level}/${st.maxLevel}`;
       const name = labelText(tr(def.name));
       v.name.textContent = name;
       const width = Math.min(132, 14 + name.length * (/\p{Script=Han}/u.test(name) ? 16 : 10));
       v.nameBg.setAttribute('width', String(width));
       v.nameBg.setAttribute('x', String(-width / 2));
-      v.price.textContent = st.cost === null || hidden ? '' : formatCost(st.cost);
+      v.price.textContent = st.cost === null || locked ? '' : formatCost(st.cost);
     }
-    const path = new Set<string>();
-    const trace = (id: string) => {
-      if (path.has(id)) return;
-      path.add(id);
-      if (!forks[id] && this.model.def(id).mapFrom) return;
-      for (const edge of this.edgeEls) {
-        if (!edge.ring && edge.to === id && edge.from) trace(edge.from);
-      }
-    };
-    if (this.model.selected) trace(this.model.selected);
-    const branches = visibleBranches(this.edgeEls, this.shown);
-    for (const e of this.edgeEls) {
-      const targets = e.roots ?? [e.to];
-      const parent = e.from && !e.spoke && !forks[e.from] ? e.from : null;
-      const visible = branches.has(e.to);
-      const target = this.model.def(targets[0]);
-      const open = !parent || target.mapFrom ? targets.some(id => p.levels[id])
-        : e.ring ? !!p.levels[parent] && !!p.levels[e.to] : requirementsMet(p, target);
-      e.line.style.display = visible ? '' : 'none';
-      const locked = visible && targets.every(id => this.nodes.get(id)?.g.classList.contains('k-locked'));
-      e.line.setAttribute('class', `tree-edge ${BRANCH_CLASS[mapGroup(target)]}${locked ? ' locked' : open ? ' on' : ''}${!e.ring && path.has(e.to) ? ' chosen' : ''}`);
+    for (const { from, to, line, secondary } of this.edgeEls) {
+      const target = this.model.def(to);
+      const chosen = path.has(from + ':' + to);
+      // 멀리 떨어진 추가 조건은 해당 경로를 살펴볼 때만 펼친다.
+      const open = p.levels[from] && requirementsMet(p, target);
+      const onlyRoute = open && !target.requiresAll && target.requires.every(id => id === from || !p.levels[id]);
+      line.style.display = secondary && !chosen && !onlyRoute && this.model.selected !== from ? 'none' : '';
+      if (chosen) this.nodes.get(from)!.g.classList.add('route');
+      line.setAttribute('class', `tree-edge ${BRANCH_CLASS[mapGroup(target)]}${open ? ' on' : ' locked'}${chosen ? ' chosen' : ''}`);
     }
     for (const [cls, b] of this.faces) {
-      b.hidden = cls === 'combo' || cls === 'item' ? !this.model.data.nodes.some((n) => shortcutGroup(n) === cls && this.shown!.has(n.id)) : !this.shown.has(FACE_NODE[cls]);
-      b.setAttribute('aria-pressed', String(!!this.model.selected && shortcutGroup(this.model.def(this.model.selected)) === cls));
+      b.setAttribute('aria-pressed', String(!!this.model.selected && this.model.def(this.model.selected).branch === cls));
       b.classList.toggle('off', cls !== 'combo' && cls !== 'item' && cls !== 'sword' && (p.levels[FACE_NODE[cls]] ?? 0) < 1);
-      b.classList.toggle('can', this.model.data.nodes.some((n) => shortcutGroup(n) === cls && this.model.state(n.id).kind === 'affordable'));
+      b.classList.toggle('can', this.model.data.nodes.some((n) => n.branch === cls && this.model.state(n.id).kind === 'affordable'));
     }
     this.renderPanel();
   }
-
-  /** 보이는 것 전부가 들어오는 뷰. */
-  private overview(): View { return fitView(this.layout, [...(this.shown ?? [])], this.size, true); }
-
-  showOverview(): void { this.setView(this.overview()); }
 
   /** 직업 얼굴 단추: 누르면 그 직업의 가지로 미끄러져 간다. */
   private buildFaces(): HTMLElement {
@@ -838,9 +714,10 @@ export class TreeScreen {
       b.type = 'button';
       bindAria(b, cls === 'item' ? 'Defense items' : cls);
       b.addEventListener('click', () => {
-        const available = this.model.data.nodes.filter(n => shortcutGroup(n) === cls && this.shown?.has(n.id));
+        const available = this.model.data.nodes.filter(n => n.branch === cls);
         const pick = available.find(n => this.model.state(n.id).kind === 'affordable')
-          ?? available.find(n => this.model.state(n.id).kind !== 'maxed') ?? available[0];
+          ?? available.find(n => this.model.state(n.id).kind === 'too-expensive')
+          ?? available.find(n => this.model.state(n.id).kind === 'locked') ?? available[0];
         if (pick) this.focusSkill(pick.id);
       });
       this.faces.set(cls, b);
@@ -852,11 +729,8 @@ export class TreeScreen {
   private purchase(count: number): void {
     const id = this.model.selected;
     if (!id) return;
-    const firstSword = id === 'sword_root' && !this.model.state(id).bought;
     if (!this.model.buySelected(count)) return;
     this.refresh();
-    // 첫 구매로 위쪽에 열린 다음 검술까지 보여 준다. 이후에는 플레이어가 정한 시점을 유지한다.
-    if (firstSword) this.glideTo(this.overview());
     const node = this.nodes.get(id)?.pop;
     if (node && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       node.animate([{ scale:'1.16' }, { scale:'1' }], { duration:240, easing:'ease-out' });
@@ -909,11 +783,13 @@ export class TreeScreen {
       compass.append(mark);
     }
     this.world.append(compass, edges, nodes);
-    const point = (id: string) => forks[id] ?? this.layout.positions[id];
-    for (const edge of mapBranches(this.model.data.nodes)) {
-      const line = inkLine(edge.from ? point(edge.from) : { x: 0, y: 0 }, point(edge.to));
+    for (const { from, to } of this.layout.edges) {
+      const line = inkLine(this.layout, from, to);
+      line.dataset.from = from;
+      line.dataset.to = to;
       edges.append(line);
-      this.edgeEls.push({ ...edge, line });
+      const secondary = this.model.def(to).requires.length > 1 && !!turns[from + ':' + to];
+      this.edgeEls.push({ from, to, line, secondary });
     }
     const home = svg('g', 'tree-hub');
     const disc = svg('path', 'disc'); disc.setAttribute('d', closedPath(wobbly(HUB_R, 2)));
@@ -926,6 +802,14 @@ export class TreeScreen {
       const g = svg('g');
       g.setAttribute('transform', `translate(${p.x} ${p.y})`);
       g.dataset['id'] = def.id;
+      // 축소 상태에서도 문양이나 그 아래 이름을 눌러 선택할 수 있게 한다.
+      const hit = svg('rect');
+      hit.setAttribute('x', '-65');
+      hit.setAttribute('y', '-54');
+      hit.setAttribute('width', '130');
+      hit.setAttribute('height', '132');
+      hit.setAttribute('fill', 'transparent');
+      g.append(hit);
       const halo = svg('circle', 'halo'); halo.setAttribute('r', String(nodeCircle(p).r));
       const round = closedPath(wobbly(p.r, p.x * 0.013 + p.y * 0.029));
       const drop = svg('path', 'drop'); drop.setAttribute('d', round); drop.setAttribute('transform', 'translate(3 4)');
@@ -959,17 +843,15 @@ export class TreeScreen {
       symbol.setAttribute('x', String(-side / 2));
       symbol.setAttribute('y', String(-side / 2 - 5));
       pop.insertBefore(symbol, levelBg);
-      if (hubSkill(def)) {
-        const lock = svg('g', 'tree-lock');
-        lock.setAttribute('transform', `translate(${p.r - 8} ${p.r - 8})`);
-        const disc = svg('circle');
-        disc.setAttribute('r', '12');
-        const icon = svg('g');
-        icon.setAttribute('transform', 'translate(-10 -10) scale(.84)');
-        icon.innerHTML = ICON.lock.replace(/<\/?svg[^>]*>/g, '');
-        lock.append(disc, icon);
-        pop.append(lock);
-      }
+      const lock = svg('g', 'tree-lock');
+      lock.setAttribute('transform', `translate(${p.r - 8} ${p.r - 8})`);
+      const disc = svg('circle');
+      disc.setAttribute('r', '12');
+      const icon = svg('g');
+      icon.setAttribute('transform', 'translate(-10 -10) scale(.84)');
+      icon.innerHTML = ICON.lock.replace(/<\/?svg[^>]*>/g, '');
+      lock.append(disc, icon);
+      pop.append(lock);
       const channel = BRANCHES.indexOf(def.effects[0]?.stat);
       if (channel >= 0) {
         const gem = svg('circle');
@@ -1004,7 +886,7 @@ export class TreeScreen {
     mk('◎', 'Overview', () => {
       this.model.select(null);
       this.refresh();
-      this.glideTo(this.overview());
+      this.glideTo(initialView(this.layout, this.size));
     });
     return box;
   }
@@ -1098,13 +980,25 @@ export class TreeScreen {
     back.type = 'button';
     back.addEventListener('click', () => { this.model.select(null); this.refresh(); });
     const badge = el('div', 'tree-badge ' + BRANCH_CLASS[mapGroup(def)]);
-    if (this.model.revealed(def.id)) badge.append(skillEmblem(def.id));
+    badge.append(skillEmblem(def.id));
     const names = el('div', 'tree-labels');
-    names.append(el('b', '', def.branch === 'item' ? tr('DEFENSE') : shortcutGroup(def).toUpperCase()),
+    names.append(el('b', '', def.branch === 'item' ? tr('DEFENSE') : def.branch.toUpperCase()),
       el('h2', 'tree-name', d.title));
     badge.append(names);
     scroll.append(back, badge);
-    if (def.branch === 'priest' && d.kind !== 'locked') {
+    if (d.kind === 'locked') {
+      if (d.reason) scroll.append(el('b', 'r-locked', d.reason));
+      for (const id of this.model.state(d.id).missing) {
+        const parent = this.model.def(id);
+        const link = el('button', 'tree-option tree-prereq ' + BRANCH_CLASS[mapGroup(parent)]);
+        link.type = 'button';
+        const icon = el('span', 'tree-option-icon');
+        icon.append(skillEmblem(id));
+        link.append(icon, el('span', 'tree-option-label', parent.name), el('span', 'tree-option-price', '↗'));
+        link.addEventListener('click', () => this.focusSkill(id));
+        scroll.append(link);
+      }
+    } else if (def.branch === 'priest') {
       const { levels } = this.model.getProgress();
       const lv = levels[def.id] ?? 0;
       const mix = el('div', 'tree-blessing');
@@ -1144,7 +1038,7 @@ export class TreeScreen {
         scroll.append(batch);
       }
     }
-    if (d.reason) scroll.append(el('b', 'r-' + d.kind, d.reason));
+    if (d.kind !== 'locked' && d.reason) scroll.append(el('b', 'r-' + d.kind, d.reason));
     this.panel.append(scroll);
     this.buyBtn.disabled = !d.canBuy;
     this.buyBtn.textContent = '';

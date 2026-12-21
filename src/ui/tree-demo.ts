@@ -40,7 +40,6 @@ export function mountTreeDemo(parent: HTMLElement = document.body): TreeScreen {
     onClose: () => tree.open(),   // 데모에서는 닫아도 다시 연다
   });
   tree.open();
-  if (stage === 'full' || stage === 'mid' || stage === 'raid') tree.showOverview();
   const pick = q.get('pick');
   if (pick) tree.focus(pick);
   else if (q.get('tab') === 'stats') parent.querySelectorAll<HTMLButtonElement>('.tree-tab')[1]?.click();

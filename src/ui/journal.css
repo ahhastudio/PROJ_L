@@ -124,8 +124,6 @@ body .tree-to-yard { background:var(--foil); }
 body .tree-faces { background:var(--grain),linear-gradient(#bc8953,#f1d59a 18%,#d8b375); }
 body .tree-map { background: radial-gradient(#67442f16 1px,transparent 1.35px) center / 18px 18px, radial-gradient(ellipse,#fff3cd,#ead4a3 77%,#cea470); }
 .tree-map::before { content:''; position:absolute; inset:0; pointer-events:none; background:url('./atlas.svg') center bottom/100% auto no-repeat; opacity:.28; }
-body .tree-edge.chosen .case { stroke-width:10; stroke-dasharray:none; }
-body .tree-edge.chosen .core { stroke:var(--foil); stroke-width:5; stroke-dasharray:8 6; }
 body .tree-panel { box-shadow:-5px 0 16px #41231b21; }
 body .tree-panel-scroll .tree-rows dd { font-variant-numeric:tabular-nums; }
 body .tree-batch { width:100%; margin:6px 0; display:flex; justify-content:center; align-items:center; gap:8px; font-size:14px; padding:4px; }
@@ -181,8 +179,6 @@ body .tree-top:has(.tree-options:not([hidden])) + .tree-volume { justify-content
 }
 
 /* 스킬 도안과 등급 숫자는 서로 다른 면에 인쇄한다. */
-body .tree-node.k-locked .skill-symbol { display:none; }
-body .tree-node.k-locked .lvl { transform:translateY(-18px); font-size:21px; }
 body .tree-svg .tree-node:not(.k-locked) .lvl { fill:#fff9db; stroke:var(--ink); stroke-width:4.5; }
 body .tree-node .skill-symbol { overflow:visible; }
 body .tree-option-icon svg { width:30px; height:30px; }

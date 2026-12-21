@@ -167,10 +167,10 @@
   text-shadow: 0 0 4px var(--aura);
 }
 
-/* 집 주변 잠긴 기술도 문양과 이름은 보이고, 자물쇠로 구매 가능 여부를 구분한다. */
+/* 잠긴 기술도 문양과 이름은 보이고, 자물쇠로 구매 가능 여부를 구분한다. */
 .tree-node .tree-lock { display:none; pointer-events:none; }
-body .tree-svg .tree-node.k-locked .skill-symbol { display:block; opacity:.69; }
-body .tree-svg .tree-node.k-locked .body { fill:#e0dbc3; stroke:#746652; stroke-dasharray:none; stroke-opacity:1; stroke-width:3; }
+body .tree-svg .tree-node.k-locked .skill-symbol { display:block; opacity:.83; }
+body .tree-svg .tree-node.k-locked .body { fill:color-mix(in srgb,var(--b) 22%,#f9ecd0); stroke:color-mix(in srgb,var(--b) 38%,#574337); stroke-dasharray:none; stroke-opacity:1; stroke-width:3; }
 body .tree-svg .tree-node.k-locked .name { fill:#635140; }
 body .tree-svg .tree-node.k-locked .drop { opacity:.35; }
 .tree-node.k-locked .tree-lock { display:block; fill:#fff2c7; }
@@ -181,5 +181,13 @@ body .tree-svg .tree-node.k-locked .drop { opacity:.35; }
 .tree-compass circle:nth-child(2) { stroke-dasharray:2 6; }
 .tree-compass circle:last-of-type { stroke-width:2.5; }
 .tree-compass path { fill:#bb711a; stroke:#89511c; }
-body .tree-svg .tree-edge.locked .case { stroke:#846a4a; stroke-width:4; stroke-dasharray:2 9; }
+body .tree-svg .tree-edge polyline { fill:none; stroke-linecap:round; stroke-linejoin:round; }
+body .tree-svg .tree-edge.locked:not(.chosen) .case { stroke:#846a4a; stroke-width:5; stroke-dasharray:2 9; }
+body .tree-svg .tree-edge.chosen .case { stroke:var(--ink); stroke-width:11; stroke-dasharray:none; }
+body .tree-svg .tree-edge.chosen .core { stroke:var(--foil); stroke-width:5; stroke-dasharray:none; }
+body .tree-svg .tree-node.route .halo { stroke:var(--foil); stroke-width:8; animation:none; }
+body .tree-svg .tree-node.route .body { stroke:var(--ink); stroke-width:4; }
+body .tree-svg .tree-node.sel .halo { stroke:#fff6b4; stroke-width:10; }
+body .tree-panel .r-locked { display:block; color:#745026; margin:10px 0 6px; }
+body .tree-panel .tree-prereq { width:100%; margin:6px 0; }
 body .tree-svg .tree-node[data-id="sword_root"]:not(.bought) .body { fill:#ffd3a0; }
