@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  TreeModel, labelBoxes, labelText, nodeCircle, isBigNode, isRaidNode, classifyNode, clampView, describeEffects, formatCost, fitView, initialView, layoutNodes, zoomAt,
+  TreeModel, labelBoxes, labelText, nodeCircle, isBigNode, isRaidNode, classifyNode, clampView, describeEffects, formatCost, fitView, initialView, treeOverview, layoutNodes, zoomAt,
   type View,
 } from '../../src/ui/tree';
 import { treeDemoProgress } from '../../src/ui/tree-demo';
@@ -121,9 +121,9 @@ describe('전체 기술 미리보기', () => {
     expect(model.route()).not.toContain('common_charge:common_aim');
     expect(model.route()).toContain('sword_root:sword_edge');
   });
-  it.each([[940, 588], [390, 372], [580, 274]])('첫 화면 %i × %i에 전체 기술과 이름이 들어간다', (w, h) => {
-    const layout = layoutNodes(GAME_DATA.nodes), ids = Object.keys(layout.positions);
-    const v = initialView(layout, { w, h });
+  const sizes = [[940, 588], [390, 372], [580, 274]];
+  const layout = layoutNodes(GAME_DATA.nodes);
+  function expectInView(ids: string[], v: View, w: number, h: number) {
     for (const id of ids) {
       const p = layout.positions[id], { name, price } = labelBoxes(node(id), p);
       expect((p.y - nodeCircle(p).r) * v.scale + v.ty).toBeGreaterThan(0);
@@ -131,6 +131,18 @@ describe('전체 기술 미리보기', () => {
       expect(name.x0 * v.scale + v.tx).toBeGreaterThan(0);
       expect(name.x1 * v.scale + v.tx).toBeLessThan(w);
     }
+  }
+  it.each(sizes)('첫 화면 %i × %i에서 집을 가운데 두고 검사와 공통 기술 일곱 개를 보여 준다', (w, h) => {
+    const v = initialView(layout, { w, h });
+    expect(v.tx).toBeCloseTo(w / 2);
+    expect(v.ty).toBeCloseTo(h / 2);
+    expect(v.scale).toBeGreaterThan(treeOverview(layout, { w, h }).scale);
+    const nearby = GAME_DATA.nodes.filter(n => Math.max(...n.pos.map(Math.abs)) === 1);
+    expect(nearby).toHaveLength(8);
+    expectInView(nearby.map(n => n.id), v, w, h);
+  });
+  it.each(sizes)('전체 보기 %i × %i에 전체 기술과 이름이 들어간다', (w, h) => {
+    expectInView(Object.keys(layout.positions), treeOverview(layout, { w, h }), w, h);
   });
   it('fitView는 그 칸들을 화면 가운데에 담는다', () => {
     const layout = layoutNodes(GAME_DATA.nodes), size = { w: 900, h: 600 };
