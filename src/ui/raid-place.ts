@@ -23,7 +23,6 @@ export interface PlaceView {
   units: readonly { key: Placeable; x: number; y: number; handle?: { x: number; y: number } }[];
   seconds: number;
   zoom: number;
-  main?: ClassId;
 }
 
 export interface PlaceHandlers {
@@ -377,7 +376,6 @@ export class RaidPlace {
         const copy = String(copyOf(u.key) + 1);
         if (b.dataset.copy !== copy) b.dataset.copy = copy;
       } else if (b.dataset.copy) delete b.dataset.copy;
-      b.classList.toggle('leader', u.key === v.main);
       b.classList.toggle('picked', u.key === picked);
       b.setAttribute('aria-pressed', String(u.key === this.picked));
       if (!u.handle) continue;

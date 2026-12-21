@@ -74,9 +74,9 @@ export function cooldownLeft(p: Progress, cls: ClassId, stats: PartyStats, data:
   return Math.min(1, Math.max(0, p.cooldowns[cls] / fullCooldown(stats, data)));
 }
 
-/** 다음 발사에 함께할 수 있는 동료인가: 쏠 수 있고(고용, 정리 중 아님) 주인공이 아니며 쿨타임이 찼다. */
-export function canJoin(p: Progress, stats: PartyStats, cls: ClassId): boolean {
-  return cls !== stats.main && stats.active.includes(cls) && p.cooldowns[cls] <= 0;
+/** 다음 발사에 함께할 수 있는 동료인가: 쏠 수 있고(고용, 정리 중 아님) 자동 참여하는 마당 주인공을 제외하고 쿨타임이 찼다. */
+export function canJoin(p: Progress, stats: PartyStats, cls: ClassId, leader: ClassId | null = stats.main): boolean {
+  return cls !== leader && stats.active.includes(cls) && p.cooldowns[cls] <= 0;
 }
 
 /** 고르기 결과: 합류 / 빠짐 / 주인공 자신 / 쿨타임 중 / 쏠 수 없음(고용 전·정리 중). */
@@ -87,10 +87,10 @@ export class UnionPick {
   /** 합류한 동료, 고른 순서 */
   joined: ClassId[] = [];
 
-  press(cls: ClassId, p: Progress, stats: PartyStats): PickResult {
-    if (cls === stats.main) return 'self';
+  press(cls: ClassId, p: Progress, stats: PartyStats, leader: ClassId | null = stats.main): PickResult {
+    if (cls === leader) return 'self';
     if (!stats.active.includes(cls)) return 'absent';
-    if (!canJoin(p, stats, cls)) return 'cooling';
+    if (!canJoin(p, stats, cls, leader)) return 'cooling';
     if (this.joined.includes(cls)) {
       this.joined = this.joined.filter((c) => c !== cls);
       return 'left';
@@ -100,24 +100,24 @@ export class UnionPick {
   }
 
   /** 이제 함께할 수 없는 동료(주인공이 됐거나 정리에 불려갔거나)를 뺀다. */
-  sync(p: Progress, stats: PartyStats): void {
-    this.joined = this.joined.filter((c) => canJoin(p, stats, c));
+  sync(p: Progress, stats: PartyStats, leader: ClassId | null = stats.main): void {
+    this.joined = this.joined.filter((c) => canJoin(p, stats, c, leader));
   }
 
   clear(): void {
     this.joined = [];
   }
 
-  /** 다음 발사의 참여자(주인공 + 합류, 직업 순서). 합류가 없으면 빈 목록. */
-  members(p: Progress, stats: PartyStats): ClassId[] {
-    this.sync(p, stats);
-    if (this.joined.length === 0) return [];
-    return CLASS_ORDER.filter((c) => c === stats.main || this.joined.includes(c));
+  /** 마당에서는 주인공이 함께하고 습격에서는 직접 고른 영웅만 참여한다. */
+  members(p: Progress, stats: PartyStats, leader: ClassId | null = stats.main): ClassId[] {
+    this.sync(p, stats, leader);
+    if (this.joined.length < (leader ? 1 : 2)) return [];
+    return CLASS_ORDER.filter((c) => c === leader || this.joined.includes(c));
   }
 
-  /** 이번 발사의 참여자를 정하고(합류가 없으면 빈 목록) 주인공까지 모두의 쿨타임을 돌린다. 고르기는 풀린다. */
-  take(p: Progress, stats: PartyStats, data: GameData): ClassId[] {
-    const members = this.members(p, stats);
+  /** 참여자만 쿨타임을 돌린다. 고르기는 풀린다. */
+  take(p: Progress, stats: PartyStats, data: GameData, leader: ClassId | null = stats.main): ClassId[] {
+    const members = this.members(p, stats, leader);
     startCooldowns(p, members, stats, data);
     this.clear();
     return members;

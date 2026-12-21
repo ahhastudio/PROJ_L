@@ -1,12 +1,11 @@
 // 마당 플레이 봇(작업지시서 2단계): 본편 src/game.ts의 마당 프레임을 화면 없이 그대로 따라 한다.
 // 공통 부품만 쓴다: GameFlow(차지·자동 발사 박자), CompanionSim(동료·휴식), UnionPick(합동기), FixedStepper·timeScale(날아가는 공격),
-// launchBoost(유물), Population·YardVisitors(세계·마당), RaidSim·RaidClock·RaidAttack(습격), applyRunResult·applyRaidResult(정산).
+// launchBoost(유물), Population·YardVisitors(세계·마당), RaidSim·RaidClock(습격), applyRunResult·applyRaidResult(정산).
 // 본편과 다른 점(화면에만 있는 것): 컷인·공격 박자는 고정 초로 기다리고, 히트스톱·지형 파괴 연출과 스크린 효과는 없다.
 //
 // 플레이어(정책)는 입력만 만든다: 조준 변경, 차지 누름·뗌, 동료 고르기, 스킬트리 열기·구매. 같은 입력 기록을 replay로 다시 넣으면
 // 정책 없이 같은 결과가 나와야 한다(tools/yard-replay-check.ts).
-import { GameFlow, FixedStepper, RaidAttack, RaidClock, AUTO_FIRE_RATIO } from '../src/game-flow';
-import { nearestRaider } from '../src/game-view';
+import { GameFlow, FixedStepper, RaidClock, AUTO_FIRE_RATIO } from '../src/game-flow';
 import { Blessings, raidBlessing } from '../src/sim/blessing';
 import { CompanionSim } from '../src/sim/companions';
 import { FLOOD_HZ } from '../src/sim/flood';
@@ -389,18 +388,12 @@ export class YardPlay {
     const clock = new RaidClock(b.raid.warnSeconds, b.raid.lingerSeconds, b.raid.placeSeconds, .75);
     // 봇은 저장된 배치(없으면 기본 자리)를 그대로 쓰고 바로 준비를 누른다(배치 입력 없음)
     clock.ready();
-    const attack = new RaidAttack(0.6);
     const stepper = new FixedStepper(1 / FLOOD_HZ, 4);
     const dt = 1 / FLOOD_HZ;
     let paid = 0;
     while (clock.phase !== 'done') {
       this.tick(dt, 'raid');
       if (clock.phase === 'place') clock.ready();
-      if (clock.fighting) {
-        const near = nearestRaider(sim.monsters, HERO_X, HERO_Y);
-        const bearing = near?.bearing ?? sim.bearing;
-        if (attack.update(dt, this.stats.chargeTime, false)) sim.fire(this.stats, { ox: HERO_X, oy: HERO_Y, bearing, chargeRatio: 1, pitch: 0 }, []);
-      }
       if (clock.phase !== 'warn' && clock.phase !== 'overview' && clock.phase !== 'place') {
         const n = stepper.advance(dt, 1);
         for (let i = 0; i < n && sim.outcome === 'ongoing'; i++) {

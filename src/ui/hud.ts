@@ -82,7 +82,7 @@ export interface HudView {
   /** 해금된 직업(정리 중 포함) */
   unlocked: ClassId[];
   /** 지금의 주인공 */
-  main: ClassId;
+  main: ClassId | null;
   /** 새로 고용해 아직 눌러 보지 않은 직업(네모 테두리로 강조) */
   fresh?: readonly ClassId[];
   /** 집 정리 중인 직업 */
@@ -452,7 +452,7 @@ export class Hud {
     }
 
     // 마당 전용: 조준점·차지·슬롯
-    setShown(this.crosshair, yard && !v.raid);    // 습격은 위에서 보므로 조준점·화살표 대신 안내선
+    setShown(this.crosshair, yard && !v.raid);
     const aim = v.aim ?? 'level';
     if (aim !== this.aimShown) {
       this.aimShown = aim;
@@ -470,7 +470,7 @@ export class Hud {
     this.crosshair.classList.toggle('charging', c > 0);
     this.crosshair.classList.toggle('full', c >= 1);
     this.crosshair.style.setProperty('--charge', Math.round(360 * c) + 'deg');
-    this.bottom.classList.toggle('squad', v.joined.length === 3);
+    this.bottom.classList.toggle('squad', v.joined.length === (v.main ? 3 : 4));
     this.chargeFill.style.width = `${(c * 100).toFixed(1)}%`;
     this.chargeFill.classList.toggle('full', c >= 1);
     for (const cls of CLASS_ORDER) {

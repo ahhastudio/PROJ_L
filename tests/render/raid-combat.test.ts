@@ -123,10 +123,10 @@ describe('습격 전투 연출', () => {
     expect(tiles('orb')).toHaveLength(1);
   });
 
-  it('궁수 주인공의 짧은 재장전에도 잔광 길이를 제한하고 착탄 뒤 지운다', () => {
+  it('배치된 궁수의 짧은 재장전에도 잔광 길이를 제한하고 착탄 뒤 지운다', () => {
     const { fx, stats, draw, tiles } = scene();
     stats.main = 'archer';
-    stats.chargeTime = .4;
+    stats.haste = { archer: GAME_DATA.balance.raid.companionInterval * stats.house.tower / .4 };
     stats.flightSpeed = 60;
     fx.trace({ ...arrow(), d: 70, alive: false }, stats);
     draw(.06);

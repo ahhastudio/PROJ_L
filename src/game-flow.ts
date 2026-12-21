@@ -122,9 +122,9 @@ export function yardViewHeld(mode: GameMode, beatHoldsYard: boolean): boolean {
   return mode === 'yard' || mode === 'raid' || (mode === 'run' && beatHoldsYard);
 }
 
-/** 차지 조준 안내선을 보일 때: 마당·습격에서 차지 중. */
+/** 차지 조준 안내선을 보일 때: 마당에서 차지 중. */
 export function aimGuideOn(mode: GameMode, charging: boolean): boolean {
-  return charging && (mode === 'yard' || mode === 'raid');
+  return charging && mode === 'yard';
 }
 
 /** 직업 칸 두 번 누르기: windowSeconds 안에 같은 칸을 다시 누르면 'double'. now는 실제 시간(초). */
@@ -147,9 +147,9 @@ export class DoubleTap {
   }
 }
 
-/** 지금 주인공을 바꿀 수 있나: 마당이나 습격 싸움 중이고, 차지 중이 아니다. */
-export function mainSwitchAllowed(mode: GameMode, charging: boolean, raidFighting: boolean): boolean {
-  return !charging && (mode === 'yard' || (mode === 'raid' && raidFighting));
+/** 지금 주인공을 바꿀 수 있나: 마당이고, 차지 중이 아니다. */
+export function mainSwitchAllowed(mode: GameMode, charging: boolean): boolean {
+  return !charging && mode === 'yard';
 }
 
 /** 끝난 것: 판 / 습격. */
@@ -167,29 +167,16 @@ export function endingDue(demonLordKilled: boolean, defeatedBefore: boolean): bo
 
 export type RaidPhase = 'overview' | 'place' | 'warn' | 'fight' | 'linger' | 'done';
 
-/** 습격의 공격: 방향만 정하면 차지 시간마다 알아서 가득 찬 한 발을 쏜다. 동료를 고르는 동안(마지막 고름 뒤 holdSeconds)은 기다린다. */
-export class RaidAttack {
-  private elapsed = 0;
-  private hold = 0;
-  private interval = 1;
+/** 습격 합동기에는 마지막 선택 이후 다른 영웅을 더 고를 시간을 준다. */
+export class RaidUnionDelay {
+  private left = 0;
 
   constructor(private readonly holdSeconds: number) {}
 
-  /** 다음 발까지 얼마나 찼나(0..1). */
-  get ratio(): number { return Math.min(1, this.elapsed / this.interval); }
-  get secondsToShot(): number { return Math.max(this.hold, this.interval - this.elapsed); }
-
-  /** 한 프레임. picked: 이번 프레임에 동료를 골랐다. 쏠 때가 됐으면 true. */
-  update(dt: number, interval: number, picked: boolean): boolean {
-    this.interval = Math.max(0.1, interval);
-    this.elapsed = Math.min(this.interval, this.elapsed + dt);
-    this.hold = picked ? this.holdSeconds : Math.max(0, this.hold - dt);
-    if (this.hold > 0 || this.elapsed < this.interval - 1e-9) return false;
-    this.elapsed = 0;
-    return true;
+  update(dt: number, count: number, picked: boolean): boolean {
+    this.left = picked ? this.holdSeconds : Math.max(0, this.left - dt);
+    return count >= 2 && this.left <= 1e-9;
   }
-
-  reset(): void { this.elapsed = this.hold = 0; }
 }
 
 /**

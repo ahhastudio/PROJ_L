@@ -74,7 +74,7 @@ function clipped(p: Projectile, d1: number): boolean {
   return p.endReason !== null && d1 >= p.endD;
 }
 
-export function killMonster(m: Monster, by: Attacker, stats: PartyStats, out: SimEvent[]): void {
+export function killMonster(m: Monster, by: Attacker | 'defense', stats: PartyStats, out: SimEvent[]): void {
   if (m.worldId !== undefined && m.population && !m.population.kill(m.worldId)) return;
   m.hp = 0;
   m.alive = false;

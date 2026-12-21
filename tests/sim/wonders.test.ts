@@ -166,15 +166,7 @@ describe('반쯤 키운 파티의 싸움', () => {
     const p = newProgress();
     for (const n of data.nodes) p.levels[n.id] = Math.ceil(n.maxLevel * frac);
     const st = computeStats(p, data), sim = new RaidSim(data, 0, 5, foe);
-    let t = 0, i = 0;
     while (sim.outcome === 'ongoing' && sim.time < 120) {
-      if (sim.time >= t) {
-        // 가끔은 우두머리를 겨눈다
-        const boss = sim.monsters.find((m) => m.boss && m.alive);
-        const b = boss && i % 2 ? Math.atan2(boss.wx, boss.wy) : sim.streams[i % sim.streams.length] + Math.sin(i * 1.7) * 0.06;
-        sim.fire(st, { ox: 0, oy: 0, bearing: b, chargeRatio: 1, pitch: 0 });
-        t += st.chargeTime; i++;
-      }
       sim.step(st, 1 / 60);
     }
     return sim.outcome;

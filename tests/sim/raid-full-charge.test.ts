@@ -18,13 +18,13 @@ function inField(ratio: number, members: ClassId[]): number {
 }
 function inRaid(ratio: number, members: ClassId[]): number {
   const sim = new RaidSim(data, 0, 3);
-  sim.fire(stats, launch(ratio), members);
+  sim.fire(stats, launch(ratio), members.length ? members : ['sword']);
   sim.step(stats, DT);
   return sim.projectiles.find((p) => p.cls === (members.length ? 'union' : stats.main))!.power;
 }
 
 describe('완충 보너스는 들판에서만', () => {
-  for (const [name, members] of [['주인공', []], ['합동기', PAIR]] as [string, ClassId[]][]) {
+  for (const [name, members] of [['단독 발사', []], ['합동기', PAIR]] as [string, ClassId[]][]) {
     it(`${name}: 만충은 습격에서 P, 들판에서 P × fullChargeBonus`, () => {
       const p = inRaid(1, members);
       expect(p).toBeGreaterThan(0);

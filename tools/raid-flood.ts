@@ -25,7 +25,6 @@ function measure(fight: boolean) {
   const save = newProgress();
   save.levels = { sword_wide: 2, common_charge: 5 };
   const stats = computeStats(save, GAME_DATA);
-  const origin = raid.positionOf('sword');
   // In the transport case keep the sink open even after the normal defeat threshold.
   const horde = fight ? null : new FloodHorde(raid.monsters, grid);
   const samples: number[] = [];
@@ -33,7 +32,7 @@ function measure(fight: boolean) {
     total + Number(cost > 0 && cost < 65535 && grid.d(i) < grid.reservoir), 0);
   const seen = new Uint32Array(grid.hp.length);
   let firstArrival: number | undefined, peakCells = 0;
-  let leaks = 0, maxInGap = 0, next = stats.chargeTime;
+  let leaks = 0, maxInGap = 0;
   // 무리가 줄 서서 들어오므로 다 빠지는 데 시간이 걸린다
   for (let step = 0; step < 300 * FLOOD_HZ; step++) {
     const t = step * dt, then = performance.now();
@@ -44,16 +43,6 @@ function measure(fight: boolean) {
         leaks++;
       }
     } else {
-      if (t + dt >= next) {
-        // 게임의 자동 조준처럼 가장 가까운 몬스터를 겨눈다
-        let aim = raid.bearing, best = Infinity;
-        for (const m of raid.monsters) if (m.alive) {
-          const dd = (m.wx-origin.x)**2 + (m.wy-origin.y)**2;
-          if (dd < best) { best = dd; aim = Math.atan2(m.wx-origin.x, m.wy-origin.y); }
-        }
-        raid.fire(stats, { ox: origin.x, oy: origin.y, bearing: aim, chargeRatio: 1, pitch: 0 });
-        next = t + dt + stats.chargeTime;
-      }
       for (const e of raid.step(stats, dt)) if (e.type === 'raidLeak') leaks++;
     }
     samples.push(performance.now() - then);

@@ -384,7 +384,7 @@ export type SimEvent =
   | { type: 'sanctuary'; reach: number }
   | { type: 'hit'; projId: number; monsterId: number; damage: number; critical?: boolean }
   | { type: 'explode'; projId: number; d: number; x: number; radius: number; /** 합동기가 나아가며 낸 터짐 */ pulse?: true }
-  | { type: 'kill'; monsterId: number; gold: number; by: Attacker }
+  | { type: 'kill'; monsterId: number; gold: number; by: Attacker | 'defense' }
   /** 드워프 굴에서 보석이 튀어나왔다 */
   | { type: 'gems'; monsterId: number; gold: number }
   | { type: 'projEnd'; projId: number; d: number; x: number; reason?: ProjEndReason }

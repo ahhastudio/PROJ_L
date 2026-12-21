@@ -86,7 +86,7 @@ describe('하나의 유한한 세계', () => {
     for (const m of sim.monsters.slice(0, 41)) killMonster(m, 'sword', stats, []);
     let leaks = 0;
     for (let i = 0; i < 4600 / 3 && sim.outcome === 'ongoing'; i++) {
-      leaks += sim.step(stats, 1 / 20).filter(e => e.type === 'raidLeak').length;
+      leaks += sim.step({ ...stats, active: [] }, 1 / 20).filter(e => e.type === 'raidLeak').length;
     }
     expect(sim.outcome).toBe('fail');
     expect(leaks).toBeGreaterThan(0);

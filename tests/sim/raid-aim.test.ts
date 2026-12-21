@@ -14,7 +14,7 @@ const D = { ...data, raidMaps: [...data.raidMaps, OPEN] };
 const raid = (seed: number, layout?: RaidLayout) => new RaidSim(D, 0, seed, null, layout, undefined, { map: 'open', count: 200 });
 const NONE: Record<ItemId, number> = { pillow: 0, clock: 0, fan: 0, sofa: 0, sprinkler: 0 };
 /** 주인공은 검사, 동료는 궁수 하나 */
-function party(items: Partial<Record<ItemId, number>> = {}, active: ClassId[] = ['sword', 'archer']): PartyStats {
+function party(items: Partial<Record<ItemId, number>> = {}, active: ClassId[] = ['archer']): PartyStats {
   return { ...computeStats(newProgress(), data), active, main: 'sword', items: { ...NONE, ...items } };
 }
 function lone(sim: RaidSim, x: number, y: number): Monster {
@@ -112,14 +112,16 @@ describe('영웅의 조준(포탑처럼 한 방향)', () => {
     expect(b.facingOf('archer')).toBeCloseTo(Math.atan2(right.wx + front.wx, right.wy + front.wy), 2);
     expect(b.layout().archer![2]).toBeCloseTo(Math.PI / 4, 2);
   });
-  it('주인공이 직접 쏘는 것은 방향도 덤도 상관없다', () => {
+  it('마당에서 선택한 검사도 배치 방향과 동료의 위력 배율을 따른다', () => {
     const { sim, spot } = posted(), stats = party({}, ['sword']);
     lone(sim, ...spot(-80, 30));
-    const me = sim.positionOf('sword');
-    sim.fire(stats, { ox: me.x, oy: me.y, bearing: 1, chargeRatio: 1, pitch: 0 });
-    sim.step(stats, DT);
+    sim.turn('sword', 1);
+    const at = sim.positionOf('sword');
+    for (let i = 0; i < 1 / DT && !sim.projectiles.length; i++) sim.step(stats, DT);
     expect(sim.projectiles).toHaveLength(1);
-    expect(sim.projectiles[0].power).toBeCloseTo(stats.sword.power, 6);   // 습격에는 완충 보너스가 없다
+    const p = sim.projectiles[0];
+    expect([p.ox, p.oy, p.bearing]).toEqual([at.x, at.y, 1]);
+    expect(p.power).toBeCloseTo(stats.sword.power * chargeMult(0, data.balance) * r.companionPower * r.aim.power, 6);
   });
   it('바라보는 방향도 배치에 저장되고, 뒤집힌 맵에서도 같은 쪽을 본다', () => {
     for (const seed of [3, 4, 5, 6]) {

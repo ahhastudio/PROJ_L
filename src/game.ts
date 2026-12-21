@@ -12,7 +12,7 @@ import { SoundDirector } from './audio/director';
 import { cutActProgress } from './render/cut-in';
 import {
   AUTO_FIRE_DELAY, DoubleTap, mainSwitchAllowed,
-  FixedStepper, GameFlow, MAX_FRAME_DT, RaidAttack, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, playerActive, startPose,
+  FixedStepper, GameFlow, MAX_FRAME_DT, RaidUnionDelay, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, playerActive, startPose,
   stepCleanup, walkStep, yardViewHeld, zoomSensitivity, type GameMode, type RaidPhase, type ResultKind,
 } from './game-flow';
 import { Finale } from './render/finale';
@@ -153,7 +153,7 @@ const DEG = Math.PI / 180;
 export interface DebugState {
   mode: GameMode; x: number; y: number; aim: number; viewBearing: number; pitch: number;
   charging: boolean; charge: number; zoom: number;
-  runs: number; gold: number; best: number; levels: Record<string, number>; unlocked: ClassId[]; main: ClassId;
+  runs: number; gold: number; best: number; levels: Record<string, number>; unlocked: ClassId[]; main: ClassId | null;
   /** 날고 있는 동료 기술 수, 강조 중인 새 직업 */
   companionShots: number; resting: boolean; fresh: ClassId[];
   /** 마당 밖에 서 있거나 걸어오는 고블린 수 */
@@ -391,7 +391,7 @@ export class Game {
   private debugCount: number | null = null;
   /** 다음 발사에 합류할 동료 고르기 */
   private readonly pick = new UnionPick();
-  private readonly raidAttack = new RaidAttack(RAID_PICK_HOLD);
+  private readonly raidUnionDelay = new RaidUnionDelay(RAID_PICK_HOLD);
   private readonly spots: { cls: ClassId; wx: number; wy: number }[] = [];
   private readonly poseEye = new THREE.Vector3();
   private readonly poseLook = new THREE.Vector3();
@@ -614,7 +614,7 @@ export class Game {
     }
     this.debugSpectacleTier(4);
     if (cast[0] !== this.party.main) this.applyMain(cast[0]);
-    for (const cls of cast.slice(1)) this.pick.press(cls, this.progress, this.stats);
+    for (const cls of cast.slice(1)) this.pick.press(cls, this.progress, this.stats, this.unionLeader);
     this.debugFire(scene === 'ending' ? 0 : 324 * Math.PI / 180, 1);
   }
 
@@ -801,14 +801,14 @@ export class Game {
       const { sim, stepper } = this.raid;
       const timers: NonNullable<typeof hud.raid.timers> = new Map();
       hud.raid.timers = timers;
-      // 주인공은 실제 시간, 동료와 물건은 전투 배속으로 흐른다.
+      // 모든 영웅과 방어물은 전투 배속으로 흐른다.
       const seconds = (t: number) => Math.max(0, t - stepper.remainder) / this.raidScale;
       for (const cls of this.stats.active) {
-        const main = cls === this.stats.main;
+        if (cls === 'priest') continue;
         const haste = this.stats.haste?.[cls] ?? 1;
-        const t = main ? this.raidAttack.secondsToShot : sim.secondsToShot(cls) / haste;
-        const total = main ? this.stats.chargeTime : this.data.balance.raid.companionInterval * this.stats.house.tower / haste / this.raidScale;
-        timers.set(cls, [{ left: main ? t : Number.isFinite(t) ? seconds(t) : 0, total }]);
+        const t = sim.secondsToShot(cls) / haste;
+        const total = this.data.balance.raid.companionInterval * this.stats.house.tower / haste / this.raidScale;
+        timers.set(cls, [{ left: seconds(t), total }]);
       }
       for (const item of ['pillow', 'clock'] as const) {
         const count = copies(this.stats.items?.[item] ?? 0);
@@ -1032,17 +1032,21 @@ export class Game {
     this.spectacle.yard(dt, this.charge, this.flow.charging);
   }
 
-  /** 직업 칸(숫자키·초상화): 한 번 누르면 그 동료가 다음 발사에 합류하고(다시 누르면 빠진다), 빠르게 두 번 누르면 주인공이 된다. */
+  private get unionLeader(): ClassId | null {
+    return this.flow.mode === 'raid' ? null : this.stats.main;
+  }
+
+  /** 직업 칸(숫자키·초상화): 한 번 누르면 그 동료가 다음 발사에 합류하고(다시 누르면 빠진다), 마당에서 빠르게 두 번 누르면 주인공이 된다. */
   private slotFrame(s: InputState): void {
     for (const slot of s.slots) {
       const cls = CLASS_ORDER[slot];
       this.fresh.delete(cls);
-      const double = this.doubleTap.press(slot, performance.now() / 1000) === 'double';
+      const double = this.flow.mode === 'yard' && this.doubleTap.press(slot, performance.now() / 1000) === 'double';
       if (double && this.changeMain(cls)) {
         this.audio.play(this.party.main === cls ? 'join' : 'denied');
         continue;
       }
-      const result = this.pick.press(cls, this.progress, this.stats);
+      const result = this.pick.press(cls, this.progress, this.stats, this.unionLeader);
       if (result === 'joined') this.audio.play('join', .48, 1 + .09 * this.pick.joined.length);
       else this.audio.play(result === 'left' ? 'leave' : result === 'self' ? 'tap' : 'denied', .4);
     }
@@ -1053,8 +1057,7 @@ export class Game {
   private readonly untilAutoShot = (cls: ClassId): number => {
     if (!this.stats.active.includes(cls)) return Infinity;
     if (this.flow.mode === 'raid' && this.raid?.clock.fighting) {
-      if (cls !== this.stats.main) return this.raid.sim.secondsToShot(cls) / this.raidScale;
-      return this.debugNoAutoFire ? Infinity : this.raidAttack.secondsToShot;
+      return this.raid.sim.secondsToShot(cls) / (this.stats.haste?.[cls] ?? 1) / this.raidScale;
     }
     if (this.flow.mode !== 'yard' || (this.flow.charging && this.pick.joined.length)) return Infinity;
     if (cls === 'priest' && cls !== this.stats.main) return Infinity;      // 동료 성직자는 걸어가서 축복한다
@@ -1158,24 +1161,23 @@ export class Game {
 
   /** 주인공 바꾸기. 바꿨거나 바꾸려 했으면 true, 지금은 바꾸는 때가 아니면(이미 주인공, 차지 중 등) false. */
   private changeMain(cls: ClassId): boolean {
-    if (cls === this.party.main || !mainSwitchAllowed(this.flow.mode, this.flow.charging, this.raid?.clock.fighting ?? false)) return false;
+    if (cls === this.party.main || !mainSwitchAllowed(this.flow.mode, this.flow.charging)) return false;
     if (this.unlocked.includes(cls)) this.applyMain(cls);
     return true;
   }
 
   private applyMain(cls: ClassId): boolean {
-    if (!setMain(this.progress, cls, this.data)) return false;
+    if (this.flow.mode === 'raid' || !setMain(this.progress, cls, this.data)) return false;
     if (cls !== 'archer') { this.clearLock(); }
     this.save();
     this.refreshParty();
-    if (this.flow.mode === 'raid') this.placeParty();
     return true;
   }
 
   /** 이번 발사의 합동기 참여자(합류한 동료가 없으면 빈 목록). 쓰면 주인공까지 참여자 모두의 쿨타임이 다시 돌고 저장한다. */
   private takeUnion(): ClassId[] {
     const p = this.progress;
-    const members = this.pick.take(p, this.stats, this.data);
+    const members = this.pick.take(p, this.stats, this.data, this.unionLeader);
     if (members.length === 0) return members;
     if (this.opts.fullTest) for (const c of members) p.cooldowns[c] = 0;
     p.unionSeen = true;
@@ -1228,13 +1230,10 @@ export class Game {
   /** 차지 중 조준 안내선: 지금 놓으면 나갈 탄도(흔들림이 든 방위, 수평 보정 높낮이)를 선두 직업 색으로. */
   private updateGuide(dt: number): void {
     const b = this.data.balance;
-    // 위에서 보는 습격은 조준점이 없어 늘 안내선으로 겨눈다
-    const on = aimGuideOn(this.flow.mode, this.flow.charging) || (this.flow.mode === 'raid' && !!this.raid?.clock.fighting);
+    const on = aimGuideOn(this.flow.mode, this.flow.charging);
     const color = b.spectacle.colors[this.party.main];
-    // 습격은 늘 수평으로 쏜다(RaidSim)
-    const pitch = this.flow.mode === 'raid' ? 0 : firedPitch(this.pitch, b.camera);
-    this.guide.update(on, this.x, this.y, this.viewBearing, pitch, this.zoom, this.charge, color, dt,
-      this.flow.mode === 'raid' ? this.raid?.sim.shotLimit(this.x, this.y, this.viewBearing) : undefined);
+    const pitch = firedPitch(this.pitch, b.camera);
+    this.guide.update(on, this.x, this.y, this.viewBearing, pitch, this.zoom, this.charge, color, dt);
   }
 
   /** 마당 복귀: 결계 고리·성역을 되돌리고, 잡은 이벤트 대상은 빼고 보여 준다. */
@@ -1357,7 +1356,7 @@ export class Game {
     this.world.setRelics(ownedRelics(this.progress, this.data).map(r => r.id));
     this.applyShotWidths();
     const before = this.unlocked;
-    this.pick.sync(this.progress, this.stats);
+    this.pick.sync(this.progress, this.stats, this.unionLeader);
     this.unlocked = unlockedClasses(this.progress, this.data);
     this.world.setFence(this.stats.house.fence, this.stats.house.spikes > 0);
     if (before.length > 0) for (const c of newlyHired(before, this.unlocked)) this.fresh.add(c);
@@ -2078,7 +2077,7 @@ export class Game {
     this.applyShotWidths();
     this.effects.setFlightSpeed(this.stats.flightSpeed);
     this.stepper.reset();
-    this.raidAttack.reset();
+    this.pick.clear();
     this.flow.resetCharge();
     this.input.setFreeCursor(true);
     this.input.setTouchButtons({ fire: false, tree: false });
@@ -2168,13 +2167,11 @@ export class Game {
     }
   }
 
-  /** 주인공도 배치한 자리에서 조준하고 발사한다. */
+  /** 모든 영웅은 배치한 자리에 서고 습격 거리의 기준은 집이다. */
   private placeParty(): void {
     const sim = this.raid?.sim;
     if (!sim) return;
-    const main = sim.positionOf(this.stats.main);
-    this.x = main.x;
-    this.y = main.y;
+    this.x = this.y = 0;
     this.party.setPose(this.x, this.y, this.aim);
     this.party.setPosts(new Map(CLASS_ORDER.map((c) => [c, { ...sim.positionOf(c), facing: sim.facingOf(c) }])), sim.bearing);
     const owned = this.ownedItems(), items = this.data.balance.raid.items;
@@ -2201,11 +2198,10 @@ export class Game {
   /** 배치 중 끌고 있는 것과, 휠로 돌려 둔 방향 */
   private hovering: { key: Placeable; x: number; y: number; facing?: number } | null = null;
 
-  /** key를 (x, y)에 facing으로 놓았을 때 땅에 그릴 조준 모양. 방향이 없는 것과 주인공은 null. */
+  /** key를 (x, y)에 facing으로 놓았을 때 땅에 그릴 조준 모양. 방향이 없으면 null. */
   private arcOf(sim: RaidSim, key: Placeable, x: number, y: number, facing: number): Arc | null {
     const r = this.data.balance.raid, item = itemOf(key), cls = classOf(key);
     if (cls) {
-      if (cls === this.stats.main) return null;
       const color = this.arcColor.set(this.data.balance.spectacle.colors[cls]).getHex();
       // 성직자는 쏘지 않고 둘레를 느리게 한다
       if (cls === 'priest') return { key, kind: 'cone', x, y, facing, half: Math.PI, range: priestZone(this.stats, this.data).radius, color };
@@ -2411,10 +2407,10 @@ export class Game {
       return { x: (v.x * 0.5 + 0.5) * w, y: (0.5 - v.y * 0.5) * h };
     };
     this.raidPlace.update({
-      seconds: r.clock.placeLeft, main: this.stats.main, zoom: this.raidZoom,
+      seconds: r.clock.placeLeft, zoom: this.raidZoom,
       units: who.map(key => {
         const p = r.sim.positionOf(key), spot = screen(p);
-        if (!hasFacing(key) || key === this.stats.main) return { key, ...spot };
+        if (!hasFacing(key)) return { key, ...spot };
         // 궁수를 옮기는 동안에는 새 자리의 반사 경로만 표시한다.
         const facing = r.sim.facingOf(key);
         const arc = key === 'archer' && this.hovering?.key === key ? null : this.arcOf(r.sim, key, p.x, p.y, facing);
@@ -2450,22 +2446,7 @@ export class Game {
     return companionRange(key as ClassId, this.stats, this.data);
   }
 
-  /** 공격 방향: 커서가 가리키는 땅 쪽(움직였을 때만). 터치·좌우 키로도 돌린다. */
-  private raidAim(s: InputState): void {
-    this.aim = normBearing(this.aim + s.turn);
-    const p = this.input.takePointer();
-    if (!p) return;
-    const cam = this.stage.camera;
-    cam.updateMatrixWorld();
-    const v = this.padAt.set((p.x / window.innerWidth) * 2 - 1, 1 - (p.y / window.innerHeight) * 2, 0.5).unproject(cam).sub(cam.position);
-    if (v.y >= -1e-6) return;
-    const at = this.stage.origin.position;
-    const k = (at.y - cam.position.y) / v.y;
-    const dx = cam.position.x + v.x * k - at.x - this.x, dy = -(cam.position.z + v.z * k - at.z) - this.y;
-    if (Math.hypot(dx, dy) > 1) this.aim = normBearing(Math.atan2(dx, dy));
-  }
-
-  /** 습격 한 프레임: 주인공은 제자리에서 커서 쪽으로 스스로 쏜다(차지·걷기 없음). 동료를 고르면 다음 한 발이 합동기. */
+  /** 평타는 배치 방향으로 자동 발사한다. 합동기는 첫 번째로 고른 영웅의 자리에서 나간다. */
   private raidFrame(s: InputState, dt: number): void {
     const r = this.raid!;
     const sim = r.sim;
@@ -2485,17 +2466,19 @@ export class Game {
       return;
     }
     r.pullback = Math.min(1, r.pullback + dt / 1.2);
-    this.raidAim(s);
     this.charge = this.zoom = 0;
     if (r.clock.fighting) {
       this.slotFrame(s);
-      if (!this.debugNoAutoFire && this.raidAttack.update(dt, this.stats.chargeTime, s.slots.length > 0)) {
-        // 습격 중 합동기는 포즈 없이 바로 나간다(몬스터는 멈추지 않는다): 색 연기만 한 번
+      if (this.raidUnionDelay.update(dt, this.pick.joined.length, s.slots.length > 0)) {
+        const origin = this.pick.joined[0];
         const u = this.takeUnion();
-        if (u.length > 0) this.unionSmoke(u, this.aim, 1);
-        sim.fire(this.stats, { ox: this.x, oy: this.y, bearing: this.aim, chargeRatio: 1, pitch: 0 }, u);
+        if (u.length >= 2) {
+          const { x: ox, y: oy } = sim.positionOf(origin);
+          const bearing = sim.facingOf(origin);
+          this.unionSmoke(u, bearing, 1);
+          sim.fire(this.stats, { ox, oy, bearing, chargeRatio: 1, pitch: 0 }, u);
+        }
       }
-      this.charge = this.raidAttack.ratio;
     }
     this.viewBearing = this.aim;
     this.party.setCharge(0);
@@ -2584,7 +2567,7 @@ export class Game {
       this.party.fire(e.cls, p?.union?.members, p?.bearing);
       if (p && (e.cls === 'mage' || e.cls === 'archer' || e.cls === 'sword')) {
         const cue = e.cls === 'mage' ? 'raidFire' : e.cls === 'archer' ? 'raidRay' : 'raidCannon';
-        this.audio.play(cue, e.cls === this.stats.main ? .52 : .34, p.swing ? .79 : 1, this.raidCombat.pan(p.ox, p.oy));
+        this.audio.play(cue, .34, p.swing ? .79 : 1, this.raidCombat.pan(p.ox, p.oy));
       } else this.sounds.fire(e.cls, p?.union?.members.length ?? 1);
     }
     this.view.onEvent(e);
@@ -2637,6 +2620,7 @@ export class Game {
     applyRaidResult(p, success, bonus, unlockedClasses(p, this.data), this.data, new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)), sim.foe);
     if (sim.foe === 'dragon' && sim.bossKilled) this.hud.toast(tr('Dragon repelled! Claim the relic at its lair.'), 4);
     this.save();
+    this.pick.clear();
     this.flow.finishRaid();
     this.resultKind = 'raid';
     const front = this.data.balance.yardRadius - 2.5;
@@ -2898,7 +2882,7 @@ export class Game {
       mode: this.flow.mode, x: this.x, y: this.y, aim: this.aim, viewBearing: this.viewBearing, pitch: this.pitch,
       charging: this.flow.charging, charge: this.charge, zoom: this.zoom,
       runs: this.progress.runs, gold: this.progress.gold, best: this.progress.bestDistance,
-      levels: { ...this.progress.levels }, unlocked: [...this.unlocked], main: this.party.main,
+      levels: { ...this.progress.levels }, unlocked: [...this.unlocked], main: this.unionLeader,
       companionShots: this.companionShots.length, resting: this.companionSim.resting, fresh: [...this.fresh],
       yardGuests: this.visitors.count,
       linger: r ? r.linger : null, stowed: this.stowed.map((x) => x.run.sim.leadDistance()),
@@ -2925,7 +2909,7 @@ export class Game {
       castleCollapse: this.world.castleCollapse, humanCollapse: this.world.humanCollapse, foe: this.raid?.sim.foe ?? null, wondersDone: [...this.progress.wondersDone],
       guide: this.guide.shown,
       union: {
-        joined: [...this.pick.joined], ready: CLASS_ORDER.filter((c) => canJoin(this.progress, this.stats, c)),
+        joined: [...this.pick.joined], ready: CLASS_ORDER.filter((c) => canJoin(this.progress, this.stats, c, this.unionLeader)),
         cooldowns: { ...this.progress.cooldowns }, run: r?.sim.union?.id ?? null, pose: r?.sim.union && this.spectacle.cutting ? this.spectacle.cutIn.total : null,
       },
     };
