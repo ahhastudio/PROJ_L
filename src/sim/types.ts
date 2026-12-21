@@ -21,6 +21,7 @@ export interface Balance {
   roadLength: number; roadHalf: number;
   minChargeMult: number; /** 완충 발사의 위력 배율 */ fullChargeBonus?: number; launchGap: number; simHz: number; maxRunSimSeconds: number;
   baseHp: number; baseGold: number; hpGrowthPerMeter: number; goldExponent: number;
+  nodePricing: { threshold: number; exponent: number; maxSurcharge: number };
   bestBonusPerMeter: number; cleanupSeconds: number;
   cellSize: number; corridorHalf: number; swayAngleScale: number;
   /**
@@ -28,8 +29,7 @@ export interface Balance {
    * 받아들이는 높낮이의 최대 크기(도)
    */
   shot: { launchHeight: number; ceiling: number; halfHeight: number; maxPitchDeg: number };
-  /** 들판 떼의 체력·골드 배율: 수가 많은 대신 하나하나는 약하다(습격·결계·이벤트 대상에는 쓰지 않는다) */
-  /** gold: 일반 몬스터 골드 배율. goldNear(실험): 가까운 곳만 mult배로 깎고 to(m)까지 부드럽게 1로 돌아온다. */
+  /** hp는 들판 체력 배율, gold는 구역 돌파 보너스의 기본 배율이다. 일반 처치 골드는 종별로 고정한다. */
   field: { hp: number; gold: number; goldNear?: { mult: number; to: number } };
   packMin: number; packMax: number; packSpread: number; safeRadius: number;
   yardRadius: number; houseRadius: number;
@@ -63,7 +63,7 @@ export interface Balance {
           difficulty: { gateIndex: number; count: number; budget: number; hpFactor: number; streams: number; leakShare?: number }[];
           startMin: number; startMax: number; walkSpeed: number; spread: number;
           rewardMult: number; frontHalf: number; leakShare: number; fenceSeconds: number; knock: number; unionSpeed: number;
-          hpGrowth: number; countGrowth: number; countCap: number;
+          hpGrowth: number; hpFactorCap: number; countGrowth: number; countCap: number;
           placeSeconds: number; placeGap: number; companionInterval: number; companionPower: number; companionRange: Record<ClassId, number>;
           /** 동료의 조준: near(m) 안은 어느 쪽이든, 그 밖은 바라보는 쪽 ±half(라디안)만 쏜다. 부채꼴 안의 적을 쏘면 power배. */
           aim: { near: number; half: number; power: number };

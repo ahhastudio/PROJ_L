@@ -96,17 +96,18 @@ function beastPath(p: Progress, data: GameData, rush: Rush = 'none'): Set<string
 /** 살 수 있는 노드 중 가장 싼 것을 더는 못 살 때까지 산다. 하나라도 샀으면 true. */
 function buyCheapest(p: Progress, data: GameData, rush: Rush = 'none', skip?: ReadonlySet<string>): boolean {
   let bought = false;
+  const costOf = (n: NodeDef) => nodeCost(n, p.levels[n.id] ?? 0, data.balance.nodePricing);
   for (;;) {
     let pick: NodeDef | null = null;
     let pickCost = Infinity;
     const only = beastPath(p, data, rush);
     // 섞기(mixed): 다음 신수 길 노드 값의 10% 아래인 노드는 길 밖이어도 산다
     let cheapPath = Infinity;
-    if (only && rush === 'mixed') for (const n of data.nodes) if (only.has(n.id) && canBuy(p, n.id, data)) cheapPath = Math.min(cheapPath, nodeCost(n, p.levels[n.id] ?? 0));
+    if (only && rush === 'mixed') for (const n of data.nodes) if (only.has(n.id) && canBuy(p, n.id, data)) cheapPath = Math.min(cheapPath, costOf(n));
     for (const n of data.nodes) {
-      if (only && !only.has(n.id) && !(rush === 'mixed' && nodeCost(n, p.levels[n.id] ?? 0) <= cheapPath * 0.1)) continue;
+      if (only && !only.has(n.id) && !(rush === 'mixed' && costOf(n) <= cheapPath * 0.1)) continue;
       if (skip?.has(n.id) || !canBuy(p, n.id, data)) continue;
-      const cost = nodeCost(n, p.levels[n.id] ?? 0);
+      const cost = costOf(n);
       if (cost < pickCost) { pick = n; pickCost = cost; }
     }
     if (!pick) return bought;

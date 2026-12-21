@@ -10,6 +10,7 @@
   "baseGold": 0.65,
   "hpGrowthPerMeter": 0.0009,
   "goldExponent": 0.45,
+  "nodePricing": { "threshold": 3200, "exponent": 0.4, "maxSurcharge": 200000 },
   "bestBonusPerMeter": 0.165,
   "cleanupSeconds": 60,
   "cellSize": 100,
@@ -56,16 +57,16 @@
   "raid": {
     "interval": { "baseSeconds": 600, "growAfter": 3, "stepSeconds": 120, "maxSeconds": 1200 },
     "difficulty": [
-      { "gateIndex": 0, "count": 4000,  "budget": 6,  "hpFactor": 0.8,  "streams": 1, "leakShare": 0.3 },
-      { "gateIndex": 0, "count": 8000,  "budget": 12, "hpFactor": 1.2,  "streams": 1, "leakShare": 0.18 },
-      { "gateIndex": 1, "count": 12000, "budget": 18, "hpFactor": 1.6,  "streams": 2 },
-      { "gateIndex": 1, "count": 15000, "budget": 24, "hpFactor": 2.0,  "streams": 2 },
-      { "gateIndex": 2, "count": 20000, "budget": 36, "hpFactor": 7.5,  "streams": 2 },
-      { "gateIndex": 3, "count": 25000, "budget": 48, "hpFactor": 30.0, "streams": 3 }
+      { "gateIndex": 0, "count": 4000,  "budget": 6,  "hpFactor": 4,   "streams": 1, "leakShare": 0.20 },
+      { "gateIndex": 0, "count": 8000,  "budget": 12, "hpFactor": 18,  "streams": 1, "leakShare": 0.075 },
+      { "gateIndex": 1, "count": 12000, "budget": 18, "hpFactor": 60,  "streams": 2, "leakShare": 0.075 },
+      { "gateIndex": 1, "count": 15000, "budget": 24, "hpFactor": 500, "streams": 2, "leakShare": 0.075 },
+      { "gateIndex": 2, "count": 20000, "budget": 36, "hpFactor": 100, "streams": 2, "leakShare": 0.075 },
+      { "gateIndex": 3, "count": 25000, "budget": 48, "hpFactor": 30,  "streams": 3, "leakShare": 0.075 }
     ],
     "startMin": 120, "startMax": 220, "walkSpeed": 12, "spread": 0.45,
     "rewardMult": 5, "frontHalf": 0.68, "leakShare": 0.1, "fenceSeconds": 4, "knock": 14, "unionSpeed": 55,
-    "hpGrowth": 1.5, "countGrowth": 1.1, "countCap": 100000,
+    "hpGrowth": 1.5, "hpFactorCap": 1800, "countGrowth": 1.1, "countCap": 100000,
     "placeSeconds": 45, "placeGap": 3, "companionInterval": 1.2, "companionPower": 0.35, "aim": { "near": 24, "half": 0.9, "power": 1.25 },
     "companionRange": { "sword": 60, "archer": 170, "mage": 110, "priest": 90 },
     "slowRadius": 22, "slowFactor": 0.55,

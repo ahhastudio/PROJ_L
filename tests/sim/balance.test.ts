@@ -1,11 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
 import { spectacleExtraSeconds } from '../../src/spectacle';
 import { newProgress } from '../../src/sim/progress';
 import { RunSim } from '../../src/sim/run';
 import { corridorMonsters } from '../../src/sim/field';
 import { computeStats } from '../../src/sim/stats';
-import { playRun, simulatePlaythrough } from '../../tools/balance-bot';
+import { playRun } from '../../tools/balance-bot';
+import { YardPlay } from '../../tools/yard-play';
 
 // 봇 한 판(씨앗 하나)에 10분쯤 걸려 평소에는 건너뛴다. BALANCE=1 npx vitest run tests/sim/balance.test.ts 로 돌린다.
 const SLOW = !process.env.BALANCE;
@@ -26,58 +27,95 @@ describe('playRun', () => {
   }, 60_000);
 });
 
-const SEEDS = [1, 2, 3];
-const results = new Map<number, ReturnType<typeof simulatePlaythrough>>();
-const play = (seed: number) => {
-  if (!results.has(seed)) results.set(seed, simulatePlaythrough(GAME_DATA, seed));
-  return results.get(seed)!;
-};
-
-// 목표: 완주 2시간 안팎(스팀 환불 기준), 초반은 빠르게, 구역은 판 전체에 고르게
-describe.skipIf(SLOW).each(SEEDS)('밸런스 봇 씨앗 %i', (seed) => {
-  it('마왕을 110~180분에 처치한다', () => {
-    const r = play(seed);
-    expect(r.defeated).toBe(true);
-    expect(r.minutes).toBeGreaterThanOrEqual(110);
-    expect(r.minutes).toBeLessThanOrEqual(180);
-  }, LONG);
-
-  it('해금 시각: 궁수 2~6분, 마법사 12~30분, 성직자 30~60분', () => {
-    const u = play(seed).unlockMinutes;
-    expect(u.archer).toBeGreaterThanOrEqual(2);
-    expect(u.archer).toBeLessThanOrEqual(6);
-    expect(u.mage).toBeGreaterThanOrEqual(12);
-    expect(u.mage).toBeLessThanOrEqual(30);
-    expect(u.priest).toBeGreaterThanOrEqual(30);
-    expect(u.priest).toBeLessThanOrEqual(60);
-  }, LONG);
-
-  it('첫 판 거리 15~200m, 처음 다섯 판 안에 노드 구매', () => {
-    const r = play(seed);
-    expect(r.firstRunDistance).toBeGreaterThanOrEqual(15);
-    expect(r.firstRunDistance).toBeLessThanOrEqual(200);
-    expect(r.firstPurchaseRun).toBeGreaterThanOrEqual(1);
-    expect(r.firstPurchaseRun).toBeLessThanOrEqual(5);
-  }, LONG);
-
-  it('구역 9곳을 모두 깨고, 첫 구역은 20분 안, 마지막 구역은 80분 뒤', () => {
-    const rc = play(seed).regionClears;
-    expect(rc).toHaveLength(9);
-    expect(rc[0].minute).toBeLessThanOrEqual(20);
-    expect(rc[rc.length - 1].minute).toBeGreaterThanOrEqual(80);
-  }, LONG);
-
-  it('최고 거리가 40분 넘게 멈추지 않는다(10분 간격 기록)', () => {
-    const t = play(seed).timeline;
-    let flat = 0;
-    for (let i = 1; i < t.length; i++) {
-      if (t[i].best >= GAME_DATA.balance.roadLength) break;
-      flat = t[i].best > t[i - 1].best ? 0 : flat + (t[i].minute - t[i - 1].minute);
-      expect(flat, `${t[i].minute}분`).toBeLessThanOrEqual(40);
+// 메뉴 체류와 습격을 포함한다. 한 번의 빠른 진행이나 지연에 맞춰 가격을 바꾸지 않도록 중앙값을 쓴다.
+describe.skipIf(SLOW)('새 게임부터 마왕 첫 처치까지 혼합 플레이', () => {
+  const seeds = [1, 2, 3];
+  const plays: YardPlay[] = [];
+  const timelines: { distance: number; cleared: number }[][] = [];
+  beforeAll(() => {
+    for (const seed of seeds) {
+      const timeline: { distance: number; cleared: number }[] = [];
+      timelines.push(timeline);
+      plays.push(new YardPlay(GAME_DATA, seed, {
+        style: 'mixed', priority: true, quickRaids: false, frame: 0.25, maxMinutes: 240,
+        onFrame: play => {
+          if (play.minutes >= timeline.length * 10) {
+            timeline.push({ distance: play.p.bestDistance, cleared: play.p.regionsCleared.length });
+          }
+        },
+      }).run());
     }
-  }, LONG);
+  }, LONG * seeds.length);
 
-  it('어떤 판도 실제 시간 30초를 넘지 않는다(연출이 더할 수 있는 최악 — 컷인 최대 + 멈춤 예산 — 을 더해도)', () => {
-    expect(play(seed).maxRunSeconds + spectacleExtraSeconds(GAME_DATA.balance.spectacle)).toBeLessThanOrEqual(30);
-  }, LONG);
+  it('세 판 모두 완주하고 마왕 첫 처치 중앙값이 3시간 안팎이다', () => {
+    for (const play of plays) {
+      expect(play.done).toBe(true);
+      expect(play.milestones.demonLord).toBeGreaterThan(play.milestones.beastsMax);
+      expect(Math.abs(play.summary().gold.auditError)).toBeLessThan(0.01);
+    }
+    const median = plays.map(p => p.minutes).sort((a, b) => a - b)[1];
+    expect(median).toBeGreaterThanOrEqual(165);
+    expect(median).toBeLessThanOrEqual(195);
+  });
+
+  it('마왕성 도달 전에는 최고 거리와 구역 돌파가 동시에 40분 넘게 멈추지 않는다', () => {
+    for (const timeline of timelines) {
+      let flat = 0;
+      for (let i = 1; i < timeline.length && timeline[i].distance < GAME_DATA.balance.roadLength; i++) {
+        // 같은 거리의 황무지도 북·동·서에서 각각 돌파한다.
+        const prev = timeline[i - 1], now = timeline[i];
+        flat = now.distance > prev.distance || now.cleared > prev.cleared ? 0 : flat + 10;
+        expect(flat, `${i * 10}분`).toBeLessThanOrEqual(40);
+      }
+    }
+  });
+
+  it('첫 습격에 궁수와 함께 패배하고 강화 후에는 일반 습격을 막는다', () => {
+    for (const play of plays) {
+      const raid = play.events.find(e => e.type === 'raid')!;
+      expect(raid.quick).toBe(false);
+      expect(play.milestones.join_archer * 60).toBeLessThan(raid.t - Number(raid.time));
+      expect(raid.success).toBe(false);
+      expect(play.p.raidsCleared).toBeGreaterThan(0);
+    }
+  });
+
+  it('자동 발사와 영웅, 신수가 순차적으로 열린다', () => {
+    for (const [key, min, max] of [
+      ['firstPurchase', 0, 0.5], ['autoFireUnlock', 3, 5], ['join_archer', 5, 10],
+      ['join_mage', 15, 25], ['join_priest', 30, 40], ['autoFullCharge', 40, 50], ['firstSpirit', 60, 80],
+    ] as const) {
+      const times = plays.map(p => p.milestones[key]);
+      for (const t of times) expect(Number.isFinite(t), key).toBe(true);
+      const median = times.sort((a, b) => a - b)[1];
+      expect(median, key).toBeGreaterThanOrEqual(min);
+      expect(median, key).toBeLessThanOrEqual(max);
+    }
+  });
+
+  it('첫 발은 15~200m, 다섯 발 안에 첫 강화, 마왕을 잡기까지 아홉 구역을 돌파한다', () => {
+    for (const play of plays) {
+      const shots = play.events.filter(e => e.type === 'settle');
+      expect(shots[0].distance).toBeGreaterThanOrEqual(15);
+      expect(shots[0].distance).toBeLessThanOrEqual(200);
+      const purchase = play.events.find(e => e.type === 'buy')!;
+      expect(shots.filter(e => e.t <= purchase.t).length).toBeLessThanOrEqual(5);
+      expect(play.p.regionsCleared).toHaveLength(9);
+      const clears = shots.filter(e => Array.isArray(e.regions) && e.regions.length);
+      expect(clears[0].t / 60).toBeLessThanOrEqual(25);
+      expect(clears.at(-1)!.t / 60).toBeGreaterThanOrEqual(80);
+    }
+  });
+
+  it('연출과 타격 정지를 포함해 직접 조준한 한 발이 30초를 넘지 않는다', () => {
+    for (const play of plays) {
+      let start = 0;
+      for (const e of play.events) {
+        if (e.type === 'tracked') start = e.t;
+        if (e.type === 'settle' && !e.auto) {
+          expect(e.t - start + spectacleExtraSeconds(GAME_DATA.balance.spectacle)).toBeLessThanOrEqual(30);
+        }
+      }
+    }
+  });
 });

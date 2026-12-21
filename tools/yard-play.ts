@@ -501,19 +501,20 @@ function beastPath(p: Progress, data: GameData): Set<string> | null {
 export function shoppingList(p: Progress, data: GameData, skip?: ReadonlySet<string>, first?: ReadonlySet<string>): string[] {
   const q = structuredClone({ ...p, population: undefined }) as Progress;
   const out: string[] = [];
+  const costOf = (n: NodeDef) => nodeCost(n, q.levels[n.id] ?? 0, data.balance.nodePricing);
   for (;;) {
     let pick: NodeDef | null = null, pickCost = Infinity;
     const only = beastPath(q, data);
     // 우선 노드(자동화)를 살 수 있으면 먼저 산다. 돈을 모아 두지는 않는다(모으면 30~55분씩 아무것도 못 사는 구간이 생겼다).
     const ready = first && !only ? data.nodes.filter(n => (first.has(n.id) || (first.has(n.id + '@1') && !(q.levels[n.id] ?? 0))) && !skip?.has(n.id) && canBuy(q, n.id, data)) : [];
     if (ready.length) {
-      const next = ready.reduce((a, n) => nodeCost(n, q.levels[n.id] ?? 0) < nodeCost(a, q.levels[a.id] ?? 0) ? n : a);
+      const next = ready.reduce((a, n) => costOf(n) < costOf(a) ? n : a);
       if (buyNode(q, next.id, data)) { out.push(next.id); continue; }
     }
     for (const n of data.nodes) {
       if (only && !only.has(n.id)) continue;
       if (skip?.has(n.id) || !canBuy(q, n.id, data)) continue;
-      const cost = nodeCost(n, q.levels[n.id] ?? 0);
+      const cost = costOf(n);
       if (cost < pickCost) { pick = n; pickCost = cost; }
     }
     if (!pick || !buyNode(q, pick.id, data)) return out;

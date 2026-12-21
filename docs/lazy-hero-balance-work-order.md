@@ -35,10 +35,10 @@ git status --short --branch
 git rev-parse HEAD
 git diff --stat
 git ls-files --others --exclude-standard
-npx tsx tools/gold-trial.ts 0.2 mixed 1
+npx tsx tools/yard-trial.ts 0.2 mixed 1 --minutes=240
 ```
 
-기존 봇의 `field.gold = 0.20` 결과는 혼합 136~145분, 자동 위주 141~155분, 자동 노드를 사지 않는 수동 전용 278~529분이었다. 씨앗 1·2·3으로 얻은 참고 기록이다. 당시 봇은 포탈을 직접 겨누지 않았으며 기본 습격을 45초 승리로 처리했다. **이 기록만으로 2시간 분량을 확보했다고 판단하지 않는다.**
+기존 봇의 `field.gold = 0.20` 결과는 혼합 136~145분, 자동 위주 141~155분, 자동 노드를 사지 않는 수동 전용 278~529분이었다. 씨앗 1·2·3으로 얻은 참고 기록이다. 당시 봇은 포탈을 직접 겨누지 않았으며 기본 습격을 45초 승리로 처리했다. **현재 목표와 비교할 때는 [최신 혼합 플레이 측정 결과](./lazy-hero-balance-report.md)를 사용한다.**
 
 ## 1. 포탈 증원과 마당 유입
 
@@ -79,7 +79,7 @@ npx tsx tools/gold-trial.ts 0.2 mixed 1
 
 ## 2. 밸런스 봇 교정
 
-`tools/balance-bot.ts`와 `tools/gold-trial.ts`를 수정한다. 본편 기준은 `src/game.ts`, `src/game-flow.ts`와 `src/sim/`의 공통 함수다. 같은 판정식을 봇에 따로 복제하지 않도록 공통 로직을 우선 사용한다.
+`tools/balance-bot.ts`와 `tools/yard-trial.ts`를 수정한다. 본편 기준은 `src/game.ts`, `src/game-flow.ts`와 `src/sim/`의 공통 함수다. 같은 판정식을 봇에 따로 복제하지 않도록 공통 로직을 우선 사용한다.
 
 | 항목 | 작업 및 검증 |
 |---|---|
@@ -96,15 +96,15 @@ npx tsx tools/gold-trial.ts 0.2 mixed 1
 
 ## 3. 수입과 성장 시간 조정
 
-### 3-1. 같은 몬스터의 거리별 보상
+### 3-1. 고정 보상과 가격 조정
 
-같은 종이라도 집 앞에서 몰아서 잡는 경우와 멀리까지 공략하는 경우의 보상 차이를 보여 준다. 먼저 성장 보정과 유물을 고정하고 같은 방면에서 고블린 한 마리의 체력·골드·처치에 필요한 발수를 20m, 78m, 260m, 1km, 5km, 9.63km 지점별로 표로 남긴다. 마당과 들판이 바뀌는 지점에서 보상이 튀는지도 본다.
-
-- [ ] `src/data/balance.json`의 `field.gold` 0.20을 기준으로 0.18·0.16을 비교한다. 현재 `src/sim/regions.ts`의 `clearBonus`도 이 값을 사용한다. 일반 처치 수입만 비교할 때는 구역 보너스를 기준값으로 고정하고, 전체에 적용한 결과와 구분한다.
-- [ ] 원거리 공략 보상까지 지나치게 줄면 근거리에서만 감액하고 5km까지 기존 배율로 부드럽게 돌아오는 곡선을 별도 후보로 시험한다. 같은 종·거리·방면에 출신 포탈만으로 추가 감액을 붙이지 않는다.
-- [ ] 골드 후보를 고른 뒤 `src/data/nodes.json`의 자동화 가격을 조정한다. 현재 `lazy_deepnap`은 4,000 / 12,000 / 36,000골드, `lazy_sleepwalk`는 25,000골드다. 초반은 괜찮고 자동 풀차지만 늦다면 해당 노드의 가격부터 비교한다.
+- [x] 현재 [종별 기본 보상](../src/sim/spawn.ts)은 거리와 관계없이 고정한다. 고블린은 1골드, 악마는 62골드다. 플레이어의 골드 강화와 유물 효과는 별도로 적용된다. `field.gold`는 [구역 돌파 보너스](../src/sim/regions.ts)에 쓰이므로 이번에는 0.20을 유지했다.
+- [x] 첫 자동 발사에 필요한 선행 노드 두 개의 1레벨 비용과 동료 고용 가격을 낮춘다. 후속 레벨 가격은 각 레벨의 원래 기준값으로 계산한다.
+- [x] [노드 가격](../src/sim/progress.ts)은 초반 지정 가격을 먼저 적용한다. 그 외에는 [가격 설정](../src/data/balance.json)의 기준값을 넘는 구간에만 추가 비용을 부과한다. 상인의 인장 할인은 마지막에 적용한다. [후보 실험과 측정 결과](./lazy-hero-balance-report.md)를 함께 확인한다.
 
 ### 3-2. 비교할 플레이 방식과 시간
+
+**2026-12-21 목표는 새 게임부터 마왕 첫 처치까지 약 3시간이다.** 자동 사냥과 직접 조작을 섞은 플레이의 중앙값을 180분에 맞춘다. 마당에서 자동으로 사냥하는 시간, 직접 쏘고 결과를 보는 시간, 강화 선택과 습격을 포함한다. 게임을 꺼 둔 시간과 엔딩 이후 수집은 제외한다. 봇 결과와 사람의 첫 플레이 기록은 따로 집계한다.
 
 | 방식 | 행동 |
 |---|---|
@@ -122,7 +122,8 @@ npx tsx tools/gold-trial.ts 0.2 mixed 1
 | 궁수 / 마법사 / 성직자 합류 | 5~10 / 15~25 / 30~40분 |
 | 자동 풀차지 | 40~50분 |
 | 첫 신수 개방 | 60~80분 |
-| 마왕 처치 | 120~180분 |
+| 마왕성 결계 발견 | 약 130분 |
+| 마왕 첫 처치 | 중앙값 약 180분 |
 | 수집 플레이에서 유물 40종 및 포탈 3개 완료 | 180~240분 |
 
 첫 포탈 봉인과 네 신수 최대 성장도 따로 기록한다. 각 결과는 완료 횟수와 개별 시간, 중앙값, 범위를 함께 제시한다. 10분 구간별 수동 발사 수, 자동 발사 수, 분당 수입, 가장 오래 강화가 끊긴 구간과 그때 할 수 있었던 일을 남긴다. **시간 목표에 맞더라도 기다리기만 하는 구간이 길어졌다면 원인과 개선안을 제시한다.**
@@ -133,13 +134,13 @@ npx tsx tools/gold-trial.ts 0.2 mixed 1
 
 ```sh
 npm test -- tests/sim/yard-visitors.test.ts tests/sim/population.test.ts tests/sim/lazy-tree.test.ts tests/sim/manual-targets.test.ts tests/sim/run.test.ts tests/sim/field.test.ts tests/render/monster-crowd.test.ts tests/save
-npx tsx tools/gold-trial.ts 0.2 mixed 1
-FULL_RAIDS=1 npx tsx tools/gold-trial.ts 0.2 mixed 1
+npx tsx tools/yard-trial.ts 0.2 mixed 1 --minutes=240
+FULL_RAIDS=1 npx tsx tools/yard-trial.ts 0.2 mixed 1 --minutes=240
 npm test
 npm run build
 ```
 
-`tests/sim/balance.test.ts`의 기존 장시간 시험은 마당 없이 110~180분을 기대한다. 교정된 마당 시나리오와 비교 기준을 반영한 뒤 `BALANCE=1 npm test -- tests/sim/balance.test.ts`로 별도 실행한다. 새로 추가한 수집·봉인 실험 명령도 결과 보고서에 적는다.
+`BALANCE=1 npm test -- tests/sim/balance.test.ts`로 새 저장 세 개에서 마당과 실제 습격을 포함한 장시간 시험을 실행한다. 세 판이 모두 완주해야 하며, 첫 처치 중앙값 165~195분을 회귀 검사 범위로 둔다. 일반 테스트에서는 장시간 시험을 건너뛴다.
 
 ### 실제 플레이 확인
 

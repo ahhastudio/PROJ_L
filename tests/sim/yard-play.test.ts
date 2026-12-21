@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA as data } from '../../src/sim/data';
-import { newProgress } from '../../src/sim/progress';
+import { newProgress, nodeCost } from '../../src/sim/progress';
 import { YardPlay } from '../../tools/yard-play';
 
 describe('마당 플레이 봇', () => {
@@ -8,7 +8,8 @@ describe('마당 플레이 봇', () => {
     const p = newProgress();
     const id = data.balance.union.beasts.sword;
     p.levels.sword_master = 1;
-    p.gold = 10_000_000;
+    const def = data.nodes.find(n => n.id === id)!;
+    for (let level = 0; level < def.maxLevel; level++) p.gold += nodeCost(def, level);
     const play = new YardPlay(data, 1, { progress: p, replay: [
       { f: 0, k: 'tree', buy: [id] },
       { f: 1, k: 'tree', buy: [id, id, id, id] },
@@ -24,8 +25,7 @@ describe('마당 플레이 봇', () => {
   });
 
   it('같은 입력을 다시 넣으면 사건·인구·골드가 같고, 골드는 시작 + 수입 − 지출과 맞는다', () => {
-    // 강화 없는 검(기본 공격력 7)으로는 6분 안에 자동 발사를 사지 못하므로, 자동 발사를 켠 채 시작해 자동·수동이 섞인 재현을 검사한다.
-    const start = { ...newProgress(), levels: { lazy_autofire: 1 } };
+    const start = newProgress();
     const live = new YardPlay(data, 3, { style: 'mixed', maxMinutes: 6, progress: start }).run();
     const again = new YardPlay(data, 3, { style: 'mixed', maxMinutes: 6, progress: start, replay: live.record }).run();
     expect(again.events).toEqual(live.events);
@@ -33,6 +33,8 @@ describe('마당 플레이 봇', () => {
     expect(again.world.remaining).toBe(live.world.remaining);
     expect(live.summary().gold.auditError).toBeCloseTo(0, 6);
     expect(live.inputs.autoShots).toBeGreaterThan(0);
+    expect(live.milestones.autoFireUnlock).toBeGreaterThanOrEqual(3);
+    expect(live.milestones.autoFireUnlock).toBeLessThanOrEqual(5);
     expect(live.milestones.firstPurchase).toBeLessThan(.5);
   }, 120_000);
 

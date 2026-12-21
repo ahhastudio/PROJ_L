@@ -1,3 +1,4 @@
+import { GAME_DATA } from './data';
 import { recordLandmarks } from './landmark-events';
 import { applyRegionClears, regionsOf } from './regions';
 import type { Rng } from './rng';
@@ -14,13 +15,19 @@ export function newProgress(): Progress {
 }
 
 /** 현재 레벨이 level일 때 다음 레벨을 사는 가격. */
-export function nodeCost(def: NodeDef, level: number): number {
-  return def.earlyCosts?.[level] ?? Math.floor(def.baseCost * def.costGrowth ** level);
+export function nodeCost(def: NodeDef, level: number, pricing = GAME_DATA.balance.nodePricing): number {
+  const fixed = def.earlyCosts?.[level];
+  if (fixed !== undefined) return fixed;
+  const base = Math.floor(def.baseCost * def.costGrowth ** level);
+  if (base <= pricing.threshold) return base;
+  // 중반 수입 증가에 맞추되 고레벨 강화까지 같은 배수로 비싸지지 않게 추가 금액을 제한한다.
+  const extra = base * ((base / pricing.threshold) ** pricing.exponent - 1);
+  return Math.round(base + Math.min(extra, pricing.maxSurcharge));
 }
 
 /** 지금 이 노드 한 레벨을 사는 값(상인의 인장 할인 포함). */
 export function nodePrice(p: Progress, def: NodeDef, data: GameData): number {
-  const base = nodeCost(def, p.levels[def.id] ?? 0);
+  const base = nodeCost(def, p.levels[def.id] ?? 0, data.balance.nodePricing);
   const k = relicCostMult(p, data);
   return k === 1 ? base : Math.floor(base * k);
 }
