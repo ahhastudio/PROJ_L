@@ -149,10 +149,13 @@ describe('습격 HUD', () => {
     expect(nearestRaider([], 0, 0)).toBeNull();
   });
 
-  it('습격 중: 마당 HUD(차지·슬롯)에 습격 방위와 남은 수·가장 가까운 거리', () => {
+  it('습격 중에는 주인공과 차지를 숨기고 방위와 남은 수·가장 가까운 거리를 표시한다', () => {
     const v = buildHudView(state({ mode: 'raid', charge: 0.6, raid: { left: 7, distance: 84.2, bearing: 1.2 }, house: 0.8, fence: 0.5 }), GAME_DATA);
     expect(v.phase).toBe('yard');
-    expect(v.charge).toBe(0.6);
+    expect(v.charge).toBe(0);
+    expect(v.main).toBeNull();
+    expect(v.ready).toEqual(['sword']);
+    expect(buildHudView(state({ mode: 'raid', joined: ['archer'] }), GAME_DATA).teamName).toBeUndefined();
     expect(v.raidBearing).toBe(1.2);
     expect(v.raid).toEqual({ left: 7, distance: 84.2, house: 0.8, fence: 0.5 });
   });

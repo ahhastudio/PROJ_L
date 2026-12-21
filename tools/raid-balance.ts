@@ -17,7 +17,6 @@ import { RunSim } from '../src/sim/run';
 import { Population } from '../src/sim/population';
 import { computeStats, unlockedClasses } from '../src/sim/stats';
 import { raidBlessing } from '../src/sim/blessing';
-import { RaidAttack } from '../src/game-flow';
 import {
   applyRaidResult,
   applyRunResult,
@@ -68,8 +67,6 @@ function prepare(sim: RaidSim, stats: PartyStats) {
 }
 function fight(sim: RaidSim, stats: PartyStats) {
   stats = raidBlessing(stats);
-  const origin = sim.positionOf(stats.main),
-    attack = new RaidAttack(0);
   let leaks = 0,
     first = 0,
     frost = 0,
@@ -77,21 +74,6 @@ function fight(sim: RaidSim, stats: PartyStats) {
   const credit: Record<string, number> = {};
   while (sim.outcome === 'ongoing' && sim.time < 150) {
     if (stats.relic?.freeze) for (const m of sim.monsters) if (m.alive && m.frozen) frozenSeconds += dt;
-    if (attack.update(dt, stats.chargeTime, false)) {
-      let bearing = sim.bearing,
-        bd = Infinity;
-      for (const m of sim.monsters)
-        if (m.alive && !m.queued) {
-          const x = m.wx - origin.x,
-            y = m.wy - origin.y,
-            dist = x * x + y * y;
-          if (dist < bd) {
-            bd = dist;
-            bearing = Math.atan2(x, y);
-          }
-        }
-      sim.fire(stats, { ox: origin.x, oy: origin.y, bearing, chargeRatio: 1, pitch: 0 });
-    }
     for (const e of sim.step(stats, dt)) {
       if (e.type === 'relic' && e.kind === 'freeze') frost++;
       if (e.type === 'raidLeak') {
@@ -324,7 +306,7 @@ function trial(profile: string, tier: number, map: string, kind: string, seed: n
   }
   if (variant.startsWith('skip-')) {
     const id = variant.slice(5);
-    if (id === stats.main || (!itemOf(id) && !stats.active.some((c) => c === id))) throw Error('Cannot remove ' + id);
+    if ((!itemOf(id) && !stats.active.some((c) => c === id))) throw Error('Cannot remove ' + id);
     if (itemOf(id)) stats.items![id as ItemId] = 0;
     else stats.active = stats.active.filter((c) => c !== id);
     sim.equip([...stats.active, ...ownedInstances(stats.items)], stats.items!);

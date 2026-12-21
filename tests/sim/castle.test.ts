@@ -87,10 +87,8 @@ describe('기사단 습격', () => {
   const battle = (p: Progress, force: FoeId = 'knights') => {
     const stats = computeStats(p, data);
     const sim = new RaidSim(data, p.raidsCleared, 5, force);
-    let t = 0;
     // 무리가 줄 서서 들어오므로 반쯤 키운 파티가 버티다 지는 데 몇 분 걸린다
     while (sim.outcome === 'ongoing' && sim.time < 400) {
-      if (sim.time >= t) { sim.fire(stats, { ox: 0, oy: 0, bearing: sim.streams[Math.floor(t * 2) % sim.streams.length] + Math.sin(t * 3) * 0.06, chargeRatio: 1, pitch: 0 }); t += stats.chargeTime; }
       sim.step(stats, 1 / 20); // 습격은 게임에서도 20Hz로 돈다
     }
     return sim.outcome;

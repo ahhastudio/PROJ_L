@@ -203,6 +203,20 @@ describe('쿨타임', () => {
 });
 
 describe('UnionPick: 함께 쏠 동료 고르기', () => {
+  it('습격은 선택한 두 명 이상만 합동기와 쿨타임에 포함한다', () => {
+    const p = newProgress(), s = mkStats({ main: 'mage' });
+    const pick = new UnionPick();
+    expect(pick.press('sword', p, s, null)).toBe('joined');
+    expect(pick.members(p, s, null)).toEqual([]);
+    expect(pick.press('archer', p, s, null)).toBe('joined');
+    expect(pick.take(p, s, data, null)).toEqual(['sword', 'archer']);
+    expect(p.cooldowns.sword).toBeGreaterThan(0);
+    expect(p.cooldowns.mage).toBe(0);
+    expect(pick.press('mage', p, s, null)).toBe('joined');
+    expect(pick.press('priest', p, s, null)).toBe('joined');
+    expect(pick.take(p, s, data, null)).toEqual(['mage', 'priest']);
+  });
+
   it('누르면 합류, 다시 누르면 빠진다. 참여자는 주인공 + 합류를 직업 순서로', () => {
     const p = newProgress(), s = mkStats({ main: 'mage' });
     const pick = new UnionPick();

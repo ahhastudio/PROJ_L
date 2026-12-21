@@ -1,6 +1,5 @@
 // 게임 상태 → HudView(순수, 단위 테스트 대상).
 import { aimState, type GameMode } from './game-flow';
-import { companions } from './sim/companions';
 import { canJoin, cooldownLeft, findUnion } from './sim/unions';
 import { normBearing } from './sim/field';
 import type { ClassId, GameData, Monster, PartyStats, Progress } from './sim/types';
@@ -74,6 +73,7 @@ function cooldownsOf(s: HudState, data: GameData): HudView['cooldowns'] {
 
 export function buildHudView(s: HudState, data: GameData): HudView {
   const p = s.progress;
+  const leader = s.mode === 'raid' ? null : s.stats.main;
   const flying = s.mode === 'run' || s.mode === 'result';
   const cleaning = p.cleanup.remaining > 0 ? [...p.cleanup.classes] : [];
   const raid = s.mode === 'raid' && s.raid ? s.raid : null;
@@ -94,16 +94,16 @@ export function buildHudView(s: HudState, data: GameData): HudView {
     gold: p.gold,
     run: flying && s.run ? { kills: s.run.kills, gold: s.run.gold } : null,
     unlocked: s.unlocked,
-    main: s.stats.main,
-    fresh: s.fresh ?? [],
+    main: leader,
+    fresh: leader ? s.fresh ?? [] : [],
     cleaning,
     cleanupRemaining: Math.max(0, p.cleanup.remaining),
     cleanupDuration: p.cleanup.duration ?? data.balance.cleanupSeconds,
-    charge: s.mode === 'yard' || s.mode === 'raid' ? s.charge : 0,
+    charge: s.mode === 'yard' ? s.charge : 0,
     cooldowns: cooldownsOf(s, data),
-    ready: companions(s.stats).filter((c) => canJoin(p, s.stats, c)),
+    ready: s.stats.active.filter((c) => canJoin(p, s.stats, c, leader)),
     joined: s.joined ?? [],
-    teamName: s.joined?.length ? findUnion([s.stats.main, ...s.joined], data)?.name : undefined,
+    teamName: s.joined?.length ? findUnion(leader ? [leader, ...s.joined] : s.joined, data)?.name : undefined,
     fastForward: s.mode === 'run' && s.run ? s.run.fastForward : 1,
     aim: aimState(s.pitch ?? 0, data.balance.camera),
   };

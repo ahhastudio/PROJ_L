@@ -439,7 +439,7 @@ function hordeScene(index: number, seconds: number, shot = false): SceneSetup {
     const p = newProgress();
     Object.assign(p.levels, { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 });
     const stats = computeStats(p, GAME_DATA);
-    const idle = { ...stats, active: ['sword'] as ClassId[], main: 'sword' as ClassId };
+    const idle = { ...stats, active: [] };
     const sim = new RaidSim(GAME_DATA, index, 11);
     const horde = new HordeView(stage);
     world.setRaidTerrain(sim.terrain);
@@ -447,7 +447,7 @@ function hordeScene(index: number, seconds: number, shot = false): SceneSetup {
     const spot: Spot = { x: 0, y: 0, bearing: sim.bearing };
     spot.x = Math.sin(sim.bearing) * 11.5; spot.y = Math.cos(sim.bearing) * 11.5;
     const party = partyAt(stage, spot);
-    party.setPosts(new Map(ALL.map((c) => [c, sim.positionOf(c)])), sim.bearing);
+    party.setPosts(new Map(ALL.map((c) => [c, { ...sim.positionOf(c), facing: sim.facingOf(c) }])), sim.bearing);
     for (let i = 0; i < seconds * 60; i++) sim.step(idle, 1 / 60);
     let t = 0;
     let hit = !shot;

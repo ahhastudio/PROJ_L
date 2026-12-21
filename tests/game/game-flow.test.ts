@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FixedStepper, GameFlow, MAX_FRAME_DT, RaidAttack, RaidClock, afterResult, aimGuideOn, aimState, yardViewHeld, chargeZoom, clampPitch, endingDue, firedPitch, startPose,
+  FixedStepper, GameFlow, MAX_FRAME_DT, RaidUnionDelay, RaidClock, afterResult, aimGuideOn, aimState, yardViewHeld, chargeZoom, clampPitch, endingDue, firedPitch, startPose,
   stepCleanup, walkStep, zoomSensitivity, type FireEdges,
 } from '../../src/game-flow';
 import { newProgress } from '../../src/sim/progress';
@@ -508,14 +508,14 @@ describe('습격 화면: 마당 구도·가림·조준 안내선', () => {
     expect(yardViewHeld('ending', false)).toBe(false);
   });
 
-  it('조준 안내선은 마당과 습격에서 차지 중일 때만', () => {
+  it('조준 안내선은 마당에서 차지 중일 때만', () => {
     expect(aimGuideOn('yard', true)).toBe(true);
-    expect(aimGuideOn('raid', true)).toBe(true);
+    expect(aimGuideOn('raid', true)).toBe(false);
     expect(aimGuideOn('raid', false)).toBe(false);
     expect(aimGuideOn('run', true)).toBe(false);
   });
 
-  it('습격 카메라는 주인공 뒤 위에서 앞을 내려다본다, 연출 값은 balance에', () => {
+  it('습격 카메라와 피격 연출 설정은 양수', () => {
     const r = B.raid;
     for (const v of Object.values(r.camera)) expect(v).toBeGreaterThan(0);
     expect(r.breachFlash).toBeGreaterThan(0);
@@ -527,21 +527,15 @@ describe('습격 화면: 마당 구도·가림·조준 안내선', () => {
   });
 });
 
-describe('RaidAttack: 방향만 정하면 알아서 쏜다', () => {
-  const run = (a: RaidAttack, seconds: number, pickAt = -1) => {
-    let shots = 0;
-    for (let i = 0; i < Math.round(seconds * 100); i++) if (a.update(0.01, 1, i === pickAt)) shots++;
-    return shots;
-  };
-  it('차지 시간마다 한 번 쏘고, 그 사이 얼마나 찼는지 알려 준다', () => {
-    const a = new RaidAttack(0.8);
-    expect(run(a, 0.5)).toBe(0);
-    expect(a.ratio).toBeCloseTo(0.5, 1);
-    expect(run(a, 3)).toBe(3);
-  });
-  it('동료를 고르면 더 고를 틈을 준 뒤에 쏜다', () => {
-    const a = new RaidAttack(0.8);
-    expect(run(a, 1.5, 95)).toBe(0);
-    expect(run(a, 0.5)).toBe(1);
+describe('RaidUnionDelay', () => {
+  it('혼자서는 발사하지 않고 둘 이상 고른 뒤 마지막 선택부터 기다린다', () => {
+    const delay = new RaidUnionDelay(0.8);
+    expect(delay.update(10, 0, false)).toBe(false);
+    expect(delay.update(1, 1, false)).toBe(false);
+    expect(delay.update(0, 2, true)).toBe(false);
+    expect(delay.update(.7, 2, false)).toBe(false);
+    expect(delay.update(.1, 3, true)).toBe(false);
+    expect(delay.update(.7, 3, false)).toBe(false);
+    expect(delay.update(.1, 3, false)).toBe(true);
   });
 });

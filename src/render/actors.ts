@@ -227,7 +227,7 @@ export class Party {
 
   /** 마당 밖 자기 자리에 나가 있는 동료인가. */
   private posted(cls: ClassId): { x: number; y: number; facing?: number } | null {
-    return cls === this.mainCls ? null : this.posts?.get(cls) ?? null;
+    return this.posts?.get(cls) ?? null;
   }
 
   /** 노는 중이면 저마다 놀이 자세를 잡는다(정리 중인 직업은 하던 빗자루질). */
@@ -309,7 +309,7 @@ export class Party {
   volley(delay: (index: number) => number, full = true): void {
     this.volleyFlash = full ? .8 : .18;
     for (const h of this.heroes) {
-      const on = h.visible && !h.cleaning && h.cls === this.mainCls;
+      const on = !this.posts && h.visible && !h.cleaning && h.cls === this.mainCls;
       h.volleyDone = false;
       h.volleyOpen = on;
       h.volleyIn = on ? Math.max(0, delay(0)) : -1;
@@ -436,9 +436,9 @@ export class Party {
    * 나머지는 울타리·집 벽 안쪽으로 가두고, 그러다 선두와 겹치면 대형의 좌우 쪽으로 비켜 세운다.
    */
   private spotOf(cls: ClassId, b: Balance): [number, number] {
-    if (cls === this.mainCls) return [this.x, this.y];
     const post = this.posted(cls);
     if (post) return [post.x, post.y];
+    if (cls === this.mainCls) return [this.x, this.y];
     if (this.visiting.has(cls) && !this.gather.includes(cls)) {
       // 주인공 왼쪽 조금 뒤에 선다
       const w = toWorld(-0.5, -1.3, this.x, this.y, this.bearing), c = clampToYard(w.wx, w.wy, b);
@@ -476,7 +476,7 @@ export class Party {
 
   /** 선두는 게임이 정한 자리를 따르고, 동료는 제 자리(노는 곳 또는 대형)로 걸어간다. */
   private walk(dt: number): Hero | undefined {
-    const lead = this.heroes.find((h) => h.cls === this.mainCls);
+    const lead = this.posts ? undefined : this.heroes.find((h) => h.cls === this.mainCls);
     const charging = this.charge > 0;
     const moved = lead?.settled && Math.hypot(this.x - lead.walker.x, this.y - lead.walker.y) > 1e-6;
     if (lead?.settled) lead.walker.drive(this.x, this.y, this.bearing, charging || lead.windup > 0, dt);

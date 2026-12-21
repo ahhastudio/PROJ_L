@@ -20,8 +20,8 @@ export class GoldRate {
   }
 
   /** 쓰러뜨린 영웅에게 골드를 적는다. 합동기는 함께한 영웅들이 나눈다. */
-  add(by: Attacker, gold: number, members?: readonly ClassId[]): void {
-    if (!(gold > 0)) return;
+  add(by: Attacker | 'defense', gold: number, members?: readonly ClassId[]): void {
+    if (by === 'defense' || !(gold > 0)) return;
     const who = by === 'union' ? (members?.length ? members : []) : [by];
     for (const c of who) {
       const i = CLASS_ORDER.indexOf(c);

@@ -21,10 +21,9 @@ function mkStats(active: ClassId[], main: ClassId, sword: Partial<PartyStats['sw
     house: { hp: 1e9, fence: 0, spikes: 0, rest: 1, tidy: 1, tower: 1 },
   };
 }
-/** 검사가 동료(주인공은 궁수, 직접 쏘지 않는다) */
-const companionSword = (sword: Partial<PartyStats['sword']> = {}) => mkStats(['archer', 'sword'], 'archer', sword);
+const companionSword = (sword: Partial<PartyStats['sword']> = {}) => mkStats(['sword'], 'sword', sword);
 /** 아무도 쏘지 않는다(이미 걸린 출혈만 진행) */
-const idle = (sword: Partial<PartyStats['sword']> = {}) => mkStats(['archer'], 'archer', sword);
+const idle = (sword: Partial<PartyStats['sword']> = {}) => mkStats([], 'archer', sword);
 /** 한 방에 쓰러지지 않게 체력을 넉넉히 준 작은 습격 */
 const mk = (seed = 1, count = 300) => {
   const sim = new RaidSim(data, 0, seed, null, undefined, undefined, { count, map: 'pine_fork', bearing: 0 });
@@ -106,9 +105,8 @@ describe('Shoulder Shove (raid sword companion)', () => {
 });
 
 describe('Ricochet and Watchtower (raid archer companion)', () => {
-  /** 궁수가 동료(주인공은 검사, 직접 쏘지 않는다) */
   const companionArcher = (archer: Partial<PartyStats['archer']> = {}) => {
-    const s = mkStats(['sword', 'archer'], 'sword');
+    const s = mkStats(['archer'], 'archer');
     return { ...s, archer: { ...s.archer, ...archer } };
   };
   /** 격자 축과 나란하지 않은 방위인가(모서리·수직 반사를 피한다) */
@@ -279,7 +277,7 @@ describe('Ricochet and Watchtower (raid archer companion)', () => {
     for (const n of per.values()) expect(n).toBeLessThanOrEqual(1);
   });
 
-  it('ricochet: the player\'s upgraded arrow bounces even with no target ahead', () => {
+  it('ricochet: an upgraded arrow bounces even with no target ahead', () => {
     const sim = new RaidSim(data, 0, 4, null, undefined, undefined, { count: 10, map: 'pine_fork', bearing: 0 });
     let a = 0, wall = Infinity;
     for (let k = -1.5; k < 1.5; k += .017) {
@@ -288,9 +286,9 @@ describe('Ricochet and Watchtower (raid archer companion)', () => {
     }
     expect(wall).toBeLessThan(60);
     lone(sim, 0, 225, 1e9);
-    const stats = mkStats(['archer'], 'archer');
+    const stats = mkStats([], 'archer');
     stats.archer = { ...stats.archer, raidBounce: 3 };
-    sim.fire(stats, { ox: 0, oy: 0, bearing: a, chargeRatio: 1, pitch: 0 });
+    sim.fire(stats, { ox: 0, oy: 0, bearing: a, chargeRatio: 1, pitch: 0 }, ['archer']);
     const { segs, end } = follow(sim, stats);
     expect(segs.length).toBeGreaterThan(1);
     expect(segs.length).toBeLessThanOrEqual(4);
@@ -382,20 +380,8 @@ describe('Power Swing (raid sword companion)', () => {
     });
   });
 
-  it('power swing: the player\'s own raid shot never counts or swings', () => {
-    const sim = mk(7);
-    const own = mkStats(['sword'], 'sword', { raidSwing: 1 });
-    const at = sim.positionOf('sword');
-    const seen: number[] = [];
-    for (let i = 0; i < 10; i++) {
-      sim.fire(own, { ox: at.x, oy: at.y, bearing: 0, chargeRatio: 1, pitch: 0, boost: 1 });
-      sim.step(own, DT);
-      for (const p of sim.projectiles) if (p.cls === 'sword') seen.push(p.swing ?? 1);
-    }
-    expect(seen.length).toBeGreaterThanOrEqual(10);
-    expect(seen.every(g => g === 1)).toBe(true);
-    // the companion counter is untouched: its first heavy shot is still the 5th
-    const swing = swings(companionSword({ raidSwing: 1 }), 5, sim);
+  it('마당에서 검사를 선택해도 습격에서는 다섯 번째마다 강타한다', () => {
+    const swing = swings(companionSword({ raidSwing: 1 }), 5, mk(7));
     expect(swing.map(s => s.swing)).toEqual([1, 1, 1, 1, 1.5]);
   });
 
@@ -416,14 +402,13 @@ describe('Power Swing (raid sword companion)', () => {
 });
 
 describe('Scorched Ground and Wildfire (raid mage companion)', () => {
-  /** 마법사가 동료(주인공은 궁수, 직접 쏘지 않는다) */
   const companionMage = (mage: Partial<PartyStats['mage']> = {}, haste = 1) => {
-    const s = mkStats(['archer', 'mage'], 'archer');
+    const s = mkStats(['mage'], 'mage');
     return { ...s, mage: { ...s.mage, ...mage }, haste: { mage: haste } };
   };
   /** 아무도 쏘지 않는다(이미 남은 불길만 진행) */
   const idleMage = (mage: Partial<PartyStats['mage']> = {}) => {
-    const s = mkStats(['archer'], 'archer');
+    const s = mkStats([], 'archer');
     return { ...s, mage: { ...s.mage, ...mage } };
   };
   type Blast = { x: number; y: number; radius: number; full: number };
@@ -543,18 +528,10 @@ describe('Scorched Ground and Wildfire (raid mage companion)', () => {
     sim.patches.forEach((q, i) => { expect(q.x).toBeCloseTo(last[i].x, 6); expect(q.y).toBeCloseTo(last[i].y, 6); });
   });
 
-  it('scorch: player\'s own mage raid shot leaves no patch; raidScorch 0 leaves no patch', () => {
+  it('마당에서 마법사를 선택해도 습격에서 잔불을 배웠을 때만 불길이 남는다', () => {
     const sim = mk(2);
-    const own = mkStats(['mage'], 'mage');
-    own.mage = { ...own.mage, raidScorch: 3 };
-    let exploded = false;
-    for (let k = 0; k < 20 && !exploded; k++) {
-      const m = sim.monsters.find(q => q.alive && !q.queued)!;
-      sim.fire(own, { ox: 0, oy: 0, bearing: Math.atan2(m.wx, m.wy), chargeRatio: 1, pitch: 0 });
-      for (let i = 0; i < 3 / DT && !exploded; i++) for (const e of sim.step(own, DT)) if (e.type === 'explode') exploded = true;
-    }
-    expect(exploded).toBe(true);
-    expect(sim.patches).toHaveLength(0);
+    untilBlast(sim, companionMage({ raidScorch: 3 }));
+    expect(sim.patches.length).toBeGreaterThan(0);
     const zero = mk(2);
     untilBlast(zero, companionMage({ raidScorch: 0 }));
     expect(zero.patches).toHaveLength(0);
@@ -667,9 +644,8 @@ describe('Scorched Ground and Wildfire (raid mage companion)', () => {
 });
 
 describe('Heavy Lullaby and Judgment (raid priest companion)', () => {
-  /** 성직자가 동료(주인공은 궁수, 직접 쏘지 않는다). extra: 함께 놓을 다른 동료 */
   const withPriest = (priest: Partial<PartyStats['priest']> = {}, extra: ClassId[] = []) => {
-    const s = mkStats(['archer', ...extra, 'priest'], 'archer');
+    const s = mkStats([...extra, 'priest'], 'priest');
     return { ...s, priest: { ...s.priest, ...priest } };
   };
   /** 몬스터 하나만 남겨 (x, y)에 세운다(얼리지 않는다). */
@@ -785,9 +761,6 @@ describe('Heavy Lullaby and Judgment (raid priest companion)', () => {
     const noPriest = mkStats(['archer', 'sword'], 'archer');
     run(mk(3), { ...noPriest, priest: { ...noPriest.priest, raidJudgment: .5 } }, 3);
     run(mk(3), withPriest({ raidJudgment: 0, raidSlowRadius: 3 }), 3);
-    // the priest as the player's own hero is not placed: no judgment
-    const own = mkStats(['archer', 'priest'], 'priest');
-    run(mk(3), { ...own, priest: { ...own.priest, raidJudgment: .5, raidSlowRadius: 3 } }, 3);
     // no stale value once judgment stops
     const sim = mk(3);
     const at = nearPriest(sim, 3);

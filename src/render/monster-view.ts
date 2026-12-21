@@ -315,7 +315,7 @@ export class MonsterView implements MonsterLookup {
     const { x, z } = actor.object.position;
     this.dying.push({ actor, kind: r.type, t: 0, pop, yaw: actor.object.rotation.y, side: m.id % 2 ? 1 : -1,
       impulseYaw: r.struckAt === this.time ? r.impulseYaw! : Math.atan2(m.wx, m.wy),
-      power: THROW[e.by], x, z, pivot: m.height * 0.5, scattered: false });
+      power: e.by === 'defense' ? THROW.mage : THROW[e.by], x, z, pivot: m.height * 0.5, scattered: false });
   }
 
   private scatter(d: Dying): void {

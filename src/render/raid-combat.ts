@@ -265,11 +265,10 @@ export class RaidCombat {
       }
       b.age+=dt;
     }
-    if (active && stats.main!=='priest' && stats.active.includes('priest')) {
+    if (active && stats.active.includes('priest')) {
       this.support(fx,sim,priestZone(stats,data).radius,dt);
     } else this.halo=undefined;
-    const interval = stats.main === 'archer' ? stats.chargeTime
-      : data.balance.raid.companionInterval * stats.house.tower / (stats.haste?.archer ?? 1);
+    const interval = data.balance.raid.companionInterval * stats.house.tower / (stats.haste?.archer ?? 1);
     const rayLength = Math.min(26, stats.flightSpeed * Math.min(.2, interval * .35));
     for(let i=this.trails.length-1;i>=0;i--) {
       const t=this.trails[i];

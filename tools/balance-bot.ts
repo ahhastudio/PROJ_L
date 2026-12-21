@@ -1,7 +1,7 @@
 // 밸런스 봇: 서툰 플레이어처럼 끝까지 자동으로 플레이하고 소요 시간을 잰다.
 // `npm run bot`으로 실행하면 씨앗 5개의 결과를 표로 출력한다.
 import { pathToFileURL } from 'node:url';
-import { chargeRatio, resolveBearing } from '../src/sim/aim';
+import { resolveBearing } from '../src/sim/aim';
 import { GAME_DATA } from '../src/sim/data';
 import { corridorMonsters } from '../src/sim/field';
 import { timeScale } from '../src/sim/pacing';
@@ -26,7 +26,6 @@ const AIM_SPREAD = 0.25;            // 판마다 마우스 방위 범위 ±(라�
 const RUN_REAL_CAP = 30;            // 한 판에서 세는 실제 시간 상한(초)
 const RESULT_TREE_SECONDS = 3;      // 결과 화면 + 스킬트리
 const RESULT_TREE_SECONDS_AUTO = 1; // 자동 발사 보유 시
-const RAID_FIRE_FRACTION = 0.6;     // 습격 중 chargeTime의 이 비율마다 발사
 const TIMELINE_SECONDS = 300;
 const SEED_SPACE = 0x7fffffff;
 
@@ -235,15 +234,7 @@ export function simulatePlaythrough(data: GameData, seed: number, rushOrOptions:
     } else if (raidReady(p)) {
       const rs = computeStats(p, data);
       const raid = new RaidSim(data, p.raidsCleared, rng.int(1, SEED_SPACE), p.foePending);
-      const interval = rs.chargeTime * RAID_FIRE_FRACTION;
-      const ratio = chargeRatio(interval, rs.chargeTime);
-      let nextFire = interval;
       while (raid.outcome === 'ongoing') {
-        if (raid.time + 1e-9 >= nextFire) {
-          // 줄 조준이 없어져 습격은 갈래들을 번갈아 쏜다
-          raid.fire(rs, { ox: 0, oy: 0, bearing: raid.streams[Math.floor(nextFire / interval) % raid.streams.length], chargeRatio: ratio, pitch: 0 });
-          nextFire += interval;
-        }
         raid.step(rs, dt);
       }
       advance(raid.time);

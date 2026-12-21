@@ -312,6 +312,7 @@ describe('유물의 추가 공격과 실제 발동 위치', () => {
   it('습격에서 두 기사가 지원하고 얼어붙은 몬스터는 멈췄다가 풀린다', () => {
     const sim = new RaidSim(data, 0, 13);
     const stats = computeStats(newProgress(), data);
+    stats.main = 'archer'; stats.active = ['sword', 'archer']; // 마당 주인공을 바꿔도 지원 기사 피해는 같다
     stats.sword.power = 30;   // 기사 피해 기준(예전 검사 기본 공격력)
     stats.relic!.knights = .8;
     const m = sim.monsters[0];
@@ -321,7 +322,7 @@ describe('유물의 추가 공격과 실제 발동 위치', () => {
     expect(es.filter(e => e.type === 'relic' && e.kind === 'knight')).toHaveLength(2);
     expect(m.hp).toBe(952);
     stats.relic!.freeze = .2;
-    sim.fire(stats, { ...launch, bearing: sim.bearing });
+    sim.fire(stats, { ...launch, bearing: sim.bearing }, ['sword']);
     for (let i = 0; i < 30 && !m.frozen; i++) sim.step(stats, dt);
     expect(m.frozen).toBeGreaterThan(0);
     const d = m.d;

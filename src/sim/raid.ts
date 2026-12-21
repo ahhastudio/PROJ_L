@@ -1,7 +1,6 @@
 import { CELL, FloodGrid, FloodHorde, SIDE, pickRaidMap, type FloodSetup } from './flood';
 import { RelicCombat, relicReach } from './relic-combat';
 import { launchBoost } from './relics';
-import { companions } from './companions';
 import { ALL_INSTANCES, classOf, copies, copyOf, hasFacing, instanceKey, itemOf, normalizeKey, ownedInstances } from './instances';
 import { toWorld } from './field';
 import type { RaidTerrain } from './raid-terrain';
@@ -75,7 +74,7 @@ export function raidSize(index: number, data: GameData): { tier: number; count: 
   };
 }
 
-/** 습격: 몬스터 떼가 집으로 흘러오는 동안 플레이어가 반복해서 쏘고, 동료는 자기 자리에서 스스로 쏜다. */
+/** 습격: 몬스터 떼가 집으로 흘러오는 동안 배치한 영웅 전원이 자기 자리에서 스스로 쏜다. */
 export class RaidSim {
   /** 위치의 기준은 wx·wy. step()이 끝나면 살아 있는 몬스터는 d = 집에서의 거리, x = 0. id는 배열 번호. */
   readonly monsters: Monster[] = [];
@@ -221,7 +220,7 @@ export class RaidSim {
     this.wait = { sword: gap, archer: gap * 2, mage: gap * 3, priest: gap * 4 };
   }
 
-  /** 영웅(동료일 때)이나 물건이 선 자리(세계 좌표). */
+  /** 영웅이나 물건이 선 자리(세계 좌표). */
   positionOf(key: Placeable): { x: number; y: number } { return this.pos[known(key)]; }
 
   /** 바라보는 방위(라디안, 0 = 정북, 시계 방향). 돌려 놓지 않았으면 defaultFacing. */
@@ -458,12 +457,12 @@ export class RaidSim {
     return best;
   }
 
-  /** 주인공이 한 번 쏜다. unionMembers가 둘 이상이면 그들의 합동기. */
-  fire(stats: PartyStats, launch: Launch, unionMembers: readonly ClassId[] = []): void {
-    const union = findUnion(unionMembers, this.data);
-    if (!union && stats.main === 'priest') return;
-    stats = raidBlessing(stats);     // 성직자 혼자서는 치지 않는다(습격 내내 축복 중)
-    this.schedule.push(union ? { cls: 'union', launch, stats, union } : { cls: stats.main, launch, stats });
+  /** 지정한 한 발 또는 합동기를 예약한다. 배치된 영웅의 평타는 companionShots에서 처리한다. */
+  fire(stats: PartyStats, launch: Launch, members: readonly ClassId[]): void {
+    const union = findUnion(members, this.data);
+    const cls = members[0];
+    if (union) this.schedule.push({ cls: 'union', launch, stats: raidBlessing(stats), union });
+    else if (members.length === 1 && cls !== 'priest') this.schedule.push({ cls, launch, stats: raidBlessing(stats) });
   }
 
   step(stats: PartyStats, dt: number): SimEvent[] {
@@ -492,7 +491,7 @@ export class RaidSim {
     this.companionShots(stats, dt, out);
     this.itemShots(items, stats, dt, out);
 
-    const slow = companions(stats).includes('priest') ? this.pos.priest : null;
+    const slow = stats.active.includes('priest') ? this.pos.priest : null;
     if (items.pillow) for (const m of this.monsters) { this.lastX[m.id] = m.wx; this.lastY[m.id] = m.wy; }
     this.horde.step(dt, this.time, (m) => {
       let v = slow && (m.wx-slow.x)**2 + (m.wy-slow.y)**2 < zone.radius**2 ? r.walkSpeed * zone.factor : r.walkSpeed;
@@ -512,7 +511,7 @@ export class RaidSim {
         m.wx *= k; m.wy *= k; m.d = b.yardRadius;
         this.gnawed += m.boss ? dt * this.leakLimit : dt;
         if (!m.boss) m.hp -= m.maxHp * stats.house.spikes * dt * (m.vulnerable ?? 1);
-        if (m.hp <= 0) killMonster(m, stats.main, stats, out);
+        if (m.hp <= 0) killMonster(m, 'defense', stats, out);
         continue;
       }
       m.alive = false;
@@ -643,7 +642,7 @@ export class RaidSim {
     const hit = line.slice(0, F.hits), damage = this.unitHp * F.share;
     for (const { m } of hit) {
       m.hp -= damage * (m.vulnerable ?? 1);
-      if (m.hp <= 0) killMonster(m, stats.main, stats, out);
+      if (m.hp <= 0) killMonster(m, 'defense', stats, out);
     }
     const end = hit.length ? hit[hit.length - 1].along : bd;
     out.push({ type: 'item', item: 'fan', n, act: 'shot', x: at.x, y: at.y, tx: at.x + ax * end, ty: at.y + ay * end, t: 0 });
@@ -690,7 +689,7 @@ export class RaidSim {
   /** Judgment: living raiders inside a placed priest's zone take 1 + raidJudgment times damage this step. Nobody else keeps a value. */
   private judge(stats: PartyStats, radius: number): void {
     const j = stats.priest.raidJudgment ?? 0;
-    const at = j > 0 && companions(stats).includes('priest') ? this.pos.priest : null;
+    const at = j > 0 && stats.active.includes('priest') ? this.pos.priest : null;
     if (!at && !this.judged) return;
     this.judged = !!at;
     for (const m of this.monsters) {
@@ -785,7 +784,7 @@ export class RaidSim {
     for (const m of this.monsters) {
       if (!m.alive || m.queued || Math.hypot(m.wx - x, m.wy - y) > radius + m.radius || this.covered(x, y, m)) continue;
       m.hp -= damage * (m.vulnerable ?? 1);
-      if (m.hp <= 0) killMonster(m, stats.main, stats, out);
+      if (m.hp <= 0) killMonster(m, 'defense', stats, out);
     }
     this.horde.shove(x, y, radius + 2, this.data.balance.raid.knock, m => this.covered(x, y, m));
     out.push({ type: 'item', item, n, act: 'blast', x, y, radius });
@@ -817,7 +816,7 @@ export class RaidSim {
 
   private companionShots(stats: PartyStats, dt: number, out: SimEvent[]): void {
     const r = this.data.balance.raid;
-    for (const cls of companions(stats)) {
+    for (const cls of stats.active) {
       if (cls === 'priest') continue;          // 성직자는 쏘지 않고 축복한다(raidBlessing)
       this.wait[cls] -= dt * (stats.haste?.[cls] ?? 1);
       if (this.wait[cls] > 0) continue;
@@ -937,7 +936,7 @@ export class RaidSim {
       const limit = this.shotLimit(ox, oy, p.bearing);
       if (Number.isFinite(limit)) { p.endD = limit; p.endReason = 'terrain'; }
     }
-    // 주인공과 동료가 직접 쏜 화살 모두 반사한다. 유물의 추가 탄은 제외한다.
+    // 궁수가 직접 쏜 화살은 반사한다. 유물의 추가 탄은 제외한다.
     const ricochet = p.cls === 'archer' && !p.extra && (party.archer.raidBounce ?? 0) > 0;
     // Scorched Ground: only a mage placed in the raid leaves burning ground.
     const scorch = p.cls === 'mage' && this.companionProj.has(p.id) ? party.mage.raidScorch ?? 0 : 0;

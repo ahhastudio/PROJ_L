@@ -31,12 +31,10 @@ describe('DoubleTap', () => {
 });
 
 describe('mainSwitchAllowed', () => {
-  it('마당에서는 차지 중이 아닐 때, 습격에서는 싸움 중이고 차지 중이 아닐 때만', () => {
-    expect(mainSwitchAllowed('yard', false, false)).toBe(true);
-    expect(mainSwitchAllowed('yard', true, false)).toBe(false);
-    expect(mainSwitchAllowed('raid', false, true)).toBe(true);
-    expect(mainSwitchAllowed('raid', true, true)).toBe(false);
-    expect(mainSwitchAllowed('raid', false, false)).toBe(false);
-    for (const m of ['run', 'result', 'tree', 'ending'] as const) expect(mainSwitchAllowed(m, false, false)).toBe(false);
+  it('마당에서 차지 중이 아닐 때만', () => {
+    expect(mainSwitchAllowed('yard', false)).toBe(true);
+    expect(mainSwitchAllowed('yard', true)).toBe(false);
+    expect(mainSwitchAllowed('raid', false)).toBe(false);
+    for (const m of ['run', 'result', 'tree', 'ending'] as const) expect(mainSwitchAllowed(m, false)).toBe(false);
   });
 });
