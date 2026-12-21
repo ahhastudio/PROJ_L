@@ -1,5 +1,6 @@
 // 축복 연출: 성직자에게서 받는 영웅에게 빛 구슬이 포물선으로 날아가고, 받은 영웅 발밑에는
 // 축복이 끝날 때까지 조합색 고리가 숨 쉬듯 빛난다(끝나기 3초 전부터 깜빡인다).
+import { artStage, type ArtStage } from '../attack-evolution';
 import { blessingStyle, COLORS } from './blessing-style';
 export { blessingStyle } from './blessing-style';
 import * as THREE from 'three';
@@ -78,6 +79,51 @@ function blessingArt(kind: 'halo' | 'orb' | 'spark', color: string): THREE.Canva
 }
 
 
+/** 축복이 닿을 때 받는 영웅 뒤에서 펼쳐지는 금빛 날개와 빛기둥. */
+function goldenWings(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 384;
+  const g = canvas.getContext('2d')!;
+  const beam = g.createLinearGradient(116, 0, 268, 0);
+  for (const [offset, color] of [[0, '#ffbe2100'], [.24, '#ffca4155'], [.5, '#fffadcee'], [.76, '#ffca4155'], [1, '#ffbe2100']] as const) {
+    beam.addColorStop(offset, color);
+  }
+  g.fillStyle = beam;
+  g.fillRect(116, 0, 152, 384);
+  g.fillStyle = '#fffbe4';
+  for (const x of [145, 155, 229, 239]) g.fillRect(x, 0, 2, 384);
+  const fade = g.createLinearGradient(0, 0, 0, 384);
+  fade.addColorStop(0, '#0000');
+  fade.addColorStop(.36, '#000');
+  fade.addColorStop(.89, '#000');
+  fade.addColorStop(1, '#0000');
+  g.globalCompositeOperation = 'destination-in';
+  g.fillStyle = fade;
+  g.fillRect(0, 0, 384, 384);
+  g.globalCompositeOperation = 'source-over';
+  g.translate(192, 265);
+  g.lineJoin = 'round';
+  const wing = new Path2D('M27 0 Q36 -57 95 -78 Q154 -100 184 -148 Q177 -85 128 -57 L169 -72 Q152 -31 106 -19 L142 -26 Q120 6 83 7 L104 12 Q66 34 27 0 Z');
+  for (const sign of [-1, 1]) {
+    g.save();
+    g.scale(sign, 1);
+    g.fillStyle = '#ffe25e';
+    g.fill(wing);
+    g.strokeStyle = '#77370b';
+    g.lineWidth = 11;
+    g.stroke(wing);
+    g.strokeStyle = '#ffb62f';
+    g.lineWidth = 6;
+    g.stroke(wing);
+    g.fillStyle = '#fffdf0';
+    g.fill(new Path2D('M34 -2 Q52 -53 103 -73 L165 -118 Q139 -71 89 -48 L140 -62 Q113 -34 75 -24 L109 -26 Q73 5 34 -2 Z'));
+    g.restore();
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
+}
+
 // 축복이 닿는 순간, 발밑에서 휘감아 올라오는 리본과 빛 조각. 전부 하나의 메시로 그린다.
 function blessingRays(): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
   const geo = new THREE.PlaneGeometry(1, 1, 1, 16);
@@ -139,8 +185,11 @@ interface Orb { sprite: THREE.Sprite; lights: THREE.Sprite[]; from: ClassId; to:
 type Where = (cls: ClassId) => { wx: number; wy: number } | null;
 
 export class BlessingFx {
+  private stageLevel: ArtStage = 0;
+  private readonly wings = new Map<ClassId, THREE.Sprite>();
   private readonly rays = new Map<ClassId, ReturnType<typeof blessingRays>>();
-  private readonly halos = new Map<ClassId, THREE.Mesh>();
+  private readonly halos = new Map<ClassId, THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>>();
+  private readonly innerHalos = new Map<ClassId, THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>>();
   private readonly orbs: Orb[] = [];
   private readonly lights = COLORS.map(color => new THREE.SpriteMaterial({
     map: glowTexture(), color, transparent: true, depthWrite: false, fog: false,
@@ -168,6 +217,12 @@ export class BlessingFx {
       const halo = new THREE.Mesh(ring, mat);
       halo.visible = false;
       halo.renderOrder = 3;
+      const inner = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ map: seal, transparent: true, depthWrite: false, fog: false }));
+      inner.scale.setScalar(.59);
+      inner.renderOrder = 3;
+      inner.visible = false;
+      this.innerHalos.set(cls, inner);
+      halo.add(inner);
       stage.origin.add(halo);
       this.halos.set(cls, halo);
       const rays = blessingRays();
@@ -184,12 +239,23 @@ export class BlessingFx {
   }
 
   setLevels(nodes: readonly NodeDef[], levels: Record<string, number>): void {
+    this.stageLevel = artStage('priest', levels);
+    if (this.stageLevel === 2 && !this.wings.size) {
+      const map = goldenWings();
+      for (const cls of CLASS_ORDER) {
+        const wing = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false, fog: false }));
+        wing.visible = false;
+        wing.renderOrder = 5;
+        this.stage.origin.add(wing);
+        this.wings.set(cls, wing);
+      }
+    }
     this.style = blessingStyle(nodes, levels);
     const { color, strength } = this.style;
     this.orbMat.map = blessingArt('orb', color);
     const seal = blessingArt('halo', color);
     for (const [cls, halo] of this.halos) {
-      (halo.material as THREE.MeshBasicMaterial).map = seal;
+      halo.material.map = seal;
       this.pools.get(cls)!.material.color.set(color);
       const rays = this.rays.get(cls)!;
       rays.material.uniforms.color.value.set(color);
@@ -233,6 +299,17 @@ export class BlessingFx {
       const elapsed = this.time - (this.arrival.get(cls) ?? -1);
       const pending = this.orbs.some(o => o.to === cls) && !this.arrival.has(cls);
       rays.visible = halo.visible = pool.visible = !!at && !pending;
+      const wing = this.wings.get(cls);
+      if (wing) {
+        wing.visible = halo.visible && this.stageLevel === 2 && elapsed < .86;
+        if (wing.visible && at) {
+          const open = THREE.MathUtils.smoothstep(elapsed, 0, .18);
+          const rise = elapsed / .86;
+          this.stage.place(wing, at.wx, at.wy, 1.68 + .67 * rise);
+          wing.scale.set(2.2 + 2.8 * open, 3.6 + 1.9 * open, 1);
+          wing.material.opacity = 1 - THREE.MathUtils.smoothstep(rise, .42, 1);
+        }
+      }
       if (!at) this.arrival.delete(cls);
       if (!at || pending) continue;
       const blink = l < 3 ? .62 + .32 * Math.sin(this.time * 10) : 1;
@@ -245,8 +322,12 @@ export class BlessingFx {
       pool.material.opacity = (.27 + .48*strength + .22*landed)*blink;
       pool.scale.setScalar(1.9 + 1.51*strength + 1.22*landed + .12*Math.sin(this.time*6));
       this.stage.place(halo, at.wx, at.wy, 0.06, 0);
+      const inner = this.innerHalos.get(cls)!;
+      inner.visible = this.stageLevel >= 1;
+      inner.material.opacity = blink;
+      inner.rotation.y = -this.time * 1.7;
       halo.rotation.y = this.time * (.36+.42*strength) + landed * .8;
-      (halo.material as THREE.MeshBasicMaterial).opacity = (.74+.24*strength)*blink;
+      halo.material.opacity = (.74+.24*strength)*blink;
       halo.scale.setScalar(.91+.26*strength + .05*Math.sin(this.time*4) + landed*landed*.58);
     }
     for (const o of [...this.orbs]) {
@@ -292,6 +373,7 @@ export class BlessingFx {
 
   clear(): void {
     this.arrival.clear();
+    for (const wing of this.wings.values()) wing.visible = false;
     for (const pool of this.pools.values()) pool.visible = false;
     for (const rays of this.rays.values()) rays.visible = false;
     for (const o of this.orbs) this.recycle(o);

@@ -5,7 +5,8 @@ import { beastPhase } from '../../src/beast-phase';
 import { CLASS_ORDER } from '../../src/sim/types';
 import { CameraRig } from '../../src/render/camera';
 import type { Stage } from '../../src/render/scene';
-import { MAKERS, arrowStroke, bindEnergy, flightEnergy, setArrowWidth, setWaveScale } from '../../src/render/skill-visuals';
+import { POWER_ART, artStage } from '../../src/attack-evolution';
+import { MAKERS, setAttackArt, arrowStroke, bindEnergy, flightEnergy, setArrowWidth, setWaveScale } from '../../src/render/skill-visuals';
 import type { Projectile } from '../../src/sim/types';
 import { makeBlast } from '../../src/render/toon-fx';
 import { makeUnionBody } from '../../src/render/union-bodies';
@@ -40,6 +41,39 @@ describe('신수 동행', () => {
     pack.update(phase, .5, Math.PI, 3, true, 2);
     expect(actors[0].position.x * start).toBeLessThan(0);
     expect(actors.filter(actor => actor.visible && actor.children[0].visible)).toEqual([actors[0]]);
+  });
+});
+
+describe('일반 모드 공격력 이펙트', () => {
+  it.each(CLASS_ORDER)('%s의 첫 공격력 노드만 5·10레벨에 단계를 바꾼다', cls => {
+    const id = POWER_ART[cls].node;
+    expect(GAME_DATA.nodes.find(n => n.id === id)).toMatchObject({ branch: cls, maxLevel: 10 });
+    const others = Object.fromEntries(GAME_DATA.nodes.filter(n => n.id !== id).map(n => [n.id, n.maxLevel]));
+    expect(artStage(cls, others)).toBe(0);
+    expect([0, 4, 5, 9, 10].map(lv => artStage(cls, { [id]: lv }))).toEqual([0, 0, 1, 1, 2]);
+  });
+
+  it.each(['sword', 'archer', 'mage'] as const)('%s 재사용 시 강화 단계와 잔여 에너지가 맞고 메시가 쌓이지 않는다', cls => {
+    const v = MAKERS[cls]();
+    setAttackArt(v, 0);
+    expect(v.ornaments).toBeUndefined();
+    setAttackArt(v, 2);
+    bindEnergy(v);
+    const art = v.ornaments!;
+    expect(art.parent).toBe(cls === 'archer' ? v.anim[1] : v.group);
+    expect(art.children).toHaveLength(2);
+    for (const o of art.children) {
+      expect(o.visible).toBe(true);
+      expect((o as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material.uniforms.uEnergy).toBe(v.energy);
+    }
+    setAttackArt(v, 0);
+    expect(art.visible).toBe(false);
+    setAttackArt(v, 1);
+    expect(v.ornaments).toBe(art);
+    expect(art.visible).toBe(true);
+    expect(art.children.map(c => c.visible)).toEqual([true, false]);
+    setAttackArt(v, 2);
+    expect(art.children.map(c => c.visible)).toEqual([true, true]);
   });
 });
 

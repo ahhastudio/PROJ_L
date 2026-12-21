@@ -2,7 +2,8 @@
 // 모두 원점을 기술 위치로 하는 Group이고 앞은 -z. 부르는 쪽이 Stage.place로 높이 height에 놓고 방위로 돌린다.
 import * as THREE from 'three';
 import { glowTexture } from './toon';
-import { ICE_BLADE, makeArrowhead, makeBeam, makeCurrent, makeFlyingFire, makeHolyWave, makeSlash } from './toon-fx';
+import type { ArtStage } from '../attack-evolution';
+import { attackOrnaments, ICE_BLADE, makeArrowhead, makeBeam, makeCurrent, makeFlyingFire, makeHolyWave, makeSlash } from './toon-fx';
 import type { SpiritFusion } from './spirit-fusion';
 import { BEASTS, BeastPack } from './beasts';
 import { BODY_HEIGHT, makeUnionBody, type UnionBody } from './union-bodies';
@@ -34,6 +35,7 @@ export interface ProjVisual {
   cls: ShotClass; group: THREE.Group; height: number; anim: THREE.Object3D[]; lastD: number; lastX: number;
   /** 속도감: 뒤로 길게 늘어나는 빛 꼬리(Effects가 붙인다) */
   streak?: THREE.Mesh;
+  ornaments?: THREE.Group;
   current?: THREE.Mesh;
   /** 4인 광선의 입체 꼬리 길이 배율. */
   beamTail?: THREE.IUniform<number>;
@@ -65,6 +67,18 @@ export interface ProjVisual {
   wx?: number;
   wy?: number;
   bearing?: number;
+}
+
+/** 재사용한 한 발에도 현재 노드 단계를 다시 적용한다. 화살 전류는 촉과 함께 회전한다. */
+export function setAttackArt(v: ProjVisual, stage: ArtStage): void {
+  if (v.cls === 'union' || v.cls === 'priest') return;
+  if (stage && !v.ornaments) {
+    v.ornaments = attackOrnaments(v.cls);
+    (v.cls === 'archer' ? v.anim[1] : v.group).add(v.ornaments);
+  }
+  if (!v.ornaments) return;
+  v.ornaments.visible = stage > 0;
+  v.ornaments.children[1].visible = stage === 2;
 }
 
 function makeSword(): ProjVisual {

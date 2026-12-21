@@ -788,6 +788,88 @@ function brushGeometry(strips = 8): THREE.BufferGeometry {
   return geo;
 }
 
+/** 발사체 한 개에 붙는 잔상과 문양. 각 단계는 한 번에 그리며 피격 판정에는 참여하지 않는다. */
+export function attackOrnaments(cls: 'sword' | 'archer' | 'mage') {
+  const palette = cls === 'sword' ? ICE_BLADE : cls === 'mage' ? FIRE : ARROW;
+  const strokes = (count: number, motion: string, body = /* glsl */ `
+    float d = abs(vUv.y*2.-1.);
+    vec3 color = d<.32 ? vec3(1.) : d<.66 ? uWarm : d<.87 ? uDeep : uInk;
+    gl_FragColor = vec4(color, .94*(1.-smoothstep(.88,1.,vUv.x)));`) => {
+    const m = painted(brushGeometry(count), palette, 5, body, /* glsl */ `
+      float id = position.z, t = uv.x, edge = uv.y*2.-1.;
+      float side = mod(id,2.)*2.-1.;
+      float taper = max(0.,sin(t*3.14159));
+      ${motion}`);
+    m.frustumCulled = false;
+    return m;
+  };
+  const group = new THREE.Group();
+  if (cls === 'sword') {
+    // 본체 뒤를 따라오는 가느다란 두 번째 날과 그 사이에서 부서지는 얼음 조각.
+    group.add(strokes(2, `
+      float x = 2.*t-1., arch = 1.-x*x;
+      float w = (id<.5 ? .42 : .12)*arch;
+      q = vec3(x*(.91-.14*id), .12+.16*arch-.12*edge*arch,
+        2.14+1.43*x*x+.68*id+.12*sin(uTime*6.)+edge*w);`, `
+      float d = abs(2.*vUv.y-1.);
+      float glint = 1.-smoothstep(.0,.19,abs(abs(2.*vUv.x-1.)-fract(uTime*2.5)));
+      vec3 col = d>.86 ? uInk : d>.64 ? uDeep : d>.22 ? uWarm : uHot;
+      gl_FragColor = vec4(mix(col,vec3(1.),glint),vP.z<.5 ? .96 : .58);`),
+      strokes(16, `
+      float lane = floor(id*.5);
+      float age = fract(uTime*1.65+lane*.618);
+      float x = .11+.21*mod(lane,4.);
+      float j = h31(vec3(floor(t*5.),id,floor(age*3.)))-.5;
+      bool shard = lane>=4.;
+      float w = sin(age*3.14159)*(shard ? 2.45*(1.-abs(2.*t-1.)) : taper);
+      if (shard) { j=0.; t*=.44; x+=.055; }
+      q = vec3(side*(x+.17*t+.16*j*taper)+edge*.057*w,
+        .09+t*(.31+.76*age)+j*.42*taper,
+        1.74*x*x+.82+age*2.65+t*(1.88+1.85*age)+edge*w*.16);`, `
+      float d = abs(2.*vUv.y-1.);
+      vec3 col = d<.31 ? uHot : d<.62 ? vec3(.08,.88,1.) : vec3(.012,.017,.14);
+      if(vP.z>=8.) col=d>.83 ? uDeep : vUv.y>.5 ? uWarm : uHot;
+      gl_FragColor = vec4(col,.96);`));
+  } else if (cls === 'archer') {
+    // 화살촉의 회전축을 공유하는 전류. 바깥 가지도 중심 화살 한 발에만 붙는다.
+    group.add(strokes(2, `
+      float a = t*7.6-uTime*6.;
+      float j = h31(vec3(floor(t*18.),id,floor(uTime*13.)))-.5;
+      float r = side*(.76+.35*j)*pow(taper,.48);
+      q = vec3(cos(a)*r, sin(a)*r, .14+6.8*t);
+      q.xy += vec2(cos(a),sin(a))*edge*.115*taper;`),
+      strokes(6, `
+      float lane = floor(id*.5);
+      float stepId = floor(t*12.);
+      float noise = h31(vec3(stepId,id,floor(uTime*11.)))-.5;
+      float fork = lane<.5 ? 1. : lane<1.5 ? .64 : .44;
+      float r = (1.44+noise*.79)*pow(taper,.6);
+      float x = r*(lane<1.5 ? 1. : .38);
+      float y = lane<.5 ? noise*.41 : r*(lane<1.5 ? -.45 : .65);
+      q = vec3(side*x+edge*(.09+.06*fork)*taper, y+edge*.07*taper,
+        .41+lane*.94+t*7.1*fork);`, `
+      float d=abs(2.*vUv.y-1.);
+      vec3 col=d<.35 ? vec3(1.) : d<.7 ? vec3(.25,.92,1.) : vec3(.14,.035,.98);
+      gl_FragColor=vec4(col,.98);`));
+  } else {
+    // 비스듬한 화염 궤도와 백열핵. 추적 시점과 마당 시점 양쪽에서 고리 안쪽이 보이게 기울인다.
+    group.add(strokes(3, `
+      float a = 2.0944*id + uTime*4.5 + t*1.96;
+      float r = 1.96+.105*sin(a*6.-uTime*10.)+edge*.29*taper;
+      q = vec3(cos(a)*r, sin(a)*r*.77, .18-sin(a)*r*.64);
+      q.xy = mat2(.91,.414,-.414,.91)*q.xy;`, `
+      float d=abs(2.*vUv.y-1.);
+      gl_FragColor = vec4(d<.29 ? vec3(1.,1.,.81) : d<.63 ? uWarm : d<.85 ? uDeep : uInk,.98);`),
+      painted(new THREE.SphereGeometry(1.31,48,24), FIRE, 4, `
+        float heat=abs(dot(normalize(vN),normalize(vV)))+.19*(n3(vP*4.+uTime*2.)-.5);
+        vec3 col=heat>.72 ? vec3(1.,1.,.91) : heat>.52 ? uHot : heat>.30 ? uWarm : uDeep;
+        gl_FragColor=vec4(col,.99);`, `
+        float a=atan(position.y,position.x+.0001);
+        q *= 1.+.24*pow(max(0.,cos(12.*a-uTime*5.)),4.)+.035*sin(uTime*9.);`));
+  }
+  return group;
+}
+
 /** 시간차를 두고 치솟는 화염과 지면을 긁는 불티를 한 번에 그린다. */
 export function makeBlastCrown(k: THREE.IUniform<number>): THREE.Mesh {
   const geo = brushGeometry(26);

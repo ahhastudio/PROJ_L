@@ -21,7 +21,8 @@ import type { BeastPack } from './beasts';
 import { SpiritFusion } from './spirit-fusion';
 import { frameGateApproach } from './castle-breach';
 import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE } from '../beast-phase';
-import { MAKERS, animateRush, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { artStage, type ArtStage } from '../attack-evolution';
+import { MAKERS, setAttackArt, animateRush, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import { fxTime, makeBlast, makeBlastCrown, makeWake, shapeTexture, type FxShape } from './toon-fx';
@@ -311,6 +312,12 @@ export class Effects {
     this.priestHalfWidth = m;
   }
 
+  private readonly art: Record<ClassId, ArtStage> = { sword: 0, archer: 0, mage: 0, priest: 0 };
+
+  setLevels(levels: Record<string, number>): void {
+    for (const cls of CLASS_ORDER) this.art[cls] = artStage(cls, levels);
+  }
+
   private might: Record<ClassId, number> = { sword: 1, archer: 1, mage: 1, priest: 1 };
 
   /** 힘 업그레이드만큼 기술을 크게 보인다. */
@@ -523,7 +530,7 @@ export class Effects {
   }
 
   /** 마당의 미리보기는 소품을 부수지 않는다. 추적 중에만 수평 비행 높이를 보정한다. */
-  sync(projectiles: Projectile[], mode: 'normal' | 'yard' | 'follow' = 'normal'): void {
+  sync(projectiles: Projectile[], mode: 'normal' | 'yard' | 'follow' | 'raid' = 'normal'): void {
     const showOnly = mode === 'yard';
     this.tracking = mode === 'follow' && !projectiles.some(p => p.union);
     let focused = false;
@@ -571,6 +578,7 @@ export class Effects {
           v.burst = false;
           v.beatIn = 0;
         }
+        setAttackArt(v, mode === 'raid' || p.extra || p.cls === 'union' ? 0 : this.art[p.cls]);
         this.ensureStreak(v);
         if (p.cls !== 'union' && mode === 'follow' && !p.extra && p.cls === this.soloBeast) {
           v.fusion ??= new SpiritFusion(p.cls, v);
@@ -611,6 +619,10 @@ export class Effects {
       if (this.tracking && (p.cls === 'sword' || p.cls === 'mage' || p.cls === 'archer')) {
         const spread = THREE.MathUtils.smoothstep(p.d, 0, 10 * view);
         v.group.scale.multiplyScalar(.14 + .86 * spread);
+      }
+      if (v.ornaments?.visible && v.cls !== 'mage') {
+        // 발사 직후 카메라와 영웅 뒤로 잔상이 튀어나오지 않게 비행 거리만큼 편다.
+        v.ornaments.scale.z = Math.min(1, p.d / (8 * v.group.scale.z));
       }
       if (v.current) {
         v.current.scale.y = 1;

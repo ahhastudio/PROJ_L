@@ -1351,6 +1351,7 @@ export class Game {
   }
 
   private refreshParty(): void {
+    this.effects.setLevels(this.progress.levels);
     this.blessingFx.setLevels(this.data.nodes, this.progress.levels);
     this.stats = this.partyStats();
     this.world.setRelics(ownedRelics(this.progress, this.data).map(r => r.id));
@@ -2552,7 +2553,7 @@ export class Game {
       // 이번 틱에 생긴 기술과 벽에서 튕긴 화살(Ricochet, 방위가 바뀜)은 새 출발점부터 출발한다.
       const last = r.previous.get(p.id), prev = last && last.bearing === p.bearing ? last : undefined;
       return { ...p, d: p.d * alpha + (prev?.d ?? 0) * (1-alpha), x: p.x * alpha + (prev?.x ?? 0) * (1-alpha) };
-    }));
+    }), 'raid');
     if (r.clock.fighting) r.info = nearestRaider(sim.monsters, this.x, this.y);
     const entered = r.clock.update(dt, sim.outcome);
     if (entered === 'fight') this.hud.alert(null);
