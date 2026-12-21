@@ -154,6 +154,8 @@ const dt = 1 / data.balance.simHz;
 function fight(cls: ClassId, mods: Partial<RelicStats>, positions: number[][], union = false) {
   const stats = computeStats(newProgress(), data);
   stats.main = cls;
+  // 유물 효과의 정확한 피해 수치는 예전 검사 기본 공격력 30을 기준으로 맞춰 두었다(기본 공격력 조정과 무관하게 고정).
+  stats.sword.power = 30;
   stats.relic = { ...BASE, ...mods };
   const monsters = positions.map(([d, x, hp], id): Monster => ({
     id, key: 'test' + id, type: 'goblin', d, x, wx: x, wy: d,
@@ -308,6 +310,7 @@ describe('유물의 추가 공격과 실제 발동 위치', () => {
   it('습격에서 두 기사가 지원하고 얼어붙은 몬스터는 멈췄다가 풀린다', () => {
     const sim = new RaidSim(data, 0, 13);
     const stats = computeStats(newProgress(), data);
+    stats.sword.power = 30;   // 기사 피해 기준(예전 검사 기본 공격력)
     stats.relic!.knights = .8;
     const m = sim.monsters[0];
     m.wx = 24 * Math.sin(sim.bearing); m.wy = 24 * Math.cos(sim.bearing);

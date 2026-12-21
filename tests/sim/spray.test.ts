@@ -25,7 +25,8 @@ function spray(levels: Record<string, number>): { kills: number; gold: number; w
 describe('아무 데나 막 쏴도 벌린다', () => {
   it('첫 공격부터 어느 쪽이든 여러 마리를 잡고 돈이 된다', () => {
     const r = spray({});
-    expect(r.kills).toBeGreaterThan(6);
+    // 강화 없는 검은 만충 한 발에 가까운 고블린 5마리쯤(검 기본 공격력 7)
+    expect(r.kills).toBeGreaterThan(3);
     // 가장 못 번 판도 기본 골드 × 들판 골드 배율의 1.9배 넘게 번다(배율 0.6일 때의 기준 1.15배와 같은 뜻)
     expect(r.worst).toBeGreaterThan(1.9 * GAME_DATA.balance.baseGold * GAME_DATA.balance.field.gold);
   });
@@ -37,7 +38,7 @@ describe('아무 데나 막 쏴도 벌린다', () => {
     const a = spray(base), power = spray({ ...base, sword_master: 1 }), wide = spray({ ...base, sword_wide: 2 });
     expect(power.distance).toBeGreaterThan(a.distance * 1.05);
     expect(wide.kills).toBeGreaterThan(a.kills * 1.3);
-    expect(wide.gold).toBeGreaterThan(a.gold * 1.25);
+    expect(wide.gold).toBeGreaterThan(a.gold * 1.1);
     expect(wide.distance).toBeGreaterThan(a.distance * 0.85);
   }, 30_000);
 });

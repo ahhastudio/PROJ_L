@@ -1,6 +1,6 @@
 {
   "common": { "chargeTime": 1.5, "sway": 0.35, "flightSpeed": 60, "goldMult": 1 },
-  "sword": { "power": 30, "halfWidth": 2, "keep": 0 },
+  "sword": { "power": 7, "halfWidth": 2, "keep": 0 },
   "archer": { "power": 21, "halfWidth": 0.5, "pierceKeep": 0.1 },
   "mage": { "power": 54, "halfWidth": 0.5, "radius": 5, "cost": 4 },
   "priest": { "power": 0, "halfWidth": 3, "bless": { "power": 1.3, "speed": 1.15, "range": 1.15, "time": 12, "every": 20, "share": 0 } }

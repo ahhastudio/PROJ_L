@@ -55,7 +55,7 @@ describe('영웅 상태표', () => {
   it('노드를 미리 보면 한 레벨 올린 값이 바뀌는 줄에만 붙는다', () => {
     const cards = heroSheet(at({ sword_root: 1 }), GAME_DATA, 'sword_root');
     const sword = card(cards, 'sword');
-    expect(sword.rows[0]).toMatchObject({ now: 40, next: 50 });
+    expect(sword.rows[0]).toMatchObject({ now: 17, next: 27 });
     expect(sword.rows.slice(1).every((r) => r.next === undefined)).toBe(true);
     expect(card(cards, 'archer').rows.every((r) => r.next === undefined)).toBe(true);
   });

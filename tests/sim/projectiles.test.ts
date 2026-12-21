@@ -84,7 +84,7 @@ describe('sword wave and arrow', () => {
   it('zero charge gives finite minimum power', () => {
     const s = mkStats();
     const p = createProjectile(1, 'sword', { ox: 0, oy: 0, bearing: 0, chargeRatio: 0, pitch: 0 }, s, b, 0);
-    expect(p.power).toBe(30 * 0.25);
+    expect(p.power).toBe(30 * 0.2);
     expect(Number.isFinite(p.power)).toBe(true);
   });
   it('slack lets approaching monsters behind d0 be hit', () => {

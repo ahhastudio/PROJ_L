@@ -20,18 +20,18 @@ const SYNTH: GameData = {
 };
 
 describe('computeStats', () => {
-  it('새 진행 상태 → 검사만, sword.power 30', () => {
+  it('새 진행 상태 → 검사만, sword.power 7', () => {
     const s = computeStats(newProgress(), GAME_DATA);
     expect(s.active).toEqual(['sword']);
-    expect(s.sword.power).toBe(30);
+    expect(s.sword.power).toBe(7);
     expect(s.autoFire).toBe(false);
     expect(s.union).toMatchObject({ power: 1, cooldownMult: 1, size: 1, gold: 0 });
   });
 
-  it('add 5 레벨 3 + mul 1.5 레벨 2 → (30+15)*2.25', () => {
+  it('add 5 레벨 3 + mul 1.5 레벨 2 → (7+15)*2.25', () => {
     const p = newProgress();
     p.levels = { mul15: 2, add5: 3 };
-    expect(computeStats(p, SYNTH).sword.power).toBeCloseTo((30 + 15) * 2.25, 10);
+    expect(computeStats(p, SYNTH).sword.power).toBeCloseTo((7 + 15) * 2.25, 10);
   });
 
   it('set은 add·mul 뒤에 적용된다', () => {
@@ -43,7 +43,7 @@ describe('computeStats', () => {
   it('레벨 0 노드는 효과가 없다', () => {
     const p = newProgress();
     p.levels = { add5: 0, set7: 0 };
-    expect(computeStats(p, SYNTH).sword.power).toBe(30);
+    expect(computeStats(p, SYNTH).sword.power).toBe(7);
   });
 
   it('autoFire set 1 → true', () => {
@@ -111,7 +111,7 @@ describe('computeStats', () => {
     const p = newProgress();
     p.levels = { add5: 3 };
     computeStats(p, SYNTH);
-    expect(SYNTH.classes.sword.power).toBe(30);
+    expect(SYNTH.classes.sword.power).toBe(7);
   });
 
   it('unlockedClasses: 해금 노드 기준, 정리 중이어도 포함', () => {

@@ -13,7 +13,9 @@ describe('aim', () => {
     expect(chargeRatio(1, 0)).toBe(1);
   });
   it('chargeMult', () => {
-    expect(chargeMult(0, b)).toBe(0.25);
+    expect(chargeMult(0, b)).toBe(0.2);
+    expect(chargeMult(0.1, b)).toBe(0.2);
+    expect(chargeMult(0.4, b)).toBe(0.4);
     expect(chargeMult(1, b)).toBe(1);
   });
   it('sway is bounded and zero at ratio 0', () => {

@@ -24,8 +24,10 @@ describe('마당 플레이 봇', () => {
   });
 
   it('같은 입력을 다시 넣으면 사건·인구·골드가 같고, 골드는 시작 + 수입 − 지출과 맞는다', () => {
-    const live = new YardPlay(data, 3, { style: 'mixed', maxMinutes: 6 }).run();
-    const again = new YardPlay(data, 3, { style: 'mixed', maxMinutes: 6, replay: live.record }).run();
+    // 강화 없는 검(기본 공격력 7)으로는 6분 안에 자동 발사를 사지 못하므로, 자동 발사를 켠 채 시작해 자동·수동이 섞인 재현을 검사한다.
+    const start = { ...newProgress(), levels: { lazy_autofire: 1 } };
+    const live = new YardPlay(data, 3, { style: 'mixed', maxMinutes: 6, progress: start }).run();
+    const again = new YardPlay(data, 3, { style: 'mixed', maxMinutes: 6, progress: start, replay: live.record }).run();
     expect(again.events).toEqual(live.events);
     expect(again.p.gold).toBe(live.p.gold);
     expect(again.world.remaining).toBe(live.world.remaining);
