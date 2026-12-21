@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { GAME_DATA } from '../../src/sim/data';
 import { createProjectile, shotLife, stepProjectile } from '../../src/sim/projectiles';
 import type { ClassId, Monster, PartyStats, SimEvent } from '../../src/sim/types';
+import { NO_BONUS_B } from '../helpers/no-full-bonus';
 
-const b = GAME_DATA.balance;
+// 손으로 계산한 위력 메커니즘 테스트: chargeRatio 1 = 딱 power만큼(완충 보너스 끔).
+const b = NO_BONUS_B;
 
 function mkStats(over: Partial<PartyStats> = {}): PartyStats {
   return {

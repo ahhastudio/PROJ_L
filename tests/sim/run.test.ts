@@ -8,7 +8,8 @@ import { RunSim } from '../../src/sim/run';
 import { computeStats } from '../../src/sim/stats';
 import { newProgress } from '../../src/sim/progress';
 import { CLASS_ORDER } from '../../src/sim/types';
-import type { Attacker, ClassId, Launch, Monster, PartyStats, SimEvent } from '../../src/sim/types';
+import type { Attacker, ClassId, GameData, Launch, Monster, PartyStats, SimEvent } from '../../src/sim/types';
+import { NO_BONUS_DATA } from '../helpers/no-full-bonus';
 
 const data = GAME_DATA;
 const b = data.balance;
@@ -39,8 +40,8 @@ function mk(d: number, hp: number, over: Partial<Monster> = {}): Monster {
 }
 
 interface Played { sim: RunSim; events: SimEvent[]; launchTimes: { cls: Attacker; time: number }[]; steps: number }
-function play(stats: PartyStats, monsters: Monster[], launch: Launch = FULL, members: ClassId[] = []): Played {
-  const sim = new RunSim(data, stats, monsters, launch, members);
+function play(stats: PartyStats, monsters: Monster[], launch: Launch = FULL, members: ClassId[] = [], d: GameData = data): Played {
+  const sim = new RunSim(d, stats, monsters, launch, members);
   const events: SimEvent[] = [];
   const launchTimes: { cls: Attacker; time: number }[] = [];
   let steps = 0;
@@ -153,7 +154,8 @@ describe('RunSim', () => {
       .filter((m) => m.d < barrier.d && (m.blocksRoad || Math.abs(m.x) <= 2.5 + m.radius))
       .reduce((s, m) => s + m.hp, 0);
     const stats = withActive(['sword'], { sword: { power: before + barrier.hp * 0.9, halfWidth: 2.5, keep: 0 } });
-    const { sim } = play(stats, ms);
+    // 손으로 맞춘 위력: 완충 = 딱 power만큼(완충 보너스 끔).
+    const { sim } = play(stats, ms, FULL, [], NO_BONUS_DATA);
     const r = sim.result();
     expect(r.demonLordKilled).toBe(false);
     expect(r.distance).toBeGreaterThan(barrier.d - 50);
@@ -162,7 +164,7 @@ describe('RunSim', () => {
 });
 
 /** RunSim.step과 같은 간격 진행을 몬스터 창 없이 전체 목록으로 돌리는 기준 구현. */
-function referenceRun(stats: PartyStats, monsters: Monster[], launch: Launch): SimEvent[][] {
+function referenceRun(stats: PartyStats, monsters: Monster[], launch: Launch, b: GameData['balance'] = data.balance): SimEvent[][] {
   const flying = [stats.main];
   const effects = new RelicCombat();
   const projectiles = [] as ReturnType<typeof createProjectile>[];
@@ -210,9 +212,10 @@ describe('RunSim monster window', () => {
     // 파이어볼(폭 0.5)은 옆으로 2m 떨어진 A를 지나치고, 2m 앞의 B에서 터진다. 폭발(반지름 4)이 뒤의 A에 닿는다.
     const stats = withActive(['mage'], { main: 'mage', flightSpeed: 40, mage: { power: 50, halfWidth: 0.5, radius: 4, cost: 6 } });
     const make = () => [mk(10, 100, { x: 2 }), mk(12, 100)];
-    const want = referenceRun(stats, make(), FULL);
+    // 손으로 맞춘 위력 50: 완충 보너스를 끄고 비교한다.
+    const want = referenceRun(stats, make(), FULL, NO_BONUS_DATA.balance);
     const ms = make();
-    const sim = new RunSim(data, stats, ms, FULL);
+    const sim = new RunSim(NO_BONUS_DATA, stats, ms, FULL);
     const got: SimEvent[][] = [];
     while (!sim.finished) got.push(sim.step(1 / b.simHz));
     expect(got).toEqual(want);
@@ -284,7 +287,8 @@ describe('영웅별 기술', () => {
     expect(s.archer.power).toBeCloseTo(data.classes.archer.power * 1.15 ** 2);
     expect(s.archer.pierceKeep).toBeCloseTo(data.classes.archer.pierceKeep + .1);
     const full = createProjectile(1, 'archer', FULL, s, b, 0).power;
-    expect(full).toBeCloseTo(s.archer.power * 1.5);
+    // 과충전 ×1.5 위에 완충 보너스(fullChargeBonus)가 곱해진다.
+    expect(full).toBeCloseTo(s.archer.power * 1.5 * (b.fullChargeBonus ?? 1));
     const wall = mk(10, 2 * full, { blocksRoad: true, wy: 10 });
     const { sim } = play(s, [wall]);
     expect(sim.projectiles).toHaveLength(1);

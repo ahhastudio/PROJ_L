@@ -148,6 +148,7 @@ import { createProjectile } from '../../src/sim/projectiles';
 import { RaidSim } from '../../src/sim/raid';
 import { applyRelicCooldown } from '../../src/sim/relics';
 import type { ClassId, SimEvent } from '../../src/sim/types';
+import { NO_BONUS_DATA } from '../helpers/no-full-bonus';
 
 const launch = { ox: 0, oy: 0, bearing: 0, pitch: 0, chargeRatio: 1 };
 const dt = 1 / data.balance.simHz;
@@ -162,7 +163,8 @@ function fight(cls: ClassId, mods: Partial<RelicStats>, positions: number[][], u
     hp, maxHp: hp, gold: 1, radius: .5, height: 1.5, demonic: false,
     blocksRoad: false, alive: true, burned: false,
   }));
-  const sim = new RunSim(data, stats, monsters, launch, union ? ['sword','archer'] : []);
+  // 정확한 피해 수치 검사: 완충 = 딱 power만큼(완충 보너스 끔).
+  const sim = new RunSim(NO_BONUS_DATA, stats, monsters, launch, union ? ['sword','archer'] : []);
   const events: SimEvent[] = [];
   const step = (n: number) => { for (let i = 0; i < n; i++) events.push(...sim.step(dt)); };
   const count = (kind: string) => events.filter(e => e.type === 'relic' && e.kind === kind).length;

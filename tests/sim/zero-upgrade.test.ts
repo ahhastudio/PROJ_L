@@ -35,10 +35,15 @@ describe('zero-upgrade sword', () => {
   it('kills exactly one near goblin on a tap', () => {
     expect(shoot(stats, 0)).toBe(1);
   });
-  it('kills 4 to 6 near goblins on a full charge', () => {
-    const kills = shoot(stats, 1);
+  it('kills 4 to 6 near goblins just short of a full charge', () => {
+    const kills = shoot(stats, 0.99);
     expect(kills).toBeGreaterThanOrEqual(4);
     expect(kills).toBeLessThanOrEqual(6);
+  });
+  it('a full charge is twice as strong: 9 to 11 near goblins', () => {
+    const kills = shoot(stats, 1);
+    expect(kills).toBeGreaterThanOrEqual(9);
+    expect(kills).toBeLessThanOrEqual(11);
   });
 });
 

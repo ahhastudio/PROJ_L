@@ -2,6 +2,7 @@
   "roadLength": 10000,
   "roadHalf": 6,
   "minChargeMult": 0.2,
+  "fullChargeBonus": 2,
   "launchGap": 0.4,
   "simHz": 60,
   "maxRunSimSeconds": 600,

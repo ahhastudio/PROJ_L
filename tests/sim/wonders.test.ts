@@ -9,6 +9,7 @@ import { Rng } from '../../src/sim/rng';
 import { RunSim } from '../../src/sim/run';
 import { computeStats } from '../../src/sim/stats';
 import type { PartyStats, Progress, RunResult, WonderId } from '../../src/sim/types';
+import { NO_BONUS_DATA } from '../helpers/no-full-bonus';
 
 const data = GAME_DATA;
 const at = (id: WonderId) => data.wonders.find((w) => w.id === id)!;
@@ -21,7 +22,8 @@ function shoot(id: WonderId, power: number, p: Progress = newProgress()) {
   const base = computeStats(p, data);
   const stats: PartyStats = { ...base, sword: { ...base.sword, power } };
   const only = corridorMonsters(3, 0, 0, bearing, data, p).filter((m) => m.key.startsWith('wonder'));
-  const sim = new RunSim(data, stats, only, { ox: 0, oy: 0, bearing, chargeRatio: 1, pitch: 0 });
+  // power는 그대로 쏘는 힘(완충 보너스 끔): 볼거리 체력에 맞춘 문턱값을 검사한다.
+  const sim = new RunSim(NO_BONUS_DATA, stats, only, { ox: 0, oy: 0, bearing, chargeRatio: 1, pitch: 0 });
   const gems: number[] = [];
   while (!sim.finished) for (const e of sim.step(1 / 60)) if (e.type === 'gems') gems.push(e.gold);
   return { ...sim.result(), gems };

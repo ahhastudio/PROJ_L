@@ -19,7 +19,7 @@ export interface Balance {
   steer: { limit: number; slope: number; ease: number };
   idle: { interval: number; rate: number; restAfter: number; loafAfter: number };
   roadLength: number; roadHalf: number;
-  minChargeMult: number; launchGap: number; simHz: number; maxRunSimSeconds: number;
+  minChargeMult: number; /** 완충 발사의 위력 배율 */ fullChargeBonus?: number; launchGap: number; simHz: number; maxRunSimSeconds: number;
   baseHp: number; baseGold: number; hpGrowthPerMeter: number; goldExponent: number;
   bestBonusPerMeter: number; cleanupSeconds: number;
   cellSize: number; corridorHalf: number; swayAngleScale: number;
