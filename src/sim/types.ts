@@ -169,11 +169,13 @@ export interface Effect { stat: string; op: 'add' | 'mul' | 'set'; value: number
 export type Branch = ClassId | 'combo' | 'common' | 'lazy' | 'house' | 'item';
 export interface NodeDef {
   id: string; name: string; desc: string; branch: Branch; pos: [number, number];
-  /** 첫 습격을 치른 뒤에야 나타난다(방어 물건) */
+  /** 선행 조건과 별개로 첫 습격을 치러야 열린다. */
   afterRaid?: boolean;
+  /** 구매 조건 없이 같은 줄에 놓는 기술의 지도상 연결점 */
+  mapFrom?: string;
   /** 참이면 requires가 모두 레벨 1 이상이어야 한다 */
   requiresAll?: boolean;
-  requires: string[];          // 이 중 하나라도 레벨 1 이상이면 구매 가능. 빈 배열이면 처음부터 가능
+  requires: string[];          // 이 중 하나라도 레벨 1 이상이면 충족. 빈 배열이면 선행 기술 없음
   /** 첫 레벨부터 순서대로 적용할 고정 가격. 이후에는 원래 레벨의 가격 공식을 따른다. */
   earlyCosts?: number[];
   maxLevel: number; baseCost: number; costGrowth: number; effects: Effect[];

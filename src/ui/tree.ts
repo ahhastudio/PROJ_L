@@ -39,7 +39,7 @@ export interface Layout { positions: Record<string, NodePlace>; edges: { from: s
 
 /** 직업 해금 노드와 뿌리(선행이 없는 노드)는 크게. */
 export function isBigNode(def: NodeDef): boolean {
-  return def.requires.length === 0 || def.effects.some((e) => e.stat.startsWith('unlock.'));
+  return (!def.mapFrom && def.requires.length === 0) || def.effects.some((e) => e.stat.startsWith('unlock.'));
 }
 
 const HERO_BRANCHES = new Set(['sword', 'archer', 'mage', 'priest']);
@@ -142,6 +142,10 @@ export function mapBranches(nodes: NodeDef[]): MapEdge[] {
     const roots: string[] = [];
     for (const n of nodes) {
       if (groups.get(n.id) !== branch) continue;
+      if (n.mapFrom) {
+        paths.push({ from: n.mapFrom, to: n.id });
+        continue;
+      }
       const parents = n.requires.filter(id => groups.get(id) === branch);
       if (!parents.length) { roots.push(n.id); continue; }
       const from = parents.find(id => near(byId.get(id)!, n)) ?? parents[0];
@@ -791,6 +795,7 @@ export class TreeScreen {
     const trace = (id: string) => {
       if (path.has(id)) return;
       path.add(id);
+      if (!forks[id] && this.model.def(id).mapFrom) return;
       for (const edge of this.edgeEls) {
         if (!edge.ring && edge.to === id && edge.from) trace(edge.from);
       }
@@ -801,10 +806,12 @@ export class TreeScreen {
       const targets = e.roots ?? [e.to];
       const parent = e.from && !e.spoke && !forks[e.from] ? e.from : null;
       const visible = branches.has(e.to);
-      const open = parent ? !!p.levels[parent] && (!e.ring || !!p.levels[e.to]) : targets.some(id => p.levels[id]);
+      const target = this.model.def(targets[0]);
+      const open = !parent || target.mapFrom ? targets.some(id => p.levels[id])
+        : e.ring ? !!p.levels[parent] && !!p.levels[e.to] : requirementsMet(p, target);
       e.line.style.display = visible ? '' : 'none';
       const locked = visible && targets.every(id => this.nodes.get(id)?.g.classList.contains('k-locked'));
-      e.line.setAttribute('class', `tree-edge ${BRANCH_CLASS[mapGroup(this.model.def(targets[0]))]}${locked ? ' locked' : open ? ' on' : ''}${!e.ring && path.has(e.to) ? ' chosen' : ''}`);
+      e.line.setAttribute('class', `tree-edge ${BRANCH_CLASS[mapGroup(target)]}${locked ? ' locked' : open ? ' on' : ''}${!e.ring && path.has(e.to) ? ' chosen' : ''}`);
     }
     for (const [cls, b] of this.faces) {
       b.hidden = cls === 'combo' || cls === 'item' ? !this.model.data.nodes.some((n) => shortcutGroup(n) === cls && this.shown!.has(n.id)) : !this.shown.has(FACE_NODE[cls]);
