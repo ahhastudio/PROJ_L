@@ -1,3 +1,4 @@
+import { ART_LEVELS, POWER_ART } from '../attack-evolution';
 import { houseControl, languageControl } from './language';
 import { tr, bindAria, bindText } from '../i18n';
 // 스킬트리 화면. 규칙(가격·구매 가능)은 src/sim/progress.ts가 정하고, 여기서는 배치·분류·표시·조작만 한다.
@@ -1032,6 +1033,19 @@ export class TreeScreen {
       scroll.append(mix);
     }
     scroll.append(el('p', 'tree-desc', d.desc));
+    const art = Object.values(POWER_ART).find(a => a.node === d.id);
+    if (art) {
+      const lv = this.model.getProgress().levels[d.id] ?? 0;
+      const box = el('section', 'tree-art');
+      box.append(el('b', '', 'Field visuals'));
+      for (const [i, threshold] of ART_LEVELS.entries()) {
+        const line = el('div', lv >= threshold ? 'learned' : '');
+        line.append(el('b', '', tr('Lv {0}', threshold)), el('span', '', art.names[i]));
+        if (lv >= threshold) line.append(el('strong', '', '✓'));
+        box.append(line);
+      }
+      scroll.append(box);
+    }
     const rows = el('dl', 'tree-rows');
     const row = (k: string, v: string) => { rows.append(el('dt', '', k), el('dd', '', v)); };
     row('Level', d.level);

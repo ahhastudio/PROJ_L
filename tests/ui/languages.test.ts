@@ -7,6 +7,7 @@ import es from '../../src/data/es.json';
 import pt from '../../src/data/pt-BR.json';
 import tr from '../../src/data/tr.json';
 import ja from '../../src/data/ja.json';
+import { POWER_ART } from '../../src/attack-evolution';
 import nodes from '../../src/data/nodes.json';
 
 describe('언어 옵션', () => {
@@ -49,6 +50,10 @@ describe('언어 옵션', () => {
   for (const [lang, catalog] of Object.entries({ zh, de, es, 'pt-BR': pt, tr, ja })) {
     it(lang + ' 번역에 모든 노드의 이름과 설명이 모두 있다', () => {
       const dict = catalog as Record<string, string>;
+      expect(dict['Field visuals']).toBeTruthy();
+      for (const { names } of Object.values(POWER_ART)) {
+        for (const name of names) expect(dict[name], name).toBeTruthy();
+      }
       for (const n of nodes) {
         expect(dict[n.name], n.name).toBeTruthy();
         expect(dict[n.desc], n.desc).toBeTruthy();
