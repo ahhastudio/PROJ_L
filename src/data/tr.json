@@ -784,5 +784,14 @@
   "Raid slow zone": "Baskın yavaşlatma alanı",
   "Raid slow": "Baskın yavaşlatması",
   "Raid judgment": "Baskın yargısı",
-  "Raid burning ground": "Baskın yanan zemini"
+  "Raid burning ground": "Baskın yanan zemini",
+  "Sprawl": "Yayılmak",
+  "Too lazy to aim, so every attack spreads wider. Attack range of every hero ×1.06.": "Nişan almaya üşenince her saldırı daha geniş yayılır. Tüm kahramanların saldırı menzili ×1.06.",
+  "Attack range": "Saldırı menzili",
+  "Nagging": "Söylenmek",
+  "The hero nags from the hammock. Allies attack 0.4 s sooner.": "Kahraman hamaktan söylenir. Müttefikler 0,4 sn daha erken saldırır.",
+  "Warm-Up": "Isınma",
+  "Allies stretch before they work. Ally attacks and blessings charge 10% more; at level 3 they are always full charge.": "Müttefikler çalışmadan önce gerinir. Müttefik saldırıları ve kutsamalar %10 daha fazla yüklenir; 3. seviyede hep tam yüklüdür.",
+  "Ally attack interval (s)": "Müttefik saldırı aralığı (sn)",
+  "Ally charge": "Müttefik yüklemesi"
 }

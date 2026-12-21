@@ -784,5 +784,14 @@
   "Raid slow zone": "襲撃減速エリア",
   "Raid slow": "襲撃減速",
   "Raid judgment": "襲撃の裁き",
-  "Raid burning ground": "襲撃の燃える地面"
+  "Raid burning ground": "襲撃の燃える地面",
+  "Sprawl": "大の字",
+  "Too lazy to aim, so every attack spreads wider. Attack range of every hero ×1.06.": "狙うのが面倒なので、攻撃をまるごと広げる。全英雄の攻撃範囲 ×1.06。",
+  "Attack range": "攻撃範囲",
+  "Nagging": "小言",
+  "The hero nags from the hammock. Allies attack 0.4 s sooner.": "勇者がハンモックから小言を言う。仲間の攻撃が0.4秒早まる。",
+  "Warm-Up": "準備運動",
+  "Allies stretch before they work. Ally attacks and blessings charge 10% more; at level 3 they are always full charge.": "仲間が働く前に伸びをする。仲間の攻撃と祝福のチャージ+10%。Lv.3で常に最大。",
+  "Ally attack interval (s)": "仲間の攻撃間隔（秒）",
+  "Ally charge": "仲間のチャージ"
 }

@@ -784,5 +784,14 @@
   "Raid slow zone": "Zona lenta de invasão",
   "Raid slow": "Lentidão de invasão",
   "Raid judgment": "Julgamento de invasão",
-  "Raid burning ground": "Chão em chamas de invasão"
+  "Raid burning ground": "Chão em chamas de invasão",
+  "Sprawl": "Esparramar",
+  "Too lazy to aim, so every attack spreads wider. Attack range of every hero ×1.06.": "Dá preguiça de mirar, então todo ataque se espalha mais. Alcance de ataque de todos os heróis ×1.06.",
+  "Attack range": "Alcance de ataque",
+  "Nagging": "Reclamar",
+  "The hero nags from the hammock. Allies attack 0.4 s sooner.": "O herói reclama da rede. Os aliados atacam 0,4 s mais cedo.",
+  "Warm-Up": "Aquecimento",
+  "Allies stretch before they work. Ally attacks and blessings charge 10% more; at level 3 they are always full charge.": "Os aliados se alongam antes de trabalhar. Ataques e bênçãos dos aliados carregam 10% a mais; no nível 3 sempre com carga máxima.",
+  "Ally attack interval (s)": "Intervalo de ataque dos aliados (s)",
+  "Ally charge": "Carga dos aliados"
 }

@@ -101,7 +101,6 @@ function mapGroup(n: NodeDef): Branch {
 
 // 실제 선행 조건만 잇는다. 두 칸 이상 떨어져 중간에 다른 노드가 있으면 빈 통로로 돌아간다.
 const turns: Record<string, [number, number][]> = {
-  'lazy_deepnap:lazy_sleepwalk': [[-2.5, -.4], [-2.5, .55]],
   'common_greed:common_doze': [[-.55, 1.63], [.55, 1.63]],
   'common_charge:common_aim': [[.52, -.42], [.52, -1.37], [-.55, -1.37]],
   'common_flight:common_swift': [[-.52, -.42], [-.52, -1.37], [.55, -1.37]],
@@ -139,7 +138,8 @@ interface StatText { label: string; unit?: 'pct' | 'm' | 'power' }
 const STAT_TEXT: Record<string, StatText> = {
   chargeTime: { label: 'Charge time' }, sway: { label: 'Aim sway' }, flightSpeed: { label: 'Flight speed' },
   goldMult: { label: 'Gold', unit: 'pct' }, autoFire: { label: 'Auto fire' }, autoFireDelay: { label: 'Auto fire delay (s)' },
-  overtime: { label: 'Ally overtime (s)' }, barrage: { label: 'Attacks in flight' },
+  overtime: { label: 'Ally overtime (s)' }, barrage: { label: 'Attacks in flight' }, hitRange: { label: 'Attack range', unit: 'pct' },
+  allyInterval: { label: 'Ally attack interval (s)' }, autoCharge: { label: 'Ally charge', unit: 'pct' },
   'sword.center': { label: 'Center Cut', unit: 'pct' },
   'sword.distance': { label: 'Long Arc', unit: 'pct' },
   'sword.expand': { label: 'Horizon', unit: 'pct' },

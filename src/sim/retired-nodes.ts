@@ -1,6 +1,11 @@
 // 없앤 노드의 값: 예전 저장에서 이 노드들에 쓴 골드를 돌려줄 때만 쓴다(2026-12 합동기·연계 노드 정리, 성직자 축복 개편).
 export const RETIRED_NODES: readonly { id: string; maxLevel: number; baseCost: number; costGrowth: number }[] = [
   { id: 'sword_heavy', maxLevel: 10, baseCost: 150, costGrowth: 2.3 },
+  // 자동 발사 노드(공용 공격 범위로 바꿈)
+  { id: 'lazy_autofire', maxLevel: 1, baseCost: 25, costGrowth: 1 },
+  { id: 'lazy_snooze', maxLevel: 5, baseCost: 300, costGrowth: 2.3 },
+  { id: 'lazy_deepnap', maxLevel: 3, baseCost: 450, costGrowth: 3 },
+  { id: 'lazy_sleepwalk', maxLevel: 1, baseCost: 25000, costGrowth: 1 },
   // 영웅별 12개로 통합한 강화
   { id: 'sword_stroke', maxLevel: 1, baseCost: 1800, costGrowth: 1 },
   { id: 'archer_wire', maxLevel: 2, baseCost: 1150, costGrowth: 7 },

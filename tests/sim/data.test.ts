@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
-import { AUTO_FIRE_DELAY, MAX_BACKGROUND_SHOTS, STAT_KEYS, autoShotSlots, computeStats } from '../../src/sim/stats';
+import { STAT_KEYS, autoShotSlots, computeStats } from '../../src/sim/stats';
 import { newProgress } from '../../src/sim/progress';
 
 const nodes = GAME_DATA.nodes;
@@ -69,8 +69,8 @@ describe('nodes.json 구조', () => {
       mage: ['unlock.mage', 'mage.power', 'mage.radius', 'mage.cost', 'mage.raidScorch', 'mage.raidWildfire'],
       priest: ['unlock.priest', 'bless.power', 'bless.speed', 'bless.range', 'bless.time', 'bless.every', 'bless.share', 'priest.raidSlowRadius', 'priest.raidSlowFactor', 'priest.raidJudgment'],
       combo: ['union.power', 'union.cooldownMult', 'union.size', 'union.gold'],
-      common: ['chargeTime', 'sway', 'flightSpeed', 'goldMult'],
-      lazy: ['autoFire', 'autoFireDelay', 'overtime', 'barrage'],
+      common: ['chargeTime', 'sway', 'flightSpeed', 'goldMult', 'hitRange'],
+      lazy: ['overtime', 'barrage'],
       house: ['house.hp', 'house.fence', 'house.spikes', 'house.rest', 'house.tidy', 'house.tower'],
     };
     const missing: string[] = [];
@@ -119,25 +119,32 @@ describe('nodes.json 구조', () => {
     }
   });
 
-  it('autoFire 노드는 초반에 산다: 조준 강화 바로 다음이고 1,000골드 이하', () => {
-    const auto = nodes.find((n) => n.effects.some((e) => e.stat === 'autoFire'))!;
-    expect(auto.requires).toEqual(['common_aim']);
-    const aim = byId.get('common_aim')!;
-    // 바로 옆 칸(대각선 포함)
-    expect(Math.max(Math.abs(auto.pos[0] - aim.pos[0]), Math.abs(auto.pos[1] - aim.pos[1]))).toBe(1);
-    expect(auto.baseCost).toBeLessThanOrEqual(1000);
+  it('자동 발사 노드는 없다(공용 공격 범위·동료 노드로 바꿈)', () => {
+    expect(nodes.some((n) => n.effects.some((e) => e.stat.startsWith('autoF') || e.stat === 'autoAim'))).toBe(false);
+    expect(autoShotSlots(computeStats(newProgress(), GAME_DATA))).toBe(0);
   });
 
-  it('자동 발사 간격 노드: 자동 발사 뒤에 붙고, 다 사면 간격 0.5초·동시 공격 3발', () => {
-    const snooze = nodes.find((n) => n.effects.some((e) => e.stat === 'autoFireDelay'))!;
-    const auto = nodes.find((n) => n.effects.some((e) => e.stat === 'autoFire'))!;
-    expect(snooze.requires).toContain(auto.id);
-    const at = (lv: number) => computeStats({ ...newProgress(), levels: { [auto.id]: 1, [snooze.id]: lv } }, GAME_DATA);
-    expect(at(0).autoFireDelay).toBe(AUTO_FIRE_DELAY);
-    expect(autoShotSlots(at(0))).toBe(1);
-    expect(at(snooze.maxLevel).autoFireDelay).toBeCloseTo(0.5);
-    expect(autoShotSlots(at(snooze.maxLevel))).toBe(MAX_BACKGROUND_SHOTS);
-    expect(autoShotSlots(computeStats(newProgress(), GAME_DATA))).toBe(0);
+  it('동료 노드: 잔소리는 공격 간격을 4초에서 1.6초까지, 준비 운동은 3단계에 풀차지', () => {
+    const nag = byId.get('lazy_nag')!, warm = byId.get('lazy_warmup')!;
+    expect(nag.requires).toEqual(['common_reach']);
+    expect(warm.requires).toEqual(['lazy_nag']);
+    const at = (levels: Record<string, number>) => computeStats({ ...newProgress(), levels }, GAME_DATA);
+    expect(at({}).allyInterval).toBe(GAME_DATA.balance.idle.interval);
+    expect(at({ lazy_nag: nag.maxLevel }).allyInterval).toBeCloseTo(1.6);
+    expect(at({}).autoCharge).toBeCloseTo(0.7);
+    expect(at({ lazy_warmup: warm.maxLevel }).autoCharge).toBe(1);
+  });
+
+  it('공용 공격 범위 노드: 조준 강화 바로 다음, 모든 영웅의 타격 폭과 폭발 반경을 함께 넓힌다', () => {
+    const reach = byId.get('common_reach')!;
+    expect(reach.requires).toEqual(['common_aim']);
+    const at = (lv: number) => computeStats({ ...newProgress(), levels: { archer_unlock: 1, mage_unlock: 1, priest_unlock: 1, common_reach: lv } }, GAME_DATA);
+    const k = 1.06 ** reach.maxLevel, a = at(0), b = at(reach.maxLevel);
+    expect(b.sword.halfWidth).toBeCloseTo(a.sword.halfWidth * k);
+    expect(b.archer.halfWidth).toBeCloseTo(a.archer.halfWidth * k);
+    expect(b.mage.halfWidth).toBeCloseTo(a.mage.halfWidth * k);
+    expect(b.mage.radius).toBeCloseTo(a.mage.radius * k);
+    expect(b.priest.halfWidth).toBeCloseTo(a.priest.halfWidth * k);
   });
 
   it('범위 노드는 모두 사면 공격이 화면 절반 이상(반폭·반지름 14m 이상)을 덮는다', () => {

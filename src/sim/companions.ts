@@ -67,7 +67,7 @@ export class CompanionSim {
       if (this.left[cls] > 1e-9) continue;
       // 성직자는 쏘지 않고 bless.every마다 주인공에게 와서 축복한다(골드 없음)
       const priest = cls === 'priest';
-      this.left[cls] += priest ? stats.bless?.every ?? this.data.balance.idle.interval : this.data.balance.idle.interval;
+      this.left[cls] += priest ? stats.bless?.every ?? this.data.balance.idle.interval : stats.allyInterval ?? this.data.balance.idle.interval;
       out.push({ cls, gold: priest ? 0 : companionGold(stats, this.data) });
     }
     return out;

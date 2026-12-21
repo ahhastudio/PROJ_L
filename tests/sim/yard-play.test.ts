@@ -32,20 +32,8 @@ describe('마당 플레이 봇', () => {
     expect(again.p.gold).toBe(live.p.gold);
     expect(again.world.remaining).toBe(live.world.remaining);
     expect(live.summary().gold.auditError).toBeCloseTo(0, 6);
-    expect(live.inputs.autoShots).toBeGreaterThan(0);
-    expect(live.milestones.autoFireUnlock).toBeGreaterThanOrEqual(3);
-    expect(live.milestones.autoFireUnlock).toBeLessThanOrEqual(5);
+    expect(live.inputs.autoShots).toBe(0); // 자동 발사 노드가 없다
     expect(live.milestones.firstPurchase).toBeLessThan(.5);
-  }, 120_000);
-
-  it('자동 발사는 임의로 방향을 바꾸지 않고, 동시에 세 발을 넘지 않는다', () => {
-    const p = newProgress();
-    p.levels = { lazy_autofire: 1 };
-    let most = 0;
-    const play = new YardPlay(data, 1, { style: 'auto', progress: p, maxMinutes: 3, onFrame: (y) => { most = Math.max(most, y.flyingCount); } }).run();
-    const bearings = new Set(play.events.filter(e => e.type === 'settle' && e.auto).map(e => e.bearing));
-    expect(bearings.size).toBeLessThanOrEqual(play.inputs.aimChanges + 1);
-    expect(most).toBeLessThanOrEqual(3);
   }, 120_000);
 
   it('봉인한 포탈은 진행의 landmarksDone으로 인구 모델에 이어진다', () => {

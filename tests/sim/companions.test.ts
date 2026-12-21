@@ -149,3 +149,16 @@ describe('놀기: 플레이어가 가만히 있으면 동료도 쉰다', () => {
     expect(sim.loafing && sim.resting).toBe(true);
   });
 });
+
+describe('동료 공격 간격 노드', () => {
+  it('잔소리를 다 찍으면 동료가 1.6초마다 공격한다(성직자는 그대로)', () => {
+    const p = newProgress();
+    p.levels = { archer_unlock: 1, lazy_nag: 6 };
+    const stats = computeStats(p, D);
+    const sim = new CompanionSim(D);
+    let shots = 0;
+    for (let t = 0; t < 16; t += 0.05) shots += sim.step(0.05, stats, true).filter((s) => s.cls === 'archer').length;
+    expect(shots).toBeGreaterThanOrEqual(9);
+    expect(shots).toBeLessThanOrEqual(10);
+  });
+});

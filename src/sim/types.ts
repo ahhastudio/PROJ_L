@@ -263,8 +263,10 @@ export interface PartyStats {
   chargeTime: number; sway: number; flightSpeed: number; goldMult: number; autoFire: boolean;
   /** 자동 발사 간격(초): 마당에서 가만히 있을 때 이만큼마다 쏜다 */
   autoFireDelay?: number;
-  /** 자동 발사 차지 비율(0.7~1). 없으면 0.7. */
+  /** 동료 공격(성직자 축복 포함)과 자동 발사의 차지 비율(0.7~1). 없으면 0.7. */
   autoCharge?: number;
+  /** 마당에서 동료가 공격하는 간격(초). 없으면 balance.idle.interval. 성직자는 bless.every를 따른다. */
+  allyInterval?: number;
   /** 빈 곳을 계속 쏘면 가장 큰 고블린 무리 쪽으로 자동 조준한다. */
   autoAim?: boolean;
   /** ease: 넓어진 만큼 보통 몬스터 하나에 힘을 덜 쓴다(1 = 그대로) */

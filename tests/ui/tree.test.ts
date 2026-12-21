@@ -17,9 +17,9 @@ const node = (id: string): NodeDef => {
 
 describe('layoutNodes', () => {
   const layout = layoutNodes(GAME_DATA.nodes);
-  it('공통·게으름 기술 16개는 집에서 두 칸 안에 모이고 바로 옆 일곱 칸을 채운다', () => {
+  it('공통·게으름 기술 15개는 집에서 두 칸 안에 모이고 바로 옆 일곱 칸을 채운다', () => {
     const common = GAME_DATA.nodes.filter(n => n.branch === 'common' || n.branch === 'lazy');
-    expect(common).toHaveLength(16);
+    expect(common).toHaveLength(15);
     const inner = common.filter(n => Math.max(...n.pos.map(Math.abs)) === 1);
     expect(inner).toHaveLength(7);
     expect(inner.every(n => n.branch === 'common')).toBe(true);
@@ -305,10 +305,10 @@ describe('describeEffects', () => {
     expect(describeEffects(node('archer_keep'), 0)).toEqual(['Power kept when piercing +0% → +5%']);
     expect(describeEffects(node('sword_wide'), 0)).toEqual(['Blade width +0m → +1m']);
   });
-  it('해금·자동 발사', () => {
+  it('해금·공격 범위', () => {
     expect(describeEffects(node('archer_unlock'), 0)).toEqual(['Archer joins (no → yes)']);
     expect(describeEffects(node('archer_unlock'), 1)).toEqual(['Archer joins (max)']);
-    expect(describeEffects(node('lazy_autofire'), 0)).toEqual(['Auto fire (off → on)']);
+    expect(describeEffects(node('common_reach'), 0)).toEqual(['Attack range ×1.00 → ×1.06']);
   });
 });
 
