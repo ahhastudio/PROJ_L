@@ -136,7 +136,6 @@ export function mapBranches(nodes: NodeDef[]): MapEdge[] {
   const at = new Map(common.map(n => [key(n.pos[0], n.pos[1]), n]));
   const near = (a: NodeDef, b: NodeDef) => Math.abs(a.pos[0] - b.pos[0]) <= 1 && Math.abs(a.pos[1] - b.pos[1]) <= 1;
   const paths: MapEdge[] = [];
-  const exitRoots = new Map<string, string[]>();
   for (const [branch, [x, y]] of Object.entries(exits)) {
     const anchor = at.get(key(x, y));
     if (!anchor && branch !== 'sword') continue;
@@ -159,15 +158,13 @@ export function mapBranches(nodes: NodeDef[]): MapEdge[] {
     } else {
       for (const id of roots) paths.push({ from: anchor?.id ?? null, to: id, spoke: true });
     }
-    if (anchor) exitRoots.set(anchor.id, [...(exitRoots.get(anchor.id) ?? []), ...roots]);
   }
   // 집 바로 옆 공통 기술 세 칸에서 이웃 칸으로 한 줄씩 뻗는다.
   const placed = new Set<string>();
   for (const n of common) {
     if (Math.abs(n.pos[0]) + Math.abs(n.pos[1]) !== 1) continue;
     placed.add(key(n.pos[0], n.pos[1]));
-    // 연결점이 잠겨 있어도 먼저 열린 가지는 집까지 선이 이어져야 한다.
-    paths.push({ from: null, to: n.id, roots: [n.id, ...(exitRoots.get(n.id) ?? [])] });
+    paths.push({ from: null, to: n.id });
   }
   for (let grew = true; grew;) {
     grew = false;
@@ -187,6 +184,21 @@ export function mapBranches(nodes: NodeDef[]): MapEdge[] {
     }
   }
   return paths;
+}
+
+/** 배치상 거치는 노드가 아직 숨겨져 있어도 보이는 가지의 선은 집까지 이어 준다. */
+export function visibleBranches(edges: readonly MapEdge[], shown: ReadonlySet<string>): Set<string> {
+  const incoming = new Map(edges.map(e => [e.to, e]));
+  const visible = new Set<string>();
+  for (const edge of edges) {
+    if (!shown.has(edge.to) && !edge.roots?.some(id => shown.has(id))) continue;
+    let link: MapEdge | undefined = edge;
+    while (link && !visible.has(link.to)) {
+      visible.add(link.to);
+      link = link.from ? incoming.get(link.from) : undefined;
+    }
+  }
+  return visible;
 }
 
 // ---------- 상태 분류 ----------
@@ -331,8 +343,11 @@ export interface View { scale: number; tx: number; ty: number; }   // 화면 = �
 export interface Size { w: number; h: number; }
 export const MIN_SCALE = 0.25;
 export const MAX_SCALE = 3;
-/** 한눈에 담을 때 이보다 작게는 줄이지 않는다(글자를 읽을 수 있게) */
-const MIN_FIT = 0.5;
+
+// 작은 화면에서도 전체 지도가 한 번에 들어가는 배율까지는 축소할 수 있다.
+function minScale(b: Bounds, size: Size): number {
+  return Math.min(MIN_SCALE, size.w / (b.maxX - b.minX), size.h / (b.maxY - b.minY));
+}
 
 function clampAxis(t: number, min: number, max: number, scale: number, size: number): number {
   if ((max - min) * scale <= size) return size / 2 - ((min + max) / 2) * scale;
@@ -341,7 +356,7 @@ function clampAxis(t: number, min: number, max: number, scale: number, size: num
 
 /** 배율을 한계 안으로, 내용이 화면 밖으로 밀려나지 않게 이동을 제한한다. 내용이 더 작으면 가운데. */
 export function clampView(v: View, b: Bounds, size: Size): View {
-  const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, v.scale));
+  const scale = Math.min(MAX_SCALE, Math.max(minScale(b, size), v.scale));
   return { scale, tx: clampAxis(v.tx, b.minX, b.maxX, scale, size.w), ty: clampAxis(v.ty, b.minY, b.maxY, scale, size.h) };
 }
 
@@ -368,13 +383,13 @@ export function fitView(layout: Layout, ids: readonly string[], size: Size, hub 
     b.minY = Math.min(b.minY, p.y - p.r - PAD / 2);
     b.maxY = Math.max(b.maxY, p.y + p.r + 48);
   }
-  const scale = Math.max(MIN_FIT, Math.min(1, size.w / (b.maxX - b.minX), size.h / (b.maxY - b.minY)));
+  const scale = Math.min(1, size.w / (b.maxX - b.minX), size.h / (b.maxY - b.minY));
   return clampView({ scale, tx: size.w / 2 - ((b.minX + b.maxX) / 2) * scale, ty: size.h / 2 - ((b.minY + b.maxY) / 2) * scale }, layout.bounds, size);
 }
 
 /** (px, py) 아래의 세계 좌표를 고정한 채 factor배 확대·축소. */
 export function zoomAt(v: View, factor: number, px: number, py: number, b: Bounds, size: Size): View {
-  const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, v.scale * factor));
+  const scale = Math.min(MAX_SCALE, Math.max(minScale(b, size), v.scale * factor));
   const k = scale / v.scale;
   return clampView({ scale, tx: px - (px - v.tx) * k, ty: py - (py - v.ty) * k }, b, size);
 }
@@ -781,10 +796,11 @@ export class TreeScreen {
       }
     };
     if (this.model.selected) trace(this.model.selected);
+    const branches = visibleBranches(this.edgeEls, this.shown);
     for (const e of this.edgeEls) {
       const targets = e.roots ?? [e.to];
       const parent = e.from && !e.spoke && !forks[e.from] ? e.from : null;
-      const visible = targets.some(id => this.shown!.has(id)) && (!parent || this.shown.has(parent));
+      const visible = branches.has(e.to);
       const open = parent ? !!p.levels[parent] && (!e.ring || !!p.levels[e.to]) : targets.some(id => p.levels[id]);
       e.line.style.display = visible ? '' : 'none';
       const locked = visible && targets.every(id => this.nodes.get(id)?.g.classList.contains('k-locked'));
@@ -801,6 +817,8 @@ export class TreeScreen {
 
   /** 보이는 것 전부가 들어오는 뷰. */
   private overview(): View { return fitView(this.layout, [...(this.shown ?? [])], this.size, true); }
+
+  showOverview(): void { this.setView(this.overview()); }
 
   /** 직업 얼굴 단추: 누르면 그 직업의 가지로 미끄러져 간다. */
   private buildFaces(): HTMLElement {

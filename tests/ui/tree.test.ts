@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  TreeModel, labelBoxes, labelText, nodeCircle, isBigNode, isRaidNode, classifyNode, clampView, describeEffects, formatCost, fitView, hubView, initialView, layoutNodes, forks, mapBranches, visibleNodes, zoomAt,
+  TreeModel, labelBoxes, labelText, nodeCircle, isBigNode, isRaidNode, classifyNode, clampView, describeEffects, formatCost, fitView, hubView, initialView, layoutNodes, forks, mapBranches, visibleBranches, visibleNodes, zoomAt,
   type View,
 } from '../../src/ui/tree';
+import { treeDemoProgress } from '../../src/ui/tree-demo';
 import { GAME_DATA } from '../../src/sim/data';
 import { canBuy, newProgress, nodeCost, requirementsMet } from '../../src/sim/progress';
 import type { NodeDef } from '../../src/sim/types';
@@ -115,6 +116,41 @@ describe('layoutNodes', () => {
 });
 
 describe('보이는 노드', () => {
+  const paths = mapBranches(GAME_DATA.nodes);
+  it('중반 미리보기에서 구매한 기술은 모두 선행 조건을 만족한다', () => {
+    const p = treeDemoProgress(null);
+    for (const id of Object.keys(p.levels)) expect(requirementsMet(p, node(id)), id).toBe(true);
+    expect(visibleNodes(p, GAME_DATA)).toContain('priest_often');
+  });
+  it('습격 후 베개 대포가 먼저 열리면 숨은 연결점은 선만 그린다', () => {
+    const p = newProgress();
+    expect(visibleBranches(paths, new Set(visibleNodes(p, GAME_DATA))).size).toBe(8);
+    p.raidSeen = true;
+    const shown = new Set(visibleNodes(p, GAME_DATA));
+    expect(shown.has('item_pillow')).toBe(true);
+    expect(shown.has('common_greed')).toBe(false);
+    const lines = visibleBranches(paths, shown);
+    expect(lines.has('house')).toBe(true);
+    expect(lines.has('common_greed')).toBe(true);
+    expect(lines.has('house_wall')).toBe(false);
+  });
+  it('전체 미리보기에는 습격 기술까지 모두 최고 레벨로 연결되고 작은 화면에도 들어간다', () => {
+    const p = treeDemoProgress('full');
+    const ids = visibleNodes(p, GAME_DATA);
+    expect(ids).toHaveLength(GAME_DATA.nodes.length);
+    expect(visibleBranches(paths, new Set(ids)).size).toBe(paths.length);
+    const layout = layoutNodes(GAME_DATA.nodes);
+    const size = { w: 390, h: 375 };
+    const v = fitView(layout, ids, size, true);
+    for (const id of ids) {
+      expect(classifyNode(node(id), p, GAME_DATA).kind, id).toBe('maxed');
+      const { x, y, r } = layout.positions[id];
+      expect((x - r) * v.scale + v.tx).toBeGreaterThan(0);
+      expect((x + r) * v.scale + v.tx).toBeLessThan(size.w);
+      expect((y - r) * v.scale + v.ty).toBeGreaterThan(0);
+      expect((y + r) * v.scale + v.ty).toBeLessThan(size.h);
+    }
+  });
   it('첫 화면은 검사와 공통 기술 일곱 개를 보여 주되 실제 구매 조건은 그대로 유지한다', () => {
     const p = newProgress();
     p.gold = 1e6;
