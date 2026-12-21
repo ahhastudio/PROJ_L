@@ -49,7 +49,9 @@ export const ARRIVAL_RANGE = 78;
 export const RECRUIT_RANGE = 260;
 /** 손님 자리끼리 떨어진 거리 */
 const SPACING = 1.05;
-const FIRST_GUESTS = 200, MAX_GUESTS = 1500;
+const FIRST_GUESTS = 90, MAX_GUESTS = 1500;
+/** 새 게임의 첫 손님은 이 거리 밖에만 선다. 집 앞은 비어 있고, 그 뒤로 한두 마리씩 걸어와 채운다. */
+const OPENING_FROM = 52;
 // 자리를 고르는 방위: 시작 정면(방위 0)에 많이, 옆으로 갈수록 듬성하게. 사이사이도 고르게 메운다.
 const HEADING: [angle: number, weight: number][] = [
   [0, 6], [-.3, 4], [.3, 4], [-.62, 2.5], [.6, 2.5], [-.95, 1.6], [.92, 1.4], [-1.3, 1], [1.27, 1], [-1.66, .7], [1.62, .7], [-2.02, .5], [2.05, .5],
@@ -157,14 +159,24 @@ export class YardVisitors {
     return best;
   }
 
-  /** 새 게임: 집 둘레에 이미 흩어져 와 있다. */
+  /** 새 게임의 첫 자리: 가까운 곳을 고르지 않고 OPENING_FROM 바깥에 넓이대로 고르게 흩는다. */
+  private openingSpot(): Spot | undefined {
+    const far = ARRIVAL_RANGE - 2;
+    for (let k = 0; k < 14; k++) {
+      const r = Math.sqrt(this.rng.range(OPENING_FROM ** 2, far ** 2)), angle = this.bearing();
+      if (this.fits(angle, r)) return { angle, r };
+    }
+    return undefined;
+  }
+
+  /** 새 게임: 집에서 떨어진 바깥쪽에 드문드문 와 있다. */
   private opening(): void {
     for (let miss = 0; this.count < FIRST_GUESTS && miss < 20;) if (this.recruit(true) === 0) miss++;
   }
 
   /** 자리 하나를 고르고, 그 방위의 들판 무리에서 한두 마리가 나와 저마다 그 둘레로 온다. 데려온 수를 돌려준다. */
   private recruit(arrived: boolean): number {
-    const first = this.spot();
+    const first = arrived ? this.openingSpot() : this.spot();
     if (!first) return 0;
     const roll = this.rng.next(), want = roll < .55 ? 1 : roll < .85 ? 2 : 3;
     const ids: (number | undefined)[] = this.population

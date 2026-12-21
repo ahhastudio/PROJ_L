@@ -27,6 +27,8 @@ describe('게으름 가지: 자동 풀차지와 잠결 조준', () => {
 
   it('조준선에 무리가 있으면 그대로 쏘고, 빈 곳을 겨누면 가장 큰 무리 쪽으로 돌린다', () => {
     const v = new YardVisitors(data);
+    // 새 게임은 집 앞이 비어 있으니 손님이 모일 때까지 기다린다
+    for (let i = 0; i < 1800; i++) v.step(.05, 0, 11.5, 0, false, false);
     expect(v.aimFor(0, 11.5, 0)).toBeUndefined();
     const turned = v.aimFor(0, 11.5, Math.PI * .9);
     expect(turned).toBeDefined();
