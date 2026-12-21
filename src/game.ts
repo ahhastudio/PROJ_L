@@ -56,7 +56,7 @@ import type { Comic } from './ui/comic';
 import { RaidOrder } from './ui/raid-order';
 import { RaidPlace } from './ui/raid-place';
 import { PlaceRing, type Arc } from './render/place-ring';
-import { bearingTo, handleSpot, spinBy } from './ui/raid-place-view';
+import { bearingTo, handleSpot, panAxis, spinBy } from './ui/raid-place-view';
 import { HordeView } from './render/horde-view';
 import { RaidItemsView } from './render/raid-items';
 import { RaidCombat, raidShot } from './render/raid-combat';
@@ -2109,6 +2109,22 @@ export class Game {
             hover(key, h.x, h.y);
           } else if (sim.turn(key, spinBy(sim.facingOf(key), steps))) { this.placeParty(); save(); }
         },
+        pan: (x0, y0, x1, y1) => {
+          if (this.raidZoom >= 1 || clock.phase !== 'place') return;
+          // 드래그한 땅이 포인터를 따라가도록 실제 카메라로 두 지점을 역투영한다.
+          const from = this.groundAt(x0, y0), to = this.groundAt(x1, y1);
+          if (!from || !to) return;
+          const grid = sim.grid, half = grid.depth / 2;
+          const center = half - (this.data.balance.yardRadius - 2.5);
+          const pivot = grid.local(this.raidPivot.x, -this.raidPivot.z);
+          const delta = grid.local(from.x - to.x, from.y - to.y);
+          const target = grid.world(
+            panAxis(pivot.x, delta.x, this.raidZoom, RAID_HALF),
+            center + panAxis(pivot.d - center, delta.d, this.raidZoom, half),
+          );
+          this.raidPivot.set(target.wx, 0, -target.wy);
+          this.raidCamera();
+        },
         zoom: key => {
           if (this.raidZoom < 1) this.raidZoom = 1;
           else this.focusDeployment(key);
@@ -2329,9 +2345,12 @@ export class Game {
     }, { passive: false });
     const spread = () => { const [a, b] = [...this.pinch.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
     window.addEventListener('pointerdown', e => {
-      if (e.pointerType !== 'touch' || !on()) return;
+      if (e.pointerType !== 'touch' || !on() || this.raidPlace.isManipulating) return;
       this.pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (this.pinch.size === 2) this.pinchDist = spread();
+      if (this.pinch.size === 2) {
+        this.pinchDist = spread();
+        this.raidPlace.cancelPan();
+      }
     });
     window.addEventListener('pointermove', e => {
       if (!this.pinch.has(e.pointerId)) return;
@@ -2347,7 +2366,7 @@ export class Game {
     window.addEventListener('pointercancel', up);
   }
 
-  /** 배치 한 프레임: 싸울 때와 같은 시점에서 영웅·물건 단추를 선 자리 위에 맞춘다. */
+  /** 배치 중 유닛의 발밑과 조준 손잡이를 화면에 투영한다. */
   private placeFrame(r: RaidState): void {
     this.raidCamera();
     const cam = this.stage.camera;
