@@ -23,7 +23,7 @@ export const formatCost = formatNumber;
 
 // ---------- 배치 ----------
 
-const GRID = 150;          // 세로 이웃 사이에 이름·가격 글자 아래로도 선이 보일 만큼
+const GRID = 140;          // 세로 이웃 사이에 이름·가격 글자 아래로도 선이 보일 만큼
 const NODE_R = 26;
 const UNLOCK_R = 36;
 const HUB_R = 44;           // 한가운데 집
@@ -113,9 +113,9 @@ interface MapEdge {
   spoke?: boolean;
 }
 
-// 가지가 고리에서 나가는 칸: 네 변 중앙, 합동기는 오른쪽 위 모서리, 집은 왼쪽 아래 바깥 칸.
+// 검사는 집에서 직접, 다른 영웅은 양옆과 아래, 합동기와 방어는 대각선으로 뻗는다.
 const exits = {
-  sword: [0, -1], archer: [1, 0], mage: [0, 1], priest: [-1, 0],
+  sword: [0, 0], archer: [1, 0], mage: [0, 1], priest: [-1, 0],
   combo: [1, -1], house: [-1, 2],
 } as const;
 // 대각선 두 가지의 갈림길. 그 자리에 놓인 노드(폭신한 침대·베개 대포)가 곧 갈림길이 된다.
@@ -139,7 +139,7 @@ export function mapBranches(nodes: NodeDef[]): MapEdge[] {
   const exitRoots = new Map<string, string[]>();
   for (const [branch, [x, y]] of Object.entries(exits)) {
     const anchor = at.get(key(x, y));
-    if (!anchor) continue;
+    if (!anchor && branch !== 'sword') continue;
     const roots: string[] = [];
     for (const n of nodes) {
       if (groups.get(n.id) !== branch) continue;
@@ -150,18 +150,18 @@ export function mapBranches(nodes: NodeDef[]): MapEdge[] {
     }
     if (!roots.length) continue;
     const fork = forks[branch];
-    if (fork) {
+    if (fork && anchor) {
       paths.push({ from: anchor.id, to: branch, roots, spoke: true });
       for (const id of roots) {
         const n = byId.get(id)!;
         if (n.pos[0] * GRID !== fork.x || n.pos[1] * GRID !== fork.y) paths.push({ from: branch, to: id });
       }
     } else {
-      for (const id of roots) paths.push({ from: anchor.id, to: id, spoke: true });
+      for (const id of roots) paths.push({ from: anchor?.id ?? null, to: id, spoke: true });
     }
-    exitRoots.set(anchor.id, [...(exitRoots.get(anchor.id) ?? []), ...roots]);
+    if (anchor) exitRoots.set(anchor.id, [...(exitRoots.get(anchor.id) ?? []), ...roots]);
   }
-  // 고리: 집 바로 옆 네 칸에서 시작해 이웃 칸으로 한 줄씩 뻗는다.
+  // 집 바로 옆 공통 기술 세 칸에서 이웃 칸으로 한 줄씩 뻗는다.
   const placed = new Set<string>();
   for (const n of common) {
     if (Math.abs(n.pos[0]) + Math.abs(n.pos[1]) !== 1) continue;
@@ -212,9 +212,13 @@ export function classifyNode(def: NodeDef, p: Progress, data: GameData): NodeSta
   return { ...base, kind: 'too-expensive', cost, shortfall: cost - p.gold, missing: [] };
 }
 
-/** 지금 보여 줄 노드: 찍었거나 바로 찍을 수 있는 칸까지만. 그 너머는 숨겨 둔다. */
+/** 집에 붙은 공통 기술은 구매 전에 이름과 선행 조건을 미리 보여 준다. */
+function hubSkill(n: NodeDef): boolean {
+  return n.branch === 'common' && Math.max(Math.abs(n.pos[0]), Math.abs(n.pos[1])) === 1;
+}
+
 export function visibleNodes(p: Progress, data: GameData): string[] {
-  return data.nodes.filter((n) => (p.levels[n.id] ?? 0) >= 1 || requirementsMet(p, n)).map((n) => n.id);
+  return data.nodes.filter((n) => hubSkill(n) || (p.levels[n.id] ?? 0) >= 1 || requirementsMet(p, n)).map((n) => n.id);
 }
 
 // ---------- 글자 ----------
@@ -346,6 +350,14 @@ export function initialView(layout: Layout, size: Size): View {
   return clampView({ scale: 1, tx: size.w / 2, ty: size.h / 2 }, layout.bounds, size);
 }
 
+/** 첫 화면은 집을 중심에 고정한다. 좁은 화면에서도 한 칸 거리의 기술과 가격이 잘리지 않게 한다. */
+export function hubView(layout: Layout, ids: readonly string[], size: Size): View {
+  const starter = !ids.includes('sword_edge');
+  const preferred = starter ? 1.18 : Math.max(.82, fitView(layout, ids, size, true).scale);
+  const scale = Math.min(preferred, size.w / (2 * (GRID + 76)), size.h / (2 * (GRID + 82)));
+  return clampView({ scale, tx: size.w / 2, ty: size.h / 2 }, layout.bounds, size);
+}
+
 /** 이 노드들이 다 들어오게(배율은 1까지만, 너무 작아지지 않게) 화면 가운데에 맞춘 뷰. */
 export function fitView(layout: Layout, ids: readonly string[], size: Size, hub = false): View {
   const b: Bounds = hub ? { minX: -HUB_R, minY: -HUB_R, maxX: HUB_R, maxY: HUB_R } : { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
@@ -391,8 +403,8 @@ export class TreeModel {
   state(id: string): NodeState {
     return classifyNode(this.def(id), this.progress, this.data);
   }
-  /** 이름을 보여도 되는 노드인가: 잠기지 않은 노드. */
-  revealed(id: string): boolean { return this.state(id).kind !== 'locked'; }
+  /** 집 주변 공통 기술과 이미 해금된 기술의 이름을 공개한다. */
+  revealed(id: string): boolean { return hubSkill(this.def(id)) || this.state(id).kind !== 'locked'; }
   /** 별도 가격 공식을 쓰지 않고, 보유 유물과 최대 레벨을 포함한 실제 구매로 견적을 계산한다. */
   quote(limit: number): { count: number; cost: number } {
     const p = { ...this.progress, levels: { ...this.progress.levels } };
@@ -419,10 +431,10 @@ export class TreeModel {
     if (!this.selected) return null;
     const def = this.def(this.selected);
     const s = this.state(def.id);
-    const hidden = s.kind === 'locked';
+    const hidden = s.kind === 'locked' && !hubSkill(def);
     let reason: string | null = null;
     if (s.kind === 'locked') {
-      reason = tr('Requires: {0}', s.missing.map(m => this.revealed(m) ? tr(this.def(m).name) : '???').join(def.requiresAll ? ' + ' : tr(' or ')));
+      reason = tr('Requires: {0}', s.missing.map(m => hubSkill(def) || this.revealed(m) ? tr(this.def(m).name) : '???').join(def.requiresAll ? ' + ' : tr(' or ')));
     } else if (s.kind === 'too-expensive') reason = tr('{0} more gold needed', formatCost(s.shortfall));
     else if (s.kind === 'maxed') reason = 'Max level';
     return {
@@ -701,13 +713,9 @@ export class TreeScreen {
     if (!this.visited) {
       const core = [...this.shown!].filter(id => {
         const p = this.layout.positions[id];
-        return Math.abs(p.x) <= GRID * 3 && Math.abs(p.y) <= GRID * 3;
+        return Math.abs(p.x) <= GRID * 2 && Math.abs(p.y) <= GRID * 2;
       });
-      const start = fitView(this.layout, core, this.size, true);
-      // 좁은 세로 화면에서는 허브 주위부터 읽을 수 있게 연다. 전체 보기와 핀치 배율은 그대로.
-      if (window.matchMedia('(orientation: portrait) and (max-width: 700px)').matches && start.scale < 0.8) {
-        this.setView({ scale: 0.8, tx: this.size.w / 2, ty: this.size.h / 2 });
-      } else this.setView(start);
+      this.setView(hubView(this.layout, core, this.size));
       this.visited = true;
     }
   }
@@ -756,8 +764,8 @@ export class TreeScreen {
       v.g.style.display = on ? '' : 'none';
       if (on && before && !before.has(def.id)) v.pop.classList.add('pop');
       else if (!on) v.pop.classList.remove('pop');
-      v.lvl.textContent = hidden ? '?' : st.kind === 'maxed' ? tr('MAX') : `${st.level}/${st.maxLevel}`;
-      const name = hidden ? '???' : labelText(tr(def.name));
+      v.lvl.textContent = hidden ? '' : st.kind === 'maxed' ? tr('MAX') : `${st.level}/${st.maxLevel}`;
+      const name = labelText(tr(def.name));
       v.name.textContent = name;
       const width = Math.min(132, 14 + name.length * (/\p{Script=Han}/u.test(name) ? 16 : 10));
       v.nameBg.setAttribute('width', String(width));
@@ -779,7 +787,8 @@ export class TreeScreen {
       const visible = targets.some(id => this.shown!.has(id)) && (!parent || this.shown.has(parent));
       const open = parent ? !!p.levels[parent] && (!e.ring || !!p.levels[e.to]) : targets.some(id => p.levels[id]);
       e.line.style.display = visible ? '' : 'none';
-      e.line.setAttribute('class', `tree-edge ${BRANCH_CLASS[mapGroup(this.model.def(targets[0]))]}${open ? ' on' : ''}${!e.ring && path.has(e.to) ? ' chosen' : ''}`);
+      const locked = visible && targets.every(id => this.nodes.get(id)?.g.classList.contains('k-locked'));
+      e.line.setAttribute('class', `tree-edge ${BRANCH_CLASS[mapGroup(this.model.def(targets[0]))]}${locked ? ' locked' : open ? ' on' : ''}${!e.ring && path.has(e.to) ? ' chosen' : ''}`);
     }
     for (const [cls, b] of this.faces) {
       b.hidden = cls === 'combo' || cls === 'item' ? !this.model.data.nodes.some((n) => shortcutGroup(n) === cls && this.shown!.has(n.id)) : !this.shown.has(FACE_NODE[cls]);
@@ -818,8 +827,11 @@ export class TreeScreen {
   private purchase(count: number): void {
     const id = this.model.selected;
     if (!id) return;
+    const firstSword = id === 'sword_root' && !this.model.state(id).bought;
     if (!this.model.buySelected(count)) return;
     this.refresh();
+    // 첫 구매로 위쪽에 열린 다음 검술까지 보여 준다. 이후에는 플레이어가 정한 시점을 유지한다.
+    if (firstSword) this.glideTo(this.overview());
     const node = this.nodes.get(id)?.pop;
     if (node && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       node.animate([{ scale:'1.16' }, { scale:'1' }], { duration:240, easing:'ease-out' });
@@ -858,7 +870,20 @@ export class TreeScreen {
   private buildGraph(): void {
     const edges = svg('g');
     const nodes = svg('g');
-    this.world.append(edges, nodes);
+    // 종이 지도 중앙의 나침반 장식은 노드와 함께 움직인다.
+    const compass = svg('g', 'tree-compass');
+    for (const radius of [GRID, GRID - 6, HUB_R + 10]) {
+      const circle = svg('circle');
+      circle.setAttribute('r', String(radius));
+      compass.append(circle);
+    }
+    for (const angle of [45, 135, 225, 315]) {
+      const mark = svg('path');
+      mark.setAttribute('transform', `rotate(${angle}) translate(0 -${GRID - 3})`);
+      mark.setAttribute('d', 'M0 -12 L4 0 0 12 -4 0 Z');
+      compass.append(mark);
+    }
+    this.world.append(compass, edges, nodes);
     const point = (id: string) => forks[id] ?? this.layout.positions[id];
     for (const edge of mapBranches(this.model.data.nodes)) {
       const line = inkLine(edge.from ? point(edge.from) : { x: 0, y: 0 }, point(edge.to));
@@ -909,6 +934,17 @@ export class TreeScreen {
       symbol.setAttribute('x', String(-side / 2));
       symbol.setAttribute('y', String(-side / 2 - 5));
       pop.insertBefore(symbol, levelBg);
+      if (hubSkill(def)) {
+        const lock = svg('g', 'tree-lock');
+        lock.setAttribute('transform', `translate(${p.r - 8} ${p.r - 8})`);
+        const disc = svg('circle');
+        disc.setAttribute('r', '12');
+        const icon = svg('g');
+        icon.setAttribute('transform', 'translate(-10 -10) scale(.84)');
+        icon.innerHTML = ICON.lock.replace(/<\/?svg[^>]*>/g, '');
+        lock.append(disc, icon);
+        pop.append(lock);
+      }
       const channel = BRANCHES.indexOf(def.effects[0]?.stat);
       if (channel >= 0) {
         const gem = svg('circle');
@@ -1037,7 +1073,7 @@ export class TreeScreen {
     back.type = 'button';
     back.addEventListener('click', () => { this.model.select(null); this.refresh(); });
     const badge = el('div', 'tree-badge ' + BRANCH_CLASS[mapGroup(def)]);
-    if (d.kind !== 'locked') badge.append(skillEmblem(def.id));
+    if (this.model.revealed(def.id)) badge.append(skillEmblem(def.id));
     const names = el('div', 'tree-labels');
     names.append(el('b', '', def.branch === 'item' ? tr('DEFENSE') : shortcutGroup(def).toUpperCase()),
       el('h2', 'tree-name', d.title));

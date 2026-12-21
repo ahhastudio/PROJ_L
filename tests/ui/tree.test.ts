@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  TreeModel, labelBoxes, labelText, nodeCircle, isBigNode, isRaidNode, classifyNode, clampView, describeEffects, formatCost, fitView, initialView, layoutNodes, forks, mapBranches, visibleNodes, zoomAt,
+  TreeModel, labelBoxes, labelText, nodeCircle, isBigNode, isRaidNode, classifyNode, clampView, describeEffects, formatCost, fitView, hubView, initialView, layoutNodes, forks, mapBranches, visibleNodes, zoomAt,
   type View,
 } from '../../src/ui/tree';
 import { GAME_DATA } from '../../src/sim/data';
@@ -15,13 +15,16 @@ const node = (id: string): NodeDef => {
 
 describe('layoutNodes', () => {
   const layout = layoutNodes(GAME_DATA.nodes);
-  it('공통 16개는 집 바로 옆 3×3 고리와 그 바깥 여덟 칸에 모이고, 집에서 퍼져 나가는 나무로 이어진다', () => {
+  it('공통·게으름 기술 16개는 집에서 두 칸 안에 모이고 바로 옆 일곱 칸을 채운다', () => {
     const common = GAME_DATA.nodes.filter(n => n.branch === 'common' || n.branch === 'lazy');
     const paths = mapBranches(GAME_DATA.nodes);
     expect(common).toHaveLength(16);
+    const inner = common.filter(n => Math.max(...n.pos.map(Math.abs)) === 1);
+    expect(inner).toHaveLength(7);
+    expect(inner.every(n => n.branch === 'common')).toBe(true);
     for (const { id, pos: [x, y] } of common) {
       const near = Math.max(Math.abs(x), Math.abs(y));
-      expect(near === 1 || (Math.abs(x) + Math.abs(y) === 3 && near === 2), id).toBe(true);
+      expect(near, id).toBeLessThanOrEqual(2);
       // 고리 노드마다 선은 하나만 들어온다(집에서 또는 이웃 칸에서)
       const incoming = paths.filter(e => e.to === id && (e.ring || e.from === null));
       expect(incoming, id).toHaveLength(1);
@@ -39,7 +42,7 @@ describe('layoutNodes', () => {
     // 갈림길 자리에는 폭신한 침대와 베개 대포가 놓인다
     expect(GAME_DATA.nodes.filter(onFork).map(n => n.id).sort()).toEqual(['house_rest', 'item_pillow']);
   });
-  it('네 영웅은 고리의 상하좌우에서, 합동기와 집은 대각선 갈림길에서 뻗는다', () => {
+  it('검사는 집 바로 위, 나머지 영웅은 고리 바깥, 합동기와 집은 대각선 갈림길에서 뻗는다', () => {
     const paths = mapBranches(GAME_DATA.nodes);
     const step = layout.positions.sword_root.y - layout.positions.sword_edge.y;
     const points: Record<string, { x: number; y: number }> = { ...layout.positions, ...forks };
@@ -47,14 +50,17 @@ describe('layoutNodes', () => {
     expect(exits).toHaveLength(6);
     const visited = new Set<string>();
     for (const [id, ax, ay, x, y, count] of [
-      ['sword_root', 0, -1, 0, -3, 17], ['archer_unlock', 1, 0, 2, 0, 18],
+      ['sword_root', 0, 0, 0, -1, 17], ['archer_unlock', 1, 0, 2, 0, 18],
       ['mage_unlock', 0, 1, 0, 2, 18], ['priest_unlock', -1, 0, -2, 0, 16],
       ['combo', 1, -1, 2, -2, 8], ['house', -1, 2, -2, 3, 15],
     ] as const) {
-      const anchor = exits.find(e => e.to === id)!.from!;
-      expect(points[anchor], id).toMatchObject({ x: step * ax, y: step * ay });
+      const anchor = exits.find(e => e.to === id)!.from;
+      if (id === 'sword_root') expect(anchor).toBeNull();
+      else {
+        expect(points[anchor!], id).toMatchObject({ x: step * ax, y: step * ay });
+        expect(paths.some(e => e.to === anchor && (e.from === null || e.ring))).toBe(true);
+      }
       expect(points[id], id).toMatchObject({ x: step * x, y: step * y });
-      expect(paths.some(e => e.from === null && e.to === anchor) || paths.some(e => e.ring && e.to === anchor)).toBe(true);
       const branch = new Set<string>([id]);
       // 갈림길 자리에 놓인 노드는 선 없이 갈림길에 붙는다
       for (const n of GAME_DATA.nodes) if (n.pos[0] * step === points[id].x && n.pos[1] * step === points[id].y && n.id !== id) branch.add(n.id);
@@ -109,11 +115,34 @@ describe('layoutNodes', () => {
 });
 
 describe('보이는 노드', () => {
-  it('처음엔 뿌리 하나, 찍을 때마다 다음 칸이 나타난다', () => {
+  it('첫 화면은 검사와 공통 기술 일곱 개를 보여 주되 실제 구매 조건은 그대로 유지한다', () => {
     const p = newProgress();
-    expect(visibleNodes(p, GAME_DATA)).toEqual(['sword_root']);
-    p.levels['sword_root'] = 1;
-    expect(new Set(visibleNodes(p, GAME_DATA))).toEqual(new Set(['sword_root', 'sword_edge', 'common_charge', 'common_gold', 'common_flight']));
+    p.gold = 1e6;
+    const first = visibleNodes(p, GAME_DATA);
+    expect(new Set(first)).toEqual(new Set(['sword_root', 'common_charge', 'common_gold', 'common_flight',
+      'common_aim', 'common_swift', 'common_bounty', 'common_calm']));
+    expect(first.filter(id => canBuy(p, id, GAME_DATA))).toEqual(['sword_root']);
+    const model = new TreeModel(GAME_DATA, p, () => {});
+    model.select('common_charge');
+    expect(model.detail()).toMatchObject({ title: 'Hurry Up', reason: 'Requires: Lazy Swing', canBuy: false });
+    expect(model.buySelected()).toBe(false);
+    model.select('sword_root');
+    expect(model.buySelected()).toBe(true);
+    expect(new Set(visibleNodes(p, GAME_DATA))).toEqual(new Set([...first, 'sword_edge']));
+    expect(first.filter(id => canBuy(p, id, GAME_DATA))).toEqual(['sword_root', 'common_charge', 'common_gold', 'common_flight']);
+  });
+  it.each([[940, 588], [390, 372], [580, 274]])('첫 화면 %i × %i에 집과 이웃 노드의 이름과 가격을 모두 담는다', (w, h) => {
+    const ids = visibleNodes(newProgress(), GAME_DATA), layout = layoutNodes(GAME_DATA.nodes);
+    const v = hubView(layout, ids, { w, h });
+    expect(v.tx).toBeCloseTo(w / 2);
+    expect(v.ty).toBeCloseTo(h / 2);
+    for (const id of ids) {
+      const p = layout.positions[id], { name, price } = labelBoxes(node(id), p);
+      expect((p.y - nodeCircle(p).r) * v.scale + v.ty).toBeGreaterThan(0);
+      expect(price.y1 * v.scale + v.ty).toBeLessThan(h);
+      expect(name.x0 * v.scale + v.tx).toBeGreaterThan(0);
+      expect(name.x1 * v.scale + v.tx).toBeLessThan(w);
+    }
   });
   it('다 찍으면 모두 보인다', () => {
     const p = newProgress();
