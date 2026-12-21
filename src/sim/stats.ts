@@ -10,6 +10,8 @@ export const AUTO_FIRE_MIN_DELAY = 0.5;
 export const AUTO_FIRE_RATIO = 0.7;
 /** 카메라가 따라가지 않는 공격은 동시에 세 발까지(연속공격·자동 발사·덜 모은 공격이 함께 쓴다). */
 export const MAX_BACKGROUND_SHOTS = 3;
+/** 동료 공격 간격의 하한(초). */
+export const ALLY_MIN_INTERVAL = 1;
 
 /** 자동 발사로 동시에 날릴 수 있는 공격 수: 간격을 줄일수록 늘어난다. */
 export function autoShotSlots(stats: Pick<PartyStats, 'autoFire' | 'autoFireDelay'>): number {
@@ -19,7 +21,7 @@ export function autoShotSlots(stats: Pick<PartyStats, 'autoFire' | 'autoFireDela
 
 /** 노드 효과가 바꿀 수 있는 능력치 경로. */
 export const STAT_KEYS = [
-  'chargeTime', 'sway', 'flightSpeed', 'goldMult', 'autoFire', 'autoFireDelay', 'autoCharge', 'autoAim', 'overtime', 'barrage',
+  'chargeTime', 'sway', 'flightSpeed', 'goldMult', 'autoFire', 'autoFireDelay', 'autoCharge', 'autoAim', 'overtime', 'barrage', 'hitRange', 'allyInterval',
   'sword.center', 'sword.distance', 'sword.expand', 'sword.draw', 'sword.crush', 'sword.pressure',
   'sword.power', 'sword.halfWidth', 'sword.keep', 'sword.raidSwing', 'sword.raidShove',
   'archer.draw', 'archer.crush', 'archer.crit',
@@ -51,7 +53,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
   const c = data.classes;
   const v: Record<StatKey, number> = {
     chargeTime: c.common.chargeTime, sway: c.common.sway, flightSpeed: c.common.flightSpeed,
-    goldMult: c.common.goldMult, autoFire: 0, autoFireDelay: AUTO_FIRE_DELAY, autoCharge: AUTO_FIRE_RATIO, autoAim: 0, overtime: 0, barrage: 0,
+    goldMult: c.common.goldMult, autoFire: 0, autoFireDelay: AUTO_FIRE_DELAY, autoCharge: AUTO_FIRE_RATIO, autoAim: 0, overtime: 0, barrage: 0, hitRange: 1, allyInterval: data.balance.idle.interval,
     'sword.center': 0, 'sword.distance': 0, 'sword.expand': 0, 'sword.draw': 0, 'sword.crush': 0, 'sword.pressure': 0,
     'sword.power': c.sword.power, 'sword.halfWidth': c.sword.halfWidth, 'sword.keep': c.sword.keep,
     'sword.raidSwing': 0, 'sword.raidShove': 0, 'archer.raidBounce': 0, 'archer.raidRange': 1,
@@ -94,6 +96,9 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
 
   // 폭이 넓어지면 그만큼 많이 맞으므로, 하나에 쓰는 힘을 줄여 날아가는 거리를 지킨다(넓힌 만큼 더 잡는다)
   const ease = (base: number, now: number): number => Math.min(1, (base + BODY) / (now + BODY));
+  // 공용 공격 범위: 모든 영웅의 타격 폭(마법사는 폭발 반경도)에 곱한다
+  const reach = v.hitRange;
+  const swordWidth = v['sword.halfWidth'] * reach, arrowWidth = v['archer.halfWidth'] * reach;
 
   const cleaning = progress.cleanup.remaining > 0 ? progress.cleanup.classes : [];
   const unlocked: Record<ClassId, boolean> = {
@@ -109,17 +114,17 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     active, main,
     chargeTime: v.chargeTime, sway: v.sway, flightSpeed: v.flightSpeed, goldMult: v.goldMult,
     autoFire: v.autoFire > 0, autoFireDelay: Math.max(AUTO_FIRE_MIN_DELAY, v.autoFireDelay), overtime: v.overtime, barrage: v.barrage,
-    autoCharge: Math.min(1, Math.max(AUTO_FIRE_RATIO, v.autoCharge)), autoAim: v.autoAim > 0,
+    autoCharge: Math.min(1, Math.max(AUTO_FIRE_RATIO, v.autoCharge)), autoAim: v.autoAim > 0, allyInterval: Math.max(ALLY_MIN_INTERVAL, v.allyInterval),
     sword: { center: v['sword.center'], distance: v['sword.distance'], expand: v['sword.expand'], draw: v['sword.draw'], crush: v['sword.crush'], pressure: v['sword.pressure'],
-      power: v['sword.power'], halfWidth: v['sword.halfWidth'], keep: Math.min(SAVE_CAP, v['sword.keep']), ease: ease(c.sword.halfWidth, v['sword.halfWidth']),
+      power: v['sword.power'], halfWidth: swordWidth, keep: Math.min(SAVE_CAP, v['sword.keep']), ease: ease(c.sword.halfWidth, swordWidth),
       raidSwing: v['sword.raidSwing'], raidShove: v['sword.raidShove'] },
     archer: { draw: v['archer.draw'], crush: v['archer.crush'], crit: v['archer.crit'],
-      power: v['archer.power'], halfWidth: v['archer.halfWidth'], pierceKeep: Math.min(SAVE_CAP, v['archer.pierceKeep']), ease: ease(c.archer.halfWidth, v['archer.halfWidth']),
+      power: v['archer.power'], halfWidth: arrowWidth, pierceKeep: Math.min(SAVE_CAP, v['archer.pierceKeep']), ease: ease(c.archer.halfWidth, arrowWidth),
       raidBounce: v['archer.raidBounce'], raidRange: v['archer.raidRange'] },
     mage: { chain: v['mage.chain'], rim: v['mage.rim'], split: v['mage.split'], fragments: v['mage.fragments'], burn: v['mage.burn'],
-      power: v['mage.power'], halfWidth: v['mage.halfWidth'], radius: v['mage.radius'], cost: v['mage.cost'],
+      power: v['mage.power'], halfWidth: v['mage.halfWidth'] * reach, radius: v['mage.radius'] * reach, cost: v['mage.cost'],
       raidScorch: v['mage.raidScorch'], raidWildfire: v['mage.raidWildfire'] },
-    priest: { power: c.priest.power, halfWidth: c.priest.halfWidth,
+    priest: { power: c.priest.power, halfWidth: c.priest.halfWidth * reach,
       raidSlowRadius: v['priest.raidSlowRadius'], raidSlowFactor: v['priest.raidSlowFactor'], raidJudgment: v['priest.raidJudgment'] },
     bless: {
       power: v['bless.power'], speed: v['bless.speed'], range: v['bless.range'],

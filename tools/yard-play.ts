@@ -31,6 +31,12 @@ import { YardVisitors } from '../src/sim/yard-visitors';
 /** 본편 상수(src/game.ts·src/render/hero-pose.ts와 같은 값). */
 const LINGER_SECONDS = 1.3;
 const MAX_STEPS_PER_FRAME = 480;
+/** 본편 game.ts와 같다: 동료 공격은 동시에 여섯 판까지, 보통 몬스터·손님만 맞힌다. */
+const MAX_COMPANION_RUNS = 6;
+const ordinaryTarget = (m: Monster): boolean => !m.key.startsWith('landmark:') && !m.key.startsWith('wonder:')
+  && m.type !== 'demonLord' && m.type !== 'humanCastle' && m.type !== 'portal';
+/** 동료가 서성이는 마당 안 반지름(m). 화면이 없으니 이 원 위 아무 데서나 바깥으로 쏜다고 본다. */
+const COMPANION_RING = 6;
 const STRIKE_AT = 0.17;
 /** 본편 시작 자리: 북문 앞. */
 const HERO_X = 0, HERO_Y = 11.5;
@@ -107,6 +113,10 @@ export class YardPlay {
   readonly buckets: { manual: number; auto: number; gold: number }[] = [];
   readonly record: Input[] = [];
   private flying: Flying[] = [];
+  /** 동료 공격(본편 companionRuns): 처치 골드만 받고 정산(최고 기록·구역)은 없다. */
+  private companionRuns: { sim: RunSim; stepper: FixedStepper; realElapsed: number; stats: PartyStats }[] = [];
+  /** 동료의 서 있는 자리·방향. 플레이어 입력용 난수와 섞이지 않게 따로 둔다. */
+  private readonly companionRng: Rng;
   private shotNo = 0;
   private incomeClock = 0;
   private readonly rng: Rng;
@@ -125,6 +135,7 @@ export class YardPlay {
     if (opts.mix === false) this.world.mix = false;
     this.visitors = new YardVisitors(data, [], this.world, this.p.population);
     this.rng = new Rng(seed);
+    this.companionRng = new Rng(seed ^ 0x2c0f);
     this.flow = new GameFlow(data.balance, new Rng(seed ^ 0x51f7));
     this.companions = new CompanionSim(data);
     this.stats = computeStats(this.p, data);
@@ -155,14 +166,17 @@ export class YardPlay {
   }
 
   /** 본편과 같은 판(src/game.ts worldRun). */
-  private worldRun(launch: Launch, stats: PartyStats, members: ClassId[]): RunSim {
+  private worldRun(launch: Launch, stats: PartyStats, members: ClassId[], only?: (m: Monster) => boolean): RunSim {
     this.visitors.onAttack(launch.ox, launch.oy, launch.bearing);
     const taken = this.flying.flatMap((x) => x.sim.result().landmarksKilled);
     const progress = { ...this.p, landmarksDone: [...this.p.landmarksDone, ...taken] };
     const reach = 220;
     const half = shotCorridorHalf(this.data, stats, members);
-    const load = (from: number, until: number) => corridorMonsters(1, launch.ox, launch.oy, launch.bearing, this.data, progress,
-      from === 0 ? this.visitors.targets() : [], this.world, from, until, half);
+    const load = (from: number, until: number) => {
+      const ms = corridorMonsters(1, launch.ox, launch.oy, launch.bearing, this.data, progress,
+        from === 0 ? this.visitors.targets() : [], this.world, from, until, half);
+      return only ? ms.filter(only) : ms;
+    };
     const sim = new RunSim(this.data, stats, load(0, reach), launch, members);
     sim.stream(reach, load);
     return sim;
@@ -219,6 +233,29 @@ export class YardPlay {
     const stats = this.stats;
     const sim = this.worldRun(launch, stats, []);
     this.flying.push({ sim, stepper: new FixedStepper(1 / this.data.balance.simHz, MAX_STEPS_PER_FRAME), auto: !!launch.auto, realElapsed: 0, linger: 0, launch, stats });
+  }
+
+  /** 본편 companionAttack: 동료가 자동 발사와 같은 차지로 한 방을 날리고, 골드는 동료 몫(idle.rate)만 받는다. */
+  private companionAttack(cls: ClassId): void {
+    if (this.companionRuns.length >= MAX_COMPANION_RUNS) return;
+    const bearing = this.companionRng.range(-Math.PI, Math.PI);
+    const stats: PartyStats = { ...this.stats, main: cls, goldMult: this.stats.goldMult * this.data.balance.idle.rate };
+    const launch: Launch = { auto: true, ox: COMPANION_RING * Math.sin(bearing), oy: COMPANION_RING * Math.cos(bearing), bearing, chargeRatio: this.stats.autoCharge ?? AUTO_FIRE_RATIO, pitch: 0 };
+    const sim = this.worldRun(launch, stats, [], ordinaryTarget);
+    this.companionRuns.push({ sim, stepper: new FixedStepper(1 / this.data.balance.simHz, MAX_STEPS_PER_FRAME), realElapsed: 0, stats });
+  }
+
+  private companionRunsFrame(dt: number): void {
+    for (const x of [...this.companionRuns]) {
+      const sim = x.sim;
+      x.realElapsed += dt;
+      if (sim.finished) { this.companionRuns = this.companionRuns.filter((y) => y !== x); continue; }
+      const scale = timeScale(sim.leadDistance(), x.stats.flightSpeed, x.realElapsed, this.data.balance);
+      const n = x.stepper.advance(dt, scale);
+      for (let i = 0; i < n && !sim.finished; i++) for (const e of sim.step(x.stepper.step)) {
+        if (e.type === 'kill' || e.type === 'gems') this.earn('companion', e.gold);
+      }
+    }
   }
 
   /** 날아가는 공격(본편 stowedFrame). 마당·추적·결과 화면 어디서나 흐른다(트리 제외). */
@@ -278,6 +315,7 @@ export class YardPlay {
     }
     tickCooldowns(this.p, dt);
     this.flyingFrame(dt);
+    this.companionRunsFrame(dt);
     if (stepCleanup(this.p, dt).ended) this.refresh();
     return dt;
   }
@@ -314,7 +352,7 @@ export class YardPlay {
           this.refresh();
           continue;
         }
-        this.earn('companion', shot.gold);
+        this.companionAttack(shot.cls);
         this.mark('firstCompanionShot');
       }
     }
@@ -464,6 +502,7 @@ export class YardPlay {
       longestGap: { fromMin: +(this.longestGap.from / 60).toFixed(1), toMin: +(this.longestGap.to / 60).toFixed(1), minutes: +(this.longestGap.seconds / 60).toFixed(1), nextBuy: this.longestGap.cheapest },
       buckets: this.buckets.map((b, i) => ({ min: i * 10, manual: b.manual, auto: b.auto, goldPerMin: Math.round(b.gold / 10) })),
       population: { remaining: this.world.remaining, yard: this.visitors.count },
+      raids: this.events.filter((e) => e.type === 'raid').map((e) => (e.success ? 'O' : 'X')).join(''),
       last: { levels: Object.keys(this.p.levels).length, bestDistance: Math.round(this.p.bestDistance), landmarks: this.p.landmarksDone.length, relics: ownedRelics(this.p, this.data).length },
     };
   }

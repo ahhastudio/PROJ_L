@@ -88,7 +88,7 @@ describe('computeStats', () => {
     expect(s.bless!.power).toBeGreaterThan(2);
     expect(s.archer.pierceKeep).toBeLessThanOrEqual(0.95);
     expect(s.bless!.share).toBeLessThanOrEqual(1);
-    expect(s.autoFire).toBe(true);
+    expect(s.autoFire).toBe(false);
     expect(s.active).toEqual(['sword', 'archer', 'mage', 'priest']);
   });
 
