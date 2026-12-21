@@ -3,6 +3,7 @@ import { GAME_DATA } from '../../src/sim/data';
 import { corridorMonsters } from '../../src/sim/field';
 import { newProgress } from '../../src/sim/progress';
 import { RunSim } from '../../src/sim/run';
+import { monsterGold } from '../../src/sim/spawn';
 import { computeStats } from '../../src/sim/stats';
 
 /** 사방으로 막 쏜 24판의 평균 거리·처치·골드와, 가장 못 번 판의 골드. */
@@ -27,8 +28,8 @@ describe('아무 데나 막 쏴도 벌린다', () => {
     const r = spray({});
     // 강화 없는 검은 만충 한 발에 가까운 고블린 5마리쯤(검 기본 공격력 7)
     expect(r.kills).toBeGreaterThan(3);
-    // 가장 못 번 판도 기본 골드 × 들판 골드 배율의 1.9배 넘게 번다(배율 0.6일 때의 기준 1.15배와 같은 뜻)
-    expect(r.worst).toBeGreaterThan(1.9 * GAME_DATA.balance.baseGold * GAME_DATA.balance.field.gold);
+    // 가장 못 번 판도 집 근처 고블린 두 마리 값은 번다
+    expect(r.worst).toBeGreaterThanOrEqual(2 * monsterGold('goblin', GAME_DATA));
   });
   it('조금 크면 한 번에 수십 마리', () => {
     expect(spray({ sword_root: 10, sword_edge: 5 }).kills).toBeGreaterThan(40);

@@ -538,7 +538,7 @@ export class Game {
     this.worldMap.onAim = (x, y, name, hp, manual) => {
       if (this.flow.mode !== 'yard') return;
       this.closeMap();
-      this.tracked = undefined;
+      this.clearLock();
       this.pitch = 0;
       this.aim = this.viewBearing = normBearing(Math.atan2(x - this.x, y - this.y));
       this.hud.toast([tr(name), hp, manual && tr('Full charge or team attack')].filter(Boolean).join(' · '), manual || hp ? 2.6 : 1.25);

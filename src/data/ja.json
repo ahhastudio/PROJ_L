@@ -401,7 +401,7 @@
   "Fire & Forget": "撃ちっぱなし",
   "Move or press Fire to return to the yard. Your last shot keeps flying.": "移動か発射ボタンで庭に戻る。攻撃はそのまま飛び続ける。",
   "Nap Shooting": "寝ながら発射",
-  "The hero naps, the attacks launch themselves. Fires automatically in the yard at 70% power.": "勇者はお昼寝。庭で威力70%の自動攻撃。",
+  "The hero naps, the attacks launch themselves. Fires automatically in the yard at 70% charge.": "勇者はお昼寝。庭でチャージ70%の自動攻撃。",
   "Snooze Button": "二度寝ボタン",
   "Deep Sleep": "熟睡",
   "Auto fire charges 10% more. At level 3 every auto shot is a full charge, but it still cannot claim relics or close rifts.": "自動攻撃のチャージ+10%。Lv.3で常に最大。自動では遺物取得も裂け目の封印もできない。",

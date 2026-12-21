@@ -249,8 +249,8 @@ export class YardVisitors {
     const type = worldId !== undefined && this.population ? this.population.species(worldId) : 'goblin';
     const def = this.data.monsters[type] ?? this.data.monsters.goblin;
     Object.assign(m, { type, height: def.height, radius: def.radius, demonic: def.demonic });
-    // 체력과 골드는 마당 경계 78m 기준으로 모두 같다. 포탈(9,630m)의 체력을 들고 오지 않고,
-    // 어디서 걸어왔든, 저장을 다시 읽어도 값이 같다(20m와의 차이는 5% 남짓).
+    // 체력은 마당 경계 78m 기준으로 모두 같다. 포탈(9,630m)의 체력을 들고 오지 않고,
+    // 어디서 걸어왔든, 저장을 다시 읽어도 값이 같다(20m와의 차이는 5% 남짓). 골드는 거리와 무관하게 종마다 고정이다.
     const at = ARRIVAL_RANGE;
     m.hp = m.maxHp = monsterHp(type, at, this.data) * balance.field.hp;
     m.gold = monsterGold(type, this.data);

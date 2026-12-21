@@ -1,4 +1,4 @@
-import { chargeMult } from './aim';
+import { monsterGold } from './spawn';
 import { CLASS_ORDER } from './types';
 import type { ClassId, GameData, PartyStats } from './types';
 
@@ -8,14 +8,11 @@ export function companions(stats: PartyStats): ClassId[] {
 }
 
 /**
- * 동료의 공격 한 번이 버는 골드: 비차지 한 방에 딱 한 마리가 쓰러지는 거리의 몬스터 한 마리 골드.
- * hp·gold가 거리에 따라 e^(g·r)·e^(g·goldExponent·r)로 늘므로 그 거리의 골드 = baseGold × (한 방 ÷ baseHp)^goldExponent.
- * 최고 거리와 무관해 기록을 깨도 줄지 않는다. 관통·폭발·악마속성 배율 같은 직업의 성질은 넣지 않는다.
+ * 동료의 공격 한 번이 버는 골드: 집 근처 고블린 한 마리의 골드 × 골드 배율 × idle.rate.
+ * 몬스터 골드가 거리와 무관하므로 직업·위력·최고 거리에 따라 달라지지 않는다.
  */
-export function companionGold(cls: ClassId, stats: PartyStats, data: GameData): number {
-  const b = data.balance;
-  const hit = stats[cls].power * chargeMult(0, b);
-  return b.baseGold * (hit / b.baseHp) ** b.goldExponent * stats.goldMult * b.idle.rate;
+export function companionGold(stats: PartyStats, data: GameData): number {
+  return monsterGold('goblin', data) * stats.goldMult * data.balance.idle.rate;
 }
 
 /** 동료의 차례: 성직자(cls 'priest')는 공격이 아니라 주인공을 축복하러 오는 차례다(gold 0). */
@@ -71,7 +68,7 @@ export class CompanionSim {
       // 성직자는 쏘지 않고 bless.every마다 주인공에게 와서 축복한다(골드 없음)
       const priest = cls === 'priest';
       this.left[cls] += priest ? stats.bless?.every ?? this.data.balance.idle.interval : this.data.balance.idle.interval;
-      out.push({ cls, gold: priest ? 0 : companionGold(cls, stats, this.data) });
+      out.push({ cls, gold: priest ? 0 : companionGold(stats, this.data) });
     }
     return out;
   }
