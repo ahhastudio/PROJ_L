@@ -16,13 +16,15 @@ describe('fixed integer gold', () => {
   });
 
   it('a field goblin is worth 1 gold near home and far out in north, east and west', () => {
+    let both = 0;   // 가까운 띠와 먼 띠 모두에 고블린이 있던 방향의 수
     for (const deg of [0, 90, 270]) {
       const ms = corridorMonsters(5, 0, 0, rad(deg), data, newProgress()).filter((m) => m.type === 'goblin');
       const near = ms.filter((m) => m.d < 60 && m.d > 20);
       const far = ms.filter((m) => m.d > 1300 && m.d < 1500);
-      expect(near.length + far.length).toBeGreaterThan(0);
+      if (near.length && far.length) both++;
       for (const m of [...near, ...far]) expect(m.gold).toBe(1);
     }
+    expect(both).toBeGreaterThan(0);
   });
 
   it('a landmark monster is worth its gold field', () => {

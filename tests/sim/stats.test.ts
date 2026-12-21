@@ -13,7 +13,7 @@ const SYNTH: GameData = {
   nodes: [
     node('add5', [{ stat: 'sword.power', op: 'add', value: 5 }]),
     node('mul15', [{ stat: 'sword.power', op: 'mul', value: 1.5 }]),
-    node('set7', [{ stat: 'sword.power', op: 'set', value: 7 }], 1),
+    node('set9', [{ stat: 'sword.power', op: 'set', value: 9 }], 1),
     node('ua', [{ stat: 'unlock.archer', op: 'set', value: 1 }], 1),
     node('auto', [{ stat: 'autoFire', op: 'set', value: 1 }], 1),
   ],
@@ -36,13 +36,13 @@ describe('computeStats', () => {
 
   it('set은 add·mul 뒤에 적용된다', () => {
     const p = newProgress();
-    p.levels = { set7: 1, add5: 3, mul15: 2 };
-    expect(computeStats(p, SYNTH).sword.power).toBe(7);
+    p.levels = { set9: 1, add5: 3, mul15: 2 };
+    expect(computeStats(p, SYNTH).sword.power).toBe(9);
   });
 
   it('레벨 0 노드는 효과가 없다', () => {
     const p = newProgress();
-    p.levels = { add5: 0, set7: 0 };
+    p.levels = { add5: 0, set9: 0 };
     expect(computeStats(p, SYNTH).sword.power).toBe(7);
   });
 

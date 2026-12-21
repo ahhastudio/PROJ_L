@@ -67,8 +67,8 @@ const shapeOf = (svg: string): Path2D => new Path2D(/ d="([^"]+)"/.exec(svg)![1]
 export class WorldMap {
   readonly el = document.createElement('dialog');
   readonly density = new DensityMap();
-  /** Chest click: the game decides between archer lock-on and a quiet turn. */
-  /** Returns true when it handled the click; false falls back to onAim. */
+  /** Chest/landmark click: the game decides between archer lock-on and a quiet turn.
+   *  Returns true when it handled the click; false falls back to onAim. */
   onLock?: (x: number, y: number, id: string, kind: string) => boolean;
   onAim?: (x: number, y: number, name: string, hp?: string, manual?: boolean) => void;
   private readonly targets = document.createElement('div');

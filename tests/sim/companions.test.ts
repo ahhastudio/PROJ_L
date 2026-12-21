@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CompanionSim, companionGold, companions } from '../../src/sim/companions';
 import { GAME_DATA as D } from '../../src/sim/data';
 import { newProgress } from '../../src/sim/progress';
+import { monsterGold } from '../../src/sim/spawn';
 import { computeStats } from '../../src/sim/stats';
 import type { ClassId, PartyStats, Progress } from '../../src/sim/types';
 
@@ -19,30 +20,16 @@ describe('companions', () => {
 });
 
 describe('companionGold', () => {
-  it('비차지 한 방에 한 마리가 쓰러지는 거리의 골드 × 골드 배율 × rate', () => {
+  it('집 근처 고블린 한 마리의 골드 × 골드 배율 × rate', () => {
     const s = { ...stats(), goldMult: 2 };
-    const b = D.balance;
-    const hit = s.archer.power * b.minChargeMult;
-    const r = Math.log(hit / b.baseHp) / b.hpGrowthPerMeter;   // hp(r) = hit
-    const gold = b.baseGold * Math.exp(b.hpGrowthPerMeter * b.goldExponent * r);
-    expect(companionGold('archer', s, D)).toBeCloseTo(gold * 2 * I.rate, 9);
+    expect(companionGold(s, D)).toBeCloseTo(monsterGold('goblin', D) * 2 * I.rate, 9);
   });
 
-  it('직업마다 자기 위력을 쓰고, 업그레이드하면 는다', () => {
-    const s = stats();
-    expect(companionGold('priest', { ...s, priest: { ...s.priest, power: s.mage.power } }, D)).toBe(companionGold('mage', s, D));
-    const up = stats({ levels: { ...ALL, archer_power: 3 } });
-    expect(companionGold('archer', up, D)).toBeGreaterThan(companionGold('archer', s, D));
-  });
-
-  it('최고 거리 기록이 늘어도 줄지 않는다', () => {
-    let last = 0;
-    for (const best of [0, 100, 1000, 5000, 10000]) {
-      const g = companionGold('mage', stats({ bestDistance: best }), D);
-      expect(g).toBeGreaterThanOrEqual(last);
-      last = g;
-    }
-    expect(last).toBeGreaterThan(0);
+  it('직업·위력·최고 거리와 무관하다', () => {
+    const g = companionGold(stats(), D);
+    expect(g).toBeGreaterThan(0);
+    expect(companionGold(stats({ levels: { ...ALL, archer_power: 3 } }), D)).toBe(g);
+    for (const best of [0, 100, 1000, 5000, 10000]) expect(companionGold(stats({ bestDistance: best }), D)).toBe(g);
   });
 });
 
@@ -69,9 +56,9 @@ describe('CompanionSim', () => {
     for (let i = 0; i < 300; i++) expect(fresh.step(0.1, s, true).length).toBeLessThanOrEqual(1);
   });
 
-  it('한 발의 골드는 companionGold', () => {
+  it('한 발의 골드는 companionGold, 성직자는 0', () => {
     const s = stats();
-    for (const x of run(new CompanionSim(D), s, I.interval)) expect(x.gold).toBe(companionGold(x.cls, s, D));
+    for (const x of run(new CompanionSim(D), s, I.interval)) expect(x.gold).toBe(x.cls === 'priest' ? 0 : companionGold(s, D));
   });
 
   it('주인공을 바꾸면 옛 주인공이 쏘고 새 주인공은 멈춘다', () => {

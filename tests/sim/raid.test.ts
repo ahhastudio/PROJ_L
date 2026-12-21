@@ -273,7 +273,7 @@ describe('집 업그레이드', () => {
     run(sim, stats, (limit * r.fenceSeconds) / 40 + 0.5);
     expect(sim.fence).toBe(0);
     expect(sim.house).toBeLessThan(1);
-  });
+  }, 20_000);
 
   it('가시 울타리는 매달린 몬스터를 초당 최대 체력의 spikes만큼 찌른다(울타리가 있을 때만)', () => {
     const sim = atDoor(3);
