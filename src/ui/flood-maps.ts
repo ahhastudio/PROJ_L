@@ -80,13 +80,21 @@ function thumbnail(map: RaidMapDef, yard: number, region: typeof regions[number]
 
 export function showFloodMaps(parent: HTMLElement, data: GameData, count: number): void {
   const ko = navigator.language.startsWith('ko');
+  const url = new URL(location.href);
   const root = document.createElement('main');
   root.className = 'flood-maps';
   root.lang = ko ? 'ko' : 'en';
   document.title = 'Lazy Hero · Raid Maps';
   root.innerHTML = `<div class="fm-board">
     <header><div><b>RAID DEBUG</b><h1>${ko ? '습격 맵 선택' : 'Choose a battlefield'}</h1></div>
-      <strong>${count.toLocaleString(root.lang)} ${ko ? '마리' : 'incoming'}</strong>
+      <div class="fm-settings">
+        <fieldset>
+          <legend>${ko ? '영웅과 포탑' : 'Heroes & towers'}</legend>
+          <label><input type="radio" name="upgrades" value="base"><span>${ko ? '기본' : 'Standard'}</span></label>
+          <label><input type="radio" name="upgrades" value="max"><span>★ ${ko ? '풀 강화' : 'Max upgrades'}</span></label>
+        </fieldset>
+        <strong>${count.toLocaleString(root.lang)} ${ko ? '마리' : 'incoming'}</strong>
+      </div>
     </header>
     <div class="fm-regions"></div>
   </div>`;
@@ -107,9 +115,7 @@ export function showFloodMaps(parent: HTMLElement, data: GameData, count: number
         title.append(distance);
       }
       const link = document.createElement('a');
-      const url = new URL(location.href);
-      url.searchParams.set('map', id);
-      link.href = url.href;
+      link.dataset.map = id;
       const name = document.createElement('span');
       name.textContent = MAP_NAMES[id];
       link.append(canvas, name);
@@ -117,5 +123,23 @@ export function showFloodMaps(parent: HTMLElement, data: GameData, count: number
     }
     list.append(section);
   }
+  const setLinks = () => {
+    const target = new URL(url);
+    for (const link of list.querySelectorAll<HTMLAnchorElement>('a')) {
+      target.searchParams.set('map', link.dataset.map!);
+      link.href = target.href;
+    }
+  };
+  for (const input of root.querySelectorAll<HTMLInputElement>('input')) {
+    const max = input.value === 'max';
+    input.checked = max === (url.searchParams.get('max') === '1');
+    input.addEventListener('change', () => {
+      if (max) url.searchParams.set('max', '1');
+      else url.searchParams.delete('max');
+      history.replaceState(history.state, '', url);
+      setLinks();
+    });
+  }
+  setLinks();
   parent.replaceChildren(root);
 }
