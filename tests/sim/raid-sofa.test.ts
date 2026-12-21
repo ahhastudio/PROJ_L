@@ -190,9 +190,26 @@ describe('소파 바리케이드', () => {
     expect(mapX(false)).toHaveLength(4);
     expect(mapX(true)).toEqual(mapX(false));
   });
+  it('100m 밖에서도 소파가 차지한 칸과 실제로 막아 버린 길을 구분한다', () => {
+    const sim = raid('open');
+    sim.equip(['sofa'], { ...NONE, sofa: 1 });
+    expect(sim.placeAt('sofa', ...spot(sim, 1, 101), undefined, ahead(sim))).toBe(true);
+    expect(sim.placeAt('sofa', ...spot(sim, 17, 101), undefined, ahead(sim))).toBe(true);
+    const lane = raid('lane');
+    lane.equip(['sofa'], { ...NONE, sofa: 1 });
+    expect(lane.canPlace('sofa', ...spot(lane, 1, 101), undefined, ahead(lane))).toBe(false);
+  });
+
+  it('대열 속에 소파를 세워 몬스터를 가두지 않는다', () => {
+    const sim = raid('open');
+    sim.equip(['sofa'], { ...NONE, sofa: 1 });
+    const m = sim.monsters.find(m => !m.queued && Math.abs(sim.grid.local(m.wx, m.wy).x) < 90)!;
+    expect(sim.canPlace('sofa', m.wx, m.wy, undefined, ahead(sim))).toBe(false);
+  });
+
   it('놓을 자리가 하나도 없으면 소파는 아무 칸도 막지 않고, 벽도 그대로다', () => {
     // 집에서 떨어져야 하는 거리가 놓을 수 있는 구역보다 멀다: 어디에도 못 놓는다
-    const items = { ...data.balance.raid.items, sofa: { ...data.balance.raid.items.sofa, minHouse: r.placeRange + 10 } };
+    const items = { ...data.balance.raid.items, sofa: { ...data.balance.raid.items.sofa, minHouse: 500 } };
     const none = { ...D, balance: { ...data.balance, raid: { ...r, items } } };
     const make = () => new RaidSim(none, 0, 3, null, undefined, undefined, { map: 'pine_fork', count: 300 });
     const walls = [...make().grid.hp];

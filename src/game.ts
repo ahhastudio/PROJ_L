@@ -1,5 +1,5 @@
 import { clockSpec, fanSpec, pillowSpec, sprinklerSpec } from './sim/devices';
-import { FLOOD_HZ, HALF as RAID_HALF, type FloodSetup } from './sim/flood';
+import { FLOOD_HZ, floodLevels, HALF as RAID_HALF, type FloodSetup } from './sim/flood';
 import { setLanguage, tr } from './i18n';
 // 게임 본체: 마당(걷기·조준·차지) → 판(기술 비행, 고정 간격 진행) → 결과 → 스킬트리 → 마당, 그리고 마당 ↔ 스킬트리.
 // 결과를 닫을 때 습격 준비가 됐으면 습격(경고 → 마당에서 연사 → 습격 결과 → 스킬트리), 처음 마왕을 쓰러뜨린 판 뒤에는 엔딩.
@@ -57,7 +57,7 @@ import type { Comic } from './ui/comic';
 import { RaidOrder } from './ui/raid-order';
 import { RaidPlace } from './ui/raid-place';
 import { PlaceRing, type Arc } from './render/place-ring';
-import { bearingTo, handleSpot, spinBy } from './ui/raid-place-view';
+import { bearingTo, handleSpot, panAxis, spinBy } from './ui/raid-place-view';
 import { HordeView } from './render/horde-view';
 import { RaidItemsView } from './render/raid-items';
 import { RaidCombat, raidShot } from './render/raid-combat';
@@ -99,7 +99,8 @@ export interface GameOptions {
   shot: boolean;
   /** 메인 화면부터 시작한다 */
   title?: boolean;
-  /** 임시 습격(flood)을 동료·물건과 함께 배치 화면부터 시작한다 */
+  /** 임시 습격에서 영웅과 방어 물건을 최대로 강화한다. */
+  floodMax?: boolean;
   /** 임시 습격을 배치 화면부터: 물건 레벨(1~5). 0이면 곧바로 싸운다. */
   floodPlace?: number;
   /** ?show=raid uses a disposable save and jumps to the story. */
@@ -379,6 +380,8 @@ export class Game {
   private raidScale = 1;
   /** 습격 카메라가 따라가는 무리 앞머리 거리(m, 부드럽게) */
   private raidFront = 110;
+  /** 멀리 배치한 영웅과 장치까지 전투 화면에 담는 데 필요한 전경 비율 */
+  private raidExtent = 0;
   /** 습격 화면 확대(1 = 기본, 작을수록 가까이) */
   private raidZoom = 1;
   private readonly raidPivot = new THREE.Vector3();
@@ -476,9 +479,7 @@ export class Game {
     if (opts.flood) {
       this.progress.runs = 4 + opts.flood.variant;
       this.progress.foePending = opts.flood.foe;
-      Object.assign(this.progress.levels, { sword_wide: 2, common_charge: 5 });
-      const lv = opts.floodPlace;
-      if (lv) Object.assign(this.progress.levels, { archer_unlock: 1, archer_ricochet: 1, mage_unlock: 1, priest_unlock: 1, item_pillow: lv, item_clock: lv, item_fan: lv, item_sofa: lv, item_sprinkler: lv });
+      Object.assign(this.progress.levels, floodLevels(this.data, opts.floodPlace, opts.floodMax));
     }
     if (opts.fullTest) this.prepareFullTest();
     syncJournal(this.progress, this.data);
@@ -2098,6 +2099,8 @@ export class Game {
       this.input.resume();
       this.raidCamera();
     } else {
+      // 처음에는 기본 배치 지점을 확대한다. 전방에 저장된 배치가 있으면 전장을 먼저 보여 준다.
+      if (!this.raidExtent) this.focusDeployment();
       const who = (): Placeable[] => [...this.stats.active, ...this.ownedItems()];
       const save = () => { p.raidLayouts[sim.mapId] = sim.layout(); saveProgress(this.kv, p); };
       const hover = (key: Placeable | null, x: number, y: number) => {
@@ -2111,7 +2114,6 @@ export class Game {
         const arc = this.arcOf(sim, key, g.x, g.y, facing);
         this.placeRing.show(g.x, g.y, arc ? .001 : this.reachOf(key), ok);
         this.placeRing.preview(arc, ok);
-        this.placeRing.showZone(this.data.balance.raid.placeRange);
       };
       this.raidPlace.open({
         hover,
@@ -2138,8 +2140,30 @@ export class Game {
             hover(key, h.x, h.y);
           } else if (sim.turn(key, spinBy(sim.facingOf(key), steps))) { this.placeParty(); save(); }
         },
+        pan: (x0, y0, x1, y1) => {
+          if (this.raidZoom >= 1 || clock.phase !== 'place') return;
+          // 드래그한 땅이 포인터를 따라가도록 실제 카메라로 두 지점을 역투영한다.
+          const from = this.groundAt(x0, y0), to = this.groundAt(x1, y1);
+          if (!from || !to) return;
+          const grid = sim.grid, half = grid.depth / 2;
+          const center = half - (this.data.balance.yardRadius - 2.5);
+          const pivot = grid.local(this.raidPivot.x, -this.raidPivot.z);
+          const delta = grid.local(from.x - to.x, from.y - to.y);
+          const target = grid.world(
+            panAxis(pivot.x, delta.x, this.raidZoom, RAID_HALF),
+            center + panAxis(pivot.d - center, delta.d, this.raidZoom, half),
+          );
+          this.raidPivot.set(target.wx, 0, -target.wy);
+          this.raidCamera();
+        },
+        zoom: key => {
+          if (this.raidZoom < 1) this.raidZoom = 1;
+          else this.focusDeployment(key);
+          this.placeRing.hide();
+          this.raidCamera();
+        },
         start: () => clock.ready(),
-      }, sim.mapId, sim.monsters.length, sim.grid.side);
+      }, sim.mapId, sim.monsters.length, sim.grid.side, this.opts.floodMax);
       this.raidCamera();
     }
   }
@@ -2154,6 +2178,13 @@ export class Game {
     this.party.setPose(this.x, this.y, this.aim);
     this.party.setPosts(new Map(CLASS_ORDER.map((c) => [c, { ...sim.positionOf(c), facing: sim.facingOf(c) }])), sim.bearing);
     const owned = this.ownedItems(), items = this.data.balance.raid.items;
+    this.raidExtent = 0;
+    for (const key of [...this.stats.active, ...owned]) {
+      const at = sim.positionOf(key), { x, d } = sim.grid.local(at.x, at.y);
+      const across = (Math.abs(x) - 40) / (RAID_HALF - 40);
+      const ahead = (d - 70) / (sim.grid.depth - 70);
+      this.raidExtent = Math.min(1, Math.max(this.raidExtent, across, ahead));
+    }
     this.raidItems.keep(owned);
     for (const key of owned) {
       const at = sim.positionOf(key), facing = sim.facingOf(key), item = itemOf(key);
@@ -2178,9 +2209,10 @@ export class Game {
       const color = this.arcColor.set(this.data.balance.spectacle.colors[cls]).getHex();
       // 성직자는 쏘지 않고 둘레를 느리게 한다
       if (cls === 'priest') return { key, kind: 'cone', x, y, facing, half: Math.PI, range: priestZone(this.stats, this.data).radius, color };
-      // 포탑처럼 바라보는 쪽으로만 곧게 쏜다: 벽 앞까지, 기술 폭만큼(궁수는 얇은 한 줄)
+      if (cls === 'archer') return { key, kind: 'laser', path: sim.archerPath(x, y, facing, this.stats), color: 0xafff87 };
+      // 검사와 마법사는 벽 앞까지 기술 폭만큼 표시한다.
       const reach = Math.min(companionRange(cls, this.stats, this.data), sim.shotLimit(x, y, facing));
-      const width = cls === 'archer' ? .6 : 2 * skillReach(cls, this.stats);
+      const width = 2 * skillReach(cls, this.stats);
       return { key, kind: 'bar', x: x + Math.sin(facing) * reach / 2, y: y + Math.cos(facing) * reach / 2, along: facing, length: reach, width, color };
     }
     if (item === 'fan') return { key, kind: 'cone', x, y, facing, half: r.items.fan.half, range: this.reachOf(key), color: 0x9fe6ff };
@@ -2205,13 +2237,31 @@ export class Game {
     this.raidPlace.close();
     this.placeRing.clear();
     this.hovering = null;
+    this.raidZoom = 1;
     this.input.resume();
     this.hud.alert(this.raid!.sim.foe ? FOE_ALERT[this.raid!.sim.foe] : 'DEFEND THE HOUSE!');
     this.input.setTouchButtons({ fire: false, tree: false });
     this.raidCamera();
   }
 
-  /** 습격 카메라: 위에서 내려다보는 고정 시점. 집이 화면 아래, 떼가 오는 쪽이 위다(조준해도 돌지 않는다). */
+  /** 집과 맵 끝에 조작 여백을 남기는 전장 전체 보기의 세로 반폭(m) */
+  private fieldHalfHeight(depth: number): number {
+    return Math.max(RAID_HALF + 26, (depth / 2 + 26) / this.stage.camera.aspect);
+  }
+
+  /** 전장 전체에서 선택한 영웅이나 집 앞 기본 배치 지점을 중심으로 당긴다. */
+  private focusDeployment(key?: Placeable | null): void {
+    const sim = this.raid!.sim, grid = sim.grid;
+    const at = key && sim.positionOf(key);
+    const { x, d } = at ? grid.local(at.x, at.y) : { x: 0, d: 43 };
+    const half = this.fieldHalfHeight(grid.depth), aspect = this.stage.camera.aspect;
+    const z = Math.min(.4, THREE.MathUtils.clamp(54 * aspect, 44, 92) / (half * aspect));
+    const pivot = grid.world(x / (1-z), (d - grid.depth / 2 * z) / (1-z) - (this.data.balance.yardRadius - 2.5));
+    this.raidPivot.set(pivot.wx, 0, -pivot.wy);
+    this.raidZoom = z;
+  }
+
+  /** 배치 중에는 전장 전체, 전투 중에는 집과 선두를 기준으로 확대한다. */
   private raidCamera(dt = 0): void {
     const c = this.data.balance.raid.camera;
     const b = this.raid!.sim.bearing;
@@ -2232,7 +2282,10 @@ export class Game {
     const tan = Math.tan(this.data.balance.camera.fovYard * Math.PI / 360);
     // 동·서 전장은 진행축을 화면 가로에 맞춘다. 시선과 조준 모두 같은 세계 좌표를 쓴다.
     const acrossX = -side * fy, acrossY = side * fx;
-    if (side) {
+    const clock = this.raid!.clock;
+    const placing = clock.phase === 'overview' || clock.phase === 'place';
+    const field = placing ? 1 : this.raidExtent;
+    if (field < 1 && side) {
       // 집을 화면 한쪽에 두고, 배치 구역과 선두 뒤의 대열까지 담는다.
       const half = Math.max(52 * aspect, 84 + (.6 * span - 50) * zoom) * z;
       const radius = half / (tan * aspect);
@@ -2241,7 +2294,7 @@ export class Game {
       this.poseEye.set(fx * look - acrossX * radius * .4, radius * Math.sqrt(.84), -fy * look + acrossY * radius * .4);
       this.rig.setStatic(this.poseEye, this.poseLook, fx * front, fy * front, true);
       this.rig.snap();
-    } else {
+    } else if (field < 1) {
       const up = c.up + ((48 + .95*span)*portrait - c.up)*zoom;
       const look = c.look + (4 + .42*span - c.look)*zoom;
       const eye = c.eye - 11*zoom;
@@ -2276,20 +2329,19 @@ export class Game {
         pose(hi);
       }
     }
-    if (this.raidZoom < 1) {
-      this.poseLook.lerp(this.raidPivot, 1 - this.raidZoom);
-      this.poseEye.lerp(this.raidPivot, 1 - this.raidZoom);
-      this.rig.setStatic(this.poseEye, this.poseLook, fx * front, fy * front, true);
-      this.rig.snap();
-    }
-    // 실제 배치 시점에서 전경까지 보간한다. 좌우 반전과 침공 방향도 전투와 같다.
-    const overview = this.raid!.clock.overview;
-    if (overview > 0) {
-      const height = Math.max(RAID_HALF + 18, (depth / 2 + 18) / aspect) / tan;
-      const center = depth / 2 - front - 8;
-      this.poseLook.lerp(this.padAt.set(fx*center, 0, -fy*center), overview);
+    if (field > 0) {
+      const height = this.fieldHalfHeight(depth) / tan * z;
+      const center = depth / 2 - front;
       const backX = side ? acrossX : fx, backY = side ? acrossY : fy;
-      this.poseEye.lerp(this.padAt.set(fx*center - backX*18, height, -fy*center + backY*18), overview);
+      this.poseLook.lerp(this.padAt.set(fx*center, 0, -fy*center), field);
+      this.poseEye.lerp(this.padAt.set(fx*center - backX*18, height, -fy*center + backY*18), field);
+    }
+    const focus = (1 - clock.overview) * Math.max(0, 1 - this.raidZoom);
+    if (focus > 0) {
+      this.poseLook.lerp(this.raidPivot, focus);
+      this.poseEye.lerp(this.raidPivot, focus);
+    }
+    if (field > 0 || focus > 0) {
       this.rig.setStatic(this.poseEye, this.poseLook, fx * front, fy * front, true);
       this.rig.snap();
     }
@@ -2299,7 +2351,8 @@ export class Game {
   private bindRaidZoom(): void {
     const on = () => this.flow.mode === 'raid' && !!this.raid && this.raid.clock.phase !== 'overview' && !this.worldMap.isOpen && !this.codex.isOpen;
     const set = (zoom: number, x: number, y: number) => {
-      const z = Math.min(RAID_ZOOM_MAX, Math.max(RAID_ZOOM_MIN, zoom));
+      const placing = this.raid!.clock.phase === 'place';
+      const z = placing ? THREE.MathUtils.clamp(zoom, .06, 1) : THREE.MathUtils.clamp(zoom, RAID_ZOOM_MIN, RAID_ZOOM_MAX);
       const old = Math.min(1, this.raidZoom);
       if (z < old) {
         const at = this.groundAt(x, y);
@@ -2323,9 +2376,12 @@ export class Game {
     }, { passive: false });
     const spread = () => { const [a, b] = [...this.pinch.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
     window.addEventListener('pointerdown', e => {
-      if (e.pointerType !== 'touch' || !on()) return;
+      if (e.pointerType !== 'touch' || !on() || this.raidPlace.isManipulating) return;
       this.pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (this.pinch.size === 2) this.pinchDist = spread();
+      if (this.pinch.size === 2) {
+        this.pinchDist = spread();
+        this.raidPlace.cancelPan();
+      }
     });
     window.addEventListener('pointermove', e => {
       if (!this.pinch.has(e.pointerId)) return;
@@ -2341,7 +2397,7 @@ export class Game {
     window.addEventListener('pointercancel', up);
   }
 
-  /** 배치 한 프레임: 싸울 때와 같은 시점에서 영웅·물건 단추를 선 자리 위에 맞춘다. */
+  /** 배치 중 유닛의 발밑과 조준 손잡이를 화면에 투영한다. */
   private placeFrame(r: RaidState): void {
     this.raidCamera();
     const cam = this.stage.camera;
@@ -2355,11 +2411,13 @@ export class Game {
       return { x: (v.x * 0.5 + 0.5) * w, y: (0.5 - v.y * 0.5) * h };
     };
     this.raidPlace.update({
-      seconds: r.clock.placeLeft, main: this.stats.main,
+      seconds: r.clock.placeLeft, main: this.stats.main, zoom: this.raidZoom,
       units: who.map(key => {
         const p = r.sim.positionOf(key), spot = screen(p);
         if (!hasFacing(key) || key === this.stats.main) return { key, ...spot };
-        const facing = r.sim.facingOf(key), arc = this.arcOf(r.sim, key, p.x, p.y, facing);
+        // 궁수를 옮기는 동안에는 새 자리의 반사 경로만 표시한다.
+        const facing = r.sim.facingOf(key);
+        const arc = key === 'archer' && this.hovering?.key === key ? null : this.arcOf(r.sim, key, p.x, p.y, facing);
         if (arc) arcs.push(arc);
         return { key, ...spot, handle: screen(handleSpot(p, facing)) };
       }),

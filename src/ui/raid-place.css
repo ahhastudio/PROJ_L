@@ -4,7 +4,35 @@
 .place button { pointer-events: auto; font: inherit; color: inherit; text-shadow: inherit; cursor: pointer; }
 .place-head { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); text-align: center; width: max-content; max-width: 92vw; padding: 10px 18px; border-radius: 10px; background: rgba(10, 14, 24, 0.72); }
 .place-sub { margin-top: 2px; font-size: 14px; opacity: 0.9; }
-.place-pad { position: absolute; left: 0; top: 0; width: 60px; height: 60px; padding: 0; border-radius: 50%; border: 2px dashed rgba(255, 255, 255, 0.75); background: rgba(10, 14, 24, 0.5); }
+.place-dock {
+  position:absolute; z-index:3; left:max(14px,env(safe-area-inset-left)); bottom:max(14px,env(safe-area-inset-bottom));
+  display:flex; flex-wrap:wrap; align-items:center; gap:6px; width:max-content; max-width:calc(100% - max(260px,23vw));
+  padding:7px 9px; background:#201930e6; border:2px solid #0f0a18; border-radius:12px;
+  box-shadow:2px 3px #100d1b9e; pointer-events:auto; box-sizing:border-box; touch-action:none;
+  --pad:clamp(36px,4vw,52px);
+}
+.place-pad { position:relative; padding:0; flex:none; }
+.place .place-dock .place-pad { border:2px solid #170f20; border-bottom:4px solid var(--c); box-shadow:none; }
+.place .place-pad.item { width:calc(var(--pad)*.81); height:calc(var(--pad)*.81); }
+.place-pad[data-copy]::after {
+  content:attr(data-copy); position:absolute; right:0; bottom:-1px; background:var(--ink); color:#fff3d4;
+  padding:0 2px; border-top-left-radius:4px; font:900 10px/1 system-ui; text-shadow:none;
+}
+.place-pad.linked { outline:2px solid #ffe7a0; outline-offset:1px; }
+.place-spot {
+  position:absolute; left:0; top:0; width:var(--spot); height:var(--spot); border:none; padding:0;
+  border-radius:50%; background:none; touch-action:none;
+}
+.place .place-spot { cursor:grab; }
+.place-spot::before {
+  content:''; position:absolute; inset:5%; border:2px solid var(--c); border-radius:50%;
+  box-shadow:0 0 0 1px #20172b, inset 0 0 0 1px #20172b; opacity:.85;
+}
+.place-spot.item::before { opacity:0; }
+.place-spot:is(.linked,.picked,.held)::before { opacity:1; border-color:#fff394; outline:2px dashed #fff394; outline-offset:3px; }
+.place-spot.picked { z-index:1; }
+.place .place-spot.held { cursor:grabbing; }
+.place :is(.place-go,.place-map,.place-head) { z-index:4; }
 .place-pad span { display: block; width: 100%; height: 100%; }
 .place-pad .place-item { display: grid; place-items: center; }
 .place-pad .place-item svg { width: 70%; height: 70%; }
@@ -15,6 +43,8 @@
   display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%;
   border: 2px solid #ffffff80; background: #0a0e188f;
 }
+.place-zoom { top: calc(max(12px, env(safe-area-inset-top)) + 54px); }
+.place-zoom:not(.full) .plus { display: none; }
 .place-map svg { width: 26px; height: 26px; fill: currentColor; }
 
 body .place-pad { width:var(--pad,60px); height:var(--pad,60px); touch-action:none; user-select:none; }
@@ -24,19 +54,33 @@ body .place-pad { width:var(--pad,60px); height:var(--pad,60px); touch-action:no
 .place-pad:not(.filled)::after { content:'+'; font:900 22px/1 system-ui; color:#231836a3; }
 @media(max-width:500px) { body .place-head { left:10px; transform:none; max-width:calc(100vw - 98px); font-size:13px; } }
 
-/* 자유 배치: 고른 것이 있을 때만 땅이 누름을 받는다 */
-.place-ground { position: absolute; inset: 0; pointer-events: none; }
-.place-ground.on { pointer-events: auto; cursor: crosshair; }
-.place.moving .place-pad:not(.held):not(.picked) { opacity: .75; }
+/* 화면 이동과 배치는 같은 땅 위에서 누른 거리로 구분한다. */
+.place-ground { position:absolute; inset:0; pointer-events:auto; cursor:grab; touch-action:none; }
+.place-ground.full { cursor:default; }
+.place-ground.on { cursor:crosshair; }
+.place-ground.panning { cursor:grabbing; }
+.place.moving .place-pad:not(.held):not(.picked) { opacity:.75; }
 
-/* 조준 손잡이: 끌어서 바라보는 쪽을 돌린다 */
-.place-handle { position: absolute; left: 0; top: 0; width: calc(var(--pad, 60px) * .44); height: calc(var(--pad, 60px) * .44); padding: 0; border-radius: 50%; border: 2px solid #fff; background: var(--c); box-shadow: 0 1px 4px #000a; cursor: grab; touch-action: none; }
-.place-handle[hidden] { display: none; }
-.place-handle.held { cursor: grabbing; outline: 3px solid #ffe7a0; outline-offset: 2px; }
-.place-handle:hover, .place-handle:focus-visible { outline: 3px solid #ffe7a0; outline-offset: 2px; }
-.place.moving .place-handle { opacity: .5; }
-body .place-pad.item { width: calc(var(--pad, 60px) * .7); height: calc(var(--pad, 60px) * .7); }
-
+.place .place-handle {
+  position:absolute; z-index:2; left:0; top:0; width:30px; height:30px; padding:0; border-radius:50%;
+  border:2px solid #fff; background:var(--c); box-shadow:0 0 0 2px #211833,0 2px 4px #000a;
+  cursor:grab; touch-action:none;
+}
+.place-handle::after { content:'↻'; font:bold 21px/1 system-ui; color:#211833; text-shadow:none; }
+.place .place-handle.held { cursor:grabbing; }
+.place-handle:is(:hover,:focus-visible,.held) { outline:3px solid #ffe7a0; outline-offset:2px; }
+.place.overview :is(.place-ground,.place-dock,.place-spot) { display:none; }
+@media(max-width:1050px) {
+  .place-dock { --pad:clamp(34px,4vw,40px); gap:3px; padding:6px; max-width:calc(100% - 213px); left:9px; bottom:9px; }
+  .place:not(.overview) button.place-go { font-size:14px; right:12px; padding:.62em .86em; }
+  .place:not(.overview) .place-head { max-width:calc(100vw - 180px); font-size:14px; }
+  .place-pad[data-copy] .place-item svg { width:82%; height:82%; transform:translate(-1px,-1px); }
+}
+@media(max-width:570px) {
+  .place-dock { --pad:35px; gap:4px; left:8px; right:8px; width:auto; justify-content:center; max-width:none; padding:6px; }
+  .place:not(.overview) .place-head { left:9px; transform:none; top:12px; max-width:calc(100vw - 104px); font-size:13px; }
+  .place:not(.overview) button.place-go { top:128px; right:12px; bottom:auto; }
+}
 /* 전장 전경에서는 지도 위에 놓인 단추를 가리고 양 모서리에 정보와 다음 행동만 남긴다. */
 .place.overview :is(.place-map, .place-pad, .place-handle) { display:none; }
 .place.overview {

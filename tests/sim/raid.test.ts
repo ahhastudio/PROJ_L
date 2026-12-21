@@ -377,7 +377,7 @@ describe('습격 미로', () => {
 
 describe('자유 배치', () => {
   const at = (sim: RaidSim, x: number, d: number) => sim.grid.world(sim.grid.mirror ? -x : x, d);
-  it('집 둘레 placeRange 안의 빈 땅에만 놓고, 벽·먼 곳·집 안·다른 것 바로 옆은 거절한다', () => {
+  it('전장의 먼 빈 땅에 놓고, 벽·맵 밖·집 안·다른 것 바로 옆은 거절한다', () => {
     const sim = mk(0, 1, { map: 'pine_fork', bearing: 0, count: 10 });
     const g = sim.grid;
     const open = at(sim, 0, 40), wall = at(sim, 40, 40);
@@ -387,11 +387,23 @@ describe('자유 배치', () => {
     expect(sim.placeAt('archer', open.wx, open.wy, ['archer', 'mage'])).toBe(true);
     expect(sim.positionOf('archer')).toEqual({ x: open.wx, y: open.wy });
     expect(sim.placeAt('mage', wall.wx, wall.wy)).toBe(false);
-    const far = at(sim, 0, r.placeRange + 6);
-    expect(sim.placeAt('mage', far.wx, far.wy)).toBe(false);
+    const far = at(sim, 0, 110);
+    expect(sim.placeAt('mage', far.wx, far.wy)).toBe(true);
+    expect(sim.placeAt('mage', 0, g.depth + 1)).toBe(false);
+    expect(sim.placeAt('mage', NaN, 100)).toBe(false);
     expect(sim.placeAt('mage', 0, b.yardRadius - 1)).toBe(false);
     expect(sim.placeAt('mage', open.wx + 1, open.wy)).toBe(false);
     expect(sim.placeAt('mage', open.wx + 1, open.wy, ['mage', 'sword'])).toBe(true);
+  });
+
+  it.each(['pine_fork', 'maple_stream', 'snow_canyon'])('%s 전장 끝에 놓은 주인공과 장치의 자리를 뒤집힌 맵에서도 복원한다', map => {
+    const sim = mk(0, 1, { map, bearing: 0, count: 10 });
+    const d = sim.grid.depth - 12;
+    expect(sim.placeAt('sword', 21, d)).toBe(true);
+    expect(sim.placeAt('pillow', -37, d)).toBe(true);
+    const other = new RaidSim(data, 0, 2, null, sim.layout(), undefined, { map, bearing: 1.3, mirror: true, count: 10 });
+    expect(other.layout().sword).toEqual([21, d]);
+    expect(other.layout().pillow).toEqual([-37, d]);
   });
 
   it('기본 자리는 어느 맵·뒤집기에서도 놓을 수 있는 서로 떨어진 빈 땅이다', () => {
