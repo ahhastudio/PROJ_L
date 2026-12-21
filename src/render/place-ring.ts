@@ -1,5 +1,6 @@
 // 습격 배치 중 끌고 있는 영웅·물건의 발밑 원과 사거리 원. 놓을 수 있으면 밝은 초록, 없으면 붉은색.
 import * as THREE from 'three';
+import type { ArcherSegment } from '../sim/raid';
 import type { Stage } from './scene';
 
 /**
@@ -7,6 +8,7 @@ import type { Stage } from './scene';
  * keyhole: 가까운 원(near) + 바라보는 쪽 부채꼴(±half, range까지). cone: 부채꼴만. bar: 가로놓인 막대(along 방위로 length).
  */
 export type Arc =
+  | { key: string; kind: 'laser'; path: readonly ArcherSegment[]; color: number }
   | { key: string; kind: 'keyhole'; x: number; y: number; facing: number; near: number; half: number; range: number; color: number }
   | { key: string; kind: 'cone'; x: number; y: number; facing: number; half: number; range: number; color: number }
   | { key: string; kind: 'bar'; x: number; y: number; along: number; length: number; width: number; color: number };
@@ -27,6 +29,23 @@ function spoke(b: number, r0: number, r1: number, w: number): THREE.BufferGeomet
   g.setAttribute('position', new THREE.Float32BufferAttribute([0, 1, 2, 0, 2, 3].flatMap(i => [q[i][0], q[i][1], 0]), 3));
   return g;
 }
+// 두 겹으로 그려 잔디와 설원 양쪽에서 읽히게 한다. 원은 반사점, 꺾쇠는 진행 방향.
+function laserGeometry(path: readonly ArcherSegment[], outline: boolean): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const pad = outline ? .36 : 0;
+  for (const [i, { ox, oy, bearing, length }] of path.entries()) {
+    const dx = Math.sin(bearing), dy = Math.cos(bearing);
+    parts.push(spoke(bearing, 0, length, .52 + 2 * pad).translate(ox, oy, 0));
+    if (i > 0) parts.push(new THREE.RingGeometry(1.12 - pad, 1.88 + pad, 24).translate(ox, oy, 0));
+    for (let d = Math.min(15, length * .65); length > 7 && d < length - 2; d += 29) {
+      for (const angle of [-.7, .7]) {
+        parts.push(spoke(bearing + angle, -2.8 - pad, pad, .8 + 2 * pad).translate(ox + dx * d, oy + dy * d, 0));
+      }
+    }
+  }
+  return join(parts).rotateX(-Math.PI / 2);
+}
+
 /** 테두리 굵기(m) */
 const EDGE = .45;
 /**
@@ -34,6 +53,7 @@ const EDGE = .45;
  * 막대는 테두리 없이 속만.
  */
 function arcGeometry(a: Arc): { fill: THREE.BufferGeometry; edge: THREE.BufferGeometry | null } {
+  if (a.kind === 'laser') return { fill: laserGeometry(a.path, true), edge: laserGeometry(a.path, false) };
   if (a.kind === 'bar') return { fill: new THREE.PlaneGeometry(a.width, a.length).rotateX(-Math.PI / 2), edge: null };
   const start = Math.PI / 2 - a.half, sweep = a.half * 2, far = Math.max(a.kind === 'keyhole' ? a.near : 0, a.range);
   const rim = new THREE.RingGeometry(far - EDGE, far, 48, 1, start, sweep);
@@ -50,7 +70,12 @@ function arcGeometry(a: Arc): { fill: THREE.BufferGeometry; edge: THREE.BufferGe
     ]).rotateX(-Math.PI / 2),
   };
 }
-const arcShape = (a: Arc): string => a.kind === 'bar' ? `bar ${a.length} ${a.width}` : a.kind === 'cone' ? `cone ${a.half} ${a.range}` : `key ${a.near} ${a.half} ${a.range}`;
+function arcShape(a: Arc): string {
+  if (a.kind === 'laser') return 'laser ' + a.path.map(s => [s.ox, s.oy, s.bearing, s.length].join(',')).join(';');
+  if (a.kind === 'bar') return `bar ${a.length} ${a.width}`;
+  if (a.kind === 'cone') return `cone ${a.half} ${a.range}`;
+  return `key ${a.near} ${a.half} ${a.range}`;
+}
 
 const HOVER = '\0hover';
 
@@ -108,10 +133,21 @@ export class PlaceRing {
       e.shape = shape;
     }
     e.root.visible = true;
-    e.root.position.set(a.x, .11, -a.y);
-    e.root.rotation.y = -(a.kind === 'bar' ? a.along : a.facing);
+    // 반사점이 나무나 성벽에 가려지지 않도록 배치 중에만 경로를 위에 그린다.
+    const laser = a.kind === 'laser';
+    e.fill.material.depthTest = e.edge.material.depthTest = !laser;
+    if (laser) {
+      e.root.position.set(0, .11, 0);
+      e.root.rotation.y = 0;
+      order = 7;
+      fillOpacity = .85;
+      edgeOpacity = 1;
+    } else {
+      e.root.position.set(a.x, .11, -a.y);
+      e.root.rotation.y = -(a.kind === 'bar' ? a.along : a.facing);
+    }
     e.fill.renderOrder = order; e.edge.renderOrder = order + 1;
-    e.fill.material.color.setHex(a.color); e.edge.material.color.setHex(a.color);
+    e.fill.material.color.setHex(laser ? 0x103932 : a.color); e.edge.material.color.setHex(a.color);
     e.fill.material.opacity = fillOpacity; e.edge.material.opacity = edgeOpacity;
   }
 

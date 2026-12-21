@@ -2162,9 +2162,10 @@ export class Game {
       const color = this.arcColor.set(this.data.balance.spectacle.colors[cls]).getHex();
       // 성직자는 쏘지 않고 둘레를 느리게 한다
       if (cls === 'priest') return { key, kind: 'cone', x, y, facing, half: Math.PI, range: priestZone(this.stats, this.data).radius, color };
-      // 포탑처럼 바라보는 쪽으로만 곧게 쏜다: 벽 앞까지, 기술 폭만큼(궁수는 얇은 한 줄)
+      if (cls === 'archer') return { key, kind: 'laser', path: sim.archerPath(x, y, facing, this.stats), color: 0xafff87 };
+      // 검사와 마법사는 벽 앞까지 기술 폭만큼 표시한다.
       const reach = Math.min(companionRange(cls, this.stats, this.data), sim.shotLimit(x, y, facing));
-      const width = cls === 'archer' ? .6 : 2 * skillReach(cls, this.stats);
+      const width = 2 * skillReach(cls, this.stats);
       return { key, kind: 'bar', x: x + Math.sin(facing) * reach / 2, y: y + Math.cos(facing) * reach / 2, along: facing, length: reach, width, color };
     }
     if (item === 'fan') return { key, kind: 'cone', x, y, facing, half: r.items.fan.half, range: this.reachOf(key), color: 0x9fe6ff };
@@ -2364,7 +2365,9 @@ export class Game {
       units: who.map(key => {
         const p = r.sim.positionOf(key), spot = screen(p);
         if (!hasFacing(key) || key === this.stats.main) return { key, ...spot };
-        const facing = r.sim.facingOf(key), arc = this.arcOf(r.sim, key, p.x, p.y, facing);
+        // 궁수를 옮기는 동안에는 새 자리의 반사 경로만 표시한다.
+        const facing = r.sim.facingOf(key);
+        const arc = key === 'archer' && this.hovering?.key === key ? null : this.arcOf(r.sim, key, p.x, p.y, facing);
         if (arc) arcs.push(arc);
         return { key, ...spot, handle: screen(handleSpot(p, facing)) };
       }),

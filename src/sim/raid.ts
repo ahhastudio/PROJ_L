@@ -48,6 +48,8 @@ function known(key: Placeable): string {
 /** 날아가는 베개: (x,y)에서 (tx,ty)로 T초 */
 interface Pillow { tx: number; ty: number; t: number; T: number; }
 
+export interface ArcherSegment { ox: number; oy: number; bearing: number; length: number }
+
 interface Scheduled { cls: ShotClass; launch: Launch; stats: PartyStats; union?: UnionSpec; }
 
 /** index번째(0부터) 습격의 마릿수, 몇 마리 몫인지, 체력 배율, 갈래 수. 마지막 난이도 이후에도 물량과 체력이 늘어난다. */
@@ -854,24 +856,25 @@ export class RaidSim {
     return this.shotLimit(x, y, Math.atan2(dx, dy)) <= Math.hypot(dx, dy);
   }
 
-  /**
-   * Ricochet: a raid arrow that died on a wall face bounces off it if it has bounces and reach left.
-   * The bearing is mirrored across the crossed cell edge (reversed at a corner) and a new segment starts 0.05 m off the face.
-   * The total path stays within the original range. The wall is not carved at bounce points.
-   */
-  private bounce(p: Projectile, stats: PartyStats, ox: number, oy: number, from: number, out: SimEvent[]): boolean {
-    const used = p.bounces ?? 0;
-    if (used >= (stats.archer.raidBounce ?? 0) || p.power <= 0 || p.endD <= EPS) return false;
-    const left = this.shotRange(p) - p.d;
-    if (left <= 1) return false;
-    let end = -1;
-    for (let i = out.length - 1; i >= from; i--) {
-      const e = out[i];
-      if (e.type === 'projEnd' && e.projId === p.id) { end = i; break; }
+  /** 배치 시점의 지형에서 동료 궁수가 그릴 경로. 적의 체력이나 전투 중 벽 파괴는 예측하지 않는다. */
+  archerPath(ox: number, oy: number, bearing: number, stats: PartyStats): ArcherSegment[] {
+    const path: ArcherSegment[] = [];
+    let range = companionRange('archer', stats, this.data);
+    for (let left = stats.archer.raidBounce ?? 0; ; left--) {
+      const length = Math.min(range, this.shotLimit(ox, oy, bearing));
+      path.push({ ox, oy, bearing, length });
+      const next = this.reflect(ox, oy, bearing, length, range, left);
+      if (!next) return path;
+      ({ ox, oy, bearing, range } = next);
     }
-    if (end < 0) return false;
-    const g = this.grid, s = Math.sin(p.bearing), c = Math.cos(p.bearing);
-    const at = g.local(ox + s * p.d, oy + c * p.d), dir = g.local(s, c);
+  }
+
+  /** 벽에서 넘은 격자 축을 뒤집는다. 모서리에서는 양쪽 축을 뒤집고 벽에서 5cm 띄워 이어 간다. */
+  private reflect(ox: number, oy: number, bearing: number, length: number, range: number, bounces: number) {
+    const remaining = range - length;
+    if (bounces <= 0 || length <= EPS || remaining <= 1) return null;
+    const g = this.grid, s = Math.sin(bearing), c = Math.cos(bearing);
+    const at = g.local(ox + s * length, oy + c * length), dir = g.local(s, c);
     const e = 1e-4;
     const before = g.index(at.x - dir.x * e, at.d - dir.d * e), after = g.index(at.x + dir.x * e, at.d + dir.d * e);
     let flipX = before < 0 || after < 0 || g.x(before) !== g.x(after);
@@ -880,15 +883,29 @@ export class RaidSim {
     const nx = flipX ? -dir.x : dir.x, nd = flipD ? -dir.d : dir.d;
     const lx = at.x - (flipX ? Math.sign(dir.x) * .05 : 0), ld = at.d - (flipD ? Math.sign(dir.d) * .05 : 0);
     const o = g.world(lx, ld), v = g.world(nx, nd);
+    return { ox: o.wx, oy: o.wy, bearing: Math.atan2(v.wx, v.wy), range: remaining };
+  }
+
+  private bounce(p: Projectile, stats: PartyStats, ox: number, oy: number, from: number, out: SimEvent[]): boolean {
+    const used = p.bounces ?? 0;
+    if (p.power <= 0) return false;
+    const next = this.reflect(ox, oy, p.bearing, p.d, this.shotRange(p), (stats.archer.raidBounce ?? 0) - used);
+    if (!next) return false;
+    let end = -1;
+    for (let i = out.length - 1; i >= from; i--) {
+      const e = out[i];
+      if (e.type === 'projEnd' && e.projId === p.id) { end = i; break; }
+    }
+    if (end < 0) return false;
     out.splice(end, 1);
     p.h0 = projectileHeight(p, p.d);
-    p.ox = o.wx; p.oy = o.wy;
-    p.bearing = Math.atan2(v.wx, v.wy);
+    p.ox = next.ox; p.oy = next.oy;
+    p.bearing = next.bearing;
     p.d = 0; p.x = 0;
     if (p.lane !== undefined) p.lane = 0;
     p.endD = 0; p.endReason = null;
     p.alive = true;
-    this.reach.set(p.id, left);
+    this.reach.set(p.id, next.range);
     p.bounces = used + 1;
     return true;
   }
