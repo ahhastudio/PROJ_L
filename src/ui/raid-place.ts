@@ -1,27 +1,10 @@
 import { currentLanguage, tr, bindAria } from '../i18n';
 import './raid-place.css';
-import { itemOf } from '../sim/instances';
+import { copyOf, itemOf } from '../sim/instances';
 import type { ClassId, ItemId, Placeable } from '../sim/types';
 import { CLASS_LABEL, ICON } from './hud';
-import type { FLOOD_MAPS } from '../sim/flood';
+import { MAP_NAMES } from './raid-map-names';
 import { wheelTurn } from './raid-place-view';
-
-const MAP_NAMES: Record<typeof FLOOD_MAPS[number], string> = {
-  pine_fork: 'Pine Fork',
-  pine_ring: 'Pine Hollow',
-  maple_stream: 'Maple Creek',
-  maple_bends: 'Maple Bend',
-  snow_canyon: 'Frostbite Canyon',
-  snow_lake: 'Frozen Lake',
-  kingdom_gate3: 'Three Gates',
-  kingdom_gate5: 'Five Gates',
-  pine_comb: 'Pine Isles',
-  pine_trench: 'Splitwood Pass',
-  maple_moat: 'Three Bridges',
-  maple_horseshoe: 'Horseshoe Lake',
-  snow_pillars: 'Shattered Glacier',
-  snow_plaza: 'Snowfall Square',
-};
 
 /** 물건 그림(단추 안) */
 const ITEM_ICON: Record<ItemId, string> = {
@@ -32,8 +15,6 @@ const ITEM_ICON: Record<ItemId, string> = {
   sprinkler: '<svg viewBox="0 0 24 24"><path d="M12 21v-8" stroke="#6b5a45" stroke-width="2.4" stroke-linecap="round"/><rect x="7" y="19.5" width="10" height="2.5" rx="1.2" fill="#6b5a45"/><circle cx="12" cy="11.5" r="2.6" fill="#3f9fd0" stroke="#1f5f86" stroke-width="1.2"/><path d="M8.5 9.5C6 7 4.5 6.5 2.5 6.5M15.5 9.5C18 7 19.5 6.5 21.5 6.5M12 8V3M9.6 8.2C8.6 5.6 7.6 4.4 6 3.4M14.4 8.2c1-2.6 2-3.8 3.6-4.8" stroke="#3f9fd0" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>',
 };
 const ITEM_LABEL: Record<ItemId, string> = { pillow: 'Pillow Cannon', clock: 'Alarm Clock', fan: 'Electric Fan', sofa: 'Sofa Barricade', sprinkler: 'Sprinkler' };
-/** 물건 단추의 크기(영웅 단추에 대한 비) */
-const ITEM_PAD = .7;
 /** 놓인 것의 이름(영어 원문) */
 const labelOf = (k: Placeable): string => { const item = itemOf(k); return item ? ITEM_LABEL[item] : CLASS_LABEL[k as ClassId]; };
 
@@ -41,6 +22,7 @@ export interface PlaceView {
   /** 놓인 영웅·물건마다: 화면 위치(px, ui 기준). handle은 돌릴 수 있는 것의 조준 손잡이 자리. */
   units: readonly { key: Placeable; x: number; y: number; handle?: { x: number; y: number } }[];
   seconds: number;
+  zoom: number;
   main?: ClassId;
 }
 
@@ -53,23 +35,29 @@ export interface PlaceHandlers {
   turn(key: Placeable, x: number, y: number, done: boolean): void;
   /** 휠로 steps칸(한 칸 15도) 돌린다. */
   spin(key: Placeable, steps: number): void;
+  pan(x0: number, y0: number, x1: number, y1: number): void;
+  zoom(key: Placeable | null): void;
   start(): void;
 }
 
-/** 습격 전 배치 화면: 영웅·물건 단추를 끌어 집 둘레의 빈 땅 아무 데나 놓는다. 눌러서 고른 뒤 땅을 눌러도 된다. */
+/** 습격 전 배치 화면: 영웅·물건 단추를 끌어 전장의 빈 땅 아무 데나 놓는다. 눌러서 고른 뒤 땅을 눌러도 된다. */
 export class RaidPlace {
   private readonly root = document.createElement('div');
+  private readonly zoom = document.createElement('button');
   private readonly go = document.createElement('button');
   private readonly caption = document.createElement('span');
   private readonly ground = document.createElement('div');
+  private readonly dock = document.createElement('div');
+  private readonly spots = new Map<Placeable, HTMLButtonElement>();
+  private pan: { id: number; x: number; y: number; moved: boolean } | null = null;
   private readonly guide = document.createElement('strong');
   private readonly sub = document.createElement('div');
   private readonly units = new Map<Placeable, HTMLButtonElement>();
-  private view: PlaceView = { units: [], seconds: 0 };
+  private view: PlaceView = { units: [], seconds: 0, zoom: 1 };
   private picked: Placeable | null = null;
   private dragging: Placeable | null = null;
   private readonly handles = new Map<Placeable, HTMLButtonElement>();
-  private handlers: PlaceHandlers = { hover() {}, drop: () => false, turn() {}, spin() {}, start() {} };
+  private handlers: PlaceHandlers = { hover() {}, drop: () => false, turn() {}, spin() {}, pan() {}, zoom() {}, start() {} };
 
   constructor(parent: HTMLElement, private readonly colors: Record<ClassId, string>, onMap: () => void) {
     this.root.className = 'place';
@@ -79,16 +67,10 @@ export class RaidPlace {
     this.sub.className = 'place-sub';
     this.guide.className = 'place-guide';
     head.append(this.guide, this.sub);
-    // 고른 것이 있을 때만 땅을 눌러 놓는다
     this.ground.className = 'place-ground';
-    this.ground.addEventListener('pointermove', e => { if (this.picked) this.handlers.hover(this.picked, ...this.at(e)); });
-    this.ground.addEventListener('pointerup', e => {
-      if (!this.picked || !this.isOpen || this.root.inert) return;
-      this.handlers.drop(this.picked, ...this.at(e));
-      this.picked = null;
-      this.handlers.hover(null, 0, 0);
-    });
-    this.root.append(this.ground, head);
+    this.dock.className = 'place-dock';
+    this.bindGround();
+    this.root.append(this.ground, head, this.dock);
     const map = document.createElement('button');
     map.type = 'button';
     map.className = 'place-map';
@@ -96,6 +78,11 @@ export class RaidPlace {
     bindAria(map, 'World map');
     map.addEventListener('click', onMap);
     this.root.append(map);
+    this.zoom.type = 'button';
+    this.zoom.className = 'place-map place-zoom';
+    this.zoom.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10" cy="10" r="7.5"/><path d="m16 16 5 5M6.5 10h7"/><path class="plus" d="M10 6.5v7"/></g></svg>';
+    this.zoom.addEventListener('click', () => this.handlers.zoom(this.picked));
+    this.root.append(this.zoom);
     const go = this.go;
     go.type = 'button';
     go.className = 'place-go';
@@ -113,30 +100,102 @@ export class RaidPlace {
     return [e.clientX - r.left, e.clientY - r.top];
   }
 
+  get isManipulating(): boolean { return this.held.size > 0; }
+
+  cancelPan(): void {
+    const id = this.pan?.id;
+    this.pan = null;
+    this.ground.classList.remove('panning');
+    if (id !== undefined && this.ground.hasPointerCapture(id)) this.ground.releasePointerCapture(id);
+  }
+
+  /** 빈 땅을 누르면 배치, 끌면 선택을 유지한 채 전장만 이동한다. */
+  private bindGround(): void {
+    const ground = this.ground;
+    ground.addEventListener('pointerdown', e => {
+      if (!e.isPrimary || e.button !== 0 || this.isManipulating) return;
+      const [x, y] = this.at(e);
+      this.pan = { id: e.pointerId, x, y, moved: false };
+      ground.setPointerCapture(e.pointerId);
+    });
+    ground.addEventListener('pointermove', e => {
+      const [x, y] = this.at(e), pan = this.pan;
+      if (!pan) {
+        if (this.picked && !e.buttons) this.handlers.hover(this.picked, x, y);
+        return;
+      }
+      if (pan.id !== e.pointerId || (!pan.moved && Math.hypot(x - pan.x, y - pan.y) < 6)) return;
+      if (!pan.moved) {
+        pan.moved = true;
+        ground.classList.add('panning');
+        this.handlers.hover(null, 0, 0);
+      }
+      this.handlers.pan(pan.x, pan.y, x, y);
+      pan.x = x;
+      pan.y = y;
+    });
+    ground.addEventListener('pointerup', e => {
+      if (this.pan?.id !== e.pointerId) return;
+      const tap = !this.pan.moved;
+      this.cancelPan();
+      if (!tap || !this.picked || !this.isOpen || this.root.inert) return;
+      if (this.handlers.drop(this.picked, ...this.at(e))) this.picked = null;
+      this.handlers.hover(null, 0, 0);
+    });
+    ground.addEventListener('lostpointercapture', e => {
+      if (this.pan?.id === e.pointerId) this.cancelPan();
+    });
+    ground.addEventListener('pointerleave', () => {
+      if (this.picked) this.handlers.hover(null, 0, 0);
+    });
+  }
+
   private unit(key: Placeable): HTMLButtonElement {
     let b = this.units.get(key);
     if (b) return b;
     b = document.createElement('button');
     b.type = 'button';
     b.className = 'place-pad filled';
-    if (itemOf(key)) b.classList.add('item');
-    const face = document.createElement('span');
     const item = itemOf(key);
+    if (item) b.classList.add('item');
+    const face = document.createElement('span');
     face.className = item ? 'place-item' : `portrait portrait-${key}`;
     face.innerHTML = item ? ITEM_ICON[item] : '';
     b.append(face);
     b.setAttribute('aria-label', tr(labelOf(key)));
     b.style.setProperty('--c', item ? '#c9a46a' : this.colors[key as ClassId]);
-    // 끌어 놓기. 거의 안 움직였으면 고르기(다음에 누른 땅에 놓는다).
+    this.units.set(key, b);
+    this.dock.append(b);
+    const spot = document.createElement('button');
+    spot.type = 'button';
+    spot.className = 'place-spot' + (item ? ' item' : '');
+    spot.tabIndex = -1;
+    spot.setAttribute('aria-label', tr(labelOf(key)));
+    spot.style.setProperty('--c', item ? '#ffe79b' : this.colors[key as ClassId]);
+    this.spots.set(key, spot);
+    this.root.append(spot);
+    this.bindUnit(key, b);
+    this.bindUnit(key, spot);
+    return b;
+  }
+
+  /** 하단 단추와 전장의 실제 유닛에서 같은 동작으로 배치한다. */
+  private bindUnit(key: Placeable, b: HTMLButtonElement): void {
+    const mark = (on: boolean) => {
+      this.spots.get(key)!.classList.toggle('linked', on);
+      this.units.get(key)!.classList.toggle('linked', on);
+    };
+    b.addEventListener('pointerenter', () => mark(true));
+    b.addEventListener('pointerleave', () => mark(false));
     let pointer: number | undefined, sx = 0, sy = 0, moved = false;
     b.addEventListener('pointerdown', e => {
       if (!e.isPrimary || e.button !== 0) return;
       pointer = e.pointerId;
-      b!.setPointerCapture(pointer);
+      b.setPointerCapture(pointer);
       this.held.add(pointer);
       [sx, sy] = this.at(e);
       moved = false;
-      b!.classList.add('held');
+      b.classList.add('held');
     });
     b.addEventListener('pointermove', e => {
       if (pointer !== e.pointerId || !this.isOpen || this.root.inert) return;
@@ -145,14 +204,12 @@ export class RaidPlace {
       moved = true;
       this.dragging = key;
       this.picked = null;
-      // 손가락·커서 위로 띄워 발밑 원이 보이게 한다
-      this.move(b!, x, y - this.size * .9);
       this.handlers.hover(key, x, y);
     });
     b.addEventListener('lostpointercapture', e => {
       this.held.delete(e.pointerId);
       pointer = undefined;
-      b!.classList.remove('held');
+      b.classList.remove('held');
       // 끌기가 끊기면(시스템 제스처·창 전환·배치 끝) 단추는 제자리로, 원은 걷는다
       if (this.dragging === key) {
         this.dragging = null;
@@ -162,16 +219,15 @@ export class RaidPlace {
     });
     b.addEventListener('pointerup', e => {
       if (pointer !== e.pointerId || !this.isOpen || this.root.inert) return;
-      if (moved) this.handlers.drop(key, ...this.at(e));
+      if (moved) {
+        const under = document.elementFromPoint(e.clientX, e.clientY);
+        if (under && !under.closest('.place-dock, .place-go, .place-map')) this.handlers.drop(key, ...this.at(e));
+      }
       else this.picked = this.picked === key ? null : key;
       this.dragging = null;
-      this.handlers.hover(this.picked, sx, sy);
-      if (!this.picked) this.handlers.hover(null, 0, 0);
+      this.handlers.hover(null, 0, 0);
     });
     b.addEventListener('click', e => { if (!e.detail) this.picked = this.picked === key ? null : key; });
-    this.units.set(key, b);
-    this.root.append(b);
-    return b;
   }
 
   /** 조준 손잡이: 끌면 그쪽을 본다 */
@@ -189,12 +245,12 @@ export class RaidPlace {
     b.addEventListener('pointerdown', e => {
       if (!e.isPrimary || e.button !== 0) return;
       pointer = e.pointerId;
-      b!.setPointerCapture(pointer);
+      b.setPointerCapture(pointer);
       this.held.add(pointer);
       // 고르던 것은 내려놓는다(땅의 미리보기도 걷는다)
       this.picked = null;
       this.handlers.hover(null, 0, 0);
-      b!.classList.add('held');
+      b.classList.add('held');
     });
     b.addEventListener('pointermove', e => {
       if (pointer !== e.pointerId || !this.isOpen || this.root.inert) return;
@@ -209,7 +265,7 @@ export class RaidPlace {
     b.addEventListener('lostpointercapture', e => {
       this.held.delete(e.pointerId);
       pointer = undefined;
-      b!.classList.remove('held');
+      b.classList.remove('held');
       // 끌기가 끊겼다(시스템 제스처·창 전환·배치 끝): 돌려 둔 데까지는 저장한다
       if (last) this.handlers.turn(key, ...last, true);
       last = null;
@@ -224,7 +280,7 @@ export class RaidPlace {
     if (!this.isOpen || this.root.inert) return false;
     let key = this.dragging ?? this.picked;
     if (!key && e.target instanceof Node) {
-      for (const m of [this.units, this.handles]) for (const [k, b] of m) if (b.contains(e.target)) key = k;
+      for (const m of [this.units, this.spots, this.handles]) for (const [k, b] of m) if (b.contains(e.target)) key = k;
     }
     if (!key || !this.turnable.has(key)) return false;
     // 줄 단위로 알려 주는 휠은 한 줄을 한 칸의 1/3로 본다. 굴림이 끊겼다 이어지면 모아 둔 것은 버린다.
@@ -239,24 +295,23 @@ export class RaidPlace {
   private wheelAt = 0;
   private turnable = new Set<Placeable>();
 
-  private size = 52;
+  private size = 36;
   private move(b: HTMLElement, x: number, y: number): void {
-    // 물건 단추는 영웅보다 작다(복사본이 많아 화면을 덜 가리게)
-    const size = this.size * (b.classList.contains('item') ? ITEM_PAD : 1);
+    const size = this.size;
     b.style.transform = `translate(${(x - size / 2).toFixed(1)}px, ${(y - size / 2).toFixed(1)}px)`;
   }
 
-  setPaused(paused: boolean): void { this.root.inert = paused; }
+  setPaused(paused: boolean): void { this.root.inert = paused; if (paused) this.cancelPan(); }
 
   get isOpen(): boolean { return !this.root.hidden; }
 
-  open(handlers: PlaceHandlers, mapId: string, count: number, side: -1 | 0 | 1 = 0): void {
+  open(handlers: PlaceHandlers, mapId: string, count: number, side: -1 | 0 | 1 = 0, max = false): void {
     this.root.classList.add('overview');
     this.root.classList.toggle('wide', side !== 0);
     this.root.style.opacity = '';
     this.root.classList.remove('moving', 'urgent');
     this.ground.classList.remove('on');
-    this.guide.textContent = tr(MAP_NAMES[mapId as keyof typeof MAP_NAMES] ?? mapId);
+    this.guide.textContent = (max ? 'MAX · ' : '') + tr(MAP_NAMES[mapId as keyof typeof MAP_NAMES] ?? mapId);
     this.sub.textContent = tr('{0} incoming', count.toLocaleString(currentLanguage()));
     this.caption.textContent = tr('Deploy');
     bindAria(this.go, 'Deploy');
@@ -266,8 +321,9 @@ export class RaidPlace {
   }
 
   close(): void {
+    this.cancelPan();
     this.root.hidden = true;
-    for (const b of [...this.units.values(), ...this.handles.values()]) for (const id of [...this.held]) if (b.hasPointerCapture(id)) b.releasePointerCapture(id);
+    for (const b of [...this.units.values(), ...this.spots.values(), ...this.handles.values()]) for (const id of [...this.held]) if (b.hasPointerCapture(id)) b.releasePointerCapture(id);
     this.held.clear();
     this.picked = this.dragging = null;
     this.handlers.hover(null, 0, 0);
@@ -287,33 +343,50 @@ export class RaidPlace {
       this.caption.textContent = tr('Start battle');
       bindAria(this.go, 'Start battle');
     }
+    const full = v.zoom === 1;
+    if ((this.view.zoom === 1) !== full || !this.zoom.hasAttribute('aria-label')) {
+      this.zoom.classList.toggle('full', full);
+      bindAria(this.zoom, full ? 'Zoom in' : 'Zoom out');
+      this.zoom.title = tr(full ? 'Zoom in' : 'Zoom out');
+    }
     this.view = v;
     const picked = this.picked ?? this.dragging;
-    const prompt = picked ? tr('{0} · Choose a spot', tr(labelOf(picked))) : tr('Drag a hero onto open ground');
+    const prompt = picked ? tr('{0} · Choose a spot', tr(labelOf(picked))) : tr('Drag units to deploy · Drag ground to pan');
     if (this.guide.textContent !== prompt) this.guide.textContent = prompt;
     this.root.classList.toggle('moving', !!picked);
     this.ground.classList.toggle('on', !!this.picked);
+    this.ground.classList.toggle('full', full);
     this.root.classList.toggle('urgent', v.seconds <= 5);
     const text = `${Math.ceil(v.seconds)}s`;
     if (this.sub.textContent !== text) this.sub.textContent = text;
     const h = this.root.clientHeight;
-    this.size = Math.min(56, Math.max(38, Math.floor(h * .085)));
-    this.root.style.setProperty('--pad', this.size + 'px');
+    this.size = Math.min(44, Math.max(18, Math.round(h * .016 / v.zoom)));
+    this.root.style.setProperty('--spot', this.size + 'px');
     const shown = new Set(v.units.map(u => u.key));
-    for (const [k, b] of this.units) b.hidden = !shown.has(k);
+    for (const [k, b] of this.units) b.hidden = this.spots.get(k)!.hidden = !shown.has(k);
     this.turnable = new Set(v.units.filter(u => u.handle).map(u => u.key));
-    for (const [k, b] of this.handles) b.hidden = !this.turnable.has(k) || this.dragging === k;
+    for (const [k, b] of this.handles) if (!this.turnable.has(k)) b.hidden = true;
     for (const u of v.units) {
       const b = this.unit(u.key);
       b.hidden = false;
-      if (this.dragging !== u.key) this.move(b, u.x, u.y);
+      const spot = this.spots.get(u.key)!;
+      this.move(spot, u.x, u.y);
+      spot.classList.toggle('picked', u.key === picked);
+      const item = itemOf(u.key);
+      if (item && shown.has(item + ':1')) {
+        const copy = String(copyOf(u.key) + 1);
+        if (b.dataset.copy !== copy) b.dataset.copy = copy;
+      } else if (b.dataset.copy) delete b.dataset.copy;
       b.classList.toggle('leader', u.key === v.main);
-      b.classList.toggle('picked', u.key === this.picked);
+      b.classList.toggle('picked', u.key === picked);
       b.setAttribute('aria-pressed', String(u.key === this.picked));
       if (!u.handle) continue;
-      const hd = this.handle(u.key), hs = this.size * .44;
-      hd.hidden = this.dragging === u.key;
-      hd.style.transform = `translate(${(u.handle.x - hs / 2).toFixed(1)}px, ${(u.handle.y - hs / 2).toFixed(1)}px)`;
+      const hd = this.handle(u.key);
+      hd.hidden = this.picked !== u.key && !hd.classList.contains('held');
+      // 확대율이 바뀌어도 손잡이가 유닛과 겹치거나 화면 멀리 나가지 않게 한다.
+      const dx = u.handle.x - u.x, dy = u.handle.y - u.y;
+      const d = Math.max(.01, Math.hypot(dx, dy)), k = Math.min(76, Math.max(42, d)) / d;
+      hd.style.transform = `translate(${u.x + dx * k}px, ${u.y + dy * k}px) translate(-50%, -50%)`;
     }
   }
 

@@ -1011,7 +1011,7 @@ async function deployRaid(ctx: ScenarioCtx): Promise<DebugState> {
 async function placeParty(ctx: ScenarioCtx): Promise<void> {
   const { page } = ctx;
   await frames(ctx, 2);
-  const pads = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.place-pad')].filter((e) => !e.hidden)
+  const pads = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.place-spot')].filter((e) => !e.hidden)
     .map((e) => { const r = e.getBoundingClientRect(); return { label: e.getAttribute('aria-label') ?? '', x: r.x + r.width / 2, y: r.y + r.height / 2 }; }));
   const before = await pads();
   check(ctx, before.length >= 3, `동료와 물건이 미리 놓여 있다 (${before.map((p) => p.label).join(',')})`);

@@ -252,7 +252,7 @@ function deploy(sim: RaidSim, stats: PartyStats, kind: string, seed: number) {
   for (let i = 0; i < grid.hp.length; i++) {
     const d = grid.d(i),
       x = grid.x(i);
-    if (grid.hp[i] || Math.hypot(x, d) > data.balance.raid.placeRange || d < 10) continue;
+    if (grid.hp[i] || d < 10) continue;
     tiles.push({ x, d, score: 0 });
   }
   const rng = new Rng(seed);

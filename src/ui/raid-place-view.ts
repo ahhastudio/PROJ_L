@@ -35,3 +35,14 @@ export function wheelTurn(carry: number, deltaY: number): { steps: number; carry
   const sum = (Math.sign(carry) === -Math.sign(deltaY) ? 0 : carry) + deltaY, steps = Math.trunc(sum / NOTCH) + 0;
   return { steps, carry: sum - steps * NOTCH };
 }
+
+/**
+ * 맵 중심 기준 한 축의 확대 기준점. 카메라는 전체 보기와 기준점을 1-zoom만큼 보간한다.
+ * 실제 이동량이 드래그 거리와 같도록 보정하고, 카메라 중심은 전장 안에서만 움직인다.
+ */
+export function panAxis(pivot: number, delta: number, zoom: number, half: number): number {
+  const weight = 1 - zoom;
+  if (weight <= 0) return pivot;
+  const limit = half / Math.max(.5, weight);
+  return Math.max(-limit, Math.min(limit, pivot + delta / weight));
+}

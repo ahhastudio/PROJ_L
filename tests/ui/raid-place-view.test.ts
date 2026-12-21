@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HANDLE_REACH, SPIN_STEP, bearingTo, handleSpot, spinBy, wheelTurn } from '../../src/ui/raid-place-view';
+import { HANDLE_REACH, SPIN_STEP, bearingTo, handleSpot, panAxis, spinBy, wheelTurn } from '../../src/ui/raid-place-view';
 
 describe('배치 화면의 조준 손잡이 계산', () => {
   it('손잡이는 바라보는 쪽으로 HANDLE_REACH만큼 떨어져 있다(방위 0은 +y, 시계 방향)', () => {
@@ -38,5 +38,24 @@ describe('배치 화면의 조준 손잡이 계산', () => {
     expect(wheelTurn(90, -8)).toEqual({ steps: 0, carry: -8 });
     // 큰 굴림이 한 번 지나가면 모아 둔 것도 비운다
     expect(wheelTurn(40, 100)).toEqual({ steps: 1, carry: 0 });
+  });
+});
+
+describe('배치 화면 이동', () => {
+  it('동쪽 전장에서 처음 움직일 때 집 쪽 기준점을 임의로 잘라내지 않는다', () => {
+    const zoom = .35, half = 160, pivot = (43 - half) / (1 - zoom);
+    expect(half + panAxis(pivot, 7, zoom, half) * (1 - zoom)).toBeCloseTo(50);
+    expect(panAxis(pivot, 0, zoom, half)).toBeCloseTo(pivot);
+  });
+
+  it('확대해도 전장 양 끝을 넘어가지 않고 전체 보기에서는 움직이지 않는다', () => {
+    for (const z of [.06, .35, .5, .9]) {
+      for (const sign of [1, -1]) {
+        const end = panAxis(0, sign * 10000, z, 120);
+        expect(Math.abs(end * (1 - z))).toBeLessThanOrEqual(120);
+        expect((panAxis(end, -sign * 3, z, 120) - end) * (1 - z)).toBeCloseTo(-sign * 3);
+      }
+    }
+    expect(panAxis(24, 10, 1, 120)).toBe(24);
   });
 });

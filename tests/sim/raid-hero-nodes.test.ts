@@ -166,6 +166,46 @@ describe('Ricochet and Watchtower (raid archer companion)', () => {
     return { id, segs, hits, end, step, all };
   };
 
+  it.each([0, 1, 5])('placement preview matches the fired arrow with %i ricochets', raidBounce => {
+    const stats = companionArcher({ raidBounce, raidRange: 1.3 });
+    const { sim, post, wall } = wallShot();
+    const version = sim.grid.version;
+    const path = sim.archerPath(post.x, post.y, sim.facingOf('archer'), stats);
+    expect(sim.grid.version).toBe(version);
+    expect(path[0].length).toBeCloseTo(wall, 5);
+    expect(path.length).toBeLessThanOrEqual(raidBounce + 1);
+    if (raidBounce) expect(path.length).toBeGreaterThan(1);
+    const { segs, end } = follow(sim, stats);
+    expect(path.map(({ ox, oy, bearing }) => ({ ox, oy, bearing }))).toEqual(segs);
+    expect(path[path.length - 1].length).toBeCloseTo(end!.d, 5);
+  });
+
+  it('preview reflects across a rotated field and shares the range between segments', () => {
+    const stats = companionArcher({ raidBounce: 5, raidRange: 1.3 });
+    const sim = new RaidSim(data, 0, 4, null, undefined, undefined, { count: 10, map: 'maple_stream', bearing: Math.PI / 2 });
+    const g = sim.grid;
+    g.hp.fill(0);
+    g.surface.fill(0);
+    // 40 m wide corridor. A shot across it has enough reach to bounce five times.
+    for (let d = 1; d < g.depth; d += 2) {
+      g.hp[g.index(-21, d)] = g.hp[g.index(21, d)] = 255;
+    }
+    const p = g.world(0, 81), v = g.world(1, .2);
+    const bearing = Math.atan2(v.wx, v.wy);
+    const path = sim.archerPath(p.wx, p.wy, bearing, stats);
+    expect(path).toHaveLength(6);
+    expect(path.reduce((n, s) => n + s.length, 0)).toBeCloseTo(companionRange('archer', stats, data));
+    path.forEach(({ bearing }, i) => {
+      const dir = g.local(Math.sin(bearing), Math.cos(bearing));
+      expect(Math.sign(dir.x)).toBe(i % 2 ? -1 : 1);
+      expect(dir.d).toBeGreaterThan(0);
+    });
+    // Starting one metre closer puts the first hit on a cell corner. Both axes flip.
+    const corner = g.world(0, 80);
+    const reflected = sim.archerPath(corner.wx, corner.wy, bearing, stats)[1];
+    expect(Math.cos(reflected.bearing - bearing)).toBeCloseTo(-1, 6);
+  });
+
   it('ricochet: an archer arrow aimed at a wall at an angle continues past the wall face with a reflected bearing when raidBounce >= 1', () => {
     const { sim, post, a, wall } = wallShot();
     const { segs } = follow(sim, companionArcher({ raidBounce: 1 }));
