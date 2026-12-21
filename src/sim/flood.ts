@@ -1,5 +1,5 @@
 import { sectorAt } from './field';
-import type { FoeId, GameData, Monster, RaidMapDef } from './types';
+import { CLASS_ORDER, type Branch, type FoeId, type GameData, type Monster, type RaidMapDef } from './types';
 import type { Rng } from './rng';
 
 // Coordinates are metres across / away from the yard. The preview defaults to a late-game raid.
@@ -31,6 +31,23 @@ export function floodSetup(count?: string | null, map?: string | null): FloodSet
     variant: index % 2,
     foe: index === 6 ? 'knights' : index === 7 ? 'allKnights' : null,
     map: FLOOD_MAPS[index],
+  };
+}
+
+// 풀 강화 미리보기는 영웅·물건과 공격 주기에만 관여하는 감시 깃발을 포함한다.
+// 집 내구도나 울타리, 합동기 디버그 규칙은 바꾸지 않는다.
+export function floodLevels(data: GameData, place = 0, max = false): Record<string, number> {
+  if (max) {
+    const branches: Branch[] = [...CLASS_ORDER, 'common', 'item'];
+    return Object.fromEntries(data.nodes
+      .filter(n => branches.includes(n.branch) || n.id === 'house_tower')
+      .map(n => [n.id, n.maxLevel]));
+  }
+  const levels = { sword_wide: 2, common_charge: 5 };
+  if (!place) return levels;
+  return {
+    ...levels, archer_unlock: 1, archer_ricochet: 1, mage_unlock: 1, priest_unlock: 1,
+    item_pillow: place, item_clock: place, item_fan: place, item_sofa: place, item_sprinkler: place,
   };
 }
 

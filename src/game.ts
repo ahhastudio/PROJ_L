@@ -1,5 +1,5 @@
 import { clockSpec, fanSpec, pillowSpec, sprinklerSpec } from './sim/devices';
-import { FLOOD_HZ, HALF as RAID_HALF, type FloodSetup } from './sim/flood';
+import { FLOOD_HZ, floodLevels, HALF as RAID_HALF, type FloodSetup } from './sim/flood';
 import { setLanguage, tr } from './i18n';
 // 게임 본체: 마당(걷기·조준·차지) → 판(기술 비행, 고정 간격 진행) → 결과 → 스킬트리 → 마당, 그리고 마당 ↔ 스킬트리.
 // 결과를 닫을 때 습격 준비가 됐으면 습격(경고 → 마당에서 연사 → 습격 결과 → 스킬트리), 처음 마왕을 쓰러뜨린 판 뒤에는 엔딩.
@@ -98,7 +98,8 @@ export interface GameOptions {
   shot: boolean;
   /** 메인 화면부터 시작한다 */
   title?: boolean;
-  /** 임시 습격(flood)을 동료·물건과 함께 배치 화면부터 시작한다 */
+  /** 임시 습격에서 영웅과 방어 물건을 최대로 강화한다. */
+  floodMax?: boolean;
   /** 임시 습격을 배치 화면부터: 물건 레벨(1~5). 0이면 곧바로 싸운다. */
   floodPlace?: number;
   /** ?show=raid uses a disposable save and jumps to the story. */
@@ -475,9 +476,7 @@ export class Game {
     if (opts.flood) {
       this.progress.runs = 4 + opts.flood.variant;
       this.progress.foePending = opts.flood.foe;
-      Object.assign(this.progress.levels, { sword_wide: 2, common_charge: 5 });
-      const lv = opts.floodPlace;
-      if (lv) Object.assign(this.progress.levels, { archer_unlock: 1, archer_ricochet: 1, mage_unlock: 1, priest_unlock: 1, item_pillow: lv, item_clock: lv, item_fan: lv, item_sofa: lv, item_sprinkler: lv });
+      Object.assign(this.progress.levels, floodLevels(this.data, opts.floodPlace, opts.floodMax));
     }
     if (opts.fullTest) this.prepareFullTest();
     syncJournal(this.progress, this.data);
@@ -2117,7 +2116,7 @@ export class Game {
           this.raidCamera();
         },
         start: () => clock.ready(),
-      }, sim.mapId, sim.monsters.length, sim.grid.side);
+      }, sim.mapId, sim.monsters.length, sim.grid.side, this.opts.floodMax);
       this.raidCamera();
     }
   }
