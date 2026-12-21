@@ -119,7 +119,7 @@ describe('영웅의 조준(포탑처럼 한 방향)', () => {
     sim.fire(stats, { ox: me.x, oy: me.y, bearing: 1, chargeRatio: 1, pitch: 0 });
     sim.step(stats, DT);
     expect(sim.projectiles).toHaveLength(1);
-    expect(sim.projectiles[0].power).toBeCloseTo(stats.sword.power * chargeMult(1, data.balance), 6);
+    expect(sim.projectiles[0].power).toBeCloseTo(stats.sword.power, 6);   // 습격에는 완충 보너스가 없다
   });
   it('바라보는 방향도 배치에 저장되고, 뒤집힌 맵에서도 같은 쪽을 본다', () => {
     for (const seed of [3, 4, 5, 6]) {
