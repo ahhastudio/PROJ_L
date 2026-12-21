@@ -9,9 +9,9 @@ export function chargeRatio(elapsed: number, chargeTime: number): number {
   return clamp(elapsed / chargeTime, 0, 1);
 }
 
-/** 차지 비율에 따른 위력 배율: 비율 그대로, 단 minChargeMult보다 작지 않다. */
+/** 차지 비율에 따른 위력 배율: 비율 그대로, 단 minChargeMult보다 작지 않다. 완충(1)이면 fullChargeBonus를 곱한다. */
 export function chargeMult(ratio: number, b: Balance): number {
-  return Math.max(b.minChargeMult, ratio);
+  return ratio >= 1 ? b.fullChargeBonus ?? 1 : Math.max(b.minChargeMult, ratio);
 }
 
 /** 차지할수록 커지는 조준 흔들림. */
