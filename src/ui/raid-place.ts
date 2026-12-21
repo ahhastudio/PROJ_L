@@ -3,25 +3,8 @@ import './raid-place.css';
 import { itemOf } from '../sim/instances';
 import type { ClassId, ItemId, Placeable } from '../sim/types';
 import { CLASS_LABEL, ICON } from './hud';
-import type { FLOOD_MAPS } from '../sim/flood';
+import { MAP_NAMES } from './raid-map-names';
 import { wheelTurn } from './raid-place-view';
-
-const MAP_NAMES: Record<typeof FLOOD_MAPS[number], string> = {
-  pine_fork: 'Pine Fork',
-  pine_ring: 'Pine Hollow',
-  maple_stream: 'Maple Creek',
-  maple_bends: 'Maple Bend',
-  snow_canyon: 'Frostbite Canyon',
-  snow_lake: 'Frozen Lake',
-  kingdom_gate3: 'Three Gates',
-  kingdom_gate5: 'Five Gates',
-  pine_comb: 'Pine Isles',
-  pine_trench: 'Splitwood Pass',
-  maple_moat: 'Three Bridges',
-  maple_horseshoe: 'Horseshoe Lake',
-  snow_pillars: 'Shattered Glacier',
-  snow_plaza: 'Snowfall Square',
-};
 
 /** 물건 그림(단추 안) */
 const ITEM_ICON: Record<ItemId, string> = {
