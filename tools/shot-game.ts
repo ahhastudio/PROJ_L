@@ -135,10 +135,10 @@ const gameYard: Scenario = async (ctx) => {
   await snap(ctx, 'game-yard');
 };
 
-/** 시작 정면에 겹쳐 선 고블린 무리, 그리고 시간이 지나 들판에서 걸어온 무리. */
+/** 새 게임의 정면(집 앞은 비고 바깥쪽에 드문드문)과 왼쪽. */
 const gameYardHorde: Scenario = async (ctx) => {
   const s = await frames(ctx, 3);
-  check(ctx, s.yardGuests > 150, `시작부터 마당 밖에 무리가 서 있다(${s.yardGuests}마리)`);
+  check(ctx, s.yardGuests > 60, `시작부터 마당 바깥쪽에 손님이 있다(${s.yardGuests}마리)`);
   await snap(ctx, 'game-yard-horde');
   await ctx.page.evaluate(() => window.__game!.debugAutoFire(false));
   await ctx.page.keyboard.down('ArrowLeft');

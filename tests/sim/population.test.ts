@@ -24,7 +24,7 @@ describe('하나의 유한한 세계', () => {
     const guests = v.guests.map(g => g.monster).filter(m => m.alive);
     const ids = new Set(guests.map(g => g.worldId!));
     expect(ids.size).toBe(guests.length);
-    expect(ids.size).toBeGreaterThan(150);
+    expect(ids.size).toBeGreaterThan(60);
     expect(guests.every(m => !w.inField(m.worldId!))).toBe(true);
     const c = w.census(guests, []);
     expect(sum(c.bins)).toBe(WORLD_TOTAL);
