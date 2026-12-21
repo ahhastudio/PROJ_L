@@ -15,7 +15,7 @@ import { CLASS_ORDER } from './types';
 import { unionReach } from './union-moves';
 import { findUnion } from './unions';
 import { NO_DEVICE, clockSpec, fanSpec, pillowSpec, sprinklerSpec, type DeviceStats } from './devices';
-import type { ClassId, FoeId, GameData, ItemId, Placeable, RaidLayout, Launch, Monster, PartyStats, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
+import type { Balance, ClassId, FoeId, GameData, ItemId, Placeable, RaidLayout, Launch, Monster, PartyStats, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
 
 const EPS = 1e-9;
 /** Scorched Ground: the most burning patches kept at once (the view draws this many). */
@@ -151,10 +151,13 @@ export class RaidSim {
   private gnawed = 0;
   private kills = 0;
   private gold = 0;
+  /** 습격의 발사에 쓰는 밸런스: 완충 보너스(fullChargeBonus)는 들판에서만 붙는다. */
+  private readonly shotBalance: Balance;
 
   constructor(private readonly data: GameData, raidIndex: number, seed: number, readonly foe: FoeId | null = null,
     layout?: RaidLayout, population?: Population, flood?: Partial<FloodSetup>) {
     this.shotNo = seed;
+    this.shotBalance = { ...data.balance, fullChargeBonus: 1 };
     const rng = new Rng(seed);
     const r = data.balance.raid;
     // 화가 나서 온 무리(기사단·용·해골)는 언제나 같은 크기다
@@ -792,7 +795,7 @@ export class RaidSim {
   }
 
   private launch(cls: ShotClass, launch: Launch, stats: PartyStats, out: SimEvent[], union?: UnionSpec): Projectile {
-    const p = createProjectile(this.nextProjId++, cls, launch, stats, this.data.balance, 0, union);
+    const p = createProjectile(this.nextProjId++, cls, launch, stats, this.shotBalance, 0, union);
     this.projectiles.push(p);
     out.push({ type: 'launch', cls, projId: p.id });
     return p;
