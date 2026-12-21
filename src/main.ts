@@ -1,6 +1,6 @@
 // 게으른 용사 진입점. ?scene이 없으면 게임을 시작한다(?debug=1 또는 개발 서버면 window.__game).
 // ?debug=gold: 현재 진행도의 임시 복사본으로 마당에서 시작한다. 골드 +100조.
-// ?debug=flood&count=200000&map=pine_ring: 기본은 pine_fork 2만 5천 마리, 영웅 넷과 1레벨 물건 배치. &place=1~5로 물건 레벨 지정, &place=0은 배치 없이 즉시 전투.
+// ?debug=flood&count=200000&map=pine_ring: 맵을 생략하면 전장 선택. 기본은 2만 5천 마리, 영웅 넷과 1레벨 물건 배치. &place=1~5로 물건 레벨 지정, &place=0은 배치 없이 즉시 전투.
 // ?debug=full: 임시 진행도에 전 영웅·스킬 최대 강화, 합동기 대기 시간 없음.
 // 확인용 장면(?scene=…):
 //   마당 ?scene=yard|yard-e|yard-s|yard-w  집 둘레 네 방향에 서서 그쪽을 본다
@@ -11,7 +11,7 @@
 //   ?scene=fx(북)|fx-e(동)  실제 RunSim 발사,  ?scene=fxforest|fxwaste|fxcastle  구간 배경 위 이펙트
 //   ?scene=hud|hud-run  HUD만(&touch=1이면 터치 UI),  ?scene=tree  스킬트리 화면만
 // ?shot=1(스크린샷 도구)일 때만 window.__shotFreeze로 프레임 루프를 멈출 수 있다.
-import { floodSetup } from './sim/flood';
+import { FLOOD_MAPS, floodSetup } from './sim/flood';
 import type { WonderId } from './sim/types';
 import { WONDERS } from './render/wonders';
 import './ui/ink.css';
@@ -635,20 +635,27 @@ function storage(): KV {
 }
 
 async function startGame(params: URLSearchParams): Promise<void> {
-  const { Game } = await import('./game');
-  const { playUnionShow, showStorage } = await import('./union-show');
   const show = params.get('show') === 'union';
   const raidPreview = params.get('show') === 'raid';
   const openingPreview = params.get('show') === 'opening';
+  const debug = raidPreview || openingPreview ? [] : params.getAll('debug');
+  const floodTest = !show && debug.includes('flood');
+  const map = params.get('map');
+  if (floodTest && !FLOOD_MAPS.some(id => id === map)) {
+    const { showFloodMaps } = await import('./ui/flood-maps');
+    showFloodMaps(document.getElementById('ui')!, GAME_DATA, floodSetup(params.get('count')).count);
+    return;
+  }
+  const { Game } = await import('./game');
+  const { playUnionShow, showStorage } = await import('./union-show');
   const [assets] = await Promise.all([preloadAssets(), preloadProps()]);
   // 몬스터 모델까지 기다린다(너무 늦으면 도형으로 시작한다). 도중에 들어오면 멈칫하고 모습도 섞인다
   await Promise.race([assets.background, new Promise((r) => setTimeout(r, MONSTER_WAIT_MS))]);
   const touch = params.get('touch') === '1' || window.matchMedia?.('(pointer: coarse)').matches === true;
   const dev = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV === true;
-  const debug = raidPreview || openingPreview ? [] : params.getAll('debug');
   const goldTest = !show && debug.includes('gold');
   const fullTest = !show && debug.includes('full');
-  const flood = !show && debug.includes('flood') ? floodSetup(params.get('count'), params.get('map')) : undefined;
+  const flood = floodTest ? floodSetup(params.get('count'), map) : undefined;
   // 두 습격 디버그 주소 모두 기본은 배치부터. 즉시 전투는 명시적인 place=0만 허용한다.
   const place = params.get('place');
   const floodPlace = place === '0' ? 0 : Math.min(5, Math.max(1, Math.floor(Number(place) || 1)));
