@@ -140,7 +140,7 @@
 @media (prefers-reduced-motion: reduce) { .tree-node .pop { animation: none; } }
 .tree-node .face ~ .lvl { fill: #fff; stroke: var(--bg); stroke-width: 4px; }
 .tree-face.portrait-combo { color: var(--b); font-size: 24px; line-height: 1; }
-.tree-face.portrait-item { display: grid; place-items: center; padding: 4px; }
+.tree-face.portrait-item:not([hidden]) { display: grid; place-items: center; padding: 4px; }
 .tree-face.portrait-item svg { width: 100%; height: 100%; }
 
 .tree-volume { display: none; white-space: nowrap; }
@@ -166,3 +166,20 @@
   border-radius: 50%; box-shadow: 0 0 10px var(--aura), inset 0 0 9px var(--aura);
   text-shadow: 0 0 4px var(--aura);
 }
+
+/* 집 주변 잠긴 기술도 문양과 이름은 보이고, 자물쇠로 구매 가능 여부를 구분한다. */
+.tree-node .tree-lock { display:none; pointer-events:none; }
+body .tree-svg .tree-node.k-locked .skill-symbol { display:block; opacity:.69; }
+body .tree-svg .tree-node.k-locked .body { fill:#e0dbc3; stroke:#746652; stroke-dasharray:none; stroke-opacity:1; stroke-width:3; }
+body .tree-svg .tree-node.k-locked .name { fill:#635140; }
+body .tree-svg .tree-node.k-locked .drop { opacity:.35; }
+.tree-node.k-locked .tree-lock { display:block; fill:#fff2c7; }
+.tree-lock circle { fill:#504237; stroke:#ffefca; stroke-width:2; }
+
+.tree-compass { pointer-events:none; fill:none; stroke:#a3672b; stroke-width:1.6; opacity:.46; }
+.tree-compass circle:first-child { stroke-width:3; }
+.tree-compass circle:nth-child(2) { stroke-dasharray:2 6; }
+.tree-compass circle:last-of-type { stroke-width:2.5; }
+.tree-compass path { fill:#bb711a; stroke:#89511c; }
+body .tree-svg .tree-edge.locked .case { stroke:#846a4a; stroke-width:4; stroke-dasharray:2 9; }
+body .tree-svg .tree-node[data-id="sword_root"]:not(.bought) .body { fill:#ffd3a0; }
