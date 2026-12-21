@@ -123,7 +123,8 @@ describe('기사단 습격', () => {
     expect(some.count).toBeGreaterThanOrEqual(10000);
     expect(all.count).toBeGreaterThanOrEqual(some.count * 2);
     expect(new RaidSim(data, 0, 5, 'allKnights').monsters).toHaveLength(all.count);
-    expect(battle(levels(0.3), 'allKnights')).toBe('fail');
+    // 궁수·마법사 처음 공격력을 올려(26, 135) 0.3에서도 막아 내서 0.25로 낮췄다. 밸런스 때 다시 맞춘다.
+    expect(battle(levels(0.25), 'allKnights')).toBe('fail');
     expect(battle(levels(0.85), 'allKnights')).toBe('success');
     expect(battle(levels(1), 'allKnights')).toBe('success');
   }, 600_000);
