@@ -259,8 +259,16 @@ export function clampView(v: View, b: Bounds, size: Size): View {
   return { scale, tx: clampAxis(v.tx, b.minX, b.maxX, scale, size.w), ty: clampAxis(v.ty, b.minY, b.maxY, scale, size.h) };
 }
 
-/** 첫 진입과 전체 보기에서는 잠긴 기술까지 한 화면에 담는다. */
+/** 첫 진입은 집을 중심으로, 한 칸 거리의 기술과 가격까지 보이도록 맞춘다. */
 export function initialView(layout: Layout, size: Size): View {
+  const shortSide = Math.min(size.w, size.h);
+  const rings = shortSide >= 2 * (2 * GRID + UNLOCK_R + PAD) ? 2 : 1;
+  const scale = Math.min(1.35, shortSide / (2 * (rings * GRID + UNLOCK_R + PAD)));
+  return clampView({ scale, tx: size.w / 2, ty: size.h / 2 }, layout.bounds, size);
+}
+
+/** 전체 보기에서는 잠긴 기술까지 한 화면에 담는다. */
+export function treeOverview(layout: Layout, size: Size): View {
   return fitView(layout, Object.keys(layout.positions), size, true);
 }
 
@@ -618,7 +626,7 @@ export class TreeScreen {
 
   get isOpen(): boolean { return this.opened; }
 
-  /** 최초에는 전체 기술을 보여 주고 이후에는 이전 위치와 선택을 유지한다. */
+  /** 최초에는 집 주변을 보여 주고 이후에는 이전 위치와 선택을 유지한다. */
   open(progress?: Progress): void {
     if (progress) this.model.setProgress(progress);
     if (!this.visited) this.model.select(null);
@@ -869,6 +877,16 @@ export class TreeScreen {
     }
   }
 
+  showOverview(animate = false): void {
+    if (this.model.selected) {
+      this.model.select(null);
+      this.refresh();
+    }
+    const view = treeOverview(this.layout, this.size);
+    if (animate) this.glideTo(view);
+    else this.setView(view);
+  }
+
   private buildZoomButtons(): HTMLElement {
     const box = el('div', 'tree-zoom');
     const mk = (label: string, aria: string, fn: () => void) => {
@@ -883,11 +901,7 @@ export class TreeScreen {
     };
     mk('＋', 'Zoom in', zoom(1.3));
     mk('－', 'Zoom out', zoom(1 / 1.3));
-    mk('◎', 'Overview', () => {
-      this.model.select(null);
-      this.refresh();
-      this.glideTo(initialView(this.layout, this.size));
-    });
+    mk('◎', 'Overview', () => this.showOverview(true));
     return box;
   }
 
@@ -1050,9 +1064,9 @@ export class TreeScreen {
   // ----- 조작 -----
 
   private measure(): void {
-    const r = this.map.getBoundingClientRect();
+    // 열리는 동안의 축소 애니메이션을 제외한 실제 지도 크기를 쓴다.
     const { w, h } = this.size;
-    this.size = { w: Math.max(1, r.width), h: Math.max(1, r.height) };
+    this.size = { w: Math.max(1, this.map.clientWidth), h: Math.max(1, this.map.clientHeight) };
     this.setView({ scale: this.view.scale, tx: this.view.tx + (this.size.w - w) / 2, ty: this.view.ty + (this.size.h - h) / 2 });
   }
 
