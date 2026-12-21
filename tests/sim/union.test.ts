@@ -370,7 +370,7 @@ describe('openBeasts: 최종 업그레이드를 끝낸 영웅의 신수', () => 
       let last = 0;
       for (let level = 0; level < node.maxLevel; level++) {
         const cost = nodeCost(node, level);
-        const original = Math.floor(node.baseCost * node.costGrowth ** level);
+        const original = nodeCost({ ...node, earlyCosts: undefined }, level);
         if (level < 3) expect(cost).toBeLessThan(original);
         else expect(cost).toBe(original);
         expect(cost).toBeGreaterThan(last);

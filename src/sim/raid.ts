@@ -70,7 +70,8 @@ export function raidSize(index: number, data: GameData): { tier: number; count: 
   return {
     tier, budget: stage.budget, streams: stage.streams,
     count: Math.min(r.countCap, Math.round(stage.count * r.countGrowth ** extra)),
-    hpFactor: stage.hpFactor * r.hpGrowth ** extra,
+    // 반복 습격도 풀 강화로 방어할 수 있게 마지막 단계 이후의 체력 증가를 제한한다.
+    hpFactor: Math.min(r.hpFactorCap, stage.hpFactor * r.hpGrowth ** extra),
   };
 }
 

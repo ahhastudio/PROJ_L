@@ -62,6 +62,7 @@ describe('습격의 크기', () => {
     r.difficulty.forEach(({ count }, i) => expect(raidSize(i, data).count).toBe(count));
     expect(raidSize(n, data).count).toBe(Math.min(r.countCap, Math.round(last.count * r.countGrowth)));
     expect(raidSize(50, data).count).toBe(r.countCap);
+    expect(raidSize(50, data).hpFactor).toBe(r.hpFactorCap);
     expect(raidSize(n + 1, data).hpFactor).toBeCloseTo(last.hpFactor * r.hpGrowth ** 2, 6);
   });
 

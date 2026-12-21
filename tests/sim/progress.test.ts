@@ -29,10 +29,29 @@ describe('progress', () => {
       const early = def.earlyCosts ?? [];
       expect(early.length).toBeLessThanOrEqual(def.maxLevel);
       expect(early.map((_, n) => nodeCost(def, n))).toEqual(early);
-      for (let n = early.length; n <= def.maxLevel; n++) {
-        expect(nodeCost(def, n)).toBe(Math.floor(def.baseCost * def.costGrowth ** n));
+      for (let n = early.length; n < def.maxLevel; n++) {
+        const base = Math.floor(def.baseCost * def.costGrowth ** n);
+        const { threshold, maxSurcharge } = GAME_DATA.balance.nodePricing;
+        const cost = nodeCost(def, n);
+        if (base <= threshold) expect(cost).toBe(base);
+        else expect(cost).toBeGreaterThanOrEqual(base);
+        expect(cost).toBeLessThanOrEqual(base + maxSurcharge);
+        if (n > 0) expect(cost).toBeGreaterThanOrEqual(nodeCost(def, n - 1));
       }
     }
+  });
+
+  it('중반 가격은 기준점부터 완만하게 올리고 고레벨에서는 추가 금액을 제한한다', () => {
+    const pricing = { threshold: 100, exponent: 0.5, maxSurcharge: 500 };
+    const def = { ...DATA.nodes[0], baseCost: 100, costGrowth: 2, maxLevel: 4 };
+    expect([0, 1, 2, 3].map(level => nodeCost(def, level, pricing))).toEqual([100, 283, 800, 1300]);
+    expect(nodeCost({ ...def, earlyCosts: [250] }, 0, pricing)).toBe(250);
+    const p = newProgress();
+    p.gold = 283;
+    p.levels[def.id] = 1;
+    const data = { ...DATA, nodes: [def], balance: { ...DATA.balance, nodePricing: pricing } };
+    expect(buyNode(p, def.id, data)).toBe(true);
+    expect(p.gold).toBe(0);
   });
 
   it('골드 부족 → false, 상태 불변', () => {
