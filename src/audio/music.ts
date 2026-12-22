@@ -1,22 +1,43 @@
-import score from './theme.json';
+import scenes from './scenes.json';
+import theme from './theme.json';
 
-export type Track = keyof typeof score.clips;
+// 마당과 습격은 scenes의 새 곡이 theme의 옛 곡을 대신한다.
+const clips = { ...theme.clips, ...scenes.clips };
+type Clip = keyof typeof clips;
+export type Track = Exclude<Clip, 'crowd'>;
 export type MusicScene = Track | 'title' | 'quiet' | 'rest';
+/** 곡이 든 파일. 큰 파일이 늦게 와도 먼저 온 곡부터 재생한다. */
+export type MusicFile = 'theme' | 'yard' | 'raid';
 
 // 타이틀과 메뉴는 마당 선율을 이어서 재생한다. 승리 뒤의 짧은 종소리는 한 번만.
 const levels: Record<MusicScene, number> = {
-  title: .31, yard: .085, rest: 0, quiet: .07, flight: .18, team: .24, raid: .23, lord: .19, home: .24,
+  title: .37, yard: .18, rest: 0, quiet: .15, flight: .18, team: .24, raid: .33, battle: .33, lord: .19, home: .24,
 };
 const trackOf = (scene: MusicScene): Track => scene === 'title' || scene === 'quiet' || scene === 'rest' ? 'yard' : scene;
-type Part = { track: Track; source: AudioBufferSourceNode; gain: GainNode; started: number };
+const fileOf = (clip: Clip): MusicFile => clip === 'yard' ? 'yard' : clip in scenes.clips ? 'raid' : 'theme';
+const secondsOf = (clip: Clip) => {
+  const rate = fileOf(clip) === 'theme' ? theme.rate : scenes.rate;
+  return { from: clips[clip][0] / rate, to: clips[clip][1] / rate };
+};
+const BEAT = scenes.beat / scenes.rate;
+
+/** 집 가까이 몰려온 마릿수를 전투곡의 북과 브라스 크기(0..1)로 바꾼다. 스무 마리부터 이천 마리까지 자란다. */
+export function crowdLevel(near: number): number {
+  return .35 + .65 * Math.min(1, Math.log(Math.max(1, near / 20)) / Math.log(100));
+}
+
+type Voice = { source: AudioBufferSourceNode; gain: GainNode };
+type Part = Voice & { track: Track; started: number; crowd?: Voice };
 
 export class Music {
   private readonly output: GainNode;
+  private readonly buffers = new Map<MusicFile, AudioBuffer>();
   private active?: Part;
   private scene?: MusicScene;
+  private near = 0;
   private readonly offsets = new Map<Track, number>();
 
-  constructor(private readonly ctx: BaseAudioContext, private readonly scoreBuffer: AudioBuffer, volume: number) {
+  constructor(private readonly ctx: BaseAudioContext, volume: number) {
     this.output = ctx.createGain();
     this.output.gain.value = volume;
     this.output.connect(ctx.destination);
@@ -24,6 +45,20 @@ export class Music {
 
   setVolume(volume: number): void {
     this.output.gain.setTargetAtTime(volume, this.ctx.currentTime, .012);
+  }
+
+  load(file: MusicFile, buffer: AudioBuffer): void {
+    this.buffers.set(file, buffer);
+    if (this.scene && !this.active && fileOf(trackOf(this.scene)) === file) this.begin(this.scene, this.ctx.currentTime);
+  }
+
+  /** 전투 중 집 가까이 온 마릿수. 커질 때는 바로, 줄 때는 천천히 따라간다. */
+  crowd(near: number): void {
+    const before = crowdLevel(this.near), level = crowdLevel(near);
+    // 매 프레임 불리므로 귀에 들릴 만큼 달라졌을 때만 음량을 옮긴다.
+    if (Math.abs(level - before) < .02) return;
+    this.near = near;
+    this.active?.crowd?.gain.gain.setTargetAtTime(levels.battle * level, this.ctx.currentTime, level > before ? 1.2 : 2.5);
   }
 
   change(scene: MusicScene): void {
@@ -35,27 +70,46 @@ export class Music {
       prev.gain.gain.setTargetAtTime(levels[scene], now, scene === 'rest' ? .85 : .23);
       return;
     }
+    let when = now;
     if (prev) {
       // 짧은 발사를 반복해도 도입 몇 음만 계속 듣지 않도록 한다.
       if (prev.track === 'yard' || prev.track === 'flight') {
         this.offsets.set(prev.track, (now - prev.started) % (prev.source.loopEnd - prev.source.loopStart));
       }
-      prev.gain.gain.setTargetAtTime(0, now, .055);
-      prev.source.stop(now + .32);
+      // 배치에서 전투로 넘어갈 때는 행진 박자를 끊지 않는다.
+      if (prev.track === 'raid' && track === 'battle') when = prev.started + Math.ceil((now - prev.started) / BEAT) * BEAT;
+      for (const { gain, source } of prev.crowd ? [prev, prev.crowd] : [prev]) {
+        gain.gain.setTargetAtTime(0, when, .055);
+        source.stop(when + .32);
+      }
+      this.active = undefined;
     }
+    if (track !== 'battle') this.near = 0;
+    this.begin(scene, when);
+  }
+
+  private begin(scene: MusicScene, when: number): void {
+    const track = trackOf(scene);
+    if (!this.buffers.has(fileOf(track))) return;
+    const offset = this.offsets.get(track) ?? 0;
+    this.active = { ...this.voice(track, levels[scene], when, offset), track, started: when - offset };
+    // 같은 순간에 시작한 두 층은 길이도 같아서 반복해도 어긋나지 않는다.
+    if (track === 'battle') this.active.crowd = this.voice('crowd', levels.battle * crowdLevel(this.near), when, 0);
+  }
+
+  private voice(clip: Clip, level: number, when: number, offset: number): Voice {
     const source = this.ctx.createBufferSource(), gain = this.ctx.createGain();
-    source.buffer = this.scoreBuffer;
-    const [from, to] = score.clips[track];
-    source.loopStart = from / score.rate;
-    source.loopEnd = to / score.rate;
-    source.loop = track !== 'home';
+    const { from, to } = secondsOf(clip);
+    source.buffer = this.buffers.get(fileOf(clip))!;
+    source.loopStart = from;
+    source.loopEnd = to;
+    source.loop = clip !== 'home';
     source.connect(gain).connect(this.output);
     source.onended = () => { source.disconnect(); gain.disconnect(); };
     gain.gain.value = 0;
-    gain.gain.setTargetAtTime(levels[scene], now, .045);
-    const offset = this.offsets.get(track) ?? 0;
-    if (source.loop) source.start(now, source.loopStart + offset);
-    else source.start(now, source.loopStart, source.loopEnd - source.loopStart);
-    this.active = { source, gain, track, started: now - offset };
+    gain.gain.setTargetAtTime(level, when, .045);
+    if (source.loop) source.start(when, from + offset);
+    else source.start(when, from, to - from);
+    return { source, gain };
   }
 }

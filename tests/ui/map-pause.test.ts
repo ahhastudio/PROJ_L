@@ -3,7 +3,7 @@ import { defenseReadout, type DefenseSnapshot } from '../../src/ui/world-map';
 
 const battle: DefenseSnapshot = {
   phase: 'fight', placeLeft: 0, house: .91, fence: 0,
-  nearest: { left: 120, bearing: 2 * Math.PI - .1, distance: 88.6 },
+  nearest: { left: 120, near: 0, bearing: 2 * Math.PI - .1, distance: 88.6 },
 };
 
 it('지도에서 현재 남은 적과 가장 가까운 적의 방향·거리, 방어 상태를 보여 준다', () => {

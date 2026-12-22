@@ -731,7 +731,10 @@ export class Game {
     if (this.raidOrder) return 'lord';
     if (this.finale) return this.finale.atHome ? 'home' : 'lord';
     if (this.intro || this.unlocks?.playing || this.flow.mode === 'tree') return 'quiet';
-    if (this.flow.mode === 'raid') return 'raid';
+    if (this.flow.mode === 'raid') {
+      const phase = this.raid?.clock.phase;
+      return phase === 'overview' || phase === 'place' ? 'raid' : 'battle';
+    }
     if (this.flow.mode === 'run') return this.run?.sim.union?.members.length === 4 ? 'team' : 'flight';
     return this.flow.mode === 'yard' && this.companionSim.loafing ? 'rest' : 'yard';
   }
@@ -2802,7 +2805,10 @@ export class Game {
       const last = r.previous.get(p.id), prev = last && last.bearing === p.bearing ? last : undefined;
       return { ...p, d: p.d * alpha + (prev?.d ?? 0) * (1-alpha), x: p.x * alpha + (prev?.x ?? 0) * (1-alpha) };
     }), 'raid');
-    if (r.clock.fighting) r.info = nearestRaider(sim.monsters, this.x, this.y);
+    if (r.clock.fighting) {
+      r.info = nearestRaider(sim.monsters, this.x, this.y);
+      this.audio.crowd(r.info?.near ?? 0);
+    }
     const entered = r.clock.update(dt, sim.outcome);
     if (entered === 'fight') this.hud.alert(null);
     if (entered === 'done') this.endRaid();
