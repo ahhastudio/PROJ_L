@@ -140,7 +140,10 @@ const FOE_ALERT: Record<FoeId, string> = { knights: 'Royal Knights!', allKnights
 const COMPANION_SHOT_SPEED = 40;
 /** 자동·부분 충전 공격이 마당에서 날아가 보이는 거리(m). */
 const YARD_SHOT_RANGE = 120;
-const COMPANION_SHOT_RANGE = 70;
+/** 동료의 공격은 실제로 날아가는 것을 이 거리(m)까지 그린다. */
+const COMPANION_SEEN = 350;
+/** 동료의 공격은 카메라 곁에서 쏘므로 기본 크기로 시작해, 쏜 자리에서 이 거리(m) 사이에 제 크기로 자란다. */
+const COMPANION_GROW_FROM = 100, COMPANION_GROW_TO = 200;
 /** 동시에 날아가는 동료 공격의 최대 수. 넘치면 그 공격은 빈손으로 끝난다. */
 const MAX_COMPANION_RUNS = 6;
 /** 동료 공격이 노리지 않는 것: 이벤트 대상, 볼거리, 마왕, 인간 성, 포탈. */
@@ -1122,16 +1125,8 @@ export class Game {
       if (++this.unsavedShots >= SAVE_EVERY_SHOTS) this.saveCompanionGold();
       const spot = this.party.heroSpots(this.spots).find((h) => h.cls === shot.cls);
       if (!spot) { this.earn(shot.gold, this.x, this.y, 1); continue; }
-      // 저마다 서 있는 데서 울타리 밖으로 쏜다
+      // 저마다 서 있는 데서 울타리 밖으로 쏜다. 보이는 모습은 실제 공격(companionRuns)을 그린다.
       const bearing = this.party.companionBearing(shot.cls);
-      const id = --this.companionShotId;          // 판의 기술 번호(양수)와 겹치지 않게
-      this.companionShots.push({
-        width: shot.cls === 'archer' ? this.stats.archer.halfWidth : undefined,
-        id, cls: shot.cls, d: 0, x: 0, ox: spot.wx, oy: spot.wy, bearing,
-        power: 0, skipUntilD: 0, alive: true, blast: 0,
-        h0: this.data.balance.shot.launchHeight, slope: 0, endD: COMPANION_SHOT_RANGE, endReason: null,
-      });
-      this.effects.onEvent({ type: 'launch', cls: shot.cls, projId: id }, this.companionShots);
       this.party.fire(shot.cls, [], bearing);
       this.sounds.fire(shot.cls, 1, true, true);
       this.companionAttack(shot.cls, spot.wx, spot.wy, bearing);
@@ -1183,8 +1178,47 @@ export class Game {
     this.revealTrail(this.companionShots);
     this.companionShots = this.companionShots.filter((p) => p.alive);
     this.effects.setFlightSpeed(COMPANION_SHOT_SPEED);
-    const visible = this.companionShots.some(p => p.windup) ? this.companionShots.filter(p => !p.windup) : this.companionShots;
+    const visible = this.companionShots.some(p => p.windup) ? this.companionShots.filter(p => !p.windup) : [...this.companionShots];
+    visible.push(...this.companionVisuals());
     this.effects.sync(visible, 'yard');
+  }
+
+  /** 판마다 기술 번호가 0부터라 마당 기술·다른 동료와 겹치지 않는 번호를 준다. */
+  private readonly companionIds = new WeakMap<RunState['sim'], Map<number, number>>();
+
+  /**
+   * 동료가 실제로 쏜 공격을 보이는 거리까지 그린다. 판정은 각 판이 맡고 여기서는 모양만 베낀다.
+   * 카메라 곁에서 쏘므로 처음에는 강화 전 기본 폭이고, 100m부터 자라 200m에서 제 폭이 된다.
+   */
+  private companionVisuals(): Projectile[] {
+    const out: Projectile[] = [];
+    for (const { run } of this.companionRuns) {
+      const sim = run.sim;
+      let ids = this.companionIds.get(sim);
+      if (!ids) this.companionIds.set(sim, ids = new Map());
+      const own = (id: number): number => {
+        let n = ids!.get(id);
+        if (n === undefined) {
+          ids!.set(id, n = --this.companionShotId);
+          this.effects.onEvent({ type: 'launch', cls: run.stats.main, projId: n }, this.companionShots);
+        }
+        return n;
+      };
+      for (const p of sim.projectiles) {
+        if (!p.alive || p.d <= 0) continue;
+        const { wx, wy } = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
+        if ((wx - this.x) ** 2 + (wy - this.y) ** 2 > COMPANION_SEEN ** 2) continue;
+        const cls = p.cls as ClassId;
+        const full = p.cls === 'union' ? 0 : run.stats[cls].halfWidth;
+        const first = p.cls === 'union' ? 0 : this.data.classes[cls].halfWidth;
+        const k = full > first ? (first + (full - first) * THREE.MathUtils.smoothstep(p.d, COMPANION_GROW_FROM, COMPANION_GROW_TO)) / full : 1;
+        out.push({
+          ...p, id: own(p.id), visualId: p.visualId === undefined ? undefined : own(p.visualId),
+          width: k < 1 || p.width !== undefined ? (p.width ?? full) * k : undefined,
+        });
+      }
+    }
+    return out;
   }
 
   private saveCompanionGold(): void {
@@ -1953,7 +1987,9 @@ export class Game {
 
   /** companion: 동료의 공격. 휘두르기는 이미 했고, 골드는 쓰러진 자리에서 동전으로 받는다. */
   private onStowedEvent(r: RunState, e: SimEvent, companion = false): void {
-    if (e.type === 'relic' && this.flow.mode === 'yard' && (e.wx - this.x) ** 2 + (e.wy - this.y) ** 2 < 90 ** 2) {
+    // 동료의 공격은 카메라 곁에서 시작하므로, 쏜 자리에서 100m 안의 유물 효과는 보이지 않는다
+    if (e.type === 'relic' && this.flow.mode === 'yard' && (e.wx - this.x) ** 2 + (e.wy - this.y) ** 2 < 90 ** 2
+      && (!companion || Math.hypot(e.wx - r.launch.ox, e.wy - r.launch.oy) >= COMPANION_GROW_FROM)) {
       this.effects.onEvent(e, r.sim.projectiles);
     }
     // 자동 발사는 마당의 영웅들이 실제로 휘두른다
