@@ -3,7 +3,7 @@ import { DETAILED, ILLUSTRATED } from './art-direction';
 // asset-manifest.json에 kind가 있고 그 glb를 불러왔으면 glb 복제본, 아니면 코드로 만든 도형 배우를 돌려준다.
 // 부르는 쪽은 Actor 인터페이스만 쓰므로 glb든 도형이든(섞여 있어도) 바뀌지 않는다.
 import * as THREE from 'three';
-import { squadFace, type SquadFace } from './squad-face';
+import { BOIL, BOIL_RATE, battleFace, cutExpression, type BattlePose } from './battle-face';
 import { SQUAD_CUT, TRIO_STRIKES } from '../spectacle';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -41,7 +41,9 @@ export interface Actor {
   setVisitorPose?(pose: VisitorPose | null, phase: number): void;
   setSwordReach?(reach: number | null, lift?: number): void;
   /** 합동기 컷 전용. 3인일 때는 왼쪽·오른쪽·주인공 순서. null이면 본 장면 자세로 복귀. */
-  setCutPose?(t: number | null, slot?: number, count?: number): void;
+  setCutPose?(t: number | null, slot?: number, count?: number, seconds?: number): void;
+  /** 합동기 발동·발사에서 짓는 전투 표정. null이면 평소 얼굴로 돌아간다. */
+  setExpression?(pose: BattlePose | null, seconds?: number): void;
 }
 
 export type RestStyle = 'lie' | 'seat';
@@ -972,8 +974,9 @@ class GlbActor implements Actor {
   private cutBones?: THREE.Quaternion[];
   private cutFace = 0;
   private faceMaterial?: THREE.MeshToonMaterial;
-  private shout?: THREE.CanvasTexture;
-  private squadFaces?: Partial<Record<SquadFace, THREE.CanvasTexture>>;
+  private readonly battleFaces = new Map<string, THREE.CanvasTexture>();
+  /** 세계 안 합동기 연출(발동·발사)에서 짓는 표정. null이면 평소 얼굴. */
+  private expression: BattlePose | null = null;
   private beard?: THREE.Mesh;
   private beardShapes?: { mesh: THREE.Mesh; rest: THREE.BufferGeometry; open: THREE.BufferGeometry }[];
 
@@ -995,43 +998,32 @@ class GlbActor implements Actor {
     for (const b of this.beardShapes) b.mesh.geometry = b.open;
   }
 
-  /** 표정 시트의 집중한 눈과 눈썹은 그대로 두고, 열린 입을 그린 컷인 전용 한 칸을 캐시한다. */
-  private shoutFace(): THREE.Texture | null {
-    if (this.shout || !this.face?.image || typeof document === 'undefined') return this.shout ?? this.face;
-    const image = this.face.image as HTMLImageElement;
-    const canvas = document.createElement('canvas');
-    const w = canvas.width = image.width / FACES.length, h = canvas.height = image.height;
-    const c = canvas.getContext('2d')!;
-    c.drawImage(image, FACES.indexOf('fierce') * w, 0, w, h, 0, 0, w, h);
-    // 얼굴 UV의 폭은 0.9m, 아래 끝은 높이 1.22m. 수염이 있는 마법사는 입을 조금 올린다.
-    const y = this.cls === 'mage' ? 1.409 : this.cls === 'priest' ? 1.375 : 1.385;
-    c.translate(w / 2, h - (y - 1.22) * w / .9);
-    c.scale(w / 512, w / 512);
-    c.beginPath();
-    c.moveTo(-68, -10);
-    c.bezierCurveTo(-66,-54,66,-54,68,-10);
-    c.bezierCurveTo(73,78,-73,78,-68,-10);
-    c.closePath();
-    c.fillStyle = '#541525';
-    c.fill();
-    c.save();
-    c.clip();
-    c.fillStyle = '#ff7771';
-    c.beginPath(); c.ellipse(0,54,48,31,0,0,Math.PI*2); c.fill();
-    c.fillStyle = '#fff9e8';
-    c.beginPath(); c.ellipse(0,-44,82,28,0,0,Math.PI*2); c.fill();
-    c.restore();
-    c.beginPath(); c.moveTo(-68,-10); c.bezierCurveTo(-66,-54,66,-54,68,-10);
-    c.bezierCurveTo(73,78,-73,78,-68,-10);
-    c.strokeStyle = '#261423'; c.lineWidth = 10; c.stroke();
-    const tex = this.shout = new THREE.CanvasTexture(canvas);
-    tex.flipY = this.face.flipY;
-    tex.colorSpace = this.face.colorSpace;
-    tex.repeat.set(FACES.length, 1);
-    return tex;
+  /** 전투 표정을 얼굴에 붙인다(그림은 처음 쓸 때 한 번 그린다). 그림을 그릴 수 없으면 평소 얼굴 그대로 둔다. */
+  private wearFace(pose: BattlePose | null, seconds = this.clock): void {
+    if (!this.cls || !this.face || !this.faceMaterial) return;
+    if (!pose || !this.face.image || typeof document === 'undefined') { this.faceMaterial.map = this.face; return; }
+    const frame = Math.floor(Math.max(0, seconds) * BOIL_RATE) % BOIL[pose], key = pose + frame;
+    let tex = this.battleFaces.get(key);
+    if (!tex) this.battleFaces.set(key, tex = battleFace(this.face, this.cls, pose, frame));
+    tex.offset.x = 0;
+    this.faceMaterial.map = tex;
   }
 
-  setCutPose(t: number | null, slot = 0, count = 2): void {
+  /** 세계 안에서 전투 표정을 짓는다(합동기 발동·발사). seconds: 선이 떨리는 시계. */
+  setExpression(pose: BattlePose | null, seconds = 0): void {
+    if (pose === null && this.expression === null) return;
+    this.expression = pose;
+    this.expressionAt = seconds;
+    this.wearFace(pose, seconds);
+    if (pose === 'roar') this.lowerBeard(); else this.raiseBeard();
+  }
+  private expressionAt = 0;
+
+  private raiseBeard(): void {
+    if (this.beardShapes) for (const b of this.beardShapes) b.mesh.geometry = b.rest;
+  }
+
+  setCutPose(t: number | null, slot = 0, count = 2, seconds = 0): void {
     if (!this.cls) return;
     if (this.sheath) this.sheath.visible = t === null && !!this.weapon?.visible;
     // 애니메이션 믹서와 일반 차지 자세의 저장본을 건드리지 않는다.
@@ -1042,8 +1034,8 @@ class GlbActor implements Actor {
     if (t === null) {
       joints.forEach((b, i) => b?.quaternion.copy(saved[i]));
       if (this.face) this.face.offset.x = this.cutFace;
-      if (this.faceMaterial) this.faceMaterial.map = this.face;
-      if (this.beardShapes) for (const b of this.beardShapes) b.mesh.geometry = b.rest;
+      this.wearFace(this.expression, this.expressionAt);
+      if (this.expression !== 'roar') this.raiseBeard();
       this.object.updateWorldMatrix(true, true);
       return;
     }
@@ -1051,15 +1043,9 @@ class GlbActor implements Actor {
     if (this.face) {
       this.cutFace = this.face.offset.x;
       this.face.offset.x = FACES.indexOf('fierce') / FACES.length;
-      if (count === 4 && this.faceMaterial && this.face.image && typeof document !== 'undefined') {
-        const pose = t >= SQUAD_CUT.cry ? 'cry' : t >= SQUAD_CUT.brace && t < SQUAD_CUT.eyes ? 'brace' : 'focus';
-        this.squadFaces ??= {};
-        this.faceMaterial.map = this.squadFaces[pose] ??= squadFace(this.face, this.cls, pose);
-        if (pose === 'cry') this.lowerBeard();
-      } else if (this.faceMaterial && count === 2 && t >= (slot ? .42 : .55)) {
-        this.faceMaterial.map = this.shoutFace();
-        this.lowerBeard();
-      }
+      const pose = cutExpression(count, slot, t);
+      this.wearFace(pose, seconds + slot * .031);
+      if (pose === 'roar') this.lowerBeard(); else this.raiseBeard();
     }
     const torso = this.bones.length + 6;
     if (count === 2 || count === 4) {
@@ -1115,7 +1101,7 @@ class GlbActor implements Actor {
         const reach = strike ? push : 0;
         this.aimBone(upper, lower, [
           sign * (.54 + .3 * pull - .68 * reach) + side * .48 * reach,
-          -.71 + .57 * reach + .12 * bank,
+          -.71 + (side ? .57 : .36) * reach + .12 * bank,
           .61 - .48 * pull + 1.33 * reach - (strike ? 0 : .86 * push),
         ], 1);
         this.aimBone(lower, hand, [

@@ -1,44 +1,62 @@
 import { CHARGE_INK } from './charge-ink';
+import { CUT_NIGHT } from './cut-night';
 
 // 두 실제 배우의 렌더 결과를 한 장에 합성한다. 뒤 용사의 투명도는 몸 전체에 한 번만 적용한다.
 // 길이 단위는 화면의 짧은 변, 좌표 원점은 화면 가운데. 시간은 건너뛰기까지 반영한 컷인 진행률.
 export const CUT_ART = /* glsl */ `
 mat2 turn2(float a) { float c = cos(a), s = sin(a); return mat2(c,s,-s,c); }
 
+// 배우마다 그림이 놓인 자리(그림 안의 왼쪽 아래 xy, 크기 zw)
+uniform vec4 uSheet[4];
+// 발동의 마지막 화면에 붙어 있는 정도, 주인공 칸 번호와 그 칸의 가로/세로, 물러나는 동안 칸을 넓힌 배율
+uniform float uHug, uLeadAspect, uLeadGrow;
+uniform int uLead;
+${CUT_NIGHT}
+// 발동의 마지막 화면이 세로로 담는 폭(m)
+uniform float uHugSpan;
+// 그 화면에서 등 뒤 불꽃의 반폭(m): 얼굴보다 멀리 있어 실제(.86)보다 좁게 보인다
+#define HUG_FLAME .6
+
 ${CHARGE_INK}
+/** 주인공 칸의 크기: 얼굴이 화면을 채운 데서 본래 크기 size로 물러난다. */
+vec2 leadBox(float size, int i) {
+  if (i != uLead) return vec2(size);
+  float full = uRes.y/min(uRes.x,uRes.y)*1.1;
+  float h = exp2(mix(log2(size),log2(full),uHug))*uLeadGrow;
+  return vec2(h*uLeadAspect,h);
+}
 
 vec3 portrait(vec3 bg, vec2 uv, float slot, vec3 tint, float opacity, vec2 palm, float depth, vec3 dye, float power) {
   vec2 box = min(uv, 1.0 - uv);
   if (min(box.x, box.y) <= 0.0 || opacity <= 0.0) return bg;
   float veil = uCutN == 2.0 ? slot : 0.0;
-  vec2 axis = uRes.x >= uRes.y ? vec2(1.0,0.0) : vec2(0.0,1.0);
-  vec2 tile = mix(vec2(1.0), vec2(1.0/uCutN), axis);
+  bool lead = int(slot) == uLead;
+  float hug = lead ? uHug : 0.0;
+  vec4 sheet = uSheet[int(slot)];
+  vec2 tile = sheet.zw;
   // 다른 배우의 칸을 샘플링하면 세로 화면에 가느다란 가로선이 생긴다.
-  vec2 tc = (clamp(uv,0.012,0.988) + slot * axis) * tile;
-  if (uCutN == 4.0) {
-    vec2 grid = vec2(2.0);
-    tile = 1.0/grid;
-    tc = (clamp(uv,0.012,0.988) + vec2(mod(slot,grid.x),floor(slot/grid.x))) * tile;
-  }
+  vec2 tc = sheet.xy + clamp(uv,0.012,0.988) * tile;
   vec4 body = texture2D(uCutTex, tc);
   vec2 d = tile * 0.005;
   float edge = max(texture2D(uCutTex,tc+d).a, texture2D(uCutTex,tc-d).a);
   edge = max(edge, max(texture2D(uCutTex,tc+vec2(d.x,-d.y)).a,texture2D(uCutTex,tc+vec2(-d.x,d.y)).a));
-  float weight = opacity * smoothstep(.015, mix(.17, .042, veil), uv.y)
+  float weight = opacity * smoothstep(.015, mix(mix(.17, .042, veil),.03,hug), uv.y)
     * smoothstep(0.012, 0.034, min(box.x,box.y));
 #ifdef EDIT_BOARD
   if (body.a*weight > .18) picked = 1.+slot;
 #endif
   vec3 f = toSRGB(body.rgb / max(0.01,body.a));
   f = mix(f, f*f*(3.0-2.0*f), 0.35);
-  // 동료는 원래 직업색 위에 푸른 역광이 번지는 영체로 보인다.
-  f = mix(f, f * vec3(.62,.85,1.) + vec3(.025,.092,.135), veil * .78);
+  // 동료는 한 걸음 뒤에서 제 색의 역광을 받는다.
+  f = mix(f, f*(.72+.28*tint)+tint*.05, veil*.22);
+  // 발동 장면의 어둑한 빛에서 시작해 카메라가 물러나며 밝아진다.
+  f *= mix(vec3(1.),vec3(.87,.8,.76),hug);
   f += tint * (0.08 + veil * 0.09) * (1.0-uv.y);
   // 뒤 영웅의 반투명한 부분에는 집중선 대신 단색 역광을 비춘다.
   bg = mix(bg, tint*.62, veil*body.a*smoothstep(0.,.76,opacity));
-  bg = mix(bg, tint + 0.45, edge * (1.0-body.a) * weight);
+  bg = mix(bg, mix(tint + 0.45, uBlaze[3], hug), edge * (1.0-body.a) * weight);
   vec3 c = mix(bg, f, body.a * weight);
-  return chargeInk(c,tc,tile,uv-.5-palm,dye,power*weight,depth,slot);
+  return chargeInk(c,tc,tile,(uv-.5-palm)*(lead ? vec2(uLeadAspect,1.)*uLeadGrow : vec2(1.)),dye,power*weight,depth,slot);
 }
 
 `;
@@ -67,10 +85,10 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   float fire = smoothstep(.755,.975,t);
   float hit = sin(3.14159*smoothstep(.68,.81,t));
   vec3 a = uCutCol[0], b = uCutCol[1];
-  vec3 cold = mix(vec3(.17,.62,1.),b,.33);
-  vec3 ice = vec3(.68,.92,1.);
-  vec3 ink = vec3(.04,.035,.11);
-  float frontSize = 1.22 + .175*wide + .045*tall - .23*enter + .05*press;
+  vec3 hot = uBlaze[0], warm = uBlaze[1], deep = uBlaze[2];
+  vec3 cold = mix(b,vec3(1.),.22);
+  vec3 ink = mix(vec3(.04,.02,.08),uBlaze[3],.45);
+  float frontSize = 1.22 + .175*wide + .045*tall - .23*enter + .27*press;
   float rearSize = 1.49 + .13*wide + .16*tall + .24*press;
   vec2 front = vec2(.218+.066*wide,-.092-.026*tall);
   front -= vec2(.051-.029*wide,.103+.047*tall)*enter;
@@ -82,14 +100,18 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   mat2 turn = turn2(uFrame[0].w);
   front += uFrame[0].xy*canvasSize;
   frontSize *= uFrame[0].z;
-  vec2 palm = front + turn*uSquadHands[0].xy*frontSize;
+  front *= 1.-uHug;
+  vec2 frontBox = leadBox(frontSize,0);
+  vec2 palm = front + turn*(uSquadHands[0].xy*frontBox);
   vec2 joint = palm + vec2(-.032,-.012)*press*frontSize;
   // 뒤 영웅은 정면을 유지한 채 실제 손 위치에 맞춰 이동한다. 회전은 콘티 값만 적용한다.
   vec2 grip = mix(uSquadHands[1].xy, uSquadHands[1].zw, .63);
-  vec2 home = vec2(-.134-.024*wide+.104*tall,.169+.091*tall);
+  vec2 home = vec2(-.134-.024*wide+.104*tall,.105+.155*tall-.035*press);
   vec2 contact = joint - grip*rearSize - vec2(.061,0.);
   vec2 rear = mix(home,clamp(contact,home-vec2(.019,.024),home+vec2(.026,.018)),press);
-  rear -= vec2(.085,.056)*(1.-enter);
+  // 동료는 화면 밖에서 뛰어들어 곁에 선다
+  float leap = pow(1.-clamp((t-.17)/.17,0.,1.),3.);
+  rear -= vec2(1.15+.5*wide,.12)*leap;
   rear += uFrame[1].xy*canvasSize;
   mat2 lean = turn2(uFrame[1].w);
   rearSize *= uFrame[1].z;
@@ -101,27 +123,28 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   float streak = smoothstep(.13,.96,fract(seed*8.+r*.87+uCutClock*(2.3+seed)));
   float edge = smoothstep(.18,.89,r);
   float stripe = 1.-smoothstep(.012,.19+edge*.25,abs(fract(ray)-.5));
-  vec3 sky = mix(ink,vec3(.08,.16,.33),uv.y);
-  sky += (cold+.27)*(.35+.65*load)*exp(-1.7*r);
-  sky += (cold+.2)*enter*.55*exp(-2.9*length(p-rear));
-  sky += (ice+.15)*stripe*edge*(.23+.78*streak)*step(.29,seed);
-  sky = mix(sky,ink,stripe*step(seed,.28)*edge);
-  // 집중선과 발사 순간의 광선은 모두 인물 뒤에 그린다.
-  sky = mix(sky,ink+.37*cold,.78*enter*(1.-smoothstep(.14,.62,length(p-rear))));
+  // 발동 장면의 밤과 불꽃이 그대로 이어지고, 동료의 불꽃이 곁에서 솟아 하나로 번진다.
+  vec3 sky = cutNight(uv,warm);
+  float surge = 1.+.35*press;
+  sky = blaze(sky,p,rear-vec2(0.,1.02*rearSize),.42*rearSize*surge,2.5*rearSize*surge,step(.17,t)*1.12,4.7,hot,warm,deep,ink);
+  float near = exp2(mix(log2(.41*frontSize),log2(HUG_FLAME/uHugSpan),uHug));
+  sky = blaze(sky,p,front-vec2(0.,1.29*near),near*surge,5.*near*surge,.92+.3*press,0.,hot,warm,deep,ink);
+  // 집중선은 모두 인물 뒤에, 화면 가장자리에서만 그린다.
+  sky = mix(sky,hot,stripe*edge*(.2+.7*streak)*step(.45,seed)*(1.-uHug)*(.35+.65*load));
   float punch = smoothstep(.34,.64,t)*(1.-smoothstep(.78,.93,t));
   float angle = theta/6.2831853+.5;
   float lines = duoInk(angle,r,213.,17.,press) + .79*duoInk(angle,r,373.,41.,press);
-  vec3 paper = mix(ice,vec3(1.),.61+hit*.35);
+  vec3 paper = mix(mix(hot,vec3(1.),.4+hit*.4),warm,smoothstep(.25,1.05,r));
   vec3 burst = mix(paper,ink,clamp(lines,0.,1.));
   sky = mix(sky,burst,punch*(.65+.34*smoothstep(.13,.45,r)));
   vec2 frame = abs(uv-.5)*2.;
   float rim = smoothstep(.69,.99,max(frame.x,frame.y));
-  sky = mix(sky,ink,.67*rim*punch*min(lines,1.));
+  sky = mix(sky,ink,.35*rim*punch*min(lines,1.));
   vec3 flame = mix(a,cold,.5+.5*sin(theta*2.+uCutClock*13.-r*10.));
-  sky += ice*hit*.09*stripe*edge + (.32+flame)*fire*stripe*(.24+streak);
-  vec3 c = portrait(sky,(p-rear)*lean/rearSize+.5,1.,cold,enter*(.76+.14*press),
+  sky += hot*hit*.09*stripe*edge + (.32+flame)*fire*stripe*(.24+streak);
+  vec3 c = portrait(sky,(p-rear)*lean/rearSize+.5,1.,cold,step(.17,t),
                     grip,min(uPalmDepth[1].x,uPalmDepth[1].y),cold,.64*press);
-  c = portrait(c,(p-front)*turn/frontSize+.5,0.,a,1.,uSquadHands[0].xy,
+  c = portrait(c,(p-front)*turn/frontBox+.5,0.,a,1.,uSquadHands[0].xy,
                uPalmDepth[0].x,a,load*(1.-fire));
-  return inkBreak(c,q,fire,cold);
+  return inkBreak(c,q,fire,warm);
 }`;

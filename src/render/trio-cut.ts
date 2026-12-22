@@ -24,13 +24,20 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
   float seed = hash(floor(lane));
   float sweep = fract(r*.64 - uCutClock*(2.1+seed*1.9)+seed*18.);
   float dash = (1.-smoothstep(.012,.22,abs(fract(lane)-.5))) * smoothstep(.13,.91,sweep);
+  vec3 hot = uBlaze[0], warm = uBlaze[1], deep = uBlaze[2];
   vec3 dye = mix(uCutCol[0],uCutCol[1],smoothstep(.28,.42,t));
   dye = mix(dye,uCutCol[2],smoothstep(.53,.69,t));
   vec3 ink = vec3(.055,.036,.119);
   float dots = 1.-smoothstep(.15,.26,length(fract(turn2(.5)*p*69.)-.5));
-  vec3 c = ink+dye*(.16+.38*seed+.86*dash-.12*dots)*smoothstep(.04,.61,r);
-  c += (dye+.21)*.45*exp(-3.3*r);
-  c += vec3(.91,.83,.62)*dash*step(.62,seed)*smoothstep(.29,.94,r);
+  // 발동 장면의 밤과 불꽃은 끝까지 바뀌지 않고, 차례가 온 용사의 색은 집중선과 가장자리에만 번진다.
+  vec3 tone = mix(warm,dye,.5);
+  vec3 c = cutNight(uv,tone);
+  c = mix(c,ink+tone*(.2+.4*seed-.1*dots),.55*smoothstep(.3,1.05,r)*(1.-uHug));
+  float swell = .30+.2*first+.1*lead;
+  float near = exp2(mix(log2(swell*(1.+.3*wide)),log2(HUG_FLAME/uHugSpan),uHug));
+  vec2 root = mix(vec2(eye.x*1.2+mix(-width*.55,.48*width,swapSides)*(1.-lead),-.16),vec2(0.),uHug);
+  c = blaze(c,p,root-vec2(0.,1.29*near),near*(1.+.25*(1.-uHug)),5.*near,1.02+.22*finish,0.,hot,warm,deep,ink);
+  c = mix(c,mix(hot,dye+.12,step(.7,seed)),dash*step(.4,seed)*smoothstep(.2,.8,r)*(1.-uHug));
 
   // 세 영웅이 이미 달려오는 한 줄. 뒷사람부터 그려 앞사람이 비켜날 때 다음 얼굴이 드러난다.
   for (int i=2;i>=0;i--) {
@@ -62,24 +69,28 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
     vec4 layoutKey = uFrame[i];
     face += layoutKey.xy*uRes/min(uRes.x,uRes.y);
     scale *= layoutKey.z;
+    // 주인공 얼굴이 물러나는 동안 두 동료가 화면 밖에서 그 앞으로 뛰어든다
+    if (i == uLead) face *= 1.-uHug;
+    else face += vec2(side*(.9+.5*max(1.,aspect)),-.18)*uHug;
+    vec2 frame = leadBox(scale,i);
     mat2 spin = turn2(layoutKey.w);
     vec2 offset = p-face;
     float rim = length(offset)/scale;
-    c += (.23+drive*.25)*(col+.18)*exp(-5.*rim);
+    c += (.23+drive*.25)*(col+.18)*exp(-5.*rim)*(1.-uHug);
     // 빠져나가는 방향과 반대로 잉크 속도선이 길게 끌린다.
     float row = floor(offset.y*74.);
     float line = 1.-smoothstep(.018,.18,abs(fract(offset.y*74.)-.5));
     c += (col+.34)*bank*line*step(.58,hash(row+float(i)))
        *smoothstep(.05,.35,-offset.x*side)*(1.-smoothstep(.1,.42,abs(offset.y)))
        *(1.-smoothstep(.28,1.14,abs(offset.x)));
-    vec2 tile = turn2(side*.32*bank)*offset*spin/scale;
+    vec2 tile = turn2(side*.32*bank)*offset*spin/frame;
     vec2 palm = i==0 ? uSquadHands[i].zw : uSquadHands[i].xy;
     float depth = i==0 ? uPalmDepth[i].y : uPalmDepth[i].x;
     if (i==2) {
       palm = .5*(uSquadHands[i].xy+uSquadHands[i].zw);
       depth = min(uPalmDepth[i].x,uPalmDepth[i].y);
     }
-    c = portrait(c,tile+vec2(.5,.55),float(i),col,1.,palm,depth,col,drive*(1.-pass));
+    c = portrait(c,tile+vec2(.5,.5+.05*(i==uLead ? (1.-uHug)/uLeadGrow : 1.)),float(i),col,1.,palm,depth,col,drive*(1.-pass));
 
     // 손에서 터지는 두 번의 교차 타격. 궤적은 화면 양쪽에 남는다.
     if (i<2) {

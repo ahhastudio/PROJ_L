@@ -117,6 +117,22 @@ export function cutActTime(count: number, act: number): number {
   return (s0 + (s1 - s0) * (act - a0) / (a1 - a0)) / acts[acts.length - 1][0];
 }
 
+/** 얼굴 컷인이 발동의 마지막 화면(주인공 얼굴 클로즈업)에서 물러나는 구간(동작 진행). */
+const HUG: Record<number, readonly [number, number]> = { 2: [.11, .37], 3: [.055, .215], 4: [.055, .2] };
+
+/** 1이면 발동의 마지막 화면 그대로(주인공 얼굴이 화면을 채운다), 0이면 컷인 본래 구도. */
+export function cutHug(count: number, act: number): number {
+  const h = HUG[count];
+  if (!h) return 0;
+  const k = clamp01((act - h[0]) / (h[1] - h[0]));
+  // 확 물러났다가 제자리에 미끄러져 앉는다
+  return (1 - k) ** 3 * (1 + 3 * k * (1 - k));
+}
+
+/** 2인·3인: 마지막 폭발이 가운데부터 찢어지며 뒤의 발사 장면이 드러나기 시작하는 때(동작 진행). */
+export const BREAK_OPEN = .87;
+export const breaking = (count: number, act: number): boolean => (count === 2 || count === 3) && act >= BREAK_OPEN;
+
 /**
  * 컷인의 시간 흐름(실제 시간). 도는 동안 sim은 나아가지 않는다(timeScale 0) — 입력 상태와는 상관없다.
  * 조각 i는 stagger초씩 늦게 slideSeconds 동안 미끄러져 들어오고, 마지막 snapSeconds 동안 한꺼번에 빠져나간다.

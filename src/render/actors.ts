@@ -1,6 +1,7 @@
 // 마당의 파티: 주인공은 게임이 정한 자리에서 조준 방위를 보고, 동료는 마당에서 제멋대로 논다(roam.ts).
 // 합동기에 부르면(setGather) 달려와 주인공 양옆 조금 앞에 느슨한 대형으로 선다.
 // 모두 stage.origin(떠다니는 원점) 아래 Stage.place로 놓인다. 들판 몬스터는 monster-view.ts.
+import type { BattlePose } from '../union-cinema';
 import * as THREE from 'three';
 import { FieldMotion } from '../motion/field';
 import { PriestCast } from '../motion/judgment';
@@ -277,6 +278,11 @@ export class Party {
   /** 만충 순간: 차지 중인 용사의 무기 끝이 한 번 번쩍인다. */
   pulse(): void {
     for (const h of this.heroes) if (h.visible && this.charging(h)) h.flash = Math.max(h.flash, 0.8);
+  }
+
+  /** 참여한 용사들이 전투 표정을 짓는다(null이면 모두 평소 얼굴). seconds: 선이 떨리는 시계. */
+  setExpression(members: readonly ClassId[], pose: BattlePose | null, seconds = 0): void {
+    for (const h of this.heroes) h.actor.setExpression?.(pose && members.includes(h.cls) ? pose : null, seconds + CLASS_ORDER.indexOf(h.cls) * .031);
   }
 
   /** 모든 용사 몸에(무기 끝 빛은 빼고) 카메라 층 layer를 더 켠다(발사 컷인 카메라가 그 층만 본다). */

@@ -55,7 +55,8 @@ vec3 chargeInk(vec3 c, vec2 tc, vec2 tile, vec2 delta, vec3 dye, float power, fl
   float down = cutDist(tc-py), up = cutDist(tc+py);
   float aa = clamp(1./(min(uRes.x,uRes.y)*unit),.012,.048);
   float nearHand = 1.-smoothstep(palmZ-.025,palmZ+.025,z);
-  float field = 1.-smoothstep(.11,.205,length(delta));
+  // 3인의 주인공은 얼굴 바로 아래에서 두 손을 모은다: 포효하는 입까지 손의 명암이 번지지 않게 좁힌다
+  float field = uCutN == 3. ? 1.-smoothstep(.07,.12,length(delta)) : 1.-smoothstep(.11,.205,length(delta));
   float edge = smoothstep(.016,.075,max(max(left,right),max(up,down))-z);
   if (z < 8. && field > .0) {
     // 이웃 면과의 깊이 차를 따라 손가락 경계는 먹색, 광원을 향한 면은 밝게.
@@ -106,7 +107,10 @@ vec3 chargeInk(vec3 c, vec2 tc, vec2 tile, vec2 delta, vec3 dye, float power, fl
   return c;
 }
 
-// 발사 순간에는 비대칭 먹선 사이로 종이색이 밀려 나온다.
+// 폭발이 찢어져 뒤의 장면이 드러난 정도(1이면 칸을 그리지 않는다)
+float cutHole = 0.;
+
+// 발사 순간에는 비대칭 먹선 사이로 종이색이 밀려 나오고, 곧 그 한가운데가 찢어지며 발사 장면이 열린다.
 vec3 inkBreak(vec3 base, vec2 q, float release, vec3 dye) {
   if (release <= 0.) return base;
   float a = atan(q.y,q.x+.00001);
@@ -115,6 +119,15 @@ vec3 inkBreak(vec3 base, vec2 q, float release, vec3 dye) {
   float reach = .64+.73*tip*tip*hash(floor(lane))+.13*cos(5.*a);
   float d = length(q) - release*(.26+2.03*release)*reach;
   vec3 c = strokePaint(base,d*3.3,dye,.014);
-  return mix(c,paperWhite,smoothstep(.65,1.,release));
+  c = mix(c,paperWhite,smoothstep(.45,.62,release));
+  float open = smoothstep(.58,1.,release);
+  float rip = max(0.,1.-abs(fract(lane*.62+.3)-.5)*2.);
+  float rim = length(q)-open*(.12+2.5*open)*(.62+.8*rip*rip*hash(floor(lane*.62+.3)+9.)+.1*cos(3.*a+1.));
+  if (open > 0.) {
+    c = mix(c,dye,1.-smoothstep(.05,.056,rim));
+    c = mix(c,nib,1.-smoothstep(.02,.026,rim));
+    cutHole = 1.-smoothstep(-.004,.004,rim);
+  }
+  return c;
 }
 `;

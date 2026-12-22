@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { CutIn, cutInSeconds } from '../../src/spectacle';
+import { BREAK_OPEN, CutIn, SQUAD_CUT, TRIO_STRIKES, breaking, cutActTime, cutHug, cutInSeconds } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
 import {
-  IGNITE_BURST, RELEASE_AFTER, cutPunch, ignitionShot, impactRate, impactShot, muzzlePrint, printFrame, releaseShot, visualBlast, type CutPunch, type Shot,
+  IGNITE_BURST, IGNITE_EYES, RELEASE_AFTER, RELEASE_LEAD, cutPunch, flightDusk, igniteFace, ignitionShot, impactRate, impactShot, muzzlePrint, printFrame, releaseFace, releaseShot, visualBlast, type CutPunch, type Shot,
 } from '../../src/union-cinema';
 
 const T = GAME_DATA.balance.spectacle, U = T.union;
@@ -69,11 +69,12 @@ describe('합동기 발동 샷', () => {
 describe('합동기 발사 샷', () => {
   it('점점 빨라지며 파고들고, 쏜 뒤에도 물러나지 않은 채 화각만 터진다', () => {
     const at = (t: number) => releaseShot(t, .17, 0, .8, 16 / 9), dist = (t: number) => { const s = at(t); return Math.hypot(s.ahead, s.right - s.lookRight); };
-    expect(dist(0)).toBeGreaterThan(dist(.17) * 2);
-    expect(dist(.05) - dist(.1)).toBeLessThan(dist(.12) - dist(.17));
+    expect(dist(-RELEASE_LEAD)).toBeGreaterThan(dist(.17) * 2);
+    expect(dist(-1)).toBe(dist(-RELEASE_LEAD));
+    expect(dist(-.1) - dist(-.05)).toBeLessThan(dist(.12) - dist(.17));
     let last = Infinity;
-    for (let t = 0; t <= .17 + RELEASE_AFTER; t += .01) { expect(dist(t)).toBeLessThanOrEqual(last + 1e-9); last = dist(t); }
-    expect(at(.17).fov).toBeLessThan(at(0).fov);
+    for (let t = -RELEASE_LEAD; t <= .17 + RELEASE_AFTER; t += .01) { expect(dist(t)).toBeLessThanOrEqual(last + 1e-9); last = dist(t); }
+    expect(at(.17).fov).toBeLessThan(at(-RELEASE_LEAD).fov);
     expect(at(.3).fov).toBeGreaterThan(at(.17).fov + 15);
     expect(finite(at(Number.NaN))).toBe(true);
   });
@@ -82,6 +83,47 @@ describe('합동기 발사 샷', () => {
     expect(n).toBeGreaterThanOrEqual(12);
     expect(muzzlePrint(RELEASE_AFTER)).toBe(0);
     expect(muzzlePrint(-.01)).toBe(0);
+  });
+});
+
+describe('발동에서 비행까지 한 장면으로 이어진다', () => {
+  it.each([2, 3, 4])('%i인 컷인은 발동의 마지막 얼굴에서 시작해 첫 동작 전에 제 구도로 물러난다', (count) => {
+    expect(cutHug(count, 0)).toBe(1);
+    const first = { 2: .43, 3: TRIO_STRIKES[0], 4: SQUAD_CUT.brace }[count]!;
+    expect(cutHug(count, first)).toBe(0);
+    let last = 1;
+    for (let t = 0; t <= 1; t += .005) { const h = cutHug(count, t); expect(h).toBeLessThanOrEqual(last + 1e-9); expect(last - h).toBeLessThan(.12); last = h; }
+    // 얼굴을 알아볼 동안은 붙어 있다
+    const seconds = cutInSeconds(count, T);
+    let held = 0;
+    for (let s = 0; s < 1; s += .01) if (cutHug(count, (() => { let t = 0; while (t < 1 && cutActTime(count, t) * seconds < s) t += .002; return t; })()) === 1) held += .01;
+    expect(held).toBeGreaterThan(.1);
+  });
+  it('2인과 3인만 폭발이 찢어지며 발사 장면이 드러나고, 카메라는 그때 이미 달리기 시작한다', () => {
+    for (const count of [2, 3]) {
+      expect(breaking(count, BREAK_OPEN - .01)).toBe(false);
+      expect(breaking(count, BREAK_OPEN)).toBe(true);
+      const left = (1 - cutActTime(count, BREAK_OPEN)) * cutInSeconds(count, T);
+      expect(left).toBeGreaterThan(.2);
+      expect(left).toBeLessThanOrEqual(RELEASE_LEAD + .02);
+    }
+    expect(breaking(4, 1)).toBe(false);
+  });
+  it('표정은 악문 얼굴 → 포효 → 악문 얼굴 → 번쩍 뜬 눈으로 이어지고, 휘두르는 순간에는 포효한다', () => {
+    const seq = Array.from({ length: 101 }, (_, i) => igniteFace(i / 100)).filter((f, i, all) => f !== all[i - 1]);
+    expect(seq).toEqual(['brace', 'roar', 'brace', 'glare']);
+    expect(igniteFace(IGNITE_BURST)).toBe('roar');
+    expect(igniteFace(IGNITE_EYES)).toBe('glare');
+    expect(igniteFace(1)).toBe('glare');
+    expect(releaseFace(-.3, .17)).toBe('glare');
+    expect(releaseFace(.17, .17)).toBe('roar');
+  });
+  it('밤은 신수가 뛰쳐나오는 동안 남아 있다가 서서히 걷힌다', () => {
+    expect(flightDusk(0, 1.2)).toBe(1);
+    expect(flightDusk(1.2, 1.2)).toBe(1);
+    let last = 1;
+    for (let t = 0; t < 3; t += 1 / 60) { const k = flightDusk(t, 1.2); expect(last - k).toBeLessThan(.05); expect(k).toBeLessThanOrEqual(last); last = k; }
+    expect(last).toBe(0);
   });
 });
 
