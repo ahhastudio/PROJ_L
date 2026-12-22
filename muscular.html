@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Lazy Hero · Muscular swordsman (work in progress)</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #8fb7d8; color: #1c1420; font: 15px/1.5 system-ui, sans-serif; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+    header { position: fixed; left: 20px; top: 16px; pointer-events: none; }
+    h1 { margin: 0; font-size: 20px; }
+    p { margin: 2px 0 0; }
+    nav { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; gap: 8px; }
+    button { min-width: 64px; padding: 10px 14px; border: 2px solid #1c1420; border-radius: 10px; background: #fff; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+    button:hover, button:focus-visible { background: #ffe08a; }
+  </style>
+</head>
+<body>
+  <canvas id="stage" aria-label="Muscular swordsman 3D model. Drag to turn, scroll or pinch to zoom"></canvas>
+  <header>
+    <h1>Muscular swordsman · Work in progress</h1>
+    <p id="status" role="status">Loading</p>
+  </header>
+  <nav aria-label="View">
+    <button value="front">Front</button><button value="three">Angle</button><button value="side">Side</button><button value="back">Back</button><button value="bust">Bust</button>
+  </nav>
+  <script type="module" src="./src/muscular-preview.ts"></script>
+</body>
+</html>
