@@ -114,9 +114,8 @@ vec3 chargeInk(vec3 c, vec2 tc, vec2 tile, vec2 delta, vec3 dye, float power, fl
   }
   vec3 behind = strokePaint(c,back,dye,aa);
   c = mix(c,behind,(1.-nearHand)*smoothstep(.02,.38,power));
-  // 2인 컷인의 뒷사람은 앞손으로 기를 보낸다. 구체는 발사점에 하나만 둔다.
   if (uCutN == 3. && seed == 2.) c = weaponGlint(c,delta,dye,power,sweepTime);
-  else if (uCutN != 2. || seed == 0.) {
+  else {
     vec2 offset = uCutN == 2. ? vec2(-.032,-.012)*smoothstep(.43,.69,uCutProgress) : vec2(0.);
     c = chargeOrb(c,delta-offset,dye,power,nearHand,sweepTime);
   }

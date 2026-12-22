@@ -18,6 +18,8 @@ uniform vec4 uLine;
 /** 들어온 정도(선·금·불길), 벌어진 정도(높이 1 기준) */
 uniform vec2 uGo;
 uniform int uKind;
+/** 흑백 순간: 진행(음수면 없음), 퍼져 나오는 중심 uv */
+uniform vec3 uInked;
 float hash(vec2 p) { p = fract(p*vec2(.1031,.1030)); p += dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
@@ -26,6 +28,20 @@ vec4 shot(vec2 p) {
   // 밀려난 조각의 바깥은 비어 있다. 아직 다음 장면이 없으면 가장자리를 늘여 채운다
   if (uView.w > .5 && (uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.)) return vec4(0.);
   return vec4(texture2D(tShot,clamp(uv,.001,.999)).rgb,1.);
+}
+// 컷인 그림을 손바닥에서부터 흑백으로 물들였다가, 반전 고리가 지나간 뒤 가운데부터 색을 돌려준다(stage-mood.ts SWING과 같은 박자).
+vec3 inked(vec3 c) {
+  float k = uInked.x, T = uView.z;
+  vec2 q = (vUv-uInked.yz)*vec2(uView.x,1.);
+  float r = length(q);
+  vec2 dir = q/max(r,.0001);
+  float n = noise(dir*3.6+uView.y+T*vec2(2.6,-1.9))*.5+noise(dir*13.+uView.y*1.7+T*vec2(-7.,5.))*.5, rag = .86+.28*n;
+  float ink = 2.4*pow(clamp(k/.34,0.,1.),1.4), sweep = clamp((k-.26)/.5,0.,1.), back = 2.5*pow(clamp((k-.56)/.44,0.,1.),1.6);
+  float paper = smoothstep(.36,.4,dot(c,vec3(.27,.64,.09)));
+  if (abs(r-(.5+2.*pow(sweep,1.4))*rag) < .1*smoothstep(0.,.35,sweep)) paper = 1.-paper;
+  float front = min(abs(r-ink*rag),back > .001 ? abs(r-back*rag) : 9.), lip = (.012+.05*n*n)*(.4+r);
+  float rim = 1.-smoothstep(lip-.005,lip+.005,front), on = max(step(r,ink*rag)*step(back*rag,r)*step(.0001,ink),rim);
+  return mix(c,mix(vec3(.028,.012,.07),vec3(1.,.985,.93),max(paper,rim)),on);
 }
 void main() {
   vec2 p = (vUv-uLine.xy)*vec2(uView.x,1.);
@@ -108,7 +124,7 @@ void main() {
     vec2 d = p/max(r,.0001);
     float n = .62*noise(d*2.6+seed+vec2(T*2.,-T*1.6))+.38*noise(d*8.+seed*1.7-T*4.);
     float cover = uGo.x*2.6*(.62+.76*n), hole = uGo.y*(.5+n);
-    if (r > cover) c = shot(p*(1.-.12*uGo.x));
+    if (r > cover) { c = shot(p*(1.-.12*uGo.x)); if (uInked.x >= 0. && uInked.x < 1.) c.rgb = inked(c.rgb); }
     else {
       if (uView.w > .5 && r < hole) discard;
       // 화면 밖으로 달리는 불길: 흰 심, 주황, 붉은 혀, 먹 붓결
@@ -130,6 +146,7 @@ export class ScreenCut {
   private readonly view = new THREE.Vector4(1, 0, 0, 0);
   private readonly line = new THREE.Vector4(.5, .5, 1, 0);
   private readonly go = new THREE.Vector2();
+  private readonly ink = new THREE.Vector3(-1, .5, .5);
   private readonly mat: THREE.ShaderMaterial;
   private shot: THREE.FramebufferTexture | null = null;
   /** 지금 화면을 계속 떠 오는가(다음 장면이 아직 시작되지 않았다) */
@@ -139,7 +156,7 @@ export class ScreenCut {
   constructor() {
     const color = (): THREE.IUniform => ({ value: new THREE.Vector3(1, 1, 1) });
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { tShot: { value: null }, uHot: color(), uWarm: color(), uDeep: color(), uInk: color(), uView: { value: this.view }, uLine: { value: this.line }, uGo: { value: this.go }, uKind: { value: SLASH } },
+      uniforms: { tShot: { value: null }, uHot: color(), uWarm: color(), uDeep: color(), uInk: color(), uView: { value: this.view }, uLine: { value: this.line }, uGo: { value: this.go }, uInked: { value: this.ink }, uKind: { value: SLASH } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: FRAG,
       depthTest: false, depthWrite: false, toneMapped: false,
     });
@@ -160,11 +177,16 @@ export class ScreenCut {
     this.line.set(x, y, Math.cos(angle), Math.sin(angle));
     this.view.y = Math.random() * 40;
     this.go.set(0, 0);
+    this.ink.set(-1, .5, .5);
     this.on = true;
   }
 
-  /** enter: 선·금·불길이 들어온 정도 0..1, open: 틈(화면 높이 1 기준), t: 흐른 초, live: 아직 앞 장면을 찍고 있다. */
-  play(enter: number, open: number, t: number, live: boolean): void {
+  /** 흑백이 퍼져 나오는 화면 속 중심(uv). */
+  heart(x: number, y: number): void { this.ink.y = x; this.ink.z = y; }
+
+  /** enter: 선·금·불길이 들어온 정도 0..1, open: 틈(화면 높이 1 기준), t: 흐른 초, live: 아직 앞 장면을 찍고 있다, ink: 흑백 순간의 진행(0..1 밖이면 없음). */
+  play(enter: number, open: number, t: number, live: boolean, ink = -1): void {
+    this.ink.x = ink;
     this.go.set(enter, open);
     this.view.z = t;
     this.view.w = live ? 0 : 1;

@@ -3,7 +3,7 @@
 // 장면 맨 마지막에 그려지고 깊이를 보지 않는다. HTML이 아니라 캔버스 안이므로 포인터 입력을 가로채지 않는다.
 // 모든 층이 0이면 사각형을 숨겨 비용이 없다.
 import * as THREE from 'three';
-import { CUT_ART, DUO_SHADER } from './duo-cut';
+import { CUT_ART, DUO_SHADER, duoFront } from './duo-cut';
 import { SQUAD_SHADER } from './squad-cut';
 import { TRIO_SHADER } from './trio-cut';
 import { CUT_FAR, CUT_SLANT } from './cut-in';
@@ -30,6 +30,8 @@ export interface ScreenFxState {
   cutPunch: THREE.Vector3;
   /** 발동의 마지막 화면(주인공 얼굴)에 붙어 있는 정도 0..1, 주인공의 칸 번호(-1이면 없음)와 그 칸의 가로/세로와 넓힌 배율, 그 화면이 세로로 담는 폭(m) */
   hug: number; lead: number; leadAspect: number; leadGrow: number; hugSpan: number;
+  /** 2인 컷인에서 앞 영웅의 칸: 가운데 xy와 크기(duo-cut.ts duoFront) */
+  front: THREE.Vector3;
   /** 배우마다 컷인 그림 안에서 놓인 자리(왼쪽 아래 xy, 크기 zw) */
   sheet: THREE.Vector4[];
   /** 조합의 빛(sRGB): 밝은 심, 바탕, 짙은 가장자리, 먹 */
@@ -290,7 +292,7 @@ export class ScreenFx {
     squadHands: Array.from({ length: 4 }, () => new THREE.Vector4()),
     squadLight: Array.from({ length: 4 }, () => new THREE.Color()),
     cutCount: 0, cutAppear: [0, 0, 0, 0], cutOut: 0,
-    hug: 0, lead: -1, leadAspect: 1, leadGrow: 1, hugSpan: 1,
+    hug: 0, lead: -1, leadAspect: 1, leadGrow: 1, hugSpan: 1, front: new THREE.Vector3(0, 0, 1),
     sheet: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 1, 1)),
     blaze: [0xfff6b8, 0xffa024, 0xe5331a, 0x430d1c].map((h) => new THREE.Color().setRGB((h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255, THREE.LinearSRGBColorSpace)),
     cutColors: [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()],
@@ -315,7 +317,7 @@ export class ScreenFx {
         uPalmDepth: { value: this.state.palmDepth },
         uSquadHands: { value: this.state.squadHands }, uSquadLight: { value: this.state.squadLight },
         uCutProgress: { value: 0 }, uCutClock: { value: 0 }, uCutPunch: { value: this.state.cutPunch }, uFrame: { value: this.frames }, uPick: { value: false },
-        uHug: { value: 0 }, uLead: { value: -1 }, uLeadAspect: { value: 1 }, uLeadGrow: { value: 1 }, uHugSpan: { value: 1 }, uSheet: { value: this.state.sheet }, uBlaze: { value: this.state.blaze },
+        uHug: { value: 0 }, uLead: { value: -1 }, uLeadAspect: { value: 1 }, uLeadGrow: { value: 1 }, uHugSpan: { value: 1 }, uFront: { value: this.state.front }, uSheet: { value: this.state.sheet }, uBlaze: { value: this.state.blaze },
         uCutN: { value: 0 }, uCutOut: { value: 0 }, uCutAppear: { value: new THREE.Vector4() },
         uCutCol: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
         uCutTex: { value: cut.texture }, uCutDepth: { value: cut.depthTexture },
@@ -376,6 +378,7 @@ export class ScreenFx {
     u.uCutN.value = s.cutCount;
     u.uHug.value = s.hug; u.uLead.value = s.lead; u.uLeadAspect.value = s.leadAspect; u.uLeadGrow.value = s.leadGrow; u.uHugSpan.value = s.hugSpan;
     u.uCutOut.value = s.cutOut;
+    if (s.cutCount === 2) duoFront(s.cutProgress, this.size.x, this.size.y, s.squadHands[0].x, s.hug, this.frames[0], s.front);
     (u.uCutAppear.value as THREE.Vector4).set(s.cutAppear[0], s.cutAppear[1], s.cutAppear[2], s.cutAppear[3]);
     const cols = u.uCutCol.value as THREE.Vector3[];
     for (let i = 0; i < MAX_CUT_SLIVERS; i++) cols[i].set(s.cutColors[i].r, s.cutColors[i].g, s.cutColors[i].b);

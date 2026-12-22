@@ -26,6 +26,8 @@ export const unionPalette = (id: string): FxColors => PALETTES[id] ?? PALETTES.s
 const clamp01 = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
 const ramp = (a: number, b: number, v: number): number => { const k = clamp01((v - a) / (b - a)); return k * k * (3 - 2 * k); };
 const out3 = (k: number): number => 1 - (1 - clamp01(k)) ** 3;
+/** 발동의 기운이 솟은 높이 0..1(진행 k). 처음에 힘차게 치솟고 조금씩 느려지지만 끝까지 멈추지 않는다. */
+export const auraRise = (k: number): number => { const t = clamp01(k); return t * (1.45 - .45 * t); };
 /** 줄지어 나오는 고른 무작위(화면용, 판마다 같은 폭발이 되지 않게 seed를 더한다). */
 const rnd = (i: number, k: number): number => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
 
@@ -373,21 +375,20 @@ export class UnionFx {
   /** 기운을 몸들보다 d(m)만큼 뒤에 그린다. */
   sink(d: number): void { for (const f of this.flames) f.u.uBack.value = d; }
 
-  /** 발동 진행 k 0..1. burst: 기운이 한 번 더 터지는 때. */
-  igniting(k: number, burst: number): void {
-    const first = out3(k / (burst * .45)), second = out3((k - burst) / (1 - burst) * 1.6);
+  /** 발동 진행 k 0..1. 기운은 중간에 멎지 않고 끝까지 한 번에 솟는다. */
+  igniting(k: number): void {
+    const rise = auraRise(k);
     for (const a of this.flames) {
-      a.u.uRise.value = .42 * first + .5 * second;
-      a.mesh.scale.set(.66 + .2 * second, 2.1 * first + 2.2 * second + .01, .66 + .2 * second);
+      a.u.uRise.value = .4 + .52 * rise;
+      a.mesh.scale.set(.66 + .2 * rise, 4.3 * rise + .01, .66 + .2 * rise);
     }
-    const ring = k < burst ? k / burst : (k - burst) / (1 - burst);
     this.auraRing.position.y = .06;
-    this.auraRing.scale.setScalar(.6 + 5.6 * out3(ring));
-    (this.auraRing.material as THREE.MeshBasicMaterial).opacity = .95 * (1 - ring) ** 1.5;
+    this.auraRing.scale.setScalar(.6 + 5.6 * rise);
+    (this.auraRing.material as THREE.MeshBasicMaterial).opacity = .95 * (1 - clamp01(k)) ** 1.5;
     for (let i = 0; i < PEBBLES; i++) {
       const [x, z, up, size] = this.pebbleSeed.subarray(i * 4, i * 4 + 4);
-      const lift = clamp01((k - .1 * rnd(i, 5)) * 1.3);
-      this.p.set(x, .03 + up * (.55 * out3(lift) + 1.2 * second * lift), z);
+      const lift = clamp01((k - .1 * rnd(i, 5)) * 1.11);
+      this.p.set(x, .03 + up * 1.75 * auraRise(lift), z);
       this.q.setFromEuler(this.e.set(lift * 5 * rnd(i, 6), i, lift * 4 * rnd(i, 7)));
       this.pebbles.setMatrixAt(i, this.m.compose(this.p, this.q, this.s.setScalar(size)));
     }

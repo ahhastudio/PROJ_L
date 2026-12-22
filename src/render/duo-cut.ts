@@ -1,3 +1,5 @@
+import type * as THREE from 'three';
+import { DUO_THRUST } from '../spectacle';
 import { CHARGE_INK } from './charge-ink';
 import { CUT_NIGHT } from './cut-night';
 
@@ -63,7 +65,30 @@ vec3 portrait(vec3 bg, vec2 uv, float slot, vec3 tint, float opacity, vec2 palm,
 
 `;
 
+const step01 = (a: number, b: number, v: number): number => { const k = Math.min(1, Math.max(0, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
+
+/**
+ * 2인 컷인에서 앞 영웅의 칸: 가운데(화면 짧은 변 = 1, 화면 가운데가 원점)와 크기. 셰이더와 cut-beam.ts가 같은 값을 쓴다.
+ * hand: 칸 속 오른손의 가로 자리, frame: 콘티의 옮김·크기.
+ */
+export function duoFront(t: number, w: number, h: number, hand: number, hug: number, frame: THREE.Vector4, out: THREE.Vector3): THREE.Vector3 {
+  const aspect = w / h, short = Math.min(w, h);
+  const tall = step01(1, 1.95, 1 / aspect), wide = step01(1, 1.72, aspect);
+  const enter = step01(.13, .43, t), press = step01(.43, .69, t), hit = Math.sin(Math.PI * step01(.68, .81, t));
+  const pull = step01(DUO_THRUST.pull, DUO_THRUST.push, t), push = step01(DUO_THRUST.push, DUO_THRUST.out + .012, t);
+  let x = .218 + .066 * wide - (.051 - .029 * wide) * enter - (.21 + .045 * wide) * (1 - enter) - .018 * press + .012 * hit;
+  let y = -.092 - .026 * tall - (.103 + .047 * tall) * enter + .008 * press + .006 * hit;
+  // 팔을 짧게 내민 자세에서는 몸도 함께 조금 더 다가간다.
+  x -= Math.min(.045, Math.max(0, hand + .13)) * press * wide;
+  // 몸을 낮춰 당겼다가 렌즈로 달려든다
+  y += -.03 * pull * (1 - push) + .02 * push;
+  const size = (1.22 + .175 * wide + .045 * tall - .23 * enter + .27 * press - .09 * pull * (1 - push) + .2 * push) * frame.z;
+  return out.set((x + frame.x * w / short) * (1 - hug), (y + frame.y * h / short) * (1 - hug), size);
+}
+
 export const DUO_SHADER = /* glsl */ `
+// 앞 영웅의 칸: 가운데와 크기(duoFront)
+uniform vec3 uFront;
 // 흰 바탕 위에 폭과 길이가 다른 먹선을 찍는다. 광구 쪽으로 갈수록 가늘어진다.
 float duoInk(float angle, float radius, float count, float seed, float press) {
   float lane = angle*count;
@@ -84,25 +109,17 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   float enter = smoothstep(.13,.43,t);
   float press = smoothstep(.43,.69,t);
   float load = smoothstep(.05,.67,t);
-  float fire = smoothstep(.755,.975,t);
+  float fire = smoothstep(.845,.9,t);
   float hit = sin(3.14159*smoothstep(.68,.81,t));
   vec3 a = uCutCol[0], b = uCutCol[1];
   vec3 hot = uBlaze[0], warm = uBlaze[1], deep = uBlaze[2];
   vec3 cold = mix(b,vec3(1.),.22);
   vec3 ink = mix(vec3(.04,.02,.08),uBlaze[3],.45);
-  float frontSize = 1.22 + .175*wide + .045*tall - .23*enter + .27*press;
+  float frontSize = uFront.z;
   float rearSize = 1.49 + .13*wide + .16*tall + .24*press;
-  vec2 front = vec2(.218+.066*wide,-.092-.026*tall);
-  front -= vec2(.051-.029*wide,.103+.047*tall)*enter;
-  front.x -= (.21+.045*wide)*(1.-enter);
-  front += vec2(-.018,.008)*press + vec2(.012,.006)*hit;
-  // 팔을 짧게 내민 자세에서는 몸도 함께 조금 더 다가간다.
-  front.x -= clamp(uSquadHands[0].x+.13,0.,.045)*press*wide;
+  vec2 front = uFront.xy;
   vec2 canvasSize = uRes/min(uRes.x,uRes.y);
   mat2 turn = turn2(uFrame[0].w);
-  front += uFrame[0].xy*canvasSize;
-  frontSize *= uFrame[0].z;
-  front *= 1.-uHug;
   vec2 frontBox = leadBox(frontSize,0);
   vec2 palm = front + turn*(uSquadHands[0].xy*frontBox);
   vec2 joint = palm + vec2(-.032,-.012)*press*frontSize;
@@ -133,7 +150,7 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   sky = blaze(sky,p,front-vec2(0.,1.29*near),near*surge,5.*near*surge,.92+.3*press,0.,hot,warm,deep,ink);
   // 집중선은 모두 인물 뒤에, 화면 가장자리에서만 그린다.
   sky = mix(sky,hot,stripe*edge*(.2+.7*streak)*step(.45,seed)*(1.-uHug)*(.35+.65*load));
-  float punch = smoothstep(.34,.64,t)*(1.-smoothstep(.78,.93,t));
+  float punch = smoothstep(.34,.64,t);
   float angle = theta/6.2831853+.5;
   float lines = duoInk(angle,r,213.,17.,press) + .79*duoInk(angle,r,373.,41.,press);
   vec3 paper = mix(mix(hot,vec3(1.),.4+hit*.4),warm,smoothstep(.25,1.05,r));
@@ -145,8 +162,7 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   vec3 flame = mix(a,cold,.5+.5*sin(theta*2.+uCutClock*13.-r*10.));
   sky += hot*hit*.09*stripe*edge + (.32+flame)*fire*stripe*(.24+streak);
   vec3 c = portrait(sky,(p-rear)*lean/rearSize+.5,1.,cold,step(.17,t),
-                    grip,min(uPalmDepth[1].x,uPalmDepth[1].y),cold,.64*press);
-  c = portrait(c,(p-front)*turn/frontBox+.5,0.,a,1.,uSquadHands[0].xy,
-               uPalmDepth[0].x,a,load*(1.-fire));
-  return inkBreak(c,q,fire,warm);
+                    grip,min(uPalmDepth[1].x,uPalmDepth[1].y),cold,0.);     // 받쳐 주는 사람의 손에는 기가 없다
+  return portrait(c,(p-front)*turn/frontBox+.5,0.,a,1.,uSquadHands[0].xy,
+                  uPalmDepth[0].x,a,load*(1.-fire));
 }`;

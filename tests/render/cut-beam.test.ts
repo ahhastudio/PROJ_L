@@ -1,0 +1,54 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { CutBeam } from '../../src/render/cut-beam';
+import type { CutInRenderer } from '../../src/render/cut-in';
+import { duoFront } from '../../src/render/duo-cut';
+import type { ScreenFxState } from '../../src/render/screen-fx';
+import { auraRise } from '../../src/render/union-fx';
+import { DUO_THRUST } from '../../src/spectacle';
+
+const still = new THREE.Vector4(0, 0, 1, 0);
+
+describe('2인 컷인 속의 에네르기파', () => {
+  /** 칸 속 자리(칸 전체 = 1, 가운데가 원점)가 셰이더에서 놓이는 화면 uv(duo-cut.ts duoCut과 screen-fx.ts의 당김을 거꾸로 푼 것). */
+  const onScreen = (x: number, y: number, front: THREE.Vector3, turn: number, punch: THREE.Vector3, w: number, h: number) => {
+    const short = Math.min(w, h), c = Math.cos(turn), s = Math.sin(turn);
+    const px = front.x + (c * x - s * y) * front.z, py = front.y + (s * x + c * y) * front.z;
+    return [.5 + (px * short / w - punch.y) * punch.x, .5 + (py * short / h - punch.z) * punch.x];
+  };
+  it('빛줄기는 화면비·콘티의 기울기·당김이 어떻든 그림 속 손바닥에서 나온다', () => {
+    const shooter = new THREE.PerspectiveCamera(33, 1, .05, 60);
+    shooter.position.set(3, 1.4, -2); shooter.lookAt(3.2, .8, 0); shooter.updateMatrixWorld();
+    const palm = new THREE.Vector3(3.05, .75, -.6), local = palm.clone().project(shooter);
+    for (const [w, h] of [[1280, 720], [2560, 1080], [480, 854]]) for (const turn of [0, .3]) {
+      const front = duoFront(DUO_THRUST.out, w, h, -.1, 0, still, new THREE.Vector3()), punch = new THREE.Vector3(1.17, .004, -.003);
+      const beam = new CutBeam();
+      beam.shoot({ shooter, palm } as unknown as CutInRenderer, { front, cutPunch: punch } as unknown as ScreenFxState, turn, .1, 0, w, h);
+      const [u, v] = onScreen(local.x / 2, local.y / 2, front, turn, punch, w, h);
+      expect(beam.heart.x).toBeCloseTo(u, 4);
+      expect(beam.heart.y).toBeCloseTo(v, 4);
+    }
+  });
+  it('앞 영웅은 튀지 않고 움직이다가 내지르는 순간 렌즈로 달려든다', () => {
+    for (const [w, h] of [[1280, 720], [480, 854]]) {
+      const at = (t: number) => duoFront(t, w, h, -.1, 0, still, new THREE.Vector3());
+      for (let t = 0; t < DUO_THRUST.push; t += .005) expect(at(t).distanceTo(at(t + .005))).toBeLessThan(.03);
+      expect(at(DUO_THRUST.push).z).toBeLessThan(at(DUO_THRUST.pull).z);
+      expect(at(DUO_THRUST.out).z).toBeGreaterThan(at(DUO_THRUST.pull).z + .1);
+    }
+  });
+});
+
+describe('발동의 기운', () => {
+  it('두 번에 나뉘지 않고 처음부터 끝까지 한 번에 솟는다', () => {
+    expect(auraRise(0)).toBe(0);
+    expect(auraRise(1)).toBeCloseTo(1);
+    let last = 9;
+    for (let k = 0; k < .999; k += .02) {
+      const step = auraRise(k + .02) - auraRise(k);
+      expect(step).toBeGreaterThan(.02 * .4);       // 중간에 멎지 않는다
+      expect(step).toBeLessThanOrEqual(last + 1e-9);  // 다시 빨라지지도 않는다
+      last = step;
+    }
+  });
+});

@@ -1,7 +1,7 @@
 // 합동기의 세계 안 연출(순수 계산): 발동 → (얼굴 컷인) → 발사 → 비행(그대로) → 명중.
 // 카메라 자리는 모두 기준점에서 발사 방향으로 잰 거리(m)다. 비행 속도와 추적 카메라에는 손대지 않는다.
 import type { ClassId, SpectacleTuning } from './sim/types';
-import { SQUAD_CUT, TRIO_STRIKES, cutActTime } from './spectacle';
+import { DUO_THRUST, SQUAD_CUT, TRIO_STRIKES, cutActTime } from './spectacle';
 
 /** 기준점에서 앞(ahead)·오른쪽(right)·위(up)의 눈, 바라보는 점, 세로 화각(도), 화면 기울기(라디안). */
 export interface Shot {
@@ -61,36 +61,33 @@ export const RELEASE_LEAD = .3;
  */
 export type Assault = 'beam' | 'blade' | 'arrow' | 'orb';
 export const assaultOf = (lead: ClassId, count: number): Assault => (count === 2 ? 'beam' : lead === 'sword' ? 'blade' : lead === 'archer' ? 'arrow' : 'orb');
-/** 2인이 손바닥을 끝까지 내지르는 때(발사 박자의 초). 얼굴 컷인에서 이미 다 모았으므로 준비 동작 없이 곧바로 쏜다. */
+/** 2인이 손바닥을 끝까지 내지르는 때(발사 박자의 초). 앞뒤로 선 얼굴 컷인 속에서 그대로 쏘므로 준비 동작이 따로 없다. */
 export const BEAM_AT = .05;
-/** 2인이 쏠 때 동료가 주인공의 어깨 너머로 다가서는 자리(오른쪽, 뒤 m)와 커지는 배율. 얼굴 컷인의 구도와 같다. */
-export const SHOULDER = { side: .62, back: .5, grow: 1.28 } as const;
-/** 그 두 사람의 한가운데(주인공에게서 오른쪽 m). */
-const PAIR = .2;
+/** 2인의 얼굴 컷인 가운데 발사 박자와 겹치는 마지막 부분(초): 내지르고, 빛이 화면을 삼키고, 비행으로 넘어갈 때까지. */
+export const BEAM_SECONDS = BEAM_AT + RELEASE_AFTER;
 
 /**
  * 처음과 휘두르는 순간의 [거리, 옆으로 돈 각(오른쪽 +), 눈높이, 바라보는 높이, 화각, 기울기]와, 휘두른 뒤 카메라가 밀려나는 거리(m).
  * 처음 각은 동료가 오른쪽에 선 대형의 값이고, 왼쪽에 서면 뒤집는다. 끝 각은 그 직업의 얼굴이 보이는 쪽이다.
  */
 type Frame = readonly [number, number, number, number, number, number];
-const RELEASE: Record<Assault, { from: Frame; to: Frame; recoil: number }> = {
-  beam: { from: [2, -.3, .82, .86, 62, .1], to: [1.5, -.08, .98, .82, 70, -.06], recoil: .36 },
+const RELEASE: Record<Exclude<Assault, 'beam'>, { from: Frame; to: Frame; recoil: number }> = {
   blade: { from: [1.85, -.16, .3, .9, 78, .15], to: [1.2, -.2, .56, 1.06, 84, -.1], recoil: .06 },
   arrow: { from: [1.85, -.08, .3, .88, 78, .15], to: [1.2, .3, .56, .9, 82, -.1], recoil: .3 },
   orb: { from: [1.85, -.12, .28, .92, 78, .14], to: [1.36, -.3, .4, 1.04, 82, -.1], recoil: .4 },
 };
 
 /**
- * 발사: 짧은 몸이 작아 보이지 않게 처음부터 바짝 붙은 광각이다. 발치에서 올려다보다 무기를 휘두르는 순간(strike초) 렌즈가 무기에 스치도록 파고든다.
+ * 3인의 발사: 짧은 몸이 작아 보이지 않게 처음부터 바짝 붙은 광각이다. 발치에서 올려다보다 무기를 휘두르는 순간(strike초) 렌즈가 무기에 스치도록 파고든다.
  * 화살과 빛덩이는 밀려나는 카메라를 따라잡아 덮친다. t는 컷인이 끝나기 전에는 음수다.
  */
-export function releaseShot(assault: Assault, t: number, strike: number, center: number, span: number, aspect: number): Shot {
-  const s = finite(t), wide = assault === 'beam' ? Math.sqrt(portrait(aspect)) : portrait(aspect), { from, to, recoil } = RELEASE[assault];
+export function releaseShot(assault: Exclude<Assault, 'beam'>, t: number, strike: number, center: number, span: number, aspect: number): Shot {
+  const s = finite(t), wide = portrait(aspect), { from, to, recoil } = RELEASE[assault];
   const rush = clamp01((s + RELEASE_LEAD) / (strike + RELEASE_LEAD)) ** 2, since = Math.max(0, s - strike), blow = 1 - Math.exp(-since / .07);
-  const at = (i: number): number => mix(from[i], to[i], rush), pair = assault === 'beam';
-  const dist = mix((from[0] + (pair ? 0 : .3 * span)) * wide, to[0] * wide, rush) + recoil * blow, focus = pair ? PAIR : center * (1 - rush);
+  const at = (i: number): number => mix(from[i], to[i], rush);
+  const dist = mix((from[0] + .3 * span) * wide, to[0] * wide, rush) + recoil * blow, focus = center * (1 - rush);
   // 동료가 선 쪽의 반대편에서 찍어 주인공 앞을 가리지 않는다
-  const side = center < 0 && !pair ? -1 : 1, angle = mix(from[1] * side, to[1], rush);
+  const side = center < 0 ? -1 : 1, angle = mix(from[1] * side, to[1], rush);
   return {
     ahead: Math.cos(angle) * dist, right: focus + Math.sin(angle) * dist, up: at(2),
     lookAhead: 0, lookRight: focus, lookUp: at(3), fov: at(4) + 10 * blow, roll: mix(from[5] * side, to[5], rush) * (1 + .9 * blow),
@@ -166,9 +163,10 @@ export function impactRate(t: number, u: SpectacleTuning['union']): number {
  */
 export const SWING_SECONDS = .29, FUSE_SECONDS = .42, BLAST_SECONDS = .54, BLAST_FREEZE = .28;
 
-/** 얼굴 컷인의 타격 박자(진행률)와 세기. 소리(audio/director)의 박자와 같다. */
+/** 얼굴 컷인의 타격 박자(진행률)와 세기. 소리(audio/director)의 박자와 같다(2인의 마지막 소리는 그 직전의 함성이고, 내지르는 소리는 game.ts가 낸다). */
 const PUNCHES: Record<number, readonly (readonly [number, number])[]> = {
-  2: [[.26, .5], [.58, .7], [.78, 1]],
+  // 마지막은 손바닥을 내지르는 순간이다
+  2: [[.26, .5], [.58, .7], [DUO_THRUST.out, 1]],
   3: [[TRIO_STRIKES[0], .7], [TRIO_STRIKES[1], .7], [TRIO_STRIKES[2], 1]],
   4: [[SQUAD_CUT.eyes, .55], [SQUAD_CUT.cry, .8]],
 };

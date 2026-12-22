@@ -8,6 +8,9 @@ import { createMotionActor, preloadAssets, type ManifestEntry } from '../render/
 import { preloadBeasts } from '../render/prop-assets';
 import { CUTIN_LAYER, CutInRenderer } from '../render/cut-in';
 import { CUT_CLOCK, ScreenFx, srgbColor } from '../render/screen-fx';
+import { CutBeam } from '../render/cut-beam';
+import { unionPalette } from '../render/union-fx';
+import { RELEASE_AFTER } from '../union-cinema';
 import { GUARDIAN_ENTRY } from '../render/squad-cut';
 import { BEASTS, BeastPack } from '../render/beasts';
 import { AWAKEN_SECONDS, showGuardian } from '../render/unlocks';
@@ -56,6 +59,8 @@ export async function makeStage(canvas: HTMLCanvasElement) {
   const screen = new ScreenFx(stage.renderer,stage.scene,cut.target,true);
   const s = screen.state;
   cut.view = s;
+  const beam = new CutBeam(), size = new T.Vector2();
+  let beamFor = '';
   const awake = new T.Scene(), pack = new BeastPack(true);
   awake.add(pack.group);
   let lord: LordScene | undefined;
@@ -96,7 +101,7 @@ export async function makeStage(canvas: HTMLCanvasElement) {
       const panels = n===1 || n===4 ? cast : [];
       const progress = cutActProgress(n,t);
       s.cutCount=n; s.cutProgress=progress; s.cutClock=seconds*CUT_CLOCK;
-      s.cutOut = n===2 || n===3 ? T.MathUtils.clamp(1-(durations[mode]-seconds)/tune.cutIn.snapSeconds,0,1) : 0;
+      s.cutOut = n===3 ? T.MathUtils.clamp(1-(durations[mode]-seconds)/tune.cutIn.snapSeconds,0,1) : 0;
       s.cutAppear.fill(0);
       cutFrames(screen.frames,board,cast,tall,at,panels,beastsAt(mode,at));
       try {
@@ -116,6 +121,20 @@ export async function makeStage(canvas: HTMLCanvasElement) {
       screen.apply(0);
       stage.renderer.setClearColor(0x151724);
       stage.renderer.render(screen.mesh,cam);
+      if (n===2) {
+        const { renderer } = stage, id = CLASS_ORDER.filter(cls=>cast.includes(cls)).join('_');
+        if (beamFor!==cast.join()) {
+          beamFor = cast.join();
+          beam.begin(unionPalette(id),[parseInt(tune.colors[cast[0]].slice(1),16),parseInt(tune.colors[cast[1]].slice(1),16)]);
+        }
+        renderer.getDrawingBufferSize(size);
+        beam.shoot(cut,s,screen.frames[0].w,seconds-durations.duo+RELEASE_AFTER,seconds,size.x,size.y);
+        const auto = renderer.autoClear;
+        renderer.autoClear = false;
+        renderer.clearDepth();
+        renderer.render(beam.scene,beam.camera);
+        renderer.autoClear = auto;
+      }
     },
   };
 }
