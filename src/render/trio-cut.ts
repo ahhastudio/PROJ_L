@@ -17,6 +17,7 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
   float lead = smoothstep(beat.y+.01,beat.z,t);
   float finish = smoothstep(beat.z,.946,t);
   vec2 focus = vec2(0.);
+  float grain = 1./min(uRes.x,uRes.y);
   vec2 eye = vec2(.25*width*(1.-lead),.115+.17*tall);
   vec2 sky = p-eye;
   float r = length(sky);
@@ -95,22 +96,18 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
     }
     c = portrait(c,tile+vec2(.5,.5+.05*(i==uLead ? 1.-uHug : 1.)/growOf(i)),float(i),col,1.,palm,depth,col,drive*(1.-pass));
 
-    // 손에서 터지는 두 번의 교차 타격. 궤적은 화면 양쪽에 남는다.
+    // 내지른 손에서 기가 터져 나간다.
     if (i<2) {
       // 손 좌표에 타일 이동·기울기·콘티 회전을 그리기와 반대 순서로 적용한다.
       vec2 fist = face+scale*turn2(-side*.32*bank)*spin*(palm-vec2(0.,.05));
-      vec2 v = p-fist;
-      float time = smoothstep(-.027,.103,phase);
-      float power = sin(3.14159*time);
-      vec2 blade = turn2(side*.58)*v;
-      float slash = abs(blade.y+.14*blade.x*blade.x)-power*.047*max(0.,1.-abs(blade.x));
-      c = mix(c,strokePaint(c,slash*4.,col,.006),power);
+      vec4 ki = kiBurst(p-fist,.46,col,clamp((phase+.012)/.13,0.,1.),float(i)*3.,grain);
+      c = c*(1.-ki.a)+ki.rgb;
     } else {
       focus = face+scale*spin*(palm*growOf(i)-vec2(0.,.05));
     }
   }
 
-  // 앞선 두 색이 마지막 주먹 앞으로 휘어들어 한 덩어리가 된다.
+  // 두 동료가 쏘아 보낸 기가 양쪽에서 주인공의 무기로 흘러든다.
   vec2 q = p-focus;
   for (int i=0;i<2;i++) {
     float side = i==0 ? -1. : 1.;
@@ -118,12 +115,9 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
     float trail = smoothstep(.02,.105,phase)*(1.-finish);
     float x = side*q.x;
     float tip = (.31+.22*wide)*(1.-lead);
-    // 두 사람의 잔상은 붓 끝처럼 가늘어지며 마지막 손의 바깥에서 끊긴다.
-    float k = x-max(.106,tip);
-    float h = q.y-.38*x*x+.19*x+.028*side;
-    float widthInk = min(.14*k,.084*(.70-k));
-    float d = min(abs(h)-widthInk,abs(h-.066+.045*x)-widthInk*.29);
-    c = mix(c,strokePaint(c,max(d,-widthInk)*5.,uCutCol[i],.008),trail);
+    // 화면 밖에서 완만하게 내려와 무기에 닿는다. 가까운 바깥쪽이 굵다
+    vec4 ki = kiStream(x-max(.015,tip),q.y-.05*x-.1*x*x,.022+.05*max(0.,x),uCutCol[i],trail,cutSeconds(),float(i)*7.,grain);
+    c = c*(1.-ki.a)+ki.rgb;
   }
   return inkBreak(c,q,finish,uCutCol[2]);
 }

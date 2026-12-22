@@ -55,7 +55,7 @@ export function paint(u: U, p: FxColors): void {
 }
 
 /** 카메라를 보는 판(크기는 mesh.scale). */
-const BILLBOARD = /* glsl */ `
+export const BILLBOARD = /* glsl */ `
 void main() {
   vP = position; vUv = uv; vN = vec3(0.,0.,1.); vV = vN;
   vec4 mv = modelViewMatrix * vec4(0.,0.,0.,1.);
