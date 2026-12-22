@@ -79,7 +79,7 @@ describe('합동기 발사 샷', () => {
   });
   it('흑백 컷은 실제 속도에서 보일 만큼 길고 비행 전에 끝난다', () => {
     const n = Array.from({ length: 60 }, (_, i) => muzzlePrint(i / 60)).filter(Boolean).length;
-    expect(n).toBeGreaterThanOrEqual(6);
+    expect(n).toBeGreaterThanOrEqual(12);
     expect(muzzlePrint(RELEASE_AFTER)).toBe(0);
     expect(muzzlePrint(-.01)).toBe(0);
   });
@@ -114,10 +114,10 @@ describe('합동기 명중의 시간', () => {
     let last = 0;
     for (let t = 0; t < 2; t += .01) { const v = impactRate(t, U); expect(v).toBeGreaterThanOrEqual(last); expect(v).toBeLessThanOrEqual(1); last = v; }
   });
-  it('임팩트 프레임은 멎은 동안에만 세 장을 넘기고, 60프레임에서 한 장이 다섯 프레임 이상 보인다', () => {
+  it('임팩트 프레임은 멎은 동안에만 세 장을 넘기고, 60프레임에서 한 장이 여덟 프레임 이상 보인다', () => {
     const seq = Array.from({ length: 60 }, (_, i) => printFrame(i / 60, U.freezeSeconds));
     expect([...new Set(seq.filter(Boolean))]).toEqual([1, 2, 3]);
-    for (const n of [1, 2, 3]) expect(seq.filter((x) => x === n).length).toBeGreaterThanOrEqual(5);
+    for (const n of [1, 2, 3]) expect(seq.filter((x) => x === n).length).toBeGreaterThanOrEqual(8);
     expect(printFrame(U.freezeSeconds, U.freezeSeconds)).toBe(0);
     expect(printFrame(-1, U.freezeSeconds)).toBe(0);
   });
@@ -162,23 +162,13 @@ describe('컷인 전 발동 시간', () => {
 });
 
 describe('얼굴 컷인의 박자', () => {
-  const out: CutPunch = { zoom: 1, shake: 0, stamp: 0 };
+  const out: CutPunch = { zoom: 1, shake: 0 };
   it('늘 화면을 채운다: 당김은 1 아래로 내려가지 않고 떨림을 가릴 만큼 크다', () => {
     for (const n of [1, 2, 3, 4]) for (let p = 0; p <= 1; p += .004) {
       cutPunch(n, p, 2, out);
       expect(out.zoom).toBeGreaterThanOrEqual(1);
       // 떨림의 최대 폭(uv .011 × shake)이 당겨서 생긴 여백 안에 든다
       if (out.shake > .05) expect((out.zoom - 1) / out.zoom / 2).toBeGreaterThan(.0085 * out.shake);
-    }
-  });
-  it('흑백 컷은 모든 합동기에 한 번, 실제 속도에서 알아볼 만큼 나온다', () => {
-    for (const n of [2, 3, 4]) {
-      const T0 = cutInSeconds(n, T);
-      let on = 0, runs = 0, was = false;
-      for (let t = 0; t < T0; t += 1 / 60) { cutPunch(n, t / T0, T0, out); const now = out.stamp > 0; if (now) { on++; if (!was) runs++; } was = now; }
-      expect(runs).toBe(1);
-      expect(on / 60).toBeGreaterThan(.2);
-      expect(on / 60).toBeLessThan(.3);
     }
   });
 });

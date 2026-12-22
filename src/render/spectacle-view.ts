@@ -69,7 +69,7 @@ export class SpectacleView implements ImpactSink {
   private igniting = false;
   /** 이번 판은 발동·발사를 세계 안에서 찍는 합동기인가 */
   private staged = false;
-  private readonly punch = { zoom: 1, shake: 0, stamp: 0 as 0 | 1 | 2 };
+  private readonly punch = { zoom: 1, shake: 0 };
 
   constructor(private readonly stage: Stage, private readonly rig: CameraRig, private readonly party: Party, private readonly t: SpectacleTuning) {
     const lin = {} as Record<ClassId, THREE.Color>;
@@ -327,7 +327,13 @@ export class SpectacleView implements ImpactSink {
     this.frameNo++;
     const solo = this.soloProgress < 1 && this.screen.state.cutCount === 1;
     if (solo || this.cutIn.active || this.bridge) this.stage.resize();
-    this.stage.overlayCoversScene = coversScene(this.screen.state);
+    const s = this.screen.state;
+    // 흑백 컷 위에 대표 색이 얹히면 흑백으로 읽히지 않는다
+    if (this.stage.mood.inked) {
+      s.focus = s.edge = s.pulse = s.speed = s.gather = s.dark = 0;
+      this.party.hushTrails();
+    }
+    this.stage.overlayCoversScene = coversScene(s);
     // 느린 기기(평균 24fps 미만)에서는 컷인 얼굴을 두 프레임에 한 번만 다시 그린다(그림은 남아 있다)
     const slow = this.avgDt > 1 / 24;
     const trio = this.cutActors.length === 3;
@@ -382,7 +388,7 @@ export class SpectacleView implements ImpactSink {
 
   private updateCutState(): void {
     const s = this.screen.state;
-    s.cutPunch.set(1, 0, 0, 0);
+    s.cutPunch.set(1, 0, 0);
     if (this.soloProgress < 1) {
       s.cutCount = 1;
       s.cutProgress = this.soloProgress;
@@ -394,7 +400,7 @@ export class SpectacleView implements ImpactSink {
     s.cutProgress = cutActProgress(s.cutCount, this.panelProgress);
     s.cutClock = this.panelSeconds * CUT_CLOCK;
     const p = cutPunch(s.cutCount, this.panelProgress, this.cutIn.total, this.punch), wobble = p.shake * .011 * this.t.shake * this.rig.userShake;
-    s.cutPunch.set(p.zoom, (Math.random() * 2 - 1) * wobble, (Math.random() * 2 - 1) * wobble, this.t.flash > 0 ? p.stamp : 0);
+    s.cutPunch.set(p.zoom, (Math.random() * 2 - 1) * wobble, (Math.random() * 2 - 1) * wobble);
     for (let i = 0; i < MAX_CUT_SLIVERS; i++) s.cutAppear[i] = s.cutCount === 4
       ? (this.panels[i] ? 1 : 0)
       : i < s.cutCount ? this.cutIn.appear(i) : 0;

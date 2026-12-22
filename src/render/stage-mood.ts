@@ -20,6 +20,9 @@ export class StageMood {
     this.dye.x = (hex >> 16 & 255) / 255; this.dye.y = (hex >> 8 & 255) / 255; this.dye.z = (hex & 255) / 255;
   }
 
+  /** 순수한 흑백 장이 찍히는 중인가(색 바탕을 쓰는 3은 뺀다). */
+  get inked(): boolean { return this.print.x > 0 && this.print.x !== 3; }
+
   clear(): void { this.gloom.x = this.dye.w = this.print.x = 0; }
 
   prepare(camera: THREE.PerspectiveCamera): void {
@@ -63,13 +66,15 @@ void stageMood(inout vec3 c, inout float edge, vec2 uv, float z) {
     float a = atan(q.y,q.x+.00001);
     float n = noise(vec2(a*7.+20.,uPrint.w))*.55+noise(vec2(a*29.+90.,uPrint.w+5.))*.45;
     float y = dot(c,vec3(.27,.64,.09));
-    // 밝은 곳은 종이, 어두운 곳과 폭심에서 뻗는 붓결은 먹
-    float paper = smoothstep(.4,.44,y+(n-.5)*.24+.75*exp(-r*r*14.));
-    float brush = smoothstep(.53,.57,n+.12*smoothstep(.2,.9,r))*smoothstep(.13+.1*n,.2+.1*n,r);
-    paper = max(paper*(1.-brush),1.-smoothstep(.0,.012,r-(.07+.13*n*n)));
-    paper *= 1.-edge*step(.1,r);
-    if (uPrint.x > 1.5 && uPrint.x < 2.5) paper = 1.-paper;
-    vec3 sheet = uPrint.x > 2.5 ? mix(uMoodDye.rgb,vec3(1.,.97,.88),.22+.7*(1.-smoothstep(.1,.5,r))) : vec3(1.,.985,.93);
+    // 폭심(1~3)은 가운데를 하얗게 태우고, 발사(4·5)는 휘두르는 사람이 보이게 가운데를 비우고 붓결을 가장자리로 민다
+    float swing = step(3.5,uPrint.x), hole = swing*.3;
+    // 밝은 곳은 종이, 어두운 곳과 가운데에서 뻗는 붓결은 먹
+    float paper = smoothstep(.4-.06*swing,.44-.06*swing,y+(n-.5)*.24*(1.-swing)+.75*exp(-r*r*14.)*(1.-swing));
+    float brush = smoothstep(.53,.57,n+.12*smoothstep(.2,.9,r))*smoothstep(.13+hole+.1*n,.2+hole+.1*n,r);
+    paper = max(paper*(1.-brush),(1.-swing)*(1.-smoothstep(.0,.012,r-(.07+.13*n*n))));
+    paper *= 1.-edge*step(.1*(1.-swing),r);
+    if ((uPrint.x > 1.5 && uPrint.x < 2.5) || uPrint.x > 4.5) paper = 1.-paper;
+    vec3 sheet = uPrint.x > 2.5 && uPrint.x < 3.5 ? mix(uMoodDye.rgb,vec3(1.,.97,.88),.22+.7*(1.-smoothstep(.1,.5,r))) : vec3(1.,.985,.93);
     c = mix(vec3(.028,.012,.07),sheet,paper);
     edge = 0.;
   }

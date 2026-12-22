@@ -42,7 +42,7 @@ export function ignitionShot(k: number, center: number, span: number, aspect: nu
 }
 
 /** 무기를 휘두른 뒤 비행으로 넘어가기까지(초). 터지자마자 떠난다. */
-export const RELEASE_AFTER = .25;
+export const RELEASE_AFTER = .34;
 
 /**
  * 발사: 넓은 정면에서 점점 빨라지며 주인공에게 꽂히듯 파고들고, 무기를 휘두르는 순간(strike초) 화각이 터진다.
@@ -82,8 +82,8 @@ export function impactRate(t: number, u: SpectacleTuning['union']): number {
   return mix(u.slowRate, 1, ramp(.55, 1, (t - u.freezeSeconds) / Math.max(1e-3, u.slowSeconds)));
 }
 
-/** 발사 순간의 흑백 컷(무기를 휘두른 뒤 t초). */
-export const muzzlePrint = (t: number): 0 | 1 | 2 => (t >= 0 && t < .12 ? (t < .08 ? 1 : 2) : 0);
+/** 발사 순간의 흑백 컷(무기를 휘두른 뒤 t초): 0 없음, 4 흰 종이에 휘두르는 모습, 5 뒤집은 판. 0.1초보다 짧으면 실제 속도에서 보이지 않는다. */
+export const muzzlePrint = (t: number): 0 | 4 | 5 => (t >= 0 && t < .22 ? (t < .15 ? 4 : 5) : 0);
 
 /** 임팩트 프레임의 판화: 0 없음, 1 흰 종이에 먹, 2 뒤집은 판, 3 기술 색 종이. 멎은 동안에만 한 장씩 넘어간다. */
 export function printFrame(t: number, freeze: number): 0 | 1 | 2 | 3 {
@@ -99,19 +99,12 @@ const PUNCHES: Record<number, readonly (readonly [number, number])[]> = {
   4: [[SQUAD_CUT.eyes, .55], [SQUAD_CUT.cry, .8]],
 };
 
-/** 흑백 컷을 찍는 박자: 2인은 함성, 3인은 주인공의 마무리, 4인은 함께 지르는 함성. 모두 소리가 나는 박자다. */
-const STAMP_AT: Record<number, number> = { 2: .58, 3: TRIO_STRIKES[2], 4: SQUAD_CUT.cry };
-/** 흑백 컷의 길이(초)와, 그 끝에서 먹과 종이를 뒤집는 길이. 0.1초보다 짧으면 실제 속도에서 보이지 않는다. */
-export const STAMP_SECONDS = .24;
-const STAMP_FLIP = .07;
+export interface CutPunch { zoom: number; shake: number; }
 
-/** stamp: 0 없음, 1 흰 종이에 먹, 2 뒤집은 판 */
-export interface CutPunch { zoom: number; shake: number; stamp: 0 | 1 | 2; }
-
-/** 컷인의 실제 진행 p(전체 seconds초): 박자마다 확 당기고 떨다가 풀린다. stamp: 가장 센 박자에서 얼굴을 흑백으로 찍는다. */
+/** 컷인의 실제 진행 p(전체 seconds초): 박자마다 확 당기고 떨다가 풀린다. */
 export function cutPunch(count: number, p: number, seconds: number, out: CutPunch): CutPunch {
   const marks = PUNCHES[count];
-  out.zoom = 1; out.shake = 0; out.stamp = 0;
+  out.zoom = 1; out.shake = 0;
   if (!marks || !(p > 0) || p >= 1) return out;
   let pull = .06 * p;
   marks.forEach(([at, power]) => {
@@ -120,8 +113,6 @@ export function cutPunch(count: number, p: number, seconds: number, out: CutPunc
     pull += (count === 4 ? .06 : .15) * power * Math.min(1, t / .035) * Math.exp(-t / .22);
     out.shake = Math.max(out.shake, power * Math.exp(-t / .09));
   });
-  const t = (p - cutActTime(count, STAMP_AT[count])) * seconds;
-  if (t >= 0 && t < STAMP_SECONDS) out.stamp = t < STAMP_SECONDS - STAMP_FLIP ? 1 : 2;
   out.zoom = 1 + pull + .02 * out.shake;
   return out;
 }

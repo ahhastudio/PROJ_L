@@ -111,8 +111,8 @@ export class UnionCinema {
       this.rig.shake(.7);
     }
     this.fired = since;
-    this.fx.bursting(since);
     m.print.x = this.t.flash > 0 ? muzzlePrint(since) : 0;
+    this.fx.bursting(since, m.print.x > 0);
   }
 
   /** 얼굴 컷인이나 비행으로 넘어갔다: 세계 안 연출을 거둔다(명중은 남긴다). */
