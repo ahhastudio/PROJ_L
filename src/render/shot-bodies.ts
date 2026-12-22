@@ -41,7 +41,9 @@ export function strips(count: number, along: number, across = 1): THREE.BufferGe
 const COMMON = /* glsl */ `
 uniform float uForce, uReach, uStage, uSpirit;
 varying float vId, vOn;
-float ramp(float a, float b, float v) { return clamp((v - a) / (b - a), 0., 1.); }`;
+float ramp(float a, float b, float v) { return clamp((v - a) / (b - a), 0., 1.); }
+// shot-growth.ts의 vigor와 같은 셈
+float vigor() { return clamp(max(.45 * uForce + .55 * uReach + .1 * uStage, step(.001, uSpirit) * (.8 + .2 * uSpirit)), 0., 1.); }`;
 /** 번개·금의 꺾인 획: 마디마다 다른 쪽으로 튄다. */
 const ZIG = /* glsl */ `
 float zig(float t, float n, float seed) { float i = floor(t * n); return mix(h31(vec3(i, seed, 2.7)), h31(vec3(i + 1., seed, 2.7)), fract(t * n)) * 2. - 1.; }`;
@@ -199,47 +201,62 @@ export function makeCrescent(u: GrowthUniforms): { blades: THREE.Mesh<THREE.Buff
 
 // ── 궁수: 빛 화살 ─────────────────────────────────────────────
 
-/** 화살: 살대·촉·깃이 한 몸으로 이어진 빛의 창. 뒤에서 내려다보므로 카메라를 향해 도는 띠로 그린다. */
-const RINGS = 5, SPARKS = 16, FEATHERS = 6, BOLTS = 8;
+/** 화살: 살대, 미늘이 뒤로 젖혀진 촉 두 쪽, 깃 두 장, 공격력으로 돋는 빛의 날개 세 쌍. 뒤에서 내려다보므로 카메라를 향해 도는 띠로 그린다. */
+const RINGS = 3, SPARKS = 16, HEAD = 2, VANES = 2, WINGS = 6, BOLTS = 5;
 
 /** 카메라 쪽으로 눕힌 띠의 옆 방향(모델 좌표, 축은 -z). */
 const FACE = /* glsl */ `
 vec3 sideOf(vec3 at) { vec3 eye = (inverse(modelViewMatrix) * vec4(0., 0., 0., 1.)).xyz - at; vec3 d = cross(vec3(0., 0., 1.), eye); return normalize(d + vec3(1e-5, 0., 0.)); }`;
+/** 처음에는 작고 가는 화살이고 노드를 찍는 만큼 커진다. */
+const ARROW_SIZE = 'q *= mix(.78, 1.2, vigor());';
 
 /**
- * 빛 화살. 길이 단위는 화살 하나(촉 끝 z=-1.6, 꼬리 z=+1.8 안팎)이고 공격력이 오를수록 꼬리가 길어진다.
- * lance: 몸통과 뒤로 끌리는 깃, rings: 뚫고 지나간 자리의 바람 고리와 튀는 불티.
+ * 빛 화살. 길이 단위는 화살 하나(촉 끝 z=-2.9, 꼬리 z=+1.5)이고 공격력이 오를수록 꼬리가 길어진다.
+ * lance: 촉·살대·깃과 돋아나는 빛의 날개, rings: 뚫고 지나간 자리의 바람 고리와 튀는 불티.
  */
 export function makeLance(u: GrowthUniforms): { lance: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; rings: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> } {
-  const lance = mesh(strips(1 + FEATHERS, 40, 2), flatMaterial(VOLT, u, /* glsl */ `
+  const lance = mesh(strips(1 + HEAD + VANES + WINGS, 40, 2), flatMaterial(VOLT, u, /* glsl */ `
   float t = uv.x, e = uv.y * 2. - 1.;
-  float tail = mix(1.5, 4.6, uForce) + 1.2 * uSpirit;
+  float tail = mix(1.5, 3., uForce) + .7 * uSpirit;
   if (id < .5) {
-    // 긴 촉이 칼날처럼 벌어졌다가 미늘에서 한 번에 좁아져 살대가 되고, 꼬리로 갈수록 뾰족해진다
-    float z = -2.6 + t * (2.6 + tail), blade = clamp((z + 2.6) / 1.75, 0., 1.);
-    float head = pow(blade, .85) * (.46 + .2 * uForce + .14 * uSpirit), shaft = mix(.13, .22, uForce) * (1. - smoothstep(-.6, tail, z));
-    float w = z < -.85 ? head : mix(head * .98, shaft, smoothstep(-.85, -.5, z));
+    // 살대: 처음에는 곧은 막대, 공격력이 오르면 뒤가 빛으로 풀려 길게 흐른다
+    float z = -2.2 + t * (2.2 + tail), w = mix(.075, .135, uForce) * (1. - smoothstep(.2, tail, z) * ramp(0., .3, uForce));
     q = vec3(0., 0., z); q += sideOf(q) * e * w;
+  } else if (id < ${HEAD + .5}) {
+    // 촉: 끝에서 벌어져 내려온 미늘이 살대보다 뒤로 젖혀진다
+    vec2 inner = vec2(0., mix(-2.95, -1.95, t)), outer = vec2(mix(0., .5 + .3 * uForce + .12 * uSpirit, pow(t, .9)), mix(-2.95, -1.45 + .2 * uForce, t)), p = mix(inner, outer, uv.y);
+    q = vec3(0., 0., p.y); q += sideOf(q) * side * p.x;
+  } else if (id < ${HEAD + VANES + .5}) {
+    // 깃: 살대 끝에 비스듬히 붙은 두 장
+    q = vec3(0., 0., .62 + t * .72 + uv.y * .34); q += sideOf(q) * side * (.05 + uv.y * (.3 + .06 * uForce));
   } else {
-    // 깃: 살대에서 비스듬히 뒤로 젖혀진 날, 공격력을 따라 한 쌍씩 는다
-    float n = floor((id - 1.) * .5); side = mod(id - 1., 2.) * 2. - 1.;
-    vOn = n < .5 ? 1. : ramp(.12 + .34 * (n - 1.), .3 + .34 * (n - 1.), uForce);
-    float len = (.95 + .5 * n + .9 * uForce) * vOn, flap = .06 * sin(uTime * 26. + n * 1.7 + side);
-    float z = .1 + n * .62 + t * len, x = side * (.07 + (.62 - .17 * n + .5 * uReach + flap) * pow(t, .8));
-    float w = (.13 + .06 * uForce) * pow(max(0., 1. - t), .7) * smoothstep(0., .1, t + .03);
+    // 빛의 날개: 뒤로 젖혀진 날, 공격력을 따라 한 쌍씩 돋는다
+    float n = floor((id - ${1 + HEAD + VANES}.) * .5);
+    vOn = ramp(.14 + .24 * n, .34 + .24 * n, uForce);
+    float len = (.65 + .32 * n + .6 * uForce) * vOn, flap = .06 * sin(uTime * 26. + n * 1.7 + side);
+    float z = -.5 + n * .62 + t * len, x = side * (.07 + (.5 - .13 * n + .25 * uReach + flap) * pow(t, .8));
+    float w = (.09 + .08 * uForce) * pow(max(0., 1. - t), .7) * smoothstep(0., .1, t + .03);
     q = vec3(x, .05 * n + (.16 + .1 * n) * t, z);
     q += normalize(vec3(-side * .35, .9, 0.) + vec3(side, 0., 0.)) * e * w;
-  }`, /* glsl */ `
+  }
+  ${ARROW_SIZE}`, /* glsl */ `
   float t = vUv.x, e = abs(vUv.y * 2. - 1.);
   if (vId < .5) {
-    float tail = mix(1.5, 4.6, uForce) + 1.2 * uSpirit, z = -2.6 + t * (2.6 + tail);
+    float tail = mix(1.5, 3., uForce) + .7 * uSpirit, z = -2.2 + t * (2.2 + tail);
     float cut = n3(vec3(z * 2.2 - uTime * 16., vUv.y * 3., 4.));
-    // 꼬리는 결을 따라 끊긴다
-    if (z > .7 && cut < smoothstep(.7, tail, z) * .72) discard;
-    float hot = mix(.42, .62, uForce) * (1. - .55 * smoothstep(0., tail, z));
-    vec3 col = mix(uHot, uWarm, soft(hot, e));
-    // 촉의 반쪽 면만 어두워 날이 서 보인다
-    if (z < -.62) col = vUv.y < .5 ? mix(col, uWarm, .55) : col; col = mix(col, uDeep, soft(.7, e)); col = mix(col, uInk, soft(.9, e) * (1. - smoothstep(-.2, .8, z)));
+    // 풀린 꼬리는 결을 따라 끊긴다
+    if (z > .7 && cut < smoothstep(.7, tail, z) * .72 * ramp(0., .3, uForce)) discard;
+    vec3 col = mix(uHot, uWarm, soft(.5, e)); col = mix(col, uDeep, soft(.8, e));
+    gl_FragColor = vec4(col, 1.);
+  } else if (vId < ${HEAD + .5}) {
+    // 한쪽 면은 밝고 한쪽은 그늘져 날이 서 보인다
+    float lit = step(1.5, vId), y = vUv.y;
+    vec3 col = mix(mix(uHot, uWarm, .75), uHot, lit); col = mix(col, mix(uDeep, uWarm, lit), soft(.62, y)); col = mix(col, uInk, max(soft(.88, y), soft(.95, t)));
+    gl_FragColor = vec4(col, 1.);
+  } else if (vId < ${HEAD + VANES + .5}) {
+    // 두 군데가 갈라진 깃
+    if (vUv.y > .35 && abs(fract(t * 3. + .5) - .5) < .09 && t > .2 && t < .8) discard;
+    vec3 col = mix(uWarm, uDeep, soft(.55, vUv.y)); col = mix(col, uInk, max(soft(.86, vUv.y), max(soft(.93, t), soft(.93, 1. - t))));
     gl_FragColor = vec4(col, 1.);
   } else {
     vec3 col = mix(uHot, uWarm, soft(.3 + .3 * (1. - t), e)); col = mix(col, uDeep, soft(.66, e));
@@ -251,22 +268,22 @@ export function makeLance(u: GrowthUniforms): { lance: THREE.Mesh<THREE.BufferGe
   if (id < ${RINGS}.) {
     // 뚫고 지나간 자리에 남는 바람 고리: 벌어지며 뒤로 처진다. 화살 폭 노드를 찍을수록 크고 많다
     float age = fract(uTime * 3.1 + id / ${RINGS}.), a = t * 6.2832;
-    vOn = (1. - age) * ramp(-.1 + id * .24, .12 + id * .24, max(uReach, uForce * .6) + .06) * step(.004, age);
-    float rad = .3 + (.5 + .75 * uReach) * sqrt(age), w = .1 * (1. - age) * (.35 + .65 * abs(sin(a * 1.5 + id * 2.4)));
+    vOn = (1. - age) * ramp(.06 + id * .3, .3 + id * .3, max(uReach, uForce * .6)) * step(.004, age);
+    float rad = .28 + (.35 + .4 * uReach) * sqrt(age), w = .08 * (1. - age) * (.35 + .65 * abs(sin(a * 1.5 + id * 2.4)));
     q = vec3(cos(a) * (rad - e * w), sin(a) * (rad - e * w), -.4 + age * (2.6 + 2.2 * uForce));
   } else if (id >= ${RINGS + SPARKS}.) {
     // 공격력 5레벨: 몸을 감는 두 줄기 전류, 10레벨: 밖으로 갈라져 뻗는 번개
     float k = id - ${RINGS + SPARKS}., beat = floor(uTime * 15.), taper = sin(t * 3.14159);
     if (k < 2.) {
       vOn = max(step(.5, uStage), step(.01, uSpirit));
-      float a = t * 8. + k * 3.14159 - uTime * 9., rad = (.3 + .1 * uForce + .24 * zig(t, 14., k + beat)) * pow(taper, .5) * vOn;
+      float a = t * 8. + k * 3.14159 - uTime * 9., rad = (.2 + .06 * uForce + .16 * zig(t, 14., k + beat)) * pow(taper, .5) * vOn;
       q = vec3(cos(a) * rad, sin(a) * rad, -1.1 + t * (3.2 + 2. * uForce));
       q += vec3(cos(a), sin(a), 0.) * (e * 2. - 1.) * .035 * taper;
     } else {
       vOn = max(step(1.5, uStage), step(.5, uSpirit)) * step(.3, h31(vec3(k, floor(uTime * 8. + k * .6), 7.)));
-      float a = (k - 2.) * 1.0472 + .5 + .5 * zig(.5, 1., k + floor(uTime * 8.)), rad = .2 + t * (1.5 + .8 * uReach);
+      float a = (k - 2.) * 2.0944 + .5 + .9 * zig(.5, 1., k + floor(uTime * 8.)), rad = .2 + t * (1. + .5 * uReach);
       q = vec3(cos(a) * rad, sin(a) * rad * .8, -.9 + t * 2.6);
-      q += vec3(-sin(a), cos(a), 0.) * (.34 * zig(t, 6., k * 3. + beat) * smoothstep(0., .2, t) + (e * 2. - 1.) * .07 * (1. - t) * vOn);
+      q += vec3(-sin(a), cos(a), 0.) * (.34 * zig(t, 6., k * 3. + beat) * smoothstep(0., .2, t) + (e * 2. - 1.) * .055 * (1. - t) * vOn);
     }
   } else {
     float k = (id - ${RINGS}.) / ${SPARKS}., r = fract(id * .618), age = fract(uTime * (2.2 + r) + r * 9.), a = id * 2.4;
@@ -274,13 +291,32 @@ export function makeLance(u: GrowthUniforms): { lance: THREE.Mesh<THREE.BufferGe
     float rad = .25 + age * (.5 + .7 * r) * (1. + uReach), size = (1. - age) * (.05 + .05 * r) * vOn;
     q = vec3(cos(a) * rad, sin(a) * rad, -.5 + age * 3.4 + t * (.35 + .5 * r) * vOn);
     q += vec3(-sin(a), cos(a), 0.) * (e - .5) * size * (1. - t);
-  }`, /* glsl */ `
+  }
+  ${ARROW_SIZE}`, /* glsl */ `
   float e = abs(vUv.y * 2. - 1.);
   vec3 col = vId < ${RINGS}. ? mix(uHot, uWarm, soft(.35, vUv.y)) : mix(uHot, uWarm, soft(.5, e));
   col = mix(col, uDeep, soft(.8, vUv.y) * step(vId, ${RINGS - .5}));
   if (vId > ${RINGS + SPARKS - .5}) { col = mix(vec3(1.), uWarm, soft(.45, e)); col = mix(col, uDeep, soft(.75, e)); }
   gl_FragColor = vec4(col, min(1., vOn * 1.8) * (.3 + .7 * uEnergy));`, '', ZIG), 6);
   return { lance, rings };
+}
+
+/** 지그재그의 자취가 기억하는 꼭짓점 수. */
+export const BENDS = 12;
+export interface BendUniforms { uPath: THREE.IUniform<THREE.Vector2[]>; uLong: THREE.IUniform<number>; uWide: THREE.IUniform<number>; [key: string]: THREE.IUniform }
+/** 화살이 꺾으며 지나온 길에 잠깐 남는 전광. 점은 화살에서 잰 (옆, 뒤) 거리이고 uLong에서 사라진다. */
+export function makeBends(u: GrowthUniforms): { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; bends: BendUniforms } {
+  const bends: BendUniforms = { uPath: { value: Array.from({ length: BENDS }, () => new THREE.Vector2()) }, uLong: { value: 1 }, uWide: { value: 0 } };
+  const trail = mesh(strips(1, (BENDS - 1) * 3, 1), flatMaterial(VOLT, { ...u, ...bends }, /* glsl */ `
+  float f = uv.x * ${BENDS - 1}.; int i = int(min(f, ${BENDS - 2}.));
+  vec2 p = mix(uPath[i], uPath[i + 1], f - float(i));
+  vId = clamp(p.y / uLong, 0., 1.); vOn = step(.001, uWide);
+  q = vec3(p.x + (uv.y * 2. - 1.) * uWide * (1. - vId) * smoothstep(0., .08, vId + .02), 0., p.y);`, /* glsl */ `
+  float e = abs(vUv.y * 2. - 1.); if (vId > .99) discard;
+  vec3 col = mix(uHot, uWarm, soft(.45, e)); col = mix(col, uDeep, soft(.75, e));
+  gl_FragColor = vec4(col, (1. - smoothstep(.35, 1., vId)) * (.3 + .7 * uEnergy));`, `uniform vec2 uPath[${BENDS}]; uniform float uLong, uWide;`), 4);
+  trail.visible = false;
+  return { mesh: trail, bends };
 }
 
 // ── 마법사: 불덩이 ─────────────────────────────────────────────

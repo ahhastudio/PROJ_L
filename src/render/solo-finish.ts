@@ -3,7 +3,7 @@
 // 마법사: 불꽃의 꽃잎과 둥근 폭발이 부풀었다가 먹구름으로 식는다. 노드로 자란 만큼 크고 촘촘하며, 신수가 깃들었으면 신수가 그 자리에서 마지막으로 뛰쳐나온다.
 import * as THREE from 'three';
 import { FINISH_SECONDS, clamp01, ease } from '../solo-cinema';
-import { SEED, vigor, type ShotGrowth } from '../shot-growth';
+import { SEED, zealOf, type ShotGrowth } from '../shot-growth';
 import type { ClassId, SpiritLevels } from '../sim/types';
 import { BeastPack } from './beasts';
 import { simToWorld, yawOf, type Stage } from './scene';
@@ -55,24 +55,24 @@ const STROKES: Record<Kind, { count: number; along: number; vertex: string; frag
   vec2 p = d * s * len + n * (bow + (claw ? (id - 1. - step(3.5, id) * 4. + step(2.5, id) * 1.) * .44 : 0.) + e * w);
   q = vec3(p.x, 1.05 + p.y * .9, .1 - .05 * id);`, fragment: /* glsl */ `
   float e = abs(vUv.y * 2. - 1.); vec3 col = mix(uHot, uWarm, soft(.5, e)); col = mix(col, uDeep, soft(.74, e)); col = mix(col, uInk, soft(.9, e)); gl_FragColor = vec4(col, 1.);` },
-  // 벼락 기둥 하나와 곁가지, 땅을 기는 번개
+  // 벼락 기둥 하나와 곁가지, 땅을 기는 번개: 처음에는 가는 한 줄기
   archer: { count: 18, along: 42, vertex: /* glsl */ `
   float t = uv.x, e = uv.y * 2. - 1., beat = floor(uT * 22.), live = 1. - smoothstep(.42, .62, uT), strike = clamp(uT / .055, 0., 1.);
   if (id < 5.5) {
     // 하늘에서 내리꽂힌다. 곁가지는 기둥에서 비스듬히 갈라진다
-    float tall = 5.2, y = 1. - t * strike;
+    float tall = mix(3.4, 5.2, uVigor), y = 1. - t * strike;
     float amp = id < .5 ? .3 : .42, seed = uSeed + beat * 1.7;
     vOn = id < .5 ? 1. : ramp(.08 + .15 * (id - 1.), .2 + .15 * (id - 1.), max(uForce, uSpirit));
     vec3 trunk = vec3(.3 * zig(y, 9., seed) * smoothstep(0., .08, y), y * tall, 0.);
-    if (id < .5) { q = trunk; float w = (.24 + .12 * uForce) * (.75 + .25 * sin(uT * 90.)) * (1. - .45 * y) * live; q += across(q, vec3(0., 1., 0.)) * e * w; }
+    if (id < .5) { q = trunk; float w = (mix(.1, .24, uVigor) + .12 * uForce) * (.75 + .25 * sin(uT * 90.)) * (1. - .45 * y) * live; q += across(q, vec3(0., 1., 0.)) * e * w; }
     else {
       float from = .28 + .14 * id, a = id * 2.4 + seed; vec3 root = vec3(.3 * zig(from, 9., seed), from * tall, 0.), d = normalize(vec3(cos(a), -.75, sin(a) * .5));
       float len = (1.2 + .7 * h31(vec3(id, seed, 1.))) * strike; q = root + d * t * len; q.x += .24 * zig(t, 6., id + seed) * smoothstep(0., .2, t);
       q += across(q, d) * e * .075 * (1. - t) * live * vOn;
     }
   } else {
-    float n = id - 6., a = n * .5236 + .2 * zig(.3, 1., n + uSeed), run = 1. - pow(1. - clamp((uT - .04) / .3, 0., 1.), 3.), len = (1. + .9 * h31(vec3(n, uSeed, 4.)) + .5 * uReach) * run;
-    vOn = step(n, 6.5 + 5. * max(uForce, uSpirit)); vec3 d = vec3(cos(a), 0., sin(a)), side2 = vec3(-d.z, 0., d.x);
+    float n = id - 6., a = n * .5236 + .2 * zig(.3, 1., n + uSeed), run = 1. - pow(1. - clamp((uT - .04) / .3, 0., 1.), 3.), len = mix(.6, 1., uVigor) * (1. + .9 * h31(vec3(n, uSeed, 4.)) + .5 * uReach) * run;
+    vOn = step(n, mix(2.5, 6.5, uVigor) + 5. * max(uForce, uSpirit)); vec3 d = vec3(cos(a), 0., sin(a)), side2 = vec3(-d.z, 0., d.x);
     q = d * t * len + side2 * .2 * zig(t, 7., n * 3. + uSeed + beat) * smoothstep(0., .15, t); q.y = .04;
     q += side2 * e * (.075 + .04 * uForce) * (1. - t) * (1. - smoothstep(.45, .85, uT)) * vOn;
   }`, fragment: /* glsl */ `
@@ -214,9 +214,9 @@ const makeFlash = (): Mesh => {
 };
 const UP = new THREE.Vector3(0, 1, 0);
 
-/** 마무리의 반지름(m). k: 카메라가 물러난 배율(추적 거리 / 13). 검사는 작은 한 획에서 시작해 같은 크기까지 자란다. */
+/** 마무리의 반지름(m). k: 카메라가 물러난 배율(추적 거리 / 13). 검사와 궁수는 작게 시작해 같은 크기까지 자란다. */
 export const finishSize = (cls: ClassId, g: ShotGrowth, spirit: number, k: number): number =>
-  k * (2.7 + .75 * g.reach + .45 * g.force + .25 * spirit - (cls === 'sword' ? 1 - vigor(g, spirit) : 0));
+  k * (2.7 + .75 * g.reach + .45 * g.force + .25 * spirit - (1 - zealOf(cls, g, spirit)));
 
 export class SoloFinish {
   private readonly group = new THREE.Group();
@@ -255,7 +255,7 @@ export class SoloFinish {
     const spirit = this.open ? this.level / 5 : 0, seed = Math.random() * 50;
     // 불구름은 속까지 찬 덩어리라 같은 크기라도 화면을 더 덮는다
     this.size = finishSize(kind, growth, spirit, k) * (kind === 'mage' ? .82 : 1);
-    this.zeal = kind === 'sword' ? vigor(growth, spirit) : 1;
+    this.zeal = zealOf(kind, growth, spirit);
     this.lift = h > this.size * 1.6 ? h : 0;
     simToWorld(wx, wy, this.group.position, this.lift);
     this.group.rotation.y = yawOf(bearing);

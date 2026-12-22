@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SEED, shotGrowth, vigor } from '../src/shot-growth';
+import { SEED, shotGrowth, vigor, zealOf } from '../src/shot-growth';
 import { finishSize } from '../src/render/solo-finish';
 import { GAME_DATA } from '../src/sim/data';
 import { newProgress } from '../src/sim/progress';
@@ -34,6 +34,17 @@ describe('노드에 따른 공격 이펙트의 성장', () => {
     expect(grow(cls, { [first.id]: first.maxLevel }).force).toBeGreaterThan(.1);
   });
 
+  it('궁수도 작게 시작해 자라고, 마법사는 처음부터 한 방이 크다', () => {
+    const full = grow('archer', all);
+    expect(zealOf('archer', SEED, 0)).toBe(0);
+    expect(zealOf('archer', grow('archer', { archer_power: 5 }), 0)).toBeGreaterThan(0);
+    expect(zealOf('archer', full, 1)).toBe(1);
+    expect(zealOf('mage', SEED, 0)).toBe(1);
+    // 범위 노드(Zigzag Flight)를 찍기 전에는 화살이 꺾지 않는다: 폭의 성장이 0이다
+    expect(grow('archer', { archer_power: 10, archer_fletch: 6, archer_heavy: 10 }).reach).toBe(0);
+    expect(grow('archer', { archer_wide: 1 }).reach).toBeGreaterThan(0);
+  });
+
   it('검사의 연출은 노드가 없을 때 가볍게 시작해 조금씩 거세지고, 다 자라면 다른 직업과 같은 크기로 끝난다', () => {
     expect(vigor(SEED)).toBe(0);
     const early = grow('sword', { sword_root: 3, sword_edge: 2, sword_wide: 2 }), mid = grow('sword', { sword_root: 6, sword_edge: 6, sword_wide: 5 }), full = grow('sword', all);
@@ -45,7 +56,7 @@ describe('노드에 따른 공격 이펙트의 성장', () => {
     expect(steps[3]).toBe(1);
     // 신수가 깃들면 노드가 적어도 화려하다
     expect(vigor(early, .2)).toBeGreaterThan(.8);
-    expect(finishSize('sword', SEED, 0, 1)).toBeLessThan(finishSize('archer', SEED, 0, 1) * .7);
-    expect(finishSize('sword', full, 1, 1)).toBeCloseTo(finishSize('archer', full, 1, 1));
+    expect(finishSize('sword', SEED, 0, 1)).toBeLessThan(finishSize('mage', SEED, 0, 1) * .7);
+    expect(finishSize('sword', full, 1, 1)).toBeCloseTo(finishSize('mage', full, 1, 1));
   });
 });

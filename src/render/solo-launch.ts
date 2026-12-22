@@ -2,7 +2,7 @@
 // 시간은 src/solo-cinema.ts가 정하고, 여기는 그 시각의 그림만 그린다. 모양은 처음에 한 벌만 만들어 다시 쓴다.
 import * as THREE from 'three';
 import { SOLO_SECONDS, SOLO_STRIKE, clamp01, ease, loomAt } from '../solo-cinema';
-import { SEED, vigor, type ShotGrowth } from '../shot-growth';
+import { SEED, zealOf, type ShotGrowth } from '../shot-growth';
 import type { ClassId, SpiritLevels } from '../sim/types';
 import { BeastPack } from './beasts';
 import { simToWorld, yawOf, type Stage } from './scene';
@@ -61,16 +61,16 @@ const BURST: Record<'sword' | 'archer' | 'mage', { count: number; vertex: string
   if (v < .42 * lick * smoothstep(.1, .5, vUv.x)) discard;
   float k = 1. - v; vec3 col = mix(uWarm, uHot, soft(.08, k)); col = mix(col, uWarm, soft(.42 + .2 * lick, k)); col = mix(col, uDeep, soft(.66, k)); col = mix(col, uInk, soft(.93, k));
   gl_FragColor = vec4(col, 1.);` },
-  // 활시위가 튕긴 자리의 고리 셋과 앞으로 뻗는 바늘
+  // 활시위가 튕긴 자리의 고리와 앞으로 뻗는 바늘: 처음에는 작은 고리 하나와 바늘 몇 개, 노드를 찍을수록 넷까지 는다
   archer: { count: 24, vertex: /* glsl */ `
   float t = uv.x, v = uv.y, e = v * 2. - 1.;
   if (id < 3.5) {
-    float k = clamp((uT - id * .05) / .6, 0., 1.), a = t * 6.2832, rad = (.18 + (1.1 + .3 * id + .6 * uReach) * (1. - pow(1. - k, 3.)));
-    vOn = id < 1.5 ? 1. : ramp(.1, .4, max(uForce, uSpirit)); float w = .085 * (1. - k) * (.4 + .6 * abs(sin(a * 2.5 + id * 1.7))) * vOn * step(.001, k);
+    float k = clamp((uT - id * .05) / .6, 0., 1.), a = t * 6.2832, rad = (.18 + (1.1 + .3 * id + .6 * uReach) * mix(.24, 1., uVigor) * (1. - pow(1. - k, 3.)));
+    vOn = id < .5 ? 1. : id < 1.5 ? ramp(.2, .5, uVigor) : ramp(.1, .4, max(uForce, uSpirit)) * uVigor; float w = mix(.03, .085, uVigor) * (1. - k) * (.4 + .6 * abs(sin(a * 2.5 + id * 1.7))) * vOn * step(.001, k);
     q = vec3(cos(a) * (rad - v * w), sin(a) * (rad - v * w), .15 - k * (1.2 + .8 * id));
   } else {
     float r = h31(vec3(id, 3., 8.)), k = clamp((uT - .1 * r) / .55, 0., 1.), a = id * 2.4;
-    vOn = step(id, 12. + 12. * max(uForce, uSpirit)); float spread = .2 + .75 * r * k, along = -k * (3.4 + 3. * r) + t * 1.5 * k;
+    vOn = step(id, mix(7., 12., uVigor) + 12. * max(uForce, uSpirit)); float spread = .2 + .75 * r * k, along = -k * (3.4 + 3. * r) + t * 1.5 * k;
     vec3 d = normalize(vec3(cos(a) * spread, sin(a) * spread, -2.2));
     q = vec3(cos(a) * spread, sin(a) * spread, along); q += across(q, d) * e * .026 * sin(t * 3.14159) * (1. - k) * vOn;
   }`, fragment: /* glsl */ `
@@ -124,7 +124,7 @@ export class SoloLaunch {
     const spirit = this.open ? this.level / 5 : 0;
     for (const m of [this.gather, ...Object.values(this.bursts)]) {
       const u = m.material.uniforms;
-      u.uForce.value = growth.force; u.uReach.value = growth.reach; u.uStage.value = growth.stage; u.uSpirit.value = spirit; u.uVigor.value = cls === 'sword' ? vigor(growth, spirit) : 1;
+      u.uForce.value = growth.force; u.uReach.value = growth.reach; u.uStage.value = growth.stage; u.uSpirit.value = spirit; u.uVigor.value = zealOf(cls, growth, spirit);
       paintFx(m.material, this.open ? SPIRIT_COLORS[cls] : CLASS_COLORS[cls]);
     }
     this.group.visible = true;
