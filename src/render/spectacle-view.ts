@@ -69,7 +69,7 @@ export class SpectacleView implements ImpactSink {
   private igniting = false;
   /** 이번 판은 발동·발사를 세계 안에서 찍는 합동기인가 */
   private staged = false;
-  private readonly punch = { zoom: 1, shake: 0, stamp: false };
+  private readonly punch = { zoom: 1, shake: 0, stamp: 0 as 0 | 1 | 2 };
 
   constructor(private readonly stage: Stage, private readonly rig: CameraRig, private readonly party: Party, private readonly t: SpectacleTuning) {
     const lin = {} as Record<ClassId, THREE.Color>;
@@ -268,7 +268,9 @@ export class SpectacleView implements ImpactSink {
     const gather = L.dust;
     if (this.staged) L.aura = L.cracks = L.edge = L.sky = L.focus = L.dust = 0;
     this.chargeFx.update(dt, this.party.members, this.party.main, this.held > 0.02, L, this.party.chargers);
-    s.focus = this.ignition !== null ? .3 : this.cutIn.active ? Math.max(L.focus, 0.6) : L.focus * this.held;
+    // 발사 컷은 집중선이 주인공에게 몰리며 줌인을 거든다
+    const crash = this.staged && holdingYard && !this.cutIn.active && !this.bridge;
+    s.focus = crash ? 1 : this.ignition !== null ? .3 : this.cutIn.active ? Math.max(L.focus, 0.6) : L.focus * this.held;
     s.edge = L.edge * this.held;
     s.gather = gather * this.held;
     s.dark = this.ignition !== null ? 0 : this.cutIn.active ? Math.max(0.55, L.sky) : L.sky * 0.85 * this.held;
@@ -373,7 +375,8 @@ export class SpectacleView implements ImpactSink {
     if (this.tierValue < 1) return;     // 단계 0은 그냥 날아간다
     const f = this.t.flight;
     this.rig.kick(perTier(f.fovKick, this.tierValue), f.kickDecay);
-    if (this.cast.length > 1 || this.party.main === 'priest') this.flash(0.15 + 0.05 * this.tierValue, this.leaderColor());
+    // 세계 안에서 찍는 발사 컷은 제 흑백 컷이 있으므로 색으로 덮지 않는다
+    if (!this.staged && (this.cast.length > 1 || this.party.main === 'priest')) this.flash(0.15 + 0.05 * this.tierValue, this.leaderColor());
     this.rig.shake(0.1 + 0.08 * this.tierValue);
   }
 
@@ -391,7 +394,7 @@ export class SpectacleView implements ImpactSink {
     s.cutProgress = cutActProgress(s.cutCount, this.panelProgress);
     s.cutClock = this.panelSeconds * CUT_CLOCK;
     const p = cutPunch(s.cutCount, this.panelProgress, this.cutIn.total, this.punch), wobble = p.shake * .011 * this.t.shake * this.rig.userShake;
-    s.cutPunch.set(p.zoom, (Math.random() * 2 - 1) * wobble, (Math.random() * 2 - 1) * wobble, p.stamp && this.t.flash > 0 ? 1 : 0);
+    s.cutPunch.set(p.zoom, (Math.random() * 2 - 1) * wobble, (Math.random() * 2 - 1) * wobble, this.t.flash > 0 ? p.stamp : 0);
     for (let i = 0; i < MAX_CUT_SLIVERS; i++) s.cutAppear[i] = s.cutCount === 4
       ? (this.panels[i] ? 1 : 0)
       : i < s.cutCount ? this.cutIn.appear(i) : 0;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { coversScene } from '../../src/render/screen-fx';
 import { orderCutCast } from '../../src/render/cut-in';
 import { CLASS_ORDER } from '../../src/sim/types';
-import { CutIn, SQUAD_CUT, TRIO_STRIKES, cutActProgress, cutActTime, cutInSeconds, hasTeamCut } from '../../src/spectacle';
+import { CutIn, SQUAD_CUT, cutActProgress, cutActTime, cutInSeconds, hasTeamCut } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
 
 const tuning = GAME_DATA.balance.spectacle;
@@ -41,19 +41,22 @@ describe('합동기 컷인 배역', () => {
     for (let i = 0; i <= 100; i++) expect(cutActTime(count, cutActProgress(count, i / 100))).toBeCloseTo(i / 100, 6);
     // 시간표의 마지막 초와 balance.json의 길이가 어긋나면 타격이 느려지거나 빨라진다
     const T = cutInSeconds(count, tuning);
-    expect(T).toBeCloseTo({ 2: 3.4, 3: 3.85, 4: 4.3 }[count]!);
+    expect(T).toBeCloseTo({ 2: 2.25, 3: 2.6, 4: 2.75 }[count]!);
   });
 
-  it('얼굴마다 알아볼 시간이 있다', () => {
-    // 동작이 [from, to]에 머무는 실제 초
+  it('얼굴이 자리를 잡은 순간에만 붙들고 돌진과 타격은 원래 빠르기를 지킨다', () => {
+    // 동작이 [from, to]에 머무는 실제 초. old: 붙들기가 없던 때의 전체 길이
     const hold = (n: number, from: number, to: number) => (cutActTime(n, to) - cutActTime(n, from)) * cutInSeconds(n, tuning);
-    expect(hold(2, .1, .15)).toBeGreaterThan(.55);       // 주인공 혼자
-    expect(hold(2, .36, .42)).toBeGreaterThan(.55);      // 둘이 함께
-    expect(hold(2, .58, .7)).toBeGreaterThan(.55);       // 함성
-    for (const at of TRIO_STRIKES) expect(hold(3, at, at + .02)).toBeGreaterThan(.35);
-    expect(hold(4, .05, .16)).toBeGreaterThan(.55);      // 다문 얼굴
-    expect(hold(4, SQUAD_CUT.cry, .6)).toBeGreaterThan(.7);
-    expect(hold(4, SQUAD_CUT.guardian, .86)).toBeGreaterThan(.9);
+    const old = { 3: 2.25, 4: 2.5 } as const;
+    expect(hold(2, .1, .15)).toBeGreaterThan(.2);        // 주인공 혼자
+    expect(hold(2, .36, .42)).toBeGreaterThan(.2);       // 둘이 함께
+    expect(hold(2, .58, .7)).toBeGreaterThan(.3);        // 함성
+    expect(hold(3, .245, .275)).toBeGreaterThan(.18);    // 한 명씩 내지른 순간
+    expect(hold(3, .495, .525)).toBeGreaterThan(.18);
+    expect(hold(3, .79, .81)).toBeGreaterThan(.18);
+    expect(hold(4, SQUAD_CUT.cry, .6)).toBeGreaterThan(.4);
+    for (const [from, to] of [[.1, .245], [.275, .495], [.525, .79], [.81, 1]]) expect(hold(3, from, to)).toBeLessThanOrEqual((to - from) * old[3] + .01);
+    for (const [from, to] of [[.16, .29], [.385, .47], [.6, .7], [.7, .8]]) expect(hold(4, from, to)).toBeLessThanOrEqual((to - from) * old[4] + .01);
   });
 
   it('4인의 신수는 비행 카메라로 넘어가는 0.35초와 그 뒤에도 예전 빠르기로 다가온다', () => {

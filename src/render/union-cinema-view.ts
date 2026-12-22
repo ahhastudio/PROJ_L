@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { ClassId, SpectacleTuning } from '../sim/types';
 import {
-  IGNITE_CUT, ignitionShot, impactRate, impactShot, printFrame, releaseShot, visualBlast, type Shot,
+  IGNITE_BURST, ignitionShot, impactRate, impactShot, muzzlePrint, printFrame, releaseShot, visualBlast, type Shot,
 } from '../union-cinema';
 import type { Party } from './actors';
 import type { CameraRig } from './camera';
@@ -82,13 +82,13 @@ export class UnionCinema {
     this.staged = true;
     this.measure();
     this.fx.tick(dt);
-    this.fx.igniting(k, IGNITE_CUT);
+    this.fx.igniting(k, IGNITE_BURST);
     this.shoot(ignitionShot(k, this.center, this.span, this.aspect), this.ox, this.oy, 0);
     const deep = Math.min(1, k / .06), far = this.eye.length();
     const m = this.stage.mood;
     m.clock.value += dt;
     m.gloom.set(.96 * deep, far + 1.6, far + 6.5, .1);
-    m.dye.w = .55 + .45 * Math.min(1, k / IGNITE_CUT);
+    m.dye.w = .55 + .45 * Math.min(1, k / IGNITE_BURST);
     m.aim(this.at.set(0, 1.2, 0));
     this.rumble = (.012 + .02 * k) * this.t.shake;
   }
@@ -97,7 +97,7 @@ export class UnionCinema {
   release(t: number, strike: number, dt: number): void {
     this.staged = true;
     this.fx.tick(dt);
-    this.fx.igniting(1, IGNITE_CUT);
+    this.fx.igniting(1, IGNITE_BURST);
     this.shoot(releaseShot(t, strike, this.center, this.span, this.aspect), this.ox, this.oy, 0);
     this.rumble = .015 * this.t.shake;
     const m = this.stage.mood, since = t - strike, far = this.eye.length();
@@ -112,7 +112,7 @@ export class UnionCinema {
     }
     this.fired = since;
     this.fx.bursting(since);
-    m.print.x = this.t.flash > 0 && since < .05 ? 1 : 0;
+    m.print.x = this.t.flash > 0 ? muzzlePrint(since) : 0;
   }
 
   /** 얼굴 컷인이나 비행으로 넘어갔다: 세계 안 연출을 거둔다(명중은 남긴다). */
