@@ -2,7 +2,7 @@
 // 시간은 src/solo-cinema.ts가 정하고, 여기는 그 시각의 그림만 그린다. 모양은 처음에 한 벌만 만들어 다시 쓴다.
 import * as THREE from 'three';
 import { SOLO_SECONDS, SOLO_STRIKE, clamp01, ease, loomAt } from '../solo-cinema';
-import { SEED, type ShotGrowth } from '../shot-growth';
+import { SEED, vigor, type ShotGrowth } from '../shot-growth';
 import type { ClassId, SpiritLevels } from '../sim/types';
 import { BeastPack } from './beasts';
 import { simToWorld, yawOf, type Stage } from './scene';
@@ -25,8 +25,8 @@ export function fxMesh(geo: THREE.BufferGeometry, mat: THREE.ShaderMaterial, ord
   return m;
 }
 
-const GROW = { uForce: { value: 0 }, uReach: { value: 0 }, uStage: { value: 0 }, uSpirit: { value: 0 } };
-const own = (more: Record<string, THREE.IUniform> = {}): Record<string, THREE.IUniform> => ({ ...Object.fromEntries(Object.keys(GROW).map((k) => [k, { value: 0 }])), ...more });
+const own = (): Record<string, THREE.IUniform> => Object.fromEntries(['uForce', 'uReach', 'uStage', 'uSpirit', 'uT', 'uVigor'].map((k) => [k, { value: 0 }]));
+const HEADER = 'uniform float uT, uVigor;';
 /** 카메라를 보는 띠의 옆 방향: 길이 방향 d에 수직 */
 const ACROSS = /* glsl */ `
 vec3 across(vec3 at, vec3 d) { vec3 eye = (inverse(modelViewMatrix) * vec4(0., 0., 0., 1.)).xyz - at; return normalize(cross(d, eye) + vec3(1e-5, 0., 0.)); }
@@ -34,29 +34,30 @@ vec3 ball(float id, float k) { float a = h31(vec3(id, k, 1.)) * 6.2832, y = h31(
 
 const MOTES = 30;
 /** 무기 끝으로 빨려 드는 기운의 획. 원점이 무기 끝이다. */
-const makeGather = (): Mesh => fxMesh(strips(MOTES, 8), flatMaterial(ICE, own({ uT: { value: 0 } }), /* glsl */ `
+const makeGather = (): Mesh => fxMesh(strips(MOTES, 8), flatMaterial(ICE, own(), /* glsl */ `
   float t = uv.x, e = uv.y * 2. - 1., r = h31(vec3(id, 5., 3.));
-  vOn = step(id, 13. + 17. * max(uForce, uSpirit));
+  vOn = step(id, mix(5., 13., uVigor) + 17. * max(uForce, uSpirit));
   float p = clamp((uT - .34 * r) / .5, 0., 1.), far = 1. - p * p, len = .5 * p * (1. - p) * 4.;
   vec3 dir = ball(id, 7.); dir.y = abs(dir.y) * .9 - .15;
   float s = 2.2 * p; dir.xz = mat2(cos(s), sin(s), -sin(s), cos(s)) * dir.xz;
   float reach = (1.1 + .9 * r) * far;
   q = dir * (reach + t * len * .8);
   q += across(q, dir) * e * (.02 + .028 * r) * sin(t * 3.14159) * step(.001, p) * step(p, .999);`, /* glsl */ `
-  float e = abs(vUv.y * 2. - 1.); vec3 col = mix(uHot, uWarm, soft(.5, e)); gl_FragColor = vec4(col, 1.);`, 'uniform float uT;', ACROSS), 8);
+  float e = abs(vUv.y * 2. - 1.); vec3 col = mix(uHot, uWarm, soft(.5, e)); gl_FragColor = vec4(col, 1.);`, HEADER, ACROSS), 8);
 
 /** 직업마다의 터짐. 원점은 용사의 발밑(검사) 또는 무기 끝(궁수·마법사), 앞은 -z. uT: 내지른 뒤 0..1 */
 const BURST: Record<'sword' | 'archer' | 'mage', { count: number; vertex: string; fragment: string }> = {
-  // 몸을 감아 도는 참격의 고리 세 겹: 오른쪽 뒤에서 앞을 지나 왼쪽으로 후려친다
+  // 몸을 감아 도는 참격의 고리: 오른쪽 뒤에서 앞을 지나 왼쪽으로 후려친다. 처음에는 가는 한 줄, 노드를 찍을수록 두꺼워지며 네 겹까지 는다
   sword: { count: 4, vertex: /* glsl */ `
   float t = uv.x, v = uv.y, late = id * .045, k = clamp((uT - late) / .3, 0., 1.), head = 1. - pow(1. - k, 3.);
-  vOn = id < 1.5 ? 1. : ramp(.12 + .3 * (id - 2.), .3 + .3 * (id - 2.), max(uForce, uSpirit));
-  float span = 3.9, back = 2.5 * (1. - .75 * smoothstep(.25, 1., uT)), a = -2.6 + (span + 1.1) * head - t * back;
-  float rad = 1.12 + .2 * id + .5 * uForce + .34 * uT, thick = (.36 + .16 * uForce) * (1. - .16 * id) * pow(max(0., sin(min(1., t * 1.12 + .02) * 3.14159)), .6) * (1. - smoothstep(.35, .95, uT)) * vOn;
+  vOn = id < .5 ? 1. : id < 1.5 ? ramp(.2, .5, uVigor) : ramp(.12 + .3 * (id - 2.), .3 + .3 * (id - 2.), max(uForce, uSpirit));
+  float span = 3.9, back = mix(1.5, 2.5, uVigor) * (1. - .75 * smoothstep(.25, 1., uT)), a = -2.6 + (span + 1.1) * head - t * back;
+  float rad = 1.12 + .2 * id + .5 * uForce + .34 * uT, thick = (mix(.13, .36, uVigor) + .16 * uForce) * (1. - .16 * id) * pow(max(0., sin(min(1., t * 1.12 + .02) * 3.14159)), .6) * (1. - smoothstep(.35, .95, uT)) * vOn;
   rad += (v - .5) * thick * 1.5;
   // 앞쪽은 허리 아래로 지나 얼굴을 비우고 뒤쪽은 어깨 위로 치켜든다
   float front = sin(a); q = vec3(-cos(a) * rad, .98 + .09 * id - front * (.62 + .1 * id) + (v - .5) * thick * .5, -front * rad);`, fragment: /* glsl */ `
   float v = vUv.y, l = vUv.x * 9. + uTime * 9., lick = pow(1. - fract(l), 1.4) * h31(vec3(floor(l), vId, 3.));
+  lick *= mix(.3, 1., uVigor);
   if (v < .42 * lick * smoothstep(.1, .5, vUv.x)) discard;
   float k = 1. - v; vec3 col = mix(uWarm, uHot, soft(.08, k)); col = mix(col, uWarm, soft(.42 + .2 * lick, k)); col = mix(col, uDeep, soft(.66, k)); col = mix(col, uInk, soft(.93, k));
   gl_FragColor = vec4(col, 1.);` },
@@ -94,7 +95,7 @@ export class SoloLaunch {
   private readonly group = new THREE.Group();
   private readonly gather = makeGather();
   private readonly bursts = Object.fromEntries((['sword', 'archer', 'mage'] as const).map((c) => [c,
-    fxMesh(strips(BURST[c].count, 40, 2), flatMaterial(CLASS_COLORS[c], own({ uT: { value: 0 } }), BURST[c].vertex, BURST[c].fragment, 'uniform float uT;', ACROSS), 7)])) as Record<'sword' | 'archer' | 'mage', Mesh>;
+    fxMesh(strips(BURST[c].count, 40, 2), flatMaterial(CLASS_COLORS[c], own(), BURST[c].vertex, BURST[c].fragment, HEADER, ACROSS), 7)])) as Record<'sword' | 'archer' | 'mage', Mesh>;
   private readonly pack = new BeastPack();
   private cls: ClassId | null = null;
   private open = false;
@@ -123,7 +124,7 @@ export class SoloLaunch {
     const spirit = this.open ? this.level / 5 : 0;
     for (const m of [this.gather, ...Object.values(this.bursts)]) {
       const u = m.material.uniforms;
-      u.uForce.value = growth.force; u.uReach.value = growth.reach; u.uStage.value = growth.stage; u.uSpirit.value = spirit;
+      u.uForce.value = growth.force; u.uReach.value = growth.reach; u.uStage.value = growth.stage; u.uSpirit.value = spirit; u.uVigor.value = cls === 'sword' ? vigor(growth, spirit) : 1;
       paintFx(m.material, this.open ? SPIRIT_COLORS[cls] : CLASS_COLORS[cls]);
     }
     this.group.visible = true;

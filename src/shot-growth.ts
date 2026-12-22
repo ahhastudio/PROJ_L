@@ -22,6 +22,9 @@ const FORCE_SPAN = 20, FORCE_BEND = .62;
 const REACH_SPAN = { sword: 3.4, archer: 3.6, mage: 2.2 } as const;
 
 const clamp01 = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
+
+/** 연출의 화려함 0(노드 없음: 깨끗한 한 획)..1(다 자람). 신수가 깃들면 거의 다 화려하다. */
+export const vigor = (g: ShotGrowth, spirit = g.spirit): number => clamp01(Math.max(.45 * g.force + .55 * g.reach + .1 * g.stage, spirit > 0 ? .8 + .2 * spirit : 0));
 const doublings = (now: number, base: number): number => Math.log2(Math.max(1, now / base) || 1);
 
 /** 지금 능력치에서 그 직업의 성장을 구한다(축복을 받으면 그만큼 더 자라 보인다). */

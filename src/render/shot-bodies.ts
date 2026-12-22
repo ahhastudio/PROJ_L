@@ -90,14 +90,19 @@ const BLADES = 8;
 /** 뿔 끝에서 흐르는 자락(양쪽 셋씩)과 날 뒤로 튀는 조각. */
 const WISPS = 6, SHARDS = 18, CRACKS = 7;
 
-/** 날의 뼈대. u -1..1: 왼쪽 뿔에서 오른쪽 뿔, 돌려주는 값은 (옆, 뒤로 휜 거리). 너비 1, 깊이 1. */
+/**
+ * 날의 뼈대. u -1..1: 왼쪽 뿔에서 오른쪽 뿔. arc는 (옆, 뒤로 휜 거리), 너비 1, 깊이 1.
+ * spine은 그 획을 비스듬히 눕힌 자리: 왼쪽 아래에서 오른쪽 위로 베어 올린다. 두 뿔이 함께 땅을 짚으면 뒤에서 볼 때 문틀처럼 보인다.
+ * 폭이 좁을 때 가장 가파르고, 넓어지면 낮게 누워 초승달의 휨이 드러난다. lean -1은 반대로 엇갈린 획.
+ */
 const ARC = /* glsl */ `
 float vClaw(float s) { return clamp(s * 5., 0., 1.); }
-vec2 arc(float u) { float a = u * 1.36; return vec2(sin(a) / sin(1.36), (1. - cos(a)) / (1. - cos(1.36))); }`;
+vec2 arc(float u) { float a = u * 1.36; return vec2(sin(a) / sin(1.36), (1. - cos(a)) / (1. - cos(1.36))); }
+vec3 spine(float u, float lean) { vec2 p = arc(u); return vec3(p.x, .07 + mix(.42, .34, uReach) * (1. + lean * u) + mix(.17, .3, uReach) * (1. - p.y) + .22 * uSpirit, p.y * .62); }`;
 
 /**
  * 초승달 검기. group의 배율은 (반폭, 높이, 깊이)다: 너비는 판정 폭 그대로, 깊이는 폭을 따라 커져 넓어져도 초승달로 읽힌다.
- * 날은 뒤쪽이 들려 있어 뒤에서 내려다보는 추적 카메라에 면이 보인다.
+ * 처음에는 매끈하고 가는 한 획이고, 공격력이 오를수록 두꺼워지며 안쪽이 불길처럼 찢어진다.
  */
 export function makeCrescent(u: GrowthUniforms): { blades: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; wisps: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> } {
   const blades = mesh(strips(BLADES, 56, 4), flatMaterial(ICE, u, /* glsl */ `
@@ -107,21 +112,20 @@ export function makeCrescent(u: GrowthUniforms): { blades: THREE.Mesh<THREE.Buff
   bool claw = id > 5.5;
   vOn = claw ? ramp(0., .2, uSpirit) : id < .5 ? 1. : id < 1.5 ? step(.5, uStage) : ramp(.1 + .19 * (echo - 1.), .24 + .19 * (echo - 1.), uForce);
   float shrink = claw ? (id < 6.5 ? .86 : .9) : id < .5 ? 1. : id < 1.5 ? .97 : 1. - .05 * echo;
-  vec2 p = arc(s * (claw ? 1. : 1. - .012 * echo));
-  float body = pow(max(0., 1. - a * a), .66), grow = mix(.62, .86, uForce) * (1. - .3 * vClaw(uSpirit));
+  // 쌍둥이는 반대로 기울어 본체와 엇갈린다
+  float lean = id > .5 && id < 1.5 ? -1. : 1., tip = s * lean;
+  vec3 p = spine(s * (claw ? 1. : 1. - .012 * echo), lean);
+  // 베어 나가는 끝 쪽이 두껍고 지나온 쪽은 길고 가늘게 빠진다
+  float w = tip - .24 * (1. - tip * tip), body = pow(max(0., 1. - w * w), .72), grow = mix(.27, .8, ramp(0., .8, uForce)) * (1. - .3 * vClaw(uSpirit));
   float thick = (claw ? grow * (.72 + .2 * uSpirit) * vOn : id < 1.5 ? grow : .09 * vOn) * body * (1. + .03 * sin(uTime * 23. + id * 2.1));
-  // 바깥 날이 하늘로 선 초승달: 가운데가 가장 두껍고 두 뿔은 땅으로 내려오며 뒤로 처진다
-  float rise = 1. - p.y;
-  q = vec3(p.x * shrink * (1. - .16 * v * thick), rise - v * thick, p.y * .62 + v * thick * .45);
+  q = vec3(p.x * shrink * (1. - .16 * v * thick) + .16 * lean * v * thick, p.y + (.3 - v) * thick, p.z + v * thick * .45);
   if (claw) {
     // 백호의 발톱: 같은 결로 나란히 할퀴는 두 획이 본체의 위와 아래에 선다
     float d = id < 6.5 ? 1. : -1.;
     q.y += d * (.5 + .16 * uSpirit); q.x += d * .07; q.z += d > 0. ? -.34 : .42;
-  } else if (id > .5 && id < 1.5) {
-    // 쌍둥이는 반대로 기울어 본체와 엇갈린다
-    q.y = q.y * .92 + .3 * s + .16; q.z -= .12;
-  } else if (id < .5) q.y -= uStage > .5 ? .16 * s : 0.;
-  else { q.z += .3 + .34 * echo * (1. + uForce); q.y = q.y * (1. - .1 * echo) - .05; }`, /* glsl */ `
+  } else if (id > .5 && id < 1.5) q.z += .16;
+  else if (id > 1.5) { q.z += .3 + .34 * echo * (1. + uForce); q.y = q.y * (1. - .1 * echo) - .05; }
+  q.y = max(q.y, .01);`, /* glsl */ `
   float s = vUv.x * 2. - 1., v = vUv.y, a = abs(s), echo = max(0., vId - 1.);
   if (vId > 1.5 && vId < 5.5) {
     // 잔상: 가는 한 획이 끊기며 뒤처진다
@@ -136,9 +140,11 @@ export function makeCrescent(u: GrowthUniforms): { blades: THREE.Mesh<THREE.Buff
     float n = mix(4.5, 9., uForce), sd = sign(s) + vId * 7.;
     float l1 = a * n - uTime * 5.5, r1 = h31(vec3(floor(l1), sd, 3.)), lick = pow(1. - fract(l1), 1.35) * mix(.3, 1., r1);
     float l2 = a * n * 2.3 - uTime * 8.2 + 3.7, r2 = h31(vec3(floor(l2), sd, 9.)), fine = pow(1. - fract(l2), 1.6) * mix(.2, 1., r2);
-    float edge = mix(1., .46 + .54 * max(lick, fine * .62), smoothstep(0., .12, 1. - a));
+    float torn = ramp(.12, .5, max(uForce, uSpirit));
+    lick = mix(.5, lick, torn); fine = mix(.4, fine, torn);
+    float edge = mix(1., .46 + .54 * max(lick, fine * .62), smoothstep(0., .12, 1. - a) * torn);
     if (v > edge) discard;
-    float core = mix(.2, .36, uForce) * (.72 + .75 * fine), mid = core + (.16 + .2 * lick), low = mid + .12 + .16 * max(lick, fine);
+    float core = mix(.34, .36, uForce) * (.72 + .75 * fine), mid = core + (.16 + .2 * lick), low = mid + .12 + .16 * max(lick, fine);
     // 바깥 날의 청록 테, 흰 심, 청록, 파랑, 찢어진 끝의 먹
     vec3 col = mix(uWarm, uHot, soft(.055, v));
     col = mix(col, uWarm, soft(core, v));
@@ -156,19 +162,19 @@ export function makeCrescent(u: GrowthUniforms): { blades: THREE.Mesh<THREE.Buff
     // 뿔 끝에서 뒤로 끌리는 자락. 범위를 넓힐수록 길고 많아진다
     float n = floor(id * .5);
     vOn = n < .5 ? 1. : ramp(.16 + .3 * (n - 1.), .3 + .3 * (n - 1.), max(uReach, uForce * .8));
-    float at = .985 - .17 * n, len = (.55 + 1.75 * uReach + .5 * uForce) * (1. - .22 * n) * vOn;
-    vec2 p = arc(at);
-    float w = (.045 + .03 * uForce) * (1. - .2 * n) * pow(1. - t, .8) * smoothstep(0., .12, t + .04);
+    float at = .985 - .17 * n, len = (.25 + .6 * uReach + .4 * uForce) * (1. - .22 * n) * vOn;
+    vec3 p = spine(side * at, 1.);
+    float w = (.035 + .02 * uForce) * (1. - .2 * n) * pow(1. - t, .8) * smoothstep(0., .12, t + .04);
     float sway = sin(t * 5. - uTime * 9. + id) * .035 * t;
-    q = vec3(side * (p.x * (1. + .05 * t) + sway + edge * w), .16 + .5 * t * (1. - t) + edge * w * 1.2, p.y + t * len);
+    q = vec3(p.x * (1. + .05 * t) + side * (sway + edge * w), p.y + .3 * t * (1. - t) + edge * w * 1.2, p.z + t * len);
   } else if (id < ${WISPS + SHARDS}.) {
     // 날 뒤로 튀어 흩어지는 얼음 조각
     float k = (id - ${WISPS}.) / ${SHARDS}., r = fract(id * .618 + .17), age = fract(uTime * (1.5 + .7 * r) + r * 7.);
     vOn = ramp(k * .8, k * .8 + .12, max(uForce, uStage * .45));
-    vec2 p = arc((.12 + .8 * fract(id * .377)) );
+    vec3 p = spine(side * (.12 + .8 * fract(id * .377)), 1.);
     float size = (.05 + .07 * r + .05 * step(1.5, uStage)) * sin(age * 3.14159) * vOn;
-    q = vec3(side * (p.x + age * .14) + edge * size * (1. - abs(t * 2. - 1.)) * .3,
-      .25 + age * (.5 + 1.1 * r) - age * age * .7 + (t - .5) * size * 3.2, p.y + .5 + age * 1.5 + (t - .5) * size * 1.4);
+    q = vec3(p.x + side * age * .14 + edge * size * (1. - abs(t * 2. - 1.)) * .3,
+      p.y * .7 + age * (.5 + 1.1 * r) - age * age * .7 + (t - .5) * size * 3.2, p.z + .5 + age * 1.5 + (t - .5) * size * 1.4);
   } else {
     // 공격력 10레벨: 지나간 땅이 갈라지며 빛이 샌다
     float k = id - ${WISPS + SHARDS}., x = (k - ${(CRACKS - 1) / 2}.) / ${(CRACKS - 1) / 2}., beat = floor(uTime * 9. + k * .37);

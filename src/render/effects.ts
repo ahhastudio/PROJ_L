@@ -25,7 +25,7 @@ import { CLASS_COLORS, SoloLaunch } from './solo-launch';
 import { SoloFinish, finishSize } from './solo-finish';
 import { frameGateApproach } from './castle-breach';
 import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE, SQUAD_RATE, TEAM_RATE } from '../beast-phase';
-import { SEED, shotGrowth, type ShotGrowth } from '../shot-growth';
+import { SEED, shotGrowth, vigor, type ShotGrowth } from '../shot-growth';
 import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
@@ -334,6 +334,8 @@ export class Effects {
   }
 
   growthOf(cls: ShotClass): ShotGrowth { return cls === 'union' ? SEED : this.growth[cls]; }
+  /** 타격·잔해·흔들림의 세기 0..1: 검사는 노드가 없을 때 가볍게 시작해 찍을수록 거세진다. */
+  zeal(cls: ShotClass): number { return cls === 'sword' ? vigor(this.growth.sword, this.soloBeast === cls ? (this.spiritLevels?.sword ?? 1) / 5 : 0) : 1; }
 
   private might: Record<ClassId, number> = { sword: 1, archer: 1, mage: 1, priest: 1 };
 
@@ -358,10 +360,11 @@ export class Effects {
 
   /** 추적 공격의 첫 접촉에만 한 박자를 준다. 연쇄 타격은 흐름을 끊지 않는다. */
   private contact(cls: ShotClass, x: number, y: number, h: number, radius: number, heavy = false, critical = false): void {
-    const visible = this.strikes.emit(cls, x, y, h, radius, critical ? 'critical' : 'hit');
+    const zeal = this.zeal(cls);
+    const visible = this.strikes.emit(cls, x, y, h, radius * (.55 + .45 * zeal), critical ? 'critical' : 'hit');
     const first = this.firstContact && !this.quiet;
     if (first || (visible && (heavy || critical || cls === 'mage'))) {
-      this.wake.impact(cls, x, y, h, first ? 1.65 : .9);
+      this.wake.impact(cls, x, y, h, (first ? 1.65 : .9) * (.4 + .6 * zeal));
     }
     // 관통 중 다시 무리를 치면 합류한 신수의 전광이 짧게 맥동한다. 추가 멈춤이나 진동은 없다.
     if (visible && this.soloBeast === cls && this.clock - this.contactAt >= .52) this.contactAt = this.clock;
@@ -373,7 +376,7 @@ export class Effects {
     // 큰 적의 처치 멈춤은 kill에서 처리한다.
     if (!heavy) {
       this.sink?.hitStop(this.dfx.hitStop * .8);
-      this.camera.shake(this.dfx.shake * .62);
+      this.camera.shake(this.dfx.shake * .62 * (.4 + .6 * zeal));
     }
   }
 
@@ -597,7 +600,7 @@ export class Effects {
         v = this.spare[p.cls].pop() ?? MAKERS[p.cls]();
         if (!v.group.parent) this.stage.origin.add(v.group);
         v.group.visible = true;
-        v.lastD = p.d; v.lastX = p.x; v.life = 1; v.powerAt = this.clock;
+        v.lastD = v.from = p.d; v.lastX = p.x; v.life = 1; v.powerAt = this.clock;
         v.yaw = 0; v.lastLane = p.x; if (v.bolt) v.bolt.index = -1;
         this.visuals.set(visualId, v);
         v.group.scale.setScalar(size);
@@ -659,6 +662,12 @@ export class Effects {
       if (this.tracking && (p.cls === 'sword' || p.cls === 'mage' || p.cls === 'archer')) {
         const spread = THREE.MathUtils.smoothstep(p.d, 0, 10 * view);
         v.group.scale.multiplyScalar(.14 + .86 * spread);
+      } else if (p.cls === 'sword' && !showOnly) {
+        // 모으지 않고 쏜 검기는 마당에서 등 뒤로 본다: 칼끝에서 작게 나가 앞으로 가며 제 폭으로 벌어진다.
+        // 멀어지는 만큼만 커지므로 아주 넓어진 뒤에도 화면을 덮지 않고, 뒤로 끌리는 자락이 카메라까지 닿지 않는다.
+        const gone = p.d - (v.from ?? 0), open = Math.min(1, (1.2 + .55 * gone) / v.group.scale.x);
+        // 높이는 덜 줄여 납작한 띠가 아니라 비스듬히 벤 획으로 남긴다
+        v.group.scale.set(v.group.scale.x * open, v.group.scale.y * open ** .6, Math.min(v.group.scale.z * open, .5 + .25 * gone));
       }
       if (v.current) {
         v.current.scale.y = 1;
@@ -702,9 +711,9 @@ export class Effects {
       if (this.tracking && !focused) {
         const radius = p.cls === 'sword' ? Math.max(4, v.group.scale.x) : (p.cls === 'archer' ? 5 : 3.4) * v.group.scale.x;
         this.stage.combatLight.track(this.stage.origin, v.group, p.cls, radius, v.fusion?.trailColor);
-        if (this.clock - this.trailAt >= .024 && p.d > 2 && energy > .15 && !p.extra) {
+        if (this.clock - this.trailAt >= .024 && p.d > 2 && energy > .15 && !p.extra && !(p.cls === 'sword' && this.solo.active)) {
           const width = p.cls === 'sword' ? v.group.scale.x : v.group.scale.x * 1.3;
-          this.wake.trail(p.cls, v.group.position, p.bearing, width, v.fusion?.trailColor);
+          this.wake.trail(p.cls, v.group.position, p.bearing, width, v.fusion?.trailColor, this.zeal(p.cls));
           this.trailAt = this.clock;
         }
         focused = true;
@@ -1294,12 +1303,13 @@ export class Effects {
   /** 기술이 다한 자리의 마무리. 혼자 쏜 공격은 직업마다 다르게 터진다(solo-finish.ts). k: 카메라가 물러난 만큼의 크기 배율. */
   finale(wx: number, wy: number, h: number, cls: ShotClass, k: number, bearing = this.lastBearing): void {
     if (cls !== 'union') {
-      const g = this.growthOf(cls), open = this.soloBeast === cls, size = finishSize(g, open ? (this.spiritLevels?.[cls] ?? 0) / 5 : 0, k);
+      const g = this.growthOf(cls), open = this.soloBeast === cls, size = finishSize(cls, g, open ? (this.spiritLevels?.[cls] ?? 0) / 5 : 0, k);
       this.finish.begin(cls, wx, wy, h, bearing, k, g, open ? this.spiritLevels : undefined);
       if (h < size * 1.6) {
-        this.wake.impact(cls, wx, wy, h, 1.2 * k);
+        const zeal = this.zeal(cls);
+        this.wake.impact(cls, wx, wy, h, 1.2 * k * (.4 + .6 * zeal));
         simToWorld(wx, wy, this.sv, .3);
-        for (let i = 0; i < 14; i++) {
+        for (let i = 0; i < 4 + 10 * zeal; i++) {
           const a = Math.random() * Math.PI * 2, v = (1 + Math.random() * 3) * Math.sqrt(k) * 1.6;
           this.debris.emit({ x: this.sv.x, y: this.sv.y, z: this.sv.z, vx: Math.cos(a) * v, vy: (4 + Math.random() * 4) * Math.sqrt(k), vz: Math.sin(a) * v, size: (.35 + Math.random() * .4) * k, color: DIRT[i % DIRT.length], life: .7 + Math.random() * .3 });
         }
