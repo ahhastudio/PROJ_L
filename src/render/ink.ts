@@ -244,7 +244,7 @@ export class InkPass {
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: POST,
       uniforms: {
         tHalo: { value: this.halo.texture },
-        uGloom: { value: mood.gloom }, uMoodDye: { value: mood.dye }, uPrint: { value: mood.print }, uMoodTime: mood.clock,
+        uGloom: { value: mood.gloom }, uMoodDye: { value: mood.dye }, uPrint: { value: mood.print }, uPrintRun: { value: mood.run }, uMoodTime: mood.clock,
         uSource: { value: battle.light }, uShock: { value: battle.shock }, uDye: { value: battle.tint }, uBeat: { value: battle.beat },
         tColor: { value: this.target.texture }, tDepth: { value: this.target.depthTexture }, uRes: { value: new THREE.Vector2() }, uFar: { value: 1 }, uDpr: { value: 1 } },
       depthTest: false, depthWrite: false, toneMapped: false,

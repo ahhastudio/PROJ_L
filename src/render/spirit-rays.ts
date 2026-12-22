@@ -8,6 +8,8 @@ import { FRAG_HEAD, FRAG_TAIL, VERT_HEAD, uniforms } from './toon-fx';
 const DYE: Record<ClassId, readonly [body: number, deep: number]> = {
   sword: [0xf2f6ff, 0x8f9fd8], archer: [0x2f8cff, 0x1238c8], mage: [0xff4d1c, 0xb3102e], priest: [0x1fd8b4, 0x0b6f86],
 };
+/** 직업의 신수 색. */
+export const spiritDye = (cls: ClassId): number => DYE[cls][0];
 const SEGMENTS = 110, STROKES = 14, STROKE_SEGMENTS = 14;
 /** 광선이 뒤로 한 바퀴 감기는 길이의 역수(라디안/m): 회오리일 때와 광선을 감쌀 때. */
 const LOOSE_TWIST = .2, TIGHT_TWIST = .31;

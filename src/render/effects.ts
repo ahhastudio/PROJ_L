@@ -4,6 +4,8 @@
 // 기술과 explode·projEnd 이벤트의 d·x는 그 기술의 발사 좌표계라 toWorld(d, x, ox, oy, bearing)로 바꾼다.
 // 숫자는 캔버스 글자 스프라이트(HTML 아님).
 import { ImpactWake } from './impact-wake';
+import { GroundRift } from './ground-rift';
+import { spiritDye } from './spirit-rays';
 import { StrikeInk } from './strike-ink';
 import { RelicFx } from './relic-fx';
 import { viewScale } from '../chase';
@@ -143,6 +145,7 @@ export class Effects {
   private clock = 0;
   readonly strikes: StrikeInk;
   private readonly wake: ImpactWake;
+  private readonly rift: GroundRift;
   private trailAt = -1;
   private firstContact = false;
   private tracking = false;
@@ -209,6 +212,7 @@ export class Effects {
     this.stage = stage;
     this.strikes = new StrikeInk(stage.origin);
     this.wake = new ImpactWake(stage.origin);
+    this.rift = new GroundRift(stage.origin, CLASS_ORDER.map(spiritDye));
     this.camera = camera;
     this.world = world ?? null;
     this.monsters = monsters ?? null;
@@ -914,9 +918,8 @@ export class Effects {
         this.ring(wx, wy, 0.2, radius * 0.3, radius * 1.3, 0.55, col);
         return;
       }
-      default: {                 // 넷의 나선: 네 신수의 빛 고리
-        unionColors(CLASS_ORDER).forEach((col, i) => {
-          this.ring(wx, wy, 0.2 + i * 0.4, radius * 0.2, radius * (1.3 - i * 0.2), 0.6, col);
+      default: {                 // 넷의 나선: 땅은 GroundRift가 가르고, 여기서는 네 신수의 빛만 튄다
+        unionColors(CLASS_ORDER).forEach((col) => {
           for (let n = 0; n < 4; n++) this.spawn(wx + rnd(radius * 0.5), wy + rnd(radius * 0.5), 1 + Math.random() * 3, col, { vx: rnd(4), vy: 3 + Math.random() * 5, vz: rnd(4), life: 0.8, s0: 2.2, s1: 0.2, grav: 2, additive: false, shape: 'star' });
         });
         this.camera.shake(0.4);
@@ -992,6 +995,7 @@ export class Effects {
       this.animateVisual(v, t);
       if (v.cls === 'union' && v.wx !== undefined) this.unionRush(v, dt);
     }
+    this.rift.update(dt);
     this.updateParticles(dt);
     this.debris.update(dt);
     this.numbers.update(dt);
@@ -1078,16 +1082,19 @@ export class Effects {
       this.camera.kick(forming ? 9 : 16, 2);
       this.camera.shake(forming ? .42 : .8);
       this.sink?.flash(forming ? .14 : .26);
-      for (let i = 0; i < 3; i++) this.ring(wx, wy, 0.3 + i * 0.8, 2, 26 - i * 6, 0.7, UNION_RING[i]);
+      if (v.rays && !v.body) this.rift.start();
+      else for (let i = 0; i < 3; i++) this.ring(wx, wy, 0.3 + i * 0.8, 2, 26 - i * 6, 0.7, UNION_RING[i]);
     }
-    const low = v.group.position.y < 9;
+    const low = v.group.position.y < 9, rift = low && !!v.rays && !v.body;
+    if (rift) this.rift.drive(wx, wy, v.bearing!, this.flightSpeed, dt);
     const fx = Math.sin(v.bearing!), fy = Math.cos(v.bearing!);
     const beat = (v.beatIn! -= dt) <= 0;
     if (beat) {
       v.beatIn = UNION_BEAT;
       this.camera.kick(6, 4);
       this.camera.shake(0.3);
-      if (low) this.ring(wx, wy, 0.3, 2 * size, 6 * size, 0.4, 0xffa030);
+      if (rift) this.rift.beat();
+      else if (low) this.ring(wx, wy, 0.3, 2 * size, 6 * size, 0.4, 0xffa030);
     }
     if (!low) return;
     // 쟁기질: 양옆으로 흙덩이가 솟는다

@@ -2,6 +2,11 @@
 // 명중 순간 화면을 판화 한 장처럼 찍는 임팩트 프레임. 잉크 후처리(ink.ts) 안에서 그린다.
 import * as THREE from 'three';
 
+/** 이어서 움직이는 컷: 폭심에서 뻗는 흑백이 반전 충격파를 지나 색으로 돌아온다 / 색이 빠지며 빛이 모였다가 충격파와 함께 돌아온다. */
+export const BLAST = 6, FUSE = 7;
+/** FUSE가 터지는 때(진행). */
+export const FUSE_POP = .46;
+
 export class StageMood {
   /** 배경을 어둡게 하는 양, 어두워지기 시작하는 거리와 다 어두워지는 거리(m), 그보다 가까운 곳에 주는 몫 */
   readonly gloom = new THREE.Vector4(0, 1, 2, 0);
@@ -9,6 +14,8 @@ export class StageMood {
   readonly dye = new THREE.Vector4(1, 1, 1, 0);
   /** 임팩트 프레임: 종류(union-cinema printFrame), 화면 속 중심 uv, 붓결 씨앗 */
   readonly print = new THREE.Vector4(0, .5, .5, 0);
+  /** 움직이는 컷(6·7)의 진행 0..1과 흐른 초 */
+  readonly run = new THREE.Vector2();
   readonly clock = { value: 0 };
   private readonly at = new THREE.Vector3();
   private readonly v = new THREE.Vector3();
@@ -21,7 +28,13 @@ export class StageMood {
   }
 
   /** 순수한 흑백 장이 찍히는 중인가(색 바탕을 쓰는 3은 뺀다). */
-  get inked(): boolean { return this.print.x > 0 && this.print.x !== 3; }
+  get inked(): boolean { return this.print.x > 0 && this.print.x !== 3 && this.print.x !== FUSE; }
+
+  /** 멈춘 판이 아니라 이어서 움직이는 컷. k: 진행 0..1(벗어나면 없음), t: 흐른 초. */
+  play(kind: typeof BLAST | typeof FUSE, k: number, t: number): void {
+    this.print.x = k >= 0 && k < 1 ? kind : 0;
+    this.run.set(k, t);
+  }
 
   clear(): void { this.gloom.x = this.dye.w = this.print.x = 0; }
 
@@ -38,6 +51,7 @@ export class StageMood {
 /** hash·noise(vec2)가 앞에 있어야 한다. 색은 sRGB. */
 export const MOOD_POST = /* glsl */ `
 uniform vec4 uGloom, uMoodDye, uPrint;
+uniform vec2 uPrintRun;
 uniform float uMoodTime;
 void stageMood(inout vec3 c, inout float edge, vec2 uv, float z) {
   vec2 q = (uv-uPrint.yz)*vec2(uRes.x/uRes.y,1.);
@@ -62,7 +76,47 @@ void stageMood(inout vec3 c, inout float edge, vec2 uv, float z) {
     c = mix(c,night,uGloom.x*mix(uGloom.w,1.,back)*(1.-flare));
     edge *= 1.-.6*uGloom.x*back;
   }
-  if (uPrint.x > .5) {
+  if (uPrint.x > 5.5) {
+    float k = uPrintRun.x, T = uPrintRun.y, y = dot(c,vec3(.27,.64,.09));
+    vec2 dir = q/max(r,.0001);
+    // 방향마다 다른 붓결이 흐르며 모양을 바꾼다(판을 멈춰 두지 않는다)
+    float n = noise(dir*3.6+uPrint.w+T*vec2(2.6,-1.9))*.5+noise(dir*13.+uPrint.w*1.7+T*vec2(-7.,5.))*.5;
+    if (uPrint.x < 6.5) {
+      // 번쩍임이 폭심으로 빨려 들었다가 다시 부푼다
+      float core = mix(2.1,.07,1.-pow(1.-clamp(k/.13,0.,1.),3.))+.34*smoothstep(.12,.5,k);
+      core *= .86+.3*n+.05*sin(T*70.);
+      float reach = 2.4*pow(clamp((k-.08)/.34,0.,1.),1.6), dash = noise(vec2(n*34.,r*5.-T*21.));
+      float ray = smoothstep(.5,.54,n+.05*dash-.05)*step(r,reach*(.35+n))*smoothstep(.2,.36,dash+.25*smoothstep(.2,.7,k));
+      float paper = max(max(1.-smoothstep(core*.94,core,r),ray),smoothstep(.0,.04,y+.4*exp(-r*r*10.)-mix(1.1,.36,smoothstep(.12,.24,k))));
+      paper *= 1.-edge;
+      // 반전이 충격파로 퍼지고, 그 뒤를 진짜 폭발의 색이 따라간다
+      float flip = 2.3*pow(clamp((k-.34)/.34,0.,1.),1.5), back = 2.4*pow(clamp((k-.56)/.44,0.,1.),1.7), rag = .82+.36*n;
+      if (r < flip*rag) paper = 1.-paper;
+      float lip = .02+.045*flip*n;
+      paper = max(paper,1.-smoothstep(lip-.006,lip+.006,abs(r-flip*rag)));
+      vec3 plate = mix(vec3(.028,.012,.07),vec3(1.,.985,.93),clamp(paper,0.,1.));
+      float inside = 1.-smoothstep(back*rag-.012,back*rag,r), rim = inside*smoothstep(-.006,.006,r-back*rag+.03+.1*back*n*n);
+      c = mix(plate,mix(c,mix(uMoodDye.rgb,vec3(1.),.75),rim),inside*step(.001,back));
+      edge *= inside;
+    } else {
+      float q1 = clamp((k-${FUSE_POP})/${(1 - FUSE_POP).toFixed(2)},0.,1.), wave = 2.3*(1.-pow(1.-q1,2.2)), rag = .93+.14*n;
+      float drain = smoothstep(0.,.3,k)*smoothstep(wave*rag-.006,wave*rag+.006,r);
+      // 빛나는 것만 남기고 둘레의 색이 빠진다
+      float live = smoothstep(.62,.92,max(c.r,max(c.g,c.b)));
+      vec3 dry = mix(vec3(y),c,.2)*vec3(.3,.28,.5)*(1.-.35*smoothstep(.2,.9,r));
+      c = mix(c,dry,drain*(1.-.8*live));
+      edge *= 1.-.5*drain;
+      // 모여드는 빛줄기와 점점 밝아지는 심
+      float dash = noise(vec2(n*41.,r*4.+T*26.)), pull = smoothstep(.57,.62,n)*smoothstep(.5,.62,dash)*smoothstep(.12,.3,r)*step(k,${FUSE_POP});
+      c = mix(c,vec3(1.,.95,.82),pull*drain*.85);
+      float heart = exp(-r*r*mix(420.,26.,smoothstep(.05,${FUSE_POP},k)))*(1.-q1)*smoothstep(0.,.2,k);
+      c = mix(c,vec3(1.,.97,.86),clamp(heart*1.5,0.,1.));
+      // 터지며 퍼지는 충격파의 테
+      float lip = (.035+.06*n)*(1.-q1);
+      float band = step(.001,q1)*(1.-smoothstep(lip-.006,lip+.006,abs(r-wave*rag)));
+      c = mix(c,vec3(1.,.97,.88),band);
+    }
+  } else if (uPrint.x > .5) {
     float a = atan(q.y,q.x+.00001);
     float n = noise(vec2(a*7.+20.,uPrint.w))*.55+noise(vec2(a*29.+90.,uPrint.w+5.))*.45;
     float y = dot(c,vec3(.27,.64,.09));
