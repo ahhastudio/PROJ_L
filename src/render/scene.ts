@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { CombatLight } from './combat-light';
 import { INK, InkPass } from './ink';
+import { ScreenCut } from './screen-cut';
 import { StageMood } from './stage-mood';
 
 export const CAMERA_NEAR = 0.1;
@@ -52,6 +53,8 @@ export class Stage {
   overlayCoversScene = false;
   readonly combatLight = new CombatLight();
   readonly mood = new StageMood();
+  /** 발사 장면을 찢고 비행을 드러내는 덮개 */
+  readonly tear = new ScreenCut();
   private ink: InkPass | null = null;
   private w = 0;
   private h = 0;
@@ -144,6 +147,7 @@ export class Stage {
     });
     this.render();
     extra();
+    this.tear.warmUp(this.renderer);
     for (const o of hidden) o.visible = false;
     for (const o of culled) o.frustumCulled = true;
   }
@@ -160,5 +164,6 @@ export class Stage {
     }
     if (this.ink) this.ink.render(scene, this.camera, scene === this.scene ? this.overlay : null);
     else this.renderer.render(scene, this.camera);
+    if (scene === this.scene) this.tear.draw(this.renderer);
   }
 }

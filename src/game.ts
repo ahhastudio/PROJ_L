@@ -37,7 +37,7 @@ import { StowGate, YardTally } from './barrage';
 import { STRIKE_AT } from './render/hero-pose';
 import { UnionCinema } from './render/union-cinema-view';
 import { unionPalette } from './render/union-fx';
-import { IGNITE_BURST, IGNITE_DIVE, IGNITE_EYES, RELEASE_AFTER } from './union-cinema';
+import { COVER_SECONDS, IGNITE_BURST, IGNITE_DIVE, IGNITE_GLARE, RELEASE_AFTER, assaultOf } from './union-cinema';
 import { Blackout, FADE_OUT } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
 import { BeastFlight, SOLO_SECONDS, SQUAD_DAWN, SQUAD_FIRE, SQUAD_MERGE, SQUAD_NIGHT, SQUAD_RATE, SQUAD_WHIP, beastCamera, squadRelease } from './beast-phase';
@@ -671,7 +671,7 @@ export class Game {
     this.maxFrameDt = Math.max(this.maxFrameDt, dt);
     this.tick(dt);
     if (this.flow.mode !== 'tree' && !this.title && !this.worldMap.isOpen && !this.raidOrder && !this.intro) {
-      if (!this.finale && !this.unlocks?.playing) this.spectacle.beforeRender(dt);
+      if (!this.finale && !this.unlocks?.playing) { this.cinema.tear(dt); this.spectacle.beforeRender(dt); }
       this.stage.render(this.unlocks?.playing ? this.unlocks.scene : this.finale?.scene);
     }
     if (++this.frames === 3) window.__sceneReady = true;
@@ -1577,7 +1577,7 @@ export class Game {
       if (now === null && cut.active) this.sounds.startCut();
       if (now !== null && before < IGNITE_BURST && now >= IGNITE_BURST) { this.audio.play('pulse', .55, .8); this.rig.shake(.55); }
       if (now !== null && before < IGNITE_DIVE && now >= IGNITE_DIVE) this.audio.play('rush', .45, .85);
-      if (now !== null && before < IGNITE_EYES && now >= IGNITE_EYES) { this.audio.play('pulse', .4, 1.5); this.rig.shake(.35); }
+      if (now !== null && before < IGNITE_GLARE && now >= IGNITE_GLARE) { this.audio.play('pulse', .4, 1.5); this.rig.shake(.35); }
     }
     if (cut.active) this.sounds.cut(cut.count, cutActProgress(cut.count, cut.progress));
     if (wasCut && !this.spectacle.cutting) {
@@ -1676,7 +1676,16 @@ export class Game {
     if (cut.active && cut.out <= 0 && !breaking(cut.count, cutActProgress(cut.count, cut.progress))) { c.ignition(cut.ignition, dt); return true; }
     // 네 칸 컷인은 정면으로 달려 나오는 신수에 그대로 이어지므로 발사 장면을 따로 찍지 않는다
     if (this.beat.holdsYard && !this.spectacle.squadTransition) {
-      c.release(this.beat.phase === 'beat' ? this.beat.elapsed : -cut.remaining, STRIKE_AT, dt);
+      const t = this.beat.phase === 'beat' ? this.beat.elapsed : -cut.remaining, lead = assaultOf(this.party.main);
+      c.release(t, STRIKE_AT, dt);
+      // 칼날이 화면을 가르거나, 화살이 박히거나, 빛덩이가 덮치는 순간
+      const crash = STRIKE_AT + (lead === 'blade' ? .04 : COVER_SECONDS - .02);
+      if (t >= crash && t - dt < crash) {
+        if (lead === 'blade') this.audio.play('slice', .62, .8);
+        else if (lead === 'arrow') this.audio.play('stone', .55, 1.9);
+        else this.audio.play('blast', .42, 1.25);
+        this.rig.shake(.6);
+      }
       return true;
     }
     c.rest();

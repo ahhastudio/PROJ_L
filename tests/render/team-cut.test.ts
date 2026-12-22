@@ -65,7 +65,7 @@ describe('합동기 컷인 배역', () => {
     for (const slot of [0, 1]) expect(cutExpression(2, slot, .58)).toBe('roar');
     [.25, .5, .79].forEach((at, slot) => expect(cutExpression(3, slot, at)).toBe('roar'));
     for (let slot = 0; slot < 4; slot++) {
-      expect(cutExpression(4, slot, (SQUAD_CUT.brace + SQUAD_CUT.eyes) / 2)).toBe('brace');
+      expect(cutExpression(4, slot, SQUAD_CUT.eyes)).toBe('glare');
       expect(cutExpression(4, slot, SQUAD_CUT.cry)).toBe('roar');
     }
   });

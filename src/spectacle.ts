@@ -11,7 +11,7 @@ export const MAX_TIER = 4;
 export const TRIO_STRIKES = [.25, .5, .79] as const;
 
 /** 4인 컷인 안에서 공유하는 동작과 신수 전환 시점. */
-export const SQUAD_CUT = { brace: .275, eyes: .4, cry: .464, guardian: .70 } as const;
+export const SQUAD_CUT = { eyes: .4, cry: .464, guardian: .70 } as const;
 
 const clamp01 = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
 const finite = (v: number): number => (Number.isFinite(v) ? v : 0);

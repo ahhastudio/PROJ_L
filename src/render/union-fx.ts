@@ -32,9 +32,9 @@ const rnd = (i: number, k: number): number => { const v = Math.sin(i * 127.1 + k
 type U = Record<string, THREE.IUniform>;
 /** 실제 시간으로 도는 시계(초): 이펙트 시계(fxTime)는 컷인 동안 멎는다. */
 const clock = { value: 0 };
-interface Part { mesh: THREE.Mesh; u: U; }
+export interface Part { mesh: THREE.Mesh; u: U; }
 
-function part(geo: THREE.BufferGeometry, more: U, vertex: string, fragment: string, o: Partial<THREE.ShaderMaterialParameters> = {}): Part {
+export function part(geo: THREE.BufferGeometry, more: U, vertex: string, fragment: string, o: Partial<THREE.ShaderMaterialParameters> = {}): Part {
   const u = uniforms(PALETTES.sword_mage, { ...more, uTime: clock });
   const mat = new THREE.ShaderMaterial({
     uniforms: u, vertexShader: `${VERT_HEAD}\n${vertex}`, fragmentShader: `${FRAG_HEAD}\n${fragment}`, side: THREE.DoubleSide, ...o,
@@ -45,7 +45,7 @@ function part(geo: THREE.BufferGeometry, more: U, vertex: string, fragment: stri
   return { mesh, u };
 }
 
-function paint(u: U, p: FxColors): void {
+export function paint(u: U, p: FxColors): void {
   (u.uHot.value as THREE.Color).setHex(p.hot);
   (u.uWarm.value as THREE.Color).setHex(p.warm);
   (u.uDeep.value as THREE.Color).setHex(p.deep);
@@ -184,7 +184,7 @@ void main() {
 }
 
 /** 폭심 뒤로 뻗는 별 모양 섬광(카메라를 본다). */
-function makeRays(): Part {
+export function makeRays(): Part {
   return part(new THREE.PlaneGeometry(2, 2), { uAge: { value: 0 }, uSeed: { value: 0 } }, BILLBOARD, /* glsl */ `
 uniform float uAge, uSeed;
 float spike(float a, float lanes, float seed) {
