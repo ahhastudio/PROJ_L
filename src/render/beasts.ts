@@ -476,7 +476,8 @@ export class BeastPack {
       const b = this.beasts.get(cls);
       if (!b) return;
       const mine = this.open.includes(cls);
-      const pose = flies ? FLIGHT_POSE[cls] : time;
+      // 홀로 튀어나올 때는 크게 한 번 내딛고(날개를 치고) 그 힘으로 비행 자세에 들어간다.
+      const pose = flies ? FLIGHT_POSE[cls] - (cls === star ? .42 * (1 - p.shot) ** 2.2 : 0) : time;
       const m = bodyMotion(b.look.kind, pose, flies ? 0 : i);
       const young = b.level < 5;
       const hop = m.y + (young ? .16*Math.sin(pose*4+i) : 0);
@@ -502,7 +503,7 @@ export class BeastPack {
       if (cls === star) {
         // 홀로: 뒤에서 덮쳐들어 화면 가운데를 천천히 앞지른다
         const s = SOLO_SCALE * p.grow * (1 + 0.25 * Math.max(0, 1 - p.shot * 5));
-        b.holder.position.set(0, b.look.y * 0.8 + hop, (1 - p.grow) * 9 + 0.8 - p.shot * 1.6);
+        b.holder.position.set(0, b.look.y * 0.8 + hop, (1 - p.grow) * 9 + 1 - 2.6 * (1 - (1 - p.shot) ** 2));
         b.body.visible = mine;
         b.body.scale.setScalar(s);
         b.aura.visible = young || flies;
@@ -532,7 +533,7 @@ export class BeastPack {
       const side = (lane ? lane[0] * (1 - .19 * bound) : (i - (n - 1) / 2) * gap) + m.drift;
       // 측면에서 가까운 신수를 앞세워 사선으로 돌아설 때도 서로 가리지 않는다.
       const stagger = pair && cls === 'sword' ? 4.5 : 0;
-      const depth = lane ? lane[1] : -1.5 - (i - (n - 1) / 2) * (n === 2 ? 7 : 5.5) + stagger;
+      const depth = lane ? lane[1] : -1.5 - (i - (n - 1) / 2) * (n === 2 ? 6 : 4.8) + stagger;
       // 고유 합동기는 빛줄기가 몸체를 둘러싸고 돈다. 아래로 돌 때도 지면 위에 남도록 궤도를 올린다.
       const laneAngle = guardianAngle(i, n);
       const a = spin + laneAngle;

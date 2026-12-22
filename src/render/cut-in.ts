@@ -7,8 +7,8 @@ import type { ClassId, SpiritLevels } from '../sim/types';
 import { FACE_SIZE_DEFAULT, FACE_SOCKET } from './assets';
 import { WEAPON_CORE, gatherPoint } from './hero-weapons';
 import type { Stage } from './scene';
-import { SQUAD_CUT, TRIO_STRIKES } from '../spectacle';
-import { GUARDIAN_ENTRY, GUARDIAN_PUNCH } from './squad-cut';
+import { TRIO_STRIKES } from '../spectacle';
+import { GUARDIAN_ENTRY, GUARDIAN_PUNCH, layoutSquad, squadLayout, squadTurn } from './squad-cut';
 import { BEASTS, BeastPack } from './beasts';
 import { framePanel } from '../storyboard/framing';
 import { toonTarget } from './toon';
@@ -107,6 +107,7 @@ export class CutInRenderer {
   private readonly clear = new THREE.Color();
   private readonly box = new THREE.Box3();
   private readonly size = new THREE.Vector2();
+  private readonly squad = squadLayout();
 
   constructor(private readonly stage: Stage) {
     this.target = toonTarget(1280, 720, 4);
@@ -164,6 +165,7 @@ export class CutInRenderer {
     const screen = this.size.x / Math.max(1, this.size.y), wide = screen >= 1, tile = cutTileAspect(screen, n);
     const assembled = n === 4;
     const joined = assembled && panels.filter(Boolean).length === 4 && t >= GUARDIAN_ENTRY && this.guardians.ready;
+    if (assembled) layoutSquad(t, this.view.lead, this.view.hug, screen, joined, this.squad);
     const target = joined && reveal > 0 ? live : undefined;
     if (target) {
       this.stage.camera.updateMatrixWorld();
@@ -179,7 +181,13 @@ export class CutInRenderer {
     for (let i = 0; i < n; i++) {
       // 주인공 얼굴만 화면을 채우는 동안에는 그림 한 장을 다 써서 또렷하게 그린다
       if ((alone && i !== v.lead) || i < gone) continue;
-      const slot = i - gone, w = alone ? W : W / cols, h = alone ? H : H / rows, x = alone ? 0 : slot % cols * w, y = alone ? 0 : Math.floor(slot / cols) * h;
+      const slot = i - gone;
+      let w = alone ? W : W / cols, h = alone ? H : H / rows, x = alone ? 0 : slot % cols * w, y = alone ? 0 : Math.floor(slot / cols) * h;
+      if (assembled && !alone && v.hug > .02 && v.lead >= 0) {
+        // 물러나는 중인 주인공은 아직 화면의 절반을 넘는다. 그림도 그만큼 넓게 써서 흐려지지 않게 한다
+        const big = Math.floor(W * 2 / 3), third = Math.floor(H / 3), order = (i ^ v.lead) - 1;
+        if (i === v.lead) { w = big; h = H; x = y = 0; } else { w = W - big; h = third; x = big; y = order * third; }
+      }
       v.sheet[i].set(x / W, y / H, w / W, h / H);
       this.target.viewport.set(x, y, w, h);
       this.target.scissor.set(x, y, w, h);
@@ -188,7 +196,10 @@ export class CutInRenderer {
       const cls = panels[i];
       if (cls && (n === 1 || (assembled && t >= GUARDIAN_ENTRY)) && this.guardians.ready) {
         // 단독 발사는 짧은 한 칸, 합동기는 네 칸이 동시에 렌즈를 향해 돌진한다.
-        const k = n === 1 ? THREE.MathUtils.smoothstep(t, 0, .65) : THREE.MathUtils.smoothstep(t, GUARDIAN_ENTRY, GUARDIAN_PUNCH);
+        // 네 신수는 멀리서 생겨나지 않는다: 이미 달려드는 중에 칸을 찢고, 차례로 렌즈를 덮친 뒤에도 계속 다가온다.
+        const age = this.squad.drive.w + .02 - .012 * squadTurn(i, this.view.lead), dash = THREE.MathUtils.clamp(age / .34, 0, 1);
+        const ram = joined ? this.squad.beat[i].z : 0;
+        const k = n === 1 ? THREE.MathUtils.smoothstep(t, 0, .65) : .72 + .28 * (1 - (1 - dash) ** 2.4);
         const follow = n === 1 ? THREE.MathUtils.smoothstep(t, .65, 1)
           : THREE.MathUtils.smoothstep(t, joined ? GUARDIAN_PUNCH - .045 : GUARDIAN_PUNCH, joined ? 1.065 : 1.14);
         const bound = Math.sin(k * Math.PI);
@@ -213,23 +224,26 @@ export class CutInRenderer {
         const side = i % 2 ? -1 : 1;
         this.frontal.position.set(side*(1.55*(1-k)+.64*bound), height + .85 - 1.26*k, -distance);
         this.frontal.lookAt(0, height - .25*bound - .13*(1-k), 0);
-        this.frontal.rotateZ(side * (.13*bound + .035*(1-follow)));
+        // 고개를 털며 울부짖는다
+        const thrash = joined && age > 0 ? .13 * Math.sin(age * 23) * Math.exp(-age / .3) - .09 * ram : 0;
+        this.frontal.rotateZ(side * (.13*bound + .035*(1-follow) + thrash));
         if (joined) {
-          // 칸을 밀어내지 않고 각 칸의 시야를 화면 전체로 넓힌다.
-          const left = 1 - reveal;
+          // 칸에 가두지 않는다: 날개와 발톱이 칸금을 넘고, 앞선 몸이 이웃을 가린다(깊이를 함께 쓴다).
+          const left = 1 - reveal, cell = this.squad.cell[i];
           this.target.viewport.set(0, 0, W, H);
-          this.target.scissor.set(x * left, (h - y) * left, W - w * left, H - h * left);
+          this.target.scissor.set(0, 0, W, H);
           r.setRenderTarget(this.target);
           if (target) this.matchFlight(cls, target, reveal);
           if (frames) framePanel(this.frontal,frames[i]);
           const p = this.frontal.projectionMatrix.elements, end = this.stage.camera.projectionMatrix.elements;
-          const crop = .5 * (1.09 + .19*k + .07*follow);
+          const crop = .5 * (1.09 + .19*k + .07*follow) * (1.14 + .1 * dash * (2 - dash) + .2 * Math.max(0, age) + .17 * ram);
           p[0] = THREE.MathUtils.lerp(p[0] * crop, end[0], reveal);
           p[5] = THREE.MathUtils.lerp(p[5] * crop, end[5], reveal);
           p[1] *= crop * left;
           p[4] *= crop * left;
-          p[8] = ((i % 2 ? -.5 : .5) + p[8]*crop) * left;
-          p[9] = ((i < 2 ? -.5 : .5) + p[9]*crop) * left;
+          p[8] = (1 - 2*cell.x + p[8]*crop) * left;
+          // 청룡은 고개를 높이 쳐들므로 눈이 화면 안에 남게 내려 앉힌다
+          p[9] = (1 - 2*cell.y + p[9]*crop + (cls === 'archer' ? .17 * dash : 0)) * left;
         }
         this.frontal.projectionMatrixInverse.copy(projection).invert();
         r.render(this.panel, this.frontal);
@@ -322,20 +336,19 @@ export class CutInRenderer {
     const align = duo ? THREE.MathUtils.smoothstep(t, .17, .77) : 0;
     const rush = trio ? THREE.MathUtils.smoothstep(phase, -.2, .01) : 0;
     const bank = trio && !center ? THREE.MathUtils.smoothstep(phase, .01, .15) : 0;
-    // 눈을 뜨는 순간 빠르게 당기고 함성 동안은 천천히 더 다가간다.
-    const close = squad ? THREE.MathUtils.smoothstep(t, SQUAD_CUT.eyes - .02, SQUAD_CUT.cry + .02) : 0;
-    const press = squad ? THREE.MathUtils.smoothstep(t, SQUAD_CUT.cry, GUARDIAN_ENTRY) : 0;
-    const punch = squad ? THREE.MathUtils.smoothstep(t, GUARDIAN_ENTRY - .095, GUARDIAN_ENTRY) : 0;
-    const span = squad ? head * (2.95 - .77 * close - .12 * press - .22 * punch) : trio ? head * 3.58 : duo ? head * (i ? 4.36 : 4.14) : faceSpan(aspect, head);
-    const dist = DIST * (duo ? .89 - .095 * align : 1 - (trio ? .15 * rush : .14 * t));
+    // 4인: 박자마다 다가서고(노려보기 → 제 차례의 포효) 터질 때까지 렌즈로 밀고 든다.
+    const beat = this.squad.beat[i], lunge = squad ? beat.x : 0, close = Math.min(1, lunge), swell = squad ? beat.y : 0, push = squad ? this.squad.drive.x : 0;
+    const span = squad ? head * (2.95 - .32 * swell - .5 * lunge) * (1 - .44 * push) : trio ? head * 3.58 : duo ? head * (i ? 4.36 : 4.14) : faceSpan(aspect, head);
+    // 4인은 화각을 넓히며 실제로 다가가 코앞의 얼굴과 주먹이 렌즈로 쏟아지게 한다(얼굴 크기는 span이 정한다)
+    const dist = DIST * (duo ? .89 - .095 * align : trio ? 1 - .15 * rush : squad ? 1 - .1 * swell - .16 * close - .2 * push : 1 - .14 * t);
     const cam = this.cam;
     const angle = trio ? .48 * (1 - rush) + .12 + .75 * bank : duo ? .27 - .18 * align : .32;
     cam.position.copy(this.face).addScaledVector(this.fwd, dist).addScaledVector(this.right, side * dist * angle);
     // 정면 구도는 카메라와 초점을 함께 내려 눈높이를 유지한다.
-    const faceDrop = span * (trio ? .046 : duo ? (rear ? .078 : .066) : squad ? .108 - .088 * close : .04);
+    const faceDrop = span * (trio ? .046 : duo ? (rear ? .078 : .066) : squad ? .108 - .088 * close + .06 * push : .04);
     cam.position.y -= straight ? faceDrop : trio ? .32 - .18 * rush : duo ? .24 : .1;
     cam.aspect = duo || trio || squad ? 1 : aspect;
-    cam.fov = (2 * Math.atan(span / 2 / DIST) * 180) / Math.PI;
+    cam.fov = (2 * Math.atan(span / 2 / (squad ? dist : DIST)) * 180) / Math.PI;
     cam.updateProjectionMatrix();
     cam.up.set(0, 1, 0);
     // 얼굴을 칸 한가운데보다 조금 위에

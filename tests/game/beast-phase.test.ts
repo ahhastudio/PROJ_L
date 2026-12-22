@@ -60,6 +60,27 @@ describe('신수 연출의 박자', () => {
   });
 });
 
+describe('홀로 튀어나온 신수의 카메라', () => {
+  it.each(CLASS_ORDER)('%s: 얼굴이 보이는 앞쪽에서 맞아 스쳐 가는 동안 멈추지 않고, 기울기와 광각이 빠르게 풀린다', (cls) => {
+    const at = (k: number) => beastCamera(k * SOLO_SECONDS, [cls, 'priest', 'mage']), first = at(0), mid = at(.5);
+    expect(first.ahead).toBeGreaterThan(0);
+    expect(mid.ahead).toBeLessThan(first.ahead);
+    expect(first.fov!).toBeGreaterThan(10);
+    expect(mid.fov!).toBeLessThan(3);
+    expect(Math.abs(first.roll!)).toBeGreaterThan(Math.abs(mid.roll!));
+    for (let k = .02; k < .98; k += .02) {
+      const a = at(k), b = at(k + .02);
+      expect(Math.hypot(a.ahead - b.ahead, a.right - b.right, a.up - b.up)).toBeGreaterThan(.003);
+    }
+  });
+  it.each([2, 3])('%i인: 신수들이 함께 달릴 때는 낮게 올려다보고, 추적 구도로 넘어갈 때 화각과 기울기가 튀지 않는다', (count) => {
+    const cast = CLASS_ORDER.slice(0, count), run = beastCamera(count * SOLO_SECONDS + .1, cast), end = beastCamera(beastSeconds(count), cast);
+    expect(run.up).toBeLessThan(run.lookY);
+    expect(end.fov).toBeCloseTo(0);
+    expect(end.roll).toBeCloseTo(0);
+  });
+});
+
 describe('BeastFlight: 판에서 신수가 나는 구간', () => {
   it('기술이 생기기 전 프레임부터 제 속도로 잡아 두고, 다 날면 놓는다', () => {
     const f = new BeastFlight();

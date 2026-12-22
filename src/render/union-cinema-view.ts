@@ -3,13 +3,14 @@
 import * as THREE from 'three';
 import type { ClassId, SpectacleTuning } from '../sim/types';
 import {
-  ARROW_HIT, BLAST_FREEZE, BLAST_SECONDS, FUSE_SECONDS, IGNITE_BURST, SWING_SECONDS, TEAR_SECONDS, assaultOf, coverSeconds, finishPose, flightDusk, igniteFace, ignitionShot, impactRate, impactShot,
+  ARROW_HIT, BLAST_FREEZE, BLAST_SECONDS, FUSE_SECONDS, IGNITE_BURST, SWING_SECONDS, TEAR_SECONDS, assaultOf, coverSeconds, finishPose, flightDusk, igniteFace, igniteShock, ignitionShot, impactRate, impactShot, landAt,
   lensTravel, poseStep, releaseFace, releaseShot, tearAt, visualBlast, type Assault, type Shot, type Tear,
 } from '../union-cinema';
 import { KiBeam } from './ki-beam';
 import { LensShot } from './lens-shot';
 import { BURN, SHATTER, SLASH } from './screen-cut';
 import { BLAST, FUSE, SWING } from './stage-mood';
+import { auraGust, strikeGust } from './hero-wind';
 import type { Party } from './actors';
 import type { CameraRig } from './camera';
 import type { Stage } from './scene';
@@ -117,6 +118,7 @@ export class UnionCinema {
       this.fx.aura(n++, h.wx - this.ox, h.wy - this.oy);
     }
     this.fx.auras(n);
+    this.fx.gather(cos * (lo + hi) / 2, -sin * (lo + hi) / 2, (hi - lo) / 2, this.bearing);
     this.center = (lo + hi) / 2;
     this.span = (hi - lo) / 2;
   }
@@ -130,6 +132,9 @@ export class UnionCinema {
     this.rig.setShot(this.eye, this.look, wx, wy, s.fov, s.roll);
   }
 
+  /** 기운의 바람이 참여한 용사들의 머리카락과 옷자락을 밀어 올린다(hero-wind.ts). */
+  private gust(strength: number): void { this.party.setWind(this.members, strength, this.stage.mood.clock.value, unionPalette(this.id).warm); }
+
   /** 발동 k 0..1. */
   ignition(k: number, dt: number): void {
     this.staged = true;
@@ -137,10 +142,15 @@ export class UnionCinema {
     this.posed = 0;
     this.measure();
     this.fx.tick(dt);
-    this.fx.igniting(k);
+    const seconds = this.t.union.igniteSeconds, t = k * seconds, since = t - IGNITE_BURST * seconds;
+    this.enter(k < 1 ? t : -1, dt);
+    this.fx.igniting(k, IGNITE_BURST, since, igniteShock(since));
     this.flown = 0;
     this.party.setExpression(this.members, igniteFace(k), this.stage.mood.clock.value);
-    this.shoot(ignitionShot(k, this.center, this.span, this.aspect), this.ox, this.oy, 0);
+    this.gust(auraGust(k));
+    // 활을 겨눈 궁수는 몸을 옆으로 틀고 선다: 얼굴이 보이는 쪽에서 끝나게 반대로 돈다
+    const side = this.party.main === 'archer' && this.assault !== 'beam' ? -1 : 1;
+    this.shoot(ignitionShot(k, this.center, this.span, this.aspect, seconds, side), this.ox, this.oy, 0);
     const deep = Math.min(1, k / .06), far = this.eye.length();
     const m = this.stage.mood;
     m.clock.value += dt;
@@ -153,6 +163,20 @@ export class UnionCinema {
     this.faced = k < 1 ? 0 : this.faced + dt;
     this.party.channel(this.bare, this.helpers.length ? Math.min(1, Math.max(0, this.faced - .7) / .4) : 0);
     this.cradle(.1, .03 + .12 * k);
+  }
+
+  /** 부른 동료가 하나씩 뛰어내려 주인공 곁에 쿵 내려앉는다. t: 발동한 뒤 흐른 초(음수면 다 내려앉았다). */
+  private enter(t: number, dt: number): void {
+    this.party.leap(t);
+    if (t < 0) return;
+    let i = 0;
+    for (const h of this.party.heroSpots(this.spots)) {
+      if (h.cls === this.party.main || !this.members.includes(h.cls)) continue;
+      const since = t - landAt(i);
+      this.fx.thud(i++, h.wx - this.ox, h.wy - this.oy, since, 2.1);
+      if (since >= 0 && since < dt) this.rig.shake(.4);
+    }
+    this.fx.thud(3, 0, 0, t - IGNITE_BURST * this.t.union.igniteSeconds, 6.5);
   }
 
   /** 이 프레임에 용사들의 동작을 나아가게 할 초. 3인의 마무리는 정해진 자세까지만 나아간다. */
@@ -171,6 +195,7 @@ export class UnionCinema {
     this.fx.igniting(1);
     this.flown = 0;
     this.party.setExpression(this.members, releaseFace(t, strike), this.stage.mood.clock.value);
+    this.gust(strikeGust(t - strike));
     const shot = releaseShot(this.assault, t, strike, this.center, this.span, this.aspect);
     this.shoot(shot, this.ox, this.oy, 0);
     this.filming = true;
@@ -204,6 +229,7 @@ export class UnionCinema {
     this.ignition(1, dt);
     this.filming = true;
     if (since < 0) return;
+    this.gust(strikeGust(since));
     if (this.fired < 0) this.launchAtLens();
     this.fired = since;
   }
@@ -251,7 +277,9 @@ export class UnionCinema {
   /** 얼굴 컷인이나 비행으로 넘어갔다: 세계 안 연출을 거둔다(명중은 남긴다). */
   rest(): void {
     this.staged = false;
+    this.party.leap(-1);
     this.party.setExpression(this.members, null);
+    this.gust(0);
     // 찢긴 화면이 사라질 때까지는 붙잡은 화면 속 자세 그대로 둔다
     if (!this.stage.tear.active) this.party.channel([]);
     if (this.hit >= 0) return;
@@ -332,6 +360,7 @@ export class UnionCinema {
 
   reset(): void {
     this.staged = false;
+    this.party.leap(-1);
     this.hit = this.fired = this.fused = -1;
     this.flown = this.night = 0;
     this.dawn = 1.1;
@@ -344,6 +373,7 @@ export class UnionCinema {
     this.party.channel([]);
     this.ki.hide();
     this.party.setExpression(this.members, null);
+    this.gust(0);
     this.fx.hide();
     this.missile.hide();
     this.stage.tear.clear();

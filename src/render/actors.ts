@@ -1,7 +1,7 @@
 // 마당의 파티: 주인공은 게임이 정한 자리에서 조준 방위를 보고, 동료는 마당에서 제멋대로 논다(roam.ts).
 // 합동기에 부르면(setGather) 달려와 주인공 양옆 조금 앞에 느슨한 대형으로 선다.
 // 모두 stage.origin(떠다니는 원점) 아래 Stage.place로 놓인다. 들판 몬스터는 monster-view.ts.
-import type { BattlePose } from '../union-cinema';
+import { leapIn, type BattlePose } from '../union-cinema';
 import * as THREE from 'three';
 import { FieldMotion } from '../motion/field';
 import { PriestCast } from '../motion/judgment';
@@ -93,6 +93,8 @@ export class Party {
   private ki: readonly ClassId[] = [];
   private kiPush = 0;
   private toward = false;
+  /** 불려 온 동료가 뛰어내려 오는 중이면 발동한 뒤 흐른 초(아니면 -1) */
+  private leaping = -1;
   private kiClock = 0;
   /** 축복하러 주인공 곁에 와 있는 동료(성직자) */
   private readonly visiting = new Set<ClassId>();
@@ -298,6 +300,13 @@ export class Party {
     this.place();
   }
 
+  /** 합동기 발동: 불려 온 동료가 위에서 뛰어내려 주인공 곁에 선다. t: 발동한 뒤 흐른 초(음수면 끝낸다). */
+  leap(t: number): void {
+    if (t < 0 && this.leaping < 0) return;
+    this.leaping = t;
+    this.place();
+  }
+
   /** 화면에 선 몸이 보는 방위. */
   facingOf(cls: ClassId): number { return -(this.heroes.find((h) => h.cls === cls)?.actor.object.rotation.y ?? 0) - Math.PI; }
 
@@ -322,6 +331,11 @@ export class Party {
   /** 참여한 용사들이 전투 표정을 짓는다(null이면 모두 평소 얼굴). seconds: 선이 떨리는 시계. */
   setExpression(members: readonly ClassId[], pose: BattlePose | null, seconds = 0): void {
     for (const h of this.heroes) h.actor.setExpression?.(pose && members.includes(h.cls) ? pose : null, seconds + CLASS_ORDER.indexOf(h.cls) * .031);
+  }
+
+  /** 참여한 용사들의 머리카락과 옷자락이 기운에 나부낀다(나머지는 잠잠하다). seconds: 떨림의 시계, ki: 몸에 어리는 기운의 색. */
+  setWind(members: readonly ClassId[], strength: number, seconds = 0, ki?: number): void {
+    for (const h of this.heroes) h.actor.setWind?.(members.includes(h.cls) ? strength : 0, seconds + CLASS_ORDER.indexOf(h.cls) * .37, ki);
   }
 
   /** 모든 용사 몸에(무기 끝 빛은 빼고) 카메라 층 layer를 더 켠다(발사 컷인 카메라가 그 층만 본다). */
@@ -595,8 +609,14 @@ export class Party {
         else if (this.sweepWhenIdle && h.cls === this.mainCls && h.swing <= 0) loop = 'sweep';
         else loop = this.restingNow(h) ? 'rest' : 'idle';
       }
-      const inward = this.toward && h.cls !== this.mainCls && this.ki.includes(h.cls);
-      this.stage.place(h.actor.object, w.x, w.y, 0, (inward ? Math.atan2(this.x - w.x, this.y - w.y) : w.facing) + Math.PI);
+      const inward = this.toward && h.cls !== this.mainCls && this.ki.includes(h.cls), body = h.actor.object;
+      const turn = this.gather.indexOf(h.cls), drop = this.leaping >= 0 && turn >= 0 && !h.cleaning ? leapIn(turn, this.leaping) : null;
+      if (drop) {
+        const [wx, wy] = this.spotOf(h.cls, this.balance), gap = Math.max(.1, Math.hypot(wx - this.x, wy - this.y));
+        w.teleport(wx, wy, this.bearing);
+        this.stage.place(body, wx + (wx - this.x) / gap * drop.out, wy + (wy - this.y) / gap * drop.out, drop.up, this.bearing + Math.PI);
+      } else this.stage.place(body, w.x, w.y, 0, (inward ? Math.atan2(this.x - w.x, this.y - w.y) : w.facing) + Math.PI);
+      body.scale.y = body.scale.x * (drop ? drop.squash : 1);
       h.actor.setWalkSpeed?.(w.speed);
       if (loop !== h.loop) { h.loop = loop; h.actor.play(loop); }
     }

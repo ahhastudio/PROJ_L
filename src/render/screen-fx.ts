@@ -4,7 +4,7 @@
 // 모든 층이 0이면 사각형을 숨겨 비용이 없다.
 import * as THREE from 'three';
 import { CUT_ART, DUO_SHADER, duoFront } from './duo-cut';
-import { SQUAD_SHADER } from './squad-cut';
+import { SQUAD_SHADER, layoutSquad, squadLayout } from './squad-cut';
 import { TRIO_SHADER } from './trio-cut';
 import { CUT_FAR, CUT_SLANT } from './cut-in';
 import { breaking } from '../spectacle';
@@ -176,19 +176,14 @@ void main() {
 
   // 박자마다 칸 전체를 당기고 흔든다(당긴 만큼만 흔들어 가장자리가 비지 않는다)
   if (uCutN > 1.5) uv = clamp(.5+(uv-.5)/uCutPunch.x+uCutPunch.yz,.001,.999);
-  // 네 칸은 주인공의 칸이 화면을 채운 데서 물러나며 나머지가 드러난다
-  if (uCutN == 4.0 && uHug > 0.) uv = mix(uv,(uv+vec2(mod(float(uLead),2.),1.-floor(float(uLead)*.5)))*.5,uHug);
+  // 네 신수가 전투 장면으로 넘어가는 동안 당긴 배율을 풀어, 마지막 장이 실제 카메라와 겹치게 한다
+  if (uCutN == 4.0) uv = mix(uv,vUv,smoothstep(0.,1.,uCutOut));
   float seamless = step(.0001,uHug);
 
   // 발사 컷인: 화면을 비스듬히 나눈 잉크 만화 칸 n개(칸마다 번갈아 위·아래에서 내리꽂힌다)
   if (uCutN == 4.0) {
     if (joinedSquad(uCutProgress)) {
-      vec3 panel = squadCut(uv, aspect, uCutProgress);
-      acc = over(acc, panel, 1.-smoothstep(.03,.88,uCutOut));
-      vec4 actor = texture2D(uCutTex,uv);
-      acc = over(acc, toSRGB(actor.rgb/max(.01,actor.a)), actor.a);
-      int slot = int(floor(uv.x*2.) + 2.*(1.-floor(uv.y*2.)));
-      acc = over(acc,mix(uSquadLight[slot],vec3(1.),.82),squadFlash(uCutProgress));
+      acc = squadBreak(acc, uv, aspect);
     } else {
       // 일부만 개방된 파티는 기존처럼 칸을 양옆으로 연다.
       vec2 offset = uv - .5;
@@ -299,6 +294,7 @@ export class ScreenFx {
     keep: 0, keepRect: new THREE.Vector4(0.25, 0.3, 0.25, 0.35),
   };
   readonly frames = Array.from({length: 4}, () => new THREE.Vector4(0,0,1,0));
+  private readonly squad = squadLayout();
   readonly mesh: THREE.Mesh;
   private readonly mat: THREE.ShaderMaterial;
   private readonly size = new THREE.Vector2();
@@ -318,6 +314,7 @@ export class ScreenFx {
         uSquadHands: { value: this.state.squadHands }, uSquadLight: { value: this.state.squadLight },
         uCutProgress: { value: 0 }, uCutClock: { value: 0 }, uCutPunch: { value: this.state.cutPunch }, uFrame: { value: this.frames }, uPick: { value: false },
         uHug: { value: 0 }, uLead: { value: -1 }, uLeadAspect: { value: 1 }, uLeadGrow: { value: 1 }, uHugSpan: { value: 1 }, uFront: { value: this.state.front }, uSheet: { value: this.state.sheet }, uBlaze: { value: this.state.blaze },
+        uCell: { value: this.squad.cell }, uGate: { value: this.squad.gate }, uBeat: { value: this.squad.beat }, uJoint: { value: this.squad.joint }, uDrive: { value: this.squad.drive },
         uCutN: { value: 0 }, uCutOut: { value: 0 }, uCutAppear: { value: new THREE.Vector4() },
         uCutCol: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
         uCutTex: { value: cut.texture }, uCutDepth: { value: cut.depthTexture },
@@ -379,6 +376,7 @@ export class ScreenFx {
     u.uHug.value = s.hug; u.uLead.value = s.lead; u.uLeadAspect.value = s.leadAspect; u.uLeadGrow.value = s.leadGrow; u.uHugSpan.value = s.hugSpan;
     u.uCutOut.value = s.cutOut;
     if (s.cutCount === 2) duoFront(s.cutProgress, this.size.x, this.size.y, s.squadHands[0].x, s.hug, this.frames[0], s.front);
+    if (s.cutCount === 4) layoutSquad(s.cutProgress, s.lead, s.hug, this.size.x / this.size.y, s.cutAppear.every((v) => v > .5), this.squad);
     (u.uCutAppear.value as THREE.Vector4).set(s.cutAppear[0], s.cutAppear[1], s.cutAppear[2], s.cutAppear[3]);
     const cols = u.uCutCol.value as THREE.Vector3[];
     for (let i = 0; i < MAX_CUT_SLIVERS; i++) cols[i].set(s.cutColors[i].r, s.cutColors[i].g, s.cutColors[i].b);

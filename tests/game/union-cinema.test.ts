@@ -4,7 +4,7 @@ import { BREAK_OPEN, CutIn, DUO_THRUST, SQUAD_CUT, TRIO_FINISH, TRIO_STRIKES, br
 import { GAME_DATA } from '../../src/sim/data';
 import {
   BLAST_FREEZE, BLAST_SECONDS, COVER_SECONDS, FUSE_SECONDS, IGNITE_BURST, IGNITE_GLARE, RELEASE_AFTER, RELEASE_LEAD, SWING_SECONDS, TEAR_SECONDS,
-  BEAM_AT, BEAM_SECONDS, assaultOf, coverSeconds, cutPunch, finishAfter, finishPose, poseStep, flightDusk, igniteFace, ignitionShot, impactRate, impactShot, lensTravel, releaseFace, releaseShot, tearAt, visualBlast,
+  BEAM_AT, BEAM_SECONDS, assaultOf, coverSeconds, cutPunch, finishAfter, finishPose, poseStep, flightDusk, igniteFace, igniteShock, ignitionShot, landAt, leapIn, impactRate, impactShot, lensTravel, releaseFace, releaseShot, tearAt, visualBlast,
   type Assault, type CutPunch, type Shot,
 } from '../../src/union-cinema';
 import { SQUAD_FIRE, SQUAD_RATE, beastSeconds } from '../../src/beast-phase';
@@ -47,6 +47,28 @@ describe('합동기 발동 샷', () => {
         expect(Math.abs(b.roll - a.roll)).toBeLessThan(.02);
         last = eye; a = b;
       }
+    }
+  });
+  it('기운이 터질 때 화각만 왈칵 벌어지고 카메라는 물러나지 않는다', () => {
+    const far = (k: number) => { const s = ignitionShot(k, 0, .9, 16 / 9, U.igniteSeconds); return Math.hypot(s.ahead, s.right); };
+    for (let k = .02; k <= .96; k += .02) expect(far(k)).toBeLessThanOrEqual(far(k - .02) + 1e-6);
+    const fov = (after: number) => ignitionShot(IGNITE_BURST + after / U.igniteSeconds, 0, .9, 16 / 9, U.igniteSeconds).fov;
+    expect(fov(.09)).toBeGreaterThan(fov(-.02) + 5);
+    expect(fov(.5)).toBeLessThan(fov(-.02) + 2);
+    expect([igniteShock(-1), igniteShock(0)]).toEqual([0, 0]);
+    expect(igniteShock(.09)).toBeCloseTo(1);
+  });
+  it('동료는 하나씩 뛰어내려 기운이 터지기 전에 모두 내려앉는다', () => {
+    for (let i = 0; i < 3; i++) {
+      const land = landAt(i);
+      expect(land).toBeLessThan(IGNITE_BURST * U.igniteSeconds);
+      if (i) expect(land).toBeGreaterThan(landAt(i - 1) + .08);
+      let last = Infinity;
+      for (let t = 0; t <= land; t += 1 / 60) { const { up } = leapIn(i, t); expect(up).toBeLessThanOrEqual(last); last = up; }
+      expect(leapIn(i, land + .001)).toMatchObject({ up: 0, out: 0 });
+      // 눌렸다가 본래 키로 돌아온다
+      expect(leapIn(i, land + .01).squash).toBeLessThan(.9);
+      expect(leapIn(i, land + .5).squash).toBeCloseTo(1, 2);
     }
   });
   it('용사들 앞을 한 방향으로 돌아 마지막에는 주인공 얼굴로 파고든다', () => {
@@ -129,7 +151,8 @@ describe('합동기 발사 샷', () => {
       expect(Math.abs(face.y)).toBeLessThan(.7);
     }
     expect(finite(at(Number.NaN))).toBe(true);
-    // 동료가 선 쪽의 반대편에서 들어온다
+    // 양옆에 고르게 섰으면 처음부터 얼굴이 보이는 쪽(끝나는 쪽)에서 찍고, 한쪽에만 섰으면 그 반대편에서 들어온다
+    expect(Math.sign(at(-RELEASE_LEAD).right)).toBe(Math.sign(at(end).right));
     for (const center of [-.5, .5]) { const s = at(-RELEASE_LEAD, center); expect(Math.sign(s.right - center)).toBe(-Math.sign(center)); }
   });
   it.each(LEADS)('%s: 화면 주사율이 달라도 같은 자세에서 멈춘다', (lead) => {
