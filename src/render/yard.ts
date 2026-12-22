@@ -215,6 +215,12 @@ export class Yard {
   }
 
   /** 파티가 선 자리(sim, 가슴 높이 h). 가림은 이 자리들 중 하나라도 가리는지로 본다. 비우면 초점을 쓴다. */
+  /** 연출 카메라가 컷으로 끼어드는 동안: 가리는 것을 서서히 흐리지 않고 그 프레임에 치운다(평소에는 늘 서 있는 낮은 울타리도). */
+  setStaging(on: boolean): void {
+    if (this.staging && !on) for (const { fader: f } of this.fence) f.root.visible = !f.broken && !f.sunk && f.alpha > .02;
+    this.staging = on;
+  }
+
   setTargets(points: readonly Point3[], groupShot = false): void {
     this.groupShot = groupShot;
     const t = this.targets;
@@ -239,9 +245,12 @@ export class Yard {
     }
     for (const f of this.faders) {
       f.track.update(cam, targets);
-      if (f.solid) continue;
-      const want = f.track.hidden || f.track.inside ? f.faded : 1;
-      this.fade(f, approachAlpha(f.alpha, want, FADE_RATE, dt));
+      const blocks = f.track.hidden || f.track.inside;
+      if (f.solid) {
+        if (this.staging) f.root.visible = !f.broken && !f.sunk && !blocks;
+        continue;
+      }
+      this.fade(f, this.staging && blocks ? f.faded : approachAlpha(f.alpha, blocks ? f.faded : 1, FADE_RATE, dt));
     }
     // 집: 가리면 반투명, 카메라가 몸통(처마 포함 상자) 안이면 숨긴다(안에서 보이는 반투명 벽이 파티를 가리지 않게)
     const h = this.house;
@@ -280,6 +289,7 @@ export class Yard {
   }
 
   private houseInside = false;
+  private staging = false;
 
   private fade(f: Fader, alpha: number, force = false): void {
     if (!force && alpha === f.alpha) return;

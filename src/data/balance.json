@@ -46,6 +46,7 @@
     "cutIn": { "baseSeconds": 0.65, "duoSeconds": 2, "maxSeconds": 2.5, "sliverSeconds": 0.25, "slideSeconds": 0.09, "snapSeconds": 0.08, "skipAfter": 0.1, "stagger": 0.06 },
     "hitStop": { "bigRadius": 0.95, "seconds": [0, 0.02, 0.03, 0.04, 0.05], "bossSeconds": [0, 0.04, 0.06, 0.08, 0.09], "maxSingle": 0.1, "budget": 0.15, "refillPerSecond": 0.08, "runBudget": 0.4, "slow": 0.05 },
     "chain": { "windowSeconds": 0.4, "full": 12 },
+    "union": { "igniteSeconds": 0.85, "freezeSeconds": 0.13, "slowSeconds": 0.6, "slowRate": 0.28, "lingerSeconds": 2.5 },
     "beat": { "seconds": [0.5, 0.54, 0.56, 0.58, 0.6], "stagger": 0.06 },
     "flight": { "speedBase": 60, "speedHigh": 600, "lines": [0, 0.3, 0.55, 0.8, 1], "fovWide": [0, 3, 6, 9, 12], "fovKick": [0, 6, 10, 14, 18], "kickDecay": 2.5, "shake": 0.06 },
     "destruction": {

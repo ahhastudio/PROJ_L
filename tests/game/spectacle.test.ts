@@ -282,9 +282,9 @@ describe('destructionFx (파괴 연출의 단계별 크기)', () => {
 });
 
 describe('spectacleExtraSeconds (연출이 한 판에 더할 수 있는 실제 시간)', () => {
-  it('4인 컷인 최대 + 멈춤 예산, 2.9초 이하', () => {
-    expect(spectacleExtraSeconds(T)).toBeCloseTo(T.cutIn.maxSeconds + T.hitStop.runBudget);
-    expect(spectacleExtraSeconds(T)).toBeLessThanOrEqual(2.9);
+  it('합동기 발동 + 4인 컷인 최대 + 멈춤 예산 + 마지막 폭발의 여운, 6.3초 이하', () => {
+    expect(spectacleExtraSeconds(T)).toBeCloseTo(T.union.igniteSeconds + T.cutIn.maxSeconds + T.hitStop.runBudget + T.union.lingerSeconds);
+    expect(spectacleExtraSeconds(T)).toBeLessThanOrEqual(6.3);
   });
 });
 

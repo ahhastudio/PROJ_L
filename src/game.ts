@@ -36,6 +36,9 @@ import { GAME_DATA } from './sim/data';
 import { chaseView, endGlide, launchRush, launchSpeedCap } from './chase';
 import { StowGate, YardTally } from './barrage';
 import { STRIKE_AT } from './render/hero-pose';
+import { UnionCinema } from './render/union-cinema-view';
+import { unionPalette } from './render/union-fx';
+import { IGNITE_CUT } from './union-cinema';
 import { Blackout, FADE_OUT } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
 import { BeastFlight, SOLO_SECONDS, SQUAD_MERGE, beastCamera, squadRelease } from './beast-phase';
@@ -293,6 +296,8 @@ export class Game {
   private stepX = 0;
   private stepY = 0;
   private fxDt = 0;
+  /** 합동기의 발동·발사·명중을 세계 안에서 찍는 카메라와 이펙트 */
+  private readonly cinema!: UnionCinema;
   /** 판이 끝나고 까매졌다가, 이불 덮고 자는 모습을 잠깐 비추고 밝아진다 */
   private readonly blackout = new Blackout();
   private readonly blackoutLayer: BlackoutLayer;
@@ -538,6 +543,7 @@ export class Game {
       this.sounds.impact(kind, x - this.rig.focusX, y - this.rig.focusY, this.viewBearing);
     };
     this.spectacle = new SpectacleView(this.stage, this.rig, this.party, b.spectacle);
+    this.cinema = new UnionCinema(this.stage, this.rig, this.party, b.spectacle);
     this.horde = new HordeView(this.stage);
     this.raidItems = new RaidItemsView(this.stage);
     this.raidCombat = new RaidCombat(this.stage.origin, this.audio);
@@ -779,7 +785,7 @@ export class Game {
     if (mode === 'yard') this.yardFrame(s, dt);
     else if (mode === 'run') this.runFrame(s, dt);
     else if (mode === 'raid') this.raidFrame(s, dt);
-    else if (mode === 'result') { this.followLead(dt); this.spectacle.idle(dt); }
+    else if (mode === 'result') { if (this.cinema.struck) this.cinema.impact(dt); else this.followLead(dt); this.spectacle.idle(dt); }
     if (this.finale || this.raidOrder || this.houseStyles.isOpen) return;
     this.yardTally.tick(dt, this.stowed.length > 0);
     this.stowedFrame(dt);
@@ -862,6 +868,7 @@ export class Game {
     // 마당 가림: 마당·공격 박자 동안은 파티 전원을, 그 밖에는 초점을 가리지 않게
     const holding = yardViewHeld(mode, this.beat.holdsYard);
     const groupShot = holding && this.party.chargers.length > 1;
+    this.world.setStaging(holding && this.cinema.onStage);
     this.world.setYardTargets(holding ? this.party.chestPoints(groupShot ? 0.5 : this.data.balance.camera.frame.chestHeight, this.chestPts) : NO_POINTS, groupShot);
     this.world.raiseFence(mode === 'raid', dt);
     this.world.update(this.rig.focusX, this.rig.focusY);
@@ -1324,6 +1331,7 @@ export class Game {
     }
     this.view.setField(this.fieldSeed(), p.landmarksDone);
     this.spectacle.reset();
+    this.cinema.reset();
     this.refreshParty();
     this.effects.quiet = false;
     this.input.setTouchButtons({ fire: true, tree: true });
@@ -1474,10 +1482,17 @@ export class Game {
     this.charge = this.zoom = 0;
     this.viewBearing = launch.bearing;
     // 합동기는 참여자들의 얼굴 컷인부터(그동안 판은 멈춘다). 그다음 공격 박자, 그다음 추적.
-    if (union) this.party.assemble(union.members);
+    if (union) {
+      // 동료가 발사 방향을 보고 서도록 자세부터 정한다
+      this.party.setPose(launch.ox, launch.oy, launch.bearing);
+      this.party.assemble(union.members);
+    }
     const full = launch.chargeRatio >= 1;
     const open = full || union ? this.stats.union.spirits ?? [] : [];
-    if (this.spectacle.launch(launch.chargeRatio, union?.members, open, this.stats.union.spiritLevels)) this.sounds.startCut();
+    if (this.spectacle.launch(launch.chargeRatio, union?.members, open, this.stats.union.spiritLevels)) {
+      if (this.spectacle.ignition === null) this.sounds.startCut();
+      else { this.audio.play('assemble', .5, .86); this.audio.play('ready', .3, .8); }
+    }
     // 네 신수가 화면을 채우면 마당 동작이 끝나기 전에 발사 직후부터 비행 카메라를 쓴다.
     const squadRush = full && union?.members.length === 4 && open.length === 4;
     const beat = beatSeconds(this.spectacle.tier, this.data.balance.spectacle);
@@ -1490,6 +1505,8 @@ export class Game {
     this.beastFlight.start(union && full ? union.members.filter((c) => open.includes(c)).length : 0, union?.members.length === 4);
     this.effects.setFlightSpeed(this.stats.flightSpeed);
     this.party.setPose(launch.ox, launch.oy, launch.bearing);
+    if (union && full) this.cinema.begin(union.id, union.members, launch.ox, launch.oy, launch.bearing);
+    else this.cinema.reset();
     this.stowGate.reset();
     this.input.setTouchButtons({ fire: !this.spectacle.cutting && (this.stats.barrage ?? 0) > 0, tree: false });
     this.run = {
@@ -1547,12 +1564,17 @@ export class Game {
     const skip = s.firePressed || this.cutTap;
     if (skip) { this.sounds.skipCut(); this.spectacle.skip(); this.effects.skipBeasts(); }
     this.cutTap = false;
-    const wasCut = this.spectacle.cutting;
+    const wasCut = this.spectacle.cutting, before = this.spectacle.ignition;
     // 컷인 동안 0, 큰 처치 멈춤 동안 느리게: sim 고정 단계와 이펙트가 이 시간으로 간다(실제 시간 기록은 그대로)
-    const fx = this.spectacle.runDt(dt);
+    const fx = this.spectacle.runDt(dt) * this.cinema.rate;
     this.fxDt = fx;
     this.visitors.stepEscapes(fx);
     const cut = this.spectacle.cutIn;
+    if (before !== null) {
+      const now = this.spectacle.ignition;
+      if (now === null && cut.active) this.sounds.startCut();
+      if (now !== null && before < IGNITE_CUT && now >= IGNITE_CUT) { this.audio.play('pulse', .55, .8); this.rig.shake(.55); }
+    }
     if (cut.active) this.sounds.cut(cut.count, cutActProgress(cut.count, cut.progress));
     if (wasCut && !this.spectacle.cutting) {
       this.party.setCharge(0);
@@ -1613,19 +1635,51 @@ export class Game {
     if (sim.finished && this.endsStory(r)) { this.endRun(); return; }
     // 컷인(시간이 멈춘 사이)과 공격 박자 동안 카메라는 확대를 풀며 마당 백뷰로 파티를 붙잡고,
     // 박자가 끝나면 추적 카메라로 부드럽게 넘어간다(CameraRig 모드 섞기, 그동안 기술은 이미 날아가고 있다)
-    if (!follow || holdYard) this.rig.setYard(r.launch.ox, r.launch.oy, r.launch.bearing, 0, this.pitch);
+    const staged = follow && this.unionShot(r, dt);
+    if (staged) { /* 합동기 연출이 카메라를 쥐고 있다 */ }
+    else if (!follow || holdYard) this.rig.setYard(r.launch.ox, r.launch.oy, r.launch.bearing, 0, this.pitch);
     else if (beast) this.beastCamera(r, beast.seconds, beast.beasts, beast.h);
     else {
       this.followLead(dt);
       if (this.beastFlight.cutsBack) this.rig.snap();
     }
     this.spectacle.run(dt, speed, follow && !sim.finished, this.effects.chainLevel, holdYard, beast?.seconds, beast?.pack);
+    if (staged) this.rig.rumble = this.cinema.rumble;
     if (!follow) return;
     if (sim.finished) {
       r.linger += dt;
-      if (r.linger >= LINGER_SECONDS - FADE_OUT && !this.endsStory(r) && !this.bestAhead(r)) this.blackout.close();
-      if (r.linger >= LINGER_SECONDS) this.endRun();
+      const { struck } = this.cinema, linger = struck ? this.data.balance.spectacle.union.lingerSeconds : LINGER_SECONDS;
+      // 큰 폭발은 한 번 본 뒤부터 눌러서 넘길 수 있다
+      if (struck && skip && r.linger > .5) r.linger = Math.max(r.linger, linger - FADE_OUT);
+      if (r.linger >= linger - FADE_OUT && !this.endsStory(r) && !this.bestAhead(r)) this.blackout.close();
+      if (r.linger >= linger) this.endRun();
     }
+  }
+
+  /** 합동기의 발동·발사·명중 가운데 하나를 찍고 있으면 카메라를 정하고 true. 비행은 원래 추적 카메라가 맡는다. */
+  private unionShot(r: RunState, dt: number): boolean {
+    const c = this.cinema;
+    if (c.struck) { c.impact(dt); return true; }
+    if (!r.sim.union) return false;
+    const cut = this.spectacle.cutIn;
+    if (cut.active && cut.out <= 0) { c.ignition(cut.ignition, dt); return true; }
+    // 네 칸 컷인은 정면으로 달려 나오는 신수에 그대로 이어지므로 발사 장면을 따로 찍지 않는다
+    if (this.beat.holdsYard && !this.spectacle.squadTransition) {
+      c.release(this.beat.phase === 'beat' ? this.beat.elapsed : 0, STRIKE_AT, dt);
+      return true;
+    }
+    c.rest();
+    return false;
+  }
+
+  /** 합동기의 마지막 폭발. 다른 갈래가 아직 날고 있거나 이야기의 끝으로 이어지면 평소처럼 터진다. */
+  private unionStrike(r: RunState, p: Projectile, d: number, wx: number, wy: number, radius: number): void {
+    if (!p.union || r !== this.run || r.launch.chargeRatio < 1 || this.cinema.struck || this.endsStory(r)) return;
+    if (r.sim.projectiles.some((q) => q.alive && q.union)) return;
+    this.cinema.strike(wx, wy, projectileHeight(p, d), radius, p.union.halfWidth * (1 + (p.grown ?? 0)));
+    this.effects.unionWreck(wx, wy, r.launch.bearing, this.cinema.visualRadius, unionPalette(r.sim.union!.id));
+    this.audio.play('pierce', .5, .7);
+    this.audio.play('castle', .6, .9);
   }
 
   /** 날아가는 기술을 좌우로 꺾는다: 걷기(A·D, 막대)는 누르는 동안, 마우스는 민 만큼. 배속일수록 완만하게 휜다. */
@@ -1708,10 +1762,13 @@ export class Game {
       if (p) {
         const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing);
         this.view.blast(w.wx, w.wy, e.radius);
+        this.unionStrike(r, p, e.d, w.wx, w.wy, e.radius);
       }
     }
     this.view.onEvent(e);
+    this.effects.staged = r === this.run && this.cinema.struck;
     this.effects.onEvent(e, r.sim.projectiles);
+    this.effects.staged = false;
     this.relicNotice(e, r.stats);
     if (e.type === 'projEnd') {
       const p = r.sim.projectiles.find((x) => x.id === e.projId);
@@ -1721,7 +1778,7 @@ export class Game {
         r.endCls = e.reason === 'sky' ? null : p.cls;
       }
     }
-    if (e.type === 'finished' && r.endCls) this.effects.finale(r.leadWx, r.leadWy, r.leadH, r.endCls, chaseView(r.speed).back / 13);
+    if (e.type === 'finished' && r.endCls && !(r === this.run && this.cinema.struck)) this.effects.finale(r.leadWx, r.leadWy, r.leadH, r.endCls, chaseView(r.speed).back / 13);
     if (e.type === 'gems') {
       r.gold += e.gold;
       this.goldRate.add(r.stats.main, e.gold);
@@ -1915,6 +1972,7 @@ export class Game {
     this.flow.closeResult('yard');
     this.run = null;
     this.beat.cancel();
+    this.cinema.reset();
     this.effects.sync([]);
     this.cutTap = false;
     this.enterYardField();
@@ -2725,6 +2783,7 @@ export class Game {
     if (won) { this.dropStowed(); this.endingT = 0; }
     this.input.suspend();
     this.spectacle.reset();
+    this.cinema.reset();
     this.sounds.frame(0, 0, true);
     this.finale = new Finale(won, this.stage, this.world, this.party, this.data, this.audio, this.uiRoot,
       this.effects.lastShot(r.sim.union ? 'union' : r.stats.main), this.stats.union.beasts ?? [], this.opts.touch || this.usingTouch, this.options.shake);
@@ -2867,7 +2926,7 @@ export class Game {
     if (this.worldMap.isOpen || (e.target instanceof Element && e.target.closest('.hud-map, .hud-mapbtn'))) return;
     if (this.unlocks?.playing) this.unlocks.skip = true;
     if (this.finale && !this.resultPanel.isOpen) this.finale.skip = true;
-    if (this.flow.mode === 'run' && (this.spectacle.cutting || this.beastFlight.skippable)) this.cutTap = true;
+    if (this.flow.mode === 'run' && (this.spectacle.cutting || this.beastFlight.skippable || this.cinema.struck)) this.cutTap = true;
   };
 
   private drawMap(): void {

@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { CombatLight } from './combat-light';
 import { INK, InkPass } from './ink';
+import { StageMood } from './stage-mood';
 
 export const CAMERA_NEAR = 0.1;
 export const CAMERA_FAR = 40000;
@@ -50,6 +51,7 @@ export class Stage {
   overlay: THREE.Object3D | null = null;
   overlayCoversScene = false;
   readonly combatLight = new CombatLight();
+  readonly mood = new StageMood();
   private ink: InkPass | null = null;
   private w = 0;
   private h = 0;
@@ -70,7 +72,7 @@ export class Stage {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    if (INK) this.ink = new InkPass(this.renderer, this.combatLight);
+    if (INK) this.ink = new InkPass(this.renderer, this.combatLight, this.mood);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(55, 16 / 9, CAMERA_NEAR, CAMERA_FAR);
     this.scene.add(this.camera, this.origin);     // 카메라 자식(화면 번쩍임)도 그려지게
