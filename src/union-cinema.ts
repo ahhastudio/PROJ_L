@@ -89,9 +89,9 @@ export function impactShot(t: number, freeze: number, radius: number, lane: numb
 
 /**
  * 비행 초반의 밤: 발사 장면의 어둠을 신수가 뛰쳐나오는 동안 끌고 가다가, 추적 구도에 안착할 때까지 서서히 걷는다.
- * t: 비행 카메라로 넘어온 뒤 흐른 초, hold: 어둠을 붙들고 있는 시간.
+ * t: 비행 카메라로 넘어온 뒤 흐른 초, hold: 어둠을 붙들고 있는 시간, fade: 걷히는 시간.
  */
-export const flightDusk = (t: number, hold: number): number => 1 - ramp(hold, hold + 1.1, t);
+export const flightDusk = (t: number, hold: number, fade = 1.1): number => 1 - ramp(hold, hold + fade, t);
 
 /** 명중한 뒤 t초의 화면 시간 배율: 멎음 → 슬로모션 → 원래 속도. */
 export function impactRate(t: number, u: SpectacleTuning['union']): number {
@@ -102,6 +102,9 @@ export function impactRate(t: number, u: SpectacleTuning['union']): number {
 
 /** 발사 순간의 흑백 컷(무기를 휘두른 뒤 t초): 0 없음, 4 흰 종이에 휘두르는 모습, 5 뒤집은 판. 0.1초보다 짧으면 실제 속도에서 보이지 않는다. */
 export const muzzlePrint = (t: number): 0 | 4 | 5 => (t >= 0 && t < .22 ? (t < .15 ? 4 : 5) : 0);
+
+/** 네 신수가 한 점으로 합쳐 터지는 순간의 흑백 컷(합쳐지기 시작한 뒤 t초): 검은 판에 빨려 들었다가 흰 판으로 뒤집히며 터진다. */
+export const fusePrint = (t: number): 0 | 4 | 5 => (t >= 0 && t < .19 ? (t < .08 ? 5 : 4) : 0);
 
 /** 임팩트 프레임의 판화: 0 없음, 1 흰 종이에 먹, 2 뒤집은 판, 3 기술 색 종이. 멎은 동안에만 한 장씩 넘어간다. */
 export function printFrame(t: number, freeze: number): 0 | 1 | 2 | 3 {

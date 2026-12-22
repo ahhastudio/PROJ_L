@@ -133,12 +133,11 @@ export function battleFace(sheet: THREE.Texture, cls: ClassId, pose: BattlePose,
     c.beginPath(); c.ellipse(0, 72, 66, 44, 0, 0, Math.PI * 2); fill('#e2474f', 5);
     stroke(0, 36, 2, 52, 0, 74, 3, '#8d1c30');
     c.beginPath(); c.ellipse(-26, 48, 17, 6, -.3, 0, Math.PI * 2); fill('#ff9a92');
-    // 윗니와 송곳니, 아랫니
-    c.beginPath(); c.moveTo(-104, -66); c.lineTo(104, -66); c.lineTo(88, -14); c.lineTo(72, -16); c.lineTo(58, 4 + j(2)); c.lineTo(45, -20);
-    c.lineTo(-45, -20); c.lineTo(-58, 4 + j(2)); c.lineTo(-72, -16); c.lineTo(-88, -14); c.closePath(); fill(PAPER, 5);
-    c.beginPath(); c.moveTo(-104, 90); c.lineTo(-92, 38); c.lineTo(-74, 46); c.lineTo(-62, 24); c.lineTo(-50, 56); c.quadraticCurveTo(-40, 66, -36, 90); c.closePath(); fill(PAPER, 5);
-    c.beginPath(); c.moveTo(104, 90); c.lineTo(92, 38); c.lineTo(74, 46); c.lineTo(62, 24); c.lineTo(50, 56); c.quadraticCurveTo(40, 66, 36, 90); c.closePath(); fill(PAPER, 5);
-    for (const x of [-21, 0, 21]) stroke(x, -48, x, -34, x, -21, 1.6, 'rgba(38,18,29,.7)');
+    // 가지런한 윗니와 아랫니(송곳니는 그리지 않는다)
+    c.beginPath(); c.moveTo(-108, -70); c.lineTo(108, -70); c.lineTo(94, -8 + j(1.5));
+    c.quadraticCurveTo(0, -30, -94, -8 + j(1.5)); c.closePath(); fill(PAPER, 5);
+    c.beginPath(); c.moveTo(-108, 96); c.lineTo(-88, 46); c.quadraticCurveTo(0, 72 + j(1.5), 88, 46); c.lineTo(108, 96); c.closePath(); fill(PAPER, 5);
+    for (const x of [-66, -44, -22, 0, 22, 44, 66]) stroke(x, -58, x, -36, x * .97, -20 + Math.abs(x) * .1, 1.6, 'rgba(38,18,29,.6)');
     c.restore();
     lips(); c.lineWidth = 10; c.strokeStyle = INK; c.stroke();
     // 입을 찢어지게 벌려 볼에 잡힌 주름

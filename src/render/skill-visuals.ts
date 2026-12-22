@@ -6,6 +6,7 @@ import type { ArtStage } from '../attack-evolution';
 import { attackOrnaments, ICE_BLADE, makeArrowhead, makeBeam, makeCurrent, makeFlyingFire, makeHolyWave, makeSlash } from './toon-fx';
 import type { SpiritFusion } from './spirit-fusion';
 import { BEASTS, BeastPack } from './beasts';
+import { SpiritRays } from './spirit-rays';
 import { BODY_HEIGHT, makeUnionBody, type UnionBody } from './union-bodies';
 import { CLASS_ORDER } from '../sim/types';
 import { guardianAngle } from '../beast-phase';
@@ -49,6 +50,8 @@ export interface ProjVisual {
   light?: THREE.Mesh;
   /** 합동기: 신수들과 튀어나온 뒤 흐른 시간(초). 끝났거나 쓰지 않으면 Infinity */
   beasts?: BeastPack;
+  /** 4인 합동기: 네 신수의 색 광선 */
+  rays?: SpiritRays;
   /** 합동기: 그 조합의 몸(setUnionBody가 고른다)과 커진 몫 */
   body?: UnionBody;
   bodies?: Map<string, UnionBody>;
@@ -300,9 +303,9 @@ function makeUnion(): ProjVisual {
   core.add(beam);
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffd88a, blending: THREE.AdditiveBlending, opacity: 0.3, depthWrite: false, fog: false }));
   halo.scale.setScalar(2.6);
-  const beasts = new BeastPack();
-  group.add(spin, core, halo, rush, beasts.group);
-  return { cls: 'union', group, height: BODY_HEIGHT, anim: [spin, halo, core, rush], beamTail, beamImpactAge, lastD: 0, lastX: 0, beasts, age: Infinity, bodies: new Map() };
+  const beasts = new BeastPack(), rays = new SpiritRays(CLASS_ORDER);
+  group.add(spin, core, halo, rush, rays.mesh, beasts.group);
+  return { cls: 'union', group, height: BODY_HEIGHT, anim: [spin, halo, core, rush], beamTail, beamImpactAge, rays, lastD: 0, lastX: 0, beasts, age: Infinity, bodies: new Map() };
 }
 
 /** 앞을 뚫는 송곳: 하얗게 달군 뿔에 먹선 나사날이 감긴다. */
@@ -333,6 +336,24 @@ export function setRushTrail(v: ProjVisual, amount: number): void {
   }
 }
 
+/**
+ * 네 신수의 색 광선을 지금 신수 자리에 잇는다. 신수가 보이지 않는 장면(성문·왕좌)에서는 나선의 네 팔 자리에서 나온다.
+ * 광선을 감싸는 굵기와 길이는 방금 정한 에너지파(animateRush·setRushTrail)에서 읽는다.
+ */
+export function driveRays(v: ProjVisual, light: number, twist: number): void {
+  const rays = v.rays;
+  if (!rays) return;
+  if (v.body || light <= 0) { rays.mesh.visible = false; return; }
+  const pack = v.beasts!, live = pack.group.visible, core = v.anim[2].scale, g = pack.group.scale.x;
+  CLASS_ORDER.forEach((c, i) => {
+    const at = live ? pack.at(c) : undefined, a = v.anim[0].rotation.z + guardianAngle(i, CLASS_ORDER.length);
+    if (at) rays.head(i, at.x * g, at.y * g, (at.z + .8) * g, 1);
+    else rays.head(i, Math.cos(a) * SQUAD_ORBIT * .8, Math.sin(a) * SQUAD_ORBIT * .8, -.6, 1);
+  });
+  rays.set(twist, THREE.MathUtils.smoothstep(light, 0, .55), core.x, 9 * (v.beamTail?.value ?? 1) * core.z * .94,
+    THREE.MathUtils.smoothstep(v.beamImpactAge?.value ?? 0, .02, .3));
+}
+
 /** 충격 고리의 수. */
 const RUSH_RINGS = 5;
 
@@ -354,7 +375,7 @@ export function animateRush(v: ProjVisual, t: number, twist: number, width = 1, 
     const u = (t * 1.5 + i / RUSH_RINGS) % 1, r = 1.4 + (width - 1) + u * 4.2;
     o.position.z = -3 + u * 13;
     o.scale.set(r, r, 1);
-    ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = (1 - u) * 0.55;
+    ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = (1 - u) ** 2.4 * 0.62;      // 카메라 옆을 스칠 때는 거의 사라져 화면을 뿌옇게 덮지 않는다
   });
 }
 

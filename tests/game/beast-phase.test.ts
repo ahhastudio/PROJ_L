@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BeastFlight, SOLO_SECONDS, beastCamera, beastPhase, beastSeconds } from '../../src/beast-phase';
+import { BeastFlight, SOLO_SECONDS, SQUAD_FIRE, SQUAD_MERGE, SQUAD_RATE, SQUAD_WHIP, beastCamera, beastPhase, beastSeconds, squadRelease } from '../../src/beast-phase';
 import { CLASS_ORDER } from '../../src/sim/types';
 import { chaseView, TEAM_SIDE } from '../../src/chase';
 
@@ -105,7 +105,6 @@ describe('4인 합동기의 신수 대열', () => {
     const end = beastSeconds(4, true);
     const camera = (t: number, aspect: number) => beastCamera(t, CLASS_ORDER, true, aspect);
     expect(camera(0, .46).ahead).toBeGreaterThan(camera(0, 1.78).ahead * 2);
-    expect(camera(1.03, 1.78).right).toBeGreaterThan(camera(.52, 1.78).ahead);
     expect(camera(end, .46)).toEqual(camera(end, 1.78));
     expect(camera(end, .46).lookY).toBeCloseTo(chaseView(0).lookY);
   });
@@ -117,17 +116,44 @@ describe('4인 합동기의 신수 대열', () => {
     const front = beastCamera(0, cast, true);
     expect(front.ahead).toBeGreaterThan(0);
     expect(front.right).toBeCloseTo(0);
-    const side = beastCamera(1.03, cast, true);
-    expect(Math.abs(side.ahead)).toBeLessThan(1);
+    const mid = (SQUAD_WHIP + SQUAD_MERGE) / 2, side = beastCamera(mid, cast, true);
+    expect(Math.abs(side.ahead)).toBeLessThan(6);
     expect(side.right).toBeGreaterThan(10);
-    const diagonal = beastCamera(1.7, cast, true);
-    expect(diagonal.ahead).toBeLessThan(0);
-    expect(diagonal.right / -diagonal.ahead).toBeCloseTo(TEAM_SIDE);
-    expect(beastPhase(2.2, count, true).light).toBe(0);
-    expect(beastPhase(end, count, true).twist).toBe(1);
+    const behind = beastCamera(SQUAD_MERGE, cast, true);
+    expect(behind.ahead).toBeLessThan(-10);
+    expect(behind.right).toBeGreaterThan(0);
+    expect(beastPhase(SQUAD_MERGE, count, true).light).toBe(0);
+    expect(beastPhase(SQUAD_FIRE, count, true).twist).toBe(0);
+    expect(beastPhase(end, count, true)).toMatchObject({ light: 1, twist: 1, leap: 0 });
     const rear = beastCamera(end, cast, true);
     expect(rear.ahead).toBeCloseTo(-chaseView(0).back);
     expect(rear.right).toBeCloseTo(chaseView(0).back * TEAM_SIDE);
     expect(rear.look).toBeCloseTo(chaseView(0).ahead);
+    // 추적 카메라로 넘어가는 프레임에 화각이나 기울기가 튀지 않는다
+    expect(rear.fov).toBeCloseTo(0);
+    expect(rear.roll).toBeCloseTo(0);
+    expect(rear.settle).toBe(1);
+  });
+
+  it('정면에서 덮쳐 온 뒤 순식간에 뒤로 돌고, 발사까지 멈춰 선 구도가 없다', () => {
+    const end = beastSeconds(4, true), step = SQUAD_RATE / 60;
+    const eye = (s: number) => { const c = beastCamera(s, CLASS_ORDER, true, 1.78); return [c.ahead, c.right, c.up] as const; };
+    // 정면에서 뒤까지 도는 데 실제 0.4초를 넘기지 않는다
+    expect((SQUAD_MERGE - SQUAD_WHIP) / SQUAD_RATE).toBeLessThan(.4);
+    // 등장부터 발사까지 1.2초 안에 끝난다
+    expect(end / SQUAD_RATE).toBeLessThan(1.2);
+    for (let s = step; s < end - step; s += step) {
+      const a = eye(s), b = eye(s + step), moved = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      expect(moved, `${s.toFixed(2)}`).toBeGreaterThan(.02);
+      expect(moved, `${s.toFixed(2)}`).toBeLessThan(6);
+      expect(a[2]).toBeGreaterThan(1);
+    }
+    expect(beastPhase(.5, 4, true).leap).toBeGreaterThan(.9);
+    expect(beastPhase(0, 4, true).leap).toBe(0);
+  });
+
+  it('광선이 맺히기 전에는 배속하지 않고, 터지는 순간 비행 속도를 돌려준다', () => {
+    expect(squadRelease(SQUAD_FIRE)).toBe(0);
+    expect(squadRelease(beastSeconds(4, true))).toBe(1);
   });
 });

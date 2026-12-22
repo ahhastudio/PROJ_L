@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BREAK_OPEN, CutIn, SQUAD_CUT, TRIO_STRIKES, breaking, cutActTime, cutHug, cutInSeconds } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
 import {
-  IGNITE_BURST, IGNITE_EYES, RELEASE_AFTER, RELEASE_LEAD, cutPunch, flightDusk, igniteFace, ignitionShot, impactRate, impactShot, muzzlePrint, printFrame, releaseFace, releaseShot, visualBlast, type CutPunch, type Shot,
+  IGNITE_BURST, IGNITE_EYES, RELEASE_AFTER, RELEASE_LEAD, cutPunch, flightDusk, fusePrint, igniteFace, ignitionShot, impactRate, impactShot, muzzlePrint, printFrame, releaseFace, releaseShot, visualBlast, type CutPunch, type Shot,
 } from '../../src/union-cinema';
 
 const T = GAME_DATA.balance.spectacle, U = T.union;
@@ -124,6 +124,12 @@ describe('발동에서 비행까지 한 장면으로 이어진다', () => {
     let last = 1;
     for (let t = 0; t < 3; t += 1 / 60) { const k = flightDusk(t, 1.2); expect(last - k).toBeLessThan(.05); expect(k).toBeLessThanOrEqual(last); last = k; }
     expect(last).toBe(0);
+    expect(flightDusk(1.2 + .45, 1.2, .45)).toBe(0);
+  });
+  it('네 신수가 합쳐지는 순간 검은 판에서 흰 판으로 뒤집히고, 한 번 지나가면 다시 나오지 않는다', () => {
+    expect(fusePrint(-.01)).toBe(0);
+    const seq = Array.from({ length: 60 }, (_, i) => fusePrint(i / 120)).filter((f, i, all) => f !== all[i - 1]);
+    expect(seq).toEqual([5, 4, 0]);
   });
 });
 

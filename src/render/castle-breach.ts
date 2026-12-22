@@ -1,6 +1,6 @@
 import * as T from 'three';
 import type { Stage } from './scene';
-import { animateRush, setRushTrail, SQUAD_BEAM_WIDTH, type ProjVisual } from './skill-visuals';
+import { animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, type ProjVisual } from './skill-visuals';
 
 export const ENTER_HALL = .66, LORD_HIT = 1.25;
 const { smoothstep: ease, lerp } = T.MathUtils;
@@ -84,6 +84,7 @@ function driveBeam(shot: ProjVisual, dt: number, y: number, z: number): void {
   shot.anim[0].visible = shot.anim[2].visible = true;
   shot.anim[0].rotation.z += dt * 6;
   animateRush(shot, shot.anim[0].rotation.z / 6, 1, SQUAD_BEAM_WIDTH, true);
+  driveRays(shot, 1, 1);
 }
 
 /** 비행 마지막 프레임의 카메라와 광선을 성문 기준 좌표로 옮겨 이어 찍는다. */
