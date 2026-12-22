@@ -85,6 +85,39 @@ export function cutInSeconds(heroes: number, t: SpectacleTuning): number {
 }
 
 /**
+ * 컷인 동작의 시간표 [실제 초, 동작 진행]. 얼굴이 자리를 잡으면 거의 멈춰 알아볼 시간을 주고, 돌진과 타격은 원래 빠르기로 지나간다.
+ * 2인: 주인공 혼자 → 동료 합류 → 함성 → 타격. 3인: 달려오는 셋 → 한 명씩 내지른 순간. 4인: 다문 얼굴 → 눈 감고 모으기 → 함성 → 신수.
+ * 4인의 마지막 0.35초는 신수 비행 카메라와 겹쳐 이어지므로 기울기를 바꾸지 않는다.
+ */
+const ACTS: Record<number, readonly (readonly [number, number])[]> = {
+  2: [[0, 0], [.16, .1], [.75, .15], [1.1, .36], [1.75, .42], [2.05, .58], [2.75, .7], [2.93, .79], [3.4, 1]],
+  3: [[0, 0], [.13, .06], [.45, .1], [.74, .245], [1.32, .275], [1.7, .495], [2.28, .525], [2.76, .79], [3.42, .81], [3.85, 1]],
+  4: [[0, 0], [.15, .05], [.85, .16], [1.15, .29], [1.6, .385], [1.72, .44], [1.8, .47], [2.7, .6], [2.92, .7], [3.2, .8], [3.95, .86], [4.3, 1]],
+};
+
+/** 컷인의 실제 진행(0..1, 신수 비행으로 이어지면 1을 넘는다) → 동작 진행. 자세·칸·소리가 모두 이 값을 따른다. */
+export function cutActProgress(count: number, t: number): number {
+  const acts = ACTS[count];
+  if (!acts) return t;
+  if (!(t > 0)) return 0;
+  const at = t * acts[acts.length - 1][0];
+  let i = 1;
+  while (i < acts.length - 1 && at > acts[i][0]) i++;
+  const [s0, a0] = acts[i - 1], [s1, a1] = acts[i];
+  return a0 + (a1 - a0) * (at - s0) / (s1 - s0);
+}
+
+/** cutActProgress의 역: 동작 진행 act에 이르는 실제 진행. */
+export function cutActTime(count: number, act: number): number {
+  const acts = ACTS[count];
+  if (!acts) return act;
+  let i = 1;
+  while (i < acts.length - 1 && act > acts[i][1]) i++;
+  const [s0, a0] = acts[i - 1], [s1, a1] = acts[i];
+  return (s0 + (s1 - s0) * (act - a0) / (a1 - a0)) / acts[acts.length - 1][0];
+}
+
+/**
  * 컷인의 시간 흐름(실제 시간). 도는 동안 sim은 나아가지 않는다(timeScale 0) — 입력 상태와는 상관없다.
  * 조각 i는 stagger초씩 늦게 slideSeconds 동안 미끄러져 들어오고, 마지막 snapSeconds 동안 한꺼번에 빠져나간다.
  * skip(): 시작하고 skipAfter초가 지났으면 곧바로 빠져나가기(snapSeconds)로 넘어간다.

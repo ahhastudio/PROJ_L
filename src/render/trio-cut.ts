@@ -22,7 +22,7 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
   float angle = atan(sky.y,sky.x);
   float lane = 153.*(.5+angle/6.2831853);
   float seed = hash(floor(lane));
-  float sweep = fract(r*.64 - t*(2.1+seed*1.9)+seed*18.);
+  float sweep = fract(r*.64 - uCutClock*(2.1+seed*1.9)+seed*18.);
   float dash = (1.-smoothstep(.012,.22,abs(fract(lane)-.5))) * smoothstep(.13,.91,sweep);
   vec3 dye = mix(uCutCol[0],uCutCol[1],smoothstep(.28,.42,t));
   dye = mix(dye,uCutCol[2],smoothstep(.53,.69,t));

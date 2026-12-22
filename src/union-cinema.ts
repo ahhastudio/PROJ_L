@@ -1,7 +1,7 @@
 // 합동기의 세계 안 연출(순수 계산): 발동 → (얼굴 컷인) → 발사 → 비행(그대로) → 명중.
 // 카메라 자리는 모두 기준점에서 발사 방향으로 잰 거리(m)다. 비행 속도와 추적 카메라에는 손대지 않는다.
 import type { SpectacleTuning } from './sim/types';
-import { SQUAD_CUT, TRIO_STRIKES } from './spectacle';
+import { SQUAD_CUT, TRIO_STRIKES, cutActTime } from './spectacle';
 
 /** 기준점에서 앞(ahead)·오른쪽(right)·위(up)의 눈, 바라보는 점, 세로 화각(도), 화면 기울기(라디안). */
 export interface Shot {
@@ -23,7 +23,7 @@ const portrait = (aspect: number): number => Math.min(2.2, Math.max(1, 1.3 / (as
 /** 발동 장면에서 두 번째 카메라로 끊는 때(0..1). */
 export const IGNITE_CUT = .46;
 /** 마지막에 주인공 얼굴로 파고들어 얼굴 컷인과 이어 붙이는 때. */
-const IGNITE_DIVE = .84;
+export const IGNITE_DIVE = .84;
 
 /**
  * 발동: 발치에서 얼굴로 솟는 정면 저각 → 반대편에서 돌며 물러나 기운 기둥 전체 → 주인공 얼굴로 돌진.
@@ -32,17 +32,18 @@ const IGNITE_DIVE = .84;
 export function ignitionShot(k: number, center: number, span: number, aspect: number): Shot {
   const far = portrait(aspect) * (1 + .24 * span), t = clamp01(finite(k));
   if (t < IGNITE_CUT) {
-    const e = punch(t / IGNITE_CUT);
+    // 빠르게 자리를 잡고, 얼굴을 알아볼 동안 아주 천천히 다가간다
+    const u = t / IGNITE_CUT, e = .88 * punch(u * 2.1) + .12 * u;
     return {
       ahead: mix(3.9, 2.55, e) * far, right: center + mix(1.7, .85, e) * far, up: mix(.16, .3, e),
       lookAhead: 0, lookRight: center, lookUp: mix(.35, 1.02, e), fov: mix(66, 50, e), roll: mix(-.2, -.1, e),
     };
   }
-  const u = (t - IGNITE_CUT) / (1 - IGNITE_CUT), e = punch(u * 1.15), dive = ramp(IGNITE_DIVE, 1, t) ** 2;
-  const angle = mix(-.95, -.38, e) * (1 - dive), dist = mix(mix(2.4, 3.5, e) * far, 1.7, dive);
+  const u = (t - IGNITE_CUT) / (1 - IGNITE_CUT), e = .85 * punch(u * 1.7) + .15 * u, dive = ramp(IGNITE_DIVE, 1, t) ** 2;
+  const angle = mix(-.95, -.38, e) * (1 - dive), dist = mix(mix(2.4, 3, e) * far, 1.7, dive);
   return {
     ahead: Math.cos(angle) * dist, right: center * (1 - dive) + Math.sin(angle) * dist, up: mix(mix(.2, .5, e), .95, dive),
-    lookAhead: 0, lookRight: center * (1 - dive), lookUp: mix(mix(.9, 1.55, e), 1.08, dive), fov: mix(mix(56, 64, e), 40, dive), roll: mix(.13, .05, e) * (1 - dive),
+    lookAhead: 0, lookRight: center * (1 - dive), lookUp: mix(mix(.9, 1.35, e), 1.08, dive), fov: mix(mix(56, 60, e), 40, dive), roll: mix(.13, .05, e) * (1 - dive),
   };
 }
 
@@ -96,14 +97,14 @@ const PUNCHES: Record<number, readonly (readonly [number, number])[]> = {
 
 export interface CutPunch { zoom: number; shake: number; stamp: boolean; }
 
-/** 컷인 진행률 p(전체 seconds초): 박자마다 확 당기고 떨다가 풀린다. stamp: 마지막 박자의 두 프레임을 판화로 찍는다. */
+/** 컷인의 실제 진행 p(전체 seconds초): 박자마다 확 당기고 떨다가 풀린다. stamp: 마지막 박자의 두 프레임을 판화로 찍는다. */
 export function cutPunch(count: number, p: number, seconds: number, out: CutPunch): CutPunch {
   const marks = PUNCHES[count];
   out.zoom = 1; out.shake = 0; out.stamp = false;
   if (!marks || !(p > 0) || p >= 1) return out;
-  let pull = .035 * p;
+  let pull = .06 * p;
   marks.forEach(([at, power], i) => {
-    const t = (p - at) * seconds;
+    const t = (p - cutActTime(count, at)) * seconds;
     if (t < 0) return;
     pull += (count === 4 ? .06 : .15) * power * Math.min(1, t / .035) * Math.exp(-t / .22);
     out.shake = Math.max(out.shake, power * Math.exp(-t / .09));

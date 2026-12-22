@@ -9,7 +9,6 @@ import { setLanguage, tr } from './i18n';
 // 집 정리 시간은 실제 시간으로 흐르고(트리 동안 멈춤) 남은 초가 바뀔 때마다 저장한다.
 import { GameAudio } from './audio/mixer';
 import { SoundDirector } from './audio/director';
-import { cutActProgress } from './render/cut-in';
 import {
   AUTO_FIRE_DELAY, DoubleTap, mainSwitchAllowed,
   FixedStepper, GameFlow, HouseDoor, MAX_FRAME_DT, RaidUnionDelay, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, playerActive, startPose,
@@ -38,7 +37,7 @@ import { StowGate, YardTally } from './barrage';
 import { STRIKE_AT } from './render/hero-pose';
 import { UnionCinema } from './render/union-cinema-view';
 import { unionPalette } from './render/union-fx';
-import { IGNITE_CUT } from './union-cinema';
+import { IGNITE_CUT, IGNITE_DIVE } from './union-cinema';
 import { Blackout, FADE_OUT } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
 import { BeastFlight, SOLO_SECONDS, SQUAD_MERGE, beastCamera, squadRelease } from './beast-phase';
@@ -73,7 +72,7 @@ import { BlessingFx } from './render/blessing-fx';
 import { AUTO_FIRE_RATIO, MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from './sim/stats';
 import { classOf, copies, hasFacing, itemOf, ownedInstances } from './sim/instances';
 import { CLASS_ORDER, ITEM_ORDER, type ClassId, type Placeable, type FoeId, type LandmarkDef, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
-import { LaunchBeat, beatSeconds, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
+import { LaunchBeat, beatSeconds, cutActProgress, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { CLASS_LABEL, Hud } from './ui/hud';
 import { WorldMap } from './ui/world-map';
 import { loadFog, type Fog } from './sim/fog';
@@ -1574,6 +1573,7 @@ export class Game {
       const now = this.spectacle.ignition;
       if (now === null && cut.active) this.sounds.startCut();
       if (now !== null && before < IGNITE_CUT && now >= IGNITE_CUT) { this.audio.play('pulse', .55, .8); this.rig.shake(.55); }
+      if (now !== null && before < IGNITE_DIVE && now >= IGNITE_DIVE) this.audio.play('rush', .45, .85);
     }
     if (cut.active) this.sounds.cut(cut.count, cutActProgress(cut.count, cut.progress));
     if (wasCut && !this.spectacle.cutting) {

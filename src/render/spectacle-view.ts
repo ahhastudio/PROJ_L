@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { ClassId, SpiritLevels, SpectacleTuning } from '../sim/types';
 import { CLASS_ORDER } from '../sim/types';
 import {
-  CutIn, HitStop, MAX_TIER, TRIO_STRIKES, beatSeconds, chargeLayers, cutInSeconds, flightFx, hasTeamCut, newChargeLayers, newFlightFx, perTier,
+  CutIn, HitStop, MAX_TIER, TRIO_STRIKES, beatSeconds, chargeLayers, cutActProgress, cutInSeconds, flightFx, hasTeamCut, newChargeLayers, newFlightFx, perTier,
 } from '../spectacle';
 import { cutPunch } from '../union-cinema';
 import type { Actor } from './assets';
@@ -14,9 +14,9 @@ import type { CameraRig } from './camera';
 import type { BeastPack } from './beasts';
 import { GUARDIANS } from '../ui/seals';
 import { ChargeFx } from './charge-fx';
-import { CUTIN_LAYER, CutInRenderer, cutActProgress, orderCutCast } from './cut-in';
+import { CUTIN_LAYER, CutInRenderer, orderCutCast } from './cut-in';
 import type { ImpactSink } from './effects';
-import { MAX_CUT_SLIVERS, ScreenFx, coversScene, srgbColor } from './screen-fx';
+import { CUT_CLOCK, MAX_CUT_SLIVERS, ScreenFx, coversScene, srgbColor } from './screen-fx';
 import { activeBoard } from '../storyboard/tracks';
 import { cutFrames } from '../storyboard/framing';
 import { GUARDIAN_ENTRY } from './squad-cut';
@@ -39,8 +39,10 @@ export class SpectacleView implements ImpactSink {
   private reveal = 0;
   private livePack?: BeastPack;
   get squadTransition(): boolean { return this.bridge && !this.cutIn.active; }
+  /** 얼굴 칸이 나온 뒤 흐른 실제 시간(초) */
+  private get panelSeconds(): number { return this.cutIn.elapsed + (this.squadTransition ? this.bridgeTime : 0); }
   get panelProgress(): number {
-    return this.squadTransition ? (this.cutIn.elapsed + this.bridgeTime) / this.cutIn.total : this.cutIn.progress;
+    return this.squadTransition ? this.panelSeconds / this.cutIn.total : this.cutIn.progress;
   }
   private readonly chargeFx: ChargeFx;
   private readonly cutRenderer: CutInRenderer;
@@ -262,12 +264,13 @@ export class SpectacleView implements ImpactSink {
     // 컷인 동안 차지 연출을 붙잡아 두고, 끝나면 빠르게 사라지게
     if (!this.cutIn.active) this.held = Math.max(0, this.held - dt * HELD_FADE);
     const L = chargeLayers(this.tierValue, this.heldRatio * this.held, this.t, this.layers);
-    // 세계 안에서 발동하는 합동기는 제 기운과 조명이 따로 있다. 얼굴을 덮는 차지 빛을 걷고 먼지와 번개만 남긴다.
-    if (this.staged) L.aura = L.cracks = L.edge = L.sky = L.focus = 0;
+    // 세계 안에서 발동하는 합동기는 제 기운과 조명이 따로 있다. 얼굴을 덮는 차지 빛과 카메라 앞을 지나는 먼지를 걷고 번개만 남긴다.
+    const gather = L.dust;
+    if (this.staged) L.aura = L.cracks = L.edge = L.sky = L.focus = L.dust = 0;
     this.chargeFx.update(dt, this.party.members, this.party.main, this.held > 0.02, L, this.party.chargers);
     s.focus = this.ignition !== null ? .3 : this.cutIn.active ? Math.max(L.focus, 0.6) : L.focus * this.held;
     s.edge = L.edge * this.held;
-    s.gather = L.dust * this.held;
+    s.gather = gather * this.held;
     s.dark = this.ignition !== null ? 0 : this.cutIn.active ? Math.max(0.55, L.sky) : L.sky * 0.85 * this.held;
     s.speed = this.speed;
     s.pulse = chain * (0.8 * this.tierValue / MAX_TIER);
@@ -386,7 +389,8 @@ export class SpectacleView implements ImpactSink {
     if ((!this.cutIn.active && !this.bridge) || this.ignition !== null) { s.cutCount = 0; return; }
     s.cutCount = this.cutIn.count;
     s.cutProgress = cutActProgress(s.cutCount, this.panelProgress);
-    const p = cutPunch(s.cutCount, s.cutProgress, this.cutIn.total, this.punch), wobble = p.shake * .011 * this.t.shake * this.rig.userShake;
+    s.cutClock = this.panelSeconds * CUT_CLOCK;
+    const p = cutPunch(s.cutCount, this.panelProgress, this.cutIn.total, this.punch), wobble = p.shake * .011 * this.t.shake * this.rig.userShake;
     s.cutPunch.set(p.zoom, (Math.random() * 2 - 1) * wobble, (Math.random() * 2 - 1) * wobble, p.stamp && this.t.flash > 0 ? 1 : 0);
     for (let i = 0; i < MAX_CUT_SLIVERS; i++) s.cutAppear[i] = s.cutCount === 4
       ? (this.panels[i] ? 1 : 0)

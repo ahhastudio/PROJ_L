@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { coversScene } from '../../src/render/screen-fx';
-import { cutActProgress, orderCutCast } from '../../src/render/cut-in';
+import { orderCutCast } from '../../src/render/cut-in';
 import { CLASS_ORDER } from '../../src/sim/types';
-import { CutIn, cutInSeconds, hasTeamCut } from '../../src/spectacle';
+import { CutIn, SQUAD_CUT, TRIO_STRIKES, cutActProgress, cutActTime, cutInSeconds, hasTeamCut } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
 
 const tuning = GAME_DATA.balance.spectacle;
@@ -35,6 +35,30 @@ describe('합동기 컷인 배역', () => {
       previous = t;
     }
     expect(previous).toBeCloseTo(1);
+  });
+
+  it.each([2, 3, 4])('%i인 동작 시간표는 역으로 되돌릴 수 있고 합의한 길이와 맞는다', count => {
+    for (let i = 0; i <= 100; i++) expect(cutActTime(count, cutActProgress(count, i / 100))).toBeCloseTo(i / 100, 6);
+    // 시간표의 마지막 초와 balance.json의 길이가 어긋나면 타격이 느려지거나 빨라진다
+    const T = cutInSeconds(count, tuning);
+    expect(T).toBeCloseTo({ 2: 3.4, 3: 3.85, 4: 4.3 }[count]!);
+  });
+
+  it('얼굴마다 알아볼 시간이 있다', () => {
+    // 동작이 [from, to]에 머무는 실제 초
+    const hold = (n: number, from: number, to: number) => (cutActTime(n, to) - cutActTime(n, from)) * cutInSeconds(n, tuning);
+    expect(hold(2, .1, .15)).toBeGreaterThan(.55);       // 주인공 혼자
+    expect(hold(2, .36, .42)).toBeGreaterThan(.55);      // 둘이 함께
+    expect(hold(2, .58, .7)).toBeGreaterThan(.55);       // 함성
+    for (const at of TRIO_STRIKES) expect(hold(3, at, at + .02)).toBeGreaterThan(.35);
+    expect(hold(4, .05, .16)).toBeGreaterThan(.55);      // 다문 얼굴
+    expect(hold(4, SQUAD_CUT.cry, .6)).toBeGreaterThan(.7);
+    expect(hold(4, SQUAD_CUT.guardian, .86)).toBeGreaterThan(.9);
+  });
+
+  it('4인의 신수는 비행 카메라로 넘어가는 0.35초와 그 뒤에도 예전 빠르기로 다가온다', () => {
+    const T = cutInSeconds(4, tuning), at = (s: number) => cutActProgress(4, s / T);
+    for (const s of [T - .34, T - .1, T, T + .3]) expect((at(s + .01) - at(s)) / .01).toBeCloseTo(1 / 2.5, 5);
   });
 
   it.each([2, 3, 4])('%i인 합류가 화면을 덮는 동안에만 들판을 생략한다', cutCount => {

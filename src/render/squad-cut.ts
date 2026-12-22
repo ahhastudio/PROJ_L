@@ -83,13 +83,13 @@ vec3 squadCut(vec2 uv, float aspect, float t) {
   vec2 q = p-vec2(0.,mix(-.12,.04,shout));
   float a = atan(q.y,q.x);
   float r = length(q);
-  vec3 c = guardianRays(p,slot,col,t,charge,shout,breath,rush,launch);
+  vec3 c = guardianRays(p,slot,col,uCutClock,charge,shout,breath,rush,launch);
   float ray = floor((a/6.283185+.5)*124.);
   float seed = hash(ray+17.*slot);
   // 가로는 얼굴에 더 바짝 붙고, 세로는 양쪽 볼까지 프레임 안에 둔다.
   float zoom = smoothstep(.98,1.6,aspect)*.41 + .055;
   float scale = mix(1.18+.07*charge+zoom*shout+.04*cry,1.09+.19*rush,beast);
-  vec2 point = p + vec2(.005*sin(157.*t+slot),.007*cos(173.*t+slot))*cry;
+  vec2 point = p + vec2(.005*sin(157.*uCutClock+slot),.007*cos(173.*uCutClock+slot))*cry;
   point = mix(point, local, beast);
   if (!joinedSquad(t)) {
     vec2 size = vec2(max(aspect,1.),max(1.,1./aspect));
@@ -107,7 +107,7 @@ vec3 squadCut(vec2 uv, float aspect, float t) {
   }
   // 함성 순간의 잉크 집중선. 눈·입이 있는 중앙은 비운다.
   float impact = shout*(1.-smoothstep(.61,${GUARDIAN_ENTRY},t));
-  float lineStart = .36 + .18*seed + .05*sin(t*49.+ray);
+  float lineStart = .36 + .18*seed + .05*sin(uCutClock*49.+ray);
   float inkRay = smoothstep(lineStart,lineStart+.2,r)*step(.68,seed);
   c = mix(c,ink,.82*impact*inkRay);
   c += impact*(.8+.2*col)*step(.84,seed)*smoothstep(lineStart+.08,lineStart+.32,r);

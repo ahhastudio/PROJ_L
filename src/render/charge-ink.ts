@@ -43,8 +43,8 @@ vec3 chargeOrb(vec3 base, vec2 delta, vec3 dye, float power, float nearHand, flo
 vec3 chargeInk(vec3 c, vec2 tc, vec2 tile, vec2 delta, vec3 dye, float power, float palmZ, float seed) {
   if (power < .02 || dot(delta,delta) > .058) return c;
   int style = int(uCutClasses[int(seed)]); // CLASS_ORDER
-  float beat = floor(uCutProgress*28.+seed*5.);
-  float sweepTime = uCutProgress*19.+seed*2.5;
+  float beat = floor(uCutClock*28.+seed*5.);
+  float sweepTime = uCutClock*19.+seed*2.5;
   float twitch = hash(beat+seed*41.)-.5;
   float unit = (.037+.047*power)*(1.+.08*twitch+.08*sin(sweepTime));
   vec2 q = delta/unit;
