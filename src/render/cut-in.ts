@@ -93,6 +93,9 @@ export class CutInRenderer {
   private readonly rotation = new THREE.Quaternion();
   private readonly frontal = new THREE.PerspectiveCamera(34, 1, .05, CUT_FAR * 3);
   private readonly cam = new THREE.PerspectiveCamera(30, 4, 0.05, CUT_FAR);
+  /** 2인: 앞 영웅의 칸을 찍은 카메라와, 그때 내민 손바닥의 자리(세계) */
+  readonly shooter = new THREE.PerspectiveCamera();
+  readonly palm = new THREE.Vector3();
   private sun: THREE.DirectionalLight | null = null;
   private readonly hand = new THREE.Vector3();
   private readonly faces = new WeakMap<THREE.Object3D, THREE.Object3D | null>();
@@ -241,7 +244,9 @@ export class CutInRenderer {
         for (const j of [0, 1]) {
           const bone = objects[i].getObjectByName(j ? 'hand_l' : 'hand_r');
           if (bone) {
-            bone.getWorldPosition(this.hand).applyMatrix4(this.cam.matrixWorldInverse);
+            bone.getWorldPosition(this.hand);
+            if (n === 2 && i + j === 0) { this.shooter.copy(this.cam, false); this.palm.copy(this.hand); }
+            this.hand.applyMatrix4(this.cam.matrixWorldInverse);
             palmDepth?.[i]?.setComponent(j, -this.hand.z);
             this.hand.applyMatrix4(this.cam.projectionMatrix);
           } else {

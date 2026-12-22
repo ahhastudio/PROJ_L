@@ -1,8 +1,7 @@
-// 합동기에서 맨손으로 다루는 기. 2인: 두 사람이 모은 기가 앞사람의 손바닥에서 렌즈를 스쳐 지나가다 화면을 삼키는 에네르기파.
+// 합동기에서 맨손으로 다루는 기. 2인: 앞사람의 손바닥에서 렌즈를 스쳐 지나가다 화면을 삼키는 에네르기파(cut-beam.ts).
 // 3인: 두 동료의 손에서 주인공의 무기로 흘러드는 빛줄기.
-// 실제 기술(sim)과는 상관없는 화면용이다. 자리는 모두 발사 기준점에서 잰 화면 좌표(m)다.
+// 실제 기술(sim)과는 상관없는 화면용이다. 자리는 모두 begin에 준 기준점에서 잰 화면 좌표(m)다.
 import * as THREE from 'three';
-import type { Stage } from './scene';
 import { FRAG_TAIL, VERT_TAIL, type FxColors } from './toon-fx';
 import { makeRays, paint, part, type Part } from './union-fx';
 
@@ -94,11 +93,11 @@ export class KiBeam {
   private readonly front = new THREE.Vector3(0, 0, 1);
   private readonly up = new THREE.Vector3(0, 1, 0);
 
-  constructor(stage: Stage) {
+  constructor(parent: THREE.Object3D) {
     this.wisps[1].u.uSeed.value = this.balls[1].u.uSeed.value = 3.7;
     this.group.add(this.rays.mesh, this.beam.mesh, ...this.feeds.map((f) => f.mesh), ...this.balls.map((b) => b.mesh), ...this.wisps.map((w) => w.mesh));
     this.hide();
-    stage.origin.add(this.group);
+    parent.add(this.group);
   }
 
   /** (wx, wy)에서 쏜다. colors: 조합의 빛, own: 기를 쥔 두 사람(hold·link의 번호)의 대표색. */

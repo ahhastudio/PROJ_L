@@ -4,7 +4,7 @@ import { DETAILED, ILLUSTRATED } from './art-direction';
 // 부르는 쪽은 Actor 인터페이스만 쓰므로 glb든 도형이든(섞여 있어도) 바뀌지 않는다.
 import * as THREE from 'three';
 import { BOIL, BOIL_RATE, battleFace, cutExpression, type BattlePose } from './battle-face';
-import { SQUAD_CUT, TRIO_STRIKES } from '../spectacle';
+import { DUO_THRUST, SQUAD_CUT, TRIO_STRIKES } from '../spectacle';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import manifest from './asset-manifest.json';
@@ -1080,7 +1080,9 @@ class GlbActor implements Actor {
     const torso = this.bones.length + 6;
     // 기를 모으던 몸통과 고개 회전을 푼다. 2인 선두와 3인의 동료는 내미는 손 쪽 어깨를 앞세운다. 시선은 정면에 둔다.
     for (let i = torso; i < joints.length; i++) joints[i]?.quaternion.identity();
-    const twist = count === 2 && slot === 0 ? .35 : count === 3 ? (slot === 0 ? -.3 : .3) : 0;
+    // 2인의 앞사람: 내민 손을 어깨 뒤로 당겨 몸을 틀었다가 렌즈를 향해 끝까지 내지른다
+    const pull = count === 2 && slot === 0 ? THREE.MathUtils.smoothstep(t, DUO_THRUST.pull, DUO_THRUST.push) * (1 - THREE.MathUtils.smoothstep(t, DUO_THRUST.push, DUO_THRUST.out)) : 0;
+    const twist = count === 2 && slot === 0 ? .35 - .8 * pull : count === 3 ? (slot === 0 ? -.3 : .3) : 0;
     if (twist) {
       joints[torso]?.rotateY(twist);
       joints[torso + 1]?.rotateY(-twist);
@@ -1149,8 +1151,8 @@ class GlbActor implements Actor {
       }
     } else {
       const reach = THREE.MathUtils.smoothstep(t, .45, .69);
-      this.aimBone(upR, loR, [-.65 + .34 * reach, -.73 + .58 * reach, .18 + .82 * reach], 1);
-      this.aimBone(loR, this.handR, [.65 - .94 * reach, .52 - .62 * reach, 1], 1);
+      this.aimBone(upR, loR, [-.65 + .34 * reach - .75 * pull, -.73 + .58 * reach - .1 * pull, .18 + .82 * reach - 1.25 * pull], 1);
+      this.aimBone(loR, this.handR, [.65 - .94 * reach + .1 * pull, .52 - .62 * reach + .75 * pull, 1 - .3 * pull], 1);
       this.aimBone(upL, loL, [.36, -1, -.1], 1);
       this.aimBone(loL, this.handL, [.1, -1, .28], 1);
     }

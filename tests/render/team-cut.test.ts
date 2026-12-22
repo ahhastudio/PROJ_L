@@ -85,9 +85,9 @@ describe('합동기 컷인 배역', () => {
     expect(coversScene(state)).toBe(true);
     state.cutOut = 0.1;
     expect(coversScene(state)).toBe(false);
-    // 발동의 마지막 얼굴에서 이어질 때는 첫 장부터 덮고, 폭발이 찢어지면 뒤를 보여 준다
+    // 발동의 마지막 얼굴에서 이어질 때는 첫 장부터 덮고, 3인은 폭발이 찢어지면 뒤를 보여 준다. 2인은 쏠 때까지 덮고 있다
     expect(coversScene({ cutCount, cutProgress: 0, cutOut: 0, hug: 1 })).toBe(true);
-    expect(coversScene({ cutCount, cutProgress: .9, cutOut: 0, hug: 0 })).toBe(cutCount === 4);
+    expect(coversScene({ cutCount, cutProgress: .9, cutOut: 0, hug: 0 })).toBe(cutCount !== 3);
   });
 
   it.each([2, 3, 4])('%i인 합류 중에 건너뛰어도 컷인이 끝나고 전투 시간이 흐른다', count => {

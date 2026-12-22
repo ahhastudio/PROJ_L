@@ -49,20 +49,17 @@ describe('용사의 공격 자세', () => {
 describe('맨손으로 기를 쏘는 자세', () => {
   const forward = (v: readonly [number, number, number]) => v[2] / Math.hypot(...v);
   it('허리에 모았다가 앞으로 내지를 때까지 튀지 않고 이어진다', () => {
-    for (const rear of [false, true]) {
-      for (let p = 0; p < 2; p += .02) {
-        const a = kiPose(rear, p), b = kiPose(rear, p + .02);
-        for (const k of ['spin', 'lean', 'step', 'squash', 'head'] as const) expect(Math.abs(b[k] - a[k]), `${k} ${p}`).toBeLessThan(.06);
-        for (const v of [b.armR, b.foreR, b.armL, b.foreL]) expect(Math.hypot(...v)).toBeGreaterThan(.1);
-      }
-      expect(kiPose(rear, -1)).toEqual(kiPose(rear, 0));
-      expect(kiPose(rear, 9)).toEqual(kiPose(rear, 2));
+    for (let p = 0; p < 2; p += .02) {
+      const a = kiPose(p), b = kiPose(p + .02);
+      for (const k of ['spin', 'lean', 'step', 'squash', 'head'] as const) expect(Math.abs(b[k] - a[k]), `${k} ${p}`).toBeLessThan(.06);
+      for (const v of [b.armR, b.foreR, b.armL, b.foreL]) expect(Math.hypot(...v)).toBeGreaterThan(.1);
     }
+    expect(kiPose(-1)).toEqual(kiPose(0));
+    expect(kiPose(9)).toEqual(kiPose(2));
   });
-  it('앞사람은 오른손 하나로, 뒷사람은 두 손으로 내지르고 얼굴은 늘 앞을 본다', () => {
-    const lead = kiPose(false, 2), rear = kiPose(true, 2);
-    for (const v of [lead.armR, lead.foreR, rear.armR, rear.foreR, rear.armL, rear.foreL]) expect(forward(v)).toBeGreaterThan(.9);
-    expect(forward(lead.armL)).toBeLessThan(0);
-    for (const r of [false, true]) for (let p = 0; p <= 2; p += .1) { const { spin, head } = kiPose(r, p); expect(Math.abs(spin + head)).toBeLessThan(.2); }
+  it('두 손으로 내지르고 얼굴은 늘 앞을 본다', () => {
+    const push = kiPose(2);
+    for (const v of [push.armR, push.foreR, push.armL, push.foreL]) expect(forward(v)).toBeGreaterThan(.9);
+    for (let p = 0; p <= 2; p += .1) { const { spin, head } = kiPose(p); expect(Math.abs(spin + head)).toBeLessThan(.2); }
   });
 });

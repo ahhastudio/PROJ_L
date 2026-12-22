@@ -51,6 +51,8 @@ export class Stage {
   /** 잉크를 입히지 않는 화면 덧그림(ScreenFx) */
   overlay: THREE.Object3D | null = null;
   overlayCoversScene = false;
+  /** 화면을 다 덮은 덧그림 위에 제 카메라로 겹쳐 그리는 입체(2인 컷인 속의 빛줄기) */
+  inset: { scene: THREE.Scene; camera: THREE.Camera } | null = null;
   readonly combatLight = new CombatLight();
   readonly mood = new StageMood();
   /** 발사 장면을 찢고 비행을 드러내는 덮개 */
@@ -160,6 +162,14 @@ export class Stage {
     // 불투명한 합동기 컷 뒤에 가려진 들판은 그리지 않는다.
     if (scene === this.scene && this.overlay?.visible && this.overlayCoversScene) {
       this.renderer.render(this.overlay, this.camera);
+      if (this.inset) {
+        const auto = this.renderer.autoClear;
+        this.renderer.autoClear = false;
+        this.renderer.clearDepth();
+        this.renderer.render(this.inset.scene, this.inset.camera);
+        this.renderer.autoClear = auto;
+      }
+      this.tear.draw(this.renderer);
       return;
     }
     if (this.ink) this.ink.render(scene, this.camera, scene === this.scene ? this.overlay : null);

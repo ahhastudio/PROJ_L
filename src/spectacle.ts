@@ -10,6 +10,9 @@ export const MAX_TIER = 4;
 /** 3인 컷인 진행률. 왼쪽 동료, 오른쪽 동료, 주인공의 타격 순간을 카메라·동작·빛·소리가 공유한다. */
 export const TRIO_STRIKES = [.25, .5, .79] as const;
 
+/** 2인 컷인에서 앞 영웅이 손을 뒤로 당겼다가 끝까지 내지르는 구간(동작 진행). out에서 손바닥의 빛이 터진다. */
+export const DUO_THRUST = { pull: .745, push: .822, out: .854 } as const;
+
 /** 4인 컷인 안에서 공유하는 동작과 신수 전환 시점. */
 export const SQUAD_CUT = { eyes: .4, cry: .464, guardian: .70 } as const;
 
@@ -129,15 +132,16 @@ export function cutHug(count: number, act: number): number {
   return (1 - k) ** 3 * (1 + 3 * k * (1 - k));
 }
 
-/** 2인·3인: 마지막 폭발이 가운데부터 찢어지며 뒤의 발사 장면이 드러나기 시작하는 때(동작 진행). */
+/** 3인: 마지막 폭발이 가운데부터 찢어지며 뒤의 발사 장면이 드러나기 시작하는 때(동작 진행). 2인은 화면을 바꾸지 않고 컷인 속에서 그대로 쏜다. */
 export const BREAK_OPEN = .87;
-export const breaking = (count: number, act: number): boolean => (count === 2 || count === 3) && act >= BREAK_OPEN;
+export const breaking = (count: number, act: number): boolean => count === 3 && act >= BREAK_OPEN;
 
 /**
  * 컷인의 시간 흐름(실제 시간). 도는 동안 sim은 나아가지 않는다(timeScale 0) — 입력 상태와는 상관없다.
  * 조각 i는 stagger초씩 늦게 slideSeconds 동안 미끄러져 들어오고, 마지막 snapSeconds 동안 한꺼번에 빠져나간다.
  * skip(): 시작하고 skipAfter초가 지났으면 곧바로 빠져나가기(snapSeconds)로 넘어간다.
  * lead: 칸이 나오기 전에 세계 안에서 발동하는 시간(초). 그동안 t는 음수다. 발동 중에 건너뛰면 칸도 나오지 않는다.
+ * tail: 그림의 마지막 몇 초는 발사 박자가 이어받는다(2인). 그만큼 일찍 끝나고, 건너뛰면 곧바로 그 부분으로 넘어간다.
  */
 export class CutIn {
   private t = 0;
@@ -145,6 +149,7 @@ export class CutIn {
   private n = 0;
   private live = false;
   private lead = 0;
+  private tail = 0;
   /** skipAfter 전에 들어온 건너뛰기(버리지 않고 모아 둔다) */
   private skipQueued = false;
 
@@ -155,11 +160,11 @@ export class CutIn {
   get ignition(): number { return this.live && this.t < 0 ? clamp01(1 + this.t / this.lead) : 1; }
   /** 칸이 나온 때부터 흐른 시간(초, 발동 중에는 음수) */
   get elapsed(): number { return this.t; }
-  /** 전체 길이(초) */
-  get total(): number { return this.duration; }
+  /** 그림의 전체 길이(초, 발사 박자가 이어받는 부분까지) */
+  get total(): number { return this.duration + this.tail; }
   get remaining(): number { return this.live ? Math.max(0, this.duration - this.t) : 0; }
   /** 전체 진행 0..1 */
-  get progress(): number { return this.live ? clamp01(this.t / Math.max(1e-6, this.duration)) : 0; }
+  get progress(): number { return this.live ? clamp01(this.t / Math.max(1e-6, this.total)) : 0; }
   get count(): number { return this.n; }
   /** sim 시간 배율: 도는 동안 0 */
   get timeScale(): number { return this.live ? 0 : 1; }
@@ -169,9 +174,10 @@ export class CutIn {
     return clamp01(1 - (this.duration - this.t) / Math.max(1e-6, this.c.snapSeconds));
   }
 
-  start(seconds: number, count: number, lead = 0): void {
+  start(seconds: number, count: number, lead = 0, tail = 0): void {
     this.lead = Math.max(0, finite(lead));
-    this.duration = Math.max(this.c.snapSeconds, finite(seconds));
+    this.tail = Math.max(0, finite(tail));
+    this.duration = Math.max(this.c.snapSeconds, finite(seconds) - this.tail);
     this.n = Math.max(1, Math.floor(count));
     this.t = 0 - this.lead;
     this.live = true;
@@ -195,7 +201,7 @@ export class CutIn {
   skip(): void {
     if (!this.live) return;
     if (this.t + this.lead < this.c.skipAfter) { this.skipQueued = true; return; }
-    if (this.t < 0) { this.live = false; return; }
+    if (this.t < 0 || this.tail) { this.live = false; return; }
     this.duration = Math.min(this.duration, this.t + this.c.snapSeconds);
   }
 

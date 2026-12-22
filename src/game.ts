@@ -815,7 +815,7 @@ export class Game {
       const lock = castleAim({ ox: this.x, oy: this.y, bearing: this.viewBearing, pitch: firedPitch(this.pitch, this.data.balance.camera), chargeRatio: this.charge }, this.data.zones.demonLordAt);
       if (lock) { hud.teamName = 'Castle locked'; hud.onTarget = true; }
     }
-    if (this.spectacle.squadTransition || (this.spectacle.cutting && hasTeamCut(this.spectacle.cutIn.count))) {
+    if (this.spectacle.squadTransition || this.spectacle.shooting || (this.spectacle.cutting && hasTeamCut(this.spectacle.cutIn.count))) {
       hud.phase = 'hidden';
       if (this.run?.finalAim) hud.guardianCut = Math.min(1, this.spectacle.panelProgress);
     }
