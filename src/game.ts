@@ -37,6 +37,7 @@ import { StowGate, YardTally } from './barrage';
 import { STRIKE_AT } from './render/hero-pose';
 import { UnionCinema } from './render/union-cinema-view';
 import { unionPalette } from './render/union-fx';
+import { SOLO_HOLD, SOLO_STRIKE, SOLO_WHIP, SOLO_WIND, soloEye, soloFace, soloGust } from './solo-cinema';
 import { BEAM_AT, IGNITE_BURST, IGNITE_DIVE, IGNITE_GLARE, RELEASE_AFTER, assaultOf, coverSeconds, landAt } from './union-cinema';
 import { Blackout, FADE_OUT } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
@@ -681,6 +682,8 @@ export class Game {
     this.tick(dt);
     if (this.flow.mode !== 'tree' && !this.title && !this.worldMap.isOpen && !this.raidOrder && !this.intro) {
       if (!this.finale && !this.unlocks?.playing) { this.cinema.tear(dt); this.spectacle.beforeRender(dt); }
+      // 얼굴을 가까이 찍는 동안에는 무기 끝의 둥근 빛이 렌즈를 덮지 않게 한다
+      if (Number.isFinite(this.soloT)) this.party.hushTrails();
       this.stage.render(this.unlocks?.playing ? this.unlocks.scene : this.finale?.scene);
     }
     if (++this.frames === 3) window.__sceneReady = true;
@@ -1340,6 +1343,7 @@ export class Game {
     this.view.setField(this.fieldSeed(), p.landmarksDone);
     this.spectacle.reset();
     this.cinema.reset();
+    this.endSolo();
     this.refreshParty();
     this.effects.quiet = false;
     this.input.setTouchButtons({ fire: true, tree: true });
@@ -1374,6 +1378,7 @@ export class Game {
   /** 기술 모양의 폭을 지금 능력치로. */
   private applyShotWidths(): void {
     const { effects: fx, stats } = this;
+    fx.setGrowth(stats, this.data.classes, this.progress.levels);
     fx.setMight(stats, this.data.classes);
     fx.setSwordHalfWidth(stats.sword.halfWidth);
     fx.setPriestHalfWidth(stats.priest.halfWidth);
@@ -1441,7 +1446,6 @@ export class Game {
   }
 
   private refreshParty(): void {
-    this.effects.setLevels(this.progress.levels);
     this.blessingFx.setLevels(this.data.nodes, this.progress.levels);
     this.stats = this.partyStats();
     this.world.setRelics(ownedRelics(this.progress, this.data).map(r => r.id));
@@ -1507,9 +1511,15 @@ export class Game {
     this.strikeAt = held ? held.strike : full && union?.members.length === 2 ? BEAM_AT : STRIKE_AT;
     this.launchAt = held ? held.launch : this.strikeAt;
     const base = beatSeconds(this.spectacle.tier, this.data.balance.spectacle), beat = held ? held.launch + RELEASE_AFTER : union && full ? Math.min(base, this.strikeAt + RELEASE_AFTER) : base;
-    const soloRush = full && !union && (this.stats.main === 'archer' || this.stats.main === 'sword');
-    const hold = soloRush ? STRIKE_AT + (this.stats.main === 'archer' ? .075 : .15) : beat;
-    this.beat.start(squadRush ? Math.min(beat, STRIKE_AT + .13) : Math.min(beat, hold), union !== null);
+    // 혼자 가득 모아 쏘면 카메라가 용사 앞으로 휘돌아 들어가 내지르는 동작을 가까이 본다(solo-cinema.ts)
+    this.endSolo();
+    this.effects.clearFinish();
+    if (full && !union) {
+      this.soloT = 0;
+      this.strikeAt = this.launchAt = SOLO_STRIKE;
+      this.effects.solo.begin(this.stats.main, launch.ox, launch.oy, launch.bearing, this.effects.growthOf(this.stats.main), open.includes(this.stats.main) ? this.stats.union.spiritLevels : undefined);
+    }
+    this.beat.start(squadRush ? Math.min(beat, STRIKE_AT + .13) : full && !union ? SOLO_HOLD : beat, union !== null);
     this.party.setCharge(union ? 1 : 0, union?.members);
     this.effects.setBeasts(open, full, !union && full ? this.stats.main : undefined, this.stats.union.spiritLevels);
     this.beastShot = -1;
@@ -1577,6 +1587,8 @@ export class Game {
     // 컷인·신수 연출 건너뛰기(발사 입력의 누르기만 읽는다: 입력 상태는 그대로)
     const skip = s.firePressed || this.cutTap;
     if (skip) { this.sounds.skipCut(); this.spectacle.skip(); this.effects.skipBeasts(); }
+    // 혼자 쏘는 발사도 누르면 곧바로 내지르고 기술을 쫓아간다
+    if (skip && this.soloT < SOLO_WHIP) { this.soloT = SOLO_WHIP; this.launchAt = 0; this.beat.elapsed = Math.max(this.beat.elapsed, SOLO_HOLD); }
     this.cutTap = false;
     const wasCut = this.spectacle.cutting, before = this.spectacle.ignition;
     // 컷인 동안 0, 큰 처치 멈춤 동안 느리게: sim 고정 단계와 이펙트가 이 시간으로 간다(실제 시간 기록은 그대로)
@@ -1607,7 +1619,8 @@ export class Game {
     if (this.beat.update(dt, wasCut)) {
       const tune = this.data.balance.spectacle;
       const len = beatSeconds(this.spectacle.tier, tune);
-      this.party.volley((i) => volleyDelay(i, len, tune), follow || !!sim.union);
+      const wind = Number.isFinite(this.soloT) ? SOLO_WIND : 0;
+      this.party.volley((i) => wind + volleyDelay(i, len, tune), follow || !!sim.union);
       if (sim.union && r.launch.chargeRatio >= 1 && !this.spectacle.squadTransition) this.audio.play('rush', .5, 1.2);
     }
     r.realElapsed += dt;
@@ -1673,6 +1686,7 @@ export class Game {
       this.cinema.dusk(dt, r.leadWx, r.leadWy, r.leadH, beast ? this.poseEye.length() : 12, !beast ? 0 : four ? SQUAD_NIGHT : beast.beasts.length * SOLO_SECONDS, four ? SQUAD_DAWN : undefined);
       if (four) this.cinema.fuse((beast.seconds - SQUAD_FIRE) / SQUAD_RATE);
     }
+    this.soloFrame(r, dt);
     this.spectacle.run(dt, speed, follow && !sim.finished, this.effects.chainLevel, holdYard, beast?.seconds, beast?.pack);
     if (staged) this.rig.rumble = this.cinema.rumble;
     if (!follow) return;
@@ -1684,6 +1698,48 @@ export class Game {
       if (r.linger >= linger - FADE_OUT && !this.endsStory(r) && !this.bestAhead(r)) this.blackout.close();
       if (r.linger >= linger) this.endRun();
     }
+  }
+
+  /** 혼자 가득 모아 쏜 뒤 흐른 실제 시간(초). 연출이 없으면 Infinity */
+  private soloT = Infinity;
+  private readonly soloTip = { wx: 0, wy: 0, h: 0 };
+
+  /** 혼자 쏘는 발사 1초: 근접 선회, 표정, 바람, 무기에 모이는 기운과 일어서는 신수. 구도는 마당·추적 카메라 위에 얹는다. */
+  private soloFrame(r: RunState, dt: number): void {
+    if (!Number.isFinite(this.soloT)) return;
+    const t = this.soloT, main = r.stats.main, { solo } = this.effects;
+    const eye = soloEye(t, main);
+    if (!eye) { this.endSolo(); return; }
+    this.rig.setSolo(eye, r.launch.ox, r.launch.oy, r.launch.bearing);
+    this.party.setAlone(true);
+    this.party.setExpression([main], soloFace(t), t);
+    this.party.setWind([main], soloGust(t), t, this.effects.soloKi(main));
+    solo.update(t - Math.min(solo.t, t), this.effects.now, this.party.weaponTip(main, this.soloTip) ? this.soloTip : undefined);
+    const passed = (at: number): boolean => t >= at && t - dt < at;
+    const beast = r.stats.union.spirits?.includes(main);
+    if (beast && passed(.03)) this.audio.play('assemble', .34, 1.15);
+    if (beast && passed(.2)) this.audio.play('roar', .3, { sword: .95, archer: .8, mage: 1.35, priest: .7 }[main]);
+    if (passed(SOLO_STRIKE)) this.rig.shake(.42);
+    this.soloT += dt;
+  }
+
+  /** 혼자 쏜 공격이 다한 순간: 잠깐 멈칫하고 화면이 튀며 직업마다 다른 소리로 터진다. */
+  private soloEnding(r: RunState, cls: ClassId): void {
+    this.spectacle.hitStop(.05);
+    this.rig.shake(.5);
+    this.rig.kick(6, 7);
+    if (cls === 'sword') { this.audio.play('slice', .5, .72); this.audio.play('stone', .4, 1.5); }
+    else if (cls === 'archer') { this.audio.play('blast', .46, 1.45); this.audio.play('pulse', .36, 1.5); }
+    else this.audio.play('blast', .6, .74);
+    if (r.stats.union.spirits?.includes(cls)) this.audio.play('roar', .34, { sword: .85, archer: .7, mage: 1.2, priest: .6 }[cls]);
+  }
+  private endSolo(): void {
+    this.soloT = Infinity;
+    this.rig.setSolo(null);
+    this.effects.solo.reset();
+    this.party.setAlone(false);
+    this.party.setExpression([this.party.main], null);
+    this.party.setWind([this.party.main], 0);
   }
 
   /** 합동기의 발동·발사·명중 가운데 하나를 찍고 있으면 카메라를 정하고 true. 비행은 원래 추적 카메라가 맡는다. */
@@ -1825,7 +1881,10 @@ export class Game {
         r.endCls = e.reason === 'sky' ? null : p.cls;
       }
     }
-    if (e.type === 'finished' && r.endCls && !(r === this.run && this.cinema.struck)) this.effects.finale(r.leadWx, r.leadWy, r.leadH, r.endCls, chaseView(r.speed).back / 13);
+    if (e.type === 'finished' && r.endCls && !(r === this.run && this.cinema.struck) && (r === this.run || r.endCls === 'union')) {
+      this.effects.finale(r.leadWx, r.leadWy, r.leadH, r.endCls, chaseView(r.speed).back / 13, r.launch.bearing);
+      if (r.endCls !== 'union') this.soloEnding(r, r.endCls);
+    }
     if (e.type === 'gems') {
       r.gold += e.gold;
       this.goldRate.add(r.stats.main, e.gold);
@@ -2020,6 +2079,7 @@ export class Game {
     this.run = null;
     this.beat.cancel();
     this.cinema.reset();
+    this.endSolo();
     this.effects.sync([]);
     this.cutTap = false;
     this.enterYardField();
@@ -2831,6 +2891,7 @@ export class Game {
     this.input.suspend();
     this.spectacle.reset();
     this.cinema.reset();
+    this.endSolo();
     this.sounds.frame(0, 0, true);
     this.finale = new Finale(won, this.stage, this.world, this.party, this.data, this.audio, this.uiRoot,
       this.effects.lastShot(r.sim.union ? 'union' : r.stats.main), this.stats.union.beasts ?? [], this.opts.touch || this.usingTouch, this.options.shake);

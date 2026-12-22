@@ -37,7 +37,6 @@ export class SpectacleView implements ImpactSink {
   private readonly panels: (ClassId | undefined)[] = [];
   private bridge = false;
   private bridgeTime = 0;
-  private soloProgress = 1;
   private reveal = 0;
   private livePack?: BeastPack;
   /** 만충 2인: 컷인을 걷지 않고 발사 박자 동안에도 붙들어, 앞 영웅이 그 자리에서 쏜다 */
@@ -177,7 +176,6 @@ export class SpectacleView implements ImpactSink {
     this.cutRenderer.spiritLevels = levels;
     this.panels.length = 0;
     this.cast.length = 0;
-    this.soloProgress = 1;
     this.bridgeTime = this.holdTime = this.reveal = 0;
     this.hold = false;
     this.bridge = false;
@@ -221,18 +219,6 @@ export class SpectacleView implements ImpactSink {
       return true;
     }
     // 혼자 만충한 경우 발사 박자 안에서만 신수를 띄운다. 합동기처럼 전투를 멈추지 않는다.
-    const main = this.party.main;
-    if (ratio >= 1 && !union.length && open.includes(main) && this.cutRenderer.guardiansReady) {
-      const hero = this.party.members.find(m => m.cls === main && m.visible && !m.cleaning);
-      if (hero) {
-        this.soloProgress = 0;
-        this.cast.push(main);
-        this.panels.push(main);
-        this.cutObjects.push(hero.actor.object);
-        this.screen.state.cutColors[0].set(this.t.colors[main]);
-        srgbColor(GUARDIANS[main][1], this.screen.state.squadLight[0]);
-      }
-    }
     // 연타로 마당의 동시 발사 한도를 넘어도 만충 섬광은 내지 않는다.
     if (ratio >= 1) this.kick();
     return false;
@@ -242,7 +228,6 @@ export class SpectacleView implements ImpactSink {
   skip(): void {
     this.debugFreezeCut = -1;          // 스크린샷용 붙잡기도 풀어 건너뛰기가 실제로 끝나게
     this.bridge = false;
-    this.soloProgress = 1;
     this.cutIn.skip();
   }
 
@@ -302,9 +287,6 @@ export class SpectacleView implements ImpactSink {
       this.reveal = holdingYard ? 0 : THREE.MathUtils.smoothstep(beastAge ?? 1, 0, this.panels.filter(Boolean).length === 4 ? .44 : .38);
       this.bridge = this.reveal < 1;
     }
-    if (this.soloProgress < 1) {
-      this.soloProgress = holdingYard ? Math.min(1, this.soloProgress + dt / beatSeconds(this.tierValue, this.t)) : 1;
-    }
     this.updateCutState();
     this.decayFlash(dt);
   }
@@ -327,7 +309,6 @@ export class SpectacleView implements ImpactSink {
   reset(): void {
     if (this.cutIn.active) this.endCut();
     this.bridge = this.hold = false;
-    this.soloProgress = 1;
     this.cutIn.cancel();
     this.hitStopper.reset();
     this.held = 0;
@@ -340,9 +321,8 @@ export class SpectacleView implements ImpactSink {
   beforeRender(dt: number): void {
     this.avgDt += (dt - this.avgDt) * 0.1;
     this.frameNo++;
-    const solo = this.soloProgress < 1 && this.screen.state.cutCount === 1;
     const { shooting } = this;
-    if (solo || this.cutIn.active || this.bridge || shooting) this.stage.resize();
+    if (this.cutIn.active || this.bridge || shooting) this.stage.resize();
     const s = this.screen.state;
     // 흑백 컷 위에 대표 색이 얹히면 흑백으로 읽히지 않는다
     if (this.stage.mood.inked) {
@@ -358,11 +338,11 @@ export class SpectacleView implements ImpactSink {
     // 느린 기기에서도 세 번의 타격과 이탈 동작은 생략하지 않는다.
     const pushing = trio && TRIO_STRIKES.some(hit => t >= hit - .09 && t < hit + .13);
     const redraw = !slow || squad || pushing || shooting || this.screen.state.hug > 0 || (this.frameNo & 1) === 0 || this.firstCutFrame;
-    if (solo || (this.ignition === null && (this.cutIn.active || this.bridge || shooting) && redraw)) {
+    if (this.ignition === null && (this.cutIn.active || this.bridge || shooting) && redraw) {
       this.firstCutFrame = false;
       try {
-        const at = solo ? this.soloProgress : Math.min(1, this.panelProgress);
-        cutFrames(this.screen.frames,activeBoard,this.cast,this.stage.camera.aspect<1,at*1000,this.panels,solo || t>=GUARDIAN_ENTRY);
+        const at = Math.min(1, this.panelProgress);
+        cutFrames(this.screen.frames,activeBoard,this.cast,this.stage.camera.aspect<1,at*1000,this.panels,t>=GUARDIAN_ENTRY);
         const lead = this.screen.state.hug > 0 ? this.cutActors[this.screen.state.lead] : undefined;
         if (lead) this.cutRenderer.mark(lead.object);
         this.cutActors.forEach((a, i) => a.setCutPose?.(t, i, this.cutActors.length, this.panelSeconds, this.screen.state.lead));
@@ -415,12 +395,6 @@ export class SpectacleView implements ImpactSink {
     s.cutPunch.set(1, 0, 0);
     s.hug = 0;
     s.lead = -1;
-    if (this.soloProgress < 1) {
-      s.cutCount = 1;
-      s.cutProgress = this.soloProgress;
-      s.cutOut = 0;
-      return;
-    }
     if ((!this.cutIn.active && !this.bridge && !this.shooting) || this.ignition !== null) { s.cutCount = 0; return; }
     s.cutCount = this.cutIn.count;
     s.cutProgress = cutActProgress(s.cutCount, this.panelProgress);

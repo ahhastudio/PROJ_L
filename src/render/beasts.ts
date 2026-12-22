@@ -76,7 +76,7 @@ const FRAGMENT = `
 #ifdef BLESSING
 uniform float uOpacity;
 #endif
-uniform float uFlight; uniform float uSweep; uniform float uLevel; uniform vec3 uEye; uniform vec3 uBody; uniform vec3 uAccent; uniform vec3 uGlow; uniform float uLight; uniform float uTime; uniform float uHull;
+uniform float uFlight; uniform float uSweep; uniform float uLevel; uniform float uVivid; uniform vec3 uEye; uniform vec3 uBody; uniform vec3 uAccent; uniform vec3 uGlow; uniform float uLight; uniform float uTime; uniform float uHull;
 varying float vAccent; varying vec3 vN; varying vec3 vView; varying vec3 vP;
 float n3(vec3 p) { return fract(sin(dot(floor(p), vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 void main() {
@@ -99,7 +99,8 @@ void main() {
   if (pigment == 8.) c = mix(ink,uBody,.24);
   if (pigment == 9.) c = uGlow;
   float lit = dot(n, normalize(vec3(.28,.82,.48)));
-  float spirit = 1.-smoothstep(1.,4.,uLevel);
+  // 기술에 깃들어 싸울 때(uVivid)는 어린 신수도 제 색이 또렷하다
+  float spirit = (1.-smoothstep(1.,4.,uLevel)) * (1.-uVivid);
   vec3 ether = mix(uBody,uGlow,.32);
   float rim = pow(1. - facing, 2.4);
   c *= lit > .34 ? 1. : lit > -.12 ? .8 : .49;
@@ -146,7 +147,7 @@ export function tortoiseSpirit() {
     uniforms: {
       uBody: { value: new THREE.Color(look.body) }, uAccent: { value: new THREE.Color(look.accent) },
       uGlow: { value: new THREE.Color(0x67ffeb) }, uEye: { value: new THREE.Color(0x19ffb4) },
-      uLevel: { value: 5 }, uOpacity: { value: 0 }, uFlight: { value: .85 }, uSweep: { value: 0 },
+      uLevel: { value: 5 }, uVivid: { value: 0 }, uOpacity: { value: 0 }, uFlight: { value: .85 }, uSweep: { value: 0 },
       uTime: { value: 0 }, uLight: { value: 0 }, uExpand: { value: 0 }, uHull: { value: 0 },
     },
   });
@@ -321,7 +322,7 @@ export class BeastPack {
         const u = {
           uBody: { value: new THREE.Color(look.body) }, uAccent: { value: new THREE.Color(look.accent) }, uGlow: { value: new THREE.Color(look.glow) },
           uLevel: { value: 5 }, uEye: { value: new THREE.Color({ sword: 0x28daff, archer: 0xffbc20, mage: 0xffc229, priest: 0x19ffb4 }[cls]) },
-          uFlight: { value: 0 }, uSweep: { value: 1 }, uLight: { value: 0 }, uTime: { value: 0 }, uExpand: { value: expand }, uHull: { value: hull },
+          uVivid: { value: 0 }, uFlight: { value: 0 }, uSweep: { value: 1 }, uLight: { value: 0 }, uTime: { value: 0 }, uExpand: { value: expand }, uHull: { value: hull },
         };
         uniforms.push(u);
         return new THREE.ShaderMaterial({
@@ -387,8 +388,11 @@ export class BeastPack {
     b.mantle.material.uniforms.uEnergy.value = intensity;
   }
 
-  /** 단독 추격의 활공 자세. 기술과의 거리와 합류 시점은 SpiritFusion이 정한다. */
-  flank(time: number, amount: number, sweep = 1, energy = 1, surge = 0): void {
+  /**
+   * 혼자 쏘는 공격을 따르는 자세. 자리와 크기는 부르는 쪽(SpiritFusion·SoloLaunch·SoloFinish)이 정한다.
+   * alive: 활공 자세에서 벗어나 달리고 날갯짓하는 빠르기(0이면 자세를 붙잡는다), melt: 빛으로 풀린 정도 0..1.
+   */
+  flank(time: number, amount: number, sweep = 1, energy = 1, surge = 0, alive = 0, melt = 1 - amount): void {
     this.splash.visible = false;
     this.group.visible = this.open.length > 0;
     if (!this.group.visible) return;
@@ -399,7 +403,7 @@ export class BeastPack {
       // 비행 축은 흔들지 않고 광채와 잔상으로 가속을 표현한다.
       const size = (air ? .65 : .84) * amount;
       const baseline = cls === 'priest' ? .83 : air ? .97 : -.24;
-      const pose = FLIGHT_POSE[cls] + (air ? .057 * Math.sin(time * 5.2) : 0);
+      const pose = alive > 0 ? FLIGHT_POSE[cls] + time * alive : FLIGHT_POSE[cls] + (air ? .057 * Math.sin(time * 5.2) : 0);
       b.holder.position.set(0, baseline * amount, -.62 * amount);
       b.holder.rotation.set(0, 0, 0);
       b.body.visible = true;
@@ -407,14 +411,18 @@ export class BeastPack {
       b.aura.visible = true;
       b.aura.position.y = air ? 0 : size * 1.4;
       b.aura.scale.setScalar(size * (5.3 + 2*surge));
-      b.aura.material.opacity = (.23 + .15*energy + .24*surge) * amount;
+      // 기술에 깃들어 달리는 동안에는 몸이 빛에 묻히지 않게 뒤광을 줄인다
+      b.aura.material.opacity = (.23 + .15*energy + .24*surge) * amount * (alive > 0 ? .34 : 1);
       for (const u of b.uniforms) {
-        u.uFlight.value = .42 + .31*energy + .27*surge;
-        u.uLight.value = .94 * (1 - amount);
+        u.uVivid.value = alive > 0 ? .8 : 0;
+        u.uFlight.value = (.42 + .31*energy + .27*surge) * (alive > 0 ? (cls === 'sword' ? .3 : .55) : 1);
+        u.uLight.value = .94 * melt;
         u.uSweep.value = sweep;
         u.uTime.value = pose;
       }
       this.stream(b, cls, amount, .48 + .16*surge, .48 + .36*energy + .16*surge);
+      // 살아 움직이는 몸은 획을 두르지 않는다: 크게 확대하면 띠가 화면을 덮는다
+      if (alive > 0) b.mantle!.visible = b.trail!.visible = false;
     }
   }
 

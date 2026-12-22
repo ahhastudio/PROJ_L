@@ -258,77 +258,6 @@ void main() {
   return mesh;
 }
 
-/** 비행용 화염탄. -Z의 둥근 머리에서 +Z로 좁아지는 입체 심과 뒤로 찢어지는 다섯 줄기. */
-export function makeFlyingFire(): { core: THREE.Mesh; tail: THREE.Mesh } {
-  const profile: THREE.Vector2[] = [];
-  for (let i = 0; i <= 12; i++) {
-    const a = i / 12 * Math.PI / 2;
-    profile.push(new THREE.Vector2(Math.sin(a), -Math.cos(a) * 1.15));
-  }
-  for (let i = 1; i <= 14; i++) {
-    const t = i / 14;
-    profile.push(new THREE.Vector2(Math.cos(t * Math.PI / 2), t * 2.45));
-  }
-  const core = painted(new THREE.LatheGeometry(profile, 32).rotateX(Math.PI / 2), FIRE, 2, /* glsl */ `
-  float face = abs(dot(normalize(vN),normalize(vV)));
-  vec3 dir = normalize(vP);
-  float time = floor(uTime*24.)/24.;
-  vec3 field = vec3(dir.xy*3.6,vP.z*1.5-time*6.);
-  float swirl = fbm(field + 1.65*n3(field*.64+time));
-  float heat = face*.65 + swirl*.94 - .085*max(vP.z,0.);
-  vec3 col = heat>1.02 ? vec3(1.,.96,.57) : heat>.84 ? uHot :
-             heat>.63 ? uWarm : heat>.42 ? uDeep : uInk;
-  float crack = abs(swirl-.48);
-  if(crack < .047 && heat<1.04) col = mix(uWarm,uHot,.7);
-  if(face<.2) col = mix(uDeep,uHot,smoothstep(.28,.6,swirl));
-  gl_FragColor = vec4(col,1.);`, /* glsl */ `
-  float time = floor(uTime*24.)/24.;
-  float boil = n3(vec3(position.xy*3.2,position.z*1.65-time*8.));
-  q.xy *= 1.04 + .32*(boil-.5);
-  q.z += (boil-.5)*.23;`);
-  (core.material as THREE.ShaderMaterial).side = THREE.FrontSide;
-  // 등 뒤에서도 심과 양옆의 불길이 따로 읽히도록 폭과 길이가 다른 곡면 띠를 한 번에 그린다.
-  const pos: number[] = [], uv: number[] = [], index: number[] = [];
-  const strands = [
-    // 옆, 높이, 뒤로 뻗은 길이, 반폭, 기울기
-    [0, -.22, 7.9, .89, 0], [-.75, .22, 5.8, .5, .58], [.74, .1, 6.7, .46, -.48],
-    [-.54, -.4, 4.6, .42, -.75], [.46, -.23, 5.25, .39, .83],
-  ];
-  strands.forEach(([x, y, length, width, tilt], strand) => {
-    for (let j = 0; j <= 20; j++) {
-      const t = j / 20, base = pos.length / 3;
-      const wave = Math.sin(t * 8 + strand * 2.8) * t;
-      for (const sign of [-1, 1]) {
-        const w = sign * width * (1 - t * .75);
-        pos.push(x * (1 + t * .54) + .28 * wave + w, y + .22 * wave + tilt * w, t * length);
-        uv.push(sign, t);
-      }
-      if (j > 0) index.push(base - 2, base - 1, base, base, base - 1, base + 1);
-    }
-  });
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.setIndex(index);
-  geo.computeVertexNormals();
-  const tail = painted(geo, FIRE, 1, /* glsl */ `
-  float t = vUv.y;
-  float flow = vP.z*1.3-uTime*12.;
-  float tear = n3(vec3(vP.xy*2.7,flow));
-  float x = abs(vUv.x + t*.29*sin(flow*.9+vP.x*3.));
-  float edge = x+.43*t+(.48-tear)*(.68+t);
-  if (edge > 1. || t > .67+.37*tear) discard;
-  vec3 col = edge<.18 ? uHot : edge<.49 ? uWarm : edge<.84 ? uDeep : mix(uDeep,uInk,.48);
-  float alpha = 1.-smoothstep(.26+.29*uEnergy,.53+.47*uEnergy,t);
-  gl_FragColor = vec4(col,alpha);`, /* glsl */ `
-  float sweep = position.z*1.9-uTime*15.;
-  q.xy += vec2(.14*sin(sweep),.085*cos(sweep*.76))*uv.y;
-  q.z += .33*sin(sweep*.6+position.x*1.5)*uv.y;
-  q.xy *= 1.15 + .55*sin(uv.y*3.14159);`);
-  return { core, tail };
-}
-
-
 /** 뒤로 흐르는 잔광. 빛의 심 양쪽에 가느다란 획이 갈라져 나가며 끊긴다. */
 export function makeWake(c: FxColors, width: number, length: number): THREE.Mesh {
   const geo = new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2).translate(0, 0, length / 2);
@@ -347,30 +276,6 @@ export function makeWake(c: FxColors, width: number, length: number): THREE.Mesh
     a *= 0.8;
   }
   gl_FragColor = vec4(col, a);`);
-}
-
-/** 빛의 화살 한 발. 뾰족한 날, 안쪽의 청백색 면과 두꺼운 먹선. */
-export function makeArrowhead(): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(1.37, 5.8).translate(0, -2.9, 0).rotateX(-Math.PI / 2);
-  return painted(geo, ARROW, 4, /* glsl */ `
-  float t = 1.-vUv.y, x = abs(2.*vUv.x-1.);
-  float edge = min(t*1.1-x, .52+.36*x-t);
-  float d = max(edge, .14*min(1.,t*3.)*(1.-.38*t)-x);
-  if (d<-.046) discard;
-  vec3 col = d<0. ? uInk : d<.056 ? uDeep : d<.13 ? uWarm : uHot;
-  if (edge>.115 && t>.42 && x>.13) col = vUv.x>.5 ? uDeep : uWarm;
-  if (x<.073 || t<.27) col = vec3(1.);
-  if (x>1.13*t) discard;
-  gl_FragColor=vec4(col,1.-smoothstep(.84,1.,t));`, /* glsl */ `
-  // 촉과 축은 실제 진행선에 둔다. 양쪽 날만 화면에 투영된 진행선의 수직 방향으로 벌려
-  // 비스듬한 카메라에서도 날의 비대칭 때문에 다른 각도를 가리키지 않게 한다.
-  mat3 basis = mat3(modelViewMatrix);
-  vec3 tip = modelViewMatrix[3].xyz;
-  vec3 back = basis[2];
-  vec2 tangent = back.xy*(-tip.z) + tip.xy*back.z;
-  vec2 lateral = length(tangent) > .00001 ? normalize(vec2(-tangent.y, tangent.x)) : vec2(1.,0.);
-  q = vec3(0.,0.,position.z) + inverse(basis) * vec3(lateral * (position.x * length(basis[0])),0.);
-  `);
 }
 
 /** 화살촉 안에서 압축된 방전. 여덟 갈래가 각자 다른 시점에 분기해 뒤쪽으로 끌린다. */
@@ -718,58 +623,12 @@ export function shapeTexture(shape: FxShape): THREE.Texture {
   return t;
 }
 
-// 한 쌍씩 좌우로 뻗는 입체 붓획. 가장자리의 깨진 테두리와 흰 심을 같은 메시로 그린다.
-// 비행은 매 프레임 갱신하고 전광의 꺾인 꼭짓점만 초당 16번 바꾼다.
-const currents = {
-  sword: /* glsl */ `
-    float x = .02 + .98*t;
-    float rise = sin(t*3.14159);
-    float z = 2.12*x*x;
-    if (lane < 3.) {
-      // 뒤로 솟구쳤다가 찢어지며 넘어가는 파도. 뿌리는 칼날에 붙인다.
-      float u = .5*lane;
-      float feather = sin(t*11. + phase + lane)*.12;
-      float width = (.36-.13*u)*tip;
-      q.x = side*(x*(1.+.17*age) + .014*edge*tip);
-      q.y = .05 + rise*(.13+age*(.62+1.3*u)) + width*edge;
-      q.z = z + .35 + age*(1.6+2.7*u) + (u+feather)*rise - width*edge;
-    } else if (lane < 5.) {
-      float arc = (lane-3.)*.38;
-      q.x = side * (.05 + t*(.99+.09*arc));
-      q.y = .14 + tip*(.48+arc+zig*.34) + edge*tip*.105;
-      q.z = z + .38 + tip*(1.12 + arc + zig*.64) - edge*tip*.14;
-    } else {
-      // 길이와 폭이 다른 날 끝 파편. 양옆으로 살짝 벌어지며 뒤로 빠진다.
-      float a = fract(lane*.618+side*.31);
-      q.x = side*(.13+.81*a+t*.18+age*.13+edge*tip*.022);
-      q.y = .07+tip*(.12+.22*a)+age*(.25+1.4*a)+edge*tip*.09;
-      q.z = 1.9*a*a+age*4.2+t*(1.3+3.1*a);
-    }`,
-  mage: /* glsl */ `
-    // 화염구의 중심을 비워 둔 뒤 바깥으로 불꽃의 갈래를 내고 뒤쪽으로 잡아당긴다.
-    float a = lane*1.9+side*1.57+t*3.45-phase*.72;
-    if (lane < 3.) {
-      float r = (.96+.94*tip+.22*age) * (1.-.28*t)+edge*tip*.27;
-      q = vec3(cos(a)*r, .66*sin(a)*r+.44*t, -.96+age*1.4+t*(4.6+lane));
-    } else if (lane < 6.) {
-      float n = lane-3.;
-      float fringe = edge*tip*(.33-.055*n);
-      float bend = .52*sin(phase*.73+t*3.6+n)*t;
-      q.x = side * (.52+.54*tip+(.25+.22*n)*t+fringe) + bend;
-      q.y = (.24+.38*n)*tip + .47*sin(a*1.6)*t+.26*t-fringe;
-      q.z = .1 + age*1.3 + t*(7.4-1.37*n) + .17*tip*zig;
-    } else {
-      float h = fract(lane*.37+side*.12);
-      float r = 1.1+age*(.56+h)+.072*tip*edge;
-      q = vec3(side*r*(.55+h), sin(lane*41.)*.6 + age*1.46 + tip*edge*.075,
-               -.58+age*5.9+t*(.44+1.45*h));
-    }`,
-  priest: /* glsl */ `
+// 성직자의 물결에서 한 쌍씩 좌우로 뻗는 입체 붓획. 가장자리의 깨진 테두리와 흰 심을 같은 메시로 그린다.
+const PRIEST_CURRENT = /* glsl */ `
     float u = .26+.19*lane;
     q.x = side*(u + t*.18 + age*.22 + edge*.022*tip);
     q.y = 1.4 + .64*u + (1.18-.17*lane)*sin(2.74*t) + age*.49 - edge*tip*.107;
-    q.z = u*u*1.4 + t*(3.88-.35*lane) + age*3.55;`,
-};
+    q.z = u*u*1.4 + t*(3.88-.35*lane) + age*3.55;`;
 
 function brushGeometry(strips = 8): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
@@ -786,88 +645,6 @@ function brushGeometry(strips = 8): THREE.BufferGeometry {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   return geo;
-}
-
-/** 발사체 한 개에 붙는 잔상과 문양. 각 단계는 한 번에 그리며 피격 판정에는 참여하지 않는다. */
-export function attackOrnaments(cls: 'sword' | 'archer' | 'mage') {
-  const palette = cls === 'sword' ? ICE_BLADE : cls === 'mage' ? FIRE : ARROW;
-  const strokes = (count: number, motion: string, body = /* glsl */ `
-    float d = abs(vUv.y*2.-1.);
-    vec3 color = d<.32 ? vec3(1.) : d<.66 ? uWarm : d<.87 ? uDeep : uInk;
-    gl_FragColor = vec4(color, .94*(1.-smoothstep(.88,1.,vUv.x)));`) => {
-    const m = painted(brushGeometry(count), palette, 5, body, /* glsl */ `
-      float id = position.z, t = uv.x, edge = uv.y*2.-1.;
-      float side = mod(id,2.)*2.-1.;
-      float taper = max(0.,sin(t*3.14159));
-      ${motion}`);
-    m.frustumCulled = false;
-    return m;
-  };
-  const group = new THREE.Group();
-  if (cls === 'sword') {
-    // 본체 뒤를 따라오는 가느다란 두 번째 날과 그 사이에서 부서지는 얼음 조각.
-    group.add(strokes(2, `
-      float x = 2.*t-1., arch = 1.-x*x;
-      float w = (id<.5 ? .42 : .12)*arch;
-      q = vec3(x*(.91-.14*id), .12+.16*arch-.12*edge*arch,
-        2.14+1.43*x*x+.68*id+.12*sin(uTime*6.)+edge*w);`, `
-      float d = abs(2.*vUv.y-1.);
-      float glint = 1.-smoothstep(.0,.19,abs(abs(2.*vUv.x-1.)-fract(uTime*2.5)));
-      vec3 col = d>.86 ? uInk : d>.64 ? uDeep : d>.22 ? uWarm : uHot;
-      gl_FragColor = vec4(mix(col,vec3(1.),glint),vP.z<.5 ? .96 : .58);`),
-      strokes(16, `
-      float lane = floor(id*.5);
-      float age = fract(uTime*1.65+lane*.618);
-      float x = .11+.21*mod(lane,4.);
-      float j = h31(vec3(floor(t*5.),id,floor(age*3.)))-.5;
-      bool shard = lane>=4.;
-      float w = sin(age*3.14159)*(shard ? 2.45*(1.-abs(2.*t-1.)) : taper);
-      if (shard) { j=0.; t*=.44; x+=.055; }
-      q = vec3(side*(x+.17*t+.16*j*taper)+edge*.057*w,
-        .09+t*(.31+.76*age)+j*.42*taper,
-        1.74*x*x+.82+age*2.65+t*(1.88+1.85*age)+edge*w*.16);`, `
-      float d = abs(2.*vUv.y-1.);
-      vec3 col = d<.31 ? uHot : d<.62 ? vec3(.08,.88,1.) : vec3(.012,.017,.14);
-      if(vP.z>=8.) col=d>.83 ? uDeep : vUv.y>.5 ? uWarm : uHot;
-      gl_FragColor = vec4(col,.96);`));
-  } else if (cls === 'archer') {
-    // 화살촉의 회전축을 공유하는 전류. 바깥 가지도 중심 화살 한 발에만 붙는다.
-    group.add(strokes(2, `
-      float a = t*7.6-uTime*6.;
-      float j = h31(vec3(floor(t*18.),id,floor(uTime*13.)))-.5;
-      float r = side*(.76+.35*j)*pow(taper,.48);
-      q = vec3(cos(a)*r, sin(a)*r, .14+6.8*t);
-      q.xy += vec2(cos(a),sin(a))*edge*.115*taper;`),
-      strokes(6, `
-      float lane = floor(id*.5);
-      float stepId = floor(t*12.);
-      float noise = h31(vec3(stepId,id,floor(uTime*11.)))-.5;
-      float fork = lane<.5 ? 1. : lane<1.5 ? .64 : .44;
-      float r = (1.44+noise*.79)*pow(taper,.6);
-      float x = r*(lane<1.5 ? 1. : .38);
-      float y = lane<.5 ? noise*.41 : r*(lane<1.5 ? -.45 : .65);
-      q = vec3(side*x+edge*(.09+.06*fork)*taper, y+edge*.07*taper,
-        .41+lane*.94+t*7.1*fork);`, `
-      float d=abs(2.*vUv.y-1.);
-      vec3 col=d<.35 ? vec3(1.) : d<.7 ? vec3(.25,.92,1.) : vec3(.14,.035,.98);
-      gl_FragColor=vec4(col,.98);`));
-  } else {
-    // 비스듬한 화염 궤도와 백열핵. 추적 시점과 마당 시점 양쪽에서 고리 안쪽이 보이게 기울인다.
-    group.add(strokes(3, `
-      float a = 2.0944*id + uTime*4.5 + t*1.96;
-      float r = 1.96+.105*sin(a*6.-uTime*10.)+edge*.29*taper;
-      q = vec3(cos(a)*r, sin(a)*r*.77, .18-sin(a)*r*.64);
-      q.xy = mat2(.91,.414,-.414,.91)*q.xy;`, `
-      float d=abs(2.*vUv.y-1.);
-      gl_FragColor = vec4(d<.29 ? vec3(1.,1.,.81) : d<.63 ? uWarm : d<.85 ? uDeep : uInk,.98);`),
-      painted(new THREE.SphereGeometry(1.31,48,24), FIRE, 4, `
-        float heat=abs(dot(normalize(vN),normalize(vV)))+.19*(n3(vP*4.+uTime*2.)-.5);
-        vec3 col=heat>.72 ? vec3(1.,1.,.91) : heat>.52 ? uHot : heat>.30 ? uWarm : uDeep;
-        gl_FragColor=vec4(col,.99);`, `
-        float a=atan(position.y,position.x+.0001);
-        q *= 1.+.24*pow(max(0.,cos(12.*a-uTime*5.)),4.)+.035*sin(uTime*9.);`));
-  }
-  return group;
 }
 
 /** 시간차를 두고 치솟는 화염과 지면을 긁는 불티를 한 번에 그린다. */
@@ -919,30 +696,20 @@ void main() {
   return mesh;
 }
 
-export function makeCurrent(cls: keyof typeof currents): THREE.Mesh {
-  const geo = brushGeometry(({ sword: 22, mage: 24, priest: 8 })[cls]);
-  const palette = { sword: ICE_BLADE, mage: FIRE, priest: HOLY };
-  const bolt = cls === 'sword' ? 'lane >= 3. && lane < 5.' : 'false';
-  const mesh = painted(geo, palette[cls], 3, /* glsl */ `
+export function makeCurrent(): THREE.Mesh {
+  const mesh = painted(brushGeometry(8), HOLY, 3, /* glsl */ `
     float lane = floor(vP.z*.5+.01);
     float age = fract(uTime*2.48 + lane*.347 + mod(floor(vP.z+.01),2.)*.13);
     float edge = abs(vUv.y*2.-1.);
     float pulse = sin(3.14159*age);
     float split = sin(vUv.x*27.-uTime*22.+vP.z*8.);
-    bool bolt = ${bolt};
-    if (!bolt && vUv.x>.46 && split>.57 && edge>.23 && edge<.79) discard;
+    if (vUv.x>.46 && split>.57 && edge>.23 && edge<.79) discard;
     vec3 col = edge>.84 ? mix(uDeep,uInk,.27) : edge>.63 ? uWarm : uHot;
-    if (bolt && edge<.51) col=vec3(1.);
-    float opacity = bolt ? .72+.28*pulse : pulse*(1.-.3*vUv.x);
-    gl_FragColor = vec4(col, opacity*(.15+.85*uEnergy));`, /* glsl */ `
+    gl_FragColor = vec4(col, pulse*(1.-.3*vUv.x)*(.15+.85*uEnergy));`, /* glsl */ `
     float lane = floor(position.z*.5), side = mod(position.z, 2.)*2.-1.;
     float age = fract(uTime*2.48 + lane*.347 + mod(position.z,2.)*.13);
     float t = uv.x, edge = uv.y*2.-1., tip = sin(t*3.14159);
-    // 전광은 끊김 없이 붙어 있고, 주변 파편만 한 주기마다 떨어져 나간다.
-    if (${bolt}) age = .5+.38*sin(uTime*12.+position.z);
-    float phase = uTime*8.4;
-    float zig = fract(sin(floor(t*24.+.5)*31.3+side*3.52+lane*52.3+floor(uTime*16.))*427.37)*2.-1.;
-    ${currents[cls]}`);
+    ${PRIEST_CURRENT}`);
   mesh.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 3.8), 7);
   return mesh;
 }
@@ -999,36 +766,3 @@ export function makeSpiritMantle(cls: keyof typeof mantle, order: number) {
   return mesh;
 }
 
-// 신수 합류 후, 폭이 넓은 기술은 양끝으로 방전하고 화살·화염탄은 꼬리를 따라 감긴다.
-export function makeSpiritArcs(cls: keyof typeof mantle, palette: FxColors) {
-  const wave = cls === 'sword' || cls === 'priest';
-  const motion = wave ? `
-    float x = t*(.78+.27*seed);
-    q = vec3(side*x, .12 + tip*(.54+.34*lane+jag) + width*edge,
-      x*x*2. + lane*.6 + age*1.64 + jag*.76);
-    ${cls === 'priest' ? 'q.y += .26*x;' : ''}
-  ` : `
-    float a = lane*1.64 + side*1.47 + t*3.8 + seed*1.73;
-    float radius = (.66 + tip*.68 + jag) * (1.-t*.32);
-    q = vec3(cos(a)*radius, sin(a)*radius + width*edge, -.75 + 6.4*t + age*1.3 + jag*.46);
-  `;
-  const arcs = painted(brushGeometry(), palette, 5, /* glsl */ `
-    float edge = abs(vUv.y*2.-1.);
-    float age = fract(uTime*8. + vP.z*.31);
-    float bolt = sin(3.14159*age);
-    if (bolt < .28 || uEnergy < .01) discard;
-    vec3 col = edge < .34 ? vec3(1.) : edge < .73 ? mix(uWarm,uDeep,.38) : uInk;
-    gl_FragColor = vec4(col, smoothstep(.28,.69,bolt)*(.5+.5*uEnergy));
-  `, /* glsl */ `
-    float lane = floor(position.z*.5), side = mod(position.z,2.)*2.-1.;
-    float tick = uTime*8. + position.z*.31;
-    float age = fract(tick), t = uv.x, tip = sin(t*3.14159);
-    float seed = h31(vec3(floor(tick),position.z,8.));
-    float jag = (h31(vec3(floor(tick),position.z,floor(t*24.+.5)))-.5)*.74;
-    float width = (.147+.074*seed)*tip;
-    float edge = uv.y*2.-1.;
-    ${motion}
-  `);
-  arcs.frustumCulled = false;
-  return arcs;
-}
