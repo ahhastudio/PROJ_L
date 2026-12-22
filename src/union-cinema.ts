@@ -70,17 +70,19 @@ export function releaseShot(t: number, strike: number, center: number, span: num
   };
 }
 
+/** 멎은 동안 카메라가 폭심으로 다가가는 거리의 몫. */
+const CREEP = .55;
 /** 명중 연출이 다루는 폭발 반지름(m)의 한계. 실제 피해 범위와는 상관없다. */
 export const visualBlast = (radius: number): number => Math.min(26, Math.max(11, finite(radius)));
 
 /**
  * 명중: 멎은 순간은 폭심 바로 앞, 풀리면 충격에 떠밀려 땅바닥 높이에서 올려다보고, 가라앉으며 천천히 떠오른다.
- * 기술이 막 지나와 비어 있는 길(반폭 lane) 안에 머물러 나무나 몬스터가 화면을 막지 않는다. creep: 멎은 동안에도 폭심으로 파고드는 정도.
+ * 기술이 막 지나와 비어 있는 길(반폭 lane) 안에 머물러 나무나 몬스터가 화면을 막지 않는다. 멎은 동안에도 폭심으로 파고든다(CREEP).
  */
-export function impactShot(t: number, freeze: number, radius: number, lane: number, aspect: number, creep = 0): Shot {
+export function impactShot(t: number, freeze: number, radius: number, lane: number, aspect: number): Shot {
   const s = Math.max(0, finite(t)), R = radius, far = portrait(aspect);
   const push = 1 - Math.exp(-Math.max(0, s - freeze) / .2), crane = ramp(.75, 2.5, s);
-  const back = (mix(1.2, 2.25, push) + .75 * crane) * R * far * (1 + creep * (1 - Math.min(1, s / Math.max(1e-3, freeze))) ** 1.6);
+  const back = (mix(1.2, 2.25, push) + .75 * crane) * R * far * (1 + CREEP * (1 - Math.min(1, s / Math.max(1e-3, freeze))) ** 1.6);
   return {
     ahead: -back, right: Math.min(lane * .7, R * .3) * (1 + .8 * crane), up: mix(mix(.085, .13, push), .62, crane) * R + .4,
     lookAhead: 0, lookRight: 0, lookUp: mix(mix(.34, .68, push), .8, crane) * R, fov: mix(48, 62, push) - 6 * crane, roll: mix(.15, .055, push) * (1 - crane),
@@ -100,18 +102,11 @@ export function impactRate(t: number, u: SpectacleTuning['union']): number {
   return mix(u.slowRate, 1, ramp(.55, 1, (t - u.freezeSeconds) / Math.max(1e-3, u.slowSeconds)));
 }
 
-/** 발사 순간의 흑백 컷(무기를 휘두른 뒤 t초): 0 없음, 4 흰 종이에 휘두르는 모습, 5 뒤집은 판. 0.1초보다 짧으면 실제 속도에서 보이지 않는다. */
-export const muzzlePrint = (t: number): 0 | 4 | 5 => (t >= 0 && t < .22 ? (t < .15 ? 4 : 5) : 0);
-
-/** 4인 합동기의 움직이는 컷. FUSE_SECONDS: 신수가 합쳐지며 색이 빠졌다 터지는 시간, BLAST_SECONDS: 명중의 흑백이 색으로 돌아오는 시간, BLAST_FREEZE: 그 안에서 폭발이 부풀기 시작하는 때(초). */
-export const FUSE_SECONDS = .42, BLAST_SECONDS = .54, BLAST_FREEZE = .28;
-
-/** 임팩트 프레임의 판화: 0 없음, 1 흰 종이에 먹, 2 뒤집은 판, 3 기술 색 종이. 멎은 동안에만 한 장씩 넘어간다. */
-export function printFrame(t: number, freeze: number): 0 | 1 | 2 | 3 {
-  if (!(t >= 0) || t >= freeze) return 0;
-  const k = t / freeze;
-  return k < .36 ? 1 : k < .68 ? 2 : 3;
-}
+/**
+ * 이어서 움직이는 컷의 길이(초). SWING: 무기를 휘두르는 순간의 흑백, FUSE: 네 신수가 합쳐지며 색이 빠졌다 터지는 시간,
+ * BLAST: 명중의 흑백이 색으로 돌아오는 시간, BLAST_FREEZE: 그 안에서 폭발이 부풀기 시작하는 때.
+ */
+export const SWING_SECONDS = .29, FUSE_SECONDS = .42, BLAST_SECONDS = .54, BLAST_FREEZE = .28;
 
 /** 얼굴 컷인의 타격 박자(진행률)와 세기. 소리(audio/director)의 박자와 같다. */
 const PUNCHES: Record<number, readonly (readonly [number, number])[]> = {

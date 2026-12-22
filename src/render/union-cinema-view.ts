@@ -3,9 +3,9 @@
 import * as THREE from 'three';
 import type { ClassId, SpectacleTuning } from '../sim/types';
 import {
-  BLAST_FREEZE, BLAST_SECONDS, FUSE_SECONDS, IGNITE_BURST, flightDusk, igniteFace, ignitionShot, impactRate, impactShot, muzzlePrint, printFrame, releaseFace, releaseShot, visualBlast, type Shot,
+  BLAST_FREEZE, BLAST_SECONDS, FUSE_SECONDS, IGNITE_BURST, SWING_SECONDS, flightDusk, igniteFace, ignitionShot, impactRate, impactShot, releaseFace, releaseShot, visualBlast, type Shot,
 } from '../union-cinema';
-import { BLAST, FUSE } from './stage-mood';
+import { BLAST, FUSE, SWING } from './stage-mood';
 import type { Party } from './actors';
 import type { CameraRig } from './camera';
 import type { Stage } from './scene';
@@ -120,10 +120,11 @@ export class UnionCinema {
     if (this.fired < 0) {
       this.fx.burst(this.ox, this.oy, 1.1, this.bearing, this.id);
       this.rig.shake(.7);
+      m.print.w = Math.random() * 50;
     }
     this.fired = since;
-    m.print.x = this.t.flash > 0 ? muzzlePrint(since) : 0;
-    this.fx.bursting(since, m.print.x > 0);
+    m.play(SWING, this.t.flash > 0 ? since / SWING_SECONDS : -1, since);
+    this.fx.bursting(since, m.inked);
   }
 
   /** 얼굴 컷인이나 비행으로 넘어갔다: 세계 안 연출을 거둔다(명중은 남긴다). */
@@ -188,18 +189,17 @@ export class UnionCinema {
 
   /** 명중 연출 한 프레임(실제 dt). */
   impact(dt: number): void {
-    // 넷의 폭발은 멎지 않는다: 흑백 속에서 이미 부풀고, 카메라도 파고든다
-    const four = this.members.length === 4, freeze = four ? BLAST_FREEZE : this.t.union.freezeSeconds, before = this.hit, t = this.hit;
+    // 폭발은 멎지 않는다: 흑백 속에서 이미 부풀고, 카메라도 파고든다
+    const freeze = BLAST_FREEZE, before = this.hit, t = this.hit;
     this.fx.tick(dt);
     this.fx.novaAt(t, freeze);
-    this.shoot(impactShot(t, freeze, this.radius, this.lane, this.aspect, four ? .55 : 0), this.hx, this.hy, this.hh);
+    this.shoot(impactShot(t, freeze, this.radius, this.lane, this.aspect), this.hx, this.hy, this.hh);
     const m = this.stage.mood, far = this.eye.length(), fade = 1 - Math.min(1, Math.max(0, t - .55) / .9);
     m.clock.value += dt;
     m.gloom.set(.82 * fade, far + this.radius * .7, far + this.radius * 2.4, .45);
     m.dye.w = 0;
     m.aim(this.at.set(0, this.hh + this.radius * .3, 0));
-    if (four) m.play(BLAST, this.t.flash > 0 ? t / BLAST_SECONDS : -1, t);
-    else m.print.x = this.t.flash > 0 ? printFrame(t, freeze) : 0;
+    m.play(BLAST, this.t.flash > 0 ? t / BLAST_SECONDS : -1, t);
     this.rumble = .22 * Math.exp(-Math.max(0, t - freeze) / .35) * this.t.shake;
     this.hit += dt;
     if (before < freeze && this.hit >= freeze) this.rig.shake(1);

@@ -1,9 +1,12 @@
 // 합동기 연출의 화면 전체 분위기: 배우와 폭발만 남기고 배경을 어둠에 담그는 조명(깊이로 가른다)과,
-// 명중 순간 화면을 판화 한 장처럼 찍는 임팩트 프레임. 잉크 후처리(ink.ts) 안에서 그린다.
+// 휘두르고 명중하는 순간의 임팩트 프레임. 잉크 후처리(ink.ts) 안에서 그린다.
 import * as THREE from 'three';
 
-/** 이어서 움직이는 컷: 폭심에서 뻗는 흑백이 반전 충격파를 지나 색으로 돌아온다 / 색이 빠지며 빛이 모였다가 충격파와 함께 돌아온다. */
-export const BLAST = 6, FUSE = 7;
+/**
+ * 임팩트 프레임. 판을 멈춰 두면 붙여 넣은 그림처럼 보이므로 모두 이어서 움직이고, 앞뒤의 색 화면과는 충격파로 이어진다.
+ * SWING: 무기에서 퍼진 흑백을 반전 띠가 훑고 색이 돌아온다. BLAST: 폭심에서 뻗는 흑백이 반전 충격파를 지나 색으로 돌아온다. FUSE: 색이 빠지며 빛이 모였다가 충격파와 함께 돌아온다.
+ */
+export const SWING = 1, BLAST = 2, FUSE = 3;
 /** FUSE가 터지는 때(진행). */
 export const FUSE_POP = .46;
 
@@ -12,10 +15,10 @@ export class StageMood {
   readonly gloom = new THREE.Vector4(0, 1, 2, 0);
   /** 어둠에 섞이는 기술 색과 배경을 거슬러 오르는 기운의 양 */
   readonly dye = new THREE.Vector4(1, 1, 1, 0);
-  /** 임팩트 프레임: 종류(union-cinema printFrame), 화면 속 중심 uv, 붓결 씨앗 */
+  /** 임팩트 프레임: 종류(SWING·BLAST·FUSE, 0은 없음), 화면 속 중심 uv, 붓결 씨앗 */
   readonly print = new THREE.Vector4(0, .5, .5, 0);
-  /** 움직이는 컷(6·7)의 진행 0..1과 흐른 초 */
-  readonly run = new THREE.Vector2();
+  /** 그 진행 0..1, 흐른 초, 카메라에서 빛의 중심까지의 깊이(m) */
+  readonly run = new THREE.Vector3();
   readonly clock = { value: 0 };
   private readonly at = new THREE.Vector3();
   private readonly v = new THREE.Vector3();
@@ -27,13 +30,13 @@ export class StageMood {
     this.dye.x = (hex >> 16 & 255) / 255; this.dye.y = (hex >> 8 & 255) / 255; this.dye.z = (hex & 255) / 255;
   }
 
-  /** 순수한 흑백 장이 찍히는 중인가(색 바탕을 쓰는 3은 뺀다). */
-  get inked(): boolean { return this.print.x > 0 && this.print.x !== 3 && this.print.x !== FUSE; }
+  /** 화면이 거의 흑백으로 덮여 있는가. */
+  get inked(): boolean { return this.print.x === BLAST || (this.print.x === SWING && this.run.x > .16 && this.run.x < .8); }
 
-  /** 멈춘 판이 아니라 이어서 움직이는 컷. k: 진행 0..1(벗어나면 없음), t: 흐른 초. */
-  play(kind: typeof BLAST | typeof FUSE, k: number, t: number): void {
+  /** k: 진행 0..1(벗어나면 없음), t: 흐른 초. */
+  play(kind: typeof SWING | typeof BLAST | typeof FUSE, k: number, t: number): void {
     this.print.x = k >= 0 && k < 1 ? kind : 0;
-    this.run.set(k, t);
+    this.run.x = k; this.run.y = t;
   }
 
   clear(): void { this.gloom.x = this.dye.w = this.print.x = 0; }
@@ -42,6 +45,7 @@ export class StageMood {
     if (!this.gloom.x && !this.print.x) return;
     const v = this.v.copy(this.at).applyMatrix4(camera.matrixWorldInverse);
     if (v.z > -.1) return;
+    this.run.z = -v.z;
     v.applyMatrix4(camera.projectionMatrix);
     this.print.y = .5 + v.x * .5;
     this.print.z = .5 + v.y * .5;
@@ -51,7 +55,7 @@ export class StageMood {
 /** hash·noise(vec2)가 앞에 있어야 한다. 색은 sRGB. */
 export const MOOD_POST = /* glsl */ `
 uniform vec4 uGloom, uMoodDye, uPrint;
-uniform vec2 uPrintRun;
+uniform vec3 uPrintRun;
 uniform float uMoodTime;
 void stageMood(inout vec3 c, inout float edge, vec2 uv, float z) {
   vec2 q = (uv-uPrint.yz)*vec2(uRes.x/uRes.y,1.);
@@ -76,17 +80,32 @@ void stageMood(inout vec3 c, inout float edge, vec2 uv, float z) {
     c = mix(c,night,uGloom.x*mix(uGloom.w,1.,back)*(1.-flare));
     edge *= 1.-.6*uGloom.x*back;
   }
-  if (uPrint.x > 5.5) {
+  if (uPrint.x > .5) {
     float k = uPrintRun.x, T = uPrintRun.y, y = dot(c,vec3(.27,.64,.09));
     vec2 dir = q/max(r,.0001);
     // 방향마다 다른 붓결이 흐르며 모양을 바꾼다(판을 멈춰 두지 않는다)
     float n = noise(dir*3.6+uPrint.w+T*vec2(2.6,-1.9))*.5+noise(dir*13.+uPrint.w*1.7+T*vec2(-7.,5.))*.5;
-    if (uPrint.x < 6.5) {
+    if (uPrint.x < 1.5) {
+      // 흑백이 무기에서 퍼져 나가고, 반전 띠가 훑고, 색이 가운데부터 돌아온다
+      float rag = .86+.28*n, ink = 2.4*pow(clamp(k/.34,0.,1.),1.4), sweep = clamp((k-.26)/.5,0.,1.), flip = .34+2.3*pow(sweep,1.4), back = 2.5*pow(clamp((k-.56)/.44,0.,1.),1.6);
+      // 무기의 터짐(빛의 중심)보다 앞에 선 사람만 또렷이 남긴다(어두운 머리는 흰 테). 뒤는 먹 바탕에 흰 빛줄기가 바깥으로 달린다
+      float dash = noise(vec2(n*38.,r*5.-T*24.)), body = 1.-step(uPrintRun.z-.05,z);
+      float streak = smoothstep(0.,.014,n-.47+.5*min(0.,r-.3))*smoothstep(.36,.38,dash+.2*smoothstep(.6,.2,r));
+      float paper = mix(streak,abs(smoothstep(.34,.38,y)-smoothstep(.3,.6,edge)),body);
+      float wide = .34*smoothstep(0.,.35,sweep);
+      if (abs(r-flip*rag) < wide && body < .5) paper = 1.-paper;
+      float on = step(r,ink*rag)*step(back*rag,r)*step(.0001,ink);
+      float front = min(abs(r-ink*rag),back > .001 ? abs(r-back*rag) : 9.), lip = (.012+.05*n*n)*(.4+r);
+      on = max(on,1.-smoothstep(lip-.005,lip+.005,front));
+      paper = max(paper,1.-smoothstep(lip-.005,lip+.005,front));
+      c = mix(c,mix(vec3(.028,.012,.07),vec3(1.,.985,.93),clamp(paper,0.,1.)),on);
+      edge *= 1.-on;
+    } else if (uPrint.x < 2.5) {
       // 번쩍임이 폭심으로 빨려 들었다가 다시 부푼다
       float core = mix(2.1,.07,1.-pow(1.-clamp(k/.13,0.,1.),3.))+.34*smoothstep(.12,.5,k);
       core *= .86+.3*n+.05*sin(T*70.);
       float reach = 2.4*pow(clamp((k-.08)/.34,0.,1.),1.6), dash = noise(vec2(n*34.,r*5.-T*21.));
-      float ray = smoothstep(.5,.54,n+.05*dash-.05)*step(r,reach*(.35+n))*smoothstep(.2,.36,dash+.25*smoothstep(.2,.7,k));
+      float ray = smoothstep(.5,.54,n+.05*dash-.05)*step(r,reach*(.35+n))*smoothstep(.27,.29,dash+.25*smoothstep(.2,.7,k));
       float paper = max(max(1.-smoothstep(core*.94,core,r),ray),smoothstep(.0,.04,y+.4*exp(-r*r*10.)-mix(1.1,.36,smoothstep(.12,.24,k))));
       paper *= 1.-edge;
       // 반전이 충격파로 퍼지고, 그 뒤를 진짜 폭발의 색이 따라간다
@@ -116,21 +135,6 @@ void stageMood(inout vec3 c, inout float edge, vec2 uv, float z) {
       float band = step(.001,q1)*(1.-smoothstep(lip-.006,lip+.006,abs(r-wave*rag)));
       c = mix(c,vec3(1.,.97,.88),band);
     }
-  } else if (uPrint.x > .5) {
-    float a = atan(q.y,q.x+.00001);
-    float n = noise(vec2(a*7.+20.,uPrint.w))*.55+noise(vec2(a*29.+90.,uPrint.w+5.))*.45;
-    float y = dot(c,vec3(.27,.64,.09));
-    // 폭심(1~3)은 가운데를 하얗게 태우고, 발사(4·5)는 휘두르는 사람이 보이게 가운데를 비우고 붓결을 가장자리로 민다
-    float swing = step(3.5,uPrint.x), hole = swing*.3;
-    // 밝은 곳은 종이, 어두운 곳과 가운데에서 뻗는 붓결은 먹
-    float paper = smoothstep(.4-.06*swing,.44-.06*swing,y+(n-.5)*.24*(1.-swing)+.75*exp(-r*r*14.)*(1.-swing));
-    float brush = smoothstep(.53,.57,n+.12*smoothstep(.2,.9,r))*smoothstep(.13+hole+.1*n,.2+hole+.1*n,r);
-    paper = max(paper*(1.-brush),(1.-swing)*(1.-smoothstep(.0,.012,r-(.07+.13*n*n))));
-    paper *= 1.-edge*step(.1*(1.-swing),r);
-    if ((uPrint.x > 1.5 && uPrint.x < 2.5) || uPrint.x > 4.5) paper = 1.-paper;
-    vec3 sheet = uPrint.x > 2.5 && uPrint.x < 3.5 ? mix(uMoodDye.rgb,vec3(1.,.97,.88),.22+.7*(1.-smoothstep(.1,.5,r))) : vec3(1.,.985,.93);
-    c = mix(vec3(.028,.012,.07),sheet,paper);
-    edge = 0.;
   }
 }
 `;

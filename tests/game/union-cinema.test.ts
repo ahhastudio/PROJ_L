@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { BREAK_OPEN, CutIn, SQUAD_CUT, TRIO_STRIKES, breaking, cutActTime, cutHug, cutInSeconds } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
 import {
-  BLAST_FREEZE, BLAST_SECONDS, FUSE_SECONDS, IGNITE_BURST, IGNITE_EYES, RELEASE_AFTER, RELEASE_LEAD, cutPunch, flightDusk, igniteFace, ignitionShot, impactRate, impactShot, muzzlePrint, printFrame, releaseFace, releaseShot, visualBlast, type CutPunch, type Shot,
+  BLAST_FREEZE, BLAST_SECONDS, FUSE_SECONDS, IGNITE_BURST, SWING_SECONDS, IGNITE_EYES, RELEASE_AFTER, RELEASE_LEAD, cutPunch, flightDusk, igniteFace, ignitionShot, impactRate, impactShot, releaseFace, releaseShot, visualBlast, type CutPunch, type Shot,
 } from '../../src/union-cinema';
 import { SQUAD_FIRE, SQUAD_RATE, beastSeconds } from '../../src/beast-phase';
-import { BLAST, FUSE, FUSE_POP, StageMood } from '../../src/render/stage-mood';
+import { BLAST, FUSE, FUSE_POP, SWING, StageMood } from '../../src/render/stage-mood';
 
 const T = GAME_DATA.balance.spectacle, U = T.union;
 const aspects = [16 / 9, 21 / 9, 4 / 3, 9 / 16];
@@ -81,10 +81,14 @@ describe('합동기 발사 샷', () => {
     expect(finite(at(Number.NaN))).toBe(true);
   });
   it('흑백 컷은 실제 속도에서 보일 만큼 길고 비행 전에 끝난다', () => {
-    const n = Array.from({ length: 60 }, (_, i) => muzzlePrint(i / 60)).filter(Boolean).length;
-    expect(n).toBeGreaterThanOrEqual(12);
-    expect(muzzlePrint(RELEASE_AFTER)).toBe(0);
-    expect(muzzlePrint(-.01)).toBe(0);
+    const m = new StageMood(), at = (t: number) => { m.play(SWING, t / SWING_SECONDS, t); return m; };
+    expect(Array.from({ length: 60 }, (_, i) => at(i / 60).inked).filter(Boolean).length).toBeGreaterThanOrEqual(10);
+    expect(at(RELEASE_AFTER).print.x).toBe(0);
+    expect(at(-.01).print.x).toBe(0);
+    // 들어가고 나올 때는 색 화면이 함께 보인다
+    expect(at(0).print.x).toBe(SWING);
+    expect(at(0).inked).toBe(false);
+    expect(at(SWING_SECONDS * .95).inked).toBe(false);
   });
 });
 
@@ -171,20 +175,9 @@ describe('합동기 명중의 시간', () => {
     let last = 0;
     for (let t = 0; t < 2; t += .01) { const v = impactRate(t, U); expect(v).toBeGreaterThanOrEqual(last); expect(v).toBeLessThanOrEqual(1); last = v; }
   });
-  it('임팩트 프레임은 멎은 동안에만 세 장을 넘기고, 60프레임에서 한 장이 여덟 프레임 이상 보인다', () => {
-    const seq = Array.from({ length: 60 }, (_, i) => printFrame(i / 60, U.freezeSeconds));
-    expect([...new Set(seq.filter(Boolean))]).toEqual([1, 2, 3]);
-    for (const n of [1, 2, 3]) expect(seq.filter((x) => x === n).length).toBeGreaterThanOrEqual(8);
-    expect(printFrame(U.freezeSeconds, U.freezeSeconds)).toBe(0);
-    expect(printFrame(-1, U.freezeSeconds)).toBe(0);
-  });
-});
-
-describe('4인 합동기의 명중', () => {
   it('흑백 동안에도 카메라가 멈추지 않고 파고들며, 폭발이 부풀 때 구도가 튀지 않는다', () => {
-    const at = (t: number, creep = .55) => impactShot(t, BLAST_FREEZE, 26, 3, 16 / 9, creep), step = 1 / 60;
+    const at = (t: number) => impactShot(t, BLAST_FREEZE, 26, 3, 16 / 9), step = 1 / 60;
     for (let t = 0; t + step * 1.5 < BLAST_FREEZE; t += step) expect(at(t + step).ahead, t.toFixed(2)).toBeGreaterThan(at(t).ahead);
-    expect(at(BLAST_FREEZE).ahead).toBeCloseTo(at(BLAST_FREEZE, 0).ahead);
     expect(Math.abs(at(BLAST_FREEZE + .001).ahead - at(BLAST_FREEZE - .001).ahead)).toBeLessThan(.5);
     // 색이 돌아오기 시작할 때는 이미 폭발이 부풀고 있다
     expect(BLAST_FREEZE).toBeLessThan(BLAST_SECONDS * .56);
