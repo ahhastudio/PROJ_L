@@ -14,6 +14,19 @@ import { framePanel } from '../storyboard/framing';
 import { toonTarget } from './toon';
 
 /** 컷인 카메라만 보는 층(배우와 빛에 더 켠다). */
+/** 단독 칸의 신수 눈높이(m, 몸 배율 1.5 기준): 5단계 값에서 셰이더의 성장(GROW·크기 축소)을 그대로 적용한다. */
+const GUARDIAN_EYE: Record<ClassId, number> = { sword: 3.02, archer: 1.25, mage: 1.43, priest: 3.34 };
+export function guardianEye(cls: ClassId, level: number): number {
+  const growth = (Math.min(5, Math.max(1, level)) - 1) * .25, size = .39 + .61 * growth;
+  let y = GUARDIAN_EYE[cls] / 1.5;
+  // 원본 beasts.ts GROW와 VERTEX의 크기 축소(백호·현무는 1.4m, 나머지는 바닥을 중심으로 줄어든다)
+  if (cls === 'sword') y = 1.48 + (y - 1.48) * (.85 + .15 * growth);
+  if (cls === 'mage') y *= .8 + .2 * growth;
+  if (cls === 'priest') y -= Math.max(0, y - 2) * .44 * (1 - growth);
+  const pivot = cls === 'sword' || cls === 'priest' ? 1.4 : 0;
+  return (pivot * (1 - size) + y * size) * 1.5;
+}
+
 export const CUTIN_LAYER = 5;
 const MAX_TILES = 4;
 // 정면 돌진 끝의 화각 배율과 얼굴 중심 높이(정사각형 칸 기준). 청룡은 머리가 높고 현무는 낮다.
@@ -149,7 +162,7 @@ export class CutInRenderer {
         this.guardians.portrait(cls, this.spiritLevels, target);
         // Compose around the eyes, not the bounding box of the tail and wings.
         const level = this.spiritLevels?.[cls] ?? 5;
-        const height = BEASTS[cls].y * .8 + {sword:3.02,archer:1.25,mage:1.43,priest:3.34}[cls];
+        const height = BEASTS[cls].y * .8 + guardianEye(cls, level);
         const far = {sword:15.4,archer:19.8,mage:17.6,priest:19.6}[cls];
         // 초반에는 전신을 보이고, 마지막에 얼굴을 중심으로 각 칸을 채운다.
         // 대열이 전진하는 동안 줌을 시작하고, 네 칸이 열리기까지 얼굴로 계속 접근한다.
