@@ -8,6 +8,7 @@ import type { GameData } from '../sim/types';
 import type { RaidTerrain } from '../sim/raid-terrain';
 import { raidLandscape } from './raid-terrain';
 import { Atmosphere } from './atmosphere';
+import type { FlightLane } from './camera';
 import { buildGround, buildRoad } from './ground';
 import { humanCastle } from './human-castle';
 import { LandmarkMarkers } from './landmarks';
@@ -96,7 +97,8 @@ export class World {
 
   // ── 매 프레임 ──────────────────────────────────────────────────
 
-  update(focusX: number, focusY: number): void {
+  /** lane: 추적하는 기술이 날아가는 길(CameraRig.lane). 그 길을 가로막는 원경을 비켜 놓는다. */
+  update(focusX: number, focusY: number, lane: FlightLane | null = null): void {
     const t = performance.now() / 1000;
     const dt = this.lastT < 0 ? 1 / 60 : Math.min(0.25, t - this.lastT);
     this.lastT = t;
@@ -117,6 +119,7 @@ export class World {
     const pulse = 0.85 + Math.sin(t * 3) * 0.15;
     this.props.setGlow(pulse);
     this.vista.setGlow(pulse);
+    this.vista.clearLane(lane, dt);
     this.moat.color.setRGB(pulse, 0.35 * pulse, 0.1 * pulse);
     stage.renderToSim(cam.position, this.cam);
     this.yard.update(this.cam[0], this.cam[1], cam.position.y, focusX, focusY, dt);

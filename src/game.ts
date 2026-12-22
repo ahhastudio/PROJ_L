@@ -872,7 +872,7 @@ export class Game {
     this.world.setStaging(holding && this.cinema.onStage);
     this.world.setYardTargets(holding ? this.party.chestPoints(groupShot ? 0.5 : this.data.balance.camera.frame.chestHeight, this.chestPts) : NO_POINTS, groupShot);
     this.world.raiseFence(mode === 'raid', dt);
-    this.world.update(this.rig.focusX, this.rig.focusY);
+    this.world.update(this.rig.focusX, this.rig.focusY, this.rig.lane);
     this.updateGuide(dt);
     this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt);
     // 습격 중이면 계산 박자 사이를 지난 몫만큼 이어 그린다(경고 중에는 박자가 돌지 않아 0)

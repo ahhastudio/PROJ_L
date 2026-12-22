@@ -12,6 +12,9 @@ type Mode = 'yard' | 'follow' | 'raid' | 'static' | 'shot';
 /** aimHeight: 기술 발사 높이(m, balance.shot.launchHeight). 마당 조준선(화면 가운데)이 이 높이에서 나가는 탄도 위를 가리킨다. */
 export interface CameraTuning { fovYard: number; fovZoomed: number; aimHeight?: number; frame: FrameTuning; levelUpDeg?: number; }
 
+/** 추적하는 기술이 날아가는 길: 지금 자리와 방향(초점 기준 화면 좌표 x·z), 빠르기(m/s). */
+export interface FlightLane { x: number; z: number; dx: number; dz: number; speed: number; }
+
 /** 수평 보정 띠 위로 이만큼(도) 더 올려다보면 차지 확대가 다 풀린다(yard-frame pitchZoomCap). */
 const SKY_ZOOM_FADE_DEG = 8;
 
@@ -213,6 +216,21 @@ export class CameraRig {
     this.focusX = focusX;
     this.focusY = focusY;
     this.blend = 1;
+  }
+
+  private readonly laneOut: FlightLane = { x: 0, z: 0, dx: 0, dz: -1, speed: 0 };
+
+  /**
+   * 추적 중인 기술의 길(재사용 객체), 추적이 아니면 null.
+   * 빠른 기술은 초점을 수백 m 앞질러 달리므로, 카메라 둘레를 비우는 쪽은 초점이 아니라 이 길을 봐야 한다.
+   */
+  get lane(): FlightLane | null {
+    if (this.mode !== 'follow') return null;
+    const o = this.laneOut;
+    o.x = this.targetX - this.focusX; o.z = this.focusY - this.targetY;
+    o.dx = Math.sin(this.bearing); o.dz = -Math.cos(this.bearing);
+    o.speed = this.followSpeed;
+    return o;
   }
 
   /** 보간 없이 목표 자리로 바로 옮긴다(첫 프레임용). */

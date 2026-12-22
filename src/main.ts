@@ -723,7 +723,7 @@ async function start(): Promise<void> {
   const step = (dt: number) => {
     tick(dt);
     rig.update(dt);
-    world.update(rig.focusX, rig.focusY);
+    world.update(rig.focusX, rig.focusY, rig.lane);
   };
   step(1 / 60);
   rig.snap();                      // 첫 프레임부터 자리 잡은 상태로
