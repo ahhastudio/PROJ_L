@@ -143,6 +143,7 @@ export class Yard {
     stage.place(mb, 2.1, R - 1.0, 0, Math.PI);
     stage.origin.add(mb);
     this.fadeIfTall(mb, stage);
+    this.mailbox = mb;
 
     const tree = (kind: PropKind, r: number, deg: number, s: number): void => {
       const m = new THREE.Mesh(models[kind].display ?? models[kind].geometry, toonMaterial(0xffffff, { vertexColors: true }));
@@ -218,6 +219,7 @@ export class Yard {
   /** 연출 카메라가 컷으로 끼어드는 동안: 가리는 것을 서서히 흐리지 않고 그 프레임에 치운다(평소에는 늘 서 있는 낮은 울타리도). */
   setStaging(on: boolean): void {
     if (this.staging && !on) for (const { fader: f } of this.fence) f.root.visible = !f.broken && !f.sunk && f.alpha > .02;
+    if (this.staging && !on) for (const f of this.faders) if (f.root === this.mailbox) f.root.visible = f.alpha > .02;
     this.staging = on;
   }
 
@@ -252,6 +254,7 @@ export class Yard {
       }
       this.fade(f, this.staging && blocks ? f.faded : approachAlpha(f.alpha, blocks ? f.faded : 1, FADE_RATE, dt));
     }
+    if (this.staging && this.mailbox) this.mailbox.visible = false;
     // 집: 가리면 반투명, 카메라가 몸통(처마 포함 상자) 안이면 숨긴다(안에서 보이는 반투명 벽이 파티를 가리지 않게)
     const h = this.house;
     h.track.update(cam, targets);
@@ -290,6 +293,8 @@ export class Yard {
 
   private houseInside = false;
   private staging = false;
+  /** 대형 바로 옆에 서 있어 연출 카메라에서는 얼굴 옆을 가린다 */
+  private mailbox: THREE.Object3D | null = null;
 
   private fade(f: Fader, alpha: number, force = false): void {
     if (!force && alpha === f.alpha) return;

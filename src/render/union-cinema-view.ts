@@ -48,7 +48,7 @@ export class UnionCinema {
     this.id = id;
     this.ox = ox; this.oy = oy; this.bearing = bearing;
     this.members = members;
-    this.fx.ignite(ox, oy, id);
+    this.fx.ignite(ox, oy, id, bearing);
     this.measure();
     this.stage.mood.tint(unionPalette(id).warm);
   }
@@ -84,7 +84,7 @@ export class UnionCinema {
     this.fx.tick(dt);
     this.fx.igniting(k, IGNITE_CUT);
     this.shoot(ignitionShot(k, this.center, this.span, this.aspect), this.ox, this.oy, 0);
-    const deep = Math.min(1, k / .12), far = this.eye.length();
+    const deep = Math.min(1, k / .06), far = this.eye.length();
     const m = this.stage.mood;
     m.clock.value += dt;
     m.gloom.set(.96 * deep, far + 1.6, far + 6.5, .1);

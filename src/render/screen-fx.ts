@@ -21,6 +21,8 @@ export interface ScreenFxState {
   tint: THREE.Color; flashColor: THREE.Color;
   /** 컷인 조각 수(0이면 없음), 조각별 들어온 정도·색, 빠져나가기 */
   cutProgress: number;
+  /** 집중선·불꽃이 흐르는 시계. 얼굴이 멈춰 있는 동안에도 배경은 계속 흐른다 */
+  cutClock: number;
   squadHands: THREE.Vector4[]; palmDepth: THREE.Vector2[]; cutClasses: THREE.Vector4; squadLight: THREE.Color[];
   cutCount: number; cutAppear: number[]; cutColors: THREE.Color[]; cutOut: number;
   /** 컷인의 박자: 당김 배율(1 이상), 떨림 uv, 판화로 찍는 프레임(0·1) */
@@ -37,6 +39,8 @@ void main() {
 }`;
 
 const TEAM_FADE_IN = 0.075;
+/** 실제 1초에 cutClock이 흐르는 양 */
+export const CUT_CLOCK = .45;
 
 /** 컷 시작과 종료의 투명 구간에는 뒤쪽 장면도 보여야 한다. */
 export function coversScene(s: Pick<ScreenFxState, 'cutCount' | 'cutProgress' | 'cutOut'>): boolean {
@@ -59,7 +63,7 @@ uniform bool uPick;
 float picked = 0.;
 #endif
 uniform vec3 uSquadLight[4];
-uniform float uCutProgress;
+uniform float uCutProgress, uCutClock;
 uniform vec4 uCutPunch;
 uniform float uTime, uFocus, uSpeed, uDark, uFlash, uPulse, uGather, uEdge, uDpr, uCutN, uCutOut;
 uniform vec3 uTint, uFlashColor, uGrade;
@@ -260,7 +264,7 @@ void main() {
   }
   if (uCutPunch.w > .5 && uCutN > 1.5) {
     // 마지막 박자의 판화: 얼굴을 먹과 종이 두 색으로 찍고 가장자리에서 붓결을 뽑는다
-    float ink = cutNoise(vec2(ang*46.,uCutProgress*90.))*.6+cutNoise(vec2(ang*150.,7.))*.4;
+    float ink = cutNoise(vec2(ang*46.,uCutClock*90.))*.6+cutNoise(vec2(ang*150.,7.))*.4;
     float y = dot(acc.rgb,vec3(.27,.64,.09));
     float sheet = smoothstep(.41,.45,y+(ink-.5)*.16)*(1.-smoothstep(.55,.6,ink+.25*r-.1)*smoothstep(.3,.42,r+.2*ink));
     acc.rgb = mix(acc.rgb,mix(vec3(.028,.012,.07),vec3(1.,.985,.93),sheet),acc.a);
@@ -275,7 +279,7 @@ export class ScreenFx {
   readonly state: ScreenFxState = {
     focus: 0, speed: 0, dark: 0, flash: 0, pulse: 0, gather: 0, edge: 0,
     tint: new THREE.Color(1, 1, 1), flashColor: new THREE.Color(1, 1, 1),
-    cutProgress: 0, cutPunch: new THREE.Vector4(1, 0, 0, 0),
+    cutProgress: 0, cutClock: 0, cutPunch: new THREE.Vector4(1, 0, 0, 0),
     cutClasses: new THREE.Vector4(),
     palmDepth: Array.from({ length: 4 }, () => new THREE.Vector2()),
     squadHands: Array.from({ length: 4 }, () => new THREE.Vector4()),
@@ -302,7 +306,7 @@ export class ScreenFx {
         uCutClasses: { value: this.state.cutClasses },
         uPalmDepth: { value: this.state.palmDepth },
         uSquadHands: { value: this.state.squadHands }, uSquadLight: { value: this.state.squadLight },
-        uCutProgress: { value: 0 }, uCutPunch: { value: this.state.cutPunch }, uFrame: { value: this.frames }, uPick: { value: false },
+        uCutProgress: { value: 0 }, uCutClock: { value: 0 }, uCutPunch: { value: this.state.cutPunch }, uFrame: { value: this.frames }, uPick: { value: false },
         uCutN: { value: 0 }, uCutOut: { value: 0 }, uCutAppear: { value: new THREE.Vector4() },
         uCutCol: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
         uCutTex: { value: cut.texture }, uCutDepth: { value: cut.depthTexture },
@@ -359,6 +363,7 @@ export class ScreenFx {
     u.uKeep.value = s.keep;
     (u.uKeepRect.value as THREE.Vector4).copy(s.keepRect);
     u.uCutProgress.value = s.cutProgress;
+    u.uCutClock.value = s.cutClock;
     u.uCutN.value = s.cutCount;
     u.uCutOut.value = s.cutOut;
     (u.uCutAppear.value as THREE.Vector4).set(s.cutAppear[0], s.cutAppear[1], s.cutAppear[2], s.cutAppear[3]);

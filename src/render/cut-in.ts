@@ -66,12 +66,6 @@ export function orderCutCast<T extends { cls: ClassId }>(cast: T[], main: ClassI
   return cast;
 }
 
-/** 총 길이와 건너뛰기 시점은 고정하고 2인 동조에 시간을 더 배분한다. */
-export function cutActProgress(count: number, t: number): number {
-  if (count === 2) return t + 0.075 * Math.sin(Math.PI * t);
-  return t;
-}
-
 export class CutInRenderer {
   readonly target: THREE.WebGLRenderTarget;
   spiritLevels?: SpiritLevels;

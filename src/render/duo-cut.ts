@@ -98,7 +98,7 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   float theta = atan(q.y,q.x);
   float ray = (theta/6.2831853+.5)*196.;
   float seed = hash(floor(ray));
-  float streak = smoothstep(.13,.96,fract(seed*8.+r*.87+t*(2.3+seed)));
+  float streak = smoothstep(.13,.96,fract(seed*8.+r*.87+uCutClock*(2.3+seed)));
   float edge = smoothstep(.18,.89,r);
   float stripe = 1.-smoothstep(.012,.19+edge*.25,abs(fract(ray)-.5));
   vec3 sky = mix(ink,vec3(.08,.16,.33),uv.y);
@@ -117,7 +117,7 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   vec2 frame = abs(uv-.5)*2.;
   float rim = smoothstep(.69,.99,max(frame.x,frame.y));
   sky = mix(sky,ink,.67*rim*punch*min(lines,1.));
-  vec3 flame = mix(a,cold,.5+.5*sin(theta*2.+t*13.-r*10.));
+  vec3 flame = mix(a,cold,.5+.5*sin(theta*2.+uCutClock*13.-r*10.));
   sky += ice*hit*.09*stripe*edge + (.32+flame)*fire*stripe*(.24+streak);
   vec3 c = portrait(sky,(p-rear)*lean/rearSize+.5,1.,cold,enter*(.76+.14*press),
                     grip,min(uPalmDepth[1].x,uPalmDepth[1].y),cold,.64*press);

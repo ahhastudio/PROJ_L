@@ -347,7 +347,7 @@ export class UnionFx {
   // ── 발동 ──
 
   /** 기운을 켠다. (wx, wy): 주인공이 선 자리. 몸마다의 자리는 aura로 정한다. */
-  ignite(wx: number, wy: number, id: string): void {
+  ignite(wx: number, wy: number, id: string, bearing: number): void {
     const pal = unionPalette(id);
     this.seed = Math.random() * 40;
     this.stage.place(this.ignition, wx, wy);
@@ -355,7 +355,9 @@ export class UnionFx {
     (this.auraRing.material as THREE.MeshBasicMaterial).color.setHex(pal.warm);
     for (let i = 0; i < PEBBLES; i++) {
       const angle = rnd(i, this.seed) * Math.PI * 2, r = .5 + 2.7 * Math.sqrt(rnd(i, this.seed + 1));
-      this.pebbleSeed.set([Math.cos(angle) * r, Math.sin(angle) * r, .5 + 1.5 * rnd(i, this.seed + 2), .025 + .075 * rnd(i, this.seed + 3) ** 2], i * 4);
+      // 정면 카메라와 얼굴 사이에는 돌을 띄우지 않는다: 앞쪽에 놓인 돌은 대형 뒤로 넘긴다(화면 좌표의 앞 = sin, -cos)
+      const fx = Math.sin(bearing), fz = -Math.cos(bearing), x = Math.cos(angle) * r, z = Math.sin(angle) * r, front = Math.max(0, x * fx + z * fz + .3);
+      this.pebbleSeed.set([x - 2 * front * fx, z - 2 * front * fz, .5 + 1.5 * rnd(i, this.seed + 2), .025 + .075 * rnd(i, this.seed + 3) ** 2], i * 4);
     }
     this.ignition.visible = true;
   }
@@ -367,7 +369,7 @@ export class UnionFx {
 
   /** 발동 진행 k 0..1. burst: 두 번째 카메라로 끊기는 때(기운이 한 번 더 터진다). */
   igniting(k: number, burst: number): void {
-    const first = out3(k / (burst * .7)), second = out3((k - burst) / (1 - burst) * 1.6);
+    const first = out3(k / (burst * .45)), second = out3((k - burst) / (1 - burst) * 1.6);
     for (const a of this.flames) {
       a.u.uRise.value = .42 * first + .5 * second;
       a.mesh.scale.set(.66 + .2 * second, 2.1 * first + 2.2 * second + .01, .66 + .2 * second);

@@ -1,13 +1,13 @@
 import * as T from 'three';
 import { CLASS_ORDER, type ClassId } from '../sim/types';
 import { GAME_DATA } from '../sim/data';
-import { beatSeconds, cutInSeconds } from '../spectacle';
+import { beatSeconds, cutActProgress, cutInSeconds } from '../spectacle';
 import { Stage } from '../render/scene';
 import manifest from '../render/asset-manifest.json';
 import { createMotionActor, preloadAssets, type ManifestEntry } from '../render/assets';
 import { preloadBeasts } from '../render/prop-assets';
-import { CUTIN_LAYER, CutInRenderer, cutActProgress } from '../render/cut-in';
-import { ScreenFx, srgbColor } from '../render/screen-fx';
+import { CUTIN_LAYER, CutInRenderer } from '../render/cut-in';
+import { CUT_CLOCK, ScreenFx, srgbColor } from '../render/screen-fx';
 import { GUARDIAN_ENTRY } from '../render/squad-cut';
 import { BEASTS, BeastPack } from '../render/beasts';
 import { AWAKEN_SECONDS, showGuardian } from '../render/unlocks';
@@ -27,7 +27,7 @@ export const durations = {
   squad: cutInSeconds(4,tune), awaken: AWAKEN_SECONDS, ending: 4.45,
 };
 export const beastsAt = (mode: Mode, at: number) =>
-  mode === 'solo' || mode === 'awaken' || (mode === 'squad' && at >= 1000*GUARDIAN_ENTRY);
+  mode === 'solo' || mode === 'awaken' || (mode === 'squad' && cutActProgress(4, at/1000) >= GUARDIAN_ENTRY);
 
 export async function makeStage(canvas: HTMLCanvasElement) {
   const files = Object.fromEntries([...CLASS_ORDER,'demonLord'].map(cls=>[cls,manifest[cls as keyof typeof manifest]]));
@@ -94,7 +94,7 @@ export async function makeStage(canvas: HTMLCanvasElement) {
       const actors = cast.map(cls=>heroes.find(h=>h.cls===cls)!);
       const panels = n===1 || n===4 ? cast : [];
       const progress = cutActProgress(n,t);
-      s.cutCount=n; s.cutProgress=progress;
+      s.cutCount=n; s.cutProgress=progress; s.cutClock=seconds*CUT_CLOCK;
       s.cutOut = n===2 || n===3 ? T.MathUtils.clamp(1-(durations[mode]-seconds)/tune.cutIn.snapSeconds,0,1) : 0;
       s.cutAppear.fill(0);
       cutFrames(screen.frames,board,cast,tall,at,panels,beastsAt(mode,at));

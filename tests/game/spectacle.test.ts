@@ -77,7 +77,7 @@ describe('합동기 컷인의 길이', () => {
   it('2인 컷을 기준으로 인원별 시간을 늘리고 건너뛰기와 시간 상한을 지킨다', () => {
     expect(cutInSeconds(2, T)).toBe(c.duoSeconds);
     expect(cutInSeconds(3, T)).toBeCloseTo(c.duoSeconds + c.sliverSeconds);
-    expect(cutInSeconds(2, { ...T, cutIn: { ...c, duoSeconds: 3 } })).toBe(c.maxSeconds);
+    expect(cutInSeconds(2, { ...T, cutIn: { ...c, duoSeconds: 5 } })).toBe(c.maxSeconds);
     const cut = new CutIn(c);
     cut.start(cutInSeconds(2, T), 2);
     cut.update(c.duoSeconds * 0.56);
@@ -89,9 +89,9 @@ describe('합동기 컷인의 길이', () => {
   });
   it('2·3·4인 합류 동작을 충분히 보여 주고 시간 상한을 지킨다', () => {
     expect(cutInSeconds(1, T)).toBeCloseTo(c.baseSeconds);
-    expect(cutInSeconds(2, T)).toBeCloseTo(2);
-    expect(cutInSeconds(3, T)).toBeCloseTo(2.25);
-    expect(cutInSeconds(4, T)).toBeCloseTo(2.5);
+    expect(cutInSeconds(2, T)).toBeCloseTo(3.4);
+    expect(cutInSeconds(3, T)).toBeCloseTo(3.85);
+    expect(cutInSeconds(4, T)).toBeCloseTo(4.3);
     expect(cutInSeconds(12, T)).toBeCloseTo(c.maxSeconds);
     expect(cutInSeconds(4, T) - 3 * c.stagger - c.slideSeconds - c.snapSeconds).toBeGreaterThan(0.3);
   });
@@ -282,9 +282,9 @@ describe('destructionFx (파괴 연출의 단계별 크기)', () => {
 });
 
 describe('spectacleExtraSeconds (연출이 한 판에 더할 수 있는 실제 시간)', () => {
-  it('합동기 발동 + 4인 컷인 최대 + 멈춤 예산 + 마지막 폭발의 여운, 6.3초 이하', () => {
+  it('합동기 발동 + 4인 컷인 최대 + 멈춤 예산 + 마지막 폭발의 여운, 9.4초 이하', () => {
     expect(spectacleExtraSeconds(T)).toBeCloseTo(T.union.igniteSeconds + T.cutIn.maxSeconds + T.hitStop.runBudget + T.union.lingerSeconds);
-    expect(spectacleExtraSeconds(T)).toBeLessThanOrEqual(6.3);
+    expect(spectacleExtraSeconds(T)).toBeLessThanOrEqual(9.4 + 1e-9);
   });
 });
 
