@@ -16,7 +16,7 @@ const attacks = unions.map(({ id, members }) => ({
 }));
 const scenes = [...stories, ...attacks, { id: 'ending', name: '마왕의 최후' } as const];
 const byId = (id: string) => document.getElementById(id)!;
-const link = (id: string) => '?scene=' + encodeURIComponent(id);
+const link = (id: string, lead?: string) => '?scene=' + encodeURIComponent(id) + (lead ? '&lead=' + lead : '');
 
 function poster(id: string, title: string, art: string, parent: string) {
   const box = document.createElement('article');
@@ -43,9 +43,13 @@ function library() {
     }
     const select = document.createElement('select');
     select.setAttribute('aria-label', title + ' 조합');
-    for (const option of choices) select.add(new Option(option.name, option.id));
+    // 3인은 누가 앞장서느냐에 따라 마무리가 다르다
+    for (const option of choices) for (const lead of size === 3 ? option.cast : [undefined]) {
+      select.add(new Option(lead ? option.name + ' — ' + names[lead] + ' 마무리' : option.name, option.id + (lead ? ' ' + lead : '')));
+    }
     const sync = () => {
-      a.href = link(select.value);
+      const [id, lead] = select.value.split(' ');
+      a.href = link(id, lead);
       a.setAttribute('aria-label', title + ' 재생 · ' + select.selectedOptions[0].text);
     };
     select.onchange = sync;
@@ -55,16 +59,17 @@ function library() {
   }
 }
 
-async function theater(index: number) {
+async function theater(index: number, lead: string | null) {
   const scene = scenes[index];
+  const front = 'cast' in scene ? scene.cast.find(c => c === lead) : undefined;
   const curtain = byId('curtain'), controls = curtain.querySelector('nav')!;
   const next = scenes[(index + 1) % scenes.length];
-  const title = 'cast' in scene ? scene.cast.length + '인 합동기 · ' + scene.name : scene.name;
+  const title = 'cast' in scene ? scene.cast.length + '인 합동기 · ' + scene.name + (front && scene.cast.length === 3 ? ' — ' + names[front] + ' 마무리' : '') : scene.name;
   byId('library').remove();
   byId('theater').hidden = false;
   byId('scene-name').textContent = title;
   document.title = title + ' · Lazy Hero';
-  byId('again').setAttribute('href', link(scene.id));
+  byId('again').setAttribute('href', link(scene.id, front));
   byId('next').setAttribute('href', link(next.id));
   byId('next').textContent = next.name + ' ›';
   const finish = (message = '재생 완료') => {
@@ -83,7 +88,7 @@ async function theater(index: number) {
     } else {
       const { playBattle } = await import('./battle-preview');
       const kind = 'cast' in scene ? 'attack' : scene.id;
-      const cast = 'cast' in scene ? scene.cast : kind === 'hire' ? CLASS_ORDER.slice(1) : CLASS_ORDER;
+      const cast = 'cast' in scene ? (front ? [front, ...scene.cast.filter(c => c !== front)] : scene.cast) : kind === 'hire' ? CLASS_ORDER.slice(1) : CLASS_ORDER;
       await playBattle(kind, cast, byId('game') as HTMLCanvasElement, ui, finish);
     }
     curtain.hidden = true;
@@ -93,7 +98,7 @@ async function theater(index: number) {
   }
 }
 
-const id = new URLSearchParams(location.search).get('scene');
+const query = new URLSearchParams(location.search), id = query.get('scene');
 const selected = scenes.findIndex(s => s.id === id);
 if (selected < 0) library();
-else void theater(selected);
+else void theater(selected, query.get('lead'));

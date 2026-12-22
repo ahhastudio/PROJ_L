@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CutIn, HitStop, KillChain, chargeLayers, cutInSeconds, destructionFx, flightFx, newChargeLayers, newDestructionFx, newFlightFx,
+  CutIn, HitStop, KillChain, TRIO_FINISH, chargeLayers, cutInSeconds, destructionFx, flightFx, newChargeLayers, newDestructionFx, newFlightFx,
   spectacleExtraSeconds, spectacleTier, type SpectacleTuning,
 } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
@@ -282,9 +282,11 @@ describe('destructionFx (파괴 연출의 단계별 크기)', () => {
 });
 
 describe('spectacleExtraSeconds (연출이 한 판에 더할 수 있는 실제 시간)', () => {
-  it('합동기 발동 + 4인 컷인 최대 + 멈춤 예산 + 마지막 폭발의 여운, 7.9초 이하', () => {
-    expect(spectacleExtraSeconds(T)).toBeCloseTo(T.union.igniteSeconds + T.cutIn.maxSeconds + T.hitStop.runBudget + T.union.lingerSeconds);
-    expect(spectacleExtraSeconds(T)).toBeLessThanOrEqual(7.9);
+  it('합동기 발동 + 가장 긴 컷인(3인은 슬로모션 마무리 포함) + 멈춤 예산 + 마지막 폭발의 여운, 8.4초 이하', () => {
+    const trio = cutInSeconds(3, T) + Math.max(...Object.values(TRIO_FINISH).map((f) => f.launch));
+    expect(trio).toBeGreaterThan(T.cutIn.maxSeconds);
+    expect(spectacleExtraSeconds(T)).toBeCloseTo(T.union.igniteSeconds + trio + T.hitStop.runBudget + T.union.lingerSeconds);
+    expect(spectacleExtraSeconds(T)).toBeLessThanOrEqual(8.4);
   });
 });
 

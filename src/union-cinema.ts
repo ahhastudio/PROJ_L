@@ -1,7 +1,8 @@
 // 합동기의 세계 안 연출(순수 계산): 발동 → (얼굴 컷인) → 발사 → 비행(그대로) → 명중.
 // 카메라 자리는 모두 기준점에서 발사 방향으로 잰 거리(m)다. 비행 속도와 추적 카메라에는 손대지 않는다.
 import type { ClassId, SpectacleTuning } from './sim/types';
-import { DUO_THRUST, SQUAD_CUT, TRIO_STRIKES, cutActTime } from './spectacle';
+import { DUO_THRUST, SQUAD_CUT, TRIO_FINISH, TRIO_STRIKES, cutActTime } from './spectacle';
+import { STRIKE_AT } from './render/hero-pose';
 
 /** 기준점에서 앞(ahead)·오른쪽(right)·위(up)의 눈, 바라보는 점, 세로 화각(도), 화면 기울기(라디안). */
 export interface Shot {
@@ -31,8 +32,8 @@ export const IGNITE_GLARE = .925;
 export type BattlePose = 'glare' | 'roar';
 /** 발동: 노려보다가 기운이 터지며 포효하고, 카메라가 얼굴에 닿을 때 다시 노려본다. 눈은 감지 않는다. */
 export const igniteFace = (k: number): BattlePose => (k >= IGNITE_BURST - .02 && k < IGNITE_GLARE ? 'roar' : 'glare');
-/** 발사: 노려보며 달려들다 무기를 휘두르기 직전부터 포효한다. */
-export const releaseFace = (t: number, strike: number): BattlePose => (t < strike - .05 ? 'glare' : 'roar');
+/** 발사: 노려보며 달려들다 무기를 휘두르기 직전(칼은 슬로모션이 시작될 때)부터 포효한다. */
+export const releaseFace = (t: number, strike: number): BattlePose => (t < strike - (strike > .4 ? .32 : .05) ? 'glare' : 'roar');
 
 /**
  * 발동: 끊지 않고 한 대로 찍는다. 발치로 낮게 미끄러져 들어와 용사들 앞을 옆으로 돌고, 기운이 터질 때 조금 떠밀렸다가,
@@ -50,7 +51,7 @@ export function ignitionShot(k: number, center: number, span: number, aspect: nu
   };
 }
 
-/** 무기를 휘두른 뒤 비행으로 넘어가기까지(초). 터지자마자 떠난다. */
+/** 기술이 출발한 뒤 비행으로 넘어가기까지(초). 2인은 내지르자마자 떠난다. */
 export const RELEASE_AFTER = .34;
 /** 컷인의 마지막 폭발이 찢어지며 뒤가 보이는 동안 카메라가 먼저 출발하는 시간(초). */
 export const RELEASE_LEAD = .3;
@@ -60,66 +61,88 @@ export const RELEASE_LEAD = .3;
  * 칼날이 화면을 가르거나(blade), 화살이 렌즈에 박히거나(arrow), 빛덩이가 삼킨다(orb).
  */
 export type Assault = 'beam' | 'blade' | 'arrow' | 'orb';
+export type Finisher = Exclude<Assault, 'beam'>;
 export const assaultOf = (lead: ClassId, count: number): Assault => (count === 2 ? 'beam' : lead === 'sword' ? 'blade' : lead === 'archer' ? 'arrow' : 'orb');
 /** 2인이 손바닥을 끝까지 내지르는 때(발사 박자의 초). 앞뒤로 선 얼굴 컷인 속에서 그대로 쏘므로 준비 동작이 따로 없다. */
 export const BEAM_AT = .05;
 /** 2인의 얼굴 컷인 가운데 발사 박자와 겹치는 마지막 부분(초): 내지르고, 빛이 화면을 삼키고, 비행으로 넘어갈 때까지. */
 export const BEAM_SECONDS = BEAM_AT + RELEASE_AFTER;
 
+/** 3인: 무기를 휘두른 뒤 비행으로 넘어가기까지(초). */
+export const finishAfter = (assault: Finisher): number => TRIO_FINISH[assault].launch + RELEASE_AFTER - TRIO_FINISH[assault].strike;
+
+/** 마무리의 슬로모션 [발사 박자의 초, 공격 동작의 초]. 칼날이 렌즈 앞을 지나는 동안과, 화살을 놓은 뒤가 느리다. */
+const SLOW: Record<Finisher, readonly (readonly [number, number])[]> = {
+  blade: [[0, 0], [.12, .1], [TRIO_FINISH.blade.strike, STRIKE_AT], [.98, .2]],
+  arrow: [[0, 0], [TRIO_FINISH.arrow.strike, STRIKE_AT], [.98, .36]],
+  orb: [[0, 0], [TRIO_FINISH.orb.strike, STRIKE_AT], [.98, .42]],
+};
+/** 발사 박자 t초에 공격 동작이 나아간 초. */
+export function finishPose(assault: Finisher, t: number): number {
+  const keys = SLOW[assault], s = Math.max(0, finite(t));
+  let i = 1;
+  while (i < keys.length - 1 && s > keys[i][0]) i++;
+  const [t0, p0] = keys[i - 1], [t1, p1] = keys[i];
+  return p0 + (p1 - p0) * (s - t0) / (t1 - t0);
+}
+
 /**
- * 처음과 휘두르는 순간의 [거리, 옆으로 돈 각(오른쪽 +), 눈높이, 바라보는 높이, 화각, 기울기]와, 휘두른 뒤 카메라가 밀려나는 거리(m).
+ * 처음과 휘두르는 순간의 [거리, 옆으로 돈 각(오른쪽 +), 눈높이, 바라보는 높이, 화각, 기울기]와, 휘두른 뒤에도 끝까지 파고드는 [거리, 화각].
  * 처음 각은 동료가 오른쪽에 선 대형의 값이고, 왼쪽에 서면 뒤집는다. 끝 각은 그 직업의 얼굴이 보이는 쪽이다.
  */
 type Frame = readonly [number, number, number, number, number, number];
-const RELEASE: Record<Exclude<Assault, 'beam'>, { from: Frame; to: Frame; recoil: number }> = {
-  blade: { from: [1.85, -.16, .3, .9, 78, .15], to: [1.2, -.2, .56, 1.06, 84, -.1], recoil: .06 },
-  arrow: { from: [1.85, -.08, .3, .88, 78, .15], to: [1.2, .3, .56, .9, 82, -.1], recoil: .3 },
-  orb: { from: [1.85, -.12, .28, .92, 78, .14], to: [1.36, -.3, .4, 1.04, 82, -.1], recoil: .4 },
+const RELEASE: Record<Finisher, { from: Frame; to: Frame; close: readonly [number, number] }> = {
+  blade: { from: [1.85, -.16, .3, .9, 78, .15], to: [1.2, -.2, .56, 1.06, 84, -.1], close: [1, 72] },
+  arrow: { from: [1.85, -.08, .3, .88, 78, .15], to: [1.2, .3, .56, .9, 82, -.1], close: [1.1, 56] },
+  // 앞으로 뛰어들며 지팡이를 내밀므로 물러서서 받고, 화각으로 당긴다
+  orb: { from: [2.2, -.12, .28, .92, 78, .14], to: [2.75, -.14, .5, .95, 62, -.1], close: [2.6, 50] },
 };
 
 /**
- * 3인의 발사: 짧은 몸이 작아 보이지 않게 처음부터 바짝 붙은 광각이다. 발치에서 올려다보다 무기를 휘두르는 순간(strike초) 렌즈가 무기에 스치도록 파고든다.
- * 화살과 빛덩이는 밀려나는 카메라를 따라잡아 덮친다. t는 컷인이 끝나기 전에는 음수다.
+ * 3인의 발사: 짧은 몸이 작아 보이지 않게 처음부터 바짝 붙은 광각이다. 발치에서 올려다보다 무기를 휘두르는 순간(strike초) 렌즈가 무기에 스치도록 파고들고,
+ * 칼날이 지나가고 화살이 날아오는 동안에도 물러나지 않고 끝까지 당긴다. t는 컷인이 끝나기 전에는 음수다.
  */
-export function releaseShot(assault: Exclude<Assault, 'beam'>, t: number, strike: number, center: number, span: number, aspect: number): Shot {
-  const s = finite(t), wide = portrait(aspect), { from, to, recoil } = RELEASE[assault];
-  const rush = clamp01((s + RELEASE_LEAD) / (strike + RELEASE_LEAD)) ** 2, since = Math.max(0, s - strike), blow = 1 - Math.exp(-since / .07);
+export function releaseShot(assault: Finisher, t: number, strike: number, center: number, span: number, aspect: number): Shot {
+  const s = finite(t), wide = portrait(aspect), { from, to, close } = RELEASE[assault];
+  const rush = clamp01((s + RELEASE_LEAD) / (strike + RELEASE_LEAD)) ** 2, since = Math.max(0, s - strike), blow = 1 - Math.exp(-since / .07), near = Math.min(1, since / finishAfter(assault));
   const at = (i: number): number => mix(from[i], to[i], rush);
-  const dist = mix((from[0] + .3 * span) * wide, to[0] * wide, rush) + recoil * blow, focus = center * (1 - rush);
+  const dist = mix((from[0] + .3 * span) * wide, mix(to[0], close[0], near) * wide, rush), focus = center * (1 - rush);
   // 동료가 선 쪽의 반대편에서 찍어 주인공 앞을 가리지 않는다
   const side = center < 0 ? -1 : 1, angle = mix(from[1] * side, to[1], rush);
   return {
     ahead: Math.cos(angle) * dist, right: focus + Math.sin(angle) * dist, up: at(2),
-    lookAhead: 0, lookRight: focus, lookUp: at(3), fov: at(4) + 10 * blow, roll: mix(from[5] * side, to[5], rush) * (1 + .9 * blow),
+    lookAhead: 0, lookRight: focus, lookUp: at(3), fov: mix(at(4), close[1], near), roll: mix(from[5] * side, to[5], rush) * (1 + .9 * blow),
   };
 }
 
-/** 화살과 빛덩이가 렌즈에 닿기까지(휘두른 뒤 초). */
+/** 2인의 빛이 렌즈에 닿기까지(내지른 뒤 초). */
 export const COVER_SECONDS = .3;
+/** 날아오는 것이 렌즈에 닿기까지(휘두른 뒤 초). */
+export const coverSeconds = (assault: Assault): number => (assault === 'beam' ? COVER_SECONDS : finishAfter(assault) - .04);
 /** 무기에서 렌즈까지 온 몫: 놓인 순간은 눈에 보일 만큼 느리다가 갑자기 덮친다. 빛덩이는 얼굴을 가리지 않게 더 늦게 온다. */
 export function lensTravel(assault: Assault, since: number): number {
-  const k = clamp01(finite(since) / COVER_SECONDS);
-  return assault === 'orb' ? .2 * k + .8 * k ** 3 : .62 * k + .38 * k ** 4;
+  const k = clamp01(finite(since) / coverSeconds(assault));
+  return assault === 'orb' ? .1 * k + .9 * k ** 3.5 : .5 * k + .5 * k ** 3;
 }
 
 /** 비행이 시작된 뒤 찢긴 화면이 완전히 사라지기까지(초). */
 export const TEAR_SECONDS = .3;
 export interface Tear { enter: number; open: number; }
 /** 화면 속에서 화살이 박히는 자리(화면 높이를 1로 잰 가로·세로 치우침). 렌즈를 비껴 겨눠야 화살대가 뒤로 뻗어 보인다. */
-export const ARROW_HIT = { x: .12, y: -.14 } as const;
+export const ARROW_HIT = { x: .2, y: -.16 } as const;
 
 /** 화면 찢기의 박자. since: 무기를 휘두른 뒤 흐른 초, gone: 비행으로 넘어간 뒤 흐른 초(아직이면 음수). enter: 선·금·불길, open: 틈. */
 export function tearAt(assault: Assault, since: number, gone: number, out: Tear): Tear {
-  const k = clamp01(gone / TEAR_SECONDS);
+  const k = clamp01(gone / TEAR_SECONDS), cover = coverSeconds(assault);
   if (assault === 'blade') {
-    out.enter = gone >= 0 ? 1 : clamp01((since - .035) / .075);
+    out.enter = gone >= 0 ? 1 : clamp01((since - .035) / .12);
     // 베인 뒤 잠깐 어긋난 채 버티다가 벌어진다
-    out.open = gone >= 0 ? .076 + 1.5 * k ** 1.6 : .016 * clamp01((since - .05) / .05) + .06 * ramp(.2, RELEASE_AFTER, since);
+    out.open = gone >= 0 ? .116 + 1.5 * k ** 1.6 : .016 * clamp01((since - .08) / .06) + .1 * ramp(.2, finishAfter('blade'), since);
   } else if (assault === 'arrow') {
-    out.enter = gone >= 0 ? 1 : clamp01((since - COVER_SECONDS + .02) / .05);
-    out.open = gone >= 0 ? .02 + 1.15 * k ** 1.35 : .02 * clamp01((since - COVER_SECONDS) / .04);
+    out.enter = gone >= 0 ? 1 : clamp01((since - cover + .02) / .05);
+    out.open = gone >= 0 ? .02 + 1.15 * k ** 1.35 : .02 * clamp01((since - cover) / .04);
   } else {
-    out.enter = gone >= 0 ? 1 : clamp01((since - COVER_SECONDS + .05) / .08);
+    out.enter = gone >= 0 ? 1 : clamp01((since - cover + .05) / .08);
     out.open = gone >= 0 ? 2.5 * k ** 1.5 : 0;
   }
   return out;

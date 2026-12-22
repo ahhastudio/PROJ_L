@@ -37,7 +37,7 @@ import { StowGate, YardTally } from './barrage';
 import { STRIKE_AT } from './render/hero-pose';
 import { UnionCinema } from './render/union-cinema-view';
 import { unionPalette } from './render/union-fx';
-import { BEAM_AT, COVER_SECONDS, IGNITE_BURST, IGNITE_DIVE, IGNITE_GLARE, RELEASE_AFTER } from './union-cinema';
+import { BEAM_AT, IGNITE_BURST, IGNITE_DIVE, IGNITE_GLARE, RELEASE_AFTER, assaultOf, coverSeconds } from './union-cinema';
 import { Blackout, FADE_OUT } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
 import { BeastFlight, SOLO_SECONDS, SQUAD_DAWN, SQUAD_FIRE, SQUAD_MERGE, SQUAD_NIGHT, SQUAD_RATE, SQUAD_WHIP, beastCamera, squadRelease } from './beast-phase';
@@ -72,7 +72,7 @@ import { BlessingFx } from './render/blessing-fx';
 import { AUTO_FIRE_RATIO, MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from './sim/stats';
 import { classOf, copies, hasFacing, itemOf, ownedInstances } from './sim/instances';
 import { CLASS_ORDER, ITEM_ORDER, type ClassId, type Placeable, type FoeId, type LandmarkDef, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
-import { LaunchBeat, beatSeconds, breaking, cutActProgress, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
+import { LaunchBeat, TRIO_FINISH, beatSeconds, breaking, cutActProgress, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { CLASS_LABEL, Hud } from './ui/hud';
 import { WorldMap } from './ui/world-map';
 import { loadFog, type Fog } from './sim/fog';
@@ -290,6 +290,8 @@ export class Game {
   private readonly beat = new LaunchBeat();
   /** 이번 발사 박자에서 기술이 나가는 때(초) */
   private strikeAt = STRIKE_AT;
+  /** 발사 박자에서 sim의 기술이 출발하는 때(초). 3인의 마무리만 휘두르는 때보다 늦다 */
+  private launchAt = STRIKE_AT;
   private readonly beastFlight = new BeastFlight();
   /** 지금 비추는 신수의 번째(바뀌는 순간 화면을 친다) */
   private beastShot = -1;
@@ -820,7 +822,7 @@ export class Game {
       if (this.run?.finalAim) hud.guardianCut = Math.min(1, this.spectacle.panelProgress);
     }
     if (hud.phase === 'yard' && !hud.raid && !hud.teamName) hud.run = this.yardTally.value;
-    const stepped = this.party.update(dt, this.untilAutoShot);
+    const stepped = this.party.update(dt * (this.cinema.onStage ? this.cinema.pace : 1), this.untilAutoShot);
     this.blessingFx.update(dt, this.flow.mode === 'raid' ? {} : this.blessings.remaining(), (cls) => this.party.heroSpots(this.spots).find((h) => h.cls === cls) ?? null);
     for (const cls of this.blessingFx.landed) this.party.flash(cls);
     hud.blessingColor = this.blessingFx.color;
@@ -1496,8 +1498,10 @@ export class Game {
     }
     // 네 신수가 화면을 채우면 마당 동작이 끝나기 전에 발사 직후부터 비행 카메라를 쓴다.
     const squadRush = full && union?.members.length === 4 && open.length === 4;
-    this.strikeAt = full && union?.members.length === 2 ? BEAM_AT : STRIKE_AT;
-    const base = beatSeconds(this.spectacle.tier, this.data.balance.spectacle), beat = union && full ? Math.min(base, this.strikeAt + RELEASE_AFTER) : base;
+    const finish = full && union?.members.length === 3 ? assaultOf(this.party.main, 3) : 'beam', held = finish === 'beam' ? null : TRIO_FINISH[finish];
+    this.strikeAt = held ? held.strike : full && union?.members.length === 2 ? BEAM_AT : STRIKE_AT;
+    this.launchAt = held ? held.launch : this.strikeAt;
+    const base = beatSeconds(this.spectacle.tier, this.data.balance.spectacle), beat = held ? held.launch + RELEASE_AFTER : union && full ? Math.min(base, this.strikeAt + RELEASE_AFTER) : base;
     const soloRush = full && !union && (this.stats.main === 'archer' || this.stats.main === 'sword');
     const hold = soloRush ? STRIKE_AT + (this.stats.main === 'archer' ? .075 : .15) : beat;
     this.beat.start(squadRush ? Math.min(beat, STRIKE_AT + .13) : Math.min(beat, hold), union !== null);
@@ -1619,7 +1623,7 @@ export class Game {
     this.effects.quiet = r.scale > QUIET_SCALE;
     if (follow) this.steerFrame(s, dt, r);
     // 공격 동작이 무기를 휘두르는 때에 맞춰 기술이 나간다
-    const n = this.beat.phase === 'beat' && this.beat.elapsed < this.strikeAt ? 0 : this.stepper.advance(fx, r.scale);
+    const n = this.beat.phase === 'beat' && this.beat.elapsed < this.launchAt ? 0 : this.stepper.advance(fx, r.scale);
     this.stepsTotal += n;
     this.maxStepsInFrame = Math.max(this.maxStepsInFrame, n);
     this.maxRunScale = Math.max(this.maxRunScale, r.scale);
@@ -1683,10 +1687,12 @@ export class Game {
       c.release(t, this.strikeAt, dt);
       const passed = (at: number): boolean => t >= at && t - dt < at;
       // 3인은 동료의 기가 무기에 닿는 순간, 2인은 손바닥에서 터져 나오는 순간
-      if (r.sim.union.members.length === 3 && passed(this.strikeAt - .34)) this.audio.play('pulse', .5, 1.25);
+      if (r.sim.union.members.length === 3 && passed(-.17)) this.audio.play('pulse', .5, 1.25);
+      // 3인은 실제 기술이 출발하기 전에 휘두르므로 발사음을 여기서 먼저 낸다
+      if (this.launchAt > this.strikeAt && passed(this.strikeAt)) this.sounds.fire('union', 3);
       if (lead === 'beam' && passed(this.strikeAt)) this.audio.play('blast', .55, .8);
       // 칼날이 화면을 가르거나, 화살이 박히거나, 빛이 덮치는 순간
-      const crash = this.strikeAt + (lead === 'blade' ? .04 : COVER_SECONDS - .02);
+      const crash = this.strikeAt + (lead === 'blade' ? .04 : coverSeconds(lead) - .02);
       if (passed(crash)) {
         if (lead === 'blade') this.audio.play('slice', .62, .8);
         else if (lead === 'arrow') this.audio.play('stone', .55, 1.9);
@@ -1772,8 +1778,10 @@ export class Game {
   private onSimEvent(r: RunState, e: SimEvent): void {
     if (e.type === 'launch') {
       if (e.cls === 'union' && r.sim.union) this.hud.teamAttack(r.sim.union);
-      this.party.fire(e.cls, r.sim.union?.members);
-      this.sounds.fire(e.cls, r.sim.union?.members.length ?? 1, e.cls !== 'union' && e.cls !== r.stats.main);
+      // 3인의 마무리는 이미 휘둘렀고 소리도 냈다
+      const swung = this.launchAt > this.strikeAt && this.cinema.onStage;
+      this.party.fire(e.cls, r.sim.union?.members, undefined, false, swung);
+      if (!swung) this.sounds.fire(e.cls, r.sim.union?.members.length ?? 1, e.cls !== 'union' && e.cls !== r.stats.main);
     }
     if (e.type === 'sanctuary') this.audio.play('sanctuary', .35);
     if (e.type === 'kill' && r.sim.monsters[e.monsterId]?.type === 'demonLord') { r.kills++; return; }
