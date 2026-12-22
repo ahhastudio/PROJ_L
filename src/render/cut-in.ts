@@ -28,6 +28,8 @@ export function guardianEye(cls: ClassId, level: number): number {
 }
 
 export const CUTIN_LAYER = 5;
+/** 주인공 칸이 화면을 채울 때 화면 밖으로 넘치는 배율(칸 가장자리의 흐려지는 띠를 감춘다, duo-cut.ts leadBox와 같은 값). */
+const OVERSCAN = 1.1;
 const MAX_TILES = 4;
 // 정면 돌진 끝의 화각 배율과 얼굴 중심 높이(정사각형 칸 기준). 청룡은 머리가 높고 현무는 낮다.
 const SQUAD_CLOSE = {
@@ -69,6 +71,14 @@ export function orderCutCast<T extends { cls: ClassId }>(cast: T[], main: ClassI
 export class CutInRenderer {
   readonly target: THREE.WebGLRenderTarget;
   spiritLevels?: SpiritLevels;
+  /** 셰이더와 나누는 값: hug·lead는 부르는 쪽이 정하고 나머지는 render가 채운다. */
+  view: { hug: number; lead: number; leadAspect: number; leadGrow: number; hugSpan: number; sheet: THREE.Vector4[] } = {
+    hug: 0, lead: -1, leadAspect: 1, leadGrow: 1, hugSpan: 1, sheet: Array.from({ length: MAX_TILES }, () => new THREE.Vector4(0, 0, 1, 1)),
+  };
+  /** 컷인 자세를 잡기 전, 본 장면에서 주인공 얼굴이 있던 자리와 향한 쪽 */
+  private readonly stageFace = new THREE.Vector3();
+  private readonly stageTurn = new THREE.Quaternion();
+  private readonly turn = new THREE.Quaternion();
   private readonly guardians = new BeastPack();
   get guardiansReady(): boolean { return this.guardians.ready; }
   private readonly panel = new THREE.Scene();
@@ -101,6 +111,20 @@ export class CutInRenderer {
         if ((o as THREE.DirectionalLight).isDirectionalLight && !this.sun) this.sun = o as THREE.DirectionalLight;
       }
     });
+  }
+
+  /** 컷인 자세를 잡기 전에 부른다: 본 장면 카메라가 보던 주인공 얼굴의 자리를 기억한다. */
+  mark(lead: THREE.Object3D): void {
+    lead.updateWorldMatrix(true, true);
+    const face = this.socketOf(lead) ?? lead;
+    face.getWorldPosition(this.stageFace);
+    face.getWorldQuaternion(this.stageTurn);
+  }
+
+  private socketOf(obj: THREE.Object3D): THREE.Object3D | null {
+    let face = this.faces.get(obj);
+    if (face === undefined) this.faces.set(obj, face = obj.getObjectByName(FACE_SOCKET) ?? null);
+    return face;
   }
 
   /** objects[i]를 칸 i에 그린다. t: 컷인 진행 0..1(천천히 다가간다). party: 칸에 끼어들지 않게 숨길 파티 모두. */
@@ -140,8 +164,13 @@ export class CutInRenderer {
     }
     const cols = assembled ? 2 : wide ? n : 1;
     const rows = assembled ? 2 : wide ? 1 : n;
+    const v = this.view, alone = v.hug >= 1 && v.lead >= 0;
+    v.leadAspect = v.leadGrow = 1;
     for (let i = 0; i < n; i++) {
-      const w = W / cols, h = H / rows, x = i % cols * w, y = Math.floor(i / cols) * h;
+      // 주인공 얼굴만 화면을 채우는 동안에는 그림 한 장을 다 써서 또렷하게 그린다
+      if (alone && i !== v.lead) continue;
+      const w = alone ? W : W / cols, h = alone ? H : H / rows, x = alone ? 0 : i % cols * w, y = alone ? 0 : Math.floor(i / cols) * h;
+      v.sheet[i].set(x / W, y / H, w / W, h / H);
       this.target.viewport.set(x, y, w, h);
       this.target.scissor.set(x, y, w, h);
       this.target.scissorTest = true;
@@ -211,6 +240,7 @@ export class CutInRenderer {
             this.hand.set(j ? .24 : -.24, -.4, 0);
             palmDepth?.[i]?.setComponent(j, DIST);
           }
+          // 칸 안의 자리(칸 전체 = 1)
           pair.setComponent(j * 2, .5 * this.hand.x);
           pair.setComponent(j * 2 + 1, .5 * this.hand.y);
         }
@@ -249,11 +279,7 @@ export class CutInRenderer {
     const duo = count === 2, trio = count === 3, center = trio && i === 2;
     const phase = trio ? t - TRIO_STRIKES[i] : 0;
     obj.updateWorldMatrix(true, true);
-    let face = this.faces.get(obj);
-    if (face === undefined) {
-      face = obj.getObjectByName(FACE_SOCKET) ?? null;
-      this.faces.set(obj, face);
-    }
+    const face = this.socketOf(obj);
     if (face) face.getWorldPosition(this.face);
     else {
       // 소켓이 없는 모델: 몸 상자 꼭대기에서 조금 아래
@@ -279,7 +305,7 @@ export class CutInRenderer {
     const close = squad ? THREE.MathUtils.smoothstep(t, SQUAD_CUT.eyes - .02, SQUAD_CUT.cry + .02) : 0;
     const press = squad ? THREE.MathUtils.smoothstep(t, SQUAD_CUT.cry, GUARDIAN_ENTRY) : 0;
     const punch = squad ? THREE.MathUtils.smoothstep(t, GUARDIAN_ENTRY - .095, GUARDIAN_ENTRY) : 0;
-    const span = squad ? head * (3.47 - 1.29 * close - .12 * press - .22 * punch) : trio ? head * 3.58 : duo ? head * (i ? 4.36 : 4.14) : faceSpan(aspect, head);
+    const span = squad ? head * (2.95 - .77 * close - .12 * press - .22 * punch) : trio ? head * 3.58 : duo ? head * (i ? 4.36 : 4.14) : faceSpan(aspect, head);
     const dist = DIST * (duo ? .89 - .095 * align : 1 - (trio ? .15 * rush : .14 * t));
     const cam = this.cam;
     const angle = trio ? .48 * (1 - rush) + .12 + .75 * bank : duo ? .27 - .18 * align : .32;
@@ -296,10 +322,37 @@ export class CutInRenderer {
     cam.lookAt(this.face);
     const roll = side * (.13 - .2 * rush + .55 * bank);
     cam.rotateZ(trio ? roll : duo ? side * (.095 - .06 * align) : side * (.08 - .062 * close));
+    const hug = i === this.view.lead ? this.view.hug : 0;
+    if (hug > 0) this.leaveStage(obj, hug);
     if (this.sun) {
       this.sun.position.copy(this.sun.target.position)
         .addScaledVector(this.fwd, 60).addScaledVector(this.right, side * 30);
       this.sun.position.y += 50;
+      if (hug > 0) this.sun.position.lerp(this.savedSun, hug);
     }
+  }
+
+  /** 본 장면 카메라가 얼굴을 보던 자리·방향·화각에서 컷인 구도로 물러난다(hug 1 → 0). 첫 장은 본 장면의 마지막 장과 겹친다. */
+  private leaveStage(obj: THREE.Object3D, hug: number): void {
+    const main = this.stage.camera, cam = this.cam, v = this.view;
+    main.getWorldPosition(this.dest);
+    main.getWorldQuaternion(this.rotation);
+    const screen = this.size.x / Math.max(1, this.size.y), tan = Math.tan(main.fov * Math.PI / 360);
+    v.hugSpan = 2 * tan * this.dest.distanceTo(this.stageFace) / (this.size.y / Math.min(this.size.x, this.size.y));
+    // 컷인 자세에서는 고개가 돌아가 있다. 얼굴을 기준으로 같은 쪽에서 보도록 카메라를 함께 돌린다.
+    const face = this.socketOf(obj) ?? obj;
+    face.getWorldPosition(this.hand);
+    face.getWorldQuaternion(this.turn).multiply(this.stageTurn.invert());
+    this.stageTurn.invert();
+    this.dest.sub(this.stageFace).applyQuaternion(this.turn).add(this.hand);
+    this.rotation.premultiply(this.turn);
+    cam.position.lerp(this.dest, hug);
+    cam.quaternion.slerp(this.rotation, hug);
+    const own = Math.tan(cam.fov * Math.PI / 360);
+    // 물러나는 도중에는 칸과 화각을 같은 배율로 넓혀, 얼굴 크기는 그대로 두고 머리끝과 허리가 칸에 잘리지 않게 한다
+    v.leadGrow = 1 + .75 * THREE.MathUtils.smoothstep(hug, 0, .12) * (1 - THREE.MathUtils.smoothstep(hug, .8, 1));
+    cam.fov = 2 * Math.atan(own * (tan * OVERSCAN / own) ** hug * v.leadGrow) * 180 / Math.PI;
+    v.leadAspect = cam.aspect = cam.aspect * (screen / cam.aspect) ** hug;
+    cam.updateProjectionMatrix();
   }
 }

@@ -1,0 +1,175 @@
+// 합동기에서만 쓰는 전투 표정: 이 악물고 눈 감기(brace) → 노려보기(glare) → 포효(roar).
+// 평소 얼굴 그림(face.ts)에서 볼·반창고만 남기고 눈썹·눈·입을 다시 그린다. 같은 표정도 손으로 다시 그린 듯 조금씩 다른
+// 두세 장(BOIL)을 번갈아 써서 멈춰 있는 동안에도 선이 떨린다.
+import * as THREE from 'three';
+import type { ClassId } from '../sim/types';
+import { SQUAD_CUT, TRIO_STRIKES } from '../spectacle';
+import type { BattlePose } from '../union-cinema';
+import { FACES } from './face';
+
+export type { BattlePose };
+/** 한 표정을 이루는 장 수(포효만 석 장, 나머지는 두 장)와 1초에 넘기는 장 수. */
+export const BOIL: Record<BattlePose, number> = { brace: 2, glare: 2, roar: 3 };
+export const BOIL_RATE = 12;
+
+/** 얼굴 컷인의 동작 진행 t에서 slot번째 용사의 표정. 발동이 끝날 때 노려보던 얼굴에서 이어진다. */
+export function cutExpression(count: number, slot: number, t: number): BattlePose {
+  if (count === 4) return t >= SQUAD_CUT.cry - .03 ? 'roar' : t >= SQUAD_CUT.brace && t < SQUAD_CUT.eyes ? 'brace' : 'glare';
+  // 3인은 제 차례에 내지르며 포효한다
+  if (count === 3) return t >= TRIO_STRIKES[slot] - .1 ? 'roar' : 'glare';
+  return t >= (slot ? .4 : .5) ? 'roar' : 'glare';
+}
+
+const LOOK: Record<ClassId, { brow: string; eye: number; size: number; iris: string; mouth: number; jaw: number; lash?: boolean }> = {
+  sword: { brow: '#5e3218', eye: 101, size: 1, iris: '#ff5a1f', mouth: 303, jaw: 1 },
+  archer: { brow: '#8e3a1e', eye: 98, size: 1, iris: '#27c768', mouth: 303, jaw: .95, lash: true },
+  mage: { brow: '#f1ece6', eye: 94, size: .9, iris: '#7a5cff', mouth: 292, jaw: .86 },
+  priest: { brow: '#29212c', eye: 108, size: .97, iris: '#ffb21e', mouth: 304, jaw: .98 },
+};
+const INK = '#26121d', PAPER = '#fffdf3';
+
+/** 떨림: 같은 장은 늘 같은 자리로 어긋난다. */
+const jitter = (seed: number, k: number): number => { const v = Math.sin(seed * 91.7 + k * 47.3) * 9631.7; return (v - Math.floor(v)) * 2 - 1; };
+
+export function battleFace(sheet: THREE.Texture, cls: ClassId, pose: BattlePose, frame: number): THREE.CanvasTexture {
+  const image = sheet.image as HTMLImageElement, look = LOOK[cls];
+  const w = image.width / FACES.length, h = image.height;
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024; canvas.height = 768;
+  const c = canvas.getContext('2d')!;
+  c.scale(2, 2);
+  c.drawImage(image, FACES.indexOf('fierce') * w, 0, w, h, 0, 0, 512, 384);
+  c.clearRect(0, 0, 512, 244);
+  c.clearRect(138, 244, 236, 140);
+  c.lineJoin = c.lineCap = 'round';
+  let n = 0;
+  const j = (amount: number): number => jitter(frame + 1, ++n) * amount;
+  const fill = (color: string | CanvasGradient, line = 0): void => {
+    c.fillStyle = color; c.fill();
+    if (line) { c.lineWidth = line; c.strokeStyle = INK; c.stroke(); }
+  };
+  /** 가운데가 굵고 양 끝이 가는 붓선 */
+  const stroke = (x0: number, y0: number, cx: number, cy: number, x1: number, y1: number, thick: number, color = INK): void => {
+    const nx = y1 - y0, ny = x0 - x1, l = Math.hypot(nx, ny) || 1, ox = nx / l * thick, oy = ny / l * thick;
+    c.beginPath(); c.moveTo(x0, y0);
+    c.quadraticCurveTo(cx + ox, cy + oy, x1, y1);
+    c.quadraticCurveTo(cx - ox, cy - oy, x0, y0);
+    c.closePath(); fill(color);
+  };
+
+  // ── 눈과 눈썹 ──
+  for (const side of [-1, 1]) {
+    c.save();
+    c.translate(256, 178); c.scale(side, 1); c.translate(look.eye, 0); c.scale(look.size, look.size);
+    // 눈썹 아래로 드리운 그늘
+    c.beginPath(); c.moveTo(-84, 22); c.quadraticCurveTo(-30, -20, 84, -74); c.quadraticCurveTo(92, 6, 40, 58); c.quadraticCurveTo(-40, 78, -84, 22); c.closePath();
+    fill('rgba(122,34,44,.3)');
+    if (pose === 'brace') {
+      // 꽉 감은 눈: 아래로 휜 굵은 속눈썹과 눈가의 주름
+      stroke(-62, 14 + j(2), 4, 44, 66, -10 + j(3), 9);
+      stroke(48, 4, 70, 6, 92, 20 + j(3), 4.5);
+      stroke(44, 14, 62, 24, 78, 40 + j(3), 4);
+      stroke(-56, 32, -26, 50, 6, 52 + j(2), 3);
+    } else {
+      const wide = pose === 'roar' ? 1 : 0;
+      c.beginPath();
+      // 위 눈꺼풀은 안쪽으로 내리꽂히는 곧은 선, 아래는 치켜 올라간 활
+      c.moveTo(-62, 4 + 6 * wide + j(2));
+      c.quadraticCurveTo(-8, -14 - 14 * wide, 62, -44 - 14 * wide + j(3));
+      c.bezierCurveTo(78, -2, 52, 42 + 18 * wide, 6, 42 + 18 * wide + j(2));
+      c.bezierCurveTo(-34, 42 + 14 * wide, -58, 26, -62, 4 + 6 * wide);
+      c.closePath(); fill(PAPER);
+      c.save(); c.clip();
+      // 흰자 위로 떨어지는 눈꺼풀 그늘
+      c.beginPath(); c.moveTo(-70, -10); c.lineTo(80, -64); c.lineTo(80, -30 - 8 * wide); c.quadraticCurveTo(0, 2 - 6 * wide, -70, 22); c.closePath(); fill('rgba(96,60,110,.4)');
+      // 작아진 눈동자: 직업 색으로 타오르는 테
+      const r = pose === 'roar' ? 20 : 25, x = -9 + j(1.6), y = 6 + 2 * wide + j(1.6);
+      const glow = c.createRadialGradient(x, y + 4, 2, x, y, r);
+      glow.addColorStop(0, PAPER); glow.addColorStop(.42, look.iris); glow.addColorStop(1, look.iris);
+      c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); fill(glow, 7);
+      c.beginPath(); c.ellipse(x, y, r * .3, r * (pose === 'roar' ? .36 : .5), 0, 0, Math.PI * 2); fill(INK);
+      c.beginPath(); c.arc(x + 7, y - 9, 5.5, 0, Math.PI * 2); fill(PAPER);
+      c.restore();
+      // 굵은 위 눈꺼풀, 가는 아래 눈꺼풀
+      c.beginPath(); c.moveTo(-72, 10 + 6 * wide); c.quadraticCurveTo(-8, -20 - 14 * wide, 72, -56 - 14 * wide);
+      c.quadraticCurveTo(68, -30 - 10 * wide, 60, -34 - 14 * wide); c.quadraticCurveTo(-6, -4 - 12 * wide, -60, 14 + 6 * wide); c.closePath(); fill(INK);
+      stroke(-50, 26 + 8 * wide, 6, 60 + 24 * wide, 64, 4, 3.4);
+      if (look.lash) for (const k of [0, 1]) stroke(56, -40 - 12 * wide + 16 * k, 76, -56 + 14 * k, 98, -66 - 6 * wide + 26 * k, 4);
+      // 눈 밑에 팽팽히 당겨진 살
+      stroke(-34, 58 + 18 * wide, 10, 74 + 20 * wide, 46, 56 + 14 * wide + j(3), 2.6, 'rgba(96,28,38,.8)');
+      if (wide) stroke(30, 84, 52, 76, 70, 58 + j(3), 2.4, 'rgba(96,28,38,.8)');
+    }
+    // 눈썹: 미간에서 눈을 누르고 바깥으로 치솟는다
+    const press = pose === 'brace' ? 8 : pose === 'roar' ? 2 : 0;
+    c.beginPath(); c.moveTo(-88, -2 + press + j(2));
+    c.bezierCurveTo(-52, -22 + press, 22, -62, 92 + j(3), -108);
+    c.bezierCurveTo(88, -76, 40, -42, -4, -24 + press);
+    c.quadraticCurveTo(-50, -4 + press, -76, 20 + press);
+    c.closePath(); fill(look.brow, 6.5);
+    c.restore();
+  }
+  // 미간과 콧잔등의 주름
+  c.save(); c.translate(256, 178);
+  for (const side of [-1, 1]) {
+    stroke(side * 9, -48, side * 3, -30, side * 12, -10 + j(2), 3.6);
+    if (pose !== 'glare') stroke(side * 24, 22, side * 12, 30, side * 5, 28 + j(2), 3);
+  }
+  c.restore();
+
+  // ── 입 ──
+  c.save(); c.translate(256, look.mouth + j(1.4)); c.scale(look.jaw, look.jaw);
+  if (pose === 'roar') {
+    const open = 1 + .05 * j(1);
+    c.scale(1, open);
+    const lips = (): void => {
+      c.beginPath(); c.moveTo(-84, -28);
+      c.bezierCurveTo(-60, -58, -26, -50, 0, -44); c.bezierCurveTo(26, -50, 60, -58, 84, -28);
+      c.bezierCurveTo(108, 4, 112, 40, 88, 58); c.bezierCurveTo(52, 78, -52, 78, -88, 58);
+      c.bezierCurveTo(-112, 40, -108, 4, -84, -28); c.closePath();
+    };
+    lips(); fill('#3f0716');
+    c.save(); c.clip();
+    // 혀, 목젖 쪽의 어둠
+    c.beginPath(); c.ellipse(0, 72, 66, 44, 0, 0, Math.PI * 2); fill('#e2474f', 5);
+    stroke(0, 36, 2, 52, 0, 74, 3, '#8d1c30');
+    c.beginPath(); c.ellipse(-26, 48, 17, 6, -.3, 0, Math.PI * 2); fill('#ff9a92');
+    // 윗니와 송곳니, 아랫니
+    c.beginPath(); c.moveTo(-104, -66); c.lineTo(104, -66); c.lineTo(88, -14); c.lineTo(72, -16); c.lineTo(58, 4 + j(2)); c.lineTo(45, -20);
+    c.lineTo(-45, -20); c.lineTo(-58, 4 + j(2)); c.lineTo(-72, -16); c.lineTo(-88, -14); c.closePath(); fill(PAPER, 5);
+    c.beginPath(); c.moveTo(-104, 90); c.lineTo(-92, 38); c.lineTo(-74, 46); c.lineTo(-62, 24); c.lineTo(-50, 56); c.quadraticCurveTo(-40, 66, -36, 90); c.closePath(); fill(PAPER, 5);
+    c.beginPath(); c.moveTo(104, 90); c.lineTo(92, 38); c.lineTo(74, 46); c.lineTo(62, 24); c.lineTo(50, 56); c.quadraticCurveTo(40, 66, 36, 90); c.closePath(); fill(PAPER, 5);
+    for (const x of [-21, 0, 21]) stroke(x, -48, x, -34, x, -21, 1.6, 'rgba(38,18,29,.7)');
+    c.restore();
+    lips(); c.lineWidth = 10; c.strokeStyle = INK; c.stroke();
+    // 입을 찢어지게 벌려 볼에 잡힌 주름
+    for (const side of [-1, 1]) {
+      stroke(side * 66, -76, side * 112, -52, side * 124, 8 + j(4), 4);
+      stroke(side * 116, 26, side * 122, 44, side * 108, 64, 3);
+    }
+  } else {
+    // 앙다문 이: 한쪽 입꼬리를 더 끌어올려 으르렁거린다
+    const g = pose === 'brace' ? 1 : .86, up = pose === 'brace' ? 0 : 10;
+    const lips = (): void => {
+      c.beginPath(); c.moveTo(-86 * g, 12); c.bezierCurveTo(-50, -30, 40, -34, 88 * g, -14 - up + j(2));
+      c.bezierCurveTo(100 * g, 4, 96 * g, 22, 78 * g, 28); c.bezierCurveTo(40, 22, -40, 24, -72 * g, 40);
+      c.bezierCurveTo(-92 * g, 38, -98 * g, 24, -86 * g, 12); c.closePath();
+    };
+    lips(); fill(PAPER);
+    c.save(); c.clip();
+    stroke(-96, 25, 0, 0, 96, 6 - up * .6, 3.4);
+    for (let i = -3; i <= 3; i++) stroke(i * 25 + j(1), -34, i * 26, 4, i * 25 - 2, 44, 2.6);
+    c.beginPath(); c.moveTo(-96, 48); c.quadraticCurveTo(0, 16, 96, 34); c.lineTo(96, 60); c.lineTo(-96, 60); c.closePath(); fill('rgba(110,70,110,.32)');
+    c.restore();
+    lips(); c.lineWidth = 8.5; c.strokeStyle = INK; c.stroke();
+    stroke(-104 * g, 4, -112 * g, 22, -98 * g, 44, 3.4);
+    stroke(94 * g, -40 - up, 114 * g, -18, 104 * g, 18, 3.8);
+  }
+  c.restore();
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.flipY = sheet.flipY;
+  texture.colorSpace = sheet.colorSpace;
+  texture.anisotropy = 4;
+  texture.repeat.set(FACES.length, 1);
+  return texture;
+}

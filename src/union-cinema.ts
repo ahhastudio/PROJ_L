@@ -24,6 +24,16 @@ const portrait = (aspect: number): number => Math.min(2.2, Math.max(1, 1.3 / (as
 export const IGNITE_BURST = .46;
 /** 마지막에 주인공 얼굴로 파고들어 얼굴 컷인과 이어 붙이는 때. */
 export const IGNITE_DIVE = .76;
+/** 감았던 눈을 번쩍 뜨는 때. 이 얼굴이 그대로 얼굴 컷인의 첫 화면이 된다. */
+export const IGNITE_EYES = .925;
+
+/** 전투 표정: 이 악물고 눈 감기, 노려보기, 포효. */
+export type BattlePose = 'brace' | 'glare' | 'roar';
+/** 발동: 눈을 감고 모으다가 터지며 포효하고, 다시 삼켰다가 카메라가 얼굴에 닿을 때 눈을 뜬다. */
+export const igniteFace = (k: number): BattlePose =>
+  k < IGNITE_BURST - .02 ? 'brace' : k < .68 ? 'roar' : k < IGNITE_EYES ? 'brace' : 'glare';
+/** 발사: 노려보며 달려들다 무기를 휘두르기 직전부터 포효한다. */
+export const releaseFace = (t: number, strike: number): BattlePose => (t < strike - .05 ? 'glare' : 'roar');
 
 /**
  * 발동: 끊지 않고 한 대로 찍는다. 발치로 낮게 미끄러져 들어와 용사들 앞을 옆으로 돌고, 기운이 터질 때 조금 떠밀렸다가,
@@ -37,20 +47,22 @@ export function ignitionShot(k: number, center: number, span: number, aspect: nu
   return {
     ahead: Math.cos(angle) * dist, right: focus + Math.sin(angle) * dist, up: mix(mix(mix(.16, .3, arrive), .5, back), .95, dive),
     lookAhead: 0, lookRight: focus, lookUp: mix(mix(mix(.4, 1.02, arrive), 1.3, back), 1.08, dive),
-    fov: mix(mix(mix(64, 52, arrive), 59, back), 40, dive), roll: mix(-.17, .09, swing) * (1 - dive),
+    fov: mix(mix(mix(64, 52, arrive), 59, back), 33, dive), roll: mix(-.17, .09, swing) * (1 - dive),
   };
 }
 
 /** 무기를 휘두른 뒤 비행으로 넘어가기까지(초). 터지자마자 떠난다. */
 export const RELEASE_AFTER = .34;
+/** 컷인의 마지막 폭발이 찢어지며 뒤가 보이는 동안 카메라가 먼저 출발하는 시간(초). */
+export const RELEASE_LEAD = .3;
 
 /**
  * 발사: 넓은 정면에서 점점 빨라지며 주인공에게 꽂히듯 파고들고, 무기를 휘두르는 순간(strike초) 화각이 터진다.
- * 그 뒤에도 물러나지 않아 폭발이 화면을 덮친다.
+ * 그 뒤에도 물러나지 않아 폭발이 화면을 덮친다. t는 컷인이 끝나기 전에는 음수다.
  */
 export function releaseShot(t: number, strike: number, center: number, span: number, aspect: number): Shot {
-  const s = Math.max(0, finite(t)), wide = portrait(aspect), far = wide * (1 + .24 * span);
-  const rush = clamp01(s / Math.max(1e-3, strike)) ** 1.7, blow = 1 - Math.exp(-Math.max(0, s - strike) / .06);
+  const s = finite(t), wide = portrait(aspect), far = wide * (1 + .24 * span);
+  const rush = clamp01((s + RELEASE_LEAD) / (strike + RELEASE_LEAD)) ** 2.6, blow = 1 - Math.exp(-Math.max(0, s - strike) / .06);
   const dist = mix(4.4 * far, 1.95 * wide, rush) - .25 * blow, angle = mix(-.55, -.22, rush), focus = center * (1 - rush);
   return {
     ahead: Math.cos(angle) * dist, right: focus + Math.sin(angle) * dist, up: mix(.35, .8, rush),
@@ -74,6 +86,12 @@ export function impactShot(t: number, freeze: number, radius: number, lane: numb
     lookAhead: 0, lookRight: 0, lookUp: mix(mix(.34, .68, push), .8, crane) * R, fov: mix(48, 62, push) - 6 * crane, roll: mix(.15, .055, push) * (1 - crane),
   };
 }
+
+/**
+ * 비행 초반의 밤: 발사 장면의 어둠을 신수가 뛰쳐나오는 동안 끌고 가다가, 추적 구도에 안착할 때까지 서서히 걷는다.
+ * t: 비행 카메라로 넘어온 뒤 흐른 초, hold: 어둠을 붙들고 있는 시간.
+ */
+export const flightDusk = (t: number, hold: number): number => 1 - ramp(hold, hold + 1.1, t);
 
 /** 명중한 뒤 t초의 화면 시간 배율: 멎음 → 슬로모션 → 원래 속도. */
 export function impactRate(t: number, u: SpectacleTuning['union']): number {

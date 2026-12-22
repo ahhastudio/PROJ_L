@@ -83,12 +83,21 @@ vec3 squadCut(vec2 uv, float aspect, float t) {
   vec2 q = p-vec2(0.,mix(-.12,.04,shout));
   float a = atan(q.y,q.x);
   float r = length(q);
-  vec3 c = guardianRays(p,slot,col,uCutClock,charge,shout,breath,rush,launch);
+  // 발동 장면의 밤과 불꽃으로 시작해, 함성과 함께 네 칸이 저마다의 색으로 터진다.
+  float hug = i == uLead ? uHug : 0.;
+  vec3 flare = mix(mix(col,uSquadLight[i],.25),uBlaze[1],hug);
+  vec3 c = cutNight(local+.5,flare);
+  float near = exp2(mix(log2(.6),log2(HUG_FLAME/uHugSpan),hug));
+  c = blaze(c,p,vec2(0.,-1.29*near),near*(1.+.12*charge),5.*near,.92+.2*charge,slot*3.1,mix(mix(col,vec3(1.,.98,.9),.74),uBlaze[0],hug),
+            flare,mix(col*.52,uBlaze[2],hug),mix(ink,uBlaze[3],hug));
+  c *= 1.-.16*breath;
+  c = mix(c,guardianRays(p,slot,col,uCutClock,charge,shout,breath,rush,launch),max(shout,beast));
   float ray = floor((a/6.283185+.5)*124.);
   float seed = hash(ray+17.*slot);
   // 가로는 얼굴에 더 바짝 붙고, 세로는 양쪽 볼까지 프레임 안에 둔다.
   float zoom = smoothstep(.98,1.6,aspect)*.41 + .055;
   float scale = mix(1.18+.07*charge+zoom*shout+.04*cry,1.09+.19*rush,beast);
+  vec2 frame = i == uLead ? leadBox(scale,i) : vec2(scale);
   vec2 point = p + vec2(.005*sin(157.*uCutClock+slot),.007*cos(173.*uCutClock+slot))*cry;
   point = mix(point, local, beast);
   if (!joinedSquad(t)) {
@@ -96,12 +105,12 @@ vec3 squadCut(vec2 uv, float aspect, float t) {
     vec2 unit = mix(vec2(1.),size,beast);
     point = ((point*unit-uFrame[i].xy*size)*turn2(uFrame[i].w))/unit/uFrame[i].z;
   }
-  float faceY = mix(.54,.5,max(shout,beast));
+  float faceY = .5+.04*(1.-max(shout,beast))*(i == uLead ? (1.-hug)/uLeadGrow : 1.);
   if (!joinedSquad(t)) {
     vec2 core = .5*(uSquadHands[i].xy+uSquadHands[i].zw);
     float power = smoothstep(.04+.012*slot,.29,t)*(1.-shout)*(1.-beast);
     vec3 dye = mix(uSquadLight[i],col,.23);
-    vec3 portraitColor = portrait(c,point/scale+vec2(.5,faceY),slot,col,1.,core,
+    vec3 portraitColor = portrait(c,point/frame+vec2(.5,faceY),slot,col,1.,core,
                                   min(uPalmDepth[i].x,uPalmDepth[i].y),dye,power);
     c = mix(portraitColor, c, beast*smoothstep(.04,.31,uCutOut));
   }
@@ -113,9 +122,11 @@ vec3 squadCut(vec2 uv, float aspect, float t) {
   c += impact*(.8+.2*col)*step(.84,seed)*smoothstep(lineStart+.08,lineStart+.32,r);
   float edge = min(.5-abs(local.x),.5-abs(local.y));
   float line = min(abs(uv.x-.5)*aspect,abs(uv.y-.5))*max(1.,1./aspect);
-  c += (col+.33)*(cry+.54*charge)*exp(-edge*15.);
-  c = mix(c,ink,1.-smoothstep(.006,.009,line));
-  c += (col+.5)*exp(-line*390.);
+  c += (col+.33)*(cry+.54*charge)*exp(-edge*15.)*(1.-hug);
+  // 주인공 얼굴이 화면을 채우는 동안에는 칸의 금이 보이지 않는다
+  float seam = 1.-smoothstep(.55,.95,uHug);
+  c = mix(c,ink,seam*(1.-smoothstep(.006,.009,line)));
+  c += seam*(col+.5)*exp(-line*390.);
   if (!joinedSquad(t)) c = mix(c,mix(uSquadLight[i],vec3(1.),.82),squadFlash(t)*(.16+.84*activePanel));
   float center = length((uv-.5)*uRes/min(uRes.x,uRes.y));
   c += (col+.43)*smoothstep(.75,1.,t)*exp(-center*6.);

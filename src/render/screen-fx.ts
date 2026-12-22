@@ -7,6 +7,7 @@ import { CUT_ART, DUO_SHADER } from './duo-cut';
 import { SQUAD_SHADER } from './squad-cut';
 import { TRIO_SHADER } from './trio-cut';
 import { CUT_FAR, CUT_SLANT } from './cut-in';
+import { breaking } from '../spectacle';
 
 /** 컷인 조각 최대 수(파티 인원). */
 export const MAX_CUT_SLIVERS = 4;
@@ -27,6 +28,12 @@ export interface ScreenFxState {
   cutCount: number; cutAppear: number[]; cutColors: THREE.Color[]; cutOut: number;
   /** 컷인의 박자: 당김 배율(1 이상), 떨림 uv */
   cutPunch: THREE.Vector3;
+  /** 발동의 마지막 화면(주인공 얼굴)에 붙어 있는 정도 0..1, 주인공의 칸 번호(-1이면 없음)와 그 칸의 가로/세로와 넓힌 배율, 그 화면이 세로로 담는 폭(m) */
+  hug: number; lead: number; leadAspect: number; leadGrow: number; hugSpan: number;
+  /** 배우마다 컷인 그림 안에서 놓인 자리(왼쪽 아래 xy, 크기 zw) */
+  sheet: THREE.Vector4[];
+  /** 조합의 빛(sRGB): 밝은 심, 바탕, 짙은 가장자리, 먹 */
+  blaze: THREE.Color[];
   /** 용사 자리 비우기: 숄더뷰의 파티가 선 화면 영역(uv 가운데 x·y, 반지름 x·y)에서 가장자리 빛·집중선·빛줄기를 이만큼(0..1) 걷어 낸다 */
   keep: number; keepRect: THREE.Vector4;
 }
@@ -43,8 +50,10 @@ const TEAM_FADE_IN = 0.075;
 export const CUT_CLOCK = .45;
 
 /** 컷 시작과 종료의 투명 구간에는 뒤쪽 장면도 보여야 한다. */
-export function coversScene(s: Pick<ScreenFxState, 'cutCount' | 'cutProgress' | 'cutOut'>): boolean {
-  if (s.cutOut > 0) return false;
+export function coversScene(s: Pick<ScreenFxState, 'cutCount' | 'cutProgress' | 'cutOut'> & { hug?: number }): boolean {
+  if (s.cutOut > 0 || breaking(s.cutCount, s.cutProgress)) return false;
+  // 발동의 마지막 화면에서 그대로 이어지면 겹쳐 녹이지 않는다
+  if (s.hug) return true;
   if (s.cutCount === 4) return s.cutProgress >= TEAM_FADE_IN;
   return (s.cutCount === 2 || s.cutCount === 3) && s.cutProgress >= TEAM_FADE_IN;
 }
@@ -165,6 +174,9 @@ void main() {
 
   // 박자마다 칸 전체를 당기고 흔든다(당긴 만큼만 흔들어 가장자리가 비지 않는다)
   if (uCutN > 1.5) uv = clamp(.5+(uv-.5)/uCutPunch.x+uCutPunch.yz,.001,.999);
+  // 네 칸은 주인공의 칸이 화면을 채운 데서 물러나며 나머지가 드러난다
+  if (uCutN == 4.0 && uHug > 0.) uv = mix(uv,(uv+vec2(mod(float(uLead),2.),1.-floor(float(uLead)*.5)))*.5,uHug);
+  float seamless = step(.0001,uHug);
 
   // 발사 컷인: 화면을 비스듬히 나눈 잉크 만화 칸 n개(칸마다 번갈아 위·아래에서 내리꽂힌다)
   if (uCutN == 4.0) {
@@ -185,13 +197,13 @@ void main() {
       float split = step(1., uCutProgress) * smoothstep(0., .12, uCutOut);
       vec3 panel = squadCut(mix(uv, panelUV, split), aspect, uCutProgress);
       float mask = mix(1., smoothstep(-.032,.004,edge), split);
-      acc = over(acc, panel, mask * smoothstep(0.0, ${TEAM_FADE_IN}, uCutProgress) * (1. - uCutOut * uCutOut));
+      acc = over(acc, panel, mask * max(seamless,smoothstep(0.0, ${TEAM_FADE_IN}, uCutProgress)) * (1. - uCutOut * uCutOut));
       acc = addc(acc, vec3(1.,.84,.52), split * (1.-uCutOut) * exp(-abs(edge)*70.));
     }
   } else if (uCutN == 2.0 || uCutN == 3.0) {
-    float opacity = smoothstep(0.0, ${TEAM_FADE_IN}, uCutProgress) * (1.0 - uCutOut * uCutOut);
+    float opacity = max(seamless, smoothstep(0.0, ${TEAM_FADE_IN}, uCutProgress)) * (1.0 - uCutOut * uCutOut);
     vec3 panel = uCutN == 3.0 ? trioCut(uv, aspect, uCutProgress) : duoCut(uv, aspect, uCutProgress);
-    acc = over(acc, panel, opacity);
+    acc = over(acc, panel, opacity * (1.0 - cutHole));
   } else if (uCutN == 1.0) {
     acc = soloCut(acc,uv,aspect,uCutProgress);
   } else if (uCutN > 0.5) {
@@ -278,6 +290,9 @@ export class ScreenFx {
     squadHands: Array.from({ length: 4 }, () => new THREE.Vector4()),
     squadLight: Array.from({ length: 4 }, () => new THREE.Color()),
     cutCount: 0, cutAppear: [0, 0, 0, 0], cutOut: 0,
+    hug: 0, lead: -1, leadAspect: 1, leadGrow: 1, hugSpan: 1,
+    sheet: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 1, 1)),
+    blaze: [0xfff6b8, 0xffa024, 0xe5331a, 0x430d1c].map((h) => new THREE.Color().setRGB((h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255, THREE.LinearSRGBColorSpace)),
     cutColors: [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()],
     keep: 0, keepRect: new THREE.Vector4(0.25, 0.3, 0.25, 0.35),
   };
@@ -300,6 +315,7 @@ export class ScreenFx {
         uPalmDepth: { value: this.state.palmDepth },
         uSquadHands: { value: this.state.squadHands }, uSquadLight: { value: this.state.squadLight },
         uCutProgress: { value: 0 }, uCutClock: { value: 0 }, uCutPunch: { value: this.state.cutPunch }, uFrame: { value: this.frames }, uPick: { value: false },
+        uHug: { value: 0 }, uLead: { value: -1 }, uLeadAspect: { value: 1 }, uLeadGrow: { value: 1 }, uHugSpan: { value: 1 }, uSheet: { value: this.state.sheet }, uBlaze: { value: this.state.blaze },
         uCutN: { value: 0 }, uCutOut: { value: 0 }, uCutAppear: { value: new THREE.Vector4() },
         uCutCol: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
         uCutTex: { value: cut.texture }, uCutDepth: { value: cut.depthTexture },
@@ -358,6 +374,7 @@ export class ScreenFx {
     u.uCutProgress.value = s.cutProgress;
     u.uCutClock.value = s.cutClock;
     u.uCutN.value = s.cutCount;
+    u.uHug.value = s.hug; u.uLead.value = s.lead; u.uLeadAspect.value = s.leadAspect; u.uLeadGrow.value = s.leadGrow; u.uHugSpan.value = s.hugSpan;
     u.uCutOut.value = s.cutOut;
     (u.uCutAppear.value as THREE.Vector4).set(s.cutAppear[0], s.cutAppear[1], s.cutAppear[2], s.cutAppear[3]);
     const cols = u.uCutCol.value as THREE.Vector3[];

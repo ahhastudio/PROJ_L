@@ -55,6 +55,7 @@ export async function makeStage(canvas: HTMLCanvasElement) {
   if (!cut.guardiansReady) throw Error('신수 모델을 불러오지 못했어요');
   const screen = new ScreenFx(stage.renderer,stage.scene,cut.target,true);
   const s = screen.state;
+  cut.view = s;
   const awake = new T.Scene(), pack = new BeastPack(true);
   awake.add(pack.group);
   let lord: LordScene | undefined;
@@ -106,7 +107,7 @@ export async function makeStage(canvas: HTMLCanvasElement) {
           if (n===1) return;
           actor.sampleMotion(seconds,1,0,null);
           motion?.update(actor,0,1,0);
-          actor.setCutPose(progress,i,n);
+          actor.setCutPose(progress,i,n,seconds);
         });
         cut.render(actors.map(h=>h.actor.object),progress,objects,panels,s.squadHands,undefined,0,screen.frames);
       } finally {

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { ClassId, SpectacleTuning } from '../sim/types';
 import {
-  IGNITE_BURST, ignitionShot, impactRate, impactShot, muzzlePrint, printFrame, releaseShot, visualBlast, type Shot,
+  IGNITE_BURST, flightDusk, igniteFace, ignitionShot, impactRate, impactShot, muzzlePrint, printFrame, releaseFace, releaseShot, visualBlast, type Shot,
 } from '../union-cinema';
 import type { Party } from './actors';
 import type { CameraRig } from './camera';
@@ -35,6 +35,8 @@ export class UnionCinema {
   /** 지속 흔들림(m). SpectacleView가 매 프레임 정한 값 대신 쓴다. */
   rumble = 0;
   private staged = false;
+  /** 비행 카메라로 넘어온 뒤 흐른 초 */
+  private flown = 0;
 
   constructor(private readonly stage: Stage, private readonly rig: CameraRig, private readonly party: Party, private readonly t: SpectacleTuning) {
     this.fx = new UnionFx(stage);
@@ -83,6 +85,8 @@ export class UnionCinema {
     this.measure();
     this.fx.tick(dt);
     this.fx.igniting(k, IGNITE_BURST);
+    this.flown = 0;
+    this.party.setExpression(this.members, igniteFace(k), this.stage.mood.clock.value);
     this.shoot(ignitionShot(k, this.center, this.span, this.aspect), this.ox, this.oy, 0);
     const deep = Math.min(1, k / .06), far = this.eye.length();
     const m = this.stage.mood;
@@ -93,11 +97,13 @@ export class UnionCinema {
     this.rumble = (.012 + .02 * k) * this.t.shake;
   }
 
-  /** 발사 박자의 t초, strike: 무기를 휘두르는 때. */
+  /** 발사 박자의 t초(컷인이 아직 덮고 있으면 음수), strike: 무기를 휘두르는 때. */
   release(t: number, strike: number, dt: number): void {
     this.staged = true;
     this.fx.tick(dt);
     this.fx.igniting(1, IGNITE_BURST);
+    this.flown = 0;
+    this.party.setExpression(this.members, releaseFace(t, strike), this.stage.mood.clock.value);
     this.shoot(releaseShot(t, strike, this.center, this.span, this.aspect), this.ox, this.oy, 0);
     this.rumble = .015 * this.t.shake;
     const m = this.stage.mood, since = t - strike, far = this.eye.length();
@@ -118,10 +124,26 @@ export class UnionCinema {
   /** 얼굴 컷인이나 비행으로 넘어갔다: 세계 안 연출을 거둔다(명중은 남긴다). */
   rest(): void {
     this.staged = false;
+    this.party.setExpression(this.members, null);
     if (this.hit >= 0) return;
     this.fx.quench();
     this.stage.mood.clear();
     if (this.fired >= 0) { this.fx.hide(); this.fired = -1; }
+  }
+
+  /**
+   * 비행 카메라로 넘어온 뒤에도 발사 장면의 밤을 끌고 가다 걷는다. h: 기술 높이(m), dist: 카메라에서 기술까지(m), hold: 어둠을 붙들 시간(초).
+   * 기술과 신수는 어둠 앞에 두고 들판과 하늘만 담근다.
+   */
+  dusk(dt: number, h: number, dist: number, hold: number): void {
+    if (this.hit >= 0) return;
+    const k = flightDusk(this.flown, hold), m = this.stage.mood;
+    this.flown += dt;
+    if (k <= 0) return;
+    m.clock.value += dt;
+    m.gloom.set(.92 * k, dist + 6, dist + 24, .1);
+    m.dye.w = .6 * k;
+    m.aim(this.at.set(0, h, 0));
   }
 
   /** 명중. h: 터진 높이(m), radius: 폭발 반지름(m), lane: 기술이 비워 놓은 길의 반폭(m). */
@@ -167,6 +189,8 @@ export class UnionCinema {
   reset(): void {
     this.staged = false;
     this.hit = this.fired = -1;
+    this.flown = 0;
+    this.party.setExpression(this.members, null);
     this.fx.hide();
     this.stage.mood.clear();
   }

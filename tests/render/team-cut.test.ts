@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { coversScene } from '../../src/render/screen-fx';
 import { orderCutCast } from '../../src/render/cut-in';
+import { cutExpression } from '../../src/render/battle-face';
 import { CLASS_ORDER } from '../../src/sim/types';
 import { CutIn, SQUAD_CUT, cutActProgress, cutActTime, cutInSeconds, hasTeamCut } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
@@ -59,6 +60,16 @@ describe('합동기 컷인 배역', () => {
     for (const [from, to] of [[.16, .29], [.385, .47], [.6, .7], [.7, .8]]) expect(hold(4, from, to)).toBeLessThanOrEqual((to - from) * old[4] + .01);
   });
 
+  it('표정은 노려보기에서 시작해 제 타격 순간에는 모두 포효한다', () => {
+    for (const count of [2, 3, 4]) for (let slot = 0; slot < count; slot++) expect(cutExpression(count, slot, 0)).toBe('glare');
+    for (const slot of [0, 1]) expect(cutExpression(2, slot, .58)).toBe('roar');
+    [.25, .5, .79].forEach((at, slot) => expect(cutExpression(3, slot, at)).toBe('roar'));
+    for (let slot = 0; slot < 4; slot++) {
+      expect(cutExpression(4, slot, (SQUAD_CUT.brace + SQUAD_CUT.eyes) / 2)).toBe('brace');
+      expect(cutExpression(4, slot, SQUAD_CUT.cry)).toBe('roar');
+    }
+  });
+
   it('4인의 신수는 비행 카메라로 넘어가는 0.35초와 그 뒤에도 예전 빠르기로 다가온다', () => {
     const T = cutInSeconds(4, tuning), at = (s: number) => cutActProgress(4, s / T);
     for (const s of [T - .34, T - .1, T, T + .3]) expect((at(s + .01) - at(s)) / .01).toBeCloseTo(1 / 2.5, 5);
@@ -71,6 +82,9 @@ describe('합동기 컷인 배역', () => {
     expect(coversScene(state)).toBe(true);
     state.cutOut = 0.1;
     expect(coversScene(state)).toBe(false);
+    // 발동의 마지막 얼굴에서 이어질 때는 첫 장부터 덮고, 폭발이 찢어지면 뒤를 보여 준다
+    expect(coversScene({ cutCount, cutProgress: 0, cutOut: 0, hug: 1 })).toBe(true);
+    expect(coversScene({ cutCount, cutProgress: .9, cutOut: 0, hug: 0 })).toBe(cutCount === 4);
   });
 
   it.each([2, 3, 4])('%i인 합류 중에 건너뛰어도 컷인이 끝나고 전투 시간이 흐른다', count => {

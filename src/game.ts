@@ -37,7 +37,7 @@ import { StowGate, YardTally } from './barrage';
 import { STRIKE_AT } from './render/hero-pose';
 import { UnionCinema } from './render/union-cinema-view';
 import { unionPalette } from './render/union-fx';
-import { IGNITE_BURST, IGNITE_DIVE, RELEASE_AFTER } from './union-cinema';
+import { IGNITE_BURST, IGNITE_DIVE, IGNITE_EYES, RELEASE_AFTER } from './union-cinema';
 import { Blackout, FADE_OUT } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
 import { BeastFlight, SOLO_SECONDS, SQUAD_MERGE, beastCamera, squadRelease } from './beast-phase';
@@ -72,7 +72,7 @@ import { BlessingFx } from './render/blessing-fx';
 import { AUTO_FIRE_RATIO, MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from './sim/stats';
 import { classOf, copies, hasFacing, itemOf, ownedInstances } from './sim/instances';
 import { CLASS_ORDER, ITEM_ORDER, type ClassId, type Placeable, type FoeId, type LandmarkDef, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
-import { LaunchBeat, beatSeconds, cutActProgress, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
+import { LaunchBeat, beatSeconds, breaking, cutActProgress, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { CLASS_LABEL, Hud } from './ui/hud';
 import { WorldMap } from './ui/world-map';
 import { loadFog, type Fog } from './sim/fog';
@@ -1488,7 +1488,7 @@ export class Game {
     }
     const full = launch.chargeRatio >= 1;
     const open = full || union ? this.stats.union.spirits ?? [] : [];
-    if (this.spectacle.launch(launch.chargeRatio, union?.members, open, this.stats.union.spiritLevels)) {
+    if (this.spectacle.launch(launch.chargeRatio, union?.members, open, this.stats.union.spiritLevels, union ? unionPalette(union.id) : undefined)) {
       if (this.spectacle.ignition === null) this.sounds.startCut();
       else { this.audio.play('assemble', .5, .86); this.audio.play('ready', .3, .8); }
     }
@@ -1574,6 +1574,7 @@ export class Game {
       if (now === null && cut.active) this.sounds.startCut();
       if (now !== null && before < IGNITE_BURST && now >= IGNITE_BURST) { this.audio.play('pulse', .55, .8); this.rig.shake(.55); }
       if (now !== null && before < IGNITE_DIVE && now >= IGNITE_DIVE) this.audio.play('rush', .45, .85);
+      if (now !== null && before < IGNITE_EYES && now >= IGNITE_EYES) { this.audio.play('pulse', .4, 1.5); this.rig.shake(.35); }
     }
     if (cut.active) this.sounds.cut(cut.count, cutActProgress(cut.count, cut.progress));
     if (wasCut && !this.spectacle.cutting) {
@@ -1644,6 +1645,10 @@ export class Game {
       this.followLead(dt);
       if (this.beastFlight.cutsBack) this.rig.snap();
     }
+    // 밤에 쏜 기술이 다음 장면에서 대낮으로 튀지 않게 한다
+    if (!staged && follow && sim.union && !holdYard && !sim.finished) {
+      this.cinema.dusk(dt, r.leadH, beast ? this.poseEye.length() : 12, beast ? (beast.beasts.length === 4 ? .3 : beast.beasts.length * SOLO_SECONDS) : 0);
+    }
     this.spectacle.run(dt, speed, follow && !sim.finished, this.effects.chainLevel, holdYard, beast?.seconds, beast?.pack);
     if (staged) this.rig.rumble = this.cinema.rumble;
     if (!follow) return;
@@ -1663,10 +1668,10 @@ export class Game {
     if (c.struck) { c.impact(dt); return true; }
     if (!r.sim.union) return false;
     const cut = this.spectacle.cutIn;
-    if (cut.active && cut.out <= 0) { c.ignition(cut.ignition, dt); return true; }
+    if (cut.active && cut.out <= 0 && !breaking(cut.count, cutActProgress(cut.count, cut.progress))) { c.ignition(cut.ignition, dt); return true; }
     // 네 칸 컷인은 정면으로 달려 나오는 신수에 그대로 이어지므로 발사 장면을 따로 찍지 않는다
     if (this.beat.holdsYard && !this.spectacle.squadTransition) {
-      c.release(this.beat.phase === 'beat' ? this.beat.elapsed : 0, STRIKE_AT, dt);
+      c.release(this.beat.phase === 'beat' ? this.beat.elapsed : -cut.remaining, STRIKE_AT, dt);
       return true;
     }
     c.rest();
