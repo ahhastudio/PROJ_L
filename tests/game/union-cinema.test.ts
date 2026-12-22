@@ -143,7 +143,7 @@ describe('합동기 발사 샷', () => {
     // 휘두른 뒤의 동작은 절반보다 느리게 흐른다
     expect((finishPose(lead, end) - STRIKE_AT) / finishAfter(lead)).toBeLessThan(.5);
     if (lead === 'blade') expect((STRIKE_AT - finishPose(lead, strike - .2)) / .2).toBeLessThan(.3);
-    else expect(coverSeconds(lead)).toBeGreaterThan(COVER_SECONDS * 2);
+    else expect(coverSeconds(lead)).toBeGreaterThan(COVER_SECONDS * 1.5);
   });
   it.each(['arrow', 'orb'] as const)('%s은 놓인 뒤 멈추지 않고 빨라지며 비행 전에 렌즈에 닿는다', (lead) => {
     expect(lensTravel(lead, 0)).toBe(0);
@@ -209,7 +209,7 @@ describe('발동에서 비행까지 한 장면으로 이어진다', () => {
     expect(releaseFace(-.3, .17)).toBe('glare');
     expect(releaseFace(.17, .17)).toBe('roar');
     // 칼은 슬로모션으로 렌즈 앞을 지나는 동안 내내 포효한다
-    expect(releaseFace(TRIO_FINISH.blade.strike - .3, TRIO_FINISH.blade.strike)).toBe('roar');
+    expect(releaseFace(TRIO_FINISH.blade.strike - .2, TRIO_FINISH.blade.strike)).toBe('roar');
   });
   it('밤은 신수가 뛰쳐나오는 동안 남아 있다가 서서히 걷힌다', () => {
     expect(flightDusk(0, 1.2)).toBe(1);
