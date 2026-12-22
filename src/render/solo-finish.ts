@@ -3,7 +3,7 @@
 // 마법사: 불꽃의 꽃잎과 둥근 폭발이 부풀었다가 먹구름으로 식는다. 노드로 자란 만큼 크고 촘촘하며, 신수가 깃들었으면 신수가 그 자리에서 마지막으로 뛰쳐나온다.
 import * as THREE from 'three';
 import { FINISH_SECONDS, clamp01, ease } from '../solo-cinema';
-import { SEED, type ShotGrowth } from '../shot-growth';
+import { SEED, vigor, type ShotGrowth } from '../shot-growth';
 import type { ClassId, SpiritLevels } from '../sim/types';
 import { BeastPack } from './beasts';
 import { simToWorld, yawOf, type Stage } from './scene';
@@ -16,8 +16,8 @@ type Mesh = THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
 type Kind = 'sword' | 'archer' | 'mage';
 const KINDS: readonly Kind[] = ['sword', 'archer', 'mage'];
 
-const own = (): Record<string, THREE.IUniform> => ({ uForce: { value: 0 }, uReach: { value: 0 }, uStage: { value: 0 }, uSpirit: { value: 0 }, uT: { value: 0 }, uSeed: { value: 0 } });
-const HEAD = 'uniform float uT, uSeed;';
+const own = (): Record<string, THREE.IUniform> => ({ uForce: { value: 0 }, uReach: { value: 0 }, uStage: { value: 0 }, uSpirit: { value: 0 }, uT: { value: 0 }, uSeed: { value: 0 }, uVigor: { value: 0 } });
+const HEAD = 'uniform float uT, uSeed, uVigor;';
 const ZIG = /* glsl */ `
 float zig(float t, float n, float seed) { float i = floor(t * n); return mix(h31(vec3(i, seed, 2.7)), h31(vec3(i + 1., seed, 2.7)), fract(t * n)) * 2. - 1.; }
 vec3 across(vec3 at, vec3 d) { vec3 eye = (inverse(modelViewMatrix) * vec4(0., 0., 0., 1.)).xyz - at; return normalize(cross(d, eye) + vec3(1e-5, 0., 0.)); }`;
@@ -28,12 +28,12 @@ const makeWave = (): Mesh => fxMesh(strips(3 + DUST, 56), flatMaterial(CLASS_COL
   float t = uv.x, v = uv.y, e = v * 2. - 1.;
   if (id < 2.5) {
     float k = clamp((uT - .03 - id * .07) / .62, 0., 1.), a = t * 6.2832, rough = n3(vec3(cos(a) * 2.6, sin(a) * 2.6, uSeed + id * 5.));
-    vOn = id < 1.5 ? 1. : ramp(.2, .5, max(uReach, uSpirit));
+    vOn = id < .5 ? mix(.45, 1., uVigor) : id < 1.5 ? ramp(.25, .6, uVigor) : ramp(.2, .5, max(uReach, uSpirit));
     float rad = .15 + (1.25 + .28 * id) * (1. - pow(1. - k, 3.)), w = (.34 - .06 * id) * pow(1. - k, .8) * (.35 + .9 * rough) * vOn * step(.001, k);
     q = vec3(cos(a) * (rad - v * w), .02 + v * w * .5, sin(a) * (rad - v * w));
   } else {
     float r = h31(vec3(id, uSeed, 3.)), r2 = h31(vec3(id, uSeed, 6.)), k = clamp((uT - .02 - .05 * r) / (.55 + .3 * r2), 0., 1.), a = id * 2.4 + uSeed;
-    vOn = step(id, 12. + 14. * max(uForce, uSpirit));
+    vOn = step(id, mix(7., 12., uVigor) + 14. * max(uForce, uSpirit));
     float far = (.5 + 1.15 * r) * (1. - pow(1. - k, 2.2)), up = (.55 + 1.1 * r2) * k * (1. - k) * 2.6;
     vec3 c = vec3(cos(a) * far, up, sin(a) * far), d = normalize(vec3(cos(a) * .7, 1.2 - 2.4 * k, sin(a) * .7));
     float size = (.05 + .06 * r2) * (1. - k * k) * vOn * step(.001, k);
@@ -43,15 +43,15 @@ const makeWave = (): Mesh => fxMesh(strips(3 + DUST, 56), flatMaterial(CLASS_COL
   gl_FragColor = vec4(col, 1.);`, HEAD, ZIG), 6);
 
 const STROKES: Record<Kind, { count: number; along: number; vertex: string; fragment: string }> = {
-  // 허공을 가르는 참격: 처음에는 엇갈린 둘, 자라면 넷, 백호가 깃들면 나란한 발톱 자국
+  // 허공을 가르는 참격: 처음에는 가는 한 획, 자라면 엇갈린 둘에서 넷, 백호가 깃들면 나란한 발톱 자국
   sword: { count: 5, along: 40, vertex: /* glsl */ `
   float t = uv.x, e = uv.y * 2. - 1.; bool claw = uSpirit > .01;
-  vOn = claw ? step(id, 2.5 + 2. * step(.7, uSpirit)) : id < 1.5 ? 1. : ramp(.3 + .25 * (id - 2.), .45 + .25 * (id - 2.), max(uForce, uReach));
+  vOn = claw ? step(id, 2.5 + 2. * step(.7, uSpirit)) : id < .5 ? 1. : id < 1.5 ? ramp(.2, .45, uVigor) : ramp(.3 + .25 * (id - 2.), .45 + .25 * (id - 2.), max(uForce, uReach));
   float late = claw ? id * .018 : id * .055, head = 1. - pow(1. - clamp((uT - late) / .12, 0., 1.), 3.), gone = smoothstep(.2 + late, .52 + late, uT);
   float lean = claw ? .95 : id < .5 ? .5 : id < 1.5 ? -.62 : id < 2.5 ? 1.35 : -.12, u = t * 2. - 1.;
   float len = claw ? 1.55 - .16 * abs(id - 1.) : 1.75 - .16 * id; vec2 d = vec2(cos(lean), sin(lean)), n = vec2(-d.y, d.x);
   float s = (min(t, head) * 2. - 1.), bow = .3 * (1. - s * s) * (claw ? 1. : id < .5 || id > 2.5 ? 1. : -1.);
-  float w = (claw ? .15 : .19 - .02 * id) * (1. + .5 * uForce) * pow(max(0., 1. - s * s), .55) * (1. - gone) * vOn * step(.001, head);
+  float w = (claw ? .15 : (.19 - .02 * id) * mix(.55, 1., uVigor)) * (1. + .5 * uForce) * pow(max(0., 1. - s * s), .55) * (1. - gone) * vOn * step(.001, head);
   vec2 p = d * s * len + n * (bow + (claw ? (id - 1. - step(3.5, id) * 4. + step(2.5, id) * 1.) * .44 : 0.) + e * w);
   q = vec3(p.x, 1.05 + p.y * .9, .1 - .05 * id);`, fragment: /* glsl */ `
   float e = abs(vUv.y * 2. - 1.); vec3 col = mix(uHot, uWarm, soft(.5, e)); col = mix(col, uDeep, soft(.74, e)); col = mix(col, uInk, soft(.9, e)); gl_FragColor = vec4(col, 1.);` },
@@ -168,10 +168,10 @@ function makeSpikes(): Mesh {
   const m = new THREE.ShaderMaterial({
     uniforms: uniforms(CLASS_COLORS.sword, own()), side: THREE.DoubleSide,
     vertexShader: /* glsl */ `${VERT_HEAD}
-uniform float uT, uSeed, uForce, uReach, uSpirit;
+uniform float uT, uSeed, uForce, uReach, uSpirit, uVigor;
 void main() {
   float id = uv.x, r = h31(vec3(id, uSeed, 1.)), r2 = h31(vec3(id, uSeed, 2.)), k = id / ${SPIKES}.;
-  float on = step(id, 9. + 17. * max(uReach, uSpirit)), a = id * 2.39996, far = sqrt(k) * 1.15;
+  float on = step(id, mix(2.5, 9., uVigor) + 17. * max(uReach, uSpirit)), a = id * 2.39996, far = sqrt(k) * 1.15;
   vec2 at = vec2(cos(a) * far * (1. + .5 * uReach), sin(a) * far * .8 - .25 * far);
   float born = .05 + .16 * far * .8, up = clamp((uT - born) / .09, 0., 1.), rise = 1. - pow(1. - up, 3.); rise *= 1. + .16 * sin(up * 3.14159);
   float sink = smoothstep(.56 + .08 * r, .84 + .08 * r, uT), tall = (.65 + .8 * r) * (1.25 - .55 * far) * (.8 + .5 * uForce) * on, wide = (.11 + .07 * r2) * (1. + .3 * uForce) * on;
@@ -214,8 +214,9 @@ const makeFlash = (): Mesh => {
 };
 const UP = new THREE.Vector3(0, 1, 0);
 
-/** 마무리의 반지름(m). k: 카메라가 물러난 배율(추적 거리 / 13). */
-export const finishSize = (g: ShotGrowth, spirit: number, k: number): number => k * (2.7 + .75 * g.reach + .45 * g.force + .25 * spirit);
+/** 마무리의 반지름(m). k: 카메라가 물러난 배율(추적 거리 / 13). 검사는 작은 한 획에서 시작해 같은 크기까지 자란다. */
+export const finishSize = (cls: ClassId, g: ShotGrowth, spirit: number, k: number): number =>
+  k * (2.7 + .75 * g.reach + .45 * g.force + .25 * spirit - (cls === 'sword' ? 1 - vigor(g, spirit) : 0));
 
 export class SoloFinish {
   private readonly group = new THREE.Group();
@@ -232,6 +233,7 @@ export class SoloFinish {
   private size = 1;
   private lift = 0;
   private level = 1;
+  private zeal = 1;
 
   constructor(stage: Stage) {
     this.all = [this.wave, this.flash, ...Object.values(this.strokes), this.spikes, this.cloud];
@@ -252,14 +254,15 @@ export class SoloFinish {
     if (this.open) this.pack.setMembers([cls], [cls], levels);
     const spirit = this.open ? this.level / 5 : 0, seed = Math.random() * 50;
     // 불구름은 속까지 찬 덩어리라 같은 크기라도 화면을 더 덮는다
-    this.size = finishSize(growth, spirit, k) * (kind === 'mage' ? .82 : 1);
+    this.size = finishSize(kind, growth, spirit, k) * (kind === 'mage' ? .82 : 1);
+    this.zeal = kind === 'sword' ? vigor(growth, spirit) : 1;
     this.lift = h > this.size * 1.6 ? h : 0;
     simToWorld(wx, wy, this.group.position, this.lift);
     this.group.rotation.y = yawOf(bearing);
     this.group.scale.setScalar(this.size);
     for (const m of this.all) {
       const u = m.material.uniforms;
-      u.uForce.value = growth.force; u.uReach.value = growth.reach; u.uStage.value = growth.stage; u.uSpirit.value = spirit; u.uSeed.value = seed;
+      u.uForce.value = growth.force; u.uReach.value = growth.reach; u.uStage.value = growth.stage; u.uSpirit.value = spirit; u.uSeed.value = seed; u.uVigor.value = this.zeal;
       paintFx(m.material, this.open ? SPIRIT_COLORS[cls] : CLASS_COLORS[cls]);
     }
     this.group.visible = true;
@@ -279,7 +282,7 @@ export class SoloFinish {
     this.wave.visible = ground;
     this.flash.visible = u < .2;
     this.flash.position.y = ground ? .55 : 0;
-    this.flash.scale.setScalar(kind === 'mage' ? 1.9 : 1.6);
+    this.flash.scale.setScalar(kind === 'mage' ? 1.9 : 1 + .6 * this.zeal);
     for (const c of KINDS) this.strokes[c].visible = c === kind;
     this.spikes.visible = kind === 'sword' && ground;
     this.cloud.visible = kind === 'mage';

@@ -60,17 +60,18 @@ export class ImpactWake {
     }
   }
 
-  trail(cls: ShotClass, position: THREE.Vector3, bearing: number, width: number, color?: number): void {
+  trail(cls: ShotClass, position: THREE.Vector3, bearing: number, width: number, color?: number, amount = 1): void {
     this.dye.setHex(color ?? dyes[cls]);
     const s = Math.sin(bearing), c = Math.cos(bearing);
-    for (let j = 0; j < 14; j++) {
+    // amount: 노드로 자란 만큼 불티가 늘고 흙과 돌이 일어난다
+    for (let j = 0; j < 4 + 10 * amount; j++) {
       const k = (this.serial*.754877666)%1, side = j%2 ? 1 : -1;
       const x = side * width * (.52+.54*k), d = 1 + k * 4;
       const wx = position.x+c*x-s*d, wy = -position.z-s*x-c*d;
       const speed = 5+13*k;
       this.add(2,wx,wy,position.y+.65*Math.sin(this.serial*4),c*side*4-s*speed,-s*side*4-c*speed,7*k-1,.032+.053*k);
-      if (j<2 && position.y<4.5) {
-        this.add(0,wx,wy,.18,c*side*5,-s*side*5,1.9,.31+.74*k);
+      if (j<2 && position.y<4.5 && k<.12+amount) {
+        this.add(0,wx,wy,.18,c*side*5,-s*side*5,1.9,(.31+.74*k)*(.45+.55*amount));
         this.add(1,wx,wy,.15,c*side*7,-s*side*7,6+k*5,.06+.13*k);
       }
     }

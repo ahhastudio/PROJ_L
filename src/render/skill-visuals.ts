@@ -65,6 +65,8 @@ export interface ProjVisual {
   lastLane?: number;
   bolt?: { index: number; phase: number; lastD: number; lastT: number };
   age?: number;
+  /** 처음 그린 순간 이미 나아가 있던 거리(m): 빠른 기술은 첫 프레임에 멀리 가 있어도 그림은 무기 끝에서 출발한다 */
+  from?: number;
   /** 단독 풀차지의 신수 추격과 합류 후 잔광. */
   fusion?: SpiritFusion;
   /** 합동기: 튀어나오는 신수들, 나선이 터져 나갔는가, 다음 맥박까지 남은 시간(초), 지금 자리 */

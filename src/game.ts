@@ -1713,21 +1713,23 @@ export class Game {
     this.rig.setSolo(eye, r.launch.ox, r.launch.oy, r.launch.bearing);
     this.party.setAlone(true);
     this.party.setExpression([main], soloFace(t), t);
-    this.party.setWind([main], soloGust(t), t, this.effects.soloKi(main));
+    const zeal = .45 + .55 * this.effects.zeal(main);
+    this.party.setWind([main], soloGust(t) * zeal, t, this.effects.soloKi(main));
     solo.update(t - Math.min(solo.t, t), this.effects.now, this.party.weaponTip(main, this.soloTip) ? this.soloTip : undefined);
     const passed = (at: number): boolean => t >= at && t - dt < at;
     const beast = r.stats.union.spirits?.includes(main);
     if (beast && passed(.03)) this.audio.play('assemble', .34, 1.15);
     if (beast && passed(.2)) this.audio.play('roar', .3, { sword: .95, archer: .8, mage: 1.35, priest: .7 }[main]);
-    if (passed(SOLO_STRIKE)) this.rig.shake(.42);
+    if (passed(SOLO_STRIKE)) this.rig.shake(.42 * zeal);
     this.soloT += dt;
   }
 
   /** 혼자 쏜 공격이 다한 순간: 잠깐 멈칫하고 화면이 튀며 직업마다 다른 소리로 터진다. */
   private soloEnding(r: RunState, cls: ClassId): void {
     this.spectacle.hitStop(.05);
-    this.rig.shake(.5);
-    this.rig.kick(6, 7);
+    const zeal = .4 + .6 * this.effects.zeal(cls);
+    this.rig.shake(.5 * zeal);
+    this.rig.kick(6 * zeal, 7);
     if (cls === 'sword') { this.audio.play('slice', .5, .72); this.audio.play('stone', .4, 1.5); }
     else if (cls === 'archer') { this.audio.play('blast', .46, 1.45); this.audio.play('pulse', .36, 1.5); }
     else this.audio.play('blast', .6, .74);
