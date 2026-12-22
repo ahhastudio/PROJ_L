@@ -25,7 +25,7 @@ export interface ScreenFxState {
   cutClock: number;
   squadHands: THREE.Vector4[]; palmDepth: THREE.Vector2[]; cutClasses: THREE.Vector4; squadLight: THREE.Color[];
   cutCount: number; cutAppear: number[]; cutColors: THREE.Color[]; cutOut: number;
-  /** 컷인의 박자: 당김 배율(1 이상), 떨림 uv, 판화로 찍는 프레임(0·1) */
+  /** 컷인의 박자: 당김 배율(1 이상), 떨림 uv, 흑백 컷(0 없음, 1 종이에 먹, 2 뒤집은 판) */
   cutPunch: THREE.Vector4;
   /** 용사 자리 비우기: 숄더뷰의 파티가 선 화면 영역(uv 가운데 x·y, 반지름 x·y)에서 가장자리 빛·집중선·빛줄기를 이만큼(0..1) 걷어 낸다 */
   keep: number; keepRect: THREE.Vector4;
@@ -263,10 +263,15 @@ void main() {
     }
   }
   if (uCutPunch.w > .5 && uCutN > 1.5) {
-    // 마지막 박자의 판화: 얼굴을 먹과 종이 두 색으로 찍고 가장자리에서 붓결을 뽑는다
-    float ink = cutNoise(vec2(ang*46.,uCutClock*90.))*.6+cutNoise(vec2(ang*150.,7.))*.4;
+    // 가장 센 박자의 흑백 컷: 얼굴을 먹과 종이 두 색으로 찍고 가장자리에서 붓결을 뽑는다. 네 칸은 칸마다 제 얼굴을 중심으로 찍는다.
+    vec2 at = uCutN > 3.5 ? fract(uv*2.)-.5 : vec2(0.);
+    float turn = uCutN > 3.5 ? atan(at.y,at.x)/6.2831853+.5 : ang;
+    float far = uCutN > 3.5 ? length(at)*1.25 : r;
+    float ink = cutNoise(vec2(turn*46.,floor(uCutClock*28.)))*.6+cutNoise(vec2(turn*150.,7.))*.4;
     float y = dot(acc.rgb,vec3(.27,.64,.09));
-    float sheet = smoothstep(.41,.45,y+(ink-.5)*.16)*(1.-smoothstep(.55,.6,ink+.25*r-.1)*smoothstep(.3,.42,r+.2*ink));
+    // 붓결은 얼굴 바깥에만 둔다. 눈썹·눈·입의 먹선은 살색과 갈리는 밝기로 끊는다
+    float sheet = smoothstep(.47,.51,y+(ink-.5)*.08*smoothstep(.3,.6,far))*(1.-smoothstep(.55,.6,ink+.25*far-.1)*smoothstep(.56,.7,far+.2*ink));
+    if (uCutPunch.w > 1.5) sheet = 1.-sheet;
     acc.rgb = mix(acc.rgb,mix(vec3(.028,.012,.07),vec3(1.,.985,.93),sheet),acc.a);
   }
   gl_FragColor = acc;

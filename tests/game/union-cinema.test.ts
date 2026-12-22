@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CutIn, cutInSeconds } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
 import {
-  IGNITE_CUT, cutPunch, ignitionShot, impactRate, impactShot, printFrame, releaseShot, visualBlast, type Shot,
+  IGNITE_BURST, RELEASE_AFTER, cutPunch, ignitionShot, impactRate, impactShot, muzzlePrint, printFrame, releaseShot, visualBlast, type CutPunch, type Shot,
 } from '../../src/union-cinema';
 
 const T = GAME_DATA.balance.spectacle, U = T.union;
@@ -28,15 +28,33 @@ describe('합동기 발동 샷', () => {
       expect(s.up).toBeLessThan(1.1);
     }
   });
-  it('두 번째 카메라는 반대편에서 시작하고 마지막에는 주인공 얼굴로 파고든다', () => {
-    const a = ignitionShot(IGNITE_CUT - .01, 0, .8, 16 / 9), b = ignitionShot(IGNITE_CUT, 0, .8, 16 / 9), end = ignitionShot(1, .6, .8, 16 / 9);
-    expect(Math.sign(a.right)).toBe(-Math.sign(b.right));
+  it('카메라 한 대로 이어 찍는다: 프레임 사이에 눈도 초점도 튀지 않는다', () => {
+    const step = 1 / 60 / U.igniteSeconds;
+    for (const aspect of aspects) for (const span of [.6, 1.7]) {
+      let a = ignitionShot(0, .3, span, aspect), last = Infinity;
+      for (let k = step; k <= 1; k += step) {
+        const b = ignitionShot(k, .3, span, aspect);
+        const eye = Math.hypot(b.ahead - a.ahead, b.right - a.right, b.up - a.up);
+        expect(eye).toBeLessThan(.3 * (aspect < 1 ? 2.2 : 1));
+        // 속도도 이어진다: 한 프레임에 갑자기 출발하거나 멈추지 않는다
+        if (last < Infinity) expect(Math.abs(eye - last)).toBeLessThan(.03 * (aspect < 1 ? 2.2 : 1));
+        expect(Math.abs(b.fov - a.fov)).toBeLessThan(2);
+        expect(Math.abs(b.roll - a.roll)).toBeLessThan(.02);
+        last = eye; a = b;
+      }
+    }
+  });
+  it('용사들 앞을 한 방향으로 돌아 마지막에는 주인공 얼굴로 파고든다', () => {
+    const around = (k: number) => { const s = ignitionShot(k, .6, .8, 16 / 9); return Math.atan2(s.right - s.lookRight, s.ahead); };
+    for (let k = .02; k <= 1; k += .02) expect(around(k)).toBeLessThanOrEqual(around(k - .02) + 1e-9);
+    expect(around(0)).toBeGreaterThan(.3);
+    expect(around(1)).toBeLessThan(-.2);
+    const end = ignitionShot(1, .6, .8, 16 / 9);
     expect(end.lookRight).toBeCloseTo(0);
-    expect(end.right).toBeCloseTo(0);
-    expect(end.ahead).toBeLessThan(ignitionShot(.8, .6, .8, 16 / 9).ahead);
+    expect(end.ahead).toBeLessThan(ignitionShot(.7, .6, .8, 16 / 9).ahead);
   });
   it('자리를 잡은 뒤에는 대형 양 끝의 가슴이 모두 화면 안에 있다', () => {
-    for (const aspect of [16 / 9, 4 / 3]) for (const span of [.6, 1.1, 1.7]) for (const k of [.3, IGNITE_CUT + .12, .75]) {
+    for (const aspect of [16 / 9, 4 / 3]) for (const span of [.6, 1.1, 1.7]) for (const k of [.3, .4, IGNITE_BURST + .12, .75]) {
       const s = ignitionShot(k, .2, span, aspect);
       for (const x of [.2 - span, .2 + span]) {
         const p = seen(s, x, .9, aspect);
@@ -49,12 +67,21 @@ describe('합동기 발동 샷', () => {
 });
 
 describe('합동기 발사 샷', () => {
-  it('휘두르기 전에는 조여 들고, 쏜 뒤에는 떠밀려 물러난다', () => {
-    const at = (t: number) => releaseShot(t, .17, 0, .8, 16 / 9);
-    expect(at(.16).ahead).toBeLessThan(at(0).ahead);
-    expect(at(.4).ahead).toBeGreaterThan(at(.17).ahead);
-    expect(at(.4).fov).toBeGreaterThan(at(.17).fov);
+  it('점점 빨라지며 파고들고, 쏜 뒤에도 물러나지 않은 채 화각만 터진다', () => {
+    const at = (t: number) => releaseShot(t, .17, 0, .8, 16 / 9), dist = (t: number) => { const s = at(t); return Math.hypot(s.ahead, s.right - s.lookRight); };
+    expect(dist(0)).toBeGreaterThan(dist(.17) * 2);
+    expect(dist(.05) - dist(.1)).toBeLessThan(dist(.12) - dist(.17));
+    let last = Infinity;
+    for (let t = 0; t <= .17 + RELEASE_AFTER; t += .01) { expect(dist(t)).toBeLessThanOrEqual(last + 1e-9); last = dist(t); }
+    expect(at(.17).fov).toBeLessThan(at(0).fov);
+    expect(at(.3).fov).toBeGreaterThan(at(.17).fov + 15);
     expect(finite(at(Number.NaN))).toBe(true);
+  });
+  it('흑백 컷은 실제 속도에서 보일 만큼 길고 비행 전에 끝난다', () => {
+    const n = Array.from({ length: 60 }, (_, i) => muzzlePrint(i / 60)).filter(Boolean).length;
+    expect(n).toBeGreaterThanOrEqual(6);
+    expect(muzzlePrint(RELEASE_AFTER)).toBe(0);
+    expect(muzzlePrint(-.01)).toBe(0);
   });
 });
 
@@ -87,10 +114,10 @@ describe('합동기 명중의 시간', () => {
     let last = 0;
     for (let t = 0; t < 2; t += .01) { const v = impactRate(t, U); expect(v).toBeGreaterThanOrEqual(last); expect(v).toBeLessThanOrEqual(1); last = v; }
   });
-  it('임팩트 프레임은 멎은 동안에만 세 장을 넘기고, 60프레임에서 한 장이 두 프레임 이상 보인다', () => {
+  it('임팩트 프레임은 멎은 동안에만 세 장을 넘기고, 60프레임에서 한 장이 다섯 프레임 이상 보인다', () => {
     const seq = Array.from({ length: 60 }, (_, i) => printFrame(i / 60, U.freezeSeconds));
     expect([...new Set(seq.filter(Boolean))]).toEqual([1, 2, 3]);
-    for (const n of [1, 2, 3]) expect(seq.filter((x) => x === n).length).toBeGreaterThanOrEqual(2);
+    for (const n of [1, 2, 3]) expect(seq.filter((x) => x === n).length).toBeGreaterThanOrEqual(5);
     expect(printFrame(U.freezeSeconds, U.freezeSeconds)).toBe(0);
     expect(printFrame(-1, U.freezeSeconds)).toBe(0);
   });
@@ -135,7 +162,7 @@ describe('컷인 전 발동 시간', () => {
 });
 
 describe('얼굴 컷인의 박자', () => {
-  const out = { zoom: 1, shake: 0, stamp: false };
+  const out: CutPunch = { zoom: 1, shake: 0, stamp: 0 };
   it('늘 화면을 채운다: 당김은 1 아래로 내려가지 않고 떨림을 가릴 만큼 크다', () => {
     for (const n of [1, 2, 3, 4]) for (let p = 0; p <= 1; p += .004) {
       cutPunch(n, p, 2, out);
@@ -144,14 +171,14 @@ describe('얼굴 컷인의 박자', () => {
       if (out.shake > .05) expect((out.zoom - 1) / out.zoom / 2).toBeGreaterThan(.0085 * out.shake);
     }
   });
-  it('판화는 마지막 박자에 짧게 한 번만, 네 칸 컷에는 없다', () => {
-    for (const n of [2, 3]) {
+  it('흑백 컷은 모든 합동기에 한 번, 실제 속도에서 알아볼 만큼 나온다', () => {
+    for (const n of [2, 3, 4]) {
+      const T0 = cutInSeconds(n, T);
       let on = 0, runs = 0, was = false;
-      for (let t = 0; t < 2; t += 1 / 60) { cutPunch(n, t / 2, 2, out); if (out.stamp) { on++; if (!was) runs++; } was = out.stamp; }
+      for (let t = 0; t < T0; t += 1 / 60) { cutPunch(n, t / T0, T0, out); const now = out.stamp > 0; if (now) { on++; if (!was) runs++; } was = now; }
       expect(runs).toBe(1);
-      expect(on).toBeGreaterThanOrEqual(3);
-      expect(on).toBeLessThanOrEqual(5);
+      expect(on / 60).toBeGreaterThan(.2);
+      expect(on / 60).toBeLessThan(.3);
     }
-    for (let p = 0; p < 1; p += .01) expect(cutPunch(4, p, 2.5, out).stamp).toBe(false);
   });
 });

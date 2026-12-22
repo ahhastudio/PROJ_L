@@ -20,40 +20,41 @@ const finite = (v: number): number => (Number.isFinite(v) ? v : 0);
 /** 세로로 긴 화면에서는 물러나 같은 폭을 담는다. */
 const portrait = (aspect: number): number => Math.min(2.2, Math.max(1, 1.3 / (aspect > 0 ? aspect : 1.78)));
 
-/** 발동 장면에서 두 번째 카메라로 끊는 때(0..1). */
-export const IGNITE_CUT = .46;
+/** 발동 장면에서 기운이 한 번 더 터지는 때(0..1). */
+export const IGNITE_BURST = .46;
 /** 마지막에 주인공 얼굴로 파고들어 얼굴 컷인과 이어 붙이는 때. */
-export const IGNITE_DIVE = .84;
+export const IGNITE_DIVE = .76;
 
 /**
- * 발동: 발치에서 얼굴로 솟는 정면 저각 → 반대편에서 돌며 물러나 기운 기둥 전체 → 주인공 얼굴로 돌진.
+ * 발동: 끊지 않고 한 대로 찍는다. 발치로 낮게 미끄러져 들어와 용사들 앞을 옆으로 돌고, 기운이 터질 때 조금 떠밀렸다가,
+ * 돌던 방향 그대로 주인공 얼굴로 파고든다. 모든 값이 부드럽게 이어져 화면이 튀지 않는다.
  * k 0..1, center·span: 대형 한가운데의 오른쪽 치우침과 반폭(m).
  */
 export function ignitionShot(k: number, center: number, span: number, aspect: number): Shot {
   const far = portrait(aspect) * (1 + .24 * span), t = clamp01(finite(k));
-  if (t < IGNITE_CUT) {
-    // 빠르게 자리를 잡고, 얼굴을 알아볼 동안 아주 천천히 다가간다
-    const u = t / IGNITE_CUT, e = .88 * punch(u * 2.1) + .12 * u;
-    return {
-      ahead: mix(3.9, 2.55, e) * far, right: center + mix(1.7, .85, e) * far, up: mix(.16, .3, e),
-      lookAhead: 0, lookRight: center, lookUp: mix(.35, 1.02, e), fov: mix(66, 50, e), roll: mix(-.2, -.1, e),
-    };
-  }
-  const u = (t - IGNITE_CUT) / (1 - IGNITE_CUT), e = .85 * punch(u * 1.7) + .15 * u, dive = ramp(IGNITE_DIVE, 1, t) ** 2;
-  const angle = mix(-.95, -.38, e) * (1 - dive), dist = mix(mix(2.4, 3, e) * far, 1.7, dive);
+  const arrive = 1 - (1 - clamp01(t / .34)) ** 3, swing = ramp(0, .96, t), back = ramp(IGNITE_BURST - .06, .7, t), dive = ramp(IGNITE_DIVE, .97, t);
+  const angle = mix(.5, -.36, swing), dist = mix((mix(4.1, 2.65, arrive) + .4 * back) * far, 1.7, dive), focus = center * (1 - dive);
   return {
-    ahead: Math.cos(angle) * dist, right: center * (1 - dive) + Math.sin(angle) * dist, up: mix(mix(.2, .5, e), .95, dive),
-    lookAhead: 0, lookRight: center * (1 - dive), lookUp: mix(mix(.9, 1.35, e), 1.08, dive), fov: mix(mix(56, 60, e), 40, dive), roll: mix(.13, .05, e) * (1 - dive),
+    ahead: Math.cos(angle) * dist, right: focus + Math.sin(angle) * dist, up: mix(mix(mix(.16, .3, arrive), .5, back), .95, dive),
+    lookAhead: 0, lookRight: focus, lookUp: mix(mix(mix(.4, 1.02, arrive), 1.3, back), 1.08, dive),
+    fov: mix(mix(mix(64, 52, arrive), 59, back), 40, dive), roll: mix(-.17, .09, swing) * (1 - dive),
   };
 }
 
-/** 발사: 정면 아래에서 조여 들다가, 무기를 휘두르는 순간(strike초) 기술에 떠밀리듯 물러난다. */
+/** 무기를 휘두른 뒤 비행으로 넘어가기까지(초). 터지자마자 떠난다. */
+export const RELEASE_AFTER = .25;
+
+/**
+ * 발사: 넓은 정면에서 점점 빨라지며 주인공에게 꽂히듯 파고들고, 무기를 휘두르는 순간(strike초) 화각이 터진다.
+ * 그 뒤에도 물러나지 않아 폭발이 화면을 덮친다.
+ */
 export function releaseShot(t: number, strike: number, center: number, span: number, aspect: number): Shot {
-  const s = Math.max(0, finite(t)), far = portrait(aspect) * (1 + .24 * span);
-  const wind = clamp01(s / Math.max(1e-3, strike)), blow = 1 - Math.exp(-Math.max(0, s - strike) / .11);
+  const s = Math.max(0, finite(t)), wide = portrait(aspect), far = wide * (1 + .24 * span);
+  const rush = clamp01(s / Math.max(1e-3, strike)) ** 1.7, blow = 1 - Math.exp(-Math.max(0, s - strike) / .06);
+  const dist = mix(4.4 * far, 1.95 * wide, rush) - .25 * blow, angle = mix(-.55, -.22, rush), focus = center * (1 - rush);
   return {
-    ahead: (mix(3.9, 2.7, punch(wind)) + 1.9 * blow) * far, right: center - (1.2 - .3 * blow) * far, up: .28 + .3 * blow,
-    lookAhead: 0, lookRight: center, lookUp: .98 + .1 * blow, fov: mix(56, 47, wind) + 25 * blow, roll: mix(.12, -.05, blow),
+    ahead: Math.cos(angle) * dist, right: focus + Math.sin(angle) * dist, up: mix(.35, .8, rush),
+    lookAhead: 0, lookRight: focus, lookUp: mix(.9, 1.04, rush), fov: mix(64, 42, rush) + 24 * blow, roll: mix(.16, -.04, rush) - .07 * blow,
   };
 }
 
@@ -81,7 +82,10 @@ export function impactRate(t: number, u: SpectacleTuning['union']): number {
   return mix(u.slowRate, 1, ramp(.55, 1, (t - u.freezeSeconds) / Math.max(1e-3, u.slowSeconds)));
 }
 
-/** 임팩트 프레임의 판화: 0 없음, 1 흰 종이에 먹, 2 뒤집은 판, 3 기술 색 종이. 멎은 동안에만 두세 프레임씩 바뀐다. */
+/** 발사 순간의 흑백 컷(무기를 휘두른 뒤 t초). */
+export const muzzlePrint = (t: number): 0 | 1 | 2 => (t >= 0 && t < .12 ? (t < .08 ? 1 : 2) : 0);
+
+/** 임팩트 프레임의 판화: 0 없음, 1 흰 종이에 먹, 2 뒤집은 판, 3 기술 색 종이. 멎은 동안에만 한 장씩 넘어간다. */
 export function printFrame(t: number, freeze: number): 0 | 1 | 2 | 3 {
   if (!(t >= 0) || t >= freeze) return 0;
   const k = t / freeze;
@@ -95,21 +99,29 @@ const PUNCHES: Record<number, readonly (readonly [number, number])[]> = {
   4: [[SQUAD_CUT.eyes, .55], [SQUAD_CUT.cry, .8]],
 };
 
-export interface CutPunch { zoom: number; shake: number; stamp: boolean; }
+/** 흑백 컷을 찍는 박자: 2인은 함성, 3인은 주인공의 마무리, 4인은 함께 지르는 함성. 모두 소리가 나는 박자다. */
+const STAMP_AT: Record<number, number> = { 2: .58, 3: TRIO_STRIKES[2], 4: SQUAD_CUT.cry };
+/** 흑백 컷의 길이(초)와, 그 끝에서 먹과 종이를 뒤집는 길이. 0.1초보다 짧으면 실제 속도에서 보이지 않는다. */
+export const STAMP_SECONDS = .24;
+const STAMP_FLIP = .07;
 
-/** 컷인의 실제 진행 p(전체 seconds초): 박자마다 확 당기고 떨다가 풀린다. stamp: 마지막 박자의 두 프레임을 판화로 찍는다. */
+/** stamp: 0 없음, 1 흰 종이에 먹, 2 뒤집은 판 */
+export interface CutPunch { zoom: number; shake: number; stamp: 0 | 1 | 2; }
+
+/** 컷인의 실제 진행 p(전체 seconds초): 박자마다 확 당기고 떨다가 풀린다. stamp: 가장 센 박자에서 얼굴을 흑백으로 찍는다. */
 export function cutPunch(count: number, p: number, seconds: number, out: CutPunch): CutPunch {
   const marks = PUNCHES[count];
-  out.zoom = 1; out.shake = 0; out.stamp = false;
+  out.zoom = 1; out.shake = 0; out.stamp = 0;
   if (!marks || !(p > 0) || p >= 1) return out;
   let pull = .06 * p;
-  marks.forEach(([at, power], i) => {
+  marks.forEach(([at, power]) => {
     const t = (p - cutActTime(count, at)) * seconds;
     if (t < 0) return;
     pull += (count === 4 ? .06 : .15) * power * Math.min(1, t / .035) * Math.exp(-t / .22);
     out.shake = Math.max(out.shake, power * Math.exp(-t / .09));
-    if (i === marks.length - 1 && count < 4 && t < .07) out.stamp = true;
   });
+  const t = (p - cutActTime(count, STAMP_AT[count])) * seconds;
+  if (t >= 0 && t < STAMP_SECONDS) out.stamp = t < STAMP_SECONDS - STAMP_FLIP ? 1 : 2;
   out.zoom = 1 + pull + .02 * out.shake;
   return out;
 }

@@ -37,7 +37,7 @@ import { StowGate, YardTally } from './barrage';
 import { STRIKE_AT } from './render/hero-pose';
 import { UnionCinema } from './render/union-cinema-view';
 import { unionPalette } from './render/union-fx';
-import { IGNITE_CUT, IGNITE_DIVE } from './union-cinema';
+import { IGNITE_BURST, IGNITE_DIVE, RELEASE_AFTER } from './union-cinema';
 import { Blackout, FADE_OUT } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
 import { BeastFlight, SOLO_SECONDS, SQUAD_MERGE, beastCamera, squadRelease } from './beast-phase';
@@ -1494,7 +1494,7 @@ export class Game {
     }
     // 네 신수가 화면을 채우면 마당 동작이 끝나기 전에 발사 직후부터 비행 카메라를 쓴다.
     const squadRush = full && union?.members.length === 4 && open.length === 4;
-    const beat = beatSeconds(this.spectacle.tier, this.data.balance.spectacle);
+    const base = beatSeconds(this.spectacle.tier, this.data.balance.spectacle), beat = union && full ? Math.min(base, STRIKE_AT + RELEASE_AFTER) : base;
     const soloRush = full && !union && (this.stats.main === 'archer' || this.stats.main === 'sword');
     const hold = soloRush ? STRIKE_AT + (this.stats.main === 'archer' ? .075 : .15) : beat;
     this.beat.start(squadRush ? Math.min(beat, STRIKE_AT + .13) : Math.min(beat, hold), union !== null);
@@ -1572,7 +1572,7 @@ export class Game {
     if (before !== null) {
       const now = this.spectacle.ignition;
       if (now === null && cut.active) this.sounds.startCut();
-      if (now !== null && before < IGNITE_CUT && now >= IGNITE_CUT) { this.audio.play('pulse', .55, .8); this.rig.shake(.55); }
+      if (now !== null && before < IGNITE_BURST && now >= IGNITE_BURST) { this.audio.play('pulse', .55, .8); this.rig.shake(.55); }
       if (now !== null && before < IGNITE_DIVE && now >= IGNITE_DIVE) this.audio.play('rush', .45, .85);
     }
     if (cut.active) this.sounds.cut(cut.count, cutActProgress(cut.count, cut.progress));
@@ -1586,6 +1586,7 @@ export class Game {
       const tune = this.data.balance.spectacle;
       const len = beatSeconds(this.spectacle.tier, tune);
       this.party.volley((i) => volleyDelay(i, len, tune), follow || !!sim.union);
+      if (sim.union && r.launch.chargeRatio >= 1 && !this.spectacle.squadTransition) this.audio.play('rush', .5, 1.2);
     }
     r.realElapsed += dt;
     // 신수 등장 중에는 배속하지 않는다(카메라를 앞질러 안 보이게 되지 않게)

@@ -367,7 +367,7 @@ export class UnionFx {
   /** 앞에서부터 n개만 보인다. */
   auras(n: number): void { this.flames.forEach((a, i) => { a.mesh.visible = i < n; }); }
 
-  /** 발동 진행 k 0..1. burst: 두 번째 카메라로 끊기는 때(기운이 한 번 더 터진다). */
+  /** 발동 진행 k 0..1. burst: 기운이 한 번 더 터지는 때. */
   igniting(k: number, burst: number): void {
     const first = out3(k / (burst * .45)), second = out3((k - burst) / (1 - burst) * 1.6);
     for (const a of this.flames) {
