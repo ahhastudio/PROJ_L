@@ -37,7 +37,7 @@ import { StowGate, YardTally } from './barrage';
 import { STRIKE_AT } from './render/hero-pose';
 import { UnionCinema } from './render/union-cinema-view';
 import { unionPalette } from './render/union-fx';
-import { COVER_SECONDS, IGNITE_BURST, IGNITE_DIVE, IGNITE_GLARE, RELEASE_AFTER, assaultOf } from './union-cinema';
+import { BEAM_AT, COVER_SECONDS, IGNITE_BURST, IGNITE_DIVE, IGNITE_GLARE, RELEASE_AFTER } from './union-cinema';
 import { Blackout, FADE_OUT } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
 import { BeastFlight, SOLO_SECONDS, SQUAD_DAWN, SQUAD_FIRE, SQUAD_MERGE, SQUAD_NIGHT, SQUAD_RATE, SQUAD_WHIP, beastCamera, squadRelease } from './beast-phase';
@@ -288,6 +288,8 @@ export class Game {
   private debugDt: number | null = null;
   /** 발사 박자: 컷인 → 공격 박자(마당 카메라가 파티의 공격 동작을 붙잡는다) → 추적 카메라 */
   private readonly beat = new LaunchBeat();
+  /** 이번 발사 박자에서 기술이 나가는 때(초) */
+  private strikeAt = STRIKE_AT;
   private readonly beastFlight = new BeastFlight();
   /** 지금 비추는 신수의 번째(바뀌는 순간 화면을 친다) */
   private beastShot = -1;
@@ -710,7 +712,7 @@ export class Game {
       this.hud.toast(tr('World cleared'), 6);
     }
     const windingUp = this.flow.mode === 'run' && !!this.run?.sim.union && !this.finale
-      && (this.spectacle.cutting || (this.beat.phase === 'beat' && this.beat.elapsed < STRIKE_AT));
+      && (this.spectacle.cutting || (this.beat.phase === 'beat' && this.beat.elapsed < this.strikeAt));
     this.audio.score(this.musicScene(), windingUp);
   }
 
@@ -1494,7 +1496,8 @@ export class Game {
     }
     // 네 신수가 화면을 채우면 마당 동작이 끝나기 전에 발사 직후부터 비행 카메라를 쓴다.
     const squadRush = full && union?.members.length === 4 && open.length === 4;
-    const base = beatSeconds(this.spectacle.tier, this.data.balance.spectacle), beat = union && full ? Math.min(base, STRIKE_AT + RELEASE_AFTER) : base;
+    this.strikeAt = full && union?.members.length === 2 ? BEAM_AT : STRIKE_AT;
+    const base = beatSeconds(this.spectacle.tier, this.data.balance.spectacle), beat = union && full ? Math.min(base, this.strikeAt + RELEASE_AFTER) : base;
     const soloRush = full && !union && (this.stats.main === 'archer' || this.stats.main === 'sword');
     const hold = soloRush ? STRIKE_AT + (this.stats.main === 'archer' ? .075 : .15) : beat;
     this.beat.start(squadRush ? Math.min(beat, STRIKE_AT + .13) : Math.min(beat, hold), union !== null);
@@ -1616,7 +1619,7 @@ export class Game {
     this.effects.quiet = r.scale > QUIET_SCALE;
     if (follow) this.steerFrame(s, dt, r);
     // 공격 동작이 무기를 휘두르는 때에 맞춰 기술이 나간다
-    const n = this.beat.phase === 'beat' && this.beat.elapsed < STRIKE_AT ? 0 : this.stepper.advance(fx, r.scale);
+    const n = this.beat.phase === 'beat' && this.beat.elapsed < this.strikeAt ? 0 : this.stepper.advance(fx, r.scale);
     this.stepsTotal += n;
     this.maxStepsInFrame = Math.max(this.maxStepsInFrame, n);
     this.maxRunScale = Math.max(this.maxRunScale, r.scale);
@@ -1676,11 +1679,15 @@ export class Game {
     if (cut.active && cut.out <= 0 && !breaking(cut.count, cutActProgress(cut.count, cut.progress))) { c.ignition(cut.ignition, dt); return true; }
     // 네 칸 컷인은 정면으로 달려 나오는 신수에 그대로 이어지므로 발사 장면을 따로 찍지 않는다
     if (this.beat.holdsYard && !this.spectacle.squadTransition) {
-      const t = this.beat.phase === 'beat' ? this.beat.elapsed : -cut.remaining, lead = assaultOf(this.party.main);
-      c.release(t, STRIKE_AT, dt);
-      // 칼날이 화면을 가르거나, 화살이 박히거나, 빛덩이가 덮치는 순간
-      const crash = STRIKE_AT + (lead === 'blade' ? .04 : COVER_SECONDS - .02);
-      if (t >= crash && t - dt < crash) {
+      const t = this.beat.phase === 'beat' ? this.beat.elapsed : -cut.remaining, lead = c.assault;
+      c.release(t, this.strikeAt, dt);
+      const passed = (at: number): boolean => t >= at && t - dt < at;
+      // 3인은 동료의 기가 무기에 닿는 순간, 2인은 손바닥에서 터져 나오는 순간
+      if (r.sim.union.members.length === 3 && passed(this.strikeAt - .34)) this.audio.play('pulse', .5, 1.25);
+      if (lead === 'beam' && passed(this.strikeAt)) this.audio.play('blast', .55, .8);
+      // 칼날이 화면을 가르거나, 화살이 박히거나, 빛이 덮치는 순간
+      const crash = this.strikeAt + (lead === 'blade' ? .04 : COVER_SECONDS - .02);
+      if (passed(crash)) {
         if (lead === 'blade') this.audio.play('slice', .62, .8);
         else if (lead === 'arrow') this.audio.play('stone', .55, 1.9);
         else this.audio.play('blast', .42, 1.25);

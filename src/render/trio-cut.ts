@@ -1,6 +1,7 @@
 import { TRIO_STRIKES } from '../spectacle';
 
-// 대열을 따라 시선이 정면으로 돈다. 두 동료가 번갈아 공격하고 비켜나면 주인공이 두 잔광을 끌어모은다.
+// 대열을 따라 시선이 정면으로 돈다. 주인공은 뒤에서 무기를 쥔 채 기다리고, 두 동료가 번갈아 기를 쏘아 보내고 비켜나면
+// 그 두 잔광이 주인공의 무기로 휘어든다. 마지막 번쩍임이 찢어지면 그 자세 그대로 벤다(발사 장면).
 export const TRIO_SHADER = /* glsl */ `
 vec3 trioCut(vec2 uv, float aspect, float t) {
   vec2 p = (uv - .5) * uRes / min(uRes.x,uRes.y);
@@ -60,8 +61,10 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
       face = mix(vec2(width,depth),vec2(width*.96,depth*1.28),first);
       face = mix(face,vec2(-.42*width,depth),swapSides);
       face.y -= .105*(1.-tall)*sin(3.14159*swapSides);
-      face = mix(face,vec2(0.,.018+.104*tall),lead);
-      scale = size*(.55+.19*next+.16*lead+.22*drive+.14*finish);
+      // 지팡이는 머리 위로 높이 솟는다. 기가 모이는 끝까지 보이게 한 걸음 물러나 낮춰 잡는다
+      float staff = uCutClasses[2] == 2. ? 1.3 : step(1.5,uCutClasses[2]);
+      face = mix(face,vec2(0.,.018+.104*tall-staff*(.2-.13*tall)),lead);
+      scale = size*(.55+.19*next+(.16-.2*staff)*lead+.22*drive+.14*finish);
     }
     float bank = sin(pass*3.14159);
     face += vec2(side*pass*(.55*max(1.,aspect)+.74),.128*bank-.16*pass);
@@ -90,7 +93,7 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
       palm = .5*(uSquadHands[i].xy+uSquadHands[i].zw);
       depth = min(uPalmDepth[i].x,uPalmDepth[i].y);
     }
-    c = portrait(c,tile+vec2(.5,.5+.05*(i==uLead ? (1.-uHug)/uLeadGrow : 1.)),float(i),col,1.,palm,depth,col,drive*(1.-pass));
+    c = portrait(c,tile+vec2(.5,.5+.05*(i==uLead ? 1.-uHug : 1.)/growOf(i)),float(i),col,1.,palm,depth,col,drive*(1.-pass));
 
     // 손에서 터지는 두 번의 교차 타격. 궤적은 화면 양쪽에 남는다.
     if (i<2) {
@@ -103,7 +106,7 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
       float slash = abs(blade.y+.14*blade.x*blade.x)-power*.047*max(0.,1.-abs(blade.x));
       c = mix(c,strokePaint(c,slash*4.,col,.006),power);
     } else {
-      focus = face+scale*spin*(palm-vec2(0.,.05));
+      focus = face+scale*spin*(palm*growOf(i)-vec2(0.,.05));
     }
   }
 

@@ -3,19 +3,22 @@ import { coversScene } from '../../src/render/screen-fx';
 import { orderCutCast } from '../../src/render/cut-in';
 import { cutExpression } from '../../src/render/battle-face';
 import { CLASS_ORDER } from '../../src/sim/types';
+import { formation } from '../../src/formation';
 import { CutIn, SQUAD_CUT, cutActProgress, cutActTime, cutInSeconds, hasTeamCut } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
 
 const tuning = GAME_DATA.balance.spectacle;
 
 describe('합동기 컷인 배역', () => {
-  it('모든 3인 조합에서 주인공은 중앙, 두 동료는 마당에서의 좌우 순서를 유지한다', () => {
+  it('모든 3인 조합에서 주인공이 마지막까지 기다리고, 두 동료는 앞에서 본 왼쪽부터 차례로 기를 보낸다', () => {
     for (const u of GAME_DATA.unions.filter(u => u.members.length === 3)) {
       const party = CLASS_ORDER.filter(cls => u.members.includes(cls)).map(cls => ({ cls }));
       for (const main of party) {
         const cast = orderCutCast(party.slice(), main.cls);
         expect(cast[2]).toBe(main);
-        expect(cast.slice(0, 2)).toEqual(party.filter(m => m !== main));
+        // 마당 대형의 오른쪽(+x)이 앞에서 보면 왼쪽이다: 발사 장면에서 기를 보내는 쪽과 같다
+        const seats = formation(party.filter(m => m !== main).map(m => m.cls));
+        expect(seats.get(cast[0].cls)!.x).toBeGreaterThan(seats.get(cast[1].cls)!.x);
       }
     }
   });

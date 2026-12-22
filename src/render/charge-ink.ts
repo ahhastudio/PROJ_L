@@ -39,6 +39,22 @@ vec3 chargeOrb(vec3 base, vec2 delta, vec3 dye, float power, float nearHand, flo
   return mix(base,color,mask*smoothstep(.045,.31,power));
 }
 
+// 무기에 모인 기: 뽑기 직전에 네 갈래로 번쩍인다.
+vec3 weaponGlint(vec3 base, vec2 delta, vec3 dye, float power, float time) {
+  float ready = smoothstep(.6,.79,uCutProgress);
+  float radius = (.04+.17*ready*ready)*smoothstep(.1,.9,power)*(1.+.1*sin(time*1.7));
+  if (radius < .004) return base;
+  vec2 p = turn2(-.42+.2*ready)*delta/radius;
+  // 가로로 길게 뻗는 칼빛. 가운데만 작은 별로 도톰하다
+  float star = pow(abs(p.x)*.62,.4)+pow(abs(p.y)*1.45,.4)-1.;
+  float small = pow(abs(p.x+p.y)*1.9,.48)+pow(abs(p.x-p.y)*1.9,.48)-1.;
+  float d = min(star,small);
+  float aa = clamp(fwidth(d)*.6,.01,.2);
+  vec3 c = mix(base,nib,1.-smoothstep(.09-aa,.09+aa,d));
+  c = mix(c,dye,1.-smoothstep(-aa,aa,d));
+  return mix(c,paperWhite,1.-smoothstep(-.2-aa,-.2+aa,d));
+}
+
 // 3D 손의 깊이로 소매·손가락을 가려 준다. 손등과 아래턱에는 명암을 두 단계로 나눠 넣는다.
 vec3 chargeInk(vec3 c, vec2 tc, vec2 tile, vec2 delta, vec3 dye, float power, float palmZ, float seed) {
   if (power < .02 || dot(delta,delta) > .058) return c;
@@ -99,7 +115,8 @@ vec3 chargeInk(vec3 c, vec2 tc, vec2 tile, vec2 delta, vec3 dye, float power, fl
   vec3 behind = strokePaint(c,back,dye,aa);
   c = mix(c,behind,(1.-nearHand)*smoothstep(.02,.38,power));
   // 2인 컷인의 뒷사람은 앞손으로 기를 보낸다. 구체는 발사점에 하나만 둔다.
-  if (uCutN != 2. || seed == 0.) {
+  if (uCutN == 3. && seed == 2.) c = weaponGlint(c,delta,dye,power,sweepTime);
+  else if (uCutN != 2. || seed == 0.) {
     vec2 offset = uCutN == 2. ? vec2(-.032,-.012)*smoothstep(.43,.69,uCutProgress) : vec2(0.);
     c = chargeOrb(c,delta-offset,dye,power,nearHand,sweepTime);
   }
@@ -112,7 +129,8 @@ float cutHole = 0.;
 
 // 발사 순간에는 비대칭 먹선 사이로 종이색이 밀려 나오고, 곧 그 한가운데가 찢어지며 발사 장면이 열린다.
 vec3 inkBreak(vec3 base, vec2 q, float release, vec3 dye) {
-  if (release <= 0.) return base;
+  // 막 벌어지기 시작한 점은 먹 테두리만 남아 눈동자처럼 보인다
+  if (release < .09) return base;
   float a = atan(q.y,q.x+.00001);
   float lane = (a/6.2831853+.5)*47.;
   float tip = max(0.,1.-abs(fract(lane)-.5)*2.);

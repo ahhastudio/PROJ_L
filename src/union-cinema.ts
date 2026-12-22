@@ -55,9 +55,18 @@ export const RELEASE_AFTER = .34;
 /** 컷인의 마지막 폭발이 찢어지며 뒤가 보이는 동안 카메라가 먼저 출발하는 시간(초). */
 export const RELEASE_LEAD = .3;
 
-/** 발사 장면의 주인공이 카메라를 덮치는 방식: 칼날이 화면을 가르거나, 화살이 렌즈에 박히거나, 빛덩이가 삼킨다. */
-export type Assault = 'blade' | 'arrow' | 'orb';
-export const assaultOf = (lead: ClassId): Assault => (lead === 'sword' ? 'blade' : lead === 'archer' ? 'arrow' : 'orb');
+/**
+ * 발사 장면이 카메라를 덮치는 방식. 2인은 맨손으로 함께 쏘는 에네르기파(beam), 3인은 마지막까지 기다린 주인공의 무기다:
+ * 칼날이 화면을 가르거나(blade), 화살이 렌즈에 박히거나(arrow), 빛덩이가 삼킨다(orb).
+ */
+export type Assault = 'beam' | 'blade' | 'arrow' | 'orb';
+export const assaultOf = (lead: ClassId, count: number): Assault => (count === 2 ? 'beam' : lead === 'sword' ? 'blade' : lead === 'archer' ? 'arrow' : 'orb');
+/** 2인이 손바닥을 끝까지 내지르는 때(발사 박자의 초). 얼굴 컷인에서 이미 다 모았으므로 준비 동작 없이 곧바로 쏜다. */
+export const BEAM_AT = .05;
+/** 2인이 쏠 때 동료가 주인공의 어깨 너머로 다가서는 자리(오른쪽, 뒤 m)와 커지는 배율. 얼굴 컷인의 구도와 같다. */
+export const SHOULDER = { side: .62, back: .5, grow: 1.28 } as const;
+/** 그 두 사람의 한가운데(주인공에게서 오른쪽 m). */
+const PAIR = .2;
 
 /**
  * 처음과 휘두르는 순간의 [거리, 옆으로 돈 각(오른쪽 +), 눈높이, 바라보는 높이, 화각, 기울기]와, 휘두른 뒤 카메라가 밀려나는 거리(m).
@@ -65,9 +74,10 @@ export const assaultOf = (lead: ClassId): Assault => (lead === 'sword' ? 'blade'
  */
 type Frame = readonly [number, number, number, number, number, number];
 const RELEASE: Record<Assault, { from: Frame; to: Frame; recoil: number }> = {
-  blade: { from: [1.62, -.62, .2, .88, 82, .2], to: [1.2, -.2, .56, 1.06, 84, -.1], recoil: .06 },
-  arrow: { from: [1.5, -.6, .24, .84, 82, .2], to: [1.2, .3, .56, .9, 82, -.1], recoil: .3 },
-  orb: { from: [1.55, -.6, .2, .9, 82, .18], to: [1.36, -.3, .4, 1.04, 82, -.1], recoil: .4 },
+  beam: { from: [2, -.3, .82, .86, 62, .1], to: [1.5, -.08, .98, .82, 70, -.06], recoil: .36 },
+  blade: { from: [1.85, -.16, .3, .9, 78, .15], to: [1.2, -.2, .56, 1.06, 84, -.1], recoil: .06 },
+  arrow: { from: [1.85, -.08, .3, .88, 78, .15], to: [1.2, .3, .56, .9, 82, -.1], recoil: .3 },
+  orb: { from: [1.85, -.12, .28, .92, 78, .14], to: [1.36, -.3, .4, 1.04, 82, -.1], recoil: .4 },
 };
 
 /**
@@ -75,12 +85,12 @@ const RELEASE: Record<Assault, { from: Frame; to: Frame; recoil: number }> = {
  * 화살과 빛덩이는 밀려나는 카메라를 따라잡아 덮친다. t는 컷인이 끝나기 전에는 음수다.
  */
 export function releaseShot(assault: Assault, t: number, strike: number, center: number, span: number, aspect: number): Shot {
-  const s = finite(t), wide = portrait(aspect), { from, to, recoil } = RELEASE[assault];
+  const s = finite(t), wide = assault === 'beam' ? Math.sqrt(portrait(aspect)) : portrait(aspect), { from, to, recoil } = RELEASE[assault];
   const rush = clamp01((s + RELEASE_LEAD) / (strike + RELEASE_LEAD)) ** 2, since = Math.max(0, s - strike), blow = 1 - Math.exp(-since / .07);
-  const at = (i: number): number => mix(from[i], to[i], rush);
-  const dist = mix((from[0] + .3 * span) * wide, to[0] * wide, rush) + recoil * blow, focus = center * (1 - rush);
+  const at = (i: number): number => mix(from[i], to[i], rush), pair = assault === 'beam';
+  const dist = mix((from[0] + (pair ? 0 : .3 * span)) * wide, to[0] * wide, rush) + recoil * blow, focus = pair ? PAIR : center * (1 - rush);
   // 동료가 선 쪽의 반대편에서 찍어 주인공 앞을 가리지 않는다
-  const side = center < 0 ? -1 : 1, angle = mix(from[1] * side, to[1], rush);
+  const side = center < 0 && !pair ? -1 : 1, angle = mix(from[1] * side, to[1], rush);
   return {
     ahead: Math.cos(angle) * dist, right: focus + Math.sin(angle) * dist, up: at(2),
     lookAhead: 0, lookRight: focus, lookUp: at(3), fov: at(4) + 10 * blow, roll: mix(from[5] * side, to[5], rush) * (1 + .9 * blow),

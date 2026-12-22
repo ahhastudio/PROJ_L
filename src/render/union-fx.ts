@@ -64,17 +64,20 @@ void main() {
 
 // ── 발동의 기운 ───────────────────────────────────────────────────
 
+/** 깊이만 uBack(m)만큼 뒤로 미룬다. 곁에 붙어 선 동료의 얼굴을 옆 사람의 기운이 자르지 않는다. */
+const SUNK_TAIL = VERT_TAIL.replace(/\}\s*$/, '#ifdef USE_LOGARITHMIC_DEPTH_BUFFER\n  vFragDepth += uBack;\n#endif\n}');
+
 /** 몸을 뒤에서 감싸 솟는 불꽃 기운. 뒷면만 그려 얼굴과 몸을 가리지 않는다. */
 function makeAura(): Part {
-  return part(new THREE.CylinderGeometry(1, 1, 1, 40, 14, true).translate(0, .5, 0), { uRise: { value: 0 }, uSeed: { value: 0 } }, /* glsl */ `
-uniform float uRise, uSeed, uTime;
+  return part(new THREE.CylinderGeometry(1, 1, 1, 40, 14, true).translate(0, .5, 0), { uRise: { value: 0 }, uSeed: { value: 0 }, uBack: { value: 0 } }, /* glsl */ `
+uniform float uRise, uSeed, uTime, uBack;
 void main() {
   float a = atan(position.x,position.z), y = uv.y;
   // 발치는 좁고 허리에서 부풀었다가 끝에서 모인다
   float girth = .74 + .42*sin(min(1.,y*1.25)*3.1416) - .3*y*y;
   float lick = n3(vec3(sin(a)*2.1,cos(a)*2.1,y*1.7-uTime*4.6)+uSeed);
   vec3 q = vec3(position.x*(girth+.34*(lick-.5)*y), position.y, position.z*(girth+.34*(lick-.5)*y));
-${VERT_TAIL}`, /* glsl */ `
+${SUNK_TAIL}`, /* glsl */ `
 uniform float uRise, uSeed;
 void main() {
   float a = atan(vP.x,vP.z), y = vUv.y;
@@ -366,6 +369,9 @@ export class UnionFx {
   aura(i: number, dx: number, dy: number): void { this.flames[i]?.mesh.position.set(dx, 0, -dy); }
   /** 앞에서부터 n개만 보인다. */
   auras(n: number): void { this.flames.forEach((a, i) => { a.mesh.visible = i < n; }); }
+
+  /** 기운을 몸들보다 d(m)만큼 뒤에 그린다. */
+  sink(d: number): void { for (const f of this.flames) f.u.uBack.value = d; }
 
   /** 발동 진행 k 0..1. burst: 기운이 한 번 더 터지는 때. */
   igniting(k: number, burst: number): void {
