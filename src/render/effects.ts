@@ -26,7 +26,7 @@ import { SoloFinish, finishSize } from './solo-finish';
 import { frameGateApproach } from './castle-breach';
 import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE, SQUAD_RATE, TEAM_RATE } from '../beast-phase';
 import { SEED, shotGrowth, zealOf, type ShotGrowth } from '../shot-growth';
-import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, layWave, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import { fxTime, makeBlast, makeBlastCrown, makeWake, shapeTexture, type FxShape } from './toon-fx';
@@ -666,11 +666,7 @@ export class Effects {
         const spread = THREE.MathUtils.smoothstep(p.cls === 'archer' ? p.d - (v.from ?? 0) : p.d, 0, 10 * view);
         v.group.scale.multiplyScalar(p.cls === 'archer' ? .4 + .6 * spread : .14 + .86 * spread);
       } else if (p.cls === 'sword' && !showOnly && !raid) {
-        // 모으지 않고 쏜 검기는 마당에서 등 뒤로 본다: 칼끝에서 작게 나가 앞으로 가며 제 폭으로 벌어진다.
-        // 멀어지는 만큼만 커지므로 아주 넓어진 뒤에도 화면을 덮지 않고, 뒤로 끌리는 자락이 카메라까지 닿지 않는다.
-        const gone = p.d - (v.from ?? 0), open = Math.min(1, (1.2 + .55 * gone) / v.group.scale.x);
-        // 낮은 등 뒤 시점에서는 활이 더 높아 보이므로 조금 눕힌다
-        v.group.scale.set(v.group.scale.x * open, v.group.scale.y * .8 * open ** .6, Math.min(v.group.scale.z * open, .5 + .25 * gone));
+        layWave(v, p.d - (v.from ?? 0));
       }
       if (v.current) {
         v.current.scale.y = 1;
