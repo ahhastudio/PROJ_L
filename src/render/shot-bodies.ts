@@ -94,17 +94,16 @@ const WISPS = 6, SHARDS = 18, CRACKS = 7;
 
 /**
  * 날의 뼈대. u -1..1: 왼쪽 뿔에서 오른쪽 뿔. arc는 (옆, 뒤로 휜 거리), 너비 1, 깊이 1.
- * spine은 그 획을 비스듬히 눕힌 자리: 왼쪽 아래에서 오른쪽 위로 베어 올린다. 두 뿔이 함께 땅을 짚으면 뒤에서 볼 때 문틀처럼 보인다.
- * 폭이 좁을 때 가장 가파르고, 넓어지면 낮게 누워 초승달의 휨이 드러난다. lean -1은 반대로 엇갈린 획.
+ * spine은 그 활을 세운 자리: 가운데가 솟고 양쪽 뿔이 똑같이 땅으로 내려오며 뒤로 처진다. lean은 한쪽으로 기울이는 정도.
  */
 const ARC = /* glsl */ `
 float vClaw(float s) { return clamp(s * 5., 0., 1.); }
 vec2 arc(float u) { float a = u * 1.36; return vec2(sin(a) / sin(1.36), (1. - cos(a)) / (1. - cos(1.36))); }
-vec3 spine(float u, float lean) { vec2 p = arc(u); return vec3(p.x, .07 + mix(.42, .34, uReach) * (1. + lean * u) + mix(.17, .3, uReach) * (1. - p.y) + .22 * uSpirit, p.y * .62); }`;
+vec3 spine(float u, float lean) { vec2 p = arc(u); return vec3(p.x, .05 + 1. - p.y + lean * u, p.y * .62); }`;
 
 /**
  * 초승달 검기. group의 배율은 (반폭, 높이, 깊이)다: 너비는 판정 폭 그대로, 깊이는 폭을 따라 커져 넓어져도 초승달로 읽힌다.
- * 처음에는 매끈하고 가는 한 획이고, 공격력이 오를수록 두꺼워지며 안쪽이 불길처럼 찢어진다.
+ * 처음에는 매끈하고 가는 활 하나이고, 공격력이 오를수록 두꺼워지며 안쪽이 불길처럼 찢어진다.
  */
 export function makeCrescent(u: GrowthUniforms): { blades: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; wisps: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> } {
   const blades = mesh(strips(BLADES, 56, 4), flatMaterial(ICE, u, /* glsl */ `
@@ -114,18 +113,18 @@ export function makeCrescent(u: GrowthUniforms): { blades: THREE.Mesh<THREE.Buff
   bool claw = id > 5.5;
   vOn = claw ? ramp(0., .2, uSpirit) : id < .5 ? 1. : id < 1.5 ? step(.5, uStage) : ramp(.1 + .19 * (echo - 1.), .24 + .19 * (echo - 1.), uForce);
   float shrink = claw ? (id < 6.5 ? .86 : .9) : id < .5 ? 1. : id < 1.5 ? .97 : 1. - .05 * echo;
-  // 쌍둥이는 반대로 기울어 본체와 엇갈린다
-  float lean = id > .5 && id < 1.5 ? -1. : 1., tip = s * lean;
-  vec3 p = spine(s * (claw ? 1. : 1. - .012 * echo), lean);
-  // 베어 나가는 끝 쪽이 두껍고 지나온 쪽은 길고 가늘게 빠진다
-  float w = tip - .24 * (1. - tip * tip), body = pow(max(0., 1. - w * w), .72), grow = mix(.27, .8, ramp(0., .8, uForce)) * (1. - .3 * vClaw(uSpirit));
+  // 쌍둥이(5레벨)는 본체와 반대로 기울어 엇갈린다
+  bool twin = id > .5 && id < 1.5;
+  vec3 p = spine(s * (claw ? 1. : 1. - .012 * echo), twin ? .28 : id < .5 && uStage > .5 ? -.16 : 0.);
+  // 가운데가 가장 두껍고 두 뿔은 똑같이 뾰족하게 빠진다
+  float body = pow(max(0., 1. - a * a), .7), grow = mix(.4, .86, ramp(0., .8, uForce)) * (1. - .3 * vClaw(uSpirit));
   float thick = (claw ? grow * (.72 + .2 * uSpirit) * vOn : id < 1.5 ? grow : .09 * vOn) * body * (1. + .03 * sin(uTime * 23. + id * 2.1));
-  q = vec3(p.x * shrink * (1. - .16 * v * thick) + .16 * lean * v * thick, p.y + (.3 - v) * thick, p.z + v * thick * .45);
+  q = vec3(p.x * shrink * (1. - .16 * v * thick), p.y - v * thick, p.z + v * thick * .45);
   if (claw) {
     // 백호의 발톱: 같은 결로 나란히 할퀴는 두 획이 본체의 위와 아래에 선다
     float d = id < 6.5 ? 1. : -1.;
     q.y += d * (.5 + .16 * uSpirit); q.x += d * .07; q.z += d > 0. ? -.34 : .42;
-  } else if (id > .5 && id < 1.5) q.z += .16;
+  } else if (twin) { q.y += .12; q.z -= .12; }
   else if (id > 1.5) { q.z += .3 + .34 * echo * (1. + uForce); q.y = q.y * (1. - .1 * echo) - .05; }
   q.y = max(q.y, .01);`, /* glsl */ `
   float s = vUv.x * 2. - 1., v = vUv.y, a = abs(s), echo = max(0., vId - 1.);
@@ -165,7 +164,7 @@ export function makeCrescent(u: GrowthUniforms): { blades: THREE.Mesh<THREE.Buff
     float n = floor(id * .5);
     vOn = n < .5 ? 1. : ramp(.16 + .3 * (n - 1.), .3 + .3 * (n - 1.), max(uReach, uForce * .8));
     float at = .985 - .17 * n, len = (.25 + .6 * uReach + .4 * uForce) * (1. - .22 * n) * vOn;
-    vec3 p = spine(side * at, 1.);
+    vec3 p = spine(side * at, 0.);
     float w = (.035 + .02 * uForce) * (1. - .2 * n) * pow(1. - t, .8) * smoothstep(0., .12, t + .04);
     float sway = sin(t * 5. - uTime * 9. + id) * .035 * t;
     q = vec3(p.x * (1. + .05 * t) + side * (sway + edge * w), p.y + .3 * t * (1. - t) + edge * w * 1.2, p.z + t * len);
@@ -173,10 +172,10 @@ export function makeCrescent(u: GrowthUniforms): { blades: THREE.Mesh<THREE.Buff
     // 날 뒤로 튀어 흩어지는 얼음 조각
     float k = (id - ${WISPS}.) / ${SHARDS}., r = fract(id * .618 + .17), age = fract(uTime * (1.5 + .7 * r) + r * 7.);
     vOn = ramp(k * .8, k * .8 + .12, max(uForce, uStage * .45));
-    vec3 p = spine(side * (.12 + .8 * fract(id * .377)), 1.);
+    vec3 p = spine(side * (.12 + .8 * fract(id * .377)), 0.);
     float size = (.05 + .07 * r + .05 * step(1.5, uStage)) * sin(age * 3.14159) * vOn;
     q = vec3(p.x + side * age * .14 + edge * size * (1. - abs(t * 2. - 1.)) * .3,
-      p.y * .7 + age * (.5 + 1.1 * r) - age * age * .7 + (t - .5) * size * 3.2, p.z + .5 + age * 1.5 + (t - .5) * size * 1.4);
+      p.y * .5 + age * (.5 + 1.1 * r) - age * age * .7 + (t - .5) * size * 3.2, p.z + .5 + age * 1.5 + (t - .5) * size * 1.4);
   } else {
     // 공격력 10레벨: 지나간 땅이 갈라지며 빛이 샌다
     float k = id - ${WISPS + SHARDS}., x = (k - ${(CRACKS - 1) / 2}.) / ${(CRACKS - 1) / 2}., beat = floor(uTime * 9. + k * .37);
@@ -332,7 +331,7 @@ export function makeFlame(u: GrowthUniforms): { orb: THREE.Mesh<THREE.BufferGeom
   float t = uv.x, e = uv.y * 2. - 1.;
   if (id < ${TONGUES}.) {
     float r = fract(id * .618 + .11), n = id / ${TONGUES}.;
-    vOn = n < .42 ? 1. : ramp(n - .4, n - .22, uForce);
+    vOn = n < .3 ? 1. : ramp(n - .28, n - .1, uForce);
     // 겉면을 타고 뒤로 넘어가 한 점으로 모이며 일렁인다
     float a = id * 2.39996 + uTime * (.8 + .5 * r), len = (1.2 + .95 * uForce + .35 * uReach + .7 * uSpirit) * (.7 + .6 * r) * vOn;
     float curl = sin(t * 4.2 - uTime * 11. + id * 1.9) * .2 * t, start = -.5 + .5 * r;
@@ -351,7 +350,7 @@ export function makeFlame(u: GrowthUniforms): { orb: THREE.Mesh<THREE.BufferGeom
     q += normalize(vec3(cos(a), sin(a) * .9, .3)) * e * (.3 * pow(1. - t, .7) * smoothstep(0., .1, t + .03));
   } else {
     float k = (id - ${TONGUES}.) / ${EMBERS}., r = fract(id * .618), age = fract(uTime * (1.3 + .8 * r) + r * 7.), a = id * 2.4;
-    vOn = ramp(k * .85 - .12, k * .85, max(uForce, uStage * .4));
+    vOn = ramp(k * .85, k * .85 + .12, max(uForce, uStage * .4));
     float size = sin(age * 3.14159) * (.07 + .08 * r) * vOn;
     q = vec3(cos(a) * (.7 + age * .5), sin(a) * (.6 + age * .5) + age * age * .5, .2 + age * (2. + 2.4 * uForce) + (t - .5) * size * 5.);
     q += sideOf(q) * e * size * (1. - abs(t * 2. - 1.));
