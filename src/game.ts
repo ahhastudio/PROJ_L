@@ -822,7 +822,7 @@ export class Game {
       if (this.run?.finalAim) hud.guardianCut = Math.min(1, this.spectacle.panelProgress);
     }
     if (hud.phase === 'yard' && !hud.raid && !hud.teamName) hud.run = this.yardTally.value;
-    const stepped = this.party.update(dt * (this.cinema.onStage ? this.cinema.pace : 1), this.untilAutoShot);
+    const stepped = this.party.update(this.cinema.step(dt), this.untilAutoShot);
     this.blessingFx.update(dt, this.flow.mode === 'raid' ? {} : this.blessings.remaining(), (cls) => this.party.heroSpots(this.spots).find((h) => h.cls === cls) ?? null);
     for (const cls of this.blessingFx.landed) this.party.flash(cls);
     hud.blessingColor = this.blessingFx.color;

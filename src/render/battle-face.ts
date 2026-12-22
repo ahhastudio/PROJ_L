@@ -110,7 +110,8 @@ export function battleFace(sheet: THREE.Texture, cls: ClassId, pose: BattlePose,
 
   // ── 입 ──
   c.save(); c.translate(256, look.mouth + j(1.4)); c.scale(look.jaw, look.jaw);
-  if (pose === 'roar') {
+  // 마법사는 입을 벌리면 수염이 망가지므로, 외칠 때도 눈만 부릅뜨고 이를 악문다
+  if (pose === 'roar' && cls !== 'mage') {
     const open = 1 + .05 * j(1);
     c.scale(1, open);
     const lips = (): void => {

@@ -536,7 +536,6 @@ class GlbActor implements Actor {
     model.traverse((o) => {
       const mesh = o as THREE.Mesh, m = mesh.material as THREE.MeshToonMaterial | undefined;
       if (stencil && (Array.isArray(m) ? m.some(mat => mat.stencilWrite) : m?.stencilWrite)) mesh.onBeforeRender = stencil;
-      if (this.cls === 'mage' && m?.name === 'Hair') this.beard = mesh;
       if (m?.name !== 'Face' || !m.map) return;
       // 표정은 배우마다 따로 바뀐다(그림 자체는 나눠 쓴다)
       const own = m.clone();
@@ -1004,27 +1003,6 @@ class GlbActor implements Actor {
   private readonly battleFaces = new Map<string, THREE.CanvasTexture>();
   /** 세계 안 합동기 연출(발동·발사)에서 짓는 표정. null이면 평소 얼굴. */
   private expression: BattlePose | null = null;
-  private beard?: THREE.Mesh;
-  private beardShapes?: { mesh: THREE.Mesh; rest: THREE.BufferGeometry; open: THREE.BufferGeometry }[];
-
-  /** 외칠 때 입을 덮는 마법사의 수염과 외곽선만 아래로 벌린다. 원본 메시와 대기 표정은 보존한다. */
-  private lowerBeard(): void {
-    if (!this.beard) return;
-    this.beardShapes ??= [this.beard, ...this.beard.children].filter((m): m is THREE.Mesh => m instanceof THREE.Mesh).map(mesh => {
-      const rest = mesh.geometry, open = rest.clone();
-      const p = open.getAttribute('position');
-      for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-        const jaw = THREE.MathUtils.smoothstep(z, .18, .43) * (1 - THREE.MathUtils.smoothstep(y, 1.48, 1.58));
-        const drop = jaw * (1 - THREE.MathUtils.smoothstep(Math.abs(x), .07, .38));
-        p.setY(i, y - .175 * drop);
-      }
-      open.computeBoundingSphere();
-      return { mesh, rest, open };
-    });
-    for (const b of this.beardShapes) b.mesh.geometry = b.open;
-  }
-
   /** 전투 표정을 얼굴에 붙인다(그림은 처음 쓸 때 한 번 그린다). 그림을 그릴 수 없으면 평소 얼굴 그대로 둔다. */
   private wearFace(pose: BattlePose | null, seconds = this.clock): void {
     if (!this.cls || !this.face || !this.faceMaterial) return;
@@ -1042,13 +1020,8 @@ class GlbActor implements Actor {
     this.expression = pose;
     this.expressionAt = seconds;
     this.wearFace(pose, seconds);
-    if (pose === 'roar') this.lowerBeard(); else this.raiseBeard();
   }
   private expressionAt = 0;
-
-  private raiseBeard(): void {
-    if (this.beardShapes) for (const b of this.beardShapes) b.mesh.geometry = b.rest;
-  }
 
   setCutPose(t: number | null, slot = 0, count = 2, seconds = 0): void {
     if (!this.cls) return;
@@ -1064,7 +1037,6 @@ class GlbActor implements Actor {
       joints.forEach((b, i) => b?.quaternion.copy(saved[i]));
       if (this.face) this.face.offset.x = this.cutFace;
       this.wearFace(this.expression, this.expressionAt);
-      if (this.expression !== 'roar') this.raiseBeard();
       this.object.updateWorldMatrix(true, true);
       return;
     }
@@ -1072,9 +1044,7 @@ class GlbActor implements Actor {
     if (this.face) {
       this.cutFace = this.face.offset.x;
       this.face.offset.x = FACES.indexOf('fierce') / FACES.length;
-      const pose = cutExpression(count, slot, t);
-      this.wearFace(pose, seconds + slot * .031);
-      if (pose === 'roar') this.lowerBeard(); else this.raiseBeard();
+      this.wearFace(cutExpression(count, slot, t), seconds + slot * .031);
     }
     if (armed) return;
     const torso = this.bones.length + 6;
