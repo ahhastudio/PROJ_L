@@ -8,22 +8,26 @@ import type { Fog } from './sim/fog';
 
 const DEG = Math.PI / 180;
 
-/** 습격 중 HUD가 쓰는 값: 남은 몬스터 수, 용사에게서 가장 가까운 몬스터까지 거리(m)와 그 방위(라디안). */
-export interface RaidInfo { left: number; distance: number; bearing: number; }
+/** 집에서 이 거리(m) 안에 들어온 습격 몬스터를 몰려온 무리로 센다(음악). */
+const CROWD_RANGE = 70;
+
+/** 습격 중 HUD와 음악이 쓰는 값: 남은 몬스터 수, 집 가까이 온 수, 용사에게서 가장 가까운 몬스터까지 거리(m)와 그 방위(라디안). */
+export interface RaidInfo { left: number; near: number; distance: number; bearing: number; }
 
 /** 살아 있는 습격 몬스터 중 용사(hx, hy)에게 가장 가까운 놈. 다 쓰러졌으면 null. */
 export function nearestRaider(monsters: readonly Monster[], hx: number, hy: number): RaidInfo | null {
-  let left = 0;
+  let left = 0, near = 0;
   let best: Monster | null = null;
   let bestD = Infinity;
   for (const m of monsters) {
     if (!m.alive) continue;
     left++;
+    if (!m.queued && m.d < CROWD_RANGE) near++;
     const d = (m.wx - hx)**2 + (m.wy - hy)**2;
     if (d < bestD) { bestD = d; best = m; }
   }
   if (!best) return null;
-  return { left, distance: Math.sqrt(bestD), bearing: normBearing(Math.atan2(best.wx - hx, best.wy - hy)) };
+  return { left, near, distance: Math.sqrt(bestD), bearing: normBearing(Math.atan2(best.wx - hx, best.wy - hy)) };
 }
 
 export interface HudState {

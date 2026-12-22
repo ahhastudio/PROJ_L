@@ -144,13 +144,19 @@ describe('습격 HUD', () => {
     expect(w.bearing).toBeCloseTo(270 * DEG);
   });
 
+  it('nearestRaider: 집 70m 안에 들어온 산 몬스터만 몰려온 무리로 센다', () => {
+    const waiting = { ...raider(4, 0, 30), queued: true };
+    const ms = [raider(0, 0, 69), raider(1, 50, 50), raider(2, 0, 20), raider(3, 0, 20, false), waiting];
+    expect(nearestRaider(ms, 0, 0)!.near).toBe(2);
+  });
+
   it('nearestRaider: 다 쓰러졌으면 null', () => {
     expect(nearestRaider([raider(0, 0, 50, false)], 0, 0)).toBeNull();
     expect(nearestRaider([], 0, 0)).toBeNull();
   });
 
   it('습격 중에는 주인공과 차지를 숨기고 방위와 남은 수·가장 가까운 거리를 표시한다', () => {
-    const v = buildHudView(state({ mode: 'raid', charge: 0.6, raid: { left: 7, distance: 84.2, bearing: 1.2 }, house: 0.8, fence: 0.5 }), GAME_DATA);
+    const v = buildHudView(state({ mode: 'raid', charge: 0.6, raid: { left: 7, near: 0, distance: 84.2, bearing: 1.2 }, house: 0.8, fence: 0.5 }), GAME_DATA);
     expect(v.phase).toBe('yard');
     expect(v.charge).toBe(0);
     expect(v.main).toBeNull();

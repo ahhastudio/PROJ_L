@@ -1,5 +1,7 @@
-import { Music, type MusicScene } from './music';
+import { Music, type MusicFile, type MusicScene } from './music';
 import themeUrl from './theme.mp3';
+import yardSongUrl from './yard-song.mp3';
+import raidSongUrl from './raid-song.mp3';
 import yardUrl from './yard.mp3';
 import bank from './clips.json';
 import bankUrl from './effects.wav';
@@ -13,6 +15,7 @@ export interface SoundOutput {
 
 // 짧은 효과는 한 번만 디코딩한다. 시작/끝을 잘라 두어 배속을 바꿔도 이웃 소리는 섞이지 않는다.
 export const MAX_VOICES = 16;
+const songs: [MusicFile, string][] = [['yard', yardSongUrl], ['theme', themeUrl], ['raid', raidSongUrl]];
 const uiCues = new Set<Cue>(['tap', 'menuMove', 'join', 'leave', 'denied', 'coin', 'upgrade', 'hire', 'best']);
 const foreground = new Set<Cue>(['pack', 'pierce', 'duo', 'trio', 'union', 'finale', 'roar', 'castle', 'warning', 'victory', 'defeat', 'hire', 'best', 'upgrade']);
 const cooldown: Partial<Record<Cue, number>> = {
@@ -190,12 +193,14 @@ export class GameAudio implements SoundOutput {
       try {
         const ctx = this.ctx = new AudioContext();
         ctx.onstatechange = () => this.syncTitleAudio();
-        void fetch(themeUrl).then(async response => {
-          if (!response.ok) return;
-          const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
-          this.music = new Music(ctx, buffer, this.musicVolume);
-          this.music.change(this.scene);
-        }).catch(() => { /* 음악을 못 읽어도 효과음은 독립적으로 재생한다. */ });
+        const music = this.music = new Music(ctx, this.musicVolume);
+        music.change(this.scene);
+        // 음악을 못 읽어도 효과음은 독립적으로 재생한다.
+        for (const [file, url] of songs) {
+          void fetch(url).then(async response => {
+            if (response.ok) music.load(file, await ctx.decodeAudioData(await response.arrayBuffer()));
+          }).catch(() => {});
+        }
         // 한 번만 시작해 화면을 오갈 때 같은 새소리가 처음부터 반복되지 않게 한다.
         void fetch(yardUrl).then(async response => {
           if (!response.ok) return;
@@ -254,6 +259,9 @@ export class GameAudio implements SoundOutput {
     this.music?.change(scene);
     this.mixScene();
   }
+
+  /** 습격 전투 중 집 가까이 몰려온 마릿수. 많을수록 전투곡에 북과 브라스가 붙는다. */
+  crowd(near: number): void { this.music?.crowd(near); }
 
   setVolume(value: number, music = value, ambience = value, uiVolume = value): void {
     this.volume = value;
