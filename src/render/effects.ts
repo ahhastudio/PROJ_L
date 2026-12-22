@@ -92,7 +92,7 @@ export interface ImpactSink {
   flash(amount: number): void;
 }
 
-interface Boom { group: THREE.Group; ball: THREE.Mesh; crown: THREE.Mesh; k: THREE.IUniform<number>; flash: THREE.Sprite; light: THREE.Mesh; ring: THREE.Mesh; life: number; radius: number; }
+interface Boom { group: THREE.Group; ball: THREE.Mesh; crown: THREE.Mesh; k: THREE.IUniform<number>; flash: THREE.Sprite; light: THREE.Mesh; ring: THREE.Mesh; life: number; radius: number; force: number; wx: number; wy: number; }
 /** 폭발 덩어리가 부풀고 흩어지는 시간(초). */
 const BOOM_SECONDS = 0.75;
 /** 큰 폭발이 겹쳐도 화면을 덮지 않게: 땅 빛의 반지름과 만화 터짐 크기의 상한(m). */
@@ -519,7 +519,7 @@ export class Effects {
         if (f.cls === 'mage') this.contact('mage', w.wx, w.wy, Math.max(1.35, projectileHeight(f, e.d)),
           Math.min(8, 2.3 + e.radius * .84));
         if (union && !this.staged) this.unionBlast(w.wx, w.wy, e.radius, unionColors(union.members));
-        if (!this.staged) this.boom(w.wx, w.wy, e.radius);
+        if (!this.staged) this.boom(w.wx, w.wy, e.radius, true, union ? 1 : this.zeal(f.cls));
         if (!this.staged && this.popBudget > 0 && this.dfx.ring > 0) {
           this.popBudget--;
           this.ring(w.wx, w.wy, 0.12, e.radius * 0.5, e.radius * 2.2 * this.dfx.ring, 0.5, 0xffb040);
@@ -644,7 +644,7 @@ export class Effects {
         // 시야가 멀어질 때 카메라 보정·공격력·폭 강화가 서로 곱해져 화면을 덮지 않게 한다.
         const heat = p.cls === 'mage' ? 1 + .42 * (might - 1) * (view - 1) / 1.4 : 1;
         // 불덩이는 몸이 곧 범위의 인상이다: 노드로 넓어지고 세질수록 덩치가 자란다
-        const bulk = p.cls === 'mage' && !showOnly && v.grew ? 1 + .45 * v.grew.reach + .2 * v.grew.force : 1;
+        const bulk = p.cls === 'mage' && !showOnly && v.grew ? (.72 + .28 * zealOf('mage', v.grew)) * (1 + .45 * v.grew.reach + .2 * v.grew.force) : 1;
         // 마당에서 쏜 화살은 등 바로 앞에서 출발하므로 작게 나가 멀어지며 제 크기가 된다
         const near = p.cls === 'archer' && !this.tracking && !showOnly && !raid ? .25 + .75 * THREE.MathUtils.smoothstep(p.d - (v.from ?? 0), 0, 9) : 1;
         const scale = size * Math.sqrt(view * might) * heat * bulk * near;
@@ -669,8 +669,8 @@ export class Effects {
         // 모으지 않고 쏜 검기는 마당에서 등 뒤로 본다: 칼끝에서 작게 나가 앞으로 가며 제 폭으로 벌어진다.
         // 멀어지는 만큼만 커지므로 아주 넓어진 뒤에도 화면을 덮지 않고, 뒤로 끌리는 자락이 카메라까지 닿지 않는다.
         const gone = p.d - (v.from ?? 0), open = Math.min(1, (1.2 + .55 * gone) / v.group.scale.x);
-        // 높이는 덜 줄여 납작한 띠가 아니라 비스듬히 벤 획으로 남긴다
-        v.group.scale.set(v.group.scale.x * open, v.group.scale.y * open ** .6, Math.min(v.group.scale.z * open, .5 + .25 * gone));
+        // 낮은 등 뒤 시점에서는 활이 더 높아 보이므로 조금 눕힌다
+        v.group.scale.set(v.group.scale.x * open, v.group.scale.y * .8 * open ** .6, Math.min(v.group.scale.z * open, .5 + .25 * gone));
       }
       if (v.current) {
         v.current.scale.y = 1;
@@ -716,7 +716,7 @@ export class Effects {
       if (this.tracking && !focused) {
         const radius = p.cls === 'sword' ? Math.max(4, v.group.scale.x) : (p.cls === 'archer' ? 5 : 3.4) * v.group.scale.x;
         this.stage.combatLight.track(this.stage.origin, v.group, p.cls, radius, v.fusion?.trailColor);
-        if (this.clock - this.trailAt >= .024 && p.d > 2 && energy > .15 && !p.extra && !((p.cls === 'sword' || p.cls === 'archer') && this.solo.active)) {
+        if (this.clock - this.trailAt >= .024 && p.d > 2 && energy > .15 && !p.extra && !this.solo.active) {
           const width = p.cls === 'sword' ? v.group.scale.x : v.group.scale.x * 1.3;
           this.wake.trail(p.cls, v.group.position, p.bearing, width, v.fusion?.trailColor, this.zeal(p.cls));
           this.trailAt = this.clock;
@@ -1310,6 +1310,8 @@ export class Effects {
     if (cls !== 'union') {
       const g = this.growthOf(cls), open = this.soloBeast === cls, size = finishSize(cls, g, open ? (this.spiritLevels?.[cls] ?? 0) / 5 : 0, k);
       this.finish.begin(cls, wx, wy, h, bearing, k, g, open ? this.spiritLevels : undefined);
+      // 같은 자리에서 막 터진 폭발은 마무리의 불구름에 맡긴다: 두 덩어리가 겹치면 얼룩져 보인다
+      for (const b of this.booms) if (b.life > BOOM_SECONDS * .5 && this.finish.covers(b.wx, b.wy)) b.force = 0;
       if (h < size * 1.6) {
         const zeal = this.zeal(cls);
         this.wake.impact(cls, wx, wy, h, 1.2 * k * (.4 + .6 * zeal));
@@ -1579,7 +1581,8 @@ export class Effects {
 
   // ── 폭발 ──────────────────────────────────────────────────────
 
-  private boom(wx: number, wy: number, radius: number, shake = true): void {
+  /** force: 불덩이와 불꽃의 크기 0..1. 바닥 고리는 언제나 실제 범위(radius)를 보여 준다. */
+  private boom(wx: number, wy: number, radius: number, shake = true, force = 1): void {
     let b: Boom;
     if (this.booms.length < MAX_BOOMS) {
       const group = new THREE.Group();
@@ -1595,7 +1598,7 @@ export class Effects {
       const crown = makeBlastCrown(k);
       group.add(ball, crown, flash, light, ring);
       this.stage.origin.add(group);
-      b = { group, ball, crown, k, flash, light, ring, life: 0, radius: 1 };
+      b = { group, ball, crown, k, flash, light, ring, life: 0, radius: 1, force: 1, wx: 0, wy: 0 };
       this.booms.push(b);
     } else {
       b = this.booms[this.nextBoom];
@@ -1608,10 +1611,11 @@ export class Effects {
     b.crown.visible = false;
     b.crown.rotation.y = this.clock * 3.1;
     b.flash.material.rotation = Math.random() * 6;
-    b.radius = radius;
-    const chunk = Math.min(radius, 10);
-    if (shake) this.camera.shake(Math.min(0.7, 0.25 + radius * 0.06));
-    for (let i = 0; i < 14; i++) {
+    b.radius = radius; b.wx = wx; b.wy = wy;
+    b.force = this.finish.covers(wx, wy) ? 0 : .5 + .5 * force;
+    const chunk = Math.min(radius, 10) * (.6 + .4 * force);
+    if (shake) this.camera.shake(Math.min(0.7, 0.25 + radius * 0.06) * (.4 + .6 * force));
+    for (let i = 0; i < 6 + 8 * force; i++) {
       const a = Math.random() * Math.PI * 2, sp = radius * (2 + Math.random() * 1.6);
       // 안쪽은 불똥, 바깥쪽은 뭉게연기
       const hot = i % 2 === 0;
@@ -1630,18 +1634,19 @@ export class Effects {
       const k = 1 - b.life / BOOM_SECONDS;
       const grow = 1 - (1 - Math.min(1, k / 0.4)) ** 3;
       // 실제 범위는 바닥 고리로 보여 주고 시야를 가리는 불덩이만 작게 제한한다.
-      const r = Math.min(6.7, b.radius * .76) * (.25 + .75 * grow);
+      const r = Math.min(6.7, b.radius * .76) * (.25 + .75 * grow) * Math.max(.5, b.force);
       b.k.value = k;
       b.ball.scale.set(r, r * (.94 + .65 * k), r);
-      b.crown.visible = k < .59;
-      b.crown.scale.setScalar(Math.min(6.1, .51 * b.radius));
+      b.ball.visible = b.force > 0;
+      b.crown.visible = k < .59 && b.force > 0;
+      b.crown.scale.setScalar(Math.min(6.1, .51 * b.radius) * b.force);
       b.ball.position.y = r * (.26 + k * .73);
       // 만화 터짐: 처음 한순간만 크게
       const pop = Math.min(1, k / 0.11);
       b.flash.visible = pop < 1;
       b.flash.position.y = r * 0.45;
       // 흐려지지 않고 커졌다 확 줄어든다
-      b.flash.scale.setScalar(Math.max(0.001, Math.min(b.radius * 1.2, MAX_FLASH) * Math.sin(Math.PI * (0.3 + 0.7 * pop))));
+      b.flash.scale.setScalar(Math.max(0.001, Math.min(b.radius * 1.2, MAX_FLASH) * Math.max(.5, b.force) * Math.sin(Math.PI * (0.3 + 0.7 * pop))));
       b.ring.scale.setScalar(b.radius * (0.4 + k * 1.4));
       (b.ring.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k);
       b.light.scale.setScalar(Math.min(b.radius * 2.2, MAX_LIGHT));

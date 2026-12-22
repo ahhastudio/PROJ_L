@@ -75,16 +75,16 @@ const BURST: Record<'sword' | 'archer' | 'mage', { count: number; vertex: string
     q = vec3(cos(a) * spread, sin(a) * spread, along); q += across(q, d) * e * .026 * sin(t * 3.14159) * (1. - k) * vOn;
   }`, fragment: /* glsl */ `
   float e = vId < 3.5 ? vUv.y : abs(vUv.y * 2. - 1.); vec3 col = mix(uHot, uWarm, soft(.4, e)); col = mix(col, uDeep, soft(.76, e)); gl_FragColor = vec4(col, 1.);` },
-  // 지팡이 끝에서 터지는 불꽃의 꽃잎과 그 둘레의 불 고리
+  // 지팡이 끝에서 터지는 불꽃의 꽃잎과 그 둘레의 불 고리: 처음에는 작은 고리 하나와 꽃잎 몇 장
   mage: { count: 20, vertex: /* glsl */ `
   float t = uv.x, v = uv.y, e = v * 2. - 1.;
   if (id < 2.5) {
-    float k = clamp((uT - id * .08) / .6, 0., 1.), a = t * 6.2832 + id, rad = .25 + (1.35 + .4 * id + .5 * uReach) * (1. - pow(1. - k, 3.));
-    vOn = id < 1.5 ? 1. : ramp(.1, .4, max(uForce, uSpirit)); float w = .22 * (1. - k) * (.45 + .55 * n3(vec3(cos(a) * 3., sin(a) * 3., uTime * 6.))) * vOn * step(.001, k);
+    float k = clamp((uT - id * .08) / .6, 0., 1.), a = t * 6.2832 + id, rad = .25 + (1.35 + .4 * id + .5 * uReach) * mix(.55, 1., uVigor) * (1. - pow(1. - k, 3.));
+    vOn = id < .5 ? 1. : id < 1.5 ? ramp(.2, .5, uVigor) : ramp(.1, .4, max(uForce, uSpirit)) * uVigor; float w = mix(.1, .22, uVigor) * (1. - k) * (.45 + .55 * n3(vec3(cos(a) * 3., sin(a) * 3., uTime * 6.))) * vOn * step(.001, k);
     q = vec3(cos(a) * (rad - v * w), sin(a) * (rad - v * w) * .92, .1 - .5 * k);
   } else {
     float r = h31(vec3(id, 3., 8.)), k = clamp((uT - .06 * r) / .62, 0., 1.), a = id * 2.4 + k * .9, grow = 1. - pow(1. - k, 3.);
-    vOn = step(id, 11. + 9. * max(uForce, uSpirit)); float len = (.8 + .8 * r + .6 * uForce) * grow;
+    vOn = step(id, mix(8., 11., uVigor) + 9. * max(uForce, uSpirit)); float len = mix(.6, 1., uVigor) * (.8 + .8 * r + .6 * uForce) * grow;
     vec3 d = normalize(vec3(cos(a), sin(a) + .25, -.25 - .5 * r)); float bend = .4 * t * t * k;
     q = d * (.2 * grow + len * t) + vec3(-sin(a), cos(a), 0.) * bend; q += across(q, d) * e * (.26 + .12 * r) * pow(max(0., 1. - t), .7) * smoothstep(0., .18, t) * (1. - smoothstep(.55, 1., k)) * vOn;
   }`, fragment: /* glsl */ `

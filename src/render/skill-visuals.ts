@@ -103,7 +103,8 @@ function makeLight(): ProjVisual {
 export function setWaveScale(v: ProjVisual, halfWidth: number, size: number, view: number, might = 1): void {
   if (v.cls === 'sword') {
     // 너비는 판정 폭 그대로. 폭이 넓어지면 높이와 깊이도 따라 커져 언제나 초승달로 읽히되, 앞을 가리지 않게 상한을 둔다.
-    const width = halfWidth * size, tall = Math.min(5.8, (1.75 + .2 * halfWidth) * (.8 + .2 * might)) * size * view ** .4;
+    // 폭이 좁을 때 높기만 하면 땅에 꽂힌 문틀처럼 보이므로 높이를 폭에 맞춰 낮춘다.
+    const width = halfWidth * size, tall = Math.min(5.8, .3 + .62 * halfWidth, (1.75 + .2 * halfWidth) * (.8 + .2 * might)) * size * view ** .4;
     v.group.scale.set(width, tall, THREE.MathUtils.clamp(width * .42, 1.3 * size, 5.5));
     return;
   }

@@ -80,7 +80,7 @@ const STROKES: Record<Kind, { count: number; along: number; vertex: string; frag
   // 사방으로 휘어 뻗는 불꽃의 꽃잎
   mage: { count: 20, along: 24, vertex: /* glsl */ `
   float t = uv.x, e = uv.y * 2. - 1., r = h31(vec3(id, uSeed, 3.)), r2 = h31(vec3(id, uSeed, 8.));
-  vOn = step(id, 11. + 9. * max(uForce, uSpirit));
+  vOn = step(id, mix(5., 11., uVigor) + 9. * max(uForce, uSpirit));
   float k = clamp((uT - .05 * r) / .7, 0., 1.), grow = 1. - pow(1. - k, 3.4), a = id * 2.4 + uSeed;
   vec3 d = normalize(vec3(cos(a), .35 + 1.1 * r2, sin(a) * .8)), side2 = normalize(vec3(-sin(a), .3, cos(a)));
   float from = .5 * grow + .8 * k * k, len = (1.25 + .95 * r + .3 * uReach) * grow;
@@ -214,7 +214,7 @@ const makeFlash = (): Mesh => {
 };
 const UP = new THREE.Vector3(0, 1, 0);
 
-/** 마무리의 반지름(m). k: 카메라가 물러난 배율(추적 거리 / 13). 검사와 궁수는 작게 시작해 같은 크기까지 자란다. */
+/** 마무리의 반지름(m). k: 카메라가 물러난 배율(추적 거리 / 13). 노드가 없으면 작게 시작한다. */
 export const finishSize = (cls: ClassId, g: ShotGrowth, spirit: number, k: number): number =>
   k * (2.7 + .75 * g.reach + .45 * g.force + .25 * spirit - (1 - zealOf(cls, g, spirit)));
 
@@ -234,6 +234,7 @@ export class SoloFinish {
   private lift = 0;
   private level = 1;
   private zeal = 1;
+  private wx = 0; private wy = 0;
 
   constructor(stage: Stage) {
     this.all = [this.wave, this.flash, ...Object.values(this.strokes), this.spikes, this.cloud];
@@ -243,12 +244,14 @@ export class SoloFinish {
   }
 
   get active(): boolean { return this.t < FINISH_SECONDS; }
+  /** 막 시작한 마무리가 불구름으로 이 자리를 덮는가(마법사만). */
+  covers(wx: number, wy: number): boolean { return this.kind === 'mage' && this.t < .3 && Math.hypot(wx - this.wx, wy - this.wy) < this.size * 1.5; }
   get parts(): THREE.Object3D[] { return [this.group, ...this.all]; }
 
   /** h: 기술이 다한 높이. 땅에서 멀면 땅의 고리와 얼음 기둥은 그리지 않는다. */
   begin(cls: ClassId, wx: number, wy: number, h: number, bearing: number, k: number, growth: ShotGrowth = SEED, levels?: SpiritLevels): void {
     const kind: Kind = cls === 'priest' ? 'mage' : cls;
-    this.kind = kind; this.t = 0;
+    this.kind = kind; this.t = 0; this.wx = wx; this.wy = wy;
     this.open = !!levels?.[cls] && this.pack.ready;
     this.level = levels?.[cls] ?? 1;
     if (this.open) this.pack.setMembers([cls], [cls], levels);
@@ -282,7 +285,7 @@ export class SoloFinish {
     this.wave.visible = ground;
     this.flash.visible = u < .2;
     this.flash.position.y = ground ? .55 : 0;
-    this.flash.scale.setScalar(kind === 'mage' ? 1.9 : 1 + .6 * this.zeal);
+    this.flash.scale.setScalar((kind === 'mage' ? 1.2 : 1) * (1 + .6 * this.zeal));
     for (const c of KINDS) this.strokes[c].visible = c === kind;
     this.spikes.visible = kind === 'sword' && ground;
     this.cloud.visible = kind === 'mage';
