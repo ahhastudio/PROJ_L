@@ -24,7 +24,7 @@ import { SpiritFusion } from './spirit-fusion';
 import { frameGateApproach } from './castle-breach';
 import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE, SQUAD_RATE, TEAM_RATE } from '../beast-phase';
 import { artStage, type ArtStage } from '../attack-evolution';
-import { MAKERS, setAttackArt, animateRush, driveComet, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, setAttackArt, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import { fxTime, makeBlast, makeBlastCrown, makeWake, shapeTexture, type FxShape } from './toon-fx';
@@ -1060,8 +1060,7 @@ export class Effects {
       }
       if (v.beasts && this.holdBeasts) v.beasts.group.visible = false;
       animateRush(v, t, ph.twist, width, !v.body);
-      driveComet(v, ph.twist, this.following && !this.holdBeasts, t);
-      driveRays(v, this.holdBeasts ? 0 : ph.light, ph.twist);
+      driveRays(v, this.holdBeasts ? 0 : ph.light, ph.twist, this.following);
     } else if (v.cls === 'mage') {
       v.anim[0].scale.setScalar(1.23 + Math.sin(t * 13) * .048);
       // 발사 직후 꼬리가 뒤의 용사를 뚫지 않게 이동한 거리만큼 펴고, 고속 확대 시에는 길이만 제한한다.

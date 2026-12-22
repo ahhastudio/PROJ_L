@@ -1,4 +1,4 @@
-// 합동기의 큰 이펙트: 발동(솟구치는 기운·떠오르는 돌), 발사(앞으로 터지는 충격 고리), 명중(다층 폭발).
+// 합동기의 큰 이펙트: 발동(솟구치는 기운·떠오르는 돌), 발사(앞으로 터지는 충격 고리). 명중의 폭발은 union-nova.ts.
 // 모두 처음에 한 벌만 만들어 두고 다시 쓴다. 시간은 부르는 쪽이 실제 시간으로 정한다(sim이 멎은 동안에도 움직인다).
 // 몸통은 반투명으로 겹치지 않고 색면을 오려 내어 깊이에 남긴다: 잉크선이 둘리고, 어두워지는 배경(stage-mood)에서 빛난다.
 import * as THREE from 'three';
@@ -23,17 +23,17 @@ const PALETTES: Record<string, FxColors> = {
 };
 export const unionPalette = (id: string): FxColors => PALETTES[id] ?? PALETTES.sword_mage;
 
-const clamp01 = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
-const ramp = (a: number, b: number, v: number): number => { const k = clamp01((v - a) / (b - a)); return k * k * (3 - 2 * k); };
-const out3 = (k: number): number => 1 - (1 - clamp01(k)) ** 3;
+export const clamp01 = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
+export const ramp = (a: number, b: number, v: number): number => { const k = clamp01((v - a) / (b - a)); return k * k * (3 - 2 * k); };
+export const out3 = (k: number): number => 1 - (1 - clamp01(k)) ** 3;
 /** 발동의 기운이 솟은 높이 0..1(진행 k). 처음에 힘차게 치솟고 조금씩 느려지지만 끝까지 멈추지 않는다. */
 export const auraRise = (k: number): number => { const t = clamp01(k); return t * (1.45 - .45 * t); };
 /** 줄지어 나오는 고른 무작위(화면용, 판마다 같은 폭발이 되지 않게 seed를 더한다). */
-const rnd = (i: number, k: number): number => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
+export const rnd = (i: number, k: number): number => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
 
 type U = Record<string, THREE.IUniform>;
 /** 실제 시간으로 도는 시계(초): 이펙트 시계(fxTime)는 컷인 동안 멎는다. */
-const clock = { value: 0 };
+export const clock = { value: 0 };
 export interface Part { mesh: THREE.Mesh; u: U; }
 
 export function part(geo: THREE.BufferGeometry, more: U, vertex: string, fragment: string, o: Partial<THREE.ShaderMaterialParameters> = {}): Part {
@@ -143,93 +143,7 @@ void main() {
   ${FRAG_TAIL}`);
 }
 
-// ── 명중의 폭발 ───────────────────────────────────────────────────
-
-const LUMPS = 104;
-
-/** 불덩이가 식어 연기가 되는 뭉게구름. 덩이마다 aData = 씨앗, 나이(0 불 → 1 재), 폭심의 빛. */
-function makeLumps(): { mesh: THREE.InstancedMesh; u: U; data: THREE.InstancedBufferAttribute } {
-  const geo = new THREE.IcosahedronGeometry(1, 5);
-  const data = new THREE.InstancedBufferAttribute(new Float32Array(LUMPS * 3), 3);
-  data.setUsage(THREE.DynamicDrawUsage);
-  geo.setAttribute('aData', data);
-  const u = uniforms(PALETTES.sword_mage, { uTime: clock, uLit: { value: new THREE.Color(0xd9c3c4) }, uShade: { value: new THREE.Color(0x4a3a5c) } });
-  const mat = new THREE.ShaderMaterial({
-    uniforms: u,
-    vertexShader: /* glsl */ `${VERT_HEAD}
-attribute vec3 aData;
-varying vec3 vData, vWorldN;
-varying float vBump;
-void main() {
-  vec3 d = normalize(position);
-  vec3 at = d*1.75 + aData.x*19. + vec3(0.,-aData.y*1.1,0.);
-  // 둥근 봉우리들이 날카로운 골로 맞닿는 뭉게구름
-  float b = min(1.,abs(n3(at)*2.-1.)*2.1);
-  float s = min(1.,abs(n3(at*2.2+5.)*2.-1.)*1.9);
-  vBump = .66*sqrt(b)+.34*sqrt(s);
-  vec3 q = d*(.7+.24*sqrt(b)+.12*sqrt(s));
-  vData = aData; vP = d; vUv = uv;
-  mat3 turn = mat3(instanceMatrix);
-  vWorldN = normalize(mat3(modelMatrix)*turn*d);
-  vN = normalize(mat3(viewMatrix)*vWorldN);
-  vec4 mv = modelViewMatrix*instanceMatrix*vec4(q,1.);
-  vV = normalize(-mv.xyz);
-  gl_Position = projectionMatrix*mv;
-  #include <logdepthbuf_vertex>
-}`,
-    fragmentShader: /* glsl */ `${FRAG_HEAD}
-varying vec3 vData, vWorldN;
-varying float vBump;
-uniform vec3 uLit, uShade;
-void main() {
-  float age = vData.y;
-  float tear = n3(vP*3.3+vData.x*31.);
-  if (tear < (age-.8)*4.) discard;
-  // 골이 뜨겁고 봉우리가 먼저 식는다. 위에서 내리는 빛과 폭심의 빛
-  float sun = dot(vWorldN,normalize(vec3(-.35,.82,.4)));
-  float heat = 1.1-age*2.25+(.66-vBump)*1.15+vData.z*(.42-.36*vWorldN.y);
-  float grain = n3(vP*8.+vData.x*11.)-.5;
-  float tone = sun*.75+(vBump-.5)*1.1+grain*.13;
-  vec3 smoke = tone > .5 ? uLit : tone > .12 ? mix(uLit,uShade,.45) : uShade;
-  vec3 col = heat > .98 ? uHot : heat > .6 ? uWarm : heat > .3 ? uDeep : heat > .19 ? uInk : smoke;
-  float face = dot(normalize(vN),normalize(vV));
-  if ((face < .17 || vBump < .3) && heat <= .6) col = uInk;
-  gl_FragColor = vec4(col,1.);
-  ${FRAG_TAIL}`,
-  });
-  const mesh = new THREE.InstancedMesh(geo, mat, LUMPS);
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  mesh.frustumCulled = false;
-  return { mesh, u, data };
-}
-
-/** 폭심에서 부푸는 빛의 껍질: 테두리와 갈라진 번개만 남기고 가운데를 비운다. */
-function makeShell(): Part {
-  return part(new THREE.IcosahedronGeometry(1, 7), { uAge: { value: 0 }, uSeed: { value: 0 } }, /* glsl */ `
-uniform float uAge, uSeed;
-void main() {
-  vec3 d = normalize(position);
-  vec3 q = d*(1.+.09*(n3(d*3.+uSeed+vec3(0.,uAge*3.,0.))-.5));
-${VERT_TAIL}`, /* glsl */ `
-uniform float uAge, uSeed;
-void main() {
-  vec3 d = normalize(vP);
-  float rim = 1.-abs(dot(normalize(vN),normalize(vV)));
-  float beat = floor(uTime*17.);
-  float bolt = abs(fbm(d*3.6+uSeed+beat*2.7)-.5);
-  float vein = abs(n3(d*9.+uSeed-beat*1.9)-.5);
-  float n = fbm(d*2.6+uSeed+vec3(0.,-uAge*2.4,0.));
-  float gone = smoothstep(.2,1.,uAge);
-  float band = rim+.3*(n-.5)-gone*.62;
-  bool arc = bolt < .017*(1.-gone) || (vein < .02 && bolt < .06);
-  // 껍질은 붓으로 그은 둥근 테두리, 안쪽에는 흐르는 획만 듬성듬성
-  float swirl = fract(n*4.5+d.y*1.6-uAge*1.7);
-  bool stroke = swirl < .13*(1.-gone) && rim > .34;
-  if (band < .7 && !arc && !stroke) discard;
-  vec3 col = arc || band > .9 ? uHot : band > .77 || stroke ? uWarm : uDeep;
-  gl_FragColor = vec4(col,1.);
-  ${FRAG_TAIL}`);
-}
+// ── 섬광 ──────────────────────────────────────────────────────────
 
 /** 폭심 뒤로 뻗는 별 모양 섬광(카메라를 본다). */
 export function makeRays(): Part {
@@ -252,84 +166,13 @@ void main() {
   ${FRAG_TAIL}`);
 }
 
-/** 하늘로 꽂히는 빛기둥(세로 축만 고정하고 카메라를 본다). scale = 반폭, 높이. */
-function makePillar(): Part {
-  return part(new THREE.PlaneGeometry(2, 1, 1, 24).translate(0, .5, 0), { uAge: { value: 0 }, uSeed: { value: 0 } }, /* glsl */ `
-uniform float uAge, uSeed, uTime;
-void main() {
-  vec4 foot = modelViewMatrix*vec4(0.,position.y,0.,1.);
-  vec3 up = normalize(modelViewMatrix[1].xyz);
-  vec3 side = normalize(cross(up,-foot.xyz));
-  float flare = 1.+1.5*exp(-uv.y*13.);
-  foot.xyz += side*position.x*length(modelMatrix[0].xyz)*flare;
-  vP = position; vUv = uv; vN = vec3(0.,0.,1.); vV = vN;
-  gl_Position = projectionMatrix*foot;
-  #include <logdepthbuf_vertex>
-}`, /* glsl */ `
-uniform float uAge, uSeed;
-void main() {
-  float x = abs(vUv.x*2.-1.), y = vUv.y;
-  float n = fbm(vec3(vUv.x*5.,y*9.-uTime*7.,uSeed));
-  float thin = smoothstep(.45,1.,uAge);
-  float w = 1.-x-.34*(n-.32)-thin*(.62+.5*n)-smoothstep(.75,1.,y)*.6;
-  if (w < 0.) discard;
-  float flow = fract(vUv.x*9.+n*2.5);
-  vec3 col = w > .3 ? uHot : w > .14 ? uWarm : uDeep;
-  if (w > .3 && flow < .1) col = uWarm;
-  gl_FragColor = vec4(col,1.);
-  ${FRAG_TAIL}`);
+/** 바닥에 눕힌 충격 고리의 모양과, 고리 한 장. */
+export const flatRing = (): THREE.BufferGeometry => new THREE.RingGeometry(.6, 1, 64).rotateX(-Math.PI / 2);
+export function ring(geo: THREE.BufferGeometry): THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> {
+  const r = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: shapeTexture('shock'), transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide }));
+  r.frustumCulled = false;
+  return r;
 }
-
-/** 땅을 훑고 퍼지는 충격파의 벽. */
-function makeSkirt(): Part {
-  return part(new THREE.CylinderGeometry(1, .93, 1, 96, 5, true).translate(0, .5, 0), { uAge: { value: 0 }, uSeed: { value: 0 } }, /* glsl */ `
-uniform float uAge, uSeed;
-void main() {
-  float a = atan(position.x,position.z);
-  float curl = n3(vec3(sin(a)*9.,cos(a)*9.,uSeed+uAge*2.));
-  vec3 q = vec3(position.x*(1.+.13*uv.y*curl),position.y*(.55+.75*curl),position.z*(1.+.13*uv.y*curl));
-${VERT_TAIL}`, /* glsl */ `
-uniform float uAge, uSeed;
-void main() {
-  float a = atan(vP.x,vP.z), y = vUv.y;
-  float n = fbm(vec3(sin(a)*13.,cos(a)*13.,y*1.1+uSeed-uAge*3.));
-  float fang = pow(abs(fract(a*9.5+n*1.6)-.5)*2.,1.6);
-  float body = .12+.62*n+.42*fang-y*.95-uAge*uAge*1.05;
-  if (body < 0.) discard;
-  vec3 col = body > .46 ? uHot : body > .27 ? uWarm : body > .07 ? uDeep : uInk;
-  gl_FragColor = vec4(col,1.);
-  ${FRAG_TAIL}`);
-}
-
-/** 폭심에서 땅이 갈라지며 새어 나오는 빛. */
-function makeCracks(): Part {
-  return part(new THREE.CircleGeometry(1, 64).rotateX(-Math.PI / 2), { uAge: { value: 0 }, uSeed: { value: 0 }, uGrow: { value: 0 } }, /* glsl */ `
-uniform float uAge, uSeed;
-void main() {
-  vec3 q = position;
-${VERT_TAIL}`, /* glsl */ `
-uniform float uAge, uSeed, uGrow;
-void main() {
-  vec2 p = vP.xz;
-  float r = length(p), a = atan(p.y,p.x);
-  float bend = (n3(vec3(p*5.,uSeed))-.5)*1.1+(n3(vec3(p*13.,uSeed+3.))-.5)*.35;
-  float k = (a/6.2831853+.5)*17., id = mod(floor(k+bend),17.);
-  float off = abs(fract(k+bend)-.5)*r*.37;
-  float len = uGrow*(.42+.58*h31(vec3(id,uSeed,1.)));
-  float w = .017*(1.-r/max(.01,len));
-  float fork = abs(n3(vec3(p*6.5,uSeed+9.))-.5)*.12;
-  bool hot = off < w || (fork < w*.32 && r < len*.8);
-  bool rim = off < w*2.2+.003 && r < len;
-  float soot = r-uGrow*(.42+.13*n3(vec3(a*3.,uSeed,2.)));
-  if (!hot && !rim && soot > 0.) discard;
-  float cool = uAge;
-  vec3 col = hot ? (cool < .45 ? uHot : cool < .75 ? uWarm : uDeep) : uInk;
-  gl_FragColor = vec4(col, hot ? 1.-smoothstep(.85,1.,cool) : (rim ? .9 : .62*smoothstep(0.,.1,-soot))*(1.-smoothstep(.8,1.,cool)));
-  ${FRAG_TAIL}`, { transparent: true, depthWrite: false });
-}
-
-/** 명중 연출 전체 길이(실제 초). */
-export const NOVA_SECONDS = 3;
 
 export class UnionFx {
   private readonly flames: Part[] = [];
@@ -343,15 +186,6 @@ export class UnionFx {
   private readonly pebbles: THREE.InstancedMesh;
   private readonly pebbleSeed = new Float32Array(PEBBLES * 4);
   private readonly ignition = new THREE.Group();
-  private readonly nova = new THREE.Group();
-  private readonly lumps = makeLumps();
-  private readonly shell = makeShell();
-  private readonly shell2 = makeShell();
-  private readonly rays = makeRays();
-  private readonly pillar = makePillar();
-  private readonly skirts = [makeSkirt(), makeSkirt()];
-  private readonly cracks = makeCracks();
-  private readonly rings: THREE.Mesh[] = [];
   private readonly muzzle = new THREE.Group();
   private readonly muzzleRays = makeRays();
   private readonly muzzleRings: THREE.Mesh[] = [];
@@ -362,8 +196,6 @@ export class UnionFx {
   private readonly e = new THREE.Euler();
   private seed = 1;
   private girth = 1;
-  private radius = 15;
-  private air = false;
 
   constructor(private readonly stage: Stage) {
     for (let i = 0; i < 4; i++) {
@@ -372,12 +204,7 @@ export class UnionFx {
       this.flames.push(a);
       this.ignition.add(a.mesh);
     }
-    const ringGeo = new THREE.RingGeometry(.6, 1, 64).rotateX(-Math.PI / 2);
-    const ring = (geo: THREE.BufferGeometry): THREE.Mesh => {
-      const r = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: shapeTexture('shock'), transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide }));
-      r.frustumCulled = false;
-      return r;
-    };
+    const ringGeo = flatRing();
     this.auraRing = ring(ringGeo);
     this.pebbles = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ fog: false }), PEBBLES);
     this.pebbles.frustumCulled = false;
@@ -386,16 +213,12 @@ export class UnionFx {
     this.ignition.add(this.auraRing, this.pebbles, this.crown.mesh, this.flare.mesh, this.embers.mesh);
     for (let i = 0; i < 4; i++) { const r = ring(ringGeo); r.position.y = .05 + i * .01; this.thuds.push(r); this.ignition.add(r); }
 
-    for (let i = 0; i < 3; i++) { const r = ring(ringGeo); this.rings.push(r); this.nova.add(r); }
-    this.cracks.mesh.renderOrder = -1;
-    this.nova.add(this.lumps.mesh, this.shell.mesh, this.shell2.mesh, this.rays.mesh, this.pillar.mesh, this.cracks.mesh, ...this.skirts.map((x) => x.mesh));
-
     const upright = new THREE.RingGeometry(.6, 1, 64);
     for (let i = 0; i < 3; i++) { const r = ring(upright); this.muzzleRings.push(r); this.muzzle.add(r); }
     this.muzzle.add(this.muzzleRays.mesh);
 
-    this.ignition.visible = this.nova.visible = this.muzzle.visible = false;
-    stage.origin.add(this.ignition, this.nova, this.muzzle);
+    this.ignition.visible = this.muzzle.visible = false;
+    stage.origin.add(this.ignition, this.muzzle);
   }
 
   tick(dt: number): void { clock.value = (clock.value + dt) % 600; }
@@ -513,132 +336,11 @@ export class UnionFx {
     });
   }
 
-  // ── 명중 ──
-
-  /** 폭발을 놓는다. h: 터진 높이(m), radius: 보이는 반지름(m). */
-  detonate(wx: number, wy: number, h: number, radius: number, id: string): void {
-    const pal = unionPalette(id);
-    this.seed = Math.random() * 40;
-    this.radius = radius;
-    this.air = h > radius * .8;
-    this.stage.place(this.nova, wx, wy, this.air ? h : 0);
-    for (const x of [this.lumps, this.shell, this.shell2, this.rays, this.pillar, this.cracks, ...this.skirts]) paint(x.u, pal);
-    for (const x of [this.shell, this.shell2, this.rays, this.pillar, this.cracks, ...this.skirts]) x.u.uSeed.value = this.seed;
-    this.shell2.u.uSeed.value = this.seed + 11;
-    this.skirts[1].u.uSeed.value = this.seed + 5;
-    (this.lumps.u.uShade.value as THREE.Color).setHex(pal.ink).lerp(new THREE.Color(0x63506f), .72);
-    (this.lumps.u.uLit.value as THREE.Color).setHex(pal.warm).lerp(new THREE.Color(0xc9b4bf), .88);
-    this.rings.forEach((r, i) => (r.material as THREE.MeshBasicMaterial).color.setHex([pal.hot, pal.warm, pal.deep][i]));
-    this.nova.visible = true;
-    this.novaAt(0);
-  }
-
-  get exploding(): boolean { return this.nova.visible; }
-
-  /** 명중한 뒤 t초(실제 시간), freeze: 멎어 있는 시간. */
-  novaAt(t: number, freeze = 0): void {
-    if (!this.nova.visible) return;
-    if (t >= NOVA_SECONDS) { this.nova.visible = false; return; }
-    const R = this.radius, s = Math.max(0, t - freeze), ground = !this.air;
-    const y0 = ground ? R * .1 : 0;
-
-    // 빛의 껍질: 멎은 동안 응축했다가 터진다
-    const grow = 1 - Math.exp(-s / .13), a1 = clamp01(s / .72), a2 = clamp01((s - .1) / .85);
-    this.shell.mesh.visible = a1 < 1;
-    this.shell.mesh.position.y = y0;
-    this.shell.mesh.scale.setScalar(R * (.16 + .2 * clamp01(t / Math.max(.01, freeze)) + .78 * grow));
-    this.shell.u.uAge.value = a1;
-    this.shell2.mesh.visible = a2 > 0 && a2 < 1;
-    this.shell2.mesh.position.y = y0;
-    this.shell2.mesh.scale.setScalar(R * (.3 + 1.25 * out3(a2)));
-    this.shell2.u.uAge.value = a2;
-
-    const ray = clamp01(t / (freeze + .5));
-    this.rays.mesh.visible = ray < 1;
-    this.rays.mesh.position.y = R * .3;
-    this.rays.mesh.scale.setScalar(R * (1.5 + 1.1 * grow));
-    this.rays.u.uAge.value = ray;
-
-    const beam = clamp01((s - .03) / 1.05);
-    this.pillar.mesh.visible = ground && beam > 0 && beam < 1;
-    this.pillar.mesh.scale.set(R * (.13 + .22 * out3(beam * 5) - .12 * beam), R * 7 * out3(beam * 6) + .01, 1);
-    this.pillar.u.uAge.value = beam;
-
-    this.skirts.forEach((x, i) => {
-      const k = clamp01((s - i * .12) / (.7 + .2 * i));
-      x.mesh.visible = ground && k > 0 && k < 1;
-      const r = R * (.35 + (1.15 + .35 * i) * out3(k));
-      x.mesh.scale.set(r, R * (.34 - .1 * i) * (1 - .4 * k), r);
-      x.u.uAge.value = k;
-    });
-    this.rings.forEach((x, i) => {
-      const k = clamp01((s - i * .07) / (.6 + i * .15));
-      x.visible = k > 0 && k < 1;
-      x.position.y = ground ? .14 + i * .05 : 0;
-      x.scale.setScalar(R * (.3 + (2.1 + i * .55) * out3(k)));
-      (x.material as THREE.MeshBasicMaterial).opacity = (1 - k) ** 1.3;
-    });
-    this.cracks.mesh.visible = ground;
-    this.cracks.mesh.position.y = .1;
-    this.cracks.mesh.scale.setScalar(R * 1.45);
-    this.cracks.u.uGrow.value = .25 + .75 * out3(s / .35);
-    this.cracks.u.uAge.value = clamp01(t / NOVA_SECONDS);
-
-    this.lumpsAt(s, R);
-  }
-
-  /** 뭉게구름의 자리: 바닥을 구르는 고리(40) → 폭심 덩이(20) → 솟는 기둥(18) → 버섯 갓(26). */
-  private lumpsAt(s: number, R: number): void {
-    const d = this.lumps.data, seed = this.seed;
-    for (let i = 0; i < LUMPS; i++) {
-      const j = rnd(i, seed), k = rnd(i, seed + 1), l = rnd(i, seed + 2);
-      let life: number, size: number, x = 0, y = 0, z = 0, glow = 0;
-      if (i < 40) {
-        const born = .02 + .14 * j, t = s - born, big = i % 4 === 0;
-        life = t / (.95 + .75 * k);
-        const a = (i / 40) * Math.PI * 2 + j * .6, r = R * (.25 + (.62 + .62 * k) * out3(t / 1.15));
-        x = Math.cos(a) * r; z = Math.sin(a) * r;
-        y = R * (.04 + (big ? .16 : .09) * (.4 + l) * out3(t / .8));
-        size = R * (big ? .13 + .07 * l : .06 + .08 * l) * (.35 + .65 * out3(t / .45));
-        glow = .6 * (1 - out3(t / 1.1));
-        if (this.air) y += (j - .5) * R;
-      } else if (i < 60) {
-        const born = .1 * j, t = s - born, a = j * 40 + i, r = R * .4 * Math.sqrt(k) * out3(t / .3);
-        life = t / (1.45 + .7 * l);
-        x = Math.cos(a) * r; z = Math.sin(a) * r;
-        y = R * (.1 + (.12 + .45 * l) * out3(t / .55));
-        size = R * (.15 + .17 * k) * (.25 + .75 * out3(t / .28));
-        glow = 1 - out3(t / 1.25);
-      } else if (i < 78) {
-        const n = (i - 60) / 18, born = .1 + .28 * n, t = s - born, a = i * 2.4 + t * 1.2, r = R * (.07 + .12 * k);
-        life = t / (1.8 + .55 * l);
-        x = Math.cos(a) * r; z = Math.sin(a) * r;
-        y = R * (.2 + (.25 + .85 * n) * out3(t / 1.3));
-        size = R * (.1 + .1 * j) * (.3 + .7 * out3(t / .4));
-        glow = .9 * (1 - out3(t / 1.35));
-      } else {
-        const born = .14 + .14 * j, t = s - born, a = ((i - 78) / 26) * Math.PI * 4 + k, r = R * (.1 + .5 * out3((t - .1) / 1.3)) * (.35 + .65 * l);
-        life = t / (2 + .5 * k);
-        x = Math.cos(a) * r; z = Math.sin(a) * r;
-        y = R * (.35 + (.95 + .28 * j) * out3(t / 1.15) - .2 * l * l);
-        size = R * (.13 + .13 * j) * (.3 + .7 * out3(t / .6));
-        glow = 1 - out3(t / 1.5);
-      }
-      const on = life > 0 && life < 1;
-      this.p.set(x, y, z);
-      this.q.setFromEuler(this.e.set(j * 6 + s * (.5 - k), k * 6, l * 6 + s * .4 * (.5 - j)));
-      this.lumps.mesh.setMatrixAt(i, this.m.compose(this.p, this.q, this.s.setScalar(on ? size * (1 - .75 * ramp(.6, 1, life)) : 0)));
-      d.setXYZ(i, j, clamp01(life), glow * ramp(1, .5, life));
-    }
-    d.needsUpdate = true;
-    this.lumps.mesh.instanceMatrix.needsUpdate = true;
-  }
-
   /** 폭심(화면 좌표, stage.origin 밖의 세계 기준). */
   center(wx: number, wy: number, h: number, out: THREE.Vector3): THREE.Vector3 {
     return simToWorld(wx, wy, out, h).add(this.stage.origin.position);
   }
 
-  hide(): void { this.ignition.visible = this.nova.visible = this.muzzle.visible = false; }
+  hide(): void { this.ignition.visible = this.muzzle.visible = false; }
 }
 

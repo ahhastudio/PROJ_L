@@ -170,6 +170,14 @@ export function tearAt(assault: Assault, since: number, gone: number, out: Tear)
   return out;
 }
 
+/**
+ * 명중의 폭발이 터지는 박자 [부풀기 시작한 뒤 흐른 초, 흔들림]. 인원수마다 모양이 다르다(render/union-nova.ts):
+ * 2인은 돔이 부풀었다가 한 점에서 섬광이 되고, 3인은 세 번 잇따라 터지고, 4인은 기둥이 솟은 뒤 한 번 더 터진다.
+ */
+export const NOVA_BEATS: Record<2 | 3 | 4, readonly (readonly [at: number, shake: number])[]> = {
+  2: [[0, .8], [1.12, 1]], 3: [[0, .6], [.17, .7], [.36, 1]], 4: [[0, 1], [.72, .9]],
+};
+
 /** 멎은 동안 카메라가 폭심으로 다가가는 거리의 몫. */
 const CREEP = .55;
 /** 명중 연출이 다루는 폭발 반지름(m)의 한계. 실제 피해 범위와는 상관없다. */
@@ -179,13 +187,16 @@ export const visualBlast = (radius: number): number => Math.min(26, Math.max(11,
  * 명중: 멎은 순간은 폭심 바로 앞, 풀리면 충격에 떠밀려 땅바닥 높이에서 올려다보고, 가라앉으며 천천히 떠오른다.
  * 기술이 막 지나와 비어 있는 길(반폭 lane) 안에 머물러 나무나 몬스터가 화면을 막지 않는다. 멎은 동안에도 폭심으로 파고든다(CREEP).
  */
-export function impactShot(t: number, freeze: number, radius: number, lane: number, aspect: number): Shot {
+export function impactShot(t: number, freeze: number, radius: number, lane: number, aspect: number, count = 3): Shot {
   const s = Math.max(0, finite(t)), R = radius, far = portrait(aspect);
   const push = 1 - Math.exp(-Math.max(0, s - freeze) / .2), crane = ramp(.75, 2.5, s);
-  const back = (mix(1.2, 2.25, push) + .75 * crane) * R * far * (1 + CREEP * (1 - Math.min(1, s / Math.max(1e-3, freeze))) ** 1.6);
+  // 2인은 부푸는 돔에 파고들다가 섬광에 떠밀리고, 4인은 하늘로 솟는 기둥이 다 보이게 더 물러나 올려다본다
+  const burst = s - freeze, wide = count === 4 ? .66 : count === 3 ? .2 : .3, look = count === 4 ? .5 : 0;
+  const chase = count === 2 ? .45 * ramp(.3, NOVA_BEATS[2][1][0], burst) - .5 * ramp(NOVA_BEATS[2][1][0], NOVA_BEATS[2][1][0] + .3, burst) : 0;
+  const back = (mix(1.2, 2.25 + wide, push) - chase + .75 * crane) * R * far * (1 + CREEP * (1 - Math.min(1, s / Math.max(1e-3, freeze))) ** 1.6);
   return {
     ahead: -back, right: Math.min(lane * .7, R * .3) * (1 + .8 * crane), up: mix(mix(.085, .13, push), .62, crane) * R + .4,
-    lookAhead: 0, lookRight: 0, lookUp: mix(mix(.34, .68, push), .8, crane) * R, fov: mix(48, 62, push) - 6 * crane, roll: mix(.15, .055, push) * (1 - crane),
+    lookAhead: 0, lookRight: 0, lookUp: (mix(mix(.34, .68, push), .8, crane) + look * push) * R, fov: mix(48, 62, push) - 6 * crane, roll: mix(.15, .055, push) * (1 - crane),
   };
 }
 

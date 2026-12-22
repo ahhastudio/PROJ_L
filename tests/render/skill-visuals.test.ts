@@ -6,7 +6,7 @@ import { CLASS_ORDER } from '../../src/sim/types';
 import { CameraRig } from '../../src/render/camera';
 import type { Stage } from '../../src/render/scene';
 import { POWER_ART, artStage } from '../../src/attack-evolution';
-import { MAKERS, driveComet, driveRays, setUnionArms, setUnionBody, setAttackArt, arrowStroke, bindEnergy, flightEnergy, setArrowWidth, setWaveScale } from '../../src/render/skill-visuals';
+import { MAKERS, driveRays, setUnionArms, setUnionBody, setAttackArt, arrowStroke, bindEnergy, flightEnergy, setArrowWidth, setWaveScale } from '../../src/render/skill-visuals';
 import type { Projectile } from '../../src/sim/types';
 import { makeBlast } from '../../src/render/toon-fx';
 import { makeUnionBody } from '../../src/render/union-bodies';
@@ -44,35 +44,22 @@ describe('신수 동행', () => {
   });
 });
 
-describe('2·3인 합동기의 에너지 꼬리', () => {
-  it.each(GAME_DATA.unions.filter((u) => u.members.length < 4).map((u) => [u.id, u.members] as const))('%s: 몸이 맺히면 뒤로 뻗고 참여자의 광선만 감긴다', (id, members) => {
-    const v = MAKERS.union(), u = v.rays!.mesh.material.uniforms;
+describe('2·3인 합동기의 비행', () => {
+  it.each(GAME_DATA.unions.filter((u) => u.members.length < 4).map((u) => [u.id, u.members] as const))('%s: 몸 뒤에 꼬리를 늘어뜨리지 않고, 참여한 신수의 짧은 빛 자락만 나선을 그린다', (id, members) => {
+    const v = MAKERS.union(), u = v.rays!.mesh.material.uniforms, parts = v.group.children.length;
     setUnionArms(v, members);
     setUnionBody(v, id);
-    // 마당이나 신수를 붙들고 있는 동안에는 나오지 않는다
-    driveComet(v, 1, false, 0);
+    // 고유한 몸 말고는 더 붙는 것이 없다
+    expect(v.group.children.length).toBe(parts + 1);
+    // 마당에서는 자락도 나오지 않는다
     driveRays(v, 1, 1);
-    expect([v.comet!.visible, v.rays!.mesh.visible]).toEqual([false, false]);
-    driveComet(v, 0, true, 0);
-    expect(v.comet!.visible).toBe(false);
-    driveComet(v, 1, true, 0);
-    driveRays(v, 1, 1);
-    expect([v.comet!.visible, v.rays!.mesh.visible]).toEqual([true, true]);
-    // 고유한 몸을 덮지 않게 그 뒤에서 시작한다
-    expect(v.comet!.position.z).toBeGreaterThan(1);
+    expect(v.rays!.mesh.visible).toBe(false);
+    driveRays(v, 1, 1, true);
+    expect(v.rays!.mesh.visible).toBe(true);
+    expect(u.uLong.value).toBeLessThan(10);
+    expect(u.uForm.value).toBe(0);
     const on = (u.uHead.value as THREE.Vector4[]).map((h) => h.w > 0);
     expect(on).toEqual(CLASS_ORDER.map((c) => members.includes(c)));
-  });
-
-  it('같은 몸체를 4인이 다시 쓰면 꼬리를 거둔다', () => {
-    const v = MAKERS.union();
-    setUnionArms(v, ['sword', 'mage']);
-    setUnionBody(v, 'sword_mage');
-    driveComet(v, 1, true, 0);
-    setUnionArms(v, CLASS_ORDER);
-    setUnionBody(v, 'sword_archer_mage_priest');
-    driveComet(v, 1, true, 0);
-    expect(v.comet!.visible).toBe(false);
   });
 });
 
