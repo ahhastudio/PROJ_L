@@ -7,7 +7,7 @@ import { CameraRig } from '../../src/render/camera';
 import type { Stage } from '../../src/render/scene';
 import { POWER_ART, artStage } from '../../src/attack-evolution';
 import { SEED } from '../../src/shot-growth';
-import { MAKERS, driveRays, setUnionArms, setUnionBody, setGrowth, arrowStroke, bindEnergy, flightEnergy, setArrowWidth, setWaveScale } from '../../src/render/skill-visuals';
+import { MAKERS, driveRays, setUnionArms, setUnionBody, setGrowth, arrowStroke, bindEnergy, flightEnergy, setArrowWidth, setWaveScale, layWave } from '../../src/render/skill-visuals';
 import type { Projectile } from '../../src/sim/types';
 import { makeBlast } from '../../src/render/toon-fx';
 import { makeUnionBody } from '../../src/render/union-bodies';
@@ -310,5 +310,25 @@ describe('공격 이펙트', () => {
       const center = new THREE.Vector3(0, 2.2, 0).project(camera);
       expect(Math.abs(center.x)).toBeLessThan(0.2);
     }
+  });
+});
+
+describe('모으지 않고 쏜 검기', () => {
+  it('앞으로 눕혀 나가고, 칼끝에서 작게 시작해 판정 폭까지 벌어진다', () => {
+    const wave = MAKERS.sword(), at = (gone: number, width = 4) => { setWaveScale(wave, width, 1, 1); layWave(wave, gone); return { x: wave.group.scale.x, lay: wave.lay!.value }; };
+    expect(at(0).x).toBeLessThan(1.5);
+    expect(at(0).lay).toBeGreaterThan(0);
+    expect(at(0).lay).toBeLessThan(at(4).lay);
+    expect(at(30).x).toBeCloseTo(4);
+    // 다 벌어지면 반폭보다 길게 앞으로 뻗는다: 솟은 아치가 아니라 앞을 가리키는 날
+    expect(at(30).lay).toBeGreaterThan(4);
+    // 아주 넓어져도 뿔이 화면을 가로질러 뒤로 늘어지지 않는다
+    expect(at(200, 21).lay).toBeLessThanOrEqual(9);
+  });
+  it('모아 쏘아 카메라가 따라갈 때는 세운 채 난다', () => {
+    const wave = MAKERS.sword();
+    setWaveScale(wave, 4, 1, 1); layWave(wave, 10);
+    setWaveScale(wave, 4, 1, 1.8);
+    expect(wave.lay!.value).toBe(0);
   });
 });
