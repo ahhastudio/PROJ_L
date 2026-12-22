@@ -3,8 +3,11 @@
 import * as THREE from 'three';
 import type { ClassId, SpectacleTuning } from '../sim/types';
 import {
-  BLAST_FREEZE, BLAST_SECONDS, FUSE_SECONDS, IGNITE_BURST, SWING_SECONDS, flightDusk, igniteFace, ignitionShot, impactRate, impactShot, releaseFace, releaseShot, visualBlast, type Shot,
+  ARROW_HIT, BLAST_FREEZE, BLAST_SECONDS, FUSE_SECONDS, IGNITE_BURST, SWING_SECONDS, TEAR_SECONDS, assaultOf, flightDusk, igniteFace, ignitionShot, impactRate, impactShot,
+  lensTravel, releaseFace, releaseShot, tearAt, visualBlast, type Assault, type Shot, type Tear,
 } from '../union-cinema';
+import { LensShot } from './lens-shot';
+import { BURN, SHATTER, SLASH } from './screen-cut';
 import { BLAST, FUSE, SWING } from './stage-mood';
 import type { Party } from './actors';
 import type { CameraRig } from './camera';
@@ -13,9 +16,12 @@ import { UnionFx, unionPalette } from './union-fx';
 
 export class UnionCinema {
   private readonly fx: UnionFx;
+  private readonly missile: LensShot;
   private readonly eye = new THREE.Vector3();
   private readonly look = new THREE.Vector3();
   private readonly at = new THREE.Vector3();
+  private readonly tip = { wx: 0, wy: 0, h: 0 };
+  private readonly cut: Tear = { enter: 0, open: 0 };
   private readonly spots: { cls: ClassId; wx: number; wy: number }[] = [];
   private id = '';
   private members: readonly ClassId[] = [];
@@ -26,6 +32,11 @@ export class UnionCinema {
   private span = 0;
   /** 발사한 뒤 흐른 초(아직이면 -1) */
   private fired = -1;
+  private assault: Assault = 'blade';
+  /** 비행으로 넘어간 뒤 찢긴 화면을 벌린 초(아직이면 -1). filming: 이 프레임에 발사 장면을 찍었다 */
+  private gone = -1;
+  private filming = false;
+  private swung = 0;
   /** 명중한 뒤 흐른 초(아직이면 -1)와 그 자리 */
   private hit = -1;
   private hx = 0;
@@ -45,6 +56,7 @@ export class UnionCinema {
 
   constructor(private readonly stage: Stage, private readonly rig: CameraRig, private readonly party: Party, private readonly t: SpectacleTuning) {
     this.fx = new UnionFx(stage);
+    this.missile = new LensShot(stage);
   }
 
   private get aspect(): number { return this.stage.camera.aspect; }
@@ -109,7 +121,9 @@ export class UnionCinema {
     this.fx.igniting(1, IGNITE_BURST);
     this.flown = 0;
     this.party.setExpression(this.members, releaseFace(t, strike), this.stage.mood.clock.value);
-    this.shoot(releaseShot(t, strike, this.center, this.span, this.aspect), this.ox, this.oy, 0);
+    const shot = releaseShot(this.assault, t, strike, this.center, this.span, this.aspect);
+    this.shoot(shot, this.ox, this.oy, 0);
+    this.filming = true;
     this.rumble = .015 * this.t.shake;
     const m = this.stage.mood, since = t - strike, far = this.eye.length();
     m.clock.value += dt;
@@ -121,10 +135,35 @@ export class UnionCinema {
       this.fx.burst(this.ox, this.oy, 1.1, this.bearing, this.id);
       this.rig.shake(.7);
       m.print.w = Math.random() * 50;
+      this.launchAtLens();
     }
     this.fired = since;
+    this.missile.fly(lensTravel(this.assault, since), since, this.eye, this.look, Math.tan(shot.fov * Math.PI / 360));
     m.play(SWING, this.t.flash > 0 ? since / SWING_SECONDS : -1, since);
     this.fx.bursting(since, m.inked);
+  }
+
+  /** 휘두르는 순간: 카메라를 덮칠 것을 내보내고 화면 찢기를 건다. */
+  private launchAtLens(): void {
+    const pal = unionPalette(this.id), { tear } = this.stage;
+    this.gone = -1;
+    if (this.assault === 'blade') { tear.begin(SLASH, pal, .5, .31, Math.PI - .3); return; }
+    const at = this.party.weaponTip(this.party.main, this.tip) ? this.at.set(this.tip.wx - this.ox, this.tip.h, -(this.tip.wy - this.oy)) : this.at.set(0, 1, 0);
+    this.missile.fire(this.assault, this.ox, this.oy, at, pal);
+    if (this.assault === 'arrow') tear.begin(SHATTER, pal, .5 + ARROW_HIT.x / this.aspect, .5 + ARROW_HIT.y);
+    else tear.begin(BURN, pal);
+  }
+
+  /** 그리기 직전(프레임마다, 실제 dt): 찢긴 화면을 벌린다. 발사 장면이 끝나면 마지막 화면을 붙잡고 그 틈으로 다음 장면을 보인다. */
+  tear(dt: number): void {
+    const { tear } = this.stage, live = this.filming;
+    this.filming = false;
+    if (!tear.active) return;
+    if (live) this.swung = this.fired;
+    else this.gone = this.gone < 0 ? 0 : this.gone + dt;
+    if (this.gone >= TEAR_SECONDS) { tear.clear(); return; }
+    tearAt(this.assault, this.swung, this.gone, this.cut);
+    tear.play(this.cut.enter, this.cut.open, this.swung + Math.max(0, this.gone), live);
   }
 
   /** 얼굴 컷인이나 비행으로 넘어갔다: 세계 안 연출을 거둔다(명중은 남긴다). */
@@ -134,6 +173,7 @@ export class UnionCinema {
     if (this.hit >= 0) return;
     this.fx.quench();
     this.stage.mood.clear();
+    this.missile.hide();
     if (this.fired >= 0) { this.fx.hide(); this.fired = -1; }
   }
 
@@ -210,8 +250,13 @@ export class UnionCinema {
     this.hit = this.fired = this.fused = -1;
     this.flown = this.night = 0;
     this.dawn = 1.1;
+    this.gone = -1;
+    this.filming = false;
+    this.assault = assaultOf(this.party.main);
     this.party.setExpression(this.members, null);
     this.fx.hide();
+    this.missile.hide();
+    this.stage.tear.clear();
     this.stage.mood.clear();
   }
 }

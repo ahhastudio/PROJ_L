@@ -375,7 +375,9 @@ export class CameraRig {
   private apply(): void {
     const cam = this.stage.camera;
     cam.position.copy(this.eye);
-    const s = (this.trauma * this.trauma * SHAKE_MAX + Math.max(0, this.rumble)) * this.userShake;
+    // 바짝 붙은 연출 카메라에서는 같은 흔들림도 화면을 통째로 튀게 하므로 거리만큼 줄인다
+    const close = this.mode === 'shot' ? Math.min(1, this.eye.distanceTo(this.look) / 3) : 1;
+    const s = (this.trauma * this.trauma * SHAKE_MAX + Math.max(0, this.rumble)) * this.userShake * close;
     if (s > 0) {
       cam.position.x += (Math.random() * 2 - 1) * s;
       cam.position.y += (Math.random() * 2 - 1) * s;

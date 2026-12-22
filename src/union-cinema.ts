@@ -1,6 +1,6 @@
 // 합동기의 세계 안 연출(순수 계산): 발동 → (얼굴 컷인) → 발사 → 비행(그대로) → 명중.
 // 카메라 자리는 모두 기준점에서 발사 방향으로 잰 거리(m)다. 비행 속도와 추적 카메라에는 손대지 않는다.
-import type { SpectacleTuning } from './sim/types';
+import type { ClassId, SpectacleTuning } from './sim/types';
 import { SQUAD_CUT, TRIO_STRIKES, cutActTime } from './spectacle';
 
 /** 기준점에서 앞(ahead)·오른쪽(right)·위(up)의 눈, 바라보는 점, 세로 화각(도), 화면 기울기(라디안). */
@@ -24,14 +24,13 @@ const portrait = (aspect: number): number => Math.min(2.2, Math.max(1, 1.3 / (as
 export const IGNITE_BURST = .46;
 /** 마지막에 주인공 얼굴로 파고들어 얼굴 컷인과 이어 붙이는 때. */
 export const IGNITE_DIVE = .76;
-/** 감았던 눈을 번쩍 뜨는 때. 이 얼굴이 그대로 얼굴 컷인의 첫 화면이 된다. */
-export const IGNITE_EYES = .925;
+/** 포효를 삼키고 노려보는 때. 이 얼굴이 그대로 얼굴 컷인의 첫 화면이 된다. */
+export const IGNITE_GLARE = .925;
 
-/** 전투 표정: 이 악물고 눈 감기, 노려보기, 포효. */
-export type BattlePose = 'brace' | 'glare' | 'roar';
-/** 발동: 눈을 감고 모으다가 터지며 포효하고, 다시 삼켰다가 카메라가 얼굴에 닿을 때 눈을 뜬다. */
-export const igniteFace = (k: number): BattlePose =>
-  k < IGNITE_BURST - .02 ? 'brace' : k < .68 ? 'roar' : k < IGNITE_EYES ? 'brace' : 'glare';
+/** 전투 표정: 노려보기, 포효. */
+export type BattlePose = 'glare' | 'roar';
+/** 발동: 노려보다가 기운이 터지며 포효하고, 카메라가 얼굴에 닿을 때 다시 노려본다. 눈은 감지 않는다. */
+export const igniteFace = (k: number): BattlePose => (k >= IGNITE_BURST - .02 && k < IGNITE_GLARE ? 'roar' : 'glare');
 /** 발사: 노려보며 달려들다 무기를 휘두르기 직전부터 포효한다. */
 export const releaseFace = (t: number, strike: number): BattlePose => (t < strike - .05 ? 'glare' : 'roar');
 
@@ -56,18 +55,67 @@ export const RELEASE_AFTER = .34;
 /** 컷인의 마지막 폭발이 찢어지며 뒤가 보이는 동안 카메라가 먼저 출발하는 시간(초). */
 export const RELEASE_LEAD = .3;
 
+/** 발사 장면의 주인공이 카메라를 덮치는 방식: 칼날이 화면을 가르거나, 화살이 렌즈에 박히거나, 빛덩이가 삼킨다. */
+export type Assault = 'blade' | 'arrow' | 'orb';
+export const assaultOf = (lead: ClassId): Assault => (lead === 'sword' ? 'blade' : lead === 'archer' ? 'arrow' : 'orb');
+
 /**
- * 발사: 넓은 정면에서 점점 빨라지며 주인공에게 꽂히듯 파고들고, 무기를 휘두르는 순간(strike초) 화각이 터진다.
- * 그 뒤에도 물러나지 않아 폭발이 화면을 덮친다. t는 컷인이 끝나기 전에는 음수다.
+ * 처음과 휘두르는 순간의 [거리, 옆으로 돈 각(오른쪽 +), 눈높이, 바라보는 높이, 화각, 기울기]와, 휘두른 뒤 카메라가 밀려나는 거리(m).
+ * 처음 각은 동료가 오른쪽에 선 대형의 값이고, 왼쪽에 서면 뒤집는다. 끝 각은 그 직업의 얼굴이 보이는 쪽이다.
  */
-export function releaseShot(t: number, strike: number, center: number, span: number, aspect: number): Shot {
-  const s = finite(t), wide = portrait(aspect), far = wide * (1 + .24 * span);
-  const rush = clamp01((s + RELEASE_LEAD) / (strike + RELEASE_LEAD)) ** 2.6, blow = 1 - Math.exp(-Math.max(0, s - strike) / .06);
-  const dist = mix(4.4 * far, 1.95 * wide, rush) - .25 * blow, angle = mix(-.55, -.22, rush), focus = center * (1 - rush);
+type Frame = readonly [number, number, number, number, number, number];
+const RELEASE: Record<Assault, { from: Frame; to: Frame; recoil: number }> = {
+  blade: { from: [1.62, -.62, .2, .88, 82, .2], to: [1.2, -.2, .56, 1.06, 84, -.1], recoil: .06 },
+  arrow: { from: [1.5, -.6, .24, .84, 82, .2], to: [1.2, .3, .56, .9, 82, -.1], recoil: .3 },
+  orb: { from: [1.55, -.6, .2, .9, 82, .18], to: [1.36, -.3, .4, 1.04, 82, -.1], recoil: .4 },
+};
+
+/**
+ * 발사: 짧은 몸이 작아 보이지 않게 처음부터 바짝 붙은 광각이다. 발치에서 올려다보다 무기를 휘두르는 순간(strike초) 렌즈가 무기에 스치도록 파고든다.
+ * 화살과 빛덩이는 밀려나는 카메라를 따라잡아 덮친다. t는 컷인이 끝나기 전에는 음수다.
+ */
+export function releaseShot(assault: Assault, t: number, strike: number, center: number, span: number, aspect: number): Shot {
+  const s = finite(t), wide = portrait(aspect), { from, to, recoil } = RELEASE[assault];
+  const rush = clamp01((s + RELEASE_LEAD) / (strike + RELEASE_LEAD)) ** 2, since = Math.max(0, s - strike), blow = 1 - Math.exp(-since / .07);
+  const at = (i: number): number => mix(from[i], to[i], rush);
+  const dist = mix((from[0] + .3 * span) * wide, to[0] * wide, rush) + recoil * blow, focus = center * (1 - rush);
+  // 동료가 선 쪽의 반대편에서 찍어 주인공 앞을 가리지 않는다
+  const side = center < 0 ? -1 : 1, angle = mix(from[1] * side, to[1], rush);
   return {
-    ahead: Math.cos(angle) * dist, right: focus + Math.sin(angle) * dist, up: mix(.35, .8, rush),
-    lookAhead: 0, lookRight: focus, lookUp: mix(.9, 1.04, rush), fov: mix(64, 42, rush) + 24 * blow, roll: mix(.16, -.04, rush) - .07 * blow,
+    ahead: Math.cos(angle) * dist, right: focus + Math.sin(angle) * dist, up: at(2),
+    lookAhead: 0, lookRight: focus, lookUp: at(3), fov: at(4) + 10 * blow, roll: mix(from[5] * side, to[5], rush) * (1 + .9 * blow),
   };
+}
+
+/** 화살과 빛덩이가 렌즈에 닿기까지(휘두른 뒤 초). */
+export const COVER_SECONDS = .3;
+/** 무기에서 렌즈까지 온 몫: 놓인 순간은 눈에 보일 만큼 느리다가 갑자기 덮친다. 빛덩이는 얼굴을 가리지 않게 더 늦게 온다. */
+export function lensTravel(assault: Assault, since: number): number {
+  const k = clamp01(finite(since) / COVER_SECONDS);
+  return assault === 'orb' ? .2 * k + .8 * k ** 3 : .62 * k + .38 * k ** 4;
+}
+
+/** 비행이 시작된 뒤 찢긴 화면이 완전히 사라지기까지(초). */
+export const TEAR_SECONDS = .3;
+export interface Tear { enter: number; open: number; }
+/** 화면 속에서 화살이 박히는 자리(화면 높이를 1로 잰 가로·세로 치우침). 렌즈를 비껴 겨눠야 화살대가 뒤로 뻗어 보인다. */
+export const ARROW_HIT = { x: .12, y: -.14 } as const;
+
+/** 화면 찢기의 박자. since: 무기를 휘두른 뒤 흐른 초, gone: 비행으로 넘어간 뒤 흐른 초(아직이면 음수). enter: 선·금·불길, open: 틈. */
+export function tearAt(assault: Assault, since: number, gone: number, out: Tear): Tear {
+  const k = clamp01(gone / TEAR_SECONDS);
+  if (assault === 'blade') {
+    out.enter = gone >= 0 ? 1 : clamp01((since - .035) / .075);
+    // 베인 뒤 잠깐 어긋난 채 버티다가 벌어진다
+    out.open = gone >= 0 ? .076 + 1.5 * k ** 1.6 : .016 * clamp01((since - .05) / .05) + .06 * ramp(.2, RELEASE_AFTER, since);
+  } else if (assault === 'arrow') {
+    out.enter = gone >= 0 ? 1 : clamp01((since - COVER_SECONDS + .02) / .05);
+    out.open = gone >= 0 ? .02 + 1.15 * k ** 1.35 : .02 * clamp01((since - COVER_SECONDS) / .04);
+  } else {
+    out.enter = gone >= 0 ? 1 : clamp01((since - COVER_SECONDS + .05) / .08);
+    out.open = gone >= 0 ? 2.5 * k ** 1.5 : 0;
+  }
+  return out;
 }
 
 /** 멎은 동안 카메라가 폭심으로 다가가는 거리의 몫. */

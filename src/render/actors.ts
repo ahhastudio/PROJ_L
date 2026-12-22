@@ -384,7 +384,7 @@ export class Party {
   }
 
   /** 이 프레임에는 무기 빛 띠를 그리지 않는다(코앞의 카메라를 가로질러 흑백 컷의 얼굴을 자른다). */
-  hushTrails(): void { for (const h of this.heroes) h.trail.mesh.visible = false; }
+  hushTrails(): void { for (const h of this.heroes) h.trail.mesh.visible = h.glow.visible = false; }
 
   private strike(h: Hero, launched = false): void {
     h.motion?.strike(launched);
