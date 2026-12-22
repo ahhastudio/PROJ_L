@@ -139,3 +139,34 @@ export function attackWeight(t: number): number {
 export function wrapSpin(a: number): number {
   return a - TAU * Math.round(a / TAU);
 }
+
+/** 맨손 자세: 팔뚝의 방향과, 몸을 튼 채 앞을 보는 고갯짓(라디안)이 더 있다. */
+export interface KiPose extends HeroPose { foreR: V3; foreL: V3; head: number; }
+
+const HELD = { wy: [0, 1, 0], wz: [0, 0, 1], up: 0 } as const;
+/** 오른쪽 허리에 두 손을 모아 기를 쥔다. */
+const CUP: KiPose = { ...HELD, armR: [-0.85, -0.62, -0.28], foreR: [0.32, -0.12, 1], armL: [0.1, -0.62, 0.9], foreL: [-1, -0.1, 0.12], spin: -0.62, head: 0.5, lean: 0.16, step: -0.06, squash: 0.92 };
+/** 앞사람은 한 손으로, 뒷사람은 두 손으로 내지른다. 얼굴 컷인의 마지막 자세(assets.ts setCutPose)와 같은 팔이다. */
+const PUSH: readonly KiPose[] = [
+  { ...HELD, armR: [-0.31, -0.13, 1], foreR: [-0.2, 0.02, 1], armL: [0.62, -0.8, -0.3], foreL: [0.5, -0.75, 0.2], spin: 0.3, head: -0.24, lean: 0.17, step: 0.16, squash: 1.03 },
+  { ...HELD, armR: [-0.26, -0.12, 1], foreR: [0.16, 0.02, 1], armL: [0.26, -0.12, 1], foreL: [-0.16, 0.02, 1], spin: 0, head: 0, lean: 0.12, step: 0.1, squash: 1.02 },
+];
+/** 내지르기 직전: 팔꿈치를 조금 접고 버틴다. */
+const HOLD: readonly KiPose[] = [
+  { ...PUSH[0], armR: [-0.62, -0.42, 0.72], foreR: [0.12, 0.1, 1], spin: 0.02, head: -0.02, lean: 0.06, step: 0, squash: 0.94 },
+  { ...PUSH[1], armR: [-0.6, -0.4, 0.7], foreR: [0.2, 0.12, 1], armL: [0.6, -0.4, 0.7], foreL: [-0.2, 0.12, 1], lean: 0.02, step: 0, squash: 0.95 },
+];
+
+function mixKi(a: KiPose, b: KiPose, k: number): KiPose {
+  return { ...mixPose(a, b, k), foreR: mix3(a.foreR, b.foreR, k), foreL: mix3(a.foreL, b.foreL, k), head: a.head + (b.head - a.head) * k };
+}
+
+/**
+ * 맨손으로 기를 모아 내지르는 자세. rear: 뒤에서 받치는 사람인가.
+ * push 0: 허리에 모음, 1: 두 팔을 앞으로 들어 버팀(얼굴 컷인이 지나는 동안 넘어온다), 2: 끝까지 내지름. 그 사이는 이어진다.
+ */
+export function kiPose(rear: boolean, push: number, tremble = 0): KiPose {
+  const i = rear ? 1 : 0, k = Math.min(2, Math.max(0, push));
+  const p = k <= 1 ? mixKi(CUP, HOLD[i], smooth(k)) : mixKi(HOLD[i], PUSH[i], 1 - (2 - k) ** 3);
+  return { ...p, lean: p.lean + tremble };
+}

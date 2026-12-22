@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import type { ClassId, SpiritLevels } from '../sim/types';
 import { FACE_SIZE_DEFAULT, FACE_SOCKET } from './assets';
-import { WEAPON_CORE } from './hero-weapons';
+import { WEAPON_CORE, gatherPoint } from './hero-weapons';
 import type { Stage } from './scene';
 import { SQUAD_CUT, TRIO_STRIKES } from '../spectacle';
 import { GUARDIAN_ENTRY, GUARDIAN_PUNCH } from './squad-cut';
@@ -31,6 +31,11 @@ export const CUTIN_LAYER = 5;
 /** 주인공 칸이 화면을 채울 때 화면 밖으로 넘치는 배율(칸 가장자리의 흐려지는 띠를 감춘다, duo-cut.ts leadBox와 같은 값). */
 const OVERSCAN = 1.1;
 const MAX_TILES = 4;
+/** 3인 컷인에서 무기를 쥐고 차례를 기다리는 주인공의 칸. 무기가 잘리지 않게 얼굴 크기는 그대로 두고 둘레를 이만큼 더 담는다. */
+export const ARMED = 2;
+const ARMED_GROW = 1.75;
+/** 3인 컷인에서 공격을 마친 동료가 화면 밖으로 나갈 때까지의 진행(trio-cut.ts pass). */
+const LEAVE = .152;
 // 정면 돌진 끝의 화각 배율과 얼굴 중심 높이(정사각형 칸 기준). 청룡은 머리가 높고 현무는 낮다.
 const SQUAD_CLOSE = {
   sword:  { zoom: 1.53, focus: .19 },
@@ -61,9 +66,9 @@ export function faceSpan(tileAspect: number, head: number): number {
 export function orderCutCast<T extends { cls: ClassId }>(cast: T[], main: ClassId): T[] {
   if (cast.length === 2 && cast[1].cls === main) cast.reverse();
   if (cast.length === 3) {
-    // 마당의 왼쪽, 오른쪽 동료가 먼저 공격하고 중앙의 주인공이 마무리한다.
+    // 앞에서 본 왼쪽, 오른쪽 동료가 차례로 기를 보내고 중앙에서 기다리던 주인공이 마무리한다(발동·발사 장면의 좌우와 같다).
     const center = cast.findIndex(m => m.cls === main);
-    if (center >= 0) cast.push(...cast.splice(center, 1));
+    if (center >= 0) { const [lead] = cast.splice(center, 1); cast.reverse().push(lead); }
   }
   return cast;
 }
@@ -162,14 +167,16 @@ export class CutInRenderer {
       // 이번 프레임의 신수는 컷인에 한 번만 그린다. 다음 전투 갱신 때 가시성이 복원된다.
       target.group.visible = false;
     }
-    const cols = assembled ? 2 : wide ? n : 1;
-    const rows = assembled ? 2 : wide ? 1 : n;
+    // 3인은 공격을 마치고 나간 동료의 자리를 남은 사람이 나눠 가져 점점 또렷해진다
+    const trio = n === 3, gone = trio ? TRIO_STRIKES.slice(0, 2).filter((at) => t >= at + LEAVE).length : 0, left = n - gone;
+    const cols = assembled ? 2 : wide ? left : 1;
+    const rows = assembled ? 2 : wide ? 1 : left;
     const v = this.view, alone = v.hug >= 1 && v.lead >= 0;
     v.leadAspect = v.leadGrow = 1;
     for (let i = 0; i < n; i++) {
       // 주인공 얼굴만 화면을 채우는 동안에는 그림 한 장을 다 써서 또렷하게 그린다
-      if (alone && i !== v.lead) continue;
-      const w = alone ? W : W / cols, h = alone ? H : H / rows, x = alone ? 0 : i % cols * w, y = alone ? 0 : Math.floor(i / cols) * h;
+      if ((alone && i !== v.lead) || i < gone) continue;
+      const slot = i - gone, w = alone ? W : W / cols, h = alone ? H : H / rows, x = alone ? 0 : slot % cols * w, y = alone ? 0 : Math.floor(slot / cols) * h;
       v.sheet[i].set(x / W, y / H, w / W, h / H);
       this.target.viewport.set(x, y, w, h);
       this.target.scissor.set(x, y, w, h);
@@ -225,6 +232,7 @@ export class CutInRenderer {
         r.render(this.panel, this.frontal);
         continue;
       }
+      const armed = trio && i === ARMED;
       this.aim(objects[i], i, t, tile, n);
       // 합동기 컷인은 각 타일 중심을 기준으로 두 손을 투영한다.
       if (n >= 2 && palms) {
@@ -244,12 +252,20 @@ export class CutInRenderer {
           pair.setComponent(j * 2, .5 * this.hand.x);
           pair.setComponent(j * 2 + 1, .5 * this.hand.y);
         }
+        // 기다리던 주인공의 기는 손이 아니라 무기에 모인다
+        const point = armed && gatherPoint(objects[i]);
+        if (point) {
+          point.getWorldPosition(this.hand).applyMatrix4(this.cam.matrixWorldInverse);
+          palmDepth?.[i]?.set(-this.hand.z, -this.hand.z);
+          this.hand.applyMatrix4(this.cam.projectionMatrix);
+          pair.set(.5 * this.hand.x, .5 * this.hand.y, .5 * this.hand.x, .5 * this.hand.y);
+        }
       }
       // 칸마다 한 명: 곁에 선 동료가 끼어들지 않게
       for (const o of party) o.visible = o === objects[i];
-      // 큰 무기가 얼굴을 가리지 않게 얼굴만 그린다
+      // 큰 무기가 얼굴을 가리지 않게 얼굴만 그린다(3인의 주인공은 무기로 공격하므로 쥔 채로)
       const weapon = objects[i].getObjectByName(WEAPON_CORE), held = weapon?.visible ?? false;
-      if (weapon) weapon.visible = false;
+      if (weapon && !armed) weapon.visible = false;
       r.render(scene, this.cam);
       if (weapon) weapon.visible = held;
     }
@@ -322,8 +338,9 @@ export class CutInRenderer {
     cam.lookAt(this.face);
     const roll = side * (.13 - .2 * rush + .55 * bank);
     cam.rotateZ(trio ? roll : duo ? side * (.095 - .06 * align) : side * (.08 - .062 * close));
-    const hug = i === this.view.lead ? this.view.hug : 0;
-    if (hug > 0) this.leaveStage(obj, hug);
+    const hug = i === this.view.lead ? this.view.hug : 0, room = trio && i === ARMED ? ARMED_GROW - 1 : 0;
+    if (hug > 0) this.leaveStage(obj, hug, room);
+    else if (room) this.widen(1 + room);
     if (this.sun) {
       this.sun.position.copy(this.sun.target.position)
         .addScaledVector(this.fwd, 60).addScaledVector(this.right, side * 30);
@@ -332,8 +349,15 @@ export class CutInRenderer {
     }
   }
 
+  /** 얼굴 크기는 그대로 두고 칸과 화각을 같은 배율로 넓힌다. */
+  private widen(grow: number): void {
+    this.view.leadGrow = grow;
+    this.cam.fov = 2 * Math.atan(Math.tan(this.cam.fov * Math.PI / 360) * grow) * 180 / Math.PI;
+    this.cam.updateProjectionMatrix();
+  }
+
   /** 본 장면 카메라가 얼굴을 보던 자리·방향·화각에서 컷인 구도로 물러난다(hug 1 → 0). 첫 장은 본 장면의 마지막 장과 겹친다. */
-  private leaveStage(obj: THREE.Object3D, hug: number): void {
+  private leaveStage(obj: THREE.Object3D, hug: number, room: number): void {
     const main = this.stage.camera, cam = this.cam, v = this.view;
     main.getWorldPosition(this.dest);
     main.getWorldQuaternion(this.rotation);
@@ -350,7 +374,7 @@ export class CutInRenderer {
     cam.quaternion.slerp(this.rotation, hug);
     const own = Math.tan(cam.fov * Math.PI / 360);
     // 물러나는 도중에는 칸과 화각을 같은 배율로 넓혀, 얼굴 크기는 그대로 두고 머리끝과 허리가 칸에 잘리지 않게 한다
-    v.leadGrow = 1 + .75 * THREE.MathUtils.smoothstep(hug, 0, .12) * (1 - THREE.MathUtils.smoothstep(hug, .8, 1));
+    v.leadGrow = 1 + Math.max(room, .75 * THREE.MathUtils.smoothstep(hug, 0, .12)) * (1 - THREE.MathUtils.smoothstep(hug, .8, 1));
     cam.fov = 2 * Math.atan(own * (tan * OVERSCAN / own) ** hug * v.leadGrow) * 180 / Math.PI;
     v.leadAspect = cam.aspect = cam.aspect * (screen / cam.aspect) ** hug;
     cam.updateProjectionMatrix();

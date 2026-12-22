@@ -9,6 +9,12 @@ export const WEAPON_CORE = 'weaponCore';
 /** 차지에 따라 바뀌는 소품 조각의 이름(glb 배우가 쥔 복제본에서도 이름으로 다시 찾는다). */
 export const PART = { string0: 'bowString0', string1: 'bowString1', arrow: 'nockedArrow', orb: 'staffOrb', relic: 'relic', halo: 'halo' } as const;
 
+/** 합동기에서 동료의 기가 모이는 자리: 칼집에 꽂힌 검은 날밑, 지팡이는 구슬, 나머지는 무기 끝. */
+export function gatherPoint(hero: THREE.Object3D): THREE.Object3D | undefined {
+  if (hero.getObjectByName('swordBlade')) return hero.getObjectByName(WEAPON_CORE);
+  return hero.getObjectByName(PART.orb) ?? hero.getObjectByName(WEAPON_TIP);
+}
+
 const GOLD = 0xffc93c, GOLD_DARK = 0xd9932a, LEATHER = 0x8a4a2c, WOOD = 0x9c5f31, WOOD_DARK = 0x74421f;
 
 function core(parent: THREE.Object3D): THREE.Group {

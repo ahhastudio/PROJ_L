@@ -18,9 +18,11 @@ uniform float uHugSpan;
 #define HUG_FLAME .6
 
 ${CHARGE_INK}
+/** 무기까지 담느라 둘레를 넓힌 칸의 배율 */
+float growOf(int i) { return i == uLead || (uCutN == 3. && i == 2) ? uLeadGrow : 1.; }
 /** 주인공 칸의 크기: 얼굴이 화면을 채운 데서 본래 크기 size로 물러난다. */
 vec2 leadBox(float size, int i) {
-  if (i != uLead) return vec2(size);
+  if (i != uLead) return vec2(size)*growOf(i);
   float full = uRes.y/min(uRes.x,uRes.y)*1.1;
   float h = exp2(mix(log2(size),log2(full),uHug))*uLeadGrow;
   return vec2(h*uLeadAspect,h);
@@ -56,7 +58,7 @@ vec3 portrait(vec3 bg, vec2 uv, float slot, vec3 tint, float opacity, vec2 palm,
   bg = mix(bg, tint*.62, veil*body.a*smoothstep(0.,.76,opacity));
   bg = mix(bg, mix(tint + 0.45, uBlaze[3], hug), edge * (1.0-body.a) * weight);
   vec3 c = mix(bg, f, body.a * weight);
-  return chargeInk(c,tc,tile,(uv-.5-palm)*(lead ? vec2(uLeadAspect,1.)*uLeadGrow : vec2(1.)),dye,power*weight,depth,slot);
+  return chargeInk(c,tc,tile,(uv-.5-palm)*(lead ? vec2(uLeadAspect,1.) : vec2(1.))*growOf(int(slot)),dye,power*weight,depth,slot);
 }
 
 `;

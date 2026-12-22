@@ -34,6 +34,8 @@ export interface Actor {
   walkSample?(dt: number): {time: number; weight: number; swing: number};
   sheath?: THREE.Object3D;
   setWindup?(progress: number): void;
+  /** 무기를 내려놓거나 다시 쥔다. */
+  setUnarmed?(on: boolean): void;
   /** 방금 update에서 발을 디뎠는가. */
   readonly stepped?: boolean;
   setCheering?(on: boolean): void;
@@ -243,7 +245,8 @@ export async function preloadAssets(opts: PreloadOptions = {}): Promise<PreloadR
 
 // 모션 페이지에서만 쓰는 절대 시간 샘플러. 본편과 같은 클립, 표정, 관절 보정을 쓴다.
 export type PoseSample = HeroPose & { foreR?: HeroPose['armR']; foreL?: HeroPose['armL'] };
-type MotionSample = PoseSample & { weight?: number; face?: Face };
+/** head: 튼 몸 위에서 고개만 더 돌리는 각(라디안, 왼쪽 +) */
+type MotionSample = PoseSample & { weight?: number; face?: Face; head?: number };
 export function createMotionActor(cls: ClassId) {
   const actor = createActor(cls);
   if (!(actor instanceof GlbActor)) throw new Error(cls + ' 모델 로딩 실패');
@@ -449,6 +452,15 @@ class GlbActor implements Actor {
   private chargeTarget = 0;
   private windup = 0;
   private preparedShot = false;
+  private unarmed = false;
+
+  /** 무기를 내려놓는다(맨손으로 기를 쏘는 합동기). */
+  setUnarmed(on: boolean): void {
+    if (on === this.unarmed) return;
+    this.unarmed = on;
+    if (on && this.weapon) this.weapon.visible = false;
+    if (on && this.sheath) this.sheath.visible = false;
+  }
 
   setWindup(progress: number): void { this.windup = progress; }
   private chargeLevel = 0;
@@ -768,6 +780,7 @@ class GlbActor implements Actor {
     // 지난 프레임에 더한 뼈 회전을 걷어 낸다(클립이 다루지 않는 뼈에 쌓이지 않게)
     for (let i = 0; i < this.bones.length; i++) this.bones[i]?.quaternion.copy(this.saved[i]);
     for (const s of this.strides) s.bone.quaternion.copy(s.saved);
+    if (this.headTurned) { this.headBone!.quaternion.copy(this.headSaved!); this.headTurned = false; }
     this.clock += dt;
     this.chargeLevel = followCharge(this.chargeLevel, this.shot === 'death' ? 0 : this.chargeTarget, dt);
     if (this.blending) {
@@ -798,7 +811,7 @@ class GlbActor implements Actor {
       // 빗자루질 중에는 무기 대신 빗자루를 쥔다
       const sweeping = this.loopAnim === 'sweep' && this.shot !== 'death';
       this.broom.visible = sweeping;
-      if (this.weapon) this.weapon.visible = !this.cheering && this.reach === null && !sweeping && this.loopAnim !== 'rest' && !this.bed;     // 놀 때는 빈손
+      if (this.weapon) this.weapon.visible = !this.cheering && this.reach === null && !sweeping && this.loopAnim !== 'rest' && !this.bed && !this.unarmed;     // 놀 때는 빈손
     }
     if (this.sheath) this.sheath.visible = !!this.weapon?.visible;
     this.applyRest(dt);
@@ -968,7 +981,21 @@ class GlbActor implements Actor {
     else this.turnWeapon(p.wy, p.wz, w);
     const s = 1 + (p.squash - 1) * w;
     act.scale.set(1 / Math.sqrt(s), s, 1 / Math.sqrt(s));
+    const turn = this.samplePose?.head;
+    if (turn) this.turnHead(turn * w);
   }
+
+  /** 몸은 튼 채 고개만 돌린다. 다음 update 첫머리에 되돌린다. */
+  private turnHead(angle: number): void {
+    const head = this.headBone ??= this.act.getObjectByName('Head');
+    if (!head) return;
+    this.headSaved = (this.headSaved ?? new THREE.Quaternion()).copy(head.quaternion);
+    this.headTurned = true;
+    head.quaternion.premultiply(this.qr.setFromAxisAngle(this.va.set(0, 1, 0), angle));
+  }
+  private headBone?: THREE.Object3D;
+  private headSaved?: THREE.Quaternion;
+  private headTurned = false;
 
   private cutJoints?: (THREE.Object3D | null)[];
   private cutBones?: THREE.Quaternion[];
@@ -1025,7 +1052,9 @@ class GlbActor implements Actor {
 
   setCutPose(t: number | null, slot = 0, count = 2, seconds = 0): void {
     if (!this.cls) return;
-    if (this.sheath) this.sheath.visible = t === null && !!this.weapon?.visible;
+    // 3인의 주인공은 무기를 쥔 채 차례를 기다린다: 몸은 차지 자세 그대로 두고 표정만 바꾼다
+    const armed = count === 3 && slot === 2;
+    if (this.sheath) this.sheath.visible = (t === null || armed) && !!this.weapon?.visible;
     // 애니메이션 믹서와 일반 차지 자세의 저장본을 건드리지 않는다.
     const joints = this.cutJoints ??= [...this.bones, ...['thigh_r', 'calf_r', 'foot_r', 'thigh_l', 'calf_l', 'foot_l',
       'spine_03', 'Head', 'root', 'pelvis', 'spine_01'].map(name => this.act.getObjectByName(name) ?? null), this.act];
@@ -1047,15 +1076,14 @@ class GlbActor implements Actor {
       this.wearFace(pose, seconds + slot * .031);
       if (pose === 'roar') this.lowerBeard(); else this.raiseBeard();
     }
+    if (armed) return;
     const torso = this.bones.length + 6;
-    if (count === 2 || count === 4) {
-      // 차지 동작의 몸통과 고개 회전을 풀고 2인 선두만 오른쪽 어깨를 내민다. 시선은 정면에 둔다.
-      for (let i = torso; i < joints.length; i++) joints[i]?.quaternion.identity();
-      if (count === 2 && slot === 0) {
-        const twist = .35;
-        joints[torso]?.rotateY(twist);
-        joints[torso + 1]?.rotateY(-twist);
-      }
+    // 기를 모으던 몸통과 고개 회전을 푼다. 2인 선두와 3인의 동료는 내미는 손 쪽 어깨를 앞세운다. 시선은 정면에 둔다.
+    for (let i = torso; i < joints.length; i++) joints[i]?.quaternion.identity();
+    const twist = count === 2 && slot === 0 ? .35 : count === 3 ? (slot === 0 ? -.3 : .3) : 0;
+    if (twist) {
+      joints[torso]?.rotateY(twist);
+      joints[torso + 1]?.rotateY(-twist);
     }
     this.object.updateWorldMatrix(true, true);
     this.act.getWorldQuaternion(this.qa);
@@ -1081,27 +1109,27 @@ class GlbActor implements Actor {
       return;
     }
     if (count === 3) {
-      // 자기 차례에만 팔을 당겼다가 내뻗는다. 두 동료는 서로 반대 손으로 치고 주인공은 양손으로 마무리한다.
+      // 자기 차례에만 팔을 당겼다가 내뻗는다. 두 동료는 서로 반대 손으로 기를 쏘아 보낸다.
       const phase = t - TRIO_STRIKES[slot];
       const pull = THREE.MathUtils.smoothstep(phase, -.19, -.09);
       const push = THREE.MathUtils.smoothstep(phase, -.085, .01);
       const bank = THREE.MathUtils.smoothstep(phase, .016, .145);
-      const side = slot === 2 ? 0 : slot === 0 ? 1 : -1;
+      const side = slot === 0 ? 1 : -1;
       for (const sign of [-1, 1]) {
         const upper = sign < 0 ? upR : upL, lower = sign < 0 ? loR : loL;
         const hand = sign < 0 ? this.handR : this.handL;
         // 돌진할 때 한 무릎을 올리고 반대 발은 뒤로 뻗는다. 컷이 끝나면 원래 차지 자세로 복원한다.
         const leg = this.bones.length + (sign < 0 ? 0 : 3);
-        const high = sign === (side || 1);
+        const high = sign === side;
         const stride = .5 + .5 * Math.sin(phase * 21);
         const knee = high ? .45 + .55 * pull : -.55 + .22 * stride;
         this.aimBone(joints[leg], joints[leg + 1], [sign * .26, -.88 + .55 * pull, knee], 1);
         this.aimBone(joints[leg + 1], joints[leg + 2], [sign * .1, high ? -.8 : -.36, -.65 - .46 * push], 1);
-        const strike = !side || sign === side;
+        const strike = sign === side;
         const reach = strike ? push : 0;
         this.aimBone(upper, lower, [
           sign * (.54 + .3 * pull - .68 * reach) + side * .48 * reach,
-          -.71 + (side ? .57 : .36) * reach + .12 * bank,
+          -.71 + .57 * reach + .12 * bank,
           .61 - .48 * pull + 1.33 * reach - (strike ? 0 : .86 * push),
         ], 1);
         this.aimBone(lower, hand, [

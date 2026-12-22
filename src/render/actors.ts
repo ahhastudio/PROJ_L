@@ -1,13 +1,13 @@
 // 마당의 파티: 주인공은 게임이 정한 자리에서 조준 방위를 보고, 동료는 마당에서 제멋대로 논다(roam.ts).
 // 합동기에 부르면(setGather) 달려와 주인공 양옆 조금 앞에 느슨한 대형으로 선다.
 // 모두 stage.origin(떠다니는 원점) 아래 Stage.place로 놓인다. 들판 몬스터는 monster-view.ts.
-import type { BattlePose } from '../union-cinema';
+import { SHOULDER, type BattlePose } from '../union-cinema';
 import * as THREE from 'three';
 import { FieldMotion } from '../motion/field';
 import { PriestCast } from '../motion/judgment';
-import { WEAPON_CORE } from './hero-weapons';
+import { WEAPON_CORE, gatherPoint } from './hero-weapons';
 import { Bed } from './bed';
-import { windupProgress } from './hero-pose';
+import { kiPose, windupProgress } from './hero-pose';
 import { SwingTrail } from './swing-trail';
 import { clampToYard, toWorld } from '../sim/field';
 import { CLASS_ORDER } from '../sim/types';
@@ -51,6 +51,8 @@ interface Hero {
   volleyIn: number; volleyDone: boolean; volleyOpen: boolean;
   /** 쏘느라 일어나 있는 남은 초와 그때 보는 방위 */
   awake: number; shotBearing: number; windup: number;
+  /** 지금 곱해져 있는 연출용 몸 배율 */
+  grown: number;
 }
 
 const chargeable = (a: Actor): a is ChargeableActor => typeof (a as Partial<ChargeableActor>).setCharge === 'function';
@@ -89,6 +91,12 @@ export class Party {
   readonly bed = new Bed();
   /** 합동기에 불려 와 주인공 곁에 서는 동료 */
   private gather: readonly ClassId[] = [];
+  /** 맨손으로 기를 모아 쏘는 사람들과 그 진행(hero-pose.ts kiPose), 뒷사람이 어깨 너머로 다가선 정도, 떨림의 시계 */
+  private ki: readonly ClassId[] = [];
+  private kiPush = 0;
+  private huddle = 0;
+  private toward = false;
+  private kiClock = 0;
   /** 축복하러 주인공 곁에 와 있는 동료(성직자) */
   private readonly visiting = new Set<ClassId>();
   private readonly tmp = new THREE.Vector3();
@@ -120,7 +128,7 @@ export class Party {
       const grip = cls === 'priest' && actor.object.getObjectByName(WEAPON_CORE);
       const head = grip && actor.object.getObjectByName('Head');
       const judgment = grip && head ? new PriestCast(stage.origin, head, grip) : undefined;
-      this.heroes.push({ motion, judgment, trail, swing: 0, cls, actor, walker: new Walker(), settled: false, glow, flash: 0, cleaning: false, visible: false, loop: 'idle', volleyIn: -1, volleyDone: false, volleyOpen: false, awake: 0, shotBearing: 0, windup: 0 });
+      this.heroes.push({ motion, judgment, trail, swing: 0, cls, actor, walker: new Walker(), settled: false, glow, flash: 0, cleaning: false, visible: false, loop: 'idle', volleyIn: -1, volleyDone: false, volleyOpen: false, awake: 0, shotBearing: 0, windup: 0, grown: 1 });
     }
     stage.origin.add(this.bed.group);
     this.place();
@@ -280,6 +288,42 @@ export class Party {
     for (const h of this.heroes) if (h.visible && this.charging(h)) h.flash = Math.max(h.flash, 0.8);
   }
 
+  /**
+   * 맨손 합동기: members가 무기를 내려놓고 기를 모아(push 0) 버티다(1) 내지른다(2). huddle 0..1: 뒷사람이 앞사람의 어깨 너머로 다가선다.
+   * toward: 앞이 아니라 주인공 쪽으로 기를 보낸다. 비우면 무기를 다시 쥐고 제자리로 돌아간다.
+   */
+  channel(members: readonly ClassId[], push = 0, huddle = 0, toward = false): void {
+    if (!members.length && !this.ki.length) return;
+    this.ki = members;
+    this.kiPush = push;
+    this.huddle = members.length ? huddle : 0;
+    this.toward = toward;
+    for (const h of this.heroes) h.actor.setUnarmed?.(members.includes(h.cls));
+    this.place();
+  }
+
+  /** 화면에 선 몸이 보는 방위. */
+  facingOf(cls: ClassId): number { return -(this.heroes.find((h) => h.cls === cls)?.actor.object.rotation.y ?? 0) - Math.PI; }
+
+  /** 맨손으로 기를 쥔 손의 자리(stage.origin 기준). 두 손의 한가운데와 앞으로 뻗은 오른손. */
+  palms(cls: ClassId, mid: THREE.Vector3, right: THREE.Vector3): boolean {
+    const h = this.heroes.find((x) => x.cls === cls), r = h?.actor.object.getObjectByName('hand_r'), l = h?.actor.object.getObjectByName('hand_l');
+    if (!h?.visible || !r || !l) return false;
+    h.actor.object.updateWorldMatrix(true, true);
+    r.getWorldPosition(right).sub(this.stage.origin.position);
+    l.getWorldPosition(mid).sub(this.stage.origin.position).add(right).multiplyScalar(.5);
+    return true;
+  }
+
+  /** 기가 모이는 무기 자리(stage.origin 기준). */
+  weaponHeart(cls: ClassId, out: THREE.Vector3): boolean {
+    const h = this.heroes.find((x) => x.cls === cls), at = h && gatherPoint(h.actor.object);
+    if (!h?.visible || !at) return false;
+    h.actor.object.updateWorldMatrix(true, true);
+    at.getWorldPosition(out).sub(this.stage.origin.position);
+    return true;
+  }
+
   /** 참여한 용사들이 전투 표정을 짓는다(null이면 모두 평소 얼굴). seconds: 선이 떨리는 시계. */
   setExpression(members: readonly ClassId[], pose: BattlePose | null, seconds = 0): void {
     for (const h of this.heroes) h.actor.setExpression?.(pose && members.includes(h.cls) ? pose : null, seconds + CLASS_ORDER.indexOf(h.cls) * .031);
@@ -337,7 +381,8 @@ export class Party {
     out.length = 0;
     for (const hero of this.heroes) {
       if (!hero.visible || hero.cleaning) continue;
-      out.push({ cls: hero.cls, wx: hero.walker.x, wy: hero.walker.y });
+      const { x, z } = hero.actor.object.position;     // 연출로 다가선 자리까지 따른다
+      out.push({ cls: hero.cls, wx: x, wy: -z });
     }
     return out;
   }
@@ -387,6 +432,7 @@ export class Party {
   hushTrails(): void { for (const h of this.heroes) h.trail.mesh.visible = h.glow.visible = false; }
 
   private strike(h: Hero, launched = false): void {
+    if (this.ki.includes(h.cls)) { h.volleyDone = true; h.volleyIn = -1; return; }     // 맨손으로 쏘는 중이다
     h.motion?.strike(launched);
     h.judgment?.strike(launched);
     h.volleyDone = true;
@@ -415,6 +461,7 @@ export class Party {
     }
     const movingLead = this.walk(dt);
     const t = performance.now() / 1000;
+    this.kiClock += dt;
     for (const h of this.heroes) {
       if (h.volleyIn >= 0 && !h.volleyDone) {
         h.volleyIn -= dt;
@@ -422,7 +469,11 @@ export class Party {
       }
       const charging = this.charging(h);
       const motion = h.motion ?? h.judgment;
-      if (motion && h.visible && !h.cleaning && h.loop !== 'rest' && h.loop !== 'sweep' && !(this.asleep !== null && h.cls === this.mainCls)) {
+      if (this.ki.includes(h.cls)) {
+        motion?.reset();
+        const rear = h.cls !== this.mainCls, tense = this.kiPush < 1 ? .5 : 1;
+        h.actor.update(dt, kiPose(rear, this.kiPush, .022 * tense * Math.sin(this.kiClock * 47 + (rear ? 2 : 0))));
+      } else if (motion && h.visible && !h.cleaning && h.loop !== 'rest' && h.loop !== 'sweep' && !(this.asleep !== null && h.cls === this.mainCls)) {
         motion.update(h.actor, dt, charging ? this.charge : 0, h.windup);
       } else {
         motion?.reset();
@@ -550,7 +601,17 @@ export class Party {
         else if (this.sweepWhenIdle && h.cls === this.mainCls && h.swing <= 0) loop = 'sweep';
         else loop = this.restingNow(h) ? 'rest' : 'idle';
       }
-      this.stage.place(h.actor.object, w.x, w.y, 0, w.facing + Math.PI);
+      let { x, y, facing } = w;
+      if (this.toward && h.cls !== this.mainCls && this.ki.includes(h.cls)) facing = Math.atan2(this.x - x, this.y - y);
+      const near = this.huddle > 0 && h.cls !== this.mainCls && this.ki.includes(h.cls) ? this.huddle : 0;
+      if (near) {
+        const s = toWorld(-SHOULDER.back, SHOULDER.side, this.x, this.y, this.bearing);
+        x += (s.wx - x) * near; y += (s.wy - y) * near;
+      }
+      // 자세가 정한 몸 배율 위에 곱한다(습격 배율과 섞이지 않게 지난 값을 걷어 낸다)
+      const grow = 1 + (SHOULDER.grow - 1) * near;
+      if (grow !== h.grown) { h.actor.object.scale.multiplyScalar(grow / h.grown); h.grown = grow; }
+      this.stage.place(h.actor.object, x, y, 0, (near ? this.bearing : facing) + Math.PI);
       h.actor.setWalkSpeed?.(w.speed);
       if (loop !== h.loop) { h.loop = loop; h.actor.play(loop); }
     }

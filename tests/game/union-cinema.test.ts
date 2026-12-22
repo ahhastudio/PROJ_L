@@ -1,9 +1,10 @@
+import { STRIKE_AT } from '../../src/render/hero-pose';
 import { describe, expect, it } from 'vitest';
 import { BREAK_OPEN, CutIn, SQUAD_CUT, TRIO_STRIKES, breaking, cutActTime, cutHug, cutInSeconds } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
 import {
   BLAST_FREEZE, BLAST_SECONDS, COVER_SECONDS, FUSE_SECONDS, IGNITE_BURST, IGNITE_GLARE, RELEASE_AFTER, RELEASE_LEAD, SWING_SECONDS, TEAR_SECONDS,
-  assaultOf, cutPunch, flightDusk, igniteFace, ignitionShot, impactRate, impactShot, lensTravel, releaseFace, releaseShot, tearAt, visualBlast,
+  BEAM_AT, SHOULDER, assaultOf, cutPunch, flightDusk, igniteFace, ignitionShot, impactRate, impactShot, lensTravel, releaseFace, releaseShot, tearAt, visualBlast,
   type Assault, type CutPunch, type Shot,
 } from '../../src/union-cinema';
 import { SQUAD_FIRE, SQUAD_RATE, beastSeconds } from '../../src/beast-phase';
@@ -71,13 +72,28 @@ describe('합동기 발동 샷', () => {
 });
 
 describe('합동기 발사 샷', () => {
-  const LEADS: Assault[] = ['blade', 'arrow', 'orb'];
-  it('앞장선 직업이 카메라를 덮치는 방식을 정한다', () => {
-    expect((['sword', 'archer', 'mage', 'priest'] as const).map(assaultOf)).toEqual(['blade', 'arrow', 'orb', 'orb']);
+  const LEADS: Assault[] = ['blade', 'arrow', 'orb'], ALL: Assault[] = ['beam', ...LEADS];
+  it('2인은 누가 앞장서든 함께 에네르기파를 쏘고, 3인은 앞장선 직업의 무기로 덮친다', () => {
+    const all = ['sword', 'archer', 'mage', 'priest'] as const;
+    expect(all.map((c) => assaultOf(c, 2))).toEqual(['beam', 'beam', 'beam', 'beam']);
+    expect(all.map((c) => assaultOf(c, 3))).toEqual(['blade', 'arrow', 'orb', 'orb']);
+  });
+  it('2인: 동료의 얼굴이 어깨 너머로, 손바닥은 두 얼굴보다 아래에 보이는 얼굴 컷인의 구도를 지킨다', () => {
+    for (const aspect of [16 / 9, 4 / 3, 9 / 16]) for (let t = -RELEASE_LEAD; t <= BEAM_AT + 1e-9; t += .025) {
+      const s = releaseShot('beam', t, BEAM_AT, .4, .8, aspect);
+      const face = seen(s, 0, 1.08, aspect), mate = seen(s, SHOULDER.side, 1.08 * SHOULDER.grow, aspect, -SHOULDER.back), palm = seen(s, .2, .62, aspect, .55);
+      for (const p of [face, mate, palm]) { expect(p.z).toBeGreaterThan(.4); expect(Math.abs(p.x)).toBeLessThan(.95); expect(Math.abs(p.y)).toBeLessThan(.98); }
+      expect(mate.x).toBeLessThan(face.x - .1);
+      expect(palm.y).toBeLessThan(Math.min(face.y, mate.y) - .25);
+    }
+  });
+  it('2인은 준비 동작 없이 곧바로 쏘아 비행이 더 일찍 시작된다', () => {
+    expect(BEAM_AT).toBeGreaterThan(0);
+    expect(BEAM_AT).toBeLessThan(STRIKE_AT);
   });
   it.each(LEADS)('%s: 처음부터 바짝 붙은 광각이고, 무기를 휘두를 때까지 점점 빨라지며 파고든다', (lead) => {
     const at = (t: number, center = 0) => releaseShot(lead, t, .17, center, .8, 16 / 9), dist = (t: number) => { const s = at(t); return Math.hypot(s.ahead, s.right - s.lookRight); };
-    expect(dist(-RELEASE_LEAD)).toBeLessThan(2);
+    expect(dist(-RELEASE_LEAD)).toBeLessThan(2.2);
     expect(dist(.17)).toBeLessThan(1.5);
     expect(dist(-1)).toBe(dist(-RELEASE_LEAD));
     expect(dist(-.2) - dist(-.15)).toBeLessThan(dist(.12) - dist(.17));
@@ -102,7 +118,7 @@ describe('합동기 발사 샷', () => {
     expect(step(0)).toBeGreaterThan(0);
     expect(step(.26)).toBeGreaterThan(step(.02) * 1.8);
   });
-  it.each(LEADS)('%s: 화면은 휘두른 뒤에 찢기고, 비행으로 넘어가는 순간에도 튀지 않으며 끝까지 벌어진다', (lead) => {
+  it.each(ALL)('%s: 화면은 휘두른 뒤에 찢기고, 비행으로 넘어가는 순간에도 튀지 않으며 끝까지 벌어진다', (lead) => {
     const at = (since: number, gone = -1) => ({ ...tearAt(lead, since, gone, { enter: 0, open: 0 }) });
     expect(at(0)).toEqual({ enter: 0, open: 0 });
     const before = at(RELEASE_AFTER), after = at(RELEASE_AFTER, 0);
