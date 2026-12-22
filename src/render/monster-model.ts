@@ -88,10 +88,10 @@ export class CrowdFrustum {
     return true;
   }
 
-  visible(x: number, y: number, height: number, radius: number): boolean {
+  visible(x: number, y: number, height: number, radius: number, padded = true): boolean {
     if (!this.enabled) return true;
     this.sphere.center.set(x, height * .5, -y);
-    this.sphere.radius = Math.max(height, radius * 2) + .5;
+    this.sphere.radius = padded ? Math.max(height, radius * 2) + .5 : Math.max(height * .5, radius);
     return this.frustum.intersectsSphere(this.sphere);
   }
 }

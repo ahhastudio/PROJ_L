@@ -1,8 +1,8 @@
 import { skillReach } from './techniques';
 import { relicFrom } from './relics';
 import { RelicCombat, relicReach } from './relic-combat';
-import { createProjectile, shotLife, stepProjectile } from './projectiles';
-import { WONDER_PREFIX, peacefulAt, isSpecial } from './field';
+import { azureReach, createProjectile, killMonster, shotLife, stepProjectile } from './projectiles';
+import { WONDER_PREFIX, peacefulAt, isSpecial, toWorld } from './field';
 import { sizedUnion, unionReach } from './union-moves';
 import { findUnion } from './unions';
 import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, RunResult, ShotClass, SimEvent, UnionSpec, WonderId } from './types';
@@ -22,7 +22,7 @@ export function shotCorridorHalf(data: GameData, stats: PartyStats, members: rea
   if (members.length < 2) {
     const reach = skillReach(stats.main, stats);
     const moons = stats.main === 'sword' && stats.relic?.moons ? 1.85 * stats.sword.halfWidth : 0;
-    return Math.max(b.corridorHalf, b.steer.limit + relicReach(stats, moons + reach) + fieldBody(data));
+    return Math.max(b.corridorHalf, b.steer.limit + relicReach(stats, moons + reach) + azureReach(stats) + fieldBody(data));
   }
   const spec = findUnion(members, data);
   if (!spec) return b.corridorHalf;
@@ -95,7 +95,8 @@ export class RunSim {
     for (const m of monsters) maxRadius = Math.max(maxRadius, m.radius);
     const radius = this.union ? unionReach(sizedUnion(this.union, stats.union.size))
       : stats.main === 'mage' ? skillReach('mage', stats) : 0;
-    this.margin = relicReach(stats, radius) + maxRadius;
+    const chain = !this.union && launch.chargeRatio >= 1 ? azureReach(stats) : 0;
+    this.margin = Math.max(relicReach(stats, radius), chain) + maxRadius;
   }
 
   /**
@@ -145,7 +146,42 @@ export class RunSim {
     this.more = more;
   }
 
-  step(dt: number): SimEvent[] {
+  /** 각성한 단독 완충기만 화면을 휩쓴다. 화면을 떠난 공격과 동료 자동 공격은 제외한다. */
+  private sweep(p: Projectile, visible: () => readonly Monster[], out: SimEvent[]): void {
+    const cls = p.cls;
+    if (cls !== 'sword' && cls !== 'archer' && cls !== 'mage') return;
+    if (cls === 'mage' && !out.some(e => e.type === 'explode' && e.projId === p.id)) return;
+    if (cls === 'archer' && !out.some(e => e.type === 'hit' && e.projId === p.id)) return;
+
+    const victims: Monster[] = [], added: Monster[] = [];
+    for (const m of visible()) {
+      if (!m.alive || m.queued || isSpecial(m) || m.type === 'portal' || m.type === 'chest' || m.type === 'miniboss') continue;
+      if (m.population && m.worldId !== undefined && !m.visitor && !m.population.inField(m.worldId)) continue;
+      // 발사선 밖의 적도 고유한 판 번호로 정산한다. 들판·손님이 원래 쓰던 번호는 유지한다.
+      const target = this.monsters[m.id] === m ? m : { ...m, id: this.monsters.length };
+      killMonster(target, cls, this.stats, out);
+      if (target.alive) continue;
+      if (target !== m) {
+        m.hp = 0;
+        m.alive = false;
+        if (this.ordered === this.monsters) this.ordered = this.ordered.slice();
+        this.monsters.push(target);
+        added.push(target);
+      }
+      victims.push(target);
+    }
+    if (added.length) this.onMore?.(added);
+    if (!victims.length) return;
+    // 연출은 최대 여덟 곳에 분산한다. 처치 수와 골드는 제한하지 않는다.
+    const targets = [], count = Math.min(8, victims.length);
+    for (let i = 0; i < count; i++) {
+      const { wx, wy } = victims[Math.floor(i * victims.length / count)];
+      targets.push({ wx, wy });
+    }
+    out.push({ type: 'sweep', cls, ...toWorld(p.d, p.x, p.ox, p.oy, p.bearing), targets });
+  }
+
+  step(dt: number, visible?: () => readonly Monster[]): SimEvent[] {
     const out: SimEvent[] = [];
     if (this.finished) return out;
     const b = this.data.balance;
@@ -163,7 +199,10 @@ export class RunSim {
     const near = this.window(dt);
     for (const p of this.projectiles) {
       p.steer = this.steer;
+      const awake = visible && dt > 0 && p.alive && !p.extra && !this.union && !this.launch.auto
+        && this.launch.chargeRatio >= 1 && this.stats.union.beasts?.includes(this.stats.main);
       stepProjectile(p, near, this.stats, b, dt, 0, out, this.relics);
+      if (awake && visible) this.sweep(p, visible, out);
       this.maxD = Math.max(this.maxD, Math.min(p.d, b.roadLength));
     }
     this.time += dt;

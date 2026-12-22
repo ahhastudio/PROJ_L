@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { CLASS_ORDER, type ClassId, type NodeDef } from '../sim/types';
 import type { Stage } from './scene';
 import { glowTexture } from './toon';
+import { TortoiseBlessing } from './tortoise-blessing';
 
 /** 구슬이 날아가는 시간(초)과 포물선 높이(m). */
 const FLIGHT = 0.45, ARC = 1.6;
@@ -185,6 +186,7 @@ interface Orb { sprite: THREE.Sprite; lights: THREE.Sprite[]; from: ClassId; to:
 type Where = (cls: ClassId) => { wx: number; wy: number } | null;
 
 export class BlessingFx {
+  private guardian?: TortoiseBlessing;
   private stageLevel: ArtStage = 0;
   private readonly wings = new Map<ClassId, THREE.Sprite>();
   private readonly rays = new Map<ClassId, ReturnType<typeof blessingRays>>();
@@ -265,7 +267,11 @@ export class BlessingFx {
   }
 
   /** from(성직자)에게서 to들에게 구슬을 띄운다. */
-  cast(from: ClassId, to: readonly ClassId[]): void {
+  cast(from: ClassId, to: readonly ClassId[], guardianLevel?: number): void {
+    if (guardianLevel) {
+      this.guardian ??= new TortoiseBlessing(this.stage);
+      this.guardian.cast(guardianLevel, to);
+    }
     for (const cls of to) {
       let orb = this.spare.pop();
       if (!orb) {
@@ -290,6 +296,7 @@ export class BlessingFx {
 
   /** left: 영웅별 남은 축복(초). where: 영웅의 지금 자리(sim). */
   update(dt: number, left: Partial<Record<ClassId, number>>, where: Where): void {
+    this.guardian?.update(dt, where);
     this.time += dt;
     this.landed.length = 0;
     const { strength, channels, mask } = this.style;
@@ -306,7 +313,10 @@ export class BlessingFx {
           const open = THREE.MathUtils.smoothstep(elapsed, 0, .18);
           const rise = elapsed / .86;
           this.stage.place(wing, at.wx, at.wy, 1.68 + .67 * rise);
-          wing.scale.set(2.2 + 2.8 * open, 3.6 + 1.9 * open, 1);
+          // 가까이 지나가는 동료의 날개가 다른 동료와 현무를 가리지 않게 한다.
+          const eye = this.stage.camera.position, origin = this.stage.origin.position;
+          const distance = Math.hypot(wing.position.x + origin.x - eye.x, wing.position.z + origin.z - eye.z);
+          wing.scale.set(2.2 + 2.8 * open, 3.6 + 1.9 * open, 1).multiplyScalar(Math.min(1, distance / 10));
           wing.material.opacity = 1 - THREE.MathUtils.smoothstep(rise, .42, 1);
         }
       }
@@ -372,6 +382,7 @@ export class BlessingFx {
   }
 
   clear(): void {
+    this.guardian?.clear();
     this.arrival.clear();
     for (const wing of this.wings.values()) wing.visible = false;
     for (const pool of this.pools.values()) pool.visible = false;

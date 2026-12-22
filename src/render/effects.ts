@@ -363,6 +363,23 @@ export class Effects {
   onEvent(e: SimEvent, projectiles: Projectile[], raid = false): void {
     if (e.type === 'launch') { if (this.launched.size > 64) this.launched.clear(); this.launched.add(e.projId); return; }
     switch (e.type) {
+      case 'sweep': {
+        if (e.cls === 'mage') this.ring(e.wx, e.wy, .3, 3, 65, .52, 0xff9026);
+        for (const { wx, wy } of e.targets) {
+          const span = Math.hypot(wx - e.wx, wy - e.wy);
+          const size = Math.min(18, 3 + span * .07);
+          if (e.cls === 'archer') {
+            (this.relicFx ??= new RelicFx(this.stage)).emit({
+              type: 'relic', kind: 'arc', wx: e.wx, wy: e.wy, tx: wx, ty: wy, radius: 1,
+            });
+          } else if (e.cls === 'mage') {
+            this.spawn(wx, wy, 1, 0xff7021, { vx: 0, vy: size * 1.8, vz: 0, grav: 0,
+              s0: size, s1: size * 1.8, life: .34, additive: false, shape: 'burst' });
+          }
+          this.strikes.emit(e.cls, wx, wy, 1, size * (e.cls === 'sword' ? 1.8 : 1));
+        }
+        return;
+      }
       case 'relic':
         (this.relicFx ??= new RelicFx(this.stage)).emit(e);
         return;

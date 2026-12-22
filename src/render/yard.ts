@@ -1,5 +1,5 @@
 import type { HouseSkin } from '../options';
-import { preloadHomes } from './prop-assets';
+import { bakedProp, preloadHomes } from './prop-assets';
 import { ILLUSTRATED } from './art-direction';
 // 마당: 한가운데 집, 둘레 둥근 울타리와 정북 문, 문에서 울타리 문까지 오솔길, 사방에 흩어진 소품.
 // 카메라와 파티 사이를 가리는 것(집·나무·소품·울타리 칸)은 흐려진다: 집은 반투명, 나머지는 사라진다.
@@ -257,8 +257,8 @@ export class Yard {
   async setHouseSkin(skin: HouseSkin): Promise<void> {
     if (skin === this.skin) return;
     this.skin = skin;
-    if (skin !== 'original') await preloadHomes();
-    // 읽는 중 옵션을 다시 바꿔도 마지막으로 선택한 집만 붙인다.
+    if (skin !== 'original' && !bakedProp('homeIntact')) await preloadHomes();
+    // 읽는 중 외장을 다시 바꿔도 마지막으로 선택한 집만 붙인다.
     if (skin !== this.skin) return;
     if (!this.repairs.setSkin(skin)) {
       this.skin = 'original';

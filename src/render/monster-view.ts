@@ -245,6 +245,22 @@ export class MonsterView implements MonsterLookup {
     return m;
   }
 
+  /** 직전 화면의 개별 배우와 원거리 무리. 그리기용 여유 폭은 판정에서 제외한다. */
+  screenTargets(): Monster[] {
+    const targets: Monster[] = [];
+    if (this.hidden) return targets;
+    const collect = (r: Rec) => {
+      if (r.special) return;
+      const m = this.current(r);
+      if (!m?.alive || !this.frustum.visible(m.wx, m.wy, m.height, m.radius, false)) return;
+      // 마당 손님의 배우는 이동하지만 체력과 생사는 발사 때 만든 판의 객체와 공유한다.
+      targets.push(this.run.get(r.key) ?? m);
+    };
+    this.wanted.forEach(collect);
+    this.crowdRecs.forEach(collect);
+    return targets;
+  }
+
   /** 폭발은 개별 hit를 보내지 않는다. 화면에 있는 배우만 폭심 반대쪽으로 민다. */
   blast(x: number, y: number, radius: number): void {
     for (const r of this.withActor) {
@@ -285,6 +301,7 @@ export class MonsterView implements MonsterLookup {
     const r = this.records.get(m.key);
     if (e.type === 'kill') {
       this.killed = true;
+      this.crowdDirty = true;
       if (!this.hidden && r && !r.special && !m.boss && !m.blocksRoad && !NO_ACTOR.has(m.type)) {
         const target = r.visitor?.monster ?? m;
         this.onDefeat?.(target.wx, target.wy, target.height * .86 + (r.visitor?.hop ?? 0));

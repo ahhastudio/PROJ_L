@@ -12,7 +12,7 @@ import { SoundDirector } from './audio/director';
 import { cutActProgress } from './render/cut-in';
 import {
   AUTO_FIRE_DELAY, DoubleTap, mainSwitchAllowed,
-  FixedStepper, GameFlow, MAX_FRAME_DT, RaidUnionDelay, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, playerActive, startPose,
+  FixedStepper, GameFlow, HouseDoor, MAX_FRAME_DT, RaidUnionDelay, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, playerActive, startPose,
   stepCleanup, walkStep, yardViewHeld, zoomSensitivity, type GameMode, type RaidPhase, type ResultKind,
 } from './game-flow';
 import { Finale } from './render/finale';
@@ -79,8 +79,10 @@ import { formatDistance, formatNumber } from './ui/format';
 import { ResultPanel } from './ui/result';
 import { TreeScreen } from './ui/tree';
 import { TitleMenu } from './ui/title';
-import { loadOptions, saveOptions } from './options';
+import { HOUSE_SKINS, loadOptions, saveOptions, type HouseSkin } from './options';
+import { availableHouse, houseGoals, type HouseGoals } from './sim/house-styles';
 import { applyRelicCooldown, launchBoost, ownedRelics, relicFrom } from './sim/relics';
+import { HouseStyles } from './ui/house-styles';
 import { Codex, codexUnseen, syncJournal } from './ui/codex';
 
 declare global {
@@ -315,6 +317,10 @@ export class Game {
   /** 전체 지도(M) */
   private readonly worldMap: WorldMap;
   private readonly codex: Codex;
+  private readonly houseDoor = new HouseDoor();
+  private readonly houseStyles: HouseStyles;
+  private houseGoals: HouseGoals;
+  private readonly newHouses: HouseSkin[] = [];
   /** 지도 안개: 기술이 날아간 길을 따라 밝혀진다 */
   private fog: Fog;
   /** 기술마다 지난 프레임의 세계 위치(그 사이 길을 밝힌다) */
@@ -432,7 +438,7 @@ export class Game {
     this.audio = new GameAudio(this.options.volume, this.options.music, this.options.ambience, this.options.uiVolume);
     this.sounds = new SoundDirector(this.audio);
     window.addEventListener('keydown', (e) => {
-      if (e.code !== 'KeyV' || e.repeat || e.altKey || e.ctrlKey || e.metaKey || this.title) return;
+      if (e.code !== 'KeyV' || e.repeat || e.altKey || e.ctrlKey || e.metaKey || this.title || this.houseStyles.isOpen) return;
       const { volume, music, ambience, uiVolume } = this.options;
       const mute = volume > 0 || music > 0 || ambience > 0 || uiVolume > 0;
       if (mute) this.lastVolume = { volume, music, ambience, uiVolume };
@@ -442,7 +448,7 @@ export class Game {
       this.hud.toast(mute ? 'Sound off' : 'Sound on', 1);
     });
     window.addEventListener('keydown', (e) => {
-      if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || this.houseStyles.isOpen) return;
       if (this.raidOrder) {
         if (['Space', 'Enter', 'Escape'].includes(e.code)) {
           e.preventDefault();
@@ -482,6 +488,12 @@ export class Game {
       Object.assign(this.progress.levels, floodLevels(this.data, opts.floodPlace, opts.floodMax));
     }
     if (opts.fullTest) this.prepareFullTest();
+    this.houseGoals = houseGoals(this.progress, this.data);
+    const equipped = availableHouse(this.options.houseSkin, this.houseGoals);
+    if (equipped !== this.options.houseSkin) {
+      this.options.houseSkin = equipped;
+      saveOptions(this.kv, this.options);
+    }
     syncJournal(this.progress, this.data);
     this.fog = loadFog(this.progress.fog, this.data);
     this.stats = computeStats(this.progress, this.data);
@@ -535,6 +547,17 @@ export class Game {
     this.worldMap.onDismiss = () => this.closeMap();
     this.codex = new Codex(uiRoot, this.data);
     this.codex.onDismiss = () => this.closeCodex();
+    this.houseStyles = new HouseStyles(uiRoot, skin => {
+      if (skin && this.houseGoals[skin].unlocked && skin !== this.options.houseSkin) {
+        this.options.houseSkin = skin;
+        saveOptions(this.kv, this.options);
+        this.audio.play('tap', .36);
+      }
+      // 시작할 때 모델을 받지 못했다면 선택창에서 다시 읽은 외장을 복원한다.
+      void this.world.setHouseSkin(this.options.houseSkin);
+      this.input.resume();
+      this.last = -1;
+    });
     this.worldMap.density.snapshot = () => this.population.census(this.visitors.guests.map(g => g.monster), this.raid?.sim.monsters ?? []);
     this.worldMap.onAim = (x, y, name, hp, manual) => {
       if (this.flow.mode !== 'yard') return;
@@ -670,7 +693,7 @@ export class Game {
   private tick(dt: number): void {
     // 정지 중에는 해상도 변화만 반영한다. dt=0으로도 예약 발사·입력·장면 전환이 실행될 수 있다.
     if (this.worldMap.isOpen) { this.drawMap(); return; }
-    if (this.codex.isOpen) return;
+    if (this.codex.isOpen || this.houseStyles.isOpen) return;
     const wasClear = this.population.cleared;
     this.updateGame(dt);
     if (!wasClear && this.population.cleared) {
@@ -754,7 +777,7 @@ export class Game {
     else if (mode === 'run') this.runFrame(s, dt);
     else if (mode === 'raid') this.raidFrame(s, dt);
     else if (mode === 'result') { this.followLead(dt); this.spectacle.idle(dt); }
-    if (this.finale || this.raidOrder) return;
+    if (this.finale || this.raidOrder || this.houseStyles.isOpen) return;
     this.yardTally.tick(dt, this.stowed.length > 0);
     this.stowedFrame(dt);
     this.companionRunsFrame(dt);
@@ -859,7 +882,6 @@ export class Game {
   }
 
   private applyOptions(): void {
-    void this.world.setHouseSkin(this.options.houseSkin);
     this.rig.userShake = this.options.shake;
     this.audio.setVolume(this.options.volume, this.options.music, this.options.ambience, this.options.uiVolume);
     saveOptions(this.kv, this.options);
@@ -926,6 +948,11 @@ export class Game {
 
   private save(): void {
     this.reportAchievements();
+    const goals = houseGoals(this.progress, this.data);
+    for (const skin of Object.keys(goals) as HouseSkin[]) {
+      if (goals[skin].unlocked && !this.houseGoals[skin].unlocked) this.newHouses.push(skin);
+    }
+    this.houseGoals = goals;
     const found = syncJournal(this.progress, this.data);
     if (found.length) this.hud.relic(found[found.length - 1]);
     this.worldSaveTimer = 0;
@@ -984,6 +1011,18 @@ export class Game {
     this.pitch = clampPitch(this.pitch + s.pitch, b.camera);
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
     const moving = this.walkFrame(s, dt);
+    if (!this.raidHeld && !this.input.isSuspended && !this.flow.charging && !s.charging
+        && !s.firePressed && !s.fireReleased && this.houseDoor.enter(this.x, this.y, b)) {
+      this.clearLock();
+      this.stepX = this.stepY = 0;
+      this.pauseYard();
+      this.newHouses.length = 0;
+      this.houseStyles.open(this.options.houseSkin, this.houseGoals);
+      return;
+    }
+    if (this.newHouses.length && !this.hud.toastActive && !this.flow.charging && !this.raidHeld) {
+      this.hud.toast(tr('House style unlocked · {0}', tr(HOUSE_SKINS[this.newHouses.shift()!])), 4);
+    }
     this.population.step(dt, this.progress.demonLordDefeated);
     this.visitors.step(dt, this.x, this.y, this.aim, s.charging, this.companionSim.loafing);
     this.worldSaveTimer += dt;
@@ -1307,12 +1346,13 @@ export class Game {
    * 성직자의 축복 한 번: target을 세기 k로. 받은 영웅에게 빛 구슬이 날아가고 능력치가 바로 바뀐다.
    * 받은 영웅이 없으면(고용한 동료가 없다) false.
    */
-  private blessHero(target: ClassId | null, k: number): boolean {
+  private blessHero(target: ClassId | null, k: number, manual = false): boolean {
     if (!target) return false;
-    const given = this.blessings.bless(target, k, this.stats);
+    const given = this.blessings.bless(target, k, this.stats, manual);
     if (!given.length) return false;
     this.party.blessPose('priest', target);
-    this.blessingFx.cast('priest', given);
+    const guardian = manual && k >= 1 ? this.stats.union.spiritLevels?.priest : undefined;
+    this.blessingFx.cast('priest', given, guardian);
     this.audio.play('sanctuary', .3, 1.24);
     this.refreshBlessing();
     return true;
@@ -1331,7 +1371,7 @@ export class Game {
         if (facing > best) { best = facing; target = h.cls; }
       }
     }
-    if (!this.blessHero(target, k)) this.audio.play('denied', .35);
+    if (!this.blessHero(target, k, !auto)) this.audio.play('denied', .35);
   }
 
   /** 동료 성직자가 주인공 곁에 닿으면(오래 걸리면 그 자리에서) 축복한다. */
@@ -1520,9 +1560,14 @@ export class Game {
     this.maxStepsInFrame = Math.max(this.maxStepsInFrame, n);
     this.maxRunScale = Math.max(this.maxRunScale, r.scale);
     const step = this.stepper.step;
+    // 고정 틱 여러 번이 같은 화면을 공유하므로 실제 발동한 순간에 한 번만 조회한다.
+    let screen: (() => Monster[]) | undefined = () => {
+      screen = undefined;
+      return this.view.screenTargets();
+    };
     // 이벤트는 만들어진 그 단계에서 곧바로 화면에 넘긴다(다음 판의 같은 번호 몬스터에 늦게 닿지 않게)
     for (let i = 0; i < n && !sim.finished; i++) {
-      for (const e of sim.step(step)) this.onSimEvent(r, e);
+      for (const e of sim.step(step, screen)) this.onSimEvent(r, e);
     }
     if (follow && n) this.checkWonders(r);
     const speed = r.stats.flightSpeed * r.scale;
@@ -2748,6 +2793,7 @@ export class Game {
     this.resetBow = false;
     this.goldRate.reset();
     this.blessings.clear();
+    this.blessingFx.clear();
     this.endPriestVisit();
     delete this.progress.codexSeen;
     delete this.progress.codexRead;
@@ -2755,6 +2801,11 @@ export class Game {
     this.clearLock();
     Object.assign(this.progress, fresh);
     if (this.opts.fullTest) this.prepareFullTest();
+    this.houseGoals = houseGoals(this.progress, this.data);
+    this.newHouses.length = 0;
+    this.options.houseSkin = 'original';
+    saveOptions(this.kv, this.options);
+    void this.world.setHouseSkin('original');
     this.fog = loadFog('', this.data);
     this.trail = new TrailReveal();
     this.fresh.clear();
@@ -2831,6 +2882,11 @@ export class Game {
   private toggleCodex(): void {
     if (this.codex.isOpen) { this.closeCodex(); return; }
     if (this.title || this.flow.mode !== 'yard' || this.worldMap.isOpen || this.input.isSuspended) return;
+    this.pauseYard();
+    this.codex.open(this.progress);
+  }
+
+  private pauseYard(): void {
     this.input.suspend();
     this.input.releasePointer();
     this.doubleTap.clear();
@@ -2838,7 +2894,6 @@ export class Game {
     this.charge = this.zoom = 0;
     this.viewBearing = this.aim;
     this.sounds.frame(0, 0, true);
-    this.codex.open(this.progress);
     this.audio.play('tap', .36);
   }
 
@@ -2950,6 +3005,10 @@ export class Game {
   debugFire(bearing: number, ratio: number, pitch = 0): boolean {
     if (this.flow.mode !== 'yard') return false;
     this.aim = normBearing(bearing);
+    if (this.stats.main === 'priest' && !this.pick.joined.length) {
+      this.priestShot(this.aim, ratio, false);
+      return true;
+    }
     this.pitch = clampPitch(pitch, this.data.balance.camera);
     const fired = firedPitch(this.pitch, this.data.balance.camera);      // 실제 발사와 같은 수평 보정
     this.startRun({ ox: this.x, oy: this.y, bearing: this.aim, chargeRatio: Math.min(1, Math.max(0, ratio)), pitch: fired });

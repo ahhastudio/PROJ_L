@@ -227,12 +227,12 @@ body .tree-labels .tree-name { margin:3px 0; line-height:1.04; color:inherit; fo
   display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px; align-items:center;
   font-size:15px; font-weight:850; min-width:0;
 }
-:is(.language-control, .house-control) select {
+.language-control select {
   font:inherit; min-width:0; width:100%; color:#291b21; background:#ffce48;
   min-height:40px; padding:4px 6px; border:2px solid #291b21; border-radius:8px;
   box-shadow:1px 2px #291b21; cursor:pointer;
 }
-:is(.language-control, .house-control) select:focus-visible { outline:3px solid #27758c; outline-offset:1px; }
+.language-control select:focus-visible { outline:3px solid #27758c; outline-offset:1px; }
 .tree-volume label span { white-space:normal; overflow-wrap:anywhere; }
 body .tree-top:has(.tree-options:not([hidden])) + .tree-volume {
   max-height:calc(100dvh - 80px - env(safe-area-inset-top)); overflow-y:auto;
@@ -240,14 +240,4 @@ body .tree-top:has(.tree-options:not([hidden])) + .tree-volume {
 @media (max-width:360px) {
   .language-control { font-size:13px; gap:4px; }
 
-}
-.house-control {
-  display:grid; grid-template-columns: min(29%, 92px) minmax(0,1fr); gap:4px 10px;
-  align-items:center; font-size:15px; font-weight:850; white-space:normal; min-width:0;
-}
-.house-control select { font-size:14px; }
-.house-thumbnail {
-  grid-row:span 2; align-self:center; width:100%; box-sizing:border-box; aspect-ratio:1; border:2px solid #291b21;
-  border-radius:var(--wob); background:#a9dbdd url('./title/homes.webp') no-repeat;
-  background-size:900% auto; box-shadow:1px 2px #291b21;
 }

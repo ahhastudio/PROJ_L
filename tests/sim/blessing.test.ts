@@ -14,11 +14,11 @@ const all = (): PartyStats => {
 };
 
 describe('축복 배율', () => {
-  it('세기 0이면 그대로, 1이면 최대 배율', () => {
+  it('세기 0이면 그대로, 1이면 일반 축복, 2이면 수동 완충', () => {
     expect(blessMult(1.3, 0)).toBe(1);
     expect(blessMult(1.3, 1)).toBeCloseTo(1.3);
     expect(blessMult(1.3, .5)).toBeCloseTo(1.15);
-    expect(blessMult(1.3, 2)).toBeCloseTo(1.3);
+    expect(blessMult(1.3, 2)).toBeCloseTo(1.6);
   });
 });
 
@@ -134,5 +134,48 @@ describe('성직자 동료와 합동기', () => {
       expect(unionPower(spec, blessStats(s, { sword: k }), 1, D.balance)).toBeCloseTo(unionPower(spec, s, 1, D.balance));
     }
     expect(unionPower(spec, s, 1, D.balance)).toBeCloseTo(unionPower(solo, s, 1, D.balance) * s.bless!.power);
+  });
+});
+
+describe('성직자 수동 완충과 현무', () => {
+  it('증가분만 두 배로 적용하고 동료 축복과 99% 충전을 구분한다', () => {
+    const base = all();
+    for (const [manual, ratio, k] of [[true, 1, 2], [true, .99, .99], [false, 1, 1]] as const) {
+      const g = new Blessings();
+      expect(g.bless('sword', ratio, base, manual)).toEqual(['sword']);
+      const s = g.apply(base);
+      expect(s.sword.power / base.sword.power).toBeCloseTo(1 + .3*k);
+      expect(s.haste!.sword).toBeCloseTo(1 + .15*k);
+      expect(s.sword.halfWidth / base.sword.halfWidth).toBeCloseTo(1 + .15*k);
+      expect(g.remaining().sword).toBe(12);
+      expect(raidBlessing(s).sword.power).toBeCloseTo(base.sword.power * 1.3);
+    }
+  });
+
+  it('각성 전에는 공유 비율을 사용하고, 완충을 약한 축복으로 연장하지 않는다', () => {
+    const s = all(), g = new Blessings();
+    s.bless!.share = .3;
+    s.union.spiritLevels = { priest: 4 };
+    g.bless('sword', 1, s, true);
+    expect(g.strengths()).toEqual({ sword: 2, archer: .6, mage: .6 });
+    g.step(3);
+    g.bless('sword', .5, s, true);
+    expect(g.remaining().sword).toBe(9);
+  });
+
+  it('각성해도 수동 완충 때만 전원에게 주고, 성직자와 정리 중인 동료는 제외한다', () => {
+    const s = all();
+    s.union.beasts = ['priest'];
+    for (const [ratio, manual] of [[1, false], [.99, true]] as const) {
+      expect(new Blessings().bless('archer', ratio, s, manual)).toEqual(['archer']);
+    }
+    const g = new Blessings();
+    g.bless('archer', 1, s, true);
+    expect(g.strengths()).toEqual({ sword: 2, archer: 2, mage: 2 });
+    g.clear();
+    s.active = ['priest', 'archer', 'mage'];
+    expect(g.bless('archer', 1, s, true)).toEqual(['archer', 'mage']);
+    g.step(12);
+    expect(g.strengths()).toEqual({});
   });
 });

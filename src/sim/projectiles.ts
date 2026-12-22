@@ -9,12 +9,49 @@ import type { Attacker, Balance, ClassId, Launch, Monster, PartyStats, ProjEndRe
 
 /** 칼날·화살이 힘을 아끼는 비율의 상한. 1 이상이면 힘이 줄지 않아 끝없이 관통한다. */
 const KEEP_CAP = 0.95;
+const ARC_RANGE = 6;
+
+/** 청룡은 1·3·5레벨에 연쇄 대상이 하나씩 늘어난다. */
+export function azureHops(stats: PartyStats): number {
+  return stats.main === 'archer' ? Math.ceil((stats.union.spiritLevels?.archer ?? 0) / 2) : 0;
+}
+
+export function azureReach(stats: PartyStats): number {
+  return azureHops(stats) * ARC_RANGE;
+}
+
+/** 관통 경로 밖의 일반 적만 감전시킨다. 연쇄로 화살의 힘을 소모하거나 유물을 재발동하지 않는다. */
+function chainFrom(p: Projectile, hit: Monster, near: Monster[], stats: PartyStats, out: SimEvent[]): void {
+  const chain = p.azure;
+  if (!chain || p.extra || hit.d < chain.next || isSpecial(hit)) return;
+  let source = hit;
+  const struck: Monster[] = [];
+  for (let i = 0; i < chain.hops; i++) {
+    let best: Monster | undefined;
+    let distance = ARC_RANGE ** 2;
+    for (const m of near) {
+      if (!m.alive || m.queued || Math.abs(m.x - p.x) <= (p.width ?? 0) + m.radius) continue;
+      const d = (m.x - source.x) ** 2 + (m.d - source.d) ** 2;
+      if (d > distance || struck.includes(m) || isSpecial(m) || m.type === 'chest' || m.type === 'miniboss') continue;
+      best = m;
+      distance = d;
+    }
+    if (!best) break;
+    chain.next = hit.d + 8;
+    out.push({ type: 'relic', kind: 'arc', wx: source.wx, wy: source.wy, tx: best.wx, ty: best.wy, radius: 1 });
+    best.hp -= p.power * .25 * .8 ** i;
+    if (best.hp <= 0) killMonster(best, 'archer', stats, out);
+    struck.push(best);
+    source = best;
+  }
+}
 
 /** 기술 하나. union이 있으면 그 조합의 합동기(cls는 'union'). */
 export function createProjectile(
   id: number, cls: ShotClass, launch: Launch,
-  stats: PartyStats, b: Balance, startD: number, union?: UnionSpec,
+  stats: PartyStats, b: Balance, startD: number, union?: UnionSpec, mode: 'field' | 'raid' = 'field',
 ): Projectile {
+  const hops = mode === 'field' && cls === 'archer' && launch.chargeRatio >= 1 ? azureHops(stats) : 0;
   const draw = (cls === 'sword' || cls === 'archer') && launch.chargeRatio >= 1 ? 1 + (stats[cls].draw ?? 0) : 1;
   const power = draw * (union ? unionPower(union, stats, launch.chargeRatio, b) : stats[cls as ClassId].power * chargeMult(launch.chargeRatio, b)) * (launch.boost ?? 1);
   // 직선 탄도: 아래로 쏘면 땅(높이 0), 위로 쏘면 천장에 닿는 거리에서 끝난다. 수평이면 끝이 없다.
@@ -30,6 +67,7 @@ export function createProjectile(
     id, cls, d: startD, x: 0, seed: launch.shotNo ?? id,
     ox: launch.ox, oy: launch.oy, bearing: launch.bearing,
     power, full: power,
+    azure: hops ? { hops, next: 0 } : undefined,
     skipUntilD: 0,
     alive: true,
     h0, slope, endD, endReason,
@@ -298,6 +336,7 @@ function stepShot(
     out.push({ type: 'hit', projId: p.id, monsterId: m.id, damage, critical: critical || undefined });
     if (m.hp <= 0) {
       killMonster(m, p.cls, stats, out);
+      if (p.azure && p.power > 0) chainFrom(p, m, monsters, stats, out);
       if (move?.grow) {
         const more = Math.min(move.grow.perKill, move.grow.max - (p.grown ?? 0));
         p.grown = (p.grown ?? 0) + more;
