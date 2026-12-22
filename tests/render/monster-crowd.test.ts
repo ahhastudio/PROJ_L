@@ -82,3 +82,18 @@ it('마당이 커지면 기존 배우를 재등록하지 않고 새 손님도 �
   view.update(0, 0, .1);
   expect(mesh.visible).toBe(false);
 });
+
+it('각성 판정은 카메라 안의 배우와 무리를 함께 읽고 화면 밖과 숨겨진 적은 뺀다', () => {
+  const stage = stageForTest();
+  const view = new MonsterView(stage, GAME_DATA, undefined, 1);
+  const front = monster(0, 2010), crowd = monster(1, 2100), behind = monster(2, 1990);
+  const side = { ...monster(3, 2020), wx: 32 };
+  view.setRun([front, crowd, behind, side]);
+  view.update(0, 2000, .01);
+  expect(view.screenTargets()).toEqual([front, crowd]);
+  stage.camera.rotation.y = Math.PI;
+  view.update(0, 2000, .01);
+  expect(view.screenTargets()).toEqual([behind]);
+  view.setHidden(true);
+  expect(view.screenTargets()).toEqual([]);
+});

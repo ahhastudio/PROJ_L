@@ -313,3 +313,85 @@ describe('영웅별 기술', () => {
     expect(target.hp).toBeCloseTo(.73 * full);
   });
 });
+
+describe('청룡의 연쇄 번개', () => {
+  function arrow(level: number, chargeRatio = 1) {
+    const s = mkStats({ main: 'archer', active: ['archer'] });
+    s.union.spiritLevels = { archer: level };
+    const m = (d: number, x: number, hp = 1) => mk(d, hp, { x, wx: x, wy: d });
+    const enemies = [m(10, 0), m(10, 4), m(10, 8), m(10, 12), m(11, 0), m(11, -4)];
+    enemies.forEach((v, i) => { v.id = i; });
+    const run = new RunSim(data, s, enemies, { ...FULL, chargeRatio });
+    return { enemies, run };
+  }
+  it.each([[0, 0], [1, 1], [2, 1], [3, 2], [4, 2], [5, 3]])('Lv %i에서 옆으로 %i명까지 전이한다', (level, count) => {
+    const { enemies, run } = arrow(level);
+    const events = run.step(.012);
+    expect(events.filter(e => e.type === 'relic' && e.kind === 'arc')).toHaveLength(count);
+    expect(events.filter(e => e.type === 'kill')).toHaveLength(2 + count);
+    expect(enemies[4].alive).toBe(false);
+    expect(enemies[5].alive).toBe(true);
+    expect(run.projectiles[0].power).toBeCloseTo(119);
+  });
+  it('미완충이나 관통 실패에는 발동하지 않고 특수 대상은 건드리지 않는다', () => {
+    for (const mode of ['partial', 'blocked', 'protected']) {
+      const { enemies, run } = arrow(5, mode === 'partial' ? .99 : 1);
+      if (mode === 'blocked') enemies[0].hp = 500;
+      if (mode === 'protected') { enemies[1].type = 'chest'; enemies[5].boss = true; }
+      expect(run.step(.012).some(e => e.type === 'relic' && e.kind === 'arc')).toBe(false);
+      expect(enemies[1].alive).toBe(true);
+    }
+  });
+});
+
+describe('5레벨 신수의 화면 전체 처치', () => {
+  const awakened = (main: ClassId) => mkStats({
+    main, active: [main], union: { power: 1, cooldownMult: 1, beasts: [main] },
+  });
+
+  it.each(['sword', 'archer', 'mage'] as const)('%s의 단독 완충이 화면 안 일반 적만 처치하고 골드를 한 번 정산한다', cls => {
+    const direct = mk(10, 1, { id: 0 });
+    const side = mk(25, 1e12, { id: 1, x: 23, wx: 23, wy: 25 });
+    const outside = mk(27, 1, { id: 2, x: -35 });
+    const distant = mk(125, 1e12, { id: 0, x: 90, wx: 90, wy: 125 });
+    const special = ['demonLord', 'gatekeeper', 'barrier', 'chest', 'miniboss', 'portal', 'humanCastle']
+      .map(type => mk(30, 1, { type }));
+    special.push(mk(30, 1, { key: 'wonder:dragon' }), mk(30, 1, { boss: true }));
+    const sim = new RunSim(data, awakened(cls), [direct, side, outside], FULL);
+    const added: Monster[] = [];
+    sim.onMore = next => added.push(...next);
+    const screen = () => [direct, side, side, distant, ...special];
+    const out = sim.step(.012, screen);
+    expect(out.filter(e => e.type === 'sweep')).toHaveLength(1);
+    expect(out.filter(e => e.type === 'kill').map(e => e.monsterId)).toEqual([0, 1, 3]);
+    expect(added).toEqual([sim.monsters[3]]);
+    expect(added[0].key).toBe(distant.key);
+    expect(distant.id).toBe(0);
+    expect(distant.alive || side.alive).toBe(false);
+    expect(special.every(m => m.alive) && outside.alive).toBe(true);
+    sim.step(.001, screen);
+    expect(sim.result()).toMatchObject({ kills: 3, gold: 9, specialGold: 0 });
+  });
+
+  it('각성 전·동료 자동 공격·미완충·합동기에는 화면을 지우지 않는다', () => {
+    for (const mode of ['young', 'auto', 'partial', 'team']) {
+      const s = awakened('sword');
+      if (mode === 'young') { s.union.beasts = []; s.union.spiritLevels = { sword: 4 }; }
+      const sim = new RunSim(data, s, [], { ...FULL, auto: mode === 'auto', chargeRatio: mode === 'partial' ? .99 : 1 },
+        mode === 'team' ? ['sword', 'archer'] : []);
+      sim.step(.012, () => { throw Error('unexpected sweep'); });
+    }
+  });
+
+  it('백호는 이동 중, 청룡은 명중 시, 주작은 폭발 시 발동한다', () => {
+    for (const cls of ['sword', 'archer', 'mage'] as const) {
+      const sim = new RunSim(data, awakened(cls), [mk(20, 1, { id: 0 })], FULL);
+      const side = mk(10, 1, { x: 30 });
+      sim.step(.01, () => [side]);
+      expect(side.alive).toBe(cls !== 'sword');
+      const next = mk(20, 1, { x: 40 });
+      sim.step(.011, () => [next]);
+      expect(next.alive).toBe(false);
+    }
+  });
+});

@@ -1,5 +1,5 @@
 import { ART_LEVELS, POWER_ART } from '../attack-evolution';
-import { houseControl, languageControl } from './language';
+import { languageControl } from './language';
 import { tr, bindAria, bindText } from '../i18n';
 // 스킬트리 화면. 규칙(가격·구매 가능)은 src/sim/progress.ts가 정하고, 여기서는 배치·분류·표시·조작만 한다.
 // 순수 함수(layoutNodes, classifyNode, describeEffects, formatCost, clampView 등)와 DOM 없는 TreeModel은 단위 테스트 대상이고,
@@ -469,7 +469,7 @@ export class TreeScreen {
   private openedAt = 0;
   private readonly confirmBox: HTMLElement | null = null;
   private readonly onKey = (e: KeyboardEvent): void => {
-    if (e.code === 'Space' && e.target instanceof Element && e.target.closest('.language-control, .house-control')) return;
+    if (e.code === 'Space' && e.target instanceof Element && e.target.closest('.language-control')) return;
     const confirming = this.confirmBox !== null && !this.confirmBox.hidden;
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -585,7 +585,7 @@ export class TreeScreen {
       panel.append(languageControl(settings, () => {
         o.onSettings?.();
         this.refresh();
-      }), houseControl(settings, () => o.onSettings?.()));
+      }));
       for (const k of SLIDERS) {
         const label = el('label', '');
         const name = el('span', '');

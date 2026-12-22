@@ -609,7 +609,7 @@ export class Hud {
 
   /** 일반 발사와 방어 결산은 마당의 입력을 막지 않고 사라진다. */
   report(label: string, kills: number, gold: number, kind: 'field' | 'win' | 'loss'): void {
-    if (kind === 'field' && this.toastEl.classList.contains('on')) return;
+    if (kind === 'field' && this.toastActive) return;
     this.toast('', kind === 'field' ? 1.7 : 3.2);
     this.toastEl.classList.add('combat-summary', kind);
     const head = el('strong', '', this.toastEl);
@@ -618,6 +618,8 @@ export class Hud {
     el('i', 'hud-coin', this.toastEl);
     el('b', '', this.toastEl).textContent = '+' + formatNumber(gold);
   }
+
+  get toastActive(): boolean { return this.toastEl.classList.contains('on'); }
 
   /** 화면 가운데 위쪽에 잠깐 뜨는 알림. 새 알림이 오면 바꿔 단다. */
   toast(text: string, seconds = 2.6): void {

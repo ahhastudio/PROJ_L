@@ -73,6 +73,9 @@ void main() {
 const FRAGMENT = `
 #include <common>
 #include <logdepthbuf_pars_fragment>
+#ifdef BLESSING
+uniform float uOpacity;
+#endif
 uniform float uFlight; uniform float uSweep; uniform float uLevel; uniform vec3 uEye; uniform vec3 uBody; uniform vec3 uAccent; uniform vec3 uGlow; uniform float uLight; uniform float uTime; uniform float uHull;
 varying float vAccent; varying vec3 vN; varying vec3 vView; varying vec3 vP;
 float n3(vec3 p) { return fract(sin(dot(floor(p), vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
@@ -125,8 +128,32 @@ void main() {
     }
   }
   gl_FragColor = vec4(c, 1.0);
+  #ifdef BLESSING
+    gl_FragColor.rgb += vec3(.04,.58,.49) * rim;
+    gl_FragColor.a = uOpacity * (.78 + .22 * rim);
+  #endif
   #include <colorspace_fragment>
 }`;
+
+/** 합동기와 같은 등껍질·걸음·성장 단계를 사용하는 축복의 환영. */
+export function tortoiseSpirit() {
+  const geometry = bakedProp('tortoise');
+  if (!geometry) return null;
+  const look = BEASTS.priest;
+  const material = new THREE.ShaderMaterial({
+    defines: { BLESSING: 1 }, transparent: true,
+    vertexShader: VERTEX(look.move, look.kind), fragmentShader: FRAGMENT,
+    uniforms: {
+      uBody: { value: new THREE.Color(look.body) }, uAccent: { value: new THREE.Color(look.accent) },
+      uGlow: { value: new THREE.Color(0x67ffeb) }, uEye: { value: new THREE.Color(0x19ffb4) },
+      uLevel: { value: 5 }, uOpacity: { value: 0 }, uFlight: { value: .85 }, uSweep: { value: 0 },
+      uTime: { value: 0 }, uLight: { value: 0 }, uExpand: { value: 0 }, uHull: { value: 0 },
+    },
+  });
+  const body = new THREE.Mesh(geometry, material);
+  body.renderOrder = 3;
+  return body;
+}
 
 /** 홀로 비출 때, 다 같이 달릴 때, 나선을 이끌 때의 몸 크기. */
 const SOLO_SCALE = 1.5, FLY_SCALE = 0.62;

@@ -800,7 +800,7 @@ export class RaidSim {
   }
 
   private launch(cls: ShotClass, launch: Launch, stats: PartyStats, out: SimEvent[], union?: UnionSpec): Projectile {
-    const p = createProjectile(this.nextProjId++, cls, launch, stats, this.shotBalance, 0, union);
+    const p = createProjectile(this.nextProjId++, cls, launch, stats, this.shotBalance, 0, union, 'raid');
     this.projectiles.push(p);
     out.push({ type: 'launch', cls, projId: p.id });
     return p;

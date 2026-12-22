@@ -33,7 +33,8 @@ import { CLASS_ORDER } from './sim/types';
 import type { ClassId, Monster, PartyStats, Projectile, SimEvent } from './sim/types';
 import { Party } from './render/actors';
 import { createActor, preloadAssets } from './render/assets';
-import { preloadProps } from './render/prop-assets';
+import { preloadHomes, preloadProps } from './render/prop-assets';
+import { loadOptions } from './options';
 import { CameraRig } from './render/camera';
 import { Effects } from './render/effects';
 import { MonsterView } from './render/monster-view';
@@ -648,9 +649,6 @@ async function startGame(params: URLSearchParams): Promise<void> {
   }
   const { Game } = await import('./game');
   const { playUnionShow, showStorage } = await import('./union-show');
-  const [assets] = await Promise.all([preloadAssets(), preloadProps()]);
-  // 몬스터 모델까지 기다린다(너무 늦으면 도형으로 시작한다). 도중에 들어오면 멈칫하고 모습도 섞인다
-  await Promise.race([assets.background, new Promise((r) => setTimeout(r, MONSTER_WAIT_MS))]);
   const touch = params.get('touch') === '1' || window.matchMedia?.('(pointer: coarse)').matches === true;
   const dev = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV === true;
   const goldTest = !show && debug.includes('gold');
@@ -660,9 +658,16 @@ async function startGame(params: URLSearchParams): Promise<void> {
   const place = params.get('place');
   const floodPlace = place === '0' ? 0 : Math.min(5, Math.max(1, Math.floor(Number(place) || 1)));
   const sandbox = goldTest || fullTest || !!flood;
-  const kv = openingPreview ? temporaryStorage() : show || raidPreview ? showStorage() : storage();
+  const source = openingPreview ? temporaryStorage() : show || raidPreview ? showStorage() : storage();
+  const kv = flood ? temporaryStorage() : sandbox ? temporaryStorage(source) : source;
+  // 저장된 외장은 첫 렌더링 전에 준비한다. 기본 집은 선택창에서 필요할 때만 추가 모델을 받는다.
+  const [assets] = await Promise.all([
+    preloadAssets(), preloadProps(), loadOptions(kv).houseSkin !== 'original' ? preloadHomes() : undefined,
+  ]);
+  // 몬스터 모델까지 기다린다(너무 늦으면 도형으로 시작한다). 도중에 들어오면 멈칫하고 모습도 섞인다
+  await Promise.race([assets.background, new Promise((r) => setTimeout(r, MONSTER_WAIT_MS))]);
   const game = new Game(
-    document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, flood ? temporaryStorage() : sandbox ? temporaryStorage(kv) : kv,
+    document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, kv,
     { touch, raidPreview, openingPreview, fullTest, flood,
       onAchievements: show || raidPreview || openingPreview || debug.length || params.has('shot') ? undefined
         : ids => window.dispatchEvent(new CustomEvent('lazyhero:achievements', { detail: ids })),

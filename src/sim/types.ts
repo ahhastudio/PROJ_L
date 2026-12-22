@@ -287,7 +287,7 @@ export interface PartyStats {
   bless?: BlessStats;
   /** 축복받은 영웅의 공격 속도 배율(동료 공격 간격을 나눈다). 없으면 1. */
   haste?: Partial<Record<ClassId, number>>;
-  /** 지금 축복받은 영웅과 세기(0~1). 화면 표시용. */
+  /** 지금 축복받은 영웅과 세기(수동 완충 시 2). */
   blessed?: Partial<Record<ClassId, number>>;
   /**
    * spirits는 전투에 나오는 정령 전부, beasts는 마왕의 봉인을 풀 수 있는 성체만.
@@ -343,6 +343,8 @@ export interface Monster {
 }
 /** d·x는 발사 기준 좌표. ox·oy·bearing은 그 좌표계(발사 지점과 방위). */
 export interface Projectile {
+  /** 들판에서 완충한 청룡 화살만 갖는 연쇄 횟수와 다음 발동 거리. */
+  azure?: { hops: number; next: number };
   extra?: 'moon' | 'echo';
   /** 한 발에서 갈라진 판정이 공유하는 화면상의 기술 ID. */
   visualId?: number;
@@ -382,6 +384,7 @@ export type RelicCue = {
 };
 export type SimEvent =
   | RelicCue
+  | { type: 'sweep'; cls: 'sword' | 'archer' | 'mage'; wx: number; wy: number; targets: { wx: number; wy: number }[] }
   | { type: 'launch'; cls: Attacker; projId: number }
   | { type: 'sanctuary'; reach: number }
   | { type: 'hit'; projId: number; monsterId: number; damage: number; critical?: boolean }

@@ -58,6 +58,19 @@ export function startPose(b: Balance): { wx: number; wy: number; bearing: number
   return { wx: 0, wy: b.yardRadius - 2.5, bearing: 0 };
 }
 
+/** 집 북쪽 현관. 닫은 자리에서 다시 열리지 않게 입장보다 넓은 범위를 벗어나야 한다. */
+export class HouseDoor {
+  private latched = false;
+
+  enter(wx: number, wy: number, b: Balance): boolean {
+    const distance = Math.hypot(wx, wy - (b.houseRadius + HERO_MARGIN));
+    if (distance > 2.3) this.latched = false;
+    if (this.latched || distance > 1.4) return false;
+    this.latched = true;
+    return true;
+  }
+}
+
 /** 용사 자리를 마당 안(울타리·집에서 HERO_MARGIN 떨어진 곳)으로. */
 export function clampHero(wx: number, wy: number, b: Balance): { wx: number; wy: number } {
   return clampToYard(wx, wy, { ...b, yardRadius: b.yardRadius - HERO_MARGIN, houseRadius: b.houseRadius + HERO_MARGIN });
