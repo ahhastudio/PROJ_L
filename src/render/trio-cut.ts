@@ -16,6 +16,9 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
   float swapSides = smoothstep(.235,.405,t);
   float lead = smoothstep(beat.y+.01,beat.z,t);
   float finish = smoothstep(beat.z,.946,t);
+  // 마지막 차례의 고조: 번쩍일 때까지 얼굴로 점점 빠르게 파고들고 떨림도 함께 커진다
+  float build = pow(clamp((t-beat.y-.08)/(.93-beat.y-.08),0.,1.),1.7);
+  float beatTick = floor(cutSeconds()*24.);
   vec2 focus = vec2(0.);
   float grain = 1./min(uRes.x,uRes.y);
   vec2 eye = vec2(.25*width*(1.-lead),.115+.17*tall);
@@ -39,7 +42,7 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
   float near = exp2(mix(log2(swell*(1.+.3*wide)),log2(HUG_FLAME/uHugSpan),uHug));
   vec2 root = mix(vec2(eye.x*1.2+mix(-width*.55,.48*width,swapSides)*(1.-lead),-.16),vec2(0.),uHug);
   c = blaze(c,p,root-vec2(0.,1.29*near),near*(1.+.25*(1.-uHug)),5.*near,1.02+.22*finish,0.,hot,warm,deep,ink);
-  c = mix(c,mix(hot,dye+.12,step(.7,seed)),dash*step(.4,seed)*smoothstep(.2,.8,r)*(1.-uHug));
+  c = mix(c,mix(hot,dye+.12,step(.7,seed)),dash*step(.4-.34*build,seed)*smoothstep(.2-.06*build,.8-.34*build,r)*(1.-uHug));
 
   // 세 영웅이 이미 달려오는 한 줄. 뒷사람부터 그려 앞사람이 비켜날 때 다음 얼굴이 드러난다.
   for (int i=2;i>=0;i--) {
@@ -65,8 +68,12 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
       // 지팡이는 머리 위로 높이 솟는다. 기가 모이는 끝까지 보이게 한 걸음 물러나 낮춰 잡는다
       float staff = uCutClasses[2] == 2. ? 1.3 : step(1.5,uCutClasses[2]);
       face = mix(face,vec2(0.,.018+.104*tall-staff*(.2-.13*tall)),lead);
-      scale = size*(.55+.19*next+(.16-.2*staff)*lead+.22*drive+.14*finish);
+      scale = size*(.55+.19*next+(.16-.2*staff)*lead+.22*drive+.14*finish+(.34-.12*staff)*build);
+      face.y -= .06*build;
     }
+    // 기를 쏘기 직전과 받는 동안에는 몸이 부들부들 떤다
+    float shiver = (i==2 ? .4*drive+1.1*build : smoothstep(-.12,.0,phase)*(1.-pass))*(1.-uHug);
+    face += (vec2(hash(beatTick+float(i)*9.1),hash(beatTick*1.7+float(i)*4.3))-.5)*.017*shiver;
     float bank = sin(pass*3.14159);
     face += vec2(side*pass*(.55*max(1.,aspect)+.74),.128*bank-.16*pass);
     scale *= 1.+.23*bank;
@@ -94,7 +101,7 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
       palm = .5*(uSquadHands[i].xy+uSquadHands[i].zw);
       depth = min(uPalmDepth[i].x,uPalmDepth[i].y);
     }
-    c = portrait(c,tile+vec2(.5,.5+.05*(i==uLead ? 1.-uHug : 1.)/growOf(i)),float(i),col,1.,palm,depth,col,drive*(1.-pass));
+    c = portrait(c,tile+vec2(.5,.5+.05*(i==uLead ? 1.-uHug : 1.)/growOf(i)),float(i),col,1.,palm,depth,col,drive*(1.-pass)*(i==2 ? 1.+.7*build : 1.));
 
     // 내지른 손에서 기가 터져 나간다.
     if (i<2) {
@@ -116,7 +123,7 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
     float x = side*q.x;
     float tip = (.31+.22*wide)*(1.-lead);
     // 화면 밖에서 완만하게 내려와 무기에 닿는다. 가까운 바깥쪽이 굵다
-    vec4 ki = kiStream(x-max(.015,tip),q.y-.05*x-.1*x*x,.022+.05*max(0.,x),uCutCol[i],trail,cutSeconds(),float(i)*7.,grain);
+    vec4 ki = kiStream(x-max(.015,tip),q.y-.05*x-.1*x*x,(.022+.05*max(0.,x))*(1.+.35*build+(.5+.5*build)*smoothstep(.55,1.,sin(x*11.+cutSeconds()*24.+float(i)*1.6))),uCutCol[i],trail,cutSeconds(),float(i)*7.,grain);
     c = c*(1.-ki.a)+ki.rgb;
   }
   return inkBreak(c,q,finish,uCutCol[2]);

@@ -22,9 +22,9 @@ import { NumberPops } from './effect-numbers';
 import type { BeastPack } from './beasts';
 import { SpiritFusion } from './spirit-fusion';
 import { frameGateApproach } from './castle-breach';
-import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE, SQUAD_RATE } from '../beast-phase';
+import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE, SQUAD_RATE, TEAM_RATE } from '../beast-phase';
 import { artStage, type ArtStage } from '../attack-evolution';
-import { MAKERS, setAttackArt, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, setAttackArt, animateRush, driveComet, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import { fxTime, makeBlast, makeBlastCrown, makeWake, shapeTexture, type FxShape } from './toon-fx';
@@ -149,6 +149,8 @@ export class Effects {
   private trailAt = -1;
   private firstContact = false;
   private tracking = false;
+  /** 날아가는 기술을 쫓아가며 보는 화면인가(합동기 포함) */
+  private following = false;
   private contactAt = -Infinity;
   accent?: (cls: ShotClass) => void;
   /** projId → 발사 좌표계. sync()에서 채운다(이벤트를 처리할 때 기술이 목록에 없어도 자리를 찾는다). */
@@ -554,7 +556,8 @@ export class Effects {
   /** 마당의 미리보기는 소품을 부수지 않는다. 추적 중에만 수평 비행 높이를 보정한다. */
   sync(projectiles: Projectile[], mode: 'normal' | 'yard' | 'follow' | 'raid' = 'normal'): void {
     const showOnly = mode === 'yard';
-    this.tracking = mode === 'follow' && !projectiles.some(p => p.union);
+    this.following = mode === 'follow';
+    this.tracking = this.following && !projectiles.some(p => p.union);
     let focused = false;
     const view = showOnly ? 1 : viewScale(this.flightSpeed);
     const seen = new Set<number>();
@@ -633,7 +636,8 @@ export class Effects {
         // 거대화 유물과 추적 확대가 겹쳐도 네 신수와 진행 방향이 화면에 남게 한다.
         const follow = v.body && v.beastList?.length
           ? THREE.MathUtils.smoothstep((v.age ?? Infinity) - beastSeconds(v.beastList.length), 0, .28) : 1;
-        const scale = (v.body || showOnly ? size : Math.sqrt(size)) * Math.sqrt(1 + (view - 1) * follow);
+        // 고유한 몸은 카메라가 멀어지는 만큼 더 키워 들판 한가운데에서도 작아 보이지 않는다.
+        const scale = (v.body || showOnly ? size : Math.sqrt(size)) * (1 + (view - 1) * follow) ** (v.body ? .74 : .5);
         v.group.scale.setScalar(scale * (1 + v.grown!));
       }
       if (isWave(p.cls)) setWaveScale(v, p.width ?? this.waveHalfWidth(p.cls), size, view, might);
@@ -893,8 +897,7 @@ export class Effects {
       }
       case 'sword_archer_mage':  // 폭탄이 튕길 때마다 크게
         this.boom(wx, wy, radius);
-        this.ring(wx, wy, 0.2, radius * 0.4, radius * 1.4, 0.6, 0xffb040);
-        this.blob(wx, wy, 2, radius * 0.2, radius * 0.55, 0.2, 0.38);
+        this.ring(wx, wy, 0.2, radius * 0.25, radius * .95, 0.42, 0xffb040);
         return;
       case 'sword_archer_priest': {  // 따르릉: 노란 소리 고리
         for (let i = 0; i < 3; i++) this.ring(wx, wy, 0.4 + i * 1.6, radius * 0.15, radius * (1 - i * 0.2), 0.6, i % 2 ? 0xff6a5a : 0xffe04a);
@@ -990,7 +993,7 @@ export class Effects {
     const t = fxTime.value = this.time;
     for (const v of this.visuals.values()) {
       if (v.age !== undefined && !this.holdBeasts) {
-        v.age += dt * (v.body ? 1.65 : SQUAD_RATE);
+        v.age += dt * (v.body ? TEAM_RATE : SQUAD_RATE);
       }
       this.animateVisual(v, t);
       if (v.cls === 'union' && v.wx !== undefined) this.unionRush(v, dt);
@@ -1057,6 +1060,7 @@ export class Effects {
       }
       if (v.beasts && this.holdBeasts) v.beasts.group.visible = false;
       animateRush(v, t, ph.twist, width, !v.body);
+      driveComet(v, ph.twist, this.following && !this.holdBeasts, t);
       driveRays(v, this.holdBeasts ? 0 : ph.light, ph.twist);
     } else if (v.cls === 'mage') {
       v.anim[0].scale.setScalar(1.23 + Math.sin(t * 13) * .048);

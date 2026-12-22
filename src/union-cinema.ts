@@ -35,19 +35,31 @@ export const igniteFace = (k: number): BattlePose => (k >= IGNITE_BURST - .02 &&
 /** 발사: 노려보며 달려들다 무기를 휘두르기 직전(칼은 슬로모션이 시작될 때)부터 포효한다. */
 export const releaseFace = (t: number, strike: number): BattlePose => (t < strike - .05 ? 'glare' : 'roar');
 
+/** 부른 동료 가운데 i번째가 뛰어내려 땅에 닿는 때(발동한 뒤 초). */
+export const landAt = (i: number): number => .26 + .12 * i;
+/** 뛰어내리는 동안의 높이(m)와 바깥쪽으로 벗어난 거리(m), 땅에 닿은 뒤 눌렸다 펴지는 세로 배율. t: 발동한 뒤 초. */
+export function leapIn(i: number, t: number): { up: number; out: number; squash: number } {
+  const land = landAt(i), u = clamp01(finite(t) / land), since = t - land;
+  if (since < 0) return { up: 4.6 * (1 - u ** 1.7), out: 1.5 * (1 - u), squash: 1.14 };
+  return { up: 0, out: 0, squash: 1 - .3 * Math.exp(-since / .07) * Math.cos(since * 21) };
+}
+/** 기운이 한 번 더 터지는 충격 0..1: 확 치솟았다가 가라앉는다. since: 터진 뒤 초. */
+export const igniteShock = (since: number): number => (since > 0 ? ramp(0, .09, since) * Math.exp(-Math.max(0, since - .09) / .24) : 0);
+
 /**
- * 발동: 끊지 않고 한 대로 찍는다. 발치로 낮게 미끄러져 들어와 용사들 앞을 옆으로 돌고, 기운이 터질 때 조금 떠밀렸다가,
- * 돌던 방향 그대로 주인공 얼굴로 파고든다. 모든 값이 부드럽게 이어져 화면이 튀지 않는다.
- * k 0..1, center·span: 대형 한가운데의 오른쪽 치우침과 반폭(m).
+ * 발동: 끊지 않고 한 대로 찍는다. 발치로 낮게 미끄러져 들어와 용사들 앞을 옆으로 돌며 쉬지 않고 다가가고, 기운이 터질 때 화각이 왈칵 벌어졌다가,
+ * 돌던 방향 그대로 주인공 얼굴로 파고든다. 짧은 몸이 작아 보이지 않게 물러나지 않는다. 모든 값이 부드럽게 이어져 화면이 튀지 않는다.
+ * k 0..1, center·span: 대형 한가운데의 오른쪽 치우침과 반폭(m), seconds: 발동 장면의 길이, side: 도는 방향(-1이면 반대쪽에서 시작해 얼굴의 반대편에서 끝난다).
  */
-export function ignitionShot(k: number, center: number, span: number, aspect: number): Shot {
+export function ignitionShot(k: number, center: number, span: number, aspect: number, seconds = 2.2, side: 1 | -1 = 1): Shot {
   const far = portrait(aspect) * (1 + .24 * span), t = clamp01(finite(k));
-  const arrive = 1 - (1 - clamp01(t / .34)) ** 3, swing = ramp(0, .96, t), back = ramp(IGNITE_BURST - .06, .7, t), dive = ramp(IGNITE_DIVE, .97, t);
-  const angle = mix(.5, -.36, swing), dist = mix((mix(4.1, 2.65, arrive) + .4 * back) * far, 1.7, dive), focus = center * (1 - dive);
+  const arrive = 1 - (1 - clamp01(t / .34)) ** 3, swing = ramp(0, .96, t), creep = ramp(.2, .8, t), dive = ramp(IGNITE_DIVE, .97, t);
+  const shock = igniteShock((t - IGNITE_BURST) * seconds);
+  const angle = side * mix(.5, -.36, swing), dist = mix((mix(4.1, 2.5, arrive) - .3 * creep) * far, 1.7, dive), focus = center * (1 - dive);
   return {
-    ahead: Math.cos(angle) * dist, right: focus + Math.sin(angle) * dist, up: mix(mix(mix(.16, .3, arrive), .5, back), .95, dive),
-    lookAhead: 0, lookRight: focus, lookUp: mix(mix(mix(.4, 1.02, arrive), 1.3, back), 1.08, dive),
-    fov: mix(mix(mix(64, 52, arrive), 59, back), 33, dive), roll: mix(-.17, .09, swing) * (1 - dive),
+    ahead: Math.cos(angle) * dist, right: focus + Math.sin(angle) * dist, up: mix(mix(.16, .27, arrive) + .06 * creep, .95, dive),
+    lookAhead: 0, lookRight: focus, lookUp: mix(mix(.4, .98, arrive) + .1 * creep, 1.08, dive),
+    fov: mix(mix(64, 52, arrive) + 6.8 * shock, 33, dive), roll: side * mix(-.19, .13, swing) * (1 - dive),
   };
 }
 
@@ -102,10 +114,10 @@ export function poseStep(posed: number, due: number): number {
  */
 type Frame = readonly [number, number, number, number, number, number];
 const RELEASE: Record<Finisher, { from: Frame; to: Frame; close: readonly [number, number] }> = {
-  blade: { from: [1.85, -.16, .3, .9, 78, .15], to: [1.2, -.2, .56, 1.06, 84, -.1], close: [1, 72] },
-  arrow: { from: [1.85, -.08, .3, .88, 78, .15], to: [1.2, .3, .56, .9, 82, -.1], close: [1.1, 56] },
+  blade: { from: [1.45, -.16, .3, .92, 76, .15], to: [1.2, -.2, .56, 1.06, 84, -.1], close: [1, 72] },
+  arrow: { from: [1.45, -.24, .3, .9, 76, .15], to: [1.2, .3, .56, .9, 82, -.1], close: [1.1, 56] },
   // 앞으로 뛰어들며 지팡이를 내밀므로 물러서서 받고, 화각으로 당긴다
-  orb: { from: [2.2, -.12, .28, .92, 78, .14], to: [2.75, -.14, .5, .95, 62, -.1], close: [2.6, 50] },
+  orb: { from: [2, -.12, .28, .92, 78, .14], to: [2.55, -.14, .5, .95, 62, -.1], close: [2.35, 48] },
 };
 
 /**
@@ -116,9 +128,9 @@ export function releaseShot(assault: Finisher, t: number, strike: number, center
   const s = finite(t), wide = portrait(aspect), { from, to, close } = RELEASE[assault];
   const rush = clamp01((s + RELEASE_LEAD) / (strike + RELEASE_LEAD)) ** 2, since = Math.max(0, s - strike), blow = 1 - Math.exp(-since / .07), near = Math.min(1, since / finishAfter(assault));
   const at = (i: number): number => mix(from[i], to[i], rush);
-  const dist = mix((from[0] + .3 * span) * wide, mix(to[0], close[0], near) * wide, rush), focus = center * (1 - rush);
-  // 동료가 선 쪽의 반대편에서 찍어 주인공 앞을 가리지 않는다
-  const side = center < 0 ? -1 : 1, angle = mix(from[1] * side, to[1], rush);
+  const dist = mix((from[0] + .2 * span) * wide, mix(to[0], close[0], near) * wide, rush), focus = center * (1 - rush);
+  // 동료가 한쪽에만 섰으면 그 반대편에서 찍어 주인공 앞을 가리지 않고, 양옆에 고르게 섰으면 처음부터 얼굴이 보이는 쪽에서 찍는다
+  const side = Math.abs(center) < .25 ? (Math.sign(to[1]) === Math.sign(from[1]) ? 1 : -1) : center < 0 ? -1 : 1, angle = mix(from[1] * side, to[1], rush);
   return {
     ahead: Math.cos(angle) * dist, right: focus + Math.sin(angle) * dist, up: at(2),
     lookAhead: 0, lookRight: focus, lookUp: at(3), fov: mix(at(4), close[1], near), roll: mix(from[5] * side, to[5], rush) * (1 + .9 * blow),
@@ -201,7 +213,8 @@ const PUNCHES: Record<number, readonly (readonly [number, number])[]> = {
   // 마지막은 손바닥을 내지르는 순간이다
   2: [[.26, .5], [.58, .7], [DUO_THRUST.out, 1]],
   3: [[TRIO_STRIKES[0], .7], [TRIO_STRIKES[1], .7], [TRIO_STRIKES[2], 1]],
-  4: [[SQUAD_CUT.eyes, .55], [SQUAD_CUT.cry, .8]],
+  // 동료의 칸 셋이 꽂히고, 넷이 노려보고, 차례로 포효하고, 함께 들이밀고, 신수가 칸을 찢는다(render/squad-cut.ts SQUAD_BEATS와 같은 때)
+  4: [[.0967, .4], [.14, .4], [.19, .5], [SQUAD_CUT.eyes, .45], [SQUAD_CUT.cry, .8], [.4828, .5], [.5001, .5], [.5175, .6], [.5567, .45], [.5971, .55], [.6478, .65], [SQUAD_CUT.guardian, 1]],
 };
 
 export interface CutPunch { zoom: number; shake: number; }

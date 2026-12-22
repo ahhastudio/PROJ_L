@@ -37,10 +37,10 @@ import { StowGate, YardTally } from './barrage';
 import { STRIKE_AT } from './render/hero-pose';
 import { UnionCinema } from './render/union-cinema-view';
 import { unionPalette } from './render/union-fx';
-import { BEAM_AT, IGNITE_BURST, IGNITE_DIVE, IGNITE_GLARE, RELEASE_AFTER, assaultOf, coverSeconds } from './union-cinema';
+import { BEAM_AT, IGNITE_BURST, IGNITE_DIVE, IGNITE_GLARE, RELEASE_AFTER, assaultOf, coverSeconds, landAt } from './union-cinema';
 import { Blackout, FADE_OUT } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
-import { BeastFlight, SOLO_SECONDS, SQUAD_DAWN, SQUAD_FIRE, SQUAD_MERGE, SQUAD_NIGHT, SQUAD_RATE, SQUAD_WHIP, beastCamera, squadRelease } from './beast-phase';
+import { BeastFlight, SOLO_SECONDS, SQUAD_DAWN, SQUAD_FIRE, SQUAD_MERGE, SQUAD_NIGHT, SQUAD_RATE, SQUAD_WHIP, TEAM_RATE, beastCamera, squadRelease } from './beast-phase';
 import { formationCenter } from './formation';
 import { mapClickAction } from './ui/map-aim';
 import { Population, type WorldPoint } from './sim/population';
@@ -1582,7 +1582,13 @@ export class Game {
     if (before !== null) {
       const now = this.spectacle.ignition;
       if (now === null && cut.active) this.sounds.startCut();
-      if (now !== null && before < IGNITE_BURST && now >= IGNITE_BURST) { this.audio.play('pulse', .55, .8); this.rig.shake(.55); }
+      if (now !== null && before < IGNITE_BURST && now >= IGNITE_BURST) { this.audio.play('pulse', .55, .8); this.audio.play('blast', .3, .7); this.rig.shake(.8); }
+      // 부른 동료가 차례로 뛰어내려 땅을 울린다
+      const seconds = this.data.balance.spectacle.union.igniteSeconds;
+      for (let i = 0; now !== null && i < (this.run?.sim.union?.members.length ?? 1) - 1; i++) {
+        const land = landAt(i) / seconds;
+        if (before < land && now >= land) this.audio.play('stone', .34, .72 + .1 * i);
+      }
       if (now !== null && before < IGNITE_DIVE && now >= IGNITE_DIVE) this.audio.play('rush', .45, .85);
       if (now !== null && before < IGNITE_GLARE && now >= IGNITE_GLARE) { this.audio.play('pulse', .4, 1.5); this.rig.shake(.35); }
     }
@@ -1650,7 +1656,8 @@ export class Game {
     const staged = follow && this.unionShot(r, dt);
     if (staged) { /* 합동기 연출이 카메라를 쥐고 있다 */ }
     else if (!follow || holdYard) this.rig.setYard(r.launch.ox, r.launch.oy, r.launch.bearing, 0, this.pitch);
-    else if (beast) this.beastCamera(r, beast.seconds, beast.beasts, beast.h);
+    // 신수는 이 프레임에 fx만큼 더 나아간 모습으로 그려진다. 카메라가 한 프레임 늦으면 컷이 바뀔 때마다 엉뚱한 구도가 한 장 낀다
+    else if (beast) this.beastCamera(r, beast.seconds + fx * (sim.union?.members.length === 4 ? SQUAD_RATE : TEAM_RATE), beast.beasts, beast.h);
     else {
       this.followLead(dt);
       if (this.beastFlight.cutsBack) this.rig.snap();

@@ -67,6 +67,10 @@ vec3 portrait(vec3 bg, vec2 uv, float slot, vec3 tint, float opacity, vec2 palm,
 
 const step01 = (a: number, b: number, v: number): number => { const k = Math.min(1, Math.max(0, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
 
+const jitter = (n: number): number => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
+/** 2인이 함께 외치며 고조되는 정도 0..1(컷인 진행 t). 손을 당기기 직전에 가장 크다. */
+export const duoBuild = (t: number): number => Math.min(1, Math.max(0, (t - .5) / (DUO_THRUST.pull - .5))) ** 1.5;
+
 /**
  * 2인 컷인에서 앞 영웅의 칸: 가운데(화면 짧은 변 = 1, 화면 가운데가 원점)와 크기. 셰이더와 cut-beam.ts가 같은 값을 쓴다.
  * hand: 칸 속 오른손의 가로 자리, frame: 콘티의 옮김·크기.
@@ -81,8 +85,12 @@ export function duoFront(t: number, w: number, h: number, hand: number, hug: num
   // 팔을 짧게 내민 자세에서는 몸도 함께 조금 더 다가간다.
   x -= Math.min(.045, Math.max(0, hand + .13)) * press * wide;
   // 몸을 낮춰 당겼다가 렌즈로 달려든다
-  y += -.03 * pull * (1 - push) + .02 * push;
-  const size = (1.22 + .175 * wide + .045 * tall - .23 * enter + .27 * press - .09 * pull * (1 - push) + .2 * push) * frame.z;
+  y += -.03 * pull * (1 - push) + .075 * push;
+  // 함성이 끝날 때까지 쉬지 않고 다가가며 떨림도 커진다. 커지는 만큼 들어 올려 손의 기탄이 화면 아래로 밀려나지 않게 한다
+  const build = duoBuild(t), tick = Math.floor(t * 62), shiver = .015 * build * (1 - push);
+  x += (jitter(tick) - .5) * shiver;
+  y += (jitter(tick + 40.7) - .5) * shiver + .06 * build;
+  const size = (1.22 + .175 * wide + .045 * tall - .23 * enter + .27 * press + .22 * build - .09 * pull * (1 - push) + .2 * push) * frame.z;
   return out.set((x + frame.x * w / short) * (1 - hug), (y + frame.y * h / short) * (1 - hug), size);
 }
 
@@ -109,6 +117,7 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   float enter = smoothstep(.13,.43,t);
   float press = smoothstep(.43,.69,t);
   float load = smoothstep(.05,.67,t);
+  float build = pow(clamp((t-.5)/(${DUO_THRUST.pull}-.5),0.,1.),1.5);
   float fire = smoothstep(.845,.9,t);
   float hit = sin(3.14159*smoothstep(.68,.81,t));
   vec3 a = uCutCol[0], b = uCutCol[1];
@@ -116,7 +125,7 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   vec3 cold = mix(b,vec3(1.),.22);
   vec3 ink = mix(vec3(.04,.02,.08),uBlaze[3],.45);
   float frontSize = uFront.z;
-  float rearSize = 1.49 + .13*wide + .16*tall + .24*press;
+  float rearSize = 1.49 + .13*wide + .16*tall + .24*press + .16*build;
   vec2 front = uFront.xy;
   vec2 canvasSize = uRes/min(uRes.x,uRes.y);
   mat2 turn = turn2(uFrame[0].w);
@@ -128,6 +137,8 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   vec2 home = vec2(-.134-.024*wide+.104*tall,.105+.155*tall-.035*press);
   vec2 contact = joint - grip*rearSize - vec2(.061,0.);
   vec2 rear = mix(home,clamp(contact,home-vec2(.019,.024),home+vec2(.026,.018)),press);
+  float tick = floor(cutSeconds()*24.);
+  rear += (vec2(hash(tick),hash(tick*1.7+3.))-.5)*.011*build - vec2(.02,.03)*build;
   // 동료는 화면 밖에서 뛰어들어 곁에 선다
   float leap = pow(1.-clamp((t-.17)/.17,0.,1.),3.);
   rear -= vec2(1.15+.5*wide,.12)*leap;
@@ -164,5 +175,5 @@ vec3 duoCut(vec2 uv, float aspect, float t) {
   vec3 c = portrait(sky,(p-rear)*lean/rearSize+.5,1.,cold,step(.17,t),
                     grip,min(uPalmDepth[1].x,uPalmDepth[1].y),cold,0.);     // 받쳐 주는 사람의 손에는 기가 없다
   return portrait(c,(p-front)*turn/frontBox+.5,0.,a,1.,uSquadHands[0].xy,
-                  uPalmDepth[0].x,a,load*(1.-fire));
+                  uPalmDepth[0].x,a,load*(1.+.5*build+.18*build*sin(cutSeconds()*38.))*(1.-fire));
 }`;

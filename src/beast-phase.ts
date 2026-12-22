@@ -32,6 +32,8 @@ export const SQUAD_WHIP = .4, SQUAD_MERGE = 1.12, SQUAD_FIRE = 1.96;
 const SQUAD_AIM = 1.14, SQUAD_END = 2.36;
 /** 네 신수의 박자가 실제 시간보다 빠른 배율. */
 export const SQUAD_RATE = 2.05;
+/** 둘·셋의 신수 박자가 실제 시간보다 빠른 배율. */
+export const TEAM_RATE = 1.65;
 /** 광선이 터져 나갈 때까지 붙드는 밤과, 터지면서 걷히는 시간(실제 초). */
 export const SQUAD_NIGHT = SQUAD_END / SQUAD_RATE, SQUAD_DAWN = .45;
 /** 신수 count마리의 연출 길이(초). */
@@ -70,7 +72,7 @@ export function beastPhase(seconds: number, count: number, squad = false): Beast
 }
 
 /** 홀로 비출 때의 카메라(신수마다): 도는 각(π의 몇 배, 1이면 바로 뒤), 거리, 높이(m). */
-const SHOTS: Record<ClassId, readonly [number, number, number]> = { sword: [0.64, 9.5, 1.4], archer: [0.6, 12.5, 2.4], mage: [0.72, 15, 7], priest: [0.56, 11.5, 3.2] };
+const SHOTS: Record<ClassId, readonly [number, number, number]> = { sword: [0.52, 9.8, 1.4], archer: [0.55, 15, 2.4], mage: [0.36, 15, 2.6], priest: [0.48, 11.5, 3] };
 
 /**
  * 신수를 따라가는 카메라의 자리(기술 기준 앞 ahead, 오른쪽 right, 위 up m)와 바라보는 앞쪽 거리 look.
@@ -90,8 +92,8 @@ function squadCamera(s: number, portrait: number): BeastShot {
   const angle = (Math.PI - Math.atan(TEAM_SIDE)) * (.045 * drift + .875 * whip + .08 * settle);
   const push = ramp(0, .52, s), pass = Math.sin(Math.PI * whip), squeeze = ramp(SQUAD_MERGE + .1, SQUAD_FIRE + .12, s), fire = ramp(SQUAD_FIRE, SQUAD_END, s);
   // 정면 34 → 24까지 파고든다 → 옆구리를 스친다 → 뒤에서 넷을 한눈에 담는다 → 한 점으로 조여든다
-  const behind = 21 - 8 * squeeze;
-  const near = 34.5 - 10.5 * push + (behind - 24) * whip - 5 * pass;
+  const behind = 18.5 - 5.5 * squeeze;
+  const near = 34.5 - 10.5 * push + (behind - 24) * whip - 4 * pass;
   // 세로 화면은 네 마리의 폭만큼 물러났다가 합체하며 돌아온다
   const far = 1 + (Math.min(3.4, portrait) - 1) * (1 - squeeze);
   const radius = (near + (end - near) * fire) * far;
@@ -100,7 +102,7 @@ function squadCamera(s: number, portrait: number): BeastShot {
     ahead: Math.cos(angle) * radius, right: Math.sin(angle) * radius,
     up: (height + (chase.up * .85 - height) * fire) * far,
     look: 5 * whip * (1 - squeeze) + chase.ahead * fire,
-    lookY: 6.9 - .5 * push - 1.6 * whip - .3 * squeeze + 1.7 * Math.sin(Math.PI * squeeze) + (chase.lookY - 4.5) * fire,
+    lookY: 6.9 - .5 * push - 1.6 * whip - .3 * squeeze - .9 * Math.sin(Math.PI * squeeze) + (chase.lookY - 4.5) * fire,
     fov: -4 * push * (1 - whip) + 21 * pass + 9 * whip * (1 - squeeze) - 13 * squeeze * (1 - fire),
     roll: .05 * drift * (1 - whip) - .3 * pass + .1 * whip * (1 - squeeze) * (1 - fire),
     settle: fire,
@@ -113,9 +115,13 @@ export function beastCamera(seconds: number, beasts: readonly ClassId[], squad =
   const far = Math.min(2.2, portrait);
   const count = beasts.length, p = beastPhase(seconds, count);
   if (p.solo >= 0) {
-    const [a, radius, up] = SHOTS[beasts[p.solo]];
-    const dist = radius * far * (1 - 0.14 * p.shot);
-    return { ahead: Math.cos(a * Math.PI) * dist, right: Math.sin(a * Math.PI) * dist, up: up * far, look: 0.8, lookY: 1 };
+    // 얼굴이 보이는 앞쪽 옆에서 광각으로 맞았다가, 신수가 스쳐 지나가는 쪽으로 휙 돌며 파고든다. 그 뒤로도 조금씩 계속 다가간다.
+    const [a, radius, up] = SHOTS[beasts[p.solo]], pass = 1 - (1 - p.shot) ** 3, tilt = p.solo % 2 ? -1 : 1;
+    const dist = radius * far * (1.12 - .17 * pass - .06 * p.shot), angle = (a - .09 - .22 * (1 - pass) + .03 * p.shot) * Math.PI;
+    return {
+      ahead: Math.cos(angle) * dist, right: Math.sin(angle) * dist, up: up * far * (.45 + .55 * pass), look: .8, lookY: beasts[p.solo] === 'mage' ? 3 : beasts[p.solo] === 'archer' ? 2.2 : 1.4,
+      fov: 15 * (1 - pass) + .01, roll: tilt * (.24 * (1 - pass) - .06 * p.shot),
+    };
   }
   const chase = chaseView(0);
   const g = seconds - count * SOLO_SECONDS;
@@ -126,14 +132,15 @@ export function beastCamera(seconds: number, beasts: readonly ClassId[], squad =
   // 공중 신수까지 잡은 채 옆에서 파고들고, 합체 순간 살짝 물러나 진행 방향을 열어 준다.
   const pull = 2.4 * Math.sin(Math.PI * ramp(.87, GROUP_SECONDS, g));
   const end = chase.back * Math.hypot(1, TEAM_SIDE);
-  // 큰 날개와 신수 잔광이 측면 컷의 위아래까지 닿기 전에 여백을 확보한다.
-  const wide = (count === 3 ? 29 : 20) + (beasts.includes('mage') ? 3 : 0);
-  const dist = (end + (wide - end) * (1 - turn) + pull) * framing;
+  // 신수들이 화면을 채우게 땅바닥 가까이에서 올려다보며 파고들고, 휘돌아 뒤로 빠지는 동안 화각이 벌어진다.
+  const phoenix = beasts.includes('mage') ? 1 : 0, wide = (count === 3 ? 22.5 : 15.5) + 3.5 * phoenix, rushIn = 3 * ramp(0, .5, g) * (1 - turn), whirl = Math.sin(Math.PI * turn);
+  const dist = (end + (wide - end) * (1 - turn) - rushIn + pull) * framing;
   return {
     ahead: Math.cos(angle) * dist, right: Math.sin(angle) * dist,
-    up: (chase.up * .85 + 2.5 * (1 - turn) + pull * .35) * framing,
+    up: (2 + (chase.up * .85 - 2) * turn + pull * .35) * framing,
     look: 1.5 + (chase.ahead - 1.5) * release,
-    lookY: chase.lookY + (count === 3 ? 4.4 : 3.6) * (1 - turn) + (turn - release),
+    lookY: chase.lookY + ((count === 3 ? 5.6 : 3.8) + 1.2 * phoenix) * (1 - turn) + (turn - release),
+    fov: 7 * (1 - turn) + 10 * whirl, roll: .07 * (1 - turn) - .16 * whirl,
   };
 }
 

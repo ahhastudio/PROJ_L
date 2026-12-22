@@ -69,7 +69,14 @@ describe('합동기 컷인 배역', () => {
     [.25, .5, .79].forEach((at, slot) => expect(cutExpression(3, slot, at)).toBe('roar'));
     for (let slot = 0; slot < 4; slot++) {
       expect(cutExpression(4, slot, SQUAD_CUT.eyes)).toBe('glare');
-      expect(cutExpression(4, slot, SQUAD_CUT.cry)).toBe('roar');
+      expect(cutExpression(4, slot, .6)).toBe('roar');
+    }
+    // 4인은 주인공이 먼저, 나머지가 한 칸씩 이어 포효한다
+    for (let lead = 0; lead < 4; lead++) {
+      const opens = [0, 1, 2, 3].map((slot) => { let t = SQUAD_CUT.eyes; while (cutExpression(4, slot, t, lead) === 'glare') t += .001; return t; });
+      expect(opens[lead]).toBe(Math.min(...opens));
+      expect(new Set(opens).size).toBe(4);
+      expect(opens[lead]).toBeCloseTo(SQUAD_CUT.cry, 1);
     }
   });
 

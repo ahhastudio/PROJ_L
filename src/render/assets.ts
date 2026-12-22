@@ -18,6 +18,7 @@ import { chargeClipWeight, followCharge, poseAmount, trembleAmp } from './charge
 import { type HeroPose, STAFF, STRIKE_AT, attackPose, attackWeight, heroPose, staffDirection, windupTime, wrapSpin } from './hero-pose';
 import { WEAPON_CORE } from './hero-weapons';
 import { FACES, faceOf, type Face } from './face';
+import { bakeWind, blow, createWind, wearWind } from './hero-wind';
 import { SweepDust } from './repairs';
 import { crossedFootfall, walkClip } from './gait';
 import { addOutline, monsterStencil, toonMaterial } from './toon';
@@ -43,9 +44,11 @@ export interface Actor {
   setVisitorPose?(pose: VisitorPose | null, phase: number): void;
   setSwordReach?(reach: number | null, lift?: number): void;
   /** 합동기 컷 전용. 3인일 때는 왼쪽·오른쪽·주인공 순서. null이면 본 장면 자세로 복귀. */
-  setCutPose?(t: number | null, slot?: number, count?: number, seconds?: number): void;
+  setCutPose?(t: number | null, slot?: number, count?: number, seconds?: number, lead?: number): void;
   /** 합동기 발동·발사에서 짓는 전투 표정. null이면 평소 얼굴로 돌아간다. */
   setExpression?(pose: BattlePose | null, seconds?: number): void;
+  /** 합동기의 기운이 머리카락과 옷자락을 밀어 올리는 세기(0이면 평소 그대로, 터질 때 1.25쯤). ki: 몸에 어리는 기운의 색 */
+  setWind?(strength: number, seconds?: number, ki?: number): void;
 }
 
 export type RestStyle = 'lie' | 'seat';
@@ -382,6 +385,7 @@ function prepareTemplate(scene: THREE.Object3D, animations: THREE.AnimationClip[
     if (e.outlineSkip?.some((n) => mesh.name.toLowerCase().includes(n.toLowerCase()))) continue;
     mesh.getWorldScale(ws);
     addOutline(mesh, (e.outline ?? 0.035) / Math.max(1e-6, ws.x), silhouette);
+    if (silhouette !== 'monster' && !Array.isArray(mesh.material)) bakeWind(mesh.geometry, silhouette, mesh.material.name, (mesh.getObjectByName('outline') as THREE.Mesh).geometry);
   }
 
   dressMonster(scene, kind);
@@ -543,6 +547,7 @@ class GlbActor implements Actor {
       this.faceMaterial = own;
       mesh.material = own;
     });
+    if (this.cls) wearWind(model, this.wind, this.faceMaterial);
     for (const [name, mid] of tpl.strideMid) {
       const bone = model.getObjectByName(name);
       if (bone) this.strides.push({ bone, mid, saved: bone.quaternion.clone() });
@@ -1023,7 +1028,10 @@ class GlbActor implements Actor {
   }
   private expressionAt = 0;
 
-  setCutPose(t: number | null, slot = 0, count = 2, seconds = 0): void {
+  private readonly wind = createWind();
+  setWind(strength: number, seconds = 0, ki?: number): void { blow(this.wind, strength, seconds, ki); }
+
+  setCutPose(t: number | null, slot = 0, count = 2, seconds = 0, lead = 0): void {
     if (!this.cls) return;
     // 3인의 주인공은 무기를 쥔 채 차례를 기다린다: 몸은 차지 자세 그대로 두고 표정만 바꾼다
     const armed = count === 3 && slot === 2;
@@ -1044,7 +1052,7 @@ class GlbActor implements Actor {
     if (this.face) {
       this.cutFace = this.face.offset.x;
       this.face.offset.x = FACES.indexOf('fierce') / FACES.length;
-      this.wearFace(cutExpression(count, slot, t), seconds + slot * .031);
+      this.wearFace(cutExpression(count, slot, t, lead), seconds + slot * .031);
     }
     if (armed) return;
     const torso = this.bones.length + 6;

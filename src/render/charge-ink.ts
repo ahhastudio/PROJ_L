@@ -15,7 +15,7 @@ vec3 strokePaint(vec3 base, float d, vec3 dye, float aa) {
 // 무기에 모인 기: 뽑기 직전에 네 갈래로 번쩍인다.
 vec3 weaponGlint(vec3 base, vec2 delta, vec3 dye, float power, float time) {
   float ready = smoothstep(.6,.79,uCutProgress);
-  float radius = (.04+.17*ready*ready)*smoothstep(.1,.9,power)*(1.+.1*sin(time*1.7));
+  float radius = (.04+.17*ready*ready)*smoothstep(.1,.9,power)*(1.+.1*sin(time*1.7))*max(1.,power);
   if (radius < .004) return base;
   vec2 p = turn2(-.42+.2*ready)*delta/radius;
   // 가로로 길게 뻗는 칼빛. 가운데만 작은 별로 도톰하다
@@ -51,7 +51,7 @@ vec3 chargeInk(vec3 c, vec2 tc, vec2 tile, vec2 delta, vec3 dye, float power, fl
   }
   bool blade = uCutN == 3. && seed == 2.;
   vec2 offset = uCutN == 2. ? vec2(-.032,-.012)*smoothstep(.43,.69,uCutProgress) : vec2(0.);
-  float charge = smoothstep(.03,.95,power), radius = mix(.016,.062,charge)*(1.+.025*sin(t*19.+seed));
+  float charge = smoothstep(.03,.95,power), radius = mix(.016,.062,charge)*(1.+.025*sin(t*19.+seed))*(1.+1.1*max(0.,power-1.));
   float aa = clamp(.9/(min(uRes.x,uRes.y)*radius),.008,.15);
   // 무기에 모이는 기에는 공이 없다
   vec4 ki = kiOrb((delta-offset)/radius,dye,power,t,seed,blade ? 0. : 1.,aa);

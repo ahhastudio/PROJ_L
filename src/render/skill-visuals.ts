@@ -7,6 +7,7 @@ import { attackOrnaments, ICE_BLADE, makeArrowhead, makeBeam, makeCurrent, makeF
 import type { SpiritFusion } from './spirit-fusion';
 import { BEASTS, BeastPack } from './beasts';
 import { SpiritRays } from './spirit-rays';
+import { paint, unionPalette } from './union-fx';
 import { BODY_HEIGHT, makeUnionBody, type UnionBody } from './union-bodies';
 import { CLASS_ORDER } from '../sim/types';
 import { guardianAngle } from '../beast-phase';
@@ -52,9 +53,14 @@ export interface ProjVisual {
   beasts?: BeastPack;
   /** 4인 합동기: 네 신수의 색 광선 */
   rays?: SpiritRays;
+  /** 2·3인 합동기: 고유한 몸 뒤로 뻗는 에너지파(그 조합의 빛)와 꼬리 길이의 배율 */
+  comet?: THREE.Mesh;
+  cometTail?: THREE.IUniform<number>;
   /** 합동기: 그 조합의 몸(setUnionBody가 고른다)과 커진 몫 */
   body?: UnionBody;
   bodies?: Map<string, UnionBody>;
+  bodyId?: string;
+  members?: readonly ClassId[];
   grown?: number;
   /** 좌우로 꺾느라 튼 각(라디안)과 지난 프레임에 벗어나 있던 거리(m) */
   yaw?: number;
@@ -343,15 +349,36 @@ export function setRushTrail(v: ProjVisual, amount: number): void {
 export function driveRays(v: ProjVisual, light: number, twist: number): void {
   const rays = v.rays;
   if (!rays) return;
-  if (v.body || light <= 0) { rays.mesh.visible = false; return; }
-  const pack = v.beasts!, live = pack.group.visible, core = v.anim[2].scale, g = pack.group.scale.x;
+  const members = v.members ?? CLASS_ORDER, comet = v.body ? v.comet : undefined;
+  if ((v.body && !comet?.visible) || light <= 0) { rays.mesh.visible = false; return; }
+  const pack = v.beasts!, live = pack.group.visible, core = v.anim[2].scale, g = pack.group.scale.x, orbit = comet ? COMET_ORBIT : SQUAD_ORBIT * .8;
   CLASS_ORDER.forEach((c, i) => {
-    const at = live ? pack.at(c) : undefined, a = v.anim[0].rotation.z + guardianAngle(i, CLASS_ORDER.length);
+    const turn = members.indexOf(c), at = live && turn >= 0 ? pack.at(c) : undefined, a = v.anim[0].rotation.z + guardianAngle(Math.max(0, turn), members.length);
     if (at) rays.head(i, at.x * g, at.y * g, (at.z + .8) * g, 1);
-    else rays.head(i, Math.cos(a) * SQUAD_ORBIT * .8, Math.sin(a) * SQUAD_ORBIT * .8, -.6, 1);
+    else rays.head(i, Math.cos(a) * orbit, Math.sin(a) * orbit, -.6, turn >= 0 ? 1 : 0);
   });
+  if (comet) {
+    rays.set(twist, THREE.MathUtils.smoothstep(light, 0, .55), comet.scale.x, COMET_LENGTH * v.cometTail!.value * .8 + COMET_BACK);
+    return;
+  }
   rays.set(twist, THREE.MathUtils.smoothstep(light, 0, .55), core.x, 9 * (v.beamTail?.value ?? 1) * core.z * .94,
     THREE.MathUtils.smoothstep(v.beamImpactAge?.value ?? 0, .02, .3));
+}
+
+/** 2·3인의 에너지 꼬리: 기본 길이(m), 몸 뒤로 물린 거리(m), 색 광선이 도는 반지름(m). */
+const COMET_LENGTH = 9, COMET_BACK = 1.5, COMET_ORBIT = 3.2;
+/** 제 몸이 이미 긴 빛줄기이거나 넓게 갈라지는 조합은 꼬리를 가늘게 둔다. */
+const COMET_WIDTH: Record<string, number> = { archer_priest: .75, archer_mage: .8, sword_priest: .95, sword_archer: .95 };
+
+/** 고유한 몸 뒤로 에너지파가 뻗고 참여자의 색 광선이 감긴다. twist: 몸이 맺힌 정도, on: 쫓아가며 보는 화면인가. */
+export function driveComet(v: ProjVisual, twist: number, on: boolean, t: number): void {
+  if (!v.comet) return;
+  v.comet.visible = on && !!v.body && twist > .02;
+  if (!v.comet.visible) return;
+  const wide = (COMET_WIDTH[v.bodyId ?? ''] ?? 1.1) * (.2 + .8 * twist) * (1 + .07 * Math.sin(t * 27));
+  v.comet.scale.set(wide, wide, 1);
+  v.comet.position.z = COMET_BACK;
+  v.cometTail!.value = THREE.MathUtils.lerp(1, 4.6, THREE.MathUtils.smoothstep(twist, .3, 1));
 }
 
 /** 충격 고리의 수. */
@@ -381,6 +408,7 @@ export function animateRush(v: ProjVisual, t: number, twist: number, width = 1, 
 
 /** 합동기 모양에서 참여자의 팔만 고르게 벌려 보인다. */
 export function setUnionArms(v: ProjVisual, members: readonly ClassId[]): void {
+  v.members = members;
   v.anim[0].children.forEach((arm, c) => {
     const i = members.indexOf(CLASS_ORDER[c]);
     arm.visible = i >= 0;
@@ -397,7 +425,16 @@ export function setUnionBody(v: ProjVisual, id: string): void {
     if (body) { v.bodies!.set(id, body); v.group.add(body.group); }
   }
   v.body = body;
+  v.bodyId = id;
   v.grown = 0;
+  if (!body) { if (v.comet) v.comet.visible = false; return; }
+  if (!v.comet) {
+    v.cometTail = { value: 1 };
+    v.comet = makeBeam(unionPalette(id), COMET_LENGTH, v.cometTail);
+    v.comet.visible = false;
+    v.group.add(v.comet);
+  }
+  paint((v.comet.material as THREE.ShaderMaterial).uniforms, unionPalette(id));
 }
 
 /** 합동기 참여자들의 색(직업 순서). */
