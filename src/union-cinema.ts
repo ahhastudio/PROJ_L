@@ -33,7 +33,7 @@ export type BattlePose = 'glare' | 'roar';
 /** 발동: 노려보다가 기운이 터지며 포효하고, 카메라가 얼굴에 닿을 때 다시 노려본다. 눈은 감지 않는다. */
 export const igniteFace = (k: number): BattlePose => (k >= IGNITE_BURST - .02 && k < IGNITE_GLARE ? 'roar' : 'glare');
 /** 발사: 노려보며 달려들다 무기를 휘두르기 직전(칼은 슬로모션이 시작될 때)부터 포효한다. */
-export const releaseFace = (t: number, strike: number): BattlePose => (t < strike - (strike > .4 ? .32 : .05) ? 'glare' : 'roar');
+export const releaseFace = (t: number, strike: number): BattlePose => (t < strike - (strike > .3 ? .24 : .05) ? 'glare' : 'roar');
 
 /**
  * 발동: 끊지 않고 한 대로 찍는다. 발치로 낮게 미끄러져 들어와 용사들 앞을 옆으로 돌고, 기운이 터질 때 조금 떠밀렸다가,
@@ -68,14 +68,16 @@ export const BEAM_AT = .05;
 /** 2인의 얼굴 컷인 가운데 발사 박자와 겹치는 마지막 부분(초): 내지르고, 빛이 화면을 삼키고, 비행으로 넘어갈 때까지. */
 export const BEAM_SECONDS = BEAM_AT + RELEASE_AFTER;
 
+/** 3인: 비행으로 넘어가는 때(발사 박자의 초). */
+const endOf = (assault: Finisher): number => TRIO_FINISH[assault].launch + RELEASE_AFTER;
 /** 3인: 무기를 휘두른 뒤 비행으로 넘어가기까지(초). */
-export const finishAfter = (assault: Finisher): number => TRIO_FINISH[assault].launch + RELEASE_AFTER - TRIO_FINISH[assault].strike;
+export const finishAfter = (assault: Finisher): number => endOf(assault) - TRIO_FINISH[assault].strike;
 
 /** 마무리의 슬로모션 [발사 박자의 초, 공격 동작의 초]. 칼날이 렌즈 앞을 지나는 동안과, 화살을 놓은 뒤가 느리다. */
 const SLOW: Record<Finisher, readonly (readonly [number, number])[]> = {
-  blade: [[0, 0], [.12, .1], [TRIO_FINISH.blade.strike, STRIKE_AT], [.98, .2]],
-  arrow: [[0, 0], [TRIO_FINISH.arrow.strike, STRIKE_AT], [.98, .36]],
-  orb: [[0, 0], [TRIO_FINISH.orb.strike, STRIKE_AT], [.98, .42]],
+  blade: [[0, 0], [.09, .1], [TRIO_FINISH.blade.strike, STRIKE_AT], [endOf('blade'), .2]],
+  arrow: [[0, 0], [TRIO_FINISH.arrow.strike, STRIKE_AT], [endOf('arrow'), .36]],
+  orb: [[0, 0], [TRIO_FINISH.orb.strike, STRIKE_AT], [endOf('orb'), .42]],
 };
 /** 발사 박자 t초에 공격 동작이 나아간 초. */
 export function finishPose(assault: Finisher, t: number): number {

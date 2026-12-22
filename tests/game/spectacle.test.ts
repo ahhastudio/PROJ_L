@@ -282,11 +282,11 @@ describe('destructionFx (파괴 연출의 단계별 크기)', () => {
 });
 
 describe('spectacleExtraSeconds (연출이 한 판에 더할 수 있는 실제 시간)', () => {
-  it('합동기 발동 + 가장 긴 컷인(3인은 슬로모션 마무리 포함) + 멈춤 예산 + 마지막 폭발의 여운, 8.4초 이하', () => {
+  it('합동기 발동 + 가장 긴 컷인(3인은 슬로모션 마무리 포함) + 멈춤 예산 + 마지막 폭발의 여운, 8.2초 이하', () => {
     const trio = cutInSeconds(3, T) + Math.max(...Object.values(TRIO_FINISH).map((f) => f.launch));
     expect(trio).toBeGreaterThan(T.cutIn.maxSeconds);
     expect(spectacleExtraSeconds(T)).toBeCloseTo(T.union.igniteSeconds + trio + T.hitStop.runBudget + T.union.lingerSeconds);
-    expect(spectacleExtraSeconds(T)).toBeLessThanOrEqual(8.4);
+    expect(spectacleExtraSeconds(T)).toBeLessThanOrEqual(8.2);
   });
 });
 
