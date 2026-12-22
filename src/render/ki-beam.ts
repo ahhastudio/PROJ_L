@@ -3,48 +3,37 @@
 // 실제 기술(sim)과는 상관없는 화면용이다. 자리는 모두 begin에 준 기준점에서 잰 화면 좌표(m)다.
 import * as THREE from 'three';
 import { FRAG_TAIL, VERT_TAIL, type FxColors } from './toon-fx';
-import { makeRays, paint, part, type Part } from './union-fx';
+import { KI_ORB, ORB_REACH } from './ki-orb';
+import { BILLBOARD, makeRays, paint, part, type Part } from './union-fx';
 
-/** 손에 쥔 기: 흰 심에 색 테를 두른 공. 반지름 1. */
+/** 기의 그림(ki-orb.ts)은 sRGB로 그리고, 끝에서 장면의 색으로 돌린다. */
+const ORB_PAINT = /* glsl */ `
+uniform float uSeed, uPower;
+vec3 toScreen(vec3 c) { return mix(c*12.92,1.055*pow(max(c,vec3(0.)),vec3(1./2.4))-.055,step(.0031308,c)); }
+vec3 toScene(vec3 c) { return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c)); }
+${KI_ORB}`;
+
+/** 손에 쥔 기의 공: 카메라를 보는 원판. 깊이를 남겨 뒤의 손과 몸을 가린다. 반지름 1. */
 function makeBall(): Part {
-  return part(new THREE.IcosahedronGeometry(1, 5), { uSeed: { value: 0 } }, /* glsl */ `
-uniform float uSeed, uTime;
+  return part(new THREE.PlaneGeometry(2.2, 2.2), { uSeed: { value: 0 }, uPower: { value: 1 } }, BILLBOARD, /* glsl */ `${ORB_PAINT}
 void main() {
-  vec3 d = normalize(position);
-  vec3 q = d*(.94+.14*n3(d*3.+vec3(0.,-uTime*7.,uSeed)));
-${VERT_TAIL}`, /* glsl */ `
-uniform float uSeed;
-void main() {
-  float f = abs(dot(normalize(vN),normalize(vV)));
-  float n = n3(vP*3.4+vec3(uSeed,-uTime*8.,uTime*3.));
-  float e = f+.26*(n-.5);
-  vec3 col = e > .55 ? uHot : e > .36 ? uWarm : e > .2 ? uDeep : uInk;
-  gl_FragColor = vec4(col,1.);
+  vec2 p = (vUv*2.-1.)*1.1;
+  vec4 ki = kiOrb(p,toScreen(uDeep),1.,uTime,uSeed,1.,max(.004,fwidth(p.x)));
+  if (length(p) > .985) discard;
+  gl_FragColor = vec4(toScene(ki.rgb/max(ki.a,.001)),1.);
   ${FRAG_TAIL}`);
 }
 
-/** 기를 감싸고 도는 굵은 붓획. 공보다 조금 큰 껍질에서 획만 남긴다. */
-function makeWisps(): Part {
-  return part(new THREE.IcosahedronGeometry(1, 5), { uSeed: { value: 0 } }, /* glsl */ `
-uniform float uSeed, uTime;
+/** 공의 둘레로 번지는 빛과 빨려 드는 빛살·번개. 쥔 손 위에도 비치도록 깊이만 조금 앞으로 당긴다. */
+function makeGlow(): Part {
+  return part(new THREE.PlaneGeometry(2 * ORB_REACH, 2 * ORB_REACH), { uSeed: { value: 0 }, uPower: { value: 1 } },
+    BILLBOARD.replace(/\}\s*$/, '#ifdef USE_LOGARITHMIC_DEPTH_BUFFER\n  vFragDepth -= .22;\n#endif\n}'), /* glsl */ `${ORB_PAINT}
 void main() {
-  vec3 q = normalize(position);
-${VERT_TAIL}`, /* glsl */ `
-uniform float uSeed;
-void main() {
-  vec3 d = normalize(vP);
-  float best = 0.;
-  // 서로 다른 축으로 도는 세 획: 머리는 굵고 꼬리는 가늘게 끊긴다
-  for (int i = 0; i < 3; i++) {
-    float s = float(i)*2.1+uSeed, c1 = cos(s), s1 = sin(s);
-    vec3 e = vec3(d.x*c1-d.y*s1,d.x*s1+d.y*c1,d.z);
-    float ph = fract(atan(e.z,e.x)/6.2831853+uTime*(1.7+.4*float(i))+.31*float(i));
-    float w = .3*smoothstep(0.,.1,ph)*(1.-smoothstep(.12,.6,ph));
-    best = max(best,1.-abs(e.y-.18*sin(ph*9.))/max(w,.001));
-  }
-  if (best <= 0.) discard;
-  gl_FragColor = vec4(best > .55 ? uHot : best > .24 ? uWarm : uInk,1.);
-  ${FRAG_TAIL}`);
+  vec2 p = (vUv*2.-1.)*ORB_REACH;
+  vec4 ki = kiOrb(p,toScreen(uDeep),uPower,uTime,uSeed,1.,max(.004,fwidth(p.x)));
+  if (ki.a < .004) discard;
+  gl_FragColor = vec4(toScene(ki.rgb/ki.a),ki.a);
+  ${FRAG_TAIL}`, { transparent: true, depthWrite: false });
 }
 
 /** 빛줄기: 앞은 +z, 길이와 반지름 1. 가운데는 희고, 달리는 붓결과 두 사람의 색이 휘감으며 테두리에 먹이 선다. */
@@ -81,7 +70,7 @@ const clamp01 = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
 export class KiBeam {
   private readonly group = new THREE.Group();
   private readonly balls = [makeBall(), makeBall()];
-  private readonly wisps = [makeWisps(), makeWisps()];
+  private readonly glows = [makeGlow(), makeGlow()];
   private readonly rays = makeRays();
   private readonly beam = makeBeam();
   /** 동료의 두 손에서 주인공에게 흘러드는 기 */
@@ -94,8 +83,9 @@ export class KiBeam {
   private readonly up = new THREE.Vector3(0, 1, 0);
 
   constructor(parent: THREE.Object3D) {
-    this.wisps[1].u.uSeed.value = this.balls[1].u.uSeed.value = 3.7;
-    this.group.add(this.rays.mesh, this.beam.mesh, ...this.feeds.map((f) => f.mesh), ...this.balls.map((b) => b.mesh), ...this.wisps.map((w) => w.mesh));
+    this.glows[1].u.uSeed.value = this.balls[1].u.uSeed.value = 3.7;
+    for (const g of this.glows) g.mesh.renderOrder = 6;
+    this.group.add(this.rays.mesh, this.beam.mesh, ...this.feeds.map((f) => f.mesh), ...this.balls.map((b) => b.mesh), ...this.glows.map((g) => g.mesh));
     this.hide();
     parent.add(this.group);
   }
@@ -108,20 +98,20 @@ export class KiBeam {
     const shade = own.map((hex): FxColors => ({
       hot: 0xfffdf2, warm: c.setHex(hex).lerp(white, .42).getHex(), deep: hex, ink: c.setHex(hex).lerp(black, .8).getHex(),
     }));
-    shade.forEach((s, i) => { for (const p of [this.balls[i], this.wisps[i], this.feeds[i]]) paint(p.u, s); (this.feeds[i].u.uTwin.value as THREE.Color).setHex(own[i]); });
+    shade.forEach((s, i) => { for (const p of [this.balls[i], this.glows[i], this.feeds[i]]) paint(p.u, s); (this.feeds[i].u.uTwin.value as THREE.Color).setHex(own[i]); });
     (this.beam.u.uTwin.value as THREE.Color).setHex(own[1]);
     this.beam.u.uSeed.value = Math.random() * 20;
   }
 
   /** i번째 사람의 손에 기를 쥐인다. size: 반지름(m), t: 흐른 초. */
   hold(i: 0 | 1, at: THREE.Vector3, size: number, t: number): void {
-    const b = this.balls[i].mesh, w = this.wisps[i].mesh, on = size > .004;
-    b.visible = w.visible = on;
+    const b = this.balls[i].mesh, g = this.glows[i].mesh, on = size > .004;
+    b.visible = g.visible = on;
     if (!on) return;
-    b.position.copy(at); w.position.copy(at);
-    b.scale.setScalar(size * (1 + .06 * Math.sin(t * 61 + i)));
-    w.scale.setScalar(size * 1.55);
-    w.rotation.set(t * 3 + i, t * 5, i);
+    b.position.copy(at); g.position.copy(at);
+    const s = size * (1 + .025 * Math.sin(t * 19 + i));
+    b.scale.setScalar(s); g.scale.setScalar(s);
+    this.glows[i].u.uPower.value = clamp01(.35 + size * 6);
   }
 
   /** 기 뒤에서 번쩍이는 별빛. open: 벌어진 정도 0..1. */
