@@ -33,7 +33,7 @@ export type BattlePose = 'glare' | 'roar';
 /** 발동: 노려보다가 기운이 터지며 포효하고, 카메라가 얼굴에 닿을 때 다시 노려본다. 눈은 감지 않는다. */
 export const igniteFace = (k: number): BattlePose => (k >= IGNITE_BURST - .02 && k < IGNITE_GLARE ? 'roar' : 'glare');
 /** 발사: 노려보며 달려들다 무기를 휘두르기 직전(칼은 슬로모션이 시작될 때)부터 포효한다. */
-export const releaseFace = (t: number, strike: number): BattlePose => (t < strike - (strike > .3 ? .24 : .05) ? 'glare' : 'roar');
+export const releaseFace = (t: number, strike: number): BattlePose => (t < strike - .05 ? 'glare' : 'roar');
 
 /**
  * 발동: 끊지 않고 한 대로 찍는다. 발치로 낮게 미끄러져 들어와 용사들 앞을 옆으로 돌고, 기운이 터질 때 조금 떠밀렸다가,
@@ -73,9 +73,9 @@ const endOf = (assault: Finisher): number => TRIO_FINISH[assault].launch + RELEA
 /** 3인: 무기를 휘두른 뒤 비행으로 넘어가기까지(초). */
 export const finishAfter = (assault: Finisher): number => endOf(assault) - TRIO_FINISH[assault].strike;
 
-/** 마무리의 슬로모션 [발사 박자의 초, 공격 동작의 초]. 칼날이 렌즈 앞을 지나는 동안과, 화살을 놓은 뒤가 느리다. */
+/** 마무리의 슬로모션 [발사 박자의 초, 공격 동작의 초]. 칼은 잠깐 벼르다 단숨에 끝까지 휘둘러 멈추고, 화살과 빛덩이는 놓은 뒤가 느리다. */
 const SLOW: Record<Finisher, readonly (readonly [number, number])[]> = {
-  blade: [[0, 0], [.09, .1], [TRIO_FINISH.blade.strike, STRIKE_AT], [endOf('blade'), .2]],
+  blade: [[0, 0], [.13, .1], [TRIO_FINISH.blade.strike, STRIKE_AT], [TRIO_FINISH.blade.strike + .035, .201], [endOf('blade'), .205]],
   arrow: [[0, 0], [TRIO_FINISH.arrow.strike, STRIKE_AT], [endOf('arrow'), .36]],
   orb: [[0, 0], [TRIO_FINISH.orb.strike, STRIKE_AT], [endOf('orb'), .42]],
 };
@@ -86,6 +86,14 @@ export function finishPose(assault: Finisher, t: number): number {
   while (i < keys.length - 1 && s > keys[i][0]) i++;
   const [t0, p0] = keys[i - 1], [t1, p1] = keys[i];
   return p0 + (p1 - p0) * (s - t0) / (t1 - t0);
+}
+/**
+ * 동작이 posed초까지 나아갔고 due초까지 나아가야 할 때 이번 프레임에 나아갈 초. 프레임 길이를 쓰지 않으므로 화면 주사율이 달라도
+ * 같은 때에 같은 자세가 된다. 무기가 정면을 향하는 순간(STRIKE_AT)은 건너뛰지 않고 한 번 그린다(동작들도 거기서 한 번 멈춘다).
+ */
+export function poseStep(posed: number, due: number): number {
+  const to = posed < STRIKE_AT && due > STRIKE_AT - 1e-4 ? STRIKE_AT + 1e-6 : due;
+  return Math.max(0, to - posed);
 }
 
 /**

@@ -18,7 +18,7 @@ export const DUO_THRUST = { pull: .745, push: .822, out: .854 } as const;
  * strike: 무기를 휘두르거나 놓는 때, launch: 실제 기술이 출발하는 때. 출발한 뒤 비행 카메라로 넘어가기까지는 다른 공격과 같다.
  */
 export const TRIO_FINISH = {
-  blade: { strike: .34, launch: .42 },
+  blade: { strike: .2, launch: .28 },
   arrow: { strike: .22, launch: .4 },
   orb: { strike: .22, launch: .4 },
 } as const;

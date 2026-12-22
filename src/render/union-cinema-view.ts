@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { ClassId, SpectacleTuning } from '../sim/types';
 import {
   ARROW_HIT, BLAST_FREEZE, BLAST_SECONDS, FUSE_SECONDS, IGNITE_BURST, SWING_SECONDS, TEAR_SECONDS, assaultOf, coverSeconds, finishPose, flightDusk, igniteFace, ignitionShot, impactRate, impactShot,
-  lensTravel, releaseFace, releaseShot, tearAt, visualBlast, type Assault, type Shot, type Tear,
+  lensTravel, poseStep, releaseFace, releaseShot, tearAt, visualBlast, type Assault, type Shot, type Tear,
 } from '../union-cinema';
 import { KiBeam } from './ki-beam';
 import { LensShot } from './lens-shot';
@@ -45,8 +45,9 @@ export class UnionCinema {
   /** 비행으로 넘어간 뒤 찢긴 화면을 벌린 초(아직이면 -1). filming: 이 프레임에 발사 장면을 찍었다 */
   private gone = -1;
   private filming = false;
-  /** 이 프레임에 용사들의 동작이 흐르는 빠르기(3인의 마무리는 슬로모션) */
-  pace = 1;
+  /** 3인의 마무리에서 공격 동작이 나아가 있어야 할 초(발사 박자 밖이면 -1)와 지금까지 나아간 초 */
+  private due = -1;
+  private posed = 0;
   private swung = 0;
   /** 명중한 뒤 흐른 초(아직이면 -1)와 그 자리 */
   private hit = -1;
@@ -132,7 +133,8 @@ export class UnionCinema {
   /** 발동 k 0..1. */
   ignition(k: number, dt: number): void {
     this.staged = true;
-    this.pace = 1;
+    this.due = -1;
+    this.posed = 0;
     this.measure();
     this.fx.tick(dt);
     this.fx.igniting(k);
@@ -153,6 +155,14 @@ export class UnionCinema {
     this.cradle(.1, .03 + .12 * k);
   }
 
+  /** 이 프레임에 용사들의 동작을 나아가게 할 초. 3인의 마무리는 정해진 자세까지만 나아간다. */
+  step(dt: number): number {
+    if (!this.staged || this.due < 0) return dt;
+    const d = poseStep(this.posed, this.due);
+    this.posed += d;
+    return d;
+  }
+
   /** 발사 박자의 t초(컷인이 아직 덮고 있으면 음수), strike: 무기를 휘두르는 때. */
   release(t: number, strike: number, dt: number): void {
     if (this.assault === 'beam') { this.beam(t - strike, dt); return; }
@@ -167,7 +177,7 @@ export class UnionCinema {
     this.rumble = .015 * this.t.shake;
     const m = this.stage.mood, since = t - strike, far = this.eye.length();
     m.clock.value += dt;
-    if (dt > 0) this.pace = (finishPose(this.assault, t) - finishPose(this.assault, t - dt)) / dt || 1;
+    this.due = t >= 0 ? finishPose(this.assault, t) : -1;
     if (this.helpers.length) this.lend(since, strike);
     m.gloom.set(.94, far + 1.6, far + 7, .12);
     m.dye.w = 1;
@@ -327,6 +337,8 @@ export class UnionCinema {
     this.dawn = 1.1;
     this.gone = -1;
     this.filming = false;
+    this.due = -1;
+    this.posed = 0;
     this.faced = 0;
     this.bare = this.helpers = [];
     this.party.channel([]);

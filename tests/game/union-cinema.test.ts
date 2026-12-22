@@ -4,7 +4,7 @@ import { BREAK_OPEN, CutIn, DUO_THRUST, SQUAD_CUT, TRIO_FINISH, TRIO_STRIKES, br
 import { GAME_DATA } from '../../src/sim/data';
 import {
   BLAST_FREEZE, BLAST_SECONDS, COVER_SECONDS, FUSE_SECONDS, IGNITE_BURST, IGNITE_GLARE, RELEASE_AFTER, RELEASE_LEAD, SWING_SECONDS, TEAR_SECONDS,
-  BEAM_AT, BEAM_SECONDS, assaultOf, coverSeconds, cutPunch, finishAfter, finishPose, flightDusk, igniteFace, ignitionShot, impactRate, impactShot, lensTravel, releaseFace, releaseShot, tearAt, visualBlast,
+  BEAM_AT, BEAM_SECONDS, assaultOf, coverSeconds, cutPunch, finishAfter, finishPose, poseStep, flightDusk, igniteFace, ignitionShot, impactRate, impactShot, lensTravel, releaseFace, releaseShot, tearAt, visualBlast,
   type Assault, type CutPunch, type Shot,
 } from '../../src/union-cinema';
 import { SQUAD_FIRE, SQUAD_RATE, beastSeconds } from '../../src/beast-phase';
@@ -132,6 +132,25 @@ describe('합동기 발사 샷', () => {
     // 동료가 선 쪽의 반대편에서 들어온다
     for (const center of [-.5, .5]) { const s = at(-RELEASE_LEAD, center); expect(Math.sign(s.right - center)).toBe(-Math.sign(center)); }
   });
+  it.each(LEADS)('%s: 화면 주사율이 달라도 같은 자세에서 멈춘다', (lead) => {
+    const end = TRIO_FINISH[lead].strike + finishAfter(lead);
+    const held = [30, 60, 144].map((fps) => {
+      // 동작(FieldMotion·PriestCast)처럼 0에서 한 번 멈춘다
+      let posed = 0, clip = -STRIKE_AT, struck = false, shown = false;
+      for (let t = 0; t <= end; t += 1 / fps) {
+        const d = poseStep(posed, finishPose(lead, t));
+        expect(d).toBeGreaterThanOrEqual(0);
+        posed += d;
+        clip = struck ? clip + d : Math.min(0, clip + d);
+        struck = clip >= 0;
+        shown ||= clip === 0;
+      }
+      expect(shown).toBe(true);
+      return clip;
+    });
+    for (const clip of held) expect(Math.abs(clip - (finishPose(lead, end) - STRIKE_AT))).toBeLessThan(.02);
+    if (lead === 'blade') for (const clip of held) expect(Math.abs(clip - held[0])).toBeLessThan(.001);
+  });
   it.each(LEADS)('%s: 덮치는 순간은 슬로모션이고, 기술은 비행으로 넘어가기 직전에 예전과 같은 간격으로 출발한다', (lead) => {
     const { strike, launch } = TRIO_FINISH[lead], end = strike + finishAfter(lead);
     // 비행의 속도감은 그대로다: 출발한 뒤 카메라가 따라붙기까지의 시간이 2인과 같다
@@ -142,7 +161,8 @@ describe('합동기 발사 샷', () => {
     for (let t = 0; t <= end; t += .01) { const p = finishPose(lead, t); expect(p).toBeGreaterThanOrEqual(last); last = p; }
     // 휘두른 뒤의 동작은 절반보다 느리게 흐른다
     expect((finishPose(lead, end) - STRIKE_AT) / finishAfter(lead)).toBeLessThan(.5);
-    if (lead === 'blade') expect((STRIKE_AT - finishPose(lead, strike - .2)) / .2).toBeLessThan(.3);
+    // 칼은 제 속도로 단숨에 휘두른다
+    if (lead === 'blade') expect((STRIKE_AT - finishPose(lead, strike - .06)) / .06).toBeGreaterThan(.95);
     else expect(coverSeconds(lead)).toBeGreaterThan(COVER_SECONDS * 1.5);
   });
   it.each(['arrow', 'orb'] as const)('%s은 놓인 뒤 멈추지 않고 빨라지며 비행 전에 렌즈에 닿는다', (lead) => {
@@ -208,8 +228,6 @@ describe('발동에서 비행까지 한 장면으로 이어진다', () => {
     expect(igniteFace(1)).toBe('glare');
     expect(releaseFace(-.3, .17)).toBe('glare');
     expect(releaseFace(.17, .17)).toBe('roar');
-    // 칼은 슬로모션으로 렌즈 앞을 지나는 동안 내내 포효한다
-    expect(releaseFace(TRIO_FINISH.blade.strike - .2, TRIO_FINISH.blade.strike)).toBe('roar');
   });
   it('밤은 신수가 뛰쳐나오는 동안 남아 있다가 서서히 걷힌다', () => {
     expect(flightDusk(0, 1.2)).toBe(1);
