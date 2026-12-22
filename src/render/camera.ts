@@ -7,7 +7,7 @@ import { capFov, pitchZoomCap, yardFrame, type FrameResult, type FrameTuning, ty
 import { chaseView, TEAM_SIDE } from '../chase';
 import { simToWorld, type Stage } from './scene';
 
-type Mode = 'yard' | 'follow' | 'raid' | 'static';
+type Mode = 'yard' | 'follow' | 'raid' | 'static' | 'shot';
 
 /** aimHeight: 기술 발사 높이(m, balance.shot.launchHeight). 마당 조준선(화면 가운데)이 이 높이에서 나가는 탄도 위를 가리킨다. */
 export interface CameraTuning { fovYard: number; fovZoomed: number; aimHeight?: number; frame: FrameTuning; levelUpDeg?: number; }
@@ -74,6 +74,10 @@ export class CameraRig {
   private readonly staticEye = new THREE.Vector3();
   private fixedVerticalFov = false;
   private readonly staticLook = new THREE.Vector3();
+  private shotFov = 55;
+  private shotRoll = 0;
+  /** 연출 카메라에서 벗어나는 프레임: 섞지 않고 끊어 넘긴다 */
+  private cutBack = false;
   // 초점 기준 화면 좌표
   private readonly eye = new THREE.Vector3();
   private readonly look = new THREE.Vector3();
@@ -187,6 +191,23 @@ export class CameraRig {
     this.staticLook.copy(look);
   }
 
+  /**
+   * 연출 카메라: 부르는 프레임마다 이 자리·화각(세로, 도)·기울기(라디안)를 그대로 쓴다. 들어올 때도 나갈 때도 섞지 않고 컷으로 끊는다.
+   * eye·look은 초점 (focusX, focusY) 기준 화면 좌표다.
+   */
+  setShot(eye: THREE.Vector3, look: THREE.Vector3, focusX: number, focusY: number, fov: number, roll: number): void {
+    this.setMode('shot');
+    this.cutBack = false;
+    this.setTarget(focusX, focusY, this.targetBearing, 0);
+    this.staticEye.copy(eye);
+    this.staticLook.copy(look);
+    this.shotFov = fov;
+    this.shotRoll = roll;
+    this.focusX = focusX;
+    this.focusY = focusY;
+    this.blend = 1;
+  }
+
   /** 보간 없이 목표 자리로 바로 옮긴다(첫 프레임용). */
   snap(): void {
     // 추적 모드는 목표 초점을 따로 두지 않으므로 기술 자리를 바로 초점으로 삼는다
@@ -211,6 +232,7 @@ export class CameraRig {
   }
 
   update(dt: number): void {
+    if (this.cutBack) { this.cutBack = false; this.snap(); }
     this.bearing += angleDelta(this.bearing, this.targetBearing) * approach(BEARING_RATE, dt);
     this.zoom += (this.targetZoom - this.zoom) * approach(ZOOM_RATE, dt);
     const g = approach(GROUP_RATE, dt);
@@ -242,6 +264,7 @@ export class CameraRig {
     // 추적에서 돌아오면 남은 화각 튐은 버린다
     if (this.mode === 'follow') this.fovKick = 0;
     this.blendWithShot = false;
+    this.cutBack = this.mode === 'shot';
     this.mode = mode;
     this.fromEye.copy(this.eye);
     this.fromLook.copy(this.look);
@@ -314,7 +337,8 @@ export class CameraRig {
       simToWorld(tx + fx * c.ahead - rx * recenter, ty + fy * c.ahead - ry * recenter, look, c.lookY + lift);
     } else {
       // 습격 전선과 집을 함께 담도록 가로가 긴 화면에서도 상하 시야를 유지한다.
-      if (this.fixedVerticalFov) fov = this.fovFor(0);
+      if (this.mode === 'shot') fov = capFov(this.shotFov, aspect, MAX_ACROSS_FOLLOW);
+      else if (this.fixedVerticalFov) fov = this.fovFor(0);
       eye.copy(this.staticEye);
       look.copy(this.staticLook);
     }
@@ -350,6 +374,7 @@ export class CameraRig {
     }
     cam.lookAt(this.look);
     if (this.mode === 'follow' && this.dramaNow > 0.001) cam.rotateZ(this.dramaNow * (0.05 + 0.035 * Math.sin(this.clock * 1.7)));
+    if (this.mode === 'shot') cam.rotateZ(this.shotRoll);
     if (Math.abs(cam.fov - this.fov) > 1e-4) {
       cam.fov = this.fov;
       cam.updateProjectionMatrix();

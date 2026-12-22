@@ -116,6 +116,8 @@ export function formatNumber(v: number): string {
 export class Effects {
   /** 실제로 화면에 나타나는 파괴만 알린다. */
   impact?: (kind: import('../audio/director').Impact, wx: number, wy: number) => void;
+  /** 합동기의 마지막 폭발을 UnionCinema가 그리는 중: 같은 자리의 보통 폭발을 겹치지 않는다. */
+  staged = false;
   /** true면 숫자 팝업(피해·골드)을 띄우지 않는다(배속 중). */
   quiet = false;
   private readonly stage: Stage;
@@ -498,9 +500,9 @@ export class Effects {
         }
         if (f.cls === 'mage') this.contact('mage', w.wx, w.wy, Math.max(1.35, projectileHeight(f, e.d)),
           Math.min(8, 2.3 + e.radius * .84));
-        if (union) this.unionBlast(w.wx, w.wy, e.radius, unionColors(union.members));
-        this.boom(w.wx, w.wy, e.radius);
-        if (this.popBudget > 0 && this.dfx.ring > 0) {
+        if (union && !this.staged) this.unionBlast(w.wx, w.wy, e.radius, unionColors(union.members));
+        if (!this.staged) this.boom(w.wx, w.wy, e.radius);
+        if (!this.staged && this.popBudget > 0 && this.dfx.ring > 0) {
           this.popBudget--;
           this.ring(w.wx, w.wy, 0.12, e.radius * 0.5, e.radius * 2.2 * this.dfx.ring, 0.5, 0xffb040);
         }
@@ -938,6 +940,30 @@ export class Effects {
       }
     }
     this.blob(wx, wy, 2, radius * 0.22, radius * 0.62, 0.26, 0.46);
+  }
+
+  /** 합동기의 마지막 폭발에서 솟구치는 잔해: 큰 바위와 흙, 기술 색 불똥. radius: 보이는 반지름(m). 카메라가 있는 bearing 반대쪽으로는 날리지 않는다. */
+  unionWreck(wx: number, wy: number, bearing: number, radius: number, colors: { hot: number; warm: number; deep: number }): void {
+    // 비행 꼬리의 알갱이는 슬로모션 동안 카메라 코앞에 떠 있게 되므로 치운다
+    for (const p of this.particles) { p.life = 0; p.sprite.visible = false; }
+    for (const b of this.booms) { b.life = 0; b.group.visible = false; }
+    for (const p of [...this.blobs, ...this.rings]) { p.life = 0; p.mesh.visible = false; }
+    simToWorld(wx, wy, this.sv, .4);
+    for (let i = 0; i < 46; i++) {
+      const a = bearing - Math.PI / 2 + (i / 45 - .5) * 4.4, out = radius * (.35 + Math.random() * .95), big = i % 5 === 0;
+      this.debris.emit({
+        x: this.sv.x + Math.cos(a) * radius * .2, y: this.sv.y, z: this.sv.z + Math.sin(a) * radius * .2,
+        vx: Math.cos(a) * out, vy: 9 + Math.random() * (big ? 9 : 15), vz: Math.sin(a) * out,
+        size: big ? 3.2 + Math.random() * 2.6 : 1 + Math.random() * 1.5, color: DIRT[i % DIRT.length], life: 1.5 + Math.random() * .9,
+      });
+    }
+    for (let i = 0; i < 40; i++) {
+      const a = bearing - Math.PI / 2 + (Math.random() - .5) * 4.2, v = radius * (.7 + Math.random() * 1.5);
+      this.spawn(wx, wy, 1 + Math.random() * 3, [colors.hot, colors.warm, colors.deep][i % 3], {
+        vx: Math.cos(a) * v, vy: 5 + Math.random() * 17, vz: Math.sin(a) * v,
+        life: .9 + Math.random() * .7, s0: radius * (.025 + Math.random() * .035), s1: .1, grav: 11, additive: false, shape: 'ember',
+      });
+    }
   }
 
   update(dt: number): void {

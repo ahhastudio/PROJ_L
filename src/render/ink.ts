@@ -4,6 +4,7 @@ import { DETAILED, ILLUSTRATED } from './art-direction';
 // 빗금은 물체 자리에 붙어 움직이고, 멀어지면 굵기를 유지하며 성기어진다.
 import * as THREE from 'three';
 import { CombatLight, COMBAT_HALO, COMBAT_POST } from './combat-light';
+import { MOOD_POST, StageMood } from './stage-mood';
 import { toonTarget } from './toon';
 
 export const INK = typeof location !== 'undefined' && new URLSearchParams(location.search).get('ink') !== '0';
@@ -166,6 +167,7 @@ float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 3
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1,0)), f.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y); }
 float distAt(vec2 uv) { return exp2(texture2D(tDepth, uv).x * log2(uFar + 1.0)) - 1.0; }
+${MOOD_POST}
 vec3 chroma(vec3 c) { return c / max(dot(c, vec3(1.0)), 0.25); }
 void main() {
   vec2 px = uDpr / uRes;
@@ -184,6 +186,7 @@ void main() {
   edge *= 1.0 - smoothstep(45.0, 130.0, z);
   vec3 c = texture2D(tColor, sampleUV).rgb;
   castLight(c, edge, sampleUV, z);
+  stageMood(c, edge, sampleUV, z);
   c = min(c,vec3(1.));
   // 색: 채도를 조금 낮추고 대비를 올린 뒤 종이 결
   float y = dot(c, vec3(0.299, 0.587, 0.114));
@@ -230,7 +233,7 @@ export class InkPass {
   private readonly cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly size = new THREE.Vector2();
 
-  constructor(private readonly gl: THREE.WebGLRenderer, private readonly battle = new CombatLight()) {
+  constructor(private readonly gl: THREE.WebGLRenderer, private readonly battle = new CombatLight(), private readonly mood = new StageMood()) {
     this.target = toonTarget(4, 4, inkSamples());
     // 화면에 바로 그릴 때와 같은 색·섞기로 그리게 한다(sRGB 값 그대로 담는다)
     this.target.texture.colorSpace = THREE.SRGBColorSpace;
@@ -241,6 +244,7 @@ export class InkPass {
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: POST,
       uniforms: {
         tHalo: { value: this.halo.texture },
+        uGloom: { value: mood.gloom }, uMoodDye: { value: mood.dye }, uPrint: { value: mood.print }, uMoodTime: mood.clock,
         uSource: { value: battle.light }, uShock: { value: battle.shock }, uDye: { value: battle.tint }, uBeat: { value: battle.beat },
         tColor: { value: this.target.texture }, tDepth: { value: this.target.depthTexture }, uRes: { value: new THREE.Vector2() }, uFar: { value: 1 }, uDpr: { value: 1 } },
       depthTest: false, depthWrite: false, toneMapped: false,
@@ -269,6 +273,7 @@ export class InkPass {
     gl.render(scene, camera);
     if (this.battle.isIn(scene)) this.battle.prepare(camera);
     else this.battle.beat.set(0, 0, 0, 0);
+    this.mood.prepare(camera);
     (u.uRes.value as THREE.Vector2).copy(this.size);
     if (this.battle.beat.x > .001) {
       const factor = Math.min(.25, 512 / Math.max(this.size.x, this.size.y));

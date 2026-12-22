@@ -32,9 +32,9 @@ export function spectacleTier(levels: Record<string, number>, t: SpectacleTuning
   return tier;
 }
 
-/** 연출이 한 판에 더할 수 있는 실제 시간(초)의 최악: 컷인 최대 길이 + 멈춤 예산. */
+/** 연출이 한 판에 더할 수 있는 실제 시간(초)의 최악: 합동기 발동 + 컷인 최대 길이 + 멈춤 예산 + 합동기 명중의 여운. */
 export function spectacleExtraSeconds(t: SpectacleTuning): number {
-  return t.cutIn.maxSeconds + t.hitStop.runBudget;
+  return t.union.igniteSeconds + t.cutIn.maxSeconds + t.hitStop.runBudget + t.union.lingerSeconds;
 }
 
 /** 차지 연출 층의 세기(0..1). 흔들림(shake)은 spectacle.shake가 이미 곱해져 있다. */
@@ -88,19 +88,23 @@ export function cutInSeconds(heroes: number, t: SpectacleTuning): number {
  * 컷인의 시간 흐름(실제 시간). 도는 동안 sim은 나아가지 않는다(timeScale 0) — 입력 상태와는 상관없다.
  * 조각 i는 stagger초씩 늦게 slideSeconds 동안 미끄러져 들어오고, 마지막 snapSeconds 동안 한꺼번에 빠져나간다.
  * skip(): 시작하고 skipAfter초가 지났으면 곧바로 빠져나가기(snapSeconds)로 넘어간다.
+ * lead: 칸이 나오기 전에 세계 안에서 발동하는 시간(초). 그동안 t는 음수다. 발동 중에 건너뛰면 칸도 나오지 않는다.
  */
 export class CutIn {
   private t = 0;
   private duration = 0;
   private n = 0;
   private live = false;
+  private lead = 0;
   /** skipAfter 전에 들어온 건너뛰기(버리지 않고 모아 둔다) */
   private skipQueued = false;
 
   constructor(private readonly c: SpectacleTuning['cutIn']) {}
 
   get active(): boolean { return this.live; }
-  /** 시작부터 흐른 시간(초) */
+  /** 발동의 진행 0..1(칸이 나오면 1) */
+  get ignition(): number { return this.live && this.t < 0 ? clamp01(1 + this.t / this.lead) : 1; }
+  /** 칸이 나온 때부터 흐른 시간(초, 발동 중에는 음수) */
   get elapsed(): number { return this.t; }
   /** 전체 길이(초) */
   get total(): number { return this.duration; }
@@ -116,10 +120,11 @@ export class CutIn {
     return clamp01(1 - (this.duration - this.t) / Math.max(1e-6, this.c.snapSeconds));
   }
 
-  start(seconds: number, count: number): void {
+  start(seconds: number, count: number, lead = 0): void {
+    this.lead = Math.max(0, finite(lead));
     this.duration = Math.max(this.c.snapSeconds, finite(seconds));
     this.n = Math.max(1, Math.floor(count));
-    this.t = 0;
+    this.t = 0 - this.lead;
     this.live = true;
     this.skipQueued = false;
   }
@@ -134,13 +139,14 @@ export class CutIn {
     if (!this.live) return;
     const dt = Number.isFinite(realDt) && realDt > 0 ? realDt : 0;
     this.t += dt;
-    if (this.skipQueued && this.t >= this.c.skipAfter) { this.skipQueued = false; this.skip(); }
+    if (this.skipQueued && this.t + this.lead >= this.c.skipAfter) { this.skipQueued = false; this.skip(); }
     if (this.t >= this.duration) this.live = false;
   }
 
   skip(): void {
     if (!this.live) return;
-    if (this.t < this.c.skipAfter) { this.skipQueued = true; return; }
+    if (this.t + this.lead < this.c.skipAfter) { this.skipQueued = true; return; }
+    if (this.t < 0) { this.live = false; return; }
     this.duration = Math.min(this.duration, this.t + this.c.snapSeconds);
   }
 

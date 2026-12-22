@@ -7,6 +7,7 @@ import { CLASS_ORDER } from '../sim/types';
 import {
   CutIn, HitStop, MAX_TIER, TRIO_STRIKES, beatSeconds, chargeLayers, cutInSeconds, flightFx, hasTeamCut, newChargeLayers, newFlightFx, perTier,
 } from '../spectacle';
+import { cutPunch } from '../union-cinema';
 import type { Actor } from './assets';
 import type { Party } from './actors';
 import type { CameraRig } from './camera';
@@ -63,6 +64,10 @@ export class SpectacleView implements ImpactSink {
   private avgDt = 1 / 60;
   private frameNo = 0;
   private firstCutFrame = false;
+  private igniting = false;
+  /** 이번 판은 발동·발사를 세계 안에서 찍는 합동기인가 */
+  private staged = false;
+  private readonly punch = { zoom: 1, shake: 0, stamp: false };
 
   constructor(private readonly stage: Stage, private readonly rig: CameraRig, private readonly party: Party, private readonly t: SpectacleTuning) {
     const lin = {} as Record<ClassId, THREE.Color>;
@@ -84,6 +89,8 @@ export class SpectacleView implements ImpactSink {
 
   get tier(): number { return this.tierValue; }
   get cutting(): boolean { return this.cutIn.active; }
+  /** 얼굴 컷인이 나오기 전 세계 안에서 발동하는 중이면 그 진행 0..1, 아니면 null. */
+  get ignition(): number | null { return this.cutIn.active && this.cutIn.ignition < 1 ? this.cutIn.ignition : null; }
 
   /**
    * 백뷰에서 선두 용사 가슴이 놓이는 화면 자리(NDC). 파티가 그 양옆에 늘어서므로 그 둘레의 차지 덧그림을 걷어 낸다.
@@ -162,6 +169,7 @@ export class SpectacleView implements ImpactSink {
     this.wasFull = false;
     this.heldRatio = ratio;
     this.held = 1;
+    this.staged = ratio >= 1 && union.length > 0;
     this.rig.fovScale = 1;
     this.hitStopper.resetRun();
     this.cutObjects.length = 0;
@@ -187,7 +195,9 @@ export class SpectacleView implements ImpactSink {
     const n = this.cutObjects.length;
     this.bridge = ratio >= 1 && this.panels.length > 0;
     if (n > 0) {
-      this.cutIn.start(cutInSeconds(n, this.t), n);
+      // 만충 합동기는 얼굴 컷인 전에 마당에서 발동한다. 덜 모은 공격은 곧바로 컷인부터
+      this.igniting = this.staged;
+      this.cutIn.start(cutInSeconds(n, this.t), n, this.igniting ? this.t.union.igniteSeconds : 0);
       this.firstCutFrame = true;
       this.flash(0.55);
       this.pendingKick = true;
@@ -252,11 +262,13 @@ export class SpectacleView implements ImpactSink {
     // 컷인 동안 차지 연출을 붙잡아 두고, 끝나면 빠르게 사라지게
     if (!this.cutIn.active) this.held = Math.max(0, this.held - dt * HELD_FADE);
     const L = chargeLayers(this.tierValue, this.heldRatio * this.held, this.t, this.layers);
+    // 세계 안에서 발동하는 합동기는 제 기운과 조명이 따로 있다. 얼굴을 덮는 차지 빛을 걷고 먼지와 번개만 남긴다.
+    if (this.staged) L.aura = L.cracks = L.edge = L.sky = L.focus = 0;
     this.chargeFx.update(dt, this.party.members, this.party.main, this.held > 0.02, L, this.party.chargers);
-    s.focus = this.cutIn.active ? Math.max(L.focus, 0.6) : L.focus * this.held;
+    s.focus = this.ignition !== null ? .3 : this.cutIn.active ? Math.max(L.focus, 0.6) : L.focus * this.held;
     s.edge = L.edge * this.held;
     s.gather = L.dust * this.held;
-    s.dark = this.cutIn.active ? Math.max(0.55, L.sky) : L.sky * 0.85 * this.held;
+    s.dark = this.ignition !== null ? 0 : this.cutIn.active ? Math.max(0.55, L.sky) : L.sky * 0.85 * this.held;
     s.speed = this.speed;
     s.pulse = chain * (0.8 * this.tierValue / MAX_TIER);
     s.tint.copy(this.leaderColor());
@@ -269,6 +281,10 @@ export class SpectacleView implements ImpactSink {
     }
     if (this.soloProgress < 1) {
       this.soloProgress = holdingYard ? Math.min(1, this.soloProgress + dt / beatSeconds(this.tierValue, this.t)) : 1;
+    }
+    if (this.igniting && this.ignition === null) {
+      this.igniting = false;
+      if (this.cutIn.active) this.flash(.5);
     }
     this.updateCutState();
     this.decayFlash(dt);
@@ -315,7 +331,7 @@ export class SpectacleView implements ImpactSink {
     // 느린 기기에서도 세 번의 타격과 이탈 동작은 생략하지 않는다.
     const pushing = trio && TRIO_STRIKES.some(hit => t >= hit - .09 && t < hit + .13);
     const redraw = !slow || squad || pushing || (this.frameNo & 1) === 0 || this.firstCutFrame;
-    if (solo || ((this.cutIn.active || this.bridge) && redraw)) {
+    if (solo || (this.ignition === null && (this.cutIn.active || this.bridge) && redraw)) {
       this.firstCutFrame = false;
       try {
         const at = solo ? this.soloProgress : Math.min(1, this.panelProgress);
@@ -360,15 +376,18 @@ export class SpectacleView implements ImpactSink {
 
   private updateCutState(): void {
     const s = this.screen.state;
+    s.cutPunch.set(1, 0, 0, 0);
     if (this.soloProgress < 1) {
       s.cutCount = 1;
       s.cutProgress = this.soloProgress;
       s.cutOut = 0;
       return;
     }
-    if (!this.cutIn.active && !this.bridge) { s.cutCount = 0; return; }
+    if ((!this.cutIn.active && !this.bridge) || this.ignition !== null) { s.cutCount = 0; return; }
     s.cutCount = this.cutIn.count;
     s.cutProgress = cutActProgress(s.cutCount, this.panelProgress);
+    const p = cutPunch(s.cutCount, s.cutProgress, this.cutIn.total, this.punch), wobble = p.shake * .011 * this.t.shake * this.rig.userShake;
+    s.cutPunch.set(p.zoom, (Math.random() * 2 - 1) * wobble, (Math.random() * 2 - 1) * wobble, p.stamp && this.t.flash > 0 ? 1 : 0);
     for (let i = 0; i < MAX_CUT_SLIVERS; i++) s.cutAppear[i] = s.cutCount === 4
       ? (this.panels[i] ? 1 : 0)
       : i < s.cutCount ? this.cutIn.appear(i) : 0;

@@ -119,6 +119,8 @@ export interface SpectacleTuning {
     refillPerSecond: number; runBudget: number; slow: number;
   };
   chain: { windowSeconds: number; full: number };
+  /** 합동기(실제 초): igniteSeconds 컷인 전 발동 장면, 명중 순간 freezeSeconds 멎고 slowSeconds 동안 slowRate배, lingerSeconds 폭발을 보여 주는 시간 */
+  union: { igniteSeconds: number; freezeSeconds: number; slowSeconds: number; slowRate: number; lingerSeconds: number };
   /** 발사 박자(실제 초): 발사(컷인이 있으면 그 뒤)부터 추적 카메라가 떠나기까지 마당 카메라가 용사들을 붙잡는 시간(단계별),
    *  그리고 파티가 차례로 공격 동작을 하는 간격 */
   beat: { seconds: number[]; stagger: number };

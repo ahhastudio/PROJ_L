@@ -16,22 +16,22 @@ float n3(vec3 p) {
 }
 float fbm(vec3 p) { return n3(p) * 0.6 + n3(p * 2.1 + 7.0) * 0.4; }
 `;
-const VERT_HEAD = /* glsl */ `#include <common>
+export const VERT_HEAD = /* glsl */ `#include <common>
 #include <logdepthbuf_pars_vertex>
 varying vec3 vP, vN, vV; varying vec2 vUv;
 ${NOISE}`;
-const VERT_TAIL = /* glsl */ `
+export const VERT_TAIL = /* glsl */ `
   vec4 mv = modelViewMatrix * vec4(q, 1.0);
   vP = position; vUv = uv; vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
   gl_Position = projectionMatrix * mv;
   #include <logdepthbuf_vertex>
 }`;
-const FRAG_HEAD = /* glsl */ `#include <common>
+export const FRAG_HEAD = /* glsl */ `#include <common>
 #include <logdepthbuf_pars_fragment>
 varying vec3 vP, vN, vV; varying vec2 vUv;
 uniform float uTime, uEnergy; uniform vec3 uHot, uWarm, uDeep, uInk;
 ${NOISE}`;
-const FRAG_TAIL = /* glsl */ `
+export const FRAG_TAIL = /* glsl */ `
   // Preserve the dark ink and cool the luminous core as the shot runs out of power.
   gl_FragColor.rgb *= 0.52 + 0.48 * uEnergy;
   #include <logdepthbuf_fragment>
@@ -44,7 +44,7 @@ export const FIRE: FxColors = { hot: 0xfff3a0, warm: 0xff9a1f, deep: 0xe8391a, i
 export const HOLY: FxColors = { hot: 0xfffde8, warm: 0xffdf6a, deep: 0xf78a16, ink: 0x54223a };
 export const ARROW: FxColors = { hot: 0xf2ffff, warm: 0x66eaff, deep: 0x244afe, ink: 0x13105c };
 
-function uniforms(c: FxColors, more: Record<string, THREE.IUniform> = {}): Record<string, THREE.IUniform> {
+export function uniforms(c: FxColors, more: Record<string, THREE.IUniform> = {}): Record<string, THREE.IUniform> {
   return {
     uTime: fxTime, uEnergy: { value: 1 }, uHot: { value: new THREE.Color(c.hot) }, uWarm: { value: new THREE.Color(c.warm) },
     uDeep: { value: new THREE.Color(c.deep) }, uInk: { value: new THREE.Color(c.ink) }, ...more,

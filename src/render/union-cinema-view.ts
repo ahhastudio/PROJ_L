@@ -1,0 +1,173 @@
+// 합동기의 세계 안 연출을 한데 묶는다: 카메라(CameraRig.setShot)·이펙트(UnionFx)·화면 분위기(StageMood)를 같은 박자로 움직인다.
+// 시간과 구도는 src/union-cinema.ts(순수 계산)가 정하고, 언제 시작하고 끝나는지는 Game이 부른다.
+import * as THREE from 'three';
+import type { ClassId, SpectacleTuning } from '../sim/types';
+import {
+  IGNITE_CUT, ignitionShot, impactRate, impactShot, printFrame, releaseShot, visualBlast, type Shot,
+} from '../union-cinema';
+import type { Party } from './actors';
+import type { CameraRig } from './camera';
+import type { Stage } from './scene';
+import { UnionFx, unionPalette } from './union-fx';
+
+export class UnionCinema {
+  private readonly fx: UnionFx;
+  private readonly eye = new THREE.Vector3();
+  private readonly look = new THREE.Vector3();
+  private readonly at = new THREE.Vector3();
+  private readonly spots: { cls: ClassId; wx: number; wy: number }[] = [];
+  private id = '';
+  private members: readonly ClassId[] = [];
+  private ox = 0;
+  private oy = 0;
+  private bearing = 0;
+  private center = 0;
+  private span = 0;
+  /** 발사한 뒤 흐른 초(아직이면 -1) */
+  private fired = -1;
+  /** 명중한 뒤 흐른 초(아직이면 -1)와 그 자리 */
+  private hit = -1;
+  private hx = 0;
+  private hy = 0;
+  private hh = 0;
+  private radius = 15;
+  private lane = 3;
+  /** 지속 흔들림(m). SpectacleView가 매 프레임 정한 값 대신 쓴다. */
+  rumble = 0;
+  private staged = false;
+
+  constructor(private readonly stage: Stage, private readonly rig: CameraRig, private readonly party: Party, private readonly t: SpectacleTuning) {
+    this.fx = new UnionFx(stage);
+  }
+
+  private get aspect(): number { return this.stage.camera.aspect; }
+
+  /** 합동기를 쏜다: 대형을 재고 기운을 두른다. */
+  begin(id: string, members: readonly ClassId[], ox: number, oy: number, bearing: number): void {
+    this.reset();
+    this.id = id;
+    this.ox = ox; this.oy = oy; this.bearing = bearing;
+    this.members = members;
+    this.fx.ignite(ox, oy, id);
+    this.measure();
+    this.stage.mood.tint(unionPalette(id).warm);
+  }
+
+  /** 대형의 폭을 재고 기운을 몸에 맞춘다. 부른 동료는 쏜 다음 프레임에야 제자리에 서므로 발동하는 동안 이어서 잰다. */
+  private measure(): void {
+    const sin = Math.sin(this.bearing), cos = Math.cos(this.bearing);
+    let lo = 0, hi = 0, n = 0;
+    for (const h of this.party.heroSpots(this.spots)) {
+      if (!this.members.includes(h.cls)) continue;
+      const side = (h.wx - this.ox) * cos - (h.wy - this.oy) * sin;
+      lo = Math.min(lo, side); hi = Math.max(hi, side);
+      this.fx.aura(n++, h.wx - this.ox, h.wy - this.oy);
+    }
+    this.fx.auras(n);
+    this.center = (lo + hi) / 2;
+    this.span = (hi - lo) / 2;
+  }
+
+  /** 기준점 (wx, wy)에서 발사 방향으로 잰 구도를 카메라에 넣는다. */
+  private shoot(s: Shot, wx: number, wy: number, h: number): void {
+    const fx = Math.sin(this.bearing), fy = Math.cos(this.bearing);
+    // 화면 좌표: x = sim x, z = -sim y. 오른쪽 = (fy, -fx)
+    this.eye.set(fx * s.ahead + fy * s.right, h + s.up, -(fy * s.ahead - fx * s.right));
+    this.look.set(fx * s.lookAhead + fy * s.lookRight, h + s.lookUp, -(fy * s.lookAhead - fx * s.lookRight));
+    this.rig.setShot(this.eye, this.look, wx, wy, s.fov, s.roll);
+  }
+
+  /** 발동 k 0..1. */
+  ignition(k: number, dt: number): void {
+    this.staged = true;
+    this.measure();
+    this.fx.tick(dt);
+    this.fx.igniting(k, IGNITE_CUT);
+    this.shoot(ignitionShot(k, this.center, this.span, this.aspect), this.ox, this.oy, 0);
+    const deep = Math.min(1, k / .12), far = this.eye.length();
+    const m = this.stage.mood;
+    m.clock.value += dt;
+    m.gloom.set(.96 * deep, far + 1.6, far + 6.5, .1);
+    m.dye.w = .55 + .45 * Math.min(1, k / IGNITE_CUT);
+    m.aim(this.at.set(0, 1.2, 0));
+    this.rumble = (.012 + .02 * k) * this.t.shake;
+  }
+
+  /** 발사 박자의 t초, strike: 무기를 휘두르는 때. */
+  release(t: number, strike: number, dt: number): void {
+    this.staged = true;
+    this.fx.tick(dt);
+    this.fx.igniting(1, IGNITE_CUT);
+    this.shoot(releaseShot(t, strike, this.center, this.span, this.aspect), this.ox, this.oy, 0);
+    this.rumble = .015 * this.t.shake;
+    const m = this.stage.mood, since = t - strike, far = this.eye.length();
+    m.clock.value += dt;
+    m.gloom.set(.94, far + 1.6, far + 7, .12);
+    m.dye.w = 1;
+    m.aim(this.at.set(0, 1.1, 0));
+    if (since < 0) return;
+    if (this.fired < 0) {
+      this.fx.burst(this.ox, this.oy, 1.1, this.bearing, this.id);
+      this.rig.shake(.7);
+    }
+    this.fired = since;
+    this.fx.bursting(since);
+    m.print.x = this.t.flash > 0 && since < .05 ? 1 : 0;
+  }
+
+  /** 얼굴 컷인이나 비행으로 넘어갔다: 세계 안 연출을 거둔다(명중은 남긴다). */
+  rest(): void {
+    this.staged = false;
+    if (this.hit >= 0) return;
+    this.fx.quench();
+    this.stage.mood.clear();
+    if (this.fired >= 0) { this.fx.hide(); this.fired = -1; }
+  }
+
+  /** 명중. h: 터진 높이(m), radius: 폭발 반지름(m), lane: 기술이 비워 놓은 길의 반폭(m). */
+  strike(wx: number, wy: number, h: number, radius: number, lane: number): void {
+    this.hit = 0;
+    this.radius = visualBlast(radius);
+    this.hx = wx; this.hy = wy;
+    this.hh = h > this.radius * .8 ? h : 0;
+    this.lane = lane;
+    this.fx.quench();
+    this.fx.detonate(wx, wy, h, this.radius, this.id);
+    this.stage.mood.tint(unionPalette(this.id).warm);
+    this.stage.mood.print.w = Math.random() * 50;
+    this.rig.shake(1);
+  }
+
+  /** 발동이나 발사를 찍고 있는가(마당에서 용사를 가리는 것을 치운다) */
+  get onStage(): boolean { return this.staged; }
+  get struck(): boolean { return this.hit >= 0; }
+  /** 명중한 뒤 흐른 실제 시간(초) */
+  get since(): number { return this.hit; }
+  get visualRadius(): number { return this.radius; }
+  /** 이펙트와 sim이 쓰는 시간의 배율(명중 전에는 1). */
+  get rate(): number { return this.hit >= 0 ? impactRate(this.hit, this.t.union) : 1; }
+
+  /** 명중 연출 한 프레임(실제 dt). */
+  impact(dt: number): void {
+    const u = this.t.union, before = this.hit, t = this.hit;
+    this.fx.tick(dt);
+    this.fx.novaAt(t, u.freezeSeconds);
+    this.shoot(impactShot(t, u.freezeSeconds, this.radius, this.lane, this.aspect), this.hx, this.hy, this.hh);
+    const m = this.stage.mood, far = this.eye.length(), fade = 1 - Math.min(1, Math.max(0, t - .55) / .9);
+    m.clock.value += dt;
+    m.gloom.set(.82 * fade, far + this.radius * .7, far + this.radius * 2.4, .45);
+    m.dye.w = 0;
+    m.aim(this.at.set(0, this.hh + this.radius * .3, 0));
+    m.print.x = this.t.flash > 0 ? printFrame(t, u.freezeSeconds) : 0;
+    this.rumble = .22 * Math.exp(-Math.max(0, t - u.freezeSeconds) / .35) * this.t.shake;
+    this.hit += dt;
+    if (before < u.freezeSeconds && this.hit >= u.freezeSeconds) this.rig.shake(1);
+  }
+
+  reset(): void {
+    this.staged = false;
+    this.hit = this.fired = -1;
+    this.fx.hide();
+    this.stage.mood.clear();
+  }
+}
