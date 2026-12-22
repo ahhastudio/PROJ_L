@@ -331,11 +331,11 @@ export class Party {
 
   /**
    * 그 직업의 기술이 나갔다(sim 발사 이벤트): 무기 끝 번쩍임. 발사 박자의 차례 공격이 아직이면 지금 휘두르고,
-   * 이미 휘둘렀으면 번쩍임만. 박자가 없으면(확인용 장면) 그냥 공격 동작. bearing: 놀던 동료가 일어나 그쪽을 보고 쏜다.
+   * 이미 휘둘렀으면 번쩍임만. 박자가 없으면(확인용 장면) 그냥 공격 동작. bearing: 놀던 동료가 일어나 그쪽을 보고 쏜다. dim: 번쩍이지 않는다.
    */
-  fire(cls: ClassId | 'union', members: readonly ClassId[] = [], bearing?: number, manual = false): void {
+  fire(cls: ClassId | 'union', members: readonly ClassId[] = [], bearing?: number, manual = false, dim = false): void {
     // 합동기: 참여자(members) 모두가 한꺼번에 휘두른다
-    if (cls === 'union') { for (const h of this.heroes) if (h.visible && !h.cleaning && members.includes(h.cls)) { h.flash = 1; if (!(h.volleyOpen && h.volleyDone)) this.strike(h, true); h.volleyOpen = false; } return; }
+    if (cls === 'union') { for (const h of this.heroes) if (h.visible && !h.cleaning && members.includes(h.cls)) { if (!dim) h.flash = 1; if (!(h.volleyOpen && h.volleyDone)) this.strike(h, true); h.volleyOpen = false; } return; }
     const h = this.heroes.find((x) => x.cls === cls);
     if (!h || h.cleaning) return;
     h.flash = manual ? .18 : (h.volleyOpen ? this.volleyFlash : 1);

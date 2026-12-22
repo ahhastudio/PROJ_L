@@ -13,6 +13,16 @@ export const TRIO_STRIKES = [.25, .5, .79] as const;
 /** 2인 컷인에서 앞 영웅이 손을 뒤로 당겼다가 끝까지 내지르는 구간(동작 진행). out에서 손바닥의 빛이 터진다. */
 export const DUO_THRUST = { pull: .745, push: .822, out: .854 } as const;
 
+/**
+ * 3인의 마무리(발사 박자의 초). 무기가 카메라를 덮치는 순간을 슬로모션으로 늘려 보인다.
+ * strike: 무기를 휘두르거나 놓는 때, launch: 실제 기술이 출발하는 때. 출발한 뒤 비행 카메라로 넘어가기까지는 다른 공격과 같다.
+ */
+export const TRIO_FINISH = {
+  blade: { strike: .46, launch: .64 },
+  arrow: { strike: .28, launch: .64 },
+  orb: { strike: .28, launch: .64 },
+} as const;
+
 /** 4인 컷인 안에서 공유하는 동작과 신수 전환 시점. */
 export const SQUAD_CUT = { eyes: .4, cry: .464, guardian: .70 } as const;
 
@@ -35,9 +45,10 @@ export function spectacleTier(levels: Record<string, number>, t: SpectacleTuning
   return tier;
 }
 
-/** 연출이 한 판에 더할 수 있는 실제 시간(초)의 최악: 합동기 발동 + 컷인 최대 길이 + 멈춤 예산 + 합동기 명중의 여운. */
+/** 연출이 한 판에 더할 수 있는 실제 시간(초)의 최악: 합동기 발동 + 가장 긴 컷인(3인은 기술이 출발하기까지의 마무리 포함) + 멈춤 예산 + 합동기 명중의 여운. */
 export function spectacleExtraSeconds(t: SpectacleTuning): number {
-  return t.union.igniteSeconds + t.cutIn.maxSeconds + t.hitStop.runBudget + t.union.lingerSeconds;
+  const trio = cutInSeconds(3, t) + Math.max(...Object.values(TRIO_FINISH).map((f) => f.launch));
+  return t.union.igniteSeconds + Math.max(t.cutIn.maxSeconds, trio) + t.hitStop.runBudget + t.union.lingerSeconds;
 }
 
 /** 차지 연출 층의 세기(0..1). 흔들림(shake)은 spectacle.shake가 이미 곱해져 있다. */

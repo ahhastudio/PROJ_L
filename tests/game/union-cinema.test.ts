@@ -1,10 +1,10 @@
 import { STRIKE_AT } from '../../src/render/hero-pose';
 import { describe, expect, it } from 'vitest';
-import { BREAK_OPEN, CutIn, DUO_THRUST, SQUAD_CUT, TRIO_STRIKES, breaking, cutActProgress, cutActTime, cutHug, cutInSeconds } from '../../src/spectacle';
+import { BREAK_OPEN, CutIn, DUO_THRUST, SQUAD_CUT, TRIO_FINISH, TRIO_STRIKES, breaking, cutActProgress, cutActTime, cutHug, cutInSeconds } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
 import {
   BLAST_FREEZE, BLAST_SECONDS, COVER_SECONDS, FUSE_SECONDS, IGNITE_BURST, IGNITE_GLARE, RELEASE_AFTER, RELEASE_LEAD, SWING_SECONDS, TEAR_SECONDS,
-  BEAM_AT, BEAM_SECONDS, assaultOf, cutPunch, flightDusk, igniteFace, ignitionShot, impactRate, impactShot, lensTravel, releaseFace, releaseShot, tearAt, visualBlast,
+  BEAM_AT, BEAM_SECONDS, assaultOf, coverSeconds, cutPunch, finishAfter, finishPose, flightDusk, igniteFace, ignitionShot, impactRate, impactShot, lensTravel, releaseFace, releaseShot, tearAt, visualBlast,
   type Assault, type CutPunch, type Shot,
 } from '../../src/union-cinema';
 import { SQUAD_FIRE, SQUAD_RATE, beastSeconds } from '../../src/beast-phase';
@@ -109,16 +109,20 @@ describe('합동기 발사 샷', () => {
     expect(BEAM_AT).toBeGreaterThan(0);
     expect(BEAM_AT).toBeLessThan(STRIKE_AT);
   });
-  it.each(LEADS)('%s: 처음부터 바짝 붙은 광각이고, 무기를 휘두를 때까지 점점 빨라지며 파고든다', (lead) => {
-    const at = (t: number, center = 0) => releaseShot(lead, t, .17, center, .8, 16 / 9), dist = (t: number) => { const s = at(t); return Math.hypot(s.ahead, s.right - s.lookRight); };
-    expect(dist(-RELEASE_LEAD)).toBeLessThan(2.2);
-    expect(dist(.17)).toBeLessThan(1.5);
-    expect(dist(-1)).toBe(dist(-RELEASE_LEAD));
-    expect(dist(-.2) - dist(-.15)).toBeLessThan(dist(.12) - dist(.17));
-    for (let t = -RELEASE_LEAD; t <= .17 + RELEASE_AFTER; t += .01) {
-      const s = at(t), face = seen(s, 0, 1, 16 / 9);
-      expect(s.fov).toBeGreaterThan(75);
-      expect(s.fov).toBeLessThan(100);
+  it.each(LEADS)('%s: 처음부터 바짝 붙은 광각이고, 무기를 휘두른 뒤에도 물러나지 않고 끝까지 당긴다', (lead) => {
+    const { strike } = TRIO_FINISH[lead], end = strike + finishAfter(lead);
+    const at = (t: number, center = 0) => releaseShot(lead, t, strike, center, .8, 16 / 9);
+    /** 1m가 화면 높이에서 차지하는 몫 */
+    const zoom = (t: number) => { const s = at(t); return 1 / (Math.hypot(s.ahead, s.right - s.lookRight) * Math.tan(s.fov * Math.PI / 360)); };
+    expect(at(-RELEASE_LEAD).fov).toBeGreaterThan(75);
+    expect(zoom(-1)).toBe(zoom(-RELEASE_LEAD));
+    // 휘두른 뒤로는 한 번도 멀어지지 않는다
+    let last = zoom(strike);
+    for (let t = strike; t <= end; t += .01) { expect(zoom(t)).toBeGreaterThanOrEqual(last - 1e-9); last = zoom(t); }
+    expect(last).toBeGreaterThan(zoom(strike) * 1.25);
+    expect(last).toBeGreaterThan(zoom(-RELEASE_LEAD) * 1.6);
+    for (let t = -RELEASE_LEAD; t <= end; t += .01) {
+      const face = seen(at(t), 0, 1, 16 / 9);
       // 얼굴은 늘 화면 안에 있다
       expect(face.z).toBeGreaterThan(0);
       expect(Math.abs(face.x)).toBeLessThan(.6);
@@ -128,23 +132,38 @@ describe('합동기 발사 샷', () => {
     // 동료가 선 쪽의 반대편에서 들어온다
     for (const center of [-.5, .5]) { const s = at(-RELEASE_LEAD, center); expect(Math.sign(s.right - center)).toBe(-Math.sign(center)); }
   });
+  it.each(LEADS)('%s: 덮치는 순간은 슬로모션이고, 기술은 비행으로 넘어가기 직전에 예전과 같은 간격으로 출발한다', (lead) => {
+    const { strike, launch } = TRIO_FINISH[lead], end = strike + finishAfter(lead);
+    // 비행의 속도감은 그대로다: 출발한 뒤 카메라가 따라붙기까지의 시간이 2인과 같다
+    expect(end - launch).toBeCloseTo(RELEASE_AFTER);
+    expect(finishPose(lead, 0)).toBe(0);
+    expect(finishPose(lead, strike)).toBeCloseTo(STRIKE_AT);
+    let last = 0;
+    for (let t = 0; t <= end; t += .01) { const p = finishPose(lead, t); expect(p).toBeGreaterThanOrEqual(last); last = p; }
+    // 휘두른 뒤의 동작은 절반보다 느리게 흐른다
+    expect((finishPose(lead, end) - STRIKE_AT) / finishAfter(lead)).toBeLessThan(.5);
+    if (lead === 'blade') expect((STRIKE_AT - finishPose(lead, strike - .2)) / .2).toBeLessThan(.3);
+    else expect(coverSeconds(lead)).toBeGreaterThan(COVER_SECONDS * 2);
+  });
   it.each(['arrow', 'orb'] as const)('%s은 놓인 뒤 멈추지 않고 빨라지며 비행 전에 렌즈에 닿는다', (lead) => {
     expect(lensTravel(lead, 0)).toBe(0);
-    expect(lensTravel(lead, COVER_SECONDS)).toBeCloseTo(1);
-    expect(COVER_SECONDS).toBeLessThan(RELEASE_AFTER);
+    const cover = coverSeconds(lead);
+    expect(lensTravel(lead, cover)).toBeCloseTo(1);
+    expect(cover).toBeLessThan(finishAfter(lead));
     const step = (t: number) => lensTravel(lead, t + .03) - lensTravel(lead, t);
     expect(step(0)).toBeGreaterThan(0);
-    expect(step(.26)).toBeGreaterThan(step(.02) * 1.8);
+    expect(step(cover - .04)).toBeGreaterThan(step(.02) * 1.8);
   });
   it.each(ALL)('%s: 화면은 휘두른 뒤에 찢기고, 비행으로 넘어가는 순간에도 튀지 않으며 끝까지 벌어진다', (lead) => {
     const at = (since: number, gone = -1) => ({ ...tearAt(lead, since, gone, { enter: 0, open: 0 }) });
+    const end = lead === 'beam' ? RELEASE_AFTER : finishAfter(lead);
     expect(at(0)).toEqual({ enter: 0, open: 0 });
-    const before = at(RELEASE_AFTER), after = at(RELEASE_AFTER, 0);
+    const before = at(end), after = at(end, 0);
     expect(before.enter).toBeCloseTo(after.enter);
     expect(before.open).toBeCloseTo(after.open);
     let last = after.open;
-    for (let g = 0; g <= TEAR_SECONDS; g += .01) { const { open } = at(RELEASE_AFTER, g); expect(open).toBeGreaterThanOrEqual(last); last = open; }
-    expect(at(RELEASE_AFTER, TEAR_SECONDS).open).toBeGreaterThan(1.1);
+    for (let g = 0; g <= TEAR_SECONDS; g += .01) { const { open } = at(end, g); expect(open).toBeGreaterThanOrEqual(last); last = open; }
+    expect(at(end, TEAR_SECONDS).open).toBeGreaterThan(1.1);
     // 신수가 뛰쳐나오는 모습을 오래 가리지 않는다
     expect(TEAR_SECONDS).toBeLessThanOrEqual(.35);
   });
@@ -189,6 +208,8 @@ describe('발동에서 비행까지 한 장면으로 이어진다', () => {
     expect(igniteFace(1)).toBe('glare');
     expect(releaseFace(-.3, .17)).toBe('glare');
     expect(releaseFace(.17, .17)).toBe('roar');
+    // 칼은 슬로모션으로 렌즈 앞을 지나는 동안 내내 포효한다
+    expect(releaseFace(TRIO_FINISH.blade.strike - .3, TRIO_FINISH.blade.strike)).toBe('roar');
   });
   it('밤은 신수가 뛰쳐나오는 동안 남아 있다가 서서히 걷힌다', () => {
     expect(flightDusk(0, 1.2)).toBe(1);

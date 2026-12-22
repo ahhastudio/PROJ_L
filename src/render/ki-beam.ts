@@ -14,7 +14,7 @@ vec3 toScene(vec3 c) { return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04
 ${KI_ORB}`;
 
 /** 손에 쥔 기의 공: 카메라를 보는 원판. 깊이를 남겨 뒤의 손과 몸을 가린다. 반지름 1. */
-function makeBall(): Part {
+export function makeBall(): Part {
   return part(new THREE.PlaneGeometry(2.2, 2.2), { uSeed: { value: 0 }, uPower: { value: 1 } }, BILLBOARD, /* glsl */ `${ORB_PAINT}
 void main() {
   vec2 p = (vUv*2.-1.)*1.1;
@@ -24,13 +24,13 @@ void main() {
   ${FRAG_TAIL}`);
 }
 
-/** 공의 둘레로 번지는 빛과 빨려 드는 빛살·번개. 쥔 손 위에도 비치도록 깊이만 조금 앞으로 당긴다. */
-function makeGlow(): Part {
+/** 공의 둘레로 번지는 빛과 빨려 드는 빛살·번개. 쥔 손 위에도 비치도록 깊이만 조금 앞으로 당긴다. ball: 0이면 공 없이 빛만. */
+export function makeGlow(ball = 1): Part {
   return part(new THREE.PlaneGeometry(2 * ORB_REACH, 2 * ORB_REACH), { uSeed: { value: 0 }, uPower: { value: 1 } },
     BILLBOARD.replace(/\}\s*$/, '#ifdef USE_LOGARITHMIC_DEPTH_BUFFER\n  vFragDepth -= .22;\n#endif\n}'), /* glsl */ `${ORB_PAINT}
 void main() {
   vec2 p = (vUv*2.-1.)*ORB_REACH;
-  vec4 ki = kiOrb(p,toScreen(uDeep),uPower,uTime,uSeed,1.,max(.004,fwidth(p.x)));
+  vec4 ki = kiOrb(p,toScreen(uDeep),uPower,uTime,uSeed,${ball.toFixed(1)},max(.004,fwidth(p.x)));
   if (ki.a < .004) discard;
   gl_FragColor = vec4(toScene(ki.rgb/ki.a),ki.a);
   ${FRAG_TAIL}`, { transparent: true, depthWrite: false });

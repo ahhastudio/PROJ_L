@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { ClassId, SpectacleTuning } from '../sim/types';
 import {
-  ARROW_HIT, BLAST_FREEZE, BLAST_SECONDS, COVER_SECONDS, FUSE_SECONDS, IGNITE_BURST, SWING_SECONDS, TEAR_SECONDS, assaultOf, flightDusk, igniteFace, ignitionShot, impactRate, impactShot,
+  ARROW_HIT, BLAST_FREEZE, BLAST_SECONDS, FUSE_SECONDS, IGNITE_BURST, SWING_SECONDS, TEAR_SECONDS, assaultOf, coverSeconds, finishPose, flightDusk, igniteFace, ignitionShot, impactRate, impactShot,
   lensTravel, releaseFace, releaseShot, tearAt, visualBlast, type Assault, type Shot, type Tear,
 } from '../union-cinema';
 import { KiBeam } from './ki-beam';
@@ -45,6 +45,8 @@ export class UnionCinema {
   /** 비행으로 넘어간 뒤 찢긴 화면을 벌린 초(아직이면 -1). filming: 이 프레임에 발사 장면을 찍었다 */
   private gone = -1;
   private filming = false;
+  /** 이 프레임에 용사들의 동작이 흐르는 빠르기(3인의 마무리는 슬로모션) */
+  pace = 1;
   private swung = 0;
   /** 명중한 뒤 흐른 초(아직이면 -1)와 그 자리 */
   private hit = -1;
@@ -130,6 +132,7 @@ export class UnionCinema {
   /** 발동 k 0..1. */
   ignition(k: number, dt: number): void {
     this.staged = true;
+    this.pace = 1;
     this.measure();
     this.fx.tick(dt);
     this.fx.igniting(k);
@@ -164,7 +167,8 @@ export class UnionCinema {
     this.rumble = .015 * this.t.shake;
     const m = this.stage.mood, since = t - strike, far = this.eye.length();
     m.clock.value += dt;
-    if (this.helpers.length) this.lend(since);
+    if (dt > 0) this.pace = (finishPose(this.assault, t) - finishPose(this.assault, t - dt)) / dt || 1;
+    if (this.helpers.length) this.lend(since, strike);
     m.gloom.set(.94, far + 1.6, far + 7, .12);
     m.dye.w = 1;
     m.aim(this.at.set(0, 1.1, 0));
@@ -176,7 +180,8 @@ export class UnionCinema {
       this.launchAtLens();
     }
     this.fired = since;
-    this.missile.fly(lensTravel(this.assault, since), since, this.eye, this.look, Math.tan(shot.fov * Math.PI / 360));
+    if (this.party.weaponTip(this.party.main, this.tip)) this.missile.follow(this.at.set(this.tip.wx - this.ox, this.tip.h, -(this.tip.wy - this.oy)));
+    this.missile.fly(lensTravel(this.assault, since), since / coverSeconds(this.assault), this.eye, this.look, Math.tan(shot.fov * Math.PI / 360), this.aspect);
     m.play(SWING, this.t.flash > 0 ? since / SWING_SECONDS : -1, since);
     this.fx.bursting(since, m.inked);
   }
@@ -193,14 +198,14 @@ export class UnionCinema {
     this.fired = since;
   }
 
-  /** 3인: 두 동료가 주인공의 무기에 기를 쏘아 보낸다. 다 실리는 순간 주인공이 공격한다. since: 휘두른 뒤 흐른 초(그 전에는 음수). */
-  private lend(since: number): void {
+  /** 3인: 두 동료가 주인공의 무기에 기를 쏘아 보낸다. 다 실리면 주인공이 공격한다. since: 휘두른 뒤 흐른 초(그 전에는 음수), strike: 휘두르는 때. */
+  private lend(since: number, strike: number): void {
     this.party.channel(this.bare, 2, true);
     this.fx.sink(1.1);
     this.cradle(.14, since < 0 ? .1 : Math.max(0, .1 - since));
     if (!this.party.weaponHeart(this.party.main, this.heart)) return;
     this.heart.x -= this.ox; this.heart.z += this.oy;
-    const reach = Math.min(1, Math.max(0, (since + .46) / .12)), fade = Math.min(1, Math.max(0, -since / .06));
+    const reach = Math.min(1, Math.max(0, (since + strike + .29) / .12)), fade = Math.min(1, Math.max(0, -since / .06));
     for (const i of [0, 1] as const) this.ki.link(i, this.palms[i], this.heart, reach, .07 * fade);
     this.ki.flare(this.heart, reach < 1 ? 0 : (.3 + .14 * Math.sin(since * 60)) * fade, .3);
   }
@@ -221,6 +226,8 @@ export class UnionCinema {
   tear(dt: number): void {
     const { tear } = this.stage, live = this.filming;
     this.filming = false;
+    // 코앞의 카메라를 가로지르는 무기 빛 띠는 얼굴을 덮는다
+    if (live && this.assault !== 'beam') this.party.hushTrails();
     if (!tear.active) return;
     if (live) this.swung = this.fired;
     else this.gone = this.gone < 0 ? 0 : this.gone + dt;
