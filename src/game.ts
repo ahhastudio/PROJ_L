@@ -1651,8 +1651,8 @@ export class Game {
     // 밤에 쏜 기술이 다음 장면에서 대낮으로 튀지 않게 한다
     if (!staged && follow && sim.union && !holdYard && !sim.finished) {
       const four = !!beast && sim.union.members.length === 4;
-      this.cinema.dusk(dt, r.leadH, beast ? this.poseEye.length() : 12, !beast ? 0 : four ? SQUAD_NIGHT : beast.beasts.length * SOLO_SECONDS, four ? SQUAD_DAWN : undefined);
-      if (four) this.cinema.fuse((beast.seconds - SQUAD_FIRE) / SQUAD_RATE, r.leadH);
+      this.cinema.dusk(dt, r.leadWx, r.leadWy, r.leadH, beast ? this.poseEye.length() : 12, !beast ? 0 : four ? SQUAD_NIGHT : beast.beasts.length * SOLO_SECONDS, four ? SQUAD_DAWN : undefined);
+      if (four) this.cinema.fuse((beast.seconds - SQUAD_FIRE) / SQUAD_RATE);
     }
     this.spectacle.run(dt, speed, follow && !sim.finished, this.effects.chainLevel, holdYard, beast?.seconds, beast?.pack);
     if (staged) this.rig.rumble = this.cinema.rumble;

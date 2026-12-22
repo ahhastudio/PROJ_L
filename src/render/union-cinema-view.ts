@@ -3,8 +3,9 @@
 import * as THREE from 'three';
 import type { ClassId, SpectacleTuning } from '../sim/types';
 import {
-  IGNITE_BURST, flightDusk, fusePrint, igniteFace, ignitionShot, impactRate, impactShot, muzzlePrint, printFrame, releaseFace, releaseShot, visualBlast, type Shot,
+  BLAST_FREEZE, BLAST_SECONDS, FUSE_SECONDS, IGNITE_BURST, flightDusk, igniteFace, ignitionShot, impactRate, impactShot, muzzlePrint, printFrame, releaseFace, releaseShot, visualBlast, type Shot,
 } from '../union-cinema';
+import { BLAST, FUSE } from './stage-mood';
 import type { Party } from './actors';
 import type { CameraRig } from './camera';
 import type { Stage } from './scene';
@@ -39,8 +40,8 @@ export class UnionCinema {
   private flown = 0;
   private night = 0;
   private dawn = 1.1;
-  /** 네 신수의 광선이 터져 나갔는가 */
-  private blown = false;
+  /** 네 신수가 합쳐지기 시작한 뒤 흐른 초(아직이면 -1) */
+  private fused = -1;
 
   constructor(private readonly stage: Stage, private readonly rig: CameraRig, private readonly party: Party, private readonly t: SpectacleTuning) {
     this.fx = new UnionFx(stage);
@@ -136,11 +137,13 @@ export class UnionCinema {
   }
 
   /**
-   * 비행 카메라로 넘어온 뒤에도 발사 장면의 밤을 끌고 가다 걷는다. h: 기술 높이(m), dist: 카메라에서 기술까지(m), hold: 어둠을 붙들 시간(초, 신수가 없으면 0), fade: 걷히는 시간.
+   * 비행 카메라로 넘어온 뒤에도 발사 장면의 밤을 끌고 가다 걷는다. (wx, wy, h): 기술의 자리, dist: 카메라에서 기술까지(m), hold: 어둠을 붙들 시간(초, 신수가 없으면 0), fade: 걷히는 시간.
    * 기술과 신수는 어둠 앞에 두고 들판과 하늘만 담근다.
    */
-  dusk(dt: number, h: number, dist: number, hold: number, fade = 1.1): void {
+  dusk(dt: number, wx: number, wy: number, h: number, dist: number, hold: number, fade = 1.1): void {
     if (this.hit >= 0) return;
+    this.stage.mood.aim(this.fx.center(wx, wy, h, this.at));
+    if (this.fused >= 0) this.fuse(this.fused + dt);
     if (hold > 0) { this.night = hold; this.dawn = fade; }
     // 신수 연출을 건너뛰었으면 그때부터 걷는다
     else this.flown = Math.max(this.flown, this.night);
@@ -150,18 +153,14 @@ export class UnionCinema {
     m.clock.value += dt;
     m.gloom.set(.92 * k, dist + 6, dist + 24, .1);
     m.dye.w = .6 * k;
-    m.aim(this.at.set(0, h, 0));
   }
 
-  /** 네 신수가 한 점으로 합쳐 광선으로 터진다. t: 합쳐지기 시작한 뒤 흐른 초(그 전에는 음수), h: 광선의 높이(m). dusk 다음에 부른다. */
-  fuse(t: number, h: number): void {
+  /** 네 신수가 한 점으로 합쳐 광선으로 터진다. t: 합쳐지기 시작한 뒤 흐른 초(그 전에는 음수). 한 번 시작하면 dusk가 끝까지 이어 간다. */
+  fuse(t: number): void {
     if (this.hit >= 0 || t < 0) return;
-    const m = this.stage.mood;
-    m.aim(this.at.set(0, h, 0));
-    m.print.x = this.t.flash > 0 ? fusePrint(t) : 0;
-    if (this.blown) return;
-    this.blown = true;
-    this.rig.shake(.6);
+    if (this.fused < 0) { this.rig.shake(.6); this.stage.mood.print.w = Math.random() * 50; }
+    this.fused = t;
+    this.stage.mood.play(FUSE, this.t.flash > 0 ? t / FUSE_SECONDS : -1, t);
   }
 
   /** 명중. h: 터진 높이(m), radius: 폭발 반지름(m), lane: 기술이 비워 놓은 길의 반폭(m). */
@@ -189,25 +188,26 @@ export class UnionCinema {
 
   /** 명중 연출 한 프레임(실제 dt). */
   impact(dt: number): void {
-    const u = this.t.union, before = this.hit, t = this.hit;
+    // 넷의 폭발은 멎지 않는다: 흑백 속에서 이미 부풀고, 카메라도 파고든다
+    const four = this.members.length === 4, freeze = four ? BLAST_FREEZE : this.t.union.freezeSeconds, before = this.hit, t = this.hit;
     this.fx.tick(dt);
-    this.fx.novaAt(t, u.freezeSeconds);
-    this.shoot(impactShot(t, u.freezeSeconds, this.radius, this.lane, this.aspect), this.hx, this.hy, this.hh);
+    this.fx.novaAt(t, freeze);
+    this.shoot(impactShot(t, freeze, this.radius, this.lane, this.aspect, four ? .55 : 0), this.hx, this.hy, this.hh);
     const m = this.stage.mood, far = this.eye.length(), fade = 1 - Math.min(1, Math.max(0, t - .55) / .9);
     m.clock.value += dt;
     m.gloom.set(.82 * fade, far + this.radius * .7, far + this.radius * 2.4, .45);
     m.dye.w = 0;
     m.aim(this.at.set(0, this.hh + this.radius * .3, 0));
-    m.print.x = this.t.flash > 0 ? printFrame(t, u.freezeSeconds) : 0;
-    this.rumble = .22 * Math.exp(-Math.max(0, t - u.freezeSeconds) / .35) * this.t.shake;
+    if (four) m.play(BLAST, this.t.flash > 0 ? t / BLAST_SECONDS : -1, t);
+    else m.print.x = this.t.flash > 0 ? printFrame(t, freeze) : 0;
+    this.rumble = .22 * Math.exp(-Math.max(0, t - freeze) / .35) * this.t.shake;
     this.hit += dt;
-    if (before < u.freezeSeconds && this.hit >= u.freezeSeconds) this.rig.shake(1);
+    if (before < freeze && this.hit >= freeze) this.rig.shake(1);
   }
 
   reset(): void {
     this.staged = false;
-    this.hit = this.fired = -1;
-    this.blown = false;
+    this.hit = this.fired = this.fused = -1;
     this.flown = this.night = 0;
     this.dawn = 1.1;
     this.party.setExpression(this.members, null);

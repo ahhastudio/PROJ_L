@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { BREAK_OPEN, CutIn, SQUAD_CUT, TRIO_STRIKES, breaking, cutActTime, cutHug, cutInSeconds } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
 import {
-  IGNITE_BURST, IGNITE_EYES, RELEASE_AFTER, RELEASE_LEAD, cutPunch, flightDusk, fusePrint, igniteFace, ignitionShot, impactRate, impactShot, muzzlePrint, printFrame, releaseFace, releaseShot, visualBlast, type CutPunch, type Shot,
+  BLAST_FREEZE, BLAST_SECONDS, FUSE_SECONDS, IGNITE_BURST, IGNITE_EYES, RELEASE_AFTER, RELEASE_LEAD, cutPunch, flightDusk, igniteFace, ignitionShot, impactRate, impactShot, muzzlePrint, printFrame, releaseFace, releaseShot, visualBlast, type CutPunch, type Shot,
 } from '../../src/union-cinema';
+import { SQUAD_FIRE, SQUAD_RATE, beastSeconds } from '../../src/beast-phase';
+import { BLAST, FUSE, FUSE_POP, StageMood } from '../../src/render/stage-mood';
 
 const T = GAME_DATA.balance.spectacle, U = T.union;
 const aspects = [16 / 9, 21 / 9, 4 / 3, 9 / 16];
@@ -126,10 +128,17 @@ describe('발동에서 비행까지 한 장면으로 이어진다', () => {
     expect(last).toBe(0);
     expect(flightDusk(1.2 + .45, 1.2, .45)).toBe(0);
   });
-  it('네 신수가 합쳐지는 순간 검은 판에서 흰 판으로 뒤집히고, 한 번 지나가면 다시 나오지 않는다', () => {
-    expect(fusePrint(-.01)).toBe(0);
-    const seq = Array.from({ length: 60 }, (_, i) => fusePrint(i / 120)).filter((f, i, all) => f !== all[i - 1]);
-    expect(seq).toEqual([5, 4, 0]);
+  it('네 신수가 합쳐질 때의 빛은 광선이 터지는 순간에 맞춰 터지고, 진행이 끝나면 화면에서 빠진다', () => {
+    const born = (beastSeconds(4, true) - SQUAD_FIRE) / SQUAD_RATE;
+    expect(Math.abs(FUSE_POP * FUSE_SECONDS - born)).toBeLessThan(1 / 60);
+    const m = new StageMood();
+    m.play(FUSE, .3, .1);
+    expect(m.print.x).toBe(FUSE);
+    expect(m.inked).toBe(false);      // 색이 남는 컷이라 다른 화면 효과를 끄지 않는다
+    m.play(FUSE, 1, FUSE_SECONDS);
+    expect(m.print.x).toBe(0);
+    m.play(BLAST, -1, 0);             // 번쩍임을 끈 설정
+    expect(m.print.x).toBe(0);
   });
 });
 
@@ -168,6 +177,17 @@ describe('합동기 명중의 시간', () => {
     for (const n of [1, 2, 3]) expect(seq.filter((x) => x === n).length).toBeGreaterThanOrEqual(8);
     expect(printFrame(U.freezeSeconds, U.freezeSeconds)).toBe(0);
     expect(printFrame(-1, U.freezeSeconds)).toBe(0);
+  });
+});
+
+describe('4인 합동기의 명중', () => {
+  it('흑백 동안에도 카메라가 멈추지 않고 파고들며, 폭발이 부풀 때 구도가 튀지 않는다', () => {
+    const at = (t: number, creep = .55) => impactShot(t, BLAST_FREEZE, 26, 3, 16 / 9, creep), step = 1 / 60;
+    for (let t = 0; t + step * 1.5 < BLAST_FREEZE; t += step) expect(at(t + step).ahead, t.toFixed(2)).toBeGreaterThan(at(t).ahead);
+    expect(at(BLAST_FREEZE).ahead).toBeCloseTo(at(BLAST_FREEZE, 0).ahead);
+    expect(Math.abs(at(BLAST_FREEZE + .001).ahead - at(BLAST_FREEZE - .001).ahead)).toBeLessThan(.5);
+    // 색이 돌아오기 시작할 때는 이미 폭발이 부풀고 있다
+    expect(BLAST_FREEZE).toBeLessThan(BLAST_SECONDS * .56);
   });
 });
 

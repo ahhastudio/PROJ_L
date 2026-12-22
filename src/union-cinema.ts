@@ -75,12 +75,12 @@ export const visualBlast = (radius: number): number => Math.min(26, Math.max(11,
 
 /**
  * 명중: 멎은 순간은 폭심 바로 앞, 풀리면 충격에 떠밀려 땅바닥 높이에서 올려다보고, 가라앉으며 천천히 떠오른다.
- * 기술이 막 지나와 비어 있는 길(반폭 lane) 안에 머물러 나무나 몬스터가 화면을 막지 않는다.
+ * 기술이 막 지나와 비어 있는 길(반폭 lane) 안에 머물러 나무나 몬스터가 화면을 막지 않는다. creep: 멎은 동안에도 폭심으로 파고드는 정도.
  */
-export function impactShot(t: number, freeze: number, radius: number, lane: number, aspect: number): Shot {
+export function impactShot(t: number, freeze: number, radius: number, lane: number, aspect: number, creep = 0): Shot {
   const s = Math.max(0, finite(t)), R = radius, far = portrait(aspect);
   const push = 1 - Math.exp(-Math.max(0, s - freeze) / .2), crane = ramp(.75, 2.5, s);
-  const back = (mix(1.2, 2.25, push) + .75 * crane) * R * far;
+  const back = (mix(1.2, 2.25, push) + .75 * crane) * R * far * (1 + creep * (1 - Math.min(1, s / Math.max(1e-3, freeze))) ** 1.6);
   return {
     ahead: -back, right: Math.min(lane * .7, R * .3) * (1 + .8 * crane), up: mix(mix(.085, .13, push), .62, crane) * R + .4,
     lookAhead: 0, lookRight: 0, lookUp: mix(mix(.34, .68, push), .8, crane) * R, fov: mix(48, 62, push) - 6 * crane, roll: mix(.15, .055, push) * (1 - crane),
@@ -103,8 +103,8 @@ export function impactRate(t: number, u: SpectacleTuning['union']): number {
 /** 발사 순간의 흑백 컷(무기를 휘두른 뒤 t초): 0 없음, 4 흰 종이에 휘두르는 모습, 5 뒤집은 판. 0.1초보다 짧으면 실제 속도에서 보이지 않는다. */
 export const muzzlePrint = (t: number): 0 | 4 | 5 => (t >= 0 && t < .22 ? (t < .15 ? 4 : 5) : 0);
 
-/** 네 신수가 한 점으로 합쳐 터지는 순간의 흑백 컷(합쳐지기 시작한 뒤 t초): 검은 판에 빨려 들었다가 흰 판으로 뒤집히며 터진다. */
-export const fusePrint = (t: number): 0 | 4 | 5 => (t >= 0 && t < .19 ? (t < .08 ? 5 : 4) : 0);
+/** 4인 합동기의 움직이는 컷. FUSE_SECONDS: 신수가 합쳐지며 색이 빠졌다 터지는 시간, BLAST_SECONDS: 명중의 흑백이 색으로 돌아오는 시간, BLAST_FREEZE: 그 안에서 폭발이 부풀기 시작하는 때(초). */
+export const FUSE_SECONDS = .42, BLAST_SECONDS = .54, BLAST_FREEZE = .28;
 
 /** 임팩트 프레임의 판화: 0 없음, 1 흰 종이에 먹, 2 뒤집은 판, 3 기술 색 종이. 멎은 동안에만 한 장씩 넘어간다. */
 export function printFrame(t: number, freeze: number): 0 | 1 | 2 | 3 {
