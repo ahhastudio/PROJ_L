@@ -239,14 +239,35 @@ describe('공격 이펙트', () => {
     expect(v.height).toBe(height);
   });
 
-  it('화살의 몸과 바람 고리는 화살 안에 있어 함께 꺾인다', () => {
-    const v = MAKERS.archer(), painted = (v.group.getObjectsByProperty('isMesh', true) as THREE.Mesh[]).filter(o => o.material instanceof THREE.ShaderMaterial);
+  it('화살의 몸과 바람 고리는 화살 안에 있어 함께 꺾이고, 지나온 자취만 밖에 남는다', () => {
+    const v = MAKERS.archer(), painted = (v.group.getObjectsByProperty('isMesh', true) as THREE.Mesh[]).filter(o => o.material instanceof THREE.ShaderMaterial && o !== v.bolt!.trail);
     expect(painted.length).toBeGreaterThan(0);
     for (const o of painted) {
       let up: THREE.Object3D | null = o;
       while (up && up !== v.anim[1]) up = up.parent;
       expect(up).toBe(v.anim[1]);
     }
+  });
+
+  it('범위를 넓히기 전의 화살은 곧게 날고 자취도 남기지 않는다', () => {
+    const v = MAKERS.archer(), p = { d: 0, x: 0, slope: 0 } as Projectile;
+    for (let i = 0; i < 60; i++) {
+      p.d = i * 3;
+      expect(arrowStroke(v, p, 185, true, 0, i / 60)).toBe(0);
+      expect(v.anim[1].rotation.y).toBeCloseTo(0);
+      expect(v.bolt!.trail.visible).toBe(false);
+    }
+  });
+
+  it.each([.9, 1.7, 4.5])('넓힌 화살은 번개처럼 꺾는다: 폭 %f m에서 0.2초 안에 반대쪽을 찍고, 한 획의 절반은 곧게 난다', (span) => {
+    const v = MAKERS.archer(), p = { d: 0, x: 0, slope: 0 } as Projectile, at: number[] = [];
+    for (let i = 0; i < 90; i++) { p.d = i * 185 / 60; at.push(arrowStroke(v, p, 185, true, span, i / 60)); }
+    expect(v.bolt!.trail.visible).toBe(true);
+    const turns = at.map((x, i) => (Math.abs(x) > span * .9 && Math.sign(x) !== Math.sign(at.slice(0, i).reverse().find((q) => Math.abs(q) > span * .9) ?? 0) ? i : -1)).filter((i) => i >= 0);
+    expect(turns.length).toBeGreaterThan(6);
+    for (let i = 1; i < turns.length; i++) expect((turns[i] - turns[i - 1]) / 60).toBeLessThan(.2);
+    const still = at.filter((x, i) => i && Math.abs(x - at[i - 1]) < span * .05).length;
+    expect(still / at.length).toBeGreaterThan(.3);
   });
 
   it('화살의 좌우 흔들림 폭은 span 인자를 따르고 비행 시간에 따라 바뀐다', () => {

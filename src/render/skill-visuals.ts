@@ -2,8 +2,8 @@
 // 모두 원점을 기술 위치로 하는 Group이고 앞은 -z. 부르는 쪽이 Stage.place로 높이 height에 놓고 방위로 돌린다.
 import * as THREE from 'three';
 import { glowTexture } from './toon';
-import { SEED, type ShotGrowth } from '../shot-growth';
-import { applyGrowth, growthUniforms, makeCrescent, makeFlame, makeLance, type GrowthUniforms } from './shot-bodies';
+import { SEED, vigor, type ShotGrowth } from '../shot-growth';
+import { BENDS, applyGrowth, growthUniforms, makeBends, makeCrescent, makeFlame, makeLance, type BendUniforms, type GrowthUniforms } from './shot-bodies';
 import { makeBeam, makeCurrent, makeHolyWave } from './toon-fx';
 import type { SpiritFusion } from './spirit-fusion';
 import { BEASTS, BeastPack } from './beasts';
@@ -63,7 +63,8 @@ export interface ProjVisual {
   /** 좌우로 꺾느라 튼 각(라디안)과 지난 프레임에 벗어나 있던 거리(m) */
   yaw?: number;
   lastLane?: number;
-  bolt?: { index: number; phase: number; lastD: number; lastT: number };
+  /** 지그재그의 박자: 지금 몇 번째 획(-1은 새로 쏨), 지나온 꼭짓점들(d, x: 최근 것부터)과 그 자취 */
+  bolt?: { index: number; phase: number; lastD: number; lastT: number; marks: { d: number; x: number }[]; trail: THREE.Mesh; bends: BendUniforms };
   age?: number;
   /** 처음 그린 순간 이미 나아가 있던 거리(m): 빠른 기술은 첫 프레임에 멀리 가 있어도 그림은 무기 끝에서 출발한다 */
   from?: number;
@@ -155,38 +156,61 @@ export function mightOf(power: number, base: number): number {
   return Math.max(1, Math.min(2, 1 + 0.09 * Math.log2(Math.max(1, power / base))));
 }
 
-// 흔들리며 나는 화살이 지나가는 꼭짓점. 첫 획은 발사점에서 출발한다.
+// 지그재그로 나는 화살이 지나가는 꼭짓점. 첫 획은 발사점에서 출발한다.
 const corner = (index: number) => index === 0 ? 0 : index % 2 ? -1 : 1;
-const ZIG_SECONDS = 0.3;
+/** 한 획의 최소 시간(초): 폭이 좁으면 이만큼, 넓어질수록 BEND_WIDE씩 는다. 60프레임에서 여섯 장 남짓이라 꺾임이 뚝뚝 보인다. */
+const BEND_SECONDS = .085, BEND_WIDE = .012;
+/** 한 획에서 옆으로 튀는 몫. 나머지는 곧게 난다. */
+const BEND_DASH = .5;
 const ARROW_GLOW = 3.4;
+/** 추적하지 않을 때 앞으로 간 거리가 눌려 보이는 비율. */
+const YARD_SQUASH = 4;
 
-/** 좌우로 흔들리며 나는 화살: span(m)만큼 양옆을 번갈아 찍으며 화살촉을 꺾는 쪽으로 돌린다. 발사선 기준 화면상 옆 차이(m)를 돌려준다. */
+/**
+ * 화살의 좌우 움직임: span(m)이 0이면(범위 노드 없음) 곧게 날고, 아니면 양옆을 번갈아 찍는다.
+ * 번개처럼 옆으로 확 튀고 잠깐 곧게 난 뒤 반대로 튄다. 발사선 기준 화면상 옆 차이(m)를 돌려준다.
+ */
 export function arrowStroke(v: ProjVisual, p: Projectile, speed: number, chase: boolean, span: number, clock: number): number {
-  // 꺾는 각도는 화면에서 45°로 보이게 한다: 뒤에서 내려다보는 추적 카메라에서는 앞으로 간 거리가 (거리/높이)만큼
-  // 눌려 보이므로 그만큼 더 앞으로 가며 꺾어야 옆으로 누운 화살이 되지 않는다. 아주 빨라져도 한 번 꺾는 데
-  // 최소 ZIG_SECONDS가 걸려 한 프레임에 한 획을 넘어 좌우로 떨지 않는다.
-  const b = v.bolt!;
-  const c = chaseView(speed), squash = chase ? THREE.MathUtils.clamp((c.back + c.ahead) / c.up, 1, 6) : 1;
-  const stride = 2 * Math.max(0.5, span) * squash;
-  if (b.index < 0) { b.index = 0; b.phase = 0; b.lastD = p.d; b.lastT = clock; }
-  const advance = Math.max(0, p.d - b.lastD) / stride, dt = Math.max(0, clock - b.lastT);
+  const b = v.bolt!, lane = p.lane ?? p.x, glow = ARROW_GLOW * (.45 + .55 * vigor(v.grew ?? SEED));
+  if (b.index < 0) { b.index = 0; b.phase = 0; b.lastD = p.d; b.lastT = clock; b.marks = [{ d: p.d, x: lane }]; }
+  b.trail.visible = span > 0;
+  if (!(span > 0)) {
+    b.lastD = p.d; b.lastT = clock;
+    v.anim[1].rotation.y = 0;
+    v.anim[0].scale.setScalar(glow);
+    return lane - p.x;
+  }
+  // 뒤에서 내려다보는 추적 카메라에서는 앞으로 간 거리가 (거리/높이)만큼 눌려 보인다. 그만큼 촉을 덜 틀어야 화면에서 비스듬해 보인다.
+  const c = chaseView(speed), squash = chase ? THREE.MathUtils.clamp((c.back + c.ahead) / c.up, 1, 6) : YARD_SQUASH;
+  const stride = 5 + 2.2 * span * Math.sqrt(squash);
+  const advance = Math.max(0, p.d - b.lastD), dt = Math.max(0, clock - b.lastT);
+  const step = Math.min(advance / stride, dt / (BEND_SECONDS + BEND_WIDE * span)), before = b.phase;
   b.lastD = p.d; b.lastT = clock;
-  b.phase += Math.min(advance, dt / ZIG_SECONDS);
-  const index = Math.floor(b.phase), t = b.phase - index;
-  const from = corner(index) * span, to = corner(index + 1) * span;
-  b.index = index;
-  const x = THREE.MathUtils.lerp(from, to, t);
-  // 촉을 회전축으로 두고 깃털 꼬리는 그 뒤에서 함께 돈다.
-  v.anim[1].rotation.y = -Math.atan2(to - from, stride * Math.hypot(1, p.slope));
-  const flare = index ? Math.max(0, 1 - t * 4) : 0;
-  v.anim[0].scale.setScalar(ARROW_GLOW + 1.7 * flare);
-  return (p.lane ?? p.x) + x - p.x;
+  b.phase += step;
+  // 지나친 꼭짓점(획의 시작과 옆으로 다 튄 자리)을 자취에 남긴다
+  for (let n = Math.floor(before); n <= b.phase; n++) for (const at of [n, n + BEND_DASH]) {
+    if (at <= before || at > b.phase) continue;
+    b.marks.unshift({ d: p.d - advance * (b.phase - at) / step, x: lane + corner(at === n ? n : n + 1) * span });
+    if (b.marks.length > BENDS - 1) b.marks.pop();
+  }
+  const index = b.index = Math.floor(b.phase), t = b.phase - index, rest = Math.max(0, 1 - t / BEND_DASH), from = corner(index) * span, to = corner(index + 1) * span;
+  const x = THREE.MathUtils.lerp(to, from, rest ** 2.2);
+  // 튀는 순간 촉이 그쪽으로 홱 돌고, 자리를 잡으며 다시 앞을 본다.
+  v.anim[1].rotation.y = -Math.sign(to - from) * Math.min(.8, Math.atan2(1, squash) * 1.4) * rest ** .8;
+  v.anim[0].scale.setScalar(glow + (index ? 1.9 * rest ** 2 : 0));
+  // 자취: 화살의 몸 뒤쪽에서 시작해 카메라에 닿기 전에 사라진다
+  const s = v.group.scale.z || 1, path = b.bends.uPath.value, last = b.marks[b.marks.length - 1];
+  path[0].set(0, 0);
+  for (let i = 1; i < BENDS; i++) { const m = b.marks[i - 1] ?? last; path[i].set((m.x - lane - x) / s, Math.max(0, p.d - m.d) / s); }
+  b.bends.uLong.value = (chase ? .62 * c.back : 9) / s;
+  b.bends.uWide.value = .08 + .07 * (v.grew?.reach ?? 0);
+  return lane + x - p.x;
 }
 
-/** 빛 화살의 크기: 축에서 촉 끝까지 LANCE*2.6 m. */
+/** 빛 화살의 크기: 다 자라면 축에서 촉 끝까지 LANCE*2.95 m. */
 const LANCE = 2.15;
 
-/** 화살: 촉에서 깃까지 한 몸인 빛의 창과 뚫고 지나간 바람 고리, 둘레의 빛. anim = [빛, 화살(함께 꺾인다)]. */
+/** 화살: 촉·살대·깃과 뚫고 지나간 바람 고리, 둘레의 빛, 지그재그의 자취. anim = [빛, 화살(함께 꺾인다)]. */
 function makeArrow(): ProjVisual {
   const group = new THREE.Group(), arrow = new THREE.Group(), body = new THREE.Group(), growth = growthUniforms();
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x407dff, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
@@ -194,8 +218,9 @@ function makeArrow(): ProjVisual {
   body.add(rings, lance);
   body.scale.setScalar(LANCE);
   arrow.add(body);
-  group.add(glow, arrow);
-  return { cls: 'archer', group, growth, grew: SEED, height: 1.2, anim: [glow, arrow], bolt: { index: -1, phase: 0, lastD: 0, lastT: 0 }, lastD: 0, lastX: 0 };
+  const { mesh: trail, bends } = makeBends(growth);
+  group.add(trail, glow, arrow);
+  return { cls: 'archer', group, growth, grew: SEED, height: 1.2, anim: [glow, arrow], bolt: { index: -1, phase: 0, lastD: 0, lastT: 0, marks: [], trail, bends }, lastD: 0, lastX: 0 };
 }
 
 /** 후방 카메라를 가리지 않도록 폭보다 높이를 완만하게 키운다. */

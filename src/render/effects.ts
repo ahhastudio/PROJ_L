@@ -25,7 +25,7 @@ import { CLASS_COLORS, SoloLaunch } from './solo-launch';
 import { SoloFinish, finishSize } from './solo-finish';
 import { frameGateApproach } from './castle-breach';
 import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE, SQUAD_RATE, TEAM_RATE } from '../beast-phase';
-import { SEED, shotGrowth, vigor, type ShotGrowth } from '../shot-growth';
+import { SEED, shotGrowth, zealOf, type ShotGrowth } from '../shot-growth';
 import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
@@ -173,9 +173,9 @@ export class Effects {
   private priestHalfWidth = 3.5;
   /** 소품을 부수는 기술 폭(m): 검기·빛의 물결은 제 폭, 화살·파이어볼은 setBreakWidths. */
   private archerHalfWidth = 0.5;
-  /** 화살이 좌우로 흔들리는 폭(m): 실제 반폭(Zigzag Flight)과 같다. */
+  /** 화살이 좌우로 꺾는 폭(m): 범위를 넓히기 전(Zigzag Flight 전)에는 0이라 곧게 날고, 그다음은 실제 반폭과 같다. */
   get arrowSpan(): number {
-    return this.archerHalfWidth;
+    return this.growth.archer.reach > 0 ? this.archerHalfWidth : 0;
   }
   private mageHalfWidth = 0.5;
   private readonly tint = new THREE.Color();
@@ -334,8 +334,8 @@ export class Effects {
   }
 
   growthOf(cls: ShotClass): ShotGrowth { return cls === 'union' ? SEED : this.growth[cls]; }
-  /** 타격·잔해·흔들림의 세기 0..1: 검사는 노드가 없을 때 가볍게 시작해 찍을수록 거세진다. */
-  zeal(cls: ShotClass): number { return cls === 'sword' ? vigor(this.growth.sword, this.soloBeast === cls ? (this.spiritLevels?.sword ?? 1) / 5 : 0) : 1; }
+  /** 타격·잔해·흔들림의 세기 0..1: 노드가 없을 때 가볍게 시작해 찍을수록 거세진다. */
+  zeal(cls: ShotClass): number { return cls === 'union' ? 1 : zealOf(cls, this.growth[cls], this.soloBeast === cls ? (this.spiritLevels?.[cls] ?? 1) / 5 : 0); }
 
   private might: Record<ClassId, number> = { sword: 1, archer: 1, mage: 1, priest: 1 };
 
@@ -568,7 +568,7 @@ export class Effects {
 
   /** 마당의 미리보기는 소품을 부수지 않는다. 추적 중에만 수평 비행 높이를 보정한다. */
   sync(projectiles: Projectile[], mode: 'normal' | 'yard' | 'follow' | 'raid' = 'normal'): void {
-    const showOnly = mode === 'yard';
+    const showOnly = mode === 'yard', raid = mode === 'raid';
     this.following = mode === 'follow';
     this.tracking = this.following && !projectiles.some(p => p.union);
     let focused = false;
@@ -645,7 +645,9 @@ export class Effects {
         const heat = p.cls === 'mage' ? 1 + .42 * (might - 1) * (view - 1) / 1.4 : 1;
         // 불덩이는 몸이 곧 범위의 인상이다: 노드로 넓어지고 세질수록 덩치가 자란다
         const bulk = p.cls === 'mage' && !showOnly && v.grew ? 1 + .45 * v.grew.reach + .2 * v.grew.force : 1;
-        const scale = size * Math.sqrt(view * might) * heat * bulk;
+        // 마당에서 쏜 화살은 등 바로 앞에서 출발하므로 작게 나가 멀어지며 제 크기가 된다
+        const near = p.cls === 'archer' && !this.tracking && !showOnly && !raid ? .25 + .75 * THREE.MathUtils.smoothstep(p.d - (v.from ?? 0), 0, 9) : 1;
+        const scale = size * Math.sqrt(view * might) * heat * bulk * near;
         v.group.scale.setScalar(scale);
       }
       if (p.cls === 'union') {
@@ -660,9 +662,10 @@ export class Effects {
       if (isWave(p.cls)) setWaveScale(v, p.width ?? this.waveHalfWidth(p.cls), size, view, might);
       // 카메라가 아직 무기 바로 뒤에 있을 때 최대 크기의 광원이 렌즈를 덮지 않도록 한다.
       if (this.tracking && (p.cls === 'sword' || p.cls === 'mage' || p.cls === 'archer')) {
-        const spread = THREE.MathUtils.smoothstep(p.d, 0, 10 * view);
-        v.group.scale.multiplyScalar(.14 + .86 * spread);
-      } else if (p.cls === 'sword' && !showOnly) {
+        // 화살은 첫 프레임에 이미 멀리 가 있으므로 활에서 떠난 거리로 잰다
+        const spread = THREE.MathUtils.smoothstep(p.cls === 'archer' ? p.d - (v.from ?? 0) : p.d, 0, 10 * view);
+        v.group.scale.multiplyScalar(p.cls === 'archer' ? .4 + .6 * spread : .14 + .86 * spread);
+      } else if (p.cls === 'sword' && !showOnly && !raid) {
         // 모으지 않고 쏜 검기는 마당에서 등 뒤로 본다: 칼끝에서 작게 나가 앞으로 가며 제 폭으로 벌어진다.
         // 멀어지는 만큼만 커지므로 아주 넓어진 뒤에도 화면을 덮지 않고, 뒤로 끌리는 자락이 카메라까지 닿지 않는다.
         const gone = p.d - (v.from ?? 0), open = Math.min(1, (1.2 + .55 * gone) / v.group.scale.x);
@@ -706,12 +709,14 @@ export class Effects {
         const offset = arrowStroke(v, p, this.flightSpeed, this.tracking, this.arrowSpan, this.clock);
         ox += Math.cos(p.bearing) * offset;
         oy -= Math.sin(p.bearing) * offset;
+        // 마당에서는 바로 등 뒤에서 낮게 보므로 몸이 보이도록 촉을 살짝 든다
+        v.anim[1].rotation.x = this.tracking || raid ? 0 : .3;
       }
       this.stage.place(v.group, w.wx + ox, w.wy + oy, Math.max(0, v.height + this.trailLift + oh), p.bearing + (v.yaw ?? 0));
       if (this.tracking && !focused) {
         const radius = p.cls === 'sword' ? Math.max(4, v.group.scale.x) : (p.cls === 'archer' ? 5 : 3.4) * v.group.scale.x;
         this.stage.combatLight.track(this.stage.origin, v.group, p.cls, radius, v.fusion?.trailColor);
-        if (this.clock - this.trailAt >= .024 && p.d > 2 && energy > .15 && !p.extra && !(p.cls === 'sword' && this.solo.active)) {
+        if (this.clock - this.trailAt >= .024 && p.d > 2 && energy > .15 && !p.extra && !((p.cls === 'sword' || p.cls === 'archer') && this.solo.active)) {
           const width = p.cls === 'sword' ? v.group.scale.x : v.group.scale.x * 1.3;
           this.wake.trail(p.cls, v.group.position, p.bearing, width, v.fusion?.trailColor, this.zeal(p.cls));
           this.trailAt = this.clock;
