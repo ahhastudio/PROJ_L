@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { BeastPack } from '../../src/render/beasts';
-import { beastPhase } from '../../src/beast-phase';
+import { SQUAD_FIRE, SQUAD_MERGE, SQUAD_RATE, beastPhase, beastSeconds, guardianAngle } from '../../src/beast-phase';
 import { CLASS_ORDER } from '../../src/sim/types';
 import { CameraRig } from '../../src/render/camera';
 import type { Stage } from '../../src/render/scene';
 import { POWER_ART, artStage } from '../../src/attack-evolution';
-import { MAKERS, setAttackArt, arrowStroke, bindEnergy, flightEnergy, setArrowWidth, setWaveScale } from '../../src/render/skill-visuals';
+import { MAKERS, driveRays, setAttackArt, arrowStroke, bindEnergy, flightEnergy, setArrowWidth, setWaveScale } from '../../src/render/skill-visuals';
 import type { Projectile } from '../../src/sim/types';
 import { makeBlast } from '../../src/render/toon-fx';
 import { makeUnionBody } from '../../src/render/union-bodies';
@@ -41,6 +41,61 @@ describe('신수 동행', () => {
     pack.update(phase, .5, Math.PI, 3, true, 2);
     expect(actors[0].position.x * start).toBeLessThan(0);
     expect(actors.filter(actor => actor.visible && actor.children[0].visible)).toEqual([actors[0]]);
+  });
+});
+
+describe('4인 합동기의 회오리와 색 광선', () => {
+  const FLOOR = 3.35, ORBIT = 4.85;
+  const run = (pack: BeastPack, s: number) => {
+    const spin = Math.max(0, s - SQUAD_MERGE) * (6 / SQUAD_RATE);
+    pack.update(beastPhase(s, 4, true), s / SQUAD_RATE, spin, ORBIT, true, undefined, FLOOR);
+    return { spin, at: CLASS_ORDER.map((c) => pack.at(c)!.clone()) };
+  };
+
+  it('네 신수가 튀지 않고 이어 돌며 땅에 묻히지 않고 광선의 네 팔 자리로 모인다', () => {
+    const pack = new BeastPack();
+    pack.setMembers(CLASS_ORDER, CLASS_ORDER);
+    const end = beastSeconds(4, true), step = SQUAD_RATE / 60;
+    let last = run(pack, 0).at;
+    for (let s = step; s < end + .5; s += step) {
+      const { at } = run(pack, s);
+      at.forEach((p, i) => {
+        expect(p.distanceTo(last[i]), `${CLASS_ORDER[i]} ${s.toFixed(2)}`).toBeLessThan(4);      // 각도가 끊겨 튀면 9m 넘게 움직인다
+        expect(p.y + FLOOR, `${CLASS_ORDER[i]} ${s.toFixed(2)}`).toBeGreaterThan(.5);
+      });
+      last = at;
+    }
+    const { at, spin } = run(pack, end);
+    at.forEach((p, i) => {
+      const a = guardianAngle(i, 4) + spin;
+      expect(p.x).toBeCloseTo(Math.cos(a) * ORBIT);
+      expect(p.y).toBeCloseTo(Math.max(.9 - FLOOR, Math.sin(a) * ORBIT));
+    });
+  });
+
+  it('색 광선은 신수가 돌기 시작할 때 꼬리에서 풀려나와 에너지파를 감고, 고유 몸이 있는 합동기에는 나오지 않는다', () => {
+    const v = MAKERS.union(), rays = v.rays!, u = rays.mesh.material.uniforms;
+    v.beasts!.setMembers(CLASS_ORDER, CLASS_ORDER);
+    run(v.beasts!, SQUAD_MERGE);
+    driveRays(v, 0, 0);
+    expect(rays.mesh.visible).toBe(false);
+    const { at } = run(v.beasts!, SQUAD_FIRE);
+    driveRays(v, beastPhase(SQUAD_FIRE, 4, true).light, 0);
+    expect(rays.mesh.visible).toBe(true);
+    (u.uHead.value as THREE.Vector4[]).forEach((h, i) => {
+      expect(Math.cos(h.x) * h.y).toBeCloseTo(at[i].x);
+      expect(Math.sin(h.x) * h.y).toBeCloseTo(at[i].y);
+    });
+    driveRays(v, 1, 1);
+    expect(u.uForm.value).toBe(1);
+    // 마왕에게 닿은 뒤에는 얼굴을 가리지 않게 거둔다
+    v.beamImpactAge!.value = .5;
+    driveRays(v, 1, 1);
+    expect(rays.mesh.visible).toBe(false);
+    v.beamImpactAge!.value = 0;
+    v.body = makeUnionBody('sword_mage')!;
+    driveRays(v, 1, 1);
+    expect(rays.mesh.visible).toBe(false);
   });
 });
 

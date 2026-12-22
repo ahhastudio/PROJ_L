@@ -40,7 +40,7 @@ import { unionPalette } from './render/union-fx';
 import { IGNITE_BURST, IGNITE_DIVE, IGNITE_EYES, RELEASE_AFTER } from './union-cinema';
 import { Blackout, FADE_OUT } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
-import { BeastFlight, SOLO_SECONDS, SQUAD_MERGE, beastCamera, squadRelease } from './beast-phase';
+import { BeastFlight, SOLO_SECONDS, SQUAD_DAWN, SQUAD_FIRE, SQUAD_MERGE, SQUAD_NIGHT, SQUAD_RATE, SQUAD_WHIP, beastCamera, squadRelease } from './beast-phase';
 import { formationCenter } from './formation';
 import { mapClickAction } from './ui/map-aim';
 import { Population, type WorldPoint } from './sim/population';
@@ -1532,14 +1532,17 @@ export class Game {
     // 화면 좌표: x = sim x, z = -sim y. 오른쪽 = (fy, -fx)
     this.poseEye.set(fx * c.ahead + fy * c.right, Math.max(1.4, c.up + up), -(fy * c.ahead - fx * c.right));
     this.poseLook.set(fx * c.look, c.lookY + up, -fy * c.look);
-    this.rig.setStatic(this.poseEye, this.poseLook, w.wx, w.wy);
+    this.rig.setStatic(this.poseEye, this.poseLook, w.wx, w.wy, false, c);
     this.rig.snap();
     if (squad) {
-      const shot = seconds < SQUAD_MERGE ? 0 : 1;
+      // 덮쳐 온다 → 휘돈다 → 조여든다 → 터진다
+      const shot = seconds < SQUAD_WHIP ? 0 : seconds < SQUAD_MERGE ? 1 : seconds < SQUAD_FIRE ? 2 : 3;
       if (shot !== this.beastShot) {
         this.beastShot = shot;
-        this.audio.play(shot ? 'assemble' : 'pack', shot ? .36 : .48);
-        this.spectacle.flash(shot ? .2 : .16);
+        if (shot === 0) { this.audio.play('pack', .48); this.spectacle.flash(.16); this.rig.shake(.45); }
+        else if (shot === 1) { this.audio.play('rush', .5, 1.35); this.rig.shake(.3); }
+        else if (shot === 2) this.audio.play('assemble', .4, 1.2);
+        else this.audio.play('pierce', .45, .85);
       }
       return;
     }
@@ -1647,7 +1650,9 @@ export class Game {
     }
     // 밤에 쏜 기술이 다음 장면에서 대낮으로 튀지 않게 한다
     if (!staged && follow && sim.union && !holdYard && !sim.finished) {
-      this.cinema.dusk(dt, r.leadH, beast ? this.poseEye.length() : 12, beast ? (beast.beasts.length === 4 ? .3 : beast.beasts.length * SOLO_SECONDS) : 0);
+      const four = !!beast && sim.union.members.length === 4;
+      this.cinema.dusk(dt, r.leadH, beast ? this.poseEye.length() : 12, !beast ? 0 : four ? SQUAD_NIGHT : beast.beasts.length * SOLO_SECONDS, four ? SQUAD_DAWN : undefined);
+      if (four) this.cinema.fuse((beast.seconds - SQUAD_FIRE) / SQUAD_RATE, r.leadH);
     }
     this.spectacle.run(dt, speed, follow && !sim.finished, this.effects.chainLevel, holdYard, beast?.seconds, beast?.pack);
     if (staged) this.rig.rumble = this.cinema.rumble;

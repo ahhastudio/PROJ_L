@@ -74,6 +74,10 @@ export class CameraRig {
   private readonly staticEye = new THREE.Vector3();
   private fixedVerticalFov = false;
   private readonly staticLook = new THREE.Vector3();
+  /** 고정 시점에 얹는 렌즈: 화각에 더하는 각(도), 기울기(라디안), 추적의 기울기로 넘어간 정도 */
+  private staticFov = 0;
+  private staticRoll = 0;
+  private staticSettle = 0;
   private shotFov = 55;
   private shotRoll = 0;
   /** 연출 카메라에서 벗어나는 프레임: 섞지 않고 끊어 넘긴다 */
@@ -183,8 +187,11 @@ export class CameraRig {
   }
 
   /** 고정 시점(확인용 장면·엔딩): 초점은 (focusX, focusY)(기본 집), 그 초점 기준 eye에서 look을 본다(화면 좌표). */
-  setStatic(eye: THREE.Vector3, look: THREE.Vector3, focusX = 0, focusY = 0, fixedVerticalFov = false): void {
+  setStatic(eye: THREE.Vector3, look: THREE.Vector3, focusX = 0, focusY = 0, fixedVerticalFov = false, lens?: { fov?: number; roll?: number; settle?: number }): void {
     this.fixedVerticalFov = fixedVerticalFov;
+    this.staticFov = lens?.fov ?? 0;
+    this.staticRoll = lens?.roll ?? 0;
+    this.staticSettle = lens?.settle ?? 0;
     this.setMode('static');
     this.setTarget(focusX, focusY, 0, 0);
     this.staticEye.copy(eye);
@@ -339,6 +346,7 @@ export class CameraRig {
       // 습격 전선과 집을 함께 담도록 가로가 긴 화면에서도 상하 시야를 유지한다.
       if (this.mode === 'shot') fov = capFov(this.shotFov, aspect, MAX_ACROSS_FOLLOW);
       else if (this.fixedVerticalFov) fov = this.fovFor(0);
+      else if (this.staticFov) fov = capFov(this.fovFor(0) + this.staticFov, aspect, MAX_ACROSS_FOLLOW);
       eye.copy(this.staticEye);
       look.copy(this.staticLook);
     }
@@ -373,7 +381,9 @@ export class CameraRig {
       cam.position.y += (Math.random() * 2 - 1) * s;
     }
     cam.lookAt(this.look);
-    if (this.mode === 'follow' && this.dramaNow > 0.001) cam.rotateZ(this.dramaNow * (0.05 + 0.035 * Math.sin(this.clock * 1.7)));
+    const lean = this.dramaNow * (0.05 + 0.035 * Math.sin(this.clock * 1.7));
+    if (this.mode === 'follow' && this.dramaNow > 0.001) cam.rotateZ(lean);
+    if (this.mode === 'static') cam.rotateZ(this.staticRoll + lean * this.staticSettle);
     if (this.mode === 'shot') cam.rotateZ(this.shotRoll);
     if (Math.abs(cam.fov - this.fov) > 1e-4) {
       cam.fov = this.fov;

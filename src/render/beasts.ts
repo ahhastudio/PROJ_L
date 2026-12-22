@@ -297,6 +297,9 @@ const SQUAD_LANE: Record<ClassId, readonly [number, number]> = {
   sword: [-10, -3], archer: [-5, -4], mage: [5, 3], priest: [10, 3],
 };
 
+/** 회오리가 시작될 때의 축 높이(m, 묶음 가운데에서). */
+const COIL_AXIS = 2.2;
+
 export class BeastPack {
   readonly group = new THREE.Group();
   private readonly beasts = new Map<ClassId, Beast>();
@@ -437,8 +440,33 @@ export class BeastPack {
     this.stream(dst, cls, current.uFlight.value, 1, src.mantle.material.uniforms.uEnergy.value);
   }
 
-  /** spin: 나선이 지금 돈 각도, radius: 나선 반지름(m), flies: 꼬인 뒤에도 나선을 이끌고 난다. */
-  update(p: BeastPhase, time: number, spin: number, radius: number, flies: boolean, bodyHeight?: number): void {
+  /**
+   * 네 신수의 회오리: 달리던 자리에서 축을 감고 한 바퀴 넘게 돌며 광선의 네 팔 자리로 조여든다. 네 마리가 같은 방향으로 돌아 서로 엇갈리지 않는다.
+   * x0, y0: 달리던 자리.
+   */
+  private coil(b: Beast, p: BeastPhase, x0: number, y0: number, laneAngle: number, spin: number, radius: number, floor: number, air: boolean): void {
+    const at = b.holder.position, k = p.light, leap = p.leap ?? 0, race = p.race ?? 0;
+    if (k < 1) {
+      at.x += x0 * .1 * leap;
+      at.y += (air ? -.9 : 1.1) * leap;
+      at.z -= 4 * leap + 3.5 * race * (1 - k);
+      b.holder.rotation.x += (air ? .1 : -.12) * leap;
+    }
+    if (k <= 0) return;
+    const h = y0 - COIL_AXIS, from = Math.atan2(h, x0), turn = Math.atan2(Math.sin(laneAngle - from), Math.cos(laneAngle - from)) + Math.PI * 2;
+    const a = from + turn * k + spin, r = THREE.MathUtils.lerp(Math.hypot(x0, h), radius, 1 - (1 - k) ** 1.8);
+    // 넓게 돌 때는 축을 들어 올려 아래로 돌아도 땅에 묻히지 않는다
+    const lift = .75 * Math.max(0, r + 1.2 - floor) * THREE.MathUtils.smoothstep(k, 0, .3) * (1 - THREE.MathUtils.smoothstep(k, .72, 1));
+    at.x = Math.cos(a) * r;
+    at.y = Math.max(.9 - floor, Math.sin(a) * r + COIL_AXIS * (1 - k) + lift);
+    b.holder.rotation.z = (a - Math.PI / 2) * k;
+  }
+
+  /** 그 직업의 신수(열리지 않았으면 그 빛)가 지금 있는 자리(묶음 기준). */
+  at(cls: ClassId): THREE.Vector3 | undefined { return this.beasts.get(cls)?.holder.position; }
+
+  /** spin: 나선이 지금 돈 각도, radius: 나선 반지름(m), flies: 꼬인 뒤에도 나선을 이끌고 난다. floor: 네 명일 때 묶음 가운데에서 땅까지(m). */
+  update(p: BeastPhase, time: number, spin: number, radius: number, flies: boolean, bodyHeight?: number, floor = 0): void {
     this.group.visible = p.light < 1 || p.twist < 1 || flies;
     this.splash.visible = p.solo >= 0;
     if (!this.group.visible) return;
@@ -523,6 +551,7 @@ export class BeastPack {
         // 처음부터 회전각을 더하면 합쳐지는 첫 프레임에 몸이 뒤집힌다.
         b.holder.rotation.z += (a - Math.PI / 2) * k;
       }
+      if (lane && flies) this.coil(b, p, side, (mine ? b.look.y + lift + spread : 0) + hop + leapY, laneAngle, spin, radius, floor, air);
       const s = p.grow * RUN_SCALE;
       if (flies) b.body.scale.setScalar(s + ((orbit ? .5 : FLY_SCALE) - s) * k);
       else b.body.scale.set(s * (1 - 0.75 * k), s * (1 - 0.75 * k), s * (1 + 0.3 * k));

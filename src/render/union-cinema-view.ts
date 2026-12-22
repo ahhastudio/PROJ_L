@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { ClassId, SpectacleTuning } from '../sim/types';
 import {
-  IGNITE_BURST, flightDusk, igniteFace, ignitionShot, impactRate, impactShot, muzzlePrint, printFrame, releaseFace, releaseShot, visualBlast, type Shot,
+  IGNITE_BURST, flightDusk, fusePrint, igniteFace, ignitionShot, impactRate, impactShot, muzzlePrint, printFrame, releaseFace, releaseShot, visualBlast, type Shot,
 } from '../union-cinema';
 import type { Party } from './actors';
 import type { CameraRig } from './camera';
@@ -35,8 +35,12 @@ export class UnionCinema {
   /** 지속 흔들림(m). SpectacleView가 매 프레임 정한 값 대신 쓴다. */
   rumble = 0;
   private staged = false;
-  /** 비행 카메라로 넘어온 뒤 흐른 초 */
+  /** 비행 카메라로 넘어온 뒤 흐른 초와, 밤을 붙들고 걷는 시간 */
   private flown = 0;
+  private night = 0;
+  private dawn = 1.1;
+  /** 네 신수의 광선이 터져 나갔는가 */
+  private blown = false;
 
   constructor(private readonly stage: Stage, private readonly rig: CameraRig, private readonly party: Party, private readonly t: SpectacleTuning) {
     this.fx = new UnionFx(stage);
@@ -132,18 +136,32 @@ export class UnionCinema {
   }
 
   /**
-   * 비행 카메라로 넘어온 뒤에도 발사 장면의 밤을 끌고 가다 걷는다. h: 기술 높이(m), dist: 카메라에서 기술까지(m), hold: 어둠을 붙들 시간(초).
+   * 비행 카메라로 넘어온 뒤에도 발사 장면의 밤을 끌고 가다 걷는다. h: 기술 높이(m), dist: 카메라에서 기술까지(m), hold: 어둠을 붙들 시간(초, 신수가 없으면 0), fade: 걷히는 시간.
    * 기술과 신수는 어둠 앞에 두고 들판과 하늘만 담근다.
    */
-  dusk(dt: number, h: number, dist: number, hold: number): void {
+  dusk(dt: number, h: number, dist: number, hold: number, fade = 1.1): void {
     if (this.hit >= 0) return;
-    const k = flightDusk(this.flown, hold), m = this.stage.mood;
+    if (hold > 0) { this.night = hold; this.dawn = fade; }
+    // 신수 연출을 건너뛰었으면 그때부터 걷는다
+    else this.flown = Math.max(this.flown, this.night);
+    const k = flightDusk(this.flown, this.night, this.dawn), m = this.stage.mood;
     this.flown += dt;
     if (k <= 0) return;
     m.clock.value += dt;
     m.gloom.set(.92 * k, dist + 6, dist + 24, .1);
     m.dye.w = .6 * k;
     m.aim(this.at.set(0, h, 0));
+  }
+
+  /** 네 신수가 한 점으로 합쳐 광선으로 터진다. t: 합쳐지기 시작한 뒤 흐른 초(그 전에는 음수), h: 광선의 높이(m). dusk 다음에 부른다. */
+  fuse(t: number, h: number): void {
+    if (this.hit >= 0 || t < 0) return;
+    const m = this.stage.mood;
+    m.aim(this.at.set(0, h, 0));
+    m.print.x = this.t.flash > 0 ? fusePrint(t) : 0;
+    if (this.blown) return;
+    this.blown = true;
+    this.rig.shake(.6);
   }
 
   /** 명중. h: 터진 높이(m), radius: 폭발 반지름(m), lane: 기술이 비워 놓은 길의 반폭(m). */
@@ -189,7 +207,9 @@ export class UnionCinema {
   reset(): void {
     this.staged = false;
     this.hit = this.fired = -1;
-    this.flown = 0;
+    this.blown = false;
+    this.flown = this.night = 0;
+    this.dawn = 1.1;
     this.party.setExpression(this.members, null);
     this.fx.hide();
     this.stage.mood.clear();

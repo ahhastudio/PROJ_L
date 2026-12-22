@@ -494,7 +494,7 @@ function beastScene(seconds: number, members: ClassId[], open = members): SceneS
       const c = beastCamera(seconds, open, members.length === 4, stage.camera.aspect);
       eye.set(c.right, c.up, -c.ahead);
       look.set(0, c.lookY, -c.look);
-      rig.setStatic(eye, look, 0, p.d);
+      rig.setStatic(eye, look, 0, p.d, false, c);
       rig.snap();
     };
   };

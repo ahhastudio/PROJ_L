@@ -20,9 +20,9 @@ import { NumberPops } from './effect-numbers';
 import type { BeastPack } from './beasts';
 import { SpiritFusion } from './spirit-fusion';
 import { frameGateApproach } from './castle-breach';
-import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE } from '../beast-phase';
+import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE, SQUAD_RATE } from '../beast-phase';
 import { artStage, type ArtStage } from '../attack-evolution';
-import { MAKERS, setAttackArt, animateRush, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, setAttackArt, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import { fxTime, makeBlast, makeBlastCrown, makeWake, shapeTexture, type FxShape } from './toon-fx';
@@ -67,7 +67,6 @@ const DIRT = [0x7a5a3a, 0x5e4630, 0x9a7a52];
 const MAX_FRAMES = 64;
 /** 보여 주기만 하는 기술(동료의 자동 공격)의 크기 배율. */
 const SHOW_ONLY_SCALE = 0.5;
-const SQUAD_RATE = 2.05;
 
 /** 넓은 물결로 나는 기술인가(몸 폭이 능력치를 따르고 꼬리 띠가 없다). */
 const isWave = (cls: ShotClass): boolean => cls === 'sword' || cls === 'priest';
@@ -1050,10 +1049,11 @@ export class Effects {
         v.beasts.group.scale.setScalar(g);
         const radius = v.body ? THREE.MathUtils.lerp(UNION_SPIRAL_RADIUS, 3.22, ph.twist)
           : THREE.MathUtils.lerp(UNION_SPIRAL_RADIUS + 1, SQUAD_ORBIT, ph.twist);
-        v.beasts.update(ph, t, spin, radius / g, !v.body || orbit, orbit ? v.group.position.y / (scale * g) : undefined);
+        v.beasts.update(ph, t, spin, radius / g, !v.body || orbit, orbit ? v.group.position.y / (scale * g) : undefined, v.group.position.y / (scale * g));
       }
       if (v.beasts && this.holdBeasts) v.beasts.group.visible = false;
       animateRush(v, t, ph.twist, width, !v.body);
+      driveRays(v, this.holdBeasts ? 0 : ph.light, ph.twist);
     } else if (v.cls === 'mage') {
       v.anim[0].scale.setScalar(1.23 + Math.sin(t * 13) * .048);
       // 발사 직후 꼬리가 뒤의 용사를 뚫지 않게 이동한 거리만큼 펴고, 고속 확대 시에는 길이만 제한한다.
