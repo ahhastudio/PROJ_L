@@ -2,8 +2,9 @@
 // 모두 원점을 기술 위치로 하는 Group이고 앞은 -z. 부르는 쪽이 Stage.place로 높이 height에 놓고 방위로 돌린다.
 import * as THREE from 'three';
 import { glowTexture } from './toon';
-import type { ArtStage } from '../attack-evolution';
-import { attackOrnaments, ICE_BLADE, makeArrowhead, makeBeam, makeCurrent, makeFlyingFire, makeHolyWave, makeSlash } from './toon-fx';
+import { SEED, type ShotGrowth } from '../shot-growth';
+import { applyGrowth, growthUniforms, makeCrescent, makeFlame, makeLance, type GrowthUniforms } from './shot-bodies';
+import { makeBeam, makeCurrent, makeHolyWave } from './toon-fx';
 import type { SpiritFusion } from './spirit-fusion';
 import { BEASTS, BeastPack } from './beasts';
 import { SpiritRays } from './spirit-rays';
@@ -36,7 +37,9 @@ export interface ProjVisual {
   cls: ShotClass; group: THREE.Group; height: number; anim: THREE.Object3D[]; lastD: number; lastX: number;
   /** 속도감: 뒤로 길게 늘어나는 빛 꼬리(Effects가 붙인다) */
   streak?: THREE.Mesh;
-  ornaments?: THREE.Group;
+  /** 혼자 쏘는 기술: 노드와 신수로 자라는 모양의 값 */
+  growth?: GrowthUniforms;
+  grew?: ShotGrowth;
   current?: THREE.Mesh;
   /** 4인 광선의 입체 꼬리 길이 배율. */
   beamTail?: THREE.IUniform<number>;
@@ -73,42 +76,37 @@ export interface ProjVisual {
   bearing?: number;
 }
 
-/** 재사용한 한 발에도 현재 노드 단계를 다시 적용한다. 화살 전류는 촉과 함께 회전한다. */
-export function setAttackArt(v: ProjVisual, stage: ArtStage): void {
-  if (v.cls === 'union' || v.cls === 'priest') return;
-  if (stage && !v.ornaments) {
-    v.ornaments = attackOrnaments(v.cls);
-    (v.cls === 'archer' ? v.anim[1] : v.group).add(v.ornaments);
-  }
-  if (!v.ornaments) return;
-  v.ornaments.visible = stage > 0;
-  v.ornaments.children[1].visible = stage === 2;
+/** 재사용한 한 발에도 지금 노드의 성장을 다시 적용한다. 신수의 몫은 합류한 뒤에 오른다(spirit-fusion.ts). */
+export function setGrowth(v: ProjVisual, g: ShotGrowth): void {
+  v.grew = g;
+  if (v.growth) applyGrowth(v.growth, g);
 }
 
+/** 검기: 초승달 하나와 뿔에서 흐르는 자락. anim = [날, 자락]. */
 function makeSword(): ProjVisual {
-  const group = makeSlash(ICE_BLADE);
-  const current = makeCurrent('sword');
-  group.add(current);
-  return { cls: 'sword', current, group, height: 1.02, anim: [], lastD: 0, lastX: 0 };
+  const group = new THREE.Group(), growth = growthUniforms(), { blades, wisps } = makeCrescent(growth);
+  group.add(blades, wisps);
+  return { cls: 'sword', group, growth, grew: SEED, height: .25, anim: [blades, wisps], lastD: 0, lastX: 0 };
 }
 
 function makeLight(): ProjVisual {
   const { wave, seal } = makeHolyWave();
-  const current = makeCurrent('priest');
+  const current = makeCurrent();
   wave.add(current);
   return { cls: 'priest', current, group: wave, height: 0, anim: [seal], lastD: 0, lastX: 0 };
 }
 
 /** 검기의 배율: 폭은 실제로 베는 폭, 높이와 길이는 폭·카메라 거리(view)·세기(might)에 맞춰 커진다. 남은 힘과 관계없이 판정 폭을 유지한다. */
 export function setWaveScale(v: ProjVisual, halfWidth: number, size: number, view: number, might = 1): void {
+  if (v.cls === 'sword') {
+    // 너비는 판정 폭 그대로. 폭이 넓어지면 높이와 깊이도 따라 커져 언제나 초승달로 읽히되, 앞을 가리지 않게 상한을 둔다.
+    const width = halfWidth * size, tall = Math.min(5.8, (1.75 + .2 * halfWidth) * (.8 + .2 * might)) * size * view ** .4;
+    v.group.scale.set(width, tall, THREE.MathUtils.clamp(width * .42, 1.3 * size, 5.5));
+    return;
+  }
   // 앞을 가리지 않게 높이는 상한을 둔다
   const k = Math.min(1.9, (0.75 + halfWidth * 0.13) * might * size) * Math.sqrt(view);
   const width = halfWidth * size;
-  // 폭이 좁을 때도 고속 추적 배율 때문에 칼날이 길쭉한 화살 모양이 되지 않는다.
-  if (v.cls === 'sword') {
-    v.group.scale.set(width, Math.min(1.4, k), Math.min(width * 0.55, k));
-    return;
-  }
   v.group.scale.set(width, k, k);
   if (v.cls === 'priest') v.anim[0].scale.x = width > 0 ? k / width : 1;
 }
@@ -123,6 +121,7 @@ export function flightLift(v: ProjVisual, distance: number, view: number): numbe
   if (v.cls === 'mage') lift = Math.max(gap, .94 * scale + gap - v.height);
   if (v.cls === 'archer') lift = Math.max(gap, .59 * scale * v.anim[1].scale.y + gap - v.height);
   if (v.cls === 'priest') lift *= .58; // 날개와 문양 자체가 이미 지면 위에 있다.
+  if (v.cls === 'sword') lift *= .4;   // 초승달의 두 뿔이 땅을 스친다
   return lift * THREE.MathUtils.smoothstep(distance, 6, 42);
 }
 
@@ -157,7 +156,7 @@ export function mightOf(power: number, base: number): number {
 // 흔들리며 나는 화살이 지나가는 꼭짓점. 첫 획은 발사점에서 출발한다.
 const corner = (index: number) => index === 0 ? 0 : index % 2 ? -1 : 1;
 const ZIG_SECONDS = 0.3;
-const ARROW_GLOW = 4.1;
+const ARROW_GLOW = 3.4;
 
 /** 좌우로 흔들리며 나는 화살: span(m)만큼 양옆을 번갈아 찍으며 화살촉을 꺾는 쪽으로 돌린다. 발사선 기준 화면상 옆 차이(m)를 돌려준다. */
 export function arrowStroke(v: ProjVisual, p: Projectile, speed: number, chase: boolean, span: number, clock: number): number {
@@ -182,61 +181,36 @@ export function arrowStroke(v: ProjVisual, p: Projectile, speed: number, chase: 
   return (p.lane ?? p.x) + x - p.x;
 }
 
-/** 화살 뒤로 끌리는 짧은 깃털 잔상: 촉 뒤의 깃 네 장과, 끝으로 갈수록 어두워져 사라지는 십자 띠. 앞은 -z, 촉 끝이 원점. */
-function makeFeatherTail(color: number, length: number, width: number): THREE.Mesh {
-  const start = 4.4;
-  const pos: number[] = [], col: number[] = [];
-  for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-    pos.push(0, 0, start, ax * width, ay * width, start + .7, ax * width * .8, ay * width * .8, start + 1.5);
-    pos.push(0, 0, start, ax * width * .8, ay * width * .8, start + 1.5, 0, 0, start + 1.2);
-    col.push(1, 1, 1, .8, .8, .8, .55, .55, .55, 1, 1, 1, .55, .55, .55, .7, .7, .7);
-  }
-  const ribbon = trailGeometry(length, width * .55).translate(0, 0, start + .6);
-  pos.push(...ribbon.getAttribute('position').array);
-  col.push(...Array.from(ribbon.getAttribute('color').array, c => c * .8));
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
-    color, vertexColors: true, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-  }));
-  mesh.renderOrder = 3;
-  mesh.frustumCulled = false;
-  return mesh;
-}
+/** 빛 화살의 크기: 축에서 촉 끝까지 LANCE*2.6 m. */
+const LANCE = 2.15;
 
-/** 화살: 빛의 화살촉, 짧은 깃털 잔상, 둘레의 빛. anim = [빛, 화살(촉과 꼬리), 깃털 꼬리]. */
+/** 화살: 촉에서 깃까지 한 몸인 빛의 창과 뚫고 지나간 바람 고리, 둘레의 빛. anim = [빛, 화살(함께 꺾인다)]. */
 function makeArrow(): ProjVisual {
-  const group = new THREE.Group(), arrow = new THREE.Group();
+  const group = new THREE.Group(), arrow = new THREE.Group(), body = new THREE.Group(), growth = growthUniforms();
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x407dff, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-  const feathers = makeFeatherTail(0x8fc8ff, 2.4, .42);
-  arrow.add(makeArrowhead(), feathers);
-  group.add(arrow, glow);
-  return { cls: 'archer', group, height: 1.2, anim: [glow, arrow, feathers], bolt: { index: -1, phase: 0, lastD: 0, lastT: 0 }, lastD: 0, lastX: 0 };
+  const { lance, rings } = makeLance(growth);
+  body.add(rings, lance);
+  body.scale.setScalar(LANCE);
+  arrow.add(body);
+  group.add(glow, arrow);
+  return { cls: 'archer', group, growth, grew: SEED, height: 1.2, anim: [glow, arrow], bolt: { index: -1, phase: 0, lastD: 0, lastT: 0 }, lastD: 0, lastX: 0 };
 }
 
 /** 후방 카메라를 가리지 않도록 폭보다 높이를 완만하게 키운다. */
 export function setArrowWidth(v: ProjVisual, halfWidth: number): void {
-  // 넓어진 관통 범위는 양옆의 바람이 표시한다. 중심 화살촉과 잔광은 따로 제한한다.
-  const width = Math.min(1.95, 1 + .49 * Math.max(0, halfWidth - .5));
-  v.anim[1].scale.set(width, Math.min(Math.sqrt(width), 1.38), 1);
+  // 넓어진 관통 범위는 벌어지는 깃과 바람 고리가 표시한다. 몸통의 크기는 따로 제한한다.
+  const width = Math.min(1.6, 1 + .3 * Math.max(0, halfWidth - .5));
+  v.anim[1].scale.set(Math.sqrt(width), Math.sqrt(width), 1.25 + .5 * (width - 1));
   v.height = Math.min(Math.max(1.2, 0.35 + halfWidth * 0.45), 1.9);
 }
 
+/** 불덩이: 소용돌이치는 불의 몸, 뒤로 넘어가는 불길, 둘레의 빛 둘. anim = [몸, 안쪽 빛, 바깥 빛, 불길]. */
 function makeFireball(): ProjVisual {
-  const group = new THREE.Group();
-  const glowMat = (color: number, additive: boolean) => new THREE.SpriteMaterial({
-    map: glowTexture(), color, depthWrite: false, fog: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-  });
-  const outer = new THREE.Sprite(glowMat(0xff7a20, true));
-  const { core, tail } = makeFlyingFire();
-  core.scale.setScalar(.85);
-  const halo = new THREE.Sprite(glowMat(0xffb040, true));
-  halo.scale.setScalar(3.2);
-  group.add(outer, tail, core, halo);
-  const current = makeCurrent('mage');
-  group.add(current);
-  return { cls: 'mage', current, group, height: 1.6, anim: [core, halo, outer, tail], lastD: 0, lastX: 0 };
+  const group = new THREE.Group(), growth = growthUniforms(), { orb, tongues } = makeFlame(growth);
+  const glow = (color: number) => new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+  const halo = glow(0xffb040), outer = glow(0xff7a20);
+  group.add(outer, tongues, orb, halo);
+  return { cls: 'mage', group, growth, grew: SEED, height: 1.6, anim: [orb, halo, outer, tongues], lastD: 0, lastX: 0 };
 }
 
 /** 합동기의 네 색(직업 순서): 저마다의 신수의 빛. */

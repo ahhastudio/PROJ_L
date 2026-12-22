@@ -437,6 +437,14 @@ export class Party {
   }
 
   /** 이 프레임에는 무기 빛 띠를 그리지 않는다(코앞의 카메라를 가로질러 흑백 컷의 얼굴을 자른다). */
+  /** 주인공 홀로 가까이 찍는 동안 곁에서 어슬렁거리는 동료가 카메라를 막지 않게 숨긴다. */
+  setAlone(on: boolean): void {
+    if (!on && !this.alone) return;
+    this.alone = on;
+    for (const h of this.heroes) if (h.cls !== this.mainCls) h.actor.object.visible = h.visible && !(on && Math.hypot(h.walker.x - this.x, h.walker.y - this.y) < 4.2);
+  }
+  private alone = false;
+
   hushTrails(): void { for (const h of this.heroes) h.trail.mesh.visible = h.glow.visible = false; }
 
   private strike(h: Hero, launched = false): void {

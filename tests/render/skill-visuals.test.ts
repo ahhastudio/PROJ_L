@@ -6,7 +6,8 @@ import { CLASS_ORDER } from '../../src/sim/types';
 import { CameraRig } from '../../src/render/camera';
 import type { Stage } from '../../src/render/scene';
 import { POWER_ART, artStage } from '../../src/attack-evolution';
-import { MAKERS, driveRays, setUnionArms, setUnionBody, setAttackArt, arrowStroke, bindEnergy, flightEnergy, setArrowWidth, setWaveScale } from '../../src/render/skill-visuals';
+import { SEED } from '../../src/shot-growth';
+import { MAKERS, driveRays, setUnionArms, setUnionBody, setGrowth, arrowStroke, bindEnergy, flightEnergy, setArrowWidth, setWaveScale } from '../../src/render/skill-visuals';
 import type { Projectile } from '../../src/sim/types';
 import { makeBlast } from '../../src/render/toon-fx';
 import { makeUnionBody } from '../../src/render/union-bodies';
@@ -127,48 +128,32 @@ describe('일반 모드 공격력 이펙트', () => {
     expect([0, 4, 5, 9, 10].map(lv => artStage(cls, { [id]: lv }))).toEqual([0, 0, 1, 1, 2]);
   });
 
-  it.each(['sword', 'archer', 'mage'] as const)('%s 재사용 시 강화 단계와 잔여 에너지가 맞고 메시가 쌓이지 않는다', cls => {
+  it.each(['sword', 'archer', 'mage'] as const)('%s: 강해져도 새 조각을 붙이지 않고 같은 몸이 자라며, 풀에서 다시 꺼내면 처음 모습으로 돌아온다', cls => {
     const v = MAKERS[cls]();
-    setAttackArt(v, 0);
-    expect(v.ornaments).toBeUndefined();
-    setAttackArt(v, 2);
-    bindEnergy(v);
-    const art = v.ornaments!;
-    expect(art.parent).toBe(cls === 'archer' ? v.anim[1] : v.group);
-    expect(art.children).toHaveLength(2);
-    for (const o of art.children) {
-      expect(o.visible).toBe(true);
-      expect((o as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material.uniforms.uEnergy).toBe(v.energy);
-    }
-    setAttackArt(v, 0);
-    expect(art.visible).toBe(false);
-    setAttackArt(v, 1);
-    expect(v.ornaments).toBe(art);
-    expect(art.visible).toBe(true);
-    expect(art.children.map(c => c.visible)).toEqual([true, false]);
-    setAttackArt(v, 2);
-    expect(art.children.map(c => c.visible)).toEqual([true, true]);
+    const parts = v.group.getObjectsByProperty('isMesh', true) as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[];
+    const grown = parts.filter(o => o.material.uniforms?.uForce);
+    expect(grown.length).toBeGreaterThan(1);
+    const seen = () => grown.map(o => ['uForce', 'uReach', 'uStage', 'uSpirit'].map(k => o.material.uniforms[k].value));
+    setGrowth(v, { force: .8, reach: .6, stage: 2, spirit: 1 });
+    // 신수의 몫은 신수가 깃드는 순간(SpiritFusion)에 더해진다
+    for (const one of seen()) expect(one).toEqual([.8, .6, 2, 0]);
+    setGrowth(v, SEED);
+    for (const one of seen()) expect(one).toEqual([0, 0, 0, 0]);
+    expect(v.group.getObjectsByProperty('isMesh', true)).toHaveLength(parts.length);
   });
 });
 
 describe('공격 이펙트', () => {
-  it('검기는 폭과 추적 거리가 변해도 앞날 전체가 수평이고 중앙이 진행 방향으로 앞선다', () => {
+  it('검기의 너비는 어디서 보아도 판정 폭 그대로이고, 높이와 깊이는 앞을 가리지 않는 데서 멈춘다', () => {
     const wave = MAKERS.sword();
-    const blade = wave.group.children.find(o => o.renderOrder === 2) as THREE.Mesh;
-    const pos = blade.geometry.getAttribute('position'), uv = blade.geometry.getAttribute('uv');
-    for (const [width, view] of [[2, 1], [5, 2.4], [2, 2.4]]) {
+    let tall = 0;
+    for (const [width, view] of [[2, 1], [5, 2.4], [21, 2.4], [60, 2.4]]) {
       setWaveScale(wave, width, 1, view, 1.5);
-      const edge: THREE.Vector3[] = [];
-      for (let i = 0; i < pos.count; i++) {
-        const point = new THREE.Vector3().fromBufferAttribute(pos, i).multiply(wave.group.scale);
-        expect(point.y + wave.height).toBeGreaterThan(0);
-        if (uv.getY(i) === 0) edge.push(point);
-      }
-      const span = width;
-      expect(edge[0].x).toBeCloseTo(-span);
-      expect(edge.at(-1)!.x).toBeCloseTo(span);
-      expect(edge.every(p => p.y === edge[0].y)).toBe(true);
-      expect(edge[Math.floor(edge.length / 2)].z).toBeLessThan(edge[0].z);
+      expect(wave.group.scale.x).toBeCloseTo(width);
+      expect(wave.group.scale.y).toBeGreaterThanOrEqual(tall);
+      expect(wave.group.scale.y).toBeLessThan(5.8 * 2.4 ** .4 + .01);
+      expect(wave.group.scale.z).toBeLessThanOrEqual(5.5);
+      tall = wave.group.scale.y;
     }
   });
 
@@ -250,19 +235,18 @@ describe('공격 이펙트', () => {
     expect(arrow.scale.x).toBeGreaterThan(1);
     expect(v.height).toBeGreaterThan(height);
     setArrowWidth(v, 0.5);
-    expect(arrow.scale.toArray()).toEqual([1, 1, 1]);
+    expect(arrow.scale.toArray().map(n => +n.toFixed(6))).toEqual([1, 1, 1.25]);
     expect(v.height).toBe(height);
   });
 
-  it('화살에는 번개 꼬리와 방전이 없고 칠한 재질은 화살촉 하나다', () => {
-    const v = MAKERS.archer();
-    const painted = v.group.getObjectsByProperty('isMesh', true)
-      .filter(o => (o as THREE.Mesh).material instanceof THREE.ShaderMaterial) as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[];
-    expect(painted).toHaveLength(1);
-    expect(painted.some(o => o.material.uniforms.uPath || o.material.uniforms.uReach)).toBe(false);
-    expect(v.bolt).not.toHaveProperty('path');
-    // 꼬리는 짧은 깃털 잔상: 화살촉과 함께 꺾이도록 화살 안에 있다.
-    expect(v.anim[1].children.length).toBeGreaterThan(1);
+  it('화살의 몸과 바람 고리는 화살 안에 있어 함께 꺾인다', () => {
+    const v = MAKERS.archer(), painted = (v.group.getObjectsByProperty('isMesh', true) as THREE.Mesh[]).filter(o => o.material instanceof THREE.ShaderMaterial);
+    expect(painted.length).toBeGreaterThan(0);
+    for (const o of painted) {
+      let up: THREE.Object3D | null = o;
+      while (up && up !== v.anim[1]) up = up.parent;
+      expect(up).toBe(v.anim[1]);
+    }
   });
 
   it('화살의 좌우 흔들림 폭은 span 인자를 따르고 비행 시간에 따라 바뀐다', () => {

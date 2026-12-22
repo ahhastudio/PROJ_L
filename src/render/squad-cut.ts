@@ -164,31 +164,6 @@ vec3 guardianRays(vec2 p, float slot, vec3 col, float t, float charge, float sho
   return c;
 }
 
-// 비스듬히 열린 칸의 테두리보다 신수를 앞에 그려 발톱과 날개가 밖으로 뻗게 한다.
-vec4 soloCut(vec4 acc, vec2 uv, float aspect, float t) {
-  float rush = smoothstep(0.,.65,t);
-  float enter = smoothstep(0.,.18,t);
-  float leave = smoothstep(.72,1.,t);
-  vec2 local = uv - vec2(.5,.63-.08*rush);
-  vec2 p = local * vec2(max(aspect,1.),max(1.,1./aspect));
-  float slash = local.y - .12*local.x;
-  float edge = (.16+.074*rush)*enter*(1.-leave)-abs(slash);
-  vec3 col = uCutCol[0];
-  vec3 c = guardianRays(p,0.,col,${GUARDIAN_ENTRY}+.21*t,1.,1.,0.,rush,1.-leave);
-  c = mix(vec3(.055,.029,.104),c,smoothstep(.005,.011,edge));
-  c += (uSquadLight[0]+.48)*exp(-abs(edge-.016)*270.);
-  acc = over(acc,min(c,vec3(1.)),smoothstep(-.003,.003,edge)*enter*(1.-leave));
-  // 좁은 화면에서는 날개가 렌더 타깃 끝에 닿아도 화면 안쪽에 잘린 단면이 생기지 않는다.
-  float scale = mix(1.04,.78+.17*rush,smoothstep(.7,1.2,aspect));
-  vec2 size = vec2(aspect,1.);
-  vec2 tc = ((local-uFrame[0].xy)*size)*turn2(uFrame[0].w)/size/((scale+.44*leave)*uFrame[0].z)+.5;
-  vec4 actor = texture2D(uCutTex,clamp(tc,0.,1.));
-  float mask = 1.-smoothstep(.485,.5,max(abs(tc.x-.5),abs(tc.y-.5)));
-  vec3 body = toSRGB(actor.rgb/max(.01,actor.a));
-  body = mix(body,uSquadLight[0]+.4,.6*leave);
-  return over(acc,body,actor.a*mask*enter*(1.-leave));
-}
-
 // 이 자리를 덮는 칸. 주인공의 칸이 바닥에 깔리고 나중에 꽂힌 칸일수록 위에 놓인다. 칸금까지의 거리는 squadLine(짧은 변 = 1).
 float squadLine;
 int squadSlot(vec2 uv, vec2 unit) {

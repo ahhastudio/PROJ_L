@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { capFov, pitchZoomCap, yardFrame, type FrameResult, type FrameTuning, type Vec3, type YardFrameInput } from '../yard-frame';
 import { chaseView, TEAM_SIDE } from '../chase';
+import type { SoloEye } from '../solo-cinema';
 import { simToWorld, type Stage } from './scene';
 
 type Mode = 'yard' | 'follow' | 'raid' | 'static' | 'shot';
@@ -218,6 +219,44 @@ export class CameraRig {
     this.blend = 1;
   }
 
+  /** 혼자 쏘는 발사: 지금 구도 위에 얹는 근접 선회와 용사가 선 자리·쏜 방위 */
+  private solo: SoloEye | null = null;
+  private soloX = 0;
+  private soloY = 0;
+  private soloBearing = 0;
+  private readonly shownEye = new THREE.Vector3();
+  private readonly shownLook = new THREE.Vector3();
+
+  /**
+   * 혼자 쏘는 발사의 근접 선회. 마당·추적 구도는 그대로 이어 계산하고 보여 줄 때만 섞으므로 들고 날 때 튀지 않는다.
+   * 부르는 프레임에만 쓴다(null이면 끈다).
+   */
+  setSolo(shot: SoloEye | null, wx = 0, wy = 0, bearing = 0): void {
+    this.solo = shot;
+    this.soloX = wx; this.soloY = wy; this.soloBearing = bearing;
+  }
+
+  /** 용사를 가운데 둔 원기둥 좌표에서 섞는다: 들어갈 때는 몸을 돌아 들어가고, 나갈 때는 기술이 지나가는 쪽으로 고개를 돌린다. */
+  private swoop(s: SoloEye): { fov: number; roll: number } {
+    const TAU = Math.PI * 2, b = this.soloBearing, fx = Math.sin(b), fz = -Math.cos(b), rx = Math.cos(b), rz = Math.sin(b);
+    const hx = this.soloX - this.focusX, hz = this.focusY - this.soloY;
+    const ex = this.eye.x - hx, ez = this.eye.z - hz, ef = ex * fx + ez * fz, er = ex * rx + ez * rz;
+    const lx = this.look.x - this.eye.x, ly = this.look.y - this.eye.y, lz = this.look.z - this.eye.z;
+    const yaw = Math.atan2(lx * rx + lz * rz, lx * fx + lz * fz), pitch = Math.atan2(ly, Math.hypot(lx, lz));
+    // 뒤에서(π) 오른쪽(π/2)을 거쳐 앞으로
+    const from = (Math.atan2(er, ef) + TAU) % TAU, w = s.into, o = s.away;
+    const at = lerp(from, s.angle, w), radius = lerp(Math.hypot(ef, er), s.radius, w);
+    const lean = lerp(angleDelta(from + Math.PI, yaw), s.aside, w), aim = Math.atan2(s.lookH - s.eyeH, s.radius);
+    const f = lerp(Math.cos(at) * radius, ef, o), r = lerp(Math.sin(at) * radius, er, o) + s.berth * Math.sin(Math.PI * o), up = lerp(lerp(this.eye.y, s.eyeH, w), this.eye.y, o);
+    const turn = lerp(at + Math.PI + lean, TAU + yaw, s.turn), tip = lerp(lerp(pitch, aim, w), pitch, s.turn), flat = Math.cos(tip);
+    this.shownEye.set(hx + fx * f + rx * r, Math.max(.3, up), hz + fz * f + rz * r);
+    this.shownLook.set(fx * Math.cos(turn) + rx * Math.sin(turn), 0, fz * Math.cos(turn) + rz * Math.sin(turn)).multiplyScalar(flat * 8);
+    this.shownLook.y = Math.sin(tip) * 8;
+    this.shownLook.add(this.shownEye);
+    const k = w * (1 - o);
+    return { fov: lerp(this.fov, capFov(s.fov, this.stage.camera.aspect, MAX_ACROSS_FOLLOW), k), roll: s.roll * k };
+  }
+
   private readonly laneOut: FlightLane = { x: 0, z: 0, dx: 0, dz: -1, speed: 0 };
 
   /**
@@ -391,22 +430,26 @@ export class CameraRig {
   }
 
   private apply(): void {
-    const cam = this.stage.camera;
-    cam.position.copy(this.eye);
+    const cam = this.stage.camera, solo = this.solo && this.mode !== 'shot' && this.mode !== 'static' ? this.solo : null;
+    this.shownEye.copy(this.eye);
+    this.shownLook.copy(this.look);
+    const lens = solo ? this.swoop(solo) : null, fov = lens ? lens.fov : this.fov;
+    cam.position.copy(this.shownEye);
     // 바짝 붙은 연출 카메라에서는 같은 흔들림도 화면을 통째로 튀게 하므로 거리만큼 줄인다
-    const close = this.mode === 'shot' ? Math.min(1, this.eye.distanceTo(this.look) / 3) : 1;
+    const close = this.mode === 'shot' ? Math.min(1, this.eye.distanceTo(this.look) / 3) : solo ? 1 - .75 * solo.into * (1 - solo.away) : 1;
     const s = (this.trauma * this.trauma * SHAKE_MAX + Math.max(0, this.rumble)) * this.userShake * close;
     if (s > 0) {
       cam.position.x += (Math.random() * 2 - 1) * s;
       cam.position.y += (Math.random() * 2 - 1) * s;
     }
-    cam.lookAt(this.look);
+    cam.lookAt(this.shownLook);
+    if (lens) cam.rotateZ(lens.roll);
     const lean = this.dramaNow * (0.05 + 0.035 * Math.sin(this.clock * 1.7));
     if (this.mode === 'follow' && this.dramaNow > 0.001) cam.rotateZ(lean);
     if (this.mode === 'static') cam.rotateZ(this.staticRoll + lean * this.staticSettle);
     if (this.mode === 'shot') cam.rotateZ(this.shotRoll);
-    if (Math.abs(cam.fov - this.fov) > 1e-4) {
-      cam.fov = this.fov;
+    if (Math.abs(cam.fov - fov) > 1e-4) {
+      cam.fov = fov;
       cam.updateProjectionMatrix();
     }
   }

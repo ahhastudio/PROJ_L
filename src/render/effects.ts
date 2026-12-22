@@ -20,11 +20,13 @@ import { Debris, type Fragment } from './debris';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
 import type { BeastPack } from './beasts';
-import { SpiritFusion } from './spirit-fusion';
+import { SPIRIT_COLORS, SpiritFusion } from './spirit-fusion';
+import { CLASS_COLORS, SoloLaunch } from './solo-launch';
+import { SoloFinish, finishSize } from './solo-finish';
 import { frameGateApproach } from './castle-breach';
 import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE, SQUAD_RATE, TEAM_RATE } from '../beast-phase';
-import { artStage, type ArtStage } from '../attack-evolution';
-import { MAKERS, setAttackArt, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { SEED, shotGrowth, type ShotGrowth } from '../shot-growth';
+import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import { fxTime, makeBlast, makeBlastCrown, makeWake, shapeTexture, type FxShape } from './toon-fx';
@@ -144,6 +146,9 @@ export class Effects {
   /** 이펙트 시계(초, update의 dt 합) */
   private clock = 0;
   readonly strikes: StrikeInk;
+  /** 혼자 가득 모아 쏠 때의 발사 순간과 마무리 */
+  readonly solo: SoloLaunch;
+  private readonly finish: SoloFinish;
   private readonly wake: ImpactWake;
   private readonly rift: GroundRift;
   private trailAt = -1;
@@ -213,6 +218,8 @@ export class Effects {
   constructor(stage: Stage, camera: CameraRig, world?: World, monsters?: MonsterLookup) {
     this.stage = stage;
     this.strikes = new StrikeInk(stage.origin);
+    this.solo = new SoloLaunch(stage);
+    this.finish = new SoloFinish(stage);
     this.wake = new ImpactWake(stage.origin);
     this.rift = new GroundRift(stage.origin, CLASS_ORDER.map(spiritDye));
     this.camera = camera;
@@ -249,7 +256,7 @@ export class Effects {
       this.blob(0, -1000, -50, 0.01, 0.01, 0.01);
       this.ring(0, -1000, -50, 0.01, 0.01, 0.01, 0xffffff);
     }
-    const hidden: THREE.Object3D[] = [this.breach];
+    const hidden: THREE.Object3D[] = [this.breach, ...this.solo.parts, ...this.finish.parts];
     for (const list of Object.values(this.spare)) for (const v of list) hidden.push(v.group, v.light!);
     for (const shape of ['puff', 'star', 'burst', 'flare', 'ember', 'shock', 'impact', 'popStar', 'defeat'] as const) this.stage.renderer.initTexture(shapeTexture(shape));
     for (const o of hidden) o.visible = true;
@@ -319,11 +326,14 @@ export class Effects {
     this.priestHalfWidth = m;
   }
 
-  private readonly art: Record<ClassId, ArtStage> = { sword: 0, archer: 0, mage: 0, priest: 0 };
+  private readonly growth: Record<ClassId, ShotGrowth> = { sword: SEED, archer: SEED, mage: SEED, priest: SEED };
 
-  setLevels(levels: Record<string, number>): void {
-    for (const cls of CLASS_ORDER) this.art[cls] = artStage(cls, levels);
+  /** 지금 능력치와 노드에서 기술마다 자란 만큼을 정한다. */
+  setGrowth(stats: PartyStats, base: ClassesData, levels: Record<string, number>): void {
+    for (const cls of CLASS_ORDER) this.growth[cls] = shotGrowth(cls, stats, base, levels);
   }
+
+  growthOf(cls: ShotClass): ShotGrowth { return cls === 'union' ? SEED : this.growth[cls]; }
 
   private might: Record<ClassId, number> = { sword: 1, archer: 1, mage: 1, priest: 1 };
 
@@ -603,7 +613,9 @@ export class Effects {
           v.burst = false;
           v.beatIn = 0;
         }
-        setAttackArt(v, mode === 'raid' || p.extra || p.cls === 'union' ? 0 : this.art[p.cls]);
+        // 습격은 여럿이 한꺼번에 쏘므로 고유 모양 없이, 유물로 덧붙은 기술은 처음 모양으로
+        const g = this.growthOf(p.cls);
+        setGrowth(v, p.extra ? SEED : mode === 'raid' ? { ...g, stage: 0 } : g);
         this.ensureStreak(v);
         if (p.cls !== 'union' && mode === 'follow' && !p.extra && p.cls === this.soloBeast) {
           v.fusion ??= new SpiritFusion(p.cls, v);
@@ -628,7 +640,9 @@ export class Effects {
       if (p.cls === 'archer' || p.cls === 'mage') {
         // 시야가 멀어질 때 카메라 보정·공격력·폭 강화가 서로 곱해져 화면을 덮지 않게 한다.
         const heat = p.cls === 'mage' ? 1 + .42 * (might - 1) * (view - 1) / 1.4 : 1;
-        const scale = size * Math.sqrt(view * might) * heat;
+        // 불덩이는 몸이 곧 범위의 인상이다: 노드로 넓어지고 세질수록 덩치가 자란다
+        const bulk = p.cls === 'mage' && !showOnly && v.grew ? 1 + .45 * v.grew.reach + .2 * v.grew.force : 1;
+        const scale = size * Math.sqrt(view * might) * heat * bulk;
         v.group.scale.setScalar(scale);
       }
       if (p.cls === 'union') {
@@ -646,33 +660,22 @@ export class Effects {
         const spread = THREE.MathUtils.smoothstep(p.d, 0, 10 * view);
         v.group.scale.multiplyScalar(.14 + .86 * spread);
       }
-      if (v.ornaments?.visible && v.cls !== 'mage') {
-        // 발사 직후 카메라와 영웅 뒤로 잔상이 튀어나오지 않게 비행 거리만큼 편다.
-        v.ornaments.scale.z = Math.min(1, p.d / (8 * v.group.scale.z));
-      }
       if (v.current) {
         v.current.scale.y = 1;
         v.current.visible = !p.extra && p.d > .45;
-        // 가까운 거리에서 등 뒤까지 역류하지 않게 꼬리를 카메라 후퇴량에 맞춘다.
-        const maxTail = p.cls === 'mage' ? Math.min(1, .56 * view) : 1;
-        v.current.scale.z = Math.min(maxTail, p.d / (9 * v.group.scale.z));
-        if (p.cls === 'sword') v.current.scale.y = Math.min(1.55, .44 + .14 * v.group.scale.x);
-      }
-      if (p.cls === 'sword') {
-        // 마당에서 발사하는 순간 긴 줄기가 영웅 뒤까지 튀어나오지 않게 한다.
-        const z = v.group.scale.z;
-        v.group.children[0].scale.z = Math.min(1, (.9 + p.d) / (10 * z));
+        // 가까운 거리에서 등 뒤까지 역류하지 않게 꼬리를 나아간 거리에 맞춘다.
+        v.current.scale.z = Math.min(1, p.d / (9 * v.group.scale.z));
       }
       // 속도감: 빠르고 단계가 높을수록 길게 늘어나는 꼬리(검기는 몸이 넓어 이미 x로 커져 있다)
       const stretch = this.streakLength() * (0.42 + 0.58 * energy);
       if (v.streak!.material instanceof THREE.MeshBasicMaterial) v.streak!.material.opacity = 0.45 * glow;
-      if (v.cls === 'archer') (v.anim[0] as THREE.Sprite).material.opacity = .83 * glow;
+      if (v.cls === 'archer') (v.anim[0] as THREE.Sprite).material.opacity = .34 * glow;
       if (v.cls === 'mage') {
-        (v.anim[1] as THREE.Sprite).material.opacity = glow;
-        (v.anim[2] as THREE.Sprite).material.opacity = glow;
+        (v.anim[1] as THREE.Sprite).material.opacity = .22 * glow;
+        (v.anim[2] as THREE.Sprite).material.opacity = .5 * glow;
       }
       // 검기는 넓은 몸 자체가 잔상을 끌고 가므로 꼬리를 달지 않는다(넓은 띠가 흰 판처럼 보인다)
-      v.streak!.visible = this.tier >= 1 && !isWave(p.cls) && p.cls !== 'archer' && !v.body && stretch > 0.5;
+      v.streak!.visible = this.tier >= 1 && p.cls === 'union' && !v.body && stretch > 0.5;
       v.streak!.scale.set(v.cls === 'union' && !v.body ? SQUAD_BEAM_WIDTH : 1, 1, stretch);
       const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
       const h = projectileHeight(p, p.d);
@@ -991,6 +994,7 @@ export class Effects {
     this.updatePops(this.rings, dt);
     this.time += dt;
     const t = fxTime.value = this.time;
+    this.finish.update(dt, this.clock);
     for (const v of this.visuals.values()) {
       if (v.age !== undefined && !this.holdBeasts) {
         v.age += dt * (v.body ? TEAM_RATE : SQUAD_RATE);
@@ -1062,13 +1066,11 @@ export class Effects {
       animateRush(v, t, ph.twist, width, !v.body);
       driveRays(v, this.holdBeasts ? 0 : ph.light, ph.twist, this.following);
     } else if (v.cls === 'mage') {
-      v.anim[0].scale.setScalar(1.23 + Math.sin(t * 13) * .048);
-      // 발사 직후 꼬리가 뒤의 용사를 뚫지 않게 이동한 거리만큼 펴고, 고속 확대 시에는 길이만 제한한다.
-      const tailLength = 8 * Math.min(2.2, viewScale(this.flightSpeed));
-      v.anim[3].scale.z = Math.min(tailLength, Math.max(0, v.lastD)) / (7.9 * v.group.scale.z);
-      const k = 1 + Math.sin(t * 25) * 0.1;
-      v.anim[1].scale.setScalar(5.3 * k);
-      v.anim[2].scale.setScalar(3.6 * (1 + Math.sin(t * 17 + 1) * 0.08));
+      v.anim[0].scale.setScalar(1 + Math.sin(t * 13) * .03);
+      // 발사 직후 불길이 뒤의 용사를 뚫지 않게 나아간 거리만큼 편다.
+      v.anim[3].scale.z = Math.min(1, Math.max(.05, v.lastD) / (3.4 * v.group.scale.z));
+      v.anim[1].scale.setScalar(2.9);
+      v.anim[2].scale.setScalar(4.9 * (1 + Math.sin(t * 25) * .08));
     }
   }
 
@@ -1281,8 +1283,29 @@ export class Effects {
     }
   }
 
-  /** 기술이 다한 자리의 마무리: 큰 만화 터짐과 고리·먼지·흙덩이. k: 카메라가 물러난 만큼의 크기 배율. */
-  finale(wx: number, wy: number, h: number, cls: ShotClass, k: number): void {
+  /** 이펙트 시계(초). */
+  get now(): number { return this.clock; }
+  /** 혼자 쏘는 발사에서 용사를 비추는 기운의 색. */
+  soloKi(cls: ClassId): number { return (this.soloBeast === cls ? SPIRIT_COLORS[cls] : CLASS_COLORS[cls]).warm; }
+
+  /** 새 발사: 지난 마무리를 거둔다. */
+  clearFinish(): void { this.finish.reset(); }
+
+  /** 기술이 다한 자리의 마무리. 혼자 쏜 공격은 직업마다 다르게 터진다(solo-finish.ts). k: 카메라가 물러난 만큼의 크기 배율. */
+  finale(wx: number, wy: number, h: number, cls: ShotClass, k: number, bearing = this.lastBearing): void {
+    if (cls !== 'union') {
+      const g = this.growthOf(cls), open = this.soloBeast === cls, size = finishSize(g, open ? (this.spiritLevels?.[cls] ?? 0) / 5 : 0, k);
+      this.finish.begin(cls, wx, wy, h, bearing, k, g, open ? this.spiritLevels : undefined);
+      if (h < size * 1.6) {
+        this.wake.impact(cls, wx, wy, h, 1.2 * k);
+        simToWorld(wx, wy, this.sv, .3);
+        for (let i = 0; i < 14; i++) {
+          const a = Math.random() * Math.PI * 2, v = (1 + Math.random() * 3) * Math.sqrt(k) * 1.6;
+          this.debris.emit({ x: this.sv.x, y: this.sv.y, z: this.sv.z, vx: Math.cos(a) * v, vy: (4 + Math.random() * 4) * Math.sqrt(k), vz: Math.sin(a) * v, size: (.35 + Math.random() * .4) * k, color: DIRT[i % DIRT.length], life: .7 + Math.random() * .3 });
+        }
+      }
+      return;
+    }
     const col = SKILL_COLOR[cls], s = 2.2 * k;
     const y = Math.max(h, s * 0.4);
     this.strikes.emit(cls, wx, wy, y, s * 2.15, 'finish');
