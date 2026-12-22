@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { ClassId, SpectacleTuning } from '../sim/types';
 import {
-  ARROW_HIT, BLAST_FREEZE, BLAST_SECONDS, FUSE_SECONDS, IGNITE_BURST, SWING_SECONDS, TEAR_SECONDS, assaultOf, coverSeconds, finishPose, flightDusk, igniteFace, igniteShock, ignitionShot, impactRate, impactShot, landAt,
+  ARROW_HIT, BLAST_FREEZE, BLAST_SECONDS, FUSE_SECONDS, IGNITE_BURST, NOVA_BEATS, SWING_SECONDS, TEAR_SECONDS, assaultOf, coverSeconds, finishPose, flightDusk, igniteFace, igniteShock, ignitionShot, impactRate, impactShot, landAt,
   lensTravel, poseStep, releaseFace, releaseShot, tearAt, visualBlast, type Assault, type Shot, type Tear,
 } from '../union-cinema';
 import { KiBeam } from './ki-beam';
@@ -15,9 +15,13 @@ import type { Party } from './actors';
 import type { CameraRig } from './camera';
 import type { Stage } from './scene';
 import { UnionFx, unionPalette } from './union-fx';
+import { UnionNova } from './union-nova';
 
 export class UnionCinema {
   private readonly fx: UnionFx;
+  private readonly nova: UnionNova;
+  /** 폭발의 박자마다 부른다(인원수, 몇 번째). 소리를 맞춘다. */
+  onBlast: (count: 2 | 3 | 4, beat: number) => void = () => {};
   private readonly missile: LensShot;
   private readonly ki: KiBeam;
   private readonly palms = [new THREE.Vector3(), new THREE.Vector3()] as const;
@@ -69,6 +73,7 @@ export class UnionCinema {
 
   constructor(private readonly stage: Stage, private readonly rig: CameraRig, private readonly party: Party, private readonly t: SpectacleTuning) {
     this.fx = new UnionFx(stage);
+    this.nova = new UnionNova(stage);
     this.missile = new LensShot(stage);
     this.ki = new KiBeam(stage.origin);
   }
@@ -325,7 +330,7 @@ export class UnionCinema {
     this.hh = h > this.radius * .8 ? h : 0;
     this.lane = lane;
     this.fx.quench();
-    this.fx.detonate(wx, wy, h, this.radius, this.id);
+    this.nova.detonate(wx, wy, h, this.radius, this.id, this.members, this.bearing);
     this.stage.mood.tint(unionPalette(this.id).warm);
     this.stage.mood.print.w = Math.random() * 50;
     this.rig.shake(1);
@@ -345,8 +350,8 @@ export class UnionCinema {
     // 폭발은 멎지 않는다: 흑백 속에서 이미 부풀고, 카메라도 파고든다
     const freeze = BLAST_FREEZE, before = this.hit, t = this.hit;
     this.fx.tick(dt);
-    this.fx.novaAt(t, freeze);
-    this.shoot(impactShot(t, freeze, this.radius, this.lane, this.aspect), this.hx, this.hy, this.hh);
+    this.nova.at(t, freeze);
+    this.shoot(impactShot(t, freeze, this.radius, this.lane, this.aspect, this.nova.kind), this.hx, this.hy, this.hh);
     const m = this.stage.mood, far = this.eye.length(), fade = 1 - Math.min(1, Math.max(0, t - .55) / .9);
     m.clock.value += dt;
     m.gloom.set(.82 * fade, far + this.radius * .7, far + this.radius * 2.4, .45);
@@ -355,7 +360,11 @@ export class UnionCinema {
     m.play(BLAST, this.t.flash > 0 ? t / BLAST_SECONDS : -1, t);
     this.rumble = .22 * Math.exp(-Math.max(0, t - freeze) / .35) * this.t.shake;
     this.hit += dt;
-    if (before < freeze && this.hit >= freeze) this.rig.shake(1);
+    NOVA_BEATS[this.nova.kind].forEach(([at, shake], i) => {
+      if (before >= freeze + at || this.hit < freeze + at) return;
+      this.rig.shake(shake);
+      this.onBlast(this.nova.kind, i);
+    });
   }
 
   reset(): void {
@@ -375,6 +384,7 @@ export class UnionCinema {
     this.party.setExpression(this.members, null);
     this.gust(0);
     this.fx.hide();
+    this.nova.hide();
     this.missile.hide();
     this.stage.tear.clear();
     this.stage.mood.clear();

@@ -8,6 +8,8 @@ import { FRAG_HEAD, FRAG_TAIL, VERT_HEAD, uniforms } from './toon-fx';
 const DYE: Record<ClassId, readonly [body: number, deep: number]> = {
   sword: [0xf2f6ff, 0x8f9fd8], archer: [0x2f8cff, 0x1238c8], mage: [0xff4d1c, 0xb3102e], priest: [0x1fd8b4, 0x0b6f86],
 };
+/** 직업의 신수 색(밝은 색, 짙은 색). */
+export const spiritTone = (cls: ClassId): readonly [body: number, deep: number] => DYE[cls];
 /** 직업의 신수 색. */
 export const spiritDye = (cls: ClassId): number => DYE[cls][0];
 const SEGMENTS = 110, STROKES = 14, STROKE_SEGMENTS = 14;
@@ -35,7 +37,7 @@ function geometry(): THREE.BufferGeometry {
 
 const VERTEX = /* glsl */ `${VERT_HEAD}
 attribute vec3 lane;
-uniform float uTime, uForm, uGrow, uCore, uLong, uGone;
+uniform float uTime, uForm, uGrow, uCore, uLong, uGone, uSlim, uCurl;
 uniform vec4 uHead[4];
 uniform vec3 uBody[4], uShade[4];
 varying vec3 vRay, vDye, vDark;
@@ -49,7 +51,7 @@ float beamRadius(float z) {
 vec3 path(float t, vec4 head, out float body) {
   float back = t * uLong, z = head.z + back;
   body = beamRadius(z);
-  float twist = mix(${LOOSE_TWIST}, ${TIGHT_TWIST}, uForm), a, r;
+  float twist = mix(uCurl, ${TIGHT_TWIST}, uForm), a, r;
   if (lane.y < .5) {
     // 머리에서 터진 맥박이 줄기를 부풀리며 뒤로 달려간다
     float beat = fract(uTime * 1.75) * 1.5, bulge = exp(-pow((t - beat) / (.05 + .05 * beat), 2.));
@@ -71,7 +73,7 @@ void main() {
     t = pow(u, 1.4) * uGrow;
     // 붓으로 그은 듯 굵기가 흐르고, 맥박이 지나가는 자리에서 굵어진다
     float brush = .62 + .38 * sin(t * uLong * .55 - uTime * 19. + lane.x * 2.3);
-    w = mix(.3, .27, uForm) * brush * smoothstep(0., .13, u) * (1. - smoothstep(.45, 1., u)) + .006;
+    w = mix(.3, .27, uForm) * uSlim * brush * smoothstep(0., .13, u) * (1. - smoothstep(.45, 1., u)) + .006;
   } else {
     // 짧은 획: 앞에서 나타나 뒤로 스쳐 간다
     float run = fract(uTime * (1.15 + .7 * fract(lane.z * 3.7)) + lane.z);
@@ -81,6 +83,8 @@ void main() {
   vec3 here = path(t, head, body), there = path(t + .003, head, next);
   vec4 mv = modelViewMatrix * vec4(here, 1.);
   vec3 along = (modelViewMatrix * vec4(there, 1.)).xyz - mv.xyz;
+  // 가늘게 두른 자락은 카메라 앞을 스칠 때도 굵은 띠로 보이지 않는다
+  if (uSlim < 1.) w = min(w, .02 * -mv.z / length(modelViewMatrix[0].xyz));
   vec3 across = cross(along, mv.xyz);
   across /= max(.0001, length(across));
   float size = mix(1., body, uForm) * length(modelViewMatrix[0].xyz);
@@ -117,7 +121,7 @@ export class SpiritRays {
   constructor(order: readonly ClassId[]) {
     this.mesh = new THREE.Mesh(geometry(), new THREE.ShaderMaterial({
       uniforms: uniforms({ hot: 0xffffff, warm: 0xffffff, deep: 0xffffff, ink: 0x1a1030 }, {
-        uForm: { value: 0 }, uGrow: { value: 0 }, uCore: { value: 1 }, uLong: { value: 1 }, uGone: { value: 0 },
+        uForm: { value: 0 }, uGrow: { value: 0 }, uCore: { value: 1 }, uLong: { value: 1 }, uGone: { value: 0 }, uSlim: { value: 1 }, uCurl: { value: LOOSE_TWIST },
         uHead: { value: this.heads },
         uBody: { value: order.map((c) => new THREE.Color(DYE[c][0])) }, uShade: { value: order.map((c) => new THREE.Color(DYE[c][1])) },
       }),
@@ -126,6 +130,13 @@ export class SpiritRays {
     this.mesh.material.forceSinglePass = true;
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
+  }
+
+  /** 에너지파 없이 신수마다 도는 원을 따라 안으로 감기는 짧은 자락만 남긴다(2·3인). long: 뒤로 물러나는 길이(m). 몸 뒤로 늘어지지 않게 짧고 많이 감는다. */
+  trail(grow: number, long: number): void {
+    const u = this.mesh.material.uniforms;
+    this.set(0, grow, 1, long);
+    u.uLong.value = long; u.uSlim.value = .7; u.uCurl.value = 1.9 / long;
   }
 
   /** i번째(직업 순서) 줄기의 머리: 축에서 본 자리(m)와 켜진 정도 0..1. */
@@ -137,7 +148,7 @@ export class SpiritRays {
   set(form: number, grow: number, core: number, long: number, gone = 0): void {
     const u = this.mesh.material.uniforms;
     this.mesh.visible = grow > .01 && gone < 1;
-    u.uForm.value = form; u.uGrow.value = grow; u.uCore.value = core; u.uGone.value = gone;
+    u.uForm.value = form; u.uSlim.value = 1; u.uCurl.value = LOOSE_TWIST; u.uGrow.value = grow; u.uCore.value = core; u.uGone.value = gone;
     u.uLong.value = THREE.MathUtils.lerp(16, long, form);
   }
 }

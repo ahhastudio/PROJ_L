@@ -547,6 +547,11 @@ export class Game {
     };
     this.spectacle = new SpectacleView(this.stage, this.rig, this.party, b.spectacle);
     this.cinema = new UnionCinema(this.stage, this.rig, this.party, b.spectacle);
+    // 폭발의 첫 박자는 명중 소리(unionStrike)가 맡고, 뒤따르는 박자마다 하나씩 더 터진다. 3인은 갈수록 낮고 크게 울린다
+    this.cinema.onBlast = (count, beat) => {
+      if (count === 3) this.audio.play('blast', .42 + .1 * beat, 1.2 - .22 * beat);
+      else if (beat) { this.audio.play('blast', .62, count === 4 ? .6 : .8); this.audio.play(count === 4 ? 'castle' : 'pulse', .5, count === 4 ? .65 : .7); }
+    };
     this.horde = new HordeView(this.stage);
     this.raidItems = new RaidItemsView(this.stage);
     this.raidCombat = new RaidCombat(this.stage.origin, this.audio);
