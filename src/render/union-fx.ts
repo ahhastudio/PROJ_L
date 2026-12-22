@@ -404,14 +404,15 @@ export class UnionFx {
   }
 
   /** 발사한 뒤 t초. */
-  bursting(t: number): void {
+  /** hush: 흑백 컷이 찍히는 동안에는 카메라 앞을 지나는 고리가 얼굴을 자르지 않게 감춘다. */
+  bursting(t: number, hush = false): void {
     const k = t / .42;
     if (k >= 1) { this.muzzle.visible = false; return; }
     this.muzzleRays.u.uAge.value = k;
     this.muzzleRays.mesh.scale.setScalar(1.4 + 3.4 * out3(k * 2));
     this.muzzleRings.forEach((r, i) => {
       const e = clamp01((k - i * .09) * 1.25);
-      r.visible = e > 0;
+      r.visible = e > 0 && !hush;
       r.position.z = -(.3 + i * .5 + 1.6 * out3(e));
       r.scale.setScalar(.35 + (2.3 - i * .4) * out3(e));
       (r.material as THREE.MeshBasicMaterial).opacity = (1 - e) ** 1.2;
