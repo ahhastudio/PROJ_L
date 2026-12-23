@@ -178,9 +178,10 @@ function sealMap(i: number): T.CanvasTexture {
   });
 }
 /** 봉인의 자리: 꽂힌 자리에서의 거리와 크기(m) */
-const SEAL_AT = 66, SEAL_SIZE = 15;
-/** 광선 위로 무지개처럼 늘어선다(라디안, 0이 위) */
-const SEAL_FAN = [-1.18, -.42, .42, 1.18];
+export const SEAL_AT = 57;
+const SEAL_SIZE = 15;
+/** 광선에 가리지 않는 위와 오른쪽에 부채처럼 늘어선다(라디안, 0이 위) */
+export const SEAL_FAN = [-.5, .15, .8, 1.45];
 
 export class CastleWard {
   readonly root = new T.Group();

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { beamTip, BRACE, chaseOffset, CLINKS, crownFall, dustFront, ENDING, endingShot, GATE_FACE, hallTip, inHall, kick, lens, NAVE_FROM, slide, WARD_FACE } from '../src/ending-cinema';
+import { beamSize, beamTip, BRACE, chaseOffset, chaseZoom, CLINKS, crownFall, dustFront, ENDING, endingShot, GATE_FACE, hallTip, inHall, kick, lens, NAVE_FROM, PANEL_BREAK, panelIn, panelOut, sealLunge, slide, surge, SURGES, WARD_FACE } from '../src/ending-cinema';
 import { along, type Key } from '../src/render/ending/path';
 import { dustOrder } from '../src/render/ending/lord-dust';
+import { endingSpeed } from '../src/render/ending/ending-lens';
 
 const E = ENDING;
 /** 두 시각 사이를 60장으로 훑어 가장 크게 뛴 값 */
@@ -44,8 +45,55 @@ describe('광선', () => {
     expect(BRACE - last).toBeGreaterThan(0);
   });
 
-  it('추적 카메라의 간격은 들판과 복도에서 끊기지 않는다', () => {
-    for (const i of [0, 1, 2] as const) expect(jump(t => chaseOffset(t)[i], 0, E.clash)).toBeLessThan(5);
+  it('비행하던 카메라의 각도 그대로 결계, 성문, 복도를 달린다: 광선에서 본 눈의 방향이 바뀌지 않고, 성문 안팎에서 끊기지 않는다', () => {
+    const [x0, y0, z0] = chaseOffset(0), far = Math.hypot(x0, y0, z0);
+    for (let t = 0; t <= E.clash; t += .02) {
+      const [x, y, z] = chaseOffset(t);
+      expect((x * x0 + y * y0 + z * z0) / (Math.hypot(x, y, z) * far)).toBeCloseTo(1, 6);
+      // 낮게 깔려도 바닥에 묻히지 않는다(결계 앞은 땅에서 26m, 복도는 15m에서 7.4m 높이의 광선)
+      expect((t < E.hall ? 26 : 7.4) + y).toBeGreaterThan(4);
+    }
+    for (const i of [0, 1, 2] as const) expect(jump(t => chaseOffset(t)[i], 0, E.clash)).toBeLessThan(6);
+    expect(beamSize(E.hall - .001)).toBeCloseTo(beamSize(E.hall + .001), 1);
+  });
+
+  it('크게 물러나지 않고, 봉인이 깨질 때마다 더 다가선다', () => {
+    for (let t = 0; t <= E.clash; t += .02) { expect(chaseZoom(t)).toBeGreaterThan(.75); expect(chaseZoom(t)).toBeLessThan(1.05); }
+    const after = E.seals.map(at => chaseZoom(at + .14));
+    for (let i = 1; i < 4; i++) expect(after[i]).toBeLessThan(after[i - 1]);
+  });
+});
+
+describe('끊기지 않는 기세', () => {
+  it('광선이 날아가는 동안 속도선은 한순간도 사라지지 않고, 빛 속으로 들어가면 걷힌다', () => {
+    for (let t = 0; t < E.void - .04; t += .02) { expect(endingSpeed(t)).toBeGreaterThan(.18); expect(endingSpeed(t)).toBeLessThanOrEqual(1); }
+    expect(endingSpeed(E.void + .25)).toBe(0);
+    expect(endingSpeed((E.hall + E.clash) / 2)).toBeCloseTo(1);
+  });
+
+  it('비웃는 마왕의 칸은 재빨리 꽂혀 있다가, 첫 봉인이 깨지기 전후로 다 날아간다', () => {
+    expect(panelIn(E.smug - .03)).toBe(0);
+    expect(panelIn(E.smug + .13)).toBeCloseTo(1);
+    expect(panelOut(E.back)).toBe(0);
+    expect(E.back + PANEL_BREAK).toBeLessThan(E.seals[1]);
+    expect(panelOut(E.back + PANEL_BREAK)).toBeCloseTo(1);
+  });
+
+  it('신수마다 제 봉인이 깨지는 순간에 들이받고, 뚫리기 전에 모두 돌아온다', () => {
+    E.seals.forEach((at, i) => {
+      expect(sealLunge(i, at - .14)).toBe(0);
+      expect(sealLunge(i, at)).toBeCloseTo(1);
+      expect(sealLunge(i, at + .31)).toBe(0);
+    });
+  });
+
+  it('막힌 광선은 점점 세게 밀어붙이고, 밀어붙일 때마다 마왕이 밀려난다', () => {
+    expect([...SURGES].sort((a, b) => a - b)).toEqual([...SURGES]);
+    expect(SURGES[0]).toBeGreaterThan(E.clash);
+    expect(SURGES.at(-1)!).toBeLessThan(E.give);
+    const peaks = SURGES.map(at => surge(at + .04));
+    for (let i = 1; i < peaks.length; i++) expect(peaks[i]).toBeGreaterThan(peaks[i - 1]);
+    for (const at of SURGES) expect(slide(at + .16) - slide(at)).toBeGreaterThan(.6);
   });
 });
 

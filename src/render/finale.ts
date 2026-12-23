@@ -10,16 +10,17 @@ import type { Party } from './actors';
 import type { Stage } from './scene';
 import type { World } from './world';
 import type { ProjVisual } from './skill-visuals';
-import { BLOCKED_HIT, BLOCKED_SECONDS, CLINKS, ENDING, endingShot, hallTip, inHall, kick, ramp, WARD_FACE } from '../ending-cinema';
+import { beamTip, BLOCKED_HIT, BLOCKED_SECONDS, CLINKS, ENDING, endingShot, hallTip, inHall, kick, ramp, SURGES, WARD_FACE } from '../ending-cinema';
 import { STRIKE_HEIGHT } from './ending/castle-ward';
 import { LordScene } from './ending/lord-scene';
 import { CastleScene } from './ending/castle-scene';
+import { EndingLens } from './ending/ending-lens';
 import { Homecoming } from './homecoming';
 import { BLAST } from './stage-mood';
 import { fxTime } from './toon-fx';
 
 /** 침실 장면과 임팩트 프레임의 길이(초) */
-const HOME_SECONDS = 5.6, IMPACT = .34;
+const HOME_SECONDS = 5.6, IMPACT = .26;
 const ease = T.MathUtils.smoothstep;
 
 /** 판 결과를 저장한 뒤에만 시작한다. 패널에서 계속하기를 누를 때까지 마지막 장면을 유지한다. */
@@ -27,6 +28,7 @@ export class Finale {
   private readonly lord: LordScene;
   private home?: Homecoming;
   private castle?: CastleScene;
+  private lens?: EndingLens;
   private readonly layer = document.createElement('div');
   private readonly flash = document.createElement('div');
   private readonly message = document.createElement('div');
@@ -43,10 +45,9 @@ export class Finale {
   constructor(readonly won: boolean, private readonly stage: Stage, private readonly world: World, private readonly party: Party,
               private readonly data: GameData, private readonly audio: SoundOutput, private readonly ui: HTMLElement,
               shot: ProjVisual | undefined, awake: readonly ClassId[], touch: boolean, private readonly shake: number) {
-    const rotation = stage.camera.quaternion.clone();
-    this.lord = new LordScene(awake, shot, rotation, won, shake);
+    this.lord = new LordScene(awake, shot, won, shake);
     this.scene = this.lord.scene;
-    if (won && shot) this.castle = new CastleScene(stage, world, data.zones.demonLordAt, shot, shake);
+    if (won && shot) { this.castle = new CastleScene(stage, world, data.zones.demonLordAt, shot, shake); this.lens = new EndingLens(stage); }
     this.lord.prepare(scene => stage.prepare(scene));
     world.showLandmarks(false);
     stage.mood.clear();
@@ -96,8 +97,10 @@ export class Finale {
       this.sing(crossed);
       this.shine(this.white(t));
       this.print(t);
-      const shot = endingShot(t);
-      if (inHall(shot) || !this.castle) {
+      const shot = endingShot(t), panel = shot === 'smug' && !!this.castle && !!this.lens, hall = inHall(shot) && !panel;
+      // 비웃는 마왕은 화면을 갈아 끼우지 않고, 광선이 밀어붙이는 화면 위에 칸으로 꽂는다
+      if (panel) { this.lord.at(t, cam); this.lens!.capture(this.lord.scene); }
+      if (hall || !this.castle) {
         this.scene = this.lord.scene;
         this.lord.at(t, cam);
         if (t >= ENDING.hall && t < ENDING.sky) frameScene(cam, sample(activeBoard.tracks[track('ending', cam.aspect < 1, 'camera')], 1000 * (t - ENDING.hall) / (ENDING.sky - ENDING.hall)));
@@ -107,12 +110,14 @@ export class Finale {
         this.world.update(0, this.data.zones.demonLordAt);
         this.world.fadeWard(this.data.zones.barrierAt, 1);
       }
+      this.lens?.at(t, hall ? this.aim.set(0, 8, hallTip(t)) : this.aim.set(0, STRIKE_HEIGHT, beamTip(t)));
       return;
     }
     const end = t - ENDING.home;
     this.shine(1 - ease(end, 0, .4));
     if (!this.home) {
       this.castle?.dispose(); this.castle = undefined;
+      this.lens?.dispose(); this.lens = undefined;
       this.stage.mood.clear();
       this.world.setCastleCollapse(1);
       this.home = new Homecoming(this.stage, this.party);
@@ -155,6 +160,7 @@ export class Finale {
     play(E.shatter, 'wardShatter', 1);
     play(E.gate, 'stone', .7, .8); play(E.gate + .02, 'castle', .34, 1.25); play(E.hall - .12, 'rush', .5, .9);
     play(E.clash, 'lordHold', 1);
+    SURGES.forEach((at, i) => play(at, 'rush', .34 + .08 * i, .8 + .12 * i));
     play(E.void - .06, 'lightSwallow', .9);
     play(E.void + .16, 'lordScream', 1);
     play(E.dust, 'dustAway', .95);
@@ -164,7 +170,7 @@ export class Finale {
   }
 
   dispose(): void {
-    this.castle?.dispose();
+    this.castle?.dispose(); this.lens?.dispose();
     this.stage.mood.clear();
     this.world.showLandmarks(true);
     this.home?.dispose();

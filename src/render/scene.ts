@@ -53,6 +53,8 @@ export class Stage {
   overlayCoversScene = false;
   /** 화면을 다 덮은 덧그림 위에 제 카메라로 겹쳐 그리는 입체(2인 컷인 속의 빛줄기) */
   inset: { scene: THREE.Scene; camera: THREE.Camera } | null = null;
+  /** 어느 장면이든 다 그린 뒤 맨 위에 덮는 것(엔딩의 속도선과 만화 칸) */
+  cover: { draw(gl: THREE.WebGLRenderer): void } | null = null;
   readonly combatLight = new CombatLight();
   readonly mood = new StageMood();
   /** 발사 장면을 찢고 비행을 드러내는 덮개 */
@@ -183,5 +185,14 @@ export class Stage {
     if (this.ink) this.ink.render(scene, this.camera, scene === this.scene ? this.overlay : null);
     else this.renderer.render(scene, this.camera);
     if (scene === this.scene) this.tear.draw(this.renderer);
+    this.cover?.draw(this.renderer);
+  }
+
+  /** 장면을 지금 카메라로 그려 그림 한 장으로 뜬다. 화면에는 곧이어 그리는 render가 남는다. */
+  snap(scene: THREE.Scene, into: THREE.Texture): void {
+    if (scene !== this.scene) this.camera.updateMatrixWorld();
+    if (this.ink) this.ink.render(scene, this.camera, null);
+    else this.renderer.render(scene, this.camera);
+    this.renderer.copyFramebufferToTexture(into);
   }
 }

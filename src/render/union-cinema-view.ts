@@ -120,7 +120,7 @@ export class UnionCinema {
       if (!this.members.includes(h.cls)) continue;
       const side = (h.wx - this.ox) * cos - (h.wy - this.oy) * sin;
       lo = Math.min(lo, side); hi = Math.max(hi, side);
-      this.fx.aura(n++, h.wx - this.ox, h.wy - this.oy);
+      this.fx.aura(n++, h.wx - this.ox, h.wy - this.oy, this.colorOf(h.cls));
     }
     this.fx.auras(n);
     this.fx.gather(cos * (lo + hi) / 2, -sin * (lo + hi) / 2, (hi - lo) / 2, this.bearing);

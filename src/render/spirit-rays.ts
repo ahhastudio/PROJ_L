@@ -37,7 +37,7 @@ function geometry(): THREE.BufferGeometry {
 
 const VERTEX = /* glsl */ `${VERT_HEAD}
 attribute vec3 lane;
-uniform float uTime, uForm, uGrow, uCore, uLong, uGone, uSlim, uCurl;
+uniform float uTime, uForm, uGrow, uCore, uLong, uGone, uSlim, uCurl, uFloor;
 uniform vec4 uHead[4];
 uniform vec3 uBody[4], uShade[4];
 varying vec3 vRay, vDye, vDark;
@@ -81,6 +81,9 @@ void main() {
     w = .085 * pow(sin(3.14159 * u), .7) * uForm;
   }
   vec3 here = path(t, head, body), there = path(t + .003, head, next);
+  // 아래로 감길 때는 땅속으로 들어가지 않고 땅을 스치며 미끄러진다
+  float ground = uFloor + w * mix(1., body, uForm);
+  here.y = max(here.y, ground); there.y = max(there.y, ground);
   vec4 mv = modelViewMatrix * vec4(here, 1.);
   vec3 along = (modelViewMatrix * vec4(there, 1.)).xyz - mv.xyz;
   // 가늘게 두른 자락은 카메라 앞을 스칠 때도 굵은 띠로 보이지 않는다
@@ -121,7 +124,7 @@ export class SpiritRays {
   constructor(order: readonly ClassId[]) {
     this.mesh = new THREE.Mesh(geometry(), new THREE.ShaderMaterial({
       uniforms: uniforms({ hot: 0xffffff, warm: 0xffffff, deep: 0xffffff, ink: 0x1a1030 }, {
-        uForm: { value: 0 }, uGrow: { value: 0 }, uCore: { value: 1 }, uLong: { value: 1 }, uGone: { value: 0 }, uSlim: { value: 1 }, uCurl: { value: LOOSE_TWIST },
+        uForm: { value: 0 }, uGrow: { value: 0 }, uCore: { value: 1 }, uLong: { value: 1 }, uGone: { value: 0 }, uSlim: { value: 1 }, uCurl: { value: LOOSE_TWIST }, uFloor: { value: -1e4 },
         uHead: { value: this.heads },
         uBody: { value: order.map((c) => new THREE.Color(DYE[c][0])) }, uShade: { value: order.map((c) => new THREE.Color(DYE[c][1])) },
       }),
@@ -138,6 +141,9 @@ export class SpiritRays {
     this.set(0, grow, 1, long);
     u.uLong.value = long; u.uSlim.value = .7; u.uCurl.value = 1.9 / long;
   }
+
+  /** 축에서 땅까지의 높이(줄기의 좌표, 아래가 음수). */
+  ground(y: number): void { this.mesh.material.uniforms.uFloor.value = y; }
 
   /** i번째(직업 순서) 줄기의 머리: 축에서 본 자리(m)와 켜진 정도 0..1. */
   head(i: number, x: number, y: number, z: number, on: number): void {

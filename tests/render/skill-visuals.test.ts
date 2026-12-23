@@ -183,7 +183,7 @@ describe('공격 이펙트', () => {
     const point = new THREE.Vector3();
     for (const scale of [1, Math.sqrt(2.4), 3]) {
       visual.scale.setScalar(scale);
-      visual.position.y = lamp.minHeight!(scale);
+      visual.position.y = lamp.minHeight(scale);
       for (const tilt of [-0.65, 0, 0.65]) {
         visual.rotation.set(0.25, 0, tilt, 'YXZ');
         for (const t of [0, Math.PI / 8, 3 * Math.PI / 8]) {
@@ -196,7 +196,6 @@ describe('공격 이펙트', () => {
         }
       }
     }
-    expect(makeUnionBody('sword_archer_mage')!.minHeight).toBeUndefined();
   });
 
   it('회오리는 양 끝에서 사라지는 띠가 회전하고, 바닥에서 위로 넓어진다', () => {

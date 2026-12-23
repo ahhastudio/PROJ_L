@@ -57,6 +57,8 @@ export interface ProjVisual {
   beasts?: BeastPack;
   /** 4인 합동기: 네 신수의 색 광선 */
   rays?: SpiritRays;
+  /** 합동기: 아랫부분이 땅에 묻히지 않게 더 들어 올린 높이(m) */
+  lifted?: number;
   /** 합동기: 그 조합의 몸(setUnionBody가 고른다)과 커진 몫 */
   body?: UnionBody;
   bodies?: Map<string, UnionBody>;
@@ -131,7 +133,7 @@ export function openWave(v: ProjVisual, gone: number): void {
 /** 수평 추적 때만 확대된 형상의 아랫면과 지면 사이에 간격을 둔다.
  * 발사구에서 자연스럽게 분리한 뒤에는 카메라의 후퇴량과 함께 상한에 도달한다. */
 export function flightLift(v: ProjVisual, distance: number, view: number): number {
-  if (v.cls === 'union') return 0; // 합동기는 각 기술의 minHeight와 관통 구도를 유지한다.
+  if (v.cls === 'union') return 0; // 합동기는 몸마다 잰 높이(minHeight, SQUAD_REACH)만큼 Effects가 띄운다.
   const gap = .36 + .72 * (view - 1);
   const scale = v.group.scale.y;
   let lift = gap;
@@ -283,6 +285,8 @@ function taperedTube(pts: THREE.Vector3[], radius: number, both = false): THREE.
 export const SQUAD_BEAM_WIDTH = 3.35, SQUAD_ORBIT = 4.85;
 /** 합동기 나선 반지름(m)과 감긴 길이(m). */
 export const UNION_SPIRAL_RADIUS = 1.6;
+/** 네 명의 광선에서 감아 도는 네 팔의 바깥까지(광선 굵기의 배수). 이만큼 띄우면 땅에 묻히지 않는다. */
+export const SQUAD_REACH = 1.5;
 const UNION_INK = 0x2b1a20;
 const UNION_SPIRAL_LENGTH = 7;
 
