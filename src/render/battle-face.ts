@@ -28,6 +28,16 @@ const LOOK: Record<ClassId, { brow: string; eye: number; size: number; iris: str
   mage: { brow: '#f1ece6', eye: 94, size: .9, iris: '#7a5cff', mouth: 292, jaw: .86 },
   priest: { brow: '#29212c', eye: 108, size: .97, iris: '#ffb21e', mouth: 304, jaw: .98 },
 };
+/** 함성의 입. lip: 윗입술 왼쪽 끝에서 시계 방향으로 도는 윤곽, teeth: 윗니 아래 끝의 높이(왼쪽, 가운데, 오른쪽), tongue: 혀의 자리와 반지름. */
+interface Shout { lip: readonly (readonly number[])[]; teeth: readonly [number, number, number]; tongue: readonly [number, number, number, number]; }
+const SHOUT: Partial<Record<ClassId, Shout>> = {
+  // 검사: 한쪽 입꼬리를 치켜올리고 비스듬히 내지른다
+  sword: { lip: [[-62, -24], [-52, -52, -26, -57, 4, -58], [38, -60, 68, -58, 82, -40], [99, -12, 103, 30, 85, 51], [60, 71, -54, 71, -78, 55], [-99, 34, -86, -2, -62, -24]], teeth: [-10, -21, -27], tongue: [2, 67, 56, 34] },
+  // 궁수: 턱을 옆으로 당겨 찢어지게 외친다
+  archer: { lip: [[-54, -40], [-30, -57, 30, -58, 58, -43], [82, -18, 99, 24, 88, 46], [68, 67, -60, 69, -82, 50], [-97, 26, -78, -18, -54, -40]], teeth: [-22, -27, -24], tongue: [0, 68, 58, 32] },
+  // 성직자: 세로로 크게 벌린다
+  priest: { lip: [[-62, -35], [-50, -57, 50, -57, 62, -35], [84, -4, 84, 38, 54, 59], [28, 71, -28, 71, -54, 59], [-84, 38, -84, -4, -62, -35]], teeth: [-16, -22, -16], tongue: [0, 66, 46, 38] },
+};
 const INK = '#26121d', PAPER = '#fffdf3';
 
 /** 떨림: 같은 장은 늘 같은 자리로 어긋난다. */
@@ -43,6 +53,9 @@ export function battleFace(sheet: THREE.Texture, cls: ClassId, pose: BattlePose,
   c.drawImage(image, FACES.indexOf('fierce') * w, 0, w, h, 0, 0, 512, 384);
   c.clearRect(0, 0, 512, 244);
   c.clearRect(138, 244, 236, 140);
+  // 예전 입꼬리의 점과 눈 그늘 자투리까지 지운다
+  c.clearRect(104, 316, 304, 68);
+  c.clearRect(129, 244, 256, 8);
   c.lineJoin = c.lineCap = 'round';
   let n = 0;
   const j = (amount: number): number => jitter(frame + 1, ++n) * amount;
@@ -113,32 +126,38 @@ export function battleFace(sheet: THREE.Texture, cls: ClassId, pose: BattlePose,
   // ── 입 ──
   c.save(); c.translate(256, look.mouth + j(1.4)); c.scale(look.jaw, look.jaw);
   // 마법사는 입을 벌리면 수염이 망가지므로, 외칠 때도 눈만 부릅뜨고 이를 악문다
-  if (pose === 'roar' && cls !== 'mage') {
-    const open = 1 + .05 * j(1);
-    c.scale(1, open);
-    const lips = (): void => {
-      c.beginPath(); c.moveTo(-84, -28);
-      c.bezierCurveTo(-60, -58, -26, -50, 0, -44); c.bezierCurveTo(26, -50, 60, -58, 84, -28);
-      c.bezierCurveTo(108, 4, 112, 40, 88, 58); c.bezierCurveTo(52, 78, -52, 78, -88, 58);
-      c.bezierCurveTo(-112, 40, -108, 4, -84, -28); c.closePath();
+  const shout = pose === 'roar' ? SHOUT[cls] : undefined;
+  if (shout) {
+    // 장마다 턱이 조금씩 더 벌어졌다 다물린다. 윗입술은 제자리에 있다
+    c.translate(0, -56); c.rotate(.018 * j(1)); c.scale(1 + .02 * j(1), 1 - .035 + .035 * j(1)); c.translate(0, 56);
+    const lips = (dy = 0): void => {
+      const [from, ...curves] = shout.lip;
+      c.beginPath(); c.moveTo(from[0], from[1] + dy);
+      for (const [a, b, d, e, x, y] of curves) c.bezierCurveTo(a, b + dy, d, e + dy, x, y + dy);
+      c.closePath();
     };
-    lips(); fill('#3f0716');
+    // 붓으로 그은 윤곽: 턱 쪽이 굵고 윗입술은 가늘다
+    c.strokeStyle = INK;
+    lips(2.5); c.lineWidth = 14; c.stroke();
+    lips(); c.lineWidth = 11; c.stroke();
+    lips(); fill('#7a1426');
     c.save(); c.clip();
-    // 혀, 목젖 쪽의 어둠
-    c.beginPath(); c.ellipse(0, 72, 66, 44, 0, 0, Math.PI * 2); fill('#e2474f', 5);
-    stroke(0, 36, 2, 52, 0, 74, 3, '#8d1c30');
-    c.beginPath(); c.ellipse(-26, 48, 17, 6, -.3, 0, Math.PI * 2); fill('#ff9a92');
-    // 가지런한 윗니와 아랫니(송곳니는 그리지 않는다)
-    c.beginPath(); c.moveTo(-108, -70); c.lineTo(108, -70); c.lineTo(94, -8 + j(1.5));
-    c.quadraticCurveTo(0, -30, -94, -8 + j(1.5)); c.closePath(); fill(PAPER, 5);
-    c.beginPath(); c.moveTo(-108, 96); c.lineTo(-88, 46); c.quadraticCurveTo(0, 72 + j(1.5), 88, 46); c.lineTo(108, 96); c.closePath(); fill(PAPER, 5);
-    for (const x of [-66, -44, -22, 0, 22, 44, 66]) stroke(x, -58, x, -36, x * .97, -20 + Math.abs(x) * .1, 1.6, 'rgba(38,18,29,.6)');
+    // 목구멍의 어둠은 경계가 또렷한 한 덩어리
+    c.beginPath(); c.moveTo(-130, -90); c.lineTo(130, -90); c.lineTo(112, 14); c.quadraticCurveTo(0, 66, -112, 14); c.closePath(); fill('#2e0612');
+    const [tx, ty, tw, th] = shout.tongue;
+    c.beginPath(); c.ellipse(tx, ty, tw, th, 0, 0, Math.PI * 2); fill('#cf3b49');
+    c.beginPath(); c.ellipse(tx - 2, ty + 9, tw * .84, th * .84, 0, 0, Math.PI * 2); fill('#ef6a74');
+    stroke(tx, ty - th * .5, tx + 2, ty - 2, tx, ty + 8, 2.6, '#b02a3a');
+    // 윗니는 틈을 긋지 않은 하얀 띠 하나(송곳니는 그리지 않는다)
+    const [left, mid, right] = shout.teeth;
+    c.beginPath(); c.moveTo(-130, -90); c.lineTo(130, -90); c.lineTo(110, right); c.quadraticCurveTo(0, mid * 2 - (left + right) / 2, -110, left); c.closePath(); fill(PAPER, 4);
+    // 윗입술이 이에 드리운 그늘
+    c.clip(); lips(); c.lineWidth = 24; c.strokeStyle = 'rgba(96,60,110,.26)'; c.stroke();
     c.restore();
-    lips(); c.lineWidth = 10; c.strokeStyle = INK; c.stroke();
-    // 입을 찢어지게 벌려 볼에 잡힌 주름
+    // 입꼬리에 팽팽히 당겨진 살
     for (const side of [-1, 1]) {
-      stroke(side * 66, -76, side * 112, -52, side * 124, 8 + j(4), 4);
-      stroke(side * 116, 26, side * 122, 44, side * 108, 64, 3);
+      stroke(side * 92, -56, side * 114, -40, side * 116, -8 + j(3), 3.6);
+      stroke(side * 104, 22, side * 110, 40, side * 96, 58 + j(2), 2.8);
     }
   } else {
     // 앙다문 이: 한쪽 입꼬리를 더 끌어올려 으르렁거린다
