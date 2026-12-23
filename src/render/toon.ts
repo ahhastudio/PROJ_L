@@ -85,7 +85,7 @@ function outlineMaterial(thickness: number, ref: number): THREE.MeshBasicMateria
 }
 
 /** 꼭짓점을 합쳐 부드러운 법선을 만든 외곽선용 형상(모서리가 벌어지지 않게). 뼈대 메시면 뼈 가중치도 옮긴다. */
-function outlineGeometry(source: THREE.BufferGeometry): THREE.BufferGeometry {
+export function outlineGeometry(source: THREE.BufferGeometry): THREE.BufferGeometry {
   let geo = outlineGeometries.get(source);
   if (geo) return geo;
   const bare = new THREE.BufferGeometry();
