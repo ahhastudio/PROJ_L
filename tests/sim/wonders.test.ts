@@ -30,12 +30,13 @@ function shoot(id: WonderId, power: number, p: Progress = newProgress()) {
 }
 
 describe('볼거리는 쏠 수 있는 목표', () => {
-  it.each(['tree', 'dwarf', 'dragon', 'bones'] as const)('%s: 부수면 fallen, 엉뚱한 쪽이면 없음', (id) => {
+  it.each(['tree', 'dwarf', 'bones'] as const)('%s: 부수면 fallen, 엉뚱한 쪽이면 없음', (id) => {
     expect(shoot(id, 1e12).wonders?.[id]).toBe('fallen');
     const w = at(id);
     expect(corridorMonsters(3, 0, 0, Math.atan2(w.x, w.y) + 0.5, data, newProgress()).some((m) => m.key === `wonder:${id}`)).toBe(false);
   });
-  it('힘이 모자라면 hit', () => { expect(shoot('dragon', 4e5).wonders?.dragon).toBe('hit'); });
+  it('힘이 모자라면 hit', () => { expect(shoot('bones', 10).wonders?.bones).toBe('hit'); });
+  it('용은 아무리 세게 쏴도 한 번에 쓰러지지 않는다', () => { for (const power of [4e5, 1e12]) expect(shoot('dragon', power).wonders?.dragon).toBe('hit'); });
   it('끝난 볼거리는 다시 나오지 않는다', () => {
     expect(shoot('dwarf', 1e12, { ...newProgress(), wondersDone: ['dwarf'] }).wonders?.dwarf).toBeUndefined();
   });

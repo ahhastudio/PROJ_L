@@ -30,11 +30,12 @@ function shoot(p: Progress, power: number, { ox = 0, oy = 0, fly = false, charge
 const full = (): number => corridorMonsters(3, 0, 0, bearing, data, newProgress()).find(m => m.key === 'wonder:dragon')!.maxHp;
 
 describe('깨어난 용', () => {
-  it('한 번에 못 잡으면 깨어나 둥지에서 집 앞까지 곧장 날아온다', () => {
+  it('자는 용은 맞아도 다치지 않고 깨어나 둥지에서 집 앞까지 곧장 날아온다', () => {
     const p = newProgress();
-    applyRunResult(p, shoot(p, full() * .3), data);
-    expect(p.dragon!.t).toBe(0);
-    expect(p.dragon!.hp).toBeCloseTo(.7, 2);
+    const woke = shoot(p, full() * 1e6);
+    expect([woke.wonders?.dragon, woke.dragonLoss, woke.gold]).toEqual(['hit', undefined, 0]);
+    applyRunResult(p, woke, data);
+    expect(p.dragon).toEqual({ t: 0, hp: 1 });
     expect([p.foePending, raidReady(p), p.wondersDone]).toEqual([null, false, []]);
     expect(landmarkAchievements(p)).toEqual(['ACH_WAKE_DRAGON']);
     expect(dragonAt(p.dragon!, data).r).toBeCloseTo(FAR, 3);
@@ -64,13 +65,24 @@ describe('깨어난 용', () => {
       applyRunResult(p, r, data);
       expect(p.dragon!.hp).toBeCloseTo(before - .25, 2);
     }
-    const r = shoot(p, hp * .5, { fly: true });
+    const r = shoot(p, hp * .6, { fly: true });
     expect(r.wonders?.dragon).toBe('fallen');
     expect(r.gold).toBeGreaterThanOrEqual(data.monsters.dragon.gold);
     applyRunResult(p, r, data);
     expect([p.dragon, p.wondersDone]).toEqual([undefined, ['dragon']]);
     expect(landmarkAchievements(p)).toEqual(['ACH_WAKE_DRAGON', 'ACH_DRAGON_SLAIN']);
     expect(corridorMonsters(3, 0, 0, bearing, data, p).some(m => m.key === 'wonder:dragon')).toBe(false);
+  });
+
+  it('날아오는 용은 합동기 한 방의 1.5배를 버틴다: 아무리 센 공격도 한 번에는 체력의 3분의 2까지만 깎고, 다음 공격이 마무리한다', () => {
+    const p = newProgress(), bite = 1 / data.balance.dragon.toughness;
+    expect(bite).toBeCloseTo(2 / 3, 6);
+    p.dragon = { t: 20, hp: 1 };
+    const first = shoot(p, full() * 1e6, { fly: true });
+    expect([first.wonders?.dragon, first.gold]).toEqual(['hit', 0]);
+    applyRunResult(p, first, data);
+    expect(p.dragon!.hp).toBeCloseTo(1 - bite, 6);
+    expect(shoot(p, full() * 1e6, { fly: true }).wonders?.dragon).toBe('fallen');
   });
 
   it('빗나간 공격은 새 상처를 내지 않는다', () => {
