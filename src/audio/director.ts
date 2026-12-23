@@ -1,6 +1,6 @@
 import { SQUAD_CUT, TRIO_STRIKES } from '../spectacle';
 import { SOLO_SECONDS } from '../beast-phase';
-import type { Attacker, ClassId } from '../sim/types';
+import type { Attacker, ClassId, RelicDef } from '../sim/types';
 import type { Cue, SoundOutput } from './mixer';
 
 const calls = { sword: 'tiger', archer: 'dragon', mage: 'phoenix', priest: 'tortoise' } as const;
@@ -9,6 +9,8 @@ const cuts: Record<number, [number, Cue][]> = {
   3: [[TRIO_STRIKES[0], 'rush'], [TRIO_STRIKES[1], 'rush'], [TRIO_STRIKES[2], 'roar']],
   4: [[.19, 'echo'], [SQUAD_CUT.eyes, 'lock'], [SQUAD_CUT.cry, 'roar']],
 };
+// 귀한 것부터. 상자에서는 오르골, 큰 상대에게서는 팡파르가 울린다.
+const relicCues = [['legendary', 'relicLegendary'], ['epic', 'relicEpic'], ['rare', 'relicRare'], ['common', 'relicCommon']] as const;
 const weight = { hit: .14, pop: .27, boss: .53, wood: .21, stone: .17, house: .4, pulse: .24, blast: .39 };
 export type Impact = keyof typeof weight;
 type Strike = { key: Impact; volume: number; pan: number };
@@ -27,7 +29,20 @@ export class SoundDirector {
   private shot = -1;
   private variant = 0;
 
+  private readonly rung = new Set<string>();
+
   constructor(private readonly out: SoundOutput) {}
+
+  /** 새로 찾은 유물을 알린다. 이름이 두 번 떠도 한 번만 울리고, 함께 찾았으면 가장 귀한 것만 울린다. */
+  relics(found: readonly RelicDef[]): void {
+    const fresh = found.filter(r => !this.rung.has(r.id));
+    for (const r of fresh) this.rung.add(r.id);
+    const cue = relicCues.find(([rarity]) => fresh.some(r => r.rarity === rarity));
+    if (cue) this.out.play(cue[1], .62);
+  }
+
+  /** 새 게임에서는 같은 유물이 다시 울린다. */
+  forgetRelics(): void { this.rung.clear(); }
 
   startCut(): void {
     this.nextCut = 0;

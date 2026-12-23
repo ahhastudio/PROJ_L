@@ -17,7 +17,10 @@ export interface SoundOutput {
 export const MAX_VOICES = 16;
 const songs: [MusicFile, string][] = [['yard', yardSongUrl], ['theme', themeUrl], ['raid', raidSongUrl]];
 const uiCues = new Set<Cue>(['tap', 'menuMove', 'join', 'leave', 'denied', 'coin', 'upgrade', 'hire', 'best']);
-const foreground = new Set<Cue>(['pack', 'pierce', 'duo', 'trio', 'union', 'finale', 'roar', 'castle', 'warning', 'victory', 'defeat', 'hire', 'best', 'upgrade']);
+const foreground = new Set<Cue>(['pack', 'pierce', 'duo', 'trio', 'union', 'finale', 'roar', 'castle', 'warning', 'victory', 'defeat', 'hire', 'best', 'upgrade',
+  'relicCommon', 'relicRare', 'relicEpic', 'relicLegendary']);
+/** 이 소리가 나는 동안(초) 배경음악을 낮춘다. */
+const ducks: Partial<Record<Cue, number>> = { relicCommon: 1.1, relicRare: 1.6, relicEpic: 1.7, relicLegendary: 3 };
 const cooldown: Partial<Record<Cue, number>> = {
   tap: .11, menuMove: .085, denied: .18, coin: .68, step: .12, blast: .2, pulse: .17, hit: .12, pop: .15,
   boss: .21, wood: .17, stone: .18, house: .26, castle: 1, sanctuary: .55,
@@ -285,7 +288,10 @@ export class GameAudio implements SoundOutput {
       this.pendingUi = { key, until: performance.now() + (key === 'tap' ? 180 : 120) };
       return;
     }
-    if (this.ctx.state === 'running') this.mixer?.play(key, volume, rate, pan);
+    if (this.ctx.state !== 'running' || !this.mixer) return;
+    this.mixer.play(key, volume, rate, pan);
+    const seconds = ducks[key];
+    if (seconds) this.music?.duck(seconds);
   }
 
   sustain(key: Bed, volume: number, rate?: number): void {

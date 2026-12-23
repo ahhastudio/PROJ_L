@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import bank from '../../src/audio/clips.json';
 import { position, SoundDirector } from '../../src/audio/director';
+import { GAME_DATA } from '../../src/sim/data';
 import { loadOptions, saveOptions } from '../../src/options';
 
 function setup() {
@@ -171,4 +172,20 @@ it('3인 컷인은 동료 둘의 돌진음을 좌우로 나누고 중앙에서 �
   expect(out.play.mock.calls[2][3]).toBeGreaterThan(0);
   director.cut(3, .79);
   expect(cues().at(-1)).toBe('roar');
+});
+
+it('유물은 처음 알릴 때 한 번만 울리고, 함께 찾으면 가장 귀한 소리만 낸다', () => {
+  const { director, cues } = setup();
+  const of = (rarity: string, n = 0) => GAME_DATA.relics.filter(r => r.rarity === rarity)[n];
+  director.relics([]);
+  director.relics([of('common')]);
+  director.relics([of('common')]);
+  expect(cues()).toEqual(['relicCommon']);
+  director.relics([of('legendary'), of('common'), of('rare')]);
+  director.relics([of('rare')]);
+  director.relics([of('epic')]);
+  expect(cues()).toEqual(['relicCommon', 'relicLegendary', 'relicEpic']);
+  director.forgetRelics();
+  director.relics([of('common')]);
+  expect(cues().at(-1)).toBe('relicCommon');
 });

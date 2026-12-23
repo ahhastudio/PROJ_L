@@ -9,6 +9,8 @@ import numpy as np
 from scipy import signal
 from scipy.io import wavfile
 
+from relic_cues import relic_cues
+
 ROOT = Path(__file__).resolve().parents[1]
 HZ = 24000
 RNG = np.random.default_rng(173)
@@ -375,6 +377,9 @@ mix('raidAlarm', .65, 0, layer('ring', .71, 1.26), layer('slam', .8, .87),
     (.02, drum(clock(.59), 61, .163)))
 mix('raidSpray', .43, 0, (0, noise(clock(.43),1100,5400)*envelope(clock(.43),.116,.021)),
     layer('bubble2', .42, 1.23, .03), layer('bubble6', .33, 1.8, .102))
+
+for key, y in relic_cues(HZ).items():
+    takes[key] = [y]
 
 bank, cues, cursor = [], {}, 0
 for key in dict.fromkeys([*synth, *takes]):

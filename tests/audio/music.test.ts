@@ -9,7 +9,7 @@ function playback(files: MusicFile[] = ['theme', 'yard', 'raid']) {
   const voice = () => ({ connect: vi.fn((x: unknown) => x), start: vi.fn(), stop: vi.fn(), loop: false, loopStart: 0, loopEnd: 0, buffer: null as unknown });
   const ctx = {
     currentTime: 0,
-    createGain: vi.fn(() => ({ connect: vi.fn(), gain: { setTargetAtTime: vi.fn(), value: 0 } })),
+    createGain: vi.fn(() => ({ connect: vi.fn(), gain: { setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn(), value: 0 } })),
     createBufferSource: vi.fn(voice),
   };
   const music = new Music(ctx as unknown as BaseAudioContext, .6);
@@ -86,7 +86,7 @@ it('몰려온 무리가 많을수록 무리 층만 커지고, 다시 줄면 천�
   music.crowd(1000);
   music.crowd(1000);
   music.crowd(0);
-  const [, main, layer] = gains.map(g => g.value.gain.setTargetAtTime.mock.calls);
+  const [, , main, layer] = gains.map(g => g.value.gain.setTargetAtTime.mock.calls);
   expect(main).toHaveLength(1);
   const [start, up, down] = layer;
   expect(layer).toHaveLength(3);
@@ -123,4 +123,17 @@ it('다음 곡 파일이 아직 없어도 이전 곡은 끈다', () => {
   expect(sources[0].value.stop).toHaveBeenCalledOnce();
   music.change('flight');
   expect(sources).toHaveLength(2);
+});
+
+it('축하 소리가 나는 동안만 음악을 낮추고 음량 설정은 건드리지 않는다', () => {
+  const { music, ctx, gains } = playback();
+  music.change('yard');
+  ctx.currentTime = 10;
+  music.duck(2);
+  const [output, dip] = gains.map(g => g.value.gain);
+  expect(output.setTargetAtTime).not.toHaveBeenCalled();
+  const [down, up] = dip.setTargetAtTime.mock.calls;
+  expect(down[0]).toBeLessThan(1);
+  expect(down[1]).toBe(10);
+  expect(up.slice(0, 2)).toEqual([1, 12]);
 });
