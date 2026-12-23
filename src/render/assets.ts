@@ -8,6 +8,7 @@ import { DUO_THRUST, SQUAD_CUT, TRIO_STRIKES } from '../spectacle';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import manifest from './asset-manifest.json';
+import { applyLite, countTriangles, liteReady } from './lite-model';
 import { dressMonster } from './field-bosses';
 import { LANDMARK_BUILDERS } from './primitive-landmarks';
 import { createPrimitiveActor } from './primitive-actors';
@@ -139,6 +140,9 @@ const requested = new Set<string>();
 export const HERO_TIMEOUT_MS = 12000;
 /** 용사 종류: 넷이 한 묶음으로 glb가 되거나 모두 도형으로 남는다(파티가 섞이지 않게). */
 const HERO_KINDS: ReadonlySet<string> = new Set<string>(CLASS_ORDER);
+/** 원본 그대로 쓰는 종류: 용사와, 엔딩에서 얼굴이 크게 잡히는 마왕. 나머지는 삼각형이 이보다 많으면 줄인다. */
+const FULL_DETAIL: ReadonlySet<string> = new Set<string>([...CLASS_ORDER, 'demonLord']);
+const LITE_ABOVE = 5000;
 /** 시작하자마자 마당(200m 문지기 고리)에서 보이는 몬스터: 용사처럼 시작 전에 기다린다(늦으면 그 종류만 도형). */
 const EARLY_KINDS: ReadonlySet<string> = new Set<string>(['gatekeeper']);
 
@@ -158,6 +162,8 @@ export interface PreloadOptions {
   fileUrl?: (file: string) => string;
   /** 용사 묶음을 기다리는 시간(ms) */
   heroTimeoutMs?: number;
+  /** 몬스터를 줄이지 않고 원본 그대로 쓴다(삼각형 비교 페이지) */
+  original?: boolean;
 }
 
 /** 배우의 발바닥이 땅(0)보다 떠 있는 높이(m): 큰길(ROAD_LIFT)·마당 오솔길(PATH_LIFT)보다 조금 위. */
@@ -189,7 +195,10 @@ export async function preloadAssets(opts: PreloadOptions = {}): Promise<PreloadR
   const templateOf = async (kind: string): Promise<Template> => {
     const entry = list[kind];
     const [gltf, anims] = await Promise.all([fetchFile(entry.url), entry.animUrl ? fetchFile(entry.animUrl) : null]);
-    return prepareTemplate(gltf.scene, anims ? anims.animations : gltf.animations, entry, kind);
+    const template = prepareTemplate(gltf.scene, anims ? anims.animations : gltf.animations, entry, kind);
+    // 떼로 나오는 몬스터는 처음부터 줄인 모델을 쓴다. 이미 가벼운 종은 그대로 둔다.
+    if (!opts.original && !FULL_DETAIL.has(kind) && countTriangles(template.model) > LITE_ABOVE && await liteReady) applyLite(template.model, 'medium');
+    return template;
   };
   const register = (kind: string, template: Template) => {
     glbFactories.set(kind, () => new GlbActor(template, kind));

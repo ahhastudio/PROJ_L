@@ -15,7 +15,7 @@ import { populationCell, cellMonsters, landmarkMonster, normBearing, peacefulAt 
 import type { GameData, Monster, Projectile, ShotClass, SimEvent } from '../sim/types';
 import { ANIM_SECONDS, actorColor, createActor, type Actor } from './assets';
 import { fieldBossKind } from './field-bosses';
-import { CrowdFrustum, monsterModel } from './monster-model';
+import { CrowdFrustum, farMonsterModel, monsterModel } from './monster-model';
 import type { MonsterLookup, StandSpot } from './effects';
 import { FlingBodies, FLING_COLORS } from './fling-bodies';
 import { RIDE_SPEED, ageGusts, flinchAt, flingKind, launchFling, newFlinch, passGap, type Blast, type FlingKind, type Wind } from '../fling';
@@ -26,6 +26,8 @@ import type { Visitor } from '../sim/yard-visitors';
 import { VisitorEmotes } from './visitor-emotes';
 
 const DETAIL_MAX = 30;
+/** 무리는 카메라에서 이 거리(m)를 넘으면 더 줄인 모델로 그린다. 화각이 55도일 때 기준이라, 당겨 보면 그만큼 멀어진다. */
+const FAR_MODEL = 100, FAR_FOV = Math.tan(55 * Math.PI / 360);
 const FIELD_RANGE = 400;
 /** 이벤트 대상·마왕은 이 거리 안이면 개수 한도와 상관없이 늘 상세 배우로 보인다. */
 const SPECIAL_RANGE = 3000;
@@ -188,6 +190,7 @@ export class MonsterView implements MonsterLookup {
   private hidden = false;
   private readonly spot: StandSpot = { wx: 0, wy: 0, h: 0 };
   private readonly m4 = new THREE.Matrix4();
+  private readonly eye = new THREE.Vector3();
   private readonly turn = new THREE.Quaternion();
   private readonly pos = new THREE.Vector3();
   private readonly scl = new THREE.Vector3(1, 1, 1);
@@ -465,7 +468,7 @@ export class MonsterView implements MonsterLookup {
     this.flung.update(dt, this.riding, flownX, flownY);
     // 마당에서 한가할 때 나머지 종류도 하나씩 준비한다(첫 발사 전에 끝난다)
     if (!this.toBake.length && this.stage.renderer && this.time > 4) for (const kind of Object.keys(this.data.monsters)) this.meet(kind);
-    if (this.toBake.length && !this.riding && this.time - this.bakedAt > .12) { this.bakedAt = this.time; this.flung.warm(this.toBake.shift()!); }
+    if (this.toBake.length && !this.riding && this.time - this.bakedAt > .12) { this.bakedAt = this.time; const kind = this.toBake.shift()!; this.flung.warm(kind); farMonsterModel(kind); }
     const gusty = this.winds.length > 0 || this.blasts.length > 0;
     if (this.population && this.revision !== this.population.revision && !this.hidden && !this.run.size) {
       this.revision = this.population.revision;
@@ -743,6 +746,12 @@ export class MonsterView implements MonsterLookup {
     let walking = false;
     const gusty = this.winds.length > 0 || this.blasts.length > 0, f = this.flinch;
     for (const mesh of this.mobs.values()) mesh.count = 0;
+    const cam = this.stage.camera, eye = this.eye;
+    let far2 = Infinity;
+    if (cam) {
+      eye.copy(cam.position);
+      far2 = (FAR_MODEL * FAR_FOV / Math.tan(cam.fov * Math.PI / 360)) ** 2;
+    }
     const put = (r: Rec) => {
       const m = this.current(r);
       if (!m?.alive || r.special) return;
@@ -762,7 +771,8 @@ export class MonsterView implements MonsterLookup {
         }
       }
       if (!this.frustum.visible(m.wx, m.wy, m.height, m.radius)) return;
-      const mesh = this.mobOf(r.visitor ? r.visitor.monster.type : r.type);
+      const ex = m.wx - this.focusX - eye.x, ez = this.focusY - m.wy - eye.z;
+      const mesh = this.mobOf(r.visitor ? r.visitor.monster.type : r.type, ex * ex + eye.y * eye.y + ez * ez > far2);
       simToWorld(m.wx, m.wy, this.pos, hop);
       this.turn.setFromAxisAngle(UP, yaw);
       if (sway) this.turn.multiply(this.roll.setFromAxisAngle(FORWARD, sway));
@@ -789,12 +799,13 @@ export class MonsterView implements MonsterLookup {
     }
   }
 
-  private mobOf(type: string): THREE.InstancedMesh {
-    const old = this.mobs.get(type);
+  private mobOf(type: string, far = false): THREE.InstancedMesh {
+    const lite = far ? farMonsterModel(type) : null, key = lite ? type + '-far' : type;
+    const old = this.mobs.get(key);
     if (old && old.count < old.instanceMatrix.count) return old;
-    const model = monsterModel(type);
+    const model = lite ?? monsterModel(type);
     const mesh = new THREE.InstancedMesh(model.geometry, model.materials, old ? old.count * 2 : 128);
-    mesh.name = 'field-' + type;
+    mesh.name = 'field-' + key;
     this.meet(type);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;
@@ -805,7 +816,7 @@ export class MonsterView implements MonsterLookup {
       old.dispose();
     }
     this.stage.origin.add(mesh);
-    this.mobs.set(type, mesh);
+    this.mobs.set(key, mesh);
     return mesh;
   }
 

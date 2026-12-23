@@ -2,11 +2,13 @@
 // 종류별로 대기 자세를 한 번만 계산한다. 얼굴 그림, 뼈에 붙은 장식과 원래 법선도 보존한다.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { createActor } from './assets';
+import { createActor, type Actor } from './assets';
+import { applyLite } from './lite-model';
 import type { Stage } from './scene';
 
 interface Model { geometry: THREE.BufferGeometry; materials: THREE.MeshToonMaterial[]; }
 const models = new Map<string, Model>();
+const farModels = new Map<string, Model | null>();
 
 /** 지금 자세 그대로 굳힌 한 부품의 형상(배우 좌표). */
 export function posedPart(mesh: THREE.Mesh): THREE.BufferGeometry {
@@ -37,9 +39,23 @@ export function posedPart(mesh: THREE.Mesh): THREE.BufferGeometry {
 }
 
 export function monsterModel(type: string): Model {
-  const cached = models.get(type);
-  if (cached) return cached;
-  const actor = createActor(type);
+  let model = models.get(type);
+  if (!model) models.set(type, model = bake(createActor(type)));
+  return model;
+}
+
+/** 멀리 있는 무리용으로 더 줄인 모델. 이미 가벼워 더 줄일 것이 없으면 null. */
+export function farMonsterModel(type: string): Model | null {
+  let model = farModels.get(type);
+  if (model === undefined) {
+    const actor = createActor(type);
+    farModels.set(type, model = applyLite(actor.object, 'far') ? bake(actor) : null);
+  }
+  return model;
+}
+
+/** 대기 자세로 굳혀 한 형상으로 합친다. */
+function bake(actor: Actor): Model {
   actor.play('idle');
   actor.update(0);
   actor.object.updateMatrixWorld(true);
@@ -62,9 +78,7 @@ export function monsterModel(type: string): Model {
     materials.push(copy);
     parts.push(posedPart(o));
   });
-  const model = { geometry: mergeGeometries(parts, true), materials };
-  models.set(type, model);
-  return model;
+  return { geometry: mergeGeometries(parts, true), materials };
 }
 
 /** 카메라 회전과 떠다니는 원점을 반영해 화면 밖 개체를 인스턴스 목록에서 뺀다. */

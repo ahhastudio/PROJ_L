@@ -30,17 +30,17 @@ function actorIndices(): number {
   return count;
 }
 
-it('원거리 무리는 표시할 수에 맞춰 늘어나며 카메라만 돌려도 같은 원본 모델을 쓴다', () => {
+it('원거리 무리는 표시할 수에 맞춰 늘어나며 카메라만 돌려도 같은 모델을 쓴다', () => {
   const stage = stageForTest();
   const view = new MonsterView(stage, GAME_DATA, undefined, 0);
-  view.setRun([...Array.from({ length: 300 }, (_, i) => monster(i, 80 + i)), monster(300, -15)]);
+  view.setRun([...Array.from({ length: 300 }, (_, i) => monster(i, 30 + i * .2)), monster(300, -15)]);
   view.update(0, 0, .01);
   const mesh = stage.origin.getObjectByName('field-goblin') as THREE.InstancedMesh;
   expect(mesh.geometry.index?.count).toBe(actorIndices());
   expect(mesh.count).toBe(300);
   const matrix = new THREE.Matrix4();
   mesh.getMatrixAt(0, matrix);
-  expect(matrix.elements[14]).toBe(-80);
+  expect(matrix.elements[14]).toBe(-30);
   stage.camera.rotation.y = Math.PI;
   view.update(0, 0, .01);
   expect(mesh.count).toBe(1);
@@ -120,4 +120,30 @@ it('기술이 스치면 묶어 그리는 무리도 들썩였다가 제자리로 
   mesh.getMatrixAt(0, matrix);
   expect(matrix.elements[12]).toBeCloseTo(still.elements[12], 5);
   expect(matrix.elements[13]).toBeCloseTo(still.elements[13], 5);
+});
+
+it('카메라에서 100m를 넘는 무리만 더 줄인 모델로 그리고, 당겨 보면 가까운 모델로 돌아온다', async () => {
+  const { liteReady } = await import('../../src/render/lite-model');
+  expect(await liteReady).toBe(true);
+  const { default: manifest } = await import('../../src/render/asset-manifest.json');
+  const { preloadAssets } = await import('../../src/render/assets');
+  const scene = new THREE.Group(), body = new THREE.SphereGeometry(.6, 90, 70);
+  scene.add(new THREE.Mesh(body, new THREE.MeshStandardMaterial()));
+  const whole = body.index!.count / 3;
+  // 이 파일에서 아직 만들지 않은 종류여야 불러온 모델로 바뀐다
+  const loaded = await preloadAssets({ manifest: { skeleton: { ...manifest.skeleton, clips: {}, sockets: {}, weapon: undefined, broom: undefined } } as never, fileUrl: f => f, load: async () => ({ scene, animations: [] }) });
+  await loaded.background;
+  const stage = stageForTest(), view = new MonsterView(stage, GAME_DATA, undefined, 0);
+  view.setRun([20, 60, 95, 105, 140, 200].map((d, i) => ({ ...monster(i, d), type: 'skeleton' })));
+  stage.camera.fov = 55; stage.camera.updateProjectionMatrix();
+  view.update(0, 0, .01);
+  const of = (name: string) => stage.origin.getObjectByName(name) as THREE.InstancedMesh, size = (m: THREE.InstancedMesh) => m.geometry.index!.count / 3;
+  const near = of('field-skeleton'), far = of('field-skeleton-far');
+  expect([near.count, far.count]).toEqual([3, 3]);
+  expect(size(near)).toBeLessThan(whole * .5);
+  expect(size(far)).toBeLessThan(size(near) * .5);
+  // 화각을 반으로 좁히면 200m 앞도 100m보다 가까워 보인다
+  stage.camera.fov = 25; stage.camera.updateProjectionMatrix();
+  view.update(0, 0, .01);
+  expect([near.count, far.count]).toEqual([6, 0]);
 });
