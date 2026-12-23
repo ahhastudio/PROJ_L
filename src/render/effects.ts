@@ -1428,6 +1428,13 @@ export class Effects {
     }
   }
 
+  /** 마당에서 하늘로 짧게 쏜 공격의 마무리: 멀리서도 보이게 크게 터져 불똥이 흩어지며 떨어진다. */
+  skyPop(cls: ShotClass, wx: number, wy: number, h: number): void {
+    const col = SKILL_COLOR[cls], zeal = this.zeal(cls);
+    this.strikes.emit(cls, wx, wy, h, 16 + 14 * zeal, 'finish');
+    this.burst(wx, wy, h, 18 + Math.round(16 * zeal), col, { speed: 20 + 14 * zeal, life: 1.2, size: 2.4 + 1.4 * zeal });
+  }
+
   private updateParticles(dt: number): void {
     for (const p of this.particles) {
       if (p.life <= 0) continue;

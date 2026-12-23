@@ -311,7 +311,9 @@ export class RunSim {
     }
     const castle = this.monsters.find((m) => m.type === 'humanCastle');
     return {
-      distance: this.maxD, bearing: this.launch.bearing, peaceful: peacefulAt(this.launch.bearing, this.data) || undefined, kills: this.kills, gold: this.gold, specialGold: this.specialGold,
+      distance: this.maxD,
+      // 하늘로 쏜 공격은 땅의 기록과 구역에 넣지 않는다
+      bearing: this.launch.sky ? undefined : this.launch.bearing, peaceful: peacefulAt(this.launch.bearing, this.data) || !!this.launch.sky || undefined, kills: this.kills, gold: this.gold, specialGold: this.specialGold,
       sealBlocked: this.blocked || undefined,
       demonLordKilled: this.monsters.some((m) => m.type === 'demonLord' && !m.alive),
       landmarksKilled: this.monsters

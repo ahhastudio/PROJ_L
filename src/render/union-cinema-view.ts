@@ -324,9 +324,10 @@ export class UnionCinema {
   }
 
   /** 명중. h: 터진 높이(m), radius: 폭발 반지름(m), lane: 기술이 비워 놓은 길의 반폭(m). */
-  strike(wx: number, wy: number, h: number, radius: number, lane: number): void {
+  /** grand: 정해 둔 크기 한계를 넘는 폭발의 반지름(m). 0이면 평소 크기 */
+  strike(wx: number, wy: number, h: number, radius: number, lane: number, grand = 0): void {
     this.hit = 0;
-    this.radius = visualBlast(radius);
+    this.radius = Math.max(grand, visualBlast(radius));
     this.hx = wx; this.hy = wy;
     this.hh = h > this.radius * .8 ? h : 0;
     this.lane = lane;
@@ -346,13 +347,13 @@ export class UnionCinema {
   /** 이펙트와 sim이 쓰는 시간의 배율(명중 전에는 1). */
   get rate(): number { return this.hit >= 0 ? impactRate(this.hit, this.t.union) : 1; }
 
-  /** 명중 연출 한 프레임(실제 dt). */
-  impact(dt: number): void {
+  /** 명중 연출 한 프레임(실제 dt). camera가 false면 카메라는 다른 장면이 잡고 폭발만 이어진다. */
+  impact(dt: number, camera = true): void {
     // 폭발은 멎지 않는다: 흑백 속에서 이미 부풀고, 카메라도 파고든다
     const freeze = BLAST_FREEZE, before = this.hit, t = this.hit;
     this.fx.tick(dt);
     this.nova.at(t, freeze);
-    this.shoot(impactShot(t, freeze, this.radius, this.lane, this.aspect, this.nova.kind), this.hx, this.hy, this.hh);
+    if (camera) this.shoot(impactShot(t, freeze, this.radius, this.lane, this.aspect, this.nova.kind), this.hx, this.hy, this.hh);
     const m = this.stage.mood, far = this.eye.length(), fade = 1 - Math.min(1, Math.max(0, t - .55) / .9);
     m.clock.value += dt;
     m.gloom.set(.82 * fade, far + this.radius * .7, far + this.radius * 2.4, .45);

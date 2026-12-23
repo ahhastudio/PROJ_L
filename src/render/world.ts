@@ -14,7 +14,7 @@ import { makeVeil } from './ending/castle-ward';
 import { humanCastle } from './human-castle';
 import { LandmarkMarkers } from './landmarks';
 import { castle } from './models';
-import { blendPalette, dawnPalette, newPalette, Weights } from './palettes';
+import { blendPalette, dawnPalette, skyPalette, newPalette, Weights } from './palettes';
 import { PropField, type BrokenProp, type PropLook } from './props';
 import { bearingOfDir, type Stage } from './scene';
 import { Vista } from './vista';
@@ -61,6 +61,8 @@ export class World {
   private lastT = -1;
   /** 엔딩에서 마왕성의 붉은 하늘이 새벽으로 개는 정도 0..1 */
   dawn = 0;
+  /** 하늘로 쏜 공격을 따라 구름 위로 오른 정도 0..1 */
+  loft = 0;
 
   constructor(stage: Stage, data: GameData) {
     this.stage = stage;
@@ -125,6 +127,7 @@ export class World {
     const b = bearingOfDir(this.dir.x, this.dir.z);
     blendPalette(this.weights.at(focusX + Math.sin(b) * ATMOS_LOOK_AHEAD, focusY + Math.cos(b) * ATMOS_LOOK_AHEAD), this.palette);
     if (this.dawn > 0) dawnPalette(this.palette, this.dawn);
+    if (this.loft > 0) skyPalette(this.palette, this.loft);
     this.atmosphere.apply(this.palette);
 
     this.landscape?.update();

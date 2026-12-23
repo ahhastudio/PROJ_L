@@ -427,7 +427,11 @@ export type SimEvent =
   | { type: 'finished' };
 /** ox·oy: 발사 지점 세계 좌표, bearing: 방위(라디안, 흔들림 반영 후), chargeRatio: 0..1, pitch: 높낮이(라디안, 0 수평, 위 +) */
 /** boost: 유물이 더하는 발사 위력 배율(없으면 1) */
-export interface Launch { auto?: boolean; ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; boost?: number; shotNo?: number; }
+export interface Launch {
+  auto?: boolean; ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; boost?: number; shotNo?: number;
+  /** 위를 겨누고 쏘아 천장을 넘어 하늘로 올라간다: 기울기(수평 1m당 m)와, 하늘에서 터지는 수평 거리(m) */
+  sky?: { slope: number; end: number; /** 날아오는 용을 쫓는다 */ prey?: true };
+}
 /** t: 깨어난 뒤 흐른 초, hp: 남은 체력의 몫 0..1 */
 export interface DragonFlight { t: number; hp: number }
 export interface RunResult { /** 이번 판에 깎은 용의 체력(전체의 몫) */ dragonLoss?: number; distance: number; /** 쏜 방위(라디안) */ bearing?: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; /** 그중 일반 몬스터가 아닌 대상의 골드 */ specialGold?: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 인간 성의 결계가 막아 낸 까닭 */ ward?: WardHold; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }

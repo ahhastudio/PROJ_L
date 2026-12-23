@@ -59,10 +59,11 @@ export function createProjectile(
   const h0 = b.shot.launchHeight;
   const pitch = Number.isFinite(launch.pitch) ? launch.pitch : 0;
   const maxPitch = (b.shot.maxPitchDeg * Math.PI) / 180;
-  const slope = Math.tan(Math.max(-maxPitch, Math.min(maxPitch, pitch)));
+  const slope = launch.sky?.slope ?? Math.tan(Math.max(-maxPitch, Math.min(maxPitch, pitch)));
   let endD = 0;
   let endReason: ProjEndReason | null = null;
-  if (slope < 0) { endD = h0 / -slope; endReason = 'ground'; }
+  if (launch.sky) { endD = launch.sky.end; endReason = 'sky'; }
+  else if (slope < 0) { endD = h0 / -slope; endReason = 'ground'; }
   else if (slope > 0) { endD = (b.shot.ceiling - h0) / slope; endReason = 'sky'; }
   return {
     id, cls, d: startD, x: 0, seed: launch.shotNo ?? id,
@@ -92,10 +93,11 @@ export function projectileHeight(p: Pick<Projectile, 'h0' | 'slope'>, d: number)
 
 /**
  * 기술이 d에 있을 때 그 높이가 몬스터 키 안인가(기술 세로 반폭만큼 너그럽게). 수평이면 늘 참(오늘의 판).
- * 길을 막는 것(결계 고리·마왕령 결계)은 천장까지 어느 높이든 막는다: 기울여 쏴서 결계를 건너뛸 수 없다.
+ * 날아오는 용은 어느 높이로 쏘든 맞는다: 하늘로 쏜 기술은 용이 있는 높이로 올라가고, 낮게 쏜 기술에는 용이 내려온다.
+ * 길을 막는 것(결계 고리·마왕령 결계)은 천장까지 막는다. 천장을 넘어 하늘로 오른 공격은 그 위를 지나지만 땅으로 돌아오지 않는다.
  */
 function withinHeight(p: Projectile, m: Monster, b: Balance): boolean {
-  return p.slope === 0 || m.blocksRoad || projectileHeight(p, m.d) - b.shot.halfHeight <= m.height;
+  return p.slope === 0 || (m.blocksRoad && projectileHeight(p, m.d) <= b.shot.ceiling + .01) || !!m.awake || projectileHeight(p, m.d) - b.shot.halfHeight <= m.height;
 }
 
 // 마당 무리를 쓸어도 멀리 날아가는 공격의 힘은 대부분 남겨 둔다.
@@ -143,7 +145,7 @@ export function explodeAt(
     if (!m.alive || m.type === 'demonLord' || m.type === 'humanCastle') continue;
     const reach = radius + m.radius;
     const dist = m.blocksRoad ? Math.abs(m.d - d) : Math.hypot(m.d - d, m.x - x);
-    if (dist > reach || (!m.blocksRoad && h - m.height > radius)) continue;
+    if (dist > reach || (!m.blocksRoad && !m.awake && h - m.height > radius)) continue;
     const mult = relicHitMult(stats.relic, projId, m);
     m.hp -= bite(m, damage * mult);
     touched.push(m);

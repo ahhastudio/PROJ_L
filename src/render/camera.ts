@@ -111,6 +111,10 @@ export class CameraRig {
   private targetWide = 1;
   /** 추적: 비스듬히 낮게 쫓으며 화면을 기울이는 정도 0..1(합동기). */
   drama = 0;
+  /** 추적: 기술이 하늘로 오르는 기울기(수평 1m당 m). 구도를 통째로 그만큼 젖혀, 땅 위에서와 똑같이 기술을 등 뒤에서 쫓는다. */
+  climb = 0;
+  /** 기술과 함께 달리는 고정 시점이 마지막으로 잡은 기술의 높이(m). 추적으로 넘어올 때 여기서부터 이어 오른다 */
+  carryH = 0;
   private dramaNow = 0;
   private clock = 0;
   /** 발사 순간 넓어졌다 가라앉는 각(도) */
@@ -182,7 +186,8 @@ export class CameraRig {
       this.followH = h;
     }
     this.followSpeed += (speed - this.followSpeed) * approach(FOLLOW_SPEED_RATE, dt);
-    this.followH += (h - this.followH) * approach(FOLLOW_RATE, dt);
+    // 오르는 기술은 높이도 빠르게 바뀐다. 늦추면 기술이 화면 위로 달아난다
+    this.followH += (h - this.followH) * (this.climb ? 1 : approach(FOLLOW_RATE, dt));
     this.setTarget(wx, wy, bearing, 0);
     const k = approach(FOLLOW_RATE, dt);
     this.focusX += (wx - this.focusX) * k;
@@ -217,6 +222,9 @@ export class CameraRig {
     this.focusY = focusY;
     this.blend = 1;
   }
+
+  /** 연출 카메라에서 막 넘어왔으면 끊지 않고 그 자리에서 이어 움직인다. */
+  glide(): void { this.cutBack = false; }
 
   private readonly laneOut: FlightLane = { x: 0, z: 0, dx: 0, dz: -1, speed: 0 };
 
@@ -358,8 +366,8 @@ export class CameraRig {
       const off = d * back * team.side / team.back, ahead = lerp(c.ahead, team.ahead, d);
       const up = lerp(c.up, team.up, d);
       const recenter = off * ahead / back * Math.min(1, portrait * 1.8);
-      simToWorld(tx - fx * back + rx * off, ty - fy * back + ry * off, eye, Math.max(up * 0.5, up + lift));
-      simToWorld(tx + fx * ahead - rx * recenter, ty + fy * ahead - ry * recenter, look, lerp(c.lookY, team.lookY, d) + lift);
+      simToWorld(tx - fx * back + rx * off, ty - fy * back + ry * off, eye, Math.max(up * 0.5, up + lift - back * this.climb));
+      simToWorld(tx + fx * ahead - rx * recenter, ty + fy * ahead - ry * recenter, look, lerp(c.lookY, team.lookY, d) + lift + ahead * this.climb);
     } else {
       // 습격 전선과 집을 함께 담도록 가로가 긴 화면에서도 상하 시야를 유지한다.
       if (this.mode === 'shot') fov = capFov(this.shotFov, aspect, MAX_ACROSS_FOLLOW);
@@ -374,8 +382,9 @@ export class CameraRig {
       // 이미 기술과 함께 달리던 신수 시점은 이전 위치에 남겨 두면 가속 순간 뒤처진다.
       const ox = this.blendWithShot ? tx : this.fromFocusX - this.focusX;
       const oz = this.blendWithShot ? -ty : -(this.fromFocusY - this.focusY);
-      this.eye.set(this.fromEye.x + ox, this.fromEye.y, this.fromEye.z + oz).lerp(eye, t);
-      this.look.set(this.fromLook.x + ox, this.fromLook.y, this.fromLook.z + oz).lerp(look, t);
+      const oy = this.blendWithShot && this.climb ? this.followH - this.carryH : 0;
+      this.eye.set(this.fromEye.x + ox, this.fromEye.y + oy, this.fromEye.z + oz).lerp(eye, t);
+      this.look.set(this.fromLook.x + ox, this.fromLook.y + oy, this.fromLook.z + oz).lerp(look, t);
       this.fov = lerp(this.fromFov, fov, t);
     } else {
       this.eye.copy(eye);

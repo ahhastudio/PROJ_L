@@ -90,6 +90,8 @@ export interface HudView {
   sanctuaryRadius: number;
   /** 날아가는 맨 앞 기술의 거리(m), 없으면 null. phase가 run일 때만 표시한다 */
   skillDistance: number | null;
+  /** 하늘로 쏜 공격의 높이(m). 거리 기록에 들지 않으므로 거리 대신 보여 준다 */
+  skillHeight?: number | null;
   /** 날아가는 기술의 남은 힘 0..1(날지 않으면 null) */
   power?: number | null;
   /** 보유 골드 */
@@ -507,7 +509,8 @@ export class Hud {
     setShown(this.best, v.bestDistance > 0);
     setLeft(this.best, barPosition(v.bestDistance, max));
     const flying = v.phase === 'run' && v.skillDistance !== null && Number.isFinite(v.skillDistance);
-    setShown(this.skill, flying);
+    const soaring = flying && v.skillHeight != null;
+    setShown(this.skill, flying && !soaring);
     if (flying) setLeft(this.skill, barPosition(v.skillDistance ?? 0, max));
     const castle = facesCastle(bearing);
     if (castle !== this.lastFacesCastle) {
@@ -522,7 +525,7 @@ export class Hud {
       this.raidHealth.style.setProperty('--life', 100 * (raid.fence || raid.house) + '%');
       this.raidHealth.classList.toggle('danger', !raid.fence && raid.house <= .35);
     }
-    const record = flying && v.bestDistance > 0 && v.skillDistance! > v.bestDistance;
+    const record = flying && !soaring && v.bestDistance > 0 && v.skillDistance! > v.bestDistance;
     if (record && !this.passedBest) this.top.classList.add('passed-best');
     if (!record) this.top.classList.remove('passed-best');
     this.passedBest = record;
@@ -533,7 +536,7 @@ export class Hud {
     if (!raid) this.map.update(v, bearing);
     setText(this.barText, raid
       ? `${tr('{0} left', formatNumber(raid.left))} · ${formatDistance(raid.distance)} · ${tr(raid.fence ? 'Fence' : 'House')} ${Math.ceil((raid.fence || raid.house) * 100)}%`
-      : `${formatDistance(v.skillDistance ?? 0)} / ${formatDistance(max)}`);
+      : soaring ? tr('{0} high', formatDistance(v.skillHeight!)) : `${formatDistance(v.skillDistance ?? 0)} / ${formatDistance(max)}`);
 
     // 골드·판 중 기록·빨리 감기
     setText(this.goldText, formatNumber(v.gold));
