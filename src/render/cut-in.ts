@@ -10,22 +10,11 @@ import type { Stage } from './scene';
 import { TRIO_STRIKES } from '../spectacle';
 import { GUARDIAN_ENTRY, GUARDIAN_PUNCH, layoutSquad, squadLayout, squadTurn } from './squad-cut';
 import { BEASTS, BeastPack } from './beasts';
+import { guardianEye } from '../guardian-size';
 import { framePanel } from '../storyboard/framing';
 import { toonTarget } from './toon';
 
 /** 컷인 카메라만 보는 층(배우와 빛에 더 켠다). */
-/** 단독 칸의 신수 눈높이(m, 몸 배율 1.5 기준): 5단계 값에서 셰이더의 성장(GROW·크기 축소)을 그대로 적용한다. */
-const GUARDIAN_EYE: Record<ClassId, number> = { sword: 3.02, archer: 1.25, mage: 1.43, priest: 3.34 };
-export function guardianEye(cls: ClassId, level: number): number {
-  const growth = (Math.min(5, Math.max(1, level)) - 1) * .25, size = .39 + .61 * growth;
-  let y = GUARDIAN_EYE[cls] / 1.5;
-  // 원본 beasts.ts GROW와 VERTEX의 크기 축소(백호·현무는 1.4m, 나머지는 바닥을 중심으로 줄어든다)
-  if (cls === 'sword') y = 1.48 + (y - 1.48) * (.85 + .15 * growth);
-  if (cls === 'mage') y *= .8 + .2 * growth;
-  if (cls === 'priest') y -= Math.max(0, y - 2) * .44 * (1 - growth);
-  const pivot = cls === 'sword' || cls === 'priest' ? 1.4 : 0;
-  return (pivot * (1 - size) + y * size) * 1.5;
-}
 
 export const CUTIN_LAYER = 5;
 /** 주인공 칸이 화면을 채울 때 화면 밖으로 넘치는 배율(칸 가장자리의 흐려지는 띠를 감춘다, duo-cut.ts leadBox와 같은 값). */

@@ -1,26 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { BeastFlight, SOLO_SECONDS, SQUAD_FIRE, SQUAD_MERGE, SQUAD_RATE, SQUAD_WHIP, beastCamera, beastPhase, beastSeconds, squadRelease } from '../../src/beast-phase';
-import { CLASS_ORDER } from '../../src/sim/types';
+import { BeastFlight, SOLO_SECONDS, SQUAD_FIRE, SQUAD_MERGE, SQUAD_RATE, SQUAD_WHIP, TEAM_RATE, awakenCamera, awakenPhase, beastCamera, beastPhase, beastSeconds, rushEye, squadRelease } from '../../src/beast-phase';
+import { guardianEyes, guardianSize } from '../../src/guardian-size';
+import { RUSH_GAP, RUSH_HIT, guardianRush, rushClose, rushScale } from '../../src/team-rush';
+import { CLASS_ORDER, type ClassId } from '../../src/sim/types';
 import { chaseView, TEAM_SIDE } from '../../src/chase';
 
-const BEAST_SECONDS = beastSeconds(4), GROUP = 4 * SOLO_SECONDS;
-const at = (s: number) => beastPhase(s, 4);
+const BEAST_SECONDS = beastSeconds(3), GROUP = 3 * RUSH_GAP;
+const at = (s: number) => beastPhase(s, 3);
 
 describe('신수 연출의 박자', () => {
-  it('신수를 하나씩 차례로 비춘 뒤 다 같이 달린다', () => {
-    expect([0, 1, 2, 3].map((i) => at((i + 0.5) * SOLO_SECONDS).solo)).toEqual([0, 1, 2, 3]);
-    expect(at(GROUP + 0.1).solo).toBe(-1);
-    expect(beastPhase(0.1, 1).solo).toBe(0);
-    expect(beastPhase(SOLO_SECONDS + 0.1, 1).solo).toBe(-1);
+  it('새로 만든 뒤에도 2·3인의 전체 길이는 예전과 같다(0.1초 안)', () => {
+    for (const [count, before] of [[2, 2 * .6 + 1.78], [3, 3 * .6 + 1.78]]) expect(Math.abs(beastSeconds(count) - before) / TEAM_RATE).toBeLessThan(.1);
   });
 
-  it('다 같이 달릴 때는 온전한 신수, 나선은 아직 없다', () => {
-    const p = at(GROUP + 0.5);
+  it('둘·셋은 화면을 끊지 않고 이어 찍는다: 홀로 비추는 칸이 없고 길을 재는 시각이 끝까지 흐른다', () => {
+    for (let s = 0; s <= BEAST_SECONDS; s += .05) expect([at(s).solo, at(s).rush]).toEqual([-1, s]);
+    expect(at(BEAST_SECONDS + 1).rush).toBe(BEAST_SECONDS);
+    expect(beastPhase(.3, 4, true).rush).toBeUndefined();
+  });
+
+  it('다 튀어나올 때까지는 온전한 신수, 나선은 아직 없다', () => {
+    const p = at(GROUP + 0.2);
     expect([p.grow, p.light, p.twist]).toEqual([1, 0, 0]);
   });
 
   it('빛으로 변하고 나서 나선으로 꼬이고, 끝나면 나선만 남는다', () => {
-    const mid = at(GROUP + 1.0);
+    const mid = at(GROUP + 0.7);
     expect(mid.light).toBeGreaterThan(mid.twist);
     const end = at(BEAST_SECONDS);
     expect([end.grow, end.light, end.twist]).toEqual([1, 1, 1]);
@@ -39,52 +44,93 @@ describe('신수 연출의 박자', () => {
     }
   });
 
-  it.each([2, 3])('%i인 개별 컷 이후 측면에서 발사 사선까지 돌고 그 각도를 유지한다', count => {
-    const cast = CLASS_ORDER.slice(0, count), start = count * SOLO_SECONDS;
-    for (let i = 0; i < count; i++) expect(beastCamera((i + .5) * SOLO_SECONDS, cast).right).toBeGreaterThan(6);
-    const side = beastCamera(start + .2, cast);
-    expect(side.ahead).toBeCloseTo(0);
-    expect(side.right).toBeGreaterThan(10);
-    let angle = 0;
-    for (let s = start; s < beastSeconds(count); s += .03) {
-      const c = beastCamera(s, cast), yaw = Math.atan2(-c.ahead, c.right);
-      expect(yaw).toBeGreaterThanOrEqual(angle - 1e-6);
-      expect(yaw).toBeLessThanOrEqual(Math.atan(1 / TEAM_SIDE) + 1e-6);
-      angle = yaw;
+  it.each([1, 2, 3])('%i마리: 카메라 한 대가 정면에서 한 방향으로만 돌아 발사 사선에 안착하고, 자리도 화각도 기울기도 튀지 않는다', count => {
+    const cast = CLASS_ORDER.slice(0, count), first = beastCamera(0, cast), step = .02;
+    expect(Math.atan2(first.right, first.ahead)).toBeLessThan(.5);
+    let last = first;
+    for (let s = step; s <= beastSeconds(count); s += step) {
+      const c = beastCamera(s, cast), turn = Math.atan2(c.right, c.ahead) - Math.atan2(last.right, last.ahead);
+      expect(turn).toBeGreaterThanOrEqual(-1e-6);
+      expect(turn).toBeLessThan(.12);
+      expect(Math.abs(Math.hypot(c.ahead, c.right) - Math.hypot(last.ahead, last.right))).toBeLessThan(.5);
+      expect(Math.abs(c.fov! - last.fov!)).toBeLessThan(2.2);
+      expect(Math.abs(c.roll! - last.roll!)).toBeLessThan(.05);
+      last = c;
     }
     const end = beastCamera(beastSeconds(count), cast), chase = chaseView(0);
     expect(end.ahead).toBeCloseTo(-chase.back);
     expect(end.up).toBeCloseTo(chase.up * .85);
     expect(end.look).toBeCloseTo(chase.ahead);
     expect(end.right).toBeCloseTo(chase.back * TEAM_SIDE);
+    expect(end.fov).toBeCloseTo(0);
+    expect(end.roll).toBeCloseTo(0);
   });
 });
 
-describe('홀로 튀어나온 신수의 카메라', () => {
-  it.each(CLASS_ORDER)('%s: 얼굴이 보이는 앞쪽에서 맞아 스쳐 가는 동안 멈추지 않고, 기울기와 광각이 빠르게 풀린다', (cls) => {
-    const at = (k: number) => beastCamera(k * SOLO_SECONDS, [cls, 'priest', 'mage']), first = at(0), mid = at(.5);
-    expect(first.ahead).toBeGreaterThan(0);
-    expect(mid.ahead).toBeLessThan(first.ahead);
-    expect(first.fov!).toBeGreaterThan(10);
-    expect(mid.fov!).toBeLessThan(3);
-    expect(Math.abs(first.roll!)).toBeGreaterThan(Math.abs(mid.roll!));
+describe('둘·셋의 신수가 렌즈로 덮쳐 오는 길', () => {
+  const cases = CLASS_ORDER.flatMap(cls => [1, 2, 3, 4, 5].map(level => [cls, level] as const));
+  const seen = (cls: ClassId, level: number, u: number, i = 0, cast: ClassId[] = [cls, 'sword']) => {
+    const s = i * RUSH_GAP + u, eye = rushEye(s, cast, 1.2);
+    return { eye, at: guardianRush(cls, s, i, eye, level)! };
+  };
+
+  it.each(cases)('%s %i레벨: 닿는 순간 두 눈이 렌즈 앞 화면 안에 있고 렌즈를 뚫지 않는다', (cls, level) => {
+    for (const u of [RUSH_HIT, RUSH_HIT + .1]) {
+      const { eye, at } = seen(cls, level, u), face = guardianEyes(cls, level), k = rushScale(level);
+      const up = (face.up * Math.cos(at.pitch) + face.ahead * Math.sin(at.pitch)) * k, ahead = (face.ahead * Math.cos(at.pitch) - face.up * Math.sin(at.pitch)) * k;
+      const x = at.x - Math.sin(at.yaw) * ahead, z = at.z - Math.cos(at.yaw) * ahead, y = at.y + up;
+      const flat = Math.hypot(eye.x, eye.z), fx = -eye.x / flat, fz = -eye.z / flat;
+      const depth = (x - eye.x) * fx + (z - eye.z) * fz, side = (z - eye.z) * fx - (x - eye.x) * fz;
+      expect(depth, '깊이').toBeGreaterThan(.7);
+      expect(depth, '깊이').toBeLessThan(5);
+      expect(Math.abs(side) / depth, '좌우').toBeLessThan(.75);
+      expect((y - eye.y) / depth, '높이').toBeGreaterThan(-.1);
+      expect((y - eye.y) / depth, '높이').toBeLessThan(.6);
+    }
+  });
+
+  it('자랄수록 렌즈 앞의 얼굴도, 함께 달리는 몸도 커진다', () => {
+    for (const cls of CLASS_ORDER) for (let level = 2; level <= 5; level++) {
+      const grown = guardianSize(cls, level).size * rushScale(level), young = guardianSize(cls, level - 1).size * rushScale(level - 1);
+      expect(grown).toBeGreaterThan(young);
+      expect(grown / rushClose(cls, level)).toBeGreaterThan(young / rushClose(cls, level - 1));
+    }
+  });
+
+  it.each(CLASS_ORDER)('%s: 빛에서 나와 제 줄로 들어설 때까지 이어진 길을 난다', cls => {
+    expect(guardianRush(cls, RUSH_GAP - .01, 1, rushEye(RUSH_GAP, [cls, cls], 1.2))).toBeNull();
+    const { at: born, eye } = seen(cls, 5, 0);
+    expect([born.melt, born.hold]).toEqual([1, 1]);
+    expect(Math.hypot(born.x - eye.x, born.z - eye.z)).toBeGreaterThan(Math.hypot(eye.x, eye.z));   // 빛 뒤에서 나온다
+    let last = born;
+    for (let u = .01; u < RUSH_GAP + .5; u += .01) {
+      const { at } = seen(cls, 5, u);
+      if (at.hold > .02) expect(Math.hypot(at.x - last.x, at.y - last.y, at.z - last.z)).toBeLessThan(1.6);
+      expect(at.hold).toBeLessThanOrEqual(last.hold);
+      last = at;
+    }
+    expect([last.hold, last.melt]).toEqual([0, 0]);
+  });
+});
+
+describe('개방 화면에서 홀로 튀어나온 신수', () => {
+  it.each(CLASS_ORDER)('%s: 얼굴이 보이는 앞쪽에서 맞아 스쳐 가는 동안 멈추지 않는다', (cls) => {
+    const at = (k: number) => awakenCamera(k * SOLO_SECONDS, cls);
+    expect(at(0).ahead).toBeGreaterThan(0);
+    expect(at(.5).ahead).toBeLessThan(at(0).ahead);
     for (let k = .02; k < .98; k += .02) {
       const a = at(k), b = at(k + .02);
       expect(Math.hypot(a.ahead - b.ahead, a.right - b.right, a.up - b.up)).toBeGreaterThan(.003);
     }
-  });
-  it.each([2, 3])('%i인: 신수들이 함께 달릴 때는 낮게 올려다보고, 추적 구도로 넘어갈 때 화각과 기울기가 튀지 않는다', (count) => {
-    const cast = CLASS_ORDER.slice(0, count), run = beastCamera(count * SOLO_SECONDS + .1, cast), end = beastCamera(beastSeconds(count), cast);
-    expect(run.up).toBeLessThan(run.lookY);
-    expect(end.fov).toBeCloseTo(0);
-    expect(end.roll).toBeCloseTo(0);
+    expect(awakenPhase(.3)).toMatchObject({ solo: 0, light: 0, twist: 0 });
+    expect(awakenPhase(.3).shot).toBeCloseTo(.5);
   });
 });
 
 describe('BeastFlight: 판에서 신수가 나는 구간', () => {
   it('기술이 생기기 전 프레임부터 제 속도로 잡아 두고, 다 날면 놓는다', () => {
     const f = new BeastFlight();
-    f.start(4);
+    f.start(3);
     f.update(null, false);
     expect([f.holdsSpeed, f.skippable]).toEqual([true, false]);
     f.update(0, true);
@@ -97,7 +143,7 @@ describe('BeastFlight: 판에서 신수가 나는 구간', () => {
 
   it('열린 신수가 없는 판은 잡지 않는다', () => {
     const f = new BeastFlight();
-    f.start(4);
+    f.start(3);
     f.start(0);
     f.update(null, false);
     expect([f.holdsSpeed, f.skippable]).toEqual([false, false]);
@@ -105,14 +151,14 @@ describe('BeastFlight: 판에서 신수가 나는 구간', () => {
 
   it('신수 파일이 없어 기술만 날면 곧바로 놓는다', () => {
     const f = new BeastFlight();
-    f.start(4);
+    f.start(3);
     f.update(null, true);
     expect(f.holdsSpeed).toBe(false);
   });
 
   it('카메라가 뒤로 돌기 전에 끊기면 그 프레임만 카메라를 끊어 넘긴다', () => {
     const f = new BeastFlight();
-    f.start(4);
+    f.start(3);
     f.update(0.4, true);
     f.update(null, true);
     expect(f.cutsBack).toBe(true);

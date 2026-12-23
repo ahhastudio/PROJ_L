@@ -16,7 +16,10 @@ const attacks = unions.map(({ id, members }) => ({
 }));
 const scenes = [...stories, ...attacks, { id: 'ending', name: '마왕의 최후' } as const];
 const byId = (id: string) => document.getElementById(id)!;
-const link = (id: string, lead?: string) => '?scene=' + encodeURIComponent(id) + (lead ? '&lead=' + lead : '');
+/** 신수 레벨: 1..5(주소에 없으면 5). */
+const GUARDIAN_MAX = 5;
+let guardians = Math.min(GUARDIAN_MAX, Math.max(1, Math.round(Number(new URLSearchParams(location.search).get('guardians')) || GUARDIAN_MAX)));
+const link = (id: string, lead?: string) => '?scene=' + encodeURIComponent(id) + (lead ? '&lead=' + lead : '') + (guardians < GUARDIAN_MAX ? '&guardians=' + guardians : '');
 
 function poster(id: string, title: string, art: string, parent: string) {
   const box = document.createElement('article');
@@ -31,6 +34,9 @@ function poster(id: string, title: string, art: string, parent: string) {
 
 function library() {
   for (const s of stories) poster(s.id, s.name, s.id, 'stories');
+  const level = byId('guardian-level') as HTMLSelectElement, links: (() => void)[] = [];
+  level.value = String(guardians);
+  level.onchange = () => { guardians = Number(level.value); for (const f of links) f(); };
   for (const size of [2, 3, 4]) {
     const choices = attacks.filter(a => a.cast.length === size);
     const title = size + '인 합동기';
@@ -39,6 +45,7 @@ function library() {
       const label = document.createElement('span');
       label.textContent = choices[0].name;
       box.append(label);
+      links.push(() => { a.href = link(choices[0].id); });
       continue;
     }
     const select = document.createElement('select');
@@ -53,7 +60,8 @@ function library() {
       a.setAttribute('aria-label', title + ' 재생 · ' + select.selectedOptions[0].text);
     };
     select.onchange = sync;
-    window.addEventListener('pageshow', sync);
+    links.push(sync);
+    window.addEventListener('pageshow', () => { guardians = Number(level.value); sync(); });
     sync();
     box.append(select);
   }
@@ -89,7 +97,7 @@ async function theater(index: number, lead: string | null) {
       const { playBattle } = await import('./battle-preview');
       const kind = 'cast' in scene ? 'attack' : scene.id;
       const cast = 'cast' in scene ? (front ? [front, ...scene.cast.filter(c => c !== front)] : scene.cast) : kind === 'hire' ? CLASS_ORDER.slice(1) : CLASS_ORDER;
-      await playBattle(kind, cast, byId('game') as HTMLCanvasElement, ui, finish);
+      await playBattle(kind, cast, byId('game') as HTMLCanvasElement, ui, finish, guardians);
     }
     curtain.hidden = true;
   } catch (error) {

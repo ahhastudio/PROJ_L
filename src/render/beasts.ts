@@ -3,7 +3,10 @@ import { TIGER_GAIT, TORTOISE_GAIT, RUN_SCALE } from './guardian-gait';
 // 빛을 두르고 날아가며 나선의 자기 팔 자리로 모인다(박자는 src/beast-phase.ts). 앞은 -z.
 import * as THREE from 'three';
 import { CLASS_ORDER, type ClassId, type SpiritLevels } from '../sim/types';
-import { guardianAngle, type BeastPhase } from '../beast-phase';
+import { guardianAngle, rushEye, type BeastPhase } from '../beast-phase';
+import { RUSH_CORE, RUSH_GAP, guardianRush, rushFeet, rushScale, type Point } from '../team-rush';
+import { dressElement, makeElement, makeGate, paintGate } from './guardian-burst';
+import type { Part } from './union-fx';
 import { bakedProp } from './prop-assets';
 import { glowTexture } from './toon';
 import { makeGuardianTrail, makeSpiritMantle } from './toon-fx';
@@ -264,6 +267,7 @@ interface Beast {
   arc?: THREE.Mesh;
   trail?: THREE.Mesh;
   mantle?: ReturnType<typeof makeSpiritMantle>;
+  element?: Part;
   level: number;
   look: BeastLook; holder: THREE.Group; body: THREE.Mesh; aura: THREE.Sprite; uniforms: Record<string, THREE.IUniform>[];
 }
@@ -298,6 +302,9 @@ const SQUAD_LANE: Record<ClassId, readonly [number, number]> = {
   sword: [-10, -3], archer: [-5, -4], mage: [5, 3], priest: [10, 3],
 };
 
+/** 튀어나오는 길의 자세를 함께 달리는 자세에 섞을 때 쓰는 그릇. */
+const RUSH_TURN = new THREE.Euler(0, 0, 0, 'YXZ'), RUSH_FACE = new THREE.Quaternion(), RUSH_AT = new THREE.Vector3();
+
 /** 회오리가 시작될 때의 축 높이(m, 묶음 가운데에서). */
 const COIL_AXIS = 2.2;
 
@@ -307,6 +314,7 @@ export class BeastPack {
   private members: readonly ClassId[] = [];
   private open: readonly ClassId[] = [];
   private readonly splash = makeSplash();
+  private gate?: Part;
 
   constructor(fitSplash = false) {
     this.splash.material.uniforms.uFit.value = fitSplash;
@@ -364,7 +372,9 @@ export class BeastPack {
       if (b.arc) b.arc.visible = false;
       if (b.trail) b.trail.visible = false;
       if (b.mantle) b.mantle.visible = false;
+      if (b.element) b.element.mesh.visible = false;
     }
+    if (this.gate) this.gate.mesh.visible = false;
   }
 
   /** 몸에 붙인 획과 잔광은 성장 단계, 발사, 합체에 따라 같이 펴지고 접힌다. */
@@ -470,6 +480,66 @@ export class BeastPack {
     b.holder.rotation.z = (a - Math.PI / 2) * k;
   }
 
+  /**
+   * 둘·셋의 등장: 빛에서 튀어나와 렌즈를 덮치고 스쳐 지나, 함께 달리는 제 줄로 들어선다(길은 team-rush.ts). 줄에 선 자리와 자세는 이미 정해져 있다.
+   * i: 몇 번째로 나오는가.
+   */
+  private rush(b: Beast, cls: ClassId, i: number, seconds: number, eye: Point, floor: number, light: number): void {
+    const at = guardianRush(cls, seconds, i, eye, b.level), u = seconds - i * RUSH_GAP;
+    b.holder.visible = at !== null;
+    if (b.element) b.element.mesh.visible = at !== null && at.energy > .02;
+    if (!at) return;
+    if (at.hold > 0) {
+      RUSH_FACE.setFromEuler(RUSH_TURN.set(at.pitch, at.yaw, at.roll));
+      b.holder.position.lerp(RUSH_AT.set(at.x, Math.max(at.y, (cls === 'sword' || cls === 'priest' ? .05 - rushFeet(cls, b.level) : 1.6) - floor), at.z), at.hold);
+      b.holder.quaternion.slerp(RUSH_FACE, at.hold);
+    }
+    const s = b.body.scale.x * at.size;
+    b.body.scale.set(s, s, s * at.stretch);
+    // 웅크렸다 뻗으며 튀어나온다. 렌즈 앞에서도 멎지 않고 조금씩 움직인다.
+    const pose = FLIGHT_POSE[cls] - .4 * (1 - THREE.MathUtils.clamp(u / .42, 0, 1)) ** 2 + .1 * Math.max(0, u - .3) * at.hold;
+    for (const m of b.uniforms) {
+      m.uTime.value = pose;
+      m.uLight.value = Math.max(m.uLight.value, .9 * at.melt);
+      m.uSweep.value = THREE.MathUtils.clamp(u / .5, 0, 1);
+      m.uFlight.value = Math.max(at.energy * .8, .45);
+    }
+    // 모여들며 빛줄기로 풀릴 때 기운도 함께 걷힌다
+    if (b.element) dressElement(b.element, cls, b.level, at.energy * (1 - THREE.MathUtils.smoothstep(light, .1, .7)));
+    // 얼굴이 화면을 채우는 동안 둥근 뒤광과 획이 얼굴을 덮지 않는다
+    b.aura.material.opacity *= 1 - .8 * at.hold;
+    if (b.mantle) b.mantle.visible &&= at.hold < .02;
+    if (b.trail) b.trail.visible &&= at.hold < .02;
+  }
+
+  /** 둘·셋의 등장에 쓰는 기운과 빛을 미리 만들어 둔다: 신수가 튀어나오는 순간에 만들면 화면이 멈칫한다. */
+  prepareRush(): this {
+    for (const [cls, b] of this.beasts) {
+      b.element = makeElement(cls);
+      b.element.mesh.renderOrder = SPLASH_ORDER;
+      b.element.mesh.visible = false;
+      b.body.add(b.element.mesh);
+    }
+    this.gate = makeGate();
+    this.gate.mesh.renderOrder = SPLASH_ORDER - 1;
+    this.gate.mesh.visible = false;
+    this.group.add(this.gate.mesh);
+    return this;
+  }
+
+  /** 신수가 뚫고 나오는 빛. */
+  private openGate(seconds: number): void {
+    const i = Math.min(this.open.length - 1, Math.floor(seconds / RUSH_GAP)), k = (seconds - i * RUSH_GAP) / .62;
+    if (!this.gate) return;
+    this.gate.mesh.visible = k >= 0 && k < 1;
+    if (!this.gate.mesh.visible) return;
+    const { mesh, u } = this.gate;
+    mesh.position.set(RUSH_CORE.x, RUSH_CORE.y + 1.2, RUSH_CORE.z);
+    mesh.scale.setScalar(9.5 + .7 * (this.beasts.get(this.open[i])?.level ?? 5));
+    if (u.uSeed.value !== i + 1) { u.uSeed.value = i + 1; paintGate(this.gate, this.open[i]); }
+    u.uK.value = k;
+  }
+
   /** 그 직업의 신수(열리지 않았으면 그 빛)가 지금 있는 자리(묶음 기준). */
   at(cls: ClassId): THREE.Vector3 | undefined { return this.beasts.get(cls)?.holder.position; }
 
@@ -479,7 +549,12 @@ export class BeastPack {
     this.splash.visible = p.solo >= 0;
     if (!this.group.visible) return;
     const open = this.members.filter((c) => this.open.includes(c)), star = open[p.solo];
-    const n = this.members.length, orbit = bodyHeight !== undefined;
+    const n = this.members.length, orbit = bodyHeight !== undefined, seconds = p.rush;
+    // 카메라가 오른쪽 뒤로 돌아선다: 땅을 달리는 신수를 가까운 오른쪽에, 나는 신수를 그 위 건너편에 두면 서로 가리지 않는다.
+    const rank = (c: ClassId): number => (c === 'archer' || c === 'mage' ? 0 : 10) + this.members.indexOf(c);
+    const lanes = seconds === undefined ? this.members : [...this.members].sort((a, b) => rank(a) - rank(b));
+    const eye = seconds === undefined ? undefined : rushEye(seconds, open, 1.2);
+    if (seconds !== undefined) this.openGate(seconds);
     this.members.forEach((cls, i) => {
       const b = this.beasts.get(cls);
       if (!b) return;
@@ -496,6 +571,7 @@ export class BeastPack {
       if (b.arc) b.arc.visible = false;
       if (b.trail) b.trail.visible = false;
       if (b.mantle) b.mantle.visible = false;
+      if (b.element) b.element.mesh.visible = false;
       for (const u of b.uniforms) {
         u.uLight.value = flies ? 0 : p.light;
         u.uFlight.value = flight;
@@ -528,8 +604,9 @@ export class BeastPack {
         return;
       }
       // 속성별 빛줄기가 합체하는 나선의 자리로 모인다.
-      const gap = n > 2 ? 6.8 : 6;
-      const lift = b.look.kind === 'phoenix' ? 6.6 : b.look.kind === 'dragon' ? 5.2 : 0;
+      // 둘·셋은 바싹 붙어 달린다: 뒤로 돌아선 카메라에 모두 크게 담긴다.
+      const gap = eye ? (n > 2 ? 5 : 5.6) : n > 2 ? 6.8 : 6;
+      const lift = b.look.kind === 'phoenix' ? (eye ? 4.2 : 6.6) : b.look.kind === 'dragon' ? (eye ? 3.7 : 5.2) : 0;
       // 측면에서 주작의 날개가 청룡의 얼굴을 덮지 않게 위아래로 갈라진다.
       const pair = n < 4 && open.includes('mage') && open.includes('archer');
       const spread = pair ? (cls === 'archer' ? -1 : cls === 'mage' ? 1 : 0) : 0;
@@ -538,10 +615,10 @@ export class BeastPack {
       const bound = Math.sin(Math.PI * dash);
       const air = b.look.kind === 'dragon' || b.look.kind === 'phoenix';
       const leapY = air ? -.82 * bound : .86 * bound + flight * 1.4;
-      const side = (lane ? lane[0] * (1 - .19 * bound) : (i - (n - 1) / 2) * gap) + m.drift;
+      const side = (lane ? lane[0] * (1 - .19 * bound) : (lanes.indexOf(cls) - (n - 1) / 2) * gap) + m.drift;
       // 측면에서 가까운 신수를 앞세워 사선으로 돌아설 때도 서로 가리지 않는다.
       const stagger = pair && cls === 'sword' ? 4.5 : 0;
-      const depth = lane ? lane[1] : -1.5 - (i - (n - 1) / 2) * (n === 2 ? 6 : 4.8) + stagger;
+      const depth = lane ? lane[1] : (eye ? -3.5 : -1.5) - (i - (n - 1) / 2) * (eye ? 3.6 : n === 2 ? 6 : 4.8) + stagger;
       // 고유 합동기는 빛줄기가 몸체를 둘러싸고 돈다. 아래로 돌 때도 지면 위에 남도록 궤도를 올린다.
       const laneAngle = guardianAngle(i, n);
       const a = spin + laneAngle;
@@ -561,8 +638,9 @@ export class BeastPack {
         b.holder.rotation.z += (a - Math.PI / 2) * k;
       }
       if (lane && flies) this.coil(b, p, side, (mine ? b.look.y + lift + spread : 0) + hop + leapY, laneAngle, spin, radius, floor, air);
-      const s = p.grow * RUN_SCALE;
-      if (flies) b.body.scale.setScalar(s + ((orbit ? .5 : FLY_SCALE) - s) * k);
+      const s = p.grow * (eye ? rushScale(b.level) : RUN_SCALE);
+      // 둘·셋은 다 꼬일 때까지 큰 몸을 지킨다
+      if (flies) b.body.scale.setScalar(s + ((orbit ? .5 : FLY_SCALE) - s) * (eye ? p.twist : k));
       else b.body.scale.set(s * (1 - 0.75 * k), s * (1 - 0.75 * k), s * (1 + 0.3 * k));
       b.body.visible = mine;
       b.aura.visible = flight > 0 || p.twist < 1;
@@ -578,6 +656,7 @@ export class BeastPack {
         b.arc.visible = true;
         drawArc(b.arc, x, y + b.aura.position.y, z, p);
       }
+      if (eye && mine && k < 1) this.rush(b, cls, open.indexOf(cls), seconds!, eye, floor, k);
     });
   }
 }

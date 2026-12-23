@@ -1063,9 +1063,12 @@ export class Effects {
     return undefined;
   }
 
-  /** 눌러 둔 기술이 아직 신수를 기다리는 중인가. */
+  /** 눌러 둔 기술이 아직 신수를 기다리는 중이거나, 둘·셋의 신수가 렌즈로 덮쳐 오는 중인가. */
   private awaiting(): boolean {
-    for (const v of this.visuals.values()) if (v.fusion && v.fusion.calm > 0) return true;
+    for (const v of this.visuals.values()) {
+      if (v.fusion && v.fusion.calm > 0) return true;
+      if (v.body && v.age !== undefined && v.age < beastSeconds(v.beastList!.length)) return true;
+    }
     return false;
   }
 
