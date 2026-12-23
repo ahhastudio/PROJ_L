@@ -68,11 +68,10 @@ describe('layoutNodes', () => {
       expect(p.y + p.r).toBeLessThanOrEqual(layout.bounds.maxY);
     }
   });
-  it('모든 선행 조건을 연결한다(선풍기와 사거리에서 관통까지 두 줄)', () => {
+  it('모든 선행 조건을 한 줄씩 연결한다', () => {
     const want = GAME_DATA.nodes.reduce((s, n) => s + n.requires.length, 0);
     expect(layout.edges).toHaveLength(want);
     expect(layout.edges).toContainEqual({ from: 'item_fan', to: 'device_pierce' });
-    expect(layout.edges).toContainEqual({ from: 'device_range', to: 'device_pierce' });
     expect(layout.edges).toContainEqual({ from: 'union_power', to: 'union_power2' });
   });
 });
@@ -106,20 +105,12 @@ describe('전체 기술 미리보기', () => {
     model.select('sword_root');
     expect(model.buySelected()).toBe(true);
     expect(GAME_DATA.nodes.filter(n => canBuy(p, n.id, GAME_DATA)).map(n => n.id))
-      .toEqual(['sword_root', 'sword_edge', 'common_charge', 'common_gold', 'common_flight']);
+      .toEqual(['sword_root', 'sword_edge', 'common_charge', 'common_flight', 'common_aim', 'common_swift']);
   });
-  it('선택 경로에서 AND 조건은 모두, OR 조건은 이미 산 쪽을 따라간다', () => {
-    const p = newProgress();
-    const model = new TreeModel(GAME_DATA, p, () => {});
+  it('선택 경로는 첫 기술까지 한 줄로 이어진다', () => {
+    const model = new TreeModel(GAME_DATA, newProgress(), () => {});
     model.select('archer_spotter');
-    expect(model.route()).toContain('mage_unlock:archer_spotter');
-    expect(model.route()).toContain('archer_keep:archer_spotter');
-    model.select('common_aim');
-    expect(model.route()).toContain('common_charge:common_aim');
-    expect(model.route()).toContain('sword_edge:common_aim');
-    p.levels.sword_edge = 1;
-    expect(model.route()).not.toContain('common_charge:common_aim');
-    expect(model.route()).toContain('sword_root:sword_edge');
+    expect([...model.route()]).toEqual(['archer_keep:archer_spotter', 'archer_power:archer_keep', 'archer_unlock:archer_power', 'common_charge:archer_unlock', 'sword_root:common_charge']);
   });
   const sizes = [[940, 588], [390, 372], [580, 274]];
   const layout = layoutNodes(GAME_DATA.nodes);
@@ -161,6 +152,7 @@ describe('습격 전용 기술의 잠금', () => {
   it.each([true, false])('첫 습격 승패(%s)와 상관없이 선행 기술을 사야만 열린다', success => {
     const p = treeDemoProgress('raid');
     p.raidSeen = false;
+    p.levels.priest_long = 1;
     const model = new TreeModel(GAME_DATA, p, () => {});
     model.select('priest_lullaby');
     expect(model.detail()?.reason).toBe('Requires: Finish your first raid');
@@ -169,10 +161,10 @@ describe('습격 전용 기술의 잠금', () => {
     expect(canBuy(p, 'priest_lullaby', GAME_DATA)).toBe(true);
     expect(canBuy(p, 'priest_judgment', GAME_DATA)).toBe(false);
     for (const [ids, next] of [
-      [['sword_edge'], 'sword_swing'],
+      [['sword_edge', 'sword_draw'], 'sword_swing'],
       [['archer_power', 'archer_fletch', 'archer_through'], 'archer_ricochet'],
       [['mage_power', 'mage_radius', 'mage_chain', 'mage_split'], 'mage_scorch'],
-      [['common_calm', 'common_greed', 'house_wall'], 'item_pillow'],
+      [['common_calm', 'lazy_overtime', 'house_wall'], 'item_pillow'],
     ] as const) {
       for (const id of ids) {
         expect(canBuy(p, next, GAME_DATA), next).toBe(false);
@@ -196,11 +188,11 @@ describe('방어 물건 노드', () => {
     for (const id of ITEMS) expect(node(id).branch).toBe('item');
     expect(node('item_pillow').requires).toEqual(['house_wall']);
     for (const [i, id] of ITEMS.slice(1).entries()) expect(node(id).requires).toEqual([ITEMS[i]]);
-    // 장치 공통 강화는 베개 대포 아래 한 줄로 이어진다(관통은 선풍기도 있어야 열린다)
+    // 장치 공통 강화는 베개 대포 아래 한 줄로 이어진다(관통은 효과를 받는 선풍기에서 이어진다)
     expect(node('device_power').requires).toEqual(['item_pillow']);
     expect(node('device_speed').requires).toEqual(['device_power']);
     expect(node('device_range').requires).toEqual(['device_speed']);
-    expect(node('device_pierce').requires).toEqual(['device_range', 'item_fan']);
+    expect(node('device_pierce').requires).toEqual(['item_fan']);
     const group = [...ITEMS, ...DEVICES];
     expect(GAME_DATA.nodes.filter(n => n.branch === 'item').map(n => n.id).sort()).toEqual([...group].sort());
     // 베개 대포(갈림길) 아래로 가구 줄, 그 아래 장치 줄이 나란히 간다
@@ -211,18 +203,14 @@ describe('방어 물건 노드', () => {
     for (const id of group) expect(taken.has(node(id).pos.join(','))).toBe(false);
     expect(new Set(group.map(id => node(id).pos.join(','))).size).toBe(group.length);
   });
-  it('관통은 선풍기와 사거리 강화를 모두 산 뒤에만 구매된다', () => {
+  it('관통은 선풍기를 산 뒤에 구매된다', () => {
     const p = newProgress();
     p.raidSeen = true;
     p.gold = 1e6;
-    p.levels = { item_pillow: 1, item_clock: 1, device_power: 1, device_speed: 1 };
-    for (const [fan, range] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
-      p.levels.item_fan = fan;
-      p.levels.device_range = range;
-      const ready = !!(fan && range);
-      expect(classifyNode(node('device_pierce'), p, GAME_DATA).kind === 'locked').toBe(!ready);
-      expect(canBuy(p, 'device_pierce', GAME_DATA)).toBe(ready);
-    }
+    p.levels = { item_pillow: 1, item_clock: 1, device_power: 1, device_speed: 1, device_range: 1 };
+    expect(classifyNode(node('device_pierce'), p, GAME_DATA).kind).toBe('locked');
+    p.levels.item_fan = 1;
+    expect(canBuy(p, 'device_pierce', GAME_DATA)).toBe(true);
   });
   it('베개 대포부터 순서대로 해금되며 장치 강화도 베개 대포 구매 뒤 열린다', () => {
     const p = treeDemoProgress('raid');
@@ -253,12 +241,15 @@ describe('classifyNode', () => {
     expect(s.kind).toBe('locked');
     expect(s.missing).toEqual(['sword_root']);
   });
-  it('requires는 OR: 하나만 레벨 1이어도 잠금 해제', () => {
-    const p = newProgress(); p.levels['sword_edge'] = 1;
+  it('바로 앞 노드가 레벨 1이면 잠금 해제', () => {
+    const p = newProgress(); p.levels['sword_root'] = 1;
     expect(classifyNode(node('common_aim'), p, data).kind).toBe('too-expensive');
-    expect(classifyNode(node('common_aim'), newProgress(), data)).toMatchObject({
-      kind: 'locked', missing: ['common_charge', 'sword_edge'],
-    });
+    expect(classifyNode(node('common_aim'), newProgress(), data)).toMatchObject({ kind: 'locked', missing: ['sword_root'] });
+  });
+  it('예전 연결로 이미 산 노드는 새 앞 노드가 없어도 계속 올릴 수 있다', () => {
+    const p = newProgress(); p.levels['common_gold'] = 1; p.gold = 1e9;
+    expect(classifyNode(node('common_gold'), p, data).kind).toBe('affordable');
+    expect(canBuy(p, 'common_gold', data)).toBe(true);
   });
   it('최대 레벨이면 maxed, 가격 없음', () => {
     const p = newProgress(); p.levels['sword_root'] = 10; p.gold = 1e9;
@@ -459,7 +450,7 @@ describe('선행 규칙은 sim과 같다', () => {
     const p = newProgress();
     expect(requirementsMet(p, node('sword_root'))).toBe(true);
     expect(requirementsMet(p, node('common_aim'))).toBe(false);
-    p.levels['common_charge'] = 1;
+    p.levels['sword_root'] = 1;
     expect(requirementsMet(p, node('common_aim'))).toBe(true);
   });
   it('여러 진행 상태에서 affordable은 canBuy와 일치하고, 부족분은 항상 양수', () => {

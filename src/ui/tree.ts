@@ -98,17 +98,6 @@ export function layoutNodes(nodes: NodeDef[]): Layout {
 function mapGroup(n: NodeDef): Branch {
   return n.branch === 'lazy' ? 'common' : n.branch === 'item' ? 'house' : n.branch;
 }
-
-// 실제 선행 조건만 잇는다. 두 칸 이상 떨어져 중간에 다른 노드가 있으면 빈 통로로 돌아간다.
-const turns: Record<string, [number, number][]> = {
-  'common_greed:common_doze': [[-.55, 1.63], [.55, 1.63]],
-  'common_charge:common_aim': [[.52, -.42], [.52, -1.37], [-.55, -1.37]],
-  'common_flight:common_swift': [[-.52, -.42], [-.52, -1.37], [.55, -1.37]],
-  'archer_unlock:sword_whetstone': [[1.5, -.4], [1.5, -4.35], [-1.45, -4.35]],
-  'mage_unlock:archer_spotter': [[.5, 2.65], [2.5, 2.65]],
-  'priest_unlock:mage_hearth': [[-1.5, .55], [-1.5, 5.65]],
-};
-
 // ---------- 상태 분류 ----------
 
 export type NodeKind = 'locked' | 'too-expensive' | 'affordable' | 'maxed';
@@ -346,7 +335,7 @@ export class TreeModel {
     const visit = (id: string) => {
       const n = this.def(id);
       const bought = n.requires.filter(parent => this.progress.levels[parent]);
-      for (const parent of !n.requiresAll && bought.length ? bought : n.requires) {
+      for (const parent of bought.length ? bought : n.requires) {
         const key = parent + ':' + id;
         if (edges.has(key)) continue;
         edges.add(key);
@@ -363,7 +352,7 @@ export class TreeModel {
     let reason: string | null = null;
     if (s.kind === 'locked') {
       const conditions: string[] = [];
-      if (s.missing.length) conditions.push(s.missing.map(id => tr(this.def(id).name)).join(def.requiresAll ? ' + ' : tr(' or ')));
+      if (s.missing.length) conditions.push(s.missing.map(id => tr(this.def(id).name)).join(tr(' or ')));
       if (def.afterRaid && !this.progress.raidSeen) conditions.push(tr('Finish your first raid'));
       reason = tr('Requires: {0}', conditions.join(' + '));
     } else if (s.kind === 'too-expensive') reason = tr('{0} more gold needed', formatCost(s.shortfall));
@@ -404,11 +393,9 @@ function svg<K extends keyof SVGElementTagNameMap>(tag: K, cls = ''): SVGElement
 function inkLine(layout: Layout, from: string, to: string): SVGGElement {
   const g = svg('g');
   const a = layout.positions[from], b = layout.positions[to];
-  const bends = turns[from + ':' + to] ?? [];
-  const points = [a, ...bends.map(([x, y]) => ({ x: x * GRID, y: y * GRID })), b];
   for (const cls of ['case', 'core']) {
     const line = svg('polyline', cls);
-    line.setAttribute('points', points.map(p => p.x + ',' + p.y).join(' '));
+    line.setAttribute('points', [a, b].map(p => p.x + ',' + p.y).join(' '));
     g.append(line);
   }
   return g;
@@ -455,7 +442,7 @@ export class TreeScreen {
   private readonly panel: HTMLElement;
   private readonly buyBtn: HTMLButtonElement;
   private readonly nodes = new Map<string, NodeView>();
-  private readonly edgeEls: { from: string; to: string; line: SVGGElement; secondary: boolean }[] = [];
+  private readonly edgeEls: { from: string; to: string; line: SVGGElement }[] = [];
   private readonly faces = new Map<ClassId | 'combo' | 'item', HTMLButtonElement>();
   private glide = 0;
   private view: View = { scale: 1, tx: 0, ty: 0 };
@@ -694,13 +681,10 @@ export class TreeScreen {
       v.nameBg.setAttribute('x', String(-width / 2));
       v.price.textContent = st.cost === null || locked ? '' : formatCost(st.cost);
     }
-    for (const { from, to, line, secondary } of this.edgeEls) {
+    for (const { from, to, line } of this.edgeEls) {
       const target = this.model.def(to);
       const chosen = path.has(from + ':' + to);
-      // 멀리 떨어진 추가 조건은 해당 경로를 살펴볼 때만 펼친다.
       const open = p.levels[from] && requirementsMet(p, target);
-      const onlyRoute = open && !target.requiresAll && target.requires.every(id => id === from || !p.levels[id]);
-      line.style.display = secondary && !chosen && !onlyRoute && this.model.selected !== from ? 'none' : '';
       if (chosen) this.nodes.get(from)!.g.classList.add('route');
       line.setAttribute('class', `tree-edge ${BRANCH_CLASS[mapGroup(target)]}${open ? ' on' : ' locked'}${chosen ? ' chosen' : ''}`);
     }
@@ -797,8 +781,7 @@ export class TreeScreen {
       line.dataset.from = from;
       line.dataset.to = to;
       edges.append(line);
-      const secondary = this.model.def(to).requires.length > 1 && !!turns[from + ':' + to];
-      this.edgeEls.push({ from, to, line, secondary });
+      this.edgeEls.push({ from, to, line });
     }
     const home = svg('g', 'tree-hub');
     const disc = svg('path', 'disc'); disc.setAttribute('d', closedPath(wobbly(HUB_R, 2)));
