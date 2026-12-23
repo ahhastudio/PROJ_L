@@ -450,9 +450,13 @@ export class Party {
     h.windup = 0;
   }
 
+  /** 다 같이 노리는 것(날아오는 용). 있으면 동료들이 저마다 선 자리에서 그쪽을 보고 쏜다. */
+  prey: { x: number; y: number } | null = null;
+
   /** 마당 동료가 준비하는 동안 정한 방향으로 그대로 발사한다. */
   companionBearing(cls: ClassId): number {
     const h = this.heroes.find(hero => hero.cls === cls)!;
+    if (this.prey) return Math.atan2(this.prey.x - h.walker.x, this.prey.y - h.walker.y);
     return h.windup > 0 ? h.shotBearing : Math.atan2(h.walker.x, h.walker.y) + (Math.random() - .5) * .5;
   }
 

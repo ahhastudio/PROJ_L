@@ -35,6 +35,7 @@ const LANDMARK_PREFIX = 'landmark:';
 
 // 발사 시점의 조작만 본다. 카메라를 마당에 돌려도 직접 쏜 풀차지의 자격은 유지된다.
 function protectedTarget(m: Monster, data: GameData): boolean {
+  if (m.awake) return false;
   if (m.type === 'portal') return true;
   if (m.type === 'humanCastle') return data.relics.some(r => r.source.kind === 'castle');
   if (m.key.startsWith(LANDMARK_PREFIX)) return !!relicFrom('landmark', m.key.slice(LANDMARK_PREFIX.length), data);
@@ -79,7 +80,7 @@ export class RunSim {
   private mineHp = 0;
   /** 용과, 이 판이 시작할 때의 체력(날아오는 용은 이미 다쳐 있을 수 있다) */
   readonly dragon: Monster | undefined;
-  private readonly dragonHp: number = 0;
+  private dragonHp: number = 0;
 
   constructor(
     private readonly data: GameData,
@@ -243,11 +244,30 @@ export class RunSim {
   /** 이번 판에 상처를 입었나. */
   wounded(m: Monster): boolean { return m.hp < (m === this.dragon ? this.dragonHp : m.maxHp); }
 
-  /** 판이 도는 동안에도 용은 날아온다(없어졌으면 null). 다가오다 기술을 뛰어넘어 엇갈리지는 않는다. */
-  carryDragon(to: { wx: number; wy: number; radius: number } | null): void {
+  /** 이번 판이 용에게 준 피해(최대 체력의 몫) */
+  get dragonDamage(): number { return this.dragon ? Math.max(0, this.dragonHp - Math.max(0, this.dragon.hp)) / this.dragon.maxHp : 0; }
+  /** 마당 동료의 공격: 용에게는 제 피해의 몫만 들어간다. */
+  softenOnDragon(share: number): void {
+    const m = this.dragon;
+    if (!m) return;
+    m.maxHp /= share; m.hp /= share; this.dragonHp /= share;
+  }
+  /** 이번 판이 용을 쓰러뜨렸다. */
+  get dragonFell(): boolean { return !!this.dragon && !this.dragon.alive && this.dragonDamage > 0; }
+
+  /**
+   * 판이 도는 동안에도 용은 날아온다(다른 공격이 먼저 잡았으면 null). 다가오다 기술을 뛰어넘어 엇갈리지는 않는다.
+   * hp: 함께 날고 있는 공격들의 피해까지 뺀, 지금 남은 체력의 몫
+   */
+  carryDragon(to: { wx: number; wy: number; radius: number } | null, hp?: number): void {
     const m = this.dragon;
     if (!m?.alive) return;
-    if (!to) { m.alive = false; return; }
+    if (!to) { m.alive = false; this.dragonHp = m.hp; return; }
+    if (hp !== undefined) {
+      const own = this.dragonHp - m.hp;
+      m.hp = Math.max(.001, hp) * m.maxHp;
+      this.dragonHp = m.hp + own;
+    }
     const { ox, oy, bearing } = this.launch, l = toLocal(to.wx, to.wy, ox, oy, bearing);
     let d = l.d;
     for (const p of this.projectiles) if (p.alive && p.d < m.d) d = Math.max(d, p.d + .01);
@@ -290,7 +310,7 @@ export class RunSim {
         .filter((m) => !m.alive && m.key.startsWith(LANDMARK_PREFIX))
         .map((m) => m.key.slice(LANDMARK_PREFIX.length)),
       wonders,
-      dragonLoss: this.dragon && this.wounded(this.dragon) ? (this.dragonHp - Math.max(0, this.dragon.hp)) / this.dragon.maxHp : undefined,
+      dragonLoss: this.dragonDamage || undefined,
       castle: castle && !castle.alive ? 'fallen' : this.ward && 'hit',
       ward: this.ward,
     };

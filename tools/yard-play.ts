@@ -15,7 +15,7 @@ import { ownedInstances } from '../src/sim/instances';
 import { timeScale } from '../src/sim/pacing';
 import { Population } from '../src/sim/population';
 import {
-  applyDragonFire, applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, nodeCost, raidReady, tickRaid,
+  applyDragonFire, applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, nodeCost, raidReady, tickRaid, woundDragon,
 } from '../src/sim/progress';
 import { RaidSim } from '../src/sim/raid';
 import { REGIONS, playerLevel } from '../src/sim/regions';
@@ -34,7 +34,7 @@ const LINGER_SECONDS = 1.3;
 const MAX_STEPS_PER_FRAME = 480;
 /** 본편 game.ts와 같다: 동료 공격은 동시에 여섯 판까지, 보통 몬스터·손님만 맞힌다. */
 const MAX_COMPANION_RUNS = 6;
-const ordinaryTarget = (m: Monster): boolean => !m.key.startsWith('landmark:') && !m.key.startsWith('wonder:')
+const ordinaryTarget = (m: Monster): boolean => !!m.awake || !m.key.startsWith('landmark:') && !m.key.startsWith('wonder:')
   && m.type !== 'demonLord' && m.type !== 'humanCastle' && m.type !== 'portal';
 /** 동료가 서성이는 마당 안 반지름(m). 화면이 없으니 이 원 위 아무 데서나 바깥으로 쏜다고 본다. */
 const COMPANION_RING = 6;
@@ -121,6 +121,8 @@ export class YardPlay {
   private flying: Flying[] = [];
   /** 추적하는 판(풀차지·합동기). 날아오는 용의 자리를 알려 주는 데 쓴다. */
   private tracked: RunSim | null = null;
+  /** 컷 연출과 마무리 동안 용은 기다려 준다. */
+  private dragonHeld = false;
   /** 동료 공격(본편 companionRuns): 처치 골드만 받고 정산(최고 기록·구역)은 없다. */
   private companionRuns: { sim: RunSim; stepper: FixedStepper; realElapsed: number; stats: PartyStats }[] = [];
   /** 동료의 서 있는 자리·방향. 플레이어 입력용 난수와 섞이지 않게 따로 둔다. */
@@ -181,6 +183,7 @@ export class YardPlay {
     this.visitors.onAttack(launch.ox, launch.oy, launch.bearing);
     const taken = this.flying.flatMap((x) => x.sim.result().landmarksKilled);
     const progress = { ...this.p, landmarksDone: [...this.p.landmarksDone, ...taken] };
+    if ([...this.flying, ...this.companionRuns].some((x) => x.sim.dragonFell)) { progress.wondersDone = [...progress.wondersDone, 'dragon']; delete progress.dragon; }
     const reach = 220;
     const half = shotCorridorHalf(this.data, stats, members);
     const load = (from: number, until: number) => {
@@ -242,6 +245,7 @@ export class YardPlay {
 
   private launchFromYard(launch: Launch): void {
     const stats = this.stats;
+    if (launch.auto && this.p.dragon) { const at = dragonAt(this.p.dragon, this.data); launch = { ...launch, bearing: Math.atan2(at.wx - launch.ox, at.wy - launch.oy), pitch: 0 }; }
     const sim = this.worldRun(launch, stats, []);
     this.flying.push({ sim, stepper: new FixedStepper(1 / this.data.balance.simHz, MAX_STEPS_PER_FRAME), auto: !!launch.auto, realElapsed: 0, linger: 0, launch, stats });
   }
@@ -249,10 +253,12 @@ export class YardPlay {
   /** 본편 companionAttack: 동료가 자동 발사와 같은 차지로 한 방을 날리고, 골드는 동료 몫(idle.rate)만 받는다. */
   private companionAttack(cls: ClassId): void {
     if (this.companionRuns.length >= MAX_COMPANION_RUNS) return;
-    const bearing = this.companionRng.range(-Math.PI, Math.PI);
+    const wild = this.companionRng.range(-Math.PI, Math.PI), prey = this.p.dragon ? dragonAt(this.p.dragon, this.data) : null;
+    const bearing = prey ? Math.atan2(prey.wx, prey.wy) : wild;
     const stats: PartyStats = { ...this.stats, main: cls, goldMult: this.stats.goldMult * this.data.balance.idle.rate };
     const launch: Launch = { auto: true, ox: COMPANION_RING * Math.sin(bearing), oy: COMPANION_RING * Math.cos(bearing), bearing, chargeRatio: this.stats.autoCharge ?? AUTO_FIRE_RATIO, pitch: 0 };
     const sim = this.worldRun(launch, stats, [], ordinaryTarget);
+    sim.softenOnDragon(this.data.balance.dragon.ally);
     this.companionRuns.push({ sim, stepper: new FixedStepper(1 / this.data.balance.simHz, MAX_STEPS_PER_FRAME), realElapsed: 0, stats });
   }
 
@@ -260,7 +266,7 @@ export class YardPlay {
     for (const x of [...this.companionRuns]) {
       const sim = x.sim;
       x.realElapsed += dt;
-      if (sim.finished) { this.companionRuns = this.companionRuns.filter((y) => y !== x); continue; }
+      if (sim.finished) { this.companionRuns = this.companionRuns.filter((y) => y !== x); woundDragon(this.p, sim.dragonDamage, sim.dragonFell); continue; }
       const scale = timeScale(sim.leadDistance(), x.stats.flightSpeed, x.realElapsed, this.data.balance);
       const n = x.stepper.advance(dt, scale);
       for (let i = 0; i < n && !sim.finished; i++) for (const e of sim.step(x.stepper.step)) {
@@ -303,6 +309,7 @@ export class YardPlay {
     let real = 0, linger = 0;
     this.companions.wake();
     for (;;) {
+      this.dragonHeld = real < wait + STRIKE_AT || sim.finished;
       const step = this.tick(dt, 'run');
       real += step;
       if (real < wait + STRIKE_AT) continue;
@@ -316,6 +323,7 @@ export class YardPlay {
       if (linger >= LINGER_SECONDS) break;
     }
     this.tracked = null;
+    this.dragonHeld = false;
     this.settle(sim, launch, true);
   }
 
@@ -340,9 +348,12 @@ export class YardPlay {
   private dragonFrame(dt: number): void {
     const p = this.p;
     if (!p.dragon) return;
-    tickDragon(p, dt, this.data);
-    const spot = dragonAt(p.dragon, this.data);
-    for (const sim of [...this.flying.map((x) => x.sim), ...(this.tracked ? [this.tracked] : [])]) sim.carryDragon(spot);
+    if (!this.dragonHeld) tickDragon(p, dt, this.data);
+    const spot = dragonAt(p.dragon, this.data), sims = [...this.flying, ...this.companionRuns].map((x) => x.sim);
+    if (this.tracked) sims.push(this.tracked);
+    const fell = sims.some((sim) => sim.dragonFell), hp = sims.reduce((left, sim) => left - sim.dragonDamage, p.dragon.hp);
+    for (const sim of sims) if (!sim.dragonFell) sim.carryDragon(fell ? null : spot, hp);
+    this.companions.wake();
     if (this.tracked || this.flying.length || !dragonArrived(p, this.data)) return;
     applyDragonFire(p, unlockedClasses(p, this.data), this.data, new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)));
     this.log('dragonFire');

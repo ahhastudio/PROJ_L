@@ -4,23 +4,28 @@ import * as THREE from 'three';
 import type { DragonSpot } from '../sim/dragon';
 import { GAME_DATA } from '../sim/data';
 import { ASLEEP, CRUISE, DragonModel, WINGSPAN, type DragonPose } from './dragon-model';
+import { DragonHit, skyBound } from './dragon-hit';
 import { makeSmoke } from './ending/blaze';
 import type { Stage } from './scene';
 import { addOutline, toonMaterial } from './toon';
+import type { FxColors } from './toon-fx';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const HOME = GAME_DATA.wonders.find(w => w.id === 'dragon')!, FAR = Math.hypot(HOME.x, HOME.y), { hover: HOVER } = GAME_DATA.balance.dragon;
 /** 둥지의 땅 높이(m). wonders.ts의 봉우리 위와 같다. */
 export const NEST = 281;
-/** 둥지와 하늘에서의 반쪽 날개 길이(m), 집 앞에서의 길이(m) */
-const GREAT = 560, NEAR = 24;
-/** 집에서 r m 떨어진 용의 반쪽 날개 길이. 멀리서는 제 크기로 다가오고, 가까워지면 집을 삼키지 않을 만큼만 커 보인다. */
-export function dragonSpan(r: number): number {
-  const k = clamp((r - HOVER) / 1900, 0, 1);
-  return lerp(NEAR, GREAT, Math.pow(k, .82));
+/** 둥지에서의 반쪽 날개 길이(m) */
+const GREAT = 560;
+/** 집에서 r m 떨어진 용의 반쪽 날개 길이. 오는 내내 높은 하늘에 작게 보이다가, 집 앞으로 내려오는 막판에야 부쩍 커진다. */
+export function dragonSpan(r: number): number { return GREAT * Math.pow(clamp(r, HOVER, FAR) / FAR, .65); }
+/** 집 앞에서의 반쪽 날개 길이(m) */
+const NEAR = dragonSpan(HOVER);
+/** 둥지를 박차고 제 높이까지 솟는 거리(m)와 집에서 올려다보는 기울기(집 앞, 하늘) */
+const CLIMB = 2600, STOOP = .22, SOAR = .275;
+/** 나는 높이(m): 둥지에서 솟구쳐 까마득한 하늘에서 집으로 비스듬히 내려온다 */
+export function dragonHeight(r: number): number {
+  return lerp(NEST + .6 * GREAT, r * lerp(STOOP, SOAR, smoothstep(r, HOVER, 800)), smoothstep(FAR - r, 0, CLIMB));
 }
-/** 나는 높이(m) */
-export function dragonHeight(r: number): number { return dragonSpan(r) * .62 + (r - HOVER) * .03; }
 
 /** 쓰러져 사라질 때까지(초) */
 export const FALL_SECONDS = 2.9;
@@ -37,6 +42,8 @@ export class DragonView {
   span = GREAT;
   /** 맞부딪치러 내려오는 정도 0..1. 게임이 프레임마다 정한다. */
   meet = 0;
+  /** 카메라가 따라가는 공격이 용에게 가는 중: 높은 하늘에서 내려와 맞선다. 게임이 프레임마다 정한다. */
+  low = false;
   private readonly pose: DragonPose = { ...CRUISE, ...ASLEEP };
   private readonly want = new THREE.Vector3();
   private readonly from = new THREE.Vector3();
@@ -53,29 +60,22 @@ export class DragonView {
   private clock = 0;
   /** 이 상태에 머문 시간(초) */
   private age = 0;
+  /** 마지막으로 맞은 뒤 흐른 시간(초), 그 세기(약한 한 발 .4 … 풀차지 1)와 움찔하는 길이 */
   private hurt = 9;
+  private jolt = 1;
+  private get hurtFor(): number { return .45 + .8 * Math.min(1, this.jolt); }
+  private readonly hit: DragonHit;
   private dive = 0;
+  private lowness = 0;
 
   constructor(stage: Stage) {
     const coins = new THREE.InstancedMesh(new THREE.CylinderGeometry(.5, .5, .16, 9), toonMaterial(0xffc02a), 44);
     addOutline(coins, .06);
-    this.gold = this.scatter(stage, coins);
-    this.puffs = this.scatter(stage, makeSmoke(40, [0xfff4e0, 0xf0dcc4, 0xe2cbb8]));
-    stage.origin.add(this.model.group);
+    this.gold = skyBound(coins);
+    this.puffs = skyBound(makeSmoke(40, [0xfff4e0, 0xf0dcc4, 0xe2cbb8]));
+    stage.origin.add(this.model.group, this.gold, this.puffs);
+    this.hit = new DragonHit(stage.origin);
     this.sleep();
-  }
-
-  private scatter(stage: Stage, m: THREE.InstancedMesh): THREE.InstancedMesh {
-    m.frustumCulled = m.castShadow = m.visible = false;
-    // 수백 미터 크기라 안개에 묻히지 않게 한다
-    (m.material as THREE.MeshToonMaterial).fog = false;
-    const line = m.children.at(-1) as THREE.Mesh, own = (line.material as THREE.Material).clone() as THREE.MeshBasicMaterial;
-    own.onBeforeCompile = (line.material as THREE.Material).onBeforeCompile;
-    own.customProgramCacheKey = (line.material as THREE.Material).customProgramCacheKey;
-    own.fog = false;
-    line.material = own;
-    stage.origin.add(m);
-    return m;
   }
 
   private to(mode: Mode): void { this.mode = mode; this.age = 0; this.from.copy(this.at); }
@@ -83,19 +83,23 @@ export class DragonView {
   /** 둥지에 웅크려 잔다. */
   sleep(): void {
     this.to('asleep');
-    this.spot = null; this.hurt = 9; this.meet = this.dive = 0;
+    this.spot = null; this.hurt = 9; this.meet = this.dive = this.lowness = 0; this.low = false;
     Object.assign(this.pose, CRUISE, ASLEEP, { t: this.clock });
     this.model.haze.value = .45;
     this.model.group.visible = true;
     this.gold.visible = this.puffs.visible = false;
+    this.calm();
     this.settle();
   }
 
+  /** 맞은 자국을 걷는다. */
+  private calm(): void { this.hit.clear(); this.model.flash(0); }
+
   /** 잡혔거나 다른 곳에 있다. */
-  vanish(): void { this.to('gone'); this.spot = null; this.model.group.visible = this.gold.visible = this.puffs.visible = false; }
+  vanish(): void { this.to('gone'); this.calm(); this.spot = null; this.model.group.visible = this.gold.visible = this.puffs.visible = false; }
 
   /** 자다가 맞았다: 화들짝 놀라 일어나 울부짖는다. */
-  wake(): void { if (this.mode === 'asleep') { this.to('waking'); this.hurt = 0; } }
+  wake(): void { if (this.mode === 'asleep') { this.to('waking'); this.hurt = 0; this.jolt = 1; } }
 
   /** 날아오는 자리를 알려 준다. 처음 불리면(저장을 이어 할 때) 바로 그 자리에 있다. */
   fly(spot: DragonSpot): void {
@@ -108,8 +112,22 @@ export class DragonView {
     if (fresh) { this.age = 9; Object.assign(this.pose, CRUISE); this.settle(); }
   }
 
+  /** 방금 맞아 아직 울부짖는 중인가 */
+  get sore(): boolean { return this.hurt < 1.4; }
+
+  /** 맞은 자리가 쏜 영웅의 색으로 터진다. 약한 공격이 이어져도 큰 움찔거림을 끊지 않는다. */
+  struck(colors: FxColors, force: number, chased = false): void {
+    if (this.mode === 'gone' || this.mode === 'staged') return;
+    const S = this.span, len = Math.hypot(this.at.x, this.at.z) || 1;
+    // 공격은 집 쪽에서 온다: 앞가슴과 턱 사이
+    this.v.set(-this.at.x / len, 0, -this.at.z / len);
+    this.s.copy(this.at).addScaledVector(this.v, S * .3); this.s.y += S * .02;
+    this.hit.strike(this.s, S, this.v, colors, force, chased);
+    if (this.hurt > .5 || force >= this.jolt) { this.hurt = 0; this.jolt = force; }
+  }
+
   /** 맞았지만 버틴다. */
-  flinch(): void { if (this.mode === 'flying') this.hurt = 0; else this.wake(); }
+  flinch(): void { if (this.mode !== 'flying') this.wake(); }
 
   /** 쓰러진다: 빙글 돌며 떨어져 땅에 처박히고, 금화를 흩뿌리며 사라진다. */
   fall(): void { if (this.mode !== 'falling' && this.mode !== 'gone') { this.to('falling'); this.model.group.visible = true; } }
@@ -117,8 +135,13 @@ export class DragonView {
   /** 발밑 땅의 높이: 둥지 위에서는 산꼭대기다. */
   get base(): number { return Math.hypot(this.at.x - HOME.x, this.at.z + HOME.y) < 700 ? NEST : 0; }
 
+  /** (x, y)에서 날아오는 용을 올려다보는 기울기. 하늘에 없으면 0 */
+  rise(x: number, y: number): number {
+    return this.mode === 'flying' ? Math.max(0, this.at.y) / Math.max(40, Math.hypot(this.at.x - x, this.at.z + y)) : 0;
+  }
+
   /** 별도 장면(dragon-raze.ts)이 몸을 직접 움직인다. */
-  stage(): void { this.to('staged'); this.model.group.visible = true; }
+  stage(): void { this.to('staged'); this.calm(); this.model.group.visible = true; }
 
   /** 화면 밖 계산 없이 지금 목표 자리로 옮긴다. */
   private settle(): void { this.aim(0); this.at.copy(this.want); this.place(); }
@@ -134,10 +157,11 @@ export class DragonView {
     }
     const { wx, wy, r } = this.spot, t = this.clock, S = this.span = dragonSpan(r), near = smoothstep(r, HOVER, HOVER + 500);
     this.dive += (this.meet - this.dive) * (1 - Math.exp(-7 * dt));
-    const d = this.dive, back = (d * .42 + Math.max(0, 1 - Math.abs(this.hurt - .45) / .55) * .16) * S;
+    this.lowness += ((this.low ? 1 : 0) - this.lowness) * (1 - Math.exp(-2.2 * dt));
+    const d = this.dive, back = (d * .42 + Math.max(0, 1 - Math.abs(this.hurt - .3) / (this.hurt < .3 ? .3 : .7)) * .2 * this.jolt) * S;
     // 좌우로 크게 흔들며 온다. 맞부딪칠 때는 똑바로 내려온다
-    const sway = Math.sin(t * .43) * S * .30 * near * (1 - d), ux = wx / r, uy = wy / r;
-    this.want.set(wx + ux * back + uy * sway, lerp(dragonHeight(r) + Math.sin(t * .8) * S * .05, u * .42, d), -(wy + uy * back - ux * sway));
+    const sway = Math.sin(t * .43) * S * .45 * near * (1 - d), ux = wx / r, uy = wy / r;
+    this.want.set(wx + ux * back + uy * sway, lerp(lerp(dragonHeight(r), S * .7, this.lowness) + Math.sin(t * .8) * S * .05, u * .42, d), -(wy + uy * back - ux * sway));
     this.yaw = Math.PI / 2;
   }
 
@@ -148,6 +172,9 @@ export class DragonView {
     // 맞부딪칠 때는 머리부터 내리꽂아 턱이 공격 높이까지 온다
     g.rotation.set(this.mode === 'flying' ? .5 * this.dive : 0, heading - Math.PI / 2 + this.yaw, 0, 'YXZ');
     g.scale.setScalar(this.span / WINGSPAN);
+    // 맞는 순간 몸이 파르르 떨린다
+    const buzz = this.hurt < .5 ? this.span * .035 * this.jolt * (1 - this.hurt / .5) ** 2 : 0;
+    if (buzz) { g.position.x += buzz * Math.sin(this.hurt * 83); g.position.y += buzz * .7 * Math.cos(this.hurt * 71); }
   }
 
   update(t: number): void {
@@ -155,6 +182,9 @@ export class DragonView {
     this.last = t;
     if (this.mode === 'gone' || this.mode === 'staged') return;
     this.clock += dt; this.age += dt; this.hurt += dt;
+    this.hit.update(dt);
+    // 두 번 하얗게 번쩍인다
+    this.model.flash(this.hurt < .07 ? 1 : this.hurt > .13 && this.hurt < .19 ? .55 : 0);
     const p = this.pose, a = this.age;
     p.t = this.clock;
     if (this.mode === 'falling') { this.tumble(dt); return; }
@@ -171,8 +201,9 @@ export class DragonView {
       to.upright = Math.max(.16, .85 * home) * (1 - d); to.nod = .12 + .28 * home * (1 - d); to.power = lerp(1, .55, d);
       to.rear = -.95 * d; to.jaw = Math.max(.1, d); to.glow = d * .8;
       to.roll = Math.cos(this.clock * .43) * -.2 * (1 - home) * (1 - d);
-      if (this.hurt < 1.25) { eyes = 'wince'; to.upright = 1; to.rear = .8; to.jaw = .9; to.nod = -.1; to.glow = 0; to.roll = Math.sin(this.hurt * 15) * .16 * (1.25 - this.hurt); }
-      p.beat += dt * clamp(1.05 * (NEAR / S) ** .28, .4, 1.05) * (this.hurt < 1.25 ? 1.7 : 1);
+      const sting = this.hurt < this.hurtFor, k = Math.min(1, this.jolt);
+      if (sting) { eyes = 'wince'; to.upright = lerp(to.upright, 1, k); to.rear = .3 + .5 * k; to.jaw = .5 + .4 * k; to.nod = -.1; to.glow = 0; to.roll = Math.sin(this.hurt * 15) * .16 * (this.hurtFor - this.hurt); }
+      p.beat += dt * clamp(1.05 * (NEAR / S) ** .28, .4, 1.05) * (sting ? 1.7 : 1);
     }
     for (const k of Object.keys(RATE) as Numbers[]) p[k] += (to[k] - p[k]) * (1 - Math.exp(-RATE[k] * dt));
     p.eyes = eyes;
