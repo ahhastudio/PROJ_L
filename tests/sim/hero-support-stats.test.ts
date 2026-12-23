@@ -60,9 +60,5 @@ describe('영웅 지원 노드 능력치', () => {
     }
     for (const id of ['sword_whetstone', 'archer_spotter', 'mage_hearth', 'priest_edge']) expect(node(id), id).toMatchObject({ maxLevel: 10, baseCost: 2000, costGrowth: 2.4 });
     for (const id of ['sword_warcry', 'archer_eagle_call', 'mage_kindling', 'priest_group']) expect(node(id), id).toMatchObject({ maxLevel: 10, baseCost: 5000, costGrowth: 2.5 });
-    expect(node('sword_whetstone').requiresAll).toBe(true);
-    expect(node('archer_spotter').requiresAll).toBe(true);
-    expect(node('mage_hearth').requiresAll).toBe(true);
-    expect(node('mage_hearth').requires).toEqual(['mage_burn', 'priest_unlock']);
   });
 });

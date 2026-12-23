@@ -186,8 +186,6 @@ export interface NodeDef {
   id: string; name: string; desc: string; branch: Branch; pos: [number, number];
   /** 선행 조건과 별개로 첫 습격을 치러야 열린다. */
   afterRaid?: boolean;
-  /** 참이면 requires가 모두 레벨 1 이상이어야 한다 */
-  requiresAll?: boolean;
   requires: string[];          // 이 중 하나라도 레벨 1 이상이면 충족. 빈 배열이면 선행 기술 없음
   /** 첫 레벨부터 순서대로 적용할 고정 가격. 이후에는 원래 레벨의 가격 공식을 따른다. */
   earlyCosts?: number[];

@@ -19,7 +19,9 @@ describe('nodes.json 구조', () => {
     for (const n of nodes) expect(n.maxLevel, n.id).toBeLessThanOrEqual(10);
     for (const n of nodes.filter(k => k.id.endsWith('_ii'))) {
       const first = byId.get(n.id.slice(0, -3))!;
-      expect(n.requires).toEqual([first.id]);
+      const path: string[] = [];
+      for (let id = n.requires[0]; id; id = byId.get(id)!.requires[0]) path.push(id);
+      expect(path, n.id).toContain(first.id);
       expect(n.effects).toEqual(first.effects);
       expect(n.costGrowth).toBe(first.costGrowth);
       expect(n.baseCost).toBeCloseTo(first.baseCost * first.costGrowth ** first.maxLevel, 6);
@@ -40,6 +42,27 @@ describe('nodes.json 구조', () => {
     expect(roots.length).toBe(1);
     expect(roots[0].effects.map((e) => e.stat)).toEqual(['sword.power']);
     expect(roots[0].pos).toEqual([0, -1]);
+  });
+
+  it('조건은 노드마다 하나이고, 이어진 선은 곧고 짧으며 다른 노드(집 포함)를 지나거나 서로 엇갈리지 않는다', () => {
+    const links = nodes.filter((n) => n.id !== 'sword_root').map((n) => {
+      expect(n.requires, n.id).toHaveLength(1);
+      return { id: `${n.requires[0]}->${n.id}`, ends: [n.requires[0], n.id], a: byId.get(n.requires[0])!.pos, b: n.pos };
+    });
+    const side = (o: readonly number[], a: readonly number[], b: readonly number[]) => Math.sign((a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]));
+    for (const { id, ends, a, b } of links) {
+      const dx = b[0] - a[0], dy = b[1] - a[1], long = Math.hypot(dx, dy);
+      // 바로 옆이나 대각선 옆. 빈칸 하나를 곧게 건너는 것까지만 허용한다
+      expect(long < 1.5 || (long === 2 && (!dx || !dy)), id).toBe(true);
+      for (const at of [[0, 0], ...nodes.filter((n) => !ends.includes(n.id)).map((n) => n.pos)]) {
+        const t = Math.max(0, Math.min(1, ((at[0] - a[0]) * dx + (at[1] - a[1]) * dy) / long ** 2));
+        expect(Math.hypot(at[0] - a[0] - t * dx, at[1] - a[1] - t * dy), `${id} ~ ${at}`).toBeGreaterThan(0.7);
+      }
+    }
+    links.forEach((p, i) => links.slice(0, i).forEach((q) => {
+      const crossed = side(p.a, p.b, q.a) * side(p.a, p.b, q.b) < 0 && side(q.a, q.b, p.a) * side(q.a, q.b, p.b) < 0;
+      expect(crossed, `${p.id} x ${q.id}`).toBe(false);
+    }));
   });
 
   it('뿌리에서 requires를 따라 모든 노드에 도달할 수 있다', () => {

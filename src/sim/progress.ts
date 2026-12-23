@@ -32,11 +32,12 @@ export function nodePrice(p: Progress, def: NodeDef, data: GameData): number {
   return k === 1 ? base : Math.floor(base * k);
 }
 
-/** 선행 조건: requires가 비었거나, 그중 하나라도 레벨 1 이상(OR). requiresAll이면 모두. */
+/** 선행 조건: requires가 비었거나, 그중 하나라도 레벨 1 이상(OR). 이미 산 노드는 연결이 바뀌어도 다시 잠기지 않는다. */
 export function requirementsMet(p: Progress, def: NodeDef): boolean {
   const has = (r: string): boolean => (p.levels[r] ?? 0) >= 1;
+  if (has(def.id)) return true;
   if (def.afterRaid && !p.raidSeen) return false;
-  return def.requires.length === 0 || (def.requiresAll ? def.requires.every(has) : def.requires.some(has));
+  return def.requires.length === 0 || def.requires.some(has);
 }
 
 export function canBuy(p: Progress, nodeId: string, data: GameData): boolean {
