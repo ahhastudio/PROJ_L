@@ -716,7 +716,7 @@ export class Effects {
       const path = p.x;
       const advance = Math.max(0, p.d - v.lastD);
       if (p.cls === 'archer') {
-        const offset = arrowStroke(v, p, this.flightSpeed, this.tracking, this.arrowSpan, this.clock);
+        const offset = arrowStroke(v, p, this.flightSpeed, this.tracking, this.arrowSpan, this.clock, drawn);
         ox += Math.cos(p.bearing) * offset;
         oy -= Math.sin(p.bearing) * offset;
         // 마당에서는 바로 등 뒤에서 낮게 보므로 몸이 보이도록 촉을 살짝 든다
