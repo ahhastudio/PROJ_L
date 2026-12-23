@@ -979,6 +979,7 @@ export class Game {
     this.houseGoals = goals;
     const found = syncJournal(this.progress, this.data);
     if (found.length) this.hud.relic(found[found.length - 1]);
+    this.sounds.relics(found);
     this.worldSaveTimer = 0;
     this.progress.population = this.population.save(this.visitors.guests.map(g => g.monster), this.visitors.saveTroops());
     saveProgress(this.kv, this.progress);
@@ -1918,7 +1919,7 @@ export class Game {
       const def = this.data.landmarks.find((l) => l.id === m.key.slice(LANDMARK_PREFIX.length));
       if (def) {
         r.landmarks.push(def.name);
-        this.hud.goldBurst(e.gold, this.landmarkLabel(def));
+        this.landmarkFound(def, e.gold);
       }
     }
   }
@@ -2221,7 +2222,7 @@ export class Game {
     if (!m) return;
     if (m.type === 'humanCastle') { this.world.setHumanCollapse(1); this.hud.goldBurst(e.gold, 'Human Castle Taken!'); }
     const def = m.key.startsWith(LANDMARK_PREFIX) ? this.data.landmarks.find((l) => l.id === m.key.slice(LANDMARK_PREFIX.length)) : undefined;
-    if (def) this.hud.goldBurst(e.gold, this.landmarkLabel(def));
+    if (def) this.landmarkFound(def, e.gold);
   }
 
   /** 추적하지 않는 공격이 끝났다. 마당에 있을 때까지 기다려야 하면 false. */
@@ -3009,6 +3010,7 @@ export class Game {
     delete this.progress.codexSeen;
     delete this.progress.codexRead;
     delete this.progress.codexOrder;
+    this.sounds.forgetRelics();
     this.clearLock();
     Object.assign(this.progress, fresh);
     if (this.opts.fullTest) this.prepareFullTest();
@@ -3079,6 +3081,13 @@ export class Game {
       house: r.sim.house, fence: r.sim.fence, nearest: r.info,
     } : undefined);
     this.drawMap();
+  }
+
+  /** 중간보스·상자를 해냈다. 유물은 판이 끝나야 저장되지만 이름이 뜨는 지금 울린다. */
+  private landmarkFound(def: LandmarkDef, gold: number): void {
+    this.hud.goldBurst(gold, this.landmarkLabel(def));
+    const relic = relicFrom('landmark', def.id, this.data);
+    if (relic) this.sounds.relics([relic]);
   }
 
   /** 중간보스·상자를 해냈을 때 뜨는 글: 유물이 걸려 있으면 유물 이름 */

@@ -31,6 +31,8 @@ type Part = Voice & { track: Track; started: number; crowd?: Voice };
 
 export class Music {
   private readonly output: GainNode;
+  /** 음량 설정과 따로 두어, 잠깐 낮춘 사이에 장면이 바뀌어도 서로 덮어쓰지 않는다. */
+  private readonly dip: GainNode;
   private readonly buffers = new Map<MusicFile, AudioBuffer>();
   private active?: Part;
   private scene?: MusicScene;
@@ -40,11 +42,22 @@ export class Music {
   constructor(private readonly ctx: BaseAudioContext, volume: number) {
     this.output = ctx.createGain();
     this.output.gain.value = volume;
-    this.output.connect(ctx.destination);
+    this.dip = ctx.createGain();
+    this.dip.gain.value = 1;
+    this.output.connect(this.dip);
+    this.dip.connect(ctx.destination);
   }
 
   setVolume(volume: number): void {
     this.output.gain.setTargetAtTime(volume, this.ctx.currentTime, .012);
+  }
+
+  /** 짧은 축하 소리가 들리도록 seconds초 동안 음악을 낮췄다가 되돌린다. */
+  duck(seconds: number): void {
+    const now = this.ctx.currentTime, { gain } = this.dip;
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(.4, now, .05);
+    gain.setTargetAtTime(1, now + seconds, .35);
   }
 
   load(file: MusicFile, buffer: AudioBuffer): void {
