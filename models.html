@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Lazy Hero · Triangle counts</title>
+  <link rel="stylesheet" href="./src/model-gallery.css">
+</head>
+<body>
+  <main>
+    <canvas id="stage" aria-label="Original and optimized 3D model side by side. Drag to turn both"></canvas>
+    <section class="side before"><h2>Original</h2><strong id="before">–</strong><span>triangles</span></section>
+    <section class="side after"><h2>Optimized</h2><strong id="after">–</strong><span>triangles</span><em id="saved"></em></section>
+    <p id="status" role="status">Loading models</p>
+    <form id="tools">
+      <fieldset><legend>Optimized level</legend>
+        <label><input type="radio" name="level" value="medium" checked><span>Medium</span></label>
+        <label><input type="radio" name="level" value="far"><span>Far</span></label>
+      </fieldset>
+      <fieldset><legend>Distance</legend>
+        <label><input type="radio" name="away" value="0" checked><span>Close up</span></label>
+        <label><input type="radio" name="away" value="15"><span>15 m</span></label>
+        <label><input type="radio" name="away" value="40"><span>40 m</span></label>
+        <label><input type="radio" name="away" value="100"><span>100 m</span></label>
+      </fieldset>
+      <fieldset><legend>View</legend>
+        <label><input type="checkbox" name="wire"><span>Show triangles</span></label>
+        <label><input type="checkbox" name="walk"><span>Walk</span></label>
+      </fieldset>
+    </form>
+  </main>
+  <aside>
+    <h1>Triangle counts</h1>
+    <p id="crowd"></p>
+    <ul id="list"></ul>
+    <p id="note">Counts cover the model itself, without the ink outline drawn around it.</p>
+  </aside>
+  <script type="module" src="./src/model-gallery.ts"></script>
+</body>
+</html>
