@@ -11,6 +11,7 @@ import {
 import { Population } from '../src/sim/population';
 import { RaidSim } from '../src/sim/raid';
 import { REGIONS, playerLevel } from '../src/sim/regions';
+import { Frenzy, type BoxHit } from '../src/sim/buff-box';
 import { AUTO_FIRE_DELAY, AUTO_FIRE_RATIO } from '../src/game-flow';
 import { Rng } from '../src/sim/rng';
 import { RunSim, shotCorridorHalf } from '../src/sim/run';
@@ -70,6 +71,8 @@ export interface PlayOptions {
   quickRaids?: boolean;
   /** false면 포탈 증원을 모두 고블린으로(섞인 종 이전과 비교용). */
   mix?: boolean;
+  /** 버프 상자를 올 때마다 이렇게 연다. 없으면 상자가 없는 것으로 친다. */
+  buffBox?: BoxHit;
   /** 판 수 상한(프로파일링용). */
   maxRuns?: number;
 }
@@ -164,6 +167,18 @@ export function simulatePlaythrough(data: GameData, seed: number, rushOrOptions:
   const regionClears: { id: string; minute: number; level: number }[] = [];
   let unionMinute = Infinity, castleMinute = Infinity, unionShots = 0;
 
+  // 버프 상자: 습격이 아닌 시간만 흐른다. 날아오는 동안(절반쯤에서 맞힌다고 본다)까지 더해 다음 상자를 기다린다.
+  const frenzy = new Frenzy(b.buffBox);
+  let nextBox = b.buffBox.first + b.buffBox.flight / 2;
+  const boxTime = (sec: number): void => {
+    if (!opts.buffBox) return;
+    frenzy.step(sec);
+    nextBox -= sec;
+    if (nextBox > 0) return;
+    frenzy.start(opts.buffBox);
+    nextBox += b.buffBox.every + b.buffBox.flight / 2;
+  };
+
   // 시간을 흘린다. 5분 경계를 지나면 그 시점의 최고 거리를 기록한다.
   const advance = (sec: number): void => {
     clock += sec;
@@ -182,7 +197,7 @@ export function simulatePlaythrough(data: GameData, seed: number, rushOrOptions:
 
   while (!p.demonLordDefeated && p.runs < (opts.maxRuns ?? MAX_RUNS)) {
     // 한 판: 만충, 대충 조준
-    const stats = computeStats(p, data);
+    const stats = frenzy.apply(computeStats(p, data));
     // 조준: 네 명이 모였으면 마왕성(정북)으로 합동기, 아니면 지역 레벨을 보고 고른 방향(aimFor)을 대충 겨눈다.
     const ready = fourAwake(stats, stats.active) && stats.active.every(c => !p.cooldowns[c]);
     const members = ready ? stats.active : [];
@@ -216,6 +231,7 @@ export function simulatePlaythrough(data: GameData, seed: number, rushOrOptions:
     const activeSeconds = auto ? Math.max(delay, (delay + flight) / Math.max(1, autoShotSlots(stats))) : stats.chargeTime + flight;
     tickRaid(p, activeSeconds, data);
     advance(activeSeconds + (stats.autoFire ? RESULT_TREE_SECONDS_AUTO : RESULT_TREE_SECONDS));
+    boxTime(activeSeconds + (stats.autoFire ? RESULT_TREE_SECONDS_AUTO : RESULT_TREE_SECONDS));
     const levelBefore = playerLevel(p);
     const got = applyRunResult(p, result, data);
     if (world) {
