@@ -184,7 +184,7 @@ export class CastleScene {
     this.pillar.visible = this.dust.lumps.mesh.visible = this.sky.lumps.mesh.visible = false;
     const height = STRIKE_HEIGHT, held = t < E.shatter;
     // 네 신수도 끝까지 함께 밀어붙인다. 봉인이 깨지는 박자마다 그 봉인의 신수가 뛰쳐나가 제 봉인을 들이받는다
-    this.beam.place(this.root, 0, height, tip, size, t, held ? .3 * ramp(t, 0, .1) + .2 * kick(t, 0, .15) : 0, false, {
+    this.beam.place(this.root, 0, height, tip, size, t, held ? .3 * ramp(t, 0, .1) + .2 * kick(t, 0, .15) : 0, {
       floor: mix(height, 15, ramp(t, E.gate, E.hall)),
       at: (cls, out) => {
         const i = CLASS_ORDER.indexOf(cls);
@@ -199,16 +199,15 @@ export class CastleScene {
     const join = rush(t, 0, .6), tall = Math.max(0, 1 - cam.aspect), out = 1 + .3 * tall;
     this.v.set(ox * out, height + oy * out, tip + oz * out);
     const start = this.from.at.clone(); start.z += (tip - this.from.tip) * .5;
-    cam.position.copy(start).lerp(this.v, t < E.back ? join : 1);
+    cam.position.copy(start).lerp(this.v, join);
     this.o.position.copy(cam.position);
-    const dive = ramp(t, E.shatter, E.hall), aside = ramp(t, E.smug - .1, E.smug + .12) * (1 - ramp(t, E.back - .04, E.back + .2));
-    // 마왕의 칸이 꽂혀 있는 동안에는 부딪히는 자리를 남은 쪽으로 비켜 세운다
-    this.m.lookAt(cam.position, center.set((tall ? 0 : 5.4 * aside + 2.6 * (1 - dive)) * size, height + (CHASE.look[0] + (tall ? 4 : 0) * aside + 2.4 * (1 - dive)) * size, tip + CHASE.look[1] * size), T.Object3D.DEFAULT_UP);
+    const dive = ramp(t, E.shatter, E.hall);
+    this.m.lookAt(cam.position, center.set((tall ? 0 : 2.6 * (1 - dive)) * size, height + (CHASE.look[0] + 2.4 * (1 - dive)) * size, tip + CHASE.look[1] * size), T.Object3D.DEFAULT_UP);
     this.look.setFromRotationMatrix(this.m);
-    cam.quaternion.copy(this.from.turn).slerp(this.look, t < E.back ? join : 1);
+    cam.quaternion.copy(this.from.turn).slerp(this.look, join);
     const quake = this.shake * (.5 + 5.5 * kick(t, 0, .13) + E.seals.reduce((sum, at, i) => sum + (1.2 + .5 * i) * kick(t, at, .1), 0) + 5 * kick(t, E.shatter, .16) + 4 * kick(t, E.gate, .13) + 1.3 * ramp(t, E.seals[3], E.shatter) * (burst < 0 ? 1 : 0));
     cam.translateX(quake * tremor(t, 11) * .8); cam.translateY(quake * tremor(t, 17) * .8);
-    setLens(cam, mix(t < E.back ? this.from.fov / Math.max(1, 1.3 / Math.max(.3, cam.aspect)) : CHASE.fov, CHASE.fov, join) + 6 * kick(t, 0, .2, .05) + 7 * kick(t, E.shatter, .2, .06) + 4 * E.seals.reduce((sum, at) => sum + kick(t, at, .1), 0));
+    setLens(cam, mix(this.from.fov / Math.max(1, 1.3 / Math.max(.3, cam.aspect)), CHASE.fov, join) + 6 * kick(t, 0, .2, .05) + 7 * kick(t, E.shatter, .2, .06) + 4 * E.seals.reduce((sum, at) => sum + kick(t, at, .1), 0));
   }
 
   /** 성문이 터지며 앞으로 쏟아지는 돌과 불티. */

@@ -8,8 +8,8 @@ import { animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, ty
 /** 들판에서 성문에 닿을 때의 크기, 그때 축 가운데에서 송곳 끝까지의 거리(m) */
 export const BEAM_SCALE = 6.4, TIP_LENGTH = 27;
 
-/** 광선을 함께 밀고 가는 네 신수. radius: 도는 반지름(들판에서 날 때가 1), back: 광선 끝에서 뒤로 물러난 거리(m), floor: 축에서 바닥까지(m), at: 저마다 뛰쳐나간 자리(축에서 잰 m)와 그 정도 */
-export interface Escort { radius?: number; back?: number; floor?: number; at?: (cls: ClassId, out: T.Vector3) => number; }
+/** 광선을 함께 밀고 가는 네 신수. radius: 도는 반지름(들판에서 날 때가 1), floor: 축에서 바닥까지(m), at: 저마다 뛰쳐나간 자리(축에서 잰 m)와 그 정도 */
+export interface Escort { radius?: number; floor?: number; at?: (cls: ClassId, out: T.Vector3) => number; }
 
 const spot = new T.Vector3();
 
@@ -31,8 +31,8 @@ export class BorrowedBeam {
     this.restore.push(() => { if (shot.beamImpactAge) shot.beamImpactAge.value = 0; if (shot.beamTail) shot.beamTail.value = 1; });
   }
 
-  /** 끝(tip)을 z에 두고 -z를 향해 놓는다. spin: 돌아간 시간(초), squash: 막혀서 납작해진 정도, ribbons: 네 신수의 빛 자락만 남긴다, escort: 신수가 함께 난다 */
-  place(parent: T.Object3D, x: number, y: number, tip: number, size: number, spin: number, squash = 0, ribbons = false, escort?: Escort): void {
+  /** 끝(tip)을 z에 두고 -z를 향해 놓는다. spin: 돌아간 시간(초), squash: 막혀서 납작해진 정도, escort: 신수가 함께 난다 */
+  place(parent: T.Object3D, x: number, y: number, tip: number, size: number, spin: number, squash = 0, escort?: Escort): void {
     const { shot } = this, g = shot.group;
     if (g.parent !== parent) parent.add(g);
     g.visible = true;
@@ -49,8 +49,7 @@ export class BorrowedBeam {
     driveRays(shot, 1, 1);
     // 납작한 잔광 판은 낮게 뒤따르는 카메라 앞을 흰 유리처럼 가린다
     if (shot.streak) shot.streak.visible = false;
-    shot.anim[1].visible = !ribbons;
-    if (ribbons) for (const o of shot.anim) o.visible = false;
+    shot.anim[1].visible = true;
   }
 
   /** 신수들은 들판에서 돌던 각도와 빠르기 그대로 광선을 감고 돈다. */
@@ -68,7 +67,6 @@ export class BorrowedBeam {
       if (!at) continue;
       const k = e.at?.(cls, spot) ?? 0;
       if (k > 0) at.lerp(spot.divideScalar(x), k);
-      at.z += (e.back ?? 0) / x;
     }
   }
 

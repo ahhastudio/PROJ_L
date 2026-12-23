@@ -36,6 +36,13 @@ export const auraHeat = (k: number): number => { const t = clamp01((k - .06) / .
 export const rnd = (i: number, k: number): number => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
 
 const WHITE = new THREE.Color(1, 1, 1);
+/** 용사 한 사람의 색으로만 타오르는 불길(밝은 심, 바탕, 그늘). 먹은 합동기의 것을 쓴다. dim: 어둡게 낮추는 배율 */
+export function ownPalette(color: number, ink: number, dim = 1): FxColors {
+  const warm = new THREE.Color(color).multiplyScalar(dim);
+  return { hot: warm.clone().lerp(WHITE, .5 * dim).getHex(), warm: warm.getHex(), deep: warm.clone().multiplyScalar(.42).getHex(), ink };
+}
+/** 4인의 섬광과 불티: 어느 한 사람의 색도 아닌 흰빛 */
+const PLAIN = { hot: 0xffffff, warm: 0xfff0c8, deep: 0xcfc3e6 };
 
 type U = Record<string, THREE.IUniform>;
 /** 실제 시간으로 도는 시계(초): 이펙트 시계(fxTime)는 컷인 동안 멎는다. */
@@ -207,6 +214,8 @@ export class UnionFx {
   private readonly e = new THREE.Euler();
   private seed = 1;
   private girth = 1;
+  /** 합쳐진 빛에 물들지 않고 끝까지 저마다의 색으로 남는가 */
+  private own = false;
 
   constructor(private readonly stage: Stage) {
     for (let i = 0; i < 4; i++) {
@@ -236,16 +245,19 @@ export class UnionFx {
 
   // ── 발동 ──
 
-  /** 기운을 켠다. (wx, wy): 주인공이 선 자리. 몸마다의 자리는 aura로 정한다. */
-  ignite(wx: number, wy: number, id: string, bearing: number): void {
+  /** 기운을 켠다. (wx, wy): 주인공이 선 자리. 몸마다의 자리는 aura로 정한다. own: 저마다의 색을 끝까지 지킨다(뒤이어 저마다의 색으로 나뉜 컷이 오는 4인). */
+  ignite(wx: number, wy: number, id: string, bearing: number, own = false): void {
+    this.own = own;
+    this.crown.mesh.visible = !own;
     const pal = unionPalette(id);
     this.seed = Math.random() * 40;
     this.stage.place(this.ignition, wx, wy);
-    for (const a of [...this.flames, this.crown, this.flare, this.embers]) { paint(a.u, pal); }
+    for (const a of [...this.flames, this.crown]) paint(a.u, pal);
+    for (const a of [this.flare, this.embers]) paint(a.u, own ? { ...pal, ...PLAIN } : pal);
     this.crown.u.uSeed.value = this.embers.u.uSeed.value = this.flare.u.uSeed.value = this.seed;
     this.before(this.crown, pal.deep, .5);
-    (this.auraRing.material as THREE.MeshBasicMaterial).color.setHex(pal.warm);
-    this.thuds.forEach((r) => { r.visible = false; (r.material as THREE.MeshBasicMaterial).color.setHex(pal.hot); });
+    (this.auraRing.material as THREE.MeshBasicMaterial).color.setHex(own ? PLAIN.warm : pal.warm);
+    this.thuds.forEach((r) => { r.visible = false; (r.material as THREE.MeshBasicMaterial).color.setHex(own ? PLAIN.hot : pal.hot); });
     for (let i = 0; i < PEBBLES; i++) {
       const angle = rnd(i, this.seed) * Math.PI * 2, r = .5 + 2.7 * Math.sqrt(rnd(i, this.seed + 1));
       // 정면 카메라와 얼굴 사이에는 돌을 띄우지 않는다: 앞쪽에 놓인 돌은 대형 뒤로 넘긴다(화면 좌표의 앞 = sin, -cos)
@@ -265,7 +277,8 @@ export class UnionFx {
   /** 합쳐진 빛에 물들기 전의 색(밝은 심, 바탕, 그늘). */
   private before(f: Part, color: number, dim = 1): void {
     const [hot, warm, deep] = f.u.uPast.value as THREE.Color[];
-    warm.setHex(color).multiplyScalar(dim); hot.copy(warm).lerp(WHITE, .5 * dim); deep.copy(warm).multiplyScalar(.42);
+    const p = ownPalette(color, 0, dim);
+    hot.setHex(p.hot); warm.setHex(p.warm); deep.setHex(p.deep);
   }
   /** 앞에서부터 n개만 보인다. */
   auras(n: number): void { this.flames.forEach((a, i) => { a.mesh.visible = i < n; }); }
@@ -295,13 +308,13 @@ export class UnionFx {
   sink(d: number): void { for (const f of this.flames) f.u.uBack.value = d; }
 
   /**
-   * 발동 진행 k 0..1. 기운은 처음부터 끝까지 높이 서 있고, 저마다의 색이던 불길이 발치부터 합쳐진 빛으로 물들어 오른다.
+   * 발동 진행 k 0..1. 기운은 처음부터 끝까지 높이 서 있고, 2·3인은 저마다의 색이던 불길이 발치부터 합쳐진 빛으로 물들어 오른다.
    * burst: 한 번 더 터지는 때(k), since: 그 뒤 흐른 초(그 전에는 음수), shock: 그 충격 0..1(불길이 번쩍 밝아진다).
    */
   igniting(k: number, burst = .46, since = -1, shock = 0): void {
     const rise = auraRise(k);
     const tall = auraTall(k), joint = clamp01((k - burst) / (1 - burst));
-    for (const a of [...this.flames, this.crown]) { a.u.uHeat.value = auraHeat(k); a.u.uFlare.value = shock; }
+    for (const a of [...this.flames, this.crown]) { a.u.uHeat.value = this.own ? 0 : auraHeat(k); a.u.uFlare.value = this.own ? .4 * shock : shock; }
     for (const a of this.flames) {
       a.u.uRise.value = .92;
       a.mesh.scale.set(.86, 4.3 * tall + .01, .86);

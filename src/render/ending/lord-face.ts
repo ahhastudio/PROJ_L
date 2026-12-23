@@ -20,7 +20,6 @@ export interface Mood {
 const base: Mood = { browIn: 0, browOut: 0, lid: 1, under: 0, pupilW: 7, pupilH: 22, lookX: 0, lookY: 0, pale: 0, mouthW: 100, open: 0, smile: 0, grit: 0, sneer: 0, sweat: 0, shake: 0, wince: 0 };
 export const MOODS = {
   smug: { ...base, browIn: -16, browOut: 22, lid: .62, under: .3, mouthW: 96, open: .3, smile: .95, sneer: .8 },
-  doubt: { ...base, browIn: 12, browOut: 8, lid: 1.05, under: .05, pupilW: 7, pupilH: 13, pale: .4, lookY: -4, mouthW: 78, open: .12, smile: .1, sneer: .3, sweat: .7 },
   shock: { ...base, browIn: 26, browOut: 4, lid: 1.5, under: -.12, pupilW: 6, pupilH: 7, pale: 1, mouthW: 62, open: 1, smile: -.35, sweat: 1, shake: .5 },
   grit: { ...base, browIn: -30, browOut: 26, lid: .84, under: .45, pupilW: 8, pupilH: 12, pale: .7, mouthW: 104, open: .5, smile: -.3, grit: 1, sweat: 1, shake: 1 },
   /** 으윽: 눈썹이 처지고 입이 벌어진다 */

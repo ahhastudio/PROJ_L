@@ -1,32 +1,32 @@
 // 엔딩의 시간표와 움직임(순수 계산): 합동기가 마왕성에 닿은 순간(0초)부터 침실로 돌아가기까지.
-// 결계에 꽂힌다 → 왕좌의 마왕이 비웃는다 → 네 봉인이 차례로 깨진다 → 성문을 뚫고 복도를 달린다 → 마왕이 두 손으로 막는다
+// 결계에 꽂힌다 → 네 봉인이 차례로 깨진다 → 성문을 뚫고 복도를 달린다 → 마왕이 두 손으로 막는다
 // → 빛에 삼켜져 손끝부터 먼지가 된다 → 왕관만 남아 떨어진다 → 하늘이 열리고 성이 무너진다.
 // 화면은 모두 이 시각만으로 정해진다. 앞 프레임을 기억하지 않으므로 건너뛰거나 느려져도 같은 순간에 같은 그림이 나온다.
 
 export const ENDING = {
-  /** 왕좌의 마왕으로 넘어간다 · 웃음이 굳는다 · 결계로 돌아온다 */
-  smug: .95, doubt: 1.72, back: 2.2,
+  /** 결계에 네 신수의 봉인이 떠오르는 때 */
+  mark: .5,
   /** 봉인 넷이 깨지는 박자(점점 빨라진다), 결계가 산산조각 나는 때, 성문에 닿는 때, 복도로 들어서는 때 */
-  seals: [2.42, 2.7, 2.93, 3.1], shatter: 3.36, gate: 3.86, hall: 4.32,
+  seals: [.92, 1.2, 1.43, 1.6], shatter: 1.86, gate: 2.36, hall: 2.82,
   /** 마왕이 받아 낸다 · 이를 악문 얼굴 · 다시 옆모습 · 버티지 못한다 · 빛 속 */
-  clash: 5.24, grit: 5.94, wide: 6.6, give: 7.04, void: 7.24,
+  clash: 3.74, grit: 4.44, wide: 5.1, give: 5.54, void: 5.74,
   /** 먼지가 되기 시작해 끝나는 때, 고요한 방, 왕관이 바닥에 닿는 때, 왕관마저 흩어지는 때 */
-  dust: 8.4, dusted: 11.3, hush: 11.9, crown: 12.55, scatter: 14.05,
+  dust: 6.9, dusted: 9.8, hush: 10.4, crown: 11.05, scatter: 12.55,
   /** 하늘이 열린다 · 성이 무너진다 · 집 */
-  sky: 14.8, fall: 15.55, home: 19.05,
+  sky: 13.3, fall: 14.05, home: 17.55,
 } as const;
 
 /** 막힌 결계(넷이 모두 깨어나지 않았을 때)의 길이(초)와 기술이 결계에 닿는 때. */
 export const BLOCKED_SECONDS = 4.6, BLOCKED_HIT = 1.25;
 
-export type EndingShot = 'ward' | 'smug' | 'seals' | 'dive' | 'nave' | 'clash' | 'grit' | 'void' | 'hush' | 'sky' | 'home';
+export type EndingShot = 'ward' | 'dive' | 'nave' | 'clash' | 'grit' | 'void' | 'hush' | 'sky' | 'home';
 const SHOTS: readonly (readonly [number, EndingShot])[] = [
   [ENDING.home, 'home'], [ENDING.sky, 'sky'], [ENDING.hush, 'hush'], [ENDING.void, 'void'], [ENDING.wide, 'clash'], [ENDING.grit, 'grit'], [ENDING.clash, 'clash'],
-  [ENDING.hall, 'nave'], [ENDING.shatter, 'dive'], [ENDING.back, 'seals'], [ENDING.smug, 'smug'], [-Infinity, 'ward'],
+  [ENDING.hall, 'nave'], [ENDING.shatter, 'dive'], [-Infinity, 'ward'],
 ];
 export const endingShot = (t: number): EndingShot => SHOTS.find(([at]) => t >= at)![1];
 /** 왕좌 방을 그리는 장면인가(나머지는 들판의 마왕성이다). */
-export const inHall = (s: EndingShot): boolean => s === 'smug' || s === 'nave' || s === 'clash' || s === 'grit' || s === 'void' || s === 'hush';
+export const inHall = (s: EndingShot): boolean => s === 'nave' || s === 'clash' || s === 'grit' || s === 'void' || s === 'hush';
 
 export const clamp01 = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
 export const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
@@ -41,10 +41,6 @@ export const kick = (t: number, at: number, fall: number, rise = .02): number =>
 export const SURGES: readonly number[] = [ENDING.clash + .36, ENDING.grit + .22, ENDING.wide + .02];
 /** 밀어붙이는 힘 0..1쯤: 박자에 치솟았다가 가라앉는다. */
 export const surge = (t: number): number => SURGES.reduce((sum, at, i) => sum + (.7 + .15 * i) * kick(t, at, .16, .04), 0);
-/** 비웃는 마왕의 칸이 광선 위에 꽂혀 들어온 정도 0..1과, 광선에 깨져 날아간 정도 0..1. */
-export const panelIn = (t: number): number => rush(t, ENDING.smug - .02, ENDING.smug + .13);
-export const PANEL_BREAK = .3;
-export const panelOut = (t: number): number => clamp01((t - ENDING.back) / PANEL_BREAK);
 /** i번째 신수가 제 봉인을 들이받으러 뛰쳐나간 정도 0..1(깨지는 순간이 1). */
 export const sealLunge = (i: number, t: number): number => { const at = ENDING.seals[i]; return ramp(t, at - .13, at) ** 1.5 * (1 - ramp(t, at + .05, at + .3)); };
 
@@ -64,7 +60,7 @@ export function beamTip(t: number): number {
 /** 복도 끝에서 마왕이 받아 내는 자리까지, 그리고 밀려나는 동안의 광선 끝(왕좌 앞이 0, m). */
 export const NAVE_FROM = 196, BRACE = 19;
 export function hallTip(t: number): number {
-  const { hall, clash } = ENDING, k = (t - hall) / (clash - hall);
+  const { hall, clash } = ENDING, k = Math.max(0, (t - hall) / (clash - hall));
   return k < 1 ? mix(NAVE_FROM, BRACE, k ** 1.12) : BRACE - slide(t);
 }
 /** 마왕이 뒤로 밀려난 거리(m): 부딪혀 주르륵, 버티다가, 끝내 왕좌까지. */
@@ -86,11 +82,11 @@ export function chaseOffset(t: number): readonly [number, number, number] {
   return [x * k, y * k, z * k];
 }
 
-/** 각도는 그대로 둔 채 다가선 몫(1보다 작을수록 가깝다): 박혀서 버티는 동안 조금씩, 봉인이 하나 깨질 때마다 한 걸음씩 파고들고, 뚫리는 순간 제 거리로 튕겨 나간다. */
+/** 각도는 그대로 둔 채 다가선 몫(1보다 작을수록 가깝다): 박히는 순간 살짝, 봉인이 하나 깨질 때마다 한 걸음씩 파고들고, 뚫리는 순간 제 거리로 튕겨 나간다. */
 export function chaseZoom(t: number): number {
-  const { back, seals, shatter } = ENDING;
-  const near = 1 - .14 * rush(t, 0, .3) - .06 * ramp(t, .3, back), steps = seals.reduce((sum, at) => sum + .045 * rush(t, at, at + .14), 0);
-  return mix(mix(near, 1.02, rush(t, back, back + .24)) - steps, 1, ramp(t, shatter, shatter + .5));
+  const { seals, shatter } = ENDING;
+  const steps = seals.reduce((sum, at) => sum + .045 * rush(t, at, at + .14), 0);
+  return mix(1 - .03 * rush(t, 0, .3) - steps, 1, ramp(t, shatter, shatter + .5));
 }
 
 // ── 소멸 ──────────────────────────────────────────────────────────

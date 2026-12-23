@@ -25,8 +25,6 @@ export interface DustOptions { count?: number; keeps?: RegExp; order?: (x: numbe
 export class LordDust {
   /** 경계가 지나간 정도(dustFront). 음수면 온전하다 */
   readonly front = { value: -.2 };
-  /** 몸이 갈라져 속에서 빛이 새는 정도 0..1(가슴에서 번진다) */
-  readonly pain = { value: 0 };
   /** 바람이 밀어 가는 쪽(m/s) */
   readonly wind = { value: new T.Vector3(9, 5, -6) };
   /** 경계가 1만큼 나아가는 데 걸리는 초: 조각의 나이를 센다 */
@@ -63,25 +61,11 @@ export class LordDust {
     m.customProgramCacheKey = () => 'lord-dust-' + key;
     m.onBeforeCompile = (s, gl) => {
       compile.call(m, s, gl);
-      s.uniforms.dustFront = this.front; s.uniforms.dustPain = this.pain;
+      s.uniforms.dustFront = this.front;
       s.vertexShader = 'attribute float dustAt; varying float vDust; varying vec3 vRestAt;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvDust = dustAt; vRestAt = position;');
-      s.fragmentShader = `varying float vDust; varying vec3 vRestAt; uniform float dustFront, dustPain;
+      s.fragmentShader = `varying float vDust; varying vec3 vRestAt; uniform float dustFront;
 float dustHash(vec3 p) { p = fract(p*.1031); p += dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
-// 각진 조각들의 경계까지의 거리
-float dustCrack(vec3 p) {
-  vec3 c = floor(p); float a = 9., b = 9.;
-  for (int x = -1; x < 2; x++) for (int y = -1; y < 2; y++) for (int z = -1; z < 2; z++) {
-    vec3 q = c+vec3(x,y,z); float d = length(q+vec3(dustHash(q),dustHash(q+17.),dustHash(q+41.))-p);
-    if (d < a) { b = a; a = d; } else b = min(b,d);
-  }
-  return b-a;
-}
 ` + s.fragmentShader.replace('#include <opaque_fragment>', `
-        if (dustPain > 0. && vDust < 2.) {
-          float near = length((vRestAt-vec3(0.,.95,.2))*vec3(1.,.72,1.)), wide = .085*(1.-smoothstep(1.05,1.25,vRestAt.y))*clamp(dustPain*2.2-near,0.,1.);
-          float gap = wide > 0. ? dustCrack(vRestAt*3.4)-wide : 1.;
-          if (gap < .02) outgoingLight = gap < -.024 ? vec3(1.,.97,.8) : gap < 0. ? vec3(1.,.6,.12) : outgoingLight*.3;
-        }
         if (dustFront > -.15) {
           // 굵은 덩이와 잔 알갱이가 섞여 떨어진다
           float left = vDust+.075*(dustHash(floor(vRestAt*21.)+3.)-.5)+.06*(dustHash(floor(vRestAt*62.))-.5)-dustFront;

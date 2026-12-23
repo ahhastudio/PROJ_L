@@ -86,7 +86,7 @@ export class UnionCinema {
     this.id = id;
     this.ox = ox; this.oy = oy; this.bearing = bearing;
     this.members = members;
-    this.fx.ignite(ox, oy, id, bearing);
+    this.fx.ignite(ox, oy, id, bearing, members.length > 3);
     this.measure();
     this.fx.sink(0);
     this.stage.mood.tint(unionPalette(id).warm);

@@ -4,7 +4,7 @@ import { CutBeam } from '../../src/render/cut-beam';
 import type { CutInRenderer } from '../../src/render/cut-in';
 import { duoFront } from '../../src/render/duo-cut';
 import type { ScreenFxState } from '../../src/render/screen-fx';
-import { auraHeat, auraRise, auraTall } from '../../src/render/union-fx';
+import { auraHeat, auraRise, auraTall, ownPalette } from '../../src/render/union-fx';
 import { DUO_THRUST } from '../../src/spectacle';
 
 const still = new THREE.Vector4(0, 0, 1, 0);
@@ -46,7 +46,16 @@ describe('발동의 기운', () => {
     for (let k = .1; k <= 1; k += .05) expect(auraTall(k)).toBe(1);
   });
 
-  it('색은 두 번에 나뉘지 않고 처음부터 끝까지 고르게 차오르고, 돌과 고리도 멎지 않는다', () => {
+  it('4인의 불길은 용사 한 사람의 색으로만 밝고 어두워진다', () => {
+    const p = ownPalette(0xff3b30, 0x101010), hue = (hex: number) => new THREE.Color(hex).getHSL({ h: 0, s: 0, l: 0 });
+    expect(p.warm).toBe(0xff3b30);
+    expect(p.ink).toBe(0x101010);
+    for (const shade of [p.hot, p.deep]) expect(Math.abs(hue(shade).h - hue(p.warm).h)).toBeLessThan(.03);
+    expect(hue(p.hot).l).toBeGreaterThan(hue(p.warm).l);
+    expect(hue(p.deep).l).toBeLessThan(hue(p.warm).l);
+  });
+
+  it('2·3인의 색은 두 번에 나뉘지 않고 처음부터 끝까지 고르게 차오르고, 돌과 고리도 멎지 않는다', () => {
     expect(auraHeat(0)).toBe(0);
     expect(auraHeat(1)).toBeCloseTo(1);
     const steps = Array.from({ length: 42 }, (_, i) => auraHeat(.08 + (i + 1) * .02) - auraHeat(.08 + i * .02));

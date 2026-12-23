@@ -36,7 +36,7 @@ import { chaseView, endGlide, launchRush, launchSpeedCap } from './chase';
 import { StowGate, YardTally } from './barrage';
 import { STRIKE_AT } from './render/hero-pose';
 import { UnionCinema } from './render/union-cinema-view';
-import { unionPalette } from './render/union-fx';
+import { ownPalette, unionPalette } from './render/union-fx';
 import { SOLO_HOLD, SOLO_SECONDS as LAUNCH_SECONDS, SOLO_STRIKE, SOLO_WIND, soloGust } from './solo-cinema';
 import { BEAM_AT, IGNITE_BURST, IGNITE_DIVE, IGNITE_GLARE, RELEASE_AFTER, assaultOf, coverSeconds, landAt } from './union-cinema';
 import { Blackout, FADE_OUT } from './nap';
@@ -1646,7 +1646,9 @@ export class Game {
     }
     const full = launch.chargeRatio >= 1;
     const open = full || union ? this.stats.union.spirits ?? [] : [];
-    if (this.spectacle.launch(launch.chargeRatio, union?.members, open, this.stats.union.spiritLevels, union ? unionPalette(union.id) : undefined)) {
+    // 4인은 얼굴로 파고드는 순간부터 네 갈래 컷까지 저마다의 색을 지킨다. 2·3인은 합쳐진 빛으로 이어진다
+    const light = union && unionPalette(union.id), blaze = light && union.members.length > 3 ? ownPalette(parseInt(this.data.balance.spectacle.colors[this.party.main].slice(1), 16), light.ink) : light;
+    if (this.spectacle.launch(launch.chargeRatio, union?.members, open, this.stats.union.spiritLevels, blaze || undefined)) {
       if (this.spectacle.ignition === null) this.sounds.startCut();
       else { this.audio.play('assemble', .5, .86); this.audio.play('ready', .3, .8); }
     }

@@ -250,7 +250,7 @@ export class CastleWard {
       c.material.opacity = open * (.8 + .2 * jolt) * (.75 + .25 * Math.sin(t * 23 + i));
     });
     this.seals.forEach(({ disc, ring, bits }, i) => {
-      const at = seals[i], age = t - at, show = ramp(t, ENDING.back - .05, ENDING.back + .02), lead = ramp(t, at - .1, at);
+      const at = seals[i], age = t - at, show = ramp(t, ENDING.mark + i * .05, ENDING.mark + .1 + i * .05), lead = ramp(t, at - .1, at);
       disc.visible = show > 0 && age < 0;
       disc.scale.setScalar(SEAL_SIZE * (1 + .2 * lead) * show);
       disc.rotation.z = lead * .5 * Math.sin(t * 90) * .2;
