@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
 import type { Visitor } from '../../src/sim/yard-visitors';
-import type { Monster } from '../../src/sim/types';
+import type { Monster, Projectile } from '../../src/sim/types';
 import { createActor } from '../../src/render/assets';
 import { MonsterView } from '../../src/render/monster-view';
 import { Stage } from '../../src/render/scene';
@@ -96,4 +96,28 @@ it('각성 판정은 카메라 안의 배우와 무리를 함께 읽고 화면 �
   expect(view.screenTargets()).toEqual([behind]);
   view.setHidden(true);
   expect(view.screenTargets()).toEqual([]);
+});
+
+it('기술이 스치면 묶어 그리는 무리도 들썩였다가 제자리로 돌아온다', () => {
+  const stage = stageForTest();
+  const view = new MonsterView(stage, GAME_DATA, undefined, 0);
+  view.setRun([{ ...monster(0, 80), wx: 4 }]);
+  view.update(0, 0, .01);
+  const mesh = stage.origin.getObjectByName('field-goblin') as THREE.InstancedMesh, matrix = new THREE.Matrix4();
+  mesh.getMatrixAt(0, matrix);
+  const still = matrix.clone();
+  const shot = { id: 3, cls: 'sword', ox: 0, oy: 0, bearing: 0, d: 70, x: 0, alive: true } as Projectile;
+  view.followShots([shot]);
+  view.update(0, 0, .05);
+  shot.d = 90;
+  view.update(0, 0, .1);
+  mesh.getMatrixAt(0, matrix);
+  const middle = new THREE.Vector3(0, .65, 0).applyMatrix4(matrix);
+  expect(middle.x).toBeGreaterThan(4.1);
+  expect(middle.y).toBeGreaterThan(.8);
+  view.followShots([]);
+  for (let i = 0; i < 40; i++) view.update(0, 0, .05);
+  mesh.getMatrixAt(0, matrix);
+  expect(matrix.elements[12]).toBeCloseTo(still.elements[12], 5);
+  expect(matrix.elements[13]).toBeCloseTo(still.elements[13], 5);
 });
