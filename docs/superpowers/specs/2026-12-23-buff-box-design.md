@@ -1,6 +1,6 @@
 # Buff Box ("Pillow Drop") Design
 
-2026-12-23 · draft, waiting for approval · base `origin/main`
+2026-12-23 · approved 2026-12-23 · base `origin/main`
 
 **[Decided]** = the user said so. **[Call]** = filled in while designing; the user can overturn it.
 
@@ -30,7 +30,7 @@ Relic chests are one-time treasures and run out. The buff box keeps coming, so t
 | **Picked: A + C** | The user's idea. It flies in (skill, big reward) and lands near the house if missed (safe, smaller reward) |
 
 ## Behaviour
-1. **Arrival.** One box at a time. **[Decided: one at a time]** It glides in under a pillow parachute from about 120 m out and 35 m up, within 35° of where the player is looking, swaying a little, and lands 45-60 m from the house after about 12 s. A sound announces it, and an arrow at the screen edge points to it when it is out of view. **[Call]**
+1. **Arrival.** One box at a time. **[Decided: one at a time]** It glides in under a pillow parachute from about 120 m out and 35 m up, within 35° of where the player is looking, swaying a little, and lands 30-40 m from the house after about 12 s (measured: with a full yard of goblins a new player's tap often dies at 18-40 m, a full charge always gets past 50 m). A sound announces it, and an arrow at the screen edge points to it when it is out of view. **[Call]**
 2. **In the air.** When the player releases a shot, short or charged, with the box under the crosshair, it bursts at once. That shot does not also fly off, so the camera stays in the yard. The hit area is generous and does not shrink with distance. The crosshair changes when it is on the box. A miss is an ordinary shot. **[Call, from the decided instant hit]**
 3. **On the ground.** It stays until opened. Any shot the player fires opens it on contact; it has no health. **[Decided: any player attack]** Shots hit it in the normal way, with travel time.
 4. **Who can open it.** Only the player. Auto-fire and companions pass through. **[Decided]** Charged shots, team attacks and a priest lead all count. **[Call]**
@@ -53,8 +53,9 @@ Whole party, 60 s. **[Decided]** It multiplies with the priest's blessing. **[Ca
 
 ## Look and sound
 - A fat, bright gift box hanging from a pillow, readable against the sky and unlike a wooden chest.
-- Air hit: a big pop of feathers and light. Ground: a smaller pop.
-- While buffed, every hero glows and the HUD shows the time left; the last seconds blink.
+- Air hit: a big bang with confetti and feathers raining down. **[Decided]** Ground: a smaller pop.
+- A bright tracer joins the hero and the box on an air hit, so the instant shot can be seen. **[Call]**
+- Heroes show the buff themselves: a burst when it starts and an aura while it lasts, unlike the priest's ring. **[Decided: hero effects]** The HUD shows the time left; the last seconds blink.
 - New sounds in the style of the relic cues: arrival, air hit (a jackpot), ground open, buff ending.
 - On-screen text is English, with the existing translations filled in.
 
