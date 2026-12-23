@@ -2,7 +2,7 @@
 import * as T from 'three';
 import { fxTime } from '../toon-fx';
 import { beastPhase } from '../../beast-phase';
-import type { ClassId } from '../../sim/types';
+import { CLASS_ORDER, type ClassId } from '../../sim/types';
 import { animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, type ProjVisual } from '../skill-visuals';
 
 /** 들판에서 성문에 닿을 때의 크기, 그때 축 가운데에서 송곳 끝까지의 거리(m) */
@@ -47,6 +47,8 @@ export class BorrowedBeam {
     this.escort(escort);
     animateRush(shot, shot.anim[0].rotation.z / 6, 1, SQUAD_BEAM_WIDTH, true);
     driveRays(shot, 1, 1);
+    // 봉인을 들이받으러 나선 신수는 빛 자락을 놓고 간다: 자락이 제 얼굴 앞을 감지 않는다
+    if (escort?.strike) for (const cls of shot.members ?? []) shot.rays?.thin(CLASS_ORDER.indexOf(cls), 1 - escort.strike(cls, spot, heading)[0]);
     // 납작한 잔광 판은 낮게 뒤따르는 카메라 앞을 흰 유리처럼 가린다
     if (shot.streak) shot.streak.visible = false;
     shot.anim[1].visible = true;

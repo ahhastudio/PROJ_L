@@ -178,9 +178,9 @@ function sealMap(i: number): T.CanvasTexture {
     g.save(); g.scale(9.6, 9.6); g.fillStyle = color; g.fill(new Path2D(shape), 'evenodd'); g.restore();
   });
 }
-/** 봉인의 자리(꽂힌 자리에서 오른쪽·위·앞, m)와 반지름. 광선에 가리지 않는 위와 오른쪽에 늘어선다. */
-export const SEALS_AT: readonly (readonly [number, number, number])[] = [[-24, 45, 20], [15, 50, 20], [53, 31, 20], [66, -9, 20]];
+/** 봉인의 반지름과 자리(꽂힌 자리에서 오른쪽·위·앞, m): 광선이 부딪히는 바로 위에 넷이 한 줄로 맞붙어 선다. */
 const SEAL_SIZE = 17;
+export const SEALS_AT: readonly (readonly [number, number, number])[] = [-3, -1, 1, 3].map(k => [k * SEAL_SIZE, 53, 14]);
 
 /** 문양이 그려진 둥근 판. 들이받히면 그림 그대로 조각나 날아간다. uOut: 깨진 뒤 흐른 초(그 전에는 음수), uLead: 깨지기 직전 달아오른 정도 */
 function sealPlate(i: number, color: T.Color) {
