@@ -4,7 +4,19 @@ import * as THREE from 'three';
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
 import { outlineGeometry } from './toon';
 
-export const liteReady: Promise<void> = MeshoptSimplifier.ready;
+let ready = false;
+/** 줄이는 기능을 쓸 수 있게 되는 때. 못 쓰는 환경이면 false로 풀리고 원본을 그대로 쓴다. */
+export const liteReady: Promise<boolean> = MeshoptSimplifier.ready.then(() => ready = true, () => false);
+
+/** medium: 가까이서도 쓰는 기본, far: 멀리 있는 떼 */
+export type LiteLevel = 'medium' | 'far';
+/** 떼로 나오는 몬스터를 기준으로 하고, 한둘만 나오는 큰 모델(2만 개 이상)은 조금 더 남긴다. */
+const TARGET: Record<LiteLevel, (n: number) => number> = {
+  medium: n => Math.max(Math.min(2400, n * .5), n > 2e4 ? n * .2 : 0),
+  far: n => Math.max(Math.min(700, n * .25), n > 2e4 ? n * .06 : 0),
+};
+/** 크기에 견준 변형 허용치: 가까이서 보는 모델은 장식이 뭉개지기 전에 멈춘다 */
+const ERROR: Record<LiteLevel, number> = { medium: .012, far: .1 };
 
 export const triangles = (g: THREE.BufferGeometry): number => (g.index?.count ?? g.attributes.position?.count ?? 0) / 3;
 
@@ -45,6 +57,14 @@ export function simplify(src: THREE.BufferGeometry, target: number, error = 1): 
   if (!src.groups.length) out.clearGroups();
   out.setIndex(parts);
   return out;
+}
+
+/** 배우 하나를 정해 둔 단계로 줄인다. 줄였으면 true. */
+export function applyLite(root: THREE.Object3D, level: LiteLevel): boolean {
+  if (!ready) return false;
+  const before = countTriangles(root);
+  makeLite(root, TARGET[level](before), ERROR[level]);
+  return countTriangles(root) < before * .9;
 }
 
 /** 배우 하나를 통째로 target개 안팎으로 줄인다. 작은 부품이 사라지지 않게 큰 부품을 더 많이 줄인다. */

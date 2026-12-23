@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import data from './data/monsters.json';
 import { createActor, preloadAssets, type Actor } from './render/assets';
 import { DragonModel } from './render/dragon-model';
-import { bodyMeshes, countTriangles, liteReady, makeLite } from './render/lite-model';
+import { applyLite, bodyMeshes, countTriangles, liteReady, type LiteLevel } from './render/lite-model';
 import { Stage } from './render/scene';
 import { preloadProps } from './render/prop-assets';
 import { loadCat } from './render/yard-cat';
@@ -21,9 +21,6 @@ const ENTRIES: Entry[] = [
   { id: 'cat', name: "Giant's Cat", tall: 9, use: BOSS },
   ...([['sword', 'Swordsman'], ['archer', 'Archer'], ['mage', 'Mage'], ['priest', 'Priest']] as const).map(([id, name]) => ({ id, name, tall: 1.7, use: HERO })),
 ];
-/** 줄인 목표. 떼로 나오는 몬스터를 기준으로 하고, 한둘만 나오는 큰 모델은 조금 더 남긴다. */
-const GOALS = { medium: (n: number) => Math.max(Math.min(2400, n * .5), n > 2e4 ? n * .2 : 0), far: (n: number) => Math.max(Math.min(700, n * .25), n > 2e4 ? n * .06 : 0) };
-type Level = keyof typeof GOALS;
 /** 강화를 마친 마당에서 한 번에 보인 들판 몬스터 수(실측) */
 const CROWD = 1390;
 const SHOW = 2;
@@ -64,10 +61,10 @@ async function build(id: string): Promise<Body> {
 class Stand {
   readonly place = new THREE.Group();
   private constructor(readonly body: Body, readonly count: number) {}
-  static async make(id: string, level?: Level): Promise<Stand> {
+  static async make(id: string, level?: LiteLevel): Promise<Stand> {
     const body = await build(id);
     body.tick(0, false);
-    if (level) makeLite(body.root, GOALS[level](countTriangles(body.root)), level === 'medium' ? .012 : .1);
+    if (level) applyLite(body.root, level);
     const s = new Stand(body, countTriangles(body.root)), turn = new THREE.Group(), box = new THREE.Box3();
     body.root.updateMatrixWorld(true);
     for (const m of bodyMeshes(body.root)) box.expandByObject(m, true);
@@ -111,10 +108,10 @@ class Stand {
 
 let shown: { entry: Entry; pair: [Stand, Stand] } | null = null;
 let yaw = .5, tilt = .12, zoom = 1, asked = 0;
-const level = (): Level => new FormData(form).get('level') as Level;
+const level = (): LiteLevel => new FormData(form).get('level') as LiteLevel;
 const checked = (name: string): boolean => new FormData(form).has(name);
 const cache = new Map<string, Promise<Stand>>();
-const stand = (id: string, level?: Level): Promise<Stand> => {
+const stand = (id: string, level?: LiteLevel): Promise<Stand> => {
   const key = `${id}:${level ?? ''}`;
   if (!cache.has(key)) cache.set(key, Stand.make(id, level));
   return cache.get(key)!;
@@ -200,7 +197,7 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); zoom = Math.max(.35,
 
 const status = $('#status');
 try {
-  await Promise.all([preloadAssets().then(r => r.background), preloadProps(), liteReady]);
+  await Promise.all([preloadAssets({ original: true }).then(r => r.background), preloadProps(), liteReady]);
   await show(ENTRIES.find(e => e.id === location.hash.slice(1)) ?? ENTRIES[0]);
   status.textContent = '';
   draw(0);
