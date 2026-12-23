@@ -131,6 +131,14 @@ export function underAim(eye: Vec3, dir: Vec3, box: Vec3): boolean {
   return Math.acos(Math.min(1, along / dist)) <= Math.max(AIM_MIN, Math.atan(AIM_RADIUS / dist));
 }
 
+/** 땅의 상자를 스칠 때 쓰는 기술의 실제 반폭(m). 마법사의 불덩이는 터지는 반경까지 닿는다. */
+export function shotHalf(p: Pick<Projectile, 'cls' | 'width' | 'union'>, stats: PartyStats): number {
+  const known = p.width ?? p.union?.halfWidth;
+  if (known !== undefined) return known;
+  if (p.cls === 'mage') return Math.max(stats.mage.halfWidth, stats.mage.radius);
+  return p.cls === 'union' ? 0 : stats[p.cls].halfWidth;
+}
+
 /** 기술이 from에서 지금(p.d)까지 나아가는 사이 땅의 상자(wx, wy)를 스쳤나. half: 기술의 반폭(m). */
 export function shotTouches(
   p: Pick<Projectile, 'ox' | 'oy' | 'bearing' | 'x' | 'd' | 'h0' | 'slope'>, from: number, half: number, wx: number, wy: number,

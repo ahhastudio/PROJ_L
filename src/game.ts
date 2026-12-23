@@ -70,7 +70,7 @@ import { GoldRate } from './sim/gold-rate';
 import { bladeWidth, skillReach } from './sim/techniques';
 import { Blessings, raidBlessing } from './sim/blessing';
 import { BlessingFx } from './render/blessing-fx';
-import { BuffBox, Frenzy, shotTouches, underAim, type BoxHit } from './sim/buff-box';
+import { BuffBox, Frenzy, shotHalf, shotTouches, underAim, type BoxHit } from './sim/buff-box';
 import { BuffBoxView } from './render/buff-box-view';
 import { FrenzyFx } from './render/frenzy-fx';
 import { AUTO_FIRE_RATIO, MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from './sim/stats';
@@ -860,7 +860,7 @@ export class Game {
     this.frenzyFx.update(this.fxDt, raiding ? 0 : this.frenzy.left, this.frenzy.kind, this.party.heroSpots(this.spots));
     if (this.flow.mode === 'yard') {
       hud.boxBearing = this.boxOffScreen();
-      hud.onBox = this.buffBox.state === 'flying' && this.aimsAtBox();
+      hud.onBox = this.boxByAim();
     }
     const boost = this.frenzy.boost;
     hud.frenzy = boost && !raiding ? { left: this.frenzy.left, total: this.data.balance.buffBox.time, sky: this.frenzy.kind === 'sky', text: boostText(boost) } : null;
@@ -1089,7 +1089,7 @@ export class Game {
     this.boxFrame(dt);
     // 날아오는 버프 상자를 겨누고 쏘면 총처럼 바로 맞는다. 그 한 발은 날아가지 않고, 고른 합동기 동료와 쿨타임도 그대로다.
     // 성직자는 쏘는 기술이 없으므로 땅의 상자도 겨누기만 하면 열린다.
-    if (shot && !shot.auto && (this.buffBox.state === 'flying' || (this.buffBox.state === 'landed' && this.stats.main === 'priest' && !this.pick.joined.length)) && this.aimsAtBox()) {
+    if (shot && !shot.auto && this.boxByAim()) {
       this.openBox(true);
       shot = null;
     }
@@ -1456,8 +1456,8 @@ export class Game {
   /** 상자가 화면 밖이면 그 방위, 안이거나 없으면 null. */
   private boxOffScreen(): number | null {
     if (this.buffBox.state === 'waiting') return null;
-    const camera = this.stage.camera, at = this.boxCentre(this.boxAt);
-    const ahead = at.clone().sub(camera.position).dot(camera.getWorldDirection(this.boxDir)) > 0;
+    const camera = this.stage.camera, at = this.boxCentre(this.boxAt), dir = camera.getWorldDirection(this.boxDir);
+    const ahead = at.dot(dir) > camera.position.dot(dir);
     at.project(camera);
     if (ahead && Math.abs(at.x) < .95 && Math.abs(at.y) < .95) return null;
     return normBearing(Math.atan2(this.buffBox.wx - this.x, this.buffBox.wy - this.y));
@@ -1465,19 +1465,28 @@ export class Game {
 
   /** 플레이어가 쏜 기술이 땅의 상자에 닿으면 연다. 자동 발사와 동료의 공격은 그냥 지나간다. */
   private boxShots(): void {
-    if (this.buffBox.state === 'waiting' || this.flow.mode === 'raid') return;
-    const runs = this.stowed.filter(x => !x.auto).map(x => x.run);
-    if (this.run && !this.run.launch.auto) runs.push(this.run);
+    if (this.flow.mode === 'raid') return;
+    if (this.run && this.boxShot(this.run)) return;
+    for (const { run } of this.stowed) if (this.boxShot(run)) return;
+  }
+
+  /** stowed의 auto는 '카메라가 따라가지 않는 공격'이라 직접 쏜 짧은 공격도 참이다. 자동 발사인지는 launch로 본다. */
+  private boxShot(r: RunState): boolean {
+    if (r.launch.auto) return false;
     const { wx, wy } = this.buffBox;
-    for (const r of runs) {
-      const half = shotCorridorHalf(this.data, r.stats, r.sim.union?.members ?? []);
-      for (const p of r.sim.projectiles) {
-        const from = this.boxSeen.get(p) ?? 0;
-        if (p.d === from) continue;
-        this.boxSeen.set(p, p.d);
-        if (this.buffBox.state === 'landed' && shotTouches(p, from, half, wx, wy)) { this.openBox(false); return; }
-      }
+    for (const p of r.sim.projectiles) {
+      const from = this.boxSeen.get(p) ?? 0;
+      if (p.d === from) continue;
+      this.boxSeen.set(p, p.d);
+      if (this.buffBox.state === 'landed' && shotTouches(p, from, shotHalf(p, r.stats), wx, wy)) { this.openBox(false); return true; }
     }
+    return false;
+  }
+
+  /** 겨누고 쏘면 그 자리에서 열리나: 날아오는 상자는 누구나, 땅의 상자는 쏘는 기술이 없는 성직자만. */
+  private boxByAim(): boolean {
+    const { state } = this.buffBox;
+    return (state === 'flying' || (state === 'landed' && this.stats.main === 'priest' && !this.pick.joined.length)) && this.aimsAtBox();
   }
 
   /** 상자를 연다. aimed: 조준한 순간 바로 맞았다(영웅에게서 빛줄기가 뻗는다). */
@@ -2424,6 +2433,8 @@ export class Game {
     const b = this.data.balance;
     this.effects.setBeasts(this.stats.union.spirits ?? [], false, undefined, this.stats.union.spiritLevels);
     this.stats = raidBlessing(computeStats(p, this.data));
+    this.boxView.update(0, this.buffBox, false);
+    this.frenzyFx.clear();
     this.applyShotWidths();
     this.clearLock();
     const sim = new RaidSim(this.data, p.raidsCleared, p.runs, p.foePending, undefined, this.population,

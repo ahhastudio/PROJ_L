@@ -1,5 +1,5 @@
 // 마당 플레이 봇 한 판. 사용법: npx tsx tools/yard-trial.ts <field.gold> <style> [seed] [--minutes=N] [--frame=초] [--events=파일]
-// 환경 변수: FULL_RAIDS=1(실제 습격), MIX=0(증원 고블린만).
+// 환경 변수: FULL_RAIDS=1(실제 습격), BUFF_BOX=sky|ground(버프 상자를 올 때마다 연다), MIX=0(증원 고블린만).
 import { writeFileSync } from 'node:fs';
 import { GAME_DATA } from '../src/sim/data';
 import { YardPlay, type Style } from './yard-play';
@@ -25,6 +25,7 @@ for (const spec of (process.env.NODE_COST ?? '').split(',').filter(Boolean)) {
 const t0 = Date.now();
 const play = new YardPlay(GAME_DATA, Number(seed), {
   style: style as Style, quickRaids: process.env.FULL_RAIDS !== '1', mix: process.env.MIX !== '0', priority: process.env.PRIORITY !== '0', goals: process.env.GOALS === '1',
+  buffBox: process.env.BUFF_BOX as 'sky' | 'ground' | undefined,
   maxMinutes: flag('minutes') ? Number(flag('minutes')) : undefined, frame: flag('frame') ? Number(flag('frame')) : undefined,
 }).run();
 const events = flag('events');

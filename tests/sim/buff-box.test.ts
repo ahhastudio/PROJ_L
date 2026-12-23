@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { boostStats, BuffBox, Frenzy, shotTouches, underAim } from '../../src/sim/buff-box';
+import { boostStats, BuffBox, Frenzy, shotHalf, shotTouches, underAim } from '../../src/sim/buff-box';
 import { blessStats } from '../../src/sim/blessing';
+import type { ClassId } from '../../src/sim/types';
 import { GAME_DATA as D } from '../../src/sim/data';
 import { newProgress } from '../../src/sim/progress';
 import { Rng } from '../../src/sim/rng';
+import { RunSim } from '../../src/sim/run';
 import { computeStats } from '../../src/sim/stats';
 
 const DEG = Math.PI / 180, DT = 1 / 30, R = D.balance.buffBox;
@@ -112,5 +114,32 @@ describe('맞았나', () => {
     expect(shotTouches(shot, 20, 2, 20, 35)).toBe(false);
     expect(shotTouches({ ...shot, slope: .3 }, 20, 2, 0, 35)).toBe(false);
     expect(shotTouches({ ...shot, bearing: Math.PI / 2 }, 20, 2, 35, 0)).toBe(true);
+  });
+});
+
+describe('실제로 쏜 기술과 땅의 상자', () => {
+  const opens = (main: ClassId, offDeg: number, chargeRatio: number, members: ClassId[] = []) => {
+    const stats = { ...all(), main };
+    const sim = new RunSim(D, stats, [], { ox: 0, oy: 0, bearing: offDeg * DEG, pitch: 0, chargeRatio }, members);
+    const seen = new Map<object, number>();
+    for (let i = 0; i < 240 && !sim.finished; i++) {
+      sim.step(1 / 60);
+      for (const p of sim.projectiles) {
+        if (shotTouches(p, seen.get(p) ?? 0, shotHalf(p, stats), 0, 35)) return true;
+        seen.set(p, p.d);
+      }
+    }
+    return false;
+  };
+  it.each(['sword', 'archer', 'mage'] as const)('%s: 짧게 쏴도 풀차지여도 똑바로 쏘면 열리고, 20도만 빗나가도 안 열린다', main => {
+    for (const ratio of [0, 1]) {
+      expect(opens(main, 0, ratio)).toBe(true);
+      expect(opens(main, 20, ratio)).toBe(false);
+      expect(opens(main, 90, ratio)).toBe(false);
+    }
+  });
+  it('합동기도 열지만 옆으로 쏘면 안 열린다', () => {
+    expect(opens('sword', 0, 1, ['sword', 'archer'])).toBe(true);
+    expect(opens('sword', 45, 1, ['sword', 'archer'])).toBe(false);
   });
 });
