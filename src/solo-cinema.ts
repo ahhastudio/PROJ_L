@@ -16,9 +16,3 @@ export function soloGust(t: number): number {
   if (!(t >= 0) || t >= SOLO_SECONDS) return 0;
   return t < SOLO_STRIKE ? .35 + .4 * ease(0, SOLO_STRIKE, t) : .75 + .55 * Math.exp(-(t - SOLO_STRIKE) / .16);
 }
-
-/** 신수가 곁에서 일어서는 정도 0..1과, 기술과 함께 뛰쳐나가는 정도 0..1. */
-export function loomAt(t: number): { rise: number; leap: number } {
-  const k = clamp01((t - .02) / (SOLO_STRIKE - .06)), back = 1.45;
-  return { rise: t < .02 ? 0 : 1 + (back + 1) * (k - 1) ** 3 + back * (k - 1) ** 2, leap: ease(SOLO_STRIKE - .04, SOLO_STRIKE + .045, t) };
-}

@@ -550,6 +550,7 @@ export class Game {
     this.view.setVisitors(this.visitors.guests);
     this.effects = new Effects(this.world.field, this.rig, this.world, this.view);
     this.view.onDefeat = (x, y, h) => this.effects.defeat(x, y, h);
+    this.effects.onJoin = () => { this.audio.play('blast', .42, 1.3); this.audio.play('pulse', .4, .9); };
     this.view.onScatter = (x, y, h, color, kind, size) => this.effects.scatter(x, y, h, color, kind, size);
     this.view.onThud = (x, y, size, hit, heavy) => this.effects.thud(x, y, size, hit, heavy);
     this.view.zeal = cls => this.effects.zeal(cls);
@@ -1843,11 +1844,12 @@ export class Game {
     if (t >= LAUNCH_SECONDS) { this.endSolo(); return; }
     const zeal = .45 + .55 * this.effects.zeal(main);
     this.party.setWind([main], soloGust(t) * zeal, t, this.effects.soloKi(main));
-    solo.update(t - Math.min(solo.t, t), this.effects.now, this.party.weaponTip(main, this.soloTip) ? this.soloTip : undefined);
+    solo.update(t - Math.min(solo.t, t), this.party.weaponTip(main, this.soloTip) ? this.soloTip : undefined);
     const passed = (at: number): boolean => t >= at && t - dt < at;
     const beast = r.stats.union.spirits?.includes(main);
-    if (beast && passed(.03)) this.audio.play('assemble', .34, 1.15);
-    if (beast && passed(.2)) this.audio.play('roar', .3, { sword: .95, archer: .8, mage: 1.35, priest: .7 }[main]);
+    // 공격이 먼저 나가고, 신수가 울부짖으며 뒤를 쫓아 달려 나간다. 합쳐지는 소리는 effects.onJoin에서 낸다
+    if (beast && passed(SOLO_STRIKE + .03)) this.audio.play('assemble', .34, 1.15);
+    if (beast && passed(SOLO_STRIKE + .09)) this.audio.play('roar', .3, { sword: .95, archer: .8, mage: 1.35, priest: .7 }[main]);
     if (passed(SOLO_STRIKE)) this.rig.shake(.42 * zeal);
     this.soloT += dt;
   }
@@ -1861,7 +1863,8 @@ export class Game {
     if (cls === 'sword') { this.audio.play('slice', .5, .72); this.audio.play('stone', .4, 1.5); }
     else if (cls === 'archer') { this.audio.play('blast', .46, 1.45); this.audio.play('pulse', .36, 1.5); }
     else this.audio.play('blast', .6, .74);
-    if (r.stats.union.spirits?.includes(cls)) this.audio.play('roar', .34, { sword: .85, archer: .7, mage: 1.2, priest: .6 }[cls]);
+    // 신수는 가득 모아 쏜 공격에만 온다
+    if (r.launch.chargeRatio >= 1 && r.stats.union.spirits?.includes(cls)) this.audio.play('roar', .34, { sword: .85, archer: .7, mage: 1.2, priest: .6 }[cls]);
   }
   private endSolo(): void {
     this.soloT = Infinity;

@@ -39,8 +39,8 @@ export interface ProjVisual {
   streak?: THREE.Mesh;
   /** 혼자 쏘는 기술: 노드와 신수로 자라는 모양의 값 */
   growth?: GrowthUniforms;
-  /** 검기: 앞으로 눕힌 길이(m). 0이면 세운 채 난다 */
-  slash?: THREE.IUniform<THREE.Vector4>;
+  /** 검기: 칼이 지나가며 그려진 몫 0..1 */
+  drawn?: THREE.IUniform<number>;
   grew?: ShotGrowth;
   current?: THREE.Mesh;
   /** 4인 광선의 입체 꼬리 길이 배율. */
@@ -89,9 +89,9 @@ export function setGrowth(v: ProjVisual, g: ShotGrowth): void {
 
 /** 검기: 초승달 하나와 뿔에서 흐르는 자락. anim = [날, 자락]. */
 function makeSword(): ProjVisual {
-  const group = new THREE.Group(), growth = growthUniforms(), slash = { value: new THREE.Vector4(0, 0, 0, 1) }, { blades, wisps } = makeCrescent(growth, slash);
+  const group = new THREE.Group(), growth = growthUniforms(), drawn = { value: 1 }, { blades, wisps } = makeCrescent(growth, drawn);
   group.add(blades, wisps);
-  return { cls: 'sword', group, growth, slash, grew: SEED, height: .25, anim: [blades, wisps], lastD: 0, lastX: 0 };
+  return { cls: 'sword', group, growth, drawn, grew: SEED, height: .25, anim: [blades, wisps], lastD: 0, lastX: 0 };
 }
 
 function makeLight(): ProjVisual {
@@ -104,11 +104,10 @@ function makeLight(): ProjVisual {
 /** 검기의 배율: 폭은 실제로 베는 폭, 높이와 길이는 폭·카메라 거리(view)·세기(might)에 맞춰 커진다. 남은 힘과 관계없이 판정 폭을 유지한다. */
 export function setWaveScale(v: ProjVisual, halfWidth: number, size: number, view: number, might = 1): void {
   if (v.cls === 'sword') {
-    // 너비는 판정 폭 그대로. 폭이 넓어지면 높이와 깊이도 따라 커져 언제나 초승달로 읽히되, 앞을 가리지 않게 상한을 둔다.
-    // 폭이 좁을 때 높기만 하면 땅에 꽂힌 문틀처럼 보이므로 높이를 폭에 맞춰 낮춘다.
+    // 지표면과 나란히 누운 초승달. 너비는 판정 폭 그대로이고, 폭이 넓어지면 뿔이 처진 길이도 따라 길어져 언제나 초승달로 읽힌다.
     const width = halfWidth * size, tall = Math.min(5.8, .3 + .62 * halfWidth, (1.75 + .2 * halfWidth) * (.8 + .2 * might)) * size * view ** .4;
-    v.group.scale.set(width, tall, THREE.MathUtils.clamp(width * .42, 1.3 * size, 5.5));
-    v.slash!.value.set(0, 0, 0, 1);
+    v.group.scale.set(width, tall, THREE.MathUtils.clamp(.7 + width * .62, 1.1 * size, 10));
+    v.drawn!.value = 1;
     return;
   }
   // 앞을 가리지 않게 높이는 상한을 둔다
@@ -118,23 +117,16 @@ export function setWaveScale(v: ProjVisual, halfWidth: number, size: number, vie
   if (v.cls === 'priest') v.anim[0].scale.x = width > 0 ? k / width : 1;
 }
 
-/** 검기를 비껴 벤 초승달로 날릴 때인가: 카메라가 따라가지 않는 모든 공격. 짧게 눌러 쏜 실제 공격은 마당용 복제('yard')로 그려지므로 빠뜨리면 안 된다. */
-export const flysSlanted = (mode: 'follow' | 'normal' | 'yard' | 'raid', tracking: boolean): boolean => !tracking && mode !== 'raid';
-
-/** 등 뒤에서 보는 마당에서 모으지 않고 쏜 검기: 칼끝에서 작게 나가 나아간 거리(gone)만큼 제 폭으로 벌어진다.
- * 세운 활도 바닥에 눕힌 활도 뒤에서 보면 똑같이 문틀이 밀려가는 것 같으므로, 왼쪽 아래에서 오른쪽 위로 비껴 벤 초승달로 날린다. */
-export function slashWave(v: ProjVisual, gone: number): void {
+/** 등 뒤에서 보는 마당에서 쏜 검기: 칼끝에서 작게 나가 나아간 거리(gone)만큼 제 폭으로 벌어진다. 마당용 복제('yard')로 그려지는 실제 단타에도 적용한다. */
+export function openWave(v: ProjVisual, gone: number): void {
   const s = v.group.scale;
   // 칼을 떠나기 전에는 보이지 않는다(조각이 칼끝에 멈춰 있지 않게)
-  if (gone < .05) { s.setScalar(.001); v.slash!.value.set(.001, 0, 0, 0); return; }
-  // 멀어지는 만큼만 커지므로 아주 넓어진 뒤에도 화면을 덮지 않고, 뒤로 끌리는 자락이 카메라까지 닿지 않는다.
-  const open = Math.min(1, (1.2 + .55 * gone) / s.x), wide = s.x * open;
-  s.set(wide, s.y * .8 * open ** .6, Math.min(s.z * open, .5 + .25 * gone));
-  v.slash!.value.set(Math.min(.85 * wide, .3 + .5 * gone, 8), Math.min(.66 * wide, .85 + .14 * wide, 3), Math.min(.32 * wide, 1.1), Math.min(1, .3 + gone / 3.2));
+  if (gone < .05) { s.setScalar(.001); v.drawn!.value = 0; return; }
+  // 멀어지는 만큼만 커지므로 아주 넓어진 뒤에도 화면을 덮지 않고, 뒤로 처진 뿔이 카메라까지 닿지 않는다.
+  const open = Math.min(1, (1.2 + .55 * gone) / s.x);
+  s.set(s.x * open, s.y * .8 * open ** .6, Math.min(s.z * open * .85, .3 + .5 * gone, 6.5));
+  v.drawn!.value = Math.min(1, .3 + gone / 3.2);
 }
-
-/** 따라가는 검기가 기운 정도(라디안): 좁을 때 가장 많이 기울고, 35m쯤 날면 수평이 된다. 넓은 검기는 한쪽 뿔이 하늘로 치솟지 않게 조금만 기운다. */
-export const waveTilt = (halfWidth: number, d: number): number => Math.min(.5, 1.1 / Math.max(.1, halfWidth)) * (1 - THREE.MathUtils.smoothstep(d, 8, 36));
 
 /** 수평 추적 때만 확대된 형상의 아랫면과 지면 사이에 간격을 둔다.
  * 발사구에서 자연스럽게 분리한 뒤에는 카메라의 후퇴량과 함께 상한에 도달한다. */

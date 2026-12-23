@@ -7,7 +7,7 @@ import { CameraRig } from '../../src/render/camera';
 import type { Stage } from '../../src/render/scene';
 import { POWER_ART, artStage } from '../../src/attack-evolution';
 import { SEED } from '../../src/shot-growth';
-import { MAKERS, driveRays, setUnionArms, setUnionBody, setGrowth, arrowStroke, bindEnergy, flightEnergy, setArrowWidth, setWaveScale, slashWave, flysSlanted, waveTilt } from '../../src/render/skill-visuals';
+import { MAKERS, driveRays, setUnionArms, setUnionBody, setGrowth, arrowStroke, bindEnergy, flightEnergy, setArrowWidth, setWaveScale, openWave } from '../../src/render/skill-visuals';
 import type { Projectile } from '../../src/sim/types';
 import { makeBlast } from '../../src/render/toon-fx';
 import { makeUnionBody } from '../../src/render/union-bodies';
@@ -152,7 +152,7 @@ describe('공격 이펙트', () => {
       expect(wave.group.scale.x).toBeCloseTo(width);
       expect(wave.group.scale.y).toBeGreaterThanOrEqual(tall);
       expect(wave.group.scale.y).toBeLessThan(5.8 * 2.4 ** .4 + .01);
-      expect(wave.group.scale.z).toBeLessThanOrEqual(5.5);
+      expect(wave.group.scale.z).toBeLessThanOrEqual(10);
       tall = wave.group.scale.y;
     }
   });
@@ -313,41 +313,29 @@ describe('공격 이펙트', () => {
   });
 });
 
-describe('모으지 않고 쏜 검기', () => {
+describe('지표면과 나란한 검기', () => {
   const at = (gone: number, width = 4) => {
     const wave = MAKERS.sword();
-    setWaveScale(wave, width, 1, 1); slashWave(wave, gone);
-    const [lead, rise, up, drawn] = wave.slash!.value.toArray();
-    return { x: wave.group.scale.x, lead, rise, up, drawn };
+    setWaveScale(wave, width, 1, 1); openWave(wave, gone);
+    return { x: wave.group.scale.x, lead: wave.group.scale.z, drawn: wave.drawn!.value };
   };
+  it('뼈대의 높이가 어디서나 같다: 가운데도 뿔도 솟거나 기울지 않는다', () => {
+    const shader = (MAKERS.sword().anim[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material.vertexShader;
+    const spine = shader.match(/vec3 spine\(float u, float lean\) \{(.*)\}/)![1];
+    expect(spine).toContain('return vec3(p.x, .1 / length(modelMatrix[1].xyz), p.y + lean * u);');
+  });
   it('칼끝에서 작게 시작해 판정 폭까지 벌어지고, 칼이 지나간 만큼 그려진다', () => {
     expect(at(0).x).toBeLessThan(1.5);
     expect(at(30).x).toBeCloseTo(4);
     expect(at(0).drawn).toBeLessThan(.5);
     expect(at(4).drawn).toBe(1);
   });
-  it('한쪽 뿔이 확실히 들려 뒤에서 봐도 문틀이 아니라 비껴 벤 획이고, 배는 앞을 찌른다', () => {
-    for (const width of [2, 4]) expect(at(30, width).rise).toBeGreaterThan(at(30, width).x * .3);
-    expect(at(30).lead).toBeGreaterThan(at(30).up);
-    // 아주 넓어져도 하늘을 가리거나 뿔이 화면을 가로질러 뒤로 늘어지지 않는다
-    expect(at(200, 21).rise).toBeLessThan(4);
-    expect(at(200, 21).lead).toBeLessThanOrEqual(9);
-  });
-  it('짧게 눌러 쏜 실제 공격(마당용 복제)에도 적용된다', () => {
-    expect(flysSlanted('yard', false)).toBe(true);
-    expect(flysSlanted('normal', false)).toBe(true);
-    expect(flysSlanted('follow', true)).toBe(false);
-    expect(flysSlanted('raid', false)).toBe(false);
-  });
-  it('따라가는 검기는 기울어 나갔다가 수평으로 펴지고, 넓을수록 덜 기운다', () => {
-    expect(waveTilt(2, 0)).toBeGreaterThan(.4);
-    expect(waveTilt(2, 40)).toBe(0);
-    expect(waveTilt(12, 0) * 12).toBeLessThan(1.2);
-  });
-  it('모아 쏘아 카메라가 따라갈 때는 세운 채 난다', () => {
+  it('뿔은 폭보다 짧게 뒤로 처지고, 아주 넓어져도 카메라까지 늘어지지 않는다', () => {
+    expect(at(30).lead).toBeLessThan(at(30).x);
+    expect(at(30).lead).toBeGreaterThan(at(30).x * .5);
+    expect(at(200, 21).lead).toBeLessThanOrEqual(6.5);
     const wave = MAKERS.sword();
-    setWaveScale(wave, 4, 1, 1); slashWave(wave, 10);
-    setWaveScale(wave, 4, 1, 1.8);
-    expect(wave.slash!.value.toArray()).toEqual([0, 0, 0, 1]);
+    openWave(wave, 0); setWaveScale(wave, 4, 1, 1.8);
+    expect(wave.drawn!.value).toBe(1);
   });
 });

@@ -1,13 +1,11 @@
-// 혼자 가득 모아 쏘는 순간(1초 안): 무기 끝으로 기운이 빨려 들고, 신수가 등 뒤에서 일어서고, 직업마다 다른 모양으로 터져 나간다.
+// 혼자 가득 모아 쏘는 순간(1초 안): 무기 끝으로 기운이 빨려 들고, 직업마다 다른 모양으로 터져 나간다. 신수는 공격이 나간 뒤에 달려 나간다(spirit-fusion.ts).
 // 시간은 src/solo-cinema.ts가 정하고, 여기는 그 시각의 그림만 그린다. 모양은 처음에 한 벌만 만들어 다시 쓴다.
 import * as THREE from 'three';
-import { SOLO_SECONDS, SOLO_STRIKE, clamp01, ease, loomAt } from '../solo-cinema';
+import { SOLO_SECONDS, SOLO_STRIKE, clamp01 } from '../solo-cinema';
 import { SEED, zealOf, type ShotGrowth } from '../shot-growth';
 import type { ClassId, SpiritLevels } from '../sim/types';
-import { BeastPack } from './beasts';
 import { simToWorld, yawOf, type Stage } from './scene';
 import { BLAZE, ICE, VOLT, flatMaterial, strips } from './shot-bodies';
-import { SPIRIT_COLORS } from './spirit-fusion';
 import { HOLY, type FxColors } from './toon-fx';
 
 export const CLASS_COLORS: Record<ClassId, FxColors> = { sword: ICE, archer: VOLT, mage: BLAZE, priest: HOLY };
@@ -96,17 +94,14 @@ export class SoloLaunch {
   private readonly gather = makeGather();
   private readonly bursts = Object.fromEntries((['sword', 'archer', 'mage'] as const).map((c) => [c,
     fxMesh(strips(BURST[c].count, 40, 2), flatMaterial(CLASS_COLORS[c], own(), BURST[c].vertex, BURST[c].fragment, HEADER, ACROSS), 7)])) as Record<'sword' | 'archer' | 'mage', Mesh>;
-  private readonly pack = new BeastPack();
   private cls: ClassId | null = null;
-  private open = false;
-  private level = 1;
   private x = 0; private y = 0; private bearing = 0;
   private readonly tip = new THREE.Vector3();
   /** 발사한 뒤 흐른 실제 시간(초). 쉬는 동안 Infinity */
   t = Infinity;
 
   constructor(stage: Stage) {
-    this.group.add(this.gather, ...Object.values(this.bursts), this.pack.group);
+    this.group.add(this.gather, ...Object.values(this.bursts));
     this.group.visible = false;
     stage.origin.add(this.group);
   }
@@ -118,20 +113,17 @@ export class SoloLaunch {
   /** 가득 모아 쏜 순간. spirit: 신수가 깨어 있으면 그 단계들. */
   begin(cls: ClassId, wx: number, wy: number, bearing: number, growth: ShotGrowth = SEED, levels?: SpiritLevels): void {
     this.cls = cls; this.t = 0; this.x = wx; this.y = wy; this.bearing = bearing;
-    this.open = !!levels?.[cls] && this.pack.ready;
-    this.level = levels?.[cls] ?? 1;
-    if (this.open) this.pack.setMembers([cls], [cls], levels);
-    const spirit = this.open ? this.level / 5 : 0;
+    const spirit = (levels?.[cls] ?? 0) / 5;
     for (const m of [this.gather, ...Object.values(this.bursts)]) {
       const u = m.material.uniforms;
       u.uForce.value = growth.force; u.uReach.value = growth.reach; u.uStage.value = growth.stage; u.uSpirit.value = spirit; u.uVigor.value = zealOf(cls, growth, spirit);
-      paintFx(m.material, this.open ? SPIRIT_COLORS[cls] : CLASS_COLORS[cls]);
+      paintFx(m.material, CLASS_COLORS[cls]);   // 신수의 색은 공격에 합쳐진 뒤에 돋는다
     }
     this.group.visible = true;
   }
 
   /** tip: 지금 무기 끝의 세계 자리(없으면 지난 자리). */
-  update(dt: number, clock: number, tip?: { wx: number; wy: number; h: number }): void {
+  update(dt: number, tip?: { wx: number; wy: number; h: number }): void {
     if (!this.cls) return;
     this.t += dt;
     if (!this.active) { this.reset(); return; }
@@ -150,33 +142,12 @@ export class SoloLaunch {
       m.position.copy(c === 'sword' ? ZERO : c === 'mage' ? HALO : this.tip);
       m.material.uniforms.uT.value = since;
     }
-    // 신수: 곁의 땅에서 치솟아 같은 곳을 노려보고, 기술과 함께 앞으로 뛰쳐나간다
-    const { rise, leap } = loomAt(t), pack = this.pack.group;
-    pack.visible = this.open && rise > .01 && leap < 1;
-    if (!pack.visible) return;
-    const at = LOOM[cls], grown = .39 + .61 * (this.level - 1) / 4, s = at.size * (.74 + at.bulk * this.level / 5) / grown;
-    const now = s * (.6 + .4 * rise) * (1 + .1 * leap);
-    pack.scale.setScalar(now);
-    // 자라면 몸이 커져도 얼굴은 늘 같은 자리에 온다: 머리 높이에서 거꾸로 발 자리를 구한다
-    const [base, pivot, tall] = HEAD[cls], foot = at.y - at.sink * (this.level - 1) / 4 - now * (base + pivot * (1 - grown) + tall * grown) - 1.6 * (1 - rise);
-    pack.position.set(at.x * (1 - leap), foot * (1 - leap) + .5 * leap, at.z - (at.z + 9) * leap);
-    pack.rotation.set(at.pitch * (1 - leap), at.yaw * (1 - leap), 0);
-    this.pack.flank(clock, Math.max(.02, Math.min(1, rise)), ease(.05, .4, t), 1, .8 * Math.exp(-(((t - .24) / .12) ** 2)) + .5 * leap, .55 + 1.2 * leap, 1 - ease(.02, .2, t));
   }
 
   reset(): void {
     this.cls = null; this.t = Infinity;
-    this.group.visible = this.gather.visible = this.pack.group.visible = false;
+    this.group.visible = this.gather.visible = false;
     for (const m of Object.values(this.bursts)) m.visible = false;
   }
 }
 const UP = new THREE.Vector3(0, 1, 0), ZERO = new THREE.Vector3(), HALO = new THREE.Vector3(0, 1.45, -1.5);
-/** 곁에 일어서는 신수: x·z는 자리(-z가 앞), y는 얼굴 높이(다 자라 머리가 커지면 sink만큼 낮춘다), bulk: 자라며 더 커 보이는 몫. 카메라가 등 뒤에 있으므로 영웅과 겨누는 곳을 가리지 않게 옆 앞쪽이나 머리 위로 비켜 세운다. */
-export const LOOM: Record<ClassId, { x: number; y: number; z: number; size: number; pitch: number; yaw: number; sink: number; bulk: number }> = {
-  sword: { x: -2.9, y: 2, z: -2.2, size: .95, pitch: 0, yaw: -.42, sink: 0, bulk: .22 },
-  archer: { x: -2, y: 3.7, z: -3.4, size: .9, pitch: .04, yaw: -.3, sink: .2, bulk: .05 },
-  mage: { x: 1.7, y: 4.3, z: -4.2, size: 1.15, pitch: .75, yaw: .2, sink: .2, bulk: .2 },
-  priest: { x: 2, y: 1.8, z: -2.4, size: .95, pitch: 0, yaw: .3, sink: 0, bulk: .2 },
-};
-/** 크기 1인 신수의 얼굴 높이: 바닥 자리, 어린 몸이 줄어드는 중심, 다 자란 얼굴(beasts.ts의 VERTEX·flank와 같은 셈). */
-export const HEAD: Record<ClassId, readonly [number, number, number]> = { sword: [-.24, 1.18, 2.1], archer: [.97, 0, .75], mage: [.97, 0, .75], priest: [.83, 1.18, .8] };
