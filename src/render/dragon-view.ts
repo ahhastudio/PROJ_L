@@ -44,6 +44,8 @@ export class DragonView {
   meet = 0;
   /** 카메라가 따라가는 공격이 용에게 가는 중: 높은 하늘에서 내려와 맞선다. 게임이 프레임마다 정한다. */
   low = false;
+  /** 하늘로 쏘아 올린 공격을 기다린다: 제 높이에 머문 채 맞선다. */
+  aloft = false;
   private readonly pose: DragonPose = { ...CRUISE, ...ASLEEP };
   private readonly want = new THREE.Vector3();
   private readonly from = new THREE.Vector3();
@@ -83,7 +85,7 @@ export class DragonView {
   /** 둥지에 웅크려 잔다. */
   sleep(): void {
     this.to('asleep');
-    this.spot = null; this.hurt = 9; this.meet = this.dive = this.lowness = 0; this.low = false;
+    this.spot = null; this.hurt = 9; this.meet = this.dive = this.lowness = 0; this.low = this.aloft = false;
     Object.assign(this.pose, CRUISE, ASLEEP, { t: this.clock });
     this.model.haze.value = .45;
     this.model.group.visible = true;
@@ -161,7 +163,7 @@ export class DragonView {
     const d = this.dive, back = (d * .42 + Math.max(0, 1 - Math.abs(this.hurt - .3) / (this.hurt < .3 ? .3 : .7)) * .2 * this.jolt) * S;
     // 좌우로 크게 흔들며 온다. 맞부딪칠 때는 똑바로 내려온다
     const sway = Math.sin(t * .43) * S * .45 * near * (1 - d), ux = wx / r, uy = wy / r;
-    this.want.set(wx + ux * back + uy * sway, lerp(lerp(dragonHeight(r), S * .7, this.lowness) + Math.sin(t * .8) * S * .05, u * .42, d), -(wy + uy * back - ux * sway));
+    this.want.set(wx + ux * back + uy * sway, lerp(lerp(dragonHeight(r), S * .7, this.lowness) + Math.sin(t * .8) * S * .05, u * .42, this.aloft ? 0 : d), -(wy + uy * back - ux * sway));
     this.yaw = Math.PI / 2;
   }
 

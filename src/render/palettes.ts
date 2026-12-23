@@ -223,6 +223,13 @@ export function dawnPalette(p: Palette, k: number): void {
   for (const key of NUM_KEYS) p[key] += (DAWN[key] - p[key]) * k;
 }
 
+/** 하늘 높이 오르면 지역의 안개를 벗어나 맑게 갠다: k 0 땅 … 1 구름 위 */
+export function skyPalette(p: Palette, k: number): void {
+  const clear = TABLE.default.meadow;
+  for (const key of COLOR_KEYS) if (key !== 'ground' && key !== 'road') p[key] = ca.setHex(p[key]).lerp(cb.setHex(clear[key]), k).getHex();
+  for (const key of NUM_KEYS) p[key] += (clear[key] - p[key]) * k;
+}
+
 export function newPalette(): Palette {
   return { ...BASE.yard };
 }

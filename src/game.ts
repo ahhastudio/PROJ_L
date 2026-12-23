@@ -16,6 +16,8 @@ import {
 } from './game-flow';
 import { Finale } from './render/finale';
 import { DragonRaze } from './render/dragon-raze';
+import { SkyRoad } from './render/sky-road';
+import { SKY_SECONDS, SKY_YARD, skyReach } from './sky-shot';
 import { dragonSpan } from './render/dragon-view';
 import { dragonArrived, dragonAt, tickDragon, type DragonSpot } from './sim/dragon';
 import { Siege } from './render/siege';
@@ -136,6 +138,12 @@ const WALK_RESPONSE = 12;
 const LINGER_SECONDS = 1.3;
 /** 맞은 용을 바라보는 시간(초) */
 const DRAGON_WATCH = 2.9;
+/** 하늘에서 합동기로 잡으면 이만큼 폭발을 보여 준 뒤 떨어진다(초) */
+const DRAGON_BLAST = 1.25;
+/** 하늘에서 터진 뒤 추적 카메라가 멎는 기울기. 구름과 하늘이 배경에 남는다 */
+const SKY_END_TILT = .36;
+/** 위를 겨누고 쏘면 화면에 보이는 용을 저절로 따라간다(좌우 라디안). 하늘에는 용 말고 맞힐 것이 없다. */
+const SKY_LOCK = .6;
 /** 날아가는 기술을 좌우로 꺾기(지금은 막아 둔다). */
 const STEER_ON: boolean = false;
 /** 기술 꺾기: 손을 떼면 풀리는 빠르기(1/초), 마우스 1라디안이 미는 몫, 꺾임이 따라오는 빠르기(1/초). */
@@ -259,6 +267,8 @@ interface RunState {
   /** 이 공격이 용을 맞혔는가, 그 뒤 흐른 시간(초) */
   dragon?: 'hit' | 'fallen';
   dragonT?: number;
+  /** 하늘에서 합동기로 잡은 용이 폭발을 다 받고 떨어지기 시작하는 때(dragonT 기준 초) */
+  dragonDrop?: number;
 }
 
 const NO_POINTS: readonly { x: number; y: number; h: number }[] = [];
@@ -274,7 +284,7 @@ const RAID_PICK_HOLD = 0.8;
 const GROUP_WIDE = 0.05;
 
 /** 컷씬 모아보기에서 고르는 장면. siege: 인간 성이 무너진다, siege_guarded: 신수가 지켜 낸다, siege_weak: 힘이 모자란다 */
-export type PreviewScene = 'hire' | 'guardian' | 'attack' | 'ending' | 'siege' | 'siege_guarded' | 'siege_weak' | 'dragon_hunt' | 'dragon_fire';
+export type PreviewScene = 'hire' | 'guardian' | 'attack' | 'ending' | 'siege' | 'siege_guarded' | 'siege_weak' | 'dragon_hunt' | 'dragon_sky' | 'dragon_fire' | 'sky_four' | 'sky_solo';
 
 export class Game {
   readonly progress: Progress;
@@ -336,6 +346,7 @@ export class Game {
   private readonly buffBox: BuffBox;
   private readonly frenzy: Frenzy;
   private boxView!: BuffBoxView;
+  private readonly skyRoad: SkyRoad;
   private shrines!: RelicShrines;
   private frenzyFx!: FrenzyFx;
   /** 플레이어의 기술이 지난 프레임까지 나아간 거리(땅의 버프 상자 판정용) */
@@ -562,6 +573,7 @@ export class Game {
     this.party = new Party(this.stage, b);
     this.blessingFx = new BlessingFx(this.stage);
     this.boxView = new BuffBoxView(this.stage);
+    this.skyRoad = new SkyRoad(this.stage.origin);
     this.shrines = new RelicShrines(this.stage, this.data);
     this.frenzyFx = new FrenzyFx(this.stage);
     this.blessingFx.setLevels(this.data.nodes, this.progress.levels);
@@ -704,16 +716,16 @@ export class Game {
     this.debugSpectacleTier(4);
     if (cast[0] !== this.party.main) this.applyMain(cast[0]);
     for (const cls of cast.slice(1)) this.pick.press(cls, this.progress, this.stats, this.unionLeader);
-    if (scene === 'dragon_hunt' || scene === 'dragon_fire') {
+    if (scene === 'dragon_hunt' || scene === 'dragon_sky' || scene === 'dragon_fire') {
       // 용이 날아오고 있다: 떨어뜨리거나, 집 앞까지 와서 태운다
-      const hunt = scene === 'dragon_hunt';
+      const hunt = scene !== 'dragon_fire';
       this.progress.dragon = { t: hunt ? 36 : this.data.balance.dragon.seconds - 3.2, hp: hunt ? .02 : 1e3 };   // 놓치는 장면에서는 아무리 맞아도 버틴다
       const s = dragonAt(this.progress.dragon, this.data);
       this.aim = this.viewBearing = Math.atan2(s.wx, s.wy);
-      if (hunt) this.debugFire(this.aim, 1);
+      if (hunt) this.debugFire(this.aim, 1, scene === 'dragon_sky' ? .34 : 0);
       return;
     }
-    this.debugFire(scene === 'ending' ? 0 : siege ? Math.PI : 324 * Math.PI / 180, 1);
+    this.debugFire(scene === 'ending' ? 0 : siege ? Math.PI : 324 * Math.PI / 180, 1, scene === 'sky_four' || scene === 'sky_solo' ? .36 : 0);
   }
 
   // ---------- 프레임 ----------
@@ -859,7 +871,7 @@ export class Game {
     const hud = buildHudView({
       mode: this.flow.mode, bearing: this.viewBearing, progress: this.progress, fog: this.fog, stats: this.stats,
       unlocked: this.unlocked, charge: this.charge, pitch: this.flow.mode === 'raid' ? 0 : this.pitch,
-      run: this.run ? { kills: this.run.kills, gold: this.run.gold, lead: this.run.sim.leadDistance(), fastForward: 1, life: this.run.sim.life() } : null,
+      run: this.run ? { kills: this.run.kills, gold: this.run.gold, lead: this.run.sim.leadDistance(), high: this.run.launch.sky ? this.run.leadH : null, fastForward: 1, life: this.run.sim.life() } : null,
       raid: this.raid?.info ?? null, house: this.raid?.sim.house, fence: this.raid?.sim.fence, placing: this.raidPlace.isOpen, joined: this.pick.joined, fresh: [...this.fresh],
     }, this.data);
     hud.gold = Math.max(0, hud.gold - this.coins.flow.pending);      // 날아가는 금화는 닿을 때 더해 보인다
@@ -879,7 +891,7 @@ export class Game {
     }
     if (this.progress.dragon && !this.dragonDown && this.flow.mode !== 'raid') {
       const s = dragonAt(this.progress.dragon, this.data), bearing = Math.atan2(s.wx - this.x, s.wy - this.y);
-      const locked = this.flow.mode === 'yard' && this.dragonLock(this.x, this.y, this.viewBearing) !== null;
+      const locked = this.flow.mode === 'yard' && this.dragonLock(this.x, this.y, this.viewBearing, firedPitch(this.pitch, this.data.balance.camera) > 0 ? SKY_LOCK : 0) !== null;
       hud.dragon = { hp: this.dragonLeft, left: s.left, distance: s.r, bearing, locked };
       hud.raidBearing = bearing;
       if (locked) hud.onTarget = true;
@@ -955,6 +967,11 @@ export class Game {
     this.world.setStaging(holding && this.cinema.onStage);
     this.world.setYardTargets(holding ? this.party.chestPoints(groupShot ? 0.5 : this.data.balance.camera.frame.chestHeight, this.chestPts) : NO_POINTS, groupShot);
     this.world.raiseFence(mode === 'raid', dt);
+    // 하늘로 오르면 지역의 안개를 벗어나 맑은 하늘이 열린다
+    const loft = (mode === 'run' || mode === 'result') && this.run?.launch.sky ? Math.min(1, Math.max(0, (this.run.leadH - 60) / 260)) : 0;
+    if (mode === 'yard') this.skyRoad.clear();
+    else if (mode !== 'run') this.skyRoad.update(null, dt);
+    this.world.loft = loft && this.world.loft + (loft - this.world.loft) * (1 - Math.exp(-6 * dt));
     this.world.update(this.rig.focusX, this.rig.focusY, this.rig.lane);
     this.updateGuide(dt);
     this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt);
@@ -1288,7 +1305,13 @@ export class Game {
       p.d += speed * dt;
       if (p.cls === 'sword') p.width = bladeWidth(this.stats, p.d) + (this.stats.sword.pressure ?? 0);
     }
-    for (const p of this.companionShots) if (p.d >= p.endD) { p.d = p.endD; p.alive = false; }
+    for (const p of this.companionShots) if (p.d >= p.endD) {
+      p.d = p.endD; p.alive = false;
+      // 하늘로 짧게 쏜 공격은 마당에서 올려다보이는 자리에서 불꽃놀이처럼 터진다
+      if (p.endReason !== 'sky') continue;
+      const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
+      this.effects.skyPop(p.cls, w.wx, w.wy, projectileHeight(p, p.d));
+    }
     this.revealTrail(this.companionShots);
     this.companionShots = this.companionShots.filter((p) => p.alive);
     this.effects.setFlightSpeed(COMPANION_SHOT_SPEED);
@@ -1685,9 +1708,9 @@ export class Game {
     const p = this.progress;
     this.stats = this.partyStats(p);
     const members = this.takeUnion();
-    launch = this.towardDragon(launch);
-    const locked = this.castleLock(launch, this.stats, members);
-    if (locked) launch = locked.launch;
+    launch = this.towardDragon(launch, true);
+    const locked = launch.sky ? null : this.castleLock(launch, this.stats, members);
+    launch = locked ? locked.launch : this.skyward(launch, skyReach(this.stats.flightSpeed, SKY_SECONDS, this.data.balance));
     const taken = this.stowed.flatMap((x) => x.run.sim.result().landmarksKilled);
     const sim = this.worldRun(launch, this.stats, members, [...p.landmarksDone, ...taken]);
     const monsters = sim.monsters;
@@ -1761,12 +1784,13 @@ export class Game {
     const fx = Math.sin(lead.bearing), fy = Math.cos(lead.bearing);
     const squad = r.sim.union?.members.length === 4;
     const c = beastCamera(seconds, beasts, squad, this.stage.camera.aspect);
-    const up = h - this.data.balance.shot.launchHeight;
+    const up = h - this.data.balance.shot.launchHeight, tilt = r.launch.sky ? lead.slope : 0;
     // 화면 좌표: x = sim x, z = -sim y. 오른쪽 = (fy, -fx)
-    this.poseEye.set(fx * c.ahead + fy * c.right, Math.max(squad ? 1.4 : 1, c.up + up), -(fy * c.ahead - fx * c.right));
-    this.poseLook.set(fx * c.look, c.lookY + up, -fy * c.look);
+    this.poseEye.set(fx * c.ahead + fy * c.right, Math.max(squad ? 1.4 : 1, c.up + up + c.ahead * tilt), -(fy * c.ahead - fx * c.right));
+    this.poseLook.set(fx * c.look, c.lookY + up + c.look * tilt, -fy * c.look);
     this.rig.setStatic(this.poseEye, this.poseLook, w.wx, w.wy, false, c);
     this.rig.snap();
+    this.rig.carryH = h;
     if (squad) {
       // 덮쳐 온다 → 휘돈다 → 조여든다 → 터진다
       const shot = seconds < SQUAD_WHIP ? 0 : seconds < SQUAD_MERGE ? 1 : seconds < SQUAD_FIRE ? 2 : 3;
@@ -1865,7 +1889,8 @@ export class Game {
       r.scale = launch + (r.scale - launch) * squadRelease(beast.seconds);
     }
     // 쓰러뜨리고도 힘이 남은 공격은 용이 떨어지는 동안 천천히 기어간다
-    if (r.dragonT !== undefined) { r.dragonT += dt; if (r.dragonT < DRAGON_WATCH && !sim.finished) r.scale = 40 / r.stats.flightSpeed; }
+    if (r.dragonDrop !== undefined && r.dragonT! < r.dragonDrop && r.dragonT! + dt >= r.dragonDrop) { this.world.wonders.dragon.fall(); this.audio.play('roar', .55, .7); }
+    if (r.dragonT !== undefined) { r.dragonT += dt; if (this.dragonWatched(r) && !sim.finished && !r.launch.sky) r.scale = 40 / r.stats.flightSpeed; }
     this.effects.quiet = r.scale > QUIET_SCALE;
     if (follow) this.steerFrame(s, dt, r);
     // 공격 동작이 무기를 휘두르는 때에 맞춰 기술이 나간다
@@ -1892,7 +1917,7 @@ export class Game {
     this.effects.ahead = follow && !sim.union && !sim.finished ? this.stepper.remainder * r.stats.flightSpeed : 0;
     this.effects.sync(sim.projectiles, follow ? 'follow' : 'normal');
     this.view.followShots(sim.projectiles);
-    this.revealTrail(sim.projectiles);
+    if (!r.launch.sky) this.revealTrail(sim.projectiles);
     if (sim.finished && this.endsStory(r)) { this.endRun(); return; }
     // 컷인(시간이 멈춘 사이)과 공격 박자 동안 카메라는 확대를 풀며 마당 백뷰로 파티를 붙잡고,
     // 박자가 끝나면 추적 카메라로 부드럽게 넘어간다(CameraRig 모드 섞기, 그동안 기술은 이미 날아가고 있다)
@@ -1900,8 +1925,8 @@ export class Game {
     if (staged) { /* 합동기 연출이 카메라를 쥐고 있다 */ }
     else if (!follow || holdYard) this.rig.setYard(r.launch.ox, r.launch.oy, r.launch.bearing, 0, this.pitch);
     // 신수는 이 프레임에 fx만큼 더 나아간 모습으로 그려진다. 카메라가 한 프레임 늦으면 컷이 바뀔 때마다 엉뚱한 구도가 한 장 낀다
-    else if (beast) this.beastCamera(r, beast.seconds + fx * (sim.union?.members.length === 4 ? SQUAD_RATE : TEAM_RATE), beast.beasts, beast.h);
-    else if (r.dragonT !== undefined && (sim.finished || r.dragonT < DRAGON_WATCH)) this.dragonCamera(r);
+    else if (beast) this.beastCamera(r, beast.seconds + fx * (sim.union?.members.length === 4 ? SQUAD_RATE : TEAM_RATE), beast.beasts, this.effects.beastAge()?.h ?? beast.h);   // 솟는 공격은 이 프레임에 옮긴 높이를 봐야 화면에서 벗어나지 않는다
+    else if (r.dragonT !== undefined && (sim.finished || (this.dragonWatched(r) && (r.dragonDrop === undefined || this.cinema.struck)))) this.dragonCamera(r);
     else {
       this.followLead(dt);
       if (this.beastFlight.cutsBack) this.rig.snap();
@@ -1912,15 +1937,17 @@ export class Game {
       this.cinema.dusk(dt, r.leadWx, r.leadWy, r.leadH, beast ? this.poseEye.length() : 12, !beast ? 0 : four ? SQUAD_NIGHT : beastSeconds() / TEAM_RATE - .3, four ? SQUAD_DAWN : undefined);
       if (four) this.cinema.fuse((beast.seconds - SQUAD_FIRE) / SQUAD_RATE);
     }
+    // 터졌거나 용을 맞히면 구름이 밀려나며 걷힌다
+    if (follow) this.skyRoad.update(r.launch.sky && !holdYard && !sim.finished && !this.dragonWatched(r) ? { wx: r.leadWx, wy: r.leadWy, h: r.leadH, d: sim.leadDistance(), bearing: r.launch.bearing, slope: this.rig.climb || r.launch.sky.slope } : null, this.fxDt);
     this.soloFrame(r, dt);
-    const watching = r.dragonT !== undefined && r.dragonT < DRAGON_WATCH;
+    const watching = this.dragonWatched(r);
     this.spectacle.run(dt, speed, follow && !sim.finished && !watching, this.effects.chainLevel, holdYard, beast?.seconds, beast?.pack);
     if (staged) this.rig.rumble = this.cinema.rumble;
     if (!follow) return;
     if (sim.finished) {
       r.linger += dt;
       const { struck } = this.cinema, base = struck ? this.data.balance.spectacle.union.lingerSeconds : LINGER_SECONDS;
-      const linger = r.dragon ? Math.max(base, DRAGON_WATCH + .2) : base;
+      const linger = r.dragon ? Math.max(base, DRAGON_WATCH + .2 + (r.dragonDrop ?? 0)) : base;
       // 큰 폭발은 한 번 본 뒤부터 눌러서 넘길 수 있다
       if (struck && skip && r.linger > .5) r.linger = Math.max(r.linger, linger - FADE_OUT);
       if (r.linger >= linger - FADE_OUT && !this.endsStory(r) && !this.bestAhead(r)) this.blackout.close();
@@ -1970,7 +1997,12 @@ export class Game {
   /** 합동기의 발동·발사·명중 가운데 하나를 찍고 있으면 카메라를 정하고 true. 비행은 원래 추적 카메라가 맡는다. */
   private unionShot(r: RunState, dt: number): boolean {
     const c = this.cinema;
-    if (c.struck) { c.impact(dt); return true; }
+    if (c.struck) {
+      // 폭발을 다 보여 준 뒤에는 떨어지는 용에게 카메라를 넘긴다
+      const drop = r.dragonDrop !== undefined && r.dragonT! >= r.dragonDrop;
+      c.impact(dt, !drop);
+      return !drop;
+    }
     if (!r.sim.union) return false;
     const cut = this.spectacle.cutIn;
     if (cut.active && cut.out <= 0 && !breaking(cut.count, cutActProgress(cut.count, cut.progress))) { c.ignition(cut.ignition, dt); return true; }
@@ -2002,7 +2034,9 @@ export class Game {
   private unionStrike(r: RunState, p: Projectile, d: number, wx: number, wy: number, radius: number): void {
     if (!p.union || r !== this.run || r.launch.chargeRatio < 1 || this.cinema.struck || this.endsStory(r)) return;
     if (r.sim.projectiles.some((q) => q.alive && q.union)) return;
-    this.cinema.strike(wx, wy, projectileHeight(p, d), radius, p.union.halfWidth * (1 + (p.grown ?? 0)));
+    // 하늘에서 용에게 터지면 폭발도 용만큼 크다
+    const grand = r.launch.sky && r.dragon ? this.world.wonders.dragon.span * .24 : 0;
+    this.cinema.strike(wx, wy, projectileHeight(p, d), radius, p.union.halfWidth * (1 + (p.grown ?? 0)), grand);
     this.effects.unionWreck(wx, wy, r.launch.bearing, this.cinema.visualRadius, unionPalette(r.sim.union!.id));
     this.audio.play('pierce', .5, .7);
     this.audio.play('castle', .6, .9);
@@ -2102,7 +2136,7 @@ export class Game {
     this.party.prey = null;
     if (!p.dragon || (mode !== 'yard' && mode !== 'run' && mode !== 'result')) return;
     // 기를 모으는 컷과 용이 맞는 장면을 보는 동안에는 기다려 준다
-    const r = this.run, held = mode === 'run' && (!r || !r.flown || r.sim.finished || (r.dragonT !== undefined && r.dragonT < DRAGON_WATCH));
+    const r = this.run, held = mode === 'run' && (!r || !r.flown || r.sim.finished || this.dragonWatched(r));
     if (mode !== 'result' && !held && !this.dragonDown) tickDragon(p, dt, this.data);
     if (this.dragonDown) return;
     const spot = dragonAt(p.dragon, this.data), hp = this.dragonLeft;
@@ -2110,11 +2144,14 @@ export class Game {
     this.party.prey = { x: spot.wx, y: spot.wy };
     this.companionSim.wake();
     view.meet = 0;
-    view.low = !!r && this.dragonLock(r.launch.ox, r.launch.oy, r.launch.bearing) !== null;
+    view.aloft = !!r?.launch.sky;
+    view.low = !!r && !view.aloft && this.dragonLock(r.launch.ox, r.launch.oy, r.launch.bearing) !== null;
     for (const r of this.dragonRuns) {
       r.sim.carryDragon(spot, hp);
+      const rise = r.launch.sky?.prey && !this.dragonWatched(r) ? view.rise(r.launch.ox, r.launch.oy) : 0;
+      if (rise) for (const p of r.sim.projectiles) p.slope = rise;
       // 카메라가 따라가는 공격에만 맞부딪치러 내려온다. 마당에서 쏜 공격은 용이 있는 하늘로 올라간다
-      if (r === this.run && !r.sim.finished && r.dragon === undefined) view.meet = this.dragonMeets(r, spot);
+      if (r === this.run && !r.sim.finished && !this.dragonWatched(r)) view.meet = this.dragonMeets(r, spot);
     }
     view.fly(spot);
     if (!this.dragonNear && spot.left < 15) {
@@ -2163,32 +2200,49 @@ export class Game {
     if (fell) {
       this.dragonDown = !!this.progress.dragon;
       for (const other of this.dragonRuns) if (other !== r) other.sim.carryDragon(null);
-      view.fall();
+      // 하늘에는 더 갈 곳이 없다: 남은 힘이 용의 몸에서 다 터진다
+      if (r.launch.sky?.prey) for (const p of r.sim.projectiles) p.endD = Math.min(p.endD, p.d);
+      if (r.launch.sky?.prey && union && full && r === this.run) { r.dragonDrop = DRAGON_BLAST; view.flinch(); }
+      else view.fall();
     } else view.flinch();
     if (r === this.run) { this.rig.shake(.7); this.spectacle.hitStop(.07); }
   }
 
+  /** 용이 맞는 모습을 보는 중인가. 곁가지(연쇄·메아리)가 먼저 스친 것뿐이면 본 공격이 닿을 때까지 계속 쫓아간다. */
+  private dragonWatched(r: RunState): boolean {
+    return r.dragonT !== undefined && r.dragonT < DRAGON_WATCH && (r.dragon === 'fallen' || !r.sim.projectiles[0]?.alive);
+  }
+
   /** 용을 맞힌 뒤의 카메라: 집 쪽으로 물러서서 옆으로 돌며 용 전체를 담는다. */
   private dragonCamera(r: RunState): void {
-    const { at, span, base } = this.world.wonders.dragon, b = r.launch.bearing, t = r.dragonT ?? 0, turn = .5 + t * .12;
+    const { at, span, base: ground } = this.world.wonders.dragon, base = r.launch.sky ? Math.max(0, at.y - span * .7) : ground, b = r.launch.bearing, t = r.dragonT ?? 0, turn = .5 + t * .12;
     const far = span * 1.95, x = -Math.sin(b + turn) * far, z = Math.cos(b + turn) * far;
     this.poseEye.set(x, base + span * .13 + 3, z);
     this.poseLook.set(0, base + (at.y - base) * .62 + span * .22, 0);
     this.rig.setStatic(this.poseEye, this.poseLook, at.x, -at.z);
+    if (r.dragonDrop !== undefined) this.rig.glide();
   }
 
   /** 용을 겨누고 쏘면 곧장 용에게 간다. 하늘을 보고 겨눠도 된다. */
-  private dragonLock(ox: number, oy: number, bearing: number, any = false): number | null {
+  private dragonLock(ox: number, oy: number, bearing: number, wide = 0): number | null {
     const flight = this.progress.dragon;
     if (!flight || this.dragonDown) return null;
     const s = dragonAt(flight, this.data), b = Math.atan2(s.wx - ox, s.wy - oy);
-    return any || Math.abs(bearingDelta(b, bearing)) < Math.max(.13, Math.atan(dragonSpan(s.r) / s.r) * .6) ? b : null;
+    return Math.abs(bearingDelta(b, bearing)) < Math.max(wide, .13, Math.atan(dragonSpan(s.r) / s.r) * .6) ? b : null;
   }
 
-  private towardDragon(launch: Launch): Launch {
+  /** soar: 카메라가 따라가는 공격. 위를 겨누고 쏘았으면 용이 있는 하늘로 정말 올라간다. */
+  private towardDragon(launch: Launch, soar = false): Launch {
     // 자동 발사는 어디를 보고 있든 용을 노린다
-    const b = this.dragonLock(launch.ox, launch.oy, launch.bearing, launch.auto);
-    return b === null ? launch : { ...launch, bearing: b, pitch: 0 };
+    const up = launch.pitch > 0, b = this.dragonLock(launch.ox, launch.oy, launch.bearing, launch.auto ? Infinity : up ? SKY_LOCK : 0);
+    if (b === null) return launch;
+    const sky = up && soar ? { slope: this.world.wonders.dragon.rise(launch.ox, launch.oy) || Math.tan(launch.pitch), end: dragonAt(this.progress.dragon!, this.data).r + 600, prey: true as const } : undefined;
+    return { ...launch, bearing: b, pitch: 0, sky };
+  }
+
+  /** 위를 겨누고 쏜 공격은 천장에서 멎지 않고 하늘 높이 올라가 reach(m) 앞에서 터진다. */
+  private skyward(launch: Launch, reach: number): Launch {
+    return launch.pitch > 0 && !launch.sky ? { ...launch, sky: { slope: Math.tan(launch.pitch), end: reach } } : launch;
   }
 
   /** 집 앞까지 온 용이 집을 태운다. 날아가던 공격이 있으면 잠깐 기다린다. */
@@ -2267,7 +2321,7 @@ export class Game {
       if (p && !r.sim.projectiles.some((x) => x.alive)) {
         // 마지막 기술이 끝난 바로 그 자리를 본다
         this.leadTo(r, p, e.d, e.x);
-        r.endCls = e.reason === 'sky' ? null : p.cls;
+        r.endCls = e.reason === 'sky' && !r.launch.sky ? null : p.cls;
       }
     }
     if (e.type === 'finished' && r.endCls && !(r === this.run && this.cinema.struck) && (r === this.run || r.endCls === 'union')) {
@@ -2341,6 +2395,8 @@ export class Game {
   private chase(r: RunState, dt: number): void {
     // 인간 성의 결계에 막힌 판은 막 너머로 미끄러져 들어가지 않는다
     const b = r.launch.bearing, g = r.sim.finished && !r.sim.result().ward ? endGlide(chaseView(r.speed).back, r.linger) : 0;
+    // 다 날고 터지면 어느 각도로 쏘았든 눈높이에서 하늘을 등지고 본다
+    this.rig.climb = !r.launch.sky ? 0 : r.sim.finished ? this.rig.climb + (SKY_END_TILT - this.rig.climb) * (1 - Math.exp(-7 * dt)) : r.sim.projectiles[0]?.slope ?? r.launch.sky.slope;
     this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b + this.steer * STEER_CAMERA, dt, r.leadH + (r === this.run ? this.effects.lifted * .85 : 0), r.speed, !!r.sim.union,
       !r.sim.union && r.stats.main === 'archer' ? this.effects.arrowSpan : 0);
   }
@@ -2504,6 +2560,7 @@ export class Game {
     const automatic = !!launch.auto, aimed = launch;
     launch = this.towardDragon(launch);
     const climb = launch === aimed ? 0 : this.world.wonders.dragon.rise(launch.ox, launch.oy);
+    launch = this.skyward(launch, SKY_YARD);
     const p = this.progress;
     const stats = this.partyStats(p);
     const taken = this.stowed.flatMap((x) => x.run.sim.result().landmarksKilled);
@@ -2519,7 +2576,7 @@ export class Game {
       width: stats.main === 'archer' ? stats.archer.halfWidth : undefined,
       id, cls: stats.main, d: 0, x: 0, ox: launch.ox, oy: launch.oy, bearing: launch.bearing,
       power: 0, skipUntilD: 0, alive: true, blast: 0,
-      h0: this.data.balance.shot.launchHeight, slope: climb || Math.tan(launch.pitch), endD: YARD_SHOT_RANGE, endReason: null,
+      h0: this.data.balance.shot.launchHeight, slope: climb || Math.tan(launch.pitch), endD: launch.sky ? SKY_YARD : YARD_SHOT_RANGE, endReason: launch.sky ? 'sky' : null,
     });
     this.effects.onEvent({ type: 'launch', cls: stats.main, projId: id }, this.companionShots);
     this.view.setField(this.fieldSeed(), p.landmarksDone);
@@ -2550,7 +2607,7 @@ export class Game {
         if (n) this.checkDragon(r);
         r.speed = r.stats.flightSpeed * r.scale;
         this.effects.trackTerrain(sim.projectiles, r.stats);
-        this.revealTrail(sim.projectiles);
+        if (!r.launch.sky) this.revealTrail(sim.projectiles);
       }
       this.trackLead(r);
     }
