@@ -37,6 +37,17 @@ export const rush = (v: number, a: number, b: number): number => 1 - (1 - clamp0
 /** at에서 치솟았다가 fall초로 가라앉는 충격(그 전에는 0) */
 export const kick = (t: number, at: number, fall: number, rise = .02): number => (t < at ? 0 : Math.min(1, (t - at) / rise) * Math.exp(-(t - at) / fall));
 
+/** 막아 선 마왕을 광선이 박자마다 다시 밀어붙이는 때(점점 세진다). 마지막 한 번이 버티지 못하는 순간(give)이다. */
+export const SURGES: readonly number[] = [ENDING.clash + .36, ENDING.grit + .22, ENDING.wide + .02];
+/** 밀어붙이는 힘 0..1쯤: 박자에 치솟았다가 가라앉는다. */
+export const surge = (t: number): number => SURGES.reduce((sum, at, i) => sum + (.7 + .15 * i) * kick(t, at, .16, .04), 0);
+/** 비웃는 마왕의 칸이 광선 위에 꽂혀 들어온 정도 0..1과, 광선에 깨져 날아간 정도 0..1. */
+export const panelIn = (t: number): number => rush(t, ENDING.smug - .02, ENDING.smug + .13);
+export const PANEL_BREAK = .3;
+export const panelOut = (t: number): number => clamp01((t - ENDING.back) / PANEL_BREAK);
+/** i번째 신수가 제 봉인을 들이받으러 뛰쳐나간 정도 0..1(깨지는 순간이 1). */
+export const sealLunge = (i: number, t: number): number => { const at = ENDING.seals[i]; return ramp(t, at - .13, at) ** 1.5 * (1 - ramp(t, at + .05, at + .3)); };
+
 // ── 광선의 끝 ─────────────────────────────────────────────────────
 
 /** 결계의 앞면과 성문의 앞면(성 앞 바닥을 원점으로 집 쪽 거리, m). */
@@ -58,14 +69,28 @@ export function hallTip(t: number): number {
 }
 /** 마왕이 뒤로 밀려난 거리(m): 부딪혀 주르륵, 버티다가, 끝내 왕좌까지. */
 export function slide(t: number): number {
-  const { clash, wide, give } = ENDING;
-  return 5.2 * rush(t, clash, clash + .42) + 1.1 * ramp(t, clash + .4, wide) + 5.5 * ramp(t, give - .16, give + .2) ** 2;
+  const { clash, give } = ENDING;
+  return 5.2 * rush(t, clash, clash + .3) + SURGES.reduce((sum, at) => sum + .8 * rush(t, at, at + .16), 0) + 5.5 * ramp(t, give - .16, give + .2) ** 2;
 }
 
-/** 광선이 추적 카메라에 보이는 자리(끝에서 오른쪽, 위, 뒤로 떨어진 거리 m). 성문 밖에서 안까지 같은 값이라 장면이 끊기지 않는다. */
+/** 광선의 크기 배율: 결계 앞에서는 성만큼 크고, 성문을 지나 복도에 맞게 줄어든다. */
+export const beamSize = (t: number): number => mix(mix(6.4, 2.65, ramp(t, ENDING.shatter, ENDING.hall)), 2, ramp(t, ENDING.hall, ENDING.clash));
+
+/**
+ * 들판에서 합동기를 쫓던 카메라(chase.ts teamView)의 구도를 광선 크기 1에 맞춰 잰 값: 광선 끝에서 오른쪽·위·뒤로 떨어진 눈, 바라보는 자리의 높이와 앞쪽 거리(m), 화각(도).
+ * 비행부터 결계, 성문, 복도까지 이 구도 하나로 달린다. 크기에 맞춰 함께 늘어나므로 장면이 바뀌어도 광선은 화면 속 같은 자리에 같은 각도로 있다.
+ */
+export const CHASE = { eye: [4.2, -1.1, 18.5], look: [.6, -9.5], fov: 66 } as const;
 export function chaseOffset(t: number): readonly [number, number, number] {
-  const k = ramp(t, ENDING.shatter, ENDING.hall), n = ramp(t, ENDING.hall, ENDING.clash);
-  return [mix(mix(58, 15, k), 11.5, n), mix(mix(40, 13, k), 7.5, n), mix(mix(150, 62, k), 47, n)];
+  const k = beamSize(t) * chaseZoom(t), [x, y, z] = CHASE.eye;
+  return [x * k, y * k, z * k];
+}
+
+/** 각도는 그대로 둔 채 다가선 몫(1보다 작을수록 가깝다): 박혀서 버티는 동안 조금씩, 봉인이 하나 깨질 때마다 한 걸음씩 파고들고, 뚫리는 순간 제 거리로 튕겨 나간다. */
+export function chaseZoom(t: number): number {
+  const { back, seals, shatter } = ENDING;
+  const near = 1 - .14 * rush(t, 0, .3) - .06 * ramp(t, .3, back), steps = seals.reduce((sum, at) => sum + .045 * rush(t, at, at + .14), 0);
+  return mix(mix(near, 1.02, rush(t, back, back + .24)) - steps, 1, ramp(t, shatter, shatter + .5));
 }
 
 // ── 소멸 ──────────────────────────────────────────────────────────

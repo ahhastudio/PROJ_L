@@ -8,11 +8,23 @@ import { FIRE, HOLY, makeBeam, makeFlame, makeSlash } from './toon-fx';
 export const BODY_HEIGHT = 2.2;
 /** 폭탄이 통통 튀는 높이(m). */
 const HOP = 1.65;
+/** 몸의 맨 아래와 땅 사이의 틈(m). */
+const GROUND_GAP = .3;
+/**
+ * 중심에서 맨 아래까지의 거리(m, 외곽선까지)와, 옆으로 기울 때 기운 만큼 더 내려가는 몫(m). 움직이는 내내 가장 낮은 점을 잰 값이라 매 프레임 높이가 출렁이지 않는다.
+ * 몸을 고쳤으면 다시 잰다(union-bodies.test.ts가 지킨다).
+ */
+const REACH: Record<string, readonly [under: number, side: number]> = {
+  sword_archer: [2.33, 1.3], sword_mage: [2.25, 1.35], sword_priest: [1.52, 5.8],
+  archer_mage: [.53, 5.7], archer_priest: [2.31, 1.25], mage_priest: [2.44, 2.1],
+  sword_archer_mage: [1.91, .9], sword_archer_priest: [2.05, 1.35], sword_mage_priest: [2.38, 0],
+  archer_mage_priest: [2.69, 2],
+};
 
 export interface UnionBody {
   group: THREE.Group;
-  /** 기울어져도 받침과 외곽선이 땅에 닿지 않는 중심 높이(m). */
-  minHeight?: (scale: number) => number;
+  /** 이 크기와 기울기(라디안)에서 몸의 맨 아래가 땅에 묻히지 않는 중심 높이(m). */
+  minHeight(scale: number, lean?: number): number;
   /** t: 시각(초), d: 날아간 거리(m), twist: 신수와 합쳐지는 진행률. */
   update(t: number, d: number, twist?: number): void;
 }
@@ -395,6 +407,7 @@ export function makeUnionBody(id: string): UnionBody | null {
   const group = new THREE.Group();
   const animate = build(group);
   const wide = id === 'sword_priest' || id === 'archer_mage';
+  const [under, side] = REACH[id];
   const body: UnionBody = {
     group,
     update(t, d, twist = 1) {
@@ -403,7 +416,6 @@ export function makeUnionBody(id: string): UnionBody | null {
       const spread = .12 * core + .88 * THREE.MathUtils.smoothstep(twist, .08, .92);
       const snap = Math.sin(Math.PI * THREE.MathUtils.smoothstep(twist, .34, 1));
       const size = core + .13 * snap;
-      // 확대되는 동안에도 바닥에 닿는 부분이 너무 깊이 잠기지 않게 한다.
       if (id === 'sword_mage') group.position.y = 1.54 * size;
       if (id === 'archer_priest') group.position.y = 1.25 * size;
       if (id === 'mage_priest') group.position.y = .85 * size;
@@ -416,11 +428,7 @@ export function makeUnionBody(id: string): UnionBody | null {
       else group.rotation.z = (spread - 1) * (wide ? .32 : .7);
       animate(t, d, twist);
     },
+    minHeight: (scale, lean = 0) => scale * (under * group.scale.y + side * group.scale.x * Math.abs(Math.sin(lean + group.rotation.z))) + GROUND_GAP,
   };
-  if (id === 'sword_mage_priest') {
-    // 흔들리거나 기울어도 받침 끝까지의 거리는 일정하다. 매 프레임 높이가 출렁이지 않게 한다.
-    const radius = Math.hypot(1.75, 1.5) + 0.07;
-    body.minHeight = scale => radius * scale + 0.3;
-  }
   return body;
 }

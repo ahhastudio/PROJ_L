@@ -27,7 +27,7 @@ import { frameGateApproach } from './ending/castle-scene';
 import { WARD_FACE } from '../ending-cinema';
 import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE, SQUAD_RATE, TEAM_RATE } from '../beast-phase';
 import { SEED, shotGrowth, zealOf, type ShotGrowth } from '../shot-growth';
-import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, openWave, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, SQUAD_REACH, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, openWave, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import type { FlingKind } from '../fling';
@@ -786,7 +786,7 @@ export class Effects {
       v.group.position.set(w.wx, v.group.position.y + (d - p.d) * p.slope, -w.wy);
       if (v.light) v.light.position.set(w.wx, v.light.position.y, -w.wy);
     }
-    return { ...w, h: v?.group.position.y ?? projectileHeight(p, d) };
+    return { ...w, h: v ? v.group.position.y - (v.lifted ?? 0) : projectileHeight(p, d) };
   }
 
   /** 실제 비행 속도는 유지하고, 마지막 구간에서만 마왕성 구도로 이동한다. */
@@ -821,6 +821,13 @@ export class Effects {
     this.dyeArrow(false);
   }
 
+  /** 땅에 묻히지 않게 합동기를 들어 올린 높이(m). 추적 카메라도 그만큼 올라가 구도가 그대로다. */
+  get lifted(): number {
+    let up = 0;
+    for (const v of this.visuals.values()) if (v.cls === 'union') up = Math.max(up, v.lifted ?? 0);
+    return up;
+  }
+
   /** 날고 있는 합동기의 신수 연출을 건너뛴다. */
   skipBeasts(): void {
     for (const v of this.visuals.values()) if (v.age !== undefined) v.age = Infinity;
@@ -829,7 +836,7 @@ export class Effects {
   /** 지금 나는 합동기의 신수 연출이 흐른 시간(초)과 신수의 수, 그 높이(m). 신수가 없으면 null. */
   beastAge(): { seconds: number; beasts: readonly ClassId[]; h: number; pack?: BeastPack } | null {
     for (const v of this.visuals.values()) {
-      if (v.age !== undefined && v.age < beastSeconds(!v.body)) return { seconds: v.age, beasts: v.beastList!, h: v.group.position.y, pack: v.beasts };
+      if (v.age !== undefined && v.age < beastSeconds(!v.body)) return { seconds: v.age, beasts: v.beastList!, h: v.group.position.y - (v.lifted ?? 0), pack: v.beasts };
     }
     return null;
   }
@@ -1102,12 +1109,15 @@ export class Effects {
       if (v.body) {
         v.body.group.visible = ph.twist > 0;
         v.body.update(t, v.lastD, ph.twist);
-        if (v.body.group.visible && v.body.minHeight) {
-          v.group.position.y = Math.max(v.group.position.y, v.body.minHeight(v.group.scale.y * v.body.group.scale.y));
-        }
       }
-      const width = v.body ? 1 : THREE.MathUtils.lerp(1, SQUAD_BEAM_WIDTH, ph.twist);
-      if (!v.body) v.group.position.y = Math.max(v.group.position.y, width * v.group.scale.y);
+      const width = v.body ? 1 : THREE.MathUtils.lerp(1, SQUAD_BEAM_WIDTH, ph.twist), at = v.group.position;
+      if (!v.body) at.y = Math.max(at.y, width * v.group.scale.y);
+      // 커지는 만큼 몸을 들어 올려 아랫부분이 땅에 묻히지 않게 한다. 카메라가 보는 높이는 그대로 둔다.
+      const clear = !v.body ? SQUAD_REACH * width * v.group.scale.y
+        : v.body.group.visible ? v.body.minHeight(v.group.scale.y, v.group.rotation.z) : 0;
+      v.lifted = Math.max(0, clear - at.y);
+      at.y += v.lifted;
+      v.rays?.ground((.12 - at.y) / v.group.scale.y);
       const flare = v.body ? 1 + 1.45 * Math.sin(Math.PI * ph.twist) : 1;
       v.anim[1].scale.setScalar(Math.max(0.001, 2.6 * flare * width * ph.light * (1 + Math.sin(t * 22) * 0.12)));
       // 합체가 끝나는 시점에 이미 성문과 같은 굵기와 길이가 되도록 한다.
@@ -1151,7 +1161,7 @@ export class Effects {
       if (v.rays && !v.body) this.rift.start();
       else for (let i = 0; i < 3; i++) this.ring(wx, wy, 0.3 + i * 0.8, 2, 26 - i * 6, 0.7, UNION_RING[i]);
     }
-    const low = v.group.position.y < 9, rift = low && !!v.rays && !v.body;
+    const low = v.group.position.y - (v.lifted ?? 0) < 9, rift = low && !!v.rays && !v.body;
     if (rift) this.rift.drive(wx, wy, v.bearing!, this.flightSpeed, dt);
     const fx = Math.sin(v.bearing!), fy = Math.cos(v.bearing!);
     const beat = (v.beatIn! -= dt) <= 0;

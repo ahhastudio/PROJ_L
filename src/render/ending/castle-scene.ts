@@ -1,7 +1,8 @@
 // 들판에서 본 마왕성: 비행하던 카메라가 그대로 이어져 결계에 부딪히고, 성문을 뚫고 들어간다.
 // 마지막에는 성에서 빛기둥이 솟아 붉은 하늘을 열고, 성이 먼지구름 속으로 무너진다.
 import * as T from 'three';
-import { beamTip, chaseOffset, clamp01, ENDING, GATE_FACE, kick, mix, ramp, rush, tremor, WARD_FACE } from '../../ending-cinema';
+import { beamSize, beamTip, CHASE, chaseOffset, clamp01, ENDING, GATE_FACE, kick, mix, ramp, rush, sealLunge, tremor, WARD_FACE } from '../../ending-cinema';
+import { CLASS_ORDER } from '../../sim/types';
 import type { Stage } from '../scene';
 import type { ProjVisual } from '../skill-visuals';
 import type { World } from '../world';
@@ -9,32 +10,32 @@ import { toonMaterial } from '../toon';
 import { FRAG_TAIL, fxTime } from '../toon-fx';
 import { makeLumps } from '../union-nova';
 import { BEAM_SCALE, BorrowedBeam, TIP_LENGTH } from './beam';
-import { CastleWard, STRIKE_HEIGHT } from './castle-ward';
+import { CastleWard, SEAL_AT, SEAL_FAN, STRIKE_HEIGHT } from './castle-ward';
 import { fx, GUARDIAN_DYES, rnd } from './fx';
 import { fly, setLens, type Key } from './path';
 
 const { smoothstep: ease, lerp } = T.MathUtils;
 const CONTACT = GATE_FACE + TIP_LENGTH, BEAM_LENGTH = BEAM_SCALE * 1.36;
-const gateDistance = (tall: number) => 191 + 65 * tall;
-const gateFov = (tall: number) => Math.min(90, 53 + 60 * tall);
-const eye = new T.Vector3(), center = new T.Vector3();
+const eye = new T.Vector3(), center = new T.Vector3(), before = new T.Vector3();
 
-/** 추적 카메라와 광선을 함께 결계에 부딪히는 구도로 맞추고, 화면에 보이는 광선 끝에서 성 중심까지의 거리를 돌려준다. */
+/**
+ * 광선을 결계에 부딪히는 크기로 키우고, 화면에 보이는 광선 끝에서 성 중심까지의 거리를 돌려준다.
+ * 추적 카메라는 각도도 화각도 바꾸지 않고 광선이 커진 만큼만 물러난다: 화면 속 광선은 그대로인데 성이 다가온다.
+ */
 export function frameGateApproach(stage: Stage, shot: ProjVisual, target: number): number {
   const { position, scale } = shot.group;
   const distance = Math.max(CONTACT, target + position.z);
   const k = 1 - ease(distance, CONTACT, 1700), ahead = (WARD_FACE - GATE_FACE) * k;
   if (k > 0) {
+    shot.group.getWorldPosition(before);
+    const grown = lerp(scale.x, BEAM_SCALE, k) / scale.x;
     position.set(position.x * (1 - k), lerp(position.y, STRIKE_HEIGHT, k), distance - target + ahead);
     const size = lerp(scale.x, BEAM_SCALE, k);
     scale.set(size, size, lerp(scale.z, BEAM_LENGTH, k));
-    if (shot.beasts) shot.beasts.group.scale.multiplyScalar(1 - k);
-    const cam = stage.camera, tall = Math.max(0, 1 - cam.aspect);
-    eye.set(0, 0, gateDistance(tall)).applyQuaternion(cam.quaternion);
-    eye.z -= CONTACT;
-    cam.position.lerp(eye.add(shot.group.getWorldPosition(center)), k);
-    cam.fov = lerp(cam.fov, gateFov(tall), k);
-    cam.updateProjectionMatrix();
+    shot.rays?.ground((.12 - position.y) / size);
+    const cam = stage.camera;
+    eye.copy(cam.position).sub(before).multiplyScalar(grown);
+    cam.position.copy(shot.group.getWorldPosition(center)).add(eye);
     cam.updateMatrixWorld();
   }
   return distance - TIP_LENGTH + ahead;
@@ -178,28 +179,36 @@ export class CastleScene {
 
   private assault(t: number, cam: T.PerspectiveCamera): void {
     const E = ENDING, tip = beamTip(t), burst = t - E.shatter;
-    const [ox, oy, oz] = chaseOffset(t), size = oz / 23.4;
+    const [ox, oy, oz] = chaseOffset(t), size = beamSize(t);
     this.ward.root.visible = true; this.ward.at(t);
     this.pillar.visible = this.dust.lumps.mesh.visible = this.sky.lumps.mesh.visible = false;
     const height = STRIKE_HEIGHT, held = t < E.shatter;
-    this.beam.place(this.root, 0, height, tip, size, t, held ? .3 * ramp(t, 0, .1) + .2 * kick(t, 0, .15) : 0);
+    // 네 신수도 끝까지 함께 밀어붙인다. 봉인이 깨지는 박자마다 그 봉인의 신수가 뛰쳐나가 제 봉인을 들이받는다
+    this.beam.place(this.root, 0, height, tip, size, t, held ? .3 * ramp(t, 0, .1) + .2 * kick(t, 0, .15) : 0, false, {
+      floor: mix(height, 15, ramp(t, E.gate, E.hall)),
+      at: (cls, out) => {
+        const i = CLASS_ORDER.indexOf(cls);
+        out.set(Math.sin(SEAL_FAN[i]) * SEAL_AT, Math.cos(SEAL_FAN[i]) * SEAL_AT, WARD_FACE + 24 - this.beam.shot.group.position.z);
+        return sealLunge(i, t);
+      },
+    });
     this.hitAge.value = t - E.gate;
     this.fragments(t);
 
-    // 도착한 순간의 구도에서 출발해 추적 구도로 옮겨 간다. 결계가 버티는 동안은 조금씩 다가선다
-    const join = ramp(t, 0, .7), lean = .1 * ramp(t, .1, E.smug) + .1 * ramp(t, E.back - .1, E.shatter), tall = Math.max(0, 1 - cam.aspect);
-    const out = (1 - lean) * (1 + .3 * tall);
+    // 도착한 순간의 구도에서 출발해 곧장 파고들고, 봉인이 깨질 때마다 한 걸음씩 다가선다
+    const join = rush(t, 0, .6), tall = Math.max(0, 1 - cam.aspect), out = 1 + .3 * tall;
     this.v.set(ox * out, height + oy * out, tip + oz * out);
     const start = this.from.at.clone(); start.z += (tip - this.from.tip) * .5;
     cam.position.copy(start).lerp(this.v, t < E.back ? join : 1);
     this.o.position.copy(cam.position);
-    const dive = ramp(t, E.shatter, E.hall);
-    this.m.lookAt(cam.position, center.set(mix(-6, 0, dive), height + mix(12, 0, dive), tip - mix(8, 40, dive)), T.Object3D.DEFAULT_UP);
+    const dive = ramp(t, E.shatter, E.hall), aside = ramp(t, E.smug - .1, E.smug + .12) * (1 - ramp(t, E.back - .04, E.back + .2));
+    // 마왕의 칸이 꽂혀 있는 동안에는 부딪히는 자리를 남은 쪽으로 비켜 세운다
+    this.m.lookAt(cam.position, center.set((tall ? 0 : 5.4 * aside + 2.6 * (1 - dive)) * size, height + (CHASE.look[0] + (tall ? 4 : 0) * aside + 2.4 * (1 - dive)) * size, tip + CHASE.look[1] * size), T.Object3D.DEFAULT_UP);
     this.look.setFromRotationMatrix(this.m);
     cam.quaternion.copy(this.from.turn).slerp(this.look, t < E.back ? join : 1);
     const quake = this.shake * (.5 + 5.5 * kick(t, 0, .13) + E.seals.reduce((sum, at, i) => sum + (1.2 + .5 * i) * kick(t, at, .1), 0) + 5 * kick(t, E.shatter, .16) + 4 * kick(t, E.gate, .13) + 1.3 * ramp(t, E.seals[3], E.shatter) * (burst < 0 ? 1 : 0));
     cam.translateX(quake * tremor(t, 11) * .8); cam.translateY(quake * tremor(t, 17) * .8);
-    setLens(cam, mix(t < E.back ? mix(this.from.fov / Math.max(1, 1.3 / Math.max(.3, cam.aspect)), 50, join) : 50, 58, dive) + 7 * kick(t, E.shatter, .2, .06));
+    setLens(cam, mix(t < E.back ? this.from.fov / Math.max(1, 1.3 / Math.max(.3, cam.aspect)) : CHASE.fov, CHASE.fov, join) + 6 * kick(t, 0, .2, .05) + 7 * kick(t, E.shatter, .2, .06) + 4 * E.seals.reduce((sum, at) => sum + kick(t, at, .1), 0));
   }
 
   /** 성문이 터지며 앞으로 쏟아지는 돌과 불티. */

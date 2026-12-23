@@ -136,9 +136,11 @@ void main() {
   vec2 ring = vec2(cos(a),sin(a));
   float n = n3(vec3(ring*2.6,vFar*.34+uTime*24.)), fine = n3(vec3(ring*9.,vFar*.5+uTime*38.));
   float tone = face+.42*(n-.5)+.2*(fine-.5);
-  vec3 col = tone > .56 ? uHot : tone > .36 ? uWarm : tone > .17 ? uDeep : uInk;
-  // 물결을 가르는 가는 금빛 줄
-  if (tone > .56 && fine < .27) col = uWarm;
+  vec3 col = tone > .74 ? uHot : tone > .45 ? uWarm : tone > .2 ? uDeep : uInk;
+  // 물결을 가르며 마왕 쪽으로 내달리는 긴 붓자국: 멈춰 선 옆모습에서도 쏟아지는 빠르기가 보인다
+  float run = n3(vec3(ring*6.5,vFar*.085+uTime*9.)), dart = n3(vec3(ring*11.+4.,vFar*.13+uTime*15.));
+  if (tone > .3 && run < .3) col = run < .24 ? uDeep : uInk;
+  else if (tone > .3 && dart > .73) col = vec3(1.);
   float turn = fract(a/6.2831853+vFar*.021+uTime*1.5)*4., band = abs(fract(turn)-.5);
   if (band < .085+.06*n && tone > .17) col = band < .035 ? vec3(1.) : uDyes[int(turn)];
   // 부딪히는 가장자리는 하얗게 끓는다

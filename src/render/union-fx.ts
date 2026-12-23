@@ -26,10 +26,16 @@ export const unionPalette = (id: string): FxColors => PALETTES[id] ?? PALETTES.s
 export const clamp01 = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
 export const ramp = (a: number, b: number, v: number): number => { const k = clamp01((v - a) / (b - a)); return k * k * (3 - 2 * k); };
 export const out3 = (k: number): number => 1 - (1 - clamp01(k)) ** 3;
-/** 발동의 기운이 솟은 높이 0..1(진행 k). 처음에 힘차게 치솟고 조금씩 느려지지만 끝까지 멈추지 않는다. */
+/** 발동하며 돌이 떠오르고 고리가 퍼진 정도 0..1(진행 k). 처음에 힘차게 치솟고 조금씩 느려지지만 끝까지 멈추지 않는다. */
 export const auraRise = (k: number): number => { const t = clamp01(k); return t * (1.45 - .45 * t); };
+/** 발동의 기운이 선 높이 0..1: 처음에 단숨에 다 솟고, 그 뒤로는 자라지 않는다. */
+export const auraTall = (k: number): number => out3(k / .1);
+/** 기운이 저마다의 색에서 합쳐진 빛으로 물든 정도 0..1. 발치에서 불길 끝까지 한 번도 멎지 않고 고르게 차오른다. */
+export const auraHeat = (k: number): number => { const t = clamp01((k - .06) / .86); return t * (.82 + .18 * t); };
 /** 줄지어 나오는 고른 무작위(화면용, 판마다 같은 폭발이 되지 않게 seed를 더한다). */
 export const rnd = (i: number, k: number): number => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
+
+const WHITE = new THREE.Color(1, 1, 1);
 
 type U = Record<string, THREE.IUniform>;
 /** 실제 시간으로 도는 시계(초): 이펙트 시계(fxTime)는 컷인 동안 멎는다. */
@@ -71,7 +77,7 @@ const SUNK_TAIL = VERT_TAIL.replace(/\}\s*$/, '#ifdef USE_LOGARITHMIC_DEPTH_BUFF
 
 /** 몸을 뒤에서 감싸 솟는 불꽃 기운. 뒷면만 그려 얼굴과 몸을 가리지 않는다. fine: 불길의 혀를 잘게 쪼개는 배율(크게 두를수록 크다). */
 function makeAura(fine = 1): Part {
-  return part(new THREE.CylinderGeometry(1, 1, 1, 40, 14, true).translate(0, .5, 0), { uRise: { value: 0 }, uSeed: { value: 0 }, uBack: { value: 0 }, uFine: { value: fine } }, /* glsl */ `
+  return part(new THREE.CylinderGeometry(1, 1, 1, 40, 14, true).translate(0, .5, 0), { uRise: { value: 0 }, uSeed: { value: 0 }, uBack: { value: 0 }, uFine: { value: fine }, uHeat: { value: 1 }, uFlare: { value: 0 }, uPast: { value: [0, 1, 2].map(() => new THREE.Color()) } }, /* glsl */ `
 uniform float uRise, uSeed, uTime, uBack;
 void main() {
   float a = atan(position.x,position.z), y = uv.y;
@@ -80,7 +86,8 @@ void main() {
   float lick = n3(vec3(sin(a)*2.1,cos(a)*2.1,y*1.7-uTime*4.6)+uSeed);
   vec3 q = vec3(position.x*(girth+.34*(lick-.5)*y), position.y, position.z*(girth+.34*(lick-.5)*y));
 ${SUNK_TAIL}`, /* glsl */ `
-uniform float uRise, uSeed, uFine;
+uniform float uRise, uSeed, uFine, uHeat, uFlare;
+uniform vec3 uPast[3];
 void main() {
   float a = atan(vP.x,vP.z), y = vUv.y;
   float n = fbm(vec3(sin(a)*2.4*uFine,cos(a)*2.4*uFine,y*1.35*uFine-uTime*3.4)+uSeed);
@@ -90,8 +97,12 @@ void main() {
   if (body < 0.) discard;
   // 속을 한 색으로 채우지 않는다: 위로 달리는 붓결이 흰 심과 바탕색을 가른다
   float grain = n3(vec3(sin(a)*9.*uFine,cos(a)*9.*uFine,y*1.6*uFine-uTime*5.2)+uSeed);
-  float core = body+.55*(grain-.5);
-  vec3 col = core > .62 ? uHot : core > .3 ? uWarm : core > .09 ? uDeep : uInk;
+  float core = body+.55*(grain-.5)+.3*uFlare;
+  // 높이는 그대로 두고 색으로 차오른다: 제 색의 불길을 합쳐진 빛이 발치부터 물들이며 오르고, 그 경계가 하얗게 달아오른다
+  float dyed = uHeat*1.52-.3-y+.34*(n-.5)+.13*(tongue-.5);
+  core -= dyed > 0. ? .1-.08*smoothstep(.72,1.,uHeat) : .1;
+  vec3 col = dyed > 0. ? (core > .62 ? uHot : core > .3 ? uWarm : core > .09 ? uDeep : uInk) : (core > .62 ? uPast[0] : core > .3 ? uPast[1] : core > .09 ? uPast[2] : uInk);
+  if (abs(dyed-.02) < .032+.03*grain && core > .09) col = uHot;
   if (body < .04) col = uInk;
   gl_FragColor = vec4(col,1.);
   ${FRAG_TAIL}`, { side: THREE.BackSide });
@@ -176,7 +187,7 @@ export function ring(geo: THREE.BufferGeometry): THREE.Mesh<THREE.BufferGeometry
 
 export class UnionFx {
   private readonly flames: Part[] = [];
-  /** 기운이 한 번 더 터질 때 모두의 등 뒤에서 하나로 솟는 큰 불길과 그 섬광, 불티 */
+  /** 모두의 등 뒤에 하나로 선 큰 불길과, 기운이 한 번 더 터질 때의 섬광, 불티 */
   private readonly crown = makeAura(1.8);
   private readonly flare = makeRays();
   private readonly embers = makeEmbers();
@@ -232,6 +243,7 @@ export class UnionFx {
     this.stage.place(this.ignition, wx, wy);
     for (const a of [...this.flames, this.crown, this.flare, this.embers]) { paint(a.u, pal); }
     this.crown.u.uSeed.value = this.embers.u.uSeed.value = this.flare.u.uSeed.value = this.seed;
+    this.before(this.crown, pal.deep, .5);
     (this.auraRing.material as THREE.MeshBasicMaterial).color.setHex(pal.warm);
     this.thuds.forEach((r) => { r.visible = false; (r.material as THREE.MeshBasicMaterial).color.setHex(pal.hot); });
     for (let i = 0; i < PEBBLES; i++) {
@@ -243,8 +255,18 @@ export class UnionFx {
     this.ignition.visible = true;
   }
 
-  /** i번째 기운을 주인공에게서 (dx, dy)m 떨어진 몸에 두른다(sim 방향). */
-  aura(i: number, dx: number, dy: number): void { this.flames[i]?.mesh.position.set(dx, 0, -dy); }
+  /** i번째 기운을 주인공에게서 (dx, dy)m 떨어진 몸에 두른다(sim 방향). color: 합쳐지기 전 그 용사의 색. */
+  aura(i: number, dx: number, dy: number, color: number): void {
+    const f = this.flames[i];
+    if (!f) return;
+    f.mesh.position.set(dx, 0, -dy);
+    this.before(f, color);
+  }
+  /** 합쳐진 빛에 물들기 전의 색(밝은 심, 바탕, 그늘). */
+  private before(f: Part, color: number, dim = 1): void {
+    const [hot, warm, deep] = f.u.uPast.value as THREE.Color[];
+    warm.setHex(color).multiplyScalar(dim); hot.copy(warm).lerp(WHITE, .5 * dim); deep.copy(warm).multiplyScalar(.42);
+  }
   /** 앞에서부터 n개만 보인다. */
   auras(n: number): void { this.flames.forEach((a, i) => { a.mesh.visible = i < n; }); }
 
@@ -273,20 +295,19 @@ export class UnionFx {
   sink(d: number): void { for (const f of this.flames) f.u.uBack.value = d; }
 
   /**
-   * 발동 진행 k 0..1. 기운은 중간에 멎지 않고 끝까지 한 번에 솟는다. burst: 한 번 더 터지는 때(k), since: 그 뒤 흐른 초(그 전에는 음수), shock: 그 충격 0..1.
-   * 터질 때 몸마다의 기운은 옆으로 왈칵 부풀고, 모두의 등 뒤에서 큰 불길 하나가 솟아 이어 붙는다.
+   * 발동 진행 k 0..1. 기운은 처음부터 끝까지 높이 서 있고, 저마다의 색이던 불길이 발치부터 합쳐진 빛으로 물들어 오른다.
+   * burst: 한 번 더 터지는 때(k), since: 그 뒤 흐른 초(그 전에는 음수), shock: 그 충격 0..1(불길이 번쩍 밝아진다).
    */
   igniting(k: number, burst = .46, since = -1, shock = 0): void {
     const rise = auraRise(k);
+    const tall = auraTall(k), joint = clamp01((k - burst) / (1 - burst));
+    for (const a of [...this.flames, this.crown]) { a.u.uHeat.value = auraHeat(k); a.u.uFlare.value = shock; }
     for (const a of this.flames) {
-      const wide = .66 + .2 * rise + .26 * shock;
-      a.u.uRise.value = .4 + .52 * rise + .2 * shock;
-      a.mesh.scale.set(wide, 4.3 * rise + .01, wide);
+      a.u.uRise.value = .92;
+      a.mesh.scale.set(.86, 4.3 * tall + .01, .86);
     }
-    const joint = clamp01((k - burst) / (1 - burst)), swell = joint * (1.7 - .7 * joint);
-    this.crown.mesh.visible = joint > 0;
-    this.crown.u.uRise.value = .34 + .5 * swell;
-    this.crown.mesh.scale.set(this.girth * (.82 + .3 * swell), 6.2 * swell + .01, this.girth * (.6 + .2 * swell));
+    this.crown.u.uRise.value = .84;
+    this.crown.mesh.scale.set(this.girth * 1.12, 6.2 * tall + .01, this.girth * .8);
     this.crown.mesh.rotation.y = this.embers.mesh.rotation.y;
     this.flare.mesh.visible = since > 0 && since < .5;
     this.flare.u.uAge.value = clamp01(since / .5);

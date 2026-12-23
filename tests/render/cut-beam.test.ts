@@ -4,7 +4,7 @@ import { CutBeam } from '../../src/render/cut-beam';
 import type { CutInRenderer } from '../../src/render/cut-in';
 import { duoFront } from '../../src/render/duo-cut';
 import type { ScreenFxState } from '../../src/render/screen-fx';
-import { auraRise } from '../../src/render/union-fx';
+import { auraHeat, auraRise, auraTall } from '../../src/render/union-fx';
 import { DUO_THRUST } from '../../src/spectacle';
 
 const still = new THREE.Vector4(0, 0, 1, 0);
@@ -40,14 +40,22 @@ describe('2인 컷인 속의 에네르기파', () => {
 });
 
 describe('발동의 기운', () => {
-  it('두 번에 나뉘지 않고 처음부터 끝까지 한 번에 솟는다', () => {
-    expect(auraRise(0)).toBe(0);
-    expect(auraRise(1)).toBeCloseTo(1);
+  it('높이는 처음에 단숨에 다 솟고, 그 뒤로는 자라지 않는다', () => {
+    expect(auraTall(0)).toBe(0);
+    expect(auraTall(.05)).toBeGreaterThan(.85);
+    for (let k = .1; k <= 1; k += .05) expect(auraTall(k)).toBe(1);
+  });
+
+  it('색은 두 번에 나뉘지 않고 처음부터 끝까지 고르게 차오르고, 돌과 고리도 멎지 않는다', () => {
+    expect(auraHeat(0)).toBe(0);
+    expect(auraHeat(1)).toBeCloseTo(1);
+    const steps = Array.from({ length: 42 }, (_, i) => auraHeat(.08 + (i + 1) * .02) - auraHeat(.08 + i * .02));
+    expect(Math.max(...steps) / Math.min(...steps)).toBeLessThan(1.6);
     let last = 9;
     for (let k = 0; k < .999; k += .02) {
       const step = auraRise(k + .02) - auraRise(k);
-      expect(step).toBeGreaterThan(.02 * .4);       // 중간에 멎지 않는다
-      expect(step).toBeLessThanOrEqual(last + 1e-9);  // 다시 빨라지지도 않는다
+      expect(step).toBeGreaterThan(.02 * .4);
+      expect(step).toBeLessThanOrEqual(last + 1e-9);
       last = step;
     }
   });

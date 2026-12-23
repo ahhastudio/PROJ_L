@@ -20,7 +20,6 @@ import { MAKERS, setUnionArms } from '../render/skill-visuals';
 import { fxTime } from '../render/toon-fx';
 import { GUARDIANS } from '../ui/seals';
 import { FieldMotion } from '../motion/field';
-import { TEAM_SIDE } from '../chase';
 import { cutFrames, frameScene } from './framing';
 import { sample, track, type Board } from './tracks';
 
@@ -65,7 +64,6 @@ export async function makeStage(canvas: HTMLCanvasElement) {
   const awake = new T.Scene(), pack = new BeastPack(true);
   awake.add(pack.group);
   let lord: LordScene | undefined;
-  const attackAxis = new T.Quaternion();
   return {
     pick(x: number,y: number) { return screen.pick(cam,x,y); },
     draw(mode: Mode, cast: ClassId[], at: number, board: Board) {
@@ -76,12 +74,8 @@ export async function makeStage(canvas: HTMLCanvasElement) {
         if (!lord) {
           const shot = MAKERS.union();
           setUnionArms(shot,CLASS_ORDER);
-          lord = new LordScene(CLASS_ORDER,shot,attackAxis,true);
+          lord = new LordScene(CLASS_ORDER,shot,true);
         }
-        // 마왕성 진입 직전의 사선 추적 구도를 기준으로 잡는다.
-        cam.position.set(TEAM_SIDE*38,11,38);
-        cam.lookAt(tall?-7:0,1,-14);
-        attackAxis.copy(cam.quaternion);
         lord.at(ENDING.hall+seconds,cam);
         frameScene(cam,sample(board.tracks[track('ending',tall,'camera')],at));
         stage.render(lord.scene);

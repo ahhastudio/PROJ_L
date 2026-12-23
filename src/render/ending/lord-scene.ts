@@ -1,7 +1,7 @@
 // 왕좌의 방에서 벌어지는 모든 장면: 비웃음, 달려드는 광선, 두 손으로 버티기, 빛에 꿰뚫려 비명 속에 부서지기, 떨어지는 왕관.
 // at(t)는 시각만으로 그림을 정한다. 결계가 막아 내는 장면(blocked)도 같은 방에서 찍는다.
 import * as T from 'three';
-import { BLOCKED_HIT, CLINKS, ENDING, chaseOffset, clamp01, crownFall, dustFront, endingShot, hallTip, kick, mix, ramp, rush, slide, tremor } from '../../ending-cinema';
+import { BLOCKED_HIT, CHASE, CLINKS, ENDING, beamSize, chaseOffset, clamp01, crownFall, dustFront, endingShot, hallTip, kick, mix, ramp, rush, slide, surge, tremor } from '../../ending-cinema';
 import type { ClassId } from '../../sim/types';
 import { cracks, drawSeals } from '../../ui/seals';
 import type { ProjVisual } from '../skill-visuals';
@@ -51,6 +51,8 @@ const clutch: { right: Limb; left: Limb; legR: Limb; legL: Limb } = {
   legR: { upper: [-.34, -.8, .56], lower: [-.12, -1, -.4] },
   legL: { upper: [.4, -.86, .3], lower: [.2, -.9, -.6] },
 };
+/** 이를 악문 얼굴로 파고든 정도 0..1. 옆모습에서 끊지 않고 휙 다가갔다가 다시 휙 빠진다. */
+const closeUp = (t: number): number => ramp(t, ENDING.grit - .1, ENDING.grit + .16) * (1 - ramp(t, ENDING.wide - .1, ENDING.wide + .18));
 type Stance = typeof brace;
 const between = (a: Stance, b: Stance, k: number): Stance => ({ right: mixLimb(a.right, b.right, k), left: mixLimb(a.left, b.left, k), legR: mixLimb(a.legR, b.legR, k), legL: mixLimb(a.legL, b.legL, k) });
 
@@ -134,7 +136,7 @@ export class LordScene {
   private readonly o = new T.Object3D();
   private readonly v = new T.Vector3();
 
-  constructor(awake: readonly ClassId[], shot: ProjVisual | undefined, private readonly arrival: T.Quaternion, won: boolean, private readonly shake = 1) {
+  constructor(awake: readonly ClassId[], shot: ProjVisual | undefined, won: boolean, private readonly shake = 1) {
     const s = this.scene;
     s.background = this.dark; s.fog = this.fog;
     this.light = new LightWorld();
@@ -206,12 +208,12 @@ export class LordScene {
     } else if (t < E.void) {
       // 단 앞에 버티고 서서 두 손으로 받는다
       const press = ramp(t, E.clash, E.clash + .16), give = ramp(t, E.give - .14, E.give + .12), fail = ramp(t, E.give, E.void);
-      const work = .02 + .05 * press * (1 + give), s = between(between(brace, buckle, .2 * press + .8 * give), flung, fail);
+      const work = .02 + .05 * press * (1 + give), push = surge(t), s = between(between(brace, buckle, Math.min(1, .2 * press + .45 * push + .8 * give)), flung, fail);
       const foot = hallTip(Math.max(t, E.clash)) - ARMS;
       b.position.set(.12 * shiver(3) * press, -.55 - .6 * give + 1.6 * fail, foot - 2.4 * fail);
       b.rotation.x = -.09 * press - .36 * fail;
       pose = {
-        stand: 1, reach: 1, stride: 1, ...s, bend: mix(mix(.12, .16, press) + .1 * give, -.16, fail) + .02 * shiver(2) * press,
+        stand: 1, reach: 1, stride: 1, ...s, bend: mix(mix(.12, .16, press) + .1 * give, -.16, fail) + .07 * push + .02 * shiver(2) * press,
         nod: mix(-.2, -.03, press) - .5 * fail + work * shiver(4), turn: .05 * shiver(6) * press, cant: .06 * Math.sin(t * 7) * press + work * shiver(5),
       };
       a = t < E.clash + .1 ? MOODS.shock : MOODS.grit; z = t < E.clash + .1 ? MOODS.grit : MOODS.scream;
@@ -243,33 +245,35 @@ export class LordScene {
     this.fog.color.setHex(hush ? 0x6b3a58 : HALL_FOG.color); this.fog.near = hush ? .5 : HALL_FOG.haze; this.fog.far = HALL_FOG.scale;
     this.act(t);
     this.dust!.at(dustFront(t)); this.dust!.pain.value = inVoid ? ramp(t, E.void, E.dust + 1.2) : 0;
-    const tip = hallTip(t), held = t >= E.clash && t < E.void, hit = kick(t, E.clash, .14), give = ramp(t, E.give - .1, E.void - .04);
+    const tip = hallTip(t), held = t >= E.clash && t < E.void, hit = kick(t, E.clash, .14), give = ramp(t, E.give - .1, E.void - .04), push = surge(t), close = closeUp(t);
     const y = t < E.clash ? mix(15, CATCH_Y, ramp(t, E.hall, E.clash - .06)) : CATCH_Y + .1 * tremor(t, 8) + .9 * give;
     if (this.beam) {
       if (t >= E.hall && t < E.void) {
-        const size = chaseOffset(Math.min(t, E.clash))[2] / 23.4 * (1 + .1 * hit + .9 * give * give);
-        this.beam.place(this.scene, 0, y, tip, size, t, 0, held);
-        if (shot === 'grit' && this.beam.shot.rays) this.beam.shot.rays.mesh.visible = false;
+        const size = beamSize(t) * (1 + .1 * hit + .12 * push + .9 * give * give);
+        // 신수들은 복도에서는 광선 끝을 감고, 막히면 한 걸음 뒤에서 함께 민다
+        const near = ramp(t, E.clash - .08, E.clash + .3);
+        this.beam.place(this.scene, 0, y, tip, size, t, 0, held, { floor: y, radius: mix(1, .74, near), back: mix(0, 9, near) });
+        if (close > .5 && this.beam.shot.rays) this.beam.shot.rays.mesh.visible = false;
       } else this.beam.hide();
     }
     this.torrent.visible = held;
     if (held) {
-      const u = this.torrent.material.uniforms, wide = (shot === 'grit' ? 2.7 : 3.5) * (1 + .3 * hit + 1.5 * give * give);
+      const u = this.torrent.material.uniforms, wide = mix(3.5, 2.7, close) * (1 + .3 * hit + .22 * push + 1.5 * give * give);
       this.torrent.position.set(0, y, tip); this.torrent.scale.set(wide, wide, 1);
-      u.uPress.value = .55 + .8 * hit + .9 * give; u.uLong.value = 150;
+      u.uPress.value = .55 + .8 * hit + .6 * push + .9 * give; u.uLong.value = 150;
     }
-    this.blaze.intensity = t >= E.hall && t < E.void ? 2.6 * ramp(t, E.hall + .5, E.clash) + 1.6 * hit + 2 * give : hush ? 1.5 : 0;
+    this.blaze.intensity = t >= E.hall && t < E.void ? 2.6 * ramp(t, E.hall + .5, E.clash) + 1.6 * hit + 1.1 * push + 2 * give : hush ? 1.5 : 0;
     if (hush) this.blaze.position.set(-12, 12, 26); else this.blaze.position.set(9, 12, 34);
     const far = t < E.hall ? .16 + .2 * kick(t, E.doubt, .3, .08) : 1;
     this.hall.at(t < E.hall
       ? { y: 24, tip: 60, power: far * (.75 + .25 * Math.sin(t * 37)) * ramp(t, E.smug, E.smug + .3), gust: .25 * ramp(t, E.doubt, E.back) }
       : hush ? { y: 0, tip: 0, power: 0, hole: 13.5, dawn: 1 }
-        : { y, tip, power: 1 + .7 * hit + 1.6 * give, flicker: held ? .22 * Math.sin(t * 53) + .4 * hit : .1 * Math.sin(t * 40), gust: ramp(t, E.clash - .4, E.clash) + give });
+        : { y, tip, power: 1 + .7 * hit + .5 * push + 1.6 * give, flicker: held ? .22 * Math.sin(t * 53) + .4 * hit : .1 * Math.sin(t * 40), gust: ramp(t, E.clash - .4, E.clash) + give });
     // 두 손에 막힌 광선이 사방으로 튄다
-    const force = held ? clamp01(rush(t, E.clash, E.clash + .1)) * (.72 + .1 * Math.sin(t * 43) + .5 * hit + .5 * give) : 0;
+    const force = held ? clamp01(rush(t, E.clash, E.clash + .1)) * (.72 + .1 * Math.sin(t * 43) + .5 * hit + .4 * push + .5 * give) : 0;
     for (const m of [this.splash, this.needles]) { m.visible = force > .01; m.position.set(0, y, tip + .3); m.material.uniforms.uForce.value = Math.min(1.25, force); }
-    this.splash.scale.setScalar((shot === 'grit' ? 6 : 13) + 5 * give); this.splash.rotation.z = t * 2.3;
-    this.glow.visible = held; this.glow.position.set(0, y, tip + .8); this.glow.scale.setScalar(16 + 18 * hit + 40 * give * give); this.glow.material.opacity = Math.min(1, .5 + .4 * hit + .5 * give);
+    this.splash.scale.setScalar(mix(13, 6, close) + 5 * give + 3 * push); this.splash.rotation.z = t * 2.3;
+    this.glow.visible = held; this.glow.position.set(0, y, tip + .8); this.glow.scale.setScalar(16 + 18 * hit + 7 * push + 40 * give * give); this.glow.material.opacity = Math.min(1, .5 + .4 * hit + .5 * give);
     this.cracks.visible = held || hush;
     this.cracks.position.set(0, .3, held ? tip - ARMS + 1 : 8); this.cracks.scale.setScalar(26);
     this.cracks.material.uniforms.uGrow.value = hush ? 1 : .2 + .5 * rush(t, E.clash, E.clash + .3) + .5 * give; this.cracks.material.uniforms.uHeat.value = hush ? 0 : 1; this.cracks.material.uniforms.uWide.value = hush ? .0022 : .011;
@@ -314,34 +318,30 @@ export class LordScene {
     const jolt = (amount: number): [number, number] => [amount * quake * tremor(t, 11), amount * quake * tremor(t, 17)];
     if (shot === 'smug') { fly(cam, SMUG, t, jolt(.05 + .26 * kick(t, E.doubt, .3, .06))); return; }
     if (shot === 'nave') {
-      const [x, y, z] = chaseOffset(t), tip = hallTip(t), k = ramp(t, E.hall, E.clash);
-      cam.quaternion.copy(this.arrival);
-      cam.position.set(x, mix(15, CATCH_Y, k) + y, tip + z);
-      // 들판에서 보던 각도에서 출발해 마왕 쪽으로 눈길을 모은다
-      this.o.position.copy(cam.position); this.o.up.set(0, 1, 0);
-      const m = new T.Matrix4().lookAt(cam.position, this.v.set(0, 10, tip - 22), this.o.up);
-      cam.quaternion.slerp(this.o.quaternion.setFromRotationMatrix(m), .55 + .45 * k);
-      cam.translateX(jolt(.22)[0]); cam.translateY(jolt(.22)[1]);
-      setLens(cam, mix(56, 60, k));
+      const [x, y, z] = chaseOffset(t), tip = hallTip(t), k = ramp(t, E.hall, E.clash), size = beamSize(t);
+      // 성문을 뚫고 온 그 각도 그대로 달린다
+      cam.position.set(x, Math.max(1.6, mix(15, CATCH_Y, k) + y), tip + z); cam.up.set(0, 1, 0);
+      cam.lookAt(this.v.set(0, mix(15, CATCH_Y, k) + CHASE.look[0] * size, tip + CHASE.look[1] * size));
+      const j = jolt(.22 + .2 * k); cam.translateX(j[0]); cam.translateY(j[1]);
+      // 마왕에게 다가설수록 화각이 벌어져 기둥이 휙휙 스쳐 간다
+      setLens(cam, CHASE.fov + 6 * k);
       return;
     }
-    if (shot === 'clash') {
-      // 달려온 카메라가 그대로 옆으로 돌아 나와 맞서는 옆모습을 잡는다
-      const [x, y, z] = chaseOffset(E.clash), tip = hallTip(E.clash), swing = rush(t, E.clash, E.clash + .5), late = ramp(t, E.wide, E.void), s = slide(t);
-      const ax = mix(mix(x, 29, swing), 34, late), ay = mix(mix(CATCH_Y + y, 9.4, swing), 5.4, late), az = mix(mix(tip + z, tip + 14, swing), tip + 9, late) - s * .72;
-      cam.position.set(ax, ay, az); cam.up.set(0, 1, 0);
-      cam.lookAt(this.v.set(0, mix(9.6, 10, late), mix(tip - 22, tip - 1, swing) - s * .8));
-      const j = jolt(.16 + .9 * kick(t, E.clash, .12) + .5 * ramp(t, E.give - .1, E.give + .1));
+    if (shot === 'clash' || shot === 'grit') {
+      // 달려온 카메라가 그대로 옆으로 돌아 나와 맞서는 옆모습을 잡고, 끊지 않고 이를 악문 얼굴로 파고들었다가 다시 휙 빠진다
+      const [x, y, z] = chaseOffset(E.clash), from = hallTip(E.clash), swing = rush(t, E.clash, E.clash + .42), late = ramp(t, E.wide, E.void), s = slide(t);
+      const close = closeUp(t), foot = hallTip(t) - ARMS, k = ramp(t, E.grit, E.wide), push = surge(t);
+      cam.position.set(mix(mix(x, 28, swing), 32, late), mix(mix(Math.max(1.6, CATCH_Y + y), 8.6, swing), 5.2, late), mix(mix(from + z, from + 13, swing), from + 9, late) - s * .72);
+      this.v.set(0, mix(mix(CATCH_Y + 1, 9.6, swing), 10, late), mix(from - 19, from - 1, swing) - s * .8);
+      cam.position.lerp(this.o.position.set(mix(12.4, 10.6, k), mix(15.4, 15.2, k), foot + mix(18.6, 16.2, k)), close);
+      this.v.lerp(this.o.position.set(.5, 12.4, foot + 3.4), close);
+      // 밀어붙일 때마다 화면도 한 뼘씩 파고든다
+      cam.position.lerp(this.v, .05 * push);
+      cam.up.set(.05 * close + .05 * push, 1, 0).normalize();
+      cam.lookAt(this.v);
+      const j = jolt(.16 + .9 * kick(t, E.clash, .12) + .42 * push + .5 * ramp(t, E.give - .1, E.give + .1));
       cam.translateX(j[0]); cam.translateY(j[1]);
-      setLens(cam, mix(mix(60, 46, swing), 50, late));
-      return;
-    }
-    if (shot === 'grit') {
-      const foot = hallTip(t) - ARMS, k = ramp(t, E.grit, E.wide);
-      cam.position.set(mix(12.4, 10.6, k), mix(15.4, 15.2, k), foot + mix(18.6, 16.8, k)); cam.up.set(.05, 1, 0).normalize();
-      cam.lookAt(this.v.set(.5, 12.4, foot + 3.4));
-      const j = jolt(.13); cam.translateX(j[0]); cam.translateY(j[1]);
-      setLens(cam, 42);
+      setLens(cam, mix(mix(mix(CHASE.fov + 6, 47, swing), 50, late), 42, close) + 11 * Math.sin(Math.PI * close) + 3.5 * push);
       return;
     }
     if (shot === 'void') { fly(cam, VOID, t, jolt((.1 + .5 * kick(t, E.void, .35) + .3 * kick(t, E.void + .8, .16) + .3 * kick(t, E.dust + .6, .3)) * (1 - ramp(t, E.dusted - .9, E.dusted)))); return; }
