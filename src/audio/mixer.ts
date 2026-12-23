@@ -19,7 +19,7 @@ const songs: [MusicFile, string][] = [['yard', yardSongUrl], ['theme', themeUrl]
 const uiCues = new Set<Cue>(['tap', 'menuMove', 'join', 'leave', 'denied', 'coin', 'upgrade', 'hire', 'best']);
 const foreground = new Set<Cue>(['pack', 'pierce', 'duo', 'trio', 'union', 'finale', 'roar', 'castle', 'warning', 'victory', 'defeat', 'hire', 'best', 'upgrade',
   'relicCommon', 'relicRare', 'relicEpic', 'relicLegendary',
-  'boxArrive', 'boxSky', 'boxGround', 'frenzyEnd']);
+  'boxArrive', 'boxSky', 'boxGround', 'frenzyEnd', 'raidHorn']);
 /** 이 소리가 나는 동안(초) 배경음악을 낮춘다. */
 const ducks: Partial<Record<Cue, number>> = { relicCommon: 1.1, relicRare: 1.6, relicEpic: 1.7, relicLegendary: 3, boxSky: 1.6, boxGround: .8 };
 const cooldown: Partial<Record<Cue, number>> = {

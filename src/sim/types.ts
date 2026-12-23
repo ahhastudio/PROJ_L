@@ -71,6 +71,8 @@ export interface Balance {
   /** 화가 나서 쳐들어오는 무리 */
   foes: Record<FoeId, FoeDef>;
   raid: { interval: { baseSeconds: number; growAfter: number; stepSeconds: number; maxSeconds: number };
+    /** 습격 예고: 글자가 뜨는 남은 초, 빨갛게 커지는 남은 초 */
+    notice: { soon: number; now: number };
           difficulty: { gateIndex: number; count: number; budget: number; hpFactor: number; streams: number; leakShare?: number }[];
           startMin: number; startMax: number; walkSpeed: number; spread: number;
           rewardMult: number; frontHalf: number; leakShare: number; fenceSeconds: number; knock: number; unionSpeed: number;

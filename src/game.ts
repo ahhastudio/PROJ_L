@@ -50,7 +50,7 @@ import { WONDER_PREFIX, corridorMonsters, normBearing, toWorld } from './sim/fie
 import { TrailReveal } from './trail-reveal';
 import { timeScale } from './sim/pacing';
 import { REGIONS, playerLevel, regionName } from './sim/regions';
-import { applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidReady, setMain, tickRaid } from './sim/progress';
+import { applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidReady, setMain, raidNotice, tickRaid, type RaidNoticeState } from './sim/progress';
 import { projectileHeight, shotLife } from './sim/projectiles';
 import { Rng } from './sim/rng';
 import { RaidSim, companionRange, priestZone } from './sim/raid';
@@ -329,6 +329,8 @@ export class Game {
   private priestVisit = -1;
   private companionRuns: { run: RunState; stepper: FixedStepper }[] = [];
   private readonly stowGate = new StowGate();
+  /** 지난 프레임의 습격 예고 단계(뿔피리를 한 번만 울리려고) */
+  private raidNoticed: RaidNoticeState | null = null;
   /** 모든 공격이 끝나면 습격을 시작한다 */
   private raidHeld = false;
   /** 날아가는 기술을 꺾는 정도 -1..1(부드럽게)과 그 가운데 마우스가 민 몫 */
@@ -864,6 +866,10 @@ export class Game {
       hud.boxBearing = this.boxOffScreen();
       hud.onBox = this.boxByAim();
     }
+    // 다음 습격 예고. 1분 안으로 들어서는 순간에만 뿔피리가 울린다(저장을 불러온 직후에는 울리지 않는다)
+    hud.raidNotice = raiding || !this.population.canRaid ? null : raidNotice(this.progress, this.data);
+    if (this.raidNoticed === 'calm' && hud.raidNotice?.state === 'soon') this.audio.play('raidHorn', .45);
+    this.raidNoticed = hud.raidNotice?.state ?? null;
     const boost = this.frenzy.boost;
     hud.frenzy = boost && !raiding ? { left: this.frenzy.left, total: this.data.balance.buffBox.time, sky: this.frenzy.kind === 'sky', text: boostText(boost) } : null;
     hud.blessingColor = this.blessingFx.color;

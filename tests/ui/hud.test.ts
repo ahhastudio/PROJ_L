@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barPosition, bearingDelta, boostText, facesCastle } from '../../src/ui/hud';
+import { barPosition, bearingDelta, boostText, facesCastle, raidNoticeText } from '../../src/ui/hud';
 import { mapPoint } from '../../src/ui/minimap';
 
 const DEG = Math.PI / 180;
@@ -59,5 +59,17 @@ describe('facesCastle', () => {
 describe('버프 상자', () => {
   it('배율을 한 줄로 보인다', () => {
     expect(boostText({ power: 3, range: 1.5, speed: 1.5 })).toBe('Power ×3 · Range ×1.5 · Speed ×1.5');
+  });
+});
+
+describe('습격 예고 글자', () => {
+  it('평소에는 숫자가 없고 1분 안에서만 시계가 보인다', () => {
+    const text = (state: 'calm' | 'soon' | 'now' | 'due' | 'cleaning', left = 0) => raidNoticeText({ state, left, fill: 0 });
+    expect(text('calm', 300)).toBe('');
+    expect(text('soon', 60)).toBe('RAID IN 1:00');
+    expect(text('soon', 58.2)).toBe('RAID IN 0:59');
+    expect(text('now', 4.01)).toBe('RAID IN 0:05');
+    expect(text('due')).toBe('RAID INCOMING!');
+    expect(text('cleaning')).toBe('CLEANING UP');
   });
 });

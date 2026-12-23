@@ -12,7 +12,8 @@ import { drawSeals } from './seals';
 import './portrait.css';
 import { CLASS_ORDER, type ClassId, type SectorDef } from '../sim/types';
 import type { Fog } from '../sim/fog';
-import { formatDistance, formatNumber, formatSeconds } from './format';
+import type { RaidNotice } from '../sim/progress';
+import { formatClock, formatDistance, formatNumber, formatSeconds } from './format';
 import { Minimap } from './minimap';
 
 const TAU = 2 * Math.PI;
@@ -35,6 +36,17 @@ export function barPosition(d: number, max: number): number {
 }
 
 const GIFT = '<svg viewBox="0 0 24 24"><path d="M3 10h18v11H3zM2 6h20v5H2z" fill="#ff4f7b"/><path d="M10 6h4v15h-4zM12 6C8 6 6 5 7 3s4-1 5 3c1-4 4-5 5-3s-1 3-5 3" fill="#ffd23f"/></svg>';
+
+/** 깃발을 들고 달려오는 고블린. 다리는 두 장을 번갈아 보인다. */
+const RAID_RUNNER = '<svg viewBox="0 0 52 48"><g class="hud-goblin-a"><path d="M25 36L17 38 11 43" fill="none" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="7"/><path d="M25 36L17 38 11 43" fill="none" stroke="#6fbb38" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/><path d="M31 36L38 38 43 43" fill="none" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="7"/><path d="M31 36L38 38 43 43" fill="none" stroke="#6fbb38" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/></g><g class="hud-goblin-b"><path d="M26 36L25 41 18 41" fill="none" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="7"/><path d="M26 36L25 41 18 41" fill="none" stroke="#6fbb38" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/><path d="M30 36L34 40 30 45" fill="none" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="7"/><path d="M30 36L34 40 30 45" fill="none" stroke="#6fbb38" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/></g><g class="hud-goblin-body"><g class="hud-raid-cloth"><path d="M16 3L1 5l4 6-3 7 16-2z" fill="#ffcf3f" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.4"/></g><path d="M15 2l6 30" fill="none" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="5"/><path d="M15 2l6 30" fill="none" stroke="#a9713f" stroke-width="2" stroke-linecap="round"/><path d="M22 27h12l1 11H21z" fill="#fff6e0" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.2"/><path d="M21 34h14l1 5H20z" fill="#5c6072" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.2"/><path d="M31 27l2 6 2-5z" fill="#e8452f" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.4"/><path d="M23 17c0-14 20-14 20-2 4-.5 6 1.5 5.5 4-1 2.5-3.5 2.5-6 1.5-3 6-19.5 5-19.5-3.5z" fill="#7ccb3f" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.4"/><path d="M30 15L9 11c2 7 9 13 19 11z" fill="#7ccb3f" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.2"/><path d="M25 17l-9-2.5" stroke="#1d1420" stroke-width="1.5" stroke-linecap="round"/><circle cx="37" cy="14.5" r="3.6" fill="#fff" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"/><circle cx="38.4" cy="14.8" r="1.5" fill="#1d1420"/><path d="M32 9l8 2" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.2"/><path d="M32 21c3 2 6 2 9 1l-2 3c-3 1-6-1-7-4z" fill="#fff" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.4"/><circle cx="20" cy="27" r="3" fill="#7ccb3f" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="2"/></g></svg>';
+
+/** 습격 예고 글자. 평소에는 게이지만 보인다. */
+export function raidNoticeText(n: RaidNotice): string {
+  if (n.state === 'calm') return '';
+  if (n.state === 'due') return tr('RAID INCOMING!');
+  if (n.state === 'cleaning') return tr('CLEANING UP');
+  return tr('RAID IN {0}', formatClock(n.left));
+}
 
 /** 버프 배율 한 줄. 예: Power ×3 · Range ×1.5 · Speed ×1.5 */
 export function boostText(b: { power: number; range: number; speed: number }): string {
@@ -130,6 +142,8 @@ export interface HudView {
   guardianCut?: number;
   /** 버프 상자의 폭주 버프: 남은 초, 전체 초, 배율 문구. 없으면 숨긴다 */
   frenzy?: { left: number; total: number; sky: boolean; text: string } | null;
+  /** 다음 습격 예고(미니맵 아래). 습격 중이거나 올 무리가 없으면 null */
+  raidNotice?: RaidNotice | null;
   /** 화면 밖에 있는 버프 상자의 방위(라디안). 화면 안이거나 없으면 null */
   boxBearing?: number | null;
   /** 조준점이 날아오는 버프 상자 위에 있다(쏘면 바로 맞는다) */
@@ -231,6 +245,8 @@ export class Hud {
   private readonly alertEl: HTMLElement;
   private readonly raidArrow: HTMLElement;
   private readonly boxArrow: HTMLElement;
+  private readonly raidFlag: HTMLElement;
+  private readonly raidFlagText: HTMLElement;
   private readonly frenzy: HTMLElement;
   private readonly frenzySeconds: HTMLElement;
   private readonly frenzyText: HTMLElement;
@@ -250,6 +266,16 @@ export class Hud {
 
     this.map = new Minimap(this.root, cfg.maxDistance, cfg.sectors);
     this.map.el.addEventListener('click', () => cfg.onMap?.());
+
+    // 미니맵 아래: 다음 습격 예고
+    this.raidFlag = el('div', 'hud-raid-flag hud-off', this.root);
+    this.raidFlag.setAttribute('role', 'img');
+    bindAria(this.raidFlag, 'Next raid');
+    // 길: 고블린이 있는 자리가 남은 시간이고 끝에 집이 있다
+    const road = el('div', 'hud-raid-road', this.raidFlag);
+    el('span', 'hud-raid-runner', road, RAID_RUNNER);
+    el('span', 'hud-raid-home', road, ICON.house);
+    this.raidFlagText = el('b', '', this.raidFlag);
 
     // 상단: 거리 바
     this.top = el('div', 'hud-top', this.root);
@@ -425,6 +451,14 @@ export class Hud {
       this.frenzy.classList.toggle('low', frenzy.left < 5);
       setText(this.frenzySeconds, String(Math.ceil(frenzy.left)));
       setText(this.frenzyText, frenzy.text);
+    }
+    const notice = v.raid ? null : v.raidNotice ?? null;
+    setShown(this.raidFlag, !!notice);
+    if (notice) {
+      if (this.raidFlag.dataset.state !== notice.state) this.raidFlag.dataset.state = notice.state;
+      const fill = `${(notice.fill * 100).toFixed(1)}%`;
+      if (this.raidFlag.style.getPropertyValue('--fill') !== fill) { this.raidFlag.style.setProperty('--fill', fill); this.raidFlag.style.setProperty('--at', notice.fill.toFixed(3)); }
+      setText(this.raidFlagText, raidNoticeText(notice));
     }
     // 거리 바
     const max = this.cfg.maxDistance;

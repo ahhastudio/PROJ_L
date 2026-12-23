@@ -813,5 +813,9 @@
   "A gift is flying in! Shoot it out of the sky!": "プレゼントが飛んできた！空中で撃ち落とせ！",
   "The gift has landed. Shoot it open!": "プレゼントが着地した。撃って開けよう！",
   "SKY SHOT!": "スカイショット！",
-  "Gift opened!": "プレゼントを開けた！"
+  "Gift opened!": "プレゼントを開けた！",
+  "RAID IN {0}": "襲撃まで {0}",
+  "RAID INCOMING!": "襲撃が来る！",
+  "CLEANING UP": "片付け中",
+  "Next raid": "次の襲撃"
 }

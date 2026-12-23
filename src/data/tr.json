@@ -813,5 +813,9 @@
   "A gift is flying in! Shoot it out of the sky!": "Bir hediye uçarak geliyor! Onu havada vur!",
   "The gift has landed. Shoot it open!": "Hediye yere indi. Vurup aç!",
   "SKY SHOT!": "HAVADA VURUŞ!",
-  "Gift opened!": "Hediye açıldı!"
+  "Gift opened!": "Hediye açıldı!",
+  "RAID IN {0}": "BASKINA {0}",
+  "RAID INCOMING!": "BASKIN GELİYOR!",
+  "CLEANING UP": "TEMİZLİK",
+  "Next raid": "Sonraki baskın"
 }

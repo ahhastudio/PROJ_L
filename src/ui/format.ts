@@ -35,6 +35,12 @@ export function formatPlayTime(s: number): string {
   return `${sec}s`;
 }
 
+/** 남은 시간(초)을 올림해 '1:05'. */
+export function formatClock(s: number): string {
+  const n = Number.isFinite(s) && s > 0 ? Math.ceil(s) : 0;
+  return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+}
+
 /** 남은 시간(초)을 올림해 '45초'. */
 export function formatSeconds(s: number): string {
   return `${Number.isFinite(s) && s > 0 ? Math.ceil(s) : 0}s`;
