@@ -36,7 +36,8 @@ const SELECT_GAP = 0.1;
 /** 그림자를 지는 들판 몬스터는 가까운 이만큼만(그림자는 배우를 한 번씩 더 그린다). */
 const SHADOW_ACTORS = 30;
 const CREATE_PER_FRAME = 12;
-const NO_ACTOR: ReadonlySet<string> = new Set(['barrier', 'humanCastle', 'worldTree', 'dwarfHall', 'dragon', 'giantBones']);
+const NO_ACTOR: ReadonlySet<string> = new Set(['barrier', 'humanCastle', 'worldTree', 'dwarfHall', 'dragon', 'giantBones',
+  'chest' /* 유물이 잠든 자리는 relic-shrines.ts가 그린다 */]);
 /** 날려 보내지 않고 제자리에서 쓰러뜨리는 것: 너무 크거나 몸이 아니다. */
 const STAYS: ReadonlySet<string> = new Set(['demonLord', 'portal', 'chest']);
 /** 배우 없이 묶어 그리던 몬스터도 이 거리(m) 안이면 날아가는 몸을 보인다. */
@@ -62,9 +63,8 @@ function strideOf(key: string): number {
   return (h & 1023) / 1023 * Math.PI * 2;
 }
 const LANDMARK_PREFIX = 'landmark:';
-/** 중간보스는 소굴(바위 무더기) 입구 앞, 집 쪽으로 이만큼 나와 선다. 보물상자는 받침돌 위. */
+/** 중간보스는 소굴(바위 무더기) 입구 앞, 집 쪽으로 이만큼 나와 선다. */
 const MINIBOSS_STAND = 7;
-const CHEST_STAND_HEIGHT = 0.64;
 
 interface Rec {
   key: string;
@@ -578,13 +578,12 @@ export class MonsterView implements MonsterLookup {
     return r.visitor?.monster ?? this.run.get(r.key) ?? r.field;
   }
 
-  /** 배우가 서는 자리: 몬스터 자리, 이벤트 대상은 소굴 입구 앞·받침돌 위. */
+  /** 배우가 서는 자리: 몬스터 자리, 중간보스는 소굴 입구 앞. */
   private standOf(key: string, m: Monster, out: StandSpot): void {
     out.wx = m.wx;
     out.wy = m.wy;
     out.h = 0;
     if (!key.startsWith(LANDMARK_PREFIX)) return;
-    if (m.type === 'chest') { out.h = CHEST_STAND_HEIGHT; return; }
     const r = Math.hypot(m.wx, m.wy);
     if (m.type === 'miniboss' && r > MINIBOSS_STAND) {
       out.wx -= (m.wx / r) * MINIBOSS_STAND;

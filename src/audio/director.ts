@@ -9,7 +9,7 @@ const cuts: Record<number, [number, Cue][]> = {
   3: [[TRIO_STRIKES[0], 'rush'], [TRIO_STRIKES[1], 'rush'], [TRIO_STRIKES[2], 'roar']],
   4: [[.19, 'echo'], [SQUAD_CUT.eyes, 'lock'], [SQUAD_CUT.cry, 'roar']],
 };
-// 귀한 것부터. 상자에서는 오르골, 큰 상대에게서는 팡파르가 울린다.
+// 귀한 것부터. 꿈방울과 제단에서는 터지는 소리 뒤에 오르골, 큰 상대에게서는 팡파르가 울린다.
 const relicCues = [['legendary', 'relicLegendary'], ['epic', 'relicEpic'], ['rare', 'relicRare'], ['common', 'relicCommon']] as const;
 const weight = { hit: .14, pop: .27, boss: .53, wood: .21, stone: .17, house: .4, pulse: .24, blast: .39 };
 export type Impact = keyof typeof weight;

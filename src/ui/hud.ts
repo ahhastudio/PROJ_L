@@ -258,6 +258,8 @@ export class Hud {
   private readonly raidHealth: HTMLElement;
   private readonly attackMeters = new Map<RaidSlot, { box: HTMLElement; label: HTMLElement; bars: HTMLElement[] }>();
   private procUntil = 0;
+  /** 지금 뜬 유물 발견 연출이 자리를 내주는 때(performance.now) */
+  private revealUntil = 0;
   private procPriority = 0;
   private passedBest = false;
 
@@ -716,6 +718,32 @@ export class Hud {
     el('div', 'hud-burst-label', b).textContent = tr(label);
     setTimeout(() => b.classList.add('out'), Math.max(0, seconds - 0.6) * 1000);
     setTimeout(() => b.remove(), seconds * 1000);
+  }
+
+  /**
+   * 유물을 찾았다: 등급 색 빛살 앞으로 유물 그림이 튀어나온다. 잇달아 찾으면 차례로 보인다.
+   * home을 주면 유물이 잠들어 있던 꿈방울이나 제단이 먼저 떠서 흔들리다가 터진다(카메라가 순식간에 지나쳐도 보이게).
+   */
+  relicReveal(def: RelicDef, gold: number, home?: 'bubble' | 'shrine'): void {
+    const seconds = home ? 3.3 : 2.8;
+    const now = performance.now(), wait = Math.max(0, this.revealUntil - now);
+    this.revealUntil = now + wait + (seconds - .5) * 1000;
+    setTimeout(() => {
+      if (!this.root.isConnected) return;
+      const b = el('div', `hud-reveal codex-${def.rarity}${home ? ' ' + home : ''}`, this.burstLayer);
+      const art = el('div', 'hud-reveal-art', b);
+      el('i', 'hud-reveal-rays', art);
+      el('i', 'hud-reveal-star', art);
+      if (home) el('i', 'hud-reveal-home', art);
+      const icon = el('img', '', art) as HTMLImageElement;
+      icon.src = 'assets/relics/' + def.file;
+      icon.alt = '';
+      el('small', '', b).textContent = tr('Relic found');
+      el('strong', '', b).textContent = tr(def.name);
+      if (gold > 0) el('span', '', b).textContent = `+${formatNumber(gold)}`;
+      setTimeout(() => b.classList.add('out'), (seconds - .4) * 1000);
+      setTimeout(() => b.remove(), seconds * 1000);
+    }, wait);
   }
 
   /** 버프 상자를 열었을 때의 큰 외침. big이면 무지갯빛으로 더 크다. */

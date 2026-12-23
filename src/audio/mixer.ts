@@ -21,7 +21,7 @@ const foreground = new Set<Cue>(['pack', 'pierce', 'duo', 'trio', 'union', 'fina
   'relicCommon', 'relicRare', 'relicEpic', 'relicLegendary',
   'boxArrive', 'boxSky', 'boxGround', 'frenzyEnd', 'raidHorn']);
 /** 이 소리가 나는 동안(초) 배경음악을 낮춘다. */
-const ducks: Partial<Record<Cue, number>> = { relicCommon: 1.1, relicRare: 1.6, relicEpic: 1.7, relicLegendary: 3, boxSky: 1.6, boxGround: .8 };
+const ducks: Partial<Record<Cue, number>> = { relicCommon: 1.4, relicRare: 2, relicEpic: 1.7, relicLegendary: 3, boxSky: 1.6, boxGround: .8 };
 const cooldown: Partial<Record<Cue, number>> = {
   tap: .11, menuMove: .085, denied: .18, coin: .68, step: .12, blast: .2, pulse: .17, hit: .12, pop: .15,
   boss: .21, wood: .17, stone: .18, house: .26, castle: 1, sanctuary: .55,
