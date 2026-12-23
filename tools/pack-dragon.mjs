@@ -1,9 +1,9 @@
-// Shrinks the sculpted dragon for the game: simplifies the dense hide, keeps the small pieces, stores normals, colours and weights as bytes.
+// Shrinks a sculpted model (the dragon, the giant's cat) for the game: simplifies the dense hide, keeps the small pieces, stores normals, colours and weights as bytes.
 // node tools/pack-dragon.mjs <in.glb> <out.glb>
 import { readFileSync, writeFileSync } from 'node:fs';
 import { MeshoptSimplifier as S } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 await S.ready;
-const KEEP = { hide: 16000, jaw: 2200, trim: 16000, film: 6000 }, N = { SCALAR: 1, VEC3: 3, VEC4: 4, MAT4: 16 }, T = { 5126: Float32Array, 5125: Uint32Array, 5121: Uint8Array };
+const KEEP = { hide: 16000, jaw: 2200, trim: 16000, film: 6000, head: 11000, sit: 8000, loaf: 7000, curl: 7000, crouch: 8000, leap: 8000 }, N = { SCALAR: 1, VEC3: 3, VEC4: 4, MAT4: 16 }, T = { 5126: Float32Array, 5125: Uint32Array, 5121: Uint8Array };
 const [src, out] = process.argv.slice(2), b = readFileSync(src), n = b.readUInt32LE(12), g = JSON.parse(b.subarray(20, 20 + n)), at = 28 + n;
 const read = i => { const a = g.accessors[i], v = g.bufferViews[a.bufferView], A = T[a.componentType], s = b.byteOffset + at + v.byteOffset; return new A(b.buffer.slice(s, s + a.count * N[a.type] * A.BYTES_PER_ELEMENT)); };
 const blob = [], views = [], accessors = []; let len = 0, tris = 0;
