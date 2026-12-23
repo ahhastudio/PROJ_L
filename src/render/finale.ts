@@ -10,7 +10,7 @@ import type { Party } from './actors';
 import type { Stage } from './scene';
 import type { World } from './world';
 import type { ProjVisual } from './skill-visuals';
-import { beamTip, BLOCKED_HIT, BLOCKED_SECONDS, CLINKS, ENDING, endingShot, hallTip, inHall, kick, ramp, SURGES, WARD_FACE } from '../ending-cinema';
+import { beamTip, BLOCKED_HIT, BLOCKED_SECONDS, CLINKS, ENDING, endingShot, hallTip, inHall, kick, ramp, STRIKE_OUT, SURGES, WARD_FACE } from '../ending-cinema';
 import { STRIKE_HEIGHT } from './ending/castle-ward';
 import { LordScene } from './ending/lord-scene';
 import { CastleScene } from './ending/castle-scene';
@@ -154,7 +154,9 @@ export class Finale {
   private sing(crossed: (at: number) => boolean): void {
     const E = ENDING, play = (at: number, key: Parameters<SoundOutput['play']>[0], volume: number, rate = 1) => { if (crossed(at)) this.audio.play(key, volume, rate); };
     play(.001, 'wardClash', .95);
-    E.seals.forEach((at, i) => play(at, 'wardCrack', .62 + .09 * i, .9 + .12 * i));
+    // 한 마리씩 울부짖으며 뛰쳐나가 제 봉인을 깨뜨린다
+    (['tiger', 'dragon', 'phoenix', 'tortoise'] as const).forEach((call, i) => play(E.seals[i] - STRIKE_OUT + .04, call, .46));
+    E.seals.forEach((at, i) => { play(at, 'wardCrack', .7 + .08 * i, .9 + .1 * i); play(at, 'stone', .4, 1.1 + .08 * i); });
     play(E.shatter, 'wardShatter', 1);
     play(E.gate, 'stone', .7, .8); play(E.gate + .02, 'castle', .34, 1.25); play(E.hall - .12, 'rush', .5, .9);
     play(E.clash, 'lordHold', 1);

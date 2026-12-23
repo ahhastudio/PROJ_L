@@ -8,10 +8,10 @@ import { animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, ty
 /** 들판에서 성문에 닿을 때의 크기, 그때 축 가운데에서 송곳 끝까지의 거리(m) */
 export const BEAM_SCALE = 6.4, TIP_LENGTH = 27;
 
-/** 광선을 함께 밀고 가는 네 신수. radius: 도는 반지름(들판에서 날 때가 1), floor: 축에서 바닥까지(m), at: 저마다 뛰쳐나간 자리(축에서 잰 m)와 그 정도 */
-export interface Escort { radius?: number; floor?: number; at?: (cls: ClassId, out: T.Vector3) => number; }
+/** 광선을 함께 밀고 가는 네 신수. radius: 도는 반지름(들판에서 날 때가 1), floor: 축에서 바닥까지(m), strike: 저마다 뛰쳐나간 자리와 향한 쪽(축에서 잰 m), 돌려주는 값은 [떨어져 나간 정도, 뛰쳐나온 뒤 흐른 초, 커지는 배율] */
+export interface Escort { radius?: number; floor?: number; strike?: (cls: ClassId, at: T.Vector3, dir: T.Vector3) => readonly [number, number, number]; }
 
-const spot = new T.Vector3();
+const spot = new T.Vector3(), heading = new T.Vector3();
 
 export class BorrowedBeam {
   private readonly home;
@@ -63,10 +63,8 @@ export class BorrowedBeam {
     pack.group.scale.set(1, 1, x / z);
     pack.update(beastPhase(1e3, true), fxTime.value, shot.anim[0].rotation.z, SQUAD_ORBIT * (e.radius ?? 1), true, undefined, e.floor === undefined ? 1e4 : e.floor / y);
     for (const cls of shot.members ?? []) {
-      const at = pack.at(cls);
-      if (!at) continue;
-      const k = e.at?.(cls, spot) ?? 0;
-      if (k > 0) at.lerp(spot.divideScalar(x), k);
+      const [k, age, grow] = e.strike?.(cls, spot, heading) ?? [0, 0, 1];
+      pack.strike(cls, spot.divideScalar(x), heading, k, grow, age);
     }
   }
 

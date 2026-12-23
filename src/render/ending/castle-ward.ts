@@ -1,10 +1,11 @@
 // 마왕성을 감싼 결계. 합동기가 꽂힌 자리에서 육각 판이 물결치며 드러나고, 네 신수의 봉인이 하나씩 깨질 때마다 금이 번지다가,
 // 마지막에 판 하나하나가 유리 조각이 되어 날아간다. 판의 자리는 껍질과 조각이 같은 셈을 쓰므로 금 간 그대로 부서진다.
 import * as T from 'three';
-import { ENDING, WARD_FACE, clamp01, kick, ramp, rush } from '../../ending-cinema';
+import { ENDING, STRIKE_OUT, WARD_FACE, clamp01, kick, ramp, rush } from '../../ending-cinema';
 import { CLASS_ORDER } from '../../sim/types';
 import { GUARDIANS } from '../../ui/seals';
 import { FRAG_TAIL, VERT_TAIL } from '../toon-fx';
+import { makeRays, paint, type Part } from '../union-fx';
 import { fx, makeNeedles, makeSplash, rnd, SHATTER } from './fx';
 
 /** 결계의 가운데와 반지름(성 앞 바닥이 원점, m). 첨탑까지 덮게 위로 길쭉하다. */
@@ -177,11 +178,57 @@ function sealMap(i: number): T.CanvasTexture {
     g.save(); g.scale(9.6, 9.6); g.fillStyle = color; g.fill(new Path2D(shape), 'evenodd'); g.restore();
   });
 }
-/** 봉인의 자리: 꽂힌 자리에서의 거리와 크기(m) */
-export const SEAL_AT = 57;
-const SEAL_SIZE = 15;
-/** 광선에 가리지 않는 위와 오른쪽에 부채처럼 늘어선다(라디안, 0이 위) */
-export const SEAL_FAN = [-.5, .15, .8, 1.45];
+/** 봉인의 자리(꽂힌 자리에서 오른쪽·위·앞, m)와 반지름. 광선에 가리지 않는 위와 오른쪽에 늘어선다. */
+export const SEALS_AT: readonly (readonly [number, number, number])[] = [[-24, 45, 20], [15, 50, 20], [53, 31, 20], [66, -9, 20]];
+const SEAL_SIZE = 17;
+
+/** 문양이 그려진 둥근 판. 들이받히면 그림 그대로 조각나 날아간다. uOut: 깨진 뒤 흐른 초(그 전에는 음수), uLead: 깨지기 직전 달아오른 정도 */
+function sealPlate(i: number, color: T.Color) {
+  const at: number[] = [], heart: number[] = [], corner: number[] = [], rings = [0, .34, .68, 1], lanes = 11;
+  const node = (r: number, a: number): [number, number] => {
+    const w = r > 0 && r < 3 ? .5 : 0, n = r * 31 + (a % lanes), q = (a + w * (rnd(n, 1) - .5)) / lanes * Math.PI * 2, far = rings[r] + w * .22 * (rnd(n, 2) - .5);
+    return [Math.sin(q) * far, Math.cos(q) * far];
+  };
+  let n = 0;
+  for (let r = 0; r < 3; r++) for (let a = 0; a < lanes; a++) {
+    const p = node(r, a), q = node(r, a + 1), u = node(r + 1, a), v = node(r + 1, a + 1);
+    for (const tri of r ? [[p, u, v], [p, v, q]] : [[p, u, v]]) {
+      const cx = (tri[0][0] + tri[1][0] + tri[2][0]) / 3, cy = (tri[0][1] + tri[1][1] + tri[2][1]) / 3;
+      tri.forEach((e, k) => { at.push(e[0], e[1], 0); heart.push(cx, cy, rnd(n, 3), rnd(n, 4)); corner.push(+(k === 0), +(k === 1), +(k === 2)); });
+      n++;
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(at, 3));
+  g.setAttribute('normal', new T.Float32BufferAttribute(new Float32Array(at.length), 3));
+  g.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(at.length / 3 * 2), 2));
+  g.setAttribute('heart', new T.Float32BufferAttribute(heart, 4));
+  g.setAttribute('corner', new T.Float32BufferAttribute(corner, 3));
+  return fx(g, { tSeal: { value: sealMap(i) }, uTint: { value: color }, uOut: { value: -1 }, uLead: { value: 0 } }, /* glsl */ `
+attribute vec4 heart; attribute vec3 corner;
+uniform float uOut; varying vec3 vCorner; varying vec2 vAt; varying float vAge;
+mat3 spin(vec3 u, float a) { float c = cos(a), s = sin(a), k = 1.-c; return mat3(c+u.x*u.x*k,u.y*u.x*k+u.z*s,u.z*u.x*k-u.y*s,u.x*u.y*k-u.z*s,c+u.y*u.y*k,u.z*u.y*k+u.x*s,u.x*u.z*k+u.y*s,u.y*u.z*k-u.x*s,c+u.z*u.z*k); }
+void main() {
+  float k = max(0.,uOut-.03*length(heart.xy)), size = 1.-smoothstep(.42,.8,k);
+  vec2 away = heart.xy/max(.12,length(heart.xy));
+  // 부딪힌 힘으로 확 벌어졌다가 렌즈 쪽으로 구르며 떨어진다
+  vec3 q = vec3(heart.xy+away*(.9+1.7*heart.z)*(1.-exp(-6.*k)),(.4+2.6*heart.w)*(1.-exp(-4.*k)));
+  q.y -= 2.6*k*k;
+  q += spin(normalize(vec3(heart.z-.5,heart.w-.5,.3)),k*(5.+11.*heart.z))*(position-vec3(heart.xy,0.))*size*(1.+.5*heart.w*min(1.,k*4.));
+  vCorner = corner; vAt = position.xy; vAge = k;
+${VERT_TAIL}`, /* glsl */ `
+uniform sampler2D tSeal; uniform vec3 uTint; uniform float uOut, uLead;
+varying vec3 vCorner; varying vec2 vAt; varying float vAge;
+void main() {
+  vec4 s = texture2D(tSeal,.5+.46*vAt);
+  if (s.a < .5) discard;
+  float rim = min(vCorner.x,min(vCorner.y,vCorner.z));
+  vec3 col = s.rgb*(.8+.9*uLead);
+  // 깨진 결은 하얗게 달아올랐다가 신수의 색으로 식는다
+  if (uOut >= 0.) { col = mix(col,uTint,.35); if (rim < .1) col = rim < .055 ? mix(vec3(1.),uTint,smoothstep(.1,.4,vAge)) : vec3(.07,.03,.1); }
+  gl_FragColor = vec4(col,1.);
+  ${FRAG_TAIL}`);
+}
 
 export class CastleWard {
   readonly root = new T.Group();
@@ -190,8 +237,7 @@ export class CastleWard {
   private readonly splash = makeSplash();
   private readonly needles = makeNeedles(150);
   private readonly circles: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>[] = [];
-  private readonly seals: { disc: T.Mesh<T.CircleGeometry, T.MeshBasicMaterial>; bits: T.InstancedMesh; ring: T.Mesh<T.RingGeometry, T.MeshBasicMaterial> }[] = [];
-  private readonly o = new T.Object3D();
+  private readonly seals: { disc: ReturnType<typeof sealPlate>; flash: Part; ring: T.Mesh<T.RingGeometry, T.MeshBasicMaterial> }[] = [];
 
   constructor() {
     for (const m of [this.shell, this.shards]) { m.position.copy(CENTER); m.renderOrder = 8; }
@@ -211,14 +257,15 @@ export class CastleWard {
     const flat = new T.RingGeometry(.86, 1, 48);
     CLASS_ORDER.forEach((c, i) => {
       const color = new T.Color(GUARDIANS[c][1]);
-      const disc = new T.Mesh(new T.CircleGeometry(1, 40), new T.MeshBasicMaterial({ map: sealMap(i), transparent: true, depthWrite: false, fog: false }));
+      const disc = sealPlate(i, color), flash = makeRays();
       const ring = new T.Mesh(flat, new T.MeshBasicMaterial({ color, transparent: true, depthWrite: false, fog: false, side: T.DoubleSide }));
-      const bits = new T.InstancedMesh(new T.TetrahedronGeometry(1), new T.MeshBasicMaterial({ color, fog: false }), 34);
-      const at = new T.Vector3(Math.sin(SEAL_FAN[i]) * SEAL_AT, Math.cos(SEAL_FAN[i]) * SEAL_AT, 20);
-      disc.position.copy(at); ring.position.copy(at); ring.position.z += 1; bits.position.copy(at);
-      disc.renderOrder = 11; ring.renderOrder = 12; bits.frustumCulled = false;
-      hit.add(disc, ring, bits);
-      this.seals.push({ disc, ring, bits });
+      paint(flash.u, { hot: 0xffffff, warm: color.clone().lerp(new T.Color(1, 1, 1), .6).getHex(), deep: color.getHex(), ink: 0x160a24 });
+      flash.u.uSeed.value = i * 5.7;
+      for (const m of [disc, flash.mesh, ring]) m.position.set(...SEALS_AT[i]);
+      ring.position.z += 1; flash.mesh.position.z -= 2;
+      flash.mesh.renderOrder = 11; disc.renderOrder = 12; ring.renderOrder = 12;
+      hit.add(flash.mesh, disc, ring);
+      this.seals.push({ disc, flash, ring });
     });
     this.root.add(this.shell, this.shards, hit);
   }
@@ -236,7 +283,7 @@ export class CastleWard {
 
     const alive = burst < 0 ? 1 : 0, hold = ramp(t, 0, .1);
     // 깨지기 직전 한 박자 숨을 죽인다
-    const hush = ramp(t, seals[3] + .08, shatter - .05), force = alive * hold * (.74 + .1 * Math.sin(t * 31) + .3 * jolt + .1 * broken) * (1 - .45 * hush);
+    const hush = ramp(t, seals[3] + .08, shatter - .05), force = alive * hold * (.7 + .08 * Math.sin(t * 31) + .3 * kick(t, 0, .22)) * (1 - .45 * hush);
     this.splash.material.uniforms.uForce.value = Math.min(1.25, force);
     this.splash.rotation.z = t * 1.7;
     this.splash.visible = force > .02;
@@ -249,25 +296,19 @@ export class CastleWard {
       c.rotation.z = (i ? -1 : 1) * (.5 * t + .9 * open + .16 * broken);
       c.material.opacity = open * (.8 + .2 * jolt) * (.75 + .25 * Math.sin(t * 23 + i));
     });
-    this.seals.forEach(({ disc, ring, bits }, i) => {
-      const at = seals[i], age = t - at, show = ramp(t, ENDING.mark + i * .05, ENDING.mark + .1 + i * .05), lead = ramp(t, at - .1, at);
-      disc.visible = show > 0 && age < 0;
-      disc.scale.setScalar(SEAL_SIZE * (1 + .2 * lead) * show);
-      disc.rotation.z = lead * .5 * Math.sin(t * 90) * .2;
-      disc.material.color.setScalar(.62 + 1.4 * lead);
+    this.seals.forEach(({ disc, flash, ring }, i) => {
+      const at = seals[i], age = t - at, show = rush(t, ENDING.mark + i * .06, ENDING.mark + .16 + i * .06), lead = ramp(t, at - STRIKE_OUT, at);
+      const u = disc.material.uniforms;
+      // 문양은 떠오르며 살짝 넘쳤다가 자리 잡고, 제 신수가 노려보는 동안 달아오르며 떤다
+      disc.visible = show > 0 && age < .85;
+      disc.scale.setScalar(SEAL_SIZE * show * (1 + .35 * kick(t, ENDING.mark + .1 + i * .06, .1) + .08 * lead));
+      disc.rotation.z = age < 0 ? .06 * lead * Math.sin(t * 80) : 0;
+      u.uOut.value = age; u.uLead.value = age < 0 ? lead : 1;
       ring.visible = age >= 0 && age < .42;
       const open = rush(age, 0, .4);
-      ring.scale.setScalar(SEAL_SIZE * (.8 + 2.3 * open)); ring.material.opacity = 1 - open;
-      bits.visible = age >= 0 && age < .75 && burst < .3;
-      if (!bits.visible) return;
-      for (let j = 0; j < bits.count; j++) {
-        const a = j * 2.39996, far = SEAL_SIZE * (.3 + (1.2 + 2.4 * rnd(j, i)) * (1 - Math.exp(-age * 6)));
-        this.o.position.set(Math.cos(a) * far, Math.sin(a) * far - 40 * age * age, 6 * rnd(j, 9) * age * 10);
-        this.o.rotation.set(a + age * 9, j, age * 13);
-        this.o.scale.setScalar(3.1 * (.3 + rnd(j, 3)) * clamp01(1 - age / .75));
-        this.o.updateMatrix(); bits.setMatrixAt(j, this.o.matrix);
-      }
-      bits.instanceMatrix.needsUpdate = true;
+      ring.scale.setScalar(SEAL_SIZE * (.8 + 2.6 * open)); ring.material.opacity = 1 - open;
+      flash.mesh.visible = age >= 0 && age < .4;
+      flash.u.uAge.value = clamp01(age / .4); flash.mesh.scale.setScalar(SEAL_SIZE * (2.2 + 1.5 * rush(age, 0, .12)));
     });
   }
 
@@ -275,7 +316,7 @@ export class CastleWard {
     this.root.removeFromParent();
     this.root.traverse(o => {
       if (!(o instanceof T.Mesh)) return;
-      o.geometry.dispose(); (o.material as T.MeshBasicMaterial).map?.dispose(); o.material.dispose();
+      o.geometry.dispose(); (o.material as T.MeshBasicMaterial).map?.dispose(); (o.material as T.ShaderMaterial).uniforms?.tSeal?.value.dispose(); o.material.dispose();
       if (o instanceof T.InstancedMesh) o.dispose();
     });
   }

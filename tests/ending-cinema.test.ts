@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { beamSize, beamTip, BRACE, chaseOffset, chaseZoom, CLINKS, crownFall, dustFront, ENDING, endingShot, GATE_FACE, hallTip, inHall, kick, lens, NAVE_FROM, sealLunge, slide, surge, SURGES, WARD_FACE } from '../src/ending-cinema';
+import { beamSize, beamTip, BRACE, chaseOffset, chaseZoom, CLINKS, crownFall, dustFront, ENDING, endingShot, GATE_FACE, hallTip, inHall, kick, lens, NAVE_FROM, sealStrike, slide, STRIKE_HOME, STRIKE_OUT, surge, SURGES, WARD_FACE } from '../src/ending-cinema';
 import { along, type Key } from '../src/render/ending/path';
 import { dustOrder } from '../src/render/ending/lord-dust';
 import { endingSpeed } from '../src/render/ending/ending-lens';
@@ -71,12 +71,21 @@ describe('끊기지 않는 기세', () => {
     expect(endingSpeed((E.hall + E.clash) / 2)).toBeCloseTo(1);
   });
 
-  it('신수마다 제 봉인이 깨지는 순간에 들이받고, 뚫리기 전에 모두 돌아온다', () => {
+  it('봉인이 떠오른 뒤 신수가 한 마리씩 나서서, 앞선 신수가 제 봉인을 깨뜨린 다음에야 다음 신수가 들이받는다', () => {
+    // 봉인 넷이 모두 떠오른 다음에 첫 신수가 나선다
+    expect(E.mark + .34).toBeLessThan(E.seals[0] - STRIKE_OUT + .001);
     E.seals.forEach((at, i) => {
-      expect(sealLunge(i, at - .14)).toBe(0);
-      expect(sealLunge(i, at)).toBeCloseTo(1);
-      expect(sealLunge(i, at + .31)).toBe(0);
+      expect(sealStrike(i, at - STRIKE_OUT).away).toBe(0);
+      // 들이받기 전에 다 나와 버텨 서고, 한 번 웅크렸다가, 정확히 박자에 닿는다
+      expect(sealStrike(i, at - .16).away).toBeGreaterThan(.98);
+      expect(sealStrike(i, at - .13).dash).toBeLessThan(-.1);
+      expect(sealStrike(i, at).dash).toBeCloseTo(1);
+      expect(sealStrike(i, at + .14).dash).toBeGreaterThan(1.2);
+      expect(sealStrike(i, at + STRIKE_HOME).away).toBe(0);
+      if (i) expect(sealStrike(i, E.seals[i - 1]).dash).toBeLessThanOrEqual(0);
     });
+    // 뚫리기 전에 모두 광선으로 돌아온다
+    expect(E.seals[3] + STRIKE_HOME).toBeLessThan(E.gate);
   });
 
   it('막힌 광선은 점점 세게 밀어붙이고, 밀어붙일 때마다 마왕이 밀려난다', () => {
