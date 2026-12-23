@@ -1,6 +1,7 @@
-// Scorched Ground: the mage companion's burning patches drawn as flat glowing discs on the raid ground.
+// Scorched Ground: the mage companion's burning patches drawn as burning ground.
 import * as THREE from 'three';
-import { FIRE } from './toon-fx';
+import { BLAZE } from './shot-bodies';
+import { FRAG_HEAD, FRAG_TAIL, VERT_HEAD, VERT_TAIL, uniforms } from './toon-fx';
 import { SCORCH_CAPACITY } from '../sim/raid';
 /** Height above the ground (m), under the raiders. */
 const LIFT = 0.12;
@@ -12,17 +13,33 @@ export function scorchFade(left: number): number {
   return Math.max(0, Math.min(1, left));
 }
 
-/** A disc: hot centre, deep red rim. */
-function discGeometry(): THREE.BufferGeometry {
-  const g = new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2);
-  const pos = g.getAttribute('position'), colors = new Float32Array(pos.count * 3);
-  const hot = new THREE.Color(FIRE.hot), deep = new THREE.Color(FIRE.deep), c = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) {
-    c.copy(hot).lerp(deep, Math.min(1, Math.hypot(pos.getX(i), pos.getZ(i))));
-    colors.set([c.r, c.g, c.b], i * 3);
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return g;
+/** Charred ground with a ragged burning edge and a few licks of flame, in the mage's colours. The flames sit in the world, so overlapping patches read as one burning field. */
+function fire(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: uniforms(BLAZE), transparent: true, depthWrite: false,
+    vertexShader: /* glsl */ `${VERT_HEAD}
+varying vec2 vAt; varying float vHeat;
+void main() {
+  vHeat = instanceColor.r;
+  vec4 at = instanceMatrix * vec4(position, 1.);
+  vAt = at.xz;
+  vec3 q = at.xyz;
+  ${VERT_TAIL.replace('vN = normalize(normalMatrix * normal);', 'vN = vec3(0., 1., 0.);')}`,
+    fragmentShader: /* glsl */ `${FRAG_HEAD}
+varying vec2 vAt; varying float vHeat;
+void main() {
+  float d = length(vUv - .5) * 2., wave = n3(vec3(vAt * .45, uTime * 1.6));
+  float edge = .84 + .16 * wave;
+  if (d > edge) discard;
+  // Broad, twisted licks of flame rather than a fine pattern: this is seen from high above.
+  vec2 at = mat2(.8, .6, -.6, .8) * vAt * .13;
+  at += (vec2(n3(vec3(at * 2.3, uTime * .7)), n3(vec3(at * 2.3 + 9., uTime * .7))) - .5) * 1.5;
+  float lick = n3(vec3(at * vec2(1.7, 1.), uTime * .9)), rim = smoothstep(edge - .13, edge - .03, d);
+  float burn = max(smoothstep(.62, .8, lick), rim * (.6 + .5 * wave));
+  vec3 col = mix(uInk, uDeep, step(.22, burn)); col = mix(col, uWarm, step(.62, burn));
+  gl_FragColor = vec4(col, mix(.3, .8, step(.22, burn)) * vHeat);
+  ${FRAG_TAIL}`,
+  });
 }
 
 export class RaidScorchView {
@@ -35,9 +52,7 @@ export class RaidScorchView {
   private readonly shade = new THREE.Color();
 
   constructor(parent: THREE.Object3D) {
-    this.mesh = new THREE.InstancedMesh(discGeometry(), new THREE.MeshBasicMaterial({
-      vertexColors: true, transparent: true, opacity: .75, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-    }), SCORCH_CAPACITY);
+    this.mesh = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2), fire(), SCORCH_CAPACITY);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.setColorAt(0, this.shade.setRGB(1, 1, 1));
     this.mesh.count = 0;

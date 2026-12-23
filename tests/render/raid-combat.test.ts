@@ -18,9 +18,21 @@ vi.mock('../../src/render/raid-item-fx', () => ({
     flush() {}
   },
 }));
+const shots = vi.hoisted(() => ({ put: vi.fn(), snap: vi.fn(), grow: vi.fn() }));
+vi.mock('../../src/render/raid-shots', () => ({
+  RaidShots: class {
+    put = shots.put;
+    snap = shots.snap;
+    grow = shots.grow;
+    flush() {}
+  },
+}));
+/** 그린 공격 한 발: put(cls, x, y, tx, ty, size, fade, length, seed) */
+const drawn = (cls: string) => shots.put.mock.calls.filter(c => c[0] === cls).map(([, x, y, tx, ty, size, fade, length]) => ({ x, y, tx, ty, size, fade, length }));
+const clear = () => { put.mockClear(); shots.put.mockClear(); shots.snap.mockClear(); };
 
 function scene() {
-  put.mockClear();
+  clear();
   const play = vi.fn();
   const fx = new RaidCombat(new Group(), { play, sustain: vi.fn() });
   fx.start(0);
@@ -111,78 +123,94 @@ describe('습격 전투 연출', () => {
   });
 
   it('먼 표적까지 날아가는 동안 활에서 빛이 떨어지고 다음 발과 겹치지 않는다', () => {
-    const { fx, stats, draw, tiles } = scene();
+    const { fx, stats, draw } = scene();
     stats.flightSpeed = 60;
     const shot = arrow();
     // 1초 전에 쏜 화살이 아직 비행 중일 때 두 번째 화살을 쏜다.
     fx.trace({ ...shot, d: 63 }, stats);
     fx.trace({ ...shot, id: 2, d: 3 }, stats);
     draw();
-    const segments = tiles('ray').map(([, , y, , , length]) => [y - length/2, y + length/2]);
-    expect(segments).toEqual([[0, 3], [51, 63]]);
-    expect(tiles('orb')).toHaveLength(1);
+    expect(drawn('archer').map(({ ty, length }) => [ty - length, ty])).toEqual([[0, 3], [51, 63]]);
   });
 
   it('배치된 궁수의 짧은 재장전에도 잔광 길이를 제한하고 착탄 뒤 지운다', () => {
-    const { fx, stats, draw, tiles } = scene();
+    const { fx, stats, draw } = scene();
     stats.main = 'archer';
     stats.haste = { archer: GAME_DATA.balance.raid.companionInterval * stats.house.tower / .4 };
     stats.flightSpeed = 60;
     fx.trace({ ...arrow(), d: 70, alive: false }, stats);
     draw(.06);
-    expect(tiles('ray')[0][5]).toBeCloseTo(8.4);
+    expect(drawn('archer')[0].length).toBeCloseTo(8.4);
     draw(.06);
-    expect(tiles('ray')[1][5]).toBeCloseTo(4.2);
-    put.mockClear();
+    expect(drawn('archer')[1].length).toBeCloseTo(4.2);
+    clear();
     draw();
-    expect(tiles('ray')).toHaveLength(0);
+    expect(drawn('archer')).toHaveLength(0);
   });
 
   it('첫 박자에 벽을 맞힌 화살도 반사점에서 한 번만 빛과 소리를 낸다', () => {
-    const { fx, stats, draw, tiles, play } = scene();
+    const { fx, stats, draw, play } = scene();
     const reflected = { ...arrow(), bounces: 1, d: 0, ox: 4, oy: 6, bearing: 1 };
     fx.trace(reflected, stats);
     draw(.2);
-    expect(tiles('flash')[0].slice(1, 3)).toEqual([4, 6]);
-    put.mockClear();
+    expect(shots.snap.mock.calls.map(c => c.slice(0, 2))).toEqual([[4, 6]]);
+    clear();
     fx.trace({ ...reflected, d: 4 }, stats);
     draw();
-    expect(tiles('flash')).toHaveLength(0);
+    expect(shots.snap).not.toHaveBeenCalled();
     expect(play).toHaveBeenCalledTimes(1);
   });
 
   it('화살을 보간하고 벽에 닿으면 두 구간을 분리한다', () => {
-    const { fx, stats, draw, tiles } = scene();
+    const { fx, stats, draw } = scene();
     const p = arrow();
     fx.trace(p, stats);
     draw(.016, .5);
-    expect(tiles('spark')[0].slice(1, 3)).toEqual([0, 4]);
-    put.mockClear();
+    expect(drawn('archer')).toMatchObject([{ tx: 0, ty: 4 }]);
+    clear();
     fx.trace({ ...p, oy: 10, bearing: Math.PI / 2, d: 6, alive: false }, stats);
     draw();
-    const rays = tiles('ray');
-    expect(rays).toHaveLength(2);
-    expect(rays[0].slice(1, 3)).toEqual([3, 10]);
-    expect(rays[1].slice(1, 3)).toEqual([0, 5]);
-    expect(rays[0][6]).toBeCloseTo(Math.PI / 2);
-    expect(rays[1][6]).toBeCloseTo(0);
+    expect(drawn('archer')).toMatchObject([{ x: 0, y: 10, tx: 6, ty: 10 }, { x: 0, y: 0, tx: 0, ty: 10 }]);
+    // 활, 벽에 부딪힌 자리, 마지막 자리에서 불꽃이 튄다
+    expect(shots.snap.mock.calls.map(c => c.slice(0, 2))).toContainEqual([6, 10]);
   });
 
   it('한 박자에 끝난 검기와 화염도 남기고 다음 습격 전에 지운다', () => {
-    const { fx, stats, draw, tiles } = scene();
+    const { fx, stats, draw } = scene();
     fx.trace({ ...arrow(), cls: 'sword', alive: false }, stats);
     fx.trace({ ...arrow(), cls: 'mage', id: 2, alive: false }, stats);
     expect(raidShot({ ...arrow(), extra: 'moon' })).toBe(false);
     expect(raidShot({ ...arrow(), cls: 'union' })).toBe(false);
     draw();
-    expect(tiles('blade').length).toBeGreaterThan(0);
-    expect(tiles('flame').length).toBeGreaterThan(0);
+    expect(drawn('sword')).toHaveLength(1);
+    expect(drawn('mage')).toHaveLength(1);
     fx.stop();
     fx.start(0);
-    put.mockClear();
+    clear();
     draw();
-    expect(tiles('blade')).toHaveLength(0);
-    expect(tiles('flame')).toHaveLength(0);
+    expect(shots.put).not.toHaveBeenCalled();
+  });
+
+  it('범위 노드를 찍을수록 습격의 공격도 넓게 그리되 화면을 덮지 않는다', () => {
+    const { fx, stats, draw } = scene();
+    const size = (cls: 'sword' | 'archer' | 'mage', width: number) => {
+      clear();
+      fx.start(0);
+      fx.trace({ ...arrow(), cls, width }, stats);
+      draw();
+      return drawn(cls)[0].size;
+    };
+    for (const cls of ['sword', 'archer', 'mage'] as const) {
+      expect(size(cls, 3)).toBeGreaterThan(size(cls, .5));
+      expect(size(cls, 200)).toBeLessThanOrEqual(15);
+    }
+  });
+
+  it('노드로 자란 만큼을 습격의 공격에 전한다', () => {
+    const { fx } = scene();
+    const grown = { reach: .4, force: .7, stage: 1, spirit: 0 } as const;
+    fx.start(0, { sword: grown });
+    expect(shots.grow).toHaveBeenLastCalledWith({ sword: grown });
   });
 
   it('폭발 자국과 동시 처치음은 묶고 시간이 지나면 사라진다', () => {
