@@ -12,6 +12,8 @@ export const TRIO_STRIKES = [.25, .5, .79] as const;
 
 /** 2인 컷인에서 앞 영웅이 손을 뒤로 당겼다가 끝까지 내지르는 구간(동작 진행). out에서 손바닥의 빛이 터진다. */
 export const DUO_THRUST = { pull: .745, push: .822, out: .854 } as const;
+/** 2인이 함께 입을 벌리는 때(동작 진행): 손을 당기기 직전. 빛이 터질 때까지 0.4초쯤 외친다. */
+export const DUO_SHOUT = .69;
 
 /**
  * 3인의 마무리(발사 박자의 초). 무기가 카메라를 덮치는 순간을 슬로모션으로 늘려 보인다.

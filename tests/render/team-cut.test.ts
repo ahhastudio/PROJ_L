@@ -4,7 +4,7 @@ import { orderCutCast } from '../../src/render/cut-in';
 import { cutExpression } from '../../src/render/battle-face';
 import { CLASS_ORDER } from '../../src/sim/types';
 import { formation } from '../../src/formation';
-import { CutIn, SQUAD_CUT, cutActProgress, cutActTime, cutInSeconds, hasTeamCut } from '../../src/spectacle';
+import { CutIn, DUO_SHOUT, DUO_THRUST, SQUAD_CUT, cutActProgress, cutActTime, cutInSeconds, hasTeamCut } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
 
 const tuning = GAME_DATA.balance.spectacle;
@@ -63,10 +63,16 @@ describe('합동기 컷인 배역', () => {
     for (const [from, to] of [[.16, .29], [.385, .47], [.6, .7], [.7, .8]]) expect(hold(4, from, to)).toBeLessThanOrEqual((to - from) * old[4] + .01);
   });
 
-  it('표정은 노려보기에서 시작해 제 타격 순간에는 모두 포효한다', () => {
+  it('표정은 노려보기에서 시작해 마지막 순간에만 포효한다', () => {
     for (const count of [2, 3, 4]) for (let slot = 0; slot < count; slot++) expect(cutExpression(count, slot, 0)).toBe('glare');
-    for (const slot of [0, 1]) expect(cutExpression(2, slot, .58)).toBe('roar');
-    [.25, .5, .79].forEach((at, slot) => expect(cutExpression(3, slot, at)).toBe('roar'));
+    for (const slot of [0, 1]) {
+      expect(cutExpression(2, slot, .58)).toBe('glare');
+      expect(cutExpression(2, slot, DUO_THRUST.pull)).toBe('roar');
+      // 알아볼 만큼은 외친다
+      expect((cutActTime(2, DUO_THRUST.out) - cutActTime(2, DUO_SHOUT)) * cutInSeconds(2, tuning)).toBeGreaterThan(.3);
+    }
+    // 3인은 무기를 휘두를 때까지 이를 악문다(union-cinema.test.ts)
+    [.25, .5, .79].forEach((at, slot) => expect(cutExpression(3, slot, at)).toBe('glare'));
     for (let slot = 0; slot < 4; slot++) {
       expect(cutExpression(4, slot, SQUAD_CUT.eyes)).toBe('glare');
       expect(cutExpression(4, slot, .6)).toBe('roar');

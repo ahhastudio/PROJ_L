@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { ClassId, SpectacleTuning } from '../sim/types';
 import {
-  ARROW_HIT, BLAST_FREEZE, BLAST_SECONDS, FUSE_SECONDS, IGNITE_BURST, NOVA_BEATS, SWING_SECONDS, TEAR_SECONDS, assaultOf, coverSeconds, finishPose, flightDusk, igniteFace, igniteShock, ignitionShot, impactRate, impactShot, landAt,
+  ARROW_HIT, BLAST_FREEZE, BLAST_SECONDS, FUSE_SECONDS, IGNITE_BURST, NOVA_BEATS, SWING_SECONDS, TEAR_SECONDS, assaultOf, coverSeconds, finishPose, flightDusk, igniteShock, ignitionShot, impactRate, impactShot, landAt,
   lensTravel, poseStep, releaseFace, releaseShot, tearAt, visualBlast, type Assault, type Shot, type Tear,
 } from '../union-cinema';
 import { KiBeam } from './ki-beam';
@@ -151,7 +151,7 @@ export class UnionCinema {
     this.enter(k < 1 ? t : -1, dt);
     this.fx.igniting(k, IGNITE_BURST, since, igniteShock(since));
     this.flown = 0;
-    this.party.setExpression(this.members, igniteFace(k), this.stage.mood.clock.value);
+    this.party.setExpression(this.members, 'glare', this.stage.mood.clock.value);
     this.gust(auraGust(k));
     // 활을 겨눈 궁수는 몸을 옆으로 틀고 선다: 얼굴이 보이는 쪽에서 끝나게 반대로 돈다
     const side = this.party.main === 'archer' && this.assault !== 'beam' ? -1 : 1;
