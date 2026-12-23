@@ -70,8 +70,8 @@ describe('신수 연출의 박자', () => {
 describe('둘·셋의 신수가 렌즈로 덮쳐 오는 길', () => {
   const cases = CLASS_ORDER.flatMap(cls => [1, 2, 3, 4, 5].map(level => [cls, level] as const));
   const seen = (cls: ClassId, level: number, u: number, i = 0, cast: ClassId[] = [cls, 'sword']) => {
-    const s = i * RUSH_GAP + u, eye = rushEye(s, cast, 1.2);
-    return { eye, at: guardianRush(cls, s, i, eye, level)! };
+    const s = i * RUSH_GAP + u, eye = rushEye(s, i, cast, 1.2);
+    return { eye, at: guardianRush(cls, s, i, cast.length, eye, level)! };
   };
 
   it.each(cases)('%s %i레벨: 닿는 순간 두 눈이 렌즈 앞 화면 안에 있고 렌즈를 뚫지 않는다', (cls, level) => {
@@ -89,6 +89,29 @@ describe('둘·셋의 신수가 렌즈로 덮쳐 오는 길', () => {
     }
   });
 
+  it.each([1, 2, 3])('%i마리: 몇 번째로 나오든 날아가는 방향으로 달려온다. 카메라는 앞에서 모두 맞은 뒤에야 휘돈다', count => {
+    const cast = CLASS_ORDER.slice(0, count);
+    for (let i = 0; i < count; i++) for (const cls of CLASS_ORDER) for (let u = .05; u < RUSH_GAP; u += .02) {
+      const s = i * RUSH_GAP + u, eye = rushEye(s, i, cast, 1.2), now = guardianRush(cls, s, i, count, eye)!, next = guardianRush(cls, s + .01, i, count, rushEye(s + .01, i, cast, 1.2))!;
+      expect(Math.atan2(Math.abs(eye.x), -eye.z), '카메라').toBeLessThan(.35);
+      expect(next.z - now.z, `${cls} ${i} ${u.toFixed(2)}`).toBeLessThan(.08);          // 앞은 -z: 옆으로 비킬 때 말고는 물러서지 않는다
+      if (u >= RUSH_HIT) expect(Math.abs(Math.sin(now.yaw))).toBeLessThan(.6);
+    }
+  });
+
+  it.each(cases)('%s %i레벨: 스쳐 지나갈 때 몸통이 렌즈를 뚫지 않는다', (cls, level) => {
+    const k = rushScale(level), { size, length } = guardianSize(cls, level);
+    for (let u = RUSH_HIT; u < RUSH_GAP + .3; u += .01) {
+      const { eye, at } = seen(cls, level, u), face = guardianEyes(cls, level);
+      for (let f = -.9; f <= 1.05; f += .15) {
+        // 코끝(1)에서 꼬리(-)까지 등뼈를 따라 잰다
+        const ahead = f * face.ahead / length * length * k, up = face.up * k * .75;
+        const x = at.x - Math.sin(at.yaw) * ahead, z = at.z - Math.cos(at.yaw) * ahead;
+        expect(Math.hypot(x - eye.x, at.y + up - eye.y, z - eye.z), `u ${u.toFixed(2)} f ${f.toFixed(2)}`).toBeGreaterThan(.75 * size * k);
+      }
+    }
+  });
+
   it('자랄수록 렌즈 앞의 얼굴도, 함께 달리는 몸도 커진다', () => {
     for (const cls of CLASS_ORDER) for (let level = 2; level <= 5; level++) {
       const grown = guardianSize(cls, level).size * rushScale(level), young = guardianSize(cls, level - 1).size * rushScale(level - 1);
@@ -98,12 +121,12 @@ describe('둘·셋의 신수가 렌즈로 덮쳐 오는 길', () => {
   });
 
   it.each(CLASS_ORDER)('%s: 빛에서 나와 제 줄로 들어설 때까지 이어진 길을 난다', cls => {
-    expect(guardianRush(cls, RUSH_GAP - .01, 1, rushEye(RUSH_GAP, [cls, cls], 1.2))).toBeNull();
+    expect(guardianRush(cls, RUSH_GAP - .01, 1, 2, rushEye(RUSH_GAP, 1, [cls, cls], 1.2))).toBeNull();
     const { at: born, eye } = seen(cls, 5, 0);
     expect([born.melt, born.hold]).toEqual([1, 1]);
     expect(Math.hypot(born.x - eye.x, born.z - eye.z)).toBeGreaterThan(Math.hypot(eye.x, eye.z));   // 빛 뒤에서 나온다
     let last = born;
-    for (let u = .01; u < RUSH_GAP + .5; u += .01) {
+    for (let u = .01; u < 2 * RUSH_GAP + .5; u += .01) {
       const { at } = seen(cls, 5, u);
       if (at.hold > .02) expect(Math.hypot(at.x - last.x, at.y - last.y, at.z - last.z)).toBeLessThan(1.6);
       expect(at.hold).toBeLessThanOrEqual(last.hold);

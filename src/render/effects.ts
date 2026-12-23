@@ -460,7 +460,7 @@ export class Effects {
         if (big) {
           const boss = m.blocksRoad || HUGE.has(m.type) || m.key.startsWith(LANDMARK_KEY);
           // 큰 처치: 잠깐 멈추고(빨리 감기 중에는 멈추지 않는다; 상한은 HitStop이 지킨다) 화면이 울린다. 단계 0은 모두 0
-          if (!this.quiet) this.sink?.hitStop(boss ? d.bossHitStop : d.hitStop);
+          if (!this.quiet && !this.rushing()) this.sink?.hitStop(boss ? d.bossHitStop : d.hitStop);
           // 신수가 뛰어드는 순간을 흰 화면이 덮지 않게 한다
           this.sink?.flash(d.flash * (boss ? 1 : 0.55) * (this.awaiting() ? .2 : 1));
           this.camera.shake(d.shake * (boss ? 1.5 : 1));
@@ -1063,12 +1063,16 @@ export class Effects {
     return undefined;
   }
 
-  /** 눌러 둔 기술이 아직 신수를 기다리는 중이거나, 둘·셋의 신수가 렌즈로 덮쳐 오는 중인가. */
+  /** 둘·셋의 신수가 렌즈로 덮쳐 오고 카메라가 휘도는 중인가. 이어 찍는 장면이 처치 때문에 멈칫하지 않게 한다. */
+  private rushing(): boolean {
+    for (const v of this.visuals.values()) if (v.body && v.age !== undefined && v.age < beastSeconds(v.beastList!.length)) return true;
+    return false;
+  }
+
+  /** 눌러 둔 기술이 아직 신수를 기다리는 중이거나, 신수들이 덮쳐 오는 중인가. */
   private awaiting(): boolean {
-    for (const v of this.visuals.values()) {
-      if (v.fusion && v.fusion.calm > 0) return true;
-      if (v.body && v.age !== undefined && v.age < beastSeconds(v.beastList!.length)) return true;
-    }
+    if (this.rushing()) return true;
+    for (const v of this.visuals.values()) if (v.fusion && v.fusion.calm > 0) return true;
     return false;
   }
 
