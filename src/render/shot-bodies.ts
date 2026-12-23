@@ -93,15 +93,38 @@ const BLADES = 7;
 /** 뿔 끝에서 흐르는 자락(양쪽 셋씩)과 날 뒤로 튀는 조각. */
 const WISPS = 6, SHARDS = 18, CRACKS = 7;
 
+/** 초승달의 뼈대: (옆 -1..1, 뒤로 휜 거리 0..1) */
+export const BOW = /* glsl */ `
+vec2 arc(float u) { float a = u * 1.36; return vec2(sin(a) / sin(1.36), (1. - cos(a)) / (1. - cos(1.36))); }`;
+
 /**
  * 날의 뼈대. u -1..1: 왼쪽 뿔에서 오른쪽 뿔. 지표면과 나란히 누운 초승달이다: 높이는 어디서나 같고, 볼록한 가운데가 앞(-z)을 찌르며 두 뿔은 똑같이 뒤로 처진다.
  * arc는 (옆, 뒤로 휜 거리), spine은 (옆, 높이, 뒤). lean은 같은 평면 안에서 한쪽 뿔을 앞세우는 정도. uDrawn은 칼이 지나간 몫 0..1.
  */
 const ARC = /* glsl */ `
 uniform float uDrawn;
-vec2 arc(float u) { float a = u * 1.36; return vec2(sin(a) / sin(1.36), (1. - cos(a)) / (1. - cos(1.36))); }`;
+${BOW}`;
 const SPINE = /* glsl */ `
 vec3 spine(float u, float lean) { vec2 p = arc(u); return vec3(p.x, .1 / length(modelMatrix[1].xyz), p.y + lean * u); }`;
+
+/** 날의 칠. s: -1..1 날을 따라, v: 0 앞날..1 안쪽, a: |s|, vId로 결을 달리한다. 남는 색은 col. */
+export const BLADE_FILL = /* glsl */ `// 안쪽은 바깥으로 흐르며 찢어지는 획: 길이가 제각각이고, 색의 경계도 같은 결로 갈라진다
+    float n = mix(4.5, 9., uForce), sd = sign(s) + vId * 7.;
+    float l1 = a * n - uTime * 5.5, r1 = h31(vec3(floor(l1), sd, 3.)), lick = pow(1. - fract(l1), 1.35) * mix(.3, 1., r1);
+    float l2 = a * n * 2.3 - uTime * 8.2 + 3.7, r2 = h31(vec3(floor(l2), sd, 9.)), fine = pow(1. - fract(l2), 1.6) * mix(.2, 1., r2);
+    float torn = ramp(.12, .5, max(uForce, uSpirit));
+    lick = mix(.5, lick, torn); fine = mix(.4, fine, torn);
+    float edge = mix(1., .46 + .54 * max(lick, fine * .62), smoothstep(0., .12, 1. - a) * torn);
+    if (v > edge) discard;
+    float core = mix(.34, .36, uForce) * (.72 + .75 * fine), mid = core + (.16 + .2 * lick), low = mid + .12 + .16 * max(lick, fine);
+    // 바깥 날의 청록 테, 흰 심, 청록, 파랑, 찢어진 끝의 먹
+    vec3 col = mix(uWarm, uHot, soft(.055, v));
+    col = mix(col, uWarm, soft(core, v));
+    col = mix(col, uDeep, soft(mid, v));
+    col = mix(col, uInk, max(soft(low, v), soft(edge - .035, v)));
+    // 날을 따라 달리는 빛
+    float glint = 1. - smoothstep(0., .13, abs(a - fract(uTime * 2.4 + vId * .5)));
+    col = mix(col, vec3(1.), glint * .8 * (1. - soft(mid, v)));`;
 
 /**
  * 초승달 검기. group의 배율은 (반폭, 조각이 튀는 높이, 뿔이 처진 길이)다: 너비는 판정 폭 그대로, 길이는 폭을 따라 커져 넓어져도 초승달로 읽힌다.
@@ -143,23 +166,7 @@ export function makeCrescent(u: GrowthUniforms, drawn: THREE.IUniform<number> = 
     vec3 col = mix(uHot, uWarm, soft(.45 * taper, rim)); col = mix(col, uDeep, soft(.75 * taper, rim));
     gl_FragColor = vec4(col, .95 * vOn * (.3 + .7 * uEnergy));
   } else {
-    // 안쪽은 바깥으로 흐르며 찢어지는 획: 길이가 제각각이고, 색의 경계도 같은 결로 갈라진다
-    float n = mix(4.5, 9., uForce), sd = sign(s) + vId * 7.;
-    float l1 = a * n - uTime * 5.5, r1 = h31(vec3(floor(l1), sd, 3.)), lick = pow(1. - fract(l1), 1.35) * mix(.3, 1., r1);
-    float l2 = a * n * 2.3 - uTime * 8.2 + 3.7, r2 = h31(vec3(floor(l2), sd, 9.)), fine = pow(1. - fract(l2), 1.6) * mix(.2, 1., r2);
-    float torn = ramp(.12, .5, max(uForce, uSpirit));
-    lick = mix(.5, lick, torn); fine = mix(.4, fine, torn);
-    float edge = mix(1., .46 + .54 * max(lick, fine * .62), smoothstep(0., .12, 1. - a) * torn);
-    if (v > edge) discard;
-    float core = mix(.34, .36, uForce) * (.72 + .75 * fine), mid = core + (.16 + .2 * lick), low = mid + .12 + .16 * max(lick, fine);
-    // 바깥 날의 청록 테, 흰 심, 청록, 파랑, 찢어진 끝의 먹
-    vec3 col = mix(uWarm, uHot, soft(.055, v));
-    col = mix(col, uWarm, soft(core, v));
-    col = mix(col, uDeep, soft(mid, v));
-    col = mix(col, uInk, max(soft(low, v), soft(edge - .035, v)));
-    // 날을 따라 달리는 빛
-    float glint = 1. - smoothstep(0., .13, abs(a - fract(uTime * 2.4 + vId * .5)));
-    col = mix(col, vec3(1.), glint * .8 * (1. - soft(mid, v)));
+    ${BLADE_FILL}
     gl_FragColor = vec4(col, 1.);
   }`, ARC, SPINE), 4);
 
@@ -368,6 +375,24 @@ export function makeBends(u: GrowthUniforms): { mesh: THREE.Mesh<THREE.BufferGeo
 /** 불덩이에서 뒤로 뻗는 불길의 수(많이 자라면 모두 나온다)와 떨어져 나오는 불똥. */
 const TONGUES = 11, EMBERS = 18, COMETS = 3;
 
+/** 불덩이의 둥근 그림. p: 반지름 1인 몸의 자리. 남는 색은 col. */
+export const ORB_FILL = /* glsl */ `float r = length(p), a = atan(p.y, p.x);
+  // 가장자리: 소용돌이치며 뻗는 불꽃 혀
+  float n = 7. + 2. * step(.5, uStage), swirl = a + r * 1.1 - uTime * 2.6;
+  float l = swirl / 6.28319 * n, c = floor(l), j = h31(vec3(mod(c, n), 2., 5.)), tongue = pow(1. - fract(l), 1.7) * (.5 + .5 * j);
+  float beat = n3(vec3(cos(a) * 1.6, sin(a) * 1.6 , uTime * 5.)) - .5;
+  float rim = 1. + .02 * sin(uTime * 19.) + tongue * (.2 + .16 * uForce) + beat * .16;
+  if (r > rim) discard;
+  // 안쪽: 두 겹으로 도는 결
+  float w1 = n3(vec3(p * 2.1 + vec2(cos(uTime * 1.7), sin(uTime * 1.7)) * .6, uTime * 2.2)), d = r + (w1 - .5) * .34 - tongue * .1;
+  float sun = max(step(1.5, uStage), step(.5, uSpirit)), hot = mix(.4, .62, uForce) + .1 * sun;
+  vec3 col = mix(uHot, uWarm, soft(hot, d)); col = mix(col, uDeep, soft(hot + .27, d));
+  // 불길의 결: 소용돌이 획
+  float vein = abs(fract((a * 1.5 + r * 3.4 - uTime * 3.4) / 6.28319 * 3.) - .5) * 2.;
+  col = mix(col, mix(uDeep, uWarm, .35), soft(.8, vein) * step(hot * .9, d) * step(d, hot + .3) * .9);
+  col = mix(col, vec3(1.), sun * (1. - soft(hot * .72, d)));
+  col = mix(col, uInk, soft(rim - .075, r));`;
+
 /**
  * 불덩이. 반지름 1. orb는 카메라를 향한 둥근 그림(심·결·먹선), tongues는 겉에서 떨어져 뒤로 말려 가는 불길.
  */
@@ -413,22 +438,7 @@ export function makeFlame(u: GrowthUniforms): { orb: THREE.Mesh<THREE.BufferGeom
 
   const orb = mesh(new THREE.PlaneGeometry(2.9, 2.9), flatMaterial(BLAZE, u, /* glsl */ `
   vId = 0.; q = position;`, /* glsl */ `
-  vec2 p = (vUv - .5) * 2.9; float r = length(p), a = atan(p.y, p.x);
-  // 가장자리: 소용돌이치며 뻗는 불꽃 혀
-  float n = 7. + 2. * step(.5, uStage), swirl = a + r * 1.1 - uTime * 2.6;
-  float l = swirl / 6.28319 * n, c = floor(l), j = h31(vec3(mod(c, n), 2., 5.)), tongue = pow(1. - fract(l), 1.7) * (.5 + .5 * j);
-  float beat = n3(vec3(cos(a) * 1.6, sin(a) * 1.6 , uTime * 5.)) - .5;
-  float rim = 1. + .02 * sin(uTime * 19.) + tongue * (.2 + .16 * uForce) + beat * .16;
-  if (r > rim) discard;
-  // 안쪽: 두 겹으로 도는 결
-  float w1 = n3(vec3(p * 2.1 + vec2(cos(uTime * 1.7), sin(uTime * 1.7)) * .6, uTime * 2.2)), d = r + (w1 - .5) * .34 - tongue * .1;
-  float sun = max(step(1.5, uStage), step(.5, uSpirit)), hot = mix(.4, .62, uForce) + .1 * sun;
-  vec3 col = mix(uHot, uWarm, soft(hot, d)); col = mix(col, uDeep, soft(hot + .27, d));
-  // 불길의 결: 소용돌이 획
-  float vein = abs(fract((a * 1.5 + r * 3.4 - uTime * 3.4) / 6.28319 * 3.) - .5) * 2.;
-  col = mix(col, mix(uDeep, uWarm, .35), soft(.8, vein) * step(hot * .9, d) * step(d, hot + .3) * .9);
-  col = mix(col, vec3(1.), sun * (1. - soft(hot * .72, d)));
-  col = mix(col, uInk, soft(rim - .075, r));
+  vec2 p = (vUv - .5) * 2.9; ${ORB_FILL}
   gl_FragColor = vec4(col, 1.);`), 6);
   orb.onBeforeRender = (_r, _s, camera): void => {
     // 늘 카메라를 본다: 부모의 돌림을 되돌린 뒤 카메라의 돌림을 준다

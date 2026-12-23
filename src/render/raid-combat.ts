@@ -4,15 +4,20 @@ import type { SoundOutput } from '../audio/mixer';
 import { toWorld } from '../sim/field';
 import { priestZone, type RaidSim } from '../sim/raid';
 import type { GameData, Monster, PartyStats, Projectile } from '../sim/types';
+import type { ShotGrowth } from '../shot-growth';
 import { RaidItemFx } from './raid-item-fx';
+import { RaidShots, type RaidShotClass } from './raid-shots';
 
 type Trail = {
-  id: number; type: 'sword' | 'archer' | 'mage'; x: number; y: number; tx: number; ty: number;
-  reflection?: number; prevX: number; prevY: number; bearing: number; width: number; age: number; life: number; active: boolean;
+  id: number; type: RaidShotClass; x: number; y: number; tx: number; ty: number;
+  prevX: number; prevY: number; bearing: number; width: number; age: number; life: number; active: boolean;
 };
 type Mark = { x: number; y: number; age: number; radius: number; angle: number; hot: boolean };
 type Wound = { x: number; y: number; angle: number; age: number; size: number; fatal: boolean };
-const MAX_TRAILS = 64, MAX_MARKS = 56, MAX_WOUNDS = 48;
+type Snap = { x: number; y: number; age: number; size: number; seed: number };
+const MAX_TRAILS = 64, MAX_MARKS = 56, MAX_WOUNDS = 48, MAX_SNAPS = 32;
+/** 번개가 부딪힌 자리의 불꽃이 남는 시간(초) */
+const SNAP_SECONDS = .2;
 const TAU = 2*Math.PI;
 
 // 유물의 추가 탄과 합동기는 고유 연출을 유지한다.
@@ -22,8 +27,10 @@ export function raidShot(p: Projectile): p is Projectile & { cls: Trail['type'] 
 
 export class RaidCombat {
   private fx?: RaidItemFx;
+  private shots?: RaidShots;
   private readonly trails: Trail[] = [];
   private readonly marks: Mark[] = [];
+  private readonly snaps: Snap[] = [];
   private readonly wounds: Wound[] = [];
   private readonly bursts: { x: number; y: number; age: number; size: number }[] = [];
   private time = 0;
@@ -39,16 +46,24 @@ export class RaidCombat {
 
   constructor(private readonly parent: Object3D, private readonly audio: SoundOutput) {}
 
-  start(bearing: number) {
+  /** growth: 노드로 자란 만큼 공격이 굵고 화려해진다 */
+  start(bearing: number, growth: Partial<Record<RaidShotClass, ShotGrowth>> = {}) {
     this.fx ??= new RaidItemFx(this.parent, 6);
+    this.shots ??= new RaidShots(this.parent);
+    this.shots.grow(growth);
     this.sin = Math.sin(bearing);
     this.cos = Math.cos(bearing);
     this.time = this.nextHalo = this.nextBreak = this.kills = this.loudest = 0;
     this.halo = undefined;
-    this.trails.length = this.marks.length = this.bursts.length = this.wounds.length = 0;
+    this.snaps.length = this.trails.length = this.marks.length = this.bursts.length = this.wounds.length = 0;
   }
 
-  stop() { this.fx?.flush(); }
+  stop() { this.fx?.flush(); this.shots?.flush(); }
+
+  private snap(x: number, y: number, size: number, seed: number) {
+    if (this.snaps.length === MAX_SNAPS) this.snaps.shift();
+    this.snaps.push({ x, y, size, seed, age: 0 });
+  }
 
   pan(x: number, y: number) {
     return Math.max(-.84, Math.min(.84, (x*this.cos - y*this.sin)/65));
@@ -68,9 +83,9 @@ export class RaidCombat {
       if (this.trails.length >= MAX_TRAILS) this.trails.shift();
       line = { id:p.id, type:p.cls, x:p.ox, y:p.oy, tx:p.ox, ty:p.oy, prevX:p.ox, prevY:p.oy, bearing:p.bearing,
         width:1, age:0, life:p.cls === 'archer' ? .12 : p.cls === 'mage' ? .29 : .24, active:true };
-      // 첫 박자에 곧장 벽에 닿아도 반사점에서 짧게 빛나게 한다.
+      // 활에서 튀는 불꽃. 첫 박자에 곧장 벽에 닿아도 반사점에서 짧게 빛나게 한다.
+      if (p.cls === 'archer') this.snap(p.ox, p.oy, p.bounces ? 4.2 : 1.8, p.id + (p.bounces ?? 0)*7);
       if (p.bounces) {
-        line.reflection = 0;
         this.audio.play('raidRay', .21, 1.47, this.pan(p.ox,p.oy));
       }
       this.trails.push(line);
@@ -79,6 +94,7 @@ export class RaidCombat {
     line.prevX = line.tx; line.prevY = line.ty;
     line.tx = w.wx; line.ty = w.wy;
     line.width = (p.width ?? stats[p.cls].halfWidth) * (p.swing ?? 1) * (p.giant ?? 1);
+    if (p.cls === 'archer' && line.active && !p.alive) this.snap(w.wx, w.wy, 3 + Math.min(2, .5*line.width), p.id);
     line.active = p.alive;
     line.age = 0;
   }
@@ -137,41 +153,21 @@ export class RaidCombat {
     }
   }
 
-  private drawTrail(fx: RaidItemFx, t: Trail, alpha: number, rayLength: number) {
+  private drawTrail(shots: RaidShots, t: Trail, alpha: number, rayLength: number) {
     const k = t.active ? alpha : 1;
     const tx = t.prevX + (t.tx - t.prevX) * k, ty = t.prevY + (t.ty - t.prevY) * k;
     const dx=tx-t.x, dy=ty-t.y, d=Math.hypot(dx,dy);
     if (d < .08) return;
-    const a=Math.atan2(dx,dy), fade=1-t.age/t.life;
-    const sin=dx/d, cos=dy/d;
+    const fade = 1 - t.age/t.life;
     if (t.type === 'archer') {
-      // 재장전 중에도 이전 화살은 날아간다. 발광 구간은 화살촉을 따라가고 착탄하면 앞쪽으로 걷힌다.
+      // 재장전 중에도 이전 화살은 날아간다. 번개는 화살촉을 따라가고 착탄하면 앞쪽으로 걷힌다.
       const glow = t.active ? 1 : fade;
-      const length = Math.min(d, rayLength) * glow;
-      const w = Math.min(5, 2.4 + t.width);
-      fx.put('ray', tx - sin*length/2, ty - cos*length/2, 1.85, w*glow+.65, length, a, glow);
-      fx.put('spark', tx, ty, 2.1, 4*glow, 6*glow, a+this.time*6, glow);
-      if (d < rayLength) fx.put('orb', t.x, t.y, 2.1, 3, 4, a, glow*(1-d/rayLength));
+      shots.put('archer', t.x, t.y, tx, ty, Math.min(2.6, .35 + .5*t.width), glow, Math.min(d, rayLength)*glow, t.id);
     } else if (t.type === 'sword') {
-      const w=Math.min(30,Math.max(5,t.width*2.35)), length=Math.min(d,26);
-      // 양쪽으로 벌어지는 검기와 뒤늦게 따라오는 두 줄의 충격파
-      for (const side of [-1,1]) {
-        const sideX=side*cos*w*.29, sideY=-side*sin*w*.29;
-        fx.put('wake',tx-.5*sin*length+sideX,ty-.5*cos*length+sideY,1.56,2.1,length,a,fade*.68);
-      }
-      fx.put('blade',tx,ty,2,w,w*.85,a,fade);
-      if (d>3) fx.put('blade',tx-3*sin,ty-3*cos,1.75,w*.91,w*.68,a,.58*fade);
+      shots.put('sword', t.x, t.y, tx, ty, Math.min(15, Math.max(2.5, t.width*1.18)), fade, 0, t.id);
     } else {
-      // 실제 진행 구간을 따라 화염의 폭과 길이를 키운다.
-      const length=Math.min(d,36), size=Math.min(12,4+t.width*1.8);
-      const jets=Math.min(9,Math.ceil(length/3.5));
-      for(let i=0;i<jets;i++) {
-        const k=(i+.5)/jets, r=length*(1-k);
-        const wave=Math.sin(this.time*21 + i*2.37 + t.id);
-        const side=wave*k*size*.19;
-        fx.put('flame',tx-r*sin+side*cos,ty-r*cos-side*sin,1.7+k*.55,
-          size*(.48+.91*k),Math.min(length*1.45,9+4*k),a+.21*wave,.95*fade);
-      }
+      const size = Math.min(3.6, 1.3 + .5*t.width);
+      shots.put('mage', t.x, t.y, tx, ty, size, fade, Math.min(d, 14 + 6*size), t.id);
     }
   }
 
@@ -236,8 +232,8 @@ export class RaidCombat {
   }
 
   update(dt: number, sim: RaidSim, stats: PartyStats, data: GameData, active: boolean, alpha = 1) {
-    const fx=this.fx;
-    if (!fx) return;
+    const { fx, shots } = this;
+    if (!fx || !shots) return;
     this.time+=dt;
     if(this.time>=this.nextBreak && this.kills) {
       const k=Math.min(1,Math.sqrt(this.kills/90));
@@ -273,15 +269,16 @@ export class RaidCombat {
     for(let i=this.trails.length-1;i>=0;i--) {
       const t=this.trails[i];
       if(t.age>=t.life) { this.trails.splice(i,1); continue; }
-      if (t.reflection !== undefined && t.reflection < .18) {
-        const fade = 1 - t.reflection / .18;
-        fx.put('flash', t.x, t.y, 2.6, 9, 9, 0, fade);
-        fx.put('spark', t.x, t.y, 2.7, 5, 7, t.bearing, fade);
-        t.reflection += dt;
-      }
-      this.drawTrail(fx,t,alpha,rayLength);
+      this.drawTrail(shots,t,alpha,rayLength);
       t.age+=dt;
     }
+    for (let i=this.snaps.length-1; i>=0; i--) {
+      const s=this.snaps[i];
+      if (s.age >= SNAP_SECONDS) { this.snaps.splice(i,1); continue; }
+      shots.snap(s.x, s.y, s.size, s.age/SNAP_SECONDS, s.seed);
+      s.age += dt;
+    }
     fx.flush();
+    shots.flush();
   }
 }

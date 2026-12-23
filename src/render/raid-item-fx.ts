@@ -6,7 +6,7 @@ const tiles = [
   'shock', 'sound', 'wind', 'water',
   'ripple', 'cotton', 'feather', 'leaf',
   'jet', 'splash', 'bolt', 'bump', 'shadow',
-  'blade', 'ray', 'wake', 'flame', 'spark', 'sigil', 'orb', 'crater', 'smoke', 'blastRing', 'tracer', 'wave',
+  'flame', 'spark', 'sigil', 'orb', 'crater', 'smoke', 'blastRing', 'tracer', 'wave',
   'flash', 'spray', 'stain',
 ] as const;
 const COLS = 4, ROWS = Math.ceil(tiles.length / COLS), TILE = 160;
@@ -34,13 +34,9 @@ function artwork() {
     g.translate((i % COLS + .5) * TILE, (Math.floor(i / COLS) + .5) * TILE);
     g.scale(TILE / 204, TILE / 204);
     switch (tile) {
-      case 'ray':
-      case 'tracer':
-      case 'wake': {
-        const ray = tile === 'ray', wake = tile === 'wake';
+      case 'tracer': {
         const grad = g.createLinearGradient(-98,0,98,0);
-        const edge = ray ? '#004333' : wake ? '#842039' : '#873512';
-        const core = ray ? '#26ff98' : wake ? '#ff533d' : '#ffc433';
+        const edge = '#873512', core = '#ffc433';
         for (const sign of [-1,1]) {
           grad.addColorStop(.5 + sign*.5, core+'00');
           grad.addColorStop(.5 + sign*.26, edge+'76');
@@ -52,15 +48,6 @@ function artwork() {
         g.fillRect(-99,-99,198,198);
         break;
       }
-      case 'blade':
-        draw(new Path2D('M-94 51 Q0 -144 94 51 Q0 -31 -94 51Z'), '#ff442a','#651333',9);
-        draw(new Path2D('M-85 40 Q0 -115 85 40 Q0 -65 -85 40Z'), '#fffadb','#ffc042',7);
-        for (const side of [-1,1]) {
-          g.save(); g.scale(side,1);
-          draw(new Path2D('M12 -57 L58 -77 39 -48 77 -55 49 -37Z'),'#ffe468','#992037',4);
-          g.restore();
-        }
-        break;
       case 'flame': {
         // 분사 방향은 그림의 위. 투명한 틈을 남겨 아래 무리가 보이게 한다.
         draw(new Path2D('M-4 94 C-17 45 -74 34 -48 -18 L-32 9 Q-44 -40 -19 -76 L-10 -34 8 -94 Q15 -64 38 -40 L42 -68 C84 12 14 59 -4 94Z'), '#ff5315','#9e2222',7);

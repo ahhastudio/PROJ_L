@@ -2467,7 +2467,7 @@ export class Game {
     this.world.setRaidTerrain(sim.terrain);
     sim.relics.breakTerrain = this.effects.terrainFor(this.stats);
     this.horde.start(sim.monsters, sim.terrain.flood, this.raidCombat.wound);
-    this.raidCombat.start(sim.bearing - sim.grid.side * Math.PI / 2);
+    this.raidCombat.start(sim.bearing - sim.grid.side * Math.PI / 2, { sword: this.effects.growthOf('sword'), archer: this.effects.growthOf('archer'), mage: this.effects.growthOf('mage') });
     this.effects.quiet = true;        // 수천 마리: 마리마다의 숫자·멈춤은 끈다
     this.applyShotWidths();
     this.effects.setFlightSpeed(this.stats.flightSpeed);
