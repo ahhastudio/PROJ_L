@@ -1,7 +1,8 @@
 // 들판 몬스터 배우. 초점 둘레의 들판 무리(시드로 칸마다 정해짐)와 남은 이벤트 대상을 보여 주고,
 // 판 중에는 발사선 몬스터(RunSim 목록)의 체력·생사를 key로 덮어쓴다. 같은 몬스터는 판 전후로 같은 배우다.
 //
-// 처치: 보통 몬스터는 눌렸다 공중으로 튀고, 이벤트 대상·마왕은 쓰러지는 동작을 보인다.
+// 처치: 가까운 몸이든 묶어 그리던 무리든 맞은 기술에 맞는 모습으로 날아간다(fling.ts, fling-bodies.ts). 마왕·상자·소굴은 쓰러지는 동작을 보인다.
+// 살아 있는 몬스터: 맞으면 번쩍이며 밀려나고, 스친 기술과 폭발의 바람에 들썩인다(flinchAt).
 // 표시 한도: 초점에서 가까운 순으로 개별 동작 DETAIL_MAX마리, 그 밖은 같은 모델을 종류별로 묶어 그린다.
 // 기술을 빨리 따라가도 프레임 일이 묶이도록:
 //  - 들판은 칸 단위로 캐시한다. 초점의 칸이 바뀔 때만 새로 들어온 칸을 만들고 멀어진 칸을 버린다.
@@ -11,11 +12,13 @@
 import * as THREE from 'three';
 import type { Population } from '../sim/population';
 import { populationCell, cellMonsters, landmarkMonster, normBearing, peacefulAt } from '../sim/field';
-import type { GameData, Monster, SimEvent } from '../sim/types';
+import type { GameData, Monster, Projectile, ShotClass, SimEvent } from '../sim/types';
 import { ANIM_SECONDS, actorColor, createActor, type Actor } from './assets';
 import { fieldBossKind } from './field-bosses';
 import { CrowdFrustum, monsterModel } from './monster-model';
 import type { MonsterLookup, StandSpot } from './effects';
+import { FlingBodies, FLING_COLORS } from './fling-bodies';
+import { RIDE_SPEED, ageGusts, flinchAt, flingKind, launchFling, newFlinch, passGap, type Blast, type FlingKind, type Wind } from '../fling';
 import { cellLoadRange } from './field-cells';
 import { simToWorld, type Stage } from './scene';
 import type { World } from './world';
@@ -33,9 +36,17 @@ const SELECT_GAP = 0.1;
 /** 그림자를 지는 들판 몬스터는 가까운 이만큼만(그림자는 배우를 한 번씩 더 그린다). */
 const SHADOW_ACTORS = 30;
 const CREATE_PER_FRAME = 12;
-/** 동시에 쓰러지는 배우 상한. 넘치면 가장 오래된 것을 바로 거둔다(빨리 감기 때 한 프레임 처치가 몰려도). */
-const MAX_DYING = 32;
 const NO_ACTOR: ReadonlySet<string> = new Set(['barrier', 'humanCastle', 'worldTree', 'dwarfHall', 'dragon', 'giantBones']);
+/** 날려 보내지 않고 제자리에서 쓰러뜨리는 것: 너무 크거나 몸이 아니다. */
+const STAYS: ReadonlySet<string> = new Set(['demonLord', 'portal', 'chest']);
+/** 배우 없이 묶어 그리던 몬스터도 이 거리(m) 안이면 날아가는 몸을 보인다. */
+const FLING_RANGE = 150;
+/** 합동기에 휩쓸려 함께 보이는 몸의 수 */
+const SWEPT_MAX = 22;
+/** 맞고 버틴 몸이 번쩍이는 시간과 밀려났다 돌아오는 시간(초) */
+const FLASH_SECONDS = .07, STAGGER_SECONDS = .5;
+/** 한꺼번에 기억하는 바람(기술)과 폭발의 수 */
+const MAX_WINDS = 10, MAX_BLASTS = 8;
 const WARD_TYPES: ReadonlySet<string> = new Set(['gatekeeper', 'barrier']);
 const UP = new THREE.Vector3(0, 1, 0);
 /** 도형 배우의 앞(+z): 걸음마다 좌우로 기우는 축 */
@@ -70,31 +81,58 @@ interface Rec {
   shadow: boolean;
   struckAt?: number;
   impulseYaw?: number;
+  /** 맞은 기술의 결과 세기(번쩍이는 색과 밀려나는 폭) */
+  struckBy?: FlingKind;
+  struckZeal?: number;
+  flashing?: boolean;
+  tossed?: boolean;
   /** 묶어 그리는 먼 몬스터가 마지막으로 움직인 때와 걷던 방향(걸음걸이 흔들림용) */
   walkUntil?: number;
   walkYaw?: number;
 }
 
-// 타격 종류마다 몸이 먼저 쏠리는 방향과 최고점, 회전량이 다르다.
-const THROW = {
-  sword:  { range: 5.7, apex: 2.45, roll: 2.3, turns: .86, spread: .55 },
-  archer: { range: 7.6, apex: 1.58, roll: .66, turns: .68, spread: .09 },
-  mage:   { range: 4.8, apex: 3.85, roll: 2.9, turns: 1.14, spread: .18 },
-  priest: { range: 2.6, apex: 4.18, roll: .76, turns: .46, spread: .2 },
-  union:  { range: 7.8, apex: 3.55, roll: 2.6, turns: 1.2, spread: .38 },
-};
-const POP_SECONDS = 0.68;
-const SCATTER_AT = 0.51;
-interface Dying {
-  actor: Actor; kind: string; t: number; pop: boolean; yaw: number; side: number;
-  x: number; z: number; pivot: number; scattered: boolean;
-  impulseYaw: number; power: typeof THROW[keyof typeof THROW];
+interface Dying { actor: Actor; kind: string; t: number }
+/** 맞는 순간 몸 전체를 덮는 한 가지 색(기술마다 하나, 모든 배우가 함께 쓴다). */
+const flashes = new Map<FlingKind, THREE.MeshBasicMaterial>();
+function flashOf(kind: FlingKind): THREE.MeshBasicMaterial {
+  let m = flashes.get(kind);
+  if (!m) flashes.set(kind, m = new THREE.MeshBasicMaterial({ color: FLING_COLORS[kind].hot, fog: false }));
+  return m;
 }
+/** 몸의 재질을 번쩍이는 색으로 바꾸거나(kind) 되돌린다(null). */
+function flash(actor: Actor, kind: FlingKind | null): void {
+  actor.object.traverse(o => {
+    if (!(o instanceof THREE.Mesh) || o.name === 'outline') return;
+    if (kind) { o.userData.unlit ??= o.material; o.material = flashOf(kind); }
+    else if (o.userData.unlit) { o.material = o.userData.unlit; delete o.userData.unlit; }
+  });
+}
+const FLAT_FACE = new THREE.Vector3();
 
 export class MonsterView implements MonsterLookup {
-  /** 공중에서 몸이 흩어지는 자리. */
+  /** 쓰러진 자리의 표식. */
   onDefeat?: (wx: number, wy: number, height: number) => void;
-  onScatter?: (wx: number, wy: number, height: number, color: number) => void;
+  /** 날아가던 몸이 흩어지는 자리(size: 몸의 키 m). */
+  onScatter?: (wx: number, wy: number, height: number, color: number, kind: FlingKind, size: number) => void;
+  /** 날아가던 몸이 땅에 부딪힌 자리. hit: 부딪힌 빠르기(m/s) */
+  onThud?: (wx: number, wy: number, size: number, hit: number, heavy: boolean) => void;
+  /** 직업의 기술이 노드로 자란 정도(0..1): 맞은 몸의 반응도 그만큼 커진다. */
+  zeal: (cls: ShotClass) => number = () => 1;
+  private readonly flung: FlingBodies;
+  private readonly winds: Wind[] = [];
+  private readonly blasts: Blast[] = [];
+  private shots: readonly Projectile[] = [];
+  private readonly flinch = newFlinch();
+  private focusX = Number.NaN;
+  private focusY = Number.NaN;
+  private readonly met = new Set<string>();
+  private readonly toBake: string[] = [];
+  private bakedAt = 0;
+  private passedAt = -1;
+  private passLeft = 0;
+  private passSide: -1 | 1 = 1;
+  /** 카메라가 기술을 쫓고 있다(맞은 몸이 함께 실려 간다) */
+  private riding = false;
   private readonly stage: Stage;
   private readonly data: GameData;
   private readonly world: World | null;
@@ -161,6 +199,67 @@ export class MonsterView implements MonsterLookup {
     this.emotes = new VisitorEmotes(stage);
     this.data = data;
     this.world = world ?? null;
+    this.flung = new FlingBodies(stage);
+    this.flung.onGone = f => { if (f.half <= 0) this.onScatter?.(f.x, f.y, f.h, actorColor(f.type), f.kind, f.height); };
+    this.flung.onThud = (f, hit) => { if (f.half <= 0) this.onThud?.(f.x, f.y, f.height, hit, f.heavy); };
+  }
+
+  /** 지금 날아가는 기술들. 스친 몬스터가 그 바람에 들썩인다(다음 update에서 읽는다). */
+  followShots(shots: readonly Projectile[]): void { this.shots = shots; }
+
+  private trackWinds(dt: number): void {
+    for (const w of this.winds) if (w.alive && !this.shots.some(p => p.id === w.id && p.alive)) w.alive = false;
+    ageGusts(this.winds, this.blasts, dt);
+    for (const p of this.shots) {
+      if (!p.alive || p.d <= 0) continue;
+      const halfWidth = p.width ?? (p.cls === 'mage' ? 1.4 : p.cls === 'archer' ? .9 : 2);
+      const w = this.winds.find(w => w.alive && w.id === p.id && w.ox === p.ox && w.oy === p.oy && w.bearing === p.bearing && w.d <= p.d);
+      if (w) {
+        if (dt > 0) w.speed += ((p.d - w.d) / dt - w.speed) * .5;
+        w.d = p.d; w.x = p.x; w.halfWidth = halfWidth;
+      } else if (this.winds.length < MAX_WINDS) {
+        this.winds.push({ id: p.id, ox: p.ox, oy: p.oy, bearing: p.bearing, sin: Math.sin(p.bearing), cos: Math.cos(p.bearing), d: p.d, x: p.x, halfWidth, speed: 60, since: 0, zeal: this.zeal(p.cls), cls: p.cls, alive: true });
+      }
+    }
+  }
+
+  /** 그 몬스터를 때린 기술: 같은 직업의 바람 중 가장 가까이 지나간 것. */
+  private windOf(cls: ShotClass | 'defense', m: Monster): { wind: Wind; lateral: number } | null {
+    let best: { wind: Wind; lateral: number } | null = null, near = 60;
+    for (const w of this.winds) {
+      if (w.cls !== cls) continue;
+      const rx = m.wx - w.ox, ry = m.wy - w.oy, s = w.sin, c = w.cos, lane = rx * c - ry * s - w.x, gap = Math.abs(rx * s + ry * c - w.d) + Math.abs(lane) * .5;
+      if (gap < near) { near = gap; best = { wind: w, lateral: Math.max(-1, Math.min(1, lane / Math.max(1, w.halfWidth))) }; }
+    }
+    return best;
+  }
+
+  /** 카메라로 날아올 차례인가. 자란 기술은 한 번에 셋까지 함께 날아온다. */
+  private mayPass(zeal: number): boolean {
+    if (this.time - this.passedAt >= passGap(zeal)) { this.passedAt = this.time; this.passLeft = 1 + Math.floor(2.5 * zeal); }
+    return this.time - this.passedAt < .06 && this.passLeft-- > 0;
+  }
+
+  /** 쓰러진 몬스터의 몸을 날린다. 화면 밖이거나 이미 너무 많으면 날리지 않는다. */
+  private fling(by: ShotClass | 'defense', m: Monster, type: string, x: number, y: number, h: number, yaw: number, heavy: boolean): boolean {
+    if (!heavy && !this.frustum.visible(x, y, m.height, m.radius)) return false;
+    const kind = flingKind(by), hit = this.windOf(by, m), zeal = by === 'defense' ? 1 : this.zeal(by);
+    const blast = by === 'mage' || by === 'defense' ? this.blasts.find(b => b.t < .1 && Math.hypot(x - b.x, y - b.y) <= b.radius * 1.4 + m.radius) : undefined;
+    // 몇은 카메라 곁을 스치며 날아간다: 얼굴이 보일 만큼 커졌다가 화면 밖으로 사라진다
+    // 합동기에서는 신수와 기술이 주인공이다: 휩쓸리는 몸은 몇만 보인다
+    if (kind === 'swept' && !heavy && this.flung.count >= SWEPT_MAX) return false;
+    const near = this.riding && this.flung.ahead(x, y);
+    if (this.riding && !heavy && !near) return false;
+    const side = near ? this.flung.passSide(x, y) : null;
+    const pass = side !== null && kind !== 'swept' && (heavy || (kind !== 'light' && this.mayPass(zeal)));
+    if (pass) this.passSide = side || (this.passSide > 0 ? -1 : 1);
+    return this.flung.add(launchFling({
+      pass: pass ? this.passSide : undefined, lift: this.flung.lift(x, y, this.riding),
+      kind, type, x, y, h, height: m.height, yaw, zeal, heavy, riding: this.riding,
+      bearing: hit?.wind.bearing ?? Math.atan2(m.wx, m.wy), lateral: hit?.lateral ?? 0,
+      away: blast && Math.hypot(x - blast.x, y - blast.y) > .4 ? Math.atan2(x - blast.x, y - blast.y) : undefined,
+      seed: ((m.id * 0.618034) % 1 + 1) % 1,
+    }));
   }
 
   setVisitors(visitors: readonly Visitor[]): void {
@@ -233,6 +332,7 @@ export class MonsterView implements MonsterLookup {
   setHidden(on: boolean): void {
     if (on === this.hidden) return;
     this.hidden = on;
+    if (on) this.flung.clear();
     this.selectDirty = true;
   }
 
@@ -261,31 +361,53 @@ export class MonsterView implements MonsterLookup {
     return targets;
   }
 
-  /** 폭발은 개별 hit를 보내지 않는다. 화면에 있는 배우만 폭심 반대쪽으로 민다. */
-  blast(x: number, y: number, radius: number): void {
+  /** 폭발: 맞은 배우는 폭심 반대쪽으로 밀리고, 둘레의 무리는 번져 가는 바람에 들썩인다. */
+  blast(x: number, y: number, radius: number, cls: ShotClass = 'mage'): void {
+    if (this.blasts.length >= MAX_BLASTS) this.blasts.shift();
+    this.blasts.push({ x, y, radius, t: 0, zeal: this.zeal(cls) });
     for (const r of this.withActor) {
       const m = this.current(r);
       if (!m || !m.burned || r.special || m.blocksRoad || m.boss) continue;
       const dx = m.wx - x, dy = m.wy - y;
       if (dx*dx + dy*dy > (radius + m.radius) ** 2) continue;
-      r.struckAt = this.time;
-      r.impulseYaw = dx || dy ? Math.atan2(dx, dy) : Math.atan2(m.wx, m.wy);
+      this.strike(r, 'char', this.zeal(cls), dx || dy ? Math.atan2(dx, dy) : Math.atan2(m.wx, m.wy));
       if (m.alive) r.actor!.play('hit');
     }
   }
 
+  private strike(r: Rec, kind: FlingKind, zeal: number, yaw: number): void {
+    r.struckAt = this.time;
+    r.impulseYaw = yaw;
+    r.struckBy = kind;
+    r.struckZeal = zeal;
+    if (r.actor && !r.flashing) { r.flashing = true; flash(r.actor, kind); }
+  }
+
+  /** 맞고 버틴 몸: 번쩍이며 떨다가 뒤로 밀려나 젖혀지고, 비틀거리며 제자리로 돌아온다. 큰 몸은 조금만 밀린다. */
   private recoil(r: Rec): void {
     if (r.struckAt === undefined) return;
-    const t = Math.min(1, (this.time - r.struckAt) / .25);
-    const punch = Math.sin(Math.PI * Math.sqrt(t)) * (1 - t);
-    const body = r.actor!.object;
-    const a = r.impulseYaw!;
-    body.position.x += Math.sin(a) * .66 * punch;
-    body.position.z -= Math.cos(a) * .66 * punch;
-    body.position.y += .28 * punch;
-    body.rotation.x = -.34 * punch;
-    body.scale.set(1 + .14*punch, 1 - .22*punch, 1 + .14*punch);
-    if (t === 1) r.struckAt = undefined;
+    const t = this.time - r.struckAt, m = this.current(r), body = r.actor!.object;
+    if (r.flashing && t >= FLASH_SECONDS) { r.flashing = false; flash(r.actor!, null); }
+    if (t >= STAGGER_SECONDS) { r.struckAt = undefined; return; }
+    const big = r.special || !!m?.blocksRoad || !!m?.boss, z = r.struckZeal ?? 1, size = big ? .3 * Math.sqrt(m?.height ?? 4) : .55 + .6 * z;
+    const a = r.impulseYaw!, dx = Math.sin(a), dz = -Math.cos(a);
+    if (t < FLASH_SECONDS) {
+      const buzz = .09 * size * Math.sin(t * 210);
+      body.position.x += dz * buzz; body.position.z -= dx * buzz;
+      body.scale.set(1.12, .84, 1.12);
+      return;
+    }
+    const k = (t - FLASH_SECONDS) / (STAGGER_SECONDS - FLASH_SECONDS), back = Math.min(1, k / .22), away = (1 - (1 - back) ** 3) * (1 - THREE.MathUtils.smoothstep(k, .45, 1));
+    const wobble = Math.exp(-k * 4) * Math.cos(k * 15);
+    body.position.x += dx * size * away; body.position.z += dz * size * away;
+    body.position.y += (big ? .1 : .42) * size * Math.sin(Math.PI * Math.min(1, k / .4));
+    this.lean(body, dx, -dz, (big ? .16 : .5 + .2 * z) * wobble);
+    body.scale.set(1 - .1 * wobble, 1 + .13 * wobble, 1 - .1 * wobble);
+  }
+
+  /** 선 몸을 세계 방향 (dx, dy)로 angle만큼 기울인다. */
+  private lean(body: THREE.Object3D, dx: number, dy: number, angle: number): void {
+    body.quaternion.premultiply(this.roll.setFromAxisAngle(FLAT_FACE.set(-dy, 0, -dx), angle));
   }
 
   onEvent(e: SimEvent): void {
@@ -296,54 +418,55 @@ export class MonsterView implements MonsterLookup {
     this.onImpact(e, m);
   }
 
-  onImpact(e: Extract<SimEvent, { type: 'hit' | 'kill' }>, m: Monster): void {
+  /** cls: 때린 기술의 직업(hit). 모르면 스친 바람에서 찾는다. */
+  onImpact(e: Extract<SimEvent, { type: 'hit' | 'kill' }>, m: Monster, cls?: ShotClass): void {
     if (WARD_TYPES.has(m.type)) this.ward(m, e.type === 'kill');
     const r = this.records.get(m.key);
-    if (e.type === 'kill') {
-      this.killed = true;
-      this.crowdDirty = true;
-      if (!this.hidden && r && !r.special && !m.boss && !m.blocksRoad && !NO_ACTOR.has(m.type)) {
-        const target = r.visitor?.monster ?? m;
-        this.onDefeat?.(target.wx, target.wy, target.height * .86 + (r.visitor?.hop ?? 0));
-      }
-    }
-    if (!r?.actor) return;
+    const target = r?.visitor?.monster ?? m, hop = r?.visitor?.hop ?? 0;
     if (e.type === 'hit') {
+      if (!r?.actor || !m.alive) return;     // 이 타격에 쓰러지는 몸은 곧 kill이 날려 보낸다
+      const wind = cls ? this.windOf(cls, m)?.wind : this.winds.find(w => w.id === e.projId && w.alive), by = cls ?? wind?.cls ?? 'sword';
       r.actor.play('hit');
-      if (!r.special && !m.boss && !m.blocksRoad) {
-        r.struckAt = this.time;
-        r.impulseYaw = Math.atan2(m.wx, m.wy);
-      }
+      this.strike(r, flingKind(by), this.zeal(by), wind?.bearing ?? Math.atan2(m.wx, m.wy));
       return;
     }
+    this.killed = true;
+    this.crowdDirty = true;
+    const plain = !!r && !r.special && !m.boss && !m.blocksRoad && !NO_ACTOR.has(m.type);
+    if (!this.hidden && plain) this.onDefeat?.(target.wx, target.wy, target.height * .86 + hop);
+    if (!r || this.hidden || NO_ACTOR.has(m.type)) return;
     const actor = r.actor;
-    if (r.visitor) actor.setVisitorPose?.(null, 0);
+    if (!STAYS.has(m.type)) {
+      this.standOf(m.key, target, this.spot);
+      const range = Math.hypot(target.wx - this.focusX, target.wy - this.focusY);
+      if (actor || range < FLING_RANGE) {
+        this.fling(e.by, m, r.visitor?.monster.type ?? r.type, this.spot.wx, this.spot.wy, this.spot.h + hop, r.visitor ? r.visitor.yaw : Math.atan2(target.wx, target.wy), !plain);
+      }
+      if (!actor) return;
+      r.actor = null;
+      this.withActor.delete(r);
+      this.release(r.type, actor);
+      return;
+    }
+    if (!actor) return;
     r.actor = null;
     this.withActor.delete(r);
-    const pop = !r.special && m.type !== 'demonLord';
-    if (this.dying.length >= MAX_DYING) {
-      // 한꺼번에 몰려도 문지기의 쓰러지는 동작을 보호한다.
-      const i = this.dying.findIndex(d => d.pop);
-      const old = this.dying.splice(Math.max(0, i), 1)[0];
-      if (old.pop && !old.scattered) this.scatter(old);
-      this.release(old.kind, old.actor);
-    }
-    actor.play(pop ? 'hit' : 'death');
-    const { x, z } = actor.object.position;
-    this.dying.push({ actor, kind: r.type, t: 0, pop, yaw: actor.object.rotation.y, side: m.id % 2 ? 1 : -1,
-      impulseYaw: r.struckAt === this.time ? r.impulseYaw! : Math.atan2(m.wx, m.wy),
-      power: e.by === 'defense' ? THROW.mage : THROW[e.by], x, z, pivot: m.height * 0.5, scattered: false });
-  }
-
-  private scatter(d: Dying): void {
-    const body = d.actor.object;
-    const center = this.pos.set(0, d.pivot * body.scale.y, 0).applyQuaternion(body.quaternion).add(body.position);
-    this.onScatter?.(center.x, -center.z, center.y, actorColor(d.kind));
-    d.scattered = true;
+    actor.play('death');
+    this.dying.push({ actor, kind: r.type, t: 0 });
   }
 
   update(focusX: number, focusY: number, dt: number): void {
     this.time += dt;
+    // 초점이 기술만큼 빠르게 움직이면 쫓는 중이다. 화면이 건너뛴 프레임(장면 전환)은 실려 간 것으로 치지 않는다
+    const flownX = focusX - this.focusX, flownY = focusY - this.focusY, pace = dt > 0 ? Math.hypot(flownX, flownY) / dt : 0;
+    this.focusX = focusX; this.focusY = focusY;
+    this.riding = pace > RIDE_SPEED && pace < 2600;
+    this.trackWinds(this.hidden ? 0 : dt);
+    this.flung.update(dt, this.riding, flownX, flownY);
+    // 마당에서 한가할 때 나머지 종류도 하나씩 준비한다(첫 발사 전에 끝난다)
+    if (!this.toBake.length && this.stage.renderer && this.time > 4) for (const kind of Object.keys(this.data.monsters)) this.meet(kind);
+    if (this.toBake.length && !this.riding && this.time - this.bakedAt > .12) { this.bakedAt = this.time; this.flung.warm(this.toBake.shift()!); }
+    const gusty = this.winds.length > 0 || this.blasts.length > 0;
     if (this.population && this.revision !== this.population.revision && !this.hidden && !this.run.size) {
       this.revision = this.population.revision;
       for (const recs of this.cells.values()) for (const r of recs) this.drop(r);
@@ -366,13 +489,14 @@ export class MonsterView implements MonsterLookup {
       if (!pool?.length) { if (!r.special && budget <= 0) continue; budget--; }
       r.actor = this.acquire(r.type);
       r.struckAt = undefined;
+      r.flashing = r.tossed = false;
       this.withActor.add(r);
       r.lastWx = Number.NaN;
       this.crowdDirty = true;
     }
     this.primed = true;
     this.crowdAge += dt;
-    if (this.frustum.update(this.stage, focusX, focusY) || this.crowdDirty || this.crowdMoves || this.crowdWalking || this.crowdAge > CROWD_LOOK) this.writeCrowd();
+    if (this.frustum.update(this.stage, focusX, focusY) || this.crowdDirty || this.crowdMoves || this.crowdWalking || gusty || this.crowdAge > CROWD_LOOK) this.writeCrowd();
 
     this.emotes.clear();
     for (const r of this.withActor) {
@@ -383,9 +507,10 @@ export class MonsterView implements MonsterLookup {
         actor.play(v.pose === 'sit' ? 'rest' : v.speed > 0 ? 'walk' : 'idle');
         if (v.speed > 0) actor.setWalkSpeed?.(v.speed);
         this.castShadow(actor, r.shadow);
+        this.settle(r, actor);
         this.stage.place(actor.object, m.wx, m.wy, v.hop, v.yaw);
         actor.update(dt);
-        this.recoil(r);
+        this.react(r, m, gusty);
         if (m.alive) this.emotes.show(v, r.dist);
         continue;
       }
@@ -396,40 +521,44 @@ export class MonsterView implements MonsterLookup {
       r.lastWx = m.wx;
       r.lastWy = m.wy;
       this.castShadow(r.actor!, r.shadow);
+      this.settle(r, r.actor!);
       this.stage.place(r.actor!.object, this.spot.wx, this.spot.wy, this.spot.h, Math.atan2(m.wx, m.wy));
       r.actor!.update(dt);
-      this.recoil(r);
+      this.react(r, m, gusty);
     }
     for (let i = this.dying.length - 1; i >= 0; i--) {
       const dd = this.dying[i];
       dd.t += dt;
       dd.actor.update(dt);
-      if (dd.pop) {
-        // 접촉 순간 납작해졌다가 빠르게 튕겨 나가고 공중에서 감속한다.
-        const body = dd.actor.object;
-        const k = THREE.MathUtils.clamp(dd.t / POP_SECONDS, 0, 1);
-        const punch = 1 - THREE.MathUtils.smoothstep(dd.t, .027, .091);
-        const squeeze = 1 - .38 * punch + .31 * Math.sin(k * Math.PI * 2);
-        const impulse = 1 - (1 - k) ** 2;
-        const power = dd.power;
-        const fade = 1 - THREE.MathUtils.smoothstep(k, 0.54, 1);
-        const w = fade / Math.sqrt(squeeze);
-        body.scale.set(w, squeeze * fade, w);
-        // 발이 아닌 몸 중심이 포물선을 그려야 뒤집힐 때도 먼지와 몸이 같은 궤적을 잇는다.
-        body.rotation.set(-impulse * Math.PI * 2 * power.turns, dd.yaw, dd.side * impulse * power.roll, 'YXZ');
-        const travel = power.range * impulse;
-        const angle = dd.impulseYaw + dd.side * power.spread;
-        const lift = THREE.MathUtils.lerp(squeeze, 1, THREE.MathUtils.smoothstep(k, 0, 0.16));
-        const height = 4 * power.apex * k * (1 - k) + dd.pivot * lift;
-        const offset = this.pos.set(0, dd.pivot * body.scale.y, 0).applyQuaternion(body.quaternion);
-        body.position.set(dd.x + Math.sin(angle) * travel, height, dd.z - Math.cos(angle) * travel).sub(offset);
-        if (!dd.scattered && k >= SCATTER_AT) this.scatter(dd);
-      }
-      if (dd.t >= (dd.pop ? POP_SECONDS : ANIM_SECONDS.death)) {
+      if (dd.t >= ANIM_SECONDS.death) {
         this.release(dd.kind, dd.actor);
         this.dying.splice(i, 1);
       }
     }
+  }
+
+  /** 지난 프레임에 기울이거나 눌린 몸을 편다. */
+  private settle(r: Rec, actor: Actor): void {
+    if (!r.tossed) return;
+    r.tossed = false;
+    actor.object.rotation.set(0, 0, 0);
+    actor.object.scale.setScalar(1);
+  }
+
+  /** 직접 맞은 반응이 먼저이고, 아니면 스친 바람에 들썩인다. 큰 몸은 바람에 흔들리지 않는다. */
+  private react(r: Rec, m: Monster, gusty: boolean): void {
+    const body = r.actor!.object;
+    if (r.struckAt !== undefined) { r.tossed = true; this.recoil(r); return; }
+    if (!gusty || r.special || m.blocksRoad || m.boss) return;
+    const f = flinchAt(m.wx, m.wy, strideOf(r.key) / 6.2832, this.winds, this.blasts, this.flinch);
+    if (!f.on) return;
+    r.tossed = true;
+    body.position.x += f.dx * f.push; body.position.z -= f.dy * f.push; body.position.y += f.hop;
+    this.lean(body, f.dx, f.dy, f.tilt);
+    // 뒤집힐 때 몸 가운데를 축으로 돈다
+    const half = m.height * .5;
+    body.position.y += half; body.position.sub(FLAT_FACE.set(0, half, 0).applyQuaternion(this.roll));
+    body.scale.set(1 + .45 * f.squash, 1 - f.squash, 1 + .45 * f.squash);
   }
 
   /** 배우의 그림자를 켜고 끈다(바뀔 때만 몸을 훑는다). */
@@ -475,6 +604,8 @@ export class MonsterView implements MonsterLookup {
   private clearRun(): void {
     for (const d of this.dying) this.release(d.kind, d.actor);
     this.dying.length = 0;
+    this.winds.length = this.blasts.length = 0;
+    this.shots = [];
     for (const r of this.runOnly) this.drop(r);
     this.runOnly.clear();
     this.run.clear();
@@ -611,6 +742,7 @@ export class MonsterView implements MonsterLookup {
     this.crowdDirty = false;
     this.crowdAge = 0;
     let walking = false;
+    const gusty = this.winds.length > 0 || this.blasts.length > 0, f = this.flinch;
     for (const mesh of this.mobs.values()) mesh.count = 0;
     const put = (r: Rec) => {
       const m = this.current(r);
@@ -635,6 +767,15 @@ export class MonsterView implements MonsterLookup {
       simToWorld(m.wx, m.wy, this.pos, hop);
       this.turn.setFromAxisAngle(UP, yaw);
       if (sway) this.turn.multiply(this.roll.setFromAxisAngle(FORWARD, sway));
+      this.scl.setScalar(1);
+      if (gusty && !m.blocksRoad && flinchAt(m.wx, m.wy, strideOf(r.key) / 6.2832, this.winds, this.blasts, f).on) {
+        const half = m.height * .5;
+        this.roll.setFromAxisAngle(FLAT_FACE.set(-f.dy, 0, -f.dx), f.tilt);
+        this.turn.premultiply(this.roll);
+        this.pos.x += f.dx * f.push; this.pos.z -= f.dy * f.push; this.pos.y += f.hop + half;
+        this.pos.sub(FLAT_FACE.set(0, half, 0).applyQuaternion(this.roll));
+        this.scl.set(1 + .45 * f.squash, 1 - f.squash, 1 + .45 * f.squash);
+      }
       mesh.setMatrixAt(mesh.count++, this.m4.compose(this.pos, this.turn, this.scl));
     };
     for (const r of this.wanted) if (!r.actor) put(r);
@@ -655,6 +796,7 @@ export class MonsterView implements MonsterLookup {
     const model = monsterModel(type);
     const mesh = new THREE.InstancedMesh(model.geometry, model.materials, old ? old.count * 2 : 128);
     mesh.name = 'field-' + type;
+    this.meet(type);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;
     mesh.count = old?.count ?? 0;
@@ -668,9 +810,17 @@ export class MonsterView implements MonsterLookup {
     return mesh;
   }
 
+  /** 처음 보는 종류는 날아갈 몸을 한가할 때 미리 굽는다(처음 쓰러뜨리는 순간 멈칫하지 않게). */
+  private meet(kind: string): void {
+    if (this.met.has(kind) || STAYS.has(kind) || NO_ACTOR.has(kind)) return;
+    this.met.add(kind);
+    this.toBake.push(kind);
+  }
+
   private acquire(kind: string): Actor {
     const pool = this.pools.get(kind);
     const actor = pool?.pop() ?? createActor(kind);
+    this.meet(kind);
     if (!actor.object.parent) this.stage.origin.add(actor.object);
     actor.object.visible = true;
     actor.play('idle');
@@ -680,6 +830,7 @@ export class MonsterView implements MonsterLookup {
   private release(kind: string, actor: Actor): void {
     // 마당 자세(잠·앉기 등)는 고블린만이 아니라 증원 종도 쓴다. 풀로 돌아가면 풀어 둔다.
     actor.setVisitorPose?.(null, 0);
+    flash(actor, null);
     actor.object.visible = false;
     actor.object.rotation.set(0, 0, 0, 'XYZ');
     actor.object.scale.setScalar(1);

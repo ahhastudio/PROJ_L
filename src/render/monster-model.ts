@@ -8,7 +8,8 @@ import type { Stage } from './scene';
 interface Model { geometry: THREE.BufferGeometry; materials: THREE.MeshToonMaterial[]; }
 const models = new Map<string, Model>();
 
-function posedPart(mesh: THREE.Mesh): THREE.BufferGeometry {
+/** 지금 자세 그대로 굳힌 한 부품의 형상(배우 좌표). */
+export function posedPart(mesh: THREE.Mesh): THREE.BufferGeometry {
   const src = mesh.geometry;
   const count = src.attributes.position.count;
   const part = new THREE.BufferGeometry();

@@ -535,7 +535,9 @@ export class Game {
     this.view.setVisitors(this.visitors.guests);
     this.effects = new Effects(this.world.field, this.rig, this.world, this.view);
     this.view.onDefeat = (x, y, h) => this.effects.defeat(x, y, h);
-    this.view.onScatter = (x, y, h, color) => this.effects.scatter(x, y, h, color);
+    this.view.onScatter = (x, y, h, color, kind, size) => this.effects.scatter(x, y, h, color, kind, size);
+    this.view.onThud = (x, y, size, hit, heavy) => this.effects.thud(x, y, size, hit, heavy);
+    this.view.zeal = cls => this.effects.zeal(cls);
     this.effects.accent = cls => {
       if (this.run?.automatic) return;
       if (cls === 'sword') this.audio.play('slice', .28, .81);
@@ -1203,6 +1205,7 @@ export class Game {
     const visible = this.companionShots.some(p => p.windup) ? this.companionShots.filter(p => !p.windup) : [...this.companionShots];
     visible.push(...this.companionVisuals());
     this.effects.sync(visible, 'yard');
+    this.view.followShots(visible);
   }
 
   /** 판마다 기술 번호가 0부터라 마당 기술·다른 동료와 겹치지 않는 번호를 준다. */
@@ -1252,6 +1255,7 @@ export class Game {
   private clearCompanionShots(): void {
     this.companionShots = [];
     this.effects.sync(this.companionShots, 'yard');
+    this.view.followShots([]);
   }
 
   /** 주인공 바꾸기. 바꿨거나 바꾸려 했으면 true, 지금은 바꾸는 때가 아니면(이미 주인공, 차지 중 등) false. */
@@ -1671,6 +1675,7 @@ export class Game {
     if (!sim.finished) r.speed = speed;
     this.effects.setFlightSpeed(speed);
     this.effects.sync(sim.projectiles, follow ? 'follow' : 'normal');
+    this.view.followShots(sim.projectiles);
     this.revealTrail(sim.projectiles);
     if (sim.finished && this.endsStory(r)) { this.endRun(); return; }
     // 컷인(시간이 멈춘 사이)과 공격 박자 동안 카메라는 확대를 풀며 마당 백뷰로 파티를 붙잡고,
@@ -1870,7 +1875,7 @@ export class Game {
       const p = r.sim.projectiles.find(q => q.id === e.projId);
       if (p) {
         const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing);
-        this.view.blast(w.wx, w.wy, e.radius);
+        this.view.blast(w.wx, w.wy, e.radius, p.cls);
         this.unionStrike(r, p, e.d, w.wx, w.wy, e.radius);
       }
     }
@@ -2087,6 +2092,7 @@ export class Game {
     this.cinema.reset();
     this.endSolo();
     this.effects.sync([]);
+    this.view.followShots([]);
     this.cutTap = false;
     this.enterYardField();
     this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
@@ -2171,11 +2177,11 @@ export class Game {
     if (e.type === 'hit' || e.type === 'kill') {
       const m = r.sim.monsters[e.monsterId];
       if (m) {
-        this.view.onImpact(e, m);
+        const struck = e.type === 'hit' ? r.sim.projectiles.find(p => p.id === e.projId)?.cls ?? r.stats.main : undefined;
+        this.view.onImpact(e, m, struck);
         if (e.type === 'hit' && this.flow.mode === 'yard' &&
           (m.visitor || (m.wx - this.x) ** 2 + (m.wy - this.y) ** 2 < 42 ** 2)) {
-          const cls = r.sim.projectiles.find(p => p.id === e.projId)?.cls ?? r.stats.main;
-          if (this.effects.strikes.emit(cls, m.wx, m.wy, m.height * .55, 1.85 + Math.min(m.radius, 2))) {
+          if (this.effects.strikes.emit(struck!, m.wx, m.wy, m.height * .55, 1.85 + Math.min(m.radius, 2))) {
             this.sounds.impact('hit', m.wx - this.x, m.wy - this.y, this.viewBearing, r.automatic);
           }
         }
@@ -2191,7 +2197,7 @@ export class Game {
         if (this.flow.mode === 'yard' && !e.pulse) {
           const w = toWorld(e.d, e.x, p.ox, p.oy, p.bearing);
           if ((w.wx - this.x) ** 2 + (w.wy - this.y) ** 2 < 42 ** 2) {
-            this.view.blast(w.wx, w.wy, e.radius);
+            this.view.blast(w.wx, w.wy, e.radius, p.cls);
             if (this.effects.strikes.emit(p.cls, w.wx, w.wy, 1.35, Math.min(6, 2.3 + e.radius * .84))) {
               this.sounds.impact('blast', w.wx - this.x, w.wy - this.y, this.viewBearing, r.automatic);
             }

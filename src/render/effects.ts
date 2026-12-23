@@ -29,12 +29,15 @@ import { SEED, shotGrowth, zealOf, type ShotGrowth } from '../shot-growth';
 import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, layWave, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
+import type { FlingKind } from '../fling';
+import { FLING_COLORS } from './fling-bodies';
 import { fxTime, makeBlast, makeBlastCrown, makeWake, shapeTexture, type FxShape } from './toon-fx';
 import { groundLight } from './ground-light';
 import type { BrokenProp } from './props';
 import type { World } from './world';
 
 const MAX_PARTICLES = 480;
+const SCATTER_BUDGET = 4;
 /** 기술 모양이 무기 끝에서 나가 보이게 sim 자리와의 차이를 줄여 가는 거리(m, 화면만). */
 
 
@@ -134,6 +137,8 @@ export class Effects {
   private readonly numbers: NumberPops;
   private readonly defeats: { sprite: THREE.Sprite; life: number; x: number; y: number }[] = [];
   private defeatBudget = 4;
+  /** 한 프레임에 흩어지거나 땅에 부딪히는 몸의 효과 수 */
+  private scatterBudget = SCATTER_BUDGET;
   private readonly booms: Boom[] = [];
   private nextBoom = 0;
   private readonly monsters: MonsterLookup | null;
@@ -480,7 +485,8 @@ export class Effects {
             });
           }
         }
-        const n = Math.min(this.shardBudget, Math.round((5 + size * 4) * (1 + 0.3 * this.tier)));
+        // 보통 몬스터는 날아가는 몸이 주인공이다: 조각은 몸을 가리지 않을 만큼만
+        const n = Math.min(this.shardBudget, Math.round((big ? 5 + size * 4 : 2 + size * 2) * (1 + 0.3 * this.tier)));
         this.shardBudget -= n;
         for (let i = 0; i < n; i++) {
           if (big || i % 3 === 2) {
@@ -1220,6 +1226,7 @@ export class Effects {
 
   private updateDefeats(dt: number, beasts: boolean): void {
     this.defeatBudget = beasts ? 0 : 4;
+    this.scatterBudget = beasts ? 0 : SCATTER_BUDGET;
     const unit = 1 / this.stage.camera.projectionMatrix.elements[5];
     const size = unit * THREE.MathUtils.clamp(this.stage.camera.aspect, .78, 1);
     for (const d of this.defeats) {
@@ -1237,14 +1244,34 @@ export class Effects {
   }
 
   /** 날아가는 몸이 작아질 때 같은 자리에서 한 번만 만화풍 연기와 별로 이어 준다. */
-  scatter(wx: number, wy: number, h: number, color: number): void {
+  scatter(wx: number, wy: number, h: number, color: number, kind: FlingKind = 'char', size = 1.3): void {
+    if (this.scatterBudget <= 0) return;
+    this.scatterBudget--;
+    const c = FLING_COLORS[kind], k = Math.sqrt(Math.max(.6, size)), smoky = kind === 'char' || kind === 'swept';
+    // 얼음은 조각으로 떨어지고, 감전은 불똥이 튀고, 그을음은 재와 연기로, 빛은 별이 되어 떠오른다
     for (let i = 0; i < 7; i++) {
-      const a = i * 2.4, smoke = i < 3;
-      const speed = smoke ? 1.3 : 3.7;
-      this.spawn(wx, wy, h, smoke ? (i === 0 ? color : 0xffe6ba) : 0xffd754, {
-        vx: Math.cos(a) * speed, vy: 0.7 + Math.sin(a) * speed * 0.7, vz: Math.sin(a) * speed,
-        life: smoke ? 0.36 : 0.45, s0: smoke ? 0.58 : 0.38, s1: smoke ? 1.24 : 0.03,
-        grav: smoke ? 0 : -6, additive: false, shape: smoke ? 'puff' : 'star', op: smoke ? 0.84 : 1,
+      const a = i * 2.4 + wx, puff = smoky ? i < 4 : i < 1, speed = (puff ? 1.3 : kind === 'light' ? 1.6 : 4.2) * k;
+      this.spawn(wx, wy, h, puff ? (smoky ? (i % 2 ? 0x4a4248 : 0x8a8088) : i ? 0xffffff : color) : i % 3 ? c.warm : c.hot, {
+        vx: Math.cos(a) * speed, vy: (kind === 'light' ? 2.6 : .8) + Math.sin(a) * speed * .7, vz: Math.sin(a) * speed,
+        life: puff ? .42 : .5, s0: (puff ? .5 : .4) * k, s1: puff ? 1.25 * k : .03,
+        grav: puff ? 0 : kind === 'light' ? 2 : -9, additive: false, shape: puff ? 'puff' : kind === 'light' ? 'star' : kind === 'slice' ? 'flare' : 'ember', op: puff ? .8 : 1,
+      });
+    }
+  }
+
+  /** 날아가던 몸이 땅에 부딪힌 자리: 흙먼지가 옆으로 깔리고, 큰 몸은 땅을 울린다. */
+  thud(wx: number, wy: number, size: number, hit: number, heavy: boolean): void {
+    if (heavy) {
+      this.ring(wx, wy, .15, size * .4, size * 2.2, .4, 0xe8d3a8);
+      this.camera.shake(.25 * this.dfx.shake * Math.min(1, hit / 10));
+    } else if (this.scatterBudget <= 0) return;
+    else this.scatterBudget--;
+    const n = heavy ? 9 : 3, k = Math.min(1, hit / 9) * Math.sqrt(size);
+    for (let i = 0; i < n; i++) {
+      const a = i * Math.PI * 2 / n + wx, v = (1.6 + (i % 3) * .7) * k * (heavy ? 1.8 : 1);
+      this.spawn(wx, wy, .25 * k, i % 2 ? 0xb9a583 : 0xd9c7a2, {
+        vx: Math.cos(a) * v, vy: .5 + .4 * (i % 2), vz: Math.sin(a) * v,
+        life: .42 + .1 * (i % 3), s0: .32 * k, s1: 1.05 * k, grav: .2, additive: false, op: .85, shape: 'puff',
       });
     }
   }

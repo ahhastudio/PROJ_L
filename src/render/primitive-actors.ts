@@ -53,6 +53,12 @@ class PrimitiveActor implements ChargeableActor {
     this.rig = rig;
     this.object = rig.root;
     this.weaponBaseX = rig.weapon?.rotation.x ?? 0;
+    // 튕겨 나가는 자세(flung-pose.ts)가 이름으로 찾는 관절
+    rig.hips.name = 'spine_01';
+    if (rig.head) rig.head.name = 'Head';
+    if (rig.armL) rig.armL.name = 'upperarm_l';
+    if (rig.armR) rig.armR.name = 'upperarm_r';
+    rig.legs.forEach((leg, i) => { leg.g.name = rig.style === 'beast' ? 'leg_' + i : i ? 'thigh_r' : 'thigh_l'; });
   }
 
   setCharge(ratio: number): void {
