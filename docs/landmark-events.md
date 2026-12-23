@@ -4,12 +4,14 @@
 
 | 주소 | 최초 달성 조건 | 전설 유물 획득 조건 |
 | --- | --- | --- |
-| `cutscenes.html?scene=kingdom` | 인간 성에 피해를 준다 | 성을 무너뜨리면 초대 왕의 왕관 |
+| `cutscenes.html?scene=kingdom` | 인간 성의 결계를 맞힌다 | 성을 무너뜨리면 초대 왕의 왕관 |
 | `cutscenes.html?scene=dragon` | 잠자는 용에 피해를 준다 | 필드 또는 방어전에서 처치하면 용왕의 심장석 |
 | `cutscenes.html?scene=tree` | 세계수의 열매를 떨어뜨린다 | 첫 열매를 얻으면 세계수의 장궁 |
 | `cutscenes.html?scene=bones` | 거인의 유골에 피해를 준다 | 유골을 부수면 태초 거인의 대검 |
 
 세계수는 계속 살아 있다. 열매를 얻을 때마다 합동기 대기시간이 초기화된다. 장궁을 얻은 뒤에는 발사 시 8% 확률로 같은 효과가 일어난다. 초기화된 영웅의 초상화에만 알림이 뜬다. 월드맵의 HP는 각 공격이 시작될 때의 목표 체력이다. 도중에 공격이 약해질 수 있어 출발 시 필요한 공격력과는 다르다.
+
+인간 성은 결계가 덮고 있어 체력을 조금씩 깎을 수 없다. 뚫는 법은 `docs/superpowers/specs/2026-12-23-human-castle-siege-design.md`에 있다.
 
 ## 저장과 플랫폼 연동
 
@@ -19,7 +21,7 @@
 
 | 제안 API 이름 | 조건 |
 | --- | --- |
-| `ACH_ROYAL_RETALIATION` | 인간 성 첫 타격 |
+| `ACH_ROYAL_RETALIATION` | 인간 성의 결계 첫 타격 |
 | `ACH_WAKE_DRAGON` | 용 첫 타격 |
 | `ACH_WORLD_TREE` | 세계수 열매 첫 획득 |
 | `ACH_WAKE_GIANT` | 유골 첫 타격 |

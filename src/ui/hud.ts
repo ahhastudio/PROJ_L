@@ -138,6 +138,10 @@ export interface HudView {
   onTarget?: boolean;
   /** 도감에 아직 못 본 새 유물이 있다 */
   codexNew?: boolean;
+  /** 신수가 함께 나서는가(false면 집에서 쉰다). 고를 일이 없으면 undefined라 단추를 숨긴다. */
+  guardians?: boolean;
+  /** 신수를 쉬게 두어 볼 때다: 단추가 빛난다. */
+  guardiansHint?: boolean;
   hint?: string;
   guardianCut?: number;
   /** 버프 상자의 폭주 버프: 남은 초, 전체 초, 배율 문구. 없으면 숨긴다 */
@@ -160,7 +164,7 @@ export interface HudConfig {
   onTree?: () => void;               // 스킬 아이콘을 눌렀다
   onMap?: () => void;                // 미니맵이나 지도 단추를 눌렀다
   onAutoFire?: () => void;           // 자동 발사 단추를 눌렀다
-  onCodex?: () => void;              // 도감 단추를 눌렀다
+  onCodex?: () => void; onGuardians?: () => void;              // 도감 단추를 눌렀다
   onSlot?: (slot: number) => void;   // 직업 칸(0~3)을 눌렀다
 }
 
@@ -224,6 +228,7 @@ export class Hud {
   private readonly treeIcon: HTMLElement;
   private readonly autoIcon: HTMLElement;
   private readonly codexIcon: HTMLElement;
+  private readonly guardIcon: HTMLElement;
   private readonly runBox: HTMLElement;
   private readonly killsText: HTMLElement;
   private readonly runGoldText: HTMLElement;
@@ -318,6 +323,11 @@ export class Hud {
     bindAria(this.codexIcon, 'Relic codex');
     el('span', 'hud-tree-key', this.codexIcon).textContent = 'C';
     this.codexIcon.addEventListener('click', () => cfg.onCodex?.());
+    this.guardIcon = el('div', 'hud-tree hud-guardbtn', right, journalIcons.guardians);
+    this.guardIcon.setAttribute('role', 'button');
+    bindAria(this.guardIcon, 'Guardians');
+    el('span', 'hud-tree-key', this.guardIcon).textContent = 'G';
+    this.guardIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); cfg.onGuardians?.(); });
     this.runBox = el('div', 'hud-run', right);
     this.killsText = el('span', '', this.runBox);
     this.runGoldText = el('span', 'hud-run-gold', this.runBox);
@@ -388,13 +398,14 @@ export class Hud {
     this.frenzyText = el('small', '', this.frenzy);
     this.proc = el('div', 'hud-relic', right);
     this.proc.setAttribute('role', 'status');
-    for (const button of [this.treeIcon, mapIcon, this.autoIcon, this.codexIcon]) {
+    for (const button of [this.treeIcon, mapIcon, this.autoIcon, this.codexIcon, this.guardIcon]) {
       button.tabIndex = 0;
       button.addEventListener('keydown', event => {
         if (event.key !== 'Enter' || event.repeat) return;
         event.preventDefault();
         if (button === this.treeIcon) cfg.onTree?.();
         else if (button === this.autoIcon) cfg.onAutoFire?.();
+        else if (button === this.guardIcon) cfg.onGuardians?.();
         else button.click();
       });
     }
@@ -507,6 +518,10 @@ export class Hud {
     if (v.autoFire) this.autoIcon.style.setProperty('--reload', Math.round(360 * (v.autoProgress ?? 0)) + 'deg');
     setShown(this.codexIcon, yard && !v.raid);
     this.codexIcon.classList.toggle('glow', v.codexNew === true);
+    setShown(this.guardIcon, yard && !v.raid && v.guardians !== undefined);
+    this.guardIcon.classList.toggle('off', v.guardians === false);
+    this.guardIcon.classList.toggle('glow', v.guardiansHint === true);
+    this.guardIcon.setAttribute('aria-pressed', String(v.guardians === true));
     this.runBox.classList.toggle('yard-tally', yard && !!v.run);
     setShown(this.runBox, v.run !== null);
     if (v.run) {

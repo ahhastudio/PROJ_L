@@ -1,11 +1,11 @@
 import { skillReach } from './techniques';
 import { relicFrom } from './relics';
 import { RelicCombat, relicReach } from './relic-combat';
-import { azureReach, createProjectile, killMonster, shotLife, stepProjectile } from './projectiles';
+import { azureReach, createProjectile, HUMAN_WARD, killMonster, shotLife, stepProjectile } from './projectiles';
 import { WONDER_PREFIX, peacefulAt, isSpecial, toWorld } from './field';
 import { sizedUnion, unionReach } from './union-moves';
 import { findUnion } from './unions';
-import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, RunResult, ShotClass, SimEvent, UnionSpec, WonderId } from './types';
+import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, RunResult, ShotClass, SimEvent, UnionSpec, WardHold, WonderId } from './types';
 
 // 첫 구간을 읽은 뒤에도 더 큰 종류가 이어서 들어올 수 있다.
 function fieldBody(data: GameData): number {
@@ -64,6 +64,7 @@ export class RunSim {
   /** 상자·보스·결계·볼거리·마왕·광산처럼 일반 몬스터가 아닌 대상에서 번 골드. */
   private specialGold = 0;
   private blocked = false;
+  private ward?: WardHold;
   /** 기술이 한 간격에 닿을 수 있는 d 범위 밖 여유: 가장 큰 폭발 반지름 + 가장 큰 몬스터 반지름. */
   private readonly margin: number;
   /** 이 순번보다 앞의 몬스터는 죽었거나 모든 기술 뒤로 margin보다 멀다. */
@@ -92,7 +93,8 @@ export class RunSim {
     this.mineHp = this.mine?.hp ?? 0;
     this.flying = [this.union ? 'union' : stats.main];
     let maxRadius = fieldBody(data);
-    for (const m of monsters) maxRadius = Math.max(maxRadius, m.radius);
+    // 인간 성은 몸보다 결계가 먼저 닿는다
+    for (const m of monsters) maxRadius = Math.max(maxRadius, m.type === 'humanCastle' ? HUMAN_WARD.radius : m.radius);
     const radius = this.union ? unionReach(sizedUnion(this.union, stats.union.size))
       : stats.main === 'mage' ? skillReach('mage', stats) : 0;
     const chain = !this.union && launch.chargeRatio >= 1 ? azureReach(stats) : 0;
@@ -218,6 +220,7 @@ export class RunSim {
     this.relics.streaks(this.stats, out, this.monsters);
     for (const e of out) {
       if (e.type === 'sealBlocked') this.blocked = true;
+      if (e.type === 'wardBlocked') this.ward = { hold: e.hold, ratio: e.ratio };
       if (e.type === 'kill') {
         this.kills++;
         this.gold += e.gold;
@@ -261,7 +264,8 @@ export class RunSim {
         .filter((m) => !m.alive && m.key.startsWith(LANDMARK_PREFIX))
         .map((m) => m.key.slice(LANDMARK_PREFIX.length)),
       wonders,
-      castle: !castle || castle.hp >= castle.maxHp ? undefined : castle.alive ? 'hit' : 'fallen',
+      castle: castle && !castle.alive ? 'fallen' : this.ward && 'hit',
+      ward: this.ward,
     };
   }
 }

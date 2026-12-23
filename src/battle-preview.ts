@@ -1,12 +1,12 @@
 import './ui/ink.css';
 import './ui/battle.css';
-import { Game } from './game';
+import { Game, type PreviewScene } from './game';
 import { preloadAssets } from './render/assets';
 import { preloadProps } from './render/prop-assets';
 import { temporaryStorage } from './save/save';
 import type { ClassId } from './sim/types';
 
-export async function playBattle(kind: 'hire' | 'guardian' | 'attack' | 'ending', cast: ClassId[],
+export async function playBattle(kind: PreviewScene, cast: ClassId[],
                                  canvas: HTMLCanvasElement, ui: HTMLElement, done: () => void, guardians = 5) {
   const [assets] = await Promise.all([preloadAssets(), preloadProps()]);
   await Promise.race([assets.background, new Promise(resolve => setTimeout(resolve, 8000))]);

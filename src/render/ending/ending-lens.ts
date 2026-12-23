@@ -40,9 +40,9 @@ export class EndingLens {
   private readonly v = new T.Vector3();
   private readonly lines: T.Mesh<T.BufferGeometry, T.ShaderMaterial>;
 
-  constructor(private readonly stage: Stage) {
+  constructor(private readonly stage: Stage, dyes: readonly T.Color[] = GUARDIAN_DYES) {
     this.lines = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({
-      uniforms: { uAspect: this.aspect, uAim: { value: this.aim }, uSpeed: { value: 0 }, uTime: { value: 0 }, uDyes: { value: GUARDIAN_DYES } },
+      uniforms: { uAspect: this.aspect, uAim: { value: this.aim }, uSpeed: { value: 0 }, uTime: { value: 0 }, uDyes: { value: dyes } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: LINE_FRAG,
       depthTest: false, depthWrite: false, transparent: true, toneMapped: false,
     }));
@@ -54,12 +54,12 @@ export class EndingLens {
   }
 
   /** t: 엔딩의 시각, tip: 광선 끝(장면 좌표). 카메라를 다 놓은 뒤에 부른다. */
-  at(t: number, tip: T.Vector3): void {
+  at(t: number, tip: T.Vector3, speed = endingSpeed(t)): void {
     const l = this.lines.material.uniforms, cam = this.stage.camera;
     cam.updateMatrixWorld();
     this.v.copy(tip).project(cam);
     if (this.v.z < 1) this.aim.set(T.MathUtils.clamp(.5 + this.v.x * .5, -.2, 1.2), T.MathUtils.clamp(.5 + this.v.y * .5, -.2, 1.2));
-    l.uSpeed.value = endingSpeed(t); l.uTime.value = t;
+    l.uSpeed.value = speed; l.uTime.value = t;
     this.lines.visible = l.uSpeed.value > .01;
   }
 

@@ -121,7 +121,7 @@ describe('RunSim', () => {
   it('a shot due south from the north edge flies to roadLength + yardRadius, distance capped at roadLength', () => {
     const stats = withActive(['sword'], { sword: { power: 1e12, halfWidth: 2.5, keep: 0 } });
     const launch = { ...FULL, oy: b.yardRadius, bearing: Math.PI };
-    const { sim, events } = play(stats, road(1, Math.PI, 0, b.yardRadius), launch);
+    const { sim, events } = play(stats, corridorMonsters(1, 0, b.yardRadius, Math.PI, data, { ...newProgress(), castleFallen: true }), launch);
     const end = events.find((e) => e.type === 'projEnd');
     expect(maxShotDistance(b)).toBe(b.roadLength + b.yardRadius);
     expect(end && end.type === 'projEnd' && end.d).toBeGreaterThanOrEqual(maxShotDistance(b));
@@ -132,7 +132,7 @@ describe('RunSim', () => {
   it('due south misses the demon lord and ends at the road length', () => {
     const stats = withActive(['sword'], { sword: { power: 1e12, halfWidth: 2.5, keep: 0 } });
     const launch = { ...FULL, bearing: Math.PI };
-    const { sim } = play(stats, road(1, Math.PI), launch);
+    const { sim } = play(stats, corridorMonsters(1, 0, 0, Math.PI, data, { ...newProgress(), castleFallen: true }), launch);
     const r = sim.result();
     expect(r.demonLordKilled).toBe(false);
     expect(r.distance).toBe(b.roadLength);

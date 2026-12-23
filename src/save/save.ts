@@ -199,6 +199,7 @@ function parse(raw: string, data: GameData): Progress {
     // 예전 저장: 습격을 이긴 적이 있으면 치른 것으로 본다
     raidSeen: cleanBool(o.raidSeen) || (typeof o.raidsCleared === 'number' && o.raidsCleared > 0),
     autoFireOff: cleanBool(o.autoFireOff),
+    guardiansRest: cleanBool(o.guardiansRest) && !cleanBool(o.castleFallen),
     fog: cleanFog(o.fog),
     raidLayouts: cleanLayouts(o.raidLayouts),
     regionsCleared: Array.isArray(o.regionsCleared) ? regionsOf(data).map((r) => r.id).filter((id) => (o.regionsCleared as unknown[]).includes(id)) : [],

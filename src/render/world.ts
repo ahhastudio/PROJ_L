@@ -10,6 +10,7 @@ import { raidLandscape } from './raid-terrain';
 import { Atmosphere } from './atmosphere';
 import type { FlightLane } from './camera';
 import { buildGround, buildRoad } from './ground';
+import { makeVeil } from './ending/castle-ward';
 import { humanCastle } from './human-castle';
 import { LandmarkMarkers } from './landmarks';
 import { castle } from './models';
@@ -44,6 +45,11 @@ export class World {
   private readonly castle: Ruin;
   readonly demonCastle: THREE.Object3D;
   private readonly human: Ruin;
+  readonly humanCastle: THREE.Object3D;
+  /** 인간 성을 덮은 결계의 막(맞은 때)과, 결계가 깨졌는가 */
+  private readonly veil = makeVeil();
+  private veilHit = -1e3;
+  veilDown = false;
   /** 마왕성이 무너진 정도(0 서 있음 .. 1 다 무너짐). */
   get castleCollapse(): number { return this.castle.k; }
   /** 인간 성이 무너진 정도. */
@@ -83,6 +89,12 @@ export class World {
     h.rotation.y = Math.PI;
     stage.origin.add(h);
     this.human = new Ruin(h);
+    this.humanCastle = h;
+    const veil = new THREE.Group();
+    veil.add(this.veil);
+    stage.place(veil, 0, -data.zones.humanCastleAt);
+    veil.rotation.y = Math.PI;
+    stage.origin.add(veil);
     this.moat = this.buildMoat();
     this.update(0, 0);
   }
@@ -119,6 +131,7 @@ export class World {
     this.props.update(focusX, focusY);
     this.wards.update(t);
     this.wonders.update(t);
+    this.updateVeil(t, focusX, focusY);
     const pulse = 0.85 + Math.sin(t * 3) * 0.15;
     this.props.setGlow(pulse);
     this.vista.setGlow(pulse);
@@ -129,6 +142,21 @@ export class World {
   }
 
   fadeWard(distance: number, fade: number): void { this.wards.fadeRing(distance, fade); }
+
+  /** 멀리서는 보이지 않다가 다가갈수록 드러난다. */
+  private updateVeil(t: number, focusX: number, focusY: number): void {
+    const u = this.veil.material.uniforms, far = Math.hypot(focusX, focusY + this.data.zones.humanCastleAt);
+    u.uFade.value = 1 - THREE.MathUtils.smoothstep(far, 900, 2300);
+    u.uHit.value = Math.min(9, t - this.veilHit);
+    this.veil.visible = !this.veilDown && this.human.k === 0 && u.uFade.value > 0;
+  }
+
+  /** 인간 성의 결계가 (wx, wy)에서 높이 h로 맞았다. */
+  hitVeil(wx: number, wy: number, h: number): void {
+    this.veilHit = performance.now() / 1000;
+    // 성은 돌아서 있으므로 성에서 본 오른쪽은 sim의 왼쪽이다
+    this.veil.worldToLocal((this.veil.material.uniforms.uAt.value as THREE.Vector3).set(wx - this.stage.focusX, h, this.stage.focusY - wy)).normalize();
+  }
 
   /** 마왕성이 무너진다(t 0 → 1). */
   setCastleCollapse(t: number): void { this.castle.set(t); }
