@@ -104,13 +104,13 @@ export class DragonHit {
     origin.add(this.group);
   }
 
-  /** way: 튀어 나갈 쪽(공격이 온 쪽). force: 약한 한 발 .4 … 풀차지 1 … 마지막 일격 1.5. chased: 카메라가 공격을 따라와 바로 곁에 있다(물러날 때까지 연기를 참는다) */
-  strike(at: THREE.Vector3, span: number, way: THREE.Vector3, colors: FxColors, force: number, chased: boolean): void {
+  /** way: 튀어 나갈 쪽(공격이 온 쪽). force: 약한 한 발 .4 … 풀차지 1 … 마지막 일격 1.5. chased: 카메라가 공격을 따라와 바로 곁에 있다(물러날 때까지 연기를 참는다). clear: 합동기의 폭발을 코앞에서 찍는다(화면을 가리는 연기를 내지 않는다) */
+  strike(at: THREE.Vector3, span: number, way: THREE.Vector3, colors: FxColors, force: number, chased: boolean, clear = false): void {
     // 약한 공격이 방금 터진 큰 폭발을 지우지 않는다
     if (this.age < .3 && force < this.force) return;
     this.group.position.copy(at);
     this.way.copy(way);
-    this.span = span; this.force = force; this.age = 0; this.late = chased ? .34 : .05; this.seed = (this.seed + .618034) % 1;
+    this.span = span; this.force = force; this.age = 0; this.late = clear ? Infinity : chased ? .34 : .05; this.seed = (this.seed + .618034) % 1;
     const u = this.flash.material.uniforms;
     u.uHot.value.setHex(colors.hot); u.uWarm.value.setHex(colors.warm); u.uDeep.value.setHex(colors.deep); u.uInk.value.setHex(colors.ink);
     u.uSeed.value = this.seed;
