@@ -20,13 +20,13 @@ export class CombatLight {
   private width = 1;
   private requested = false;
 
-  track(group: THREE.Group, source: THREE.Object3D, cls: ShotClass, width: number, color?: number): void {
+  track(group: THREE.Group, source: THREE.Object3D, cls: ShotClass, width: number, color?: number, strength = 1): void {
     if (this.parent !== group || !this.release || !this.source) this.age = 0;
     this.parent = group;
     this.source = source;
     this.gradual = cls === 'sword' || cls === 'archer' || cls === 'mage';
     this.width = width;
-    this.tint.setHex(color ?? colors[cls], THREE.LinearSRGBColorSpace);
+    this.tint.setHex(color ?? colors[cls], THREE.LinearSRGBColorSpace).multiplyScalar(strength);
     this.requested = true;
   }
 

@@ -570,6 +570,7 @@ export class Game {
       this.sounds.impact(kind, x - this.rig.focusX, y - this.rig.focusY, this.viewBearing);
     };
     this.spectacle = new SpectacleView(this.stage, this.rig, this.party, b.spectacle);
+    this.spectacle.lineColor = () => this.effects.lineColor();
     this.cinema = new UnionCinema(this.stage, this.rig, this.party, b.spectacle);
     // 폭발의 첫 박자는 명중 소리(unionStrike)가 맡고, 뒤따르는 박자마다 하나씩 더 터진다. 3인은 갈수록 낮고 크게 울린다
     this.cinema.onBlast = (count, beat) => {

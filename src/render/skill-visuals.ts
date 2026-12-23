@@ -220,10 +220,10 @@ export function arrowStroke(v: ProjVisual, p: Projectile, speed: number, chase: 
     mark[i].set(k > 0 && index + 1 - i > 0 ? back * b.pace : 9, k);
   }
   // 범위 노드를 찍을수록 굵어지고 불꽃도 커진다. 멀리서 쫓을 때는 가늘어 보이지 않게 거리만큼 키운다
-  const reach = v.grew?.reach ?? 0;
+  const reach = v.grew?.reach ?? 0, calm = v.fusion?.calm ?? 0;
   b.bends.uLong.value = long / s;
-  b.bends.uWide.value = Math.max(.16 + .1 * span, chase ? (.0045 + .016 * reach) * c.back : 0) / s;
-  b.bends.uSplash.value = Math.max(.8 + .75 * span, chase ? (.025 + .09 * reach) * c.back : 0) / s;
+  b.bends.uWide.value = Math.max(.16 + .1 * span, chase ? (.0045 + .016 * reach) * c.back : 0) * (1 - .45 * calm) / s;
+  b.bends.uSplash.value = Math.max(.8 + .75 * span, chase ? (.025 + .09 * reach) * c.back : 0) * (1 - .6 * calm) / s;
   return lane + x - p.x;
 }
 

@@ -460,7 +460,8 @@ export class Effects {
           const boss = m.blocksRoad || HUGE.has(m.type) || m.key.startsWith(LANDMARK_KEY);
           // 큰 처치: 잠깐 멈추고(빨리 감기 중에는 멈추지 않는다; 상한은 HitStop이 지킨다) 화면이 울린다. 단계 0은 모두 0
           if (!this.quiet) this.sink?.hitStop(boss ? d.bossHitStop : d.hitStop);
-          this.sink?.flash(d.flash * (boss ? 1 : 0.55));
+          // 신수가 뛰어드는 순간을 흰 화면이 덮지 않게 한다
+          this.sink?.flash(d.flash * (boss ? 1 : 0.55) * (this.awaiting() ? .2 : 1));
           this.camera.shake(d.shake * (boss ? 1.5 : 1));
         }
         if (this.shardBudget <= 0 && this.popBudget <= 0) return;
@@ -725,11 +726,12 @@ export class Effects {
       }
       this.stage.place(v.group, w.wx + ox, w.wy + oy, Math.max(0, v.height + this.trailLift + oh), p.bearing + (v.yaw ?? 0));
       if (this.tracking && !focused) {
-        const radius = p.cls === 'sword' ? Math.max(4, v.group.scale.x) : (p.cls === 'archer' ? 5 : 3.4) * v.group.scale.x;
-        this.stage.combatLight.track(this.stage.origin, v.group, p.cls, radius, v.fusion?.trailColor);
+        // 신수를 기다리는 화살은 둘레도 물들이지 않는다: 초록 빛이 청룡의 파랑을 덮는다
+        const calm = v.fusion?.calm ?? 0, radius = p.cls === 'sword' ? Math.max(4, v.group.scale.x) : (p.cls === 'archer' ? 5 : 3.4) * v.group.scale.x;
+        this.stage.combatLight.track(this.stage.origin, v.group, p.cls, radius, v.fusion?.trailColor, 1 - .45 * calm);
         if (this.clock - this.trailAt >= .024 && p.d > 2 && energy > .15 && !p.extra && !this.solo.active) {
           const width = p.cls === 'sword' ? v.group.scale.x : v.group.scale.x * 1.3;
-          this.wake.trail(p.cls, v.group.position, p.bearing, width, v.fusion?.trailColor, this.zeal(p.cls));
+          this.wake.trail(p.cls, v.group.position, p.bearing, width, v.fusion?.trailColor, this.zeal(p.cls) * (1 - .8 * calm));
           this.trailAt = this.clock;
         }
         focused = true;
@@ -1052,6 +1054,18 @@ export class Effects {
   }
 
   // ── 날아가는 모양 ──────────────────────────────────────────────
+
+  /** 지금 쫓아가는 기술이 화면 가장자리의 속도선에 주는 색. 없으면 앞장선 용사의 색. */
+  lineColor(): number | undefined {
+    if (this.tracking) for (const v of this.visuals.values()) if (v.fusion?.lineColor !== undefined) return v.fusion.lineColor;
+    return undefined;
+  }
+
+  /** 눌러 둔 기술이 아직 신수를 기다리는 중인가. */
+  private awaiting(): boolean {
+    for (const v of this.visuals.values()) if (v.fusion && v.fusion.calm > 0) return true;
+    return false;
+  }
 
   /** 신수가 공격에 뛰어들어 합쳐진 순간. */
   onJoin?: () => void;
