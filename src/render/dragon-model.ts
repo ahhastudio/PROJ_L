@@ -84,6 +84,7 @@ export class DragonModel {
   private readonly parts = new Map<string, THREE.Object3D>();
   private readonly bones = new Map<string, THREE.Object3D>();
   private readonly idle = new THREE.Object3D();
+  private readonly skins: THREE.MeshToonMaterial[] = [];
 
   constructor() {
     const rig = bakedDragon();
@@ -98,6 +99,7 @@ export class DragonModel {
       if (DETAILED && !ink) mat.defines = { ...mat.defines, ...(name === 'hide' || name === 'jaw' ? { INK_WYRM: 1 } : name === 'film' ? { INK_WEB: 1 } : {}) };
       mat.onBeforeCompile = shader => clearAir(shader, this.haze);
       m.material = mat;
+      if (mat instanceof THREE.MeshToonMaterial) this.skins.push(mat);
       if (ink || name === 'shut') continue;
       addOutline(m, name === 'trim' || name === 'limb' ? .014 : .02);
       const line = m.children.at(-1) as THREE.Mesh, shared = line.material as THREE.Material, own = shared.clone();
@@ -115,6 +117,9 @@ export class DragonModel {
   }
 
   private bone(name: string): THREE.Object3D { return this.bones.get(name) ?? this.idle; }
+
+  /** 맞은 순간 온몸이 하얗게 번쩍인다. k: 0 … 1 */
+  flash(k: number): void { for (const m of this.skins) m.emissive.setRGB(k, k * .94, k * .84); }
 
   pose(p: DragonPose): void {
     const a = p.beat * 2 * Math.PI, up = p.upright, wave = Math.sin(a), c = p.curl, breath = c * Math.sin(p.t * 1.3);

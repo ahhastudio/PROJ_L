@@ -105,6 +105,13 @@ export function applyRunResult(
   return { bestBonus, newBest, regions: clears.cleared, regionBonus };
 }
 
+/** 마당 동료의 공격이 날아오는 용에게 낸 상처. 쓰러뜨렸으면 용사가 잡은 것과 같다. */
+export function woundDragon(p: Progress, loss: number, fell: boolean): void {
+  if (!p.dragon || loss <= 0) return;
+  if (fell) { finishWonder(p, 'dragon'); delete p.dragon; }
+  else p.dragon.hp = Math.max(.01, p.dragon.hp - loss);
+}
+
 function finishWonder(p: Progress, id: WonderId): void {
   if (!p.wondersDone.includes(id)) p.wondersDone.push(id);
 }

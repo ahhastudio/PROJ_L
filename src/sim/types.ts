@@ -71,7 +71,8 @@ export interface Balance {
   /** 화가 나서 쳐들어오는 무리 */
   foes: Record<FoeId, FoeDef>;
   /** 깨어난 용. seconds: 집까지 날아오는 초, hover: 집 앞에서 멈추는 거리(m), radius: 맞는 반지름(가까이, 둥지에서) */
-  dragon: { seconds: number; hover: number; radius: [number, number] };
+  /** ally: 마당 동료의 공격이 날아오는 용에게 주는 피해의 몫 */
+  dragon: { seconds: number; hover: number; radius: [number, number]; ally: number };
   raid: { interval: { baseSeconds: number; growAfter: number; stepSeconds: number; maxSeconds: number };
     /** 습격 예고: 글자가 뜨는 남은 초, 빨갛게 커지는 남은 초 */
     notice: { soon: number; now: number };
@@ -347,6 +348,8 @@ export interface Monster {
   /** 큰 습격: 맵에 자리가 없어 바깥에서 들어갈 차례를 기다린다(맞지 않고 그리지 않는다) */
   queued?: boolean;
   visitor?: true;
+  /** 깨어나 날아오는 용: 짧게 쏜 공격과 자동 발사도 맞는다(자는 용은 풀차지와 합동기만 깨운다) */
+  awake?: true;
   worldId?: number;
   population?: import('./population').Population;
   /** 습격의 우두머리: 날아와서 막히지 않고, 마당에 닿으면 바로 끝이다 */

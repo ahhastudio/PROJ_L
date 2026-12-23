@@ -4,7 +4,7 @@ import { GAME_DATA as data } from '../../src/sim/data';
 import { dragonArrived, dragonAt, tickDragon } from '../../src/sim/dragon';
 import { corridorMonsters, toLocal } from '../../src/sim/field';
 import { landmarkAchievements } from '../../src/sim/landmark-events';
-import { applyDragonFire, applyRunResult, newProgress, raidReady, tickRaid } from '../../src/sim/progress';
+import { applyDragonFire, applyRunResult, newProgress, raidReady, tickRaid, woundDragon } from '../../src/sim/progress';
 import { Rng } from '../../src/sim/rng';
 import { RunSim } from '../../src/sim/run';
 import { computeStats } from '../../src/sim/stats';
@@ -15,10 +15,10 @@ const lair = data.wonders.find(w => w.id === 'dragon')!, bearing = Math.atan2(la
 const { seconds, hover } = data.balance.dragon;
 
 /** 용만 남긴 들판에 직접 쏜다. fly: 판이 도는 동안에도 용이 날아온다 */
-function shoot(p: Progress, power: number, { ox = 0, oy = 0, fly = false } = {}) {
+function shoot(p: Progress, power: number, { ox = 0, oy = 0, fly = false, chargeRatio = 1, auto = false } = {}) {
   const base = computeStats(p, data), stats: PartyStats = { ...base, sword: { ...base.sword, power } };
   const only = corridorMonsters(3, ox, oy, bearing, data, p).filter(m => m.key === 'wonder:dragon');
-  const sim = new RunSim(NO_BONUS_DATA, stats, only, { ox, oy, bearing, chargeRatio: 1, pitch: 0 });
+  const sim = new RunSim(NO_BONUS_DATA, stats, only, { ox, oy, bearing, chargeRatio, auto, pitch: 0 });
   while (!sim.finished) {
     sim.step(1 / 60);
     if (!fly || !p.dragon) continue;
@@ -79,10 +79,51 @@ describe('깨어난 용', () => {
     const m = corridorMonsters(3, 0, 0, bearing, data, p).filter(x => x.key === 'wonder:dragon');
     expect(m[0].hp).toBeCloseTo(m[0].maxHp / 2, 3);
     expect(toLocal(m[0].wx, m[0].wy, 0, 0, bearing).d).toBeCloseTo(spot.r, 6);
+    m[0].x = 400;   // 옆으로 비켜 지나간다
     const sim = new RunSim(NO_BONUS_DATA, base, m, { ox: 0, oy: 0, bearing, chargeRatio: .5, pitch: 0 });
     while (!sim.finished) sim.step(1 / 60);
     applyRunResult(p, sim.result(), data);
     expect(p.dragon).toEqual({ t: 20, hp: .5 });
+  });
+
+  it('자는 용은 풀차지만 깨우지만, 날아오는 용은 짧게 쏜 공격과 자동 발사로도 잡을 수 있다', () => {
+    const p = newProgress();
+    for (const o of [{ chargeRatio: .3 }, { auto: true }]) expect(shoot(p, full() * 9, o).wonders?.dragon).toBeUndefined();
+    p.dragon = { t: 20, hp: 1 };
+    let shots = 0;
+    while (p.dragon && shots++ < 60) applyRunResult(p, shoot(p, full() * .1, { fly: true, chargeRatio: .3, auto: shots % 2 === 0 }), data);
+    expect(p.dragon).toBeUndefined();
+    expect(p.wondersDone).toEqual(['dragon']);
+    expect(shots).toBeGreaterThan(2);
+  });
+
+  it('함께 날던 공격들의 상처가 바로 합쳐지고, 동료는 제 몫만큼만 돕는다', () => {
+    const flight = { t: 20, hp: 1 }, spot = dragonAt(flight, data), launch = { ox: 0, oy: 0, bearing, chargeRatio: 1, pitch: 0 };
+    const shot = (share = 1) => {
+      const base = computeStats(newProgress(), data), stats: PartyStats = { ...base, sword: { ...base.sword, power: full() * .3 } };
+      const sim = new RunSim(NO_BONUS_DATA, stats, corridorMonsters(3, 0, 0, bearing, data, { ...newProgress(), dragon: { ...flight } }).filter(m => m.key === 'wonder:dragon'), launch);
+      if (share < 1) sim.softenOnDragon(share);
+      return sim;
+    };
+    const run = (sim: RunSim) => { while (!sim.finished) sim.step(1 / 60); return sim.dragonDamage; };
+    const alone = run(shot()), helper = run(shot(data.balance.dragon.ally));
+    expect(alone).toBeGreaterThan(.25);
+    expect(helper).toBeCloseTo(alone * data.balance.dragon.ally, 3);
+    // 먼저 닿은 공격들이 거의 다 깎아 두면 뒤따르던 공격이 끝낸다
+    const last = shot();
+    last.carryDragon(spot, alone * .5);
+    run(last);
+    expect(last.dragonFell).toBe(true);
+    expect(last.dragonDamage).toBeCloseTo(alone * .5, 3);
+    // 이미 쓰러졌으면 지나간다
+    const late = shot();
+    late.carryDragon(null);
+    expect([run(late), late.dragonFell, late.result().wonders?.dragon]).toEqual([0, false, undefined]);
+    const p: Progress = { ...newProgress(), dragon: { t: 20, hp: .5 } };
+    woundDragon(p, .2, false);
+    expect(p.dragon!.hp).toBeCloseTo(.3, 6);
+    woundDragon(p, .3, true);
+    expect([p.dragon, p.wondersDone]).toEqual([undefined, ['dragon']]);
   });
 
   it('다가오는 용과 날아가는 기술은 서로 지나치지 않는다', () => {

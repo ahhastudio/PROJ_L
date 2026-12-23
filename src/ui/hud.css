@@ -438,7 +438,9 @@ body .fighting .hud-slot.main { box-shadow:0 0 0 2px #ffdc52,0 0 0 4px var(--ink
 .hud-dragon-face svg { overflow: visible; stroke: #1d1420; stroke-width: 2.4px; paint-order: stroke; stroke-linejoin: round; }
 .hud-dragon b { font-weight: 900; font-size: 16px; overflow: hidden; text-overflow: ellipsis; }
 .hud-dragon em { font-style: normal; font-weight: 900; font-size: 16px; font-variant-numeric: tabular-nums; color: #ffe08a; }
-.hud-dragon-life { height: 12px; border: 2px solid #1d1420; border-radius: 6px; background: linear-gradient(90deg, #ff9a2c, #ffd84a) 0 / var(--life) 100% no-repeat #3d0f14; box-sizing: border-box; transition: background-size .35s ease-out; }
+.hud-dragon-life { position: relative; overflow: hidden; height: 12px; border: 2px solid #1d1420; border-radius: 6px; background: #3d0f14; box-sizing: border-box; }
+.hud-dragon-life::before, .hud-dragon-life::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--life); background: #fff3d6; transition: width .4s ease-out .22s; }
+.hud-dragon-life::after { background: linear-gradient(90deg, #ff9a2c, #ffd84a); transition: width .08s; }
 .hud-dragon.near { background: #c21a10; }
 .hud-dragon-lock {
   position: absolute; top: calc(max(8px, env(safe-area-inset-top)) + 4px); left: 50%; transform: translateX(-50%); padding: 3px 14px; white-space: nowrap;
@@ -447,6 +449,8 @@ body .fighting .hud-slot.main { box-shadow:0 0 0 2px #ffdc52,0 0 0 4px var(--ink
 .hud:has(.hud-team:not(.hud-off)) .hud-dragon-lock { top: calc(max(8px, env(safe-area-inset-top)) + 72px); }
 @media (prefers-reduced-motion: no-preference) { .hud-dragon.near { animation: hud-dragon-near .6s ease-in-out infinite alternate; } }
 @keyframes hud-dragon-near { to { transform: scale(1.06); } }
+@media (prefers-reduced-motion: no-preference) { .hud-dragon.hit .hud-dragon-face, .hud-dragon.hit .hud-dragon-life { animation: hud-dragon-hit .3s ease-out; } }
+@keyframes hud-dragon-hit { 0% { translate: 5px -2px; filter: brightness(2.4); } 35% { translate: -4px 1px; } 70% { translate: 2px 0; } }
 
 /* ---- 미니맵 아래: 다음 습격 예고. 평소엔 고블린이 깃발을 들고 집으로 달려오고, 1분 전부터 글자가 붙는다 ---- */
 .hud { --map-top: max(6px, env(safe-area-inset-top)); }

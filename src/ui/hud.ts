@@ -256,6 +256,7 @@ export class Hud {
   private readonly dragonPlate: HTMLElement;
   private readonly dragonLeft: HTMLElement;
   private readonly dragonLock: HTMLElement;
+  private dragonHp = 1;
   private readonly raidFlag: HTMLElement;
   private readonly raidFlagText: HTMLElement;
   private readonly frenzy: HTMLElement;
@@ -297,7 +298,7 @@ export class Hud {
     this.dragonLeft = el('em', '', this.dragonPlate);
     el('i', 'hud-dragon-life', this.dragonPlate);
     this.dragonLock = el('div', 'hud-dragon-lock hud-off', this.root);
-    bindText(this.dragonLock, 'Locked on! Fully charge and fire!');
+    bindText(this.dragonLock, 'Locked on! Keep firing!');
 
     // 상단: 거리 바
     this.top = el('div', 'hud-top', this.root);
@@ -471,6 +472,9 @@ export class Hud {
     if (wyrm) {
       const life = (Math.max(.02, wyrm.hp) * 100).toFixed(1) + '%';
       if (this.dragonPlate.style.getPropertyValue('--life') !== life) this.dragonPlate.style.setProperty('--life', life);
+      // 상처가 날 때마다 판이 움찔한다
+      if (wyrm.hp < this.dragonHp - .002) { this.dragonPlate.classList.remove('hit'); void this.dragonPlate.offsetWidth; this.dragonPlate.classList.add('hit'); }
+      this.dragonHp = wyrm.hp;
       this.dragonPlate.classList.toggle('near', wyrm.left < 15);
       setText(this.dragonLeft, `${formatDistance(wyrm.distance)} · ${Math.ceil(wyrm.left)}s`);
     }

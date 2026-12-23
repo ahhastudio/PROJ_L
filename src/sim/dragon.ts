@@ -28,5 +28,5 @@ export function dragonArrived(p: { dragon?: DragonFlight }, data: GameData): boo
 /** 둥지에 있던 용을 날아오는 자리와 남은 체력으로 옮긴다. */
 export function airborne(m: Monster, flight: DragonFlight, data: GameData): Monster {
   const { wx, wy, radius } = dragonAt(flight, data);
-  return Object.assign(m, { wx, wy, radius, hp: m.maxHp * flight.hp });
+  return Object.assign(m, { wx, wy, radius, hp: m.maxHp * flight.hp, awake: true as const });
 }
