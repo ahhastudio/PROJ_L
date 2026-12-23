@@ -1,13 +1,44 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
 import { Rng } from '../../src/sim/rng';
-import { applyRaidResult, applyRunResult, newProgress, raidReady, tickCleanup, tickRaid } from '../../src/sim/progress';
+import { applyRaidResult, applyRunResult, newProgress, raidNotice, raidReady, tickCleanup, tickRaid } from '../../src/sim/progress';
 import type { ClassId, RunResult } from '../../src/sim/types';
 
 const data = GAME_DATA;
 const run = (distance: number, over: Partial<RunResult> = {}): RunResult =>
   ({ distance, kills: 0, gold: 0, demonLordKilled: false, landmarksKilled: [], ...over });
 const ALL: ClassId[] = ['sword', 'archer', 'mage', 'priest'];
+
+describe('습격 예고', () => {
+  const at = (elapsed: number) => { const p = newProgress(); tickRaid(p, elapsed, data); return raidNotice(p, data); };
+  it('1분 전까지 조용하고, 1분·10초에 단계가 오르고, 시간이 되면 온다고 알린다', () => {
+    expect(at(0)).toEqual({ state: 'calm', left: 600, fill: 0 });
+    expect(at(300)).toMatchObject({ state: 'calm', fill: .5 });
+    expect(at(539.9).state).toBe('calm');
+    expect(at(540)).toMatchObject({ state: 'soon', left: 60 });
+    expect(at(589.9).state).toBe('soon');
+    expect(at(590)).toMatchObject({ state: 'now', left: 10 });
+    expect(at(600)).toEqual({ state: 'due', left: 0, fill: 1 });
+  });
+  it('집을 치우는 중이면 0초에 멈춘 것처럼 보이지 않게 따로 알리고, 다 치우면 온다', () => {
+    const p = newProgress();
+    tickRaid(p, 599, data);
+    applyRaidResult(p, false, 0, ALL, data, new Rng(1), 'knights');
+    expect(raidNotice(p, data).state).toBe('now');
+    tickRaid(p, 1, data);
+    expect(raidNotice(p, data).state).toBe('cleaning');
+    tickCleanup(p, data.balance.cleanupSeconds);
+    expect(raidNotice(p, data).state).toBe('due');
+  });
+  it('보복 습격은 예고에 드러나지 않고, 늘어난 간격을 따른다', () => {
+    const p = newProgress();
+    tickRaid(p, 100, data);
+    const before = raidNotice(p, data);
+    p.foePending = 'dragon';
+    expect(raidNotice(p, data)).toEqual(before);
+    expect(raidNotice({ ...newProgress(), raidsCleared: 7 }, data).left).toBe(1200);
+  });
+});
 
 describe('시간제 습격 시계', () => {
   it('거리와 발사 횟수에 상관없이 10분에 첫 습격을 한 번만 예약한다', () => {

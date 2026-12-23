@@ -117,8 +117,23 @@ export function tickRaid(p: Progress, dt: number, data: GameData): void {
   if (p.raidElapsed + 1e-8 >= delay) p.raidPending = true;
 }
 
+const cleaningUp = (p: Progress): boolean => p.cleanup.remaining > 0 && p.cleanup.classes.length > 0;
+
 export function raidReady(p: Progress): boolean {
-  return p.foePending !== null || (p.raidPending && (p.cleanup.remaining <= 0 || p.cleanup.classes.length === 0));
+  return p.foePending !== null || (p.raidPending && !cleaningUp(p));
+}
+
+export type RaidNoticeState = 'calm' | 'soon' | 'now' | 'due' | 'cleaning';
+/** 마당의 습격 예고: 남은 초와 게이지 0..1. */
+export interface RaidNotice { state: RaidNoticeState; left: number; fill: number }
+
+/** 시간제 습격만 예고한다. 용·성·불가사의의 보복(foePending)은 놀라게 두려고 여기에 넣지 않는다. */
+export function raidNotice(p: Progress, data: GameData): RaidNotice {
+  if (p.raidPending) return { state: cleaningUp(p) ? 'cleaning' : 'due', left: 0, fill: 1 };
+  const delay = raidInterval(p.raidsCleared, data);
+  const left = Math.max(0, delay - p.raidElapsed);
+  const { soon, now } = data.balance.raid.notice;
+  return { state: left <= now ? 'now' : left <= soon ? 'soon' : 'calm', left, fill: Math.min(1, p.raidElapsed / delay) };
 }
 
 /** 습격 결과 반영(foe: 화가 나서 온 무리면 습격 횟수에 세지 않는다. 습격에서 쓰러진 용은 둥지로 돌아가며 유물은 들판에서만 얻는다). 실패하면 동료(주인공이 아닌 해금 직업) 중 일부가 집 정리에 불려가고, 그 직업들을 돌려준다. */

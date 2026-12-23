@@ -813,5 +813,9 @@
   "A gift is flying in! Shoot it out of the sky!": "Um presente vem voando! Acerte-o no ar!",
   "The gift has landed. Shoot it open!": "O presente pousou. Abra-o com um tiro!",
   "SKY SHOT!": "TIRO NO CÉU!",
-  "Gift opened!": "Presente aberto!"
+  "Gift opened!": "Presente aberto!",
+  "RAID IN {0}": "ATAQUE EM {0}",
+  "RAID INCOMING!": "O ATAQUE CHEGOU!",
+  "CLEANING UP": "ARRUMANDO",
+  "Next raid": "Próximo ataque"
 }

@@ -427,3 +427,48 @@ body .fighting .hud-slot.main { box-shadow:0 0 0 2px #ffdc52,0 0 0 4px var(--ink
 .hud-cheer .hud-burst-label { font-size: 20px; }
 .hud-cheer.big .hud-burst-gold { font-size: 92px; }
 .hud-cheer.big { animation-duration: .5s; }
+
+/* ---- 미니맵 아래: 다음 습격 예고. 평소엔 고블린이 깃발을 들고 집으로 달려오고, 1분 전부터 글자가 붙는다 ---- */
+.hud { --map-top: max(6px, env(safe-area-inset-top)); }
+@media (orientation: portrait) and (max-width: 700px) { .hud { --map-top: var(--corner-top); } }
+.hud-raid-flag {
+  position: absolute; top: calc(var(--map-top) + var(--map) + 8px); left: max(12px, env(safe-area-inset-left));
+  display: flex; align-items: center; gap: 6px; transform-origin: 0 0; white-space: nowrap;
+}
+.hud-raid-road { --run: .34s; position: relative; width: 176px; height: 53px; }
+.hud-raid-road::before {
+  content: ''; position: absolute; left: 0; right: 14px; bottom: 1px; height: 9px; border: 3px solid #1d1420; border-radius: 6px;
+  background: linear-gradient(90deg, #f2a23c 0 var(--fill), #cdb98c var(--fill)); box-shadow: 1px 2px 0 rgba(29, 20, 32, .6); box-sizing: border-box;
+}
+.hud-raid-runner { position: absolute; bottom: 4px; left: calc((100% - 76px) * var(--at)); width: 52px; height: 48px; will-change: transform; }
+.hud-raid-runner svg { overflow: visible; }
+.hud-raid-flag[data-state=calm] .hud-raid-runner { filter: drop-shadow(0 0 1px #fff6e0) drop-shadow(0 0 1px #fff6e0); }
+.hud-raid-home { position: absolute; right: 0; bottom: 0; width: 26px; height: 26px; color: #fff0c9; }
+.hud-raid-home svg { overflow: visible; stroke: #1d1420; stroke-width: 3px; paint-order: stroke; stroke-linejoin: round; }
+.hud-goblin-b { opacity: 0; }
+.hud-raid-flag b { display: none; font-weight: 900; font-size: 17px; letter-spacing: .03em; font-variant-numeric: tabular-nums; color: #fff6e0; }
+.hud-raid-flag:not([data-state=calm]) { padding: 3px 12px 3px 6px; border: 3px solid #1d1420; border-radius: 10px; background: #8a3a2c; box-shadow: 2px 3px 0 rgba(29, 20, 32, .7); text-shadow: 0 2px 0 #1d1420; }
+.hud-raid-flag:not([data-state=calm]) .hud-raid-road { width: 41px; height: 38px; }
+.hud-raid-flag:not([data-state=calm]) .hud-raid-road::before, .hud-raid-flag:not([data-state=calm]) .hud-raid-home { display: none; }
+.hud-raid-flag:not([data-state=calm]) .hud-raid-runner { left: 0; bottom: 0; width: 100%; height: 100%; }
+.hud-raid-flag:not([data-state=calm]) b { display: inline-block; }
+.hud-raid-flag:is([data-state=now], [data-state=due]) { background: #b3170c; }
+.hud-raid-flag:is([data-state=now], [data-state=due]) b { font-size: 24px; }
+@media (max-width: 480px) { .hud-raid-flag:is([data-state=now], [data-state=due]) b { font-size: 19px; } }
+.hud-raid-flag[data-state=cleaning] { background: #5c5470; }
+@media (prefers-reduced-motion: no-preference) {
+  .hud-goblin-a { animation: hud-goblin-step var(--run) step-end infinite; }
+  .hud-goblin-b { animation: hud-goblin-step var(--run) step-end infinite; animation-delay: calc(var(--run) / -2); }
+  .hud-goblin-body { animation: hud-goblin-bob calc(var(--run) / 2) ease-in-out infinite alternate; }
+  .hud-raid-cloth { transform-origin: 16px 10px; animation: hud-raid-wave calc(var(--run) * .8) ease-in-out infinite alternate; }
+  .hud-raid-flag:not([data-state=calm]) .hud-raid-road { --run: .24s; }
+  .hud-raid-flag:is([data-state=now], [data-state=due]) .hud-raid-road { --run: .16s; }
+  /* 치우는 동안은 고블린도 멈춰서 기다린다 */
+  .hud-raid-flag[data-state=cleaning] :is(.hud-goblin-a, .hud-goblin-b, .hud-goblin-body) { animation: none; }
+  .hud-raid-flag[data-state=now] { animation: hud-raid-pound 1s ease-out infinite; }
+  .hud-raid-flag[data-state=due] { animation: hud-raid-pound .5s ease-out infinite; }
+}
+@keyframes hud-goblin-step { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes hud-goblin-bob { to { transform: translateY(-2.5px) rotate(1.5deg); } }
+@keyframes hud-raid-wave { from { transform: skewY(-7deg); } to { transform: skewY(9deg) scaleX(.9); } }
+@keyframes hud-raid-pound { 0% { transform: scale(1.16); } 45%, 100% { transform: scale(1); } }
