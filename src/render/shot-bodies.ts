@@ -6,7 +6,8 @@ import type { ShotGrowth } from '../shot-growth';
 import { FRAG_HEAD, FRAG_TAIL, VERT_HEAD, VERT_TAIL, uniforms, type FxColors } from './toon-fx';
 
 export const ICE: FxColors = { hot: 0xffffff, warm: 0x5fdcff, deep: 0x1f6cf0, ink: 0x0d1550 };
-export const VOLT: FxColors = { hot: 0xffffff, warm: 0x62f0ff, deep: 0x2450ff, ink: 0x120a58 };
+/** 궁수의 초록 번개. 청룡이 합쳐진 뒤의 파랑과 한눈에 갈린다. */
+export const VOLT: FxColors = { hot: 0xffffff, warm: 0x4dff86, deep: 0x00a650, ink: 0x03321f };
 export const BLAZE: FxColors = { hot: 0xfff7c4, warm: 0xffb02a, deep: 0xf0431a, ink: 0x5a0d22 };
 
 export interface GrowthUniforms { uForce: THREE.IUniform<number>; uReach: THREE.IUniform<number>; uStage: THREE.IUniform<number>; uSpirit: THREE.IUniform<number>; [key: string]: THREE.IUniform }

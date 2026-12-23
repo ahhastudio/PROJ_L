@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { ShotClass } from '../sim/types';
 
-const colors = { sword: 0x49baff, archer: 0x408bff, mage: 0xff641a, priest: 0xffd463, union: 0xffeed6 };
+const colors = { sword: 0x49baff, archer: 0x2ee57a, mage: 0xff641a, priest: 0xffd463, union: 0xffeed6 };
 
 /** 단독 공격 추적 중의 노출, 광원과 충격파. 조준을 틀어도 광원은 실제 비행 위치를 따른다. */
 export class CombatLight {

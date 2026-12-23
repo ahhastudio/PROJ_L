@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { ShotClass } from '../sim/types';
 
 const COUNT = 768;
-const dyes = { sword: 0x63eaff, mage: 0xff9511, archer: 0x75cfff, priest: 0xffe475, union: 0xfff2b0 };
+const dyes = { sword: 0x63eaff, mage: 0xff9511, archer: 0x7dffab, priest: 0xffe475, union: 0xfff2b0 };
 
 /** 흙먼지, 뽑혀 나온 돌, 진행 방향으로 튀는 불티를 한 묶음으로 그린다.
  * 발사체가 지나간 세계 좌표에 남겨 둔다. 빠른 추적 중에도 매 프레임 쓸 수 있는 양은 일정하다.

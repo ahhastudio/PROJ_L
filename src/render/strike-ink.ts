@@ -13,6 +13,8 @@ export class StrikeInk {
   private count = 0;
   private serial = 0;
   private budget = 5;
+  /** 청룡이 깃든 화살이 나는 동안: 화살의 먹선을 청룡의 색으로 그린다. */
+  dragon = false;
 
   constructor(origin: THREE.Group) {
     const quad = new THREE.PlaneGeometry(2, 2);
@@ -54,7 +56,7 @@ export class StrikeInk {
     if (slot === LIMIT) return false;
     if (slot === this.count) this.count++;
     this.center.setXYZW(slot, x, h, -y, radius * (critical ? 1.8 : 1));
-    this.style.setXYZW(slot, 0, critical ? 5 : STYLE[cls], (++this.serial * .618034) % 1, phase === 'fire' ? -1 : phase === 'finish' ? 1 : 0);
+    this.style.setXYZW(slot, 0, critical ? 5 : cls === 'archer' && this.dragon ? 1.25 : STYLE[cls], (++this.serial * .618034) % 1, phase === 'fire' ? -1 : phase === 'finish' ? 1 : 0);
     return true;
   }
 
@@ -135,7 +137,9 @@ void main() {
     cut = max(max(slash,rake), spark);
     ring -= .17 * max(0., sin(2.*a+.4));
   } else if (kind < 1.5) {
-    color = vec3(.36,.9,1.); rim = vec3(.014,.14,.97);
+    // 1 초록 번개, 1.25 청룡이 깃든 화살
+    bool dragon = kind > 1.1;
+    color = dragon ? vec3(.36,.9,1.) : vec3(.2,1.,.45); rim = dragon ? vec3(.014,.14,.97) : vec3(0.,.42,.12);
     vec2 axis = vec2(p.x + (.5-seed)*.47*p.y, p.y);
     cut = max(lance(axis.yx,.66+.26*seed,.038), lance(axis,.59,.034));
     ring = max(ring, .035*(1.-t) - abs(abs(p.x)+abs(p.y)-front*.83));
