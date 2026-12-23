@@ -47,6 +47,11 @@ export class FixedStepper {
     this.acc = 0;
   }
 
+  /** 다음에 진행하는 순간 곧바로 한 단계가 나가게 한다(느린 발사 배속에서 첫 단계가 늦지 않게). */
+  prime(): void {
+    this.acc = this.step;
+  }
+
   /** 다음 단계까지 지난 몫(0~1). 화면은 직전 두 단계 사이를 이만큼 이어 그린다. */
   get alpha(): number {
     return Math.min(1, this.acc / this.step);

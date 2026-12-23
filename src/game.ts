@@ -37,7 +37,7 @@ import { StowGate, YardTally } from './barrage';
 import { STRIKE_AT } from './render/hero-pose';
 import { UnionCinema } from './render/union-cinema-view';
 import { unionPalette } from './render/union-fx';
-import { SOLO_HOLD, SOLO_STRIKE, SOLO_WHIP, SOLO_WIND, soloEye, soloFace, soloGust } from './solo-cinema';
+import { SOLO_HOLD, SOLO_SECONDS as LAUNCH_SECONDS, SOLO_STRIKE, SOLO_WIND, soloGust } from './solo-cinema';
 import { BEAM_AT, IGNITE_BURST, IGNITE_DIVE, IGNITE_GLARE, RELEASE_AFTER, assaultOf, coverSeconds, landAt } from './union-cinema';
 import { Blackout, FADE_OUT } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
@@ -684,7 +684,7 @@ export class Game {
     this.tick(dt);
     if (this.flow.mode !== 'tree' && !this.title && !this.worldMap.isOpen && !this.raidOrder && !this.intro) {
       if (!this.finale && !this.unlocks?.playing) { this.cinema.tear(dt); this.spectacle.beforeRender(dt); }
-      // 얼굴을 가까이 찍는 동안에는 무기 끝의 둥근 빛이 렌즈를 덮지 않게 한다
+      // 발사하는 동안에는 기를 모으는 효과가 무기 끝의 둥근 빛을 대신한다
       if (Number.isFinite(this.soloT)) this.party.hushTrails();
       this.stage.render(this.unlocks?.playing ? this.unlocks.scene : this.finale?.scene);
     }
@@ -1519,12 +1519,13 @@ export class Game {
     this.strikeAt = held ? held.strike : full && union?.members.length === 2 ? BEAM_AT : STRIKE_AT;
     this.launchAt = held ? held.launch : this.strikeAt;
     const base = beatSeconds(this.spectacle.tier, this.data.balance.spectacle), beat = held ? held.launch + RELEASE_AFTER : union && full ? Math.min(base, this.strikeAt + RELEASE_AFTER) : base;
-    // 혼자 가득 모아 쏘면 카메라가 용사 앞으로 휘돌아 들어가 내지르는 동작을 가까이 본다(solo-cinema.ts)
+    // 혼자 가득 모아 쏘면 등 뒤 구도 그대로 기를 모아 내지른다(solo-cinema.ts)
     this.endSolo();
     this.effects.clearFinish();
     if (full && !union) {
       this.soloT = 0;
       this.strikeAt = this.launchAt = SOLO_STRIKE;
+      this.stepper.prime();   // 내지르는 순간 바로 나간다
       this.effects.solo.begin(this.stats.main, launch.ox, launch.oy, launch.bearing, this.effects.growthOf(this.stats.main), open.includes(this.stats.main) ? this.stats.union.spiritLevels : undefined);
     }
     this.beat.start(squadRush ? Math.min(beat, STRIKE_AT + .13) : full && !union ? SOLO_HOLD : beat, union !== null);
@@ -1596,7 +1597,7 @@ export class Game {
     const skip = s.firePressed || this.cutTap;
     if (skip) { this.sounds.skipCut(); this.spectacle.skip(); this.effects.skipBeasts(); }
     // 혼자 쏘는 발사도 누르면 곧바로 내지르고 기술을 쫓아간다
-    if (skip && this.soloT < SOLO_WHIP) { this.soloT = SOLO_WHIP; this.launchAt = 0; this.beat.elapsed = Math.max(this.beat.elapsed, SOLO_HOLD); }
+    if (skip && this.soloT < SOLO_HOLD) { this.soloT = SOLO_HOLD; this.launchAt = 0; this.beat.elapsed = Math.max(this.beat.elapsed, SOLO_HOLD); }
     this.cutTap = false;
     const wasCut = this.spectacle.cutting, before = this.spectacle.ignition;
     // 컷인 동안 0, 큰 처치 멈춤 동안 느리게: sim 고정 단계와 이펙트가 이 시간으로 간다(실제 시간 기록은 그대로)
@@ -1674,6 +1675,8 @@ export class Game {
     this.rig.drama = follow && sim.union && !sim.finished ? 1 : 0;
     if (!sim.finished) r.speed = speed;
     this.effects.setFlightSpeed(speed);
+    // 발사 직후의 느린 배속에서는 한 틱이 여러 프레임에 걸친다. 틱 사이는 이어 그려 멈췄다 튀지 않게 한다(판정은 그대로)
+    this.effects.ahead = follow && !sim.union && !sim.finished ? this.stepper.remainder * r.stats.flightSpeed : 0;
     this.effects.sync(sim.projectiles, follow ? 'follow' : 'normal');
     this.view.followShots(sim.projectiles);
     this.revealTrail(sim.projectiles);
@@ -1713,15 +1716,11 @@ export class Game {
   private soloT = Infinity;
   private readonly soloTip = { wx: 0, wy: 0, h: 0 };
 
-  /** 혼자 쏘는 발사 1초: 근접 선회, 표정, 바람, 무기에 모이는 기운과 일어서는 신수. 구도는 마당·추적 카메라 위에 얹는다. */
+  /** 혼자 쏘는 발사 1초: 바람, 무기에 모이는 기운과 일어서는 신수. 카메라는 마당·추적 구도 그대로다. */
   private soloFrame(r: RunState, dt: number): void {
     if (!Number.isFinite(this.soloT)) return;
     const t = this.soloT, main = r.stats.main, { solo } = this.effects;
-    const eye = soloEye(t, main);
-    if (!eye) { this.endSolo(); return; }
-    this.rig.setSolo(eye, r.launch.ox, r.launch.oy, r.launch.bearing);
-    this.party.setAlone(true);
-    this.party.setExpression([main], soloFace(t), t);
+    if (t >= LAUNCH_SECONDS) { this.endSolo(); return; }
     const zeal = .45 + .55 * this.effects.zeal(main);
     this.party.setWind([main], soloGust(t) * zeal, t, this.effects.soloKi(main));
     solo.update(t - Math.min(solo.t, t), this.effects.now, this.party.weaponTip(main, this.soloTip) ? this.soloTip : undefined);
@@ -1746,10 +1745,7 @@ export class Game {
   }
   private endSolo(): void {
     this.soloT = Infinity;
-    this.rig.setSolo(null);
     this.effects.solo.reset();
-    this.party.setAlone(false);
-    this.party.setExpression([this.party.main], null);
     this.party.setWind([this.party.main], 0);
   }
 
@@ -1956,7 +1952,7 @@ export class Game {
     let lead = null;
     for (const p of r.sim.projectiles) if (p.alive && (!lead || p.d > lead.d)) lead = p;
     if (lead) {
-      const d = Math.min(lead.d, r.sim.leadDistance());
+      const d = Math.min(lead.d, r.sim.leadDistance()) + (r === this.run ? this.effects.ahead : 0);
       // 유도 목표와 양옆 전광이 바뀌어도 카메라는 플레이어가 겨눈 축을 지킨다.
       if (lead.visualId !== undefined) {
         const last = (r.leadWx - r.launch.ox) * Math.sin(r.launch.bearing) + (r.leadWy - r.launch.oy) * Math.cos(r.launch.bearing);

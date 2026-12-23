@@ -114,8 +114,9 @@ export class SpiritFusion {
       const p = THREE.MathUtils.clamp(age / JOIN, 0, 1), dive = smooth(p, .62, 1), chase = 1 - smooth(p, .1, .94);
       const a = -Math.PI * .5 + (blade ? 1 : -1) * Math.PI * 2.25 * p * p * (3 - 2 * p), swing = Math.sin(Math.PI * Math.min(1, p * 1.02)) ** .7;
       const orbit = Math.min(depth * .27, 1.6 + width * .5 + 1.1 * size) * swing * (1 - dive), gap = Math.min(shot.lastD, depth * .5) * chase;
-      const form = smooth(age, 0, .07), floor = .12 + .3 * size - shot.group.position.y;
-      pack.scale.setScalar(size * (1.18 - .3 * dive));
+      // 카메라 쪽으로 다가온 만큼 줄여, 등 뒤 카메라에서 몸이 기술과 겨눈 곳을 가리지 않게 한다
+      const near = 1 - .85 * gap / depth, form = smooth(age, 0, .07), floor = .12 + .3 * size - shot.group.position.y;
+      pack.scale.setScalar(size * (1.18 - .3 * dive) * near);
       pack.position.set(Math.cos(a) * orbit, Math.max(floor, center * (1 - chase) + Math.sin(a) * orbit * .72 + .5 * orbit), gap);
       // 도는 쪽으로 몸을 눕히고 파고들 때 바로 선다
       pack.rotation.set(-.16 * swing * (1 - dive), 0, (blade ? 1 : -1) * 1.05 * swing * (1 - dive));
