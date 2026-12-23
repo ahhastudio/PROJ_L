@@ -1,9 +1,13 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FLING_COLORS, dyeShock } from '../../src/render/fling-bodies';
 import { CLASS_COLORS } from '../../src/render/solo-launch';
 import { SpiritAura } from '../../src/render/spirit-aura';
-import { JOIN, LEAP, SPIRIT_COLORS, chaseAt } from '../../src/render/spirit-fusion';
+import { bindEnergy, MAKERS, setGrowth } from '../../src/render/skill-visuals';
+import { JOIN, LEAP, SPIRIT_COLORS, SpiritFusion, chaseAt } from '../../src/render/spirit-fusion';
+
+vi.mock(import('../../src/render/toon'), async (original) => ({ ...await original(), glowTexture: () => new THREE.CanvasTexture({} as HTMLCanvasElement) }));
+vi.mock(import('../../src/render/toon-fx'), async (original) => ({ ...await original(), shapeTexture: () => new THREE.Texture() }));
 
 const ages = Array.from({ length: 63 }, (_, i) => i * JOIN / 62);
 
@@ -57,5 +61,55 @@ describe('궁수 화살의 색', () => {
     expect(FLING_COLORS.shock).toBe(SPIRIT_COLORS.archer);
     dyeShock(CLASS_COLORS.archer);
     expect(FLING_COLORS.shock).toBe(CLASS_COLORS.archer);
+  });
+});
+
+describe('신수를 기다리는 공격', () => {
+  const full = { reach: 1, force: 1, stage: 2 as const, spirit: 1 };
+  const fly = (cls: 'sword' | 'archer' | 'mage') => {
+    const shot = MAKERS[cls](), camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 12, 40); camera.updateMatrixWorld();
+    shot.light ??= new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial());
+    setGrowth(shot, full); bindEnergy(shot);
+    const fusion = shot.fusion = new SpiritFusion(cls, shot);
+    shot.lastD = 100;
+    const reach = () => shot.growth!.uReach.value;
+    return { shot, fusion, reach, at: (t: number) => fusion.update(shot, camera, t, -1, false) };
+  };
+  const paint = (shot: ReturnType<typeof fly>['shot']) => {
+    const out: number[] = [];
+    shot.anim[1].traverse((o) => { if (o instanceof THREE.Mesh && o.material instanceof THREE.ShaderMaterial && o.material.uniforms.uHot) out.push(o.material.uniforms.uHot.value.getHex(), o.material.uniforms.uWarm.value.getHex()); });
+    return out;
+  };
+
+  it('화살은 청룡이 닿을 때까지 가늘고 작게 날다가, 합쳐지면 다 자란 크기보다 커진다', () => {
+    const { fusion, reach, at } = fly('archer');
+    fusion.launch(); at(0);
+    expect([fusion.calm, fusion.lineColor !== SPIRIT_COLORS.archer.warm]).toEqual([1, true]);
+    at(JOIN * .8);
+    expect(fusion.swell).toBeLessThan(1);
+    expect(reach()).toBeLessThan(.5);
+    at(JOIN + .4);
+    expect(fusion.calm).toBe(0);
+    expect(fusion.swell).toBeGreaterThan(1.2);
+    expect(reach()).toBe(1);
+    expect(fusion.lineColor).toBe(SPIRIT_COLORS.archer.warm);
+  });
+
+  it('다시 쓰는 화살은 본래의 색과 크기로 돌아온다', () => {
+    const { shot, fusion, at } = fly('archer'), own = paint(shot);
+    expect(own.length).toBeGreaterThan(0);
+    fusion.launch();
+    expect(paint(shot)).not.toEqual(own);
+    at(0); at(JOIN + .4);
+    fusion.reset();
+    expect(paint(shot)).toEqual(own);
+    expect([fusion.calm, fusion.swell, fusion.lineColor]).toEqual([0, 1, undefined]);
+  });
+
+  it.each(['sword', 'mage'] as const)('%s의 공격은 눌러 두지 않는다', (cls) => {
+    const { fusion, reach, at } = fly(cls);
+    fusion.launch(); at(0); at(JOIN * .5);
+    expect([fusion.calm, fusion.swell, reach(), fusion.lineColor]).toEqual([0, 1, 1, undefined]);
   });
 });
