@@ -60,8 +60,6 @@ body {
   width: 35px; height: 35px; background: #150b21da; border-radius: 50%; border: 2px solid currentColor; }
 #library a:hover i { color: var(--gold); }
 .still.opening { background-image: url(./opening-ink.webp); background-size: 200% auto; background-position: left 9%; }
-.still.raid { background-image: url(./raid-order-ink.webp); background-size: 200% auto; background-position: right 90%; }
-.still.kingdom { background-image: url(./kingdom-ink.webp); background-size: 200% auto; background-position: right 88%; }
 .still.hire { background-image: url(./title/art.webp); background-size: 183%; background-position: 48% 86%; }
 .still.guardian { background-image: url(./cinema/guardians.webp); }
 .still.siege { background-image: url(./cinema/siege.webp); }

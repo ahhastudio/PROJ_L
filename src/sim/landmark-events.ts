@@ -24,13 +24,6 @@ export function recordLandmarks(p: Progress, r: RunResult): void {
   if (r.wonders?.bones) record('bones');
 }
 
-/** 명령 만화는 실제 습격의 주체로만 정한다. */
-export function raidStory(p: Pick<Progress, 'foePending' | 'demonLordDefeated'>): 'kingdom' | 'raid' | null {
-  if (p.foePending === 'knights' || p.foePending === 'allKnights') return 'kingdom';
-  if (p.foePending || p.demonLordDefeated) return null;
-  return 'raid';
-}
-
 // Stable platform keys. Reconcile from progress, including pre-comic saves,
 // without starting cutscenes or awarding anything in the replay gallery.
 export function landmarkAchievements(p: Progress): string[] {

@@ -11,7 +11,6 @@ import { BuffBox, Frenzy, type BoxHit } from '../src/sim/buff-box';
 import { CompanionSim } from '../src/sim/companions';
 import { FLOOD_HZ } from '../src/sim/flood';
 import { ownedInstances } from '../src/sim/instances';
-import { raidStory } from '../src/sim/landmark-events';
 import { timeScale } from '../src/sim/pacing';
 import { Population } from '../src/sim/population';
 import {
@@ -45,7 +44,6 @@ const HERO_X = 0, HERO_Y = 11.5;
 const SOLO_CUT_SECONDS = 0.65 + 0.55;
 const UNION_CUT_SECONDS = 2.5 + 0.6;
 const BEST_PANEL_SECONDS = 2;
-const RAID_STORY_SECONDS = 4;
 const TREE_SECONDS = 3;
 /** 빠른 습격(후보 선별용): 45초 만에 이긴 것으로 친다. 골드·동원 없음. */
 const QUICK_RAID_SECONDS = 45;
@@ -428,10 +426,9 @@ export class YardPlay {
     this.refresh();
   }
 
-  /** 습격(본편 startRaid → enterRaid → raidFrame → endRaid). */
+  /** 습격(본편 startRaid → raidFrame → endRaid). */
   private raid(): void {
     const p = this.p;
-    if (raidStory(p)) this.advanceMenu(RAID_STORY_SECONDS);
     this.stats = raidBlessing(computeStats(p, this.data));
     if (this.opts.quickRaids) {
       for (let t = 0; t < QUICK_RAID_SECONDS; t += 1) this.tick(1, 'raid');
