@@ -24,12 +24,15 @@ export class BuffBox {
     this.wait = rules.first;
   }
 
-  /** 마당에 있는 동안만 부른다(부르지 않으면 멈춘다). bearing은 지금 보는 방위. */
-  step(dt: number, bearing: number): 'arrive' | 'land' | null {
-    if (this.state === 'landed') return null;
+  /**
+   * 습격이 아닌 동안 부른다(부르지 않으면 멈춘다). bearing은 지금 보는 방위.
+   * inYard가 거짓이면(쏜 기술을 따라가는 중) 다음 상자를 기다리는 시간만 흐른다: 못 보는 사이에 날아오거나 내려앉지 않는다.
+   */
+  step(dt: number, bearing: number, inYard = true): 'arrive' | 'land' | null {
+    if (this.state === 'landed' || (this.state === 'flying' && !inYard)) return null;
     this.t += dt;
     if (this.state === 'waiting') {
-      if (this.t < this.wait) return null;
+      if (this.t < this.wait || !inYard) return null;
       this.arrive(bearing);
       return 'arrive';
     }

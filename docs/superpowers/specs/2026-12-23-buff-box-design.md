@@ -34,7 +34,7 @@ Relic chests are one-time treasures and run out. The buff box keeps coming, so t
 2. **In the air.** When the player releases a shot, short or charged, with the box under the crosshair, it bursts at once. That shot does not also fly off, so the camera stays in the yard. The hit area is generous and does not shrink with distance. The crosshair changes when it is on the box. A miss is an ordinary shot. **[Call, from the decided instant hit]**
 3. **On the ground.** It stays until opened. Any shot the player fires opens it on contact; it has no health. **[Decided: any player attack]** Shots hit it in the normal way, with travel time.
 4. **Who can open it.** Only the player. Auto-fire and companions pass through. **[Decided]** Charged shots, team attacks and a priest lead all count. **[Call]**
-5. **Clock.** The box flies, and the wait for the next one runs, only while the player is in the yard. Following a shot, raids, menus and the map stop it, so a box never lands unseen. **[Call]**
+5. **Clock.** The box flies only while the player is in the yard, so it never lands unseen. The wait for the next one also runs while following a shot (otherwise a player who charges every shot would see a box only every 25 minutes or so). Raids, menus and the map stop both. **[Call]**
 6. **Next box.** 3 minutes after the last one was opened; the first comes 90 s into a session. **[Call]**
 
 ## The buff

@@ -323,6 +323,7 @@ export class YardPlay {
       tickRaid(this.p, dt, this.data);
       if (this.blessings.step(dt)) this.refresh();
       if (this.frenzy.step(dt)) this.refresh();
+      if (clock === 'run') this.box.step(dt, this.aim, false);
     }
     tickCooldowns(this.p, dt);
     this.flyingFrame(dt);
