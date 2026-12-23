@@ -7,7 +7,7 @@ import { CameraRig } from '../../src/render/camera';
 import type { Stage } from '../../src/render/scene';
 import { POWER_ART, artStage } from '../../src/attack-evolution';
 import { SEED } from '../../src/shot-growth';
-import { MAKERS, driveRays, setUnionArms, setUnionBody, setGrowth, arrowStroke, bindEnergy, flightEnergy, setArrowWidth, setWaveScale, layWave } from '../../src/render/skill-visuals';
+import { MAKERS, driveRays, setUnionArms, setUnionBody, setGrowth, arrowStroke, bindEnergy, flightEnergy, setArrowWidth, setWaveScale, slashWave, flysSlanted } from '../../src/render/skill-visuals';
 import type { Projectile } from '../../src/sim/types';
 import { makeBlast } from '../../src/render/toon-fx';
 import { makeUnionBody } from '../../src/render/union-bodies';
@@ -314,21 +314,35 @@ describe('공격 이펙트', () => {
 });
 
 describe('모으지 않고 쏜 검기', () => {
-  it('앞으로 눕혀 나가고, 칼끝에서 작게 시작해 판정 폭까지 벌어진다', () => {
-    const wave = MAKERS.sword(), at = (gone: number, width = 4) => { setWaveScale(wave, width, 1, 1); layWave(wave, gone); return { x: wave.group.scale.x, lay: wave.lay!.value }; };
+  const at = (gone: number, width = 4) => {
+    const wave = MAKERS.sword();
+    setWaveScale(wave, width, 1, 1); slashWave(wave, gone);
+    const [lead, rise, up, drawn] = wave.slash!.value.toArray();
+    return { x: wave.group.scale.x, lead, rise, up, drawn };
+  };
+  it('칼끝에서 작게 시작해 판정 폭까지 벌어지고, 칼이 지나간 만큼 그려진다', () => {
     expect(at(0).x).toBeLessThan(1.5);
-    expect(at(0).lay).toBeGreaterThan(0);
-    expect(at(0).lay).toBeLessThan(at(4).lay);
     expect(at(30).x).toBeCloseTo(4);
-    // 다 벌어지면 반폭보다 길게 앞으로 뻗는다: 솟은 아치가 아니라 앞을 가리키는 날
-    expect(at(30).lay).toBeGreaterThan(4);
-    // 아주 넓어져도 뿔이 화면을 가로질러 뒤로 늘어지지 않는다
-    expect(at(200, 21).lay).toBeLessThanOrEqual(9);
+    expect(at(0).drawn).toBeLessThan(.5);
+    expect(at(4).drawn).toBe(1);
+  });
+  it('한쪽 뿔이 확실히 들려 뒤에서 봐도 문틀이 아니라 비껴 벤 획이고, 배는 앞을 찌른다', () => {
+    for (const width of [2, 4]) expect(at(30, width).rise).toBeGreaterThan(at(30, width).x * .3);
+    expect(at(30).lead).toBeGreaterThan(at(30).up);
+    // 아주 넓어져도 하늘을 가리거나 뿔이 화면을 가로질러 뒤로 늘어지지 않는다
+    expect(at(200, 21).rise).toBeLessThan(4);
+    expect(at(200, 21).lead).toBeLessThanOrEqual(9);
+  });
+  it('짧게 눌러 쏜 실제 공격(마당용 복제)에도 적용된다', () => {
+    expect(flysSlanted('yard', false)).toBe(true);
+    expect(flysSlanted('normal', false)).toBe(true);
+    expect(flysSlanted('follow', true)).toBe(false);
+    expect(flysSlanted('raid', false)).toBe(false);
   });
   it('모아 쏘아 카메라가 따라갈 때는 세운 채 난다', () => {
     const wave = MAKERS.sword();
-    setWaveScale(wave, 4, 1, 1); layWave(wave, 10);
+    setWaveScale(wave, 4, 1, 1); slashWave(wave, 10);
     setWaveScale(wave, 4, 1, 1.8);
-    expect(wave.lay!.value).toBe(0);
+    expect(wave.slash!.value.toArray()).toEqual([0, 0, 0, 1]);
   });
 });

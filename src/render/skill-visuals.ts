@@ -40,7 +40,7 @@ export interface ProjVisual {
   /** 혼자 쏘는 기술: 노드와 신수로 자라는 모양의 값 */
   growth?: GrowthUniforms;
   /** 검기: 앞으로 눕힌 길이(m). 0이면 세운 채 난다 */
-  lay?: THREE.IUniform<number>;
+  slash?: THREE.IUniform<THREE.Vector4>;
   grew?: ShotGrowth;
   current?: THREE.Mesh;
   /** 4인 광선의 입체 꼬리 길이 배율. */
@@ -89,9 +89,9 @@ export function setGrowth(v: ProjVisual, g: ShotGrowth): void {
 
 /** 검기: 초승달 하나와 뿔에서 흐르는 자락. anim = [날, 자락]. */
 function makeSword(): ProjVisual {
-  const group = new THREE.Group(), growth = growthUniforms(), lay = { value: 0 }, { blades, wisps } = makeCrescent(growth, lay);
+  const group = new THREE.Group(), growth = growthUniforms(), slash = { value: new THREE.Vector4(0, 0, 0, 1) }, { blades, wisps } = makeCrescent(growth, slash);
   group.add(blades, wisps);
-  return { cls: 'sword', group, growth, lay, grew: SEED, height: .25, anim: [blades, wisps], lastD: 0, lastX: 0 };
+  return { cls: 'sword', group, growth, slash, grew: SEED, height: .25, anim: [blades, wisps], lastD: 0, lastX: 0 };
 }
 
 function makeLight(): ProjVisual {
@@ -108,7 +108,7 @@ export function setWaveScale(v: ProjVisual, halfWidth: number, size: number, vie
     // 폭이 좁을 때 높기만 하면 땅에 꽂힌 문틀처럼 보이므로 높이를 폭에 맞춰 낮춘다.
     const width = halfWidth * size, tall = Math.min(5.8, .3 + .62 * halfWidth, (1.75 + .2 * halfWidth) * (.8 + .2 * might)) * size * view ** .4;
     v.group.scale.set(width, tall, THREE.MathUtils.clamp(width * .42, 1.3 * size, 5.5));
-    v.lay!.value = 0;
+    v.slash!.value.set(0, 0, 0, 1);
     return;
   }
   // 앞을 가리지 않게 높이는 상한을 둔다
@@ -118,13 +118,19 @@ export function setWaveScale(v: ProjVisual, halfWidth: number, size: number, vie
   if (v.cls === 'priest') v.anim[0].scale.x = width > 0 ? k / width : 1;
 }
 
+/** 검기를 비껴 벤 초승달로 날릴 때인가: 카메라가 따라가지 않는 모든 공격. 짧게 눌러 쏜 실제 공격은 마당용 복제('yard')로 그려지므로 빠뜨리면 안 된다. */
+export const flysSlanted = (mode: 'follow' | 'normal' | 'yard' | 'raid', tracking: boolean): boolean => !tracking && mode !== 'raid';
+
 /** 등 뒤에서 보는 마당에서 모으지 않고 쏜 검기: 칼끝에서 작게 나가 나아간 거리(gone)만큼 제 폭으로 벌어진다.
- * 세운 활은 뒤에서 보면 문틀이 밀려가는 것 같으므로, 앞으로 눕혀 가운데 날이 나아가는 쪽을 가리키게 한다. */
-export function layWave(v: ProjVisual, gone: number): void {
+ * 세운 활도 바닥에 눕힌 활도 뒤에서 보면 똑같이 문틀이 밀려가는 것 같으므로, 왼쪽 아래에서 오른쪽 위로 비껴 벤 초승달로 날린다. */
+export function slashWave(v: ProjVisual, gone: number): void {
+  const s = v.group.scale;
+  // 칼을 떠나기 전에는 보이지 않는다(조각이 칼끝에 멈춰 있지 않게)
+  if (gone < .05) { s.setScalar(.001); v.slash!.value.set(.001, 0, 0, 0); return; }
   // 멀어지는 만큼만 커지므로 아주 넓어진 뒤에도 화면을 덮지 않고, 뒤로 끌리는 자락이 카메라까지 닿지 않는다.
-  const s = v.group.scale, open = Math.min(1, (1.2 + .55 * gone) / s.x);
-  s.set(s.x * open, s.y * .8 * open ** .6, Math.min(s.z * open, .5 + .25 * gone));
-  v.lay!.value = Math.min(1.15 * s.x, .3 + .55 * gone, 9);
+  const open = Math.min(1, (1.2 + .55 * gone) / s.x), wide = s.x * open;
+  s.set(wide, s.y * .8 * open ** .6, Math.min(s.z * open, .5 + .25 * gone));
+  v.slash!.value.set(Math.min(.85 * wide, .3 + .5 * gone, 8), Math.min(.66 * wide, .85 + .14 * wide, 3), Math.min(.32 * wide, 1.1), Math.min(1, .3 + gone / 3.2));
 }
 
 /** 수평 추적 때만 확대된 형상의 아랫면과 지면 사이에 간격을 둔다.
