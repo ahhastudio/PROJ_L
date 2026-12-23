@@ -138,6 +138,14 @@ export class Stage {
     this.avgFrame = 1 / 60;
   }
 
+  /** 곧 나올 다른 장면의 셰이더를 뒤에서 미리 만든다(그리지 않는다). 본 화면과 같은 그림판에 맞춰야 그대로 쓰인다. */
+  prepare(scene: THREE.Scene, camera = this.camera): void {
+    const { renderer } = this, before = renderer.getRenderTarget();
+    if (this.ink) renderer.setRenderTarget(this.ink.target);
+    renderer.compile(scene, camera);
+    renderer.setRenderTarget(before);
+  }
+
   /** 숨은 것·시야 밖까지 한 번 그려 셰이더와 형상을 미리 올린다(나중에 처음 나올 때 멈칫하지 않게). extra: 그 사이 함께 그릴 것. */
   warmUp(extra: () => void): void {
     const hidden: THREE.Object3D[] = [], culled: THREE.Object3D[] = [];

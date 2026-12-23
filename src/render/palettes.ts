@@ -212,6 +212,17 @@ export function blendPalette(w: Weights, out: Palette): Palette {
   return out;
 }
 
+/** 마왕이 사라진 뒤의 새벽 */
+const DAWN: Palette = {
+  skyTop: 0x6fb4ea, horizon: 0xffd9a8, ground: 0x8f7d72, road: 0xa98f78, hazeMax: .74, hazeScale: 2400,
+  hemiSky: 0xfff0dc, hemiGround: 0xb98aa0, hemi: 1.75, sun: 0xffe2b0, sunI: 2.05,
+};
+/** 색과 빛을 k만큼 새벽 쪽으로 옮긴다. */
+export function dawnPalette(p: Palette, k: number): void {
+  for (const key of COLOR_KEYS) p[key] = ca.setHex(p[key]).lerp(cb.setHex(DAWN[key]), k).getHex();
+  for (const key of NUM_KEYS) p[key] += (DAWN[key] - p[key]) * k;
+}
+
 export function newPalette(): Palette {
   return { ...BASE.yard };
 }

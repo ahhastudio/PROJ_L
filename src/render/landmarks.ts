@@ -78,4 +78,9 @@ export class LandmarkMarkers {
   setDone(done: string[]): void {
     for (const [id, g] of this.markers) g.visible = !done.includes(id);
   }
+
+  /** 끝난 표식은 그대로 두고, 나머지를 한꺼번에 감추거나 되살린다. */
+  show(on: boolean): void {
+    for (const g of this.markers.values()) g.scale.setScalar(on ? 1 : 1e-6);
+  }
 }

@@ -14,7 +14,8 @@ import { RELEASE_AFTER } from '../union-cinema';
 import { GUARDIAN_ENTRY } from '../render/squad-cut';
 import { BEASTS, BeastPack } from '../render/beasts';
 import { AWAKEN_SECONDS, showGuardian } from '../render/unlocks';
-import { LordScene } from '../render/lord-scene';
+import { LordScene } from '../render/ending/lord-scene';
+import { ENDING } from '../ending-cinema';
 import { MAKERS, setUnionArms } from '../render/skill-visuals';
 import { fxTime } from '../render/toon-fx';
 import { GUARDIANS } from '../ui/seals';
@@ -27,7 +28,7 @@ const tune = GAME_DATA.balance.spectacle;
 export type Mode = 'solo'|'duo'|'trio'|'squad'|'awaken'|'ending';
 export const durations = {
   solo: beatSeconds(4,tune), duo: cutInSeconds(2,tune), trio: cutInSeconds(3,tune),
-  squad: cutInSeconds(4,tune), awaken: AWAKEN_SECONDS, ending: 4.45,
+  squad: cutInSeconds(4,tune), awaken: AWAKEN_SECONDS, ending: ENDING.sky - ENDING.hall,
 };
 export const beastsAt = (mode: Mode, at: number) =>
   mode === 'solo' || mode === 'awaken' || (mode === 'squad' && cutActProgress(4, at/1000) >= GUARDIAN_ENTRY);
@@ -81,7 +82,7 @@ export async function makeStage(canvas: HTMLCanvasElement) {
         cam.position.set(TEAM_SIDE*38,11,38);
         cam.lookAt(tall?-7:0,1,-14);
         attackAxis.copy(cam.quaternion);
-        lord.previewAt(seconds,cam);
+        lord.at(ENDING.hall+seconds,cam);
         frameScene(cam,sample(board.tracks[track('ending',tall,'camera')],at));
         stage.render(lord.scene);
         return;

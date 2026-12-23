@@ -13,7 +13,7 @@ import { buildGround, buildRoad } from './ground';
 import { humanCastle } from './human-castle';
 import { LandmarkMarkers } from './landmarks';
 import { castle } from './models';
-import { blendPalette, newPalette, Weights } from './palettes';
+import { blendPalette, dawnPalette, newPalette, Weights } from './palettes';
 import { PropField, type BrokenProp, type PropLook } from './props';
 import { bearingOfDir, type Stage } from './scene';
 import { Vista } from './vista';
@@ -53,6 +53,8 @@ export class World {
   private readonly dir = new THREE.Vector3();
   private readonly cam: [number, number] = [0, 0];
   private lastT = -1;
+  /** 엔딩에서 마왕성의 붉은 하늘이 새벽으로 개는 정도 0..1 */
+  dawn = 0;
 
   constructor(stage: Stage, data: GameData) {
     this.stage = stage;
@@ -110,6 +112,7 @@ export class World {
     cam.getWorldDirection(this.dir);
     const b = bearingOfDir(this.dir.x, this.dir.z);
     blendPalette(this.weights.at(focusX + Math.sin(b) * ATMOS_LOOK_AHEAD, focusY + Math.cos(b) * ATMOS_LOOK_AHEAD), this.palette);
+    if (this.dawn > 0) dawnPalette(this.palette, this.dawn);
     this.atmosphere.apply(this.palette);
 
     this.landscape?.update();
@@ -207,6 +210,9 @@ export class World {
   setLandmarks(done: string[]): void {
     this.landmarks.setDone(done);
   }
+
+  /** 엔딩 동안 하늘의 표식(빛기둥·깃발)을 감춘다. */
+  showLandmarks(on: boolean): void { this.landmarks.show(on); }
 
   // ── 고정 물체 ──────────────────────────────────────────────────
 

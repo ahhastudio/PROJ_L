@@ -23,7 +23,8 @@ import type { BeastPack } from './beasts';
 import { SPIRIT_COLORS, SpiritFusion } from './spirit-fusion';
 import { CLASS_COLORS, SoloLaunch } from './solo-launch';
 import { SoloFinish, finishSize } from './solo-finish';
-import { frameGateApproach } from './castle-breach';
+import { frameGateApproach } from './ending/castle-scene';
+import { WARD_FACE } from '../ending-cinema';
 import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE, SQUAD_RATE, TEAM_RATE } from '../beast-phase';
 import { SEED, shotGrowth, zealOf, type ShotGrowth } from '../shot-growth';
 import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, openWave, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
@@ -787,11 +788,12 @@ export class Effects {
     return { ...w, h: v?.group.position.y ?? projectileHeight(p, d) };
   }
 
-  /** 실제 비행 속도는 유지하고, 마지막 구간에서만 성문 구도로 이동한다. */
+  /** 실제 비행 속도는 유지하고, 마지막 구간에서만 마왕성 구도로 이동한다. */
   approachGate(target: number, barrier: number): void {
     for (const v of this.visuals.values()) if (v.cls === 'union' && !v.body) {
       const tip = frameGateApproach(this.stage, v, target);
-      if (tip < target - barrier) this.world?.fadeWard(barrier, THREE.MathUtils.smoothstep(target - barrier - tip, 0, 42));
+      // 성을 둘러싼 고리는 부딪히기 직전에, 엔딩의 큰 결계에 자리를 내준다
+      this.world?.fadeWard(barrier, 1 - THREE.MathUtils.smoothstep(tip - WARD_FACE, 0, 260));
     }
   }
 
@@ -1258,6 +1260,9 @@ export class Effects {
       });
     }
   }
+
+  /** 화면에 떠 있는 처치 도장을 거둔다(엔딩 동안에는 이펙트가 멎어 그대로 남는다). */
+  clearDefeats(): void { for (const d of this.defeats) { d.life = 0; d.sprite.visible = false; } }
 
   private updateDefeats(dt: number, beasts: boolean): void {
     this.defeatBudget = beasts ? 0 : 4;

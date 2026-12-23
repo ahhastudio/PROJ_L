@@ -753,7 +753,7 @@ export class Game {
   private musicScene() {
     if (this.title) return 'title';
     if (this.raidOrder) return 'lord';
-    if (this.finale) return this.finale.atHome ? 'home' : 'lord';
+    if (this.finale) return this.finale.atHome ? 'home' : this.finale.hushed ? 'rest' : 'lord';
     if (this.intro || this.unlocks?.playing || this.flow.mode === 'tree') return 'quiet';
     if (this.flow.mode === 'raid') {
       const phase = this.raid?.clock.phase;
@@ -3044,6 +3044,7 @@ export class Game {
     this.spectacle.reset();
     this.cinema.reset();
     this.endSolo();
+    this.effects.clearDefeats();
     this.sounds.frame(0, 0, true);
     this.finale = new Finale(won, this.stage, this.world, this.party, this.data, this.audio, this.uiRoot,
       this.effects.lastShot(r.sim.union ? 'union' : r.stats.main), this.stats.union.beasts ?? [], this.opts.touch || this.usingTouch, this.options.shake);

@@ -12,6 +12,7 @@ from scipy.io import wavfile
 from relic_cues import relic_cues, shrine_cues
 from box_cues import box_cues
 from raid_cues import raid_cues
+from ending_cues import ending_cues
 
 ROOT = Path(__file__).resolve().parents[1]
 HZ = 24000
@@ -380,7 +381,7 @@ mix('raidAlarm', .65, 0, layer('ring', .71, 1.26), layer('slam', .8, .87),
 mix('raidSpray', .43, 0, (0, noise(clock(.43),1100,5400)*envelope(clock(.43),.116,.021)),
     layer('bubble2', .42, 1.23, .03), layer('bubble6', .33, 1.8, .102))
 
-for key, y in [*relic_cues(HZ).items(), *box_cues(HZ).items(), *raid_cues(HZ).items(), *shrine_cues(HZ).items()]:
+for key, y in [*relic_cues(HZ).items(), *box_cues(HZ).items(), *raid_cues(HZ).items(), *shrine_cues(HZ).items(), *ending_cues(HZ).items()]:
     takes[key] = [y]
 
 bank, cues, cursor = [], {}, 0
