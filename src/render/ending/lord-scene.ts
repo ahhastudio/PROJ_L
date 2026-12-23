@@ -226,7 +226,7 @@ export class LordScene {
       const s = between(between(flung, pierced, ramp(t, E2, E2 + .3)), clutch, jerk), whip = .16 * throe;
       for (const limb of [s.right, s.left] as const) { const side = limb === s.right ? 1 : -1; (limb.lower as unknown as number[])[1] += whip * Math.sin(t * 21 + side); (limb.lower as unknown as number[])[2] += whip * Math.cos(t * 17 * side); }
       pose = { stand: 1, reach: 1, stride: 1, ...s, bend: mix(-.34, .1, jerk) + .09 * heave, nod: mix(.02, .06, jerk) - .1 * back + .05 * fit + .1 * heave, turn: mix(.12, -.1, jerk) + .2 * back * Math.sin(t * 7.3) * throe, cant: mix(.1, -.14, jerk) + .16 * back * Math.sin(t * 5.7) * throe + .03 * fit };
-      const beats: readonly (readonly [number, Mood])[] = [[E2, MOODS.scream], [E2 + .85, MOODS.disbelief], [E.dust + .6, MOODS.agony], [E.dust + 1.5, MOODS.wail]];
+      const beats: readonly (readonly [number, Mood])[] = [[E2, MOODS.scream], [E2 + .85, MOODS.disbelief], [E.dust, MOODS.hurt], [E.dust + 1.5, MOODS.wail]];
       let i = 0; while (i < beats.length - 1 && t >= beats[i + 1][0] - .12) i++;
       z = beats[i][1]; a = beats[Math.max(0, i - 1)][1]; k = i ? ramp(t, beats[i][0] - .12, beats[i][0] + .04) : 1;
     }
@@ -390,7 +390,7 @@ const SMUG: readonly Key[] = [
   [E.smug, 6.5, 12.5, 15, .4, 15.4, -10, 44], [E.doubt, 4.2, 13.6, 9.5, .3, 16.2, -10, 40], [E.back, 2, 14.6, 5.4, .1, 16.6, -10, 38],
 ];
 const VOID: readonly Key[] = [
-  [E.void, 9, 8, 34, 0, 9.8, 0, 50], [E.void + .55, 5, 9.6, 27, 0, 10.8, 0, 46], [E.void + .85, -3.6, 14.4, 17.5, -.2, 14.6, 2, 42], [E.dust + .45, -2.6, 14.8, 16, 0, 14.9, 2, 40],
+  [E.void, 9, 8, 34, 0, 9.8, 0, 50], [E.void + .55, 5, 9.6, 27, 0, 10.8, 0, 46], [E.void + .85, -3.6, 14.2, 20, -.2, 14, 2, 42], [E.dust + .45, -2.6, 14.4, 18.6, 0, 14.2, 2, 41],
   [E.dust + 1, -1, 13.4, 25, 0, 12.2, 0, 42], [E.dust + 2, 3, 14.4, 21, 0, 14, 0, 40], [E.dusted - .1, 5, 15, 25, 0, 16, 0, 40], [E.hush, 5.4, 15, 27, 0, 14.6, 0, 42],
 ];
 const HUSH: readonly Key[] = [

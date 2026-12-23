@@ -78,7 +78,7 @@ float dustCrack(vec3 p) {
 }
 ` + s.fragmentShader.replace('#include <opaque_fragment>', `
         if (dustPain > 0. && vDust < 2.) {
-          float near = length((vRestAt-vec3(0.,.95,.2))*vec3(1.,.72,1.)), wide = mix(.085,.034,smoothstep(1.1,1.35,vRestAt.y))*clamp(dustPain*2.2-near,0.,1.);
+          float near = length((vRestAt-vec3(0.,.95,.2))*vec3(1.,.72,1.)), wide = .085*(1.-smoothstep(1.05,1.25,vRestAt.y))*clamp(dustPain*2.2-near,0.,1.);
           float gap = wide > 0. ? dustCrack(vRestAt*3.4)-wide : 1.;
           if (gap < .02) outgoingLight = gap < -.024 ? vec3(1.,.97,.8) : gap < 0. ? vec3(1.,.6,.12) : outgoingLight*.3;
         }
