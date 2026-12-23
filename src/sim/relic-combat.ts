@@ -1,6 +1,6 @@
 import { fragmentRadius } from './techniques';
 import { toWorld } from './field';
-import { killMonster, projectileHeight } from './projectiles';
+import { bite, killMonster, projectileHeight } from './projectiles';
 import { relicHitMult, roll } from './relics';
 import type { ClassId, Monster, PartyStats, Projectile, RelicCue, SimEvent } from './types';
 
@@ -45,7 +45,7 @@ function harm(m: Monster, power: number, p: Projectile, stats: PartyStats, out: 
       return;
     }
   }
-  const damage = Math.min(m.hp, power * relicHitMult(stats.relic, p.id, m));
+  const damage = bite(m, power * relicHitMult(stats.relic, p.id, m));
   m.hp -= damage;
   if (m.hp <= 0) killMonster(m, p.cls, stats, out);
 }

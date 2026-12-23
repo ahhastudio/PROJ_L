@@ -441,7 +441,7 @@ export class Effects {
             this.ring(wx, wy, 0.3, 2, 6 * k * this.dfx.ring, 0.35, tint);
           }
         }
-        if (showNumber) {
+        if (showNumber && (m.floor === undefined || e.damage > 0)) {   // 자는 용을 깨운 공격은 피해가 없다
           this.numberBudget--;
           // 처치 표식은 머리 위로, 마지막 피해 숫자는 몸 쪽에 두어 세로 화면에서도 분리한다.
           const lethal = !m.alive && !m.boss && !m.blocksRoad && !m.key.startsWith(LANDMARK_KEY);

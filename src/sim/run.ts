@@ -97,6 +97,7 @@ export class RunSim {
     this.mineHp = this.mine?.hp ?? 0;
     this.dragon = monsters.find((m) => m.key === `${WONDER_PREFIX}dragon`);
     this.dragonHp = this.dragon?.hp ?? 0;
+    this.braceDragon();
     this.flying = [this.union ? 'union' : stats.main];
     let maxRadius = fieldBody(data);
     // 인간 성은 몸보다 결계가 먼저 닿는다
@@ -241,8 +242,8 @@ export class RunSim {
     return out;
   }
 
-  /** 이번 판에 상처를 입었나. */
-  wounded(m: Monster): boolean { return m.hp < (m === this.dragon ? this.dragonHp : m.maxHp); }
+  /** 이번 판에 맞았나. 용은 상처가 나지 않아도 맞으면 깬다. */
+  wounded(m: Monster): boolean { return m === this.dragon ? !!m.struck : m.hp < m.maxHp; }
 
   /** 이번 판이 용에게 준 피해(최대 체력의 몫) */
   get dragonDamage(): number { return this.dragon ? Math.max(0, this.dragonHp - Math.max(0, this.dragon.hp)) / this.dragon.maxHp : 0; }
@@ -251,6 +252,12 @@ export class RunSim {
     const m = this.dragon;
     if (!m) return;
     m.maxHp /= share; m.hp /= share; this.dragonHp /= share;
+    this.braceDragon();
+  }
+  /** 자는 용은 맞아도 깨기만 한다. 깨어난 용은 합동기 한 방의 toughness배를 버틴다. */
+  private braceDragon(): void {
+    const m = this.dragon;
+    if (m) m.floor = Math.max(0, this.dragonHp - (m.awake ? m.maxHp / this.data.balance.dragon.toughness : 0));
   }
   /** 이번 판이 용을 쓰러뜨렸다. */
   get dragonFell(): boolean { return !!this.dragon && !this.dragon.alive && this.dragonDamage > 0; }
@@ -262,11 +269,12 @@ export class RunSim {
   carryDragon(to: { wx: number; wy: number; radius: number } | null, hp?: number): void {
     const m = this.dragon;
     if (!m?.alive) return;
-    if (!to) { m.alive = false; this.dragonHp = m.hp; return; }
+    if (!to) { m.alive = false; this.dragonHp = m.hp; delete m.struck; return; }
     if (hp !== undefined) {
       const own = this.dragonHp - m.hp;
       m.hp = Math.max(.001, hp) * m.maxHp;
       this.dragonHp = m.hp + own;
+      this.braceDragon();
     }
     const { ox, oy, bearing } = this.launch, l = toLocal(to.wx, to.wy, ox, oy, bearing);
     let d = l.d;

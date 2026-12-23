@@ -20,7 +20,8 @@ const shot = (chargeRatio: number, auto = false, members: ClassId[] = [], main: 
   targets.unshift(ordinary);
   targets.push(...data.wonders.map(w => ({ ...ordinary, key: 'wonder:' + w.id, type: w.type })),
     { ...ordinary, key: 'castle', type: 'humanCastle' });
-  targets.forEach((m, i) => Object.assign(m, { id: i, hp: 1, maxHp: 1, d: m.type === 'humanCastle' ? 400 : 12 + i * .1, x: 0 }));
+  // 용은 한 번에 쓰러지지 않아 공격을 막으므로 맨 뒤에 세운다
+  targets.forEach((m, i) => Object.assign(m, { id: i, hp: 1, maxHp: 1, d: m.type === 'humanCastle' ? 400 : m.type === 'dragon' ? 430 : 12 + i * .1, x: 0 }));
   const sim = new RunSim(data, stats, targets, { ox: 0, oy: 0, bearing: 0, pitch: 0, chargeRatio, auto, boost: 1e6 }, members);
   sim.stream(220, () => []);
   for (let i = 0; i < 30; i++) sim.step(1 / 60);

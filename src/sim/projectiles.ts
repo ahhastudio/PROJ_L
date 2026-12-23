@@ -113,6 +113,13 @@ function clipped(p: Projectile, d1: number): boolean {
   return p.endReason !== null && d1 >= p.endD;
 }
 
+/** 이 공격이 실제로 깎는 체력. 용은 한 번에 다 깎이지 않는다. */
+export function bite(m: Monster, damage: number): number {
+  if (m.floor === undefined) return Math.min(damage, m.hp);
+  if (damage > 0) m.struck = true;
+  return Math.max(0, Math.min(damage, m.hp - m.floor));
+}
+
 export function killMonster(m: Monster, by: Attacker | 'defense', stats: PartyStats, out: SimEvent[]): void {
   if (m.worldId !== undefined && m.population && !m.population.kill(m.worldId)) return;
   m.hp = 0;
@@ -138,7 +145,7 @@ export function explodeAt(
     const dist = m.blocksRoad ? Math.abs(m.d - d) : Math.hypot(m.d - d, m.x - x);
     if (dist > reach || (!m.blocksRoad && h - m.height > radius)) continue;
     const mult = relicHitMult(stats.relic, projId, m);
-    m.hp -= Math.min(damage * mult, m.hp);
+    m.hp -= bite(m, damage * mult);
     touched.push(m);
     if (m.hp <= 0) killMonster(m, by, stats, out);
   }
@@ -361,7 +368,7 @@ function stepShot(
       : arrow ? (critical ? 1.5 + 2 * crit : 1) * (special ? 1 + crit + (stats.archer.crush ?? 0) : 1) : 1;
     const mult = bonus * (m.demonic ? move?.demon ?? 1 : 1) * relicHitMult(stats.relic, p.id, m);
     const hpBefore = m.hp;
-    const damage = Math.min(p.power * mult, hpBefore);
+    const damage = bite(m, p.power * mult);
     m.hp = hpBefore - damage;
     const extra = coreWidth < halfWidth && Math.abs(m.x - lane(m.d)) > coreWidth + m.radius && !isSpecial(m);
     // 합동기의 악마 배율만큼 세게 맞고, 힘은 배율로 나눈 만큼만 줄어든다

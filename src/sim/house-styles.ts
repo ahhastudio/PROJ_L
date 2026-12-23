@@ -20,7 +20,7 @@ export function houseGoals(p: Progress, data: GameData): HouseGoals {
     br: goal('Unlock all heroes', unlockedClasses(p, data).length, CLASS_ORDER.length),
     tr: goal('Win a regular raid', p.raidsCleared),
     jp: goal('Reach {0} m', distance, 4000),
-    cn: goal('Defeat the dragon at its lair', Number(p.wondersDone.includes('dragon'))),
+    cn: goal('Defeat the dragon before it burns your house', Number(p.wondersDone.includes('dragon'))),
     kr: goal('Defeat the Demon Lord', Number(p.demonLordDefeated)),
   };
 }
