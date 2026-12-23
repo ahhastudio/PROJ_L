@@ -7,7 +7,7 @@ const wind = (o: Partial<Wind> = {}): Wind => ({ id: 0, ox: 0, oy: 0, bearing: 0
 
 describe('맞은 몸이 날아가는 길', () => {
   it('직업마다 맞은 모양이 다르다', () => {
-    expect((['sword', 'archer', 'mage', 'priest', 'union', 'defense'] as const).map(flingKind)).toEqual(['slice', 'shock', 'char', 'light', 'swept', 'char']);
+    expect((['sword', 'archer', 'mage', 'union', 'defense'] as const).map(flingKind)).toEqual(['slice', 'shock', 'char', 'swept', 'char']);
   });
 
   it('검은 노드가 자란 뒤에야 몸을 두 조각으로 가르고, 두 조각은 벌어진다', () => {

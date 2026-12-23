@@ -4,11 +4,11 @@
 // 살아 있는 무리: 기술이 스친 바람과 폭발에 들썩인다. 저마다의 시계 없이 바람의 자리와 시각만으로 계산한다.
 import type { ShotClass } from './sim/types';
 
-/** 맞은 모양: 베임(얼음), 감전, 그을림, 빛으로 정화, 합동기에 휩쓸림. 순서는 셰이더의 번호다. */
-export const FLING_KINDS = ['slice', 'shock', 'char', 'light', 'swept'] as const;
+/** 맞은 모양: 베임(얼음), 감전, 그을림, 합동기에 휩쓸림. 순서는 셰이더의 번호다. 성직자는 공격하지 않는다. */
+export const FLING_KINDS = ['slice', 'shock', 'char', 'swept'] as const;
 export type FlingKind = typeof FLING_KINDS[number];
 export const flingKind = (by: ShotClass | 'defense'): FlingKind =>
-  by === 'sword' ? 'slice' : by === 'archer' ? 'shock' : by === 'priest' ? 'light' : by === 'union' ? 'swept' : 'char';
+  by === 'sword' ? 'slice' : by === 'archer' ? 'shock' : by === 'union' ? 'swept' : 'char';
 
 /** 이보다 빠르게 움직이는 초점은 기술을 쫓는 카메라다(m/s). 마당을 걷는 용사에게는 몸이 실려 가지 않는다. */
 export const RIDE_SPEED = 25;
@@ -28,7 +28,6 @@ export const FLING: Record<FlingKind, Style> = {
   slice: { freeze: .06, up: [7, 9.5], out: [2.4, 5.5], push: [3.2, 5], spin: 1.15, drag: 1.5, fall: 1, life: .95 },
   shock: { freeze: .11, up: [5.6, 7.5], out: [1.6, 3.6], push: [5, 10], spin: 1.5, drag: 1.05, fall: .9, life: .95 },
   char: { freeze: .04, up: [8.5, 14], out: [3, 7], push: [1.5, 3], spin: 1.7, drag: 1.7, fall: 1, life: 1.1 },
-  light: { freeze: .1, up: [4, 5.5], out: [.8, 1.6], push: [.6, 1], spin: .35, drag: 1.9, fall: .12, life: 1.05 },
   swept: { freeze: .03, up: [9, 14], out: [6, 12], push: [6, 12], spin: 2.1, drag: 1.1, fall: .85, life: 1 },
 };
 

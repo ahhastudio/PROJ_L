@@ -1,6 +1,6 @@
 // 처치된 몬스터의 몸을 그린다. 움직임은 fling.ts가 정하고, 여기서는 종류마다 인스턴스 한 장에 모아 그린다.
 // 맞는 순간 하얗게 번쩍이고, 팔다리를 허우적거리며 날아가고, 직업마다 다르게 변한다:
-// 검은 몸이 얼어 자른 면에서 빛이 새고, 화살은 몸이 흑백으로 깜빡이며 감전되고, 불은 까맣게 그을려 재로 흩어지고, 빛은 위로 녹아 사라진다.
+// 검은 몸이 얼어 자른 면에서 빛이 새고, 화살은 몸이 흑백으로 깜빡이며 감전되고, 불은 까맣게 그을려 재로 흩어진다.
 import * as THREE from 'three';
 import { FLING_KINDS, flingSize, passShare, passTurn, stepFling, type Fling, type FlingKind } from '../fling';
 import { flungModel } from './flung-pose';
@@ -17,7 +17,6 @@ const LENS_NEAR = 3, LENS_FAR = 8;
 
 export const FLING_COLORS: Record<FlingKind, FxColors> = {
   slice: ICE, shock: VOLT, char: BLAZE,
-  light: { hot: 0xffffff, warm: 0xffe58a, deep: 0xffb52e, ink: 0x8a5312 },
   swept: { hot: 0xffffff, warm: 0xffe07a, deep: 0xff7a3a, ink: 0x3a1450 },
 };
 
@@ -42,7 +41,7 @@ const POSED = /* glsl */ `
   }
 `;
 const FRAG_PARS = /* glsl */ `
-uniform vec3 uFlingC[20];
+uniform vec3 uFlingC[16];
 varying vec4 vLook, vCut;
 varying vec3 vBody;
 float flingHash(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -87,18 +86,13 @@ const FRAG_LOOK = /* glsl */ `
     float crack = (1. - smoothstep(.0, .06, abs(n - .5))) * (1. - line), glow = crack * (.55 + .45 * sin(t * 30. + seed + fine * 6.)) * smoothstep(.0, .4, left);
     vec3 coal = mix(vec3(.05, .035, .045), vec3(.36, .27, .27), smoothstep(.05, .75, lum)); coal = mix(coal, deep, rim * .6 * left); coal = mix(coal, vec3(1., .95, .85), line);
     col = mix(col, mix(coal, mix(deep, hot, crack * .7), glow), burnt);
-  } else if (kind == 3) {
-    // 정화: 금빛으로 밝아진다
-    float holy = smoothstep(.0, .3, t);
-    vec3 pure = mix(deep, warm, smoothstep(.02, .16, lum)); pure = mix(pure, hot, smoothstep(.2, .4, lum));
-    col = mix(col, mix(pure, hot, max(rim, .25 + .3 * sin(t * 12.))), holy * mix(.6, 1., zeal));
   } else {
     // 휩쓸림: 기술의 빛을 등진 그림자
     float shade = smoothstep(.0, .1, t);
     col = mix(col, mix(ink * (.4 + lum), warm, max(rim, step(.42, lum) * .55)), shade * .9);
   }
   // 끝: 종류마다 다른 결로 흩어진다
-  float gone = 1. - left, veil = kind == 3 ? (1. - vBody.y) * .75 + .25 * n : kind == 0 ? floor(n * 7.) / 7. * .9 + .1 * fine : kind == 4 ? .6 * n + .4 * fract(vBody.y * 5. + n) : n * .8 + fine * .2;
+  float gone = 1. - left, veil = kind == 0 ? floor(n * 7.) / 7. * .9 + .1 * fine : kind == 3 ? .6 * n + .4 * fract(vBody.y * 5. + n) : n * .8 + fine * .2;
   float edge = veil - gone * 1.12 + .06;
   if (edge < 0.) discard;
   col = mix(kind == 2 ? mix(deep, hot, .4) : hot, col, mix(1., smoothstep(.0, .09, edge), step(.001, gone)));
@@ -137,7 +131,7 @@ interface Layer { raw: boolean; mesh: THREE.InstancedMesh; look: THREE.Instanced
 /** from: 카메라로 날아오는 몸이 맞은 자리(카메라에서 본 세계 방향 거리) */
 interface Body { f: Fling; marks: number[]; markT: number; from?: THREE.Vector3 }
 
-/** 날아가는 몸이 남기는 짧은 획: 얼음은 가는 흰 선, 감전은 꺾인 번개, 그을음은 연기와 불씨, 빛은 금빛 실. */
+/** 날아가는 몸이 남기는 짧은 획: 얼음은 가는 흰 선, 감전은 꺾인 번개, 그을음은 연기와 불씨. */
 function makeStreaks(): { mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>; marks: THREE.InstancedInterleavedBuffer; style: THREE.InstancedBufferAttribute } {
   const strip = strips(1, 22), geo = new THREE.InstancedBufferGeometry();
   geo.setIndex(strip.index);
@@ -170,7 +164,7 @@ function makeStreaks(): { mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.
     col = cool < .34 ? hot : cool < .52 ? warm : cool < .7 ? deep : mix(vec3(.13, .1, .12), vec3(.42, .37, .41), step(.45, n + .25 * (1. - e)));
     a = 1.;
   }
-  gl_FragColor = vec4(col, a * min(1., vOn * 1.6));`, 'varying float vKind, vSeed;\nuniform vec3 uFlingC[20];', `attribute vec4 aStyle; ${Array.from({ length: MARKS }, (_, i) => `attribute vec3 aM${i};`).join(' ')}`);
+  gl_FragColor = vec4(col, a * min(1., vOn * 1.6));`, 'varying float vKind, vSeed;\nuniform vec3 uFlingC[16];', `attribute vec4 aStyle; ${Array.from({ length: MARKS }, (_, i) => `attribute vec3 aM${i};`).join(' ')}`);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'fling-streaks';
   mesh.frustumCulled = false;
@@ -346,11 +340,11 @@ export class FlingBodies {
       // 몸 가운데를 축으로 돈다(모델의 원점은 발밑)
       const mid = this.axis.set(0, -f.height * .5 * this.scl.y, 0).applyQuaternion(this.turn);
       l.mesh.setMatrixAt(i, this.m4.compose(mid.add(this.pos), this.turn, this.scl));
-      const left = Math.min(1, (f.life - f.t) / (f.life * (f.kind === 'light' ? .6 : .36)));
+      const left = Math.min(1, (f.life - f.t) / (f.life * .36));
       l.look.setXYZW(i, FLING_KINDS.indexOf(f.kind), f.t, left, f.zeal);
       // 얼어붙은 몸은 굳은 채 돌고, 나머지는 팔다리를 허우적거린다
-      const stiff = f.kind === 'slice' ? .75 * f.zeal : f.kind === 'light' ? .4 : 0, flail = .5 - .5 * Math.cos((f.t + f.seed) * (f.heavy ? 9 : 17));
-      const pose = f.kind === 'shock' && f.t < .4 ? 1 : f.kind === 'light' ? .85 : flail;
+      const stiff = f.kind === 'slice' ? .75 * f.zeal : 0, flail = .5 - .5 * Math.cos((f.t + f.seed) * (f.heavy ? 9 : 17));
+      const pose = f.kind === 'shock' && f.t < .4 ? 1 : flail;
       l.move.setXYZW(i, frozen && f.kind !== 'shock' ? 0 : THREE.MathUtils.lerp(pose, .35, stiff), f.cut, f.half, f.seed);
       l.mesh.count = i + 1;
       if (f.half <= 0 && f.h < 14 && !f.pass) {

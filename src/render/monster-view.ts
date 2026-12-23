@@ -251,7 +251,7 @@ export class MonsterView implements MonsterLookup {
     const near = this.riding && this.flung.ahead(x, y);
     if (this.riding && !heavy && !near) return false;
     const side = near ? this.flung.passSide(x, y) : null;
-    const pass = side !== null && kind !== 'swept' && (heavy || (kind !== 'light' && this.mayPass(zeal)));
+    const pass = side !== null && kind !== 'swept' && (heavy || this.mayPass(zeal));
     if (pass) this.passSide = side || (this.passSide > 0 ? -1 : 1);
     return this.flung.add(launchFling({
       pass: pass ? this.passSide : undefined, lift: this.flung.lift(x, y, this.riding),

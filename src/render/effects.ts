@@ -26,7 +26,7 @@ import { SoloFinish, finishSize } from './solo-finish';
 import { frameGateApproach } from './castle-breach';
 import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE, SQUAD_RATE, TEAM_RATE } from '../beast-phase';
 import { SEED, shotGrowth, zealOf, type ShotGrowth } from '../shot-growth';
-import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, layWave, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, slashWave, flysSlanted, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import type { FlingKind } from '../fling';
@@ -650,9 +650,9 @@ export class Effects {
         // 시야가 멀어질 때 카메라 보정·공격력·폭 강화가 서로 곱해져 화면을 덮지 않게 한다.
         const heat = p.cls === 'mage' ? 1 + .42 * (might - 1) * (view - 1) / 1.4 : 1;
         // 불덩이는 몸이 곧 범위의 인상이다: 노드로 넓어지고 세질수록 덩치가 자란다
-        const bulk = p.cls === 'mage' && !showOnly && v.grew ? (.72 + .28 * zealOf('mage', v.grew)) * (1 + .45 * v.grew.reach + .2 * v.grew.force) : 1;
+        const bulk = p.cls === 'mage' && v.grew ? (showOnly ? 1 : .72 + .28 * zealOf('mage', v.grew)) * (1 + .45 * v.grew.reach + .2 * v.grew.force) : 1;
         // 마당에서 쏜 화살은 등 바로 앞에서 출발하므로 작게 나가 멀어지며 제 크기가 된다
-        const near = p.cls === 'archer' && !this.tracking && !showOnly && !raid ? .25 + .75 * THREE.MathUtils.smoothstep(p.d - (v.from ?? 0), 0, 9) : 1;
+        const near = p.cls === 'archer' && !this.tracking && !raid ? .25 + .75 * THREE.MathUtils.smoothstep(p.d - (v.from ?? 0), 0, 9) : 1;
         const scale = size * Math.sqrt(view * might) * heat * bulk * near;
         v.group.scale.setScalar(scale);
       }
@@ -671,8 +671,8 @@ export class Effects {
         // 화살은 첫 프레임에 이미 멀리 가 있으므로 활에서 떠난 거리로 잰다
         const spread = THREE.MathUtils.smoothstep(p.cls === 'archer' ? p.d - (v.from ?? 0) : p.d, 0, 10 * view);
         v.group.scale.multiplyScalar(p.cls === 'archer' ? .4 + .6 * spread : .14 + .86 * spread);
-      } else if (p.cls === 'sword' && !showOnly && !raid) {
-        layWave(v, p.d - (v.from ?? 0));
+      } else if (p.cls === 'sword' && flysSlanted(mode, this.tracking)) {
+        slashWave(v, p.d - (v.from ?? 0));
       }
       if (v.current) {
         v.current.scale.y = 1;
@@ -1248,13 +1248,13 @@ export class Effects {
     if (this.scatterBudget <= 0) return;
     this.scatterBudget--;
     const c = FLING_COLORS[kind], k = Math.sqrt(Math.max(.6, size)), smoky = kind === 'char' || kind === 'swept';
-    // 얼음은 조각으로 떨어지고, 감전은 불똥이 튀고, 그을음은 재와 연기로, 빛은 별이 되어 떠오른다
+    // 얼음은 조각으로 떨어지고, 감전은 불똥이 튀고, 그을음은 재와 연기로 흩어진다
     for (let i = 0; i < 7; i++) {
-      const a = i * 2.4 + wx, puff = smoky ? i < 4 : i < 1, speed = (puff ? 1.3 : kind === 'light' ? 1.6 : 4.2) * k;
+      const a = i * 2.4 + wx, puff = smoky ? i < 4 : i < 1, speed = (puff ? 1.3 : 4.2) * k;
       this.spawn(wx, wy, h, puff ? (smoky ? (i % 2 ? 0x4a4248 : 0x8a8088) : i ? 0xffffff : color) : i % 3 ? c.warm : c.hot, {
-        vx: Math.cos(a) * speed, vy: (kind === 'light' ? 2.6 : .8) + Math.sin(a) * speed * .7, vz: Math.sin(a) * speed,
+        vx: Math.cos(a) * speed, vy: .8 + Math.sin(a) * speed * .7, vz: Math.sin(a) * speed,
         life: puff ? .42 : .5, s0: (puff ? .5 : .4) * k, s1: puff ? 1.25 * k : .03,
-        grav: puff ? 0 : kind === 'light' ? 2 : -9, additive: false, shape: puff ? 'puff' : kind === 'light' ? 'star' : kind === 'slice' ? 'flare' : 'ember', op: puff ? .8 : 1,
+        grav: puff ? 0 : -9, additive: false, shape: puff ? 'puff' : kind === 'slice' ? 'flare' : 'ember', op: puff ? .8 : 1,
       });
     }
   }
