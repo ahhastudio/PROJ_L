@@ -77,12 +77,10 @@ it.each([2, 3, 4])('%i인 컷인은 각 박자에 한 번만 반응하고 스킵
   expect(cues().slice(5)).toEqual(['slice', 'roar']);
 });
 
-it('사방신은 파티 순서대로 등장하고 합류와 돌진이 이어진다', () => {
+it('신수들은 한꺼번에 울부짖고 합류와 돌진이 이어진다', () => {
   const { director, cues } = setup();
-  for (const s of [0, .3, .6, 1.2, 1.81, 2.41, 2.75, 3.25, 3.45]) {
-    director.beasts(s, ['mage', 'priest', 'archer', 'sword']);
-  }
-  expect(cues()).toEqual(['phoenix', 'tortoise', 'dragon', 'tiger', 'assemble', 'rush']);
+  for (const s of [0, .3, .6, 1.05, 1.12, 1.4, 1.6, 2.2]) director.beasts(s, ['mage', 'priest', 'sword']);
+  expect(cues()).toEqual(['phoenix', 'tortoise', 'tiger', 'assemble', 'rush']);
 });
 
 it('완충 신호는 한 번만 나고 충전과 비행이 끝나면 두 지속음을 끈다', () => {

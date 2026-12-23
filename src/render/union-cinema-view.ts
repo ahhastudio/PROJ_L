@@ -3,8 +3,8 @@
 import * as THREE from 'three';
 import type { ClassId, SpectacleTuning } from '../sim/types';
 import {
-  ARROW_HIT, BLAST_FREEZE, BLAST_SECONDS, FUSE_SECONDS, IGNITE_BURST, NOVA_BEATS, SWING_SECONDS, TEAR_SECONDS, assaultOf, coverSeconds, finishPose, flightDusk, igniteShock, ignitionShot, impactRate, impactShot, landAt,
-  lensTravel, poseStep, releaseFace, releaseShot, tearAt, visualBlast, type Assault, type Shot, type Tear,
+  ARROW_HIT, BLAST_FREEZE, BLAST_SECONDS, FUSE_SECONDS, IGNITE_BURST, NOVA_BEATS, SWING_SECONDS, assaultOf, coverSeconds, finishPose, flightDusk, igniteShock, ignitionShot, impactRate, impactShot, landAt,
+  lensTravel, poseStep, releaseFace, releaseShot, tearAt, tearSeconds, visualBlast, type Assault, type Shot, type Tear,
 } from '../union-cinema';
 import { KiBeam } from './ki-beam';
 import { LensShot } from './lens-shot';
@@ -272,7 +272,7 @@ export class UnionCinema {
     if (!tear.active) return;
     if (live) this.swung = this.fired;
     else this.gone = this.gone < 0 ? 0 : this.gone + dt;
-    if (this.gone >= TEAR_SECONDS) { tear.clear(); return; }
+    if (this.gone >= tearSeconds(this.assault)) { tear.clear(); return; }
     tearAt(this.assault, this.swung, this.gone, this.cut);
     // 2인은 컷인 그림 위에 흑백 순간을 입힌다(3인은 발사 장면이 제 흑백 컷을 갖는다)
     const ink = live && this.assault === 'beam' && this.t.flash > 0 ? this.swung / SWING_SECONDS : -1;

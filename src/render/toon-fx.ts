@@ -462,25 +462,31 @@ export function makeHolyWave(): { wave: THREE.Group; seal: THREE.Mesh } {
 // ── 폭발 ──────────────────────────────────────────────────────────
 
 /** 불덩이의 가장자리와 열기가 식는 연기를 한 번에 그린다. uK는 0(충돌)에서 1(소멸)까지. */
+/** 합동기를 바싹 쫓는 동안 1: 렌즈 코앞에서 터진 불덩이는 잘게 흩어져 화면을 덮지 않는다. */
+export const lensClear = { value: 0 };
+
 export function makeBlast(): { ball: THREE.Mesh; k: THREE.IUniform<number> } {
   const k = { value: 0 }, seed = { value: Math.random() * 50 };
   const mat = new THREE.ShaderMaterial({
-    uniforms: uniforms(FIRE, { uK: k, uSeed: seed, uSmoke: { value: new THREE.Color(0x544058) } }),
+    uniforms: uniforms(FIRE, { uK: k, uSeed: seed, uSmoke: { value: new THREE.Color(0x544058) }, uClear: lensClear }),
     transparent: true, depthWrite: false,
     vertexShader: /* glsl */ `${VERT_HEAD}
 uniform float uK, uSeed;
+varying float vFar;
 void main() {
   vec3 d = normalize(position);
   float lump = n3(d * 2.45 + uSeed + vec3(0.,-uK*1.8,0.));
   vec3 q = d * (.57 + 1.23*lump);
   q.y *= 1.+.52*uK;
+  vFar = -(modelViewMatrix * vec4(q, 1.0)).z;
   ${VERT_TAIL}`,
     fragmentShader: /* glsl */ `${FRAG_HEAD}
-uniform float uK, uSeed; uniform vec3 uSmoke;
+uniform float uK, uSeed, uClear; uniform vec3 uSmoke;
+varying float vFar;
 void main() {
   vec3 d = normalize(vP);
   float n = fbm(d*5.+uSeed+vec3(0.,-uK*5.,0.));
-  float density = n - (uK - 0.29) * 1.55;
+  float density = n - (uK - 0.29) * 1.55 - 1.3 * uClear * (1. - smoothstep(6., 16., vFar));
   if (density < 0.0) discard;
   float face = abs(dot(normalize(vN), normalize(vV)));
   float heat = face * .73 + n*.82 - uK * 1.23 + .34;

@@ -55,7 +55,9 @@ void main() {
     // 불길: 뒤로 갈라지는 혀
     `float n = fbm(vec3(sin(a)*2.6, cos(a)*2.6, t*2.1-uTime*4.4)+uSeed), tongue = .5+.5*sin(a*9.+n*6.);
      body = .28+.62*n+.26*tongue - t*(.78+.2*(1.-tongue));
-     body += .3*(n3(vec3(sin(a)*8., cos(a)*8., t*3.-uTime*6.))-.5)*step(.1,body);`,
+     body += .3*(n3(vec3(sin(a)*8., cos(a)*8., t*3.-uTime*6.))-.5)*step(.1,body);
+     // 정면에서 관 속이 둥근 판으로 비치지 않게 목 둘레를 비운다
+     body -= 1.1*(1.-smoothstep(.12,.5,t));`,
     // 물결: 비늘처럼 겹친 물마루
     `float crest = sin(a*6.+t*2.) *.5+.5, w = fract(t*2.6 - uTime*1.7 + crest*.34);
      body = (.62 - abs(w-.5)*1.5)*(1.-.55*t) - .16 + .12*crest;
@@ -107,4 +109,5 @@ void main() {
   p.u.uTime = fxTime;
   return p;
 }
-export const paintGate = (p: Part, cls: ClassId): void => paint(p.u, COLORS[cls]);
+/** 함께 나오는 신수들의 색을 섞어 칠한다. */
+export const paintGate = (p: Part, cast: readonly ClassId[]): void => paint(p.u, { ...COLORS[cast[0]], warm: COLORS[cast[cast.length - 1]].warm });

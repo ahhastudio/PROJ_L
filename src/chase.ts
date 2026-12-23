@@ -9,14 +9,23 @@ const LAUNCH_RELEASE = 0.22;
 
 const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
 
-/** 합동기 신수의 합체와 발사 후 추적에서 공통으로 쓰는 카메라의 옆 거리 / 뒤 거리. */
-export const TEAM_SIDE = .56;
+/** 합동기를 쫓는 카메라의 옆 거리 / 뒤 거리: 거의 뒤에서 보되 나선의 옆모습이 남을 만큼만 비켜선다. */
+export const TEAM_SIDE = .3;
 
 /** back 뒤·up 위에서, ahead 앞·높이 lookY를 본다(m). speed: 화면에 보이는 속도(m/s). */
 export function chaseView(speed: number): { back: number; up: number; ahead: number; lookY: number } {
   const v = Number.isFinite(speed) ? Math.min(FAST, Math.max(SLOW, speed)) : SLOW;
   const k = Math.log(v / SLOW) / Math.log(FAST / SLOW);
   return { back: lerp(13, 50, k), up: lerp(6, 22, k), ahead: lerp(16, 14, k), lookY: 1 };
+}
+
+/**
+ * 합동기를 쫓는 화면(신수의 합체도 이 구도에서 끝난다): 땅 가까이 깔려 바싹 붙고, 넓은 화각으로 살짝 올려다본다.
+ * 속도는 그대로인데 땅과 나무가 렌즈 곁을 스쳐 더 빨라 보인다. fov: 기본 화각에 더하는 각(도).
+ */
+export function teamView(speed: number): { back: number; side: number; up: number; ahead: number; lookY: number; fov: number } {
+  const c = chaseView(speed), near = c.back < 14 ? c.back : 14 + (c.back - 14) * .4, back = near * .78;
+  return { back, side: back * TEAM_SIDE, up: c.up * .32 * near / c.back, ahead: c.ahead * 1.5, lookY: 7, fov: 13 };
 }
 
 /** 발사하고 t초일 때 기술 속도의 한계(m/s). hold: 카메라가 마당에 머무는 공격 박자(초). */

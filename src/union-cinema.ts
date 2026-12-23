@@ -145,25 +145,27 @@ export function lensTravel(assault: Assault, since: number): number {
   return assault === 'orb' ? .1 * k + .9 * k ** 3.5 : .5 * k + .5 * k ** 3;
 }
 
-/** 비행이 시작된 뒤 찢긴 화면이 완전히 사라지기까지(초). */
-export const TEAR_SECONDS = .3;
+/** 비행이 시작된 뒤 찢긴 화면이 완전히 사라지기까지(초). 깨진 조각은 튀어나오는 신수의 얼굴 곁을 지나 더 오래 날아간다. */
+export const tearSeconds = (assault: Assault): number => (assault === 'blade' ? .3 : .52);
+/** 깨진 조각이 튀기 전에 금이 번지는 시간(초). */
+const CRACK_SECONDS = .05;
 export interface Tear { enter: number; open: number; }
 /** 화면 속에서 화살이 박히는 자리(화면 높이를 1로 잰 가로·세로 치우침). 렌즈를 비껴 겨눠야 화살대가 뒤로 뻗어 보인다. */
 export const ARROW_HIT = { x: .2, y: -.16 } as const;
 
 /** 화면 찢기의 박자. since: 무기를 휘두른 뒤 흐른 초, gone: 비행으로 넘어간 뒤 흐른 초(아직이면 음수). enter: 선·금·불길, open: 틈. */
 export function tearAt(assault: Assault, since: number, gone: number, out: Tear): Tear {
-  const k = clamp01(gone / TEAR_SECONDS), cover = coverSeconds(assault);
+  const k = clamp01(gone / tearSeconds(assault)), cover = coverSeconds(assault), burst = 1.5 * clamp01((gone - CRACK_SECONDS) / (tearSeconds(assault) - CRACK_SECONDS)) ** 1.25;
   if (assault === 'blade') {
     out.enter = gone >= 0 ? 1 : clamp01((since - .035) / .12);
     // 베인 뒤 잠깐 어긋난 채 버티다가 벌어진다
     out.open = gone >= 0 ? .116 + 1.5 * k ** 1.6 : .016 * clamp01((since - .08) / .06) + .1 * ramp(.2, finishAfter('blade'), since);
   } else if (assault === 'arrow') {
     out.enter = gone >= 0 ? 1 : clamp01((since - cover + .02) / .05);
-    out.open = gone >= 0 ? .02 + 1.15 * k ** 1.35 : .02 * clamp01((since - cover) / .04);
+    out.open = gone >= 0 ? .02 + burst : .02 * clamp01((since - cover) / .04);
   } else {
     out.enter = gone >= 0 ? 1 : clamp01((since - cover + .05) / .08);
-    out.open = gone >= 0 ? 2.5 * k ** 1.5 : 0;
+    out.open = gone >= 0 ? .02 * clamp01(gone / CRACK_SECONDS) + burst : 0;
   }
   return out;
 }

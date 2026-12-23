@@ -36,7 +36,7 @@ describe('신수 동행', () => {
     const members = CLASS_ORDER.slice(0, n);
     pack.setMembers(members, [members[0]]);
     const actors = pack.group.children.filter(c => c instanceof THREE.Group);
-    const phase = beastPhase(Infinity, n);
+    const phase = beastPhase(Infinity);
     pack.update(phase, 0, 0, 3, true, 2);
     const start = actors[0].position.x;
     pack.update(phase, .5, Math.PI, 3, true, 2);
@@ -68,14 +68,14 @@ describe('4인 합동기의 회오리와 색 광선', () => {
   const FLOOR = 3.35, ORBIT = 4.85;
   const run = (pack: BeastPack, s: number) => {
     const spin = Math.max(0, s - SQUAD_MERGE) * (6 / SQUAD_RATE);
-    pack.update(beastPhase(s, 4, true), s / SQUAD_RATE, spin, ORBIT, true, undefined, FLOOR);
+    pack.update(beastPhase(s, true), s / SQUAD_RATE, spin, ORBIT, true, undefined, FLOOR);
     return { spin, at: CLASS_ORDER.map((c) => pack.at(c)!.clone()) };
   };
 
   it('네 신수가 튀지 않고 이어 돌며 땅에 묻히지 않고 광선의 네 팔 자리로 모인다', () => {
     const pack = new BeastPack();
     pack.setMembers(CLASS_ORDER, CLASS_ORDER);
-    const end = beastSeconds(4, true), step = SQUAD_RATE / 60;
+    const end = beastSeconds(true), step = SQUAD_RATE / 60;
     let last = run(pack, 0).at;
     for (let s = step; s < end + .5; s += step) {
       const { at } = run(pack, s);
@@ -100,7 +100,7 @@ describe('4인 합동기의 회오리와 색 광선', () => {
     driveRays(v, 0, 0);
     expect(rays.mesh.visible).toBe(false);
     const { at } = run(v.beasts!, SQUAD_FIRE);
-    driveRays(v, beastPhase(SQUAD_FIRE, 4, true).light, 0);
+    driveRays(v, beastPhase(SQUAD_FIRE, true).light, 0);
     expect(rays.mesh.visible).toBe(true);
     (u.uHead.value as THREE.Vector4[]).forEach((h, i) => {
       expect(Math.cos(h.x) * h.y).toBeCloseTo(at[i].x);

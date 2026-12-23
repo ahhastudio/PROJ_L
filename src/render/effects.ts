@@ -32,7 +32,7 @@ import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import type { FlingKind } from '../fling';
 import { FLING_COLORS, dyeShock } from './fling-bodies';
-import { fxTime, makeBlast, makeBlastCrown, makeWake, shapeTexture, type FxShape } from './toon-fx';
+import { fxTime, lensClear, makeBlast, makeBlastCrown, makeWake, shapeTexture, type FxShape } from './toon-fx';
 import { groundLight } from './ground-light';
 import type { BrokenProp } from './props';
 import type { World } from './world';
@@ -583,6 +583,7 @@ export class Effects {
     if (showOnly && this.strikes.dragon) this.dyeArrow(false);
     this.following = mode === 'follow';
     this.tracking = this.following && !projectiles.some(p => p.union);
+    lensClear.value = this.following && !this.tracking ? 1 : 0;
     let focused = false;
     const view = showOnly ? 1 : viewScale(this.flightSpeed);
     const seen = new Set<number>();
@@ -667,7 +668,7 @@ export class Effects {
         v.grown! += ((p.grown ?? 0) - v.grown!) * 0.15;
         // 거대화 유물과 추적 확대가 겹쳐도 네 신수와 진행 방향이 화면에 남게 한다.
         const follow = v.body && v.beastList?.length
-          ? THREE.MathUtils.smoothstep((v.age ?? Infinity) - beastSeconds(v.beastList.length), 0, .28) : 1;
+          ? THREE.MathUtils.smoothstep((v.age ?? Infinity) - beastSeconds(), 0, .28) : 1;
         // 고유한 몸은 카메라가 멀어지는 만큼 더 키워 들판 한가운데에서도 작아 보이지 않는다.
         const scale = (v.body || showOnly ? size : Math.sqrt(size)) * (1 + (view - 1) * follow) ** (v.body ? .74 : .5);
         v.group.scale.setScalar(scale * (1 + v.grown!));
@@ -828,7 +829,7 @@ export class Effects {
   /** 지금 나는 합동기의 신수 연출이 흐른 시간(초)과 신수의 수, 그 높이(m). 신수가 없으면 null. */
   beastAge(): { seconds: number; beasts: readonly ClassId[]; h: number; pack?: BeastPack } | null {
     for (const v of this.visuals.values()) {
-      if (v.age !== undefined && v.age < beastSeconds(v.beastList!.length, !v.body)) return { seconds: v.age, beasts: v.beastList!, h: v.group.position.y, pack: v.beasts };
+      if (v.age !== undefined && v.age < beastSeconds(!v.body)) return { seconds: v.age, beasts: v.beastList!, h: v.group.position.y, pack: v.beasts };
     }
     return null;
   }
@@ -1065,7 +1066,7 @@ export class Effects {
 
   /** 둘·셋의 신수가 렌즈로 덮쳐 오고 카메라가 휘도는 중인가. 이어 찍는 장면이 처치 때문에 멈칫하지 않게 한다. */
   private rushing(): boolean {
-    for (const v of this.visuals.values()) if (v.body && v.age !== undefined && v.age < beastSeconds(v.beastList!.length)) return true;
+    for (const v of this.visuals.values()) if (v.body && v.age !== undefined && v.age < beastSeconds()) return true;
     return false;
   }
 
@@ -1092,10 +1093,10 @@ export class Effects {
     } else if (v.cls === 'union') {
       const age = v.age ?? Infinity, count = v.beastList?.length ?? 0;
       // 네 신수도 매번 같은 각도에서 궤도에 진입하고 합체 광선의 네 줄기와 함께 돈다.
-      const spin = !Number.isFinite(age) ? t * 6 : v.body ? orbitSpin(age, count)
+      const spin = !Number.isFinite(age) ? t * 6 : v.body ? orbitSpin(age)
         : Math.max(0, age - SQUAD_MERGE) * (6 / SQUAD_RATE);
       v.anim[0].rotation.z = spin;
-      const ph = beastPhase(age, count, !v.body);
+      const ph = beastPhase(age, !v.body);
       // 네 명만 광선으로 합체한다. 둘·셋은 신수의 궤도 안에서 고유 공격을 바로 형성한다.
       v.anim[0].visible = v.anim[2].visible = !v.body && ph.twist > 0;
       if (v.body) {
@@ -1137,7 +1138,7 @@ export class Effects {
   /** 합동기가 나선으로 터져 나가는 순간의 충격과, 나는 동안의 맥박(땅이 갈라지며 양옆으로 흙이 솟는다). */
   private unionRush(v: ProjVisual, dt: number): void {
     if (dt <= 0 || !v.group.visible) return;
-    const ph = beastPhase(v.age ?? Infinity, v.beastList?.length ?? 0, !v.body);
+    const ph = beastPhase(v.age ?? Infinity, !v.body);
     if (ph.twist < (v.body ? .78 : 1)) return;
     const wx = v.wx!, wy = v.wy!, size = v.group.scale.x;
     if (!v.burst) {
@@ -1185,7 +1186,7 @@ export class Effects {
     const at = (dd: number, xx: number) => toWorld(dd, xx, p.ox, p.oy, p.bearing);
     if (v.cls === 'union') {
       // 참여자 색 알갱이가 나선 자리에서 뒤로 흩어진다
-      if (beastPhase(v.age ?? Infinity, v.beastList?.length ?? 0, !v.body).light <= 0) return;      // 아직 신수다
+      if (beastPhase(v.age ?? Infinity, !v.body).light <= 0) return;      // 아직 신수다
       const spin = v.anim[0].rotation.z;
       const colors = unionColors(p.union?.members ?? []);
       const radius = v.body ? UNION_SPIRAL_RADIUS : UNION_SPIRAL_RADIUS * v.anim[0].scale.x * v.group.scale.x;
