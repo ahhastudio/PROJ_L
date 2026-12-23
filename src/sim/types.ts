@@ -7,7 +7,18 @@ export const ITEM_ORDER: ItemId[] = ['pillow', 'clock', 'fan', 'sofa', 'sprinkle
 /** 습격 자리를 차지하는 것의 이름: 영웅(직업 이름) 또는 물건 복사본(`pillow`, `pillow:1` …). sim/instances.ts 참고. */
 export type Placeable = string;
 
+/** 버프 상자가 올리는 배율. */
+export interface Boost { power: number; range: number; speed: number }
+/**
+ * 버프 상자: 첫 상자 first초, 연 뒤 every초마다. flight초 동안 집에서 from m·높이 height m에서 land[0]~land[1] m로 내려온다(보는 쪽 ±spreadDeg도).
+ * 효과는 time초. 공중에서 맞히면 sky, 땅에서 열면 ground 배율.
+ */
+export interface BuffBoxRules {
+  first: number; every: number; flight: number; from: number; height: number; land: [number, number]; spreadDeg: number;
+  time: number; ground: Boost; sky: Boost;
+}
 export interface Balance {
+  buffBox: BuffBoxRules;
   /** clearGold(실험): 구역 보너스에 쓸 골드 배율. 없으면 field.gold를 따른다. */
   regions: { levels: Record<string, number>; greenGold: number; clearBonus: number; rampTo: number; clearGold?: number };
   /** doubleTapSeconds: 직업 칸을 두 번 눌렀다고 보는 간격(초) */
