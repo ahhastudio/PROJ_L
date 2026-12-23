@@ -5,7 +5,7 @@ import { SOLO_SECONDS, SOLO_STRIKE, clamp01 } from '../solo-cinema';
 import { SEED, zealOf, type ShotGrowth } from '../shot-growth';
 import type { ClassId, SpiritLevels } from '../sim/types';
 import { simToWorld, yawOf, type Stage } from './scene';
-import { BLAZE, ICE, VOLT, flatMaterial, strips } from './shot-bodies';
+import { ACROSS, BLAZE, ICE, VOLT, flatMaterial, strips } from './shot-bodies';
 import { HOLY, type FxColors } from './toon-fx';
 
 export const CLASS_COLORS: Record<ClassId, FxColors> = { sword: ICE, archer: VOLT, mage: BLAZE, priest: HOLY };
@@ -25,11 +25,6 @@ export function fxMesh(geo: THREE.BufferGeometry, mat: THREE.ShaderMaterial, ord
 
 const own = (): Record<string, THREE.IUniform> => Object.fromEntries(['uForce', 'uReach', 'uStage', 'uSpirit', 'uT', 'uVigor'].map((k) => [k, { value: 0 }]));
 const HEADER = 'uniform float uT, uVigor;';
-/** 카메라를 보는 띠의 옆 방향: 길이 방향 d에 수직 */
-const ACROSS = /* glsl */ `
-vec3 across(vec3 at, vec3 d) { vec3 eye = (inverse(modelViewMatrix) * vec4(0., 0., 0., 1.)).xyz - at; return normalize(cross(d, eye) + vec3(1e-5, 0., 0.)); }
-vec3 ball(float id, float k) { float a = h31(vec3(id, k, 1.)) * 6.2832, y = h31(vec3(id, k, 2.)) * 2. - 1., r = sqrt(1. - y * y); return vec3(cos(a) * r, y, sin(a) * r); }`;
-
 const MOTES = 30;
 /** 무기 끝으로 빨려 드는 기운의 획. 원점이 무기 끝이다. */
 const makeGather = (): Mesh => fxMesh(strips(MOTES, 8), flatMaterial(ICE, own(), /* glsl */ `

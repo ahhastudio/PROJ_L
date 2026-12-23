@@ -259,15 +259,29 @@ describe('공격 이펙트', () => {
     }
   });
 
-  it.each([.9, 1.7, 4.5])('넓힌 화살은 번개처럼 꺾는다: 폭 %f m에서 0.2초 안에 반대쪽을 찍고, 한 획의 절반은 곧게 난다', (span) => {
+  it.each([.9, 1.7, 4.5])('넓힌 화살은 전기처럼 튕긴다: 폭 %f m의 벽 사이를 한 빠르기로 오가며 1초에 열 번 넘게 부딪힌다', (span) => {
     const v = MAKERS.archer(), p = { d: 0, x: 0, slope: 0 } as Projectile, at: number[] = [];
-    for (let i = 0; i < 90; i++) { p.d = i * 185 / 60; at.push(arrowStroke(v, p, 185, true, span, i / 60)); }
+    for (let i = 0; i <= 240; i++) { p.d = i * 185 / 240; at.push(arrowStroke(v, p, 185, true, span, i / 240)); }
     expect(v.bolt!.trail.visible).toBe(true);
-    const turns = at.map((x, i) => (Math.abs(x) > span * .9 && Math.sign(x) !== Math.sign(at.slice(0, i).reverse().find((q) => Math.abs(q) > span * .9) ?? 0) ? i : -1)).filter((i) => i >= 0);
-    expect(turns.length).toBeGreaterThan(6);
-    for (let i = 1; i < turns.length; i++) expect((turns[i] - turns[i - 1]) / 60).toBeLessThan(.2);
-    const still = at.filter((x, i) => i && Math.abs(x - at[i - 1]) < span * .05).length;
-    expect(still / at.length).toBeGreaterThan(.3);
+    expect(Math.max(...at.map(Math.abs))).toBeLessThanOrEqual(span);
+    const move = at.slice(1).map((x, i) => x - at[i]), turns = move.map((m, i) => (i && Math.sign(m) !== Math.sign(move[i - 1]) ? i : -1)).filter((i) => i > 0);
+    expect(turns.length).toBeGreaterThan(10);
+    // 벽 앞에서 느려지지 않고, 꺾이는 한 칸을 빼면 늘 같은 빠르기다
+    const steady = move.slice(turns[0] + 1).filter((_, i) => ![0, 1].some((k) => turns.includes(i + turns[0] + 1 + k))).map(Math.abs);
+    expect(Math.min(...steady)).toBeGreaterThan(Math.max(...steady) * .95);
+  });
+
+  it('부딪힌 자리는 번갈아 양쪽 벽에 남고, 활 뒤까지 뻗지 않는다', () => {
+    const v = MAKERS.archer(), p = { d: 0, x: 0, slope: 0 } as Projectile, span = 2;
+    let x = 0;
+    for (let i = 0; i <= 60; i++) { p.d = i * 3; x = arrowStroke(v, p, 185, true, span, i / 60); }
+    const { uPath, uMark } = v.bolt!.bends, walls = uPath.value.slice(1, 5).map((q) => q.x + x);
+    walls.forEach((w, i) => expect(w).toBeCloseTo(i % 2 ? -walls[0] : walls[0]));
+    expect(Math.abs(walls[0])).toBeCloseTo(span);
+    for (let i = 2; i < 5; i++) { expect(uPath.value[i].y).toBeGreaterThan(uPath.value[i - 1].y); expect(uMark.value[i].x).toBeGreaterThan(uMark.value[i - 1].x); }
+    const near = MAKERS.archer();
+    for (let i = 0; i < 12; i++) { p.d = i * .2; arrowStroke(near, p, 185, true, span, i / 60); }
+    for (const q of near.bolt!.bends.uPath.value) expect(q.y).toBeLessThanOrEqual(p.d + 1e-6);
   });
 
   it('화살의 좌우 흔들림 폭은 span 인자를 따르고 비행 시간에 따라 바뀐다', () => {
@@ -282,7 +296,8 @@ describe('공격 이펙트', () => {
         seen.add(Math.round(off * 1000));
         widest = Math.max(widest, Math.abs(off));
       }
-      expect(widest).toBeCloseTo(span);
+      expect(widest).toBeLessThanOrEqual(span);
+      expect(widest).toBeGreaterThan(span * .95);
       expect(seen.size).toBeGreaterThan(3);
       expect(v.anim[1].rotation.y).not.toBe(0);
     }

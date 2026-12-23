@@ -306,20 +306,58 @@ export function makeLance(u: GrowthUniforms): { lance: THREE.Mesh<THREE.BufferGe
   return { lance, rings };
 }
 
-/** 지그재그의 자취가 기억하는 꼭짓점 수. */
-export const BENDS = 12;
-export interface BendUniforms { uPath: THREE.IUniform<THREE.Vector2[]>; uLong: THREE.IUniform<number>; uWide: THREE.IUniform<number>; [key: string]: THREE.IUniform }
-/** 화살이 꺾으며 지나온 길에 잠깐 남는 전광. 점은 화살에서 잰 (옆, 뒤) 거리이고 uLong에서 사라진다. */
+/** 카메라를 보는 띠의 옆 방향(길이 방향 d에 수직)과 번호마다 다른 둥근 방향. */
+export const ACROSS = /* glsl */ `
+vec3 across(vec3 at, vec3 d) { vec3 eye = (inverse(modelViewMatrix) * vec4(0., 0., 0., 1.)).xyz - at; return normalize(cross(d, eye) + vec3(1e-5, 0., 0.)); }
+vec3 ball(float id, float k) { float a = h31(vec3(id, k, 1.)) * 6.2832, y = h31(vec3(id, k, 2.)) * 2. - 1., r = sqrt(1. - y * y); return vec3(cos(a) * r, y, sin(a) * r); }`;
+
+/** 튕기는 번개가 그리는 꼭짓점 수(0번은 화살), 겹치는 줄기, 부딪힌 자리마다 튀는 가닥(마지막 둘은 십자 섬광). */
+export const BENDS = 10;
+const CURRENTS = 3, SPLASH = 9;
+export interface BendUniforms { /** 화살에서 잰 (옆, 뒤) 거리 */ uPath: THREE.IUniform<THREE.Vector2[]>; /** 부딪힌 뒤 흐른 시간(초)과 번호(홀수는 왼쪽 벽) */ uMark: THREE.IUniform<THREE.Vector2[]>; /** 번개가 사라지는 거리 */ uLong: THREE.IUniform<number>; uWide: THREE.IUniform<number>; /** 부딪힌 자리의 불꽃 크기 */ uSplash: THREE.IUniform<number>; [key: string]: THREE.IUniform }
+/**
+ * 지그재그: 전기가 양옆의 보이지 않는 벽에 부딪혀 튕기며 흐른다. 꼭짓점 사이는 곧고 날카로운 번개이고, 부딪힌 자리마다 불꽃이 바깥으로 터진다.
+ */
 export function makeBends(u: GrowthUniforms): { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; bends: BendUniforms } {
-  const bends: BendUniforms = { uPath: { value: Array.from({ length: BENDS }, () => new THREE.Vector2()) }, uLong: { value: 1 }, uWide: { value: 0 } };
-  const trail = mesh(strips(1, (BENDS - 1) * 3, 1), flatMaterial(VOLT, { ...u, ...bends }, /* glsl */ `
-  float f = uv.x * ${BENDS - 1}.; int i = int(min(f, ${BENDS - 2}.));
-  vec2 p = mix(uPath[i], uPath[i + 1], f - float(i));
-  vId = clamp(p.y / uLong, 0., 1.); vOn = step(.001, uWide);
-  q = vec3(p.x + (uv.y * 2. - 1.) * uWide * (1. - vId) * smoothstep(0., .08, vId + .02), 0., p.y);`, /* glsl */ `
-  float e = abs(vUv.y * 2. - 1.); if (vId > .99) discard;
-  vec3 col = mix(uHot, uWarm, soft(.45, e)); col = mix(col, uDeep, soft(.75, e));
-  gl_FragColor = vec4(col, (1. - smoothstep(.35, 1., vId)) * (.3 + .7 * uEnergy));`, `uniform vec2 uPath[${BENDS}]; uniform float uLong, uWide;`), 4);
+  const points = () => ({ value: Array.from({ length: BENDS }, () => new THREE.Vector2()) });
+  const bends: BendUniforms = { uPath: points(), uMark: points(), uLong: { value: 1 }, uWide: { value: 0 }, uSplash: { value: 0 } };
+  const trail = mesh(strips(CURRENTS + (BENDS - 1) * SPLASH, (BENDS - 1) * 8, 1), flatMaterial(VOLT, { ...u, ...bends }, /* glsl */ `
+  float e = uv.y * 2. - 1.;
+  if (id < ${CURRENTS}.) {
+    // 0 굵은 본줄기, 1~2 둘레에서 떨리는 가는 줄기
+    float f = uv.x * ${BENDS - 1}., seg = min(floor(f), ${BENDS - 2}.), k = f - seg; int i = int(seg);
+    vec2 a = uPath[i], b = uPath[i + 1], d = b - a, n = vec2(-d.y, d.x), p = mix(a, b, k);
+    float beat = floor(uTime * 20. + id * .4), thin = step(.5, id);
+    p += n * mix(.035, .13, thin) * zig(k, mix(4., 7., thin), beat + seg * 3. + id * 11.) * sin(k * 3.14159);
+    float gone = clamp(p.y / uLong, 0., 1.);
+    vOn = (1. - smoothstep(.6, 1., gone)) * step(1e-5, dot(d, d)) * step(id - .5, 2. * uReach + .6);
+    vec3 at = vec3(p.x, 0., p.y);
+    q = at + across(at, normalize(vec3(d.x, 0., d.y) + vec3(0., 0., 1e-5))) * e * uWide * mix(1., .32, thin) * (1. - .35 * gone);
+  } else {
+    float n = id - ${CURRENTS}., c = floor(n / ${SPLASH}.), j = n - c * ${SPLASH}., t = uv.x; int i = int(c) + 1;
+    vec2 m = uMark[i], o = uPath[i];
+    float life = clamp(m.x / .26, 0., 1.), r = h31(vec3(m.y, j, 1.)), wall = mod(m.y, 2.) > .5 ? -1. : 1.;
+    vOn = (1. - life) * (1. - smoothstep(.55, 1., o.y / uLong));
+    vec3 at = vec3(o.x, 0., o.y), dir;
+    if (j < ${SPLASH - 2}.) {
+      // 벽에서 부챗살로 튀는 짧은 번개
+      float a = ((j + .5) / ${SPLASH - 2}. - .5) * 3. + (r - .5) * .5, far = uSplash * (.7 + .8 * r) * (1. - pow(1. - life, 3.) * .75);
+      dir = normalize(vec3(wall * cos(a), abs(sin(a)) * .8 + .1, sin(a) * .9));
+      at += dir * mix(far * life * .7, far, t) + vec3(0., 1., 0.) * zig(t, 4., m.y + j * 5.) * .16 * far * sin(t * 3.14159);
+      q = at + across(at, dir) * e * uSplash * .13 * (1. - t) * (1. - life * .6) * step(.001, vOn);
+    } else {
+      // 부딪힌 순간의 십자 섬광
+      dir = j < ${SPLASH - 1.5} ? vec3(0., 1., 0.) : vec3(1., 0., 0.);
+      float s = t * 2. - 1., size = uSplash * (j < ${SPLASH - 1.5} ? 1.15 : .8) * pow(1. - life, 1.6);
+      at += dir * s * size;
+      q = at + across(at, dir) * e * uSplash * .16 * pow(1. - abs(s), 1.8) * (1. - life);
+    }
+  }`, /* glsl */ `
+  float e = abs(vUv.y * 2. - 1.);
+  vec3 col = mix(uHot, uWarm, soft(vId < .5 ? .5 : .4, e)); col = mix(col, uDeep, soft(.76, e));
+  // 줄기를 따라 화살 쪽으로 달려가는 빛의 마디
+  if (vId < .5) col = mix(col, uHot, smoothstep(.55, .95, fract(vUv.x * 9. + uTime * 7.)) * (1. - soft(.8, e)));
+  gl_FragColor = vec4(col, min(1., vOn * 1.6) * (.3 + .7 * uEnergy));`, `uniform vec2 uPath[${BENDS}], uMark[${BENDS}]; uniform float uLong, uWide, uSplash;`, ZIG + ACROSS), 6);
   trail.visible = false;
   return { mesh: trail, bends };
 }

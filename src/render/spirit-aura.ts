@@ -2,7 +2,7 @@
 // 백호는 날을 감아 도는 바람, 청룡은 사방으로 튀는 번개, 주작은 겉에서 솟았다 되말려 드는 불길이다. 자리는 모두 미터이고 앞은 -z다.
 import * as THREE from 'three';
 import type { ClassId } from '../sim/types';
-import { ZIG, flatMaterial, strips } from './shot-bodies';
+import { ACROSS, ZIG, flatMaterial, strips } from './shot-bodies';
 import type { FxColors } from './toon-fx';
 
 const GUSTS = 16, WHIRLS = 5, FLECKS = 18;
@@ -15,9 +15,7 @@ export const AURA_COLORS: Record<'wind' | 'volt' | 'fire', FxColors> = {
 };
 
 const HEADER = 'uniform float uWide, uLead, uGrown, uStrength, uGround, uGlow;';
-const ACROSS = /* glsl */ `
-vec3 across(vec3 at, vec3 d) { vec3 eye = (inverse(modelViewMatrix) * vec4(0., 0., 0., 1.)).xyz - at; return normalize(cross(d, eye) + vec3(1e-5, 0., 0.)); }
-vec3 ball(float id, float k) { float a = h31(vec3(id, k, 1.)) * 6.2832, y = h31(vec3(id, k, 2.)) * 2. - 1., r = sqrt(1. - y * y); return vec3(cos(a) * r, y, sin(a) * r); }
+const FLECK = /* glsl */ `
 vec3 fleck(vec3 at, float t, float e, float size) { vec3 eye = normalize((inverse(modelViewMatrix) * vec4(0., 0., 0., 1.)).xyz - at), right = normalize(cross(vec3(0., 1., 0.), eye)), up = cross(eye, right); return at + right * e * size * .45 * (1. - abs(t * 2. - 1.)) + up * (t - .5) * size * 2.6; }`;
 
 /** 바람: 날의 뼈대(초승달)를 따라 뿔 쪽으로 달려 나가며 날을 감아 도는 획과, 그 위에 이는 작은 회오리. */
@@ -112,7 +110,7 @@ export class SpiritAura {
     this.mesh = new THREE.Mesh(strips(kind.count, kind.along), flatMaterial(kind.colors, own, kind.vertex, /* glsl */ `
   float e = abs(vUv.y * 2. - 1.);
   vec3 col = mix(uHot, uWarm, soft(.26, e)); col = mix(col, uDeep, soft(.7, e));
-  gl_FragColor = vec4(col, min(1., vOn * 1.7) * uGlow);`, HEADER, ZIG + ACROSS));
+  gl_FragColor = vec4(col, min(1., vOn * 1.7) * uGlow);`, HEADER, ZIG + ACROSS + FLECK));
     this.mesh.renderOrder = cls === 'archer' ? 10 : 7;   // 푸른 빛 번짐 위에 그려야 번개의 금빛이 남는다
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
