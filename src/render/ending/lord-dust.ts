@@ -18,18 +18,22 @@ export function dustOrder(x: number, y: number): number {
 /** 왕관은 남는다. */
 const KEEPS = /^(Crown|Gem)$/;
 /** 몸이 아닌 것(왕관)을 흩을 때 바꾸는 값: 조각 수, 남길 재질, 차례, 조각 크기의 배율 */
-export interface DustOptions { count?: number; keeps?: RegExp; order?: (x: number, y: number) => number; size?: number; }
+export interface DustOptions { count?: number; keeps?: RegExp; order?: (x: number, y: number) => number; size?: number;
+  /** 떨어질 때 표면에서 튀어 나가는 거리(m) */
+  burst?: number; }
 
 export class LordDust {
   /** 경계가 지나간 정도(dustFront). 음수면 온전하다 */
   readonly front = { value: -.2 };
+  /** 몸이 갈라져 속에서 빛이 새는 정도 0..1(가슴에서 번진다) */
+  readonly pain = { value: 0 };
   /** 바람이 밀어 가는 쪽(m/s) */
   readonly wind = { value: new T.Vector3(9, 5, -6) };
   /** 경계가 1만큼 나아가는 데 걸리는 초: 조각의 나이를 센다 */
   private readonly pace;
   private readonly flakes: T.Mesh[] = [];
 
-  constructor(body: T.Object3D, face: T.Texture, seconds: number, { count = FLAKES, keeps: stays = KEEPS, order: turn = dustOrder, size = 1 }: DustOptions = {}) {
+  constructor(body: T.Object3D, face: T.Texture, seconds: number, { count = FLAKES, keeps: stays = KEEPS, order: turn = dustOrder, size = 1, burst = 1.5 }: DustOptions = {}) {
     this.pace = { value: seconds };
     const meshes: T.Mesh[] = [], shells: T.Mesh[] = [];
     body.traverse(o => {
@@ -48,7 +52,7 @@ export class LordDust {
     body.updateWorldMatrix(true, true);
     const kept = meshes.filter(o => !stays.test((o.material as T.Material).name)), areas = kept.map(o => area(o.geometry) * o.getWorldScale(new T.Vector3()).x ** 2), whole = areas.reduce((a, b) => a + b, 0);
     kept.forEach((o, i) => {
-      const f = this.scatter(o, Math.ceil(count * areas[i] / whole), face, i, turn, size);
+      const f = this.scatter(o, Math.ceil(count * areas[i] / whole), face, i, turn, size, burst);
       o.parent!.add(f); this.flakes.push(f);
     });
   }
@@ -59,11 +63,25 @@ export class LordDust {
     m.customProgramCacheKey = () => 'lord-dust-' + key;
     m.onBeforeCompile = (s, gl) => {
       compile.call(m, s, gl);
-      s.uniforms.dustFront = this.front;
+      s.uniforms.dustFront = this.front; s.uniforms.dustPain = this.pain;
       s.vertexShader = 'attribute float dustAt; varying float vDust; varying vec3 vRestAt;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvDust = dustAt; vRestAt = position;');
-      s.fragmentShader = `varying float vDust; varying vec3 vRestAt; uniform float dustFront;
+      s.fragmentShader = `varying float vDust; varying vec3 vRestAt; uniform float dustFront, dustPain;
 float dustHash(vec3 p) { p = fract(p*.1031); p += dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+// 각진 조각들의 경계까지의 거리
+float dustCrack(vec3 p) {
+  vec3 c = floor(p); float a = 9., b = 9.;
+  for (int x = -1; x < 2; x++) for (int y = -1; y < 2; y++) for (int z = -1; z < 2; z++) {
+    vec3 q = c+vec3(x,y,z); float d = length(q+vec3(dustHash(q),dustHash(q+17.),dustHash(q+41.))-p);
+    if (d < a) { b = a; a = d; } else b = min(b,d);
+  }
+  return b-a;
+}
 ` + s.fragmentShader.replace('#include <opaque_fragment>', `
+        if (dustPain > 0. && vDust < 2.) {
+          float near = length((vRestAt-vec3(0.,.95,.2))*vec3(1.,.72,1.)), wide = mix(.085,.034,smoothstep(1.1,1.35,vRestAt.y))*clamp(dustPain*2.2-near,0.,1.);
+          float gap = wide > 0. ? dustCrack(vRestAt*3.4)-wide : 1.;
+          if (gap < .02) outgoingLight = gap < -.024 ? vec3(1.,.97,.8) : gap < 0. ? vec3(1.,.6,.12) : outgoingLight*.3;
+        }
         if (dustFront > -.15) {
           // 굵은 덩이와 잔 알갱이가 섞여 떨어진다
           float left = vDust+.075*(dustHash(floor(vRestAt*21.)+3.)-.5)+.06*(dustHash(floor(vRestAt*62.))-.5)-dustFront;
@@ -78,7 +96,7 @@ float dustHash(vec3 p) { p = fract(p*.1031); p += dot(p,p.zyx+31.32); return fra
   }
 
   /** 표면에서 넓이만큼 고르게 조각을 뽑는다. */
-  private scatter(source: T.Mesh, count: number, face: T.Texture, salt: number, turn: (x: number, y: number) => number, scale: number): T.Mesh {
+  private scatter(source: T.Mesh, count: number, face: T.Texture, salt: number, turn: (x: number, y: number) => number, scale: number, burst: number): T.Mesh {
     const from = source.geometry, pos = from.getAttribute('position'), nor = from.getAttribute('normal'), uvs = from.getAttribute('uv'), col = from.getAttribute('color');
     const skin = source instanceof T.SkinnedMesh ? source : undefined, si = from.getAttribute('skinIndex'), sw = from.getAttribute('skinWeight');
     const tri = triangles(from), sum = new Float32Array(tri.length / 3);
@@ -114,12 +132,12 @@ float dustHash(vec3 p) { p = fract(p*.1031); p += dot(p,p.zyx+31.32); return fra
     const material = new T.ShaderMaterial({
       // 깊이를 남기지 않는다: 조각마다 먹선이 둘리지 않아 먼지로 보인다
       side: T.DoubleSide, transparent: true, depthWrite: false,
-      uniforms: { uFront: this.front, uWind: this.wind, uPace: this.pace, uTime: fxTime, uFace: { value: face }, uIsFace: { value: isFace ? 1 : 0 }, uScale: { value: scale } },
+      uniforms: { uFront: this.front, uWind: this.wind, uPace: this.pace, uTime: fxTime, uFace: { value: face }, uIsFace: { value: isFace ? 1 : 0 }, uScale: { value: scale }, uBurst: { value: burst } },
       vertexShader: /* glsl */ `#include <common>
 #include <logdepthbuf_pars_vertex>
 #include <skinning_pars_vertex>
 attribute vec3 flakeAt, flakeUp, flakeDye; attribute vec4 flakeSeed; attribute vec2 flakeUv;
-uniform float uFront, uPace, uTime, uIsFace, uScale; uniform vec3 uWind; uniform sampler2D uFace;
+uniform float uFront, uPace, uTime, uIsFace, uScale, uBurst; uniform vec3 uWind; uniform sampler2D uFace;
 varying vec3 vCol; varying float vLit;
 mat3 spin(vec3 u, float a) { float c = cos(a), s = sin(a), k = 1.-c; return mat3(c+u.x*u.x*k,u.y*u.x*k+u.z*s,u.z*u.x*k-u.y*s,u.x*u.y*k-u.z*s,c+u.y*u.y*k,u.z*u.y*k+u.x*s,u.x*u.z*k+u.y*s,u.y*u.z*k-u.x*s,c+u.z*u.z*k); }
 void main() {
@@ -134,7 +152,7 @@ void main() {
   float a = max(0.,age), loose = .55+.9*flakeSeed.y;
   // 표면에서 살짝 뜬 뒤 바람에 실리고, 소용돌이에 말려 굽이친다
   vec3 swirl = vec3(sin(at.y*.42+uTime*2.1+flakeSeed.z*2.),sin(at.x*.36+uTime*1.7+flakeSeed.w*3.),cos(at.y*.3-uTime*1.9+flakeSeed.y*3.));
-  at += n*1.5*(1.-exp(-4.*a))+uWind*loose*(.35*a+.75*a*a)+swirl*(1.1*a+.9*a*a)*.8;
+  at += n*uBurst*(1.-exp(-4.*a))+uWind*loose*(.35*a+.75*a*a)+swirl*(1.1*a+.9*a*a)*.8;
   float big = flakeSeed.w*flakeSeed.w*flakeSeed.w;
   float size = uScale*(.075+.27*big)*step(0.,age)*step(k,1.)*pow(max(0.,1.-k),.55);
   mat3 turn = spin(normalize(flakeSeed.yzw-.5+.001),flakeSeed.y*6.+a*(4.+9.*flakeSeed.z));

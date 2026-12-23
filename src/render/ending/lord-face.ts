@@ -1,4 +1,4 @@
-// 마왕의 얼굴: 숫자 몇 개로 그리는 표정이라 비웃음에서 경악, 이 악물기, 졸린 미소까지 끊기지 않고 이어진다.
+// 마왕의 얼굴: 숫자 몇 개로 그리는 표정이라 비웃음에서 경악, 이 악물기, 숨넘어가는 비명까지 끊기지 않고 이어진다.
 import * as T from 'three';
 import { mix } from '../../ending-cinema';
 
@@ -14,18 +14,22 @@ export interface Mood {
   /** 입의 반폭(px), 벌린 정도 0..1, 입꼬리(위가 +), 이를 악문 정도, 한쪽으로 치우친 비웃음 */
   mouthW: number; open: number; smile: number; grit: number; sneer: number;
   sweat: number; shake: number;
+  /** 고통: 한쪽 눈만 튀어나오고 얼굴이 뒤틀린 정도, 빼문 혀, 솟은 핏줄 */
+  twist: number; tongue: number; vein: number;
 }
-const base: Mood = { browIn: 0, browOut: 0, lid: 1, under: 0, pupilW: 7, pupilH: 22, lookX: 0, lookY: 0, pale: 0, mouthW: 100, open: 0, smile: 0, grit: 0, sneer: 0, sweat: 0, shake: 0 };
+const base: Mood = { browIn: 0, browOut: 0, lid: 1, under: 0, pupilW: 7, pupilH: 22, lookX: 0, lookY: 0, pale: 0, mouthW: 100, open: 0, smile: 0, grit: 0, sneer: 0, sweat: 0, shake: 0, twist: 0, tongue: 0, vein: 0 };
 export const MOODS = {
   smug: { ...base, browIn: -16, browOut: 22, lid: .62, under: .3, mouthW: 96, open: .3, smile: .95, sneer: .8 },
   doubt: { ...base, browIn: 12, browOut: 8, lid: 1.05, under: .05, pupilW: 7, pupilH: 13, pale: .4, lookY: -4, mouthW: 78, open: .12, smile: .1, sneer: .3, sweat: .7 },
   shock: { ...base, browIn: 26, browOut: 4, lid: 1.5, under: -.12, pupilW: 6, pupilH: 7, pale: 1, mouthW: 62, open: 1, smile: -.35, sweat: 1, shake: .5 },
   grit: { ...base, browIn: -30, browOut: 26, lid: .84, under: .45, pupilW: 8, pupilH: 12, pale: .7, mouthW: 104, open: .5, smile: -.3, grit: 1, sweat: 1, shake: 1 },
-  scream: { ...base, browIn: -10, browOut: 24, lid: 1.45, under: 0, pupilW: 6, pupilH: 7, pale: 1, mouthW: 82, open: 1.25, smile: -.25, sweat: .4, shake: 1 },
-  stare: { ...base, browIn: 24, browOut: -4, lid: 1.3, under: 0, pupilW: 9, pupilH: 11, pale: .9, lookX: -16, lookY: 14, mouthW: 54, open: .34, smile: -.4, shake: .25 },
-  hollow: { ...base, browIn: 24, browOut: -12, lid: 1, under: .1, pupilW: 11, pupilH: 15, pale: .7, lookY: 2, mouthW: 46, open: .12, smile: -.15 },
-  sleepy: { ...base, browIn: 14, browOut: -8, lid: .42, under: .16, pupilW: 11, pupilH: 17, pale: .5, lookY: 6, mouthW: 62, open: .06, smile: .55 },
-  asleep: { ...base, browIn: 12, browOut: -10, lid: 0, under: 0, pale: .5, mouthW: 58, open: .04, smile: .7 },
+  scream: { ...base, browIn: -22, browOut: 26, lid: 1.45, under: -.1, pupilW: 5, pupilH: 6, pale: 1, mouthW: 90, open: 1.2, smile: -.5, sweat: .6, shake: 1.2, twist: .35, tongue: .6, vein: .7 },
+  /** 이럴 수가: 튀어나온 눈, 점이 된 눈동자, 뒤틀린 입 */
+  disbelief: { ...base, browIn: 40, browOut: -18, lid: 1.5, under: -.3, pupilW: 4, pupilH: 4.5, pale: 1, lookY: 3, mouthW: 94, open: 1.16, smile: -.9, sweat: 1, shake: 1.4, twist: .8, tongue: .35, vein: 1 },
+  /** 한쪽 눈을 질끈 감고 악을 쓴다 */
+  agony: { ...base, browIn: -30, browOut: 30, lid: 1.3, under: .1, pupilW: 4, pupilH: 5, pale: 1, lookY: -6, mouthW: 96, open: 1.25, smile: -.7, sweat: .8, shake: 1.6, twist: 1, tongue: 1, vein: 1 },
+  /** 마지막 비명: 눈이 뒤집힌다 */
+  wail: { ...base, browIn: 38, browOut: -10, lid: 1.5, under: -.2, pupilW: 4, pupilH: 5, pale: 1, lookY: -24, mouthW: 98, open: 1.32, smile: -.8, sweat: .5, shake: 1.8, twist: .45, tongue: .9, vein: 1 },
 } satisfies Record<string, Mood>;
 const KEYS = Object.keys(base) as (keyof Mood)[];
 /** 두 표정 사이 k 0..1 */
@@ -57,6 +61,7 @@ export class LordFace {
     const jolt = m.shake * Math.sin(t * 53) * 2.4;
     for (const side of [-1, 1]) this.eye(m, side, jolt);
     this.mouth(m, t, jolt);
+    if (m.vein > .05) this.veins(m.vein, jolt);
     if (m.sweat > .05) this.drops(m.sweat, t);
     this.texture.needsUpdate = true;
   }
@@ -64,6 +69,9 @@ export class LordFace {
   private eye(m: Mood, side: number, jolt: number): void {
     const g = this.g;
     g.save(); g.translate(256 + side * 112, 170 + jolt * .6); g.scale(side, 1);
+    // 뒤틀린 얼굴: 한쪽 눈은 튀어나오고 다른 쪽은 찌그러진다
+    const bulge = 1 + m.twist * (side > 0 ? .2 : -.1), open = side > 0 ? m.lid : m.lid * (1 - .62 * Math.max(0, m.twist - .45) / .55);
+    g.scale(bulge, bulge); g.rotate(-.12 * m.twist * side);
     // 눈썹: 안쪽이 두껍고 바깥으로 가늘어진다. 비웃을 때는 한쪽만 치켜든다
     const lift = side > 0 ? m.sneer * 18 : 0;
     g.fillStyle = INK;
@@ -71,7 +79,7 @@ export class LordFace {
     g.moveTo(-70, -64 - m.browIn - lift * .4); g.quadraticCurveTo(-6, -84 - (m.browIn + m.browOut) / 2 - lift, 66, -72 - m.browOut - lift);
     g.quadraticCurveTo(-2, -58 - (m.browIn + m.browOut) / 2 - lift, -66, -38 - m.browIn - lift * .4);
     g.closePath(); g.fill();
-    if (m.lid < .1) {
+    if (open < .1) {
       // 감은 눈: 아래로 처진 속눈썹
       g.strokeStyle = INK; g.lineWidth = 12;
       g.beginPath(); g.moveTo(-54, 2); g.quadraticCurveTo(0, 34, 54, 0); g.stroke();
@@ -79,7 +87,7 @@ export class LordFace {
       g.beginPath(); g.moveTo(-30, 18); g.lineTo(-36, 30); g.moveTo(2, 24); g.lineTo(2, 37); g.moveTo(32, 15); g.lineTo(40, 26); g.stroke();
       g.restore(); return;
     }
-    const top = 46 * Math.min(1.5, m.lid), low = 38 * (1 - m.under), slant = -m.browIn * .35;
+    const top = 46 * Math.min(1.5, open), low = 38 * (1 - m.under), slant = -m.browIn * .35;
     const shape = new Path2D();
     shape.moveTo(-56, 6 - slant * .4);
     shape.bezierCurveTo(-40, -top + slant * .6, 26, -top * 1.12, 58, -8);
@@ -88,6 +96,11 @@ export class LordFace {
     g.fillStyle = `rgb(255,${Math.round(mix(204, 250, m.pale))},${white})`;
     g.fill(shape);
     g.save(); g.clip(shape);
+    if (m.vein > .05) {
+      // 흰자에 선 핏발
+      g.strokeStyle = `rgba(226,40,58,${.9 * m.vein})`; g.lineWidth = 3;
+      for (const [x, y, u, v, p, q] of [[-56, 4, -36, -6, -24, 2], [-52, 14, -34, 16, -22, 12], [58, -8, 38, -14, 24, -8], [54, 4, 36, 10, 22, 6], [8, 40, 4, 26, 10, 18]]) { g.beginPath(); g.moveTo(x, y); g.lineTo(u, v); g.lineTo(p, q); g.stroke(); }
+    }
     // 윗눈꺼풀의 그늘
     g.fillStyle = 'rgba(120,40,60,.34)';
     g.beginPath(); g.ellipse(0, -top * 1.02, 74, 26, 0, 0, Math.PI * 2); g.fill();
@@ -104,12 +117,29 @@ export class LordFace {
       g.lineWidth = 4;
       g.beginPath(); g.moveTo(-40, low + 12); g.lineTo(-22, low + 20); g.moveTo(20, low + 14); g.lineTo(44, low + 6); g.stroke();
     }
+    if (m.twist > .3) {
+      // 일그러진 눈 밑과 미간의 깊은 주름
+      g.lineWidth = 5 * Math.min(1, m.twist * 1.4);
+      for (const [x, y, u, v, p, q] of [[-46, low + 10, -8, low + 30, 40, low + 14], [-34, low + 24, -2, low + 42, 28, low + 30], [-78, -34, -70, -14, -76, 8], [-92, -26, -84, -10, -90, 4]]) { g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(u, v, p, q); g.stroke(); }
+    }
     g.restore();
+  }
+
+  /** 이마와 관자놀이에 불거진 핏줄 */
+  private veins(amount: number, jolt: number): void {
+    const g = this.g;
+    g.strokeStyle = INK; g.lineWidth = 7 * amount;
+    for (const [x, y, s] of [[440, 60 + jolt, 1], [70, 52 - jolt, -.9], [452, 250 + jolt, .8]] as const) {
+      g.save(); g.translate(x, y); g.scale(s, Math.abs(s));
+      g.stroke(new Path2D('M34 -30L18 -16L22 0L4 8L6 24L-14 32M18 -16L4 -20L-6 -14M4 8L-10 2')); g.restore();
+    }
   }
 
   private mouth(m: Mood, t: number, jolt: number): void {
     const g = this.g, w = m.mouthW, tall = 86 * m.open * (1 + .05 * m.shake * Math.sin(t * 31)), up = 26 * m.smile;
-    g.save(); g.translate(256 + m.sneer * 8 + jolt, 290 + jolt * .5);
+    g.save(); g.translate(256 + m.sneer * 8 + jolt, 290 + jolt * .5 - 10 * m.twist);
+    // 비명에 턱이 비뚤어진다
+    g.transform(1, .07 * m.twist, -.13 * m.twist, 1, 0, 0);
     g.strokeStyle = INK;
     const lift = m.sneer * 16, line = new Path2D();
     line.moveTo(-w, -up * .9); line.quadraticCurveTo(0, up * .75 - 6, w, -up - lift);
@@ -128,7 +158,8 @@ export class LordFace {
     mouth.bezierCurveTo(-w * .62, tall * .82, -w * (1 + .1 * box), tall * .55, -w, -up * .9 - box * 10);
     g.fillStyle = '#461325'; g.fill(mouth);
     g.save(); g.clip(mouth);
-    g.fillStyle = '#ff7a82'; g.beginPath(); g.ellipse(0, tall * .92, w * .62, tall * .34, 0, 0, 2 * Math.PI); g.fill();
+    g.fillStyle = '#ff7a82'; g.beginPath(); g.ellipse(0, tall * (.92 - .3 * m.tongue), w * (.62 - .16 * m.tongue), tall * (.34 + .16 * m.tongue), .1 * m.tongue, 0, 2 * Math.PI); g.fill();
+    if (m.tongue > .2) { g.strokeStyle = '#b83252'; g.lineWidth = 5; g.beginPath(); g.moveTo(-2, tall * .4); g.quadraticCurveTo(6, tall * .6, 2, tall * .86); g.stroke(); }
     g.fillStyle = '#fff1da'; g.strokeStyle = INK;
     if (box > .5) {
       // 악문 이: 두 줄이 맞물린다

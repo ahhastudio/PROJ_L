@@ -1,4 +1,4 @@
-// 왕좌의 방에서 벌어지는 모든 장면: 비웃음, 달려드는 광선, 두 손으로 버티기, 빛 속에서 흩어지기, 떨어지는 왕관.
+// 왕좌의 방에서 벌어지는 모든 장면: 비웃음, 달려드는 광선, 두 손으로 버티기, 빛에 꿰뚫려 비명 속에 부서지기, 떨어지는 왕관.
 // at(t)는 시각만으로 그림을 정한다. 결계가 막아 내는 장면(blocked)도 같은 방에서 찍는다.
 import * as T from 'three';
 import { BLOCKED_HIT, CLINKS, ENDING, chaseOffset, clamp01, crownFall, dustFront, endingShot, hallTip, kick, mix, ramp, rush, slide, tremor } from '../../ending-cinema';
@@ -37,17 +37,19 @@ const flung: { right: Limb; left: Limb; legR: Limb; legL: Limb } = {
   legR: { upper: [-.36, -.8, .46], lower: [-.16, -1, -.32] },
   legL: { upper: [.42, -.9, .2], lower: [.24, -.9, -.5] },
 };
-/** 제 손을 들어 바라본다 */
-const wonder: { right: Limb; left: Limb; legR: Limb; legL: Limb } = {
-  right: { upper: [-1, -.4, .36], lower: [-.2, .34, 1], tip: [-.05, 1, .5] },
-  left: { upper: [.82, -.55, .1], lower: [.5, -.8, .32], tip: [.4, -.8, .3] },
-  legR: { upper: [-.24, -.94, .3], lower: [-.1, -1, -.26] },
-  legL: { upper: [.28, -.96, .12], lower: [.14, -.96, -.36] },
+/** 빛이 가슴을 꿰뚫는다: 등이 꺾이고 팔다리가 뒤로 날린다 */
+const pierced: { right: Limb; left: Limb; legR: Limb; legL: Limb } = {
+  right: { upper: [-1, .1, -.62], lower: [-.86, -.24, -.7], tip: [-.7, -.6, -.2] },
+  left: { upper: [1, .22, -.6], lower: [.8, .5, -.72], tip: [.7, .5, -.4] },
+  legR: { upper: [-.42, -.78, .52], lower: [-.2, -.92, -.6] },
+  legL: { upper: [.46, -.86, .3], lower: [.3, -.8, -.8] },
 };
-/** 힘을 다 놓고 떠 있다 */
-const ease0: { right: Limb; left: Limb; legR: Limb; legL: Limb } = {
-  right: { upper: [-.8, -.5, .2], lower: [-.62, -.66, .4] }, left: { upper: [.86, -.4, .16], lower: [.7, -.5, .4] },
-  legR: { upper: [-.2, -.98, .16], lower: [-.08, -1, -.2] }, legL: { upper: [.24, -.98, .06], lower: [.12, -.98, -.3] },
+/** 부서지는 두 손을 얼굴 옆으로 쥐어뜯듯 들어 올린다 */
+const clutch: { right: Limb; left: Limb; legR: Limb; legL: Limb } = {
+  right: { upper: [-1, -.12, .5], lower: [-.34, .72, .8], tip: [.35, .9, .4] },
+  left: { upper: [1, -.02, .5], lower: [.3, .8, .7], tip: [-.35, .9, .4] },
+  legR: { upper: [-.34, -.8, .56], lower: [-.12, -1, -.4] },
+  legL: { upper: [.4, -.86, .3], lower: [.2, -.9, -.6] },
 };
 type Stance = typeof brace;
 const between = (a: Stance, b: Stance, k: number): Stance => ({ right: mixLimb(a.right, b.right, k), left: mixLimb(a.left, b.left, k), legR: mixLimb(a.legR, b.legR, k), legL: mixLimb(a.legL, b.legL, k) });
@@ -143,8 +145,8 @@ export class LordScene {
     if (shot) this.beam = new BorrowedBeam(shot);
     if (won) {
       this.crown = this.makeCrown();
-      this.dust = new LordDust(this.body.object, this.body.face.texture, ENDING.dusted - ENDING.dust);
-      this.dust.wind.value.copy(FLOW).multiplyScalar(11);
+      this.dust = new LordDust(this.body.object, this.body.face.texture, ENDING.dusted - ENDING.dust, { burst: 4 });
+      this.dust.wind.value.copy(FLOW).multiplyScalar(17);
     } else {
       this.ward = shield(awake); this.ward.position.set(0, 13, 9); s.add(this.ward);
     }
@@ -215,15 +217,18 @@ export class LordScene {
       a = t < E.clash + .1 ? MOODS.shock : MOODS.grit; z = t < E.clash + .1 ? MOODS.grit : MOODS.scream;
       k = t < E.clash + .1 ? ramp(t, E.clash - .02, E.clash + .1) : ramp(t, E.give, E.give + .1);
     } else {
-      // 빛 속: 튕겨 나간 몸이 느려지고, 제 손을 보고, 놓아준다
-      const E2 = E.void, look = ramp(t, E2 + .35, E.dust - .02), rest = ramp(t, E.dust + .7, E.dust + 1.75), sway = Math.sin(t * 1.3), drift = ramp(t, E.dusted - .5, E.hush);
-      b.position.set(0, 1.2 + .35 * sway - 1.4 * drift, 0);
-      b.rotation.set(mix(-.42, -.1, look) - .07 * rest, mix(.24, .02, look) + .1 * rest, .05 * Math.sin(t * .9) - .05 * rest);
-      const s = between(between(flung, wonder, look), ease0, rest);
-      pose = { stand: 1, reach: 1, stride: 1, ...s, bend: mix(-.2, .06, look) - .12 * rest, nod: mix(-.42, .2, look) - .34 * rest, turn: mix(.1, -.34, look) + .36 * rest, cant: mix(.1, -.08, look) + .16 * rest };
-      const beats: readonly (readonly [number, Mood])[] = [[E2, MOODS.scream], [E2 + .55, MOODS.shock], [E.dust + .05, MOODS.stare], [E.dust + .85, MOODS.hollow], [E.dust + 1.3, MOODS.sleepy], [E.dust + 1.8, MOODS.asleep]];
-      let i = 0; while (i < beats.length - 1 && t >= beats[i + 1][0] - .22) i++;
-      z = beats[i][1]; a = beats[Math.max(0, i - 1)][1]; k = i ? ramp(t, beats[i][0] - .22, beats[i][0] + .06) : 1;
+      // 빛 속: 가슴이 꿰뚫려 몸이 꺾인다 → 이럴 수가 → 몸부림치며 끝까지 비명을 지르다 부서진다
+      const E2 = E.void, near = ramp(t, E2 + .62, E2 + .92), back = ramp(t, E.dust + .55, E.dust + .95), jerk = near * (1 - back), limp = ramp(t, E.dusted - .7, E.hush);
+      // 몸부림: 큰 뒤틀림 위에 잔 경련이 얹힌다
+      const throe = (.55 + .45 * back) * (1 - .8 * limp), heave = Math.sin(t * 9.5) * throe, fit = shiver(12) * throe;
+      b.position.set(.22 * shiver(3) * throe, 1.2 + .3 * heave - 1.2 * limp, .2 * fit);
+      b.rotation.set(mix(-.34, -.06, jerk) + .2 * back + .06 * heave, mix(.26, -.05, jerk) - .3 * back * Math.sin(t * 4.3) * throe, .1 * Math.sin(t * 6.1) * throe + .04 * fit);
+      const s = between(between(flung, pierced, ramp(t, E2, E2 + .3)), clutch, jerk), whip = .16 * throe;
+      for (const limb of [s.right, s.left] as const) { const side = limb === s.right ? 1 : -1; (limb.lower as unknown as number[])[1] += whip * Math.sin(t * 21 + side); (limb.lower as unknown as number[])[2] += whip * Math.cos(t * 17 * side); }
+      pose = { stand: 1, reach: 1, stride: 1, ...s, bend: mix(-.34, .1, jerk) + .09 * heave, nod: mix(.02, .06, jerk) - .1 * back + .05 * fit + .1 * heave, turn: mix(.12, -.1, jerk) + .2 * back * Math.sin(t * 7.3) * throe, cant: mix(.1, -.14, jerk) + .16 * back * Math.sin(t * 5.7) * throe + .03 * fit };
+      const beats: readonly (readonly [number, Mood])[] = [[E2, MOODS.scream], [E2 + .85, MOODS.disbelief], [E.dust + .6, MOODS.agony], [E.dust + 1.5, MOODS.wail]];
+      let i = 0; while (i < beats.length - 1 && t >= beats[i + 1][0] - .12) i++;
+      z = beats[i][1]; a = beats[Math.max(0, i - 1)][1]; k = i ? ramp(t, beats[i][0] - .12, beats[i][0] + .04) : 1;
     }
     this.body.pose(pose);
     this.body.face.draw(blendMood(a, z, k, this.mood), t);
@@ -237,7 +242,7 @@ export class LordScene {
     this.scene.fog = inVoid ? null : this.fog;
     this.fog.color.setHex(hush ? 0x6b3a58 : HALL_FOG.color); this.fog.near = hush ? .5 : HALL_FOG.haze; this.fog.far = HALL_FOG.scale;
     this.act(t);
-    this.dust!.at(dustFront(t));
+    this.dust!.at(dustFront(t)); this.dust!.pain.value = inVoid ? ramp(t, E.void, E.dust + 1.2) : 0;
     const tip = hallTip(t), held = t >= E.clash && t < E.void, hit = kick(t, E.clash, .14), give = ramp(t, E.give - .1, E.void - .04);
     const y = t < E.clash ? mix(15, CATCH_Y, ramp(t, E.hall, E.clash - .06)) : CATCH_Y + .1 * tremor(t, 8) + .9 * give;
     if (this.beam) {
@@ -270,9 +275,13 @@ export class LordScene {
     this.cracks.material.uniforms.uGrow.value = hush ? 1 : .2 + .5 * rush(t, E.clash, E.clash + .3) + .5 * give; this.cracks.material.uniforms.uHeat.value = hush ? 0 : 1; this.cracks.material.uniforms.uWide.value = hush ? .0022 : .011;
     this.debris(t, held, tip);
     if (inVoid) {
-      const s = t - E.void, rage = 1 - ramp(t, E.void + .3, E.dust + .7);
-      // 흐름의 속도가 줄어도 지나온 거리는 이어진다
-      this.light.at(1.4 * s + 2.2 * (1 - Math.exp(-s * 1.5)), .12 + .88 * rage);
+      const s = t - E.void, rage = 1 - ramp(t, E.dusted - .9, E.dusted + .1), burst = (1 - ramp(t, E.dust + 1.3, E.dust + 1.9)) * (.6 + .07 * Math.sin(t * 31)), blast = .95 * (1 - ramp(t, E.void + .5, E.void + 1)) + .7 * kick(t, E.dust + .6, .28, .05);
+      // 마왕이 비명을 지르는 동안은 몰아치고, 다 흩어지면 문득 고요해진다(지나온 거리는 이어진다)
+      this.light.at(3.2 * Math.min(s, 3.2) + .9 * Math.max(0, s - 3.2), .12 + .88 * rage);
+      // 등 뒤로 터져 나가는 빛과, 꿰뚫린 가슴에서 사방으로 뻗는 빛살
+      this.splash.visible = blast > .04; this.needles.visible = burst > .02 && (t < E.void + .75 || t > E.dust + .6);
+      this.splash.position.set(0, 9.4, -7); this.splash.scale.setScalar(27); this.splash.rotation.z = t * 1.7; this.splash.material.uniforms.uForce.value = blast;
+      this.needles.position.set(0, 9.6, 1.5); this.needles.material.uniforms.uForce.value = Math.min(1.2, burst * 1.25);
     }
     this.body.object.visible &&= !hush;
     if (this.crown) {
@@ -335,7 +344,7 @@ export class LordScene {
       setLens(cam, 42);
       return;
     }
-    if (shot === 'void') { fly(cam, VOID, t, jolt(.3 * kick(t, E.void, .35))); return; }
+    if (shot === 'void') { fly(cam, VOID, t, jolt((.1 + .5 * kick(t, E.void, .35) + .3 * kick(t, E.void + .8, .16) + .3 * kick(t, E.dust + .6, .3)) * (1 - ramp(t, E.dusted - .9, E.dusted)))); return; }
     fly(cam, HUSH, t, jolt(CLINKS.reduce((sum, at, i) => sum + .05 / (i + 1) * kick(t, E.crown + at, .08), 0)));
   }
 
@@ -381,8 +390,8 @@ const SMUG: readonly Key[] = [
   [E.smug, 6.5, 12.5, 15, .4, 15.4, -10, 44], [E.doubt, 4.2, 13.6, 9.5, .3, 16.2, -10, 40], [E.back, 2, 14.6, 5.4, .1, 16.6, -10, 38],
 ];
 const VOID: readonly Key[] = [
-  [E.void, 7, 6, 37, 0, 10.4, 0, 46], [E.void + .55, 1.5, 8, 34, 0, 10.8, 0, 42], [E.dust - .05, -6.4, 12.4, 25, -1.4, 12.6, .6, 40],
-  [E.dust + .8, -4.4, 13, 24, -.6, 12.6, 0, 40], [E.dust + 1.7, 3, 13.6, 22, 0, 13.6, 0, 40], [E.dusted - .1, 5, 15, 25, 0, 16, 0, 40], [E.hush, 5.4, 15, 27, 0, 14.6, 0, 42],
+  [E.void, 9, 8, 34, 0, 9.8, 0, 50], [E.void + .55, 5, 9.6, 27, 0, 10.8, 0, 46], [E.void + .85, -3.6, 14.4, 17.5, -.2, 14.6, 2, 42], [E.dust + .45, -2.6, 14.8, 16, 0, 14.9, 2, 40],
+  [E.dust + 1, -1, 13.4, 25, 0, 12.2, 0, 42], [E.dust + 2, 3, 14.4, 21, 0, 14, 0, 40], [E.dusted - .1, 5, 15, 25, 0, 16, 0, 40], [E.hush, 5.4, 15, 27, 0, 14.6, 0, 42],
 ];
 const HUSH: readonly Key[] = [
   [E.hush, -4.4, 2.2, 26, .2, 9.5, 0, 46], [E.crown, -3.4, 2, 22, .3, 3.8, 6, 42], [E.crown + .9, -2.6, 2.4, 19.4, .4, 2.9, 7, 40], [E.sky, -1.6, 3, 18.4, 1, 3.8, 6, 41],
