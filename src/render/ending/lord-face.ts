@@ -14,22 +14,20 @@ export interface Mood {
   /** 입의 반폭(px), 벌린 정도 0..1, 입꼬리(위가 +), 이를 악문 정도, 한쪽으로 치우친 비웃음 */
   mouthW: number; open: number; smile: number; grit: number; sneer: number;
   sweat: number; shake: number;
-  /** 아파서 질끈 감은 눈: 1 한쪽, 2 양쪽 */
+  /** 아파서 두 눈을 > < 모양으로 질끈 감는다(0 뜸, 1 감음). 맞는 동안 눈을 뜨거나 한쪽만 감지 않는다 */
   wince: number;
 }
 const base: Mood = { browIn: 0, browOut: 0, lid: 1, under: 0, pupilW: 7, pupilH: 22, lookX: 0, lookY: 0, pale: 0, mouthW: 100, open: 0, smile: 0, grit: 0, sneer: 0, sweat: 0, shake: 0, wince: 0 };
 export const MOODS = {
   smug: { ...base, browIn: -16, browOut: 22, lid: .62, under: .3, mouthW: 96, open: .3, smile: .95, sneer: .8 },
   shock: { ...base, browIn: 26, browOut: 4, lid: 1.5, under: -.12, pupilW: 6, pupilH: 7, pale: 1, mouthW: 62, open: 1, smile: -.35, sweat: 1, shake: .5 },
-  grit: { ...base, browIn: -30, browOut: 26, lid: .84, under: .45, pupilW: 8, pupilH: 12, pale: .7, mouthW: 104, open: .5, smile: -.3, grit: 1, sweat: 1, shake: 1 },
-  /** 으윽: 눈썹이 처지고 입이 벌어진다 */
-  scream: { ...base, browIn: 20, browOut: -4, lid: 1.05, pupilW: 7, pupilH: 11, pale: .45, mouthW: 66, open: .72, smile: -.3, sweat: .5, shake: .5 },
-  /** 이럴 수가: 동그래진 눈 */
-  disbelief: { ...base, browIn: 28, browOut: -8, lid: 1.25, pupilW: 7, pupilH: 9, pale: .55, mouthW: 54, open: .55, smile: -.35, sweat: .8, shake: .4 },
-  /** 한쪽 눈을 질끈 감고 이를 악문다 */
+  grit: { ...base, browIn: -30, browOut: 26, lid: .84, under: .45, pupilW: 8, pupilH: 12, pale: .7, mouthW: 104, open: .5, smile: -.3, grit: 1, sweat: 1, shake: 1, wince: 1 },
+  /** 으악: 두 눈을 질끈 감고 입이 벌어진다 */
+  scream: { ...base, browIn: 20, browOut: -4, lid: 1.05, pupilW: 7, pupilH: 11, pale: .45, mouthW: 66, open: .72, smile: -.3, sweat: .5, shake: .5, wince: 1 },
+  /** 두 눈을 질끈 감고 이를 악문다 */
   hurt: { ...base, browIn: 16, browOut: -6, lid: .8, under: .2, pupilW: 8, pupilH: 13, pale: .4, mouthW: 76, open: .42, smile: -.35, grit: 1, sweat: .8, shake: .7, wince: 1 },
   /** 두 눈을 꼭 감고 마지막 소리를 낸다 */
-  wail: { ...base, browIn: 22, browOut: -8, lid: .8, under: .2, pupilW: 8, pupilH: 13, pale: .4, mouthW: 64, open: .7, smile: -.4, sweat: .6, shake: .7, wince: 2 },
+  wail: { ...base, browIn: 22, browOut: -8, lid: .8, under: .2, pupilW: 8, pupilH: 13, pale: .4, mouthW: 64, open: .7, smile: -.4, sweat: .6, shake: .7, wince: 1 },
 } satisfies Record<string, Mood>;
 const KEYS = Object.keys(base) as (keyof Mood)[];
 /** 두 표정 사이 k 0..1 */
@@ -75,10 +73,10 @@ export class LordFace {
     g.moveTo(-70, -64 - m.browIn - lift * .4); g.quadraticCurveTo(-6, -84 - (m.browIn + m.browOut) / 2 - lift, 66, -72 - m.browOut - lift);
     g.quadraticCurveTo(-2, -58 - (m.browIn + m.browOut) / 2 - lift, -66, -38 - m.browIn - lift * .4);
     g.closePath(); g.fill();
-    if (m.wince > (side < 0 ? .5 : 1.5)) {
+    if (m.wince > .5) {
       // 질끈 감은 눈: 바깥에서 코 쪽으로 모이는 꺾쇠
-      g.strokeStyle = INK; g.lineWidth = 13;
-      g.beginPath(); g.moveTo(44, -24); g.lineTo(-34, 4); g.lineTo(42, 28); g.stroke();
+      g.strokeStyle = INK; g.lineWidth = 15;
+      g.beginPath(); g.moveTo(48, -30); g.lineTo(-36, 3); g.lineTo(46, 34); g.stroke();
       g.restore(); return;
     }
     if (m.lid < .1) {
