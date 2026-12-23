@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadProgress, saveProgress, temporaryStorage } from '../../src/save/save';
-import { cleanLandmarkLog, landmarkAchievements, raidStory } from '../../src/sim/landmark-events';
+import { cleanLandmarkLog, landmarkAchievements } from '../../src/sim/landmark-events';
 import { GAME_DATA } from '../../src/sim/data';
 import { corridorMonsters } from '../../src/sim/field';
 import { applyRaidResult, applyRunResult, newProgress, raidReady } from '../../src/sim/progress';
@@ -63,7 +63,6 @@ describe('랜드마크 달성과 습격 명령', () => {
     const p = newProgress();
     applyRunResult(p, result(id, 'hit'), data);
     expect(p.foePending).toBe(id);
-    expect(raidStory(p)).toBeNull();
     applyRunResult(p, result(id, 'fallen'), data);
     applyRunResult(p, result(id, 'hit'), data);
     expect(p.foePending).toBeNull();
@@ -71,25 +70,17 @@ describe('랜드마크 달성과 습격 명령', () => {
     expect(landmarkAchievements(p)).toHaveLength(2);
   });
 
-  it('마왕 명령은 일반 습격에서만 재생하며 옛 저장의 대기 기록은 업적으로 유지한다', () => {
-    const p = newProgress();
-    expect(raidStory(p)).toBe('raid');
-    p.demonLordDefeated = true;
-    expect(raidStory(p)).toBeNull();
+  it('옛 저장의 대기 기록은 업적으로 유지한다', () => {
     expect(cleanLandmarkLog({ tree: 'pending', bones: 'seen' })).toEqual({ tree: 'seen', bones: 'seen' });
   });
 
-  it('기사 출동과 총출동 모두 왕의 명령만 재생한다', () => {
+  it('결계를 맞히면 기사가, 성을 무너뜨리면 모든 기사가 온다', () => {
     const p = newProgress(), hit = { ...result('tree', 'hit'), castle: 'hit' as const };
-    applyRunResult(p, hit, data);
-    expect(raidStory(p)).toBe('kingdom');
-    p.foePending = null;
     applyRunResult(p, hit, data);
     expect(p.foePending).toBe('knights');
     applyRunResult(p, { ...hit, castle: 'fallen' }, data);
     applyRunResult(p, hit, data);
     expect(p.foePending).toBe('allKnights');
-    expect(raidStory(p)).toBe('kingdom');
     expect(landmarkAchievements(p)).toEqual(['ACH_ROYAL_RETALIATION', 'ACH_CASTLE_FALL']);
   });
 });

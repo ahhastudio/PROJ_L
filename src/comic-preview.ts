@@ -1,18 +1,14 @@
-import { KingOrder } from './ui/landmark-comic';
 import { GameAudio } from './audio/mixer';
 import { Opening } from './render/opening';
-import { RaidOrder } from './ui/raid-order';
 import { tr, setLanguage } from './i18n';
 import { loadOptions } from './options';
 
-export function playComic(kind: 'opening' | 'raid' | 'kingdom', ui: HTMLElement, done: () => void) {
+export function playOpening(ui: HTMLElement, done: () => void) {
   try { setLanguage(loadOptions(window.localStorage).language); } catch { setLanguage('en'); }
   const audio = new GameAudio(.7, .7);
   audio.unlock();
-  const score = kind === 'opening' ? 'quiet' : 'lord';
-  audio.score(score);
-  const comic = kind === 'opening' ? new Opening(ui, audio, tr) :
-    kind === 'raid' ? new RaidOrder(ui, audio, tr) : new KingOrder(ui, audio, tr);
+  audio.score('quiet');
+  const comic = new Opening(ui, audio, tr);
   function key(e: KeyboardEvent) {
     if (e.repeat || !['Space', 'Enter', 'Escape'].includes(e.code) || e.target instanceof HTMLAnchorElement) return;
     e.preventDefault();
@@ -24,7 +20,7 @@ export function playComic(kind: 'opening' | 'raid' | 'kingdom', ui: HTMLElement,
     const dt = Math.min(.1, (now - last) / 1000);
     last = now;
     if (!comic.update(dt)) {
-      audio.score(score);
+      audio.score('quiet');
       requestAnimationFrame(frame);
     } else {
       window.removeEventListener('keydown', key);

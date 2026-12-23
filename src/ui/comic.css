@@ -1,4 +1,4 @@
-.raid-order {
+.comic {
   --paper: #fff3cc;
   --black: #120e21;
   --accent: #ffe253;
@@ -16,9 +16,9 @@
   background: radial-gradient(ellipse at 56% 42%, var(--wash), var(--black) 88%);
   cursor: pointer;
 }
-.raid-order[data-panel="2"] { --wash: #1f766c; }
-.raid-order[data-panel="3"] { --wash: #d52d31; }
-.raid-order::before, .raid-order::after {
+.comic[data-panel="2"] { --wash: #1f766c; }
+.comic[data-panel="3"] { --wash: #d52d31; }
+.comic::before, .comic::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -26,7 +26,7 @@
   z-index: -1;
   background: radial-gradient(#08031755 24%, transparent 28%) 0 0/7px 7px;
 }
-.raid-order::after {
+.comic::after {
   background: repeating-conic-gradient(from 15deg at 56% 46%, #120b2e96 0 1deg, transparent 1.4deg 6deg, #10072777 6.1deg 6.5deg, transparent 7deg 13deg);
   mask-image: radial-gradient(ellipse,transparent 24%,#000 87%);
 }
@@ -109,12 +109,12 @@
   box-shadow:.12em .12em var(--black);
 }
 .ro-dialogue strong {font-weight: 950;}
-.raid-order[data-panel="3"] .ro-dialogue strong {color:#ac1826; font-style: italic; font-size:1.2em;}
-.raid-order button {position:absolute; right: max(3vw, env(safe-area-inset-right)); cursor:pointer; font: inherit; border: 2px solid var(--black); box-shadow: 3px 3px 0 var(--black); transform: skew(-8deg); color:var(--black);}
+.comic[data-panel="3"] .ro-dialogue strong {color:#ac1826; font-style: italic; font-size:1.2em;}
+.comic button {position:absolute; right: max(3vw, env(safe-area-inset-right)); cursor:pointer; font: inherit; border: 2px solid var(--black); box-shadow: 3px 3px 0 var(--black); transform: skew(-8deg); color:var(--black);}
 .ro-skip {top:max(3.2vh,env(safe-area-inset-top)); background:#fff4d8; font-size:clamp(13px,2.2vmin,24px)!important; padding:.52em 1em; text-transform:uppercase;}
 .ro-next {bottom:max(5vh,env(safe-area-inset-bottom)); background:var(--accent); width:clamp(44px,8vmin,80px); aspect-ratio:1;}
 .ro-next::before {content:""; position:absolute;inset:24%;background:var(--black);clip-path:polygon(0 0,48% 0,100% 50%,48% 100%,0 100%,52% 50%);}
-.raid-order button:hover {background:white;}
+.comic button:hover {background:white;}
 .ro-steps {position:absolute;top:max(4.4vh,env(safe-area-inset-top));left:4vw; display:flex; gap:4px; transform:skew(-20deg);}
 .ro-steps i {width:clamp(20px,3.4vw,68px); height:clamp(6px,1.1vmin,14px);background:#72627b; border:2px solid var(--black);}
 .ro-steps i.read {background:var(--accent);}
@@ -134,29 +134,20 @@
   .ro-dialogue {top:calc(45% + 29vw);bottom:auto;width:86vw;left:6vw;font-size: min(5.5vw,3.1vh);}
 }
 @media (prefers-reduced-motion: reduce) {
-  .raid-order *, .ro-frame > div::before {animation:none!important;}
+  .comic *, .ro-frame > div::before {animation:none!important;}
 }
 
-.raid-order.opening { --wash: #358491; }
-.raid-order.opening[data-panel="1"] { --wash: #a7672c; }
-.raid-order.opening[data-panel="2"] { --wash: #634d91; }
-.raid-order.opening[data-panel="3"] { --wash: #348052; }
+.comic.opening { --wash: #358491; }
+.comic.opening[data-panel="1"] { --wash: #a7672c; }
+.comic.opening[data-panel="2"] { --wash: #634d91; }
+.comic.opening[data-panel="3"] { --wash: #348052; }
 .opening .ro-art-3 { animation: ro-enter .34s cubic-bezier(.17,.93,.2,1.14); }
 .opening[data-panel="3"] .ro-dialogue strong { color: #174632; font-size: 1.08em; }
-/* Anchor the moving glint to the sword tip while the panel zooms. */
-.raid .ro-art-2 > div::before { transform-origin: 79.7% 38.5%; }
 /* The painted full-body shots need a gentler zoom than the close-ups. */
 @media (prefers-reduced-motion: no-preference) {
-  .raid .ro-frame:not(.ro-past, .ro-art-3) > div::before,
   .opening .ro-frame:not(.ro-past, .ro-art-0) > div::before {
     animation-name: comic-focus;
   }
   .opening .ro-art-2 > div::before { transform-origin: 50% 50%; }
 }
 @keyframes comic-focus {to{transform:scale(1.029);}}
-
-.raid-order.kingdom { --wash: #344d9c; }
-.raid-order.kingdom[data-panel="3"] { --wash: #c6411f; }
-@media (prefers-reduced-motion: no-preference) {
-  .raid-order.kingdom .ro-art-0 > div::before { animation-name: comic-focus; }
-}

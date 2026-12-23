@@ -1,5 +1,5 @@
 import type { Cue, SoundOutput } from '../audio/mixer';
-import './raid-order.css';
+import './comic.css';
 
 type Panel = {
   seconds: number;
@@ -10,7 +10,7 @@ type Panel = {
 } & ({ voice: string; line: string } | { voice?: never; line?: never });
 
 export interface Story {
-  kind: 'opening' | 'raid' | 'kingdom';
+  kind: 'opening';
   title: string;
   art: string;
   panels: readonly [Panel, Panel, Panel, Panel];
@@ -32,7 +32,7 @@ export class Comic {
               private readonly translate: (line: string) => string,
               private readonly story: Story) {
     const root = this.root;
-    root.className = 'raid-order ' + story.kind;
+    root.className = 'comic ' + story.kind;
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-modal', 'true');
     root.setAttribute('aria-label', translate(story.title));

@@ -7,8 +7,6 @@ const names: Record<ClassId, string> = { sword: '검사', archer: '궁수', mage
 const stories = [
   { id: 'opening', name: '왕의 명령' },
   { id: 'hire', name: '동료 합류' },
-  { id: 'raid', name: '마왕의 습격 명령' },
-  { id: 'kingdom', name: '왕의 역습' },
   { id: 'guardian', name: '사방신 각성' },
 ] as const;
 const attacks = unions.map(({ id, members }) => ({
@@ -96,10 +94,10 @@ async function theater(index: number, lead: string | null) {
   };
   try {
     const ui = byId('ui');
-    if (scene.id === 'opening' || scene.id === 'raid' || scene.id === 'kingdom') {
+    if (scene.id === 'opening') {
       // 만화는 게임 월드나 3D 에셋을 불러오지 않는다.
-      const { playComic } = await import('./comic-preview');
-      playComic(scene.id, ui, finish);
+      const { playOpening } = await import('./comic-preview');
+      playOpening(ui, finish);
     } else {
       const { playBattle } = await import('./battle-preview');
       const kind = 'cast' in scene ? 'attack' : scene.id as PreviewScene;

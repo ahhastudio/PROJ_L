@@ -56,10 +56,7 @@ import { applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidRead
 import { projectileHeight, shotLife } from './sim/projectiles';
 import { Rng } from './sim/rng';
 import { RaidSim, companionRange, priestZone } from './sim/raid';
-import { landmarkAchievements, raidStory } from './sim/landmark-events';
-import { KingOrder } from './ui/landmark-comic';
-import type { Comic } from './ui/comic';
-import { RaidOrder } from './ui/raid-order';
+import { landmarkAchievements } from './sim/landmark-events';
 import { RaidPlace } from './ui/raid-place';
 import { PlaceRing, type Arc } from './render/place-ring';
 import { bearingTo, handleSpot, panAxis, spinBy } from './ui/raid-place-view';
@@ -114,7 +111,7 @@ export interface GameOptions {
   floodMax?: boolean;
   /** 임시 습격을 배치 화면부터: 물건 레벨(1~5). 0이면 곧바로 싸운다. */
   floodPlace?: number;
-  /** ?show=raid uses a disposable save and jumps to the story. */
+  /** ?show=raid uses a disposable save and jumps straight to a raid. */
   raidPreview?: boolean;
   /** Preview the new-game comic with temporary progress. */
   openingPreview?: boolean;
@@ -405,7 +402,6 @@ export class Game {
   private charge = 0;
   private run: RunState | null = null;
   private raid: RaidState | null = null;
-  private raidOrder: { scene: Comic; resume: () => void } | null = null;
   private readonly resetSlots = new Set<ClassId>();
   private resetBow = false;
   private readonly reportedAchievements = new Set<string>();
@@ -486,13 +482,6 @@ export class Game {
     });
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || this.houseStyles.isOpen) return;
-      if (this.raidOrder) {
-        if (['Space', 'Enter', 'Escape'].includes(e.code)) {
-          e.preventDefault();
-          this.raidOrder.scene.key(e.code);
-        }
-        return;
-      }
       if (this.finale && !this.resultPanel.isOpen && ['Space', 'Enter', 'Escape'].includes(e.code)) {
         e.preventDefault();
         this.finale.skip = true;
@@ -722,7 +711,7 @@ export class Game {
     this.last = now;
     this.maxFrameDt = Math.max(this.maxFrameDt, dt);
     this.tick(dt);
-    if (this.flow.mode !== 'tree' && !this.title && !this.worldMap.isOpen && !this.raidOrder && !this.intro) {
+    if (this.flow.mode !== 'tree' && !this.title && !this.worldMap.isOpen && !this.intro) {
       if (!this.finale && !this.unlocks?.playing) { this.cinema.tear(dt); this.spectacle.beforeRender(dt); }
       // 발사하는 동안에는 기를 모으는 효과가 무기 끝의 둥근 빛을 대신한다
       if (Number.isFinite(this.soloT)) this.party.hushTrails();
@@ -769,7 +758,6 @@ export class Game {
 
   private musicScene() {
     if (this.title) return 'title';
-    if (this.raidOrder) return 'lord';
     if (this.finale) return this.finale.atHome ? 'home' : this.finale.hushed ? 'rest' : 'lord';
     if (this.intro || this.unlocks?.playing || this.flow.mode === 'tree') return 'quiet';
     if (this.flow.mode === 'raid') {
@@ -781,15 +769,6 @@ export class Game {
   }
 
   private updateGame(dt: number): void {
-    if (this.raidOrder) {
-      this.blackout.update(dt);
-      this.blackoutLayer.update(this.blackout);
-      if (!this.raidOrder.scene.update(dt)) return;
-      const { resume } = this.raidOrder;
-      this.raidOrder = null;
-      resume();
-      dt = 0;
-    }
     // 패널을 닫은 키·버튼의 처리기 안이 아니라 여기(다음 프레임)에서 입력을 되살린다
     if (this.pendingTreeClose) { this.pendingTreeClose = false; this.closeTree(); if (!this.unlocks?.playing) this.input.resume(); }
     if (this.unlocks?.playing) {
@@ -820,7 +799,6 @@ export class Game {
       this.rig.snap();
       dt = 0;
     }
-    if (this.raidOrder) return; // A best-distance result or a finale can start the story above.
     const s = this.input.poll(dt);
     this.usingTouch = s.usingTouch;
     this.playTime += dt;
@@ -843,7 +821,7 @@ export class Game {
     else if (mode === 'run') this.runFrame(s, dt);
     else if (mode === 'raid') this.raidFrame(s, dt);
     else if (mode === 'result') { if (this.cinema.struck) this.cinema.impact(dt); else this.followLead(dt); this.spectacle.idle(dt); }
-    if (this.finale || this.raidOrder || this.houseStyles.isOpen) return;
+    if (this.finale || this.houseStyles.isOpen) return;
     this.yardTally.tick(dt, this.stowed.length > 0);
     this.stowedFrame(dt);
     this.companionRunsFrame(dt);
@@ -926,7 +904,7 @@ export class Game {
     this.hud.update(hud);
     // Wait for visible portraits. Story panels and the projectile camera hide them.
     if (this.resetSlots.size && hud.phase === 'yard' && !this.resultPanel.isOpen
-        && !this.raidHeld && !this.raidOrder) {
+        && !this.raidHeld) {
       const ready = [...this.resetSlots].filter(c => this.progress.cooldowns[c] === 0 && this.stats.active.includes(c));
       if (ready.length) {
         this.hud.cooldownReset(ready, this.resetBow ? relicFrom('wonder', 'tree', this.data) : undefined);
@@ -2493,20 +2471,10 @@ export class Game {
 
   // ---------- 습격 ----------
 
-  /** 용·거인의 반격은 만화나 카메라 전환 없이 바로 배치 단계로 이어진다. */
+  /** 누가 쳐들어오든 만화나 카메라 전환 없이 바로 배치 단계로 이어진다. */
   private startRaid(immediate = false): void {
     this.input.suspend();
     this.input.releasePointer();
-    const story = this.opts.flood && !this.progress.foePending ? 'raid' : raidStory(this.progress);
-    if (!story) { this.enterRaid(immediate); return; }
-    const scene = story === 'kingdom'
-      ? new KingOrder(this.uiRoot, this.audio, tr, this.progress.foePending === 'allKnights')
-      : new RaidOrder(this.uiRoot, this.audio, tr);
-    this.raidOrder = { scene, resume: () => this.enterRaid(immediate) };
-  }
-
-  /** 연출이 끝난 뒤에만 적을 소집하고 배치·경고·전투 시계를 시작한다. */
-  private enterRaid(immediate: boolean): void {
     const p = this.progress;
     const b = this.data.balance;
     // 습격에서는 쉬던 신수도 집을 지키러 나온다
