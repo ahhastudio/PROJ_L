@@ -85,6 +85,32 @@ describe('깨어난 용', () => {
     expect(shoot(p, full() * 1e6, { fly: true }).wonders?.dragon).toBe('fallen');
   });
 
+  it('둥지는 두 번째 결계 고리 안쪽이라 중반에 닿고, 체력은 처음 닿을 무렵의 합동기로는 어림없다', () => {
+    expect(FAR).toBeGreaterThan(2800);
+    expect(FAR).toBeLessThan(3500);
+    // 봇 기준 4인 합동기 한 번이 깎는 양: 34분 3만, 50분 20만
+    expect(3e4 / full()).toBeLessThan(.15);
+    expect(2e5 / full()).toBeGreaterThan(.6);
+    for (const l of data.landmarks) {
+      const b = l.bearingDeg * Math.PI / 180;
+      expect(Math.hypot(l.r * Math.sin(b) - lair.x, l.r * Math.cos(b) - lair.y), l.id).toBeGreaterThan(560);
+    }
+  });
+
+  it('덩치가 커도 합동기는 직격과 마지막 폭발로 한 번씩만 다치게 한다', () => {
+    const p: Progress = { ...newProgress(), dragon: { t: 25, hp: 1 } };
+    for (const c of ['archer', 'mage', 'priest'] as const) p.levels[`${c}_unlock`] = 1;
+    const stats = computeStats(p, data), only = corridorMonsters(3, 0, 0, bearing, data, p).filter(m => m.key === 'wonder:dragon');
+    const sim = new RunSim(data, stats, only, { ox: 0, oy: 0, bearing, chargeRatio: 1, pitch: 0 }, ['sword', 'archer', 'mage', 'priest']);
+    sim.step(1 / 60);
+    const power = sim.projectiles[0].full!;
+    expect(sim.projectiles[0].union!.move?.pulse).toBeDefined();
+    while (!sim.finished) sim.step(1 / 60);
+    const took = sim.dragonDamage * full();
+    expect(took).toBeGreaterThan(power * .9);
+    expect(took).toBeLessThan(power * 2);
+  });
+
   it('빗나간 공격은 새 상처를 내지 않는다', () => {
     const p: Progress = { ...newProgress(), dragon: { t: 20, hp: .5 } };
     const base = computeStats(p, data), spot = dragonAt(p.dragon!, data);
@@ -163,7 +189,9 @@ describe('깨어난 용', () => {
     expect(p.cleanup).toMatchObject({ classes: crew, remaining: data.balance.cleanupSeconds, burnt: true });
     expect([p.dragon, p.gold, p.raidsCleared, p.raidSeen, p.wondersDone]).toEqual([undefined, 77, 0, false, []]);
     const m = corridorMonsters(3, 0, 0, bearing, data, p).find(x => x.key === 'wonder:dragon')!;
-    expect([m.hp, m.wx, m.wy]).toEqual([m.maxHp, lair.x, lair.y]);
+    expect(m.hp).toBe(m.maxHp);
+    expect(Math.hypot(m.wx, m.wy)).toBeCloseTo(FAR - data.balance.dragon.front, 6);
+    expect(Math.atan2(m.wx, m.wy)).toBeCloseTo(bearing, 9);
     applyRunResult(p, shoot(p, full() * .3), data);
     expect(p.dragon?.t).toBe(0);
   });

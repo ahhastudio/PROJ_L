@@ -239,8 +239,8 @@ export function stepProjectile(
 /** 합동기가 나아간 만큼 터진다(UnionMove.pulse). */
 function pulseAlong(p: Projectile, monsters: Monster[], stats: PartyStats, out: SimEvent[]): void {
   const pulse = p.union!.move!.pulse!, k = 1 + (p.grown ?? 0);
-  // 길을 막는 결계는 몸으로 부딪쳐야 깨진다
-  const soft = monsters.filter((m) => !m.blocksRoad);
+  // 길을 막는 결계는 몸으로 부딪쳐야 깨진다. 덩치 큰 용은 지나는 동안 여러 번 겹쳐 맞으므로 직격과 마지막 폭발로만 다친다
+  const soft = monsters.filter((m) => !m.blocksRoad && m.type !== 'dragon');
   for (let n = p.pulses ?? 0; p.d >= pulse.every * (n + 1) - 1e-6; p.pulses = ++n) {
     const at = pulse.every * (n + 1), count = pulse.count ?? 1, mid = p.lane ?? 0;
     let spots: { d: number; x: number }[];

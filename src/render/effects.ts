@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { GAME_DATA } from '../sim/data';
 import { toWorld } from '../sim/field';
 import { projectileHeight } from '../sim/projectiles';
+import { flightHeight, flightSlope } from './hill';
 import { CLASS_ORDER, type ClassesData, type ClassId, type SpiritLevels, type Monster, type PartyStats, type Projectile, type ShotClass, type SimEvent, type SpectacleTuning } from '../sim/types';
 import { KillChain, MAX_TIER, destructionFx, launchBlend, newDestructionFx } from '../spectacle';
 import type { CameraRig } from './camera';
@@ -524,7 +525,7 @@ export class Effects {
           this.world?.breakProps(w.wx, w.wy, w.wx, w.wy, e.radius, this.onPropBreak, 0, 0);
           return;
         }
-        if (f.cls === 'mage') this.contact('mage', w.wx, w.wy, Math.max(1.35, projectileHeight(f, e.d)),
+        if (f.cls === 'mage') this.contact('mage', w.wx, w.wy, Math.max(1.35, flightHeight(f, e.d)),
           Math.min(8, 2.3 + e.radius * .84));
         if (union && !this.staged) this.unionBlast(w.wx, w.wy, e.radius, unionColors(union.members));
         if (!this.staged) this.boom(w.wx, w.wy, e.radius, true, union ? 1 : this.zeal(f.cls));
@@ -557,7 +558,7 @@ export class Effects {
           this.sink?.flash(this.dfx.flash * 0.35);
           return;
         }
-        const y = p ? Math.max(0.3, projectileHeight(p, e.d)) : 1.0;
+        const y = p ? Math.max(0.3, flightHeight(p, e.d)) : 1.0;
         this.burst(w.wx, w.wy, y, 16, col, { speed: 4, life: 0.6, size: 0.5 });
         return;
       }
@@ -643,7 +644,7 @@ export class Effects {
         // 합동기는 파티 한가운데(발사 지점)에서 나간다: 한 사람의 무기 끝에 붙이지 않는다
         if (this.launchOrigin && fresh && p.cls !== 'union' && this.launchOrigin(p.cls, this.tipSpot)) {
           const w0 = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
-          const y0 = v.height + projectileHeight(p, p.d) - p.h0;
+          const y0 = v.height + flightHeight(p, p.d) - p.h0;
           if (!p.extra && p.cls === 'priest') this.strikes.emit(p.cls, this.tipSpot.wx, this.tipSpot.wy, this.tipSpot.h,
             showOnly ? 1.32 : 2.05, 'fire');
           this.launchOffsets.set(visualId, { dx: this.tipSpot.wx - w0.wx, dy: this.tipSpot.wy - w0.wy, dh: this.tipSpot.h - y0, d0: p.d, t0: this.clock });
@@ -704,7 +705,7 @@ export class Effects {
       v.streak!.visible = this.tier >= 1 && p.cls === 'union' && !v.body && stretch > 0.5;
       v.streak!.scale.set(v.cls === 'union' && !v.body ? SQUAD_BEAM_WIDTH : 1, 1, stretch);
       const w = toWorld(drawn, p.x, p.ox, p.oy, p.bearing);
-      const h = projectileHeight(p, drawn);
+      const h = flightHeight(p, drawn);
       if (!showOnly && p.visualId === undefined && (p.d !== v.lastD || p.x !== v.lastX)) this.breakSegment(p, v.lastD, v.lastX);
       // 시각 보정만 본체·잔광·바닥광에 공유한다. 조준 탄도와 피격·지형 판정에는 쓰지 않는다.
       const lift = mode === 'follow' && p.slope === 0 ? flightLift(v, drawn, view) : 0;
@@ -754,7 +755,7 @@ export class Effects {
       lm.rotation.y = -p.bearing;
       (lm.material as THREE.MeshBasicMaterial).opacity = (p.extra ? .09 : p.cls === 'union' || isWave(p.cls) ? .2 : .34) * lit.strength * glow;
       v.group.rotation.order = 'YXZ';
-      v.group.rotation.x = Math.atan(p.slope);
+      v.group.rotation.x = Math.atan(flightSlope(p, drawn));
       if (v.cls !== 'archer' && (energy === 1 || Math.random() < glow)) this.trail(v, p);
       v.wx = w.wx; v.wy = w.wy; v.bearing = p.bearing;
       // 추적 중에는 본체의 잔류 먼지만 그린다.
@@ -783,10 +784,10 @@ export class Effects {
     const w = toWorld(d, x, p.ox, p.oy, p.bearing);
     const v = this.visuals.get(p.id);
     if (v) {
-      v.group.position.set(w.wx, v.group.position.y + (d - p.d) * p.slope, -w.wy);
+      v.group.position.set(w.wx, v.group.position.y + flightHeight(p, d) - flightHeight(p, p.d), -w.wy);
       if (v.light) v.light.position.set(w.wx, v.light.position.y, -w.wy);
     }
-    return { ...w, h: v ? v.group.position.y - (v.lifted ?? 0) : projectileHeight(p, d) };
+    return { ...w, h: v ? v.group.position.y - (v.lifted ?? 0) : flightHeight(p, d) };
   }
 
   /** 실제 비행 속도는 유지하고, 마지막 구간에서만 성 앞 구도로 이동한다. dir: 북쪽 마왕성 1, 남쪽 인간 성 -1 */
