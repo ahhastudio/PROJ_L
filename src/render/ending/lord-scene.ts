@@ -267,7 +267,7 @@ export class LordScene {
     this.glow.visible = held; this.glow.position.set(0, y, tip + .8); this.glow.scale.setScalar(16 + 18 * hit + 40 * give * give); this.glow.material.opacity = Math.min(1, .5 + .4 * hit + .5 * give);
     this.cracks.visible = held || hush;
     this.cracks.position.set(0, .3, held ? tip - ARMS + 1 : 8); this.cracks.scale.setScalar(26);
-    this.cracks.material.uniforms.uGrow.value = hush ? 1 : .2 + .5 * rush(t, E.clash, E.clash + .3) + .5 * give; this.cracks.material.uniforms.uHeat.value = hush ? 0 : 1; this.cracks.material.uniforms.uWide.value = hush ? .004 : .011;
+    this.cracks.material.uniforms.uGrow.value = hush ? 1 : .2 + .5 * rush(t, E.clash, E.clash + .3) + .5 * give; this.cracks.material.uniforms.uHeat.value = hush ? 0 : 1; this.cracks.material.uniforms.uWide.value = hush ? .0022 : .011;
     this.debris(t, held, tip);
     if (inVoid) {
       const s = t - E.void, rage = 1 - ramp(t, E.void + .3, E.dust + .7);
