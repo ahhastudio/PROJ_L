@@ -308,6 +308,10 @@ const RUSH_TURN = new THREE.Euler(0, 0, 0, 'YXZ'), RUSH_FACE = new THREE.Quatern
 /** 회오리가 시작될 때의 축 높이(m, 묶음 가운데에서). */
 const COIL_AXIS = 2.2;
 
+const ORIGIN = new THREE.Vector3(), STRIKE_AT = new THREE.Vector3(), STRIKE_TURN = new THREE.Quaternion(), STRIKE_LOOK = new THREE.Matrix4();
+/** 들이받으러 나선 신수가 달리고 날갯짓하는 빠르기 */
+const STRIKE_PACE = 1.6;
+
 export class BeastPack {
   readonly group = new THREE.Group();
   private readonly beasts = new Map<ClassId, Beast>();
@@ -540,6 +544,28 @@ export class BeastPack {
 
   /** 그 직업의 신수(열리지 않았으면 그 빛)가 지금 있는 자리(묶음 기준). */
   at(cls: ClassId): THREE.Vector3 | undefined { return this.beasts.get(cls)?.holder.position; }
+
+  /**
+   * update로 놓은 신수 하나를 무리에서 떼어 at(묶음 기준)으로 보내고 dir을 보게 한다. k: 떨어져 나간 정도 0..1, grow: 다 나갔을 때 몸이 커지는 배율, age: 나선 뒤 흐른 초.
+   * 크게 보이는 몸이 뒤광과 빛띠에 묻히지 않게 걷고, 굳은 활공 자세 대신 달리고 날갯짓한다.
+   */
+  strike(cls: ClassId, at: THREE.Vector3, dir: THREE.Vector3, k: number, grow: number, age: number): void {
+    const b = this.beasts.get(cls);
+    if (!b) return;
+    for (const u of b.uniforms) u.uVivid.value = .8 * k;
+    if (k <= 0) return;
+    const size = b.body.scale.x * (1 + (grow - 1) * k);
+    b.body.scale.setScalar(size);
+    // 땅의 신수는 발밑이 원점이다: 몸통이 at에 오게 내린다
+    const ground = cls === 'sword' || cls === 'priest';
+    STRIKE_AT.copy(at); if (ground) STRIKE_AT.y -= 1.5 * size;
+    b.holder.position.lerp(STRIKE_AT, k);
+    b.holder.quaternion.slerp(STRIKE_TURN.setFromRotationMatrix(STRIKE_LOOK.lookAt(ORIGIN, dir, THREE.Object3D.DEFAULT_UP)), k);
+    b.aura.position.y = ground ? 1.55 * size : 0;
+    b.aura.material.opacity *= 1 - .82 * k;
+    if (k > .25) { if (b.trail) b.trail.visible = false; if (b.mantle) b.mantle.visible = false; }
+    for (const u of b.uniforms) { u.uFlight.value *= 1 - .6 * k; u.uTime.value = FLIGHT_POSE[cls] + age * STRIKE_PACE; }
+  }
 
   /** spin: 나선이 지금 돈 각도, radius: 나선 반지름(m), flies: 꼬인 뒤에도 나선을 이끌고 난다. floor: 네 명일 때 묶음 가운데에서 땅까지(m). */
   update(p: BeastPhase, time: number, spin: number, radius: number, flies: boolean, bodyHeight?: number, floor = 0): void {

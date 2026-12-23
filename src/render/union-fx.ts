@@ -28,8 +28,8 @@ export const ramp = (a: number, b: number, v: number): number => { const k = cla
 export const out3 = (k: number): number => 1 - (1 - clamp01(k)) ** 3;
 /** 발동하며 돌이 떠오르고 고리가 퍼진 정도 0..1(진행 k). 처음에 힘차게 치솟고 조금씩 느려지지만 끝까지 멈추지 않는다. */
 export const auraRise = (k: number): number => { const t = clamp01(k); return t * (1.45 - .45 * t); };
-/** 발동의 기운이 선 높이 0..1: 처음에 단숨에 다 솟고, 그 뒤로는 자라지 않는다. */
-export const auraTall = (k: number): number => out3(k / .1);
+/** 발동의 기운이 선 높이 0..1. since: 그 용사가 땅을 디딘 뒤 흐른 초. 디디기 전에는 없고, 디디는 순간 단숨에 다 솟은 뒤로는 자라지 않는다. */
+export const auraTall = (since: number): number => out3(since / .2);
 /** 기운이 저마다의 색에서 합쳐진 빛으로 물든 정도 0..1. 발치에서 불길 끝까지 한 번도 멎지 않고 고르게 차오른다. */
 export const auraHeat = (k: number): number => { const t = clamp01((k - .06) / .86); return t * (.82 + .18 * t); };
 /** 줄지어 나오는 고른 무작위(화면용, 판마다 같은 폭발이 되지 않게 seed를 더한다). */
@@ -216,6 +216,9 @@ export class UnionFx {
   private girth = 1;
   /** 합쳐진 빛에 물들지 않고 끝까지 저마다의 색으로 남는가 */
   private own = false;
+  /** 기운마다 타오르기 시작하는 때(발동한 뒤 초)와, 보이는 기운의 수 */
+  private readonly lit = [0, 0, 0, 0];
+  private count = 0;
 
   constructor(private readonly stage: Stage) {
     for (let i = 0; i < 4; i++) {
@@ -248,7 +251,6 @@ export class UnionFx {
   /** 기운을 켠다. (wx, wy): 주인공이 선 자리. 몸마다의 자리는 aura로 정한다. own: 저마다의 색을 끝까지 지킨다(뒤이어 저마다의 색으로 나뉜 컷이 오는 4인). */
   ignite(wx: number, wy: number, id: string, bearing: number, own = false): void {
     this.own = own;
-    this.crown.mesh.visible = !own;
     const pal = unionPalette(id);
     this.seed = Math.random() * 40;
     this.stage.place(this.ignition, wx, wy);
@@ -267,11 +269,12 @@ export class UnionFx {
     this.ignition.visible = true;
   }
 
-  /** i번째 기운을 주인공에게서 (dx, dy)m 떨어진 몸에 두른다(sim 방향). color: 합쳐지기 전 그 용사의 색. */
-  aura(i: number, dx: number, dy: number, color: number): void {
+  /** i번째 기운을 주인공에게서 (dx, dy)m 떨어진 몸에 두른다(sim 방향). color: 합쳐지기 전 그 용사의 색, lit: 그 용사가 땅을 디디는 때(발동한 뒤 초). */
+  aura(i: number, dx: number, dy: number, color: number, lit: number): void {
     const f = this.flames[i];
     if (!f) return;
     f.mesh.position.set(dx, 0, -dy);
+    this.lit[i] = lit;
     this.before(f, color);
   }
   /** 합쳐진 빛에 물들기 전의 색(밝은 심, 바탕, 그늘). */
@@ -281,7 +284,7 @@ export class UnionFx {
     hot.setHex(p.hot); warm.setHex(p.warm); deep.setHex(p.deep);
   }
   /** 앞에서부터 n개만 보인다. */
-  auras(n: number): void { this.flames.forEach((a, i) => { a.mesh.visible = i < n; }); }
+  auras(n: number): void { this.count = n; }
 
   /** 대형 한가운데와 반폭(m): 하나로 솟는 불길과 불티가 모두를 감싼다. */
   gather(dx: number, dy: number, span: number, bearing: number): void {
@@ -308,30 +311,35 @@ export class UnionFx {
   sink(d: number): void { for (const f of this.flames) f.u.uBack.value = d; }
 
   /**
-   * 발동 진행 k 0..1. 기운은 처음부터 끝까지 높이 서 있고, 2·3인은 저마다의 색이던 불길이 발치부터 합쳐진 빛으로 물들어 오른다.
+   * 발동 진행 k 0..1, t: 발동한 뒤 초. 기운은 용사가 저마다 땅을 디디는 순간 단숨에 솟아 끝까지 높이 서 있고, 2·3인은 저마다의 색이던 불길이 발치부터 합쳐진 빛으로 물들어 오른다.
    * burst: 한 번 더 터지는 때(k), since: 그 뒤 흐른 초(그 전에는 음수), shock: 그 충격 0..1(불길이 번쩍 밝아진다).
    */
-  igniting(k: number, burst = .46, since = -1, shock = 0): void {
-    const rise = auraRise(k);
-    const tall = auraTall(k), joint = clamp01((k - burst) / (1 - burst));
+  igniting(k: number, t: number, burst = .46, since = -1, shock = 0): void {
+    // 돌과 고리, 불티는 첫 용사가 디딜 때부터, 모두를 감싸는 큰 불길은 마지막 용사가 디딜 때 솟는다
+    const lit = this.lit.slice(0, Math.max(1, this.count)), first = t - Math.min(...lit), all = auraTall(t - Math.max(...lit)), begun = first > 0;
+    const rise = begun ? auraRise(k) : 0, joint = clamp01((k - burst) / (1 - burst));
     for (const a of [...this.flames, this.crown]) { a.u.uHeat.value = this.own ? 0 : auraHeat(k); a.u.uFlare.value = this.own ? .4 * shock : shock; }
-    for (const a of this.flames) {
+    this.flames.forEach((a, i) => {
+      const tall = auraTall(t - this.lit[i]);
       a.u.uRise.value = .92;
-      a.mesh.scale.set(.86, 4.3 * tall + .01, .86);
-    }
+      a.mesh.visible = i < this.count && tall > 0;
+      a.mesh.scale.set(.86 * (.7 + .3 * tall), 4.3 * tall + .01, .86 * (.7 + .3 * tall));
+    });
     this.crown.u.uRise.value = .84;
-    this.crown.mesh.scale.set(this.girth * 1.12, 6.2 * tall + .01, this.girth * .8);
+    this.crown.mesh.visible = !this.own && all > 0;
+    this.crown.mesh.scale.set(this.girth * 1.12, 6.2 * all + .01, this.girth * .8);
     this.crown.mesh.rotation.y = this.embers.mesh.rotation.y;
     this.flare.mesh.visible = since > 0 && since < .5;
     this.flare.u.uAge.value = clamp01(since / .5);
     this.flare.mesh.scale.setScalar(2.2 + 3.6 * out3(since / .16));
-    this.embers.u.uPower.value = Math.min(1, k * 3) * (.7 + .8 * shock + .3 * joint);
+    this.embers.u.uPower.value = clamp01(first / .4) * (.7 + .8 * shock + .3 * joint);
+    this.auraRing.visible = begun;
     this.auraRing.position.y = .06;
     this.auraRing.scale.setScalar(.6 + 5.6 * rise);
     (this.auraRing.material as THREE.MeshBasicMaterial).opacity = .95 * (1 - clamp01(k)) ** 1.5;
     for (let i = 0; i < PEBBLES; i++) {
       const [x, z, up, size] = this.pebbleSeed.subarray(i * 4, i * 4 + 4);
-      const lift = clamp01((k - .1 * rnd(i, 5)) * 1.11);
+      const lift = begun ? clamp01((k - .1 * rnd(i, 5)) * 1.11) * clamp01(first / .3) : 0;
       this.p.set(x, .03 + up * 1.75 * auraRise(lift), z);
       this.q.setFromEuler(this.e.set(lift * 5 * rnd(i, 6), i, lift * 4 * rnd(i, 7)));
       this.pebbles.setMatrixAt(i, this.m.compose(this.p, this.q, this.s.setScalar(size)));

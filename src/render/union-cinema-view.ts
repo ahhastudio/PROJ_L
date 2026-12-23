@@ -14,7 +14,7 @@ import { auraGust, strikeGust } from './hero-wind';
 import type { Party } from './actors';
 import type { CameraRig } from './camera';
 import type { Stage } from './scene';
-import { UnionFx, unionPalette } from './union-fx';
+import { auraTall, UnionFx, unionPalette } from './union-fx';
 import { UnionNova } from './union-nova';
 
 export class UnionCinema {
@@ -115,12 +115,13 @@ export class UnionCinema {
   /** 대형의 폭을 재고 기운을 몸에 맞춘다. 부른 동료는 쏜 다음 프레임에야 제자리에 서므로 발동하는 동안 이어서 잰다. */
   private measure(): void {
     const sin = Math.sin(this.bearing), cos = Math.cos(this.bearing);
-    let lo = 0, hi = 0, n = 0;
+    let lo = 0, hi = 0, n = 0, land = 0;
     for (const h of this.party.heroSpots(this.spots)) {
       if (!this.members.includes(h.cls)) continue;
       const side = (h.wx - this.ox) * cos - (h.wy - this.oy) * sin;
       lo = Math.min(lo, side); hi = Math.max(hi, side);
-      this.fx.aura(n++, h.wx - this.ox, h.wy - this.oy, this.colorOf(h.cls));
+      // 먼저 서 있던 주인공의 기운은 첫 동료가 쿵 내려앉는 순간 함께 솟는다
+      this.fx.aura(n++, h.wx - this.ox, h.wy - this.oy, this.colorOf(h.cls), landAt(h.cls === this.party.main ? 0 : land++));
     }
     this.fx.auras(n);
     this.fx.gather(cos * (lo + hi) / 2, -sin * (lo + hi) / 2, (hi - lo) / 2, this.bearing);
@@ -149,10 +150,10 @@ export class UnionCinema {
     this.fx.tick(dt);
     const seconds = this.t.union.igniteSeconds, t = k * seconds, since = t - IGNITE_BURST * seconds;
     this.enter(k < 1 ? t : -1, dt);
-    this.fx.igniting(k, IGNITE_BURST, since, igniteShock(since));
+    this.fx.igniting(k, t, IGNITE_BURST, since, igniteShock(since));
     this.flown = 0;
     this.party.setExpression(this.members, 'glare', this.stage.mood.clock.value);
-    this.gust(auraGust(k));
+    this.gust(auraGust(k) * auraTall(t - landAt(0)));
     // 활을 겨눈 궁수는 몸을 옆으로 틀고 선다: 얼굴이 보이는 쪽에서 끝나게 반대로 돈다
     const side = this.party.main === 'archer' && this.assault !== 'beam' ? -1 : 1;
     this.shoot(ignitionShot(k, this.center, this.span, this.aspect, seconds, side), this.ox, this.oy, 0);
@@ -197,7 +198,7 @@ export class UnionCinema {
     if (this.assault === 'beam') { this.beam(t - strike, dt); return; }
     this.staged = true;
     this.fx.tick(dt);
-    this.fx.igniting(1);
+    this.fx.igniting(1, Infinity);
     this.flown = 0;
     this.party.setExpression(this.members, releaseFace(t, strike), this.stage.mood.clock.value);
     this.gust(strikeGust(t - strike));

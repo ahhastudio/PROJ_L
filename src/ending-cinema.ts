@@ -1,19 +1,19 @@
 // 엔딩의 시간표와 움직임(순수 계산): 합동기가 마왕성에 닿은 순간(0초)부터 침실로 돌아가기까지.
-// 결계에 꽂힌다 → 네 봉인이 차례로 깨진다 → 성문을 뚫고 복도를 달린다 → 마왕이 두 손으로 막는다
+// 결계에 꽂힌다 → 봉인 넷이 떠오르고, 신수가 한 마리씩 제 봉인을 들이받아 깨뜨린다 → 성문을 뚫고 복도를 달린다 → 마왕이 두 손으로 막는다
 // → 빛에 삼켜져 손끝부터 먼지가 된다 → 왕관만 남아 떨어진다 → 하늘이 열리고 성이 무너진다.
 // 화면은 모두 이 시각만으로 정해진다. 앞 프레임을 기억하지 않으므로 건너뛰거나 느려져도 같은 순간에 같은 그림이 나온다.
 
 export const ENDING = {
   /** 결계에 네 신수의 봉인이 떠오르는 때 */
-  mark: .5,
+  mark: .36,
   /** 봉인 넷이 깨지는 박자(점점 빨라진다), 결계가 산산조각 나는 때, 성문에 닿는 때, 복도로 들어서는 때 */
-  seals: [.92, 1.2, 1.43, 1.6], shatter: 1.86, gate: 2.36, hall: 2.82,
+  seals: [1.2, 1.82, 2.4, 2.94], shatter: 3.32, gate: 3.82, hall: 4.28,
   /** 마왕이 받아 낸다 · 이를 악문 얼굴 · 다시 옆모습 · 버티지 못한다 · 빛 속 */
-  clash: 3.74, grit: 4.44, wide: 5.1, give: 5.54, void: 5.74,
+  clash: 5.2, grit: 5.9, wide: 6.56, give: 7, void: 7.2,
   /** 먼지가 되기 시작해 끝나는 때, 고요한 방, 왕관이 바닥에 닿는 때, 왕관마저 흩어지는 때 */
-  dust: 6.9, dusted: 9.8, hush: 10.4, crown: 11.05, scatter: 12.55,
+  dust: 8.36, dusted: 11.26, hush: 11.86, crown: 12.51, scatter: 14.01,
   /** 하늘이 열린다 · 성이 무너진다 · 집 */
-  sky: 13.3, fall: 14.05, home: 17.55,
+  sky: 14.76, fall: 15.51, home: 19.01,
 } as const;
 
 /** 막힌 결계(넷이 모두 깨어나지 않았을 때)의 길이(초)와 기술이 결계에 닿는 때. */
@@ -41,8 +41,20 @@ export const kick = (t: number, at: number, fall: number, rise = .02): number =>
 export const SURGES: readonly number[] = [ENDING.clash + .36, ENDING.grit + .22, ENDING.wide + .02];
 /** 밀어붙이는 힘 0..1쯤: 박자에 치솟았다가 가라앉는다. */
 export const surge = (t: number): number => SURGES.reduce((sum, at, i) => sum + (.7 + .15 * i) * kick(t, at, .16, .04), 0);
-/** i번째 신수가 제 봉인을 들이받으러 뛰쳐나간 정도 0..1(깨지는 순간이 1). */
-export const sealLunge = (i: number, t: number): number => { const at = ENDING.seals[i]; return ramp(t, at - .13, at) ** 1.5 * (1 - ramp(t, at + .05, at + .3)); };
+/**
+ * i번째 신수가 제 봉인을 깨뜨리는 움직임. 한 마리씩 차례로 나선다:
+ * 광선에서 뛰쳐나와 봉인 앞에 크게 버텨 서고(away 0→1) → 한 번 웅크렸다가(dash가 살짝 음수) → 들이받아(dash 1, 봉인의 박자) → 그대로 뚫고 → 광선으로 돌아간다(away 1→0).
+ */
+export interface Strike { away: number; dash: number; }
+/** 뛰쳐나오기 시작하는 때와 내닫기 시작하는 때(봉인의 박자보다 앞선 초), 다 돌아온 때(뒤진 초) */
+export const STRIKE_OUT = .45, STRIKE_DASH = .13, STRIKE_HOME = .38;
+export function sealStrike(i: number, t: number): Strike {
+  const at = ENDING.seals[i], run = clamp01((t - at + STRIKE_DASH) / STRIKE_DASH);
+  return {
+    away: rush(t, at - STRIKE_OUT, at - STRIKE_DASH - .06) * (1 - ramp(t, at + .13, at + STRIKE_HOME)),
+    dash: run * run - .16 * ramp(t, at - STRIKE_DASH - .14, at - STRIKE_DASH) * (1 - run) + .3 * rush(t, at, at + .14),
+  };
+}
 
 // ── 광선의 끝 ─────────────────────────────────────────────────────
 

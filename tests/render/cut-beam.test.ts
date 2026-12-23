@@ -40,10 +40,11 @@ describe('2인 컷인 속의 에네르기파', () => {
 });
 
 describe('발동의 기운', () => {
-  it('높이는 처음에 단숨에 다 솟고, 그 뒤로는 자라지 않는다', () => {
-    expect(auraTall(0)).toBe(0);
-    expect(auraTall(.05)).toBeGreaterThan(.85);
-    for (let k = .1; k <= 1; k += .05) expect(auraTall(k)).toBe(1);
+  it('용사가 땅을 디디기 전에는 없고, 디디는 순간 단숨에 다 솟은 뒤로는 자라지 않는다', () => {
+    for (const before of [-1, -.1, 0]) expect(auraTall(before)).toBe(0);
+    expect(auraTall(.1)).toBeGreaterThan(.85);
+    for (let since = .2; since <= 2; since += .1) expect(auraTall(since)).toBe(1);
+    expect(auraTall(Infinity)).toBe(1);
   });
 
   it('4인의 불길은 용사 한 사람의 색으로만 밝고 어두워진다', () => {

@@ -1,7 +1,7 @@
 // 들판에서 본 마왕성: 비행하던 카메라가 그대로 이어져 결계에 부딪히고, 성문을 뚫고 들어간다.
 // 마지막에는 성에서 빛기둥이 솟아 붉은 하늘을 열고, 성이 먼지구름 속으로 무너진다.
 import * as T from 'three';
-import { beamSize, beamTip, CHASE, chaseOffset, clamp01, ENDING, GATE_FACE, kick, mix, ramp, rush, sealLunge, tremor, WARD_FACE } from '../../ending-cinema';
+import { beamSize, beamTip, CHASE, chaseOffset, clamp01, ENDING, GATE_FACE, kick, mix, ramp, rush, sealStrike, STRIKE_OUT, tremor, WARD_FACE } from '../../ending-cinema';
 import { CLASS_ORDER } from '../../sim/types';
 import type { Stage } from '../scene';
 import type { ProjVisual } from '../skill-visuals';
@@ -10,12 +10,14 @@ import { toonMaterial } from '../toon';
 import { FRAG_TAIL, fxTime } from '../toon-fx';
 import { makeLumps } from '../union-nova';
 import { BEAM_SCALE, BorrowedBeam, TIP_LENGTH } from './beam';
-import { CastleWard, SEAL_AT, SEAL_FAN, STRIKE_HEIGHT } from './castle-ward';
+import { CastleWard, SEALS_AT, STRIKE_HEIGHT } from './castle-ward';
 import { fx, GUARDIAN_DYES, rnd } from './fx';
 import { fly, setLens, type Key } from './path';
 
 const { smoothstep: ease, lerp } = T.MathUtils;
 const CONTACT = GATE_FACE + TIP_LENGTH, BEAM_LENGTH = BEAM_SCALE * 1.36;
+/** 신수마다 봉인을 노려보며 버텨 서는 자리(봉인에서 오른쪽·위·앞으로 떨어진 m)와 커지는 배율: 번갈아 다른 쪽에서 덮쳐든다. REACH: 몸 가운데에서 코끝까지(m) */
+const PERCH = [[-13, -6, 15, 2.8], [46, -16, 20, 2.5], [-42, -7, 14, 2], [-32, -2, 12, 2]] as const, REACH = 16;
 const eye = new T.Vector3(), center = new T.Vector3(), before = new T.Vector3();
 
 /**
@@ -183,18 +185,24 @@ export class CastleScene {
     this.ward.root.visible = true; this.ward.at(t);
     this.pillar.visible = this.dust.lumps.mesh.visible = this.sky.lumps.mesh.visible = false;
     const height = STRIKE_HEIGHT, held = t < E.shatter;
-    // 네 신수도 끝까지 함께 밀어붙인다. 봉인이 깨지는 박자마다 그 봉인의 신수가 뛰쳐나가 제 봉인을 들이받는다
+    // 네 신수도 끝까지 함께 밀어붙이다가, 봉인이 떠오르면 한 마리씩 뛰쳐나가 제 봉인을 들이받는다
     this.beam.place(this.root, 0, height, tip, size, t, held ? .3 * ramp(t, 0, .1) + .2 * kick(t, 0, .15) : 0, {
       floor: mix(height, 15, ramp(t, E.gate, E.hall)),
-      at: (cls, out) => {
-        const i = CLASS_ORDER.indexOf(cls);
-        out.set(Math.sin(SEAL_FAN[i]) * SEAL_AT, Math.cos(SEAL_FAN[i]) * SEAL_AT, WARD_FACE + 24 - this.beam.shot.group.position.z);
-        return sealLunge(i, t);
+      strike: (cls, at, dir) => {
+        const i = CLASS_ORDER.indexOf(cls), { away, dash } = sealStrike(i, t), [x, y, z] = SEALS_AT[i], from = PERCH[i];
+        dir.set(-from[0], -from[1], -from[2]).normalize();
+        // 버텨 선 자리에서 봉인까지. 코끝이 봉인에 닿는 순간이 dash 1이다
+        at.set(x, y, WARD_FACE + 2 + z - this.beam.shot.group.position.z).addScaledVector(dir, -REACH);
+        at.x += from[0] * (1 - dash); at.y += from[1] * (1 - dash); at.z += from[2] * (1 - dash);
+        return [away, Math.max(0, t - E.seals[i] + STRIKE_OUT), from[3]];
       },
     });
     this.hitAge.value = t - E.gate;
     this.fragments(t);
 
+    // 나서는 신수와 제 봉인 쪽으로 화면이 따라간다(각도는 그대로, 바라보는 자리만)
+    let panX = 0, panY = 0;
+    E.seals.forEach((at, i) => { const k = .2 * ramp(t, at - STRIKE_OUT, at - .08) * (1 - ramp(t, at + .1, at + STRIKE_OUT)); panX += k * SEALS_AT[i][0]; panY += k * SEALS_AT[i][1]; });
     // 도착한 순간의 구도에서 출발해 곧장 파고들고, 봉인이 깨질 때마다 한 걸음씩 다가선다
     const join = rush(t, 0, .6), tall = Math.max(0, 1 - cam.aspect), out = 1 + .3 * tall;
     this.v.set(ox * out, height + oy * out, tip + oz * out);
@@ -202,10 +210,10 @@ export class CastleScene {
     cam.position.copy(start).lerp(this.v, join);
     this.o.position.copy(cam.position);
     const dive = ramp(t, E.shatter, E.hall);
-    this.m.lookAt(cam.position, center.set((tall ? 0 : 2.6 * (1 - dive)) * size, height + (CHASE.look[0] + 2.4 * (1 - dive)) * size, tip + CHASE.look[1] * size), T.Object3D.DEFAULT_UP);
+    this.m.lookAt(cam.position, center.set((tall ? 0 : 2.6 * (1 - dive)) * size + panX, height + (CHASE.look[0] + 2.4 * (1 - dive)) * size + panY, tip + CHASE.look[1] * size), T.Object3D.DEFAULT_UP);
     this.look.setFromRotationMatrix(this.m);
     cam.quaternion.copy(this.from.turn).slerp(this.look, join);
-    const quake = this.shake * (.5 + 5.5 * kick(t, 0, .13) + E.seals.reduce((sum, at, i) => sum + (1.2 + .5 * i) * kick(t, at, .1), 0) + 5 * kick(t, E.shatter, .16) + 4 * kick(t, E.gate, .13) + 1.3 * ramp(t, E.seals[3], E.shatter) * (burst < 0 ? 1 : 0));
+    const quake = this.shake * (.5 + 5.5 * kick(t, 0, .13) + E.seals.reduce((sum, at, i) => sum + (2 + .6 * i) * kick(t, at, .11), 0) + 5 * kick(t, E.shatter, .16) + 4 * kick(t, E.gate, .13) + 1.3 * ramp(t, E.seals[3], E.shatter) * (burst < 0 ? 1 : 0));
     cam.translateX(quake * tremor(t, 11) * .8); cam.translateY(quake * tremor(t, 17) * .8);
     setLens(cam, mix(this.from.fov / Math.max(1, 1.3 / Math.max(.3, cam.aspect)), CHASE.fov, join) + 6 * kick(t, 0, .2, .05) + 7 * kick(t, E.shatter, .2, .06) + 4 * E.seals.reduce((sum, at) => sum + kick(t, at, .1), 0));
   }
