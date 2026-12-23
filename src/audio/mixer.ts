@@ -11,6 +11,8 @@ type Bed = 'charge' | 'flight';
 export interface SoundOutput {
   play(key: Cue, volume?: number, rate?: number, pan?: number): void;
   sustain(key: Bed, volume: number, rate?: number): void;
+  /** 울리고 있는 짧은 소리를 모두 거둔다(장면을 건너뛸 때). */
+  cut?(): void;
 }
 
 // 짧은 효과는 한 번만 디코딩한다. 시작/끝을 잘라 두어 배속을 바꿔도 이웃 소리는 섞이지 않는다.
@@ -19,9 +21,10 @@ const songs: [MusicFile, string][] = [['yard', yardSongUrl], ['theme', themeUrl]
 const uiCues = new Set<Cue>(['tap', 'menuMove', 'join', 'leave', 'denied', 'coin', 'upgrade', 'hire', 'best']);
 const foreground = new Set<Cue>(['pack', 'pierce', 'duo', 'trio', 'union', 'finale', 'roar', 'castle', 'warning', 'victory', 'defeat', 'hire', 'best', 'upgrade',
   'relicCommon', 'relicRare', 'relicEpic', 'relicLegendary',
-  'boxArrive', 'boxSky', 'boxGround', 'frenzyEnd', 'raidHorn']);
+  'boxArrive', 'boxSky', 'boxGround', 'frenzyEnd', 'raidHorn',
+  'wardClash', 'wardCrack', 'wardShatter', 'lordHold', 'lightSwallow', 'dustAway', 'crownClink', 'crownDust', 'skyOpen']);
 /** 이 소리가 나는 동안(초) 배경음악을 낮춘다. */
-const ducks: Partial<Record<Cue, number>> = { relicCommon: 1.4, relicRare: 2, relicEpic: 1.7, relicLegendary: 3, boxSky: 1.6, boxGround: .8 };
+const ducks: Partial<Record<Cue, number>> = { relicCommon: 1.4, relicRare: 2, relicEpic: 1.7, relicLegendary: 3, boxSky: 1.6, boxGround: .8, wardClash: .8, wardShatter: 1 };
 const cooldown: Partial<Record<Cue, number>> = {
   tap: .11, menuMove: .085, denied: .18, coin: .68, step: .12, blast: .2, pulse: .17, hit: .12, pop: .15,
   boss: .21, wood: .17, stone: .18, house: .26, castle: 1, sanctuary: .55,
@@ -148,6 +151,11 @@ export class Mixer implements SoundOutput {
     }
     voice.level.gain.setTargetAtTime(volume, now, .035);
     voice.source.playbackRate.setTargetAtTime(rate, now, .04);
+  }
+
+  cut(): void {
+    for (const voice of this.voices) this.fade(voice);
+    this.voices.clear();
   }
 
   private fade({ level, source }: Voice): void {
@@ -294,6 +302,8 @@ export class GameAudio implements SoundOutput {
     const seconds = ducks[key];
     if (seconds) this.music?.duck(seconds);
   }
+
+  cut(): void { this.mixer?.cut(); }
 
   sustain(key: Bed, volume: number, rate?: number): void {
     if (this.volume && !document.hidden && this.ctx?.state === 'running') this.mixer?.sustain(key, volume, rate);

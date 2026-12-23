@@ -18,12 +18,12 @@ type U = Record<string, THREE.IUniform>;
 const LUMPS = 104;
 
 /** 불덩이가 식어 연기가 되는 뭉게구름. 덩이마다 aData = 씨앗, 나이(0 불 → 1 재), 폭심의 빛, aSlot = 불의 색(0 조합의 빛, 1~3 참여자의 색). */
-function makeLumps(): { mesh: THREE.InstancedMesh; u: U; data: THREE.InstancedBufferAttribute; slot: THREE.InstancedBufferAttribute } {
+export function makeLumps(count = LUMPS): { mesh: THREE.InstancedMesh; u: U; data: THREE.InstancedBufferAttribute; slot: THREE.InstancedBufferAttribute } {
   const geo = new THREE.IcosahedronGeometry(1, 5);
-  const data = new THREE.InstancedBufferAttribute(new Float32Array(LUMPS * 3), 3);
+  const data = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
   data.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('aData', data);
-  const slot = new THREE.InstancedBufferAttribute(new Float32Array(LUMPS), 1);
+  const slot = new THREE.InstancedBufferAttribute(new Float32Array(count), 1);
   geo.setAttribute('aSlot', slot);
   const u = uniforms(unionPalette('sword_mage'), { uTime: clock, uLit: { value: new THREE.Color(0xd9c3c4) }, uShade: { value: new THREE.Color(0x4a3a5c) }, uBody: { value: [0, 1, 2, 3].map(() => new THREE.Color()) }, uDark: { value: [0, 1, 2, 3].map(() => new THREE.Color()) } });
   const mat = new THREE.ShaderMaterial({
@@ -73,7 +73,7 @@ void main() {
   gl_FragColor = vec4(col,1.);
   ${FRAG_TAIL}`,
   });
-  const mesh = new THREE.InstancedMesh(geo, mat, LUMPS);
+  const mesh = new THREE.InstancedMesh(geo, mat, count);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.frustumCulled = false;
   return { mesh, u, data, slot };

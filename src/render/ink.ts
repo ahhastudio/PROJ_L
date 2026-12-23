@@ -223,7 +223,7 @@ function inkSamples(): number {
 
 /** 장면을 따로 그린 뒤 잉크선과 종이 느낌을 입혀 화면에 올린다. */
 export class InkPass {
-  private readonly target: THREE.WebGLRenderTarget;
+  readonly target: THREE.WebGLRenderTarget;
   private readonly mat: THREE.ShaderMaterial;
   private readonly halo = new THREE.WebGLRenderTarget(1, 1, {
     depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
