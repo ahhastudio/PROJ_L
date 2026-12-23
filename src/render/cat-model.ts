@@ -136,6 +136,32 @@ function flex(mesh: THREE.Mesh, ears: boolean): number[] {
   return mesh.morphTargetInfluences!;
 }
 
+// 접힌 귀의 아래 테두리. 귀 끝이 이마에 닿는 곳에서도 선이 끊기지 않게 표면을 따라 그린다.
+function foldInk(side: number): THREE.Mesh {
+  const rim: V3[] = [
+    [.609, .831, .158], [.674, .737, .283], [.729, .651, .398], [.79, .574, .491],
+    [.859, .494, .555], [.933, .432, .589], [.985, .409, .59], [1.035, .432, .592],
+    [1.078, .484, .585], [1.104, .568, .55], [1.115, .699, .448],
+  ];
+  const curve = new THREE.CatmullRomCurve3(rim.map(([x, y, z]) => new THREE.Vector3(side * x, y, z)));
+  const g = new THREE.TubeGeometry(curve, 40, .016, 8);
+  const p = g.getAttribute('position'), uv = g.getAttribute('uv'), center = new THREE.Vector3(), point = new THREE.Vector3();
+  const flick = new THREE.BufferAttribute(new Float32Array(3 * p.count), 3);
+  for (let i = 0; i < p.count; i++) {
+    const u = uv.getX(i);
+    curve.getPointAt(u, center);
+    point.fromBufferAttribute(p, i).lerp(center, 1 - THREE.MathUtils.smoothstep(Math.min(u, 1 - u), 0, .21));
+    p.setXYZ(i, point.x, point.y, point.z);
+    const w = THREE.MathUtils.smoothstep(u, .02, .55);
+    // 까딱일 때 볼에 닿는 안쪽 선은 털에 묻히지 않도록 깊이 이동을 줄인다.
+    const depth = THREE.MathUtils.lerp(.012, .091, THREE.MathUtils.smoothstep(u, .38, .64));
+    flick.setXYZ(i, side * w * .086, -w * .079, -w * depth);
+  }
+  g.morphTargetsRelative = true;
+  g.morphAttributes.position = [flick];
+  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x301929 }));
+}
+
 // 네 발의 앞뒤 이동과 들림을 분리해, 땅을 짚는 반 주기 동안은 발이 미끄러지지 않게 한다.
 function walkingFeet(mesh: THREE.Mesh): number[] {
   const g = mesh.geometry;
@@ -166,6 +192,7 @@ export class CatModel {
   private readonly tail = new Tail(this.coat);
   private readonly strap = toonMaterial(0x2f8f88);
   private readonly collar = new THREE.Group();
+  private readonly foldedRims = [-1, 1].map(foldInk);
   private readonly paws: number[][] = [];
   private readonly ears: number[][] = [];
   private readonly haunches: number[][] = [];
@@ -209,6 +236,7 @@ export class CatModel {
     addOutline(strap, .03); addOutline(bell, .026);
     bell.add(slot, hole, rim, glint);
     this.collar.add(strap, bell);
+    for (const rim of this.foldedRims) { rim.visible = false; this.head.add(rim); }
     this.head.scale.setScalar(HEAD);
     this.group.add(this.head, this.tail.mesh, this.collar);
     this.pose('sit', 0);
@@ -217,6 +245,7 @@ export class CatModel {
   setSkin(id: CatSkin): void {
     const c = COATS[id];
     this.coat.set(id);
+    for (const rim of this.foldedRims) rim.visible = id === 'fold';
     this.head.scale.x = HEAD * (c.width ?? 1);
     this.strap.color.setHex(c.collar);
     for (const w of this.ears) w[2] = c.ears ?? 0;
@@ -242,10 +271,11 @@ export class CatModel {
     const curious = idle && eyes === 'play' ? pulse(phase, 3.63, 1.1) : 0;
     const nod = idle && eyes === 'lazy' ? pulse(phase, 2.26, .76) + pulse(phase, 5.81, .96) : 0;
     const flick = asleep ? .28 : 1;
-    for (const w of this.ears) {
-      w[0] = flick * (pulse(phase, 1.12, .14) + .60 * pulse(phase, 1.37, .115));
-      w[1] = flick * (pulse(phase, 4.83, .16) + .26 * pulse(phase, 1.24, .13));
-    }
+    const left = flick * (pulse(phase, 1.12, .14) + .60 * pulse(phase, 1.37, .115));
+    const right = flick * (pulse(phase, 4.83, .16) + .26 * pulse(phase, 1.24, .13));
+    for (const w of this.ears) { w[0] = left; w[1] = right; }
+    this.foldedRims[0].morphTargetInfluences![0] = left;
+    this.foldedRims[1].morphTargetInfluences![0] = right;
     const wag = pose === 'crouch' && !asleep ? Math.sin(t * 13) : 0;
     for (const w of this.haunches) w[0] = wag;
     for (const [n, m] of this.bodies) {
