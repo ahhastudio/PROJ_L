@@ -9,12 +9,13 @@ import { GameFlow, FixedStepper, RaidClock, AUTO_FIRE_RATIO } from '../src/game-
 import { Blessings, raidBlessing } from '../src/sim/blessing';
 import { BuffBox, Frenzy, type BoxHit } from '../src/sim/buff-box';
 import { CompanionSim } from '../src/sim/companions';
+import { dragonArrived, dragonAt, tickDragon } from '../src/sim/dragon';
 import { FLOOD_HZ } from '../src/sim/flood';
 import { ownedInstances } from '../src/sim/instances';
 import { timeScale } from '../src/sim/pacing';
 import { Population } from '../src/sim/population';
 import {
-  applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, nodeCost, raidReady, tickRaid,
+  applyDragonFire, applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, nodeCost, raidReady, tickRaid,
 } from '../src/sim/progress';
 import { RaidSim } from '../src/sim/raid';
 import { REGIONS, playerLevel } from '../src/sim/regions';
@@ -118,6 +119,8 @@ export class YardPlay {
   readonly buckets: { manual: number; auto: number; gold: number }[] = [];
   readonly record: Input[] = [];
   private flying: Flying[] = [];
+  /** 추적하는 판(풀차지·합동기). 날아오는 용의 자리를 알려 주는 데 쓴다. */
+  private tracked: RunSim | null = null;
   /** 동료 공격(본편 companionRuns): 처치 골드만 받고 정산(최고 기록·구역)은 없다. */
   private companionRuns: { sim: RunSim; stepper: FixedStepper; realElapsed: number; stats: PartyStats }[] = [];
   /** 동료의 서 있는 자리·방향. 플레이어 입력용 난수와 섞이지 않게 따로 둔다. */
@@ -292,6 +295,7 @@ export class YardPlay {
     const locked = !this.p.demonLordDefeated && fourAwake(this.stats, members) ? castleAim(launch, this.data.zones.demonLordAt) : null;
     if (locked) launch = locked;
     const sim = this.worldRun(launch, this.stats, members);
+    this.tracked = sim;
     this.log('tracked', { members, bearing: +launch.bearing.toFixed(4), ratio: launch.chargeRatio });
     const stepper = new FixedStepper(1 / this.data.balance.simHz, MAX_STEPS_PER_FRAME);
     const wait = members.length ? UNION_CUT_SECONDS : SOLO_CUT_SECONDS;
@@ -311,6 +315,7 @@ export class YardPlay {
       linger += step;
       if (linger >= LINGER_SECONDS) break;
     }
+    this.tracked = null;
     this.settle(sim, launch, true);
   }
 
@@ -322,12 +327,26 @@ export class YardPlay {
       if (this.blessings.step(dt)) this.refresh();
       if (this.frenzy.step(dt)) this.refresh();
       if (clock === 'run') this.box.step(dt, this.aim, false);
+      this.dragonFrame(dt);
     }
     tickCooldowns(this.p, dt);
     this.flyingFrame(dt);
     this.companionRunsFrame(dt);
     if (stepCleanup(this.p, dt).ended) this.refresh();
     return dt;
+  }
+
+  /** 본편 dragonFrame: 깨어난 용은 집으로 날아오고, 날아가던 공격은 그 자리의 용을 맞힌다. */
+  private dragonFrame(dt: number): void {
+    const p = this.p;
+    if (!p.dragon) return;
+    tickDragon(p, dt, this.data);
+    const spot = dragonAt(p.dragon, this.data);
+    for (const sim of [...this.flying.map((x) => x.sim), ...(this.tracked ? [this.tracked] : [])]) sim.carryDragon(spot);
+    if (this.tracked || this.flying.length || !dragonArrived(p, this.data)) return;
+    applyDragonFire(p, unlockedClasses(p, this.data), this.data, new Rng(0x7a1d ^ (p.runs * 31 + p.raidsCleared)));
+    this.log('dragonFire');
+    this.refresh();
   }
 
   /** 본편 yardIncome: 드워프 왕의 황금망치. */
@@ -472,7 +491,7 @@ export class YardPlay {
   }
 
   private raidAvailable(): boolean {
-    return raidReady(this.p) && (this.world.canRaid || this.p.foePending === 'dragon');
+    return raidReady(this.p) && this.world.canRaid;
   }
 
   /** 한 프레임. 마당이면 마당 프레임, 습격이 준비됐고 날아가는 공격이 없으면 습격. */
@@ -602,14 +621,16 @@ function policy(play: YardPlay): Input[] {
     if (list.length) return [{ f, k: 'tree', buy: list }];
   }
   const union = !p.demonLordDefeated && fourAwake(stats, stats.active) && stats.active.every(c => p.cooldowns[c] <= 0);
-  const want = union ? 0 : regionAim(p);
-  if (!play.charging && Math.abs(want - play.aim) > 1e-9) out.push({ f, k: 'aim', bearing: want });
+  // 깨어난 용이 날아오면 그쪽을 겨눠 직접 풀차지한다
+  const wyrm = p.dragon ? dragonAt(p.dragon, data) : null;
+  const want = wyrm ? Math.atan2(wyrm.wx - HERO_X, wyrm.wy - HERO_Y) : union ? 0 : regionAim(p);
+  if (!play.charging && Math.abs(want - play.aim) > (wyrm ? .02 : 1e-9)) out.push({ f, k: 'aim', bearing: want });
   if (play.charging) {
     if (play.chargeHeld >= 1) out.push({ f, k: 'release' });
     return out;
   }
   const autoOn = stats.autoFire && style !== 'manual';
-  const manualTurn = union || !autoOn || (style === 'mixed' && play.autoStreak >= 4);
+  const manualTurn = union || !!wyrm || !autoOn || (style === 'mixed' && play.autoStreak >= 4);
   if (!manualTurn) return out;
   if (union) for (const c of stats.active) if (c !== stats.main) out.push({ f, k: 'join', cls: c });
   out.push({ f, k: 'hold' });

@@ -148,6 +148,8 @@ export interface HudView {
   frenzy?: { left: number; total: number; sky: boolean; text: string } | null;
   /** 다음 습격 예고(미니맵 아래). 습격 중이거나 올 무리가 없으면 null */
   raidNotice?: RaidNotice | null;
+  /** 깨어 날아오는 용: 남은 체력(0..1), 집에 닿을 때까지(초), 집까지(m), 방위, 지금 겨누고 있는가 */
+  dragon?: { hp: number; left: number; distance: number; bearing: number; locked?: boolean };
   /** 화면 밖에 있는 버프 상자의 방위(라디안). 화면 안이거나 없으면 null */
   boxBearing?: number | null;
   /** 조준점이 날아오는 버프 상자 위에 있다(쏘면 바로 맞는다) */
@@ -179,6 +181,7 @@ export const CLASS_LABEL: Record<ClassId, string> = { sword: 'Swordsman', archer
 
 /** 화면 곳곳에서 같이 쓰는 그림 글자. */
 export const ICON = {
+  dragon: '<svg viewBox="0 0 24 24"><path d="M1 4 10 8 14 2 15 8 22 11 19 16 13 14 18 22H4L9 14 2 16 6 11Z"/></svg>',
   house: '<svg viewBox="0 0 24 24"><path d="M12 3 2 12h3v9h5v-6h4v6h5v-9h3z"/></svg>',
   castle: '<svg viewBox="0 0 24 24"><path d="M2 22V10h3V7h2v3h2V3h6v7h2V7h2v3h3v12h-7v-5a2 2 0 0 0-4 0v5z"/></svg>',
   miniboss: '<svg viewBox="0 0 24 24"><path d="M3 2l4 6a7 7 0 0 1 10 0l4-6-1 9a8 8 0 0 1-16 0zM9 12a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>',
@@ -250,6 +253,9 @@ export class Hud {
   private readonly alertEl: HTMLElement;
   private readonly raidArrow: HTMLElement;
   private readonly boxArrow: HTMLElement;
+  private readonly dragonPlate: HTMLElement;
+  private readonly dragonLeft: HTMLElement;
+  private readonly dragonLock: HTMLElement;
   private readonly raidFlag: HTMLElement;
   private readonly raidFlagText: HTMLElement;
   private readonly frenzy: HTMLElement;
@@ -283,6 +289,15 @@ export class Hud {
     el('span', 'hud-raid-runner', road, RAID_RUNNER);
     el('span', 'hud-raid-home', road, ICON.house);
     this.raidFlagText = el('b', '', this.raidFlag);
+
+    // 날아오는 용: 이름, 체력, 집까지 남은 길
+    this.dragonPlate = el('div', 'hud-dragon hud-off', this.root);
+    el('span', 'hud-dragon-face', this.dragonPlate, ICON.dragon);
+    bindText(el('b', '', this.dragonPlate), 'Late-Rising Dragon');
+    this.dragonLeft = el('em', '', this.dragonPlate);
+    el('i', 'hud-dragon-life', this.dragonPlate);
+    this.dragonLock = el('div', 'hud-dragon-lock hud-off', this.root);
+    bindText(this.dragonLock, 'Locked on! Fully charge and fire!');
 
     // 상단: 거리 바
     this.top = el('div', 'hud-top', this.root);
@@ -444,11 +459,20 @@ export class Hud {
     const bearing = this.lastBearing;
 
     // 습격 화살표: 조준점 둘레에서 가장 가까운 몬스터 쪽(위 = 지금 보는 방향, 오른쪽 = 시계 방향)
-    const arrow = yard && v.raidBearing !== null && !v.raid;
+    const arrow = yard && v.raidBearing !== null && !v.raid && !(v.dragon && Math.abs(bearingDelta(v.dragon.bearing, bearing)) < .35);
     setShown(this.raidArrow, arrow);
     if (arrow) {
       const t = `translate(-50%, -50%) rotate(${bearingDelta(v.raidBearing ?? 0, bearing).toFixed(3)}rad)`;
       if (this.raidArrow.style.transform !== t) this.raidArrow.style.transform = t;
+    }
+    const wyrm = yard && !v.raid ? v.dragon : undefined;
+    setShown(this.dragonPlate, !!wyrm);
+    setShown(this.dragonLock, !!wyrm?.locked);
+    if (wyrm) {
+      const life = (Math.max(.02, wyrm.hp) * 100).toFixed(1) + '%';
+      if (this.dragonPlate.style.getPropertyValue('--life') !== life) this.dragonPlate.style.setProperty('--life', life);
+      this.dragonPlate.classList.toggle('near', wyrm.left < 15);
+      setText(this.dragonLeft, `${formatDistance(wyrm.distance)} · ${Math.ceil(wyrm.left)}s`);
     }
     const box = yard && !v.raid ? v.boxBearing ?? null : null;
     setShown(this.boxArrow, box !== null);

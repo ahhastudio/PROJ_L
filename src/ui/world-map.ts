@@ -50,6 +50,8 @@ export interface WorldMapView {
   fog: Fog;
   landmarksDone: readonly string[];
   wondersDone: readonly WonderId[];
+  /** 깨어 날아오는 용이 지금 있는 곳 */
+  dragon?: { wx: number; wy: number };
   castleFallen: boolean;
   /** 인간 성의 결계에 부딪혀 본 적이 있는가: 뚫는 법을 알려 준다. */
   castleMet?: boolean;
@@ -272,6 +274,13 @@ export class WorldMap {
         const p = at(b, r), done = v.wondersDone.includes(wd.id);
         target(p.x, p.y, wd.x, wd.y, WONDER_NAME[wd.id], done, monsterHp(wd.type, r, this.data));
         this.badge(p.x, p.y, this.shape.wonder[wd.id], done ? '#b9b4ac' : '#7fe0c8', done ? big * .62 : big, done);
+      }
+      if (v.dragon) {
+        // 집까지 이어진 점선 위를 날아온다
+        const p = at(Math.atan2(v.dragon.wx, v.dragon.wy), Math.hypot(v.dragon.wx, v.dragon.wy));
+        g.save(); g.setLineDash([big * .22, big * .2]); g.lineWidth = 4; g.strokeStyle = '#c8281e';
+        g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(0, 0); g.stroke(); g.restore();
+        this.badge(p.x, p.y, this.shape.wonder.dragon, '#ff5a3c', big * 1.25);
       }
       const keep = at(Math.PI, this.data.zones.humanCastleAt);
       if (!v.castleFallen) target(keep.x, keep.y, 0, -this.data.zones.humanCastleAt, 'Human Castle', false,

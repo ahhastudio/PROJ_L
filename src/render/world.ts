@@ -172,8 +172,8 @@ export class World {
   }
 
   /** 습격에 진 뒤 집 수리 모습(남은 초, 전체 초). */
-  setCleanup(remaining: number, duration: number, dt: number): void {
-    this.yard.repairs.update(remaining, duration, dt);
+  setCleanup(remaining: number, duration: number, dt: number, burnt = false): void {
+    this.yard.repairs.update(remaining, duration, dt, burnt);
   }
 
   /** 집 업그레이드의 모습(울타리 단계, 가시). */

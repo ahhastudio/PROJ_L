@@ -4,6 +4,7 @@ import { DETAILED } from './art-direction';
 import * as THREE from 'three';
 import { GAME_DATA } from '../sim/data';
 import type { WonderId } from '../sim/types';
+import { DragonView } from './dragon-view';
 import { box, cone, cyl, glowing, limb, merge, part, type Place } from './models';
 import { simToWorld, type Stage } from './scene';
 import { addOutline, toonMaterial } from './toon';
@@ -278,8 +279,8 @@ function dwarfHall(): Piece {
   };
 }
 
-/** 잠자는 용: 설산 꼭대기를 감고 엎드려 코를 곤다. tick: 숨쉬기와 'Z'. */
-function sleepingDragon(): Piece & { tick: (t: number) => void } {
+/** 용의 둥지: 잘린 봉우리 위의 보물 더미와 코 고는 'Z'. 용은 따로 그린다. */
+function dragonNest(): Piece & { tick: (t: number) => void } {
   const g = new THREE.Group();
   // 봉우리가 잘려 평평한 산
   g.add(body([
@@ -296,90 +297,20 @@ function sleepingDragon(): Piece & { tick: (t: number) => void } {
       part(cyl(27, 36, 13, 6), 0xdeedff, { x, z, y: h, ry: a }));
   }
   g.add(body(cliffs, 1.2));
-  const dragon = new THREE.Group();
-  dragon.position.y = 156;
-  dragon.scale.setScalar(1.45);
-  dragon.rotation.y = -0.25;
-  g.add(dragon);
-  const red = 0xd23c34, deep = 0xa82a2c, belly = 0xf2c474, horn = 0xf3e6c4;
-  // 몸통은 가운데 웅크린 덩어리, 목은 앞으로 내려와 머리를 벼랑 끝에 얹고, 꼬리는 뒤로 돌아 앞까지 감는다
-  const trunk = new THREE.Group();
-  dragon.add(trunk);
-  trunk.add(body([
-    part(ball(92, 2), red, { x: 20, y: 46, z: -20, sx: 1.3, sy: 0.86 }),
-    part(ball(66, 2), red, { x: 100, y: 34, z: -8 }), part(ball(60, 2), red, { x: -62, y: 38, z: 14 }),
-    ...[-70, -30, 12, 54, 95, 130].map((x, i) => part(cone(13 - Math.abs(i - 2), 34, 4), horn, { x, y: 122 - Math.abs(x - 15) * 0.38, z: -22 })),
-  ], 1.6, 'scale'));
-  // 등판을 덮는 마름모 비늘과 햇볕에 달아오른 작은 가시.
-  const scales: Geo[] = [];
-  for (let i = 0; i < 11; i++) {
-    const a = -0.8 + 0.21 * i, x = 17 + 119 * Math.sin(a), y = 47 + 77 * Math.cos(a);
-    scales.push(part(new THREE.OctahedronGeometry(16), i % 2 ? 0xe65328 : 0xef772e, { x, y, z: 12, sy: 1.34, rz: -a }));
+  // 용은 보물 더미 위에 누워 잔다(dragon-view.ts가 그린다)
+  const hoard = new THREE.Group();
+  hoard.position.y = 156;
+  g.add(hoard);
+  const heap: Geo[] = [part(ball(1, 3), 0xf6a51c, { y: -6, sx: 214, sy: 30, sz: 190 }), part(ball(1, 3), 0xffbd27, { x: 30, y: -4, z: 40, sx: 128, sy: 44, sz: 100 })];
+  for (let i = 0; i < 120; i++) {
+    const a = i * 2.4, r = 60 + 170 * Math.sqrt(rnd(i, 90)), x = Math.sin(a) * r, z = Math.cos(a) * r * .9, up = Math.sqrt(Math.max(0, 1 - (r / 224) ** 2)) * 26;
+    heap.push(part(cyl(11, 11, 4 + (i % 7 ? 0 : 22 * rnd(i, 22)), 9), i % 3 ? 0xffcf3f : 0xee8e18, { x, z, y: up + 1, rx: (rnd(i, 4) - .5) * .9, rz: (rnd(i, 5) - .5) * .9 }));
   }
-  trunk.add(body(scales, 0.8));
-  // 접은 날개
-  for (const s of [1, -1]) {
-    const w = new THREE.Shape();
-    w.moveTo(0, 0); w.lineTo(-20, 92); w.lineTo(78, 134); w.lineTo(205, 62);
-    w.quadraticCurveTo(160, 52, 148, 14); w.quadraticCurveTo(112, 34, 88, -8); w.quadraticCurveTo(55, 20, 0, 0);
-    const wing = new THREE.ExtrudeGeometry(w, { depth: 5, bevelEnabled: false });
-    const at: Place = { x: -30, y: 62, z: s > 0 ? 46 : -92, ry: s * -0.12, rx: s * -0.34, sx: 0.95, sy: 0.95 };
-    const ribs = [part(wing, s > 0 ? 0xf48043 : deep, at)];
-    const matrix = new THREE.Matrix4().compose(new THREE.Vector3(at.x, at.y, at.z),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(at.rx, at.ry, 0)), new THREE.Vector3(0.95, 0.95, 1));
-    for (const [x, y] of [[0, 0], [88, -8], [148, 14], [205, 62]]) {
-      ribs.push(limb([[78, 134, 5], [0.45 * x + 44, 71 + y * 0.55, 5], [x, y, 5]], t => 6 - t * 3.8, deep, 12, 7).applyMatrix4(matrix));
-    }
-    ribs.push(limb([[-1, 0, 4], [-20, 92, 4], [78, 134, 4], [205, 62, 4]], t => 7 - 4 * t, 0x9a2732, 22, 8).applyMatrix4(matrix));
-    trunk.add(body(ribs, 1.4));
-    trunk.add(body([limb([[-30, 62, s > 0 ? 46 : -92], [-49, 145, s > 0 ? 20 : -64], [44, 182, s > 0 ? -2 : -46]], (t) => 9 - 5 * t, deep, 12, 7)], 1));
+  for (let i = 0; i < 16; i++) {
+    const a = i * 2.1 + .4, r = 120 + 85 * rnd(i, 31);
+    heap.push(part(new THREE.OctahedronGeometry(9 + 6 * rnd(i, 32)), [0x2cd5ce, 0xc94275, 0x7a5be0][i % 3], { x: Math.sin(a) * r, y: 22, z: Math.cos(a) * r * .9, sy: 1.34, rz: rnd(i, 33) }));
   }
-  const rest: Geo[] = [
-    limb([[-70, 46, 20], [-125, 62, 62], [-118, 48, 128], [-70, 24, 160]], (t) => 42 - 12 * t, red, 18, 12),            // 목
-    limb([[118, 32, -10], [180, 24, 40], [165, 18, 130], [75, 15, 176], [-5, 12, 186]], (t) => 40 * (1 - t) ** 0.9 + 4, red, 26, 10),   // 꼬리
-    part(ball(31, 1), red, { x: -68, y: 28, z: 162 }),
-    part(cone(20, 44, 4), deep, { x: -22, y: 12, z: 187, rz: Math.PI / 2 }),
-  ];
-  for (const [x, z] of [[64, 78], [-20, 84]] as const) {                                                                    // 앞발
-    rest.push(part(ball(28, 1), red, { x, y: 16, z, sz: 1.5, sy: 0.75 }), ...[-12, 0, 12].map((k) => part(cone(6, 22, 5), horn, { x: x + k, y: 5, z: z + 44, rx: Math.PI / 2 })));
-  }
-  for (let i = 0; i < 7; i++) { const t = i / 6, a = 1.2 + t * 2.0; rest.push(part(cone(9 - i, 22, 4), horn, { x: 95 + Math.sin(a) * 95 - t * 60, y: 42 - i * 3, z: 70 - Math.cos(a) * 95 })); }
-  // 꼬리에 둘러싼 보물 무더기. 가까운 앞발이 동전을 껴안고 있다.
-  for (let i = 0; i < 39; i++) {
-    const x = 43 + 96 * (rnd(i, 90) - 0.5), z = 144 + rnd(i, 21) * 37;
-    rest.push(part(cyl(9, 9, 4 + rnd(i, 22) * 23, 9), i % 2 ? 0xffbd27 : 0xee8e18, { x, z, y: 17 + 14 * rnd(i, 23) }));
-  }
-  for (let i = 0; i < 5; i++) rest.push(part(new THREE.OctahedronGeometry(9), i % 2 ? 0x2cd5ce : 0xc94275, { x: i * 17, y: 39, z: 165, sy: 1.34 }));
-  for (let i = 0; i < 6; i++) rest.push(part(new THREE.OctahedronGeometry(15), i % 2 ? 0xf26332 : 0xff9238, { x: 104 + 12 * i, y: 36, z: 169 - i * 12, sy: 0.82 }));
-  dragon.add(body(rest, 1.5));
-  // 머리: 앞(+z)을 보고 턱을 괴고 잔다
-  const head = new THREE.Group();
-  head.position.set(-52, 8, 178);
-  head.rotation.y = 0.25;
-  dragon.add(head);
-  const hp: Geo[] = [
-    part(ball(42, 2), red, { y: 34, sx: 1.05, sy: 0.85 }), part(ball(33, 2), red, { y: 24, z: 46, sx: 1, sy: 0.66, sz: 1.15 }),
-    part(ball(31, 2), belly, { y: 11, z: 40, sx: 1, sy: 0.42, sz: 1.25 }),
-    ...[-1, 1].flatMap((s) => [
-      part(ball(4.5, 1), 0x6e1a1c, { x: s * 12, y: 30, z: 77, sy: 0.7 }),
-
-      part(cone(15, 40, 4), deep, { x: s * 46, y: 42, z: -14, rz: s * -1.2 }),
-      part(cone(4.5, 13, 5), 0xffffff, { x: s * 22, y: 8, z: 72, rx: Math.PI }),
-    ]),
-  ];
-  for (const s of [-1, 1]) {
-    hp.push(limb([[s * 23, 56, -12], [s * 34, 83, -27], [s * 36, 96, -46], [s * 32, 108, -57]], t => 12 * (1 - t) + 0.5, horn, 14, 8),
-      part(ball(8, 1), 0xf48368, { x: s * 32, y: 32, z: 30, sy: 0.46, sz: 0.52 }));
-    for (let j = 0; j < 3; j++) hp.push(part(ball(2, 0), deep, { x: s * (11 + 3.4 * j), y: 33, z: 75 - j * 2 }));
-  }
-  head.add(body(hp, 1.4));
-  // 감은 눈: 아래로 휜 두 줄
-  for (const s of [-1, 1]) {
-    const lid = new THREE.Mesh(new THREE.TorusGeometry(13, 3.2, 6, 14, Math.PI), new THREE.MeshBasicMaterial({ color: 0x1d1420 }));
-    lid.position.set(s * 24, 54, 30);
-    lid.rotation.set(-0.2, s * 0.6, Math.PI);
-    head.add(lid);
-  }
+  hoard.add(body(heap, 1.2));
   // 코 고는 Z 셋
   const z = new THREE.Shape();
   ([[0, 0], [30, 0], [30, 7], [11, 7], [30, 30], [30, 37], [0, 37], [0, 30], [19, 30], [0, 7]] as const).forEach(([x, y], i) => { if (i) z.lineTo(x, y); else z.moveTo(x, y); });
@@ -390,53 +321,18 @@ function sleepingDragon(): Piece & { tick: (t: number) => void } {
     g.add(m);
     return m;
   });
-  let asleep = true;
-  const tick = (t: number): void => {
-    const breath = Math.sin(t * 1.3);
-    if (!asleep) return;
-    trunk.scale.set(1, 1 + breath * 0.035, 1 + breath * 0.02);
-    head.position.y = 8 + Math.max(0, breath) * 2;
-    zs.forEach((m, i) => {
-      const u = fract(t * 0.16 + i / 3);
-      m.position.set(-70 + u * 120 + Math.sin(u * 9) * 12, 300 + u * 190, 250);
-      m.scale.setScalar(Math.max(0.01, (0.5 + u * 1.3) * Math.min(1, (1 - u) * 5)));
-      m.rotation.z = Math.sin(u * 7 + i) * 0.25;
-    });
-  };
-  // 뜬 눈과 벌린 입의 불: 깨면 보인다
-  const lids = head.children.slice(1);
-  const eyes: THREE.Object3D[] = [];
-  for (const s of [-1, 1]) {
-    eyes.push(glowing(ball(13, 1), 0xffe23a, { x: s * 24, y: 56, z: 28 }), glowing(box(4, 18, 4), 0x1d1420, { x: s * 25, y: 56, z: 41 }));
-  }
-  // 숨결은 입에서 좁게 시작해서 세 갈래로 갈라진다.
-  const fire = new THREE.Group();
-  fire.position.set(0, 12, 77);
-  for (const j of [-1, 0, 1]) {
-    const path: [number, number, number][] = [[0, 0, 0], [j * 7, -2, 38], [j * 22, 5, 72], [j * 36, 14 + j * 9, j ? 105 : 133]];
-    const jet = limb(path, t => 2 + Math.sin(Math.PI * t) * (j ? 9 : 16), j ? 0xff721d : 0xffdf68, 16, 8);
-    fire.add(new THREE.Mesh(jet, new THREE.MeshBasicMaterial({ vertexColors: true })));
-  }
-  head.add(...eyes, fire);
+  const tick = (t: number): void => zs.forEach((m, i) => {
+    const u = fract(t * 0.16 + i / 3);
+    m.position.set(-60 + u * 120 + Math.sin(u * 9) * 12, 345 + u * 190, 150);
+    m.scale.setScalar(Math.max(0.01, (0.6 + u * 1.5) * Math.min(1, (1 - u) * 5)));
+    m.rotation.z = Math.sin(u * 7 + i) * 0.25;
+  });
   const pose = (state: WonderState, k: number): void => {
-    const awake = state === 'hit';
-    asleep = state === 'idle';
-    const up = awake ? ease(Math.min(1, k * 2.5)) : 0;
-    lids.forEach((o) => { o.visible = !awake; });
-    eyes.forEach((o) => { o.visible = awake; });
-    fire.visible = awake && k > 0.4 && k < 0.95;
-    const f = 0.8 + Math.sin(k * 90) * 0.2;
-    fire.scale.set(f, f, 0.8 + 0.2 * f);
-    zs.forEach((m) => { m.visible = asleep; });
-    head.position.set(-52, 8 + up * 34, 178 + up * 14);
-    head.rotation.set(awake ? 0.08 * up + Math.sin(k * 60) * 0.03 : 0, 0.25, 0);
-    trunk.scale.set(1, 1 + up * 0.25 * Math.abs(Math.sin(k * 16)), 1 + up * 0.2 * Math.abs(Math.sin(k * 16)));
-    // 잡히면 뒤집혀 산 너머로 굴러떨어진다
-    const fall = state === 'fallen' ? k * k : 0;
-    dragon.rotation.set(0, -0.25, -fall * 2.6);
-    dragon.position.set(fall * 420, 156 + Math.sin(Math.min(1, k * 1.4) * Math.PI) * 60 * (fall > 0 ? 1 : 0) - fall * 260, 0);
-    // 깨어 날아간 뒤(k 1)와 잡힌 뒤에는 산에 없다
-    dragon.visible = state === 'idle' || k < 1;
+    zs.forEach((m) => { m.visible = state === 'idle'; });
+    // 잡으면 보물도 챙겨 간다
+    const taken = state === 'fallen' ? Math.min(1, k * 1.6) : 0;
+    hoard.scale.setScalar(Math.max(.001, 1 - taken));
+    hoard.visible = taken < 1;
   };
   tick(0);
   return { group: g, tick, pose };
@@ -527,12 +423,15 @@ function giantBones(): Piece {
 
 export class Wonders {
   private readonly pieces: Record<WonderId, Piece>;
-  private readonly tickDragon: (t: number) => void;
+  /** 자든 날든 용은 하나뿐이다 */
+  readonly dragon: DragonView;
+  private readonly tickNest: (t: number) => void;
 
   constructor(stage: Stage) {
-    const dragon = sleepingDragon();
-    this.tickDragon = dragon.tick;
-    this.pieces = { tree: worldTree(), dwarf: dwarfHall(), dragon, bones: giantBones() };
+    const nest = dragonNest();
+    this.tickNest = nest.tick;
+    this.dragon = new DragonView(stage);
+    this.pieces = { tree: worldTree(), dwarf: dwarfHall(), dragon: nest, bones: giantBones() };
     for (const w of WONDERS) {
       const g = this.pieces[w.id].group;
       simToWorld(w.x, w.y, g.position, 0);
@@ -543,16 +442,23 @@ export class Wonders {
     this.rest([]);
   }
 
-  /** 평소 모습으로. done: 이미 끝난 것은 쓰러진 채로. */
-  rest(done: readonly WonderId[]): void {
+  /** 평소 모습으로. done: 이미 끝난 것은 쓰러진 채로. aloft: 용이 깨어 날아오는 중이라 둥지가 비었다. */
+  rest(done: readonly WonderId[], aloft = false): void {
     for (const w of WONDERS) {
       const over = done.includes(w.id);
-      this.pieces[w.id].pose(over ? 'fallen' : 'idle', over ? 1 : 0);
+      this.pieces[w.id].pose(over ? 'fallen' : w.id === 'dragon' && aloft ? 'hit' : 'idle', over ? 1 : 0);
     }
+    // 떨어지는 중이면 마저 떨어진다
+    if (done.includes('dragon')) { if (this.dragon.mode !== 'falling') this.dragon.vanish(); }
+    else if (!aloft && this.dragon.mode !== 'asleep') this.dragon.sleep();
   }
 
   /** 이벤트 연출의 한 장면(k 0..1). */
-  play(id: WonderId, state: WonderState, k: number): void { this.pieces[id].pose(state, Math.min(1, k)); }
+  play(id: WonderId, state: WonderState, k: number): void {
+    this.pieces[id].pose(state, Math.min(1, k));
+    if (id === 'dragon' && state === 'hit') this.dragon.wake();
+    if (id === 'dragon' && state === 'fallen') this.dragon.fall();
+  }
 
-  update(t: number): void { this.tickDragon(t); }
+  update(t: number): void { this.tickNest(t); this.dragon.update(t); }
 }

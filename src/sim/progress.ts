@@ -91,8 +91,13 @@ export function applyRunResult(
     if (p.wondersDone.includes(id)) continue;
     if (w[id] === 'fallen') {
       finishWonder(p, id);
+      if (id === 'dragon') delete p.dragon;
       if (p.foePending === id) p.foePending = null;
-    } else if (w[id] === 'hit' && id !== 'dwarf') p.foePending = id;
+    } else if (w[id] === 'hit' && id === 'bones') p.foePending = id;
+  }
+  // 한 번에 못 잡은 용은 깨어나 집으로 날아온다. 오는 동안 맞은 상처는 쌓인다
+  if (w.dragon === 'hit' && !p.wondersDone.includes('dragon')) {
+    p.dragon = { t: p.dragon?.t ?? 0, hp: Math.max(.01, (p.dragon?.hp ?? 1) - (r.dragonLoss ?? 0)) };
   }
   // 성이 무너지면 신수를 쉬게 둘 까닭도 없다
   if (r.castle === 'fallen') { p.castleFallen = true; p.guardiansRest = false; }
@@ -111,9 +116,9 @@ export function raidInterval(cleared: number, data: GameData): number {
   return Math.min(i.maxSeconds, i.baseSeconds + steps * i.stepSeconds);
 }
 
-/** 마당과 일반 공격 중에만 호출한다. 한 번 예약하면 방어가 끝날 때까지 중복 예약하지 않는다. */
+/** 마당과 일반 공격 중에만 호출한다. 용이 날아오는 동안은 멈춘다. 한 번 예약하면 방어가 끝날 때까지 중복 예약하지 않는다. */
 export function tickRaid(p: Progress, dt: number, data: GameData): void {
-  if (p.raidPending || dt <= 0) return;
+  if (p.raidPending || p.dragon || dt <= 0) return;
   const delay = raidInterval(p.raidsCleared, data);
   p.raidElapsed = Math.min(delay, p.raidElapsed + dt);
   if (p.raidElapsed + 1e-8 >= delay) p.raidPending = true;
@@ -122,7 +127,7 @@ export function tickRaid(p: Progress, dt: number, data: GameData): void {
 const cleaningUp = (p: Progress): boolean => p.cleanup.remaining > 0 && p.cleanup.classes.length > 0;
 
 export function raidReady(p: Progress): boolean {
-  return p.foePending !== null || (p.raidPending && !cleaningUp(p));
+  return !p.dragon && (p.foePending !== null || (p.raidPending && !cleaningUp(p)));
 }
 
 export type RaidNoticeState = 'calm' | 'soon' | 'now' | 'due' | 'cleaning';
@@ -154,6 +159,19 @@ export function applyRaidResult(
     if (!p.cleanup.classes.length) p.cleanup = { classes: [], remaining: 0 };
     return [];
   }
+  return wreckHouse(p, unlocked, data, rng);
+}
+
+/** 용의 불길이 집을 태웠다. 습격에서 진 것과 똑같이 집을 치워야 하고, 용은 둥지로 돌아가 상처를 다 고친다. */
+export function applyDragonFire(p: Progress, unlocked: ClassId[], data: GameData, rng: Rng): ClassId[] {
+  delete p.dragon;
+  const crew = wreckHouse(p, unlocked, data, rng);
+  p.cleanup.burnt = true;
+  return crew;
+}
+
+/** 집이 망가졌다: 주인공이 아닌 동료 몇이 남아 치운다. */
+function wreckHouse(p: Progress, unlocked: ClassId[], data: GameData, rng: Rng): ClassId[] {
   const count = unlocked.length >= 4 ? 2 : unlocked.length >= 2 ? 1 : 0;
   const pool = unlocked.filter((c) => c !== p.main);
   const picked: ClassId[] = [];

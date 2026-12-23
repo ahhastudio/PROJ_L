@@ -6,7 +6,7 @@ export { ICE_BLADE };
 /** 모든 이펙트 셰이더가 같이 쓰는 시계(초). Effects가 매 프레임 채운다. */
 export const fxTime = { value: 0 };
 
-const NOISE = /* glsl */ `
+export const NOISE = /* glsl */ `
 float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float n3(vec3 p) {
   vec3 i = floor(p), f = fract(p);

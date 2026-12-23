@@ -28,7 +28,7 @@ describe('집 외장 해금', () => {
     applyRaidResult(p, false, 0, ['sword'], data, rng);
     expect(houseGoals(p, data).de.unlocked).toBe(true);
     expect(houseGoals(p, data).tr.unlocked).toBe(false);
-    applyRaidResult(p, true, 0, ['sword'], data, rng, 'dragon');
+    applyRaidResult(p, true, 0, ['sword'], data, rng, 'bones');
     expect(houseGoals(p, data).tr.unlocked).toBe(false);
     expect(houseGoals(p, data).cn.unlocked).toBe(false);
     applyRaidResult(p, true, 0, ['sword'], data, rng);

@@ -2,7 +2,7 @@ import { skillReach } from './techniques';
 import { relicFrom } from './relics';
 import { RelicCombat, relicReach } from './relic-combat';
 import { azureReach, createProjectile, HUMAN_WARD, killMonster, shotLife, stepProjectile } from './projectiles';
-import { WONDER_PREFIX, peacefulAt, isSpecial, toWorld } from './field';
+import { WONDER_PREFIX, peacefulAt, isSpecial, toLocal, toWorld } from './field';
 import { sizedUnion, unionReach } from './union-moves';
 import { findUnion } from './unions';
 import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, RunResult, ShotClass, SimEvent, UnionSpec, WardHold, WonderId } from './types';
@@ -77,6 +77,9 @@ export class RunSim {
   /** 깎은 만큼 보석이 나오는 드워프 굴과, 지난 간격의 체력 */
   private readonly mine: Monster | undefined;
   private mineHp = 0;
+  /** 용과, 이 판이 시작할 때의 체력(날아오는 용은 이미 다쳐 있을 수 있다) */
+  readonly dragon: Monster | undefined;
+  private readonly dragonHp: number = 0;
 
   constructor(
     private readonly data: GameData,
@@ -91,6 +94,8 @@ export class RunSim {
     this.ordered = canClaim ? monsters : monsters.filter(m => !protectedTarget(m, data));
     this.mine = monsters.find((m) => m.key === `${WONDER_PREFIX}dwarf`);
     this.mineHp = this.mine?.hp ?? 0;
+    this.dragon = monsters.find((m) => m.key === `${WONDER_PREFIX}dragon`);
+    this.dragonHp = this.dragon?.hp ?? 0;
     this.flying = [this.union ? 'union' : stats.main];
     let maxRadius = fieldBody(data);
     // 인간 성은 몸보다 결계가 먼저 닿는다
@@ -235,6 +240,27 @@ export class RunSim {
     return out;
   }
 
+  /** 이번 판에 상처를 입었나. */
+  wounded(m: Monster): boolean { return m.hp < (m === this.dragon ? this.dragonHp : m.maxHp); }
+
+  /** 판이 도는 동안에도 용은 날아온다(없어졌으면 null). 다가오다 기술을 뛰어넘어 엇갈리지는 않는다. */
+  carryDragon(to: { wx: number; wy: number; radius: number } | null): void {
+    const m = this.dragon;
+    if (!m?.alive) return;
+    if (!to) { m.alive = false; return; }
+    const { ox, oy, bearing } = this.launch, l = toLocal(to.wx, to.wy, ox, oy, bearing);
+    let d = l.d;
+    for (const p of this.projectiles) if (p.alive && p.d < m.d) d = Math.max(d, p.d + .01);
+    m.wx = to.wx; m.wy = to.wy; m.radius = to.radius; m.d = d; m.x = l.x;
+    if (this.ordered === this.monsters) this.ordered = this.monsters.slice();
+    const ms = this.ordered;
+    let i = ms.indexOf(m);
+    if (i < 0) return;
+    for (; i > 0 && ms[i - 1].d > m.d; i--) ms[i] = ms[i - 1];
+    ms[i] = m;
+    this.start = Math.min(this.start, i);
+  }
+
   /** 살아 있는 기술 중 가장 큰 d, 없으면 지금까지의 최대 d. */
   leadDistance(): number {
     let lead = -1;
@@ -253,7 +279,7 @@ export class RunSim {
   result(): RunResult {
     const wonders: RunResult['wonders'] = {};
     for (const m of this.monsters) {
-      if (m.key.startsWith(WONDER_PREFIX) && m.hp < m.maxHp) wonders[m.key.slice(WONDER_PREFIX.length) as WonderId] = m.alive ? 'hit' : 'fallen';
+      if (m.key.startsWith(WONDER_PREFIX) && this.wounded(m)) wonders[m.key.slice(WONDER_PREFIX.length) as WonderId] = m.alive ? 'hit' : 'fallen';
     }
     const castle = this.monsters.find((m) => m.type === 'humanCastle');
     return {
@@ -264,6 +290,7 @@ export class RunSim {
         .filter((m) => !m.alive && m.key.startsWith(LANDMARK_PREFIX))
         .map((m) => m.key.slice(LANDMARK_PREFIX.length)),
       wonders,
+      dragonLoss: this.dragon && this.wounded(this.dragon) ? (this.dragonHp - Math.max(0, this.dragon.hp)) / this.dragon.maxHp : undefined,
       castle: castle && !castle.alive ? 'fallen' : this.ward && 'hit',
       ward: this.ward,
     };

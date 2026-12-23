@@ -34,7 +34,7 @@ describe('습격 예고', () => {
     const p = newProgress();
     tickRaid(p, 100, data);
     const before = raidNotice(p, data);
-    p.foePending = 'dragon';
+    p.foePending = 'bones';
     expect(raidNotice(p, data)).toEqual(before);
     expect(raidNotice({ ...newProgress(), raidsCleared: 7 }, data).left).toBe(1200);
   });

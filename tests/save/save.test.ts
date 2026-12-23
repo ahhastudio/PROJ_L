@@ -237,6 +237,9 @@ describe('save', () => {
 
   it('sanitises cleanup', () => {
     const cap = GAME_DATA.balance.cleanupSeconds;
+    // 용이 태운 집은 다시 열어도 그을려 있다
+    expect(loadRaw(save({ cleanup: { classes: ['mage'], remaining: 20, burnt: true } })).cleanup.burnt).toBe(true);
+    expect(loadRaw(save({ cleanup: { classes: ['mage'], remaining: 20, burnt: 'x' } })).cleanup).not.toHaveProperty('burnt');
     expect(loadRaw(save({ cleanup: { classes: ['sword', 'bogus', 'mage', 'sword', 3], remaining: 20 } })).cleanup)
       .toEqual({ classes: ['sword', 'mage'], remaining: 20 });
     expect(loadRaw(save({ cleanup: { classes: ['mage'], remaining: 9999 } })).cleanup)

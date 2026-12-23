@@ -18,7 +18,11 @@ const sieges = [
   { id: 'siege_guarded', name: '신수의 수호 — 신수와 함께 4인' },
   { id: 'siege_weak', name: '버틴 결계 — 힘이 모자란 4인' },
 ] as const;
-const scenes = [...stories, ...attacks, ...sieges, { id: 'ending', name: '마왕의 최후' } as const];
+const dragons = [
+  { id: 'dragon_hunt', name: '용 사냥 — 날아오는 용을 4인 합동기로' },
+  { id: 'dragon_fire', name: '용의 불길 — 끝내 놓치면 집이 탄다' },
+] as const;
+const scenes = [...stories, ...attacks, ...sieges, ...dragons, { id: 'ending', name: '마왕의 최후' } as const];
 const byId = (id: string) => document.getElementById(id)!;
 /** 신수 레벨: 1..5(주소에 없으면 5). */
 const GUARDIAN_MAX = 5;
@@ -39,6 +43,7 @@ function poster(id: string, title: string, art: string, parent: string) {
 function library() {
   for (const s of stories) poster(s.id, s.name, s.id, 'stories');
   for (const s of sieges) poster(s.id, s.name, s.id, 'sieges');
+  for (const s of dragons) poster(s.id, s.name, s.id, 'dragons');
   const level = byId('guardian-level') as HTMLSelectElement, links: (() => void)[] = [];
   level.value = String(guardians);
   level.onchange = () => { guardians = Number(level.value); for (const f of links) f(); };

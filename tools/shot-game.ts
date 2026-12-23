@@ -1331,19 +1331,17 @@ const gameWonder: Scenario = async (ctx) => {
   const s = await waitState(ctx, '마당으로', (k) => k.mode === 'yard');
   check(ctx, id === 'tree' || s.wondersDone.includes(id), `${id} 끝남 (${s.wondersDone.join(',')})`);
 };
-// 깨어난 용의 습격
+// 깨어난 용이 집으로 날아와 불을 뿜고, 집이 그을린 채 청소로 이어진다
 const gameDragonRaid: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
-  await page.evaluate(() => { const g = window.__game!; g.debugAutoFire(false); g.debugRaidSpeed(2); g.debugProgress({ foePending: 'dragon' }); g.debugFire(1, 1, -0.26); });
-  await untilResult(ctx);
-  await page.evaluate(() => window.__game!.debugFrameDt(0.25));
-  const w = await deployRaid(ctx);
-  await placeParty(ctx);
-  check(ctx, w.foe === 'dragon', '용의 습격');
-  await waitState(ctx, '용이 다가온다', (s) => s.mode !== 'raid' || (s.raid?.time ?? 0) > 15);
-  await snap(ctx, 'game-dragon-raid');
-  await waitState(ctx, '습격 끝', (s) => s.mode !== 'raid');
+  await page.evaluate(() => { const g = window.__game!; g.debugAutoFire(false); g.debugProgress({ dragon: { t: 48, hp: .6 } }); });
+  await frames(ctx, 8);
+  await snap(ctx, 'game-dragon-flight');
+  const down = await waitState(ctx, '집이 탄다', (s) => s.cleanup.classes.length > 0);
+  check(ctx, !down.wondersDone.includes('dragon'), '놓친 용은 둥지로 돌아간다');
+  await waitState(ctx, '마당으로', (s) => s.mode === 'yard');
+  await snap(ctx, 'game-dragon-burnt');
 };
 
 /** 시나리오를 돌리고, 단언 실패로 멈췄으면 조용히 끝낸다(오류는 ctx.errors에 있다). */

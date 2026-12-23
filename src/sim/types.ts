@@ -70,6 +70,8 @@ export interface Balance {
   relicPower: number; gemShare: number;
   /** 화가 나서 쳐들어오는 무리 */
   foes: Record<FoeId, FoeDef>;
+  /** 깨어난 용. seconds: 집까지 날아오는 초, hover: 집 앞에서 멈추는 거리(m), radius: 맞는 반지름(가까이, 둥지에서) */
+  dragon: { seconds: number; hover: number; radius: [number, number] };
   raid: { interval: { baseSeconds: number; growAfter: number; stepSeconds: number; maxSeconds: number };
     /** 습격 예고: 글자가 뜨는 남은 초, 빨갛게 커지는 남은 초 */
     notice: { soon: number; now: number };
@@ -420,7 +422,9 @@ export type SimEvent =
 /** ox·oy: 발사 지점 세계 좌표, bearing: 방위(라디안, 흔들림 반영 후), chargeRatio: 0..1, pitch: 높낮이(라디안, 0 수평, 위 +) */
 /** boost: 유물이 더하는 발사 위력 배율(없으면 1) */
 export interface Launch { auto?: boolean; ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; boost?: number; shotNo?: number; }
-export interface RunResult { distance: number; /** 쏜 방위(라디안) */ bearing?: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; /** 그중 일반 몬스터가 아닌 대상의 골드 */ specialGold?: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 인간 성의 결계가 막아 낸 까닭 */ ward?: WardHold; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
+/** t: 깨어난 뒤 흐른 초, hp: 남은 체력의 몫 0..1 */
+export interface DragonFlight { t: number; hp: number }
+export interface RunResult { /** 이번 판에 깎은 용의 체력(전체의 몫) */ dragonLoss?: number; distance: number; /** 쏜 방위(라디안) */ bearing?: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; /** 그중 일반 몬스터가 아닌 대상의 골드 */ specialGold?: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 인간 성의 결계가 막아 낸 까닭 */ ward?: WardHold; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
 export interface Progress {
   population?: import('./population').PopulationSave;
   version: 1; gold: number; levels: Record<string, number>; bestDistance: number; runs: number;
@@ -433,13 +437,15 @@ export interface Progress {
   raidsCleared: number; raidPending: boolean;
   /** 직전 시간제 습격 이후 마당과 공격 비행에서 흐른 초 */
   raidElapsed: number;
-  cleanup: { classes: ClassId[]; remaining: number; duration?: number };
+  cleanup: { classes: ClassId[]; remaining: number; duration?: number; /** 용이 태웠다: 집이 까맣게 그을렸다 */ burnt?: boolean };
   sealSeen: boolean;
   demonLordDefeated: boolean;
   /** 인간 성을 무너뜨렸다(그대로 남는다) */
   castleFallen: boolean;
   /** 화가 나서 이번 판 뒤에 쳐들어올 무리 */
   foePending: FoeId | null;
+  /** 깨어나 집으로 날아오는 용(자고 있으면 없음) */
+  dragon?: DragonFlight;
   /** 끝난 볼거리(부순 드워프 굴·거인의 뼈, 잡은 용) */
   wondersDone: WonderId[];
   /** 최초 달성 기록. 만화를 건너뛰어도 업적과 장궁은 유지한다. */

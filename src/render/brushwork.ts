@@ -201,6 +201,23 @@ export const MASONRY = /* glsl */ `
   float scale = length(vec2(fract(tiles.x)-.5,fract(tiles.y)*.61));
   outgoingLight *= 1.-.33*fillShape(abs(scale-.53)-.052);
 #endif
+#ifdef INK_WYRM
+  // 붉은 살갗에만 비늘을 긋는다. 다 채우지 않고 어두운 쪽과 드문드문한 자리에만 두면 손으로 그린 것처럼 보인다.
+  vec3 wa = abs(vInkN);
+  vec2 wt = (wa.x > max(wa.y*1.1,wa.z*1.3) ? vec2(vRest.z,vRest.y) : wa.y > wa.z ? vec2(vRest.x,vRest.z) : vec2(vRest.x,vRest.y))*vec2(5.6,7.6);
+  float wrow = floor(wt.y);
+  vec2 wq = vec2(fract(wt.x+.5*mod(wrow,2.))-.5,fract(wt.y));
+  float arc = abs(length(wq*vec2(1.,.86)-vec2(0.,.62))-.56)-.045;
+  float some = smoothstep(.42,.62,inkNoise(vRest*2.3)+.38*shade);
+  float near = 1.-smoothstep(.02,.075,length(fwidth(vRest)));
+  float red = smoothstep(.12,.3,diffuseColor.r)*(1.-smoothstep(.2,.5,diffuseColor.g));
+  outgoingLight *= 1.-.5*fillShape(arc)*step(wq.y,.62)*some*near*red;
+#endif
+#ifdef INK_WEB
+  // 날개막의 가는 핏줄
+  float vein = abs(inkNoise(vRest*vec3(3.1,1.2,3.1))-.5);
+  outgoingLight *= 1.-.22*(1.-smoothstep(.012,.03,vein))*(1.-smoothstep(.02,.08,length(fwidth(vRest))));
+#endif
 #ifdef INK_GREAT_TREE
   vec3 b = vRest;
   float tufts = inkNoise(b*.088);
