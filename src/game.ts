@@ -2196,7 +2196,7 @@ export class Game {
     const force = fell ? 1.5 : union ? 1.25 : full ? 1 : r.launch.auto ? .4 : .5 + .3 * r.launch.chargeRatio;
     if (fell || force > .9 || !view.sore) this.audio.play('roar', fell || force > .9 ? .62 : .3, fell ? .82 : .62);
     this.audio.play('pierce', .16 + .24 * force, .75);
-    view.struck(union ? unionPalette(union.id) : CLASS_COLORS[r.stats.main], force, r === this.run);
+    view.struck(union ? unionPalette(union.id) : CLASS_COLORS[r.stats.main], force, r === this.run, !!r.launch.sky && !!union && full);
     if (fell) {
       this.dragonDown = !!this.progress.dragon;
       for (const other of this.dragonRuns) if (other !== r) other.sim.carryDragon(null);

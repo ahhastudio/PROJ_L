@@ -118,13 +118,13 @@ export class DragonView {
   get sore(): boolean { return this.hurt < 1.4; }
 
   /** 맞은 자리가 쏜 영웅의 색으로 터진다. 약한 공격이 이어져도 큰 움찔거림을 끊지 않는다. */
-  struck(colors: FxColors, force: number, chased = false): void {
+  struck(colors: FxColors, force: number, chased = false, clear = false): void {
     if (this.mode === 'gone' || this.mode === 'staged') return;
     const S = this.span, len = Math.hypot(this.at.x, this.at.z) || 1;
     // 공격은 집 쪽에서 온다: 앞가슴과 턱 사이
     this.v.set(-this.at.x / len, 0, -this.at.z / len);
     this.s.copy(this.at).addScaledVector(this.v, S * .3); this.s.y += S * .02;
-    this.hit.strike(this.s, S, this.v, colors, force, chased);
+    this.hit.strike(this.s, S, this.v, colors, force, chased, clear);
     if (this.hurt > .5 || force >= this.jolt) { this.hurt = 0; this.jolt = force; }
   }
 
