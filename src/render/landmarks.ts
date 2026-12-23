@@ -1,6 +1,6 @@
 import { DETAILED } from './art-direction';
 import { pennant } from './heraldry';
-// 이벤트 대상 자리 표식: 중간보스 소굴(바위 무더기·동굴 입구)과 보물상자 받침, 깃발, 하늘로 솟는 빛기둥.
+// 이벤트 대상 자리 표식: 중간보스 소굴(바위 무더기·동굴 입구)과 깃발, 하늘로 솟는 빛기둥. 보물상자는 빛기둥만 세우고 모습은 relic-shrines.ts가 그린다.
 // 대상 자체(배우)는 MonsterView 몫이고, 여기서는 남은 대상의 자리만 알린다. 마당에서 확대하면 빛기둥이 보인다.
 import * as THREE from 'three';
 import type { GameData, LandmarkDef } from '../sim/types';
@@ -17,26 +17,20 @@ const COLORS: Record<LandmarkDef['kind'], { flag: number; beam: number }> = {
   chest: { flag: 0xf2c94c, beam: 0xffd84a },
 };
 
-function base(kind: LandmarkDef['kind'], flag: number): THREE.Mesh {
+/** 소굴: 둥근 바위 무더기와 어두운 입구 */
+function den(flag: number): THREE.Mesh {
   const parts: THREE.BufferGeometry[] = [];
-  if (kind === 'miniboss') {
-    // 소굴: 둥근 바위 무더기와 어두운 입구
-    parts.push(part(new THREE.DodecahedronGeometry(4.5, 0), 0x7a7480, { y: 1.6, sy: 0.6 }));
-    parts.push(part(new THREE.DodecahedronGeometry(2.6, 0), 0x8d8a93, { x: 4.2, y: 1.0, z: 1.5, sy: 0.7 }));
-    parts.push(part(new THREE.DodecahedronGeometry(2.2, 0), 0x6f6a72, { x: -4.0, y: 0.9, z: 2.0, sy: 0.7 }));
-    parts.push(part(box(3.2, 2.6, 0.4), 0x1c141c, { y: 1.3, z: 3.6 }));
-    for (let i = 0; i < 4; i++) parts.push(part(cone(0.18, 0.9, 4), 0xe8e0d0, { x: -1.2 + i * 0.8, y: 2.7, z: 3.7, rx: Math.PI }));
-  } else {
-    // 받침돌
-    parts.push(part(cyl(2.4, 2.8, 0.6, 8), 0x9a97a0, { y: 0.3 }));
-    parts.push(part(cyl(2.0, 2.0, 0.08, 8), 0xc8a050, { y: 0.64 }));
-  }
+  parts.push(part(new THREE.DodecahedronGeometry(4.5, 0), 0x7a7480, { y: 1.6, sy: 0.6 }));
+  parts.push(part(new THREE.DodecahedronGeometry(2.6, 0), 0x8d8a93, { x: 4.2, y: 1.0, z: 1.5, sy: 0.7 }));
+  parts.push(part(new THREE.DodecahedronGeometry(2.2, 0), 0x6f6a72, { x: -4.0, y: 0.9, z: 2.0, sy: 0.7 }));
+  parts.push(part(box(3.2, 2.6, 0.4), 0x1c141c, { y: 1.3, z: 3.6 }));
+  for (let i = 0; i < 4; i++) parts.push(part(cone(0.18, 0.9, 4), 0xe8e0d0, { x: -1.2 + i * 0.8, y: 2.7, z: 3.7, rx: Math.PI }));
   // 깃대와 깃발
   parts.push(part(cyl(0.12, 0.15, 9, 5), 0x6e4630, { x: 3.4, y: 4.5, z: -2.2 }));
   parts.push(part(DETAILED ? pennant(3.1,1.66) : box(2.6, 1.6, 0.08), flag, { x: DETAILED ? 4.95 : 4.7, y: 8.0, z: -2.2 }));
   parts.push(part(cone(0.3, 0.6, 5), 0xf2c94c, { x: 3.4, y: 9.3, z: -2.2 }));
   const mesh = new THREE.Mesh(merge(parts), toonMaterial(0xffffff, { vertexColors: true }));
-  if (DETAILED && kind === 'miniboss') mesh.material.defines!.INK_STONE = 1;
+  if (DETAILED) mesh.material.defines!.INK_STONE = 1;
   addOutline(mesh, 0.06);
   return mesh;
 }
@@ -70,7 +64,7 @@ export class LandmarkMarkers {
       if (l.hidden) continue;   // 숨은 상자는 자리 표식(깃발·빛기둥)이 없다
       const g = new THREE.Group();
       const { flag, beam } = COLORS[l.kind];
-      if (l.kind !== 'portal') g.add(base(l.kind, flag));
+      if (l.kind === 'miniboss') g.add(den(flag));
       g.add(pillar(beam));
       const b = (l.bearingDeg * Math.PI) / 180;
       stage.place(g, l.r * Math.sin(b), l.r * Math.cos(b), 0, b);   // 앞(-z)이 바깥, 입구(+z)가 집 쪽

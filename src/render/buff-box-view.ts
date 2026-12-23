@@ -2,6 +2,7 @@
 // 내려앉으면 베개를 깔고 앉아 통통 튀며 빛기둥으로 자리를 알린다.
 import * as THREE from 'three';
 import type { BoxHit, BuffBox } from '../sim/buff-box';
+import { ComicPop, flat } from './comic-pop';
 import { Confetti, PARTY_COLORS } from './confetti';
 import { box, cyl, merge, part } from './models';
 import { simToWorld, type Stage } from './scene';
@@ -9,7 +10,7 @@ import { addOutline, toonMaterial } from './toon';
 
 /** 멀리서도 알아보게 키우는 기준 거리(m)와 정도. */
 const NEAR = 38, GROW = .72;
-const TRACER_SECONDS = .16, POP_SECONDS = .5;
+const TRACER_SECONDS = .16;
 const BEAM_HEIGHT = 26;
 
 const ball = (r: number, n: number) => new THREE.SphereGeometry(r, n, n);
@@ -48,19 +49,6 @@ function gift(): THREE.BufferGeometry {
   ]);
 }
 
-/** 삐죽삐죽한 만화 폭발 별(반지름 1). */
-function star(points: number, inner: number): THREE.ShapeGeometry {
-  const s = new THREE.Shape();
-  for (let i = 0; i <= points * 2; i++) {
-    const a = i / points * Math.PI, r = i % 2 ? inner : 1 - .16 * ((i * 7) % 3) / 2;
-    if (i) s.lineTo(Math.sin(a) * r, Math.cos(a) * r); else s.moveTo(Math.sin(a) * r, Math.cos(a) * r);
-  }
-  return new THREE.ShapeGeometry(s);
-}
-
-const flat = (color: number) =>
-  new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide });
-
 export class BuffBoxView {
   readonly confetti: Confetti;
   private readonly root = new THREE.Group();
@@ -68,11 +56,7 @@ export class BuffBoxView {
   private readonly strings: THREE.Mesh;
   private readonly body = new THREE.Group();
   private readonly beam: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-  private readonly pop = new THREE.Group();
-  private readonly layers: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; size: number; delay: number }[] = [];
-  private readonly rays: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
-  private popAge = Infinity;
-  private popSize = 1;
+  private readonly pop = new ComicPop([0x22173d, 0xff4f7b, 0xffd23f, 0xffffff], PARTY_COLORS);
   private readonly trace: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[];
   private traceLeft = 0;
   private time = 0;
@@ -112,24 +96,6 @@ export class BuffBoxView {
     this.root.add(this.beam);
     this.root.visible = false;
 
-    // 터지는 별: 먹선, 분홍, 노랑, 흰색을 차례로 겹친다
-    const spikes = star(13, .62);
-    for (const [color, size, delay] of [[0x22173d, 1.1, 0], [0xff4f7b, 1, 0], [0xffd23f, .8, .03], [0xffffff, .55, .06]] as const) {
-      const mesh = new THREE.Mesh(spikes, flat(color));
-      mesh.renderOrder = 20 + this.layers.length;
-      this.layers.push({ mesh, size, delay });
-      this.pop.add(mesh);
-    }
-    const ray = new THREE.PlaneGeometry(.12, 1);
-    for (let i = 0; i < 16; i++) {
-      const mesh = new THREE.Mesh(ray, flat(PARTY_COLORS[i % PARTY_COLORS.length]));
-      mesh.renderOrder = 19;
-      mesh.rotation.z = -i / 16 * Math.PI * 2;
-      this.rays.push(mesh);
-      this.pop.add(mesh);
-    }
-    this.pop.visible = false;
-
     const line = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true);
     this.trace = [[0xffc53d, 21], [0xffffff, 22]].map(([color, order]) => {
       const mesh = new THREE.Mesh(line, flat(color));
@@ -137,7 +103,7 @@ export class BuffBoxView {
       mesh.visible = false;
       return mesh;
     });
-    stage.origin.add(this.root, this.pop, ...this.trace);
+    stage.origin.add(this.root, this.pop.root, ...this.trace);
     this.confetti = new Confetti(stage.origin);
   }
 
@@ -151,7 +117,7 @@ export class BuffBoxView {
   update(dt: number, state: BuffBox, shown: boolean): void {
     this.time += dt;
     this.confetti.update(dt);
-    this.updatePop(dt);
+    this.pop.update(dt, this.stage.camera);
     const visible = this.root.visible = shown && state.state !== 'waiting';
     if (visible) {
       const down = state.state === 'landed';
@@ -185,38 +151,13 @@ export class BuffBoxView {
     }
   }
 
-  private updatePop(dt: number): void {
-    if (!this.pop.visible) return;
-    this.popAge += dt;
-    const t = this.popAge / POP_SECONDS;
-    if (t >= 1) { this.pop.visible = false; return; }
-    this.pop.quaternion.copy(this.stage.camera.quaternion);
-    for (const { mesh, size, delay } of this.layers) {
-      const k = Math.max(0, (this.popAge - delay) / (POP_SECONDS - delay));
-      // 순식간에 커졌다가(0.08초) 안에서부터 사라진다
-      const grow = Math.min(1, k * 6);
-      mesh.scale.setScalar(Math.max(.001, this.popSize * size * (.35 + .65 * grow) * (1 + k * .25)));
-      mesh.material.opacity = 1 - THREE.MathUtils.smoothstep(k, .35, .85);
-    }
-    this.rays.forEach((ray, i) => {
-      const out = 1 - (1 - t) ** 3, len = (1 - t) * (i % 2 ? .9 : 1.5) * this.popSize;
-      const r = this.popSize * (.7 + out * (i % 2 ? 1.5 : 2)), a = i / 16 * Math.PI * 2;
-      ray.position.set(Math.sin(a) * r, Math.cos(a) * r, 0);
-      ray.scale.set(this.popSize * (1 - t * .6), Math.max(.001, len), 1);
-      ray.material.opacity = 1 - t * t;
-    });
-  }
-
   /** 상자가 터졌다. 공중에서 맞혔으면 훨씬 크다. */
   burst(kind: BoxHit, wx: number, wy: number, h: number): void {
     const sky = kind === 'sky', scale = this.scaleAt(wx, wy, h);
     simToWorld(wx, wy, this.b, h + 1.8 * scale);
-    this.pop.position.copy(this.b);
-    this.popSize = (sky ? 7.5 : 4.2) * scale;
-    this.popAge = 0;
-    this.pop.visible = true;
-    this.confetti.burst(this.b.x, this.b.y, this.b.z, sky ? 200 : 80, (sky ? 26 : 13) * scale, sky ? .25 : .6, scale * (sky ? 1.7 : 1.1), .3, 0, this.popSize * .75);
-    this.updatePop(0);
+    const size = (sky ? 7.5 : 4.2) * scale;
+    this.pop.burst(this.b, size, this.stage.camera);
+    this.confetti.burst(this.b.x, this.b.y, this.b.z, sky ? 200 : 80, (sky ? 26 : 13) * scale, sky ? .25 : .6, scale * (sky ? 1.7 : 1.1), .3, 0, size * .75);
   }
 
   /** 영웅들 머리 위로 쏟아지는 축하 꽃가루. */
@@ -244,7 +185,8 @@ export class BuffBoxView {
 
   clear(): void {
     this.confetti.clear();
-    this.root.visible = this.pop.visible = false;
+    this.root.visible = false;
+    this.pop.clear();
     this.traceLeft = 0;
     for (const mesh of this.trace) mesh.visible = false;
   }

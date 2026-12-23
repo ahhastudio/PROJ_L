@@ -1,6 +1,6 @@
 """Relic discovery sounds for tools/bake-sfx.py, played on the instruments of tools/bake-scenes.py.
 
-Chests (common, rare) creak open into a music box. Minibosses and wonders (epic, legendary)
+A dream bubble (common) pops and a sealed shrine (rare) shatters into a music box. Minibosses and wonders (epic, legendary)
 earn a toy fanfare that ends in the same sparkle. All in G, the key of the yard, flight and team music.
 """
 import importlib.util
@@ -39,16 +39,35 @@ class Cue:
         return y * np.clip((len(y) - np.arange(len(y))) / (.12 * R), 0, 1)
 
 
-def lid(c, at=0):
-    """Squeaky hinge, wooden knock, then the lid pops."""
-    t = tm(.2)
-    u = t / t[-1]
-    f = 430 + 520 * u ** 1.6 + 26 * np.sin(2 * np.pi * 31 * t)
-    creak = signal.sawtooth(2 * np.pi * np.cumsum(f) / R) * (.55 + .45 * np.sign(np.sin(2 * np.pi * 38 * t))) * np.sin(np.pi * u) ** .7
-    c.put(at, SCENES.band(creak, 600, 2600), .16, .1)
-    c.hit('wood2', at + .2, .5)
-    c.hit('tom', at + .2, .3)
-    c.hit('pop', at + .23, .5)
+OPEN = .5   # the bubble or the seal breaks here; the reveal on screen (hud.css --open) uses the same time
+
+
+def chirp(seconds, start, end, wobble=0, rate=9):
+    t = tm(seconds)
+    f = start * (end / start) ** (t / t[-1]) * (1 + wobble * np.sin(2 * np.pi * rate * t))
+    return np.sin(2 * np.pi * np.cumsum(f) / R)
+
+
+def bubble(c):
+    """A dream bubble swells with a wobble, then pops into droplets."""
+    t = tm(OPEN)
+    c.put(0, chirp(OPEN, 250, 640, .07) * np.sin(np.pi * t / t[-1]) ** .8 * (.35 + .65 * t / t[-1]), .2, .25)
+    c.put(OPEN, chirp(.05, 520, 1900) * np.exp(-tm(.05) * 45), .6, .3)
+    c.hit('pop', OPEN, .75)
+    for q, f, v in [(.07, 1250, .14), (.12, 1700, .11), (.19, 1450, .08)]:
+        c.put(OPEN + q, chirp(.05, f, f * 1.7) * np.exp(-tm(.05) * 60), v, .45)
+
+
+def seal(c):
+    """Old stone hums and cracks three times, then the crystal seal shatters."""
+    t, r = tm(OPEN), np.random.default_rng(12)
+    c.put(0, SCENES.band(r.normal(size=len(t)), 70, 420) * (t / t[-1]) ** 2, .32, .2)
+    c.put(0, np.sin(2 * np.pi * 98 * t) * (t / t[-1]) ** 1.5, .22, .2)
+    for q, v in [(.14, .3), (.29, .4), (.4, .5)]: c.hit('wood2', q, v)
+    s = tm(.7)
+    c.put(OPEN, SCENES.band(r.normal(size=len(s)), 2600, 11000) * np.exp(-s * 13), .4, .45)
+    c.put(OPEN, np.sin(2 * np.pi * (62 * s + 2 * (1 - np.exp(-s * 30)))) * np.exp(-s * 9), .5, .1)
+    for i in range(9): c.put(OPEN + .02 + i * .034, SCENES.tone('glock', int(r.integers(91, 105)), .16), .13 * (1 - i / 11), .5)
 
 
 def shimmer(c, at, n, lo, hi, v, seed):
@@ -64,22 +83,30 @@ def tada(c, at, notes, d, brass=.0):
     if brass: c.play('brass', at, notes, d, brass, .3)
 
 
-def common():
-    c, t = Cue(1.7), .3
-    lid(c)
+def common_tune(c, t):
     c.run('box', t, 'd6 g6 b6', .075, .3, .3, .35)
     c.play('box', t + .24, 'd7', .7, .32, .45)
     c.play('nylon', t + .24, 'g4 b4 d5', .8, .13)
-    return c
 
 
-def rare():
-    c, t = Cue(2.2), .3
-    lid(c)
+def rare_tune(c, t):
     c.run('box', t, 'd6 e6 g6 a6 b6 d7', .06, .3, .25, .35, 1.05)
     c.play('box', t + .4, 'g6 b6 g7', .9, .2, .45)
     c.play('nylon', t + .4, 'g3 d4 g4 b4', 1.1, .15)
     shimmer(c, t + .55, 7, 'g6', 'd7', .09, 1)
+
+
+def common():
+    c = Cue(2)
+    bubble(c)
+    common_tune(c, OPEN + .1)
+    return c
+
+
+def rare():
+    c = Cue(2.6)
+    seal(c)
+    rare_tune(c, OPEN + .14)
     return c
 
 
@@ -117,12 +144,26 @@ def legendary():
     return c
 
 
-def relic_cues(rate):
+def finish(recipes, rate):
     """Finished mono cues at the bank's sample rate; rarer relics are a little louder."""
     cues = {}
-    for name, make, loud in [('relicCommon', common, .17), ('relicRare', rare, .19), ('relicEpic', epic, .21), ('relicLegendary', legendary, .23)]:
+    for name, make, loud in recipes:
         y = make().done()
         n = round(.04 * R)
         y *= loud / np.sqrt(signal.fftconvolve(y * y, np.ones(n) / n, 'same').max())
         cues[name] = signal.resample_poly(np.tanh(y * 1.05) / 1.05, rate, R)
     return cues
+
+
+def relic_cues(rate):
+    # The instruments share one random stream, and these notes used to be drawn first. Drawing them in the
+    # same order keeps the fanfares and every cue baked after them exactly as they were approved.
+    for k in ('wood2', 'tom', 'pop'): SCENES.perc(k)
+    common_tune(Cue(2), 0)
+    rare_tune(Cue(2.6), 0)
+    return finish([('relicEpic', epic, .21), ('relicLegendary', legendary, .23)], rate)
+
+
+def shrine_cues(rate):
+    """Bake last: these two may draw new random numbers."""
+    return finish([('relicCommon', common, .17), ('relicRare', rare, .19)], rate)

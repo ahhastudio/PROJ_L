@@ -472,3 +472,57 @@ body .fighting .hud-slot.main { box-shadow:0 0 0 2px #ffdc52,0 0 0 4px var(--ink
 @keyframes hud-goblin-bob { to { transform: translateY(-2.5px) rotate(1.5deg); } }
 @keyframes hud-raid-wave { from { transform: skewY(-7deg); } to { transform: skewY(9deg) scaleX(.9); } }
 @keyframes hud-raid-pound { 0% { transform: scale(1.16); } 45%, 100% { transform: scale(1); } }
+
+/* ---- 유물 발견: 등급 색 빛살과 만화 별 앞으로 유물이 튀어나온다 ---- */
+.hud-reveal {
+  position: absolute; left: 50%; top: 33%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; white-space: nowrap;
+  font-weight: 900; -webkit-text-stroke: 6px #1d1420; paint-order: stroke fill; transition: opacity .35s, transform .35s; text-shadow: none;
+}
+.hud-reveal.out { opacity: 0; transform: translate(-50%, -85%) scale(.8); }
+.hud-reveal-art { position: relative; width: min(190px, 34vh); aspect-ratio: 1; margin-bottom: 6px; }
+.hud-reveal-art > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hud-reveal-rays {
+  inset: -42% !important; width: auto !important; height: auto !important; border-radius: 50%; opacity: .85;
+  background: repeating-conic-gradient(var(--c) 0 9deg, transparent 9deg 22.5deg);
+  -webkit-mask: radial-gradient(closest-side, #000 45%, transparent); mask: radial-gradient(closest-side, #000 45%, transparent);
+}
+.hud-reveal-star { background: #1d1420; clip-path: var(--spikes); }
+.hud-reveal-star::after { content: ''; position: absolute; inset: 7%; background: radial-gradient(circle, #fffbe6 0 38%, var(--c) 72%); clip-path: var(--spikes); }
+.hud-reveal {
+  --spikes: polygon(50% 0, 58% 17%, 71% 5%, 73% 23%, 90% 17%, 84% 34%, 100% 40%, 87% 51%, 98% 64%, 82% 67%, 86% 85%, 69% 79%, 64% 97%, 52% 84%, 39% 99%, 34% 81%, 17% 88%, 20% 70%, 2% 68%, 14% 54%, 0 42%, 16% 36%, 8% 19%, 26% 23%, 28% 5%, 42% 17%);
+}
+.hud-reveal-art img { inset: 17%; width: 66%; height: 66%; object-fit: contain; filter: drop-shadow(0 4px 0 rgba(29, 20, 32, .55)); }
+.hud-reveal small { font-size: 16px; letter-spacing: .14em; text-transform: uppercase; color: var(--c); }
+.hud-reveal strong { font-size: 32px; line-height: 1.15; color: #fff6e0; }
+.hud-reveal span { font-size: 20px; color: #ffcf3f; }
+@media (max-width: 480px) { .hud-reveal strong { font-size: 22px; } }
+/* 꿈방울·제단: --open까지는 유물이 안에 떠 있고, 그때 터진다(tools/relic_cues.py의 OPEN과 같은 때) */
+.hud-reveal { --open: 0s; }
+.hud-reveal:is(.bubble, .shrine) { --open: .5s; }
+.hud-reveal-home { background: center / contain no-repeat; inset: -38% !important; width: auto !important; height: auto !important; opacity: 0; }
+.bubble .hud-reveal-home { background-image: url(./relic-bubble.webp); }
+.shrine .hud-reveal-home { background-image: url(./relic-shrine.webp); }
+@media (prefers-reduced-motion: no-preference) {
+  .hud-reveal-rays { animation: hud-reveal-turn 9s linear infinite, hud-reveal-show .2s ease-out var(--open) backwards; }
+  .hud-reveal-star { animation: hud-reveal-pop .32s ease-out var(--open) backwards; }
+  .hud-reveal-art img { animation: hud-reveal-jump .55s ease-out; }
+  .hud-reveal:is(.bubble, .shrine) .hud-reveal-art img { animation: hud-reveal-asleep .5s ease-out, hud-reveal-free .5s ease-out .5s; }
+  .bubble .hud-reveal-home { animation: hud-reveal-bubble .68s ease-in; }
+  .shrine .hud-reveal-home { animation: hud-reveal-shrine .74s ease-in; }
+  .hud-reveal > :is(small, strong, span) { animation: hud-reveal-text .3s ease-out calc(var(--open) + .14s) backwards; }
+}
+@keyframes hud-reveal-turn { to { rotate: 1turn; } }
+@keyframes hud-reveal-show { from { opacity: 0; } }
+@keyframes hud-reveal-pop { 0% { scale: 0; } 65% { scale: 1.25; } 100% { scale: 1; } }
+@keyframes hud-reveal-jump { 0% { transform: translateY(70%) scale(.2) rotate(-40deg); } 55% { transform: translateY(-16%) scale(1.28) rotate(9deg); } 100% { transform: none; } }
+@keyframes hud-reveal-asleep { 0% { transform: scale(0); } 35% { transform: scale(.72) rotate(-7deg); } 70% { transform: scale(.68) rotate(7deg); } 100% { transform: scale(.74) rotate(-9deg); } }
+@keyframes hud-reveal-free { 0% { transform: scale(.74) rotate(-9deg); } 45% { transform: translateY(-14%) scale(1.42) rotate(8deg); } 100% { transform: none; } }
+@keyframes hud-reveal-bubble {
+  0% { opacity: 0; transform: scale(.3); } 22% { opacity: 1; transform: scale(1.06, .95); } 38% { transform: scale(.95, 1.05); } 54% { transform: scale(1.09, .93); }
+  73% { opacity: 1; transform: scale(1.16); } 100% { opacity: 0; transform: scale(1.7); }
+}
+@keyframes hud-reveal-shrine {
+  0% { opacity: 0; transform: translateY(18%) scale(.7); } 22% { opacity: 1; transform: none; } 36% { transform: translateX(-2%); } 44% { transform: translateX(2.5%); } 52% { transform: translateX(-3%); } 60% { transform: translateX(3%); }
+  67% { opacity: 1; transform: scale(1.04); filter: brightness(1.9); } 100% { opacity: 0; transform: scale(1.5); filter: brightness(2.4); }
+}
+@keyframes hud-reveal-text { from { opacity: 0; transform: translateY(14px); } }

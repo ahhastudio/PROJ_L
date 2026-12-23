@@ -71,6 +71,7 @@ import { bladeWidth, skillReach } from './sim/techniques';
 import { Blessings, raidBlessing } from './sim/blessing';
 import { BlessingFx } from './render/blessing-fx';
 import { BuffBox, Frenzy, shotHalf, shotTouches, underAim, type BoxHit } from './sim/buff-box';
+import { RelicShrines } from './render/relic-shrines';
 import { BuffBoxView } from './render/buff-box-view';
 import { FrenzyFx } from './render/frenzy-fx';
 import { AUTO_FIRE_RATIO, MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from './sim/stats';
@@ -320,6 +321,7 @@ export class Game {
   private readonly buffBox: BuffBox;
   private readonly frenzy: Frenzy;
   private boxView!: BuffBoxView;
+  private shrines!: RelicShrines;
   private frenzyFx!: FrenzyFx;
   /** 플레이어의 기술이 지난 프레임까지 나아간 거리(땅의 버프 상자 판정용) */
   private readonly boxSeen = new WeakMap<Projectile, number>();
@@ -543,6 +545,7 @@ export class Game {
     this.party = new Party(this.stage, b);
     this.blessingFx = new BlessingFx(this.stage);
     this.boxView = new BuffBoxView(this.stage);
+    this.shrines = new RelicShrines(this.stage, this.data);
     this.frenzyFx = new FrenzyFx(this.stage);
     this.blessingFx.setLevels(this.data.nodes, this.progress.levels);
     this.view = new MonsterView(this.world.field, this.data, this.world);
@@ -861,6 +864,7 @@ export class Game {
     for (const cls of this.blessingFx.landed) this.party.flash(cls);
     const raiding = this.flow.mode === 'raid';
     this.boxView.update(this.fxDt, this.buffBox, !raiding);
+    this.shrines.update(this.fxDt, !raiding);
     this.frenzyFx.update(this.fxDt, raiding ? 0 : this.frenzy.left, this.frenzy.kind, this.party.heroSpots(this.spots));
     if (this.flow.mode === 'yard') {
       hud.boxBearing = this.boxOffScreen();
@@ -1384,6 +1388,7 @@ export class Game {
     this.world.setSanctuary(0, 0);
     this.world.breakFence(null);
     this.world.setLandmarks(p.landmarksDone);
+    this.shrines.setDone(p.landmarksDone);
     // 깨어 날아오는 용은 산에 없다.
     if (p.foePending !== 'dragon') {
       this.reactions.clear();
@@ -2005,6 +2010,7 @@ export class Game {
       }
     }
     this.view.onEvent(e);
+    this.shrineHit(e, r.sim.monsters);
     this.effects.staged = r === this.run && this.cinema.struck;
     this.effects.onEvent(e, r.sim.projectiles);
     this.effects.staged = false;
@@ -2331,6 +2337,7 @@ export class Game {
       }
     }
     this.relicNotice(e, r.stats);
+    this.shrineHit(e, r.sim.monsters);
     if (e.type === 'projEnd') {
       const p = r.sim.projectiles.find((q) => q.id === e.projId);
       if (p) { this.leadTo(r, p, e.d, e.x); r.endCls = e.reason === 'sky' ? null : p.cls; }
@@ -2382,6 +2389,7 @@ export class Game {
     }
     if (this.flow.mode === 'yard') {
       this.world.setLandmarks(this.progress.landmarksDone);
+      this.shrines.setDone(this.progress.landmarksDone);
       this.view.setField(this.fieldSeed(), this.progress.landmarksDone);
       this.refreshParty();
     }
@@ -2444,6 +2452,7 @@ export class Game {
     this.effects.setBeasts(this.stats.union.spirits ?? [], false, undefined, this.stats.union.spiritLevels);
     this.stats = raidBlessing(computeStats(p, this.data));
     this.boxView.update(0, this.buffBox, false);
+    this.shrines.update(0, false);
     this.frenzyFx.clear();
     this.applyShotWidths();
     this.clearLock();
@@ -3142,6 +3151,7 @@ export class Game {
     this.buffBox.reset();
     this.frenzy.clear();
     this.boxView.clear();
+    this.shrines.reset();
     this.frenzyFx.clear();
     this.endPriestVisit();
     delete this.progress.codexSeen;
@@ -3220,18 +3230,25 @@ export class Game {
     this.drawMap();
   }
 
-  /** 중간보스·상자를 해냈다. 유물은 판이 끝나야 저장되지만 이름이 뜨는 지금 울린다. */
-  private landmarkFound(def: LandmarkDef, gold: number): void {
-    this.hud.goldBurst(gold, this.landmarkLabel(def));
-    const relic = relicFrom('landmark', def.id, this.data);
-    if (relic) this.sounds.relics([relic]);
+  /** 맞았지만 열리지 않은 상자는 흔들린다. */
+  private shrineHit(e: SimEvent, monsters: readonly Monster[]): void {
+    if (e.type !== 'hit') return;
+    const m = monsters[e.monsterId];
+    if (m?.type === 'chest' && m.id === e.monsterId) this.shrines.hit(m.key.slice(LANDMARK_PREFIX.length));
   }
 
-  /** 중간보스·상자를 해냈을 때 뜨는 글: 유물이 걸려 있으면 유물 이름 */
+  /** 중간보스·상자를 해냈다. 유물은 판이 끝나야 저장되지만 이름이 뜨는 지금 울린다. */
+  private landmarkFound(def: LandmarkDef, gold: number): void {
+    if (def.kind === 'chest') this.shrines.open(def.id);
+    const relic = relicFrom('landmark', def.id, this.data);
+    if (!relic) { this.hud.goldBurst(gold, this.landmarkLabel(def)); return; }
+    this.hud.relicReveal(relic, gold, def.kind !== 'chest' ? undefined : def.hidden ? 'shrine' : 'bubble');
+    this.sounds.relics([relic]);
+  }
+
+  /** 유물이 없는 이벤트 대상을 해냈을 때 뜨는 글 */
   private landmarkLabel(def: LandmarkDef): string {
     if (def.kind === 'portal') return tr('{0} sealed! Reinforcements stopped.', tr(def.name));
-    const relic = relicFrom('landmark', def.id, this.data);
-    if (relic) return tr('Relic found: {0}', tr(relic.name));
     return def.kind === 'chest' ? tr('{0} found!', tr(def.name)) : tr('{0} down!', tr(def.name));
   }
 
