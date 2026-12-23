@@ -11,14 +11,16 @@ import { addOutline, toonMaterial } from './toon';
 
 const PILLAR_HEIGHT = 260;
 const PILLAR_RADIUS = 3;
-const COLORS: Record<LandmarkDef['kind'], { flag: number; beam: number }> = {
+/** 꿈방울을 덮어 물들이지 않도록, 상자의 빛기둥은 이 높이부터 서서히 나타난다 */
+const CHEST_CLEAR = [9, 26] as const;
+const COLORS: Record<LandmarkDef['kind'], { flag?: number; beam: number }> = {
   miniboss: { flag: 0xc0392b, beam: 0xff5a3a },
   portal: { flag: 0x6d32c3, beam: 0xaf62ff },
-  chest: { flag: 0xf2c94c, beam: 0xffd84a },
+  chest: { beam: 0xffd84a },
 };
 
 /** 소굴: 둥근 바위 무더기와 어두운 입구 */
-function den(flag: number): THREE.Mesh {
+function den(flag = 0xc0392b): THREE.Mesh {
   const parts: THREE.BufferGeometry[] = [];
   parts.push(part(new THREE.DodecahedronGeometry(4.5, 0), 0x7a7480, { y: 1.6, sy: 0.6 }));
   parts.push(part(new THREE.DodecahedronGeometry(2.6, 0), 0x8d8a93, { x: 4.2, y: 1.0, z: 1.5, sy: 0.7 }));
@@ -35,14 +37,14 @@ function den(flag: number): THREE.Mesh {
   return mesh;
 }
 
-function pillar(color: number): THREE.Mesh {
-  const geo = new THREE.CylinderGeometry(PILLAR_RADIUS, PILLAR_RADIUS * 1.6, PILLAR_HEIGHT, 10, 8, true);
+function pillar(color: number, clear?: readonly [number, number]): THREE.Mesh {
+  const geo = new THREE.CylinderGeometry(PILLAR_RADIUS, PILLAR_RADIUS * 1.6, PILLAR_HEIGHT, 10, clear ? 40 : 8, true);
   const pos = geo.getAttribute('position');
   const cols = new Float32Array(pos.count * 4);
   const c = new THREE.Color(color);
   for (let i = 0; i < pos.count; i++) {
     const k = 1 - smoothstep(-PILLAR_HEIGHT / 2, PILLAR_HEIGHT / 2, pos.getY(i));
-    const a = 0.1 + 0.6 * k * k;
+    const a = (0.1 + 0.6 * k * k) * (clear ? smoothstep(clear[0], clear[1], pos.getY(i) + PILLAR_HEIGHT / 2) : 1);
     cols[i * 4] = c.r; cols[i * 4 + 1] = c.g; cols[i * 4 + 2] = c.b; cols[i * 4 + 3] = a;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(cols, 4));
@@ -65,7 +67,7 @@ export class LandmarkMarkers {
       const g = new THREE.Group();
       const { flag, beam } = COLORS[l.kind];
       if (l.kind === 'miniboss') g.add(den(flag));
-      g.add(pillar(beam));
+      g.add(pillar(beam, l.kind === 'chest' ? CHEST_CLEAR : undefined));
       const b = (l.bearingDeg * Math.PI) / 180;
       stage.place(g, l.r * Math.sin(b), l.r * Math.cos(b), 0, b);   // 앞(-z)이 바깥, 입구(+z)가 집 쪽
       stage.origin.add(g);
