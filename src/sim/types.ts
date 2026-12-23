@@ -395,6 +395,8 @@ export type RelicCue = {
   wx: number; wy: number; radius: number;
   tx?: number; ty?: number;
 };
+/** 인간 성의 결계가 버틴 까닭. team: 네 영웅이 함께가 아니다, guardians: 따라온 신수가 결계를 거들었다, weak: 힘이 모자란다. ratio: 뚫는 데 드는 힘에 견준 힘 */
+export interface WardHold { hold: 'team' | 'guardians' | 'weak'; ratio: number; }
 export type SimEvent =
   | RelicCue
   | { type: 'sweep'; cls: 'sword' | 'archer' | 'mage'; wx: number; wy: number; targets: { wx: number; wy: number }[] }
@@ -412,11 +414,13 @@ export type SimEvent =
   | { type: 'item'; item: ItemId; /** 몇 번째 복사본 */ n?: number; act: 'shot' | 'ring' | 'blast'; x: number; y: number; tx?: number; ty?: number; t?: number; radius?: number; miss?: boolean }
   | { type: 'raidBreach' }
   | { type: 'sealBlocked' }
+  /** 인간 성의 결계가 막아 냈다 */
+  | ({ type: 'wardBlocked' } & WardHold)
   | { type: 'finished' };
 /** ox·oy: 발사 지점 세계 좌표, bearing: 방위(라디안, 흔들림 반영 후), chargeRatio: 0..1, pitch: 높낮이(라디안, 0 수평, 위 +) */
 /** boost: 유물이 더하는 발사 위력 배율(없으면 1) */
 export interface Launch { auto?: boolean; ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; boost?: number; shotNo?: number; }
-export interface RunResult { distance: number; /** 쏜 방위(라디안) */ bearing?: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; /** 그중 일반 몬스터가 아닌 대상의 골드 */ specialGold?: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
+export interface RunResult { distance: number; /** 쏜 방위(라디안) */ bearing?: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; /** 그중 일반 몬스터가 아닌 대상의 골드 */ specialGold?: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 인간 성의 결계가 막아 낸 까닭 */ ward?: WardHold; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
 export interface Progress {
   population?: import('./population').PopulationSave;
   version: 1; gold: number; levels: Record<string, number>; bestDistance: number; runs: number;
@@ -451,6 +455,8 @@ export interface Progress {
   raidSeen: boolean;
   /** 플레이어가 마당 자동 발사를 꺼 두었다(단추·F 키) */
   autoFireOff: boolean;
+  /** 신수를 집에서 쉬게 두었다(단추·G 키). 인간 성이 무너지기 전까지만 고를 수 있다. */
+  guardiansRest: boolean;
   /** 밝혀진 지도 칸(sim/fog.ts의 글자, 비면 처음 상태) */
   fog: string;
   /** 습격 배치: 영웅·물건마다 자리 번호(balance.raid.slots) */

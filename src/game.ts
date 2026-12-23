@@ -15,6 +15,7 @@ import {
   stepCleanup, walkStep, yardViewHeld, zoomSensitivity, type GameMode, type RaidPhase, type ResultKind,
 } from './game-flow';
 import { Finale } from './render/finale';
+import { Siege } from './render/siege';
 import { Unlocks, type Reveal } from './render/unlocks';
 import { Opening } from './render/opening';
 import { buildHudView, firstPlayHint, newRegions, nearestRaider, newlyHired, type RaidInfo } from './game-view';
@@ -29,7 +30,7 @@ import * as THREE from 'three';
 import { Stage, simToWorld } from './render/scene';
 import { World } from './render/world';
 import { OwnedKV, SAVE_KEY, loadProgress, resetProgress, saveProgress, type KV } from './save/save';
-import { UnionPick, castleAim, fourAwake, canJoin, tickCooldowns } from './sim/unions';
+import { UnionPick, castleAim, fourAwake, canJoin, guardiansResting, openBeasts, restGuardians, tickCooldowns } from './sim/unions';
 import { CompanionSim } from './sim/companions';
 import { GAME_DATA } from './sim/data';
 import { chaseView, endGlide, launchRush, launchSpeedCap } from './chase';
@@ -77,7 +78,7 @@ import { BuffBoxView } from './render/buff-box-view';
 import { FrenzyFx } from './render/frenzy-fx';
 import { AUTO_FIRE_RATIO, MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from './sim/stats';
 import { classOf, copies, hasFacing, itemOf, ownedInstances } from './sim/instances';
-import { CLASS_ORDER, ITEM_ORDER, type ClassId, type Placeable, type FoeId, type LandmarkDef, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
+import { CLASS_ORDER, ITEM_ORDER, type ClassId, type Placeable, type FoeId, type LandmarkDef, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent, type WardHold } from './sim/types';
 import { LaunchBeat, TRIO_FINISH, beatSeconds, breaking, cutActProgress, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { boostText, CLASS_LABEL, Hud } from './ui/hud';
 import { WorldMap } from './ui/world-map';
@@ -226,7 +227,8 @@ interface RunState {
   /** 자동 발사만 마당에서 조용히 재생한다. 수동 단발도 같은 화면을 쓴다. */
   automatic?: boolean;
   launch: Launch;
-  finalAim: boolean;
+  /** 네 영웅이 곧장 겨눈 성: 마왕성 1, 인간 성 -1, 없으면 0 */
+  gate: 1 | -1 | 0;
   stats: PartyStats;
   realElapsed: number;
   /** 기술이 나간 뒤 흐른 시간(초) */
@@ -261,6 +263,9 @@ const RAID_PICK_HOLD = 0.8;
 /** 동료 하나가 모일 때마다 마당 카메라가 더 물러나는 몫. */
 const GROUP_WIDE = 0.05;
 
+/** 컷씬 모아보기에서 고르는 장면. siege: 인간 성이 무너진다, siege_guarded: 신수가 지켜 낸다, siege_weak: 힘이 모자란다 */
+export type PreviewScene = 'hire' | 'guardian' | 'attack' | 'ending' | 'siege' | 'siege_guarded' | 'siege_weak';
+
 export class Game {
   readonly progress: Progress;
   private readonly data = GAME_DATA;
@@ -281,7 +286,6 @@ export class Game {
   private debugTier: number | null = null;
   /** 디버그: 이 반지름 이상 몬스터를 처치하면 frames 프레임 뒤 스크린샷용으로 루프를 멈춘다 */
   /** 인간 성이 무너지는 중 */
-  private humanFall = false;
   /** 비행을 멈추지 않고 필드에서 동시에 재생하는 랜드마크 반응. */
   private readonly reactions = new Map<WonderId, { state: 'hit' | 'fallen'; t: number }>();
   private freezeOnKill: { radius: number; frames: number; kills: number } | null = null;
@@ -366,7 +370,12 @@ export class Game {
   private readonly padAt = new THREE.Vector3();
   private readonly placeRing: PlaceRing;
   private tree: TreeScreen | null = null;
-  private finale: Finale | null = null;
+  private finale: Finale | Siege | null = null;
+  /** 신수를 쉬게 두었어도 노드로 깨어 있는 신수들 */
+  private guardians: readonly ClassId[] = [];
+  /** 신수가 인간 성을 지켜 낸 뒤, 쉬게 두는 단추를 아직 누르지 않았다. */
+  private restHint = false;
+  private wardToastAt = -1e3;
   private readonly reveals: Reveal[] = [];
   private unlocks?: Unlocks;
   private intro: Opening | null = null;
@@ -504,6 +513,7 @@ export class Game {
       if (e.code === 'KeyM') this.toggleMap();
       else if (e.code === 'KeyF' && !e.repeat) this.toggleAutoFire();
       else if (e.code === 'KeyC' && !e.repeat) this.toggleCodex();
+      else if (e.code === 'KeyG' && !e.repeat) this.toggleGuardians();
       else if (e.code === 'Escape' && this.codex.isOpen) { e.preventDefault(); this.closeCodex(); }
       else if (e.code === 'Escape' && this.worldMap.isOpen) { e.preventDefault(); this.closeMap(); }
     });
@@ -585,7 +595,7 @@ export class Game {
     this.guide = new AimGuide(this.stage, b.shot);
     this.effects.life = (p) => shotLife(p, this.run?.stats ?? this.stats);
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
-    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap(), onAutoFire: () => this.toggleAutoFire(), onCodex: () => this.toggleCodex() });
+    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap(), onAutoFire: () => this.toggleAutoFire(), onCodex: () => this.toggleCodex(), onGuardians: () => this.toggleGuardians() });
     this.worldMap = new WorldMap(uiRoot, this.data);
     this.worldMap.onDismiss = () => this.closeMap();
     this.codex = new Codex(uiRoot, this.data);
@@ -602,15 +612,15 @@ export class Game {
       this.last = -1;
     });
     this.worldMap.density.snapshot = () => this.population.census(this.visitors.guests.map(g => g.monster), this.raid?.sim.monsters ?? []);
-    this.worldMap.onAim = (x, y, name, hp, manual) => {
+    this.worldMap.onAim = (x, y, name, hp, how) => {
       if (this.flow.mode !== 'yard') return;
       this.closeMap();
       this.clearLock();
       this.pitch = 0;
       this.aim = this.viewBearing = normBearing(Math.atan2(x - this.x, y - this.y));
-      this.hud.toast([tr(name), hp, manual && tr('Full charge or team attack')].filter(Boolean).join(' · '), manual || hp ? 2.6 : 1.25);
+      this.hud.toast([tr(name), hp, how && tr(how)].filter(Boolean).join(' · '), how || hp ? 2.6 : 1.25);
     };
-    this.worldMap.density.onPortal = (x, y) => this.worldMap.onAim?.(x, y, 'Monster Rift', undefined, true);
+    this.worldMap.density.onPortal = (x, y) => this.worldMap.onAim?.(x, y, 'Monster Rift', undefined, 'Full charge or team attack');
     this.worldMap.onLock = (x, y, id, kind) => {
       if (this.flow.mode !== 'yard') return true;
       const lock = mapClickAction(this.party.main) === 'lock';
@@ -668,9 +678,13 @@ export class Game {
   private previewEnd?: () => void;
 
   /** 컷씬 모아보기 전용. 임시 진행에서 실제 합류·각성·발사 경로를 한 번만 재생한다. */
-  playPreview(scene: 'hire' | 'guardian' | 'attack' | 'ending', cast: readonly ClassId[], done: () => void, guardians = 5): void {
+  playPreview(scene: PreviewScene, cast: readonly ClassId[], done: () => void, guardians = 5): void {
     // 신수가 자란 모습을 레벨마다 볼 수 있다
     for (const cls of CLASS_ORDER) this.progress.levels[this.data.balance.union.beasts[cls]] = guardians;
+    const siege = scene === 'siege' || scene === 'siege_guarded' || scene === 'siege_weak';
+    this.progress.guardiansRest = siege && scene !== 'siege_guarded';
+    // 노드를 덜 찍은 네 영웅은 결계를 뚫지 못한다
+    if (scene === 'siege_weak') for (const n of this.data.nodes) this.progress.levels[n.id] = Math.max(1, Math.floor(n.maxLevel * .4));
     this.stats = this.partyStats();
     this.audio.unlock();
     this.start();
@@ -684,13 +698,13 @@ export class Game {
     this.debugSpectacleTier(4);
     if (cast[0] !== this.party.main) this.applyMain(cast[0]);
     for (const cls of cast.slice(1)) this.pick.press(cls, this.progress, this.stats, this.unionLeader);
-    this.debugFire(scene === 'ending' ? 0 : 324 * Math.PI / 180, 1);
+    this.debugFire(scene === 'ending' ? 0 : siege ? Math.PI : 324 * Math.PI / 180, 1);
   }
 
   // ---------- 프레임 ----------
 
   private readonly frame = (now: number): void => {
-    if (this.previewEnd && !this.unlocks?.playing && (this.flow.mode === 'yard' || this.flow.mode === 'result' || this.finale?.done)) {
+    if (this.previewEnd && !this.unlocks?.playing && (this.finale ? this.finale.done : this.flow.mode === 'yard' || this.flow.mode === 'result')) {
       this.audio.setVolume(0);
       this.previewEnd();
       return;
@@ -716,8 +730,7 @@ export class Game {
     }
     if (++this.frames === 3) window.__sceneReady = true;
     if (this.freezeCountdown >= 0 && this.freezeCountdown-- === 0) window.__shotFreeze = true;
-    if (this.freezeAtEnding !== null && ((this.flow.mode === 'ending' && this.endingT >= this.freezeAtEnding)
-      || (this.humanFall && this.world.humanCollapse * this.data.balance.ending.collapseSeconds >= this.freezeAtEnding))) {
+    if (this.freezeAtEnding !== null && this.finale && this.finale.time >= this.freezeAtEnding) {
       this.freezeAtEnding = null;
       window.__shotFreeze = true;
     }
@@ -851,17 +864,17 @@ export class Game {
     hud.autoProgress = hud.autoFire ? this.flow.autoProgress(this.stats.autoFireDelay) : 0;
     hud.onTarget = !!this.tracked || !!this.trackedSpot;
     hud.codexNew = codexUnseen(this.progress, this.data);
+    hud.guardians = this.guardians.length && !this.progress.castleFallen ? !this.progress.guardiansRest : undefined;
+    hud.guardiansHint = this.restHint;
     if (this.firstPlay && this.flow.mode === 'yard') {
       hud.hint = firstPlayHint(this.progress, this.charge, hud.canBuy, s.usingTouch);
     }
-    if (this.flow.mode === 'yard' && !this.progress.demonLordDefeated
-      && fourAwake(this.stats, this.party.chargers)) {
-      const lock = castleAim({ ox: this.x, oy: this.y, bearing: this.viewBearing, pitch: firedPitch(this.pitch, this.data.balance.camera), chargeRatio: this.charge }, this.data.zones.demonLordAt);
-      if (lock) { hud.teamName = 'Castle locked'; hud.onTarget = true; }
+    if (this.flow.mode === 'yard' && this.castleLock({ ox: this.x, oy: this.y, bearing: this.viewBearing, pitch: firedPitch(this.pitch, this.data.balance.camera), chargeRatio: this.charge }, this.stats, this.party.chargers)) {
+      hud.teamName = 'Castle locked'; hud.onTarget = true;
     }
     if (this.spectacle.squadTransition || this.spectacle.shooting || (this.spectacle.cutting && hasTeamCut(this.spectacle.cutIn.count))) {
       hud.phase = 'hidden';
-      if (this.run?.finalAim) hud.guardianCut = Math.min(1, this.spectacle.panelProgress);
+      if (this.run?.gate === 1) hud.guardianCut = Math.min(1, this.spectacle.panelProgress);
     }
     if (hud.phase === 'yard' && !hud.raid && !hud.teamName) hud.run = this.yardTally.value;
     const stepped = this.party.update(this.cinema.step(dt), this.untilAutoShot);
@@ -942,9 +955,9 @@ export class Game {
       this.raidCombat.update(dt, raid.sim, this.stats, this.data, active, active ? raid.stepper.alpha : 1);
     }
     this.effects.update(this.fxDt);
-    if (this.run?.finalAim && !this.run.sim.finished) {
-      const { demonLordAt, barrierAt } = this.data.zones;
-      this.effects.approachGate(demonLordAt, barrierAt);
+    if (this.run?.gate && !this.run.sim.finished) {
+      const { demonLordAt, barrierAt, humanCastleAt } = this.data.zones, { gate } = this.run;
+      this.effects.approachGate(gate > 0 ? demonLordAt : humanCastleAt, barrierAt, gate);
     }
     const flying = this.flow.mode === 'run' && this.run?.launch.chargeRatio === 1 && this.beat.phase === 'follow' && !this.run?.sim.finished;
     this.sounds.frame(this.flow.mode === 'yard' ? this.charge : 0, flying ? this.run?.speed ?? 0 : 0, this.effects.quiet);
@@ -1447,7 +1460,31 @@ export class Game {
   /** 노드·유물로 계산한 능력치에 지금 축복을 입힌다. */
   private partyStats(p: Progress = this.progress): PartyStats {
     const base = computeStats(p, this.data);
-    return this.flow.mode === 'raid' ? raidBlessing(base) : this.frenzy.apply(this.blessings.apply(base));
+    this.guardians = base.union.spirits ?? [];
+    if (this.flow.mode === 'raid') return raidBlessing(base);
+    return this.frenzy.apply(this.blessings.apply(guardiansResting(p) ? restGuardians(base) : base));
+  }
+
+  /** 네 영웅이 함께 겨눈 성이 있으면 곧장 그 성으로 맞춘 조준. 마왕성은 신수가 모두 깨어 있어야, 인간 성은 네 영웅이기만 하면 된다. */
+  private castleLock(launch: Launch, stats: PartyStats, members: readonly ClassId[]): { launch: Launch; gate: 1 | -1 } | null {
+    if (members.length < CLASS_ORDER.length) return null;
+    const { demonLordAt, humanCastleAt } = this.data.zones, p = this.progress;
+    const north = !p.demonLordDefeated && fourAwake(stats, members) ? castleAim(launch, demonLordAt) : null;
+    if (north) return { launch: north, gate: 1 };
+    const south = p.castleFallen ? null : castleAim(launch, -humanCastleAt);
+    return south && { launch: south, gate: -1 };
+  }
+
+  /** 신수를 집에서 쉬게 두거나 다시 데리고 나선다. 인간 성이 서 있는 동안 마당에서만 고른다. */
+  private toggleGuardians(): void {
+    const p = this.progress;
+    if (this.flow.mode !== 'yard' || this.title || this.worldMap.isOpen || !this.guardians.length || p.castleFallen) return;
+    p.guardiansRest = !p.guardiansRest;
+    this.restHint = false;
+    this.save();
+    this.refreshParty();
+    this.audio.play(p.guardiansRest ? 'leave' : 'join', .4);
+    this.hud.toast(p.guardiansRest ? 'Your guardians are resting at home.' : 'Your guardians fight beside you again.', 2.6);
   }
 
   // ---------- 버프 상자 ----------
@@ -1622,9 +1659,8 @@ export class Game {
     const p = this.progress;
     this.stats = this.partyStats(p);
     const members = this.takeUnion();
-    const locked = !p.demonLordDefeated && fourAwake(this.stats, members)
-      ? castleAim(launch, this.data.zones.demonLordAt) : null;
-    if (locked) launch = locked;
+    const locked = this.castleLock(launch, this.stats, members);
+    if (locked) launch = locked.launch;
     const taken = this.stowed.flatMap((x) => x.run.sim.result().landmarksKilled);
     const sim = this.worldRun(launch, this.stats, members, [...p.landmarksDone, ...taken]);
     const monsters = sim.monsters;
@@ -1679,7 +1715,7 @@ export class Game {
     this.stowGate.reset();
     this.input.setTouchButtons({ fire: !this.spectacle.cutting && (this.stats.barrage ?? 0) > 0, tree: false });
     this.run = {
-      sim, launch, finalAim: !!locked, stats: this.stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
+      sim, launch, gate: locked?.gate ?? 0, stats: this.stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
       leadWx: launch.ox, leadWy: launch.oy, leadH: this.data.balance.shot.launchHeight, landmarks: [],
       wonders: monsters.filter((m) => m.key.startsWith(WONDER_PREFIX)),
     };
@@ -1969,11 +2005,6 @@ export class Game {
       reaction.t += dt;
       this.world.wonders.play(id, reaction.state, reaction.t / seconds);
     }
-    if (this.humanFall) {
-      const k = Math.min(1, this.world.humanCollapse + dt / this.data.balance.ending.collapseSeconds);
-      this.world.setHumanCollapse(k);
-      this.humanFall = k < 1;
-    }
   }
 
   private queueReset(bow: boolean): void {
@@ -2010,6 +2041,7 @@ export class Game {
     }
     if (e.type === 'sanctuary') this.audio.play('sanctuary', .35);
     if (e.type === 'kill' && r.sim.monsters[e.monsterId]?.type === 'demonLord') { r.kills++; return; }
+    if (e.type === 'wardBlocked') this.wardHeld(r, e);
     if (e.type === 'finished' && this.endsStory(r)) return;
     if (e.type === 'finished' && r.endCls) this.audio.play('finale', r.endCls === 'union' ? .67 : .34);
     const fu = this.freezeUnion;
@@ -2058,12 +2090,6 @@ export class Game {
     if (this.freezeOnKill && m.radius >= this.freezeOnKill.radius && r.kills >= this.freezeOnKill.kills && this.freezeCountdown < 0) {
       this.freezeCountdown = this.freezeOnKill.frames;
       this.freezeOnKill = null;
-    }
-    if (m.type === 'humanCastle') {
-      if (r.launch.chargeRatio >= 1) this.humanFall = true;
-      else this.world.setHumanCollapse(1);
-      this.audio.play('castle', .95);
-      this.hud.goldBurst(e.gold, 'Human Castle Taken!');
     }
     if (m.key === `${WONDER_PREFIX}dwarf`) this.hud.goldBurst(e.gold, 'Gems Everywhere!');
     if (m.key === `${WONDER_PREFIX}dragon`) this.hud.goldBurst(e.gold, "Dragon's Hoard!");
@@ -2114,7 +2140,8 @@ export class Game {
   }
 
   private chase(r: RunState, dt: number): void {
-    const b = r.launch.bearing, g = r.sim.finished ? endGlide(chaseView(r.speed).back, r.linger) : 0;
+    // 인간 성의 결계에 막힌 판은 막 너머로 미끄러져 들어가지 않는다
+    const b = r.launch.bearing, g = r.sim.finished && !r.sim.result().ward ? endGlide(chaseView(r.speed).back, r.linger) : 0;
     this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b + this.steer * STEER_CAMERA, dt, r.leadH + (r === this.run ? this.effects.lifted * .85 : 0), r.speed, !!r.sim.union,
       !r.sim.union && r.stats.main === 'archer' ? this.effects.arrowSpan : 0);
   }
@@ -2126,10 +2153,26 @@ export class Game {
     r.leadH = projectileHeight(p, d);
   }
 
-  /** 이 판이 이야기의 끝(엔딩)으로 이어지는가. */
+  /** 인간 성의 결계가 막아 냈다. 네 영웅의 합동기는 장면(siege.ts)이 이어받고, 나머지는 맞은 자리만 번쩍이며 까닭을 알린다. */
+  private wardHeld(r: RunState, hold: WardHold): void {
+    if (this.siegeDue(r)) return;
+    const p = r.sim.projectiles[0], w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
+    this.world.hitVeil(w.wx, w.wy, projectileHeight(p, p.d));
+    this.audio.play('wardClash', r === this.run ? .6 : .25, 1.2);
+    if (hold.hold !== 'team' || this.playTime - this.wardToastAt < 6) return;
+    this.wardToastAt = this.playTime;
+    this.hud.toast('Only all four heroes together can break this barrier!', 3.6);
+  }
+
+  /** 네 영웅의 합동기가 인간 성에 닿은 판인가: 뚫었든 막혔든 장면으로 이어진다. */
+  private siegeDue(r: RunState): boolean {
+    return r.sim.union?.members.length === CLASS_ORDER.length && !this.progress.castleFallen && !!r.sim.result().castle;
+  }
+
+  /** 이 판이 이야기의 끝(엔딩)이나 인간 성 장면으로 이어지는가. */
   private endsStory(r: RunState): boolean {
     const result = r.sim.result();
-    return endingDue(result.demonLordKilled, this.progress.demonLordDefeated)
+    return this.siegeDue(r) || endingDue(result.demonLordKilled, this.progress.demonLordDefeated)
       || (!!result.sealBlocked && !this.progress.sealSeen && !this.progress.demonLordDefeated);
   }
 
@@ -2146,7 +2189,7 @@ export class Game {
     const r = this.run!;
     const result = r.sim.result();
     const defeatedBefore = this.progress.demonLordDefeated;
-    const reveal = result.sealBlocked && !this.progress.sealSeen && !defeatedBefore;
+    const reveal = result.sealBlocked && !this.progress.sealSeen && !defeatedBefore, siege = this.siegeDue(r);
     // 처치 골드는 터질 때마다 이미 받았다
     const previous = this.progress.bestDistance;
     const bonus = this.settleShot(result);
@@ -2159,10 +2202,11 @@ export class Game {
     this.effects.quiet = false;
     if (ending) { this.beginFinale(true, r); return; }
     this.resultKind = 'run';
+    if (siege) { this.beginSiege(r); return; }
     if (reveal) { this.beginFinale(false, r); return; }
     if (result.sealBlocked && !defeatedBefore) {
-      const n = this.stats.union.beasts?.length ?? 0;
-      this.hud.toast(n < 4 ? tr('Shielded!  ·  Guardians {0}/4', n) : 'Use a 4-hero team attack!', 4);
+      const n = openBeasts(this.progress, this.data).length;
+      this.hud.toast(n < 4 ? tr('Shielded!  ·  Guardians {0}/4', n) : guardiansResting(this.progress) ? 'Your guardians are still resting at home!' : 'Use a 4-hero team attack!', 4);
     } else if (bonus.newBest) {
       // 새 기록은 창으로 보여 주고, 누른 뒤에야 화면이 까매지며 잠드는 화면으로 넘어간다
       this.audio.play('best', .56);
@@ -2282,7 +2326,7 @@ export class Game {
   /** 마당에서 날려 카메라가 따라가지 않는 공격의 상태. */
   private yardRunState(sim: RunSim, launch: Launch, stats: PartyStats): RunState {
     return {
-      sim, launch, automatic: !!launch.auto, finalAim: false, stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
+      sim, launch, automatic: !!launch.auto, gate: 0, stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
       leadWx: launch.ox, leadWy: launch.oy, leadH: this.data.balance.shot.launchHeight, landmarks: [],
       wonders: sim.monsters.filter((m) => m.key.startsWith(WONDER_PREFIX)),
     };
@@ -2354,6 +2398,7 @@ export class Game {
     }
     this.relicNotice(e, r.stats);
     this.shrineHit(e, r.sim.monsters);
+    if (e.type === 'wardBlocked') this.wardHeld(r, e);
     if (e.type === 'projEnd') {
       const p = r.sim.projectiles.find((q) => q.id === e.projId);
       if (p) { this.leadTo(r, p, e.d, e.x); r.endCls = e.reason === 'sky' ? null : p.cls; }
@@ -2374,7 +2419,6 @@ export class Game {
     r.kills++;
     const m = r.sim.monsters[e.monsterId];
     if (!m) return;
-    if (m.type === 'humanCastle') { this.world.setHumanCollapse(1); this.hud.goldBurst(e.gold, 'Human Castle Taken!'); }
     const def = m.key.startsWith(LANDMARK_PREFIX) ? this.data.landmarks.find((l) => l.id === m.key.slice(LANDMARK_PREFIX.length)) : undefined;
     if (def) this.landmarkFound(def, e.gold);
   }
@@ -2465,8 +2509,9 @@ export class Game {
   private enterRaid(immediate: boolean): void {
     const p = this.progress;
     const b = this.data.balance;
-    this.effects.setBeasts(this.stats.union.spirits ?? [], false, undefined, this.stats.union.spiritLevels);
+    // 습격에서는 쉬던 신수도 집을 지키러 나온다
     this.stats = raidBlessing(computeStats(p, this.data));
+    this.effects.setBeasts(this.stats.union.spirits ?? [], false, undefined, this.stats.union.spiritLevels);
     this.boxView.update(0, this.buffBox, false);
     this.shrines.update(0, false);
     this.frenzyFx.clear();
@@ -3052,17 +3097,38 @@ export class Game {
 
   // ---------- 엔딩 ----------
 
-  /** 첫 결계 접촉과 처치는 판 결과를 저장한 다음 별도 장면으로 이어진다. */
-  private beginFinale(won: boolean, r: RunState): void {
-    if (won) { this.dropStowed(); this.endingT = 0; }
+  /** 네 영웅이 인간 성의 결계에 부딪힌 장면. 광선이 없으면(합동기 모습을 못 만들었으면) 결과만 남긴다. */
+  private beginSiege(r: RunState): void {
+    const { ward } = r.sim.result(), shot = this.effects.lastShot('union'), { colors } = this.data.balance.spectacle;
+    if (ward?.hold === 'guardians') this.restHint = true;
+    if (!shot) {
+      if (!ward) this.world.setHumanCollapse(1);
+      this.leaveResult();
+      return;
+    }
+    this.clearForCut();
+    const spirits = r.stats.union.spirits ?? [];
+    this.finale = new Siege(this.stage, this.world, -this.data.zones.humanCastleAt, this.audio, this.uiRoot, shot, {
+      hold: ward, guardians: CLASS_ORDER.flatMap((c, i) => spirits.includes(c) ? [i] : []), gold: r.gold,
+      colors: CLASS_ORDER.map(c => parseInt(colors[c].slice(1), 16)),
+    }, this.opts.touch || this.usingTouch, this.options.shake);
+  }
+
+  private clearForCut(): void {
     this.input.suspend();
     this.spectacle.reset();
     this.cinema.reset();
     this.endSolo();
     this.effects.clearDefeats();
     this.sounds.frame(0, 0, true);
+  }
+
+  /** 첫 결계 접촉과 처치는 판 결과를 저장한 다음 별도 장면으로 이어진다. */
+  private beginFinale(won: boolean, r: RunState): void {
+    if (won) { this.dropStowed(); this.endingT = 0; }
+    this.clearForCut();
     this.finale = new Finale(won, this.stage, this.world, this.party, this.data, this.audio, this.uiRoot,
-      this.effects.lastShot(r.sim.union ? 'union' : r.stats.main), this.stats.union.beasts ?? [], this.opts.touch || this.usingTouch, this.options.shake);
+      this.effects.lastShot(r.sim.union ? 'union' : r.stats.main), openBeasts(this.progress, this.data), this.opts.touch || this.usingTouch, this.options.shake);
   }
 
   private finaleFrame(dt: number): void {
@@ -3147,7 +3213,7 @@ export class Game {
     this.refreshParty();
     if (this.reveals.length) {
       this.unlocks ??= new Unlocks(this.stage, this.world, this.party, this.audio, this.uiRoot);
-      this.unlocks.start(this.reveals, this.stats.union.beasts ?? [], this.opts.touch || this.usingTouch, this.stats.union.spiritLevels);
+      this.unlocks.start(this.reveals, openBeasts(this.progress, this.data), this.opts.touch || this.usingTouch, computeStats(this.progress, this.data).union.spiritLevels);
       this.reveals.length = 0;
     }
   }
@@ -3200,6 +3266,8 @@ export class Game {
     this.raidHeld = false;
     this.world.setCastleCollapse(0);
     this.world.setHumanCollapse(0);
+    this.world.veilDown = false;
+    this.restHint = false;
     this.enterYardField();
   }
 
@@ -3213,9 +3281,9 @@ export class Game {
 
   private drawMap(): void {
     this.worldMap.update({
-      seals: this.progress.sealSeen ? this.stats.union.beasts : undefined,
+      seals: this.progress.sealSeen ? openBeasts(this.progress, this.data) : undefined,
       fog: this.fog, landmarksDone: this.progress.landmarksDone, wondersDone: this.progress.wondersDone,
-      castleFallen: this.progress.castleFallen, demonLordDefeated: this.progress.demonLordDefeated,
+      castleFallen: this.progress.castleFallen, castleMet: !!this.progress.landmarkEvents?.kingdom, demonLordDefeated: this.progress.demonLordDefeated,
       bestDistance: this.progress.bestDistance, aim: this.aim,
       level: playerLevel(this.progress), regionsCleared: this.progress.regionsCleared,
     });

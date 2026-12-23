@@ -57,6 +57,9 @@ export function relicHitMult(r: RelicStats | undefined, projId: number, m: Monst
   return k * v;
 }
 
+/** 치명타의 운을 뺀 유물 피해 배율. 힘이 모자란지 넉넉한지를 가를 때 쓴다. */
+export const steadyMult = (r: RelicStats | undefined, m: Monster): number => relicHitMult(r && { ...r, critChance: 0 }, 0, m);
+
 /** 처치 골드 배율: 탐욕의 왕관이면 일부가 두 배. */
 export function greedMult(r: RelicStats | undefined, m: Monster): number {
   return r && r.greed > 0 && roll(m.id, 7) < r.greed ? 2 : 1;

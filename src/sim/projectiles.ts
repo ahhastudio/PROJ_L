@@ -3,9 +3,10 @@ import { bladeWidth, shotSpeed } from './techniques';
 import { chargeMult } from './aim';
 import { isSpecial, maxShotDistance } from './field';
 import { scatter, sizedUnion } from './union-moves';
-import { greedMult, relicHitMult, roll } from './relics';
+import { greedMult, relicHitMult, roll, steadyMult } from './relics';
 import { fourAwake, unionPower } from './unions';
-import type { Attacker, Balance, ClassId, Launch, Monster, PartyStats, ProjEndReason, Projectile, ShotClass, SimEvent, UnionSpec } from './types';
+import { CLASS_ORDER } from './types';
+import type { Attacker, Balance, ClassId, Launch, Monster, PartyStats, ProjEndReason, Projectile, ShotClass, SimEvent, UnionSpec, WardHold } from './types';
 
 /** 칼날·화살이 힘을 아끼는 비율의 상한. 1 이상이면 힘이 줄지 않아 끝없이 관통한다. */
 const KEEP_CAP = 0.95;
@@ -132,7 +133,7 @@ export function explodeAt(
   out.push({ type: 'explode', projId, d, x, radius });
   const touched: Monster[] = [];
   for (const m of monsters) {
-    if (!m.alive || m.type === 'demonLord') continue;
+    if (!m.alive || m.type === 'demonLord' || m.type === 'humanCastle') continue;
     const reach = radius + m.radius;
     const dist = m.blocksRoad ? Math.abs(m.d - d) : Math.hypot(m.d - d, m.x - x);
     if (dist > reach || (!m.blocksRoad && h - m.height > radius)) continue;
@@ -163,7 +164,7 @@ function stepFireball(
   const d0 = p.d, lane = laneOf(p, b, d1);
   const hit = monsters
     .filter((m) => {
-      if (!m.alive || !(m.d > d0 - slack && m.d <= d1) || !(m.d > p.skipUntilD || m.blocksRoad || m.type === 'demonLord')) return false;
+      if (!m.alive || m.type === 'humanCastle' || !(m.d > d0 - slack && m.d <= d1) || !(m.d > p.skipUntilD || m.blocksRoad || m.type === 'demonLord')) return false;
       if (!withinHeight(p, m, b)) return false;
       return m.blocksRoad || Math.abs(m.x - lane(m.d)) <= stats.mage.halfWidth + m.radius;
     })
@@ -266,6 +267,36 @@ function meetSeal(p: Projectile, lord: Monster, x: number, stats: PartyStats, ou
   endProjectile(p, out);
 }
 
+/** 인간 성을 덮은 둥근 결계: 가운데(성문에서 안쪽으로)와 반지름, 꼭대기 높이(m). 화면의 결계(castle-ward.ts)와 같다. */
+export const HUMAN_WARD = { deep: 90, radius: 240, top: 300 } as const;
+
+/**
+ * 인간 성은 결계에 직접 부딪힌 한 발로만 판정한다. 네 영웅이 함께 쏘고, 따라온 신수가 없고, 남은 힘이 성의 체력 이상이면 뚫는다.
+ * 신수는 사람을 지키므로 하나라도 따라오면 결계에 힘을 보탠다. 주변 폭발과 유물로는 우회할 수 없다.
+ */
+function meetWard(p: Projectile, castle: Monster, at: number, x: number, stats: PartyStats, out: SimEvent[]): void {
+  p.d = at;
+  p.x = p.lane = x;
+  p.blast = 0;
+  if (!p.extra) {
+    const ratio = p.power * steadyMult(stats.relic, castle) / castle.hp;
+    const hold: WardHold['hold'] | null = p.union?.members.length !== CLASS_ORDER.length ? 'team' : stats.union.spirits?.length ? 'guardians' : ratio < 1 ? 'weak' : null;
+    if (hold) out.push({ type: 'wardBlocked', hold, ratio });
+    else killMonster(castle, 'union', stats, out);
+  }
+  endProjectile(p, out);
+}
+
+/** 이번 간격에 인간 성의 결계에 닿으면 그 성과 닿는 거리. 네 영웅의 합동기는 비행 카메라가 성문까지의 거리로 다가가므로 성문에서 닿는다. */
+function wardAhead(p: Projectile, monsters: Monster[], lane: (d: number) => number, d1: number): { castle: Monster; at: number } | null {
+  const castle = monsters.find((m) => m.type === 'humanCastle' && m.alive);
+  if (!castle) return null;
+  const { deep, radius, top } = HUMAN_WARD, off = lane(castle.d) - castle.x;
+  if (Math.abs(off) >= radius) return null;
+  const at = p.union?.members.length === CLASS_ORDER.length ? castle.d : castle.d + deep - Math.sqrt(radius ** 2 - off ** 2);
+  return d1 >= at && p.d <= castle.d && projectileHeight(p, at) <= top ? { castle, at: Math.max(p.d, at) } : null;
+}
+
 function stepShot(
   p: Projectile, monsters: Monster[], stats: PartyStats, b: Balance,
   dt: number, slack: number, out: SimEvent[],
@@ -281,6 +312,11 @@ function stepShot(
   const limit = maxShotDistance(b);
   const d1 = clipped(p, free) ? Math.max(d0, p.endD) : free;
   const reason = clipped(p, free) ? p.endReason : null;
+  const ward = wardAhead(p, monsters, laneOf(p, b, d1), d1);
+  if (ward) {
+    meetWard(p, ward.castle, ward.at, laneOf(p, b, d1)(ward.at), stats, out);
+    return;
+  }
   if (p.cls === 'mage') {
     stepFireball(p, monsters, stats, b, d1, slack, out, reason);
     return;
@@ -301,7 +337,7 @@ function stepShot(
   const lane = laneOf(p, b, d1);
   const targets = monsters
     .filter((m) => {
-      if (!m.alive || !(m.d > d0 - slack && m.d <= d1)) return false;
+      if (!m.alive || m.type === 'humanCastle' || !(m.d > d0 - slack && m.d <= d1)) return false;
       if (!withinHeight(p, m, b)) return false;
       return m.blocksRoad || Math.abs(m.x - lane(m.d)) <= halfWidth + m.radius;
     })

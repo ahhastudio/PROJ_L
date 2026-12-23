@@ -41,7 +41,7 @@ body .hud-autobtn[aria-pressed=true]::after, .hud-crosshair.charging::before {
   position: absolute; content:''; inset:-7px; border-radius:50%;
   background: conic-gradient(#8aff98 var(--reload), transparent 0); mask:radial-gradient(closest-side,transparent 82%,black 85%);
 }
-body .hud-autobtn.off { opacity: .86; filter: grayscale(.7); }
+body :is(.hud-autobtn, .hud-guardbtn).off { opacity: .86; filter: grayscale(.7); }
 body .hud-crosshair { box-sizing: border-box; filter:drop-shadow(0 1px 1px #17132a) drop-shadow(0 0 1px #28192d); opacity:.96; }
 body .hud-crosshair.charging::before { inset:-10px; background:conic-gradient(var(--foil) var(--charge),#21173155 0); }
 body .hud-crosshair.full::before { background:#fff5b7; }

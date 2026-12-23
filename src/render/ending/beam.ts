@@ -70,6 +70,9 @@ export class BorrowedBeam {
     }
   }
 
+  /** 광선은 흩어지고 신수들만 남는다. place 다음에 부른다. */
+  onlyGuardians(): void { for (const o of this.shot.anim) o.visible = false; }
+
   hide(): void { this.shot.group.visible = false; }
 
   dispose(): void {

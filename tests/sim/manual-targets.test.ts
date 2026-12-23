@@ -20,7 +20,7 @@ const shot = (chargeRatio: number, auto = false, members: ClassId[] = [], main: 
   targets.unshift(ordinary);
   targets.push(...data.wonders.map(w => ({ ...ordinary, key: 'wonder:' + w.id, type: w.type })),
     { ...ordinary, key: 'castle', type: 'humanCastle' });
-  targets.forEach((m, i) => Object.assign(m, { id: i, hp: 1, maxHp: 1, d: 12 + i * .1, x: 0 }));
+  targets.forEach((m, i) => Object.assign(m, { id: i, hp: 1, maxHp: 1, d: m.type === 'humanCastle' ? 400 : 12 + i * .1, x: 0 }));
   const sim = new RunSim(data, stats, targets, { ox: 0, oy: 0, bearing: 0, pitch: 0, chargeRatio, auto, boost: 1e6 }, members);
   sim.stream(220, () => []);
   for (let i = 0; i < 30; i++) sim.step(1 / 60);
@@ -44,7 +44,8 @@ describe('유물과 포탈', () => {
       expect(p.landmarksDone).toContain(chest.id);
       for (const gate of gates) expect(p.landmarksDone).toContain(gate.id);
       expect(ownedRelics(p, data).length).toBeGreaterThan(1);
-      expect(p.castleFallen).toBe(true);
+      // 인간 성은 네 영웅이 함께 쏘아야 뚫린다
+      expect([p.castleFallen, p.foePending]).toEqual([false, 'knights']);
     }
   });
 

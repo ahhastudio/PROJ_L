@@ -1,5 +1,6 @@
 import './ui/cinema.css';
 import unions from './data/unions.json';
+import type { PreviewScene } from './game';
 import { CLASS_ORDER, type ClassId } from './sim/types';
 
 const names: Record<ClassId, string> = { sword: '검사', archer: '궁수', mage: '마법사', priest: '성직자' };
@@ -14,7 +15,12 @@ const attacks = unions.map(({ id, members }) => ({
   id, name: members.map(c => names[c as ClassId]).join(' · '),
   cast: members as ClassId[],
 }));
-const scenes = [...stories, ...attacks, { id: 'ending', name: '마왕의 최후' } as const];
+const sieges = [
+  { id: 'siege', name: '결계 붕괴 — 신수 없이 4인' },
+  { id: 'siege_guarded', name: '신수의 수호 — 신수와 함께 4인' },
+  { id: 'siege_weak', name: '버틴 결계 — 힘이 모자란 4인' },
+] as const;
+const scenes = [...stories, ...attacks, ...sieges, { id: 'ending', name: '마왕의 최후' } as const];
 const byId = (id: string) => document.getElementById(id)!;
 /** 신수 레벨: 1..5(주소에 없으면 5). */
 const GUARDIAN_MAX = 5;
@@ -34,6 +40,7 @@ function poster(id: string, title: string, art: string, parent: string) {
 
 function library() {
   for (const s of stories) poster(s.id, s.name, s.id, 'stories');
+  for (const s of sieges) poster(s.id, s.name, s.id, 'sieges');
   const level = byId('guardian-level') as HTMLSelectElement, links: (() => void)[] = [];
   level.value = String(guardians);
   level.onchange = () => { guardians = Number(level.value); for (const f of links) f(); };
@@ -89,13 +96,13 @@ async function theater(index: number, lead: string | null) {
   };
   try {
     const ui = byId('ui');
-    if (!('cast' in scene) && scene.id !== 'hire' && scene.id !== 'guardian' && scene.id !== 'ending') {
+    if (scene.id === 'opening' || scene.id === 'raid' || scene.id === 'kingdom') {
       // 만화는 게임 월드나 3D 에셋을 불러오지 않는다.
       const { playComic } = await import('./comic-preview');
       playComic(scene.id, ui, finish);
     } else {
       const { playBattle } = await import('./battle-preview');
-      const kind = 'cast' in scene ? 'attack' : scene.id;
+      const kind = 'cast' in scene ? 'attack' : scene.id as PreviewScene;
       const cast = 'cast' in scene ? (front ? [front, ...scene.cast.filter(c => c !== front)] : scene.cast) : kind === 'hire' ? CLASS_ORDER.slice(1) : CLASS_ORDER;
       await playBattle(kind, cast, byId('game') as HTMLCanvasElement, ui, finish, guardians);
     }

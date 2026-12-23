@@ -7,22 +7,26 @@ import { RaidSim } from '../../src/sim/raid';
 import { Rng } from '../../src/sim/rng';
 import { RunSim } from '../../src/sim/run';
 import { monsterHp } from '../../src/sim/spawn';
+import { HUMAN_WARD } from '../../src/sim/projectiles';
 import { computeStats } from '../../src/sim/stats';
-import type { FoeId, PartyStats, Progress } from '../../src/sim/types';
+import { CLASS_ORDER, type ClassId, type FoeId, type Launch, type PartyStats, type Progress } from '../../src/sim/types';
+import { castleAim, findUnion, guardiansResting, restGuardians, unionPower } from '../../src/sim/unions';
+import { WARD_FACE } from '../../src/ending-cinema';
 
 const data = GAME_DATA;
 const SOUTH = Math.PI;
 const castleOf = (p: Progress, bearing = SOUTH) => corridorMonsters(3, 0, 0, bearing, data, p).find((m) => m.type === 'humanCastle');
 
-/** 남쪽으로 한 발. power: 검기의 힘 */
-function shoot(power: number) {
+/** 남쪽으로 한 발. power: 검기의 힘, guardians: 따라온 신수 */
+function shoot(power: number, members: readonly ClassId[] = CLASS_ORDER, guardians: readonly ClassId[] = [], launch: Partial<Launch> = {}, tune: (s: PartyStats) => PartyStats = s => s) {
   const p = newProgress();
   const base = computeStats(p, data);
-  const stats: PartyStats = { ...base, sword: { ...base.sword, power } };
-  const sim = new RunSim(data, stats, corridorMonsters(3, 0, 0, SOUTH, data, p), { ox: 0, oy: 0, bearing: SOUTH, chargeRatio: 1, pitch: 0 });
+  const stats = tune({ ...base, sword: { ...base.sword, power }, union: { ...base.union, spirits: [...guardians], beasts: [...guardians] } });
+  const sim = new RunSim(data, stats, corridorMonsters(3, 0, 0, SOUTH, data, p), { ox: 0, oy: 0, bearing: SOUTH, chargeRatio: 1, pitch: 0, ...launch }, members);
   while (!sim.finished) sim.step(1 / 60);
-  return sim.result();
+  return { ...sim.result(), end: sim.projectiles[0].d };
 }
+const hp = monsterHp('humanCastle', data.zones.demonLordAt, data);
 
 describe('인간 성', () => {
   it('남쪽에 있고, 무너진 뒤에는 없다', () => {
@@ -40,14 +44,82 @@ describe('인간 성', () => {
     expect(hp).toBeLessThan(lord * 1.5);
   });
 
-  it('막는 결계가 없어 약한 공격도 닿으면 hit, 부수면 fallen', () => {
-    expect(shoot(100).castle).toBe('hit');
-    expect(shoot(1e5).castle).toBe('hit');
-    expect(shoot(1e12).castle).toBe('fallen');
+  it('네 영웅이 신수 없이 충분한 힘으로 함께 쏘아야만 결계를 뚫고 무너뜨린다', () => {
+    expect(shoot(1e12)).toMatchObject({ castle: 'fallen', ward: undefined });
+    // 혼자, 둘, 셋은 아무리 세도 막힌다
+    for (const members of [[], ['sword', 'archer'], ['sword', 'archer', 'mage']] as ClassId[][]) {
+      expect(shoot(1e12, members)).toMatchObject({ castle: 'hit', ward: { hold: 'team' } });
+    }
+  });
+
+  it('신수가 하나라도 따라오면 결계에 힘을 보태 아무리 세도 막힌다', () => {
+    for (const guardians of [['priest'], ['sword', 'mage'], CLASS_ORDER] as ClassId[][]) {
+      expect(shoot(1e12, CLASS_ORDER, guardians)).toMatchObject({ castle: 'hit', ward: { hold: 'guardians' } });
+    }
+  });
+
+  it('신수가 없어도 남은 힘이 성의 체력보다 모자라면 막히고, 얼마나 모자란지 알려 준다', () => {
+    const { ward, castle } = shoot(1e5);
+    expect(castle).toBe('hit');
+    expect(ward!.hold).toBe('weak');
+    expect(ward!.ratio).toBeGreaterThan(0);
+    expect(ward!.ratio).toBeLessThan(1);
+    // 모자란 만큼 채우면 뚫린다
+    expect(shoot(1.05 * 1e5 / ward!.ratio).castle).toBe('fallen');
+    expect(shoot(.95 * 1e5 / ward!.ratio).castle).toBe('hit');
+  });
+
+  it('치명타의 운은 판정에 들지 않는다', () => {
+    const lucky = (s: PartyStats): PartyStats => ({ ...s, relic: { ...s.relic!, critChance: 1, critDamage: 1e9 } });
+    expect(shoot(1e5, CLASS_ORDER, [], {}, lucky).ward?.hold).toBe('weak');
+  });
+
+  it('혼자 쏜 기술은 성을 덮은 둥근 결계의 앞면에서 멈춘다', () => {
+    const main = (cls: ClassId) => (s: PartyStats): PartyStats => ({ ...s, main: cls });
+    for (const cls of ['sword', 'archer', 'mage'] as const) {
+      const r = shoot(1e12, [], [], {}, s => ({ ...main(cls)(s), archer: { ...s.archer, power: 1e12 }, mage: { ...s.mage, power: 1e12 } }));
+      expect(r.end, cls).toBeCloseTo(data.zones.humanCastleAt + HUMAN_WARD.deep - HUMAN_WARD.radius, 0);
+      expect(r.castle).toBe('hit');
+    }
+    // 화면의 결계와 같은 자리다
+    expect(HUMAN_WARD.radius - HUMAN_WARD.deep).toBeCloseTo(WARD_FACE, -1);
   });
 
   it('부수면 아주 큰돈', () => {
     expect(shoot(1e12).gold).toBeGreaterThan(shoot(1e5).gold + 1e6);
+  });
+
+  it('성 쪽으로 쏜 4인 합동기는 정남으로 맞춰 준다', () => {
+    const aim = castleAim({ ox: 9, oy: 3, bearing: SOUTH + .015, chargeRatio: 1, pitch: .01 }, -data.zones.humanCastleAt)!;
+    expect(aim.pitch).toBe(0);
+    expect(9 + Math.sin(aim.bearing) * (data.zones.humanCastleAt + 3) / -Math.cos(aim.bearing)).toBeCloseTo(0, 6);
+    expect(castleAim({ ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 }, -data.zones.humanCastleAt)).toBeNull();
+  });
+});
+
+describe('신수를 쉬게 두기', () => {
+  const grown = (): Progress => {
+    const p = newProgress();
+    for (const n of data.nodes) p.levels[n.id] = n.maxLevel;
+    return p;
+  };
+
+  it('노드로 세진 힘은 그대로이고 신수만 따라나서지 않는다', () => {
+    const on = computeStats(grown(), data), off = restGuardians(on);
+    expect(on.union.spirits).toHaveLength(4);
+    expect([off.union.spirits, off.union.beasts, off.union.spiritLevels]).toEqual([[], [], {}]);
+    const spec = findUnion(CLASS_ORDER, data)!;
+    expect(unionPower(spec, off, 1, data.balance)).toBe(unionPower(spec, on, 1, data.balance));
+    // 다 키운 네 영웅이면 신수 없이 뚫고도 남는다
+    expect(unionPower(spec, off, 1, data.balance)).toBeGreaterThan(hp * 100);
+  });
+
+  it('성이 무너지면 신수가 돌아오고, 그 뒤로는 쉬게 둘 수 없다', () => {
+    const p: Progress = { ...newProgress(), guardiansRest: true };
+    expect(guardiansResting(p)).toBe(true);
+    applyRunResult(p, { distance: 100, kills: 0, gold: 0, demonLordKilled: false, landmarksKilled: [], castle: 'fallen' }, data);
+    expect([p.guardiansRest, guardiansResting(p)]).toEqual([false, false]);
+    expect(guardiansResting({ guardiansRest: true, castleFallen: true })).toBe(false);
   });
 });
 

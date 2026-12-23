@@ -30,6 +30,14 @@ export function spiritGrowth(p: Progress, data: GameData) {
   return { spirits, spiritLevels };
 }
 
+/** 신수를 쉬게 둔 동안의 능력치: 노드로 세진 힘은 그대로이고, 신수만 따라나서지 않는다. */
+export function restGuardians(stats: PartyStats): PartyStats {
+  return { ...stats, union: { ...stats.union, spirits: [], spiritLevels: {}, beasts: [] } };
+}
+
+/** 신수를 쉬게 두었는가. 인간 성이 무너진 뒤에는 늘 함께한다. */
+export const guardiansResting = (p: Pick<Progress, 'guardiansRest' | 'castleFallen'>): boolean => p.guardiansRest && !p.castleFallen;
+
 /** 최대 성장한 신수만 마왕성의 봉인을 풀 수 있다. */
 export function openBeasts(p: Progress, data: GameData): ClassId[] {
   return CLASS_ORDER.filter((c) => {
@@ -129,7 +137,7 @@ export function fourAwake(stats: PartyStats, members: readonly ClassId[]): boole
   return members.length === CLASS_ORDER.length && CLASS_ORDER.every(c => members.includes(c) && stats.union.beasts?.includes(c));
 }
 
-/** 정북 근처에서만 마당 내 위치와 각도 오차를 보정한다. 0과 2π 양옆을 모두 포함한다. */
+/** 성 쪽 근처에서만 마당 내 위치와 각도 오차를 보정한다. 0과 2π 양옆을 모두 포함한다. distance: 정북으로 잰 성까지의 거리(정남이면 음수) */
 export function castleAim(launch: Launch, distance: number): Launch | null {
   const bearing = Math.atan2(-launch.ox, distance - launch.oy);
   const error = launch.bearing - bearing;

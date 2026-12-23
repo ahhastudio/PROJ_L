@@ -51,6 +51,8 @@ export interface WorldMapView {
   landmarksDone: readonly string[];
   wondersDone: readonly WonderId[];
   castleFallen: boolean;
+  /** 인간 성의 결계에 부딪혀 본 적이 있는가: 뚫는 법을 알려 준다. */
+  castleMet?: boolean;
   seals?: readonly ClassId[];
   demonLordDefeated: boolean;
   bestDistance: number;
@@ -70,7 +72,7 @@ export class WorldMap {
   /** Chest/landmark click: the game decides between archer lock-on and a quiet turn.
    *  Returns true when it handled the click; false falls back to onAim. */
   onLock?: (x: number, y: number, id: string, kind: string) => boolean;
-  onAim?: (x: number, y: number, name: string, hp?: string, manual?: boolean) => void;
+  onAim?: (x: number, y: number, name: string, hp?: string, how?: string) => void;
   private readonly targets = document.createElement('div');
   private readonly levels = document.createElement('button');
   private levelView = false;
@@ -147,7 +149,7 @@ export class WorldMap {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (w <= 0 || h <= 0) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2), pw = Math.round(w * dpr), ph = Math.round(h * dpr);
-    const key = `${pw}x${ph}|${v.fog.version}|${v.landmarksDone.length}|${v.wondersDone.length}|${v.castleFallen}|${v.demonLordDefeated}|${v.seals?.join() ?? "-"}|${Math.round(v.bestDistance)}|${v.aim.toFixed(2)}|${v.level ?? -1}|${v.regionsCleared?.length ?? 0}`;
+    const key = `${pw}x${ph}|${v.fog.version}|${v.landmarksDone.length}|${v.wondersDone.length}|${v.castleFallen}|${v.castleMet}|${v.demonLordDefeated}|${v.seals?.join() ?? "-"}|${Math.round(v.bestDistance)}|${v.aim.toFixed(2)}|${v.level ?? -1}|${v.regionsCleared?.length ?? 0}`;
     if (key === this.last) return;
     this.last = key;
     if (this.canvas.width !== pw || this.canvas.height !== ph) { this.canvas.width = pw; this.canvas.height = ph; }
@@ -231,7 +233,7 @@ export class WorldMap {
     this.levels.textContent = this.levelView ? tr('‹ Landmarks') : tr('Regions {0}/{1}  ›', v.regionsCleared?.length ?? 0, REGIONS.length);
     this.levels.setAttribute('aria-pressed', String(this.levelView));
     this.hint.textContent = prompt;
-    const target = (px: number, py: number, x: number, y: number, name: string, done = false, maxHp?: number, manual = true, lockId?: string, lockKind = '') => {
+    const target = (px: number, py: number, x: number, y: number, name: string, done = false, maxHp?: number, how = 'Full charge or team attack', lockId?: string, lockKind = '') => {
       const aim = this.density.canAim && this.onAim && !done;
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -241,11 +243,11 @@ export class WorldMap {
       // Round up instead of abbreviating a near miss as enough damage.
       const hp = maxHp && !done ? 'HP ' + Math.ceil(maxHp).toLocaleString(currentLanguage()) : undefined;
       const label = (aim ? tr('Aim at {0}', tr(name)) : (done ? '✓ ' : '') + tr(name)) + ' · ' + formatDistance(Math.round(Math.hypot(x, y))) + (hp ? ' · ' + hp : '')
-        + (manual && !done ? ' · ' + tr('Full charge or team attack') : '');
+        + (how && !done ? ' · ' + tr(how) : '');
       btn.setAttribute('aria-label', label);
       btn.onfocus = btn.onmouseenter = () => { this.hint.textContent = label; };
       btn.onblur = btn.onmouseleave = () => { this.hint.textContent = prompt; };
-      btn.onclick = () => { if (aim && lockId && this.onLock?.(x, y, lockId, lockKind)) return; if (aim) this.onAim?.(x, y, name, hp, manual); else this.hint.textContent = label; };
+      btn.onclick = () => { if (aim && lockId && this.onLock?.(x, y, lockId, lockKind)) return; if (aim) this.onAim?.(x, y, name, hp, how); else this.hint.textContent = label; };
       this.targets.append(btn);
     };
     // 표식
@@ -261,7 +263,7 @@ export class WorldMap {
         // 숨은 상자는 찾기 전에는 지도에 나오지 않는다
         if (l.hidden && !done) continue;
         const p = at(b, l.r);
-        target(p.x, p.y, l.r * Math.sin(b), l.r * Math.cos(b), l.name, done, undefined, true, l.id, l.kind);
+        target(p.x, p.y, l.r * Math.sin(b), l.r * Math.cos(b), l.name, done, undefined, undefined, l.id, l.kind);
         this.badge(p.x, p.y, this.shape[l.kind], done ? '#b9b4ac' : l.kind === 'portal' ? '#d185ff' : l.kind === 'chest' ? '#ffd23a' : '#ff6a4a', done ? big * .62 : big, done);
       }
       for (const wd of this.data.wonders) {
@@ -273,12 +275,12 @@ export class WorldMap {
       }
       const keep = at(Math.PI, this.data.zones.humanCastleAt);
       if (!v.castleFallen) target(keep.x, keep.y, 0, -this.data.zones.humanCastleAt, 'Human Castle', false,
-        monsterHp('humanCastle', this.data.zones.demonLordAt, this.data));
+        monsterHp('humanCastle', this.data.zones.demonLordAt, this.data), v.castleMet ? 'Four heroes, no guardians' : '');
       this.badge(keep.x, keep.y, this.shape.castle, v.castleFallen ? '#b9b4ac' : '#8fc0ff', big * 1.1, v.castleFallen);
-      this.label('Human Castle', keep.x, keep.y + big * 0.9, INK, PAPER);
+      this.label(v.castleMet && !v.castleFallen ? 'Human Castle · Four heroes, no guardians' : 'Human Castle', keep.x, keep.y + big * 0.9, INK, PAPER);
       if (v.seals || v.demonLordDefeated || seen(0, this.max - 1)) {
         const lair = at(0, this.max);
-        if (!v.demonLordDefeated) target(lair.x, lair.y + big * .3, 0, this.max, 'Demon Castle', false, undefined, false);
+        if (!v.demonLordDefeated) target(lair.x, lair.y + big * .3, 0, this.max, 'Demon Castle', false, undefined, '');
         this.badge(lair.x, lair.y + big * 0.3, this.shape.castle, v.demonLordDefeated ? '#b9b4ac' : '#d59bff', big * 1.2, v.demonLordDefeated);
         if (v.seals && !v.demonLordDefeated) {
           cracks(g, lair.x, lair.y + big * .3, big * .9, v.seals);

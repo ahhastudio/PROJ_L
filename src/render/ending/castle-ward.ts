@@ -1,12 +1,13 @@
-// 마왕성을 감싼 결계. 합동기가 꽂힌 자리에서 육각 판이 물결치며 드러나고, 네 신수의 봉인이 하나씩 깨질 때마다 금이 번지다가,
+// 성을 감싼 결계(마왕성의 자줏빛, 인간 성의 푸른빛). 합동기가 꽂힌 자리에서 육각 판이 물결치며 드러나고, 네 신수의 봉인이 하나씩 깨질 때마다 금이 번지다가,
 // 마지막에 판 하나하나가 유리 조각이 되어 날아간다. 판의 자리는 껍질과 조각이 같은 셈을 쓰므로 금 간 그대로 부서진다.
 import * as T from 'three';
 import { ENDING, STRIKE_OUT, WARD_FACE, clamp01, kick, ramp, rush } from '../../ending-cinema';
+import { BEATS, repelAt, siegeCrack, SIEGE, type SiegeKind } from '../../siege-cinema';
 import { CLASS_ORDER } from '../../sim/types';
 import { GUARDIANS } from '../../ui/seals';
 import { FRAG_TAIL, VERT_TAIL } from '../toon-fx';
 import { makeRays, paint, type Part } from '../union-fx';
-import { fx, makeNeedles, makeSplash, rnd, SHATTER } from './fx';
+import { fx, GUARDIAN_DYES, makeNeedles, makeSplash, rnd, SHATTER } from './fx';
 
 /** 결계의 가운데와 반지름(성 앞 바닥이 원점, m). 첨탑까지 덮게 위로 길쭉하다. */
 const CENTER = new T.Vector3(0, 0, -90), RADIUS = 240, TALL = 1.25;
@@ -16,6 +17,28 @@ const TOWARD = new T.Vector3(0, STRIKE_HEIGHT / (RADIUS * TALL), 0);
 TOWARD.z = Math.sqrt(1 - TOWARD.y ** 2);
 /** 육각 판의 폭(m)과, 조각이 되어 날아가는 판이 있는 둘레(m) */
 const CELL = 15, SHARDS_TO = 235;
+
+/** 봉인의 반지름과 자리(꽂힌 자리에서 오른쪽·위·앞, m): 광선이 부딪히는 바로 위에 넷이 한 줄로 맞붙어 선다. */
+const SEAL_SIZE = 17;
+export const SEALS_AT: readonly (readonly [number, number, number])[] = [-3, -1, 1, 3].map(k => [k * SEAL_SIZE, 53, 14]);
+/** 봉인이 놓인 쪽(결계 가운데에서 본 방향). */
+function fromCenter([x, y]: readonly [number, number, number]): T.Vector3 {
+  const v = new T.Vector3(x / RADIUS, (STRIKE_HEIGHT + y) / (RADIUS * TALL), 0);
+  v.z = Math.sqrt(1 - v.lengthSq());
+  return v;
+}
+
+type Rgb = readonly [number, number, number];
+/** 결계의 빛깔: 판(어두운 쪽·밝은 쪽), 선, 유리 조각(짙은 쪽·밝은 쪽), 마법진 */
+export interface WardTone { low: Rgb; high: Rgb; pale: Rgb; glassDeep: Rgb; glass: Rgb; sigil: string; holy: boolean; }
+export const DEMON_WARD: WardTone = { low: [.42, .05, .44], high: [1, .16, .42], pale: [1, .74, .86], glassDeep: [.55, .1, .5], glass: [1, .36, .58], sigil: '#ff8fb4', holy: false };
+export const HOLY_WARD: WardTone = { low: [.03, .12, .52], high: [.12, .5, 1], pale: [.86, .97, 1], glassDeep: [.08, .25, .74], glass: [.4, .78, 1], sigil: '#ffe9a0', holy: true };
+const rgb = (c: Rgb): T.Vector3 => new T.Vector3(...c);
+
+/** 봉인 하나의 모습. show: 떠오른 정도, pop: 떠오르며 넘친 정도, lead: 달아오른 정도, out: 깨진 뒤 흐른 초(음수면 온전하다), lit: 신수가 깃든 정도, flash: 섬광이 터진 뒤 흐른 초 */
+export interface SealPose { show: number; pop: number; lead: number; out: number; lit: number; flash: number; }
+/** 결계의 한순간. burst: 산산조각 난 뒤 흐른 초(음수면 온전하다), power: 신수의 힘으로 두꺼워진 정도, boil: 꽂힌 자리가 달아오른 정도, dyed: 신수마다 빛이 번지기 시작한 뒤 흐른 초(음수면 아직) */
+export interface WardPose { t: number; jolt: number; crack: number; burst: number; force: number; hush: number; turned: number; power: number; boil: number; dyed: readonly number[]; seals: readonly SealPose[]; }
 
 const HEX = /* glsl */ `
 const vec2 HEX_S = vec2(1.,1.7320508);
@@ -29,15 +52,18 @@ float hexEdge(vec2 p) { p = abs(p); return .5-max(dot(p,HEX_S*.5),p.x); }
 float h21(vec2 p) { return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5453); }
 `;
 
-function makeShell() {
+function makeShell(tone: WardTone) {
   return fx(new T.SphereGeometry(1, 96, 48, 0, Math.PI * 2, 0, Math.PI * .52), {
     uAge: { value: 0 }, uCrack: { value: 0 }, uBreak: { value: 0 }, uJolt: { value: 0 }, uToward: { value: TOWARD },
+    uLow: { value: rgb(tone.low) }, uHigh: { value: rgb(tone.high) }, uPale: { value: rgb(tone.pale) },
+    uPower: { value: 0 }, uBoil: { value: 1 }, uDyed: { value: [-1, -1, -1, -1] }, uFrom: { value: SEALS_AT.map(fromCenter) }, uDyes: { value: GUARDIAN_DYES },
   }, /* glsl */ `
 void main() {
   vec3 q = position;
 ${VERT_TAIL}`, /* glsl */ `
-uniform float uAge, uCrack, uBreak, uJolt;
-uniform vec3 uToward;
+uniform float uAge, uCrack, uBreak, uJolt, uPower, uBoil;
+uniform float uDyed[4];
+uniform vec3 uToward, uLow, uHigh, uPale, uFrom[4], uDyes[4];
 ${HEX}${SHATTER}
 void main() {
   vec3 d = normalize(vP), e1 = vec3(1.,0.,0.), e2 = cross(uToward,e1);
@@ -62,24 +88,33 @@ void main() {
   if (web > 0. && uCrack > .3) gap = min(gap,abs(fract(ring)-.5)*19.-.9*min(1.,web/20.)+step(.62,h1(floor(ring)*7.+floor(a0)))*1e3);
   bool hot = gap < 0., ink = gap < 1.1+.6*uCrack;
   float glow = clamp(.1+.24*wave+.5*near*(.4+.6*flick)+.36*rim,0.,1.);
-  vec3 violet = vec3(.42,.05,.44), rose = vec3(1.,.16,.42), pale = vec3(1.,.74,.86);
-  vec3 col = mix(violet,rose,clamp(glow*1.5,0.,1.));
+  vec3 col = mix(uLow,uHigh,clamp(glow*1.5,0.,1.));
   float alpha = .15+.5*glow+.2*rim;
-  col = mix(col,mix(rose,pale,clamp(near*1.4+wave,0.,1.)),line);
+  col = mix(col,mix(uHigh,uPale,clamp(near*1.4+wave,0.,1.)),line);
+  // 깃든 신수마다 제 봉인에서 빛이 번져 나가, 지나간 자리의 판을 제 색으로 물들인다
+  for (int i = 0; i < 4; i++) {
+    if (uDyed[i] < 0.) continue;
+    float far = acos(clamp(dot(d,uFrom[i]),-1.,1.))*${RADIUS.toFixed(1)}, reach = uDyed[i]*420.;
+    if (far > reach) continue;
+    float crest = exp(-(reach-far)/16.)*step(reach,900.);
+    if (int(id*3.999) == i) { col = mix(col,mix(uDyes[i],vec3(1.),line*.5),.82); alpha = max(alpha,.4+.25*line); }
+    col = mix(col,mix(uDyes[i],vec3(1.),.6),crest); alpha = max(alpha,crest);
+  }
+  alpha = mix(alpha,max(alpha,.48+.35*line+.25*rim),uPower);
   alpha = max(alpha,line*(.42+.55*clamp(near+wave+rim,0.,1.)));
   // 꽂힌 자리는 달아올라 하얗게 끓는다
-  float boil = 22.+16.*n3(vec3(dir*6.,uTime*6.))+12.*uJolt-m;
+  float boil = (22.+16.*n3(vec3(dir*6.,uTime*6.))+12.*uJolt)*uBoil-m;
   if (boil > 0.) { col = boil > 9. ? uHot : boil > 4. ? uWarm : uDeep; alpha = 1.; }
   if (ink) { col = uInk; alpha = max(alpha,.85); }
   if (hot) { col = uHot; alpha = 1.; }
   // 땅에 닿는 자락
-  col = mix(col,pale,smoothstep(.045,.0,vP.y)*.7);
+  col = mix(col,uPale,smoothstep(.045,.0,vP.y)*.7);
   gl_FragColor = vec4(col,alpha*shown);
   ${FRAG_TAIL}`, { transparent: true, depthWrite: false });
 }
 
 /** 판마다 마름모 셋. 껍질에서 그 판이 사라지는 바로 그 순간 떨어져 나온다. */
-function makeShards() {
+function makeShards(tone: WardTone) {
   const cells: number[] = [], S = Math.sqrt(3), n = Math.ceil(SHARDS_TO / CELL) + 1;
   for (let half = 0; half < 2; half++) for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
     const x = (i + .5 + half * .5) * CELL, y = (j + .5 + half * .5) * S * CELL;
@@ -93,7 +128,7 @@ function makeShards() {
   g.setIndex([0, 1, 2, 0, 2, 3]);
   g.setAttribute('cell', new T.InstancedBufferAttribute(new Float32Array(cells), 3));
   g.instanceCount = cells.length / 3;
-  return fx(g, { uBreak: { value: 0 }, uToward: { value: TOWARD } }, /* glsl */ `
+  return fx(g, { uBreak: { value: 0 }, uToward: { value: TOWARD }, uGlassDeep: { value: rgb(tone.glassDeep) }, uGlass: { value: rgb(tone.glass) }, uPale: { value: rgb(tone.pale) } }, /* glsl */ `
 attribute vec3 cell;
 uniform float uBreak;
 uniform vec3 uToward;
@@ -124,15 +159,16 @@ void main() {
   #include <logdepthbuf_vertex>
 }`, /* glsl */ `
 varying float vGlint, vSeed, vFade;
+uniform vec3 uGlassDeep, uGlass, uPale;
 void main() {
   vec2 e = min(vUv,1.-vUv);
   float rim = min(e.x,e.y), face = abs(dot(normalize(vN),normalize(vV)));
-  // 유리: 각도에 따라 하얗게 번뜩이는 판과 짙은 보랏빛 판이 갈린다
+  // 유리: 각도에 따라 하얗게 번뜩이는 판과 짙은 빛깔의 판이 갈린다
   float band = fract(vUv.x*.7+vUv.y*.9+face*2.3+vSeed);
-  vec3 col = face > .9 || band < .13 ? vec3(1.,.96,.98) : face > .55 ? vec3(1.,.36,.58) : vec3(.55,.1,.5);
+  vec3 col = face > .9 || band < .13 ? vec3(1.,.96,.98) : face > .55 ? uGlass : uGlassDeep;
   if (vGlint > .86) col = mix(col,uWarm,.7);
   float a = face > .9 || band < .13 ? .95 : .62;
-  if (rim < .07) { col = vec3(1.,.86,.93); a = 1.; }
+  if (rim < .07) { col = mix(uPale,vec3(1.),.45); a = 1.; }
   gl_FragColor = vec4(col,a);
   ${FRAG_TAIL}`, { transparent: true, depthWrite: false });
 }
@@ -144,10 +180,10 @@ function canvas(size: number, paint: (g: CanvasRenderingContext2D) => void): T.C
   return map;
 }
 
-/** 꽂힌 자리에 떠오르는 마왕의 마법진: 바깥 룬 고리와 안쪽 별 고리가 반대로 돈다. */
-function sigil(outer: boolean): T.CanvasTexture {
+/** 꽂힌 자리에 떠오르는 마법진: 바깥 룬 고리와 안쪽 별 고리가 반대로 돈다. 마왕은 뿔 달린 왕관, 인간 성은 해와 왕관이다. */
+function sigil(outer: boolean, tone: WardTone): T.CanvasTexture {
   return canvas(1024, g => {
-    g.strokeStyle = g.fillStyle = '#ff8fb4'; g.lineJoin = 'round';
+    g.strokeStyle = g.fillStyle = tone.sigil; g.lineJoin = 'round';
     const ring = (r: number, w: number) => { g.lineWidth = w; g.beginPath(); g.arc(0, 0, r, 0, 7); g.stroke(); };
     if (outer) {
       ring(498, 9); ring(470, 4); ring(396, 7);
@@ -158,7 +194,15 @@ function sigil(outer: boolean): T.CanvasTexture {
       }
     } else {
       ring(470, 10); ring(300, 6);
-      g.lineWidth = 12; g.beginPath();
+      g.lineWidth = 12;
+      if (tone.holy) {
+        // 성문의 해 시계를 닮은 열여섯 갈래 햇살
+        for (let i = 0; i < 16; i++) { g.save(); g.rotate(i * Math.PI / 8); const long = i % 2 ? 392 : 456; g.fill(new Path2D(`M-34 -318L0 -${long}L34 -318Z`)); g.restore(); }
+        g.scale(1.55, 1.55);
+        g.fill(new Path2D('M-84 36L-98 -44L-50 -6L0 -70L50 -6L98 -44L84 36ZM-80 52L80 52L80 76L-80 76Z'));
+        return;
+      }
+      g.beginPath();
       for (let i = 0; i <= 7; i++) { const a = i * 3 * Math.PI * 2 / 7; g.lineTo(Math.sin(a) * 466, -Math.cos(a) * 466); }
       g.stroke();
       // 가운데 뿔 달린 왕관
@@ -178,10 +222,6 @@ function sealMap(i: number): T.CanvasTexture {
     g.save(); g.scale(9.6, 9.6); g.fillStyle = color; g.fill(new Path2D(shape), 'evenodd'); g.restore();
   });
 }
-/** 봉인의 반지름과 자리(꽂힌 자리에서 오른쪽·위·앞, m): 광선이 부딪히는 바로 위에 넷이 한 줄로 맞붙어 선다. */
-const SEAL_SIZE = 17;
-export const SEALS_AT: readonly (readonly [number, number, number])[] = [-3, -1, 1, 3].map(k => [k * SEAL_SIZE, 53, 14]);
-
 /** 문양이 그려진 둥근 판. 들이받히면 그림 그대로 조각나 날아간다. uOut: 깨진 뒤 흐른 초(그 전에는 음수), uLead: 깨지기 직전 달아오른 정도 */
 function sealPlate(i: number, color: T.Color) {
   const at: number[] = [], heart: number[] = [], corner: number[] = [], rings = [0, .34, .68, 1], lanes = 11;
@@ -204,7 +244,7 @@ function sealPlate(i: number, color: T.Color) {
   g.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(at.length / 3 * 2), 2));
   g.setAttribute('heart', new T.Float32BufferAttribute(heart, 4));
   g.setAttribute('corner', new T.Float32BufferAttribute(corner, 3));
-  return fx(g, { tSeal: { value: sealMap(i) }, uTint: { value: color }, uOut: { value: -1 }, uLead: { value: 0 } }, /* glsl */ `
+  return fx(g, { tSeal: { value: sealMap(i) }, uTint: { value: color }, uOut: { value: -1 }, uLead: { value: 0 }, uLit: { value: 1 } }, /* glsl */ `
 attribute vec4 heart; attribute vec3 corner;
 uniform float uOut; varying vec3 vCorner; varying vec2 vAt; varying float vAge;
 mat3 spin(vec3 u, float a) { float c = cos(a), s = sin(a), k = 1.-c; return mat3(c+u.x*u.x*k,u.y*u.x*k+u.z*s,u.z*u.x*k-u.y*s,u.x*u.y*k-u.z*s,c+u.y*u.y*k,u.z*u.y*k+u.x*s,u.x*u.z*k+u.y*s,u.y*u.z*k-u.x*s,c+u.z*u.z*k); }
@@ -217,13 +257,15 @@ void main() {
   q += spin(normalize(vec3(heart.z-.5,heart.w-.5,.3)),k*(5.+11.*heart.z))*(position-vec3(heart.xy,0.))*size*(1.+.5*heart.w*min(1.,k*4.));
   vCorner = corner; vAt = position.xy; vAge = k;
 ${VERT_TAIL}`, /* glsl */ `
-uniform sampler2D tSeal; uniform vec3 uTint; uniform float uOut, uLead;
+uniform sampler2D tSeal; uniform vec3 uTint; uniform float uOut, uLead, uLit;
 varying vec3 vCorner; varying vec2 vAt; varying float vAge;
 void main() {
   vec4 s = texture2D(tSeal,.5+.46*vAt);
   if (s.a < .5) discard;
   float rim = min(vCorner.x,min(vCorner.y,vCorner.z));
   vec3 col = s.rgb*(.8+.9*uLead);
+  // 신수가 깃들지 않은 봉인은 빛을 잃은 돌이다
+  col = mix(mix(vec3(.1,.13,.24),vec3(.5,.56,.68),smoothstep(.12,.5,dot(s.rgb,vec3(.33))))*(1.+.5*uLead),col,uLit);
   // 깨진 결은 하얗게 달아올랐다가 신수의 색으로 식는다
   if (uOut >= 0.) { col = mix(col,uTint,.35); if (rim < .1) col = rim < .055 ? mix(vec3(1.),uTint,smoothstep(.1,.4,vAge)) : vec3(.07,.03,.1); }
   gl_FragColor = vec4(col,1.);
@@ -232,14 +274,16 @@ void main() {
 
 export class CastleWard {
   readonly root = new T.Group();
-  private readonly shell = makeShell();
-  private readonly shards = makeShards();
+  private readonly shell;
+  private readonly shards;
   private readonly splash = makeSplash();
   private readonly needles = makeNeedles(150);
   private readonly circles: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>[] = [];
   private readonly seals: { disc: ReturnType<typeof sealPlate>; flash: Part; ring: T.Mesh<T.RingGeometry, T.MeshBasicMaterial> }[] = [];
 
-  constructor() {
+  /** tints: 봉인이 깨지거나 빛날 때의 색(직업 순서), dyes: 꽂힌 자리에서 튀는 네 빛. 없으면 저마다의 신수의 색 */
+  constructor(tone = DEMON_WARD, tints?: readonly number[], dyes?: readonly number[]) {
+    this.shell = makeShell(tone); this.shards = makeShards(tone);
     for (const m of [this.shell, this.shards]) { m.position.copy(CENTER); m.renderOrder = 8; }
     this.shell.scale.set(RADIUS, RADIUS * TALL, RADIUS);
     this.shards.renderOrder = 12;
@@ -247,16 +291,17 @@ export class CastleWard {
     hit.position.set(0, STRIKE_HEIGHT, WARD_FACE + 1.5);
     hit.rotation.x = -Math.asin(TOWARD.y);
     for (const outer of [true, false]) {
-      const m = new T.Mesh(new T.PlaneGeometry(2, 2), new T.MeshBasicMaterial({ map: sigil(outer), transparent: true, depthWrite: false, fog: false, side: T.DoubleSide }));
+      const m = new T.Mesh(new T.PlaneGeometry(2, 2), new T.MeshBasicMaterial({ map: sigil(outer, tone), transparent: true, depthWrite: false, fog: false, side: T.DoubleSide }));
       m.renderOrder = 9; m.position.z = outer ? .8 : 1.6;
       this.circles.push(m); hit.add(m);
     }
+    if (dyes) this.splash.material.uniforms.uDyes.value = this.needles.material.uniforms.uDyes.value = dyes.map(c => new T.Color(c));
     this.splash.scale.setScalar(52); this.splash.position.z = 2;
     this.needles.position.z = 3;
     hit.add(this.splash, this.needles);
     const flat = new T.RingGeometry(.86, 1, 48);
     CLASS_ORDER.forEach((c, i) => {
-      const color = new T.Color(GUARDIANS[c][1]);
+      const color = new T.Color(tints?.[i] ?? GUARDIANS[c][1]);
       const disc = sealPlate(i, color), flash = makeRays();
       const ring = new T.Mesh(flat, new T.MeshBasicMaterial({ color, transparent: true, depthWrite: false, fog: false, side: T.DoubleSide }));
       paint(flash.u, { hot: 0xffffff, warm: color.clone().lerp(new T.Color(1, 1, 1), .6).getHex(), deep: color.getHex(), ink: 0x160a24 });
@@ -271,39 +316,33 @@ export class CastleWard {
   }
 
   /** t: 엔딩이 시작된 뒤 흐른 초 */
-  at(t: number): void {
-    const { seals, shatter } = ENDING, broken = seals.filter(at => t >= at).length, burst = t - shatter;
-    const jolt = Math.max(kick(t, 0, .22), ...seals.map(at => kick(t, at, .11)));
-    const u = this.shell.material.uniforms;
-    u.uAge.value = t; u.uJolt.value = jolt;
-    // 처음 박힐 때 실금이 가고, 봉인이 하나 깨질 때마다 훌쩍 번진다. 깨지기 직전에는 온통 금이다
-    u.uCrack.value = .1 * ramp(t, .1, .6) + seals.reduce((sum, at) => sum + .2 * rush(t, at, at + .12), 0) + .5 * ramp(t, seals[3] + .06, shatter);
+  at(t: number): void { this.show(demonPose(t)); }
+
+  show(p: WardPose): void {
+    const { t, jolt, burst, hush } = p, u = this.shell.material.uniforms;
+    u.uAge.value = t; u.uJolt.value = jolt; u.uCrack.value = p.crack; u.uPower.value = p.power; u.uBoil.value = p.boil; u.uDyed.value = p.dyed;
     u.uBreak.value = this.shards.material.uniforms.uBreak.value = Math.max(0, burst);
     this.shell.visible = burst < .9; this.shards.visible = burst > 0 && burst < 2;
 
-    const alive = burst < 0 ? 1 : 0, hold = ramp(t, 0, .1);
-    // 깨지기 직전 한 박자 숨을 죽인다
-    const hush = ramp(t, seals[3] + .08, shatter - .05), force = alive * hold * (.7 + .08 * Math.sin(t * 31) + .3 * kick(t, 0, .22)) * (1 - .45 * hush);
-    this.splash.material.uniforms.uForce.value = Math.min(1.25, force);
+    this.splash.material.uniforms.uForce.value = Math.min(1.25, p.force);
     this.splash.rotation.z = t * 1.7;
-    this.splash.visible = force > .02;
+    this.splash.visible = p.force > .02;
     const n = this.needles.material.uniforms;
-    n.uForce.value = Math.min(1, burst > 0 ? 1.2 * Math.exp(-burst * 5) : force); n.uReach.value = 78 + 60 * jolt; n.uSize.value = .95;
+    n.uForce.value = Math.min(1, burst > 0 ? 1.2 * Math.exp(-burst * 5) : p.force); n.uReach.value = 78 + 60 * jolt; n.uSize.value = .95;
     this.circles.forEach((c, i) => {
       const open = rush(t, .05 + i * .07, .42 + i * .07);
-      c.visible = alive > 0;
+      c.visible = burst < 0;
       c.scale.setScalar((i ? 35 : 58) * (.3 + .7 * open) * (1 + .06 * jolt - .1 * hush));
-      c.rotation.z = (i ? -1 : 1) * (.5 * t + .9 * open + .16 * broken);
+      c.rotation.z = (i ? -1 : 1) * (.5 * t + .9 * open + .16 * p.turned);
       c.material.opacity = open * (.8 + .2 * jolt) * (.75 + .25 * Math.sin(t * 23 + i));
     });
     this.seals.forEach(({ disc, flash, ring }, i) => {
-      const at = seals[i], age = t - at, show = rush(t, ENDING.mark + i * .06, ENDING.mark + .16 + i * .06), lead = ramp(t, at - STRIKE_OUT, at);
-      const u = disc.material.uniforms;
-      // 문양은 떠오르며 살짝 넘쳤다가 자리 잡고, 제 신수가 노려보는 동안 달아오르며 떤다
-      disc.visible = show > 0 && age < .85;
-      disc.scale.setScalar(SEAL_SIZE * show * (1 + .35 * kick(t, ENDING.mark + .1 + i * .06, .1) + .08 * lead));
-      disc.rotation.z = age < 0 ? .06 * lead * Math.sin(t * 80) : 0;
-      u.uOut.value = age; u.uLead.value = age < 0 ? lead : 1;
+      const { show, pop, lead, out, lit, flash: age } = p.seals[i], u = disc.material.uniforms;
+      // 문양은 떠오르며 살짝 넘쳤다가 자리 잡고, 부딪히기 직전에 달아오르며 떤다
+      disc.visible = show > 0 && out < .85;
+      disc.scale.setScalar(SEAL_SIZE * show * (1 + .35 * pop + .08 * lead));
+      disc.rotation.z = out < 0 ? .06 * lead * Math.sin(t * 80) : 0;
+      u.uOut.value = out; u.uLead.value = out < 0 ? lead : 1; u.uLit.value = lit;
       ring.visible = age >= 0 && age < .42;
       const open = rush(age, 0, .4);
       ring.scale.setScalar(SEAL_SIZE * (.8 + 2.6 * open)); ring.material.opacity = 1 - open;
@@ -320,4 +359,71 @@ export class CastleWard {
       if (o instanceof T.InstancedMesh) o.dispose();
     });
   }
+}
+
+/** 봉인 넷이 차례로 떠오르는 모습. */
+const rise = (t: number, i: number): { show: number; pop: number } => ({ show: rush(t, ENDING.mark + i * .06, ENDING.mark + .16 + i * .06), pop: kick(t, ENDING.mark + .1 + i * .06, .1) });
+const NO_DYE = [-1, -1, -1, -1] as const;
+
+/** 마왕성: 처음 박힐 때 실금이 가고, 봉인이 하나 깨질 때마다 훌쩍 번진다. 깨지기 직전에는 온통 금이고, 한 박자 숨을 죽인다. */
+function demonPose(t: number): WardPose {
+  const { seals, shatter } = ENDING, burst = t - shatter, hush = ramp(t, seals[3] + .08, shatter - .05);
+  return {
+    t, burst, hush, power: 0, boil: 1, dyed: NO_DYE, turned: seals.filter(at => t >= at).length,
+    jolt: Math.max(kick(t, 0, .22), ...seals.map(at => kick(t, at, .11))),
+    crack: .1 * ramp(t, .1, .6) + seals.reduce((sum, at) => sum + .2 * rush(t, at, at + .12), 0) + .5 * ramp(t, seals[3] + .06, shatter),
+    force: burst < 0 ? ramp(t, 0, .1) * (.7 + .08 * Math.sin(t * 31) + .3 * kick(t, 0, .22)) * (1 - .45 * hush) : 0,
+    seals: seals.map((at, i) => ({ ...rise(t, i), lead: ramp(t, at - STRIKE_OUT, at), out: t - at, lit: 1, flash: t - at })),
+  };
+}
+
+/** 인간 성. order: 박자마다 깃드는 신수의 번호(직업 순서), 신수가 없으면 0..3. ratio: 뚫는 데 드는 힘에 견준 힘 */
+export function siegePose(kind: SiegeKind, order: readonly number[], t: number, ratio: number): WardPose {
+  const beats = order.length, joined = kind === 'guardians', broke = kind === 'break', at = broke ? SIEGE.shatter : repelAt(beats), whole = !broke || t < at;
+  const times = BEATS.slice(0, beats), hush = broke ? ramp(t, BEATS[3] + .08, at - .05) : 0;
+  const since = (i: number) => { const k = order.indexOf(i); return k < 0 ? -1 : t - BEATS[k]; };
+  const live = whole && (broke || t < at + .2);
+  return {
+    t, hush, burst: broke ? t - at : -1, turned: times.filter(b => t >= b).length, crack: siegeCrack(kind, beats, t, ratio),
+    jolt: Math.max(kick(t, 0, .22), ...times.map(b => kick(t, b, .11)), broke ? 0 : 1.6 * kick(t, at, .3)),
+    // 튕겨 내는 순간 물보라가 크게 터졌다가 스러진다
+    force: live ? ramp(t, 0, .1) * (.7 + .08 * Math.sin(t * 31) + .3 * kick(t, 0, .22)) * (1 - .45 * hush) + (broke ? 0 : .7 * kick(t, at, .1)) : 0,
+    power: joined ? times.reduce((sum, b) => sum + .8 / beats * rush(t, b, b + .3), 0) + .2 * rush(t, at, at + .2) : broke ? 0 : .55 * kick(t, at, .5),
+    boil: broke ? 1 : 1 - rush(t, at + .04, at + .42),
+    dyed: joined ? [0, 1, 2, 3].map(since) : NO_DYE,
+    seals: [0, 1, 2, 3].map(i => {
+      const age = since(i), lead = age < -STRIKE_OUT || order.indexOf(i) < 0 ? 0 : ramp(age, -STRIKE_OUT, 0);
+      return { ...rise(t, i), lead: age < 0 ? lead : 1 - ramp(age, .1, .5) * .7, out: broke ? age : -1, lit: joined && age >= 0 ? rush(age, 0, .12) : 0, flash: order.indexOf(i) < 0 ? -1 : age };
+    }),
+  };
+}
+
+/**
+ * 들판에서 본 인간 성의 결계: 가까이 가면 옅은 둥근 막이 보이고, 맞으면 맞은 자리에서 물결이 번진다.
+ * 원점은 성 앞 바닥, +z가 집 쪽이다. uFade: 보이는 정도, uHit: 맞은 뒤 흐른 초, uAt: 맞은 쪽(가운데에서 본 방향)
+ */
+export function makeVeil(tone = HOLY_WARD) {
+  const m = fx(new T.SphereGeometry(1, 96, 48, 0, Math.PI * 2, 0, Math.PI * .52), {
+    uFade: { value: 0 }, uHit: { value: 9 }, uAt: { value: TOWARD.clone() }, uLow: { value: rgb(tone.low) }, uHigh: { value: rgb(tone.high) }, uPale: { value: rgb(tone.pale) },
+  }, /* glsl */ `
+void main() {
+  vec3 q = position;
+${VERT_TAIL}`, /* glsl */ `
+uniform float uFade, uHit; uniform vec3 uAt, uLow, uHigh, uPale;
+${HEX}
+void main() {
+  vec3 d = normalize(vP), e1 = vec3(1.,0.,0.), t0 = normalize(vec3(0.,${(STRIKE_HEIGHT / (RADIUS * TALL)).toFixed(4)},1.)), e2 = cross(t0,e1);
+  float m = acos(clamp(dot(d,t0),-1.,1.))*${RADIUS.toFixed(1)};
+  vec4 hex = hexAt(normalize(vec2(dot(d,e1),dot(d,e2))+.00001)*m/${CELL.toFixed(1)});
+  float edge = hexEdge(hex.xy)*${CELL.toFixed(1)}, rim = pow(1.-abs(dot(normalize(vN),normalize(vV))),2.2);
+  float hit = acos(clamp(dot(d,uAt),-1.,1.))*${RADIUS.toFixed(1)}, left = exp(-uHit*2.6);
+  float wave = (exp(-pow((hit-uHit*260.)/16.,2.))+exp(-hit/38.))*left;
+  float drift = .5+.5*sin(d.y*9.-uTime*1.3), line = 1.-smoothstep(.2,.55,edge);
+  vec3 col = mix(mix(uLow,uHigh,rim+.3*drift),uPale,max(line*.7,min(1.,wave)));
+  float alpha = .05+.05*drift+.42*rim+line*(.1+.1*drift+.3*rim)+wave*(.35+.6*line);
+  col = mix(col,uPale,smoothstep(.03,.0,vP.y)*.6);
+  gl_FragColor = vec4(col,min(1.,alpha)*uFade);
+  ${FRAG_TAIL}`, { transparent: true, depthWrite: false });
+  m.position.copy(CENTER); m.scale.set(RADIUS, RADIUS * TALL, RADIUS); m.renderOrder = 7;
+  return m;
 }

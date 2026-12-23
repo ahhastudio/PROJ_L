@@ -98,7 +98,7 @@
 /* 터치 세로에서는 PC와 같은 상단 스킬 아이콘을 쓴다. 가로에서만 엄지 옆 버튼을 남긴다. */
 body:has(.touch-ui.on) .hud-tree-key { display: none; }
 @media (orientation: landscape) {
-  body:has(.touch-ui.on) .hud-tree:not(.hud-mapbtn, .hud-autobtn, .hud-codexbtn) { display: none; }
+  body:has(.touch-ui.on) .hud-tree:not(.hud-mapbtn, .hud-autobtn, .hud-codexbtn, .hud-guardbtn) { display: none; }
 }
 @media (orientation: portrait) {
   .touch-ui .touch-tree { display: none; }
@@ -106,9 +106,9 @@ body:has(.touch-ui.on) .hud-tree-key { display: none; }
 /* 자동 발사 단추: 켜지면 밝은 초록, 꺼지면 흐리게 빗금 */
 .hud-autobtn svg { fill: #9be07a; }
 .hud-codexbtn svg { fill: #ffd668; }
-.hud-autobtn.off { opacity: .55; }
+:is(.hud-autobtn, .hud-guardbtn).off { opacity: .55; }
 .hud-autobtn.off svg { fill: #8a909c; }
-.hud-autobtn.off::after {
+:is(.hud-autobtn, .hud-guardbtn).off::after {
   content: ''; position: absolute; left: 8px; right: 8px; top: 50%; height: 3px; border-radius: 2px;
   background: #ff7062; transform: rotate(-45deg);
 }

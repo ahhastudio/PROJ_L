@@ -27,9 +27,9 @@ function cue(out: Cues, kind: RelicCue['kind'], at: Spot, radius: number, target
   out.push({ type: 'relic', kind, wx: at.wx, wy: at.wy, radius, tx: target?.wx, ty: target?.wy });
 }
 
-// 추가 피해는 다시 유물을 발동시키지 않는다. 관문과 마왕은 본체가 직접 맞혀야 한다.
+// 추가 피해는 다시 유물을 발동시키지 않는다. 관문과 두 성은 본체가 직접 맞혀야 한다.
 function targetable(m: Monster): boolean {
-  return m.alive && !m.queued && !m.blocksRoad && m.type !== 'demonLord';
+  return m.alive && !m.queued && !m.blocksRoad && m.type !== 'demonLord' && m.type !== 'humanCastle';
 }
 function mobile(m: Monster): boolean {
   return targetable(m) && !m.boss && m.type !== 'chest' && m.type !== 'miniboss' &&
