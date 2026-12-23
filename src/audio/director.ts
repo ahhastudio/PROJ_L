@@ -1,5 +1,5 @@
 import { SQUAD_CUT, TRIO_STRIKES } from '../spectacle';
-import { SOLO_SECONDS } from '../beast-phase';
+import { RUSH_GAP } from '../team-rush';
 import type { Attacker, ClassId, RelicDef } from '../sim/types';
 import type { Cue, SoundOutput } from './mixer';
 
@@ -64,8 +64,8 @@ export class SoundDirector {
   }
 
   beasts(seconds: number, members: readonly ClassId[]): void {
-    const group = members.length * SOLO_SECONDS;
-    const shot = seconds >= group + .75 ? members.length + 1 : Math.floor(seconds / SOLO_SECONDS);
+    const group = members.length * RUSH_GAP;
+    const shot = seconds >= group + .45 ? members.length + 1 : Math.floor(seconds / RUSH_GAP);
     if (this.shot === shot) return;
     this.shot = shot;
     if (shot < members.length) this.out.play(calls[members[shot]], .5, 1, shot % 2 ? .28 : -.28);

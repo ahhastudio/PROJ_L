@@ -7,10 +7,10 @@ import { temporaryStorage } from './save/save';
 import type { ClassId } from './sim/types';
 
 export async function playBattle(kind: 'hire' | 'guardian' | 'attack' | 'ending', cast: ClassId[],
-                                 canvas: HTMLCanvasElement, ui: HTMLElement, done: () => void) {
+                                 canvas: HTMLCanvasElement, ui: HTMLElement, done: () => void, guardians = 5) {
   const [assets] = await Promise.all([preloadAssets(), preloadProps()]);
   await Promise.race([assets.background, new Promise(resolve => setTimeout(resolve, 8000))]);
   const touch = matchMedia('(pointer: coarse)').matches;
   const game = new Game(canvas, ui, temporaryStorage(), { touch, shot: false, fullTest: true });
-  game.playPreview(kind, cast, done);
+  game.playPreview(kind, cast, done, guardians);
 }

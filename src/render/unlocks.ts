@@ -3,7 +3,7 @@ import { activeBoard, sample, track, type Board } from '../storyboard/tracks';
 import { tr } from '../i18n';
 import * as T from 'three';
 import { BEASTS, BeastPack } from './beasts';
-import { beastCamera, beastPhase, SOLO_SECONDS } from '../beast-phase';
+import { awakenCamera, awakenPhase, SOLO_SECONDS } from '../beast-phase';
 import type { Party } from './actors';
 import type { Stage } from './scene';
 import type { World } from './world';
@@ -160,7 +160,7 @@ export function showGuardian(pack: BeastPack, cam: T.PerspectiveCamera, cls: Cla
     cam.position.set(Math.sin(angle)*radius, center+.21*radius, z-Math.cos(angle)*radius);
     cam.lookAt(0, center-.14*tan*radius, z);
   } else {
-    const c = beastCamera(seconds, [cls]);
+    const c = awakenCamera(seconds, cls);
     const far = (cls === 'mage' ? 1.32 : 1.48) * Math.max(1, .87 / cam.aspect);
     const swing = -.45 - 1.12 * T.MathUtils.smoothstep(t, .22, duration);
     cam.position.set((c.right * Math.cos(swing) + c.ahead * Math.sin(swing)) * far, c.up * far,
@@ -168,7 +168,7 @@ export function showGuardian(pack: BeastPack, cam: T.PerspectiveCamera, cls: Cla
     cam.lookAt(0, center - .14*tan*Math.hypot(c.right,c.ahead)*far, z);
   }
   cam.updateMatrixWorld(); // 카메라는 별도 배경이 아닌 본 장면에 붙어 있다.
-  pack.update(beastPhase(seconds, 1), t, 0, 0, false);
+  pack.update(awakenPhase(seconds), t, 0, 0, false);
   if (level === 5) {
     frameScene(cam,sample(board.tracks[track('awaken',cam.aspect<1,cls)],1000*t/duration));
   }

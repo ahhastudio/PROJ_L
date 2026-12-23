@@ -325,7 +325,7 @@ function makeUnion(): ProjVisual {
   core.add(beam);
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffd88a, blending: THREE.AdditiveBlending, opacity: 0.3, depthWrite: false, fog: false }));
   halo.scale.setScalar(2.6);
-  const beasts = new BeastPack(), rays = new SpiritRays(CLASS_ORDER);
+  const beasts = new BeastPack().prepareRush(), rays = new SpiritRays(CLASS_ORDER);
   group.add(spin, core, halo, rush, rays.mesh, beasts.group);
   return { cls: 'union', group, height: BODY_HEIGHT, anim: [spin, halo, core, rush], beamTail, beamImpactAge, rays, lastD: 0, lastX: 0, beasts, age: Infinity, bodies: new Map() };
 }
