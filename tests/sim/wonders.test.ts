@@ -59,14 +59,14 @@ describe('랜드마크 달성과 습격 명령', () => {
     expect(computeStats(q, data).relic?.reset).toBe(.08);
   });
 
-  it.each(['dragon', 'bones'] as const)('%s: 연속 공격으로 쓰러진 뒤에는 반격하지 않는다', id => {
+  it('연속 공격으로 쓰러진 뒤에는 반격하지 않는다', () => {
     const p = newProgress();
-    applyRunResult(p, result(id, 'hit'), data);
-    expect(p.foePending).toBe(id);
-    applyRunResult(p, result(id, 'fallen'), data);
-    applyRunResult(p, result(id, 'hit'), data);
+    applyRunResult(p, result('bones', 'hit'), data);
+    expect(p.foePending).toBe('bones');
+    applyRunResult(p, result('bones', 'fallen'), data);
+    applyRunResult(p, result('bones', 'hit'), data);
     expect(p.foePending).toBeNull();
-    expect(p.landmarkEvents?.[id]).toBe('seen');
+    expect(p.landmarkEvents?.bones).toBe('seen');
     expect(landmarkAchievements(p)).toHaveLength(2);
   });
 
@@ -112,13 +112,8 @@ describe('드워프 굴', () => {
   });
 });
 
-describe('잠자는 용', () => {
-  it('깨우기만 하면 쳐들어온다', () => {
-    const p = newProgress();
-    applyRunResult(p, result('dragon', 'hit'), data);
-    expect([p.foePending, raidReady(p), p.wondersDone]).toEqual(['dragon', true, []]);
-  });
-  it('용은 자던 쪽에서 늑대 떼와 온다. 용이 마당에 닿으면 바로 실패', () => {
+describe('우두머리가 이끄는 떼', () => {
+  it('우두머리는 제 쪽에서 떼와 함께 온다. 마당에 닿으면 바로 실패', () => {
     const sim = new RaidSim(data, 0, 5, 'dragon');
     const w = at('dragon');
     expect(Math.sin(sim.bearing - Math.atan2(w.x, w.y))).toBeCloseTo(0, 6);
@@ -128,11 +123,6 @@ describe('잠자는 용', () => {
     boss[0].wx = 1; boss[0].wy = 1;
     sim.step(computeStats(newProgress(), data), 1 / 60);
     expect(sim.outcome).toBe('fail');
-  });
-  it('습격에서 용을 물리쳐도 둥지와 유물은 남는다', () => {
-    const p: Progress = { ...newProgress(), foePending: 'dragon' };
-    applyRaidResult(p, true, 0, ['sword'], data, new Rng(1), 'dragon');
-    expect([p.foePending, p.wondersDone]).toEqual([null, []]);
   });
 });
 

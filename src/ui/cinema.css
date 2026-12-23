@@ -65,6 +65,8 @@ body {
 .still.siege { background-image: url(./cinema/siege.webp); }
 .still.siege_guarded { background-image: url(./cinema/siege-guarded.webp); }
 .still.siege_weak { background-image: url(./cinema/siege-weak.webp); }
+.still.dragon_hunt { background-image: url(./cinema/dragon-hunt.webp); }
+.still.dragon_fire { background-image: url(./cinema/dragon-fire.webp); }
 .team-2 { background-image: url(./cinema/duo.webp); }
 .team-3 { background-image: url(./cinema/trio.webp); }
 .team-4 { background-image: url(./cinema/squad.webp); }

@@ -110,10 +110,11 @@ function cleanCleanup(v: unknown, cap: number): Progress['cleanup'] {
   for (const c of v.classes as unknown[]) {
     if (CLASS_ORDER.includes(c as ClassId) && !classes.includes(c as ClassId)) classes.push(c as ClassId);
   }
+  const burnt = v.burnt === true ? { burnt: true } : undefined;
   if (typeof v.duration === 'number' && Number.isFinite(v.duration)) {
-    return { classes, remaining, duration: Math.min(cap, Math.max(remaining, v.duration)) };
+    return { classes, remaining, duration: Math.min(cap, Math.max(remaining, v.duration)), ...burnt };
   }
-  return { classes, remaining };
+  return { classes, remaining, ...burnt };
 }
 
 /** 직업별 남은 합동 쿨타임: 0..cooldown으로 자르고 없거나 이상하면 0(저장 전체를 버리지 않는다). */
@@ -191,7 +192,8 @@ function parse(raw: string, data: GameData): Progress {
     castleFallen: cleanBool(o.castleFallen),
     landmarkEvents: cleanLandmarkLog(o.landmarkEvents),
     wondersDone: Array.isArray(o.wondersDone) ? data.wonders.map((w) => w.id).filter((id) => (o.wondersDone as unknown[]).includes(id)) : [],
-    foePending: typeof o.foePending === 'string' && o.foePending in data.balance.foes ? (o.foePending as FoeId) : null,
+    foePending: typeof o.foePending === 'string' && o.foePending !== 'dragon' && o.foePending in data.balance.foes ? (o.foePending as FoeId) : null,
+    ...cleanDragon(o, data),
     landmarksDone: cleanLandmarks(o.landmarksDone, data),
     main: CLASS_ORDER.includes(o.main as ClassId) ? (o.main as ClassId) : 'sword',
     cooldowns: cleanCooldowns(o.cooldowns, data.balance.union.cooldown),
@@ -204,6 +206,16 @@ function parse(raw: string, data: GameData): Progress {
     raidLayouts: cleanLayouts(o.raidLayouts),
     regionsCleared: Array.isArray(o.regionsCleared) ? regionsOf(data).map((r) => r.id).filter((id) => (o.regionsCleared as unknown[]).includes(id)) : [],
   };
+}
+
+/** 날아오는 용. 예전 저장에서 습격을 기다리던 용은 이제 막 깨어난 것으로 본다. */
+function cleanDragon(o: Record<string, unknown>, data: GameData): Pick<Progress, 'dragon'> {
+  if (Array.isArray(o.wondersDone) && o.wondersDone.includes('dragon')) return {};
+  if (o.foePending === 'dragon') return { dragon: { t: 0, hp: 1 } };
+  if (!isPlainObject(o.dragon)) return {};
+  const { t, hp } = o.dragon;
+  if (typeof t !== 'number' || typeof hp !== 'number' || !Number.isFinite(t) || !(hp > 0)) return {};
+  return { dragon: { t: Math.max(0, Math.min(data.balance.dragon.seconds, t)), hp: Math.min(1, hp) } };
 }
 
 /** 맵마다의 습격 배치: 아는 영웅·물건 복사본의 유한한 [x, d] 또는 [x, d, 방위]만 남긴다. 예전의 자리 번호 배치(raidLayout)는 버린다. */

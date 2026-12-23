@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { bakedProp } from './prop-assets';
 import { addOutline, toonMaterial } from './toon';
 
+const SOOT = new THREE.Color(0x4a3c3e);
 const debris = [
   ['yardSpill', 0.31, 1.4],
   ['yardRubble', 0.66, 0.74],
@@ -59,6 +60,8 @@ export class YardRepairs {
   private readonly stars = sparkles();
   private readonly point = new THREE.Object3D();
   private progress = 1;
+  private sooty = 0;
+  private readonly black = new THREE.Color();
   private shine = 0;
 
   constructor(private readonly intact: THREE.Group) {
@@ -78,6 +81,9 @@ export class YardRepairs {
       for (const part of this.home.root.children) (part as THREE.Mesh<THREE.BufferGeometry, THREE.Material>).material.dispose();
     }
     this.home = next;
+    const k = this.sooty;
+    this.sooty = 0;
+    this.soot(k);
     if (next) this.cottage.add(next.root);
     this.showStage();
     return true;
@@ -100,13 +106,23 @@ export class YardRepairs {
     roof.scale.y = wrecked ? .88 : 1;
   }
 
-  update(remaining: number, duration: number, dt: number): void {
+  /** 그을음: 태운 집은 까맣고, 무너진 집을 치우는 동안 조금씩 벗겨진다. */
+  private soot(k: number): void {
+    if (k === this.sooty) return;
+    this.sooty = k;
+    this.black.setHex(0xffffff).lerp(SOOT, k);
+    const parts = this.home ? this.home.root.children : [this.wreck, this.patch];
+    for (const part of parts) if (part) ((part as THREE.Mesh).material as THREE.MeshToonMaterial).color.copy(this.black);
+  }
+
+  update(remaining: number, duration: number, dt: number, burnt = false): void {
     const p = remaining > 0 ? Math.max(0, 1 - remaining / Math.max(remaining, duration)) : 1;
     if (p === 1 && this.progress === 1 && !this.ground.visible) return;
     const finished = this.progress < 1 && p === 1;
     if (finished || (this.progress < 0.46 && p >= 0.46)) this.shine = 0.85;
     if (p < this.progress) this.shine = 0;
     this.progress = p;
+    this.soot(burnt ? 1 - .75 * THREE.MathUtils.smoothstep(p, .05, .46) - .25 * THREE.MathUtils.smoothstep(p, .46, .8) : 0);
     this.showStage();
     this.shine = Math.max(0, this.shine - dt);
     this.ground.visible = p < 1 || this.shine > 0;

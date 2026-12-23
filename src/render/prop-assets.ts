@@ -11,6 +11,14 @@ export function bakedProp(name: string): THREE.BufferGeometry | undefined {
   return baked.get(name);
 }
 
+let dragon: THREE.Object3D | undefined;
+/** 뼈대에 묶인 용(tools/sculpt-dragon.py). 아직 못 받았으면 undefined. 쓰는 쪽이 복제한다. */
+export function bakedDragon(): THREE.Object3D | undefined { return dragon; }
+
+async function preloadDragon(load: Load): Promise<void> {
+  try { dragon = (await load(assetDir() + 'dragon.glb')).scene; } catch (err) { console.warn('용을 불러오지 못해 기본 모양을 씁니다', err); }
+}
+
 /** 게임의 소품 형상으로: 위치·법선·꼭짓점 색(rgb 실수)만 남긴다. */
 export function propGeometry(src: THREE.BufferGeometry): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -39,7 +47,8 @@ export function preloadBeasts(url = assetDir() + 'beasts.glb'): Promise<void> {
 export async function preloadProps(load?: Load): Promise<void> {
   if (baked.size > 0) return;
   const dir = assetDir();
-  await Promise.all(['props.glb', 'beasts.glb', 'mobs.glb', 'repairs.glb'].map((f) => loadFile(dir + f, load ?? ((u) => new GLTFLoader().loadAsync(u)))));
+  await Promise.all([...['props.glb', 'beasts.glb', 'mobs.glb', 'repairs.glb'].map((f) => loadFile(dir + f, load ?? ((u) => new GLTFLoader().loadAsync(u)))),
+    preloadDragon(load ?? (u => new GLTFLoader().loadAsync(u)))]);
   // 용사와 같은 그림체로 새로 빚은 것(tools/bake-lumpy.py)이 같은 이름의 앞선 것을 갈음한다
   await loadFile(`${dir}lumpy.glb`, load ?? ((u) => new GLTFLoader().loadAsync(u)));
 }

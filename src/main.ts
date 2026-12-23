@@ -13,7 +13,9 @@
 // ?shot=1(스크린샷 도구)일 때만 window.__shotFreeze로 프레임 루프를 멈출 수 있다.
 import { FLOOD_MAPS, floodSetup } from './sim/flood';
 import type { WonderId } from './sim/types';
+import { ASLEEP, CRUISE, DragonModel, WINGSPAN, type DragonPose } from './render/dragon-model';
 import { WONDERS } from './render/wonders';
+import { dragonAt } from './sim/dragon';
 import './ui/ink.css';
 import './ui/journal.css';
 import './ui/battle.css';
@@ -108,15 +110,51 @@ function yardScene(spot: Spot, zoom: number, seed = FIELD_SEED): SceneSetup {
 function wonderScene(id: WonderId, dist: number, wake = -1): SceneSetup {
   return ({ stage, world, rig }) => {
     const w = WONDERS.find((k) => k.id === id)!;
-    if (wake >= 0) world.wonders.play(id, 'hit', wake);
+    if (wake >= 0 && id !== 'dragon') world.wonders.play(id, 'hit', wake);
+    let t = 0;
     const R = Math.hypot(w.x, w.y), k = dist > 0 ? (R - dist) / R : 0.004;
     const x = w.x * k, y = w.y * k, view = fieldView(stage, world);
     const eye = new THREE.Vector3(0, dist > 0 ? (id === 'dragon' ? 320 : 45) : 8, 0), look = new THREE.Vector3(w.x / R, 0, -w.y / R).multiplyScalar(dist || 900).setY(dist > 0 ? dist * (id === 'dragon' ? 0.26 : 0.18) : 60);
     return (dt) => {
+      // 용은 .5초 뒤에 깨고, 3.4초 뒤에 날아오르고, 7초 뒤에 떨어진다
+      t += dt;
+      if (wake >= 0 && id === 'dragon') {
+        if (t > .5) world.wonders.play(id, t > 7 ? 'fallen' : 'hit', t > 7 ? (t - 7) / 2.8 : (t - .5) / 2.8);
+        if (t > 3.4 && t < 7) world.wonders.dragon.fly(dragonAt({ t: t - 2.4 }, GAME_DATA));
+      }
       rig.setStatic(eye, look, x, y);
       rig.snap();
       view.update(x, y, dt);
     };
+  };
+}
+
+/** 날아다니는 용의 자세: 순항 → 내리꽂기 → 제자리 → 숨 들이켜기 → 불 뿜기 → 맞았을 때, 2초씩. yaw: 보는 쪽 */
+function dragonPoses(yaw: number, close = false): SceneSetup {
+  return ({ stage, world, rig }) => {
+    const model = new DragonModel(), view = fieldView(stage, world), eye = new THREE.Vector3(Math.sin(yaw) * 44, 18, Math.cos(yaw) * 44), look = new THREE.Vector3(0, 22, 0);
+    if (close) { eye.set(Math.sin(yaw) * 17, 32, 9 + Math.cos(yaw) * 17); look.set(0, 29, 9); }
+    const poses: Partial<DragonPose>[] = [{}, { rear: -1, jaw: .5, power: .4 }, { upright: 1, nod: .3 }, { upright: 1, rear: 1, jaw: .3, glow: .6 }, { upright: .8, rear: -.8, nod: .35, jaw: 1, glow: 1 }, { eyes: 'wince', jaw: .8, upright: .5, rear: .6 }];
+    stage.place(model.group, 600, 0, 22); stage.origin.add(model.group);
+    model.group.scale.setScalar(26 / WINGSPAN);
+    let t = 0;
+    return dt => {
+      t += dt;
+      model.pose({ ...CRUISE, beat: t * 1.1, t, ...poses[Math.floor(t / 2) % poses.length] });
+      rig.setStatic(eye, look, 600, 0); rig.snap();
+      view.update(600, 0, dt);
+    };
+  };
+}
+
+/** 웅크려 자는 용. yaw: 보는 쪽 */
+function dragonSleeps(yaw: number, high = 16): SceneSetup {
+  return ({ stage, world, rig }) => {
+    const model = new DragonModel(), view = fieldView(stage, world), eye = new THREE.Vector3(Math.sin(yaw) * 34, high, Math.cos(yaw) * 34), look = new THREE.Vector3(0, 3, 0);
+    stage.place(model.group, 600, 0, 3.9); stage.origin.add(model.group);
+    model.group.scale.setScalar(7);
+    let t = 0;
+    return dt => { t += dt; model.pose({ ...CRUISE, ...ASLEEP, t }); rig.setStatic(eye, look, 600, 0); rig.snap(); view.update(600, 0, dt); };
   };
 }
 
@@ -589,6 +627,13 @@ const SCENES: Record<string, SceneSetup> = {
   'wonder-dragon-far': wonderScene('dragon', 0),
   'wonder-bones': wonderScene('bones', 900),
   'wonder-bones-far': wonderScene('bones', 0),
+  'dragon-front': dragonPoses(.5),
+  'dragon-side': dragonPoses(1.5),
+  'dragon-back': dragonPoses(2.7),
+  'dragon-face': dragonPoses(.75, true),
+  'dragon-sleep': dragonSleeps(0),
+  'dragon-sleep-side': dragonSleeps(1.57),
+  'dragon-sleep-top': dragonSleeps(-1.2, 40),
   'west-meadow': followScene(640, 270),
   sanctuary: sanctuaryScene,
   ward: followScene(1465, 0, wardEffects()),
