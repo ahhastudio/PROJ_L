@@ -350,7 +350,7 @@ export interface Monster {
   visitor?: true;
   /** 깨어나 날아오는 용: 짧게 쏜 공격과 자동 발사도 맞는다(자는 용은 풀차지와 합동기만 깨운다) */
   awake?: true;
-  /** 이번 공격으로는 체력이 이 아래로 내려가지 않는다(용). 닿았으면 다치지 않아도 struck */
+  /** 이번 공격으로는 체력이 이 아래로 내려가지 않는다(용, 거인의 뼈). 닿았으면 다치지 않아도 struck */
   floor?: number;
   struck?: true;
   worldId?: number;
@@ -431,11 +431,16 @@ export interface Launch {
   auto?: boolean; ox: number; oy: number; bearing: number; chargeRatio: number; pitch: number; boost?: number; shotNo?: number;
   /** 위를 겨누고 쏘아 천장을 넘어 하늘로 올라간다: 기울기(수평 1m당 m)와, 하늘에서 터지는 수평 거리(m) */
   sky?: { slope: number; end: number; /** 날아오는 용을 쫓는다 */ prey?: true };
+  /** 거인의 고양이가 쫓아간다 */
+  cat?: true;
 }
 /** t: 깨어난 뒤 흐른 초, hp: 남은 체력의 몫 0..1 */
 export interface DragonFlight { t: number; hp: number }
-export interface RunResult { /** 이번 판에 깎은 용의 체력(전체의 몫) */ dragonLoss?: number; distance: number; /** 쏜 방위(라디안) */ bearing?: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; /** 그중 일반 몬스터가 아닌 대상의 골드 */ specialGold?: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 인간 성의 결계가 막아 낸 까닭 */ ward?: WardHold; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
+export interface RunResult { /** 거인의 고양이가 쫓아간 판 */ chased?: true; /** 이번 판에 깎은 용의 체력(전체의 몫) */ dragonLoss?: number; distance: number; /** 쏜 방위(라디안) */ bearing?: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; /** 그중 일반 몬스터가 아닌 대상의 골드 */ specialGold?: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 인간 성의 결계가 막아 낸 까닭 */ ward?: WardHold; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
 export interface Progress {
+  cat?: import('./cat-skins').CatHome;
+  /** 깨어나 마당에 와 있는 거인의 고양이(자고 있거나 선물을 주고 갔으면 없음) */
+  giantCat?: import('./giant-cat').GiantCat;
   population?: import('./population').PopulationSave;
   version: 1; gold: number; levels: Record<string, number>; bestDistance: number; runs: number;
   /** 한 판에 번 가장 많은 골드(드워프 왕의 황금망치) */

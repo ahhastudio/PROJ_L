@@ -1,4 +1,5 @@
 import { GAME_DATA } from './data';
+import { CAT_CHASES } from './giant-cat';
 import { recordLandmarks } from './landmark-events';
 import { applyRegionClears, regionsOf } from './regions';
 import type { Rng } from './rng';
@@ -87,14 +88,16 @@ export function applyRunResult(
   if (r.castle && !p.castleFallen) p.foePending = r.castle === 'fallen' ? 'allKnights' : 'knights';
   const w = r.wonders ?? {};
   if (w.tree === 'fallen') p.cooldowns = { sword: 0, archer: 0, mage: 0, priest: 0 };    // 세계수의 열매
-  for (const id of ['dwarf', 'dragon', 'bones'] as const) {
-    if (p.wondersDone.includes(id)) continue;
-    if (w[id] === 'fallen') {
-      finishWonder(p, id);
-      if (id === 'dragon') delete p.dragon;
-      if (p.foePending === id) p.foePending = null;
-    } else if (w[id] === 'hit' && id === 'bones') p.foePending = id;
+  for (const id of ['dwarf', 'dragon'] as const) {
+    if (p.wondersDone.includes(id) || w[id] !== 'fallen') continue;
+    finishWonder(p, id);
+    if (id === 'dragon') delete p.dragon;
   }
+  // 뼈를 맞히면 고양이가 깨어 따라온다. 실컷 쫓아다니고 나면 거인의 대검을 물어다 준다
+  if (p.giantCat && r.chased && ++p.giantCat.chases >= CAT_CHASES) {
+    delete p.giantCat;
+    finishWonder(p, 'bones');
+  } else if (w.bones && !p.wondersDone.includes('bones')) p.giantCat ??= { chases: 0 };
   // 한 번에 못 잡은 용은 깨어나 집으로 날아온다. 오는 동안 맞은 상처는 쌓인다
   if (w.dragon === 'hit' && !p.wondersDone.includes('dragon')) {
     p.dragon = { t: p.dragon?.t ?? 0, hp: Math.max(.01, (p.dragon?.hp ?? 1) - (r.dragonLoss ?? 0)) };

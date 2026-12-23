@@ -1,4 +1,20 @@
 {
+  "Finish one shot with your cat": "Seit dem Einzug der Katze einen Schuss abschließen",
+  "Ginger Tabby": "Rote Tigerkatze",
+  "Siamese": "Siamkatze",
+  "Scottish Fold": "Scottish Fold",
+  "American Shorthair": "Amerikanisch Kurzhaar",
+  "Russian Blue": "Russisch Blau",
+  "British Shorthair": "Britisch Kurzhaar",
+  "Calico": "Glückskatze",
+  "Tuxedo": "Smokingkatze",
+  "Snow White": "Schneeweiß",
+  "Bengal": "Bengalkatze",
+  "Cat styles": "Katzenstile",
+  "Pet the cat": "Katze streicheln",
+  "Finish {0} shots with your cat": "Seit dem Einzug der Katze {0} Schüsse abschließen",
+  "A cat moved in! Visit your front door to see cat styles.": "Eine Katze ist eingezogen! An der Haustür kannst du ihr Aussehen ändern.",
+  "Cat style unlocked · {0}": "Katzenstil freigeschaltet · {0}",
   "Field visuals": "Feldeffekte",
   "Twin crescent": "Doppelsichel",
   "Shattering rift": "Splitternder Riss",
@@ -823,5 +839,6 @@
   "RAID IN {0}": "ÜBERFALL IN {0}",
   "RAID INCOMING!": "DER ÜBERFALL KOMMT!",
   "CLEANING UP": "AUFRÄUMEN",
-  "Next raid": "Nächster Überfall"
+  "Next raid": "Nächster Überfall",
+  "A giant cat followed you home! Full-charge shots make it chase.": "Eine Riesenkatze ist dir nach Hause gefolgt! Sie jagt voll aufgeladenen Schüssen nach."
 }

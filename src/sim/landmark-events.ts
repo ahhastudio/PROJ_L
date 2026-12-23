@@ -32,7 +32,7 @@ export function landmarkAchievements(p: Progress): string[] {
   if (log?.kingdom || p.castleFallen || p.foePending === 'knights' || p.foePending === 'allKnights') ids.push('ACH_ROYAL_RETALIATION');
   if (log?.dragon || p.wondersDone.includes('dragon') || p.dragon) ids.push('ACH_WAKE_DRAGON');
   if (log?.tree || p.wondersDone.includes('tree')) ids.push('ACH_WORLD_TREE');
-  if (log?.bones || p.wondersDone.includes('bones') || p.foePending === 'bones') ids.push('ACH_WAKE_GIANT');
+  if (log?.bones || p.wondersDone.includes('bones') || p.giantCat) ids.push('ACH_WAKE_GIANT');
   if (p.castleFallen) ids.push('ACH_CASTLE_FALL');
   if (p.wondersDone.includes('dragon')) ids.push('ACH_DRAGON_SLAIN');
   if (p.wondersDone.includes('bones')) ids.push('ACH_GIANT_FALL');

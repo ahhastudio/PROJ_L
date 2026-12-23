@@ -1,4 +1,20 @@
 {
+  "Finish one shot with your cat": "猫咪入住后完成1次发射",
+  "Ginger Tabby": "橘猫",
+  "Siamese": "暹罗猫",
+  "Scottish Fold": "苏格兰折耳猫",
+  "American Shorthair": "美国短毛猫",
+  "Russian Blue": "俄罗斯蓝猫",
+  "British Shorthair": "英国短毛猫",
+  "Calico": "三花猫",
+  "Tuxedo": "奶牛猫",
+  "Snow White": "雪白猫",
+  "Bengal": "孟加拉豹猫",
+  "Cat styles": "猫咪外观",
+  "Pet the cat": "摸摸猫咪",
+  "Finish {0} shots with your cat": "猫咪入住后完成{0}次发射",
+  "A cat moved in! Visit your front door to see cat styles.": "猫咪住进来了！到家门口看看猫咪外观吧。",
+  "Cat style unlocked · {0}": "解锁猫咪外观 · {0}",
   "Field visuals": "野外特效",
   "Twin crescent": "双重新月",
   "Shattering rift": "碎裂的空间",
@@ -823,5 +839,6 @@
   "RAID IN {0}": "{0} 后来袭",
   "RAID INCOMING!": "敌人来袭！",
   "CLEANING UP": "清理中",
-  "Next raid": "下一次袭击"
+  "Next raid": "下一次袭击",
+  "A giant cat followed you home! Full-charge shots make it chase.": "一只巨猫跟你回家了！蓄满力攻击，它就会去追。"
 }

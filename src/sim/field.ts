@@ -1,5 +1,6 @@
 // 360도 들판: 집이 원점, wx = 동쪽, wy = 북쪽(m). 방위는 라디안, 0 = 정북, 시계 방향.
 import { airborne, asleep } from './dragon';
+import { napping } from './giant-cat';
 import type { Population } from './population';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
@@ -254,9 +255,10 @@ export function corridorMonsters(
   // 인간 성은 가까이 있어도 마왕만큼 단단하다
   const castle = makeMonster('castle', 'humanCastle', 0, -keep,
     monsterHp('humanCastle', lordAt, data), monsterGold('humanCastle', data), data);
-  const wonders = data.wonders.filter((w) => !progress.wondersDone.includes(w.id)).map((w) => {
+  const wonders = data.wonders.filter((w) => !progress.wondersDone.includes(w.id) && !(w.id === 'bones' && progress.giantCat)).map((w) => {
     const r = Math.hypot(w.x, w.y);
     const m = makeMonster(`${WONDER_PREFIX}${w.id}`, w.type, w.x, w.y, monsterHp(w.type, r, data), monsterGold(w.type, data), data);
+    if (w.id === 'bones') return napping(m);
     return w.id !== 'dragon' ? m : progress.dragon ? airborne(m, progress.dragon, data) : asleep(m, data);
   });
   const specials = [...(progress.demonLordDefeated ? [] : [lord]), ...(progress.castleFallen ? [] : [castle]), ...wonders, ...data.landmarks.filter((l) => !progress.landmarksDone.includes(l.id)).map((l) => landmarkMonster(l, data))];
