@@ -45,7 +45,8 @@ export class LordDust {
       g.setAttribute('dustAt', new T.BufferAttribute(order, 1));
       this.erode(o.material as T.Material);
     }
-    const kept = meshes.filter(o => !stays.test((o.material as T.Material).name)), areas = kept.map(o => area(o.geometry)), whole = areas.reduce((a, b) => a + b, 0);
+    body.updateWorldMatrix(true, true);
+    const kept = meshes.filter(o => !stays.test((o.material as T.Material).name)), areas = kept.map(o => area(o.geometry) * o.getWorldScale(new T.Vector3()).x ** 2), whole = areas.reduce((a, b) => a + b, 0);
     kept.forEach((o, i) => {
       const f = this.scatter(o, Math.ceil(count * areas[i] / whole), face, i, turn, size);
       o.parent!.add(f); this.flakes.push(f);

@@ -258,7 +258,7 @@ export class ThroneHall {
           vec2 q = vHall.xy-vec2(0.,${HOLE_Y.toFixed(1)});
           float a = atan(q.y,q.x), edge = length(q)-uHole*(1.+.09*sin(7.*a+1.)+.06*cos(17.*a)+.035*sin(41.*a))-.12*max(0.,vHall.z+24.);
           if (edge < 0.) discard;
-          heat = (1.-smoothstep(0.,2.6,edge))*(1.-.62*uDawn);
+          heat = 1.-smoothstep(0.,mix(2.6,.55,uDawn),edge);
         }
         ${outline ? '' : `
         vec3 n = normalize(cross(dFdx(vHall),dFdy(vHall)));

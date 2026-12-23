@@ -67,6 +67,8 @@ void main() {
     if (off < thick && w > .1) col = off < thick*.35 ? vec3(1.) : uDyes[i];
   }
   if (w > .3 && fine < .22) col = uWarm;
+  // 성에 가려 틈과 성문 구멍으로만 보이는 밑동은 한결같이 희게 빛난다
+  if (vP.y < .062 && uFade < .6) col = uHot;
   gl_FragColor = vec4(col,1.);
   ${FRAG_TAIL}`);
 }
@@ -231,7 +233,7 @@ export class CastleScene {
       return [Math.sin(a) * r, 440 + 46 * rnd(i, 2) + 30 * ringK + 60 * open, -150 + Math.cos(a) * r * .8, (26 + 50 * rnd(i, 3)) * (1 - .3 * open), .62 + .17 * open + .05 * rnd(i, 4), .7 * (1 - open) * (1 - ringK)];
     });
     // 무너지는 성의 발치에서 먼지가 굴러 나온다
-    const down = t - E.fall;
+    const down = t - E.fall, away = ramp(t, E.home - 1.45, E.home - .4);
     this.dust.lumps.mesh.visible = down > 0;
     if (down > 0) this.dust.each(i => {
       const late = 1.9 * rnd(i, 5) ** 1.4, age = down - late, x = (rnd(i, 6) - .5) * 300, front = rnd(i, 7);
@@ -239,7 +241,8 @@ export class CastleScene {
       const grow = 1 - Math.exp(-age * 1.8), a = (rnd(i, 8) - .5) * 2.6, tall = rnd(i, 9) ** 2;
       const z = mix(-150, 48, front) + (24 + 84 * front) * grow * (1 - .7 * tall), rise = (5 + 118 * tall * (1 - .55 * front)) * grow;
       // 처음엔 뭉게뭉게 부풀고, 새벽바람에 헤진다
-      return [x + Math.sin(a) * 74 * grow, rise, z, (7 + 21 * rnd(i, 10)) * (.25 + .75 * grow), .64 + .34 * clamp01(age / (1.9 + 1.1 * rnd(i, 11))) ** 1.6, 0];
+      const gone = clamp01(away * 1.7 - .7 * rnd(i, 12));
+      return [x + Math.sin(a) * 74 * grow + 90 * gone * gone, rise + 34 * gone * gone, z, (7 + 21 * rnd(i, 10)) * (.25 + .75 * grow) * (1 - gone), .64 + .34 * clamp01(age / (1.9 + 1.1 * rnd(i, 11))) ** 1.6, 0];
     });
     const rumble = this.shake * (1.4 * kick(t, E.sky, .3) + 1.1 * Math.sin(Math.PI * k));
     fly(cam, FALL, t, [rumble * tremor(t, 11), rumble * tremor(t, 17)]);
