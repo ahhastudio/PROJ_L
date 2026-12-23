@@ -519,7 +519,7 @@ export class Game {
     }
     syncJournal(this.progress, this.data);
     this.fog = loadFog(this.progress.fog, this.data);
-    this.buffBox = new BuffBox(this.data.balance.buffBox);
+    this.buffBox = new BuffBox(this.data.balance.buffBox, Math.random);
     this.frenzy = new Frenzy(this.data.balance.buffBox);
     this.stats = computeStats(this.progress, this.data);
     this.unlocked = unlockedClasses(this.progress, this.data);

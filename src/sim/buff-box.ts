@@ -1,9 +1,9 @@
 // 버프 상자: 베개 낙하산을 타고 집 근처로 날아온다. 공중에서 맞히면 큰 버프, 땅에서 열면 작은 버프가
 // 파티 전체에 걸린다. 한 번에 하나만 뜨고 열 때까지 사라지지 않는다. 플레이어의 공격만 상자를 연다.
-import type { Vec3 } from '../yard-frame';
 import { CLASS_ORDER, type Boost, type BuffBoxRules, type PartyStats, type Projectile } from './types';
 
 export type BoxHit = 'sky' | 'ground';
+interface Vec3 { x: number; y: number; z: number }
 
 /** 상자가 흔들리는 폭(m)과 빠르기(rad/s). 내려앉을 때 잦아든다. */
 const SWAY = 5, SWAY_RATE = 1.5;
@@ -20,7 +20,7 @@ export class BuffBox {
   private wait: number;
   private toX = 0; private toY = 0; private fromX = 0; private fromY = 0;
 
-  constructor(private readonly rules: BuffBoxRules, private readonly rng: () => number = Math.random) {
+  constructor(private readonly rules: BuffBoxRules, private readonly rng: () => number) {
     this.wait = rules.first;
   }
 
