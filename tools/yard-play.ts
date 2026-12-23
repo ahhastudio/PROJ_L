@@ -7,6 +7,7 @@
 // 정책 없이 같은 결과가 나와야 한다(tools/yard-replay-check.ts).
 import { GameFlow, FixedStepper, RaidClock, AUTO_FIRE_RATIO } from '../src/game-flow';
 import { Blessings, raidBlessing } from '../src/sim/blessing';
+import { BuffBox, Frenzy, type BoxHit } from '../src/sim/buff-box';
 import { CompanionSim } from '../src/sim/companions';
 import { FLOOD_HZ } from '../src/sim/flood';
 import { ownedInstances } from '../src/sim/instances';
@@ -83,6 +84,8 @@ export interface PlayOptions {
   priority?: boolean;
   /** 목표 지향: 동료 고용과 신수 노드 첫 레벨도 살 수 있으면 먼저 산다. */
   goals?: boolean;
+  /** 버프 상자를 올 때마다 이렇게 연다(공중: 날아온 지 6초, 땅: 내려앉은 지 2초). 없으면 상자를 건드리지 않는다. */
+  buffBox?: BoxHit;
   /** 프레임마다 부른다(실험용 개입). */
   onFrame?: (play: YardPlay) => void;
 }
@@ -96,6 +99,10 @@ export class YardPlay {
   readonly flow: GameFlow;
   readonly companions: CompanionSim;
   private readonly blessings = new Blessings();
+  private readonly box: BuffBox;
+  private readonly frenzy: Frenzy;
+  private boxAge = 0;
+  boxes = 0;
   readonly pick = new UnionPick();
   stats: PartyStats;
   aim = 0;
@@ -138,6 +145,9 @@ export class YardPlay {
     this.companionRng = new Rng(seed ^ 0x2c0f);
     this.flow = new GameFlow(data.balance, new Rng(seed ^ 0x51f7));
     this.companions = new CompanionSim(data);
+    const boxRng = new Rng(977);
+    this.box = new BuffBox(data.balance.buffBox, () => boxRng.next());
+    this.frenzy = new Frenzy(data.balance.buffBox);
     this.stats = computeStats(this.p, data);
     this.dt = opts.frame ?? 0.25;
   }
@@ -206,7 +216,7 @@ export class YardPlay {
 
   private refresh(): void {
     const before = this.stats;
-    this.stats = this.blessings.apply(computeStats(this.p, this.data));
+    this.stats = this.frenzy.apply(this.blessings.apply(computeStats(this.p, this.data)));
     this.pick.sync(this.p, this.stats);
     const s = this.stats;
     if (s.autoFire && !before.autoFire) this.mark('autoFireUnlock');
@@ -278,7 +288,7 @@ export class YardPlay {
 
   /** 추적하는 판(풀차지·합동기): 본편 startRun → runFrame → endRun. 그동안 마당 세계와 동료는 멈춘다. */
   private trackedRun(launch: Launch): void {
-    this.stats = this.blessings.apply(computeStats(this.p, this.data));
+    this.stats = this.frenzy.apply(this.blessings.apply(computeStats(this.p, this.data)));
     const members = this.pick.take(this.p, this.stats, this.data);
     if (members.length) { this.p.unionSeen = true; this.inputs.unionShots++; this.mark('firstUnion'); }
     const locked = !this.p.demonLordDefeated && fourAwake(this.stats, members) ? castleAim(launch, this.data.zones.demonLordAt) : null;
@@ -312,6 +322,7 @@ export class YardPlay {
     if (clock === 'yard' || clock === 'run') {
       tickRaid(this.p, dt, this.data);
       if (this.blessings.step(dt)) this.refresh();
+      if (this.frenzy.step(dt)) this.refresh();
     }
     tickCooldowns(this.p, dt);
     this.flyingFrame(dt);
@@ -329,6 +340,14 @@ export class YardPlay {
     if (this.incomeClock < 60) return;
     this.incomeClock -= 60;
     this.earn('relicIncome', Math.floor(k * best));
+  }
+
+  private boxFrame(dt: number, how: BoxHit): void {
+    this.boxAge = this.box.step(dt, this.aim) ? 0 : this.boxAge + dt;
+    if (this.box.state !== (how === 'sky' ? 'flying' : 'landed') || this.boxAge < (how === 'sky' ? 6 : 2)) return;
+    this.frenzy.start(this.box.open()!);
+    this.boxes++;
+    this.refresh();
   }
 
   /** 마당 한 프레임(본편 yardFrame). 입력은 이 프레임에 들어온 것들. */
@@ -356,6 +375,7 @@ export class YardPlay {
         this.mark('firstCompanionShot');
       }
     }
+    if (this.opts.buffBox) this.boxFrame(dt, this.opts.buffBox);
     this.world.step(dt, this.p.demonLordDefeated);
     this.visitors.step(dt, HERO_X, HERO_Y, this.aim, this.holding, this.companions.loafing);
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
