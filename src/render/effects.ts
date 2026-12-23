@@ -26,7 +26,7 @@ import { SoloFinish, finishSize } from './solo-finish';
 import { frameGateApproach } from './castle-breach';
 import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE, SQUAD_RATE, TEAM_RATE } from '../beast-phase';
 import { SEED, shotGrowth, zealOf, type ShotGrowth } from '../shot-growth';
-import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, slashWave, flysSlanted, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, slashWave, flysSlanted, waveTilt, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import type { FlingKind } from '../fling';
@@ -572,6 +572,9 @@ export class Effects {
     }
   }
 
+  /** 따라가는 기술을 물리 틱 사이에도 이어 그리는 거리(m). 그리는 자리에만 쓰고 판정에는 쓰지 않는다. */
+  ahead = 0;
+
   /** 마당의 미리보기는 소품을 부수지 않는다. 추적 중에만 수평 비행 높이를 보정한다. */
   sync(projectiles: Projectile[], mode: 'normal' | 'yard' | 'follow' | 'raid' = 'normal'): void {
     const showOnly = mode === 'yard', raid = mode === 'raid';
@@ -643,6 +646,7 @@ export class Effects {
         }
       }
       // 멀리서 쫓는 동안 작은 기술(화살·불덩이)은 커 보이게
+      const drawn = this.tracking && this.ahead > 0 ? (p.endReason ? Math.max(p.d, Math.min(p.endD, p.d + this.ahead)) : p.d + this.ahead) : p.d;
       const energy = flightEnergy(v, showOnly ? 1 : this.life(p), this.clock);
       const glow = 0.18 + 0.82 * energy;
       const might = p.cls === 'union' || showOnly ? 1 : this.might[p.cls];
@@ -669,8 +673,9 @@ export class Effects {
       // 카메라가 아직 무기 바로 뒤에 있을 때 최대 크기의 광원이 렌즈를 덮지 않도록 한다.
       if (this.tracking && (p.cls === 'sword' || p.cls === 'mage' || p.cls === 'archer')) {
         // 화살은 첫 프레임에 이미 멀리 가 있으므로 활에서 떠난 거리로 잰다
-        const spread = THREE.MathUtils.smoothstep(p.cls === 'archer' ? p.d - (v.from ?? 0) : p.d, 0, 10 * view);
-        v.group.scale.multiplyScalar(p.cls === 'archer' ? .4 + .6 * spread : .14 + .86 * spread);
+        // 작을 때는 곧바로 제 크기가 되고, 크게 자랄수록 멀어지며 천천히 펼쳐진다
+        const zeal = this.zeal(p.cls), spread = THREE.MathUtils.smoothstep(p.cls === 'archer' ? drawn - (v.from ?? 0) : drawn, 0, THREE.MathUtils.lerp(8, p.cls === 'sword' ? 24 : 18, zeal) * view);
+        v.group.scale.multiplyScalar(THREE.MathUtils.lerp(THREE.MathUtils.lerp(.4, .14, zeal), 1, spread));
       } else if (p.cls === 'sword' && flysSlanted(mode, this.tracking)) {
         slashWave(v, p.d - (v.from ?? 0));
       }
@@ -691,16 +696,16 @@ export class Effects {
       // 검기는 넓은 몸 자체가 잔상을 끌고 가므로 꼬리를 달지 않는다(넓은 띠가 흰 판처럼 보인다)
       v.streak!.visible = this.tier >= 1 && p.cls === 'union' && !v.body && stretch > 0.5;
       v.streak!.scale.set(v.cls === 'union' && !v.body ? SQUAD_BEAM_WIDTH : 1, 1, stretch);
-      const w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
-      const h = projectileHeight(p, p.d);
+      const w = toWorld(drawn, p.x, p.ox, p.oy, p.bearing);
+      const h = projectileHeight(p, drawn);
       if (!showOnly && p.visualId === undefined && (p.d !== v.lastD || p.x !== v.lastX)) this.breakSegment(p, v.lastD, v.lastX);
       // 시각 보정만 본체·잔광·바닥광에 공유한다. 조준 탄도와 피격·지형 판정에는 쓰지 않는다.
-      const lift = mode === 'follow' && p.slope === 0 ? flightLift(v, p.d, view) : 0;
+      const lift = mode === 'follow' && p.slope === 0 ? flightLift(v, drawn, view) : 0;
       this.trailLift = h - p.h0 + lift;
       let ox = 0, oy = 0, oh = 0;
       const off = this.launchOffsets.get(visualId);
       if (off) {
-        const u = launchBlend(p.d - off.d0, this.clock - off.t0);
+        const u = launchBlend(drawn - off.d0, this.clock - off.t0);
         const k = 1 - u * u * (3 - 2 * u);
         if (k <= 0) this.launchOffsets.delete(visualId);
         ox = off.dx * k; oy = off.dy * k; oh = off.dh * k;
@@ -714,7 +719,9 @@ export class Effects {
         // 마당에서는 바로 등 뒤에서 낮게 보므로 몸이 보이도록 촉을 살짝 든다
         v.anim[1].rotation.x = this.tracking || raid ? 0 : .3;
       }
-      this.stage.place(v.group, w.wx + ox, w.wy + oy, Math.max(0, v.height + this.trailLift + oh), p.bearing + (v.yaw ?? 0));
+      // 따라가는 검기는 베어낸 각도로 기울어 나갔다가 날아가며 수평으로 펴진다(세워진 채 나가면 문틀로 보인다)
+      const tilt = this.tracking && p.cls === 'sword' ? waveTilt(v.group.scale.x, drawn) : 0;
+      this.stage.place(v.group, w.wx + ox, w.wy + oy, Math.max(0, v.height + this.trailLift + oh) + .85 * Math.sin(tilt) * v.group.scale.x, p.bearing + (v.yaw ?? 0));
       if (this.tracking && !focused) {
         const radius = p.cls === 'sword' ? Math.max(4, v.group.scale.x) : (p.cls === 'archer' ? 5 : 3.4) * v.group.scale.x;
         this.stage.combatLight.track(this.stage.origin, v.group, p.cls, radius, v.fusion?.trailColor);
@@ -732,7 +739,7 @@ export class Effects {
         v.yaw = THREE.MathUtils.lerp(v.yaw ?? 0, THREE.MathUtils.clamp(lean * 1.5, -.5, .5), .2);
       }
       v.lastLane = path;
-      v.group.rotation.z = v.cls === 'sword' || v.cls === 'archer' ? 0 : -(v.yaw ?? 0) * 1.3;
+      v.group.rotation.z = v.cls === 'sword' || v.cls === 'archer' ? tilt : -(v.yaw ?? 0) * 1.3;
       const lit = groundLight(h + lift), lm = v.light!;
       lm.visible = lit.strength > 0.01;
       simToWorld(w.wx + ox, w.wy + oy, lm.position, 0.15);

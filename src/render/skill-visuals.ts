@@ -133,6 +133,9 @@ export function slashWave(v: ProjVisual, gone: number): void {
   v.slash!.value.set(Math.min(.85 * wide, .3 + .5 * gone, 8), Math.min(.66 * wide, .85 + .14 * wide, 3), Math.min(.32 * wide, 1.1), Math.min(1, .3 + gone / 3.2));
 }
 
+/** 따라가는 검기가 기운 정도(라디안): 좁을 때 가장 많이 기울고, 35m쯤 날면 수평이 된다. 넓은 검기는 한쪽 뿔이 하늘로 치솟지 않게 조금만 기운다. */
+export const waveTilt = (halfWidth: number, d: number): number => Math.min(.5, 1.1 / Math.max(.1, halfWidth)) * (1 - THREE.MathUtils.smoothstep(d, 8, 36));
+
 /** 수평 추적 때만 확대된 형상의 아랫면과 지면 사이에 간격을 둔다.
  * 발사구에서 자연스럽게 분리한 뒤에는 카메라의 후퇴량과 함께 상한에 도달한다. */
 export function flightLift(v: ProjVisual, distance: number, view: number): number {

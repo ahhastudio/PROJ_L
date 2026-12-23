@@ -146,11 +146,11 @@ export class SoloLaunch {
     for (const [c, m] of Object.entries(this.bursts)) {
       m.visible = c === cls && since > 0 && since < 1;
       if (!m.visible) continue;
-      // 불꽃은 등 뒤에서 후광처럼 터져 얼굴을 가리지 않는다
+      // 불꽃은 영웅 앞에서 후광처럼 터져, 등 뒤 카메라에 영웅의 모습이 그대로 남는다
       m.position.copy(c === 'sword' ? ZERO : c === 'mage' ? HALO : this.tip);
       m.material.uniforms.uT.value = since;
     }
-    // 신수: 등 뒤 땅에서 치솟아 용사 위로 머리를 내밀고, 기술과 함께 앞으로 뛰쳐나간다
+    // 신수: 곁의 땅에서 치솟아 같은 곳을 노려보고, 기술과 함께 앞으로 뛰쳐나간다
     const { rise, leap } = loomAt(t), pack = this.pack.group;
     pack.visible = this.open && rise > .01 && leap < 1;
     if (!pack.visible) return;
@@ -159,7 +159,7 @@ export class SoloLaunch {
     pack.scale.setScalar(now);
     // 자라면 몸이 커져도 얼굴은 늘 같은 자리에 온다: 머리 높이에서 거꾸로 발 자리를 구한다
     const [base, pivot, tall] = HEAD[cls], foot = at.y - at.sink * (this.level - 1) / 4 - now * (base + pivot * (1 - grown) + tall * grown) - 1.6 * (1 - rise);
-    pack.position.set(at.x * (1 - leap), foot * (1 - leap) + .5 * leap, at.z - (at.z + 5.5) * leap);
+    pack.position.set(at.x * (1 - leap), foot * (1 - leap) + .5 * leap, at.z - (at.z + 9) * leap);
     pack.rotation.set(at.pitch * (1 - leap), at.yaw * (1 - leap), 0);
     this.pack.flank(clock, Math.max(.02, Math.min(1, rise)), ease(.05, .4, t), 1, .8 * Math.exp(-(((t - .24) / .12) ** 2)) + .5 * leap, .55 + 1.2 * leap, 1 - ease(.02, .2, t));
   }
@@ -170,13 +170,13 @@ export class SoloLaunch {
     for (const m of Object.values(this.bursts)) m.visible = false;
   }
 }
-const UP = new THREE.Vector3(0, 1, 0), ZERO = new THREE.Vector3(), HALO = new THREE.Vector3(0, 1.35, .75);
-/** 등 뒤에 선 신수: x·z는 자리, y는 얼굴 높이(다 자라 머리가 커지면 sink만큼 낮춘다), bulk: 자라며 더 커 보이는 몫. 카메라가 용사의 오른쪽 앞에 있으므로 왼쪽 뒤로 비켜 세워 용사 머리 옆으로 얼굴이 보인다. */
+const UP = new THREE.Vector3(0, 1, 0), ZERO = new THREE.Vector3(), HALO = new THREE.Vector3(0, 1.45, -1.5);
+/** 곁에 일어서는 신수: x·z는 자리(-z가 앞), y는 얼굴 높이(다 자라 머리가 커지면 sink만큼 낮춘다), bulk: 자라며 더 커 보이는 몫. 카메라가 등 뒤에 있으므로 영웅과 겨누는 곳을 가리지 않게 옆 앞쪽이나 머리 위로 비켜 세운다. */
 export const LOOM: Record<ClassId, { x: number; y: number; z: number; size: number; pitch: number; yaw: number; sink: number; bulk: number }> = {
-  sword: { x: -1.5, y: 2.45, z: 3.9, size: 1.25, pitch: .06, yaw: -.62, sink: 0, bulk: .26 },
-  archer: { x: -.85, y: 2.5, z: 4.5, size: 1.05, pitch: -.02, yaw: -.42, sink: .42, bulk: .02 },
-  mage: { x: .8, y: 3, z: 4.4, size: 1.3, pitch: .1, yaw: -.12, sink: .3, bulk: .26 },
-  priest: { x: -.7, y: 2, z: 2.6, size: 1.1, pitch: .08, yaw: -.4, sink: 0, bulk: .26 },
+  sword: { x: -2.9, y: 2, z: -2.2, size: .95, pitch: 0, yaw: -.42, sink: 0, bulk: .22 },
+  archer: { x: -2, y: 3.7, z: -3.4, size: .9, pitch: .04, yaw: -.3, sink: .2, bulk: .05 },
+  mage: { x: 1.7, y: 4.3, z: -4.2, size: 1.15, pitch: .75, yaw: .2, sink: .2, bulk: .2 },
+  priest: { x: 2, y: 1.8, z: -2.4, size: .95, pitch: 0, yaw: .3, sink: 0, bulk: .2 },
 };
 /** 크기 1인 신수의 얼굴 높이: 바닥 자리, 어린 몸이 줄어드는 중심, 다 자란 얼굴(beasts.ts의 VERTEX·flank와 같은 셈). */
 export const HEAD: Record<ClassId, readonly [number, number, number]> = { sword: [-.24, 1.18, 2.1], archer: [.97, 0, .75], mage: [.97, 0, .75], priest: [.83, 1.18, .8] };

@@ -7,7 +7,7 @@ import { CameraRig } from '../../src/render/camera';
 import type { Stage } from '../../src/render/scene';
 import { POWER_ART, artStage } from '../../src/attack-evolution';
 import { SEED } from '../../src/shot-growth';
-import { MAKERS, driveRays, setUnionArms, setUnionBody, setGrowth, arrowStroke, bindEnergy, flightEnergy, setArrowWidth, setWaveScale, slashWave, flysSlanted } from '../../src/render/skill-visuals';
+import { MAKERS, driveRays, setUnionArms, setUnionBody, setGrowth, arrowStroke, bindEnergy, flightEnergy, setArrowWidth, setWaveScale, slashWave, flysSlanted, waveTilt } from '../../src/render/skill-visuals';
 import type { Projectile } from '../../src/sim/types';
 import { makeBlast } from '../../src/render/toon-fx';
 import { makeUnionBody } from '../../src/render/union-bodies';
@@ -338,6 +338,11 @@ describe('모으지 않고 쏜 검기', () => {
     expect(flysSlanted('normal', false)).toBe(true);
     expect(flysSlanted('follow', true)).toBe(false);
     expect(flysSlanted('raid', false)).toBe(false);
+  });
+  it('따라가는 검기는 기울어 나갔다가 수평으로 펴지고, 넓을수록 덜 기운다', () => {
+    expect(waveTilt(2, 0)).toBeGreaterThan(.4);
+    expect(waveTilt(2, 40)).toBe(0);
+    expect(waveTilt(12, 0) * 12).toBeLessThan(1.2);
   });
   it('모아 쏘아 카메라가 따라갈 때는 세운 채 난다', () => {
     const wave = MAKERS.sword();

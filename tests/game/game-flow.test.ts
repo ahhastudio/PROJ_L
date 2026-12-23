@@ -41,6 +41,16 @@ const TUNE = { chargeTime: 1.5, sway: 0 };
 const SWAY = { chargeTime: 1.5, sway: 0.35 };
 
 describe('FixedStepper', () => {
+  it('prime 뒤에는 아무리 느린 배속이라도 다음 프레임에 곧바로 한 단계가 나가고, 그 뒤 박자는 그대로다', () => {
+    const s = new FixedStepper(1 / 60, 1000);
+    s.prime();
+    expect(s.advance(1 / 60, .1)).toBe(1);
+    expect(s.remainder).toBeCloseTo(.1 / 60);
+    let n = 0;
+    for (let i = 0; i < 10; i++) n += s.advance(1 / 60, .1);
+    expect(n).toBe(1);
+  });
+
   it('alpha는 다음 단계까지 지난 몫(0~1)이라 화면이 두 단계 사이를 이어 그린다', () => {
     const s = new FixedStepper(1 / 20, 4);
     expect(s.alpha).toBe(0);
