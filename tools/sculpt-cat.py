@@ -1,10 +1,12 @@
-"""The Giant's cat: a round ginger cat. One head, and one body for every pose; the tail is a tube the game bends itself (src/render/cat-model.ts).
+"""The Giant's cat: a fat, heavy-lidded ginger cat. One head, and one body for every pose; the tail is a tube the game bends itself (src/render/cat-model.ts).
+The fur meshes carry no colours: red is the stripe field, green the cream field (both together: pink), blue the hollow shade. The edge is at one half,
+so the game draws it sharp at any distance.
 +Y up, +Z is the way it faces, the ground is y = 0, the head is about 2 wide. The head is sculpted around its own centre.
   python3 tools/sculpt-cat.py /tmp/cat.glb              (numpy, scipy, scikit-image; under a minute)
   node tools/pack-dragon.mjs /tmp/cat.glb public/assets/cat.glb"""
 import sys, time
 import numpy as np
-from sdfkit import F, Part, box, ell, rc, rot, surface, write_glb
+from sdfkit import F, Part, box, ell, rc, rot, smin, surface, write_glb
 
 T0 = time.time()
 A = lambda *a: np.array(a, float)
@@ -14,24 +16,32 @@ def lin(h):
 def mix(a, b, t): t = np.clip(np.asarray(t, float), 0, 1); t = t[..., None] if t.ndim else t; return a + (b - a) * t
 def ease(t): t = np.clip(t, 0, 1); return t * t * (3 - 2 * t)
 def step(t, e=.03): return ease(t / e * .5 + .5)
-GINGER, STRIPE, CREAM, PINK, BLUSH, INK, AMBER, HONEY, WHITE, TEAL, GOLD = map(lin, (
-    'f8a63f', 'd9702a', 'fff3dc', 'f58a8c', 'ff9d7a', '1d1420', 'ffd64a', 'f2962a', 'ffffff', '2f8f88', 'ffc93c'))
+PINK, BLUSH, INK, AMBER, HONEY, WHITE, LID, DROOL = map(lin, ('f0797f', 'ff8f66', '1d1420', 'ffe05a', 'f0a02c', 'ffffff', 'e98a30', 'bfeaff'))
+def field(d, e=.16): return np.clip(.5 + np.asarray(d, float) / e, 0, 1)
 def P(v, s): return np.asarray(v, float) * A(s, 1, 1)
 
 # ---------------------------------------------------------------- head, around its own centre
-EAR = A(.60, .60, -.08)
-def ear_frame(p, s): return (p - P(EAR, s).astype(F)) @ rot(-.12, .22 * s, -.38 * s)
+EAR = A(.74, .50, -.08)
+def ear_frame(p, s): return (p - P(EAR, s).astype(F)) @ rot(-.12, .24 * s, -.52 * s)
 def ear(s, inner=False):
     """A soft triangle, thin from front to back, leaning out."""
     def f(p):
-        q = ear_frame(p, s); h = np.clip(q[:, 1] / .54, 0, 1); half = (.285 if not inner else .17) * (1 - h) + .01
-        x = np.maximum(np.abs(q[:, 0]) - half, 0); y = np.maximum(np.maximum(q[:, 1] - (.48 if not inner else .36), -.34 - q[:, 1]), 0); z = q[:, 2] - (.17 if inner else 0)
-        return (np.sqrt(x * x + y * y + z * z) - (.135 if not inner else .10)) * .82
+        q = ear_frame(p, s); h = np.clip(q[:, 1] / .50, 0, 1); half = (.275 if not inner else .165) * (1 - h) + .01
+        x = np.maximum(np.abs(q[:, 0]) - half, 0); y = np.maximum(np.maximum(q[:, 1] - (.45 if not inner else .33), -.34 - q[:, 1]), 0); z = q[:, 2] - (.17 if inner else 0)
+        return (np.sqrt(x * x + y * y + z * z) - (.125 if not inner else .10)) * .82
     return f
+def tuft(a, b, r, bend=(0, 0, 0), end=.012):
+    """A lock of fur: fat at the root, ending in a point."""
+    a, b = A(*a), A(*b); m = (a + b) / 2 + A(*bend); f, g = rc(a, m, r, r * .66), rc(m, b, r * .66, end)
+    return lambda p: smin(f(p), g(p), r * .25)
+EX, EY = .47, .02
 head = Part(.05)
-head.add(ell((0, .03, 0), (1.13, .87, .88)), 'root').pair(lambda s: ell(P((.62, -.25, .16), s), (.56, .47, .56)), 'root', .32)
+# wide and low, with jowls that hang past the chin
+head.add(ell((0, .04, -.02), (1.24, .80, .88)), 'root').pair(lambda s: ell(P((.72, -.27, .18), s), (.70, .52, .62)), 'root', .30)
 head.pair(ear, 'root', .06).cuts(lambda s: ear(s, True), .05)
-head.pair(lambda s: ell(P((.155, -.285, .78), s), (.205, .155, .155)), 'root', .07).add(ell((0, -.42, .66), (.24, .13, .16)), 'root', .16)
+head.add(tuft((-.04, .76, .14), (.13, .98, .13), .125, (-.07, .05, 0), .045), 'root', .12)
+head.pair(lambda s: ell(P((EX, EY + .02, .70), s), (.29, .27, .20)), 'root', .07)                                    # the lids bulge
+head.pair(lambda s: ell(P((.175, -.33, .80), s), (.235, .175, .175)), 'root', .06).add(ell((0, -.50, .70), (.20, .12, .16)), 'root', .10)
 
 def cast(xy, f=head, z0=1.6):
     """Straight back onto the face."""
@@ -78,106 +88,152 @@ def tube(group, C, r, col, ring=8):
 def stroke(group, pts, r, n=16, lift=.006, col=INK):
     C = cast(spline(pts, n)); C[:, 2] += lift; u = np.linspace(0, 1, n); tube(group, C, r * (.45 + .55 * np.sin(np.pi * np.clip(u, .03, .97)) ** .6), col)
 
-def face():
-    EX, EY = .47, -.045
-    decal('face', [(-.082, -.150), (-.045, -.128), (0, -.134), (.045, -.128), (.082, -.150), (.045, -.198), (0, -.222), (-.045, -.198)], PINK, .030)
-    decal('face', oval(-.028, -.150, .020, .010, 12), WHITE, .040, 2)
-    for s in (1, -1):
-        stroke('face', [(0, -.225), (s * .004, -.285), (s * .070, -.345), (s * .150, -.335), (s * .195, -.285)], .0165)
-        decal('face', oval(s * .755, -.285, .135, .075, 28), BLUSH, .010)
-        for y, dy in ((-.23, .05), (-.30, -.03), (-.37, -.12)):
-            b = cast([(s * .30, y)])[0]; e = b + A(s * .80, dy, -.16); m = (b + e) / 2 + A(0, .055, .06)
-            C = spline([b - A(0, 0, .02), m, e], 12); tube('face', C, .0125 * (1 - np.linspace(0, .75, 12)), INK, 6)
-        # wide awake: pupils blown open
-        decal('eye_play', oval(s * EX, EY, .238, .266), INK, .010); decal('eye_play', oval(s * EX, EY - .006, .208, .234), lambda v: mix(HONEY, AMBER, ease((EY + .16 - v[:, 1]) / .34)), .016)
-        decal('eye_play', oval(s * (EX - .012), EY + .006, .160, .196), INK, .022)
-        decal('eye_play', oval(s * EX - .062, EY + .098, .064, .072, 20), WHITE, .030, 3); decal('eye_play', oval(s * EX + .066, EY - .095, .032, .036, 14), WHITE, .030, 2)
-        # not impressed: half shut
-        a = np.linspace(np.pi, 2 * np.pi, 20); half = lambda rx, ry, top: np.vstack([np.c_[s * EX + rx * np.cos(a), EY + top + ry * np.sin(a)]])
-        decal('eye_lazy', half(.212, .205, .030), INK, .010); decal('eye_lazy', half(.182, .172, .020), lambda v: mix(HONEY, AMBER, ease((EY - v[:, 1]) / .15)), .016)
-        decal('eye_lazy', half(.080, .150, .020), INK, .022); decal('eye_lazy', oval(s * EX - .035, EY - .035, .024, .022, 14), WHITE, .030, 2)
-        stroke('eye_lazy', [(s * (EX - .235), EY + .020), (s * EX, EY + .046), (s * (EX + .245), EY + .036)], .028)
-        # asleep
-        stroke('eye_shut', [(s * (EX - .200), EY + .030), (s * (EX - .11), EY - .050), (s * EX, EY - .078), (s * (EX + .11), EY - .050), (s * (EX + .205), EY + .034)], .026)
-        # delighted
-        stroke('eye_glad', [(s * (EX - .195), EY - .060), (s * (EX - .10), EY + .055), (s * EX, EY + .092), (s * (EX + .10), EY + .055), (s * (EX + .195), EY - .060)], .028)
+def ink(group, part, pts, r=.017, n=14, taper=True):
+    """A pen stroke lying on any surface: the points only need to be near it."""
+    C = spline(pts, n)
+    for _ in range(12):
+        d = part(C.astype(F)); C = C - part.normal(C.astype(F), .01) * np.clip(d, -.1, .1)[:, None]
+    C = C + part.normal(C.astype(F), .01) * r * .35; u = np.linspace(0, 1, n)
+    tube(group, C, r * (1 - .88 * u ** 1.6) * np.clip(.45 + u * 8, 0, 1) if taper else r * (.4 + .6 * np.sin(np.pi * np.clip(u, .04, .96)) ** .6), INK, 7)
+def tick(group, part, at, to, r=.017, bow=.03):
+    a, b = A(*at), A(*to); d = b - a; side = np.cross(d, A(0, 0, 1)) if abs(d[2]) < .7 * np.linalg.norm(d) else np.cross(d, A(1, 0, 0)); side /= max(np.linalg.norm(side), 1e-6)
+    ink(group, part, [a, (a + b) / 2 + side * bow, b], r, 9)
+def flat_top(o, y): o = o.copy(); o[:, 1] = np.minimum(o[:, 1], y(o[:, 0]) if callable(y) else y); return o
+def flat_low(o, y): o = o.copy(); o[:, 1] = np.maximum(o[:, 1], y(o[:, 0]) if callable(y) else y); return o
 
-def head_color(v, n):
-    x, y, z = np.abs(v[:, 0]), v[:, 1], v[:, 2]; col = np.broadcast_to(GINGER, v.shape).copy()
-    # three marks on the brow, two on each cheek
-    top = z > -.75
-    for cx, w, lo in ((0, .070, .36), (.235, .062, .42)):
-        t = np.clip((y - lo) / .42, 0, 1); d = w * np.sqrt(t) * (1.15 - .35 * t) - np.abs(x - cx - .10 * (y - .4) * (cx > 0)); col = mix(col, STRIPE, step(d) * top * (y > lo) * (y < .95) * step(z + .55, .1))
-    for y0, w in ((-.02, .050), (-.24, .046)):
-        t = np.clip((x - .80) / .3, 0, 1); d = w * np.sqrt(t) - np.abs(y - y0 + .22 * (x - .8)); col = mix(col, STRIPE, step(d) * (z > -.62) * (z < .5))
-    for z0 in (-.38, -.62): d = .060 * np.sqrt(np.clip((.62 - x) / .3, 0, 1)) - np.abs(z - z0); col = mix(col, STRIPE, step(d) * (y > .2))
-    m = 1 - np.sqrt((x / .47) ** 2 + ((y + .40) / .285) ** 2); blaze = .16 * np.clip((.17 - y) / .45, 0, 1) ** .8 - x
-    col = mix(col, CREAM, step(np.maximum(m * .3, np.where((y < .17) & (y > -.4), blaze, -1)), .02) * (z > .1))
+def face():
+    decal('face', [(-.105, -.165), (-.055, -.135), (0, -.143), (.055, -.135), (.105, -.165), (.058, -.228), (0, -.258), (-.058, -.228)], INK, .022)
+    decal('face', [(-.082, -.169), (-.045, -.150), (0, -.156), (.045, -.150), (.082, -.169), (.045, -.216), (0, -.238), (-.045, -.216)], PINK, .034)
+    decal('face', oval(-.032, -.170, .022, .010, 12), WHITE, .044, 2)
     for s in (1, -1):
-        q = ear_frame(v.astype(F), s); d = .215 * (1 - np.clip(q[:, 1] / .42, -.35, 1)) + .015 - np.abs(q[:, 0]); col = mix(col, PINK, step(np.minimum(np.minimum(d, .42 - q[:, 1]), .070 - ear(s, True)(v.astype(F))), .025) * (q[:, 2] > -.05) * (n[:, 2] > .0))
-    return col
+        stroke('face', [(0, -.255), (s * .004, -.325), (s * .075, -.395), (s * .165, -.390), (s * .225, -.335)], .0215)
+        decal('face', oval(s * .86, -.27, .135, .080, 28), BLUSH, .008)
+        for k in range(3): stroke('face', [(s * (.80 + .055 * k), -.235), (s * (.775 + .055 * k), -.305)], .009, 6, .012, lin('d9603f'))
+        for x, y in ((.20, -.285), (.275, -.325), (.21, -.355)): decal('face', oval(s * x, y, .0135, .0135, 10), INK, .010, 2)
+        for y, dy in ((-.27, .10), (-.345, -.01), (-.42, -.13)):
+            b = cast([(s * .36, y)])[0]; e = b + A(s * .98, dy, -.20); m = (b + e) / 2 + A(0, .075, .08)
+            C = spline([b - A(0, 0, .02), m, e], 14); tube('face', C, .019 * (1 - np.linspace(0, .80, 14)), INK, 6)
+        rim, eye = oval(s * EX, EY, .272, .262, 44), oval(s * EX, EY, .238, .228, 44)
+        def ball(g, top, px, py, rx, ry, glint):
+            """One eye, open up to a line; the lid above it is fur coloured."""
+            y = lambda x: top + .035 * (1 - ((x - s * EX) / .24) ** 2) - .05 * (s * x - EX)
+            decal(g, rim, INK, .008); decal(g, flat_top(eye, y), lambda v: mix(HONEY, AMBER, ease((EY + .14 - v[:, 1]) / .30)), .016)
+            decal(g, flat_top(oval(s * EX + px, EY + py, rx, ry), y), INK, .024)
+            for x, yy, a, b in glint: decal(g, oval(s * EX + px + x, EY + py + yy, a, b, 16), WHITE, .034, 2)
+            if top < .2:
+                decal(g, flat_low(eye, y), lambda v: mix(LID, lin('f8a63f'), ease((v[:, 1] - EY) / .24)), .030)
+                xs = np.linspace(s * EX - .262, s * EX + .262, 7); stroke(g, np.c_[xs, y(xs)], .036, 16, .036)
+        ball('eye_play', .5, -s * .010, .004, .186, .194, ((-.068, .084, .062, .068), (.074, -.088, .032, .034)))
+        ball('eye_lazy', EY + .010, -s * .020, -.055, .092, .135, ((-.030, -.012, .022, .020),))
+        for k, (a, b) in enumerate(((.18, .17), (.11, .11))): stroke('eye_lazy', [(s * (EX - a), EY - .285 - .03 * k), (s * EX, EY - .318 - .03 * k), (s * (EX + a), EY - .280 - .03 * k)], .013 - .003 * k, 10)
+        # asleep: the lid is all the way down, like the heroes'
+        decal('eye_shut', oval(s * EX, EY, .252, .242, 44), INK, .004); decal('eye_shut', eye, lambda v: mix(LID, lin('f8a63f'), ease((v[:, 1] - EY + .10) / .30)), .014)
+        stroke('eye_shut', [(s * (EX - .245), EY - .035), (s * (EX - .13), EY - .112), (s * EX, EY - .135), (s * (EX + .13), EY - .105), (s * (EX + .25), EY - .020)], .034, 16, .020)
+        stroke('eye_glad', [(s * (EX - .23), EY - .095), (s * (EX - .12), EY + .050), (s * EX, EY + .092), (s * (EX + .12), EY + .050), (s * (EX + .23), EY - .095)], .036)
+        # fur on the cheeks, the brow and the lobes of the ears
+        for a, b in (((.98, .30, .36), (1.10, .16, .30)), ((1.08, .20, .28), (1.18, .05, .22)), ((.90, -.52, .52), (1.05, -.60, .42)), ((.76, -.60, .56), (.90, -.70, .46))): tick('face', head, P(a, s), P(b, s), .018, .02 * s)
+    # a string of drool
+    o = np.array([(-.005, .10), (.028, .02), (.042, -.05), (.026, -.105), (-.008, -.120), (-.040, -.100), (-.052, -.045), (-.034, .02)]) * A(-1, 1) + A(-.205, -.445)
+    o = spline(np.vstack([o, o[:1]]), 25)[:-1]; decal('eye_shut', o.mean(0) + (o - o.mean(0)) * 1.28, INK, .022); decal('eye_shut', o, DROOL, .032); decal('eye_shut', oval(-.225, -.485, .011, .022, 10), WHITE, .040, 2)
+
+def head_fields(v, n):
+    x, y, z = np.abs(v[:, 0]), v[:, 1], v[:, 2]; dark = np.full(len(v), -1.)
+    def add(d, on=True): nonlocal dark; dark = np.maximum(dark, np.where(on, d, -1))
+    # brow: three wedges, wide on top, pointed at the eyes
+    for cx, w, lo, lean in ((0, .098, .30, 0), (.27, .082, .40, .22)):
+        t = np.clip((y - lo) / .34, 0, 1); add(w * t ** .75 - np.abs(x - cx - lean * (y - .5)), (y > lo - .05) & (z > -.55))
+    for y0, w, a in ((.06, .070, .92), (-.20, .072, .98)): t = np.clip((x - a) / .30, 0, 1); add(w * t ** .7 - np.abs(y - y0 + .25 * (x - .9)), (x > a - .05) & (z < .55) & (z > -.60))
+    for z0, w in ((-.36, .080), (-.64, .080)): add(w * np.clip((.74 - x) / .45, 0, 1) ** .6 - np.abs(z - z0 + .25 * x * x), y > .05)
+    m = .33 * (1 - np.sqrt((x / .54) ** 2 + ((y + .47) / .34) ** 2)); blaze = np.where((y < .24) & (y > -.45), .165 * np.clip((.22 - y) / .46, 0, 1) ** .9 - x, -1)
+    cream = np.where(z > .12, np.maximum(m, blaze), -1)
+    for s in (1, -1):
+        q = ear_frame(v.astype(F), s); d = np.minimum(.205 * (1 - np.clip(q[:, 1] / .42, -.35, 1)) + .015 - np.abs(q[:, 0]), .075 - ear(s, True)(v.astype(F)))
+        d = np.where((q[:, 2] > -.05) & (n[:, 2] > 0), d, -1); dark, cream = np.maximum(dark, d), np.maximum(cream, d)
+    return dark, cream
 
 # ---------------------------------------------------------------- bodies
-def paw(part, c, r=.235, yaw=0., k=.05, toes=True):
-    c = A(*c); R = rot(0, yaw); d = R @ A(0, 0, 1); x = R @ A(1, 0, 0)
-    part.add(ell(c, (r, r * .72, r * 1.18), R), 'root', k); base = c + d * r * 1.10
-    if toes:
-        for e in (-.34, .34): part.cut(rc(base + x * e * r + A(0, r * .30, -.02) , base + x * e * r * 1.05 + A(0, -r * .45, .03) , .026, .028), .025)
+PAWS = []
+def paw(part, c, r=.255, yaw=0., k=.05):
+    c = A(*c); R = rot(0, yaw); part.add(ell(c, (r * 1.04, r * .74, r * 1.18), R), 'root', k); PAWS.append((c, r, R))
 def floor(part): return part.cut(box((0, -1.5, 0), (6, 1.5, 6), .01), .10)
 def sit():
-    b = Part(.05); b.add(ell((0, .82, -.18), (1.24, .94, 1.12)), 'root').add(ell((0, 1.42, .06), (.84, .86, .76)), 'root', .35).add(ell((0, 1.08, .50), (.66, .62, .50)), 'root', .22)
-    b.pair(lambda s: ell(P((.96, .56, .16), s), (.44, .56, .68), rot(0, .15 * s)), 'root', .14)
-    b.pair(lambda s: rc(P((.34, 1.00, .72), s), P((.29, .24, .98), s), .26, .215), 'root', .10)
-    for s in (1, -1): paw(b, (s * .29, .16, 1.08), .245); paw(b, (s * .98, .16, .84), .24, s * .28)
-    return floor(b), A(0, 2.52, .30), (0, 0, 0)
+    b = Part(.05); b.add(ell((0, .72, -.16), (1.46, .84, 1.26)), 'root').add(ell((0, 1.34, .04), (1.12, .86, .92)), 'root', .40).add(ell((0, .62, .56), (.86, .60, .74)), 'root', .22)
+    b.pair(lambda s: ell(P((1.12, .54, .22), s), (.50, .58, .76), rot(0, .15 * s)), 'root', .10)
+    b.pair(lambda s: ell(P((.62, 1.26, .46), s), (.40, .54, .46)), 'root', .20).pair(lambda s: rc(P((.56, 1.00, .84), s), P((.44, .28, 1.22), s), .33, .26), 'root', .07)
+    for s in (1, -1): paw(b, (s * .44, .18, 1.32), .29); paw(b, (s * 1.14, .17, 1.02), .27, s * .30)
+    return floor(b), A(0, 2.36, .42), (.05, 0, 0)
 def loaf():
-    b = Part(.05); b.add(ell((0, .78, -.42), (1.28, .86, 1.50)), 'root').add(ell((0, .70, .44), (.98, .70, .72)), 'root', .3)
-    b.pair(lambda s: ell(P((.90, .54, -.86), s), (.48, .58, .70)), 'root', .16)
-    for s in (1, -1): paw(b, (s * .29, .17, 1.12), .25, -s * .2)
-    return floor(b), A(0, 1.50, .72), (0, 0, 0)
+    b = Part(.05); b.add(ell((0, .72, -.46), (1.50, .82, 1.62)), 'root').add(ell((0, .68, .48), (1.18, .70, .82)), 'root', .3)
+    b.pair(lambda s: ell(P((1.08, .52, -.92), s), (.52, .58, .78)), 'root', .12)
+    for s in (1, -1): paw(b, (s * .34, .18, 1.32), .29, -s * .25)
+    return floor(b), A(0, 1.46, .86), (.06, 0, 0)
 def curl():
-    b = Part(.05); b.add(ell((.10, .62, -.18), (1.42, .70, 1.14)), 'root').add(ell((.82, .66, -.02), (.80, .70, .92)), 'root', .22).add(ell((-.55, .62, .02), (.74, .60, .80)), 'root', .25)
-    paw(b, (.28, .24, 1.16), .235, -.75); paw(b, (.72, .19, 1.02), .24, -1.0)
-    return floor(b), A(-.52, .74, .82), (.10, -.10, .16)
+    b = Part(.05); b.add(ell((.20, .66, -.28), (1.64, .78, 1.26)), 'root').add(ell((1.05, .70, -.06), (.92, .76, 1.04)), 'root', .14).add(ell((-.62, .64, -.02), (.90, .64, .90)), 'root', .25)
+    paw(b, (.48, .23, 1.34), .28, -.95); paw(b, (1.02, .20, 1.10), .28, -1.1)
+    return floor(b), A(-.52, .78, .88), (.10, -.10, .13)
 def crouch():
-    b = Part(.05); b.add(ell((0, .62, .42), (.70, .52, .72)), 'root').add(ell((0, .92, -.38), (.78, .66, .82)), 'root', .3).add(ell((0, 1.18, -1.05), (.92, .90, .88)), 'root', .32)
-    b.pair(lambda s: ell(P((.62, .82, -1.05), s), (.40, .66, .62)), 'root', .14).pair(lambda s: rc(P((.64, .50, -1.10), s), P((.66, .22, -1.02), s), .27, .20), 'root', .08)
-    b.pair(lambda s: rc(P((.46, .56, .62), s), P((.56, .20, 1.22), s), .25, .20), 'root', .10)
-    for s in (1, -1): paw(b, (s * .57, .16, 1.40)); paw(b, (s * .68, .15, -.86), .235, s * .12)
-    return floor(b), A(0, 1.12, 1.02), (.06, 0, 0)
+    b = Part(.05); b.add(ell((0, .60, .46), (.96, .54, .86)), 'root').add(ell((0, 1.00, -.44), (1.04, .76, .96)), 'root', .3).add(ell((0, 1.34, -1.22), (1.22, 1.04, 1.04)), 'root', .32)
+    b.pair(lambda s: ell(P((.86, .92, -1.18), s), (.48, .78, .74)), 'root', .10).pair(lambda s: rc(P((.86, .52, -1.24), s), P((.86, .26, -1.10), s), .32, .24), 'root', .08)
+    b.pair(lambda s: rc(P((.72, .58, .70), s), P((.86, .24, 1.42), s), .31, .25), 'root', .10)
+    for s in (1, -1): paw(b, (s * .88, .18, 1.62), .29, s * .12); paw(b, (s * .90, .17, -.92), .27, s * .15)
+    return floor(b), A(0, 1.06, 1.20), (.04, 0, 0)
 def leap():
     b = Part(.05); up = rot(-.42)
-    b.add(ell((0, 1.62, .28), (.74, .66, .80), up), 'root').add(ell((0, 1.28, -.55), (.80, .72, .92), up), 'root', .3).add(ell((0, .98, -1.15), (.80, .72, .66), up), 'root', .25)
-    b.pair(lambda s: rc(P((.52, 1.72, .60), s), P((.96, 2.02, 1.42), s), .27, .215), 'root', .10)
-    b.pair(lambda s: ell(P((.60, .82, -1.25), s), (.36, .50, .54), rot(.5)), 'root', .12).pair(lambda s: rc(P((.62, .72, -1.42), s), P((.70, .34, -2.10), s), .25, .19), 'root', .08)
-    b.pair(lambda s: ell(P((1.00, 2.08, 1.56), s), (.27, .29, .20), rot(-.35, .25 * s)), 'root', .06).pair(lambda s: ell(P((.71, .30, -2.24), s), (.21, .20, .27), rot(.7)), 'root', .05)
-    return b, A(0, 2.30, .98), (-.06, 0, 0)
+    b.add(ell((0, 1.66, .22), (1.00, .82, .92), up), 'root').add(ell((0, 1.26, -.66), (1.12, .92, 1.04), up), 'root', .3).add(ell((0, .92, -1.36), (1.04, .84, .74), up), 'root', .25)
+    b.pair(lambda s: rc(P((.72, 1.84, .54), s), P((1.52, 2.50, 1.34), s), .34, .27), 'root', .12)
+    b.pair(lambda s: ell(P((.78, .78, -1.44), s), (.44, .56, .60), rot(.5)), 'root', .10).pair(lambda s: rc(P((.84, .66, -1.62), s), P((1.02, .24, -2.34), s), .30, .23), 'root', .08)
+    b.pair(lambda s: ell(P((1.60, 2.60, 1.46), s), (.34, .36, .24), rot(-.35, .25 * s, -.4 * s)), 'root', .06).pair(lambda s: ell(P((1.04, .20, -2.48), s), (.26, .25, .30), rot(.7)), 'root', .05)
+    return b, A(0, 2.34, 1.04), (-.10, 0, 0)
 POSES = dict(sit=sit, loaf=loaf, curl=curl, crouch=crouch, leap=leap)
 
-def body_color(name, v, n, H):
-    x, y, z = v[:, 0], v[:, 1], v[:, 2]; ax = np.abs(x); col = np.broadcast_to(GINGER, v.shape).copy(); wob = .05 * np.sin(ax * 5) - .16 * ax
-    # bands over the back, running down the sides and fading before the belly
-    if name == 'sit': u, side, dark = y * 1.0 + .10 * ax, n[:, 2] < .25, 2.55
-    elif name == 'leap': u, side, dark = z * .92 + y * .35, n[:, 1] > -.25, 0
+def lines(name, b):
+    """Toes, the fold of the thigh, a few licks of fur."""
+    g = 'ink_' + name; q = lambda *pts: ink(g, b, pts, .022, 14, False)
+    for c, r, R in PAWS:
+        for e in (-.36, .36): ink(g, b, [c + R @ A(e * r, r * .34, r * 1.02), c + R @ A(e * r * 1.08, r * .02, r * 1.20), c + R @ A(e * r * 1.05, -r * .30, r * 1.16)], .021, 9)
+    for s in (1, -1):
+        w = lambda *p: P(p, s); t = lambda a, c: tick(g, b, P(a, s), P(c, s), .020, .03 * s)
+        if name == 'sit':
+            q(w(1.02, 1.08, .62), w(.82, .92, .92), w(.76, .62, 1.02), w(.86, .34, 1.02))
+            for a, c in (((1.40, 1.00, .10), (1.50, .82, .16)), ((1.46, .80, .30), (1.52, .62, .36)), ((1.02, 1.62, .30), (1.12, 1.46, .32)), ((1.12, 1.40, .42), (1.20, 1.24, .44)), ((.34, 1.16, 1.0), (.27, 1.00, 1.08))): t(a, c)
+        elif name == 'loaf':
+            q(w(1.16, 1.04, -.44), w(1.36, .82, -.20), w(1.44, .50, -.18), w(1.38, .26, -.30))
+            for a, c in (((1.44, .78, -.70), (1.50, .60, -.62)), ((1.46, .84, -1.0), (1.52, .66, -.92)), ((1.00, .98, .52), (1.10, .82, .56)), ((1.10, .76, .66), (1.14, .60, .68))): t(a, c)
+        elif name == 'crouch':
+            q(w(.96, 1.52, -.66), w(1.18, 1.18, -.52), w(1.20, .78, -.66), w(1.08, .50, -.84))
+            for a, c in (((1.24, 1.60, -1.20), (1.32, 1.40, -1.12)), ((1.30, 1.34, -1.40), (1.36, 1.14, -1.32)), ((.98, .84, .30), (1.04, .68, .36))): t(a, c)
+        elif name == 'leap':
+            q(w(.96, 1.10, -1.06), w(1.14, .86, -1.14), w(1.16, .58, -1.36))
+            for a, c in (((1.00, 1.50, -.30), (1.10, 1.32, -.36)), ((1.08, 1.30, -.62), (1.14, 1.12, -.68))): t(a, c)
+    if name == 'sit': tick(g, b, (.02, .98, 1.15), (-.03, .82, 1.2), .020, .03)
+    if name == 'curl':
+        q((1.00, 1.28, .66), (1.40, 1.04, .82), (1.72, .74, .74), (1.82, .44, .56)); t = lambda a, c: tick(g, b, a, c, .020, .03)
+        for a, c in (((.50, 1.36, .22), (.66, 1.26, .36)), ((.24, 1.36, .30), (.38, 1.26, .44)), ((1.70, 1.02, .10), (1.84, .84, .14)), ((1.36, 1.36, -.10), (1.52, 1.26, -.04)), ((-.30, 1.34, -.50), (-.46, 1.26, -.42))): t(a, c)
+
+def body_fields(name, v, n):
+    x, y, z = v[:, 0], v[:, 1], v[:, 2]; ax = np.abs(x); none = np.full(len(v), -1.)
+    # wedges over the back that run down the sides and end in points
+    rump = 9. if name in ('sit', 'curl') else (n[:, 2] + .62) / .45       # bands stop short of the rump, or they close into a ring there
+    def bands(u, width, depth, on): depth = np.minimum(depth, rump); d = np.abs((u / width + .5) % 1 - .5) * width; return np.where(on, .115 * np.clip(depth, 0, 1) ** .7 - d - .04 * (depth <= .02), -1)
+    ell2 = lambda cx, cy, rx, ry, a, b: min(rx, ry) * (1 - np.sqrt(((a - cx) / rx) ** 2 + ((b - cy) / ry) ** 2))
+    if name == 'sit':
+        dark = bands(y + .22 * ax - .06, .50, (.62 - z - .25 * (y > 1.5)) / .75, (z < .8) & (y > .42) & ~((ax > .9) & (z > .45) & (y < 1.1)))
+        cream = np.maximum(np.where(z > .35, ell2(0, 1.02, .72, 1.02, x, y), -1), np.where(z > .62, .40 - y, -1))
+    elif name == 'loaf':
+        dark = bands(z + .16 * ax - .10, .52, (y - .42 + .12 * np.sin(z * 9)) / .55, (y > .40) & (z < .75)); cream = np.maximum(np.where(z > .72, ell2(0, .60, .78, .74, x, y), -1), np.where(z > 1.02, .42 - y, -1))
     elif name == 'curl':
-        a = np.arctan2(z + .15, x - .1); u, side, dark = a * 1.15, (n[:, 1] > -.1) & (y > .38), 0
-    else: u, side, dark = z + wob, n[:, 1] > -.35, 0
-    band = .5 + .5 * np.cos(u * 2 * np.pi / .56); low = ease((y - (.45 if name != 'leap' else -9)) / .5) if name != 'curl' else ease((y - .40) / .25)
-    col = mix(col, STRIPE, step(band - (.80 + .20 * (1 - low)), .10) * side)
-    # cream socks, bib and tummy
-    if name == 'sit': bib = 1 - np.sqrt((x / .60) ** 2 + ((y - 1.22) / .98) ** 2); col = mix(col, CREAM, step(bib * .4, .03) * (z > .2)); sock = .34 - y
-    elif name == 'loaf': bib = 1 - np.sqrt((x / .60) ** 2 + ((y - .62) / .62) ** 2); col = mix(col, CREAM, step(bib * .4, .03) * (z > .55)); sock = np.where(z > .72, .34 - y, -1)
-    elif name == 'curl': sock = np.where((z > .92) & (x > -.1), .46 - y, -1)
-    elif name == 'crouch': bib = 1 - np.sqrt((x / .46) ** 2 + ((y - .5) / .50) ** 2); col = mix(col, CREAM, step(bib * .4, .03) * (z > .75)); sock = .33 - y
+        a = np.arctan2(z + .3, x - .1); dark = bands(a * 1.45, .62, (y - .42) / .55, (y > .40) & (np.hypot(x - .1, z + .3) > .35)); cream = np.where((z > 1.0) & (x > .1), .52 - y + (z > 1.18) * .2, -1)
+    elif name == 'crouch':
+        dark = bands(z + .14 * ax, .54, (y - .55) / .70, (y > .5) & (z < .9)); cream = np.maximum(np.where(z > .9, ell2(0, .5, .66, .60, x, y), -1), np.where((z > 1.34) | (z < -.4) & (ax > .4), .40 - y, -1))
     else:
-        col = mix(col, CREAM, step(-n[:, 1] - .30 - ax * .5, .08) * (z < .95)); sock = np.maximum(np.where(ax > .5, z - 1.28, -1), np.where(z < -1.6, -1.98 - z, -1))
-    col = mix(col, CREAM, step(sock, .03))
-    if name == 'leap':       # beans
-        for s in (1, -1):
-            c = A(s * 1.03, 2.05, 1.74)
-            for dx, dy, r in ((0, -.055, .115), (-.145, .075, .058), (-.05, .150, .060), (.05, .150, .060), (.145, .075, .058)):
-                d = np.hypot(x - c[0] - dx, y - c[1] - dy); col = mix(col, PINK, step(r - d, .015) * (z > 1.55) * (n[:, 2] > .2))
-    return col
+        dark = bands(z * .90 + y * .40, .52, (n[:, 1] + .35) / .8, (n[:, 1] > -.35) & (z < .6) & (ax < 1.25)); cream = np.maximum(np.where(z < 1.3, np.maximum((-n[:, 1] - .22 - ax * .38) * .35, np.where(z > .45, .50 - ax, -1)), -1), np.maximum(np.where(ax > .9, z - 1.16, -1), -2.18 - z))
+        dark = np.where(cream > -.03, np.minimum(dark, -.03 - cream), dark); c = rot(-.35, .25, -.4)
+        for s in (1, -1):       # beans
+            q = (P(v, s) - A(1.60, 2.60, 1.46)) @ c
+            for dx, dy, r in ((0, -.075, .150), (-.185, .080, .070), (-.068, .175, .076), (.068, .175, .076), (.185, .080, .070)):
+                d = np.where(q[:, 2] > .02, r - np.hypot(q[:, 0] - dx, q[:, 1] - dy), -1); dark, cream = np.maximum(dark, d), np.maximum(cream, d + .02)
+        return dark, cream
+    return np.where(cream > -.03, np.minimum(dark, -.03 - cream), dark), cream
 
 def shade(p, nn, solids):
     occ = np.zeros(len(p))
@@ -191,12 +247,12 @@ def seat(at, tilt):
 if __name__ == '__main__':
     fine = '--fast' not in sys.argv; h = .024 if fine else .04; only = [a[2:] for a in sys.argv if a.startswith('--') and a[2:] in POSES] or list(POSES)
     one = lambda k: dict(bones=['root'], w=np.ones((k, 1)))
-    face()
-    v, n, f = surface(head, (-1.6, -1.0, -1.15), (1.6, 1.5, 1.2), h * .9); ao = shade(v, n, [head])
-    meshes = [dict(name='head', v=v, n=n, f=f, col=head_color(v, n) * (.52 + .48 * ao)[:, None] ** A(.5, 1, 1), **one(len(v)))]
+    face(); pack = lambda dark, cream, ao: np.c_[field(dark), field(cream), ao]
+    v, n, f = surface(head, (-1.85, -1.1, -1.15), (1.85, 1.5, 1.25), h * .9); ao = shade(v, n, [head])
+    meshes = [dict(name='head', v=v, n=n, f=f, col=pack(*head_fields(v, n), ao), **one(len(v)))]
     for k in only:
-        b, at, tilt = POSES[k](); v, n, f = surface(b, (-2.0, -.1, -2.75), (2.0, 2.8, 2.1), h)
-        ao = shade(v, n, [b, seat(at, tilt), lambda p: p[:, 1]] if k != 'leap' else [b, seat(at, tilt)]); meshes.append(dict(name=k, v=v, n=n, f=f, col=body_color(k, v, n, at) * (.46 + .54 * ao)[:, None] ** A(.5, 1, 1), **one(len(v))))
+        PAWS.clear(); b, at, tilt = POSES[k](); lines(k, b); v, n, f = surface(b, (-2.2, -.1, -3.0), (2.2, 3.1, 2.1), h)
+        ao = shade(v, n, [b, seat(at, tilt), lambda p: p[:, 1]] if k != 'leap' else [b, seat(at, tilt)]); meshes.append(dict(name=k, v=v, n=n, f=f, col=pack(*body_fields(k, v, n), ao), **one(len(v))))
         print(k, 'head', at.tolist(), tilt, f'{time.time() - T0:.1f}s')
     for k, g in OUT.items(): meshes.append(dict(name=k, **{a: np.vstack(g[a]) for a in ('v', 'n', 'f', 'col')}, **one(g['k'])))
     write_glb(sys.argv[1], meshes, {'root': (None, A(0, 0, 0))}); print(f'{time.time() - T0:.1f}s')
