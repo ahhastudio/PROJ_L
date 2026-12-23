@@ -807,5 +807,11 @@
   "Warm-Up": "Isınma",
   "Allies stretch before they work. Ally attacks and blessings charge 10% more; at level 3 they are always full charge.": "Müttefikler çalışmadan önce gerinir. Müttefik saldırıları ve kutsamalar %10 daha fazla yüklenir; 3. seviyede hep tam yüklüdür.",
   "Ally attack interval (s)": "Müttefik saldırı aralığı (sn)",
-  "Ally charge": "Müttefik yüklemesi"
+  "Ally charge": "Müttefik yüklemesi",
+  "PARTY FRENZY": "EKİP COŞKUSU",
+  "Power ×{0} · Range ×{1} · Speed ×{2}": "Güç ×{0} · Menzil ×{1} · Hız ×{2}",
+  "A gift is flying in! Shoot it out of the sky!": "Bir hediye uçarak geliyor! Onu havada vur!",
+  "The gift has landed. Shoot it open!": "Hediye yere indi. Vurup aç!",
+  "SKY SHOT!": "HAVADA VURUŞ!",
+  "Gift opened!": "Hediye açıldı!"
 }

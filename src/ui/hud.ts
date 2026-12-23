@@ -34,6 +34,13 @@ export function barPosition(d: number, max: number): number {
   return Math.min(1, Math.max(0, d / max));
 }
 
+const GIFT = '<svg viewBox="0 0 24 24"><path d="M3 10h18v11H3zM2 6h20v5H2z" fill="#ff4f7b"/><path d="M10 6h4v15h-4zM12 6C8 6 6 5 7 3s4-1 5 3c1-4 4-5 5-3s-1 3-5 3" fill="#ffd23f"/></svg>';
+
+/** 버프 배율 한 줄. 예: Power ×3 · Range ×1.5 · Speed ×1.5 */
+export function boostText(b: { power: number; range: number; speed: number }): string {
+  return tr('Power ×{0} · Range ×{1} · Speed ×{2}', b.power, b.range, b.speed);
+}
+
 /** 정북 ±1° 안이면 거리 바 끝이 마왕성이다(아니면 'World's End'). */
 export function facesCastle(bearing: number): boolean {
   return Math.abs(bearingDelta(bearing, 0)) <= 1 * DEG + 1e-9;
@@ -121,6 +128,12 @@ export interface HudView {
   codexNew?: boolean;
   hint?: string;
   guardianCut?: number;
+  /** 버프 상자의 폭주 버프: 남은 초, 전체 초, 배율 문구. 없으면 숨긴다 */
+  frenzy?: { left: number; total: number; sky: boolean; text: string } | null;
+  /** 화면 밖에 있는 버프 상자의 방위(라디안). 화면 안이거나 없으면 null */
+  boxBearing?: number | null;
+  /** 조준점이 날아오는 버프 상자 위에 있다(쏘면 바로 맞는다) */
+  onBox?: boolean;
   raid?: { left: number; distance: number; house: number; fence?: number | null; timers?: Map<RaidSlot, AttackTimer[]> } | null;
 }
 
@@ -217,6 +230,10 @@ export class Hud {
   private readonly toastEl: HTMLElement;
   private readonly alertEl: HTMLElement;
   private readonly raidArrow: HTMLElement;
+  private readonly boxArrow: HTMLElement;
+  private readonly frenzy: HTMLElement;
+  private readonly frenzySeconds: HTMLElement;
+  private readonly frenzyText: HTMLElement;
   private readonly burstLayer: HTMLElement;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private lastFacesCastle: boolean | null = null;
@@ -279,6 +296,7 @@ export class Hud {
 
     this.fast = el('div', 'hud-fast', this.root);
     this.raidArrow = el('div', 'hud-raid-arrow', this.root, '<span>!</span>');
+    this.boxArrow = el('div', 'hud-raid-arrow hud-box-arrow hud-off', this.root, `<span>${GIFT}</span>`);
     this.hint = el('div', 'hud-hint hud-off', this.root);
     this.hint.setAttribute('role', 'status');
     this.crosshair = el('div', 'hud-crosshair', this.root);
@@ -335,6 +353,11 @@ export class Hud {
       this.attackMeters.set(id, { box, bars, label: el('b', '', meter) });
     }
     this.raidHealth = el('div', 'defense-meter', this.top);
+    this.frenzy = el('div', 'hud-frenzy hud-off', this.root);
+    const line = el('div', 'hud-frenzy-line', this.frenzy);
+    bindText(el('b', '', line), 'PARTY FRENZY');
+    this.frenzySeconds = el('strong', '', line);
+    this.frenzyText = el('small', '', this.frenzy);
     this.proc = el('div', 'hud-relic', right);
     this.proc.setAttribute('role', 'status');
     for (const button of [this.treeIcon, mapIcon, this.autoIcon, this.codexIcon]) {
@@ -387,6 +410,21 @@ export class Hud {
     if (arrow) {
       const t = `translate(-50%, -50%) rotate(${bearingDelta(v.raidBearing ?? 0, bearing).toFixed(3)}rad)`;
       if (this.raidArrow.style.transform !== t) this.raidArrow.style.transform = t;
+    }
+    const box = yard && !v.raid ? v.boxBearing ?? null : null;
+    setShown(this.boxArrow, box !== null);
+    if (box !== null) {
+      const t = `translate(-50%, -50%) rotate(${bearingDelta(box, bearing).toFixed(3)}rad)`;
+      if (this.boxArrow.style.transform !== t) this.boxArrow.style.transform = t;
+    }
+    const frenzy = v.frenzy && v.frenzy.left > 0 && !v.raid ? v.frenzy : null;
+    setShown(this.frenzy, !!frenzy);
+    if (frenzy) {
+      this.frenzy.style.setProperty('--left', `${(Math.min(1, frenzy.left / frenzy.total) * 100).toFixed(1)}%`);
+      this.frenzy.classList.toggle('sky', frenzy.sky);
+      this.frenzy.classList.toggle('low', frenzy.left < 5);
+      setText(this.frenzySeconds, String(Math.ceil(frenzy.left)));
+      setText(this.frenzyText, frenzy.text);
     }
     // 거리 바
     const max = this.cfg.maxDistance;
@@ -467,6 +505,7 @@ export class Hud {
     setShown(this.charge, c > 0 && !raid?.timers);
     if (c > 0) setText(this.chargeText, c >= 1 ? tr('MAX!') : `${Math.floor(c * 100)}%`);
     this.crosshair.classList.toggle('targeted', !!v.onTarget);
+    this.crosshair.classList.toggle('on-box', !!v.onBox);
     this.crosshair.classList.toggle('charging', c > 0);
     this.crosshair.classList.toggle('full', c >= 1);
     this.crosshair.style.setProperty('--charge', Math.round(360 * c) + 'deg');
@@ -641,6 +680,16 @@ export class Hud {
     const b = el('div', 'hud-burst', this.burstLayer);
     el('div', 'hud-burst-gold', b).textContent = `+${formatNumber(gold)}`;
     el('div', 'hud-burst-label', b).textContent = tr(label);
+    setTimeout(() => b.classList.add('out'), Math.max(0, seconds - 0.6) * 1000);
+    setTimeout(() => b.remove(), seconds * 1000);
+  }
+
+  /** 버프 상자를 열었을 때의 큰 외침. big이면 무지갯빛으로 더 크다. */
+  cheer(title: string, detail: string, big: boolean, seconds = 2.2): void {
+    this.toastEl.classList.remove('on');       // 상자가 온다는 안내와 겹치지 않게
+    const b = el('div', `hud-burst hud-cheer${big ? ' big' : ''}`, this.burstLayer);
+    el('div', 'hud-burst-gold', b).textContent = tr(title);
+    el('div', 'hud-burst-label', b).textContent = detail;
     setTimeout(() => b.classList.add('out'), Math.max(0, seconds - 0.6) * 1000);
     setTimeout(() => b.remove(), seconds * 1000);
   }

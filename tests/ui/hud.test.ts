@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barPosition, bearingDelta, facesCastle } from '../../src/ui/hud';
+import { barPosition, bearingDelta, boostText, facesCastle } from '../../src/ui/hud';
 import { mapPoint } from '../../src/ui/minimap';
 
 const DEG = Math.PI / 180;
@@ -53,5 +53,11 @@ describe('facesCastle', () => {
     expect(facesCastle(1.1 * DEG)).toBe(false);
     expect(facesCastle(358.8 * DEG)).toBe(false);
     expect(facesCastle(180 * DEG)).toBe(false);
+  });
+});
+
+describe('버프 상자', () => {
+  it('배율을 한 줄로 보인다', () => {
+    expect(boostText({ power: 3, range: 1.5, speed: 1.5 })).toBe('Power ×3 · Range ×1.5 · Speed ×1.5');
   });
 });

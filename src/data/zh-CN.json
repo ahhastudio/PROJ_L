@@ -807,5 +807,11 @@
   "Warm-Up": "热身",
   "Allies stretch before they work. Ally attacks and blessings charge 10% more; at level 3 they are always full charge.": "同伴干活前先伸个懒腰。同伴的攻击和祝福蓄力+10%，3级时总是满蓄力。",
   "Ally attack interval (s)": "同伴攻击间隔（秒）",
-  "Ally charge": "同伴蓄力"
+  "Ally charge": "同伴蓄力",
+  "PARTY FRENZY": "全队狂热",
+  "Power ×{0} · Range ×{1} · Speed ×{2}": "攻击力 ×{0} · 范围 ×{1} · 速度 ×{2}",
+  "A gift is flying in! Shoot it out of the sky!": "礼物飞来了！在空中把它打下来！",
+  "The gift has landed. Shoot it open!": "礼物落地了。射击打开它！",
+  "SKY SHOT!": "空中命中！",
+  "Gift opened!": "礼物打开了！"
 }

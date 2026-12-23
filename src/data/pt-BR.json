@@ -807,5 +807,11 @@
   "Warm-Up": "Aquecimento",
   "Allies stretch before they work. Ally attacks and blessings charge 10% more; at level 3 they are always full charge.": "Os aliados se alongam antes de trabalhar. Ataques e bênçãos dos aliados carregam 10% a mais; no nível 3 sempre com carga máxima.",
   "Ally attack interval (s)": "Intervalo de ataque dos aliados (s)",
-  "Ally charge": "Carga dos aliados"
+  "Ally charge": "Carga dos aliados",
+  "PARTY FRENZY": "FRENESI DO GRUPO",
+  "Power ×{0} · Range ×{1} · Speed ×{2}": "Poder ×{0} · Alcance ×{1} · Velocidade ×{2}",
+  "A gift is flying in! Shoot it out of the sky!": "Um presente vem voando! Acerte-o no ar!",
+  "The gift has landed. Shoot it open!": "O presente pousou. Abra-o com um tiro!",
+  "SKY SHOT!": "TIRO NO CÉU!",
+  "Gift opened!": "Presente aberto!"
 }

@@ -807,5 +807,11 @@
   "Warm-Up": "準備運動",
   "Allies stretch before they work. Ally attacks and blessings charge 10% more; at level 3 they are always full charge.": "仲間が働く前に伸びをする。仲間の攻撃と祝福のチャージ+10%。Lv.3で常に最大。",
   "Ally attack interval (s)": "仲間の攻撃間隔（秒）",
-  "Ally charge": "仲間のチャージ"
+  "Ally charge": "仲間のチャージ",
+  "PARTY FRENZY": "パーティ大興奮",
+  "Power ×{0} · Range ×{1} · Speed ×{2}": "攻撃力 ×{0}・範囲 ×{1}・速度 ×{2}",
+  "A gift is flying in! Shoot it out of the sky!": "プレゼントが飛んできた！空中で撃ち落とせ！",
+  "The gift has landed. Shoot it open!": "プレゼントが着地した。撃って開けよう！",
+  "SKY SHOT!": "スカイショット！",
+  "Gift opened!": "プレゼントを開けた！"
 }

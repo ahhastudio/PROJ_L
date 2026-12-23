@@ -70,11 +70,14 @@ import { GoldRate } from './sim/gold-rate';
 import { bladeWidth, skillReach } from './sim/techniques';
 import { Blessings, raidBlessing } from './sim/blessing';
 import { BlessingFx } from './render/blessing-fx';
+import { BuffBox, Frenzy, shotTouches, underAim, type BoxHit } from './sim/buff-box';
+import { BuffBoxView } from './render/buff-box-view';
+import { FrenzyFx } from './render/frenzy-fx';
 import { AUTO_FIRE_RATIO, MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from './sim/stats';
 import { classOf, copies, hasFacing, itemOf, ownedInstances } from './sim/instances';
 import { CLASS_ORDER, ITEM_ORDER, type ClassId, type Placeable, type FoeId, type LandmarkDef, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
 import { LaunchBeat, TRIO_FINISH, beatSeconds, breaking, cutActProgress, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
-import { CLASS_LABEL, Hud } from './ui/hud';
+import { boostText, CLASS_LABEL, Hud } from './ui/hud';
 import { WorldMap } from './ui/world-map';
 import { loadFog, type Fog } from './sim/fog';
 import { CoinLayer } from './ui/coin-flow';
@@ -314,6 +317,14 @@ export class Game {
   /** 성직자의 축복(마당에서 흐르는 시계)과 그 연출 */
   private readonly blessings = new Blessings();
   private blessingFx!: BlessingFx;
+  private readonly buffBox: BuffBox;
+  private readonly frenzy: Frenzy;
+  private boxView!: BuffBoxView;
+  private frenzyFx!: FrenzyFx;
+  /** 플레이어의 기술이 지난 프레임까지 나아간 거리(땅의 버프 상자 판정용) */
+  private readonly boxSeen = new WeakMap<Projectile, number>();
+  private readonly boxAt = new THREE.Vector3();
+  private readonly boxDir = new THREE.Vector3();
   /** 동료 성직자가 주인공에게 축복하러 걸어가는 중이면 걸어간 초(아니면 -1) */
   private priestVisit = -1;
   private companionRuns: { run: RunState; stepper: FixedStepper }[] = [];
@@ -508,6 +519,8 @@ export class Game {
     }
     syncJournal(this.progress, this.data);
     this.fog = loadFog(this.progress.fog, this.data);
+    this.buffBox = new BuffBox(this.data.balance.buffBox);
+    this.frenzy = new Frenzy(this.data.balance.buffBox);
     this.stats = computeStats(this.progress, this.data);
     this.unlocked = unlockedClasses(this.progress, this.data);
     const start = startPose(b);
@@ -527,6 +540,8 @@ export class Game {
     this.rig.userShake = this.options.shake;
     this.party = new Party(this.stage, b);
     this.blessingFx = new BlessingFx(this.stage);
+    this.boxView = new BuffBoxView(this.stage);
+    this.frenzyFx = new FrenzyFx(this.stage);
     this.blessingFx.setLevels(this.data.nodes, this.progress.levels);
     this.view = new MonsterView(this.world.field, this.data, this.world);
     this.population = new Population(this.data, this.progress.population, this.progress.landmarksDone);
@@ -793,6 +808,7 @@ export class Game {
     this.fxDt = dt;
     this.goldRate.tick(dt);
     if ((mode === 'yard' || mode === 'run') && this.blessings.step(dt)) this.refreshBlessing();
+    if ((mode === 'yard' || mode === 'run') && this.frenzy.step(dt)) { this.refreshBlessing(); this.audio.play('frenzyEnd', .4); }
     this.updateLandmarks(dt);
     // 전장을 살펴보는 동안은 기한이 없다. 기다려서 재사용 대기·청소 시간을 줄이지 않는다.
     const reviewing = this.raid?.clock.phase === 'overview';
@@ -806,6 +822,7 @@ export class Game {
     this.yardTally.tick(dt, this.stowed.length > 0);
     this.stowedFrame(dt);
     this.companionRunsFrame(dt);
+    this.boxShots();
     if (!reviewing) this.cleanupFrame(dt);
 
     this.coins.update(dt);
@@ -838,6 +855,15 @@ export class Game {
     const stepped = this.party.update(this.cinema.step(dt), this.untilAutoShot);
     this.blessingFx.update(dt, this.flow.mode === 'raid' ? {} : this.blessings.remaining(), (cls) => this.party.heroSpots(this.spots).find((h) => h.cls === cls) ?? null);
     for (const cls of this.blessingFx.landed) this.party.flash(cls);
+    const raiding = this.flow.mode === 'raid';
+    this.boxView.update(this.fxDt, this.buffBox, !raiding);
+    this.frenzyFx.update(this.fxDt, raiding ? 0 : this.frenzy.left, this.frenzy.kind, this.party.heroSpots(this.spots));
+    if (this.flow.mode === 'yard') {
+      hud.boxBearing = this.boxOffScreen();
+      hud.onBox = this.buffBox.state === 'flying' && this.aimsAtBox();
+    }
+    const boost = this.frenzy.boost;
+    hud.frenzy = boost && !raiding ? { left: this.frenzy.left, total: this.data.balance.buffBox.time, sky: this.frenzy.kind === 'sky', text: boostText(boost) } : null;
     hud.blessingColor = this.blessingFx.color;
     hud.blessed = this.flow.mode === 'raid' ? {} : this.blessings.remaining();
     if (stepped && this.flow.mode === 'yard') this.audio.play('step', .2);
@@ -1059,7 +1085,14 @@ export class Game {
     if (this.tracked || this.trackedSpot) tune.sway = 0;
     const auto = this.stats.autoFire && !this.progress.autoFireOff && !this.debugNoAutoFire
       && !this.raidHeld;
-    const shot = this.flow.yardFrame(s, dt, this.aim, tune, auto, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch, this.stats.autoFireDelay, this.stats.autoCharge);
+    let shot = this.flow.yardFrame(s, dt, this.aim, tune, auto, moving || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch, this.stats.autoFireDelay, this.stats.autoCharge);
+    this.boxFrame(dt);
+    // 날아오는 버프 상자를 겨누고 쏘면 총처럼 바로 맞는다. 그 한 발은 날아가지 않고, 고른 합동기 동료와 쿨타임도 그대로다.
+    // 성직자는 쏘는 기술이 없으므로 땅의 상자도 겨누기만 하면 열린다.
+    if (shot && !shot.auto && (this.buffBox.state === 'flying' || (this.buffBox.state === 'landed' && this.stats.main === 'priest' && !this.pick.joined.length)) && this.aimsAtBox()) {
+      this.openBox(true);
+      shot = null;
+    }
     // 잠결 조준: 자동 발사만 무리 쪽으로 돌린다. 지도로 고른 대상을 쫓는 중이면 손대지 않는다.
     if (shot?.auto && this.stats.autoAim && !this.tracked && !this.trackedSpot) shot.bearing = this.visitors.aimFor(this.x, this.y, shot.bearing) ?? shot.bearing;
     // 덜 모은 공격이 이미 꽉 차게 날고 있으면 막 누른 한 번은 쏘지 않는다(연타가 멀리 따라가는 큰 공격으로 바뀌지 않게)
@@ -1396,7 +1429,84 @@ export class Game {
   /** 노드·유물로 계산한 능력치에 지금 축복을 입힌다. */
   private partyStats(p: Progress = this.progress): PartyStats {
     const base = computeStats(p, this.data);
-    return this.flow.mode === 'raid' ? raidBlessing(base) : this.blessings.apply(base);
+    return this.flow.mode === 'raid' ? raidBlessing(base) : this.frenzy.apply(this.blessings.apply(base));
+  }
+
+  // ---------- 버프 상자 ----------
+
+  /** 마당에 있는 동안만 흐른다: 다음 상자를 기다리고, 날아오는 상자를 움직인다. */
+  private boxFrame(dt: number): void {
+    const event = this.buffBox.step(dt, this.viewBearing);
+    if (event === 'arrive') { this.audio.play('boxArrive', .5); this.hud.toast('A gift is flying in! Shoot it out of the sky!', 3.4); }
+    else if (event === 'land') { this.audio.play('raidMortar', .2, .8); this.hud.toast('The gift has landed. Shoot it open!', 3); }
+  }
+
+  /** 상자 한가운데의 화면 좌표계 자리. */
+  private boxCentre(out: THREE.Vector3): THREE.Vector3 {
+    const { wx, wy, h } = this.buffBox;
+    return simToWorld(wx, wy, out, h + 1.8 * this.boxView.scaleAt(wx, wy, h)).add(this.stage.origin.position);
+  }
+
+  /** 지금 화면 한가운데(조준점)가 상자 위에 있나. 플레이어가 보고 쏜 그 화면의 카메라로 잰다. */
+  private aimsAtBox(): boolean {
+    const camera = this.stage.camera;
+    return underAim(camera.position, camera.getWorldDirection(this.boxDir), this.boxCentre(this.boxAt));
+  }
+
+  /** 상자가 화면 밖이면 그 방위, 안이거나 없으면 null. */
+  private boxOffScreen(): number | null {
+    if (this.buffBox.state === 'waiting') return null;
+    const camera = this.stage.camera, at = this.boxCentre(this.boxAt);
+    const ahead = at.clone().sub(camera.position).dot(camera.getWorldDirection(this.boxDir)) > 0;
+    at.project(camera);
+    if (ahead && Math.abs(at.x) < .95 && Math.abs(at.y) < .95) return null;
+    return normBearing(Math.atan2(this.buffBox.wx - this.x, this.buffBox.wy - this.y));
+  }
+
+  /** 플레이어가 쏜 기술이 땅의 상자에 닿으면 연다. 자동 발사와 동료의 공격은 그냥 지나간다. */
+  private boxShots(): void {
+    if (this.buffBox.state === 'waiting' || this.flow.mode === 'raid') return;
+    const runs = this.stowed.filter(x => !x.auto).map(x => x.run);
+    if (this.run && !this.run.launch.auto) runs.push(this.run);
+    const { wx, wy } = this.buffBox;
+    for (const r of runs) {
+      const half = shotCorridorHalf(this.data, r.stats, r.sim.union?.members ?? []);
+      for (const p of r.sim.projectiles) {
+        const from = this.boxSeen.get(p) ?? 0;
+        if (p.d === from) continue;
+        this.boxSeen.set(p, p.d);
+        if (this.buffBox.state === 'landed' && shotTouches(p, from, half, wx, wy)) { this.openBox(false); return; }
+      }
+    }
+  }
+
+  /** 상자를 연다. aimed: 조준한 순간 바로 맞았다(영웅에게서 빛줄기가 뻗는다). */
+  private openBox(aimed: boolean): void {
+    const { wx, wy, h } = this.buffBox, kind = this.buffBox.open();
+    if (!kind) return;
+    const main = this.stats.main, tip = { wx: this.x, wy: this.y, h: 1.4 };
+    if (aimed) {
+      this.party.fire(main, [], this.viewBearing);
+      this.sounds.fire(main, 1);
+      this.party.weaponTip(main, tip);
+      this.boxView.tracer(tip.wx, tip.wy, tip.h, wx, wy, h);
+    }
+    this.boxView.burst(kind, wx, wy, h);
+    if (kind === 'sky') { this.boxView.shower(this.x, this.y); this.rig.shake(.5); }
+    this.audio.play(kind === 'sky' ? 'boxSky' : 'boxGround', kind === 'sky' ? .75 : .6);
+    this.frenzy.start(kind);
+    this.frenzyFx.start();
+    for (const cls of this.stats.active) this.party.flash(cls);
+    this.refreshBlessing();
+    this.hud.cheer(kind === 'sky' ? 'SKY SHOT!' : 'Gift opened!', boostText(this.frenzy.boost!), kind === 'sky');
+  }
+
+  /** 디버그·스크린샷: 상자를 지금 부르거나(arrive), 땅에 놓거나(land), 바로 연다. */
+  debugBuffBox(what: 'arrive' | 'land' | BoxHit): void {
+    if (what !== 'land' && what !== 'ground') { this.buffBox.arrive(this.viewBearing); if (what === 'sky') this.openBox(true); return; }
+    this.buffBox.arrive(this.viewBearing);
+    this.buffBox.step(this.data.balance.buffBox.flight, this.viewBearing);
+    if (what === 'ground') this.openBox(false);
   }
 
   /** 축복이 걸리거나 끝났을 때 능력치와 기술 모양을 다시 맞춘다. */
@@ -3008,6 +3118,10 @@ export class Game {
     this.goldRate.reset();
     this.blessings.clear();
     this.blessingFx.clear();
+    this.buffBox.reset();
+    this.frenzy.clear();
+    this.boxView.clear();
+    this.frenzyFx.clear();
     this.endPriestVisit();
     delete this.progress.codexSeen;
     delete this.progress.codexRead;
