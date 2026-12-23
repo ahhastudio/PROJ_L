@@ -1,5 +1,5 @@
 import { SQUAD_CUT, TRIO_STRIKES } from '../spectacle';
-import { RUSH_GAP } from '../team-rush';
+import { RUSH_SECONDS } from '../team-rush';
 import type { Attacker, ClassId, RelicDef } from '../sim/types';
 import type { Cue, SoundOutput } from './mixer';
 
@@ -64,12 +64,12 @@ export class SoundDirector {
   }
 
   beasts(seconds: number, members: readonly ClassId[]): void {
-    const group = members.length * RUSH_GAP;
-    const shot = seconds >= group + .45 ? members.length + 1 : Math.floor(seconds / RUSH_GAP);
+    const shot = seconds >= RUSH_SECONDS + .45 ? 2 : seconds >= RUSH_SECONDS ? 1 : 0;
     if (this.shot === shot) return;
     this.shot = shot;
-    if (shot < members.length) this.out.play(calls[members[shot]], .5, 1, shot % 2 ? .28 : -.28);
-    else this.out.play(shot === members.length ? 'assemble' : 'rush', .43);
+    // 한꺼번에 울부짖는다: 수가 늘어도 소리가 뭉개지지 않게 저마다 낮추고 좌우로 벌린다
+    if (shot === 0) members.forEach((cls, i) => this.out.play(calls[cls], .56 / Math.sqrt(members.length) + .06, 1, members.length < 2 ? 0 : -.4 + .8 * i / (members.length - 1)));
+    else this.out.play(shot === 1 ? 'assemble' : 'rush', .43);
   }
 
   fire(cls: Attacker, count: number, support = false, automatic = false): void {

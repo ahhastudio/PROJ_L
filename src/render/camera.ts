@@ -4,7 +4,7 @@
 // 모드가 바뀔 때만 이전 자리에서 새 자리로 잠깐 섞는다.
 import * as THREE from 'three';
 import { capFov, pitchZoomCap, yardFrame, type FrameResult, type FrameTuning, type Vec3, type YardFrameInput } from '../yard-frame';
-import { chaseView, TEAM_SIDE } from '../chase';
+import { chaseView, teamView } from '../chase';
 import { simToWorld, type Stage } from './scene';
 
 type Mode = 'yard' | 'follow' | 'raid' | 'static' | 'shot';
@@ -347,19 +347,19 @@ export class CameraRig {
     } else if (this.mode === 'follow') {
       const lift = this.followH - this.aimHeight;
       const c = chaseView(this.followSpeed);
-      // 합동기: 옆으로 비켜 낮게 쫓아 나선과 신수의 몸이 비스듬히 보이게
-      const d = this.dramaNow, near = c.back < 14 ? c.back : 14 + (c.back - 14) * 0.4;
+      // 합동기: 땅 가까이 바싹 붙어 넓은 화각으로 쫓는다
+      const d = this.dramaNow, team = teamView(this.followSpeed);
       // 세로에서는 비스듬한 시점을 유지하면서 나선 중심을 화면 안으로 당긴다.
       const portrait = Math.max(0, 1 - aspect) * d;
-      fov = capFov(this.fovFor(0) + this.followFovAdd + this.fovKick, aspect, MAX_ACROSS_FOLLOW);
+      fov = capFov(this.fovFor(0) + this.followFovAdd + this.fovKick + team.fov * d, aspect, MAX_ACROSS_FOLLOW);
       // 좌우 반전 때 화살촉이 잘리지 않도록 카메라 거리를 한 발의 전체 폭에 맞춘다.
       const minBack = this.followSpan / (.79 * Math.tan(fov * DEG * .5) * aspect);
-      const back = Math.max(minBack, lerp(c.back, near * 1.1, d) + near * portrait * 0.55);
-      const off = d * back * TEAM_SIDE;
-      const up = lerp(c.up, c.up * 0.85 * (near / c.back), d);
-      const recenter = off * c.ahead / back * Math.min(1, portrait * 1.8);
+      const back = Math.max(minBack, lerp(c.back, team.back, d) + team.back * portrait * 0.5);
+      const off = d * back * team.side / team.back, ahead = lerp(c.ahead, team.ahead, d);
+      const up = lerp(c.up, team.up, d);
+      const recenter = off * ahead / back * Math.min(1, portrait * 1.8);
       simToWorld(tx - fx * back + rx * off, ty - fy * back + ry * off, eye, Math.max(up * 0.5, up + lift));
-      simToWorld(tx + fx * c.ahead - rx * recenter, ty + fy * c.ahead - ry * recenter, look, c.lookY + lift);
+      simToWorld(tx + fx * ahead - rx * recenter, ty + fy * ahead - ry * recenter, look, lerp(c.lookY, team.lookY, d) + lift);
     } else {
       // 습격 전선과 집을 함께 담도록 가로가 긴 화면에서도 상하 시야를 유지한다.
       if (this.mode === 'shot') fov = capFov(this.shotFov, aspect, MAX_ACROSS_FOLLOW);

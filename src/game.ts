@@ -41,8 +41,8 @@ import { SOLO_HOLD, SOLO_SECONDS as LAUNCH_SECONDS, SOLO_STRIKE, SOLO_WIND, solo
 import { BEAM_AT, IGNITE_BURST, IGNITE_DIVE, IGNITE_GLARE, RELEASE_AFTER, assaultOf, coverSeconds, landAt } from './union-cinema';
 import { Blackout, FADE_OUT } from './nap';
 import { BlackoutLayer } from './ui/blackout-layer';
-import { RUSH_GAP, RUSH_HIT } from './team-rush';
-import { BeastFlight, SQUAD_DAWN, SQUAD_FIRE, SQUAD_MERGE, SQUAD_NIGHT, SQUAD_RATE, SQUAD_WHIP, TEAM_RATE, beastCamera, squadRelease } from './beast-phase';
+import { PASS_FROM, RUSH_HIT } from './team-rush';
+import { BeastFlight, SQUAD_DAWN, SQUAD_FIRE, SQUAD_MERGE, SQUAD_NIGHT, SQUAD_RATE, SQUAD_WHIP, TEAM_RATE, beastCamera, beastSeconds, squadRelease } from './beast-phase';
 import { formationCenter } from './formation';
 import { mapClickAction } from './ui/map-aim';
 import { Population, type WorldPoint } from './sim/population';
@@ -1698,7 +1698,7 @@ export class Game {
     const c = beastCamera(seconds, beasts, squad, this.stage.camera.aspect);
     const up = h - this.data.balance.shot.launchHeight;
     // 화면 좌표: x = sim x, z = -sim y. 오른쪽 = (fy, -fx)
-    this.poseEye.set(fx * c.ahead + fy * c.right, Math.max(1.4, c.up + up), -(fy * c.ahead - fx * c.right));
+    this.poseEye.set(fx * c.ahead + fy * c.right, Math.max(squad ? 1.4 : 1, c.up + up), -(fy * c.ahead - fx * c.right));
     this.poseLook.set(fx * c.look, c.lookY + up, -fy * c.look);
     this.rig.setStatic(this.poseEye, this.poseLook, w.wx, w.wy, false, c);
     this.rig.snap();
@@ -1715,11 +1715,16 @@ export class Game {
       return;
     }
     this.sounds.beasts(seconds, beasts);
-    // 빛에서 튀어나오는 순간과 렌즈에 닿는 순간마다 울린다. 화면을 하얗게 덮어 장면을 끊지 않는다.
-    const at = seconds / RUSH_GAP, shot = Math.floor(at) * 2 + (at % 1 >= RUSH_HIT / RUSH_GAP ? 1 : 0);
+    // 틈에서 터져 나오고, 얼굴들이 화면을 채우고, 곁을 스치는 순간마다 울린다. 화면을 하얗게 덮어 장면을 끊지 않는다.
+    const shot = seconds < RUSH_HIT * .8 ? 0 : seconds < PASS_FROM + .1 ? 1 : 2;
     if (shot !== this.beastShot) {
       this.beastShot = shot;
-      if (shot < beasts.length * 2) { this.rig.shake(shot % 2 ? .75 : .35); if (shot % 2 === 0) this.spectacle.flash(.1); }
+      this.rig.shake([.4, .85, .6][shot]);
+      if (shot === 0) {
+        this.spectacle.flash(.1);
+        // 화면이 유리처럼 깨져 흩어지는 소리(칼은 가를 때 이미 냈다)
+        if (this.cinema.assault !== 'blade') this.audio.play('stone', .46, 1.7);
+      }
     }
   }
 
@@ -1836,7 +1841,7 @@ export class Game {
     // 밤에 쏜 기술이 다음 장면에서 대낮으로 튀지 않게 한다
     if (!staged && follow && sim.union && !holdYard && !sim.finished) {
       const four = !!beast && sim.union.members.length === 4;
-      this.cinema.dusk(dt, r.leadWx, r.leadWy, r.leadH, beast ? this.poseEye.length() : 12, !beast ? 0 : four ? SQUAD_NIGHT : beast.beasts.length * RUSH_GAP, four ? SQUAD_DAWN : undefined);
+      this.cinema.dusk(dt, r.leadWx, r.leadWy, r.leadH, beast ? this.poseEye.length() : 12, !beast ? 0 : four ? SQUAD_NIGHT : beastSeconds() / TEAM_RATE - .3, four ? SQUAD_DAWN : undefined);
       if (four) this.cinema.fuse((beast.seconds - SQUAD_FIRE) / SQUAD_RATE);
     }
     this.soloFrame(r, dt);

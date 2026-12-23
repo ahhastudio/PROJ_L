@@ -4,7 +4,7 @@ import { TIGER_GAIT, TORTOISE_GAIT, RUN_SCALE } from './guardian-gait';
 import * as THREE from 'three';
 import { CLASS_ORDER, type ClassId, type SpiritLevels } from '../sim/types';
 import { guardianAngle, rushEye, type BeastPhase } from '../beast-phase';
-import { RUSH_CORE, RUSH_GAP, guardianRush, rushFeet, rushScale } from '../team-rush';
+import { RUSH_CORE, RUSH_HIT, guardianRush, rushFeet, rushScale } from '../team-rush';
 import { dressElement, makeElement, makeGate, paintGate } from './guardian-burst';
 import type { Part } from './union-fx';
 import { bakedProp } from './prop-assets';
@@ -482,13 +482,11 @@ export class BeastPack {
 
   /**
    * 둘·셋의 등장: 빛에서 튀어나와 렌즈를 덮치고 스쳐 지나, 함께 달리는 제 줄로 들어선다(길은 team-rush.ts). 줄에 선 자리와 자세는 이미 정해져 있다.
-   * open: 나오는 차례.
+   * open: 함께 나오는 신수들.
    */
   private rush(b: Beast, cls: ClassId, open: readonly ClassId[], seconds: number, floor: number, light: number): void {
-    const i = open.indexOf(cls), at = guardianRush(cls, seconds, i, open.length, rushEye(seconds, i, open, 1.2), b.level), u = seconds - i * RUSH_GAP;
-    b.holder.visible = at !== null;
-    if (b.element) b.element.mesh.visible = at !== null && at.energy > .02;
-    if (!at) return;
+    const at = guardianRush(cls, seconds, open, rushEye(seconds, open, 1.2), b.level), u = seconds;
+    if (b.element) b.element.mesh.visible = at.energy > .02;
     if (at.hold > 0) {
       RUSH_FACE.setFromEuler(RUSH_TURN.set(at.pitch, at.yaw, at.roll));
       b.holder.position.lerp(RUSH_AT.set(at.x, Math.max(at.y, (cls === 'sword' || cls === 'priest' ? .05 - rushFeet(cls, b.level) : 1.6) - floor), at.z), at.hold);
@@ -527,16 +525,16 @@ export class BeastPack {
     return this;
   }
 
-  /** 신수가 뚫고 나오는 빛. */
-  private openGate(seconds: number): void {
-    const i = Math.min(this.open.length - 1, Math.floor(seconds / RUSH_GAP)), k = (seconds - i * RUSH_GAP) / .62;
-    if (!this.gate) return;
+  /** 신수들이 뚫고 나오는 빛. */
+  private openGate(seconds: number, open: readonly ClassId[]): void {
+    const k = seconds / (RUSH_HIT * 2);
+    if (!this.gate || !open.length) return;
     this.gate.mesh.visible = k >= 0 && k < 1;
     if (!this.gate.mesh.visible) return;
     const { mesh, u } = this.gate;
     mesh.position.set(RUSH_CORE.x, RUSH_CORE.y + 1.2, RUSH_CORE.z);
-    mesh.scale.setScalar(9.5 + .7 * (this.beasts.get(this.open[i])?.level ?? 5));
-    if (u.uSeed.value !== i + 1) { u.uSeed.value = i + 1; paintGate(this.gate, this.open[i]); }
+    mesh.scale.setScalar(10.5 + .9 * Math.max(...open.map((c) => this.beasts.get(c)?.level ?? 5)));
+    paintGate(this.gate, open);
     u.uK.value = k;
   }
 
@@ -554,7 +552,7 @@ export class BeastPack {
     const rank = (c: ClassId): number => (c === 'archer' || c === 'mage' ? 0 : 10) + this.members.indexOf(c);
     const lanes = seconds === undefined ? this.members : [...this.members].sort((a, b) => rank(a) - rank(b));
     const rushing = seconds !== undefined;
-    if (seconds !== undefined) this.openGate(seconds);
+    if (seconds !== undefined) this.openGate(seconds, open);
     this.members.forEach((cls, i) => {
       const b = this.beasts.get(cls);
       if (!b) return;

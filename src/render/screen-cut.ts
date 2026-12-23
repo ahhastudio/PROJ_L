@@ -3,11 +3,41 @@
 import * as THREE from 'three';
 import type { FxColors } from './toon-fx';
 
-/** SLASH: 베인 선을 따라 두 쪽으로 갈라진다. SHATTER: 화살이 박힌 자리부터 깨져 흩어진다. BURN: 불길이 덮었다가 가운데부터 타서 뚫린다. */
+/** SLASH: 베인 선을 따라 두 쪽으로 갈라진다. SHATTER: 화살이 박힌 자리부터 유리처럼 깨진다. BURN: 빛이 화면을 덮었다가 달궈진 조각으로 깨진다. 조각은 뒤에서 튀어나오는 것에 밀려 렌즈 쪽으로 날아온다. */
 export const SLASH = 1, SHATTER = 2, BURN = 3;
 export type CutKind = typeof SLASH | typeof SHATTER | typeof BURN;
 
+/** 깨진 조각의 수: 부채꼴 SPOKES개를 안·가운데·바깥 세 겹으로 자른다. */
+const SPOKES = 13, SHARDS = SPOKES * 3;
+interface Shards { pos: THREE.Vector4[]; inv: THREE.Vector4[]; wedge: THREE.Vector4[]; rim: THREE.Vector4[]; }
+const shards = (): Shards => {
+  const four = (): THREE.Vector4[] => Array.from({ length: SHARDS }, () => new THREE.Vector4());
+  return { pos: four(), inv: four(), wedge: four(), rim: four() };
+};
+const hash = (x: number, y: number): number => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+
+/** 화면을 깨뜨린 조각들의 자리. open: 튀어 나간 정도(0이면 금만 간 화면). */
+export function shatter(out: Shards, seed: number, open: number): void {
+  const step = Math.PI * 2 / SPOKES, jag = (s: number): number => (s + .5 * (hash(s % SPOKES, seed) - .5)) * step;
+  const rim = (s: number, i: number): number => (i === 1 ? .17 : .47) * (.72 + .56 * hash(s * 3 + i, seed + 2));
+  for (let i = 0; i < 3; i++) for (let s = 0; s < SPOKES; s++) {
+    const n = i * SPOKES + s, a0 = jag(s), a1 = s === SPOKES - 1 ? jag(0) + Math.PI * 2 : jag(s + 1), mid = (a0 + a1) / 2, half = (a1 - a0) / 2;
+    const dx = Math.cos(mid), dy = Math.sin(mid), inner = i ? rim(s, i) : 0, outer = i < 2 ? rim(s, i + 1) : 9, r = (inner + Math.min(outer, 1.1)) / 2;
+    const h1 = hash(s + i * 17, seed + 5), h2 = hash(s * 5 + i, seed + 8), h3 = hash(s * 2 + i * 9, seed + 11);
+    // 바깥으로 튀고, 커지고, 제자리에서 돌고, 비스듬한 축으로 뒤집힌다
+    const go = open * (1.35 - .2 * i) * (.7 + .6 * h1), slide = (h3 - .5) * .35 * open, zoom = 1 + open * (.5 + 1.1 * h2);
+    const flip = open * (1.4 + 2.6 * h3), spin = open * (h2 - .5) * 2.4, squash = 1 / Math.max(.2, Math.abs(Math.cos(flip))) - 1;
+    const c = Math.cos(spin) / zoom, k = Math.sin(spin) / zoom, ax = Math.cos(h2 * 6.28), ay = Math.sin(h2 * 6.28);
+    const vx = ax * c + ay * -k, vy = ax * k + ay * c;
+    out.pos[n].set(dx * (r + go) - dy * slide, dy * (r + go) + dx * slide, dx * r, dy * r);
+    out.inv[n].set(c + ax * vx * squash, k + ax * vy * squash, -k + ay * vx * squash, c + ay * vy * squash);
+    out.wedge[n].set(dx, dy, Math.sin(half), Math.cos(half));
+    out.rim[n].set(i ? inner : -9, outer, .04 + (h2 > .72 ? .24 : 0), 1 - .38 * Math.max(0, Math.sin(flip)));
+  }
+}
+
 const FRAG = /* glsl */ `
+#define SHARDS ${SHARDS}
 varying vec2 vUv;
 uniform sampler2D tShot;
 uniform vec3 uHot, uWarm, uDeep, uInk;
@@ -20,6 +50,8 @@ uniform vec2 uGo;
 uniform int uKind;
 /** 흑백 순간: 진행(음수면 없음), 퍼져 나오는 중심 uv */
 uniform vec3 uInked;
+/** 조각마다: 지금 자리와 깨지기 전 자리 / 움직임을 되돌리는 행렬 / 쐐기의 방향과 반각(sin, cos) / 안팎 테두리, 밝기, 그늘 */
+uniform vec4 uPos[SHARDS], uInv[SHARDS], uWedge[SHARDS], uRim[SHARDS];
 float hash(vec2 p) { p = fract(p*vec2(.1031,.1030)); p += dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
@@ -42,6 +74,14 @@ vec3 inked(vec3 c) {
   float front = min(abs(r-ink*rag),back > .001 ? abs(r-back*rag) : 9.), lip = (.012+.05*n*n)*(.4+r);
   float rim = 1.-smoothstep(lip-.005,lip+.005,front), on = max(step(r,ink*rag)*step(back*rag,r)*step(.0001,ink),rim);
   return mix(c,mix(vec3(.028,.012,.07),vec3(1.,.985,.93),max(paper,rim)),on);
+}
+// 불길의 결: 화면 밖으로 달리는 흰 심, 주황, 붉은 혀, 먹 붓결
+float lick(vec2 d) { return .62*noise(d*2.6+uView.y+vec2(uView.z*2.,-uView.z*1.6))+.38*noise(d*8.+uView.y*1.7-uView.z*4.); }
+vec3 flame(vec2 p) {
+  float r = length(p), T = uView.z;
+  vec2 d = p/max(r,.0001);
+  float n = lick(d), curl = noise(p*4.4-d*T*7.+uView.y+n*1.6), flow = .64*curl+.36*noise(vec2(n*13.+curl*2.4+uView.y,r*3.2-T*15.)), heat = .9-.42*r+1.6*(flow-.5)-.45*uGo.y;
+  return heat > .72 ? uHot : heat > .42 ? uWarm : heat > .16 ? uDeep : uInk;
 }
 void main() {
   vec2 p = (vUv-uLine.xy)*vec2(uView.x,1.);
@@ -77,62 +117,47 @@ void main() {
       if (run > .74 && k > .2) col = uWarm;
       c = vec4(col,1.);
     }
-  } else if (uKind == 2) {
-    float N = 15., a = atan(p.y,p.x)/6.2831853+.5, id = -1., local = 0., wide = 1.;
-    // 조각의 각은 고르지 않다
-    float k = a*N, i0 = floor(k), l0 = .34*(hash(vec2(i0,seed))-.5), l1 = .34*(hash(vec2(mod(i0+1.,N),seed))-.5), f = k-i0;
-    id = i0; local = f;
-    if (f < l0) { id = mod(i0-1.+N,N); local = f+1.; }
-    else if (f > 1.+l1) { id = mod(i0+1.,N); local = f-1.; }
-    float lo = .34*(hash(vec2(id,seed))-.5), hi = 1.+.34*(hash(vec2(mod(id+1.,N),seed))-.5), mid = (lo+hi)*.5;
-    float ang = (local-mid)*6.2831853/N, spanA = (hi-lo)*3.1415927/N;
-    float grow = uGo.y;
-    c = vec4(0.);
-    bool hit = false;
-    // 안쪽 조각부터 바깥 조각까지, 바깥으로 갈수록 멀리 밀려난다
-    float inner = 0.;
-    for (int i = 0; i < 4; i++) {
-      float fi = float(i), outer = i == 3 ? 9. : (.13+.2*fi+.07*fi*fi)*(.7+.6*hash(vec2(id*3.+fi,seed+2.)));
-      float speed = (.75+.55*fi)*(.75+.5*hash(vec2(id,fi+seed)));
-      float go = grow*speed+(i == 0 ? 0. : .012*uGo.x), rho = r-go, chord = rho*cos(ang);
-      if (rho > 0. && chord >= inner && chord < outer) {
-        // 조각마다 줄어들며 틈이 벌어진다
-        float off = min((spanA-abs(ang))*rho, min(i == 0 ? 9. : chord-inner, outer-chord)), slit = min(.05,.35*grow*fi+.09*grow);
-        if (grow < .0001 || off > slit) {
-          vec2 d = p/max(r,.0001);
-          vec2 q = d*rho+vec2(-d.y,d.x)*(hash(vec2(id+fi*7.,seed+5.))-.5)*(.05*uGo.x+.5*grow);
-          c = shot(q);
-          float w = .0035+.004*smoothstep(0.,.2,grow), reach = uGo.x*1.9;
-          float line = (1.-smoothstep(w,w+.003,off-slit))*step(r,reach);
-          float shade = hash(vec2(id*5.+fi,seed+8.));
-          if (c.a > 0.) {
-            c.rgb = mix(c.rgb,mix(uWarm,vec3(1.),.6),(.1+.4*step(.7,shade))*smoothstep(0.,.05,uGo.x*step(r,reach)*.05)*.6);
-            c.rgb = mix(c.rgb,uInk,(1.-smoothstep(w*2.4,w*2.4+.004,off-slit))*step(r,reach));
-            c.rgb = mix(c.rgb,vec3(1.,.99,.94),line);
-          }
-          hit = c.a > 0.;
-        }
-      }
-      inner = outer;
-    }
-    // 박힌 자리에서 튀는 별빛
-    float sp = pow(1.-abs(fract(a*23.+.3)-.5)*2.,1.6)*(.4+.6*hash(vec2(floor(a*23.+.3),seed+3.)));
-    float star = (.1+.62*sp)*uGo.x*(1.-smoothstep(.02,.3,grow));
-    if (r < star && r > grow*1.1*(.4+.6*sp)) { float q = r/star; c = vec4(q < .55 ? uHot : q < .8 ? uWarm : q < .94 ? uDeep : uInk,1.); hit = true; }
-    if (!hit) { if (uView.w > .5) discard; c = vec4(mix(uDeep,uInk,.5),1.); }
   } else {
-    vec2 d = p/max(r,.0001);
-    float n = .62*noise(d*2.6+seed+vec2(T*2.,-T*1.6))+.38*noise(d*8.+seed*1.7-T*4.);
-    float cover = uGo.x*2.6*(.62+.76*n), hole = uGo.y*(.5+n);
-    if (r > cover) { c = shot(p*(1.-.12*uGo.x)); if (uInked.x >= 0. && uInked.x < 1.) c.rgb = inked(c.rgb); }
-    else {
-      if (uView.w > .5 && r < hole) discard;
-      // 화면 밖으로 달리는 불길: 흰 심, 주황, 붉은 혀, 먹 붓결
-      float curl = noise(p*4.4-d*T*7.+seed+n*1.6), flow = .64*curl+.36*noise(vec2(n*13.+curl*2.4+seed,r*3.2-T*15.)), rim = min(cover-r,uView.w > .5 ? r-hole : 9.);
-      float heat = .9-.42*r+1.6*(flow-.5)-.45*uGo.y;
-      vec3 col = heat > .72 ? uHot : heat > .42 ? uWarm : heat > .16 ? uDeep : uInk;
-      if (rim < .05*(.5+n)) col = rim < .014 ? uInk : uDeep;
-      c = vec4(col,1.);
+    bool fire = uKind == 3;
+    // 불길이 화면을 다 덮은 뒤에 금이 간다. 금은 가운데에서 바깥으로 번진다
+    float grow = max(0.,uGo.y-.02), crack = fire ? clamp(uGo.y/.02,0.,1.) : uGo.x, reach = 1.9*crack;
+    if (fire && crack <= 0.) {
+      vec2 d = p/max(r,.0001);
+      float n = lick(d), cover = uGo.x*2.6*(.62+.76*n);
+      if (r > cover) { c = shot(p*(1.-.12*uGo.x)); if (uInked.x >= 0. && uInked.x < 1.) c.rgb = inked(c.rgb); }
+      else { float rim = cover-r; c = vec4(rim < .05*(.5+n) ? (rim < .014 ? uInk : uDeep) : flame(p),1.); }
+    } else {
+      // 화면이 큰 조각으로 깨져, 저마다 뒤집히고 커지며 렌즈 쪽으로 튀어 나간다. 조각마다의 움직임은 미리 계산해 온다(shatter)
+      c = vec4(0.);
+      int hit = -1;
+      vec2 at = vec2(0.);
+      float deep = 0.;
+      for (int i = 0; i < SHARDS; i++) {
+        vec2 v = p-uPos[i].xy, q = vec2(dot(uInv[i].xy,v),dot(uInv[i].zw,v))+uPos[i].zw;
+        vec4 w = uWedge[i];
+        float al = dot(q,w.xy), ac = abs(q.y*w.x-q.x*w.y), inside = min(al*w.z-ac*w.w,min(al-uRim[i].x,uRim[i].y-al));
+        if (inside < .0025*step(dot(q,q),reach*reach)) continue;
+        vec2 edge = abs(q/vec2(uView.x,1.)+uLine.xy-.5);
+        if (!fire && uView.w > .5 && max(edge.x,edge.y) > .5) continue;
+        hit = i; at = q; deep = inside;
+      }
+      if (hit >= 0) {
+        vec3 t = fire ? flame(at) : shot(at).rgb;
+        float seen = step(length(at),reach), w = .0045+.006*smoothstep(0.,.15,grow), off = deep-.0025;
+        // 뒤집히는 면마다 빛이 다르다
+        t = mix(t,vec3(1.,.99,.94),seen*uRim[hit].z*(fire ? .4 : 1.))*uRim[hit].w;
+        t = mix(t,fire ? uDeep : uInk,seen*(1.-smoothstep(w*2.3,w*2.3+.004,off)));
+        t = mix(t,fire ? uHot : vec3(1.,.99,.94),seen*(1.-smoothstep(w,w+.003,off)));
+        if (fire) t = mix(t,uInk,seen*step(.01,grow)*(1.-smoothstep(w*.45,w*.45+.002,off)));
+        c = vec4(t,1.);
+      }
+      if (!fire) {
+        // 박힌 자리에서 튀는 별빛
+        float a = atan(p.y,p.x)/6.2831853+.5, sp = pow(1.-abs(fract(a*23.+.3)-.5)*2.,1.6)*(.4+.6*hash(vec2(floor(a*23.+.3),seed+3.)));
+        float star = (.1+.62*sp)*uGo.x*(1.-smoothstep(.0,.1,grow));
+        if (r < star && r > grow*1.1*(.4+.6*sp)) { float q = r/star; c = vec4(q < .55 ? uHot : q < .8 ? uWarm : q < .94 ? uDeep : uInk,1.); }
+      }
+      if (c.a < .5) { if (uView.w > .5) discard; c = vec4(fire ? uHot : mix(uDeep,uInk,.5),1.); }
     }
   }
   if (c.a < .5) discard;
@@ -148,6 +173,7 @@ export class ScreenCut {
   private readonly go = new THREE.Vector2();
   private readonly ink = new THREE.Vector3(-1, .5, .5);
   private readonly mat: THREE.ShaderMaterial;
+  private readonly parts = shards();
   private shot: THREE.FramebufferTexture | null = null;
   /** 지금 화면을 계속 떠 오는가(다음 장면이 아직 시작되지 않았다) */
   private live = false;
@@ -156,7 +182,8 @@ export class ScreenCut {
   constructor() {
     const color = (): THREE.IUniform => ({ value: new THREE.Vector3(1, 1, 1) });
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { tShot: { value: null }, uHot: color(), uWarm: color(), uDeep: color(), uInk: color(), uView: { value: this.view }, uLine: { value: this.line }, uGo: { value: this.go }, uInked: { value: this.ink }, uKind: { value: SLASH } },
+      uniforms: { tShot: { value: null }, uHot: color(), uWarm: color(), uDeep: color(), uInk: color(), uView: { value: this.view }, uLine: { value: this.line }, uGo: { value: this.go }, uInked: { value: this.ink }, uKind: { value: SLASH },
+        uPos: { value: this.parts.pos }, uInv: { value: this.parts.inv }, uWedge: { value: this.parts.wedge }, uRim: { value: this.parts.rim } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: FRAG,
       depthTest: false, depthWrite: false, toneMapped: false,
     });
@@ -188,6 +215,7 @@ export class ScreenCut {
   play(enter: number, open: number, t: number, live: boolean, ink = -1): void {
     this.ink.x = ink;
     this.go.set(enter, open);
+    if (this.mat.uniforms.uKind.value !== SLASH) shatter(this.parts, this.view.y, Math.max(0, open - .02));
     this.view.z = t;
     this.view.w = live ? 0 : 1;
     this.live = live;

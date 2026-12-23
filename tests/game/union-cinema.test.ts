@@ -4,11 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { BREAK_OPEN, CutIn, DUO_THRUST, SQUAD_CUT, TRIO_FINISH, TRIO_STRIKES, breaking, cutActProgress, cutActTime, cutHug, cutInSeconds } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
 import {
-  BLAST_FREEZE, BLAST_SECONDS, COVER_SECONDS, FUSE_SECONDS, IGNITE_BURST, RELEASE_AFTER, RELEASE_LEAD, SWING_SECONDS, TEAR_SECONDS,
-  BEAM_AT, BEAM_SECONDS, assaultOf, coverSeconds, cutPunch, finishAfter, finishPose, poseStep, flightDusk, igniteShock, ignitionShot, landAt, leapIn, impactRate, impactShot, lensTravel, releaseFace, releaseShot, tearAt, visualBlast,
+  BLAST_FREEZE, BLAST_SECONDS, COVER_SECONDS, FUSE_SECONDS, IGNITE_BURST, RELEASE_AFTER, RELEASE_LEAD, SWING_SECONDS,
+  BEAM_AT, BEAM_SECONDS, assaultOf, coverSeconds, cutPunch, finishAfter, finishPose, poseStep, flightDusk, igniteShock, ignitionShot, landAt, leapIn, impactRate, impactShot, lensTravel, releaseFace, releaseShot, tearAt, tearSeconds, visualBlast,
   type Assault, type CutPunch, type Shot,
 } from '../../src/union-cinema';
-import { SQUAD_FIRE, SQUAD_RATE, beastSeconds } from '../../src/beast-phase';
+import { SQUAD_FIRE, SQUAD_RATE, TEAM_RATE, beastSeconds } from '../../src/beast-phase';
+import { PASS_FROM, RUSH_HIT } from '../../src/team-rush';
 import { BLAST, FUSE, FUSE_POP, SWING, StageMood } from '../../src/render/stage-mood';
 
 const T = GAME_DATA.balance.spectacle, U = T.union;
@@ -206,10 +207,11 @@ describe('합동기 발사 샷', () => {
     expect(before.enter).toBeCloseTo(after.enter);
     expect(before.open).toBeCloseTo(after.open);
     let last = after.open;
-    for (let g = 0; g <= TEAR_SECONDS; g += .01) { const { open } = at(end, g); expect(open).toBeGreaterThanOrEqual(last); last = open; }
-    expect(at(end, TEAR_SECONDS).open).toBeGreaterThan(1.1);
-    // 신수가 뛰쳐나오는 모습을 오래 가리지 않는다
-    expect(TEAR_SECONDS).toBeLessThanOrEqual(.35);
+    for (let g = 0; g <= tearSeconds(lead); g += .01) { const { open } = at(end, g); expect(open).toBeGreaterThanOrEqual(last); last = open; }
+    expect(at(end, tearSeconds(lead)).open).toBeGreaterThan(1.1);
+    // 신수의 얼굴이 화면을 채우는 때에는 이미 넓게 벌어져, 조각이 얼굴을 오래 가리지 않는다
+    expect(at(end, RUSH_HIT / TEAM_RATE).open).toBeGreaterThan(.45);
+    expect(tearSeconds(lead)).toBeLessThan(PASS_FROM / TEAM_RATE);
   });
   it('흑백 컷은 실제 속도에서 보일 만큼 길고 비행 전에 끝난다', () => {
     const m = new StageMood(), at = (t: number) => { m.play(SWING, t / SWING_SECONDS, t); return m; };
@@ -264,7 +266,7 @@ describe('발동에서 비행까지 한 장면으로 이어진다', () => {
     expect(flightDusk(1.2 + .45, 1.2, .45)).toBe(0);
   });
   it('네 신수가 합쳐질 때의 빛은 광선이 터지는 순간에 맞춰 터지고, 진행이 끝나면 화면에서 빠진다', () => {
-    const born = (beastSeconds(4, true) - SQUAD_FIRE) / SQUAD_RATE;
+    const born = (beastSeconds(true) - SQUAD_FIRE) / SQUAD_RATE;
     expect(Math.abs(FUSE_POP * FUSE_SECONDS - born)).toBeLessThan(1 / 60);
     const m = new StageMood();
     m.play(FUSE, .3, .1);
