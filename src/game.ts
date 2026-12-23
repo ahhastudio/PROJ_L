@@ -19,6 +19,7 @@ import { DragonRaze } from './render/dragon-raze';
 import { SkyRoad } from './render/sky-road';
 import { SKY_SECONDS, SKY_YARD, skyReach } from './sky-shot';
 import { dragonSpan } from './render/dragon-view';
+import { flightHeight, flightSlope } from './render/hill';
 import { dragonArrived, dragonAt, tickDragon, type DragonSpot } from './sim/dragon';
 import { Siege } from './render/siege';
 import { Unlocks, type Reveal } from './render/unlocks';
@@ -719,7 +720,7 @@ export class Game {
     if (scene === 'dragon_hunt' || scene === 'dragon_sky' || scene === 'dragon_fire') {
       // 용이 날아오고 있다: 떨어뜨리거나, 집 앞까지 와서 태운다
       const hunt = scene !== 'dragon_fire';
-      this.progress.dragon = { t: hunt ? 36 : this.data.balance.dragon.seconds - 3.2, hp: hunt ? .02 : 1e3 };   // 놓치는 장면에서는 아무리 맞아도 버틴다
+      this.progress.dragon = { t: hunt ? 12 : this.data.balance.dragon.seconds - 3.2, hp: hunt ? .02 : 1e3 };   // 놓치는 장면에서는 아무리 맞아도 버틴다
       const s = dragonAt(this.progress.dragon, this.data);
       this.aim = this.viewBearing = Math.atan2(s.wx, s.wy);
       if (hunt) this.debugFire(this.aim, 1, scene === 'dragon_sky' ? .34 : 0);
@@ -2036,7 +2037,7 @@ export class Game {
     if (r.sim.projectiles.some((q) => q.alive && q.union)) return;
     // 하늘에서 용에게 터지면 폭발도 용만큼 크다
     const grand = r.launch.sky && r.dragon ? this.world.wonders.dragon.span * .24 : 0;
-    this.cinema.strike(wx, wy, projectileHeight(p, d), radius, p.union.halfWidth * (1 + (p.grown ?? 0)), grand);
+    this.cinema.strike(wx, wy, flightHeight(p, d), radius, p.union.halfWidth * (1 + (p.grown ?? 0)), grand);
     this.effects.unionWreck(wx, wy, r.launch.bearing, this.cinema.visualRadius, unionPalette(r.sim.union!.id));
     this.audio.play('pierce', .5, .7);
     this.audio.play('castle', .6, .9);
@@ -2396,7 +2397,7 @@ export class Game {
     // 인간 성의 결계에 막힌 판은 막 너머로 미끄러져 들어가지 않는다
     const b = r.launch.bearing, g = r.sim.finished && !r.sim.result().ward ? endGlide(chaseView(r.speed).back, r.linger) : 0;
     // 다 날고 터지면 어느 각도로 쏘았든 눈높이에서 하늘을 등지고 본다
-    this.rig.climb = !r.launch.sky ? 0 : r.sim.finished ? this.rig.climb + (SKY_END_TILT - this.rig.climb) * (1 - Math.exp(-7 * dt)) : r.sim.projectiles[0]?.slope ?? r.launch.sky.slope;
+    this.rig.climb = !r.launch.sky ? r.sim.projectiles[0] ? flightSlope(r.sim.projectiles[0], Math.hypot(r.leadWx - r.launch.ox, r.leadWy - r.launch.oy)) : 0 : r.sim.finished ? this.rig.climb + (SKY_END_TILT - this.rig.climb) * (1 - Math.exp(-7 * dt)) : r.sim.projectiles[0]?.slope ?? r.launch.sky.slope;
     this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b + this.steer * STEER_CAMERA, dt, r.leadH + (r === this.run ? this.effects.lifted * .85 : 0), r.speed, !!r.sim.union,
       !r.sim.union && r.stats.main === 'archer' ? this.effects.arrowSpan : 0);
   }
@@ -2405,7 +2406,7 @@ export class Game {
     const w = toWorld(d, x, r.launch.ox, r.launch.oy, r.launch.bearing);
     r.leadWx = w.wx;
     r.leadWy = w.wy;
-    r.leadH = projectileHeight(p, d);
+    r.leadH = flightHeight(p, d);
   }
 
   /** 인간 성의 결계가 막아 냈다. 네 영웅의 합동기는 장면(siege.ts)이 이어받고, 나머지는 맞은 자리만 번쩍이며 까닭을 알린다. */

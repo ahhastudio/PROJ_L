@@ -25,6 +25,12 @@ export function dragonArrived(p: { dragon?: DragonFlight }, data: GameData): boo
   return !!p.dragon && p.dragon.t >= data.balance.dragon.seconds;
 }
 
+/** 자는 용은 몸이 커서 한가운데가 아니라 집 쪽 앞면에서 맞는다. */
+export function asleep(m: Monster, data: GameData): Monster {
+  const k = 1 - data.balance.dragon.front / Math.hypot(m.wx, m.wy);
+  return Object.assign(m, { wx: m.wx * k, wy: m.wy * k });
+}
+
 /** 둥지에 있던 용을 날아오는 자리와 남은 체력으로 옮긴다. */
 export function airborne(m: Monster, flight: DragonFlight, data: GameData): Monster {
   const { wx, wy, radius } = dragonAt(flight, data);
