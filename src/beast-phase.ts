@@ -1,6 +1,6 @@
 import { chaseView, TEAM_SIDE } from './chase';
 import type { ClassId } from './sim/types';
-import { RUSH_GAP, rushOrbit, type Point } from './team-rush';
+import { PASS_FROM, RUSH_GAP, rushOrbit, type Point } from './team-rush';
 
 // 합동기 신수 연출의 박자: 신수가 하나씩 튀어나와 렌즈를 덮친다(team-rush.ts) → 빛을 두르고 날아간다 → 모인다 → 나선으로 꼬인다. 실제 시간(초)만으로 정해진다.
 
@@ -132,15 +132,16 @@ export function beastCamera(seconds: number, beasts: readonly ClassId[], squad =
   return {
     ahead: Math.cos(angle) * dist, right: Math.sin(angle) * dist,
     up: (orbit.up + (chase.up * .85 - orbit.up) * swing + pull * .35) * framing,
-    look: 4 * swing * (1 - release) + chase.ahead * release,
+    // 휘도는 동안에는 앞질러 나간 신수들을 바라본다
+    look: (4 * swing + 8 * Math.sin(Math.PI * swing ** .8)) * (1 - release) + chase.ahead * release,
     lookY: orbit.lookY + (chase.lookY - orbit.lookY) * release,
     fov: orbit.fov + 12 * whirl, roll: orbit.roll - .14 * whirl,
   };
 }
 
-/** 등장하는 길이 재는 카메라의 자리(기술의 가운데 기준 m). lift: 카메라 높이를 재는 바닥에서 기술 가운데까지. */
-export function rushEye(seconds: number, beasts: readonly ClassId[], lift: number): Point {
-  const c = beastCamera(seconds, beasts);
+/** i번째 신수가 덮치는 카메라의 자리(기술의 가운데 기준 m). lift: 카메라 높이를 재는 바닥에서 기술 가운데까지. */
+export function rushEye(seconds: number, i: number, beasts: readonly ClassId[], lift: number): Point {
+  const c = beastCamera(Math.min(seconds, i * RUSH_GAP + PASS_FROM), beasts);
   return { x: c.right, y: c.up - lift, z: -c.ahead };
 }
 

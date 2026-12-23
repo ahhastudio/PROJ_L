@@ -1,5 +1,5 @@
 // 2·3인 합동기의 신수 등장(순수 계산): 기술의 빛에서 신수가 하나씩 렌즈로 덮쳐 와 얼굴을 채우고, 카메라 곁을 스쳐 앞질러 나간다.
-// 카메라는 끊지 않는다. 스쳐 간 쪽으로 돌면 다음 신수가 이미 빛에서 튀어나오고 있다. 앞은 -z, 오른쪽은 +x, 높이는 기술의 가운데에서 잰다(m).
+// 카메라는 끊지 않는다. 앞장서 달리며 뒤를 보고 모든 신수를 날아가는 방향 그대로 맞은 뒤, 마지막 신수가 스쳐 가면 한 번에 뒤로 휘돈다. 앞은 -z, 오른쪽은 +x, 높이는 기술의 가운데에서 잰다(m).
 // 모든 때는 신수 박자(beast-phase.ts, TEAM_RATE배)로 잰다.
 import { guardianEyes, guardianGrowth, guardianPivot, guardianSize } from './guardian-size';
 import type { ClassId } from './sim/types';
@@ -8,8 +8,9 @@ import type { ClassId } from './sim/types';
 export const RUSH_GAP = .74;
 /** 튀어나온 뒤 얼굴이 렌즈에 가장 가까이 닿는 때. */
 export const RUSH_HIT = .36;
-/** 렌즈 곁을 스치기 시작해 제 줄로 들어서기까지. */
-const PASS_FROM = .56, PASS_TO = .92, LANE_FROM = .72, LANE_TO = 1.2;
+/** 렌즈 곁을 스치기 시작해 제 줄로 들어서기까지. 먼저 나온 신수는 카메라 앞쪽에서 달리다가 마지막 신수와 함께 줄에 들어선다. */
+export const PASS_FROM = .56;
+const PASS_TO = .92, LANE_FROM = .72, LANE_TO = 1.2;
 
 const clamp01 = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
 const ramp = (a: number, b: number, v: number): number => { const k = clamp01((v - a) / (b - a)); return k * k * (3 - 2 * k); };
@@ -25,13 +26,13 @@ export interface Point { x: number; y: number; z: number; }
 interface Path { reach: number; gap: number; face: number; arc: number; nose: readonly [number, number]; turn: number; past: readonly [number, number]; bank: number; spin: number; }
 const PATHS: Record<ClassId, Path> = {
   // 땅을 박차고 낮게 덮친다
-  sword: { reach: 4.1, gap: 2.5, face: .21, arc: 1.4, nose: [.3, -.24], turn: .56, past: [5.6, -.9], bank: -.2, spin: 0 },
+  sword: { reach: 4.1, gap: 2.5, face: .21, arc: 1.4, nose: [.3, -.24], turn: .56, past: [3.3, -.5], bank: -.2, spin: 0 },
   // 솟구쳤다가 위에서 휘감아 내려온다
-  archer: { reach: 7.6, gap: 2.8, face: .28, arc: 4.6, nose: [.5, -.16], turn: -.42, past: [5.2, 2.6], bank: .5, spin: 1 },
+  archer: { reach: 7.6, gap: 2.8, face: .28, arc: 4.6, nose: [.5, -.16], turn: -.42, past: [2.8, 2.7], bank: .5, spin: 1 },
   // 접은 날개를 렌즈 앞에서 활짝 펴고 위로 쓸고 지나간다
-  mage: { reach: 4.6, gap: 2.5, face: .3, arc: 2.2, nose: [.3, -.16], turn: .5, past: [4.6, 3.2], bank: -.7, spin: 0 },
+  mage: { reach: 4.6, gap: 2.5, face: .3, arc: 2.2, nose: [.3, -.16], turn: .5, past: [2.4, 3.1], bank: -.7, spin: 0 },
   // 등딱지째 돌며 날아와 땅을 울리며 멈춰 선다
-  priest: { reach: 4.4, gap: 3, face: .1, arc: 3.4, nose: [0, .06], turn: -.3, past: [6.4, -.6], bank: .12, spin: 1 },
+  priest: { reach: 4.4, gap: 3, face: .1, arc: 3.4, nose: [0, .06], turn: -.3, past: [4, -.3], bank: .12, spin: 1 },
 };
 
 /** 튀어나온 뒤 u에서 신수가 있는 자리와 자세. */
@@ -58,9 +59,12 @@ export const rushClose = (cls: ClassId, level: number): number => .7 + .3 * guar
 /** 어린 신수는 떠 있다: 몸의 기준점에서 발끝까지의 높이(m). */
 export const rushFeet = (cls: ClassId, level: number): number => guardianPivot(cls) * (1 - guardianSize(cls, level).size) * rushScale(level);
 
-/** eye: 카메라의 자리, i: 몇 번째로 나오는가. 나오기 전이면 null. */
-export function guardianRush(cls: ClassId, seconds: number, i: number, eye: Point, level = 5): Rush | null {
-  const u = seconds - i * RUSH_GAP;
+/**
+ * eye: 렌즈를 덮칠 때의 카메라 자리(스치기 시작한 뒤에는 그때 자리에 멈춰 둔다: 카메라가 휘돌아도 신수는 날아가던 방향으로 곧게 나아간다),
+ * i: 몇 번째로 나오는가, count: 모두 몇 마리인가. 나오기 전이면 null.
+ */
+export function guardianRush(cls: ClassId, seconds: number, i: number, count: number, eye: Point, level = 5): Rush | null {
+  const u = seconds - i * RUSH_GAP, final = seconds - (count - 1) * RUSH_GAP;
   if (u < 0) return null;
   // 어린 신수는 몸이 작은 만큼 렌즈에 더 바싹 다가온다. 그래도 자랄수록 화면을 크게 채운다.
   const p = PATHS[cls], c = RUSH_CORE, body = guardianSize(cls, level), scale = rushScale(level), nigh = rushClose(cls, level), reach = p.reach * body.length * scale / 1.25;
@@ -68,16 +72,17 @@ export function guardianRush(cls: ClassId, seconds: number, i: number, eye: Poin
   // 확 튀어나와 렌즈 앞에서 잠깐 버티며 조금씩 더 파고든다
   const burst = 1 - (1 - clamp01(u / RUSH_HIT)) ** 2.6, creep = 1.2 * nigh * ramp(RUSH_HIT * .6, PASS_FROM + .1, u);
   const near = reach + p.gap * nigh - creep, from = flat + reach * .75;
-  const depth = mix(from, near, burst), pass = ramp(PASS_FROM, PASS_TO, u);
+  // 먼저 옆으로 비키고 나서 앞으로 나아간다: 머리가 렌즈를 뚫고 지나가지 않는다
+  const depth = mix(from, near, burst), pass = ramp(PASS_FROM + .05, PASS_TO, u), dodge = ramp(PASS_FROM - .05, PASS_FROM + .17, u);
   // 몸집과 거리가 달라도 눈이 언제나 렌즈가 보는 줄 위에 온다
   const eyes = guardianEyes(cls, level), bow = p.nose[1], up = (eyes.up * Math.cos(bow) + eyes.ahead * Math.sin(bow)) * scale;
   const low = eye.y + TILT * (near + creep * .4 - eyes.ahead * scale) + p.face * body.size * scale / 1.25 - up;
-  // 렌즈 정면 → 화면 오른쪽(진행하는 쪽)으로 비켜 스친다
-  const ahead = mix(depth, 1.2 * nigh, pass), right = p.past[0] * nigh * pass;
+  // 렌즈 정면 → 화면 오른쪽으로 비켜 스치고, 그대로 카메라를 앞질러 나간다
+  const ahead = mix(depth, 1.2 * nigh, pass) - 6 * ramp(PASS_FROM + .15, PASS_TO + .3, u), right = p.past[0] * nigh * dodge;
   const arc = p.arc * Math.sin(Math.PI * clamp01(u / (RUSH_HIT * 1.05)) ** .8);
   // 비스듬히 튼 만큼 몸을 반대로 비켜 얼굴이 렌즈 한가운데에 오게 한다
-  const turn = p.turn * (1 - .55 * burst), aside = right - reach * .8 * Math.sin(turn) * (1 - pass);
-  const y = mix(mix(c.y, low, burst) + arc, low + p.past[1] * nigh, pass);
+  const turn = p.turn * (1 - .55 * burst), aside = right - reach * .8 * Math.sin(turn) * (1 - dodge);
+  const y = mix(mix(c.y, low, burst) + arc, low + p.past[1] * nigh, dodge);
   const face = Math.atan2(fx, fz), turned = ramp(PASS_FROM - .06, PASS_TO, u);
   const spin = p.spin * Math.PI * 2 * (1 - burst) ** 1.4;
   return {
@@ -86,24 +91,24 @@ export function guardianRush(cls: ClassId, seconds: number, i: number, eye: Poin
     pitch: mix(mix(p.nose[0], p.nose[1], burst), 0, turned),
     roll: (cls === 'archer' ? spin : 0) + p.bank * Math.sin(Math.PI * ramp(PASS_FROM - .08, LANE_TO, u)) + .3 * Math.sign(p.turn) * (1 - burst),
     size: mix(.3, 1, ramp(0, .2, u)), stretch: 1 + .45 * (1 - burst) + .18 * Math.sin(Math.PI * pass),
-    hold: 1 - ramp(LANE_FROM, LANE_TO, u), melt: 1 - ramp(.02, .22, u), energy: ramp(.03, .16, u),
+    hold: 1 - ramp(LANE_FROM, LANE_TO, final), melt: 1 - ramp(.02, .22, u), energy: ramp(.03, .16, u),
   };
 }
 
-/** 카메라가 신수마다 얼굴을 맞는 방향(π의 몇 배, 0이면 바로 앞, 1이면 바로 뒤). */
-const AIMS: Record<number, readonly number[]> = { 1: [.15], 2: [.1, .36], 3: [.08, .25, .43] };
+/** 카메라가 신수마다 얼굴을 맞는 방향(π의 몇 배, 0이면 바로 앞, 1이면 바로 뒤). 날아가는 방향에서 벗어나지 않게 바로 앞에서 조금씩만 흐른다. */
+const AIMS: Record<number, readonly number[]> = { 1: [.06], 2: [-.06, .07], 3: [-.09, 0, .08] };
 
 /** 등장하는 동안의 카메라: 도는 각(라디안), 거리, 높이, 바라보는 높이, 화각에 더하는 각(도), 기울기, 뒤로 돌아간 정도 0..1. settled: 추적 구도에 닿는 때. */
 export function rushOrbit(seconds: number, count: number, end: number, settled: number): { angle: number; dist: number; up: number; lookY: number; fov: number; roll: number; swing: number } {
   const n = Math.min(3, Math.max(1, count)), aims = AIMS[n], hit = (i: number): number => i * RUSH_GAP + RUSH_HIT;
-  const last = hit(n - 1), swing = ramp(last + .1, settled, seconds) ** .8;
-  let angle = aims[0] - .045 * (1 - ramp(0, hit(0) + .1, seconds)), bump = 0, roll = 0;
+  const last = hit(n - 1), swing = ramp(last + PASS_FROM - RUSH_HIT, settled, seconds) ** .8;
+  let angle = aims[0] - .02 * (1 - ramp(0, hit(0) + .1, seconds)), bump = 0, roll = 0;
   for (let i = 0; i < n; i++) {
     // 신수가 닿는 순간 화각이 왈칵 벌어졌다가 스쳐 가는 동안 풀린다
     const u = seconds - hit(i), b = ramp(-.3, -.02, u) * (1 - ramp(.18, .5, u));
     bump = Math.max(bump, b);
     roll += (i % 2 ? 1 : -1) * (.2 * ramp(-.36, -.1, u) * (1 - ramp(-.02, .34, u)) - .1 * ramp(0, .2, u) * (1 - ramp(.2, .5, u)));
-    if (i) angle += (aims[i] - aims[i - 1]) * ramp(hit(i - 1) + .14, hit(i) - .06, seconds);
+    if (i) angle += (aims[i] - aims[i - 1]) * ramp(hit(i - 1) + .2, hit(i) - .06, seconds);
   }
   angle += (end / Math.PI - aims[n - 1]) * swing;
   return { angle: angle * Math.PI, dist: 13.2 - 1.6 * bump - 4 * Math.sin(Math.PI * swing ** 1.4), up: 1.7, lookY: 2.7 + .5 * bump, fov: 15 * bump, roll, swing };
