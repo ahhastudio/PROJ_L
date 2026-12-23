@@ -25,13 +25,11 @@ const portrait = (aspect: number): number => Math.min(2.2, Math.max(1, 1.3 / (as
 export const IGNITE_BURST = .46;
 /** 마지막에 주인공 얼굴로 파고들어 얼굴 컷인과 이어 붙이는 때. */
 export const IGNITE_DIVE = .76;
-/** 포효를 삼키고 노려보는 때. 이 얼굴이 그대로 얼굴 컷인의 첫 화면이 된다. */
+/** 카메라가 얼굴에 닿는 때. 노려보는 이 얼굴이 그대로 얼굴 컷인의 첫 화면이 된다. */
 export const IGNITE_GLARE = .925;
 
-/** 전투 표정: 노려보기, 포효. */
+/** 전투 표정: 노려보기(이를 악문다), 포효. 입은 발동부터 줄곧 다물고 있다가 마지막 한 방에서 한 번만 벌린다. */
 export type BattlePose = 'glare' | 'roar';
-/** 발동: 노려보다가 기운이 터지며 포효하고, 카메라가 얼굴에 닿을 때 다시 노려본다. 눈은 감지 않는다. */
-export const igniteFace = (k: number): BattlePose => (k >= IGNITE_BURST - .02 && k < IGNITE_GLARE ? 'roar' : 'glare');
 /** 발사: 노려보며 달려들다 무기를 휘두르기 직전(칼은 슬로모션이 시작될 때)부터 포효한다. */
 export const releaseFace = (t: number, strike: number): BattlePose => (t < strike - .05 ? 'glare' : 'roar');
 

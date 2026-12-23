@@ -1,10 +1,11 @@
+import { cutExpression } from '../../src/render/battle-face';
 import { STRIKE_AT } from '../../src/render/hero-pose';
 import { describe, expect, it } from 'vitest';
 import { BREAK_OPEN, CutIn, DUO_THRUST, SQUAD_CUT, TRIO_FINISH, TRIO_STRIKES, breaking, cutActProgress, cutActTime, cutHug, cutInSeconds } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
 import {
-  BLAST_FREEZE, BLAST_SECONDS, COVER_SECONDS, FUSE_SECONDS, IGNITE_BURST, IGNITE_GLARE, RELEASE_AFTER, RELEASE_LEAD, SWING_SECONDS, TEAR_SECONDS,
-  BEAM_AT, BEAM_SECONDS, assaultOf, coverSeconds, cutPunch, finishAfter, finishPose, poseStep, flightDusk, igniteFace, igniteShock, ignitionShot, landAt, leapIn, impactRate, impactShot, lensTravel, releaseFace, releaseShot, tearAt, visualBlast,
+  BLAST_FREEZE, BLAST_SECONDS, COVER_SECONDS, FUSE_SECONDS, IGNITE_BURST, RELEASE_AFTER, RELEASE_LEAD, SWING_SECONDS, TEAR_SECONDS,
+  BEAM_AT, BEAM_SECONDS, assaultOf, coverSeconds, cutPunch, finishAfter, finishPose, poseStep, flightDusk, igniteShock, ignitionShot, landAt, leapIn, impactRate, impactShot, lensTravel, releaseFace, releaseShot, tearAt, visualBlast,
   type Assault, type CutPunch, type Shot,
 } from '../../src/union-cinema';
 import { SQUAD_FIRE, SQUAD_RATE, beastSeconds } from '../../src/beast-phase';
@@ -243,12 +244,14 @@ describe('발동에서 비행까지 한 장면으로 이어진다', () => {
     expect(left).toBeLessThanOrEqual(RELEASE_LEAD + .02);
     for (const count of [2, 4]) expect(breaking(count, 1)).toBe(false);
   });
-  it('표정은 노려보기 → 포효 → 노려보기로 이어지고, 눈을 감지 않으며, 휘두르는 순간에는 포효한다', () => {
-    const seq = Array.from({ length: 101 }, (_, i) => igniteFace(i / 100)).filter((f, i, all) => f !== all[i - 1]);
-    expect(seq).toEqual(['glare', 'roar', 'glare']);
-    expect(igniteFace(IGNITE_BURST)).toBe('roar');
-    expect(igniteFace(IGNITE_GLARE)).toBe('glare');
-    expect(igniteFace(1)).toBe('glare');
+  it('입은 컷인에서 발사까지 다물고 있다가 마지막 한 방에서 한 번만 벌린다', () => {
+    const steps = Array.from({ length: 201 }, (_, i) => i / 200);
+    for (const count of [2, 3, 4]) for (let slot = 0; slot < count; slot++) {
+      const faces = steps.map((t) => cutExpression(count, slot, t));
+      // 3인은 컷인이 끝난 뒤 이어지는 발사 장면에서 외친다
+      if (count === 3) faces.push(...steps.map((t) => releaseFace(t - .3, TRIO_FINISH.blade.strike)));
+      expect(faces.filter((f, i) => f !== faces[i - 1]), `${count}인 ${slot}`).toEqual(['glare', 'roar']);
+    }
     expect(releaseFace(-.3, .17)).toBe('glare');
     expect(releaseFace(.17, .17)).toBe('roar');
   });

@@ -3,7 +3,7 @@
 // 두세 장(BOIL)을 번갈아 써서 멈춰 있는 동안에도 선이 떨린다.
 import * as THREE from 'three';
 import type { ClassId } from '../sim/types';
-import { TRIO_STRIKES } from '../spectacle';
+import { DUO_SHOUT } from '../spectacle';
 import type { BattlePose } from '../union-cinema';
 import { FACES } from './face';
 import { SQUAD_BEATS, squadSeconds, squadTurn } from './squad-cut';
@@ -13,13 +13,12 @@ export type { BattlePose };
 export const BOIL: Record<BattlePose, number> = { glare: 2, roar: 3 };
 export const BOIL_RATE = 12;
 
-/** 얼굴 컷인의 동작 진행 t에서 slot번째 용사의 표정. 발동이 끝날 때 노려보던 얼굴에서 이어진다. lead: 4인에서 먼저 포효하는 주인공의 칸. */
+/** 얼굴 컷인의 동작 진행 t에서 slot번째 용사의 표정. 발동 때부터 노려보던 얼굴에서 이어지고, 한 번 벌린 입은 다시 다물지 않는다. lead: 4인에서 먼저 포효하는 주인공의 칸. */
 export function cutExpression(count: number, slot: number, t: number, lead = 0): BattlePose {
   // 4인은 주인공부터 한 바퀴 돌며 제 칸이 밝아지는 순간에 입을 벌린다
   if (count === 4) return squadSeconds(t) >= SQUAD_BEATS.roar[squadTurn(slot, lead)] - .02 ? 'roar' : 'glare';
-  // 3인은 제 차례에 내지르며 포효한다
-  if (count === 3) return t >= TRIO_STRIKES[slot] - .1 ? 'roar' : 'glare';
-  return t >= (slot ? .4 : .5) ? 'roar' : 'glare';
+  // 3인은 힘을 모아 주는 내내 이를 악물고, 컷인이 끝난 뒤 무기를 휘두르며 외친다(releaseFace)
+  return count === 2 && t >= DUO_SHOUT ? 'roar' : 'glare';
 }
 
 const LOOK: Record<ClassId, { brow: string; eye: number; size: number; iris: string; mouth: number; jaw: number; lash?: boolean }> = {
