@@ -204,9 +204,8 @@ def demonLord():
     for sg in (1, -1):
         b.horn([((.36 * sg, .02, sk.z(1.8)), .18), ((.68 * sg, .02, sk.z(1.98)), .16), ((.92 * sg, -.02, sk.z(2.3)), .12), ((.88 * sg, -.08, sk.z(2.68)), .08), ((.68 * sg, -.12, sk.z(2.92)), .006)], HEAD, 1, 14)
         b.horn([((.5 * sg, .02, 1.48), .12), ((.76 * sg, .08, 1.52), .08), ((.98 * sg, .12, 1.64), .006)], HEAD, 0, 10)
-        b.horn([((.13 * sg, -.5, 1.34), .04), ((.13 * sg, -.555, 1.22), .006)], HEAD, 4, 8)
     b.ball((0, -.51, 1.48), (.06, .06, .05), HEAD, 0, 12)
-    b.horn([((0, -.4, 1.14), .13), ((0, -.5, 1.0), .08), ((.04, -.5, .88), .006)], HEAD, 5, 10)               # 염소 수염
+    b.horn([((0, -.4, 1.14), .13), ((0, -.5, 1.0), .08), ((.04, -.5, .88), .006)], HEAD, 4, 10)               # 염소 수염
     def crown(t, i, z0):
         x, y, _ = sk.at(1.93, t, 1.06)
         return (x, y, z0 + (.24 if i % 4 == 0 else .06 if i % 4 == 2 else .13))
@@ -215,7 +214,7 @@ def demonLord():
         t = -P / 2 + (i - 2) * .62
         x, y, _ = sk.at(1.93, t, 1.1)
         b.ball((x, y, top + .04), (.05, .05, .05), HEAD, 3, 8)
-    b.build('Head', [skin, mat('Horn', 'f0e2c0'), mat('Crown', 'ffc93a'), mat('Gem', 'ff4a5a'), mat('Fang', 'fff6e0'), mat('Goatee', '2c1a3a')], arm)
+    b.build('Head', [skin, mat('Horn', 'f0e2c0'), mat('Crown', 'ffc93a'), mat('Gem', 'ff4a5a'), mat('Goatee', '2c1a3a')], arm)
     draw_face(arm, sk, 'demonLord')
 
     def robe(b):

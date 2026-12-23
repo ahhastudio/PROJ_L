@@ -123,10 +123,6 @@ export class LordFace {
     line.moveTo(-w, -up * .9); line.quadraticCurveTo(0, up * .75 - 6, w, -up - lift);
     if (m.open < .09) {
       g.lineWidth = 11; g.stroke(line);
-      // 다문 입에서도 송곳니 하나가 비어져 나온다
-      g.fillStyle = '#fff1da'; g.lineWidth = 4;
-      const fang = new Path2D(`M${w * .42} ${-up * .2}L${w * .52} ${15 - up * .2}L${w * .63} ${-up * .42}Z`);
-      g.fill(fang); g.stroke(fang);
       g.restore(); return;
     }
     const box = m.grit, mouth = new Path2D();
@@ -146,12 +142,6 @@ export class LordFace {
       for (let i = -4; i <= 4; i++) { g.beginPath(); g.moveTo(i * w * .23, -70); g.lineTo(i * w * .22, 120); g.stroke(); }
     } else {
       g.beginPath(); g.moveTo(-w * 1.1, -90); g.lineTo(w * 1.1, -90); g.lineTo(w * 1.1, -up - lift + 4); g.quadraticCurveTo(0, up * .75 - 2 - tall * .26, -w * 1.1, -up + 6); g.closePath(); g.fill();
-      g.lineWidth = 5;
-      for (const s of [-1, 1]) {
-        const x = s * w * .52, y = -tall * .2 - up * .35 - (s > 0 ? lift * .5 : 0);
-        const fang = new Path2D(`M${x - 13} ${y - 16}L${x} ${y + 26}L${x + 13} ${y - 18}Z`);
-        g.fill(fang); g.stroke(fang);
-      }
     }
     g.restore();
     g.lineWidth = 13; g.strokeStyle = INK; g.stroke(mouth);
