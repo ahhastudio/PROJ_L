@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { beamSize, beamTip, BRACE, chaseOffset, chaseZoom, CLINKS, crownFall, dustFront, ENDING, endingShot, GATE_FACE, hallTip, inHall, kick, lens, NAVE_FROM, PANEL_BREAK, panelIn, panelOut, sealLunge, slide, surge, SURGES, WARD_FACE } from '../src/ending-cinema';
+import { beamSize, beamTip, BRACE, chaseOffset, chaseZoom, CLINKS, crownFall, dustFront, ENDING, endingShot, GATE_FACE, hallTip, inHall, kick, lens, NAVE_FROM, sealLunge, slide, surge, SURGES, WARD_FACE } from '../src/ending-cinema';
 import { along, type Key } from '../src/render/ending/path';
 import { dustOrder } from '../src/render/ending/lord-dust';
 import { endingSpeed } from '../src/render/ending/ending-lens';
@@ -14,18 +14,18 @@ const jump = (f: (t: number) => number, from: number, to: number) => {
 
 describe('엔딩 시간표', () => {
   it('박자가 순서대로이고 봉인은 점점 빨리 깨진다', () => {
-    const order = [E.smug, E.doubt, E.back, ...E.seals, E.shatter, E.gate, E.hall, E.clash, E.grit, E.wide, E.give, E.void, E.dust, E.dusted, E.hush, E.crown, E.scatter, E.sky, E.fall, E.home];
+    const order = [E.mark, ...E.seals, E.shatter, E.gate, E.hall, E.clash, E.grit, E.wide, E.give, E.void, E.dust, E.dusted, E.hush, E.crown, E.scatter, E.sky, E.fall, E.home];
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     const gaps = E.seals.slice(1).map((at, i) => at - E.seals[i]);
     expect(gaps[0]).toBeGreaterThan(gaps[1]);
     expect(gaps[1]).toBeGreaterThan(gaps[2]);
   });
 
-  it('결계 → 왕좌 → 결계 → 돌파 → 복도 → 맞대결 → 빛 → 고요 → 하늘 → 집으로 이어진다', () => {
+  it('결계 → 돌파 → 복도 → 맞대결 → 빛 → 고요 → 하늘 → 집으로 이어진다', () => {
     const seen: string[] = [];
     for (let t = 0; t < E.home + 1; t += 1 / 60) { const s = endingShot(t); if (seen.at(-1) !== s) seen.push(s); }
-    expect(seen).toEqual(['ward', 'smug', 'seals', 'dive', 'nave', 'clash', 'grit', 'clash', 'void', 'hush', 'sky', 'home']);
-    expect(['ward', 'seals', 'dive', 'sky', 'home'].some(s => inHall(s as never))).toBe(false);
+    expect(seen).toEqual(['ward', 'dive', 'nave', 'clash', 'grit', 'clash', 'void', 'hush', 'sky', 'home']);
+    expect(['ward', 'dive', 'sky', 'home'].some(s => inHall(s as never))).toBe(false);
   });
 });
 
@@ -69,14 +69,6 @@ describe('끊기지 않는 기세', () => {
     for (let t = 0; t < E.void - .04; t += .02) { expect(endingSpeed(t)).toBeGreaterThan(.18); expect(endingSpeed(t)).toBeLessThanOrEqual(1); }
     expect(endingSpeed(E.void + .25)).toBe(0);
     expect(endingSpeed((E.hall + E.clash) / 2)).toBeCloseTo(1);
-  });
-
-  it('비웃는 마왕의 칸은 재빨리 꽂혀 있다가, 첫 봉인이 깨지기 전후로 다 날아간다', () => {
-    expect(panelIn(E.smug - .03)).toBe(0);
-    expect(panelIn(E.smug + .13)).toBeCloseTo(1);
-    expect(panelOut(E.back)).toBe(0);
-    expect(E.back + PANEL_BREAK).toBeLessThan(E.seals[1]);
-    expect(panelOut(E.back + PANEL_BREAK)).toBeCloseTo(1);
   });
 
   it('신수마다 제 봉인이 깨지는 순간에 들이받고, 뚫리기 전에 모두 돌아온다', () => {

@@ -196,16 +196,9 @@ export class LordScene {
 
   private act(t: number): void {
     const E = ENDING, b = this.body.object, shiver = (seed: number) => tremor(t, seed);
-    let pose: LordPose, a: Mood, z: Mood = MOODS.smug, k = 0;
+    let pose: LordPose, a: Mood, z: Mood, k: number;
     b.rotation.set(0, 0, 0); b.visible = true;
-    if (t < E.hall) {
-      // 왕좌에 기대앉아 비웃다가, 결계가 우는 소리에 고개를 든다
-      const wake = ramp(t, E.doubt, E.doubt + .26);
-      b.position.set(0, SEAT.y - 3.3 + 3.3, SEAT.z + .4);
-      pose = { stand: 0, reach: 0, stride: 0, bend: .16 * wake, nod: mix(.1 + .035 * Math.sin(t * 9), -.12, wake), turn: mix(.16, 0, wake), cant: mix(.16, -.04, wake) + .012 * shiver(1) * wake };
-      a = MOODS.smug; z = t < E.doubt + .3 ? MOODS.doubt : MOODS.shock; k = t < E.doubt + .3 ? wake : ramp(t, E.doubt + .3, E.doubt + .42);
-      if (t >= E.doubt + .3) a = MOODS.doubt;
-    } else if (t < E.void) {
+    if (t < E.void) {
       // 단 앞에 버티고 서서 두 손으로 받는다
       const press = ramp(t, E.clash, E.clash + .16), give = ramp(t, E.give - .14, E.give + .12), fail = ramp(t, E.give, E.void);
       const work = .02 + .05 * press * (1 + give), push = surge(t), s = between(between(brace, buckle, Math.min(1, .2 * press + .45 * push + .8 * give)), flung, fail);
@@ -244,18 +237,12 @@ export class LordScene {
     this.scene.fog = inVoid ? null : this.fog;
     this.fog.color.setHex(hush ? 0x6b3a58 : HALL_FOG.color); this.fog.near = hush ? .5 : HALL_FOG.haze; this.fog.far = HALL_FOG.scale;
     this.act(t);
-    this.dust!.at(dustFront(t)); this.dust!.pain.value = inVoid ? ramp(t, E.void, E.dust + 1.2) : 0;
+    this.dust!.at(dustFront(t));
     const tip = hallTip(t), held = t >= E.clash && t < E.void, hit = kick(t, E.clash, .14), give = ramp(t, E.give - .1, E.void - .04), push = surge(t), close = closeUp(t);
     const y = t < E.clash ? mix(15, CATCH_Y, ramp(t, E.hall, E.clash - .06)) : CATCH_Y + .1 * tremor(t, 8) + .9 * give;
-    if (this.beam) {
-      if (t >= E.hall && t < E.void) {
-        const size = beamSize(t) * (1 + .1 * hit + .12 * push + .9 * give * give);
-        // 신수들은 복도에서는 광선 끝을 감고, 막히면 한 걸음 뒤에서 함께 민다
-        const near = ramp(t, E.clash - .08, E.clash + .3);
-        this.beam.place(this.scene, 0, y, tip, size, t, 0, held, { floor: y, radius: mix(1, .74, near), back: mix(0, 9, near) });
-        if (close > .5 && this.beam.shot.rays) this.beam.shot.rays.mesh.visible = false;
-      } else this.beam.hide();
-    }
+    // 신수들은 복도까지만 광선을 감고 돈다. 마왕에게 닿기 직전 광선 속으로 뛰어들어 하나가 되고, 그 뒤로는 쏟아지는 물결만 남는다
+    if (t >= E.hall && t < E.clash) this.beam?.place(this.scene, 0, y, tip, beamSize(t), t, 0, { floor: y, radius: 1 - ramp(t, E.clash - .2, E.clash - .02) });
+    else this.beam?.hide();
     this.torrent.visible = held;
     if (held) {
       const u = this.torrent.material.uniforms, wide = mix(3.5, 2.7, close) * (1 + .3 * hit + .22 * push + 1.5 * give * give);
@@ -264,11 +251,8 @@ export class LordScene {
     }
     this.blaze.intensity = t >= E.hall && t < E.void ? 2.6 * ramp(t, E.hall + .5, E.clash) + 1.6 * hit + 1.1 * push + 2 * give : hush ? 1.5 : 0;
     if (hush) this.blaze.position.set(-12, 12, 26); else this.blaze.position.set(9, 12, 34);
-    const far = t < E.hall ? .16 + .2 * kick(t, E.doubt, .3, .08) : 1;
-    this.hall.at(t < E.hall
-      ? { y: 24, tip: 60, power: far * (.75 + .25 * Math.sin(t * 37)) * ramp(t, E.smug, E.smug + .3), gust: .25 * ramp(t, E.doubt, E.back) }
-      : hush ? { y: 0, tip: 0, power: 0, hole: 13.5, dawn: 1 }
-        : { y, tip, power: 1 + .7 * hit + .5 * push + 1.6 * give, flicker: held ? .22 * Math.sin(t * 53) + .4 * hit : .1 * Math.sin(t * 40), gust: ramp(t, E.clash - .4, E.clash) + give });
+    this.hall.at(hush ? { y: 0, tip: 0, power: 0, hole: 13.5, dawn: 1 }
+      : { y, tip, power: 1 + .7 * hit + .5 * push + 1.6 * give, flicker: held ? .22 * Math.sin(t * 53) + .4 * hit : .1 * Math.sin(t * 40), gust: ramp(t, E.clash - .4, E.clash) + give });
     // 두 손에 막힌 광선이 사방으로 튄다
     const force = held ? clamp01(rush(t, E.clash, E.clash + .1)) * (.72 + .1 * Math.sin(t * 43) + .5 * hit + .4 * push + .5 * give) : 0;
     for (const m of [this.splash, this.needles]) { m.visible = force > .01; m.position.set(0, y, tip + .3); m.material.uniforms.uForce.value = Math.min(1.25, force); }
@@ -279,13 +263,12 @@ export class LordScene {
     this.cracks.material.uniforms.uGrow.value = hush ? 1 : .2 + .5 * rush(t, E.clash, E.clash + .3) + .5 * give; this.cracks.material.uniforms.uHeat.value = hush ? 0 : 1; this.cracks.material.uniforms.uWide.value = hush ? .0022 : .011;
     this.debris(t, held, tip);
     if (inVoid) {
-      const s = t - E.void, rage = 1 - ramp(t, E.dusted - .9, E.dusted + .1), burst = (1 - ramp(t, E.dust + 1.3, E.dust + 1.9)) * (.6 + .07 * Math.sin(t * 31)), blast = .95 * (1 - ramp(t, E.void + .5, E.void + 1)) + .7 * kick(t, E.dust + .6, .28, .05);
+      const s = t - E.void, rage = 1 - ramp(t, E.dusted - .9, E.dusted + .1), blast = .95 * (1 - ramp(t, E.void + .5, E.void + 1)) + .7 * kick(t, E.dust + .6, .28, .05);
       // 마왕이 비명을 지르는 동안은 몰아치고, 다 흩어지면 문득 고요해진다(지나온 거리는 이어진다)
       this.light.at(3.2 * Math.min(s, 3.2) + .9 * Math.max(0, s - 3.2), .12 + .88 * rage);
-      // 등 뒤로 터져 나가는 빛과, 꿰뚫린 가슴에서 사방으로 뻗는 빛살
-      this.splash.visible = blast > .04; this.needles.visible = burst > .02 && (t < E.void + .75 || t > E.dust + .6);
+      // 등 뒤로 터져 나가는 빛. 몸 앞을 가로지르는 가는 빛살은 금처럼 보이므로 두지 않는다
+      this.splash.visible = blast > .04; this.needles.visible = false;
       this.splash.position.set(0, 9.4, -7); this.splash.scale.setScalar(27); this.splash.rotation.z = t * 1.7; this.splash.material.uniforms.uForce.value = blast;
-      this.needles.position.set(0, 9.6, 1.5); this.needles.material.uniforms.uForce.value = Math.min(1.2, burst * 1.25);
     }
     this.body.object.visible &&= !hush;
     if (this.crown) {
@@ -316,7 +299,6 @@ export class LordScene {
   private film(t: number, cam: T.PerspectiveCamera): void {
     const E = ENDING, shot = endingShot(t), quake = this.shake;
     const jolt = (amount: number): [number, number] => [amount * quake * tremor(t, 11), amount * quake * tremor(t, 17)];
-    if (shot === 'smug') { fly(cam, SMUG, t, jolt(.05 + .26 * kick(t, E.doubt, .3, .06))); return; }
     if (shot === 'nave') {
       const [x, y, z] = chaseOffset(t), tip = hallTip(t), k = ramp(t, E.hall, E.clash), size = beamSize(t);
       // 성문을 뚫고 온 그 각도 그대로 달린다
@@ -386,9 +368,6 @@ export class LordScene {
 }
 
 const E = ENDING;
-const SMUG: readonly Key[] = [
-  [E.smug, 6.5, 12.5, 15, .4, 15.4, -10, 44], [E.doubt, 4.2, 13.6, 9.5, .3, 16.2, -10, 40], [E.back, 2, 14.6, 5.4, .1, 16.6, -10, 38],
-];
 const VOID: readonly Key[] = [
   [E.void, 9, 8, 34, 0, 9.8, 0, 50], [E.void + .55, 5, 9.6, 27, 0, 10.8, 0, 46], [E.void + .85, -3.6, 14.2, 20, -.2, 14, 2, 42], [E.dust + .45, -2.6, 14.4, 18.6, 0, 14.2, 2, 41],
   [E.dust + 1, -1, 13.4, 25, 0, 12.2, 0, 42], [E.dust + 2, 3, 14.4, 21, 0, 14, 0, 40], [E.dusted - .1, 5, 15, 25, 0, 16, 0, 40], [E.hush, 5.4, 15, 27, 0, 14.6, 0, 42],

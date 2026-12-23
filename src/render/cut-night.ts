@@ -1,5 +1,5 @@
 // 발동 장면(stage-mood의 밤, union-fx의 불꽃 기운)을 컷인 배경에 그대로 옮긴다. 색·모양·흐르는 빠르기가 같아야
-// 세계 안 카메라와 얼굴 컷인이 한 장면으로 이어진다. 바탕색은 조합마다 다른 빛(unionPalette)에서 온다.
+// 세계 안 카메라와 얼굴 컷인이 한 장면으로 이어진다. 바탕색은 2·3인은 조합마다 다른 빛(unionPalette), 4인은 주인공의 색(ownPalette)에서 온다.
 export const CUT_NIGHT = /* glsl */ `
 // 밝은 심, 바탕, 짙은 가장자리, 먹
 uniform vec3 uBlaze[4];

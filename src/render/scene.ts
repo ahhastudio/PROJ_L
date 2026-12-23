@@ -187,12 +187,4 @@ export class Stage {
     if (scene === this.scene) this.tear.draw(this.renderer);
     this.cover?.draw(this.renderer);
   }
-
-  /** 장면을 지금 카메라로 그려 그림 한 장으로 뜬다. 화면에는 곧이어 그리는 render가 남는다. */
-  snap(scene: THREE.Scene, into: THREE.Texture): void {
-    if (scene !== this.scene) this.camera.updateMatrixWorld();
-    if (this.ink) this.ink.render(scene, this.camera, null);
-    else this.renderer.render(scene, this.camera);
-    this.renderer.copyFramebufferToTexture(into);
-  }
 }

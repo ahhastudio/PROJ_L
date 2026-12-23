@@ -97,9 +97,7 @@ export class Finale {
       this.sing(crossed);
       this.shine(this.white(t));
       this.print(t);
-      const shot = endingShot(t), panel = shot === 'smug' && !!this.castle && !!this.lens, hall = inHall(shot) && !panel;
-      // 비웃는 마왕은 화면을 갈아 끼우지 않고, 광선이 밀어붙이는 화면 위에 칸으로 꽂는다
-      if (panel) { this.lord.at(t, cam); this.lens!.capture(this.lord.scene); }
+      const hall = inHall(endingShot(t));
       if (hall || !this.castle) {
         this.scene = this.lord.scene;
         this.lord.at(t, cam);
@@ -145,7 +143,7 @@ export class Finale {
 
   /** 부딪히는 두 순간(결계, 마왕의 두 손)에만 흑백 임팩트 프레임을 넣는다. 화면 흔들림을 끈 사람에게는 넣지 않는다. */
   private print(t: number): void {
-    const { mood } = this.stage, E = ENDING, first = t < E.smug, at = first ? 0 : E.clash, k = (t - at) / IMPACT;
+    const { mood } = this.stage, E = ENDING, first = t < E.hall, at = first ? 0 : E.clash, k = (t - at) / IMPACT;
     mood.play(BLAST, this.shake > 0 && t >= at ? k : -1, t - at);
     mood.print.w = first ? 7 : 23;
     if (first) this.aim.set(0, STRIKE_HEIGHT, WARD_FACE); else this.aim.set(0, 6.4, hallTip(t));
