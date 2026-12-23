@@ -17,7 +17,7 @@ import { fly, setLens, type Key } from './path';
 const { smoothstep: ease, lerp } = T.MathUtils;
 const CONTACT = GATE_FACE + TIP_LENGTH, BEAM_LENGTH = BEAM_SCALE * 1.36;
 /** 신수마다 봉인을 노려보며 버텨 서는 자리(봉인에서 오른쪽·위·앞으로 떨어진 m)와 커지는 배율: 번갈아 다른 쪽에서 덮쳐든다. REACH: 몸 가운데에서 코끝까지(m) */
-const PERCH = [[-13, -6, 15, 2.8], [46, -16, 20, 2.5], [-42, -7, 14, 2], [-32, -2, 12, 2]] as const, REACH = 16;
+const PERCH = [[-9, -5, 13, 2.6], [38, -17, 13, 2.1], [-31, -13, 13, 1.8], [7, -22, 13, 2.1]] as const, REACH = 16;
 const eye = new T.Vector3(), center = new T.Vector3(), before = new T.Vector3();
 
 /**
@@ -201,8 +201,7 @@ export class CastleScene {
     this.fragments(t);
 
     // 나서는 신수와 제 봉인 쪽으로 화면이 따라간다(각도는 그대로, 바라보는 자리만)
-    let panX = 0, panY = 0;
-    E.seals.forEach((at, i) => { const k = .2 * ramp(t, at - STRIKE_OUT, at - .08) * (1 - ramp(t, at + .1, at + STRIKE_OUT)); panX += k * SEALS_AT[i][0]; panY += k * SEALS_AT[i][1]; });
+    const panX = E.seals.reduce((sum, at, i) => sum + .2 * SEALS_AT[i][0] * ramp(t, at - STRIKE_OUT, at - .08) * (1 - ramp(t, at + .1, at + STRIKE_OUT)), 0);
     // 도착한 순간의 구도에서 출발해 곧장 파고들고, 봉인이 깨질 때마다 한 걸음씩 다가선다
     const join = rush(t, 0, .6), tall = Math.max(0, 1 - cam.aspect), out = 1 + .3 * tall;
     this.v.set(ox * out, height + oy * out, tip + oz * out);
@@ -210,7 +209,7 @@ export class CastleScene {
     cam.position.copy(start).lerp(this.v, join);
     this.o.position.copy(cam.position);
     const dive = ramp(t, E.shatter, E.hall);
-    this.m.lookAt(cam.position, center.set((tall ? 0 : 2.6 * (1 - dive)) * size + panX, height + (CHASE.look[0] + 2.4 * (1 - dive)) * size + panY, tip + CHASE.look[1] * size), T.Object3D.DEFAULT_UP);
+    this.m.lookAt(cam.position, center.set(panX, height + (CHASE.look[0] + 4.3 * (1 - dive)) * size, tip + CHASE.look[1] * size), T.Object3D.DEFAULT_UP);
     this.look.setFromRotationMatrix(this.m);
     cam.quaternion.copy(this.from.turn).slerp(this.look, join);
     const quake = this.shake * (.5 + 5.5 * kick(t, 0, .13) + E.seals.reduce((sum, at, i) => sum + (2 + .6 * i) * kick(t, at, .11), 0) + 5 * kick(t, E.shatter, .16) + 4 * kick(t, E.gate, .13) + 1.3 * ramp(t, E.seals[3], E.shatter) * (burst < 0 ? 1 : 0));

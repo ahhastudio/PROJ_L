@@ -149,6 +149,8 @@ export class SpiritRays {
   head(i: number, x: number, y: number, z: number, on: number): void {
     this.heads[i].set(Math.atan2(y, x), Math.hypot(x, y), z, on);
   }
+  /** i번째 줄기의 굵기만 on배로 줄인다(자리는 head 그대로). */
+  thin(i: number, on: number): void { this.heads[i].w *= on; }
 
   /** form: 에너지파를 감싼 정도(0이면 신수 꼬리에서 풀려나는 회오리), grow: 줄기가 뻗은 정도, core: 광선 단면의 배율, long: 광선의 길이(m), gone: 거둔 정도. */
   set(form: number, grow: number, core: number, long: number, gone = 0): void {
