@@ -100,7 +100,7 @@ export class Finale {
       if (inHall(shot) || !this.castle) {
         this.scene = this.lord.scene;
         this.lord.at(t, cam);
-        if (t >= ENDING.hall) frameScene(cam, sample(activeBoard.tracks[track('ending', cam.aspect < 1, 'camera')], 1000 * (t - ENDING.hall)));
+        if (t >= ENDING.hall && t < ENDING.sky) frameScene(cam, sample(activeBoard.tracks[track('ending', cam.aspect < 1, 'camera')], 1000 * (t - ENDING.hall) / (ENDING.sky - ENDING.hall)));
       } else {
         this.scene = this.stage.scene;
         this.castle.at(t, cam);

@@ -1,3 +1,4 @@
+import { ENDING } from '../ending-cinema';
 import './editor.css';
 import { CLASS_ORDER, type ClassId } from '../sim/types';
 import unions from '../data/unions.json';
@@ -15,7 +16,7 @@ const marks: Record<Mode,[number,string][]> = {
   trio:[[0,'시작'],[125,'대열'],[250,'첫 타격'],[500,'두 번째'],[790,'마무리']],
   squad:[[0,'시작'],[240,'기 모으기'],[399,'눈 뜨기'],[610,'함성'],[747,'신수 등장'],[900,'정면 돌진']],
   awaken:[[0,'시작'],[210,'출현'],[480,'각성'],[750,'전환'],[980,'측면']],
-  ending:[[0,'진입'],[228,'접근'],[281,'피격'],[441,'표정'],[650,'소멸'],[880,'잔광']],
+  ending:([['hall','진입'],['clash','막기'],['grit','버티기'],['void','빛 속'],['dust','소멸'],['hush','왕관'],['scatter','왕관 가루']] as const).map(([at,name])=>[Math.ceil(1000*(ENDING[at]-ENDING.hall)/(ENDING.sky-ENDING.hall)),name]),
 };
 const colors = {sword:'#ff8076',archer:'#7ceaa5',mage:'#cf99ff',priest:'#ffdb78'};
 const portraits = Object.fromEntries(CLASS_ORDER.map(cls=>[cls,new URL(`../ui/portraits/${cls}.png`,import.meta.url).href]));
@@ -202,7 +203,7 @@ function changeMode(next: Mode) {
     trio:'타격 뒤 화면을 벗어난 영웅은 앞 시점에서 조절하세요.',
     squad:'1.75초에 영웅에서 신수로 편집 대상이 바뀌어요. 각 칸을 기준으로 움직여요.',
     awaken:'5단계 신수 각성 장면이에요. 안내 문구는 게임에서 표시돼요.',
-    ending:'성문 안쪽부터 마왕이 사라질 때까지의 카메라를 조절해요. 진입 각도는 대표값이에요.',
+    ending:'성 안에 들어온 뒤부터 왕관이 흩어질 때까지의 카메라를 조절해요. 진입 각도는 대표값이에요.',
   }[mode];
   changeMain();
 }
