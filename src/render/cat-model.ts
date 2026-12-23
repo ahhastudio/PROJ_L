@@ -1,10 +1,12 @@
 // 거인의 고양이. 머리 하나에 자세마다 몸이 따로 있고(tools/sculpt-cat.py), 꼬리는 여기서 관으로 만들어 구부린다.
-// 앞은 +z, 땅은 y=0, 머리 너비가 약 2인 모형 단위다. 크기는 부르는 쪽이 정한다.
+// 앞은 +z, 땅은 y=0, 머리 너비가 약 3.3인 모형 단위다. 크기는 부르는 쪽이 정한다.
 import * as THREE from 'three';
+import type { CatSkin } from '../sim/cat-skins';
+import { CatCoat, COATS } from './cat-coat';
 import { addOutline, toonMaterial } from './toon';
 
-export type CatPose = 'sit' | 'loaf' | 'curl' | 'crouch' | 'leap';
-/** play 놀 때 커진 눈동자, lazy 시큰둥한 반눈, shut 잠, glad 웃는 눈 */
+export type CatPose = 'sit' | 'loaf' | 'curl' | 'crouch' | 'leap' | 'walk';
+/** play 놀 때 커진 눈동자, lazy 졸린 반눈, shut 잠, glad 웃는 눈 */
 export type CatEyes = 'play' | 'lazy' | 'shut' | 'glad';
 
 type V3 = [number, number, number];
@@ -17,40 +19,24 @@ interface Seat {
   tail: V3[];
   eyes: CatEyes;
 }
-/** 머리는 몸보다 조금 크게 얹는다. */
-const HEAD = 1.1;
+/** 볼이 몸보다 살짝 넓게 나온다. sculpt-cat.py에서 접촉 그림자를 구울 때도 같은 배율을 쓴다. */
+const HEAD = 1.27;
 
 export const SEATS: Record<CatPose, Seat> = {
-  sit: { head: [0, 2.42, .42], tilt: [.05, 0, 0], collar: [0, 1.74, .26], lean: .14, ring: .98, eyes: 'lazy',
+  walk: { head: [0, 2.025, 1.264], tilt: [0, 0, 0], collar: [0, 1.46, .98], lean: .27, ring: .86, eyes: 'play',
+    tail: [[0, 1.27, -1.56], [.12, 1.65, -2.04], [.2, 2.30, -2.17], [.14, 2.84, -1.98], [-.27, 3.01, -1.85]] },
+  sit: { head: [0, 2.51, .42], tilt: [-.025, 0, -.045], collar: [0, 1.65, .29], lean: .15, ring: .984, eyes: 'play',
     tail: [[.35, .36, -1.20], [1.35, .32, -1.34], [2.06, .30, -.50], [2.10, .29, .50], [1.72, .29, 1.34], [1.06, .30, 1.80]] },
-  loaf: { head: [0, 1.52, .86], tilt: [.06, 0, 0], collar: [0, 1.00, .66], lean: .36, ring: .94, eyes: 'lazy',
-    tail: [[-.1, .46, -1.45], [1.0, .32, -2.06], [1.92, .30, -1.2], [1.96, .29, -.15], [1.62, .29, .80]] },
-  curl: { head: [-.52, .93, .90], tilt: [.10, -.10, .13], collar: [-.40, .66, .36], lean: 1.1, ring: .74, eyes: 'shut',
+  loaf: { head: [0, 1.62, .86], tilt: [.025, 0, .075], collar: [0, .81, .59], lean: .13, ring: .944, eyes: 'lazy',
+    tail: [[-.1, .46, -1.45], [1.0, .32, -2.06], [1.92, .30, -1.2], [1.96, .29, -.15], [1.64, .30, .84], [1.03, .31, 1.46]] },
+  curl: { head: [-.52, 1.053, .88], tilt: [.07, .16, .14], collar: [-.40, .66, .36], lean: 1.1, ring: .74, eyes: 'shut',
     tail: [[1.3, .46, -.90], [2.04, .36, -.40], [2.14, .32, .62], [1.62, .31, 1.50], [.70, .31, 1.92], [-.30, .32, 2.06]] },
-  crouch: { head: [0, 1.12, 1.20], tilt: [.04, 0, 0], collar: [0, .82, .78], lean: 1.0, ring: .80, eyes: 'play',
+  crouch: { head: [0, 1.249, 1.20], tilt: [-.045, 0, 0], collar: [0, .80, .62], lean: .25, ring: .77, eyes: 'play',
     tail: [[0, 1.70, -2.00], [.02, 2.30, -2.40], [.08, 2.98, -2.42], [.24, 3.56, -2.14], [.60, 3.80, -1.86]] },
-  leap: { head: [0, 2.40, 1.04], tilt: [-.10, 0, 0], collar: [0, 1.84, .66], lean: .70, ring: .86, eyes: 'play',
+  leap: { head: [0, 2.61, 1.04], tilt: [-.10, 0, 0], collar: [0, 1.76, .65], lean: .56, ring: .91, eyes: 'play',
     tail: [[0, 1.05, -1.90], [0, 1.50, -2.52], [.05, 2.20, -2.86], [.18, 2.86, -2.76], [.44, 3.24, -2.46]] },
 };
-const EYES = ['play', 'lazy', 'shut', 'glad'] as const;
 const RINGS = 48, SIDES = 20, CAP = 10, LINE = .030;
-
-/** 무늬는 꼭짓점 색에 담긴 거리로 그린다(붉은 값 줄무늬, 초록 값 흰 털, 둘 다면 분홍 살, 푸른 값 그늘). 아무리 가까이 봐도 가장자리가 흐려지지 않는다. */
-function fur(): THREE.MeshToonMaterial {
-  const m = toonMaterial(0xffffff, { vertexColors: true });
-  m.onBeforeCompile = shader => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
-      vec2 edge = max(fwidth(vColor.rg), vec2(1e-4));
-      vec2 on = clamp((vColor.rg - .5) / edge + .5, 0., 1.);
-      vec3 coat = mix(vec3(.945, .381, .050), vec3(.60, .150, .022), on.x);
-      coat = mix(coat, mix(vec3(1., .896, .716), vec3(.88, .195, .235), on.x), on.y);
-      // 무늬 가장자리의 가는 붓 자국
-      coat *= 1. - .30 * on.x * (1. - on.y) * (1. - smoothstep(.03, .13, vColor.r - .5));
-      diffuseColor.rgb *= coat * pow(vec3(.40 + .60 * vColor.b), vec3(.55, 1.1, 1.1));`);
-  };
-  m.customProgramCacheKey = () => 'cat-fur';
-  return m;
-}
 
 /** 통통한 꼬리. 점들이 바뀌면 제자리에서 다시 굽는다. */
 class Tail {
@@ -59,15 +45,15 @@ class Tail {
   private readonly nor = new THREE.BufferAttribute(new Float32Array((RINGS + 1) * SIDES * 3), 3);
   private readonly curve = new THREE.CatmullRomCurve3([]);
 
-  constructor() {
+  constructor(coat: CatCoat) {
     const g = new THREE.BufferGeometry(), col = new Float32Array((RINGS + 1) * SIDES * 3), index: number[] = [];
     for (let i = 0; i <= RINGS; i++) for (let j = 0; j < SIDES; j++) {
       const u = Math.min(1, i / (RINGS - CAP) * .92), band = Math.abs((u * 6.2 + .35) % 1 - .5);
-      col.set([u > .80 ? 0 : .5 + (.23 - band) * 1.6, .5 + (u - .845 + .022 * (j % 4 < 2 ? 1 : -1)) * 6, 1], (i * SIDES + j) * 3);
+      col.set([u > .80 ? 0 : .5 + (.23 - band) * 1.6, .5 + (u - .845 + .013 * Math.cos(4 * j * 2 * Math.PI / SIDES)) * 6, 1], (i * SIDES + j) * 3);
       if (i < RINGS) { const a = i * SIDES + j, b = i * SIDES + (j + 1) % SIDES; index.push(a, b, b + SIDES, a, b + SIDES, a + SIDES); }
     }
     g.setAttribute('position', this.pos); g.setAttribute('normal', this.nor); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(index);
-    this.mesh = new THREE.Mesh(g, fur());
+    this.mesh = new THREE.Mesh(g, coat.fur('tail'));
     this.mesh.frustumCulled = false;
     // 외곽선도 같은 관을 그대로 부풀린다(모양이 계속 바뀌므로 합친 사본을 쓰지 않는다)
     addOutline(this.mesh, LINE);
@@ -77,9 +63,11 @@ class Tail {
 
   bend(points: readonly V3[], t: number, sway: number): void {
     const last = points.length - 1;
-    this.curve.points = points.map(([x, y, z], i) => {
+    this.curve.points.length = points.length;
+    points.forEach(([x, y, z], i) => {
       const k = (i / last) ** 1.6 * sway;
-      return new THREE.Vector3(x + k * Math.sin(t * 2.1 - i * .7), y + .5 * k * Math.max(0, Math.sin(t * 2.1 - i * .7 - .8)), z);
+      const point = this.curve.points[i] ??= new THREE.Vector3();
+      point.set(x + k * Math.sin(t * 2.1 - i * .7), y + .5 * k * Math.max(0, Math.sin(t * 2.1 - i * .7 - .8)), z);
     });
     const p = new THREE.Vector3(), d = new THREE.Vector3(), x = new THREE.Vector3(.13, .31, .94).normalize(), y = new THREE.Vector3(), n = new THREE.Vector3();
     for (let i = 0; i <= RINGS; i++) {
@@ -101,61 +89,188 @@ class Tail {
   }
 }
 
+// 가만히 있을 때의 작은 동작. 같은 시각이면 프레임 속도와 관계없이 같은 자세다.
+function pulse(t: number, center: number, width: number): number {
+  return 1 - THREE.MathUtils.smoothstep(Math.abs(t - center), 0, width);
+}
+
+function blink(eyes: CatEyes, phase: number): CatEyes {
+  if (eyes !== 'play' && eyes !== 'lazy') return eyes;
+  const distance = Math.min(Math.abs(phase - 2.26), Math.abs(phase - 5.81));
+  if (eyes === 'lazy') return distance < .19 ? 'shut' : 'lazy';
+  return distance < .052 ? 'shut' : distance < .106 ? 'lazy' : 'play';
+}
+
+/** 귀 끝과 엉덩이만 움직인다. 외곽선과 털을 같은 위치로 보낸다. */
+function flex(mesh: THREE.Mesh, ears: boolean): number[] {
+  const g = mesh.geometry;
+  if (!g.morphAttributes.position) {
+    const p = g.getAttribute('position');
+    g.morphTargetsRelative = true;
+    g.morphAttributes.position = (ears ? [-1, 1, 0] : [1]).map(side => {
+      const delta = new THREE.BufferAttribute(new Float32Array(3 * p.count), 3);
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i) * side, y = p.getY(i), z = p.getZ(i);
+        if (side === 0) {
+          // 폴드 귀는 밑동을 고정하고 끝을 앞쪽으로 말아 접는다.
+          const ax = Math.abs(p.getX(i));
+          const weight = THREE.MathUtils.smoothstep(ax, .49, .72) * (1 - THREE.MathUtils.smoothstep(Math.abs(z), .24, .5));
+          const h = Math.max(0, y - .54);
+          const a = THREE.MathUtils.smoothstep(h, 0, .67) * 1.98;
+          delta.setXYZ(i, Math.sign(p.getX(i)) * .12 * h * weight,
+            ((Math.cos(a) - 1) * h - Math.sin(a) * z) * weight,
+            (Math.sin(a) * h + (Math.cos(a) - 1) * z) * weight);
+        } else if (ears) {
+          const w = THREE.MathUtils.smoothstep(x, .53, .83) * THREE.MathUtils.smoothstep(y, .60, 1.12);
+          delta.setXYZ(i, side * w * .086, -w * .079, -w * .091);
+        } else {
+          // 뒤꿈치와 앞발은 제자리에 두고 등 위쪽만 흔든다.
+          const w = THREE.MathUtils.smoothstep(y, .28, 1.22) * THREE.MathUtils.smoothstep(-z, -.56, 1.18);
+          delta.setX(i, w * .185);
+        }
+      }
+      return delta;
+    });
+  }
+  mesh.updateMorphTargets();
+  return mesh.morphTargetInfluences!;
+}
+
+// 네 발의 앞뒤 이동과 들림을 분리해, 땅을 짚는 반 주기 동안은 발이 미끄러지지 않게 한다.
+function walkingFeet(mesh: THREE.Mesh): number[] {
+  const g = mesh.geometry;
+  if (!g.morphAttributes.position) {
+    g.morphTargetsRelative = true;
+    const p = g.getAttribute('position');
+    const moves = Array.from({ length: 8 }, () => new THREE.BufferAttribute(new Float32Array(3 * p.count), 3));
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const joint = (x < 0 ? 2 : 0) + (z < 0 ? 4 : 0);
+      const w = (1 - THREE.MathUtils.smoothstep(y, .36, 1.16))
+        * THREE.MathUtils.smoothstep(Math.abs(z), .21, .59) * THREE.MathUtils.smoothstep(Math.abs(x), .12, .25);
+      moves[joint].setZ(i, w * .42);
+      moves[joint + 1].setY(i, w * .24);
+    }
+    g.morphAttributes.position = moves;
+  }
+  mesh.updateMorphTargets();
+  return mesh.morphTargetInfluences!;
+}
+
 export class CatModel {
   readonly group = new THREE.Group();
   private readonly head = new THREE.Group();
   private readonly bodies = new Map<string, THREE.Object3D>();
   private readonly eyes = new Map<string, THREE.Object3D>();
-  private readonly tail = new Tail();
+  private readonly coat = new CatCoat();
+  private readonly tail = new Tail(this.coat);
+  private readonly strap = toonMaterial(0x2f8f88);
   private readonly collar = new THREE.Group();
+  private readonly paws: number[][] = [];
+  private readonly ears: number[][] = [];
+  private readonly haunches: number[][] = [];
   private now: CatPose = 'sit';
 
   constructor(rig: THREE.Object3D) {
     const found: THREE.Mesh[] = [];
     rig.traverse(o => { if (o instanceof THREE.Mesh) found.push(o); });
     for (const src of found) {
-      const flat = src.name === 'face' || src.name.startsWith('eye_') || src.name.startsWith('ink_');
-      const m = new THREE.Mesh(src.geometry, flat ? new THREE.MeshBasicMaterial({ vertexColors: true }) : fur());
+      const eye = src.name.startsWith('eye_');
+      const flat = src.name === 'face' || eye || src.name.startsWith('ink_');
+      const material = eye ? this.coat.eyes() : flat ? new THREE.MeshBasicMaterial({ vertexColors: true })
+        : this.coat.fur(src.name === 'head' ? 'head' : 'body');
+      const m = new THREE.Mesh(src.geometry, material);
       m.name = src.name;
       if (!flat) addOutline(m, LINE);
+      if (src.name === 'walk' || src.name === 'ink_walk') {
+        m.traverse(o => { if (o instanceof THREE.Mesh) this.paws.push(walkingFeet(o)); });
+      }
+      if (src.name === 'head' || src.name === 'crouch' || src.name === 'ink_crouch') {
+        const ears = src.name === 'head';
+        m.traverse(o => {
+          if (o instanceof THREE.Mesh) (ears ? this.ears : this.haunches).push(flex(o, ears));
+        });
+      }
       if (src.name === 'head' || src.name === 'face' || src.name.startsWith('eye_')) this.head.add(m); else { this.bodies.set(src.name, m); this.group.add(m); }
       if (src.name.startsWith('eye_')) this.eyes.set(src.name.slice(4), m);
     }
-    const strap = new THREE.Mesh(new THREE.TorusGeometry(1, .15, 12, 56), toonMaterial(0x2f8f88)), bell = new THREE.Mesh(new THREE.SphereGeometry(.27, 24, 16), toonMaterial(0xffc93c));
+    const strap = new THREE.Mesh(new THREE.TorusGeometry(1, .15, 12, 56), this.strap), bell = new THREE.Mesh(new THREE.SphereGeometry(.27, 24, 16), toonMaterial(0xffc93c));
     strap.rotation.x = Math.PI / 2;
     strap.name = 'strap'; bell.name = 'bell';
     const slot = new THREE.Mesh(new THREE.BoxGeometry(.30, .045, .05), new THREE.MeshBasicMaterial({ color: 0x1d1420 })), hole = new THREE.Mesh(new THREE.SphereGeometry(.055, 10, 8), slot.material);
     slot.position.set(0, -.04, .252); hole.position.set(0, -.115, .240);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(.268, .018, 8, 32), toonMaterial(0xffb42e));
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = .018;
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(.046, 12, 8), new THREE.MeshBasicMaterial({ color: 0xfff8cf }));
+    glint.position.set(-.10, .133, .215);
+    glint.scale.set(1.28, .68, .36);
+    glint.rotation.set(-.50, -.44, .50);
     addOutline(strap, .03); addOutline(bell, .026);
-    bell.add(slot, hole);
+    bell.add(slot, hole, rim, glint);
     this.collar.add(strap, bell);
     this.head.scale.setScalar(HEAD);
     this.group.add(this.head, this.tail.mesh, this.collar);
     this.pose('sit', 0);
   }
 
+  setSkin(id: CatSkin): void {
+    const c = COATS[id];
+    this.coat.set(id);
+    this.head.scale.x = HEAD * (c.width ?? 1);
+    this.strap.color.setHex(c.collar);
+    for (const w of this.ears) w[2] = c.ears ?? 0;
+  }
+
   /** 자세를 바꾼다. t: 시각(초). 숨, 꼬리, 엉덩이 씰룩임이 이것으로 움직인다. */
-  pose(pose: CatPose, t: number, eyes: CatEyes = SEATS[pose].eyes): void {
+  pose(pose: CatPose, t: number, eyes: CatEyes = SEATS[pose].eyes, stride = t * 1.65): void {
     this.now = pose;
     const s = SEATS[pose], asleep = eyes === 'shut', breath = Math.sin(t * (asleep ? 1.5 : 2.4)) * (asleep ? .022 : .010);
-    const wag = pose === 'crouch' ? Math.sin(t * 13) * .12 : 0;
+    const walking = pose === 'walk';
+    const bob = walking ? Math.sin(stride * Math.PI * 4) * .046 : 0;
+    if (walking) {
+      for (let i = 0; i < 4; i++) {
+        const u = (stride + (i % 2) * .5 + (i >= 2 ? .18 : 0)) % 1;
+        for (const w of this.paws) {
+          w[2 * i] = u < .5 ? 1 - 4 * u : -Math.cos((u - .5) * 2 * Math.PI);
+          w[2 * i + 1] = u < .5 ? 0 : -Math.sin(u * 2 * Math.PI);
+        }
+      }
+    }
+    const idle = pose === 'sit' || pose === 'loaf';
+    const phase = t % 7.4;
+    const curious = idle && eyes === 'play' ? pulse(phase, 3.63, 1.1) : 0;
+    const nod = idle && eyes === 'lazy' ? pulse(phase, 2.26, .76) + pulse(phase, 5.81, .96) : 0;
+    const flick = asleep ? .28 : 1;
+    for (const w of this.ears) {
+      w[0] = flick * (pulse(phase, 1.12, .14) + .60 * pulse(phase, 1.37, .115));
+      w[1] = flick * (pulse(phase, 4.83, .16) + .26 * pulse(phase, 1.24, .13));
+    }
+    const wag = pose === 'crouch' && !asleep ? Math.sin(t * 13) : 0;
+    for (const w of this.haunches) w[0] = wag;
     for (const [n, m] of this.bodies) {
       m.visible = n === pose || n === 'ink_' + pose;
       m.scale.set(1 - breath * .4, 1 + breath, 1 - breath * .4);
-      m.rotation.y = wag;
     }
-    for (const n of EYES) { const m = this.eyes.get(n); if (m) m.visible = n === eyes; }
-    this.head.position.set(s.head[0], s.head[1] * (1 + breath * .8), s.head[2]);
-    this.head.rotation.set(s.tilt[0], s.tilt[1], s.tilt[2], 'YXZ');
-    this.collar.visible = pose !== 'curl';
+    const expression = pose === 'leap' ? eyes : blink(eyes, phase);
+    for (const [n, m] of this.eyes) m.visible = n === expression;
+    this.head.position.set(s.head[0], s.head[1] * (1 + breath * .8) + bob, s.head[2]);
+    this.head.rotation.set(s.tilt[0] + nod * .094 - curious * .045, s.tilt[1] + curious * .104,
+      s.tilt[2] + curious * .18 + (idle && !asleep ? .012 * Math.sin(t * 1.9) : 0), 'YXZ');
+    this.collar.visible = pose !== 'curl' && pose !== 'crouch';
     this.collar.position.set(...s.collar);
+    this.collar.position.y += breath * s.collar[1] + bob;
     this.collar.rotation.set(s.lean, s.tilt[1], s.tilt[2]);
     const strap = this.collar.getObjectByName('strap')!, bell = this.collar.getObjectByName('bell')!;
     strap.scale.set(s.ring, s.ring, 1);
-    bell.position.set(0, -.17, s.ring + .20);
-    bell.rotation.x = -s.lean;
-    this.tail.bend(s.tail, t, pose === 'crouch' || pose === 'leap' ? .30 : asleep ? .04 : .12);
-    this.tail.mesh.rotation.y = wag * 1.4;
+    bell.scale.setScalar(pose === 'loaf' ? .84 : 1);
+    const swing = pose === 'sit' && !asleep
+      ? .038 * Math.sin(3.8 * t) + .15 * (pulse(phase, 3.72, .66) - pulse(phase, 4.34, .48)) * curious : 0;
+    bell.position.set(.25 * Math.sin(swing) + (walking ? Math.sin(stride * 2 * Math.PI) * .054 : 0), -.17, s.ring + .20);
+    bell.rotation.set(-s.lean, 0, swing);
+    const sway = pose === 'crouch' || pose === 'leap' ? .30 : .12;
+    this.tail.bend(s.tail, t, asleep ? .04 : sway);
+    this.tail.mesh.position.x = wag * .185;
   }
 
   get current(): CatPose { return this.now; }

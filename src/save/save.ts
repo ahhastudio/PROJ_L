@@ -1,3 +1,5 @@
+import { readCat } from '../sim/cat-skins';
+import { readGiantCat } from '../sim/giant-cat';
 import { RETIRED_NODES } from '../sim/retired-nodes';
 import { normalizeKey } from '../sim/instances';
 import { cleanLandmarkLog } from '../sim/landmark-events';
@@ -182,6 +184,7 @@ function parse(raw: string, data: GameData): Progress {
     ...(typeof o.codexSeen === 'number' && o.codexSeen > 0 && Number.isInteger(o.codexSeen) ? { codexSeen: o.codexSeen } : {}),
     ...(typeof o.bestRunGold === 'number' && o.bestRunGold > 0 && Number.isFinite(o.bestRunGold) ? { bestRunGold: o.bestRunGold } : {}),
     runs: int(o.runs),
+    cat: readCat(o.cat, int(o.runs)),
     raidsCleared: int(o.raidsCleared),
     // 이전 저장의 거리·발사 횟수 예약은 폐기하고 플레이 시간만 이어받는다.
     raidElapsed: num(o.raidElapsed, data.balance.raid.interval.maxSeconds),
@@ -192,8 +195,10 @@ function parse(raw: string, data: GameData): Progress {
     castleFallen: cleanBool(o.castleFallen),
     landmarkEvents: cleanLandmarkLog(o.landmarkEvents),
     wondersDone: Array.isArray(o.wondersDone) ? data.wonders.map((w) => w.id).filter((id) => (o.wondersDone as unknown[]).includes(id)) : [],
-    foePending: typeof o.foePending === 'string' && o.foePending !== 'dragon' && o.foePending in data.balance.foes ? (o.foePending as FoeId) : null,
+    foePending: typeof o.foePending === 'string' && o.foePending !== 'dragon' && o.foePending !== 'bones' && o.foePending in data.balance.foes ? (o.foePending as FoeId) : null,
     ...cleanDragon(o, data),
+    // 예전 저장에서 해골 대군을 기다리던 판은 고양이가 막 깨어난 것으로 본다
+    giantCat: Array.isArray(o.wondersDone) && o.wondersDone.includes('bones') ? undefined : readGiantCat(o.foePending === 'bones' ? {} : o.giantCat),
     landmarksDone: cleanLandmarks(o.landmarksDone, data),
     main: CLASS_ORDER.includes(o.main as ClassId) ? (o.main as ClassId) : 'sword',
     cooldowns: cleanCooldowns(o.cooldowns, data.balance.union.cooldown),

@@ -25,7 +25,7 @@
 | `props.glb` | KayKit Forest Nature Pack 1.0 + Medieval Hexagon Pack 1.0 + Halloween Bits 1.0, Quaternius Stylized Nature MegaKit | https://kaylousberg.itch.io/kaykit-forest , https://github.com/KayKit-Game-Assets/KayKit-Medieval-Hexagon-Pack-1.0 , https://github.com/KayKit-Game-Assets/KayKit-Halloween-Bits-1.0 , https://quaternius.com/packs/stylizednaturemegakit.html | CC0 1.0 | `tools/bake-props.py`로 나무·바위·건물·울타리·문·성 조각(KayKit)과 꽃·버섯(Quaternius)을 골라 색 지도를 꼭짓점 색으로 굽고 면 수를 줄이고 일부 색을 바꿈 |
 | `ground.jpg` | 4 hand painted ground textures (grass_34) + 8 handpainted style textures (hp_earth_ground) + VoxelCoreLab Watercolor Terrain Textures (Grass_03) | https://opengameart.org/content/4-hand-painted-ground-textures , https://opengameart.org/content/8-handpainted-style-textures , https://voxelcorelab.itch.io/watercolor-terrain-textures | CC0 1.0 | `tools/bake-ground.py`로 밝기만 남겨 세 채널 한 장(512px)으로 합침 |
 | `dragon.glb` | 직접 만듦(늦잠 자는 용) | `tools/sculpt-dragon.py`, `tools/pack-dragon.mjs` | 이 프로젝트의 것 | 거리장으로 빚은 몸에 뼈대를 심고 가볍게 줄임 |
-| `cat.glb` | 직접 만듦(거인의 고양이) | `tools/sculpt-cat.py`, `tools/pack-dragon.mjs` | 이 프로젝트의 것 | 머리 하나와 자세별 몸 다섯을 거리장으로 빚어 가볍게 줄임 |
+| `cat.glb` | 직접 만듦(거인의 고양이) | `tools/sculpt-cat.py`, `tools/pack-dragon.mjs` | 이 프로젝트의 것 | 머리 하나와 자세별 몸 여섯을 거리장으로 빚어 가볍게 줄임 |
 | `beasts.glb` | 직접 만듦(합동기의 청룡·백호·주작·현무) | `tools/bake-beasts.py` | 이 프로젝트의 것 | Blender 스크립트로 빚음 |
 
 용사의 무기·빗자루는 glb가 아니라 코드로 만든 무기(`src/render/hero-weapons.ts`, `primitive-rigs.ts`)를 손 뼈에 쥐여 준 것이다.

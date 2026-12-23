@@ -1,4 +1,20 @@
 {
+  "Finish one shot with your cat": "猫を迎えてから1回発射する",
+  "Ginger Tabby": "茶トラ",
+  "Siamese": "シャム",
+  "Scottish Fold": "スコティッシュフォールド",
+  "American Shorthair": "アメリカンショートヘア",
+  "Russian Blue": "ロシアンブルー",
+  "British Shorthair": "ブリティッシュショートヘア",
+  "Calico": "三毛",
+  "Tuxedo": "ハチワレ",
+  "Snow White": "白猫",
+  "Bengal": "ベンガル",
+  "Cat styles": "猫の着せ替え",
+  "Pet the cat": "なでる",
+  "Finish {0} shots with your cat": "猫を迎えてから{0}回発射する",
+  "A cat moved in! Visit your front door to see cat styles.": "猫がやってきた！ 玄関で猫の着せ替えができるよ。",
+  "Cat style unlocked · {0}": "猫の着せ替えを解放 · {0}",
   "Field visuals": "フィールド演出",
   "Twin crescent": "二重の斬月",
   "Shattering rift": "砕ける空間",
@@ -823,5 +839,6 @@
   "RAID IN {0}": "襲撃まで {0}",
   "RAID INCOMING!": "襲撃が来る！",
   "CLEANING UP": "片付け中",
-  "Next raid": "次の襲撃"
+  "Next raid": "次の襲撃",
+  "A giant cat followed you home! Full-charge shots make it chase.": "巨大な猫がついてきた！ フルチャージで撃つと追いかけるよ。"
 }

@@ -162,8 +162,30 @@ export class RunSim {
     if (cls === 'mage' && !out.some(e => e.type === 'explode' && e.projId === p.id)) return;
     if (cls === 'archer' && !out.some(e => e.type === 'hit' && e.projId === p.id)) return;
 
+    const victims = this.crush(visible(), cls, out);
+    if (!victims.length) return;
+    // 연출은 최대 여덟 곳에 분산한다. 처치 수와 골드는 제한하지 않는다.
+    const targets = [], count = Math.min(8, victims.length);
+    for (let i = 0; i < count; i++) {
+      const { wx, wy } = victims[Math.floor(i * victims.length / count)];
+      targets.push({ wx, wy });
+    }
+    out.push({ type: 'sweep', cls, ...toWorld(p.d, p.x, p.ox, p.oy, p.bearing), targets });
+  }
+
+  /** 거인의 고양이가 내려앉은 자리의 무리를 밟는다. 골드는 이 판에 들어간다. */
+  trample(near: readonly Monster[], wx: number, wy: number, radius: number): SimEvent[] {
+    const out: SimEvent[] = [];
+    if (!this.launch.cat) return out;
+    this.crush(near.filter(m => Math.hypot(m.wx - wx, m.wy - wy) < radius + m.radius), this.stats.main, out);
+    for (const e of out) if (e.type === 'kill') { this.kills++; this.gold += e.gold; }
+    return out;
+  }
+
+  /** 보이는 일반 몬스터를 한꺼번에 쓰러뜨린다. 발사선 밖의 개체는 이 판의 번호를 새로 받는다. */
+  private crush(targets: readonly Monster[], cls: ClassId, out: SimEvent[]): Monster[] {
     const victims: Monster[] = [], added: Monster[] = [];
-    for (const m of visible()) {
+    for (const m of targets) {
       if (!m.alive || m.queued || isSpecial(m) || m.type === 'portal' || m.type === 'chest' || m.type === 'miniboss') continue;
       if (m.population && m.worldId !== undefined && !m.visitor && !m.population.inField(m.worldId)) continue;
       // 발사선 밖의 적도 고유한 판 번호로 정산한다. 들판·손님이 원래 쓰던 번호는 유지한다.
@@ -180,14 +202,7 @@ export class RunSim {
       victims.push(target);
     }
     if (added.length) this.onMore?.(added);
-    if (!victims.length) return;
-    // 연출은 최대 여덟 곳에 분산한다. 처치 수와 골드는 제한하지 않는다.
-    const targets = [], count = Math.min(8, victims.length);
-    for (let i = 0; i < count; i++) {
-      const { wx, wy } = victims[Math.floor(i * victims.length / count)];
-      targets.push({ wx, wy });
-    }
-    out.push({ type: 'sweep', cls, ...toWorld(p.d, p.x, p.ox, p.oy, p.bearing), targets });
+    return victims;
   }
 
   step(dt: number, visible?: () => readonly Monster[]): SimEvent[] {
@@ -243,7 +258,7 @@ export class RunSim {
   }
 
   /** 이번 판에 맞았나. 용은 상처가 나지 않아도 맞으면 깬다. */
-  wounded(m: Monster): boolean { return m === this.dragon ? !!m.struck : m.hp < m.maxHp; }
+  wounded(m: Monster): boolean { return m.floor !== undefined ? !!m.struck : m.hp < m.maxHp; }
 
   /** 이번 판이 용에게 준 피해(최대 체력의 몫) */
   get dragonDamage(): number { return this.dragon ? Math.max(0, this.dragonHp - Math.max(0, this.dragon.hp)) / this.dragon.maxHp : 0; }
@@ -320,6 +335,7 @@ export class RunSim {
         .filter((m) => !m.alive && m.key.startsWith(LANDMARK_PREFIX))
         .map((m) => m.key.slice(LANDMARK_PREFIX.length)),
       wonders,
+      chased: this.launch.cat,
       dragonLoss: this.dragonDamage || undefined,
       castle: castle && !castle.alive ? 'fallen' : this.ward && 'hit',
       ward: this.ward,

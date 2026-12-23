@@ -1,4 +1,20 @@
 {
+  "Finish one shot with your cat": "Kedi geldikten sonra bir atış tamamla",
+  "Ginger Tabby": "Sarman",
+  "Siamese": "Siyam",
+  "Scottish Fold": "Scottish Fold",
+  "American Shorthair": "American Shorthair",
+  "Russian Blue": "Rus Mavisi",
+  "British Shorthair": "British Shorthair",
+  "Calico": "Üç renkli",
+  "Tuxedo": "Smokin",
+  "Snow White": "Kar beyazı",
+  "Bengal": "Bengal",
+  "Cat styles": "Kedi stilleri",
+  "Pet the cat": "Kediyi sev",
+  "Finish {0} shots with your cat": "Kedi geldikten sonra {0} atış tamamla",
+  "A cat moved in! Visit your front door to see cat styles.": "Eve bir kedi geldi! Kedi stillerini görmek için evin kapısına git.",
+  "Cat style unlocked · {0}": "Kedi stili açıldı · {0}",
   "Field visuals": "Saha efektleri",
   "Twin crescent": "Çifte hilal",
   "Shattering rift": "Parçalanan yarık",
@@ -823,5 +839,6 @@
   "RAID IN {0}": "BASKINA {0}",
   "RAID INCOMING!": "BASKIN GELİYOR!",
   "CLEANING UP": "TEMİZLİK",
-  "Next raid": "Sonraki baskın"
+  "Next raid": "Sonraki baskın",
+  "A giant cat followed you home! Full-charge shots make it chase.": "Dev bir kedi peşinden eve geldi! Tam şarjlı atışları kovalar."
 }
