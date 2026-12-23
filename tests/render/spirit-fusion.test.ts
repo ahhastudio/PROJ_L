@@ -1,6 +1,9 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { FLING_COLORS, dyeShock } from '../../src/render/fling-bodies';
+import { CLASS_COLORS } from '../../src/render/solo-launch';
 import { SpiritAura } from '../../src/render/spirit-aura';
-import { JOIN, LEAP, chaseAt } from '../../src/render/spirit-fusion';
+import { JOIN, LEAP, SPIRIT_COLORS, chaseAt } from '../../src/render/spirit-fusion';
 
 const ages = Array.from({ length: 63 }, (_, i) => i * JOIN / 62);
 
@@ -38,5 +41,21 @@ describe('합쳐진 공격에 이는 기운', () => {
     const look = (['sword', 'archer', 'mage'] as const).map((c) => new SpiritAura(c).mesh.material);
     expect(new Set(look.map((m) => m.vertexShader)).size).toBe(3);
     expect(new Set(look.map((m) => m.uniforms.uWarm.value.getHex())).size).toBe(3);
+  });
+});
+
+describe('궁수 화살의 색', () => {
+  const hue = (hex: number) => new THREE.Color(hex).getHSL({ h: 0, s: 0, l: 0 }).h * 360;
+  it('청룡이 합쳐지기 전의 화살은 청룡과 한눈에 갈리는 색이다', () => {
+    for (const tone of ['warm', 'deep'] as const) {
+      expect(Math.abs(hue(CLASS_COLORS.archer[tone]) - hue(SPIRIT_COLORS.archer[tone])), tone).toBeGreaterThan(60);
+    }
+  });
+
+  it('감전된 몸의 색은 청룡이 합쳐진 동안에만 청룡의 색이다', () => {
+    dyeShock(SPIRIT_COLORS.archer);
+    expect(FLING_COLORS.shock).toBe(SPIRIT_COLORS.archer);
+    dyeShock(CLASS_COLORS.archer);
+    expect(FLING_COLORS.shock).toBe(CLASS_COLORS.archer);
   });
 });

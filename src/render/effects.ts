@@ -30,7 +30,7 @@ import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WID
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import type { FlingKind } from '../fling';
-import { FLING_COLORS } from './fling-bodies';
+import { FLING_COLORS, dyeShock } from './fling-bodies';
 import { fxTime, makeBlast, makeBlastCrown, makeWake, shapeTexture, type FxShape } from './toon-fx';
 import { groundLight } from './ground-light';
 import type { BrokenProp } from './props';
@@ -78,7 +78,7 @@ const SHOW_ONLY_SCALE = 0.5;
 /** 넓은 물결로 나는 기술인가(몸 폭이 능력치를 따르고 꼬리 띠가 없다). */
 const isWave = (cls: ShotClass): boolean => cls === 'sword' || cls === 'priest';
 
-const SKILL_COLOR: Record<ClassId | ShotClass, number> = { sword: 0x7ad8ff, archer: 0x508fff, mage: 0xff7a1a, priest: 0xffe27a, union: 0xfff6e0 };
+const SKILL_COLOR: Record<ClassId | ShotClass, number> = { sword: 0x7ad8ff, archer: 0x35ec7c, mage: 0xff7a1a, priest: 0xffe27a, union: 0xfff6e0 };
 
 // ── 짧은 이펙트 조각들 ────────────────────────────────────────────
 
@@ -578,6 +578,7 @@ export class Effects {
   /** 마당의 미리보기는 소품을 부수지 않는다. 추적 중에만 수평 비행 높이를 보정한다. */
   sync(projectiles: Projectile[], mode: 'normal' | 'yard' | 'follow' | 'raid' = 'normal'): void {
     const showOnly = mode === 'yard', raid = mode === 'raid';
+    if (showOnly && this.strikes.dragon) this.dyeArrow(false);
     this.following = mode === 'follow';
     this.tracking = this.following && !projectiles.some(p => p.union);
     let focused = false;
@@ -812,6 +813,7 @@ export class Effects {
     this.beastsOpen = open;
     this.showEntrance = entrance;
     this.soloBeast = solo && open.includes(solo) ? solo : undefined;
+    this.dyeArrow(false);
   }
 
   /** 날고 있는 합동기의 신수 연출을 건너뛴다. */
@@ -1043,6 +1045,12 @@ export class Effects {
     this.breach.visible = this.breachT > 0;
   }
 
+  /** 화살에 맞은 자리와 감전된 몸의 색: 청룡이 합쳐진 뒤에는 청룡의 색이다. */
+  private dyeArrow(dragon: boolean): void {
+    this.strikes.dragon = dragon;
+    dyeShock(dragon ? SPIRIT_COLORS.archer : CLASS_COLORS.archer);
+  }
+
   // ── 날아가는 모양 ──────────────────────────────────────────────
 
   /** 신수가 공격에 뛰어들어 합쳐진 순간. */
@@ -1052,6 +1060,7 @@ export class Effects {
     if (v.fusion?.update(v, this.stage.camera, this.clock, this.contactAt, this.holdBeasts)) {
       this.camera.kick(7, 7);
       this.camera.shake(.3);
+      if (v.cls === 'archer') this.dyeArrow(true);
       this.onJoin?.();
     }
     if (v.cls === 'priest') {
@@ -1335,7 +1344,7 @@ export class Effects {
   /** 이펙트 시계(초). */
   get now(): number { return this.clock; }
   /** 혼자 쏘는 발사에서 용사를 비추는 기운의 색. */
-  soloKi(cls: ClassId): number { return (this.soloBeast === cls ? SPIRIT_COLORS[cls] : CLASS_COLORS[cls]).warm; }
+  soloKi(cls: ClassId): number { return (this.soloBeast === cls && cls !== 'archer' ? SPIRIT_COLORS[cls] : CLASS_COLORS[cls]).warm; }   // 청룡은 화살에 합쳐진 뒤에야 제 색을 보인다
 
   /** 새 발사: 지난 마무리를 거둔다. */
   clearFinish(): void { this.finish.reset(); }

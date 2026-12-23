@@ -107,6 +107,12 @@ const palette = (() => {
   for (const k of FLING_KINDS) { const c = FLING_COLORS[k]; for (const hex of [c.hot, c.warm, c.deep, c.ink]) out.push(new THREE.Color(hex)); }
   return { value: out };
 })();
+/** 감전된 몸의 색을 바꾼다(청룡이 깃든 화살에 맞은 몸). */
+export function dyeShock(c: FxColors): void {
+  FLING_COLORS.shock = c;
+  const at = FLING_KINDS.indexOf('shock') * 4;
+  [c.hot, c.warm, c.deep, c.ink].forEach((hex, i) => palette.value[at + i].setHex(hex));
+}
 
 function dress(mat: THREE.MeshToonMaterial, tall: number): THREE.MeshToonMaterial {
   mat.side = THREE.DoubleSide;
