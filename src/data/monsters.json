@@ -15,7 +15,7 @@
   "knight":     { "name": "Royal Knight", "hpMult": 2.2, "gold": 112, "radius": 0.8, "height": 2.4, "demonic": false, "blocksRoad": false },
   "worldTree":  { "name": "World Tree", "hpMult": 20, "gold": 1224, "radius": 80, "height": 400, "demonic": false, "blocksRoad": false },
   "dwarfHall":  { "name": "Dwarf Hall", "hpMult": 60, "gold": 24348, "radius": 110, "height": 200, "demonic": false, "blocksRoad": false },
-  "dragon":     { "name": "Late-Rising Dragon", "hpMult": 100000, "gold": 522657, "radius": 200, "height": 500, "demonic": false, "blocksRoad": false },
+  "dragon":     { "name": "Late-Rising Dragon", "hpMult": 3070, "gold": 91000, "radius": 200, "height": 300, "demonic": false, "blocksRoad": false },
   "giantBones": { "name": "Giant's Bones", "hpMult": 60, "gold": 40063, "radius": 150, "height": 300, "demonic": false, "blocksRoad": false },
   "humanCastle": { "name": "Human Castle", "hpMult": 150, "gold": 1492334, "radius": 60, "height": 120, "demonic": false, "blocksRoad": false }
 }

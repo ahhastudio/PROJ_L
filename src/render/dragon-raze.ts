@@ -114,7 +114,7 @@ export class DragonRaze {
     this.message.className = 'finale-message';
     const sub = document.createElement('strong');
     this.message.textContent = tr('The dragon burned down the house!');
-    sub.textContent = tr('Clean up, then try waking it again.');
+    sub.textContent = tr('Clean up, get stronger, then wake it again.');
     this.message.append(sub);
     this.skipHint.textContent = touch ? tr('Tap to skip') : tr('Skip  [Esc]');
     this.layer.append(this.message, this.skipHint, this.flash);
