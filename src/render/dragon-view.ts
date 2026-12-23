@@ -8,20 +8,19 @@ import { DragonHit, skyBound } from './dragon-hit';
 import { makeSmoke } from './ending/blaze';
 import type { Stage } from './scene';
 import { addOutline, toonMaterial } from './toon';
+import { NEST, NEST_TOP, hillLift } from './hill';
 import type { FxColors } from './toon-fx';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const HOME = GAME_DATA.wonders.find(w => w.id === 'dragon')!, FAR = Math.hypot(HOME.x, HOME.y), { hover: HOVER } = GAME_DATA.balance.dragon;
-/** 둥지의 땅 높이(m). wonders.ts의 봉우리 위와 같다. */
-export const NEST = 281;
 /** 둥지에서의 반쪽 날개 길이(m) */
-const GREAT = 560;
+const GREAT = 330;
 /** 집에서 r m 떨어진 용의 반쪽 날개 길이. 오는 내내 높은 하늘에 작게 보이다가, 집 앞으로 내려오는 막판에야 부쩍 커진다. */
 export function dragonSpan(r: number): number { return GREAT * Math.pow(clamp(r, HOVER, FAR) / FAR, .65); }
 /** 집 앞에서의 반쪽 날개 길이(m) */
 const NEAR = dragonSpan(HOVER);
 /** 둥지를 박차고 제 높이까지 솟는 거리(m)와 집에서 올려다보는 기울기(집 앞, 하늘) */
-const CLIMB = 2600, STOOP = .22, SOAR = .275;
+const CLIMB = 1100, STOOP = .22, SOAR = .275;
 /** 나는 높이(m): 둥지에서 솟구쳐 까마득한 하늘에서 집으로 비스듬히 내려온다 */
 export function dragonHeight(r: number): number {
   return lerp(NEST + .6 * GREAT, r * lerp(STOOP, SOAR, smoothstep(r, HOVER, 800)), smoothstep(FAR - r, 0, CLIMB));
@@ -135,7 +134,7 @@ export class DragonView {
   fall(): void { if (this.mode !== 'falling' && this.mode !== 'gone') { this.to('falling'); this.model.group.visible = true; } }
 
   /** 발밑 땅의 높이: 둥지 위에서는 산꼭대기다. */
-  get base(): number { return Math.hypot(this.at.x - HOME.x, this.at.z + HOME.y) < 700 ? NEST : 0; }
+  get base(): number { return Math.hypot(this.at.x - HOME.x, this.at.z + HOME.y) < NEST_TOP * 1.5 ? NEST : 0; }
 
   /** (x, y)에서 날아오는 용을 올려다보는 기울기. 하늘에 없으면 0 */
   rise(x: number, y: number): number {
@@ -163,7 +162,9 @@ export class DragonView {
     const d = this.dive, back = (d * .42 + Math.max(0, 1 - Math.abs(this.hurt - .3) / (this.hurt < .3 ? .3 : .7)) * .2 * this.jolt) * S;
     // 좌우로 크게 흔들며 온다. 맞부딪칠 때는 똑바로 내려온다
     const sway = Math.sin(t * .43) * S * .45 * near * (1 - d), ux = wx / r, uy = wy / r;
-    this.want.set(wx + ux * back + uy * sway, lerp(lerp(dragonHeight(r), S * .7, this.lowness) + Math.sin(t * .8) * S * .05, u * .42, this.aloft ? 0 : d), -(wy + uy * back - ux * sway));
+    // 산 위에서는 비탈을 타고 오른 공격과 같은 높이에서 맞부딪친다
+    const ground = hillLift(wx, wy);
+    this.want.set(wx + ux * back + uy * sway, lerp(lerp(dragonHeight(r), ground + S * .7, this.lowness) + Math.sin(t * .8) * S * .05, ground + u * .42, this.aloft ? 0 : d), -(wy + uy * back - ux * sway));
     this.yaw = Math.PI / 2;
   }
 
@@ -219,7 +220,7 @@ export class DragonView {
   }
 
   private tumble(dt: number): void {
-    const t = this.age, S = this.span, u = S / WINGSPAN, p = this.pose, g = this.model.group, lair = Math.hypot(this.from.x - HOME.x, this.from.z + HOME.y) < 460;
+    const t = this.age, S = this.span, u = S / WINGSPAN, p = this.pose, g = this.model.group, lair = Math.hypot(this.from.x - HOME.x, this.from.z + HOME.y) < NEST_TOP;
     // 둥지에서는 산비탈 옆으로, 하늘에서는 맞은 방향으로 밀려 떨어진다
     const len = Math.hypot(this.from.x, this.from.z), ux = this.from.x / len, uz = this.from.z / len, push = Math.min(t, CRASH) / CRASH * S * (lair ? .9 : .7), dx = lair ? -uz : ux, dz = lair ? ux : uz;
     const floor = (lair ? NEST : 0) + .5 * u, f = Math.min(1, t / CRASH), bounce = Math.max(0, Math.sin((t - CRASH) / .5 * Math.PI)) * (t < CRASH + .5 ? .12 : 0) * S;

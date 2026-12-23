@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { GAME_DATA } from '../sim/data';
 import type { WonderId } from '../sim/types';
 import { DragonView } from './dragon-view';
+import { NEST_SIZE } from './hill';
 import { box, cone, cyl, glowing, limb, merge, part, type Place } from './models';
 import { simToWorld, type Stage } from './scene';
 import { addOutline, toonMaterial } from './toon';
@@ -14,7 +15,7 @@ export interface WonderSpot { id: WonderId; x: number; y: number; /** 둘레를 
 const LOOK: Record<WonderId, Pick<WonderSpot, 'r' | 'size'>> = {
   tree: { r: 290, size: 2.2 },
   dwarf: { r: 340, size: 1.5 },
-  dragon: { r: 860, size: 1.8 },
+  dragon: { r: 525, size: NEST_SIZE },
   bones: { r: 440, size: 1.8 },
 };
 export const WONDERS: readonly WonderSpot[] = GAME_DATA.wonders.map((w) => ({ id: w.id, x: w.x, y: w.y, ...LOOK[w.id] }));
@@ -282,11 +283,11 @@ function dwarfHall(): Piece {
 /** 용의 둥지: 잘린 봉우리 위의 보물 더미와 코 고는 'Z'. 용은 따로 그린다. */
 function dragonNest(): Piece & { tick: (t: number) => void } {
   const g = new THREE.Group();
-  // 봉우리가 잘려 평평한 산
+  // 봉우리가 잘려 평평한 산. 뒤 봉우리 둘은 넘어가는 공격이 지나갈 골짜기를 사이에 둔다
   g.add(body([
     part(cyl(255, 450, 150, 14), 0x8d93a6, { y: 75 }), part(cyl(260, 305, 44, 14), 0xf6faff, { y: 134 }),
     ...Array.from({ length: 14 }, (_, k) => part(cone(52, 40 + rnd(k, 8) * 50, 5), 0xf6faff, { x: Math.sin((k * Math.PI) / 7) * 298, y: 100, z: Math.cos((k * Math.PI) / 7) * 298, rx: Math.PI })),
-    ...mountain([[-330, -160, 200, 330], [350, -170, 210, 300], [20, -380, 270, 470], [-370, 120, 130, 150], [390, 130, 120, 130]], 0x8d93a6, 0x7a8094),
+    ...mountain([[-330, -160, 200, 330], [350, -170, 210, 300], [-225, -390, 205, 420], [245, -400, 210, 480], [-370, 120, 130, 150], [390, 130, 120, 130]], 0x8d93a6, 0x7a8094),
   ], 1.8));
   // 절벽의 얼음 기둥은 아래쪽으로 갈수록 커진다.
   const cliffs: Geo[] = [];

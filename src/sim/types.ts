@@ -72,7 +72,7 @@ export interface Balance {
   foes: Record<FoeId, FoeDef>;
   /** 깨어난 용. seconds: 집까지 날아오는 초, hover: 집 앞에서 멈추는 거리(m), radius: 맞는 반지름(가까이, 둥지에서) */
   /** ally: 마당 동료의 공격이 날아오는 용에게 주는 피해의 몫. toughness: 아무리 센 공격도 한 번에 전체 체력의 1/toughness까지만 깎는다 */
-  dragon: { seconds: number; hover: number; radius: [number, number]; ally: number; toughness: number };
+  dragon: { seconds: number; hover: number; radius: [number, number]; /** 자는 용은 한가운데보다 이만큼(m) 앞에서 맞는다 */ front: number; ally: number; toughness: number };
   raid: { interval: { baseSeconds: number; growAfter: number; stepSeconds: number; maxSeconds: number };
     /** 습격 예고: 글자가 뜨는 남은 초, 빨갛게 커지는 남은 초 */
     notice: { soon: number; now: number };
