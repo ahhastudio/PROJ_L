@@ -11,7 +11,7 @@
 | 2.2 | Four guardian seals break one after another, faster each time; cracks spread; the dome shatters and its shards fly with the camera. |
 | 3.9 | Through the gate and down the nave of a gothic hall lit by the passing shot. |
 | 5.2 | He catches it with both hands, slides back, grits his teeth, and gives way. |
-| 7.2 | Inside the light. He looks at his own hand as it crumbles; the dust runs up his arms, body, face and horns. He closes his eyes. |
+| 7.2 | Inside the light it goes through his chest and bends him back. Close on his face: one eye bulging, pupils like dots, mouth twisted ("this can't be!"). Light leaks from cracks all over him; he thrashes and screams while arms, body, face and horns are torn away as dust. Changed 2026-12-23 after the user's review: he must die in agony, not smiling. |
 | 11.9 | A quiet hall with a hole in the wall and the dawn behind it. The crown drops, bounces, settles, and turns to dust. |
 | 14.8 | A pillar of light opens the clouds, the red sky turns to dawn, the castle collapses. |
 | 19 | The bedroom, unchanged. |
@@ -20,4 +20,4 @@
 - The dust is about 42,000 flakes sampled from the real surface of the model. The body is erased along the same front, so a flake leaves exactly where the body disappears.
 - Impact frames appear twice only, and not at all when screen shake is turned off; white flashes are weaker then.
 - The version where the barrier holds (not all four guardians awake) uses the same hall.
-- Nine new sounds (`tools/ending_cues.py`), baked last so every earlier sound stays bit-identical. Music rests from the moment the light takes him until home.
+- Ten new sounds (`tools/ending_cues.py`), baked last so every earlier sound stays bit-identical. Music rests from the moment the light takes him until home.

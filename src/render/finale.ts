@@ -147,7 +147,7 @@ export class Finale {
     mood.aim(this.aim);
   }
 
-  /** 유리와 돌이 부딪히다가, 빛 속에서는 오르골만 남는다(tools/ending_cues.py가 같은 시간표로 굽는다). */
+  /** 유리와 돌이 부딪히고, 마왕은 비명을 지르며 부서지고, 그 뒤에야 오르골만 남는다(tools/ending_cues.py가 같은 시간표로 굽는다). */
   private sing(crossed: (at: number) => boolean): void {
     const E = ENDING, play = (at: number, key: Parameters<SoundOutput['play']>[0], volume: number, rate = 1) => { if (crossed(at)) this.audio.play(key, volume, rate); };
     play(.001, 'wardClash', .95);
@@ -156,6 +156,7 @@ export class Finale {
     play(E.gate, 'stone', .7, .8); play(E.gate + .02, 'castle', .34, 1.25); play(E.hall - .12, 'rush', .5, .9);
     play(E.clash, 'lordHold', 1);
     play(E.void - .06, 'lightSwallow', .9);
+    play(E.void + .16, 'lordScream', 1);
     play(E.dust, 'dustAway', .95);
     CLINKS.forEach((at, i) => play(E.crown + at, 'crownClink', .7 * .62 ** i, 1 + .06 * i));
     play(E.scatter, 'crownDust', .85);

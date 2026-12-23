@@ -1,6 +1,6 @@
 """Sounds of the ending for tools/bake-sfx.py: the barrier, the clash, the light and the dust.
 
-The fight is glass, stone and air; once the light takes the Demon Lord only a music box is left.
+The fight is glass, stone and air; the Demon Lord goes out screaming, and only then a music box is left.
 All in G, so the homecoming music can follow. Times match src/ending-cinema.ts.
 """
 import numpy as np
@@ -76,24 +76,55 @@ def lord_hold():
 
 def light_swallow():
     c, r, t = Cue(2.6), np.random.default_rng(65), tm(2.2)
-    c.put(0, boom(1.4, 90, 30, 2.6), .6, .1)
-    c.put(0, air(r, 2.2, 700, 7600) * np.exp(-t * 1.9), .3, .6)
-    c.play('strings', .02, 'g4 b4 d5 g5', 1.5, .1, .7)
-    c.run('box', .05, 'd7 b6 g6 d6', .11, .5, .13, .6)
+    c.put(0, boom(1.4, 90, 30, 2.6), .8, .1)
+    c.put(0, SCENES.perc('crash'), .25, .4)
+    c.put(0, air(r, 2.2, 700, 7600) * np.exp(-t * 1.9), .34, .5)
+    c.put(.02, ring(GLASS, 1174.7, 1.2, 4), .14, .5)
+    return c
+
+
+def cry(r, seconds, contour, vowel, rough):
+    """A creature's throat: a ragged buzz through moving formants. contour and vowel are (time 0..1, value) points."""
+    t = tm(seconds)
+    k = t / seconds
+    f = np.interp(k, *zip(*contour)) * (1 + .035 * np.sin(2 * np.pi * 7.5 * t)) * (1 + .02 * np.interp(t, np.arange(0, seconds + .02, .012), r.normal(size=len(np.arange(0, seconds + .02, .012)))))
+    p = np.cumsum(f) / R
+    buzz = 2 * (p % 1) - 1 + rough * (2 * ((p / 2) % 1) - 1) + .35 * rough * r.normal(size=len(t))
+    buzz *= 1 - .4 * rough * (.5 + .5 * np.sin(2 * np.pi * 61 * t))
+    e = np.interp(k, *zip(*vowel))   # 0 'oo' .. 1 'eh'
+    dark = SCENES.band(buzz, 250, 620) + .5 * SCENES.band(buzz, 700, 1100)
+    bright = .8 * SCENES.band(buzz, 480, 860) + .9 * SCENES.band(buzz, 1500, 2300) + .5 * SCENES.band(buzz, 2500, 3500)
+    y = dark * (1 - e) + bright * e
+    return y / np.max(np.abs(y))
+
+
+def lord_scream():
+    """Pierced: a strangled "kweeeek", a choked gasp of disbelief, then a howl that breaks up with him."""
+    c, r = Cue(3.9), np.random.default_rng(75)
+    a = cry(r, .86, [(0, 190), (.16, 430), (.5, 400), (1, 230)], [(0, 0), (.18, 1), (1, .8)], .7)
+    t = tm(.86)
+    c.put(0, a * np.clip(t / .03, 0, 1) * np.clip((.86 - t) / .16, 0, 1), .6, .3)
+    for q, f in [(1.0, 250), (1.2, 235)]:
+        g, t = cry(r, .13, [(0, f), (1, f * .8)], [(0, .2), (1, .7)], .9), tm(.13)
+        c.put(q, g * np.sin(np.pi * t / .13), .26, .2)
+    n = 2.1
+    t = tm(n)
+    h = cry(r, n, [(0, 230), (.1, 390), (.35, 460), (.7, 330), (1, 130)], [(0, .2), (.12, 1), (.6, .8), (1, .15)], .85)
+    crumble = 1 - np.clip(t / n * 1.5 - .45, 0, 1) * (.5 + .5 * np.sign(np.sin(2 * np.pi * (14 * t + 5 * t * t))))
+    c.put(1.6, h * np.clip(t / .05, 0, 1) * np.clip((n - t) / .7, 0, 1) * SCENES.low(crumble, 90), .56, .45)
     return c
 
 
 def dust_away():
-    """The body leaves on the wind over a lullaby that slows down; the last note lands with the crown alone."""
-    c, r, n = Cue(4.7), np.random.default_rng(66), 3.6
+    """The body is torn away on a gale of grit; when nothing is left the gale drops and three notes remain."""
+    c, r, n = Cue(4.7), np.random.default_rng(66), 3.3
     t = tm(n)
-    c.put(0, air(r, n, 1400, 6500) * np.sin(np.pi * t / n) ** 1.3 * (.7 + .3 * np.sin(2 * np.pi * .9 * t)), .15, .5)
-    at = .05
-    for i, m in enumerate('d6 b5 g5 a5 b5 g5 e5 d5 g5'.split()):
-        c.play('box', at, m, .6, .3 - .012 * i, .5)
-        if i % 3 == 0: c.play('nylon', at, ['g3 d4', 'c4 e4', 'g3 b3'][i // 3], 1.1, .1, .35)
-        at += .3 + .034 * i
-    for q in (.5, 1.3, 2.0): shimmer(c, q, 11, 'g6', 'd7', .05, 67 + int(q * 10))
+    c.put(0, air(r, n, 500, 5200) * np.clip(t / .5, 0, 1) * np.clip((n - t) / 1.1, 0, 1) * (.7 + .3 * np.sin(2 * np.pi * 3.1 * t)), .3, .3)
+    c.put(0, air(r, n, 60, 240) * np.sin(np.pi * t / n), .3, .1)
+    for _ in range(170):
+        q = r.beta(2.2, 2) * 2.9
+        c.put(q, air(r, .03, 1800, 9000) * np.exp(-tm(.03) * 130), r.uniform(.05, .2), .3)
+    for q, m in [(3.0, 'd6'), (3.42, 'b5'), (3.92, 'g5')]: c.play('box', q, m, .6, .17, .6)
     return c
 
 
@@ -129,4 +160,4 @@ def sky_open():
 
 def ending_cues(rate):
     return finish([('wardClash', ward_clash, .17), ('wardCrack', ward_crack, .15), ('wardShatter', ward_shatter, .16), ('lordHold', lord_hold, .17),
-                   ('lightSwallow', light_swallow, .13), ('dustAway', dust_away, .1), ('crownClink', crown_clink, .11), ('crownDust', crown_dust, .09), ('skyOpen', sky_open, .15)], rate)
+                   ('lightSwallow', light_swallow, .13), ('dustAway', dust_away, .1), ('crownClink', crown_clink, .11), ('crownDust', crown_dust, .09), ('skyOpen', sky_open, .15), ('lordScream', lord_scream, .17)], rate)
