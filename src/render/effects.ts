@@ -26,7 +26,7 @@ import { SoloFinish, finishSize } from './solo-finish';
 import { frameGateApproach } from './castle-breach';
 import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE, SQUAD_RATE, TEAM_RATE } from '../beast-phase';
 import { SEED, shotGrowth, zealOf, type ShotGrowth } from '../shot-growth';
-import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, slashWave, flysSlanted, waveTilt, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, openWave, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import type { FlingKind } from '../fling';
@@ -602,7 +602,7 @@ export class Effects {
       seen.add(visualId);
       let v = this.visuals.get(visualId);
       if (v && p.visualId !== undefined && p.d < v.lastD) continue;
-      const yardScale = p.cls === 'sword' ? .78 : SHOW_ONLY_SCALE;
+      const yardScale = p.cls === 'sword' ? 1 : SHOW_ONLY_SCALE;   // 검기는 베는 폭 그대로
       const size = (showOnly ? yardScale : 1) * (p.giant ?? 1) * (p.swing ?? 1);
       this.lastBearing = p.bearing;
       if (!v) {
@@ -676,9 +676,12 @@ export class Effects {
         // 작을 때는 곧바로 제 크기가 되고, 크게 자랄수록 멀어지며 천천히 펼쳐진다
         const zeal = this.zeal(p.cls), spread = THREE.MathUtils.smoothstep(p.cls === 'archer' ? drawn - (v.from ?? 0) : drawn, 0, THREE.MathUtils.lerp(8, p.cls === 'sword' ? 24 : 18, zeal) * view);
         v.group.scale.multiplyScalar(THREE.MathUtils.lerp(THREE.MathUtils.lerp(.4, .14, zeal), 1, spread));
-      } else if (p.cls === 'sword' && flysSlanted(mode, this.tracking)) {
-        slashWave(v, p.d - (v.from ?? 0));
+      } else if (p.cls === 'sword' && !raid) {
+        openWave(v, p.d - (v.from ?? 0));
       }
+      // 신수가 합쳐진 공격은 더 크고 화려하다. 검기의 폭은 베는 폭에서 크게 벗어나지 않게 조금만 넓힌다
+      const swell = v.fusion?.swell ?? 1;
+      if (swell !== 1) { v.group.scale.multiplyScalar(swell); if (p.cls === 'sword') v.group.scale.x *= (1 + .3 * (swell - 1)) / swell; }
       if (v.current) {
         v.current.scale.y = 1;
         v.current.visible = !p.extra && p.d > .45;
@@ -719,9 +722,7 @@ export class Effects {
         // 마당에서는 바로 등 뒤에서 낮게 보므로 몸이 보이도록 촉을 살짝 든다
         v.anim[1].rotation.x = this.tracking || raid ? 0 : .3;
       }
-      // 따라가는 검기는 베어낸 각도로 기울어 나갔다가 날아가며 수평으로 펴진다(세워진 채 나가면 문틀로 보인다)
-      const tilt = this.tracking && p.cls === 'sword' ? waveTilt(v.group.scale.x, drawn) : 0;
-      this.stage.place(v.group, w.wx + ox, w.wy + oy, Math.max(0, v.height + this.trailLift + oh) + .85 * Math.sin(tilt) * v.group.scale.x, p.bearing + (v.yaw ?? 0));
+      this.stage.place(v.group, w.wx + ox, w.wy + oy, Math.max(0, v.height + this.trailLift + oh), p.bearing + (v.yaw ?? 0));
       if (this.tracking && !focused) {
         const radius = p.cls === 'sword' ? Math.max(4, v.group.scale.x) : (p.cls === 'archer' ? 5 : 3.4) * v.group.scale.x;
         this.stage.combatLight.track(this.stage.origin, v.group, p.cls, radius, v.fusion?.trailColor);
@@ -739,7 +740,7 @@ export class Effects {
         v.yaw = THREE.MathUtils.lerp(v.yaw ?? 0, THREE.MathUtils.clamp(lean * 1.5, -.5, .5), .2);
       }
       v.lastLane = path;
-      v.group.rotation.z = v.cls === 'sword' || v.cls === 'archer' ? tilt : -(v.yaw ?? 0) * 1.3;
+      v.group.rotation.z = v.cls === 'sword' || v.cls === 'archer' ? 0 : -(v.yaw ?? 0) * 1.3;
       const lit = groundLight(h + lift), lm = v.light!;
       lm.visible = lit.strength > 0.01;
       simToWorld(w.wx + ox, w.wy + oy, lm.position, 0.15);
@@ -1044,10 +1045,14 @@ export class Effects {
 
   // ── 날아가는 모양 ──────────────────────────────────────────────
 
+  /** 신수가 공격에 뛰어들어 합쳐진 순간. */
+  onJoin?: () => void;
+
   private animateVisual(v: ProjVisual, t: number): void {
     if (v.fusion?.update(v, this.stage.camera, this.clock, this.contactAt, this.holdBeasts)) {
-      this.camera.kick(4.5, 7);
-      this.camera.shake(.16);
+      this.camera.kick(7, 7);
+      this.camera.shake(.3);
+      this.onJoin?.();
     }
     if (v.cls === 'priest') {
       // 폭에 맞춰 늘린 몸 안에서 기울이면 일그러지므로 늘린 바깥에서 살짝만 흔든다
@@ -1091,7 +1096,7 @@ export class Effects {
     } else if (v.cls === 'mage') {
       v.anim[0].scale.setScalar(1 + Math.sin(t * 13) * .03);
       // 발사 직후 불길이 뒤의 용사를 뚫지 않게 나아간 거리만큼 편다.
-      v.anim[3].scale.z = Math.min(1, Math.max(.05, v.lastD) / (3.4 * v.group.scale.z));
+      v.anim[3].scale.z = Math.min(1, Math.max(.05, v.lastD) / (3.4 * v.group.scale.z), .1 * this.stage.camera.position.distanceTo(v.group.position) / v.group.scale.z);   // 카메라까지 덮지 않게
       v.anim[1].scale.setScalar(2.9);
       v.anim[2].scale.setScalar(4.9 * (1 + Math.sin(t * 25) * .08));
     }

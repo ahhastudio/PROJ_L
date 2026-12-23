@@ -1,27 +1,40 @@
-// 혼자 가득 모아 쏜 기술에 신수가 깃든다: 뒤에서 뛰어나와 기술을 한 바퀴 감고 돌아 파고들면, 기술이 신수의 색과 모양으로 바뀌고
-// 신수는 기운으로 된 몸으로 끝까지 함께 난다(백호는 발톱 자국 사이를 달리고, 청룡은 화살을 감고, 주작은 불덩이를 품는다).
+// 혼자 가득 모아 쏜 기술에 신수가 합쳐진다: 공격이 먼저 나가고, 신수가 곧장 뒤를 쫓아 달려가 공격에 몸을 던진다.
+// 합쳐지는 순간 신수의 몸은 빛으로 녹아 사라지고, 공격이 신수의 색으로 바뀌어 부풀며 바람·번개·불길(spirit-aura.ts)을 두른 채 끝까지 난다.
 import * as THREE from 'three';
 import type { ClassId, SpiritLevels } from '../sim/types';
 import { BEASTS, BeastPack } from './beasts';
 import type { ProjVisual } from './skill-visuals';
 import { applyGrowth } from './shot-bodies';
+import { SpiritAura } from './spirit-aura';
 import { shapeTexture, type FxColors } from './toon-fx';
 
 /** 신수가 깃든 기술의 색. 처음의 색과 한눈에 갈린다. */
 export const SPIRIT_COLORS: Record<ClassId, FxColors> = {
-  sword:  { hot: 0xf4f6ff, warm: 0xa4b0ff, deep: 0x5a38f5, ink: 0x1a1044 },
-  archer: { hot: 0xf0fff4, warm: 0x3dffc4, deep: 0x0a86dc, ink: 0x04204e },
+  sword:  { hot: 0xffffff, warm: 0xcfdcf6, deep: 0x33416e, ink: 0x0b1024 },
+  archer: { hot: 0xfffbe0, warm: 0x3f9dff, deep: 0x0a35d0, ink: 0x060c3c },
   mage:   { hot: 0xfffbd0, warm: 0xffc21e, deep: 0xff2a52, ink: 0x4c0630 },
   priest: { hot: 0xadfff4, warm: BEASTS.priest.accent, deep: BEASTS.priest.body, ink: 0x100d38 },
 };
+/** 번지는 빛의 색: 백호의 흰빛을 그대로 더하면 날의 줄무늬가 묻히므로 바람의 색을 어둡게 쓴다. */
+const GLOW: Partial<Record<ClassId, number>> = { sword: 0x3f8fa0 };
 const smooth = THREE.MathUtils.smoothstep;
-/** 발사 화면이 끝난 뒤 신수가 파고들 때까지(초). */
-export const JOIN = .6;
+/** 공격이 나간 뒤 신수가 뛰어들 때까지, 그중 땅을 박차고 뛰어오르는 때(초). */
+export const JOIN = .62, LEAP = .4;
 // 뒤에서 본 어깨 폭과 날개·꼬리 길이가 다르다. 백호와 현무는 세로 길이, 주작은 날개 폭을 기준으로 맞춘다.
-const FIT: Record<ClassId, number> = { sword: .1, archer: .078, mage: .084, priest: .061 };
-/** 합류한 뒤 기술을 감싸는 크기(추격할 때의 몇 배)와, 몸을 움직이는 빠르기. */
-const WORN: Record<ClassId, number> = { sword: 1.02, archer: 1.12, mage: 1.3, priest: 1 };
-const ALIVE: Record<ClassId, number> = { sword: 1.15, archer: 1.25, mage: 1.1, priest: 1 };
+const FIT: Record<ClassId, number> = { sword: .125, archer: .1, mage: .105, priest: .075 };
+/** 크기 1인 몸의 한가운데 높이, 발이 땅에 닿는 자리, 달리고 날갯짓하는 빠르기. */
+const MIDDLE: Record<ClassId, number> = { sword: .95, archer: .97, mage: .97, priest: 1.3 };
+const FOOT: Record<ClassId, number> = { sword: .26, archer: 0, mage: 0, priest: 0 };
+/** 뛰어오르는 높이(공격 위로 올라타지 않고 낮게 뛰어든다), 합쳐진 공격이 커진 채 남는 몫과 확 부푸는 몫. */
+const HOP: Record<ClassId, number> = { sword: .4, archer: .55, mage: .5, priest: .4 };
+const GAIN: Record<ClassId, readonly [number, number]> = { sword: [.3, .45], archer: [.5, .6], mage: [.12, .2], priest: [.2, .4] };
+const ALIVE: Record<ClassId, number> = { sword: 1.7, archer: 1.6, mage: 1.5, priest: 1.4 };
+
+/** 신수가 쫓아가는 길(0 출발..1 합쳐짐). behind: 공격까지 남은 거리의 몫, hop: 뛰어오른 높이의 몫, nose: 고개를 든 정도. 좌우로 헤매지 않고 늘 앞으로만 간다. */
+export function chaseAt(age: number): { behind: number; hop: number; nose: number; dive: number } {
+  const p = THREE.MathUtils.clamp(age / JOIN, 0, 1), k = THREE.MathUtils.clamp((age - LEAP) / (JOIN - LEAP), 0, 1);
+  return { behind: 1 - p * p * (2.2 - 1.2 * p), hop: 4 * k * (1 - k), nose: k > 0 ? Math.cos(Math.PI * k) * Math.min(1, k * 6) : 0, dive: k };
+}
 
 /** 단독 풀차지 한 발에 붙는 연출. 거리와 크기는 추적 화면에 맞추고 판정은 바꾸지 않는다. */
 export class SpiritFusion {
@@ -33,6 +46,7 @@ export class SpiritFusion {
   private readonly flare = new THREE.Sprite(new THREE.SpriteMaterial({
     map: shapeTexture('flare'), blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
   }));
+  private readonly aura: SpiritAura;
   private readonly paints: { color: THREE.Color; base: THREE.Color; target: THREE.Color }[] = [];
   private readonly offset = new THREE.Vector3();
   private readonly back = new THREE.Vector3();
@@ -41,6 +55,8 @@ export class SpiritFusion {
   private growth = 1;
   private tint = 0;
   private merged = false;
+  /** 합쳐진 뒤 공격이 부푼 배율. 그리는 쪽이 다음 프레임의 크기에 곱한다. */
+  swell = 1;
   get trailColor() { return this.tint > .5 ? SPIRIT_COLORS[this.cls].warm : undefined; }
 
   constructor(private readonly cls: ClassId, shot: ProjVisual) {
@@ -59,11 +75,12 @@ export class SpiritFusion {
         keep(u.uDeep.value, palette.deep);
         keep(u.uInk.value, palette.ink);
       } else if (o instanceof THREE.Sprite || (o instanceof THREE.Mesh && o === shot.streak && o.material instanceof THREE.MeshBasicMaterial)) {
-        keep(o.material.color, palette.warm);
+        keep(o.material.color, GLOW[cls] ?? palette.warm);
       }
     });
-    keep((shot.light!.material as THREE.MeshBasicMaterial).color, palette.warm);
-    this.group.add(this.pack.group, this.shock, this.flare);
+    keep((shot.light!.material as THREE.MeshBasicMaterial).color, GLOW[cls] ?? palette.warm);
+    this.aura = new SpiritAura(cls);
+    this.group.add(this.pack.group, this.aura.mesh, this.shock, this.flare);
     shot.group.add(this.group);
     this.group.visible = false;
   }
@@ -79,11 +96,13 @@ export class SpiritFusion {
     this.group.visible = false;
     this.start = undefined;
     this.merged = false;
+    this.swell = 1;
+    this.aura.mesh.visible = false;
     this.tint = 0;
     for (const p of this.paints) p.color.copy(p.base);
   }
 
-  /** 신수가 기술에 파고든 프레임에만 true. 발사 화면을 붙잡아 둔 동안은 세지 않는다. */
+  /** 신수가 기술에 뛰어든 프레임에만 true. 발사 화면을 붙잡아 둔 동안은 세지 않는다. */
   update(shot: ProjVisual, camera: THREE.PerspectiveCamera, clock: number, contactAt: number, held: boolean): boolean {
     if (!this.group.visible) return false;
     this.group.scale.set(1,1,1).divide(shot.group.scale);
@@ -95,8 +114,8 @@ export class SpiritFusion {
     const cls = this.cls, scale = shot.group.scale;
     const blade = cls === 'sword', holy = cls === 'priest', wave = blade || holy;
     const width = scale.x * (cls === 'archer' ? shot.anim[1].scale.x : 1);
-    // 기술의 한가운데(원점에서 잰 높이)
-    const center = holy ? 1.4 * scale.y : blade ? .42 * scale.y : 0;
+    // 기술의 한가운데(원점에서 잰 높이). 검기는 바닥에 낮게 깔려 있다
+    const center = holy ? 1.4 * scale.y : blade ? .45 : 0;
     const energy = shot.energy!.value;
     const arrival = age - JOIN;
     const strength = this.level / 5;
@@ -105,42 +124,22 @@ export class SpiritFusion {
     this.offset.subVectors(camera.position, this.offset);
     this.back.set(0,0,1).applyQuaternion(shot.group.quaternion);
     const depth = Math.max(6, this.offset.dot(this.back));
-    const power = smooth(width, 1, wave ? 16 : cls === 'mage' ? 2.2 : 5);
-    const size = Math.min(depth, 40) * FIT[cls] * (.77 + .23*power) / this.growth ** .85;
     const pack = this.pack.group;
-    pack.visible = true;
-    if (arrival < 0) {
-      // 뛰쳐나와 기술 둘레를 한 바퀴 감고 돌며 거리를 좁히다가 한가운데로 파고든다. +Z는 공격의 뒤쪽.
-      const p = THREE.MathUtils.clamp(age / JOIN, 0, 1), dive = smooth(p, .62, 1), chase = 1 - smooth(p, .1, .94);
-      const a = -Math.PI * .5 + (blade ? 1 : -1) * Math.PI * 2.25 * p * p * (3 - 2 * p), swing = Math.sin(Math.PI * Math.min(1, p * 1.02)) ** .7;
-      const orbit = Math.min(depth * .27, 1.6 + width * .5 + 1.1 * size) * swing * (1 - dive), gap = Math.min(shot.lastD, depth * .5) * chase;
-      // 카메라 쪽으로 다가온 만큼 줄여, 등 뒤 카메라에서 몸이 기술과 겨눈 곳을 가리지 않게 한다
-      const near = 1 - .85 * gap / depth, form = smooth(age, 0, .07), floor = .12 + .3 * size - shot.group.position.y;
-      pack.scale.setScalar(size * (1.18 - .3 * dive) * near);
-      pack.position.set(Math.cos(a) * orbit, Math.max(floor, center * (1 - chase) + Math.sin(a) * orbit * .72 + .5 * orbit), gap);
-      // 도는 쪽으로 몸을 눕히고 파고들 때 바로 선다
-      pack.rotation.set(-.16 * swing * (1 - dive), 0, (blade ? 1 : -1) * 1.05 * swing * (1 - dive));
-      this.pack.flank(clock, form, smooth(p, 0, 1), energy, smooth(age, .3, JOIN), ALIVE[cls] * 1.3);
-    } else {
-      // 기술에 깃든 몸: 파고든 순간 크게 부풀었다가 제자리에 앉아 함께 난다. 힘이 다하면 빛으로 풀린다.
-      const echo = contactAt > this.start! + JOIN ? 1 - smooth(clock - contactAt, 0, .22) : 0;
-      const pop = 1 + .5 * Math.exp(-arrival * 7.5) * Math.cos(arrival * 15) + .16 * echo, s = size * WORN[cls] * pop * (.86 + .14 * energy);
-      const t = clock * (cls === 'archer' ? 3.6 : 1);
+    // 녹아드는 짧은 순간이 지나면 몸은 남지 않는다: 공격 위에 올라탄 것처럼 보이지 않는다
+    pack.visible = arrival < .07;
+    if (pack.visible) {
+      // 영웅 곁에서 곧장 앞으로 달린다. +Z는 공격의 뒤쪽. 카메라 뒤에서 나타나지 않게 늘 카메라보다 앞에 둔다
+      const c = chaseAt(age), near = Math.min(9, depth * .6), gap = Math.max(0, Math.min(shot.lastD - 1, depth - near)) * c.behind;
+      const away = depth - gap, melt = smooth(c.dive, .72, 1), form = smooth(age, 0, .06);
+      const size = Math.min(40, away + .12 * gap) * FIT[cls] / this.growth ** .85, s = size * (1 - .35 * melt), ground = -shot.group.position.y;
+      const run = clock * 15, air = !wave;
+      // 땅을 달리는 몸은 발을 구르며 튀고, 나는 몸은 낮게 물결친다
+      const low = air ? Math.max(ground + (.9 - MIDDLE[cls]) * s, center - MIDDLE[cls] * s - .5 * s) + .1 * s * Math.sin(run * .5) : ground + FOOT[cls] * s + .16 * s * Math.abs(Math.sin(run * .5));
+      const target = center - MIDDLE[cls] * s, rise = smooth(c.dive, 0, 1);
       pack.scale.setScalar(s);
-      if (cls === 'archer') {
-        // 청룡은 화살을 축으로 꼬며 난다
-        pack.position.set(Math.cos(t) * .62 * s, Math.max(.5 * s - shot.group.position.y, Math.sin(t) * .5 * s), .9 * s);
-        pack.rotation.set(.04 * Math.sin(t), -.1 * Math.sin(t), .55 * Math.cos(t));
-      } else if (cls === 'mage') {
-        // 주작은 불덩이를 가슴에 품고 날개를 편다
-        pack.position.set(0, .35 * s + .06 * Math.sin(clock * 7) * s, -1.15 * s);
-        pack.rotation.set(.16, 0, .05 * Math.sin(clock * 3.1));
-      } else {
-        // 백호는 할퀸 자국 사이를 달린다
-        pack.position.set(0, Math.max(0, .02 * scale.y), -.5 * s);
-        pack.rotation.set(0, 0, .03 * Math.sin(clock * 9));
-      }
-      this.pack.flank(clock, 1, smooth(arrival, 0, .3), .55 + .45 * energy, .5 * Math.exp(-arrival * 4), ALIVE[cls], .62 * (1 - smooth(energy, 0, .3)));
+      pack.position.set(-.7 * smooth(gap, 0, 6), low + (target - low) * rise + HOP[cls] * size * c.hop, gap);
+      pack.rotation.set(.5 * c.nose + (c.dive > 0 ? 0 : .07 * Math.sin(run)), 0, 0);
+      this.pack.flank(clock, form, smooth(age, 0, .3), energy, .4 + .6 * melt, ALIVE[cls], Math.max(1 - form, melt));
     }
     const joined = arrival >= 0 && !this.merged;
     if (joined) this.merged = true;
@@ -149,7 +148,12 @@ export class SpiritFusion {
       for (const p of this.paints) p.color.lerpColors(p.base, p.target, tint);
       this.tint = tint;
     }
+    // 합쳐진 공격은 확 부풀었다가 한결 커진 채로 가라앉고, 적을 벨 때마다 다시 한번 울렁인다
+    const echo = contactAt > this.start! + JOIN ? 1 - smooth(clock - contactAt, 0, .22) : 0;
+    this.swell = arrival < 0 ? 1 : 1 + GAIN[cls][0] * (.4 + .6 * strength) * smooth(arrival, 0, .12) + GAIN[cls][1] * Math.exp(-arrival * 6) * Math.cos(arrival * 13) + .07 * echo;
     if (shot.growth && shot.grew) applyGrowth(shot.growth, shot.grew, strength * smooth(arrival, -.02, .2));
+    this.aura.update({ wide: cls === 'archer' ? Math.max(scale.z, depth * .075) : width, lead: scale.z, ground: -shot.group.position.y,
+      grown: arrival < 0 ? 0 : 1 - (1 - smooth(arrival, 0, .2)) ** 2, strength, energy });
     this.shock.visible = this.flare.visible = arrival >= -.04 && arrival < .27;
     if (this.shock.visible) {
       const r = smooth(arrival, -.04, .27);

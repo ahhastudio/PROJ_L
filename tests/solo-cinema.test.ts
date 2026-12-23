@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FINISH_SECONDS, SOLO_HOLD, SOLO_SECONDS, SOLO_STRIKE, loomAt, soloGust } from '../src/solo-cinema';
+import { FINISH_SECONDS, SOLO_HOLD, SOLO_SECONDS, SOLO_STRIKE, soloGust } from '../src/solo-cinema';
 
 describe('혼자 쏘는 공격의 박자', () => {
   it('발사와 마무리는 저마다 1초 안에 끝난다', () => {
@@ -13,11 +13,5 @@ describe('혼자 쏘는 공격의 박자', () => {
     expect(SOLO_HOLD).toBeLessThan(.35);
     expect(soloGust(SOLO_STRIKE)).toBeGreaterThan(soloGust(SOLO_STRIKE - .1));
     expect(soloGust(SOLO_SECONDS)).toBe(0);
-  });
-
-  it('신수는 내지르기 전에 다 일어서고 기술과 함께 뛰쳐나간다', () => {
-    expect(loomAt(0)).toEqual({ rise: 0, leap: 0 });
-    expect(loomAt(SOLO_STRIKE - .04)).toMatchObject({ rise: 1, leap: 0 });
-    expect(loomAt(SOLO_STRIKE + .15).leap).toBe(1);
   });
 });
