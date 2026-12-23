@@ -212,7 +212,7 @@ export class LordScene {
       a = t < E.clash + .1 ? MOODS.shock : MOODS.grit; z = t < E.clash + .1 ? MOODS.grit : MOODS.scream;
       k = t < E.clash + .1 ? ramp(t, E.clash - .02, E.clash + .1) : ramp(t, E.give, E.give + .1);
     } else {
-      // 빛 속: 가슴이 꿰뚫려 몸이 꺾인다 → 이럴 수가 → 몸부림치며 끝까지 비명을 지르다 부서진다
+      // 빛 속: 가슴이 꿰뚫려 몸이 꺾인다 → 두 눈을 질끈 감고 이를 악문다 → 몸부림치며 끝까지 비명을 지르다 부서진다
       const E2 = E.void, near = ramp(t, E2 + .62, E2 + .92), back = ramp(t, E.dust + .55, E.dust + .95), jerk = near * (1 - back), limp = ramp(t, E.dusted - .7, E.hush);
       // 몸부림: 큰 뒤틀림 위에 잔 경련이 얹힌다
       const throe = (.55 + .45 * back) * (1 - .8 * limp), heave = Math.sin(t * 9.5) * throe, fit = shiver(12) * throe;
@@ -221,7 +221,7 @@ export class LordScene {
       const s = between(between(flung, pierced, ramp(t, E2, E2 + .3)), clutch, jerk), whip = .16 * throe;
       for (const limb of [s.right, s.left] as const) { const side = limb === s.right ? 1 : -1; (limb.lower as unknown as number[])[1] += whip * Math.sin(t * 21 + side); (limb.lower as unknown as number[])[2] += whip * Math.cos(t * 17 * side); }
       pose = { stand: 1, reach: 1, stride: 1, ...s, bend: mix(-.34, .1, jerk) + .09 * heave, nod: mix(.02, .06, jerk) - .1 * back + .05 * fit + .1 * heave, turn: mix(.12, -.1, jerk) + .2 * back * Math.sin(t * 7.3) * throe, cant: mix(.1, -.14, jerk) + .16 * back * Math.sin(t * 5.7) * throe + .03 * fit };
-      const beats: readonly (readonly [number, Mood])[] = [[E2, MOODS.scream], [E2 + .85, MOODS.disbelief], [E.dust, MOODS.hurt], [E.dust + 1.5, MOODS.wail]];
+      const beats: readonly (readonly [number, Mood])[] = [[E2, MOODS.scream], [E2 + .85, MOODS.hurt], [E.dust + .55, MOODS.wail]];
       let i = 0; while (i < beats.length - 1 && t >= beats[i + 1][0] - .12) i++;
       z = beats[i][1]; a = beats[Math.max(0, i - 1)][1]; k = i ? ramp(t, beats[i][0] - .12, beats[i][0] + .04) : 1;
     }
