@@ -37,6 +37,17 @@ describe('버프 상자의 일정', () => {
       expect(box.h).toBe(0);
     }
   });
+  it('기술을 따라가는 동안에는 기다리는 시간만 흐르고, 날아오거나 내려앉는 것은 마당에 돌아온 뒤다', () => {
+    const box = make();
+    for (let i = 0; i < 200 / DT; i++) expect(box.step(DT, 0, false)).toBeNull();
+    expect(box.state).toBe('waiting');
+    expect(box.step(DT, 0)).toBe('arrive');
+    run(box, 5);
+    const { wx, h } = box;
+    for (let i = 0; i < 60 / DT; i++) expect(box.step(DT, 0, false)).toBeNull();
+    expect([box.state, box.wx, box.h]).toEqual(['flying', wx, h]);
+    expect(run(box, 8).map(e => e[0])).toEqual(['land']);
+  });
   it('높은 데서 멀리서부터 끊김 없이 내려온다', () => {
     const box = make();
     run(box, 90.1);

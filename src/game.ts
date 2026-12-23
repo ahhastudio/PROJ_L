@@ -809,6 +809,7 @@ export class Game {
     this.goldRate.tick(dt);
     if ((mode === 'yard' || mode === 'run') && this.blessings.step(dt)) this.refreshBlessing();
     if ((mode === 'yard' || mode === 'run') && this.frenzy.step(dt)) { this.refreshBlessing(); this.audio.play('frenzyEnd', .4); }
+    if (mode === 'run') this.buffBox.step(dt, this.viewBearing, false);
     this.updateLandmarks(dt);
     // 전장을 살펴보는 동안은 기한이 없다. 기다려서 재사용 대기·청소 시간을 줄이지 않는다.
     const reviewing = this.raid?.clock.phase === 'overview';
