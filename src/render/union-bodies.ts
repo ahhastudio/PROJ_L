@@ -21,6 +21,9 @@ const REACH: Record<string, readonly [under: number, side: number]> = {
   archer_mage_priest: [2.69, 2],
 };
 
+/** 몸 전체를 줄이는 몫. 해와 궤도는 그대로 두면 다른 조합의 두 배가 넘어 화면을 가린다. */
+const TRIM: Record<string, number> = { mage_priest: .5 };
+
 export interface UnionBody {
   group: THREE.Group;
   /** 이 크기와 기울기(라디안)에서 몸의 맨 아래가 땅에 묻히지 않는 중심 높이(m). */
@@ -407,7 +410,7 @@ export function makeUnionBody(id: string): UnionBody | null {
   const group = new THREE.Group();
   const animate = build(group);
   const wide = id === 'sword_priest' || id === 'archer_mage';
-  const [under, side] = REACH[id];
+  const [under, side] = REACH[id], trim = TRIM[id] ?? 1;
   const body: UnionBody = {
     group,
     update(t, d, twist = 1) {
@@ -418,12 +421,12 @@ export function makeUnionBody(id: string): UnionBody | null {
       const size = core + .13 * snap;
       if (id === 'sword_mage') group.position.y = 1.54 * size;
       if (id === 'archer_priest') group.position.y = 1.25 * size;
-      if (id === 'mage_priest') group.position.y = .85 * size;
+      if (id === 'mage_priest') group.position.y = .85 * trim * size;
       group.scale.set(
         wide ? spread + .12 * snap : size,
         id === 'sword_archer' ? spread + .16 * snap : core + .06 * snap,
         id === 'archer_priest' || id === 'archer_mage_priest' ? spread : size,
-      );
+      ).multiplyScalar(trim);
       if (id === 'sword_archer') group.rotation.y = (spread - 1) * Math.PI;
       else group.rotation.z = (spread - 1) * (wide ? .32 : .7);
       animate(t, d, twist);
