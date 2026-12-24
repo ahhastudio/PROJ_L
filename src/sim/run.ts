@@ -121,6 +121,8 @@ export class RunSim {
    * 닿고, 폭발은 그 몬스터 위치에서 반지름 + 몬스터 반지름까지만 퍼지므로 이 범위 밖은 규칙상 그대로다.
    */
   private window(dt: number): Monster[] {
+    // 왕벌을 겨눈 화살은 가는 길의 무리에 막히지 않고 곧장 솟는다
+    if (this.launch.sky?.bee !== undefined) return [];
     let lo = Infinity;
     let hi = -Infinity;
     for (const p of this.projectiles) {
