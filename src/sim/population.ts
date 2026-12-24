@@ -3,7 +3,8 @@
 import type { GameData, Monster } from './types';
 
 export const WORLD_TOTAL = 10_000_000;
-const PACK = 40, PACKS = WORLD_TOTAL / PACK;
+export const PACK = 40;
+const PACKS = WORLD_TOTAL / PACK;
 const PAGE = 4096;
 // 첫 증원 때 기존 25만 무리의 배열 전체를 복사하지 않는다.
 const CAPACITY = PACKS + 4096;
@@ -16,7 +17,7 @@ const MIX_FROM = 32;
 const portalPack = (side: number, wave: number) => PACKS + (side + 3 - PACKS % 3) % 3 + wave * 3;
 const waveOf = (pack: number) => Math.floor((pack - PACKS) / 3);
 const STEP = 8, STRIPES = 256, DEG = Math.PI / 180;
-const SPREAD = 26;
+export const SPREAD = 26;
 /** 증원 무리가 멈추는 집에서의 거리 범위. 넓이에 고르게 흩는다. */
 const STOP_IN = 70, STOP_OUT = 400;
 const SIDES = [-Math.PI / 2, 0, Math.PI / 2];
@@ -102,6 +103,8 @@ export class Population {
   private counts = new Uint8Array(CAPACITY).fill(PACK, 0, PACKS);
   private readonly initial = [0, 0, 0];
   private readonly sides = [0, 0, 0];
+  /** 원래 자리를 떠나 있는 개체가 지금 선 자리(field-life.ts). 원래 자리에서 STRAY(40m)를 넘지 않는다 */
+  readonly placed = new Map<number, WorldPoint>();
   private readonly away = new Set<number>();
   private readonly deployed = new Set<number>();
   private angle = new Float64Array(CAPACITY);
@@ -288,18 +291,34 @@ export class Population {
     this.heads[k] = i;
   }
 
-  // 무리 반경을 넘지 않는 고정 오프셋. 공격·렌더링·잔당 조준이 같은 좌표를 쓴다.
+  /** 지금 선 자리. 공격·렌더링·잔당 조준이 같은 좌표를 쓴다. */
   position(id: number, out: WorldPoint = { id, wx: 0, wy: 0 }): WorldPoint {
+    const at = this.placed.get(id);
+    if (!at) return this.base(id, out);
+    out.id = id; out.wx = at.wx; out.wy = at.wy;
+    return out;
+  }
+
+  /** 무리 한가운데에서 본 고정 자리(m). 무리 반경을 넘지 않는다. */
+  offset(id: number): { x: number; y: number } {
+    return { x: (noise(2 * id + 1) - .5) * Math.SQRT2 * SPREAD, y: (noise(2 * id + 2) - .5) * Math.SQRT2 * SPREAD };
+  }
+
+  /** 무리 안의 원래 자리 */
+  base(id: number, out: WorldPoint = { id, wx: 0, wy: 0 }): WorldPoint {
     const i = packOf(id);
-    const spread = SPREAD;
-    const a = (noise(2 * id + 1) - .5) * Math.SQRT2 * spread;
-    const b = (noise(2 * id + 2) - .5) * Math.SQRT2 * spread;
+    const a = (noise(2 * id + 1) - .5) * Math.SQRT2 * SPREAD;
+    const b = (noise(2 * id + 2) - .5) * Math.SQRT2 * SPREAD;
     out.id = id;
     out.wx = this.radial[i] * this.u[i] + a;
     out.wy = this.radial[i] * this.v[i] + b;
     return out;
   }
 
+  /** 떠나 있던 개체를 모두 원래 자리로 돌려놓는다. */
+  settle(): void { this.placed.clear(); this.epoch++; }
+
+  /** 원래 자리가 이 칸인 개체들. 넘겨주는 자리는 지금 선 자리라 칸 밖일 수 있다. */
   cellMembers(cx: number, cy: number, emit: (id: number, x: number, y: number) => void): void {
     const cs = this.cell, x0 = cx * cs, y0 = cy * cs;
     if (Math.abs(cx) > this.stride / 2 - 2 || Math.abs(cy) > this.stride / 2 - 2) return;
@@ -310,8 +329,10 @@ export class Population {
         if (Math.abs(r * this.u[i] - x0 - cs / 2) > cs / 2 + SPREAD ||
             Math.abs(r * this.v[i] - y0 - cs / 2) > cs / 2 + SPREAD) continue;
         for (let id = i * PACK; id < (i + 1) * PACK; id++) {
-          const { wx, wy } = this.position(id, point);
-          if (wx >= x0 && wx < x0 + cs && wy >= y0 && wy < y0 + cs && this.inField(id)) emit(id, wx, wy);
+          const { wx, wy } = this.base(id, point);
+          if (!(wx >= x0 && wx < x0 + cs && wy >= y0 && wy < y0 + cs) || !this.inField(id)) continue;
+          const at = this.placed.get(id);
+          emit(id, at?.wx ?? wx, at?.wy ?? wy);
         }
       }
     }

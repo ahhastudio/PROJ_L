@@ -1376,6 +1376,35 @@ const gameCatWalk: Scenario = async (ctx) => {
   await pass(4, .05); await shoot('9sit');
 };
 
+/** 고양이로 들판에 서면 둘레의 몬스터가 놀고, 놀라고, 달아난다. AT: 세울 거리(m) */
+const gameCatField: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot } = stepped(ctx, 'cat-field');
+  await page.evaluate(k => localStorage.setItem(k, JSON.stringify({ version: 1, levels: { sword_root: 5, archer_unlock: 1, mage_unlock: 1 }, runs: 60, bestDistance: 8000, wondersDone: ['bones'], sealSeen: true, unionSeen: true, raidSeen: true, cat: { since: 20, skin: 'ginger' } })), SAVE_KEY);
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 200 });
+  await page.evaluate('window.__game.stage.render = () => {}');
+  await refusePointerLock(ctx);
+  await page.evaluate(() => { const g = window.__game!; g.debugAutoFire(false); g.debugFrameDt(0); g.debugBearing(0); });
+  await pass(1, .1);
+  await page.keyboard.press('Digit5');
+  await pass(1, .1);
+  const moods = (): Promise<string> => page.evaluate(`(() => { const n = {}; for (const c of window.__game.life.values()) { const k = c.mood === 'calm' ? c.pose : c.mood; n[k] = (n[k] ?? 0) + 1; } return JSON.stringify(n); })()`);
+  for (const at of (process.env.AT ?? '900,2500,5200').split(',').map(Number)) {
+    await page.evaluate(`window.__game.yardCat.settle(60, ${at})`);
+    await pass(.3); await shoot(`${at}-0`);
+    await pass(.4); await shoot(`${at}-1`);
+    await pass(3); await shoot(`${at}-2rest`);
+    console.log(`  ${at}m`, await moods());
+    await page.keyboard.down('KeyW');
+    await pass(2.6); await shoot(`${at}-3walk`);
+    await page.keyboard.up('KeyW');
+  }
+  await page.evaluate(() => window.__game!.debugHoldCharge(1));
+  await page.keyboard.down('Space');
+  await pass(.6); await shoot('charge');
+  await page.keyboard.up('Space');
+};
+
 // 함께 사는 고양이를 숫자키 5로 골라 스페이스로 모아 달린다. HOPS=1이면 짧게 눌러 폴짝, BEARING(도)으로 쏠 쪽, AT(초,초..)으로 찍을 때를 고른다
 const gameCatRun: Scenario = async (ctx) => {
   const { page } = ctx, hop = process.env.HOPS === '1', tag = process.env.TAG ?? (hop ? 'hop' : 'run');
@@ -2490,6 +2519,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-castle-fall': guard(gameCastleFall),
   'game-cat-walk': guard(gameCatWalk),
   'game-cat-run': guard(gameCatRun),
+  'game-cat-field': guard(gameCatField),
   'game-bees': guard(gameBees),
   'game-tap': guard(gameTap),
   'game-tweaks': guard(gameTweaks),

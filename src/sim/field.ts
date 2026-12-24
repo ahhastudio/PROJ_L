@@ -1,6 +1,7 @@
 // 360도 들판: 집이 원점, wx = 동쪽, wy = 북쪽(m). 방위는 라디안, 0 = 정북, 시계 방향.
 import { airborne, asleep } from './dragon';
 import { napping } from './giant-cat';
+import { STRAY } from './field-life';
 import type { Population } from './population';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
@@ -203,7 +204,7 @@ export function corridorMonsters(
   // 들판: 무리 중심이 발사선에서 corridorHalf + packSpread 안에 있을 수 있는 칸을 모두 훑는다
   const start = toWorld(from, 0, ox, oy, bearing);
   const end = toWorld(Math.min(L, until), 0, ox, oy, bearing);
-  const pad = corridorHalf + (population ? 0 : b.packSpread);
+  const pad = corridorHalf + (population ? population.placed.size ? STRAY : 0 : b.packSpread);
   const cellPad = pad + (cs * Math.SQRT2) / 2;
   for (let cx = Math.floor((Math.min(start.wx, end.wx) - pad) / cs); cx <= Math.floor((Math.max(start.wx, end.wx) + pad) / cs); cx++) {
     for (let cy = Math.floor((Math.min(start.wy, end.wy) - pad) / cs); cy <= Math.floor((Math.max(start.wy, end.wy) + pad) / cs); cy++) {
