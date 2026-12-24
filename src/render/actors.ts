@@ -7,7 +7,7 @@ import { FieldMotion } from '../motion/field';
 import { PriestCast } from '../motion/judgment';
 import { WEAPON_CORE, gatherPoint } from './hero-weapons';
 import { Bed } from './bed';
-import { kiPose, windupProgress } from './hero-pose';
+import { STRIKE_AT, kiPose, windupProgress } from './hero-pose';
 import { SwingTrail } from './swing-trail';
 import { clampToYard, toWorld } from '../sim/field';
 import { CLASS_ORDER } from '../sim/types';
@@ -361,6 +361,8 @@ export class Party {
     const swung = h.volleyOpen && h.volleyDone;
     h.volleyOpen = false;
     if (swung) return;
+    // 아주 빠른 연타: 아직 내지르기 전이면 그 휘두르기를 마저 한다(처음으로 되감기만 하면 팔을 든 채 멈춘다)
+    if (manual && h.swing > SWING_SECONDS - STRIKE_AT) return;
     this.strike(h, !manual);
   }
 
