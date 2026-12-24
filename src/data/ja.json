@@ -840,5 +840,8 @@
   "RAID INCOMING!": "襲撃が来る！",
   "CLEANING UP": "片付け中",
   "Next raid": "次の襲撃",
-  "A giant cat followed you home! Full-charge shots make it chase.": "巨大な猫がついてきた！ フルチャージで撃つと追いかけるよ。"
+  "A giant cat followed you home! Full-charge shots make it chase.": "巨大な猫がついてきた！ フルチャージで撃つと追いかけるよ。",
+  "Cat": "猫",
+  "Your cat is ready! Hold to wiggle, release to run.": "猫の準備はばっちり！ 長押しでおしりをふりふり、離すと走り出すよ。",
+  "Your cat will not go near that. Leave it to the heroes!": "猫はそこには近づかないよ。勇者たちに任せよう！"
 }

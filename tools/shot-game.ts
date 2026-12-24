@@ -1292,6 +1292,73 @@ const gameKnights: Scenario = async (ctx) => {
   check(ctx, (await hudText(ctx, '.hud-toast')).includes('The house is a mess'), '초반에는 진다');
 };
 
+// 함께 사는 고양이를 숫자키 5로 골라 스페이스로 모아 달린다. HOPS=1이면 짧게 눌러 폴짝, BEARING(도)으로 쏠 쪽, AT(초,초..)으로 찍을 때를 고른다
+const gameCatRun: Scenario = async (ctx) => {
+  const { page } = ctx, hop = process.env.HOPS === '1', tag = process.env.TAG ?? (hop ? 'hop' : 'run');
+  /** 그리지 않고 시간만 흘린다. 느린 소프트웨어 렌더링에서는 찍을 한 장만 그린다 */
+  const pass = async (seconds: number, step = .05): Promise<void> => {
+    await page.evaluate(`new Promise(done => {
+      const g = window.__game; let n = ${Math.round(seconds / step)};
+      g.debugFrameDt(${step});
+      requestAnimationFrame(function tick() { if (n-- > 0) requestAnimationFrame(tick); else { g.debugFrameDt(0); requestAnimationFrame(() => done()); } });
+    })`);
+  };
+  const shoot = async (name: string): Promise<void> => {
+    await page.evaluate(`new Promise(done => { const s = window.__game.stage; s.render = function (scene) { s.render = () => {}; Object.getPrototypeOf(s).render.call(s, scene); window.__shotFreeze = true; setTimeout(done, 50); }; })`);
+    const path = ctx.file(`cat-${tag}-${name}`);
+    await page.screenshot({ path, timeout: 120_000 });
+    await page.evaluate('window.__shotFreeze = false');
+    console.log(path);
+  };
+  await page.evaluate(([k, skin]) => {
+    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { sword_root: 5, archer_unlock: 1, mage_unlock: 1 }, runs: 60, bestDistance: 8000, wondersDone: ['bones'], sealSeen: true, unionSeen: true, raidSeen: true, cat: { since: 20, skin } }));
+  }, [SAVE_KEY, process.env.SKIN ?? 'ginger']);
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 200 });
+  await page.evaluate('window.__game.stage.render = () => {}');
+  await refusePointerLock(ctx);
+  await page.evaluate(b => { const g = window.__game!; g.debugAutoFire(false); g.debugFrameDt(0); if (b !== null) g.debugBearing(b); }, process.env.BEARING ? Number(process.env.BEARING) * DEG : null);
+  await pass(2, .1);
+  check(ctx, await visible(ctx, '.hud-slot-cat'), '고양이 칸이 보인다');
+  await page.keyboard.press('Digit5');
+  await pass(1.5, .1);
+  check(ctx, await page.evaluate(() => document.querySelector('.hud-slot-cat')?.classList.contains('main') === true), '숫자키 5로 고른다');
+  const before = await state(page);
+  await page.evaluate(h => window.__game!.debugHoldCharge(h), hop ? .5 : 1);
+  await page.keyboard.down('Space');
+  await pass(.5);
+  await shoot('1wiggle');
+  await pass(.15);
+  await shoot('1wiggle2');
+  await page.keyboard.up('Space');
+  await page.waitForFunction(() => window.__game!.debugState().mode === 'run', undefined, { timeout: WAIT_MS, polling: 20 });
+  await page.evaluate(() => window.__game!.debugHoldCharge(null));
+  let t = 0;
+  for (const at of (process.env.AT ?? (hop ? '.25,.45,.7,1.1' : '.3,.6,1,1.6,3,4.6,5.5,6,6.6,7.2')).split(',').map(Number)) {
+    await pass(at - t);
+    t = at;
+    const s = await state(page);
+    const cat = await page.evaluate('(() => { const g = window.__game, c = g.run && g.run.sim.cat; return c ? `x ${c.x.toFixed(1)} 꺾기 ${g.steer.toFixed(3)} 몸 ${g.yardCat.body?.group.visible}` : ""; })()');
+    console.log(`  ${at}s ${cat} ${s.mode} 거리 ${Math.round(s.lead ?? 0)} 처치 ${s.kills} 골드 ${Math.round(s.runGold ?? 0)}`);
+    await shoot(`2t${at.toFixed(2)}`);
+  }
+  for (let i = 0; i < 40 && (await state(page)).mode !== 'yard'; i++) await pass(.5);
+  const y = await state(page);
+  check(ctx, y.mode === 'yard', '마당으로 돌아온다');
+  check(ctx, y.gold > before.gold, `골드를 벌었다 (${Math.round(before.gold)} → ${Math.round(y.gold)})`);
+  check(ctx, y.best === before.best, '최고 기록은 그대로다');
+  await pass(1.5);
+  await shoot('3home');
+  // 습격이 오면 고양이 칸이 사라지고, 5를 눌러도 아무 일이 없다
+  await page.evaluate(() => window.__game!.debugProgress({ raidPending: true }));
+  for (let i = 0; i < 30 && (await state(page)).mode !== 'raid'; i++) await pass(.5);
+  check(ctx, (await state(page)).mode === 'raid', '습격이 온다');
+  await page.keyboard.press('Digit5');
+  await pass(.5);
+  check(ctx, !(await visible(ctx, '.hud-slot-cat')), '습격 때는 고양이 칸이 없다');
+  await shoot('4raid');
+};
+
 // 다 키운 파티로 정남 → 인간 성이 무너지고, 무너진 채로 남는다
 const gameCastleFall: Scenario = async (ctx) => {
   const { page } = ctx;
@@ -2011,4 +2078,5 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-dragon-raid': guard(gameDragonRaid),
   'game-knights': guard(gameKnights),
   'game-castle-fall': guard(gameCastleFall),
+  'game-cat-run': guard(gameCatRun),
 };

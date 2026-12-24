@@ -197,6 +197,8 @@ export class CatModel {
   private readonly ears: number[][] = [];
   private readonly haunches: number[][] = [];
   private now: CatPose = 'sit';
+  /** 웅크렸을 때 엉덩이를 흔드는 크기의 배율 */
+  wiggle = 1;
 
   constructor(rig: THREE.Object3D) {
     const found: THREE.Mesh[] = [];
@@ -276,7 +278,7 @@ export class CatModel {
     for (const w of this.ears) { w[0] = left; w[1] = right; }
     this.foldedRims[0].morphTargetInfluences![0] = left;
     this.foldedRims[1].morphTargetInfluences![0] = right;
-    const wag = pose === 'crouch' && !asleep ? Math.sin(t * 13) : 0;
+    const wag = pose === 'crouch' && !asleep ? Math.sin(t * 13) * this.wiggle : 0;
     for (const w of this.haunches) w[0] = wag;
     for (const [n, m] of this.bodies) {
       m.visible = n === pose || n === 'ink_' + pose;

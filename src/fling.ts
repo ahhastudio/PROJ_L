@@ -4,11 +4,11 @@
 // 살아 있는 무리: 기술이 스친 바람과 폭발에 들썩인다. 저마다의 시계 없이 바람의 자리와 시각만으로 계산한다.
 import type { ShotClass } from './sim/types';
 
-/** 맞은 모양: 베임(얼음), 감전, 그을림, 합동기에 휩쓸림. 순서는 셰이더의 번호다. 성직자는 공격하지 않는다. */
-export const FLING_KINDS = ['slice', 'shock', 'char', 'swept'] as const;
+/** 맞은 모양: 베임(얼음), 감전, 그을림, 합동기에 휩쓸림, 고양이에게 밟혀 납작해짐. 순서는 셰이더의 번호다. 성직자는 공격하지 않는다. */
+export const FLING_KINDS = ['slice', 'shock', 'char', 'swept', 'paw'] as const;
 export type FlingKind = typeof FLING_KINDS[number];
-export const flingKind = (by: ShotClass | 'defense'): FlingKind =>
-  by === 'sword' ? 'slice' : by === 'archer' ? 'shock' : by === 'union' ? 'swept' : 'char';
+export const flingKind = (by: ShotClass | 'defense' | 'cat'): FlingKind =>
+  by === 'cat' ? 'paw' : by === 'sword' ? 'slice' : by === 'archer' ? 'shock' : by === 'union' ? 'swept' : 'char';
 
 /** 이보다 빠르게 움직이는 초점은 기술을 쫓는 카메라다(m/s). 마당을 걷는 용사에게는 몸이 실려 가지 않는다. */
 export const RIDE_SPEED = 25;
@@ -28,6 +28,7 @@ export const FLING: Record<FlingKind, Style> = {
   slice: { freeze: .06, up: [7, 9.5], out: [2.4, 5.5], push: [3.2, 5], spin: 1.15, drag: 1.5, fall: 1, life: .95 },
   shock: { freeze: .11, up: [5.6, 7.5], out: [1.6, 3.6], push: [5, 10], spin: 1.5, drag: 1.05, fall: .9, life: .95 },
   char: { freeze: .04, up: [8.5, 14], out: [3, 7], push: [1.5, 3], spin: 1.7, drag: 1.7, fall: 1, life: 1.1 },
+  paw: { freeze: .16, up: [9, 13], out: [5, 11], push: [4, 9], spin: .9, drag: .9, fall: .55, life: 1.15 },
   swept: { freeze: .03, up: [9, 14], out: [6, 12], push: [6, 12], spin: 2.1, drag: 1.1, fall: .85, life: 1 },
 };
 
@@ -95,7 +96,7 @@ export function launchFling(o: FlingInit): Fling[] {
     yaw: o.yaw, ax: -ax / len, ay: wobble / len, az: -az / len, angle: 0,
     spin: s.spin * Math.PI * 2 * (.75 + .5 * r2) * (heavy ? .42 : mass) * spinSign,
     t: 0, life: s.life * (heavy ? 1.55 : o.riding ? .85 : 1), freeze: s.freeze * (heavy ? 2.4 : 1), drag: s.drag, fall: s.fall * lift,
-    height: o.height, swell: heavy || o.kind === 'swept' ? 1 : o.pass ? 1.2 + .3 * z : o.riding ? (1.2 + .3 * z) * (.6 + .4 * lift) : (1.04 + .12 * z) * Math.max(1, .45 + .32 * lift), zeal: z, seed: o.seed,
+    height: o.height, swell: heavy || o.kind === 'swept' || o.kind === 'paw' ? 1 : o.pass ? 1.2 + .3 * z : o.riding ? (1.2 + .3 * z) * (.6 + .4 * lift) : (1.04 + .12 * z) * Math.max(1, .45 + .32 * lift), zeal: z, seed: o.seed,
     half: 0, cut: (r1 < .5 ? -1 : 1) * (.3 + .55 * r2), bounces: 0, squash: 0, heavy, riding: !!o.riding,
   };
   if (o.pass) {
@@ -124,7 +125,7 @@ export function stepFling(f: Fling, dt: number, dx = 0, dy = 0): number {
     const ride = step > 0 ? Math.max(Math.exp(-t * f.drag), 1 - lag / step) : 0;
     f.x += dx * ride; f.y += dy * ride;
   }
-  f.squash *= Math.exp(-dt * 13);
+  f.squash = f.kind === 'paw' ? 1 : f.squash * Math.exp(-dt * 13);
   if (f.pass) return 0;
   if (loose <= 0) return 0;
   const step = Math.min(dt, loose), slow = Math.exp(-step * .8);

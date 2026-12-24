@@ -66,6 +66,8 @@ export function applyRunResult(
 ): { bestBonus: number; newBest: boolean; regions: string[]; regionBonus: number } {
   const b = data.balance;
   p.runs += 1;
+  // 고양이가 달린 판은 골드만 번다. 기록, 구역, 결계, 볼거리는 영웅의 몫이다
+  if (r.dash) { p.gold += r.gold; return { bestBonus: 0, newBest: false, regions: [], regionBonus: 0 }; }
   if (r.gold > (p.bestRunGold ?? 0)) p.bestRunGold = r.gold;
   let bestBonus = 0;
   const distance = Math.min(r.distance, b.roadLength);

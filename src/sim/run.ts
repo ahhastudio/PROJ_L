@@ -5,6 +5,7 @@ import { azureReach, createProjectile, HUMAN_WARD, killMonster, shotLife, stepPr
 import { WONDER_PREFIX, peacefulAt, isSpecial, toLocal, toWorld } from './field';
 import { sizedUnion, unionReach } from './union-moves';
 import { findUnion } from './unions';
+import { CatRunner, CAT_HOP_POUNCE, CAT_POUNCE, CAT_WIDTH } from './cat-dash';
 import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, RunResult, ShotClass, SimEvent, UnionSpec, WardHold, WonderId } from './types';
 
 // 첫 구간을 읽은 뒤에도 더 큰 종류가 이어서 들어올 수 있다.
@@ -81,6 +82,8 @@ export class RunSim {
   /** 용과, 이 판이 시작할 때의 체력(날아오는 용은 이미 다쳐 있을 수 있다) */
   readonly dragon: Monster | undefined;
   private dragonHp: number = 0;
+  /** 기술 대신 달리는 집고양이 */
+  readonly cat: CatRunner | undefined;
 
   constructor(
     private readonly data: GameData,
@@ -98,7 +101,8 @@ export class RunSim {
     this.dragon = monsters.find((m) => m.key === `${WONDER_PREFIX}dragon`);
     this.dragonHp = this.dragon?.hp ?? 0;
     this.braceDragon();
-    this.flying = [this.union ? 'union' : stats.main];
+    this.cat = launch.dash && new CatRunner(launch.dash, launch, data);
+    this.flying = this.cat ? [] : [this.union ? 'union' : stats.main];
     let maxRadius = fieldBody(data);
     // 인간 성은 몸보다 결계가 먼저 닿는다
     for (const m of monsters) maxRadius = Math.max(maxRadius, m.type === 'humanCastle' ? HUMAN_WARD.radius : m.radius);
@@ -113,7 +117,6 @@ export class RunSim {
    * 닿고, 폭발은 그 몬스터 위치에서 반지름 + 몬스터 반지름까지만 퍼지므로 이 범위 밖은 규칙상 그대로다.
    */
   private window(dt: number): Monster[] {
-    const ms = this.ordered;
     let lo = Infinity;
     let hi = -Infinity;
     for (const p of this.projectiles) {
@@ -124,6 +127,12 @@ export class RunSim {
     if (this.launched < this.flying.length || this.relics.waitingEcho) lo = Math.min(lo, 0);   // 아직 발사 전인 기술은 집에서 출발
     lo -= this.margin;
     hi += this.stats.flightSpeed * (this.union?.move?.speed ?? 1) * dt + this.margin;
+    return this.between(lo, hi);
+  }
+
+  /** d가 lo..hi인 살아 있는 몬스터. 아직 안 불러온 들판이면 이어 붙인다. */
+  private between(lo: number, hi: number): Monster[] {
+    const ms = this.ordered;
     if (this.more && hi > this.loaded && this.loaded < this.data.balance.roadLength + this.data.balance.yardRadius) {
       const end = Math.max(hi, this.loaded + 180);
       const next = this.more(this.loaded, end);
@@ -183,7 +192,7 @@ export class RunSim {
   }
 
   /** 보이는 일반 몬스터를 한꺼번에 쓰러뜨린다. 발사선 밖의 개체는 이 판의 번호를 새로 받는다. */
-  private crush(targets: readonly Monster[], cls: ClassId, out: SimEvent[]): Monster[] {
+  private crush(targets: readonly Monster[], cls: ClassId | 'cat', out: SimEvent[]): Monster[] {
     const victims: Monster[] = [], added: Monster[] = [];
     for (const m of targets) {
       if (!m.alive || m.queued || isSpecial(m) || m.type === 'portal' || m.type === 'chest' || m.type === 'miniboss') continue;
@@ -205,9 +214,29 @@ export class RunSim {
     return victims;
   }
 
+  /** 고양이가 한 간격 달린다. 지나간 길의 무리를 밟고, 멈춘 자리에서는 둥글게 덮친다. */
+  private stepCat(cat: CatRunner, dt: number, out: SimEvent[]): SimEvent[] {
+    const from = cat.d;
+    cat.step(dt, this.steer);
+    const near = this.between(from - CAT_POUNCE - this.margin, cat.d + CAT_POUNCE + this.margin);
+    // 폴짝 뛸 때는 내려앉은 자리만 밟는다
+    const under = near.filter(m => {
+      const dx = Math.abs(m.x - cat.x), ahead = m.d - cat.d;
+      if (cat.done && Math.hypot(ahead, dx) <= (cat.hop ? CAT_HOP_POUNCE : CAT_POUNCE) + m.radius) return true;
+      return !cat.hop && ahead <= 0 && m.d > from && dx <= CAT_WIDTH + m.radius;
+    });
+    this.crush(under, 'cat', out);
+    for (const e of out) if (e.type === 'kill') { this.kills++; this.gold += e.gold; }
+    this.maxD = Math.max(this.maxD, cat.d);
+    this.time += dt;
+    if (cat.done) { this.finished = true; out.push({ type: 'finished' }); }
+    return out;
+  }
+
   step(dt: number, visible?: () => readonly Monster[]): SimEvent[] {
     const out: SimEvent[] = [];
     if (this.finished) return out;
+    if (this.cat) return this.stepCat(this.cat, dt, out);
     const b = this.data.balance;
 
     this.relics.tick(dt, this.projectiles, this.stats, out);
@@ -313,6 +342,7 @@ export class RunSim {
 
   /** 날아가는 기술의 남은 힘 1..0(아직 쏘기 전이면 1). */
   life(): number {
+    if (this.cat) return 1 - this.cat.share;
     let p: Projectile | undefined;
     for (const candidate of this.projectiles) if (candidate.alive && (!p || candidate.d > p.d)) p = candidate;
     if (!p && this.projectiles.length) return 0;
@@ -326,6 +356,7 @@ export class RunSim {
     }
     const castle = this.monsters.find((m) => m.type === 'humanCastle');
     return {
+      dash: this.cat && true,
       distance: this.maxD,
       // 하늘로 쏜 공격은 땅의 기록과 구역에 넣지 않는다
       bearing: this.launch.sky ? undefined : this.launch.bearing, peaceful: peacefulAt(this.launch.bearing, this.data) || !!this.launch.sky || undefined, kills: this.kills, gold: this.gold, specialGold: this.specialGold,

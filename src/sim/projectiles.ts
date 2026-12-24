@@ -122,7 +122,7 @@ export function bite(m: Monster, damage: number): number {
   return Math.max(0, Math.min(damage, m.hp - m.floor));
 }
 
-export function killMonster(m: Monster, by: Attacker | 'defense', stats: PartyStats, out: SimEvent[]): void {
+export function killMonster(m: Monster, by: Attacker | 'defense' | 'cat', stats: PartyStats, out: SimEvent[]): void {
   if (m.worldId !== undefined && m.population && !m.population.kill(m.worldId)) return;
   m.hp = 0;
   m.alive = false;

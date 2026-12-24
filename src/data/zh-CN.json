@@ -840,5 +840,8 @@
   "RAID INCOMING!": "敌人来袭！",
   "CLEANING UP": "清理中",
   "Next raid": "下一次袭击",
-  "A giant cat followed you home! Full-charge shots make it chase.": "一只巨猫跟你回家了！蓄满力攻击，它就会去追。"
+  "A giant cat followed you home! Full-charge shots make it chase.": "一只巨猫跟你回家了！蓄满力攻击，它就会去追。",
+  "Cat": "猫",
+  "Your cat is ready! Hold to wiggle, release to run.": "猫准备好了！按住扭屁股，松开就冲出去。",
+  "Your cat will not go near that. Leave it to the heroes!": "猫不肯靠近那里。还是交给英雄们吧！"
 }

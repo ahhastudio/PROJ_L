@@ -50,7 +50,7 @@ function greatsword(): THREE.Mesh {
 }
 
 /** 발을 디딘 자리에서 피어오르는 먼지 */
-class Dust {
+export class Dust {
   readonly mesh = makeSmoke(48, [0xfff4e0, 0xf0dcc4, 0xe2cbb8]);
   private readonly puffs = Array.from({ length: 48 }, () => ({ t: 9, life: 1, x: 0, z: 0, a: 0, size: 0, rise: 0 }));
   private next = 0;

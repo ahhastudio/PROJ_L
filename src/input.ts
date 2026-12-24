@@ -106,7 +106,7 @@ const MOVE_KEYS: Record<string, [number, number]> = {
   KeyW: [0, 1], KeyS: [0, -1], KeyA: [-1, 0], KeyD: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1],
 };
 const TURN_KEYS: Record<string, number> = { ArrowLeft: -1, KeyQ: -1, ArrowRight: 1, KeyE: 1 };
-const SLOT_KEYS: Record<string, number> = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3 };
+const SLOT_KEYS: Record<string, number> = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4 };
 
 /** 눌린 키(KeyboardEvent.code) → 이동(길이 1 이하)과 회전 방향(-1..1). */
 export function keyAxes(held: ReadonlySet<string>): { moveX: number; moveY: number; turn: number } {

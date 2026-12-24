@@ -59,7 +59,7 @@ import { formationCenter } from './formation';
 import { mapClickAction } from './ui/map-aim';
 import { Population, type WorldPoint } from './sim/population';
 import { ARRIVAL_RANGE, YardVisitors } from './sim/yard-visitors';
-import { WONDER_PREFIX, corridorMonsters, normBearing, toWorld } from './sim/field';
+import { WONDER_PREFIX, corridorMonsters, normBearing, toLocal, toWorld } from './sim/field';
 import { TrailReveal } from './trail-reveal';
 import { timeScale } from './sim/pacing';
 import { REGIONS, playerLevel, regionName } from './sim/regions';
@@ -90,7 +90,7 @@ import { CLASS_ORDER, ITEM_ORDER, type ClassId, type DragonFlight, type Placeabl
 import { LaunchBeat, TRIO_FINISH, beatSeconds, breaking, cutActProgress, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { bearingDelta, boostText, CLASS_LABEL, Hud } from './ui/hud';
 import { WorldMap } from './ui/world-map';
-import { loadFog, type Fog } from './sim/fog';
+import { SHOT_REVEAL, loadFog, type Fog } from './sim/fog';
 import { CoinLayer } from './ui/coin-flow';
 import { formatDistance, formatNumber } from './ui/format';
 import { ResultPanel } from './ui/result';
@@ -102,6 +102,8 @@ import { applyRelicCooldown, launchBoost, ownedRelics, relicFrom } from './sim/r
 import { YardCat } from './render/yard-cat';
 import { GiantCat, POUNCE_SECONDS, WAKE_SECONDS } from './render/giant-cat';
 import { catChases } from './sim/giant-cat';
+import { CAT_WIDTH, catBarred, catReach } from './sim/cat-dash';
+import { CatDashView, DASH_REST, HOP_REST } from './render/cat-dash';
 import { CAT_SKINS, catCollection, equipCat, unlockedCat, welcomeCat, type CatSkin } from './sim/cat-skins';
 import { HouseStyles } from './ui/house-styles';
 import { Codex, codexUnseen, syncJournal } from './ui/codex';
@@ -163,6 +165,10 @@ const STEER_MOUSE = 7;
 const STEER_RATE = 9;
 /** 꺾는 쪽으로 카메라가 도는 각(라디안). */
 const STEER_CAMERA = 0.16;
+/** 고양이가 마당을 벗어나 카메라가 따라나서는 때(초)와, 그 뒤를 보는 거리를 정하는 빠르기(m/s, chase.ts) */
+const CAT_LEAVES = .45, CAT_VIEW = 900;
+/** 고양이의 온몸이 들어오게 담을 폭(m) */
+const CAT_SPAN = 48;
 /** 볼거리 연출(초). 되풀이되는 세계수는 짧게 */
 const SCENE_SECONDS = 2.8;
 const TREE_SECONDS = 1.8;
@@ -385,6 +391,10 @@ export class Game {
   private readonly codex: Codex;
   private readonly yardCat: YardCat;
   private readonly giantCat: GiantCat;
+  private readonly catDash: CatDashView;
+  /** 다음 발사는 고양이가 달린다 */
+  private catPicked = false;
+  private catTold = false;
   /** 거인의 고양이가 방금 깨어났거나(마당에 처음 온다) 다 놀았다(대검을 가져온다). 쫓아간 방위에서 돌아온다. */
   private catNews: 'woke' | 'gift' | null = null;
   private catFrom?: number;
@@ -586,6 +596,9 @@ export class Game {
     this.stage = new Stage(canvas);
     this.yardCat = new YardCat(this.stage.origin);
     this.giantCat = this.makeGiantCat();
+    this.catDash = new CatDashView(this.stage.origin);
+    this.catDash.onVoice = kind => this.audio.play(kind === 'meow' ? 'catMeow' : 'catPounce', kind === 'meow' ? .7 : .5);
+    this.catDash.onLand = force => { this.rig.shake(.12 + .5 * force * force); this.audio.play('stone', .16 + .36 * force, .6); };
     this.world = new World(this.stage, this.data);
     void this.world.setHouseSkin(this.options.houseSkin);
     this.world.setRelics(ownedRelics(this.progress, this.data).map(r => r.id));
@@ -928,10 +941,11 @@ export class Game {
     if (mode === 'yard') this.yardFrame(s, dt);
     else if (mode === 'run') this.runFrame(s, dt);
     else if (mode === 'raid') this.raidFrame(s, dt);
-    else if (mode === 'result') { if (this.cinema.struck) this.cinema.impact(dt); else this.followLead(dt); this.spectacle.idle(dt); }
+    else if (mode === 'result') { if (this.run?.sim.cat) this.catFrame(this.run, dt); else if (this.cinema.struck) this.cinema.impact(dt); else this.followLead(dt); this.spectacle.idle(dt); }
     if (this.finale || this.houseStyles.isOpen) return;
     this.giantCatFrame(s, dt);
-    if (this.yardCat.update(this.progress, this.flow.mode === 'yard' && !this.giantCat.giving && this.catNews !== 'gift', dt, this.viewBearing, this.x, this.y) && welcomeCat(this.progress)) {
+    // 달리는 동안 몸은 catDash가 움직인다
+    if (!this.run?.sim.cat && this.yardCat.update(this.progress, this.flow.mode === 'yard' && !this.giantCat.giving && this.catNews !== 'gift', dt, this.viewBearing, this.x, this.y, this.catReady ? this.flow.charging ? Math.max(.001, this.charge) : 0 : undefined) && welcomeCat(this.progress)) {
       this.save();
       this.audio.play('tap', .45);
       this.hud.toast(tr('A cat moved in! Visit your front door to see cat styles.'), 5);
@@ -1022,6 +1036,7 @@ export class Game {
       }
     }
     hud.goldRate = this.goldRate.rates();
+    if (this.progress.cat && this.flow.mode !== 'raid') hud.cat = { picked: this.catReady, skin: this.progress.cat.skin };
     this.hud.update(hud);
     // Wait for visible portraits. Story panels and the projectile camera hide them.
     if (this.resetSlots.size && hud.phase === 'yard' && !this.resultPanel.isOpen
@@ -1234,6 +1249,7 @@ export class Game {
     }
     // 잠결 조준: 자동 발사만 무리 쪽으로 돌린다. 지도로 고른 대상을 쫓는 중이면 손대지 않는다.
     if (shot?.auto && this.stats.autoAim && !this.tracked && !this.trackedSpot) shot.bearing = this.visitors.aimFor(this.x, this.y, shot.bearing) ?? shot.bearing;
+    if (shot && !shot.auto && this.catReady) { this.startCatRun(shot.bearing, shot.chargeRatio); return; }
     // 덜 모은 공격이 이미 꽉 차게 날고 있으면 막 누른 한 번은 쏘지 않는다(연타가 멀리 따라가는 큰 공격으로 바뀌지 않게)
     // 성직자 혼자 쏘면 몬스터가 아니라 동료를 축복한다(합동기는 그대로 날아간다)
     const blessing = !!shot && this.stats.main === 'priest' && !this.pick.joined.length;
@@ -1255,10 +1271,12 @@ export class Game {
       }
     }
     this.charge = this.flow.chargeRatio(tune);
-    this.zoom = chargeZoom(this.charge);
+    // 고양이가 씰룩이는 동안 용사는 구경한다
+    const cat = this.catReady;
+    this.zoom = cat ? 0 : chargeZoom(this.charge);
     this.viewBearing = this.flow.viewBearing(this.aim, tune);
     const joined = this.pick.joined;
-    this.party.setCharge(this.charge, joined.length > 0 ? [this.stats.main, ...joined] : []);
+    this.party.setCharge(cat ? 0 : this.charge, joined.length > 0 ? [this.stats.main, ...joined] : []);
     this.party.setGather(joined);
     const n = joined.length + 1, aspect = this.stage.camera.aspect, frame = this.data.balance.camera;
     // 좁은 화면에서는 모두 들어올 만큼 더 물러난다
@@ -1268,7 +1286,7 @@ export class Game {
     // 화면 효과가 비워 둘 파티 자리: 카메라가 지난 프레임에 실제로 쓴 구도(확대·마당 둘레에 따라 옮겨 간다)
     this.spectacle.setHeroAnchor(this.rig.frameResult.anchorX, this.rig.frameResult.anchorY);
     this.rig.setYard(this.x, this.y, this.viewBearing, this.zoom, this.pitch);
-    this.spectacle.yard(dt, this.charge, this.flow.charging);
+    this.spectacle.yard(dt, cat ? 0 : this.charge, !cat && this.flow.charging);
   }
 
   private get unionLeader(): ClassId | null {
@@ -1278,7 +1296,10 @@ export class Game {
   /** 직업 칸(숫자키·초상화): 한 번 누르면 그 동료가 다음 발사에 합류하고(다시 누르면 빠진다), 마당에서 빠르게 두 번 누르면 주인공이 된다. */
   private slotFrame(s: InputState): void {
     for (const slot of s.slots) {
+      if (slot === CLASS_ORDER.length) { this.pickCat(); continue; }
       const cls = CLASS_ORDER[slot];
+      // 영웅을 누르면 고양이는 다시 쉰다. 주인공을 눌렀으면 그것으로 끝이다
+      if (this.catPicked) { this.catPicked = false; if (cls === this.stats.main) { this.audio.play('tap', .4); continue; } }
       this.fresh.delete(cls);
       const double = this.flow.mode === 'yard' && this.doubleTap.press(slot, performance.now() / 1000) === 'double';
       if (double && this.changeMain(cls)) {
@@ -1289,6 +1310,22 @@ export class Game {
       if (result === 'joined') this.audio.play('join', .48, 1 + .09 * this.pick.joined.length);
       else this.audio.play(result === 'left' ? 'leave' : result === 'self' ? 'tap' : 'denied', .4);
     }
+  }
+
+  /** 다음에 달릴 식구로 고양이를 골랐다 */
+  private get catReady(): boolean { return this.catPicked && !!this.progress.cat && this.flow.mode === 'yard'; }
+
+  /** 고양이 칸(숫자키 5·초상화): 고르거나 물린다. 합동기 동료는 돌려보낸다. */
+  private pickCat(): void {
+    if (this.flow.mode !== 'yard' || !this.progress.cat || !this.yardCat.body || this.flow.charging) { if (this.progress.cat) this.audio.play('denied', .4); return; }
+    this.catPicked = !this.catPicked;
+    if (!this.catPicked) { this.audio.play('leave', .4); return; }
+    this.pick.clear();
+    this.clearLock();
+    this.audio.play('catMeow', .5);
+    if (this.catTold) return;
+    this.catTold = true;
+    this.hud.toast('Your cat is ready! Hold to wiggle, release to run.', 4);
   }
 
   /** 마당에 있는 동안 동료들이 알아서 쏘아 골드를 번다. 날아가는 기술은 보여 주기만 한다. */
@@ -1564,7 +1601,7 @@ export class Game {
     // 쓰러지는 중인 용을 또 맞히지 않는다
     if (this.dragonDown) { progress.wondersDone = [...progress.wondersDone, 'dragon']; delete progress.dragon; }
     const reach = 220;
-    const half = shotCorridorHalf(this.data, stats, members);
+    const half = Math.max(shotCorridorHalf(this.data, stats, members), launch.dash ? this.data.balance.steer.limit + CAT_WIDTH + 12 : 0);
     const load = (from: number, until: number) => {
       const ms = corridorMonsters(this.fieldSeed(), launch.ox, launch.oy,
         launch.bearing, this.data, progress, from === 0 ? this.visitors.targets() : [], this.population, from, until, half);
@@ -1855,6 +1892,90 @@ export class Game {
     };
   }
 
+  // ---------- 고양이 달리기 ----------
+
+  /** 고양이를 겨눈 쪽으로 내보낸다. 덜 모았으면 앞마당을 한 번 덮치고 온다. */
+  private startCatRun(bearing: number, chargeRatio: number): void {
+    const p = this.progress;
+    if (!this.flow.launch()) return;
+    this.party.setAsleep(null);
+    this.clearCompanionShots();
+    this.stats = this.partyStats(p);
+    const from = toLocal(this.yardCat.spot.wx, this.yardCat.spot.wy, this.x, this.y, bearing), hop = chargeRatio < 1;
+    const launch: Launch = {
+      ox: this.x, oy: this.y, bearing, chargeRatio: Math.min(1, chargeRatio), pitch: 0,
+      dash: { d: from.d, x: from.x, reach: catReach(p, chargeRatio, this.data), hop: hop || undefined },
+    };
+    const sim = this.worldRun(launch, this.stats, [], p.landmarksDone);
+    sim.onMore = ms => this.view.extendRun(ms);
+    this.view.setRun(sim.monsters);
+    this.world.wonders.rest(p.wondersDone, !!p.dragon);
+    this.reactions.clear();
+    this.stepper.reset();
+    this.steer = this.steerPush = 0;
+    this.charge = this.zoom = 0;
+    this.viewBearing = bearing;
+    this.party.setCharge(0);
+    this.endSolo();
+    this.effects.clearFinish();
+    this.effects.setBeasts([], false, undefined, undefined);
+    this.beastFlight.start(0, false);
+    this.cinema.reset();
+    this.beat.cancel();
+    this.stowGate.reset();
+    this.input.setTouchButtons({ fire: false, tree: false });
+    this.catDash.begin(this.yardCat.body);
+    const { wx, wy } = this.yardCat.spot;
+    this.run = {
+      sim, launch, gate: 0, stats: this.stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
+      leadWx: wx, leadWy: wy, leadH: this.data.balance.shot.launchHeight, landmarks: [], wonders: [],
+    };
+  }
+
+  private catRunFrame(s: InputState, dt: number, r: RunState): void {
+    const { sim } = r, cat = sim.cat!, skip = s.firePressed || this.cutTap;
+    this.cutTap = false;
+    this.spectacle.runDt(dt);
+    this.visitors.stepEscapes(dt);
+    r.realElapsed += dt;
+    r.flown += dt;
+    // 빠를수록 기술과 같은 만큼 완만하게 휜다
+    r.scale = Math.max(1, r.speed / r.stats.flightSpeed);
+    if (!cat.hop) this.steerFrame(s, dt, r);
+    const last = cat.at;
+    for (let n = this.stepper.advance(dt, 1); n > 0 && !sim.finished; n--) {
+      for (const e of sim.step(this.stepper.step)) this.onSimEvent(r, e);
+    }
+    this.effects.sync([]);
+    this.view.followShots([]);
+    const now = cat.at;
+    if (this.fog.revealSegment(last.wx, last.wy, now.wx, now.wy, SHOT_REVEAL)) this.progress.fog = this.fog.encode();
+    this.catFrame(r, dt);
+    if (!sim.finished) return;
+    if (!r.linger && !cat.hop && catBarred(now.wx + 60 * Math.sin(r.launch.bearing), now.wy + 60 * Math.cos(r.launch.bearing), this.data)) {
+      this.hud.toast('Your cat will not go near that. Leave it to the heroes!', 3.5);
+    }
+    r.linger += dt;
+    const rest = cat.hop ? HOP_REST : DASH_REST + FADE_OUT;
+    if (!cat.hop) {
+      if (skip && r.linger > .5) r.linger = Math.max(r.linger, rest - FADE_OUT);
+      if (r.linger >= rest - FADE_OUT) this.blackout.close();
+    }
+    if (r.linger >= rest) this.endRun();
+  }
+
+  /** 고양이의 몸과 그 뒤를 쫓는 카메라. 폴짝 뛸 때는 마당에서 본다. */
+  private catFrame(r: RunState, dt: number): void {
+    const cat = r.sim.cat!, { ox, oy, bearing } = r.launch;
+    // 규칙 간격 사이를 이어 그려 빠르게 달려도 떨리지 않는다
+    const at = toWorld(cat.d + (cat.done ? 0 : (cat.d - cat.was) * this.stepper.alpha), cat.x, ox, oy, bearing);
+    r.leadWx = at.wx; r.leadWy = at.wy;
+    r.speed = cat.done ? r.speed : (cat.d - cat.was) / this.stepper.step;
+    this.catDash.update(dt, cat, at.wx, at.wy, bearing);
+    if (cat.hop || cat.t < CAT_LEAVES) this.rig.setYard(ox, oy, bearing, 0, this.pitch);
+    else this.rig.follow(at.wx, at.wy, bearing + this.steer * STEER_CAMERA, dt, r.leadH, CAT_VIEW, false, CAT_SPAN);
+  }
+
   /** 신수 카메라: 기술과 함께 움직이며 측면을 거쳐 발사 사선에 멈춘다. */
   private beastCamera(r: RunState, seconds: number, beasts: readonly ClassId[], h: number): void {
     const lead = r.sim.projectiles.find((p) => p.union && p.alive);
@@ -1904,6 +2025,7 @@ export class Game {
   private runFrame(s: InputState, dt: number): void {
     const r = this.run!;
     const sim = r.sim;
+    if (sim.cat) { this.catRunFrame(s, dt, r); return; }
     // 미완충 합동기는 컷인과 발사 동작까지 보여 준다. 연타로 세 자리가 다 찬 경우도
     // 마당에 머물며, 자리가 나면 추적 없이 남은 공격을 넘긴다.
     const follow = r.launch.chargeRatio >= 1;
@@ -2644,6 +2766,7 @@ export class Game {
     if (!this.flow.closeResult(next)) return;
     this.run = null;
     this.raid = null;
+    this.catDash.end();
     this.input.setFreeCursor(false);
     this.beat.cancel();
     this.enterYardField();
@@ -3688,7 +3811,7 @@ export class Game {
     if (this.worldMap.isOpen || (e.target instanceof Element && e.target.closest('.hud-map, .hud-mapbtn'))) return;
     if (this.unlocks?.playing) this.unlocks.skip = true;
     if (this.finale && !this.resultPanel.isOpen) this.finale.skip = true;
-    if (this.flow.mode === 'run' && (this.spectacle.cutting || this.beastFlight.skippable || this.cinema.struck)) this.cutTap = true;
+    if (this.flow.mode === 'run' && (this.spectacle.cutting || this.beastFlight.skippable || this.cinema.struck || this.run?.sim.cat)) this.cutTap = true;
   };
 
   private drawMap(): void {
