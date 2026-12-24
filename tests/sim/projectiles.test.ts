@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createProjectile, shotLife, spentAt, stepProjectile } from '../../src/sim/projectiles';
+import { createProjectile, shotLife, stepProjectile } from '../../src/sim/projectiles';
 import type { ClassId, Monster, PartyStats, SimEvent } from '../../src/sim/types';
 import { NO_BONUS_B } from '../helpers/no-full-bonus';
 
@@ -32,18 +32,6 @@ function fire(cls: 'sword' | 'archer', ms: Monster[], stats: PartyStats, ratio =
   return { p, out };
 }
 const withPriest = (s: PartyStats): PartyStats => ({ ...s, active: ['sword', 'priest'] as ClassId[] });
-
-describe('마당에서 보이는 공격의 끝', () => {
-  it('힘이 다하면 멈춘 자리를, 아직 나는 중이면 null을 준다', () => {
-    const wall = mk(20, 1e9), { p } = fire('sword', [wall], mkStats());
-    expect(p.alive).toBe(false);
-    expect(spentAt([p])).toBe(20);
-    const { p: flying } = fire('sword', [], mkStats({ flightSpeed: 50 }));
-    expect(spentAt([flying])).toBeNull();
-    expect(spentAt([p, flying])).toBeNull();
-    expect(spentAt([])).toBeNull();
-  });
-});
 
 describe('sword wave and arrow', () => {
   it('kills three hp-10 monsters with power 30', () => {

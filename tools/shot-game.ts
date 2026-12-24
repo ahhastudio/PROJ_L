@@ -1563,37 +1563,40 @@ const gameBonesDoze: Scenario = async (ctx) => {
   }
 };
 
-// 짧게 쏜 공격은 힘이 다한 자리에서 그림도 함께 사라진다. OLD=1이면 이어 주지 않은 예전 모습
+// 짧게 쏜 공격은 실제로 날고 있는 자리에 그려지고, 끝나면 함께 사라진다. 땅으로 셋, 하늘로 하나, 용에게 하나
 const gameTap: Scenario = async (ctx) => {
-  const { page } = ctx, { pass, shoot, open, fire } = stepped(ctx, 'tap');
-  for (const main of ['sword', 'archer', 'mage'] as const) {
-    await open({ levels: { sword_root: 1, archer_unlock: 1, mage_unlock: 1 }, bestDistance: 60, autoFireOff: true });
-    await page.evaluate(m => {
+  const { page } = ctx, { pass, shoot, open, aim, fire } = stepped(ctx, 'tap');
+  for (const [name, main] of [['sword', 'sword'], ['archer', 'archer'], ['mage', 'mage'], ['sky', 'archer'], ['dragon', 'archer']] as const) {
+    if (process.env.ONLY && !process.env.ONLY.split(',').includes(name)) continue;
+    const ground = name !== 'sky' && name !== 'dragon', dragon = name === 'dragon' ? { t: 14, hp: 1 } : undefined;
+    await open({ levels: { sword_root: 1, archer_unlock: 1, mage_unlock: 1 }, bestDistance: dragon ? 4000 : 60, autoFireOff: true, dragon });
+    await page.evaluate(([m, weak, d]) => {
       const g = window.__game as any, full = g.partyStats.bind(g);
       g.debugMain(m); g.debugPitch(0);
+      if (d) g.debugProgress({ dragon: d });
       // 몇 마리 못 가서 힘이 다하는 약한 공격
-      g.partyStats = (p: any) => { const t = full(p); return { ...t, [m]: { ...t[m], power: t[m].power * (m === 'mage' ? .01 : .05) } }; };
-    }, main);
+      if (weak) g.partyStats = (p: any) => { const t = full(p); return { ...t, [m as string]: { ...t[m as string], power: t[m as string].power * (m === 'mage' ? .01 : .05) } }; };
+    }, [main, ground, dragon] as const);
     await pass(.5);
+    if (name === 'sky') { await page.evaluate(() => window.__game!.debugPitch(.5)); await pass(.4, .1); }
+    if (dragon) await aim('(() => { const { at } = g.world.wonders.dragon; return { wx: at.x, wy: -at.z, h: at.y }; })()');
     await fire(.3);
-    let seen = 0;
-    for (let i = 0; i < 80; i++) {
-      const d = await page.evaluate(old => {
-        const g = window.__game as any, c = g.companionShots.find((p: any) => p.source || p.was);
-        if (!c) return null;
-        g.tapSim = c.was ??= c.source;
-        if (old) delete c.source;
-        return c.d as number;
-      }, !!process.env.OLD);
-      if (d === null && seen) break;
-      if (d !== null) { if (d > 25 && seen <= 25) await shoot(`${main}1fly`); if (d > 90 && seen <= 90) await shoot(`${main}2far`); seen = d; }
+    let gap = 0, seen = 0, drawn = 0, ghost = 0;
+    for (let i = 0; i < 1500; i++) {
+      const s = await page.evaluate(() => {
+        const g = window.__game as any, x = g.stowed.find((y: any) => y.run.fromYard);
+        if (!x) return null;
+        const p = x.run.sim.projectiles[0], c = p && g.companionShots.find((q: any) => q.id === g.companionIds.get(x.run.sim)?.get(p.id));
+        return { live: !!p?.alive, over: x.run.sim.finished, d: p?.d ?? 0, at: c ? c.d as number : null };
+      });
+      if (!s || s.over) { if (s?.at != null) ghost++; if (s) seen = s.d; break; }
+      if (s.at !== null) { if (!s.live) ghost++; gap = Math.max(gap, Math.abs(s.at - s.d)); if (s.at > 25 && drawn <= 25) await shoot(`${name}1fly`); if (s.at > 100 && drawn <= 100) await shoot(`${name}2far`); drawn = s.at; }
       await pass(.02, .02);
     }
-    await pass(.05);
-    await shoot(`${main}3gone`);
-    for (let i = 0; i < 100 && !await page.evaluate('window.__game.tapSim.finished'); i++) await pass(.1);
-    const end = await page.evaluate(() => Math.max(...(window.__game as any).tapSim.projectiles.map((p: any) => p.d))) as number;
-    check(ctx, seen > 0 && end < 100 && seen <= end + 5, `${main}: 실제 공격은 ${end.toFixed(0)}m에서 끝, 그림은 ${seen.toFixed(0)}m까지`);
+    await pass(.04, .02);
+    await shoot(`${name}3gone`);
+    check(ctx, drawn > 0 && gap < 1.5 && !ghost, `${name}: 공격은 ${seen.toFixed(0)}m에서 끝, 이펙트는 ${drawn.toFixed(0)}m까지, 어긋남 ${gap.toFixed(2)}m`);
+    if (dragon) { await pass(1.5); check(ctx, await page.evaluate('window.__game.progress.dragon.hp < 1') as boolean, '짧은 화살이 용에게 닿았다'); }
   }
 };
 
