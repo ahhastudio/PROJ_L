@@ -6,7 +6,7 @@ import { ILLUSTRATED } from './art-direction';
 // 카메라가 몸통 안에 들어가면 아예 숨긴다. 판정은 src/yard-occlusion.ts(이력이 있어 가장자리에서 깜빡이지 않는다).
 import * as THREE from 'three';
 import type { GameData } from '../sim/types';
-import { OcclusionTrack, approachAlpha, type Point3 } from '../yard-occlusion';
+import { OcclusionTrack, type Occluder, approachAlpha, type Point3 } from '../yard-occlusion';
 import { garden, house, type PropKind, type PropModel } from './models';
 import type { Stage } from './scene';
 import { RelicPile } from './relic-pile';
@@ -318,11 +318,11 @@ export class Yard {
     if (box.isEmpty() || box.max.y - box.min.y < MIN_OCCLUDER_HEIGHT) return;
     const o = stage.origin.position;
     const cx = (box.min.x + box.max.x) / 2 - o.x, cz = (box.min.z + box.max.z) / 2 - o.z;
-    const radius = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2 * PROP_RADIUS_SHARE;
-    this.addFader(obj, { x: cx, y: -cz, radius, height: box.max.y - o.y });
+    const w = box.max.x - box.min.x, d = box.max.z - box.min.z;
+    this.addFader(obj, { x: cx, y: -cz, radius: Math.max(w, d) / 2 * PROP_RADIUS_SHARE, height: box.max.y - o.y, reach: Math.hypot(w, d) / 2 + .2 });
   }
 
-  private addFader(root: THREE.Object3D, occ: { x: number; y: number; radius: number; height: number }): void {
+  private addFader(root: THREE.Object3D, occ: Occluder): void {
     this.faders.push({ root, parts: fadablesOf(root), track: new OcclusionTrack(occ, HYSTERESIS), alpha: 1, faded: 0 });
   }
 }
