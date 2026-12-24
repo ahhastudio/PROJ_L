@@ -320,6 +320,9 @@ const RAID_PICK_HOLD = 0.8;
 const GROUP_WIDE = 0.05;
 
 /** 컷씬 모아보기에서 고르는 장면. siege: 인간 성이 무너진다, siege_guarded: 신수가 지켜 낸다, siege_weak: 힘이 모자란다 */
+/** 고양이 페이지에서 고르는 장면: 거인 고양이 추격, 집고양이 추격, 씰룩, 잠 깨우기, 대검 선물 */
+export type CatScene = 'giant' | 'house' | 'wiggle' | 'wake' | 'gift';
+
 export type PreviewScene = 'hire' | 'guardian' | 'attack' | 'ending' | 'siege' | 'siege_guarded' | 'siege_weak' | 'dragon_hunt' | 'dragon_fire' | 'sky_four' | 'sky_solo';
 
 export class Game {
@@ -843,6 +846,50 @@ export class Game {
     this.debugFire(scene === 'ending' ? 0 : siege ? Math.PI : 324 * Math.PI / 180, 1, scene === 'sky_four' || scene === 'sky_solo' ? .36 : 0);
   }
 
+  /** 고양이 페이지(cat.html). next: 마당에 돌아오면 시작할 장면 */
+  private catShow?: { next: CatScene | null; skin: CatSkin; main: ClassId; pace: number };
+
+  /** 고양이 페이지 전용. 임시 진행에서 장면을 골라 본다. 그대로 직접 쏘아도 된다. */
+  showCat(scene: CatScene, skin: CatSkin, main: ClassId): void {
+    this.audio.unlock();
+    this.catShow = { next: scene, skin, main, pace: this.catShow?.pace ?? 1 };
+  }
+  /** 재생 빠르기(1은 실제 속도) */
+  set catPace(pace: number) { if (this.catShow) this.catShow.pace = pace; }
+  /** 고른 장면이 아직 시작하지 않았다 */
+  get catWaiting(): boolean { return !!this.catShow?.next; }
+  /** 마당에서 다음을 기다리는 중이다 */
+  get catIdle(): boolean { return this.flow.mode === 'yard' && !this.catShow?.next && !this.giantCat.giving; }
+
+  private catShowFrame(): void {
+    const show = this.catShow!, p = this.progress;
+    // 습격과 용이 끼어들지 않고, 거인 고양이도 다섯 번 만에 떠나지 않는다
+    p.raidPending = false; p.raidElapsed = 0; p.foePending = null; delete p.dragon;
+    if (p.giantCat) p.giantCat.chases = 0;
+    const scene = show.next;
+    if (!scene || this.flow.mode !== 'yard') return;
+    show.next = null;
+    const home = scene === 'house' || scene === 'gift';
+    p.bestDistance = Math.max(p.bestDistance, this.data.balance.roadLength);
+    p.wondersDone = p.wondersDone.filter(w => w !== 'bones');
+    delete p.giantCat; delete p.cat;
+    if (home) p.wondersDone.push('bones'); else if (scene !== 'wake') p.giantCat = { chases: 0 };
+    if (scene === 'house') p.cat = { since: 0, skin: show.skin };
+    this.catNews = null;
+    this.catBored = HOUSE_CAT_EVERY;
+    this.giantCat.gone();
+    this.yardCat.reset();
+    this.applyMain(scene === 'wake' ? 'sword' : show.main);
+    const bones = Math.atan2(-4300, 6100);
+    this.aim = this.viewBearing = scene === 'wake' ? bones : 0;
+    this.pitch = 0;
+    if (scene === 'gift') { this.catNews = 'gift'; return; }
+    this.giantCatFrame({ charging: false } as InputState, 0);
+    if (scene === 'house') this.yardCat.update(p, true, 0, 0, this.x, this.y);
+    if (scene === 'wiggle') this.giantCat.tease();
+    else this.debugFire(this.aim, 1);
+  }
+
   // ---------- 프레임 ----------
 
   private readonly frame = (now: number): void => {
@@ -863,7 +910,9 @@ export class Game {
     const dt = this.debugDt ?? (this.last < 0 ? 1 / 60 : Math.min(MAX_FRAME_DT, Math.max(0, (now - this.last) / 1000)));
     this.last = now;
     this.maxFrameDt = Math.max(this.maxFrameDt, dt);
-    this.tick(dt);
+    // 고른 장면이 기다리면 지금 장면을 빨리 넘긴다
+    if (this.catShow) for (let n = this.catShow.next ? 5 : 1; n > 0; n--) this.tick(dt * (this.catShow.next ? 1 : this.catShow.pace));
+    else this.tick(dt);
     if (this.flow.mode !== 'tree' && !this.title && !this.worldMap.isOpen && !this.intro) {
       if (!this.finale && !this.unlocks?.playing) { this.cinema.tear(dt); this.spectacle.beforeRender(dt); }
       // 발사하는 동안에는 기를 모으는 효과가 무기 끝의 둥근 빛을 대신한다
@@ -922,6 +971,7 @@ export class Game {
   }
 
   private updateGame(dt: number): void {
+    if (this.catShow) this.catShowFrame();
     // 패널을 닫은 키·버튼의 처리기 안이 아니라 여기(다음 프레임)에서 입력을 되살린다
     if (this.pendingTreeClose) { this.pendingTreeClose = false; this.closeTree(); if (!this.unlocks?.playing) this.input.resume(); }
     if (this.unlocks?.playing) {
