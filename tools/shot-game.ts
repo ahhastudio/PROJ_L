@@ -1462,14 +1462,17 @@ const gameCamp: Scenario = async (ctx) => {
   if (process.env.COUNT) await page.evaluate(`(() => {
     const v = window.__game.view, L = window.__fl = {}; const add = (k) => { const b = Math.floor((window.__game.run?.sim.projectiles?.[0]?.d ?? 0) / 500) * 500; const o = L[b] ??= {}; o[k] = (o[k] ?? 0) + 1; };
     const im = v.onImpact.bind(v); v.onImpact = (e, m, c) => { if (e.type === 'kill') { const r = v.records.get(m.key), eye = v.stage.camera.position; add('kill:' + m.type + '/' + (r ? r.type : 'none')); const d = Math.hypot(m.wx - v.focusX - eye.x, m.wy - v.focusY + eye.z); add('dist' + Math.min(200, Math.floor(d / 25) * 25)); add(v.fastFlight ? 'fast' : 'slow'); add(v.riding ? 'riding' : 'still'); } return im(e, m, c); };
-    const fl = v.fling.bind(v); v.fling = (...a) => { const ok = fl(...a); add(ok ? 'flung' : 'refused'); if (!ok) add('no:' + (!v.frustum.visible(a[3], a[4], a[1].height, a[1].radius) ? 'offscreen' : v.riding && !v.flung.ahead(a[3], a[4]) ? 'far' : 'full')); return ok; };
+    const fl = v.fling.bind(v); v.fling = (...a) => { const see = v.frustum.visible(a[3], a[4], a[1].height * v.big, a[1].radius * v.big), eye = v.flung.eye, gone = Math.hypot(a[3] - eye.x, -a[4] - eye.z), ok = fl(...a); add(ok ? 'flung' : 'no:' + (!see ? 'offscreen' : v.flung.room < 1 ? 'full' : gone >= 240 ? 'far' : gone >= 85 ? 'reserved' : 'other')); return ok; };
+    const up = v.update.bind(v); v.update = (x, y, dt, ...r) => { const p = dt > 0 ? Math.hypot(x - v.focusX, y - v.focusY) / dt : 0; up(x, y, dt, ...r); const b = Math.floor((window.__game.run?.sim.projectiles?.[0]?.d ?? 0) / 500) * 500, o = L[b] ??= {}; o.maxPace = Math.max(o.maxPace ?? 0, Math.round(p)); o.frames = (o.frames ?? 0) + 1; if (!v.riding) o.notRiding = (o.notRiding ?? 0) + 1; if (!v.fastFlight) o.notFast = (o.notFast ?? 0) + 1; o.bodies = Math.round(((o.bodies ?? 0) * (o.frames - 1) + v.flung.count) / o.frames); };
   })()`);
   if (!fire) {
     // 불이 아닌 공격은 야영지를 그대로 지나간다
     const from = Number(process.env.FROM ?? 2150), to = Number(process.env.TO ?? 3300);
+    // FPS: 느린 컴퓨터를 흉내 낸다. RUN: 한 번에 이어서 돌리는 프레임 수
+    const FPS = Number(process.env.FPS ?? 60);
     let n = 0, lead = 0;
     for (let i = 0; i < 2000 && lead < to && (await state(page)).mode === 'run'; i++) {
-      await pass(lead < from - 300 ? .1 : 1 / 60, lead < from - 300 ? .05 : 1 / 60);
+      await pass(lead < from - 300 ? .1 : 1 / FPS * Number(process.env.RUN ?? 1), lead < from - 300 ? .05 : 1 / FPS);
       lead = (await state(page)).lead ?? 0;
       if (lead > from && n < 10 && i % Number(process.env.EVERY ?? 3) === 0) { console.log(`  ${n} 거리 ${Math.round(lead)}`); if (process.env.COUNT) console.log(await page.evaluate(`(() => { const v = window.__game.view, cam = v.stage.camera, e = v.flung.eye, m = cam.matrixWorldInverse.elements, out = []; let on = 0; const F = 1 / Math.tan(cam.fov * Math.PI / 360); for (const f of v.flung.flying) { const x = f.x - (v.focusX), y = f.h, z = -f.y + v.focusY; const cx = m[0]*x+m[4]*y+m[8]*z+m[12], cy = m[1]*x+m[5]*y+m[9]*z+m[13], cz = m[2]*x+m[6]*y+m[10]*z+m[14]; const sx = cx / -cz * F / cam.aspect, sy = cy / -cz * F, ok = cz < 0 && Math.abs(sx) < 1 && Math.abs(sy) < 1 && !f.pass; if (ok) { on++; out.push([Math.round(-cz), sx.toFixed(2), sy.toFixed(2), 'px' + Math.round(f.height * f.big * f.swell / -cz * F * 360), 'age' + (f.t / f.life).toFixed(2)].join(' ')); } } return on + '/' + v.flung.flying.length + ' | ' + out.filter((_, i) => i % Math.ceil(out.length / 14) === 0).join(' | '); })()`)); await shoot(`p${n++}`); }
     }
