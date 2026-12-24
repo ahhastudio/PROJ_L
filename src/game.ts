@@ -103,6 +103,9 @@ import { applyRelicCooldown, launchBoost, ownedRelics, relicFrom } from './sim/r
 import { YardCat } from './render/yard-cat';
 import { GiantCat, POUNCE_SECONDS, STIR, WAKE_SECONDS } from './render/giant-cat';
 import { catChases, wakesCat } from './sim/giant-cat';
+import { YardMiner } from './render/yard-miner';
+import { CAMP_BOOM, CAMP_CHEER, CAMP_IN, CAMP_LEAVE, CAMP_SECONDS, CAMP_WARM, campCamera } from './render/dwarf-camp';
+import { minerRate, Takings } from './sim/dwarf-camp';
 import { CAT_WIDTH, catBarred, catReach } from './sim/cat-dash';
 import { CatDashView, DASH_REST, HOP_REST } from './render/cat-dash';
 import { CAT_SKINS, catCollection, equipCat, unlockedCat, welcomeCat, type CatSkin } from './sim/cat-skins';
@@ -296,6 +299,9 @@ interface RunState {
   dragonDrop?: number;
   /** 거인의 뼈를 맞힌 뒤 흐른 초. 합동기 폭발이 먼저 보여야 하면 음수에서 시작한다 */
   catT?: number;
+  /** 드워프들의 모닥불에 불이 닿은 뒤 흐른 초(합동기 폭발이 먼저면 음수에서 시작)와, 답례로 받을 골드 */
+  campT?: number;
+  campGold?: number;
 }
 
 const NO_POINTS: readonly { x: number; y: number; h: number }[] = [];
@@ -405,6 +411,7 @@ export class Game {
   private readonly codex: Codex;
   private readonly yardCat: YardCat;
   private readonly giantCat: GiantCat;
+  private readonly yardMiner: YardMiner;
   private readonly catDash: CatDashView;
   /** 다음 발사는 고양이가 달린다 */
   private catPicked = false;
@@ -529,8 +536,9 @@ export class Game {
 
   /** 이번 실행에서 쏜 횟수(태양의 펜던트) */
   private shotNo = 0;
-  /** 황금망치 1분 시계 */
-  private incomeClock = 0;
+  /** 광부가 캤지만 아직 1골드가 안 된 몫 */
+  private mined = 0;
+  private readonly takings = new Takings();
   /** 저장소(다른 탭·도구가 바꿨는지 알 수 있게 감싼다) */
   private readonly kv: OwnedKV;
 
@@ -610,6 +618,8 @@ export class Game {
 
     this.stage = new Stage(canvas);
     this.yardCat = new YardCat(this.stage.origin);
+    this.yardMiner = new YardMiner(this.stage.origin);
+    this.yardMiner.onStrike = () => this.audio.play('stone', .07, 1.9, .3);
     this.giantCat = this.makeGiantCat();
     this.catDash = new CatDashView(this.stage.origin);
     this.catDash.onVoice = kind => this.audio.play(kind === 'meow' ? 'catMeow' : 'catPounce', kind === 'meow' ? .7 : .5);
@@ -743,7 +753,7 @@ export class Game {
     const scope = new WarmupScope(), deadline = performance.now() + 20_000;
     this.skipWarmup = true;
     try {
-      await waitForModels(Promise.all([this.yardCat.prepare(), this.giantCat.prepare()]), 2000);
+      await waitForModels(Promise.all([this.yardCat.prepare(), this.giantCat.prepare(), this.yardMiner.prepare(), this.world.wonders.camp.prepare()]), 2000);
       if (performance.now() >= deadline) return;
       scope.defer(this.view.prepare());
       if (performance.now() >= deadline) return;
@@ -960,11 +970,18 @@ export class Game {
     else if (mode === 'result') { if (this.run?.sim.cat) this.catFrame(this.run, dt); else if (this.cinema.struck) this.cinema.impact(dt); else this.followLead(dt); this.spectacle.idle(dt); }
     if (this.finale || this.houseStyles.isOpen) return;
     this.giantCatFrame(s, dt);
+    if (mode !== 'raid') { this.takings.tick(dt, this.progress); this.mineGold(dt); }
     // 달리는 동안 몸은 catDash가 움직인다
     if (!this.run?.sim.cat && this.yardCat.update(this.progress, this.flow.mode === 'yard' && !this.giantCat.giving && this.catNews !== 'gift', dt, this.viewBearing, this.x, this.y, this.catReady ? this.flow.charging ? Math.max(.001, this.charge) : 0 : undefined) && welcomeCat(this.progress)) {
       this.save();
       this.audio.play('tap', .45);
       this.hud.toast(tr('A cat moved in! Visit your front door to see cat styles.'), 5);
+    }
+    if (this.yardMiner.update(this.progress, this.flow.mode !== 'raid', this.flow.mode === 'yard', dt, this.viewBearing)) {
+      this.progress.miner = true;
+      this.save();
+      this.audio.play('join', .5);
+      this.hud.toast('The dwarves moved in next door! Their miner digs up gold every second.', 5);
     }
     this.yardTally.tick(dt, this.stowed.length > 0);
     this.stowedFrame(dt);
@@ -1053,6 +1070,7 @@ export class Game {
       }
     }
     hud.goldRate = this.goldRate.rates();
+    hud.miner = !!this.progress.miner && this.flow.mode !== 'raid';
     if (this.progress.cat && this.flow.mode !== 'raid') hud.cat = { picked: this.catReady, skin: this.progress.cat.skin };
     this.hud.update(hud);
     // Wait for visible portraits. Story panels and the projectile camera hide them.
@@ -1207,18 +1225,15 @@ export class Game {
     this.aim = this.viewBearing = normBearing(Math.atan2(current.wx - this.x, current.wy - this.y));
   }
 
-  /** 드워프 왕의 황금망치: 마당에 있으면 1분마다 최고 한 판 골드의 일부가 들어온다 */
-  private yardIncome(dt: number): void {
-    const k = this.stats.relic?.yardIncome ?? 0;
-    const best = this.progress.bestRunGold ?? 0;
-    if (k <= 0 || best <= 0) return;
-    this.incomeClock += dt;
-    if (this.incomeClock < 60) return;
-    this.incomeClock -= 60;
-    const gold = Math.floor(k * best);
-    if (gold <= 0) return;
+  /** 마당 옆 광부가 쉬지 않고 금을 캔다. 습격 동안에는 숨어 있다. */
+  private mineGold(dt: number): void {
+    if (!this.progress.miner) return;
+    this.mined += minerRate(this.progress, this.stats) * dt;
+    const gold = Math.floor(this.mined);
+    if (gold < 1) return;
+    this.mined -= gold;
     this.progress.gold += gold;
-    this.hud.goldBurst(gold, 'Dwarven Hammer');
+    this.goldRate.add('miner', gold);
   }
 
   private yardFrame(s: InputState, dt: number): void {
@@ -1227,7 +1242,6 @@ export class Game {
     if (this.stowed.length === 0 && this.raidHeld && !this.flow.charging) { this.startHeldRaid(); return; }
     if (s.openTree && !this.flow.charging) { this.openTree(); return; }
     const b = this.data.balance;
-    this.yardIncome(dt);
     this.slotFrame(s);
     // 합동기의 힘을 모으는 동안은 다 같이 집중한다(자동 공격을 쉰다)
     if (!(this.flow.charging && this.pick.joined.length > 0)) this.companionFrame(dt, playerActive(s));
@@ -1870,6 +1884,7 @@ export class Game {
     this.view.setRun(monsters);
     this.applyShotWidths();
     this.world.wonders.rest(p.wondersDone, !!p.dragon);
+    this.world.wonders.camp.solid = !!sim.camp;
     this.reactions.clear();
     this.stepper.reset();
     this.steer = this.steerPush = 0;
@@ -1940,6 +1955,7 @@ export class Game {
     sim.onMore = ms => this.view.extendRun(ms);
     this.view.setRun(sim.monsters);
     this.world.wonders.rest(p.wondersDone, !!p.dragon);
+    this.world.wonders.camp.solid = !p.wondersDone.includes('dwarf');
     this.reactions.clear();
     this.stepper.reset();
     this.steer = this.steerPush = 0;
@@ -2127,6 +2143,7 @@ export class Game {
     // 쓰러뜨리고도 힘이 남은 공격은 용이 떨어지는 동안 천천히 기어간다
     if (r.dragonDrop !== undefined && r.dragonT! < r.dragonDrop && r.dragonT! + dt >= r.dragonDrop) { this.world.wonders.dragon.fall(); this.audio.play('roar', .55, .7); }
     if (r.catT !== undefined) { const before = r.catT; r.catT += dt; if (before < 0 && r.catT >= 0) this.nudgeGiantCat(r); }
+    if (r.campT !== undefined) this.campFrame(r, dt);
     if (r.dragonT !== undefined) { r.dragonT += dt; if (this.dragonWatched(r) && !sim.finished && !r.launch.sky) r.scale = 40 / r.stats.flightSpeed; }
     this.effects.quiet = r.scale > QUIET_SCALE;
     if (follow) this.steerFrame(s, dt, r);
@@ -2171,6 +2188,7 @@ export class Game {
     else if (beast) this.beastCamera(r, beast.seconds + fx * (sim.union?.members.length === 4 ? SQUAD_RATE : TEAM_RATE), beast.beasts, this.effects.beastAge()?.h ?? beast.h);   // 솟는 공격은 이 프레임에 옮긴 높이를 봐야 화면에서 벗어나지 않는다
     else if ((r.catT ?? -1) >= 0) this.catCamera(r);
     else if (r.beeT !== undefined) this.beeCamera(r);
+    else if ((r.campT ?? -1) >= 0) this.campCamera(r);
     else if (r.dragonT !== undefined && (sim.finished || (this.dragonWatched(r) && (r.dragonDrop === undefined || this.cinema.struck)))) this.dragonCamera(r);
     else {
       this.followLead(dt);
@@ -2192,9 +2210,9 @@ export class Game {
     if (sim.finished) {
       r.linger += dt;
       const { struck } = this.cinema, base = struck ? this.data.balance.spectacle.union.lingerSeconds : LINGER_SECONDS;
-      const linger = r.beeT !== undefined ? KNOCK_SECONDS + (r.beesDone ? TREE_SECONDS : 0) + FADE_OUT : r.catT !== undefined ? (r.dozing ? STIR + FADE_OUT * .5 : WAKE_SECONDS) + (struck ? CAT_BLAST : 0) + FADE_OUT * .5 : r.dragon ? Math.max(base, DRAGON_WATCH + .2 + (r.dragonDrop ?? 0)) : r.launch.cat ? Math.max(base, POUNCE_SECONDS + FADE_OUT) : base;
+      const linger = r.campT !== undefined ? CAMP_SECONDS + (struck ? CAT_BLAST : 0) + FADE_OUT * .5 : r.beeT !== undefined ? KNOCK_SECONDS + (r.beesDone ? TREE_SECONDS : 0) + FADE_OUT : r.catT !== undefined ? (r.dozing ? STIR + FADE_OUT * .5 : WAKE_SECONDS) + (struck ? CAT_BLAST : 0) + FADE_OUT * .5 : r.dragon ? Math.max(base, DRAGON_WATCH + .2 + (r.dragonDrop ?? 0)) : r.launch.cat ? Math.max(base, POUNCE_SECONDS + FADE_OUT) : base;
       // 큰 폭발은 한 번 본 뒤부터 눌러서 넘길 수 있다
-      if ((struck || r.catT !== undefined || r.beeT !== undefined || r.launch.cat) && skip && r.linger > .5) r.linger = Math.max(r.linger, linger - FADE_OUT);
+      if ((struck || r.catT !== undefined || r.campT !== undefined || r.beeT !== undefined || r.launch.cat) && skip && r.linger > .5) r.linger = Math.max(r.linger, linger - FADE_OUT);
       if (r.linger >= linger - FADE_OUT && !this.endsStory(r) && !this.bestAhead(r)) this.blackout.close();
       if (r.linger >= linger) this.endRun();
     }
@@ -2244,7 +2262,7 @@ export class Game {
     const c = this.cinema;
     if (c.struck) {
       // 폭발을 다 보여 준 뒤에는 떨어지는 용에게 카메라를 넘긴다
-      const drop = (r.dragonDrop !== undefined && r.dragonT! >= r.dragonDrop) || (r.catT ?? -1) >= 0;
+      const drop = (r.dragonDrop !== undefined && r.dragonT! >= r.dragonDrop) || (r.catT ?? -1) >= 0 || (r.campT ?? -1) >= 0;
       c.impact(dt, !drop);
       return !drop;
     }
@@ -2297,11 +2315,12 @@ export class Game {
     r.sim.steer = this.steer * t.slope / Math.max(1, r.scale) ** t.ease;
   }
 
-  /** 볼거리를 맞혔으면 연출을 시작한다. 드워프 굴은 부술 때만(나머지는 보석·골드로만 알린다). */
+  /** 볼거리를 맞혔으면 연출을 시작한다. 드워프 야영지는 따로 다룬다(나머지는 보석·골드로만 알린다). */
   private checkWonders(r: RunState): void {
     for (const m of r.wonders) {
       if (!r.sim.wounded(m)) continue;
       const id = m.key.slice(WONDER_PREFIX.length) as WonderId, state = m.alive ? 'hit' : 'fallen';
+      if (id === 'dwarf') { this.lightCamp(r); continue; }
       if (id === 'dragon') this.dragonStruck(r, state);
       if (id === 'dragon' && this.progress.dragon) continue;
       if (id === 'bones') {
@@ -2312,7 +2331,7 @@ export class Game {
         if (!r.catT) this.nudgeGiantCat(r);
         continue;
       }
-      if (this.reactions.get(id)?.state === state || (m.alive && id === 'dwarf')) continue;
+      if (this.reactions.get(id)?.state === state) continue;
       this.reactions.set(id, { state, t: 0 });
     }
   }
@@ -2341,6 +2360,7 @@ export class Game {
 
   private settleShot(result: ReturnType<RunSim['result']>) {
     const asleep = !this.progress.dragon, played = !!this.progress.giantCat, bonus = applyRunResult(this.progress, { ...result, gold: 0 }, this.data);
+    if (result.campfire) this.world.wonders.camp.rest(true);
     if (result.chased) this.catFrom = result.bearing;
     if (!played && this.progress.giantCat) this.catNews = 'woke';
     else if (played && !this.progress.giantCat) this.catNews = 'gift';
@@ -2514,6 +2534,54 @@ export class Game {
     this.poseEye.set(-ux * back + uy * 150, 150, uy * back + ux * 150);
     this.poseLook.set(0, 165, 0);
     this.rig.setStatic(this.poseEye, this.poseLook, w.x, w.y);
+  }
+
+  // ---------- 드워프 야영지 ----------
+
+  /** 마법사의 불이 꺼져 가는 모닥불에 닿았다. */
+  private lightCamp(r: RunState): void {
+    if (r.campT !== undefined) return;
+    // 합동기는 폭발부터 다 보여 준다
+    r.campT = r.sim.union ? -CAT_BLAST : 0;
+    if (!r.campT) this.openCamp();
+  }
+
+  private openCamp(): void {
+    this.view.setHidden(true);
+    this.effects.clearFinish();
+    this.world.wonders.camp.play();
+  }
+
+  private campFrame(r: RunState, dt: number): void {
+    const before = r.campT!, now = r.campT = before + dt, at = (t: number): boolean => before < t && now >= t;
+    if (before < 0 && now >= 0) this.openCamp();
+    if (now < 0) return;
+    this.world.wonders.camp.seek(now);
+    if (at(CAMP_IN)) this.audio.play('lightSwallow', .4, 1.2);
+    if (at(CAMP_BOOM)) { this.audio.play('mage', .6, .85); this.audio.play('blast', .45, 1); this.rig.shake(.5); }
+    if (at(CAMP_WARM)) this.audio.play('sanctuary', .3, 1.1);
+    if (at(CAMP_CHEER)) {
+      const gold = r.campGold ?? 0;
+      this.payCamp(r);
+      this.audio.play('join', .55);
+      this.hud.goldBurst(gold, 'Warm at last!', 2);
+    }
+    for (let i = 0; i < 6; i++) if (at(CAMP_LEAVE + .1 + i * .16)) this.audio.play('step', .4, .8 + .1 * (i % 3), i % 2 ? .3 : -.3);
+  }
+
+  /** 드워프들이 답례로 주는 골드. 장면을 넘기면 정산할 때 받는다. */
+  private payCamp(r: RunState): void {
+    const gold = r.campGold ?? 0;
+    r.campGold = undefined;
+    if (!(gold > 0)) return;
+    const { x, y } = this.data.wonders.find(w => w.id === 'dwarf')!;
+    this.goldRate.add(r.stats.main, gold, r.sim.union?.members);
+    this.earn(gold, x, y, 14, 14);
+  }
+
+  private campCamera(r: RunState): void {
+    const at = campCamera(r.campT!, this.poseEye, this.poseLook);
+    this.rig.setStatic(this.poseEye, this.poseLook, at.x, at.y);
   }
 
   // ---------- 날아오는 용 ----------
@@ -2737,14 +2805,15 @@ export class Game {
         r.endCls = e.reason === 'sky' && !r.launch.sky ? null : p.cls;
       }
     }
-    if (e.type === 'finished' && r.endCls && !(r === this.run && this.cinema.struck) && (r === this.run || r.endCls === 'union')) {
+    // 모닥불이 대신 타오른다
+    if (e.type === 'finished' && r.endCls && !(r === this.run && r.sim.campfire) && !(r === this.run && this.cinema.struck) && (r === this.run || r.endCls === 'union')) {
       this.effects.finale(r.leadWx, r.leadWy, r.leadH, r.endCls, chaseView(r.speed).back / 13, r.launch.bearing);
       if (r.endCls !== 'union') this.soloEnding(r, r.endCls);
     }
     if (e.type === 'gems') {
       r.gold += e.gold;
-      this.goldRate.add(r.stats.main, e.gold);
-      this.earnAt(e.gold, e.monsterId);
+      r.campGold = e.gold;
+      if (r !== this.run) this.payCamp(r);
     }
     if (e.type !== 'kill') return;
     r.kills++;
@@ -2753,11 +2822,11 @@ export class Game {
     this.earnAt(e.gold, e.monsterId);
     const m = r.sim.monsters[e.monsterId]?.id === e.monsterId ? r.sim.monsters[e.monsterId] : r.sim.monsters.find((x) => x.id === e.monsterId);
     if (!m) return;
+    if (!r.sim.cat) this.takings.add(e.gold, m);
     if (this.freezeOnKill && m.radius >= this.freezeOnKill.radius && r.kills >= this.freezeOnKill.kills && this.freezeCountdown < 0) {
       this.freezeCountdown = this.freezeOnKill.frames;
       this.freezeOnKill = null;
     }
-    if (m.key === `${WONDER_PREFIX}dwarf`) this.hud.goldBurst(e.gold, 'Gems Everywhere!');
     if (m.key === `${WONDER_PREFIX}dragon`) this.hud.goldBurst(e.gold, "Dragon's Hoard!");
     if (m.key.startsWith(LANDMARK_PREFIX)) {
       const def = this.data.landmarks.find((l) => l.id === m.key.slice(LANDMARK_PREFIX.length));
@@ -2855,6 +2924,7 @@ export class Game {
 
   private endRun(): void {
     const r = this.run!;
+    this.payCamp(r);
     const result = r.sim.result();
     const defeatedBefore = this.progress.demonLordDefeated;
     const reveal = result.sealBlocked && !this.progress.sealSeen && !defeatedBefore, siege = this.siegeDue(r);
@@ -3084,6 +3154,7 @@ export class Game {
     if (e.type !== 'kill' && e.type !== 'gems') return;
     r.gold += e.gold;
     this.goldRate.add(e.type === 'kill' ? e.by : r.stats.main, e.gold, r.sim.union?.members);
+    if (e.type === 'kill') this.takings.add(e.gold, r.sim.monsters[e.monsterId]);
     if (e.type === 'kill' && r.sim.monsters[e.monsterId]?.awake) {
       // 용의 보물은 누가 쓰러뜨렸든 온전히 받는다
       const gold = companion ? Math.round(e.gold / this.data.balance.idle.rate) : e.gold;
@@ -3909,6 +3980,11 @@ export class Game {
     this.giantCat.gone();
     this.newCats.length = 0;
     this.yardCat.reset();
+    delete this.progress.miner;
+    delete this.progress.bestGoldRate;
+    this.takings.reset();
+    this.yardMiner.reset();
+    this.mined = 0;
     this.resetSlots.clear();
     this.goldRate.reset();
     this.blessings.clear();

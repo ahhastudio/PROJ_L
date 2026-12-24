@@ -186,6 +186,8 @@ export class Clearings {
   /** roadMargin: 길 가장자리에서 더 비울 폭(기본 margin). 원경은 넓게 비워 마당에서 길 끝 마왕성이 보이게 한다. */
   blocked(wx: number, wy: number, margin: number, roadMargin = margin): boolean {
     if (wx * wx + wy * wy < (this.yard + 1.5 + margin) ** 2) return true;
+    // 드워프네 살림이 들어올 빈터
+    if ((wx - 19) ** 2 + (wy - 26) ** 2 < (13 + margin) ** 2) return true;
     if (wy > 0 && wy < this.roadEnd && Math.abs(wx) < this.roadHalf + 1.5 + roadMargin) return true;
     if (Math.abs(wx) < 190 + margin && wy > this.roadEnd - 160 - margin && wy < this.roadEnd + 260 + margin) return true;
     if (Math.abs(wx) < 210 + margin && wy < -this.keepAt + 130 + margin && wy > -this.keepAt - 240 - margin) return true;

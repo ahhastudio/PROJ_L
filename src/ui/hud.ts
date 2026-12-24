@@ -117,7 +117,9 @@ export interface HudView {
   /** 합동 쿨타임이 도는 동료: 남은 비율 0..1과 초 */
   cooldowns: Partial<Record<ClassId, { left: number; seconds: number }>>;
   /** 영웅마다 최근 30초 동안 번 초당 골드. 초상화 위에 보인다. */
-  goldRate?: Partial<Record<ClassId | 'cat', number>>;
+  goldRate?: Partial<Record<ClassId | 'cat' | 'miner', number>>;
+  /** 마당 옆에서 금을 캐는 광부가 있다 */
+  miner?: boolean;
   /** 함께 사는 고양이(이사 오기 전과 습격 중에는 없음). picked: 다음 발사는 고양이가 달린다 */
   cat?: { picked: boolean; skin: CatSkin };
   /** 성직자의 축복을 받은 영웅과 남은 초. 초상화에 빛 테두리와 초가 보인다. */
@@ -253,6 +255,7 @@ export class Hud {
   private readonly powerText: HTMLElement;
   private readonly chargeFill: HTMLElement;
   private readonly power: HTMLElement;
+  private readonly minerSlot: { box: HTMLElement; rate: HTMLElement; text: HTMLElement };
   private readonly catSlot: { box: HTMLElement; rate: HTMLElement; text: HTMLElement };
   private readonly slots: Record<ClassId, { box: HTMLElement; sub: HTMLElement; rate: HTMLElement; rateText: HTMLElement; bless: HTMLElement }>;
   private readonly toastEl: HTMLElement;
@@ -417,6 +420,14 @@ export class Hud {
       cfg.onSlot?.(CLASS_ORDER.length);
     });
     this.catSlot = { box: cat, rate: purse, text: el('b', '', purse) };
+    // 광부는 고르는 칸이 아니라 버는 골드만 보인다
+    const miner = el('div', 'hud-slot hud-slot-cat hud-slot-miner hud-off', row);
+    miner.setAttribute('role', 'img');
+    bindAria(miner, 'Dwarf miner');
+    el('span', 'hud-slot-icon', miner);
+    const sack = el('span', 'hud-slot-rate', miner);
+    el('i', 'hud-coin', sack);
+    this.minerSlot = { box: miner, rate: sack, text: el('b', '', sack) };
     for (const id of [...CLASS_ORDER, 'pillow', 'clock'] as const) {
       const tower = id === 'pillow' || id === 'clock';
       const box = tower ? el('div', 'raid-tower hud-off', row) : slots[id].box;
@@ -624,6 +635,10 @@ export class Hud {
       setShown(purse, rate > 0);
       if (rate > 0) setText(purseText, tr('{0}/s', rate < 10 ? rate.toFixed(1) : formatNumber(rate)));
     }
+    const { box: miner, rate: sack, text: sackText } = this.minerSlot, dug = v.goldRate?.miner ?? 0;
+    setShown(miner, !!v.miner);
+    setShown(sack, !!v.miner && dug > 0);
+    if (v.miner && dug > 0) setText(sackText, tr('{0}/s', dug < 10 ? dug.toFixed(1) : formatNumber(dug)));
     for (const cls of CLASS_ORDER) {
       const s = this.slots[cls];
       const state = !v.unlocked.includes(cls) ? 'locked' : v.cleaning.includes(cls) ? 'cleaning' : 'active';
