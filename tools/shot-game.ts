@@ -1348,6 +1348,34 @@ function stepped(ctx: ScenarioCtx, tag: string) {
   return { pass, shoot, open, aim, fire };
 }
 
+// 숫자키 5로 고양이를 골라 W로 걷는다. 떠날 때, 어슬렁, 총총, 도는 중, 멈춰 서서 앉기까지를 찍는다. SKIN으로 털색을 고른다
+const gameCatWalk: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open } = stepped(ctx, `cat-walk-${process.env.SKIN ?? 'ginger'}`);
+  await open({ levels: { sword_root: 5, archer_unlock: 1, mage_unlock: 1 }, bestDistance: 8000, wondersDone: ['bones'], cat: { since: 20, skin: process.env.SKIN ?? 'ginger' } });
+  await shoot('0hero');
+  await page.keyboard.press('Digit5');
+  await pass(5, .05);
+  const now = (): Promise<{ pose: string; wx: number; wy: number }> => page.evaluate('(() => { const y = window.__game.yardCat; return { pose: y.body.current, ...y.spot }; })()');
+  check(ctx, (await now()).pose === 'sit', '고르고 가만히 두면 앉아 있다');
+  const was = await now();
+  await page.keyboard.down('KeyW');
+  for (const [seconds, name] of [[.35, '1go'], [.12, '1go2'], [.12, '1go3'], [1.6, '2trot'], [.1, '2trot2']] as const) { await pass(seconds, 1 / 60); await shoot(name); }
+  const far = await now();
+  check(ctx, far.pose === 'walk' && Math.hypot(far.wx - was.wx, far.wy - was.wy) > 15, `W로 ${Math.hypot(far.wx - was.wx, far.wy - was.wy).toFixed(1)}m 걸었다`);
+  await page.keyboard.down('KeyD');
+  await pass(.5, 1 / 60); await shoot('3turn');
+  await page.keyboard.up('KeyD'); await page.keyboard.up('KeyW');
+  await pass(.25, 1 / 60); await shoot('4stop');
+  await pass(.9, 1 / 60); await shoot('5stand');
+  check(ctx, (await now()).pose === 'walk', '멈춘 뒤 잠깐 서 있는다');
+  await pass(3, 1 / 60); await shoot('6sit');
+  check(ctx, (await now()).pose === 'sit', '그러고는 앉는다');
+  await page.keyboard.down('KeyS');
+  for (const [seconds, name] of [[.25, '7back'], [.2, '7back2'], [.7, '8face'], [.12, '8face2'], [.12, '8face3']] as const) { await pass(seconds, 1 / 60); await shoot(name); }
+  await page.keyboard.up('KeyS');
+  await pass(4, .05); await shoot('9sit');
+};
+
 // 함께 사는 고양이를 숫자키 5로 골라 스페이스로 모아 달린다. HOPS=1이면 짧게 눌러 폴짝, BEARING(도)으로 쏠 쪽, AT(초,초..)으로 찍을 때를 고른다
 const gameCatRun: Scenario = async (ctx) => {
   const { page } = ctx, hop = process.env.HOPS === '1', tag = process.env.TAG ?? (hop ? 'hop' : 'run');
@@ -2460,6 +2488,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-dragon-raid': guard(gameDragonRaid),
   'game-knights': guard(gameKnights),
   'game-castle-fall': guard(gameCastleFall),
+  'game-cat-walk': guard(gameCatWalk),
   'game-cat-run': guard(gameCatRun),
   'game-bees': guard(gameBees),
   'game-tap': guard(gameTap),

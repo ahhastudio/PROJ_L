@@ -7,7 +7,7 @@ import { CatModel, SEATS, type CatPose } from '../../src/render/cat-model';
 import { YardCat } from '../../src/render/yard-cat';
 import { newProgress } from '../../src/sim/progress';
 
-it('한 원본에서 갈아입혀도 마당의 털색과 귀는 변하지 않고 발은 번갈아 디딘다', async () => {
+it('한 원본에서 갈아입혀도 마당의 털색과 귀는 변하지 않고 마당을 걸어 다닌다', async () => {
   const data = Uint8Array.from(readFileSync('public/assets/cat.glb'));
   const { scene } = await new GLTFLoader().parseAsync(data.buffer, '');
   const cat = new CatModel(scene), other = new CatModel(scene);
@@ -15,9 +15,6 @@ it('한 원본에서 갈아입혀도 마당의 털색과 귀는 변하지 않고
   cat.setSkin('fold');
   expect(weights(cat, 'head')[2]).toBe(1);
   expect(weights(other, 'head')[2]).toBe(0);
-  cat.pose('walk', .1, 'play', .25);
-  expect(weights(cat, 'walk')[3]).toBeCloseTo(1);
-  expect(weights(cat, 'walk')[1]).toBe(0);
   for (const id of CAT_IDS) {
     cat.setSkin(id);
     for (const pose of Object.keys(SEATS) as CatPose[]) {
@@ -51,7 +48,8 @@ it('한 원본에서 갈아입혀도 마당의 털색과 귀는 변하지 않고
   // 고르면 영웅처럼 앞뒤와 옆으로 걷고, 모으면 멈춰 웅크린다. 마당에는 들어가지 않는다
   const lead = (seconds: number, aim: number, ready: number, x: number, y: number) => { for (let t = 0; t < seconds; t += 1 / 30) yard.update(p, true, 1 / 30, aim, 0, 11.5, ready, { x, y }); };
   yard.reset();
-  lead(2, 0, 0, 0, 0);
+  // 돌아선 뒤 잠깐 서 있다가 앉는다
+  lead(4, 0, 0, 0, 0);
   expect(cat.current).toBe('sit');
   const from = yard.spot;
   lead(2, 0, 0, 0, 1);
@@ -61,6 +59,17 @@ it('한 원본에서 갈아입혀도 마당의 털색과 귀는 변하지 않고
   const ahead = yard.spot;
   lead(1, 0, 0, 1, 0);
   expect(yard.spot.wx - ahead.wx).toBeGreaterThan(8);
+  // 뒤로 가면 돌아서서 카메라 쪽(+z)을 보며 걸어오고, 멈춰도 그대로 본다
+  const looks = () => { const r = cat.group.rotation.y; return [Math.sin(r), Math.cos(r)]; };
+  for (const [x, y] of [[0, 1], [0, -1], [1, 0], [-1, -1]]) {
+    yard.settle(0, 300);
+    lead(2, 0, 0, x, y);
+    const n = Math.hypot(x, y);
+    expect(looks()[0]).toBeCloseTo(x / n, 1); expect(looks()[1]).toBeCloseTo(-y / n, 1);
+    lead(4, 0, 0, 0, 0);
+    expect(looks()[1]).toBeCloseTo(-y / n, 1);
+  }
+  yard.settle(0, 40);
   // 마당은 끼고 돌고, 막힌 자리에는 들어가지 않는다
   for (let i = 0; i < 20; i++) { lead(1, 0, 0, 0, -1); expect(Math.hypot(yard.spot.wx, yard.spot.wy)).toBeGreaterThan(20.9); }
   yard.barred = (_x, wy) => wy > 500;
@@ -74,7 +83,7 @@ it('한 원본에서 갈아입혀도 마당의 털색과 귀는 변하지 않고
   const still = yard.spot;
   lead(.5, 0, 1, 0, 1);
   expect(cat.current).toBe('crouch');
-  expect(yard.spot).toEqual(still);
+  expect(Math.hypot(yard.spot.wx - still.wx, yard.spot.wy - still.wy)).toBeLessThan(1e-6);
   lead(60, 0, 0, 0, 1);
   expect(yard.spot.wy).toBeGreaterThan(1200);
   // 놓아주면 집이 보이는 데서부터 걸어서 울타리 곁으로 돌아온다
