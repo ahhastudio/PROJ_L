@@ -129,6 +129,7 @@ describe('거인의 뼈', () => {
     const shot = { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 }, p = { giantCat: { chases: 0 } };
     expect(catChases(p, shot)).toBe(true);
     expect(catChases({}, shot)).toBe(false);
+    expect(catChases({ cat: { since: 0, skin: 'ginger' } }, shot)).toBe(true);
     expect(catChases(p, { ...shot, chargeRatio: .6 })).toBe(false);
     expect(catChases(p, { ...shot, auto: true })).toBe(false);
     expect(catChases(p, { ...shot, sky: { slope: 1, end: 900 } })).toBe(false);

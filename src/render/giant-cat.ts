@@ -7,15 +7,18 @@ import { makeSmoke } from './ending/blaze';
 import { box, cone, cyl, merge, part } from './models';
 import { addOutline, toonMaterial } from './toon';
 import { loadCat, turnTo } from './yard-cat';
+import type { CatSkin } from '../sim/cat-skins';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const BONES = WONDERS.find(w => w.id === 'bones')!;
 /** 몸 크기: 뼈 사이에서 잘 때, 마당 너머에 앉았을 때, 공격을 쫓을 때 */
-const DEN = 79, YARD = 20, RUN = 7.5;
+const DEN = 79, YARD = 20, RUN = 3.2;
 /** 마당에서 기다리는 거리(m)와, 겨눈 쪽에서 비켜 앉는 각 */
 const WAIT = 300, ASIDE = .33;
-/** 쫓을 때 기술보다 앞서고 옆으로 비킨 거리(m), 한 번 뛰는 시간(초)과 높이(m) */
-const AHEAD = 128, BESIDE = 50, HOP = .44, HIGH = 38, LOPE = 12;
+/** 쫓을 때 기술보다 뒤처지고 옆으로 비킨 거리(m), 잡을 듯 다가붙었다 처지는 폭(m)과 빠르기, 한 번 뛰는 시간(초)과 높이(m) */
+const BEHIND = 24, BESIDE = 19, REACH = 11, REACH_RATE = 2.6, HOP = .44, HIGH = 38, LOPE = 7;
+/** 다한 자리에서 이만큼 앞을 덮친다(m) */
+const PAST = 26;
 const GIFT_AT = 235;
 /** 깨어나는 장면의 길이(초) */
 export const WAKE_SECONDS = 3.4;
@@ -97,6 +100,7 @@ export class GiantCat {
   private readonly sword = greatsword();
   private readonly dust = new Dust();
   private model?: CatModel;
+  private skin: CatSkin = 'ginger';
   private loading = false;
   private retry = 0;
   private mode: Mode = 'gone';
@@ -137,6 +141,8 @@ export class GiantCat {
 
   get giving(): boolean { return this.mode === 'giving' || (this.mode === 'hopping' && this.then === 'giving'); }
   get state(): Mode { return this.mode; }
+  /** 화면 안에서 기술을 쫓아 뛰고 있다. 카메라가 고양이까지 담게 물러난다. */
+  get running(): boolean { return this.shown && (this.mode === 'pouncing' || (this.mode === 'chasing' && this.hopNo >= 0)); }
 
   private go(mode: Mode): void { this.mode = mode; this.age = 0; }
   private place(bearing: number, r: number, x = 0, y = 0): THREE.Vector3 { return new THREE.Vector3(x + Math.sin(bearing) * r, 0, -(y + Math.cos(bearing) * r)); }
@@ -219,15 +225,18 @@ export class GiantCat {
 
   private face(yaw: number, dt: number, rate: number): void { this.yaw += turnTo(this.yaw, yaw) * (1 - Math.exp(-rate * dt)); }
 
-  /** 가득 모은 공격이 나갔다: 앉은 자리에서 노려보다 지나가면 뛰쳐나간다. */
-  launch(l: Lead): void {
-    if (this.giving || this.mode === 'gone') return;
-    if (this.mode !== 'waiting' && this.mode !== 'hopping') { this.at.copy(this.place(l.bearing + ASIDE, WAIT, l.ox, l.oy)); }
+  /** 가득 모은 공격이 나갔다: 앉은 자리에서 노려보다 지나가면 뛰쳐나간다. home: 이 자리의 집고양이가 커지며 나간다 */
+  launch(l: Lead, home?: { wx: number; wy: number; size: number; skin: CatSkin }): void {
+    if (this.giving || (this.mode === 'gone' && !home)) return;
+    this.skin = home?.skin ?? 'ginger';
+    this.model?.setSkin(this.skin);
+    if (home) this.at.set(home.wx, 0, -home.wy);
+    else if (this.mode !== 'waiting' && this.mode !== 'hopping') { this.at.copy(this.place(l.bearing + ASIDE, WAIT, l.ox, l.oy)); }
     this.at.y = 0;
     const { d, x } = this.local(l, this.at.x, -this.at.z);
     this.side = x < 0 ? -1 : 1;
     this.gap = Math.max(d, 40);
-    this.size = YARD;
+    this.size = home?.size ?? YARD;
     this.hopNo = -1;
     this.go('chasing');
   }
@@ -237,7 +246,7 @@ export class GiantCat {
     return { d: dx * s + dy * c, x: dx * c - dy * s };
   }
 
-  /** 기술 곁을 뛴다. flying: 아직 날아가는 중, shown: 신수 장면처럼 고양이가 끼면 안 되는 때는 거짓 */
+  /** 기술을 뒤에서 쫓아 뛴다. flying: 아직 날아가는 중, shown: 신수 장면처럼 고양이가 끼면 안 되는 때는 거짓 */
   chase(dt: number, l: Lead, flying: boolean, shown: boolean): void {
     this.shown = shown;
     if (this.mode !== 'chasing' && this.mode !== 'pouncing') return;
@@ -250,7 +259,7 @@ export class GiantCat {
       if (!flying) {
         // 다한 자리를 덮친다
         this.from.copy(this.at).setY(0);
-        const d = lead.d + 150;
+        const d = lead.d + PAST;
         this.to.set(l.ox + s * d, 0, -(l.oy + c * d));
         this.go('pouncing');
         return;
@@ -258,13 +267,14 @@ export class GiantCat {
       if (this.hopNo < 0) {
         // 기술이 곁에 올 때까지는 웅크리고 씰룩인다
         this.look = { pose: 'crouch', eyes: 'play' };
-        if (lead.d + AHEAD < this.gap) return;
+        if (lead.d < this.gap) return;
         this.hopNo = 0; this.age = 0; this.gap = here.d - lead.d;
         this.onVoice?.('pounce');
       }
       const ease = 1 - Math.exp(-3.2 * dt);
-      this.gap += (AHEAD - this.gap) * ease;
-      this.size += (RUN - this.size) * ease;
+      this.gap += (REACH * Math.sin(this.age * REACH_RATE) - BEHIND - this.gap) * ease;
+      // 몸은 먼저 줄어, 화면에 들어올 때부터 다 보인다
+      this.size += (RUN - this.size) * (1 - Math.exp(-9 * dt));
       put(lead.d + this.gap, here.x + (this.side * BESIDE + lead.x * .5 - here.x) * ease);
       const n = Math.floor(this.age / HOP), h = hopAt(this.age / HOP % 1);
       if (n > this.hopNo) { this.hopNo = n; if (shown) this.land(34); }
@@ -389,6 +399,6 @@ export class GiantCat {
   /** 모델을 받아 둔다(로딩 때 미리 부른다). 못 받으면 나중에 다시 해 본다. */
   prepare(): Promise<void> {
     this.loading = true;
-    return loadCat().then(cat => { this.model = cat; this.rig.add(cat.group); }).catch(() => { this.retry = 10; }).finally(() => { this.loading = false; });
+    return loadCat().then(cat => { this.model = cat; cat.setSkin(this.skin); this.rig.add(cat.group); }).catch(() => { this.retry = 10; }).finally(() => { this.loading = false; });
   }
 }
