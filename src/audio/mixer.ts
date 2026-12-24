@@ -22,15 +22,16 @@ const uiCues = new Set<Cue>(['tap', 'menuMove', 'join', 'leave', 'denied', 'coin
 const foreground = new Set<Cue>(['pack', 'pierce', 'duo', 'trio', 'union', 'finale', 'roar', 'castle', 'warning', 'victory', 'defeat', 'hire', 'best', 'upgrade',
   'relicCommon', 'relicRare', 'relicEpic', 'relicLegendary',
   'boxArrive', 'boxSky', 'boxGround', 'frenzyEnd', 'raidHorn',
-  'wardClash', 'wardCrack', 'wardShatter', 'lordHold', 'lightSwallow', 'dustAway', 'crownClink', 'crownDust', 'skyOpen', 'lordScream', 'catMeow', 'catPurr']);
+  'wardClash', 'wardCrack', 'wardShatter', 'lordHold', 'lightSwallow', 'dustAway', 'crownClink', 'crownDust', 'skyOpen', 'lordScream', 'catMeow', 'catPurr', 'beeHit']);
 /** 이 소리가 나는 동안(초) 배경음악을 낮춘다. */
-const ducks: Partial<Record<Cue, number>> = { relicCommon: 1.4, relicRare: 2, relicEpic: 1.7, relicLegendary: 3, boxSky: 1.6, boxGround: .8, wardClash: .8, wardShatter: 1, catMeow: .7 };
+const ducks: Partial<Record<Cue, number>> = { relicCommon: 1.4, relicRare: 2, relicEpic: 1.7, relicLegendary: 3, boxSky: 1.6, boxGround: .8, wardClash: .8, wardShatter: 1, catMeow: .7, beeHit: .8 };
 const cooldown: Partial<Record<Cue, number>> = {
   tap: .11, menuMove: .085, denied: .18, coin: .68, step: .12, blast: .2, pulse: .17, hit: .12, pop: .15,
   boss: .21, wood: .17, stone: .18, house: .26, castle: 1, sanctuary: .55,
   raidCannon: .095, raidRay: .068, raidFire: .14, raidFan: .072, raidMortar: .15,
   raidBreak: .14, raidAlarm: .23, raidHalo: .38, raidSpray: .68,
   sword: .09, archer: .09, mage: .12, priest: .15, ready: .3,
+  beeBuzz: 1.2, beeTease: .5,
 };
 interface Voice {
   source: AudioBufferSourceNode;

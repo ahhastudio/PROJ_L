@@ -126,12 +126,12 @@ export class Frenzy {
   clear(): void { this.left = 0; this.kind = null; }
 }
 
-/** 화면 한가운데(눈 eye에서 dir 쪽)가 상자 위에 있나. dir은 단위 벡터. 세 값은 같은 좌표계면 된다. */
-export function underAim(eye: Vec3, dir: Vec3, box: Vec3): boolean {
+/** 화면 한가운데(눈 eye에서 dir 쪽)가 상자·벌·용 위에 있나. dir은 단위 벡터. 세 값은 같은 좌표계면 된다. radius: 대상의 반지름(m), least: 멀어도 이 각도(라디안)까지는 맞는다. */
+export function underAim(eye: Vec3, dir: Vec3, box: Vec3, radius = AIM_RADIUS, least = AIM_MIN): boolean {
   const x = box.x - eye.x, y = box.y - eye.y, z = box.z - eye.z;
   const dist = Math.hypot(x, y, z), along = x * dir.x + y * dir.y + z * dir.z;
   if (dist < 1e-6 || along <= 0) return false;
-  return Math.acos(Math.min(1, along / dist)) <= Math.max(AIM_MIN, Math.atan(AIM_RADIUS / dist));
+  return Math.acos(Math.min(1, along / dist)) <= Math.max(least, Math.atan(radius / dist));
 }
 
 /** 땅의 상자를 스칠 때 쓰는 기술의 실제 반폭(m). 마법사의 불덩이는 터지는 반경까지 닿는다. */
