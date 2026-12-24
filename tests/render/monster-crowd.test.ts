@@ -5,6 +5,7 @@ import type { Visitor } from '../../src/sim/yard-visitors';
 import type { Monster, Projectile } from '../../src/sim/types';
 import { createActor } from '../../src/render/assets';
 import { MonsterView } from '../../src/render/monster-view';
+import { Population } from '../../src/sim/population';
 import { Stage } from '../../src/render/scene';
 
 function monster(id: number, wy: number): Monster {
@@ -208,4 +209,24 @@ it('고양이를 조종하면 빨리 달려도 둘레 100m는 입체로, 그 너
   expect(drawn()).toEqual([1, 2]);
   view.update(0, 2070, .01, true, 1, true, 100);
   expect(drawn()).toEqual([2, 0]);
+});
+
+it('멀리서 듬성듬성 불러 둔 무리도 걸어가면 바로 빠짐없이 채운다', () => {
+  const stage = stageForTest(), view = new MonsterView(stage, GAME_DATA, undefined, 0), pop = new Population(GAME_DATA);
+  view.population = pop;
+  view.setField(1, []);
+  const around = (y: number) => {
+    let all = 0, seen = 0;
+    const drawn = new Set(view.screenTargets().map(m => m.worldId));
+    for (let cx = -1; cx <= 0; cx++) for (let cy = Math.floor(y / 100) - 1; cy <= Math.floor(y / 100) + 1; cy++) pop.cellMembers(cx, cy, (id, wx, wy) => {
+      if (wy < y + 20 || wy > y + 90 || Math.abs(wx) > 8) return;
+      all++; if (drawn.has(id)) seen++;
+    });
+    return [seen, all];
+  };
+  view.update(0, 850, .01);
+  for (let y = 850; y <= 1010; y += 4) view.update(0, y, .25);
+  const [seen, all] = around(1010);
+  expect(all).toBeGreaterThan(15);
+  expect(seen).toBe(all);
 });

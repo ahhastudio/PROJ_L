@@ -57,6 +57,7 @@ import { BeastFlight, SQUAD_DAWN, SQUAD_FIRE, SQUAD_MERGE, SQUAD_NIGHT, SQUAD_RA
 import { formationCenter } from './formation';
 import { mapClickAction } from './ui/map-aim';
 import { Population, type WorldPoint } from './sim/population';
+import { FieldLife } from './sim/field-life';
 import { ARRIVAL_RANGE, YardVisitors } from './sim/yard-visitors';
 import { WONDER_PREFIX, corridorMonsters, normBearing, toWorld } from './sim/field';
 import { TrailReveal } from './trail-reveal';
@@ -337,6 +338,8 @@ export class Game {
   private readonly view: MonsterView;
   private visitors: YardVisitors;
   private population: Population;
+  /** 고양이로 돌아다닐 때 둘레의 몬스터가 사는 모습 */
+  private life!: FieldLife;
   private tracked?: WorldPoint;
   /** Archer lock-on on a found chest: aims at its fixed spot until the chest is opened. */
   private trackedSpot?: { id: string; x: number; y: number };
@@ -650,6 +653,7 @@ export class Game {
     this.view = new MonsterView(this.world.field, this.data, this.world);
     this.population = new Population(this.data, this.progress.population, this.progress.landmarksDone);
     this.view.population = this.population;
+    this.view.life = this.life = new FieldLife(this.population, this.data.balance.cellSize);
     this.visitors = new YardVisitors(this.data, this.world.yardObstacles(ARRIVAL_RANGE), this.population, this.progress.population);
     this.view.setVisitors(this.visitors.guests);
     this.effects = new Effects(this.world.field, this.rig, this.world, this.view);
@@ -1028,6 +1032,7 @@ export class Game {
       this.audio.play('tap', .45);
       this.hud.toast(tr('A cat moved in! Visit your front door to see cat styles.'), 5);
     }
+    if (this.flow.mode === 'yard') this.life.step(dt, this.catReady ? { ...this.yardCat.spot, ready: this.flow.charging ? this.charge : 0, aim: this.viewBearing } : undefined);
     if (paw && this.catReady) {
       const now = this.yardCat.spot;
       if (this.fog.revealSegment(paw.wx, paw.wy, now.wx, now.wy, SHOT_REVEAL)) this.progress.fog = this.fog.encode();
@@ -1301,6 +1306,7 @@ export class Game {
     if (this.dragonLands(dt)) return;
     if (this.catLeaving && (this.catLeaving.left -= dt) <= 0) {
       this.catHome(this.catLeaving.cls);
+      this.life.clear();
       this.yardView();
       this.rig.snap();
       this.blackout.reopen();
@@ -2802,6 +2808,7 @@ export class Game {
     // 마지막 공격이 잡았으면 태우지 못한다
     if (!p.dragon) { this.flow.finishRun(); this.resultKind = 'raid'; this.leaveResult(); return true; }
     this.catHome();
+    this.life.clear();
     this.dragonWait = 0;
     this.party.setAsleep(null);
     this.clearCompanionShots();
@@ -3321,6 +3328,7 @@ export class Game {
   /** 누가 쳐들어오든 만화나 카메라 전환 없이 바로 배치 단계로 이어진다. */
   private startRaid(immediate = false): void {
     this.catHome();
+    this.life.clear();
     this.input.suspend();
     this.input.releasePointer();
     const p = this.progress;
@@ -4080,6 +4088,7 @@ export class Game {
     this.pick.clear();
     this.population = new Population(this.data, this.progress.population, this.progress.landmarksDone);
     this.view.population = this.population;
+    this.view.life = this.life = new FieldLife(this.population, this.data.balance.cellSize);
     this.visitors = new YardVisitors(this.data, this.world.yardObstacles(ARRIVAL_RANGE), this.population, this.progress.population);
     this.view.setVisitors(this.visitors.guests);
     this.world.setRelics(ownedRelics(this.progress, this.data).map(r => r.id));

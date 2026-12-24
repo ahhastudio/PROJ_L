@@ -38,11 +38,12 @@ export class VisitorEmotes {
     this.count = 0;
   }
 
-  show(v: Visitor, distance: number): void {
-    if (this.count >= 12 || distance > 31 || typeof document === 'undefined') return;
+  /** wx, wy: 선 자리, far: 이 거리(m)까지 보인다, tall: 머리 위 높이(m), large: 크기 배율 */
+  show(v: Pick<Visitor, 'pose' | 'phase' | 'alertTime' | 'hop'>, wx: number, wy: number, distance: number, far = 31, tall = 1.94, large = 1): void {
+    if (this.count >= 12 || distance > far || typeof document === 'undefined') return;
     const sleep = v.pose === 'sleep';
     if (!sleep && v.pose !== 'startle') return;
-    const dir = Math.atan2(v.monster.wx - this.stage.focusX, v.monster.wy - this.stage.focusY);
+    const dir = Math.atan2(wx - this.stage.focusX, wy - this.stage.focusY);
     for (let i = 0; i < this.count; i++) {
       if (Math.cos(dir - this.directions[i]) > .995) return;
     }
@@ -58,7 +59,7 @@ export class VisitorEmotes {
     sprite.visible = true;
     const wave = Math.sin(v.phase * 3);
     const size = sleep ? .94 + wave * .06 : 1 + .36 * Math.sin(Math.min(1, v.alertTime * 5) * Math.PI);
-    sprite.scale.setScalar(size);
-    this.stage.place(sprite, v.monster.wx, v.monster.wy, sleep ? 1.12 + .12 * wave : 1.94 + v.hop);
+    sprite.scale.setScalar(size * large);
+    this.stage.place(sprite, wx, wy, sleep ? tall * .58 + .12 * wave : tall + v.hop);
   }
 }
