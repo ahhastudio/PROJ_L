@@ -36,3 +36,5 @@ h1 { margin:0 0 6px; font-size:22px; }
   .side { top:10px; } .side strong { font-size:27px; }
   #tools { gap:6px 12px; bottom:8px; } label span { padding:6px 9px; font-size:13px; } legend { display:none; }
 }
+#field-link { display:block; margin:0 0 12px; padding:8px 12px; border:2px solid var(--ink); border-radius:9px; background:#a9d8ef; color:inherit; text-align:center; text-decoration:none; font-weight:700; }
+#field-link:hover { background:var(--gold); }
