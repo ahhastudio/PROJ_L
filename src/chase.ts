@@ -48,6 +48,11 @@ export function viewScale(speed: number): number {
   return Math.min(2.4, chaseView(speed).back / chaseView(SLOW).back);
 }
 
+/** 카메라가 물러난 만큼 몬스터를 키우는 배율. back: 기술 뒤로 물러난 거리(m). 먼 구역의 큰 몬스터가 집 앞 고블린보다 작아 보이지 않게 한다. */
+export function monsterScale(back: number): number {
+  return Math.min(2.4, Math.max(1, back / chaseView(SLOW).back));
+}
+
 /** 기술이 다한 뒤 카메라가 관성으로 더 나아가는 거리(m). back: 기술과의 거리, t: 지난 초. */
 export function endGlide(back: number, t: number): number {
   return back * 0.4 * (1 - Math.exp(-t / 0.25));

@@ -137,6 +137,7 @@ function campScene(lit: boolean, gone = false): SceneSetup {
   return ({ stage, world, rig }) => {
     const { camp } = world.wonders, view = fieldView(stage, world), eye = new THREE.Vector3(), look = new THREE.Vector3(), t = Number(new URLSearchParams(location.search).get('t') ?? 0);
     world.wonders.rest(gone ? ['dwarf'] : []);
+    camp.big = lit ? 2.4 : Number(new URLSearchParams(location.search).get('big') ?? 2.4);
     void camp.prepare().then(() => { if (lit) { camp.play(); camp.seek(t); } });
     return (dt) => {
       const at = campCamera(lit ? t : 0, eye, look), back = lit ? 1 : Math.max(1, t);

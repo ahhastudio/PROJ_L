@@ -1459,6 +1459,11 @@ const gameCamp: Scenario = async (ctx) => {
   await page.waitForFunction(() => window.__game!.debugState().mode === 'run', undefined, { timeout: WAIT_MS, polling: 20 });
   await page.evaluate(() => window.__game!.debugHoldCharge(null));
   let f = await camp();
+  if (process.env.COUNT) await page.evaluate(`(() => {
+    const v = window.__game.view, L = window.__fl = {}; const add = (k) => { const b = Math.floor((window.__game.run?.sim.projectiles?.[0]?.d ?? 0) / 500) * 500; const o = L[b] ??= {}; o[k] = (o[k] ?? 0) + 1; };
+    const im = v.onImpact.bind(v); v.onImpact = (e, m, c) => { if (e.type === 'kill') { const r = v.records.get(m.key), eye = v.stage.camera.position; add('kill:' + m.type + '/' + (r ? r.type : 'none')); const d = Math.hypot(m.wx - v.focusX - eye.x, m.wy - v.focusY + eye.z); add('dist' + Math.min(200, Math.floor(d / 25) * 25)); add(v.fastFlight ? 'fast' : 'slow'); add(v.riding ? 'riding' : 'still'); } return im(e, m, c); };
+    const fl = v.fling.bind(v); v.fling = (...a) => { const ok = fl(...a); add(ok ? 'flung' : 'refused'); if (!ok) add('no:' + (!v.frustum.visible(a[3], a[4], a[1].height, a[1].radius) ? 'offscreen' : v.riding && !v.flung.ahead(a[3], a[4]) ? 'far' : 'full')); return ok; };
+  })()`);
   if (!fire) {
     // 불이 아닌 공격은 야영지를 그대로 지나간다
     const from = Number(process.env.FROM ?? 2150), to = Number(process.env.TO ?? 3300);
@@ -1466,9 +1471,10 @@ const gameCamp: Scenario = async (ctx) => {
     for (let i = 0; i < 2000 && lead < to && (await state(page)).mode === 'run'; i++) {
       await pass(lead < from - 300 ? .1 : 1 / 60, lead < from - 300 ? .05 : 1 / 60);
       lead = (await state(page)).lead ?? 0;
-      if (lead > from && n < 10 && i % Number(process.env.EVERY ?? 3) === 0) { console.log(`  ${n} 거리 ${Math.round(lead)}`); await shoot(`p${n++}`); }
+      if (lead > from && n < 10 && i % Number(process.env.EVERY ?? 3) === 0) { console.log(`  ${n} 거리 ${Math.round(lead)}`); if (process.env.COUNT) console.log(await page.evaluate(`(() => { const v = window.__game.view, cam = v.stage.camera, e = v.flung.eye, m = cam.matrixWorldInverse.elements, out = []; let on = 0; const F = 1 / Math.tan(cam.fov * Math.PI / 360); for (const f of v.flung.flying) { const x = f.x - (v.focusX), y = f.h, z = -f.y + v.focusY; const cx = m[0]*x+m[4]*y+m[8]*z+m[12], cy = m[1]*x+m[5]*y+m[9]*z+m[13], cz = m[2]*x+m[6]*y+m[10]*z+m[14]; const sx = cx / -cz * F / cam.aspect, sy = cy / -cz * F, ok = cz < 0 && Math.abs(sx) < 1 && Math.abs(sy) < 1 && !f.pass; if (ok) { on++; out.push([Math.round(-cz), sx.toFixed(2), sy.toFixed(2), 'px' + Math.round(f.height * f.big * f.swell / -cz * F * 360), 'age' + (f.t / f.life).toFixed(2)].join(' ')); } } return on + '/' + v.flung.flying.length + ' | ' + out.filter((_, i) => i % Math.ceil(out.length / 14) === 0).join(' | '); })()`)); await shoot(`p${n++}`); }
     }
     f = await camp();
+    if (process.env.COUNT) console.log(JSON.stringify(await page.evaluate('window.__fl'), null, 1));
     check(ctx, lead >= to && f.t === null, `야영지를 지나 ${Math.round(lead)}m까지 갔다`);
     for (let i = 0; i < 60 && (await state(page)).mode !== 'yard'; i++) await pass(.5);
     f = await camp();

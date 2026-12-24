@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { GAME_DATA } from '../sim/data';
 import { DwarfModel, loadDwarf, MINER, type DwarfLook } from './dwarf-model';
 import { box, cone, cyl, glowing, part } from './models';
+import { toonMaterial } from './toon';
 import { ball, body, Burst, rnd, type Geo } from './wonder-parts';
 
 /** 불덩이가 모닥불에 닿는 때, 타오르는 때, 손을 녹이는 때, 만세를 부르는 때, 떠나는 때, 끝(초) */
@@ -15,8 +16,10 @@ const TRIBE: readonly (readonly [number, DwarfLook])[] = [
   [150, MINER], [-150, { beard: 0xf3ead6, tunic: 0xb8463a }], [108, { beard: 0x4a3328, tunic: 0x4a6fb0 }],
   [-108, { beard: 0xf0b83c, tunic: 0x7a5aa8 }], [66, { beard: 0xb9bcc6, tunic: 0xd08a34 }], [-66, { beard: 0x8c4a2a, tunic: 0x3f8f96 }],
 ];
-const RING = 21, DWARF = 6.6, NEAR = 1500, PUFFS = 26;
-const { clamp, lerp, smoothstep } = THREE.MathUtils;
+/** 야영지의 크기: 드워프가 마당 광부와 같은 키(고블린보다 조금 크고 오크보다 작다)가 되는 배율, 불이 붙는 장면의 배율, 폐성의 배율 */
+const SMALL = .19, SCENE = .455, RUIN = .7;
+const RING = 21, DWARF = 6.6, NEAR = 1500, PUFFS = 46;
+const { clamp, lerp, smoothstep } = THREE.MathUtils, PUFF = new THREE.Object3D();
 /** 0에서 1로 튀어 오르며 넘쳤다가 가라앉는다 */
 const pop = (u: number): number => u <= 0 ? 0 : 1 + Math.exp(-u * 5) * Math.cos(u * 15) * 1.1 - Math.exp(-u * 14) * 2.1;
 
@@ -73,6 +76,7 @@ export function campCamera(t: number, eye: THREE.Vector3, look: THREE.Vector3): 
   const put = (v: THREE.Vector3, across: number, up: number, out: number): void => { v.set(-ux * out + uy * across, up, uy * out + ux * across); };
   put(eye, 8, lerp(38, 27, u), lerp(128, 92, u) - 3 * t);
   put(look, 0, lerp(26, 14, u), 0);
+  eye.multiplyScalar(SCENE); look.multiplyScalar(SCENE);
   return { x: HOME.x, y: HOME.y };
 }
 
@@ -122,22 +126,30 @@ export class DwarfCampView {
   private readonly wish = new THREE.Group();
   private readonly wishFlame: THREE.Mesh;
   private readonly glow: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-  private readonly smoke: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
+  /** 뭉게연기와 그 테두리 */
+  private readonly smoke: THREE.InstancedMesh;
+  private readonly smokeLine: THREE.InstancedMesh;
   private readonly frost: THREE.Mesh;
   private readonly gems: Burst[];
   private tribe: DwarfModel[] = [];
   private loading?: Promise<void>;
   private gone = false;
+  /** 카메라까지의 거리(m) */
+  private far = 0;
   /** 장면의 시계(초). 장면이 아니면 -1 */
   private t = -1;
   /** 지금 날아가는 공격이 야영지에서 멈춘다. 아니면 카메라가 지나가는 동안 비켜 둔다 */
   solid = true;
+  /** 몬스터를 키워 그리는 배율. 야영지도 함께 커져 드워프와 몬스터의 키 차이가 늘 같다 */
+  big = 2.4;
   private readonly at = new THREE.Vector3();
   private readonly eye = new THREE.Vector3();
 
   constructor() {
     const { group: g, camp } = this;
-    g.add(body(ruin(), .5, 'stone'), camp);
+    const castle = body(ruin(), .5, 'stone');
+    castle.scale.setScalar(RUIN);
+    g.add(castle, camp, this.wish);
     camp.add(body([
       ...campLogs(6), ...tent(-46, -34, 17, 0xa8553f, true), ...tent(48, -36, 19, 0x4f6f8f, true),
       // 광석을 조금 실은 광차
@@ -167,15 +179,15 @@ export class DwarfCampView {
     core.position.y = -5; this.wishFlame.add(core); core.scale.setScalar(.33);
     this.wish.add(flat(round(11.2, 1.18), 0x2a2030, 0), flat(round(10.2, 1.2), 0xfffaf0, .5), this.wishFlame);
     for (const [x, y, r] of [[-9, -13, 2.4], [-12, -18, 1.4]] as const) { const a = flat(round(r + .7), 0x2a2030, 0), b = flat(round(r), 0xfffaf0, .5); a.position.set(x, y, 0); b.position.set(x, y, .5); this.wish.add(a, b); }
-    camp.add(this.wish);
     for (const o of [...this.bolt.children, ...this.wish.children, core]) ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).fog = false;
 
-    for (let i = 0; i < PUFFS; i++) {
-      const p = new THREE.Mesh(ball(1, 1), new THREE.MeshBasicMaterial({ color: i % 2 ? 0x8f8ba3 : 0x9995ac, fog: false }));
-      p.frustumCulled = false;
-      this.smoke.push(p);
-      camp.add(p);
-    }
+    const puff = mergeGeometries([[0, 0, 0, .82], [.52, .3, .2, .5], [-.5, .22, .28, .54], [.1, .5, .3, .5], [-.12, -.35, .42, .5], [.2, .1, -.5, .55]].map(([x, y, z, r]) => ball(r, 2).translate(x, y, z)))!;
+    const billow = toonMaterial(0xffffff), line = new THREE.MeshBasicMaterial({ color: 0x3f3852, side: THREE.BackSide, fog: false });
+    billow.fog = false;
+    this.smoke = new THREE.InstancedMesh(puff, billow, PUFFS);
+    this.smokeLine = new THREE.InstancedMesh(puff, line, PUFFS);
+    for (let i = 0; i < PUFFS; i++) this.smoke.setColorAt(i, new THREE.Color(i % 3 ? 0xa7a1bd : 0x918ba9));
+    for (const m of [this.smoke, this.smokeLine]) { m.frustumCulled = false; g.add(m); }
     const hoard = new THREE.Group();
     hoard.scale.setScalar(.34);
     this.gems = [0xffd23a, 0xffc12e, 0x56e0ff, 0xff5a8a, 0x8aff7a].map((c, i) => new Burst(hoard, i < 2 ? 34 : 14, c, i < 2 ? 5 : 6, false));
@@ -201,23 +213,44 @@ export class DwarfCampView {
     this.gone = gone;
     this.t = -1;
     this.camp.visible = !gone;
+    this.wish.visible = this.smoke.visible = this.smokeLine.visible = false;
     this.paint(0);
   }
 
   /** 불이 닿은 장면을 시작한다. 시계는 seek로 옮긴다. */
   play(): void { void this.prepare(); this.t = 0; }
-  seek(t: number): void { if (this.t >= 0) { this.t = t; this.paint(t); } }
+  seek(t: number): void { if (this.t >= 0) { this.far = 0; this.t = t; this.paint(t); } }
 
   update(t: number, camera?: THREE.Camera): void {
     this.group.visible = this.t >= 0 || this.solid || !camera || !this.inside(camera);
     if (this.t >= 0 || this.gone || !this.group.visible) return;       // 장면은 seek가 그린다
-    this.paint(t, !camera || this.group.getWorldPosition(this.at).distanceTo(camera.getWorldPosition(this.eye)) < NEAR);
+    this.far = camera ? this.group.getWorldPosition(this.at).distanceTo(camera.getWorldPosition(this.eye)) : 0;
+    this.paint(t, this.far < NEAR);
   }
 
   /** 카메라가 모닥불 앞에서 폐성 뒤로 빠져나갈 때까지 */
   private inside(camera: THREE.Camera): boolean {
     const { x, y, z } = this.group.worldToLocal(camera.getWorldPosition(this.eye));
-    return Math.abs(x) < 200 && y < 190 && z < 75 && z > -180;
+    return Math.abs(x) < 145 && y < 135 && z < 45 && z > -130;
+  }
+
+  /** 멀리서도 보이는 연기 기둥. 멀리서 볼수록 굵고 높게 그려 마당에서도 눈에 띈다. thin: 1이면 그대로, 0이면 사라진다 */
+  private billow(clock: number, thin: number): void {
+    this.smoke.visible = this.smokeLine.visible = thin > 0;
+    if (!(thin > 0)) return;
+    const far = smoothstep(this.far, 300, 2000), wide = 1 + 1.1 * far, tall = 1 + .3 * far;
+    for (let i = 0; i < PUFFS; i++) {
+      const u = (clock * .03 + i / PUFFS) % 1, r = (.9 + 50 * u ** .85) * wide * thin * Math.min(1, u * 14) * Math.min(1, (1 - u) * 3);
+      PUFF.position.set((150 * u * u + 16 * u * Math.sin(i * 2.4)) * wide, 6 + 600 * tall * u ** 1.2, -20 * u + 14 * u * Math.cos(i * 1.7));
+      PUFF.rotation.set(0, 0, i * 1.9 + clock * (i % 2 ? .12 : -.12));
+      PUFF.scale.setScalar(Math.max(.001, r));
+      PUFF.updateMatrix();
+      this.smoke.setMatrixAt(i, PUFF.matrix);
+      PUFF.scale.setScalar(Math.max(.001, r * 1.07 + .25));
+      PUFF.updateMatrix();
+      this.smokeLine.setMatrixAt(i, PUFF.matrix);
+    }
+    this.smoke.instanceMatrix.needsUpdate = this.smokeLine.instanceMatrix.needsUpdate = true;
   }
 
   private paint(clock: number, near = true): void {
@@ -243,16 +276,10 @@ export class DwarfCampView {
       this.bolt.scale.setScalar(lerp(1.2, 1, u) * (1 - .6 * rest) * (1 + .1 * Math.sin(t * 60)));
     }
     this.wish.visible = near && !scene;
-    this.wish.position.set(24, 41 + 1.6 * Math.sin(clock * 2.2), 0);
+    this.camp.scale.setScalar(scene ? SCENE : SMALL * this.big);
+    this.wish.position.set(17, 27 + 1.4 * Math.sin(clock * 2.2), 0);
     this.wishFlame.scale.setScalar(1 + .12 * Math.sin(clock * 5));
-    // 멀리서도 보이는 한 줄기 연기
-    this.smoke.forEach((p, i) => {
-      const u = (clock * .05 + i / PUFFS) % 1, thin = on ? Math.max(0, 1 - lit * 2.5) : 1;
-      p.visible = thin > 0;
-      // 서로 겹쳐 한 줄기로 이어지고, 끝에서는 작아지며 사라진다
-      p.position.set(34 * u * u + 7 * u * Math.sin(i * 2.4), 15 + 265 * u ** 1.25, -14 * u + 5 * u * Math.cos(i * 1.7));
-      p.scale.setScalar(Math.max(.01, (1.3 + 17 * u ** .8) * thin * Math.min(1, u * 16) * Math.min(1, (1 - u) * 2.6)));
-    });
+    this.billow(clock, on ? Math.max(0, 1 - lit * 2.5) : 1);
     const spill = scene ? t - CAMP_CHEER : -1;
     this.gems.forEach((b, i) => b.show(spill >= 0 ? Math.min(1, spill / 2.4) : 1, (i - 2) * 10, 20, 30));
     this.tribe.forEach((d, i) => {
