@@ -63,7 +63,7 @@ import { TrailReveal } from './trail-reveal';
 import { timeScale } from './sim/pacing';
 import { REGIONS, playerLevel, regionName } from './sim/regions';
 import { applyDragonFire, applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidReady, setMain, raidNotice, tickRaid, woundDragon, type RaidNoticeState } from './sim/progress';
-import { projectileHeight, shotLife } from './sim/projectiles';
+import { projectileHeight, shotLife, spentAt } from './sim/projectiles';
 import { Rng } from './sim/rng';
 import { RaidSim, companionRange, priestZone } from './sim/raid';
 import { landmarkAchievements } from './sim/landmark-events';
@@ -176,6 +176,8 @@ const FOE_ALERT: Record<FoeId, string> = { knights: 'Royal Knights!', allKnights
 const COMPANION_SHOT_SPEED = 40;
 /** 자동·부분 충전 공격이 마당에서 날아가 보이는 거리(m). */
 const YARD_SHOT_RANGE = 120;
+/** 마당에서 보이는 공격의 속도(m/s) */
+const yardShotSpeed = (cls: Projectile['cls']): number => cls === 'archer' || cls === 'sword' ? launchRush(cls, 0, COMPANION_SHOT_SPEED) : COMPANION_SHOT_SPEED;
 /** 동료의 공격은 실제로 날아가는 것을 이 거리(m)까지 그린다. */
 const COMPANION_SEEN = 350;
 /** 동료의 공격은 카메라 곁에서 쏘므로 기본 크기로 시작해, 쏜 자리에서 이 거리(m) 사이에 제 크기로 자란다. */
@@ -512,7 +514,8 @@ export class Game {
   private readonly doubleTap: DoubleTap;
   private companionSim: CompanionSim;
   /** 동료가 쏜 보여 주기용 기술 */
-  private companionShots: (Projectile & { windup?: number })[] = [];
+  /** source: 이 그림이 보여 주는 실제 공격. 힘이 다해 끝나면 그 자리에서 그림도 사라진다. */
+  private companionShots: (Projectile & { windup?: number; source?: RunSim })[] = [];
   private companionShotId = 0;
   private unsavedShots = 0;
   /** 새로 고용해 아직 눌러 보지 않은 직업(초상화 강조) */
@@ -1434,12 +1437,14 @@ export class Game {
         continue;
       }
       // 마당에서 보이는 짧은 공격도 발사 순간에 빠르게 뻗는다. 실제 판정은 RunSim이 맡는다.
-      const speed = p.cls === 'archer' || p.cls === 'sword'
-        ? launchRush(p.cls, 0, COMPANION_SHOT_SPEED) : COMPANION_SHOT_SPEED;
-      p.d += speed * dt;
+      p.d += yardShotSpeed(p.cls) * dt;
       if (p.cls === 'sword') p.width = bladeWidth(this.stats, p.d) + (this.stats.sword.pressure ?? 0);
     }
-    for (const p of this.companionShots) if (p.d >= p.endD) {
+    for (const p of this.companionShots) {
+      // 하늘로 쏜 공격은 보이는 자리에서 터지고, 땅의 공격은 힘이 다한 자리에서 끝난다
+      const spent = p.source && p.endReason !== 'sky' ? spentAt(p.source.projectiles) : null;
+      if (spent !== null) p.endD = Math.min(p.endD, spent);
+      if (p.d < p.endD) continue;
       p.d = p.endD; p.alive = false;
       // 하늘로 짧게 쏜 공격은 마당에서 올려다보이는 자리에서 불꽃놀이처럼 터진다
       if (p.endReason !== 'sky') continue;
@@ -2981,6 +2986,7 @@ export class Game {
     // 본 화면에서도 영웅이 쏜 기술이 마당 밖으로 날아가는 게 보인다(카메라는 따라가지 않는다)
     const id = --this.companionShotId;
     this.companionShots.push({
+      source: sim,
       // 마당용 복제 이펙트만 수동 공격의 발사 프레임까지 기다린다. 실제 공격은 이미 진행 중이다.
       windup: stats.main !== 'mage' && !automatic ? STRIKE_AT : 0,
       width: stats.main === 'archer' ? stats.archer.halfWidth : undefined,
@@ -3012,6 +3018,8 @@ export class Game {
       } else {
         r.flown += dt;
         r.scale = timeScale(sim.leadDistance(), r.stats.flightSpeed, r.realElapsed, this.data.balance);
+        // 마당에서 보이는 동안은 그림과 나란히 날아, 맞는 순간과 끝나는 자리가 그림과 맞는다
+        if (!sim.union && !r.launch.sky && r.launch.chargeRatio < 1 && sim.leadDistance() < YARD_SHOT_RANGE) r.scale = Math.max(r.scale, yardShotSpeed(r.stats.main) / r.stats.flightSpeed);
         const n = x.stepper.advance(dt, r.scale);
         for (let i = 0; i < n && !sim.finished; i++) for (const e of sim.step(x.stepper.step)) this.onStowedEvent(r, e);
         if (n) { this.checkDragon(r); this.trackLead(r); this.beeStruck(r); }
