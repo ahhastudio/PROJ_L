@@ -7,8 +7,10 @@ import { box, cone, cyl, glowing, merge, part } from './models';
 import type { Geo } from './wonder-parts';
 import { addOutline, toonMaterial } from './toon';
 
-/** 광산 자리(sim 좌표). 울타리 바로 밖, 북쪽을 볼 때 오른쪽 앞이다 */
-export const MINE = { wx: 11.5, wy: 25 } as const;
+/** 광산 자리(sim 좌표). 마왕성(북)의 반대편, 인간 성 쪽 울타리 바로 밖이다. 살림은 집을 마주 본다 */
+export const MINE = { wx: -11.5, wy: -25 } as const;
+/** 살림이 차지한 둥근 터(sim 좌표, m). 집고양이가 천막을 뚫지 않고 돌아간다 */
+export const CAMP = { wx: -19, wy: -27.5, r: 17 } as const;
 const BEARING = Math.atan2(MINE.wx, MINE.wy);
 /** 이만큼 광산 쪽을 보면 걸어 들어온다. 딴 데만 보고 있으면 PATIENCE초 뒤에 온다 */
 const IN_VIEW = .55, PATIENCE = 12;
@@ -66,6 +68,7 @@ export class YardMiner {
 
   constructor(origin: THREE.Group) {
     this.place.position.set(MINE.wx, 0, -MINE.wy);
+    this.place.rotation.y = Math.PI;
     this.sparks = new THREE.InstancedMesh(new THREE.OctahedronGeometry(.17, 0), new THREE.MeshBasicMaterial({ color: 0xffd23a }), SPARKS);
     this.sparks.frustumCulled = false;
     this.shade.position.y = .05;
