@@ -19,7 +19,7 @@ import { fieldBossKind } from './field-bosses';
 import { CrowdFrustum, farMonsterModel, monsterModel } from './monster-model';
 import type { MonsterLookup, StandSpot } from './effects';
 import { FlingBodies, FLING_COLORS } from './fling-bodies';
-import { RIDE_SPEED, ageGusts, enlargeFling, flinchAt, flingKind, launchFling, newFlinch, passGap, type Blast, type FlingKind, type Wind } from '../fling';
+import { RIDE_SPEED, ageGusts, flinchAt, flingKind, launchFling, newFlinch, passGap, type Blast, type FlingKind, type Wind } from '../fling';
 import { cellLoadRange } from './field-cells';
 import { simToWorld, type Stage } from './scene';
 import type { World } from './world';
@@ -49,8 +49,6 @@ const FLUNG_TALL = 5.4;
 const FLING_RANGE = 150, FLIGHT_RANGE = 260;
 /** 합동기에 휩쓸려 함께 보이는 몸의 수 */
 const SWEPT_MAX = 22;
-/** 멀리 물러난 화면에서 "화면 안의 적"으로 세는 둘레(m) */
-const WIDE_REACH = 150;
 /** 고양이가 밟아 납작해진 몸은 고양이를 가리지 않을 만큼만 보인다 */
 const PAW_MAX = 14;
 /** 맞고 버틴 몸이 번쩍이는 시간과 밀려났다 돌아오는 시간(초) */
@@ -128,8 +126,6 @@ export class MonsterView implements MonsterLookup {
   /** 직업의 기술이 노드로 자란 정도(0..1): 맞은 몸의 반응도 그만큼 커진다. */
   zeal: (cls: ShotClass) => number = () => 1;
   private readonly flung: FlingBodies;
-  /** 카메라가 멀리 물러난 만큼 날아가는 몸을 키우는 배율 */
-  zoom = 1;
   private readonly winds: Wind[] = [];
   private readonly blasts: Blast[] = [];
   private shots: readonly Projectile[] = [];
@@ -263,19 +259,19 @@ export class MonsterView implements MonsterLookup {
     // 몇은 카메라 곁을 스치며 날아간다: 얼굴이 보일 만큼 커졌다가 화면 밖으로 사라진다
     // 합동기에서는 신수와 기술이 주인공이다: 휩쓸리는 몸은 몇만 보인다
     if ((kind === 'swept' || kind === 'paw') && !heavy && this.flung.count >= (kind === 'paw' ? PAW_MAX : SWEPT_MAX)) return false;
-    const zoom = this.zoom, far = zoom > 1.2, near = this.riding && (far || this.flung.ahead(x, y, this.fastFlight));
+    const near = this.riding && this.flung.ahead(x, y, this.fastFlight);
     if (this.riding && !heavy && !near) return false;
-    const side = near && !far ? this.flung.passSide(x, y) : null;
+    const side = near ? this.flung.passSide(x, y) : null;
     const pass = side !== null && kind !== 'swept' && kind !== 'paw' && (heavy || this.mayPass(zeal));
     const seed = ((m.id * 0.618034) % 1 + 1) % 1;
     if (pass) this.passSide = side || (this.passSide > 0 ? -1 : 1);
     return this.flung.add(launchFling({
       pass: pass ? this.passSide : undefined, lift: kind === 'paw' ? 1 : this.flung.lift(x, y, this.riding),
-      kind, type, x, y, h, height: m.height, big: heavy ? 1 : Math.min(this.big, Math.max(1, FLUNG_TALL / m.height)), reach: near && !far ? this.flung.reach(x, y, seed) : 0, yaw, zeal, heavy, riding: this.riding,
+      kind, type, x, y, h, height: m.height, big: heavy ? 1 : Math.min(this.big, Math.max(1, FLUNG_TALL / m.height)), reach: near ? this.flung.reach(x, y, seed) : 0, yaw, zeal, heavy, riding: this.riding,
       bearing: hit?.wind.bearing ?? Math.atan2(m.wx, m.wy), lateral: hit?.lateral ?? 0,
       away: blast && Math.hypot(x - blast.x, y - blast.y) > .4 ? Math.atan2(x - blast.x, y - blast.y) : undefined,
       seed,
-    }).map(f => far && this.riding ? enlargeFling(f, zoom) : f));
+    }));
   }
 
   setVisitors(visitors: readonly Visitor[]): void {
@@ -362,15 +358,13 @@ export class MonsterView implements MonsterLookup {
   }
 
   /** 직전 화면의 개별 배우와 원거리 무리. 그리기용 여유 폭은 판정에서 제외한다. */
-  screenTargets(all = false): Monster[] {
+  screenTargets(): Monster[] {
     const targets: Monster[] = [];
     if (this.hidden) return targets;
     const collect = (r: Rec) => {
       if (r.special) return;
       const m = this.current(r);
       if (!m?.alive || !this.frustum.visible(m.wx, m.wy, m.height, m.radius, false)) return;
-      // 고양이를 보려고 물러난 화면에는 훨씬 많이 들어온다. 평소 화면에 담기던 넓이만큼만 센다
-      if (!all && this.zoom > 1.2 && Math.hypot(m.wx - this.focusX, m.wy - this.focusY) > WIDE_REACH) return;
       // 마당 손님의 배우는 이동하지만 체력과 생사는 발사 때 만든 판의 객체와 공유한다.
       targets.push(this.run.get(r.key) ?? m);
     };
@@ -457,10 +451,9 @@ export class MonsterView implements MonsterLookup {
     if (!STAYS.has(m.type)) {
       this.standOf(m.key, target, this.spot);
       // 고속 추적 중 카메라는 초점보다 수백 m 앞에 있을 수 있다. 바로 눈앞의 평면도 날아가야 한다.
-      // 고양이를 보려고 멀리 물러난 카메라에서는 거꾸로 기술 둘레의 몸이 날아간다
-      const eye = this.fastFlight && this.zoom <= 1.2 ? this.stage.camera?.position : undefined;
+      const eye = this.fastFlight ? this.stage.camera?.position : undefined;
       const range = Math.hypot(target.wx - this.focusX - (eye?.x ?? 0), target.wy - this.focusY + (eye?.z ?? 0));
-      if (actor || range < (this.fastFlight ? FLIGHT_RANGE : FLING_RANGE) * Math.sqrt(this.zoom)) {
+      if (actor || range < (this.fastFlight ? FLIGHT_RANGE : FLING_RANGE)) {
         this.fling(e.by, m, r.visitor?.monster.type ?? r.type, this.spot.wx, this.spot.wy, this.spot.h + hop, r.visitor ? r.visitor.yaw : Math.atan2(target.wx, target.wy), !plain);
       }
       if (!actor) return;
@@ -489,7 +482,7 @@ export class MonsterView implements MonsterLookup {
     // 다 자란 공격은 초속 5000m를 넘고, 맞는 순간 시간이 느려지면 더 빨라 보인다. 쫓는 중(chasing)이면 빠르기로 장면 전환을 가리지 않는다
     this.riding = chasing || pace > RIDE_SPEED && pace < 2600;
     this.trackWinds(this.hidden ? 0 : dt);
-    this.flung.update(dt, this.riding, flownX, flownY, chasing, this.zoom > 1);
+    this.flung.update(dt, this.riding, flownX, flownY, chasing);
     // 마당에서 한가할 때 나머지 종류도 하나씩 준비한다(첫 발사 전에 끝난다)
     if (!this.toBake.length && this.stage.renderer && this.time > 4) for (const kind of Object.keys(this.data.monsters)) this.meet(kind);
     if (this.toBake.length && !this.riding && this.time - this.bakedAt > .12) { this.bakedAt = this.time; const kind = this.toBake.shift()!; this.flung.warm(kind); if (!fieldBillboard(kind, true)) farMonsterModel(kind); }

@@ -42,7 +42,7 @@ import { OwnedKV, SAVE_KEY, loadProgress, resetProgress, saveProgress, type KV }
 import { UnionPick, castleAim, fourAwake, canJoin, guardiansResting, openBeasts, restGuardians, tickCooldowns } from './sim/unions';
 import { CompanionSim } from './sim/companions';
 import { GAME_DATA } from './sim/data';
-import { catZoom, chaseView, endGlide, launchRush, launchSpeedCap } from './chase';
+import { chaseView, endGlide, launchRush, launchSpeedCap } from './chase';
 import { StowGate, YardTally } from './barrage';
 import { STRIKE_AT } from './render/hero-pose';
 import { UnionCinema } from './render/union-cinema-view';
@@ -101,8 +101,8 @@ import { HOUSE_SKINS, loadOptions, saveOptions, type HouseSkin } from './options
 import { availableHouse, houseGoals, type HouseGoals } from './sim/house-styles';
 import { applyRelicCooldown, launchBoost, ownedRelics, relicFrom } from './sim/relics';
 import { YardCat } from './render/yard-cat';
-import { GiantCat, POUNCE_SECONDS, STIR, WAKE_SECONDS } from './render/giant-cat';
-import { HOUSE_CAT_EVERY, catChases, wakesCat } from './sim/giant-cat';
+import { GiantCat, STIR, WAKE_SECONDS } from './render/giant-cat';
+import { wakesCat } from './sim/giant-cat';
 import { YardMiner } from './render/yard-miner';
 import { CAMP_BOOM, CAMP_CHEER, CAMP_IN, CAMP_LEAVE, CAMP_SECONDS, CAMP_WARM, campCamera } from './render/dwarf-camp';
 import { minerRate, Takings } from './sim/dwarf-camp';
@@ -171,8 +171,6 @@ const STEER_CAMERA = 0.16;
 const CAT_LEAVES = .45, CAT_VIEW = 900;
 /** 고양이의 온몸이 들어오게 담을 폭(m) */
 const CAT_SPAN = 48;
-/** 고양이가 뛰쳐나가면 카메라가 멀리 물러나는 데 걸리는 시간(초) */
-const CAT_FAR_SECONDS = .9;
 /** 볼거리 연출(초). 세계수는 엘프들이 환호한다 */
 const SCENE_SECONDS = 2.8;
 const TREE_SECONDS = 3.4;
@@ -319,10 +317,10 @@ const RAID_PICK_HOLD = 0.8;
 /** 동료 하나가 모일 때마다 마당 카메라가 더 물러나는 몫. */
 const GROUP_WIDE = 0.05;
 
-/** 컷씬 모아보기에서 고르는 장면. siege: 인간 성이 무너진다, siege_guarded: 신수가 지켜 낸다, siege_weak: 힘이 모자란다 */
-/** 고양이 페이지에서 고르는 장면: 거인 고양이 추격, 집고양이 추격, 씰룩, 잠 깨우기, 대검 선물 */
-export type CatScene = 'giant' | 'house' | 'wiggle' | 'wake' | 'gift';
+/** 고양이 페이지에서 고르는 장면: 뼈에서 불러오기, 고양이로 공격하기 */
+export type CatScene = 'wake' | 'attack';
 
+/** 컷씬 모아보기에서 고르는 장면. siege: 인간 성이 무너진다, siege_guarded: 신수가 지켜 낸다, siege_weak: 힘이 모자란다 */
 export type PreviewScene = 'hire' | 'guardian' | 'attack' | 'ending' | 'siege' | 'siege_guarded' | 'siege_weak' | 'dragon_hunt' | 'dragon_fire' | 'sky_four' | 'sky_solo';
 
 export class Game {
@@ -417,18 +415,13 @@ export class Game {
   private readonly codex: Codex;
   private readonly yardCat: YardCat;
   private readonly giantCat: GiantCat;
-  /** 집고양이가 보기만 한 풀차지 수. 처음엔 두 번째에 나간다 */
-  private catBored = 1;
-  /** 쫓는 고양이를 보려고 카메라가 물러난 몫 0..1 */
-  private catFar = 0;
   private readonly yardMiner: YardMiner;
   private readonly catDash: CatDashView;
   /** 다음 발사는 고양이가 달린다 */
   private catPicked = false;
   private catTold = false;
-  /** 거인의 고양이가 방금 깨어났거나(마당에 처음 온다) 다 놀았다(대검을 가져온다). 쫓아간 방위에서 돌아온다. */
-  private catNews: 'woke' | 'gift' | null = null;
-  private catFrom?: number;
+  /** 거인의 고양이가 방금 깨어났다. 마당에 돌아오면 대검을 물고 온다 */
+  private catGift = false;
   private readonly newCats: CatSkin[] = [];
   private readonly houseDoor = new HouseDoor();
   private readonly houseStyles: HouseStyles;
@@ -847,47 +840,39 @@ export class Game {
   }
 
   /** 고양이 페이지(cat.html). next: 마당에 돌아오면 시작할 장면 */
-  private catShow?: { next: CatScene | null; skin: CatSkin; main: ClassId; pace: number };
+  private catShow?: { next: CatScene | null; pace: number };
 
-  /** 고양이 페이지 전용. 임시 진행에서 장면을 골라 본다. 그대로 직접 쏘아도 된다. */
-  showCat(scene: CatScene, skin: CatSkin, main: ClassId): void {
+  /** 고양이 페이지 전용. 임시 진행에서 장면을 골라 본다. */
+  showCat(scene: CatScene): void {
     this.audio.unlock();
-    this.catShow = { next: scene, skin, main, pace: this.catShow?.pace ?? 1 };
+    this.catShow = { next: scene, pace: this.catShow?.pace ?? 1 };
   }
   /** 재생 빠르기(1은 실제 속도) */
   set catPace(pace: number) { if (this.catShow) this.catShow.pace = pace; }
-  /** 고른 장면이 아직 시작하지 않았다 */
-  get catWaiting(): boolean { return !!this.catShow?.next; }
-  /** 마당에서 다음을 기다리는 중이다 */
-  get catIdle(): boolean { return this.flow.mode === 'yard' && !this.catShow?.next && !this.giantCat.giving; }
 
   private catShowFrame(): void {
-    const show = this.catShow!, p = this.progress;
-    // 습격과 용이 끼어들지 않고, 거인 고양이도 다섯 번 만에 떠나지 않는다
+    const show = this.catShow!, p = this.progress, scene = show.next;
+    // 습격과 용이 끼어들지 않는다
     p.raidPending = false; p.raidElapsed = 0; p.foePending = null; delete p.dragon;
-    if (p.giantCat) p.giantCat.chases = 0;
-    const scene = show.next;
     if (!scene || this.flow.mode !== 'yard') return;
     show.next = null;
-    const home = scene === 'house' || scene === 'gift';
+    const attack = scene === 'attack';
     p.bestDistance = Math.max(p.bestDistance, this.data.balance.roadLength);
     p.wondersDone = p.wondersDone.filter(w => w !== 'bones');
-    delete p.giantCat; delete p.cat;
-    if (home) p.wondersDone.push('bones'); else if (scene !== 'wake') p.giantCat = { chases: 0 };
-    if (scene === 'house') p.cat = { since: 0, skin: show.skin };
-    this.catNews = null;
-    this.catBored = HOUSE_CAT_EVERY;
+    delete p.cat;
+    if (attack) { p.wondersDone.push('bones'); p.cat = { since: 0, skin: 'ginger' }; }
+    this.catGift = false;
     this.giantCat.gone();
     this.yardCat.reset();
-    this.applyMain(scene === 'wake' ? 'sword' : show.main);
-    const bones = Math.atan2(-4300, 6100);
-    this.aim = this.viewBearing = scene === 'wake' ? bones : 0;
+    this.applyMain('sword');
+    const bones = this.data.wonders.find(w => w.id === 'bones')!;
+    this.aim = this.viewBearing = attack ? 0 : Math.atan2(bones.x, bones.y);
     this.pitch = 0;
-    if (scene === 'gift') { this.catNews = 'gift'; return; }
-    this.giantCatFrame({ charging: false } as InputState, 0);
-    if (scene === 'house') this.yardCat.update(p, true, 0, 0, this.x, this.y);
-    if (scene === 'wiggle') this.giantCat.tease();
-    else this.debugFire(this.aim, 1);
+    this.giantCatFrame(0);
+    this.catPicked = attack;
+    if (!attack) { this.debugFire(this.aim, 1); return; }
+    this.yardCat.update(p, true, 0, 0, this.x, this.y);
+    if (this.yardCat.body) this.startCatRun(0, 1);
   }
 
   // ---------- 프레임 ----------
@@ -1026,10 +1011,10 @@ export class Game {
     else if (mode === 'raid') this.raidFrame(s, dt);
     else if (mode === 'result') { if (this.run?.sim.cat) this.catFrame(this.run, dt); else if (this.cinema.struck) this.cinema.impact(dt); else this.followLead(dt); this.spectacle.idle(dt); }
     if (this.finale || this.houseStyles.isOpen) return;
-    this.giantCatFrame(s, dt);
+    this.giantCatFrame(dt);
     if (mode !== 'raid') { this.takings.tick(dt, this.progress); this.mineGold(dt); }
     // 달리는 동안 몸은 catDash가 움직인다
-    if (!this.run?.sim.cat && this.yardCat.update(this.progress, this.flow.mode === 'yard' && !this.giantCat.giving && this.catNews !== 'gift', dt, this.viewBearing, this.x, this.y, this.catReady ? this.flow.charging ? Math.max(.001, this.charge) : 0 : undefined) && welcomeCat(this.progress)) {
+    if (!this.run?.sim.cat && this.yardCat.update(this.progress, this.flow.mode === 'yard' && !this.giantCat.giving && !this.catGift, dt, this.viewBearing, this.x, this.y, this.catReady ? this.flow.charging ? Math.max(.001, this.charge) : 0 : undefined) && welcomeCat(this.progress)) {
       this.save();
       this.audio.play('tap', .45);
       this.hud.toast(tr('A cat moved in! Visit your front door to see cat styles.'), 5);
@@ -1346,7 +1331,6 @@ export class Game {
     // 성직자 혼자 쏘면 몬스터가 아니라 동료를 축복한다(합동기는 그대로 날아간다)
     const blessing = !!shot && this.stats.main === 'priest' && !this.pick.joined.length;
     if (shot && blessing) this.priestShot(shot.bearing, shot.chargeRatio, !!shot.auto);
-    if (shot && !shot.auto) this.giantCat.tease();
     const spare = !!shot && !shot.auto && shot.chargeRatio < 1 && !this.pick.joined.length && this.stowed.length >= MAX_BACKGROUND_SHOTS;
     if (shot && !spare && !blessing) {
       // 유물: 풀차지·자동 발사·다섯 번째 발사 위력
@@ -1913,17 +1897,6 @@ export class Game {
     if (!launch.sky) launch = this.atBee(launch, members.length > 1);
     const locked = launch.sky ? null : this.castleLock(launch, this.stats, members);
     launch = locked ? locked.launch : this.skyward(launch, skyReach(this.stats.flightSpeed, SKY_SECONDS, this.data.balance));
-    if (!locked && catChases(p, launch)) {
-      const lead = { ...launch, wx: launch.ox, wy: launch.oy };
-      if (p.giantCat) {
-        launch = { ...launch, cat: true };
-        this.giantCat.launch(lead);
-      } else if (p.cat && this.yardCat.body && !this.giantCat.giving && ++this.catBored >= HOUSE_CAT_EVERY) {
-        this.catBored = 0;
-        launch = { ...launch, cat: true };
-        this.giantCat.launch(lead, { ...this.yardCat.spot, size: this.yardCat.size, skin: p.cat.skin });
-      }
-    }
     const taken = this.stowed.flatMap((x) => x.run.sim.result().landmarksKilled);
     const sim = this.worldRun(launch, this.stats, members, [...p.landmarksDone, ...taken]);
     const monsters = sim.monsters;
@@ -2258,9 +2231,9 @@ export class Game {
     if (sim.finished) {
       r.linger += dt;
       const { struck } = this.cinema, base = struck ? this.data.balance.spectacle.union.lingerSeconds : LINGER_SECONDS;
-      const linger = r.campT !== undefined ? CAMP_SECONDS + (struck ? CAT_BLAST : 0) + FADE_OUT * .5 : r.beeT !== undefined ? KNOCK_SECONDS + (r.beesDone ? TREE_SECONDS : 0) + FADE_OUT : r.catT !== undefined ? (r.dozing ? STIR + FADE_OUT * .5 : WAKE_SECONDS) + (struck ? CAT_BLAST : 0) + FADE_OUT * .5 : r.dragon ? Math.max(base, DRAGON_WATCH + .2 + (r.dragonDrop ?? 0)) : r.launch.cat ? Math.max(base, POUNCE_SECONDS + FADE_OUT) : base;
+      const linger = r.campT !== undefined ? CAMP_SECONDS + (struck ? CAT_BLAST : 0) + FADE_OUT * .5 : r.beeT !== undefined ? KNOCK_SECONDS + (r.beesDone ? TREE_SECONDS : 0) + FADE_OUT : r.catT !== undefined ? (r.dozing ? STIR + FADE_OUT * .5 : WAKE_SECONDS) + (struck ? CAT_BLAST : 0) + FADE_OUT * .5 : r.dragon ? Math.max(base, DRAGON_WATCH + .2 + (r.dragonDrop ?? 0)) : base;
       // 큰 폭발은 한 번 본 뒤부터 눌러서 넘길 수 있다
-      if ((struck || r.catT !== undefined || r.campT !== undefined || r.beeT !== undefined || r.launch.cat) && skip && r.linger > .5) r.linger = Math.max(r.linger, linger - FADE_OUT);
+      if ((struck || r.catT !== undefined || r.campT !== undefined || r.beeT !== undefined) && skip && r.linger > .5) r.linger = Math.max(r.linger, linger - FADE_OUT);
       if (r.linger >= linger - FADE_OUT && !this.endsStory(r) && !this.bestAhead(r)) this.blackout.close();
       if (r.linger >= linger) this.endRun();
     }
@@ -2407,11 +2380,9 @@ export class Game {
   }
 
   private settleShot(result: ReturnType<RunSim['result']>) {
-    const asleep = !this.progress.dragon, played = !!this.progress.giantCat, bonus = applyRunResult(this.progress, { ...result, gold: 0 }, this.data);
+    const asleep = !this.progress.dragon, slept = !this.progress.wondersDone.includes('bones'), bonus = applyRunResult(this.progress, { ...result, gold: 0 }, this.data);
     if (result.campfire) this.world.wonders.camp.rest(true);
-    if (result.chased) this.catFrom = result.bearing;
-    if (!played && this.progress.giantCat) this.catNews = 'woke';
-    else if (played && !this.progress.giantCat) this.catNews = 'gift';
+    if (slept && this.progress.wondersDone.includes('bones')) this.catGift = true;
     const cat = unlockedCat(this.progress);
     if (cat) this.newCats.push(cat);
     if (result.wonders?.dragon === 'fallen') this.dragonFallen();
@@ -2531,12 +2502,7 @@ export class Game {
   private makeGiantCat(): GiantCat {
     const cat = new GiantCat(this.stage.origin);
     cat.onVoice = kind => this.audio.play(({ meow: 'catMeow', purr: 'catPurr', pounce: 'catPounce', poof: 'catPoof' } as const)[kind], kind === 'pounce' ? .5 : .7);
-    cat.onLand = (wx, wy, radius, hard) => {
-      this.rig.shake(hard ? .5 : .16);
-      this.audio.play('stone', hard ? .5 : .2, .6);
-      const r = this.run;
-      if (r?.launch.cat) for (const e of r.sim.trample(this.view.screenTargets(true), wx, wy, radius)) this.onSimEvent(r, e);
-    };
+    cat.onLand = () => { this.rig.shake(.16); this.audio.play('stone', .2, .6); };
     cat.onGift = () => {
       this.rig.shake(.6);
       this.audio.play('stone', .6, .55);
@@ -2547,34 +2513,14 @@ export class Game {
     return cat;
   }
 
-  private giantCatFrame(s: InputState, dt: number): void {
-    const cat = this.giantCat, p = this.progress, r = this.run, mode = this.flow.mode;
+  private giantCatFrame(dt: number): void {
+    const cat = this.giantCat, r = this.run, mode = this.flow.mode;
     if (mode === 'yard') {
-      if (this.catNews === 'gift') { this.catNews = null; cat.bring(this.aim); }
-      else if (cat.giving) { /* 선물을 내려놓는 중 */ }
-      else if (p.giantCat) {
-        const woke = this.catNews === 'woke';
-        this.catNews = null;
-        cat.stay(this.aim, woke ? Math.atan2(-4300, 6100) : cat.state === 'waiting' || cat.state === 'hopping' || cat.state === 'gone' || cat.state === 'asleep' ? undefined : this.catFrom ?? this.aim);
-        if (woke) this.hud.toast('A giant cat followed you home! Full-charge shots make it chase.', 5.5);
-      } else if (p.wondersDone.includes('bones')) cat.gone();
-      else cat.sleep();
-      cat.yard(dt, this.viewBearing, this.flow.charging && s.charging);
-    } else if (r?.launch.cat && (mode === 'run' || mode === 'result')) {
-      const beast = this.effects.beastAge();
-      cat.chase(dt, { ox: r.launch.ox, oy: r.launch.oy, bearing: r.launch.bearing, wx: r.leadWx, wy: r.leadWy }, !r.sim.finished, !beast && !this.cinema.onStage && !this.spectacle.cutting);
+      if (this.catGift) { this.catGift = false; cat.bring(this.aim); }
+      else if (!this.progress.wondersDone.includes('bones')) cat.sleep();
+      else if (!cat.giving) cat.gone();
+      cat.yard();
     }
-    // 쫓는 동안 카메라가 멀리 물러나고, 기술과 날아가는 몸도 그 거리에서 읽히게 함께 커진다
-    this.catFar = mode === 'run' || mode === 'result' ? Math.min(1, Math.max(0, this.catFar + (cat.running ? dt / CAT_FAR_SECONDS : -dt / .5))) : 0;
-    const k = this.catFar * this.catFar * (3 - 2 * this.catFar), zoom = catZoom(cat.stature, k);
-    this.rig.setCatView(k, cat.stature, cat.flank);
-    this.world.far = k;
-    this.stage.combatLight.shade = 1 - .9 * k;
-    this.spectacle.rush = 1 - .75 * k;
-    this.view.zoom = 1 + (zoom - 1) * .7;
-    // 주인공은 고양이다: 공격은 조금 덜 키운다
-    this.effects.zoom = 1 + (zoom - 1) * .45;
-    this.effects.far = k;
     const looking = r && mode !== 'yard';
     cat.update(dt, looking ? r.leadWx : this.x, looking ? r.leadWy : this.y, mode !== 'raid');
   }
@@ -2587,11 +2533,12 @@ export class Game {
     this.dozeNote();
   }
 
-  /** 거인의 뼈를 맞힌 뒤: 집 쪽에서 뼈와 고양이를 함께 올려다본다. */
+  /** 거인의 뼈를 맞힌 뒤: 집 쪽에서 뼈를 올려다보다가, 깨어난 고양이에게 다가간다. */
   private catCamera(r: RunState): void {
-    const w = this.data.wonders.find(x => x.id === 'bones')!, far = Math.hypot(w.x, w.y), ux = w.x / far, uy = w.y / far, t = r.catT ?? 0, back = 1130 - 60 * t;
-    this.poseEye.set(-ux * back + uy * 150, 150, uy * back + ux * 150);
-    this.poseLook.set(0, 165, 0);
+    const w = this.data.wonders.find(x => x.id === 'bones')!, far = Math.hypot(w.x, w.y), ux = w.x / far, uy = w.y / far, t = r.catT ?? 0;
+    const near = r.dozing ? 0 : THREE.MathUtils.smoothstep(t, .1, 1.3), back = 1130 - 60 * t - 330 * near;
+    this.poseEye.set(-ux * back + uy * 150, 150 - 50 * near, uy * back + ux * 150);
+    this.poseLook.set(0, 165 - 45 * near, 0);
     this.rig.setStatic(this.poseEye, this.poseLook, w.x, w.y);
   }
 
@@ -2866,7 +2813,7 @@ export class Game {
     }
     // 모닥불이 대신 타오른다
     if (e.type === 'finished' && r.endCls && !(r === this.run && r.sim.campfire) && !(r === this.run && this.cinema.struck) && (r === this.run || r.endCls === 'union')) {
-      this.effects.finale(r.leadWx, r.leadWy, r.leadH, r.endCls, chaseView(r.speed).back / 13 * (r === this.run ? this.effects.zoom : 1), r.launch.bearing);
+      this.effects.finale(r.leadWx, r.leadWy, r.leadH, r.endCls, chaseView(r.speed).back / 13, r.launch.bearing);
       if (r.endCls !== 'union') this.soloEnding(r, r.endCls);
     }
     if (e.type === 'gems') {
@@ -4033,8 +3980,7 @@ export class Game {
     delete this.progress.population;
     delete this.progress.landmarkEvents;
     delete this.progress.cat;
-    delete this.progress.giantCat;
-    this.catNews = null;
+    this.catGift = false;
     this.giantCat.gone();
     this.newCats.length = 0;
     this.yardCat.reset();

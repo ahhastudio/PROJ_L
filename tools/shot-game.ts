@@ -1556,35 +1556,17 @@ const gameBonesDoze: Scenario = async (ctx) => {
     for (let i = 0; i < 400 && !await hit(); i++) await pass(.1);
     for (const at of ['1', '2', '3']) { await pass(.45); await shoot(`${main}${at}`); }
     for (let i = 0; i < 40 && (await state(page)).mode === 'run'; i++) await pass(.5);
-    const woke = await page.evaluate('!!window.__game.progress.giantCat');
+    const woke = await page.evaluate('window.__game.progress.wondersDone.includes("bones")');
     check(ctx, woke === (main === 'sword'), `${main}: 고양이가 ${woke ? '깼다' : '잔다'}`);
-    await pass(1);
-    await shoot(`${main}4home`);
+    for (const at of ['4come', '5bite', '6give', '7give', '8poof', '9small', '9small2']) { await pass(.8); await shoot(`${main}${at}`); }
   }
 };
 
-/** 고양이가 쫓는 화면과 평소 화면에서 직업마다 공격이 어떻게 보이는지 나란히 찍는다. ONLY=sword,archer 로 고른다 */
-const gameCatShots: Scenario = async (ctx) => {
-  const { page } = ctx, { pass, shoot, open, fire } = stepped(ctx, 'catshot');
-  const nodes = await page.evaluate('Object.fromEntries(window.__game.data.nodes.map(n => [n.id, n.maxLevel]))') as Record<string, number>;
-  const only = process.env.ONLY?.split(',');
-  for (const main of ['sword', 'archer', 'mage'] as const) for (const cat of [true, false]) {
-    if (only && !only.includes(main) || !cat && process.env.CAT) continue;
-    await open({ levels: nodes, bestDistance: 9000, autoFireOff: true, ...(cat ? { giantCat: { chases: 0 } } : {}) });
-    await page.evaluate(m => { const g = window.__game!; g.debugMain(m); g.debugPitch(0); }, main);
-    await pass(1, .1);
-    if (cat) { await page.evaluate('window.__game.giantCat.tease()'); await pass(.5); await shoot(`${main}-0wiggle`); }
-    await fire(1);
-    await pass(cat ? 2.2 : 1.6);
-    for (const k of cat ? [1, 2, 3, 4, 5] : [1, 2]) { await pass(.35); await shoot(`${main}-${cat ? 'cat' : 'plain'}${k}`); }
-  }
-};
-
-// 마당 조정: 영웅이 서 있는 곳에서 이어 조종하기, 굵은 화살(짧게·가득), 거인의 고양이의 크기와 추격
+// 마당 조정: 영웅이 서 있는 곳에서 이어 조종하기, 굵은 화살
 const gameTweaks: Scenario = async (ctx) => {
   const { page } = ctx, { pass, shoot, open, fire } = stepped(ctx, 'tweak');
   const nodes = await page.evaluate('Object.fromEntries(window.__game.data.nodes.map(n => [n.id, n.maxLevel]))') as Record<string, number>;
-  await open({ levels: nodes, bestDistance: 9000, autoFireOff: true, giantCat: { chases: 0 } });
+  await open({ levels: nodes, bestDistance: 9000, autoFireOff: true });
   await pass(3, .1);
   const spots = (): Promise<any> => page.evaluate('(() => { const g = window.__game; return { x: g.x, y: g.y, main: g.party.main, at: Object.fromEntries(g.party.heroSpots([]).map(h => [h.cls, [h.wx, h.wy]])) }; })()');
   await shoot('1before');
@@ -1600,19 +1582,6 @@ const gameTweaks: Scenario = async (ctx) => {
   for (let i = 0; i < 60 && !await page.evaluate('window.__game.companionShots.some(p => p.cls === "archer" && p.d > 12)'); i++) await pass(.02, .02);
   await shoot('4tap');
   await pass(2, .1);
-  await fire(1);
-  const cat = () => page.evaluate('(() => { const g = window.__game, c = g.giantCat, r = g.run; return r ? `${g.flow.mode} ${c.state} 그려짐 ${c.rig.visible} 앞 ${Math.round(c.gap)}m 크기 ${c.size.toFixed(1)} 빠르기 ${Math.round(r.speed)}` : "끝"; })()');
-  await pass(1.6);
-  for (let k = 10; k < 28; k++) { await pass(.15); await shoot(`5chase${k}`); }
-  for (let i = 0; i < 400 && await page.evaluate('window.__game.flow.mode === "run" && window.__game.giantCat.state === "chasing"'); i++) await pass(.05);
-  for (const k of ['a', 'b', 'c', 'd']) { await pass(.4); await shoot('6pounce' + k); } console.log(await cat());
-  // 집고양이도 가끔 커져서 쫓는다
-  await open({ levels: { sword_power: 10 }, bestDistance: 3000, autoFireOff: true, wondersDone: ['bones'], runs: 30, cat: { since: 0, skin: 'calico' } });
-  await pass(2, .1);
-  await page.evaluate('window.__game.catBored = 9');
-  await shoot('7house');
-  await fire(1);
-  for (const k of [1, 2, 3, 4]) { await pass(.6); await shoot(`8house${k}`); }
 };
 
 // 짧게 쏜 공격은 실제로 날고 있는 자리에 그려지고, 끝나면 함께 사라진다. 땅으로 셋, 하늘로 하나, 용에게 하나
@@ -2447,7 +2416,6 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-bees': guard(gameBees),
   'game-tap': guard(gameTap),
   'game-tweaks': guard(gameTweaks),
-  'game-cat-shots': guard(gameCatShots),
   'game-dragon-aim': guard(gameDragonAim),
   'game-bones-doze': guard(gameBonesDoze),
   'game-camp': guard(gameCamp),

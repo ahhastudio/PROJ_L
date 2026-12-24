@@ -1,5 +1,4 @@
 import { GAME_DATA } from './data';
-import { CAT_CHASES } from './giant-cat';
 import { downBee } from './bees';
 import { recordLandmarks } from './landmark-events';
 import { applyRegionClears, regionsOf } from './regions';
@@ -93,11 +92,8 @@ export function applyRunResult(
   if (w.dragon === 'fallen') { finishWonder(p, 'dragon'); delete p.dragon; }
   // 몸을 녹인 드워프들이 이사 온다
   if (r.campfire) finishWonder(p, 'dwarf');
-  // 뼈를 맞히면 고양이가 깨어 따라온다. 실컷 쫓아다니고 나면 거인의 대검을 물어다 준다
-  if (p.giantCat && r.chased && ++p.giantCat.chases >= CAT_CHASES) {
-    delete p.giantCat;
-    finishWonder(p, 'bones');
-  } else if (w.bones && !p.wondersDone.includes('bones')) p.giantCat ??= { chases: 0 };
+  // 뼈를 맞히면 고양이가 깨어 거인의 대검을 물고 바로 따라온다
+  if (w.bones) finishWonder(p, 'bones');
   // 한 번에 못 잡은 용은 깨어나 집으로 날아온다. 오는 동안 맞은 상처는 쌓인다
   if (w.dragon === 'hit' && !p.wondersDone.includes('dragon')) {
     p.dragon = { t: p.dragon?.t ?? 0, hp: Math.max(.01, (p.dragon?.hp ?? 1) - (r.dragonLoss ?? 0)) };

@@ -255,16 +255,13 @@ export class SpectacleView implements ImpactSink {
     return this.hitStopper.advance(dt);
   }
 
-  /** 속도선의 양(1은 평소). 고양이를 멀리서 볼 때 걷는다 */
-  rush = 1;
-
   /** 판 한 프레임(그리고 결과 화면): 속도선·추적 화각·속도 흔들림·연속 처치 맥동, 컷인 조각. speed: 보이는 속도(m/s). */
   run(dt: number, speed: number, flying: boolean, chain: number, holdingYard = false, beastAge?: number, livePack?: BeastPack): void {
     this.livePack = livePack;
     if (this.shooting && !holdingYard) this.hold = false;
     const s = this.screen.state;
     const f = flightFx(this.tierValue, speed, this.t, this.flight);
-    const target = flying && !this.cutIn.active ? f.lines * this.rush : 0;
+    const target = flying && !this.cutIn.active ? f.lines : 0;
     this.speed += (target - this.speed) * (1 - Math.exp(-SPEED_RATE * dt));
     this.rig.followFovAdd += (f.fovWide * (flying ? 1 : 0.5) - this.rig.followFovAdd) * (1 - Math.exp(-5 * dt));
     this.rig.rumble = flying && !this.cutIn.active ? f.shake * this.speed : 0;

@@ -3,7 +3,7 @@ import { loadProgress, saveProgress, temporaryStorage } from '../../src/save/sav
 import { cleanLandmarkLog, landmarkAchievements } from '../../src/sim/landmark-events';
 import { GAME_DATA } from '../../src/sim/data';
 import { corridorMonsters } from '../../src/sim/field';
-import { CAT_CHASES, catChases, readGiantCat, wakesCat } from '../../src/sim/giant-cat';
+import { wakesCat } from '../../src/sim/giant-cat';
 import { applyRaidResult, applyRunResult, newProgress, raidReady } from '../../src/sim/progress';
 import { RaidSim } from '../../src/sim/raid';
 import { Rng } from '../../src/sim/rng';
@@ -17,7 +17,6 @@ const at = (id: WonderId) => data.wonders.find((w) => w.id === id)!;
 const result = (id: WonderId, state: 'hit' | 'fallen'): RunResult =>
   ({ distance: 100, kills: 0, gold: 0, demonLordKilled: false, landmarksKilled: [], wonders: { [id]: state } });
 
-const chase: RunResult = { distance: 100, kills: 0, gold: 0, demonLordKilled: false, landmarksKilled: [], chased: true };
 
 function shoot(id: WonderId, power: number, p: Progress = newProgress()) {
   // 가는 길의 들판 적은 빼고 볼거리만 남긴다(방향마다 다른 들판 세기와 상관없이 볼거리만 본다)
@@ -56,14 +55,12 @@ describe('랜드마크 달성과 습격 명령', () => {
   it('연속 공격으로 쓰러진 뒤에는 반격하지 않는다', () => {
     const p = newProgress();
     applyRunResult(p, result('bones', 'hit'), data);
-    expect(p.giantCat).toEqual({ chases: 0 });
+    expect(p.wondersDone).toEqual(['bones']);
     expect(p.landmarkEvents?.bones).toBe('seen');
-    expect(landmarkAchievements(p)).toEqual(['ACH_WAKE_GIANT']);
-    for (let i = 0; i < CAT_CHASES; i++) applyRunResult(p, chase, data);
     applyRunResult(p, result('bones', 'hit'), data);
     expect(p.foePending).toBeNull();
-    expect(p.giantCat).toBeUndefined();
-    expect(landmarkAchievements(p)).toHaveLength(2);
+    expect(p.wondersDone).toEqual(['bones']);
+    expect(landmarkAchievements(p)).toEqual(['ACH_WAKE_GIANT', 'ACH_GIANT_FALL']);
   });
 
   it('옛 저장의 대기 기록은 업적으로 유지한다', () => {
@@ -113,62 +110,28 @@ describe('거인의 뼈', () => {
       expect(r.distance).toBeLessThanOrEqual(Math.hypot(w.x, w.y) + 1);
       const p = newProgress();
       applyRunResult(p, r, data);
-      expect(p.giantCat).toBeUndefined();
+      expect(p.wondersDone).toEqual([]);
       expect(p.landmarkEvents?.bones).toBeUndefined();
     }
   });
-  it('맞히면 고양이가 깨고, 그때부터 뼈는 비어 있다', () => {
-    const p = newProgress();
+  it('맞히면 고양이가 바로 거인의 대검을 물고 온다: 공격력이 영영 오르고 뼈는 비어 있다', () => {
+    const p = newProgress(), before = computeStats(p, data);
     applyRunResult(p, shoot('bones', 1e6), data);
-    expect(p.giantCat).toEqual({ chases: 0 });
     expect(p.foePending).toBeNull();
-    expect(p.wondersDone).toEqual([]);
-    expect(shoot('bones', 1e12, p).wonders?.bones).toBeUndefined();
-  });
-  it('가득 모아 땅으로 쏜 공격만 쫓는다', () => {
-    const shot = { ox: 0, oy: 0, bearing: 0, chargeRatio: 1, pitch: 0 }, p = { giantCat: { chases: 0 } };
-    expect(catChases(p, shot)).toBe(true);
-    expect(catChases({}, shot)).toBe(false);
-    expect(catChases({ cat: { since: 0, skin: 'ginger' } }, shot)).toBe(true);
-    expect(catChases(p, { ...shot, chargeRatio: .6 })).toBe(false);
-    expect(catChases(p, { ...shot, auto: true })).toBe(false);
-    expect(catChases(p, { ...shot, sky: { slope: 1, end: 900 } })).toBe(false);
-  });
-  it('쫓은 횟수는 저장되고, 해골 대군을 기다리던 옛 저장은 고양이로 이어진다', () => {
-    const p = newProgress(), kv = temporaryStorage();
-    p.giantCat = { chases: 3 };
-    saveProgress(kv, p);
-    expect(loadProgress(kv, data).giantCat).toEqual({ chases: 3 });
-    saveProgress(kv, { ...newProgress(), foePending: 'bones' });
-    expect(loadProgress(kv, data)).toMatchObject({ foePending: null, giantCat: { chases: 0 } });
-    expect(readGiantCat({ chases: 99 })).toEqual({ chases: CAT_CHASES - 1 });
-    expect(readGiantCat({ chases: -1 })).toEqual({ chases: 0 });
-    saveProgress(kv, { ...p, wondersDone: ['bones'] });
-    expect(loadProgress(kv, data).giantCat).toBeUndefined();
-  });
-  it('밟은 무리는 이 판의 처치와 골드가 되고, 멀리 있거나 큰 대상은 그대로다', () => {
-    const p = newProgress(), stats = computeStats(p, data), w = at('dwarf');
-    const ms = corridorMonsters(3, 0, 0, Math.atan2(w.x, w.y), data, p), plain = ms.find(m => !m.population && !m.boss && !m.key.startsWith('wonder') && m.type !== 'chest' && m.type !== 'miniboss' && !m.blocksRoad)!;
-    const sim = new RunSim(data, stats, ms, { ox: 0, oy: 0, bearing: Math.atan2(w.x, w.y), chargeRatio: 1, pitch: 0, cat: true });
-    expect(sim.trample(ms, plain.wx + 500, plain.wy + 500, 5).some(e => e.type === 'kill' && e.monsterId === plain.id)).toBe(false);
-    const kills = sim.trample(ms, plain.wx, plain.wy, 5).filter(e => e.type === 'kill');
-    expect(plain.alive).toBe(false);
-    expect(sim.result()).toMatchObject({ kills: kills.length, chased: true });
-    expect(sim.result().gold).toBeGreaterThan(0);
-    const hall = ms.find(m => m.key === 'wonder:dwarf')!;
-    sim.trample(ms, hall.wx, hall.wy, 5);
-    expect(hall.alive).toBe(true);
-  });
-  it('다 쫓아다니면 거인의 대검: 공격력이 영영 오른다', () => {
-    const p = newProgress();
-    const before = computeStats(p, data);
-    applyRunResult(p, chase, data);
-    expect(p.wondersDone).toEqual([]);
-    applyRunResult(p, result('bones', 'hit'), data);
-    for (let i = 0; i < CAT_CHASES; i++) { expect(p.wondersDone).toEqual([]); applyRunResult(p, chase, data); }
     expect(p.wondersDone).toEqual(['bones']);
     const after = computeStats(p, data);
     for (const c of ['sword', 'archer', 'mage', 'priest'] as const) expect(after[c].power).toBeCloseTo(before[c].power * data.balance.relicPower, 6);
+    expect(shoot('bones', 1e12, p).wonders?.bones).toBeUndefined();
+  });
+  it('고양이가 공격을 쫓아다니던 옛 저장과 해골 대군을 기다리던 옛 저장은 대검을 받은 것으로 이어진다', () => {
+    const kv = temporaryStorage();
+    for (const old of [{ giantCat: { chases: 3 } }, { foePending: 'bones' }]) {
+      saveProgress(kv, { ...newProgress(), ...old } as unknown as Progress);
+      expect(loadProgress(kv, data)).toMatchObject({ foePending: null, wondersDone: ['bones'] });
+      expect(loadProgress(kv, data)).not.toHaveProperty('giantCat');
+    }
+    saveProgress(kv, newProgress());
+    expect(loadProgress(kv, data).wondersDone).toEqual([]);
   });
 });
 

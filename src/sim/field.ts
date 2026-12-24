@@ -256,7 +256,7 @@ export function corridorMonsters(
   const castle = makeMonster('castle', 'humanCastle', 0, -keep,
     monsterHp('humanCastle', lordAt, data), monsterGold('humanCastle', data), data);
   // 세계수는 막지도 맞지도 않는다. 그 위의 왕벌만 하늘로 쏘아 맞힌다(bees.ts)
-  const wonders = data.wonders.filter((w) => w.id !== 'tree' && !progress.wondersDone.includes(w.id) && !(w.id === 'bones' && progress.giantCat)).map((w) => {
+  const wonders = data.wonders.filter((w) => w.id !== 'tree' && !progress.wondersDone.includes(w.id)).map((w) => {
     const r = Math.hypot(w.x, w.y);
     const m = makeMonster(`${WONDER_PREFIX}${w.id}`, w.type, w.x, w.y, monsterHp(w.type, r, data), monsterGold(w.type, data), data);
     if (w.id === 'bones' || w.id === 'dwarf') return napping(m);

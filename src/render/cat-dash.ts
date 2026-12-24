@@ -2,8 +2,7 @@
 // 덜 모았으면 마당 앞을 한 번 덮치고 제자리로 폴짝 돌아온다. 어디까지 갔는지는 sim의 CatRunner가 정한다.
 import * as THREE from 'three';
 import type { CatRunner } from '../sim/cat-dash';
-import { bound, Flow, stalk, type Body } from './cat-gait';
-import type { CatEyes, CatModel } from './cat-model';
+import type { CatEyes, CatModel, CatPose } from './cat-model';
 import { Dust, hopAt } from './giant-cat';
 import { turnTo } from './yard-cat';
 
@@ -30,7 +29,6 @@ export class CatDashView {
   private lift = 0;
   /** 멈춘 뒤 흐른 시간(초). 달리는 동안은 -1 */
   private rest = -1;
-  private readonly flow = new Flow();
   private cat?: CatModel;
   /** 발을 디뎠다. 1이면 마지막에 덮친 것 */
   onLand?: (force: number) => void;
@@ -46,7 +44,6 @@ export class CatDashView {
     this.cat = cat;
     if (cat) { this.home.copy(cat.group.position); this.yaw = this.homeYaw = cat.group.rotation.y; }
     this.rest = -1; this.hopNo = 0; this.squash = 0; this.lift = 0;
-    this.flow.cut();
     this.onVoice?.('pounce');
   }
 
@@ -67,31 +64,29 @@ export class CatDashView {
     this.squash = Math.max(0, this.squash - dt * 4.5);
     const size = run.hop ? HOME : lerp(HOME, BIG, smoothstep(run.t, .05, .75));
     this.at.set(wx, 0, -wy);
-    let body: Body | undefined, move = 'hop', eyes: CatEyes = 'play', to = Math.PI - bearing;
+    let tilt = 0, pose: CatPose = 'leap', eyes: CatEyes = 'play', to = Math.PI - bearing;
     if (!run.done) {
       const left = run.seconds - run.t, before = Math.max(0, run.seconds - POUNCE), hops = Math.max(1, Math.round(before / HOP));
       const last = run.hop || left < POUNCE;
-      const f = run.hop ? run.share : last ? 1 - left / POUNCE : run.t / before * hops, one = clamp(last ? f : f % 1, 0, 1), h = hopAt(one);
-      this.lift = h * size * (run.hop ? 1.7 : last ? 2.6 : 1.45);
-      body = bound(one);
+      const f = run.hop ? run.share : last ? 1 - left / POUNCE : run.t / before * hops, h = hopAt(clamp(last ? f : f % 1, 0, 1));
+      this.lift = h.up * size * (run.hop ? 1.7 : last ? 2.6 : 1.45);
+      tilt = h.tilt; pose = h.pose;
       const n = last ? hops : Math.floor(f);
-      move += n;
       if (n > this.hopNo) { this.hopNo = n; if (!run.hop) this.land(size, .3); }
     } else {
       if (this.rest < 0) { this.rest = 0; this.land(size, run.hop ? .25 : 1); }
       const was = this.rest;
       this.rest += dt;
       this.lift *= Math.exp(-22 * dt);
-      body = stalk(this.clock); move = 'rest';
+      pose = 'crouch';
       if (run.hop && this.rest > BACK_FROM) {
         // 뒤로 돌아 제자리로 폴짝 돌아온다
         const u = clamp((this.rest - BACK_FROM) / BACK, 0, 1), h = hopAt(u);
         to = Math.atan2(this.home.x - wx, this.home.z + wy);
         this.at.lerp(this.home, u);
-        this.lift = h * size * 1.5; body = bound(u); move = 'back';
+        this.lift = h.up * size * 1.5; tilt = h.tilt; pose = h.pose;
       } else if (!run.hop && this.rest > .5) {
-        to = -bearing; body = undefined; eyes = 'glad';
-        if (was <= .5) this.squash = 1;
+        to = -bearing; pose = 'sit'; eyes = 'glad';
         if (was <= .5) this.onVoice?.('meow');
       }
     }
@@ -99,11 +94,10 @@ export class CatDashView {
     const flat = .17 * Math.sin(this.squash * Math.PI) * this.squash, g = cat.group;
     g.visible = true;
     g.position.set(this.at.x, this.lift, this.at.z);
-    g.rotation.set(0, this.yaw, 0, 'YXZ');
+    g.rotation.set(tilt, this.yaw, 0, 'YXZ');
     g.scale.set(size * (1 + flat * .6), size * (1 - flat), size * (1 + flat * .6));
     cat.wiggle = 1;
-    if (body) cat.run(this.flow.to(move, body, dt, .07), this.clock * 2.4, this.clock, eyes);
-    else cat.pose('sit', this.clock, eyes);
+    cat.pose(pose, this.clock, eyes);
     this.shade.visible = true;
     this.shade.position.set(this.at.x, .4, this.at.z);
     this.shade.scale.setScalar(size * (1 - .45 * clamp(this.lift / (size * 3), 0, 1)));

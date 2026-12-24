@@ -3,8 +3,6 @@
 import * as THREE from 'three';
 import type { CatSkin } from '../sim/cat-skins';
 import { CatCoat, COATS } from './cat-coat';
-import type { Body } from './cat-gait';
-import { CatRig } from './cat-rig';
 import { addOutline, toonMaterial } from './toon';
 
 export type CatPose = 'sit' | 'loaf' | 'curl' | 'crouch' | 'leap' | 'walk';
@@ -38,8 +36,6 @@ export const SEATS: Record<CatPose, Seat> = {
   leap: { head: [0, 2.61, 1.04], tilt: [-.10, 0, 0], collar: [0, 1.76, .65], lean: .56, ring: .91, eyes: 'play',
     tail: [[0, 1.05, -1.90], [0, 1.50, -2.52], [.05, 2.20, -2.86], [.18, 2.86, -2.76], [.44, 3.24, -2.46]] },
 };
-/** 달릴 때 뒤로 흐르는 꼬리(밑동에서 잰 자리) */
-const STREAM: V3[] = [[0, 0, 0], [0, .24, -.62], [0, .40, -1.28], [0, .68, -1.90], [0, 1.10, -2.36]];
 const RINGS = 48, SIDES = 20, CAP = 10, LINE = .030;
 
 /** 통통한 꼬리. 점들이 바뀌면 제자리에서 다시 굽는다. */
@@ -200,8 +196,6 @@ export class CatModel {
   private readonly paws: number[][] = [];
   private readonly ears: number[][] = [];
   private readonly haunches: number[][] = [];
-  /** 걷는 몸의 뼈대. 달리고 뛸 때 쓴다 */
-  private readonly rig = new CatRig();
   private now: CatPose = 'sit';
   /** 웅크렸을 때 엉덩이를 흔드는 크기의 배율 */
   wiggle = 1;
@@ -214,7 +208,7 @@ export class CatModel {
       const flat = src.name === 'face' || eye || src.name.startsWith('ink_');
       const material = eye ? this.coat.eyes() : flat ? new THREE.MeshBasicMaterial({ vertexColors: true })
         : this.coat.fur(src.name === 'head' ? 'head' : 'body');
-      const m = src.name === 'walk' || src.name === 'ink_walk' ? this.rig.skin(src.geometry, material) : new THREE.Mesh(src.geometry, material);
+      const m = new THREE.Mesh(src.geometry, material);
       m.name = src.name;
       if (!flat) addOutline(m, LINE);
       if (src.name === 'walk' || src.name === 'ink_walk') {
@@ -246,7 +240,7 @@ export class CatModel {
     this.collar.add(strap, bell);
     for (const rim of this.foldedRims) { rim.visible = false; this.head.add(rim); }
     this.head.scale.setScalar(HEAD);
-    this.group.add(this.head, this.tail.mesh, this.collar, this.rig.root);
+    this.group.add(this.head, this.tail.mesh, this.collar);
     this.pose('sit', 0);
   }
 
@@ -272,7 +266,6 @@ export class CatModel {
     const walking = pose === 'walk';
     const bob = walking ? Math.sin(stride * Math.PI * 4) * .046 : 0;
     if (walking) {
-      this.rig.reset();
       for (let i = 0; i < 4; i++) {
         const u = (stride + (i % 2) * .5 + (i >= 2 ? .18 : 0)) % 1;
         for (const w of this.paws) {
@@ -316,34 +309,6 @@ export class CatModel {
     const sway = pose === 'crouch' || pose === 'leap' ? .30 : .12;
     this.tail.bend(s.tail, t, asleep ? .04 : sway);
     this.tail.mesh.position.x = wag * .185;
-  }
-
-  /** 뼈대로 움직인다. beat: 꼬리와 방울이 출렁이는 박자(걸음 수) */
-  run(b: Body, beat: number, t: number, eyes: CatEyes): void {
-    this.pose('walk', t, eyes, 0);
-    for (const w of this.paws) w.fill(0);
-    this.rig.pose(b);
-    // 달리는 동안에는 눈을 깜빡이지 않는다
-    for (const [n, m] of this.eyes) m.visible = n === eyes;
-    const s = SEATS.walk, wave = beat * 2 * Math.PI;
-    this.head.rotation.set(b.nod, b.turn, b.cock, 'YXZ');
-    this.rig.head(s.head, this.head.rotation, this.head.position);
-    this.rig.follow('chest', s.collar, this.collar.position);
-    this.collar.rotation.set(s.lean + .5 * (b.pitch + b.arch), b.turn * .4, b.cock * .5);
-    const bell = this.collar.getObjectByName('bell')!;
-    bell.position.x = .08 * Math.sin(wave);
-    bell.position.y = -.17 + .10 * Math.sin(wave + 1);
-    for (const w of this.ears) { w[0] = Math.max(w[0], b.ears * 1.3); w[1] = Math.max(w[1], b.ears * 1.3); }
-    for (const rim of this.foldedRims) rim.morphTargetInfluences![0] = Math.max(rim.morphTargetInfluences![0], b.ears);
-    // 꼬리: 엉덩이에 붙어 뒤로 흐르거나 서고, 물결이 밑동에서 끝으로 간다
-    const root = this.rig.follow('hips', s.tail[0], new THREE.Vector3());
-    this.tail.bend(s.tail.map((up, i): V3 => {
-      const k = i / (s.tail.length - 1), back = STREAM[i], w = b.whip * k ** 1.4;
-      return [root.x + (up[0] - s.tail[0][0]) * b.tail + w * .45 * Math.sin(wave * .5 - i * .8) + b.wag * k * 1.5,
-        root.y + THREE.MathUtils.lerp(back[1], up[1] - s.tail[0][1], b.tail) + w * Math.sin(wave - i * .85),
-        root.z + THREE.MathUtils.lerp(back[2], up[2] - s.tail[0][2], b.tail)];
-    }), t, 0);
-    this.tail.mesh.position.x = 0;
   }
 
   get current(): CatPose { return this.now; }
