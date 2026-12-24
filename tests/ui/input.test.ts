@@ -93,6 +93,21 @@ describe('ChargeLatch (누르기·떼기·취소)', () => {
     expect(l.take()).toEqual({ firePressed: true, fireReleased: true, fireCancelled: false });
   });
 
+  it('한 프레임 사이에 여러 번 누르면 다음 프레임들에 한 발씩 모두 나간다', () => {
+    const l = new ChargeLatch(), shots: boolean[] = [];
+    for (let i = 0; i < 3; i++) { l.press('mouse'); l.release('mouse'); }
+    for (let i = 0; i < 5; i++) shots.push(l.take().fireReleased);
+    expect(shots).toEqual([true, true, true, false, false]);
+  });
+
+  it('밀린 발사는 멈추거나 취소하면 새지 않는다', () => {
+    const l = new ChargeLatch();
+    for (let i = 0; i < 3; i++) { l.press('mouse'); l.release('mouse'); }
+    l.cancel();
+    l.take();
+    expect(l.take().fireReleased).toBe(false);
+  });
+
   it('여러 입력이 함께 누르면 마지막이 뗄 때만 발사', () => {
     const l = new ChargeLatch();
     l.press('mouse');
