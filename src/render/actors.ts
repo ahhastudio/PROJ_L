@@ -153,11 +153,14 @@ export class Party {
 
   setMain(cls: ClassId): void {
     if (cls === this.mainCls) return;
-    // 새 주인공만 곧바로 앞에 선다(물러난 사람은 제 발로 간다)
-    for (const h of this.heroes) if (h.cls === cls) h.settled = false;
+    // 새 주인공이 다른 데 있으면 곧바로 앞에 선다(물러난 사람은 제 발로 간다)
+    for (const h of this.heroes) if (h.cls === cls && Math.hypot(h.walker.x - this.x, h.walker.y - this.y) > ARRIVED) h.settled = false;
     this.mainCls = cls;
     this.setCharge(this.charge, this.posing);
   }
+
+  /** 선두 자리를 (wx, wy)로 옮긴다. 아무도 순간 이동하지 않는다: 곧 거기 서 있는 영웅이 주인공이 된다. */
+  moveLead(wx: number, wy: number): void { this.x = wx; this.y = wy; }
 
   /** 다음 update에서 모두 걸어가지 않고 곧바로 제자리에 선다. */
   private settle(): void {

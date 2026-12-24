@@ -1503,16 +1503,22 @@ export class Game {
     this.view.followShots([]);
   }
 
-  /** 주인공 바꾸기. 바꿨거나 바꾸려 했으면 true, 지금은 바꾸는 때가 아니면(이미 주인공, 차지 중 등) false. */
+  /** 주인공 바꾸기. 고른 영웅을 불러오지 않고, 그 영웅이 서 있는 곳에서 이어서 조종한다. 바꿨거나 바꾸려 했으면 true, 지금은 바꾸는 때가 아니면(이미 주인공, 차지 중 등) false. */
   private changeMain(cls: ClassId): boolean {
     if (cls === this.party.main || !mainSwitchAllowed(this.flow.mode, this.flow.charging)) return false;
-    if (this.unlocked.includes(cls)) this.applyMain(cls);
+    if (this.unlocked.includes(cls)) this.applyMain(cls, this.party.heroSpots(this.spots).find((h) => h.cls === cls));
     return true;
   }
 
-  private applyMain(cls: ClassId): boolean {
+  private applyMain(cls: ClassId, at?: { wx: number; wy: number }): boolean {
     if (this.flow.mode === 'raid' || !setMain(this.progress, cls, this.data)) return false;
     if (cls !== 'archer') { this.clearLock(); }
+    if (at) {
+      const p = clampHero(at.wx, at.wy, this.data.balance);
+      this.x = p.wx; this.y = p.wy;
+      this.stepX = this.stepY = 0;
+      this.party.moveLead(this.x, this.y);
+    }
     this.save();
     this.refreshParty();
     return true;
@@ -2858,8 +2864,7 @@ export class Game {
     const b = r.launch.bearing, g = r.sim.finished && !r.sim.result().ward ? endGlide(chaseView(r.speed).back, r.linger) : 0;
     // 다 날고 터지면 어느 각도로 쏘았든 눈높이에서 하늘을 등지고 본다
     this.rig.climb = !r.launch.sky ? r.sim.projectiles[0] ? flightSlope(r.sim.projectiles[0], Math.hypot(r.leadWx - r.launch.ox, r.leadWy - r.launch.oy)) : 0 : r.sim.finished ? this.rig.climb + (SKY_END_TILT - this.rig.climb) * (1 - Math.exp(-7 * dt)) : r.sim.projectiles[0]?.slope ?? r.launch.sky.slope;
-    this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b + this.steer * STEER_CAMERA, dt, r.leadH + (r === this.run ? this.effects.lifted * .85 : 0), r.speed, !!r.sim.union,
-      !r.sim.union && r.stats.main === 'archer' ? this.effects.arrowSpan : 0);
+    this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b + this.steer * STEER_CAMERA, dt, r.leadH + (r === this.run ? this.effects.lifted * .85 : 0), r.speed, !!r.sim.union);
   }
 
   private leadTo(r: RunState, p: Projectile, d: number, x: number): void {

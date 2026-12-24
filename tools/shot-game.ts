@@ -1563,6 +1563,33 @@ const gameBonesDoze: Scenario = async (ctx) => {
   }
 };
 
+// 마당 조정: 영웅이 서 있는 곳에서 이어 조종하기, 굵은 화살(짧게·가득), 거인의 고양이의 크기와 추격
+const gameTweaks: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open, fire } = stepped(ctx, 'tweak');
+  const nodes = await page.evaluate('Object.fromEntries(window.__game.data.nodes.map(n => [n.id, n.maxLevel]))') as Record<string, number>;
+  await open({ levels: nodes, bestDistance: 9000, autoFireOff: true, giantCat: { chases: 0 } });
+  await pass(3, .1);
+  const spots = (): Promise<any> => page.evaluate('(() => { const g = window.__game; return { x: g.x, y: g.y, main: g.party.main, at: Object.fromEntries(g.party.heroSpots([]).map(h => [h.cls, [h.wx, h.wy]])) }; })()');
+  await shoot('1before');
+  const was = await spots();
+  for (let i = 0; i < 6 && (await spots()).main !== 'archer'; i++) { await page.keyboard.press('Digit2'); await page.keyboard.press('Digit2'); await pass(.02, .02); }
+  const now = await spots(), far = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  check(ctx, now.main === 'archer' && far([now.x, now.y], was.at.archer) < .6 && far(now.at[was.main], [was.x, was.y]) < .6, `궁수 자리로 갔다 (${far([now.x, now.y], [was.x, was.y]).toFixed(1)}m 옮김, 옛 주인공은 ${far(now.at[was.main], [was.x, was.y]).toFixed(2)}m)`);
+  await shoot('2swap');
+  await pass(1);
+  await shoot('3after');
+  await page.evaluate(() => window.__game!.debugPitch(0));
+  await fire(.3);
+  for (let i = 0; i < 60 && !await page.evaluate('window.__game.companionShots.some(p => p.cls === "archer" && p.d > 12)'); i++) await pass(.02, .02);
+  await shoot('4tap');
+  await pass(2, .1);
+  await fire(1);
+  for (const k of [1, 2, 3, 4, 5]) {
+    await pass(.7); await shoot(`5chase${k}`);
+    console.log(await page.evaluate('(() => { const g = window.__game, c = g.giantCat, r = g.run; return r ? `${c.state} 그려짐 ${c.rig.visible} 앞 ${Math.round(c.gap)}m 크기 ${c.size.toFixed(1)} 빠르기 ${Math.round(r.speed)}` : "끝"; })()'));
+  }
+};
+
 // 짧게 쏜 공격은 실제로 날고 있는 자리에 그려지고, 끝나면 함께 사라진다. 땅으로 셋, 하늘로 하나, 용에게 하나
 const gameTap: Scenario = async (ctx) => {
   const { page } = ctx, { pass, shoot, open, aim, fire } = stepped(ctx, 'tap');
@@ -2394,6 +2421,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-cat-run': guard(gameCatRun),
   'game-bees': guard(gameBees),
   'game-tap': guard(gameTap),
+  'game-tweaks': guard(gameTweaks),
   'game-dragon-aim': guard(gameDragonAim),
   'game-bones-doze': guard(gameBonesDoze),
   'game-camp': guard(gameCamp),

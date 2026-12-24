@@ -365,7 +365,7 @@ export class CameraRig {
       // 세로에서는 비스듬한 시점을 유지하면서 나선 중심을 화면 안으로 당긴다.
       const portrait = Math.max(0, 1 - aspect) * d;
       fov = capFov(this.fovFor(0) + this.followFovAdd + this.fovKick + team.fov * d, aspect, MAX_ACROSS_FOLLOW);
-      // 좌우 반전 때 화살촉이 잘리지 않도록 카메라 거리를 한 발의 전체 폭에 맞춘다.
+      // 좌우로 크게 움직이는 것(달리는 집고양이)이 잘리지 않게 그 폭만큼은 물러난다.
       const minBack = this.followSpan / (.79 * Math.tan(fov * DEG * .5) * aspect);
       const back = Math.max(minBack, lerp(c.back, team.back, d) + team.back * portrait * 0.5);
       this.followBack = back;

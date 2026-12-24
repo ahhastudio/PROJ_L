@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { QUEEN, type BeeSpot } from '../sim/bees';
-import { BeeModel, LENGTH, hullMaterial } from './bee-model';
+import { BeeModel, LENGTH, hazed, hullMaterial } from './bee-model';
 import { ComicPop, flat, spikyStar } from './comic-pop';
 import { simToWorld, type Stage } from './scene';
 import { outlineGeometry, toonMaterial } from './toon';
@@ -32,8 +32,7 @@ interface Bee {
 /** 바람이 샌 자국: 외곽선과 자리를 함께 쓰는 뭉게구름. 한꺼번에 수십 개가 뜨므로 blaze.ts의 연기보다 성기게 빚는다. */
 function makePuffs(): THREE.InstancedMesh {
   const lump = (r: number, x: number, y: number, z: number) => new THREE.SphereGeometry(r, 9, 7).translate(x, y, z);
-  const geo = mergeGeometries([lump(.74, 0, 0, 0), lump(.52, .5, .22, .2), lump(.48, -.48, .3, -.1), lump(.46, -.1, -.3, .5)]), skin = toonMaterial(0xffffff);
-  skin.fog = false;
+  const geo = mergeGeometries([lump(.74, 0, 0, 0), lump(.52, .5, .22, .2), lump(.48, -.48, .3, -.1), lump(.46, -.1, -.3, .5)]), skin = hazed(toonMaterial(0xffffff));
   const puffs = new THREE.InstancedMesh(geo, skin, PUFFS), line = new THREE.InstancedMesh(outlineGeometry(geo), hullMaterial(.07, .16), PUFFS), c = new THREE.Color();
   for (let i = 0; i < PUFFS; i++) puffs.setColorAt(i, c.setHex(TINTS[i % 3]));
   line.instanceMatrix = puffs.instanceMatrix;
