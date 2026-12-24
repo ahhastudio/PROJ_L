@@ -1062,9 +1062,13 @@ export class Game {
     if (mode === 'yard') this.skyRoad.clear();
     else if (mode !== 'run') this.skyRoad.update(null, dt);
     this.world.loft = loft && this.world.loft + (loft - this.world.loft) * (1 - Math.exp(-6 * dt));
-    this.world.update(this.rig.focusX, this.rig.focusY, this.rig.lane);
+    // 추적 구도는 종착점에서도 속도를 유지한다. 실제 비행이 끝나거나 느려지면 바로 근접 모델로 돌아온다.
+    const lane = this.rig.lane;
+    const fastFlight = !!lane && mode === 'run' && !!this.run && !this.run.sim.finished &&
+      this.run.speed >= 80 && this.fxDt >= dt * .85;
+    this.world.update(this.rig.focusX, this.rig.focusY, lane, fastFlight);
     this.updateGuide(dt);
-    this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt);
+    this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt, fastFlight);
     // 습격 중이면 계산 박자 사이를 지난 몫만큼 이어 그린다(경고 중에는 박자가 돌지 않아 0)
     const raid = mode === 'raid' ? this.raid : null;
     this.horde.update(this.fxDt, raid?.stepper.alpha);

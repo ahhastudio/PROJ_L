@@ -114,7 +114,7 @@ export class World {
   // ── 매 프레임 ──────────────────────────────────────────────────
 
   /** lane: 추적하는 기술이 날아가는 길(CameraRig.lane). 그 길을 가로막는 원경을 비켜 놓는다. */
-  update(focusX: number, focusY: number, lane: FlightLane | null = null): void {
+  update(focusX: number, focusY: number, lane: FlightLane | null = null, fastFlight = false): void {
     const t = performance.now() / 1000;
     const dt = this.lastT < 0 ? 1 / 60 : Math.min(0.25, t - this.lastT);
     this.lastT = t;
@@ -131,7 +131,7 @@ export class World {
     this.atmosphere.apply(this.palette);
 
     this.landscape?.update();
-    this.props.update(focusX, focusY, lane);
+    this.props.update(focusX, focusY, fastFlight);
     this.wards.update(t);
     this.wonders.update(t);
     this.updateVeil(t, focusX, focusY);

@@ -138,6 +138,7 @@ export class MonsterView implements MonsterLookup {
   private passSide: -1 | 1 = 1;
   /** 카메라가 기술을 쫓고 있다(맞은 몸이 함께 실려 간다) */
   private riding = false;
+  private fastFlight = false;
   private readonly stage: Stage;
   private readonly data: GameData;
   private readonly world: World | null;
@@ -444,7 +445,9 @@ export class MonsterView implements MonsterLookup {
     const actor = r.actor;
     if (!STAYS.has(m.type)) {
       this.standOf(m.key, target, this.spot);
-      const range = Math.hypot(target.wx - this.focusX, target.wy - this.focusY);
+      // 고속 추적 중 카메라는 초점보다 수백 m 앞에 있을 수 있다. 바로 눈앞의 평면도 날아가야 한다.
+      const eye = this.fastFlight ? this.stage.camera?.position : undefined;
+      const range = Math.hypot(target.wx - this.focusX - (eye?.x ?? 0), target.wy - this.focusY + (eye?.z ?? 0));
       if (actor || range < FLING_RANGE) {
         this.fling(e.by, m, r.visitor?.monster.type ?? r.type, this.spot.wx, this.spot.wy, this.spot.h + hop, r.visitor ? r.visitor.yaw : Math.atan2(target.wx, target.wy), !plain);
       }
@@ -461,7 +464,11 @@ export class MonsterView implements MonsterLookup {
     this.dying.push({ actor, kind: r.type, t: 0 });
   }
 
-  update(focusX: number, focusY: number, dt: number): void {
+  update(focusX: number, focusY: number, dt: number, fastFlight = false): void {
+    if (fastFlight !== this.fastFlight) {
+      this.fastFlight = fastFlight;
+      this.selectDirty = true;
+    }
     this.time += dt;
     // 초점이 기술만큼 빠르게 움직이면 쫓는 중이다. 화면이 건너뛴 프레임(장면 전환)은 실려 간 것으로 치지 않는다
     const flownX = focusX - this.focusX, flownY = focusY - this.focusY, pace = dt > 0 ? Math.hypot(flownX, flownY) / dt : 0;
@@ -490,7 +497,7 @@ export class MonsterView implements MonsterLookup {
     // 새로 고른 몬스터에 배우를 붙인다(새로 만드는 수는 프레임당 한도)
     let budget = this.primed ? CREATE_PER_FRAME : Infinity;
     for (const r of this.wanted) {
-      if (r.actor || !this.current(r)?.alive) continue;
+      if (!r.want || r.actor || !this.current(r)?.alive) continue;
       const pool = this.pools.get(r.type);
       if (!pool?.length) { if (!r.special && budget <= 0) continue; budget--; }
       r.actor = this.acquire(r.type);
@@ -728,7 +735,12 @@ export class MonsterView implements MonsterLookup {
     near.push(...front);
     for (const r of back) near.push(r);
     const n = Math.min(this.detail, near.length);
-    for (let i = 0; i < n; i++) { near[i].want = true; wanted.push(near[i]); }
+    // 화면 대상 판정 순서는 유지하고 빠른 추적 중에만 일반 몬스터의 개별 배우를 생략한다.
+    for (let i = 0; i < n; i++) {
+      const r = near[i];
+      r.want = !(this.fastFlight && this.canFlatten(r, this.current(r)!) && fieldBillboard(r.type));
+      wanted.push(r);
+    }
     wanted.forEach((r, i) => { r.shadow = r.special || i < SHADOW_ACTORS; });
     this.wanted = wanted;
     this.crowdRecs = near.length > n ? near.slice(n) : [];
@@ -742,7 +754,11 @@ export class MonsterView implements MonsterLookup {
     this.crowdDirty = true;
   }
 
-  /** 개별 배우가 아직 배정되지 않은 개체도 같은 모델로 그린다. */
+  private canFlatten(r: Rec, m: Monster): boolean {
+    return !r.visitor && !m.boss && !m.blocksRoad && !r.special;
+  }
+
+  /** 개별 배우가 없는 개체를 무리로 그린다. */
   private writeCrowd(): void {
     this.crowdDirty = false;
     this.crowdAge = 0;
@@ -775,7 +791,8 @@ export class MonsterView implements MonsterLookup {
       }
       if (!this.frustum.visible(m.wx, m.wy, m.height, m.radius)) return;
       const ex = m.wx - this.focusX - eye.x, ez = this.focusY - m.wy - eye.z;
-      const mesh = this.mobOf(r.visitor ? r.visitor.monster.type : r.type, !m.boss && ex * ex + eye.y * eye.y + ez * ez > far2);
+      const far = this.canFlatten(r, m) && (this.fastFlight || ex * ex + eye.y * eye.y + ez * ez > far2);
+      const mesh = this.mobOf(r.visitor ? r.visitor.monster.type : r.type, far);
       simToWorld(m.wx, m.wy, this.pos, hop);
       this.turn.setFromAxisAngle(UP, yaw);
       if (sway) this.turn.multiply(this.roll.setFromAxisAngle(FORWARD, sway));
