@@ -65,7 +65,11 @@ const FRAG_LOOK = /* glsl */ `
     line = 1. - smoothstep(.16, .3, lum);   // 얼굴 위 검은 선(눈·입): 몸이 어두워지면 밝게 뒤집어 표정을 남긴다
   #endif
   float n = flingNoise(vBody * 6. + seed), fine = flingNoise(vBody * 17. + seed);
-  float facing = abs(dot(normalize(vNormal), normalize(vViewPosition))), rim = 1. - smoothstep(.18, .42, facing);
+  #ifdef FLING_FLAT
+    float rim = 0.;   // 빛을 받지 않는 재질에는 시선 방향이 없다
+  #else
+    float rim = 1. - smoothstep(.18, .42, abs(dot(normalize(vNormal), normalize(vViewPosition))));
+  #endif
   if (kind == 0) {
     // 얼음: 자란 만큼 온몸이 푸르게 언다
     float ice = smoothstep(.02, .16, t + n * .05) * mix(.3, 1., zeal);
@@ -129,6 +133,7 @@ function dress(mat: THREE.MeshToonMaterial, tall: number): THREE.MeshToonMateria
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${FRAG_LOOK}`);
   };
   if (mat.name === 'Face') mat.defines = { ...mat.defines, FLING_FACE: '' };
+  if (!mat.isMeshToonMaterial) mat.defines = { ...mat.defines, FLING_FLAT: '' };
   mat.customProgramCacheKey = () => 'fling';
   return mat;
 }
