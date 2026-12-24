@@ -1084,9 +1084,10 @@ export class Game {
     const lane = this.rig.lane;
     const fastFlight = !!lane && mode === 'run' && !!this.run && !this.run.sim.finished &&
       this.run.speed >= 80 && this.fxDt >= dt * .85;
+    this.world.wonders.camp.big = this.rig.monsterScale;
     this.world.update(this.rig.focusX, this.rig.focusY, lane, fastFlight);
     this.updateGuide(dt);
-    this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt, fastFlight);
+    this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt, fastFlight, this.rig.monsterScale);
     // 습격 중이면 계산 박자 사이를 지난 몫만큼 이어 그린다(경고 중에는 박자가 돌지 않아 0)
     const raid = mode === 'raid' ? this.raid : null;
     this.horde.update(this.fxDt, raid?.stepper.alpha);
@@ -2435,7 +2436,7 @@ export class Game {
     if (!(gold > 0)) return;
     const { x, y } = this.data.wonders.find(w => w.id === 'dwarf')!;
     this.goldRate.add(r.stats.main, gold, r.sim.union?.members);
-    this.earn(gold, x, y, 14, 14);
+    this.earn(gold, x, y, 7, 7);
   }
 
   private campCamera(r: RunState): void {

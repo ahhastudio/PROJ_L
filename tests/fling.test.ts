@@ -26,6 +26,22 @@ describe('맞은 몸이 날아가는 길', () => {
     expect(fly(strong, .6)).toBeGreaterThan(fly(weak, .6) + .8);
   });
 
+  it('먼 앞에서 맞은 몸은 0.3초 안에 기술 앞까지 끌려오되 땅에서 뒤로 가지 않는다', () => {
+    // 카메라는 초속 1200m로 북쪽으로 간다
+    const go = (reach: number) => { const [f] = launchFling({ ...base, y: 150, riding: true, reach }); let eye = 0, back = false; for (let i = 0; i < 18; i++) { const y = f.y; stepFling(f, 1 / 60, 0, 20); eye += 20; back ||= f.y < y - 1e-9; } return { gap: f.y - eye, back }; };
+    expect(go(0).gap).toBeGreaterThan(120);
+    expect(go(100).gap).toBeLessThan(70);
+    expect(go(100).gap).toBeGreaterThan(20);
+    expect(go(100).back).toBe(false);
+  });
+
+  it('키워 그린 몸은 그만큼 크고 높이 놓인다', () => {
+    const [a] = launchFling(base), [b] = launchFling({ ...base, big: 2 });
+    fly(a, .3); fly(b, .3);
+    expect(flingSize(b)).toBeCloseTo(flingSize(a) * 2);
+    expect(b.h - a.h).toBeCloseTo(base.height * .5);
+  });
+
   it('땅에 부딪히면 튀어 오르고 바닥을 뚫지 않으며, 다 살면 크기가 0이다', () => {
     const [f] = launchFling({ ...base, kind: 'slice', zeal: 0 });
     let thuds = 0;
