@@ -1359,6 +1359,51 @@ const gameCatRun: Scenario = async (ctx) => {
   await shoot('4raid');
 };
 
+// 영웅 하나의 가득 모은 공격이 마왕성 결계에 막히는 장면. HERO=sword|archer|mage, SEEN=1이면 두 번째 이후, AT=닿은 뒤 찍을 초들(음수는 닿기 전 판)
+const gameCastleSolo: Scenario = async (ctx) => {
+  const { page } = ctx, hero = process.env.HERO ?? 'sword', seen = process.env.SEEN === '1', mate = process.env.MATE, weak = process.env.WEAK === '1', tag = `castle-${hero}${mate ? '-' + mate : ''}${weak ? '-weak' : ''}${seen ? '-again' : ''}`;
+  const pass = async (seconds: number, step = .05): Promise<void> => {
+    await page.evaluate(`new Promise(done => {
+      const g = window.__game; let n = ${Math.max(1, Math.round(seconds / step))};
+      g.debugFrameDt(${step});
+      requestAnimationFrame(function tick() { if (n-- > 0) requestAnimationFrame(tick); else { g.debugFrameDt(0); requestAnimationFrame(() => done()); } });
+    })`);
+  };
+  const shoot = async (name: string): Promise<void> => {
+    await page.evaluate(`new Promise(done => { const s = window.__game.stage; s.render = function (scene) { s.render = () => {}; Object.getPrototypeOf(s).render.call(s, scene); window.__shotFreeze = true; setTimeout(done, 50); }; })`);
+    const path = ctx.file(`${tag}-${name}`);
+    await page.screenshot({ path, timeout: 120_000 });
+    await page.evaluate('window.__shotFreeze = false');
+    console.log(path);
+  };
+  await frames(ctx, 2);
+  await page.evaluate('window.__game.stage.render = () => {}');
+  await page.evaluate(([cls, again, mate]) => {
+    const g = window.__game! as unknown as { pick: { press(...a: unknown[]): unknown }; stats: unknown; unionLeader: unknown; progress: { sealSeen: boolean; bestDistance: number }; debugGold(n: number): void; debugBuyAll(): number; debugAutoFire(on: boolean): void; debugMain(c: string): boolean; debugFire(b: number, r: number): boolean };
+    g.debugGold(1e15); g.debugBuyAll(); g.debugAutoFire(false); g.debugMain(cls as string);
+    g.progress.sealSeen = again as boolean; g.progress.bestDistance = 9000;
+    if (mate) g.pick.press(mate, g.progress, g.stats, g.unionLeader);
+    g.debugFire(0, 1);
+  }, [hero, seen, mate] as const);
+  const met = (): Promise<boolean> => page.evaluate('(() => { const g = window.__game; return !!g.finale || !!g.run?.sim.finished || g.flow.mode === "yard"; })()');
+  const far = (): Promise<number> => page.evaluate('window.__game.run?.sim.projectiles[0]?.d ?? 0');
+  const fly = process.env.FLY === '1' ? [8300, 9000, 9500] : [];
+  for (let i = 0; i < 1200 && !(await met()); i++) {
+    if (weak) await page.evaluate('for (const m of window.__game.run?.sim.monsters ?? []) if (m.type === "barrier") m.hp = m.maxHp = 1e200');
+    const near = fly.length > 0 && await far() > 7000;
+    await pass(near ? .01 : .05, near ? .01 : .025);
+    if (near && await far() >= fly[0]) { fly.shift(); await shoot('fly' + fly.length); }
+  }
+  check(ctx, await page.evaluate('!!window.__game.finale'), '마왕성 결계에 막히는 장면이 시작된다');
+  let t = 0;
+  for (const at of (process.env.AT ?? (seen ? '.05,.2,.4,.6,.72,.95,1.4,2' : '.05,.2,.4,.6,.72,.95,1.4,2,3')).split(',').map(Number)) {
+    await pass(at - t, .025);
+    t = at;
+    console.log('  ', await page.evaluate('JSON.stringify([window.__game.flow.mode, window.__game.finale?.time ?? null, document.querySelector(".hud-toast")?.textContent])'));
+    await shoot(at.toFixed(2));
+  }
+};
+
 // 다 키운 파티로 정남 → 인간 성이 무너지고, 무너진 채로 남는다
 const gameCastleFall: Scenario = async (ctx) => {
   const { page } = ctx;
@@ -2079,4 +2124,5 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-knights': guard(gameKnights),
   'game-castle-fall': guard(gameCastleFall),
   'game-cat-run': guard(gameCatRun),
+  'game-castle-solo': guard(gameCastleSolo),
 };
