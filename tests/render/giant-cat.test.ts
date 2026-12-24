@@ -32,7 +32,7 @@ it('짧은 공격에는 웅크려 씰룩이다가 다시 앉고, 돌아서면 �
   expect(cat.state).toBe('waiting');
 });
 
-it('가득 모아 쏘면 곁을 뛰며 밟고, 다한 자리를 덮친 뒤 마당으로 돌아온다', () => {
+it('가득 모아 쏘면 뒤에서 쫓으며 밟고, 다한 자리를 덮친 뒤 마당으로 돌아온다', () => {
   const cat = new GiantCat(new Group()), lands: number[] = [], voices: string[] = [];
   cat.onLand = (_x, wy, radius) => { lands.push(wy); expect(radius).toBeGreaterThan(0); };
   cat.onVoice = v => voices.push(v);
@@ -43,13 +43,26 @@ it('가득 모아 쏘면 곁을 뛰며 밟고, 다한 자리를 덮친 뒤 마�
   run(cat, 4, dt => { lead.wy += 600 * dt; cat.chase(dt, lead, true, true); });
   expect(lands.length).toBeGreaterThan(5);
   expect(lands.every((y, i) => !i || y > lands[i - 1])).toBe(true);
-  expect(Math.abs(lands.at(-1)! - lead.wy)).toBeLessThan(500);
+  expect(lands.at(-1)!).toBeLessThan(lead.wy);
+  expect(lead.wy - lands.at(-1)!).toBeLessThan(500);
+  expect(cat.running).toBe(true);
   run(cat, POUNCE_SECONDS, dt => cat.chase(dt, lead, false, true));
   expect(cat.state).toBe('pouncing');
   expect(voices).toEqual(['pounce', 'meow']);
   cat.stay(0, 0);
   run(cat, 3, dt => cat.yard(dt, 0, false));
   expect(cat.state).toBe('waiting');
+});
+
+it('집고양이는 앉은 자리에서 커지며 나가 공격 뒤를 쫓는다', () => {
+  const cat = new GiantCat(new Group()), inner = cat as unknown as { size: number; at: { z: number } };
+  const lead = { ox: 0, oy: 0, bearing: 0, wx: 0, wy: 0 };
+  cat.launch(lead);
+  expect(cat.state).toBe('gone');
+  cat.launch(lead, { wx: 8, wy: 33, size: 1.8, skin: 'snow' });
+  expect(inner.size).toBe(1.8);
+  run(cat, 3, dt => { lead.wy += 600 * dt; cat.chase(dt, lead, true, true); expect(cat.running && -inner.at.z > lead.wy).toBe(false); });
+  expect(inner.size).toBeGreaterThan(3);
 });
 
 it('신수 장면처럼 숨은 동안에는 밟지 않는다', () => {

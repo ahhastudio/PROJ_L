@@ -57,6 +57,7 @@ export class YardCat {
 
   /** 직접 달릴 때 몸을 빌려준다. */
   get body(): CatModel | undefined { return this.model; }
+  readonly size = SCALE;
   /** 앉아 있는 자리(sim 좌표) */
   get spot(): { wx: number; wy: number } { return { wx: RADIUS * Math.sin(this.angle), wy: RADIUS * Math.cos(this.angle) }; }
 

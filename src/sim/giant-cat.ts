@@ -6,9 +6,12 @@ export const CAT_CHASES = 5;
 /** chases: 끝까지 쫓아간 공격 수 */
 export interface GiantCat { chases: number }
 
+/** 집고양이는 쫓을 만한 공격 이만큼에 한 번 커져서 나간다 */
+export const HOUSE_CAT_EVERY = 3;
+
 /** 가득 모아 땅으로 쏜 공격만 쫓는다. 하늘로 솟거나 덜 모은 공격은 보기만 한다. */
-export function catChases(p: Pick<Progress, 'giantCat'>, launch: Launch): boolean {
-  return !!p.giantCat && !launch.auto && !launch.sky && launch.chargeRatio >= 1;
+export function catChases(p: Pick<Progress, 'giantCat' | 'cat'>, launch: Launch): boolean {
+  return !!(p.giantCat || p.cat) && !launch.auto && !launch.sky && !launch.dash && launch.chargeRatio >= 1;
 }
 
 /** 잠을 깨우는 공격: 검사가 혼자, 가득 모아, 직접 쏜 검기. 다른 공격은 뼈에서 멈출 뿐이다. */
