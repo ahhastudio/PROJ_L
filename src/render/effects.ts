@@ -36,6 +36,7 @@ import { FLING_COLORS, dyeShock } from './fling-bodies';
 import { fxTime, lensClear, makeBlast, makeBlastCrown, makeWake, shapeTexture, type FxShape } from './toon-fx';
 import { groundLight } from './ground-light';
 import type { BrokenProp } from './props';
+import { isHouse, isTree, PropBreaks } from './prop-breaks';
 import type { World } from './world';
 
 const MAX_PARTICLES = 480;
@@ -65,7 +66,6 @@ const PROP_DEBRIS_BUDGET = 90;   // 부서진 소품 파편 개수(넘치면 소
 const PROP_DEBRIS_RANGE = 350;
 /** 파편 하나의 크기 상한: 카메라 앞을 막지 않게. */
 const MAX_CHUNK = 2.2;
-const WOODED = new Set<BrokenProp['kind']>(['roundTree', 'roundTree2', 'autumnTree', 'pine', 'pine2', 'snowPine', 'deadTree', 'bush']);
 const HOUSE_PIECES: Fragment[] = ['tile', 'tile', 'beam', 'brick', 'beam', 'brick', 'tile', 'brick'];
 const BURST_BUDGET = 10;     // 맞음 번쩍임·소멸 흩어짐
 const SANCTUARY_SECONDS = 0.8;
@@ -173,7 +173,8 @@ export class Effects {
   private readonly fwd = new THREE.Vector3();
   private numberBudget = NUMBER_BUDGET;
   private shardBudget = SHARD_BUDGET;
-  private propDebrisBudget = PROP_DEBRIS_BUDGET;
+  private readonly breaks = new PropBreaks(PROP_DEBRIS_BUDGET);
+  private hidePropDebris = false;
   private burstBudget = BURST_BUDGET;
   private pulseBudget = PULSE_BUDGET;
   private swordHalfWidth = 3;
@@ -1015,6 +1016,7 @@ export class Effects {
   }
 
   update(dt: number): void {
+    this.breaks.flush(this.scatterProp);
     this.stage.combatLight.step(this.stage.origin, dt, this.tracking);
     this.wake.update(dt);
     this.strikes.update(dt);
@@ -1024,7 +1026,7 @@ export class Effects {
     // 신수가 보이는 동안은 고리와 큰 파편이 몸을 가리지 않게
     const beasts = this.beastAge() !== null;
     this.updateDefeats(dt, beasts);
-    this.propDebrisBudget = beasts ? 0 : PROP_DEBRIS_BUDGET;
+    this.hidePropDebris = beasts;
     this.burstBudget = BURST_BUDGET;
     this.popBudget = beasts ? 0 : POP_BUDGET;
     this.pulseBudget = beasts ? 0 : PULSE_BUDGET;
@@ -1493,21 +1495,24 @@ export class Effects {
 
   /** 소품 하나가 부서졌다: 그 소품 색의 조각이 몸 높이 곳곳에서 튀어 떨어진다(초점 가까이일 때, 프레임 한도 안에서). */
   private readonly onPropBreak = (p: BrokenProp): void => {
-    if (this.propDebrisBudget <= 0) return;
+    if (this.hidePropDebris) return;
     if (Math.hypot(p.wx - this.stage.focusX, p.wy - this.stage.focusY) > PROP_DEBRIS_RANGE) return;
+    this.breaks.add(p, this.lastBearing);
+  };
+
+  private readonly scatterProp = (p: BrokenProp, bearing: number, limit: number): number => {
     const look = this.world?.propLook(p.kind);
-    if (!look) return;
+    if (!look) return 0;
     const h = look.height * p.scale;
     const k = this.destructionScale();
-    const house = p.kind === 'cottage' || p.kind === 'cottage2', tree = WOODED.has(p.kind);
+    const house = isHouse(p), tree = isTree(p) || p.kind === 'bush';
     const count = Math.round((3 + h * 1.2) * (1 + 0.15 * this.tier));
     this.impact?.(house ? 'house' : tree ? 'wood' : 'stone', p.wx, p.wy);
-    const n = Math.min(this.propDebrisBudget, Math.max(house ? 12 : tree ? 10 : 4, Math.min(12 + this.tier, count)));
-    this.propDebrisBudget -= n;
+    const n = Math.min(limit, Math.max(house ? 12 : tree ? 10 : 4, Math.min(12 + this.tier, count)));
     const big = Math.min(2.4, Math.max(0.7, h * 0.3));
     this.tint.setRGB(p.r, p.g, p.b);
     const push = 1.5 + k * 0.6;
-    simToWorld(Math.sin(this.lastBearing) * push, Math.cos(this.lastBearing) * push, this.fwd);
+    simToWorld(Math.sin(bearing) * push, Math.cos(bearing) * push, this.fwd);
     for (let i = 0; i < n; i++) {
       let shape: Fragment = 'chunk', tilt: number | undefined;
       let color = look.colors[Math.random() < 0.5 ? 0 : Math.floor(Math.random() * look.colors.length)];
@@ -1521,7 +1526,7 @@ export class Effects {
         if (shape === 'tile') {
           // 양쪽 지붕은 기울기를 유지한 채 위로 들리고 갈라진다.
           tilt = -side * 0.54;
-          color = i % 3 ? 0xeb5031 : 0xb72829;
+          color = p.kind === 'cottage2' ? (i % 3 ? 0x3482cc : 0x214b91) : (i % 3 ? 0xeb5031 : 0xb72829);
           a = (side > 0 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.8;
           spread = 0.69 * p.reach;
           y = h * (0.66 + Math.random() * 0.17);
@@ -1536,7 +1541,7 @@ export class Effects {
           lift *= 0.66;
         }
       } else if (tree) {
-        if (p.kind !== 'bush' && i < 2) {
+        if (p.kind !== 'bush' && i < (n < 6 ? 1 : 2)) {
           shape = 'log';
           tilt = side * 0.08;
           spread = 0;
@@ -1566,7 +1571,7 @@ export class Effects {
         size: Math.min(MAX_CHUNK, size), color: this.color.getHex(), life,
       });
     }
-    if ((house || tree) && this.popBudget > 0) {
+    if ((house || tree) && n >= 4 && this.popBudget > 0) {
       if (this.tier < 2) this.popBudget--;
       for (let i = 0; i < 4; i++) {
         this.spawn(p.wx, p.wy, 0.35, house ? 0xf2d7b9 : 0xc19a61, {
@@ -1580,6 +1585,7 @@ export class Effects {
       this.ring(p.wx, p.wy, 0.1, p.reach, p.reach + 2 + h * 0.8, 0.4,
         house ? 0xffb879 : tree ? 0xa5cf55 : 0xb6c9e6);
     }
+    return n;
   };
 
   // ── 연출 단계·충격파·번쩍임 ────────────────────────────────────

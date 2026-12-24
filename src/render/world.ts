@@ -131,7 +131,7 @@ export class World {
     this.atmosphere.apply(this.palette);
 
     this.landscape?.update();
-    this.props.update(focusX, focusY);
+    this.props.update(focusX, focusY, lane);
     this.wards.update(t);
     this.wonders.update(t);
     this.updateVeil(t, focusX, focusY);
