@@ -1,6 +1,5 @@
-import { ILLUSTRATED } from './art-direction';
 // 원경: 상세 소품 반경 밖, 10km 끝까지 사방을 실제 위치·실제 크기의 단순한 큰 덩어리로 채운다
-// (숲의 수관, 언덕과 마을, 바위 능선과 메사, 첨탑과 용암빛). 끝 너머에는 지평선 산맥.
+// (숲의 수관, 언덕과 마을, 바위 능선과 메사, 첨탑과 용암빛). 끝 너머의 바다와 섬은 sea.ts.
 // 180m 칸마다 결정적 해시로 고르고, 2km 타일 × 종류별 InstancedMesh로 묶어 타일 단위로 시야 밖을 버린다.
 // 초점 가까이(상세 소품 반경 안)의 덩어리는 정점 셰이더에서 땅으로 줄어들어 상세 소품에게 자리를 넘긴다.
 // 빠른 기술을 쫓을 때는 카메라가 초점을 수백 m 앞지르므로, 날아가는 길에 걸친 덩어리도 길 밖에 들어맞게 줄인다.
@@ -146,9 +145,6 @@ const T: Record<ThemeId, Record<ZoneId, Entry[]>> = {
 /** 구간별 칸당 덩어리 수(숲은 빽빽하게). */
 const PER_CELL: Record<ZoneId, number> = { yard: 1, meadow: 1, forest: 2, waste: 1, castle: 1 };
 
-const HORIZON_PEAKS = 220;
-const PEAK_COLOR: Record<ThemeId, number> = { default: 0x6a5a6e, autumn: 0x7a4c3e, kingdom: 0x8a9a86, snow: 0xe6edf6 };
-
 interface Batch { matrices: number[]; colors: number[]; }
 
 export class Vista {
@@ -221,7 +217,6 @@ export class Vista {
       mesh.computeBoundingSphere();
       stage.origin.add(mesh);
     }
-    stage.origin.add(this.horizon(weights));
   }
 
   /** 용암빛 맥동(밝기 배율). */
@@ -271,47 +266,5 @@ export class Vista {
     };
     mat.customProgramCacheKey = () => `vista-${glow ? 'glow' : 'toon'}-${kind === 'lavaGlow' ? 1 : 0}`;
     return mat;
-  }
-
-  /** 10km 끝 너머 지평선 산맥. 정북(마왕성 뒤)은 낮게 비워 성의 실루엣이 하늘에 걸리게 한다. */
-  private horizon(weights: Weights): THREE.InstancedMesh {
-    const geo = merge([
-      part(cone(1, 1, 6), W, { y: 0.5 }),
-      part(cone(0.6, 0.7, 6), shades(W, 3, 1), { x: 0.7, y: 0.35, z: 0.2, ry: 0.5 }),
-      part(cone(0.5, 0.55, 6), shades(W, 3, 2), { x: -0.75, y: 0.27, z: -0.1, ry: 0.9 }),
-    ]);
-    const mesh = new THREE.InstancedMesh(geo, toonMaterial(0xffffff, { vertexColors: true }), HORIZON_PEAKS);
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const p = new THREE.Vector3();
-    const s = new THREE.Vector3();
-    const up = new THREE.Vector3(0, 1, 0);
-    const c = new THREE.Color();
-    const tint = new THREE.Color();
-    const peakTint = new THREE.Color(0x9bceff);
-    for (let i = 0; i < HORIZON_PEAKS; i++) {
-      const b = ((i + hash2(i, 0, 41, 0) * 0.8) / HORIZON_PEAKS) * Math.PI * 2;
-      const r = 12500 + hash2(i, 0, 41, 1) * 6500;
-      const north = Math.min(1, Math.abs(Math.atan2(Math.sin(b), Math.cos(b))) / 0.16);   // 정북 ±9°에서 낮아진다
-      const h = (250 + hash2(i, 0, 41, 2) * 650) * (0.12 + 0.88 * north * north);
-      const wdt = 900 + hash2(i, 0, 41, 3) * 1300;
-      simToWorld(r * Math.sin(b), r * Math.cos(b), p);
-      q.setFromAxisAngle(up, hash2(i, 0, 41, 4) * Math.PI * 2);
-      // 북쪽 골짜기를 비워 두고 양쪽 봉우리는 겹쳐 보이도록 높인다.
-      const rise = ILLUSTRATED ? 1 + north * (.4 + .68 * hash2(i, 0, 41, 6)) : 1;
-      s.set(wdt, h * rise, wdt);
-      m.compose(p, q, s);
-      mesh.setMatrixAt(i, m);
-      weights.atPolar(r, b);
-      c.setRGB(0, 0, 0);
-      for (let t = 0; t < THEMES.length; t++) {
-        tint.setHex(PEAK_COLOR[THEMES[t]]).multiplyScalar(weights.theme[t]);
-        c.add(tint);
-      }
-      if (ILLUSTRATED) c.multiply(peakTint);
-      mesh.setColorAt(i, c.multiplyScalar(0.85 + hash2(i, 0, 41, 5) * 0.3));
-    }
-    mesh.frustumCulled = false;
-    return mesh;
   }
 }

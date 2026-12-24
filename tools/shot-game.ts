@@ -1376,6 +1376,29 @@ const gameCatWalk: Scenario = async (ctx) => {
   await pass(4, .05); await shoot('9sit');
 };
 
+/** 세상의 끝: 고양이로 바닷가까지 걸어가면 물가에서 멈추고, 두 지도의 섬 둘레는 바다다. B: 방위(도) */
+const gameShore: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open } = stepped(ctx, 'shore'), b = Number(process.env.B ?? 160) * Math.PI / 180;
+  await open({ levels: { sword_root: 5, archer_unlock: 1, mage_unlock: 1 }, bestDistance: 10000, wondersDone: ['bones'], cat: { since: 20, skin: 'ginger' } });
+  await page.evaluate(b => window.__game!.debugBearing(b), b);
+  await page.keyboard.press('Digit5');
+  await pass(1, .05);
+  await page.evaluate(`window.__game.yardCat.settle(${Math.sin(b) * 10085}, ${Math.cos(b) * 10085})`);
+  await pass(.5, .05); await shoot('0beach');
+  await page.keyboard.down('KeyW');
+  await pass(9, .05);
+  await page.keyboard.up('KeyW');
+  await shoot('1water');
+  const at = await page.evaluate('(() => { const { wx, wy } = window.__game.yardCat.spot; return Math.hypot(wx, wy); })()') as number;
+  check(ctx, at > 10060 && at < 10250, `물가에서 멈춘다 (${at.toFixed(0)}m)`);
+  for (let i = 0; i < 3; i++) await page.evaluate(() => (document.querySelector('.hud-map-zoom button[aria-label="Zoom out"]') as HTMLElement).click());
+  await pass(.2, .05); await shoot('2minimap');
+  // 지도를 열면 게임이 멈추므로 시간을 흘리지 않고 바로 찍는다
+  await page.keyboard.press('KeyM');
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: ctx.file('shore-3map'), timeout: 120_000 });
+};
+
 /** 고양이로 들판에 서면 둘레의 몬스터가 놀고, 놀라고, 달아난다. AT: 세울 거리(m) */
 const gameCatField: Scenario = async (ctx) => {
   const { page } = ctx, { pass, shoot } = stepped(ctx, 'cat-field');
@@ -2570,6 +2593,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-cat-gift': guard(gameCatGift),
   'game-gold': guard(gameGold),
   'game-cat-field': guard(gameCatField),
+  'game-shore': guard(gameShore),
   'game-bees': guard(gameBees),
   'game-tap': guard(gameTap),
   'game-tap-rapid': guard(gameTapRapid),

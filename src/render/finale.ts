@@ -108,7 +108,7 @@ export class Finale {
         this.scene = this.stage.scene;
         this.castle.at(t, cam);
         this.world.update(0, this.data.zones.demonLordAt);
-        this.world.fadeWard(this.data.zones.barrierAt, 1);
+        this.world.fadeDemonVeil(1);
       }
       this.lens?.at(t, hall ? this.aim.set(0, 8, hallTip(t)) : this.aim.set(0, STRIKE_HEIGHT, beamTip(t)));
       return;

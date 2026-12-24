@@ -1,22 +1,22 @@
 import { meadow } from './meadow';
 import { ILLUSTRATED } from './art-direction';
-// 땅과 북쪽 흙길. 땅은 집을 중심으로 한 극좌표 원판(지평선 너머까지)이며,
+// 땅과 북쪽 흙길. 땅은 집을 중심으로 한 극좌표 원판(끝은 sea.ts의 모래톱과 바다로 이어진다)이며,
 // 꼭짓점마다 그 자리 구간·구역 색을 섞어 굽는다. 마당 울타리 안은 공통 잔디.
 import * as THREE from 'three';
 import type { GameData } from '../sim/types';
 import { blendPalette, hash2, LAWN, newPalette, smoothstep, Weights } from './palettes';
 import { simToWorld, type Stage } from './scene';
 import { groundDetail, soilShare } from './ground-detail';
+import { LAND_EDGE } from './sea';
 import { toonMaterial } from './toon';
 
 const SEGMENTS = 360;
-const GROUND_EDGE = 36000;
 export const ROAD_LIFT = 0.04;            // 로그 깊이: polygonOffset 대신 높이로 땅과 가른다
 
 /** 고리 반지름 목록: 가까울수록 촘촘하게. */
 function ringRadii(): number[] {
   const out: number[] = [0];
-  const steps: [number, number][] = [[30, 1.5], [200, 5], [2000, 20], [10500, 50], [GROUND_EDGE, 1500]];
+  const steps: [number, number][] = [[30, 1.5], [200, 5], [2000, 20], [LAND_EDGE, 50]];
   let r = 0;
   for (const [until, step] of steps) {
     while (r + step <= until + 1e-6) { r += step; out.push(r); }

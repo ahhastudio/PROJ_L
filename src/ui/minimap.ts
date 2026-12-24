@@ -4,6 +4,7 @@ import { bindAria } from '../i18n';
 import type { SectorDef } from '../sim/types';
 import { ICON, type HudView } from './hud';
 import { closedPath, wobbly } from './ink-shape';
+import { coastRadius } from '../sim/coast';
 import { drawFog } from './fog-layer';
 
 const TAU = Math.PI * 2;
@@ -12,8 +13,8 @@ const DEG = Math.PI / 180;
 const SPREAD = 0.6;
 const LAND: Record<string, string> = { default: '#8fc862', autumn: '#dd9440', kingdom: '#ecd068', snow: '#eef0e6' };
 const INK = '#1d1420';
-/** +/− 단추로 고르는 미니맵 반경(m): 넓게(세계 전체) → 좁게. */
-export const MINIMAP_RANGES = [10_000, 4000, 1500, 500] as const;
+/** +/− 단추로 고르는 미니맵 반경(m): 넓게(둘레의 바다까지 세계 전체) → 좁게. */
+export const MINIMAP_RANGES = [11_800, 4000, 1500, 500] as const;
 const START_ZOOM = 1;
 
 /** 방위 bearing, 거리 r의 곳이 놓이는 지도 자리(반지름 1, 오른쪽·아래가 +). view: 지금 보는 방위. */
@@ -82,7 +83,16 @@ export class Minimap {
 
     this.frame(R);
     g.globalAlpha = 0.95;
-    g.fillStyle = '#f5e8ca'; g.fill(this.rim);
+    g.fillStyle = '#5fb3cf'; g.fill(this.rim);
+    g.save();
+    if (max > this.max) {
+      // 섬 둘레는 바다: 물가의 흰 거품과 모래, 그 안이 땅이다
+      const land = this.shore(R, max);
+      g.rotate(-bearing); g.lineJoin = 'round';
+      g.lineWidth = 5; g.strokeStyle = 'rgba(235, 252, 255, 0.75)'; g.stroke(land);
+      g.lineWidth = 2; g.strokeStyle = INK; g.stroke(land);
+      g.clip(land); g.rotate(bearing);
+    }
     for (const s of this.sectors) {
       g.beginPath(); g.moveTo(0, 0);
       g.arc(0, 0, R, s.fromDeg * DEG - bearing - Math.PI / 2, s.toDeg * DEG - bearing - Math.PI / 2);
@@ -95,6 +105,7 @@ export class Minimap {
       const a = s.fromDeg * DEG - bearing - Math.PI / 2;
       g.beginPath(); g.moveTo(Math.cos(a) * 9, Math.sin(a) * 9); g.lineTo(Math.cos(a) * R, Math.sin(a) * R); g.stroke();
     }
+    g.restore();
     // 아직 밝히지 않은 곳
     if (v.fog) {
       g.save(); g.beginPath(); g.arc(0, 0, R, 0, TAU); g.clip();
@@ -156,6 +167,21 @@ export class Minimap {
       g.fillStyle = '#ff3a2e'; g.fill(); g.lineWidth = 2; g.strokeStyle = INK; g.stroke();
       g.restore();
     }
+  }
+
+  private coast = new Path2D();
+  private coastKey = '';
+  /** 정북이 위인 섬의 물가. */
+  private shore(R: number, max: number): Path2D {
+    const key = `${R}:${max}`;
+    if (key !== this.coastKey) {
+      this.coastKey = key;
+      this.coast = new Path2D(closedPath(Array.from({ length: 120 }, (_, i) => {
+        const a = i / 120 * TAU, p = mapPoint(a, coastRadius(a), 0, max);
+        return { x: p.x * R, y: p.y * R };
+      })));
+    }
+    return this.coast;
   }
 
   /** 둘레의 길을 크기가 바뀔 때만 다시 만든다. */

@@ -235,6 +235,17 @@ function followScene(r: number, bearingDeg: number, extra?: (world: World, t: nu
   };
 }
 
+/** 자리를 골라 보는 장면: 방위 b(도), 거리 r에서 바깥을 본다. back·h: 물러선 거리와 높이, side: 옆으로 돈 각(도), look: 바라보는 높이(주소로 바꾼다). */
+function spotScene(preset: { b: number; r: number; back: number; h: number; side: number; look: number }): SceneSetup {
+  return ({ stage, world, rig }) => {
+    const q = new URLSearchParams(location.search), at = (k: keyof typeof preset) => Number(q.get(k) ?? preset[k]);
+    const b = at('b') * DEG, a = b + at('side') * DEG, x = at('r') * Math.sin(b), y = at('r') * Math.cos(b), view = fieldView(stage, world);
+    const eye = new THREE.Vector3(-Math.sin(a) * at('back'), at('h'), Math.cos(a) * at('back')), look = new THREE.Vector3(0, at('look'), 0);
+    world.setLandmarks([]);
+    return (dt) => { rig.setStatic(eye, look, x, y); rig.snap(); view.update(x, y, dt); };
+  };
+}
+
 /** 성역 원: 습격 시점(용사 뒤 위)에서 집 둘레로 넓어진 원을 본다. */
 const sanctuaryScene: SceneSetup = ({ stage, world, rig }) => {
   world.setSanctuary(60, 1);
@@ -692,6 +703,8 @@ const SCENES: Record<string, SceneSetup> = {
   forest: followScene(2500, 0),
   waste: followScene(5500, 0),
   castle: followScene(9600, 0),
+  shore: spotScene({ b: 106, r: 10120, back: 210, h: 34, side: 0, look: 4 }),
+  rift: spotScene({ b: 106, r: 9630, back: 46, h: 9, side: 24, look: 12 }),
   'east-forest': followScene(2500, 90),
   'south-waste': followScene(5500, 180),
   kingdom: followScene(4150, 180),

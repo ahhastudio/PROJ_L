@@ -6,6 +6,7 @@
 import { propBillboard, propsReady } from './field-billboards';
 import { WONDERS } from './wonders';
 import * as THREE from 'three';
+import { BEACH, offshore } from '../sim/coast';
 import type { RaidTerrain } from '../sim/raid-terrain';
 import type { GameData } from '../sim/types';
 import { propMaterial, propModels, type PropKind, type PropModel } from './models';
@@ -164,7 +165,10 @@ interface CellProp { kind: PropKind; wx: number; wy: number; scale: number; yaw:
  */
 const REBUILD_MOVE: Record<number, number> = { [SMALL.id]: 2, [LARGE.id]: 8 };
 
-/** 소품을 두지 않는 자리: 마당, 북쪽 길, 마왕성 앞, 이벤트 대상 둘레. 원경도 같은 규칙을 쓴다. */
+/** 이보다 안쪽은 물가를 재지 않아도 땅이다(m). */
+const SHORELINE = 9600;
+
+/** 소품을 두지 않는 자리: 마당, 북쪽 길, 마왕성 앞, 이벤트 대상 둘레, 바다. 원경도 같은 규칙을 쓴다. */
 export class Clearings {
   private readonly yard: number;
   private readonly roadHalf: number;
@@ -186,6 +190,7 @@ export class Clearings {
   /** roadMargin: 길 가장자리에서 더 비울 폭(기본 margin). 원경은 넓게 비워 마당에서 길 끝 마왕성이 보이게 한다. */
   blocked(wx: number, wy: number, margin: number, roadMargin = margin): boolean {
     if (wx * wx + wy * wy < (this.yard + 1.5 + margin) ** 2) return true;
+    if (wx * wx + wy * wy > SHORELINE ** 2 && offshore(wx, wy) > -BEACH * .6 - margin) return true;   // 모래톱과 바다
     // 드워프네 살림이 들어올 빈터
     if ((wx - 19) ** 2 + (wy - 26) ** 2 < (13 + margin) ** 2) return true;
     if (wy > 0 && wy < this.roadEnd && Math.abs(wx) < this.roadHalf + 1.5 + roadMargin) return true;

@@ -1,5 +1,6 @@
 // 집고양이를 직접 달리게 한다: 겨눈 쪽으로 통통 뛰어가며 길 위의 일반 몬스터를 밟고, 마지막 자리를 덮친다.
 // 보스·상자·결계·볼거리·성은 건드리지 못한다. 결계는 뛰어넘고, 볼거리와 성 앞에서는 멈춰 앉는다.
+import { offshore } from './coast';
 import { toWorld } from './field';
 import type { GameData, Progress } from './types';
 
@@ -12,7 +13,7 @@ const HOP = [62, 125] as const;
 /** 달리며 밟는 반폭과, 마지막에 덮치는 반지름(m) */
 export const CAT_WIDTH = 18, CAT_POUNCE = 38, CAT_HOP_POUNCE = 17;
 /** 볼거리마다 멈춰 서는 거리(m). 그 모형이 차지한 땅 바로 밖이다. */
-const KEEP = { tree: 300, dwarf: 350, dragon: 540, bones: 450, castle: 320 } as const;
+const KEEP = { tree: 300, dwarf: 350, dragon: 540, bones: 450, castle: 320, lair: 270 } as const;
 
 export interface CatDash { /** 떠나는 자리(발사선 기준, m) */ d: number; x: number; /** 닿을 거리(m) */ reach: number; /** 폴짝 한 번 */ hop?: true }
 
@@ -33,9 +34,10 @@ export function dashShare(u: number, hop: boolean): number {
   return (k < ramp ? k * k / (2 * ramp) : k - ramp / 2) / (1 - ramp / 2);
 }
 
-/** 고양이가 들어가지 못하는 자리(sim 좌표)인가: 볼거리와 인간 성의 땅, 마왕의 결계 너머. 다 끝난 볼거리도 모형은 남아 있으므로 똑같이 막는다. */
+/** 고양이가 들어가지 못하는 자리(sim 좌표)인가: 볼거리와 두 성의 땅, 바다. 다 끝난 볼거리도 모형은 남아 있으므로 똑같이 막는다. */
 export function catBarred(wx: number, wy: number, data: GameData): boolean {
-  return Math.hypot(wx, wy) > data.zones.barrierAt - 60
+  return offshore(wx, wy) > -3
+    || Math.hypot(wx, wy - data.zones.demonLordAt) < KEEP.lair
     || Math.hypot(wx, wy + data.zones.humanCastleAt) < KEEP.castle
     || data.wonders.some(w => Math.hypot(wx - w.x, wy - w.y) < KEEP[w.id]);
 }
