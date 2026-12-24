@@ -1,10 +1,8 @@
 // 맞고 튕겨 나가는 몸의 자세. 배우의 뼈를 직접 돌려 두 자세를 굳히고, 셰이더가 그 사이를 오가며 팔다리를 허우적거리게 한다.
 // 자세 0: 배를 얻어맞아 접힌 몸(팔다리와 고개가 온 쪽에 남는다). 자세 1: 대자로 뻗은 몸.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createActor, type Actor } from './assets';
-import { FACES } from './face';
-import { posedPart } from './monster-model';
+import { mergeMonsterParts, posedPart, type MonsterModel } from './monster-model';
 
 /** turns: 배우 기준 축(+x 왼쪽, +y 위, +z 앞)으로 도는 각(라디안). aims: 그 뼈가 다음 뼈를 가리킬 방향. 부모 뼈부터 차례로 놓는다. */
 interface Struck {
@@ -68,7 +66,7 @@ export function strikePose(actor: Actor, pose: 0 | 1): void {
   }
 }
 
-export interface FlungModel { geometry: THREE.BufferGeometry; materials: THREE.MeshToonMaterial[]; }
+export type FlungModel = MonsterModel;
 const models = new Map<string, FlungModel>();
 
 /** 종류별 튕겨 나가는 몸: position·normal은 자세 0, aPose·aPoseN은 자세 1. 얼굴은 맞은 표정이다. */
@@ -86,23 +84,14 @@ export function flungModel(type: string): FlungModel {
       const mat = o.material as THREE.MeshToonMaterial;
       if (!mat.color || mat.side === THREE.BackSide || !mat.visible) return;
       parts.push(posedPart(o));
-      if (!materials) return;
-      const copy = mat.clone();
-      copy.defines = { ...mat.defines };
-      copy.stencilWrite = false;
-      if (copy.name === 'Face' && copy.map) {
-        copy.map = copy.map.clone();
-        copy.map.offset.x = FACES.indexOf('hurt') / FACES.length;
-        copy.forceSinglePass = true;
-      }
-      materials.push(copy);
+      materials?.push(mat);
     });
   };
   const a: THREE.BufferGeometry[] = [], b: THREE.BufferGeometry[] = [], materials: THREE.MeshToonMaterial[] = [];
   bake(0, a, materials);
   bake(1, b);
   a.forEach((g, i) => { g.setAttribute('aPose', b[i].attributes.position); g.setAttribute('aPoseN', b[i].attributes.normal); });
-  const model = { geometry: mergeGeometries(a, true), materials };
+  const model = mergeMonsterParts(a, materials, 'hurt');
   models.set(type, model);
   return model;
 }

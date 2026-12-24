@@ -3,12 +3,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createActor, type Actor } from './assets';
+import { FACES, type Face } from './face';
 import { applyLite } from './lite-model';
 import type { Stage } from './scene';
 
-interface Model { geometry: THREE.BufferGeometry; materials: THREE.MeshToonMaterial[]; }
-const models = new Map<string, Model>();
-const farModels = new Map<string, Model | null>();
+export interface MonsterModel { geometry: THREE.BufferGeometry; materials: THREE.MeshToonMaterial[]; }
+const models = new Map<string, MonsterModel>();
+const farModels = new Map<string, MonsterModel | null>();
 
 /** 지금 자세 그대로 굳힌 한 부품의 형상(배우 좌표). */
 export function posedPart(mesh: THREE.Mesh): THREE.BufferGeometry {
@@ -28,6 +29,7 @@ export function posedPart(mesh: THREE.Mesh): THREE.BufferGeometry {
     if (mesh instanceof THREE.SkinnedMesh) mesh.applyBoneTransform(i, n);
     normals.setXYZ(i, n.x, n.y, n.z);
     if (color) colors.setXYZ(i, color.getX(i), color.getY(i), color.getZ(i));
+    else colors.setXYZ(i, 1, 1, 1);
     if (src.attributes.uv) uv.setXY(i, src.attributes.uv.getX(i), src.attributes.uv.getY(i));
   }
   part.setIndex(src.index ?? Array.from({ length: count }, (_, i) => i));
@@ -38,14 +40,72 @@ export function posedPart(mesh: THREE.Mesh): THREE.BufferGeometry {
   return part.applyMatrix4(mesh.matrixWorld);
 }
 
-export function monsterModel(type: string): Model {
+// toonFrom과 도형 배우가 만든 단색 부품만 합친다. 질감별 잉크 효과, 앞뒷면, 발광은 따로 유지한다.
+function paintKey(m: THREE.MeshToonMaterial): string | null {
+  if (!m.isMeshToonMaterial || m.name === 'Face' || m.transparent || m.alphaTest || m.map || m.alphaMap ||
+      m.emissiveMap || m.lightMap || m.aoMap || m.normalMap || m.bumpMap || m.displacementMap ||
+      !m.depthWrite || !m.depthTest || m.blending !== THREE.NormalBlending || m.polygonOffset ||
+      m.opacity !== 1 || m.wireframe || m.clippingPlanes || !m.colorWrite) return null;
+  return JSON.stringify([m.defines, m.side, m.gradientMap?.id, m.emissive.toArray(), m.emissiveIntensity,
+    m.depthFunc, m.fog, m.toneMapped]);
+}
+
+// posedPart가 새로 만든 색 배열에만 재질색을 곱한다. 원본 배우와 다른 거리 단계는 건드리지 않는다.
+function bakeTint(part: THREE.BufferGeometry, paint: THREE.MeshToonMaterial): void {
+  const c = part.attributes.color, { r, g, b } = paint.color;
+  for (let i = 0; i < c.count; i++) {
+    if (paint.vertexColors) c.setXYZ(i, r * c.getX(i), g * c.getY(i), b * c.getZ(i));
+    else c.setXYZ(i, r, g, b);
+  }
+}
+
+/** 한 재질당 연속된 인덱스 구간 하나만 그린다. 두 자세가 있는 경우에도 부품 단위로 함께 옮긴다. */
+export function mergeMonsterParts(parts: THREE.BufferGeometry[], paints: THREE.MeshToonMaterial[], face: Face): MonsterModel {
+  const batches = new Map<string | number, number[]>();
+  paints.forEach((m, i) => {
+    const key = paintKey(m) ?? i;
+    const batch = batches.get(key);
+    if (batch) batch.push(i);
+    else batches.set(key, [i]);
+  });
+  const ordered: THREE.BufferGeometry[] = [], materials: THREE.MeshToonMaterial[] = [], counts: number[] = [];
+  for (const batch of batches.values()) {
+    const mat = paints[batch[0]], copy = mat.clone();
+    copy.defines = { ...mat.defines };
+    copy.stencilWrite = false;
+    if (copy.name === 'Face' && copy.map) {
+      copy.map = copy.map.clone();
+      copy.map.offset.x = FACES.indexOf(face) / FACES.length;
+      copy.forceSinglePass = true;
+    }
+    if (batch.length > 1) {
+      copy.color.setScalar(1);
+      copy.vertexColors = true;
+    }
+    let count = 0;
+    for (const i of batch) {
+      const g = parts[i];
+      if (batch.length > 1) bakeTint(g, paints[i]);
+      ordered.push(g);
+      count += g.index!.count;
+    }
+    materials.push(copy);
+    counts.push(count);
+  }
+  const geometry = mergeGeometries(ordered);
+  let start = 0;
+  counts.forEach((count, i) => { geometry.addGroup(start, count, i); start += count; });
+  return { geometry, materials };
+}
+
+export function monsterModel(type: string): MonsterModel {
   let model = models.get(type);
   if (!model) models.set(type, model = bake(createActor(type)));
   return model;
 }
 
 /** 멀리 있는 무리용으로 더 줄인 모델. 이미 가벼워 더 줄일 것이 없으면 null. */
-export function farMonsterModel(type: string): Model | null {
+export function farMonsterModel(type: string): MonsterModel | null {
   let model = farModels.get(type);
   if (model === undefined) {
     const actor = createActor(type);
@@ -55,7 +115,7 @@ export function farMonsterModel(type: string): Model | null {
 }
 
 /** 대기 자세로 굳혀 한 형상으로 합친다. */
-function bake(actor: Actor): Model {
+function bake(actor: Actor): MonsterModel {
   actor.play('idle');
   actor.update(0);
   actor.object.updateMatrixWorld(true);
@@ -66,19 +126,10 @@ function bake(actor: Actor): Model {
     const mat = o.material as THREE.MeshToonMaterial;
     // 외곽선용 뒷면 껍질은 제외한다. 화면 잉크 패스가 경계를 그린다.
     if (!mat.color || mat.side === THREE.BackSide || !mat.visible) return;
-    const copy = mat.clone();
-    copy.defines = { ...mat.defines };
-    copy.stencilWrite = false;
-    // 임의의 깜빡임이 무리 전체의 표정으로 고정되지 않게 한다.
-    if (copy.name === 'Face' && copy.map) {
-      copy.map.offset.x = 0;
-      // 얼굴은 머리 위 한 겹의 그림이다. 반투명 앞뒤를 따로 그릴 필요가 없다.
-      copy.forceSinglePass = true;
-    }
-    materials.push(copy);
+    materials.push(mat);
     parts.push(posedPart(o));
   });
-  return { geometry: mergeGeometries(parts, true), materials };
+  return mergeMonsterParts(parts, materials, 'sleepy');
 }
 
 /** 카메라 회전과 떠다니는 원점을 반영해 화면 밖 개체를 인스턴스 목록에서 뺀다. */
