@@ -40,7 +40,7 @@ export class CatDashView {
 
   begin(cat: CatModel | undefined): void {
     this.cat = cat;
-    if (cat) this.yaw = cat.group.rotation.y;
+    if (cat) { this.yaw = cat.group.rotation.y; cat.ease(); }
     this.rest = -1; this.hopNo = 0; this.squash = 0; this.lift = 0;
     this.onVoice?.('pounce');
   }
