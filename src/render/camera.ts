@@ -4,7 +4,7 @@
 // 모드가 바뀔 때만 이전 자리에서 새 자리로 잠깐 섞는다.
 import * as THREE from 'three';
 import { capFov, pitchZoomCap, yardFrame, type FrameResult, type FrameTuning, type Vec3, type YardFrameInput } from '../yard-frame';
-import { CAT_SHOT, chaseView, monsterScale, teamView } from '../chase';
+import { chaseView, monsterScale, teamView } from '../chase';
 import { simToWorld, type Stage } from './scene';
 
 type Mode = 'yard' | 'follow' | 'raid' | 'static' | 'shot';
@@ -61,8 +61,6 @@ export class CameraRig {
   private followSpeed = 0;
   /** 기술 뒤로 물러난 거리(m) */
   private followBack = 0;
-  /** 기술을 쫓는 고양이를 멀리서 보는 몫 0..1, 고양이 크기와 뛰는 쪽 */
-  private readonly catView = { k: 0, size: 0, side: 1 };
   private followSpan = 0;
   private mode: Mode = 'yard';
   /** 세계를 그릴 초점(sim 세계 좌표). World.update에 넘긴다. */
@@ -126,7 +124,6 @@ export class CameraRig {
   private kickDecay = 2.5;
   private readonly v = new THREE.Vector3();
   private readonly w = new THREE.Vector3();
-  private readonly far = new THREE.Vector3();
   private readonly frame: FrameTuning;
   private readonly levelUp: number;
   private readonly frameIn: YardFrameInput = {
@@ -227,9 +224,6 @@ export class CameraRig {
     this.focusY = focusY;
     this.blend = 1;
   }
-
-  /** 고양이가 기술을 쫓는 동안 비스듬히 멀리 물러나 둘을 함께 담는다. k: 물러난 몫 0..1 */
-  setCatView(k: number, size: number, side: number): void { Object.assign(this.catView, { k, size, side }); }
 
   /** 연출 카메라에서 막 넘어왔으면 끊지 않고 그 자리에서 이어 움직인다. */
   glide(): void { this.cutBack = false; }
@@ -380,13 +374,6 @@ export class CameraRig {
       const recenter = off * ahead / back * Math.min(1, portrait * 1.8);
       simToWorld(tx - fx * back + rx * off, ty - fy * back + ry * off, eye, Math.max(up * 0.5, up + lift - back * this.climb));
       simToWorld(tx + fx * ahead - rx * recenter, ty + fy * ahead - ry * recenter, look, lerp(c.lookY, team.lookY, d) + lift + ahead * this.climb);
-      const { k, size, side } = this.catView;
-      if (k > 0) {
-        // 기술 뒤에서 고양이의 반대쪽으로 크게 돌며 물러나, 앞쪽 옆에서 쫓아오는 얼굴을 본다
-        const yaw = b + side * CAT_SHOT.yaw * k, away = back * Math.pow(CAT_SHOT.away * size / back, k), mx = tx - fx * CAT_SHOT.back * size * k, my = ty - fy * CAT_SHOT.back * size * k;
-        simToWorld(mx - Math.sin(yaw) * away, my - Math.cos(yaw) * away, eye, lerp(eye.y, CAT_SHOT.up * size, k));
-        look.lerp(simToWorld(mx, my, this.far, CAT_SHOT.look * size), k);
-      }
     } else {
       // 습격 전선과 집을 함께 담도록 가로가 긴 화면에서도 상하 시야를 유지한다.
       if (this.mode === 'shot') fov = capFov(this.shotFov, aspect, MAX_ACROSS_FOLLOW);

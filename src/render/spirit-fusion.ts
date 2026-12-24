@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { ClassId, SpiritLevels } from '../sim/types';
 import { BEASTS, BeastPack } from './beasts';
 import type { ProjVisual } from './skill-visuals';
-import { applyGrowth, aside } from './shot-bodies';
+import { applyGrowth } from './shot-bodies';
 import { SpiritAura } from './spirit-aura';
 import { shapeTexture, type FxColors } from './toon-fx';
 
@@ -169,8 +169,8 @@ export class SpiritFusion {
       const g = shot.grew, held = 1 - .65 * this.calm;
       applyGrowth(shot.growth, this.calm ? { ...g, reach: g.reach * held, force: g.force * held, stage: this.calm > .5 ? 0 : g.stage } : g, strength * smooth(arrival, -.02, .2));
     }
-    this.aura.update({ wide: cls === 'archer' ? Math.max(scale.z * (1 - .5 * aside.value.y), depth * .075) : width, lead: scale.z, ground: -shot.group.position.y,
-      grown: arrival < 0 ? 0 : 1 - (1 - smooth(arrival, 0, .2)) ** 2, strength: blade ? strength * (1 - .75 * aside.value.y) : strength, energy });
+    this.aura.update({ wide: cls === 'archer' ? Math.max(scale.z, depth * .075) : width, lead: scale.z, ground: -shot.group.position.y,
+      grown: arrival < 0 ? 0 : 1 - (1 - smooth(arrival, 0, .2)) ** 2, strength, energy });
     this.shock.visible = this.flare.visible = arrival >= -.04 && arrival < .27;
     if (this.shock.visible) {
       const r = smooth(arrival, -.04, .27);

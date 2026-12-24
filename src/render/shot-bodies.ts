@@ -16,9 +16,6 @@ export function growthUniforms(): GrowthUniforms {
   return { uForce: { value: 0 }, uReach: { value: 0 }, uStage: { value: 0 }, uSpirit: { value: 0 } };
 }
 
-/** 쫓는 고양이를 보려고 앞쪽 옆으로 멀리 물러난 화면. x: 기술을 키운 배율(가까이에서 볼 때 정한 두께 한계도 이만큼 풀린다), y: 옆에서 보는 정도 0..1 */
-export const aside: THREE.IUniform<THREE.Vector2> = { value: new THREE.Vector2(1, 0) };
-
 /** 신수가 합류하기 전까지 spirit은 0으로 두고, 합류하면 그 성장만큼 올린다. */
 export function applyGrowth(u: GrowthUniforms, g: ShotGrowth, spirit = 0): void {
   u.uForce.value = g.force; u.uReach.value = g.reach; u.uStage.value = g.stage; u.uSpirit.value = spirit;
@@ -44,7 +41,6 @@ export function strips(count: number, along: number, across = 1): THREE.BufferGe
 
 const COMMON = /* glsl */ `
 uniform float uForce, uReach, uStage, uSpirit;
-uniform vec2 uAside;
 varying float vId, vOn;
 float ramp(float a, float b, float v) { return clamp((v - a) / (b - a), 0., 1.); }
 // shot-growth.ts의 vigor와 같은 셈
@@ -58,7 +54,7 @@ float soft(float edge, float v) { float w = fwidth(v) * .75 + 1e-4; return smoot
 
 export function flatMaterial(c: FxColors, u: Record<string, THREE.IUniform>, vertex: string, fragment: string, extra = '', vertexOnly = ''): THREE.ShaderMaterial {
   const m = new THREE.ShaderMaterial({
-    uniforms: uniforms(c, { ...u, uAside: aside }), side: THREE.DoubleSide, transparent: true, depthWrite: false,
+    uniforms: uniforms(c, u), side: THREE.DoubleSide, transparent: true, depthWrite: false,
     vertexShader: /* glsl */ `${VERT_HEAD}
 uniform float uTime, uEnergy;
 ${COMMON}
@@ -116,7 +112,7 @@ export const BLADE_FILL = /* glsl */ `// 안쪽은 바깥으로 흐르며 찢어
     float n = mix(4.5, 9., uForce), sd = sign(s) + vId * 7.;
     float l1 = a * n - uTime * 5.5, r1 = h31(vec3(floor(l1), sd, 3.)), lick = pow(1. - fract(l1), 1.35) * mix(.3, 1., r1);
     float l2 = a * n * 2.3 - uTime * 8.2 + 3.7, r2 = h31(vec3(floor(l2), sd, 9.)), fine = pow(1. - fract(l2), 1.6) * mix(.2, 1., r2);
-    float torn = ramp(.12, .5, max(uForce, uSpirit)) * (1. - uAside.y);
+    float torn = ramp(.12, .5, max(uForce, uSpirit));
     lick = mix(.5, lick, torn); fine = mix(.4, fine, torn);
     float edge = mix(1., .46 + .54 * max(lick, fine * .62), smoothstep(0., .12, 1. - a) * torn);
     if (v > edge) discard;
@@ -142,25 +138,21 @@ export function makeCrescent(u: GrowthUniforms, drawn: THREE.IUniform<number> = 
   // 0 본체, 1 쌍둥이, 2~5 잔상(공격력이 오를수록 하나씩 는다)
   float echo = max(0., id - 1.);
   bool shade = id > 5.5;
-  if (id > 3.5 && !shade && uAside.y > .5) echo = 9.;   // 멀리서는 잔상 둘이면 된다
-  vOn = shade ? 1. - smoothstep(3. * uAside.x, 6. * uAside.x, modelMatrix[3].y) : id < .5 ? 1. : id < 1.5 ? step(.5, uStage) * step(uAside.y, .5) : ramp(.1 + .19 * (echo - 1.), .24 + .19 * (echo - 1.), uForce);
+  vOn = shade ? 1. - smoothstep(3., 6., modelMatrix[3].y) : id < .5 ? 1. : id < 1.5 ? step(.5, uStage) : ramp(.1 + .19 * (echo - 1.), .24 + .19 * (echo - 1.), uForce);
   float shrink = id < .5 || shade ? 1. : id < 1.5 ? .97 : 1. - .05 * echo;
   // 쌍둥이(5레벨)는 본체와 반대로 기울어 엇갈린다
   bool twin = id > .5 && id < 1.5;
-  vec3 p = spine(s * (shade ? 1. : 1. - .012 * echo), (twin ? .28 : id < .5 && uStage > .5 ? -.16 : 0.) * (1. - uAside.y));
+  vec3 p = spine(s * (shade ? 1. : 1. - .012 * echo), twin ? .28 : id < .5 && uStage > .5 ? -.16 : 0.);
   // 가운데가 가장 두껍고 두 뿔은 똑같이 뾰족하게 빠진다
   float body = pow(max(0., 1. - a * a), .7), grow = mix(.4, .86, ramp(0., .8, uForce));
-  grow = min(grow * 1.35, 6.5 * uAside.x / length(modelMatrix[2].xyz)) * (1. + .25 * uSpirit) * (1. + .4 * uAside.y);   // 낮은 카메라에서도 누운 몸이 보이게 넓게(6.5m까지)
+  grow = min(grow * 1.35, 6.5 / length(modelMatrix[2].xyz)) * (1. + .25 * uSpirit);   // 낮은 카메라에서도 누운 몸이 보이게 넓게(6.5m까지)
   float thick = (id < 1.5 || shade ? grow : .09 * vOn) * body * (1. + .03 * sin(uTime * 23. + id * 2.1));
   q = vec3(p.x * shrink * (1. - .16 * v * thick), p.y, p.z + v * thick);
   if (twin) q.z -= .1;
   else if (id > 1.5 && !shade) q.z += .2 + .22 * echo * (1. + uForce);
   // 날의 두께: 앞날은 조금 위, 안쪽은 조금 아래에 두어 낮은 카메라에서도 가로로 길쭉한 날이 보이게 한다. 뿔에서는 0이라 수평은 그대로다
-  float wide = length(modelMatrix[0].xyz), tall = length(modelMatrix[1].xyz), high = min(.1 + .14 * wide, 1.3 * uAside.x) * (1. + .6 * uSpirit) * (1. + .5 * uAside.y);
-  float slab = .45 * high - .1 + (.5 - v) * high * body * (id > 1.5 ? .1 : 1.);
-  // 앞에서 볼 때는 앞날을 낮추고 안쪽을 세워, 초승달의 면이 카메라를 향한다
-  if (uAside.y > 0.) slab = mix(slab, .12 * high + v * high * body * (id > 1.5 ? .3 : 1.6), uAside.y);
-  q.y += slab / tall;
+  float wide = length(modelMatrix[0].xyz), tall = length(modelMatrix[1].xyz), high = min(.1 + .14 * wide, 1.3) * (1. + .6 * uSpirit);
+  q.y += (.45 * high - .1 + (.5 - v) * high * body * (id > 1.5 ? .1 : 1.)) / tall;
   if (shade) q.y = (.08 - modelMatrix[3].y) / length(modelMatrix[1].xyz);`, /* glsl */ `
   float s = vUv.x * 2. - 1., v = vUv.y, a = abs(s), echo = max(0., vId - 1.);
   if (vUv.x > uDrawn) discard;   // 칼이 지나간 데까지만
@@ -175,10 +167,6 @@ export function makeCrescent(u: GrowthUniforms, drawn: THREE.IUniform<number> = 
     gl_FragColor = vec4(col, .95 * vOn * (.3 + .7 * uEnergy));
   } else {
     ${BLADE_FILL}
-    // 멀리서도 반달의 윤곽이 읽히게 앞날에 짙은 테를 두른다
-    vec3 moon = mix(vec3(.10, .42, 1.), vec3(1.), soft(.09, v)); moon = mix(moon, vec3(.62, .93, 1.), soft(.46, v)); moon = mix(moon, vec3(.13, .52, 1.), soft(.70, v)); moon = mix(moon, vec3(.03, .09, .38), soft(.92, v));
-    moon = mix(moon, vec3(1.), glint * .7 * soft(.4, v) * (1. - soft(.7, v)));
-    col = mix(col, moon, uAside.y);
     gl_FragColor = vec4(col, 1.);
   }`, ARC, SPINE), 4);
 
@@ -197,7 +185,7 @@ export function makeCrescent(u: GrowthUniforms, drawn: THREE.IUniform<number> = 
   } else if (id < ${WISPS + SHARDS}.) {
     // 날 뒤로 튀어 흩어지는 얼음 조각
     float k = (id - ${WISPS}.) / ${SHARDS}., r = fract(id * .618 + .17), age = fract(uTime * (1.5 + .7 * r) + r * 7.);
-    vOn = ramp(k * .8, k * .8 + .12, max(uForce, uStage * .45)) * (1. - uAside.y);
+    vOn = ramp(k * .8, k * .8 + .12, max(uForce, uStage * .45));
     vec3 p = spine(side * (.12 + .8 * fract(id * .377)), 0.);
     float size = (.05 + .07 * r + .05 * step(1.5, uStage)) * sin(age * 3.14159) * vOn;
     q = vec3(p.x + side * age * .14 + edge * size * (1. - abs(t * 2. - 1.)) * .3,
@@ -205,7 +193,7 @@ export function makeCrescent(u: GrowthUniforms, drawn: THREE.IUniform<number> = 
   } else {
     // 공격력 10레벨: 지나간 땅이 갈라지며 빛이 샌다
     float k = id - ${WISPS + SHARDS}., x = (k - ${(CRACKS - 1) / 2}.) / ${(CRACKS - 1) / 2}., beat = floor(uTime * 9. + k * .37);
-    vOn = step(1.5, uStage) * (1. - uAside.y);
+    vOn = step(1.5, uStage);
     vec2 p = arc(x * .8);
     float wide = length(modelMatrix[0].xyz), w = (.12 + .012 * wide) / wide * pow(1. - t, .8) * vOn, len = 1.5 + 1. * h31(vec3(k, beat, 1.));
     q = vec3(p.x * (1. + .12 * t) + (.3 + .05 * wide) / wide * zig(t, 6., k + beat * 3.) * smoothstep(0., .15, t) + edge * w, -.03, p.y + .4 + t * len * .7);
@@ -242,18 +230,18 @@ const ARROW_SIZE = 'q *= mix(.78, 1.2, vigor());';
 export function makeLance(u: GrowthUniforms): { lance: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; rings: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> } {
   const lance = mesh(strips(1 + HEAD + VANES + WINGS, 40, 2), flatMaterial(VOLT, u, /* glsl */ `
   float t = uv.x, e = uv.y * 2. - 1.;
-  float tail = mix(1.5, 3., uForce) + 1.2 * uAside.y;
+  float tail = mix(1.5, 3., uForce);
   if (id < .5) {
     // 살대: 범위 노드를 찍을수록 굵다. 처음에는 곧은 막대, 공격력이 오르면 뒤가 빛으로 풀려 길게 흐른다
-    float z = -2.2 + t * (2.2 + tail), w = mix(.075, .135, uForce) * (1. + mix(1.8, .5, uAside.y) * uReach) * (1. - smoothstep(.2, tail, z) * ramp(0., .3, uForce));
+    float z = -2.2 + t * (2.2 + tail), w = mix(.075, .135, uForce) * (1. + 1.8 * uReach) * (1. - smoothstep(.2, tail, z) * ramp(0., .3, uForce));
     q = vec3(0., 0., z); q += sideOf(q) * e * w;
   } else if (id < ${HEAD + .5}) {
     // 촉: 끝에서 벌어져 내려온 미늘이 살대보다 뒤로 젖혀진다
-    vec2 inner = vec2(0., mix(-2.95 - .5 * uAside.y, -1.95, t)), outer = vec2(mix(0., (.5 + .3 * uForce + .3 * uReach + .12 * uSpirit) * (1. - .3 * uAside.y), pow(t, .9)), mix(-2.95 - .5 * uAside.y, -1.45 + .2 * uForce, t)), p = mix(inner, outer, uv.y);
+    vec2 inner = vec2(0., mix(-2.95, -1.95, t)), outer = vec2(mix(0., .5 + .3 * uForce + .3 * uReach + .12 * uSpirit, pow(t, .9)), mix(-2.95, -1.45 + .2 * uForce, t)), p = mix(inner, outer, uv.y);
     q = vec3(0., 0., p.y); q += sideOf(q) * side * p.x;
   } else if (id < ${HEAD + VANES + .5}) {
     // 깃: 살대 끝에 비스듬히 붙은 두 장
-    q = vec3(0., 0., .62 + t * .72 + uv.y * .34 + uAside.y * (tail - 1.9 + uv.y * .5)); q += sideOf(q) * side * (.05 + uv.y * (.3 + .06 * uForce + .32 * uAside.y));
+    q = vec3(0., 0., .62 + t * .72 + uv.y * .34); q += sideOf(q) * side * (.05 + uv.y * (.3 + .06 * uForce));
   } else {
     // 빛의 날개: 뒤로 젖혀진 날, 공격력을 따라 한 쌍씩 돋는다
     float n = floor((id - ${1 + HEAD + VANES}.) * .5);
@@ -263,14 +251,11 @@ export function makeLance(u: GrowthUniforms): { lance: THREE.Mesh<THREE.BufferGe
     float w = (.09 + .08 * uForce) * pow(max(0., 1. - t), .7) * smoothstep(0., .1, t + .03);
     q = vec3(x, .05 * n + (.16 + .1 * n) * t, z);
     q += normalize(vec3(-side * .35, .9, 0.) + vec3(side, 0., 0.)) * e * w;
-    // 옆에서 볼 때는 살대 위아래로 젖혀진 날이 카메라를 보게 눕힌다
-    vec3 flat_ = vec3(0., 0., z + .3 * n); flat_ += sideOf(flat_) * side * (abs(x) * .95 + e * w * .9) + vec3(0., 0., e * w * .8);
-    q = mix(q, flat_, uAside.y);
   }
   ${ARROW_SIZE}`, /* glsl */ `
   float t = vUv.x, e = abs(vUv.y * 2. - 1.);
   if (vId < .5) {
-    float tail = mix(1.5, 3., uForce) + 1.2 * uAside.y, z = -2.2 + t * (2.2 + tail);
+    float tail = mix(1.5, 3., uForce), z = -2.2 + t * (2.2 + tail);
     float cut = n3(vec3(z * 2.2 - uTime * 16., vUv.y * 3., 4.));
     // 풀린 꼬리는 결을 따라 끊긴다
     if (z > .7 && cut < smoothstep(.7, tail, z) * .72 * ramp(0., .3, uForce)) discard;

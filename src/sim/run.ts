@@ -190,15 +190,6 @@ export class RunSim {
     out.push({ type: 'sweep', cls, ...toWorld(p.d, p.x, p.ox, p.oy, p.bearing), targets });
   }
 
-  /** 거인의 고양이가 내려앉은 자리의 무리를 밟는다. 골드는 이 판에 들어간다. */
-  trample(near: readonly Monster[], wx: number, wy: number, radius: number): SimEvent[] {
-    const out: SimEvent[] = [];
-    if (!this.launch.cat) return out;
-    this.crush(near.filter(m => Math.hypot(m.wx - wx, m.wy - wy) < radius + m.radius), this.stats.main, out);
-    for (const e of out) if (e.type === 'kill') { this.kills++; this.gold += e.gold; }
-    return out;
-  }
-
   /** 보이는 일반 몬스터를 한꺼번에 쓰러뜨린다. 발사선 밖의 개체는 이 판의 번호를 새로 받는다. */
   private crush(targets: readonly Monster[], cls: ClassId | 'cat', out: SimEvent[]): Monster[] {
     const victims: Monster[] = [], added: Monster[] = [];
@@ -384,7 +375,6 @@ export class RunSim {
         .map((m) => m.key.slice(LANDMARK_PREFIX.length)),
       wonders,
       campfire: this.campfire,
-      chased: this.launch.cat,
       bee: this.bee,
       dragonLoss: this.dragonDamage || undefined,
       castle: castle && !castle.alive ? 'fallen' : this.ward && 'hit',

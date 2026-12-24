@@ -271,13 +271,12 @@ export class FlingBodies {
   }
 
   /** riding: 카메라가 기술을 쫓고 있다. chasing: 그것이 확실하다(느린 컴퓨터에서는 한 프레임에 200m도 간다). dx, dy: 이번 프레임에 초점이 간 거리(카메라가 없을 때만 쓴다) */
-  update(dt: number, riding: boolean, dx = 0, dy = 0, chasing = false, far = false): void {
+  update(dt: number, riding: boolean, dx = 0, dy = 0, chasing = false): void {
     this.room = Math.min(BURST, this.room + REFILL * dt);
     this.lookFrom();
     if (this.stage.camera) {
       // 초점이 아니라 카메라가 간 만큼 실려 간다: 카메라가 당겨지거나 물러나도 화면 속 자리가 튀지 않는다
-      // 멀리 물러나는 동안에는 카메라 자리가 크게 돌아가므로 초점을 따른다
-      if (!far) { dx = this.eye.x - this.lastEye.x; dy = this.lastEye.z - this.eye.z; }
+      dx = this.eye.x - this.lastEye.x; dy = this.lastEye.z - this.eye.z;
       if (!this.eyeKnown || Math.hypot(dx, dy) > (chasing ? 900 : 120)) dx = dy = 0;
       this.lastEye.copy(this.eye);
       this.eyeKnown = true;

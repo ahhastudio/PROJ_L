@@ -48,13 +48,6 @@ export function viewScale(speed: number): number {
   return Math.min(2.4, chaseView(speed).back / chaseView(SLOW).back);
 }
 
-/** 쫓는 고양이를 멀리서 보는 구도(모두 고양이 크기의 배수): 비켜선 각(0은 바로 뒤, π는 바로 앞. 얼굴이 보이게 앞쪽 옆에 선다), 거리, 눈높이, 기술에서 뒤로 물러난 초점과 그 높이. */
-export const CAT_SHOT = { yaw: 2.2, away: 15, up: 5.2, back: 1.7, look: 2.1 };
-/** 고양이를 보려고 물러난 화면에서 기술과 날아가는 몸을 키우는 배율. k: 물러난 몫 0..1 */
-export function catZoom(size: number, k: number): number {
-  return 1 + (Math.max(1, size * CAT_SHOT.away / 100) - 1) * k;
-}
-
 /** 카메라가 물러난 만큼 몬스터를 키우는 배율. back: 기술 뒤로 물러난 거리(m). 먼 구역의 큰 몬스터가 집 앞 고블린보다 작아 보이지 않게 한다. */
 export function monsterScale(back: number): number {
   return Math.min(2.4, Math.max(1, back / chaseView(SLOW).back));

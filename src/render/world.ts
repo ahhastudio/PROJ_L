@@ -27,9 +27,6 @@ const CASTLE_SCALE = 1.8;
 /** 대기 색은 초점에서 시선 방향으로 이만큼 앞의 자리 색을 쓴다(돌아서면 하늘빛도 그 구역 쪽으로). */
 const ATMOS_LOOK_AHEAD = 300;
 
-/** 고양이를 멀리서 볼 때 흐려지는 거리(m) */
-const FAR_HAZE = 4600;
-
 export class World {
   private readonly stage: Stage;
   private readonly road: THREE.Mesh;
@@ -66,8 +63,6 @@ export class World {
   dawn = 0;
   /** 하늘로 쏜 공격을 따라 구름 위로 오른 정도 0..1 */
   loft = 0;
-  /** 고양이를 멀리서 보는 몫 0..1: 그만큼 안개를 걷는다 */
-  far = 0;
 
   constructor(stage: Stage, data: GameData) {
     this.stage = stage;
@@ -133,10 +128,6 @@ export class World {
     blendPalette(this.weights.at(focusX + Math.sin(b) * ATMOS_LOOK_AHEAD, focusY + Math.cos(b) * ATMOS_LOOK_AHEAD), this.palette);
     if (this.dawn > 0) dawnPalette(this.palette, this.dawn);
     if (this.loft > 0) skyPalette(this.palette, this.loft);
-    if (this.far > 0) {
-      this.palette.hazeScale += Math.max(0, FAR_HAZE - this.palette.hazeScale) * this.far * this.far;
-      this.palette.hazeMax *= 1 - .7 * this.far;
-    }
     this.atmosphere.apply(this.palette);
 
     this.landscape?.update();
