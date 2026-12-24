@@ -4,7 +4,7 @@
 // 모드가 바뀔 때만 이전 자리에서 새 자리로 잠깐 섞는다.
 import * as THREE from 'three';
 import { capFov, pitchZoomCap, yardFrame, type FrameResult, type FrameTuning, type Vec3, type YardFrameInput } from '../yard-frame';
-import { chaseView, teamView } from '../chase';
+import { chaseView, monsterScale, teamView } from '../chase';
 import { simToWorld, type Stage } from './scene';
 
 type Mode = 'yard' | 'follow' | 'raid' | 'static' | 'shot';
@@ -59,6 +59,8 @@ export class CameraRig {
   private followH: number;
   /** 추적: 기술의 속도(m/s, 부드럽게). */
   private followSpeed = 0;
+  /** 기술 뒤로 물러난 거리(m) */
+  private followBack = 0;
   private followSpan = 0;
   private mode: Mode = 'yard';
   /** 세계를 그릴 초점(sim 세계 좌표). World.update에 넘긴다. */
@@ -232,6 +234,9 @@ export class CameraRig {
    * 추적 중인 기술의 길(재사용 객체), 추적이 아니면 null.
    * 빠른 기술은 초점을 수백 m 앞질러 달리므로, 카메라 둘레를 비우는 쪽은 초점이 아니라 이 길을 봐야 한다.
    */
+  /** 기술을 쫓는 동안 몬스터를 키워 그릴 배율. 다른 화면에서는 1. */
+  get monsterScale(): number { return this.mode === 'follow' ? monsterScale(this.followBack) : 1; }
+
   get lane(): FlightLane | null {
     if (this.mode !== 'follow') return null;
     const o = this.laneOut;
@@ -363,6 +368,7 @@ export class CameraRig {
       // 좌우 반전 때 화살촉이 잘리지 않도록 카메라 거리를 한 발의 전체 폭에 맞춘다.
       const minBack = this.followSpan / (.79 * Math.tan(fov * DEG * .5) * aspect);
       const back = Math.max(minBack, lerp(c.back, team.back, d) + team.back * portrait * 0.5);
+      this.followBack = back;
       const off = d * back * team.side / team.back, ahead = lerp(c.ahead, team.ahead, d);
       const up = lerp(c.up, team.up, d);
       const recenter = off * ahead / back * Math.min(1, portrait * 1.8);

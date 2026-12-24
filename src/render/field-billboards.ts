@@ -36,7 +36,7 @@ function billboard(frame: Frame, atlas: THREE.Texture, height: number, prop: boo
   const geometry = new THREE.PlaneGeometry(frame.size, frame.size);
   const materials = new THREE.ShaderMaterial({
     fog: true,
-    defines: { ROWS: height.toFixed(1), TILE: prop ? '128.' : '64.', ...(prop ? { FIELD_PROP: 1 } : {}) },
+    defines: { ROWS: height.toFixed(1), TILE: '128.', ...(prop ? { FIELD_PROP: 1 } : {}) },
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
       atlas: { value: atlas }, row: { value: height - 1 - frame.row }, center: { value: frame.center },
@@ -66,7 +66,7 @@ function billboard(frame: Frame, atlas: THREE.Texture, height: number, prop: boo
         #endif
         vec4 mvPosition = viewMatrix * world;
         #ifndef FIELD_PROP
-          mvPosition.xy += position.xy;
+          mvPosition.xy += position.xy * length(body[1].xyz);
         #endif
         gl_Position = projectionMatrix * mvPosition;
         #include <logdepthbuf_vertex>
