@@ -237,6 +237,9 @@ export class CameraRig {
   /** 기술을 쫓는 동안 몬스터를 키워 그릴 배율. 다른 화면에서는 1. */
   get monsterScale(): number { return this.mode === 'follow' ? monsterScale(this.followBack) : 1; }
 
+  /** 쫓는 기술 뒤로 물러난 거리(m) */
+  get chaseBack(): number { return this.followBack; }
+
   get lane(): FlightLane | null {
     if (this.mode !== 'follow') return null;
     const o = this.laneOut;

@@ -7,7 +7,7 @@ import { Dust, hopAt } from './giant-cat';
 import { turnTo } from './yard-cat';
 
 /** 마당에 앉은 크기, 다 커진 크기 */
-const HOME = 1.8, BIG = 4.2;
+const HOME = 2, BIG = 4.6;
 const HOP = .42, POUNCE = .62;
 /** 멈춘 뒤 보여 주는 시간(초): 멀리 달렸을 때, 폴짝 뛰었을 때 */
 export const DASH_REST = 1.7, HOP_REST = .95;

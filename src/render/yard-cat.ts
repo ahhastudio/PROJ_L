@@ -18,7 +18,7 @@ export async function loadCat(): Promise<CatModel> {
 }
 
 /** 집만 한 고양이라 울타리(14m) 바로 밖에 산다. 안쪽에서는 카메라를 가린다. */
-const SCALE = 1.8, RADIUS = 34, SPEED = SCALE * 1.68 * 1.65, HURRY = 1.5;
+const SCALE = 2, RADIUS = 34, SPEED = SCALE * 1.68 * 1.65, HURRY = 1.5;
 /** 다음에 달릴 고양이는 조준점을 비우고 그 곁에 앉는다 */
 const READY_ASIDE = .21;
 const START = -.29, ENTRY = 4.4, STOP = 7, ASIDE = .43;
