@@ -28,7 +28,7 @@ const CASTLE_SCALE = 1.8;
 const ATMOS_LOOK_AHEAD = 300;
 
 /** 고양이를 멀리서 볼 때 흐려지는 거리(m) */
-const FAR_HAZE = 9000;
+const FAR_HAZE = 4600;
 
 export class World {
   private readonly stage: Stage;
@@ -133,7 +133,10 @@ export class World {
     blendPalette(this.weights.at(focusX + Math.sin(b) * ATMOS_LOOK_AHEAD, focusY + Math.cos(b) * ATMOS_LOOK_AHEAD), this.palette);
     if (this.dawn > 0) dawnPalette(this.palette, this.dawn);
     if (this.loft > 0) skyPalette(this.palette, this.loft);
-    if (this.far > 0) this.palette.hazeScale += Math.max(0, FAR_HAZE - this.palette.hazeScale) * this.far * this.far;
+    if (this.far > 0) {
+      this.palette.hazeScale += Math.max(0, FAR_HAZE - this.palette.hazeScale) * this.far * this.far;
+      this.palette.hazeMax *= 1 - .7 * this.far;
+    }
     this.atmosphere.apply(this.palette);
 
     this.landscape?.update();

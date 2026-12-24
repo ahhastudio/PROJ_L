@@ -382,9 +382,9 @@ export class CameraRig {
       simToWorld(tx + fx * ahead - rx * recenter, ty + fy * ahead - ry * recenter, look, lerp(c.lookY, team.lookY, d) + lift + ahead * this.climb);
       const { k, size, side } = this.catView;
       if (k > 0) {
-        // 고양이의 반대쪽 뒤에서 본다: 기술이 앞에, 쫓는 고양이가 뒤에 놓인다
-        const yaw = b + side * CAT_SHOT.yaw, away = CAT_SHOT.away * size, mx = tx - fx * CAT_SHOT.back * size, my = ty - fy * CAT_SHOT.back * size;
-        eye.lerp(simToWorld(mx - Math.sin(yaw) * away, my - Math.cos(yaw) * away, this.far, CAT_SHOT.up * size), k);
+        // 기술 뒤에서 고양이의 반대쪽으로 크게 돌며 물러나, 앞쪽 옆에서 쫓아오는 얼굴을 본다
+        const yaw = b + side * CAT_SHOT.yaw * k, away = back * Math.pow(CAT_SHOT.away * size / back, k), mx = tx - fx * CAT_SHOT.back * size * k, my = ty - fy * CAT_SHOT.back * size * k;
+        simToWorld(mx - Math.sin(yaw) * away, my - Math.cos(yaw) * away, eye, lerp(eye.y, CAT_SHOT.up * size, k));
         look.lerp(simToWorld(mx, my, this.far, CAT_SHOT.look * size), k);
       }
     } else {

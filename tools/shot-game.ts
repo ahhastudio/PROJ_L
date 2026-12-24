@@ -1585,16 +1585,17 @@ const gameTweaks: Scenario = async (ctx) => {
   await pass(2, .1);
   await fire(1);
   const cat = () => page.evaluate('(() => { const g = window.__game, c = g.giantCat, r = g.run; return r ? `${g.flow.mode} ${c.state} 그려짐 ${c.rig.visible} 앞 ${Math.round(c.gap)}m 크기 ${c.size.toFixed(1)} 빠르기 ${Math.round(r.speed)}` : "끝"; })()');
-  for (const k of [1, 2, 3, 4, 5, 6, 7, 8]) { await pass(k > 1 && k < 6 ? .15 : .7); await shoot(`5chase${k}`); console.log(await cat()); }
+  await pass(1.6);
+  for (let k = 10; k < 28; k++) { await pass(.15); await shoot(`5chase${k}`); }
   for (let i = 0; i < 400 && await page.evaluate('window.__game.flow.mode === "run" && window.__game.giantCat.state === "chasing"'); i++) await pass(.05);
-  for (const k of ['a', 'b', 'c']) { await pass(.5); await shoot('6pounce' + k); } console.log(await cat());
+  for (const k of ['a', 'b', 'c', 'd']) { await pass(.4); await shoot('6pounce' + k); } console.log(await cat());
   // 집고양이도 가끔 커져서 쫓는다
   await open({ levels: { sword_power: 10 }, bestDistance: 3000, autoFireOff: true, wondersDone: ['bones'], runs: 30, cat: { since: 0, skin: 'calico' } });
   await pass(2, .1);
   await page.evaluate('window.__game.catBored = 9');
   await shoot('7house');
   await fire(1);
-  for (const k of [1, 2, 3]) { await pass(.6); await shoot(`8house${k}`); console.log(await cat()); }
+  for (const k of [1, 2, 3, 4]) { await pass(.6); await shoot(`8house${k}`); }
 };
 
 // 짧게 쏜 공격은 실제로 날고 있는 자리에 그려지고, 끝나면 함께 사라진다. 땅으로 셋, 하늘로 하나, 용에게 하나

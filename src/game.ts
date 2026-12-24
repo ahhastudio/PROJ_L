@@ -2519,7 +2519,11 @@ export class Game {
     const k = this.catFar * this.catFar * (3 - 2 * this.catFar), zoom = catZoom(cat.stature, k);
     this.rig.setCatView(k, cat.stature, cat.flank);
     this.world.far = k;
-    this.effects.zoom = this.view.zoom = zoom;
+    this.stage.combatLight.shade = 1 - .9 * k;
+    this.spectacle.rush = 1 - .75 * k;
+    this.view.zoom = zoom;
+    // 주인공은 고양이다: 공격은 조금 덜 키운다
+    this.effects.zoom = 1 + (zoom - 1) * .6;
     const looking = r && mode !== 'yard';
     cat.update(dt, looking ? r.leadWx : this.x, looking ? r.leadWy : this.y, mode !== 'raid');
   }
