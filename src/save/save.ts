@@ -182,7 +182,7 @@ function parse(raw: string, data: GameData): Progress {
     ...(Array.isArray(o.codexRead) ? { codexRead: cleanRelicIds(o.codexRead, data) } : {}),
     ...(Array.isArray(o.codexOrder) ? { codexOrder: cleanRelicIds(o.codexOrder, data) } : {}),
     ...(typeof o.codexSeen === 'number' && o.codexSeen > 0 && Number.isInteger(o.codexSeen) ? { codexSeen: o.codexSeen } : {}),
-    ...(typeof o.bestRunGold === 'number' && o.bestRunGold > 0 && Number.isFinite(o.bestRunGold) ? { bestRunGold: o.bestRunGold } : {}),
+    ...(typeof o.bestGoldRate === 'number' && o.bestGoldRate > 0 && Number.isFinite(o.bestGoldRate) ? { bestGoldRate: o.bestGoldRate } : {}),
     runs: int(o.runs),
     cat: readCat(o.cat, int(o.runs)),
     raidsCleared: int(o.raidsCleared),
@@ -199,6 +199,7 @@ function parse(raw: string, data: GameData): Progress {
     ...cleanDragon(o, data),
     // 예전 저장에서 해골 대군을 기다리던 판은 고양이가 막 깨어난 것으로 본다
     giantCat: Array.isArray(o.wondersDone) && o.wondersDone.includes('bones') ? undefined : readGiantCat(o.foePending === 'bones' ? {} : o.giantCat),
+    ...(o.miner === true ? { miner: true as const } : {}),
     landmarksDone: cleanLandmarks(o.landmarksDone, data),
     main: CLASS_ORDER.includes(o.main as ClassId) ? (o.main as ClassId) : 'sword',
     cooldowns: cleanCooldowns(o.cooldowns, data.balance.union.cooldown),
