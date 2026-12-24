@@ -39,7 +39,7 @@ export class GateBreach {
       if (this.targetY < 0) stone.premultiply(new T.Matrix4().makeRotationY(Math.PI));
       o.material = m;
       this.restore.push(() => { o.material = original; m.dispose(); });
-      m.customProgramCacheKey = () => 'gate-breach-' + original.customProgramCacheKey();
+      m.customProgramCacheKey = () => `gate-breach-${this.face}-` + original.customProgramCacheKey();
       m.onBeforeCompile = (s, renderer) => {
         original.onBeforeCompile.call(m, s, renderer);
         s.uniforms.hitAge = this.age;

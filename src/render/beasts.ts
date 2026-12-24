@@ -381,17 +381,30 @@ export class BeastPack {
     if (this.gate) this.gate.mesh.visible = false;
   }
 
+  /** 몸을 감싸는 획과 잔광, 감겨 드는 띠를 미리 만들어 둔다: 나오는 순간에 만들면 화면이 멈칫한다. */
+  prepare(): this {
+    for (const [cls, b] of this.beasts) { this.wrap(b, cls); this.band(b).visible = false; }
+    return this;
+  }
+
+  /** 중심으로 감겨 드는 띠(한 번만 만든다). */
+  private band(b: Beast): THREE.Mesh {
+    if (!b.arc) this.group.add(b.arc = makeArc(b.look.light));
+    return b.arc;
+  }
+
+  private wrap(b: Beast, cls: ClassId): asserts b is Beast & Required<Pick<Beast, 'trail' | 'mantle'>> {
+    if (b.trail) return;
+    b.trail = makeGuardianTrail(b.look.light);
+    b.trail.renderOrder = SPLASH_ORDER + 3;
+    b.mantle = makeSpiritMantle(cls, SPLASH_ORDER + 4);
+    b.trail.visible = b.mantle.visible = false;
+    b.body.add(b.trail, b.mantle);
+  }
+
   /** 몸에 붙인 획과 잔광은 성장 단계, 발사, 합체에 따라 같이 펴지고 접힌다. */
   private stream(b: Beast, cls: ClassId, flight: number, length: number, intensity: number): void {
-    if (!b.trail) {
-      b.trail = makeGuardianTrail(b.look.light);
-      b.trail.renderOrder = SPLASH_ORDER + 3;
-      b.body.add(b.trail);
-    }
-    if (!b.mantle) {
-      b.mantle = makeSpiritMantle(cls, SPLASH_ORDER + 4);
-      b.body.add(b.mantle);
-    }
+    this.wrap(b, cls);
     const size = (.39 + .61 * (b.level - 1) / 4) * flight;
     const y = cls === 'sword' || cls === 'priest' ? 1.48 : 0;
     b.trail.visible = b.mantle.visible = size > .02;
@@ -526,7 +539,7 @@ export class BeastPack {
     this.gate.mesh.renderOrder = SPLASH_ORDER - 1;
     this.gate.mesh.visible = false;
     this.group.add(this.gate.mesh);
-    return this;
+    return this.prepare();
   }
 
   /** 신수들이 뚫고 나오는 빛. */
@@ -672,13 +685,9 @@ export class BeastPack {
       b.aura.scale.setScalar(mine ? (5+b.level)*b.body.scale.y : p.grow*(2.2 + 1.5*k)*(1-p.twist));
       b.aura.material.opacity = mine ? flight*(.51+.055*Math.sin(time*12+i)) : .6*(1-p.twist);
       if (orbit && k > 0 && p.twist < 1) {
-        if (!b.arc) {
-          b.arc = makeArc(b.look.light);
-          this.group.add(b.arc);
-        }
-        const { x, y, z } = b.holder.position;
-        b.arc.visible = true;
-        drawArc(b.arc, x, y + b.aura.position.y, z, p);
+        const { x, y, z } = b.holder.position, arc = this.band(b);
+        arc.visible = true;
+        drawArc(arc, x, y + b.aura.position.y, z, p);
       }
       if (rushing && mine && k < 1) this.rush(b, cls, open, seconds, floor, k);
     });

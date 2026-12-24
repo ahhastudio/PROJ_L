@@ -46,11 +46,16 @@ export class RaidCombat {
 
   constructor(private readonly parent: Object3D, private readonly audio: SoundOutput) {}
 
-  /** growth: 노드로 자란 만큼 공격이 굵고 화려해진다 */
-  start(bearing: number, growth: Partial<Record<RaidShotClass, ShotGrowth>> = {}) {
+  /** 습격 때 쓸 효과를 만든다(로딩 때 미리 부른다). */
+  prepare(): void {
     this.fx ??= new RaidItemFx(this.parent, 6);
     this.shots ??= new RaidShots(this.parent);
-    this.shots.grow(growth);
+  }
+
+  /** growth: 노드로 자란 만큼 공격이 굵고 화려해진다 */
+  start(bearing: number, growth: Partial<Record<RaidShotClass, ShotGrowth>> = {}) {
+    this.prepare();
+    this.shots!.grow(growth);
     this.sin = Math.sin(bearing);
     this.cos = Math.cos(bearing);
     this.time = this.nextHalo = this.nextBreak = this.kills = this.loudest = 0;

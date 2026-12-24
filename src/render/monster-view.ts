@@ -820,6 +820,21 @@ export class MonsterView implements MonsterLookup {
     return mesh;
   }
 
+  /** 로딩하는 동안 모든 종류의 배우와 무리, 날아갈 몸을 만들어 둔다: 처음 만나는 순간에 만들면 화면이 멈칫한다. 돌려준 함수로 뒷정리한다. */
+  prepare(): () => void {
+    const kinds = Object.keys(this.data.monsters).filter(k => !NO_ACTOR.has(k));
+    for (const kind of kinds) {
+      this.mobOf(kind); this.mobOf(kind, true);
+      if (!STAYS.has(kind)) this.flung.warm(kind);
+      if (!this.pools.get(kind)?.length) this.release(kind, this.acquire(kind));
+    }
+    this.toBake.length = 0;
+    this.flung.prepare();
+    // 맞아서 번쩍이는 몸
+    const struck = kinds.map(kind => { const actor = this.acquire(kind); flash(actor, 'swept'); return { kind, actor }; });
+    return () => { for (const { kind, actor } of struck) this.release(kind, actor); };
+  }
+
   /** 처음 보는 종류는 날아갈 몸을 한가할 때 미리 굽는다(처음 쓰러뜨리는 순간 멈칫하지 않게). */
   private meet(kind: string): void {
     if (this.met.has(kind) || STAYS.has(kind) || NO_ACTOR.has(kind)) return;

@@ -21,6 +21,7 @@ import { CUT_CLOCK, MAX_CUT_SLIVERS, ScreenFx, coversScene, srgbColor } from './
 import { activeBoard } from '../storyboard/tracks';
 import { cutFrames } from '../storyboard/framing';
 import { GUARDIAN_ENTRY } from './squad-cut';
+import { reveal } from './reveal';
 import type { Stage } from './scene';
 import type { FxColors } from './toon-fx';
 
@@ -370,6 +371,16 @@ export class SpectacleView implements ImpactSink {
   warmUp(): void {
     const all = this.party.members.map((m) => m.actor.object);
     this.cutRenderer.render(all, 0, all);
+    this.cutRenderer.prepare(true);
+    const { renderer } = this.stage, back = reveal(this.cutBeam.scene);
+    renderer.render(this.cutBeam.scene, this.cutBeam.camera);
+    back();
+  }
+
+  /** 컷인 속 신수와 빛줄기의 셰이더를 미리 만들기 시작한다. */
+  prepare(): void {
+    this.cutRenderer.prepare(false, this.party.members.map(m => m.actor.object));
+    this.stage.renderer.compile(this.cutBeam.scene, this.cutBeam.camera);
   }
 
   /** 디버그: 컷인 진행이 p에 이르면 거기서 멈춰 둔다(스크린샷용, 음수면 끔). */

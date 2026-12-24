@@ -34,6 +34,21 @@ describe('모델 바깥 윤곽선', () => {
     expect(prop.mesh.material.stencilWrite).toBe(false);
   });
 
+  it('두께가 달라도 셰이더는 하나를 함께 쓰고 두께만 값으로 받는다', () => {
+    const compiled = [.02, .3].map(thickness => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(), toonMaterial(0xffffff));
+      addOutline(mesh, thickness);
+      const mat = (mesh.getObjectByName('outline') as THREE.Mesh).material as THREE.MeshBasicMaterial;
+      const shader = { uniforms: {} as Record<string, THREE.IUniform>, vertexShader: THREE.ShaderLib.basic.vertexShader, fragmentShader: '' };
+      mat.onBeforeCompile(shader as never, null as never);
+      return { key: mat.customProgramCacheKey(), text: shader.vertexShader, at: shader.uniforms.uOutline.value.x as number };
+    });
+    expect(compiled[0].key).toBe(compiled[1].key);
+    expect(compiled[0].text).toBe(compiled[1].text);
+    expect(compiled[0].text).toContain('uOutline.x');
+    expect(compiled.map(c => c.at)).toEqual([.02, .3]);
+  });
+
   it.each([0, 4])('잉크와 컷인에 깊이와 스텐실을 함께 제공한다 (samples=%i)', (samples) => {
     const target = toonTarget(32, 32, samples);
     expect(target.samples).toBe(samples);

@@ -44,11 +44,13 @@ export class Finale {
 
   constructor(readonly won: boolean, private readonly stage: Stage, private readonly world: World, private readonly party: Party,
               private readonly data: GameData, private readonly audio: SoundOutput, private readonly ui: HTMLElement,
-              shot: ProjVisual | undefined, awake: readonly ClassId[], touch: boolean, private readonly shake: number) {
-    this.lord = new LordScene(awake, shot, won, shake);
+              shot: ProjVisual | undefined, awake: readonly ClassId[], touch: boolean, private readonly shake: number, built?: LordScene) {
+    // 로딩 때 지어 둔 방이 있으면 그대로 쓴다: 부딪히는 순간에 지으면 화면이 멈칫한다
+    const ready = won && built?.shot === shot ? built : undefined;
+    this.lord = ready?.open(shake) ?? new LordScene(awake, shot, won, shake);
     this.scene = this.lord.scene;
     if (won && shot) { this.castle = new CastleScene(stage, world, data.zones.demonLordAt, shot, shake); this.lens = new EndingLens(stage); }
-    this.lord.prepare(scene => stage.prepare(scene));
+    if (!ready) this.lord.prepare(scene => stage.prepare(scene));
     world.showLandmarks(false);
     stage.mood.clear();
     stage.mood.tint(0xffc24a);

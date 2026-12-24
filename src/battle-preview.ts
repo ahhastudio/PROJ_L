@@ -12,5 +12,6 @@ export async function playBattle(kind: PreviewScene, cast: ClassId[],
   await Promise.race([assets.background, new Promise(resolve => setTimeout(resolve, 8000))]);
   const touch = matchMedia('(pointer: coarse)').matches;
   const game = new Game(canvas, ui, temporaryStorage(), { touch, shot: false, fullTest: true });
+  await game.rehearse();
   game.playPreview(kind, cast, done, guardians);
 }

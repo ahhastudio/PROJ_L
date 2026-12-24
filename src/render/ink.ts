@@ -262,6 +262,14 @@ export class InkPass {
     this.bright.add(filter);
   }
 
+  /** 전투의 빛이 번질 때만 쓰는 셰이더까지 미리 만든다. */
+  prepare(): void {
+    this.gl.setRenderTarget(this.halo);
+    this.gl.compile(this.bright, this.cam);
+    this.gl.setRenderTarget(null);
+    this.gl.compile(this.quad, this.cam);
+  }
+
   /** over: 잉크를 입히지 않고 맨 위에 그대로 올릴 화면 덧그림. */
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, over: THREE.Object3D | null): void {
     const gl = this.gl, u = this.mat.uniforms;

@@ -19,7 +19,7 @@ export type Reveal = { kind: 'hire' | 'guardian'; cls: ClassId };
 
 /** 같은 방문에 얻은 동료와 신수만 차례로 비춘다. 카메라와 배우는 마당에 돌려준다. */
 export class Unlocks {
-  private readonly backdrop = new T.Scene();
+  readonly backdrop = new T.Scene();
   private readonly pack = new BeastPack(true);
   private readonly layer = document.createElement('div');
   private readonly message = document.createElement('div');

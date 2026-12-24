@@ -1,5 +1,5 @@
 import { clockSpec, fanSpec, pillowSpec, sprinklerSpec } from './sim/devices';
-import { FLOOD_HZ, floodLevels, HALF as RAID_HALF, type FloodSetup } from './sim/flood';
+import { FLOOD_HZ, FloodGrid, floodLevels, HALF as RAID_HALF, type FloodSetup } from './sim/flood';
 import { setLanguage, tr } from './i18n';
 // 게임 본체: 마당(걷기·조준·차지) → 판(기술 비행, 고정 간격 진행) → 결과 → 스킬트리 → 마당, 그리고 마당 ↔ 스킬트리.
 // 결과를 닫을 때 습격 준비가 됐으면 습격(경고 → 마당에서 연사 → 습격 결과 → 스킬트리), 처음 마왕을 쓰러뜨린 판 뒤에는 엔딩.
@@ -22,6 +22,8 @@ import { dragonSpan } from './render/dragon-view';
 import { flightHeight, flightSlope } from './render/hill';
 import { dragonArrived, dragonAt, tickDragon, type DragonSpot } from './sim/dragon';
 import { Siege } from './render/siege';
+import type { LordScene } from './render/ending/lord-scene';
+import { rehearse } from './render/rehearsal';
 import { Unlocks, type Reveal } from './render/unlocks';
 import { Opening } from './render/opening';
 import { buildHudView, firstPlayHint, newRegions, nearestRaider, newlyHired, type RaidInfo } from './game-view';
@@ -699,6 +701,29 @@ export class Game {
     this.enterYardField();
   }
 
+  /** 로딩 때 지어 둔 엔딩의 방(한 번 쓴다) */
+  private lordScene?: LordScene;
+
+  /** 로딩의 마지막: 놀이 도중에 처음 나올 것을 모두 만들어 한 번 그려 본다. 이 뒤로는 셰이더를 새로 만들지 않는다. start보다 먼저 부른다. */
+  async rehearse(): Promise<void> {
+    if (this.opts.shot) return;     // 스크린샷 도구는 느린 소프트웨어 렌더러로 돌아 리허설이 몇 분씩 걸린다
+    try {
+      await Promise.all([this.yardCat.prepare(), this.giantCat.prepare()]);
+      const tidy = this.view.prepare();
+      this.effects.prepare(); this.blessingFx.prepare(); this.raidCombat.prepare(); this.spectacle.prepare();
+      this.unlocks ??= new Unlocks(this.stage, this.world, this.party, this.audio, this.uiRoot);
+      // 습격 전장과 무리도 미리 본다. 성벽과 집까지 나오는 전장이 가장 많은 것을 쓴다
+      const map = this.data.raidMaps.find(m => m.theme === 'kingdom')!, flood = new FloodGrid(map, 0, false, this.data.balance.yardRadius);
+      this.world.setRaidTerrain({ theme: map.theme, seed: 1, bearing: 0, flood });
+      this.horde.start([], flood);
+      const { colors } = this.data.balance.spectacle, tones = CLASS_ORDER.map(c => parseInt(colors[c].slice(1), 16));
+      this.lordScene = await rehearse(this.stage, this.world, this.party, this.data, this.effects.lastShot('union')!, CLASS_ORDER.map(c => this.effects.lastShot(c)!), tones, [this.unlocks.backdrop]);
+      this.horde.stop();
+      this.world.setRaidTerrain(null);
+      tidy();
+    } catch (err) { console.warn('미리 그려 보지 못해 그대로 시작합니다', err); }
+  }
+
   /** 첫 프레임을 자리 잡아 그리고 프레임 루프를 시작한다. */
   start(): void {
     if (this.opts.flood) {
@@ -731,7 +756,7 @@ export class Game {
     this.input.suspend();
     this.previewEnd = done;
     if (scene === 'hire' || scene === 'guardian') {
-      this.unlocks = new Unlocks(this.stage, this.world, this.party, this.audio, this.uiRoot);
+      this.unlocks ??= new Unlocks(this.stage, this.world, this.party, this.audio, this.uiRoot);
       this.unlocks.start(cast.map(cls => ({ kind: scene, cls })), this.stats.union.beasts ?? [], this.opts.touch, this.stats.union.spiritLevels);
       return;
     }
@@ -3486,7 +3511,8 @@ export class Game {
     if (won) { this.dropStowed(); this.endingT = 0; }
     this.clearForCut();
     this.finale = new Finale(won, this.stage, this.world, this.party, this.data, this.audio, this.uiRoot,
-      this.effects.lastShot(r.sim.union ? 'union' : r.stats.main), openBeasts(this.progress, this.data), this.opts.touch || this.usingTouch, this.options.shake);
+      this.effects.lastShot(r.sim.union ? 'union' : r.stats.main), openBeasts(this.progress, this.data), this.opts.touch || this.usingTouch, this.options.shake, this.lordScene);
+    if (won) this.lordScene = undefined;
   }
 
   private finaleFrame(dt: number): void {

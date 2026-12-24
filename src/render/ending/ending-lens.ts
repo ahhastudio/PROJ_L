@@ -32,7 +32,7 @@ export function endingSpeed(t: number): number {
 }
 
 export class EndingLens {
-  private readonly scene = new T.Scene();
+  readonly scene = new T.Scene();
   private readonly cam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly size = new T.Vector2();
   private readonly aim = new T.Vector2(.5, .5);

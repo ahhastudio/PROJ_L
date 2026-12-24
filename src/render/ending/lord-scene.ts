@@ -119,7 +119,7 @@ export class LordScene {
   private readonly body = new LordBody();
   private readonly dust: LordDust | undefined;
   private readonly crown: { root: T.Group; body: T.Object3D; dust: LordDust } | undefined;
-  private readonly beam: BorrowedBeam | undefined;
+  private beam: BorrowedBeam | undefined;
   private readonly splash = makeSplash();
   private readonly needles = makeNeedles(110);
   private readonly torrent = makeTorrent();
@@ -136,7 +136,7 @@ export class LordScene {
   private readonly o = new T.Object3D();
   private readonly v = new T.Vector3();
 
-  constructor(awake: readonly ClassId[], shot: ProjVisual | undefined, won: boolean, private readonly shake = 1) {
+  constructor(awake: readonly ClassId[], readonly shot: ProjVisual | undefined, won: boolean, private shake = 1) {
     const s = this.scene;
     s.background = this.dark; s.fog = this.fog;
     this.light = new LightWorld();
@@ -152,6 +152,13 @@ export class LordScene {
     } else {
       this.ward = shield(awake); this.ward.position.set(0, 13, 9); s.add(this.ward);
     }
+  }
+
+  /** 로딩 때 지어 둔 방을 쓰기 시작한다. 광선은 지금 돌던 각도와 크기에서 이어받는다. */
+  open(shake: number): this {
+    this.shake = shake;
+    if (this.shot) this.beam = new BorrowedBeam(this.shot);
+    return this;
   }
 
   /** 머리 위의 왕관을 본떠 바닥에 구를 하나를 만든다. */
@@ -187,9 +194,11 @@ export class LordScene {
 
   /** 방과 빛 속은 조명이 다르므로 두 번 준비한다. */
   prepare(compile: (scene: T.Scene) => void): void {
-    const { hall, light, scene } = this;
+    const { hall, light, scene } = this, shot = this.beam?.shot.group, home = shot?.parent;
+    if (shot) scene.add(shot);     // 뚫고 들어온 광선도 이 방의 조명에 맞는 셰이더를 따로 쓴다
     light.root.visible = false; compile(scene);
     if (this.dust) { hall.root.visible = false; light.root.visible = true; scene.fog = null; compile(scene); scene.fog = this.fog; hall.root.visible = true; }
+    if (shot) home?.add(shot);
   }
 
   // ── 자세와 표정 ───────────────────────────────────────────────

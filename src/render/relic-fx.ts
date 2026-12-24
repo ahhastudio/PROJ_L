@@ -53,6 +53,15 @@ export class RelicFx {
     }
   }
 
+  /** 로딩하는 동안 기사 하나를 만들어 숨겨 둔다. */
+  prepare(): this {
+    const guard = createActor('knight');
+    guard.object.visible = false;
+    this.stage.origin.add(guard.object);
+    this.guards.push(guard);
+    return this;
+  }
+
   clear(): void {
     this.live.length = this.trails.length = 0;
     for (const guard of this.guards) guard.object.visible = false;

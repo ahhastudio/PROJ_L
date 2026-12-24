@@ -245,6 +245,9 @@ export class FlingBodies {
 
   clear(): void { this.bodies.length = 0; this.draw(); }
 
+  /** 로딩하는 동안 그림자와 꼬리를 만들어 둔다. */
+  prepare(): void { this.streaks ??= this.addStreaks(); this.shadows ??= this.addShadows(); }
+
   /** 처음 쓰러지는 순간에 버벅이지 않게 그 종류의 몸을 미리 굽는다. 이미 있으면 false. */
   warm(type: string): boolean {
     if (this.layers.has(type)) return false;

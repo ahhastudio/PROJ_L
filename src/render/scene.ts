@@ -148,6 +148,18 @@ export class Stage {
     renderer.setRenderTarget(before);
   }
 
+  /** 장면 말고 화면 전체에 입히는 것들의 셰이더를 미리 만든다. */
+  preparePasses(): void { this.ink?.prepare(); }
+
+  /** 화면에 내지 않고 한 번 그려 그림과 형상까지 올린다. 첫 화면을 그리기 전에는 그림판이 몇 화소뿐이라 거저다. */
+  sketch(scene: THREE.Scene): void {
+    const { renderer } = this, before = renderer.getRenderTarget();
+    if (scene !== this.scene) this.camera.updateMatrixWorld();
+    if (this.ink) renderer.setRenderTarget(this.ink.target);
+    renderer.render(scene, this.camera);
+    renderer.setRenderTarget(before);
+  }
+
   /** 숨은 것·시야 밖까지 한 번 그려 셰이더와 형상을 미리 올린다(나중에 처음 나올 때 멈칫하지 않게). extra: 그 사이 함께 그릴 것. */
   warmUp(extra: () => void): void {
     const hidden: THREE.Object3D[] = [], culled: THREE.Object3D[] = [];

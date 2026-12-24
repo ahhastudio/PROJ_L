@@ -722,6 +722,7 @@ async function startGame(params: URLSearchParams): Promise<void> {
   if (dev || flood || debug.includes('1')) window.__game = game;
   if (sandbox) document.title = '[DEV · Unsaved] ' + document.title;
   if (goldTest) game.debugGold(100_000_000_000_000);
+  await game.rehearse();
   game.start();
   if (show) playUnionShow(game);
 }
