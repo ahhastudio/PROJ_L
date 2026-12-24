@@ -1,6 +1,6 @@
 // 히트맵 PNG: src/ui/density-map.ts와 같은 색 규칙(같은 면적당 마릿수, 안쪽 고리 묶기)을 픽셀로 굽는다. 창을 띄우지 않는다.
 import { deflateSync } from 'node:zlib';
-import { BEARINGS, RINGS, type Census } from '../src/sim/population';
+import { BEARINGS, OPEN_ARC, RINGS, type Census } from '../src/sim/population';
 import { densityLevels } from '../src/ui/density-grid';
 
 const SIZE = 640, MAP_SPREAD = .6;
@@ -44,7 +44,7 @@ export function renderDensity(c: Census): Buffer {
       col = [36, 53, 69];
       const bearing = Math.atan2(dx, -dy) * 180 / Math.PI;
       const ring = Math.min(RINGS - 1, Math.floor(Math.pow(k, 1 / MAP_SPREAD) * RINGS));
-      const a = Math.floor((bearing + 135) * BEARINGS / 270);
+      const a = Math.floor((bearing + OPEN_ARC / 2) * BEARINGS / OPEN_ARC);
       if (a >= 0 && a < BEARINGS) {
         const level = levels[ring * BEARINGS + a];
         if (level) col = COLORS[level - 1];

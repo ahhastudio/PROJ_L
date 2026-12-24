@@ -83,8 +83,10 @@ describe('normBearing / zoneAt / sectorAt', () => {
     expect(at(270)).toBe('west');
     expect(at(-45)).toBe('north');
     expect(at(45)).toBe('east');
-    expect(at(135)).toBe('south');
-    expect(at(225)).toBe('west');
+    expect(at(149)).toBe('east');
+    expect(at(150)).toBe('south');
+    expect(at(209)).toBe('south');
+    expect(at(210)).toBe('west');
     expect(at(315)).toBe('north');
     expect(at(359)).toBe('north');
   });
