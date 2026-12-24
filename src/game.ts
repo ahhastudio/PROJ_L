@@ -2571,9 +2571,10 @@ export class Game {
     this.world.far = k;
     this.stage.combatLight.shade = 1 - .9 * k;
     this.spectacle.rush = 1 - .75 * k;
-    this.view.zoom = zoom;
+    this.view.zoom = 1 + (zoom - 1) * .7;
     // 주인공은 고양이다: 공격은 조금 덜 키운다
-    this.effects.zoom = 1 + (zoom - 1) * .6;
+    this.effects.zoom = 1 + (zoom - 1) * .45;
+    this.effects.far = k;
     const looking = r && mode !== 'yard';
     cat.update(dt, looking ? r.leadWx : this.x, looking ? r.leadWy : this.y, mode !== 'raid');
   }

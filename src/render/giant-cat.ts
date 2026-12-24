@@ -14,7 +14,7 @@ import type { CatSkin } from '../sim/cat-skins';
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const BONES = WONDERS.find(w => w.id === 'bones')!;
 /** 몸 크기: 뼈 사이에서 만난 그 크기 그대로 마당 너머에 앉고 공격을 쫓는다. 집고양이는 이만큼 커져서 쫓는다 */
-const GIANT = 79, HOUSE_RUN = 26;
+const GIANT = 40, HOUSE_RUN = 26;
 /** 마당에서 기다리는 거리(m)와, 겨눈 쪽에서 비켜 앉는 각 */
 const WAIT = 940, ASIDE = .33;
 /** 쫓을 때 옆으로 비킨 거리, 끝난 자리를 덮칠 때 넘어가는 거리(몸 크기의 배수), 달리는 걸음(번/초) */
@@ -22,7 +22,7 @@ const BESIDE = .8, PAST = .9, STRIDE = 2.7;
 /** 쫓는 한 바퀴(초): 다섯 걸음 달리고, 몸을 움츠렸다가, 덮치고, 놓쳐서 배로 미끄러진다 */
 const READY = 1.8, SWIPE = 1.93, MISS = 2.53, CYCLE = 3.05;
 /** 마당에서 한 번 뛰는 시간(초)과 높이(m) */
-const HOP = .44, HIGH = 120;
+const HOP = .44, HIGH = 75;
 const GIFT_AT = 740;
 /** 깨어나는 장면의 길이(초) */
 export const WAKE_SECONDS = 3.4;
@@ -358,7 +358,7 @@ export class GiantCat {
   private land(hard: boolean, squash = 1): void {
     this.squash = Math.max(this.squash, squash);
     this.dust.burst(this.at.x, this.at.z, this.size * .55, hard ? 16 : 7);
-    this.onLand?.(this.at.x, -this.at.z, Math.max(34, this.size * (hard ? 1.6 : 1.1)), hard);
+    this.onLand?.(this.at.x, -this.at.z, this.big === GIANT ? (hard ? 126 : 87) : hard ? 42 : 34, hard);
   }
 
   private waking(dt: number): void {

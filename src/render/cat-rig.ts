@@ -2,12 +2,12 @@
 import * as THREE from 'three';
 import type { Body } from './cat-gait';
 
-const { smoothstep } = THREE.MathUtils;
+const { lerp, smoothstep } = THREE.MathUtils;
 type V3 = [number, number, number];
 const BELLY: V3 = [0, 1.15, -.1], CHEST: V3 = [0, 1.2, .35], HIPS: V3 = [0, 1.2, -.55], NECK: V3 = [0, 1.45, .95];
 /** 다리가 몸에 붙은 자리. 앞 왼쪽·오른쪽, 뒤 왼쪽·오른쪽 */
 const LEGS: V3[] = [[.584, 1.0, .85], [-.584, 1.0, .85], [.654, 1.0, -1.14], [-.654, 1.0, -1.14]];
-const KNEE = .56;
+const KNEE = .56, PAW = .20;
 const LYING = .43;
 
 /** 뼈 번호: 0 배, 1 가슴, 2 엉덩이, 3+2i 다리 위, 4+2i 다리 아래 */
@@ -35,6 +35,7 @@ export class CatRig {
   private readonly skeleton: THREE.Skeleton;
   private readonly m = new THREE.Matrix4();
   private readonly v = new THREE.Vector3();
+  private readonly turn = new THREE.Quaternion();
   private readonly at: Record<'chest' | 'hips', THREE.Matrix4> = { chest: new THREE.Matrix4(), hips: new THREE.Matrix4() };
 
   constructor() {
@@ -78,17 +79,32 @@ export class CatRig {
     // 가장 낮은 발이나 배가 땅에 닿는 데까지만 내려간다
     belly.updateMatrix(); chest.updateMatrix(); hips.updateMatrix();
     this.at.chest.multiplyMatrices(belly.matrix, chest.matrix); this.at.hips.multiplyMatrices(belly.matrix, hips.matrix);
-    let low = Infinity;
-    for (const z of [.5, -.25, -1.0]) low = Math.min(low, this.v.set(0, LYING - BELLY[1], z - BELLY[2]).applyMatrix4(belly.matrix).y);
+    let body = Infinity, paws = Infinity;
+    for (const z of [.5, -.25, -1.0]) body = Math.min(body, this.v.set(0, LYING - BELLY[1], z - BELLY[2]).applyMatrix4(belly.matrix).y);
     this.legs.forEach(({ upper, lower }, i) => {
       upper.updateMatrix(); lower.updateMatrix();
       this.m.multiplyMatrices(i < 2 ? this.at.chest : this.at.hips, upper.matrix).multiply(lower.matrix);
       // 발바닥은 둥글다: 가운데에서 반지름만큼 아래
-      for (const z of [-.05, .22]) low = Math.min(low, this.v.set(0, .22 - KNEE, z).applyMatrix4(this.m).y - .21);
+      for (const z of [-.05, .22]) paws = Math.min(paws, this.v.set(0, .22 - KNEE, z).applyMatrix4(this.m).y - .21);
     });
-    const lift = Math.max(b.y, -low);
+    // 발을 땅에 붙일 때는 배만 닿지 않으면 된다. 다리는 아래에서 땅에 맞춘다
+    const lift = lerp(Math.max(b.y, -Math.min(body, paws)), Math.max(b.y, -body), b.plant);
     belly.position.y += lift;
     this.at.chest.elements[13] += lift; this.at.hips.elements[13] += lift;
+    if (b.plant > 0) this.plant(b);
+  }
+
+  /** 무릎 아래를 옮겨 발바닥을 땅에, 좌우로는 서 있던 자리에 둔다. 엉덩이만 흔들리고 발은 미끄러지지 않는다. */
+  private plant(b: Body): void {
+    this.legs.forEach(({ upper, lower }, i) => {
+      this.m.multiplyMatrices(i < 2 ? this.at.chest : this.at.hips, upper.matrix);
+      this.v.set(0, PAW - KNEE, .06).applyMatrix4(lower.matrix).applyMatrix4(this.m);
+      const dx = LEGS[i][0] * (1 + .3 * b.splay) - this.v.x, dy = PAW - this.v.y;
+      this.turn.setFromRotationMatrix(this.m).invert();
+      lower.position.addScaledVector(this.v.set(dx, dy, 0).applyQuaternion(this.turn), b.plant);
+      // 발바닥은 땅과 나란하게
+      lower.quaternion.slerp(this.turn, b.plant);
+    });
   }
 
   /** 쉬는 자세의 점이 가슴이나 엉덩이를 따라 옮겨 간 자리 */
