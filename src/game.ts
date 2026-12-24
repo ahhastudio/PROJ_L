@@ -2178,8 +2178,8 @@ export class Game {
       this.cinema.dusk(dt, r.leadWx, r.leadWy, r.leadH, beast ? this.poseEye.length() : 12, !beast ? 0 : four ? SQUAD_NIGHT : beastSeconds() / TEAM_RATE - .3, four ? SQUAD_DAWN : undefined);
       if (four) this.cinema.fuse((beast.seconds - SQUAD_FIRE) / SQUAD_RATE);
     }
-    // 터졌거나 용을 맞히면 구름이 밀려나며 걷힌다
-    if (follow) this.skyRoad.update(r.launch.sky && !holdYard && !sim.finished && !this.dragonWatched(r) ? { wx: r.leadWx, wy: r.leadWy, h: r.leadH, d: sim.leadDistance(), bearing: r.launch.bearing, slope: this.rig.climb || r.launch.sky.slope } : null, this.fxDt);
+    // 터졌거나 용을 맞히면 구름이 밀려나며 걷힌다. 왕벌을 겨눈 화살은 점점 커지는 벌이 보이게 구름 없이 난다
+    if (follow) this.skyRoad.update(r.launch.sky && r.launch.sky.bee === undefined && !holdYard && !sim.finished && !this.dragonWatched(r) ? { wx: r.leadWx, wy: r.leadWy, h: r.leadH, d: sim.leadDistance(), bearing: r.launch.bearing, slope: this.rig.climb || r.launch.sky.slope } : null, this.fxDt);
     this.soloFrame(r, dt);
     const watching = this.dragonWatched(r);
     this.spectacle.run(dt, speed, follow && !sim.finished && !watching, this.effects.chainLevel, holdYard, beast?.seconds, beast?.pack);
@@ -2367,7 +2367,7 @@ export class Game {
     }
   }
 
-  /** 조준점이 놓인 왕벌. 이미 화살이 가고 있는 벌은 빼고, 겹치면 가장 가까운 것. */
+  /** 조준점이 놓인 왕벌(이미 화살이 가고 있는 벌은 뺀다). */
   private beeUnderAim(): number | null {
     for (const b of this.swarm.spots) {
       if (!this.swarm.held.has(b.id) && this.aimsAt(this.boxAt.set(b.wx, b.h, -b.wy), 1, BEE_AIM)) return b.id;
@@ -2429,7 +2429,7 @@ export class Game {
       this.rig.setStatic(this.poseEye, this.poseLook, w.x, w.y);
       return;
     }
-    const { wx, wy, h } = r.beeSpot!, back = 620;
+    const { wx, wy, h } = r.beeSpot!, back = 740;
     this.poseEye.set(-ux * back + uy * 210, h - 130, uy * back + ux * 210);
     // 벌이 달아나는 쪽을 따라 고개를 든다
     if (fall) this.poseLook.lerp(this.beeLook.set(fall.at.x - wx, fall.at.y, fall.at.z + wy), r.beeT! < .05 ? 1 : .12);

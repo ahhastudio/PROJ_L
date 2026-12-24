@@ -1447,7 +1447,7 @@ const gameBees: Scenario = async (ctx) => {
   const saved = (): Promise<{ bees?: number; wondersDone: string[]; gold: number }> => page.evaluate('(() => { const p = window.__game.progress; return { bees: p.bees, wondersDone: [...p.wondersDone], gold: p.gold }; })()');
   const spot = (id: number): string => `g.swarm.spots.find(b => b.id === ${id})`, rests = (id: number): string => `(() => { const g = window.__game, b = ${spot(id)}; return b.resting; })()`;
   /** 숫자키를 두 번 눌러 주인공으로 세운다 */
-  const lead = async (key: string): Promise<void> => { await page.keyboard.press(key); await page.keyboard.press(key); await pass(1.5, .1); check(ctx, (await state(page)).union.joined.length === 0 && (await state(page)).main === (key === 'Digit2' ? 'archer' : 'mage'), '주인공을 바꿨다'); };
+  const lead = async (key: string): Promise<void> => { for (let i = 0; i < 4 && ((await state(page)).main !== (key === 'Digit2' ? 'archer' : 'mage') || (await state(page)).union.joined.length); i++) { await page.keyboard.press(key); await page.keyboard.press(key); await pass(1.5, .1); } check(ctx, (await state(page)).union.joined.length === 0 && (await state(page)).main === (key === 'Digit2' ? 'archer' : 'mage'), '주인공을 바꿨다'); };
   /** 멈춘 벌을 겨눈다: 벌은 시간이 흐르는 만큼만 움직이므로, 겨누는 동안 묶어 둔다 */
   const track = async (id: number, off = 0, side = 0): Promise<void> => {
     await page.evaluate(`{ const g = window.__game; g.swarm.step = () => {}; }`);
