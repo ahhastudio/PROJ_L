@@ -1685,6 +1685,30 @@ const gameTweaks: Scenario = async (ctx) => {
   await pass(2, .1);
 };
 
+// 아주 빠르게 연타한다(진짜 마우스 누르기·떼기). 누른 만큼 공격이 나가야 한다. MAIN, LEVELS(json), GAP(초), CLICKS
+const gameTapRapid: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open } = stepped(ctx, 'tap-rapid');
+  const gaps = (process.env.GAP ?? '.08,.15,0').split(',').map(Number), clicks = Number(process.env.CLICKS ?? 12);
+  await open({ levels: JSON.parse(process.env.LEVELS ?? '{"sword_root":1}'), bestDistance: 900, main: process.env.MAIN ?? 'sword' });
+  await page.mouse.move(640, 300);
+  for (const gap of gaps) {
+    await pass(8, .05);
+    const count = (): Promise<{ shots: number; flying: number }> => page.evaluate('(() => { const g = window.__game; return { shots: g.shotNo, flying: g.stowed.length }; })()');
+    const from = (await count()).shots, log: number[] = [];
+    for (let i = 0; i < clicks; i++) {
+      await page.mouse.down(); if (gap) await pass(gap * .4, 1 / 60);
+      await page.mouse.up(); if (gap) await pass(gap * .6, 1 / 60);
+      const now = await count(); log.push(now.shots - from);
+      if (i === 7 && gap === gaps[0]) await shoot('mid');
+    }
+    if (!gap) await pass(.4, 1 / 60);      // 한 프레임 사이에 몰아서 누른 경우
+    let empty = 0;
+    while ((await count()).flying && empty < 12) { await pass(.25, .05); empty += .25; }
+    const fired = (await count()).shots - from, mode = (await state(page)).mode;
+    check(ctx, fired === clicks && mode === 'yard', `${gap}초마다 ${clicks}번 → ${fired}발 (${log.join(' ')}), 다 떨어지기까지 ${empty}초, ${mode}`);
+  }
+};
+
 // 짧게 쏜 공격은 실제로 날고 있는 자리에 그려지고, 끝나면 함께 사라진다. 땅으로 셋, 하늘로 하나, 용에게 하나
 const gameTap: Scenario = async (ctx) => {
   const { page } = ctx, { pass, shoot, open, aim, fire } = stepped(ctx, 'tap');
@@ -2522,6 +2546,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-cat-field': guard(gameCatField),
   'game-bees': guard(gameBees),
   'game-tap': guard(gameTap),
+  'game-tap-rapid': guard(gameTapRapid),
   'game-tweaks': guard(gameTweaks),
   'game-dragon-aim': guard(gameDragonAim),
   'game-bones-doze': guard(gameBonesDoze),

@@ -43,7 +43,7 @@ import { UnionPick, castleAim, fourAwake, canJoin, guardiansResting, openBeasts,
 import { CompanionSim } from './sim/companions';
 import { GAME_DATA } from './sim/data';
 import { chaseView, endGlide, launchRush, launchSpeedCap } from './chase';
-import { StowGate, YardTally } from './barrage';
+import { MAX_TAPS, StowGate, YardTally, shotsInAir } from './barrage';
 import { STRIKE_AT } from './render/hero-pose';
 import { UnionCinema } from './render/union-cinema-view';
 import { ownPalette, unionPalette } from './render/union-fx';
@@ -1357,19 +1357,19 @@ export class Game {
     // 잠결 조준: 자동 발사만 무리 쪽으로 돌린다. 지도로 고른 대상을 쫓는 중이면 손대지 않는다.
     if (shot?.auto && this.stats.autoAim && !this.tracked && !this.trackedSpot) shot.bearing = this.visitors.aimFor(this.x, this.y, shot.bearing) ?? shot.bearing;
     if (shot && !shot.auto && this.catReady) { if (!this.catLeaving) this.startCatRun(shot.bearing, shot.chargeRatio); return; }
-    // 덜 모은 공격이 이미 꽉 차게 날고 있으면 막 누른 한 번은 쏘지 않는다(연타가 멀리 따라가는 큰 공격으로 바뀌지 않게)
     // 성직자 혼자 쏘면 몬스터가 아니라 동료를 축복한다(합동기는 그대로 날아간다)
     const blessing = !!shot && this.stats.main === 'priest' && !this.pick.joined.length;
     if (shot && blessing) this.priestShot(shot.bearing, shot.chargeRatio, !!shot.auto);
-    const spare = !!shot && !shot.auto && shot.chargeRatio < 1 && !this.pick.joined.length && this.stowed.length >= MAX_BACKGROUND_SHOTS;
-    if (shot && !spare && !blessing) {
+    // 짧게 누른 공격은 누른 만큼 나간다. 한도까지 찼으면 쏘지 않는다(연타가 멀리 따라가는 큰 공격으로 바뀌지 않게)
+    const tap = !!shot && !shot.auto && shot.chargeRatio < 1 && !this.pick.joined.length;
+    if (shot && !blessing && !(tap && shotsInAir(this.stowed).taps >= MAX_TAPS)) {
       // 유물: 풀차지·자동 발사·다섯 번째 발사 위력
       const boost = launchBoost(this.stats.relic, shot.chargeRatio, !!shot.auto, this.shotNo++);
       const launch = { auto: shot.auto, ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch, boost, shotNo: this.shotNo - 1 };
-      // 자동 발사 한도는 노드로 정한다. 직접 연타하면 남은 자리를 먼저 써서 마당 조작을 유지한다.
+      // 자동 발사 한도는 노드로 정한다. 직접 연타한 공격은 그 자리를 쓰지 않는다.
       if (shot.auto) {
         if (this.hasShotSlot()) this.launchFromYard(launch);
-      } else if (shot.chargeRatio < 1 && !this.pick.joined.length && this.stowed.length < MAX_BACKGROUND_SHOTS) {
+      } else if (tap) {
         this.launchFromYard(launch);
       } else {
         this.startRun(launch);
@@ -2158,10 +2158,10 @@ export class Game {
     const r = this.run!;
     const sim = r.sim;
     if (sim.cat) { this.catRunFrame(s, dt, r); return; }
-    // 미완충 합동기는 컷인과 발사 동작까지 보여 준다. 연타로 세 자리가 다 찬 경우도
+    // 미완충 합동기는 컷인과 발사 동작까지 보여 준다. 세 자리가 다 찬 경우도
     // 마당에 머물며, 자리가 나면 추적 없이 남은 공격을 넘긴다.
     const follow = r.launch.chargeRatio >= 1;
-    if (!follow && !this.beat.holdsYard && (sim.finished || this.stowed.length < MAX_BACKGROUND_SHOTS)) {
+    if (!follow && !this.beat.holdsYard && (sim.finished || shotsInAir(this.stowed).others < MAX_BACKGROUND_SHOTS)) {
       this.stow(r);
       return;
     }
@@ -3071,7 +3071,7 @@ export class Game {
 
   private hasShotSlot(): boolean {
     const slots = (this.stats.barrage ?? 0) + autoShotSlots(this.stats);
-    return this.stowed.length < Math.min(MAX_BACKGROUND_SHOTS, Math.max(1, slots));
+    return shotsInAir(this.stowed).others < Math.min(MAX_BACKGROUND_SHOTS, Math.max(1, slots));
   }
 
   /** 연속공격은 발사 연출이 끝나고 빈자리가 있어야 가능하다. */
