@@ -11,7 +11,7 @@ export function catChases(p: Pick<Progress, 'giantCat'>, launch: Launch): boolea
   return !!p.giantCat && !launch.auto && !launch.sky && launch.chargeRatio >= 1;
 }
 
-/** 뼈는 부서지지 않는다. 아무리 센 공격도 여기서 멈추고 고양이만 깨운다. */
+/** 거인의 뼈와 드워프 야영지는 부서지지 않는다. 아무리 센 공격도 여기서 멈춘다. */
 export function napping(m: Monster): Monster {
   return Object.assign(m, { hp: 1e300, maxHp: 1e300, floor: 1e300 });
 }

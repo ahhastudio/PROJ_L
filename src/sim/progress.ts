@@ -68,7 +68,6 @@ export function applyRunResult(
   p.runs += 1;
   // 고양이가 달린 판은 골드만 번다. 기록, 구역, 결계, 볼거리는 영웅의 몫이다
   if (r.dash) { p.gold += r.gold; return { bestBonus: 0, newBest: false, regions: [], regionBonus: 0 }; }
-  if (r.gold > (p.bestRunGold ?? 0)) p.bestRunGold = r.gold;
   let bestBonus = 0;
   const distance = Math.min(r.distance, b.roadLength);
   // 막는 몬스터가 없는 왕국 쪽으로 쏜 것은 기록이 아니다
@@ -90,11 +89,9 @@ export function applyRunResult(
   if (r.castle && !p.castleFallen) p.foePending = r.castle === 'fallen' ? 'allKnights' : 'knights';
   const w = r.wonders ?? {};
   if (w.tree === 'fallen') p.cooldowns = { sword: 0, archer: 0, mage: 0, priest: 0 };    // 세계수의 열매
-  for (const id of ['dwarf', 'dragon'] as const) {
-    if (p.wondersDone.includes(id) || w[id] !== 'fallen') continue;
-    finishWonder(p, id);
-    if (id === 'dragon') delete p.dragon;
-  }
+  if (w.dragon === 'fallen') { finishWonder(p, 'dragon'); delete p.dragon; }
+  // 몸을 녹인 드워프들이 이사 온다
+  if (r.campfire) finishWonder(p, 'dwarf');
   // 뼈를 맞히면 고양이가 깨어 따라온다. 실컷 쫓아다니고 나면 거인의 대검을 물어다 준다
   if (p.giantCat && r.chased && ++p.giantCat.chases >= CAT_CHASES) {
     delete p.giantCat;

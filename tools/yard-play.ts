@@ -11,6 +11,7 @@ import { BuffBox, Frenzy, type BoxHit } from '../src/sim/buff-box';
 import { CompanionSim } from '../src/sim/companions';
 import { dragonArrived, dragonAt, tickDragon } from '../src/sim/dragon';
 import { FLOOD_HZ } from '../src/sim/flood';
+import { minerRate, Takings } from '../src/sim/dwarf-camp';
 import { ownedInstances } from '../src/sim/instances';
 import { timeScale } from '../src/sim/pacing';
 import { Population } from '../src/sim/population';
@@ -128,7 +129,7 @@ export class YardPlay {
   /** 동료의 서 있는 자리·방향. 플레이어 입력용 난수와 섞이지 않게 따로 둔다. */
   private readonly companionRng: Rng;
   private shotNo = 0;
-  private incomeClock = 0;
+  private readonly takings = new Takings();
   private readonly rng: Rng;
   private readonly dt: number;
   private holding = false;
@@ -200,6 +201,7 @@ export class YardPlay {
     if (e.type !== 'kill' && e.type !== 'gems') return;
     const m: Monster | undefined = sim.monsters[e.monsterId];
     this.earn(e.type === 'gems' ? 'gems' : pathOf(m), e.gold);
+    if (e.type === 'kill') this.takings.add(e.gold, m);
   }
 
   /** 판 정산(본편 settleShot·endRun·settleStowed): 처치 골드는 이미 받았다. */
@@ -270,7 +272,7 @@ export class YardPlay {
       const scale = timeScale(sim.leadDistance(), x.stats.flightSpeed, x.realElapsed, this.data.balance);
       const n = x.stepper.advance(dt, scale);
       for (let i = 0; i < n && !sim.finished; i++) for (const e of sim.step(x.stepper.step)) {
-        if (e.type === 'kill' || e.type === 'gems') this.earn('companion', e.gold);
+        if (e.type === 'kill' || e.type === 'gems') { this.earn('companion', e.gold); if (e.type === 'kill') this.takings.add(e.gold, sim.monsters[e.monsterId]); }
       }
     }
   }
@@ -360,16 +362,8 @@ export class YardPlay {
     this.refresh();
   }
 
-  /** 본편 yardIncome: 드워프 왕의 황금망치. */
-  private yardIncome(dt: number): void {
-    const k = this.stats.relic?.yardIncome ?? 0;
-    const best = this.p.bestRunGold ?? 0;
-    if (k <= 0 || best <= 0) return;
-    this.incomeClock += dt;
-    if (this.incomeClock < 60) return;
-    this.incomeClock -= 60;
-    this.earn('relicIncome', Math.floor(k * best));
-  }
+  /** 본편 mineGold: 마당 옆 광부. */
+  private yardIncome(dt: number): void { this.takings.tick(dt, this.p); this.earn('relicIncome', minerRate(this.p, this.stats) * dt); }
 
   private boxFrame(dt: number, how: BoxHit): void {
     this.boxAge = this.box.step(dt, this.aim) ? 0 : this.boxAge + dt;

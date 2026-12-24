@@ -325,7 +325,7 @@ export interface PartyStats {
 /**
  * critChance·critDamage: 치명타 확률과 배율, boostFull·boostAuto·boostSun: 풀차지·자동 발사·다섯 번째 발사 위력 배율,
  * greed: 처치 골드 두 배 확률, costMult: 노드 값 배율, bossMult: 보스·벽·결계 피해 배율,
- * reachPower: 1000m마다 붙는 위력 비율, yardIncome: 마당에서 1분마다 받는 최고 한 판 골드 비율
+ * reachPower: 1000m마다 붙는 위력 비율, yardIncome: 광부가 캐는 몫(영웅들의 최고 초당 골드 가운데)
  */
 export interface RelicStats {
   /** 피해 계수, pull은 폭(m), freeze·haste는 초, echo·giant·reset·breath는 발동 확률 */
@@ -438,15 +438,15 @@ export interface Launch {
 }
 /** t: 깨어난 뒤 흐른 초, hp: 남은 체력의 몫 0..1 */
 export interface DragonFlight { t: number; hp: number }
-export interface RunResult { /** 집고양이가 달린 판: 기록·구역·이벤트에 넣지 않고 골드만 번다 */ dash?: true; /** 거인의 고양이가 쫓아간 판 */ chased?: true; /** 이번 판에 깎은 용의 체력(전체의 몫) */ dragonLoss?: number; distance: number; /** 쏜 방위(라디안) */ bearing?: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; /** 그중 일반 몬스터가 아닌 대상의 골드 */ specialGold?: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 인간 성의 결계가 막아 낸 까닭 */ ward?: WardHold; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
+export interface RunResult { /** 집고양이가 달린 판: 기록·구역·이벤트에 넣지 않고 골드만 번다 */ dash?: true; /** 거인의 고양이가 쫓아간 판 */ chased?: true; /** 이번 판에 깎은 용의 체력(전체의 몫) */ dragonLoss?: number; distance: number; /** 쏜 방위(라디안) */ bearing?: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; /** 그중 일반 몬스터가 아닌 대상의 골드 */ specialGold?: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 인간 성의 결계가 막아 낸 까닭 */ ward?: WardHold; /** 드워프들의 모닥불에 불을 붙였다 */ campfire?: true; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
 export interface Progress {
   cat?: import('./cat-skins').CatHome;
   /** 깨어나 마당에 와 있는 거인의 고양이(자고 있거나 선물을 주고 갔으면 없음) */
   giantCat?: import('./giant-cat').GiantCat;
   population?: import('./population').PopulationSave;
   version: 1; gold: number; levels: Record<string, number>; bestDistance: number; runs: number;
-  /** 한 판에 번 가장 많은 골드(드워프 왕의 황금망치) */
-  bestRunGold?: number;
+  /** 영웅들이 30초 동안 가장 잘 벌었을 때의 초당 골드. 광부가 이 몫만큼 캔다 */
+  bestGoldRate?: number;
   /** 도감을 마지막으로 열었을 때 가진 유물 수(새 유물 점) */
   codexSeen?: number;
   codexRead?: string[];
@@ -463,7 +463,9 @@ export interface Progress {
   foePending: FoeId | null;
   /** 깨어나 집으로 날아오는 용(자고 있으면 없음) */
   dragon?: DragonFlight;
-  /** 끝난 볼거리(부순 드워프 굴·거인의 뼈, 잡은 용) */
+  /** 광부가 마당 옆에 자리를 잡았다 */
+  miner?: true;
+  /** 끝난 볼거리(이사 온 드워프 야영지, 거인의 뼈, 잡은 용) */
   wondersDone: WonderId[];
   /** 최초 달성 기록. 만화를 건너뛰어도 업적과 장궁은 유지한다. */
   landmarkEvents?: import('./landmark-events').LandmarkLog;

@@ -133,7 +133,7 @@ export class World {
     this.landscape?.update();
     this.props.update(focusX, focusY, fastFlight);
     this.wards.update(t);
-    this.wonders.update(t);
+    this.wonders.update(t, stage.camera);
     this.updateVeil(t, focusX, focusY);
     const pulse = 0.85 + Math.sin(t * 3) * 0.15;
     this.props.setGlow(pulse);
