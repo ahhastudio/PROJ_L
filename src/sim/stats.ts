@@ -8,7 +8,7 @@ export const AUTO_FIRE_DELAY = 2;
 export const AUTO_FIRE_MIN_DELAY = 0.5;
 /** 자동 발사의 기본 차지 비율. 깊은 잠 노드가 100%까지 올린다. */
 export const AUTO_FIRE_RATIO = 0.7;
-/** 카메라가 따라가지 않는 공격은 동시에 세 발까지(연속공격·자동 발사·덜 모은 공격이 함께 쓴다). */
+/** 카메라가 따라가지 않는 공격은 동시에 세 발까지(연속공격·자동 발사·덜 모은 합동기가 함께 쓴다). 짧게 누른 공격은 따로 센다(barrage.ts). */
 export const MAX_BACKGROUND_SHOTS = 3;
 /** 동료 공격 간격의 하한(초). */
 export const ALLY_MIN_INTERVAL = 1;

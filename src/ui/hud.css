@@ -67,15 +67,22 @@
 .hud-coin {
   width: 26px; height: 26px; flex: none; background: var(--coin) center / 112% no-repeat;
 }
+/* 지금 버는 돈: 골드 칸 아래, 아이콘 줄의 왼쪽 */
+.hud-gold { position: relative; }
+.hud-gain {
+  position: absolute; top: calc(100% + 9px); right: 58px; transform-origin: 100% 0; white-space: nowrap; pointer-events: none;
+  font-size: 26px; line-height: 1.1; font-weight: 900; color: #fff3c4; transition: font-size .25s, color .25s;
+}
+.hud-gain[data-heat="1"] { font-size: 31px; color: #ffe07a; }
+.hud-gain[data-heat="2"] { font-size: 37px; color: #ffc42e; }
+.hud-gain[data-heat="3"] { font-size: 44px; color: #ff9d1f; }
 .hud-run { display: flex; gap: 10px; font-size: 13px; font-weight: 700; }
-.hud-run-gold { color: #ffd75e; }
 .hud-run.yard-tally {
   position: fixed; top: calc(env(safe-area-inset-top) + 12px); left: 50%; transform: translateX(-50%);
   align-items: center; padding: 6px 12px; border: 2px solid var(--ink); border-radius: 9px 4px;
   background: var(--grain), var(--midnight); box-shadow: 0 3px 0 var(--ink);
   white-space: nowrap; line-height: 1.2; color: #fff6de;
 }
-.yard-tally .hud-run-gold { border-left: 1px solid #ffffff55; padding-left: 10px; }
 @media (orientation: landscape) and (max-width: 640px) {
   .hud-run.yard-tally { top: calc(env(safe-area-inset-top) + 62px); }
 }
@@ -333,8 +340,6 @@ body:has(.touch-ui.on) .hud-tree-key { display: none; }
 }
 
 /* 새 게임의 첫 발사와 강화 안내 */
-.hud-hint { position: absolute; top: 9%; left: 50%; transform: translateX(-50%) rotate(-1deg); padding: .44em 1em; color: var(--ink); background: var(--sheet); border: 3px solid var(--ink); border-radius: var(--wob); box-shadow: var(--drop); font-size: clamp(13px, 2.35vh, 26px); text-align: center; pointer-events: none; }
-@media (max-aspect-ratio: 1/1) { .hud-hint { top: 24%; width: 75%; font-size: 15px; } }
 
 .hud-reset-source, .hud-reset-flash {
   position: absolute; z-index: 8; pointer-events: none;

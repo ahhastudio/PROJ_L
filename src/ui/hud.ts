@@ -1,7 +1,7 @@
 import { tr, bindText, bindAria } from '../i18n';
 // 화면 HUD(DOM). 게임 상태를 직접 읽지 않고, 게임 루프가 매 프레임 update(view)로 넘겨 주는 HudView만 그린다.
 // 좌측 상단: 미니맵(minimap.ts). 상단: 날아가는 동안만 거리 바(0~10,000m). 우측 상단: 보유 골드, 판 중 처치·획득 골드.
-// 미니맵 아래: 빨리 감기. 하단: 차지 게이지(모으는 동안만), 직업 슬롯 4칸(동료의 합동 쿨타임·합류 표시). 가운데: 조준점, 알림(toast), 큰 골드 연출.
+// 미니맵 아래: 빨리 감기. 하단: 차지 게이지(모으는 동안만), 직업 슬롯 4칸(동료의 합동 쿨타임·합류 표시). 가운데: 조준점, 전투 결산, 큰 골드 연출.
 // 습격 중: 거리 바 자리에 남은 몬스터 수와 가장 가까운 몬스터까지의 거리, 조준점 둘레에 그쪽을 가리키는 화살표,
 // 경고는 alert().
 import './hud.css';
@@ -14,6 +14,7 @@ import './portrait.css';
 import { CLASS_ORDER, type ClassId, type SectorDef } from '../sim/types';
 import type { Fog } from '../sim/fog';
 import type { RaidNotice } from '../sim/progress';
+import { gainHeat } from './coin-flow';
 import { formatClock, formatDistance, formatNumber, formatSeconds } from './format';
 import { Minimap } from './minimap';
 
@@ -101,6 +102,8 @@ export interface HudView {
   level?: number;
   /** 추적 중인 공격 또는 마당에서 날아가는 공격들의 처치 수·획득 골드 */
   run: { kills: number; gold: number } | null;
+  /** 이번 습격에서 번 돈 */
+  raidGold?: number;
   /** 해금된 직업(정리 중 포함) */
   unlocked: ClassId[];
   /** 지금의 주인공 */
@@ -117,9 +120,13 @@ export interface HudView {
   /** 합동 쿨타임이 도는 동료: 남은 비율 0..1과 초 */
   cooldowns: Partial<Record<ClassId, { left: number; seconds: number }>>;
   /** 영웅마다 최근 30초 동안 번 초당 골드. 초상화 위에 보인다. */
-  goldRate?: Partial<Record<ClassId | 'cat', number>>;
+  goldRate?: Partial<Record<ClassId | 'cat' | 'miner', number>>;
+  /** 마당 옆에서 금을 캐는 광부가 있다 */
+  miner?: boolean;
   /** 함께 사는 고양이(이사 오기 전과 습격 중에는 없음). picked: 다음 발사는 고양이가 달린다 */
   cat?: { picked: boolean; skin: CatSkin };
+  /** 조종하는 고양이가 있는 자리(집에서 본 방위와 거리) */
+  pet?: { bearing: number; r: number };
   /** 성직자의 축복을 받은 영웅과 남은 초. 초상화에 빛 테두리와 초가 보인다. */
   blessed?: Partial<Record<ClassId, number>>;
   blessingColor?: string;
@@ -147,7 +154,6 @@ export interface HudView {
   guardians?: boolean;
   /** 신수를 쉬게 두어 볼 때다: 단추가 빛난다. */
   guardiansHint?: boolean;
-  hint?: string;
   guardianCut?: number;
   /** 버프 상자의 폭주 버프: 남은 초, 전체 초, 배율 문구. 없으면 숨긴다 */
   frenzy?: { left: number; total: number; sky: boolean; text: string } | null;
@@ -230,6 +236,11 @@ export class Hud {
   private readonly barEnd: HTMLElement;
   private readonly barText: HTMLElement;
   private readonly goldText: HTMLElement;
+  private readonly goldLine: HTMLElement;
+  /** 골드 칸 아래에서 불어나는 번 돈 */
+  private readonly gain: HTMLElement;
+  private gained = 0;
+  private bumpAt = 0;
   private readonly levelText: HTMLElement;
   /** 골드 표시의 금화 그림(금화 연출의 과녁) */
   readonly coin: HTMLElement;
@@ -239,10 +250,8 @@ export class Hud {
   private readonly guardIcon: HTMLElement;
   private readonly runBox: HTMLElement;
   private readonly killsText: HTMLElement;
-  private readonly runGoldText: HTMLElement;
   private readonly fast: HTMLElement;
   private seals?: HTMLCanvasElement;
-  private readonly hint: HTMLElement;
   private readonly crosshair: HTMLElement;
   private aimShown: 'level' | 'ground' | 'sky' | null = null;
   private readonly bottom: HTMLElement;
@@ -253,6 +262,7 @@ export class Hud {
   private readonly powerText: HTMLElement;
   private readonly chargeFill: HTMLElement;
   private readonly power: HTMLElement;
+  private readonly minerSlot: { box: HTMLElement; rate: HTMLElement; text: HTMLElement };
   private readonly catSlot: { box: HTMLElement; rate: HTMLElement; text: HTMLElement };
   private readonly slots: Record<ClassId, { box: HTMLElement; sub: HTMLElement; rate: HTMLElement; rateText: HTMLElement; bless: HTMLElement }>;
   private readonly toastEl: HTMLElement;
@@ -325,6 +335,8 @@ export class Hud {
     this.levelText = el('span', 'hud-level', goldLine);
     this.coin = el('span', 'hud-coin', goldLine);
     this.goldText = el('span', 'hud-gold-text', goldLine);
+    this.goldLine = goldLine;
+    this.gain = el('div', 'hud-gain hud-off', goldLine);
     this.treeIcon = el('div', 'hud-tree', right, journalIcons.skills);
     this.treeIcon.setAttribute('role', 'button');
     bindAria(this.treeIcon, 'Skill tree');
@@ -352,13 +364,10 @@ export class Hud {
     this.guardIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); cfg.onGuardians?.(); });
     this.runBox = el('div', 'hud-run', right);
     this.killsText = el('span', '', this.runBox);
-    this.runGoldText = el('span', 'hud-run-gold', this.runBox);
 
     this.fast = el('div', 'hud-fast', this.root);
     this.raidArrow = el('div', 'hud-raid-arrow', this.root, '<span>!</span>');
     this.boxArrow = el('div', 'hud-raid-arrow hud-box-arrow hud-off', this.root, `<span>${GIFT}</span>`);
-    this.hint = el('div', 'hud-hint hud-off', this.root);
-    this.hint.setAttribute('role', 'status');
     this.crosshair = el('div', 'hud-crosshair', this.root);
 
     // 하단: 차지 게이지 + 직업 슬롯
@@ -417,6 +426,14 @@ export class Hud {
       cfg.onSlot?.(CLASS_ORDER.length);
     });
     this.catSlot = { box: cat, rate: purse, text: el('b', '', purse) };
+    // 광부는 고르는 칸이 아니라 버는 골드만 보인다
+    const miner = el('div', 'hud-slot hud-slot-cat hud-slot-miner hud-off', row);
+    miner.setAttribute('role', 'img');
+    bindAria(miner, 'Dwarf miner');
+    el('span', 'hud-slot-icon', miner);
+    const sack = el('span', 'hud-slot-rate', miner);
+    el('i', 'hud-coin', sack);
+    this.minerSlot = { box: miner, rate: sack, text: el('b', '', sack) };
     for (const id of [...CLASS_ORDER, 'pillow', 'clock'] as const) {
       const tower = id === 'pillow' || id === 'clock';
       const box = tower ? el('div', 'raid-tower hud-off', row) : slots[id].box;
@@ -475,8 +492,6 @@ export class Hud {
     setShown(this.root, v.phase !== 'hidden');
     if (v.phase === 'hidden') return;
     const yard = v.phase === 'yard';
-    setShown(this.hint, yard && !!v.hint);
-    setText(this.hint, tr(v.hint ?? ''));
     // 깨진 방위(NaN·무한)가 오면 마지막 정상 방위를 쓴다
     if (Number.isFinite(v.bearing)) this.lastBearing = v.bearing;
     const bearing = this.lastBearing;
@@ -560,6 +575,7 @@ export class Hud {
 
     // 골드·판 중 기록·빨리 감기
     setText(this.goldText, formatNumber(v.gold));
+    this.showGain(Math.floor(v.run?.gold ?? v.raidGold ?? 0), v.gold);
     setText(this.levelText, v.level === undefined ? '' : tr('Lv {0}', v.level));
     setShown(this.treeIcon, yard && !v.raid);
     this.treeIcon.classList.toggle('glow', v.canBuy === true);
@@ -577,7 +593,6 @@ export class Hud {
     setShown(this.runBox, v.run !== null);
     if (v.run) {
       setText(this.killsText, tr('Kills {0}', formatNumber(v.run.kills)));
-      setText(this.runGoldText, tr('Gold +{0}', formatNumber(v.run.gold)));
     }
     const ff = v.fastForward > 1.01;
     setShown(this.fast, ff);
@@ -624,6 +639,10 @@ export class Hud {
       setShown(purse, rate > 0);
       if (rate > 0) setText(purseText, tr('{0}/s', rate < 10 ? rate.toFixed(1) : formatNumber(rate)));
     }
+    const { box: miner, rate: sack, text: sackText } = this.minerSlot, dug = v.goldRate?.miner ?? 0;
+    setShown(miner, !!v.miner);
+    setShown(sack, !!v.miner && dug > 0);
+    if (v.miner && dug > 0) setText(sackText, tr('{0}/s', dug < 10 ? dug.toFixed(1) : formatNumber(dug)));
     for (const cls of CLASS_ORDER) {
       const s = this.slots[cls];
       const state = !v.unlocked.includes(cls) ? 'locked' : v.cleaning.includes(cls) ? 'cleaning' : 'active';
@@ -695,16 +714,14 @@ export class Hud {
   }
 
   /** One source label for the party, one flash per cooldown that actually cleared. */
-  cooldownReset(classes: readonly ClassId[], bow?: RelicDef): void {
+  cooldownReset(classes: readonly ClassId[], bow: RelicDef): void {
     this.bottom.querySelectorAll('.hud-reset-source,.hud-reset-flash').forEach(tag => tag.remove());
     const label = el('div', 'hud-reset-source', this.bottom);
     label.setAttribute('role', 'status');
-    if (bow) {
-      const icon = el('img', '', label) as HTMLImageElement;
-      icon.src = 'assets/relics/' + bow.file;
-      icon.alt = '';
-    }
-    label.append(tr(bow?.name ?? 'Fruit of the World Tree!'));
+    const icon = el('img', '', label) as HTMLImageElement;
+    icon.src = 'assets/relics/' + bow.file;
+    icon.alt = '';
+    label.append(tr(bow.name));
     const marks = classes.map(cls => {
       const glow = el('span', 'hud-reset-flash', this.slots[cls].box);
       el('b', '', glow).textContent = tr('RESET');
@@ -760,9 +777,11 @@ export class Hud {
 
   /** 일반 발사와 방어 결산은 마당의 입력을 막지 않고 사라진다. */
   report(label: string, kills: number, gold: number, kind: 'field' | 'win' | 'loss'): void {
-    if (kind === 'field' && this.toastActive) return;
-    this.toast('', kind === 'field' ? 1.7 : 3.2);
-    this.toastEl.classList.add('combat-summary', kind);
+    if (kind === 'field' && this.toastEl.classList.contains('on')) return;
+    this.toastEl.replaceChildren();
+    this.toastEl.className = 'hud-toast combat-summary on ' + kind;
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => this.toastEl.classList.remove('on'), kind === 'field' ? 1700 : 3200);
     const head = el('strong', '', this.toastEl);
     head.append(skillEmblem(kind === 'loss' ? 'house_tidy' : kind === 'win' ? 'house_tower' : 'common_flight'), tr(label));
     el('span', '', this.toastEl).textContent = tr('{0} defeated', formatNumber(kills));
@@ -770,15 +789,34 @@ export class Hud {
     el('b', '', this.toastEl).textContent = '+' + formatNumber(gold);
   }
 
-  get toastActive(): boolean { return this.toastEl.classList.contains('on'); }
+  /** 보유 골드가 구르는 동안 금화 그림이 작게 두근거린다. */
+  pulseGold(): void {
+    this.coin.getAnimations().forEach(a => a.cancel());
+    this.coin.animate([{ transform: 'scale(1.22)' }, { transform: 'none' }], { duration: 110, easing: 'ease-out' });
+  }
 
-  /** 화면 가운데 위쪽에 잠깐 뜨는 알림. 새 알림이 오면 바꿔 단다. */
-  toast(text: string, seconds = 2.6): void {
-    this.toastEl.classList.remove('combat-summary', 'field', 'win', 'loss');
-    this.toastEl.textContent = tr(text);
-    this.toastEl.classList.add('on');
-    if (this.toastTimer) clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => this.toastEl.classList.remove('on'), seconds * 1000);
+  /** 지금 버는 돈이 한 숫자로 불어난다. 많이 벌수록 크고 뜨겁고, 다 벌면 골드 칸으로 쏙 들어간다. */
+  private showGain(gain: number, gold: number): void {
+    if (gain === this.gained) return;
+    const was = this.gained, now = performance.now();
+    this.gained = gain;
+    if (gain > 0) {
+      setText(this.gain, '+' + formatNumber(gain));
+      this.gain.dataset.heat = String(gainHeat(gain, gold));
+      setShown(this.gain, true);
+      if (gain < was || now - this.bumpAt < 130) return;
+      this.bumpAt = now;
+      this.gain.getAnimations().forEach(a => a.cancel());
+      this.gain.animate([{ transform: 'scale(1.12)' }, { transform: 'none' }], { duration: 120, easing: 'ease-out' });
+      return;
+    }
+    this.gain.getAnimations().forEach(a => a.cancel());
+    const into = this.gain.animate([{ transform: 'none', opacity: 1 }, { transform: 'translate(24px, -34px) scale(.4)', opacity: 0 }], { duration: 240, easing: 'ease-in' });
+    into.onfinish = () => {
+      if (this.gained > 0) return;
+      setShown(this.gain, false);
+      this.goldLine.animate([{ transform: 'scale(1.1)' }, { transform: 'none' }], { duration: 220, easing: 'ease-out' });
+    };
   }
 
   /** 화면 가운데의 크고 붉은 경고(습격!). null이면 걷는다(게임이 자기 시간으로 정한다). */
@@ -824,7 +862,7 @@ export class Hud {
 
   /** 버프 상자를 열었을 때의 큰 외침. big이면 무지갯빛으로 더 크다. */
   cheer(title: string, detail: string, big: boolean, seconds = 2.2): void {
-    this.toastEl.classList.remove('on');       // 상자가 온다는 안내와 겹치지 않게
+    this.toastEl.classList.remove('on');       // 전투 결산과 겹치지 않게
     const b = el('div', `hud-burst hud-cheer${big ? ' big' : ''}`, this.burstLayer);
     el('div', 'hud-burst-gold', b).textContent = tr(title);
     el('div', 'hud-burst-label', b).textContent = detail;

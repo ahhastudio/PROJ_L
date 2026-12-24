@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import type { CatSkin } from '../sim/cat-skins';
 import { CatCoat, COATS } from './cat-coat';
+import { CatGait, type Motion } from './cat-gait';
+import { CatRig } from './cat-rig';
 import { addOutline, toonMaterial } from './toon';
 
 export type CatPose = 'sit' | 'loaf' | 'curl' | 'crouch' | 'leap' | 'walk';
@@ -162,29 +164,10 @@ function foldInk(side: number): THREE.Mesh {
   return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x301929 }));
 }
 
-// 네 발의 앞뒤 이동과 들림을 분리해, 땅을 짚는 반 주기 동안은 발이 미끄러지지 않게 한다.
-function walkingFeet(mesh: THREE.Mesh): number[] {
-  const g = mesh.geometry;
-  if (!g.morphAttributes.position) {
-    g.morphTargetsRelative = true;
-    const p = g.getAttribute('position');
-    const moves = Array.from({ length: 8 }, () => new THREE.BufferAttribute(new Float32Array(3 * p.count), 3));
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      const joint = (x < 0 ? 2 : 0) + (z < 0 ? 4 : 0);
-      const w = (1 - THREE.MathUtils.smoothstep(y, .36, 1.16))
-        * THREE.MathUtils.smoothstep(Math.abs(z), .21, .59) * THREE.MathUtils.smoothstep(Math.abs(x), .12, .25);
-      moves[joint].setZ(i, w * .42);
-      moves[joint + 1].setY(i, w * .24);
-    }
-    g.morphAttributes.position = moves;
-  }
-  mesh.updateMorphTargets();
-  return mesh.morphTargetInfluences!;
-}
-
 export class CatModel {
   readonly group = new THREE.Group();
+  /** 몸 전체. 자세를 바꿀 때 눌렸다 펴진다 */
+  private readonly flesh = new THREE.Group();
   private readonly head = new THREE.Group();
   private readonly bodies = new Map<string, THREE.Object3D>();
   private readonly eyes = new Map<string, THREE.Object3D>();
@@ -193,7 +176,10 @@ export class CatModel {
   private readonly strap = toonMaterial(0x2f8f88);
   private readonly collar = new THREE.Group();
   private readonly foldedRims = [-1, 1].map(foldInk);
-  private readonly paws: number[][] = [];
+  private readonly rig = new CatRig();
+  readonly gait = new CatGait();
+  private readonly spot = new THREE.Vector3();
+  private readonly tailAt: V3[] = SEATS.walk.tail.map(() => [0, 0, 0]);
   private readonly ears: number[][] = [];
   private readonly haunches: number[][] = [];
   private now: CatPose = 'sit';
@@ -208,19 +194,17 @@ export class CatModel {
       const flat = src.name === 'face' || eye || src.name.startsWith('ink_');
       const material = eye ? this.coat.eyes() : flat ? new THREE.MeshBasicMaterial({ vertexColors: true })
         : this.coat.fur(src.name === 'head' ? 'head' : 'body');
-      const m = new THREE.Mesh(src.geometry, material);
+      const walks = src.name === 'walk' || src.name === 'ink_walk';
+      const m = walks ? this.rig.skin(src.geometry, material) : new THREE.Mesh(src.geometry, material);
       m.name = src.name;
       if (!flat) addOutline(m, LINE);
-      if (src.name === 'walk' || src.name === 'ink_walk') {
-        m.traverse(o => { if (o instanceof THREE.Mesh) this.paws.push(walkingFeet(o)); });
-      }
       if (src.name === 'head' || src.name === 'crouch' || src.name === 'ink_crouch') {
         const ears = src.name === 'head';
         m.traverse(o => {
           if (o instanceof THREE.Mesh) (ears ? this.ears : this.haunches).push(flex(o, ears));
         });
       }
-      if (src.name === 'head' || src.name === 'face' || src.name.startsWith('eye_')) this.head.add(m); else { this.bodies.set(src.name, m); this.group.add(m); }
+      if (src.name === 'head' || src.name === 'face' || src.name.startsWith('eye_')) this.head.add(m); else { this.bodies.set(src.name, m); this.flesh.add(m); }
       if (src.name.startsWith('eye_')) this.eyes.set(src.name.slice(4), m);
     }
     const strap = new THREE.Mesh(new THREE.TorusGeometry(1, .15, 12, 56), this.strap), bell = new THREE.Mesh(new THREE.SphereGeometry(.27, 24, 16), toonMaterial(0xffc93c));
@@ -240,7 +224,8 @@ export class CatModel {
     this.collar.add(strap, bell);
     for (const rim of this.foldedRims) { rim.visible = false; this.head.add(rim); }
     this.head.scale.setScalar(HEAD);
-    this.group.add(this.head, this.tail.mesh, this.collar);
+    this.flesh.add(this.head, this.tail.mesh, this.collar, this.rig.root);
+    this.group.add(this.flesh);
     this.pose('sit', 0);
   }
 
@@ -253,21 +238,17 @@ export class CatModel {
     for (const w of this.ears) w[2] = c.ears ?? 0;
   }
 
+  /** 두 귀를 쫑긋한다(0..1). pose() 다음에 부른다. */
+  perk(k: number): void {
+    for (const w of this.ears) { w[0] = Math.max(w[0], k); w[1] = Math.max(w[1], k); }
+    this.foldedRims.forEach(rim => { rim.morphTargetInfluences![0] = Math.max(rim.morphTargetInfluences![0], k); });
+  }
+
   /** 자세를 바꾼다. t: 시각(초). 숨, 꼬리, 엉덩이 씰룩임이 이것으로 움직인다. */
-  pose(pose: CatPose, t: number, eyes: CatEyes = SEATS[pose].eyes, stride = t * 1.65): void {
+  pose(pose: CatPose, t: number, eyes: CatEyes = SEATS[pose].eyes): void {
+    if (pose === 'walk') { this.gait.settle(t * 1.6, { side: 0, ahead: 3, spin: 0 }); this.show(t, eyes); return; }
     this.now = pose;
     const s = SEATS[pose], asleep = eyes === 'shut', breath = Math.sin(t * (asleep ? 1.5 : 2.4)) * (asleep ? .022 : .010);
-    const walking = pose === 'walk';
-    const bob = walking ? Math.sin(stride * Math.PI * 4) * .046 : 0;
-    if (walking) {
-      for (let i = 0; i < 4; i++) {
-        const u = (stride + (i % 2) * .5 + (i >= 2 ? .18 : 0)) % 1;
-        for (const w of this.paws) {
-          w[2 * i] = u < .5 ? 1 - 4 * u : -Math.cos((u - .5) * 2 * Math.PI);
-          w[2 * i + 1] = u < .5 ? 0 : -Math.sin(u * 2 * Math.PI);
-        }
-      }
-    }
     const idle = pose === 'sit' || pose === 'loaf';
     const phase = t % 7.4;
     const curious = idle && eyes === 'play' ? pulse(phase, 3.63, 1.1) : 0;
@@ -286,23 +267,81 @@ export class CatModel {
     }
     const expression = pose === 'leap' ? eyes : blink(eyes, phase);
     for (const [n, m] of this.eyes) m.visible = n === expression;
-    this.head.position.set(s.head[0], s.head[1] * (1 + breath * .8) + bob, s.head[2]);
+    this.head.position.set(s.head[0], s.head[1] * (1 + breath * .8), s.head[2]);
     this.head.rotation.set(s.tilt[0] + nod * .094 - curious * .045, s.tilt[1] + curious * .104,
       s.tilt[2] + curious * .18 + (idle && !asleep ? .012 * Math.sin(t * 1.9) : 0), 'YXZ');
     this.collar.visible = pose !== 'curl' && pose !== 'crouch';
     this.collar.position.set(...s.collar);
-    this.collar.position.y += breath * s.collar[1] + bob;
+    this.collar.position.y += breath * s.collar[1];
     this.collar.rotation.set(s.lean, s.tilt[1], s.tilt[2]);
     const strap = this.collar.getObjectByName('strap')!, bell = this.collar.getObjectByName('bell')!;
     strap.scale.set(s.ring, s.ring, 1);
     bell.scale.setScalar(pose === 'loaf' ? .84 : 1);
     const swing = pose === 'sit' && !asleep
       ? .038 * Math.sin(3.8 * t) + .15 * (pulse(phase, 3.72, .66) - pulse(phase, 4.34, .48)) * curious : 0;
-    bell.position.set(.25 * Math.sin(swing) + (walking ? Math.sin(stride * 2 * Math.PI) * .054 : 0), -.17, s.ring + .20);
+    bell.position.set(.25 * Math.sin(swing), -.17, s.ring + .20);
     bell.rotation.set(-s.lean, 0, swing);
     const sway = pose === 'crouch' || pose === 'leap' ? .30 : .12;
     this.tail.bend(s.tail, t, asleep ? .04 : sway);
     this.tail.mesh.position.x = wag * .185;
+  }
+
+  private dip = 0;
+  private rise = 9;
+  /** 다른 자세로 옮겨 앉는다: 몸을 낮췄다가 털썩 바꾸고, 살이 한 번 출렁인다. 바뀐 뒤면 참. 매 프레임 그 프레임의 자세를 정하기 전에 부른다 */
+  shift(dt: number, to: CatPose, seconds = .13): boolean {
+    const now = this.now === to || (this.dip += dt / seconds) >= 1;
+    if (this.now !== to && now) { this.rise = 0; this.dip = 0; }
+    else if (now) this.dip = Math.max(0, this.dip - dt / seconds);
+    this.rise += dt;
+    const k = THREE.MathUtils.smoothstep(this.dip, 0, 1), flat = .15 * k + (k ? 0 : .15 * Math.exp(-6.5 * this.rise) * Math.cos(15 * this.rise));
+    this.flesh.scale.set(1 + flat * .55, 1 - flat, 1 + flat * .45);
+    return now;
+  }
+  /** 눌린 몸을 바로 편다(다른 곳에서 몸을 움직이기 시작할 때) */
+  ease(): void { this.dip = 0; this.rise = 9; this.flesh.scale.setScalar(1); }
+
+  /** 걷는다. 서 있다가 떠나고, 돌고, 멈춰 발을 모으는 것까지 이어진다. to: 몸이 실제로 움직이는 빠르기(모형 단위/초) */
+  walk(dt: number, to: Motion, t: number, eyes: CatEyes = 'play'): void {
+    this.gait.update(dt, to);
+    this.show(t, eyes);
+  }
+
+  private show(t: number, eyes: CatEyes): void {
+    this.now = 'walk';
+    const s = SEATS.walk, g = this.gait, { rig, spot } = this, phase = t % 7.4, sin = Math.sin;
+    rig.pose(g);
+    for (const [n, m] of this.bodies) { m.visible = n === 'walk' || n === 'ink_walk'; m.scale.set(1, 1, 1); }
+    const expression = blink(eyes, phase);
+    for (const [n, m] of this.eyes) m.visible = n === expression;
+    const left = pulse(phase, 1.12, .14), right = pulse(phase, 4.83, .16);
+    for (const w of this.ears) { w[0] = left; w[1] = right; }
+    this.foldedRims[0].morphTargetInfluences![0] = left;
+    this.foldedRims[1].morphTargetInfluences![0] = right;
+    const h = g.head;
+    this.head.position.set(s.head[0] + h.x + sin(h.yaw) * .55, s.head[1] + h.y, s.head[2] + (Math.cos(h.yaw) - 1) * .55);
+    this.head.rotation.set(h.pitch, h.yaw, h.roll, 'YXZ');
+    rig.follow('chest', s.collar, spot);
+    this.collar.visible = true;
+    this.collar.position.copy(spot);
+    this.collar.rotation.set(s.lean, g.chest.yaw * .6 + h.yaw * .4, g.chest.roll, 'YXZ');
+    const strap = this.collar.getObjectByName('strap')!, bell = this.collar.getObjectByName('bell')!;
+    strap.scale.set(s.ring, s.ring, 1);
+    bell.scale.setScalar(1);
+    bell.position.set(g.bell.x * .55, -.17 + g.bell.y, s.ring + .20);
+    bell.rotation.set(-s.lean, 0, g.bell.x * 1.6);
+    // 꼬리는 세운 채, 밑동은 엉덩이를 따라가고 끝으로 갈수록 한 박자씩 늦게 반대로 흔들린다
+    const last = s.tail.length - 1, tau = 2 * Math.PI;
+    s.tail.forEach((p, i) => {
+      const k = i / last, at = this.tailAt[i];
+      rig.follow('hips', p, spot);
+      const stiff = 1 - .55 * k, late = g.phase - .10 - .15 * i;
+      at[0] = p[0] + (spot.x - p[0]) * stiff - k ** 1.3 * g.go * .26 * sin(tau * late) - k * k * g.bend * 1.5 + k ** 1.6 * .10 * sin(t * 1.7 - i * .7);
+      at[1] = p[1] + (spot.y - p[1]) * stiff + k * k * g.go * .05 * sin(tau * 2 * (g.phase - .07 * i));
+      at[2] = p[2] + (spot.z - p[2]) * stiff + k * k * g.go * .07 * sin(tau * 2 * (g.phase - .1 - .07 * i));
+    });
+    this.tail.bend(this.tailAt, t, 0);
+    this.tail.mesh.position.x = 0;
   }
 
   get current(): CatPose { return this.now; }

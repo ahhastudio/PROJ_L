@@ -17,8 +17,8 @@ import type { World } from './world';
 /** 흑백 임팩트 프레임의 길이(초) */
 const IMPACT = .2;
 
-/** first: 처음 막힌 때(설명을 읽을 만큼 더 머문다), words: 튕겨 난 뒤에 뜨는 제목과 설명 */
-export interface RebuffCast extends RebuffShot { first: boolean; words: readonly [string, string?]; }
+/** first: 처음 막힌 때(설명을 읽을 만큼 더 머문다), words: 튕겨 난 뒤에 뜨는 제목과 설명(없으면 글자 없이 지나간다) */
+export interface RebuffCast extends RebuffShot { first: boolean; words?: readonly [string, string]; }
 
 export class Rebuff {
   readonly won = false;
@@ -53,9 +53,10 @@ export class Rebuff {
     this.layer.className = 'finale';
     this.flash.className = 'finale-light';
     this.message.className = 'finale-message';
-    const [title, line] = cast.words;
-    this.message.textContent = title;
-    if (line) { const sub = document.createElement('strong'); sub.textContent = line; this.message.append(sub); }
+    if (cast.words) {
+      const sub = document.createElement('strong');
+      this.message.textContent = cast.words[0]; sub.textContent = cast.words[1]; this.message.append(sub);
+    }
     this.skipHint.textContent = touch ? tr('Tap to skip') : tr('Skip  [Esc]');
     this.skipHint.hidden = !cast.first;
     this.layer.append(this.message, this.skipHint, this.flash);
@@ -72,7 +73,7 @@ export class Rebuff {
     if (this.skip && !this.skipped) { this.skipped = true; this.audio.cut?.(); }
     const t = this.time = this.skip ? this.seconds : was + dt;
     if (this.done) this.skipHint.hidden = true;
-    this.message.hidden = t < REBUFF.words;
+    this.message.hidden = !this.cast.words || t < REBUFF.words;
     fxTime.value += dt;
     if (!this.skip) this.sing(at => was <= at && t > at);
     this.flash.style.background = '#fff1fa';

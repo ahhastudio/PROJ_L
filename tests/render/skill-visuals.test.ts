@@ -7,8 +7,7 @@ import { CameraRig } from '../../src/render/camera';
 import type { Stage } from '../../src/render/scene';
 import { POWER_ART, artStage } from '../../src/attack-evolution';
 import { SEED } from '../../src/shot-growth';
-import { MAKERS, driveRays, setUnionArms, setUnionBody, setGrowth, arrowStroke, bindEnergy, flightEnergy, setArrowWidth, setWaveScale, openWave } from '../../src/render/skill-visuals';
-import type { Projectile } from '../../src/sim/types';
+import { MAKERS, driveRays, setUnionArms, setUnionBody, setGrowth, bindEnergy, flightEnergy, setArrowWidth, setWaveScale, openWave } from '../../src/render/skill-visuals';
 import { makeBlast } from '../../src/render/toon-fx';
 import { makeUnionBody } from '../../src/render/union-bodies';
 import { GAME_DATA } from '../../src/sim/data';
@@ -238,67 +237,13 @@ describe('공격 이펙트', () => {
     expect(v.height).toBe(height);
   });
 
-  it('화살의 몸과 바람 고리는 화살 안에 있어 함께 꺾이고, 지나온 자취만 밖에 남는다', () => {
-    const v = MAKERS.archer(), painted = (v.group.getObjectsByProperty('isMesh', true) as THREE.Mesh[]).filter(o => o.material instanceof THREE.ShaderMaterial && o !== v.bolt!.trail);
+  it('화살의 몸과 바람 고리는 화살 안에 있어 함께 굵어진다', () => {
+    const v = MAKERS.archer(), painted = (v.group.getObjectsByProperty('isMesh', true) as THREE.Mesh[]).filter(o => o.material instanceof THREE.ShaderMaterial);
     expect(painted.length).toBeGreaterThan(0);
     for (const o of painted) {
       let up: THREE.Object3D | null = o;
       while (up && up !== v.anim[1]) up = up.parent;
       expect(up).toBe(v.anim[1]);
-    }
-  });
-
-  it('범위를 넓히기 전의 화살은 곧게 날고 자취도 남기지 않는다', () => {
-    const v = MAKERS.archer(), p = { d: 0, x: 0, slope: 0 } as Projectile;
-    for (let i = 0; i < 60; i++) {
-      p.d = i * 3;
-      expect(arrowStroke(v, p, 185, true, 0, i / 60)).toBe(0);
-      expect(v.anim[1].rotation.y).toBeCloseTo(0);
-      expect(v.bolt!.trail.visible).toBe(false);
-    }
-  });
-
-  it.each([.9, 1.7, 4.5])('넓힌 화살은 전기처럼 튕긴다: 폭 %f m의 벽 사이를 한 빠르기로 오가며 1초에 열 번 넘게 부딪힌다', (span) => {
-    const v = MAKERS.archer(), p = { d: 0, x: 0, slope: 0 } as Projectile, at: number[] = [];
-    for (let i = 0; i <= 240; i++) { p.d = i * 185 / 240; at.push(arrowStroke(v, p, 185, true, span, i / 240)); }
-    expect(v.bolt!.trail.visible).toBe(true);
-    expect(Math.max(...at.map(Math.abs))).toBeLessThanOrEqual(span);
-    const move = at.slice(1).map((x, i) => x - at[i]), turns = move.map((m, i) => (i && Math.sign(m) !== Math.sign(move[i - 1]) ? i : -1)).filter((i) => i > 0);
-    expect(turns.length).toBeGreaterThan(10);
-    // 벽 앞에서 느려지지 않고, 꺾이는 한 칸을 빼면 늘 같은 빠르기다
-    const steady = move.slice(turns[0] + 1).filter((_, i) => ![0, 1].some((k) => turns.includes(i + turns[0] + 1 + k))).map(Math.abs);
-    expect(Math.min(...steady)).toBeGreaterThan(Math.max(...steady) * .95);
-  });
-
-  it('부딪힌 자리는 번갈아 양쪽 벽에 남고, 활 뒤까지 뻗지 않는다', () => {
-    const v = MAKERS.archer(), p = { d: 0, x: 0, slope: 0 } as Projectile, span = 2;
-    let x = 0;
-    for (let i = 0; i <= 60; i++) { p.d = i * 3; x = arrowStroke(v, p, 185, true, span, i / 60); }
-    const { uPath, uMark } = v.bolt!.bends, walls = uPath.value.slice(1, 5).map((q) => q.x + x);
-    walls.forEach((w, i) => expect(w).toBeCloseTo(i % 2 ? -walls[0] : walls[0]));
-    expect(Math.abs(walls[0])).toBeCloseTo(span);
-    for (let i = 2; i < 5; i++) { expect(uPath.value[i].y).toBeGreaterThan(uPath.value[i - 1].y); expect(uMark.value[i].x).toBeGreaterThan(uMark.value[i - 1].x); }
-    const near = MAKERS.archer();
-    for (let i = 0; i < 12; i++) { p.d = i * .2; arrowStroke(near, p, 185, true, span, i / 60); }
-    for (const q of near.bolt!.bends.uPath.value) expect(q.y).toBeLessThanOrEqual(p.d + 1e-6);
-  });
-
-  it('화살의 좌우 흔들림 폭은 span 인자를 따르고 비행 시간에 따라 바뀐다', () => {
-    for (const span of [0.8, 2]) {
-      const v = MAKERS.archer();
-      const p = { d: 0, x: 0, slope: 0 } as Projectile;
-      let widest = 0;
-      const seen = new Set<number>();
-      for (let i = 0; i < 60; i++) {
-        p.d = i * 0.5;
-        const off = arrowStroke(v, p, 60, false, span, i * 0.2);
-        seen.add(Math.round(off * 1000));
-        widest = Math.max(widest, Math.abs(off));
-      }
-      expect(widest).toBeLessThanOrEqual(span);
-      expect(widest).toBeGreaterThan(span * .95);
-      expect(seen.size).toBeGreaterThan(3);
-      expect(v.anim[1].rotation.y).not.toBe(0);
     }
   });
 

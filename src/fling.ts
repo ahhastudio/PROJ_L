@@ -4,7 +4,7 @@
 // 살아 있는 무리: 기술이 스친 바람과 폭발에 들썩인다. 저마다의 시계 없이 바람의 자리와 시각만으로 계산한다.
 import type { ShotClass } from './sim/types';
 
-/** 맞은 모양: 베임(얼음), 감전, 그을림, 합동기에 휩쓸림, 고양이에게 밟혀 납작해짐. 순서는 셰이더의 번호다. 성직자는 공격하지 않는다. */
+/** 맞은 모양: 베임(얼음), 감전, 그을림, 합동기에 휩쓸림, 고양이에게 차임. 순서는 셰이더의 번호다. 성직자는 공격하지 않는다. */
 export const FLING_KINDS = ['slice', 'shock', 'char', 'swept', 'paw'] as const;
 export type FlingKind = typeof FLING_KINDS[number];
 export const flingKind = (by: ShotClass | 'defense' | 'cat'): FlingKind =>
@@ -42,6 +42,8 @@ export interface Fling {
   /** 몸의 키(m), 화면에서 읽히게 부풀리는 배율의 끝값, 세기 0..1, 저마다의 난수 0..1 */
   height: number; swell: number; zeal: number; seed: number;
   /** 갈라진 조각: 0은 온몸, ±1은 자른 면의 양쪽. 자른 면의 기울기(라디안) */
+  /** 카메라가 물러난 만큼 키운 배율, 멀리서 맞은 몸이 맞자마자 기술 앞까지 끌려오는 거리(m) */
+  big: number; reach: number;
   half: number; cut: number;
   bounces: number; squash: number; heavy: boolean; riding: boolean;
   /** 카메라 곁을 스쳐 지나가는 몸: 렌즈에서 옆으로(+오른쪽)·위로 비켜 가는 거리(m)와 거기 닿는 시각(초) */
@@ -67,6 +69,7 @@ export interface FlingInit {
   yaw: number; zeal: number; seed: number; heavy?: boolean; riding?: boolean;
   /** 카메라에서 멀수록 더 높이 크게 난다(1..4): 먼 몸도 지평선 위로 튀어 올라 보인다 */
   lift?: number;
+  big?: number; reach?: number;
   /** 카메라 곁으로 날아올 쪽(-1 왼쪽, 1 오른쪽) */
   pass?: -1 | 1;
 }
@@ -91,12 +94,13 @@ export function launchFling(o: FlingInit): Fling[] {
   const speed = Math.max(.01, Math.hypot(vx, vy)), spinSign = o.kind === 'shock' ? side : 1;
   let ax = vy / speed, az = vx / speed;
   if (o.kind === 'shock') { ax = fx; az = -fy; }
-  const wobble = .35 * (r3 - .5), len = Math.hypot(ax, wobble, az), body: Fling = {
-    kind: o.kind, type: o.type, x: o.x, y: o.y, h: (o.h ?? 0) + o.height * .5, vx, vy, vh,
+  const big = o.big ?? 1, wobble = .35 * (r3 - .5), len = Math.hypot(ax, wobble, az), body: Fling = {
+    kind: o.kind, type: o.type, x: o.x, y: o.y, h: (o.h ?? 0) + o.height * big * .5, vx, vy, vh,
     yaw: o.yaw, ax: -ax / len, ay: wobble / len, az: -az / len, angle: 0,
     spin: s.spin * Math.PI * 2 * (.75 + .5 * r2) * (heavy ? .42 : mass) * spinSign,
     t: 0, life: s.life * (heavy ? 1.55 : o.riding ? .85 : 1), freeze: s.freeze * (heavy ? 2.4 : 1), drag: s.drag, fall: s.fall * lift,
     height: o.height, swell: heavy || o.kind === 'swept' || o.kind === 'paw' ? 1 : o.pass ? 1.2 + .3 * z : o.riding ? (1.2 + .3 * z) * (.6 + .4 * lift) : (1.04 + .12 * z) * Math.max(1, .45 + .32 * lift), zeal: z, seed: o.seed,
+    big, reach: o.reach ?? 0,
     half: 0, cut: (r1 < .5 ? -1 : 1) * (.3 + .55 * r2), bounces: 0, squash: 0, heavy, riding: !!o.riding,
   };
   if (o.pass) {
@@ -123,9 +127,12 @@ export function stepFling(f: Fling, dt: number, dx = 0, dy = 0): number {
     // 아무리 빠른 기술이라도 몸은 정해진 빠르기로만 뒤처진다: 카메라 곁을 지나갈 때까지 눈에 머문다
     const step = Math.hypot(dx, dy), t = Math.max(0, loose), lag = (LAG[0] + LAG[1] * t) * dt;
     const ride = step > 0 ? Math.max(Math.exp(-t * f.drag), 1 - lag / step) : 0;
-    f.x += dx * ride; f.y += dy * ride;
+    // 먼 몸은 땅에서 뒤로 끌리지 않을 만큼만 당겨 온다
+    const pull = f.reach > 0 && step > 0 ? Math.min(f.reach * (1 - Math.exp(-dt * 11)), step * ride) : 0, k = ride - (step > 0 ? pull / step : 0);
+    f.reach -= pull;
+    f.x += dx * k; f.y += dy * k;
   }
-  f.squash = f.kind === 'paw' ? 1 : f.squash * Math.exp(-dt * 13);
+  f.squash *= Math.exp(-dt * 13);
   if (f.pass) return 0;
   if (loose <= 0) return 0;
   const step = Math.min(dt, loose), slow = Math.exp(-step * .8);
@@ -134,7 +141,7 @@ export function stepFling(f: Fling, dt: number, dx = 0, dy = 0): number {
   f.h += f.vh * step - .5 * GRAVITY * f.fall * step * step;
   f.vh -= GRAVITY * f.fall * step;
   f.angle += f.spin * step;
-  const floor = f.height * .3;
+  const floor = f.height * f.big * .3;
   if (f.h > floor || f.vh >= 0) return 0;
   const hit = -f.vh;
   f.h = floor;
@@ -146,7 +153,7 @@ export function stepFling(f: Fling, dt: number, dx = 0, dy = 0): number {
 /** 몸의 크기 배율: 맞는 순간 납작하게 눌렸다가(0.7) 날아가며 읽히는 크기로 부풀고, 끝에서 사라진다. */
 export function flingSize(f: Fling): number {
   const grow = clamp01((f.t - f.freeze) / .14), end = f.pass ? 1 : clamp01((f.life - f.t) / .12);
-  return lerp(1, f.swell, grow * (2 - grow)) * end * (2 - end);
+  return f.big * lerp(1, f.swell, grow * (2 - grow)) * end * (2 - end);
 }
 
 // ── 살아 있는 무리의 들썩임 ───────────────────────────────────────

@@ -5,7 +5,10 @@ import { azureReach, createProjectile, HUMAN_WARD, killMonster, shotLife, stepPr
 import { WONDER_PREFIX, peacefulAt, isSpecial, toLocal, toWorld } from './field';
 import { sizedUnion, unionReach } from './union-moves';
 import { findUnion } from './unions';
+import { beeGold } from './bees';
+import { wakesCat } from './giant-cat';
 import { CatRunner, CAT_HOP_POUNCE, CAT_POUNCE, CAT_WIDTH } from './cat-dash';
+import { bringsFire, campGold } from './dwarf-camp';
 import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, RunResult, ShotClass, SimEvent, UnionSpec, WardHold, WonderId } from './types';
 
 // 첫 구간을 읽은 뒤에도 더 큰 종류가 이어서 들어올 수 있다.
@@ -76,12 +79,14 @@ export class RunSim {
   private more?: (from: number, until: number) => Monster[];
   onMore?: (ms: Monster[]) => void;
   private readonly view: Monster[] = [];
-  /** 깎은 만큼 보석이 나오는 드워프 굴과, 지난 간격의 체력 */
-  private readonly mine: Monster | undefined;
-  private mineHp = 0;
+  /** 불을 가져온 판이면 드워프 야영지, 그리고 모닥불을 붙였는지 */
+  readonly camp: Monster | undefined;
+  campfire: RunResult['campfire'];
   /** 용과, 이 판이 시작할 때의 체력(날아오는 용은 이미 다쳐 있을 수 있다) */
   readonly dragon: Monster | undefined;
   private dragonHp: number = 0;
+  /** 화살이 닿아 떨어진 왕벌 */
+  private bee?: number;
   /** 기술 대신 달리는 집고양이 */
   readonly cat: CatRunner | undefined;
 
@@ -95,9 +100,10 @@ export class RunSim {
     this.union = findUnion(unionMembers, data);
     // 원본은 화면·이벤트 ID용으로 보존한다. 폭발·연쇄·잔상도 같은 충돌 대상만 본다.
     const canClaim = !launch.auto && (launch.chargeRatio >= 1 || !!this.union);
-    this.ordered = canClaim ? monsters : monsters.filter(m => !protectedTarget(m, data));
-    this.mine = monsters.find((m) => m.key === `${WONDER_PREFIX}dwarf`);
-    this.mineHp = this.mine?.hp ?? 0;
+    // 드워프 야영지는 불에만 반응한다. 다른 공격은 닿지 않은 듯 지나간다
+    this.camp = bringsFire(launch, stats.main, this.union?.members) ? monsters.find((m) => m.key === `${WONDER_PREFIX}dwarf`) : undefined;
+    const reachable = (m: Monster): boolean => (canClaim || !protectedTarget(m, data)) && (m === this.camp || m.key !== `${WONDER_PREFIX}dwarf`);
+    this.ordered = monsters.every(reachable) ? monsters : monsters.filter(reachable);
     this.dragon = monsters.find((m) => m.key === `${WONDER_PREFIX}dragon`);
     this.dragonHp = this.dragon?.hp ?? 0;
     this.braceDragon();
@@ -117,6 +123,8 @@ export class RunSim {
    * 닿고, 폭발은 그 몬스터 위치에서 반지름 + 몬스터 반지름까지만 퍼지므로 이 범위 밖은 규칙상 그대로다.
    */
   private window(dt: number): Monster[] {
+    // 왕벌을 겨눈 화살은 가는 길의 무리에 막히지 않고 곧장 솟는다
+    if (this.launch.sky?.bee !== undefined) return [];
     let lo = Infinity;
     let hi = -Infinity;
     for (const p of this.projectiles) {
@@ -180,15 +188,6 @@ export class RunSim {
       targets.push({ wx, wy });
     }
     out.push({ type: 'sweep', cls, ...toWorld(p.d, p.x, p.ox, p.oy, p.bearing), targets });
-  }
-
-  /** 거인의 고양이가 내려앉은 자리의 무리를 밟는다. 골드는 이 판에 들어간다. */
-  trample(near: readonly Monster[], wx: number, wy: number, radius: number): SimEvent[] {
-    const out: SimEvent[] = [];
-    if (!this.launch.cat) return out;
-    this.crush(near.filter(m => Math.hypot(m.wx - wx, m.wy - wy) < radius + m.radius), this.stats.main, out);
-    for (const e of out) if (e.type === 'kill') { this.kills++; this.gold += e.gold; }
-    return out;
   }
 
   /** 보이는 일반 몬스터를 한꺼번에 쓰러뜨린다. 발사선 밖의 개체는 이 판의 번호를 새로 받는다. */
@@ -259,13 +258,21 @@ export class RunSim {
       this.maxD = Math.max(this.maxD, Math.min(p.d, b.roadLength));
     }
     this.time += dt;
-    if (this.mine && this.mine.hp < this.mineHp) {
-      const m = this.mine;
-      const gold = m.gold * this.stats.goldMult * b.gemShare * (this.mineHp - m.hp) / m.maxHp;
-      this.mineHp = m.hp;
+    if (this.camp?.struck && !this.campfire) {
+      this.campfire = true;
+      const gold = campGold(this.camp.gold, this.stats, this.data);
       this.gold += gold;
       this.specialGold += gold;
-      out.push({ type: 'gems', monsterId: m.id, gold });
+      out.push({ type: 'gems', monsterId: this.camp.id, gold });
+    }
+
+    const { sky } = this.launch;
+    if (sky?.bee !== undefined && this.bee === undefined && this.projectiles[0].d >= sky.end - EPS) {
+      this.bee = sky.bee;
+      const gold = beeGold(this.bee, this.stats, this.data);
+      this.gold += gold;
+      this.specialGold += gold;
+      out.push({ type: 'gems', monsterId: -1, gold });
     }
 
     this.relics.streaks(this.stats, out, this.monsters);
@@ -352,6 +359,7 @@ export class RunSim {
   result(): RunResult {
     const wonders: RunResult['wonders'] = {};
     for (const m of this.monsters) {
+      if (m.type === 'giantBones' && !wakesCat(this.launch, this.stats.main, !!this.union)) continue;
       if (m.key.startsWith(WONDER_PREFIX) && this.wounded(m)) wonders[m.key.slice(WONDER_PREFIX.length) as WonderId] = m.alive ? 'hit' : 'fallen';
     }
     const castle = this.monsters.find((m) => m.type === 'humanCastle');
@@ -366,7 +374,8 @@ export class RunSim {
         .filter((m) => !m.alive && m.key.startsWith(LANDMARK_PREFIX))
         .map((m) => m.key.slice(LANDMARK_PREFIX.length)),
       wonders,
-      chased: this.launch.cat,
+      campfire: this.campfire,
+      bee: this.bee,
       dragonLoss: this.dragonDamage || undefined,
       castle: castle && !castle.alive ? 'fallen' : this.ward && 'hit',
       ward: this.ward,

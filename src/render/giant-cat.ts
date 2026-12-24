@@ -1,5 +1,5 @@
-// 거인의 고양이: 뼈 사이에서 자다가 맞으면 깨고, 마당 너머에 앉아 기다리다 가득 모아 쏜 공격을 통통 뛰며 쫓는다.
-// 실컷 놀고 나면 대검을 물어다 놓고 펑 작아진다(그다음은 yard-cat.ts의 집고양이). 무엇을 할지는 게임이 정한다.
+// 거인의 고양이: 뼈 사이에서 자다가 검사의 풀차지에 깨면 거인의 대검을 물고 바로 집으로 온다.
+// 검을 내려놓으면 펑 작아진다(그다음은 yard-cat.ts의 집고양이).
 import * as THREE from 'three';
 import { WONDERS } from './wonders';
 import type { CatEyes, CatModel, CatPose } from './cat-model';
@@ -10,31 +10,26 @@ import { loadCat, turnTo } from './yard-cat';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const BONES = WONDERS.find(w => w.id === 'bones')!;
-const DEN = 79, YARD = 25, RUN = 9;
-/** 마당에서 기다리는 거리(m)와, 겨눈 쪽에서 비켜 앉는 각 */
-const WAIT = 300, ASIDE = .33;
-/** 쫓을 때 기술보다 앞서고 옆으로 비킨 거리(m), 한 번 뛰는 시간(초)과 높이(m) */
-const AHEAD = 128, BESIDE = 50, HOP = .44, HIGH = 38, LOPE = 12;
-const GIFT_AT = 235;
-/** 깨어나는 장면의 길이(초) */
+/** 몸 크기. 뼈 사이에서도 집 근처에서도 같다 */
+const SIZE = 20;
+/** 검을 물고 깡총 뛰는 한 번의 시간(초), 높이(m), 거리(m)와 뛰는 횟수. 그다음은 걸어온다 */
+const HOP = .5, HIGH = 38, HOP_FAR = 110, HOPS = 4;
+/** 걸어오는 빠르기(모형 단위/초). 조종할 때의 어슬렁걸음(4.5)보다 조금 잰 걸음이다 */
+const WALK = 5.4;
+/** 다 와서 발을 모으고 서 있는 시간(초) */
+const STAND = .35;
+/** 검을 내려놓는 거리(m), 뛰어오기 시작하는 거리(m) */
+const GIFT_AT = 235, FROM = 900;
+const GIFT = { drop: .55, poof: 2.3, lift: 3.1, end: 3.9 };
+/** 깨어나는 장면의 길이(초)와 검을 무는 때 */
 export const WAKE_SECONDS = 3.4;
-/** 끝까지 쫓아간 뒤 덮치고 앉는 시간(초) */
-export const POUNCE_SECONDS = 1.9;
-const POUNCE = .62, GIFT = { drop: .55, poof: 2.3, lift: 3.1, end: 3.9 };
-type Mode = 'gone' | 'asleep' | 'waking' | 'waiting' | 'hopping' | 'chasing' | 'pouncing' | 'giving';
-
-/** 기다리는 자리: 겨눈 쪽 바로 앞은 비우고 화면 안에 앉는다. 이미 잘 보이면 그대로 둔다. */
-export function waitingAt(now: number, aim: number): number {
-  const off = turnTo(aim, now), side = off < 0 ? -1 : 1;
-  return Math.abs(off) > .14 && Math.abs(off) < .62 ? now : aim + side * ASIDE;
-}
+const BITE = 2.05;
+type Mode = 'gone' | 'asleep' | 'waking' | 'hopping' | 'walking' | 'giving';
 
 /** 뛰는 한 번(0..1)의 높이 몫, 자세, 앞뒤 기울기 */
 export function hopAt(f: number): { up: number; pose: CatPose; tilt: number } {
   return { up: Math.sin(Math.PI * f), pose: f < .1 || f > .9 ? 'crouch' : 'leap', tilt: -.34 * Math.cos(Math.PI * f) };
 }
-
-export interface Lead { ox: number; oy: number; bearing: number; wx: number; wy: number }
 
 function greatsword(): THREE.Mesh {
   const steel = 0xc9d3dc, edge = 0xf2f6f8, wood = 0x7a4a2c, gold = 0xffc33c;
@@ -86,8 +81,10 @@ export class Dust {
   }
 }
 
+/** 귀를 쫑긋했다가 다시 자기까지(초) */
+export const STIR = 1.7;
+
 export class GiantCat {
-  /** 자세를 바꾸는 몸. 앞은 +z */
   private readonly rig = new THREE.Group();
   private readonly shade = new THREE.Mesh(new THREE.CircleGeometry(1.75, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x23331f, transparent: true, opacity: .3, depthWrite: false }));
   private readonly sword = greatsword();
@@ -104,22 +101,21 @@ export class GiantCat {
   private readonly from = new THREE.Vector3();
   private readonly to = new THREE.Vector3();
   private yaw = 0;
-  private size = YARD;
   private tilt = 0;
   private squash = 0;
+  private size = SIZE;
   private look: { pose: CatPose; eyes?: CatEyes } = { pose: 'sit' };
-  /** 기다리는 방위, 뛰는 횟수, 씰룩임이 남은 시간 */
+  /** 검을 내려놓을 방위 */
   private spot = 0;
-  private hops = 1;
-  private excited = 0;
-  private restless = 0;
   private hopNo = 0;
-  private gap = 0;
-  private side = 1;
-  private shown = true;
-  private then: Mode = 'waiting';
-  /** 발을 디뎠다(sim 좌표, 밟는 반지름) */
-  onLand?: (wx: number, wy: number, radius: number) => void;
+  /** 걷는 빠르기(모형 단위/초), 디딘 앞발의 수, 다 와서 선 시간(초) */
+  private speed = 0;
+  private steps = 0;
+  private stood = 0;
+  private last = 0;
+  private stirred = 9;
+  /** 발을 디뎠다. 걸을 때는 약하다(0..1) */
+  onLand?: (force: number) => void;
   onVoice?: (kind: 'meow' | 'purr' | 'pounce' | 'poof') => void;
   /** 대검을 내려놓았다 */
   onGift?: () => void;
@@ -131,22 +127,22 @@ export class GiantCat {
     origin.add(this.rig, this.shade, this.sword, this.dust.mesh);
   }
 
-  get giving(): boolean { return this.mode === 'giving' || (this.mode === 'hopping' && this.then === 'giving'); }
+  /** 대검을 물고 오거나 내려놓는 중 */
+  get giving(): boolean { return this.mode === 'giving' || this.mode === 'hopping' || this.mode === 'walking'; }
   get state(): Mode { return this.mode; }
 
   private go(mode: Mode): void { this.mode = mode; this.age = 0; }
-  private place(bearing: number, r: number, x = 0, y = 0): THREE.Vector3 { return new THREE.Vector3(x + Math.sin(bearing) * r, 0, -(y + Math.cos(bearing) * r)); }
+  private place(bearing: number, r: number, out: THREE.Vector3): THREE.Vector3 { return out.set(Math.sin(bearing) * r, 0, -Math.cos(bearing) * r); }
 
-  gone(): void { this.go('gone'); this.sword.visible = false; }
+  gone(): void { this.go('gone'); this.sword.visible = false; this.size = SIZE; }
 
   /** 뼈 사이에서 잔다. */
   sleep(): void {
     if (this.mode === 'asleep') return;
     this.go('asleep');
-    this.size = DEN; this.tilt = this.squash = 0;
+    this.tilt = this.squash = 0;
     this.yaw = Math.atan2(-BONES.x, BONES.y);
     this.den(62, 8, this.at);
-    this.sword.visible = false;
   }
   /** 뼈의 제 좌표(옆, 집 쪽 앞)를 화면 좌표로 */
   private den(x: number, z: number, out: THREE.Vector3): THREE.Vector3 {
@@ -156,145 +152,38 @@ export class GiantCat {
 
   wake(): void { if (this.mode === 'asleep') this.go('waking'); }
 
-  /** 마당에 와 있다. from: 이 방위의 먼 곳에서 뛰어온다(없으면 이미 앉아 있다) */
-  stay(aim: number, from?: number): void {
-    if (this.giving) return;
-    this.sword.visible = false;
-    this.size = YARD;
-    if (from === undefined) {
-      if (this.mode === 'waiting' || (this.mode === 'hopping' && this.then === 'waiting')) return;
-      this.spot = aim + ASIDE;
-      this.at.copy(this.place(this.spot, WAIT));
-      this.yaw = -this.spot;
-      this.go('waiting');
-      return;
-    }
-    this.at.copy(this.place(from, 1050));
-    this.spot = waitingAt(from, aim);
-    this.leapTo(this.place(this.spot, WAIT), 4, 'waiting');
-  }
+  /** 깨우지 못하는 공격이 뼈를 때렸다: 귀를 쫑긋하고 실눈을 떴다가 다시 잔다. */
+  stir(): void { if (this.mode === 'asleep' && this.stirred > STIR) this.stirred = 0; }
 
-  /** 대검을 물고 온다. 마당에 있을 때 시작한다. */
+  /** 대검을 물고 뼈 쪽에서 깡총깡총 뛰다가 걸어온다. 마당에 있을 때 시작한다. */
   bring(aim: number): void {
-    this.size = YARD;
     this.spot = aim;
-    this.at.copy(this.place(aim, 1150));
-    this.leapTo(this.place(aim, GIFT_AT), 5, 'giving');
-  }
-
-  private leapTo(to: THREE.Vector3, hops: number, then: Mode): void {
-    this.from.copy(this.at).setY(0);
-    this.to.copy(to);
-    this.hops = hops; this.hopNo = 0; this.then = then;
+    this.place(aim + clamp(turnTo(aim, Math.atan2(BONES.x, BONES.y)), -.5, .5), FROM, this.from);
+    this.place(aim, GIFT_AT, this.to);
+    this.at.copy(this.from);
+    this.hopNo = 0;
     this.go('hopping');
   }
 
-  /** 덜 모은 공격: 엉덩이를 씰룩거리다 만다. */
-  tease(): void { this.excited = 1.35; }
+  /** 마당의 한 프레임 */
+  yard(): void { if (this.mode === 'giving') this.give(); }
 
-  /** 마당의 한 프레임. keen: 기를 모으는 중 */
-  yard(dt: number, aim: number, keen: boolean): void {
-    if (this.mode === 'giving') { this.give(); return; }
-    if (this.mode !== 'waiting') return;
-    this.excited = keen ? Math.max(this.excited, .3) : Math.max(0, this.excited - dt);
-    const eager = this.excited > 0;
-    // 씰룩일 때는 나갈 쪽을 노려보고, 아니면 용사를 바라본다
-    this.face(eager ? Math.PI - aim : -this.spot, dt, 16);
-    this.look = eager ? { pose: 'crouch', eyes: 'play' } : this.clock % 19 > 15 ? { pose: 'loaf' } : { pose: 'sit', eyes: 'play' };
-    const want = waitingAt(this.spot, aim);
-    this.restless = want === this.spot || eager ? 0 : this.restless + dt;
-    if (this.restless < .3) return;
-    this.restless = 0;
-    const turn = Math.abs(turnTo(this.spot, want));
-    this.spot = want;
-    this.leapTo(this.place(want, WAIT), Math.min(5, Math.max(1, Math.round(turn * WAIT / 140))), 'waiting');
-  }
-
-  private face(yaw: number, dt: number, rate: number): void { this.yaw += turnTo(this.yaw, yaw) * (1 - Math.exp(-rate * dt)); }
-
-  /** 가득 모은 공격이 나갔다: 앉은 자리에서 노려보다 지나가면 뛰쳐나간다. */
-  launch(l: Lead): void {
-    if (this.giving || this.mode === 'gone') return;
-    if (this.mode !== 'waiting' && this.mode !== 'hopping') { this.at.copy(this.place(l.bearing + ASIDE, WAIT, l.ox, l.oy)); }
-    this.at.y = 0;
-    const { d, x } = this.local(l, this.at.x, -this.at.z);
-    this.side = x < 0 ? -1 : 1;
-    this.gap = Math.max(d, 40);
-    this.size = YARD;
-    this.hopNo = -1;
-    this.go('chasing');
-  }
-
-  private local(l: Lead, wx: number, wy: number): { d: number; x: number } {
-    const s = Math.sin(l.bearing), c = Math.cos(l.bearing), dx = wx - l.ox, dy = wy - l.oy;
-    return { d: dx * s + dy * c, x: dx * c - dy * s };
-  }
-
-  /** 기술 곁을 뛴다. flying: 아직 날아가는 중, shown: 신수 장면처럼 고양이가 끼면 안 되는 때는 거짓 */
-  chase(dt: number, l: Lead, flying: boolean, shown: boolean): void {
-    this.shown = shown;
-    if (this.mode !== 'chasing' && this.mode !== 'pouncing') return;
-    const s = Math.sin(l.bearing), c = Math.cos(l.bearing), lead = this.local(l, l.wx, l.wy);
-    const put = (d: number, x: number) => this.at.set(l.ox + s * d + c * x, 0, -(l.oy + c * d - s * x));
-    if (this.mode === 'chasing') {
-      const here = this.local(l, this.at.x, -this.at.z);
-      this.face(Math.PI - l.bearing, dt, 18);
-      if (!flying && this.hopNo < 0) { this.look = { pose: 'crouch', eyes: 'play' }; return; }
-      if (!flying) {
-        // 다한 자리를 덮친다
-        this.from.copy(this.at).setY(0);
-        const d = lead.d + 150;
-        this.to.set(l.ox + s * d, 0, -(l.oy + c * d));
-        this.go('pouncing');
-        return;
-      }
-      if (this.hopNo < 0) {
-        // 기술이 곁에 올 때까지는 웅크리고 씰룩인다
-        this.look = { pose: 'crouch', eyes: 'play' };
-        if (lead.d + AHEAD < this.gap) return;
-        this.hopNo = 0; this.age = 0; this.gap = here.d - lead.d;
-        this.onVoice?.('pounce');
-      }
-      const ease = 1 - Math.exp(-3.2 * dt);
-      this.gap += (AHEAD - this.gap) * ease;
-      this.size += (RUN - this.size) * ease;
-      put(lead.d + this.gap, here.x + (this.side * BESIDE + lead.x * .5 - here.x) * ease);
-      const n = Math.floor(this.age / HOP), h = hopAt(this.age / HOP % 1);
-      if (n > this.hopNo) { this.hopNo = n; if (shown) this.land(34); }
-      this.at.y = h.up * LOPE; this.tilt = h.tilt; this.look = { pose: h.pose, eyes: 'play' };
-      return;
-    }
-    const u = Math.min(1, this.age / POUNCE);
-    if (u < 1) {
-      this.at.lerpVectors(this.from, this.to, u);
-      const h = hopAt(u);
-      this.at.y = h.up * LOPE * 2.4; this.tilt = h.tilt; this.look = { pose: 'leap', eyes: 'play' };
-      this.hopNo = -2;
-      return;
-    }
-    if (this.hopNo === -2) { this.hopNo = -3; this.at.copy(this.to); this.tilt = 0; if (shown) this.land(60); }
-    // 잡은 척 웅크렸다가 돌아보며 웃는다
-    const calm = this.age > POUNCE + .5;
-    this.face(calm ? -l.bearing : Math.PI - l.bearing, dt, 12);
-    this.look = calm ? { pose: 'sit', eyes: 'glad' } : { pose: 'crouch', eyes: 'play' };
-    if (calm && this.hopNo === -3) { this.hopNo = -4; if (shown) this.onVoice?.('meow'); }
-  }
-
-  private land(radius: number): void {
+  private land(size: number): void {
     this.squash = 1;
-    this.dust.burst(this.at.x, this.at.z, this.size * .55, radius > 40 ? 16 : 7);
-    this.onLand?.(this.at.x, -this.at.z, radius);
+    this.dust.burst(this.at.x, this.at.z, SIZE * size, 7);
+    this.onLand?.(1);
   }
 
   private waking(dt: number): void {
     const t = this.age, passed = (at: number) => t >= at && t - dt < at;
-    this.look = t < .6 ? { pose: 'curl', eyes: 'shut' } : t < 1.2 ? { pose: 'loaf', eyes: 'lazy' } : t < 2.05 ? { pose: 'sit', eyes: 'play' } : { pose: 'crouch', eyes: 'play' };
+    this.look = t < .6 ? { pose: 'curl', eyes: 'shut' } : t < 1.2 ? { pose: 'loaf', eyes: 'lazy' } : t < BITE ? { pose: 'sit', eyes: 'play' } : { pose: 'crouch', eyes: 'play' };
     if (passed(.6)) this.squash = .6;
     if (passed(1.2)) { this.squash = 1; this.onVoice?.('meow'); }
-    // 뼈 밖으로 나와 앉았다가 카메라를 넘어 집으로 뛴다
+    if (passed(BITE)) this.squash = .8;
+    // 뼈 밖으로 나와 앉았다가 대검을 물고 카메라를 넘어 집으로 뛴다
     const out = smoothstep(t, 1.0, 1.24), go = clamp((t - 2.75) / (WAKE_SECONDS - 2.75), 0, 1);
-    this.den(62 - 40 * out, 8 + 190 * out + 640 * go, this.at);
-    this.at.y = lerp(6 * BONES.size, 0, out) + 60 * Math.sin(Math.PI * out) + 420 * Math.sin(Math.PI * .5 * go);
+    this.den(62 - 40 * out, 8 + 190 * out + 420 * go, this.at);
+    this.at.y = lerp(6 * BONES.size, 0, out) + 40 * Math.sin(Math.PI * out) + 210 * Math.sin(Math.PI * .5 * go);
     this.tilt = go > 0 ? -.3 : 0;
     if (go > 0) this.look = { pose: 'leap', eyes: 'play' };
     if (passed(2.75)) this.onVoice?.('pounce');
@@ -306,19 +195,19 @@ export class GiantCat {
     this.yaw = -this.spot;
     if (passed(GIFT.drop)) { this.dust.burst(this.sword.position.x, this.sword.position.z, 9, 12); this.squash = .5; this.onGift?.(); }
     if (passed(GIFT.drop + .5)) this.onVoice?.('purr');
-    if (passed(GIFT.poof)) { this.dust.burst(this.at.x, this.at.z, YARD * .95, 26, 1.5); this.onVoice?.('poof'); }
-    this.size = YARD * (1 - smoothstep(t, GIFT.poof, GIFT.poof + .22));
+    if (passed(GIFT.poof)) { this.dust.burst(this.at.x, this.at.z, SIZE * .95, 26, 1.5); this.onVoice?.('poof'); }
+    this.size = SIZE * (1 - smoothstep(t, GIFT.poof, GIFT.poof + .22));
     this.last = t;
     if (t >= GIFT.end) this.gone();
   }
-  private last = 0;
 
   /** 물었다가, 떨어뜨려 땅에 꽂고, 용사에게 날아간다. */
   private carry(): void {
-    this.sword.visible = this.giving;
-    if (!this.giving) return;
-    const o = this.sword, t = this.mode === 'giving' ? this.age : -1, c = Math.cos(this.yaw), s = Math.sin(this.yaw), k = YARD;
-    const mouth = this.mode === 'giving' || this.look.pose === 'crouch' ? [1.05, 2.72] : [2.15, 2.62];
+    const o = this.sword;
+    o.visible = this.giving || this.mode === 'waking' && this.age >= BITE;
+    if (!o.visible) return;
+    const t = this.mode === 'giving' ? this.age : -1, c = Math.cos(this.yaw), s = Math.sin(this.yaw), k = SIZE;
+    const mouth = this.look.pose === 'leap' ? [2.15, 2.62] : this.look.pose === 'walk' ? [1.72 + (this.model?.gait.head.y ?? 0), 2.8] : [1.05, 2.72];
     const hold = new THREE.Vector3(this.at.x + k * (mouth[1] * s + 2.9 * c), this.at.y + k * mouth[0], this.at.z + k * (mouth[1] * c - 2.9 * s));
     const fall = clamp(t / GIFT.drop, 0, 1), lift = smoothstep(t, GIFT.lift, GIFT.end);
     const stuck = new THREE.Vector3(this.at.x + k * (2.3 * s + 3.1 * c), -k * .62, this.at.z + k * (2.3 * c - 3.1 * s));
@@ -334,12 +223,15 @@ export class GiantCat {
   update(dt: number, fx: number, fy: number, visible: boolean): void {
     this.clock += dt; this.age += dt;
     this.dust.update(dt);
+    this.stirred += dt;
+    // 웅크린 채 귀와 한쪽 눈만 움직인다
+    if (this.mode === 'asleep') this.look = { pose: 'curl', eyes: this.stirred > .35 && this.stirred < STIR - .5 ? 'lazy' : 'shut' };
     if (this.mode === 'waking') this.waking(dt);
     if (this.mode === 'hopping') this.hop();
-    if (this.mode !== 'chasing' && this.mode !== 'pouncing') this.shown = true;
+    else if (this.mode === 'walking') this.stroll(dt);
     this.squash = Math.max(0, this.squash - dt * 4.5);
-    const near = Math.hypot(this.at.x - fx, -this.at.z - fy) < (this.mode === 'asleep' || this.mode === 'waking' ? 3800 : 9000);
-    const on = this.mode !== 'gone' && visible && this.shown && near && this.size > .1;
+    const near = Math.hypot(this.at.x - fx, -this.at.z - fy) < 3800;
+    const on = this.mode !== 'gone' && visible && near && this.size > .1;
     // 깨어나는 순간에 없지 않도록 시작하고 조금 뒤에 미리 불러 둔다
     if (!this.model && this.mode !== 'gone' && (on || this.clock > 6)) this.load(dt);
     this.rig.visible = on && !!this.model;
@@ -354,20 +246,44 @@ export class GiantCat {
     this.rig.scale.set(this.size * (1 + flat * .6), this.size * (1 - flat), this.size * (1 + flat * .6));
     this.shade.position.set(this.at.x, .4, this.at.z);
     this.shade.scale.setScalar(this.size * (1 - .45 * clamp(this.at.y / (HIGH * 2), 0, 1)));
-    this.model!.pose(this.look.pose, this.clock, this.look.eyes);
+    // 발은 몸이 실제로 나아간 만큼만 디딘다
+    if (this.look.pose === 'walk') this.model!.walk(dt, { side: 0, ahead: this.speed, spin: 0 }, this.clock);
+    else this.model!.pose(this.look.pose, this.clock, this.look.eyes);
+    if (this.mode === 'asleep' && this.stirred < STIR) this.model!.perk(Math.max(0, Math.sin(this.stirred / STIR * Math.PI)) * (.6 + .4 * Math.sin(this.stirred * 34)));
   }
 
   private hop(): void {
-    const total = this.hops * HOP, u = Math.min(1, this.age / total), f = u * this.hops, n = Math.floor(f), h = hopAt(f % 1);
-    this.at.lerpVectors(this.from, this.to, u);
+    const u = Math.min(1, this.age / (HOPS * HOP)), f = u * HOPS, n = Math.floor(f), h = hopAt(f % 1);
+    this.at.lerpVectors(this.from, this.to, u * HOPS * HOP_FAR / this.from.distanceTo(this.to));
     this.at.y = h.up * HIGH; this.tilt = h.tilt; this.look = { pose: h.pose, eyes: 'play' };
-    const dx = this.to.x - this.from.x, dz = this.to.z - this.from.z;
-    this.yaw = Math.atan2(dx, dz);
-    if (n > this.hopNo && u < 1) { this.hopNo = n; this.squash = 1; this.dust.burst(this.at.x, this.at.z, this.size * .4, 5); }
+    this.yaw = Math.atan2(this.to.x - this.from.x, this.to.z - this.from.z);
+    if (n > this.hopNo && u < 1) { this.hopNo = n; this.land(.4); }
     if (u < 1) return;
-    this.at.copy(this.to); this.tilt = 0; this.squash = 1; this.last = 0;
-    this.dust.burst(this.at.x, this.at.z, this.size * .4, 7);
-    this.go(this.then);
+    this.at.y = this.tilt = this.speed = this.stood = 0;
+    this.steps = Math.floor((this.model?.gait.phase ?? 0) * 2);
+    this.land(.4);
+    this.go('walking');
+  }
+
+  /** 조종할 때와 같은 걸음으로 남은 길을 걸어와, 발을 모으고 서서 검을 내려놓는다. */
+  private stroll(dt: number): void {
+    const left = this.at.distanceTo(this.to);
+    this.look = { pose: 'walk' };
+    if (dt <= 0) return;
+    if (left > .5) {
+      // 천천히 떠나고, 다 와서는 걸음을 늦춘다
+      this.speed += (Math.min(WALK, .5 + 1.5 * left / SIZE) - this.speed) * (1 - Math.exp(-3.5 * dt));
+      const go = Math.min(left, this.speed * SIZE * dt);
+      this.at.lerp(this.to, go / left);
+      const n = Math.floor((this.model?.gait.phase ?? 0) * 2);
+      if (n > this.steps) { this.steps = n; this.dust.burst(this.at.x, this.at.z, SIZE * .25, 4); this.onLand?.(.35); }
+      return;
+    }
+    this.speed = 0;
+    if ((this.stood += dt) < STAND) return;
+    this.at.copy(this.to);
+    this.squash = .6; this.last = 0;
+    this.go('giving');
   }
 
   private load(dt: number): void {

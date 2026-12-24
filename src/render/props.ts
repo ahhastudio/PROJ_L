@@ -186,6 +186,8 @@ export class Clearings {
   /** roadMargin: 길 가장자리에서 더 비울 폭(기본 margin). 원경은 넓게 비워 마당에서 길 끝 마왕성이 보이게 한다. */
   blocked(wx: number, wy: number, margin: number, roadMargin = margin): boolean {
     if (wx * wx + wy * wy < (this.yard + 1.5 + margin) ** 2) return true;
+    // 드워프네 살림이 들어올 빈터
+    if ((wx - 19) ** 2 + (wy - 26) ** 2 < (13 + margin) ** 2) return true;
     if (wy > 0 && wy < this.roadEnd && Math.abs(wx) < this.roadHalf + 1.5 + roadMargin) return true;
     if (Math.abs(wx) < 190 + margin && wy > this.roadEnd - 160 - margin && wy < this.roadEnd + 260 + margin) return true;
     if (Math.abs(wx) < 210 + margin && wy < -this.keepAt + 130 + margin && wy > -this.keepAt - 240 - margin) return true;
@@ -457,11 +459,12 @@ export class PropField {
     for (const m of this.glowMats) m.color.setRGB(k, k * 0.92, k * 0.85);
   }
 
-  update(fx: number, fy: number, fastFlight = false): void {
+  /** keep: 조종하는 고양이 둘레 이만큼(m)은 빨리 달려도 입체로, 그 너머는 평면으로 그린다. 0이면 카메라에서 잰다. */
+  update(fx: number, fy: number, fastFlight = false, keep = 0): void {
     const cam = this.camera;
-    this.cameraX = fx + (cam?.position.x ?? 0);
-    this.cameraZ = -fy + (cam?.position.z ?? 0);
-    this.modelRange = fastFlight ? 0 : PROP_RANGE * Math.max(1, PROP_FOV / Math.tan((cam?.fov ?? 55) * Math.PI / 360));
+    this.cameraX = fx + (keep ? 0 : cam?.position.x ?? 0);
+    this.cameraZ = -fy + (keep ? 0 : cam?.position.z ?? 0);
+    this.modelRange = keep || (fastFlight ? 0 : PROP_RANGE * Math.max(1, PROP_FOV / Math.tan((cam?.fov ?? 55) * Math.PI / 360)));
     this.canFlatten = propsReady();
     // 처음에는 모든 층을 채우고 이후에는 가장 밀린 층 하나만 다시 채운다.
     let pick: LayerState | null = null, filledLarge = false;

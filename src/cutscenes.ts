@@ -26,7 +26,6 @@ const rebuffs = [
 const solo = (id: string): readonly ClassId[] | undefined => rebuffs.find(r => r.id === id)?.cast;
 const dragons = [
   { id: 'dragon_hunt', name: '용 사냥 — 날아오는 용을 4인 합동기로' },
-  { id: 'dragon_sky', name: '하늘의 용 — 위를 겨눠 공중에서 맞힌다' },
   { id: 'dragon_fire', name: '용의 불길 — 끝내 놓치면 집이 탄다' },
 ] as const;
 const skies = [

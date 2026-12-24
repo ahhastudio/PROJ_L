@@ -139,7 +139,7 @@ const STAT_TEXT: Record<string, StatText> = {
   'archer.draw': { label: 'Overcharge', unit: 'pct' },
   'archer.crush': { label: 'Stormbreaker', unit: 'pct' },
   'archer.crit': { label: 'Deadeye', unit: 'pct' },
-  'archer.power': { label: 'Arrow power', unit: 'power' }, 'archer.halfWidth': { label: 'Zigzag Flight', unit: 'm' },
+  'archer.power': { label: 'Arrow power', unit: 'power' }, 'archer.halfWidth': { label: 'Thick Arrow', unit: 'm' },
   'archer.pierceKeep': { label: 'Power kept when piercing', unit: 'pct' },
   'mage.chain': { label: 'Chain Reaction' },
   'mage.rim': { label: 'Shock Front', unit: 'pct' },
