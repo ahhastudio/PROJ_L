@@ -5,6 +5,8 @@ import { azureReach, createProjectile, HUMAN_WARD, killMonster, shotLife, stepPr
 import { WONDER_PREFIX, peacefulAt, isSpecial, toLocal, toWorld } from './field';
 import { sizedUnion, unionReach } from './union-moves';
 import { findUnion } from './unions';
+import { beeGold } from './bees';
+import { wakesCat } from './giant-cat';
 import { CatRunner, CAT_HOP_POUNCE, CAT_POUNCE, CAT_WIDTH } from './cat-dash';
 import type { ClassId, GameData, Launch, Monster, PartyStats, Projectile, RunResult, ShotClass, SimEvent, UnionSpec, WardHold, WonderId } from './types';
 
@@ -82,6 +84,8 @@ export class RunSim {
   /** 용과, 이 판이 시작할 때의 체력(날아오는 용은 이미 다쳐 있을 수 있다) */
   readonly dragon: Monster | undefined;
   private dragonHp: number = 0;
+  /** 화살이 닿아 떨어진 왕벌 */
+  private bee?: number;
   /** 기술 대신 달리는 집고양이 */
   readonly cat: CatRunner | undefined;
 
@@ -268,6 +272,15 @@ export class RunSim {
       out.push({ type: 'gems', monsterId: m.id, gold });
     }
 
+    const { sky } = this.launch;
+    if (sky?.bee !== undefined && this.bee === undefined && this.projectiles[0].d >= sky.end - EPS) {
+      this.bee = sky.bee;
+      const gold = beeGold(this.bee, this.stats, this.data);
+      this.gold += gold;
+      this.specialGold += gold;
+      out.push({ type: 'gems', monsterId: -1, gold });
+    }
+
     this.relics.streaks(this.stats, out, this.monsters);
     for (const e of out) {
       if (e.type === 'sealBlocked') this.blocked = true;
@@ -352,6 +365,7 @@ export class RunSim {
   result(): RunResult {
     const wonders: RunResult['wonders'] = {};
     for (const m of this.monsters) {
+      if (m.type === 'giantBones' && !wakesCat(this.launch, this.stats.main, !!this.union)) continue;
       if (m.key.startsWith(WONDER_PREFIX) && this.wounded(m)) wonders[m.key.slice(WONDER_PREFIX.length) as WonderId] = m.alive ? 'hit' : 'fallen';
     }
     const castle = this.monsters.find((m) => m.type === 'humanCastle');
@@ -367,6 +381,7 @@ export class RunSim {
         .map((m) => m.key.slice(LANDMARK_PREFIX.length)),
       wonders,
       chased: this.launch.cat,
+      bee: this.bee,
       dragonLoss: this.dragonDamage || undefined,
       castle: castle && !castle.alive ? 'fallen' : this.ward && 'hit',
       ward: this.ward,

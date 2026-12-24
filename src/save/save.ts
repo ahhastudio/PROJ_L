@@ -1,4 +1,5 @@
 import { readCat } from '../sim/cat-skins';
+import { readBees } from '../sim/bees';
 import { readGiantCat } from '../sim/giant-cat';
 import { RETIRED_NODES } from '../sim/retired-nodes';
 import { normalizeKey } from '../sim/instances';
@@ -194,7 +195,9 @@ function parse(raw: string, data: GameData): Progress {
     demonLordDefeated: cleanBool(o.demonLordDefeated),
     castleFallen: cleanBool(o.castleFallen),
     landmarkEvents: cleanLandmarkLog(o.landmarkEvents),
-    wondersDone: Array.isArray(o.wondersDone) ? data.wonders.map((w) => w.id).filter((id) => (o.wondersDone as unknown[]).includes(id)) : [],
+    // 예전에 열매를 얻은 세계수는 끝난 것으로 본다
+    wondersDone: data.wonders.map((w) => w.id).filter((id) => (Array.isArray(o.wondersDone) && o.wondersDone.includes(id)) || (id === 'tree' && !!cleanLandmarkLog(o.landmarkEvents)?.tree)),
+    bees: readBees(o.bees),
     foePending: typeof o.foePending === 'string' && o.foePending !== 'dragon' && o.foePending !== 'bones' && o.foePending in data.balance.foes ? (o.foePending as FoeId) : null,
     ...cleanDragon(o, data),
     // 예전 저장에서 해골 대군을 기다리던 판은 고양이가 막 깨어난 것으로 본다

@@ -86,6 +86,9 @@ export class Dust {
   }
 }
 
+/** 귀를 쫑긋했다가 다시 자기까지(초) */
+export const STIR = 1.7;
+
 export class GiantCat {
   /** 자세를 바꾸는 몸. 앞은 +z */
   private readonly rig = new THREE.Group();
@@ -155,6 +158,9 @@ export class GiantCat {
   }
 
   wake(): void { if (this.mode === 'asleep') this.go('waking'); }
+
+  /** 깨우지 못하는 공격이 뼈를 때렸다: 귀를 쫑긋하고 실눈을 떴다가 다시 잔다. */
+  stir(): void { if (this.mode === 'asleep' && this.stirred > STIR) this.stirred = 0; }
 
   /** 마당에 와 있다. from: 이 방위의 먼 곳에서 뛰어온다(없으면 이미 앉아 있다) */
   stay(aim: number, from?: number): void {
@@ -312,6 +318,7 @@ export class GiantCat {
     if (t >= GIFT.end) this.gone();
   }
   private last = 0;
+  private stirred = 9;
 
   /** 물었다가, 떨어뜨려 땅에 꽂고, 용사에게 날아간다. */
   private carry(): void {
@@ -334,6 +341,9 @@ export class GiantCat {
   update(dt: number, fx: number, fy: number, visible: boolean): void {
     this.clock += dt; this.age += dt;
     this.dust.update(dt);
+    this.stirred += dt;
+    // 웅크린 채 귀와 한쪽 눈만 움직인다
+    if (this.mode === 'asleep') this.look = { pose: 'curl', eyes: this.stirred > .35 && this.stirred < STIR - .5 ? 'lazy' : 'shut' };
     if (this.mode === 'waking') this.waking(dt);
     if (this.mode === 'hopping') this.hop();
     if (this.mode !== 'chasing' && this.mode !== 'pouncing') this.shown = true;
@@ -355,6 +365,7 @@ export class GiantCat {
     this.shade.position.set(this.at.x, .4, this.at.z);
     this.shade.scale.setScalar(this.size * (1 - .45 * clamp(this.at.y / (HIGH * 2), 0, 1)));
     this.model!.pose(this.look.pose, this.clock, this.look.eyes);
+    if (this.mode === 'asleep' && this.stirred < STIR) this.model!.perk(Math.max(0, Math.sin(this.stirred / STIR * Math.PI)) * (.6 + .4 * Math.sin(this.stirred * 34)));
   }
 
   private hop(): void {

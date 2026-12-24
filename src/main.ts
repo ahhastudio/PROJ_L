@@ -16,6 +16,8 @@ import type { WonderId } from './sim/types';
 import { ASLEEP, CRUISE, DragonModel, WINGSPAN, type DragonPose } from './render/dragon-model';
 import { WONDERS } from './render/wonders';
 import { dragonAt } from './sim/dragon';
+import { QUEEN, type BeeSpot } from './sim/bees';
+import { BeesView } from './render/bees-view';
 import './ui/ink.css';
 import './ui/journal.css';
 import './ui/battle.css';
@@ -126,6 +128,47 @@ function wonderScene(id: WonderId, dist: number, wake = -1): SceneSetup {
       rig.setStatic(eye, look, x, y);
       rig.snap();
       view.update(x, y, dt);
+    };
+  };
+}
+
+/** 세계수 위의 왕벌. yard: 마당에서 올려다본 세 마리, close: 왕벌과 여왕벌을 비스듬한 앞에서, tease: 엉덩이 흔들기, knock: 맞고 날아가는 벌을 옆에서, far-knock: 같은 순간을 마당에서.
+ *  느린 렌더링에서도 [초]가 맞게 벽시계를 따라가고, 주소에 &at=1.2를 붙이면 그 순간에 멈춘다. */
+function beeScene(shot: 'yard' | 'close' | 'tease' | 'knock' | 'far-knock'): SceneSetup {
+  return ({ stage, world, rig }) => {
+    const { x, y } = WONDERS.find(w => w.id === 'tree')!, far = Math.hypot(x, y), ux = x / far, uy = y / far;
+    const bees = new BeesView(stage), view = fieldView(stage, world), at = new URLSearchParams(location.search).get('at');
+    const spot = (id: number, side: number, h: number, brace = 0): BeeSpot => ({ id, wx: x + uy * side, wy: y - ux * side, h, resting: !brace, brace });
+    const solo = shot === 'knock' || shot === 'tease', big = new URLSearchParams(location.search).has('queen') ? QUEEN : 1;
+    const spots = shot === 'close' ? [spot(0, -150, 1130), spot(QUEEN, 165, 1150)] : solo ? [spot(big, 0, 1150)] : [spot(0, -330, 1110), spot(1, 0, 1210), spot(2, 330, 1090)];
+    // 마당 구도의 오른쪽 벌은 날아가는 옆모습이다
+    const dart = (t: number) => { const s = spots[2], u = (t % 1.6) / 1.6, side = 180 + 300 * u; s.resting = false; s.wx = x + uy * side; s.wy = y - ux * side; };
+    const eye = new THREE.Vector3(), look = new THREE.Vector3(), aim = new THREE.Vector3();
+    let t = 0, frames = 0, start = 0;
+    const advance = (dt: number) => {
+      t += dt;
+      if (shot === 'yard') dart(t);
+      if (shot === 'tease' && t - dt < .3 && t >= .3) bees.tease(big);
+      bees.update(dt, spots, true);
+      if ((shot === 'knock' || shot === 'far-knock') && !bees.falling && spots.some(s => s.id === big)) {
+        bees.knock(big, Math.atan2(x, y));
+        spots.splice(spots.findIndex(s => s.id === big), 1);
+      }
+      const f = bees.falling;
+      if (f) aim.copy(f.at); else if (t < .1) aim.set(x, 1150, -y);
+    };
+    return () => {
+      if (++frames === 3) start = performance.now();
+      const until = at !== null ? Number(at) : start ? (performance.now() - start) / 1000 : 0;
+      if (t === 0) advance(1 / 60);
+      while (t < until) advance(1 / 60);
+      bees.update(0, spots, true);          // 별과 터짐은 방금 자리 잡은 카메라에 맞춘다
+      const yard = shot === 'yard' || shot === 'far-knock', fx = yard ? 0 : x, fy = yard ? 0 : y;
+      if (yard) { eye.set(0, 1.7, 0); look.set(ux * 900, shot === 'yard' ? 260 : 420, -uy * 900); }
+      else if (solo && shot === 'knock') { look.copy(aim).sub(new THREE.Vector3(x, 0, -y)); eye.copy(look).add(new THREE.Vector3(uy * 560 - ux * 190, -70, ux * 560 + uy * 190)); }
+      else { const d = shot === 'close' ? 560 : 420, a = shot === 'close' ? .5 : 0; look.set(0, 1130, 0); eye.set(-(ux * Math.cos(a) + uy * Math.sin(a)) * d, 1050, (uy * Math.cos(a) - ux * Math.sin(a)) * d); }
+      rig.setStatic(eye, look, fx, fy); rig.snap();
+      view.update(fx, fy, 1 / 60);
     };
   };
 }
@@ -628,6 +671,11 @@ const SCENES: Record<string, SceneSetup> = {
   'wonder-dragon-far': wonderScene('dragon', 0),
   'wonder-bones': wonderScene('bones', 900),
   'wonder-bones-far': wonderScene('bones', 0),
+  bees: beeScene('yard'),
+  'bees-close': beeScene('close'),
+  'bee-tease': beeScene('tease'),
+  'bee-knock': beeScene('knock'),
+  'bee-knock-yard': beeScene('far-knock'),
   'dragon-front': dragonPoses(.5),
   'dragon-side': dragonPoses(1.5),
   'dragon-back': dragonPoses(2.7),

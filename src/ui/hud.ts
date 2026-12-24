@@ -695,16 +695,14 @@ export class Hud {
   }
 
   /** One source label for the party, one flash per cooldown that actually cleared. */
-  cooldownReset(classes: readonly ClassId[], bow?: RelicDef): void {
+  cooldownReset(classes: readonly ClassId[], bow: RelicDef): void {
     this.bottom.querySelectorAll('.hud-reset-source,.hud-reset-flash').forEach(tag => tag.remove());
     const label = el('div', 'hud-reset-source', this.bottom);
     label.setAttribute('role', 'status');
-    if (bow) {
-      const icon = el('img', '', label) as HTMLImageElement;
-      icon.src = 'assets/relics/' + bow.file;
-      icon.alt = '';
-    }
-    label.append(tr(bow?.name ?? 'Fruit of the World Tree!'));
+    const icon = el('img', '', label) as HTMLImageElement;
+    icon.src = 'assets/relics/' + bow.file;
+    icon.alt = '';
+    label.append(tr(bow.name));
     const marks = classes.map(cls => {
       const glow = el('span', 'hud-reset-flash', this.slots[cls].box);
       el('b', '', glow).textContent = tr('RESET');

@@ -3,13 +3,13 @@ import { loadProgress, saveProgress, temporaryStorage } from '../../src/save/sav
 import { cleanLandmarkLog, landmarkAchievements } from '../../src/sim/landmark-events';
 import { GAME_DATA } from '../../src/sim/data';
 import { corridorMonsters } from '../../src/sim/field';
-import { CAT_CHASES, catChases, readGiantCat } from '../../src/sim/giant-cat';
+import { CAT_CHASES, catChases, readGiantCat, wakesCat } from '../../src/sim/giant-cat';
 import { applyRaidResult, applyRunResult, newProgress, raidReady } from '../../src/sim/progress';
 import { RaidSim } from '../../src/sim/raid';
 import { Rng } from '../../src/sim/rng';
 import { RunSim } from '../../src/sim/run';
 import { computeStats } from '../../src/sim/stats';
-import type { PartyStats, Progress, RunResult, WonderId } from '../../src/sim/types';
+import type { ClassId, PartyStats, Progress, RunResult, WonderId } from '../../src/sim/types';
 import { NO_BONUS_DATA } from '../helpers/no-full-bonus';
 
 const data = GAME_DATA;
@@ -33,7 +33,7 @@ function shoot(id: WonderId, power: number, p: Progress = newProgress()) {
 }
 
 describe('볼거리는 쏠 수 있는 목표', () => {
-  it.each(['tree', 'dwarf'] as const)('%s: 부수면 fallen, 엉뚱한 쪽이면 없음', (id) => {
+  it.each(['dwarf'] as const)('%s: 부수면 fallen, 엉뚱한 쪽이면 없음', (id) => {
     expect(shoot(id, 1e12).wonders?.[id]).toBe('fallen');
     const w = at(id);
     expect(corridorMonsters(3, 0, 0, Math.atan2(w.x, w.y) + 0.5, data, newProgress()).some((m) => m.key === `wonder:${id}`)).toBe(false);
@@ -54,23 +54,6 @@ describe('볼거리는 쏠 수 있는 목표', () => {
 });
 
 describe('랜드마크 달성과 습격 명령', () => {
-  it('명중은 한 번 기록하고 시청 여부와 무관하게 업적은 유지한다', () => {
-    const p = newProgress(), kv = temporaryStorage();
-    applyRunResult(p, result('tree', 'hit'), data);
-    expect(p.landmarkEvents?.tree).toBeUndefined();
-    applyRunResult(p, result('tree', 'fallen'), data);
-    saveProgress(kv, p);
-    const q = loadProgress(kv, data);
-    expect(q.landmarkEvents?.tree).toBe('seen');
-    expect(computeStats(q, data).relic?.reset).toBe(.08);
-    q.cooldowns.sword = 9;
-    applyRunResult(q, shoot('tree', 1e12, q), data);
-    expect(q.cooldowns.sword).toBe(0);
-    expect(q.landmarkEvents?.tree).toBe('seen');
-    expect(landmarkAchievements(q)).toEqual(['ACH_WORLD_TREE']);
-    expect(computeStats(q, data).relic?.reset).toBe(.08);
-  });
-
   it('연속 공격으로 쓰러진 뒤에는 반격하지 않는다', () => {
     const p = newProgress();
     applyRunResult(p, result('bones', 'hit'), data);
@@ -96,16 +79,6 @@ describe('랜드마크 달성과 습격 명령', () => {
     applyRunResult(p, hit, data);
     expect(p.foePending).toBe('allKnights');
     expect(landmarkAchievements(p)).toEqual(['ACH_ROYAL_RETALIATION', 'ACH_CASTLE_FALL']);
-  });
-});
-
-describe('세계수', () => {
-  it('흔들면 합동 쿨타임이 모두 풀리고, 몇 번이고 된다', () => {
-    const p = newProgress();
-    p.cooldowns = { sword: 5, archer: 30, mage: 12, priest: 0 };
-    applyRunResult(p, result('tree', 'fallen'), data);
-    expect(Object.values(p.cooldowns)).toEqual([0, 0, 0, 0]);
-    expect(p.wondersDone).toEqual([]);
   });
 });
 
@@ -141,6 +114,27 @@ describe('우두머리가 이끄는 떼', () => {
 });
 
 describe('거인의 뼈', () => {
+  it('검사가 혼자 가득 모아 쏜 공격만 고양이를 깨운다. 다른 공격도 뼈에서 멈춘다', () => {
+    const w = at('bones'), bearing = Math.atan2(w.x, w.y), base = computeStats(newProgress(), data);
+    const fire = (main: ClassId, chargeRatio: number, members: ClassId[] = []) => {
+      const stats: PartyStats = { ...base, main, sword: { ...base.sword, power: 1e9 }, archer: { ...base.archer, power: 1e9 }, mage: { ...base.mage, power: 1e9 } };
+      const launch = { ox: 0, oy: 0, bearing, chargeRatio, pitch: 0 };
+      const sim = new RunSim(NO_BONUS_DATA, stats, corridorMonsters(3, 0, 0, bearing, data, newProgress()).filter(m => m.key === 'wonder:bones'), launch, members);
+      while (!sim.finished) sim.step(1 / 60);
+      const r = sim.result();
+      expect(r.wonders?.bones).toBe(wakesCat(launch, main, members.length > 1) ? 'hit' : undefined);
+      return r;
+    };
+    expect(fire('sword', 1).wonders?.bones).toBe('hit');
+    for (const r of [fire('archer', 1), fire('mage', 1), fire('sword', 1, ['sword', 'archer'])]) {
+      expect(r.wonders?.bones).toBeUndefined();
+      expect(r.distance).toBeLessThanOrEqual(Math.hypot(w.x, w.y) + 1);
+      const p = newProgress();
+      applyRunResult(p, r, data);
+      expect(p.giantCat).toBeUndefined();
+      expect(p.landmarkEvents?.bones).toBeUndefined();
+    }
+  });
   it('맞히면 고양이가 깨고, 그때부터 뼈는 비어 있다', () => {
     const p = newProgress();
     applyRunResult(p, shoot('bones', 1e6), data);
@@ -170,7 +164,7 @@ describe('거인의 뼈', () => {
     expect(loadProgress(kv, data).giantCat).toBeUndefined();
   });
   it('밟은 무리는 이 판의 처치와 골드가 되고, 멀리 있거나 큰 대상은 그대로다', () => {
-    const p = newProgress(), stats = computeStats(p, data), w = at('tree');
+    const p = newProgress(), stats = computeStats(p, data), w = at('dwarf');
     const ms = corridorMonsters(3, 0, 0, Math.atan2(w.x, w.y), data, p), plain = ms.find(m => !m.population && !m.boss && !m.key.startsWith('wonder') && m.type !== 'chest' && m.type !== 'miniboss' && !m.blocksRoad)!;
     const sim = new RunSim(data, stats, ms, { ox: 0, oy: 0, bearing: Math.atan2(w.x, w.y), chargeRatio: 1, pitch: 0, cat: true });
     expect(sim.trample(ms, plain.wx + 500, plain.wy + 500, 5).some(e => e.type === 'kill' && e.monsterId === plain.id)).toBe(false);
@@ -178,9 +172,9 @@ describe('거인의 뼈', () => {
     expect(plain.alive).toBe(false);
     expect(sim.result()).toMatchObject({ kills: kills.length, chased: true });
     expect(sim.result().gold).toBeGreaterThan(0);
-    const tree = ms.find(m => m.key === 'wonder:tree')!;
-    sim.trample(ms, tree.wx, tree.wy, 5);
-    expect(tree.alive).toBe(true);
+    const hall = ms.find(m => m.key === 'wonder:dwarf')!;
+    sim.trample(ms, hall.wx, hall.wy, 5);
+    expect(hall.alive).toBe(true);
   });
   it('다 쫓아다니면 거인의 대검: 공격력이 영영 오른다', () => {
     const p = newProgress();

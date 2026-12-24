@@ -70,7 +70,8 @@ export function createProjectile(
     ox: launch.ox, oy: launch.oy, bearing: launch.bearing,
     power, full: power,
     azure: hops ? { hops, next: 0 } : undefined,
-    skipUntilD: 0,
+    // 왕벌을 겨눈 화살은 가는 길의 무리에 힘을 쓰지 않고 곧장 솟는다
+    skipUntilD: launch.sky?.bee === undefined ? 0 : Infinity,
     alive: true,
     h0, slope, endD, endReason,
     blast: union ? power * b.union.blastPower : 0,
