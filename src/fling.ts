@@ -4,7 +4,7 @@
 // 살아 있는 무리: 기술이 스친 바람과 폭발에 들썩인다. 저마다의 시계 없이 바람의 자리와 시각만으로 계산한다.
 import type { ShotClass } from './sim/types';
 
-/** 맞은 모양: 베임(얼음), 감전, 그을림, 합동기에 휩쓸림, 고양이에게 밟혀 납작해짐. 순서는 셰이더의 번호다. 성직자는 공격하지 않는다. */
+/** 맞은 모양: 베임(얼음), 감전, 그을림, 합동기에 휩쓸림, 고양이에게 차임. 순서는 셰이더의 번호다. 성직자는 공격하지 않는다. */
 export const FLING_KINDS = ['slice', 'shock', 'char', 'swept', 'paw'] as const;
 export type FlingKind = typeof FLING_KINDS[number];
 export const flingKind = (by: ShotClass | 'defense' | 'cat'): FlingKind =>
@@ -132,7 +132,7 @@ export function stepFling(f: Fling, dt: number, dx = 0, dy = 0): number {
     f.reach -= pull;
     f.x += dx * k; f.y += dy * k;
   }
-  f.squash = f.kind === 'paw' ? 1 : f.squash * Math.exp(-dt * 13);
+  f.squash *= Math.exp(-dt * 13);
   if (f.pass) return 0;
   if (loose <= 0) return 0;
   const step = Math.min(dt, loose), slow = Math.exp(-step * .8);

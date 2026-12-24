@@ -1,3 +1,4 @@
+import { CAMP } from './yard-miner';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CatModel, type CatEyes, type CatPose } from './cat-model';
@@ -30,6 +31,13 @@ const STAND = 2.2, PAUSE = .5;
 const STILL = { x: 0, y: 0 };
 const rest: CatPose[] = ['sit', 'loaf', 'crouch', 'sit', 'curl', 'loaf'];
 
+const CAMP_AT = Math.atan2(CAMP.wx, CAMP.wy), CAMP_FAR = Math.hypot(CAMP.wx, CAMP.wy);
+/** 이 방위에서 집고양이가 도는 거리(m): 드워프네 앞에서는 그 바깥으로 돌아간다. */
+function orbit(angle: number, camp: boolean): number {
+  const off = turnTo(angle, CAMP_AT), over = CAMP.r ** 2 - (CAMP_FAR * Math.sin(off)) ** 2;
+  return camp && Math.cos(off) > 0 && over > 0 ? Math.max(RADIUS, CAMP_FAR * Math.cos(off) + Math.sqrt(over)) : RADIUS;
+}
+
 /** 유골을 부순 뒤 처음 마당에 돌아오면 북문에서 현관으로 걸어온다. */
 export class YardCat {
   private model?: CatModel;
@@ -59,6 +67,8 @@ export class YardCat {
   private whirl = 1;
   /** 조종할 때 들어갈 수 없는 자리(sim 좌표) */
   barred?: (wx: number, wy: number) => boolean;
+  /** 드워프네가 마당 곁에 산다 */
+  camp = false;
 
   constructor(private readonly origin: THREE.Group) {}
 
@@ -138,7 +148,7 @@ export class YardCat {
       this.goal = Math.atan2(x + far * s, y + far * c);
     }
     // 멀리 나가 있었으면 울타리 곁으로 돌아온다
-    const left = turnTo(this.angle, this.goal), home = RADIUS - this.radius, walking = Math.abs(left) > .01 || Math.abs(home) > .1;
+    const left = turnTo(this.angle, this.goal), home = orbit(this.angle, this.camp) - this.radius, walking = Math.abs(left) > .01 || Math.abs(home) > .1;
     // 천천히 떠나고, 다 와서는 걸음을 늦춘다
     const room = Math.abs(left) * this.radius, fast = walking ? Math.min(SPEED + Math.max(0, room - 30) * .1, 1.1 + 1.5 * room) : 0;
     this.speed += (fast - this.speed) * (1 - Math.exp(-3.5 * dt));
@@ -169,7 +179,9 @@ export class YardCat {
     const s = Math.sin(aim), c = Math.cos(aim), was = this.spot;
     const dx = (s * this.ahead + c * this.side) * dt, dy = (c * this.ahead - s * this.side) * dt;
     // 막힌 자리는 곁으로 미끄러져 돌아간다
-    const way = [[dx, dy], [dx, 0], [0, dy]].find(([x, y]) => !this.barred?.(was.wx + x, was.wy + y)) ?? [0, 0];
+    const blocked = (x: number, y: number): boolean => !!this.barred?.(x, y) || this.camp && Math.hypot(x - CAMP.wx, y - CAMP.wy) < CAMP.r;
+    // 이미 막힌 자리에 서 있으면 걸어 나올 수 있게 둔다
+    const way = blocked(was.wx, was.wy) ? [dx, dy] : [[dx, dy], [dx, 0], [0, dy]].find(([x, y]) => !blocked(was.wx + x, was.wy + y)) ?? [0, 0];
     const x = was.wx + way[0], y = was.wy + way[1];
     this.angle = this.goal = Math.atan2(x, y);
     this.radius = Math.max(KEEP_OUT, Math.hypot(x, y));

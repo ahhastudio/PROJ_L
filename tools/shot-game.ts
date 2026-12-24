@@ -1784,6 +1784,10 @@ const gameCamp: Scenario = async (ctx) => {
     check(ctx, now.miner, '광부가 자리를 잡았다');
     console.log(`  골드 ${from} → ${now.gold}`);
     check(ctx, await visible(ctx, '.hud-slot-miner'), '광부 칸이 보인다');
+    // 남쪽 울타리 앞에서 드워프네를 본다
+    await page.evaluate('void Object.assign(window.__game, { x: -5, y: -10 })');
+    await page.evaluate(b => window.__game!.debugBearing(b), 215 * DEG);
+    await pass(4, .1); await shoot('camp');
     await page.evaluate(() => window.__game!.debugProgress({ raidPending: true }));
     for (let i = 0; i < 30 && (await state(page)).mode !== 'raid'; i++) await pass(.5);
     await pass(.5);
