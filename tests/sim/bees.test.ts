@@ -96,6 +96,13 @@ describe('벌을 떨어뜨리는 공격', () => {
     const bee: BeeSpot = { id: 0, wx: tree.x, wy: tree.y, h: 1150, resting: true, brace: 0 }, launch = towardBee(shot(), bee, 1.2);
     const crowd = corridorMonsters(3, 0, 0, launch.bearing, data, p).filter(m => m.d < 400);
     expect(crowd.length).toBeGreaterThan(5);
+    // 코앞에 선 단단한 몬스터는 여느 하늘 공격이라면 막아선다
+    const wall = crowd.find(m => !m.blocksRoad && m.type !== 'chest')!;
+    Object.assign(wall, { d: 5, x: 0, height: 6, hp: 1e12, maxHp: 1e12 });
+    crowd.sort((a, b) => a.d - b.d);
+    const other = new RunSim(data, stats, crowd.map(m => ({ ...m })), { ...launch, sky: { ...launch.sky!, bee: undefined } });
+    while (!other.finished) other.step(1 / 60);
+    expect(other.projectiles[0].d).toBeLessThan(100);
     const sim = new RunSim(data, stats, crowd, launch);
     while (!sim.finished) sim.step(1 / 60);
     expect(sim.result()).toMatchObject({ bee: 0, kills: 0 });

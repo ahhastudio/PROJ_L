@@ -22,4 +22,4 @@
 | --- | --- |
 | `cutscenes.html?scene=sky_four` | 4인 합동기를 하늘로 |
 | `cutscenes.html?scene=sky_solo` | 검사 혼자 하늘로 |
-| `cutscenes.html?scene=dragon_sky` | 하늘의 용을 공중에서 맞힌다 |
+| `cutscenes.html?scene=dragon_hunt` | 하늘의 용을 공중에서 맞힌다 |

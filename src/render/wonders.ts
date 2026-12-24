@@ -104,7 +104,6 @@ function mountain(peaks: readonly (readonly [number, number, number, number])[],
   });
 }
 
-/** 세계수: 뒤틀린 굵은 줄기, 사방으로 뻗은 뿌리, 단풍 구름, 둥근 엘프 집들의 불빛. */
 /** 환호하는 엘프들이 서는 자리: 집을 보는 데크와 양옆 전망대 */
 const ELVES: readonly (readonly [number, number, number])[] = [
   [-128, 97, 62], [-108, 97, 66], [-90, 97, 58], [92, 131, 58], [112, 131, 66], [132, 131, 60],
@@ -122,6 +121,7 @@ function elf(x: number, y: number, z: number, i: number): Geo[] {
   ];
 }
 
+/** 세계수: 뒤틀린 굵은 줄기, 사방으로 뻗은 뿌리, 단풍 구름, 둥근 엘프 집들의 불빛. */
 function worldTree(): Piece {
   const g = new THREE.Group();
   const bark = 0x8a5a38, barkDark = 0x6e4428;

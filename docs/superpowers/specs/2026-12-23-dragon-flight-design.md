@@ -50,7 +50,6 @@
 | 주소 | 내용 |
 | --- | --- |
 | `cutscenes.html?scene=dragon_hunt` | 날아오는 용을 4인 합동기로 잡는다 |
-| `cutscenes.html?scene=dragon_sky` | 위를 겨눠 하늘에서 용을 맞힌다 |
 | `cutscenes.html?scene=dragon_fire` | 끝내 놓친 용이 집을 태운다 |
 
 ## 모델

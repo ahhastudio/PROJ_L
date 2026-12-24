@@ -26,6 +26,8 @@ const HYSTERESIS = 0.5;
 const PROP_RADIUS_SHARE = 0.8;
 /** 이보다 낮은 소품(꽃밭·밭)은 몸을 가리지 않는다 */
 const MIN_OCCLUDER_HEIGHT = 0.9;
+/** 이보다 높은 소품은 상자 모서리까지를 몸으로 보아, 카메라가 기둥이나 줄기 앞에 서면 치운다. 낮고 넓은 텃밭은 눈앞을 덮지 않아 뺀다 */
+const REACH_HEIGHT = 1.3;
 const FENCE_SECTORS = 24;
 const FENCE_HEIGHT = 1.45;
 /** 울타리 한 단계마다 높아지는 비율과 상한, 무너지는 범위(라디안) */
@@ -319,7 +321,7 @@ export class Yard {
     const o = stage.origin.position;
     const cx = (box.min.x + box.max.x) / 2 - o.x, cz = (box.min.z + box.max.z) / 2 - o.z;
     const w = box.max.x - box.min.x, d = box.max.z - box.min.z;
-    this.addFader(obj, { x: cx, y: -cz, radius: Math.max(w, d) / 2 * PROP_RADIUS_SHARE, height: box.max.y - o.y, reach: Math.hypot(w, d) / 2 + .2 });
+    this.addFader(obj, { x: cx, y: -cz, radius: Math.max(w, d) / 2 * PROP_RADIUS_SHARE, height: box.max.y - o.y, reach: box.max.y - o.y > REACH_HEIGHT ? Math.hypot(w, d) / 2 + .2 : undefined });
   }
 
   private addFader(root: THREE.Object3D, occ: Occluder): void {

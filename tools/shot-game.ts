@@ -1474,6 +1474,19 @@ const gameBees: Scenario = async (ctx) => {
     check(ctx, after.gold - before.gold >= 1224, `골드 (${Math.round(after.gold - before.gold)})`);
     await shoot('5home');
   }
+  // 줄기를 곧장 겨눈 땅 공격은 막히지 않고 지나간다
+  if (want('through')) {
+    const nodes = await page.evaluate('Object.fromEntries(window.__game.data.nodes.map(n => [n.id, n.maxLevel]))') as Record<string, number>;
+    await open({ ...base, levels: nodes, autoFireOff: true });
+    await page.evaluate(() => { const g = window.__game!; g.debugMain('archer'); g.debugBearing(Math.atan2(2711, 1503 - 11.5)); g.debugPitch(0); });
+    await pass(1, .1);
+    await fire(1);
+    for (const at of [2100, 2700, 3080, 3500]) {
+      for (let i = 0; i < 400 && ((await state(page)).lead ?? 9e9) < at; i++) await pass(.05);
+      await shoot(`Athrough${at}`);
+    }
+    check(ctx, ((await state(page)).lead ?? 0) > 3400, '나무를 지나간다');
+  }
   if (want('miss')) {
     await open(base);
     await lead('Digit2');
@@ -1527,6 +1540,26 @@ const gameBees: Scenario = async (ctx) => {
     await home();
     await shoot('9home');
     check(ctx, await page.evaluate('window.__game.swarm.spots.length === 0') as boolean, '벌이 더 나오지 않는다');
+  }
+};
+
+// 거인의 뼈는 검사의 풀차지에만 고양이가 깬다. 다른 영웅이면 귀만 쫑긋한다
+const gameBonesDoze: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open, fire } = stepped(ctx, 'bones');
+  const nodes = await page.evaluate('Object.fromEntries(window.__game.data.nodes.map(n => [n.id, n.maxLevel]))') as Record<string, number>;
+  for (const main of ['archer', 'sword'] as const) {
+    await open({ levels: nodes, bestDistance: 9000, autoFireOff: true });
+    await page.evaluate(m => { window.__game!.debugMain(m); window.__game!.debugBearing(Math.atan2(-4300, 6100 - 11.5)); window.__game!.debugPitch(0); }, main);
+    await pass(1, .1);
+    await fire(1);
+    const hit = (): Promise<boolean> => page.evaluate('(() => { const r = window.__game.run; return !r || !!r.dozing && r.sim.finished || r.catT !== undefined; })()');
+    for (let i = 0; i < 400 && !await hit(); i++) await pass(.1);
+    for (const at of ['1', '2', '3']) { await pass(.45); await shoot(`${main}${at}`); }
+    for (let i = 0; i < 40 && (await state(page)).mode === 'run'; i++) await pass(.5);
+    const woke = await page.evaluate('!!window.__game.progress.giantCat');
+    check(ctx, woke === (main === 'sword'), `${main}: 고양이가 ${woke ? '깼다' : '잔다'}`);
+    await pass(1);
+    await shoot(`${main}4home`);
   }
 };
 
@@ -2235,4 +2268,5 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-cat-run': guard(gameCatRun),
   'game-bees': guard(gameBees),
   'game-dragon-aim': guard(gameDragonAim),
+  'game-bones-doze': guard(gameBonesDoze),
 };
