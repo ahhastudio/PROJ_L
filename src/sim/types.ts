@@ -412,7 +412,7 @@ export type SimEvent =
   | { type: 'sanctuary'; reach: number }
   | { type: 'hit'; projId: number; monsterId: number; damage: number; critical?: boolean }
   | { type: 'explode'; projId: number; d: number; x: number; radius: number; /** 합동기가 나아가며 낸 터짐 */ pulse?: true }
-  | { type: 'kill'; monsterId: number; gold: number; by: Attacker | 'defense' }
+  | { type: 'kill'; monsterId: number; gold: number; by: Attacker | 'defense' | 'cat' }
   /** 드워프 굴에서 보석이 튀어나왔다 */
   | { type: 'gems'; monsterId: number; gold: number }
   | { type: 'projEnd'; projId: number; d: number; x: number; reason?: ProjEndReason }
@@ -433,10 +433,12 @@ export interface Launch {
   sky?: { slope: number; end: number; /** 날아오는 용을 쫓는다 */ prey?: true };
   /** 거인의 고양이가 쫓아간다 */
   cat?: true;
+  /** 기술 대신 집고양이가 달린다 */
+  dash?: import('./cat-dash').CatDash;
 }
 /** t: 깨어난 뒤 흐른 초, hp: 남은 체력의 몫 0..1 */
 export interface DragonFlight { t: number; hp: number }
-export interface RunResult { /** 거인의 고양이가 쫓아간 판 */ chased?: true; /** 이번 판에 깎은 용의 체력(전체의 몫) */ dragonLoss?: number; distance: number; /** 쏜 방위(라디안) */ bearing?: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; /** 그중 일반 몬스터가 아닌 대상의 골드 */ specialGold?: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 인간 성의 결계가 막아 낸 까닭 */ ward?: WardHold; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
+export interface RunResult { /** 집고양이가 달린 판: 기록·구역·이벤트에 넣지 않고 골드만 번다 */ dash?: true; /** 거인의 고양이가 쫓아간 판 */ chased?: true; /** 이번 판에 깎은 용의 체력(전체의 몫) */ dragonLoss?: number; distance: number; /** 쏜 방위(라디안) */ bearing?: number; /** 왕국 쪽으로 쏜 판 */ peaceful?: boolean; kills: number; gold: number; /** 그중 일반 몬스터가 아닌 대상의 골드 */ specialGold?: number; sealBlocked?: boolean; demonLordKilled: boolean; landmarksKilled: string[]; /** 인간 성을 맞혔다 / 무너뜨렸다 */ castle?: 'hit' | 'fallen'; /** 인간 성의 결계가 막아 낸 까닭 */ ward?: WardHold; /** 볼거리를 맞혔다 / 쓰러뜨렸다 */ wonders?: Partial<Record<WonderId, 'hit' | 'fallen'>>; }
 export interface Progress {
   cat?: import('./cat-skins').CatHome;
   /** 깨어나 마당에 와 있는 거인의 고양이(자고 있거나 선물을 주고 갔으면 없음) */

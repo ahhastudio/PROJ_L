@@ -840,5 +840,8 @@
   "RAID INCOMING!": "O ATAQUE CHEGOU!",
   "CLEANING UP": "ARRUMANDO",
   "Next raid": "Próximo ataque",
-  "A giant cat followed you home! Full-charge shots make it chase.": "Um gato gigante seguiu você até em casa! Ele persegue tiros com carga total."
+  "A giant cat followed you home! Full-charge shots make it chase.": "Um gato gigante seguiu você até em casa! Ele persegue tiros com carga total.",
+  "Cat": "Gato",
+  "Your cat is ready! Hold to wiggle, release to run.": "Seu gato está pronto! Segure para rebolar, solte para correr.",
+  "Your cat will not go near that. Leave it to the heroes!": "Seu gato não chega perto disso. Deixe com os heróis!"
 }

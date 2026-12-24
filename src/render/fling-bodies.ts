@@ -18,6 +18,7 @@ const LENS_NEAR = 3, LENS_FAR = 8;
 export const FLING_COLORS: Record<FlingKind, FxColors> = {
   slice: ICE, shock: VOLT, char: BLAZE,
   swept: { hot: 0xffffff, warm: 0xffe07a, deep: 0xff7a3a, ink: 0x3a1450 },
+  paw: { hot: 0xffffff, warm: 0xfff0c4, deep: 0xf0b56a, ink: 0x4a2a30 },
 };
 
 const VERT_PARS = /* glsl */ `
@@ -41,7 +42,7 @@ const POSED = /* glsl */ `
   }
 `;
 const FRAG_PARS = /* glsl */ `
-uniform vec3 uFlingC[16];
+uniform vec3 uFlingC[20];
 varying vec4 vLook, vCut;
 varying vec3 vBody;
 float flingHash(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -86,7 +87,7 @@ const FRAG_LOOK = /* glsl */ `
     float crack = (1. - smoothstep(.0, .06, abs(n - .5))) * (1. - line), glow = crack * (.55 + .45 * sin(t * 30. + seed + fine * 6.)) * smoothstep(.0, .4, left);
     vec3 coal = mix(vec3(.05, .035, .045), vec3(.36, .27, .27), smoothstep(.05, .75, lum)); coal = mix(coal, deep, rim * .6 * left); coal = mix(coal, vec3(1., .95, .85), line);
     col = mix(col, mix(coal, mix(deep, hot, crack * .7), glow), burnt);
-  } else {
+  } else if (kind == 3) {
     // 휩쓸림: 기술의 빛을 등진 그림자
     float shade = smoothstep(.0, .1, t);
     col = mix(col, mix(ink * (.4 + lum), warm, max(rim, step(.42, lum) * .55)), shade * .9);
@@ -170,7 +171,7 @@ function makeStreaks(): { mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.
     col = cool < .34 ? hot : cool < .52 ? warm : cool < .7 ? deep : mix(vec3(.13, .1, .12), vec3(.42, .37, .41), step(.45, n + .25 * (1. - e)));
     a = 1.;
   }
-  gl_FragColor = vec4(col, a * min(1., vOn * 1.6));`, 'varying float vKind, vSeed;\nuniform vec3 uFlingC[16];', `attribute vec4 aStyle; ${Array.from({ length: MARKS }, (_, i) => `attribute vec3 aM${i};`).join(' ')}`);
+  gl_FragColor = vec4(col, a * min(1., vOn * 1.6));`, 'varying float vKind, vSeed;\nuniform vec3 uFlingC[20];', `attribute vec4 aStyle; ${Array.from({ length: MARKS }, (_, i) => `attribute vec3 aM${i};`).join(' ')}`);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'fling-streaks';
   mesh.frustumCulled = false;
@@ -343,13 +344,14 @@ export class FlingBodies {
       // 맞는 순간: 때린 쪽으로 납작하게 눌린 채 떤다
       const press = frozen ? .34 : .34 * Math.max(0, 1 - (f.t - f.freeze) / .07) - .2 * Math.exp(-(f.t - f.freeze) * 7);
       this.turn.setFromAxisAngle(this.axis.set(f.ax, f.ay, f.az), f.pass ? passTurn(f) : f.angle).multiply(this.face.setFromAxisAngle(FlingBodies.UP, -f.yaw));
-      const y = 1 - press - .42 * f.squash, w = 1 / Math.sqrt(Math.max(.3, y));
+      const y = f.kind === 'paw' ? .2 : 1 - press - .42 * f.squash, w = 1 / Math.sqrt(Math.max(.3, y));
       this.scl.set(size * w, size * y, size * w);
       if (frozen) { const a = f.seed * 60 + f.t * 190, r = .07 * f.height; this.pos.x += Math.sin(a) * r; this.pos.y += Math.sin(a * 1.7) * r * .6; this.pos.z += Math.cos(a) * r; }
       // 몸 가운데를 축으로 돈다(모델의 원점은 발밑)
       const mid = this.axis.set(0, -f.height * .5 * this.scl.y, 0).applyQuaternion(this.turn);
       l.mesh.setMatrixAt(i, this.m4.compose(mid.add(this.pos), this.turn, this.scl));
-      const left = Math.min(1, (f.life - f.t) / (f.life * .36));
+      // 밟힌 몸은 부서져 흩어지지 않고 작아지며 사라진다
+      const left = f.kind === 'paw' ? 1 : Math.min(1, (f.life - f.t) / (f.life * .36));
       l.look.setXYZW(i, FLING_KINDS.indexOf(f.kind), f.t, left, f.zeal);
       // 얼어붙은 몸은 굳은 채 돌고, 나머지는 팔다리를 허우적거린다
       const stiff = f.kind === 'slice' ? .75 * f.zeal : 0, flail = .5 - .5 * Math.cos((f.t + f.seed) * (f.heavy ? 9 : 17));

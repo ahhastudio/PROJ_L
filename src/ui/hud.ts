@@ -9,6 +9,7 @@ import { journalIcons } from './journal-icons';
 import { skillEmblem } from './skill-icons';
 import type { RelicCue, RelicDef, UnionSpec } from '../sim/types';
 import { drawSeals } from './seals';
+import { CAT_IDS, type CatSkin } from '../sim/cat-skins';
 import './portrait.css';
 import { CLASS_ORDER, type ClassId, type SectorDef } from '../sim/types';
 import type { Fog } from '../sim/fog';
@@ -116,7 +117,9 @@ export interface HudView {
   /** 합동 쿨타임이 도는 동료: 남은 비율 0..1과 초 */
   cooldowns: Partial<Record<ClassId, { left: number; seconds: number }>>;
   /** 영웅마다 최근 30초 동안 번 초당 골드. 초상화 위에 보인다. */
-  goldRate?: Partial<Record<ClassId, number>>;
+  goldRate?: Partial<Record<ClassId | 'cat', number>>;
+  /** 함께 사는 고양이(이사 오기 전과 습격 중에는 없음). picked: 다음 발사는 고양이가 달린다 */
+  cat?: { picked: boolean; skin: CatSkin };
   /** 성직자의 축복을 받은 영웅과 남은 초. 초상화에 빛 테두리와 초가 보인다. */
   blessed?: Partial<Record<ClassId, number>>;
   blessingColor?: string;
@@ -250,6 +253,7 @@ export class Hud {
   private readonly powerText: HTMLElement;
   private readonly chargeFill: HTMLElement;
   private readonly power: HTMLElement;
+  private readonly catSlot: { box: HTMLElement; rate: HTMLElement; text: HTMLElement };
   private readonly slots: Record<ClassId, { box: HTMLElement; sub: HTMLElement; rate: HTMLElement; rateText: HTMLElement; bless: HTMLElement }>;
   private readonly toastEl: HTMLElement;
   private readonly alertEl: HTMLElement;
@@ -397,6 +401,22 @@ export class Hud {
       box.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onSlot?.(i); });
     });
     this.slots = slots;
+    // 영웅과 한 칸 띄운 식구 자리: 이벤트로 함께 살게 된 고양이
+    const cat = el('div', 'hud-slot hud-slot-cat hud-off', row);
+    cat.setAttribute('role', 'button');
+    cat.tabIndex = 0;
+    bindAria(cat, 'Cat');
+    el('span', 'hud-slot-icon', cat);
+    const purse = el('span', 'hud-slot-rate', cat);
+    el('i', 'hud-coin', purse);
+    el('span', 'hud-slot-key', cat).textContent = String(CLASS_ORDER.length + 1);
+    cat.addEventListener('pointerdown', e => { e.preventDefault(); cfg.onSlot?.(CLASS_ORDER.length); });
+    cat.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.repeat) return;
+      e.preventDefault();
+      cfg.onSlot?.(CLASS_ORDER.length);
+    });
+    this.catSlot = { box: cat, rate: purse, text: el('b', '', purse) };
     for (const id of [...CLASS_ORDER, 'pillow', 'clock'] as const) {
       const tower = id === 'pillow' || id === 'clock';
       const box = tower ? el('div', 'raid-tower hud-off', row) : slots[id].box;
@@ -594,6 +614,16 @@ export class Hud {
     this.bottom.classList.toggle('squad', v.joined.length === (v.main ? 3 : 4));
     this.chargeFill.style.width = `${(c * 100).toFixed(1)}%`;
     this.chargeFill.classList.toggle('full', c >= 1);
+    const { box: cat, rate: purse, text: purseText } = this.catSlot;
+    setShown(cat, !!v.cat);
+    if (v.cat) {
+      const rate = v.goldRate?.cat ?? 0;
+      cat.classList.toggle('main', v.cat.picked);
+      if (cat.getAttribute('aria-pressed') !== String(v.cat.picked)) cat.setAttribute('aria-pressed', String(v.cat.picked));
+      cat.style.setProperty('--coat', CAT_IDS.indexOf(v.cat.skin) * 100 / (CAT_IDS.length - 1) + '%');
+      setShown(purse, rate > 0);
+      if (rate > 0) setText(purseText, tr('{0}/s', rate < 10 ? rate.toFixed(1) : formatNumber(rate)));
+    }
     for (const cls of CLASS_ORDER) {
       const s = this.slots[cls];
       const state = !v.unlocked.includes(cls) ? 'locked' : v.cleaning.includes(cls) ? 'cleaning' : 'active';
@@ -610,7 +640,7 @@ export class Hud {
         const done = 1 - v.cleanupRemaining / Math.max(1, v.cleanupDuration ?? v.cleanupRemaining);
         s.box.style.setProperty('--tidy', Math.round(Math.max(0, done) * 100) + '%');
       }
-      s.box.classList.toggle('main', cls === v.main);
+      s.box.classList.toggle('main', cls === v.main && !v.cat?.picked);
       s.box.classList.toggle('fresh', cls !== v.main && (v.fresh?.includes(cls) ?? false));
       const cool = state === 'active' ? v.cooldowns[cls] : undefined;
       const joined = state === 'active' && v.joined.includes(cls);

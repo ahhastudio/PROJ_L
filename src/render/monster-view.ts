@@ -47,6 +47,8 @@ const STAYS: ReadonlySet<string> = new Set(['demonLord', 'portal', 'chest']);
 const FLING_RANGE = 150;
 /** 합동기에 휩쓸려 함께 보이는 몸의 수 */
 const SWEPT_MAX = 22;
+/** 고양이가 밟아 납작해진 몸은 고양이를 가리지 않을 만큼만 보인다 */
+const PAW_MAX = 14;
 /** 맞고 버틴 몸이 번쩍이는 시간과 밀려났다 돌아오는 시간(초) */
 const FLASH_SECONDS = .07, STAGGER_SECONDS = .5;
 /** 한꺼번에 기억하는 바람(기술)과 폭발의 수 */
@@ -228,7 +230,7 @@ export class MonsterView implements MonsterLookup {
   }
 
   /** 그 몬스터를 때린 기술: 같은 직업의 바람 중 가장 가까이 지나간 것. */
-  private windOf(cls: ShotClass | 'defense', m: Monster): { wind: Wind; lateral: number } | null {
+  private windOf(cls: ShotClass | 'defense' | 'cat', m: Monster): { wind: Wind; lateral: number } | null {
     let best: { wind: Wind; lateral: number } | null = null, near = 60;
     for (const w of this.winds) {
       if (w.cls !== cls) continue;
@@ -245,20 +247,20 @@ export class MonsterView implements MonsterLookup {
   }
 
   /** 쓰러진 몬스터의 몸을 날린다. 화면 밖이거나 이미 너무 많으면 날리지 않는다. */
-  private fling(by: ShotClass | 'defense', m: Monster, type: string, x: number, y: number, h: number, yaw: number, heavy: boolean): boolean {
+  private fling(by: ShotClass | 'defense' | 'cat', m: Monster, type: string, x: number, y: number, h: number, yaw: number, heavy: boolean): boolean {
     if (!heavy && !this.frustum.visible(x, y, m.height, m.radius)) return false;
-    const kind = flingKind(by), hit = this.windOf(by, m), zeal = by === 'defense' ? 1 : this.zeal(by);
+    const kind = flingKind(by), hit = this.windOf(by, m), zeal = by === 'defense' || by === 'cat' ? 1 : this.zeal(by);
     const blast = by === 'mage' || by === 'defense' ? this.blasts.find(b => b.t < .1 && Math.hypot(x - b.x, y - b.y) <= b.radius * 1.4 + m.radius) : undefined;
     // 몇은 카메라 곁을 스치며 날아간다: 얼굴이 보일 만큼 커졌다가 화면 밖으로 사라진다
     // 합동기에서는 신수와 기술이 주인공이다: 휩쓸리는 몸은 몇만 보인다
-    if (kind === 'swept' && !heavy && this.flung.count >= SWEPT_MAX) return false;
+    if ((kind === 'swept' || kind === 'paw') && !heavy && this.flung.count >= (kind === 'paw' ? PAW_MAX : SWEPT_MAX)) return false;
     const near = this.riding && this.flung.ahead(x, y);
     if (this.riding && !heavy && !near) return false;
     const side = near ? this.flung.passSide(x, y) : null;
-    const pass = side !== null && kind !== 'swept' && (heavy || this.mayPass(zeal));
+    const pass = side !== null && kind !== 'swept' && kind !== 'paw' && (heavy || this.mayPass(zeal));
     if (pass) this.passSide = side || (this.passSide > 0 ? -1 : 1);
     return this.flung.add(launchFling({
-      pass: pass ? this.passSide : undefined, lift: this.flung.lift(x, y, this.riding),
+      pass: pass ? this.passSide : undefined, lift: kind === 'paw' ? 1 : this.flung.lift(x, y, this.riding),
       kind, type, x, y, h, height: m.height, yaw, zeal, heavy, riding: this.riding,
       bearing: hit?.wind.bearing ?? Math.atan2(m.wx, m.wy), lateral: hit?.lateral ?? 0,
       away: blast && Math.hypot(x - blast.x, y - blast.y) > .4 ? Math.atan2(x - blast.x, y - blast.y) : undefined,

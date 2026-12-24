@@ -294,13 +294,14 @@ describe('Input: 키보드', () => {
     expect(input.poll(0.016)).toMatchObject({ openTree: false });
   });
 
-  it('숫자키 1~4는 직업 칸(0~3)을 누른 순서대로 한 번씩, 키 반복은 세지 않는다', () => {
+  it('숫자키 1~5는 직업 칸(0~3)과 고양이(4)를 누른 순서대로 한 번씩, 키 반복은 세지 않는다', () => {
     const { win, input } = setup();
     win.dispatchEvent(key('keydown', 'Digit1'));
     win.dispatchEvent(key('keydown', 'Digit4'));
     win.dispatchEvent(key('keydown', 'Digit4', true));
     win.dispatchEvent(key('keydown', 'Digit5'));
-    expect(input.poll(0.016).slots).toEqual([0, 3]);
+    win.dispatchEvent(key('keydown', 'Digit6'));
+    expect(input.poll(0.016).slots).toEqual([0, 3, 4]);
     expect(input.poll(0.016).slots).toEqual([]);
   });
 

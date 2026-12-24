@@ -339,3 +339,7 @@ body .tree-buy:disabled { color: #423122; }
 .tree-card-rows dt.up { font-weight: 850; }
 .tree-card-next { color: #1f8a4c; }
 body .hud-slot.blessed { box-shadow: 0 0 0 3px var(--blessing, #ffd65a), 0 0 0 6px var(--ink), 0 0 16px 6px color-mix(in srgb, var(--blessing, #ffd65a) 60%, transparent); }
+
+/* 이벤트로 함께 살게 된 식구: 영웅과 띄우고 조금 작게 */
+body .hud-slot-cat { --c:#ffb45e; margin-left:14px; scale:.88; transform-origin:50% 100%; }
+body .hud-slot-cat .hud-slot-icon { background:#fff3de url('./title/cats.webp') var(--coat,0%) 50%/1000% auto no-repeat; }
