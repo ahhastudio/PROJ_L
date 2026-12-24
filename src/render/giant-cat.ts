@@ -162,7 +162,9 @@ export class GiantCat {
   private go(mode: Mode): void { this.mode = mode; this.age = 0; this.roll = this.lean = this.stretch = 0; }
   private place(bearing: number, r: number, x = 0, y = 0): THREE.Vector3 { return new THREE.Vector3(x + Math.sin(bearing) * r, 0, -(y + Math.cos(bearing) * r)); }
 
-  gone(): void { this.go('gone'); this.sword.visible = false; }
+  private wear(skin: CatSkin): void { if (this.skin !== skin) { this.skin = skin; this.model?.setSkin(skin); } }
+
+  gone(): void { this.wear('ginger'); this.go('gone'); this.sword.visible = false; }
 
   /** 뼈 사이에서 잔다. */
   sleep(): void {
@@ -243,8 +245,7 @@ export class GiantCat {
   /** 가득 모은 공격이 나갔다: 앉은 자리에서 노려보다 지나가면 뛰쳐나간다. home: 이 자리의 집고양이가 커지며 나간다 */
   launch(l: Lead, home?: { wx: number; wy: number; size: number; skin: CatSkin }): void {
     if (this.giving || (this.mode === 'gone' && !home)) return;
-    this.skin = home?.skin ?? 'ginger';
-    this.model?.setSkin(this.skin);
+    this.wear(home?.skin ?? 'ginger');
     if (home) this.at.set(home.wx, 0, -home.wy);
     else if (this.mode !== 'waiting' && this.mode !== 'hopping') { this.at.copy(this.place(l.bearing + ASIDE, WAIT, l.ox, l.oy)); }
     this.at.y = 0;
