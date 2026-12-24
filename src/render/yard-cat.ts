@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { CatModel, type CatPose } from './cat-model';
+import { CatModel, type CatEyes, type CatPose } from './cat-model';
 import type { CatSkin } from '../sim/cat-skins';
 import type { Progress } from '../sim/types';
 
@@ -18,11 +18,15 @@ export async function loadCat(): Promise<CatModel> {
 }
 
 /** 집만 한 고양이라 울타리(14m) 바로 밖에 산다. 안쪽에서는 카메라를 가린다. */
-const SCALE = 2, RADIUS = 34, SPEED = SCALE * 1.68 * 1.65, HURRY = 1.5;
-/** 조종할 때: 걷는 빠르기(m/s), 마당과 집에 부딪히지 않는 거리(m). 집에 돌아올 때 걸어 들어오기 시작하는 거리(m) */
-const PACE = 16, KEEP_OUT = 21, BACK_FROM = 75;
+const SCALE = 2, RADIUS = 34, SPEED = 7.2;
+/** 몸을 돌리는 빠르기(라디안/초) */
+const TURN = 6;
+/** 조종할 때: 어슬렁 걷는 빠르기와 계속 걸으면 붙는 총총걸음 빠르기(m/s), 마당과 집에 부딪히지 않는 거리(m). 집에 돌아올 때 걸어 들어오기 시작하는 거리(m) */
+const AMBLE = 9, PACE = 16, KEEP_OUT = 21, BACK_FROM = 75;
 const START = -.29, ENTRY = 4.4, STOP = 7, ASIDE = .43;
 export const turnTo = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+/** 멈춰 서서 두리번거리다 앉기까지(초): 조종할 때, 혼자 걸어온 뒤 */
+const STAND = 2.2, PAUSE = .5;
 const STILL = { x: 0, y: 0 };
 const rest: CatPose[] = ['sit', 'loaf', 'crouch', 'sit', 'curl', 'loaf'];
 
@@ -34,17 +38,25 @@ export class YardCat {
   private retry = 0;
   private arrival = 0;
   private elapsed = 0;
-  /** 앉은 방위와 걸어갈 방위, 걸은 걸음 */
+  /** 앉은 방위와 걸어갈 방위 */
   private angle = START;
   private goal = START;
-  private stride = 0;
   /** 씰룩이는 시계. 모을수록 빨리 간다 */
   private wag = 0;
-  /** 집에서 떨어진 거리, 조종해서 걷는 속도(오른쪽, 앞. m/s), 발을 옮기는 남은 시간 */
+  /** 집에서 떨어진 거리, 조종해서 걷는 속도(오른쪽, 앞. m/s), 멈춰 선 지 지난 시간(초) */
   private radius = RADIUS;
   private side = 0;
   private ahead = 0;
-  private stepping = 0;
+  private standing = 9;
+  /** 쉬지 않고 걸은 시간(초), 혼자 걷는 빠르기(m/s) */
+  private going = 0;
+  private speed = 0;
+  /** 직전 프레임의 자리와 몸 방향. 발은 몸이 실제로 움직인 만큼만 디딘다 */
+  private readonly last = new THREE.Vector3();
+  private facing = 0;
+  /** 조종할 때 보는 방위. 막 골랐으면 없다. 돌고 있는 쪽 */
+  private heading?: number;
+  private whirl = 1;
   /** 조종할 때 들어갈 수 없는 자리(sim 좌표) */
   barred?: (wx: number, wy: number) => boolean;
 
@@ -52,7 +64,8 @@ export class YardCat {
 
   reset(): void {
     if (this.model) this.model.group.visible = false;
-    this.elapsed = this.arrival = this.retry = this.stride = 0;
+    this.elapsed = this.arrival = this.retry = this.speed = 0;
+    this.standing = 9;
     this.angle = this.goal = START;
     this.radius = RADIUS;
     this.side = this.ahead = 0;
@@ -76,6 +89,8 @@ export class YardCat {
     this.angle = this.goal = Math.atan2(wx, wy);
     this.radius = Math.hypot(wx, wy);
     this.side = this.ahead = 0;
+    this.standing = 9;
+    this.model?.ease();
   }
   /** 집으로 돌아온다: 멀리 있었으면 집이 보이는 데서부터 걸어 들어온다. */
   comeHome(): void { this.radius = Math.min(this.radius, BACK_FROM); }
@@ -108,12 +123,13 @@ export class YardCat {
       const x = RADIUS * Math.sin(START), z = -RADIUS * Math.cos(START);
       cat.group.position.set(x, .06, z - (1 - u) * ENTRY * SPEED);
       cat.group.rotation.y = 0;
-      cat.pose(u < 1 ? 'walk' : 'sit', this.arrival, u < 1 ? 'play' : 'glad');
+      this.stroll(cat, dt, u < 1, this.arrival, 'sit', 'glad');
       return this.arrival >= ENTRY + 1;
     }
     this.elapsed += dt;
     if (ready !== undefined) { this.led(cat, dt, aim, ready, move); return false; }
     this.side = this.ahead = 0;
+    this.heading = undefined;
     // 겨누는 쪽을 가리지 않게 화면 한쪽에 비켜 앉고, 돌아서면 울타리를 따라 걸어온다
     const off = turnTo(aim, Math.atan2(this.radius * Math.sin(this.angle) - x, this.radius * Math.cos(this.angle) - y));
     if (Math.abs(off) < .3 || Math.abs(off) > .6) {
@@ -123,24 +139,33 @@ export class YardCat {
     }
     // 멀리 나가 있었으면 울타리 곁으로 돌아온다
     const left = turnTo(this.angle, this.goal), home = RADIUS - this.radius, walking = Math.abs(left) > .01 || Math.abs(home) > .1;
-    const step = Math.sign(left) * Math.min(Math.abs(left), SPEED * HURRY / this.radius * dt), inward = Math.sign(home) * Math.min(Math.abs(home), PACE * dt);
+    // 천천히 떠나고, 다 와서는 걸음을 늦춘다
+    const room = Math.abs(left) * this.radius, fast = walking ? Math.min(SPEED + Math.max(0, room - 30) * .1, 1.1 + 1.5 * room) : 0;
+    this.speed += (fast - this.speed) * (1 - Math.exp(-3.5 * dt));
+    const step = Math.sign(left) * Math.min(Math.abs(left), this.speed / this.radius * dt), inward = Math.sign(home) * Math.min(Math.abs(home), PACE * dt);
     const heading = this.angle + Math.atan2(step * this.radius, inward);
     this.angle += step;
     this.radius += inward;
-    this.stride += Math.hypot(step * this.radius, inward) / (1.68 * SCALE);
     this.place(cat);
     cat.wiggle = 1;
     // 걸을 때는 가는 쪽을, 쉴 때는 집을 본다
     this.face(cat, walking ? Math.PI - heading : -this.angle, 7, dt);
-    cat.pose(walking ? 'walk' : rest[Math.floor(this.elapsed / STOP) % rest.length], this.elapsed, undefined, this.stride);
+    this.stroll(cat, dt, walking, this.elapsed, rest[Math.floor(this.elapsed / STOP) % rest.length], undefined, PAUSE);
     return false;
   }
 
-  /** 조종하는 중: 영웅처럼 겨눈 쪽을 보고 서서 앞뒤와 옆으로 걷는다. 맵 어디든 가고, 마당은 울타리를 끼고 돈다. */
+  /** 조종하는 중: 누른 쪽으로 몸을 돌려 걷는다. 뒤로 가면 돌아서서 카메라 쪽으로 걸어온다. 맵 어디든 가고, 마당은 울타리를 끼고 돈다. */
   private led(cat: CatModel, dt: number, aim: number, ready: number, move: { x: number; y: number }): void {
-    const k = ready ? 1 : 1 - Math.exp(-9 * dt), size = Math.max(1, Math.hypot(move.x, move.y));
-    this.side += ((ready ? 0 : move.x / size * PACE) - this.side) * k;
-    this.ahead += ((ready ? 0 : move.y / size * PACE) - this.ahead) * k;
+    const k = ready ? 1 : 1 - Math.exp(-6 * dt), size = Math.max(1, Math.hypot(move.x, move.y)), pushed = !ready && !!(move.x || move.y);
+    // 고르거나 쏠 준비를 하면 겨눈 쪽을, 걸으면 가는 쪽을 본다. 멈추면 보던 쪽을 그대로 본다
+    if (ready || this.heading === undefined) this.heading = aim;
+    else if (pushed) this.heading = aim + Math.atan2(move.x, move.y);
+    const yaw = Math.PI - this.heading;
+    // 처음에는 어슬렁거리고, 계속 걸으면 총총 빨라진다. 돌아서는 동안에는 걸음을 늦춘다
+    this.going = pushed ? this.going + dt : 0;
+    const pace = THREE.MathUtils.lerp(AMBLE, PACE, THREE.MathUtils.smoothstep(this.going, 1.1, 2.3)) * Math.max(.15, Math.cos(turnTo(cat.group.rotation.y, yaw)));
+    this.side += ((pushed ? move.x / size * pace : 0) - this.side) * k;
+    this.ahead += ((pushed ? move.y / size * pace : 0) - this.ahead) * k;
     const s = Math.sin(aim), c = Math.cos(aim), was = this.spot;
     const dx = (s * this.ahead + c * this.side) * dt, dy = (c * this.ahead - s * this.side) * dt;
     // 막힌 자리는 곁으로 미끄러져 돌아간다
@@ -153,22 +178,42 @@ export class YardCat {
       // 나갈 쪽을 노려보며 웅크리고, 모을수록 더 크고 빠르게 씰룩인다
       this.wag += dt * (.8 + .75 * ready);
       cat.wiggle = .65 + .85 * ready;
-      this.face(cat, Math.PI - aim, 15, dt);
-      cat.pose('crouch', this.wag, 'play');
+      this.face(cat, yaw, 15, dt);
+      this.standing = 9;
+      if (cat.shift(dt, 'crouch', .06)) cat.pose('crouch', this.wag, 'play');
+      this.track(cat);
       return;
     }
     cat.wiggle = 1;
-    const now = this.spot, moved = Math.hypot(now.wx - was.wx, now.wy - was.wy), back = this.ahead < -.1 * PACE;
-    // 옆으로 걸으면 몸을 그쪽으로 틀고, 제자리에서 돌 때도 발을 옮긴다
-    const yaw = Math.PI - aim - (back ? -1 : 1) * .8 * this.side / PACE;
-    const walking = moved > .06 * PACE * dt, turning = Math.abs(turnTo(cat.group.rotation.y, yaw)) > .08;
-    this.stepping = walking || turning ? .2 : Math.max(0, this.stepping - dt);
-    if (this.stepping) this.stride += walking ? (back ? -1 : 1) * Math.min(3.8 * dt, moved / (1.68 * SCALE)) : dt * 1.5;
-    this.face(cat, yaw, 12, dt);
-    cat.pose(this.stepping ? 'walk' : 'sit', this.elapsed, 'play', this.stride - Math.floor(this.stride));
+    const now = this.spot, moved = Math.hypot(now.wx - was.wx, now.wy - was.wy);
+    this.turn(cat, yaw, dt);
+    // 제자리에서 돌 때도 발을 옮긴다
+    const walking = moved > .06 * AMBLE * dt || Math.abs(turnTo(cat.group.rotation.y, yaw)) > .08;
+    this.stroll(cat, dt, walking, this.elapsed, 'sit', 'play', STAND);
   }
 
+  /** 걷는 중이면 몸이 움직인 만큼 발을 디디고, 멈추면 발을 모아 잠깐 서 있다가 rest로 쉰다. */
+  private stroll(cat: CatModel, dt: number, walking: boolean, t: number, rest: CatPose, eyes?: CatEyes, stand = 0): void {
+    this.standing = walking ? 0 : this.standing + dt;
+    if (this.standing > stand && !(cat.current === 'walk' && cat.gait.moving)) {
+      if (cat.shift(dt, rest)) { cat.pose(rest, t, eyes); this.track(cat); return; }
+    } else if (!cat.shift(dt, 'walk', .07)) { cat.pose(cat.current, t); this.track(cat); return; }
+    const at = cat.group.position, turn = cat.group.rotation.y, dx = at.x - this.last.x, dz = at.z - this.last.z, far = Math.hypot(dx, dz);
+    // 멀리 옮겨 놓은 것은 걸음이 아니다
+    const jumped = dt <= 0 || far > 3 + 40 * dt, k = jumped ? 0 : 1 / (dt * SCALE), s = Math.sin(turn), c = Math.cos(turn);
+    cat.walk(dt, { side: (dx * c - dz * s) * k, ahead: (dx * s + dz * c) * k, spin: jumped ? 0 : turnTo(this.facing, turn) / dt }, t);
+    this.track(cat);
+  }
+  private track(cat: CatModel): void { this.last.copy(cat.group.position); this.facing = cat.group.rotation.y; }
+
   private place(cat: CatModel): void { cat.group.position.set(this.radius * Math.sin(this.angle), .06, -this.radius * Math.cos(this.angle)); }
+  /** 무거운 몸을 돌린다. 똑바로 뒤돌 때 마우스가 떨려도 돌던 쪽으로 계속 돈다 */
+  private turn(cat: CatModel, yaw: number, dt: number): void {
+    let left = turnTo(cat.group.rotation.y, yaw);
+    if (Math.abs(left) > 2.7 && left * this.whirl < 0) left += 2 * Math.PI * this.whirl;
+    if (Math.abs(left) > .05) this.whirl = Math.sign(left);
+    cat.group.rotation.y += Math.sign(left) * Math.min(Math.abs(left) * (1 - Math.exp(-8 * dt)), TURN * dt);
+  }
   private face(cat: CatModel, yaw: number, rate: number, dt: number): void {
     cat.group.rotation.y += turnTo(cat.group.rotation.y, yaw) * (1 - Math.exp(-rate * dt));
   }
