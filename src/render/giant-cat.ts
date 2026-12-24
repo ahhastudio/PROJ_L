@@ -12,15 +12,19 @@ const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const BONES = WONDERS.find(w => w.id === 'bones')!;
 /** 몸 크기. 뼈 사이에서도 집 근처에서도 같다 */
 const SIZE = 20;
-/** 검을 물고 뛰어오는 한 번의 시간(초)과 높이(m) */
-const HOP = .44, HIGH = 38;
+/** 검을 물고 깡총 뛰는 한 번의 시간(초), 높이(m), 거리(m)와 뛰는 횟수. 그다음은 걸어온다 */
+const HOP = .5, HIGH = 38, HOP_FAR = 110, HOPS = 4;
+/** 걸어오는 빠르기(모형 단위/초). 조종할 때의 어슬렁걸음(4.5)보다 조금 잰 걸음이다 */
+const WALK = 5.4;
+/** 다 와서 발을 모으고 서 있는 시간(초) */
+const STAND = .35;
 /** 검을 내려놓는 거리(m), 뛰어오기 시작하는 거리(m) */
 const GIFT_AT = 235, FROM = 900;
 const GIFT = { drop: .55, poof: 2.3, lift: 3.1, end: 3.9 };
 /** 깨어나는 장면의 길이(초)와 검을 무는 때 */
 export const WAKE_SECONDS = 3.4;
 const BITE = 2.05;
-type Mode = 'gone' | 'asleep' | 'waking' | 'hopping' | 'giving';
+type Mode = 'gone' | 'asleep' | 'waking' | 'hopping' | 'walking' | 'giving';
 
 /** 뛰는 한 번(0..1)의 높이 몫, 자세, 앞뒤 기울기 */
 export function hopAt(f: number): { up: number; pose: CatPose; tilt: number } {
@@ -103,12 +107,15 @@ export class GiantCat {
   private look: { pose: CatPose; eyes?: CatEyes } = { pose: 'sit' };
   /** 검을 내려놓을 방위 */
   private spot = 0;
-  private hops = 1;
   private hopNo = 0;
+  /** 걷는 빠르기(모형 단위/초), 디딘 앞발의 수, 다 와서 선 시간(초) */
+  private speed = 0;
+  private steps = 0;
+  private stood = 0;
   private last = 0;
   private stirred = 9;
-  /** 발을 디뎠다 */
-  onLand?: () => void;
+  /** 발을 디뎠다. 걸을 때는 약하다(0..1) */
+  onLand?: (force: number) => void;
   onVoice?: (kind: 'meow' | 'purr' | 'pounce' | 'poof') => void;
   /** 대검을 내려놓았다 */
   onGift?: () => void;
@@ -121,7 +128,7 @@ export class GiantCat {
   }
 
   /** 대검을 물고 오거나 내려놓는 중 */
-  get giving(): boolean { return this.mode === 'giving' || this.mode === 'hopping'; }
+  get giving(): boolean { return this.mode === 'giving' || this.mode === 'hopping' || this.mode === 'walking'; }
   get state(): Mode { return this.mode; }
 
   private go(mode: Mode): void { this.mode = mode; this.age = 0; }
@@ -148,13 +155,13 @@ export class GiantCat {
   /** 깨우지 못하는 공격이 뼈를 때렸다: 귀를 쫑긋하고 실눈을 떴다가 다시 잔다. */
   stir(): void { if (this.mode === 'asleep' && this.stirred > STIR) this.stirred = 0; }
 
-  /** 대검을 물고 뼈 쪽에서 뛰어온다. 마당에 있을 때 시작한다. */
+  /** 대검을 물고 뼈 쪽에서 깡총깡총 뛰다가 걸어온다. 마당에 있을 때 시작한다. */
   bring(aim: number): void {
     this.spot = aim;
     this.place(aim + clamp(turnTo(aim, Math.atan2(BONES.x, BONES.y)), -.5, .5), FROM, this.from);
     this.place(aim, GIFT_AT, this.to);
     this.at.copy(this.from);
-    this.hops = 6; this.hopNo = 0;
+    this.hopNo = 0;
     this.go('hopping');
   }
 
@@ -164,7 +171,7 @@ export class GiantCat {
   private land(size: number): void {
     this.squash = 1;
     this.dust.burst(this.at.x, this.at.z, SIZE * size, 7);
-    this.onLand?.();
+    this.onLand?.(1);
   }
 
   private waking(dt: number): void {
@@ -200,7 +207,7 @@ export class GiantCat {
     o.visible = this.giving || this.mode === 'waking' && this.age >= BITE;
     if (!o.visible) return;
     const t = this.mode === 'giving' ? this.age : -1, c = Math.cos(this.yaw), s = Math.sin(this.yaw), k = SIZE;
-    const mouth = this.look.pose === 'leap' ? [2.15, 2.62] : [1.05, 2.72];
+    const mouth = this.look.pose === 'leap' ? [2.15, 2.62] : this.look.pose === 'walk' ? [1.72 + (this.model?.gait.head.y ?? 0), 2.8] : [1.05, 2.72];
     const hold = new THREE.Vector3(this.at.x + k * (mouth[1] * s + 2.9 * c), this.at.y + k * mouth[0], this.at.z + k * (mouth[1] * c - 2.9 * s));
     const fall = clamp(t / GIFT.drop, 0, 1), lift = smoothstep(t, GIFT.lift, GIFT.end);
     const stuck = new THREE.Vector3(this.at.x + k * (2.3 * s + 3.1 * c), -k * .62, this.at.z + k * (2.3 * c - 3.1 * s));
@@ -221,6 +228,7 @@ export class GiantCat {
     if (this.mode === 'asleep') this.look = { pose: 'curl', eyes: this.stirred > .35 && this.stirred < STIR - .5 ? 'lazy' : 'shut' };
     if (this.mode === 'waking') this.waking(dt);
     if (this.mode === 'hopping') this.hop();
+    else if (this.mode === 'walking') this.stroll(dt);
     this.squash = Math.max(0, this.squash - dt * 4.5);
     const near = Math.hypot(this.at.x - fx, -this.at.z - fy) < 3800;
     const on = this.mode !== 'gone' && visible && near && this.size > .1;
@@ -238,19 +246,43 @@ export class GiantCat {
     this.rig.scale.set(this.size * (1 + flat * .6), this.size * (1 - flat), this.size * (1 + flat * .6));
     this.shade.position.set(this.at.x, .4, this.at.z);
     this.shade.scale.setScalar(this.size * (1 - .45 * clamp(this.at.y / (HIGH * 2), 0, 1)));
-    this.model!.pose(this.look.pose, this.clock, this.look.eyes);
+    // 발은 몸이 실제로 나아간 만큼만 디딘다
+    if (this.look.pose === 'walk') this.model!.walk(dt, { side: 0, ahead: this.speed, spin: 0 }, this.clock);
+    else this.model!.pose(this.look.pose, this.clock, this.look.eyes);
     if (this.mode === 'asleep' && this.stirred < STIR) this.model!.perk(Math.max(0, Math.sin(this.stirred / STIR * Math.PI)) * (.6 + .4 * Math.sin(this.stirred * 34)));
   }
 
   private hop(): void {
-    const total = this.hops * HOP, u = Math.min(1, this.age / total), f = u * this.hops, n = Math.floor(f), h = hopAt(f % 1);
-    this.at.lerpVectors(this.from, this.to, u);
+    const u = Math.min(1, this.age / (HOPS * HOP)), f = u * HOPS, n = Math.floor(f), h = hopAt(f % 1);
+    this.at.lerpVectors(this.from, this.to, u * HOPS * HOP_FAR / this.from.distanceTo(this.to));
     this.at.y = h.up * HIGH; this.tilt = h.tilt; this.look = { pose: h.pose, eyes: 'play' };
     this.yaw = Math.atan2(this.to.x - this.from.x, this.to.z - this.from.z);
     if (n > this.hopNo && u < 1) { this.hopNo = n; this.land(.4); }
     if (u < 1) return;
-    this.at.copy(this.to); this.tilt = 0; this.last = 0;
+    this.at.y = this.tilt = this.speed = this.stood = 0;
+    this.steps = Math.floor((this.model?.gait.phase ?? 0) * 2);
     this.land(.4);
+    this.go('walking');
+  }
+
+  /** 조종할 때와 같은 걸음으로 남은 길을 걸어와, 발을 모으고 서서 검을 내려놓는다. */
+  private stroll(dt: number): void {
+    const left = this.at.distanceTo(this.to);
+    this.look = { pose: 'walk' };
+    if (dt <= 0) return;
+    if (left > .5) {
+      // 천천히 떠나고, 다 와서는 걸음을 늦춘다
+      this.speed += (Math.min(WALK, .5 + 1.5 * left / SIZE) - this.speed) * (1 - Math.exp(-3.5 * dt));
+      const go = Math.min(left, this.speed * SIZE * dt);
+      this.at.lerp(this.to, go / left);
+      const n = Math.floor((this.model?.gait.phase ?? 0) * 2);
+      if (n > this.steps) { this.steps = n; this.dust.burst(this.at.x, this.at.z, SIZE * .25, 4); this.onLand?.(.35); }
+      return;
+    }
+    this.speed = 0;
+    if ((this.stood += dt) < STAND) return;
+    this.at.copy(this.to);
+    this.squash = .6; this.last = 0;
     this.go('giving');
   }
 

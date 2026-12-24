@@ -27,11 +27,11 @@ import { waitForModels, WarmupScope } from './render/warmup';
 import { rehearse } from './render/rehearsal';
 import { Unlocks, type Reveal } from './render/unlocks';
 import { Opening } from './render/opening';
-import { buildHudView, firstPlayHint, newRegions, nearestRaider, newlyHired, type RaidInfo } from './game-view';
+import { buildHudView, newRegions, nearestRaider, newlyHired, type RaidInfo } from './game-view';
 import { Input, type InputState } from './input';
 import { Party } from './render/actors';
 import { AimGuide } from './render/aim-guide-view';
-import { CameraRig } from './render/camera';
+import { CameraRig, CAT_SPAN, CAT_VIEW } from './render/camera';
 import { Effects } from './render/effects';
 import { SpectacleView } from './render/spectacle-view';
 import { MonsterView } from './render/monster-view';
@@ -62,7 +62,7 @@ import { ARRIVAL_RANGE, YardVisitors } from './sim/yard-visitors';
 import { WONDER_PREFIX, corridorMonsters, normBearing, toWorld } from './sim/field';
 import { TrailReveal } from './trail-reveal';
 import { timeScale } from './sim/pacing';
-import { REGIONS, playerLevel, regionName } from './sim/regions';
+import { playerLevel } from './sim/regions';
 import { applyDragonFire, applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidReady, setMain, raidNotice, tickRaid, woundDragon, type RaidNoticeState } from './sim/progress';
 import { projectileHeight, shotLife } from './sim/projectiles';
 import { Rng } from './sim/rng';
@@ -88,17 +88,17 @@ import { BuffBoxView } from './render/buff-box-view';
 import { FrenzyFx } from './render/frenzy-fx';
 import { AUTO_FIRE_RATIO, MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from './sim/stats';
 import { classOf, copies, hasFacing, itemOf, ownedInstances } from './sim/instances';
-import { CLASS_ORDER, ITEM_ORDER, type ClassId, type DragonFlight, type Placeable, type FoeId, type LandmarkDef, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent, type WardHold } from './sim/types';
+import { CLASS_ORDER, ITEM_ORDER, type ClassId, type DragonFlight, type Placeable, type FoeId, type LandmarkDef, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
 import { LaunchBeat, TRIO_FINISH, beatSeconds, breaking, cutActProgress, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
 import { bearingDelta, boostText, CLASS_LABEL, Hud } from './ui/hud';
 import { WorldMap } from './ui/world-map';
 import { SHOT_REVEAL, loadFog, type Fog } from './sim/fog';
-import { CoinLayer } from './ui/coin-flow';
-import { formatDistance, formatNumber } from './ui/format';
+import { CoinLayer, GoldRoll } from './ui/coin-flow';
+import { formatDistance } from './ui/format';
 import { ResultPanel } from './ui/result';
 import { TreeScreen } from './ui/tree';
 import { TitleMenu } from './ui/title';
-import { HOUSE_SKINS, loadOptions, saveOptions, type HouseSkin } from './options';
+import { loadOptions, saveOptions } from './options';
 import { availableHouse, houseGoals, type HouseGoals } from './sim/house-styles';
 import { applyRelicCooldown, launchBoost, ownedRelics, relicFrom } from './sim/relics';
 import { YardCat } from './render/yard-cat';
@@ -109,7 +109,7 @@ import { CAMP_BOOM, CAMP_CHEER, CAMP_IN, CAMP_LEAVE, CAMP_SECONDS, CAMP_WARM, ca
 import { minerRate, Takings } from './sim/dwarf-camp';
 import { CAT_WIDTH, catBarred, catReach } from './sim/cat-dash';
 import { CatDashView, DASH_REST, HOP_REST } from './render/cat-dash';
-import { CAT_SKINS, catCollection, equipCat, unlockedCat, welcomeCat, type CatSkin } from './sim/cat-skins';
+import { catCollection, equipCat, welcomeCat } from './sim/cat-skins';
 import { HouseStyles } from './ui/house-styles';
 import { Codex, codexUnseen, syncJournal } from './ui/codex';
 
@@ -168,14 +168,10 @@ const STEER_MOUSE = 7;
 const STEER_RATE = 9;
 /** 꺾는 쪽으로 카메라가 도는 각(라디안). */
 const STEER_CAMERA = 0.16;
-/** 고양이가 마당을 벗어나 카메라가 따라나서는 때(초)와, 그 뒤를 보는 거리를 정하는 빠르기(m/s, chase.ts) */
-const CAT_LEAVES = .45, CAT_VIEW = 900;
 /** 고양이가 이보다 가까이 있으면 화면을 끊지 않고 영웅에게 돌아간다(m) */
 const CAT_NEAR = 160;
 /** 고양이 둘레 이만큼은 언제나 입체로, 그 너머는 평면 그림으로 그린다(m) */
 const CAT_SOLID = 150;
-/** 고양이의 온몸이 들어오게 담을 폭(m) */
-const CAT_SPAN = 48;
 /** 볼거리 연출(초). 세계수는 엘프들이 환호한다 */
 const SCENE_SECONDS = 2.8;
 const TREE_SECONDS = 3.4;
@@ -402,7 +398,6 @@ export class Game {
   /** 다음 윙윙 소리까지 남은 초 */
   private buzzIn = 1;
   /** 이번 접속에서 이미 알린 것 */
-  private readonly told = new Set<'bees' | 'dodge' | 'cat'>();
   /** 동료 성직자가 주인공에게 축복하러 걸어가는 중이면 걸어간 초(아니면 -1) */
   private priestVisit = -1;
   private companionRuns: { run: RunState; stepper: FixedStepper }[] = [];
@@ -428,14 +423,11 @@ export class Game {
   private catPicked = false;
   /** 고양이가 걷는 쪽(오른쪽, 앞. -1..1) */
   private readonly catMove = { x: 0, y: 0 };
-  private catTold = false;
   /** 거인의 고양이가 방금 깨어났다. 마당에 돌아오면 대검을 물고 온다 */
   private catGift = false;
-  private readonly newCats: CatSkin[] = [];
   private readonly houseDoor = new HouseDoor();
   private readonly houseStyles: HouseStyles;
   private houseGoals: HouseGoals;
-  private readonly newHouses: HouseSkin[] = [];
   /** 지도 안개: 기술이 날아간 길을 따라 밝혀진다 */
   private fog: Fog;
   /** 기술마다 지난 프레임의 세계 위치(그 사이 길을 밝힌다) */
@@ -443,6 +435,7 @@ export class Game {
   private readonly input: Input;
   private readonly resultPanel: ResultPanel;
   private readonly coins: CoinLayer;
+  private readonly goldRoll = new GoldRoll(() => { this.audio.play('coin', .1); this.hud.pulseGold(); });
   private readonly coinAt = new THREE.Vector3();
   private readonly killAt = { wx: 0, wy: 0, h: 0 };
   private readonly raidPlace: RaidPlace;
@@ -462,11 +455,9 @@ export class Game {
   private guardians: readonly ClassId[] = [];
   /** 신수가 인간 성을 지켜 낸 뒤, 쉬게 두는 단추를 아직 누르지 않았다. */
   private restHint = false;
-  private wardToastAt = -1e3;
   private readonly reveals: Reveal[] = [];
   private unlocks?: Unlocks;
   private intro: Opening | null = null;
-  private firstPlay = false;
   /** 메인 화면(게임에 들어가면 null). out: 떠나기 시작하고 흐른 시간(초) */
   private title: { menu: TitleMenu; out: number | null; fresh: boolean } | null = null;
   private readonly options;
@@ -569,7 +560,6 @@ export class Game {
       Object.assign(this.options, mute ? { volume: 0, music: 0, ambience: 0, uiVolume: 0 } : this.lastVolume);
       this.applyOptions();
       this.tree?.syncOptions();
-      this.hud.toast(mute ? 'Sound off' : 'Sound on', 1);
     });
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || this.houseStyles.isOpen) return;
@@ -709,13 +699,12 @@ export class Game {
       this.last = -1;
     });
     this.worldMap.density.snapshot = () => this.population.census(this.visitors.guests.map(g => g.monster), this.raid?.sim.monsters ?? []);
-    this.worldMap.onAim = (x, y, name, hp, how) => {
+    this.worldMap.onAim = (x, y) => {
       if (this.flow.mode !== 'yard') return;
       this.closeMap();
       this.clearLock();
       this.pitch = 0;
       this.aim = this.viewBearing = normBearing(Math.atan2(x - this.x, y - this.y));
-      this.hud.toast([tr(name), hp, how && tr(how)].filter(Boolean).join(' · '), how || hp ? 2.6 : 1.25);
     };
     this.worldMap.density.onPortal = (x, y) => this.worldMap.onAim?.(x, y, 'Monster Rift', undefined, 'Full charge or team attack');
     this.worldMap.onLock = (x, y, id, kind) => {
@@ -741,7 +730,7 @@ export class Game {
     window.addEventListener('pagehide', () => { if (!this.title && !this.intro && !this.kv.changedElsewhere(SAVE_KEY)) this.save(); });
     this.resultPanel = new ResultPanel(uiRoot);
     this.blackoutLayer = new BlackoutLayer(uiRoot);
-    this.coins = new CoinLayer(uiRoot, this.hud.coin, () => this.audio.play('coin', .1));
+    this.coins = new CoinLayer(uiRoot);
     this.raidPlace = new RaidPlace(uiRoot, b.spectacle.colors, () => this.toggleMap());
     this.placeRing = new PlaceRing(this.stage);
     this.input = new Input({
@@ -947,7 +936,6 @@ export class Game {
     if (!wasClear && this.population.cleared) {
       this.save();
       this.audio.play('victory', .7);
-      this.hud.toast(tr('World cleared'), 6);
     }
     const windingUp = this.flow.mode === 'run' && !!this.run?.sim.union && !this.finale
       && (this.spectacle.cutting || (this.beat.phase === 'beat' && this.beat.elapsed < this.strikeAt));
@@ -991,7 +979,6 @@ export class Game {
     if (this.intro) {
       if (!this.intro.update(dt)) return;
       this.intro = null;
-      this.firstPlay = true;
       this.input.resume();
       this.party.setPose(this.x, this.y, this.aim);
       this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
@@ -1030,7 +1017,6 @@ export class Game {
     if (!this.run?.sim.cat && this.yardCat.update(this.progress, this.flow.mode === 'yard' && !this.giantCat.giving && !this.catGift, dt, this.viewBearing, this.x, this.y, this.catReady ? this.flow.charging ? Math.max(.001, this.charge) : 0 : undefined, this.catMove) && welcomeCat(this.progress)) {
       this.save();
       this.audio.play('tap', .45);
-      this.hud.toast(tr('A cat moved in! Visit your front door to see cat styles.'), 5);
     }
     if (this.flow.mode === 'yard') this.life.step(dt, this.catReady ? { ...this.yardCat.spot, ready: this.flow.charging ? this.charge : 0, aim: this.viewBearing } : undefined);
     if (paw && this.catReady) {
@@ -1041,7 +1027,6 @@ export class Game {
       this.progress.miner = true;
       this.save();
       this.audio.play('join', .5);
-      this.hud.toast('The dwarves moved in next door! Their miner digs up gold every second.', 5);
     }
     this.yardTally.tick(dt, this.stowed.length > 0);
     this.stowedFrame(dt);
@@ -1056,7 +1041,8 @@ export class Game {
       run: this.run ? { kills: this.run.kills, gold: this.run.gold, lead: this.run.sim.cat ? Math.hypot(this.run.leadWx, this.run.leadWy) : this.run.sim.leadDistance(), high: this.run.launch.sky ? this.run.leadH : null, fastForward: 1, life: this.run.sim.life() } : null,
       raid: this.raid?.info ?? null, house: this.raid?.sim.house, fence: this.raid?.sim.fence, placing: this.raidPlace.isOpen, joined: this.pick.joined, fresh: [...this.fresh],
     }, this.data);
-    hud.gold = Math.max(0, hud.gold - this.coins.flow.pending);      // 날아가는 금화는 닿을 때 더해 보인다
+    hud.gold = this.goldRoll.step(hud.gold, dt);
+    hud.raidGold = this.flow.mode === 'raid' ? this.raid?.paid : undefined;
     hud.level = playerLevel(this.progress);
     hud.canBuy = mode === 'yard' && this.data.nodes.some((n) => canBuy(this.progress, n.id, this.data));
     hud.autoFire = this.stats.autoFire ? !this.progress.autoFireOff : undefined;
@@ -1065,9 +1051,6 @@ export class Game {
     hud.codexNew = codexUnseen(this.progress, this.data);
     hud.guardians = this.guardians.length && !this.progress.castleFallen ? !this.progress.guardiansRest : undefined;
     hud.guardiansHint = this.restHint;
-    if (this.firstPlay && this.flow.mode === 'yard') {
-      hud.hint = firstPlayHint(this.progress, this.charge, hud.canBuy, s.usingTouch);
-    }
     if (this.flow.mode === 'yard' && this.castleLock({ ox: this.x, oy: this.y, bearing: this.viewBearing, pitch: firedPitch(this.pitch, this.data.balance.camera), chargeRatio: this.charge }, this.stats, this.party.chargers)) {
       hud.teamName = 'Castle locked'; hud.onTarget = true;
     }
@@ -1253,11 +1236,7 @@ export class Game {
 
   private save(): void {
     this.reportAchievements();
-    const goals = houseGoals(this.progress, this.data);
-    for (const skin of Object.keys(goals) as HouseSkin[]) {
-      if (goals[skin].unlocked && !this.houseGoals[skin].unlocked) this.newHouses.push(skin);
-    }
-    this.houseGoals = goals;
+    this.houseGoals = houseGoals(this.progress, this.data);
     // 거인의 대검은 고양이가 물고 와서 내려놓을 때 알린다(makeGiantCat)
     const found = syncJournal(this.progress, this.data).filter(r => r.source.kind !== 'wonder' || r.source.id !== 'bones');
     if (found.length) this.hud.relic(found[found.length - 1]);
@@ -1327,15 +1306,8 @@ export class Game {
       this.clearLock();
       this.stepX = this.stepY = 0;
       this.pauseYard();
-      this.newHouses.length = 0;
-      this.newCats.length = 0;
       this.houseStyles.open(this.options.houseSkin, this.houseGoals, catCollection(this.progress));
       return;
-    }
-    if ((this.newHouses.length || this.newCats.length) && this.dragonNews <= 0 && this.alertLeft <= 0 && !this.hud.toastActive && !this.flow.charging && !this.raidHeld) {
-      const cat = this.newCats.shift();
-      if (cat) this.hud.toast(tr('Cat style unlocked · {0}', tr(CAT_SKINS[cat])), 4);
-      else this.hud.toast(tr('House style unlocked · {0}', tr(HOUSE_SKINS[this.newHouses.shift()!])), 4);
     }
     this.population.step(dt, this.progress.demonLordDefeated);
     this.visitors.step(dt, this.x, this.y, this.aim, s.charging, this.companionSim.loafing);
@@ -1463,9 +1435,6 @@ export class Game {
     this.pick.clear();
     this.clearLock();
     this.audio.play('catMeow', .5);
-    if (this.catTold) return;
-    this.catTold = true;
-    this.hud.toast('Your cat is ready! Hold to wiggle, release to run.', 4);
   }
 
   /** 마당에 있는 동안 동료들이 알아서 쏘아 골드를 번다. 날아가는 기술은 보여 주기만 한다. */
@@ -1780,7 +1749,6 @@ export class Game {
     this.save();
     this.refreshParty();
     this.audio.play(p.guardiansRest ? 'leave' : 'join', .4);
-    this.hud.toast(p.guardiansRest ? 'Your guardians are resting at home.' : 'Your guardians fight beside you again.', 2.6);
   }
 
   // ---------- 버프 상자 ----------
@@ -1788,8 +1756,8 @@ export class Game {
   /** 마당에 있는 동안만 흐른다: 다음 상자를 기다리고, 날아오는 상자를 움직인다. */
   private boxFrame(dt: number): void {
     const event = this.buffBox.step(dt, this.viewBearing);
-    if (event === 'arrive') { this.audio.play('boxArrive', .5); this.hud.toast('A gift is flying in! Shoot it out of the sky!', 3.4); }
-    else if (event === 'land') { this.audio.play('raidMortar', .2, .8); this.hud.toast('The gift has landed. Shoot it open!', 3); }
+    if (event === 'arrive') this.audio.play('boxArrive', .5);
+    else if (event === 'land') this.audio.play('raidMortar', .2, .8);
   }
 
   /** 상자 한가운데의 화면 좌표계 자리. */
@@ -2087,9 +2055,6 @@ export class Game {
     if (this.fog.revealSegment(last.wx, last.wy, now.wx, now.wy, SHOT_REVEAL)) this.progress.fog = this.fog.encode();
     this.catFrame(r, dt);
     if (!sim.finished) return;
-    if (!r.linger && !cat.hop && catBarred(now.wx + 60 * Math.sin(r.launch.bearing), now.wy + 60 * Math.cos(r.launch.bearing), this.data)) {
-      this.hud.toast('Your cat will not go near that. Leave it to the heroes!', 3.5);
-    }
     r.linger += dt;
     // 멈춘 자리에 그대로 남으므로 화면을 끊지 않는다
     if (r.linger >= (cat.hop ? HOP_REST : DASH_REST) || (skip && r.linger > .5)) this.endRun();
@@ -2103,9 +2068,9 @@ export class Game {
     r.leadWx = at.wx; r.leadWy = at.wy;
     r.speed = cat.done ? r.speed : (cat.d - cat.was) / this.stepper.step;
     this.catDash.update(dt, cat, at.wx, at.wy, bearing);
-    if (cat.hop) this.rig.setCat(at.wx, at.wy, bearing, 0, this.pitch);
-    else if (cat.t < CAT_LEAVES) this.yardView(bearing);
-    else this.rig.follow(at.wx, at.wy, bearing + this.steer * STEER_CAMERA, dt, r.leadH, CAT_VIEW, false, CAT_SPAN);
+    // 모으며 다가선 만큼 가까이 붙은 채로 뛰쳐나간다. 멀리 달릴 때는 몸이 커지는 만큼만 물러난다
+    if (cat.hop) this.rig.setCat(at.wx, at.wy, bearing, chargeZoom(r.launch.chargeRatio), this.pitch);
+    else this.rig.follow(at.wx, at.wy, bearing + this.steer * STEER_CAMERA, dt, r.leadH, CAT_VIEW, true, CAT_SPAN);
   }
 
   /** 신수 카메라: 기술과 함께 움직이며 측면을 거쳐 발사 사선에 멈춘다. */
@@ -2448,8 +2413,6 @@ export class Game {
     const asleep = !this.progress.dragon, slept = !this.progress.wondersDone.includes('bones'), bonus = applyRunResult(this.progress, { ...result, gold: 0 }, this.data);
     if (result.campfire) this.world.wonders.camp.rest(true);
     if (slept && this.progress.wondersDone.includes('bones')) this.catGift = true;
-    const cat = unlockedCat(this.progress);
-    if (cat) this.newCats.push(cat);
     if (result.wonders?.dragon === 'fallen') this.dragonFallen();
     else if (asleep && this.progress.dragon) this.dragonWoke();
     return bonus;
@@ -2475,10 +2438,6 @@ export class Game {
     if (mode !== 'yard' || !left.length || this.title) return;
     const w = this.data.wonders.find(x => x.id === 'tree')!, off = Math.abs(bearingDelta(Math.atan2(w.x - this.x, w.y - this.y), this.viewBearing));
     if ((this.buzzIn -= dt) <= 0) { this.buzzIn = 3.4; if (off < .6) this.audio.play('beeBuzz', .2 * (1 - off), left[0] === QUEEN ? .8 : 1); }
-    if (!this.told.has('bees') && beeReach(p, this.data) && this.stats.active.includes('archer') && !this.hud.toastActive && !this.resultPanel.isOpen && !p.dragon && !this.raidHeld) {
-      this.told.add('bees');
-      this.hud.toast('Giant bees are bothering the World Tree! The archer can shoot them down.', 5);
-    }
   }
 
   /** 조준점에서 reach(라디안) 안에 있는 가장 가까운 왕벌(이미 화살이 가고 있는 벌은 뺀다). */
@@ -2493,7 +2452,7 @@ export class Game {
     return best;
   }
 
-  /** 왕벌을 겨누고 쏘았으면 그 벌에게 솟는 발사. 잡을 수 없는 공격이면 까닭을 알리고 그대로 둔다. */
+  /** 왕벌을 겨누고 쏘았으면 그 벌에게 솟는 발사. 잡을 수 없는 공격이면 놀림만 받고 그대로 둔다. */
   private atBee(launch: Launch, union: boolean): Launch {
     const { spots } = this.swarm, id = this.beeUnderAim(), can = catchesBee(launch, this.stats.main, union);
     if (id === null) {
@@ -2504,10 +2463,9 @@ export class Game {
     }
     if (!can) {
       this.mocked(id);
-      if (!this.told.has('dodge')) { this.told.add('dodge'); this.hud.toast('Too quick! Only a fully drawn arrow can catch it.', 3.4); }
       return launch;
     }
-    if (!beeReach(this.progress, this.data)) { this.hud.toast('Too far... for now.', 2.6); return launch; }
+    if (!beeReach(this.progress, this.data)) return launch;
     return towardBee(launch, spots.find(b => b.id === id)!, this.data.balance.shot.launchHeight);
   }
 
@@ -2534,7 +2492,6 @@ export class Game {
     this.reactions.set('tree', { state: 'fallen', t: 0 });
     this.audio.play('best', .5);
     this.save();      // 새 유물 알림은 저장할 때 뜬다
-    this.hud.toast('Peace and quiet at last! The elves give you their longbow.', 4.5);
   }
 
   /** 떨어지는 벌을 집 쪽에서 올려다본다. 여왕벌이 사라지면 환호하는 나무로 옮겨 간다. */
@@ -2557,23 +2514,15 @@ export class Game {
 
   // ---------- 거인의 고양이 ----------
 
-  /** 검사가 아닌 공격은 고양이를 깨우지 못한다. */
-  private dozeNote(): void {
-    if (this.told.has('cat')) return;
-    this.told.add('cat');
-    this.hud.toast('It twitched an ear and went back to sleep. Try a full sword swing.', 4);
-  }
-
   private makeGiantCat(): GiantCat {
     const cat = new GiantCat(this.stage.origin);
     cat.onVoice = kind => this.audio.play(({ meow: 'catMeow', purr: 'catPurr', pounce: 'catPounce', poof: 'catPoof' } as const)[kind], kind === 'pounce' ? .5 : .7);
-    cat.onLand = () => { this.rig.shake(.16); this.audio.play('stone', .2, .6); };
+    cat.onLand = force => { this.rig.shake(.16 * force); this.audio.play('stone', .2 * force, .6); };
     cat.onGift = () => {
       this.rig.shake(.6);
       this.audio.play('stone', .6, .55);
       const sword = relicFrom('wonder', 'bones', this.data);
       if (sword) { this.hud.relic(sword); this.sounds.relics([sword]); }
-      this.hud.toast("The Giant's Greatsword! Attack up", 4);
     };
     return cat;
   }
@@ -2595,7 +2544,6 @@ export class Game {
     this.view.setHidden(true);
     if (!r.dozing) { this.giantCat.wake(); return; }
     this.giantCat.stir();
-    this.dozeNote();
   }
 
   /** 거인의 뼈를 맞힌 뒤: 집 쪽에서 뼈를 올려다보다가, 깨어난 고양이에게 다가간다. */
@@ -2681,7 +2629,6 @@ export class Game {
   private dragonFrame(dt: number, mode: GameMode): void {
     if (this.alertLeft > 0 && (this.alertLeft -= dt) <= 0) {
       this.hud.alert(null);
-      if (this.progress.dragon) this.hud.toast('It is flying to your house! Shoot it down before it arrives!', 5);
     }
     const p = this.progress, view = this.world.wonders.dragon;
     if (!p.dragon) this.dragonNews = 0;
@@ -2709,7 +2656,6 @@ export class Game {
     if (!this.dragonNear && spot.left < 15) {
       this.dragonNear = true;
       this.audio.play('roar', .6, .55);
-      this.hud.toast('The dragon is almost at your house!', 3);
     }
   }
 
@@ -2848,7 +2794,7 @@ export class Game {
     }
     if (e.type === 'sanctuary') this.audio.play('sanctuary', .35);
     if (e.type === 'kill' && r.sim.monsters[e.monsterId]?.type === 'demonLord') { r.kills++; return; }
-    if (e.type === 'wardBlocked') this.wardHeld(r, e);
+    if (e.type === 'wardBlocked') this.wardHeld(r);
     if (e.type === 'finished' && this.endsStory(r)) return;
     if (e.type === 'finished' && r.endCls) this.audio.play('finale', r.endCls === 'union' ? .67 : .34);
     const fu = this.freezeUnion;
@@ -2910,14 +2856,14 @@ export class Game {
     }
   }
 
-  /** 골드를 바로 받는다. 금화가 세계 자리(sim wx, wy, 높이 h)에서 튀어나와 골드 표시로 간다. */
+  /** 골드를 바로 받는다. 세계 자리(sim wx, wy, 높이 h)에서 금화가 톡 튄다. */
   private earn(gold: number, wx: number, wy: number, h: number, count = 1): void {
     if (!(gold > 0)) return;
     this.progress.gold += gold;
     // 갤러리와 신수 분할 화면에 처치 금화가 겹치지 않게 한다.
     if (this.previewEnd || this.spectacle.squadTransition) return;
     const c = this.onScreen(wx, wy, h);
-    this.coins.drop(gold, c.x, c.y, count);
+    this.coins.drop(c.x, c.y, count);
   }
 
   private earnAt(gold: number, monsterId: number): void {
@@ -2962,15 +2908,12 @@ export class Game {
     r.leadH = flightHeight(p, d);
   }
 
-  /** 인간 성의 결계가 막아 냈다. 네 영웅의 합동기는 장면(siege.ts)이 이어받고, 나머지는 맞은 자리만 번쩍이며 까닭을 알린다. */
-  private wardHeld(r: RunState, hold: WardHold): void {
+  /** 인간 성의 결계가 막아 냈다. 네 영웅의 합동기는 장면(siege.ts)이 이어받고, 나머지는 맞은 자리만 번쩍인다. */
+  private wardHeld(r: RunState): void {
     if (this.siegeDue(r)) return;
     const p = r.sim.projectiles[0], w = toWorld(p.d, p.x, p.ox, p.oy, p.bearing);
     this.world.hitVeil(w.wx, w.wy, projectileHeight(p, p.d));
     this.audio.play('wardClash', r === this.run ? .6 : .25, 1.2);
-    if (hold.hold !== 'team' || this.playTime - this.wardToastAt < 6) return;
-    this.wardToastAt = this.playTime;
-    this.hud.toast('Only all four heroes together can break this barrier!', 3.6);
   }
 
   /** 네 영웅의 합동기가 인간 성에 닿은 판인가: 뚫었든 막혔든 장면으로 이어진다. */
@@ -3016,12 +2959,11 @@ export class Game {
     if (siege) { this.beginSiege(r); return; }
     if (reveal) { this.beginFinale(false, r); return; }
     if (result.sealBlocked && !defeatedBefore) {
-      const n = openBeasts(this.progress, this.data).length;
-      this.hud.toast(n < 4 ? tr('Shielded!  ·  Guardians {0}/4', n) : guardiansResting(this.progress) ? 'Your guardians are still resting at home!' : 'Use a 4-hero team attack!', 4);
+      // 결계에 막힌 판은 새 기록 창도 결산도 없이 마당으로 돌아간다
     } else if (bonus.newBest) {
       // 새 기록은 창으로 보여 주고, 누른 뒤에야 화면이 까매지며 잠드는 화면으로 넘어간다
       this.audio.play('best', .56);
-      this.coins.drop(bonus.bestBonus, this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.35, 8);
+      this.coins.drop(this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.35, 8);
       this.input.suspend();
       this.resultPanel.showBest({
         distance: this.progress.bestDistance, previous, kills: r.kills, loot: r.gold, regions,
@@ -3038,7 +2980,7 @@ export class Game {
   /** 이번 판이 끝나면 새 최고 기록인가(그러면 창을 먼저 띄우므로 화면을 미리 까맣게 덮지 않는다). */
   private bestAhead(r: RunState): boolean {
     const res = r.sim.result();
-    // 결계에 막힌 판은 창 없이 알림만 띄운다
+    // 결계에 막힌 판은 창을 띄우지 않는다
     if (res.sealBlocked && !this.progress.demonLordDefeated) return false;
     return !res.peaceful && Math.min(res.distance, this.data.balance.roadLength) > this.progress.bestDistance;
   }
@@ -3215,7 +3157,7 @@ export class Game {
     }
     this.relicNotice(e, r.stats);
     this.shrineHit(e, r.sim.monsters);
-    if (e.type === 'wardBlocked') this.wardHeld(r, e);
+    if (e.type === 'wardBlocked') this.wardHeld(r);
     if (e.type === 'projEnd') {
       const p = r.sim.projectiles.find((q) => q.id === e.projId);
       if (p) { this.leadTo(r, p, e.d, e.x); r.endCls = e.reason === 'sky' ? null : p.cls; }
@@ -3268,16 +3210,10 @@ export class Game {
     // 들판 씨앗은 그대로다: 날고 있던 공격 하나가 끝나며 판 수가 하나 오른다
     this.stowed = this.stowed.filter((y) => y !== x);
     const result = x.run.sim.result();
-    const previous = this.progress.bestDistance;
     const bonus = this.settleShot(result);
     this.yardTally.add(0, bonus.bestBonus + bonus.regionBonus);
-    const regions = newRegions(previous, this.progress.bestDistance, this.data);
     this.save();
     this.regionCleared(bonus);
-    if (bonus.newBest) {
-      if (regions.length) this.hud.toast(tr('Discovered  ·  {0}', regions.map(s => tr(s)).join(' / ')), 3);
-      else if (result.landmarksKilled.length === 0) this.hud.toast(tr('New best {0} · Bonus +{1}', formatDistance(result.distance), formatNumber(bonus.bestBonus)));
-    }
     if (this.flow.mode === 'yard') {
       this.world.setLandmarks(this.progress.landmarksDone);
       this.shrines.setDone(this.progress.landmarksDone);
@@ -3288,13 +3224,11 @@ export class Game {
     return true;
   }
 
-  /** 구역을 처음 깼으면 금화를 떨어뜨리고 알린다. */
+  /** 구역을 처음 깼으면 금화를 떨어뜨린다. */
   private regionCleared(bonus: { regions: string[]; regionBonus: number }): void {
     if (bonus.regions.length === 0) return;
-    const names = bonus.regions.map((id) => regionName(REGIONS.find((r) => r.id === id)!));
     this.audio.play('best', .5);
-    this.coins.drop(bonus.regionBonus, this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.3, 10);
-    this.hud.toast(tr('{0} cleared!  ·  +{1}', names.map(s => tr(s)).join(' / '), formatNumber(bonus.regionBonus)), 4);
+    this.coins.drop(this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.3, 10);
   }
 
   /** 남은 공격을 모두 지금까지의 결과로 끝낸다(엔딩). */
@@ -3818,7 +3752,6 @@ export class Game {
           this.world.breakFence(sim.bearing);
           this.audio.play('wood', .8, .79);
           this.rig.shake(this.data.balance.raid.breachShake);
-          this.hud.toast('The fence is down!');
         }
       }
     }
@@ -3912,7 +3845,7 @@ export class Game {
     this.charge = this.zoom = 0;
     this.party.setCharge(0);
     if (success) {
-      this.coins.drop(bonus, this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.35, 10);
+      this.coins.drop(this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.35, 10);
     }
     this.hud.report(success ? 'Defended!' : 'The house is a mess…', res.kills, res.gold, success ? 'win' : 'loss');
     this.leaveResult();
@@ -3999,6 +3932,7 @@ export class Game {
   /** 트리 화면을 연다(모드는 이미 tree). 게임 입력은 닫힐 때까지 멈춘다. */
   private showTree(): void {
     this.coins.clear();
+    this.goldRoll.snap();
     this.charge = this.zoom = 0;
     this.party.setCharge(0);
     this.input.suspend();
@@ -4044,7 +3978,6 @@ export class Game {
 
   /** 저장 초기화(트리의 확인 창을 거친 뒤): 저장을 지우고 새 진행으로. 같은 Progress 객체를 고쳐 쓴다(트리가 그것을 본다). */
   private resetSave(): void {
-    this.firstPlay = false;
     this.reveals.length = 0;
     resetProgress(this.kv);
     const fresh = newProgress();
@@ -4053,7 +3986,6 @@ export class Game {
     delete this.progress.cat;
     this.catGift = false;
     this.giantCat.gone();
-    this.newCats.length = 0;
     this.yardCat.reset();
     delete this.progress.miner;
     delete this.progress.bestGoldRate;
@@ -4078,7 +4010,6 @@ export class Game {
     Object.assign(this.progress, fresh);
     if (this.opts.fullTest) this.prepareFullTest();
     this.houseGoals = houseGoals(this.progress, this.data);
-    this.newHouses.length = 0;
     this.options.houseSkin = 'original';
     saveOptions(this.kv, this.options);
     void this.world.setHouseSkin('original');

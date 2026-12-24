@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { CameraRig, type FlightLane } from '../../src/render/camera';
+import { CameraRig, CAT_SPAN, CAT_VIEW, type FlightLane } from '../../src/render/camera';
 import type { Stage } from '../../src/render/scene';
 import { Vista } from '../../src/render/vista';
 import { GAME_DATA } from '../../src/sim/data';
@@ -45,5 +45,25 @@ describe('빠른 기술이 날아가는 길', () => {
     expect(room.y).toBeGreaterThan(room.z);
     for (let i = 0; i < 180; i++) vista.clearLane(null, 1 / 60);
     expect(room.x).toBeLessThan(.001);
+  });
+
+  it('고양이가 달려 나가도 카메라가 제자리에 남지 않고 바로 뒤에 붙는다', () => {
+    const s = stage(), rig = new CameraRig(s, GAME_DATA.balance.camera), dt = 1 / 60, b = .6;
+    const away = (d: number): number => Math.hypot(s.camera.position.x - (d * Math.sin(b) - rig.focusX), s.camera.position.z + (d * Math.cos(b) - rig.focusY));
+    for (let i = 0; i < 60; i++) { rig.setCat(0, 0, b, 0); rig.update(dt); }
+    const stand = away(0);
+    for (let i = 0; i < 60; i++) { rig.setCat(0, 0, b, 1); rig.update(dt); }
+    const held = away(0);
+    // 모으면 눈에 띄게 다가선다
+    expect(held).toBeLessThan(stand * .75);
+    let d = 0, v = 0, far = 0;
+    for (let i = 0; i < 180; i++) {
+      v = Math.min(900, v + 700 * dt); d += v * dt;
+      rig.follow(d * Math.sin(b), d * Math.cos(b), b, dt, 1.2, CAT_VIEW, true, CAT_SPAN);
+      rig.update(dt);
+      far = Math.max(far, away(d));
+    }
+    expect(far).toBeLessThan(45);
+    expect(away(d)).toBeGreaterThan(35);
   });
 });
