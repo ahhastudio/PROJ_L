@@ -172,7 +172,7 @@ const CAT_LEAVES = .45, CAT_VIEW = 900;
 /** 고양이가 이보다 가까이 있으면 화면을 끊지 않고 영웅에게 돌아간다(m) */
 const CAT_NEAR = 160;
 /** 고양이 둘레 이만큼은 언제나 입체로, 그 너머는 평면 그림으로 그린다(m) */
-const CAT_SOLID = 100;
+const CAT_SOLID = 150;
 /** 고양이의 온몸이 들어오게 담을 폭(m) */
 const CAT_SPAN = 48;
 /** 볼거리 연출(초). 세계수는 엘프들이 환호한다 */
@@ -1022,6 +1022,7 @@ export class Game {
     if (mode !== 'raid') { this.takings.tick(dt, this.progress); this.mineGold(dt); }
     // 달리는 동안 몸은 catDash가 움직인다
     const paw = this.catReady ? this.yardCat.spot : null;
+    this.yardCat.camp = this.progress.wondersDone.includes('dwarf');
     if (!this.run?.sim.cat && this.yardCat.update(this.progress, this.flow.mode === 'yard' && !this.giantCat.giving && !this.catGift, dt, this.viewBearing, this.x, this.y, this.catReady ? this.flow.charging ? Math.max(.001, this.charge) : 0 : undefined, this.catMove) && welcomeCat(this.progress)) {
       this.save();
       this.audio.play('tap', .45);
