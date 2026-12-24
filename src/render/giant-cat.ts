@@ -11,17 +11,15 @@ import type { CatSkin } from '../sim/cat-skins';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const BONES = WONDERS.find(w => w.id === 'bones')!;
-/** 몸 크기: 뼈 사이에서 잘 때, 마당 너머에 앉았을 때, 공격을 쫓을 때 */
-const DEN = 79, YARD = 22.5, RUN = 3.5;
+/** 몸 크기: 뼈 사이에서 만난 그 크기 그대로 마당 너머에 앉고 공격을 쫓는다. 집고양이는 이만큼 커져서 쫓는다 */
+const GIANT = 79, HOUSE_RUN = 26;
 /** 마당에서 기다리는 거리(m)와, 겨눈 쪽에서 비켜 앉는 각 */
-const WAIT = 300, ASIDE = .33;
-/** 쫓는 카메라가 가장 멀 때의 거리(m). 아래 거리와 RUN은 이때의 값이고, 카메라가 다가서면 함께 줄어 늘 온몸이 화면에 담긴다 */
-const FAR = 50, NEAREST = .55;
-/** 쫓을 때 기술보다 뒤처지고 옆으로 비킨 거리(m), 잡을 듯 다가붙었다 처지는 폭(m)과 빠르기, 한 번 뛰는 시간(초)과 높이(m) */
-const BEHIND = 11, BESIDE = 15.5, REACH = 5.5, REACH_RATE = 2.6, HOP = .44, HIGH = 38, LOPE = 5.6;
-/** 다한 자리에서 이만큼 앞을 덮친다(m) */
-const PAST = 18;
-const GIFT_AT = 235;
+const WAIT = 940, ASIDE = .33;
+/** 쫓을 때 기술보다 뒤처지고 옆으로 비킨 거리, 잡을 듯 다가붙었다 처지는 폭, 뛰는 높이, 끝난 자리를 덮칠 때 넘어가는 거리: 모두 몸 크기의 배수 */
+const BEHIND = 3.5, BESIDE = .5, REACH = .7, LOPE = .75, PAST = .9;
+/** 다가붙는 빠르기, 한 번 뛰는 시간(초): 마당에서, 쫓을 때. 마당에서 뛰는 높이(m) */
+const REACH_RATE = 2.6, HOP = .44, RUN_HOP = .58, HIGH = 120;
+const GIFT_AT = 740;
 /** 깨어나는 장면의 길이(초) */
 export const WAKE_SECONDS = 3.4;
 /** 끝까지 쫓아간 뒤 덮치고 앉는 시간(초) */
@@ -114,7 +112,9 @@ export class GiantCat {
   private readonly from = new THREE.Vector3();
   private readonly to = new THREE.Vector3();
   private yaw = 0;
-  private size = YARD;
+  private size = GIANT;
+  /** 쫓는 동안의 크기 */
+  private big = GIANT;
   private tilt = 0;
   private squash = 0;
   private look: { pose: CatPose; eyes?: CatEyes } = { pose: 'sit' };
@@ -129,7 +129,7 @@ export class GiantCat {
   private shown = true;
   private then: Mode = 'waiting';
   /** 발을 디뎠다(sim 좌표, 밟는 반지름) */
-  onLand?: (wx: number, wy: number, radius: number) => void;
+  onLand?: (wx: number, wy: number, radius: number, hard: boolean) => void;
   onVoice?: (kind: 'meow' | 'purr' | 'pounce' | 'poof') => void;
   /** 대검을 내려놓았다 */
   onGift?: () => void;
@@ -143,6 +143,11 @@ export class GiantCat {
 
   get giving(): boolean { return this.mode === 'giving' || (this.mode === 'hopping' && this.then === 'giving'); }
   get state(): Mode { return this.mode; }
+  /** 화면 안에서 기술을 쫓고 있다. 카메라가 멀리 물러나 둘을 함께 담는다. */
+  get running(): boolean { return this.shown && (this.mode === 'pouncing' || (this.mode === 'chasing' && this.hopNo >= 0)); }
+  /** 쫓을 때의 크기와, 기술의 어느 쪽에서 뛰는지(-1 왼쪽, 1 오른쪽) */
+  get stature(): number { return this.big; }
+  get flank(): number { return this.side; }
 
   private go(mode: Mode): void { this.mode = mode; this.age = 0; }
   private place(bearing: number, r: number, x = 0, y = 0): THREE.Vector3 { return new THREE.Vector3(x + Math.sin(bearing) * r, 0, -(y + Math.cos(bearing) * r)); }
@@ -153,7 +158,7 @@ export class GiantCat {
   sleep(): void {
     if (this.mode === 'asleep') return;
     this.go('asleep');
-    this.size = DEN; this.tilt = this.squash = 0;
+    this.size = GIANT; this.tilt = this.squash = 0;
     this.yaw = Math.atan2(-BONES.x, BONES.y);
     this.den(62, 8, this.at);
     this.sword.visible = false;
@@ -173,7 +178,7 @@ export class GiantCat {
   stay(aim: number, from?: number): void {
     if (this.giving) return;
     this.sword.visible = false;
-    this.size = YARD;
+    this.size = GIANT;
     if (from === undefined) {
       if (this.mode === 'waiting' || (this.mode === 'hopping' && this.then === 'waiting')) return;
       this.spot = aim + ASIDE;
@@ -182,16 +187,16 @@ export class GiantCat {
       this.go('waiting');
       return;
     }
-    this.at.copy(this.place(from, 1050));
+    this.at.copy(this.place(from, 3300));
     this.spot = waitingAt(from, aim);
     this.leapTo(this.place(this.spot, WAIT), 4, 'waiting');
   }
 
   /** 대검을 물고 온다. 마당에 있을 때 시작한다. */
   bring(aim: number): void {
-    this.size = YARD;
+    this.size = GIANT;
     this.spot = aim;
-    this.at.copy(this.place(aim, 1150));
+    this.at.copy(this.place(aim, 3600));
     this.leapTo(this.place(aim, GIFT_AT), 5, 'giving');
   }
 
@@ -220,7 +225,7 @@ export class GiantCat {
     this.restless = 0;
     const turn = Math.abs(turnTo(this.spot, want));
     this.spot = want;
-    this.leapTo(this.place(want, WAIT), Math.min(5, Math.max(1, Math.round(turn * WAIT / 140))), 'waiting');
+    this.leapTo(this.place(want, WAIT), Math.min(5, Math.max(1, Math.round(turn * WAIT / 440))), 'waiting');
   }
 
   private face(yaw: number, dt: number, rate: number): void { this.yaw += turnTo(this.yaw, yaw) * (1 - Math.exp(-rate * dt)); }
@@ -236,7 +241,8 @@ export class GiantCat {
     const { d, x } = this.local(l, this.at.x, -this.at.z);
     this.side = x < 0 ? -1 : 1;
     this.gap = Math.max(d, 40);
-    this.size = home?.size ?? YARD;
+    this.size = home?.size ?? GIANT;
+    this.big = home ? HOUSE_RUN : GIANT;
     this.hopNo = -1;
     this.go('chasing');
   }
@@ -247,9 +253,8 @@ export class GiantCat {
   }
 
   /** 기술을 뒤에서 쫓아 뛴다. flying: 아직 날아가는 중, shown: 신수 장면처럼 고양이가 끼면 안 되는 때는 거짓 */
-  chase(dt: number, l: Lead, flying: boolean, shown: boolean, back = FAR): void {
+  chase(dt: number, l: Lead, flying: boolean, shown: boolean): void {
     this.shown = shown;
-    const k = clamp(back / FAR, NEAREST, 1);
     if (this.mode !== 'chasing' && this.mode !== 'pouncing') return;
     const s = Math.sin(l.bearing), c = Math.cos(l.bearing), lead = this.local(l, l.wx, l.wy);
     const put = (d: number, x: number) => this.at.set(l.ox + s * d + c * x, 0, -(l.oy + c * d - s * x));
@@ -260,7 +265,7 @@ export class GiantCat {
       if (!flying) {
         // 다한 자리를 덮친다
         this.from.copy(this.at).setY(0);
-        const d = lead.d + PAST * k;
+        const d = lead.d + PAST * this.big;
         this.to.set(l.ox + s * d, 0, -(l.oy + c * d));
         this.go('pouncing');
         return;
@@ -273,24 +278,23 @@ export class GiantCat {
         this.onVoice?.('pounce');
       }
       const ease = 1 - Math.exp(-3.2 * dt);
-      this.gap += ((REACH * Math.sin(this.age * REACH_RATE) - BEHIND) * k - this.gap) * ease;
-      // 몸은 먼저 줄어, 화면에 들어올 때부터 다 보인다
-      this.size += (RUN * k - this.size) * (1 - Math.exp(-9 * dt));
-      put(lead.d + this.gap, here.x + (this.side * BESIDE * k + lead.x * .5 - here.x) * ease);
-      const n = Math.floor(this.age / HOP), h = hopAt(this.age / HOP % 1);
-      if (n > this.hopNo) { this.hopNo = n; if (shown) this.land(34); }
-      this.at.y = h.up * LOPE * k; this.tilt = h.tilt; this.look = { pose: h.pose, eyes: 'play' };
+      this.gap += ((REACH * Math.sin(this.age * REACH_RATE) - BEHIND) * this.big - this.gap) * ease;
+      this.size += (this.big - this.size) * ease;
+      put(lead.d + this.gap, here.x + (this.side * BESIDE * this.big + lead.x * .5 - here.x) * ease);
+      const n = Math.floor(this.age / RUN_HOP), h = hopAt(this.age / RUN_HOP % 1);
+      if (n > this.hopNo) { this.hopNo = n; if (shown) this.land(false); }
+      this.at.y = h.up * LOPE * this.size; this.tilt = h.tilt; this.look = { pose: h.pose, eyes: 'play' };
       return;
     }
     const u = Math.min(1, this.age / POUNCE);
     if (u < 1) {
       this.at.lerpVectors(this.from, this.to, u);
       const h = hopAt(u);
-      this.at.y = h.up * LOPE * k * 2.4; this.tilt = h.tilt; this.look = { pose: 'leap', eyes: 'play' };
+      this.at.y = h.up * LOPE * this.size * 1.5; this.tilt = h.tilt; this.look = { pose: 'leap', eyes: 'play' };
       this.hopNo = -2;
       return;
     }
-    if (this.hopNo === -2) { this.hopNo = -3; this.at.copy(this.to); this.tilt = 0; if (shown) this.land(60); }
+    if (this.hopNo === -2) { this.hopNo = -3; this.at.copy(this.to); this.tilt = 0; if (shown) this.land(true); }
     // 잡은 척 웅크렸다가 돌아보며 웃는다
     const calm = this.age > POUNCE + .5;
     this.face(calm ? -l.bearing : Math.PI - l.bearing, dt, 12);
@@ -298,10 +302,10 @@ export class GiantCat {
     if (calm && this.hopNo === -3) { this.hopNo = -4; if (shown) this.onVoice?.('meow'); }
   }
 
-  private land(radius: number): void {
+  private land(hard: boolean): void {
     this.squash = 1;
-    this.dust.burst(this.at.x, this.at.z, this.size * .55, radius > 40 ? 16 : 7);
-    this.onLand?.(this.at.x, -this.at.z, radius);
+    this.dust.burst(this.at.x, this.at.z, this.size * .55, hard ? 16 : 7);
+    this.onLand?.(this.at.x, -this.at.z, Math.max(34, this.size * (hard ? 1.6 : 1.1)), hard);
   }
 
   private waking(dt: number): void {
@@ -324,8 +328,8 @@ export class GiantCat {
     this.yaw = -this.spot;
     if (passed(GIFT.drop)) { this.dust.burst(this.sword.position.x, this.sword.position.z, 9, 12); this.squash = .5; this.onGift?.(); }
     if (passed(GIFT.drop + .5)) this.onVoice?.('purr');
-    if (passed(GIFT.poof)) { this.dust.burst(this.at.x, this.at.z, YARD * .95, 26, 1.5); this.onVoice?.('poof'); }
-    this.size = YARD * (1 - smoothstep(t, GIFT.poof, GIFT.poof + .22));
+    if (passed(GIFT.poof)) { this.dust.burst(this.at.x, this.at.z, GIANT * .95, 26, 1.5); this.onVoice?.('poof'); }
+    this.size = GIANT * (1 - smoothstep(t, GIFT.poof, GIFT.poof + .22));
     this.last = t;
     if (t >= GIFT.end) this.gone();
   }
@@ -336,7 +340,7 @@ export class GiantCat {
   private carry(): void {
     this.sword.visible = this.giving;
     if (!this.giving) return;
-    const o = this.sword, t = this.mode === 'giving' ? this.age : -1, c = Math.cos(this.yaw), s = Math.sin(this.yaw), k = YARD;
+    const o = this.sword, t = this.mode === 'giving' ? this.age : -1, c = Math.cos(this.yaw), s = Math.sin(this.yaw), k = GIANT;
     const mouth = this.mode === 'giving' || this.look.pose === 'crouch' ? [1.05, 2.72] : [2.15, 2.62];
     const hold = new THREE.Vector3(this.at.x + k * (mouth[1] * s + 2.9 * c), this.at.y + k * mouth[0], this.at.z + k * (mouth[1] * c - 2.9 * s));
     const fall = clamp(t / GIFT.drop, 0, 1), lift = smoothstep(t, GIFT.lift, GIFT.end);
@@ -375,7 +379,7 @@ export class GiantCat {
     this.rig.rotation.set(this.tilt, this.yaw, 0);
     this.rig.scale.set(this.size * (1 + flat * .6), this.size * (1 - flat), this.size * (1 + flat * .6));
     this.shade.position.set(this.at.x, .4, this.at.z);
-    this.shade.scale.setScalar(this.size * (1 - .45 * clamp(this.at.y / (HIGH * 2), 0, 1)));
+    this.shade.scale.setScalar(this.size * (1 - .45 * clamp(this.at.y / (this.size * 3), 0, 1)));
     this.model!.pose(this.look.pose, this.clock, this.look.eyes);
     if (this.mode === 'asleep' && this.stirred < STIR) this.model!.perk(Math.max(0, Math.sin(this.stirred / STIR * Math.PI)) * (.6 + .4 * Math.sin(this.stirred * 34)));
   }

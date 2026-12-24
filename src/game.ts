@@ -42,7 +42,7 @@ import { OwnedKV, SAVE_KEY, loadProgress, resetProgress, saveProgress, type KV }
 import { UnionPick, castleAim, fourAwake, canJoin, guardiansResting, openBeasts, restGuardians, tickCooldowns } from './sim/unions';
 import { CompanionSim } from './sim/companions';
 import { GAME_DATA } from './sim/data';
-import { chaseView, endGlide, launchRush, launchSpeedCap } from './chase';
+import { catZoom, chaseView, endGlide, launchRush, launchSpeedCap } from './chase';
 import { StowGate, YardTally } from './barrage';
 import { STRIKE_AT } from './render/hero-pose';
 import { UnionCinema } from './render/union-cinema-view';
@@ -171,6 +171,8 @@ const STEER_CAMERA = 0.16;
 const CAT_LEAVES = .45, CAT_VIEW = 900;
 /** 고양이의 온몸이 들어오게 담을 폭(m) */
 const CAT_SPAN = 48;
+/** 고양이가 뛰쳐나가면 카메라가 멀리 물러나는 데 걸리는 시간(초) */
+const CAT_FAR_SECONDS = .9;
 /** 볼거리 연출(초). 세계수는 엘프들이 환호한다 */
 const SCENE_SECONDS = 2.8;
 const TREE_SECONDS = 3.4;
@@ -414,6 +416,8 @@ export class Game {
   private readonly giantCat: GiantCat;
   /** 집고양이가 보기만 한 풀차지 수. 처음엔 두 번째에 나간다 */
   private catBored = 1;
+  /** 쫓는 고양이를 보려고 카메라가 물러난 몫 0..1 */
+  private catFar = 0;
   private readonly yardMiner: YardMiner;
   private readonly catDash: CatDashView;
   /** 다음 발사는 고양이가 달린다 */
@@ -2477,11 +2481,11 @@ export class Game {
   private makeGiantCat(): GiantCat {
     const cat = new GiantCat(this.stage.origin);
     cat.onVoice = kind => this.audio.play(({ meow: 'catMeow', purr: 'catPurr', pounce: 'catPounce', poof: 'catPoof' } as const)[kind], kind === 'pounce' ? .5 : .7);
-    cat.onLand = (wx, wy, radius) => {
-      this.rig.shake(radius > 40 ? .5 : .16);
-      this.audio.play('stone', radius > 40 ? .5 : .2, .6);
+    cat.onLand = (wx, wy, radius, hard) => {
+      this.rig.shake(hard ? .5 : .16);
+      this.audio.play('stone', hard ? .5 : .2, .6);
       const r = this.run;
-      if (r?.launch.cat) for (const e of r.sim.trample(this.view.screenTargets(), wx, wy, radius)) this.onSimEvent(r, e);
+      if (r?.launch.cat) for (const e of r.sim.trample(this.view.screenTargets(true), wx, wy, radius)) this.onSimEvent(r, e);
     };
     cat.onGift = () => {
       this.rig.shake(.6);
@@ -2508,8 +2512,14 @@ export class Game {
       cat.yard(dt, this.viewBearing, this.flow.charging && s.charging);
     } else if (r?.launch.cat && (mode === 'run' || mode === 'result')) {
       const beast = this.effects.beastAge();
-      cat.chase(dt, { ox: r.launch.ox, oy: r.launch.oy, bearing: r.launch.bearing, wx: r.leadWx, wy: r.leadWy }, !r.sim.finished, !beast && !this.cinema.onStage && !this.spectacle.cutting, this.rig.chaseBack);
+      cat.chase(dt, { ox: r.launch.ox, oy: r.launch.oy, bearing: r.launch.bearing, wx: r.leadWx, wy: r.leadWy }, !r.sim.finished, !beast && !this.cinema.onStage && !this.spectacle.cutting);
     }
+    // 쫓는 동안 카메라가 멀리 물러나고, 기술과 날아가는 몸도 그 거리에서 읽히게 함께 커진다
+    this.catFar = mode === 'run' || mode === 'result' ? Math.min(1, Math.max(0, this.catFar + (cat.running ? dt / CAT_FAR_SECONDS : -dt / .5))) : 0;
+    const k = this.catFar * this.catFar * (3 - 2 * this.catFar), zoom = catZoom(cat.stature, k);
+    this.rig.setCatView(k, cat.stature, cat.flank);
+    this.world.far = k;
+    this.effects.zoom = this.view.zoom = zoom;
     const looking = r && mode !== 'yard';
     cat.update(dt, looking ? r.leadWx : this.x, looking ? r.leadWy : this.y, mode !== 'raid');
   }
@@ -2801,7 +2811,7 @@ export class Game {
     }
     // 모닥불이 대신 타오른다
     if (e.type === 'finished' && r.endCls && !(r === this.run && r.sim.campfire) && !(r === this.run && this.cinema.struck) && (r === this.run || r.endCls === 'union')) {
-      this.effects.finale(r.leadWx, r.leadWy, r.leadH, r.endCls, chaseView(r.speed).back / 13, r.launch.bearing);
+      this.effects.finale(r.leadWx, r.leadWy, r.leadH, r.endCls, chaseView(r.speed).back / 13 * (r === this.run ? this.effects.zoom : 1), r.launch.bearing);
       if (r.endCls !== 'union') this.soloEnding(r, r.endCls);
     }
     if (e.type === 'gems') {

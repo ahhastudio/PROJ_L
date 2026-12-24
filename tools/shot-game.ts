@@ -1587,7 +1587,7 @@ const gameTweaks: Scenario = async (ctx) => {
   const cat = () => page.evaluate('(() => { const g = window.__game, c = g.giantCat, r = g.run; return r ? `${g.flow.mode} ${c.state} 그려짐 ${c.rig.visible} 앞 ${Math.round(c.gap)}m 크기 ${c.size.toFixed(1)} 빠르기 ${Math.round(r.speed)}` : "끝"; })()');
   for (const k of [1, 2, 3, 4, 5, 6, 7, 8]) { await pass(k > 1 && k < 6 ? .15 : .7); await shoot(`5chase${k}`); console.log(await cat()); }
   for (let i = 0; i < 400 && await page.evaluate('window.__game.flow.mode === "run" && window.__game.giantCat.state === "chasing"'); i++) await pass(.05);
-  await pass(.5); await shoot('6pounce'); console.log(await cat());
+  for (const k of ['a', 'b', 'c']) { await pass(.5); await shoot('6pounce' + k); } console.log(await cat());
   // 집고양이도 가끔 커져서 쫓는다
   await open({ levels: { sword_power: 10 }, bestDistance: 3000, autoFireOff: true, wondersDone: ['bones'], runs: 30, cat: { since: 0, skin: 'calico' } });
   await pass(2, .1);
