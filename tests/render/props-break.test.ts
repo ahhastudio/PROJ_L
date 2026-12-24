@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { PropBreaks } from '../../src/render/prop-breaks';
 import { BREAKABLE, PropField, segmentDistance, type BrokenProp } from '../../src/render/props';
 import type { Stage } from '../../src/render/scene';
 import { GAME_DATA } from '../../src/sim/data';
@@ -117,5 +118,102 @@ describe('PropField: 높이를 지나가는 기술', () => {
     for (const p of high) expect(p.height).toBeGreaterThanOrEqual(H - 0.5 - 1e-9);
     for (const p of low.filter((q) => q.height >= H)) expect(high.some((q) => key(q) === key(p))).toBe(true);
     expect(field().props.breakAlong(...A, ...B, 3, undefined, 200, 200)).toBe(0);
+  });
+});
+
+describe('들판의 원거리 나무', () => {
+  function forest() {
+    const origin = new THREE.Group(), camera = new THREE.PerspectiveCamera(55);
+    const props = new PropField({ origin, camera } as Stage, GAME_DATA);
+    props.update(...A);
+    const matrix = new THREE.Matrix4();
+    for (const far of origin.children) {
+      if (!(far instanceof THREE.InstancedMesh) || !far.name.endsWith('-far')) continue;
+      for (let i = 0; i < far.count; i++) {
+        far.getMatrixAt(i, matrix);
+        const x = matrix.elements[12], y = -matrix.elements[14], distance = Math.hypot(x - A[0], y - A[1]);
+        if (distance < 160 || distance > 210) continue;
+        const near = origin.getObjectByName(far.name.slice(0, -4)) as THREE.InstancedMesh;
+        const at = (mesh: THREE.InstancedMesh) => {
+          const found: number[] = [], m = new THREE.Matrix4();
+          for (let j = 0; j < mesh.count; j++) {
+            mesh.getMatrixAt(j, m);
+            if (m.elements[12] === x && m.elements[14] === -y) found.push(j);
+          }
+          return found;
+        };
+        const tint = new THREE.Color();
+        far.getColorAt(i, tint);
+        return { props, camera, x, y, far, near, at, tint, matrix };
+      }
+    }
+    throw Error('숲에 원거리 나무가 없음');
+  }
+
+  it('카메라가 멀어도 공격 전방은 3D다. 위치·크기·색을 유지하고 파괴 후 어느 쪽에도 남지 않는다', () => {
+    const { props, x, y, far, near, at, matrix, tint } = forest();
+    expect(far.geometry.index!.count).toBe(6);
+    expect(far.castShadow).toBe(false);
+    expect(near.castShadow).toBe(true);
+    expect(at(near)).toHaveLength(0);
+    const dx = x - A[0], dz = A[1] - y;
+    // 초점은 그대로, 기술만 앞질러 나무 60m 앞에 도착한다.
+    props.update(...A, { x: dx - 60, z: dz, dx: 1, dz: 0, speed: 2400 });
+    expect(at(far)).toHaveLength(0);
+    const indices = at(near);
+    expect(indices).toHaveLength(1);
+    const pos = new THREE.Matrix4(), color = new THREE.Color();
+    near.getMatrixAt(indices[0], pos);
+    near.getColorAt(indices[0], color);
+    expect(pos.equals(matrix)).toBe(true);
+    expect(color.equals(tint)).toBe(true);
+    expect(collect(props, x, y, x, y, 0).map(p => p.kind)).toContain(near.name.slice(5));
+    props.update(...A);
+    expect(at(near)).toHaveLength(0);
+    expect(at(far)).toHaveLength(0);
+    props.restore();
+    props.update(...A);
+    expect(at(far)).toHaveLength(1);
+  });
+
+  it('줌만 바꿔도 나무가 전환되고 멀리서 부순 평면도 즉시 사라진다', () => {
+    const { props, camera, x, y, far, near, at } = forest();
+    camera.fov = 24;
+    props.update(...A);
+    expect([at(near).length, at(far).length]).toEqual([1, 0]);
+    camera.fov = 55;
+    props.update(...A);
+    expect([at(near).length, at(far).length]).toEqual([0, 1]);
+    collect(props, x, y, x, y, 0);
+    expect(at(far)).toHaveLength(0);
+    props.update(x, y);
+    expect(at(near)).toHaveLength(0);
+  });
+});
+
+it('한 프레임에 나무와 집이 몰려도 파편을 나누고 원래 위치와 방향을 유지한다', () => {
+  const breaks = new PropBreaks(90);
+  const p: BrokenProp = { kind: 'pine', wx: 0, wy: 0, height: 5, reach: 2, scale: 1, r: 1, g: 1, b: 1 };
+  for (let i = 0; i < 32; i++) { p.wx = i; breaks.add(p, i / 10); }
+  p.kind = 'cottage2';
+  breaks.add(p, 0);
+  let house = 0, total = 0;
+  const xs = new Set<number>();
+  breaks.flush((hit, bearing, limit) => {
+    total += limit;
+    if (hit.kind === 'cottage2') house = limit;
+    else {
+      expect(bearing).toBe(hit.wx / 10);
+      expect(limit).toBeGreaterThanOrEqual(2);
+      xs.add(hit.wx);
+    }
+    return limit;
+  });
+  expect([total, house, xs.size]).toEqual([90, 8, 32]);
+  breaks.flush(() => { throw Error('이전 프레임의 파편이 남음'); });
+  breaks.add(p, 1);
+  breaks.flush((_, bearing, limit) => {
+    expect([bearing, limit]).toEqual([1, 90]);
+    return 12;
   });
 });

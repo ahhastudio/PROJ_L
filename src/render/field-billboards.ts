@@ -1,25 +1,45 @@
 // tools/bake-field-mobs.mjs로 구운 들판 무리. 가까운 모델과 같은 위치·방향 행렬을 쓴다.
 import * as THREE from 'three';
 import frames from './field-mobs.json';
+import treeFrames from './field-trees.json';
 
+type Frame = { row: number; size: number; center: number };
 const rows = new Map(Object.entries(frames));
-const models = new Map<string, { geometry: THREE.PlaneGeometry; materials: THREE.ShaderMaterial }>();
-const atlas = typeof document === 'undefined' ? new THREE.Texture()
-  : new THREE.TextureLoader().load(new URL('./field-mobs.png', import.meta.url).href);
-atlas.colorSpace = THREE.SRGBColorSpace;
+const trees = new Map(Object.entries(treeFrames));
+const models = new Map<Frame, { geometry: THREE.PlaneGeometry; materials: THREE.ShaderMaterial }>();
+
+function loadAtlas(url: URL) {
+  const texture = typeof document === 'undefined' ? new THREE.Texture() : new THREE.TextureLoader().load(url.href);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+const atlas = loadAtlas(new URL('./field-mobs.png', import.meta.url));
+const treeAtlas = loadAtlas(new URL('./field-trees.png', import.meta.url));
 
 /** 로딩 중이거나 이미지를 못 불러오면 기존 3D 무리를 유지한다. */
 export function fieldBillboard(type: string, prepare = false) {
   const frame = rows.get(type);
   if (!frame || (!prepare && typeof document !== 'undefined' && !atlas.image)) return null;
-  const cached = models.get(type);
+  return billboard(frame, atlas, rows.size, false);
+}
+
+export function treeBillboard(kind: string) {
+  const frame = trees.get(kind);
+  return frame ? billboard(frame, treeAtlas, trees.size, true) : null;
+}
+
+export const treesReady = () => typeof document === 'undefined' || !!treeAtlas.image;
+
+function billboard(frame: Frame, atlas: THREE.Texture, height: number, tree: boolean) {
+  const cached = models.get(frame);
   if (cached) return cached;
   const geometry = new THREE.PlaneGeometry(frame.size, frame.size);
   const materials = new THREE.ShaderMaterial({
     fog: true,
+    defines: { ROWS: height.toFixed(1), TILE: tree ? '128.' : '64.', ...(tree ? { FIELD_TREE: 1 } : {}) },
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
-      atlas: { value: atlas }, row: { value: rows.size - 1 - frame.row }, center: { value: frame.center },
+      atlas: { value: atlas }, row: { value: height - 1 - frame.row }, center: { value: frame.center },
     },
     vertexShader: /* glsl */ `
       #include <common>
@@ -27,14 +47,27 @@ export function fieldBillboard(type: string, prepare = false) {
       #include <logdepthbuf_pars_vertex>
       uniform float row, center;
       varying vec2 tile, vUv;
+      #ifdef FIELD_TREE
+        varying vec3 tint;
+      #endif
       void main() {
         mat4 body = modelMatrix * instanceMatrix;
         vec4 world = body * vec4(0., center, 0., 1.);
         vec3 eye = cameraPosition - world.xyz;
         float angle = atan(dot(eye, body[0].xyz), dot(eye, body[2].xyz));
         tile = vec2(mod(floor(angle * (8. / PI2) + .5), 8.), row);
+        #ifdef FIELD_TREE
+          // 나무는 뿌리를 고정한다. 외곽에서 작아지거나 부서진 순간(크기 0)도 본체의 행렬을 따른다.
+          tint = instanceColor;
+          float scale = length(body[1].xyz);
+          vec2 right = vec2(eye.z, -eye.x) / max(length(eye.xz), .0001);
+          world.xz += right * position.x * scale;
+          world.y += position.y * scale;
+        #endif
         vec4 mvPosition = viewMatrix * world;
-        mvPosition.xy += position.xy;
+        #ifndef FIELD_TREE
+          mvPosition.xy += position.xy;
+        #endif
         gl_Position = projectionMatrix * mvPosition;
         #include <logdepthbuf_vertex>
         #include <fog_vertex>
@@ -46,10 +79,17 @@ export function fieldBillboard(type: string, prepare = false) {
       #include <logdepthbuf_pars_fragment>
       uniform sampler2D atlas;
       varying vec2 tile, vUv;
+      #ifdef FIELD_TREE
+        varying vec3 tint;
+      #endif
       void main() {
-        // 가장 작은 밉은 한 칸 8px. 이웃 칸이 가장자리에 비치지 않게 반 픽셀 안에서 읽는다.
-        float lod = clamp(log2(64. * max(fwidth(vUv.x), fwidth(vUv.y))), 0., 3.);
-        vec4 texel = textureLod(atlas, (tile + clamp(vUv, .0625, .9375)) / 8., lod);
+        // 가장 거친 밉의 반 픽셀만큼 안에서 읽어 이웃 칸이 비치지 않게 한다.
+        float lod = clamp(log2(TILE * max(fwidth(vUv.x), fwidth(vUv.y))), 0., 3.);
+        float pad = 4. / TILE;
+        vec4 texel = textureLod(atlas, (tile + clamp(vUv, pad, 1. - pad)) / vec2(8., ROWS), lod);
+        #ifdef FIELD_TREE
+          texel.rgb *= tint;
+        #endif
         if (texel.a < .34) discard;
         #include <logdepthbuf_fragment>
         gl_FragColor = vec4(texel.rgb, 1.);
@@ -58,6 +98,6 @@ export function fieldBillboard(type: string, prepare = false) {
       }`,
   });
   const model = { geometry, materials };
-  models.set(type, model);
+  models.set(frame, model);
   return model;
 }
