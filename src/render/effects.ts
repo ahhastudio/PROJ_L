@@ -62,7 +62,7 @@ const UNION_RING = [0xffffff, 0xffe25a, 0xff7a2a];
 const NUMBER_BUDGET = 6;     // 숫자 팝업(캔버스 다시 그리기)
 const SHARD_BUDGET = 90;     // 처치 파편 개수
 const PROP_DEBRIS_BUDGET = 90;   // 부서진 소품 파편 개수(넘치면 소품은 사라지기만 한다)
-/** 초점에서 이보다 먼 소품은 부서지기만 하고 파편은 만들지 않는다(보이지 않는다). */
+/** 초점과 카메라에서 모두 이보다 먼 소품은 파편을 생략한다. */
 const PROP_DEBRIS_RANGE = 350;
 /** 파편 하나의 크기 상한: 카메라 앞을 막지 않게. */
 const MAX_CHUNK = 2.2;
@@ -1496,7 +1496,11 @@ export class Effects {
   /** 소품 하나가 부서졌다: 그 소품 색의 조각이 몸 높이 곳곳에서 튀어 떨어진다(초점 가까이일 때, 프레임 한도 안에서). */
   private readonly onPropBreak = (p: BrokenProp): void => {
     if (this.hidePropDebris) return;
-    if (Math.hypot(p.wx - this.stage.focusX, p.wy - this.stage.focusY) > PROP_DEBRIS_RANGE) return;
+    const dx = p.wx - this.stage.focusX, dy = p.wy - this.stage.focusY;
+    if (Math.hypot(dx, dy) > PROP_DEBRIS_RANGE) {
+      const eye = this.stage.camera.position;
+      if (Math.hypot(dx - eye.x, dy + eye.z) > PROP_DEBRIS_RANGE) return;
+    }
     this.breaks.add(p, this.lastBearing);
   };
 

@@ -121,17 +121,19 @@ describe('PropField: 높이를 지나가는 기술', () => {
   });
 });
 
-describe('들판의 원거리 나무', () => {
-  function forest() {
+describe('들판의 나무와 집', () => {
+  function fieldProp(house = false) {
     const origin = new THREE.Group(), camera = new THREE.PerspectiveCamera(55);
     const props = new PropField({ origin, camera } as Stage, GAME_DATA);
-    props.update(...A);
+    const focus: [number, number] = house ? [-469, 668] : A;
+    props.update(...focus);
     const matrix = new THREE.Matrix4();
     for (const far of origin.children) {
       if (!(far instanceof THREE.InstancedMesh) || !far.name.endsWith('-far')) continue;
+      if (far.name.includes('cottage') !== house) continue;
       for (let i = 0; i < far.count; i++) {
         far.getMatrixAt(i, matrix);
-        const x = matrix.elements[12], y = -matrix.elements[14], distance = Math.hypot(x - A[0], y - A[1]);
+        const x = matrix.elements[12], y = -matrix.elements[14], distance = Math.hypot(x - focus[0], y - focus[1]);
         if (distance < 160 || distance > 210) continue;
         const near = origin.getObjectByName(far.name.slice(0, -4)) as THREE.InstancedMesh;
         const at = (mesh: THREE.InstancedMesh) => {
@@ -144,21 +146,20 @@ describe('들판의 원거리 나무', () => {
         };
         const tint = new THREE.Color();
         far.getColorAt(i, tint);
-        return { props, camera, x, y, far, near, at, tint, matrix };
+        return { props, camera, x, y, far, near, at, tint, matrix, focus };
       }
     }
-    throw Error('숲에 원거리 나무가 없음');
+    throw Error('해당 원거리 소품이 없음');
   }
 
-  it('카메라가 멀어도 공격 전방은 3D다. 위치·크기·색을 유지하고 파괴 후 어느 쪽에도 남지 않는다', () => {
-    const { props, x, y, far, near, at, matrix, tint } = forest();
+  it.each([false, true])('고속 추적 중에는 가까이서도 평면이 사라지고 파괴가 한 번만 일어난다 (집 %s)', house => {
+    const { props, camera, x, y, far, near, at, matrix, tint, focus } = fieldProp(house);
     expect(far.geometry.index!.count).toBe(6);
     expect(far.castShadow).toBe(false);
     expect(near.castShadow).toBe(true);
     expect(at(near)).toHaveLength(0);
-    const dx = x - A[0], dz = A[1] - y;
-    // 초점은 그대로, 기술만 앞질러 나무 60m 앞에 도착한다.
-    props.update(...A, { x: dx - 60, z: dz, dx: 1, dz: 0, speed: 2400 });
+    camera.position.set(x - focus[0], 3, focus[1] - y + 15);
+    props.update(...focus);
     expect(at(far)).toHaveLength(0);
     const indices = at(near);
     expect(indices).toHaveLength(1);
@@ -167,17 +168,24 @@ describe('들판의 원거리 나무', () => {
     near.getColorAt(indices[0], color);
     expect(pos.equals(matrix)).toBe(true);
     expect(color.equals(tint)).toBe(true);
+    props.update(...focus, true);
+    expect([at(near).length, at(far).length]).toEqual([0, 1]);
+    props.update(...focus);
+    expect([at(near).length, at(far).length]).toEqual([1, 0]);
+    props.update(...focus, true);
     expect(collect(props, x, y, x, y, 0).map(p => p.kind)).toContain(near.name.slice(5));
-    props.update(...A);
+    expect(at(far)).toHaveLength(0);
+    expect(collect(props, x, y, x, y, 0)).toHaveLength(0);
+    props.update(...focus);
     expect(at(near)).toHaveLength(0);
     expect(at(far)).toHaveLength(0);
     props.restore();
-    props.update(...A);
-    expect(at(far)).toHaveLength(1);
+    props.update(...focus, true);
+    expect([at(near).length, at(far).length]).toEqual([0, 1]);
   });
 
   it('줌만 바꿔도 나무가 전환되고 멀리서 부순 평면도 즉시 사라진다', () => {
-    const { props, camera, x, y, far, near, at } = forest();
+    const { props, camera, x, y, far, near, at } = fieldProp();
     camera.fov = 24;
     props.update(...A);
     expect([at(near).length, at(far).length]).toEqual([1, 0]);

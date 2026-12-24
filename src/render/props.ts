@@ -3,8 +3,7 @@
 // 원경 덩어리(vista.ts)와 자연스럽게 바통을 주고받는다.
 // 부서짐(화면만): 기술이 지나간 폭 안의 큰 소품(나무·덤불·집·바위 등)은 칸 열쇠로 기억해 그 인스턴스를 크기 0으로 만들고,
 // 다시 채울 때도 건너뛴다. restore()가 모두 되돌린다(새 들판). sim·골드와는 상관없다.
-import type { FlightLane } from './camera';
-import { treeBillboard, treesReady } from './field-billboards';
+import { propBillboard, propsReady } from './field-billboards';
 import { WONDERS } from './wonders';
 import * as THREE from 'three';
 import type { RaidTerrain } from '../sim/raid-terrain';
@@ -201,12 +200,11 @@ export class Clearings {
 /** keys: 인스턴스 순번 → 칸 열쇠(부술 때 그 인스턴스를 찾는다). */
 interface Pool { mesh: THREE.InstancedMesh; outline: THREE.InstancedMesh | null; used: number; keys: Int32Array; far?: Pool; }
 
-const TREE_RANGE = 110;
-const TREE_LANE_HALF = 48;
-const TREE_FOV = Math.tan(55 * Math.PI / 360);
+const PROP_RANGE = 110;
+const PROP_FOV = Math.tan(55 * Math.PI / 360);
 
-/** 크기와 회전, 색, 칸 열쇠를 함께 옮겨 부서질 때도 한 자리에 한 그루만 남긴다. */
-function transferTree(from: Pool, i: number, to: Pool): void {
+/** 크기와 회전, 색, 칸 열쇠를 함께 옮겨 부서질 때도 한 자리에 하나만 남긴다. */
+function transferProp(from: Pool, i: number, to: Pool): void {
   const last = --from.used, dest = to.used++;
   const m = from.mesh.instanceMatrix.array, c = from.mesh.instanceColor!.array;
   to.mesh.instanceMatrix.array.set(m.subarray(i * 16, i * 16 + 16), dest * 16);
@@ -257,12 +255,12 @@ export class PropField {
   /** 종류별 파편 모양: 꼭짓점 색 중 많이 쓰인 색(최대 3개)과 키(m, 크기 배율 1). */
   private readonly looks = new Map<PropKind, PropLook>();
   private maxReach = 0;
-  private readonly treePools: Pool[] = [];
+  private readonly lodPools: Pool[] = [];
   private readonly camera: THREE.PerspectiveCamera;
-  private treeX = 0;
-  private treeZ = 0;
-  private treeRange = TREE_RANGE;
-  private flatTrees = false;
+  private cameraX = 0;
+  private cameraZ = 0;
+  private modelRange = PROP_RANGE;
+  private canFlatten = false;
   private largeState: LayerState | null = null;
 
   /** broken: 부서진 소품(다른 PropField와 나눠 가질 수 있다) */
@@ -300,12 +298,12 @@ export class PropField {
           return { mesh, outline, used: 0, keys: new Int32Array(capacity) };
         };
         const pool = makePool(model.display ?? model.geometry, mat, model.outline);
-        const board = treeBillboard(kind);
+        const board = propBillboard(kind);
         if (board) {
-          pool.mesh.name = 'tree-' + kind;
+          pool.mesh.name = 'prop-' + kind;
           pool.far = makePool(board.geometry, board.materials, 0);
-          pool.far.mesh.name = 'tree-' + kind + '-far';
-          this.treePools.push(pool);
+          pool.far.mesh.name = 'prop-' + kind + '-far';
+          this.lodPools.push(pool);
         }
         pools.set(kind, pool);
       }
@@ -459,54 +457,49 @@ export class PropField {
     for (const m of this.glowMats) m.color.setRGB(k, k * 0.92, k * 0.85);
   }
 
-  update(fx: number, fy: number, lane: FlightLane | null = null): void {
+  update(fx: number, fy: number, fastFlight = false): void {
     const cam = this.camera;
-    this.treeX = fx + (cam?.position.x ?? 0);
-    this.treeZ = -fy + (cam?.position.z ?? 0);
-    this.treeRange = TREE_RANGE * Math.max(1, TREE_FOV / Math.tan((cam?.fov ?? 55) * Math.PI / 360));
-    this.flatTrees = treesReady();
+    this.cameraX = fx + (cam?.position.x ?? 0);
+    this.cameraZ = -fy + (cam?.position.z ?? 0);
+    this.modelRange = fastFlight ? 0 : PROP_RANGE * Math.max(1, PROP_FOV / Math.tan((cam?.fov ?? 55) * Math.PI / 360));
+    this.canFlatten = propsReady();
     // 처음에는 모든 층을 채우고 이후에는 가장 밀린 층 하나만 다시 채운다.
-    let pick: LayerState | null = null, filledTrees = false;
+    let pick: LayerState | null = null, filledLarge = false;
     let worst = 1;
     for (const ls of this.layers) {
       if (Number.isNaN(ls.lastX)) {
-        this.rebuild(ls, fx, fy, lane);
-        if (ls === this.largeState) filledTrees = true;
+        this.rebuild(ls, fx, fy);
+        if (ls === this.largeState) filledLarge = true;
         continue;
       }
       const over = (Math.abs(fx - ls.lastX) + Math.abs(fy - ls.lastY)) / REBUILD_MOVE[ls.layer.id];
       if (over >= worst) { worst = over; pick = ls; }
     }
-    if (pick) this.rebuild(pick, fx, fy, lane);
-    // 카메라만 움직이거나 작은 층 차례여도 공격 앞의 나무는 바로 3D로 세운다.
-    if (!filledTrees && pick !== this.largeState) this.updateTrees(fx, fy, lane);
+    if (pick) this.rebuild(pick, fx, fy);
+    // 같은 칸에서도 고속 추적이 시작되거나 끝나면 바로 표시 방식을 바꾼다.
+    if (!filledLarge && pick !== this.largeState) this.updateModels();
   }
 
-  private distant(x: number, z: number, fx: number, fy: number, lane: FlightLane | null, wasFar = false): boolean {
-    if (!this.flatTrees) return false;
-    // 카메라 흔들림으로 경계에서 번갈아 그리지 않게 돌아갈 때는 여유를 둔다.
+  private distant(x: number, z: number, wasFar = false): boolean {
+    if (!this.canFlatten) return false;
+    // 고속 추적 중에는 충돌 직전까지 평면을 유지한다. 멈추면 가까운 소품은 즉시 복원한다.
+    if (!this.modelRange) return true;
     const margin = wasFar ? 0 : 8;
-    if ((x - this.treeX) ** 2 + (z - this.treeZ) ** 2 <= (this.treeRange + margin) ** 2) return false;
-    // 초점보다 훨씬 앞서 달리는 기술의 실제 위치에서 전방 끝까지. 바로 뒤 파괴 구간도 포함한다.
-    if (lane) {
-      const dx = x - fx - lane.x, dz = z + fy - lane.z;
-      if (dx * lane.dx + dz * lane.dz >= -TREE_RANGE - margin &&
-          Math.abs(dx * lane.dz - dz * lane.dx) <= TREE_LANE_HALF + margin) return false;
-    }
-    return true;
+    return (x - this.cameraX) ** 2 + (z - this.cameraZ) ** 2 > (this.modelRange + margin) ** 2;
   }
 
-  private updateTrees(fx: number, fy: number, lane: FlightLane | null): void {
-    for (const near of this.treePools) {
+  private updateModels(): void {
+    for (const near of this.lodPools) {
       const far = near.far!;
+      if (!this.modelRange && this.canFlatten && !near.used) continue;
       let changed = false;
       for (const from of [near, far]) {
         const m = from.mesh.instanceMatrix.array;
         for (let i = from.used - 1; i >= 0; i--) {
           const at = i * 16;
           if (!m[at + 5]) continue; // 이미 부서져 크기가 0인 칸
-          if (this.distant(m[at + 12], m[at + 14], fx, fy, lane, from === far) === (from === far)) continue;
-          transferTree(from, i, from === far ? near : far);
+          if (this.distant(m[at + 12], m[at + 14], from === far) === (from === far)) continue;
+          transferProp(from, i, from === far ? near : far);
           changed = true;
         }
       }
@@ -514,21 +507,21 @@ export class PropField {
     }
   }
 
-  private rebuild(ls: LayerState, fx: number, fy: number, lane: FlightLane | null): void {
+  private rebuild(ls: LayerState, fx: number, fy: number): void {
     ls.lastX = fx;
     ls.lastY = fy;
     for (const pool of ls.pools.values()) {
       pool.used = 0;
       if (pool.far) pool.far.used = 0;
     }
-    this.fill(ls, fx, fy, lane);
+    this.fill(ls, fx, fy);
     for (const pool of ls.pools.values()) {
       upload(pool);
       if (pool.far) upload(pool.far);
     }
   }
 
-  private fill(ls: LayerState, fx: number, fy: number, lane: FlightLane | null): void {
+  private fill(ls: LayerState, fx: number, fy: number): void {
     const layer = ls.layer;
     const { cell, radius, id } = layer;
     const r2 = (radius + cell) ** 2;
@@ -548,7 +541,7 @@ export class PropField {
         const p = this.cellProp;
         if (!this.propAt(layer, cx, cy, p)) continue;
         const near = ls.pools.get(p.kind)!;
-        const pool = near.far && this.distant(wx, -wy, fx, fy, lane) ? near.far : near;
+        const pool = near.far && this.distant(wx, -wy) ? near.far : near;
         if (pool.used >= pool.mesh.instanceMatrix.count) continue;
         const s = p.scale * grow;
         simToWorld(wx, wy, this.pos);

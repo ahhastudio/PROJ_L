@@ -164,3 +164,35 @@ it('차지 공격을 따라 초점이 이동하면 원거리 무리가 중복 �
   view.update(0, 1, .03);
   expect(counts()).toEqual([1, 299]);
 });
+
+it('고속 추적 중에는 가까운 배우도 평면으로 바뀌고, 맞으면 그 자리에 3D 몸만 날아간다', () => {
+  const stage = stageForTest(), view = new MonsterView(stage, GAME_DATA);
+  const mob = monster(1, 260), boss: Monster = { ...monster(2, 270), boss: true };
+  stage.camera.position.z = -240;
+  view.setRun([mob, boss]);
+  view.update(0, 0, .02);
+  const actors = () => stage.origin.children.filter(o => o instanceof THREE.Group && o.visible);
+  expect(actors()).toHaveLength(2);
+  view.update(0, 0, .02, true);
+  const flat = stage.origin.getObjectByName('field-goblin-far') as THREE.InstancedMesh;
+  expect(flat.count).toBe(1);
+  expect(actors()).toHaveLength(1);
+  expect(view.screenTargets()).toEqual([mob, boss]);
+  view.update(0, 0, .02);
+  expect(flat.count).toBe(0);
+  expect(actors()).toHaveLength(2);
+  view.update(0, 0, .02, true);
+  mob.alive = false;
+  view.onEvent({ type: 'kill', monsterId: mob.id, gold: 1, by: 'mage' });
+  view.update(0, 0, .02, true);
+  expect(flat.count).toBe(0);
+  const body = stage.origin.getObjectByName('flung-goblin') as THREE.InstancedMesh;
+  expect(body.count).toBe(1);
+  expect(body.geometry.attributes.position.count).toBeGreaterThan(4);
+  const matrix = new THREE.Matrix4();
+  body.getMatrixAt(0, matrix);
+  expect(matrix.elements[14]).toBeCloseTo(-260, 0);
+  view.update(0, 0, .02);
+  expect(actors()).toHaveLength(1);
+  expect(view.screenTargets()).toEqual([boss]);
+});

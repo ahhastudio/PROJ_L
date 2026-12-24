@@ -33,5 +33,15 @@
     "row": 6,
     "size": 6.7771,
     "center": 2.162
+  },
+  "cottage": {
+    "row": 7,
+    "size": 7.1026,
+    "center": 2.6
+  },
+  "cottage2": {
+    "row": 8,
+    "size": 7.36,
+    "center": 3.2
   }
 }
