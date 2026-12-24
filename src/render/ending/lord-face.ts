@@ -126,23 +126,39 @@ export class LordFace {
       g.restore(); return;
     }
     const box = m.grit, mouth = new Path2D();
-    mouth.moveTo(-w, -up * .9 - box * 10);
-    mouth.quadraticCurveTo(0, up * .75 - 14 - tall * .32, w, -up - lift - box * 10);
+    const left = -up * .9 - box * 10, arch = up * .75 - 14 - tall * .32, right = -up - lift - box * 10;
+    mouth.moveTo(-w, left);
+    mouth.quadraticCurveTo(0, arch, w, right);
     mouth.bezierCurveTo(w * (1 + .1 * box), tall * .55, w * .62, tall * .82, 0, tall * .8 + up * .3);
     mouth.bezierCurveTo(-w * .62, tall * .82, -w * (1 + .1 * box), tall * .55, -w, -up * .9 - box * 10);
     g.fillStyle = '#461325'; g.fill(mouth);
     g.save(); g.clip(mouth);
     g.fillStyle = '#ff7a82'; g.beginPath(); g.ellipse(0, tall * .92, w * .62, tall * .34, 0, 0, 2 * Math.PI); g.fill();
-    g.fillStyle = '#fff1da'; g.strokeStyle = INK;
-    if (box > .5) {
-      // 악문 이: 두 줄이 맞물린다
-      g.fillRect(-w * 1.2, -70, w * 2.4, 190);
-      g.lineWidth = 7; g.beginPath(); g.moveTo(-w * 1.1, tall * .22); g.quadraticCurveTo(0, tall * .3 + 6, w * 1.1, tall * .16); g.stroke();
-      g.lineWidth = 4;
-      for (let i = -4; i <= 4; i++) { g.beginPath(); g.moveTo(i * w * .23, -70); g.lineTo(i * w * .22, 120); g.stroke(); }
-    } else {
-      g.beginPath(); g.moveTo(-w * 1.1, -90); g.lineTo(w * 1.1, -90); g.lineTo(w * 1.1, -up - lift + 4); g.quadraticCurveTo(0, up * .75 - 2 - tall * .26, -w * 1.1, -up + 6); g.closePath(); g.fill();
-    }
+    // 윗입술의 곡선을 따라 길이가 다른 이와 안으로 굽은 송곳니를 놓는다.
+    // 악물 때는 같은 윤곽에 아랫니가 맞물리고, 입을 벌리면 아래턱만 내려간다.
+    const lip = (x: number) => {
+      const u = (x + 1) * .5;
+      return mix(mix(left, arch, u), mix(arch, right, u), u);
+    };
+    const bite = new Path2D(), unit = mix(.9, tall / 42, box);
+    const tip = (x: number, depth: number) => bite.lineTo(w * x, lip(x) + depth * unit);
+    bite.moveTo(-w, left);
+    tip(-.76, 8);
+    bite.quadraticCurveTo(-.72 * w, lip(-.72) + 22 * unit, -.51 * w, lip(-.51) + 33 * unit);
+    tip(-.44, 14); tip(-.23, 24 + 3 * box); tip(-.10, 14 + 3 * box);
+    tip(.06, 26 + 3 * box); tip(.24, 12 + 3 * box); tip(.38, 22 + 3 * box); tip(.45, 12);
+    bite.quadraticCurveTo(.45 * w, lip(.45) + 23 * unit, .51 * w, lip(.51) + 35 * unit);
+    tip(.78, 8); tip(1, 0);
+    const upper = new Path2D(bite), lower = new Path2D(bite);
+    upper.lineTo(w, -100); upper.lineTo(-w, -100);
+    lower.lineTo(w, 120); lower.lineTo(-w, 120);
+    g.fillStyle = '#ebd6b9'; g.fill(upper);
+    g.save();
+    g.translate(0, (1 - box) * tall * 1.1);
+    g.fillStyle = '#c4a5a1'; g.fill(lower);
+    g.lineWidth = 5; g.stroke(bite);
+    g.restore();
+    g.lineWidth = 5; g.stroke(bite);
     g.restore();
     g.lineWidth = 13; g.strokeStyle = INK; g.stroke(mouth);
     g.restore();
