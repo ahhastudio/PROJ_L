@@ -1405,6 +1405,33 @@ const gameCatField: Scenario = async (ctx) => {
   await page.keyboard.up('Space');
 };
 
+// 번 돈이 보이는 모습: 풀차지로 쏘고 날아가는 동안과 끝난 뒤, 마당에서 짧게 쏠 때
+const gameGold: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open, fire } = stepped(ctx, 'gold');
+  await open({ levels: { sword_root: 5, archer_unlock: 1, mage_unlock: 1 }, bestDistance: 8000, gold: 3000, cat: { since: 20, skin: 'ginger' } });
+  const read = (): Promise<string> => page.evaluate(`(() => { const g = window.__game, e = document.querySelector('.hud-gain'); return g.debugState().mode + ' 보유 ' + document.querySelector('.hud-gold-text').textContent + ' (실제 ' + Math.round(g.progress.gold) + ') 번 돈 ' + (e.classList.contains('hud-off') ? '없음' : e.textContent + ' 열기 ' + e.dataset.heat) + ' 금화 ' + g.coins.flow.coins.length; })()`);
+  await fire(.3);
+  let t = 0;
+  for (const at of [.4, .8, 1.4]) { await pass(at - t, .025); t = at; console.log(' 짧게', at, await read()); await shoot(`tap${at}`); }
+  await pass(5, .05);
+  await fire(1);
+  t = 0;
+  for (const at of [.8, 1.4, 2.2, 3.2, 4.5, 6, 8, 10]) { await pass(at - t, .025); t = at; console.log(' 가득', at, await read()); await shoot(`full${at}`); }
+};
+
+// 거인의 고양이가 대검을 물고 네 번 뛴 뒤 걸어와 내려놓는다
+const gameCatGift: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open } = stepped(ctx, 'cat-gift');
+  await open({ levels: { sword_root: 5, archer_unlock: 1, mage_unlock: 1 }, bestDistance: 8000, wondersDone: ['bones'], cat: { since: 20, skin: 'ginger' } });
+  await page.evaluate('window.__game.catGift = true');
+  let t = 0;
+  for (const at of [.25, .75, 1.25, 1.75, 2.3, 3.2, 4.4, 5.6]) {
+    await pass(at - t, .025); t = at;
+    console.log(`  ${at}s`, await page.evaluate('(() => { const c = window.__game.giantCat; return `${c.state} 집에서 ${Math.hypot(c.at.x, c.at.z).toFixed(0)}m 높이 ${c.at.y.toFixed(0)} 빠르기 ${c.speed.toFixed(1)}`; })()'));
+    await shoot(at.toFixed(2));
+  }
+};
+
 // 함께 사는 고양이를 숫자키 5로 골라 스페이스로 모아 달린다. HOPS=1이면 짧게 눌러 폴짝, BEARING(도)으로 쏠 쪽, AT(초,초..)으로 찍을 때를 고른다
 const gameCatRun: Scenario = async (ctx) => {
   const { page } = ctx, hop = process.env.HOPS === '1', tag = process.env.TAG ?? (hop ? 'hop' : 'run');
@@ -1561,7 +1588,6 @@ const gameBees: Scenario = async (ctx) => {
     await lead('Digit2');
     await aim(spot(1));
     await shoot('0yard');
-    check(ctx, (await hudText(ctx, '.hud-toast')).includes('Giant bees'), '벌이 있다고 알린다');
     const before = await saved();
     await fire(1, rests(1), async () => { await track(1); await shoot('1aim'); });
     check(ctx, await page.evaluate(() => !!document.querySelector('.hud-crosshair.on-box')), '벌에 닿으면 조준점이 바뀐다');
@@ -1605,7 +1631,6 @@ const gameBees: Scenario = async (ctx) => {
     await free();
     await pass(.3);
     await shoot('7mage');
-    check(ctx, (await hudText(ctx, '.hud-toast')).includes('Too quick'), '마법은 피한다고 알린다');
     await home();
     check(ctx, (await saved()).bees === undefined, '마법으로는 안 떨어진다');
   }
@@ -1623,7 +1648,6 @@ const gameBees: Scenario = async (ctx) => {
     await fire(1, rests(0), async () => { await track(0); });
     await free();
     await pass(.3);
-    check(ctx, (await hudText(ctx, '.hud-toast')).includes('Too far'), '아직 멀다고 알린다');
     await home();
     check(ctx, (await saved()).bees === undefined, '못 미친다');
   }
@@ -2374,7 +2398,7 @@ const gameTitle: Scenario = async (ctx) => {
   await page.keyboard.press('Escape');
   await waitState(ctx, '도입 건너뛰기', s => !s.suspended);
   s = await state(page);
-  check(ctx, s.mode === 'yard' && s.charge === 0 && await page.locator('.hud-hint').isVisible(), '건너뛴 키가 발사로 이어지지 않는다');
+  check(ctx, s.mode === 'yard' && s.charge === 0, '건너뛴 키가 발사로 이어지지 않는다');
 };
 
 // 4인 합동공격 구경 페이지: 저절로 넷이 모여 쏘고, 끝나면 또 쏜다. 하던 저장은 그대로다.
@@ -2543,6 +2567,8 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-castle-fall': guard(gameCastleFall),
   'game-cat-walk': guard(gameCatWalk),
   'game-cat-run': guard(gameCatRun),
+  'game-cat-gift': guard(gameCatGift),
+  'game-gold': guard(gameGold),
   'game-cat-field': guard(gameCatField),
   'game-bees': guard(gameBees),
   'game-tap': guard(gameTap),

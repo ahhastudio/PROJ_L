@@ -10,7 +10,7 @@
 
 /* ── 글자 ── */
 body .hud, body .place { text-shadow: none; font-weight: 800; }
-body .hud-bar-text, body .hud-run, body .hud-slot-sub, body .hud-slot-key, body .hud-slot-star, body .hud-burst-label, body .hud-burst-gold, body .hud-alert, body .hud-best-label {
+body .hud-bar-text, body .hud-run, body .hud-gain, body .hud-slot-sub, body .hud-slot-key, body .hud-slot-star, body .hud-burst-label, body .hud-burst-gold, body .hud-alert, body .hud-best-label {
   -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; text-shadow: none; opacity: 1;
 }
 body .hud-alert { opacity: 0; }
@@ -344,5 +344,6 @@ body .hud-slot.blessed { box-shadow: 0 0 0 3px var(--blessing, #ffd65a), 0 0 0 6
 body .hud-slot-cat { --c:#ffb45e; margin-left:14px; scale:.88; transform-origin:50% 100%; }
 body .hud-slot-miner { --c:#ffd23a; cursor:default; pointer-events:none; }
 body .hud-slot-cat:not(.hud-off) + .hud-slot-miner { margin-left:4px; }
-body .hud-slot-cat .hud-slot-icon { background:#fff3de url('./title/cats.webp') var(--coat,0%) 50%/1000% auto no-repeat; }
+/* 한 칸 192px짜리 그림에서 얼굴 124px만 잘라 칸을 채운다 */
+body .hud-slot-cat .hud-slot-icon { background:#fff3de url('./title/cats.webp') calc(1.67% + var(--coat,0%) * .9621) 11%/1548.4% auto no-repeat; }
 body .hud-slot-miner .hud-slot-icon { background:url('./portraits/miner.png') center/cover; }

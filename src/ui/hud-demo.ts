@@ -41,7 +41,6 @@ export function mountHudDemo(uiRoot: HTMLElement, opts: { touch?: boolean; phase
     cooldowns: { sword: { left: 0.6, seconds: 36 } }, ready: ['priest'], joined: ['priest'],
     fastForward: 4,
   };
-  hud.toast('Yawning Black Knight down!', 600);
 
   const input = opts.touch ? new Input({ target: bg, uiRoot, turnSpeed: 1.6 }) : null;
   if (input) {

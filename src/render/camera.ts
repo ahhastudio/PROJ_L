@@ -8,8 +8,10 @@ import { chaseView, monsterScale, teamView } from '../chase';
 import { simToWorld, type Stage } from './scene';
 
 type Mode = 'yard' | 'cat' | 'follow' | 'raid' | 'static' | 'shot';
-/** 집고양이를 골랐을 때 그 뒤에서 보는 구도(m): 물러난 거리, 모으면 다가선 거리, 눈높이 */
-const CAT_FRAME = { back: 26, near: 25, up: 9.4 };
+/** 집고양이를 골랐을 때 그 뒤에서 보는 구도(m): 물러난 거리와 눈높이, 모으면 다가선 거리와 눈높이 */
+const CAT_FRAME = { back: 26, up: 9.4, near: 18, nearUp: 7.4 };
+/** 달리는 고양이를 쫓는 구도: 물러나는 거리를 정하는 빠르기(m/s, chase.ts)와 온몸이 들어오게 담을 폭(m) */
+export const CAT_VIEW = 500, CAT_SPAN = 31;
 
 /** aimHeight: 기술 발사 높이(m, balance.shot.launchHeight). 마당 조준선(화면 가운데)이 이 높이에서 나가는 탄도 위를 가리킨다. */
 export interface CameraTuning { fovYard: number; fovZoomed: number; aimHeight?: number; frame: FrameTuning; levelUpDeg?: number; }
@@ -188,13 +190,19 @@ export class CameraRig {
   /** 기술 (wx, wy)의 뒤에서 bearing 방향으로 부드럽게 따라간다. speed(m/s)가 빠를수록 물러나 위에서 본다(chase.ts). h: 기술 높이(m, 기본 발사 높이) — 높낮이 그대로 따라 오르내린다. */
   follow(wx: number, wy: number, bearing: number, dt: number, h = this.aimHeight, speed = 0, movingShot = false, span = 0): void {
     this.followSpan = span;
-    const carry = movingShot && this.mode === 'static';
+    const cat = this.mode === 'cat', carry = movingShot && (cat || this.mode === 'static');
     if (this.mode !== 'follow') this.followSpeed = 0;
     this.setMode('follow');
     if (carry) {
       this.blendWithShot = true;
       this.bearing = bearing;
       this.followH = h;
+      if (cat) {
+        // 이전 자리를 초점이 아니라 고양이 기준으로 옮겨 함께 달리게 하고, 아득히 먼 시선은 같은 쪽 가까이로 당긴다
+        const x = this.targetX - this.focusX, z = this.focusY - this.targetY;
+        this.fromLook.sub(this.fromEye).setLength(CAT_FRAME.back * 2).add(this.fromEye);
+        for (const v of [this.fromEye, this.fromLook]) { v.x -= x; v.z -= z; }
+      }
     }
     this.followSpeed += (speed - this.followSpeed) * approach(FOLLOW_SPEED_RATE, dt);
     // 오르는 기술은 높이도 빠르게 바뀐다. 늦추면 기술이 화면 위로 달아난다
@@ -367,9 +375,9 @@ export class CameraRig {
       eye.set(this.fe.x, this.fe.y, this.fe.z);
       look.set(this.fl.x, this.fl.y, this.fl.z);
     } else if (this.mode === 'cat') {
-      const back = lerp(CAT_FRAME.back, CAT_FRAME.near, this.zoom), far = back + YARD_LOOK_FAR;
-      simToWorld(tx - fx * back, ty - fy * back, eye, CAT_FRAME.up);
-      simToWorld(tx + fx * (far - back), ty + fy * (far - back), look, CAT_FRAME.up + far * Math.tan(this.pitch));
+      const back = lerp(CAT_FRAME.back, CAT_FRAME.near, this.zoom), up = lerp(CAT_FRAME.up, CAT_FRAME.nearUp, this.zoom), far = back + YARD_LOOK_FAR;
+      simToWorld(tx - fx * back, ty - fy * back, eye, up);
+      simToWorld(tx + fx * (far - back), ty + fy * (far - back), look, up + far * Math.tan(this.pitch));
     } else if (this.mode === 'follow') {
       const lift = this.followH - this.aimHeight;
       const c = chaseView(this.followSpeed);

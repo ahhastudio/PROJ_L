@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { Group } from 'three';
+import { Group, type Vector3 } from 'three';
 import { GiantCat, WAKE_SECONDS } from '../../src/render/giant-cat';
 
 const run = (cat: GiantCat, seconds: number, step?: (dt: number) => void): void => {
@@ -21,7 +21,27 @@ it('깨면 대검을 물고 뛰어와 한 번만 내려놓고, 펑 작아진다'
   cat.bring(0);
   expect(cat.giving).toBe(true);
   expect(cat.state).toBe('hopping');
-  run(cat, 8, () => cat.yard());
+  // 네 번 뛰고, 남은 길은 땅에 붙어 걸어온다
+  const at = (cat as unknown as { at: Vector3 }).at;
+  let hops = 0, air = false, stepped = 0, most = 0;
+  for (let i = 0; i < 400 && cat.state !== 'giving'; i++) {
+    const was = Math.hypot(at.x, at.z), walking = cat.state === 'walking';
+    // 멈춘 프레임(dt 0)이 끼어도 걸음이 끊기지 않는다
+    cat.yard(); cat.update(0, 0, 0, true); cat.update(1 / 30, 0, 0, true);
+    if (at.y > 5 && !air) hops++;
+    air = at.y > 5;
+    if (!walking || cat.state !== 'walking') continue;
+    expect(cat.giving).toBe(true);
+    expect(at.y).toBe(0);
+    stepped += was - Math.hypot(at.x, at.z);
+    most = Math.max(most, was - Math.hypot(at.x, at.z));
+  }
+  expect(hops).toBe(4);
+  expect(stepped).toBeGreaterThan(200);
+  expect(most).toBeGreaterThan(2.5);
+  expect(most).toBeLessThan(5);
+  expect(cat.state).toBe('giving');
+  run(cat, 5, () => cat.yard());
   expect(gifts).toBe(1);
   expect(heard.slice(2)).toEqual(['purr', 'poof']);
   expect(cat.state).toBe('gone');
