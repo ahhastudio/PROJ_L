@@ -171,8 +171,6 @@ const STEER_CAMERA = 0.16;
 const CAT_LEAVES = .45, CAT_VIEW = 900;
 /** 고양이의 온몸이 들어오게 담을 폭(m) */
 const CAT_SPAN = 48;
-/** 고양이가 공격을 뒤에서 쫓을 때 둘을 함께 담을 폭(m) */
-const CHASE_SPAN = 58;
 /** 볼거리 연출(초). 세계수는 엘프들이 환호한다 */
 const SCENE_SECONDS = 2.8;
 const TREE_SECONDS = 3.4;
@@ -416,8 +414,6 @@ export class Game {
   private readonly giantCat: GiantCat;
   /** 집고양이가 보기만 한 풀차지 수. 처음엔 두 번째에 나간다 */
   private catBored = 1;
-  /** 쫓는 고양이까지 담으려고 물러난 폭(m) */
-  private chaseSpan = 0;
   private readonly yardMiner: YardMiner;
   private readonly catDash: CatDashView;
   /** 다음 발사는 고양이가 달린다 */
@@ -2512,7 +2508,7 @@ export class Game {
       cat.yard(dt, this.viewBearing, this.flow.charging && s.charging);
     } else if (r?.launch.cat && (mode === 'run' || mode === 'result')) {
       const beast = this.effects.beastAge();
-      cat.chase(dt, { ox: r.launch.ox, oy: r.launch.oy, bearing: r.launch.bearing, wx: r.leadWx, wy: r.leadWy }, !r.sim.finished, !beast && !this.cinema.onStage && !this.spectacle.cutting);
+      cat.chase(dt, { ox: r.launch.ox, oy: r.launch.oy, bearing: r.launch.bearing, wx: r.leadWx, wy: r.leadWy }, !r.sim.finished, !beast && !this.cinema.onStage && !this.spectacle.cutting, this.rig.chaseBack);
     }
     const looking = r && mode !== 'yard';
     cat.update(dt, looking ? r.leadWx : this.x, looking ? r.leadWy : this.y, mode !== 'raid');
@@ -2875,10 +2871,9 @@ export class Game {
   private chase(r: RunState, dt: number): void {
     // 인간 성의 결계에 막힌 판은 막 너머로 미끄러져 들어가지 않는다
     const b = r.launch.bearing, g = r.sim.finished && !r.sim.result().ward ? endGlide(chaseView(r.speed).back, r.linger) : 0;
-    this.chaseSpan += ((r.launch.cat && this.giantCat.running ? CHASE_SPAN : 0) - this.chaseSpan) * (1 - Math.exp(-6 * dt));
     // 다 날고 터지면 어느 각도로 쏘았든 눈높이에서 하늘을 등지고 본다
     this.rig.climb = !r.launch.sky ? r.sim.projectiles[0] ? flightSlope(r.sim.projectiles[0], Math.hypot(r.leadWx - r.launch.ox, r.leadWy - r.launch.oy)) : 0 : r.sim.finished ? this.rig.climb + (SKY_END_TILT - this.rig.climb) * (1 - Math.exp(-7 * dt)) : r.sim.projectiles[0]?.slope ?? r.launch.sky.slope;
-    this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b + this.steer * STEER_CAMERA, dt, r.leadH + (r === this.run ? this.effects.lifted * .85 : 0), r.speed, !!r.sim.union, this.chaseSpan);
+    this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b + this.steer * STEER_CAMERA, dt, r.leadH + (r === this.run ? this.effects.lifted * .85 : 0), r.speed, !!r.sim.union);
   }
 
   private leadTo(r: RunState, p: Projectile, d: number, x: number): void {

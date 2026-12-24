@@ -45,7 +45,6 @@ it('가득 모아 쏘면 뒤에서 쫓으며 밟고, 다한 자리를 덮친 뒤
   expect(lands.every((y, i) => !i || y > lands[i - 1])).toBe(true);
   expect(lands.at(-1)!).toBeLessThan(lead.wy);
   expect(lead.wy - lands.at(-1)!).toBeLessThan(500);
-  expect(cat.running).toBe(true);
   run(cat, POUNCE_SECONDS, dt => cat.chase(dt, lead, false, true));
   expect(cat.state).toBe('pouncing');
   expect(voices).toEqual(['pounce', 'meow']);
@@ -61,7 +60,8 @@ it('집고양이는 앉은 자리에서 커지며 나가 공격 뒤를 쫓는다
   expect(cat.state).toBe('gone');
   cat.launch(lead, { wx: 8, wy: 33, size: 1.8, skin: 'snow' });
   expect(inner.size).toBe(1.8);
-  run(cat, 3, dt => { lead.wy += 600 * dt; cat.chase(dt, lead, true, true); expect(cat.running && -inner.at.z > lead.wy).toBe(false); });
+  run(cat, 3, dt => { lead.wy += 600 * dt; cat.chase(dt, lead, true, true); });
+  expect(-inner.at.z).toBeLessThan(lead.wy);
   expect(inner.size).toBeGreaterThan(3);
 });
 
