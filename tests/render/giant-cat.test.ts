@@ -11,21 +11,22 @@ it('겨눈 바로 앞을 비우고 화면 안에 앉으며, 잘 보이면 옮기
   expect(waitingAt(0, 0)).toBeCloseTo(.33);
   expect(waitingAt(-1.5, 0)).toBeCloseTo(-.33);
   expect(Math.abs(waitingAt(3.1, -3.1) + 3.1)).toBeLessThan(.4);
-  expect(hopAt(0).up).toBeCloseTo(0);
-  expect(hopAt(.5)).toMatchObject({ up: 1, pose: 'leap' });
+  expect(hopAt(0)).toBeCloseTo(0);
+  expect(hopAt(.51)).toBeCloseTo(1);
+  expect(hopAt(1)).toBeCloseTo(0);
 });
 
 it('짧은 공격에는 웅크려 씰룩이다가 다시 앉고, 돌아서면 따라와 앉는다', () => {
   const cat = new GiantCat(new Group());
-  const pose = () => (cat as unknown as { look: { pose: string } }).look.pose;
+  const pose = () => { const look = (cat as unknown as { look: { pose: string; move?: string } }).look; return look.move ?? look.pose; };
   cat.stay(0);
   run(cat, .2, dt => cat.yard(dt, 0, false));
   expect(cat.state).toBe('waiting');
   cat.tease();
   run(cat, .5, dt => cat.yard(dt, 0, false));
-  expect(pose()).toBe('crouch');
+  expect(pose()).toBe('stalk');
   run(cat, 1.5, dt => cat.yard(dt, 0, false));
-  expect(pose()).not.toBe('crouch');
+  expect(pose()).not.toBe('stalk');
   run(cat, .6, dt => cat.yard(dt, 2, false));
   expect(cat.state).toBe('hopping');
   run(cat, 3, dt => cat.yard(dt, 2, false));
@@ -40,7 +41,7 @@ it('가득 모아 쏘면 뒤에서 쫓으며 밟고, 다한 자리를 덮친 뒤
   const lead = { ox: 0, oy: 0, bearing: 0, wx: 0, wy: 0 };
   cat.launch(lead);
   expect(cat.state).toBe('chasing');
-  run(cat, 4, dt => { lead.wy += 600 * dt; cat.chase(dt, lead, true, true); });
+  run(cat, 4.2, dt => { lead.wy += 600 * dt; cat.chase(dt, lead, true, true); });
   expect(lands.length).toBeGreaterThan(3);
   expect(lands.every((y, i) => !i || y > lands[i - 1])).toBe(true);
   expect(lands.at(-1)!).toBeLessThan(lead.wy);
@@ -54,16 +55,16 @@ it('가득 모아 쏘면 뒤에서 쫓으며 밟고, 다한 자리를 덮친 뒤
   expect(cat.state).toBe('waiting');
 });
 
-it('다다다 달리다가 덮치고, 놓치면 한 바퀴 굴렀다가 다시 달린다', () => {
+it('전력으로 달리다가 움츠려 덮치고, 놓치면 배로 미끄러졌다가 다시 달린다', () => {
   const cat = new GiantCat(new Group()), poses: string[] = [], lead = { ox: 0, oy: 0, bearing: 0, wx: 0, wy: 900 };
   cat.stay(0);
   cat.launch({ ...lead, wy: 0 });
-  run(cat, 3.2, dt => {
+  run(cat, 3.9, dt => {
     lead.wy += 1500 * dt; cat.chase(dt, lead, true, true);
-    const { pose } = (cat as unknown as { look: { pose: string } }).look;
-    if (poses.at(-1) !== pose) poses.push(pose);
+    const { move } = (cat as unknown as { look: { move: string } }).look;
+    if (poses.at(-1) !== move) poses.push(move);
   });
-  expect(poses).toEqual(['walk', 'crouch', 'leap', 'loaf', 'walk']);
+  expect(poses).toEqual(['gallop', 'gather', 'leap', 'flop', 'gallop']);
 });
 
 it('집고양이는 앉은 자리에서 커지며 나가 공격 뒤를 쫓는다', () => {
