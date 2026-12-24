@@ -1362,8 +1362,26 @@ const gameCatRun: Scenario = async (ctx) => {
   await page.evaluate(b => { const g = window.__game!; g.debugAutoFire(false); g.debugFrameDt(0); if (b !== null) g.debugBearing(b); }, process.env.BEARING ? Number(process.env.BEARING) * DEG : null);
   await pass(2, .1);
   check(ctx, await visible(ctx, '.hud-slot-cat'), '고양이 칸이 보인다');
+  // 고르면 카메라가 고양이 뒤로 가고, 영웅처럼 걷고 돌아선다
+  await shoot('0a-hero');
   await page.keyboard.press('Digit5');
+  await pass(.3); await shoot('0b-pick');
   await pass(1.5, .1);
+  const facing = await page.evaluate('window.__game.aim') as number;
+  const spot = (): Promise<{ wx: number; wy: number; x: number; y: number }> => page.evaluate('(() => { const g = window.__game; return { ...g.yardCat.spot, x: g.x, y: g.y }; })()');
+  for (const [key, name] of [['KeyW', 'front'], ['KeyD', 'right'], ['KeyS', 'back']] as const) {
+    const was = await spot();
+    await page.keyboard.down(key);
+    await pass(1, .05); await shoot(`0c-${name}`);
+    await page.keyboard.up(key);
+    const now = await spot();
+    check(ctx, Math.hypot(now.wx - was.wx, now.wy - was.wy) > 5 && now.x === was.x && now.y === was.y, `${key}: 고양이가 ${Math.hypot(now.wx - was.wx, now.wy - was.wy).toFixed(1)}m 걷고 영웅은 그대로다`);
+    await pass(.5, .05);
+  }
+  await page.evaluate(b => window.__game!.debugBearing(b), facing + Math.PI);
+  await pass(1.2, .05); await shoot('0d-around');
+  if (!process.env.HOUSE) await page.evaluate(b => window.__game!.debugBearing(b), facing);
+  await pass(2, .05);
   check(ctx, await page.evaluate(() => document.querySelector('.hud-slot-cat')?.classList.contains('main') === true), '숫자키 5로 고른다');
   const before = await state(page);
   await page.evaluate(h => window.__game!.debugHoldCharge(h), hop ? .5 : 1);
@@ -1391,6 +1409,11 @@ const gameCatRun: Scenario = async (ctx) => {
   check(ctx, y.best === before.best, '최고 기록은 그대로다');
   await pass(1.5);
   await shoot('3home');
+  await page.keyboard.press('Digit5');
+  await pass(1.2, .05);
+  await shoot('3hero');
+  await page.keyboard.press('Digit5');
+  await pass(.5);
   // 습격이 오면 고양이 칸이 사라지고, 5를 눌러도 아무 일이 없다
   await page.evaluate(() => window.__game!.debugProgress({ raidPending: true }));
   for (let i = 0; i < 30 && (await state(page)).mode !== 'raid'; i++) await pass(.5);

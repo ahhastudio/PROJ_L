@@ -7,7 +7,9 @@ import { capFov, pitchZoomCap, yardFrame, type FrameResult, type FrameTuning, ty
 import { chaseView, monsterScale, teamView } from '../chase';
 import { simToWorld, type Stage } from './scene';
 
-type Mode = 'yard' | 'follow' | 'raid' | 'static' | 'shot';
+type Mode = 'yard' | 'cat' | 'follow' | 'raid' | 'static' | 'shot';
+/** 집고양이를 골랐을 때 그 뒤에서 보는 구도(m): 물러난 거리, 모으면 다가선 거리, 눈높이 */
+const CAT_FRAME = { back: 26, near: 25, up: 9.4 };
 
 /** aimHeight: 기술 발사 높이(m, balance.shot.launchHeight). 마당 조준선(화면 가운데)이 이 높이에서 나가는 탄도 위를 가리킨다. */
 export interface CameraTuning { fovYard: number; fovZoomed: number; aimHeight?: number; frame: FrameTuning; levelUpDeg?: number; }
@@ -156,6 +158,13 @@ export class CameraRig {
    */
   setYard(wx: number, wy: number, bearing: number, zoom01 = 0, pitch = 0): void {
     this.setMode('yard');
+    this.setTarget(wx, wy, bearing, zoom01);
+    this.targetPitch = Number.isFinite(pitch) ? pitch : 0;
+  }
+
+  /** 집고양이 뒤에서 본다. 영웅의 마당 백뷰처럼 화면 가운데가 늘 겨눈 쪽이다. */
+  setCat(wx: number, wy: number, bearing: number, zoom01 = 0, pitch = 0): void {
+    this.setMode('cat');
     this.setTarget(wx, wy, bearing, zoom01);
     this.targetPitch = Number.isFinite(pitch) ? pitch : 0;
   }
@@ -357,6 +366,10 @@ export class CameraRig {
       yardFrame(fin, this.frame, this.fe, this.fl, this.frameResult);
       eye.set(this.fe.x, this.fe.y, this.fe.z);
       look.set(this.fl.x, this.fl.y, this.fl.z);
+    } else if (this.mode === 'cat') {
+      const back = lerp(CAT_FRAME.back, CAT_FRAME.near, this.zoom), far = back + YARD_LOOK_FAR;
+      simToWorld(tx - fx * back, ty - fy * back, eye, CAT_FRAME.up);
+      simToWorld(tx + fx * (far - back), ty + fy * (far - back), look, CAT_FRAME.up + far * Math.tan(this.pitch));
     } else if (this.mode === 'follow') {
       const lift = this.followH - this.aimHeight;
       const c = chaseView(this.followSpeed);

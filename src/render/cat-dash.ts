@@ -12,6 +12,8 @@ const HOP = .42, POUNCE = .62;
 /** 멈춘 뒤 보여 주는 시간(초): 멀리 달렸을 때, 폴짝 뛰었을 때 */
 export const DASH_REST = 1.7, HOP_REST = .95;
 const BACK_FROM = .34, BACK = .5;
+/** 집 위를 지날 때 넘는 높이(m)와, 솟기 시작하는 거리(m) */
+const OVER = 13, HOUSE = 40;
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 
 export class CatDashView {
@@ -90,10 +92,12 @@ export class CatDashView {
         if (was <= .5) this.onVoice?.('meow');
       }
     }
+    // 집 쪽으로 나갔으면 지붕을 훌쩍 넘는다
+    const over = OVER * smoothstep(HOUSE - Math.hypot(this.at.x, this.at.z), 0, HOUSE * .55);
     this.yaw += turnTo(this.yaw, to) * (1 - Math.exp(-(run.done ? 13 : 20) * dt));
     const flat = .17 * Math.sin(this.squash * Math.PI) * this.squash, g = cat.group;
     g.visible = true;
-    g.position.set(this.at.x, this.lift, this.at.z);
+    g.position.set(this.at.x, this.lift + over, this.at.z);
     g.rotation.set(tilt, this.yaw, 0, 'YXZ');
     g.scale.set(size * (1 + flat * .6), size * (1 - flat), size * (1 + flat * .6));
     cat.wiggle = 1;

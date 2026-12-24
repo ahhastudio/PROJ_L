@@ -48,6 +48,31 @@ it('한 원본에서 갈아입혀도 마당의 털색과 귀는 변하지 않고
     expect(off).toBeLessThan(.61);
   }
   expect(Math.hypot(cat.group.position.x, cat.group.position.z) - 14).toBeGreaterThan(5);
+  // 고르면 영웅처럼 앞뒤와 옆으로 걷고, 모으면 멈춰 웅크린다. 마당에는 들어가지 않는다
+  const lead = (seconds: number, aim: number, ready: number, x: number, y: number) => { for (let t = 0; t < seconds; t += 1 / 30) yard.update(p, true, 1 / 30, aim, 0, 11.5, ready, { x, y }); };
+  yard.reset();
+  lead(2, 0, 0, 0, 0);
+  expect(cat.current).toBe('sit');
+  const from = yard.spot;
+  lead(2, 0, 0, 0, 1);
+  expect(cat.current).toBe('walk');
+  expect(yard.spot.wy - from.wy).toBeGreaterThan(15);
+  expect(yard.spot.wx).toBeCloseTo(from.wx, 3);
+  const ahead = yard.spot;
+  lead(1, 0, 0, 1, 0);
+  expect(yard.spot.wx - ahead.wx).toBeGreaterThan(8);
+  lead(20, 0, 0, 0, -1);
+  expect(Math.hypot(yard.spot.wx, yard.spot.wy)).toBeGreaterThan(43.9);
+  lead(.5, 0, .5, 0, 1);
+  const still = yard.spot;
+  lead(.5, 0, 1, 0, 1);
+  expect(cat.current).toBe('crouch');
+  expect(yard.spot).toEqual(still);
+  lead(30, 0, 0, 0, 1);
+  expect(Math.hypot(yard.spot.wx, yard.spot.wy)).toBeLessThan(100.1);
+  // 놓아주면 걸어서 울타리 곁으로 돌아온다
+  for (let i = 0; i < 900; i++) yard.update(p, true, 1 / 30, 0, 0, 11.5);
+  expect(Math.hypot(yard.spot.wx, yard.spot.wy)).toBeCloseTo(34, 0);
   yard.reset();
   expect(cat.group.visible).toBe(false);
 });
