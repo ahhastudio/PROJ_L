@@ -1563,6 +1563,40 @@ const gameBonesDoze: Scenario = async (ctx) => {
   }
 };
 
+// 짧게 쏜 공격은 힘이 다한 자리에서 그림도 함께 사라진다. OLD=1이면 이어 주지 않은 예전 모습
+const gameTap: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open, fire } = stepped(ctx, 'tap');
+  for (const main of ['sword', 'archer', 'mage'] as const) {
+    await open({ levels: { sword_root: 1, archer_unlock: 1, mage_unlock: 1 }, bestDistance: 60, autoFireOff: true });
+    await page.evaluate(m => {
+      const g = window.__game as any, full = g.partyStats.bind(g);
+      g.debugMain(m); g.debugPitch(0);
+      // 몇 마리 못 가서 힘이 다하는 약한 공격
+      g.partyStats = (p: any) => { const t = full(p); return { ...t, [m]: { ...t[m], power: t[m].power * (m === 'mage' ? .01 : .05) } }; };
+    }, main);
+    await pass(.5);
+    await fire(.3);
+    let seen = 0;
+    for (let i = 0; i < 80; i++) {
+      const d = await page.evaluate(old => {
+        const g = window.__game as any, c = g.companionShots.find((p: any) => p.source || p.was);
+        if (!c) return null;
+        g.tapSim = c.was ??= c.source;
+        if (old) delete c.source;
+        return c.d as number;
+      }, !!process.env.OLD);
+      if (d === null && seen) break;
+      if (d !== null) { if (d > 25 && seen <= 25) await shoot(`${main}1fly`); if (d > 90 && seen <= 90) await shoot(`${main}2far`); seen = d; }
+      await pass(.02, .02);
+    }
+    await pass(.05);
+    await shoot(`${main}3gone`);
+    for (let i = 0; i < 100 && !await page.evaluate('window.__game.tapSim.finished'); i++) await pass(.1);
+    const end = await page.evaluate(() => Math.max(...(window.__game as any).tapSim.projectiles.map((p: any) => p.d))) as number;
+    check(ctx, seen > 0 && end < 100 && seen <= end + 5, `${main}: 실제 공격은 ${end.toFixed(0)}m에서 끝, 그림은 ${seen.toFixed(0)}m까지`);
+  }
+};
+
 // 날아오는 용은 겨누고 쏘아야 맞는다
 const gameDragonAim: Scenario = async (ctx) => {
   const { page } = ctx, { pass, shoot, open, aim, fire } = stepped(ctx, 'dragon');
@@ -2267,6 +2301,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-castle-fall': guard(gameCastleFall),
   'game-cat-run': guard(gameCatRun),
   'game-bees': guard(gameBees),
+  'game-tap': guard(gameTap),
   'game-dragon-aim': guard(gameDragonAim),
   'game-bones-doze': guard(gameBonesDoze),
 };
