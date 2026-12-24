@@ -259,7 +259,7 @@ export function corridorMonsters(
   const wonders = data.wonders.filter((w) => w.id !== 'tree' && !progress.wondersDone.includes(w.id) && !(w.id === 'bones' && progress.giantCat)).map((w) => {
     const r = Math.hypot(w.x, w.y);
     const m = makeMonster(`${WONDER_PREFIX}${w.id}`, w.type, w.x, w.y, monsterHp(w.type, r, data), monsterGold(w.type, data), data);
-    if (w.id === 'bones') return napping(m);
+    if (w.id === 'bones' || w.id === 'dwarf') return napping(m);
     return w.id !== 'dragon' ? m : progress.dragon ? airborne(m, progress.dragon, data) : asleep(m, data);
   });
   const specials = [...(progress.demonLordDefeated ? [] : [lord]), ...(progress.castleFallen ? [] : [castle]), ...wonders, ...data.landmarks.filter((l) => !progress.landmarksDone.includes(l.id)).map((l) => landmarkMonster(l, data))];

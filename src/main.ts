@@ -14,6 +14,8 @@
 import { FLOOD_MAPS, floodSetup } from './sim/flood';
 import type { WonderId } from './sim/types';
 import { ASLEEP, CRUISE, DragonModel, WINGSPAN, type DragonPose } from './render/dragon-model';
+import { DwarfModel, loadDwarf, MINER } from './render/dwarf-model';
+import { campCamera } from './render/dwarf-camp';
 import { WONDERS } from './render/wonders';
 import { dragonAt } from './sim/dragon';
 import { QUEEN, type BeeSpot } from './sim/bees';
@@ -169,6 +171,21 @@ function beeScene(shot: 'yard' | 'close' | 'tease' | 'knock' | 'far-knock'): Sce
       else { const d = shot === 'close' ? 560 : 420, a = shot === 'close' ? .5 : 0; look.set(0, 1130, 0); eye.set(-(ux * Math.cos(a) + uy * Math.sin(a)) * d, 1050, (uy * Math.cos(a) - ux * Math.sin(a)) * d); }
       rig.setStatic(eye, look, fx, fy); rig.snap();
       view.update(fx, fy, 1 / 60);
+    };
+  };
+}
+
+/** 드워프 야영지. lit이면 불이 닿은 장면의 t초(주소의 &t=), 아니면 평소 모습(gone: 이사 간 뒤) */
+function campScene(lit: boolean, gone = false): SceneSetup {
+  return ({ stage, world, rig }) => {
+    const { camp } = world.wonders, view = fieldView(stage, world), eye = new THREE.Vector3(), look = new THREE.Vector3(), t = Number(new URLSearchParams(location.search).get('t') ?? 0);
+    world.wonders.rest(gone ? ['dwarf'] : []);
+    void camp.prepare().then(() => { if (lit) { camp.play(); camp.seek(t); } });
+    return (dt) => {
+      const at = campCamera(lit ? t : 0, eye, look), back = lit ? 1 : Math.max(1, t);
+      rig.setStatic(eye.multiplyScalar(back), look.multiplyScalar(back), at.x, at.y);
+      rig.snap();
+      view.update(at.x, at.y, dt);
     };
   };
 }
@@ -378,6 +395,22 @@ const faceScene = (cls: ClassId, color: number): SceneSetup => ({ stage, rig }) 
   for (const n of ['heldWeapon', 'heldBroom']) { const w = a.object.getObjectByName(n); if (w) w.visible = false; }
   // 5초: 하품하거나 깜빡이지 않는 때
   const eye = new THREE.Vector3(0.5, H + 1.34, 3.0), look = new THREE.Vector3(0, H + 1.19, 0);
+  return () => rig.setStatic(eye, look);
+};
+
+/** 광부 아이콘을 찍는 자리 */
+const minerFace: SceneSetup = ({ stage, rig }) => {
+  const H = 300, back = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshBasicMaterial({ color: 0xffd76a, fog: false }));
+  back.position.set(0, H, -6);
+  stage.origin.add(back);
+  void loadDwarf().then(rig => {
+    const d = new DwarfModel(rig, MINER, true, false);
+    d.pose('wave', .1);
+    d.group.position.set(0, H, 0);
+    d.group.rotation.y = -.16;
+    stage.origin.add(d.group);
+  });
+  const eye = new THREE.Vector3(.2, H + 1.6, 2.75), look = new THREE.Vector3(0, H + 1.5, 0);
   return () => rig.setStatic(eye, look);
 };
 
@@ -667,6 +700,7 @@ const SCENES: Record<string, SceneSetup> = {
   'wonder-tree-far': wonderScene('tree', 0),
   'wonder-dwarf': wonderScene('dwarf', 800),
   'wonder-dwarf-far': wonderScene('dwarf', 0),
+  camp: campScene(false), 'camp-lit': campScene(true), 'camp-gone': campScene(false, true),
   'wonder-dragon': wonderScene('dragon', 1300),
   'wonder-dragon-far': wonderScene('dragon', 0),
   'wonder-bones': wonderScene('bones', 900),
@@ -694,6 +728,7 @@ const SCENES: Record<string, SceneSetup> = {
   'face-archer': faceScene('archer', 0x8fe08a),
   'face-mage': faceScene('mage', 0xff9a5a),
   'face-priest': faceScene('priest', 0xffe17a),
+  'face-miner': minerFace,
   ...Object.fromEntries(CLASS_ORDER.map((c) => [`hold-${c}`, holdScene(c)])),
   charge: chargeScene,
   poses0: posesScene(0.02, false),
