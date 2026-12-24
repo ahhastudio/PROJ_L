@@ -86,11 +86,6 @@ export function shotLife(p: Projectile, stats: PartyStats): number {
   return Math.max(0, Math.min(1, life));
 }
 
-/** 쏜 기술이 모두 끝났으면 가장 멀리 간 거리, 아직 나는 것이 있거나 쏘기 전이면 null. */
-export function spentAt(shots: readonly Pick<Projectile, 'alive' | 'd'>[]): number | null {
-  return shots.length && shots.every((p) => !p.alive) ? Math.max(...shots.map((p) => p.d)) : null;
-}
-
 /** 기술(또는 그 탄도 h0·slope)이 d(발사 지점에서의 수평 거리)에 있을 때의 높이(m). */
 export function projectileHeight(p: Pick<Projectile, 'h0' | 'slope'>, d: number): number {
   return p.h0 + d * p.slope;
