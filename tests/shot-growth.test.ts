@@ -43,7 +43,7 @@ describe('노드에 따른 공격 이펙트의 성장', () => {
     expect(zealOf('mage', grow('mage', { mage_power: 5 }), 0)).toBeGreaterThan(0);
     expect(zealOf('mage', grow('mage', all), 1)).toBe(1);
     expect(zealOf('priest', SEED, 0)).toBe(1);
-    // 범위 노드(Zigzag Flight)를 찍기 전에는 화살이 꺾지 않는다: 폭의 성장이 0이다
+    // 범위 노드(Thick Arrow)를 찍기 전에는 화살이 굵어지지 않는다: 폭의 성장이 0이다
     expect(grow('archer', { archer_power: 10, archer_fletch: 6, archer_heavy: 10 }).reach).toBe(0);
     expect(grow('archer', { archer_wide: 1 }).reach).toBeGreaterThan(0);
   });

@@ -14,13 +14,14 @@ export function cleanLandmarkLog(value: unknown): LandmarkLog | undefined {
   return Object.keys(log).length ? log : undefined;
 }
 
-// The first hit counts even if it destroys the target. Fruit requires a full harvest.
-// Never put the tree in wondersDone: the field must keep spawning it.
+// The World Tree counts once its queen bee is down (bees.ts).
+export function recordTree(p: Progress): void { (p.landmarkEvents ??= {}).tree = 'seen'; }
+
+// The first hit counts even if it destroys the target.
 export function recordLandmarks(p: Progress, r: RunResult): void {
   function record(id: LandmarkEvent) { (p.landmarkEvents ??= {})[id] = 'seen'; }
   if (r.castle) record('kingdom');
   if (r.wonders?.dragon) record('dragon');
-  if (r.wonders?.tree === 'fallen') record('tree');
   if (r.wonders?.bones) record('bones');
 }
 
@@ -32,7 +33,7 @@ export function landmarkAchievements(p: Progress): string[] {
   if (log?.kingdom || p.castleFallen || p.foePending === 'knights' || p.foePending === 'allKnights') ids.push('ACH_ROYAL_RETALIATION');
   if (log?.dragon || p.wondersDone.includes('dragon') || p.dragon) ids.push('ACH_WAKE_DRAGON');
   if (log?.tree || p.wondersDone.includes('tree')) ids.push('ACH_WORLD_TREE');
-  if (log?.bones || p.wondersDone.includes('bones') || p.giantCat) ids.push('ACH_WAKE_GIANT');
+  if (log?.bones || p.wondersDone.includes('bones')) ids.push('ACH_WAKE_GIANT');
   if (p.castleFallen) ids.push('ACH_CASTLE_FALL');
   if (p.wondersDone.includes('dragon')) ids.push('ACH_DRAGON_SLAIN');
   if (p.wondersDone.includes('bones')) ids.push('ACH_GIANT_FALL');

@@ -4,10 +4,14 @@
 // 모드가 바뀔 때만 이전 자리에서 새 자리로 잠깐 섞는다.
 import * as THREE from 'three';
 import { capFov, pitchZoomCap, yardFrame, type FrameResult, type FrameTuning, type Vec3, type YardFrameInput } from '../yard-frame';
-import { chaseView, teamView } from '../chase';
+import { chaseView, monsterScale, teamView } from '../chase';
 import { simToWorld, type Stage } from './scene';
 
-type Mode = 'yard' | 'follow' | 'raid' | 'static' | 'shot';
+type Mode = 'yard' | 'cat' | 'follow' | 'raid' | 'static' | 'shot';
+/** 집고양이를 골랐을 때 그 뒤에서 보는 구도(m): 물러난 거리와 눈높이, 모으면 다가선 거리와 눈높이 */
+const CAT_FRAME = { back: 26, up: 9.4, near: 18, nearUp: 7.4 };
+/** 달리는 고양이를 쫓는 구도: 물러나는 거리를 정하는 빠르기(m/s, chase.ts)와 온몸이 들어오게 담을 폭(m) */
+export const CAT_VIEW = 500, CAT_SPAN = 31;
 
 /** aimHeight: 기술 발사 높이(m, balance.shot.launchHeight). 마당 조준선(화면 가운데)이 이 높이에서 나가는 탄도 위를 가리킨다. */
 export interface CameraTuning { fovYard: number; fovZoomed: number; aimHeight?: number; frame: FrameTuning; levelUpDeg?: number; }
@@ -59,6 +63,8 @@ export class CameraRig {
   private followH: number;
   /** 추적: 기술의 속도(m/s, 부드럽게). */
   private followSpeed = 0;
+  /** 기술 뒤로 물러난 거리(m) */
+  private followBack = 0;
   private followSpan = 0;
   private mode: Mode = 'yard';
   /** 세계를 그릴 초점(sim 세계 좌표). World.update에 넘긴다. */
@@ -158,6 +164,13 @@ export class CameraRig {
     this.targetPitch = Number.isFinite(pitch) ? pitch : 0;
   }
 
+  /** 집고양이 뒤에서 본다. 영웅의 마당 백뷰처럼 화면 가운데가 늘 겨눈 쪽이다. */
+  setCat(wx: number, wy: number, bearing: number, zoom01 = 0, pitch = 0): void {
+    this.setMode('cat');
+    this.setTarget(wx, wy, bearing, zoom01);
+    this.targetPitch = Number.isFinite(pitch) ? pitch : 0;
+  }
+
   /** 마당에서 모인 인원에 맞춘 구도: side = 대형 한가운데(용사 오른쪽 m), wide = 물러나는 배율. */
   setGroup(side: number, wide: number): void {
     this.targetSide = side;
@@ -177,13 +190,19 @@ export class CameraRig {
   /** 기술 (wx, wy)의 뒤에서 bearing 방향으로 부드럽게 따라간다. speed(m/s)가 빠를수록 물러나 위에서 본다(chase.ts). h: 기술 높이(m, 기본 발사 높이) — 높낮이 그대로 따라 오르내린다. */
   follow(wx: number, wy: number, bearing: number, dt: number, h = this.aimHeight, speed = 0, movingShot = false, span = 0): void {
     this.followSpan = span;
-    const carry = movingShot && this.mode === 'static';
+    const cat = this.mode === 'cat', carry = movingShot && (cat || this.mode === 'static');
     if (this.mode !== 'follow') this.followSpeed = 0;
     this.setMode('follow');
     if (carry) {
       this.blendWithShot = true;
       this.bearing = bearing;
       this.followH = h;
+      if (cat) {
+        // 이전 자리를 초점이 아니라 고양이 기준으로 옮겨 함께 달리게 하고, 아득히 먼 시선은 같은 쪽 가까이로 당긴다
+        const x = this.targetX - this.focusX, z = this.focusY - this.targetY;
+        this.fromLook.sub(this.fromEye).setLength(CAT_FRAME.back * 2).add(this.fromEye);
+        for (const v of [this.fromEye, this.fromLook]) { v.x -= x; v.z -= z; }
+      }
     }
     this.followSpeed += (speed - this.followSpeed) * approach(FOLLOW_SPEED_RATE, dt);
     // 오르는 기술은 높이도 빠르게 바뀐다. 늦추면 기술이 화면 위로 달아난다
@@ -232,6 +251,9 @@ export class CameraRig {
    * 추적 중인 기술의 길(재사용 객체), 추적이 아니면 null.
    * 빠른 기술은 초점을 수백 m 앞질러 달리므로, 카메라 둘레를 비우는 쪽은 초점이 아니라 이 길을 봐야 한다.
    */
+  /** 기술을 쫓는 동안 몬스터를 키워 그릴 배율. 다른 화면에서는 1. */
+  get monsterScale(): number { return this.mode === 'follow' ? monsterScale(this.followBack) : 1; }
+
   get lane(): FlightLane | null {
     if (this.mode !== 'follow') return null;
     const o = this.laneOut;
@@ -352,6 +374,10 @@ export class CameraRig {
       yardFrame(fin, this.frame, this.fe, this.fl, this.frameResult);
       eye.set(this.fe.x, this.fe.y, this.fe.z);
       look.set(this.fl.x, this.fl.y, this.fl.z);
+    } else if (this.mode === 'cat') {
+      const back = lerp(CAT_FRAME.back, CAT_FRAME.near, this.zoom), up = lerp(CAT_FRAME.up, CAT_FRAME.nearUp, this.zoom), far = back + YARD_LOOK_FAR;
+      simToWorld(tx - fx * back, ty - fy * back, eye, up);
+      simToWorld(tx + fx * (far - back), ty + fy * (far - back), look, up + far * Math.tan(this.pitch));
     } else if (this.mode === 'follow') {
       const lift = this.followH - this.aimHeight;
       const c = chaseView(this.followSpeed);
@@ -360,9 +386,10 @@ export class CameraRig {
       // 세로에서는 비스듬한 시점을 유지하면서 나선 중심을 화면 안으로 당긴다.
       const portrait = Math.max(0, 1 - aspect) * d;
       fov = capFov(this.fovFor(0) + this.followFovAdd + this.fovKick + team.fov * d, aspect, MAX_ACROSS_FOLLOW);
-      // 좌우 반전 때 화살촉이 잘리지 않도록 카메라 거리를 한 발의 전체 폭에 맞춘다.
+      // 좌우로 크게 움직이는 것(달리는 집고양이)이 잘리지 않게 그 폭만큼은 물러난다.
       const minBack = this.followSpan / (.79 * Math.tan(fov * DEG * .5) * aspect);
       const back = Math.max(minBack, lerp(c.back, team.back, d) + team.back * portrait * 0.5);
+      this.followBack = back;
       const off = d * back * team.side / team.back, ahead = lerp(c.ahead, team.ahead, d);
       const up = lerp(c.up, team.up, d);
       const recenter = off * ahead / back * Math.min(1, portrait * 1.8);

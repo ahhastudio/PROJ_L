@@ -33,9 +33,10 @@ export function dashShare(u: number, hop: boolean): number {
   return (k < ramp ? k * k / (2 * ramp) : k - ramp / 2) / (1 - ramp / 2);
 }
 
-/** 이 자리(sim 좌표)가 볼거리나 인간 성의 땅인가. 다 끝난 볼거리도 모형은 남아 있으므로 똑같이 멈춘다. */
+/** 고양이가 들어가지 못하는 자리(sim 좌표)인가: 볼거리와 인간 성의 땅, 마왕의 결계 너머. 다 끝난 볼거리도 모형은 남아 있으므로 똑같이 막는다. */
 export function catBarred(wx: number, wy: number, data: GameData): boolean {
-  return Math.hypot(wx, wy + data.zones.humanCastleAt) < KEEP.castle
+  return Math.hypot(wx, wy) > data.zones.barrierAt - 60
+    || Math.hypot(wx, wy + data.zones.humanCastleAt) < KEEP.castle
     || data.wonders.some(w => Math.hypot(wx - w.x, wy - w.y) < KEEP[w.id]);
 }
 

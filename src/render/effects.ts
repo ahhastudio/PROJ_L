@@ -29,7 +29,7 @@ import { frameRebuffApproach } from './ending/rebuff-scene';
 import { WARD_FACE } from '../ending-cinema';
 import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE, SQUAD_RATE, TEAM_RATE } from '../beast-phase';
 import { SEED, shotGrowth, zealOf, type ShotGrowth } from '../shot-growth';
-import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, SQUAD_REACH, UNION_SPIRAL_RADIUS, arrowStroke, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, openWave, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, SQUAD_REACH, UNION_SPIRAL_RADIUS, setArrowGlow, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, openWave, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import type { FlingKind } from '../fling';
@@ -182,10 +182,6 @@ export class Effects {
   private priestHalfWidth = 3.5;
   /** 소품을 부수는 기술 폭(m): 검기·빛의 물결은 제 폭, 화살·파이어볼은 setBreakWidths. */
   private archerHalfWidth = 0.5;
-  /** 화살이 좌우로 꺾는 폭(m): 범위를 넓히기 전(Zigzag Flight 전)에는 0이라 곧게 날고, 그다음은 실제 반폭과 같다. */
-  get arrowSpan(): number {
-    return this.growth.archer.reach > 0 ? this.archerHalfWidth : 0;
-  }
   private mageHalfWidth = 0.5;
   private readonly tint = new THREE.Color();
   /** 지금 꼬리를 뿌리는 기술이 수평 발사보다 높은 만큼(m). */
@@ -618,7 +614,7 @@ export class Effects {
         if (!v.group.parent) this.stage.origin.add(v.group);
         v.group.visible = true;
         v.lastD = v.from = p.d; v.lastX = p.x; v.life = 1; v.powerAt = this.clock;
-        v.yaw = 0; v.lastLane = p.x; if (v.bolt) v.bolt.index = -1;
+        v.yaw = 0; v.lastLane = p.x;
         this.visuals.set(visualId, v);
         v.group.scale.setScalar(size);
         if (p.cls === 'archer') setArrowWidth(v, p.width ?? this.archerHalfWidth);
@@ -724,9 +720,7 @@ export class Effects {
       const path = p.x;
       const advance = Math.max(0, p.d - v.lastD);
       if (p.cls === 'archer') {
-        const offset = arrowStroke(v, p, this.flightSpeed, this.tracking, this.arrowSpan, this.clock, drawn);
-        ox += Math.cos(p.bearing) * offset;
-        oy -= Math.sin(p.bearing) * offset;
+        setArrowGlow(v);
         // 마당에서는 바로 등 뒤에서 낮게 보므로 몸이 보이도록 촉을 살짝 든다
         v.anim[1].rotation.x = this.tracking || raid ? 0 : .3;
       }

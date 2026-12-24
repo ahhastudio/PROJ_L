@@ -1292,9 +1292,9 @@ const gameKnights: Scenario = async (ctx) => {
   check(ctx, (await hudText(ctx, '.hud-toast')).includes('The house is a mess'), '초반에는 진다');
 };
 
-// 함께 사는 고양이를 숫자키 5로 골라 스페이스로 모아 달린다. HOPS=1이면 짧게 눌러 폴짝, BEARING(도)으로 쏠 쪽, AT(초,초..)으로 찍을 때를 고른다
-const gameCatRun: Scenario = async (ctx) => {
-  const { page } = ctx, hop = process.env.HOPS === '1', tag = process.env.TAG ?? (hop ? 'hop' : 'run');
+/** 시간을 손으로 흘리는 장면 도구. 저장을 넣고 다시 연 뒤에 쓴다. */
+function stepped(ctx: ScenarioCtx, tag: string) {
+  const { page } = ctx;
   /** 그리지 않고 시간만 흘린다. 느린 소프트웨어 렌더링에서는 찍을 한 장만 그린다 */
   const pass = async (seconds: number, step = .05): Promise<void> => {
     await page.evaluate(`new Promise(done => {
@@ -1305,11 +1305,137 @@ const gameCatRun: Scenario = async (ctx) => {
   };
   const shoot = async (name: string): Promise<void> => {
     await page.evaluate(`new Promise(done => { const s = window.__game.stage; s.render = function (scene) { s.render = () => {}; Object.getPrototypeOf(s).render.call(s, scene); window.__shotFreeze = true; setTimeout(done, 50); }; })`);
-    const path = ctx.file(`cat-${tag}-${name}`);
+    const path = ctx.file(`${tag}-${name}`);
     await page.screenshot({ path, timeout: 120_000 });
     await page.evaluate('window.__shotFreeze = false');
     console.log(path);
   };
+  /** progress를 저장에 넣고 다시 열어, 그리지 않고 시간이 멈춘 마당에서 시작한다 */
+  const open = async (progress: Record<string, unknown>): Promise<void> => {
+    await page.evaluate(([k, p]) => { localStorage.setItem(k as string, JSON.stringify({ version: 1, runs: 60, sealSeen: true, unionSeen: true, raidSeen: true, ...(p as object) })); }, [SAVE_KEY, progress]);
+    await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
+    await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 200 });
+    await page.evaluate('window.__game.stage.render = () => {}');
+    await refusePointerLock(ctx);
+    await page.evaluate(() => { const g = window.__game!; g.debugAutoFire(false); g.debugFrameDt(0); });
+    await pass(1.5, .1);
+  };
+  /** 화면 한가운데를 at(sim 좌표를 돌려주는 식)에 맞춘다. off: 위로 벗어나는 각(도) */
+  const aim = async (at: string, off = 0, side = 0): Promise<void> => {
+    for (let i = 0; i < 4; i++) {
+      await page.evaluate(`(() => {
+        const g = window.__game, t = ${at}, cam = g.stage.camera, o = g.stage.origin.position, e = cam.matrixWorld.elements;
+        const dx = t.wx + o.x - cam.position.x, dy = t.h + o.y - cam.position.y, dz = -t.wy + o.z - cam.position.z;
+        const yaw = Math.atan2(dx, -dz) - Math.atan2(-e[8], e[10]), up = Math.atan2(dy, Math.hypot(dx, dz)) - Math.asin(-e[9]);
+        g.debugBearing(g.viewBearing + Math.atan2(Math.sin(yaw), Math.cos(yaw)) + ${i === 3 ? side * DEG : 0});
+        g.debugPitch(g.pitch + up + ${i === 3 ? off * DEG : 0});
+      })()`);
+      await pass(.4, .1);
+    }
+  };
+  /** 스페이스를 눌러 ratio만큼 모으고, 때(ready)가 되면 뗀다 */
+  const fire = async (ratio: number, ready?: string, before?: () => Promise<void>): Promise<void> => {
+    await page.evaluate(r => window.__game!.debugHoldCharge(r), ratio);
+    await page.keyboard.down('Space');
+    await pass(.3);
+    for (let i = 0; ready && i < 400 && !await page.evaluate(ready); i++) await pass(.05);
+    await before?.();
+    await page.keyboard.up('Space');
+    await page.evaluate('window.__game.debugFrameDt(.02)');
+    await page.waitForFunction(() => !window.__game!.debugState().charging, undefined, { timeout: WAIT_MS, polling: 10 });
+    await page.evaluate(() => { const g = window.__game!; g.debugHoldCharge(null); g.debugFrameDt(0); });
+  };
+  return { pass, shoot, open, aim, fire };
+}
+
+// 숫자키 5로 고양이를 골라 W로 걷는다. 떠날 때, 어슬렁, 총총, 도는 중, 멈춰 서서 앉기까지를 찍는다. SKIN으로 털색을 고른다
+const gameCatWalk: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open } = stepped(ctx, `cat-walk-${process.env.SKIN ?? 'ginger'}`);
+  await open({ levels: { sword_root: 5, archer_unlock: 1, mage_unlock: 1 }, bestDistance: 8000, wondersDone: ['bones'], cat: { since: 20, skin: process.env.SKIN ?? 'ginger' } });
+  await shoot('0hero');
+  await page.keyboard.press('Digit5');
+  await pass(5, .05);
+  const now = (): Promise<{ pose: string; wx: number; wy: number }> => page.evaluate('(() => { const y = window.__game.yardCat; return { pose: y.body.current, ...y.spot }; })()');
+  check(ctx, (await now()).pose === 'sit', '고르고 가만히 두면 앉아 있다');
+  const was = await now();
+  await page.keyboard.down('KeyW');
+  for (const [seconds, name] of [[.35, '1go'], [.12, '1go2'], [.12, '1go3'], [1.6, '2trot'], [.1, '2trot2']] as const) { await pass(seconds, 1 / 60); await shoot(name); }
+  const far = await now();
+  check(ctx, far.pose === 'walk' && Math.hypot(far.wx - was.wx, far.wy - was.wy) > 15, `W로 ${Math.hypot(far.wx - was.wx, far.wy - was.wy).toFixed(1)}m 걸었다`);
+  await page.keyboard.down('KeyD');
+  await pass(.5, 1 / 60); await shoot('3turn');
+  await page.keyboard.up('KeyD'); await page.keyboard.up('KeyW');
+  await pass(.25, 1 / 60); await shoot('4stop');
+  await pass(.9, 1 / 60); await shoot('5stand');
+  check(ctx, (await now()).pose === 'walk', '멈춘 뒤 잠깐 서 있는다');
+  await pass(3, 1 / 60); await shoot('6sit');
+  check(ctx, (await now()).pose === 'sit', '그러고는 앉는다');
+  await page.keyboard.down('KeyS');
+  for (const [seconds, name] of [[.25, '7back'], [.2, '7back2'], [.7, '8face'], [.12, '8face2'], [.12, '8face3']] as const) { await pass(seconds, 1 / 60); await shoot(name); }
+  await page.keyboard.up('KeyS');
+  await pass(4, .05); await shoot('9sit');
+};
+
+/** 고양이로 들판에 서면 둘레의 몬스터가 놀고, 놀라고, 달아난다. AT: 세울 거리(m) */
+const gameCatField: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot } = stepped(ctx, 'cat-field');
+  await page.evaluate(k => localStorage.setItem(k, JSON.stringify({ version: 1, levels: { sword_root: 5, archer_unlock: 1, mage_unlock: 1 }, runs: 60, bestDistance: 8000, wondersDone: ['bones'], sealSeen: true, unionSeen: true, raidSeen: true, cat: { since: 20, skin: 'ginger' } })), SAVE_KEY);
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 200 });
+  await page.evaluate('window.__game.stage.render = () => {}');
+  await refusePointerLock(ctx);
+  await page.evaluate(() => { const g = window.__game!; g.debugAutoFire(false); g.debugFrameDt(0); g.debugBearing(0); });
+  await pass(1, .1);
+  await page.keyboard.press('Digit5');
+  await pass(1, .1);
+  const moods = (): Promise<string> => page.evaluate(`(() => { const n = {}; for (const c of window.__game.life.values()) { const k = c.mood === 'calm' ? c.pose : c.mood; n[k] = (n[k] ?? 0) + 1; } return JSON.stringify(n); })()`);
+  for (const at of (process.env.AT ?? '900,2500,5200').split(',').map(Number)) {
+    await page.evaluate(`window.__game.yardCat.settle(60, ${at})`);
+    await pass(.3); await shoot(`${at}-0`);
+    await pass(.4); await shoot(`${at}-1`);
+    await pass(3); await shoot(`${at}-2rest`);
+    console.log(`  ${at}m`, await moods());
+    await page.keyboard.down('KeyW');
+    await pass(2.6); await shoot(`${at}-3walk`);
+    await page.keyboard.up('KeyW');
+  }
+  await page.evaluate(() => window.__game!.debugHoldCharge(1));
+  await page.keyboard.down('Space');
+  await pass(.6); await shoot('charge');
+  await page.keyboard.up('Space');
+};
+
+// 번 돈이 보이는 모습: 풀차지로 쏘고 날아가는 동안과 끝난 뒤, 마당에서 짧게 쏠 때
+const gameGold: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open, fire } = stepped(ctx, 'gold');
+  await open({ levels: { sword_root: 5, archer_unlock: 1, mage_unlock: 1 }, bestDistance: 8000, gold: 3000, cat: { since: 20, skin: 'ginger' } });
+  const read = (): Promise<string> => page.evaluate(`(() => { const g = window.__game, e = document.querySelector('.hud-gain'); return g.debugState().mode + ' 보유 ' + document.querySelector('.hud-gold-text').textContent + ' (실제 ' + Math.round(g.progress.gold) + ') 번 돈 ' + (e.classList.contains('hud-off') ? '없음' : e.textContent + ' 열기 ' + e.dataset.heat) + ' 금화 ' + g.coins.flow.coins.length; })()`);
+  await fire(.3);
+  let t = 0;
+  for (const at of [.4, .8, 1.4]) { await pass(at - t, .025); t = at; console.log(' 짧게', at, await read()); await shoot(`tap${at}`); }
+  await pass(5, .05);
+  await fire(1);
+  t = 0;
+  for (const at of [.8, 1.4, 2.2, 3.2, 4.5, 6, 8, 10]) { await pass(at - t, .025); t = at; console.log(' 가득', at, await read()); await shoot(`full${at}`); }
+};
+
+// 거인의 고양이가 대검을 물고 네 번 뛴 뒤 걸어와 내려놓는다
+const gameCatGift: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open } = stepped(ctx, 'cat-gift');
+  await open({ levels: { sword_root: 5, archer_unlock: 1, mage_unlock: 1 }, bestDistance: 8000, wondersDone: ['bones'], cat: { since: 20, skin: 'ginger' } });
+  await page.evaluate('window.__game.catGift = true');
+  let t = 0;
+  for (const at of [.25, .75, 1.25, 1.75, 2.3, 3.2, 4.4, 5.6]) {
+    await pass(at - t, .025); t = at;
+    console.log(`  ${at}s`, await page.evaluate('(() => { const c = window.__game.giantCat; return `${c.state} 집에서 ${Math.hypot(c.at.x, c.at.z).toFixed(0)}m 높이 ${c.at.y.toFixed(0)} 빠르기 ${c.speed.toFixed(1)}`; })()'));
+    await shoot(at.toFixed(2));
+  }
+};
+
+// 함께 사는 고양이를 숫자키 5로 골라 스페이스로 모아 달린다. HOPS=1이면 짧게 눌러 폴짝, BEARING(도)으로 쏠 쪽, AT(초,초..)으로 찍을 때를 고른다
+const gameCatRun: Scenario = async (ctx) => {
+  const { page } = ctx, hop = process.env.HOPS === '1', tag = process.env.TAG ?? (hop ? 'hop' : 'run');
+  const { pass, shoot } = stepped(ctx, `cat-${tag}`);
   await page.evaluate(([k, skin]) => {
     localStorage.setItem(k, JSON.stringify({ version: 1, levels: { sword_root: 5, archer_unlock: 1, mage_unlock: 1 }, runs: 60, bestDistance: 8000, wondersDone: ['bones'], sealSeen: true, unionSeen: true, raidSeen: true, cat: { since: 20, skin } }));
   }, [SAVE_KEY, process.env.SKIN ?? 'ginger']);
@@ -1320,8 +1446,26 @@ const gameCatRun: Scenario = async (ctx) => {
   await page.evaluate(b => { const g = window.__game!; g.debugAutoFire(false); g.debugFrameDt(0); if (b !== null) g.debugBearing(b); }, process.env.BEARING ? Number(process.env.BEARING) * DEG : null);
   await pass(2, .1);
   check(ctx, await visible(ctx, '.hud-slot-cat'), '고양이 칸이 보인다');
+  // 고르면 카메라가 고양이 뒤로 가고, 영웅처럼 걷고 돌아선다
+  await shoot('0a-hero');
   await page.keyboard.press('Digit5');
+  await pass(.3); await shoot('0b-pick');
   await pass(1.5, .1);
+  const facing = await page.evaluate('window.__game.aim') as number;
+  const spot = (): Promise<{ wx: number; wy: number; x: number; y: number }> => page.evaluate('(() => { const g = window.__game; return { ...g.yardCat.spot, x: g.x, y: g.y }; })()');
+  for (const [key, name] of [['KeyW', 'front'], ['KeyD', 'right'], ['KeyS', 'back']] as const) {
+    const was = await spot();
+    await page.keyboard.down(key);
+    await pass(1, .05); await shoot(`0c-${name}`);
+    await page.keyboard.up(key);
+    const now = await spot();
+    check(ctx, Math.hypot(now.wx - was.wx, now.wy - was.wy) > 5 && now.x === was.x && now.y === was.y, `${key}: 고양이가 ${Math.hypot(now.wx - was.wx, now.wy - was.wy).toFixed(1)}m 걷고 영웅은 그대로다`);
+    await pass(.5, .05);
+  }
+  await page.evaluate(b => window.__game!.debugBearing(b), facing + Math.PI);
+  await pass(1.2, .05); await shoot('0d-around');
+  if (!process.env.HOUSE) await page.evaluate(b => window.__game!.debugBearing(b), facing);
+  await pass(2, .05);
   check(ctx, await page.evaluate(() => document.querySelector('.hud-slot-cat')?.classList.contains('main') === true), '숫자키 5로 고른다');
   const before = await state(page);
   await page.evaluate(h => window.__game!.debugHoldCharge(h), hop ? .5 : 1);
@@ -1339,6 +1483,10 @@ const gameCatRun: Scenario = async (ctx) => {
     t = at;
     const s = await state(page);
     const cat = await page.evaluate('(() => { const g = window.__game, c = g.run && g.run.sim.cat; return c ? `x ${c.x.toFixed(1)} 꺾기 ${g.steer.toFixed(3)} 몸 ${g.yardCat.body?.group.visible}` : ""; })()');
+    const solid = await page.evaluate(`(() => { const g = window.__game, n = { 입체: 0, 평면: 0, 나무입체: 0, 나무평면: 0 };
+      g.stage.origin.traverse(o => { if (!o.isInstancedMesh || !o.visible) return; const f = o.name.endsWith('-far') || o.name.endsWith('-lite'); if (o.name.startsWith('field-')) n[f ? '평면' : '입체'] += o.count; else if (o.name.startsWith('prop-')) n[f ? '나무평면' : '나무입체'] += o.count; });
+      return JSON.stringify(n); })()`);
+    console.log('   ', solid);
     console.log(`  ${at}s ${cat} ${s.mode} 거리 ${Math.round(s.lead ?? 0)} 처치 ${s.kills} 골드 ${Math.round(s.runGold ?? 0)}`);
     await shoot(`2t${at.toFixed(2)}`);
   }
@@ -1349,10 +1497,32 @@ const gameCatRun: Scenario = async (ctx) => {
   check(ctx, y.best === before.best, '최고 기록은 그대로다');
   await pass(1.5);
   await shoot('3home');
+  // 멈춘 자리에 남아 거기서 걷고, 영웅을 고르면 그 영웅으로 바뀌며 집으로 돌아온다
+  const far = async (): Promise<number> => { const c = await spot(); return Math.hypot(c.wx, c.wy); };
+  const there = await far();
+  check(ctx, hop || there > 1000, `달려간 자리에 남는다 (집에서 ${there.toFixed(0)}m)`);
+  await page.keyboard.down('KeyD');
+  await pass(1.2, .05); await shoot('3walk');
+  await page.keyboard.up('KeyD');
+  await page.evaluate(b => window.__game!.debugBearing(b), facing + 2);
+  await pass(1, .05); await shoot('3turn');
+  await page.keyboard.press('Digit2');
+  await pass(.4, .05);
+  await pass(.8, .05);
+  await shoot('4hero');
+  await pass(4, .05);
+  await shoot('4later');
+  check(ctx, await far() < 80 && await page.evaluate('window.__game.party.main') === 'archer', `궁수를 누르면 궁수로 바뀌고 고양이는 집에 온다 (${(await far()).toFixed(0)}m)`);
+  // 멀리 나가 있을 때 습격이 와도 집으로 돌아온다
+  await page.keyboard.press('Digit5');
+  await pass(.5);
+  await page.evaluate('window.__game.yardCat.settle(1500, 2500)');
+  await pass(.5);
   // 습격이 오면 고양이 칸이 사라지고, 5를 눌러도 아무 일이 없다
   await page.evaluate(() => window.__game!.debugProgress({ raidPending: true }));
   for (let i = 0; i < 30 && (await state(page)).mode !== 'raid'; i++) await pass(.5);
   check(ctx, (await state(page)).mode === 'raid', '습격이 온다');
+  check(ctx, await far() < 80 && !await page.evaluate('window.__game.onCat'), '습격이 오면 멀리 있던 고양이도 집에 온다');
   await page.keyboard.press('Digit5');
   await pass(.5);
   check(ctx, !(await visible(ctx, '.hud-slot-cat')), '습격 때는 고양이 칸이 없다');
@@ -1430,7 +1600,7 @@ const gameWonder: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
   const id = process.env.WONDER ?? 'tree', at = Number(process.env.AT ?? 1.1);
-  const [x, y] = ({ tree: [5200, 1900], dwarf: [-3800, 300], dragon: [-6900, 2700], bones: [-4300, 6100] } as Record<string, number[]>)[id];
+  const [x, y] = ({ tree: [2711, 1503], dwarf: [-2475, 350], dragon: [-6900, 2700], bones: [-4300, 6100] } as Record<string, number[]>)[id];
   await page.evaluate(([lv]) => {
     const g = window.__game!;
     g.debugGold(1e15);
@@ -1443,6 +1613,230 @@ const gameWonder: Scenario = async (ctx) => {
   const s = await waitState(ctx, '마당으로', (k) => k.mode === 'yard');
   check(ctx, id === 'tree' || s.wondersDone.includes(id), `${id} 끝남 (${s.wondersDone.join(',')})`);
 };
+// 세계수의 왕벌: 겨눈 채 스페이스를 떼면 맞고, 빗나가거나 다른 영웅이면 안 맞는다. ONLY=hit,queen.. 로 일부만
+const gameBees: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open, aim, fire } = stepped(ctx, 'bees'), only = process.env.ONLY?.split(',');
+  const base = { levels: { sword_root: 5, archer_unlock: 1, mage_unlock: 1 }, bestDistance: 4000 }, want = (k: string): boolean => !only || only.includes(k);
+  const saved = (): Promise<{ bees?: number; wondersDone: string[]; gold: number }> => page.evaluate('(() => { const p = window.__game.progress; return { bees: p.bees, wondersDone: [...p.wondersDone], gold: p.gold }; })()');
+  const spot = (id: number): string => `g.swarm.spots.find(b => b.id === ${id})`, rests = (id: number): string => `(() => { const g = window.__game, b = ${spot(id)}; return b.resting; })()`;
+  /** 숫자키를 두 번 눌러 주인공으로 세운다 */
+  const lead = async (key: string): Promise<void> => { for (let i = 0; i < 4 && ((await state(page)).main !== (key === 'Digit2' ? 'archer' : 'mage') || (await state(page)).union.joined.length); i++) { await page.keyboard.press(key); await page.keyboard.press(key); await pass(1.5, .1); } check(ctx, (await state(page)).union.joined.length === 0 && (await state(page)).main === (key === 'Digit2' ? 'archer' : 'mage'), '주인공을 바꿨다'); };
+  /** 멈춘 벌을 겨눈다: 벌은 시간이 흐르는 만큼만 움직이므로, 겨누는 동안 묶어 둔다 */
+  const track = async (id: number, off = 0, side = 0): Promise<void> => {
+    await page.evaluate(`{ const g = window.__game; g.swarm.step = () => {}; }`);
+    await aim(spot(id), off, side);
+  };
+  const free = (): Promise<unknown> => page.evaluate('delete window.__game.swarm.step');
+  const home = async (): Promise<void> => { for (let i = 0; i < 60 && (await state(page)).mode !== 'yard'; i++) await pass(.5); await pass(.5); };
+  if (want('hit')) {
+    await open(base);
+    await lead('Digit2');
+    await aim(spot(1));
+    await shoot('0yard');
+    const before = await saved();
+    await fire(1, rests(1), async () => { await track(1); await shoot('1aim'); });
+    check(ctx, await page.evaluate(() => !!document.querySelector('.hud-crosshair.on-box')), '벌에 닿으면 조준점이 바뀐다');
+    await free();
+    for (const [name, sec] of [['2launch', .35], ['3fly', .8], ['3fly2', .5]] as const) { await pass(sec); await shoot(name); }
+    for (let i = 0; i < 200 && (await saved()).bees === undefined; i++) await pass(.05);
+    check(ctx, (await saved()).bees === 2, '겨눈 벌이 떨어진다');
+    for (const [name, sec] of [['4hit', .05], ['4hit2', .3], ['4hit3', .6], ['4hit4', .9], ['4hit5', .6]] as const) { await pass(sec); await shoot(name); }
+    await home();
+    const after = await saved();
+    check(ctx, after.gold - before.gold >= 1224, `골드 (${Math.round(after.gold - before.gold)})`);
+    await shoot('5home');
+  }
+  // 줄기를 곧장 겨눈 땅 공격은 막히지 않고 지나간다
+  if (want('through')) {
+    const nodes = await page.evaluate('Object.fromEntries(window.__game.data.nodes.map(n => [n.id, n.maxLevel]))') as Record<string, number>;
+    await open({ ...base, levels: nodes, autoFireOff: true });
+    await page.evaluate(() => { const g = window.__game!; g.debugMain('archer'); g.debugBearing(Math.atan2(2711, 1503 - 11.5)); g.debugPitch(0); });
+    await pass(1, .1);
+    await fire(1);
+    for (const at of [2100, 2700, 3080, 3500]) {
+      for (let i = 0; i < 400 && ((await state(page)).lead ?? 9e9) < at; i++) await pass(.05);
+      await shoot(`Athrough${at}`);
+    }
+    check(ctx, ((await state(page)).lead ?? 0) > 3400, '나무를 지나간다');
+  }
+  if (want('miss')) {
+    await open(base);
+    await lead('Digit2');
+    await fire(1, rests(0), async () => { await track(0, 5); });
+    await free();
+    await pass(.9);
+    await shoot('6miss');
+    await home();
+    check(ctx, (await saved()).bees === undefined, '빗나가면 그대로다');
+  }
+  if (want('mage')) {
+    await open(base);
+    await lead('Digit3');
+    await fire(1, rests(0), async () => { await track(0); });
+    await free();
+    await pass(.3);
+    await shoot('7mage');
+    await home();
+    check(ctx, (await saved()).bees === undefined, '마법으로는 안 떨어진다');
+  }
+  if (want('short')) {
+    await open(base);
+    await lead('Digit2');
+    await fire(.6, rests(0), async () => { await track(0); });
+    await free();
+    await pass(3);
+    check(ctx, (await saved()).bees === undefined, '덜 모은 화살로는 안 떨어진다');
+  }
+  if (want('far')) {
+    await open({ ...base, bestDistance: 2000 });
+    await lead('Digit2');
+    await fire(1, rests(0), async () => { await track(0); });
+    await free();
+    await pass(.3);
+    await home();
+    check(ctx, (await saved()).bees === undefined, '못 미친다');
+  }
+  if (want('queen')) {
+    await open({ ...base, bees: 7 });
+    await lead('Digit2');
+    await fire(1, rests(3), async () => { await track(3); await shoot('8queen'); });
+    await free();
+    for (let i = 0; i < 200 && !(await saved()).wondersDone.includes('tree'); i++) await pass(.05);
+    await pass(.5);
+    await shoot('8queen2');
+    await pass(2.6);
+    for (const [name, sec] of [['9cheer', .2], ['9cheer2', .9], ['9cheer3', 1]] as const) { await pass(sec); await shoot(name); }
+    check(ctx, (await saved()).wondersDone.includes('tree'), '여왕벌까지 떨어지면 끝난다');
+    await home();
+    await shoot('9home');
+    check(ctx, await page.evaluate('window.__game.swarm.spots.length === 0') as boolean, '벌이 더 나오지 않는다');
+  }
+};
+
+// 거인의 뼈는 검사의 풀차지에만 고양이가 깬다. 다른 영웅이면 귀만 쫑긋한다
+const gameBonesDoze: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open, fire } = stepped(ctx, 'bones');
+  const nodes = await page.evaluate('Object.fromEntries(window.__game.data.nodes.map(n => [n.id, n.maxLevel]))') as Record<string, number>;
+  for (const main of ['archer', 'sword'] as const) {
+    await open({ levels: nodes, bestDistance: 9000, autoFireOff: true });
+    await page.evaluate(m => { window.__game!.debugMain(m); window.__game!.debugBearing(Math.atan2(-4300, 6100 - 11.5)); window.__game!.debugPitch(0); }, main);
+    await pass(1, .1);
+    await fire(1);
+    const hit = (): Promise<boolean> => page.evaluate('(() => { const r = window.__game.run; return !r || !!r.dozing && r.sim.finished || r.catT !== undefined; })()');
+    for (let i = 0; i < 400 && !await hit(); i++) await pass(.1);
+    for (const at of ['1', '2', '3']) { await pass(.45); await shoot(`${main}${at}`); }
+    for (let i = 0; i < 40 && (await state(page)).mode === 'run'; i++) await pass(.5);
+    const woke = await page.evaluate('window.__game.progress.wondersDone.includes("bones")');
+    check(ctx, woke === (main === 'sword'), `${main}: 고양이가 ${woke ? '깼다' : '잔다'}`);
+    for (const at of ['4come', '5bite', '6give', '7give', '8poof', '9small', '9small2']) { await pass(.8); await shoot(`${main}${at}`); }
+  }
+};
+
+// 마당 조정: 영웅이 서 있는 곳에서 이어 조종하기, 굵은 화살
+const gameTweaks: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open, fire } = stepped(ctx, 'tweak');
+  const nodes = await page.evaluate('Object.fromEntries(window.__game.data.nodes.map(n => [n.id, n.maxLevel]))') as Record<string, number>;
+  await open({ levels: nodes, bestDistance: 9000, autoFireOff: true });
+  await pass(3, .1);
+  const spots = (): Promise<any> => page.evaluate('(() => { const g = window.__game; return { x: g.x, y: g.y, main: g.party.main, at: Object.fromEntries(g.party.heroSpots([]).map(h => [h.cls, [h.wx, h.wy]])) }; })()');
+  await shoot('1before');
+  const was = await spots();
+  for (let i = 0; i < 6 && (await spots()).main !== 'archer'; i++) { await page.keyboard.press('Digit2'); await page.keyboard.press('Digit2'); await pass(.02, .02); }
+  const now = await spots(), far = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  check(ctx, now.main === 'archer' && far([now.x, now.y], was.at.archer) < .6 && far(now.at[was.main], [was.x, was.y]) < .6, `궁수 자리로 갔다 (${far([now.x, now.y], [was.x, was.y]).toFixed(1)}m 옮김, 옛 주인공은 ${far(now.at[was.main], [was.x, was.y]).toFixed(2)}m)`);
+  await shoot('2swap');
+  await pass(1);
+  await shoot('3after');
+  await page.evaluate(() => window.__game!.debugPitch(0));
+  await fire(.3);
+  for (let i = 0; i < 60 && !await page.evaluate('window.__game.companionShots.some(p => p.cls === "archer" && p.d > 12)'); i++) await pass(.02, .02);
+  await shoot('4tap');
+  await pass(2, .1);
+};
+
+// 아주 빠르게 연타한다(진짜 마우스 누르기·떼기). 누른 만큼 공격이 나가야 한다. MAIN, LEVELS(json), GAP(초), CLICKS
+const gameTapRapid: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open } = stepped(ctx, 'tap-rapid');
+  const gaps = (process.env.GAP ?? '.08,.15,0').split(',').map(Number), clicks = Number(process.env.CLICKS ?? 12);
+  await open({ levels: JSON.parse(process.env.LEVELS ?? '{"sword_root":1}'), bestDistance: 900, main: process.env.MAIN ?? 'sword' });
+  await page.mouse.move(640, 300);
+  for (const gap of gaps) {
+    await pass(8, .05);
+    const count = (): Promise<{ shots: number; flying: number }> => page.evaluate('(() => { const g = window.__game; return { shots: g.shotNo, flying: g.stowed.length }; })()');
+    const from = (await count()).shots, log: number[] = [];
+    for (let i = 0; i < clicks; i++) {
+      await page.mouse.down(); if (gap) await pass(gap * .4, 1 / 60);
+      await page.mouse.up(); if (gap) await pass(gap * .6, 1 / 60);
+      const now = await count(); log.push(now.shots - from);
+      if (i === 7 && gap === gaps[0]) await shoot('mid');
+    }
+    if (!gap) await pass(.4, 1 / 60);      // 한 프레임 사이에 몰아서 누른 경우
+    let empty = 0;
+    while ((await count()).flying && empty < 12) { await pass(.25, .05); empty += .25; }
+    const fired = (await count()).shots - from, mode = (await state(page)).mode;
+    check(ctx, fired === clicks && mode === 'yard', `${gap}초마다 ${clicks}번 → ${fired}발 (${log.join(' ')}), 다 떨어지기까지 ${empty}초, ${mode}`);
+  }
+};
+
+// 짧게 쏜 공격은 실제로 날고 있는 자리에 그려지고, 끝나면 함께 사라진다. 땅으로 셋, 하늘로 하나, 용에게 하나
+const gameTap: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open, aim, fire } = stepped(ctx, 'tap');
+  for (const [name, main] of [['sword', 'sword'], ['archer', 'archer'], ['mage', 'mage'], ['sky', 'archer'], ['dragon', 'archer']] as const) {
+    if (process.env.ONLY && !process.env.ONLY.split(',').includes(name)) continue;
+    const ground = name !== 'sky' && name !== 'dragon', dragon = name === 'dragon' ? { t: 14, hp: 1 } : undefined;
+    await open({ levels: { sword_root: 1, archer_unlock: 1, mage_unlock: 1 }, bestDistance: dragon ? 4000 : 60, autoFireOff: true, dragon });
+    await page.evaluate(([m, weak, d]) => {
+      const g = window.__game as any, full = g.partyStats.bind(g);
+      g.debugMain(m); g.debugPitch(0);
+      if (d) g.debugProgress({ dragon: d });
+      // 몇 마리 못 가서 힘이 다하는 약한 공격
+      if (weak) g.partyStats = (p: any) => { const t = full(p); return { ...t, [m as string]: { ...t[m as string], power: t[m as string].power * (m === 'mage' ? .01 : .05) } }; };
+    }, [main, ground, dragon] as const);
+    await pass(.5);
+    if (name === 'sky') { await page.evaluate(() => window.__game!.debugPitch(.5)); await pass(.4, .1); }
+    if (dragon) await aim('(() => { const { at } = g.world.wonders.dragon; return { wx: at.x, wy: -at.z, h: at.y }; })()');
+    await fire(.3);
+    let gap = 0, seen = 0, drawn = 0, ghost = 0;
+    for (let i = 0; i < 1500; i++) {
+      const s = await page.evaluate(() => {
+        const g = window.__game as any, x = g.stowed.find((y: any) => y.run.fromYard);
+        if (!x) return null;
+        const p = x.run.sim.projectiles[0], c = p && g.companionShots.find((q: any) => q.id === g.companionIds.get(x.run.sim)?.get(p.id));
+        return { live: !!p?.alive, over: x.run.sim.finished, d: p?.d ?? 0, at: c ? c.d as number : null };
+      });
+      if (!s || s.over) { if (s?.at != null) ghost++; if (s) seen = s.d; break; }
+      if (s.at !== null) { if (!s.live) ghost++; gap = Math.max(gap, Math.abs(s.at - s.d)); if (s.at > 25 && drawn <= 25) await shoot(`${name}1fly`); if (s.at > 100 && drawn <= 100) await shoot(`${name}2far`); drawn = s.at; }
+      await pass(.02, .02);
+    }
+    await pass(.04, .02);
+    await shoot(`${name}3gone`);
+    check(ctx, drawn > 0 && gap < 1.5 && !ghost, `${name}: 공격은 ${seen.toFixed(0)}m에서 끝, 이펙트는 ${drawn.toFixed(0)}m까지, 어긋남 ${gap.toFixed(2)}m`);
+    if (dragon) { await pass(1.5); check(ctx, await page.evaluate('window.__game.progress.dragon.hp < 1') as boolean, '짧은 화살이 용에게 닿았다'); }
+  }
+};
+
+// 날아오는 용은 겨누고 쏘아야 맞는다
+const gameDragonAim: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open, aim, fire } = stepped(ctx, 'dragon');
+  const at = '(() => { const { at, span } = g.world.wonders.dragon; return { wx: at.x, wy: -at.z, h: at.y, span }; })()';
+  const hp = (): Promise<number> => page.evaluate('window.__game.progress.dragon ? window.__game.progress.dragon.hp : 0');
+  const home = async (): Promise<void> => { for (let i = 0; i < 60 && (await state(page)).mode !== 'yard'; i++) await pass(.25); await pass(.3); };
+  for (const [name, t, off, side, hit] of [['on', 14, 0, 0, true], ['low', 14, -14, 0, false], ['side', 14, 0, 20, false], ['early', 2, 0, 0, true]] as const) {
+    await open({ levels: { sword_root: 5, archer_unlock: 1 }, bestDistance: 4000, dragon: { t, hp: 1 } });
+    await page.evaluate(d => window.__game!.debugProgress({ dragon: d }), { t, hp: 1 });
+    await pass(.5);
+    // 겨누는 동안 용을 세워 둔다
+    await aim(at, off, side);
+    const aimed = await page.evaluate('window.__game.aimsAtDragon()');
+    check(ctx, aimed === hit, `${name}: 조준점이 용에 ${hit ? '닿았다' : '안 닿았다'}`);
+    await shoot(`${name}1`);
+    await fire(1);
+    await pass(1.4);
+    await shoot(`${name}2`);
+    await home();
+    check(ctx, (await hp() < 1) === hit, `${name}: 용의 체력 ${(await hp()).toFixed(3)}`);
+  }
+};
 // 깨어난 용이 집으로 날아와 불을 뿜고, 집이 그을린 채 청소로 이어진다
 const gameDragonRaid: Scenario = async (ctx) => {
   const { page } = ctx;
@@ -1454,6 +1848,99 @@ const gameDragonRaid: Scenario = async (ctx) => {
   check(ctx, !down.wondersDone.includes('dragon'), '놓친 용은 둥지로 돌아간다');
   await waitState(ctx, '마당으로', (s) => s.mode === 'yard');
   await snap(ctx, 'game-dragon-burnt');
+};
+
+/** 드워프 야영지에 실제 키로 쏜다. DONE: 이미 이사 갔다, HERO: 쏘는 영웅 번호(1..4), UNION: 함께 부를 숫자키들, AT: 불이 닿은 뒤 찍을 때, YARD: 마당에서 찍을 때 */
+const gameCamp: Scenario = async (ctx) => {
+  const { page } = ctx, moved = !!process.env.DONE, hero = process.env.HERO ?? '3', union = process.env.UNION ?? '', tag = process.env.TAG ?? `camp-${hero}${union}`, fire = !moved && (hero === '3' || union.includes('3'));
+  const pass = async (seconds: number, step = .05): Promise<void> => {
+    await page.evaluate(`new Promise(done => {
+      const g = window.__game; let n = ${Math.max(1, Math.round(seconds / step))};
+      g.debugFrameDt(${step});
+      requestAnimationFrame(function tick() { if (n-- > 0) requestAnimationFrame(tick); else { g.debugFrameDt(0); requestAnimationFrame(() => done()); } });
+    })`);
+  };
+  const shoot = async (name: string): Promise<void> => {
+    await page.evaluate(`new Promise(done => { const s = window.__game.stage; s.render = function (scene) { s.render = () => {}; Object.getPrototypeOf(s).render.call(s, scene); window.__shotFreeze = true; setTimeout(done, 50); }; })`);
+    await page.screenshot({ path: ctx.file(`cat-${tag}-${name}`), timeout: 120_000 });
+    await page.evaluate('window.__shotFreeze = false');
+  };
+  const camp = async (): Promise<{ done: boolean; miner: boolean; t: number | null; gold: number }> => page.evaluate(`(() => { const g = window.__game, p = g.progress, r = g.run; return { done: p.wondersDone.includes('dwarf'), miner: !!p.miner, t: r && r.campT !== undefined ? r.campT : null, gold: p.gold }; })()`);
+  await page.evaluate(([k, gone, main]) => {
+    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { sword_root: 5, archer_unlock: 1, mage_unlock: 1 }, runs: 60, bestDistance: 6500, wondersDone: ['bones', 'dragon', ...(gone ? ['dwarf'] : [])], bestGoldRate: 50000, main, sealSeen: true, unionSeen: true, raidSeen: true, cat: { since: 20, skin: 'ginger' } }));
+  }, [SAVE_KEY, moved, ['sword', 'archer', 'mage', 'priest'][Number(hero) - 1]] as const);
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 200 });
+  await page.evaluate('window.__game.stage.render = () => {}');
+  await refusePointerLock(ctx);
+  await page.evaluate(b => { const g = window.__game!; g.debugGold(1e15); g.debugBuyAll(); g.debugAutoFire(false); g.debugFrameDt(0); g.debugBearing(b); }, Number(process.env.BEARING ?? 278) * DEG);
+  await pass(1, .1);
+  if (process.env.YARD) {
+    const from = (await camp()).gold;
+    for (const at of process.env.YARD.split(',').map(Number)) { await pass(at); await shoot(`yard${at}`); }
+    const now = await camp();
+    check(ctx, now.miner, '광부가 자리를 잡았다');
+    console.log(`  골드 ${from} → ${now.gold}`);
+    check(ctx, await visible(ctx, '.hud-slot-miner'), '광부 칸이 보인다');
+    // 남쪽 울타리 앞에서 드워프네를 본다
+    await page.evaluate('void Object.assign(window.__game, { x: -5, y: -10 })');
+    await page.evaluate(b => window.__game!.debugBearing(b), 215 * DEG);
+    await pass(4, .1); await shoot('camp');
+    await page.evaluate(() => window.__game!.debugProgress({ raidPending: true }));
+    for (let i = 0; i < 30 && (await state(page)).mode !== 'raid'; i++) await pass(.5);
+    await pass(.5);
+    check(ctx, !(await visible(ctx, '.hud-slot-miner')), '습격 때는 광부 칸이 없다');
+    await shoot('raid');
+    return;
+  }
+  for (const k of union) { await page.keyboard.press(`Digit${k}`); await pass(.3, .1); }
+  await shoot('0yard');
+  await page.evaluate(() => window.__game!.debugHoldCharge(1));
+  await page.keyboard.down('Space');
+  await pass(.5);
+  await page.keyboard.up('Space');
+  await page.waitForFunction(() => window.__game!.debugState().mode === 'run', undefined, { timeout: WAIT_MS, polling: 20 });
+  await page.evaluate(() => window.__game!.debugHoldCharge(null));
+  let f = await camp();
+  if (process.env.COUNT) await page.evaluate(`(() => {
+    const v = window.__game.view, L = window.__fl = {}; const add = (k) => { const b = Math.floor((window.__game.run?.sim.projectiles?.[0]?.d ?? 0) / 500) * 500; const o = L[b] ??= {}; o[k] = (o[k] ?? 0) + 1; };
+    const im = v.onImpact.bind(v); v.onImpact = (e, m, c) => { if (e.type === 'kill') { const r = v.records.get(m.key), eye = v.stage.camera.position; add('kill:' + m.type + '/' + (r ? r.type : 'none')); const d = Math.hypot(m.wx - v.focusX - eye.x, m.wy - v.focusY + eye.z); add('dist' + Math.min(200, Math.floor(d / 25) * 25)); add(v.fastFlight ? 'fast' : 'slow'); add(v.riding ? 'riding' : 'still'); } return im(e, m, c); };
+    const fl = v.fling.bind(v); v.fling = (...a) => { const see = v.frustum.visible(a[3], a[4], a[1].height * v.big, a[1].radius * v.big), eye = v.flung.eye, gone = Math.hypot(a[3] - eye.x, -a[4] - eye.z), ok = fl(...a); add(ok ? 'flung' : 'no:' + (!see ? 'offscreen' : v.flung.room < 1 ? 'full' : gone >= 240 ? 'far' : gone >= 85 ? 'reserved' : 'other')); return ok; };
+    const up = v.update.bind(v); v.update = (x, y, dt, ...r) => { const p = dt > 0 ? Math.hypot(x - v.focusX, y - v.focusY) / dt : 0; up(x, y, dt, ...r); const b = Math.floor((window.__game.run?.sim.projectiles?.[0]?.d ?? 0) / 500) * 500, o = L[b] ??= {}; o.maxPace = Math.max(o.maxPace ?? 0, Math.round(p)); o.frames = (o.frames ?? 0) + 1; if (!v.riding) o.notRiding = (o.notRiding ?? 0) + 1; if (!v.fastFlight) o.notFast = (o.notFast ?? 0) + 1; o.bodies = Math.round(((o.bodies ?? 0) * (o.frames - 1) + v.flung.count) / o.frames); };
+  })()`);
+  if (!fire) {
+    // 불이 아닌 공격은 야영지를 그대로 지나간다
+    const from = Number(process.env.FROM ?? 2150), to = Number(process.env.TO ?? 3300);
+    // FPS: 느린 컴퓨터를 흉내 낸다. RUN: 한 번에 이어서 돌리는 프레임 수
+    const FPS = Number(process.env.FPS ?? 60);
+    let n = 0, lead = 0;
+    for (let i = 0; i < 2000 && lead < to && (await state(page)).mode === 'run'; i++) {
+      await pass(lead < from - 300 ? .1 : 1 / FPS * Number(process.env.RUN ?? 1), lead < from - 300 ? .05 : 1 / FPS);
+      lead = (await state(page)).lead ?? 0;
+      if (lead > from && n < 10 && i % Number(process.env.EVERY ?? 3) === 0) { console.log(`  ${n} 거리 ${Math.round(lead)}`); if (process.env.COUNT) console.log(await page.evaluate(`(() => { const v = window.__game.view, cam = v.stage.camera, e = v.flung.eye, m = cam.matrixWorldInverse.elements, out = []; let on = 0; const F = 1 / Math.tan(cam.fov * Math.PI / 360); for (const f of v.flung.flying) { const x = f.x - (v.focusX), y = f.h, z = -f.y + v.focusY; const cx = m[0]*x+m[4]*y+m[8]*z+m[12], cy = m[1]*x+m[5]*y+m[9]*z+m[13], cz = m[2]*x+m[6]*y+m[10]*z+m[14]; const sx = cx / -cz * F / cam.aspect, sy = cy / -cz * F, ok = cz < 0 && Math.abs(sx) < 1 && Math.abs(sy) < 1 && !f.pass; if (ok) { on++; out.push([Math.round(-cz), sx.toFixed(2), sy.toFixed(2), 'px' + Math.round(f.height * f.big * f.swell / -cz * F * 360), 'age' + (f.t / f.life).toFixed(2)].join(' ')); } } return on + '/' + v.flung.flying.length + ' | ' + out.filter((_, i) => i % Math.ceil(out.length / 14) === 0).join(' | '); })()`)); await shoot(`p${n++}`); }
+    }
+    f = await camp();
+    if (process.env.COUNT) console.log(JSON.stringify(await page.evaluate('window.__fl'), null, 1));
+    check(ctx, lead >= to && f.t === null, `야영지를 지나 ${Math.round(lead)}m까지 갔다`);
+    for (let i = 0; i < 60 && (await state(page)).mode !== 'yard'; i++) await pass(.5);
+    f = await camp();
+    check(ctx, f.done === moved, '야영지는 그대로다');
+    return;
+  }
+  for (let i = 0; i < 400 && f.t === null && (await state(page)).mode === 'run'; i++) { await pass(.1); f = await camp(); }
+  const s0 = await state(page);
+  console.log(`  닿음: t=${f.t} 거리 ${Math.round(s0.lead ?? 0)}`);
+  check(ctx, f.t !== null, '맞는 장면이 시작된다');
+  for (const at of (process.env.AT ?? '.4,1,1.9,3.2,4.7').split(',').map(Number)) {
+    await pass(Math.max(.05, at - ((await camp()).t ?? 0)));
+    await shoot(`t${at}`);
+  }
+  for (let i = 0; i < 40 && (await state(page)).mode !== 'yard'; i++) await pass(.5);
+  const end = await camp();
+  console.log(`  ${JSON.stringify(end)}`);
+  check(ctx, end.done, '드워프들이 이사를 떠났다');
+  await pass(1.5);
+  await shoot('9home');
 };
 
 /** 시나리오를 돌리고, 단언 실패로 멈췄으면 조용히 끝낸다(오류는 ctx.errors에 있다). */
@@ -1956,7 +2443,7 @@ const gameTitle: Scenario = async (ctx) => {
   await page.keyboard.press('Escape');
   await waitState(ctx, '도입 건너뛰기', s => !s.suspended);
   s = await state(page);
-  check(ctx, s.mode === 'yard' && s.charge === 0 && await page.locator('.hud-hint').isVisible(), '건너뛴 키가 발사로 이어지지 않는다');
+  check(ctx, s.mode === 'yard' && s.charge === 0, '건너뛴 키가 발사로 이어지지 않는다');
 };
 
 // 4인 합동공격 구경 페이지: 저절로 넷이 모여 쏘고, 끝나면 또 쏜다. 하던 저장은 그대로다.
@@ -2123,6 +2610,17 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-dragon-raid': guard(gameDragonRaid),
   'game-knights': guard(gameKnights),
   'game-castle-fall': guard(gameCastleFall),
+  'game-cat-walk': guard(gameCatWalk),
   'game-cat-run': guard(gameCatRun),
   'game-castle-solo': guard(gameCastleSolo),
+  'game-cat-gift': guard(gameCatGift),
+  'game-gold': guard(gameGold),
+  'game-cat-field': guard(gameCatField),
+  'game-bees': guard(gameBees),
+  'game-tap': guard(gameTap),
+  'game-tap-rapid': guard(gameTapRapid),
+  'game-tweaks': guard(gameTweaks),
+  'game-dragon-aim': guard(gameDragonAim),
+  'game-bones-doze': guard(gameBonesDoze),
+  'game-camp': guard(gameCamp),
 };

@@ -102,8 +102,11 @@ export class Minimap {
       g.restore();
     }
     // 겨누는 쪽
-    g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, R, -Math.PI / 2 - 0.16, -Math.PI / 2 + 0.16);
+    const me = v.pet ? mapPoint(v.pet.bearing, v.pet.r, bearing, max) : { x: 0, y: 0 }, px0 = me.x * R, py0 = me.y * R;
+    g.save(); g.beginPath(); g.arc(0, 0, R, 0, TAU); g.clip();
+    g.beginPath(); g.moveTo(px0, py0); g.arc(px0, py0, v.pet ? 2 * R : R, -Math.PI / 2 - 0.16, -Math.PI / 2 + 0.16);
     g.fillStyle = 'rgba(255, 255, 230, 0.6)'; g.fill();
+    g.restore();
     // 지금까지 닿은 거리
     const reach = R * -mapPoint(0, v.bestDistance, 0, max).y;
     if (reach > 8 && reach < R - 1) {
@@ -128,7 +131,9 @@ export class Minimap {
     }
     this.badge(0, 0, this.shape.house, '#fff6dc', 16);
 
-    if (v.phase === 'run' && v.skillDistance !== null && Number.isFinite(v.skillDistance)) {
+    // 고양이가 있는 자리
+    if (v.pet) { g.beginPath(); g.arc(px0, py0, 5.5, 0, TAU); g.fillStyle = '#ff9a3c'; g.fill(); g.lineWidth = 2.4; g.strokeStyle = INK; g.stroke(); }
+    if (v.phase === 'run' && !v.pet && v.skillDistance !== null && Number.isFinite(v.skillDistance)) {
       const y = mapPoint(0, v.skillDistance, 0, max).y * R;
       g.beginPath(); g.moveTo(0, 0); g.lineTo(0, y); g.lineWidth = 3; g.strokeStyle = '#ff8a2c'; g.stroke();
       g.beginPath(); g.arc(0, y, 4.5, 0, TAU); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 2; g.stroke();

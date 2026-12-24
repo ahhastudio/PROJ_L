@@ -1,0 +1,23 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #171320; }
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#status, #cats { position: fixed; z-index: 50; margin: 0; color: #fff5df; font: 700 14px/1.3 system-ui, "Noto Sans CJK KR", sans-serif; }
+#status { inset: 0; display: grid; place-items: center; font-size: 18px; background: #171320; }
+#status:empty { display: none; }
+#cats:not([hidden]) {
+  left: 12px; bottom: 12px; width: 172px; padding: 10px; display: grid; gap: 7px;
+  background: #231929ee; border: 3px solid #100c19; border-radius: 12px 6px 13px 7px; box-shadow: 2px 4px 0 #0c0912;
+}
+#scenes { display: grid; gap: 5px; }
+#cats button { font: inherit; text-align: left; padding: 7px 11px; color: inherit; background: #3d2d45; border: 2px solid #100c19; border-radius: 8px 4px; cursor: pointer; }
+#cats button:hover { border-color: #ffcd46; }
+#cats button[aria-pressed=true] { color: #170f1d; background: #ffcd46; }
+#cats label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#cats select { font: inherit; max-width: 96px; color: inherit; background: #3d2d45; border: 2px solid #100c19; border-radius: 5px; padding: 4px; }
+#cats input { width: 18px; height: 18px; accent-color: #ffcd46; }
+#cats a { color: #ffcd46; text-decoration: none; }
+#cats :focus-visible { outline: 3px solid #ffcd46; outline-offset: 2px; }
+@media (max-width: 700px), (max-height: 520px) {
+  #cats:not([hidden]) { left: 6px; right: 6px; bottom: 6px; width: auto; display: flex; overflow-x: auto; white-space: nowrap; padding: 8px; }
+  #scenes { display: flex; }
+  #cats label { flex: none; }
+}

@@ -1,84 +1,49 @@
 import { expect, it } from 'vitest';
-import { Group } from 'three';
-import { GiantCat, POUNCE_SECONDS, WAKE_SECONDS, hopAt, waitingAt } from '../../src/render/giant-cat';
+import { Group, type Vector3 } from 'three';
+import { GiantCat, WAKE_SECONDS } from '../../src/render/giant-cat';
 
 const run = (cat: GiantCat, seconds: number, step?: (dt: number) => void): void => {
   for (let t = 0; t < seconds; t += 1 / 30) { step?.(1 / 30); cat.update(1 / 30, 0, 0, true); }
 };
 
-it('겨눈 바로 앞을 비우고 화면 안에 앉으며, 잘 보이면 옮기지 않는다', () => {
-  expect(waitingAt(.3, 0)).toBe(.3);
-  expect(waitingAt(0, 0)).toBeCloseTo(.33);
-  expect(waitingAt(-1.5, 0)).toBeCloseTo(-.33);
-  expect(Math.abs(waitingAt(3.1, -3.1) + 3.1)).toBeLessThan(.4);
-  expect(hopAt(0).up).toBeCloseTo(0);
-  expect(hopAt(.5)).toMatchObject({ up: 1, pose: 'leap' });
-});
-
-it('짧은 공격에는 웅크려 씰룩이다가 다시 앉고, 돌아서면 따라와 앉는다', () => {
-  const cat = new GiantCat(new Group());
-  const pose = () => (cat as unknown as { look: { pose: string } }).look.pose;
-  cat.stay(0);
-  run(cat, .2, dt => cat.yard(dt, 0, false));
-  expect(cat.state).toBe('waiting');
-  cat.tease();
-  run(cat, .5, dt => cat.yard(dt, 0, false));
-  expect(pose()).toBe('crouch');
-  run(cat, 1.5, dt => cat.yard(dt, 0, false));
-  expect(pose()).not.toBe('crouch');
-  run(cat, .6, dt => cat.yard(dt, 2, false));
-  expect(cat.state).toBe('hopping');
-  run(cat, 3, dt => cat.yard(dt, 2, false));
-  expect(cat.state).toBe('waiting');
-});
-
-it('가득 모아 쏘면 곁을 뛰며 밟고, 다한 자리를 덮친 뒤 마당으로 돌아온다', () => {
-  const cat = new GiantCat(new Group()), lands: number[] = [], voices: string[] = [];
-  cat.onLand = (_x, wy, radius) => { lands.push(wy); expect(radius).toBeGreaterThan(0); };
-  cat.onVoice = v => voices.push(v);
-  cat.stay(0);
-  const lead = { ox: 0, oy: 0, bearing: 0, wx: 0, wy: 0 };
-  cat.launch(lead);
-  expect(cat.state).toBe('chasing');
-  run(cat, 4, dt => { lead.wy += 600 * dt; cat.chase(dt, lead, true, true); });
-  expect(lands.length).toBeGreaterThan(5);
-  expect(lands.every((y, i) => !i || y > lands[i - 1])).toBe(true);
-  expect(Math.abs(lands.at(-1)! - lead.wy)).toBeLessThan(500);
-  run(cat, POUNCE_SECONDS, dt => cat.chase(dt, lead, false, true));
-  expect(cat.state).toBe('pouncing');
-  expect(voices).toEqual(['pounce', 'meow']);
-  cat.stay(0, 0);
-  run(cat, 3, dt => cat.yard(dt, 0, false));
-  expect(cat.state).toBe('waiting');
-});
-
-it('신수 장면처럼 숨은 동안에는 밟지 않는다', () => {
-  const cat = new GiantCat(new Group());
-  let lands = 0;
-  cat.onLand = () => { lands++; };
-  cat.stay(0);
-  const lead = { ox: 0, oy: 0, bearing: 0, wx: 0, wy: 0 };
-  cat.launch(lead);
-  run(cat, 3, dt => { lead.wy += 600 * dt; cat.chase(dt, lead, true, false); });
-  run(cat, 2, dt => cat.chase(dt, lead, false, false));
-  expect(lands).toBe(0);
-});
-
-it('자다가 깨고, 선물은 한 번만 놓고 사라진다', () => {
+it('깨면 대검을 물고 뛰어와 한 번만 내려놓고, 펑 작아진다', () => {
   const cat = new GiantCat(new Group()), heard: string[] = [];
+  const sword = (cat as unknown as { sword: { visible: boolean } }).sword;
   let gifts = 0;
   cat.onVoice = v => heard.push(v);
   cat.onGift = () => { gifts++; };
   cat.sleep(); cat.wake();
-  expect(cat.state).toBe('waking');
-  run(cat, WAKE_SECONDS);
+  run(cat, 1.5);
+  expect(sword.visible).toBe(false);
+  run(cat, WAKE_SECONDS - 1.5);
+  expect(sword.visible).toBe(true);
   expect(heard).toEqual(['meow', 'pounce']);
   cat.bring(0);
   expect(cat.giving).toBe(true);
-  cat.stay(0); // 선물을 주는 동안에는 다른 지시를 받지 않는다
-  run(cat, 8, dt => cat.yard(dt, 0, false));
+  expect(cat.state).toBe('hopping');
+  // 네 번 뛰고, 남은 길은 땅에 붙어 걸어온다
+  const at = (cat as unknown as { at: Vector3 }).at;
+  let hops = 0, air = false, stepped = 0, most = 0;
+  for (let i = 0; i < 400 && cat.state !== 'giving'; i++) {
+    const was = Math.hypot(at.x, at.z), walking = cat.state === 'walking';
+    // 멈춘 프레임(dt 0)이 끼어도 걸음이 끊기지 않는다
+    cat.yard(); cat.update(0, 0, 0, true); cat.update(1 / 30, 0, 0, true);
+    if (at.y > 5 && !air) hops++;
+    air = at.y > 5;
+    if (!walking || cat.state !== 'walking') continue;
+    expect(cat.giving).toBe(true);
+    expect(at.y).toBe(0);
+    stepped += was - Math.hypot(at.x, at.z);
+    most = Math.max(most, was - Math.hypot(at.x, at.z));
+  }
+  expect(hops).toBe(4);
+  expect(stepped).toBeGreaterThan(200);
+  expect(most).toBeGreaterThan(2.5);
+  expect(most).toBeLessThan(5);
+  expect(cat.state).toBe('giving');
+  run(cat, 5, () => cat.yard());
   expect(gifts).toBe(1);
   expect(heard.slice(2)).toEqual(['purr', 'poof']);
-  expect(cat.giving).toBe(false);
   expect(cat.state).toBe('gone');
+  expect(sword.visible).toBe(false);
 });

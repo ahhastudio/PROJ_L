@@ -32,7 +32,6 @@ export class HeroStrikes {
       bindEnergy(v);
       setGrowth(v, GROWN);
       if (v.drawn) v.drawn.value = 1;
-      if (v.bolt) v.bolt.trail.visible = false;
       // 비치는 결계보다 나중에 그려 몸이 막에 덮이지 않는다
       v.group.traverse(o => { if (o instanceof T.Group) o.renderOrder = 1; });
       this.root.add(v.group);

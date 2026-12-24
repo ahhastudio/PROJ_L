@@ -64,6 +64,14 @@ describe('yard occlusion (props, fence and house between camera and party fade)'
     }
   });
 
+  it('a camera right next to the end post of a long prop hides it, though the post is outside the cylinder', () => {
+    const hammock: Occluder = { x: 0, y: 0, radius: 1.3, height: 2, reach: 2.4 }, cam = { x: 1.7, y: 0, h: 1 };
+    const track = new OcclusionTrack(hammock, .5);
+    track.update(cam, [{ x: 8, y: 0, h: 1 }]);
+    expect(track.inside).toBe(true);
+    track.update({ x: 3.2, y: 0, h: 1 }, [{ x: 8, y: 0, h: 1 }]);
+    expect(track.inside).toBe(false);
+  });
   it('a low prop under the sight line does not fade; a camera inside a body always counts', () => {
     const bench: Occluder = { x: 0, y: 0, radius: 0.8, height: 0.9 };
     expect(occludes(bench, { x: -4, y: 0, h: 2.6 }, { x: 4, y: 0, h: 1.1 })).toBe(false);
