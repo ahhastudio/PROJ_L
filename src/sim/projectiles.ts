@@ -93,7 +93,7 @@ export function projectileHeight(p: Pick<Projectile, 'h0' | 'slope'>, d: number)
 
 /**
  * 기술이 d에 있을 때 그 높이가 몬스터 키 안인가(기술 세로 반폭만큼 너그럽게). 수평이면 늘 참(오늘의 판).
- * 날아오는 용은 어느 높이로 쏘든 맞는다: 하늘로 쏜 기술은 용이 있는 높이로 올라가고, 낮게 쏜 기술에는 용이 내려온다.
+ * 날아오는 용은 어느 높이로 쏘든 맞는다: 겨누고 쏜 기술만 용을 만나고, 그 기술은 용이 있는 높이로 올라간다.
  * 길을 막는 것(결계 고리·마왕령 결계)은 천장까지 막는다. 천장을 넘어 하늘로 오른 공격은 그 위를 지나지만 땅으로 돌아오지 않는다.
  */
 function withinHeight(p: Projectile, m: Monster, b: Balance): boolean {

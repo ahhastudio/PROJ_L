@@ -253,6 +253,12 @@ export class CatModel {
     for (const w of this.ears) w[2] = c.ears ?? 0;
   }
 
+  /** 두 귀를 쫑긋한다(0..1). pose() 다음에 부른다. */
+  perk(k: number): void {
+    for (const w of this.ears) { w[0] = Math.max(w[0], k); w[1] = Math.max(w[1], k); }
+    this.foldedRims.forEach(rim => { rim.morphTargetInfluences![0] = Math.max(rim.morphTargetInfluences![0], k); });
+  }
+
   /** 자세를 바꾼다. t: 시각(초). 숨, 꼬리, 엉덩이 씰룩임이 이것으로 움직인다. */
   pose(pose: CatPose, t: number, eyes: CatEyes = SEATS[pose].eyes, stride = t * 1.65): void {
     this.now = pose;

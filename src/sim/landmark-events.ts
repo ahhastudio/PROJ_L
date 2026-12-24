@@ -14,13 +14,14 @@ export function cleanLandmarkLog(value: unknown): LandmarkLog | undefined {
   return Object.keys(log).length ? log : undefined;
 }
 
-// The first hit counts even if it destroys the target. Fruit requires a full harvest.
-// Never put the tree in wondersDone: the field must keep spawning it.
+// The World Tree counts once its queen bee is down (bees.ts).
+export function recordTree(p: Progress): void { (p.landmarkEvents ??= {}).tree = 'seen'; }
+
+// The first hit counts even if it destroys the target.
 export function recordLandmarks(p: Progress, r: RunResult): void {
   function record(id: LandmarkEvent) { (p.landmarkEvents ??= {})[id] = 'seen'; }
   if (r.castle) record('kingdom');
   if (r.wonders?.dragon) record('dragon');
-  if (r.wonders?.tree === 'fallen') record('tree');
   if (r.wonders?.bones) record('bones');
 }
 

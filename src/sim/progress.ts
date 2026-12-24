@@ -1,5 +1,6 @@
 import { GAME_DATA } from './data';
 import { CAT_CHASES } from './giant-cat';
+import { downBee } from './bees';
 import { recordLandmarks } from './landmark-events';
 import { applyRegionClears, regionsOf } from './regions';
 import type { Rng } from './rng';
@@ -88,7 +89,7 @@ export function applyRunResult(
   recordLandmarks(p, r);
   if (r.castle && !p.castleFallen) p.foePending = r.castle === 'fallen' ? 'allKnights' : 'knights';
   const w = r.wonders ?? {};
-  if (w.tree === 'fallen') p.cooldowns = { sword: 0, archer: 0, mage: 0, priest: 0 };    // 세계수의 열매
+  if (r.bee !== undefined) downBee(p, r.bee);
   if (w.dragon === 'fallen') { finishWonder(p, 'dragon'); delete p.dragon; }
   // 몸을 녹인 드워프들이 이사 온다
   if (r.campfire) finishWonder(p, 'dwarf');

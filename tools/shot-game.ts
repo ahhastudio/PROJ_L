@@ -1292,9 +1292,9 @@ const gameKnights: Scenario = async (ctx) => {
   check(ctx, (await hudText(ctx, '.hud-toast')).includes('The house is a mess'), '초반에는 진다');
 };
 
-// 함께 사는 고양이를 숫자키 5로 골라 스페이스로 모아 달린다. HOPS=1이면 짧게 눌러 폴짝, BEARING(도)으로 쏠 쪽, AT(초,초..)으로 찍을 때를 고른다
-const gameCatRun: Scenario = async (ctx) => {
-  const { page } = ctx, hop = process.env.HOPS === '1', tag = process.env.TAG ?? (hop ? 'hop' : 'run');
+/** 시간을 손으로 흘리는 장면 도구. 저장을 넣고 다시 연 뒤에 쓴다. */
+function stepped(ctx: ScenarioCtx, tag: string) {
+  const { page } = ctx;
   /** 그리지 않고 시간만 흘린다. 느린 소프트웨어 렌더링에서는 찍을 한 장만 그린다 */
   const pass = async (seconds: number, step = .05): Promise<void> => {
     await page.evaluate(`new Promise(done => {
@@ -1305,11 +1305,53 @@ const gameCatRun: Scenario = async (ctx) => {
   };
   const shoot = async (name: string): Promise<void> => {
     await page.evaluate(`new Promise(done => { const s = window.__game.stage; s.render = function (scene) { s.render = () => {}; Object.getPrototypeOf(s).render.call(s, scene); window.__shotFreeze = true; setTimeout(done, 50); }; })`);
-    const path = ctx.file(`cat-${tag}-${name}`);
+    const path = ctx.file(`${tag}-${name}`);
     await page.screenshot({ path, timeout: 120_000 });
     await page.evaluate('window.__shotFreeze = false');
     console.log(path);
   };
+  /** progress를 저장에 넣고 다시 열어, 그리지 않고 시간이 멈춘 마당에서 시작한다 */
+  const open = async (progress: Record<string, unknown>): Promise<void> => {
+    await page.evaluate(([k, p]) => { localStorage.setItem(k as string, JSON.stringify({ version: 1, runs: 60, sealSeen: true, unionSeen: true, raidSeen: true, ...(p as object) })); }, [SAVE_KEY, progress]);
+    await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
+    await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 200 });
+    await page.evaluate('window.__game.stage.render = () => {}');
+    await refusePointerLock(ctx);
+    await page.evaluate(() => { const g = window.__game!; g.debugAutoFire(false); g.debugFrameDt(0); });
+    await pass(1.5, .1);
+  };
+  /** 화면 한가운데를 at(sim 좌표를 돌려주는 식)에 맞춘다. off: 위로 벗어나는 각(도) */
+  const aim = async (at: string, off = 0, side = 0): Promise<void> => {
+    for (let i = 0; i < 4; i++) {
+      await page.evaluate(`(() => {
+        const g = window.__game, t = ${at}, cam = g.stage.camera, o = g.stage.origin.position, e = cam.matrixWorld.elements;
+        const dx = t.wx + o.x - cam.position.x, dy = t.h + o.y - cam.position.y, dz = -t.wy + o.z - cam.position.z;
+        const yaw = Math.atan2(dx, -dz) - Math.atan2(-e[8], e[10]), up = Math.atan2(dy, Math.hypot(dx, dz)) - Math.asin(-e[9]);
+        g.debugBearing(g.viewBearing + Math.atan2(Math.sin(yaw), Math.cos(yaw)) + ${i === 3 ? side * DEG : 0});
+        g.debugPitch(g.pitch + up + ${i === 3 ? off * DEG : 0});
+      })()`);
+      await pass(.4, .1);
+    }
+  };
+  /** 스페이스를 눌러 ratio만큼 모으고, 때(ready)가 되면 뗀다 */
+  const fire = async (ratio: number, ready?: string, before?: () => Promise<void>): Promise<void> => {
+    await page.evaluate(r => window.__game!.debugHoldCharge(r), ratio);
+    await page.keyboard.down('Space');
+    await pass(.3);
+    for (let i = 0; ready && i < 400 && !await page.evaluate(ready); i++) await pass(.05);
+    await before?.();
+    await page.keyboard.up('Space');
+    await page.evaluate('window.__game.debugFrameDt(.02)');
+    await page.waitForFunction(() => !window.__game!.debugState().charging, undefined, { timeout: WAIT_MS, polling: 10 });
+    await page.evaluate(() => { const g = window.__game!; g.debugHoldCharge(null); g.debugFrameDt(0); });
+  };
+  return { pass, shoot, open, aim, fire };
+}
+
+// 함께 사는 고양이를 숫자키 5로 골라 스페이스로 모아 달린다. HOPS=1이면 짧게 눌러 폴짝, BEARING(도)으로 쏠 쪽, AT(초,초..)으로 찍을 때를 고른다
+const gameCatRun: Scenario = async (ctx) => {
+  const { page } = ctx, hop = process.env.HOPS === '1', tag = process.env.TAG ?? (hop ? 'hop' : 'run');
+  const { pass, shoot } = stepped(ctx, `cat-${tag}`);
   await page.evaluate(([k, skin]) => {
     localStorage.setItem(k, JSON.stringify({ version: 1, levels: { sword_root: 5, archer_unlock: 1, mage_unlock: 1 }, runs: 60, bestDistance: 8000, wondersDone: ['bones'], sealSeen: true, unionSeen: true, raidSeen: true, cat: { since: 20, skin } }));
   }, [SAVE_KEY, process.env.SKIN ?? 'ginger']);
@@ -1385,7 +1427,7 @@ const gameWonder: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
   const id = process.env.WONDER ?? 'tree', at = Number(process.env.AT ?? 1.1);
-  const [x, y] = ({ tree: [5200, 1900], dwarf: [-2475, 350], dragon: [-6900, 2700], bones: [-4300, 6100] } as Record<string, number[]>)[id];
+  const [x, y] = ({ tree: [2711, 1503], dwarf: [-2475, 350], dragon: [-6900, 2700], bones: [-4300, 6100] } as Record<string, number[]>)[id];
   await page.evaluate(([lv]) => {
     const g = window.__game!;
     g.debugGold(1e15);
@@ -1397,6 +1439,188 @@ const gameWonder: Scenario = async (ctx) => {
   await snapFrozen(ctx, `game-wonder-${id}`);
   const s = await waitState(ctx, '마당으로', (k) => k.mode === 'yard');
   check(ctx, id === 'tree' || s.wondersDone.includes(id), `${id} 끝남 (${s.wondersDone.join(',')})`);
+};
+// 세계수의 왕벌: 겨눈 채 스페이스를 떼면 맞고, 빗나가거나 다른 영웅이면 안 맞는다. ONLY=hit,queen.. 로 일부만
+const gameBees: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open, aim, fire } = stepped(ctx, 'bees'), only = process.env.ONLY?.split(',');
+  const base = { levels: { sword_root: 5, archer_unlock: 1, mage_unlock: 1 }, bestDistance: 4000 }, want = (k: string): boolean => !only || only.includes(k);
+  const saved = (): Promise<{ bees?: number; wondersDone: string[]; gold: number }> => page.evaluate('(() => { const p = window.__game.progress; return { bees: p.bees, wondersDone: [...p.wondersDone], gold: p.gold }; })()');
+  const spot = (id: number): string => `g.swarm.spots.find(b => b.id === ${id})`, rests = (id: number): string => `(() => { const g = window.__game, b = ${spot(id)}; return b.resting; })()`;
+  /** 숫자키를 두 번 눌러 주인공으로 세운다 */
+  const lead = async (key: string): Promise<void> => { for (let i = 0; i < 4 && ((await state(page)).main !== (key === 'Digit2' ? 'archer' : 'mage') || (await state(page)).union.joined.length); i++) { await page.keyboard.press(key); await page.keyboard.press(key); await pass(1.5, .1); } check(ctx, (await state(page)).union.joined.length === 0 && (await state(page)).main === (key === 'Digit2' ? 'archer' : 'mage'), '주인공을 바꿨다'); };
+  /** 멈춘 벌을 겨눈다: 벌은 시간이 흐르는 만큼만 움직이므로, 겨누는 동안 묶어 둔다 */
+  const track = async (id: number, off = 0, side = 0): Promise<void> => {
+    await page.evaluate(`{ const g = window.__game; g.swarm.step = () => {}; }`);
+    await aim(spot(id), off, side);
+  };
+  const free = (): Promise<unknown> => page.evaluate('delete window.__game.swarm.step');
+  const home = async (): Promise<void> => { for (let i = 0; i < 60 && (await state(page)).mode !== 'yard'; i++) await pass(.5); await pass(.5); };
+  if (want('hit')) {
+    await open(base);
+    await lead('Digit2');
+    await aim(spot(1));
+    await shoot('0yard');
+    check(ctx, (await hudText(ctx, '.hud-toast')).includes('Giant bees'), '벌이 있다고 알린다');
+    const before = await saved();
+    await fire(1, rests(1), async () => { await track(1); await shoot('1aim'); });
+    check(ctx, await page.evaluate(() => !!document.querySelector('.hud-crosshair.on-box')), '벌에 닿으면 조준점이 바뀐다');
+    await free();
+    for (const [name, sec] of [['2launch', .35], ['3fly', .8], ['3fly2', .5]] as const) { await pass(sec); await shoot(name); }
+    for (let i = 0; i < 200 && (await saved()).bees === undefined; i++) await pass(.05);
+    check(ctx, (await saved()).bees === 2, '겨눈 벌이 떨어진다');
+    for (const [name, sec] of [['4hit', .05], ['4hit2', .3], ['4hit3', .6], ['4hit4', .9], ['4hit5', .6]] as const) { await pass(sec); await shoot(name); }
+    await home();
+    const after = await saved();
+    check(ctx, after.gold - before.gold >= 1224, `골드 (${Math.round(after.gold - before.gold)})`);
+    await shoot('5home');
+  }
+  // 줄기를 곧장 겨눈 땅 공격은 막히지 않고 지나간다
+  if (want('through')) {
+    const nodes = await page.evaluate('Object.fromEntries(window.__game.data.nodes.map(n => [n.id, n.maxLevel]))') as Record<string, number>;
+    await open({ ...base, levels: nodes, autoFireOff: true });
+    await page.evaluate(() => { const g = window.__game!; g.debugMain('archer'); g.debugBearing(Math.atan2(2711, 1503 - 11.5)); g.debugPitch(0); });
+    await pass(1, .1);
+    await fire(1);
+    for (const at of [2100, 2700, 3080, 3500]) {
+      for (let i = 0; i < 400 && ((await state(page)).lead ?? 9e9) < at; i++) await pass(.05);
+      await shoot(`Athrough${at}`);
+    }
+    check(ctx, ((await state(page)).lead ?? 0) > 3400, '나무를 지나간다');
+  }
+  if (want('miss')) {
+    await open(base);
+    await lead('Digit2');
+    await fire(1, rests(0), async () => { await track(0, 5); });
+    await free();
+    await pass(.9);
+    await shoot('6miss');
+    await home();
+    check(ctx, (await saved()).bees === undefined, '빗나가면 그대로다');
+  }
+  if (want('mage')) {
+    await open(base);
+    await lead('Digit3');
+    await fire(1, rests(0), async () => { await track(0); });
+    await free();
+    await pass(.3);
+    await shoot('7mage');
+    check(ctx, (await hudText(ctx, '.hud-toast')).includes('Too quick'), '마법은 피한다고 알린다');
+    await home();
+    check(ctx, (await saved()).bees === undefined, '마법으로는 안 떨어진다');
+  }
+  if (want('short')) {
+    await open(base);
+    await lead('Digit2');
+    await fire(.6, rests(0), async () => { await track(0); });
+    await free();
+    await pass(3);
+    check(ctx, (await saved()).bees === undefined, '덜 모은 화살로는 안 떨어진다');
+  }
+  if (want('far')) {
+    await open({ ...base, bestDistance: 2000 });
+    await lead('Digit2');
+    await fire(1, rests(0), async () => { await track(0); });
+    await free();
+    await pass(.3);
+    check(ctx, (await hudText(ctx, '.hud-toast')).includes('Too far'), '아직 멀다고 알린다');
+    await home();
+    check(ctx, (await saved()).bees === undefined, '못 미친다');
+  }
+  if (want('queen')) {
+    await open({ ...base, bees: 7 });
+    await lead('Digit2');
+    await fire(1, rests(3), async () => { await track(3); await shoot('8queen'); });
+    await free();
+    for (let i = 0; i < 200 && !(await saved()).wondersDone.includes('tree'); i++) await pass(.05);
+    await pass(.5);
+    await shoot('8queen2');
+    await pass(2.6);
+    for (const [name, sec] of [['9cheer', .2], ['9cheer2', .9], ['9cheer3', 1]] as const) { await pass(sec); await shoot(name); }
+    check(ctx, (await saved()).wondersDone.includes('tree'), '여왕벌까지 떨어지면 끝난다');
+    await home();
+    await shoot('9home');
+    check(ctx, await page.evaluate('window.__game.swarm.spots.length === 0') as boolean, '벌이 더 나오지 않는다');
+  }
+};
+
+// 거인의 뼈는 검사의 풀차지에만 고양이가 깬다. 다른 영웅이면 귀만 쫑긋한다
+const gameBonesDoze: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open, fire } = stepped(ctx, 'bones');
+  const nodes = await page.evaluate('Object.fromEntries(window.__game.data.nodes.map(n => [n.id, n.maxLevel]))') as Record<string, number>;
+  for (const main of ['archer', 'sword'] as const) {
+    await open({ levels: nodes, bestDistance: 9000, autoFireOff: true });
+    await page.evaluate(m => { window.__game!.debugMain(m); window.__game!.debugBearing(Math.atan2(-4300, 6100 - 11.5)); window.__game!.debugPitch(0); }, main);
+    await pass(1, .1);
+    await fire(1);
+    const hit = (): Promise<boolean> => page.evaluate('(() => { const r = window.__game.run; return !r || !!r.dozing && r.sim.finished || r.catT !== undefined; })()');
+    for (let i = 0; i < 400 && !await hit(); i++) await pass(.1);
+    for (const at of ['1', '2', '3']) { await pass(.45); await shoot(`${main}${at}`); }
+    for (let i = 0; i < 40 && (await state(page)).mode === 'run'; i++) await pass(.5);
+    const woke = await page.evaluate('!!window.__game.progress.giantCat');
+    check(ctx, woke === (main === 'sword'), `${main}: 고양이가 ${woke ? '깼다' : '잔다'}`);
+    await pass(1);
+    await shoot(`${main}4home`);
+  }
+};
+
+// 짧게 쏜 공격은 실제로 날고 있는 자리에 그려지고, 끝나면 함께 사라진다. 땅으로 셋, 하늘로 하나, 용에게 하나
+const gameTap: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open, aim, fire } = stepped(ctx, 'tap');
+  for (const [name, main] of [['sword', 'sword'], ['archer', 'archer'], ['mage', 'mage'], ['sky', 'archer'], ['dragon', 'archer']] as const) {
+    if (process.env.ONLY && !process.env.ONLY.split(',').includes(name)) continue;
+    const ground = name !== 'sky' && name !== 'dragon', dragon = name === 'dragon' ? { t: 14, hp: 1 } : undefined;
+    await open({ levels: { sword_root: 1, archer_unlock: 1, mage_unlock: 1 }, bestDistance: dragon ? 4000 : 60, autoFireOff: true, dragon });
+    await page.evaluate(([m, weak, d]) => {
+      const g = window.__game as any, full = g.partyStats.bind(g);
+      g.debugMain(m); g.debugPitch(0);
+      if (d) g.debugProgress({ dragon: d });
+      // 몇 마리 못 가서 힘이 다하는 약한 공격
+      if (weak) g.partyStats = (p: any) => { const t = full(p); return { ...t, [m as string]: { ...t[m as string], power: t[m as string].power * (m === 'mage' ? .01 : .05) } }; };
+    }, [main, ground, dragon] as const);
+    await pass(.5);
+    if (name === 'sky') { await page.evaluate(() => window.__game!.debugPitch(.5)); await pass(.4, .1); }
+    if (dragon) await aim('(() => { const { at } = g.world.wonders.dragon; return { wx: at.x, wy: -at.z, h: at.y }; })()');
+    await fire(.3);
+    let gap = 0, seen = 0, drawn = 0, ghost = 0;
+    for (let i = 0; i < 1500; i++) {
+      const s = await page.evaluate(() => {
+        const g = window.__game as any, x = g.stowed.find((y: any) => y.run.fromYard);
+        if (!x) return null;
+        const p = x.run.sim.projectiles[0], c = p && g.companionShots.find((q: any) => q.id === g.companionIds.get(x.run.sim)?.get(p.id));
+        return { live: !!p?.alive, over: x.run.sim.finished, d: p?.d ?? 0, at: c ? c.d as number : null };
+      });
+      if (!s || s.over) { if (s?.at != null) ghost++; if (s) seen = s.d; break; }
+      if (s.at !== null) { if (!s.live) ghost++; gap = Math.max(gap, Math.abs(s.at - s.d)); if (s.at > 25 && drawn <= 25) await shoot(`${name}1fly`); if (s.at > 100 && drawn <= 100) await shoot(`${name}2far`); drawn = s.at; }
+      await pass(.02, .02);
+    }
+    await pass(.04, .02);
+    await shoot(`${name}3gone`);
+    check(ctx, drawn > 0 && gap < 1.5 && !ghost, `${name}: 공격은 ${seen.toFixed(0)}m에서 끝, 이펙트는 ${drawn.toFixed(0)}m까지, 어긋남 ${gap.toFixed(2)}m`);
+    if (dragon) { await pass(1.5); check(ctx, await page.evaluate('window.__game.progress.dragon.hp < 1') as boolean, '짧은 화살이 용에게 닿았다'); }
+  }
+};
+
+// 날아오는 용은 겨누고 쏘아야 맞는다
+const gameDragonAim: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open, aim, fire } = stepped(ctx, 'dragon');
+  const at = '(() => { const { at, span } = g.world.wonders.dragon; return { wx: at.x, wy: -at.z, h: at.y, span }; })()';
+  const hp = (): Promise<number> => page.evaluate('window.__game.progress.dragon ? window.__game.progress.dragon.hp : 0');
+  const home = async (): Promise<void> => { for (let i = 0; i < 60 && (await state(page)).mode !== 'yard'; i++) await pass(.25); await pass(.3); };
+  for (const [name, t, off, side, hit] of [['on', 14, 0, 0, true], ['low', 14, -14, 0, false], ['side', 14, 0, 20, false], ['early', 2, 0, 0, true]] as const) {
+    await open({ levels: { sword_root: 5, archer_unlock: 1 }, bestDistance: 4000, dragon: { t, hp: 1 } });
+    await page.evaluate(d => window.__game!.debugProgress({ dragon: d }), { t, hp: 1 });
+    await pass(.5);
+    // 겨누는 동안 용을 세워 둔다
+    await aim(at, off, side);
+    const aimed = await page.evaluate('window.__game.aimsAtDragon()');
+    check(ctx, aimed === hit, `${name}: 조준점이 용에 ${hit ? '닿았다' : '안 닿았다'}`);
+    await shoot(`${name}1`);
+    await fire(1);
+    await pass(1.4);
+    await shoot(`${name}2`);
+    await home();
+    check(ctx, (await hp() < 1) === hit, `${name}: 용의 체력 ${(await hp()).toFixed(3)}`);
+  }
 };
 // 깨어난 용이 집으로 날아와 불을 뿜고, 집이 그을린 채 청소로 이어진다
 const gameDragonRaid: Scenario = async (ctx) => {
@@ -2168,5 +2392,9 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-knights': guard(gameKnights),
   'game-castle-fall': guard(gameCastleFall),
   'game-cat-run': guard(gameCatRun),
+  'game-bees': guard(gameBees),
+  'game-tap': guard(gameTap),
+  'game-dragon-aim': guard(gameDragonAim),
+  'game-bones-doze': guard(gameBonesDoze),
   'game-camp': guard(gameCamp),
 };

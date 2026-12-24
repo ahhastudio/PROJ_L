@@ -230,10 +230,69 @@ def bedhead(b, hair):
     lock((-.23, .29, 1.66), (-.32, .48, 1.38), (-.51, .37, 1.35), .102, .056)
 
 
+def elf_ear(b, sg, inner):
+    """The archer's long ear: a plump leaf pointing out, up and back. Its root swallows the round ear of lazykit.head."""
+    from mathutils import Vector
+
+    # Passes below the mask band and behind the side lock; the tip bends up.
+    a, c, d = (Vector((sg * x, y, z)) for x, y, z in ((0.43, 0.02, 1.455), (0.71, 0.08, 1.485), (0.95, 0.27, 1.735)))
+    face = Vector((sg * 0.28, -1, 0.05))  # the broad side looks forward and a little outward
+
+    def rings(profile, lift):
+        out = []
+        for t, half, thick in profile:
+            axis = ((c - a) * (1 - t) + (d - c) * t).normalized()
+            normal = (face - axis * face.dot(axis)).normalized()
+            p = a * (1 - t) ** 2 + c * (2 * t * (1 - t)) + d * t**2 + normal * lift(t)
+            out.append((p, axis.cross(normal) * half, normal * thick, HEAD))
+        return out
+
+    # The tip stays round and thick enough to carry the outline.
+    b.loft(
+        rings(
+            (
+                (0, 0.1, 0.06),
+                (0.13, 0.112, 0.064),
+                (0.27, 0.115, 0.062),
+                (0.41, 0.106, 0.057),
+                (0.55, 0.089, 0.051),
+                (0.69, 0.069, 0.045),
+                (0.82, 0.05, 0.038),
+                (0.92, 0.036, 0.03),
+                (0.98, 0.021, 0.019),
+                (1, 0.006, 0.006),
+            ),
+            lambda t: 0,
+        ),
+        lambda c: 0,
+        N=16,
+    )
+    # Inner ear: a smaller leaf that swells just out of the front.
+    b.loft(
+        rings(
+            (
+                (0.2, 0.008, 0.006),
+                (0.24, 0.038, 0.018),
+                (0.33, 0.062, 0.024),
+                (0.45, 0.061, 0.024),
+                (0.58, 0.046, 0.02),
+                (0.7, 0.028, 0.015),
+                (0.79, 0.006, 0.005),
+            ),
+            lambda t: 0.053 - 0.02 * t,
+        ),
+        lambda c: inner,
+        N=12,
+    )
+
+
 def hairstyle(b, sk, name):
     hair, prop, edge, inner = range(1, 5)
     top = sk.z(2.08)
     for sg in (-1, 1):
+        if name == 'archer':
+            elf_ear(b, sg, inner)
+            continue
         x = 0.536 * sk.wide * sg
         b.ball((x, -0.02, 1.476), (0.041, 0.018, 0.063), HEAD, inner, 12)
         b.ball((x, 0.012, 1.409), (0.047, 0.041, 0.046), HEAD, 0, 10)
@@ -456,4 +515,6 @@ def hairstyle(b, sk, name):
         roll(-0.46, sk.z(1.97), 0.19)
         roll(-0.26, top + 0.03, 0.17)
         roll(0.46, 1.735, 0.161, -0.43)
-    return [mat('PropA', colors[0]), mat('PropB', colors[1]), mat('InnerEar', shade('f0b486', 0.92))]
+    # The archer's inner ear is large enough to be drawn, so it takes a rosier shade than the others' small ones.
+    inner_ear = 'd99074' if name == 'archer' else shade('f0b486', 0.92)
+    return [mat('PropA', colors[0]), mat('PropB', colors[1]), mat('InnerEar', inner_ear)]
