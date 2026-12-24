@@ -61,16 +61,25 @@ it('한 원본에서 갈아입혀도 마당의 털색과 귀는 변하지 않고
   const ahead = yard.spot;
   lead(1, 0, 0, 1, 0);
   expect(yard.spot.wx - ahead.wx).toBeGreaterThan(8);
-  lead(20, 0, 0, 0, -1);
-  expect(Math.hypot(yard.spot.wx, yard.spot.wy)).toBeGreaterThan(43.9);
+  // 마당은 끼고 돌고, 막힌 자리에는 들어가지 않는다
+  for (let i = 0; i < 20; i++) { lead(1, 0, 0, 0, -1); expect(Math.hypot(yard.spot.wx, yard.spot.wy)).toBeGreaterThan(20.9); }
+  yard.barred = (_x, wy) => wy > 500;
+  yard.settle(0, 480);
+  lead(5, .5, 0, 0, 1);
+  expect(yard.spot.wy).toBeLessThanOrEqual(500);
+  expect(yard.spot.wx).toBeGreaterThan(20);
+  yard.barred = undefined;
+  // 모으면 멈춘다. 울타리 밖으로는 얼마든지 멀리 간다
   lead(.5, 0, .5, 0, 1);
   const still = yard.spot;
   lead(.5, 0, 1, 0, 1);
   expect(cat.current).toBe('crouch');
   expect(yard.spot).toEqual(still);
-  lead(30, 0, 0, 0, 1);
-  expect(Math.hypot(yard.spot.wx, yard.spot.wy)).toBeLessThan(100.1);
-  // 놓아주면 걸어서 울타리 곁으로 돌아온다
+  lead(60, 0, 0, 0, 1);
+  expect(yard.spot.wy).toBeGreaterThan(1200);
+  // 놓아주면 집이 보이는 데서부터 걸어서 울타리 곁으로 돌아온다
+  yard.comeHome();
+  expect(Math.hypot(yard.spot.wx, yard.spot.wy)).toBeLessThan(80);
   for (let i = 0; i < 900; i++) yard.update(p, true, 1 / 30, 0, 0, 11.5);
   expect(Math.hypot(yard.spot.wx, yard.spot.wy)).toBeCloseTo(34, 0);
   yard.reset();

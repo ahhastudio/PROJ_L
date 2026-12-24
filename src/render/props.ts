@@ -459,11 +459,12 @@ export class PropField {
     for (const m of this.glowMats) m.color.setRGB(k, k * 0.92, k * 0.85);
   }
 
-  update(fx: number, fy: number, fastFlight = false): void {
+  /** keep: 조종하는 고양이 둘레 이만큼(m)은 빨리 달려도 입체로, 그 너머는 평면으로 그린다. 0이면 카메라에서 잰다. */
+  update(fx: number, fy: number, fastFlight = false, keep = 0): void {
     const cam = this.camera;
-    this.cameraX = fx + (cam?.position.x ?? 0);
-    this.cameraZ = -fy + (cam?.position.z ?? 0);
-    this.modelRange = fastFlight ? 0 : PROP_RANGE * Math.max(1, PROP_FOV / Math.tan((cam?.fov ?? 55) * Math.PI / 360));
+    this.cameraX = fx + (keep ? 0 : cam?.position.x ?? 0);
+    this.cameraZ = -fy + (keep ? 0 : cam?.position.z ?? 0);
+    this.modelRange = keep || (fastFlight ? 0 : PROP_RANGE * Math.max(1, PROP_FOV / Math.tan((cam?.fov ?? 55) * Math.PI / 360)));
     this.canFlatten = propsReady();
     // 처음에는 모든 층을 채우고 이후에는 가장 밀린 층 하나만 다시 채운다.
     let pick: LayerState | null = null, filledLarge = false;

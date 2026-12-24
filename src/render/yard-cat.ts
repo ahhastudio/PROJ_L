@@ -19,8 +19,8 @@ export async function loadCat(): Promise<CatModel> {
 
 /** 집만 한 고양이라 울타리(14m) 바로 밖에 산다. 안쪽에서는 카메라를 가린다. */
 const SCALE = 2, RADIUS = 34, SPEED = SCALE * 1.68 * 1.65, HURRY = 1.5;
-/** 조종할 때: 걸을 수 있는 집에서의 거리(m, 카메라가 울타리 밖에 있게), 걷는 빠르기(m/s) */
-const NEAR = 44, FAR = 100, PACE = 12;
+/** 조종할 때: 걷는 빠르기(m/s), 마당과 집에 부딪히지 않는 거리(m). 집에 돌아올 때 걸어 들어오기 시작하는 거리(m) */
+const PACE = 16, KEEP_OUT = 21, BACK_FROM = 75;
 const START = -.29, ENTRY = 4.4, STOP = 7, ASIDE = .43;
 export const turnTo = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 const STILL = { x: 0, y: 0 };
@@ -45,6 +45,8 @@ export class YardCat {
   private side = 0;
   private ahead = 0;
   private stepping = 0;
+  /** 조종할 때 들어갈 수 없는 자리(sim 좌표) */
+  barred?: (wx: number, wy: number) => boolean;
 
   constructor(private readonly origin: THREE.Group) {}
 
@@ -68,6 +70,15 @@ export class YardCat {
   readonly size = SCALE;
   /** 앉아 있는 자리(sim 좌표) */
   get spot(): { wx: number; wy: number } { return { wx: this.radius * Math.sin(this.angle), wy: this.radius * Math.cos(this.angle) }; }
+
+  /** 달려가 멈춘 자리에 그대로 선다. */
+  settle(wx: number, wy: number): void {
+    this.angle = this.goal = Math.atan2(wx, wy);
+    this.radius = Math.hypot(wx, wy);
+    this.side = this.ahead = 0;
+  }
+  /** 집으로 돌아온다: 멀리 있었으면 집이 보이는 데서부터 걸어 들어온다. */
+  comeHome(): void { this.radius = Math.min(this.radius, BACK_FROM); }
 
   /** 모델을 받아 숨겨 둔다(로딩 때 미리 부른다). 못 받으면 나중에 다시 해 본다. */
   prepare(): Promise<void> {
@@ -125,15 +136,18 @@ export class YardCat {
     return false;
   }
 
-  /** 조종하는 중: 영웅처럼 겨눈 쪽을 보고 서서 앞뒤와 옆으로 걷는다. 마당에는 들어가지 않고 울타리를 끼고 돈다. */
+  /** 조종하는 중: 영웅처럼 겨눈 쪽을 보고 서서 앞뒤와 옆으로 걷는다. 맵 어디든 가고, 마당은 울타리를 끼고 돈다. */
   private led(cat: CatModel, dt: number, aim: number, ready: number, move: { x: number; y: number }): void {
     const k = ready ? 1 : 1 - Math.exp(-9 * dt), size = Math.max(1, Math.hypot(move.x, move.y));
     this.side += ((ready ? 0 : move.x / size * PACE) - this.side) * k;
     this.ahead += ((ready ? 0 : move.y / size * PACE) - this.ahead) * k;
     const s = Math.sin(aim), c = Math.cos(aim), was = this.spot;
-    const x = was.wx + (s * this.ahead + c * this.side) * dt, y = was.wy + (c * this.ahead - s * this.side) * dt;
+    const dx = (s * this.ahead + c * this.side) * dt, dy = (c * this.ahead - s * this.side) * dt;
+    // 막힌 자리는 곁으로 미끄러져 돌아간다
+    const way = [[dx, dy], [dx, 0], [0, dy]].find(([x, y]) => !this.barred?.(was.wx + x, was.wy + y)) ?? [0, 0];
+    const x = was.wx + way[0], y = was.wy + way[1];
     this.angle = this.goal = Math.atan2(x, y);
-    this.radius = Math.min(FAR, Math.max(Math.min(NEAR, this.radius + 2 * PACE * dt), Math.hypot(x, y)));
+    this.radius = Math.max(KEEP_OUT, Math.hypot(x, y));
     this.place(cat);
     if (ready) {
       // 나갈 쪽을 노려보며 웅크리고, 모을수록 더 크고 빠르게 씰룩인다
@@ -149,7 +163,7 @@ export class YardCat {
     const yaw = Math.PI - aim - (back ? -1 : 1) * .8 * this.side / PACE;
     const walking = moved > .06 * PACE * dt, turning = Math.abs(turnTo(cat.group.rotation.y, yaw)) > .08;
     this.stepping = walking || turning ? .2 : Math.max(0, this.stepping - dt);
-    if (this.stepping) this.stride += walking ? (back ? -1 : 1) * moved / (1.68 * SCALE) : dt * 1.5;
+    if (this.stepping) this.stride += walking ? (back ? -1 : 1) * Math.min(3.8 * dt, moved / (1.68 * SCALE)) : dt * 1.5;
     this.face(cat, yaw, 12, dt);
     cat.pose(this.stepping ? 'walk' : 'sit', this.elapsed, 'play', this.stride - Math.floor(this.stride));
   }

@@ -1399,6 +1399,10 @@ const gameCatRun: Scenario = async (ctx) => {
     t = at;
     const s = await state(page);
     const cat = await page.evaluate('(() => { const g = window.__game, c = g.run && g.run.sim.cat; return c ? `x ${c.x.toFixed(1)} 꺾기 ${g.steer.toFixed(3)} 몸 ${g.yardCat.body?.group.visible}` : ""; })()');
+    const solid = await page.evaluate(`(() => { const g = window.__game, n = { 입체: 0, 평면: 0, 나무입체: 0, 나무평면: 0 };
+      g.stage.origin.traverse(o => { if (!o.isInstancedMesh || !o.visible) return; const f = o.name.endsWith('-far') || o.name.endsWith('-lite'); if (o.name.startsWith('field-')) n[f ? '평면' : '입체'] += o.count; else if (o.name.startsWith('prop-')) n[f ? '나무평면' : '나무입체'] += o.count; });
+      return JSON.stringify(n); })()`);
+    console.log('   ', solid);
     console.log(`  ${at}s ${cat} ${s.mode} 거리 ${Math.round(s.lead ?? 0)} 처치 ${s.kills} 골드 ${Math.round(s.runGold ?? 0)}`);
     await shoot(`2t${at.toFixed(2)}`);
   }
@@ -1409,15 +1413,32 @@ const gameCatRun: Scenario = async (ctx) => {
   check(ctx, y.best === before.best, '최고 기록은 그대로다');
   await pass(1.5);
   await shoot('3home');
+  // 멈춘 자리에 남아 거기서 걷고, 영웅을 고르면 그 영웅으로 바뀌며 집으로 돌아온다
+  const far = async (): Promise<number> => { const c = await spot(); return Math.hypot(c.wx, c.wy); };
+  const there = await far();
+  check(ctx, hop || there > 1000, `달려간 자리에 남는다 (집에서 ${there.toFixed(0)}m)`);
+  await page.keyboard.down('KeyD');
+  await pass(1.2, .05); await shoot('3walk');
+  await page.keyboard.up('KeyD');
+  await page.evaluate(b => window.__game!.debugBearing(b), facing + 2);
+  await pass(1, .05); await shoot('3turn');
+  await page.keyboard.press('Digit2');
+  await pass(.4, .05);
+  await pass(.8, .05);
+  await shoot('4hero');
+  await pass(4, .05);
+  await shoot('4later');
+  check(ctx, await far() < 80 && await page.evaluate('window.__game.party.main') === 'archer', `궁수를 누르면 궁수로 바뀌고 고양이는 집에 온다 (${(await far()).toFixed(0)}m)`);
+  // 멀리 나가 있을 때 습격이 와도 집으로 돌아온다
   await page.keyboard.press('Digit5');
-  await pass(1.2, .05);
-  await shoot('3hero');
-  await page.keyboard.press('Digit5');
+  await pass(.5);
+  await page.evaluate('window.__game.yardCat.settle(1500, 2500)');
   await pass(.5);
   // 습격이 오면 고양이 칸이 사라지고, 5를 눌러도 아무 일이 없다
   await page.evaluate(() => window.__game!.debugProgress({ raidPending: true }));
   for (let i = 0; i < 30 && (await state(page)).mode !== 'raid'; i++) await pass(.5);
   check(ctx, (await state(page)).mode === 'raid', '습격이 온다');
+  check(ctx, await far() < 80 && !await page.evaluate('window.__game.onCat'), '습격이 오면 멀리 있던 고양이도 집에 온다');
   await page.keyboard.press('Digit5');
   await pass(.5);
   check(ctx, !(await visible(ctx, '.hud-slot-cat')), '습격 때는 고양이 칸이 없다');
