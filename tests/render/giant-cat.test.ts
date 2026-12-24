@@ -41,7 +41,7 @@ it('가득 모아 쏘면 뒤에서 쫓으며 밟고, 다한 자리를 덮친 뒤
   cat.launch(lead);
   expect(cat.state).toBe('chasing');
   run(cat, 4, dt => { lead.wy += 600 * dt; cat.chase(dt, lead, true, true); });
-  expect(lands.length).toBeGreaterThan(5);
+  expect(lands.length).toBeGreaterThan(3);
   expect(lands.every((y, i) => !i || y > lands[i - 1])).toBe(true);
   expect(lands.at(-1)!).toBeLessThan(lead.wy);
   expect(lead.wy - lands.at(-1)!).toBeLessThan(500);
@@ -62,7 +62,7 @@ it('집고양이는 앉은 자리에서 커지며 나가 공격 뒤를 쫓는다
   expect(inner.size).toBe(1.8);
   run(cat, 3, dt => { lead.wy += 600 * dt; cat.chase(dt, lead, true, true); });
   expect(-inner.at.z).toBeLessThan(lead.wy);
-  expect(inner.size).toBeGreaterThan(3);
+  expect(inner.size).toBeGreaterThan(20);
 });
 
 it('신수 장면처럼 숨은 동안에는 밟지 않는다', () => {

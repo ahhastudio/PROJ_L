@@ -44,6 +44,8 @@ export interface Fling {
   /** 갈라진 조각: 0은 온몸, ±1은 자른 면의 양쪽. 자른 면의 기울기(라디안) */
   /** 카메라가 물러난 만큼 키운 배율, 멀리서 맞은 몸이 맞자마자 기술 앞까지 끌려오는 거리(m) */
   big: number; reach: number;
+  /** 멀리서 보는 화면에서 움직임을 키운 배율(없으면 1) */
+  zoom?: number;
   half: number; cut: number;
   bounces: number; squash: number; heavy: boolean; riding: boolean;
   /** 카메라 곁을 스쳐 지나가는 몸: 렌즈에서 옆으로(+오른쪽)·위로 비켜 가는 거리(m)와 거기 닿는 시각(초) */
@@ -119,13 +121,22 @@ export function launchFling(o: FlingInit): Fling[] {
   }));
 }
 
+/** 카메라가 멀리 물러났을 때: 몸과 움직임을 키우고, 커진 몸이 한데 뭉치지 않게 맞은 자리에서 흩어 놓는다. */
+export function enlargeFling(f: Fling, zoom: number): Fling {
+  f.zoom = zoom;
+  const out = Math.hypot(f.vx, f.vy) || 1, far = zoom * (2 + 9 * roll(f.seed, 4)), turn = (roll(f.seed, 5) - .5) * 2.2, c = Math.cos(turn), s = Math.sin(turn);
+  f.x += (f.vx * c - f.vy * s) / out * far; f.y += (f.vx * s + f.vy * c) / out * far;
+  f.vx *= zoom; f.vy *= zoom; f.vh *= zoom * 1.35; f.fall *= zoom; f.big *= zoom * .62;
+  return f;
+}
+
 /** dx, dy: 이번 프레임에 카메라의 초점이 간 거리. 땅에 부딪힌 순간이면 그 세기(m/s)를, 아니면 0을 돌려준다. */
 export function stepFling(f: Fling, dt: number, dx = 0, dy = 0): number {
   f.t += dt;
   const loose = f.t - f.freeze;
   if (f.riding && !f.pass) {
     // 아무리 빠른 기술이라도 몸은 정해진 빠르기로만 뒤처진다: 카메라 곁을 지나갈 때까지 눈에 머문다
-    const step = Math.hypot(dx, dy), t = Math.max(0, loose), lag = (LAG[0] + LAG[1] * t) * dt;
+    const step = Math.hypot(dx, dy), t = Math.max(0, loose), lag = (LAG[0] + LAG[1] * t) * (f.zoom ?? 1) * dt;
     const ride = step > 0 ? Math.max(Math.exp(-t * f.drag), 1 - lag / step) : 0;
     // 먼 몸은 땅에서 뒤로 끌리지 않을 만큼만 당겨 온다
     const pull = f.reach > 0 && step > 0 ? Math.min(f.reach * (1 - Math.exp(-dt * 11)), step * ride) : 0, k = ride - (step > 0 ? pull / step : 0);
