@@ -9,7 +9,7 @@ import { BLAZE, ICE, VOLT, flatMaterial, strips } from './shot-bodies';
 import type { FxColors } from './toon-fx';
 
 /** 한꺼번에 날아가는 몸의 상한, 한꺼번에 몰릴 때 받는 수와 1초마다 다시 차는 수. */
-const MAX_BODIES = 180, BURST = 24, REFILL = 150;
+const MAX_BODIES = 140, BURST = 16, REFILL = 80;
 /** 빠르게 쫓을 때 몸을 날리는 가장 먼 거리(m)와, 이 안쪽은 늘 먼저 받는 거리 */
 const FAR_AHEAD = 240, NEAR_AHEAD = 85;
 /** 꼬리에 남기는 지난 자리의 수와 간격(초) */
@@ -219,9 +219,9 @@ export class FlingBodies {
     return gone > 5 && (gone < NEAR_AHEAD || fast && gone < FAR_AHEAD && this.room > BURST * .4);
   }
 
-  /** 먼 몸이 기술 앞까지 끌려올 거리(m). */
-  reach(x: number, y: number): number {
-    return Math.max(0, Math.hypot(x - this.eye.x, -y - this.eye.z) - 46);
+  /** 먼 몸이 기술 앞까지 끌려올 거리(m). 한 줄로 쌓이지 않게 seed(0..1)마다 앞뒤로 흩어진다. */
+  reach(x: number, y: number, seed: number): number {
+    return Math.max(0, Math.hypot(x - this.eye.x, -y - this.eye.z) - 36 - 40 * seed);
   }
 
   /** 화면 안에서 카메라로 날아올 만한 몸이면 지나갈 쪽(-1 왼쪽, 1 오른쪽, 한가운데면 0), 아니면 null. */
@@ -240,7 +240,8 @@ export class FlingBodies {
   add(flings: readonly Fling[]): boolean {
     const heavy = flings[0].heavy;
     if (!heavy && this.room < 1) return false;
-    this.room--;
+    // 큰 몸은 자리를 더 차지한다: 큰 몬스터만 사는 구역에서도 기술이 몸에 묻히지 않는다
+    this.room -= Math.min(2.4, Math.max(1, flings[0].height * flings[0].big / 2.6));
     for (const f of flings) {
       if (this.bodies.length >= MAX_BODIES) {
         // 가장 오래된 보통 몸을 거둔다
@@ -264,14 +265,14 @@ export class FlingBodies {
     return true;
   }
 
-  /** riding: 카메라가 기술을 쫓고 있다. dx, dy: 이번 프레임에 초점이 간 거리(카메라가 없을 때만 쓴다) */
-  update(dt: number, riding: boolean, dx = 0, dy = 0): void {
+  /** riding: 카메라가 기술을 쫓고 있다. chasing: 그것이 확실하다(느린 컴퓨터에서는 한 프레임에 200m도 간다). dx, dy: 이번 프레임에 초점이 간 거리(카메라가 없을 때만 쓴다) */
+  update(dt: number, riding: boolean, dx = 0, dy = 0, chasing = false): void {
     this.room = Math.min(BURST, this.room + REFILL * dt);
     this.lookFrom();
     if (this.stage.camera) {
       // 초점이 아니라 카메라가 간 만큼 실려 간다: 카메라가 당겨지거나 물러나도 화면 속 자리가 튀지 않는다
       dx = this.eye.x - this.lastEye.x; dy = this.lastEye.z - this.eye.z;
-      if (!this.eyeKnown || Math.hypot(dx, dy) > 120) dx = dy = 0;
+      if (!this.eyeKnown || Math.hypot(dx, dy) > (chasing ? 900 : 120)) dx = dy = 0;
       this.lastEye.copy(this.eye);
       this.eyeKnown = true;
     }
@@ -347,7 +348,7 @@ export class FlingBodies {
       const { f, marks } = b;
       const l = this.layer(f.type), i = l.mesh.count;
       this.place(b);
-      const near = camera && f.riding && !f.pass ? THREE.MathUtils.smoothstep(this.pos.distanceTo(this.eye), LENS_NEAR, LENS_FAR) : 1;
+      const near = camera && f.riding && !f.pass ? THREE.MathUtils.smoothstep(this.pos.distanceTo(this.eye) / Math.max(1, f.height * f.big / 2), LENS_NEAR, LENS_FAR) : 1;
       const size = Math.max(.001, flingSize(f) * near), frozen = f.t < f.freeze;
       // 맞는 순간: 때린 쪽으로 납작하게 눌린 채 떤다
       const press = frozen ? .34 : .34 * Math.max(0, 1 - (f.t - f.freeze) / .07) - .2 * Math.exp(-(f.t - f.freeze) * 7);

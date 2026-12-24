@@ -43,7 +43,9 @@ const NO_ACTOR: ReadonlySet<string> = new Set(['barrier', 'humanCastle', 'worldT
   'chest' /* 유물이 잠든 자리는 relic-shrines.ts가 그린다 */]);
 /** 날려 보내지 않고 제자리에서 쓰러뜨리는 것: 너무 크거나 몸이 아니다. */
 const STAYS: ReadonlySet<string> = new Set(['demonLord', 'portal', 'chest']);
-/** 배우 없이 묶어 그리던 몬스터도 이 거리(m) 안이면 날아가는 몸을 보인다. */
+/** 키워 그린 몸의 가장 큰 키(m): 골렘이 튀어도 기술을 덮지 않는다 */
+const FLUNG_TALL = 5.4;
+/** 배우 없이 묶어 그리던 몬스터도 이 거리(m) 안이면 날아가는 몸을 보인다(뒤는 빠르게 쫓을 때). */
 const FLING_RANGE = 150, FLIGHT_RANGE = 260;
 /** 합동기에 휩쓸려 함께 보이는 몸의 수 */
 const SWEPT_MAX = 22;
@@ -261,13 +263,14 @@ export class MonsterView implements MonsterLookup {
     if (this.riding && !heavy && !near) return false;
     const side = near ? this.flung.passSide(x, y) : null;
     const pass = side !== null && kind !== 'swept' && kind !== 'paw' && (heavy || this.mayPass(zeal));
+    const seed = ((m.id * 0.618034) % 1 + 1) % 1;
     if (pass) this.passSide = side || (this.passSide > 0 ? -1 : 1);
     return this.flung.add(launchFling({
       pass: pass ? this.passSide : undefined, lift: kind === 'paw' ? 1 : this.flung.lift(x, y, this.riding),
-      kind, type, x, y, h, height: m.height, big: heavy ? 1 : this.big, reach: near ? this.flung.reach(x, y) : 0, yaw, zeal, heavy, riding: this.riding,
+      kind, type, x, y, h, height: m.height, big: heavy ? 1 : Math.min(this.big, Math.max(1, FLUNG_TALL / m.height)), reach: near ? this.flung.reach(x, y, seed) : 0, yaw, zeal, heavy, riding: this.riding,
       bearing: hit?.wind.bearing ?? Math.atan2(m.wx, m.wy), lateral: hit?.lateral ?? 0,
       away: blast && Math.hypot(x - blast.x, y - blast.y) > .4 ? Math.atan2(x - blast.x, y - blast.y) : undefined,
-      seed: ((m.id * 0.618034) % 1 + 1) % 1,
+      seed,
     }));
   }
 
@@ -466,7 +469,7 @@ export class MonsterView implements MonsterLookup {
     this.dying.push({ actor, kind: r.type, t: 0 });
   }
 
-  update(focusX: number, focusY: number, dt: number, fastFlight = false, big = 1): void {
+  update(focusX: number, focusY: number, dt: number, fastFlight = false, big = 1, chasing = false): void {
     if (Math.abs(big - this.big) > .004 || big === 1 && this.big !== 1) { this.big = big; this.crowdDirty = true; }
     if (fastFlight !== this.fastFlight) {
       this.fastFlight = fastFlight;
@@ -476,10 +479,10 @@ export class MonsterView implements MonsterLookup {
     // 초점이 기술만큼 빠르게 움직이면 쫓는 중이다. 화면이 건너뛴 프레임(장면 전환)은 실려 간 것으로 치지 않는다
     const flownX = focusX - this.focusX, flownY = focusY - this.focusY, pace = dt > 0 ? Math.hypot(flownX, flownY) / dt : 0;
     this.focusX = focusX; this.focusY = focusY;
-    // 다 자란 공격은 초속 3000m 가까이 난다. 쫓는 중이 확실하면 빠르기로 장면 전환을 가리지 않는다
-    this.riding = pace > RIDE_SPEED && (pace < 2600 || fastFlight && pace < 7000);
+    // 다 자란 공격은 초속 5000m를 넘고, 맞는 순간 시간이 느려지면 더 빨라 보인다. 쫓는 중(chasing)이면 빠르기로 장면 전환을 가리지 않는다
+    this.riding = chasing || pace > RIDE_SPEED && pace < 2600;
     this.trackWinds(this.hidden ? 0 : dt);
-    this.flung.update(dt, this.riding, flownX, flownY);
+    this.flung.update(dt, this.riding, flownX, flownY, chasing);
     // 마당에서 한가할 때 나머지 종류도 하나씩 준비한다(첫 발사 전에 끝난다)
     if (!this.toBake.length && this.stage.renderer && this.time > 4) for (const kind of Object.keys(this.data.monsters)) this.meet(kind);
     if (this.toBake.length && !this.riding && this.time - this.bakedAt > .12) { this.bakedAt = this.time; const kind = this.toBake.shift()!; this.flung.warm(kind); if (!fieldBillboard(kind, true)) farMonsterModel(kind); }
