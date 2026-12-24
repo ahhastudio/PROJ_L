@@ -10,7 +10,8 @@ import { loadCat, turnTo } from './yard-cat';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const BONES = WONDERS.find(w => w.id === 'bones')!;
-const DEN = 79, YARD = 25, RUN = 9;
+/** 몸 크기: 뼈 사이에서 잘 때, 마당 너머에 앉았을 때, 공격을 쫓을 때 */
+const DEN = 79, YARD = 20, RUN = 7.5;
 /** 마당에서 기다리는 거리(m)와, 겨눈 쪽에서 비켜 앉는 각 */
 const WAIT = 300, ASIDE = .33;
 /** 쫓을 때 기술보다 앞서고 옆으로 비킨 거리(m), 한 번 뛰는 시간(초)과 높이(m) */

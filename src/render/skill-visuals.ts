@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { glowTexture } from './toon';
 import { SEED, vigor, type ShotGrowth } from '../shot-growth';
-import { BENDS, applyGrowth, growthUniforms, makeBends, makeCrescent, makeFlame, makeLance, type BendUniforms, type GrowthUniforms } from './shot-bodies';
+import { applyGrowth, growthUniforms, makeCrescent, makeFlame, makeLance, type GrowthUniforms } from './shot-bodies';
 import { makeBeam, makeCurrent, makeHolyWave } from './toon-fx';
 import type { SpiritFusion } from './spirit-fusion';
 import { BEASTS, BeastPack } from './beasts';
@@ -11,8 +11,7 @@ import { SpiritRays } from './spirit-rays';
 import { BODY_HEIGHT, makeUnionBody, type UnionBody } from './union-bodies';
 import { CLASS_ORDER } from '../sim/types';
 import { guardianAngle } from '../beast-phase';
-import { chaseView } from '../chase';
-import type { ClassId, Projectile, ShotClass } from '../sim/types';
+import type { ClassId, ShotClass } from '../sim/types';
 
 // ── 형상 ──────────────────────────────────────────────────────────
 
@@ -67,8 +66,6 @@ export interface ProjVisual {
   /** 좌우로 꺾느라 튼 각(라디안)과 지난 프레임에 벗어나 있던 거리(m) */
   yaw?: number;
   lastLane?: number;
-  /** 지그재그의 박자: 지금 몇 번째 획(-1은 새로 쏨), 지나온 꼭짓점들(d, x: 최근 것부터)과 그 자취 */
-  bolt?: { index: number; phase: number; lastD: number; lastT: number; /** 한 획에 걸리는 시간(초) */ pace: number; from: number; trail: THREE.Mesh; bends: BendUniforms };
   age?: number;
   /** 처음 그린 순간 이미 나아가 있던 거리(m): 빠른 기술은 첫 프레임에 멀리 가 있어도 그림은 무기 끝에서 출발한다 */
   from?: number;
@@ -172,67 +169,11 @@ export function mightOf(power: number, base: number): number {
   return Math.max(1, Math.min(2, 1 + 0.09 * Math.log2(Math.max(1, power / base))));
 }
 
-// 지그재그로 나는 화살이 지나가는 꼭짓점. 첫 획은 발사점에서 출발한다.
-const corner = (index: number) => index === 0 ? 0 : index % 2 ? -1 : 1;
-/** 한 획의 최소 시간(초): 폭이 좁으면 이만큼, 넓어질수록 BEND_WIDE씩 는다. 1초에 열 번 넘게 튕겨 파파파팍 이어진다. */
-const BEND_SECONDS = .066, BEND_WIDE = .003;
-/** 한 화면에 함께 보이는 획의 수: 빠를수록 앞뒤 간격을 좁혀 이만큼은 늘 보이게 한다. */
-const BENDS_SEEN = 3.6;
 const ARROW_GLOW = 3.4;
-/** 추적하지 않을 때 앞으로 간 거리가 눌려 보이는 비율. */
-const YARD_SQUASH = 4;
-
-/**
- * 화살의 지그재그: span(m)이 0이면(범위 노드 없음) 곧게 날고, 아니면 전기처럼 양옆 벽에 부딪혀 튕긴다.
- * 벽에서 벽까지는 한 빠르기로 곧게 가고 부딪히는 순간 방향이 꺾인다. 지나온 길은 번개로 남고 부딪힌 자리마다 불꽃이 터진다.
- * d는 지금 그리는 거리(m)이고, 발사선 기준 화면상 옆 차이(m)를 돌려준다.
- */
-export function arrowStroke(v: ProjVisual, p: Projectile, speed: number, chase: boolean, span: number, clock: number, d = p.d): number {
-  const b = v.bolt!, lane = p.lane ?? p.x, glow = ARROW_GLOW * (.45 + .55 * vigor(v.grew ?? SEED)), arrow = v.anim[1];
-  if (b.index < 0) { b.index = 0; b.phase = 0; b.lastD = b.from = d; b.lastT = clock; b.pace = BEND_SECONDS; }
-  b.trail.visible = span > 0;
-  // 지그재그로 날 때는 긴 살대를 휘두르지 않는다: 몸을 줄이고 뒤는 번개가 잇는다
-  arrow.children[0].scale.z = LANCE * (span > 0 ? .56 : 1);
-  if (!(span > 0)) {
-    b.lastD = d; b.lastT = clock;
-    arrow.rotation.y = 0;
-    v.anim[0].scale.setScalar(glow);
-    return lane - p.x;
-  }
-  // 뒤에서 내려다보는 추적 카메라에서는 앞으로 간 거리가 (거리/높이)만큼 눌려 보인다.
-  const c = chaseView(speed), squash = chase ? THREE.MathUtils.clamp((c.back + c.ahead) / c.up, 1, 6) : YARD_SQUASH;
-  const stride = 3 + 1.3 * span * Math.sqrt(squash), long = chase ? .72 * c.back : 18;
-  const advance = Math.max(0, d - b.lastD), dt = Math.max(0, clock - b.lastT);
-  const step = Math.min(advance / stride, dt / (BEND_SECONDS + BEND_WIDE * span));
-  b.lastD = d; b.lastT = clock;
-  b.phase += step;
-  if (step > 0) b.pace = dt / step;
-  const index = b.index = Math.floor(b.phase), t = b.phase - index, from = corner(index) * span, to = corner(index + 1) * span;
-  const x = THREE.MathUtils.lerp(from, to, t), gap = Math.min(Math.max(stride, speed * BEND_SECONDS), long / BENDS_SEEN, 1.2 + 3.4 * span);   // 폭이 좁으면 좁고 촘촘하게 튕긴다
-  // 부딪히는 순간 촉이 새 방향으로 홱 꺾인다
-  const lean = Math.sign(to - from) * Math.min(.6, Math.atan2(Math.abs(to - from), gap) * .8), turn = index ? THREE.MathUtils.smoothstep(t, 0, .22) * 2 - 1 : 1;
-  arrow.rotation.y = -lean * turn;
-  v.anim[0].scale.setScalar(glow + (index ? 2.2 * (1 - t) ** 3 : 0));
-  // 번개가 지나온 길: 0번은 화살, 그 뒤로 부딪힌 자리들. 활 뒤까지 뻗지 않는다
-  const s = v.group.scale.z || 1, path = b.bends.uPath.value, mark = b.bends.uMark.value, flown = d - b.from;
-  path[0].set(0, 0);
-  for (let i = 1; i < BENDS; i++) {
-    const k = Math.max(0, index + 1 - i), back = b.phase - k;
-    path[i].set((corner(k) * span - x) / s, Math.min(back * gap, flown) / s);
-    mark[i].set(k > 0 && index + 1 - i > 0 ? back * b.pace : 9, k);
-  }
-  // 범위 노드를 찍을수록 굵어지고 불꽃도 커진다. 멀리서 쫓을 때는 가늘어 보이지 않게 거리만큼 키운다
-  const reach = v.grew?.reach ?? 0, calm = v.fusion?.calm ?? 0;
-  b.bends.uLong.value = long / s;
-  b.bends.uWide.value = Math.max(.16 + .1 * span, chase ? (.0045 + .016 * reach) * c.back : 0) * (1 - .45 * calm) / s;
-  b.bends.uSplash.value = Math.max(.8 + .75 * span, chase ? (.025 + .09 * reach) * c.back : 0) * (1 - .6 * calm) / s;
-  return lane + x - p.x;
-}
-
 /** 빛 화살의 크기: 다 자라면 축에서 촉 끝까지 LANCE*2.95 m. */
 const LANCE = 2.15;
 
-/** 화살: 촉·살대·깃과 뚫고 지나간 바람 고리, 둘레의 빛, 지그재그의 자취. anim = [빛, 화살(함께 꺾인다)]. */
+/** 화살: 촉·살대·깃과 뚫고 지나간 바람 고리, 둘레의 빛. anim = [빛, 화살]. */
 function makeArrow(): ProjVisual {
   const group = new THREE.Group(), arrow = new THREE.Group(), body = new THREE.Group(), growth = growthUniforms();
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x407dff, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
@@ -240,18 +181,19 @@ function makeArrow(): ProjVisual {
   body.add(rings, lance);
   body.scale.setScalar(LANCE);
   arrow.add(body);
-  const { mesh: trail, bends } = makeBends(growth);
-  group.add(trail, glow, arrow);
-  return { cls: 'archer', group, growth, grew: SEED, height: 1.2, anim: [glow, arrow], bolt: { index: -1, phase: 0, lastD: 0, lastT: 0, pace: BEND_SECONDS, from: 0, trail, bends }, lastD: 0, lastX: 0 };
+  group.add(glow, arrow);
+  return { cls: 'archer', group, growth, grew: SEED, height: 1.2, anim: [glow, arrow], lastD: 0, lastX: 0 };
 }
 
-/** 후방 카메라를 가리지 않도록 폭보다 높이를 완만하게 키운다. */
+/** 후방 카메라를 가리지 않도록 폭보다 높이를 완만하게 키운다. 살대와 촉은 셰이더가 범위(uReach)만큼 굵게 그린다. */
 export function setArrowWidth(v: ProjVisual, halfWidth: number): void {
-  // 넓어진 관통 범위는 벌어지는 깃과 바람 고리가 표시한다. 몸통의 크기는 따로 제한한다.
   const width = Math.min(1.6, 1 + .3 * Math.max(0, halfWidth - .5));
   v.anim[1].scale.set(Math.sqrt(width), Math.sqrt(width), 1.25 + .5 * (width - 1));
   v.height = Math.min(Math.max(1.2, 0.35 + halfWidth * 0.45), 1.9);
 }
+
+/** 화살 둘레의 빛. 다 자랄수록 커진다. */
+export function setArrowGlow(v: ProjVisual): void { v.anim[0].scale.setScalar(ARROW_GLOW * (.45 + .55 * vigor(v.grew ?? SEED))); }
 
 /** 불덩이: 소용돌이치는 불의 몸, 뒤로 넘어가는 불길, 둘레의 빛 둘. anim = [몸, 안쪽 빛, 바깥 빛, 불길]. */
 function makeFireball(): ProjVisual {

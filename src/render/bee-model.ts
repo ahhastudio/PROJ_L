@@ -168,9 +168,21 @@ function wingGeometry(): THREE.BufferGeometry {
 
 // ── 재질 ──────────────────────────────────────────────
 
-/** 멀수록 굵어지는 외곽선: 3km 밖에서도 두 화소쯤 되고, 곁에서는 몸을 덮지 않는다. 안개에도 묻히지 않는다. */
+/** 멀리 있는 만큼 하늘빛에 잠긴다. 같은 자리의 세계수보다는 옅게 잠겨 표정이 읽힌다. */
+const HAZE = `#include <fog_vertex>
+      #ifdef USE_FOG
+        vFogDepth *= mix(.12, .5, smoothstep(700., 2900., vFogDepth));
+      #endif`;
+export function hazed<T extends THREE.Material>(mat: T): T {
+  const before = mat.onBeforeCompile, key = mat.customProgramCacheKey();
+  mat.onBeforeCompile = (shader, gl) => { before.call(mat, shader, gl); shader.vertexShader = shader.vertexShader.replace('#include <fog_vertex>', HAZE); };
+  mat.customProgramCacheKey = () => 'hazed' + key;
+  return mat;
+}
+
+/** 멀수록 굵어지는 외곽선: 3km 밖에서도 두 화소쯤 되고, 곁에서는 몸을 덮지 않는다. */
 export function hullMaterial(thin: number, thick: number): THREE.MeshBasicMaterial {
-  const mat = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide, fog: false });
+  const mat = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide });
   const uHull = { value: new THREE.Vector2(thin, thick) };
   mat.onBeforeCompile = shader => {
     shader.uniforms.uHull = uHull;
@@ -186,7 +198,7 @@ export function hullMaterial(thin: number, thick: number): THREE.MeshBasicMateri
     gl_Position = projectionMatrix * mvPosition;`);
   };
   mat.customProgramCacheKey = () => 'bee-hull';
-  return mat;
+  return hazed(mat);
 }
 
 interface Kit { body: THREE.BufferGeometry; head: THREE.BufferGeometry; smug: THREE.BufferGeometry; dazed: THREE.BufferGeometry }
@@ -194,13 +206,12 @@ let shared: { skin: THREE.MeshToonMaterial; hull: THREE.MeshBasicMaterial; film:
 const kits = new Map<boolean, Kit>();
 function common() {
   if (shared) return shared;
-  const skin = toonMaterial(0xffffff, { vertexColors: true });
-  skin.fog = false;
+  const skin = hazed(toonMaterial(0xffffff, { vertexColors: true }));
   // 마당에서는 해가 벌 뒤에 있어 늘 그늘진 쪽이 보인다. 그 그늘에서도 노랗고 흰 색이 또렷하게 밝힌다
   skin.color.setRGB(1.75, 1.62, 1.5);
   return shared = {
     skin, hull: hullMaterial(.03, .085), wing: wingGeometry(), dazed: dazedFace(),
-    film: new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+    film: hazed(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide })),
   };
 }
 function kit(queen: boolean): Kit {
