@@ -196,3 +196,16 @@ it('고속 추적 중에는 가까운 배우도 평면으로 바뀌고, 맞으�
   expect(actors()).toHaveLength(1);
   expect(view.screenTargets()).toEqual([boss]);
 });
+
+it('고양이를 조종하면 빨리 달려도 둘레 100m는 입체로, 그 너머는 멀리용으로 그린다', () => {
+  const stage = stageForTest(), view = new MonsterView(stage, GAME_DATA, undefined, 0);
+  view.setRun([monster(0, 2060), monster(1, 2150), monster(2, 2160)]);
+  const count = (name: string) => (stage.origin.getObjectByName(name) as THREE.InstancedMesh | undefined)?.count ?? 0;
+  const drawn = () => [count('field-goblin'), count('field-goblin-far') + count('field-goblin-lite')];
+  view.update(0, 2000, .01, true, 1, true);
+  expect(drawn()).toEqual([0, 3]);
+  view.update(0, 2000, .01, true, 1, true, 100);
+  expect(drawn()).toEqual([1, 2]);
+  view.update(0, 2070, .01, true, 1, true, 100);
+  expect(drawn()).toEqual([2, 0]);
+});

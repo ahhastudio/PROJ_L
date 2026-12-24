@@ -1,5 +1,5 @@
 // 직접 조종하는 집고양이의 몸: 커지면서 통통 뛰어 나가고, 다한 자리를 덮친 뒤 돌아앉아 웃는다.
-// 덜 모았으면 마당 앞을 한 번 덮치고 제자리로 폴짝 돌아온다. 어디까지 갔는지는 sim의 CatRunner가 정한다.
+// 덜 모았으면 앞을 한 번 덮친다. 어느 쪽이든 멈춘 자리에 그대로 남는다. 어디까지 갔는지는 sim의 CatRunner가 정한다.
 import * as THREE from 'three';
 import type { CatRunner } from '../sim/cat-dash';
 import type { CatEyes, CatModel, CatPose } from './cat-model';
@@ -10,8 +10,7 @@ import { turnTo } from './yard-cat';
 const HOME = 2, BIG = 4.6;
 const HOP = .42, POUNCE = .62;
 /** 멈춘 뒤 보여 주는 시간(초): 멀리 달렸을 때, 폴짝 뛰었을 때 */
-export const DASH_REST = 1.7, HOP_REST = .95;
-const BACK_FROM = .34, BACK = .5;
+export const DASH_REST = 1.7, HOP_REST = .4;
 /** 집 위를 지날 때 넘는 높이(m)와, 솟기 시작하는 거리(m) */
 const OVER = 13, HOUSE = 40;
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -20,10 +19,7 @@ export class CatDashView {
   private readonly shade = new THREE.Mesh(new THREE.CircleGeometry(1.75, 32).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ color: 0x23331f, transparent: true, opacity: .3, depthWrite: false }));
   private readonly dust = new Dust();
-  /** 떠난 자리(화면 좌표)와 그때 보던 쪽 */
-  private readonly home = new THREE.Vector3();
   private readonly at = new THREE.Vector3();
-  private homeYaw = 0;
   private yaw = 0;
   private clock = 0;
   private squash = 0;
@@ -44,15 +40,15 @@ export class CatDashView {
 
   begin(cat: CatModel | undefined): void {
     this.cat = cat;
-    if (cat) { this.home.copy(cat.group.position); this.yaw = this.homeYaw = cat.group.rotation.y; }
+    if (cat) this.yaw = cat.group.rotation.y;
     this.rest = -1; this.hopNo = 0; this.squash = 0; this.lift = 0;
     this.onVoice?.('pounce');
   }
 
-  /** 마당 고양이에게 몸을 돌려준다. */
+  /** 멈춘 자리에서 마당 고양이에게 몸을 돌려준다. */
   end(): void {
     const g = this.cat?.group;
-    if (g) { g.rotation.set(0, this.homeYaw, 0); g.scale.setScalar(HOME); g.position.copy(this.home); }
+    if (g) { g.rotation.set(0, this.yaw, 0); g.scale.setScalar(HOME); g.position.setY(.06); }
     this.cat = undefined;
     this.shade.visible = false;
   }
@@ -64,7 +60,8 @@ export class CatDashView {
     if (!cat || !run) return;
     this.clock += dt;
     this.squash = Math.max(0, this.squash - dt * 4.5);
-    const size = run.hop ? HOME : lerp(HOME, BIG, smoothstep(run.t, .05, .75));
+    // 달리는 동안만 커지고, 웃고 나면 제 크기로 돌아온다
+    const size = run.hop ? HOME : lerp(HOME, BIG, smoothstep(run.t, .05, .75) * (1 - smoothstep(this.rest, 1.05, 1.6)));
     this.at.set(wx, 0, -wy);
     let tilt = 0, pose: CatPose = 'leap', eyes: CatEyes = 'play', to = Math.PI - bearing;
     if (!run.done) {
@@ -81,13 +78,7 @@ export class CatDashView {
       this.rest += dt;
       this.lift *= Math.exp(-22 * dt);
       pose = 'crouch';
-      if (run.hop && this.rest > BACK_FROM) {
-        // 뒤로 돌아 제자리로 폴짝 돌아온다
-        const u = clamp((this.rest - BACK_FROM) / BACK, 0, 1), h = hopAt(u);
-        to = Math.atan2(this.home.x - wx, this.home.z + wy);
-        this.at.lerp(this.home, u);
-        this.lift = h.up * size * 1.5; tilt = h.tilt; pose = h.pose;
-      } else if (!run.hop && this.rest > .5) {
+      if (!run.hop && this.rest > .5) {
         to = -bearing; pose = 'sit'; eyes = 'glad';
         if (was <= .5) this.onVoice?.('meow');
       }

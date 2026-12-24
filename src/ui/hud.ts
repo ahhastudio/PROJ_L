@@ -122,6 +122,8 @@ export interface HudView {
   miner?: boolean;
   /** 함께 사는 고양이(이사 오기 전과 습격 중에는 없음). picked: 다음 발사는 고양이가 달린다 */
   cat?: { picked: boolean; skin: CatSkin };
+  /** 조종하는 고양이가 있는 자리(집에서 본 방위와 거리) */
+  pet?: { bearing: number; r: number };
   /** 성직자의 축복을 받은 영웅과 남은 초. 초상화에 빛 테두리와 초가 보인다. */
   blessed?: Partial<Record<ClassId, number>>;
   blessingColor?: string;

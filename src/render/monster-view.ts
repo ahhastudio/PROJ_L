@@ -141,6 +141,7 @@ export class MonsterView implements MonsterLookup {
   /** 카메라가 기술을 쫓고 있다(맞은 몸이 함께 실려 간다) */
   private riding = false;
   private fastFlight = false;
+  private keep = 0;
   /** 보통 몬스터를 키워 그리는 배율(카메라가 물러난 만큼) */
   private big = 1;
   private readonly stage: Stage;
@@ -469,7 +470,9 @@ export class MonsterView implements MonsterLookup {
     this.dying.push({ actor, kind: r.type, t: 0 });
   }
 
-  update(focusX: number, focusY: number, dt: number, fastFlight = false, big = 1, chasing = false): void {
+  /** keep: 조종하는 고양이 둘레 이만큼(m)은 빨리 달려도 입체로, 그 너머는 평면으로 그린다. 0이면 카메라에서 잰다. */
+  update(focusX: number, focusY: number, dt: number, fastFlight = false, big = 1, chasing = false, keep = 0): void {
+    if (keep !== this.keep) { this.keep = keep; this.crowdDirty = true; }
     if (Math.abs(big - this.big) > .004 || big === 1 && this.big !== 1) { this.big = big; this.crowdDirty = true; }
     if (fastFlight !== this.fastFlight) {
       this.fastFlight = fastFlight;
@@ -800,7 +803,8 @@ export class MonsterView implements MonsterLookup {
       const big = this.canFlatten(r, m) ? this.big : 1;
       if (!this.frustum.visible(m.wx, m.wy, m.height * big, m.radius * big)) return;
       const ex = m.wx - this.focusX - eye.x, ez = this.focusY - m.wy - eye.z;
-      const far = this.canFlatten(r, m) && (this.fastFlight || ex * ex + eye.y * eye.y + ez * ez > far2);
+      const far = this.canFlatten(r, m) && (this.keep ? Math.hypot(m.wx - this.focusX, m.wy - this.focusY) > this.keep
+        : this.fastFlight || ex * ex + eye.y * eye.y + ez * ez > far2);
       const mesh = this.mobOf(r.visitor ? r.visitor.monster.type : r.type, far);
       simToWorld(m.wx, m.wy, this.pos, hop * big);
       this.turn.setFromAxisAngle(UP, yaw);
