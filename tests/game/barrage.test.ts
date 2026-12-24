@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { StowGate, YardTally } from '../../src/barrage';
+import { MAX_TAPS, StowGate, YardTally, shotsInAir } from '../../src/barrage';
 import { GAME_DATA as D } from '../../src/sim/data';
 import { newProgress } from '../../src/sim/progress';
 import { computeStats } from '../../src/sim/stats';
@@ -11,6 +11,11 @@ describe('연속공격', () => {
     const p = newProgress();
     expect(computeStats(p, D).barrage ?? 0).toBe(0);
     expect(computeStats({ ...p, levels: { lazy_barrage: 2 } }, D).barrage).toBe(2);
+  });
+  it('짧게 연타한 공격은 따로 세어 연속공격·자동 발사 자리를 쓰지 않는다', () => {
+    const tap = { run: { fromYard: true, launch: {} } }, auto = { run: { fromYard: true, launch: { auto: true } } }, full = { run: { launch: {} } };
+    expect(shotsInAir([tap, tap, auto, tap, full])).toEqual({ taps: 3, others: 2 });
+    expect(MAX_TAPS).toBeGreaterThanOrEqual(30);     // 1초에 7~8번씩 5초를 눌러도 버려지지 않는다
   });
   it('누르거나 움직이면 마당으로 돌아간다', () => {
     const g = new StowGate();

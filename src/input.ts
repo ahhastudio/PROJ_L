@@ -124,12 +124,12 @@ export function keyAxes(held: ReadonlySet<string>): { moveX: number; moveY: numb
 
 /**
  * 발사 입력(마우스·스페이스·터치 버튼)의 누르기·떼기·취소. 여러 입력이 같이 눌릴 수 있고, 마지막 입력을 뗄 때 한 번 발사한다.
- * 가장자리(firePressed·fireReleased·fireCancelled)는 take()가 읽고 비운다.
+ * 가장자리(firePressed·fireReleased·fireCancelled)는 take()가 읽고 비운다. 한 프레임 사이에 여러 번 떼었으면 프레임마다 한 번씩 내준다.
  */
 export class ChargeLatch {
   private readonly held = new Set<string>();
   private pressed = false;
-  private released = false;
+  private released = 0;
   private cancelled = false;
 
   get charging(): boolean { return this.held.size > 0; }
@@ -144,19 +144,21 @@ export class ChargeLatch {
 
   release(source: string): void {
     if (!this.held.delete(source)) return;
-    if (this.held.size === 0) this.released = true;
+    if (this.held.size === 0) this.released++;
   }
 
   /** 발사 없이 모든 누름을 푼다. 누르고 있지 않았으면 아무 일 없다. */
   cancel(): void {
+    this.released = Math.min(1, this.released);     // 밀린 발사는 버린다
     if (this.held.size === 0) return;
     this.held.clear();
     this.cancelled = true;
   }
 
   take(): { firePressed: boolean; fireReleased: boolean; fireCancelled: boolean } {
-    const r = { firePressed: this.pressed, fireReleased: this.released, fireCancelled: this.cancelled };
-    this.pressed = this.released = this.cancelled = false;
+    const r = { firePressed: this.pressed, fireReleased: this.released > 0, fireCancelled: this.cancelled };
+    this.pressed = this.cancelled = false;
+    if (this.released) this.released--;
     return r;
   }
 }

@@ -36,3 +36,12 @@ export class YardTally {
     this.idle = 0;
   }
 }
+
+/** 짧게 눌러 쏜 공격이 동시에 날 수 있는 수. 손으로 연타해서는 닿기 어려운, 과부하를 막는 한도다. */
+export const MAX_TAPS = 40;
+
+/** 날고 있는 공격 수. taps: 마당에서 짧게 눌러 쏜 것, others: 연속공격·자동 발사·덜 모은 합동기. */
+export function shotsInAir(flying: readonly { run: { fromYard?: boolean; launch: { auto?: boolean } } }[]): { taps: number; others: number } {
+  const taps = flying.filter(({ run }) => run.fromYard && !run.launch.auto).length;
+  return { taps, others: flying.length - taps };
+}
