@@ -9,7 +9,9 @@ import { BLAZE, ICE, VOLT, flatMaterial, strips } from './shot-bodies';
 import type { FxColors } from './toon-fx';
 
 /** 한꺼번에 날아가는 몸의 상한, 한꺼번에 몰릴 때 받는 수와 1초마다 다시 차는 수. */
-const MAX_BODIES = 110, BURST = 14, REFILL = 80;
+const MAX_BODIES = 180, BURST = 24, REFILL = 150;
+/** 빠르게 쫓을 때 몸을 날리는 가장 먼 거리(m)와, 이 안쪽은 늘 먼저 받는 거리 */
+const FAR_AHEAD = 240, NEAR_AHEAD = 85;
 /** 꼬리에 남기는 지난 자리의 수와 간격(초) */
 const MARKS = 6, MARK_GAP = .035;
 /** 카메라에 이보다 가까이 온 몸은 줄어든다(m): 렌즈를 덮지 않게 */
@@ -71,10 +73,10 @@ const FRAG_LOOK = /* glsl */ `
     float rim = 1. - smoothstep(.18, .42, abs(dot(normalize(vNormal), normalize(vViewPosition))));
   #endif
   if (kind == 0) {
-    // 얼음: 자란 만큼 온몸이 푸르게 언다
+    // 얼음: 자란 만큼 온몸이 푸르게 언다. 눈밭에서도 읽히게 짙은 파랑으로 얼고 테두리는 먹빛이다
     float ice = smoothstep(.02, .16, t + n * .05) * mix(.3, 1., zeal);
-    vec3 frozen = mix(mix(deep, warm, .5), mix(warm, hot, .35), smoothstep(.03, .22, lum)); frozen = mix(frozen, hot, smoothstep(.42, .8, lum + .2 * step(.7, fine)));
-    col = mix(col, frozen, ice * (1. - line) * mix(.35, .6, smoothstep(.45, .6, n + .2 * rim))); col = mix(col, hot, rim * ice * .7);
+    vec3 frozen = mix(mix(ink, deep, .75), warm, smoothstep(.1, .6, lum)); frozen = mix(frozen, hot, smoothstep(.75, 1., lum + .25 * step(.72, fine)));
+    col = mix(col, frozen, ice * (1. - line) * mix(.35, .6, smoothstep(.45, .6, n + .2 * rim))); col = mix(col, ink, rim * ice * .8);
     if (abs(vCut.y) > .5) {
       if (!gl_FrontFacing) col = mix(hot, warm, smoothstep(.0, .5, abs(vCut.x)));
       col = mix(hot * 1.4, col, smoothstep(.0, .055, abs(vCut.x)));
@@ -100,7 +102,7 @@ const FRAG_LOOK = /* glsl */ `
   float gone = 1. - left, veil = kind == 0 ? floor(n * 7.) / 7. * .9 + .1 * fine : kind == 3 ? .6 * n + .4 * fract(vBody.y * 5. + n) : n * .8 + fine * .2;
   float edge = veil - gone * 1.12 + .06;
   if (edge < 0.) discard;
-  col = mix(kind == 2 ? mix(deep, hot, .4) : hot, col, mix(1., smoothstep(.0, .09, edge), step(.001, gone)));
+  col = mix(kind == 2 ? mix(deep, hot, .4) : kind == 0 ? mix(deep, warm, .4) : hot, col, mix(1., smoothstep(.0, .09, edge), step(.001, gone)));
   // 맞는 순간의 번쩍임: 흰색에서 기술의 색으로
   col = mix(col, hot * 1.25, 1. - smoothstep(.045, .075, t)); col = mix(col, warm, (1. - smoothstep(.075, .13, t)) * step(.06, t) * .7);
   gl_FragColor.rgb = col;
@@ -216,9 +218,15 @@ export class FlingBodies {
   }
 
   /** 카메라에서 적당히 떨어진 자리인가: 너무 가까우면 날아올 틈이 없고, 너무 멀면 보이지 않는다. */
-  ahead(x: number, y: number): boolean {
+  ahead(x: number, y: number, fast = false): boolean {
     const gone = Math.hypot(x - this.eye.x, -y - this.eye.z);
-    return gone > 5 && gone < 85;
+    // 멀리서 쓰러지는 무리가 많아도 가까운 몸이 날아갈 자리는 남겨 둔다
+    return gone > 5 && (gone < NEAR_AHEAD || fast && gone < FAR_AHEAD && this.room > BURST * .4);
+  }
+
+  /** 먼 몸이 기술 앞까지 끌려올 거리(m). */
+  reach(x: number, y: number): number {
+    return Math.max(0, Math.hypot(x - this.eye.x, -y - this.eye.z) - 46);
   }
 
   /** 화면 안에서 카메라로 날아올 만한 몸이면 지나갈 쪽(-1 왼쪽, 1 오른쪽, 한가운데면 0), 아니면 null. */
@@ -312,7 +320,7 @@ export class FlingBodies {
     // 기술의 빛에 묻히지 않게 먼저 옆으로 활처럼 벌어졌다가 렌즈 곁으로 파고든다
     const bow = Math.sin(Math.PI * k) * from.length(), a = side * k + Math.sign(side) * bow * .2, low = Math.max(0, -from.dot(up) / Math.max(1, from.length()) - .1), b2 = rise * k + bow * (.05 + .07 * f.seed + .75 * low);
     p.copy(from).multiplyScalar(1 - k).addScaledVector(right, a).addScaledVector(up, b2).add(eye);
-    p.y = Math.max(f.height * .3, p.y);
+    p.y = Math.max(f.height * f.big * .3, p.y);
     return p;
   }
 
@@ -351,7 +359,7 @@ export class FlingBodies {
       this.turn.setFromAxisAngle(this.axis.set(f.ax, f.ay, f.az), f.pass ? passTurn(f) : f.angle).multiply(this.face.setFromAxisAngle(FlingBodies.UP, -f.yaw));
       const y = f.kind === 'paw' ? .2 : 1 - press - .42 * f.squash, w = 1 / Math.sqrt(Math.max(.3, y));
       this.scl.set(size * w, size * y, size * w);
-      if (frozen) { const a = f.seed * 60 + f.t * 190, r = .07 * f.height; this.pos.x += Math.sin(a) * r; this.pos.y += Math.sin(a * 1.7) * r * .6; this.pos.z += Math.cos(a) * r; }
+      if (frozen) { const a = f.seed * 60 + f.t * 190, r = .07 * f.height * f.big; this.pos.x += Math.sin(a) * r; this.pos.y += Math.sin(a * 1.7) * r * .6; this.pos.z += Math.cos(a) * r; }
       // 몸 가운데를 축으로 돈다(모델의 원점은 발밑)
       const mid = this.axis.set(0, -f.height * .5 * this.scl.y, 0).applyQuaternion(this.turn);
       l.mesh.setMatrixAt(i, this.m4.compose(mid.add(this.pos), this.turn, this.scl));

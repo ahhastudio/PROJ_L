@@ -46,7 +46,7 @@ try {
         return new T.Mesh(geometry, materials);
       };
     }
-    const tile = props ? 128 : 64, views = 8, frames = {};
+    const tile = 128, views = 8, frames = {};
     const sheet = document.createElement('canvas'), ctx = sheet.getContext('2d');
     sheet.width = tile * views; sheet.height = tile * kinds.length;
     ctx.imageSmoothingQuality = 'high';
