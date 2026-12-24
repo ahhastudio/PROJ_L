@@ -96,7 +96,6 @@ export class SpectacleView implements ImpactSink {
     this.screen = new ScreenFx(stage.renderer, stage.scene, this.cutRenderer.target);
     this.cutRenderer.view = this.screen.state;
     stage.overlay = this.screen.mesh;
-    this.screen.warmUp(stage.camera, stage.scene);
     rig.shakeScale = Math.max(0, t.shake);
   }
 
@@ -373,12 +372,14 @@ export class SpectacleView implements ImpactSink {
     this.cutRenderer.render(all, 0, all);
     this.cutRenderer.prepare(true);
     const { renderer } = this.stage, back = reveal(this.cutBeam.scene);
-    renderer.render(this.cutBeam.scene, this.cutBeam.camera);
-    back();
+    try { renderer.render(this.cutBeam.scene, this.cutBeam.camera); }
+    finally { back(); }
   }
 
   /** 컷인 속 신수와 빛줄기의 셰이더를 미리 만들기 시작한다. */
   prepare(): void {
+    // 화면 덧그림만 기본 그림판에 그린다. 들판 전체는 잉크 그림판에서 준비한다.
+    this.stage.renderer.compile(this.screen.mesh, this.stage.camera);
     this.cutRenderer.prepare(false, this.party.members.map(m => m.actor.object));
     this.stage.renderer.compile(this.cutBeam.scene, this.cutBeam.camera);
   }

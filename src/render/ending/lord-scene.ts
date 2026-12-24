@@ -196,9 +196,18 @@ export class LordScene {
   prepare(compile: (scene: T.Scene) => void): void {
     const { hall, light, scene } = this, shot = this.beam?.shot.group, home = shot?.parent;
     if (shot) scene.add(shot);     // 뚫고 들어온 광선도 이 방의 조명에 맞는 셰이더를 따로 쓴다
-    light.root.visible = false; compile(scene);
-    if (this.dust) { hall.root.visible = false; light.root.visible = true; scene.fog = null; compile(scene); scene.fog = this.fog; hall.root.visible = true; }
-    if (shot) home?.add(shot);
+    const fog = scene.fog, hallVisible = hall.root.visible, lightVisible = light.root.visible;
+    try {
+      light.root.visible = false;
+      compile(scene);
+      if (this.dust) {
+        hall.root.visible = false; light.root.visible = true; scene.fog = null;
+        compile(scene);
+      }
+    } finally {
+      scene.fog = fog; hall.root.visible = hallVisible; light.root.visible = lightVisible;
+      if (shot) { if (home) home.add(shot); else shot.removeFromParent(); }
+    }
   }
 
   // ── 자세와 표정 ───────────────────────────────────────────────

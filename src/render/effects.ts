@@ -248,7 +248,7 @@ export class Effects {
   /** 로딩하는 동안 유물 효과까지 만들어 둔다. */
   prepare(): void { this.relicFx ??= new RelicFx(this.stage).prepare(); }
 
-  /** 이펙트 재질의 셰이더를 미리 컴파일해 첫 처치·폭발 때 멈칫하지 않게 한다. */
+  /** 풀과 텍스처를 만든다. 셰이더는 리허설 때 실제 잉크 그림판에 맞춰 컴파일한다. */
   private warmUp(): void {
     for (const cls of ['sword', 'archer', 'mage', 'priest', 'union'] as const) {
       const v = MAKERS[cls]();
@@ -269,8 +269,6 @@ export class Effects {
     const hidden: THREE.Object3D[] = [this.breach, ...this.solo.parts, ...this.finish.parts];
     for (const list of Object.values(this.spare)) for (const v of list) hidden.push(v.group, v.light!);
     for (const shape of ['puff', 'star', 'burst', 'flare', 'ember', 'shock', 'impact', 'popStar', 'defeat'] as const) this.stage.renderer.initTexture(shapeTexture(shape));
-    for (const o of hidden) o.visible = true;
-    this.stage.renderer.compile(this.stage.scene, this.stage.camera);
     this.numbers.update(1);   // 준비용 숫자는 남쪽을 보는 카메라에도 보이지 않게 바로 거둔다
     for (const o of hidden) o.visible = false;
   }

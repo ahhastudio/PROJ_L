@@ -7,6 +7,8 @@
 // 깊이: 10km 밖 마왕성과 발밑 풀을 한 화면에 그리므로 로그 깊이 버퍼를 쓴다(near 0.1, far 40km).
 // 로그 깊이는 gl_FragDepth를 쓰므로 polygonOffset이 듣지 않는다. 겹치는 평면은 높이를 몇 cm 띄워 가른다.
 import * as THREE from 'three';
+import type { PreloadPrograms } from './preload-programs';
+import { reveal } from './reveal';
 import { CombatLight } from './combat-light';
 import { INK, InkPass } from './ink';
 import { ScreenCut } from './screen-cut';
@@ -141,11 +143,13 @@ export class Stage {
   }
 
   /** 곧 나올 다른 장면의 셰이더를 뒤에서 미리 만든다(그리지 않는다). 본 화면과 같은 그림판에 맞춰야 그대로 쓰인다. */
-  prepare(scene: THREE.Scene, camera = this.camera): void {
+  prepare(scene: THREE.Scene, camera = this.camera, cache?: PreloadPrograms): void {
     const { renderer } = this, before = renderer.getRenderTarget();
-    if (this.ink) renderer.setRenderTarget(this.ink.target);
-    renderer.compile(scene, camera);
-    renderer.setRenderTarget(before);
+    try {
+      if (this.ink) renderer.setRenderTarget(this.ink.target);
+      renderer.compile(scene, camera);
+      cache?.keep(renderer, scene, camera);
+    } finally { renderer.setRenderTarget(before); }
   }
 
   /** 장면 말고 화면 전체에 입히는 것들의 셰이더를 미리 만든다. */
@@ -155,25 +159,26 @@ export class Stage {
   sketch(scene: THREE.Scene): void {
     const { renderer } = this, before = renderer.getRenderTarget();
     if (scene !== this.scene) this.camera.updateMatrixWorld();
-    if (this.ink) renderer.setRenderTarget(this.ink.target);
-    renderer.render(scene, this.camera);
-    renderer.setRenderTarget(before);
+    try {
+      if (this.ink) renderer.setRenderTarget(this.ink.target);
+      renderer.render(scene, this.camera);
+    } finally { renderer.setRenderTarget(before); }
   }
 
   /** 숨은 것·시야 밖까지 한 번 그려 셰이더와 형상을 미리 올린다(나중에 처음 나올 때 멈칫하지 않게). extra: 그 사이 함께 그릴 것. */
   warmUp(extra: () => void): void {
-    const hidden: THREE.Object3D[] = [], culled: THREE.Object3D[] = [];
-    this.scene.traverse((o) => {
-      // 빛은 켜고 끄면 셰이더가 모두 바뀌므로 그대로 둔다
-      if ((o as THREE.Light).isLight) return;
-      if (!o.visible) { hidden.push(o); o.visible = true; }
-      if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; }
-    });
-    this.render();
-    extra();
-    this.tear.warmUp(this.renderer);
-    for (const o of hidden) o.visible = false;
-    for (const o of culled) o.frustumCulled = true;
+    const target = this.renderer.getRenderTarget(), auto = this.renderer.autoClear;
+    const overlay = this.overlay, shown = overlay?.visible, back = reveal(this.scene);
+    try {
+      this.render();
+      extra();
+      this.tear.warmUp(this.renderer);
+    } finally {
+      back();
+      if (overlay) overlay.visible = !!shown;
+      this.renderer.autoClear = auto;
+      this.renderer.setRenderTarget(target);
+    }
   }
 
   render(scene = this.scene): void {

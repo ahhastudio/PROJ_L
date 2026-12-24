@@ -240,14 +240,15 @@ export class ScreenCut {
     if (this.live) gl.copyFramebufferToTexture(this.shot);
     const auto = gl.autoClear;
     gl.autoClear = false;
-    gl.render(this.quad, this.cam);
-    gl.autoClear = auto;
+    try { gl.render(this.quad, this.cam); }
+    finally { gl.autoClear = auto; }
   }
 
   /** 셰이더와 그림판을 미리 만든다. */
   warmUp(gl: THREE.WebGLRenderer): void {
+    const { on, live } = this;
     this.on = this.live = true;
-    this.draw(gl);
-    this.on = false;
+    try { this.draw(gl); }
+    finally { this.on = on; this.live = live; }
   }
 }

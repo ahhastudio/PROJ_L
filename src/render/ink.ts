@@ -264,10 +264,13 @@ export class InkPass {
 
   /** 전투의 빛이 번질 때만 쓰는 셰이더까지 미리 만든다. */
   prepare(): void {
-    this.gl.setRenderTarget(this.halo);
-    this.gl.compile(this.bright, this.cam);
-    this.gl.setRenderTarget(null);
-    this.gl.compile(this.quad, this.cam);
+    const before = this.gl.getRenderTarget();
+    try {
+      this.gl.setRenderTarget(this.halo);
+      this.gl.compile(this.bright, this.cam);
+      this.gl.setRenderTarget(null);
+      this.gl.compile(this.quad, this.cam);
+    } finally { this.gl.setRenderTarget(before); }
   }
 
   /** over: 잉크를 입히지 않고 맨 위에 그대로 올릴 화면 덧그림. */

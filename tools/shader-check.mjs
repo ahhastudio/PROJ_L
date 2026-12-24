@@ -7,7 +7,9 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 
-const [dir = 'dist', ...only] = process.argv.slice(2), root = resolve(dir), LANES = 4;
+// 소프트웨어 렌더러가 밀려 로딩 제한에 걸리는 기기에서는 SHADER_LANES=1로 검사한다.
+const [dir = 'dist', ...only] = process.argv.slice(2), root = resolve(dir), LANES = Number(process.env.SHADER_LANES ?? 2);
+if (!Number.isSafeInteger(LANES) || LANES < 1) throw Error('SHADER_LANES must be a positive integer');
 const ALL4 = 'sword,archer,mage,priest';
 const CASTS = ['sword,archer', 'sword,mage', 'sword,priest', 'archer,mage', 'archer,priest', 'mage,priest', 'sword,archer,mage', 'archer,sword,priest', 'mage,sword,priest', 'priest,archer,mage', ALL4];
 // 이름:출연:자란 단계
@@ -25,16 +27,25 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 async function check(name) {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } }), errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  page.on('console', msg => {
+    if (msg.type() === 'warning' && /미리 그려 보지 못해|정리하지 못했습니다/.test(msg.text())) errors.push(msg.text());
+  });
   // 픽셀은 볼 일이 없으니 그리지 않고 빨리 돈다. 셰이더와 재질은 그대로 만들어진다
   await page.addInitScript(() => {
-    for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements', 'clear', 'blitFramebuffer']) WebGL2RenderingContext.prototype[k] = () => {};
+    for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements',
+      'clear', 'blitFramebuffer', 'invalidateFramebuffer', 'generateMipmap', 'copyTexSubImage2D', 'copyTexImage2D',
+      'clearBufferfv', 'clearBufferiv', 'clearBufferfi', 'clearBufferuiv', 'texSubImage2D', 'bufferSubData']) {
+      WebGL2RenderingContext.prototype[k] = () => {};
+    }
   });
   const map = name.startsWith('play:raid-') ? name.slice(10) : '';
-  await page.goto(`http://127.0.0.1:${server.address().port}/index.html?${map ? `debug=flood&map=${map}&place=0&count=600&debug=1` : 'debug=full&debug=1'}`);
-  await page.waitForFunction(() => window.__sceneReady === true && window.__game, undefined, { timeout: 120_000 });
-  const late = await page.evaluate(run, name);
-  await page.close();
-  return { name, late, errors };
+  try {
+    await page.goto(`http://127.0.0.1:${server.address().port}/index.html?${map ? `debug=flood&map=${map}&place=0&count=600&debug=1` : 'debug=full&debug=1'}`);
+    await page.waitForFunction(() => window.__sceneReady === true && !!window.__game, undefined, { timeout: 120_000 });
+    if (await page.evaluate(() => window.__game.skipWarmup)) errors.push('Warmup incomplete. Retry with SHADER_LANES=1.');
+    const late = errors.length ? [] : await page.evaluate(run, name);
+    return { name, late, errors };
+  } finally { await page.close(); }
 }
 
 /** 브라우저 안에서: 한 장면을 끝까지 돌리며 새 프로그램을 적는다. */
@@ -114,6 +125,7 @@ async function run(name) {
 }
 
 const wanted = [...CUTS, ...PLAY].filter(n => !only.length || only.some(o => n.startsWith(o))), queue = [...wanted];
+if (!wanted.length) throw Error('No matching shader checks');
 let bad = 0;
 await Promise.all(Array.from({ length: LANES }, async () => {
   for (let name; (name = queue.shift());) {
@@ -125,5 +137,5 @@ await Promise.all(Array.from({ length: LANES }, async () => {
   }
 }));
 await browser.close(); server.close();
-console.log(bad ? `${bad} of ${wanted.length} scenes still build shaders late` : `all ${wanted.length} scenes: nothing built late`);
+console.log(bad ? `${bad} of ${wanted.length} shader checks failed` : `all ${wanted.length} scenes: nothing built late`);
 process.exit(bad ? 1 : 0);

@@ -343,13 +343,6 @@ export class ScreenFx {
     }
   }
 
-  /** 셰이더를 미리 컴파일해 처음 켤 때 멈칫하지 않게 한다. */
-  warmUp(camera: THREE.Camera, scene: THREE.Scene): void {
-    this.mesh.visible = true;
-    this.renderer.compile(scene, camera);
-    this.mesh.visible = false;
-  }
-
   /** 상태를 셰이더로 옮긴다(렌더 직전, 프레임마다). */
   apply(dt: number): void {
     const s = this.state;

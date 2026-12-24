@@ -831,8 +831,16 @@ export class MonsterView implements MonsterLookup {
     this.toBake.length = 0;
     this.flung.prepare();
     // 맞아서 번쩍이는 몸
-    const struck = kinds.map(kind => { const actor = this.acquire(kind); flash(actor, 'swept'); return { kind, actor }; });
-    return () => { for (const { kind, actor } of struck) this.release(kind, actor); };
+    const struck: { kind: string; actor: Actor }[] = [];
+    const tidy = () => { for (const { kind, actor } of struck) this.release(kind, actor); };
+    try {
+      for (const kind of kinds) {
+        const actor = this.acquire(kind);
+        struck.push({ kind, actor });
+        flash(actor, 'swept');
+      }
+      return tidy;
+    } catch (err) { tidy(); throw err; }
   }
 
   /** 처음 보는 종류는 날아갈 몸을 한가할 때 미리 굽는다(처음 쓰러뜨리는 순간 멈칫하지 않게). */

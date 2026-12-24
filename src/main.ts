@@ -36,6 +36,7 @@ import type { ClassId, Monster, PartyStats, Projectile, SimEvent } from './sim/t
 import { Party } from './render/actors';
 import { createActor, preloadAssets } from './render/assets';
 import { preloadHomes, preloadProps } from './render/prop-assets';
+import { preloadCat } from './render/yard-cat';
 import { loadOptions } from './options';
 import { CameraRig } from './render/camera';
 import { Effects } from './render/effects';
@@ -705,6 +706,7 @@ async function startGame(params: URLSearchParams): Promise<void> {
   const sandbox = goldTest || fullTest || !!flood;
   const source = openingPreview ? temporaryStorage() : show || raidPreview ? showStorage() : storage();
   const kv = flood ? temporaryStorage() : sandbox ? temporaryStorage(source) : source;
+  if (params.get('shot') !== '1') void preloadCat().catch(() => {});  // 리허설에서 다시 시도한다
   // 저장된 외장은 첫 렌더링 전에 준비한다. 기본 집은 선택창에서 필요할 때만 추가 모델을 받는다.
   const [assets] = await Promise.all([
     preloadAssets(), preloadProps(), loadOptions(kv).houseSkin !== 'original' ? preloadHomes() : undefined,
