@@ -4,7 +4,11 @@
 // 좌표는 sim(집 기준, 동 +x, 북 +y, 높이 h).
 
 /** 세로 원기둥으로 어림한 가림체. */
-export interface Occluder { x: number; y: number; radius: number; height: number; }
+export interface Occluder {
+  x: number; y: number; radius: number; height: number;
+  /** 카메라가 이만큼(m) 안에 들면 몸통 속으로 본다. 해먹 기둥처럼 원기둥 밖으로 나온 끝이 눈앞을 덮지 않게 radius보다 넓게 준다 */
+  reach?: number;
+}
 
 export interface Point3 { x: number; y: number; h: number; }
 
@@ -29,7 +33,7 @@ export function occludes(o: Occluder, cam: Point3, target: Point3, margin = 0): 
 /** 카메라가 원기둥 안(몸통 속)에 있는가. 그러면 반투명이 아니라 아예 숨긴다. */
 export function cameraInside(o: Occluder, cam: Point3, margin = 0): boolean {
   const cx = cam.x - o.x, cy = cam.y - o.y;
-  const r = o.radius + margin;
+  const r = (o.reach ?? o.radius) + margin;
   return cx * cx + cy * cy < r * r && cam.h < o.height + margin;
 }
 

@@ -20,11 +20,28 @@ const LOOK: Record<WonderId, Pick<WonderSpot, 'r' | 'size'>> = {
 };
 export const WONDERS: readonly WonderSpot[] = GAME_DATA.wonders.map((w) => ({ id: w.id, x: w.x, y: w.y, ...LOOK[w.id] }));
 
-/** 볼거리의 모습: idle 평소, hit 건드려 성났다, fallen 쓰러졌다(세계수는 흔들렸다). k 0..1 = 그 연출의 진행(1이면 끝난 모습). */
+/** 볼거리의 모습: idle 평소, hit 건드려 성났다, fallen 쓰러졌다(세계수는 벌이 모두 사라졌다). k 0..1 = 그 연출의 진행(1이면 끝난 모습). */
 export type WonderState = 'idle' | 'hit' | 'fallen';
 interface Piece { group: THREE.Group; pose: (state: WonderState, k: number) => void; }
 
 const ease = (k: number): number => 1 - (1 - k) ** 3;
+
+/** 환호하는 엘프들이 서는 자리: 집을 보는 데크와 양옆 전망대 */
+const ELVES: readonly (readonly [number, number, number])[] = [
+  [-128, 97, 62], [-108, 97, 66], [-90, 97, 58], [92, 131, 58], [112, 131, 66], [132, 131, 60],
+  [-34, 21, 72], [-8, 23, 80], [20, 26, 77], [48, 29, 60], [-36, 108, 44], [-10, 112, 56], [18, 115, 54], [40, 119, 40],
+];
+/** 두 팔을 치켜든 엘프 한 명. 1km 밖에서도 보이게 사람보다 훨씬 크다. */
+function elf(x: number, y: number, z: number, i: number): Geo[] {
+  const skin = 0xffd9b0, coat = [0x3f8f5a, 0x2f7f86, 0xc9962f][i % 3], hair = [0xf4d25a, 0xd9693a, 0xf3ecd2][(i * 2 + 1) % 3];
+  return [
+    part(cone(6, 15, 8), coat, { x, y: y + 7, z }), part(ball(5.6, 1), skin, { x, y: y + 17, z }), part(ball(6, 1), hair, { x, y: y + 19, z: z - 1.6 }),
+    ...[-1, 1].flatMap(s => [
+      part(cone(1.7, 8, 5), skin, { x: x + s * 7.6, y: y + 18.5, z, rz: -s * 1.2 }),
+      part(cyl(1.4, 1.4, 11, 6), coat, { x: x + s * 6, y: y + 17, z: z + 3, rz: -s * .45 }), part(ball(1.9, 1), skin, { x: x + s * 8.6, y: y + 22.5, z: z + 3 }),
+    ]),
+  ];
+}
 
 /** 세계수: 뒤틀린 굵은 줄기, 사방으로 뻗은 뿌리, 단풍 구름, 둥근 엘프 집들의 불빛. */
 function worldTree(): Piece {
@@ -76,12 +93,14 @@ function worldTree(): Piece {
     }
   }
   g.add(body(crown, 1.8, 'wood'));
-  // 엘프 집과 불빛
-  const huts: Geo[] = [];
+  // 엘프 집과 불빛. 벌이 무서워 셋 중 하나만 불을 켜 두었다가, 벌이 사라지면 모두 켠다
+  const huts: Geo[] = [], lamps: THREE.Object3D[] = [];
   for (let i = 0; i < 12; i++) {
     const a = i * 2.4, y = 24 + i * 13, d = 48 * (1 - y / 235) ** 1.6 + 29, x = Math.sin(a) * d, z = Math.cos(a) * d;
     huts.push(part(cyl(8, 6, 13, 10), 0xf3e3bd, { x, y, z }), part(cone(13, 13, 10), i % 2 ? 0x4f9a6a : 0xb8463a, { x, y: y + 13, z }));
-    g.add(glowing(ball(2.6, 1), 0xffe27a, { x: x * 1.22, y: y + 1, z: z * 1.22 }));
+    const lamp = glowing(ball(2.6, 1), 0xffe27a, { x: x * 1.22, y: y + 1, z: z * 1.22 });
+    lamps.push(lamp);
+    g.add(lamp);
   }
   // 줄기를 감아 오르는 데크, 양옆 전망대와 현수교.
   for (let i = 0; i < 52; i++) {
@@ -103,14 +122,21 @@ function worldTree(): Piece {
   }
   g.add(body(huts, 0.6));
   for (let i = 0; i < 16; i++) { const [x, y, z] = tips[i % 7]; g.add(glowing(ball(3.4, 1), 0xfff0a0, { x: x * (0.7 + rnd(i, 4) * 0.5), y: y - 62 - rnd(i, 5) * 40, z: z * (0.7 + rnd(i, 6) * 0.5) })); }
-  // 흔들면 금빛 열매가 쏟아진다
-  const fruit = new Burst(g, 46, 0xffd23a, 8);
+  // 벌이 모두 사라지면 엘프들이 데크와 전망대로 몰려나와 뛰고, 금빛 잎이 쏟아진다
+  const leaves = new Burst(g, 46, 0xffd23a, 8), cheer = [0, 1, 2].map(n => {
+    const crowd: Geo[] = [];
+    ELVES.forEach(([x, y, z], i) => { if (i % 3 === n) crowd.push(...elf(x, y, z, i)); });
+    const m = body(crowd, .8);
+    g.add(m);
+    return m;
+  });
   return {
     group: g,
     pose: (state, k) => {
-      const shake = state === 'idle' ? 0 : (1 - k) ** 2 * 0.03;
-      g.rotation.z = Math.sin(k * 60) * shake;
-      fruit.show(state === 'fallen' ? k : 1, 0, 270, 60, 150);
+      const free = state === 'fallen', show = free && k < 1;
+      lamps.forEach((lamp, i) => { lamp.visible = free || i % 3 === 0; lamp.scale.setScalar(free ? 1.7 : 1); });
+      cheer.forEach((m, i) => { m.visible = show; m.position.y = 11 * Math.abs(Math.sin(k * 15 + i * 1.05)); });
+      leaves.show(show ? k : 1, 0, 270, 60, 150);
     },
   };
 }
@@ -264,6 +290,7 @@ export class Wonders {
   /** 드워프 야영지 */
   readonly camp = new DwarfCampView();
   private readonly tickNest: (t: number) => void;
+  private readonly v = new THREE.Vector3();
 
   constructor(stage: Stage) {
     const nest = dragonNest();
@@ -299,5 +326,10 @@ export class Wonders {
     if (id === 'dragon' && state === 'fallen') this.dragon.fall();
   }
 
-  update(t: number, camera?: THREE.Camera): void { this.tickNest(t); this.dragon.update(t); this.camp.update(t, camera); }
+  update(t: number, camera: THREE.Camera): void {
+    // 땅으로 쏜 공격을 따라 줄기를 지나는 동안은 세계수를 그리지 않는다
+    const { group } = this.pieces.tree, at = group.getWorldPosition(this.v), eye = camera.position;
+    group.visible = eye.y - at.y > 420 || Math.hypot(eye.x - at.x, eye.z - at.z) > 330;
+    this.tickNest(t); this.dragon.update(t); this.camp.update(t, camera);
+  }
 }

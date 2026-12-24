@@ -8,7 +8,7 @@ import { DragonHit, skyBound } from './dragon-hit';
 import { makeSmoke } from './ending/blaze';
 import type { Stage } from './scene';
 import { addOutline, toonMaterial } from './toon';
-import { NEST, NEST_TOP, hillLift } from './hill';
+import { NEST, NEST_TOP } from './hill';
 import type { FxColors } from './toon-fx';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -39,12 +39,8 @@ export class DragonView {
   /** 지금 자리(world 좌표, 원점 이동 전)와 반쪽 날개 길이 */
   readonly at = new THREE.Vector3();
   span = GREAT;
-  /** 맞부딪치러 내려오는 정도 0..1. 게임이 프레임마다 정한다. */
+  /** 제 높이에서 공격에 맞서는 자세의 정도 0..1. 게임이 프레임마다 정한다. */
   meet = 0;
-  /** 카메라가 따라가는 공격이 용에게 가는 중: 높은 하늘에서 내려와 맞선다. 게임이 프레임마다 정한다. */
-  low = false;
-  /** 하늘로 쏘아 올린 공격을 기다린다: 제 높이에 머문 채 맞선다. */
-  aloft = false;
   private readonly pose: DragonPose = { ...CRUISE, ...ASLEEP };
   private readonly want = new THREE.Vector3();
   private readonly from = new THREE.Vector3();
@@ -67,7 +63,6 @@ export class DragonView {
   private get hurtFor(): number { return .45 + .8 * Math.min(1, this.jolt); }
   private readonly hit: DragonHit;
   private dive = 0;
-  private lowness = 0;
 
   constructor(stage: Stage) {
     const coins = new THREE.InstancedMesh(new THREE.CylinderGeometry(.5, .5, .16, 9), toonMaterial(0xffc02a), 44);
@@ -84,7 +79,7 @@ export class DragonView {
   /** 둥지에 웅크려 잔다. */
   sleep(): void {
     this.to('asleep');
-    this.spot = null; this.hurt = 9; this.meet = this.dive = this.lowness = 0; this.low = this.aloft = false;
+    this.spot = null; this.hurt = 9; this.meet = this.dive = 0;
     Object.assign(this.pose, CRUISE, ASLEEP, { t: this.clock });
     this.model.haze.value = .45;
     this.model.group.visible = true;
@@ -149,7 +144,6 @@ export class DragonView {
 
   /** 이 순간 있어야 할 자리를 want에 적는다. */
   private aim(dt: number): void {
-    const u = this.span / WINGSPAN;
     if (this.mode === 'asleep' || !this.spot) {
       this.span = GREAT;
       this.want.set(HOME.x, NEST + .57 * GREAT / WINGSPAN + (this.mode === 'waking' ? smoothstep(this.age, .35, 1.1) * .62 * GREAT / WINGSPAN : 0), -HOME.y);
@@ -158,13 +152,10 @@ export class DragonView {
     }
     const { wx, wy, r } = this.spot, t = this.clock, S = this.span = dragonSpan(r), near = smoothstep(r, HOVER, HOVER + 500);
     this.dive += (this.meet - this.dive) * (1 - Math.exp(-7 * dt));
-    this.lowness += ((this.low ? 1 : 0) - this.lowness) * (1 - Math.exp(-2.2 * dt));
     const d = this.dive, back = (d * .42 + Math.max(0, 1 - Math.abs(this.hurt - .3) / (this.hurt < .3 ? .3 : .7)) * .2 * this.jolt) * S;
-    // 좌우로 크게 흔들며 온다. 맞부딪칠 때는 똑바로 내려온다
+    // 좌우로 크게 흔들며 온다. 맞부딪칠 때는 흔들리지 않는다
     const sway = Math.sin(t * .43) * S * .45 * near * (1 - d), ux = wx / r, uy = wy / r;
-    // 산 위에서는 비탈을 타고 오른 공격과 같은 높이에서 맞부딪친다
-    const ground = hillLift(wx, wy);
-    this.want.set(wx + ux * back + uy * sway, lerp(lerp(dragonHeight(r), ground + S * .7, this.lowness) + Math.sin(t * .8) * S * .05, ground + u * .42, this.aloft ? 0 : d), -(wy + uy * back - ux * sway));
+    this.want.set(wx + ux * back + uy * sway, dragonHeight(r) + Math.sin(t * .8) * S * .05, -(wy + uy * back - ux * sway));
     this.yaw = Math.PI / 2;
   }
 
@@ -172,7 +163,7 @@ export class DragonView {
     const g = this.model.group, heading = Math.atan2(-HOME.x, HOME.y);
     g.position.copy(this.at);
     // 잘 때는 옆구리를 집 쪽으로 두고 눕는다
-    // 맞부딪칠 때는 머리부터 내리꽂아 턱이 공격 높이까지 온다
+    // 맞부딪칠 때는 머리를 숙여 솟아오는 공격에 턱을 내민다
     g.rotation.set(this.mode === 'flying' ? .5 * this.dive : 0, heading - Math.PI / 2 + this.yaw, 0, 'YXZ');
     g.scale.setScalar(this.span / WINGSPAN);
     // 맞는 순간 몸이 파르르 떨린다

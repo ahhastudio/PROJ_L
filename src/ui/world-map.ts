@@ -22,6 +22,8 @@ const DEG = Math.PI / 180;
 const INK = '#1d1420';
 const PAPER = '#f5e8ca';
 const LAND: Record<string, string> = { default: '#8fc862', autumn: '#dd9440', kingdom: '#ecd068', snow: '#eef0e6' };
+/** 정해진 영웅만 통하고 체력을 깎지 않는 곳의 안내. 용은 풀차지와 합동기가 다 통한다 */
+const WONDER_HOW: Partial<Record<WonderId, string>> = { tree: "Archer's full charge at the bees", bones: "Sword hero's full charge", dwarf: 'Full charge or team attack with the mage' };
 const WONDER_NAME: Record<WonderId, string> = { tree: 'World Tree', dwarf: 'Dwarf Camp', dragon: "Dragon's Roost", bones: 'Giant Bones' };
 const FONT = 'system-ui, sans-serif';
 const REGION_FILL: Record<RegionColor, string> = { red: '#ff7a5c', yellow: '#ffd34d', green: '#8fdc7a' };
@@ -272,7 +274,7 @@ export class WorldMap {
         const b = Math.atan2(wd.x, wd.y), r = Math.hypot(wd.x, wd.y);
         if (!seen(b, r)) continue;
         const p = at(b, r), done = v.wondersDone.includes(wd.id);
-        target(p.x, p.y, wd.x, wd.y, WONDER_NAME[wd.id], done, monsterHp(wd.type, r, this.data));
+        target(p.x, p.y, wd.x, wd.y, WONDER_NAME[wd.id], done, wd.id === 'dragon' ? monsterHp(wd.type, r, this.data) : undefined, WONDER_HOW[wd.id]);
         this.badge(p.x, p.y, this.shape.wonder[wd.id], done ? '#b9b4ac' : '#7fe0c8', done ? big * .62 : big, done);
       }
       if (v.dragon) {
