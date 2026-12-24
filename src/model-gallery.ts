@@ -131,6 +131,7 @@ async function show(entry: Entry): Promise<void> {
     ? `A crowd of ${number(CROWD)}: ${(a * CROWD / 1e6).toFixed(1)} million triangles now, ${(b * CROWD / 1e6).toFixed(1)} million optimized.`
     : entry.use === HERO ? 'At most four heroes are on screen, so they can stay detailed.' : 'Only one or a few are on screen at a time, so this matters little.';
   document.querySelectorAll('#list button').forEach(el => el.setAttribute('aria-current', String((el as HTMLElement).dataset.id === entry.id)));
+  $<HTMLAnchorElement>('#field-link').hash = entry.crowd ? entry.id : '';
   history.replaceState(null, '', `${location.search}#${entry.id}`);
 }
 

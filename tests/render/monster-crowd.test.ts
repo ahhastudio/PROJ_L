@@ -122,7 +122,7 @@ it('기술이 스치면 묶어 그리는 무리도 들썩였다가 제자리로 
   expect(matrix.elements[13]).toBeCloseTo(still.elements[13], 5);
 });
 
-it('카메라에서 100m를 넘는 무리만 더 줄인 모델로 그리고, 당겨 보면 가까운 모델로 돌아온다', async () => {
+it('카메라에서 100m를 넘는 무리만 평면으로 그리고, 당겨 보면 가까운 모델로 돌아온다', async () => {
   const { liteReady } = await import('../../src/render/lite-model');
   expect(await liteReady).toBe(true);
   const { default: manifest } = await import('../../src/render/asset-manifest.json');
@@ -141,9 +141,26 @@ it('카메라에서 100m를 넘는 무리만 더 줄인 모델로 그리고, 당
   const near = of('field-skeleton'), far = of('field-skeleton-far');
   expect([near.count, far.count]).toEqual([3, 3]);
   expect(size(near)).toBeLessThan(whole * .5);
-  expect(size(far)).toBeLessThan(size(near) * .5);
+  expect(size(far)).toBe(2);
   // 화각을 반으로 좁히면 200m 앞도 100m보다 가까워 보인다
   stage.camera.fov = 25; stage.camera.updateProjectionMatrix();
   view.update(0, 0, .01);
   expect([near.count, far.count]).toEqual([6, 0]);
+});
+
+it('차지 공격을 따라 초점이 이동하면 원거리 무리가 중복 없이 3D로 바뀌고 우두머리는 계속 3D다', () => {
+  const stage = stageForTest(), view = new MonsterView(stage, GAME_DATA, undefined, 0);
+  const group = Array.from({ length: 300 }, (_, i) => monster(i, 220));
+  view.setRun([...group, { ...monster(300, 240), boss: true }]);
+  const counts = () => ['field-goblin', 'field-goblin-far'].map(name =>
+    (stage.origin.getObjectByName(name) as THREE.InstancedMesh).count);
+  view.update(0, 0, .03);
+  expect(counts()).toEqual([1, 300]);
+  view.update(0, 180, .03);
+  expect(counts()).toEqual([301, 0]);
+  view.update(0, 0, .03);
+  expect(counts()).toEqual([1, 300]);
+  group[0].alive = false;
+  view.update(0, 1, .03);
+  expect(counts()).toEqual([1, 299]);
 });
