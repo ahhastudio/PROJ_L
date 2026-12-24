@@ -115,11 +115,14 @@ export class CutInRenderer {
   /** 신수와 영웅(heroes)의 칸에 쓸 셰이더를 만들기 시작한다(draw면 신수를 한 번 그려 형상까지 올린다). 컷인은 색을 다르게 담는 그림판이라 본 화면의 셰이더를 못 쓴다. */
   prepare(draw = false, heroes: readonly THREE.Object3D[] = []): void {
     const r = this.stage.renderer, before = r.getRenderTarget(), back = reveal(this.panel);
-    r.setRenderTarget(this.target);
-    if (draw) r.render(this.panel, this.frontal); else r.compile(this.panel, this.frontal);
-    for (const o of heroes) r.compile(o, this.cam, this.stage.scene);
-    r.setRenderTarget(before);
-    back();
+    try {
+      r.setRenderTarget(this.target);
+      if (draw) r.render(this.panel, this.frontal); else r.compile(this.panel, this.frontal);
+      for (const o of heroes) r.compile(o, this.cam, this.stage.scene);
+    } finally {
+      back();
+      r.setRenderTarget(before);
+    }
   }
 
   /** 컷인 자세를 잡기 전에 부른다: 본 장면 카메라가 보던 주인공 얼굴의 자리를 기억한다. */
@@ -140,28 +143,44 @@ export class CutInRenderer {
   render(objects: readonly THREE.Object3D[], t: number, party: readonly THREE.Object3D[] = objects, panels: readonly (ClassId | undefined)[] = [], palms?: THREE.Vector4[], live?: BeastPack, reveal = 0, frames?: THREE.Vector4[], palmDepth?: THREE.Vector2[]): void {
     const r = this.stage.renderer;
     const scene = this.stage.scene;
-    const n = Math.min(MAX_TILES, objects.length);
-    if (n === 0) return;
+    if (!objects.length) return;
     // 그림 크기를 화면에 맞춘다(고해상도 화면에서도 얼굴이 흐려지지 않게, 상한 있음)
     r.getDrawingBufferSize(this.size);
     const fit = Math.min(1, MAX_SIDE / Math.max(this.size.x, this.size.y, 1));
     const W = Math.max(64, Math.round(this.size.x * fit)), H = Math.max(64, Math.round(this.size.y * fit));
     if (this.target.width !== W || this.target.height !== H) this.target.setSize(W, H);
     const prevTarget = r.getRenderTarget();
-    const prevAuto = r.autoClear;
+    const prevAuto = r.autoClear, prevShadows = r.shadowMap.autoUpdate;
+    const shown = party.map(o => o.visible);
     r.getClearColor(this.clear);
     const prevAlpha = r.getClearAlpha();
     const bg = scene.background;
-    scene.background = null;
     if (this.sun) this.savedSun.copy(this.sun.position);
-    r.autoClear = false;
-    r.shadowMap.autoUpdate = false;      // 컷인은 해를 잠깐 옮겨 쓰므로 그림자를 다시 만들지 않는다
-    r.setClearColor(0x000000, 0);
-    this.target.scissorTest = false;
-    this.target.viewport.set(0, 0, W, H);
-    r.setRenderTarget(this.target);
-    r.clear(true, true, true);
-    const shown = party.map((o) => o.visible);
+    try {
+      scene.background = null;
+      r.autoClear = false;
+      r.shadowMap.autoUpdate = false;      // 컷인은 해를 잠깐 옮겨 쓰므로 그림자를 다시 만들지 않는다
+      r.setClearColor(0x000000, 0);
+      this.target.scissorTest = false;
+      this.target.viewport.set(0, 0, W, H);
+      r.setRenderTarget(this.target);
+      r.clear(true, true, true);
+      this.drawTiles(objects, t, party, panels, palms, live, reveal, frames, palmDepth);
+    } finally {
+      party.forEach((o, i) => { o.visible = shown[i]; });
+      this.target.scissorTest = false;
+      if (this.sun) this.sun.position.copy(this.savedSun);
+      scene.background = bg;
+      r.setClearColor(this.clear, prevAlpha);
+      r.autoClear = prevAuto;
+      r.shadowMap.autoUpdate = prevShadows;
+      r.setRenderTarget(prevTarget);
+    }
+  }
+
+  private drawTiles(objects: readonly THREE.Object3D[], t: number, party: readonly THREE.Object3D[], panels: readonly (ClassId | undefined)[], palms: THREE.Vector4[] | undefined, live: BeastPack | undefined, reveal: number, frames?: THREE.Vector4[], palmDepth?: THREE.Vector2[]): void {
+    const { renderer: r, scene } = this.stage, { width: W, height: H } = this.target;
+    const n = Math.min(MAX_TILES, objects.length);
     const screen = this.size.x / Math.max(1, this.size.y), wide = screen >= 1, tile = cutTileAspect(screen, n);
     const assembled = n === 4;
     const joined = assembled && panels.filter(Boolean).length === 4 && t >= GUARDIAN_ENTRY && this.guardians.ready;
@@ -285,17 +304,9 @@ export class CutInRenderer {
       // 큰 무기가 얼굴을 가리지 않게 얼굴만 그린다(3인의 주인공은 무기로 공격하므로 쥔 채로)
       const weapon = objects[i].getObjectByName(WEAPON_CORE), held = weapon?.visible ?? false;
       if (weapon && !armed) weapon.visible = false;
-      r.render(scene, this.cam);
-      if (weapon) weapon.visible = held;
+      try { r.render(scene, this.cam); }
+      finally { if (weapon) weapon.visible = held; }
     }
-    party.forEach((o, i) => { o.visible = shown[i]; });
-    this.target.scissorTest = false;
-    if (this.sun) this.sun.position.copy(this.savedSun);
-    scene.background = bg;
-    r.setClearColor(this.clear, prevAlpha);
-    r.autoClear = prevAuto;
-    r.shadowMap.autoUpdate = true;
-    r.setRenderTarget(prevTarget);
   }
 
   /** 전투 카메라를 신수의 몸 기준으로 변환해 위치·회전·배율을 모두 일치시킨다. */

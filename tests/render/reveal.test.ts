@@ -15,3 +15,17 @@ it('리허설 동안 숨은 것과 빈 무리까지 그려지게 했다가 그�
   back();
   expect([hidden.visible, mesh.frustumCulled, crowd.count]).toEqual([false, true, 0]);
 });
+
+it('공유 형상은 한 삼각형만 예행하고 구간과 무리 수를 돌려놓는다', () => {
+  const g = new THREE.InstancedBufferGeometry(), m = new THREE.MeshBasicMaterial();
+  g.setDrawRange(6, 300); g.instanceCount = 200;
+  const crowd = new THREE.InstancedMesh(new THREE.PlaneGeometry(), m, 100);
+  const parts = new THREE.BoxGeometry();
+  const scene = new THREE.Scene().add(new THREE.Mesh(g, m), new THREE.Mesh(g, m), crowd, new THREE.Mesh(parts, [m, m]));
+  const restore = reveal(scene);
+  expect(g.drawRange).toEqual({ start: 6, count: 3 });
+  expect([crowd.count, g.instanceCount, parts.drawRange.count]).toEqual([1, 1, Infinity]);
+  restore();
+  expect(g.drawRange).toEqual({ start: 6, count: 300 });
+  expect([crowd.count, g.instanceCount, crowd.geometry.drawRange.count]).toEqual([100, 200, Infinity]);
+});

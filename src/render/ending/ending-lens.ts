@@ -2,6 +2,7 @@
 import * as T from 'three';
 import { ENDING, kick, ramp } from '../../ending-cinema';
 import type { Stage } from '../scene';
+import type { PreloadPrograms } from '../preload-programs';
 import { GUARDIAN_DYES } from './fx';
 
 const LINE_FRAG = /* glsl */ `
@@ -40,7 +41,7 @@ export class EndingLens {
   private readonly v = new T.Vector3();
   private readonly lines: T.Mesh<T.BufferGeometry, T.ShaderMaterial>;
 
-  constructor(private readonly stage: Stage, dyes: readonly T.Color[] = GUARDIAN_DYES) {
+  constructor(private readonly stage: Stage, dyes: readonly T.Color[] = GUARDIAN_DYES, cache?: PreloadPrograms) {
     this.lines = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({
       uniforms: { uAspect: this.aspect, uAim: { value: this.aim }, uSpeed: { value: 0 }, uTime: { value: 0 }, uDyes: { value: dyes } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: LINE_FRAG,
@@ -49,7 +50,10 @@ export class EndingLens {
     this.lines.frustumCulled = false;
     this.scene.add(this.lines);
     // 첫 장면에서 멈칫하지 않게 미리 만들어 둔다
-    stage.renderer.compile(this.scene, this.cam);
+    try {
+      stage.renderer.compile(this.scene, this.cam);
+      cache?.keep(stage.renderer, this.scene, this.cam);
+    } catch (err) { this.dispose(); throw err; }
     stage.cover = this;
   }
 
@@ -69,8 +73,8 @@ export class EndingLens {
     this.aspect.value = this.size.x / this.size.y;
     const auto = gl.autoClear;
     gl.autoClear = false;
-    gl.render(this.scene, this.cam);
-    gl.autoClear = auto;
+    try { gl.render(this.scene, this.cam); }
+    finally { gl.autoClear = auto; }
   }
 
   dispose(): void {

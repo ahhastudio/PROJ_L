@@ -23,6 +23,8 @@ import { flightHeight, flightSlope } from './render/hill';
 import { dragonArrived, dragonAt, tickDragon, type DragonSpot } from './sim/dragon';
 import { Siege } from './render/siege';
 import type { LordScene } from './render/ending/lord-scene';
+import { PreloadPrograms } from './render/preload-programs';
+import { waitForModels, WarmupScope } from './render/warmup';
 import { rehearse } from './render/rehearsal';
 import { Unlocks, type Reveal } from './render/unlocks';
 import { Opening } from './render/opening';
@@ -704,24 +706,38 @@ export class Game {
   /** 로딩 때 지어 둔 엔딩의 방(한 번 쓴다) */
   private lordScene?: LordScene;
 
-  /** 로딩의 마지막: 놀이 도중에 처음 나올 것을 모두 만들어 한 번 그려 본다. 이 뒤로는 셰이더를 새로 만들지 않는다. start보다 먼저 부른다. */
+  private skipWarmup = false;
+
+  /** 로딩 중 한 번만 예행한다. 시간이 모자라거나 실패하면 첫 화면에 필요한 것부터 그린다. */
   async rehearse(): Promise<void> {
     if (this.opts.shot) return;     // 스크린샷 도구는 느린 소프트웨어 렌더러로 돌아 리허설이 몇 분씩 걸린다
+    const scope = new WarmupScope(), deadline = performance.now() + 20_000;
+    this.skipWarmup = true;
     try {
-      await Promise.all([this.yardCat.prepare(), this.giantCat.prepare()]);
-      const tidy = this.view.prepare();
+      await waitForModels(Promise.all([this.yardCat.prepare(), this.giantCat.prepare()]), 2000);
+      if (performance.now() >= deadline) return;
+      scope.defer(this.view.prepare());
+      if (performance.now() >= deadline) return;
       this.effects.prepare(); this.blessingFx.prepare(); this.raidCombat.prepare(); this.spectacle.prepare();
       this.unlocks ??= new Unlocks(this.stage, this.world, this.party, this.audio, this.uiRoot);
+      if (performance.now() >= deadline) return;
+      const cache = new PreloadPrograms(this.stage.scene);
+      scope.defer(() => { if (this.skipWarmup) cache.dispose(); });
       // 습격 전장과 무리도 미리 본다. 성벽과 집까지 나오는 전장이 가장 많은 것을 쓴다
       const map = this.data.raidMaps.find(m => m.theme === 'kingdom')!, flood = new FloodGrid(map, 0, false, this.data.balance.yardRadius);
+      scope.defer(() => this.world.setRaidTerrain(null));
       this.world.setRaidTerrain({ theme: map.theme, seed: 1, bearing: 0, flood });
+      scope.defer(() => this.horde.stop());
       this.horde.start([], flood);
+      if (performance.now() >= deadline) return;
       const { colors } = this.data.balance.spectacle, tones = CLASS_ORDER.map(c => parseInt(colors[c].slice(1), 16));
-      this.lordScene = await rehearse(this.stage, this.world, this.party, this.data, this.effects.lastShot('union')!, CLASS_ORDER.map(c => this.effects.lastShot(c)!), tones, [this.unlocks.backdrop]);
-      this.horde.stop();
-      this.world.setRaidTerrain(null);
-      tidy();
+      this.lordScene = await rehearse(this.stage, this.world, this.party, this.data, this.effects.lastShot('union')!, CLASS_ORDER.map(c => this.effects.lastShot(c)!), tones, [this.unlocks.backdrop], cache, deadline);
+      if (this.lordScene) {
+        cache.finish(this.stage.renderer.domElement);
+        this.skipWarmup = false;
+      }
     } catch (err) { console.warn('미리 그려 보지 못해 그대로 시작합니다', err); }
+    finally { scope.close(); }
   }
 
   /** 첫 프레임을 자리 잡아 그리고 프레임 루프를 시작한다. */
@@ -736,7 +752,13 @@ export class Game {
     else if (this.opts.title) this.openTitle();
     this.tick(1 / 60);
     this.rig.snap();
-    this.stage.warmUp(() => this.spectacle.warmUp());
+    if (!this.skipWarmup) {
+      try { this.stage.warmUp(() => this.spectacle.warmUp()); }
+      catch (err) {
+        this.skipWarmup = true;
+        console.warn('미리 그려 보지 못해 그대로 시작합니다', err);
+      }
+    }
     requestAnimationFrame(this.frame);
   }
 

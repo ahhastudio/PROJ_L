@@ -5,12 +5,16 @@ import type { CatSkin } from '../sim/cat-skins';
 import type { Progress } from '../sim/types';
 
 let source: Promise<THREE.Group> | undefined;
+/** 다른 모델을 읽는 동안 파일부터 요청한다. 실패하면 다음 요청 때 다시 시도한다. */
+export function preloadCat(): Promise<THREE.Group> {
+  const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
+  return source ??= new GLTFLoader().loadAsync(base + 'assets/cat.glb').then(gltf => gltf.scene)
+    .catch(error => { source = undefined; throw error; });
+}
+
 /** 마당과 전시대가 같은 파일을 쓰되, 자세와 털색은 독립적으로 바꾼다. */
 export async function loadCat(): Promise<CatModel> {
-  const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
-  source ??= new GLTFLoader().loadAsync(base + 'assets/cat.glb').then(gltf => gltf.scene)
-    .catch(error => { source = undefined; throw error; });
-  return new CatModel(await source);
+  return new CatModel(await preloadCat());
 }
 
 /** 집만 한 고양이라 울타리(14m) 바로 밖에 산다. 안쪽에서는 카메라를 가린다. */

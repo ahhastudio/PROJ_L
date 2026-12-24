@@ -11,9 +11,20 @@ export function reveal(scene: T.Object3D): () => void {
       o.visible = true; undo.push(() => { o.visible = false; });
     }
     if (o.frustumCulled) { o.frustumCulled = false; undo.push(() => { o.frustumCulled = true; }); }
-    if (o instanceof T.InstancedMesh && !o.count && o.instanceMatrix.count) { o.count = 1; undo.push(() => { o.count = 0; }); }
+    // 셰이더와 버퍼는 한 삼각형, 한 인스턴스만 그려도 준비된다. 여러 재질의 구간은 모두 유지한다.
+    if (o instanceof T.InstancedMesh && o.count !== 1 && o.instanceMatrix.count) {
+      const count = o.count;
+      o.count = 1; undo.push(() => { o.count = count; });
+    }
     const g = (o as T.Mesh).geometry as T.InstancedBufferGeometry | undefined;
-    if (g?.isInstancedBufferGeometry && g.instanceCount === 0) { g.instanceCount = 1; undo.push(() => { g.instanceCount = 0; }); }
+    if (g?.isInstancedBufferGeometry && g.instanceCount !== 1) {
+      const count = g.instanceCount;
+      g.instanceCount = 1; undo.push(() => { g.instanceCount = count; });
+    }
+    if (g && !g.groups.length && g.drawRange.count > 3) {
+      const count = g.drawRange.count;
+      g.drawRange.count = 3; undo.push(() => { g.drawRange.count = count; });
+    }
     for (const child of o.children) visit(child);
   };
   visit(scene);
