@@ -91,6 +91,14 @@ it('한 원본에서 갈아입혀도 마당의 털색과 귀는 변하지 않고
   expect(Math.hypot(yard.spot.wx, yard.spot.wy)).toBeLessThan(80);
   for (let i = 0; i < 900; i++) yard.update(p, true, 1 / 30, 0, 0, 11.5);
   expect(Math.hypot(yard.spot.wx, yard.spot.wy)).toBeCloseTo(34, 0);
+  // 드워프네가 이사 오면 천막을 뚫지 않고 바깥으로 돌아간다
+  yard.camp = true;
+  const clear = () => Math.hypot(yard.spot.wx + 19, yard.spot.wy + 27.5);
+  for (const aim of [1.8, 3.1, 4.4, 5.6, 4.2, 2.6]) for (let i = 0; i < 700; i++) { yard.update(p, true, 1 / 30, aim, 0, 0); expect(clear()).toBeGreaterThan(14); }
+  yard.settle(-19, -60);
+  lead(4, 0, 0, 0, 1);
+  expect(clear()).toBeGreaterThan(16.9);
+  yard.camp = false;
   yard.reset();
   expect(cat.group.visible).toBe(false);
 });
