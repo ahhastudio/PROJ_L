@@ -1,9 +1,7 @@
 // 왕좌의 방에서 벌어지는 모든 장면: 비웃음, 달려드는 광선, 두 손으로 버티기, 빛에 꿰뚫려 비명 속에 부서지기, 떨어지는 왕관.
-// at(t)는 시각만으로 그림을 정한다. 결계가 막아 내는 장면(blocked)도 같은 방에서 찍는다.
+// at(t)는 시각만으로 그림을 정한다. 결계에 막힌 공격은 이 방에 들어오지 못한다(rebuff-scene.ts).
 import * as T from 'three';
-import { BLOCKED_HIT, CHASE, CLINKS, ENDING, beamSize, chaseOffset, clamp01, crownFall, dustFront, endingShot, hallTip, kick, mix, ramp, rush, slide, surge, tremor } from '../../ending-cinema';
-import type { ClassId } from '../../sim/types';
-import { cracks, drawSeals } from '../../ui/seals';
+import { CHASE, CLINKS, ENDING, beamSize, chaseOffset, clamp01, crownFall, dustFront, endingShot, hallTip, kick, mix, ramp, rush, slide, surge, tremor } from '../../ending-cinema';
 import type { ProjVisual } from '../skill-visuals';
 import { addOutline, glowTexture } from '../toon';
 import { BorrowedBeam } from './beam';
@@ -93,32 +91,13 @@ void main() { gl_FragColor = vec4(vTone > .7 ? vec3(1.,.97,.8) : vTone > .4 ? ve
   ${FRAG_TAIL}`, { transparent: true, depthWrite: false });
 }
 
-/** 결계(막힌 장면): 네 신수의 봉인이 새겨진 붉은 원판 */
-function shield(awake: readonly ClassId[]) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 1024;
-  const g = canvas.getContext('2d')!;
-  g.translate(512, 512);
-  const gradient = g.createRadialGradient(0, 0, 0, 0, 0, 496);
-  gradient.addColorStop(0, '#49053011'); gradient.addColorStop(.76, '#af0a333c'); gradient.addColorStop(1, '#ff285eaa');
-  g.fillStyle = gradient; g.strokeStyle = '#ff5276'; g.lineWidth = 9;
-  g.beginPath(); g.arc(0, 0, 492, 0, 2 * Math.PI); g.fill(); g.stroke();
-  g.strokeStyle = '#ffbb87'; g.lineWidth = 3;
-  g.beginPath(); g.arc(0, 0, 443, 0, 2 * Math.PI); g.stroke();
-  for (let i = 0; i < 32; i++) { g.rotate(Math.PI / 16); g.stroke(new Path2D('M0 450L10 467L0 484L-10 467Z')); }
-  cracks(g, 0, 0, 494, awake);
-  drawSeals(g, 0, 205, 91, awake);
-  const map = new T.CanvasTexture(canvas); map.colorSpace = T.SRGBColorSpace;
-  return new T.Mesh(new T.PlaneGeometry(29, 29), new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, fog: false, side: T.DoubleSide }));
-}
-
 export class LordScene {
   readonly scene = new T.Scene();
   private readonly hall = new ThroneHall();
   private readonly light: LightWorld;
   private readonly body = new LordBody();
-  private readonly dust: LordDust | undefined;
-  private readonly crown: { root: T.Group; body: T.Object3D; dust: LordDust } | undefined;
+  private readonly dust: LordDust;
+  private readonly crown: { root: T.Group; body: T.Object3D; dust: LordDust };
   private beam: BorrowedBeam | undefined;
   private readonly splash = makeSplash();
   private readonly needles = makeNeedles(110);
@@ -127,7 +106,6 @@ export class LordScene {
   private readonly blaze = new T.DirectionalLight(0xffdc94, 0);
   private readonly cracks = floorCracks();
   private readonly motes = sunDust(420);
-  private readonly ward: ReturnType<typeof shield> | undefined;
   private readonly glow = new T.Sprite(new T.SpriteMaterial({ map: glowTexture(), blending: T.AdditiveBlending, color: 0xffd055, depthWrite: false, fog: false }));
   private readonly rubble = new T.InstancedMesh(new T.DodecahedronGeometry(1), new T.MeshBasicMaterial({ color: 0x4a2d5c, fog: false }), 90);
   private readonly fog = new T.Fog(HALL_FOG.color, HALL_FOG.haze, HALL_FOG.scale);
@@ -136,7 +114,7 @@ export class LordScene {
   private readonly o = new T.Object3D();
   private readonly v = new T.Vector3();
 
-  constructor(awake: readonly ClassId[], readonly shot: ProjVisual | undefined, won: boolean, private shake = 1) {
+  constructor(readonly shot: ProjVisual | undefined, private shake = 1) {
     const s = this.scene;
     s.background = this.dark; s.fog = this.fog;
     this.light = new LightWorld();
@@ -145,13 +123,9 @@ export class LordScene {
     this.needles.material.uniforms.uReach.value = 34; this.needles.material.uniforms.uSize.value = .34;
     this.rubble.frustumCulled = false;
     if (shot) this.beam = new BorrowedBeam(shot);
-    if (won) {
-      this.crown = this.makeCrown();
-      this.dust = new LordDust(this.body.object, this.body.face.texture, ENDING.dusted - ENDING.dust, { burst: 4 });
-      this.dust.wind.value.copy(FLOW).multiplyScalar(17);
-    } else {
-      this.ward = shield(awake); this.ward.position.set(0, 13, 9); s.add(this.ward);
-    }
+    this.crown = this.makeCrown();
+    this.dust = new LordDust(this.body.object, this.body.face.texture, ENDING.dusted - ENDING.dust, { burst: 4 });
+    this.dust.wind.value.copy(FLOW).multiplyScalar(17);
   }
 
   /** 로딩 때 지어 둔 방을 쓰기 시작한다. 광선은 지금 돌던 각도와 크기에서 이어받는다. */
@@ -348,39 +322,11 @@ export class LordScene {
     fly(cam, HUSH, t, jolt(CLINKS.reduce((sum, at, i) => sum + .05 / (i + 1) * kick(t, E.crown + at, .08), 0)));
   }
 
-  // ── 막힌 결계 ─────────────────────────────────────────────────
-
-  blocked(t: number, cam: T.PerspectiveCamera): void {
-    const h = t - BLOCKED_HIT, b = this.body.object, laugh = ramp(t, BLOCKED_HIT + .3, BLOCKED_HIT + .6), jolt = kick(t, BLOCKED_HIT, .22);
-    b.position.set(0, SEAT.y, SEAT.z + .4); b.rotation.set(0, 0, 0);
-    this.body.pose({ stand: 0, reach: 0, stride: 0, bend: .05 * laugh * Math.sin(t * 17), nod: .08 - .16 * laugh + .05 * laugh * Math.sin(t * 17), turn: .1 * Math.cos(t), cant: .13 + .03 * laugh * Math.sin(t * 8.5) });
-    this.body.face.draw(blendMood(MOODS.smug, { ...MOODS.smug, open: .85, lid: .3, under: .55 }, laugh, this.mood), t);
-    this.torrent.visible = this.light.root.visible = this.cracks.visible = this.motes.visible = this.rubble.visible = false;
-    const tip = 78 - 68 * ramp(t, .5, BLOCKED_HIT), flying = t >= .5 && h < .02;
-    this.hall.at({ y: 13, tip, power: flying ? .9 : 1.4 * jolt });
-    if (this.beam) {
-      if (flying) {
-        const g = this.beam.shot, s = 2;
-        this.beam.place(this.scene, 0, 13, tip, s, t);
-        if (g.cls !== 'union') g.group.scale.setScalar(2);
-        if (g.cls === 'sword' || g.cls === 'priest') g.group.scale.set(10, 4, 4);
-      } else this.beam.hide();
-    }
-    const ward = this.ward!;
-    ward.scale.setScalar((1 + .02 * Math.sin(15 * t)) * (1 + .1 * jolt)); ward.visible = t > .55;
-    ward.material.opacity = ramp(t, .55, .8) * (.84 + .14 * Math.sin(t * 8));
-    const force = h > 0 ? 1.1 * Math.exp(-h * 3.4) : 0;
-    for (const m of [this.splash, this.needles]) { m.visible = force > .02; m.position.set(0, 13, 10); m.material.uniforms.uForce.value = force; }
-    this.splash.scale.setScalar(15);
-    this.glow.visible = jolt > .02; this.glow.position.set(0, 13, 11); this.glow.scale.setScalar(34 * jolt); this.glow.material.opacity = Math.min(1, jolt * 1.3);
-    fly(cam, t < .5 ? BLOCK_FACE : BLOCK_WIDE, t, [.5 * this.shake * jolt * tremor(t, 11), .5 * this.shake * jolt * tremor(t, 17)]);
-  }
-
   dispose(): void {
     this.beam?.dispose(); this.dust?.dispose(); this.crown?.dust.dispose();
     this.hall.dispose(); this.light.dispose(); this.body.dispose();
-    for (const m of [this.splash, this.needles, this.torrent, this.cracks, this.motes, this.rubble, ...(this.ward ? [this.ward] : [])]) { m.geometry.dispose(); m.material.dispose(); }
-    this.ward?.material.map?.dispose(); this.rubble.dispose(); this.glow.material.dispose();
+    for (const m of [this.splash, this.needles, this.torrent, this.cracks, this.motes, this.rubble]) { m.geometry.dispose(); m.material.dispose(); }
+    this.rubble.dispose(); this.glow.material.dispose();
     this.crown?.root.traverse(o => { if (o instanceof T.Mesh) { o.material.dispose(); if (o.name !== 'outline') o.geometry.dispose(); } });
   }
 }
@@ -393,5 +339,3 @@ const VOID: readonly Key[] = [
 const HUSH: readonly Key[] = [
   [E.hush, -4.4, 2.2, 26, .2, 9.5, 0, 46], [E.crown, -3.4, 2, 22, .3, 3.8, 6, 42], [E.crown + .9, -2.6, 2.4, 19.4, .4, 2.9, 7, 40], [E.sky, -1.6, 3, 18.4, 1, 3.8, 6, 41],
 ];
-const BLOCK_FACE: readonly Key[] = [[0, 3.4, 12.5, 13, .2, 15.6, -10, 46], [.5, 2.4, 13, 10.5, .2, 15.8, -10, 46]];
-const BLOCK_WIDE: readonly Key[] = [[.5, 26, 12, 40, 0, 13, 4, 50], [BLOCKED_HIT, 17, 12, 37, 0, 13, 0, 50], [BLOCKED_HIT + .6, 5, 11.5, 40, 0, 12.6, 0, 50], [4.6, 0, 11.5, 35, 0, 12.6, 0, 50]];

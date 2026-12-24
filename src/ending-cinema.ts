@@ -16,9 +16,6 @@ export const ENDING = {
   sky: 14.76, fall: 15.51, home: 19.01,
 } as const;
 
-/** 막힌 결계(넷이 모두 깨어나지 않았을 때)의 길이(초)와 기술이 결계에 닿는 때. */
-export const BLOCKED_SECONDS = 4.6, BLOCKED_HIT = 1.25;
-
 export type EndingShot = 'ward' | 'dive' | 'nave' | 'clash' | 'grit' | 'void' | 'hush' | 'sky' | 'home';
 const SHOTS: readonly (readonly [number, EndingShot])[] = [
   [ENDING.home, 'home'], [ENDING.sky, 'sky'], [ENDING.hush, 'hush'], [ENDING.void, 'void'], [ENDING.wide, 'clash'], [ENDING.grit, 'grit'], [ENDING.clash, 'clash'],

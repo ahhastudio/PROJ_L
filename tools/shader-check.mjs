@@ -13,7 +13,7 @@ if (!Number.isSafeInteger(LANES) || LANES < 1) throw Error('SHADER_LANES must be
 const ALL4 = 'sword,archer,mage,priest';
 const CASTS = ['sword,archer', 'sword,mage', 'sword,priest', 'archer,mage', 'archer,priest', 'mage,priest', 'sword,archer,mage', 'archer,sword,priest', 'mage,sword,priest', 'priest,archer,mage', ALL4];
 // 이름:출연:자란 단계
-const CUTS = ['ending', 'siege', 'siege_guarded', 'siege_weak', 'hire', 'guardian', 'guardian::1', 'dragon_hunt:sword', 'dragon_sky:archer', 'dragon_fire:sword', 'sky_four', 'sky_solo:mage', ...CASTS.map(c => 'attack:' + c), 'attack:sword,archer:1', `attack:${ALL4}:3`];
+const CUTS = ['ending', 'siege', 'siege_guarded', 'siege_weak', 'rebuff_sword:sword', 'rebuff_archer:archer', 'rebuff_mage:mage', 'hire', 'guardian', 'guardian::1', 'dragon_hunt:sword', 'dragon_sky:archer', 'dragon_fire:sword', 'sky_four', 'sky_solo:mage', ...CASTS.map(c => 'attack:' + c), 'attack:sword,archer:1', `attack:${ALL4}:3`];
 const PLAY = [...['sword', 'archer', 'mage', 'priest'].flatMap(c => [0, .5, 1].map(share => `solo-${c}-${share}`)), 'raid-kingdom_gate3', 'raid-snow_canyon', 'raid-maple_stream', 'raid-pine_ring', 'box', 'cat', 'relics', 'menus'].map(n => 'play:' + n);
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp' };

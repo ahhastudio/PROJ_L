@@ -21,6 +21,7 @@ import { SKY_SECONDS, SKY_YARD, skyReach } from './sky-shot';
 import { dragonSpan } from './render/dragon-view';
 import { flightHeight, flightSlope } from './render/hill';
 import { dragonArrived, dragonAt, tickDragon, type DragonSpot } from './sim/dragon';
+import { Rebuff } from './render/rebuff';
 import { Siege } from './render/siege';
 import type { LordScene } from './render/ending/lord-scene';
 import { PreloadPrograms } from './render/preload-programs';
@@ -302,8 +303,8 @@ const RAID_PICK_HOLD = 0.8;
 /** 동료 하나가 모일 때마다 마당 카메라가 더 물러나는 몫. */
 const GROUP_WIDE = 0.05;
 
-/** 컷씬 모아보기에서 고르는 장면. siege: 인간 성이 무너진다, siege_guarded: 신수가 지켜 낸다, siege_weak: 힘이 모자란다 */
-export type PreviewScene = 'hire' | 'guardian' | 'attack' | 'ending' | 'siege' | 'siege_guarded' | 'siege_weak' | 'dragon_hunt' | 'dragon_sky' | 'dragon_fire' | 'sky_four' | 'sky_solo';
+/** 컷씬 모아보기에서 고르는 장면. siege: 인간 성이 무너진다, siege_guarded: 신수가 지켜 낸다, siege_weak: 힘이 모자란다, rebuff_*: 혼자 쏜 공격이 마왕성의 결계에 막힌다 */
+export type PreviewScene = 'hire' | 'guardian' | 'attack' | 'ending' | 'siege' | 'siege_guarded' | 'siege_weak' | 'rebuff_sword' | 'rebuff_archer' | 'rebuff_mage' | 'dragon_hunt' | 'dragon_sky' | 'dragon_fire' | 'sky_four' | 'sky_solo';
 
 export class Game {
   readonly progress: Progress;
@@ -420,7 +421,9 @@ export class Game {
   private readonly padAt = new THREE.Vector3();
   private readonly placeRing: PlaceRing;
   private tree: TreeScreen | null = null;
-  private finale: Finale | Siege | DragonRaze | null = null;
+  private finale: Finale | Siege | Rebuff | DragonRaze | null = null;
+  /** 막힌 장면이 끝난 뒤 이어서 할 정산(새 기록 창, 판 보고) */
+  private afterCut: { report: () => void; best: boolean } | null = null;
   /** 한가운데 경고를 걷을 때까지 남은 시간(초) */
   private alertLeft = 0;
   /** 용이 깨어났다는 알림까지 남은 시간(초). 결과 창에 가리지 않게 마당에 돌아온 뒤에 센다. */
@@ -744,7 +747,7 @@ export class Game {
       this.horde.start([], flood);
       if (performance.now() >= deadline) return;
       const { colors } = this.data.balance.spectacle, tones = CLASS_ORDER.map(c => parseInt(colors[c].slice(1), 16));
-      this.lordScene = await rehearse(this.stage, this.world, this.party, this.data, this.effects.lastShot('union')!, CLASS_ORDER.map(c => this.effects.lastShot(c)!), tones, [this.unlocks.backdrop], cache, deadline);
+      this.lordScene = await rehearse(this.stage, this.world, this.party, this.data, this.effects.lastShot('union')!, tones, [this.unlocks.backdrop], cache, deadline);
       if (this.lordScene) {
         cache.finish(this.stage.renderer.domElement);
         this.skipWarmup = false;
@@ -807,7 +810,7 @@ export class Game {
       if (hunt) this.debugFire(this.aim, 1, scene === 'dragon_sky' ? .34 : 0);
       return;
     }
-    this.debugFire(scene === 'ending' ? 0 : siege ? Math.PI : 324 * Math.PI / 180, 1, scene === 'sky_four' || scene === 'sky_solo' ? .36 : 0);
+    this.debugFire(scene === 'ending' || scene.startsWith('rebuff_') ? 0 : siege ? Math.PI : 324 * Math.PI / 180, 1, scene === 'sky_four' || scene === 'sky_solo' ? .36 : 0);
   }
 
   // ---------- 프레임 ----------
@@ -901,7 +904,7 @@ export class Game {
       dt = 0;
     }
     if (this.pendingBestClose) { this.pendingBestClose = false; this.blackout.close(); this.bestLeave = FADE_OUT; }
-    if (this.bestLeave > 0 && (this.bestLeave -= dt) <= 0) { this.bestLeave = 0; this.input.resume(); this.leaveResult(); }
+    if (this.bestLeave > 0 && (this.bestLeave -= dt) <= 0) { this.bestLeave = 0; this.input.resume(); this.dropCut(); this.leaveResult(); }
     if (this.pendingEndingClose) { this.pendingEndingClose = false; this.leaveEnding(); this.input.resume(); }
     if (this.title) { this.titleFrame(dt); return; }
     if (this.finale) {
@@ -1081,6 +1084,8 @@ export class Game {
     if (this.run?.gate && !this.run.sim.finished) {
       const { demonLordAt, barrierAt, humanCastleAt } = this.data.zones, { gate } = this.run;
       this.effects.approachGate(gate > 0 ? demonLordAt : humanCastleAt, barrierAt, gate);
+    } else if (this.run && !this.run.sim.finished && this.facesCastle(this.run)) {
+      this.effects.approachWard(this.run.sim.projectiles[0].id, this.data.zones.demonLordAt, this.data.zones.barrierAt);
     }
     const flying = this.flow.mode === 'run' && this.run?.launch.chargeRatio === 1 && this.beat.phase === 'follow' && !this.run?.sim.finished;
     this.sounds.frame(this.flow.mode === 'yard' ? this.charge : 0, flying ? this.run?.speed ?? 0 : 0, this.effects.quiet);
@@ -2119,6 +2124,8 @@ export class Game {
     for (let i = 0; i < n && !sim.finished; i++) {
       for (const e of sim.step(step, screen)) this.onSimEvent(r, e);
     }
+    // 결계에 막혔으면 뒤따르던 유물 공격은 그 자리에서 셈을 마친다: 카메라가 성문 앞에 멈춰 기다리지 않는다
+    if (follow && !sim.finished && this.rebuffDue(r)) for (let i = 0; i < 4000 && !sim.finished; i++) for (const e of sim.step(step)) this.onSimEvent(r, e);
     if (follow && n) this.checkWonders(r);
     const speed = r.stats.flightSpeed * r.scale;
     this.rig.drama = follow && sim.union && !sim.finished ? 1 : 0;
@@ -2697,11 +2704,26 @@ export class Game {
     return r.sim.union?.members.length === CLASS_ORDER.length && !this.progress.castleFallen && !!r.sim.result().castle;
   }
 
-  /** 이 판이 이야기의 끝(엔딩)이나 인간 성 장면으로 이어지는가. */
+  /** 이 판이 이야기의 끝(엔딩)이나 두 성의 장면으로 이어지는가. */
   private endsStory(r: RunState): boolean {
-    const result = r.sim.result();
-    return this.siegeDue(r) || endingDue(result.demonLordKilled, this.progress.demonLordDefeated)
-      || (!!result.sealBlocked && !this.progress.sealSeen && !this.progress.demonLordDefeated);
+    return this.siegeDue(r) || this.rebuffDue(r) || endingDue(r.sim.result().demonLordKilled, this.progress.demonLordDefeated);
+  }
+
+  /** 카메라가 쫓는 공격이 서 있는 마왕성을 정면으로 향하는가(결계의 둥근 막 안쪽, 꼭대기보다 낮게). */
+  private facesCastle(r: RunState): boolean {
+    const p = r.sim.projectiles[0], at = this.data.zones.demonLordAt;
+    if (!p || r.launch.sky || r.launch.chargeRatio < 1 || r.sim.cat || r.gate || this.progress.demonLordDefeated) return false;
+    const w = toWorld(at, p.lane ?? p.x, p.ox, p.oy, p.bearing);
+    return w.wy > 0 && Math.abs(w.wx) < 150 && flightHeight(p, at) < 280;
+  }
+
+  /** 따라가던 공격이 마왕성의 결계에 막혔는가: 봉인에 막혔거나, 혼자 쏜 공격이 결계를 넘지 못하고 힘이 다했다. */
+  private rebuffDue(r: RunState): boolean {
+    if (r.launch.chargeRatio < 1 || this.progress.demonLordDefeated) return false;
+    if (r.sim.result().sealBlocked) return true;
+    // 쏜 자리가 집 한가운데가 아니므로 결계까지의 거리는 판에 놓인 결계에서 읽는다
+    const p = r.sim.projectiles[0], wall = r.sim.monsters.find(m => m.type === 'barrier');
+    return !!p && !p.alive && !r.sim.union && !!wall && p.d >= wall.d - 1 && this.facesCastle(r);
   }
 
   /** 세계 자리의 화면 자리(px). 카메라 뒤면 화면 아래쪽 가운데. */
@@ -2717,7 +2739,7 @@ export class Game {
     const r = this.run!;
     const result = r.sim.result();
     const defeatedBefore = this.progress.demonLordDefeated;
-    const reveal = result.sealBlocked && !this.progress.sealSeen && !defeatedBefore, siege = this.siegeDue(r);
+    const reveal = !!result.sealBlocked && !this.progress.sealSeen && !defeatedBefore, siege = this.siegeDue(r), rebuff = !siege && this.rebuffDue(r);
     // 처치 골드는 터질 때마다 이미 받았다
     const previous = this.progress.bestDistance;
     const bonus = this.settleShot(result);
@@ -2729,14 +2751,19 @@ export class Game {
     this.flow.finishRun(ending);
     r.scale = 1;
     this.effects.quiet = false;
-    if (ending) { this.beginFinale(true, r); return; }
+    if (ending) { this.beginFinale(r); return; }
     this.resultKind = 'run';
     if (siege) { this.beginSiege(r); return; }
-    if (reveal) { this.beginFinale(false, r); return; }
-    if (result.sealBlocked && !defeatedBefore) {
-      const n = openBeasts(this.progress, this.data).length;
-      this.hud.toast(n < 4 ? tr('Shielded!  ·  Guardians {0}/4', n) : guardiansResting(this.progress) ? 'Your guardians are still resting at home!' : 'Use a 4-hero team attack!', 4);
-    } else if (bonus.newBest) {
+    const report = (): void => this.reportRun(r, result, bonus, regions, previous);
+    if (!rebuff) { report(); return; }
+    this.beginRebuff(r, reveal, !!result.sealBlocked);
+    // 봉인에 막힌 판은 장면이 곧 결과다. 그 앞에서 힘이 다한 판은 새 기록과 번 골드를 이어서 알린다
+    if (!result.sealBlocked) this.afterCut = { report, best: bonus.newBest };
+  }
+
+  /** 새 기록 창이나 판 보고를 띄우고 마당으로 돌아간다. */
+  private reportRun(r: RunState, result: ReturnType<RunSim['result']>, bonus: ReturnType<Game['settleShot']>, regions: ReturnType<typeof newRegions>, previous: number): void {
+    if (bonus.newBest) {
       // 새 기록은 창으로 보여 주고, 누른 뒤에야 화면이 까매지며 잠드는 화면으로 넘어간다
       this.audio.play('best', .56);
       this.coins.drop(bonus.bestBonus, this.uiRoot.clientWidth / 2, this.uiRoot.clientHeight * 0.35, 8);
@@ -2756,7 +2783,7 @@ export class Game {
   /** 이번 판이 끝나면 새 최고 기록인가(그러면 창을 먼저 띄우므로 화면을 미리 까맣게 덮지 않는다). */
   private bestAhead(r: RunState): boolean {
     const res = r.sim.result();
-    // 결계에 막힌 판은 창 없이 알림만 띄운다
+    // 결계에 막힌 판은 막힌 장면이 결과를 대신한다
     if (res.sealBlocked && !this.progress.demonLordDefeated) return false;
     return !res.peaceful && Math.min(res.distance, this.data.balance.roadLength) > this.progress.bestDistance;
   }
@@ -3655,31 +3682,55 @@ export class Game {
     this.sounds.frame(0, 0, true);
   }
 
-  /** 첫 결계 접촉과 처치는 판 결과를 저장한 다음 별도 장면으로 이어진다. */
-  private beginFinale(won: boolean, r: RunState): void {
-    if (won) { this.dropStowed(); this.endingT = 0; }
+  /** 공격이 마왕성의 결계에 막혔다. first: 봉인에 처음 막힌 판, sealed: 봉인까지 닿았는가 */
+  private beginRebuff(r: RunState, first: boolean, sealed: boolean): void {
+    const awake = openBeasts(this.progress, this.data), n = awake.length, cls: ShotClass = r.sim.union ? 'union' : r.stats.main;
+    const words: readonly [string, string?] = !sealed ? [tr('The barrier holds!')]
+      : first ? n === 4 ? [tr('The seal is cracking!'), tr('Hit the castle with all four heroes together.')] : [tr('The Demon Lord is shielded!'), tr('Max each hero’s final skill to wake the guardians  ·  {0}/4', n)]
+      : [n < 4 ? tr('Shielded!  ·  Guardians {0}/4', n) : tr(guardiansResting(this.progress) ? 'Your guardians are still resting at home!' : 'Use a 4-hero team attack!')];
+    const spirit = cls !== 'union' && !!r.stats.union.spirits?.includes(cls), zeal = this.effects.zeal(cls);
     this.clearForCut();
-    this.finale = new Finale(won, this.stage, this.world, this.party, this.data, this.audio, this.uiRoot,
-      this.effects.lastShot(r.sim.union ? 'union' : r.stats.main), openBeasts(this.progress, this.data), this.opts.touch || this.usingTouch, this.options.shake, this.lordScene);
-    if (won) this.lordScene = undefined;
+    this.effects.sync([]);
+    this.effects.update(4);   // 날리던 불똥과 조각이 멈춘 채 남지 않게 다 흘려보낸다
+    this.finale = new Rebuff(this.stage, this.world, this.data.zones.demonLordAt, this.data.zones.barrierAt, this.audio, this.uiRoot, this.effects.lastShot(cls),
+      { cls, union: r.sim.union?.id, spirit, zeal, awake, first, words }, this.opts.touch || this.usingTouch, this.options.shake);
+  }
+
+  /** 마왕을 쓰러뜨린 판은 결과를 저장한 다음 엔딩으로 이어진다. */
+  private beginFinale(r: RunState): void {
+    this.dropStowed(); this.endingT = 0;
+    this.clearForCut();
+    this.finale = new Finale(this.stage, this.world, this.party, this.data, this.audio, this.uiRoot,
+      this.effects.lastShot(r.sim.union ? 'union' : r.stats.main), this.opts.touch || this.usingTouch, this.options.shake, this.lordScene);
+    this.lordScene = undefined;
   }
 
   private finaleFrame(dt: number): void {
     const cut = this.finale!;
     if (this.resultPanel.isOpen) return;
+    // 새 기록 창을 닫으면 까매지는 동안 성 앞 장면을 그대로 둔다
+    if (cut instanceof Rebuff && this.bestLeave > 0) { this.blackout.update(dt); this.blackoutLayer.update(this.blackout); return; }
     cut.update(dt);
     if (cut.won) this.endingT = cut.time;
+    if (cut instanceof Rebuff) {
+      if (cut.time >= cut.seconds - FADE_OUT && !this.afterCut?.best) this.blackout.close();
+      this.blackout.update(dt); this.blackoutLayer.update(this.blackout);
+    }
     if (!cut.done) return;
     if (cut.won) {
       this.resultPanel.showEnding({ runs: this.progress.runs, playSeconds: this.playTime, touch: this.opts.touch || this.usingTouch },
         () => { this.pendingEndingClose = true; });
     } else {
-      cut.dispose();
-      this.finale = null;
+      const next = this.afterCut;
+      this.afterCut = null;
       this.input.resume();
-      this.leaveResult();
+      if (next?.best) { next.report(); return; }
+      this.dropCut();
+      if (next) next.report(); else this.leaveResult();
     }
   }
+
+  private dropCut(): void { this.finale?.dispose(); this.finale = null; }
 
   /** [계속하기]: 마당으로(마왕성은 무너진 채로 남는다). 이후로는 엔딩 없이 계속 플레이한다. */
   private leaveEnding(): void {

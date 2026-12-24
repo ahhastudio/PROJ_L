@@ -74,7 +74,7 @@ export async function makeStage(canvas: HTMLCanvasElement) {
         if (!lord) {
           const shot = MAKERS.union();
           setUnionArms(shot,CLASS_ORDER);
-          lord = new LordScene(CLASS_ORDER,shot,true);
+          lord = new LordScene(shot);
         }
         lord.at(ENDING.hall+seconds,cam);
         frameScene(cam,sample(board.tracks[track('ending',tall,'camera')],at));
