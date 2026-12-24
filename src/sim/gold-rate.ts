@@ -3,9 +3,9 @@ import { CLASS_ORDER, type Attacker, type ClassId } from './types';
 /** 최근 WINDOW초 동안 영웅마다 번 골드를 1초 칸으로 모아 초당 평균을 낸다. 저장하지 않는다. */
 export const GOLD_RATE_WINDOW = 30;
 
-/** 골드를 버는 식구: 네 영웅과 고양이 */
-export type Earner = ClassId | 'cat';
-const EARNERS: readonly Earner[] = [...CLASS_ORDER, 'cat'];
+/** 골드를 버는 식구: 네 영웅과 고양이, 광부 */
+export type Earner = ClassId | 'cat' | 'miner';
+const EARNERS: readonly Earner[] = [...CLASS_ORDER, 'cat', 'miner'];
 
 export class GoldRate {
   private readonly bins = new Float64Array(EARNERS.length * GOLD_RATE_WINDOW);
@@ -24,7 +24,7 @@ export class GoldRate {
   }
 
   /** 쓰러뜨린 영웅에게 골드를 적는다. 합동기는 함께한 영웅들이 나눈다. */
-  add(by: Attacker | 'defense' | 'cat', gold: number, members?: readonly ClassId[]): void {
+  add(by: Attacker | 'defense' | 'cat' | 'miner', gold: number, members?: readonly ClassId[]): void {
     if (by === 'defense' || !(gold > 0)) return;
     const who = by === 'union' ? (members?.length ? members : []) : [by];
     for (const c of who) {

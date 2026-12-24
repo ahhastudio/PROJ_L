@@ -33,12 +33,11 @@ function shoot(id: WonderId, power: number, p: Progress = newProgress()) {
 }
 
 describe('볼거리는 쏠 수 있는 목표', () => {
-  it.each(['dwarf'] as const)('%s: 부수면 fallen, 엉뚱한 쪽이면 없음', (id) => {
-    expect(shoot(id, 1e12).wonders?.[id]).toBe('fallen');
+  it.each(['bones'] as const)('%s: 겨누면 hit, 엉뚱한 쪽이면 없음', (id) => {
+    expect(shoot(id, 1e12).wonders?.[id]).toBe('hit');
     const w = at(id);
     expect(corridorMonsters(3, 0, 0, Math.atan2(w.x, w.y) + 0.5, data, newProgress()).some((m) => m.key === `wonder:${id}`)).toBe(false);
   });
-  it('힘이 모자라면 hit', () => { expect(shoot('dwarf', 10).wonders?.dwarf).toBe('hit'); });
   it('거인의 뼈는 아무리 세게 쏴도 부서지지 않고, 공격은 거기서 멈춘다', () => {
     for (const power of [10, 4e5, 1e12]) {
       const r = shoot('bones', power);
@@ -79,23 +78,6 @@ describe('랜드마크 달성과 습격 명령', () => {
     applyRunResult(p, hit, data);
     expect(p.foePending).toBe('allKnights');
     expect(landmarkAchievements(p)).toEqual(['ACH_ROYAL_RETALIATION', 'ACH_CASTLE_FALL']);
-  });
-});
-
-describe('드워프 굴', () => {
-  it('못 부숴도 깎은 만큼 보석이 나오고 판의 골드에 들어간다', () => {
-    const r = shoot('dwarf', 6000);
-    const gems = r.gems.reduce((a, b) => a + b, 0);
-    expect(r.wonders?.dwarf).toBe('hit');
-    expect(gems).toBeGreaterThan(0);
-    expect(r.gold).toBeGreaterThanOrEqual(gems);
-    expect(shoot('dwarf', 12000).gems.reduce((a, b) => a + b, 0)).toBeGreaterThan(gems);
-  });
-  it('부수면 큰돈, 한 번뿐', () => {
-    expect(shoot('dwarf', 1e12).gold).toBeGreaterThan(shoot('dwarf', 6000).gold * 5);
-    const p = newProgress();
-    applyRunResult(p, result('dwarf', 'fallen'), data);
-    expect(p.wondersDone).toEqual(['dwarf']);
   });
 });
 
