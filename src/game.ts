@@ -58,7 +58,7 @@ import { formationCenter } from './formation';
 import { mapClickAction } from './ui/map-aim';
 import { Population, type WorldPoint } from './sim/population';
 import { ARRIVAL_RANGE, YardVisitors } from './sim/yard-visitors';
-import { WONDER_PREFIX, corridorMonsters, normBearing, toLocal, toWorld } from './sim/field';
+import { WONDER_PREFIX, corridorMonsters, normBearing, toWorld } from './sim/field';
 import { TrailReveal } from './trail-reveal';
 import { timeScale } from './sim/pacing';
 import { REGIONS, playerLevel, regionName } from './sim/regions';
@@ -419,6 +419,8 @@ export class Game {
   private readonly catDash: CatDashView;
   /** 다음 발사는 고양이가 달린다 */
   private catPicked = false;
+  /** 고양이가 걷는 쪽(오른쪽, 앞. -1..1) */
+  private readonly catMove = { x: 0, y: 0 };
   private catTold = false;
   /** 거인의 고양이가 방금 깨어났다. 마당에 돌아오면 대검을 물고 온다 */
   private catGift = false;
@@ -1014,7 +1016,7 @@ export class Game {
     this.giantCatFrame(dt);
     if (mode !== 'raid') { this.takings.tick(dt, this.progress); this.mineGold(dt); }
     // 달리는 동안 몸은 catDash가 움직인다
-    if (!this.run?.sim.cat && this.yardCat.update(this.progress, this.flow.mode === 'yard' && !this.giantCat.giving && !this.catGift, dt, this.viewBearing, this.x, this.y, this.catReady ? this.flow.charging ? Math.max(.001, this.charge) : 0 : undefined) && welcomeCat(this.progress)) {
+    if (!this.run?.sim.cat && this.yardCat.update(this.progress, this.flow.mode === 'yard' && !this.giantCat.giving && !this.catGift, dt, this.viewBearing, this.x, this.y, this.catReady ? this.flow.charging ? Math.max(.001, this.charge) : 0 : undefined, this.catMove) && welcomeCat(this.progress)) {
       this.save();
       this.audio.play('tap', .45);
       this.hud.toast(tr('A cat moved in! Visit your front door to see cat styles.'), 5);
@@ -1131,7 +1133,7 @@ export class Game {
     const holding = yardViewHeld(mode, this.beat.holdsYard);
     const groupShot = holding && this.party.chargers.length > 1;
     this.world.setStaging(holding && this.cinema.onStage);
-    this.world.setYardTargets(holding ? this.party.chestPoints(groupShot ? 0.5 : this.data.balance.camera.frame.chestHeight, this.chestPts) : NO_POINTS, groupShot);
+    this.world.setYardTargets(holding && !this.onCat ? this.party.chestPoints(groupShot ? 0.5 : this.data.balance.camera.frame.chestHeight, this.chestPts) : NO_POINTS, groupShot);
     this.world.raiseFence(mode === 'raid', dt);
     // 하늘로 오르면 지역의 안개를 벗어나 맑은 하늘이 열린다
     const loft = (mode === 'run' || mode === 'result') && this.run?.launch.sky ? Math.min(1, Math.max(0, (this.run.leadH - 60) / 260)) : 0;
@@ -1214,7 +1216,7 @@ export class Game {
       return;
     }
     this.input.resume();
-    this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
+    this.yardView();
     this.rig.snap();
   }
 
@@ -1248,7 +1250,7 @@ export class Game {
 
   private turnToward(x: number, y: number): void {
     this.pitch = 0;
-    this.aim = this.viewBearing = normBearing(Math.atan2(x - this.x, y - this.y));
+    this.aim = this.viewBearing = normBearing(Math.atan2(x - this.stand.wx, y - this.stand.wy));
   }
 
   private trackMonster(): void {
@@ -1265,7 +1267,7 @@ export class Game {
     const current = this.visitors.guests.find(g => g.monster.worldId === target.id)?.monster
       ?? this.population.position(target.id);
     this.pitch = 0;
-    this.aim = this.viewBearing = normBearing(Math.atan2(current.wx - this.x, current.wy - this.y));
+    this.aim = this.viewBearing = normBearing(Math.atan2(current.wx - this.stand.wx, current.wy - this.stand.wy));
   }
 
   /** 마당 옆 광부가 쉬지 않고 금을 캔다. 습격 동안에는 숨어 있다. */
@@ -1320,7 +1322,7 @@ export class Game {
     this.boxFrame(dt);
     // 날아오는 버프 상자를 겨누고 쏘면 총처럼 바로 맞는다. 그 한 발은 날아가지 않고, 고른 합동기 동료와 쿨타임도 그대로다.
     // 성직자는 쏘는 기술이 없으므로 땅의 상자도 겨누기만 하면 열린다.
-    if (shot && !shot.auto && this.boxByAim()) {
+    if (shot && !shot.auto && !this.catReady && this.boxByAim()) {
       this.openBox(true);
       shot = null;
     }
@@ -1361,7 +1363,7 @@ export class Game {
     this.party.setPose(this.x, this.y, this.viewBearing);
     // 화면 효과가 비워 둘 파티 자리: 카메라가 지난 프레임에 실제로 쓴 구도(확대·마당 둘레에 따라 옮겨 간다)
     this.spectacle.setHeroAnchor(this.rig.frameResult.anchorX, this.rig.frameResult.anchorY);
-    this.rig.setYard(this.x, this.y, this.viewBearing, this.zoom, this.pitch);
+    this.yardView(this.viewBearing, this.zoom);
     this.spectacle.yard(dt, cat ? 0 : this.charge, !cat && this.flow.charging);
   }
 
@@ -1389,7 +1391,18 @@ export class Game {
   }
 
   /** 다음에 달릴 식구로 고양이를 골랐다 */
-  private get catReady(): boolean { return this.catPicked && !!this.progress.cat && this.flow.mode === 'yard'; }
+  private get catReady(): boolean { return this.onCat && this.flow.mode === 'yard'; }
+  /** 플레이어가 고양이 자리에 가 있다(영웅을 바꿀 때처럼 카메라와 조준이 옮겨 간다) */
+  private get onCat(): boolean { return this.catPicked && !!this.progress.cat && !!this.yardCat.body; }
+  /** 지금 조종하는 식구가 선 자리 */
+  private get stand(): { wx: number; wy: number } { return this.onCat ? this.yardCat.spot : { wx: this.x, wy: this.y }; }
+
+  /** 마당 카메라: 조종하는 영웅이나 고양이의 뒤 */
+  private yardView(bearing = this.aim, zoom = 0): void {
+    if (!this.onCat) { this.rig.setYard(this.x, this.y, bearing, zoom, this.pitch); return; }
+    const { wx, wy } = this.yardCat.spot;
+    this.rig.setCat(wx, wy, bearing, this.flow.mode === 'yard' ? chargeZoom(this.charge) : 0, this.pitch);
+  }
 
   /** 고양이 칸(숫자키 5·초상화): 고르거나 물린다. 합동기 동료는 돌려보낸다. */
   private pickCat(): void {
@@ -1590,10 +1603,14 @@ export class Game {
     const b = this.data.balance;
     this.aim = normBearing(this.aim + s.turn);
     const moving = (s.moveX !== 0 || s.moveY !== 0) && !this.flow.charging;
+    // 고양이를 골랐으면 영웅 대신 고양이가 걷는다(yard-cat.ts)
+    const cat = this.catReady;
+    this.catMove.x = cat && moving ? s.moveX : 0;
+    this.catMove.y = cat && moving ? s.moveY : 0;
     // 몸에 무게가 있게: 속도가 조금 늦게 붙고 조금 미끄러지며 선다(차지를 시작하면 바로 선다)
     const k = this.flow.charging ? 1 : 1 - Math.exp(-WALK_RESPONSE * dt);
-    this.stepX += ((moving ? s.moveX : 0) - this.stepX) * k;
-    this.stepY += ((moving ? s.moveY : 0) - this.stepY) * k;
+    this.stepX += ((moving && !cat ? s.moveX : 0) - this.stepX) * k;
+    this.stepY += ((moving && !cat ? s.moveY : 0) - this.stepY) * k;
     if (Math.hypot(this.stepX, this.stepY) > 0.02) {
       const p = walkStep(this.x, this.y, this.aim, this.stepX, this.stepY, b.camera.walkSpeed, dt, b);
       this.x = p.wx;
@@ -1623,7 +1640,8 @@ export class Game {
     const on = aimGuideOn(this.flow.mode, this.flow.charging);
     const color = b.spectacle.colors[this.party.main];
     const pitch = firedPitch(this.pitch, b.camera);
-    this.guide.update(on, this.x, this.y, this.viewBearing, pitch, this.zoom, this.charge, color, dt);
+    const { wx, wy } = this.stand;
+    this.guide.update(on, wx, wy, this.viewBearing, this.onCat ? 0 : pitch, this.zoom, this.charge, color, dt);
   }
 
   /** 마당 복귀: 결계 고리·성역을 되돌리고, 잡은 이벤트 대상은 빼고 보여 준다. */
@@ -1967,10 +1985,10 @@ export class Game {
     this.party.setAsleep(null);
     this.clearCompanionShots();
     this.stats = this.partyStats(p);
-    const from = toLocal(this.yardCat.spot.wx, this.yardCat.spot.wy, this.x, this.y, bearing), hop = chargeRatio < 1;
+    const { wx, wy } = this.yardCat.spot, hop = chargeRatio < 1;
     const launch: Launch = {
-      ox: this.x, oy: this.y, bearing, chargeRatio: Math.min(1, chargeRatio), pitch: 0,
-      dash: { d: from.d, x: from.x, reach: catReach(p, chargeRatio, this.data), hop: hop || undefined },
+      ox: wx, oy: wy, bearing, chargeRatio: Math.min(1, chargeRatio), pitch: 0,
+      dash: { d: 0, x: 0, reach: catReach(p, chargeRatio, this.data), hop: hop || undefined },
     };
     const sim = this.worldRun(launch, this.stats, [], p.landmarksDone);
     sim.onMore = ms => this.view.extendRun(ms);
@@ -1992,7 +2010,6 @@ export class Game {
     this.stowGate.reset();
     this.input.setTouchButtons({ fire: false, tree: false });
     this.catDash.begin(this.yardCat.body);
-    const { wx, wy } = this.yardCat.spot;
     this.run = {
       sim, launch, gate: 0, stats: this.stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
       leadWx: wx, leadWy: wy, leadH: this.data.balance.shot.launchHeight, landmarks: [], wonders: [],
@@ -2031,7 +2048,7 @@ export class Game {
     if (r.linger >= rest) this.endRun();
   }
 
-  /** 고양이의 몸과 그 뒤를 쫓는 카메라. 폴짝 뛸 때는 마당에서 본다. */
+  /** 고양이의 몸과 그 뒤를 쫓는 카메라. 폴짝 뛸 때는 떠난 자리에서 본다. */
   private catFrame(r: RunState, dt: number): void {
     const cat = r.sim.cat!, { ox, oy, bearing } = r.launch;
     // 규칙 간격 사이를 이어 그려 빠르게 달려도 떨리지 않는다
@@ -2039,7 +2056,7 @@ export class Game {
     r.leadWx = at.wx; r.leadWy = at.wy;
     r.speed = cat.done ? r.speed : (cat.d - cat.was) / this.stepper.step;
     this.catDash.update(dt, cat, at.wx, at.wy, bearing);
-    if (cat.hop || cat.t < CAT_LEAVES) this.rig.setYard(ox, oy, bearing, 0, this.pitch);
+    if (cat.hop || cat.t < CAT_LEAVES) this.yardView(bearing);
     else this.rig.follow(at.wx, at.wy, bearing + this.steer * STEER_CAMERA, dt, r.leadH, CAT_VIEW, false, CAT_SPAN);
   }
 
@@ -2994,7 +3011,7 @@ export class Game {
       this.startRaid();
       return;
     }
-    this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
+    this.yardView();
     this.rig.snap();
   }
 
@@ -3031,7 +3048,7 @@ export class Game {
     this.view.followShots([]);
     this.cutTap = false;
     this.enterYardField();
-    this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
+    this.yardView();
     this.rig.snap();
   }
 
@@ -3912,7 +3929,7 @@ export class Game {
     this.run = null;
     this.beat.cancel();
     this.enterYardField();
-    this.rig.setYard(this.x, this.y, this.aim, 0, this.pitch);
+    this.yardView();
     this.rig.snap();
   }
 
