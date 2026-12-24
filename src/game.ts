@@ -677,7 +677,7 @@ export class Game {
     this.guide = new AimGuide(this.stage, b.shot);
     this.effects.life = (p) => shotLife(p, this.run?.stats ?? this.stats);
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
-    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: [...this.data.zones.gatekeepers, this.data.zones.barrierAt], sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap(), onAutoFire: () => this.toggleAutoFire(), onCodex: () => this.toggleCodex(), onGuardians: () => this.toggleGuardians() });
+    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: this.data.zones.gatekeepers, sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap(), onAutoFire: () => this.toggleAutoFire(), onCodex: () => this.toggleCodex(), onGuardians: () => this.toggleGuardians() });
     this.worldMap = new WorldMap(uiRoot, this.data);
     this.worldMap.onDismiss = () => this.closeMap();
     this.codex = new Codex(uiRoot, this.data);
@@ -1162,8 +1162,8 @@ export class Game {
     }
     this.effects.update(this.fxDt);
     if (this.run?.gate && !this.run.sim.finished) {
-      const { demonLordAt, barrierAt, humanCastleAt } = this.data.zones, { gate } = this.run;
-      this.effects.approachGate(gate > 0 ? demonLordAt : humanCastleAt, barrierAt, gate);
+      const { demonLordAt, humanCastleAt } = this.data.zones, { gate } = this.run;
+      this.effects.approachGate(gate > 0 ? demonLordAt : humanCastleAt, gate);
     }
     const flying = this.flow.mode === 'run' && this.run?.launch.chargeRatio === 1 && this.beat.phase === 'follow' && !this.run?.sim.finished;
     this.sounds.frame(this.flow.mode === 'yard' ? this.charge : 0, flying ? this.run?.speed ?? 0 : 0, this.effects.quiet);

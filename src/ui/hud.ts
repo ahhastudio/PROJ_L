@@ -172,7 +172,7 @@ export interface HudView {
 /** 바뀌지 않는 설정: 거리 바의 길이와 결계 눈금 자리. */
 export interface HudConfig {
   maxDistance: number;          // balance.roadLength
-  wards: number[];              // zones.gatekeepers + barrierAt
+  wards: number[];              // zones.gatekeepers
   sectors: readonly SectorDef[];     // 네 땅(미니맵)
   onTree?: () => void;               // 스킬 아이콘을 눌렀다
   onMap?: () => void;                // 미니맵이나 지도 단추를 눌렀다
@@ -196,7 +196,7 @@ export const ICON = {
   house: '<svg viewBox="0 0 24 24"><path d="M12 3 2 12h3v9h5v-6h4v6h5v-9h3z"/></svg>',
   castle: '<svg viewBox="0 0 24 24"><path d="M2 22V10h3V7h2v3h2V3h6v7h2V7h2v3h3v12h-7v-5a2 2 0 0 0-4 0v5z"/></svg>',
   miniboss: '<svg viewBox="0 0 24 24"><path d="M3 2l4 6a7 7 0 0 1 10 0l4-6-1 9a8 8 0 0 1-16 0zM9 12a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>',
-  portal: '<svg viewBox="0 0 24 24"><path d="M12 0L23 12 12 24 1 12ZM12 5L6 12 12 19 18 12ZM12 8L15 12 12 16 9 12Z"/></svg>',
+  portal: '<svg viewBox="0 0 24 24"><path d="M4.6 6L2.5 0 9.4 3.4ZM19.4 6L21.5 0 14.6 3.4ZM2 13.4A10 10 0 1 0 22 13.4A10 10 0 1 0 2 13.4ZM6 13.8A7.4 7.4 0 1 0 20.8 13.8A7.4 7.4 0 1 0 6 13.8ZM6.6 13.4A5 5 0 1 0 16.6 13.4A5 5 0 1 0 6.6 13.4ZM10.2 13.8A2.6 2.6 0 1 0 15.4 13.8A2.6 2.6 0 1 0 10.2 13.8Z" fill-rule="evenodd"/></svg>',
   chest: '<svg viewBox="0 0 24 24"><path d="M5 4h14l2 5H3zM3 10h18v10H3zm8 2v4h2v-4z"/></svg>',
   auto: '<svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 1 7.4 5H22l-3.5 4.5L15 9h2.2A5.5 5.5 0 0 0 6.6 10.5L4.2 9.6A8 8 0 0 1 12 4zm-7.5 6.5L8 15H5.8a5.5 5.5 0 0 0 10.6 1.5l2.4.9A8 8 0 0 1 4.6 15H2z"/></svg>',
   map: '<svg viewBox="0 0 24 24"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zm6 0v13l6 2V7z"/></svg>',

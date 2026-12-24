@@ -191,8 +191,8 @@ describe('corridorMonsters', () => {
     }
   });
 
-  it('includes the five ward rings as road blockers', () => {
-    const ms = corridorMonsters(7, 0, 0, 2.2, data, progress);
+  it('includes the ward rings and the demon castle barrier as road blockers', () => {
+    const ms = corridorMonsters(7, 0, 0, 0, data, progress);
     const wards = ms.filter((m) => m.key.startsWith('ward:'));
     const radii = [...data.zones.gatekeepers, data.zones.barrierAt];
     expect(wards.map((m) => m.key)).toEqual(radii.map((r) => `ward:${r}`));
@@ -203,6 +203,12 @@ describe('corridorMonsters', () => {
       expect(m.d).toBeCloseTo(radii[i], 9);
       expect(Math.hypot(m.wx, m.wy)).toBeCloseTo(radii[i], 6);
       expect(m.maxHp).toBeCloseTo(monsterHp(m.type, radii[i], data), 6);
+    }
+  });
+
+  it('has open sea instead of a barrier away from the demon castle', () => {
+    for (const bearing of [.2, 1, 2.2, 5]) {
+      expect(corridorMonsters(7, 0, 0, bearing, data, progress).some(m => m.type === 'barrier')).toBe(false);
     }
   });
 

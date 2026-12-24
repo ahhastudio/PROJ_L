@@ -787,11 +787,11 @@ export class Effects {
   }
 
   /** 실제 비행 속도는 유지하고, 마지막 구간에서만 성 앞 구도로 이동한다. dir: 북쪽 마왕성 1, 남쪽 인간 성 -1 */
-  approachGate(target: number, barrier: number, dir: 1 | -1 = 1): void {
+  approachGate(target: number, dir: 1 | -1 = 1): void {
     for (const v of this.visuals.values()) if (v.cls === 'union' && !v.body) {
       const tip = frameGateApproach(this.stage, v, target, dir);
-      // 마왕성을 둘러싼 고리는 부딪히기 직전에, 엔딩의 큰 결계에 자리를 내준다
-      if (dir > 0) this.world?.fadeWard(barrier, 1 - THREE.MathUtils.smoothstep(tip - WARD_FACE, 0, 260));
+      // 마왕성을 덮은 막은 부딪히기 직전에, 엔딩의 큰 결계에 자리를 내준다
+      if (dir > 0) this.world?.fadeDemonVeil(1 - THREE.MathUtils.smoothstep(tip - WARD_FACE, 0, 260));
     }
   }
 

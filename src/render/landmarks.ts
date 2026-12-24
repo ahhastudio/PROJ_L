@@ -1,11 +1,12 @@
 import { DETAILED } from './art-direction';
 import { pennant } from './heraldry';
-// 이벤트 대상 자리 표식: 중간보스 소굴(바위 무더기·동굴 입구)과 깃발, 하늘로 솟는 빛기둥. 보물상자는 빛기둥만 세우고 모습은 relic-shrines.ts가 그린다.
+// 이벤트 대상 자리 표식: 중간보스 소굴(바위 무더기·동굴 입구)과 깃발, 하늘로 솟는 빛기둥. 보물상자는 빛기둥만 세우고 모습은 relic-shrines.ts가 그린다. 균열문 위의 빛줄기와 소용돌이는 rift-gate.ts.
 // 대상 자체(배우)는 MonsterView 몫이고, 여기서는 남은 대상의 자리만 알린다. 마당에서 확대하면 빛기둥이 보인다.
 import * as THREE from 'three';
 import type { GameData, LandmarkDef } from '../sim/types';
 import { box, cone, cyl, merge, part } from './models';
 import { smoothstep } from './palettes';
+import { riftSky } from './rift-gate';
 import type { Stage } from './scene';
 import { addOutline, toonMaterial } from './toon';
 
@@ -13,9 +14,8 @@ const PILLAR_HEIGHT = 260;
 const PILLAR_RADIUS = 3;
 /** 꿈방울을 덮어 물들이지 않도록, 상자의 빛기둥은 이 높이부터 서서히 나타난다 */
 const CHEST_CLEAR = [9, 26] as const;
-const COLORS: Record<LandmarkDef['kind'], { flag?: number; beam: number }> = {
+const COLORS: Record<Exclude<LandmarkDef['kind'], 'portal'>, { flag?: number; beam: number }> = {
   miniboss: { flag: 0xc0392b, beam: 0xff5a3a },
-  portal: { flag: 0x6d32c3, beam: 0xaf62ff },
   chest: { beam: 0xffd84a },
 };
 
@@ -60,20 +60,26 @@ function pillar(color: number, clear?: readonly [number, number]): THREE.Mesh {
 
 export class LandmarkMarkers {
   private readonly markers = new Map<string, THREE.Group>();
+  private readonly clock = { value: 0 };
 
   constructor(stage: Stage, data: GameData) {
     for (const l of data.landmarks) {
       if (l.hidden) continue;   // 숨은 상자는 자리 표식(깃발·빛기둥)이 없다
       const g = new THREE.Group();
-      const { flag, beam } = COLORS[l.kind];
-      if (l.kind === 'miniboss') g.add(den(flag));
-      g.add(pillar(beam, l.kind === 'chest' ? CHEST_CLEAR : undefined));
+      if (l.kind === 'portal') g.add(riftSky(this.clock));
+      else {
+        const { flag, beam } = COLORS[l.kind];
+        if (l.kind === 'miniboss') g.add(den(flag));
+        g.add(pillar(beam, l.kind === 'chest' ? CHEST_CLEAR : undefined));
+      }
       const b = (l.bearingDeg * Math.PI) / 180;
       stage.place(g, l.r * Math.sin(b), l.r * Math.cos(b), 0, b);   // 앞(-z)이 바깥, 입구(+z)가 집 쪽
       stage.origin.add(g);
       this.markers.set(l.id, g);
     }
   }
+
+  update(t: number): void { this.clock.value = t; }
 
   setDone(done: string[]): void {
     for (const [id, g] of this.markers) g.visible = !done.includes(id);

@@ -1,4 +1,4 @@
-// 결계 고리(구간 경계마다 집을 둘러싼 반투명 벽, 마왕령 결계는 더 짙다)와 성역 원.
+// 결계 고리(구간 경계마다 집을 둘러싼 반투명 벽)와 성역 원. 마왕성의 결계는 성을 감싼 둥근 막이다(world.ts).
 // 가까이서는 육각 무늬가 흐르는 벽, 멀리서는 지평선 위 얇은 빛띠로 보인다.
 // 맞은 자리 연출: 방위 하나 둘레만 뚫리거나(setBroken) 번쩍인다(flash).
 import * as THREE from 'three';
@@ -11,7 +11,6 @@ const GAP_HALF = 40;               // 뚫린 자리 반폭(m)
 const FLASH_HALF = 70;             // 번쩍이는 자리 반폭(m)
 const FLASH_SECONDS = 0.3;
 const WARD_HEIGHT = 10;            // 구간 경계 고리 높이(m)
-const BARRIER_HEIGHT = 64;         // 마왕령 결계 높이(m)
 
 interface Ring {
   radius: number;
@@ -69,11 +68,8 @@ export class Wards {
     const z = data.zones;
     this.calm = calmSector(data);
     // 구간 경계 고리는 낮은 벽(10m)에 옅은 무늬: 마당에서 확대해도 마왕성 쪽 시야를 덮지 않는다.
-    // 마왕령 결계는 더 높고 짙지만, 성(첨탑 약 260m)의 실루엣이 그 위로 드러나도록 성 높이의 1/4 정도로.
     const light = hexTexture('rgba(10,22,30,1)', 'rgba(40,85,115,1)');
-    const dark = hexTexture('rgba(16,0,14,1)', 'rgba(200,90,190,1)');
     z.gatekeepers.forEach((R) => this.addRing(stage, R, WARD_HEIGHT, light, 0.22));
-    this.addRing(stage, z.barrierAt, BARRIER_HEIGHT, dark, 0.31);
     this.sanctuary = this.buildSanctuary(stage);
   }
 
@@ -85,12 +81,6 @@ export class Wards {
       r.mat.opacity = r.baseOpacity + Math.sin(t * 2.2 + r.radius) * 0.06;
     }
     (this.sanctuary.material as THREE.MeshBasicMaterial).opacity = 0.75 + Math.sin(t * 4) * 0.12;
-  }
-
-  /** 이번 프레임에만 적용한다. 다음 update에서 원래 밝기로 돌아간다. */
-  fadeRing(distance: number, fade: number): void {
-    const ring = this.ring(distance);
-    if (ring) ring.mat.opacity *= 1 - fade;
   }
 
   /** distance 고리의 bearing 둘레를 뚫는다. 같은 자리는 한 번만 센다. */

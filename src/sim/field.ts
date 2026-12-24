@@ -239,6 +239,8 @@ export function corridorMonsters(
     if (disc < 0) continue;
     const t = -pu + Math.sqrt(disc);
     if (!(t > 0 && t <= L)) continue;
+    // 마지막 결계는 마왕성만 덮는다. 다른 쪽 끝은 바다다
+    if (type === 'barrier' && (oy + t * uy < 0 || Math.abs(ox + t * ux) > BARRIER_HALF)) continue;
     // 인간 왕국 쪽에는 결계가 없다
     if (peacefulAt(Math.atan2(ox + t * ux, oy + t * uy), data)) continue;
     const m = makeMonster(`ward:${R}`, type, ox + t * ux, oy + t * uy,
@@ -274,6 +276,8 @@ export function corridorMonsters(
   return out;
 }
 
+/** 마왕성을 덮은 결계의 반폭(m) */
+const BARRIER_HALF = 240;
 const SPECIAL_TYPES = new Set(['demonLord', 'gatekeeper', 'barrier', 'humanCastle']);
 /** 보스·결계·랜드마크 등 일반 무리와 구분하는 대상. */
 export function isSpecial(m: Monster | undefined): boolean {

@@ -17,7 +17,7 @@ export function mountHudDemo(uiRoot: HTMLElement, opts: { touch?: boolean; phase
   uiRoot.parentElement?.insertBefore(bg, uiRoot);
 
   const { balance, zones, landmarks } = GAME_DATA;
-  const hud = new Hud(uiRoot, { maxDistance: balance.roadLength, wards: [...zones.gatekeepers, zones.barrierAt], sectors: GAME_DATA.sectors });
+  const hud = new Hud(uiRoot, { maxDistance: balance.roadLength, wards: zones.gatekeepers, sectors: GAME_DATA.sectors });
   const done = new Set(['yawning_knight', 'party_fund_safe']);
   const best = 4210;
   const view: HudView = {

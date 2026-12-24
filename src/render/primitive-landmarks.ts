@@ -1,6 +1,7 @@
-// 이벤트 대상의 도형 배우: 중간보스(크고 위협적인 뿔 달린 거한)와 보물상자(금테 두른 나무 상자).
+// 이벤트 대상의 도형 배우: 중간보스(크고 위협적인 뿔 달린 거한)와 보물상자(금테 두른 나무 상자). 균열문은 rift-gate.ts.
 // 다른 배우처럼 +z를 바라보게 만든다. 공용 재질·형상·뼈대는 primitive-rigs.ts.
 import * as THREE from 'three';
+import { buildRiftGate } from './rift-gate';
 import { add, ball, box, cone, cyl, eyes, group, humanoid, newRig, shared, type Rig } from './primitive-rigs';
 
 /** 중간보스: 키 약 5m, 구부정한 거한. 휜 뿔, 붉게 빛나는 눈, 엄니, 가시 어깨 갑옷, 가시 박힌 큰 몽둥이. */
@@ -77,27 +78,4 @@ function buildChest(): Rig {
   return rig;
 }
 
-// 보랏빛 균열. 충돌 반경 12m 안에 겹고리와 봉인석을 둔다.
-function buildPortal(): Rig {
-  const rig = newRig('beast');
-  rig.height = 27;
-  rig.hipsY = 0;
-  const ring = group(rig.hips, 0, 12, 0);
-  add(ring, cyl(10.5, 10.5, 1, 32), 0x211235, { rx: Math.PI / 2 }, .16);
-  for (const [r, w, color] of [[10.7, 1.4, 0x382550], [9.4, .35, 0xc052ff], [7.9, .16, 0x8242fc]]) {
-    add(ring, shared('rift-'+r, () => new THREE.TorusGeometry(r, w, 6, 32)), color, { z: 1 }, .09, w < 1);
-  }
-  for (let i = 0; i < 12; i++) {
-    const a = i * Math.PI / 6, mount = group(ring, 10.9 * Math.sin(a), 10.9 * Math.cos(a), 1.8);
-    mount.rotation.z = -a;
-    add(mount, box(4.8, 2.5, 2), 0x6b5086, {}, .15);
-    add(mount, box(1.2, 1.2, .35), 0xf579ff, { z: 1.1, rz: Math.PI / 4 }, .08, true);
-  }
-  const crystal = shared('rift-core', () => new THREE.OctahedronGeometry(1));
-  add(ring, crystal, 0x9e49ec, { z: 1, sx: 3.8, sy: 6.4, sz: 3 }, .14);
-  add(ring, crystal, 0xffc2ff, { z: 3.4, sx: 1.8, sy: 4, sz: 1.8 }, 0, true);
-  add(ring, crystal, 0xff83ee, { y: 12, z: 3, sx: 1.8, sy: 3, sz: 1.8 }, .12);
-  return rig;
-}
-
-export const LANDMARK_BUILDERS: Record<string, () => Rig> = { portal: buildPortal, miniboss: buildMiniboss, chest: buildChest };
+export const LANDMARK_BUILDERS: Record<string, () => Rig> = { portal: buildRiftGate, miniboss: buildMiniboss, chest: buildChest };
