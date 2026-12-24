@@ -29,6 +29,7 @@ import { WARD_FACE } from '../ending-cinema';
 import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE, SQUAD_RATE, TEAM_RATE } from '../beast-phase';
 import { SEED, shotGrowth, zealOf, type ShotGrowth } from '../shot-growth';
 import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, SQUAD_REACH, UNION_SPIRAL_RADIUS, setArrowGlow, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, openWave, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
+import { aside } from './shot-bodies';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
 import type { FlingKind } from '../fling';
@@ -577,6 +578,8 @@ export class Effects {
   ahead = 0;
   /** 카메라가 멀리 물러난 만큼 기술을 키우는 배율. 그리기에만 쓴다. */
   zoom = 1;
+  /** 앞쪽 옆으로 물러나 보는 정도 0..1. 기술의 모양도 그쪽에서 읽히게 바뀐다. */
+  far = 0;
 
   /** 마당의 미리보기는 소품을 부수지 않는다. 추적 중에만 수평 비행 높이를 보정한다. */
   sync(projectiles: Projectile[], mode: 'normal' | 'yard' | 'follow' | 'raid' = 'normal'): void {
@@ -585,6 +588,7 @@ export class Effects {
     this.following = mode === 'follow';
     this.tracking = this.following && !projectiles.some(p => p.union);
     lensClear.value = this.following && !this.tracking ? 1 : 0;
+    aside.value.set(this.following ? this.zoom : 1, this.following ? this.far : 0);
     let focused = false;
     const view = showOnly ? 1 : viewScale(this.flightSpeed);
     const seen = new Set<number>();
@@ -688,6 +692,8 @@ export class Effects {
       const swell = v.fusion?.swell ?? 1;
       if (swell !== 1) { v.group.scale.multiplyScalar(swell); if (p.cls === 'sword') v.group.scale.x *= (1 + .3 * (swell - 1)) / swell; }
       if (this.following && this.zoom > 1) v.group.scale.multiplyScalar(this.zoom);
+      // 비스듬한 앞쪽에서는 반달이 납작해지므로 한 뼘 더 키우고 뿔을 뒤로 길게 뺀다
+      if (this.following && this.far > 0 && p.cls === 'sword') { v.group.scale.x *= 1 + .3 * this.far; v.group.scale.z *= 1 + .75 * this.far; }
       if (v.current) {
         v.current.scale.y = 1;
         v.current.visible = !p.extra && p.d > .45;
@@ -709,7 +715,9 @@ export class Effects {
       const h = flightHeight(p, drawn);
       if (!showOnly && p.visualId === undefined && (p.d !== v.lastD || p.x !== v.lastX)) this.breakSegment(p, v.lastD, v.lastX);
       // 시각 보정만 본체·잔광·바닥광에 공유한다. 조준 탄도와 피격·지형 판정에는 쓰지 않는다.
-      const lift = mode === 'follow' && p.slope === 0 ? flightLift(v, drawn, view) : 0;
+      let lift = mode === 'follow' && p.slope === 0 ? flightLift(v, drawn, view) : 0;
+      // 옆에서 볼 때 화살은 위아래로 서므로, 아래쪽 미늘이 땅에 묻히지 않게 그만큼 띄운다
+      if (this.following && this.far > 0 && p.cls === 'archer') lift = Math.max(lift, 2.3 * v.group.scale.y * v.anim[1].scale.y * this.far - v.height);
       this.trailLift = h - p.h0 + lift;
       let ox = 0, oy = 0, oh = 0;
       const off = this.launchOffsets.get(visualId);

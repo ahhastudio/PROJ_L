@@ -11,6 +11,8 @@ export interface Body {
   pitch: number; arch: number; long: number;
   /** 앞다리와 뒷다리의 각, 무릎을 접은 각, 뻗은 길이, 좌우 발이 어긋난 각, 옆으로 벌린 각 */
   front: number; hind: number; frontFold: number; hindFold: number; reach: number; split: number; splay: number;
+  /** 네 발을 땅에 붙인 정도 0..1. 몸이 어떻게 기울고 흔들려도 발은 제자리를 딛는다 */
+  plant: number;
   /** 엉덩이를 옆으로 민 거리 */
   wag: number;
   /** 머리의 숙임, 돌림, 갸웃 */
@@ -21,7 +23,7 @@ export interface Body {
   ears: number;
 }
 
-const REST: Body = { y: 0, pitch: 0, arch: 0, long: 0, front: 0, hind: 0, frontFold: 0, hindFold: 0, reach: 0, split: 0, splay: 0, wag: 0, nod: 0, turn: 0, cock: 0, tail: .5, whip: .15, ears: 0 };
+const REST: Body = { y: 0, pitch: 0, arch: 0, long: 0, front: 0, hind: 0, frontFold: 0, hindFold: 0, reach: 0, split: 0, splay: 0, plant: 0, wag: 0, nod: 0, turn: 0, cock: 0, tail: .5, whip: .15, ears: 0 };
 const KEYS = Object.keys(REST) as (keyof Body)[];
 
 export function mix(a: Body, b: Body, k: number): Body {
@@ -54,7 +56,7 @@ export function gallop(p: number): Body {
 }
 
 const LEAP: Key[] = [
-  [0, { y: -.42, pitch: -.20, arch: .42, long: -.18, front: -.55, frontFold: .5, hind: -.5, hindFold: 1.0, nod: -.10, tail: .5, ears: .2 }],
+  [0, { y: -.42, pitch: -.20, arch: .42, long: -.18, front: -.55, frontFold: .55, hind: -.5, hindFold: .5, plant: 1, nod: -.10, tail: .5, ears: .2 }],
   [.17, { pitch: -.46, arch: -.30, long: .42, front: -1.35, hind: .95, reach: .42, nod: -.30, tail: -.25, whip: .2, ears: .6 }],
   [.48, { pitch: -.04, arch: -.16, long: .34, front: -1.55, hind: 1.15, reach: .5, splay: .22, nod: -.06, tail: .35, whip: .3, ears: .4 }],
   [.80, { pitch: .36, arch: .22, long: .08, front: -.85, hind: .25, hindFold: .8, reach: .3, splay: .12, nod: .12, tail: .95, whip: .3, ears: .7 }],
@@ -70,7 +72,7 @@ const FLOP: Key[] = [
   [.16, { y: -.46, pitch: .02, long: .30, front: -1.48, hind: 1.45, splay: .55, reach: .1, nod: .20, tail: .5, whip: .5, ears: 1 }],
   [.34, { y: -.34, pitch: -.03, long: .22, front: -1.45, hind: 1.38, splay: .5, reach: .1, nod: -.05, tail: .7, whip: .4, ears: .6 }],
   [.70, { y: -.45, pitch: .03, long: .20, front: -1.48, hind: 1.42, splay: .55, reach: .1, nod: .03, tail: .5, whip: .3, ears: .3 }],
-  [1, { y: -.25, pitch: .16, arch: .32, front: -.7, hind: -.55, hindFold: .9, splay: .1, nod: -.04, tail: .7, whip: .3 }],
+  [1, { y: -.25, pitch: .16, arch: .32, front: -.7, frontFold: .7, hind: -.55, hindFold: .55, plant: 1, splay: .1, nod: -.04, tail: .7, whip: .3 }],
 ];
 /** 놓치고 배로 미끄러졌다가(0..1) 엉덩이부터 일어난다 */
 export const flop = (u: number): Body => track(FLOP, clamp(u, 0, 1));
@@ -78,7 +80,7 @@ export const flop = (u: number): Body => track(FLOP, clamp(u, 0, 1));
 /** 앞은 낮추고 엉덩이는 들고 씰룩인다 */
 export function stalk(t: number, wiggle = 1): Body {
   const w = Math.sin(t * 13) * wiggle;
-  return { ...REST, y: -.30, pitch: .24, arch: -.10, long: .06, front: -1.20, hind: -.30, hindFold: .55, split: .07 * w, wag: .13 * w, nod: -.05, cock: -.03 * w, tail: 1.1, whip: .3, ears: .15 };
+  return { ...REST, y: -.30, pitch: .20, arch: -.10, long: .06, front: -.80, frontFold: .80, hind: -.22, hindFold: .22, plant: 1, wag: .15 * w, nod: -.05, cock: -.03 * w, tail: 1.1, whip: .3, ears: .15 };
 }
 
 /** 덮친 앞발 밑을 이쪽저쪽 들여다본다 */

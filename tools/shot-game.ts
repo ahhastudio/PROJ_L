@@ -1563,6 +1563,23 @@ const gameBonesDoze: Scenario = async (ctx) => {
   }
 };
 
+/** 고양이가 쫓는 화면과 평소 화면에서 직업마다 공격이 어떻게 보이는지 나란히 찍는다. ONLY=sword,archer 로 고른다 */
+const gameCatShots: Scenario = async (ctx) => {
+  const { page } = ctx, { pass, shoot, open, fire } = stepped(ctx, 'catshot');
+  const nodes = await page.evaluate('Object.fromEntries(window.__game.data.nodes.map(n => [n.id, n.maxLevel]))') as Record<string, number>;
+  const only = process.env.ONLY?.split(',');
+  for (const main of ['sword', 'archer', 'mage'] as const) for (const cat of [true, false]) {
+    if (only && !only.includes(main) || !cat && process.env.CAT) continue;
+    await open({ levels: nodes, bestDistance: 9000, autoFireOff: true, ...(cat ? { giantCat: { chases: 0 } } : {}) });
+    await page.evaluate(m => { const g = window.__game!; g.debugMain(m); g.debugPitch(0); }, main);
+    await pass(1, .1);
+    if (cat) { await page.evaluate('window.__game.giantCat.tease()'); await pass(.5); await shoot(`${main}-0wiggle`); }
+    await fire(1);
+    await pass(cat ? 2.2 : 1.6);
+    for (const k of cat ? [1, 2, 3, 4, 5] : [1, 2]) { await pass(.35); await shoot(`${main}-${cat ? 'cat' : 'plain'}${k}`); }
+  }
+};
+
 // 마당 조정: 영웅이 서 있는 곳에서 이어 조종하기, 굵은 화살(짧게·가득), 거인의 고양이의 크기와 추격
 const gameTweaks: Scenario = async (ctx) => {
   const { page } = ctx, { pass, shoot, open, fire } = stepped(ctx, 'tweak');
@@ -2430,6 +2447,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-bees': guard(gameBees),
   'game-tap': guard(gameTap),
   'game-tweaks': guard(gameTweaks),
+  'game-cat-shots': guard(gameCatShots),
   'game-dragon-aim': guard(gameDragonAim),
   'game-bones-doze': guard(gameBonesDoze),
   'game-camp': guard(gameCamp),
