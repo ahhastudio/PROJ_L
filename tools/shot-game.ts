@@ -1,6 +1,7 @@
 // 게임 시나리오(tools/shot.ts가 game-* 이름으로 부른다). 실제 게임을 ?debug=1&shot=1로 열고
 // window.__game 디버그 훅과 실제 입력(키보드·마우스·CDP 터치)으로 움직이며 상태를 단언하고 PNG를 남긴다.
 // 느린 headless 렌더링(한 자릿수 fps)에 맞춰 시계 대신 게임 상태를 기다린다.
+import { GAME_DATA } from '../src/sim/data';
 import type { Page } from 'playwright';
 import type { DebugState } from '../src/game';
 
@@ -19,6 +20,8 @@ const WAIT_MS = 180_000;
 const POLL_MS = 2500;
 /** 새 게임(seed 1) 시작 자리 (0, 11.5)에서 고블린 무리(128~190m)가 걸리는 방위. */
 const PACK_BEARING = 324 * DEG;
+/** 영웅이 서는 북문 앞에서 본 볼거리의 방위 */
+const wonderBearing = (id: string): number => { const { x, y } = GAME_DATA.wonders.find(w => w.id === id)!; return Math.atan2(x, y - 11.5); };
 const SAVE_KEY = 'lazyhero.save.v1';
 
 class ScenarioFailed extends Error {}
@@ -1600,7 +1603,7 @@ const gameWonder: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
   const id = process.env.WONDER ?? 'tree', at = Number(process.env.AT ?? 1.1);
-  const [x, y] = ({ tree: [2711, 1503], dwarf: [-2475, 350], dragon: [-6900, 2700], bones: [-4300, 6100] } as Record<string, number[]>)[id];
+  const { x, y } = GAME_DATA.wonders.find(w => w.id === id)!;
   await page.evaluate(([lv]) => {
     const g = window.__game!;
     g.debugGold(1e15);
@@ -1650,7 +1653,7 @@ const gameBees: Scenario = async (ctx) => {
   if (want('through')) {
     const nodes = await page.evaluate('Object.fromEntries(window.__game.data.nodes.map(n => [n.id, n.maxLevel]))') as Record<string, number>;
     await open({ ...base, levels: nodes, autoFireOff: true });
-    await page.evaluate(() => { const g = window.__game!; g.debugMain('archer'); g.debugBearing(Math.atan2(2711, 1503 - 11.5)); g.debugPitch(0); });
+    await page.evaluate(b => { const g = window.__game!; g.debugMain('archer'); g.debugBearing(b); g.debugPitch(0); }, wonderBearing('tree'));
     await pass(1, .1);
     await fire(1);
     for (const at of [2100, 2700, 3080, 3500]) {
@@ -1719,7 +1722,7 @@ const gameBonesDoze: Scenario = async (ctx) => {
   const nodes = await page.evaluate('Object.fromEntries(window.__game.data.nodes.map(n => [n.id, n.maxLevel]))') as Record<string, number>;
   for (const main of ['archer', 'sword'] as const) {
     await open({ levels: nodes, bestDistance: 9000, autoFireOff: true });
-    await page.evaluate(m => { window.__game!.debugMain(m); window.__game!.debugBearing(Math.atan2(-4300, 6100 - 11.5)); window.__game!.debugPitch(0); }, main);
+    await page.evaluate(([m, b]) => { window.__game!.debugMain(m); window.__game!.debugBearing(b); window.__game!.debugPitch(0); }, [main, wonderBearing('bones')] as const);
     await pass(1, .1);
     await fire(1);
     const hit = (): Promise<boolean> => page.evaluate('(() => { const r = window.__game.run; return !r || !!r.dozing && r.sim.finished || r.catT !== undefined; })()');
@@ -1873,7 +1876,7 @@ const gameCamp: Scenario = async (ctx) => {
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 200 });
   await page.evaluate('window.__game.stage.render = () => {}');
   await refusePointerLock(ctx);
-  await page.evaluate(b => { const g = window.__game!; g.debugGold(1e15); g.debugBuyAll(); g.debugAutoFire(false); g.debugFrameDt(0); g.debugBearing(b); }, Number(process.env.BEARING ?? 278) * DEG);
+  await page.evaluate(b => { const g = window.__game!; g.debugGold(1e15); g.debugBuyAll(); g.debugAutoFire(false); g.debugFrameDt(0); g.debugBearing(b); }, process.env.BEARING ? Number(process.env.BEARING) * DEG : wonderBearing('dwarf'));
   await pass(1, .1);
   if (process.env.YARD) {
     const from = (await camp()).gold;

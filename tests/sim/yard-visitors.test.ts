@@ -223,7 +223,7 @@ describe('들판에서 걸어오는 무리', () => {
       else { old.add(g.monster.worldId!); killMonster(g.monster, 'sword', stats, []); }
     }
     expect(v.count).toBe(survivors.size);
-    expect(v.count).toBeGreaterThanOrEqual(15);
+    expect(v.count).toBeGreaterThanOrEqual(14);
     const left = live(v).map(g => g.monster);
     const before = w.remaining;
     for (let i = 0; i < 600; i++) {

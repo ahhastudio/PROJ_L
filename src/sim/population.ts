@@ -1,5 +1,6 @@
 // 영구 개체 번호 = 무리 번호 × 40 + 무리 안 순번. 멀리서는 무리 중심과 생존 수만 다룬다.
 // 저장 형식 v1. 배치 난수·번호는 저장의 일부이므로 바꿀 때는 이관이 필요하다.
+import { GAME_DATA } from './data';
 import type { GameData, Monster } from './types';
 
 export const WORLD_TOTAL = 10_000_000;
@@ -20,7 +21,19 @@ const STEP = 8, STRIPES = 256, DEG = Math.PI / 180;
 export const SPREAD = 26;
 /** 증원 무리가 멈추는 집에서의 거리 범위. 넓이에 고르게 흩는다. */
 const STOP_IN = 70, STOP_OUT = 400;
+/** 습격이 오는 방면별 방위(서·북·동) */
 const SIDES = [-Math.PI / 2, 0, Math.PI / 2];
+/** 방면(서·북·동)이 차지한 부채꼴의 가운데 방위와 반폭. 인간 왕국이 좁아지면 동·서가 그만큼 넓어진다. */
+const FANS = ['west', 'north', 'east'].map(id => {
+  const s = GAME_DATA.sectors.find(x => x.id === id)!, mid = (s.fromDeg + s.toDeg) / 2;
+  return { mid: (mid > 180 ? mid - 360 : mid) * DEG, half: (s.toDeg - s.fromDeg) / 2 * DEG };
+});
+const sideAt = (bearing: number): number => {
+  const off = FANS.map(f => Math.acos(clamp(Math.cos(bearing - f.mid), -1, 1)) - f.half);
+  return off.indexOf(Math.min(...off));
+};
+/** 몬스터가 사는 부채꼴의 폭(도). 정북을 가운데 둔다 */
+export const OPEN_ARC = Math.round(FANS.reduce((sum, f) => sum + 2 * f.half, 0) / DEG);
 const clamp = (x: number, low: number, high: number) => Math.max(low, Math.min(high, x));
 
 export interface PopulationSave {
@@ -48,7 +61,7 @@ export interface Census {
   bins: Uint32Array;
   targets: WorldPoint[];
 }
-export const BEARINGS = 90, RINGS = 50;
+export const BEARINGS = OPEN_ARC / 3, RINGS = 50;
 export const LAST_TARGETS = 1000;
 /** 주기 period 가운데 처음 32초만 걷는다. time까지 걸은 시간. */
 function walked(time: number, period: number): number {
@@ -144,7 +157,7 @@ export class Population {
       const fraction = (i + .5) / PACKS;
       this.range[i] = Math.sqrt(100 ** 2 + fraction * ((this.radius - SPREAD) ** 2 - 100 ** 2));
       // 방면 안에 고르게 흩는다. 띠나 덩어리를 만들지 않는다.
-      this.angle[i] = SIDES[side] + (noise(i + 94711) - .5) * Math.PI / 2;
+      this.angle[i] = FANS[side].mid + (noise(i + 94711) - .5) * 2 * FANS[side].half;
     }
     if (saved?.version === 1) this.restore(saved);
     this.heads.fill(-1);
@@ -241,7 +254,7 @@ export class Population {
       const chase = Math.max(0, t - (this.seconds - this.pursuit));
       for (let i = stripe; i < PACKS; i += STRIPES) {
         if (!this.counts[i]) continue;
-        const start = this.range[i], side = SIDES[sideOf(i)];
+        const start = this.range[i], fan = FANS[sideOf(i)];
         const period = start < 1500 ? 64 : start < 7500 ? 176 : 400;
         const phase = noise(i + 317) * period;
         const walking = walked(t + phase, period) - walked(phase, period);
@@ -251,8 +264,8 @@ export class Population {
         const closing = this.finalMarch === undefined ? 0 : Math.max(0, t - this.finalMarch) * (1.5 + pace);
         const r = Math.max(86, start - advance - closing);
         const drift = Math.sin((walking + chase) / 80) * (noise(i + 2201) - .5) * Math.min(90, advance);
-        const limit = Math.PI / 4 - Math.asin(SPREAD / r);
-        const a = clamp(this.angle[i] + drift / r, side - limit, side + limit);
+        const limit = fan.half - Math.asin(SPREAD / r);
+        const a = clamp(this.angle[i] + drift / r, fan.mid - limit, fan.mid + limit);
         this.locate(i, r, a);
       }
     }
@@ -264,8 +277,8 @@ export class Population {
       const travel = age * (10 + 5 * noise(i + 314)) * this.portalSpeed;
       const stop = Math.sqrt(STOP_IN ** 2 + noise(i) * (STOP_OUT ** 2 - STOP_IN ** 2));
       const r = Math.max(stop, this.range[i] - travel);
-      const side = SIDES[sideOf(i)], limit = Math.PI / 4 - Math.asin(SPREAD / stop);
-      const goal = side + (noise(i + 271) - .5) * 2 * limit;
+      const fan = FANS[sideOf(i)], limit = fan.half - Math.asin(SPREAD / stop);
+      const goal = fan.mid + (noise(i + 271) - .5) * 2 * limit;
       const a = this.angle[i] + (goal - this.angle[i]) * Math.min(1, travel / Math.max(1, this.range[i] - stop));
       this.locate(i, r, a);
     }
@@ -343,7 +356,7 @@ export class Population {
    * 데려온 개체는 들판에서 빠지고(away) 마당이 그린다. reach보다 먼 무리는 오지 않는다.
    */
   recruit(bearing: number, want: number, reach: number): number[] {
-    const side = clamp(Math.round(bearing / (Math.PI / 2)) + 1, 0, 2);
+    const side = sideAt(bearing);
     if (!this.sides[side] || want <= 0) return [];
     let best = Infinity, chosen = -1;
     for (let i = side; i < this.packLimit; i += 3) {
@@ -402,7 +415,7 @@ export class Population {
   /** 남은 비율만큼 동원한다. 방면이 전멸하면 일반 습격 후보에서 빠진다. */
   muster(requested: number, bearing: number, special: boolean, gate = 0): { ids: number[]; bearing: number } {
     if (this.deployed.size) throw new Error('Raid already active');
-    const order = [0, 1, 2].sort((a, b) => Math.cos(bearing - SIDES[b]) - Math.cos(bearing - SIDES[a]));
+    const first = sideAt(bearing), order = [0, 1, 2].sort((a, b) => Number(b === first) - Number(a === first) || Math.cos(bearing - SIDES[b]) - Math.cos(bearing - SIDES[a]));
     for (const s of order) {
       if (!this.sides[s]) continue;
       // 먼저 올 수 있는 전열의 손실과 방면 전체 손실을 모두 반영한다.
@@ -448,7 +461,7 @@ export class Population {
     let sx = 0, sy = 0;
     const detail = this.total <= LAST_TARGETS;
     const ringOf = (r: number) => r / this.radius * RINGS;
-    const bearingOf = (a: number) => (a / DEG + 135) * BEARINGS / 270;
+    const bearingOf = (a: number) => (a / DEG + OPEN_ARC / 2) * BEARINGS / OPEN_ARC;
     const add = (wx: number, wy: number, n: number) => {
       const a = clamp(Math.floor(bearingOf(Math.atan2(wx, wy))), 0, BEARINGS - 1);
       const r = clamp(Math.floor(ringOf(Math.hypot(wx, wy))), 0, RINGS - 1);
