@@ -199,6 +199,8 @@ export class CatModel {
   private now: CatPose = 'sit';
   /** 웅크렸을 때 엉덩이를 흔드는 크기의 배율 */
   wiggle = 1;
+  /** 걸을 때 발을 내딛고 드는 크기의 배율. 다다다 달릴 때 키운다 */
+  scurry = 1;
 
   constructor(rig: THREE.Object3D) {
     const found: THREE.Mesh[] = [];
@@ -264,13 +266,13 @@ export class CatModel {
     this.now = pose;
     const s = SEATS[pose], asleep = eyes === 'shut', breath = Math.sin(t * (asleep ? 1.5 : 2.4)) * (asleep ? .022 : .010);
     const walking = pose === 'walk';
-    const bob = walking ? Math.sin(stride * Math.PI * 4) * .046 : 0;
+    const go = this.scurry, bob = walking ? Math.sin(stride * Math.PI * 4) * .046 * go : 0;
     if (walking) {
       for (let i = 0; i < 4; i++) {
         const u = (stride + (i % 2) * .5 + (i >= 2 ? .18 : 0)) % 1;
         for (const w of this.paws) {
-          w[2 * i] = u < .5 ? 1 - 4 * u : -Math.cos((u - .5) * 2 * Math.PI);
-          w[2 * i + 1] = u < .5 ? 0 : -Math.sin(u * 2 * Math.PI);
+          w[2 * i] = go * (u < .5 ? 1 - 4 * u : -Math.cos((u - .5) * 2 * Math.PI));
+          w[2 * i + 1] = go * (u < .5 ? 0 : -Math.sin(u * 2 * Math.PI));
         }
       }
     }
@@ -304,7 +306,7 @@ export class CatModel {
     bell.scale.setScalar(pose === 'loaf' ? .84 : 1);
     const swing = pose === 'sit' && !asleep
       ? .038 * Math.sin(3.8 * t) + .15 * (pulse(phase, 3.72, .66) - pulse(phase, 4.34, .48)) * curious : 0;
-    bell.position.set(.25 * Math.sin(swing) + (walking ? Math.sin(stride * 2 * Math.PI) * .054 : 0), -.17, s.ring + .20);
+    bell.position.set(.25 * Math.sin(swing) + (walking ? Math.sin(stride * 2 * Math.PI) * .054 * go : 0), -.17, s.ring + .20);
     bell.rotation.set(-s.lean, 0, swing);
     const sway = pose === 'crouch' || pose === 'leap' ? .30 : .12;
     this.tail.bend(s.tail, t, asleep ? .04 : sway);

@@ -47,10 +47,23 @@ it('가득 모아 쏘면 뒤에서 쫓으며 밟고, 다한 자리를 덮친 뒤
   expect(lead.wy - lands.at(-1)!).toBeLessThan(500);
   run(cat, POUNCE_SECONDS, dt => cat.chase(dt, lead, false, true));
   expect(cat.state).toBe('pouncing');
-  expect(voices).toEqual(['pounce', 'meow']);
+  expect(voices[0]).toBe('pounce');
+  expect(voices.at(-1)).toBe('meow');
   cat.stay(0, 0);
   run(cat, 3, dt => cat.yard(dt, 0, false));
   expect(cat.state).toBe('waiting');
+});
+
+it('다다다 달리다가 덮치고, 놓치면 한 바퀴 굴렀다가 다시 달린다', () => {
+  const cat = new GiantCat(new Group()), poses: string[] = [], lead = { ox: 0, oy: 0, bearing: 0, wx: 0, wy: 900 };
+  cat.stay(0);
+  cat.launch({ ...lead, wy: 0 });
+  run(cat, 3.2, dt => {
+    lead.wy += 1500 * dt; cat.chase(dt, lead, true, true);
+    const { pose } = (cat as unknown as { look: { pose: string } }).look;
+    if (poses.at(-1) !== pose) poses.push(pose);
+  });
+  expect(poses).toEqual(['walk', 'crouch', 'leap', 'loaf', 'walk']);
 });
 
 it('집고양이는 앉은 자리에서 커지며 나가 공격 뒤를 쫓는다', () => {

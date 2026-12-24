@@ -9,6 +9,8 @@ export class CombatLight {
   readonly shock = new THREE.Vector4();
   readonly tint = new THREE.Color();
   readonly beat = new THREE.Vector4();
+  /** 배경을 누르는 정도(1은 평소). 쫓는 고양이의 털색이 보이게 낮춘다 */
+  shade = 1;
   private readonly hit = new THREE.Vector3();
   private readonly eye = new THREE.Vector3();
   private parent?: THREE.Object3D;
@@ -81,7 +83,7 @@ export class CombatLight {
     const impact = this.shock.w > 0 ? Math.min(1, this.impactAge / .32) : 1;
     const launch = this.gradual ? 0 : 1 - THREE.MathUtils.smoothstep(this.age, .035, .29);
     const exposure = this.gradual ? THREE.MathUtils.smoothstep(this.age, 0, .14) : 1;
-    this.beat.set(this.release * exposure, launch, impact, this.light.w > 0 ? 1 : 0);
+    this.beat.set(this.release * exposure * this.shade, launch, impact, this.light.w > 0 ? 1 : 0);
   }
 }
 
