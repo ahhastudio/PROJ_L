@@ -47,21 +47,24 @@ export class YardCat {
     }
   }
 
+  /** 모델을 받아 숨겨 둔다(로딩 때 미리 부른다). 못 받으면 나중에 다시 해 본다. */
+  prepare(): Promise<void> {
+    this.loading = true;
+    return loadCat().then(cat => {
+      this.model = cat;
+      cat.group.scale.setScalar(SCALE);
+      cat.group.visible = false;
+      this.origin.add(cat.group);
+    }).catch(() => { this.retry = 10; }).finally(() => { this.loading = false; });
+  }
+
   /** aim, x, y: 용사가 겨누는 방위와 선 자리(sim 좌표) */
   update(p: Progress, yard: boolean, dt: number, aim = 0, x = 0, y = 0): boolean {
     const present = yard && (!!p.cat || p.wondersDone.includes('bones'));
     if (this.model) this.model.group.visible = present;
     if (!present) return false;
     if (!this.model) {
-      if (!this.loading && (this.retry -= dt) <= 0) {
-        this.loading = true;
-        void loadCat().then(cat => {
-          this.model = cat;
-          cat.group.scale.setScalar(SCALE);
-          cat.group.visible = false;
-          this.origin.add(cat.group);
-        }).catch(() => { this.retry = 10; }).finally(() => { this.loading = false; });
-      }
+      if (!this.loading && (this.retry -= dt) <= 0) void this.prepare();
       return false;
     }
     this.dress(p.cat?.skin ?? 'ginger');

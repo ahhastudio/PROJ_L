@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { ClassId, SpiritLevels } from '../sim/types';
 import { FACE_SIZE_DEFAULT, FACE_SOCKET } from './assets';
 import { WEAPON_CORE, gatherPoint } from './hero-weapons';
+import { reveal } from './reveal';
 import type { Stage } from './scene';
 import { TRIO_STRIKES } from '../spectacle';
 import { GUARDIAN_ENTRY, GUARDIAN_PUNCH, layoutSquad, squadLayout, squadTurn } from './squad-cut';
@@ -73,7 +74,7 @@ export class CutInRenderer {
   private readonly stageFace = new THREE.Vector3();
   private readonly stageTurn = new THREE.Quaternion();
   private readonly turn = new THREE.Quaternion();
-  private readonly guardians = new BeastPack();
+  private readonly guardians = new BeastPack().prepare();
   get guardiansReady(): boolean { return this.guardians.ready; }
   private readonly panel = new THREE.Scene();
   private readonly match = new THREE.Matrix4();
@@ -109,6 +110,16 @@ export class CutInRenderer {
         if ((o as THREE.DirectionalLight).isDirectionalLight && !this.sun) this.sun = o as THREE.DirectionalLight;
       }
     });
+  }
+
+  /** 신수와 영웅(heroes)의 칸에 쓸 셰이더를 만들기 시작한다(draw면 신수를 한 번 그려 형상까지 올린다). 컷인은 색을 다르게 담는 그림판이라 본 화면의 셰이더를 못 쓴다. */
+  prepare(draw = false, heroes: readonly THREE.Object3D[] = []): void {
+    const r = this.stage.renderer, before = r.getRenderTarget(), back = reveal(this.panel);
+    r.setRenderTarget(this.target);
+    if (draw) r.render(this.panel, this.frontal); else r.compile(this.panel, this.frontal);
+    for (const o of heroes) r.compile(o, this.cam, this.stage.scene);
+    r.setRenderTarget(before);
+    back();
   }
 
   /** 컷인 자세를 잡기 전에 부른다: 본 장면 카메라가 보던 주인공 얼굴의 자리를 기억한다. */

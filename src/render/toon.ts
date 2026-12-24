@@ -69,17 +69,20 @@ function outlineMaterial(thickness: number, ref: number): THREE.MeshBasicMateria
     mat.stencilRef = ref;
     mat.stencilFunc = THREE.NotEqualStencilFunc;
   }
+  // 두께는 값으로 넘긴다: 글로 박으면 두께마다 셰이더가 하나씩 생긴다. y는 눈길 방향으로 뒤로 미는 거리
+  const uOutline = { value: new THREE.Vector2(+thickness.toFixed(4), +(thickness * OUTLINE_PUSH).toFixed(4)) };
   mat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
+    shader.uniforms.uOutline = uOutline;
+    shader.vertexShader = 'uniform vec2 uOutline;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
-      `#include <begin_vertex>\ntransformed += normalize(normal) * ${thickness.toFixed(4)}${ILLUSTRATED ? ' * (1.03 - .23 * normal.y - .09 * normal.x)' : ''};`,
+      `#include <begin_vertex>\ntransformed += normalize(normal) * uOutline.x${ILLUSTRATED ? ' * (1.03 - .23 * normal.y - .09 * normal.x)' : ''};`,
     ).replace(
       // 눈길 방향으로 두께의 몇 배만큼 뒤로 민다: 윤곽에서는 그대로 보이고, 코처럼 튀어나온 곳의 껍데기가 얼굴을 뚫고 나와 고리를 그리지 않는다
       '#include <project_vertex>',
-      `#include <project_vertex>\nmvPosition.xyz += normalize(mvPosition.xyz) * ${(thickness * OUTLINE_PUSH).toFixed(4)} * length(modelViewMatrix[0].xyz);\ngl_Position = projectionMatrix * mvPosition;`,
+      '#include <project_vertex>\nmvPosition.xyz += normalize(mvPosition.xyz) * uOutline.y * length(modelViewMatrix[0].xyz);\ngl_Position = projectionMatrix * mvPosition;',
     );
   };
-  mat.customProgramCacheKey = () => `outline-${thickness}`;
+  mat.customProgramCacheKey = () => 'outline';
   outlineMaterials.set(key, mat);
   return mat;
 }

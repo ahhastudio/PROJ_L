@@ -266,6 +266,26 @@ export class BlessingFx {
     }
   }
 
+  private makeOrb(): Orb {
+    const sprite = new THREE.Sprite(this.orbMat);
+    const lights = Array.from({ length: 12 }, () => {
+      const light = new THREE.Sprite(this.lights[0]);
+      light.visible = false;
+      light.renderOrder = 4;
+      return light;
+    });
+    sprite.visible = false;
+    sprite.renderOrder = 5;
+    this.stage.origin.add(sprite, ...lights);
+    return { sprite, lights, from: 'priest', to: 'priest', t: 0 };
+  }
+
+  /** 로딩하는 동안 처음 축복할 때 나올 것을 만들어 둔다. */
+  prepare(): void {
+    this.guardian ??= new TortoiseBlessing(this.stage);
+    this.spare.push(this.makeOrb());
+  }
+
   /** from(성직자)에게서 to들에게 구슬을 띄운다. */
   cast(from: ClassId, to: readonly ClassId[], guardianLevel?: number): void {
     if (guardianLevel) {
@@ -273,19 +293,7 @@ export class BlessingFx {
       this.guardian.cast(guardianLevel, to);
     }
     for (const cls of to) {
-      let orb = this.spare.pop();
-      if (!orb) {
-        const sprite = new THREE.Sprite(this.orbMat);
-        const lights = Array.from({ length: 12 }, () => {
-          const light = new THREE.Sprite(this.lights[0]);
-          light.visible = false;
-          light.renderOrder = 4;
-          return light;
-        });
-        sprite.renderOrder = 5;
-        this.stage.origin.add(sprite, ...lights);
-        orb = { sprite, lights, from, to: cls, t: 0 };
-      }
+      const orb = this.spare.pop() ?? this.makeOrb();
       orb.sprite.visible = false;
       orb.from = from;
       orb.to = cls;

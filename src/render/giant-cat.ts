@@ -371,8 +371,12 @@ export class GiantCat {
   }
 
   private load(dt: number): void {
-    if (this.loading || (this.retry -= dt) > 0) return;
+    if (!this.loading && (this.retry -= dt) <= 0) void this.prepare();
+  }
+
+  /** 모델을 받아 둔다(로딩 때 미리 부른다). 못 받으면 나중에 다시 해 본다. */
+  prepare(): Promise<void> {
     this.loading = true;
-    void loadCat().then(cat => { this.model = cat; this.rig.add(cat.group); }).catch(() => { this.retry = 10; }).finally(() => { this.loading = false; });
+    return loadCat().then(cat => { this.model = cat; this.rig.add(cat.group); }).catch(() => { this.retry = 10; }).finally(() => { this.loading = false; });
   }
 }
