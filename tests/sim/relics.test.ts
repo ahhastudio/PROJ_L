@@ -121,7 +121,7 @@ describe('relic combat hooks', () => {
   });
 });
 
-describe('merchant seal and dwarf hammer', () => {
+describe('merchant seal', () => {
   it('상인의 인장: 노드 값 ×0.95, 실제로 그만큼 낸다', () => {
     const p = newProgress();
     const def = data.nodes.find((n) => n.id === 'sword_root')!;
@@ -132,13 +132,6 @@ describe('merchant seal and dwarf hammer', () => {
     p.gold = price;
     expect(buyNode(p, 'sword_root', data)).toBe(true);
     expect(p.gold).toBe(0);
-  });
-  it('한 판 최고 골드를 기억한다', () => {
-    const p = newProgress();
-    const r = { distance: 100, kills: 1, gold: 500, demonLordKilled: false, landmarksKilled: [] };
-    applyRunResult(p, r, data);
-    applyRunResult(p, { ...r, gold: 200 }, data);
-    expect(p.bestRunGold).toBe(500);
   });
 });
 

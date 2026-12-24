@@ -1427,7 +1427,7 @@ const gameWonder: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
   const id = process.env.WONDER ?? 'tree', at = Number(process.env.AT ?? 1.1);
-  const [x, y] = ({ tree: [2711, 1503], dwarf: [-3800, 300], dragon: [-6900, 2700], bones: [-4300, 6100] } as Record<string, number[]>)[id];
+  const [x, y] = ({ tree: [2711, 1503], dwarf: [-2475, 350], dragon: [-6900, 2700], bones: [-4300, 6100] } as Record<string, number[]>)[id];
   await page.evaluate(([lv]) => {
     const g = window.__game!;
     g.debugGold(1e15);
@@ -1630,6 +1630,86 @@ const gameDragonRaid: Scenario = async (ctx) => {
   check(ctx, !down.wondersDone.includes('dragon'), '놓친 용은 둥지로 돌아간다');
   await waitState(ctx, '마당으로', (s) => s.mode === 'yard');
   await snap(ctx, 'game-dragon-burnt');
+};
+
+/** 드워프 야영지에 실제 키로 쏜다. DONE: 이미 이사 갔다, HERO: 쏘는 영웅 번호(1..4), UNION: 함께 부를 숫자키들, AT: 불이 닿은 뒤 찍을 때, YARD: 마당에서 찍을 때 */
+const gameCamp: Scenario = async (ctx) => {
+  const { page } = ctx, moved = !!process.env.DONE, hero = process.env.HERO ?? '3', union = process.env.UNION ?? '', tag = process.env.TAG ?? `camp-${hero}${union}`, fire = !moved && (hero === '3' || union.includes('3'));
+  const pass = async (seconds: number, step = .05): Promise<void> => {
+    await page.evaluate(`new Promise(done => {
+      const g = window.__game; let n = ${Math.max(1, Math.round(seconds / step))};
+      g.debugFrameDt(${step});
+      requestAnimationFrame(function tick() { if (n-- > 0) requestAnimationFrame(tick); else { g.debugFrameDt(0); requestAnimationFrame(() => done()); } });
+    })`);
+  };
+  const shoot = async (name: string): Promise<void> => {
+    await page.evaluate(`new Promise(done => { const s = window.__game.stage; s.render = function (scene) { s.render = () => {}; Object.getPrototypeOf(s).render.call(s, scene); window.__shotFreeze = true; setTimeout(done, 50); }; })`);
+    await page.screenshot({ path: ctx.file(`cat-${tag}-${name}`), timeout: 120_000 });
+    await page.evaluate('window.__shotFreeze = false');
+  };
+  const camp = async (): Promise<{ done: boolean; miner: boolean; t: number | null; gold: number }> => page.evaluate(`(() => { const g = window.__game, p = g.progress, r = g.run; return { done: p.wondersDone.includes('dwarf'), miner: !!p.miner, t: r && r.campT !== undefined ? r.campT : null, gold: p.gold }; })()`);
+  await page.evaluate(([k, gone, main]) => {
+    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { sword_root: 5, archer_unlock: 1, mage_unlock: 1 }, runs: 60, bestDistance: 6500, wondersDone: ['bones', 'dragon', ...(gone ? ['dwarf'] : [])], bestGoldRate: 50000, main, sealSeen: true, unionSeen: true, raidSeen: true, cat: { since: 20, skin: 'ginger' } }));
+  }, [SAVE_KEY, moved, ['sword', 'archer', 'mage', 'priest'][Number(hero) - 1]] as const);
+  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
+  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 200 });
+  await page.evaluate('window.__game.stage.render = () => {}');
+  await refusePointerLock(ctx);
+  await page.evaluate(b => { const g = window.__game!; g.debugGold(1e15); g.debugBuyAll(); g.debugAutoFire(false); g.debugFrameDt(0); g.debugBearing(b); }, Number(process.env.BEARING ?? 278) * DEG);
+  await pass(1, .1);
+  if (process.env.YARD) {
+    const from = (await camp()).gold;
+    for (const at of process.env.YARD.split(',').map(Number)) { await pass(at); await shoot(`yard${at}`); }
+    const now = await camp();
+    check(ctx, now.miner, '광부가 자리를 잡았다');
+    console.log(`  골드 ${from} → ${now.gold}`);
+    check(ctx, await visible(ctx, '.hud-slot-miner'), '광부 칸이 보인다');
+    await page.evaluate(() => window.__game!.debugProgress({ raidPending: true }));
+    for (let i = 0; i < 30 && (await state(page)).mode !== 'raid'; i++) await pass(.5);
+    await pass(.5);
+    check(ctx, !(await visible(ctx, '.hud-slot-miner')), '습격 때는 광부 칸이 없다');
+    await shoot('raid');
+    return;
+  }
+  for (const k of union) { await page.keyboard.press(`Digit${k}`); await pass(.3, .1); }
+  await shoot('0yard');
+  await page.evaluate(() => window.__game!.debugHoldCharge(1));
+  await page.keyboard.down('Space');
+  await pass(.5);
+  await page.keyboard.up('Space');
+  await page.waitForFunction(() => window.__game!.debugState().mode === 'run', undefined, { timeout: WAIT_MS, polling: 20 });
+  await page.evaluate(() => window.__game!.debugHoldCharge(null));
+  let f = await camp();
+  if (!fire) {
+    // 불이 아닌 공격은 야영지를 그대로 지나간다
+    const from = Number(process.env.FROM ?? 2150), to = Number(process.env.TO ?? 3300);
+    let n = 0, lead = 0;
+    for (let i = 0; i < 2000 && lead < to && (await state(page)).mode === 'run'; i++) {
+      await pass(lead < from - 300 ? .1 : 1 / 60, lead < from - 300 ? .05 : 1 / 60);
+      lead = (await state(page)).lead ?? 0;
+      if (lead > from && n < 10 && i % Number(process.env.EVERY ?? 3) === 0) { console.log(`  ${n} 거리 ${Math.round(lead)}`); await shoot(`p${n++}`); }
+    }
+    f = await camp();
+    check(ctx, lead >= to && f.t === null, `야영지를 지나 ${Math.round(lead)}m까지 갔다`);
+    for (let i = 0; i < 60 && (await state(page)).mode !== 'yard'; i++) await pass(.5);
+    f = await camp();
+    check(ctx, f.done === moved, '야영지는 그대로다');
+    return;
+  }
+  for (let i = 0; i < 400 && f.t === null && (await state(page)).mode === 'run'; i++) { await pass(.1); f = await camp(); }
+  const s0 = await state(page);
+  console.log(`  닿음: t=${f.t} 거리 ${Math.round(s0.lead ?? 0)}`);
+  check(ctx, f.t !== null, '맞는 장면이 시작된다');
+  for (const at of (process.env.AT ?? '.4,1,1.9,3.2,4.7').split(',').map(Number)) {
+    await pass(Math.max(.05, at - ((await camp()).t ?? 0)));
+    await shoot(`t${at}`);
+  }
+  for (let i = 0; i < 40 && (await state(page)).mode !== 'yard'; i++) await pass(.5);
+  const end = await camp();
+  console.log(`  ${JSON.stringify(end)}`);
+  check(ctx, end.done, '드워프들이 이사를 떠났다');
+  await pass(1.5);
+  await shoot('9home');
 };
 
 /** 시나리오를 돌리고, 단언 실패로 멈췄으면 조용히 끝낸다(오류는 ctx.errors에 있다). */
@@ -2304,4 +2384,5 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-tap': guard(gameTap),
   'game-dragon-aim': guard(gameDragonAim),
   'game-bones-doze': guard(gameBonesDoze),
+  'game-camp': guard(gameCamp),
 };
