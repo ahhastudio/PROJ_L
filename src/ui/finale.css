@@ -1,4 +1,5 @@
-.in-finale > :not(.finale):not(.result) { visibility: hidden !important; }
+.in-finale > :not(.finale):not(.result):not(.blackout) { visibility: hidden !important; }
+.in-finale > .blackout { z-index: 19 !important; }
 .finale { position: absolute; inset: 0; z-index: 18; pointer-events: auto; color: white; font: 800 clamp(13px, 2vh, 21px)/1.3 system-ui, sans-serif; }
 .finale > span { position: absolute; bottom: 4%; right: 3%; padding: .4em .85em; background: #1d14209c; border-radius: 2em; }
 .finale-light { position: absolute; inset: 0; pointer-events: none; }

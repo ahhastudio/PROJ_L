@@ -249,6 +249,25 @@ describe('sectors', () => {
   });
 });
 
+describe('볼거리의 자리', () => {
+  const mod = (v: number) => ((v % 360) + 360) % 360;
+  it('두 성과 볼거리 넷이 집 둘레에 고루 흩어진다', () => {
+    const at = [0, 180, ...GAME_DATA.wonders.map((w) => mod(Math.atan2(w.x, w.y) * 180 / Math.PI))].sort((a, b) => a - b);
+    expect(at).toHaveLength(6);
+    at.forEach((deg, i) => {
+      const gap = mod(at[(i + 1) % at.length] - deg);
+      expect(gap, `${deg}`).toBeGreaterThan(50);
+      expect(gap, `${deg}`).toBeLessThan(70);
+    });
+  });
+  it('세계수는 가을 숲, 드워프는 설원에 있고 왕국에는 볼거리가 없다', () => {
+    const theme = (id: string) => { const w = GAME_DATA.wonders.find((x) => x.id === id)!, deg = Math.atan2(w.x, w.y) * 180 / Math.PI; return GAME_DATA.sectors.find((s) => mod(deg - s.fromDeg) < s.toDeg - s.fromDeg)!.theme; };
+    expect(theme('tree')).toBe('autumn');
+    expect(theme('dwarf')).toBe('snow');
+    expect(GAME_DATA.wonders.map((w) => theme(w.id))).not.toContain('kingdom');
+  });
+});
+
 describe('landmarks', () => {
   const lms = GAME_DATA.landmarks;
   const mod = (v: number) => ((v % 360) + 360) % 360;

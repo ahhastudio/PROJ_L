@@ -20,7 +20,7 @@
   {"id": "relic_chest_leaf", "kind": "chest", "name": "Leaf-Buried Chest", "bearingDeg": 70, "r": 2300, "hpMult": 8, "gold": 66},
   {"id": "relic_lockbox", "kind": "chest", "name": "Squeaky Lockbox", "bearingDeg": 115, "r": 3700, "hpMult": 8, "gold": 116},
   {"id": "relic_safe", "kind": "chest", "name": "Rust-Red Safe", "bearingDeg": 95, "r": 5200, "hpMult": 8, "gold": 214},
-  {"id": "relic_sled_box", "kind": "chest", "name": "Sled Box", "bearingDeg": 240, "r": 600, "hpMult": 8, "gold": 33},
+  {"id": "relic_sled_box", "kind": "chest", "name": "Sled Box", "bearingDeg": 222, "r": 600, "hpMult": 8, "gold": 33},
   {"id": "relic_mitten_box", "kind": "chest", "name": "Mitten Box", "bearingDeg": 300, "r": 1200, "hpMult": 8, "gold": 42},
   {"id": "relic_ice_chest", "kind": "chest", "name": "Frost-Rimmed Chest", "bearingDeg": 260, "r": 2200, "hpMult": 8, "gold": 63},
   {"id": "relic_vault", "kind": "chest", "name": "Snowbound Vault", "bearingDeg": 285, "r": 6000, "hpMult": 8, "gold": 295},

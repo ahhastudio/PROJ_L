@@ -3,14 +3,14 @@ import { activeBoard, sample, track } from '../storyboard/tracks';
 import { tr } from '../i18n';
 import * as T from 'three';
 import type { SoundOutput } from '../audio/mixer';
-import type { ClassId, GameData } from '../sim/types';
+import type { GameData } from '../sim/types';
 import { gameLogo } from '../ui/game-logo';
 import '../ui/finale.css';
 import type { Party } from './actors';
 import type { Stage } from './scene';
 import type { World } from './world';
 import type { ProjVisual } from './skill-visuals';
-import { beamTip, BLOCKED_HIT, BLOCKED_SECONDS, CLINKS, ENDING, endingShot, hallTip, inHall, kick, ramp, STRIKE_OUT, SURGES, WARD_FACE } from '../ending-cinema';
+import { beamTip, CLINKS, ENDING, endingShot, hallTip, inHall, kick, ramp, STRIKE_OUT, SURGES, WARD_FACE } from '../ending-cinema';
 import { STRIKE_HEIGHT } from './ending/castle-ward';
 import { LordScene } from './ending/lord-scene';
 import { CastleScene } from './ending/castle-scene';
@@ -31,25 +31,25 @@ export class Finale {
   private lens?: EndingLens;
   private readonly layer = document.createElement('div');
   private readonly flash = document.createElement('div');
-  private readonly message = document.createElement('div');
   private readonly logo = gameLogo();
   private readonly skipHint = document.createElement('span');
   private readonly aim = new T.Vector3();
   private readonly fieldVisible: boolean;
   private readonly overVisible: boolean;
+  readonly won = true;
   time = 0;
   skip = false;
   private skipped = false;
   scene: T.Scene;
 
-  constructor(readonly won: boolean, private readonly stage: Stage, private readonly world: World, private readonly party: Party,
+  constructor(private readonly stage: Stage, private readonly world: World, private readonly party: Party,
               private readonly data: GameData, private readonly audio: SoundOutput, private readonly ui: HTMLElement,
-              shot: ProjVisual | undefined, awake: readonly ClassId[], touch: boolean, private readonly shake: number, built?: LordScene) {
+              shot: ProjVisual | undefined, touch: boolean, private readonly shake: number, built?: LordScene) {
     // 로딩 때 지어 둔 방이 있으면 그대로 쓴다: 부딪히는 순간에 지으면 화면이 멈칫한다
-    const ready = won && built?.shot === shot ? built : undefined;
-    this.lord = ready?.open(shake) ?? new LordScene(awake, shot, won, shake);
+    const ready = built?.shot === shot ? built : undefined;
+    this.lord = ready?.open(shake) ?? new LordScene(shot, shake);
     this.scene = this.lord.scene;
-    if (won && shot) { this.castle = new CastleScene(stage, world, data.zones.demonLordAt, shot, shake); this.lens = new EndingLens(stage); }
+    if (shot) { this.castle = new CastleScene(stage, world, data.zones.demonLordAt, shot, shake); this.lens = new EndingLens(stage); }
     if (!ready) this.lord.prepare(scene => stage.prepare(scene));
     world.showLandmarks(false);
     stage.mood.clear();
@@ -60,40 +60,27 @@ export class Finale {
     world.field.origin.visible = false;
     this.layer.className = 'finale';
     this.flash.className = 'finale-light';
-    this.message.className = 'finale-message';
-    this.message.textContent = awake.length === 4 ? tr('The seal is cracking!') : tr('The Demon Lord is shielded!');
-    const sub = document.createElement('strong');
-    sub.textContent = awake.length === 4 ? tr('Hit the castle with all four heroes together.') : tr('Max each hero’s final skill to wake the guardians  ·  {0}/4', awake.length);
-    this.message.append(sub);
     this.skipHint.textContent = touch ? tr('Tap to skip') : tr('Skip  [Esc]');
-    this.layer.append(this.message, this.logo, this.skipHint, this.flash);
+    this.layer.append(this.logo, this.skipHint, this.flash);
     this.ui.classList.add('in-finale');
     this.ui.append(this.layer);
     this.audio.play('boss', .44, .78);
     this.update(0);
   }
 
-  get atHome(): boolean { return this.won && this.time >= ENDING.home; }
+  get atHome(): boolean { return this.time >= ENDING.home; }
   /** 마왕이 흩어지는 동안은 음악을 낮춘다. */
-  get hushed(): boolean { return this.won && this.time >= ENDING.void && this.time < ENDING.home; }
+  get hushed(): boolean { return this.time >= ENDING.void && this.time < ENDING.home; }
 
-  get done(): boolean { return this.time >= (this.won ? ENDING.home + HOME_SECONDS : BLOCKED_SECONDS); }
+  get done(): boolean { return this.time >= ENDING.home + HOME_SECONDS; }
 
   update(dt: number): void {
     const was = this.time, cam = this.stage.camera;
     if (this.skip && !this.skipped) { this.skipped = true; this.audio.cut?.(); }
-    const t = this.time = this.skip ? (this.won ? ENDING.home + HOME_SECONDS : BLOCKED_SECONDS) : was + dt;
+    const t = this.time = this.skip ? ENDING.home + HOME_SECONDS : was + dt;
     const crossed = (at: number) => !this.skip && was < at && t >= at;
     this.skipHint.hidden = this.done;
-    this.message.hidden = this.won || t < BLOCKED_HIT + .17;
-    this.logo.hidden = !this.won || t < ENDING.home + 3.72;
-    if (!this.won) {
-      fxTime.value += dt;
-      if (crossed(BLOCKED_HIT)) { this.audio.play('wardClash', .7, 1.15); this.audio.play('denied', .6, .75); }
-      this.shine(.72 * kick(t, BLOCKED_HIT, .1));
-      this.lord.blocked(t, cam);
-      return;
-    }
+    this.logo.hidden = t < ENDING.home + 3.72;
     if (t < ENDING.home) {
       fxTime.value += dt;
       this.sing(crossed);

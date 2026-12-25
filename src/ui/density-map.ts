@@ -1,5 +1,5 @@
 import { currentLanguage, tr, bindAria } from '../i18n';
-import { BEARINGS, RINGS, type Census, type WorldPoint } from '../sim/population';
+import { BEARINGS, OPEN_ARC, RINGS, type Census, type WorldPoint } from '../sim/population';
 import { densityLevels } from './density-grid';
 import { mapPoint } from './minimap';
 
@@ -101,7 +101,7 @@ export class DensityMap {
       g.beginPath(); g.arc(0, 0, radius, 0, 2 * Math.PI);
     };
     ring(r); g.fillStyle = '#243545'; g.fill();
-    g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, r, 45 * DEG, 135 * DEG);
+    g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, r, (OPEN_ARC / 2 - 90) * DEG, (270 - OPEN_ARC / 2) * DEG);
     g.fillStyle = '#33485a'; g.fill();
     // 칸 면적은 중심에서 멀수록 커진다. 같은 면적당 마릿수로 색을 정한다.
     if (!data.targets.length) {
@@ -117,7 +117,7 @@ export class DensityMap {
           if (level) {
             g.strokeStyle = COLORS[level - 1];
             g.beginPath();
-            g.arc(0, 0, (inner + outer) / 2, (a * 270 / BEARINGS - 225.12) * DEG, (b * 270 / BEARINGS - 224.88) * DEG);
+            g.arc(0, 0, (inner + outer) / 2, (a * OPEN_ARC / BEARINGS - OPEN_ARC / 2 - 90.12) * DEG, (b * OPEN_ARC / BEARINGS - OPEN_ARC / 2 - 89.88) * DEG);
             g.stroke();
           }
           a = b;

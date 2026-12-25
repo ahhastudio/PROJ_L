@@ -102,6 +102,9 @@ export class SpiritFusion {
     if (this.calm) { this.swell = 1 - SHRINK * this.calm; for (const p of this.paints) p.color.copy(p.base); }
   }
 
+  /** 부딪히는 장면에서 빌려 갈 때: 신수가 깃든 색만 다시 입힌다(reset이 되돌린다). */
+  recolor() { for (const p of this.paints) p.color.copy(p.target); }
+
   reset() {
     this.group.visible = false;
     this.start = undefined;

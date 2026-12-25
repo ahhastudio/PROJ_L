@@ -1,6 +1,7 @@
 // 게임 시나리오(tools/shot.ts가 game-* 이름으로 부른다). 실제 게임을 ?debug=1&shot=1로 열고
 // window.__game 디버그 훅과 실제 입력(키보드·마우스·CDP 터치)으로 움직이며 상태를 단언하고 PNG를 남긴다.
 // 느린 headless 렌더링(한 자릿수 fps)에 맞춰 시계 대신 게임 상태를 기다린다.
+import { GAME_DATA } from '../src/sim/data';
 import type { Page } from 'playwright';
 import type { DebugState } from '../src/game';
 
@@ -19,6 +20,8 @@ const WAIT_MS = 180_000;
 const POLL_MS = 2500;
 /** 새 게임(seed 1) 시작 자리 (0, 11.5)에서 고블린 무리(128~190m)가 걸리는 방위. */
 const PACK_BEARING = 324 * DEG;
+/** 영웅이 서는 북문 앞에서 본 볼거리의 방위 */
+const wonderBearing = (id: string): number => { const { x, y } = GAME_DATA.wonders.find(w => w.id === id)!; return Math.atan2(x, y - 11.5); };
 const SAVE_KEY = 'lazyhero.save.v1';
 
 class ScenarioFailed extends Error {}
@@ -1552,6 +1555,51 @@ const gameCatRun: Scenario = async (ctx) => {
   await shoot('4raid');
 };
 
+// 영웅 하나의 가득 모은 공격이 마왕성 결계에 막히는 장면. HERO=sword|archer|mage, SEEN=1이면 두 번째 이후, AT=닿은 뒤 찍을 초들(음수는 닿기 전 판)
+const gameCastleSolo: Scenario = async (ctx) => {
+  const { page } = ctx, hero = process.env.HERO ?? 'sword', seen = process.env.SEEN === '1', mate = process.env.MATE, weak = process.env.WEAK === '1', tag = `castle-${hero}${mate ? '-' + mate : ''}${weak ? '-weak' : ''}${seen ? '-again' : ''}`;
+  const pass = async (seconds: number, step = .05): Promise<void> => {
+    await page.evaluate(`new Promise(done => {
+      const g = window.__game; let n = ${Math.max(1, Math.round(seconds / step))};
+      g.debugFrameDt(${step});
+      requestAnimationFrame(function tick() { if (n-- > 0) requestAnimationFrame(tick); else { g.debugFrameDt(0); requestAnimationFrame(() => done()); } });
+    })`);
+  };
+  const shoot = async (name: string): Promise<void> => {
+    await page.evaluate(`new Promise(done => { const s = window.__game.stage; s.render = function (scene) { s.render = () => {}; Object.getPrototypeOf(s).render.call(s, scene); window.__shotFreeze = true; setTimeout(done, 50); }; })`);
+    const path = ctx.file(`${tag}-${name}`);
+    await page.screenshot({ path, timeout: 120_000 });
+    await page.evaluate('window.__shotFreeze = false');
+    console.log(path);
+  };
+  await frames(ctx, 2);
+  await page.evaluate('window.__game.stage.render = () => {}');
+  await page.evaluate(([cls, again, mate]) => {
+    const g = window.__game! as unknown as { pick: { press(...a: unknown[]): unknown }; stats: unknown; unionLeader: unknown; progress: { sealSeen: boolean; bestDistance: number }; debugGold(n: number): void; debugBuyAll(): number; debugAutoFire(on: boolean): void; debugMain(c: string): boolean; debugFire(b: number, r: number): boolean };
+    g.debugGold(1e15); g.debugBuyAll(); g.debugAutoFire(false); g.debugMain(cls as string);
+    g.progress.sealSeen = again as boolean; g.progress.bestDistance = 9000;
+    if (mate) g.pick.press(mate, g.progress, g.stats, g.unionLeader);
+    g.debugFire(0, 1);
+  }, [hero, seen, mate] as const);
+  const met = (): Promise<boolean> => page.evaluate('(() => { const g = window.__game; return !!g.finale || !!g.run?.sim.finished || g.flow.mode === "yard"; })()');
+  const far = (): Promise<number> => page.evaluate('window.__game.run?.sim.projectiles[0]?.d ?? 0');
+  const fly = process.env.FLY === '1' ? [8300, 9000, 9500] : [];
+  for (let i = 0; i < 1200 && !(await met()); i++) {
+    if (weak) await page.evaluate('for (const m of window.__game.run?.sim.monsters ?? []) if (m.type === "barrier") m.hp = m.maxHp = 1e200');
+    const near = fly.length > 0 && await far() > 7000;
+    await pass(near ? .01 : .05, near ? .01 : .025);
+    if (near && await far() >= fly[0]) { fly.shift(); await shoot('fly' + fly.length); }
+  }
+  check(ctx, await page.evaluate('!!window.__game.finale'), '마왕성 결계에 막히는 장면이 시작된다');
+  let t = 0;
+  for (const at of (process.env.AT ?? (seen ? '.05,.2,.4,.6,.72,.95,1.4,2' : '.05,.2,.4,.6,.72,.95,1.4,2,3')).split(',').map(Number)) {
+    await pass(at - t, .025);
+    t = at;
+    console.log('  ', await page.evaluate('JSON.stringify([window.__game.flow.mode, window.__game.finale?.time ?? null, document.querySelector(".hud-toast")?.textContent])'));
+    await shoot(at.toFixed(2));
+  }
+};
+
 // 다 키운 파티로 정남 → 인간 성이 무너지고, 무너진 채로 남는다
 const gameCastleFall: Scenario = async (ctx) => {
   const { page } = ctx;
@@ -1578,7 +1626,7 @@ const gameWonder: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
   const id = process.env.WONDER ?? 'tree', at = Number(process.env.AT ?? 1.1);
-  const [x, y] = ({ tree: [2711, 1503], dwarf: [-2475, 350], dragon: [-6900, 2700], bones: [-4300, 6100] } as Record<string, number[]>)[id];
+  const { x, y } = GAME_DATA.wonders.find(w => w.id === id)!;
   await page.evaluate(([lv]) => {
     const g = window.__game!;
     g.debugGold(1e15);
@@ -1628,7 +1676,7 @@ const gameBees: Scenario = async (ctx) => {
   if (want('through')) {
     const nodes = await page.evaluate('Object.fromEntries(window.__game.data.nodes.map(n => [n.id, n.maxLevel]))') as Record<string, number>;
     await open({ ...base, levels: nodes, autoFireOff: true });
-    await page.evaluate(() => { const g = window.__game!; g.debugMain('archer'); g.debugBearing(Math.atan2(2711, 1503 - 11.5)); g.debugPitch(0); });
+    await page.evaluate(b => { const g = window.__game!; g.debugMain('archer'); g.debugBearing(b); g.debugPitch(0); }, wonderBearing('tree'));
     await pass(1, .1);
     await fire(1);
     for (const at of [2100, 2700, 3080, 3500]) {
@@ -1697,7 +1745,7 @@ const gameBonesDoze: Scenario = async (ctx) => {
   const nodes = await page.evaluate('Object.fromEntries(window.__game.data.nodes.map(n => [n.id, n.maxLevel]))') as Record<string, number>;
   for (const main of ['archer', 'sword'] as const) {
     await open({ levels: nodes, bestDistance: 9000, autoFireOff: true });
-    await page.evaluate(m => { window.__game!.debugMain(m); window.__game!.debugBearing(Math.atan2(-4300, 6100 - 11.5)); window.__game!.debugPitch(0); }, main);
+    await page.evaluate(([m, b]) => { window.__game!.debugMain(m); window.__game!.debugBearing(b); window.__game!.debugPitch(0); }, [main, wonderBearing('bones')] as const);
     await pass(1, .1);
     await fire(1);
     const hit = (): Promise<boolean> => page.evaluate('(() => { const r = window.__game.run; return !r || !!r.dozing && r.sim.finished || r.catT !== undefined; })()');
@@ -1851,7 +1899,7 @@ const gameCamp: Scenario = async (ctx) => {
   await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 200 });
   await page.evaluate('window.__game.stage.render = () => {}');
   await refusePointerLock(ctx);
-  await page.evaluate(b => { const g = window.__game!; g.debugGold(1e15); g.debugBuyAll(); g.debugAutoFire(false); g.debugFrameDt(0); g.debugBearing(b); }, Number(process.env.BEARING ?? 278) * DEG);
+  await page.evaluate(b => { const g = window.__game!; g.debugGold(1e15); g.debugBuyAll(); g.debugAutoFire(false); g.debugFrameDt(0); g.debugBearing(b); }, process.env.BEARING ? Number(process.env.BEARING) * DEG : wonderBearing('dwarf'));
   await pass(1, .1);
   if (process.env.YARD) {
     const from = (await camp()).gold;
@@ -2590,6 +2638,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-castle-fall': guard(gameCastleFall),
   'game-cat-walk': guard(gameCatWalk),
   'game-cat-run': guard(gameCatRun),
+  'game-castle-solo': guard(gameCastleSolo),
   'game-cat-gift': guard(gameCatGift),
   'game-gold': guard(gameGold),
   'game-cat-field': guard(gameCatField),
