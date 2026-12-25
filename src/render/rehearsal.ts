@@ -10,6 +10,7 @@ import { makeBreath, makeEmbers, makeFlames, makeScorch, makeSmoke } from './end
 import { CastleScene } from './ending/castle-scene';
 import { EndingLens } from './ending/ending-lens';
 import { LordScene } from './ending/lord-scene';
+import { RebuffScene } from './ending/rebuff-scene';
 import { SiegeScene } from './ending/siege-scene';
 import { Homecoming } from './homecoming';
 import { bindEnergy, MAKERS, setGrowth, type ProjVisual } from './skill-visuals';
@@ -23,7 +24,7 @@ import type { World } from './world';
 
 /** 컷씬 전용 모형을 빌리고, 성공한 경우에만 엔딩의 방을 남긴다. */
 export async function rehearse(stage: Stage, world: World, party: Party, data: GameData, shot: ProjVisual,
-    singles: readonly ProjVisual[], tones: readonly number[], others: readonly T.Scene[],
+    tones: readonly number[], others: readonly T.Scene[],
     cache: PreloadPrograms, deadline: number): Promise<LordScene | undefined> {
   const scope = new WarmupScope(), { renderer } = stage;
   const dawn = world.dawn, veilDown = world.veilDown, human = world.humanCollapse, cover = stage.cover;
@@ -49,25 +50,21 @@ export async function rehearse(stage: Stage, world: World, party: Party, data: G
     extras.add(new BeastPack(true).prepareRush().group, makeBreath(false), makeBreath(true), makeFlames(1), makeSmoke(1), makeEmbers(1), makeScorch(), new SweepDust());
     stage.origin.add(extras, solos);
     if (performance.now() >= deadline) return;
-    const lord = new LordScene([], shot, true);
+    const lord = new LordScene(shot);
     scope.defer(() => { if (!saved) lord.dispose(); });
-    const denied = scope.own(new LordScene([], undefined, false));
     if (performance.now() >= deadline) return;
     scope.own(new CastleScene(stage, world, data.zones.demonLordAt, shot, 0));
     for (const kind of ['break', 'weak', 'guardians'] as const) {
       scope.own(new SiegeScene(stage, world, -data.zones.humanCastleAt, shot, 0, kind, [0, 1, 2, 3], 1, tones));
     }
+    // 막히는 장면은 공격마다 결계에 남는 자국이 다르다. 날아가던 기술도 이 장면의 조명 아래에서 그려진다
+    for (const cls of ['sword', 'archer', 'mage'] as const) {
+      scope.own(new RebuffScene(stage, data.zones.demonLordAt, undefined, { cls, spirit: true, zeal: 1, awake: CLASS_ORDER }, 0));
+    }
     if (performance.now() >= deadline) return;
     const home = scope.own(new Homecoming(stage, party)), lens = scope.own(new EndingLens(stage, undefined, cache));
     const all = (visit: (scene: T.Scene) => void) => {
       lord.prepare(visit);
-      const flights = [solos, ...singles.map(v => v.group)], homes = flights.map(o => o.parent);
-      try {
-        denied.scene.add(...flights);
-        denied.prepare(visit);
-      } finally {
-        flights.forEach((o, i) => { const parent = homes[i]; if (parent) parent.add(o); else o.removeFromParent(); });
-      }
       visit(stage.scene); visit(home.scene); others.forEach(visit);
     };
 

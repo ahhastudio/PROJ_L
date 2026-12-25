@@ -18,6 +18,12 @@ const sieges = [
   { id: 'siege_guarded', name: '신수의 수호 — 신수와 함께 4인' },
   { id: 'siege_weak', name: '버틴 결계 — 힘이 모자란 4인' },
 ] as const;
+const rebuffs = [
+  { id: 'rebuff_sword', name: '막힌 결계 — 검사', cast: ['sword'] },
+  { id: 'rebuff_archer', name: '막힌 결계 — 궁수', cast: ['archer'] },
+  { id: 'rebuff_mage', name: '막힌 결계 — 마법사', cast: ['mage'] },
+] as const;
+const solo = (id: string): readonly ClassId[] | undefined => rebuffs.find(r => r.id === id)?.cast;
 const dragons = [
   { id: 'dragon_hunt', name: '용 사냥 — 날아오는 용을 4인 합동기로' },
   { id: 'dragon_fire', name: '용의 불길 — 끝내 놓치면 집이 탄다' },
@@ -26,7 +32,7 @@ const skies = [
   { id: 'sky_four', name: '하늘로 쏘기 — 4인 합동기' },
   { id: 'sky_solo', name: '하늘로 쏘기 — 검사 혼자' },
 ] as const;
-const scenes = [...stories, ...attacks, ...sieges, ...dragons, ...skies, { id: 'ending', name: '마왕의 최후' } as const];
+const scenes = [...stories, ...attacks, ...sieges, ...rebuffs.map(({ id, name }) => ({ id, name })), ...dragons, ...skies, { id: 'ending', name: '마왕의 최후' } as const];
 const byId = (id: string) => document.getElementById(id)!;
 /** 신수 레벨: 1..5(주소에 없으면 5). */
 const GUARDIAN_MAX = 5;
@@ -47,6 +53,7 @@ function poster(id: string, title: string, art: string, parent: string) {
 function library() {
   for (const s of stories) poster(s.id, s.name, s.id, 'stories');
   for (const s of sieges) poster(s.id, s.name, s.id, 'sieges');
+  for (const s of rebuffs) poster(s.id, s.name, s.id, 'rebuffs');
   for (const s of dragons) poster(s.id, s.name, s.id, 'dragons');
   for (const s of skies) poster(s.id, s.name, s.id, 'skies');
   const level = byId('guardian-level') as HTMLSelectElement, links: (() => void)[] = [];
@@ -111,8 +118,8 @@ async function theater(index: number, lead: string | null) {
     } else {
       const { playBattle } = await import('./battle-preview');
       const kind = 'cast' in scene ? 'attack' : scene.id as PreviewScene;
-      const cast = 'cast' in scene ? (front ? [front, ...scene.cast.filter(c => c !== front)] : scene.cast) : kind === 'hire' ? CLASS_ORDER.slice(1) : kind === 'sky_solo' ? CLASS_ORDER.slice(0, 1) : CLASS_ORDER;
-      await playBattle(kind, cast, byId('game') as HTMLCanvasElement, ui, finish, guardians);
+      const cast = 'cast' in scene ? (front ? [front, ...scene.cast.filter(c => c !== front)] : scene.cast) : kind === 'hire' ? CLASS_ORDER.slice(1) : kind === 'sky_solo' ? CLASS_ORDER.slice(0, 1) : solo(kind) ?? CLASS_ORDER;
+      await playBattle(kind, [...cast], byId('game') as HTMLCanvasElement, ui, finish, guardians);
     }
     curtain.hidden = true;
   } catch (error) {

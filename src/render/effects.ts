@@ -25,6 +25,7 @@ import { SPIRIT_COLORS, SpiritFusion } from './spirit-fusion';
 import { CLASS_COLORS, SoloLaunch } from './solo-launch';
 import { SoloFinish, finishSize } from './solo-finish';
 import { frameGateApproach } from './ending/castle-scene';
+import { frameRebuffApproach } from './ending/rebuff-scene';
 import { WARD_FACE } from '../ending-cinema';
 import { beastPhase, beastSeconds, orbitSpin, SQUAD_MERGE, SQUAD_RATE, TEAM_RATE } from '../beast-phase';
 import { SEED, shotGrowth, zealOf, type ShotGrowth } from '../shot-growth';
@@ -793,6 +794,14 @@ export class Effects {
       // 마왕성을 덮은 막은 부딪히기 직전에, 엔딩의 큰 결계에 자리를 내준다
       if (dir > 0) this.world?.fadeDemonVeil(1 - THREE.MathUtils.smoothstep(tip - WARD_FACE, 0, 260));
     }
+  }
+
+  /** 신수 넷 없이 마왕성으로 가는 공격: 마지막 구간에서 결계에 부딪히는 구도로 옮겨 간다. */
+  approachWard(id: number, target: number, barrier: number): void {
+    const v = this.visuals.get(id);
+    if (!v) return;
+    const left = frameRebuffApproach(this.stage, v, target, barrier);
+    this.world?.fadeDemonVeil(1 - THREE.MathUtils.smoothstep(left, 0, 500));
   }
 
   /** 도착 직후, 반환한 기술을 결계 장면에서 잠시 빌린다. 연출 동안에는 판을 진행하지 않는다. */
