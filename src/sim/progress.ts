@@ -11,7 +11,7 @@ export function newProgress(): Progress {
   return {
     version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false, raidElapsed: 0,
     cleanup: { classes: [], remaining: 0 }, sealSeen: false, demonLordDefeated: false, castleFallen: false, foePending: null, wondersDone: [], landmarksDone: [],
-    main: 'sword', cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 }, unionSeen: false, autoFireOff: false, guardiansRest: false, fog: '', raidLayouts: {}, raidSeen: false, regionsCleared: [],
+    main: 'sword', cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 }, unionSeen: false, autoFireOff: false, guardiansRest: false, fog: '', raidLayouts: {}, raidSeen: false, alarmOff: false, raidRest: 0, regionsCleared: [],
   };
 }
 
@@ -124,7 +124,9 @@ export function raidInterval(cleared: number, data: GameData): number {
 
 /** 마당과 일반 공격 중에만 호출한다. 용이 날아오는 동안은 멈춘다. 한 번 예약하면 방어가 끝날 때까지 중복 예약하지 않는다. */
 export function tickRaid(p: Progress, dt: number, data: GameData): void {
-  if (p.raidPending || p.dragon || dt <= 0) return;
+  if (dt <= 0) return;
+  p.raidRest = Math.max(0, p.raidRest - dt);
+  if (p.raidPending || p.dragon || alarmSilent(p)) return;
   const delay = raidInterval(p.raidsCleared, data);
   p.raidElapsed = Math.min(delay, p.raidElapsed + dt);
   if (p.raidElapsed + 1e-8 >= delay) p.raidPending = true;
@@ -132,11 +134,37 @@ export function tickRaid(p: Progress, dt: number, data: GameData): void {
 
 const cleaningUp = (p: Progress): boolean => p.cleanup.remaining > 0 && p.cleanup.classes.length > 0;
 
+/** 알람을 꺼 두었나. 첫 습격은 미룰 수 없으므로 치르기 전에는 늘 켜져 있다. */
+const alarmSilent = (p: Progress): boolean => p.alarmOff && p.raidSeen;
+
+/** 알람을 끄거나 켠다. 켜면 처음부터 다시 센다. 첫 습격 전이거나 이미 울렸으면 false. */
+export function flipAlarm(p: Progress): boolean {
+  if (!p.raidSeen || (p.raidPending && !cleaningUp(p))) return false;
+  p.alarmOff = !p.alarmOff;
+  p.raidElapsed = 0;
+  p.raidPending = false;
+  return true;
+}
+
+/** 지금 알람을 당겨 습격을 부를 수 있나(꺼 두었어도 된다). */
+export function canPullAlarm(p: Progress): boolean {
+  return p.raidSeen && !p.raidPending && !p.dragon && p.foePending === null && p.raidRest <= 0 && !cleaningUp(p);
+}
+
+/** 습격을 1분(raid.pull) 앞당긴다. 다 당기면 시간이 다 된 것과 같은 습격이 바로 온다. */
+export function pullAlarm(p: Progress, data: GameData): boolean {
+  if (!canPullAlarm(p)) return false;
+  const delay = raidInterval(p.raidsCleared, data);
+  p.raidElapsed = Math.min(delay, p.raidElapsed + data.balance.raid.pull);
+  if (p.raidElapsed + 1e-8 >= delay) p.raidPending = true;
+  return true;
+}
+
 export function raidReady(p: Progress): boolean {
   return !p.dragon && (p.foePending !== null || (p.raidPending && !cleaningUp(p)));
 }
 
-export type RaidNoticeState = 'calm' | 'soon' | 'now' | 'due' | 'cleaning';
+export type RaidNoticeState = 'calm' | 'soon' | 'now' | 'due' | 'cleaning' | 'off';
 /** 마당의 습격 예고: 남은 초와 게이지 0..1. */
 export interface RaidNotice { state: RaidNoticeState; left: number; fill: number }
 
@@ -145,6 +173,7 @@ export function raidNotice(p: Progress, data: GameData): RaidNotice {
   if (p.raidPending) return { state: cleaningUp(p) ? 'cleaning' : 'due', left: 0, fill: 1 };
   const delay = raidInterval(p.raidsCleared, data);
   const left = Math.max(0, delay - p.raidElapsed);
+  if (alarmSilent(p)) return { state: 'off', left, fill: Math.min(1, p.raidElapsed / delay) };
   const { soon, now } = data.balance.raid.notice;
   return { state: left <= now ? 'now' : left <= soon ? 'soon' : 'calm', left, fill: Math.min(1, p.raidElapsed / delay) };
 }
@@ -159,6 +188,7 @@ export function applyRaidResult(
   else {
     p.raidElapsed = 0;
     p.raidPending = false;
+    p.raidRest = data.balance.raid.rest;
     if (success) p.raidsCleared += 1;
   }
   if (success) {

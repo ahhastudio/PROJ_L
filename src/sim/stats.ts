@@ -37,7 +37,7 @@ export const STAT_KEYS = [
   'device.power', 'device.speed', 'device.range', 'device.pierce',
   'relic.moons', 'relic.split', 'relic.flame', 'relic.judgment', 'relic.echo', 'relic.lightning', 'relic.pull', 'relic.eruption',
   'relic.element', 'relic.haste', 'relic.quake', 'relic.freeze', 'relic.giant', 'relic.reset', 'relic.breath', 'relic.knights',
-  'crit.chance', 'crit.damage', 'boost.full', 'boost.auto', 'boost.sun', 'gold.double', 'cost.mult', 'boss.mult', 'reach.power', 'yard.income',
+  'crit.chance', 'crit.damage', 'boost.full', 'boost.ally', 'boost.sun', 'gold.double', 'cost.mult', 'boss.mult', 'reach.power', 'yard.income',
 ] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
 
@@ -71,7 +71,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
     'device.power': 1, 'device.speed': 1, 'device.range': 1, 'device.pierce': 0,
     'relic.moons': 0, 'relic.split': 0, 'relic.flame': 0, 'relic.judgment': 0, 'relic.echo': 0, 'relic.lightning': 0, 'relic.pull': 0, 'relic.eruption': 0,
     'relic.element': 0, 'relic.haste': 0, 'relic.quake': 0, 'relic.freeze': 0, 'relic.giant': 0, 'relic.reset': 0, 'relic.breath': 0, 'relic.knights': 0,
-    'crit.chance': 0, 'crit.damage': 1.5, 'boost.full': 1, 'boost.auto': 1, 'boost.sun': 1, 'gold.double': 0, 'cost.mult': 1, 'boss.mult': 1, 'reach.power': 0, 'yard.income': 0,
+    'crit.chance': 0, 'crit.damage': 1.5, 'boost.full': 1, 'boost.ally': 1, 'boost.sun': 1, 'gold.double': 0, 'cost.mult': 1, 'boss.mult': 1, 'reach.power': 0, 'yard.income': 0,
   };
 
   // 노드(레벨만큼)와 가진 유물(한 번씩)이 같은 순서로 붙는다
@@ -139,7 +139,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
       echo: v['relic.echo'], lightning: v['relic.lightning'], pull: v['relic.pull'], eruption: v['relic.eruption'],
       element: v['relic.element'], haste: v['relic.haste'], quake: v['relic.quake'], freeze: v['relic.freeze'],
       giant: v['relic.giant'], reset: v['relic.reset'], breath: v['relic.breath'], knights: v['relic.knights'],
-      critChance: v['crit.chance'], critDamage: v['crit.damage'], boostFull: v['boost.full'], boostAuto: v['boost.auto'], boostSun: v['boost.sun'],
+      critChance: v['crit.chance'], critDamage: v['crit.damage'], boostFull: v['boost.full'], boostAlly: v['boost.ally'], boostSun: v['boost.sun'],
       greed: v['gold.double'], costMult: v['cost.mult'], bossMult: v['boss.mult'], reachPower: v['reach.power'], yardIncome: v['yard.income'],
     },
   };

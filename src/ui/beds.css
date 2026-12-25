@@ -1,0 +1,105 @@
+/* 아래쪽 상태창: 영웅마다 침대 하나. 이불이 쉬는 시간만큼 얼굴 쪽으로 올라왔다가 내려온다. 1280×720 기준 치수이고 --k로 창에 맞춘다. */
+.hud-slots { display: flex; align-items: flex-end; gap: 11px; margin-top: 20px; zoom: var(--k); }
+.hud-slot {
+  --f: #8e9bb5; position: relative; width: 72px; height: 82px; box-sizing: border-box; border: 3px solid var(--ink); border-radius: 21px 21px 10px 10px;
+  background: #fff; box-shadow: 0 4px 0 var(--ink); pointer-events: auto; touch-action: none; cursor: pointer;
+}
+.hud-slot-sword { --c: #ffd9d4; --ring: #ff5246; --f: repeating-linear-gradient(45deg, #ffffff2b 0 6px, transparent 6px 14px), #e23b30; }
+.hud-slot-archer { --c: #d3f0d5; --ring: #55df70; --f: repeating-linear-gradient(0deg, #ffffff38 0 9px, transparent 9px 18px), repeating-linear-gradient(90deg, #ffffff38 0 9px, transparent 9px 18px), #46a552; }
+.hud-slot-mage { --c: #e2d8fb; --ring: #b870ff; --f: radial-gradient(circle at 7px 7px, #ffe48a 0 2.4px, transparent 3px) 0 0 / 20px 20px, radial-gradient(circle at 17px 17px, #ffffff8c 0 1.6px, transparent 2.2px) 0 0 / 20px 20px, #7a55cf; }
+.hud-slot-priest { --c: #ffefc0; --ring: #ffc531; --f: radial-gradient(circle at 8px 8px, #fffdf8 0 4px, transparent 4.6px) 0 0 / 18px 18px, #ffc93a; }
+.hud-slot-cat { --c: #ffe3bd; --ring: #ffb45e; --f: repeating-linear-gradient(90deg, #ffffff40 0 5px, transparent 5px 12px), #ef8a34; margin-left: 14px; }
+.hud-slot-miner { --c: #ffe9b0; --f: repeating-linear-gradient(-45deg, #ffffff30 0 5px, transparent 5px 11px), #8a6a4a; pointer-events: none; }
+.hud-slot-cat:not(.hud-off) + .hud-slot-miner { margin-left: 0; }
+.hud-slot.main { width: 89px; height: 99px; }
+
+.hud-slot-icon { position: absolute; inset: 0; border-radius: 17px 17px 7px 7px; overflow: hidden; background: var(--c); }
+.hud-slot-icon svg { position: absolute; left: 28%; top: 20%; width: 44%; height: 38%; color: #1d142099; }
+/* 네 얼굴의 폭과 눈높이를 맞춘다(궁수는 귀까지 그려져 있어 얼굴이 작다) */
+.hud-slot-icon img { position: absolute; left: 0; top: 0; width: 100%; aspect-ratio: 1; pointer-events: none; transform-origin: 0 0; }
+.hud-slot-sword img { transform: translate(-1%, -6%) scale(1.09); }
+.hud-slot-archer img { transform: translate(-14.8%, -17.5%) scale(1.4); }
+.hud-slot-mage img { transform: translate(-10.2%, -4.2%) scale(1.15); }
+/* 한 칸 192px짜리 그림에서 얼굴 124px만 잘라 쓴다 */
+.hud-slot-cat .hud-slot-icon::before { content: ''; position: absolute; left: 0; top: 0; width: 100%; aspect-ratio: 1; background: url('./title/cats.webp') calc(1.67% + var(--coat, 0%) * .9621) 11% / 1548.4% auto no-repeat; }
+.hud-slot-miner .hud-slot-icon::before { background: url('./portraits/miner.png') center / cover; }
+.hud-slot[data-state='locked'] img, .hud-slot:not([data-state='locked']) .hud-slot-icon svg { display: none; }
+
+.hud-quilt { position: absolute; left: -1px; right: -1px; bottom: -1px; height: 20%; background: var(--f); border-top: 3px solid var(--ink); transition: height .2s; }
+.hud-quilt::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: #fffdf8; border-bottom: 2.5px solid var(--ink); }
+.hud-slot.cooling .hud-quilt { height: calc(20% + var(--sleep, 0) * 34%); }
+
+.hud-slot-key {
+  position: absolute; left: -8px; top: -8px; z-index: 2; min-width: 23px; height: 23px; box-sizing: border-box; border-radius: 5px;
+  background: var(--ink); color: #fff; font-size: 14px; line-height: 23px; font-weight: 900; text-align: center;
+}
+.hud-slot-star {
+  display: none; position: absolute; left: 50%; bottom: -10px; z-index: 3; transform: translateX(-50%); padding: 3px 9px; white-space: nowrap;
+  background: #ffc93a; color: var(--ink); border: 2.5px solid var(--ink); border-radius: 8px; font-size: 13px; line-height: 1; font-weight: 900;
+}
+.hud-slot.main .hud-slot-star { display: block; }
+body .hud-slot-sub {
+  position: absolute; left: 0; right: 0; bottom: 5px; z-index: 2; text-align: center; color: #fff; font-size: 21px; line-height: 1; font-weight: 900;
+  -webkit-text-stroke-width: 5px; font-variant-numeric: tabular-nums;
+}
+.hud-slot-sub:empty { display: none; }
+/* 이 영웅이 최근 30초 동안 번 초당 골드 */
+.hud-slot-rate {
+  position: absolute; left: 50%; bottom: calc(100% + 4px); transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 2px;
+  padding: 0 6px 0 2px; border-radius: 8px; background: rgba(10, 14, 24, .62); white-space: nowrap; pointer-events: none;
+  font-size: 12px; line-height: 16px; font-weight: 800; color: #ffd75e; font-variant-numeric: tabular-nums;
+}
+.hud-slot-rate .hud-coin { width: 15px; height: 15px; }
+.hud-slot-sleep {
+  display: none; position: absolute; z-index: 3; right: -9px; top: -20px; align-items: flex-end; pointer-events: none;
+  color: #fff; font: italic 1000 19px/1 system-ui, sans-serif; -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill;
+}
+.hud-slot.resting .hud-slot-sleep { display: flex; }
+.hud-slot-sleep i { paint-order: stroke fill; }
+.hud-slot-sleep i:nth-child(2) { font-size: 15px; margin-bottom: 6px; }
+.hud-slot-sleep i:nth-child(3) { font-size: 12px; margin-bottom: 12px; }
+
+/* 부를 수 있는 동료는 흰 테, 다음 발사에 합류하면 벌떡 일어난다 */
+.hud-slot.ready { box-shadow: 0 4px 0 var(--ink), 0 0 0 4px #ffffffd9; }
+.hud-slot.main { box-shadow: 0 4px 0 var(--ink), 0 0 0 3px #ffc93a, 0 0 0 6px var(--ink); }
+.hud-slot.joined:not(.main) { transform: translateY(-16px) rotate(-3deg); box-shadow: 0 0 0 5px #ffc93a, 0 0 0 8px var(--ink); }
+.hud-slot.fresh { outline: 3px solid #fff; outline-offset: 5px; }
+/* 성직자의 축복: 조합색 테두리와 남은 초 */
+.hud-slot.blessed { box-shadow: 0 0 0 4px var(--blessing, #ffd65a), 0 0 0 7px var(--ink), 0 0 16px 8px color-mix(in srgb, var(--blessing, #ffd65a) 60%, transparent); }
+.hud-slot-bless {
+  position: absolute; left: -16px; top: 24px; z-index: 3; padding: 1px 5px; border-radius: 9px; pointer-events: none;
+  background: color-mix(in srgb, var(--blessing, #ffd65a) 36%, white); color: #171228; border: 2px solid var(--ink); font-size: 12px; font-weight: 900; line-height: 1.2;
+}
+
+.hud-slot[data-state='locked'] { --c: #c3cad8; --f: #8e9bb5; transform: scale(.88); transform-origin: 50% 100%; cursor: default; }
+/* 집을 치우는 동안: 빗자루 판이 채워지고 남은 시간이 오른쪽 위에 */
+.hud-clean { display: none; }
+.hud-slot[data-state='cleaning'] .hud-slot-icon { filter: saturate(.6); }
+.hud-slot[data-state='cleaning'] .hud-clean {
+  position: absolute; inset: auto -5px -8px; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 1px; padding: 0 0 3px;
+  font: 900 11px/1.45 system-ui, sans-serif; color: var(--ink); background: #ffc93a; border: 2.5px solid var(--ink); border-radius: 6px; transform: rotate(-3deg);
+}
+.hud-clean::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 3px; background: linear-gradient(to right, #42d6ad var(--tidy), #522945 var(--tidy)); }
+.hud .hud-clean svg { flex: none; width: 1.2em; height: 1.2em; }
+body .hud-slot[data-state='cleaning'] .hud-slot-sub { inset: -9px -9px auto auto; padding: 3px 6px; border-radius: 6px; background: var(--ink); font-size: 14px; -webkit-text-stroke-width: 0; }
+.hud-slot[data-state='cleaning'] :is(.hud-slot-star, .hud-slot-key) { display: none; }
+
+/* 습격 전투 중의 작은 칸(hud.css의 --tile) */
+.hud-slot .raid-reload { --c: var(--ring); }
+.fighting .hud-slots { zoom: 1; }
+body .fighting .hud-slot { border-radius: 14px 14px 8px 8px; }
+.fighting .hud-slot-icon { border-radius: 10px 10px 5px 5px; }
+.fighting .hud-slot-star { display: none !important; }
+body .fighting .hud-slot-sub { font-size: 15px; bottom: 2px; }
+.fighting .hud-quilt { height: 13%; border-top-width: 2px; }
+.fighting .hud-quilt::before { height: 4px; border-bottom-width: 2px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .hud-slot { transition: transform .2s cubic-bezier(.3, 1.6, .5, 1); }
+  .hud-slot-sleep { animation: bed-doze 2s ease-in-out infinite; }
+  .hud-slot.fresh { animation: bed-fresh .9s ease-in-out infinite alternate; }
+  .hud-clean svg { animation: bed-sweep .52s alternate ease-in-out infinite; }
+}
+@keyframes bed-doze { 50% { transform: translate(3px, -5px); } }
+@keyframes bed-fresh { from { outline-color: rgba(255, 255, 255, .25); } to { outline-color: #fff; } }
+@keyframes bed-sweep { from { rotate: -20deg; } to { rotate: 18deg; translate: 5px 0; } }

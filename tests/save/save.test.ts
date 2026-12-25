@@ -126,7 +126,7 @@ describe('save', () => {
       raidsCleared: 2, raidPending: true, raidElapsed: 600, autoFireOff: true, guardiansRest: false, cleanup: { classes: ['mage', 'sword'], remaining: 30 },
       sealSeen: true, demonLordDefeated: true, castleFallen: true, foePending: 'knights', wondersDone: ['dwarf'], landmarksDone: ['boar_chief', 'yeti_bro'],
       main: 'mage', cooldowns: { sword: 0, archer: 12, mage: 0, priest: 3.5 }, unionSeen: true, fog: 'AAAA',
-      raidLayouts: { pine_fork: { sword: [3, 40], fan: [0, 26] } }, raidSeen: true, regionsCleared: ['north-meadow'],
+      raidLayouts: { pine_fork: { sword: [3, 40], fan: [0, 26] } }, raidSeen: true, alarmOff: true, raidRest: 90, regionsCleared: ['north-meadow'],
     };
     saveProgress(kv, p);
     expect(loadProgress(kv, DATA)).toEqual(p);

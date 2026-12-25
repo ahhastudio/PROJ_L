@@ -8,24 +8,8 @@
 .hud svg { width: 100%; height: 100%; fill: currentColor; display: block; }
 .hud-off { display: none !important; }
 
-/* ---- 좌측 상단: 미니맵 ---- */
-.hud { --map: 176px; }
-.hud-map {
-  position: absolute; top: max(6px, env(safe-area-inset-top)); left: max(6px, env(safe-area-inset-left));
-  width: var(--map); height: var(--map); filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
-  pointer-events: auto; touch-action: none; cursor: pointer;
-}
-.hud-map-canvas { display: block; width: 100%; height: 100%; }
-/* 확대·축소 단추: 미니맵 오른쪽 아래 */
-.hud-map-zoom { position: absolute; right: -6px; bottom: -4px; display: flex; flex-direction: column; gap: 4px; }
-.hud-map-zoom button {
-  width: 30px; height: 30px; padding: 0; border-radius: 50%; cursor: pointer;
-  font: 900 20px/1 system-ui, sans-serif; color: #1d1420; background: #f5e8ca;
-  border: 3px solid #1d1420; box-shadow: 0 2px 0 #1d1420;
-}
-.hud-map-zoom button:hover:not(:disabled) { background: #fff6dc; }
-.hud-map-zoom button:active:not(:disabled) { transform: translateY(2px); box-shadow: none; }
-.hud-map-zoom button:disabled { opacity: .4; cursor: default; }
+/* 자명종 미니맵(raid-clock.css)의 자리. --k는 창 크기에 따른 배율이다(hud.ts의 hudScale) */
+.hud { --k: 1; --map-top: max(6px, env(safe-area-inset-top)); --map: calc(var(--k) * 212px); }
 
 /* ---- 상단: 거리 바(날아가는 동안) ---- */
 .hud-top {
@@ -105,24 +89,22 @@
 /* 터치 세로에서는 PC와 같은 상단 스킬 아이콘을 쓴다. 가로에서만 엄지 옆 버튼을 남긴다. */
 body:has(.touch-ui.on) .hud-tree-key { display: none; }
 @media (orientation: landscape) {
-  body:has(.touch-ui.on) .hud-tree:not(.hud-mapbtn, .hud-autobtn, .hud-codexbtn, .hud-guardbtn) { display: none; }
+  body:has(.touch-ui.on) .hud-tree:not(.hud-codexbtn, .hud-guardbtn) { display: none; }
 }
 @media (orientation: portrait) {
   .touch-ui .touch-tree { display: none; }
 }
-/* 자동 발사 단추: 켜지면 밝은 초록, 꺼지면 흐리게 빗금 */
-.hud-autobtn svg { fill: #9be07a; }
+/* 신수 단추: 꺼지면 흐리게 빗금 */
 .hud-codexbtn svg { fill: #ffd668; }
-:is(.hud-autobtn, .hud-guardbtn).off { opacity: .55; }
-.hud-autobtn.off svg { fill: #8a909c; }
-:is(.hud-autobtn, .hud-guardbtn).off::after {
+.hud-guardbtn.off { opacity: .55; }
+.hud-guardbtn.off::after {
   content: ''; position: absolute; left: 8px; right: 8px; top: 50%; height: 3px; border-radius: 2px;
   background: #ff7062; transform: rotate(-45deg);
 }
 
 /* ---- 미니맵 아래: 빨리 감기 ---- */
 .hud-fast {
-  position: absolute; top: calc(var(--map) + 12px); left: max(12px, env(safe-area-inset-left));
+  position: absolute; top: calc(var(--map-top) + var(--map) + 8px); left: max(12px, env(safe-area-inset-left));
   font-weight: 800; font-size: 14px; color: #9fe3ff;
   background: rgba(10, 14, 24, 0.45); border-radius: 4px; padding: 3px 8px;
 }
@@ -160,84 +142,6 @@ body:has(.touch-ui.on) .hud-tree-key { display: none; }
 }
 .hud-charge-fill { height: 100%; width: 0; background: linear-gradient(to right, #ffcf5a, #ff7a2e); }
 .hud-charge-fill.full { background: linear-gradient(to right, #ffe9a0, #fff); box-shadow: 0 0 8px #fff; }
-
-.hud-slots { display: flex; gap: 8px; align-items: flex-end; margin-top: 18px; }
-/* 초상화 위: 이 영웅이 최근 30초 동안 번 초당 골드 */
-.hud-slot-rate {
-  position: absolute; left: 50%; bottom: calc(100% + 3px); transform: translateX(-50%); z-index: 2;
-  display: flex; align-items: center; gap: 2px; white-space: nowrap; pointer-events: none;
-  padding: 0 6px 0 2px; border-radius: 8px; background: rgba(10, 14, 24, 0.62);
-  font-size: 12px; line-height: 16px; font-weight: 800; color: #ffd75e; font-variant-numeric: tabular-nums;
-}
-.hud-slot-rate .hud-coin { width: 15px; height: 15px; }
-/* 성직자의 축복: 조합색 테두리와 남은 초(초상화 왼쪽 가운데, 번호 키 아래) */
-.hud-slot.blessed { box-shadow: 0 0 0 3px var(--blessing, #ffd65a), 0 0 14px 4px color-mix(in srgb, var(--blessing, #ffd65a) 60%, transparent); }
-.hud-slot-bless {
-  position: absolute; left: -16px; top: 24px; z-index: 3; padding: 1px 5px; border-radius: 9px; pointer-events: none;
-  background: color-mix(in srgb, var(--blessing, #ffd65a) 36%, white); color: #171228; border: 2px solid #1d1420; font-size: 12px; font-weight: 900; line-height: 1.2;
-}
-.hud-slot {
-  position: relative; width: 68px; height: 68px; box-sizing: border-box; border-radius: 12px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-  background: rgba(10, 14, 24, 0.55); border: 2px solid var(--c, #fff);
-}
-.hud-slot { pointer-events: auto; touch-action: none; cursor: pointer; }
-.hud-slot-key { text-shadow: 0 0 3px #000, 0 1px 2px #000; position: absolute; left: 4px; top: 2px; font-size: 10px; line-height: 11px; font-weight: 700; opacity: 0.8; }
-.hud-slot-star { text-shadow: 0 0 3px #000, 0 1px 2px #000; position: absolute; right: 3px; top: 1px; font-size: 12px; line-height: 13px; color: #ffd24a; display: none; }
-.hud-slot.main { border: 3px solid #ffd24a; box-shadow: 0 0 8px rgba(255, 210, 74, 0.7); }
-.hud-slot.fresh { outline: 3px solid #fff; outline-offset: 3px; animation: hud-fresh 0.9s ease-in-out infinite alternate; }
-@keyframes hud-fresh { from { outline-color: rgba(255, 255, 255, 0.25); } to { outline-color: #fff; } }
-.hud-slot.main .hud-slot-star { display: block; }
-.hud-slot-sleep {
-  display: none; position: absolute; z-index: 3; bottom: calc(100% + 5px); right: 2px;
-  pointer-events: none; color: #fff8d7; font: italic 1000 16px/1 system-ui, sans-serif;
-  -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; filter: drop-shadow(0 2px 0 var(--ink));
-  transform: rotate(-13deg);
-}
-.hud-slot.resting .hud-slot-sleep { display: flex; align-items: flex-end; }
-.hud-slot-sleep i { paint-order: stroke fill; animation: hud-doze 2.6s ease-in-out infinite; }
-.hud-slot-sleep i:nth-child(2) { color: #b4efff; font-size: 15px; margin-bottom: 5px; animation-delay: -.25s; }
-.hud-slot-sleep i:nth-child(3) { color: #b4efff; font-size: 12px; margin-bottom: 10px; animation-delay: -.5s; }
-@keyframes hud-doze { 50% { transform: translateY(-3px); } }
-@media (prefers-reduced-motion: reduce) { .hud-slot-sleep i { animation: none; } }
-.hud-slot-sword { --c: #8fb8ff; }
-.hud-slot-archer { --c: #8fe08a; }
-.hud-slot-mage { --c: #ff9a5a; }
-.hud-slot-priest { --c: #ffe17a; }
-/* 초상화가 네모난 칸을 꽉 채운다 */
-.hud-slot .hud-slot-icon { position: absolute; inset: 0; border-radius: var(--slot-inner, 9px); display: grid; place-items: center; overflow: hidden; }
-.hud-slot-icon svg { width: 22px; height: 22px; }
-.hud-slot-icon img { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
-.hud-slot[data-state='locked'] .hud-slot-icon img,
-.hud-slot:not([data-state='locked']) .hud-slot-icon svg { display: none; }
-.hud-slot-sub { position: relative; margin-top: auto; font-size: 10px; line-height: 11px; min-height: 11px; color: #d8d2c4; }
-.hud-slot[data-state='locked'] { border-color: rgba(255, 255, 255, 0.25); opacity: 0.55; }
-.hud-slot[data-state='locked'] .hud-slot-icon { color: #bbb; }
-.hud-slot[data-state='cleaning'] { border-style: dashed; }
-.hud-slot[data-state='cleaning'] .hud-slot-icon { color: #e6c79a; }
-.hud-slot[data-state='cleaning'] .hud-slot-sub { color: #ffd2a0; font-weight: 700; }
-
-/* 합동기에 부를 수 있는 동료: 직업 색으로 은은하게 빛난다 */
-.hud-slot.ready { animation: hud-ready 1.4s ease-in-out infinite alternate; }
-@keyframes hud-ready { from { box-shadow: 0 0 3px var(--c); } to { box-shadow: 0 0 13px 2px var(--c); } }
-.hud-slot.ready.fresh { animation: hud-ready 1.4s ease-in-out infinite alternate, hud-fresh 0.9s ease-in-out infinite alternate; }
-/* 다음 발사에 합류: 직업 색으로 채우고 위로 올라온다 */
-.hud-slot.joined { transform: translateY(-4px); border-color: #fff; }
-.hud-slot.joined .hud-slot-sub { font-weight: 800; }
-/* 쿨타임은 초상화와 같은 안쪽 모서리를 따라 줄어든다. 가운데를 뚫어 표정은 가리지 않는다. */
-.hud-slot.cooling::after {
-  content: ''; position: absolute; inset: 0; border-radius: var(--slot-inner, 9px); pointer-events: none;
-  padding: 3px; background: conic-gradient(#ffdf63 var(--wait, 0deg), #281c35b3 0);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-}
-.hud-slot.cooling .hud-slot-sub {
-  position: absolute; z-index: 1; bottom: -7px; border-radius: 4px;
-  padding: 1px 5px 2px; background: var(--ink, #221827); color: #fff0ae;
-  font-variant-numeric: tabular-nums; line-height: 1.1; -webkit-text-stroke: 0; text-shadow: none;
-}
 
 /* ---- 날아가는 기술의 남은 힘 ---- */
 .hud-power {
@@ -307,9 +211,6 @@ body:has(.touch-ui.on) .hud-tree-key { display: none; }
 
 /* ---- 낮은 화면(휴대폰 가로): 위아래를 촘촘하게 ---- */
 @media (max-height: 480px) {
-  .hud { --map: 116px; }
-  .hud-slot { width: 52px; height: 52px; border-radius: 8px; }
-  .hud-slot { --slot-inner: 6px; }
   .hud-bar-text { margin-top: 6px; font-size: 12px; }
   .hud-burst-gold { font-size: 48px; }
   .hud-toast { top: 34%; }
@@ -319,7 +220,7 @@ body:has(.touch-ui.on) .hud-tree-key { display: none; }
 @media (orientation: portrait) and (max-width: 700px) {
   .hud-top { width: calc(100vw - 24px); }
   /* 비어 있는 상단 여백을 줄이고 거리 바와 합동기 표시가 있을 때만 자리를 비운다. */
-  .hud { --map: 116px; --corner-top: max(36px, calc(env(safe-area-inset-top) + 6px)); }
+  .hud { --map-top: var(--corner-top); --corner-top: max(36px, calc(env(safe-area-inset-top) + 6px)); }
   .hud:has(.yard-tally) { --corner-top: max(56px, calc(env(safe-area-inset-top) + 54px)); }
   .hud:has(.hud-top:not(.hud-off), .hud-frenzy:not(.hud-off), .hud-team:not(.hud-off)) {
     --corner-top: max(82px, calc(env(safe-area-inset-top) + 66px));
@@ -327,14 +228,10 @@ body:has(.touch-ui.on) .hud-tree-key { display: none; }
   .hud:has(.hud-team.firing:not(.hud-off), .hud-team.defending:not(.hud-off)) {
     --corner-top: max(116px, calc(env(safe-area-inset-top) + 112px));
   }
-  .hud-map { top: var(--corner-top); }
   .hud-right { top: var(--corner-top); }
   .hud-right .hud-tree { margin-top: 1px; }
-  .hud-fast { top: calc(var(--corner-top) + var(--map) + 10px); }
   .hud-bottom { bottom: 24px; left: 12px; transform: none; align-items: flex-start; }
   .hud-charge { width: 232px; }
-  .hud-slot { width: 52px; height: 52px; border-radius: 8px; }
-  .hud-slot { --slot-inner: 6px; }
   .hud-burst-gold { font-size: 44px; }
   .hud-toast { top: 36%; }
 }
@@ -435,7 +332,7 @@ body .fighting .hud-slot.main { box-shadow:0 0 0 2px #ffdc52,0 0 0 4px var(--ink
 
 /* ---- 날아오는 용: 미니맵 아래 습격 예고 자리에 이름과 체력, 집까지 남은 길. 다가오는 용을 가리지 않게 구석에 둔다 ---- */
 .hud-dragon {
-  position: absolute; top: calc(var(--map-top) + var(--map) + 10px); left: max(12px, env(safe-area-inset-left)); width: max-content; min-width: 232px; max-width: 290px; box-sizing: border-box; transform-origin: 0 0;
+  position: absolute; top: calc(var(--map-top) + var(--k) * 178px); left: max(12px, env(safe-area-inset-left)); width: max-content; min-width: 232px; max-width: 290px; box-sizing: border-box; transform-origin: 0 0;
   display: grid; grid-template: auto auto 14px / 44px 1fr; column-gap: 8px; align-items: center; padding: 4px 11px 8px 6px;
   border: 3px solid #1d1420; border-radius: 12px; background: #8a1c1c; box-shadow: 2px 4px 0 rgba(29, 20, 32, .7); color: #fff6e0; text-shadow: 0 2px 0 #1d1420; white-space: nowrap;
 }
@@ -456,51 +353,6 @@ body .fighting .hud-slot.main { box-shadow:0 0 0 2px #ffdc52,0 0 0 4px var(--ink
 @keyframes hud-dragon-near { to { transform: scale(1.06); } }
 @media (prefers-reduced-motion: no-preference) { .hud-dragon.hit .hud-dragon-face, .hud-dragon.hit .hud-dragon-life { animation: hud-dragon-hit .3s ease-out; } }
 @keyframes hud-dragon-hit { 0% { translate: 5px -2px; filter: brightness(2.4); } 35% { translate: -4px 1px; } 70% { translate: 2px 0; } }
-
-/* ---- 미니맵 아래: 다음 습격 예고. 평소엔 고블린이 깃발을 들고 집으로 달려오고, 1분 전부터 글자가 붙는다 ---- */
-.hud { --map-top: max(6px, env(safe-area-inset-top)); }
-@media (orientation: portrait) and (max-width: 700px) { .hud { --map-top: var(--corner-top); } }
-.hud-raid-flag {
-  position: absolute; top: calc(var(--map-top) + var(--map) + 8px); left: max(12px, env(safe-area-inset-left));
-  display: flex; align-items: center; gap: 6px; transform-origin: 0 0; white-space: nowrap;
-}
-.hud-raid-road { --run: .34s; position: relative; width: 176px; height: 53px; }
-.hud-raid-road::before {
-  content: ''; position: absolute; left: 0; right: 14px; bottom: 1px; height: 9px; border: 3px solid #1d1420; border-radius: 6px;
-  background: linear-gradient(90deg, #f2a23c 0 var(--fill), #cdb98c var(--fill)); box-shadow: 1px 2px 0 rgba(29, 20, 32, .6); box-sizing: border-box;
-}
-.hud-raid-runner { position: absolute; bottom: 4px; left: calc((100% - 76px) * var(--at)); width: 52px; height: 48px; will-change: transform; }
-.hud-raid-runner svg { overflow: visible; }
-.hud-raid-flag[data-state=calm] .hud-raid-runner { filter: drop-shadow(0 0 1px #fff6e0) drop-shadow(0 0 1px #fff6e0); }
-.hud-raid-home { position: absolute; right: 0; bottom: 0; width: 26px; height: 26px; color: #fff0c9; }
-.hud-raid-home svg { overflow: visible; stroke: #1d1420; stroke-width: 3px; paint-order: stroke; stroke-linejoin: round; }
-.hud-goblin-b { opacity: 0; }
-.hud-raid-flag b { display: none; font-weight: 900; font-size: 17px; letter-spacing: .03em; font-variant-numeric: tabular-nums; color: #fff6e0; }
-.hud-raid-flag:not([data-state=calm]) { padding: 3px 12px 3px 6px; border: 3px solid #1d1420; border-radius: 10px; background: #8a3a2c; box-shadow: 2px 3px 0 rgba(29, 20, 32, .7); text-shadow: 0 2px 0 #1d1420; }
-.hud-raid-flag:not([data-state=calm]) .hud-raid-road { width: 41px; height: 38px; }
-.hud-raid-flag:not([data-state=calm]) .hud-raid-road::before, .hud-raid-flag:not([data-state=calm]) .hud-raid-home { display: none; }
-.hud-raid-flag:not([data-state=calm]) .hud-raid-runner { left: 0; bottom: 0; width: 100%; height: 100%; }
-.hud-raid-flag:not([data-state=calm]) b { display: inline-block; }
-.hud-raid-flag:is([data-state=now], [data-state=due]) { background: #b3170c; }
-.hud-raid-flag:is([data-state=now], [data-state=due]) b { font-size: 24px; }
-@media (max-width: 480px) { .hud-raid-flag:is([data-state=now], [data-state=due]) b { font-size: 19px; } }
-.hud-raid-flag[data-state=cleaning] { background: #5c5470; }
-@media (prefers-reduced-motion: no-preference) {
-  .hud-goblin-a { animation: hud-goblin-step var(--run) step-end infinite; }
-  .hud-goblin-b { animation: hud-goblin-step var(--run) step-end infinite; animation-delay: calc(var(--run) / -2); }
-  .hud-goblin-body { animation: hud-goblin-bob calc(var(--run) / 2) ease-in-out infinite alternate; }
-  .hud-raid-cloth { transform-origin: 16px 10px; animation: hud-raid-wave calc(var(--run) * .8) ease-in-out infinite alternate; }
-  .hud-raid-flag:not([data-state=calm]) .hud-raid-road { --run: .24s; }
-  .hud-raid-flag:is([data-state=now], [data-state=due]) .hud-raid-road { --run: .16s; }
-  /* 치우는 동안은 고블린도 멈춰서 기다린다 */
-  .hud-raid-flag[data-state=cleaning] :is(.hud-goblin-a, .hud-goblin-b, .hud-goblin-body) { animation: none; }
-  .hud-raid-flag[data-state=now] { animation: hud-raid-pound 1s ease-out infinite; }
-  .hud-raid-flag[data-state=due] { animation: hud-raid-pound .5s ease-out infinite; }
-}
-@keyframes hud-goblin-step { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }
-@keyframes hud-goblin-bob { to { transform: translateY(-2.5px) rotate(1.5deg); } }
-@keyframes hud-raid-wave { from { transform: skewY(-7deg); } to { transform: skewY(9deg) scaleX(.9); } }
-@keyframes hud-raid-pound { 0% { transform: scale(1.16); } 45%, 100% { transform: scale(1); } }
 
 /* ---- 유물 발견: 등급 색 빛살과 만화 별 앞으로 유물이 튀어나온다 ---- */
 .hud-reveal {

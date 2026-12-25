@@ -76,6 +76,10 @@ export interface Balance {
   raid: { interval: { baseSeconds: number; growAfter: number; stepSeconds: number; maxSeconds: number };
     /** 습격 예고: 글자가 뜨는 남은 초, 빨갛게 커지는 남은 초 */
     notice: { soon: number; now: number };
+    /** 습격이 끝난 뒤 알람을 다시 당길 수 있을 때까지(초) */
+    rest: number;
+    /** 검기 한 번이 습격을 당기는 시간(초) */
+    pull: number;
           difficulty: { gateIndex: number; count: number; budget: number; hpFactor: number; streams: number; leakShare?: number }[];
           startMin: number; startMax: number; walkSpeed: number; spread: number;
           rewardMult: number; frontHalf: number; leakShare: number; fenceSeconds: number; knock: number; unionSpeed: number;
@@ -323,7 +327,7 @@ export interface PartyStats {
   relic?: RelicStats;
 }
 /**
- * critChance·critDamage: 치명타 확률과 배율, boostFull·boostAuto·boostSun: 풀차지·자동 발사·다섯 번째 발사 위력 배율,
+ * critChance·critDamage: 치명타 확률과 배율, boostFull·boostAlly·boostSun: 풀차지·동료 공격·다섯 번째 발사 위력 배율,
  * greed: 처치 골드 두 배 확률, costMult: 노드 값 배율, bossMult: 보스·벽·결계 피해 배율,
  * reachPower: 1000m마다 붙는 위력 비율, yardIncome: 광부가 캐는 몫(영웅들의 최고 초당 골드 가운데)
  */
@@ -332,7 +336,7 @@ export interface RelicStats {
   moons: number; split: number; flame: number; judgment: number; echo: number; lightning: number;
   pull: number; eruption: number; element: number; haste: number; quake: number; freeze: number;
   giant: number; reset: number; breath: number; knights: number;
-  critChance: number; critDamage: number; boostFull: number; boostAuto: number; boostSun: number;
+  critChance: number; critDamage: number; boostFull: number; boostAlly: number; boostSun: number;
   greed: number; costMult: number; bossMult: number; reachPower: number; yardIncome: number;
 }
 /** 날아가는 기술의 종류: 직업의 기술(성직자는 빛의 물결)과 합동기. */
@@ -478,6 +482,10 @@ export interface Progress {
   unionSeen: boolean;
   /** 습격을 한 번이라도 치렀다(이기든 지든). 방어 물건 노드가 열린다. */
   raidSeen: boolean;
+  /** 습격 알람을 꺼 두었다(단추·Z 키). 첫 습격을 치른 뒤부터 고를 수 있다. */
+  alarmOff: boolean;
+  /** 알람을 다시 당길 수 있을 때까지 남은 초 */
+  raidRest: number;
   /** 플레이어가 마당 자동 발사를 꺼 두었다(단추·F 키) */
   autoFireOff: boolean;
   /** 신수를 집에서 쉬게 두었다(단추·G 키). 인간 성이 무너지기 전까지만 고를 수 있다. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barPosition, bearingDelta, boostText, facesCastle, raidNoticeText } from '../../src/ui/hud';
+import { barPosition, bearingDelta, boostText, facesCastle, hudScale } from '../../src/ui/hud';
 import { mapPoint } from '../../src/ui/minimap';
 
 const DEG = Math.PI / 180;
@@ -62,14 +62,9 @@ describe('버프 상자', () => {
   });
 });
 
-describe('습격 예고 글자', () => {
-  it('평소에는 숫자가 없고 1분 안에서만 시계가 보인다', () => {
-    const text = (state: 'calm' | 'soon' | 'now' | 'due' | 'cleaning', left = 0) => raidNoticeText({ state, left, fill: 0 });
-    expect(text('calm', 300)).toBe('');
-    expect(text('soon', 60)).toBe('RAID IN 1:00');
-    expect(text('soon', 58.2)).toBe('RAID IN 0:59');
-    expect(text('now', 4.01)).toBe('RAID IN 0:05');
-    expect(text('due')).toBe('RAID INCOMING!');
-    expect(text('cleaning')).toBe('CLEANING UP');
+describe('시계와 침대의 배율', () => {
+  it('1280×720을 1로 창의 좁은 쪽을 따르고, 휴대폰에서도 누를 만큼 남긴다', () => {
+    expect([hudScale(1280, 720), hudScale(1600, 900), hudScale(1920, 720), hudScale(3840, 2160)]).toEqual([1, 1.25, 1, 1.35]);
+    expect([hudScale(844, 390), hudScale(390, 844), hudScale(360, 740)]).toEqual([.72, .72, .62]);
   });
 });

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-15.99 -15.99 159.72 159.72">
+<title>시간술사의 모래시계</title>
+<g stroke-linecap="round" stroke-linejoin="round">
+<g transform="rotate(19 64 64)">
+<path d="M22 21H32V107H22Z" fill="#ce5f24" stroke="#1d1529" stroke-width="4"/>
+<path d="M25 24V103" fill="none" stroke="#ffefbe" stroke-width="2.6"/>
+<ellipse cx="27" cy="64" rx="7" ry="7" fill="#2986ff" stroke="#1d1529" stroke-width="2.2"/>
+<ellipse cx="24.759999999999998" cy="61.55" rx="2.4499999999999997" ry="2.4499999999999997" fill="#fffef3" stroke="none" stroke-width="0"/>
+<g transform="translate(128 0) scale(-1 1)">
+<path d="M22 21H32V107H22Z" fill="#ce5f24" stroke="#1d1529" stroke-width="4"/>
+<path d="M25 24V103" fill="none" stroke="#ffefbe" stroke-width="2.6"/>
+<ellipse cx="27" cy="64" rx="7" ry="7" fill="#2986ff" stroke="#1d1529" stroke-width="2.2"/>
+<ellipse cx="24.759999999999998" cy="61.55" rx="2.4499999999999997" ry="2.4499999999999997" fill="#fffef3" stroke="none" stroke-width="0"/>
+</g>
+<path d="M36 21H92Q96 46 72 64Q96 82 92 107H36Q32 80 56 64Q32 46 36 21Z" fill="#126681" stroke="#1d1529" stroke-width="4"/>
+<path d="M39 24H79Q83 47 60 62L56 57Q40 42 39 24ZM39 103Q38 82 62 66L76 83 81 103Z" fill="#48edff" stroke="none" stroke-width="0"/>
+<path d="M44 38L84 38 64 63Z M40 104L64 84 88 104Z" fill="#ffbf39" stroke="#1d1529" stroke-width="2.6"/>
+<path d="M64 63V87" fill="none" stroke="#ffbf39" stroke-width="3"/>
+<path d="M45 27L47 33M44 91Q46 81 54 77" fill="none" stroke="#fffef3" stroke-width="3"/>
+<path d="M13 11L27 3H101L115 11 106 25H22Z" fill="#ce5f24" stroke="#1d1529" stroke-width="4"/>
+<path d="M18 11L29 5H99L110 11 104 15H24Z" fill="#ffbf39" stroke="none" stroke-width="0"/>
+<path d="M45 3H83L76 19 64 30 52 19Z" fill="#ffbf39" stroke="#1d1529" stroke-width="3"/>
+<g transform="translate(64 14) rotate(0) scale(0.5833333333333334)">
+<path d="M0 -15L12 -5 10 7 0 15 -11 6 -12 -5Z" fill="#3432a1" stroke="#1d1529" stroke-width="3.4"/>
+<path d="M0 -13L10 -5 4 4 -9 5 -10 -5Z" fill="#2986ff" stroke="none" stroke-width="0"/>
+<path d="M0 -13L-1 -6 -10 -4Z M-10 -4L-6 3 -9 4Z M9 0L7 6 0 12 3 5Z" fill="#48edff" stroke="none" stroke-width="0"/>
+<path d="M-4 -6L0 -5 -4 0 -7 -2Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+<path d="M0 -12L5 -5 3 4 -5 4" fill="none" stroke="#1d1529" stroke-width="1.1"/>
+</g>
+<g transform="translate(24 19) rotate(0) scale(0.8)">
+<path d="M0 0l8 -8 -6 10zM4 1l6 -5 -4 7zM9 1l4 -3 -3 5z" fill="#1d1529" stroke="none" stroke-width="0"/>
+</g>
+<g transform="translate(0 128) scale(1 -1)">
+<path d="M13 11L27 3H101L115 11 106 25H22Z" fill="#ce5f24" stroke="#1d1529" stroke-width="4"/>
+<path d="M18 11L29 5H99L110 11 104 15H24Z" fill="#ffbf39" stroke="none" stroke-width="0"/>
+<path d="M45 3H83L76 19 64 30 52 19Z" fill="#ffbf39" stroke="#1d1529" stroke-width="3"/>
+<g transform="translate(64 14) rotate(0) scale(0.5833333333333334)">
+<path d="M0 -15L12 -5 10 7 0 15 -11 6 -12 -5Z" fill="#3432a1" stroke="#1d1529" stroke-width="3.4"/>
+<path d="M0 -13L10 -5 4 4 -9 5 -10 -5Z" fill="#2986ff" stroke="none" stroke-width="0"/>
+<path d="M0 -13L-1 -6 -10 -4Z M-10 -4L-6 3 -9 4Z M9 0L7 6 0 12 3 5Z" fill="#48edff" stroke="none" stroke-width="0"/>
+<path d="M-4 -6L0 -5 -4 0 -7 -2Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+<path d="M0 -12L5 -5 3 4 -5 4" fill="none" stroke="#1d1529" stroke-width="1.1"/>
+</g>
+<g transform="translate(24 19) rotate(0) scale(0.8)">
+<path d="M0 0l8 -8 -6 10zM4 1l6 -5 -4 7zM9 1l4 -3 -3 5z" fill="#1d1529" stroke="none" stroke-width="0"/>
+</g>
+</g>
+<g transform="translate(77 34) rotate(0) scale(0.7)">
+<path d="M0 -12L3 -3 10 0 3 2 0 12 -2 3 -10 0 -3 -2Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+</g>
+</g>
+</g>
+</svg>

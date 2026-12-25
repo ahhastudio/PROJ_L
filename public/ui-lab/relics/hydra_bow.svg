@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-27.43 -23.18 158.61 158.61">
+<title>히드라의 활</title>
+<g stroke-linecap="round" stroke-linejoin="round">
+<g transform="rotate(29 64 64)">
+<path d="M17 8L5 64 17 120" fill="none" stroke="#1d1529" stroke-width="5"/>
+<path d="M17 8L5 64 17 120" fill="none" stroke="#ffefbe" stroke-width="2"/>
+<path d="M12 5Q46 7 59 21L84 12 79 32Q97 44 80 64H64Q64 33 43 29Z" fill="#126681" stroke="#1d1529" stroke-width="4"/>
+<path d="M20 8L56 19 72 34 76 58 67 58Q65 34 43 26Z" fill="#14bf9e" stroke="none" stroke-width="0"/>
+<path d="M32 14L53 23 62 34" fill="none" stroke="#56ffd1" stroke-width="3"/>
+<g transform="translate(61 31) rotate(-39) scale(0.99)">
+<path d="M0 5Q-3 -8 6 -13L13 -23 14 -15 30 -17 24 -11 36 -4 34 4 18 2 28 9 17 11 11 6 6 17Z" fill="#14bf9e" stroke="#1d1529" stroke-width="3.2"/>
+<path d="M3 12L4 0 13 -6 30 -3 19 -2 16 2 25 8 12 4 7 12Z" fill="#126681" stroke="none" stroke-width="0"/>
+<path d="M9 -11L23 -7 13 -5Z" fill="#ffbf39" stroke="none" stroke-width="0"/>
+<path d="M12 -9L16 -8" fill="none" stroke="#ff3946" stroke-width="2.5"/>
+<path d="M23 1L26 6 28 1Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+</g>
+<g transform="translate(0 128) scale(1 -1)">
+<path d="M12 5Q46 7 59 21L84 12 79 32Q97 44 80 64H64Q64 33 43 29Z" fill="#126681" stroke="#1d1529" stroke-width="4"/>
+<path d="M20 8L56 19 72 34 76 58 67 58Q65 34 43 26Z" fill="#14bf9e" stroke="none" stroke-width="0"/>
+<path d="M32 14L53 23 62 34" fill="none" stroke="#56ffd1" stroke-width="3"/>
+<g transform="translate(61 31) rotate(-39) scale(0.99)">
+<path d="M0 5Q-3 -8 6 -13L13 -23 14 -15 30 -17 24 -11 36 -4 34 4 18 2 28 9 17 11 11 6 6 17Z" fill="#14bf9e" stroke="#1d1529" stroke-width="3.2"/>
+<path d="M3 12L4 0 13 -6 30 -3 19 -2 16 2 25 8 12 4 7 12Z" fill="#126681" stroke="none" stroke-width="0"/>
+<path d="M9 -11L23 -7 13 -5Z" fill="#ffbf39" stroke="none" stroke-width="0"/>
+<path d="M12 -9L16 -8" fill="none" stroke="#ff3946" stroke-width="2.5"/>
+<path d="M23 1L26 6 28 1Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+</g>
+</g>
+<path d="M58 47L81 40 87 64 81 87 58 81Z" fill="#ffbf39" stroke="#1d1529" stroke-width="4"/>
+<g transform="translate(78 64) rotate(3) scale(1.11)">
+<path d="M0 5Q-3 -8 6 -13L13 -23 14 -15 30 -17 24 -11 36 -4 34 4 18 2 28 9 17 11 11 6 6 17Z" fill="#14bf9e" stroke="#1d1529" stroke-width="3.2"/>
+<path d="M3 12L4 0 13 -6 30 -3 19 -2 16 2 25 8 12 4 7 12Z" fill="#126681" stroke="none" stroke-width="0"/>
+<path d="M9 -11L23 -7 13 -5Z" fill="#ffbf39" stroke="none" stroke-width="0"/>
+<path d="M12 -9L16 -8" fill="none" stroke="#ff3946" stroke-width="2.5"/>
+<path d="M23 1L26 6 28 1Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+</g>
+<g transform="translate(66 64) rotate(0) scale(0.6666666666666666)">
+<path d="M0 -15L12 -5 10 7 0 15 -11 6 -12 -5Z" fill="#aa1642" stroke="#1d1529" stroke-width="3.4"/>
+<path d="M0 -13L10 -5 4 4 -9 5 -10 -5Z" fill="#ff3946" stroke="none" stroke-width="0"/>
+<path d="M0 -13L-1 -6 -10 -4Z M-10 -4L-6 3 -9 4Z M9 0L7 6 0 12 3 5Z" fill="#ffefbe" stroke="none" stroke-width="0"/>
+<path d="M-4 -6L0 -5 -4 0 -7 -2Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+<path d="M0 -12L5 -5 3 4 -5 4" fill="none" stroke="#1d1529" stroke-width="1.1"/>
+</g>
+</g>
+</g>
+</svg>

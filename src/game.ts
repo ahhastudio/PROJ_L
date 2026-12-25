@@ -64,7 +64,7 @@ import { WONDER_PREFIX, corridorMonsters, normBearing, toWorld } from './sim/fie
 import { TrailReveal } from './trail-reveal';
 import { timeScale } from './sim/pacing';
 import { playerLevel } from './sim/regions';
-import { applyDragonFire, applyRaidResult, applyRunResult, buyNode, canBuy, newProgress, raidReady, setMain, raidNotice, tickRaid, woundDragon, type RaidNoticeState } from './sim/progress';
+import { applyDragonFire, applyRaidResult, applyRunResult, buyNode, canBuy, canPullAlarm, flipAlarm, newProgress, pullAlarm, raidReady, setMain, raidNotice, tickRaid, woundDragon, type RaidNoticeState } from './sim/progress';
 import { projectileHeight, shotLife } from './sim/projectiles';
 import { Rng } from './sim/rng';
 import { RaidSim, companionRange, priestZone } from './sim/raid';
@@ -224,7 +224,7 @@ export interface DebugState {
   beat: BeatPhase; beatElapsed: number;
   /** 선두 용사(발사 지점) 가슴이 화면에 비치는 자리(NDC, -1..1) */
   heroNdc: [number, number];
-  raidsCleared: number; raidPending: boolean;
+  raidsCleared: number; raidPending: boolean; raidElapsed: number;
   cleanup: { classes: ClassId[]; remaining: number };
   demonLordDefeated: boolean;
   /** 습격 중이면 단계·sim 결과·남은 수·가장 가까운 몬스터(용사 기준 거리·방위) */
@@ -407,6 +407,8 @@ export class Game {
   private raidNoticed: RaidNoticeState | null = null;
   /** 모든 공격이 끝나면 습격을 시작한다 */
   private raidHeld = false;
+  /** 직접 당긴 알람이 울리는 남은 초. 다 울리면 배치 단계로 간다 */
+  private alarmRing = 0;
   /** 날아가는 기술을 꺾는 정도 -1..1(부드럽게)과 그 가운데 마우스가 민 몫 */
   private steer = 0;
   private steerPush = 0;
@@ -584,9 +586,11 @@ export class Game {
         return;
       }
       if (e.code === 'KeyM') this.toggleMap();
-      else if (e.code === 'KeyF' && !e.repeat) this.toggleAutoFire();
       else if (e.code === 'KeyC' && !e.repeat) this.toggleCodex();
       else if (e.code === 'KeyG' && !e.repeat) this.toggleGuardians();
+      else if (e.code === 'KeyZ') this.toggleAlarm();
+      else if (e.code === 'KeyR') { if (!e.repeat && this.alarmInReach()) this.hud.slash(); }
+      else if (['Minus', 'NumpadSubtract', 'Equal', 'NumpadAdd'].includes(e.code)) this.zoomMinimap(/^(Minus|NumpadSubtract)$/.test(e.code) ? -1 : 1);
       else if (e.code === 'Escape' && this.codex.isOpen) { e.preventDefault(); this.closeCodex(); }
       else if (e.code === 'Escape' && this.worldMap.isOpen) { e.preventDefault(); this.closeMap(); }
     });
@@ -680,7 +684,7 @@ export class Game {
     this.guide = new AimGuide(this.stage, b.shot);
     this.effects.life = (p) => shotLife(p, this.run?.stats ?? this.stats);
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
-    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: this.data.zones.gatekeepers, sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap(), onAutoFire: () => this.toggleAutoFire(), onCodex: () => this.toggleCodex(), onGuardians: () => this.toggleGuardians() });
+    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: this.data.zones.gatekeepers, sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap(), onCodex: () => this.toggleCodex(), onGuardians: () => this.toggleGuardians(), onAlarm: () => this.toggleAlarm(), raidPull: b.raid.pull, onSlash: () => this.audio.play('slice', .3, 1.25), onPull: () => this.pullRaid() });
     this.worldMap = new WorldMap(uiRoot, this.data);
     this.worldMap.onDismiss = () => this.closeMap();
     this.codex = new Codex(uiRoot, this.data);
@@ -1048,8 +1052,6 @@ export class Game {
     hud.raidGold = this.flow.mode === 'raid' ? this.raid?.paid : undefined;
     hud.level = playerLevel(this.progress);
     hud.canBuy = mode === 'yard' && this.data.nodes.some((n) => canBuy(this.progress, n.id, this.data));
-    hud.autoFire = this.stats.autoFire ? !this.progress.autoFireOff : undefined;
-    hud.autoProgress = hud.autoFire ? this.flow.autoProgress(this.stats.autoFireDelay) : 0;
     hud.onTarget = !!this.tracked || !!this.trackedSpot;
     hud.codexNew = codexUnseen(this.progress, this.data);
     hud.guardians = this.guardians.length && !this.progress.castleFallen ? !this.progress.guardiansRest : undefined;
@@ -1085,6 +1087,9 @@ export class Game {
     hud.raidNotice = raiding || this.progress.dragon || !this.population.canRaid ? null : raidNotice(this.progress, this.data);
     if (this.raidNoticed === 'calm' && hud.raidNotice?.state === 'soon') this.audio.play('raidHorn', .45);
     this.raidNoticed = hud.raidNotice?.state ?? null;
+    const p = this.progress;
+    hud.alarm = hud.raidNotice && p.raidSeen && mode === 'yard'
+      ? { on: !p.alarmOff, ringing: p.raidPending && hud.raidNotice.state === 'due', ready: canPullAlarm(p), rest: p.raidRest } : null;
     const boost = this.frenzy.boost;
     hud.frenzy = boost && !raiding ? { left: this.frenzy.left, total: this.data.balance.buffBox.time, sky: this.frenzy.kind === 'sky', text: boostText(boost) } : null;
     hud.blessingColor = this.blessingFx.color;
@@ -1296,7 +1301,8 @@ export class Game {
       this.blackout.reopen();
     }
     this.raidHeld = this.raidAvailable();
-    if (this.stowed.length === 0 && this.raidHeld && !this.flow.charging) { this.startHeldRaid(); return; }
+    this.alarmRing = Math.max(0, this.alarmRing - dt);
+    if (this.stowed.length === 0 && this.raidHeld && !this.flow.charging && !this.alarmRing) { this.startHeldRaid(); return; }
     if (s.openTree && !this.flow.charging) { this.openTree(); return; }
     const b = this.data.balance;
     this.slotFrame(s);
@@ -1340,8 +1346,8 @@ export class Game {
     // 짧게 누른 공격은 누른 만큼 나간다. 한도까지 찼으면 쏘지 않는다(연타가 멀리 따라가는 큰 공격으로 바뀌지 않게)
     const tap = !!shot && !shot.auto && shot.chargeRatio < 1 && !this.pick.joined.length;
     if (shot && !blessing && !(tap && shotsInAir(this.stowed).taps >= MAX_TAPS)) {
-      // 유물: 풀차지·자동 발사·다섯 번째 발사 위력
-      const boost = launchBoost(this.stats.relic, shot.chargeRatio, !!shot.auto, this.shotNo++);
+      // 유물: 풀차지·다섯 번째 발사 위력
+      const boost = launchBoost(this.stats.relic, shot.chargeRatio, this.shotNo++);
       const launch = { auto: shot.auto, ox: this.x, oy: this.y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch, boost, shotNo: this.shotNo - 1 };
       // 자동 발사 한도는 노드로 정한다. 직접 연타한 공격은 그 자리를 쓰지 않는다.
       if (shot.auto) {
@@ -1490,7 +1496,7 @@ export class Game {
   private companionAttack(cls: ClassId, ox: number, oy: number, bearing: number): void {
     if (this.companionRuns.length >= MAX_COMPANION_RUNS) return;
     const stats: PartyStats = { ...this.stats, main: cls, goldMult: this.stats.goldMult * this.data.balance.idle.rate };
-    const launch: Launch = { auto: true, ox, oy, bearing, chargeRatio: this.stats.autoCharge ?? AUTO_FIRE_RATIO, pitch: 0, atDragon: true };
+    const launch: Launch = { auto: true, ox, oy, bearing, chargeRatio: this.stats.autoCharge ?? AUTO_FIRE_RATIO, pitch: 0, atDragon: true, boost: this.stats.relic?.boostAlly };
     const sim = this.worldRun(launch, stats, [], this.progress.landmarksDone, ordinaryTarget);
     sim.softenOnDragon(this.data.balance.dragon.ally);
     const run = this.yardRunState(sim, launch, stats);
@@ -1754,6 +1760,35 @@ export class Game {
     this.save();
     this.refreshParty();
     this.audio.play(p.guardiansRest ? 'leave' : 'join', .4);
+  }
+
+  /** 습격 알람은 마당에서 다른 창이 없을 때만 만진다. */
+  private alarmInReach(): boolean {
+    return this.flow.mode === 'yard' && !this.title && !this.worldMap.isOpen && !this.codex.isOpen;
+  }
+
+  /** 습격 알람을 끄거나 켠다. */
+  private toggleAlarm(): void {
+    if (!this.alarmInReach() || !flipAlarm(this.progress)) return;
+    this.save();
+    this.audio.play(this.progress.alarmOff ? 'leave' : 'join', .4);
+  }
+
+  /** 검기가 고블린에 맞았다: 습격이 1분 가까워진다. 집에 닿으면 잠깐 울리고 바로 온다. */
+  private pullRaid(): void {
+    if (!this.population.canRaid || !pullAlarm(this.progress, this.data)) return;
+    this.audio.play('hit', .4, .9);
+    if (this.progress.raidPending) {
+      this.alarmRing = .9;
+      this.audio.play('warning', .3, 1.6);
+    }
+    this.save();
+  }
+
+  /** 마당과 비행 중에는 마우스가 조준에 잡히므로 −/+ 키로 미니맵을 넓히고 좁힌다. */
+  private zoomMinimap(step: number): void {
+    if (this.title || this.worldMap.isOpen || this.codex.isOpen || (this.flow.mode !== 'yard' && this.flow.mode !== 'run')) return;
+    this.hud.zoomMap(step);
   }
 
   // ---------- 버프 상자 ----------
@@ -3074,15 +3109,6 @@ export class Game {
     this.rig.snap();
   }
 
-  /** 마당 자동 발사를 켜고 끈다(노드를 샀고 마당에 있을 때만). 상태는 저장한다. */
-  private toggleAutoFire(): void {
-    if (!this.stats.autoFire || this.flow.mode !== 'yard' || this.title || this.worldMap.isOpen) return;
-    const p = this.progress;
-    p.autoFireOff = !p.autoFireOff;
-    saveProgress(this.kv, p);
-    this.audio.play(p.autoFireOff ? 'leave' : 'join', .4);
-  }
-
   /** 자동 발사와 덜 모은 공격은 카메라를 마당에 둔다. */
   private launchFromYard(launch: Launch): void {
     const automatic = !!launch.auto, aimed = launch;
@@ -4091,7 +4117,7 @@ export class Game {
 
   /** 컷인·합동기 포즈·신수 연출 중의 누르기(마우스·터치·펜 무엇이든)를 건너뛰기로 기억한다. 이벤트를 막지 않으므로 Input은 그대로 받는다. */
   private readonly onCutTap = (e: PointerEvent): void => {
-    if (this.worldMap.isOpen || (e.target instanceof Element && e.target.closest('.hud-map, .hud-mapbtn'))) return;
+    if (this.worldMap.isOpen || (e.target instanceof Element && e.target.closest('.hud-map'))) return;
     if (this.unlocks?.playing) this.unlocks.skip = true;
     if (this.finale && !this.resultPanel.isOpen) this.finale.skip = true;
     if (this.flow.mode === 'run' && (this.spectacle.cutting || this.beastFlight.skippable || this.cinema.struck || this.run?.sim.cat)) this.cutTap = true;
@@ -4229,7 +4255,7 @@ export class Game {
       tier: this.spectacle.tier, cutIn: this.spectacle.cutting, cutProgress: this.spectacle.cutIn.progress,
       beat: this.beat.phase, beatElapsed: this.beat.elapsed,
       heroNdc: this.heroNdc(),
-      raidsCleared: this.progress.raidsCleared, raidPending: this.progress.raidPending,
+      raidsCleared: this.progress.raidsCleared, raidPending: this.progress.raidPending, raidElapsed: this.progress.raidElapsed,
       cleanup: { classes: [...this.progress.cleanup.classes], remaining: this.progress.cleanup.remaining },
       demonLordDefeated: this.progress.demonLordDefeated,
       raid: this.raid ? {
@@ -4325,12 +4351,14 @@ export class Game {
   }
 
   /** 진행 상태 일부를 바꾸고 저장한다(습격 시나리오: 최고 거리·습격 대기·정리 남은 초). */
-  debugProgress(patch: { runs?: number; bestDistance?: number; raidPending?: boolean; raidsCleared?: number; foePending?: FoeId; dragon?: DragonFlight; cleanupRemaining?: number; cooldowns?: Partial<Record<ClassId, number>>; unionSeen?: boolean; raidSeen?: boolean; levels?: Record<string, number> }): void {
+  debugProgress(patch: { runs?: number; bestDistance?: number; raidPending?: boolean; raidsCleared?: number; foePending?: FoeId; dragon?: DragonFlight; cleanupRemaining?: number; cooldowns?: Partial<Record<ClassId, number>>; unionSeen?: boolean; raidSeen?: boolean; raidRest?: number; raidElapsed?: number; levels?: Record<string, number> }): void {
     const p = this.progress;
     if (patch.levels !== undefined) { Object.assign(p.levels, patch.levels); this.refreshParty(); }
     if (patch.cooldowns !== undefined) p.cooldowns = { ...p.cooldowns, ...patch.cooldowns };
     if (patch.unionSeen !== undefined) p.unionSeen = patch.unionSeen;
     if (patch.raidSeen !== undefined) p.raidSeen = patch.raidSeen;
+    if (patch.raidRest !== undefined) p.raidRest = patch.raidRest;
+    if (patch.raidElapsed !== undefined) p.raidElapsed = patch.raidElapsed;
     if (patch.runs !== undefined) p.runs = patch.runs;
     if (patch.bestDistance !== undefined) p.bestDistance = patch.bestDistance;
     if (patch.raidPending !== undefined) p.raidPending = patch.raidPending;
@@ -4374,7 +4402,7 @@ export class Game {
     for (const node of this.data.nodes) p.levels[node.id] = node.maxLevel;
     for (const c of CLASS_ORDER) p.cooldowns[c] = 0;
     p.cleanup = { classes: [], remaining: 0 };
-    p.autoFireOff = true; // 첫 합동기를 고르는 동안 자동 발사하지 않는다. HUD에서 다시 켤 수 있다.
+    p.autoFireOff = true; // 첫 합동기를 고르는 동안 자동 발사하지 않는다.
   }
 
   debugGold(n: number): void {

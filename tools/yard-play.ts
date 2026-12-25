@@ -416,7 +416,7 @@ export class YardPlay {
       return;
     }
     if (shot.auto && this.stats.autoAim) shot.bearing = this.visitors.aimFor(HERO_X, HERO_Y, shot.bearing) ?? shot.bearing;
-    const boost = launchBoost(this.stats.relic, shot.chargeRatio, !!shot.auto, this.shotNo++);
+    const boost = launchBoost(this.stats.relic, shot.chargeRatio, this.shotNo++);
     const launch: Launch = { auto: shot.auto, ox: HERO_X, oy: HERO_Y, bearing: shot.bearing, chargeRatio: shot.chargeRatio, pitch: shot.pitch, boost, shotNo: this.shotNo - 1 };
     if (shot.auto) {
       if (!this.hasShotSlot()) return;

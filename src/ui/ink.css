@@ -10,7 +10,7 @@
 
 /* ── 글자 ── */
 body .hud, body .place { text-shadow: none; font-weight: 800; }
-body .hud-bar-text, body .hud-run, body .hud-gain, body .hud-slot-sub, body .hud-slot-key, body .hud-slot-star, body .hud-burst-label, body .hud-burst-gold, body .hud-alert, body .hud-best-label {
+body .hud-bar-text, body .hud-run, body .hud-gain, body .hud-slot-sub, body .hud-burst-label, body .hud-burst-gold, body .hud-alert, body .hud-best-label {
   -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; text-shadow: none; opacity: 1;
 }
 body .hud-alert { opacity: 0; }
@@ -28,9 +28,6 @@ body .hud-gold { padding: 3px 12px 3px 6px; font-size: 19px; font-weight: 900; }
 body .hud-fast { rotate: -1.5deg; }
 body .hud-toast { rotate: -1deg; font-weight: 900; }
 body .hud-top.raid .hud-bar-text { -webkit-text-stroke: 0; background: var(--hatch), #e8452f; color: #fff6e0; padding: 4px 14px; }
-
-/* ── 지도 ── */
-body .hud-map { filter: drop-shadow(3px 4px 0 rgba(29, 20, 32, 0.75)); }
 
 /* ── 거리 막대 ── */
 body .hud-track { height: 12px; background: var(--hatch), #cdb98c; border: 3px solid var(--ink); border-radius: 7px 5px 8px 5px; box-shadow: 2px 3px 0 rgba(29, 20, 32, 0.7); }
@@ -98,29 +95,11 @@ body .touch-fire.charging { background: var(--hatch), #ffb02e; }
 }
 @media (orientation: portrait) and (max-width: 340px) {
   body .touch-fire { right: max(8px, env(safe-area-inset-right)); }
-  body .hud-bottom:not(.raid) .hud-slots { gap: 5px; }
 }
 body .touch-stick { background: rgba(245, 232, 202, 0.35); border: 3px solid var(--ink); }
 body .touch-knob { background: var(--paper); border: 3px solid var(--ink); box-sizing: border-box; }
 
-/* ── 얼굴 칸 ── */
-body .hud-slot, body .hud-slot.main { border: 4px solid var(--ink); border-radius: var(--wob); background: var(--sheet); box-shadow: var(--drop); }
-body .hud-slot { --slot-inner: 9px 5px 11px 4px / 5px 10px 4px 9px; }
-body .hud-slot:not([data-state='locked']):not([data-state='cleaning']) .hud-slot-icon::after { content: ''; position: absolute; inset: 0; background: var(--hatch); mask: linear-gradient(135deg, transparent 58%, #000 100%); -webkit-mask: linear-gradient(135deg, transparent 58%, #000 100%); }
-body .hud-slot.main { box-shadow: 0 0 0 3px #ffd24a, 0 0 0 6px var(--ink), 6px 8px 0 rgba(29, 20, 32, 0.7); }
-body .hud-slots { gap: 14px; }
 body .hud-bottom { gap: 13px; }
-body .hud-slot.ready { animation-name: ink-ready; }
-body .hud-slot.ready.fresh { animation-name: ink-ready, hud-fresh; }
-@keyframes ink-ready { from { box-shadow: 0 0 0 0 var(--c), var(--drop); } to { box-shadow: 0 0 0 5px var(--c), var(--drop); } }
-body .hud-slot.joined { transform: translateY(-6px) rotate(-2deg); border-color: #fff8e4; outline: 3px solid var(--ink); }
-body .hud-slot-sub { color: #fff6e0; font-size: 11px; font-weight: 900; }
-body .hud-slot-key { font-size: 12px; font-weight: 900; color: #fff6e0; z-index: 1; left: 3px; }
-body .hud-slot-star { z-index: 1; font-size: 15px; }
-body .hud-slot[data-state='locked'] { opacity: 1; border-color: var(--ink); background: var(--hatch), #a89a80; }
-body .hud-slot[data-state='locked'] .hud-slot-icon { color: rgba(29, 20, 32, 0.6); }
-body .hud-slot[data-state='cleaning'] { background: var(--hatch), var(--paper-dark); }
-body .hud-slot[data-state='cleaning'] .hud-slot-icon { color: var(--ink); }
 
 /* ── 게이지 ── */
 body .hud-charge-track { height: 14px; background: var(--hatch), #cdb98c; border: 3px solid var(--ink); border-radius: 9px 6px 10px 6px / 7px 10px 6px 9px; box-shadow: 2px 3px 0 rgba(29, 20, 32, 0.75); }
@@ -198,27 +177,7 @@ body .tree-face { border: 4px solid var(--ink); border-radius: var(--wob); backg
 body .tree-face.can::after { background: #ff5a3a; border: 3px solid var(--ink); }
 body .tree-face.portrait-combo { background-color: #d9b6f5; color: var(--ink); }
 @media (max-height: 500px), (max-width: 900px) { body .tree-top { flex-basis: 52px; } }
-@media (max-height: 480px) { body .hud-slots { gap: 8px; } }
-@media (orientation: portrait) and (max-width: 700px) { body .hud-slots { gap: 8px; } }
 
-/* 합동기에 들어간 동료는 체크, 합류 가능한 동료는 직업색 테두리. */
-body .hud-slot-sword { --c: #ff5246; }
-body .hud-slot-archer { --c: #55df70; }
-body .hud-slot-mage { --c: #b870ff; }
-body .hud-slot-priest { --c: #ffc531; }
-body .hud-slot.joined {
-  animation: none; border-color: var(--c); box-shadow: var(--drop);
-}
-body .hud-slot.joined::before {
-  content: '✓'; position: absolute; z-index: 2; top: -9px; right: -9px;
-  width: 18px; height: 18px; line-height: 18px; text-align: center; font-size: 15px;
-  background: var(--c); border: 3px solid var(--ink); border-radius: 50%; color: var(--ink);
-}
-body .hud-slot-key, body .hud-slot-star {
-  top: -4px; left: -4px; width: 19px; line-height: 20px; text-align: center;
-  border-radius: 8px 2px 8px 2px; color: var(--paper); background: var(--ink); -webkit-text-stroke: 0;
-}
-body .hud-slot-star { right: -4px; left: auto; color: #ffd24a; transform: rotate(8deg); }
 body .hud-charge { position: relative; }
 body .hud-charge-track { height: 18px; background-color: #7d5847; }
 body .hud-power { height: 26px; }
@@ -228,8 +187,7 @@ body .hud-power { height: 26px; }
   -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill;
 }
 @media (prefers-reduced-motion: reduce) {
-  body .hud-slot.ready, body .hud-tree.glow, body .touch-tree.glow { animation: none; }
-  body .hud-slot.ready:not(.joined) { box-shadow: 0 0 0 3px var(--c),var(--drop); }
+  body .hud-tree.glow, body .touch-tree.glow { animation: none; }
 }
 
 /* 스킬 지도와 구매 목록 */
@@ -279,7 +237,6 @@ body .tree-buy:disabled { color: #423122; }
 .tree-teams { display: flex; justify-content: space-between; align-items: center; margin: 16px 0 4px; }
 .tree-teams .tree-btn { padding: 0; font-size: 25px; line-height: 1; }
 @media (max-width: 370px) {
-  body .hud-slot { width: 44px; height: 44px; }
   body .hud-charge { width: 196px; }
 }
 @media (max-width: 850px), (max-height: 600px) {
@@ -338,12 +295,3 @@ body .tree-buy:disabled { color: #423122; }
 .tree-card-rows .up { color: var(--ink); }
 .tree-card-rows dt.up { font-weight: 850; }
 .tree-card-next { color: #1f8a4c; }
-body .hud-slot.blessed { box-shadow: 0 0 0 3px var(--blessing, #ffd65a), 0 0 0 6px var(--ink), 0 0 16px 6px color-mix(in srgb, var(--blessing, #ffd65a) 60%, transparent); }
-
-/* 이벤트로 함께 살게 된 식구: 영웅과 띄우고 조금 작게 */
-body .hud-slot-cat { --c:#ffb45e; margin-left:14px; scale:.88; transform-origin:50% 100%; }
-body .hud-slot-miner { --c:#ffd23a; cursor:default; pointer-events:none; }
-body .hud-slot-cat:not(.hud-off) + .hud-slot-miner { margin-left:4px; }
-/* 한 칸 192px짜리 그림에서 얼굴 124px만 잘라 칸을 채운다 */
-body .hud-slot-cat .hud-slot-icon { background:#fff3de url('./title/cats.webp') calc(1.67% + var(--coat,0%) * .9621) 11%/1548.4% auto no-repeat; }
-body .hud-slot-miner .hud-slot-icon { background:url('./portraits/miner.png') center/cover; }

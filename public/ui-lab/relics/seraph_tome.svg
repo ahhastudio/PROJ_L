@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-8.68 -8.18 143.61 143.61">
+<title>세라핌의 성서</title>
+<g stroke-linecap="round" stroke-linejoin="round">
+<g transform="rotate(-12 64 64)">
+<path d="M21 11H98L112 23V119H24Q10 116 13 102V25Z" fill="#b8d6e9" stroke="#1d1529" stroke-width="4"/>
+<path d="M21 87L107 92V113H25Q10 109 21 87Z" fill="#ffefbe" stroke="#1d1529" stroke-width="3"/>
+<path d="M33 104H102M58 109H91" fill="none" stroke="#b1745b" stroke-width="1.6"/>
+<path d="M25 10H111V96H25Q16 96 13 103V25Q13 13 25 10Z" fill="#fffef3" stroke="#1d1529" stroke-width="4"/>
+<path d="M27 12V94L15 98V22Z M30 93L109 49V94Z" fill="#b8d6e9" stroke="none" stroke-width="0"/>
+<path d="M30 15V90" fill="none" stroke="#1d1529" stroke-width="2.4"/>
+<path d="M21 21V80" fill="none" stroke="#ffbf39" stroke-width="2.5"/>
+<path d="M35 17H104V89H35Z" fill="none" stroke="#ffbf39" stroke-width="2.7"/>
+<path d="M88 10H111V33ZM88 96H111V73ZM11 26H29V38H11ZM11 70H29V82H11Z" fill="#ffbf39" stroke="#1d1529" stroke-width="3"/>
+<path d="M68 103H84V126L76 119 68 126Z" fill="#ff3946" stroke="#1d1529" stroke-width="2.5"/>
+<g transform="translate(57 51) rotate(1) scale(1.19)">
+<path d="M0 0Q-20 2 -38 -26Q-39 -13 -30 -6L-36 -8Q-32 4 -22 7L-29 7Q-21 18 0 13Z" fill="#ffbf39" stroke="#1d1529" stroke-width="3.6"/>
+<path d="M-35 -19Q-19 -1 -2 2L-5 6Q-20 3 -35 -19" fill="#ffefbe" stroke="none" stroke-width="0"/>
+<path d="M-30 -5L-10 4 -21 1 -9 8 -22 8 -3 12 0 5Z" fill="#ce5f24" stroke="none" stroke-width="0"/>
+<path d="M-30 -6L-14 2 -25 -2Z M-22 7L-12 9 -21 9Z" fill="#1d1529" stroke="none" stroke-width="0"/>
+</g>
+<g transform="translate(128 0) scale(-1 1)">
+<g transform="translate(57 51) rotate(1) scale(1.19)">
+<path d="M0 0Q-20 2 -38 -26Q-39 -13 -30 -6L-36 -8Q-32 4 -22 7L-29 7Q-21 18 0 13Z" fill="#ffbf39" stroke="#1d1529" stroke-width="3.6"/>
+<path d="M-35 -19Q-19 -1 -2 2L-5 6Q-20 3 -35 -19" fill="#ffefbe" stroke="none" stroke-width="0"/>
+<path d="M-30 -5L-10 4 -21 1 -9 8 -22 8 -3 12 0 5Z" fill="#ce5f24" stroke="none" stroke-width="0"/>
+<path d="M-30 -6L-14 2 -25 -2Z M-22 7L-12 9 -21 9Z" fill="#1d1529" stroke="none" stroke-width="0"/>
+</g>
+</g>
+<ellipse cx="64" cy="29" rx="17" ry="6" fill="none" stroke="#1d1529" stroke-width="6"/>
+<ellipse cx="64" cy="29" rx="17" ry="6" fill="none" stroke="#ffbf39" stroke-width="3"/>
+<path d="M64 32L80 54 64 86 48 54Z" fill="#ffbf39" stroke="#1d1529" stroke-width="3"/>
+<g transform="translate(64 55) rotate(0) scale(0.8333333333333334)">
+<path d="M0 -15L12 -5 10 7 0 15 -11 6 -12 -5Z" fill="#3432a1" stroke="#1d1529" stroke-width="3.4"/>
+<path d="M0 -13L10 -5 4 4 -9 5 -10 -5Z" fill="#2986ff" stroke="none" stroke-width="0"/>
+<path d="M0 -13L-1 -6 -10 -4Z M-10 -4L-6 3 -9 4Z M9 0L7 6 0 12 3 5Z" fill="#48edff" stroke="none" stroke-width="0"/>
+<path d="M-4 -6L0 -5 -4 0 -7 -2Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+<path d="M0 -12L5 -5 3 4 -5 4" fill="none" stroke="#1d1529" stroke-width="1.1"/>
+</g>
+<g transform="translate(65 53) rotate(0) scale(0.6)">
+<path d="M0 -12L3 -3 10 0 3 2 0 12 -2 3 -10 0 -3 -2Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+</g>
+</g>
+</g>
+</svg>

@@ -484,7 +484,7 @@ export class RaidSim {
     // 성직자는 쏘지 않고 싸우는 내내 모든 동료를 축복한다
     stats = raidBlessing(stats);
     for (const s of this.schedule.splice(0)) {
-      const shot = this.launch(s.cls, { ...s.launch, pitch: 0, boost: launchBoost(stats.relic, s.launch.chargeRatio, false, this.shotNo) }, s.stats, out, s.union);
+      const shot = this.launch(s.cls, { ...s.launch, pitch: 0, boost: launchBoost(stats.relic, s.launch.chargeRatio, this.shotNo) }, s.stats, out, s.union);
       shot.seed = this.shotNo;
       this.relics.launch(shot, this.shotNo++, stats, () => this.nextProjId++, this.projectiles, out);
     }
@@ -823,7 +823,7 @@ export class RaidSim {
       if (this.wait[cls] > 0) continue;
       const at = this.pos[cls];
       this.wait[cls] += r.companionInterval * stats.house.tower;
-      const p = this.launch(cls, { ox: at.x, oy: at.y, bearing: this.facingOf(cls), chargeRatio: 0, pitch: 0, boost: stats.relic?.boostAuto ?? 1 }, stats, out);
+      const p = this.launch(cls, { ox: at.x, oy: at.y, bearing: this.facingOf(cls), chargeRatio: 0, pitch: 0, boost: stats.relic?.boostAlly ?? 1 }, stats, out);
       p.power *= r.companionPower * r.aim.power;
       p.full = p.power;
       if (cls === 'sword' && ++this.swordShots % 5 === 0) {
