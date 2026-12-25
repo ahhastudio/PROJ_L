@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0.58 -11.67 138.33 138.33">
+<title>탐욕의 왕관</title>
+<g stroke-linecap="round" stroke-linejoin="round">
+<g transform="rotate(11 64 64)">
+<path d="M24 64L38 24 62 58 89 23 105 64V88H24Z" fill="#83332b" stroke="#1d1529" stroke-width="4"/>
+<path d="M18 87L5 33 38 56 64 9 89 56 123 33 110 87Z" fill="#ffbf39" stroke="#1d1529" stroke-width="4"/>
+<path d="M10 40L35 67 34 58 58 80 20 79Z" fill="#ce5f24" stroke="none" stroke-width="0"/>
+<path d="M16 46L32 58" fill="none" stroke="#ffefbe" stroke-width="3"/>
+<g transform="translate(27 65) rotate(-22) scale(0.5833333333333334)">
+<path d="M0 -15L12 -5 10 7 0 15 -11 6 -12 -5Z" fill="#126681" stroke="#1d1529" stroke-width="3.4"/>
+<path d="M0 -13L10 -5 4 4 -9 5 -10 -5Z" fill="#14bf9e" stroke="none" stroke-width="0"/>
+<path d="M0 -13L-1 -6 -10 -4Z M-10 -4L-6 3 -9 4Z M9 0L7 6 0 12 3 5Z" fill="#56ffd1" stroke="none" stroke-width="0"/>
+<path d="M-4 -6L0 -5 -4 0 -7 -2Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+<path d="M0 -12L5 -5 3 4 -5 4" fill="none" stroke="#1d1529" stroke-width="1.1"/>
+</g>
+<ellipse cx="7" cy="33" rx="5" ry="5" fill="#ffbf39" stroke="#1d1529" stroke-width="2.2"/>
+<ellipse cx="5.4" cy="31.25" rx="1.75" ry="1.75" fill="#fffef3" stroke="none" stroke-width="0"/>
+<g transform="translate(128 0) scale(-1 1)">
+<path d="M10 40L35 67 34 58 58 80 20 79Z" fill="#ce5f24" stroke="none" stroke-width="0"/>
+<path d="M16 46L32 58" fill="none" stroke="#ffefbe" stroke-width="3"/>
+<g transform="translate(27 65) rotate(-22) scale(0.5833333333333334)">
+<path d="M0 -15L12 -5 10 7 0 15 -11 6 -12 -5Z" fill="#126681" stroke="#1d1529" stroke-width="3.4"/>
+<path d="M0 -13L10 -5 4 4 -9 5 -10 -5Z" fill="#14bf9e" stroke="none" stroke-width="0"/>
+<path d="M0 -13L-1 -6 -10 -4Z M-10 -4L-6 3 -9 4Z M9 0L7 6 0 12 3 5Z" fill="#56ffd1" stroke="none" stroke-width="0"/>
+<path d="M-4 -6L0 -5 -4 0 -7 -2Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+<path d="M0 -12L5 -5 3 4 -5 4" fill="none" stroke="#1d1529" stroke-width="1.1"/>
+</g>
+<ellipse cx="7" cy="33" rx="5" ry="5" fill="#ffbf39" stroke="#1d1529" stroke-width="2.2"/>
+<ellipse cx="5.4" cy="31.25" rx="1.75" ry="1.75" fill="#fffef3" stroke="none" stroke-width="0"/>
+</g>
+<path d="M64 15L83 52 64 80Z" fill="#ce5f24" stroke="none" stroke-width="0"/>
+<path d="M15 75Q64 94 113 75L110 98Q64 116 18 98Z" fill="#ce5f24" stroke="#1d1529" stroke-width="4"/>
+<path d="M19 84Q61 102 108 83L106 95Q64 109 22 96Z" fill="#ffbf39" stroke="none" stroke-width="0"/>
+<ellipse cx="30" cy="92" rx="4" ry="4" fill="#ffbf39" stroke="#1d1529" stroke-width="2.2"/>
+<ellipse cx="28.72" cy="90.6" rx="1.4" ry="1.4" fill="#fffef3" stroke="none" stroke-width="0"/>
+<ellipse cx="44" cy="95" rx="4" ry="4" fill="#ffefbe" stroke="#1d1529" stroke-width="2.2"/>
+<ellipse cx="42.72" cy="93.6" rx="1.4" ry="1.4" fill="#fffef3" stroke="none" stroke-width="0"/>
+<g transform="translate(128 0) scale(-1 1)">
+<ellipse cx="30" cy="92" rx="4" ry="4" fill="#ffbf39" stroke="#1d1529" stroke-width="2.2"/>
+<ellipse cx="28.72" cy="90.6" rx="1.4" ry="1.4" fill="#fffef3" stroke="none" stroke-width="0"/>
+<ellipse cx="44" cy="95" rx="4" ry="4" fill="#ffefbe" stroke="#1d1529" stroke-width="2.2"/>
+<ellipse cx="42.72" cy="93.6" rx="1.4" ry="1.4" fill="#fffef3" stroke="none" stroke-width="0"/>
+</g>
+<g transform="translate(64 59) rotate(0) scale(1.4166666666666667)">
+<path d="M0 -15L12 -5 10 7 0 15 -11 6 -12 -5Z" fill="#aa1642" stroke="#1d1529" stroke-width="3.4"/>
+<path d="M0 -13L10 -5 4 4 -9 5 -10 -5Z" fill="#ff3946" stroke="none" stroke-width="0"/>
+<path d="M0 -13L-1 -6 -10 -4Z M-10 -4L-6 3 -9 4Z M9 0L7 6 0 12 3 5Z" fill="#ffabb2" stroke="none" stroke-width="0"/>
+<path d="M-4 -6L0 -5 -4 0 -7 -2Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+<path d="M0 -12L5 -5 3 4 -5 4" fill="none" stroke="#1d1529" stroke-width="1.1"/>
+</g>
+<ellipse cx="64" cy="10" rx="5" ry="5" fill="#ffbf39" stroke="#1d1529" stroke-width="2.2"/>
+<ellipse cx="62.4" cy="8.25" rx="1.75" ry="1.75" fill="#fffef3" stroke="none" stroke-width="0"/>
+<g transform="translate(50 42) rotate(0) scale(0.8)">
+<path d="M0 -12L3 -3 10 0 3 2 0 12 -2 3 -10 0 -3 -2Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+</g>
+</g>
+</g>
+</svg>

@@ -5,6 +5,7 @@ import { tr, bindText, bindAria } from '../i18n';
 // 습격 중: 거리 바 자리에 남은 몬스터 수와 가장 가까운 몬스터까지의 거리, 조준점 둘레에 그쪽을 가리키는 화살표,
 // 경고는 alert().
 import './hud.css';
+import './beds.css';
 import { journalIcons } from './journal-icons';
 import { skillEmblem } from './skill-icons';
 import type { RelicCue, RelicDef, UnionSpec } from '../sim/types';
@@ -16,7 +17,7 @@ import type { Fog } from '../sim/fog';
 import type { RaidNotice } from '../sim/progress';
 import { gainHeat } from './coin-flow';
 import { formatClock, formatDistance, formatNumber, formatSeconds } from './format';
-import { Minimap } from './minimap';
+import { RaidClock } from './raid-clock';
 
 const TAU = 2 * Math.PI;
 const DEG = Math.PI / 180;
@@ -39,15 +40,9 @@ export function barPosition(d: number, max: number): number {
 
 const GIFT = '<svg viewBox="0 0 24 24"><path d="M3 10h18v11H3zM2 6h20v5H2z" fill="#ff4f7b"/><path d="M10 6h4v15h-4zM12 6C8 6 6 5 7 3s4-1 5 3c1-4 4-5 5-3s-1 3-5 3" fill="#ffd23f"/></svg>';
 
-/** 깃발을 들고 달려오는 고블린. 다리는 두 장을 번갈아 보인다. */
-const RAID_RUNNER = '<svg viewBox="0 0 52 48"><g class="hud-goblin-a"><path d="M25 36L17 38 11 43" fill="none" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="7"/><path d="M25 36L17 38 11 43" fill="none" stroke="#6fbb38" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/><path d="M31 36L38 38 43 43" fill="none" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="7"/><path d="M31 36L38 38 43 43" fill="none" stroke="#6fbb38" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/></g><g class="hud-goblin-b"><path d="M26 36L25 41 18 41" fill="none" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="7"/><path d="M26 36L25 41 18 41" fill="none" stroke="#6fbb38" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/><path d="M30 36L34 40 30 45" fill="none" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="7"/><path d="M30 36L34 40 30 45" fill="none" stroke="#6fbb38" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/></g><g class="hud-goblin-body"><g class="hud-raid-cloth"><path d="M16 3L1 5l4 6-3 7 16-2z" fill="#ffcf3f" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.4"/></g><path d="M15 2l6 30" fill="none" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="5"/><path d="M15 2l6 30" fill="none" stroke="#a9713f" stroke-width="2" stroke-linecap="round"/><path d="M22 27h12l1 11H21z" fill="#fff6e0" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.2"/><path d="M21 34h14l1 5H20z" fill="#5c6072" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.2"/><path d="M31 27l2 6 2-5z" fill="#e8452f" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.4"/><path d="M23 17c0-14 20-14 20-2 4-.5 6 1.5 5.5 4-1 2.5-3.5 2.5-6 1.5-3 6-19.5 5-19.5-3.5z" fill="#7ccb3f" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.4"/><path d="M30 15L9 11c2 7 9 13 19 11z" fill="#7ccb3f" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.2"/><path d="M25 17l-9-2.5" stroke="#1d1420" stroke-width="1.5" stroke-linecap="round"/><circle cx="37" cy="14.5" r="3.6" fill="#fff" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"/><circle cx="38.4" cy="14.8" r="1.5" fill="#1d1420"/><path d="M32 9l8 2" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.2"/><path d="M32 21c3 2 6 2 9 1l-2 3c-3 1-6-1-7-4z" fill="#fff" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.4"/><circle cx="20" cy="27" r="3" fill="#7ccb3f" stroke="#1d1420" stroke-linejoin="round" stroke-linecap="round" stroke-width="2"/></g></svg>';
-
-/** 습격 예고 글자. 평소에는 게이지만 보인다. */
-export function raidNoticeText(n: RaidNotice): string {
-  if (n.state === 'calm') return '';
-  if (n.state === 'due') return tr('RAID INCOMING!');
-  if (n.state === 'cleaning') return tr('CLEANING UP');
-  return tr('RAID IN {0}', formatClock(n.left));
+/** 시계와 침대의 배율: 1280×720에서 1이고 창 크기를 따른다. 작은 휴대폰에서도 손가락으로 누를 만큼은 남긴다. */
+export function hudScale(w = window.innerWidth, h = window.innerHeight): number {
+  return Math.min(1.35, Math.max(w < 370 ? .62 : .72, Math.min(w / 1280, h / 720)));
 }
 
 /** 버프 배율 한 줄. 예: Power ×3 · Range ×1.5 · Speed ×1.5 */
@@ -144,9 +139,6 @@ export interface HudView {
   /** 습격 중: 남은 몬스터 수, 가장 가까운 몬스터까지 거리(m), 집과 울타리의 상태(1..0, 울타리가 없으면 null). 습격이 아니면 null(또는 없음) */
   /** 마당에서: 지금 살 수 있는 스킬이 있다 */
   canBuy?: boolean;
-  /** 자동 발사 단추: 켜짐 true, 꺼짐 false, 노드가 없으면 undefined(단추를 숨긴다) */
-  autoFire?: boolean;
-  autoProgress?: number;
   onTarget?: boolean;
   /** 도감에 아직 못 본 새 유물이 있다 */
   codexNew?: boolean;
@@ -159,6 +151,8 @@ export interface HudView {
   frenzy?: { left: number; total: number; sky: boolean; text: string } | null;
   /** 다음 습격 예고(미니맵 아래). 습격 중이거나 올 무리가 없으면 null */
   raidNotice?: RaidNotice | null;
+  /** 마당의 습격 알람시계. rest: 다시 당길 수 있을 때까지 초. 첫 습격 전이면 없다 */
+  alarm?: { on: boolean; ringing: boolean; ready: boolean; rest: number } | null;
   /** 깨어 날아오는 용: 남은 체력(0..1), 집에 닿을 때까지(초), 집까지(m), 방위, 지금 겨누고 있는가 */
   dragon?: { hp: number; left: number; distance: number; bearing: number; locked?: boolean };
   /** 화면 밖에 있는 버프 상자의 방위(라디안). 화면 안이거나 없으면 null */
@@ -176,8 +170,11 @@ export interface HudConfig {
   sectors: readonly SectorDef[];     // 네 땅(미니맵)
   onTree?: () => void;               // 스킬 아이콘을 눌렀다
   onMap?: () => void;                // 미니맵이나 지도 단추를 눌렀다
-  onAutoFire?: () => void;           // 자동 발사 단추를 눌렀다
   onCodex?: () => void; onGuardians?: () => void;              // 도감 단추를 눌렀다
+  onAlarm?: () => void;              // 습격 알람을 껐다 켠다
+  onSlash?: () => void;              // 고블린에게 검을 휘둘렀다
+  onPull?: () => void;               // 검기가 맞았다(습격이 raidPull초 가까워진다)
+  raidPull: number;
   onSlot?: (slot: number) => void;   // 직업 칸(0~3)을 눌렀다
 }
 
@@ -198,7 +195,6 @@ export const ICON = {
   miniboss: '<svg viewBox="0 0 24 24"><path d="M3 2l4 6a7 7 0 0 1 10 0l4-6-1 9a8 8 0 0 1-16 0zM9 12a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>',
   portal: '<svg viewBox="0 0 24 24"><path d="M4.6 6L2.5 0 9.4 3.4ZM19.4 6L21.5 0 14.6 3.4ZM2 13.4A10 10 0 1 0 22 13.4A10 10 0 1 0 2 13.4ZM6 13.8A7.4 7.4 0 1 0 20.8 13.8A7.4 7.4 0 1 0 6 13.8ZM6.6 13.4A5 5 0 1 0 16.6 13.4A5 5 0 1 0 6.6 13.4ZM10.2 13.8A2.6 2.6 0 1 0 15.4 13.8A2.6 2.6 0 1 0 10.2 13.8Z" fill-rule="evenodd"/></svg>',
   chest: '<svg viewBox="0 0 24 24"><path d="M5 4h14l2 5H3zM3 10h18v10H3zm8 2v4h2v-4z"/></svg>',
-  auto: '<svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 1 7.4 5H22l-3.5 4.5L15 9h2.2A5.5 5.5 0 0 0 6.6 10.5L4.2 9.6A8 8 0 0 1 12 4zm-7.5 6.5L8 15H5.8a5.5 5.5 0 0 0 10.6 1.5l2.4.9A8 8 0 0 1 4.6 15H2z"/></svg>',
   map: '<svg viewBox="0 0 24 24"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zm6 0v13l6 2V7z"/></svg>',
   tree: '<svg viewBox="0 0 24 24"><path d="M11 8h2v4h5v4h-2v-2h-3v2h-2v-2H8v2H6v-4h5z"/><circle cx="12" cy="5" r="3.5"/><circle cx="7" cy="18.5" r="3.2"/><circle cx="17" cy="18.5" r="3.2"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M6 3l15 9-15 9z"/></svg>',
@@ -227,7 +223,8 @@ function setLeft(e: HTMLElement, f: number): void {
 
 export class Hud {
   private readonly root: HTMLElement;
-  private readonly map: Minimap;
+  private readonly clock: RaidClock;
+  private scale = 0;
   private readonly top: HTMLElement;
   private readonly charge: HTMLElement;
   private readonly sanctuary: HTMLElement;
@@ -245,7 +242,6 @@ export class Hud {
   /** 골드 표시의 금화 그림(금화 연출의 과녁) */
   readonly coin: HTMLElement;
   private readonly treeIcon: HTMLElement;
-  private readonly autoIcon: HTMLElement;
   private readonly codexIcon: HTMLElement;
   private readonly guardIcon: HTMLElement;
   private readonly runBox: HTMLElement;
@@ -273,8 +269,6 @@ export class Hud {
   private readonly dragonLeft: HTMLElement;
   private readonly dragonLock: HTMLElement;
   private dragonHp = 1;
-  private readonly raidFlag: HTMLElement;
-  private readonly raidFlagText: HTMLElement;
   private readonly frenzy: HTMLElement;
   private readonly frenzySeconds: HTMLElement;
   private readonly frenzyText: HTMLElement;
@@ -294,18 +288,7 @@ export class Hud {
   constructor(parent: HTMLElement, private readonly cfg: HudConfig) {
     this.root = el('div', 'hud', parent);
 
-    this.map = new Minimap(this.root, cfg.maxDistance, cfg.sectors);
-    this.map.el.addEventListener('click', () => cfg.onMap?.());
-
-    // 미니맵 아래: 다음 습격 예고
-    this.raidFlag = el('div', 'hud-raid-flag hud-off', this.root);
-    this.raidFlag.setAttribute('role', 'img');
-    bindAria(this.raidFlag, 'Next raid');
-    // 길: 고블린이 있는 자리가 남은 시간이고 끝에 집이 있다
-    const road = el('div', 'hud-raid-road', this.raidFlag);
-    el('span', 'hud-raid-runner', road, RAID_RUNNER);
-    el('span', 'hud-raid-home', road, ICON.house);
-    this.raidFlagText = el('b', '', this.raidFlag);
+    this.clock = new RaidClock(this.root, cfg);
 
     // 날아오는 용: 이름, 체력, 집까지 남은 길
     this.dragonPlate = el('div', 'hud-dragon hud-off', this.root);
@@ -342,16 +325,6 @@ export class Hud {
     bindAria(this.treeIcon, 'Skill tree');
     el('span', 'hud-tree-key', this.treeIcon).textContent = 'T';
     this.treeIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onTree?.(); });
-    const mapIcon = el('div', 'hud-tree hud-mapbtn', right, journalIcons.map);
-    mapIcon.setAttribute('role', 'button');
-    bindAria(mapIcon, 'World map');
-    el('span', 'hud-tree-key', mapIcon).textContent = 'M';
-    mapIcon.addEventListener('click', () => cfg.onMap?.());
-    this.autoIcon = el('div', 'hud-tree hud-autobtn', right, journalIcons.auto);
-    this.autoIcon.setAttribute('role', 'button');
-    bindAria(this.autoIcon, 'Auto fire');
-    el('span', 'hud-tree-key', this.autoIcon).textContent = 'F';
-    this.autoIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); cfg.onAutoFire?.(); });
     this.codexIcon = el('div', 'hud-tree hud-codexbtn', right, journalIcons.book);
     this.codexIcon.setAttribute('role', 'button');
     bindAria(this.codexIcon, 'Relic codex');
@@ -390,6 +363,7 @@ export class Hud {
       face.draggable = false;
       face.src = FACE_URL[c];
       icon.appendChild(face);
+      el('span', 'hud-quilt', icon);
       // 이 영웅이 최근에 버는 초당 골드
       const rate = el('span', 'hud-slot-rate', box);
       el('i', 'hud-coin', rate);
@@ -398,7 +372,7 @@ export class Hud {
       clean.setAttribute('aria-hidden', 'true');
       bindText(el('b', '', clean), 'Cleaning');
       el('span', 'hud-slot-key', box).textContent = String(i + 1);
-      el('span', 'hud-slot-star', box).textContent = '★';
+      bindText(el('span', 'hud-slot-star', box), 'You');
       el('span', 'hud-slot-sleep', box, '<i>Z</i><i>z</i><i>z</i>').setAttribute('aria-hidden', 'true');
       // 캔버스가 아니므로 발사로 새지 않는다(전파는 막지 않는다: Input이 눌린 마우스 버튼을 따라간다)
       box.tabIndex = 0;
@@ -415,7 +389,7 @@ export class Hud {
     cat.setAttribute('role', 'button');
     cat.tabIndex = 0;
     bindAria(cat, 'Cat');
-    el('span', 'hud-slot-icon', cat);
+    el('span', 'hud-quilt', el('span', 'hud-slot-icon', cat));
     const purse = el('span', 'hud-slot-rate', cat);
     el('i', 'hud-coin', purse);
     el('span', 'hud-slot-key', cat).textContent = String(CLASS_ORDER.length + 1);
@@ -430,7 +404,7 @@ export class Hud {
     const miner = el('div', 'hud-slot hud-slot-cat hud-slot-miner hud-off', row);
     miner.setAttribute('role', 'img');
     bindAria(miner, 'Dwarf miner');
-    el('span', 'hud-slot-icon', miner);
+    el('span', 'hud-quilt', el('span', 'hud-slot-icon', miner));
     const sack = el('span', 'hud-slot-rate', miner);
     el('i', 'hud-coin', sack);
     this.minerSlot = { box: miner, rate: sack, text: el('b', '', sack) };
@@ -453,13 +427,12 @@ export class Hud {
     this.frenzyText = el('small', '', this.frenzy);
     this.proc = el('div', 'hud-relic', right);
     this.proc.setAttribute('role', 'status');
-    for (const button of [this.treeIcon, mapIcon, this.autoIcon, this.codexIcon, this.guardIcon]) {
+    for (const button of [this.treeIcon, this.codexIcon, this.guardIcon]) {
       button.tabIndex = 0;
       button.addEventListener('keydown', event => {
         if (event.key !== 'Enter' || event.repeat) return;
         event.preventDefault();
         if (button === this.treeIcon) cfg.onTree?.();
-        else if (button === this.autoIcon) cfg.onAutoFire?.();
         else if (button === this.guardIcon) cfg.onGuardians?.();
         else button.click();
       });
@@ -474,6 +447,12 @@ export class Hud {
     this.alertEl = el('div', 'hud-alert', this.root);
     this.burstLayer = el('div', 'hud-burst-layer', this.root);
   }
+
+  /** 미니맵을 넓히거나(-1) 좁힌다(+1). */
+  zoomMap(step: number): void { this.clock.zoom(step); }
+
+  /** 다가오는 고블린에게 검기를 쏜다. 맞을 때마다 습격이 1분씩 가까워진다. */
+  slash(): void { this.clock.slash(); }
 
   update(v: HudView): void {
     if (v.guardianCut !== undefined) {
@@ -530,14 +509,9 @@ export class Hud {
       setText(this.frenzySeconds, String(Math.ceil(frenzy.left)));
       setText(this.frenzyText, frenzy.text);
     }
-    const notice = v.raid ? null : v.raidNotice ?? null;
-    setShown(this.raidFlag, !!notice);
-    if (notice) {
-      if (this.raidFlag.dataset.state !== notice.state) this.raidFlag.dataset.state = notice.state;
-      const fill = `${(notice.fill * 100).toFixed(1)}%`;
-      if (this.raidFlag.style.getPropertyValue('--fill') !== fill) { this.raidFlag.style.setProperty('--fill', fill); this.raidFlag.style.setProperty('--at', notice.fill.toFixed(3)); }
-      setText(this.raidFlagText, raidNoticeText(notice));
-    }
+    const k = hudScale();
+    if (k !== this.scale) { this.scale = k; this.root.style.setProperty('--k', k.toFixed(3)); }
+    this.clock.update(v, bearing);
     // 거리 바
     const max = this.cfg.maxDistance;
     this.sanctuary.style.width = `${(barPosition(v.sanctuaryRadius, max) * 100).toFixed(2)}%`;
@@ -565,10 +539,8 @@ export class Hud {
     if (!record) this.top.classList.remove('passed-best');
     this.passedBest = record;
     this.bottom.classList.toggle('raid', raid !== null);
-    // 거리 바는 날아가는 동안, 습격 글자는 습격 동안만. 위에서 보는 습격에는 지도가 없다
+    // 거리 바는 날아가는 동안, 습격 글자는 습격 동안만
     setShown(this.top, flying || raid !== null);
-    setShown(this.map.el, raid === null);
-    if (!raid) this.map.update(v, bearing);
     setText(this.barText, raid
       ? `${tr('{0} left', formatNumber(raid.left))} · ${formatDistance(raid.distance)} · ${tr(raid.fence ? 'Fence' : 'House')} ${Math.ceil((raid.fence || raid.house) * 100)}%`
       : soaring ? tr('{0} high', formatDistance(v.skillHeight!)) : `${formatDistance(v.skillDistance ?? 0)} / ${formatDistance(max)}`);
@@ -579,10 +551,6 @@ export class Hud {
     setText(this.levelText, v.level === undefined ? '' : tr('Lv {0}', v.level));
     setShown(this.treeIcon, yard && !v.raid);
     this.treeIcon.classList.toggle('glow', v.canBuy === true);
-    setShown(this.autoIcon, yard && !v.raid && v.autoFire !== undefined);
-    this.autoIcon.classList.toggle('off', v.autoFire === false);
-    this.autoIcon.setAttribute('aria-pressed', String(v.autoFire === true));
-    if (v.autoFire) this.autoIcon.style.setProperty('--reload', Math.round(360 * (v.autoProgress ?? 0)) + 'deg');
     setShown(this.codexIcon, yard && !v.raid);
     this.codexIcon.classList.toggle('glow', v.codexNew === true);
     setShown(this.guardIcon, yard && !v.raid && v.guardians !== undefined);
@@ -664,7 +632,7 @@ export class Hud {
       const cool = state === 'active' ? v.cooldowns[cls] : undefined;
       const joined = state === 'active' && v.joined.includes(cls);
       s.box.classList.toggle('cooling', cool !== undefined);
-      if (cool) s.box.style.setProperty('--wait', `${(cool.left * 360).toFixed(1)}deg`);
+      if (cool) s.box.style.setProperty('--sleep', cool.left.toFixed(3));
       s.box.classList.toggle('ready', state === 'active' && v.ready.includes(cls));
       s.box.classList.toggle('joined', joined);
       const selected = cls === v.main || joined;

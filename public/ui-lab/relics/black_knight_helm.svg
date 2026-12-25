@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-6.26 -8.26 140.28 140.28">
+<title>흑기사의 투구</title>
+<g stroke-linecap="round" stroke-linejoin="round">
+<path d="M28 78Q21 29 64 16Q109 24 100 81L82 105 64 121 37 101Z" fill="#29233e" stroke="#1d1529" stroke-width="4"/>
+<path d="M42 67Q0 42 18 1Q20 25 52 32L59 55Z" fill="#464360" stroke="#1d1529" stroke-width="4"/>
+<path d="M16 14L26 36 48 49 38 58Q13 41 16 14Z" fill="#6326b0" stroke="none" stroke-width="0"/>
+<path d="M26 29L47 41" fill="none" stroke="#b8d6e9" stroke-width="2"/>
+<path d="M14 39L49 54 64 73 55 115 27 97Z" fill="#464360" stroke="#1d1529" stroke-width="4"/>
+<path d="M20 52L53 74 51 107 30 92Z" fill="#29233e" stroke="none" stroke-width="0"/>
+<path d="M20 56L60 72 52 85 25 71Z" fill="#1d1529" stroke="none" stroke-width="0"/>
+<path d="M26 62L56 74 50 79Z" fill="#ff3946" stroke="none" stroke-width="0"/>
+<path d="M17 14L23 28 43 40 30 36Z M17 44L27 50 30 68Z M32 84L45 101 31 94Z" fill="#9077c3" stroke="none" stroke-width="0"/>
+<path d="M24 52L49 64" fill="none" stroke="#b8d6e9" stroke-width="2"/>
+<path d="M27 64L48 74" fill="none" stroke="#ff8d60" stroke-width="1.8"/>
+<g transform="translate(31 87) rotate(34) scale(0.7)">
+<path d="M0 0l8 -8 -6 10zM4 1l6 -5 -4 7zM9 1l4 -3 -3 5z" fill="#6083ad" stroke="none" stroke-width="0"/>
+</g>
+<g transform="translate(128 0) scale(-1 1)">
+<path d="M42 67Q0 42 18 1Q20 25 52 32L59 55Z" fill="#464360" stroke="#1d1529" stroke-width="4"/>
+<path d="M16 14L26 36 48 49 38 58Q13 41 16 14Z" fill="#6326b0" stroke="none" stroke-width="0"/>
+<path d="M26 29L47 41" fill="none" stroke="#b8d6e9" stroke-width="2"/>
+<path d="M14 39L49 54 64 73 55 115 27 97Z" fill="#464360" stroke="#1d1529" stroke-width="4"/>
+<path d="M20 52L53 74 51 107 30 92Z" fill="#29233e" stroke="none" stroke-width="0"/>
+<path d="M20 56L60 72 52 85 25 71Z" fill="#1d1529" stroke="none" stroke-width="0"/>
+<path d="M26 62L56 74 50 79Z" fill="#ff3946" stroke="none" stroke-width="0"/>
+<path d="M17 14L23 28 43 40 30 36Z M17 44L27 50 30 68Z M32 84L45 101 31 94Z" fill="#9077c3" stroke="none" stroke-width="0"/>
+<path d="M24 52L49 64" fill="none" stroke="#b8d6e9" stroke-width="2"/>
+<path d="M27 64L48 74" fill="none" stroke="#ff8d60" stroke-width="1.8"/>
+<g transform="translate(31 87) rotate(34) scale(0.7)">
+<path d="M0 0l8 -8 -6 10zM4 1l6 -5 -4 7zM9 1l4 -3 -3 5z" fill="#6083ad" stroke="none" stroke-width="0"/>
+</g>
+</g>
+<path d="M64 4L81 37 70 70 76 97 64 123 52 97 58 70 47 37Z" fill="#464360" stroke="#1d1529" stroke-width="4"/>
+<path d="M64 9V116L55 96 60 69 50 37Z" fill="#6083ad" stroke="none" stroke-width="0"/>
+<g transform="translate(64 41) rotate(0) scale(0.8333333333333334)">
+<path d="M0 -15L12 -5 10 7 0 15 -11 6 -12 -5Z" fill="#6326b0" stroke="#1d1529" stroke-width="3.4"/>
+<path d="M0 -13L10 -5 4 4 -9 5 -10 -5Z" fill="#b353ff" stroke="none" stroke-width="0"/>
+<path d="M0 -13L-1 -6 -10 -4Z M-10 -4L-6 3 -9 4Z M9 0L7 6 0 12 3 5Z" fill="#ffabff" stroke="none" stroke-width="0"/>
+<path d="M-4 -6L0 -5 -4 0 -7 -2Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+<path d="M0 -12L5 -5 3 4 -5 4" fill="none" stroke="#1d1529" stroke-width="1.1"/>
+</g>
+</g>
+</svg>

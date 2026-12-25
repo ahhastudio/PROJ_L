@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lazy Hero UI 시안</title>
+<meta name="claude:search" content="Lazy Hero 게임의 PC 화면 UI 시안을 직접 눌러 보는 테스트 페이지. 조각이불 스킬 화면, 알람시계 미니맵, 유물 선반, 천 지도, 습격 배치, 결과표와 설정을 침구와 바느질 모양으로 새로 그렸다. A clickable game HUD and menu prototype in a quilt and bedding style.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grandstander:wght@500;700;800;900&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<header>
+  <h1>Lazy Hero UI 시안</h1>
+  <nav id="tabs" aria-label="화면 고르기"></nav>
+  <div class="tools">
+    <button id="compare" type="button">누르는 동안 지금 버전</button>
+    <button id="full" type="button">크게 보기</button>
+  </div>
+</header>
+<main id="frame">
+  <div id="stage" lang="en">
+    <div id="world"></div>
+    <div id="hud"></div>
+    <div id="screen"></div>
+    <img id="old" alt="지금 게임의 같은 화면" hidden>
+  </div>
+</main>
+<section id="notes" aria-live="polite"></section>
+<svg id="defs" width="0" height="0" aria-hidden="true"></svg>
+<script src="data.js"></script>
+<script src="parts.js"></script>
+<script src="screens.js"></script>
+<script src="lab.js"></script>
+</body>
+</html>

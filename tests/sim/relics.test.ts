@@ -64,9 +64,17 @@ describe('ownership and stats', () => {
     p.landmarksDone.push(relic.source.id);
     expect(computeStats(p, data).flightSpeed).toBeCloseTo(base * 1.06);
   });
+  it('마나 팔찌와 마법사의 수정구는 동료 공격을 강화한다', () => {
+    const p = newProgress();
+    const before = computeStats(p, data).allyInterval!;
+    for (const id of ['mana_bracelet', 'mage_crystal']) p.landmarksDone.push(data.relics.find((r) => r.id === id)!.source.id);
+    const s = computeStats(p, data);
+    expect(s.allyInterval).toBeCloseTo(before - 0.15);
+    expect(s.relic!.boostAlly).toBe(1.15);
+  });
   it('새 능력치는 기본값이 있고 유물로 바뀐다', () => {
     const p = newProgress();
-    expect(computeStats(p, data).relic).toMatchObject({ critChance: 0, critDamage: 1.5, boostFull: 1, boostAuto: 1, boostSun: 1, greed: 0, costMult: 1, bossMult: 1, reachPower: 0, yardIncome: 0 });
+    expect(computeStats(p, data).relic).toMatchObject({ critChance: 0, critDamage: 1.5, boostFull: 1, boostAlly: 1, boostSun: 1, greed: 0, costMult: 1, bossMult: 1, reachPower: 0, yardIncome: 0 });
     for (const id of ['hawk_ring', 'fang_necklace', 'merchant_seal', 'black_knight_helm']) p.landmarksDone.push(data.relics.find((r) => r.id === id)!.source.id);
     const s = computeStats(p, data).relic!;
     expect([s.critChance, s.critDamage, s.costMult, s.bossMult]).toEqual([0.08, 2, 0.95, 1.3]);
@@ -90,13 +98,12 @@ describe('relic combat hooks', () => {
     expect(share).toBeGreaterThan(0.07);
     expect(share).toBeLessThan(0.13);
   });
-  it('발사 위력: 풀차지·자동·다섯 번째', () => {
-    const r = { ...BASE, boostFull: 1.1, boostAuto: 1.15, boostSun: 1.5 };
-    expect(launchBoost(r, 1, false, 0)).toBeCloseTo(1.1);
-    expect(launchBoost(r, 0.7, true, 0)).toBeCloseTo(1.15);
-    expect(launchBoost(r, 0.7, false, 4)).toBeCloseTo(1.5);
-    expect(launchBoost(r, 0.7, false, 3)).toBe(1);
-    expect(launchBoost(undefined, 1, true, 4)).toBe(1);
+  it('발사 위력: 풀차지·다섯 번째', () => {
+    const r = { ...BASE, boostFull: 1.1, boostAlly: 1.15, boostSun: 1.5 };
+    expect(launchBoost(r, 1, 0)).toBeCloseTo(1.1);
+    expect(launchBoost(r, 0.7, 4)).toBeCloseTo(1.5);
+    expect(launchBoost(r, 0.7, 3)).toBe(1);
+    expect(launchBoost(undefined, 1, 4)).toBe(1);
   });
   it('치명타: 확률 1이면 늘 배율, 0이면 없음', () => {
     expect(relicHitMult({ ...BASE, critChance: 1 }, 1, mon())).toBeCloseTo(1.5);

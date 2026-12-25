@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
 import { Rng } from '../../src/sim/rng';
-import { applyRaidResult, applyRunResult, newProgress, raidNotice, raidReady, tickCleanup, tickRaid } from '../../src/sim/progress';
+import { applyRaidResult, applyRunResult, canPullAlarm, flipAlarm, newProgress, pullAlarm, raidNotice, raidReady, tickCleanup, tickRaid } from '../../src/sim/progress';
 import type { ClassId, RunResult } from '../../src/sim/types';
 
 const data = GAME_DATA;
@@ -192,5 +192,65 @@ describe('집 업그레이드와 습격 뒤', () => {
     applyRaidResult(p, false, 0, ['sword', 'archer'], data, new Rng(1));
     const value = data.nodes.find((n) => n.id === 'house_tidy')!.effects[0].value;
     expect(p.cleanup.remaining).toBeCloseTo(data.balance.cleanupSeconds * value ** 2, 6);
+  });
+});
+
+describe('습격 알람', () => {
+  const seen = () => { const p = newProgress(); p.raidSeen = true; return p; };
+  it('첫 습격은 끄거나 앞당길 수 없고 저장이 꺼짐이어도 제때 온다', () => {
+    const p = newProgress();
+    expect([flipAlarm(p), pullAlarm(p, data), p.alarmOff]).toEqual([false, false, false]);
+    p.alarmOff = true;
+    tickRaid(p, 600, data);
+    expect(raidReady(p)).toBe(true);
+  });
+
+  it('끄면 시간이 멈추고, 켜면 처음부터 센다', () => {
+    const p = seen();
+    tickRaid(p, 590, data);
+    expect(flipAlarm(p)).toBe(true);
+    tickRaid(p, 5000, data);
+    expect([raidReady(p), raidNotice(p, data).state]).toEqual([false, 'off']);
+    flipAlarm(p);
+    expect(raidNotice(p, data)).toMatchObject({ state: 'calm', left: 600 });
+  });
+
+  it('한 번 당기면 1분씩 가까워지고, 꺼 두었어도 당긴 만큼 남는다', () => {
+    const p = seen();
+    tickRaid(p, 30, data);
+    pullAlarm(p, data);
+    expect(raidNotice(p, data)).toMatchObject({ state: 'calm', left: 510 });
+    flipAlarm(p);
+    pullAlarm(p, data); pullAlarm(p, data);
+    tickRaid(p, 100, data);
+    expect([raidNotice(p, data).left, raidReady(p)]).toEqual([480, false]);
+  });
+
+  it('꺼 두었어도 끝까지 당기면 바로 오고, 끝나면 꺼진 채로 쉬어야 다시 당긴다', () => {
+    const p = seen();
+    flipAlarm(p);
+    for (let i = 0; i < 9; i++) pullAlarm(p, data);
+    expect([pullAlarm(p, data), raidReady(p), flipAlarm(p), pullAlarm(p, data)]).toEqual([true, true, false, false]);
+    applyRaidResult(p, true, 0, ALL, data, new Rng(1));
+    expect([p.alarmOff, raidReady(p), canPullAlarm(p)]).toEqual([true, false, false]);
+    tickRaid(p, data.balance.raid.rest - 1, data);
+    expect(canPullAlarm(p)).toBe(false);
+    tickRaid(p, 1, data);
+    expect(canPullAlarm(p)).toBe(true);
+  });
+
+  it('기사단의 보복은 알람을 꺼도 온다', () => {
+    const p = seen();
+    flipAlarm(p);
+    p.foePending = 'knights';
+    expect([raidReady(p), canPullAlarm(p)]).toEqual([true, false]);
+  });
+
+  it('집을 치우는 동안에는 당길 수 없고, 기다리던 습격은 끌 수 있다', () => {
+    const p = seen();
+    p.cleanup = { classes: ['archer'], remaining: 30 };
+    expect(pullAlarm(p, data)).toBe(false);
+    p.raidPending = true;
+    expect([flipAlarm(p), p.raidPending, p.alarmOff]).toEqual([true, false, true]);
   });
 });

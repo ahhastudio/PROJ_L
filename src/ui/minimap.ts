@@ -1,9 +1,9 @@
 import { bindAria } from '../i18n';
-// 왼쪽 위의 둥근 미니맵: 집이 가운데, 지금 보는 쪽이 늘 위. 네 땅의 색, 보물·우두머리·마왕성, 지금까지 닿은 거리(점선),
+// 자명종(raid-clock.ts) 글자판의 미니맵: 집이 가운데, 지금 보는 쪽이 늘 위. 네 땅의 색, 보물·우두머리·마왕성, 지금까지 닿은 거리(점선),
 // 겨누는 쪽(부채꼴), 날아가는 기술, 습격이 오는 쪽(붉은 화살)을 그린다.
 import type { SectorDef } from '../sim/types';
-import { ICON, type HudView } from './hud';
-import { closedPath, wobbly } from './ink-shape';
+import { hudScale, ICON, type HudView } from './hud';
+import { closedPath } from './ink-shape';
 import { coastRadius } from '../sim/coast';
 import { drawFog } from './fog-layer';
 
@@ -13,9 +13,11 @@ const DEG = Math.PI / 180;
 const SPREAD = 0.6;
 const LAND: Record<string, string> = { default: '#8fc862', autumn: '#dd9440', kingdom: '#ecd068', snow: '#eef0e6' };
 const INK = '#1d1420';
-/** +/− 단추로 고르는 미니맵 반경(m): 넓게(둘레의 바다까지 세계 전체) → 좁게. */
+/** 종과 +/− 키로 고르는 미니맵 반경(m): 넓게(둘레의 바다까지 세계 전체) → 좁게. */
 export const MINIMAP_RANGES = [11_800, 4000, 1500, 500] as const;
 const START_ZOOM = 1;
+/** 그림 한 변과 땅이 보이는 반지름(확대 전 px). 둘레는 가장자리 표식 자리로 남긴다. */
+const SIZE = 140, R = 56;
 
 /** 방위 bearing, 거리 r의 곳이 놓이는 지도 자리(반지름 1, 오른쪽·아래가 +). view: 지금 보는 방위. */
 export function mapPoint(bearing: number, r: number, view: number, max: number): { x: number; y: number } {
@@ -26,62 +28,41 @@ export function mapPoint(bearing: number, r: number, view: number, max: number):
 const shapeOf = (svg: string): Path2D => new Path2D(/ d="([^"]+)"/.exec(svg)![1]);
 
 export class Minimap {
-  /** 미니맵 전체(그림 + 확대·축소 단추). 누르면 전체 지도(단추는 제외). */
+  /** 누르면 전체 지도 */
   readonly el = document.createElement('div');
   private readonly canvas = document.createElement('canvas');
   private readonly g = this.canvas.getContext('2d')!;
-  private zoom = START_ZOOM;
-  private readonly zoomIn: HTMLButtonElement;
-  private readonly zoomOut: HTMLButtonElement;
+  /** 확대 단계(0: 세계 전체 ~ 끝: 가장 가까이) */
+  zoom = START_ZOOM;
   private readonly shape = { house: shapeOf(ICON.house), castle: shapeOf(ICON.castle), miniboss: shapeOf(ICON.miniboss), portal: shapeOf(ICON.portal), chest: shapeOf(ICON.chest) };
-
-  private rim = new Path2D();
-  private rimR = 0;
+  private readonly rim = new Path2D();
 
   constructor(parent: HTMLElement, private readonly max: number, private readonly sectors: readonly SectorDef[]) {
     this.el.className = 'hud-map';
+    this.el.setAttribute('role', 'button');
+    bindAria(this.el, 'World map');
     this.canvas.className = 'hud-map-canvas';
     this.el.append(this.canvas);
-    const box = document.createElement('div');
-    box.className = 'hud-map-zoom';
-    const button = (text: string, label: string, step: number): HTMLButtonElement => {
-      const b = document.createElement('button');
-      b.type = 'button'; b.textContent = text; bindAria(b, label);
-      b.addEventListener('pointerdown', (e) => e.stopPropagation());
-      b.addEventListener('click', (e) => { e.stopPropagation(); this.setZoom(this.zoom + step); });
-      box.append(b);
-      return b;
-    };
-    this.zoomIn = button('+', 'Zoom in', 1);
-    this.zoomOut = button('−', 'Zoom out', -1);
-    this.el.append(box);
     parent.appendChild(this.el);
-    this.setZoom(START_ZOOM);
+    this.rim.arc(0, 0, R, 0, TAU);
   }
 
   /** 지금 미니맵이 보여 주는 반경(m). */
   get range(): number { return MINIMAP_RANGES[this.zoom]; }
 
-  /** 확대 단계(0: 세계 전체 ~ 끝: 가장 가까이). 범위 밖이면 끝에 붙는다. */
-  setZoom(z: number): void {
-    this.zoom = Math.max(0, Math.min(MINIMAP_RANGES.length - 1, z));
-    this.zoomIn.disabled = this.zoom === MINIMAP_RANGES.length - 1;
-    this.zoomOut.disabled = this.zoom === 0;
-  }
+  /** 범위 밖이면 끝에 붙는다. */
+  setZoom(z: number): void { this.zoom = Math.max(0, Math.min(MINIMAP_RANGES.length - 1, z)); }
 
   /** bearing: 지금 보는 방위(깨진 값이 걸러진 것). */
   update(v: HudView, bearing: number): void {
-    const size = this.canvas.clientWidth;
-    if (size <= 0) return;
     const max = this.range;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2), px = Math.round(size * dpr);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2) * hudScale(), px = Math.round(SIZE * dpr);
     if (this.canvas.width !== px) this.canvas.width = this.canvas.height = px;
-    const g = this.g, c = size / 2, R = c - 14;             // 둘레는 가장자리 표식 자리로 남긴다
+    const g = this.g, c = SIZE / 2;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, size, size);
+    g.clearRect(0, 0, SIZE, SIZE);
     g.translate(c, c);
 
-    this.frame(R);
     g.globalAlpha = 0.95;
     g.fillStyle = '#5fb3cf'; g.fill(this.rim);
     g.save();
@@ -123,9 +104,7 @@ export class Minimap {
     if (reach > 8 && reach < R - 1) {
       g.beginPath(); g.arc(0, 0, reach, 0, TAU); g.setLineDash([3, 4]); g.lineWidth = 1.5; g.strokeStyle = 'rgba(29, 20, 32, 0.6)'; g.stroke(); g.setLineDash([]);
     }
-    // 손으로 그은 테두리: 먹선, 종이 띠, 먹선
-    g.lineWidth = 9; g.strokeStyle = INK; g.stroke(this.rim);
-    g.lineWidth = 3.4; g.strokeStyle = '#f5e8ca'; g.stroke(this.rim);
+    g.lineWidth = 3; g.strokeStyle = INK; g.stroke(this.rim);
 
     const seen = (b: number, r: number): boolean => !v.fog || v.fog.seen(r * Math.sin(b), r * Math.cos(b));
     for (const l of v.landmarks) {
@@ -135,10 +114,11 @@ export class Minimap {
     }
     // 마왕성은 반경 밖이면 가장자리에서 그쪽을 가리킨다
     const castle = mapPoint(0, this.max, bearing, max);
-    if (seen(0, this.max - 1)) this.badge(castle.x * R, castle.y * R, this.shape.castle, '#d59bff', 18);
+    const edge = R - 6;
+    if (seen(0, this.max - 1)) this.badge(castle.x * edge, castle.y * edge, this.shape.castle, '#d59bff', 18);
     if (v.humanCastle !== null) {
       const keep = mapPoint(Math.PI, v.humanCastle, bearing, max);
-      this.badge(keep.x * R, keep.y * R, this.shape.castle, '#8fc0ff', 18);
+      this.badge(keep.x * edge, keep.y * edge, this.shape.castle, '#8fc0ff', 18);
     }
     this.badge(0, 0, this.shape.house, '#fff6dc', 16);
 
@@ -182,13 +162,6 @@ export class Minimap {
       })));
     }
     return this.coast;
-  }
-
-  /** 둘레의 길을 크기가 바뀔 때만 다시 만든다. */
-  private frame(R: number): void {
-    if (this.rimR === R) return;
-    this.rimR = R;
-    this.rim = new Path2D(closedPath(wobbly(R, 4, 0.016, 32)));
   }
 
   /** 먹선을 두른 그림 하나(24×24 그림을 s 크기로). */

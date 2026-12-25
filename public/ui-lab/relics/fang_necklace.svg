@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="5.88 -2 125 125">
+<title>붉은 송곳니 목걸이</title>
+<g stroke-linecap="round" stroke-linejoin="round">
+<g transform="rotate(15 64 64)">
+<path d="M27 68C-6 -9 134 -9 101 68L64 97Z" fill="none" stroke="#1d1529" stroke-width="11"/>
+<path d="M27 68C-6 -9 134 -9 101 68L64 97Z" fill="none" stroke="#682e32" stroke-width="5"/>
+<g transform="translate(23 52) rotate(0) scale(1)">
+<path d="M-6 -5L4 -6 7 4 -4 6Z" fill="#ffbf39" stroke="#1d1529" stroke-width="2.7"/>
+<path d="M-4 -2L0 -3" fill="none" stroke="#fffef3" stroke-width="2"/>
+</g>
+<g transform="translate(27 65) rotate(-14) scale(1)">
+<path d="M-6 -5L4 -6 7 4 -4 6Z" fill="#ffbf39" stroke="#1d1529" stroke-width="2.7"/>
+<path d="M-4 -2L0 -3" fill="none" stroke="#fffef3" stroke-width="2"/>
+</g>
+<g transform="translate(36 74) rotate(-28) scale(1)">
+<path d="M-6 -5L4 -6 7 4 -4 6Z" fill="#ffbf39" stroke="#1d1529" stroke-width="2.7"/>
+<path d="M-4 -2L0 -3" fill="none" stroke="#fffef3" stroke-width="2"/>
+</g>
+<g transform="translate(48 81) rotate(-42) scale(1)">
+<path d="M-6 -5L4 -6 7 4 -4 6Z" fill="#ffbf39" stroke="#1d1529" stroke-width="2.7"/>
+<path d="M-4 -2L0 -3" fill="none" stroke="#fffef3" stroke-width="2"/>
+</g>
+<g transform="translate(59 87) rotate(-56) scale(1)">
+<path d="M-6 -5L4 -6 7 4 -4 6Z" fill="#ffbf39" stroke="#1d1529" stroke-width="2.7"/>
+<path d="M-4 -2L0 -3" fill="none" stroke="#fffef3" stroke-width="2"/>
+</g>
+<g transform="translate(128 0) scale(-1 1)">
+<g transform="translate(23 52) rotate(0) scale(1)">
+<path d="M-6 -5L4 -6 7 4 -4 6Z" fill="#ffbf39" stroke="#1d1529" stroke-width="2.7"/>
+<path d="M-4 -2L0 -3" fill="none" stroke="#fffef3" stroke-width="2"/>
+</g>
+<g transform="translate(27 65) rotate(-14) scale(1)">
+<path d="M-6 -5L4 -6 7 4 -4 6Z" fill="#ffbf39" stroke="#1d1529" stroke-width="2.7"/>
+<path d="M-4 -2L0 -3" fill="none" stroke="#fffef3" stroke-width="2"/>
+</g>
+<g transform="translate(36 74) rotate(-28) scale(1)">
+<path d="M-6 -5L4 -6 7 4 -4 6Z" fill="#ffbf39" stroke="#1d1529" stroke-width="2.7"/>
+<path d="M-4 -2L0 -3" fill="none" stroke="#fffef3" stroke-width="2"/>
+</g>
+<g transform="translate(48 81) rotate(-42) scale(1)">
+<path d="M-6 -5L4 -6 7 4 -4 6Z" fill="#ffbf39" stroke="#1d1529" stroke-width="2.7"/>
+<path d="M-4 -2L0 -3" fill="none" stroke="#fffef3" stroke-width="2"/>
+</g>
+<g transform="translate(59 87) rotate(-56) scale(1)">
+<path d="M-6 -5L4 -6 7 4 -4 6Z" fill="#ffbf39" stroke="#1d1529" stroke-width="2.7"/>
+<path d="M-4 -2L0 -3" fill="none" stroke="#fffef3" stroke-width="2"/>
+</g>
+</g>
+<path d="M36 59L50 67 34 87Z" fill="#ffefbe" stroke="#1d1529" stroke-width="3"/>
+<g transform="translate(128 0) scale(-1 1)">
+<path d="M36 59L50 67 34 87Z" fill="#ffefbe" stroke="#1d1529" stroke-width="3"/>
+</g>
+<path d="M43 67L84 65Q87 112 39 123Q57 101 43 67Z" fill="#aa1642" stroke="#1d1529" stroke-width="4"/>
+<path d="M48 72H75Q78 93 48 116Q61 99 48 72" fill="#ff3946" stroke="none" stroke-width="0"/>
+<path d="M52 77L64 80 54 105Z" fill="#ffefbe" stroke="none" stroke-width="0"/>
+<path d="M40 56L86 54 84 74 65 82 42 74Z" fill="#ce5f24" stroke="#1d1529" stroke-width="4"/>
+<path d="M43 58L83 56 81 65 65 72 44 67Z" fill="#ffbf39" stroke="none" stroke-width="0"/>
+<ellipse cx="64" cy="67" rx="6" ry="6" fill="#b8d6e9" stroke="#1d1529" stroke-width="2.2"/>
+<ellipse cx="62.08" cy="64.9" rx="2.0999999999999996" ry="2.0999999999999996" fill="#fffef3" stroke="none" stroke-width="0"/>
+<g transform="translate(66 96) rotate(-20) scale(1)">
+<path d="M0 0l8 -8 -6 10zM4 1l6 -5 -4 7zM9 1l4 -3 -3 5z" fill="#1d1529" stroke="none" stroke-width="0"/>
+</g>
+</g>
+</g>
+</svg>

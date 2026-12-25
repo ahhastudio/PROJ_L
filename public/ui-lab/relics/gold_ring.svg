@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="5.72 3.97 125.56 125.56">
+<title>황금의 반지</title>
+<g stroke-linecap="round" stroke-linejoin="round">
+<g transform="rotate(-30 64 64)">
+<ellipse cx="64" cy="76" rx="38" ry="39" fill="none" stroke="#1d1529" stroke-width="20"/>
+<ellipse cx="64" cy="76" rx="38" ry="39" fill="none" stroke="#ce5f24" stroke-width="12"/>
+<path d="M20 73Q17 111 55 118L61 106Q36 99 34 71ZM95 78L107 76Q108 100 85 112L79 101Z" fill="#ffbf39" stroke="#1d1529" stroke-width="2.5"/>
+<path d="M23 84Q26 100 37 105M99 93L103 82" fill="none" stroke="#fffef3" stroke-width="2.5"/>
+<g transform="translate(43 111) rotate(27) scale(1)">
+<path d="M0 0l8 -8 -6 10zM4 1l6 -5 -4 7zM9 1l4 -3 -3 5z" fill="#1d1529" stroke="none" stroke-width="0"/>
+</g>
+<path d="M30 39L41 18H87L98 39 84 58H44Z" fill="#ce5f24" stroke="#1d1529" stroke-width="4"/>
+<path d="M33 38L43 20H84L94 37 76 45H44Z" fill="#ffbf39" stroke="none" stroke-width="0"/>
+<ellipse cx="42" cy="37" rx="4" ry="4" fill="#ffefbe" stroke="#1d1529" stroke-width="2.2"/>
+<ellipse cx="40.72" cy="35.6" rx="1.4" ry="1.4" fill="#fffef3" stroke="none" stroke-width="0"/>
+<g transform="translate(128 0) scale(-1 1)">
+<ellipse cx="42" cy="37" rx="4" ry="4" fill="#ffefbe" stroke="#1d1529" stroke-width="2.2"/>
+<ellipse cx="40.72" cy="35.6" rx="1.4" ry="1.4" fill="#fffef3" stroke="none" stroke-width="0"/>
+</g>
+<g transform="translate(64 34) rotate(90) scale(1.8333333333333333)">
+<path d="M0 -15L12 -5 10 7 0 15 -11 6 -12 -5Z" fill="#126681" stroke="#1d1529" stroke-width="3.4"/>
+<path d="M0 -13L10 -5 4 4 -9 5 -10 -5Z" fill="#14bf9e" stroke="none" stroke-width="0"/>
+<path d="M0 -13L-1 -6 -10 -4Z M-10 -4L-6 3 -9 4Z M9 0L7 6 0 12 3 5Z" fill="#56ffd1" stroke="none" stroke-width="0"/>
+<path d="M-4 -6L0 -5 -4 0 -7 -2Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+<path d="M0 -12L5 -5 3 4 -5 4" fill="none" stroke="#1d1529" stroke-width="1.1"/>
+</g>
+<g transform="translate(72 28) rotate(0) scale(1)">
+<path d="M0 -12L3 -3 10 0 3 2 0 12 -2 3 -10 0 -3 -2Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+</g>
+<g transform="translate(94 96) rotate(0) scale(0.8)">
+<path d="M0 -12L3 -3 10 0 3 2 0 12 -2 3 -10 0 -3 -2Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+</g>
+</g>
+</g>
+</svg>

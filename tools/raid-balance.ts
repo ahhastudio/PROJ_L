@@ -126,7 +126,7 @@ function grow(profile: string, seed: number) {
       chargeRatio: ratio,
       pitch: 0,
       shotNo: p.runs,
-      boost: launchBoost(stats.relic, ratio, ratio < 1, p.runs),
+      boost: launchBoost(stats.relic, ratio, p.runs),
     });
     run.stream(reach, load);
     while (!run.finished) run.step(1 / data.balance.simHz);

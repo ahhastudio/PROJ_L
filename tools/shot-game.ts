@@ -133,7 +133,7 @@ const gameYard: Scenario = async (ctx) => {
   check(ctx, s.mode === 'yard', '새 게임은 마당에서 시작');
   check(ctx, s.runs === 0 && s.gold === 0, '저장 없음 → 새 진행(판 0, 골드 0)');
   check(ctx, s.x === 0 && Math.abs(s.y - 11.5) < 1e-6 && s.aim === 0, '북쪽 문 앞 (0, 11.5)에서 정북을 본다');
-  check(ctx, !(await visible(ctx, '.hint')) && await visible(ctx, '.hud-tree:not(.hud-mapbtn)') === !ctx.device, '조작 설명은 없고 스킬 아이콘이 있다');
+  check(ctx, !(await visible(ctx, '.hint')) && await visible(ctx, '.hud-tree:not(.hud-codexbtn, .hud-guardbtn)') === !ctx.device, '조작 설명은 없고 스킬 아이콘이 있다');
   check(ctx, await visible(ctx, '.hud-map') && !(await visible(ctx, '.hud-charge')) && !(await visible(ctx, '.hud-top')), '미니맵이 보이고 차지 게이지·거리 바는 없다');
   await snap(ctx, 'game-yard');
 };
@@ -166,8 +166,9 @@ const gameMap: Scenario = async (ctx) => {
   const fog = await fogOf();
   check(ctx, fog.length > 0, `쏜 길이 지도에 저장된다 (${fog.length}자)`);
   await snap(ctx, 'game-map-mini');
-  // + 단추 두 번: 가까이 확대해 밝힌 길이 크게 보인다(전체 지도는 열리지 않는다)
-  for (let i = 0; i < 2; i++) await page.click('.hud-map-zoom button[aria-label="Zoom in"]');
+  // 키 한 번, 오른쪽 종 한 번: 가까이 확대해 밝힌 길이 크게 보인다(전체 지도는 열리지 않는다)
+  await page.keyboard.press('Equal');
+  await page.click('.hud-chime.plus');
   await frames(ctx, 3);
   check(ctx, !(await visible(ctx, '.world-map')), '확대 단추는 전체 지도를 열지 않는다');
   await snap(ctx, 'game-map-mini-zoom');
@@ -187,6 +188,50 @@ const gameMap: Scenario = async (ctx) => {
   await page.keyboard.press('KeyM');
   await frames(ctx, 3);
   await snap(ctx, 'game-map-open');
+};
+
+// 습격 알람: 첫 습격 전에는 없고, 그 뒤에는 끄고 켜고 검기로 1분씩 당겨 부른다.
+const gameAlarm: Scenario = async ctx => {
+  const { page } = ctx;
+  const off = () => page.locator('.hud-clock').evaluate(e => e.classList.contains('off'));
+  const elapsed = async () => (await state(page)).raidElapsed;
+  const near = (got: number, want: number) => got >= want && got < want + 50;
+  await page.evaluate(() => window.__game!.debugProgress({ bestDistance: 1000, runs: 20, raidSeen: false }));
+  await frames(ctx, 2);
+  await page.keyboard.press('KeyZ');
+  await frames(ctx, 2);
+  check(ctx, !(await visible(ctx, '.hud-alarm')) && await visible(ctx, '.hud-raid') && !(await off()), '첫 습격 전에는 알람을 만질 수 없다');
+  await snap(ctx, 'game-alarm-first');
+  await page.evaluate(() => window.__game!.debugProgress({ raidSeen: true, raidRest: 100, raidElapsed: 120 }));
+  await frames(ctx, 2);
+  check(ctx, /^1:\d\d$/.test(await page.locator('.hud-call .hud-key').innerText()), '쉬는 동안 남은 시간이 보인다');
+  await page.keyboard.press('KeyR');
+  await page.waitForTimeout(500);
+  await frames(ctx, 4);
+  check(ctx, near(await elapsed(), 120), '쉬는 동안에는 당겨지지 않는다');
+  await snap(ctx, 'game-alarm-rest');
+  await page.evaluate(() => window.__game!.debugProgress({ raidRest: 0, raidElapsed: 120 }));
+  await frames(ctx, 2);
+  await snap(ctx, 'game-alarm-on');
+  await page.keyboard.down('KeyR');
+  await page.waitForTimeout(700);
+  await frames(ctx, 6);
+  check(ctx, near(await elapsed(), 180), `꾹 눌러도 한 번에 1분이다 (${await elapsed()})`);
+  await snap(ctx, 'game-alarm-pull');
+  await page.keyboard.up('KeyR');
+  await page.keyboard.press('KeyZ');
+  await frames(ctx, 2);
+  check(ctx, await off(), 'Z로 끈다');
+  await snap(ctx, 'game-alarm-off');
+  await page.locator('.hud-alarm').click({ position: { x: 12, y: 12 } });
+  await frames(ctx, 2);
+  check(ctx, !(await off()), '길을 눌러 켠다');
+  await page.keyboard.press('KeyZ');
+  for (let i = 0; i < 14; i++) { await page.keyboard.press('KeyR'); await frames(ctx, 1); }
+  await waitState(ctx, '알람', s => s.raidPending);
+  await snap(ctx, 'game-alarm-ring');
+  await deployRaid(ctx);
+  check(ctx, true, '꺼 둔 채로 당겨도 배치 단계로 간다');
 };
 
 // 멈춘 동안에도 RAF는 흐른다. HUD만 멈추고 전투가 흘러 버리는 회귀를 잡는다.
@@ -421,7 +466,7 @@ const gameTreeHouse: Scenario = async (ctx) => {
   await frames(ctx, 2);
   await page.evaluate(() => { window.__game!.debugGold(1e15); window.__game!.debugBuyAll(); });
   await frames(ctx, 2);
-  await page.locator('.hud-tree:not(.hud-mapbtn)').dispatchEvent('pointerdown');
+  await page.locator('.hud-tree:not(.hud-codexbtn, .hud-guardbtn)').dispatchEvent('pointerdown');
   await waitState(ctx, '스킬트리 열기', (s) => s.mode === 'tree' && s.treeOpen);
   await page.waitForTimeout(300);
   for (let i = 0; i < 4; i++) { await page.locator('[aria-label="Zoom out"]').click(); await page.waitForTimeout(150); }
@@ -434,9 +479,9 @@ const gameTree: Scenario = async (ctx) => {
   await frames(ctx, 2);
   await page.evaluate(() => window.__game!.debugGold(1e6));
   await frames(ctx, 4);
-  check(ctx, await page.evaluate(() => document.querySelector('.hud-tree:not(.hud-mapbtn)')!.classList.contains('glow')), '살 수 있는 스킬이 있으면 스킬 아이콘이 반짝인다');
+  check(ctx, await page.evaluate(() => document.querySelector('.hud-tree:not(.hud-codexbtn, .hud-guardbtn)')!.classList.contains('glow')), '살 수 있는 스킬이 있으면 스킬 아이콘이 반짝인다');
   await snap(ctx, 'game-tree-icon');
-  await page.locator('.hud-tree:not(.hud-mapbtn)').dispatchEvent('pointerdown');
+  await page.locator('.hud-tree:not(.hud-codexbtn, .hud-guardbtn)').dispatchEvent('pointerdown');
   const t = await waitState(ctx, '아이콘으로 스킬트리 열기', (s) => s.mode === 'tree' && s.treeOpen);
   check(ctx, t.suspended, '트리 동안 게임 입력 멈춤');
   check(ctx, !(await visible(ctx, '.hud-top')), '트리 동안 HUD 숨김');
@@ -1394,7 +1439,7 @@ const gameShore: Scenario = async (ctx) => {
   await shoot('1water');
   const at = await page.evaluate('(() => { const { wx, wy } = window.__game.yardCat.spot; return Math.hypot(wx, wy); })()') as number;
   check(ctx, at > 10060 && at < 10250, `물가에서 멈춘다 (${at.toFixed(0)}m)`);
-  for (let i = 0; i < 3; i++) await page.evaluate(() => (document.querySelector('.hud-map-zoom button[aria-label="Zoom out"]') as HTMLElement).click());
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Minus');
   await pass(.2, .05); await shoot('2minimap');
   // 지도를 열면 게임이 멈추므로 시간을 흘리지 않고 바로 찍는다
   await page.keyboard.press('KeyM');
@@ -2047,33 +2092,6 @@ const gameUnion: Scenario = async (ctx) => {
   await shoot(['Digit2', 'Digit3', 'Digit4'], ['archer', 'mage', 'priest'], 'sword_archer_mage_priest', '4', (p) => p > 0 && p <= 1);
 };
 
-// 자동 발사: 마당 화면은 그대로이고 공격은 화면 밖에서도 계속 날아가며 골드가 들어온다.
-// 자동 발사 단추: F나 단추로 끄면 마당에서 쏘지 않고(저장된다), 다시 누르면 쏜다.
-const gameAutoToggle: Scenario = async (ctx) => {
-  const { page } = ctx;
-  await frames(ctx, 2);
-  await page.evaluate((k) => {
-    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { sword_root: 3, sword_edge: 1, common_charge: 1, common_aim: 1, lazy_autofire: 1 }, runs: 12, raidsCleared: 4, bestDistance: 300 }));
-  }, SAVE_KEY);
-  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
-  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
-  check(ctx, await visible(ctx, '.hud-autobtn'), '자동 발사 노드가 있으면 단추가 보인다');
-  await page.keyboard.press('KeyF');
-  await frames(ctx, 3);
-  const saved = await page.evaluate((k) => (JSON.parse(localStorage.getItem(k) ?? '{}') as { autoFireOff?: boolean }).autoFireOff, SAVE_KEY);
-  check(ctx, saved === true, `F로 끄면 저장된다 (${saved})`);
-  check(ctx, await page.evaluate(() => document.querySelector('.hud-autobtn')!.classList.contains('off')), '단추가 꺼진 모양');
-  await snap(ctx, 'game-auto-off');
-  const runs = (await frames(ctx, 2)).runs;
-  await page.waitForTimeout(6000);
-  const quiet = await frames(ctx, 2);
-  check(ctx, quiet.stowed.length === 0 && quiet.runs === runs, `꺼진 동안은 쏘지 않는다 (비행 중인 공격 ${quiet.stowed.length})`);
-  await page.click('.hud-autobtn');
-  // 단추는 화면 가장자리 띠 안에 있지만 마우스를 올려 두어도 시점이 돌지 않아 곧 다시 쏜다
-  await waitState(ctx, '단추로 다시 켜면 쏜다', (st) => st.stowed.length > 0);
-  await snap(ctx, 'game-auto-on');
-};
-
 // 유물 도감: 상자 몇 개와 거인의 유골을 해낸 저장 → 단추에 새 유물 표시 → C로 연다 → 전설 칸을 고른다 → Esc로 닫힌다
 const gameCodex: Scenario = async (ctx) => {
   const { page } = ctx;
@@ -2127,45 +2145,6 @@ const gameRepairs: Scenario = async (ctx) => {
     await frames(ctx, 20);
     await snap(ctx, `game-repairs-${tag}`);
   }
-};
-
-const gameAuto: Scenario = async (ctx) => {
-  const { page } = ctx;
-  await frames(ctx, 2);
-  await page.evaluate((k) => {
-    localStorage.setItem(k, JSON.stringify({ version: 1, levels: { sword_root: 3, sword_edge: 1, common_charge: 1, common_aim: 1, lazy_autofire: 1, lazy_snooze: 5 }, runs: 12, raidsCleared: 4, bestDistance: 300 }));
-  }, SAVE_KEY);
-  await page.reload({ waitUntil: 'load', timeout: WAIT_MS });
-  await page.waitForFunction(() => window.__sceneReady === true, undefined, { timeout: WAIT_MS, polling: 500 });
-  await page.evaluate((b) => { window.__game!.debugBearing(b); window.__game!.debugFrameDt(1 / 60); }, PACK_BEARING);
-  const before = await frames(ctx, 2);
-  const flying = await waitState(ctx, '자동 발사가 마당에서 발사', (s) => s.stowed.length > 0);
-  await frames(ctx, 20);
-  check(ctx, flying.mode === 'yard', `카메라는 마당에 머문다 (${flying.mode})`);
-  // 본 화면에서도 기술이 날아가는 게 보이도록 바로 찍는다
-  await snap(ctx, 'game-auto');
-  await page.evaluate(() => window.__game!.debugFrameDt(null));
-  const many = await waitState(ctx, '간격 노드를 다 사면 여러 발 동시 비행', (s) => s.stowed.length >= 2);
-  check(ctx, many.mode === 'yard', `여럿 날아도 마당 (${many.stowed.length}개)`);
-  check(ctx, await page.locator('.flight-window').count() === 0, '추가 카메라 화면이 없다');
-  await snap(ctx, 'game-auto-many');
-  const after = await waitState(ctx, '공격이 끝나고 골드', (s) => s.runs > before.runs);
-  check(ctx, after.gold > before.gold, `골드가 들어온다 (${Math.round(before.gold)} → ${Math.round(after.gold)})`);
-  check(ctx, await visible(ctx, '.yard-tally'), '마당에 처치와 골드가 표시된다');
-  // 덜 모은 수동 공격도 마당에서 발사(카메라는 마당)
-  await page.evaluate(() => window.__game!.debugAutoFire(false));
-  await waitState(ctx, '공격이 모두 끝난다', (s) => s.stowed.length === 0);
-  await page.keyboard.down('Space');
-  await page.waitForTimeout(150);
-  await page.keyboard.up('Space');
-  const manual = await waitState(ctx, '덜 모은 수동 공격이 마당에서 발사', (s) => s.stowed.length > 0);
-  check(ctx, manual.mode === 'yard', `수동 덜 모은 공격도 카메라는 마당 (${manual.mode})`);
-  await snap(ctx, 'game-auto-manual');
-  await page.evaluate(() => window.__game!.debugFrameDt(1 / 60));
-  await page.keyboard.press('Space');
-  const repeat = await frames(ctx, 3);
-  check(ctx, repeat.mode === 'yard' && repeat.stowed.length >= 2, '충전 없이 연속으로 쏴도 두 공격이 모두 마당에서 날아간다');
-  await page.evaluate(() => window.__game!.debugFrameDt(null));
 };
 
 // 주인공 네 명: 바꾸면 선두에 서고(그림), 발사하면 그 사람의 기술만 나간다(그림). 판은 결과까지 간다.
@@ -2587,15 +2566,15 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-barrage-end': guard(gameBarrageEnd),
   'game-union': guard(gameUnion),
   'game-main': guard(gameMain),
-  'game-auto': guard(gameAuto),
+  'game-tap': guard(gameTap),
   'game-repairs': guard(gameRepairs),
   'game-codex': guard(gameCodex),
-  'game-auto-toggle': guard(gameAutoToggle),
   'game-companions': guard(gameCompanions),
   'game-yard': guard(gameYard),
   'game-yard-horde': guard(gameYardHorde),
   'game-map': guard(gameMap),
   'game-map-pause': guard(gameMapPause),
+  'game-alarm': guard(gameAlarm),
   'game-walk': guard(gameWalk),
   'game-charge': guard(gameCharge),
   'game-run': guard(gameRun),
@@ -2644,7 +2623,6 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-cat-field': guard(gameCatField),
   'game-shore': guard(gameShore),
   'game-bees': guard(gameBees),
-  'game-tap': guard(gameTap),
   'game-tap-rapid': guard(gameTapRapid),
   'game-tweaks': guard(gameTweaks),
   'game-dragon-aim': guard(gameDragonAim),

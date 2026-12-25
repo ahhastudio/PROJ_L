@@ -58,6 +58,8 @@
   "raid": {
     "interval": { "baseSeconds": 600, "growAfter": 3, "stepSeconds": 120, "maxSeconds": 1200 },
     "notice": { "soon": 60, "now": 10 },
+    "rest": 150,
+    "pull": 60,
     "difficulty": [
       { "gateIndex": 0, "count": 4000,  "budget": 6,  "hpFactor": 4,   "streams": 1, "leakShare": 0.20 },
       { "gateIndex": 0, "count": 8000,  "budget": 12, "hpFactor": 18,  "streams": 1, "leakShare": 0.075 },

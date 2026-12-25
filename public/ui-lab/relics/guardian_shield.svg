@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="3.88 -2.38 132.5 132.5">
+<title>수호자의 방패</title>
+<g stroke-linecap="round" stroke-linejoin="round">
+<g transform="rotate(13 64 64)">
+<path d="M64 5Q84 24 114 22Q119 93 64 123Q9 93 14 22Q46 24 64 5Z" fill="#b8d6e9" stroke="#1d1529" stroke-width="4"/>
+<path d="M64 9V119Q114 85 111 25Z" fill="#6083ad" stroke="none" stroke-width="0"/>
+<path d="M64 19L102 34Q102 87 64 110Q26 87 26 34Z" fill="#3432a1" stroke="#1d1529" stroke-width="3"/>
+<path d="M64 22V105Q31 84 28 36Z" fill="#2986ff" stroke="none" stroke-width="0"/>
+<g transform="translate(58 48) rotate(-9) scale(0.84)">
+<path d="M0 0Q-20 2 -38 -26Q-39 -13 -30 -6L-36 -8Q-32 4 -22 7L-29 7Q-21 18 0 13Z" fill="#ffbf39" stroke="#1d1529" stroke-width="3.6"/>
+<path d="M-35 -19Q-19 -1 -2 2L-5 6Q-20 3 -35 -19" fill="#ffefbe" stroke="none" stroke-width="0"/>
+<path d="M-30 -5L-10 4 -21 1 -9 8 -22 8 -3 12 0 5Z" fill="#ce5f24" stroke="none" stroke-width="0"/>
+<path d="M-30 -6L-14 2 -25 -2Z M-22 7L-12 9 -21 9Z" fill="#1d1529" stroke="none" stroke-width="0"/>
+</g>
+<ellipse cx="21" cy="33" rx="3" ry="3" fill="#ffbf39" stroke="#1d1529" stroke-width="2.2"/>
+<ellipse cx="20.04" cy="31.95" rx="1.0499999999999998" ry="1.0499999999999998" fill="#fffef3" stroke="none" stroke-width="0"/>
+<ellipse cx="32" cy="76" rx="3" ry="3" fill="#ffbf39" stroke="#1d1529" stroke-width="2.2"/>
+<ellipse cx="31.04" cy="74.95" rx="1.0499999999999998" ry="1.0499999999999998" fill="#fffef3" stroke="none" stroke-width="0"/>
+<g transform="translate(128 0) scale(-1 1)">
+<g transform="translate(58 48) rotate(-9) scale(0.84)">
+<path d="M0 0Q-20 2 -38 -26Q-39 -13 -30 -6L-36 -8Q-32 4 -22 7L-29 7Q-21 18 0 13Z" fill="#ffbf39" stroke="#1d1529" stroke-width="3.6"/>
+<path d="M-35 -19Q-19 -1 -2 2L-5 6Q-20 3 -35 -19" fill="#ffefbe" stroke="none" stroke-width="0"/>
+<path d="M-30 -5L-10 4 -21 1 -9 8 -22 8 -3 12 0 5Z" fill="#ce5f24" stroke="none" stroke-width="0"/>
+<path d="M-30 -6L-14 2 -25 -2Z M-22 7L-12 9 -21 9Z" fill="#1d1529" stroke="none" stroke-width="0"/>
+</g>
+<ellipse cx="21" cy="33" rx="3" ry="3" fill="#ffbf39" stroke="#1d1529" stroke-width="2.2"/>
+<ellipse cx="20.04" cy="31.95" rx="1.0499999999999998" ry="1.0499999999999998" fill="#fffef3" stroke="none" stroke-width="0"/>
+<ellipse cx="32" cy="76" rx="3" ry="3" fill="#ffbf39" stroke="#1d1529" stroke-width="2.2"/>
+<ellipse cx="31.04" cy="74.95" rx="1.0499999999999998" ry="1.0499999999999998" fill="#fffef3" stroke="none" stroke-width="0"/>
+</g>
+<path d="M64 26L78 53 64 96 50 53Z" fill="#ffbf39" stroke="#1d1529" stroke-width="3"/>
+<g transform="translate(64 55) rotate(0) scale(0.75)">
+<path d="M0 -15L12 -5 10 7 0 15 -11 6 -12 -5Z" fill="#aa1642" stroke="#1d1529" stroke-width="3.4"/>
+<path d="M0 -13L10 -5 4 4 -9 5 -10 -5Z" fill="#ff3946" stroke="none" stroke-width="0"/>
+<path d="M0 -13L-1 -6 -10 -4Z M-10 -4L-6 3 -9 4Z M9 0L7 6 0 12 3 5Z" fill="#ffabb2" stroke="none" stroke-width="0"/>
+<path d="M-4 -6L0 -5 -4 0 -7 -2Z" fill="#fffef3" stroke="none" stroke-width="0"/>
+<path d="M0 -12L5 -5 3 4 -5 4" fill="none" stroke="#1d1529" stroke-width="1.1"/>
+</g>
+<g transform="translate(69 99) rotate(-18) scale(1)">
+<path d="M0 0l8 -8 -6 10zM4 1l6 -5 -4 7zM9 1l4 -3 -3 5z" fill="#1d1529" stroke="none" stroke-width="0"/>
+</g>
+<path d="M31 27L48 21" fill="none" stroke="#fffef3" stroke-width="3"/>
+</g>
+</g>
+</svg>

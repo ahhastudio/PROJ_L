@@ -206,6 +206,8 @@ function parse(raw: string, data: GameData): Progress {
     unionSeen: cleanBool(o.unionSeen),
     // 예전 저장: 습격을 이긴 적이 있으면 치른 것으로 본다
     raidSeen: cleanBool(o.raidSeen) || (typeof o.raidsCleared === 'number' && o.raidsCleared > 0),
+    alarmOff: cleanBool(o.alarmOff),
+    raidRest: num(o.raidRest, data.balance.raid.rest),
     autoFireOff: cleanBool(o.autoFireOff),
     guardiansRest: cleanBool(o.guardiansRest) && !cleanBool(o.castleFallen),
     fog: cleanFog(o.fog),

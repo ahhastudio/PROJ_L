@@ -41,10 +41,10 @@ export function roll(a: number, b: number): number {
   return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
 
-/** 발사 위력 배율: 풀차지(투구), 자동 발사(수정구), 다섯 번째마다(펜던트). shotNo는 0부터 센 발사 순번. */
-export function launchBoost(r: RelicStats | undefined, chargeRatio: number, auto: boolean, shotNo: number): number {
+/** 발사 위력 배율: 풀차지(투구), 다섯 번째마다(펜던트). 동료 공격(수정구)은 boostAlly를 따로 곱한다. shotNo는 0부터 센 발사 순번. */
+export function launchBoost(r: RelicStats | undefined, chargeRatio: number, shotNo: number): number {
   if (!r) return 1;
-  return (chargeRatio >= 1 ? r.boostFull : 1) * (auto ? r.boostAuto : 1) * (shotNo % 5 === 4 ? r.boostSun : 1);
+  return (chargeRatio >= 1 ? r.boostFull : 1) * (shotNo % 5 === 4 ? r.boostSun : 1);
 }
 
 /** 한 번 맞힐 때의 유물 피해 배율: 치명타, 보스·벽·결계, 날아간 거리. */
