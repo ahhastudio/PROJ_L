@@ -1,12 +1,14 @@
 // Local preview. Use the actual release frames of the 24 fps recordings.
 (() => {
   const takes = [
-    { id:'sword', lead:'sword', count:1, hit:7, join:23, title:'검사 · 얼음 검기' },
-    { id:'archer', lead:'archer', count:1, hit:7, join:26, title:'궁수 · 번개 화살' },
-    { id:'mage', lead:'mage', count:1, hit:7, join:23, title:'마법사 · 화염구' },
-    { id:'2', lead:'sword', count:2, hit:100, title:'검사 · 궁수' },
-    { id:'3', lead:'sword', count:3, hit:121, title:'검사 · 궁수 · 마법사' },
-    { id:'4', lead:'sword', count:4, hit:98, title:'검사 · 궁수 · 마법사 · 성직자' },
+    { id:'sword', cast:['sword'], hit:7, join:23, title:'검사 · 얼음 검기' },
+    { id:'archer', cast:['archer'], hit:7, join:26, title:'궁수 · 번개 화살' },
+    { id:'mage', cast:['mage'], hit:7, join:23, title:'마법사 · 화염구' },
+    { id:'priest', cast:['priest'], hit:12, join:23, title:'성직자 · 현무의 축복' },
+    { id:'2', cast:['sword', 'archer'], hit:100, title:'검사 · 궁수' },
+    { id:'3', cast:['sword', 'archer', 'mage'], hit:121, title:'검사 · 궁수 · 마법사' },
+    { id:'trio-priest', cast:['priest', 'sword', 'mage'], hit:122, title:'검사 · 마법사 · 성직자 마무리' },
+    { id:'4', cast:['sword', 'archer', 'mage', 'priest'], hit:98, title:'검사 · 궁수 · 마법사 · 성직자' },
   ];
   const library = document.getElementById('library');
   const player = document.createElement('section');
@@ -17,11 +19,10 @@
       <button data-size="3">3인 합동기</button><button data-size="4">4인 합동기</button>
     </div>
     <div class="actions">
-      <select id="solo" aria-label="풀차징 영웅"></select>
+      <select id="variant" aria-label="공격 선택"></select>
       <strong id="heroes"></strong>
       <div role="group" aria-label="공격 연출" class="modes">
         <button data-mode="action" aria-pressed="true">코믹 액션</button>
-        <button data-mode="lines" aria-pressed="false">글자 없이</button>
         <button data-mode="off" aria-pressed="false">원본</button>
       </div>
     </div>
@@ -48,11 +49,11 @@
   library.replaceChildren(library.querySelector('header'),player);
   const get = id => document.getElementById(id);
   const video = player.querySelector('video'), layer = player.querySelector('attack-ink');
-  const figure = player.querySelector('figure'), slider = get('seek'), solo = get('solo');
+  const figure = player.querySelector('figure'), slider = get('seek'), variant = get('variant');
   const sizes = player.querySelectorAll('[data-size]'), modes = player.querySelectorAll('[data-mode]');
   const fps = 24;
   let take, mode='action', poster=false, frame=0;
-  for (const item of takes.filter(t=>t.count===1)) solo.add(new Option(item.title,item.id));
+  const selected = new Map();
   const pressed = (el, value) => el.setAttribute('aria-pressed', String(value));
   function draw(seconds) {
     if (video.readyState<2 || video.seeking) return;
@@ -60,7 +61,7 @@
     slider.value = frame;
     get('clock').textContent=(frame/fps).toFixed(2)+' / '+video.duration.toFixed(2);
     if (mode==='off') layer.clear();
-    else layer.paint(take.count,take.lead,frame/fps,(frame-take.hit)/fps,mode==='action',(frame-(take.join??Infinity))/fps);
+    else layer.paint(take.cast,frame/fps,(frame-take.hit)/fps,(frame-(take.join??Infinity))/fps);
   }
   function requestFrame() {
     video.requestVideoFrameCallback((_,meta)=>{ draw(meta.mediaTime); requestFrame(); });
@@ -82,13 +83,16 @@
   function choose(t,preview=false) {
     take=t; poster=preview;
     layer.clear();
-    for(const button of sizes)pressed(button,+button.dataset.size===t.count);
-    solo.hidden=t.count!==1;
-    if (!solo.hidden)solo.value=t.id;
-    get('heroes').hidden=t.count===1;
+    for(const button of sizes)pressed(button,+button.dataset.size===t.cast.length);
+    const choices=takes.filter(item=>item.cast.length===t.cast.length);
+    selected.set(t.cast.length,t);
+    variant.hidden=choices.length===1;
+    variant.replaceChildren(...choices.map(item=>new Option(item.title,item.id,false,item===t)));
+    get('heroes').hidden=!variant.hidden;
+    get('jump').textContent=t.id==='priest'?'축복 구간':'발사 구간';
     get('heroes').textContent=t.title;
     video.setAttribute('aria-label',t.title);
-    video.src='./docs/title/union/team-'+(t.count===4?'clean':'action-'+t.id)+'.mp4';
+    video.src='./docs/title/union/team-'+(t.cast.length===4?'clean':'action-'+t.id)+'.mp4';
     if(!preview)play();
   }
   video.onloadedmetadata=()=>{
@@ -101,8 +105,11 @@
   video.onended=()=>{ if(!video.loop)choose(takes[(takes.indexOf(take)+1)%takes.length]); };
   video.onpause=video.onplay=()=>{get('play').textContent=video.paused?'재생':'정지';};
   slider.oninput=()=>seek(+slider.value);
-  solo.onchange=()=>choose(takes.find(t=>t.id===solo.value));
-  for(const button of sizes)button.onclick=()=>choose(takes.find(t=>t.id===(button.dataset.size==='1'?solo.value:button.dataset.size)));
+  variant.onchange=()=>choose(takes.find(t=>t.id===variant.value));
+  for(const button of sizes)button.onclick=()=>{
+    const size=+button.dataset.size;
+    choose(selected.get(size) ?? takes.find(t=>t.cast.length===size));
+  };
   for(const button of modes)button.onclick=()=>{
     mode=button.dataset.mode;
     for(const item of modes)pressed(item,item===button);
@@ -125,7 +132,7 @@
   get('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():figure.requestFullscreen();
   new ResizeObserver(()=>draw(frame/fps)).observe(layer);
   document.addEventListener('keydown',e=>{
-    if(e.target===solo || e.target===slider || e.metaKey || e.ctrlKey || e.altKey)return;
+    if(e.target===variant || e.target===slider || e.metaKey || e.ctrlKey || e.altKey)return;
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
       e.preventDefault();video.pause();seek(frame+(e.key==='ArrowLeft'?-1:1));
     } else if (e.code==='Space' && e.target===document.body) {
