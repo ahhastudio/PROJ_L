@@ -26,6 +26,57 @@ export function shoutTime(count: number, panels: number, total: number, beat: La
 
 const ramp = (x: number) => Math.max(0, Math.min(1, x));
 
+export type PreviewStyle = 'action' | 'lines' | 'speech' | 'off';
+
+interface AttackLayer extends HTMLElement {
+  paint(count: number, lead: ClassId, seconds: number, hit: number, letters: boolean, fusion: number): void;
+  clear(): void;
+}
+
+/** 타격 직전은 음수, 잔상은 양수. 컷인이 회수된 후에도 마지막 발사 시점을 유지한다. */
+export class ImpactClock {
+  private at?: number;
+
+  sample(count: number, view: Pick<SpectacleView, 'panelProgress' | 'cutIn'>,
+         beat: LaunchBeat, strike: number, seconds: number): number {
+    if (count === 1) return seconds - strike;
+    if (this.at === undefined) {
+      const offset = count === 3 && beat.phase === 'cut'
+        ? view.cutIn.elapsed - view.cutIn.total - strike
+        : shoutTime(count, view.panelProgress, view.cutIn.total, beat, strike);
+      if (offset < 0) return offset;
+      this.at = seconds - offset;
+    }
+    return seconds - this.at;
+  }
+}
+
+export class ActionPreview {
+  private readonly layer = document.createElement('attack-ink') as AttackLayer;
+  private readonly clock = new ImpactClock();
+  private skipped = false;
+  private joinTime = Infinity;
+
+  constructor(parent: HTMLElement, private readonly cast: readonly ClassId[], private readonly letters: boolean) {
+    parent.append(this.layer);
+  }
+
+  joined(seconds: number): void {
+    this.joinTime = seconds;
+  }
+
+  skip(): void {
+    this.skipped = true;
+    this.layer.clear();
+  }
+
+  frame(view: SpectacleView, beat: LaunchBeat, strike: number, _party: Party, seconds: number): void {
+    if (this.skipped) return;
+    const hit = this.clock.sample(this.cast.length, view, beat, strike, seconds);
+    this.layer.paint(this.cast.length, this.cast[0], seconds, hit, this.letters, seconds - this.joinTime);
+  }
+}
+
 /** 한국어 컷씬 시안. 별도 타이머 없이 컷인·발사와 같은 프레임을 쓴다. */
 export class UnionInk {
   private readonly root = document.createElement('div');

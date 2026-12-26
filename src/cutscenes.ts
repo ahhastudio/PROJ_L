@@ -1,5 +1,6 @@
 import unions from './data/unions.json';
 import type { PreviewScene } from './game';
+import type { PreviewStyle } from './ui/union-ink';
 import { CLASS_ORDER, type ClassId } from './sim/types';
 
 const names: Record<ClassId, string> = { sword: '검사', archer: '궁수', mage: '마법사', priest: '성직자' };
@@ -8,10 +9,14 @@ const stories = [
   { id: 'hire', name: '동료 합류' },
   { id: 'guardian', name: '사방신 각성' },
 ] as const;
-const attacks = unions.map(({ id, members }) => ({
+// 성직자의 단독 발사는 공격 대신 축복이다.
+const charged = (['sword', 'archer', 'mage'] as ClassId[]).map(c => ({
+  id: 'charge_' + c, name: names[c], cast: [c],
+}));
+const attacks = [...charged, ...unions.map(({ id, members }) => ({
   id, name: members.map(c => names[c as ClassId]).join(' · '),
   cast: members as ClassId[],
-}));
+}))];
 const sieges = [
   { id: 'siege', name: '결계 붕괴 — 신수 없이 4인' },
   { id: 'siege_guarded', name: '신수의 수호 — 신수와 함께 4인' },
@@ -37,12 +42,19 @@ const byId = (id: string) => document.getElementById(id)!;
 const GUARDIAN_MAX = 5;
 const query = new URLSearchParams(location.search);
 let guardians = Math.min(GUARDIAN_MAX, Math.max(1, Math.round(Number(query.get('guardians')) || GUARDIAN_MAX)));
-let useInk = query.get('ink') !== '0';
-function link(id: string, lead?: string) {
-  const url = new URLSearchParams({ scene: id });
-  if (lead) url.set('lead', lead);
+const initialStyle = query.get('fx');
+let style: PreviewStyle = query.get('ink') === '0' ? 'off'
+  : initialStyle === 'lines' || initialStyle === 'off' || initialStyle === 'speech' ? initialStyle : 'action';
+function settings() {
+  const url = new URLSearchParams();
   if (guardians < GUARDIAN_MAX) url.set('guardians', String(guardians));
-  if (!useInk) url.set('ink', '0');
+  if (style !== 'action') url.set('fx', style);
+  return url;
+}
+function link(id: string, lead?: string) {
+  const url = settings();
+  url.set('scene', id);
+  if (lead) url.set('lead', lead);
   return '?' + url;
 }
 
@@ -64,19 +76,19 @@ function library() {
   for (const s of dragons) poster(s.id, s.name, s.id, 'dragons');
   for (const s of skies) poster(s.id, s.name, s.id, 'skies');
   const level = byId('guardian-level') as HTMLSelectElement, links: (() => void)[] = [];
-  const ink = byId('use-ink') as HTMLInputElement;
-  ink.checked = useInk;
+  const ink = byId('attack-style') as HTMLSelectElement;
+  ink.value = style;
   level.value = String(guardians);
   const refresh = () => {
     guardians = Number(level.value);
-    useInk = ink.checked;
+    style = ink.value as PreviewStyle;
     for (const f of links) f();
   };
   level.onchange = ink.onchange = refresh;
   window.addEventListener('pageshow', refresh);
-  for (const size of [2, 3, 4]) {
+  for (const size of [1, 2, 3, 4]) {
     const choices = attacks.filter(a => a.cast.length === size);
-    const title = size + '인 합동기';
+    const title = size === 1 ? '풀차징 공격' : size + '인 합동기';
     const { box, a } = poster(choices[0].id, title, 'team-' + size, 'teams');
     if (choices.length === 1) {
       const label = document.createElement('span');
@@ -108,11 +120,14 @@ async function theater(index: number, lead: string | null) {
   const front = 'cast' in scene ? scene.cast.find(c => c === lead) : undefined;
   const curtain = byId('curtain'), controls = curtain.querySelector('nav')!;
   const next = scenes[(index + 1) % scenes.length];
-  const title = 'cast' in scene ? scene.cast.length + '인 합동기 · ' + scene.name + (front && scene.cast.length === 3 ? ' — ' + names[front] + ' 마무리' : '') : scene.name;
+  const title = 'cast' in scene ? (scene.cast.length === 1 ? '풀차징 공격' : scene.cast.length + '인 합동기') + ' · ' + scene.name + (front && scene.cast.length === 3 ? ' — ' + names[front] + ' 마무리' : '') : scene.name;
   byId('library').remove();
   byId('theater').hidden = false;
   byId('scene-name').textContent = title;
   document.title = title + ' · Slay From Home';
+  for (const back of document.querySelectorAll('#leave, #curtain nav a:first-child')) {
+    back.setAttribute('href', './cutscenes.html?' + settings());
+  }
   byId('again').setAttribute('href', link(scene.id, front));
   byId('next').setAttribute('href', link(next.id));
   byId('next').textContent = next.name + ' ›';
@@ -133,7 +148,7 @@ async function theater(index: number, lead: string | null) {
       const { playBattle } = await import('./battle-preview');
       const kind = 'cast' in scene ? 'attack' : scene.id as PreviewScene;
       const cast = 'cast' in scene ? (front ? [front, ...scene.cast.filter(c => c !== front)] : scene.cast) : kind === 'hire' ? CLASS_ORDER.slice(1) : kind === 'sky_solo' ? CLASS_ORDER.slice(0, 1) : solo(kind) ?? CLASS_ORDER;
-      await playBattle(kind, [...cast], byId('game') as HTMLCanvasElement, ui, finish, guardians, useInk);
+      await playBattle(kind, [...cast], byId('game') as HTMLCanvasElement, ui, finish, guardians, style);
     }
     curtain.hidden = true;
   } catch (error) {
