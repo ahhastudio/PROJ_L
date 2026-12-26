@@ -146,7 +146,7 @@ export interface GameOptions {
   fullTest?: boolean;
   /** 컷씬 모아보기의 공격 시안에만 사용한다. */
   teamInk?: {
-    frame(view: SpectacleView, beat: LaunchBeat, strike: number, party: Party, seconds: number): void;
+    frame(view: SpectacleView, beat: LaunchBeat, strike: number, seconds: number): void;
     joined?(seconds: number): void;
     skip(): void;
   };
@@ -831,6 +831,7 @@ export class Game {
   }
 
   private previewEnd?: () => void;
+  private blessingPreview?: number;
 
   /** 컷씬 모아보기 전용. 임시 진행에서 실제 합류·각성·발사 경로를 한 번만 재생한다. */
   playPreview(scene: PreviewScene, cast: readonly ClassId[], done: () => void, guardians = 5): void {
@@ -852,6 +853,14 @@ export class Game {
     }
     this.debugSpectacleTier(4);
     if (cast[0] !== this.party.main) this.applyMain(cast[0]);
+    if (scene === 'attack' && cast.length === 1 && cast[0] === 'priest') {
+      this.world.setStaging(true);
+      this.party.setPose(this.x, this.y, 0);
+      this.party.assemble(CLASS_ORDER);
+      this.audio.play('ready', .3, 1.14);
+      this.previewBlessing(0, 0);
+      return;
+    }
     for (const cls of cast.slice(1)) this.pick.press(cls, this.progress, this.stats, this.unionLeader);
     if (scene === 'dragon_hunt' || scene === 'dragon_fire') {
       // 용이 날아오고 있다: 떨어뜨리거나, 집 앞까지 와서 태운다
@@ -863,6 +872,31 @@ export class Game {
       return;
     }
     this.debugFire(scene === 'ending' || scene.startsWith('rebuff_') ? 0 : siege ? Math.PI : 324 * Math.PI / 180, 1, scene === 'sky_four' || scene === 'sky_solo' ? .36 : 0);
+  }
+
+  // 축복은 마당에서 끝나므로 비행 대신 지팡이와 구슬이 닿는 동료를 한 화면에 잡는다.
+  private previewBlessing(previous: number, dt: number): void {
+    const t = previous + dt, cast = .5, age = t - cast;
+    this.blessingPreview = t < 2.25 ? t : undefined;
+    const open = THREE.MathUtils.smoothstep(age, -.08, .4);
+    const aspect = this.stage.camera.aspect;
+    const distance = (3.25 + 4.05 * open + .25 * age) * Math.max(1, 1.45 / aspect);
+    this.poseEye.set(-.72 + .72 * t, 1.15 + .96 * open, -distance);
+    this.poseLook.set(formationCenter(4) * open, 1.06 + 1.22 * open, 0);
+    this.rig.setShot(this.poseEye, this.poseLook, this.x, this.y, 39, .047 * (1 - open));
+    this.rig.update(dt);
+    this.world.update(this.x, this.y, null);
+    this.party.setCharge(age < 0 ? .68 + .32 * t / cast : 0);
+    if (previous < cast && age >= 0) this.priestShot(Math.PI / 2, 1, false);
+    this.party.update(dt);
+    this.blessingFx.update(Math.min(dt, Math.max(0, age)), this.blessings.remaining(),
+      cls => this.party.heroSpots(this.spots).find(h => h.cls === cls) ?? null);
+    if (this.blessingFx.landed.length) {
+      this.opts.teamInk?.joined?.(t);
+      for (const cls of this.blessingFx.landed) this.party.flash(cls);
+      this.audio.play('lock', .36, 1.35);
+    }
+    this.opts.teamInk?.frame(this.spectacle, this.beat, cast, t);
   }
 
   /** 고양이 페이지(cat.html). next: 마당에 돌아오면 시작할 장면 */
@@ -904,7 +938,8 @@ export class Game {
   // ---------- 프레임 ----------
 
   private readonly frame = (now: number): void => {
-    if (this.previewEnd && !this.unlocks?.playing && (this.finale ? this.finale.done : !this.progress.dragon && (this.flow.mode === 'yard' || this.flow.mode === 'result'))) {
+    if (this.previewEnd && this.blessingPreview === undefined && !this.unlocks?.playing
+        && (this.finale ? this.finale.done : !this.progress.dragon && (this.flow.mode === 'yard' || this.flow.mode === 'result'))) {
       this.audio.setVolume(0);
       this.previewEnd();
       return;
@@ -981,6 +1016,7 @@ export class Game {
   }
 
   private updateGame(dt: number): void {
+    if (this.blessingPreview !== undefined) { this.previewBlessing(this.blessingPreview, dt); return; }
     if (this.catShow) this.catShowFrame();
     // 패널을 닫은 키·버튼의 처리기 안이 아니라 여기(다음 프레임)에서 입력을 되살린다
     if (this.pendingTreeClose) { this.pendingTreeClose = false; this.closeTree(); if (!this.unlocks?.playing) this.input.resume(); }
@@ -1164,7 +1200,7 @@ export class Game {
     this.input.touchButton('tree')?.classList.toggle('glow', hud.canBuy);
     this.rig.update(dt);
     if (this.opts.teamInk && this.run) {
-      this.opts.teamInk.frame(this.spectacle, this.beat, this.strikeAt, this.party, this.run.realElapsed);
+      this.opts.teamInk.frame(this.spectacle, this.beat, this.strikeAt, this.run.realElapsed);
     }
     // 마당 가림: 마당·공격 박자 동안은 파티 전원을, 그 밖에는 초점을 가리지 않게
     const holding = yardViewHeld(mode, this.beat.holdsYard);

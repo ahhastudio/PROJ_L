@@ -2,43 +2,11 @@
 // All poses are keyed to the attack clock, including when paused or seeking.
 (() => {
   const ink = '#160f26', paper = '#fffbe7', red = '#ff2756', blue = '#17edf8', yellow = '#ffda32';
+  const aura = { sword:red, archer:'#91ff30', mage:'#bb6cff', priest:yellow };
   const palettes = {
     sword: [blue, '#4461ff'], archer: ['#bdfe28', '#00c685'],
-    mage: ['#ffae09', '#ff2d63'], priest: [yellow, '#ff812b'],
+    mage: ['#ffae09', '#ff2d63'], priest: [yellow, '#04c5ac'],
   };
-  // Hand-cut capitals. Side bearings are intentionally tight so adjacent outlines join.
-  const shapes = {
-    A: [78, 'M-6 100L25 0L67-5L79 100L48 103L47 83L28 85L23 100ZM34 61L46 59L44 23Z'],
-    B: [76, 'M2 3Q68-16 72 16Q78 32 59 46Q81 50 74 74Q65 104 0 101L3 38L-1 42ZM32 18L31 40Q47 34 45 24Q44 17 32 18ZM30 59L29 80Q51 78 47 64Q46 57 30 59Z'],
-    H: [82, 'M3 2L35-2L31 37L53 33L56-2L85-6L80 100L48 104L51 58L29 63L29 98L-4 103Z'],
-    I: [32, 'M1 1L36-4L30 100L-3 102Z'],
-    K: [79, 'M3 2L34-3L30 37L56-3L91-6L51 43L83 98L45 103L28 60L27 98L-4 105Z'],
-    L: [66, 'M3 1L38-3L30 71L72 64L65 98L-3 104Z'],
-    M: [107, 'M-4 104L6-3L40 2L53 49L75-4L108-1L105 100L74 103L78 43L53 95L43 95L29 47L26 99Z'],
-    O: [81, 'M45-4C101-6 89 93 38 102C-16 111-10 5 45-4ZM43 21C27 25 20 85 38 78C53 72 60 17 43 21Z'],
-    P: [72, 'M2 2C96-23 94 56 32 68L29 101L-4 106ZM33 20L31 46C53 37 52 16 33 20Z'],
-    R: [78, 'M1 3C88-24 91 38 55 56L83 96L46 103L30 65L28 100L-4 106ZM32 19L30 44C52 36 51 14 32 19Z'],
-    S: [76, 'M80 6L65 35Q53 14 36 24Q28 31 53 42C103 64 57 121-5 96L3 67Q25 86 41 72Q45 66 19 55C-15 40 11-21 80 6Z'],
-    Z: [75, 'M-3 1L79-5L77 14L35 75L79 65L74 97L-6 104L-5 80L39 22L0 30Z'],
-    '-': [48, 'M0 41L49 33L44 59L2 63Z'],
-    '!': [40, 'M4-7L54-18L30 62L7 68ZM4 77L34 71L29 96L-3 101Z'],
-  };
-  const words = new Map();
-  function lettering(word) {
-    if (words.has(word)) return words.get(word);
-    const path = new Path2D();
-    let x = 0;
-    for (let i = 0; i < word.length; ++i) {
-      const [advance, d] = shapes[word[i]];
-      const m = new DOMMatrix().translate(x, i%2 ? 3 : -2).skewX(-11).scale(1, i%2 ? .94 : 1.06);
-      path.addPath(new Path2D(d), m);
-      x += advance + 6;
-    }
-    const result = { path, width: x };
-    words.set(word, result);
-    return result;
-  }
-
   function dots(ctx, size, color) {
     const tile = document.createElement('canvas');
     tile.width = tile.height = size;
@@ -70,7 +38,7 @@
       this.ctx.clearRect(0,0,this.layer.width,this.layer.height);
       this.dirty = false;
     }
-    // One drawing unit is a pixel of the 960x540 storyboard. Keep glyphs square on tall screens.
+    // One drawing unit is a pixel of the 960x540 storyboard. Keep the aspect ratio on tall screens.
     layout() {
       const width = this.clientWidth, height = this.clientHeight;
       if (!width || !height) return false;
@@ -100,23 +68,6 @@
       c.fillStyle=color;
       c.fill(p,'evenodd');
     }
-    word(label,width,hot,cold,split=1) {
-      if (!this.letters) return;
-      const c=this.ctx, {path,width:units}=lettering(label);
-      c.save(); c.scale(width/units,width/units); c.translate(-units/2+6,-50);
-      const face=c.createLinearGradient(0,0,0,103);
-      face.addColorStop(0,paper); face.addColorStop(.46,paper);
-      face.addColorStop(.47,hot); face.addColorStop(1,hot);
-      const copy=(x,y,base,outline,w)=>{
-        c.save(); c.translate(x,y); this.fill(path,base,outline,w); c.restore();
-      };
-      copy(7*split,12,ink,ink,21);
-      copy(-6*split,-2,cold,cold,16);
-      copy(3,6,cold,ink,14);
-      this.fill(path,face,ink,12);
-      c.clip(path,'evenodd'); c.fillStyle=this.shade;
-      c.fillRect(-20,66,units+60,54); c.restore();
-    }
     // Long dry-brush lines, cut out at the centre so the silhouettes stay legible.
     speed(x,y,reach,tint,frame) {
       if (this.still) return;
@@ -135,7 +86,7 @@
         this.fill('M-.67-.1L-.1-.12L-.06-.66L.05-.12L.68-.07L.07.02L-.02.58L-.08.09Z',paper);
       });
     }
-    // The small shock wave consists of two torn ellipses, behind the lettering.
+    // The small shock wave consists of two torn ellipses.
     shock(x,y,angle,radius,hot,cold) {
       this.pose(x,y,angle,radius/200,()=>{
         for(const side of [1,-1]) {
@@ -156,7 +107,7 @@
       });
     }
     // The first stroke hits on the sound. The dots and sparks break away on the next beat.
-    hit(x,y,t,angle,size,word,hot,cold) {
+    hit(x,y,t,angle,size,hot,cold) {
       if(t<0 || t>=.34)return;
       const c=this.ctx;
       const u=this.still ? .36 : t/.34;
@@ -175,19 +126,38 @@
           });
         }
         this.pose(0,0,0,pop,()=>{
-          const edge='M-122-32L-232-103L-107-68L-134-104L-51-68L-10-140L8-90L46-106L61-64L173-108L145-59L243-60L185-10L273 13L172 29L209 81L99 52L102 96L35 63L-28 132L-31 68L-160 108L-126 66L-227 54L-179 23L-289-18Z';
-          if(this.letters) {
-            this.fill(edge,cold,ink,15);
-            this.fill(edge,this.shade);
-            this.fill('M-185-39L-52-53L-16-106L24-38L142-88L105-46L205-44L148 5L208 40L72 27L-20 98L-49 41L-193 66L-153 19L-237-7Z',ink);
-            this.word(word,word.length>6 ? 410 : 357,hot,cold);
-          } else {
-            this.shock(0,0,12,180+u*92,hot,cold);
-            this.spark(0,0,21,100*(1-u),hot);
-          }
+          this.shock(0,0,12,180+u*92,hot,cold);
+          this.spark(0,0,21,100*(1-u),hot);
         });
       });
       c.globalAlpha=1;
+    }
+    // The sun on the staff contracts, then the three wings open on the chime.
+    blessing(d,arrival) {
+      const [gold,jade]=palettes.priest, w=this.w,h=this.h;
+      if(!this.still && d>=-.32 && d<.16) {
+        const k=(d+.32)/.48, r=Math.abs(d)*375+54;
+        this.pose(w*.605,h*(.32-.15*Math.max(0,1-Math.abs(d)/.09)),k*48,1,()=>{
+          for(let i=0;i<8;i++)this.pose(0,0,i*45,1,()=>{
+            this.pose(r,0,0,Math.sin(k*Math.PI),()=>{
+              this.fill('M-13 0L19-13L65 0L16 8Z',gold,ink,5);
+              this.fill('M-7 0L19-9L38 0Z',paper);
+            });
+          });
+        });
+      }
+      if(arrival<0 || arrival>=.61)return;
+      const u=this.still ? .38 : arrival/.61, kick=1-(1-u)**5;
+      this.ctx.globalAlpha=Math.min(1,(1-u)*4);
+      if(!this.still) {
+        // Positions follow the pulled-back formation. Leave faces and the guardian clear.
+        for(const slot of [-1.5,-.5,1.5]) {
+          const x=w*.5+slot*Math.min(w*.22,h*.302);
+          const y=h*.5+Math.min(w*.52,h*.7)*.4-56*kick;
+          for(const side of [-1,1])this.spark(x+side*(20+46*kick),y-55-30*kick,8*side,36*(1-u),side<0?gold:jade);
+        }
+      }
+      this.ctx.globalAlpha=1;
     }
     // Rear view. The hero is centred and the projectile leaves the middle of the frame clear.
     solo(lead,d) {
@@ -228,12 +198,6 @@
           });
         });
       }
-      const label={sword:'SLASH!',archer:'ZAP!',mage:'BOOM!'}[lead];
-      const dir=lead==='archer'?-1:1;
-      const scale=.58+.49*Math.min(1,u*6)-.14*k;
-      this.pose(x+dir*w*(.14+.15*k),y-44-66*k,-13*dir,scale,()=>{
-        this.word(label,lead==='archer'?238:312,hot,cold);
-      });
       c.globalAlpha=1;
     }
     gather(n,lead,t) {
@@ -265,52 +229,64 @@
         });
       }
     }
-    duo(d) {
+    // A rotating pair of tapered brush marks. They stop short of the orb itself.
+    coil(x,y,turn,radius,a,b) {
+      this.pose(x,y,turn,radius/100,()=>{
+        for(const [i,color] of [a,b].entries())this.pose(0,0,i*180,1,()=>{
+          const stroke='M-94 37Q-123-48-40-92L-52-106L29-103L8-94Q64-86 82-47Q30-91-36-62L-23-60Q-90-27-94 37Z';
+          this.fill(stroke,color,ink,7);
+          this.fill(stroke,this.shade);
+          this.fill('M-96-18Q-78-76-14-82L-31-93L6-95Q-67-69-96-18Z',paper);
+          this.spark(83,-38,8,18,color);
+        });
+      });
+    }
+    duo(cast,d) {
       const x=this.w*.48,y=this.h*.62;
+      const first=aura[cast[0]], second=aura[cast[1]];
+      if(!this.still && d>=-1.38 && d<-.41) {
+        // Echo when the partner moves behind the lead, then clamp on the glowing palm.
+        const echo=d<-.76, u=echo ? (d+1.38)/.32 : (d+.76)/.35;
+        if(u<1) {
+          const k=1-(1-u)**3;
+          this.ctx.globalAlpha=Math.min(1,5*(1-u));
+          this.coil(this.w*.54,this.h*(echo ? .78 : .83),echo?105*k:170-130*k,
+            echo ? 28+65*k : 145-79*k,first,second);
+          this.ctx.globalAlpha=1;
+        }
+      }
       // Two counter-rotating rings close on the palm and kick apart.
       if(d>=-.32&&d<.29&&!this.still) {
         const r=d<0 ? 70-d*570 : 74+d*1480;
-        this.shock(x,y,-17+60*d,r,blue,'#2389fb');
-        this.shock(x,y,24-115*d,r*.91,yellow,red);
+        this.shock(x,y,-17+60*d,r,blue,second);
+        this.shock(x,y,24-115*d,r*.91,yellow,first);
       }
       if(d>=-.03&&d<.22)this.speed(x,y,250,blue,Math.round(d*24));
-      this.hit(this.w*.66,this.h*.67,d,-14,.91,'BLAM!',blue,'#137dea');
+      this.hit(this.w*.66,this.h*.67,d,-14,.91,blue,'#137dea');
     }
-    sweep(lead,d,hot,cold) {
-      if(d<0 || d>=.36 || !this.letters)return;
-      const sword=lead==='sword', arrow=lead==='archer';
-      const u=this.still ? .38 : d/.36;
-      const slide=1-(1-u)**4;
-      const tilt=sword ? 12-26*slide : arrow ? -24 : -8;
-      const x=this.w*(sword ? .53-.23*slide : arrow ? .25+.2*slide : .39);
-      const y=this.h*(.71-.09*slide);
-      const c=this.ctx;
-      c.globalAlpha=Math.min(1,(1-u)*4);
-      this.pose(x,y,tilt,.6+.36*Math.min(1,u*7)-.14*u,()=>{
-        const dir=sword ? -1 : 1;
-        this.pose(0,0,0,1,()=>{
-          c.scale(dir,1);
-          const brush='M-444 62L-231 18L-385 16L-226-4L-272-12L-48-47L-111-67L75-49L186-92L132-40L240-31L151-3L207 24L30 33L63 49L-267 87L-178 49Z';
-          this.fill(brush,cold,ink,9);
-          this.fill(brush,this.shade);
-          this.fill('M-413 30L-41-31L166-58L129-20L182-17L80 32L-209 62L-143 33Z',ink);
-          this.fill('M-195 96L182 39L129 61ZM-365-17L-56-50L-231-21Z',paper,ink,4);
-        });
-        this.word(sword?'KRAK!':arrow?'ZIP!':'BOOM!',sword?332:306,hot,cold);
-        this.spark(174*dir,-45,-16,31*(1-u),yellow);
-      });
-      c.globalAlpha=1;
-    }
-    trio(lead,d) {
+    trio(cast,d) {
+      const [lead,right,left]=cast;
       const w=this.w,h=this.h,[hot,cold]=palettes[lead];
       // A quick left-right call and response. The finisher follows the lead weapon.
       for(const [i,side] of [-1,1].entries()){
         const u=(d+2.28-.66*i)/.22;
         if(u<0||u>=1||this.still)continue;
         this.pose(w*.5+side*w*(.43-u*.27),h*.53,-side*15,1-u*.54,()=>{
-          this.fill('M-220-14L-23-4L56-17L241 6L16 13L-120 26L-42 11Z',i?blue:yellow,ink,6);
+          this.fill('M-220-14L-23-4L56-17L241 6L16 13L-120 26L-42 11Z',aura[i?right:left],ink,6);
           this.spark(0,0,23,62,paper);
         });
+      }
+      if(!this.still && d>=-.91 && d<-.44) {
+        const u=(d+.91)/.47, squeeze=Math.min(1,u*1.7);
+        this.ctx.globalAlpha=Math.min(1,(1-u)*4);
+        // The staff heads are on opposite sides. Keep the centre open for the lead's face.
+        const [dx,dy]={
+          sword:[-10,153], archer:[185,202], mage:[-184,-213], priest:[91+24*u,-168-53*u],
+        }[lead];
+        const x=w*.5+dx, y=h*.5+dy;
+        this.coil(x,y,-145+160*u,56+77*(1-squeeze)**2+74*Math.max(0,u-.6),aura[left],aura[right]);
+        if(u>.55)this.spark(x,y,5,85*Math.sin(Math.PI*(u-.55)/.45),hot);
+        this.ctx.globalAlpha=1;
       }
       if(d<-.13||d>.42)return;
       const u=this.still ? .4 : Math.min(1,(d+.13)/.55);
@@ -321,14 +297,33 @@
         } else if(lead==='archer') {
           this.slash(w*.49,h*.55,-27,1.12+u,hot,cold);
           this.spark(w*(.26+.65*u),h*(.77-.38*u),16,57,hot);
+        } else if(lead==='priest') {
+          this.coil(w*.56,h*.65,145*u,36+415*u*u,hot,cold);
+          this.spark(w*.56,h*.65,10,108*(1-u),hot);
         } else {
           this.shock(w*.54,h*.5,16,68+u*456,hot,cold);
         }
       }
-      this.sweep(lead,d+.02,lead==='sword' ? yellow : hot,lead==='sword' ? red : cold);
     }
     squad(d) {
       const w=this.w,h=this.h;
+      // Each panel catches a stripe along its outer corner on the four solo beats.
+      if(!this.still && d>=-1.28 && d<-.75) {
+        for(const [i,color] of [red,yellow,aura.mage,aura.archer].entries()) {
+          const u=(d+1.28-i*.1)/.23;
+          if(u<0||u>=1)continue;
+          const sx=i===0||i===3 ? 1 : -1, sy=i<2 ? 1 : -1;
+          this.pose(sx>0?w:0,sy>0?h:0,0,1,()=>{
+            this.ctx.scale(-sx*w/960,-sy*h/540);
+            this.ctx.globalAlpha=Math.min(1,(1-u)*3);
+            const cut='M0 0H437L197 20L245 32L94 39L43 91L32 71L0 254Z';
+            this.fill(cut,color,ink,10);
+            this.fill(cut,this.shade);
+            this.fill('M0 0H257L69 21L25 62L18 47L0 149Z',paper);
+            this.spark(41+254*u,34,-12,43*(1-u),color);
+          });
+        }
+      }
       if(!this.still&&d>=-.82&&d<-.54) {
         const k=(d+.82)/.28;
         this.spark(w*.52,h*.51,10+36*k,44*Math.sin(k*Math.PI),yellow);
@@ -345,13 +340,13 @@
           });
         }
       }
-      this.hit(w*.5,h*.5,d+.035,-12,1.03,'KA-BOOM!',yellow,red);
+      this.hit(w*.5,h*.5,d+.035,-12,1.03,yellow,red);
     }
-    rush(n,lead,t) {
+    rush(cast,t) {
       // Bursts of colour cut across the trailing edge as the camera swings behind the beasts.
       if (this.still || t<0 || t>=.44) return;
-      const u=t/.44, w=this.w, h=this.h;
-      const colors=n===4 ? [red,blue,yellow,'#ac62ff'] : [blue,yellow,palettes[lead][0]];
+      const u=t/.44, w=this.w, h=this.h, n=cast.length;
+      const colors=cast.map(cls=>aura[cls]);
       this.ctx.globalAlpha=Math.min(1,(1-u)*3);
       for(const side of [-1,1]){
         this.pose(w*.5,h*.5,side*(u*13-7),1,()=>{
@@ -371,8 +366,30 @@
       if(u<.7)this.speed(w*.54,h*.48,302,colors[0],Math.floor(t*24));
       this.ctx.globalAlpha=1;
     }
+    // A pair of trailing strokes peeling off the merged weapon toward the lens.
+    wake(lead,t) {
+      const [hot,cold]=palettes[lead], c=this.ctx;
+      for(const side of [-1,1]) {
+        const u=(t-(side<0 ? .23 : .31))/.32;
+        if(u<0||u>=1)continue;
+        const fly=u*u, y=lead==='archer' ? .55+.31*fly : .56+.08*u;
+        this.pose(this.w*(.5+side*(.13+.32*fly)),this.h*y,side*(lead==='archer'?29:-8),.52+u,()=>{
+          c.scale(side,1);
+          c.globalAlpha=Math.min(1,u*6,(1-u)*4);
+          const shape=lead==='sword' ? 'M-87 8L15-20L6-11L190-44L76-5L84 4Z'
+            : lead==='archer' ? 'M-70-4L88-53L53-14L180-42L-8 35L21-3Z'
+            : 'M-68 0Q-12-74 74-35L40-35Q126-4 166 68Q133 35 72 25L99 48Q44 20-68 0Z';
+          this.fill(shape,cold,ink,7);
+          this.fill(shape,this.shade);
+          this.fill('M-48 0L42-17L28-6L63-4L-6 9L12 0Z',hot,ink,3);
+          this.spark(18,-8,-12,39*(1-u),hot);
+        });
+      }
+    }
     fusion(lead,t) {
-      if(this.still || t<0 || t>=.3)return;
+      if(this.still || t<0 || t>=.63)return;
+      this.wake(lead,t);
+      if(t>=.3)return;
       const [hot,cold]=palettes[lead], k=t/.3, x=this.w/2, y=this.h*.48;
       const radius=74+236*(1-(1-k)**2);
       this.ctx.globalAlpha=1-k*k;
@@ -395,19 +412,22 @@
       }
       this.ctx.globalAlpha=1;
     }
-    paint(n,lead,time,hit,letters=true,fusion=-Infinity) {
+    paint(cast,time,hit,fusion=-Infinity) {
       this.clear();
+      const n=cast.length, lead=cast[0];
       const rushAt=n===3 ? 1.03 : .94;
-      const active=n===1 ? hit<=.48 || (fusion>=0 && fusion<.3) : hit<=rushAt+.44;
+      const blessing=n===1 && lead==='priest';
+      const active=blessing ? hit<=0.16 || (fusion>=0 && fusion<.61)
+        : n===1 ? hit<=.48 || (fusion>=0 && fusion<.63) : hit<=rushAt+.44;
       if(time<0 || !active || !this.layout())return;
-      this.letters=letters;
       this.still=this.motion.matches;
+      if(blessing) {this.blessing(hit,fusion);return;}
       if(n===1) {this.solo(lead,hit);this.fusion(lead,fusion);return;}
       if(time<2.2)this.gather(n,lead,time);
-      if(n===2)this.duo(hit);
-      if(n===3)this.trio(lead,hit);
+      if(n===2)this.duo(cast,hit);
+      if(n===3)this.trio(cast,hit);
       if(n===4)this.squad(hit);
-      this.rush(n,lead,hit-rushAt);
+      this.rush(cast,hit-rushAt);
     }
   }
   customElements.define('attack-ink',AttackInk);

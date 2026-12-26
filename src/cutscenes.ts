@@ -9,9 +9,8 @@ const stories = [
   { id: 'hire', name: '동료 합류' },
   { id: 'guardian', name: '사방신 각성' },
 ] as const;
-// 성직자의 단독 발사는 공격 대신 축복이다.
-const charged = (['sword', 'archer', 'mage'] as ClassId[]).map(c => ({
-  id: 'charge_' + c, name: names[c], cast: [c],
+const charged = CLASS_ORDER.map(c => ({
+  id: 'charge_' + c, name: c === 'priest' ? '성직자 · 현무의 축복' : names[c], cast: [c],
 }));
 const attacks = [...charged, ...unions.map(({ id, members }) => ({
   id, name: members.map(c => names[c as ClassId]).join(' · '),
@@ -42,9 +41,7 @@ const byId = (id: string) => document.getElementById(id)!;
 const GUARDIAN_MAX = 5;
 const query = new URLSearchParams(location.search);
 let guardians = Math.min(GUARDIAN_MAX, Math.max(1, Math.round(Number(query.get('guardians')) || GUARDIAN_MAX)));
-const initialStyle = query.get('fx');
-let style: PreviewStyle = query.get('ink') === '0' ? 'off'
-  : initialStyle === 'lines' || initialStyle === 'off' || initialStyle === 'speech' ? initialStyle : 'action';
+let style: PreviewStyle = query.get('ink') === '0' || query.get('fx') === 'off' ? 'off' : 'action';
 function settings() {
   const url = new URLSearchParams();
   if (guardians < GUARDIAN_MAX) url.set('guardians', String(guardians));
@@ -88,7 +85,7 @@ function library() {
   window.addEventListener('pageshow', refresh);
   for (const size of [1, 2, 3, 4]) {
     const choices = attacks.filter(a => a.cast.length === size);
-    const title = size === 1 ? '풀차징 공격' : size + '인 합동기';
+    const title = size === 1 ? '풀차징' : size + '인 합동기';
     const { box, a } = poster(choices[0].id, title, 'team-' + size, 'teams');
     if (choices.length === 1) {
       const label = document.createElement('span');
@@ -120,7 +117,7 @@ async function theater(index: number, lead: string | null) {
   const front = 'cast' in scene ? scene.cast.find(c => c === lead) : undefined;
   const curtain = byId('curtain'), controls = curtain.querySelector('nav')!;
   const next = scenes[(index + 1) % scenes.length];
-  const title = 'cast' in scene ? (scene.cast.length === 1 ? '풀차징 공격' : scene.cast.length + '인 합동기') + ' · ' + scene.name + (front && scene.cast.length === 3 ? ' — ' + names[front] + ' 마무리' : '') : scene.name;
+  const title = 'cast' in scene ? (scene.cast.length === 1 ? '풀차징' : scene.cast.length + '인 합동기') + ' · ' + scene.name + (front && scene.cast.length === 3 ? ' — ' + names[front] + ' 마무리' : '') : scene.name;
   byId('library').remove();
   byId('theater').hidden = false;
   byId('scene-name').textContent = title;
