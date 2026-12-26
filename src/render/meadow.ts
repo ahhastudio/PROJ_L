@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { brushRandom } from './art-direction';
 
-// 마당 주변의 작은 풀, 들꽃, 자갈. 한 메시로 합치고 위에서 멀리 볼 때는 그리지 않는다.
+// 마당 주변의 작은 풀, 들꽃. 한 메시로 합치고 위에서 멀리 볼 때는 그리지 않는다.
 export function meadow(radius: number): THREE.LOD {
   const rand = brushRandom(337);
   const positions: number[] = [], colors: number[] = [];
@@ -57,23 +57,6 @@ export function meadow(radius: number): THREE.LOD {
   for (const sign of [-1,1]) {
     for (const [x,d,s] of [[3.35,4,1.21],[2.65,3.3,1.03],[1.8,4.6,.69],[4.32,2.3,1.3],[3.4,.55,.96],[2.3,-2.9,.97],[4.15,-5.4,1.2]]) {
       cluster(sign*x, d-radius+rand()*.53,s);
-    }
-  }
-  // 집 문에서 울타리까지 이어지는 발길 옆의 납작한 돌.
-  for (let i = 0; i < 49; i++) {
-    const d = 5+rand()*(radius-5.4), x = .228*(d-radius)+(i%2 ? 1 : -1)*(.61+rand()*.28);
-    const w = .023+rand()*.1, z = -d, squash = .4+rand()*.37;
-    function corner(index: number, scale: number, y: number): Point {
-      const a = (index + i)*Math.PI/3;
-      return [x+Math.cos(a)*w*scale,y,z+Math.sin(a)*w*scale*squash];
-    }
-    const high = .035+w*.29;
-    for (let j = 0; j < 6; j++) {
-      const a = corner(j,1,.005), b = corner(j+1,1,.005);
-      const c = corner(j,.68,high), e = corner(j+1,.68,high);
-      const side = Math.cos((j+i)*Math.PI/3) > .15 ? 0xb38961 : 0x7b563f;
-      tri(a,b,c,side); tri(c,b,e,side);
-      tri(c,e,[x,high+w*.08,z],i%3 ? 0xe6bd8e : 0xbb916a);
     }
   }
   const geo = new THREE.BufferGeometry();

@@ -1,8 +1,6 @@
-import { ILLUSTRATED } from './art-direction';
-// 마당 모델: 둥근 울타리와 문, 마당 소품(빨랫줄, 장작더미, 해먹, 우물, 벤치, 통, 우체통), 문까지 오솔길.
+// 마당 모델: 둥근 울타리와 문, 마당 소품(빨랫줄, 장작더미, 해먹, 우물, 벤치, 통, 우체통).
 // 모두 꼭짓점 색을 합친 메시 하나 + 외곽선. 원점은 바닥 가운데, 앞은 -z.
 import * as THREE from 'three';
-import { groundDetail } from './ground-detail';
 import type { HouseSkin } from '../options';
 import { regionalRail } from './fence-style';
 import { box, cone, cyl, merge, part, prism, WOOD, WOOD_LIGHT } from './models';
@@ -216,45 +214,4 @@ export function mailbox(): THREE.Mesh {
     part(box(0.35, 0.3, 0.55), 0x4f8ad8, { y: 1.2 }),
     part(box(0.03, 0.25, 0.12), 0xd8302a, { x: 0.2, y: 1.3, z: 0.1 }),
   ], 0.025);
-}
-
-/** 마당 오솔길이 땅보다 떠 있는 높이(m). */
-export const PATH_LIFT = 0.03;
-
-/**
- * 문에서 울타리 문까지 흙 오솔길. points는 sim 좌표 (wx, wy) 꺾은선(집 원점), half는 반폭.
- * 땅보다 3cm 위(로그 깊이에서는 polygonOffset 대신 높이로 가른다).
- */
-export function path(simPoints: [number, number][], half: number, color: number): THREE.Mesh {
-  const points = simPoints.map(([wx, wy]): [number, number] => toXZ(wx, wy));
-  const pos: number[] = [];
-  const col: number[] = [];
-  const c = new THREE.Color(color);
-  for (let i = 0; i < points.length; i++) {
-    const [x, z] = points[i];
-    const [ax, az] = points[Math.max(0, i - 1)];
-    const [bx, bz] = points[Math.min(points.length - 1, i + 1)];
-    let dx = bx - ax, dz = bz - az;
-    const l = Math.hypot(dx, dz) || 1;
-    dx /= l; dz /= l;
-    for (const s of [-1, 1]) {
-      pos.push(x - dz * half * s, PATH_LIFT, z + dx * half * s);
-      const k = 0.92 + ((i * 7 + (s > 0 ? 3 : 0)) % 5) * 0.03;
-      col.push(c.r * k, c.g * k, c.b * k);
-    }
-  }
-  const index: number[] = [];
-  for (let i = 0; i < points.length - 1; i++) {
-    const a = i * 2, b = a + 1, e = a + 2, f = a + 3;
-    index.push(a, b, e, b, f, e);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.setIndex(index);
-  geo.computeVertexNormals();
-  if (ILLUSTRATED) geo.setAttribute('roadSide', new THREE.BufferAttribute(Float32Array.from({ length: pos.length / 3 }, (_, i) => i % 2 ? 1 : -1), 1));
-  const mesh = new THREE.Mesh(geo, groundDetail(toonMaterial(0xffffff, { vertexColors: true }), 'road'));
-  mesh.receiveShadow = true;
-  return mesh;
 }

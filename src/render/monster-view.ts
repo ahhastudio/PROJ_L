@@ -15,7 +15,8 @@ import type { Population } from '../sim/population';
 import { populationCell, cellMonsters, landmarkMonster, normBearing, peacefulAt } from '../sim/field';
 import type { GameData, Monster, Projectile, ShotClass, SimEvent } from '../sim/types';
 import { ANIM_SECONDS, actorColor, createActor, type Actor } from './assets';
-import { fieldBillboard } from './field-billboards';
+import { fieldBillboard, titleStride } from './field-billboards';
+import { TITLE_ARMY_SCALE } from './title-trip';
 import { fieldBossKind } from './field-bosses';
 import { CrowdFrustum, farMonsterModel, monsterModel } from './monster-model';
 import type { MonsterLookup, StandSpot } from './effects';
@@ -151,6 +152,7 @@ export class MonsterView implements MonsterLookup {
   /** 카메라가 기술을 쫓고 있다(맞은 몸이 함께 실려 간다) */
   private riding = false;
   private fastFlight = false;
+  private readonly walkFrame = new THREE.Color();
   private keep = 0;
   /** 보통 몬스터를 키워 그리는 배율(카메라가 물러난 만큼) */
   private big = 1;
@@ -482,8 +484,8 @@ export class MonsterView implements MonsterLookup {
     this.dying.push({ actor, kind: r.type, t: 0 });
   }
 
-  /** keep: 조종하는 고양이 둘레 이만큼(m)은 빨리 달려도 입체로, 그 너머는 평면으로 그린다. 0이면 카메라에서 잰다. */
-  update(focusX: number, focusY: number, dt: number, fastFlight = false, big = 1, chasing = false, keep = 0): void {
+  /** keep은 고양이 둘레를 입체로 그릴 거리(m). 타이틀 무리에만 풀백 시작부터 지난 초를 전달한다. */
+  update(focusX: number, focusY: number, dt: number, fastFlight = false, big = 1, chasing = false, keep = 0, titleTime?: number): void {
     if (keep !== this.keep) { this.keep = keep; this.crowdDirty = true; }
     if (Math.abs(big - this.big) > .004 || big === 1 && this.big !== 1) { this.big = big; this.crowdDirty = true; }
     if (fastFlight !== this.fastFlight) {
@@ -533,7 +535,7 @@ export class MonsterView implements MonsterLookup {
     }
     this.primed = true;
     this.crowdAge += dt;
-    if (this.frustum.update(this.stage, focusX, focusY) || this.crowdDirty || this.crowdMoves || this.life?.size || this.crowdWalking || gusty || this.crowdAge > CROWD_LOOK) this.writeCrowd();
+    if (this.frustum.update(this.stage, focusX, focusY) || this.crowdDirty || this.crowdMoves || this.life?.size || this.crowdWalking || gusty || this.crowdAge > CROWD_LOOK || titleTime !== undefined) this.writeCrowd(titleTime);
 
     this.emotes.clear();
     for (const r of this.withActor) {
@@ -837,10 +839,10 @@ export class MonsterView implements MonsterLookup {
   }
 
   /** 개별 배우가 없는 개체를 무리로 그린다. */
-  private writeCrowd(): void {
+  private writeCrowd(titleTime?: number): void {
     this.crowdDirty = false;
     this.crowdAge = 0;
-    let walking = false;
+    let walking = titleTime !== undefined;
     const gusty = this.winds.length > 0 || this.blasts.length > 0, f = this.flinch;
     for (const mesh of this.mobs.values()) mesh.count = 0;
     const cam = this.stage.camera, eye = this.eye;
@@ -875,12 +877,25 @@ export class MonsterView implements MonsterLookup {
         }
       }
       const big = !this.canFlatten(r, m) ? 1 : r.life ? Math.max(this.big, lifeSize(m.height)) : this.big;
-      if (!this.frustum.visible(m.wx, m.wy, m.height * big, m.radius * big)) return;
-      const ex = m.wx - this.focusX - eye.x, ez = this.focusY - m.wy - eye.z;
+      // 타이틀에서만 발걸음과 전진 거리를 같은 주기로 계산한다. 실제 개체의 자리는 바꾸지 않는다.
+      let x = m.wx, y = m.wy, phase = 0;
+      const stride = titleTime !== undefined && this.canFlatten(r, m) ? titleStride(r.type) : 0;
+      if (stride && titleTime !== undefined) {
+        const seed = Math.sin(x * 5.1 + y * 6.73);
+        const cycles = titleTime * (1.65 - .31 * stride + .12 * seed);
+        // 집 앞에서 표시 배율이 줄어도 이미 걸어온 거리는 줄이지 않는다.
+        const remaining = Math.max(0, 1 - cycles * stride * TITLE_ARMY_SCALE / Math.max(1, Math.hypot(x, y)));
+        x *= remaining;
+        y *= remaining;
+        phase = cycles + .5 + .5 * seed;
+      }
+      if (!this.frustum.visible(x, y, m.height * big, m.radius * big)) return;
+      const ex = x - this.focusX - eye.x, ez = this.focusY - y - eye.z;
       const far = this.canFlatten(r, m) && (this.keep ? Math.hypot(m.wx - this.focusX, m.wy - this.focusY) > this.keep
         : this.fastFlight || ex * ex + eye.y * eye.y + ez * ez > far2);
-      const mesh = this.mobOf(r.visitor ? r.visitor.monster.type : r.type, far);
-      simToWorld(m.wx, m.wy, this.pos, hop * big);
+      const mesh = this.mobOf(r.visitor ? r.visitor.monster.type : r.type, far, false, !!stride);
+      if (stride && far) mesh.setColorAt(mesh.count, this.walkFrame.setScalar(phase));
+      simToWorld(x, y, this.pos, hop * big);
       this.turn.setFromAxisAngle(UP, yaw);
       if (sway) this.turn.multiply(this.roll.setFromAxisAngle(FORWARD, sway));
       if (lie) { this.turn.multiply(this.roll.setFromAxisAngle(SIDEWAYS, -Math.PI / 2)); this.pos.y += .22 * m.height; }
@@ -904,13 +919,14 @@ export class MonsterView implements MonsterLookup {
       mesh.instanceMatrix.clearUpdateRanges();
       mesh.instanceMatrix.addUpdateRange(0, mesh.count * 16);
       mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
   }
 
-  private mobOf(type: string, far = false, prepare = false): THREE.InstancedMesh {
-    const board = far ? fieldBillboard(type, prepare) : null;
+  private mobOf(type: string, far = false, prepare = false, walking = false): THREE.InstancedMesh {
+    const board = far ? fieldBillboard(type, prepare, walking) : null;
     const lite = far && !board ? farMonsterModel(type) : null;
-    const key = board ? type + '-far' : lite ? type + '-lite' : type;
+    const key = board ? type + (board.walking ? '-walk' : '-far') : lite ? type + '-lite' : type;
     const old = this.mobs.get(key);
     if (old && old.count < old.instanceMatrix.count) return old;
     const model = board ?? lite ?? monsterModel(type);
@@ -922,6 +938,10 @@ export class MonsterView implements MonsterLookup {
     mesh.count = old?.count ?? 0;
     if (old) {
       mesh.instanceMatrix.array.set(old.instanceMatrix.array);
+      if (old.instanceColor) {
+        mesh.setColorAt(0, this.walkFrame);
+        mesh.instanceColor!.array.set(old.instanceColor.array);
+      }
       this.stage.origin.remove(old);
       old.dispose();
     }

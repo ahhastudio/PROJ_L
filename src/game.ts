@@ -99,6 +99,8 @@ import { formatDistance } from './ui/format';
 import { ResultPanel } from './ui/result';
 import { TreeScreen } from './ui/tree';
 import { TitleMenu } from './ui/title';
+import { TitleSet } from './render/title-set';
+import { ARRIVE, LOUNGE, TitleTrip } from './render/title-trip';
 import { loadOptions, saveOptions } from './options';
 import { availableHouse, houseGoals, type HouseGoals } from './sim/house-styles';
 import { applyRelicCooldown, launchBoost, ownedRelics, relicFrom } from './sim/relics';
@@ -130,6 +132,8 @@ export interface GameOptions {
   shot: boolean;
   /** 메인 화면부터 시작한다 */
   title?: boolean;
+  /** 이미 보았어도 마왕성에서 집까지 오는 길을 다시 보여 준다(?trip=1). */
+  trip?: boolean;
   /** 임시 습격에서 영웅과 방어 물건을 최대로 강화한다. */
   floodMax?: boolean;
   /** 임시 습격을 배치 화면부터: 물건 레벨(1~5). 0이면 곧바로 싸운다. */
@@ -307,6 +311,10 @@ interface RunState {
   campGold?: number;
 }
 
+/** 첫 화면에서 마왕성부터 물러나는 길을 이미 보았다 */
+const TRIP_KEY = 'lazyhero.title-trip.v2';
+/** 첫 화면에서 집고양이가 엎드리는 자리(울타리 밖)와 보는 쪽 */
+const TITLE_CAT = { x: .2, portraitX: -2.8, y: 35, facing: -2.7 };
 const NO_POINTS: readonly { x: number; y: number; h: number }[] = [];
 
 /** 몬스터 하나가 마당에 닿을 때의 흔들림 */
@@ -464,7 +472,8 @@ export class Game {
   private unlocks?: Unlocks;
   private intro: Opening | null = null;
   /** 메인 화면(게임에 들어가면 null). out: 떠나기 시작하고 흐른 시간(초) */
-  private title: { menu: TitleMenu; out: number | null; fresh: boolean } | null = null;
+  /** army: 지나오는 길에 세운 마왕군을 아직 보이는 중, clash: 결계를 빠져나온 소리를 냈나 */
+  private title: { menu: TitleMenu; set: TitleSet; trip: TitleTrip; out: number | null; fresh: boolean; army: boolean; clash: boolean; landed: boolean } | null = null;
   private readonly options;
   private readonly audio: GameAudio;
   private readonly sounds: SoundDirector;
@@ -905,8 +914,8 @@ export class Game {
     // 고른 장면이 기다리면 지금 장면을 빨리 넘긴다
     if (this.catShow) for (let n = this.catShow.next ? 5 : 1; n > 0; n--) this.tick(dt * (this.catShow.next ? 1 : this.catShow.pace));
     else this.tick(dt);
-    if (this.flow.mode !== 'tree' && !this.title && !this.worldMap.isOpen && !this.intro) {
-      if (!this.finale && !this.unlocks?.playing) { this.cinema.tear(dt); this.spectacle.beforeRender(dt); }
+    if (this.flow.mode !== 'tree' && !this.worldMap.isOpen && !this.intro) {
+      if (!this.title && !this.finale && !this.unlocks?.playing) { this.cinema.tear(dt); this.spectacle.beforeRender(dt); }
       // 발사하는 동안에는 기를 모으는 효과가 무기 끝의 둥근 빛을 대신한다
       if (Number.isFinite(this.soloT)) this.party.hushTrails();
       this.stage.render(this.unlocks?.playing ? this.unlocks.scene : this.finale?.scene);
@@ -950,7 +959,7 @@ export class Game {
   }
 
   private musicScene() {
-    if (this.title) return 'title';
+    if (this.title) return this.title.trip.y > 1500 ? 'lord' : 'title';
     if (this.finale) return this.finale.atHome ? 'home' : this.finale.hushed ? 'rest' : 'lord';
     if (this.intro || this.unlocks?.playing || this.flow.mode === 'tree') return 'quiet';
     if (this.flow.mode === 'raid') {
@@ -977,7 +986,11 @@ export class Game {
     if (this.pendingBestClose) { this.pendingBestClose = false; this.blackout.close(); this.bestLeave = FADE_OUT; }
     if (this.bestLeave > 0 && (this.bestLeave -= dt) <= 0) { this.bestLeave = 0; this.input.resume(); this.dropCut(); this.leaveResult(); }
     if (this.pendingEndingClose) { this.pendingEndingClose = false; this.leaveEnding(); this.input.resume(); }
-    if (this.title) { this.titleFrame(dt); return; }
+    if (this.title) {
+      this.titleFrame(dt);
+      if (this.title || this.intro) return;
+      dt = 0;
+    }
     if (this.finale) {
       this.finaleFrame(dt);
       if (this.finale) return;
@@ -1190,23 +1203,75 @@ export class Game {
 
   private openTitle(): void {
     this.input.suspend();
-    const p = this.progress;
+    const p = this.progress, seen = this.kv.getItem(TRIP_KEY) !== null;
+    // 성이 무너진 뒤에는 되돌아볼 곳이 없다. 처음 한 번만 마왕성에서부터 온다
+    const home = !this.opts.trip && (seen || p.demonLordDefeated) || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const trip = new TitleTrip(this.stage.camera, this.rig, home);
+    const spot = LOUNGE.get(this.party.main)!;
+    this.x = spot.x;
+    this.y = spot.y;
+    this.party.sync(this.unlocked, []);
+    this.party.setPose(this.x, this.y, this.aim);
+    this.party.lounge(LOUNGE);
+    // 마당에서 바로 열어도 첫 프레임부터 휴식 자세를 취한다.
+    if (home) this.party.update(.4);
+    this.world.setTitle(true);
+    this.world.showLandmarks(false);
+    this.view.setVisitors([]);
+    if (!home) {
+      if (p.demonLordDefeated) this.world.setCastleCollapse(0);
+      // 지나오는 길에는 언제나 온 마왕군이 서 있다. 집에 가까워지면 저장된 무리로 바꾼다
+      this.view.population = new Population(this.data);
+      this.view.life = undefined;
+      this.view.setField(this.fieldSeed(), p.landmarksDone);
+    }
     this.title = {
-      out: null, fresh: false,
+      out: null, fresh: false, trip, set: new TitleSet(this.stage, this.party.members), army: !home, clash: false, landed: false,
       menu: new TitleMenu({
-        parent: this.uiRoot, options: this.options,
+        parent: this.uiRoot, options: this.options, travelling: !home,
         hasSave: p.runs > 0 || p.gold > 0 || Object.values(p.levels).some((n) => n > 0),
+        onSkip: () => trip.skip(),
         onPlay: (fresh) => {
           this.audio.setTitleBreath();
           const t = this.title;
-          if (t) { t.out = 0; t.fresh = fresh; }
+          if (!t) return;
+          t.out = 0;
+          t.fresh = fresh;
+          if (fresh) return;
+          this.party.lounge(null);
+          // 영웅은 자리에서 일어나 문 앞으로 나서고, 카메라는 그 뒤로 붙는다
+          const start = startPose(this.data.balance);
+          this.x = start.wx;
+          this.y = start.wy;
+          trip.leave(() => { this.yardView(); this.rig.snap(); });
         },
         onMove: () => this.audio.play('menuMove'),
         onTap: () => this.audio.play('tap'),
         onOptions: () => this.applyOptions(),
       }),
     };
-    this.audio.setTitleBreath(() => this.title?.menu.breathTime() ?? 0);
+    if (home) this.titleHome();
+  }
+
+  /** 집 앞에 닿았다: 로고와 메뉴가 나온다. */
+  private titleHome(): void {
+    const t = this.title!;
+    t.landed = true;
+    this.ownArmy();
+    this.kv.setItem(TRIP_KEY, '1');
+    t.menu.arrive();
+    this.sounds.frame(0, 0, true);
+    this.audio.setTitleBreath(() => Math.max(0, t.trip.time - ARRIVE));
+  }
+
+  private ownArmy(): void {
+    const t = this.title!;
+    if (!t.army) return;
+    t.army = false;
+    if (this.progress.demonLordDefeated) this.world.setCastleCollapse(1);
+    this.view.population = this.population;
+    this.view.life = this.life;
+    this.view.setField(this.fieldSeed(), this.progress.landmarksDone);
   }
 
   private startOpening(): void {
@@ -1216,19 +1281,58 @@ export class Game {
   }
 
   private titleFrame(dt: number): void {
-    const t = this.title!;
-    if (t.out === null) return;
-    const before = t.out;
-    t.out += dt;
-    if (!t.menu.leaveFrame(before, t.out)) return;
-    t.menu.remove();
+    const t = this.title!, { trip, menu } = t;
+    if (t.out !== null) t.out += dt;
+    if (t.out !== null && !t.fresh) {
+      const from = LOUNGE.get(this.party.main)!, to = startPose(this.data.balance), k = trip.gone;
+      this.party.setPose(this.x = from.x + (to.wx - from.x) * k, this.y = from.y + (to.wy - from.y) * k, this.aim);
+    }
+    const left = trip.update(dt, this.x, this.y);
+    if (left || (t.fresh && menu.leaveFrame(t.out ?? 0))) { this.leaveTitle(t.fresh); return; }
+    if (!t.landed) {
+      if (trip.home) { this.titleHome(); this.audio.play('stone', .4, .8); }
+      else {
+        this.sounds.frame(0, trip.speed, true);
+        if (!t.clash && trip.y < this.data.zones.barrierAt) { t.clash = true; this.audio.play('wardClash', .4, .8); }
+        if (trip.approachingHome) this.ownArmy();
+      }
+    }
+    if (trip.home) this.life.step(dt);
+    // 화면 너비와 야자수 위치에 맞춰 고양이 귀가 지붕 장식과 겹치지 않게 한다.
+    const portrait = this.stage.camera.aspect < 1;
+    const palmGap = this.options.houseSkin === 'br' ? (portrait ? 3.2 : 3.9) : 0;
+    const catX = (portrait ? TITLE_CAT.portraitX : TITLE_CAT.x) - palmGap;
+    this.yardCat.lounge(this.progress, catX, TITLE_CAT.y, TITLE_CAT.facing, dt);
+    this.party.update(dt);
+    t.set.update(trip);
+    this.rig.update(dt);
+    const fast = trip.speed > 80;
+    this.world.setYardTargets(NO_POINTS, false);
+    this.world.raiseFence(false, dt);
+    this.world.update(this.rig.focusX, this.rig.focusY, null, fast, 0);
+    this.updateGuide(dt);
+    this.view.update(this.rig.focusX, this.rig.focusY, dt, fast || t.army, trip.big, fast, 0, t.army ? trip.time : undefined);
+  }
+
+  private leaveTitle(fresh: boolean): void {
+    this.ownArmy();
+    this.party.lounge(null);
+    this.world.setTitle(false);
+    this.title!.set.dispose();
+    this.title!.menu.remove(fresh);
     this.title = null;
+    this.world.showLandmarks(true);
     this.world.raiseFence(false, 9);
-    if (t.fresh) {
+    this.view.setVisitors(this.visitors.guests);
+    if (fresh) {
+      const start = startPose(this.data.balance);
+      this.x = start.wx;
+      this.y = start.wy;
       this.resetSave();
       this.startOpening();
       return;
     }
+    this.refreshParty();
     this.input.resume();
     this.yardView();
     this.rig.snap();

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en" data-title-preview>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Lazy Hero · 마왕성에서 집까지</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #160e1e; }
+    #game, #ui, #start { position: fixed; inset: 0; width: 100%; height: 100%; }
+    #ui { pointer-events: none; }
+    #start { background: radial-gradient(ellipse at 50% 100%, #521a2b, #130d1f 70%); border: 0; z-index: 30;
+      color: #fff4d0; cursor: pointer; font: 800 min(3.8vw,4vh) system-ui; letter-spacing: .14em; }
+    #start:disabled { cursor: wait; color: #ffc56b; }
+    /* 파일로 열었을 때만 쓰는 첫 플레이 녹화본 */
+    #film { position: fixed; inset: 0; margin: auto; width: min(100vw,177.7778vh); aspect-ratio: 16/9; container-type: inline-size; }
+    #film video, #film .labels { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #film .labels { visibility: hidden; background: radial-gradient(ellipse at 9% 69%, #18153548, transparent 39%),
+      radial-gradient(ellipse at 74% 0%, #fff4aa40, transparent 47%), linear-gradient(to top, #30234524, transparent 23%); }
+    #film.home .labels { visibility: visible; animation: appear .45s ease-out; }
+    #film .logo { position: absolute; left: 3.5%; top: 6%; width: 38%; filter: drop-shadow(0 .45cqw #32182955); }
+    #film .menu { position: absolute; left: 5.1%; top: 39%; display: grid; gap: 1.7cqw; justify-items: start; }
+    #film .menu img { height: 3.5cqw; filter: brightness(0) invert(1) drop-shadow(.16cqw 0 #1a1030) drop-shadow(-.16cqw 0 #1a1030)
+        drop-shadow(0 .16cqw #1a1030) drop-shadow(0 -.16cqw #1a1030); }
+    #film .menu img:first-child { opacity: .45; }
+    #film .menu img:nth-child(2) { filter: drop-shadow(0 .12cqw #ffe8ab); }
+    #film .menu::before { content: ''; background: #ffca35; position: absolute; left: -1.5cqw; top: 4.9cqw; height: 4.3cqw;
+      width: 19cqw; transform: rotate(-1deg); clip-path: polygon(0 10%,100% 0,97% 35%,100% 95%,0 100%,4% 62%); }
+    #film.home { cursor: pointer; }
+    @keyframes appear { from { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { #film.home .labels { animation: none; } }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="ui"></div>
+  <button id="start" disabled>LOADING…</button>
+  <template id="offline">
+    <div id="film">
+      <video muted playsinline loop preload="auto" src="hammock.mp4"></video>
+      <video muted playsinline preload="auto" src="pullback.mp4"></video>
+      <div class="labels">
+        <img class="logo" src="logo.webp" alt="Lazy Hero">
+        <div class="menu">
+          <img src="continue.webp" alt="Continue"><img src="new-game.webp" alt="New Game">
+          <img src="options.webp" alt="Options"><img src="quit.webp" alt="Quit">
+        </div>
+      </div>
+    </div>
+  </template>
+  <script>
+    // 개발 서버에서는 본편의 진행도와 외장을 읽고, 변경 내용은 이 탭의 메모리에만 둔다.
+    const startButton = document.querySelector('#start');
+    if (location.protocol === 'file:') previewMovie();
+    else import('../../../src/main.ts').catch(error => {
+      console.warn('게임 모듈을 불러오지 못해 녹화본을 재생합니다.', error);
+      previewMovie();
+    });
+
+    function previewMovie() {
+      document.body.append(document.querySelector('#offline').content);
+      const film = document.querySelector('#film'), [idle, pull] = film.querySelectorAll('video');
+      const song = new Audio('home-short.mp3'), reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      song.volume = .75;
+      const arrivalTime = () => Number.isFinite(pull.duration) ? pull.duration : 8;
+      let playing = false;
+      function arrive() {
+        pull.pause();
+        pull.hidden = true;
+        idle.currentTime = 0;
+        if (!reduce) idle.play();
+        film.classList.add('home');
+        film.title = '다시 보기';
+      }
+      function action() {
+        if (playing && !pull.hidden) {
+          song.currentTime = arrivalTime();
+          arrive();
+          return;
+        }
+        startButton.remove();
+        playing = true;
+        film.classList.remove('home');
+        film.title = '';
+        idle.pause();
+        pull.hidden = false;
+        song.currentTime = reduce ? arrivalTime() : 0;
+        song.play().catch(() => {});
+        if (reduce) arrive();
+        else { pull.currentTime = 0; pull.play().catch(arrive); }
+      }
+      pull.onended = arrive;
+      startButton.textContent = 'PRESS ANY KEY';
+      startButton.disabled = false;
+      startButton.onclick = film.onclick = action;
+      window.addEventListener('keydown', e => {
+        if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+        e.preventDefault();
+        action();
+      });
+    }
+  </script>
+</body>
+</html>

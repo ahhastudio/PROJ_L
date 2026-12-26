@@ -5,6 +5,7 @@ import os
 import sys
 from math import sin, cos, pi
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cottage import Prop, sleepy_eye, yawning_door, plank
@@ -298,18 +299,24 @@ def brazilian(s,r):
             z=.59+1.94*t*t
             rows.append([(x,i*(3.76+w*cos(j*pi/6)),z+w*.63*sin(j*pi/6)) for j in range(12)])
         s.surface(rows,lambda j,k:[TEAL,'43b5a2',GOLD,IVORY,RED,IVORY,TEAL,GOLD,RED,IVORY,GOLD,TEAL][k])
-    # A bent coconut palm arching over the eaves.
-    s.sweep([(2.51,3.47,.04,.26),(2.79,3.92,1.51,.25),(2.46,4.01,3.61,.18),
-             (1.62,3.82,6.02,.145)],OAK,10,3)
+    # Keep the whole trunk outside the +Y eave (4.09 plus trim) and the hammock posts.
+    palm_start = len(s.mesh.f)
+    root = Vector((.21,4.57,5.69))
+    s.sweep([(1.84,4.56,.04,.26),(1.38,4.57,1.51,.25),(.86,4.65,3.61,.18),
+             (*root,.145)],OAK,10,3)
     for i in range(8):
         t=i*pi/4
         a=Vector((cos(t),sin(t),0))
-        root=Vector((1.62,3.82,6.02))
         s.sweep([(*(root+a*l+Vector((0,0,z))),w) for l,z,w in
-                 [(0,0,.08),(.58,1.02,.28),(1.29,1.15,.44),(2.11,.84,.28),(2.43,.33,.033)]],
+                 [(0,0,.08),(.45,.68,.25),(.94,.79,.36),(1.56,.64,.23),(1.87,.22,.033)]],
                 ['228650','368f35','81c233'][i%3],8,2,axis=(-sin(t),cos(t),0),aspect=.27)
         if i%2==0:
             s.bun(root+a*.24,(.26,.26,.29),'ce7723',n=8)
+
+    palm = BVHTree.FromPolygons(s.mesh.v, s.mesh.f[palm_start:])
+    roof = BVHTree.FromPolygons(r.mesh.v, r.mesh.f)
+    if palm.overlap(roof):
+        raise ValueError('Brazilian veranda palm intersects the roof')
 
 
 def turkish(s,r):

@@ -166,6 +166,36 @@ it('차지 공격을 따라 초점이 이동하면 원거리 무리가 중복 �
   expect(counts()).toEqual([1, 299]);
 });
 
+it('풀백에서만 무리가 다른 박자로 집을 향해 걷고 원래 들판의 좌표는 유지된다', () => {
+  const stage = stageForTest(), view = new MonsterView(stage, GAME_DATA, undefined, 0);
+  const orcs = Array.from({ length: 165 }, (_, i) => ({ ...monster(i, 150 + i), type: 'orc', wx: 20 }));
+  view.setRun(orcs);
+  const draw = (time?: number, scale = 2.7) => view.update(0, 0, .016, true, scale, true, 0, time);
+  draw(0);
+  const group = stage.origin.getObjectByName('field-orc-walk') as THREE.InstancedMesh;
+  expect(group.count).toBe(orcs.length);
+  const at = (i: number) => {
+    const matrix = new THREE.Matrix4();
+    group.getMatrixAt(i, matrix);
+    return new THREE.Vector3().setFromMatrixPosition(matrix);
+  };
+  const first = at(0), last = at(group.count - 1), phase = group.instanceColor!.getX(0);
+  expect(phase).not.toBe(group.instanceColor!.getX(1));
+  draw(.25);
+  expect(at(0).length()).toBeLessThan(first.length());
+  expect(at(group.count - 1).length()).toBeLessThan(last.length());
+  expect(at(0).y).toBe(0);
+  expect(group.instanceColor!.getX(0)).toBeGreaterThan(phase);
+  expect(orcs[0]).toMatchObject({ wx: 20, wy: 150 });
+  draw(5.9);
+  const before = at(0);
+  draw(6.2, 1.4);
+  expect(at(0).length()).toBeLessThan(before.length());
+  draw();
+  expect(group.count).toBe(0);
+  expect((stage.origin.getObjectByName('field-orc-far') as THREE.InstancedMesh).count).toBe(orcs.length);
+});
+
 it('고속 추적 중에는 가까운 배우도 평면으로 바뀌고, 맞으면 그 자리에 3D 몸만 날아간다', () => {
   const stage = stageForTest(), view = new MonsterView(stage, GAME_DATA);
   const mob = monster(1, 260), boss: Monster = { ...monster(2, 270), boss: true };
