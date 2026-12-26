@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Lazy Hero · 마왕성에서 집까지</title>
+  <title>Slay From Home · 마왕성에서 집까지</title>
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #160e1e; }
     #game, #ui, #start { position: fixed; inset: 0; width: 100%; height: 100%; }
@@ -17,7 +17,11 @@
     #film .labels { visibility: hidden; background: radial-gradient(ellipse at 9% 69%, #18153548, transparent 39%),
       radial-gradient(ellipse at 74% 0%, #fff4aa40, transparent 47%), linear-gradient(to top, #30234524, transparent 23%); }
     #film.home .labels { visibility: visible; animation: appear .45s ease-out; }
-    #film .logo { position: absolute; left: 3.5%; top: 6%; width: 38%; filter: drop-shadow(0 .45cqw #32182955); }
+    #film .logo { position: absolute; left: 3.5%; top: 3%; width: 39%; text-align: center;
+      color: #fff7df; font: italic 900 2.03cqw/1.35 system-ui, sans-serif; }
+    #film .logo img { display: block; width: 100%; filter: drop-shadow(0 .39cqw #32182955); }
+    #film .logo span { display: block; transform: rotate(-2deg); paint-order: stroke fill;
+      -webkit-text-stroke: .22em #2b1427; text-shadow: 0 .14em #2b1427; }
     #film .menu { position: absolute; left: 5.1%; top: 39%; display: grid; gap: 1.7cqw; justify-items: start; }
     #film .menu img { height: 3.5cqw; filter: brightness(0) invert(1) drop-shadow(.16cqw 0 #1a1030) drop-shadow(-.16cqw 0 #1a1030)
         drop-shadow(0 .16cqw #1a1030) drop-shadow(0 -.16cqw #1a1030); }
@@ -39,7 +43,7 @@
       <video muted playsinline loop preload="auto" src="hammock.mp4"></video>
       <video muted playsinline preload="auto" src="pullback.mp4"></video>
       <div class="labels">
-        <img class="logo" src="logo.webp" alt="Lazy Hero">
+        <div class="logo"><img src="logo.webp" alt="Slay From Home"><span>I’m Not Walking That Far.</span></div>
         <div class="menu">
           <img src="continue.webp" alt="Continue"><img src="new-game.webp" alt="New Game">
           <img src="options.webp" alt="Options"><img src="quit.webp" alt="Quit">

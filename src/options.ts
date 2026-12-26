@@ -5,7 +5,7 @@ const KEY = 'lazyhero.options.v1';
 
 export const LANGUAGES = {
   en: 'English', de: 'Deutsch', es: 'Español', 'pt-BR': 'Português (Brasil)',
-  tr: 'Türkçe', ja: '日本語', 'zh-CN': '简体中文',
+  tr: 'Türkçe', ja: '日本語', 'zh-CN': '简体中文', ko: '한국어 (타이틀)',
 } as const;
 export type Language = keyof typeof LANGUAGES;
 

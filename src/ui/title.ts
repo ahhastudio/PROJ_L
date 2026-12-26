@@ -54,8 +54,12 @@ export class TitleMenu {
 
   constructor(private readonly o: TitleMenuOptions) {
     this.root.className = 'title-ui';
-    const logo = gameLogo();
-    logo.classList.add('title-logo');
+    const logo = document.createElement('div');
+    logo.className = 'title-logo';
+    const tagline = document.createElement('div');
+    tagline.className = 'title-tagline';
+    bindText(tagline, 'I’m Not Walking That Far.');
+    logo.append(gameLogo(), tagline);
     this.sign.className = 'title-sign';
     this.cover.className = 'title-cover';
     this.root.append(this.sign, logo, this.cover);
