@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CompanionSim, companionGold, companions } from '../../src/sim/companions';
+import { CompanionSim, companionGold, companions, stayHome } from '../../src/sim/companions';
 import { GAME_DATA as D } from '../../src/sim/data';
 import { newProgress } from '../../src/sim/progress';
 import { monsterGold } from '../../src/sim/spawn';
@@ -40,6 +40,18 @@ const run = (sim: CompanionSim, s: PartyStats, seconds: number, dt = 0.1) => {
 };
 
 describe('CompanionSim', () => {
+  it('공격을 따라가는 동안에는 성직자와 합동기에 나선 영웅만 차례가 멈춘다', () => {
+    const s = stats();
+    expect(stayHome(s)).toEqual(['archer', 'mage']);
+    expect(stayHome(s, ['sword', 'mage'])).toEqual(['archer']);
+    const sim = new CompanionSim(D), before = sim.secondsToShot('priest');
+    const shots: ClassId[] = [];
+    for (let i = 0; i < I.interval * 20; i++) shots.push(...sim.step(.1, s, true, stayHome(s)).map((x) => x.cls));
+    expect(shots.filter((c) => c === 'archer').length).toBe(2);
+    expect(shots.filter((c) => c === 'mage').length).toBe(2);
+    expect(shots).not.toContain('priest');
+    expect(sim.secondsToShot('priest')).toBe(before);
+  });
 
   it('동료마다 interval초에 한 번, 같은 때 몰리지 않게 쏜다', () => {
     const sim = new CompanionSim(D);

@@ -223,6 +223,7 @@ describe('방어 물건 노드', () => {
   });
   it('베개 대포부터 순서대로 해금되며 장치 강화도 베개 대포 구매 뒤 열린다', () => {
     const p = treeDemoProgress('raid');
+    p.gold = 1e7;
     p.levels.house_wall = 1;
     expect(canBuy(p, 'device_power', GAME_DATA)).toBe(false);
     for (const [i, id] of ITEMS.entries()) {

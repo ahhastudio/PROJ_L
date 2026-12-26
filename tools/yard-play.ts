@@ -8,7 +8,7 @@
 import { GameFlow, FixedStepper, RaidClock, AUTO_FIRE_RATIO } from '../src/game-flow';
 import { Blessings, raidBlessing } from '../src/sim/blessing';
 import { BuffBox, Frenzy, type BoxHit } from '../src/sim/buff-box';
-import { CompanionSim } from '../src/sim/companions';
+import { CompanionSim, stayHome } from '../src/sim/companions';
 import { dragonArrived, dragonAt, tickDragon } from '../src/sim/dragon';
 import { FLOOD_HZ } from '../src/sim/flood';
 import { minerRate, Takings } from '../src/sim/dwarf-camp';
@@ -27,6 +27,7 @@ import { MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } fr
 import { UnionPick, castleAim, fourAwake, tickCooldowns } from '../src/sim/unions';
 import { corridorMonsters } from '../src/sim/field';
 import { stepCleanup } from '../src/game-flow';
+import { MAX_TAPS } from '../src/barrage';
 import { CLASS_ORDER, type ClassId, type GameData, type Launch, type Monster, type NodeDef, type PartyStats, type Progress, type SimEvent } from '../src/sim/types';
 import { YardVisitors } from '../src/sim/yard-visitors';
 
@@ -314,6 +315,8 @@ export class YardPlay {
       this.dragonHeld = real < wait + STRIKE_AT || sim.finished;
       const step = this.tick(dt, 'run');
       real += step;
+      // 본편 companionsAway: 카메라가 마당을 떠난 뒤에는 남은 동료가 계속 쏜다
+      if (real >= wait + STRIKE_AT) for (const shot of this.companions.step(step, this.stats, true, stayHome(this.stats, members))) this.companionAttack(shot.cls);
       if (real < wait + STRIKE_AT) continue;
       if (!sim.finished) {
         const scale = timeScale(sim.leadDistance(), this.stats.flightSpeed, real - wait, this.data.balance);
@@ -425,7 +428,10 @@ export class YardPlay {
       this.launchFromYard(launch);
     } else {
       this.inputs.manualShots++; this.bucket().manual++; this.autoSinceManual = 0;
-      if (shot.chargeRatio < 1 && !this.pick.joined.length && this.flying.length < MAX_BACKGROUND_SHOTS) this.launchFromYard(launch);
+      if (shot.chargeRatio < 1 && !this.pick.joined.length) {
+        // 본편과 같다: 짧게 눌러 쏜 공격은 연속공격 칸과 따로 MAX_TAPS발까지 난다
+        if (this.flying.filter((x) => !x.auto).length < MAX_TAPS) this.launchFromYard(launch);
+      }
       else this.trackedRun(launch);
     }
   }

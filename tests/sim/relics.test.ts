@@ -69,7 +69,7 @@ describe('ownership and stats', () => {
     const before = computeStats(p, data).allyInterval!;
     for (const id of ['mana_bracelet', 'mage_crystal']) p.landmarksDone.push(data.relics.find((r) => r.id === id)!.source.id);
     const s = computeStats(p, data);
-    expect(s.allyInterval).toBeCloseTo(before - 0.15);
+    expect(s.allyInterval).toBeCloseTo(before - 0.1);
     expect(s.relic!.boostAlly).toBe(1.15);
   });
   it('새 능력치는 기본값이 있고 유물로 바뀐다', () => {

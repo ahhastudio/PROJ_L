@@ -41,7 +41,7 @@ import { Stage, simToWorld } from './render/scene';
 import { World } from './render/world';
 import { OwnedKV, SAVE_KEY, loadProgress, resetProgress, saveProgress, type KV } from './save/save';
 import { UnionPick, castleAim, fourAwake, canJoin, guardiansResting, openBeasts, restGuardians, tickCooldowns } from './sim/unions';
-import { CompanionSim } from './sim/companions';
+import { CompanionSim, stayHome } from './sim/companions';
 import { GAME_DATA } from './sim/data';
 import { chaseView, endGlide, launchRush, launchSpeedCap } from './chase';
 import { MAX_TAPS, StowGate, YardTally, shotsInAir } from './barrage';
@@ -197,6 +197,8 @@ const YARD_SEEN = 350;
 const COMPANION_GROW_FROM = 100, COMPANION_GROW_TO = 200;
 /** 동시에 날아가는 동료 공격의 최대 수. 넘치면 그 공격은 빈손으로 끝난다. */
 const MAX_COMPANION_RUNS = 6;
+/** 카메라가 멀리 간 동안 동료가 쏘는 자리: 집 둘레의 반지름(m) */
+const COMPANION_RING = 6;
 /** 동료 공격이 노리지 않는 것: 이벤트 대상, 볼거리, 마왕, 인간 성, 포탈. 집으로 날아오는 용은 함께 막는다. */
 const ordinaryTarget = (m: Monster): boolean => !!m.awake || !m.key.startsWith(LANDMARK_PREFIX) && !m.key.startsWith(WONDER_PREFIX)
   && m.type !== 'demonLord' && m.type !== 'humanCastle' && m.type !== 'portal';
@@ -1668,6 +1670,15 @@ export class Game {
     this.companionRuns.push({ run, stepper: new FixedStepper(1 / this.data.balance.simHz, MAX_STEPS_PER_FRAME) });
   }
 
+  /** 카메라가 공격을 쫓아 멀리 간 동안에도 마당의 동료는 쉬지 않고 쏜다. 보이지 않으니 사방으로 소리 없이 날린다. */
+  private companionsAway(dt: number, union?: readonly ClassId[]): void {
+    for (const { cls } of this.companionSim.step(dt, this.stats, true, stayHome(this.stats, union))) {
+      const a = Math.random() * Math.PI * 2, prey = this.party.prey;
+      const ox = COMPANION_RING * Math.sin(a), oy = COMPANION_RING * Math.cos(a);
+      this.companionAttack(cls, ox, oy, prey ? Math.atan2(prey.x - ox, prey.y - oy) : a);
+    }
+  }
+
   private companionRunsFrame(dt: number): void {
     for (const x of [...this.companionRuns]) {
       const r = x.run, sim = r.sim;
@@ -2379,6 +2390,7 @@ export class Game {
     // 첫 물리 틱에서 생성한 신수 대열을 다음 프레임에 읽는다. 그 전까지는 네 칸을 유지한다.
     const holdYard = this.beat.holdsYard || (this.spectacle.squadTransition && sim.time === 0 && !sim.finished);
     this.effects.holdBeasts = holdYard;
+    if (follow && !holdYard) this.companionsAway(dt, sim.union?.members);
     const beast = this.effects.beastAge();
     this.beastFlight.update(beast?.seconds ?? null, sim.leadDistance() > 0);
     r.scale = sim.finished || this.beastFlight.holdsSpeed ? 1 : timeScale(sim.leadDistance(), r.stats.flightSpeed, r.realElapsed, this.data.balance);
