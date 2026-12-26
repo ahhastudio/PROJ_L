@@ -11,7 +11,7 @@ import { GameAudio } from './audio/mixer';
 import { SoundDirector } from './audio/director';
 import {
   AUTO_FIRE_DELAY, DoubleTap, mainSwitchAllowed,
-  FixedStepper, GameFlow, HouseDoor, MAX_FRAME_DT, RaidUnionDelay, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, playerActive, startPose,
+  FixedStepper, GameFlow, atHouseDoor, MAX_FRAME_DT, RaidUnionDelay, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, firedPitch, playerActive, startPose,
   stepCleanup, walkStep, yardViewHeld, zoomSensitivity, type GameMode, type RaidPhase, type ResultKind,
 } from './game-flow';
 import { Finale } from './render/finale';
@@ -442,7 +442,10 @@ export class Game {
   private readonly catMove = { x: 0, y: 0 };
   /** 거인의 고양이가 방금 깨어났다. 마당에 돌아오면 대검을 물고 온다 */
   private catGift = false;
-  private readonly houseDoor = new HouseDoor();
+  /** 집 현관 앞이라 상호작용할 수 있다(표시도 이것을 따른다) */
+  private atDoor = false;
+  /** 상호작용을 눌렀다. 다음 마당 프레임이 받는다 */
+  private interact = false;
   private readonly houseStyles: HouseStyles;
   private houseGoals: HouseGoals;
   /** 지도 안개: 기술이 날아간 길을 따라 밝혀진다 */
@@ -606,6 +609,7 @@ export class Game {
       else if (e.code === 'KeyZ') this.toggleAlarm();
       else if (e.code === 'KeyR') { if (!e.repeat && this.alarmInReach()) this.hud.slash(); }
       else if (['Minus', 'NumpadSubtract', 'Equal', 'NumpadAdd'].includes(e.code)) this.zoomMinimap(/^(Minus|NumpadSubtract)$/.test(e.code) ? -1 : 1);
+      else if (e.code === 'KeyE') this.interact = this.atDoor;
       else if (e.code === 'Escape' && this.codex.isOpen) { e.preventDefault(); this.closeCodex(); }
       else if (e.code === 'Escape' && this.worldMap.isOpen) { e.preventDefault(); this.closeMap(); }
     });
@@ -703,7 +707,7 @@ export class Game {
     this.guide = new AimGuide(this.stage, b.shot);
     this.effects.life = (p) => shotLife(p, this.run?.stats ?? this.stats);
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
-    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: this.data.zones.gatekeepers, sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap(), onCodex: () => this.toggleCodex(), onGuardians: () => this.toggleGuardians(), onAlarm: () => this.toggleAlarm(), raidPull: b.raid.pull, onSlash: () => this.audio.play('slice', .3, 1.25), onPull: () => this.pullRaid() });
+    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: this.data.zones.gatekeepers, sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap(), onCodex: () => this.toggleCodex(), onGuardians: () => this.toggleGuardians(), onAlarm: () => this.toggleAlarm(), raidPull: b.raid.pull, onSlash: () => this.audio.play('slice', .3, 1.25), onPull: () => this.pullRaid(), onInteract: () => { this.interact = this.atDoor; } });
     this.worldMap = new WorldMap(uiRoot, this.data);
     this.worldMap.onDismiss = () => this.closeMap();
     this.codex = new Codex(uiRoot, this.data);
@@ -1070,7 +1074,9 @@ export class Game {
     const reviewing = this.raid?.clock.phase === 'overview';
     if (!reviewing) tickCooldowns(this.progress, dt);
     if (mode !== 'yard') { this.companionSim.wake(); this.party.setResting(false); this.party.setLoafing(false); }
-    if (mode === 'yard') this.yardFrame(s, dt);
+    const interact = this.interact;
+    this.atDoor = this.interact = false;
+    if (mode === 'yard') this.yardFrame(s, dt, interact);
     else if (mode === 'run') this.runFrame(s, dt);
     else if (mode === 'raid') this.raidFrame(s, dt);
     else if (mode === 'result') { if (this.run?.sim.cat) this.catFrame(this.run, dt); else if (this.cinema.struck) this.cinema.impact(dt); else this.followLead(dt); this.spectacle.idle(dt); }
@@ -1115,6 +1121,7 @@ export class Game {
     hud.codexNew = codexUnseen(this.progress, this.data);
     hud.guardians = this.guardians.length && !this.progress.castleFallen ? !this.progress.guardiansRest : undefined;
     hud.guardiansHint = this.restHint;
+    hud.interact = this.atDoor ? 'House style' : undefined;
     if (this.flow.mode === 'yard' && this.castleLock({ ox: this.x, oy: this.y, bearing: this.viewBearing, pitch: firedPitch(this.pitch, this.data.balance.camera), chargeRatio: this.charge }, this.stats, this.party.chargers)) {
       hud.teamName = 'Castle locked'; hud.onTarget = true;
     }
@@ -1444,7 +1451,7 @@ export class Game {
     this.goldRate.add('miner', gold);
   }
 
-  private yardFrame(s: InputState, dt: number): void {
+  private yardFrame(s: InputState, dt: number, interact: boolean): void {
     if (this.dragonLands(dt)) return;
     if (this.catLeaving && (this.catLeaving.left -= dt) <= 0) {
       this.catHome(this.catLeaving.cls);
@@ -1465,8 +1472,9 @@ export class Game {
     this.pitch = clampPitch(this.pitch + s.pitch, b.camera);
     const tune = { chargeTime: this.stats.chargeTime, sway: this.stats.sway };
     const moving = this.walkFrame(s, dt);
-    if (!this.raidHeld && !this.input.isSuspended && !this.flow.charging && !s.charging
-        && !s.firePressed && !s.fireReleased && this.houseDoor.enter(this.x, this.y, b)) {
+    this.atDoor = !this.raidHeld && !this.input.isSuspended && !this.flow.charging && !s.charging
+      && !s.firePressed && !s.fireReleased && !this.catReady && atHouseDoor(this.x, this.y, b);
+    if (this.atDoor && interact) {
       this.clearLock();
       this.stepX = this.stepY = 0;
       this.pauseYard();

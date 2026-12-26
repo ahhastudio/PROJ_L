@@ -146,6 +146,8 @@ export interface HudView {
   guardians?: boolean;
   /** 신수를 쉬게 두어 볼 때다: 단추가 빛난다. */
   guardiansHint?: boolean;
+  /** 지금 상호작용할 수 있는 것의 이름(없으면 표시하지 않는다) */
+  interact?: string;
   guardianCut?: number;
   /** 버프 상자의 폭주 버프: 남은 초, 전체 초, 배율 문구. 없으면 숨긴다 */
   frenzy?: { left: number; total: number; sky: boolean; text: string } | null;
@@ -170,7 +172,7 @@ export interface HudConfig {
   sectors: readonly SectorDef[];     // 네 땅(미니맵)
   onTree?: () => void;               // 스킬 아이콘을 눌렀다
   onMap?: () => void;                // 미니맵이나 지도 단추를 눌렀다
-  onCodex?: () => void; onGuardians?: () => void;              // 도감 단추를 눌렀다
+  onCodex?: () => void; onGuardians?: () => void; onInteract?: () => void;              // 도감 단추를 눌렀다
   onAlarm?: () => void;              // 습격 알람을 껐다 켠다
   onSlash?: () => void;              // 고블린에게 검을 휘둘렀다
   onPull?: () => void;               // 검기가 맞았다(습격이 raidPull초 가까워진다)
@@ -244,6 +246,8 @@ export class Hud {
   private readonly treeIcon: HTMLElement;
   private readonly codexIcon: HTMLElement;
   private readonly guardIcon: HTMLElement;
+  private readonly prompt: HTMLElement;
+  private readonly promptText: HTMLElement;
   private readonly runBox: HTMLElement;
   private readonly killsText: HTMLElement;
   private readonly fast: HTMLElement;
@@ -335,6 +339,11 @@ export class Hud {
     bindAria(this.guardIcon, 'Guardians');
     el('span', 'hud-tree-key', this.guardIcon).textContent = 'G';
     this.guardIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); cfg.onGuardians?.(); });
+    this.prompt = el('div', 'hud-interact', this.root);
+    this.prompt.setAttribute('role', 'button');
+    el('span', 'hud-interact-key', this.prompt).textContent = 'E';
+    this.promptText = el('span', '', this.prompt);
+    this.prompt.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); cfg.onInteract?.(); });
     this.runBox = el('div', 'hud-run', right);
     this.killsText = el('span', '', this.runBox);
 
@@ -557,6 +566,8 @@ export class Hud {
     this.guardIcon.classList.toggle('off', v.guardians === false);
     this.guardIcon.classList.toggle('glow', v.guardiansHint === true);
     this.guardIcon.setAttribute('aria-pressed', String(v.guardians === true));
+    setShown(this.prompt, yard && !v.raid && v.interact !== undefined);
+    if (v.interact) setText(this.promptText, tr(v.interact));
     this.runBox.classList.toggle('yard-tally', yard && !!v.run);
     setShown(this.runBox, v.run !== null);
     if (v.run) {

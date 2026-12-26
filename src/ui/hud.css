@@ -349,6 +349,13 @@ body .fighting .hud-slot.main { box-shadow:0 0 0 2px #ffdc52,0 0 0 4px var(--ink
   border: 3px solid #1d1420; border-radius: 9px; background: #ffd84a; color: #1d1420; font-size: 15px; font-weight: 900;
 }
 .hud:has(.hud-team:not(.hud-off)) .hud-dragon-lock { top: calc(max(8px, env(safe-area-inset-top)) + 72px); }
+/* 집 현관 앞에서 뜨는 상호작용 표시 */
+.hud-interact {
+  position: absolute; bottom: calc(20px + var(--k) * 128px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; padding: 6px 15px 6px 8px; white-space: nowrap;
+  border: 3px solid #1d1420; border-radius: 10px; background: #fbe9bc; color: #1d1420; font-size: 17px; font-weight: 900; pointer-events: auto; touch-action: none; cursor: pointer;
+}
+.hud-interact-key { min-width: 26px; line-height: 26px; border-radius: 5px; background: #1d1420; color: #fff6d6; text-align: center; }
+body:has(.touch-ui.on) .hud-interact-key { display: none; }
 @media (prefers-reduced-motion: no-preference) { .hud-dragon.near { animation: hud-dragon-near .6s ease-in-out infinite alternate; } }
 @keyframes hud-dragon-near { to { transform: scale(1.06); } }
 @media (prefers-reduced-motion: no-preference) { .hud-dragon.hit .hud-dragon-face, .hud-dragon.hit .hud-dragon-life { animation: hud-dragon-hit .3s ease-out; } }

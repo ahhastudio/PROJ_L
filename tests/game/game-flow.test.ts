@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FixedStepper, GameFlow, HouseDoor, clampHero, MAX_FRAME_DT, RaidUnionDelay, RaidClock, afterResult, aimGuideOn, aimState, yardViewHeld, chargeZoom, clampPitch, endingDue, firedPitch, startPose,
+  FixedStepper, GameFlow, atHouseDoor, clampHero, MAX_FRAME_DT, RaidUnionDelay, RaidClock, afterResult, aimGuideOn, aimState, yardViewHeld, chargeZoom, clampPitch, endingDue, firedPitch, startPose,
   stepCleanup, walkStep, zoomSensitivity, type FireEdges,
 } from '../../src/game-flow';
 import { newProgress } from '../../src/sim/progress';
@@ -8,25 +8,14 @@ import { GAME_DATA } from '../../src/sim/data';
 import { Rng } from '../../src/sim/rng';
 
 const B = GAME_DATA.balance;
-describe('HouseDoor', () => {
-  const { wy } = clampHero(0, 1, B);
-
-  it('opens by the front door only', () => {
-    const door = new HouseDoor();
-    expect(door.enter(0, startPose(B).wy, B)).toBe(false);
-    expect(door.enter(0, -wy, B)).toBe(false);
-    expect(door.enter(wy, 0, B)).toBe(false);
-    expect(door.enter(-1.8, wy, B)).toBe(false);
-    expect(door.enter(.7, wy + .5, B)).toBe(true);
-  });
-
-  it('requires walking away before another visit', () => {
-    const door = new HouseDoor();
-    expect(door.enter(0, wy, B)).toBe(true);
-    expect(door.enter(0, wy + 1.6, B)).toBe(false);
-    expect(door.enter(0, wy, B)).toBe(false);
-    expect(door.enter(0, wy + 3, B)).toBe(false);
-    expect(door.enter(0, wy, B)).toBe(true);
+describe('atHouseDoor', () => {
+  it('reaches the front door only', () => {
+    const { wy } = clampHero(0, 1, B);
+    expect(atHouseDoor(0, startPose(B).wy, B)).toBe(false);
+    expect(atHouseDoor(0, -wy, B)).toBe(false);
+    expect(atHouseDoor(wy, 0, B)).toBe(false);
+    expect(atHouseDoor(0, wy + 2.1, B)).toBe(false);
+    expect(atHouseDoor(.7, wy + .5, B)).toBe(true);
   });
 });
 
