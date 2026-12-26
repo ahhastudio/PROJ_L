@@ -3,16 +3,27 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-    <title>Lazy Hero · 컷씬 모아보기</title>
+    <title>Slay From Home · 컷씬 모아보기</title>
+    <link rel="stylesheet" href="./src/ui/cinema.css">
     <meta name="theme-color" content="#181320">
   </head>
   <body>
     <main id="library">
       <header>
-        <img src="./src/ui/title/logo.webp" alt="Lazy Hero">
+        <img src="./src/ui/title/logo.webp" alt="Slay From Home">
         <h1>컷씬 모아보기</h1>
         <nav><a href="./storyboard.html">콘티 편집</a><a href="./guardian.html">신수 비교</a><a href="./cat.html">고양이</a><a href="./index.html">게임으로 ↗</a></nav>
       </header>
+      <section>
+        <h2>합동 공격 · 만화 연출</h2>
+        <div class="growth">
+          <label>신수 레벨
+            <select id="guardian-level"><option>1</option><option>2</option><option>3</option><option>4</option><option selected>5</option></select>
+          </label>
+          <label><input id="use-ink" type="checkbox" checked> 말풍선과 기합 글자</label>
+        </div>
+        <div class="posters" id="teams"></div>
+      </section>
       <a id="feature" href="?scene=ending">
         <span class="tag">엔딩 · 4인 합동기</span>
         <strong>마왕의 최후</strong>
@@ -39,13 +50,6 @@
         <h2>하늘로 쏘기</h2>
         <div class="posters" id="skies"></div>
       </section>
-      <section>
-        <h2>합동 공격</h2>
-        <label class="growth">신수 레벨
-          <select id="guardian-level"><option>1</option><option>2</option><option>3</option><option>4</option><option selected>5</option></select>
-        </label>
-        <div class="posters" id="teams"></div>
-      </section>
       <footer>모든 장면은 임시 데이터로 재생돼요. 게임 진행도는 그대로 유지돼요.</footer>
     </main>
     <div id="theater" hidden>
@@ -62,6 +66,34 @@
         </nav>
       </div>
     </div>
-    <script type="module" src="./src/cutscenes.ts"></script>
+    <script type="module">
+      if (location.protocol === 'file:') {
+        // 로컬 파일로 열 때는 모듈 서버 없이도 녹화된 합동기 세 장면을 볼 수 있다.
+        const library = document.getElementById('library');
+        library.classList.add('offline');
+        const preview = document.createElement('section');
+        preview.innerHTML = `
+          <h2>합동 공격 · 만화 연출</h2>
+          <div class="takes">
+            <button data-size="2">2인 합동기</button>
+            <button data-size="3">3인 합동기</button>
+            <button data-size="4" aria-pressed="true">4인 합동기</button>
+          </div>
+          <video controls playsinline loop preload="auto" poster="./docs/title/union/poster.jpg" src="./docs/title/union/team-4.mp4" aria-label="4인 합동기"></video>
+          <footer>재생 버튼을 누르면 선택한 장면이 반복돼요. 다른 조합과 전체 컷씬은 개발 서버에서 볼 수 있어요.</footer>`;
+        library.replaceChildren(library.querySelector('header'), preview);
+        const video = preview.querySelector('video');
+        const takes = preview.querySelectorAll('button');
+        for (const button of takes) button.onclick = () => {
+          for (const take of takes) take.setAttribute('aria-pressed', String(take === button));
+          video.setAttribute('aria-label', button.textContent);
+          video.removeAttribute('poster');
+          video.src = './docs/title/union/team-' + button.dataset.size + '.mp4';
+          video.play();
+        };
+      } else {
+        import('./src/cutscenes.ts');
+      }
+    </script>
   </body>
 </html>

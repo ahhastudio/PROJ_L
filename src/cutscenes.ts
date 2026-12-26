@@ -1,4 +1,3 @@
-import './ui/cinema.css';
 import unions from './data/unions.json';
 import type { PreviewScene } from './game';
 import { CLASS_ORDER, type ClassId } from './sim/types';
@@ -36,8 +35,16 @@ const scenes = [...stories, ...attacks, ...sieges, ...rebuffs.map(({ id, name })
 const byId = (id: string) => document.getElementById(id)!;
 /** 신수 레벨: 1..5(주소에 없으면 5). */
 const GUARDIAN_MAX = 5;
-let guardians = Math.min(GUARDIAN_MAX, Math.max(1, Math.round(Number(new URLSearchParams(location.search).get('guardians')) || GUARDIAN_MAX)));
-const link = (id: string, lead?: string) => '?scene=' + encodeURIComponent(id) + (lead ? '&lead=' + lead : '') + (guardians < GUARDIAN_MAX ? '&guardians=' + guardians : '');
+const query = new URLSearchParams(location.search);
+let guardians = Math.min(GUARDIAN_MAX, Math.max(1, Math.round(Number(query.get('guardians')) || GUARDIAN_MAX)));
+let useInk = query.get('ink') !== '0';
+function link(id: string, lead?: string) {
+  const url = new URLSearchParams({ scene: id });
+  if (lead) url.set('lead', lead);
+  if (guardians < GUARDIAN_MAX) url.set('guardians', String(guardians));
+  if (!useInk) url.set('ink', '0');
+  return '?' + url;
+}
 
 function poster(id: string, title: string, art: string, parent: string) {
   const box = document.createElement('article');
@@ -57,8 +64,16 @@ function library() {
   for (const s of dragons) poster(s.id, s.name, s.id, 'dragons');
   for (const s of skies) poster(s.id, s.name, s.id, 'skies');
   const level = byId('guardian-level') as HTMLSelectElement, links: (() => void)[] = [];
+  const ink = byId('use-ink') as HTMLInputElement;
+  ink.checked = useInk;
   level.value = String(guardians);
-  level.onchange = () => { guardians = Number(level.value); for (const f of links) f(); };
+  const refresh = () => {
+    guardians = Number(level.value);
+    useInk = ink.checked;
+    for (const f of links) f();
+  };
+  level.onchange = ink.onchange = refresh;
+  window.addEventListener('pageshow', refresh);
   for (const size of [2, 3, 4]) {
     const choices = attacks.filter(a => a.cast.length === size);
     const title = size + '인 합동기';
@@ -83,7 +98,6 @@ function library() {
     };
     select.onchange = sync;
     links.push(sync);
-    window.addEventListener('pageshow', () => { guardians = Number(level.value); sync(); });
     sync();
     box.append(select);
   }
@@ -98,7 +112,7 @@ async function theater(index: number, lead: string | null) {
   byId('library').remove();
   byId('theater').hidden = false;
   byId('scene-name').textContent = title;
-  document.title = title + ' · Lazy Hero';
+  document.title = title + ' · Slay From Home';
   byId('again').setAttribute('href', link(scene.id, front));
   byId('next').setAttribute('href', link(next.id));
   byId('next').textContent = next.name + ' ›';
@@ -119,7 +133,7 @@ async function theater(index: number, lead: string | null) {
       const { playBattle } = await import('./battle-preview');
       const kind = 'cast' in scene ? 'attack' : scene.id as PreviewScene;
       const cast = 'cast' in scene ? (front ? [front, ...scene.cast.filter(c => c !== front)] : scene.cast) : kind === 'hire' ? CLASS_ORDER.slice(1) : kind === 'sky_solo' ? CLASS_ORDER.slice(0, 1) : solo(kind) ?? CLASS_ORDER;
-      await playBattle(kind, [...cast], byId('game') as HTMLCanvasElement, ui, finish, guardians);
+      await playBattle(kind, [...cast], byId('game') as HTMLCanvasElement, ui, finish, guardians, useInk);
     }
     curtain.hidden = true;
   } catch (error) {
@@ -128,7 +142,7 @@ async function theater(index: number, lead: string | null) {
   }
 }
 
-const query = new URLSearchParams(location.search), id = query.get('scene');
+const id = query.get('scene');
 const selected = scenes.findIndex(s => s.id === id);
 if (selected < 0) library();
 else void theater(selected, query.get('lead'));

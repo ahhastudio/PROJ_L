@@ -9,6 +9,7 @@ astra/
 # 트레일러 편집 소스와 영상은 로컬에만 보관
 /docs/trailer/
 *.mp4
+!/docs/title/union/team-*.mp4
 *.webm
 *.mov
 *.mkv
