@@ -51,7 +51,7 @@ body {
 #library h2::before { content: ""; width: 6px; height: 1em; transform: skew(-15deg); background: var(--gold); }
 #library h2::after { content: ""; height: 6px; flex: 1; background: repeating-linear-gradient(-54deg,#ffdf9e3b 0 2px, transparent 2px 6px); }
 .posters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
-#teams { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#teams { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 28px; }
 #library article { position: relative; overflow: hidden; }
 #library article a { display: block; }
 #library article a:focus-visible { outline-offset: -3px; }
@@ -79,8 +79,18 @@ body {
   padding: 6px; color: #fce1b4; background: #221924; border: 1px solid #624555; font: inherit; font-size: 13px;
 }
 #teams select { cursor: pointer; }
-#library .growth { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; font-size: 14px; font-weight: 700; }
+#library .growth { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; margin: 0 0 14px; font-size: 14px; font-weight: 700; }
 #library .growth select { width: 72px; padding: 6px; border-radius: 5px; color: #fce1b4; background: #221924; border: 1px solid #624555; font: inherit; cursor: pointer; }
+#library .growth label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+#use-ink { width: 18px; height: 18px; margin: 0; accent-color: var(--gold); }
+#library.offline nav { display: none; }
+#library.offline .takes { display: flex; gap: 10px; margin-bottom: 16px; }
+#library.offline button {
+  flex: 1; font: inherit; padding: 10px 0; border: 2px solid var(--dark);
+  background: #432f49; color: inherit; border-radius: 9px 5px; cursor: pointer;
+}
+#library.offline button[aria-pressed="true"] { background: var(--gold); color: var(--dark); }
+#library.offline video { display: block; width: 100%; max-height: 70dvh; aspect-ratio: 16/9; background: #100b16; border-radius: 10px; }
 #library footer { text-align: center; color: #bfaec3; font-size: 13px; padding: 30px 0; }
 #theater, #game, #ui, #curtain { position: fixed; inset: 0; width: 100%; height: 100%; }
 #theater { background: #100b16; }

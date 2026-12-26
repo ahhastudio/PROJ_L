@@ -1,0 +1,40 @@
+.union-ink {
+  position: absolute; inset: 0; pointer-events: none; overflow: hidden; user-select: none; z-index: 20;
+  --width: min(20.4vw, 35vh); --gap: min(22vw, 38vh); --mid: 1.5;
+}
+.union-ink[data-count="3"] { --width: min(27vw, 42vh); --gap: min(28vw, 44vh); --mid: 1; }
+.union-ink[data-count="2"] { --width: min(34vw, 46vh); --gap: min(39vw, 65vh); --mid: .5; }
+.union-speech {
+  --ink: #1b1021; --spot: #ff6852;
+  position: absolute; left: calc(50% + (var(--slot) - var(--mid)) * var(--gap)); top: 15%;
+  width: var(--width); height: calc(.4 * var(--width)); box-sizing: border-box;
+  border: max(2px, calc(var(--width) * .022)) solid var(--ink);
+  border-radius: 55% 45% 51% 49% / 56% 52% 48% 44%;
+  background: radial-gradient(ellipse at 55% 25%, #fffef7 55%, #ffefce 84%);
+  box-shadow: inset 0 -.14em var(--spot), .08em .13em 0 var(--ink);
+  color: var(--ink); font: 1000 calc(var(--width) * .141)/1 'NanumSquareRound', 'Noto Sans KR', system-ui, sans-serif;
+  letter-spacing: -.065em; white-space: nowrap; text-align: center; -webkit-text-stroke: .028em;
+  padding-top: calc(var(--width) * .10);
+}
+.union-speech.archer { --spot: #77e39a; }
+.union-speech.mage { --spot: #b99bff; }
+.union-speech.priest { --spot: #ffcc36; }
+.union-speech:nth-child(even) { top: 19%; border-radius: 44% 56% 43% 57% / 48% 45% 55% 52%; }
+.union-speech::before, .union-speech::after {
+  content: ''; position: absolute; right: 30%; bottom: -34%; height: 42%; width: 21%;
+  background: var(--ink); clip-path: polygon(0 0, 100% 0, 48% 100%);
+}
+.union-speech::after { background: #fff6df; bottom: -21%; width: 15%; right: 33%; }
+.union-speech:nth-child(even)::before { right: 49%; }
+.union-speech:nth-child(even)::after { right: 52%; }
+.union-shout { position: absolute; width: min(49vw, 84vh); left: 50%; top: 50%; }
+.union-ink[data-count="2"] .union-shout { top: 77%; left: 66%; width: min(56vw, 92vh); }
+.union-ink[data-count="3"] .union-shout { top: 72%; width: min(57vw, 96vh); }
+@media (max-aspect-ratio: 1) {
+  .union-ink[data-count] { --width: min(36vw, 36vh); --gap: 24vw; }
+  .union-ink[data-count="2"] { --gap: 47vw; }
+  .union-speech { top: 16%; }
+  .union-speech:nth-child(even) { top: 33%; }
+  .union-ink[data-count="4"] .union-speech { --gap: 20vw; }
+  .union-ink[data-count] .union-shout { left: 50%; width: 85vw; }
+}

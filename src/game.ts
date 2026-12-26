@@ -1,6 +1,7 @@
 import { clockSpec, fanSpec, pillowSpec, sprinklerSpec } from './sim/devices';
 import { FLOOD_HZ, FloodGrid, floodLevels, HALF as RAID_HALF, type FloodSetup } from './sim/flood';
 import { setLanguage, tr } from './i18n';
+import type { UnionInk } from './ui/union-ink';
 // 게임 본체: 마당(걷기·조준·차지) → 판(기술 비행, 고정 간격 진행) → 결과 → 스킬트리 → 마당, 그리고 마당 ↔ 스킬트리.
 // 결과를 닫을 때 습격 준비가 됐으면 습격(경고 → 마당에서 연사 → 습격 결과 → 스킬트리), 처음 마왕을 쓰러뜨린 판 뒤에는 엔딩.
 // 규칙은 src/sim, 화면은 src/render, 입력은 Input, HUD는 Hud가 맡고 여기서는 그 둘 사이를 잇기만 한다.
@@ -144,6 +145,8 @@ export interface GameOptions {
   openingPreview?: boolean;
   /** 임시 세이브에서 전 스킬과 합동기를 자유롭게 시험한다. */
   fullTest?: boolean;
+  /** 컷씬 모아보기의 합동기 시안에만 사용한다. */
+  teamInk?: UnionInk;
   /** ?debug=flood starts a disposable stress-test raid. */
   flood?: FloodSetup;
   onAchievements?: (ids: string[]) => void;
@@ -1153,6 +1156,7 @@ export class Game {
     }
     this.input.touchButton('tree')?.classList.toggle('glow', hud.canBuy);
     this.rig.update(dt);
+    this.opts.teamInk?.frame(this.spectacle, this.beat, this.strikeAt, this.party);
     // 마당 가림: 마당·공격 박자 동안은 파티 전원을, 그 밖에는 초점을 가리지 않게
     const holding = yardViewHeld(mode, this.beat.holdsYard);
     const groupShot = holding && this.party.chargers.length > 1;
@@ -2277,7 +2281,7 @@ export class Game {
     if (follow && this.stowGate.update(s) && this.canStow(r)) { this.stow(r); return; }
     // 컷인·신수 연출 건너뛰기(발사 입력의 누르기만 읽는다: 입력 상태는 그대로)
     const skip = s.firePressed || this.cutTap;
-    if (skip) { this.sounds.skipCut(); this.spectacle.skip(); this.effects.skipBeasts(); }
+    if (skip) { this.opts.teamInk?.skip(); this.sounds.skipCut(); this.spectacle.skip(); this.effects.skipBeasts(); }
     // 혼자 쏘는 발사도 누르면 곧바로 내지르고 기술을 쫓아간다
     if (skip && this.soloT < SOLO_HOLD) { this.soloT = SOLO_HOLD; this.launchAt = 0; this.beat.elapsed = Math.max(this.beat.elapsed, SOLO_HOLD); }
     this.cutTap = false;

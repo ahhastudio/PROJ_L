@@ -173,6 +173,8 @@ export class CutIn {
   get ignition(): number { return this.live && this.t < 0 ? clamp01(1 + this.t / this.lead) : 1; }
   /** 칸이 나온 때부터 흐른 시간(초, 발동 중에는 음수) */
   get elapsed(): number { return this.t; }
+  /** 마당에서 대형을 잡기 시작한 뒤 흐른 시간(초) */
+  get sinceStart(): number { return this.t + this.lead; }
   /** 그림의 전체 길이(초, 발사 박자가 이어받는 부분까지) */
   get total(): number { return this.duration + this.tail; }
   get remaining(): number { return this.live ? Math.max(0, this.duration - this.t) : 0; }
