@@ -6,6 +6,6 @@ export function gameLogo(): HTMLElement {
   const root = document.createElement('div');
   root.className = 'game-logo';
   root.setAttribute('role', 'img');
-  bindAria(root, 'Lazy Hero');
+  bindAria(root, 'Slay From Home');
   return root;
 }

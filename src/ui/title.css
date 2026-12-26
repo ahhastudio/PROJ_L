@@ -11,7 +11,17 @@
 .title-ui:is(.travelling, .leaving)::before { opacity: 0; }
 .title-ui.gone { pointer-events: none; }
 .title-cover { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
-.title-logo { position: absolute; left: 3.5%; top: 6%; width: calc(var(--u) * 38); pointer-events: none; filter: drop-shadow(0 .32em 0 #32182955); }
+.title-logo { position: absolute; left: 3.5%; top: 3%; width: calc(var(--u) * 39); pointer-events: none; container-type: inline-size; }
+.title-logo .game-logo { filter: drop-shadow(0 1cqw #32182955); }
+.title-tagline {
+  text-align: center; white-space: nowrap; color: #fff7df; font: italic 900 5.2cqw/1.35 system-ui, sans-serif;
+  paint-order: stroke fill; -webkit-text-stroke: .22em #2b1427; text-shadow: 0 .14em #2b1427;
+  transform: rotate(-2deg);
+}
+.title-logo:is(:lang(ja), :lang(ko), :lang(zh-CN)) .game-logo { width: 86%; margin-inline: auto; }
+.title-tagline:is(:lang(ja), :lang(ko), :lang(zh-CN)) { margin-top: 1.6cqw; font-style: normal; }
+.title-tagline:lang(ja) { font-size: 4.6cqw; }
+.title-tagline:is(:lang(de), :lang(tr)) { margin-top: -1.5cqw; }
 .title-sign { position: absolute; left: calc(3.5% + var(--u) * 1.6); top: 39%; display: grid; gap: calc(var(--u) * 1.7); justify-items: start; }
 .travelling > :is(.title-logo, .title-sign) { visibility: hidden; }
 .arrived .title-logo { animation: title-settle .59s cubic-bezier(.22,.82,.28,1) both; }

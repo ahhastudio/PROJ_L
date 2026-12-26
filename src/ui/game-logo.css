@@ -1,12 +1,10 @@
 .game-logo {
   pointer-events: none;
-  aspect-ratio: 1167 / 300;
+  aspect-ratio: 3;
   background: url('./title/logo.webp') center / contain no-repeat;
 }
-.game-logo:lang(zh-CN) {
-  aspect-ratio: 2172 / 596;
-  background-image: url('./title/logo-zh-CN.webp');
-}
+.game-logo:lang(ko) { background-image: url('./title/logo-ko.webp'); }
+.game-logo:lang(zh-CN) { background-image: url('./title/logo-zh-CN.webp'); }
 .game-logo:lang(de) { background-image: url('./title/logo-de.webp'); }
 .game-logo:lang(es) { background-image: url('./title/logo-es.webp'); }
 .game-logo:lang(pt-BR) { background-image: url('./title/logo-pt-BR.webp'); }
