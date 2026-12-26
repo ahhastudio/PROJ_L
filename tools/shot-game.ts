@@ -345,6 +345,30 @@ const gameWalk: Scenario = async (ctx) => {
   await snap(ctx, 'game-walk');
 };
 
+/** 집 현관: 다가서면 표시만 뜨고 E를 눌러야 집 스타일 창이 열린다. */
+const gameHouseDoor: Scenario = async (ctx) => {
+  const { page } = ctx;
+  const prompt = page.locator('.hud-interact:not(.hud-off)'), dialog = page.locator('dialog.house-styles[open]');
+  await frames(ctx, 2);
+  check(ctx, await prompt.count() === 0, '떨어져 있으면 표시가 없다');
+  await page.keyboard.down('KeyS');
+  await waitState(ctx, 'S로 현관까지 물러나기', (s) => s.y < 6.6);
+  await page.keyboard.up('KeyS');
+  await frames(ctx, 4);
+  check(ctx, await prompt.count() === 1 && await dialog.count() === 0, '현관 앞에서는 표시만 뜬다');
+  await snap(ctx, 'game-house-door');
+  await page.keyboard.press('KeyE');
+  await dialog.waitFor({ timeout: WAIT_MS });
+  check(ctx, true, 'E로 집 스타일 창이 열린다');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached', timeout: WAIT_MS }).catch(() => undefined);
+  await frames(ctx, 4);
+  check(ctx, await dialog.count() === 0, '닫은 자리에서 다시 열리지 않는다');
+  await prompt.click();
+  await dialog.waitFor({ timeout: WAIT_MS });
+  check(ctx, true, '표시를 눌러도 열린다');
+};
+
 const gameCharge: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
@@ -2573,6 +2597,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-map-pause': guard(gameMapPause),
   'game-alarm': guard(gameAlarm),
   'game-walk': guard(gameWalk),
+  'game-house-door': guard(gameHouseDoor),
   'game-charge': guard(gameCharge),
   'game-run': guard(gameRun),
   'game-result': guard(gameResult),
