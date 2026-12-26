@@ -779,6 +779,7 @@ function storage(): KV {
 }
 
 async function startGame(params: URLSearchParams): Promise<void> {
+  const titlePreview = document.documentElement.hasAttribute('data-title-preview');
   const show = params.get('show') === 'union';
   const raidPreview = params.get('show') === 'raid';
   const openingPreview = params.get('show') === 'opening';
@@ -802,7 +803,7 @@ async function startGame(params: URLSearchParams): Promise<void> {
   const floodPlace = place === '0' ? 0 : Math.min(5, Math.max(1, Math.floor(Number(place) || 1)));
   const sandbox = goldTest || fullTest || !!flood;
   const source = openingPreview ? temporaryStorage() : show || raidPreview ? showStorage() : storage();
-  const kv = flood ? temporaryStorage() : sandbox ? temporaryStorage(source) : source;
+  const kv = flood ? temporaryStorage() : sandbox || titlePreview ? temporaryStorage(source) : source;
   if (params.get('shot') !== '1') void preloadCat().catch(() => {});  // 리허설에서 다시 시도한다
   // 저장된 외장은 첫 렌더링 전에 준비한다. 기본 집은 선택창에서 필요할 때만 추가 모델을 받는다.
   const [assets] = await Promise.all([
@@ -813,15 +814,35 @@ async function startGame(params: URLSearchParams): Promise<void> {
   const game = new Game(
     document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui')!, kv,
     { touch, raidPreview, openingPreview, fullTest, flood,
-      onAchievements: show || raidPreview || openingPreview || debug.length || params.has('shot') ? undefined
+      onAchievements: titlePreview || show || raidPreview || openingPreview || debug.length || params.has('shot') ? undefined
         : ids => window.dispatchEvent(new CustomEvent('lazyhero:achievements', { detail: ids })),
       floodPlace, floodMax: floodTest && params.get('max') === '1', shot: params.get('shot') === '1',
-      title: !show && !raidPreview && !openingPreview && !sandbox && (params.get('shot') !== '1' || params.get('title') === '1') },
+      trip: titlePreview || params.get('trip') === '1',
+      title: !show && !raidPreview && !openingPreview && !sandbox && (titlePreview || params.get('shot') !== '1' || params.get('title') === '1') },
   );
   if (dev || flood || debug.includes('1')) window.__game = game;
   if (sandbox) document.title = '[DEV · Unsaved] ' + document.title;
   if (goldTest) game.debugGold(100_000_000_000_000);
   await game.rehearse();
+  const startButton = titlePreview && document.querySelector<HTMLButtonElement>('#start');
+  if (startButton) {
+    if (params.get('shot') !== '1') {
+      startButton.disabled = false;
+      startButton.textContent = 'PRESS ANY KEY';
+      await new Promise<void>(resolve => {
+        const start = (e: Event) => {
+          if (e instanceof KeyboardEvent && (e.repeat || e.ctrlKey || e.altKey || e.metaKey)) return;
+          e.preventDefault();
+          window.removeEventListener('keydown', start);
+          startButton.removeEventListener('click', start);
+          resolve();
+        };
+        window.addEventListener('keydown', start);
+        startButton.addEventListener('click', start);
+      });
+    }
+    startButton.remove();
+  }
   game.start();
   if (show) playUnionShow(game);
 }

@@ -118,6 +118,11 @@ export function farMonsterModel(type: string): MonsterModel | null {
 function bake(actor: Actor): MonsterModel {
   actor.play('idle');
   actor.update(0);
+  return posedMonster(actor);
+}
+
+/** 현재 관절 자세를 유지해 들판 무리와 타이틀 걸음 시트에 공통으로 쓴다. */
+export function posedMonster(actor: Actor): MonsterModel {
   actor.object.updateMatrixWorld(true);
   const parts: THREE.BufferGeometry[] = [];
   const materials: THREE.MeshToonMaterial[] = [];

@@ -1,7 +1,7 @@
 import type { HouseSkin } from '../options';
 import { bakedProp, preloadHomes } from './prop-assets';
 import { ILLUSTRATED } from './art-direction';
-// 마당: 한가운데 집, 둘레 둥근 울타리와 정북 문, 문에서 울타리 문까지 오솔길, 사방에 흩어진 소품.
+// 마당: 한가운데 집, 둘레 둥근 울타리와 정북 문, 사방에 흩어진 소품.
 // 카메라와 파티 사이를 가리는 것(집·나무·소품·울타리 칸)은 흐려진다: 집은 반투명, 나머지는 사라진다.
 // 카메라가 몸통 안에 들어가면 아예 숨긴다. 판정은 src/yard-occlusion.ts(이력이 있어 가장자리에서 깜빡이지 않는다).
 import * as THREE from 'three';
@@ -12,7 +12,7 @@ import type { Stage } from './scene';
 import { RelicPile } from './relic-pile';
 import { YardRepairs } from './repairs';
 import { addOutline, toonMaterial } from './toon';
-import { GATE_WIDTH, LOW_FENCE_SCALE, disposeRail, barrels, bench, clothesline, fenceSpikes, hammock, mailbox, path, ringFence, well, woodpile, yardGate } from './yard-models';
+import { GATE_WIDTH, LOW_FENCE_SCALE, disposeRail, barrels, bench, clothesline, fenceSpikes, hammock, mailbox, ringFence, well, woodpile, yardGate } from './yard-models';
 
 const DEG = Math.PI / 180;
 const HOUSE_SCALE = 0.9;
@@ -67,6 +67,7 @@ function fadablesOf(root: THREE.Object3D): Fadable[] {
 }
 
 export class Yard {
+  private readonly offStage = new Set<THREE.Object3D>();
   private readonly faders: Fader[] = [];
   private readonly house: Fader;
   private skin: HouseSkin = 'original';
@@ -126,16 +127,16 @@ export class Yard {
     const edge = new THREE.Mesh(new THREE.RingGeometry(R - EDGE_WIDTH / 2, R + EDGE_WIDTH / 2, 96).rotateX(-Math.PI / 2), toonMaterial(EDGE_COLOR));
     edge.position.y = 0.04;
     stage.origin.add(edge);
-    // 집 문(북쪽 벽 서쪽)에서 울타리 문까지 오솔길
-    stage.origin.add(path([[-2.16, 3.6], [-1.9, 6.5], [-0.9, 10], [0, R], [0, R + 2]], 0.75, 0xc89a62));
 
     // 소품: 어느 쪽에 서도 무언가 보이게 사방에
     const g = garden();
     g.scale.setScalar(0.85);
     add(g, 9.3, 135);
-    add(clothesline(4.2), 10.6, 212, 212);
-    add(woodpile(), 11.0, 248, 248 + 180);
-    add(hammock(), 10.4, 316, 316);
+    const laundry = clothesline(4.2), spare = hammock(), logs = woodpile();
+    this.offStage.add(logs).add(laundry).add(spare).add(this.relics.root);
+    add(laundry, 10.6, 212, 212);
+    add(logs, 11.0, 248, 248 + 180);
+    add(spare, 10.4, 316, 316);
     add(well(), 11.2, 166);
     add(bench(), 9.6, 36, 36);
     add(barrels(), 6.3, 64);
@@ -147,16 +148,17 @@ export class Yard {
     this.fadeIfTall(mb, stage);
     this.mailbox = mb;
 
-    const tree = (kind: PropKind, r: number, deg: number, s: number): void => {
+    const tree = (kind: PropKind, r: number, deg: number, s: number): THREE.Mesh => {
       const m = new THREE.Mesh(models[kind].display ?? models[kind].geometry, toonMaterial(0xffffff, { vertexColors: true }));
       if (ILLUSTRATED) m.material.defines = { ...m.material.defines, INK_FOLIAGE: 1 };
       if (models[kind].outline > 0) addOutline(m, models[kind].outline);
       m.scale.setScalar(s);
       add(m, r, deg, deg * 7);
+      return m;
     };
     tree('roundTree', 11.6, 50, 1.25);
-    tree('roundTree', 12.4, 326, 1.15);
-    tree('roundTree', 12.4, 226, 1.0);
+    this.offStage.add(tree('roundTree', 12.4, 326, 1.15));
+    this.offStage.add(tree('roundTree', 12.4, 226, 1.0));
     for (const [r, deg] of [[12.8, 25], [12.9, 68], [12.8, 112], [12.6, 200], [12.9, 292], [12.7, 338]]) tree('bush', r, deg, 0.8);
     for (const [r, deg] of [[5.2, 140], [5.3, 170], [5.2, 200], [5.4, 225], [6.2, 314], [6.0, 92]]) tree('flowers', r, deg, 1.0);
   }
@@ -217,8 +219,17 @@ export class Yard {
     }
   }
 
-  /** 파티가 선 자리(sim, 가슴 높이 h). 가림은 이 자리들 중 하나라도 가리는지로 본다. 비우면 초점을 쓴다. */
-  /** 연출 카메라가 컷으로 끼어드는 동안: 가리는 것을 서서히 흐리지 않고 그 프레임에 치운다(평소에는 늘 서 있는 낮은 울타리도). */
+  /** 카메라 앞의 나무와 빨랫줄, 해먹 자리와 겹치는 소품만 잠시 치운다. */
+  private inTitle = false;
+  setTitle(on: boolean): void {
+    this.inTitle = on;
+    for (const obj of this.offStage) {
+      const f = this.faders.find(item => item.root === obj);
+      obj.visible = !on && (obj !== this.relics.root || obj.children.length > 0) && (!f || f.alpha > .02);
+    }
+  }
+
+  /** 연출 카메라가 가리는 물건은 그 프레임에 치운다. */
   setStaging(on: boolean): void {
     if (this.staging && !on) for (const { fader: f } of this.fence) f.root.visible = !f.broken && !f.sunk && f.alpha > .02;
     if (this.staging && !on) for (const f of this.faders) if (f.root === this.mailbox) f.root.visible = f.alpha > .02;
@@ -248,6 +259,7 @@ export class Yard {
       targets = this.focusList;
     }
     for (const f of this.faders) {
+      if (this.inTitle && this.offStage.has(f.root)) continue;
       f.track.update(cam, targets);
       const blocks = f.track.hidden || f.track.inside;
       if (f.solid) {

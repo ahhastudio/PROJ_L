@@ -236,9 +236,17 @@ export class Party {
     this.place();
   }
 
+  /** 첫 화면: 저마다 정한 자리에서 쉰다. null이면 그 자리에서 일어나 대형으로 걸어온다. */
+  lounge(spots: ReadonlyMap<ClassId, { x: number; y: number; facing: number }> | null): void {
+    this.lounging = spots;
+    this.setResting(!!spots);
+    this.place();
+  }
+  private lounging: ReadonlyMap<ClassId, { x: number; y: number; facing: number }> | null = null;
+
   /** 마당 밖 자기 자리에 나가 있는 동료인가. */
   private posted(cls: ClassId): { x: number; y: number; facing?: number } | null {
-    return this.posts?.get(cls) ?? null;
+    return (this.posts ?? this.lounging)?.get(cls) ?? null;
   }
 
   /** 노는 중이면 저마다 놀이 자세를 잡는다(정리 중인 직업은 하던 빗자루질). */
@@ -553,7 +561,7 @@ export class Party {
 
   /** 선두는 게임이 정한 자리를 따르고, 동료는 제 자리(노는 곳 또는 대형)로 걸어간다. */
   private walk(dt: number): Hero | undefined {
-    const lead = this.posts ? undefined : this.heroes.find((h) => h.cls === this.mainCls);
+    const lead = this.posts || this.lounging ? undefined : this.heroes.find((h) => h.cls === this.mainCls);
     const charging = this.charge > 0;
     const moved = lead?.settled && Math.hypot(this.x - lead.walker.x, this.y - lead.walker.y) > 1e-6;
     if (lead?.settled) lead.walker.drive(this.x, this.y, this.bearing, charging || lead.windup > 0, dt);

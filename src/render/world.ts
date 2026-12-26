@@ -44,6 +44,7 @@ export class World {
   readonly wonders: Wonders;
   private readonly yard: Yard;
   private readonly moat: THREE.MeshBasicMaterial;
+  private readonly flow = { value: 0 };
   private readonly castle: Ruin;
   readonly demonCastle: THREE.Object3D;
   private readonly human: Ruin;
@@ -152,6 +153,7 @@ export class World {
     this.props.setGlow(pulse);
     this.vista.setGlow(pulse);
     this.vista.clearLane(lane, dt);
+    this.flow.value = t;
     this.moat.color.setRGB(pulse, 0.35 * pulse, 0.1 * pulse);
     stage.renderToSim(cam.position, this.cam);
     this.yard.update(this.cam[0], this.cam[1], cam.position.y, focusX, focusY, dt);
@@ -189,6 +191,7 @@ export class World {
   setHumanCollapse(t: number): void { this.human.set(t); }
 
   /** 마당 가림 판정의 과녁(파티가 선 자리, sim·가슴 높이). 비우면 초점. */
+  setTitle(on: boolean): void { this.yard.setTitle(on); }
   setStaging(on: boolean): void { this.yard.setStaging(on); }
 
   setYardTargets(points: readonly { x: number; y: number; h: number }[], groupShot = false): void {
@@ -278,7 +281,24 @@ export class World {
 
   /** 성 앞 용암 해자. 길은 다리처럼 그 위를 지난다. 땅보다 6cm 위. */
   private buildMoat(): THREE.MeshBasicMaterial {
-    const mat = new THREE.MeshBasicMaterial({ color: 0xff5a1a });
+    const mat = new THREE.MeshBasicMaterial({ color: 0xff5a1a, transparent: true });
+    // 식은 껍질이 갈라진 사이로 뜨거운 속이 보이고, 가장자리는 들쭉날쭉하다
+    mat.onBeforeCompile = s => {
+      s.uniforms.uFlow = this.flow;
+      s.vertexShader = 'varying vec2 vBank;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvBank = position.xy;');
+      s.fragmentShader = `varying vec2 vBank; uniform float uFlow;
+        float cell(vec2 p){ vec2 i = floor(p), f = fract(p); float a = 9., b = 9.;
+          for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { vec2 g = vec2(x, y), h = fract(sin(vec2(dot(i + g, vec2(127.1, 311.7)), dot(i + g, vec2(269.5, 183.3)))) * 43758.5453);
+            float d = length(g + .5 + .4 * sin(uFlow * .5 + 6.283 * h) - f); if (d < a) { b = a; a = d; } else b = min(b, d); }
+          return b - a; }
+        ` + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        float rim = 8. - abs(vBank.y) - 1.1 * sin(vBank.x * .43) - .6 * sin(vBank.x * 1.17 + 1.);
+        float seam = cell(vec2(vBank.x * .19, vBank.y * .34 + .1 * uFlow));
+        float hot = 1. - smoothstep(.05, .34, seam);
+        diffuseColor.rgb = mix(vec3(.36, .055, .05) * diffuseColor.r, mix(diffuseColor.rgb, vec3(1., .74, .24), smoothstep(.5, 1., hot)), smoothstep(.05, .6, hot));
+        diffuseColor.rgb = mix(vec3(.13, .05, .08), diffuseColor.rgb, smoothstep(.5, 1.5, rim));
+        diffuseColor.a = smoothstep(0., .3, rim);`);
+    };
     const half = this.data.balance.roadHalf;
     const w = 120;
     for (const s of [-1, 1]) {

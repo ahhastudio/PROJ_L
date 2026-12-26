@@ -166,7 +166,7 @@ export interface PreloadOptions {
   original?: boolean;
 }
 
-/** 배우의 발바닥이 땅(0)보다 떠 있는 높이(m): 큰길(ROAD_LIFT)·마당 오솔길(PATH_LIFT)보다 조금 위. */
+/** 배우의 발바닥이 땅(0)보다 떠 있는 높이(m): 큰길(ROAD_LIFT)보다 조금 위. */
 export const FOOT_CLEAR = 0.05;
 
 /** preloadAssets의 결과: background는 몬스터 glb가 모두 끝났을 때(성공·실패) 풀린다. 시작은 이것을 기다리지 않는다. */

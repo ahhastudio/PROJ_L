@@ -102,6 +102,23 @@ export class YardCat {
     this.standing = 9;
     this.model?.ease();
   }
+  /** 첫 화면에서 몸을 말고 잔다. 마당이 시작되면 그 자리에서 이어진다. */
+  lounge(p: Progress, wx: number, wy: number, facing: number, dt: number): void {
+    const cat = this.model;
+    if (!p.cat) { if (cat) cat.group.visible = false; return; }
+    if (!cat) { if (!this.loading && (this.retry -= dt) <= 0) void this.prepare(); return; }
+    this.dress(p.cat.skin);
+    this.angle = this.goal = Math.atan2(wx, wy);
+    this.radius = Math.hypot(wx, wy);
+    this.elapsed += dt;
+    cat.group.visible = true;
+    cat.wiggle = 1;
+    this.place(cat);
+    cat.group.rotation.y = Math.PI - facing;
+    cat.pose('curl', this.elapsed);
+    this.track(cat);
+  }
+
   /** 집으로 돌아온다: 멀리 있었으면 집이 보이는 데서부터 걸어 들어온다. */
   comeHome(): void { this.radius = Math.min(this.radius, BACK_FROM); }
 

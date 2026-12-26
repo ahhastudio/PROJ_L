@@ -1,8 +1,7 @@
 import { languageControl } from './language';
 import { tr, bindText, bindAria } from '../i18n';
-// 메인 화면의 글자: 제목과 팻말에 얹힌 메뉴(그림은 title/art.webp).
+// 메인 화면의 글자: 게임 화면(render/title-trip.ts) 위에 얹는 제목과 메뉴.
 import './title.css';
-import artUrl from './title/art.webp';
 import continueEn from './title/continue.webp';
 import continueZh from './title/continue-zh-CN.webp';
 import newGameEn from './title/new-game.webp';
@@ -18,6 +17,10 @@ export interface TitleMenuOptions {
   parent: HTMLElement;
   hasSave: boolean;
   options: Options;
+  /** 카메라가 아직 마왕성에서 집으로 오는 중. 닿을 때까지 제목과 메뉴를 감춘다. */
+  travelling: boolean;
+  /** 오는 길을 건너뛴다. */
+  onSkip: () => void;
   /** 게임으로 들어간다. fresh면 저장을 지우고 새로. */
   onPlay: (fresh: boolean) => void;
   onOptions: (o: Options) => void;
@@ -25,7 +28,7 @@ export interface TitleMenuOptions {
   onMove?: () => void;
 }
 
-/** 고른 뒤 까맣게 닫히는 시간(초). */
+/** 새로 시작할 때 까맣게 닫히는 시간(초). */
 const LEAVE_SECONDS = 0.4;
 
 interface Item { label: string; lettering?: string; act: () => void; /** 흐리게, 누를 수 없음. */ off?: boolean; }
@@ -37,14 +40,14 @@ const LETTERING: Partial<Record<Options['language'], Record<MainLabel, string>>>
   'zh-CN': { Continue: continueZh, 'New Game': newGameZh, Options: optionsZh, Quit: quitZh },
 };
 
-/** 첫 화면 메뉴. 그림의 팻말이 4개라 저장이 없어도 Continue를 흐리게 남겨 빈 팻말이 없게 한다. */
+/** 첫 화면 메뉴. 저장이 없어도 Continue를 흐리게 남겨 자리가 바뀌지 않게 한다. */
 export function mainMenu(hasSave: boolean): { label: MainLabel; off?: boolean }[] {
   return [{ label: 'Continue', off: !hasSave }, { label: 'New Game' }, { label: 'Options' }, { label: 'Quit' }];
 }
 
 export class TitleMenu {
   private readonly root = document.createElement('div');
-  private readonly art = document.createElement('div');
+  private readonly cover = document.createElement('div');
   private readonly sign = document.createElement('div');
   private back: (() => void) | null = null;
   private busy = false;
@@ -54,45 +57,37 @@ export class TitleMenu {
     const logo = gameLogo();
     logo.classList.add('title-logo');
     this.sign.className = 'title-sign';
-    const art = this.art, cover = document.createElement('div');
-    art.className = 'title-art';
-    this.root.style.setProperty('--title-image', `url('${artUrl}')`);
-    for (let i = 0; i < 3; i++) {
-      const z = document.createElement('i');
-      z.textContent = 'z';
-      z.style.animationDelay = `${i * 1.1}s`;
-      art.append(z);
-    }
-    const breeze = document.createElement('div');
-    breeze.className = 'title-breeze';
-    breeze.setAttribute('aria-hidden', 'true');
-    for (const [left, delay, duration] of [[32, 0, 8], [43, -4, 10], [61, -1, 9], [80, -6, 11], [96, -3, 8]]) {
-      const leaf = document.createElement('span');
-      leaf.style.left = left + '%';
-      leaf.style.animationDuration = duration + 's';
-      leaf.style.animationDelay = delay + 's';
-      breeze.append(leaf);
-    }
-    art.append(breeze);
-    const scene = document.createElement('div'), board = document.createElement('div');
-    scene.className = 'title-scene';
-    board.className = 'title-board';
-    scene.append(art);
-    board.append(this.sign);
-    cover.className = 'title-cover';
-    this.root.append(scene, board, logo, cover);
+    this.cover.className = 'title-cover';
+    this.root.append(this.sign, logo, this.cover);
     o.parent.append(this.root);
     o.parent.classList.add('in-title');
     window.addEventListener('keydown', this.onKey);
+    this.root.addEventListener('pointerdown', this.skip);
     this.main();
+    // 첫 장면은 어둠에서 떠오른다
+    this.fadeIn(o.travelling ? 360 : 500);
+    if (o.travelling) { this.travelling = true; this.root.classList.add('travelling'); this.sign.inert = true; }
   }
 
-  /** 오디오가 늦게 시작되거나 탭으로 돌아와도 잠방울의 현재 위치에서 재생한다. */
-  breathTime(): number {
-    const bubble = this.art.getAnimations({ subtree: true })
-      .find(a => a instanceof CSSAnimation && a.animationName === 'title-breathe');
-    return Number(bubble?.currentTime ?? 0) / 1000;
+  private travelling = false;
+
+  /** 마당이 다 보이면 제목과 메뉴를 꺼낸다. */
+  arrive(): void {
+    if (!this.travelling) return;
+    this.travelling = false;
+    this.sign.inert = false;
+    this.root.classList.remove('travelling');
+    this.root.classList.add('arrived');
+    this.focusFirst();
   }
+
+  private readonly skip = (): void => {
+    if (!this.travelling) return;
+    this.o.onSkip();
+    this.fadeIn(350);
+  };
+
+  private fadeIn(ms: number): void { this.cover.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: 'ease-out' }); }
 
   private main(): void {
     const { hasSave } = this.o;
@@ -214,6 +209,10 @@ export class TitleMenu {
       return b;
     });
     this.sign.replaceChildren(...before, ...buttons);
+    this.focusFirst();
+  }
+
+  private focusFirst(): void {
     const first = this.sign.querySelector<HTMLElement>('select') ?? this.sign.querySelector<HTMLElement>('input, button:enabled');
     first?.focus({ preventScroll: true });
   }
@@ -225,6 +224,7 @@ export class TitleMenu {
   }
 
   private readonly onKey = (e: KeyboardEvent): void => {
+    if (this.travelling) { if (!e.repeat) { e.preventDefault(); this.skip(); } return; }
     if (this.busy) return;
     if (e.code === 'Escape') { this.back?.(); return; }
     if (e.target instanceof HTMLSelectElement) return;
@@ -238,22 +238,20 @@ export class TitleMenu {
   };
 
   /** 화면이 까맣게 닫히면 게임으로 넘긴다(now: 고른 뒤 흐른 초). */
-  leaveFrame(_before: number, now: number): boolean {
+  leaveFrame(now: number): boolean {
     const dark = now / LEAVE_SECONDS;
-    this.cover(dark);
+    this.cover.style.opacity = String(Math.min(1, dark));
     return dark >= 1;
   }
 
-  /** 화면을 까맣게(0..1). */
-  private cover(k: number): void { (this.root.querySelector('.title-cover') as HTMLElement).style.opacity = String(Math.min(1, k)); }
-
-  /** 메뉴를 걷는다. 까만 화면은 스르르 열린다. */
-  remove(): void {
+  /** 메뉴를 걷는다. dark: 까맣게 닫힌 화면을 스르르 연다(새로 시작). 아니면 카메라가 이어져 그대로 사라진다. */
+  remove(dark: boolean): void {
     window.removeEventListener('keydown', this.onKey);
     this.o.parent.classList.remove('in-title');
     (document.activeElement as HTMLElement | null)?.blur();
-    this.cover(1);
-    this.root.replaceChildren(this.root.querySelector('.title-cover')!);
+    if (!dark) { this.root.remove(); return; }
+    this.cover.style.opacity = '1';
+    this.root.replaceChildren(this.cover);
     this.root.classList.add('gone');
     requestAnimationFrame(() => { this.root.style.opacity = '0'; });
     setTimeout(() => this.root.remove(), 600);

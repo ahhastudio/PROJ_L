@@ -1,94 +1,51 @@
-/* 메인 화면: 한 장 그림 위에 제목과 팻말 메뉴 */
+/* 메인 화면: 움직이는 게임 화면 위에 제목과 메뉴만 얹는다 */
 .in-title > :not(.title-ui) { visibility: hidden !important; }
-.title-ui { position: absolute; inset: 0; z-index: 20; overflow: hidden; pointer-events: auto; transition: opacity 0.5s; background: #5c9e2e; font-family: 'Segoe Print', 'Chalkboard SE', 'Comic Sans MS', 'Comic Neue', system-ui, sans-serif; --u: min(1vw, 1.78vh); }
-.title-ui.gone { pointer-events: none; background: none; }
-/* 가로에서는 원화와 팻말에 같은 16:9 좌표계를 쓴다. */
-.title-scene, .title-board { position: absolute; inset: 0; overflow: hidden; }
-.title-art, .title-sign {
-  position: absolute; left: 0; width: 100vw; height: 56.25vw;
-  top: max(100dvh - 56.25vw, (100dvh - 56.25vw) * 0.6);
+.title-ui { position: absolute; inset: 0; z-index: 20; overflow: hidden; pointer-events: auto; transition: opacity 0.5s; font-family: 'Segoe Print', 'Chalkboard SE', 'Comic Sans MS', 'Comic Neue', system-ui, sans-serif; --u: min(1vw, 1.78vh); --line: #1a1030; }
+.title-ui::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 1;
+  background: radial-gradient(ellipse at 9% 69%, #18153548, transparent 39%),
+    radial-gradient(ellipse at 74% 0%, #fff4aa40, transparent 47%),
+    linear-gradient(to top, #30234524, transparent 23%);
+  transition: opacity .65s;
 }
-.title-art { background: var(--title-image) center / 100% 100% no-repeat; }
-.title-breeze { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.title-breeze > span {
-  position: absolute; top: 19%; width: 1.02%; height: 1.1%;
-  border-radius: 90% 10%; background: #9bc832; box-shadow: inset 0 -.19vw #56832a;
-  animation: title-leaf linear infinite;
-}
-.title-breeze > span:nth-child(even) { background: #d9e451; }
-@keyframes title-leaf {
-  0% { transform: translate(0, 0) rotate(15deg); opacity: 0; }
-  9% { opacity: .95; }
-  29% { transform: translate(-4vw, 5vw) rotate(105deg) scaleY(.68); }
-  53% { transform: translate(1vw, 12vw) rotate(-25deg); }
-  80% { opacity: .8; transform: translate(-5vw, 19vw) rotate(120deg) scaleY(.65); }
-  100% { opacity: 0; transform: translate(-3vw, 25vw) rotate(240deg); }
-}
-/* 코끝의 잠방울과 검의 보석에 스치는 햇빛 */
-.title-breeze::before, .title-breeze::after { content: ''; position: absolute; }
-.title-breeze::before {
-  left: 56.8%; top: 41.6%; width: 2.37%; aspect-ratio: 1; border-radius: 50%; transform-origin: 94% 68%;
-  border: .12vw solid #573647b0; background: radial-gradient(circle at 29% 27%, white 0 8%, #fffc 9%, #acf5ff77 18%, #a5d9ff55 72%, #fff9 85%);
-  animation: title-breathe 3.3s ease-in-out infinite;
-}
-@keyframes title-breathe { 0%, 100% { transform: scale(.2); } 52% { transform: scale(1); } }
-.title-breeze::after {
-  left: 62.9%; top: 66.5%; width: 3%; aspect-ratio: 1; background: white;
-  clip-path: polygon(50% 0,57% 42%,100% 50%,57% 58%,50% 100%,43% 58%,0 50%,43% 42%);
-  animation: title-glint 5.4s ease-in-out infinite;
-}
-@keyframes title-glint {
-  0%, 65% { transform: scale(0); }
-  71% { transform: scale(1) rotate(35deg); }
-  79%, 100% { transform: scale(0) rotate(80deg); }
-}
-.leaving .title-breeze, .leaving .title-art > i { display: none; }
-@media (prefers-reduced-motion: reduce) {
-  .title-breeze, .title-art > i { display: none; }
-  .title-ui .title-logo { animation: none; }
-}
+.title-ui:is(.travelling, .leaving)::before { opacity: 0; }
+.title-ui.gone { pointer-events: none; }
 .title-cover { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
-.title-logo { position: absolute; left: 26.6%; top: calc(var(--u) * 2); width: calc(var(--u) * 47); transform: translateX(-50%); transform-origin: 50% 100%; animation: title-doze 4.4s ease-in-out infinite; filter: drop-shadow(0 calc(var(--u) * 0.5) 0 rgba(29, 20, 32, 0.3)); pointer-events: none; }
-@keyframes title-doze { 0%, 100% { transform: translateX(-50%) rotate(-1deg) scaleY(1); } 50% { transform: translateX(-50%) rotate(0.6deg) scaleY(0.955); } }
-/* 자는 용사의 숨소리 */
-.title-art > i { position: absolute; left: 57%; top: 33%; font: 900 2.6vw/1 system-ui, sans-serif; color: #fff6e0; -webkit-text-stroke: 0.5vw var(--ink); paint-order: stroke fill; opacity: 0; pointer-events: none; animation: title-z 3.3s linear infinite; }
-@keyframes title-z { 0% { opacity: 0; transform: scale(0.4); } 20% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-2.6vw, -10vw) rotate(-18deg) scale(1.2); } }
-/* 팻말의 글자 */
-.title-plank { position: absolute; box-sizing: border-box; appearance: none; border: 0; margin: 0; padding: 0 0.8vw; background: none; outline: 0; cursor: pointer; font-family: inherit; font-weight: 900; font-size: 2.4vw; line-height: 1; color: var(--ink); display: flex; align-items: center; justify-content: center; white-space: nowrap; }
-.title-plank:nth-child(1) { left: 4.06%; top: 48.61%; width: 19.38%; height: 8.15%; rotate: -1.2deg; }
-.title-plank:nth-child(2) { left: 4.38%; top: 58.70%; width: 18.33%; height: 7.59%; rotate: -2deg; }
-.title-plank:nth-child(3) { left: 4.74%; top: 67.50%; width: 18.12%; height: 7.78%; rotate: -3.3deg; }
-.title-plank:nth-child(4) { left: 5.47%; top: 76.94%; width: 16.77%; height: 7.59%; rotate: -6.5deg; }
-/* 고른 팻말: 그림의 먹선은 남기고 노랗게 */
-button.title-plank:not(.title-ink):focus, .title-slider:focus-within { background: #ffd23f; mix-blend-mode: multiply; }
-/* 저장이 없을 때의 Continue: 팻말은 그대로, 글자만 흐리게 */
-button.title-plank:disabled { opacity: .3; cursor: default; }
-.title-note { cursor: default; font-size: 1.7vw; }
-.title-slider { flex-direction: column; gap: 0.3vw; font-size: 1.7vw; }
-.title-slider input { width: 90%; height: 1vw; min-height: 10px; margin: 0; accent-color: #e8452f; cursor: pointer; }
-.leaving .title-sign { pointer-events: none; }
+.title-logo { position: absolute; left: 3.5%; top: 6%; width: calc(var(--u) * 38); pointer-events: none; filter: drop-shadow(0 .32em 0 #32182955); }
+.title-sign { position: absolute; left: calc(3.5% + var(--u) * 1.6); top: 39%; display: grid; gap: calc(var(--u) * 1.7); justify-items: start; }
+.travelling > :is(.title-logo, .title-sign) { visibility: hidden; }
+.arrived .title-logo { animation: title-settle .59s cubic-bezier(.22,.82,.28,1) both; }
+@keyframes title-settle {
+  from { opacity: 0; transform: translateY(-20%) scale(1.22); }
+  58% { opacity: 1; transform: translateY(3%) scale(.985); }
+}
+.arrived .title-sign { animation: title-in .4s .23s backwards; }
+@keyframes title-in { from { opacity: 0; translate: 0 .8em; } }
+.leaving > :is(.title-logo, .title-sign) { opacity: 0; translate: -3vw 0; transition: opacity .3s, translate .3s ease-in; pointer-events: none; }
+.title-plank {
+  position: relative; box-sizing: border-box; appearance: none; border: 0; margin: 0; padding: 0; background: none; outline: 0; cursor: pointer;
+  font-family: inherit; font-weight: 900; font-size: calc(var(--u) * 3.5); line-height: 1; color: #fff; display: flex; align-items: center; white-space: nowrap;
+  paint-order: stroke fill; -webkit-text-stroke: .16em var(--line);
+}
+.title-ink { height: 1em; }
+button.title-plank:not(.title-ink):focus { color: #ffd23f; }
+/* 저장이 없을 때의 Continue */
+button.title-plank:disabled { opacity: .45; cursor: default; }
+.title-note { cursor: default; font-size: calc(var(--u) * 2.6); }
 .title-dark { position: absolute; inset: 0; z-index: 2; background: #000; color: #f5e8ca; font-size: calc(var(--u) * 5); display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.title-ui .title-sign:not(:has(.title-slider)) button.title-plank:focus-visible {
-  box-shadow: none; outline: none;
-}
-.title-sign:not(:has(.title-slider)) button.title-plank:not(.title-ink):focus::before {
-  content: ''; position: absolute; left: 5%; width: .32em; height: .5em;
-  background: var(--ink); clip-path: polygon(0 0, 100% 50%, 0 100%);
-}
-/* 메인 팻말. 그림과 효과는 버튼의 터치 영역을 바꾸지 않는다. */
+.title-ui .title-sign:not(:has(.title-slider)) button.title-plank:focus-visible { box-shadow: none; outline: none; }
+.title-ink:focus:not(.ink-ready) { color: #311827; -webkit-text-stroke-width: 0; }
+/* 메인 메뉴의 글자. 그림과 효과는 버튼의 터치 영역을 바꾸지 않는다. */
 .title-ink {
   isolation: isolate; touch-action: manipulation; user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
 .title-ink > * { pointer-events: none; }
 .title-ink.ink-ready span { position: absolute; opacity: 0; }
-.title-ink img { display: none; height: 67%; max-width: 78%; object-fit: contain; }
+.title-ink img { display: none; height: 100%; object-fit: contain; transform-origin: 0 50%; filter: brightness(0) invert(1) drop-shadow(.055em 0 0 var(--line)) drop-shadow(-.055em 0 0 var(--line)) drop-shadow(0 .055em 0 var(--line)) drop-shadow(0 -.055em 0 var(--line)); }
 .title-ink.ink-ready img { display: block; }
-.title-ink:nth-child(2) img { height: 63%; }
-.title-ink:nth-child(3) img { height: 70%; }
-.title-ink:lang(zh-CN) img { height: 73%; }
 .title-ink::before {
-  content: ''; position: absolute; z-index: -1; inset: 1% 0;
+  content: ''; position: absolute; z-index: -1; inset: -14% -.42em -16% -.72em;
   background: linear-gradient(177deg, #ffe36b 5%, #ffc126 72%, #ffb332);
   clip-path: polygon(0 21%, 9% 14%, 4% 8%, 47% 5%, 36% 1%, 93% 3%, 100% 10%,
     96% 19%, 100% 20%, 98% 50%, 100% 52%, 96% 77%, 99% 83%, 82% 87%, 95% 92%,
@@ -97,7 +54,7 @@ button.title-plank:disabled { opacity: .3; cursor: default; }
 }
 .title-ink:is(:focus, .stamped)::before { transform: scaleX(1); }
 .title-ink i {
-  display: none; position: absolute; left: 2.6%; height: 36%; aspect-ratio: 1;
+  display: none; position: absolute; left: -.56em; height: 42%; aspect-ratio: 1;
   transform: rotate(-9deg); filter: drop-shadow(0 .06em #fff2bd);
 }
 .title-ink i::before, .title-ink i::after {
@@ -107,7 +64,7 @@ button.title-plank:disabled { opacity: .3; cursor: default; }
 .title-ink i::after { inset: 14% 19% 14% 13%; background: #ef4838; }
 .title-ink:is(:focus, .stamped) i { display: block; animation: title-point .22s ease-out; }
 .title-ink:focus img {
-  transform: scale(1.055); filter: drop-shadow(0 .035em #ffed9b);
+  filter: drop-shadow(0 .035em #ffed9b);
   animation: title-hop .29s ease-out;
 }
 .title-ink:enabled:active img { animation: none; transform: translateY(5%) scale(.98, .87); }
@@ -143,73 +100,18 @@ button.title-plank:disabled { opacity: .3; cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   .title-ink::before, .title-ink i, .title-ink img { animation: none !important; transition: none; }
 }
-/* 16:9보다 높은 화면에서 남는 윗부분은 로고의 배경으로 쓴다. */
-@media (max-aspect-ratio: 16/9) {
-  .title-scene {
-    --sky: max(24vw, 100dvh - 56.25vw);
-    background:
-      radial-gradient(#1b578522 1.2px, transparent 1.5px) center top / 7px 7px,
-      repeating-conic-gradient(from 4deg at 50% 110%, #ffffff36 0 8deg, transparent 8deg 17deg) center top / 100% var(--sky),
-      linear-gradient(#37a8ee, #bae9fc) center top / 100% var(--sky);
-  }
-  .title-art { box-shadow: 0 -5px var(--ink); }
+/* 세로 화면: 제목은 위, 메뉴는 아래 가운데 */
+@media (max-aspect-ratio: 1/1) {
+  .title-ui { --u: min(1.9vw, 1.2vh); }
+  .title-logo { width: min(86vw, 46dvh); left: 0; right: 0; margin-inline: auto; top: max(env(safe-area-inset-top), 5dvh); }
+  .title-sign:not(:has(.title-slider)) { left: 0; right: 0; top: auto; bottom: max(env(safe-area-inset-bottom), 5dvh); justify-items: center; gap: calc(var(--u) * 2.4); }
 }
-@media (max-aspect-ratio: 3/2) {
-  .title-logo { width: clamp(46vw, 155dvh - 75vw, 86vw); left: 50%; top: max(env(safe-area-inset-top), 2dvh, (100dvh - 77vw) / 2); }
-}
-/* 세로 표지. 같은 원화에서 잠든 일행과 팻말, 마왕성을 세 컷으로 나눈다. */
-@media (max-aspect-ratio: 4/5) {
-  .title-ui {
-    --board-h: clamp(52.5vw, 60dvh - 26vw, 90vw);
-    --line: clamp(4px, 1.2vw, 9px);
-    background: var(--ink);
-  }
-  .title-scene {
-    --sky: max(24vw, 100dvh - var(--board-h) - 105vw);
-    bottom: calc(var(--board-h) + var(--line));
-  }
-  .title-art { width: 187.5vw; height: 105.46875vw; left: -45vw; top: auto; bottom: 0; }
-  .title-logo {
-    width: min(89vw, 46dvh); left: 50%;
-    top: max(env(safe-area-inset-top), 2dvh, (100dvh - var(--board-h) - 128vw) / 2);
-  }
-  .title-art > i { font-size: 4.8vw; -webkit-text-stroke-width: .85vw; }
-  .title-board {
-    --board-width: 220vw;
-    --board-height: calc(var(--board-width) * 9 / 16);
-    --board-offset: max(var(--board-h) / 2 - 82vw, var(--board-h) - var(--board-height));
-    top: auto; height: var(--board-h); isolation: isolate;
-  }
-  /* 왼쪽 컷과 메뉴를 같은 위치에 고정해 옵션을 열어도 배경이 유지된다. */
-  .title-board::before, .title-board::after {
-    content: ''; position: absolute; pointer-events: none; z-index: -1;
-    background: var(--title-image) center / 100% 100% no-repeat;
-  }
-  .title-board::before {
-    inset: 0; background-position: right max(-22vw, 100%); background-size: 200vw 112.5vw;
-    clip-path: polygon(57% 0, 100% 0, 100% 100%, 50% 100%);
-  }
-  .title-sign:not(:has(.title-slider)) {
-    width: var(--board-width); height: var(--board-height); top: var(--board-offset); left: -2vw;
-  }
-  .title-board::after {
-    inset: 0;
-    background-size: var(--board-width) var(--board-height);
-    background-position: -2vw var(--board-offset);
-    clip-path: polygon(0 0, 55.6% 0, 48.6% 100%, 0 100%);
-  }
-  .title-sign:not(:has(.title-slider)) button::after { content: ''; position: absolute; inset: -6% -3%; }
-  .title-plank { font-size: 5vw; }
-  .title-note { font-size: 3.65vw; }
-  .title-dark { font-size: 12vw; }
-  .title-board:has(.title-slider) { z-index: 1; }
-  .title-cover { z-index: 2; }
-}
-@media (min-aspect-ratio: 11/20) and (max-aspect-ratio: 4/5) {
-  .title-logo { width: 51vw; left: 28%; top: max(1.5dvh, env(safe-area-inset-top)); }
+@media (prefers-reduced-motion: reduce) {
+  .title-logo, .title-sign, .title-ink { animation: none !important; }
+  .title-ui::before { transition: none; }
 }
 
-/* 다섯 번째 단추가 나무 팻말을 벗어나지 않도록 옵션은 한 장의 종이에 놓는다. */
+/* 옵션은 한 장의 종이에 놓는다. */
 .title-sign:has(.title-slider) {
   position: fixed; z-index: 1; top: 50%; height: auto; left: 50%; transform: translate(-50%, -50%);
   width: min(91vw, 342px); max-height: min(92dvh, 100dvh - 2 * max(env(safe-area-inset-top), env(safe-area-inset-bottom))); overflow-y: auto; box-sizing: border-box;
@@ -217,7 +119,7 @@ button.title-plank:disabled { opacity: .3; cursor: default; }
   border: 4px solid var(--ink); border-radius: var(--wob); box-shadow: 6px 7px 0 var(--ink), 0 0 0 150vmax #21172b70;
 }
 .title-sign:has(.title-slider) .title-plank {
-  position: static; rotate: none; height: auto; width: 100%; mix-blend-mode: normal;
+  height: auto; width: 100%; color: var(--ink); -webkit-text-stroke: 0; justify-content: center;
   padding: 6px 10px; font-size: 18px; border-radius: var(--wob);
 }
 .title-sign:has(.title-slider) .title-slider {
@@ -231,16 +133,4 @@ button.title-plank:disabled { opacity: .3; cursor: default; }
   .title-sign:has(.title-slider) { gap: 4px; padding: 9px 14px; }
   .title-sign:has(.title-slider) .title-plank { padding: 3px 7px; }
 }
-
-/* 지역별 팻말은 번역이 길어져도 목판과 선택 화살표 사이에 들어오도록 한다. */
-.title-ink:not(.ink-ready) span {
-  max-width: 82%; font-size: .84em; font-weight: 1000;
-  color:#391c20; letter-spacing:-.04em; paint-order:stroke fill;
-  -webkit-text-stroke:.018em #391c20; text-shadow:.025em .048em #fff1bb;
-  transform:skew(-7deg);
-}
-.title-ink:not(.ink-ready):focus span { color:#5d2115; }
-.title-ink:lang(es):nth-child(2) span { font-size:.73em; }
-.title-note { white-space:normal; text-align:center; font-size:min(1.47vw,1.6em); }
-@media (max-aspect-ratio:4/5) { .title-note { font-size:3.2vw; } }
-.title-slider span { white-space:normal; }
+.title-slider span { white-space: normal; }
