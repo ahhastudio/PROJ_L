@@ -1,9 +1,11 @@
 import { currentLanguage, tr } from '../i18n';
 // 최고 기록과 엔딩 패널.
-// 패널은 화면 가운데에서 위아래로 펼쳐지는 양피지 두루마리(CSS만)이고, 펼쳐진 뒤 항목이 차례로 나타난다.
+// 최고 기록은 빨랫줄에 널린 천이 떨어져 걸리고, 엔딩은 위아래로 펼쳐지는 양피지 두루마리에 항목이 차례로 나타난다.
 // 아무 곳이나 누르거나 Space·Enter·Esc로 닫는다(포인터 잠금 중의 클릭도 창으로 올라오므로 닫힌다).
 // 닫힘은 onDone으로만 알린다: 게임 입력 재개는 부르는 쪽이 다음 프레임에 한다.
 import './result.css';
+import './quilt.css';
+import './record.css';
 import type { ClassId } from '../sim/types';
 import { skillEmblem } from './skill-icons';
 import { ICON } from './hud';
@@ -28,6 +30,48 @@ export function reportAmount(n: number): string {
 
 export function reportTotal(run: RunReport): number {
   return run.loot + run.bestBonus + run.regionBonus;
+}
+
+/** 줄자의 눈금 간격(m): 전체에 숫자가 네다섯 개 놓이는 1·2·5 단위 */
+export function tapeStep(length: number): number {
+  const raw = Math.max(length, 5) / 5, unit = 10 ** Math.floor(Math.log10(raw)), n = raw / unit;
+  return (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * unit;
+}
+
+const INK = '#1d1420';
+/** 노란 줄자를 shown(0..1)만큼 편다. */
+function drawTape(c: HTMLCanvasElement, distance: number, previous: number, shown: number): void {
+  const k = Math.min(window.devicePixelRatio || 1, 2), W = c.clientWidth, H = c.clientHeight, g = c.getContext('2d');
+  if (!g || !W) return;
+  if (c.width !== Math.round(W * k)) { c.width = Math.round(W * k); c.height = Math.round(H * k); }
+  const u = H / 92, top = 28 * u, h = 34 * u, length = distance * 1.12, x0 = 4, X = (m: number) => x0 + m / length * (W - 8);
+  const font = (px: number) => `800 ${Math.max(10, px * u)}px system-ui, sans-serif`;
+  g.setTransform(k, 0, 0, k, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const x1 = X(distance * shown);
+  g.fillStyle = INK; g.fillRect(x0 - 3, top - 3, x1 - x0 + 6, h + 9 * u);
+  g.fillStyle = '#ffc93a'; g.fillRect(x0, top, x1 - x0, h);
+  g.fillStyle = INK; g.textAlign = 'center'; g.font = font(14);
+  const major = tapeStep(length), flagged = previous > 0 ? X(previous) : -1e9;
+  for (let i = 1; i * major / 5 <= distance * shown; i++) {
+    const m = i * major / 5, x = X(m), big = i % 5 === 0;
+    g.fillRect(x - 1, top, 2, h * (big ? .46 : .24));
+    if (!big) continue;
+    const text = Math.round(m).toLocaleString(currentLanguage()), half = g.measureText(text).width / 2 + 3;
+    if (x - half > x0 && x + half < x1 && Math.abs(x - flagged) > half) g.fillText(text, x, top + h - 4 * u);
+  }
+  const flag = (m: number, color: string, label: string, up: boolean) => {
+    const x = X(m);
+    g.fillStyle = INK; g.fillRect(x - 3, top - 5 * u, 6, h + 14 * u);
+    g.fillStyle = color; g.fillRect(x - 1.5, top - 4 * u, 3, h + 11 * u);
+    g.font = font(14);
+    const text = tr(label), w = g.measureText(text).width + 14, tall = 20 * u, y = up ? top - 26 * u : top + h + 8 * u, cx = Math.min(W - w / 2 - 2, Math.max(w / 2 + 2, x));
+    g.fillStyle = INK; g.fillRect(cx - w / 2 - 2, y - 2, w + 4, tall + 4);
+    g.fillStyle = color; g.fillRect(cx - w / 2, y, w, tall);
+    g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(text, cx, y + tall / 2 + 1); g.textBaseline = 'alphabetic';
+  };
+  if (previous > 0 && shown * distance >= previous) flag(previous, '#2f66d0', 'Last best', false);
+  if (shown >= .999) flag(distance, '#e23b30', 'Now', true);
 }
 
 export interface EndingInfo {
@@ -90,35 +134,49 @@ export class ResultPanel {
     this.finish(card, ICON.play, onDone);
   }
 
-  /** 이미 지급한 골드를 출처별로 보여 준다. 정산이나 저장은 하지 않는다. */
+  /** 빨랫줄에 널린 결과표와 줄자. 이미 지급한 골드를 출처별로 보여 준다(정산이나 저장은 하지 않는다). */
   showBest(r: RunReport, onDone: () => void): void {
-    const card = this.begin('');
-    card.classList.add('record-card');
+    this.reset('');
+    this.root.classList.add('record', 'q-page');
+    this.root.insertAdjacentHTML('beforeend', '<svg class="record-rope" viewBox="0 0 1280 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 4Q640 44 1280 4"/><path d="M0 4Q640 44 1280 4"/></svg>');
+    const card = el('div', 'record-card q-cloth', this.root);
     const head = el('div', 'record-head', card);
-    const party = el('div', 'record-party', head);
-    for (const hero of r.heroes) el('span', 'portrait portrait-' + hero, party);
+    for (const hero of r.heroes) el('span', 'portrait portrait-' + hero, head);
     el('b', 'record-action', head, r.attack ?? 'Field run');
-    const hero = el('div', 'record-hero', card);
-    el('div', 'result-best', hero, 'New Best!');
-    el('div', 'result-title', hero, formatDistance(r.distance));
+    el('div', 'record-distance q-num', card, formatDistance(r.distance));
     const gain = Math.floor(r.distance) - Math.floor(r.previous);
-    if (r.previous > 0 && gain > 0) el('div', 'record-delta', hero, tr('+{0} farther', formatDistance(gain)));
-    if (r.regions.length) el('div', 'result-region', card, tr('Discovered  ·  {0}', r.regions.map(s => tr(s)).join(' / ')));
-    const rows = el('dl', 'result-rows', card);
-    const row = (label: string, icon: string, value: string) => {
-      const name = el('dt', '', rows);
-      name.append(skillEmblem(icon), tr(label));
-      el('dd', '', rows, value);
-    };
-    row('Defeated', 'sword_root', reportAmount(r.kills));
-    row('Gold earned', 'common_gold', '+' + reportAmount(r.loot));
-    row('Record bonus', 'house_tower', '+' + reportAmount(r.bestBonus));
-    if (r.regionBonus) row('Region bonus', 'common_bounty', '+' + reportAmount(r.regionBonus));
-    const total = el('div', 'record-total', card);
-    el('span', '', total, 'Total gold');
+    el('div', 'record-gain q-num', card, r.previous > 0 && gain > 0 ? tr('New best, {0} farther!', formatDistance(gain)) : 'New Best!');
+    if (r.regions.length) el('div', 'record-region', card, tr('Discovered  ·  {0}', r.regions.map(s => tr(s)).join(' / ')));
+    const tape = document.createElement('canvas');
+    tape.className = 'record-tape';
+    card.append(tape);
+    const bill = el('div', 'record-bill', card);
+    const box = (label: string, value: string) => { const b = el('div', '', bill); el('b', 'q-num', b, value); el('span', '', b, label); };
+    box('Defeated', reportAmount(r.kills));
+    box('Gold earned', '+' + reportAmount(r.loot));
+    box('Record bonus', '+' + reportAmount(r.bestBonus));
+    if (r.regionBonus) box('Region bonus', '+' + reportAmount(r.regionBonus));
+    const foot = el('div', 'record-foot', card);
+    const total = el('div', 'record-total', foot);
+    total.setAttribute('aria-label', tr('Total gold'));
     el('span', 'hud-coin', total);
-    el('strong', '', total, '+' + reportAmount(reportTotal(r)));
-    this.finish(card, ICON.play, onDone);
+    el('strong', 'q-num', total, '+' + reportAmount(reportTotal(r)));
+    const next = el('button', 'q-big record-next', foot, 'Back to bed') as HTMLButtonElement;
+    this.show(next, onDone);
+    this.unroll(tape, r.distance, r.previous);
+  }
+
+  /** 줄자가 이번 거리까지 풀린다. 다 풀리면 지난 기록과 이번 자리에 깃발이 선다. */
+  private unroll(tape: HTMLCanvasElement, distance: number, previous: number): void {
+    const start = performance.now(), still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const step = (now: number): void => {
+      if (!tape.isConnected || this.root.hidden) return;
+      const t = still ? 1 : Math.min(1, Math.max(0, now - start) / 1300);
+      drawTape(tape, distance, previous, 1 - (1 - t) ** 3);
+      if (t < 1) requestAnimationFrame(step);
+    };
+    step(start);
+    if (!still) requestAnimationFrame(step);
   }
 
   /** 지금 보이는 패널의 종류(닫혀 있으면 null). */
@@ -128,11 +186,7 @@ export class ResultPanel {
 
   /** 양피지 두루마리: 위아래 축(말린 끝) 사이에서 종이가 펼쳐진다. 돌려주는 것은 항목을 담는 종이. */
   private begin(variant: '' | 'ending'): HTMLElement {
-    this.hide();
-    this.root.textContent = '';
-    this.variant = variant;
-    this.root.setAttribute('aria-label', tr(variant ? 'The End' : 'New best'));
-    this.root.className = variant ? `result result-${variant}` : 'result';
+    this.reset(variant);
     const scroll = el('div', 'result-scroll', this.root);
     el('div', 'result-rod result-rod-top', scroll);
     const card = el('div', 'result-card', scroll);
@@ -140,13 +194,25 @@ export class ResultPanel {
     return card;
   }
 
+  private reset(variant: '' | 'ending'): void {
+    this.hide();
+    this.root.textContent = '';
+    this.variant = variant;
+    this.root.setAttribute('aria-label', tr(variant ? 'The End' : 'New best'));
+    this.root.className = variant ? `result result-${variant}` : 'result';
+  }
+
   private finish(card: HTMLElement, icon: string, onDone: () => void): void {
-    const next = el('button', 'result-next', card);
+    const next = el('button', 'result-next', card) as HTMLButtonElement;
     next.innerHTML = icon;
     next.prepend(tr('Continue'));
     next.setAttribute('aria-label', tr('Continue'));
-    (next as HTMLButtonElement).type = 'button';
     stagger(card);
+    this.show(next, onDone);
+  }
+
+  private show(next: HTMLButtonElement, onDone: () => void): void {
+    next.type = 'button';
     this.root.hidden = false;
     this.onDone = onDone;
     this.openedAt = performance.now();

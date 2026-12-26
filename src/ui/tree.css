@@ -1,199 +1,135 @@
-/* 스킬트리 화면 */
-.tree-root {
-  --bg: #12141b; --panel: #1b1e28; --line: #2c3040; --text: #e9ebf2; --dim: #8a90a4;
-  --gold: #ffd25a; --bad: #ff8a7a; --ok: #7de08b;
-  position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column;
-  background: var(--bg); color: var(--text);
-  font-family: 'Noto Sans KR', 'Malgun Gothic', system-ui, sans-serif;
-  user-select: none; -webkit-user-select: none;
+/* 스킬창: 흰 천 위에 영웅 색 네모 조각을 붙이고 줄로 이었다. 공통 부품은 quilt.css. */
+.b-sword { --b:#e23b30; } .b-archer { --b:#46a552; } .b-mage { --b:#7a55cf; } .b-priest { --b:#ffc93a; } .b-house { --b:#d98a45; }
+.tree-root { position:fixed; inset:0; z-index:100; display:flex; flex-direction:column; background:var(--ticking); }
+.tree-gold { margin-left:auto; display:flex; align-items:center; gap:7px; white-space:nowrap; }
+.tree-gold .hud-coin { width:32px; height:32px; }
+.tree-gold-num { font-size:25px; font-weight:900; }
+.q-page .tree-gear { min-width:44px; justify-content:center; padding:0 8px; }
+.tree-body { flex:1; min-height:0; display:flex; padding-right:max(14px,env(safe-area-inset-right)); }
+.tree-faces { flex:none; display:flex; flex-direction:column; gap:9px; padding:14px 14px 0 max(14px,env(safe-area-inset-left)); overflow-y:auto; scrollbar-width:none; }
+.q-page .tree-face { position:relative; flex:none; width:58px; height:58px; padding:0; border:3px solid var(--ink); border-radius:12px; background:var(--b,var(--cotton)); box-shadow:0 3px 0 var(--ink); }
+.tree-face > svg { display:block; width:100%; height:100%; padding:5px; }
+.tree-face .portrait { display:block; width:100%; height:100%; border-radius:8px; }
+.q-page .tree-face[aria-pressed=true] { outline:4px solid var(--ink); outline-offset:2px; box-shadow:0 0 0 2px #fff; }
+.tree-face .q-count { position:absolute; right:-9px; top:-7px; min-width:23px; height:23px; padding:0 4px; font-size:12px; }
+.tree-map { position:relative; flex:1; min-width:0; overflow:hidden; touch-action:none; cursor:grab; background:#fff; border-inline:3px solid var(--ink); }
+.tree-map.dragging { cursor:grabbing; }
+.tree-svg { position:absolute; inset:0; width:100%; height:100%; display:block; }
+.tree-zoom { position:absolute; left:12px; bottom:max(14px,env(safe-area-inset-bottom)); display:flex; gap:7px; }
+.q-page .tree-zoom .q-plain { width:42px; height:42px; padding:0; font-size:20px; }
+.tree-straps { pointer-events:none; }
+.pullthrough { stroke-dasharray:1; animation:tree-through .5s ease-out forwards; }
+@keyframes tree-through { from { stroke-dashoffset:1; } 70% { stroke-dashoffset:0; opacity:1; } to { stroke-dashoffset:0; opacity:0; } }
+
+.tree-hub { pointer-events:none; }
+.tree-hub > rect { fill:var(--cotton); stroke:var(--ink); stroke-width:6; }
+.tree-node { cursor:pointer; }
+.tree-node .lift { transition:transform .15s; }
+@media (hover:hover) { .tree-node:hover .lift { transform:translateY(-4px); } }
+.tree-node .ring { fill:none; }
+.tree-node.k-affordable .ring { fill:#3cc661; }
+.tree-node.sel .ring { fill:var(--q-sun); stroke:var(--ink); stroke-width:3; }
+.tree-node .cloth { fill:#c2cee3; stroke:var(--ink); stroke-width:4; }
+.tree-node .white { fill:#eef2fa; }
+.tree-node.bought .white { fill:#fff; }
+.tree-node .skill-symbol { overflow:visible; }
+.tree-node:not(.leveled) .bar, .tree-node:not(.leveled) .fill, .tree-node:not(.bought) .bar { display:none; }
+.tree-node .bar { fill:#c6d0e4; } .tree-node .fill { fill:var(--ink); }
+.tree-node.k-maxed .fill { fill:#2f9e48; }
+.tree-node .gem { stroke:var(--ink); stroke-width:3; }
+.tree-node.raid .cloth { stroke:#b8431f; stroke-width:5; }
+.tree-node.k-locked .cloth { fill:#f0f3f9; stroke:#cbd5e6; stroke-width:2.5; }
+.tree-node.k-locked.raid .cloth { stroke:#e0a993; }
+.tree-node.k-locked .white { display:none; }
+.tree-node.k-locked :is(.art,.gem) { opacity:.32; filter:grayscale(1); }
+.tree-node text { font-weight:800; pointer-events:none; }
+.tree-node .name { display:none; text-anchor:middle; fill:var(--ink); paint-order:stroke; stroke:#fff; stroke-width:5px; stroke-linejoin:round; }
+.tree-node.k-locked .name { fill:#66759a; }
+.near .tree-node .name { display:block; }
+.tree-node .up { display:none; }
+.tree-node.k-affordable .up { display:block; animation:tree-pin 1.5s ease-in-out infinite; }
+@keyframes tree-pin { 50% { transform:translateY(-3px); } }
+.near .tree-node.k-affordable.leveled .art, .near .tree-node.k-affordable .art { transform:translate(0,5px) scale(.84); }
+.tree-node .up circle, .tree-node .up rect { fill:#2fb350; stroke:var(--ink); stroke-width:3.5; }
+.tree-node .up path { fill:none; stroke:#fff; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
+.tree-node .far path { stroke-width:5; }
+.tree-node .up text { fill:#fff; font-size:14px; }
+.tree-node .close, .near .tree-node .far { display:none; }
+.near .tree-node .close { display:block; }
+
+/* 오른쪽 천 */
+.tree-panel { flex:0 0 clamp(270px,25vw,370px); margin:14px 0 max(18px,env(safe-area-inset-bottom)) 14px; }
+.tree-panel h3 { margin:10px 0 6px; font-size:15px; font-weight:800; }
+.q-page .tree-batch { display:flex; align-items:center; justify-content:center; gap:8px; margin:8px 0 2px; }
+.tree-batch .hud-coin { width:19px; height:19px; }
+.q-page .tree-buy { flex:none; margin-top:8px; touch-action:none; }
+.tree-tabs { display:flex; gap:8px; margin-bottom:14px; }
+.tree-tab { flex:1; }
+.q-page .tree-back { display:block; margin:0 0 8px; padding:0; border:0; background:none; color:#49546e; font-size:14px; font-weight:800; }
+.q-page .tree-back:hover { color:var(--ink); }
+.tree-chain { display:flex; align-items:center; justify-content:center; min-height:104px; margin-bottom:12px; padding:8px 6px; border:3px solid var(--ink); border-radius:9px; background:#dbe7f9; }
+.tree-chain > i { flex:0 0 16px; height:13px; border-block:3px solid var(--ink); background:var(--q-sun); }
+.tree-kin { display:grid; gap:5px; } .tree-kin.many { grid-template-columns:1fr 1fr; }
+.q-page .tree-bit { display:block; flex:none; width:46px; height:46px; padding:0; overflow:hidden; border:3px solid var(--ink); border-radius:9px; background:var(--cotton); }
+.q-page .tree-bit.me { width:84px; height:84px; border-radius:13px; cursor:default; }
+.tree-bit svg { display:block; width:100%; height:100%; }
+.q-page .tree-bit.locked { border-color:#8fa0bd; } .tree-bit.locked .skill-symbol { opacity:.45; filter:grayscale(1); }
+.tree-kin:has(> :nth-child(3)) .tree-bit { width:38px; height:38px; }
+.tree-pips { display:flex; align-items:center; gap:3px; margin:8px 0; }
+.tree-pips i { flex:1; height:9px; border-radius:5px; background:#d3dbea; } .tree-pips i.on { background:var(--q-red); }
+.tree-pips b { margin-left:7px; } .tree-pips b:first-child { margin-left:0; }
+.tree-effects { display:grid; gap:4px; margin:10px 0; }
+.tree-effects div { display:flex; justify-content:space-between; gap:8px; }
+.tree-effects b { white-space:nowrap; font-weight:900; }
+.tree-next { color:var(--q-green); }
+.tree-reason { display:block; margin:6px 0; color:#8b3b16; } .r-maxed { color:var(--q-green); }
+.tree-hint { margin-top:12px !important; color:#5a6582; font-size:14px; }
+.tree-offers { display:grid; gap:2px; margin-top:8px; }
+.q-page .tree-offer { display:grid; grid-template-columns:34px 1fr auto; gap:9px; align-items:center; width:100%; padding:5px 6px; border:0; border-radius:8px; background:none; text-align:left; font-weight:800; line-height:1.15; }
+.q-page .tree-offer:hover { background:#e4edfb; }
+.tree-offer .skill-symbol { width:34px; height:34px; }
+.tree-offer-name { overflow-wrap:anywhere; } .tree-offer small { display:block; margin-top:2px; color:#5a6582; font-size:12px; font-weight:700; }
+.tree-offer-price { display:flex; align-items:center; gap:4px; font-weight:900; } .tree-offer-price .hud-coin { width:18px; height:18px; }
+.tree-sheet { display:grid; gap:10px; margin-top:10px; } .tree-sheet h3 { margin:0; }
+.tree-card { padding:8px 10px; border-radius:10px; background:#e8f0fd; }
+.tree-card-head { display:flex; align-items:center; gap:8px; margin-bottom:4px; font-size:16px; font-weight:900; }
+.tree-card-face { width:30px; height:30px; flex:none; border:2px solid var(--ink); background-color:var(--b); }
+.tree-card-rate { margin-left:auto; display:flex; align-items:center; gap:3px; font-size:13px; } .tree-card-rate .hud-coin { width:18px; height:18px; }
+.tree-card-rows { display:grid; grid-template-columns:1fr auto; gap:2px 10px; margin:0; font-size:13.5px; }
+.tree-card-rows dt { color:#49546e; } .tree-card-rows dd { margin:0; text-align:right; font-weight:900; }
+.tree-art { display:grid; gap:5px; font-size:14px; line-height:1.18; } .tree-art h3 { margin-bottom:2px; }
+.tree-art > div { display:grid; grid-template-columns:54px 1fr auto; gap:7px; align-items:center; }
+.tree-art > div b { padding:3px 0; border-radius:6px; background:#dfe6f3; text-align:center; font-size:12px; }
+.tree-art .learned b { background:var(--q-green); color:#fff; } .tree-art .learned strong { color:var(--q-green); }
+.tree-blessing { display:flex; align-items:center; justify-content:center; gap:24px; height:54px; margin:8px 0; border-radius:10px; background:#17162c; color:#fff8da; }
+.tree-blessing-orb { display:grid; place-items:center; width:var(--size); height:var(--size); font-size:var(--size); line-height:1; color:#fff; border:2px solid var(--aura); border-radius:50%; box-shadow:0 0 10px var(--aura),inset 0 0 9px var(--aura); text-shadow:0 0 4px var(--aura); }
+
+/* 톱니바퀴와 확인 창 */
+.tree-options { position:absolute; z-index:5; top:74px; right:max(12px,env(safe-area-inset-right)); width:min(410px,94vw); max-height:calc(100dvh - 90px); overflow-y:auto; padding:16px; display:grid; gap:8px; }
+.tree-options::after { display:none; }
+.tree-options label { display:grid; grid-template-columns:8em 1fr 3em; align-items:center; gap:6px; }
+.tree-options label span { overflow-wrap:anywhere; } .tree-options label b { text-align:right; }
+.tree-options input { width:100%; min-width:0; height:28px; margin:0; accent-color:var(--q-red); touch-action:none; }
+.tree-option-row { display:flex; gap:10px; margin-top:6px; } .tree-option-row > * { flex:1; min-height:42px; }
+.q-page :is(.tree-reset,.tree-confirm-yes) { color:#a32118; }
+.tree-confirm { position:absolute; inset:0; z-index:6; display:grid; place-items:center; background:#10204a8c; }
+.tree-confirm-card { max-width:min(430px,92vw); padding:22px; text-align:center; } .tree-confirm-card p { margin:0 0 12px; font-size:18px; font-weight:800; }
+
+@media (max-width:900px),(max-height:560px) {
+  .tree-options { top:58px; }
+  .tree-gold-num { font-size:19px; } .tree-gold .hud-coin { width:24px; height:24px; }
+  .q-page .tree-gear { min-width:38px; }
+  .tree-faces { gap:7px; padding:9px 9px 0 max(9px,env(safe-area-inset-left)); }
+  .q-page .tree-face { width:44px; height:44px; }
+  .tree-panel { flex-basis:252px; margin:8px 0 10px 8px; }
+  .tree-body { padding-right:max(8px,env(safe-area-inset-right)); }
+  .tree-chain { min-height:0; padding:5px; margin-bottom:8px; }
+  .q-page .tree-bit.me { width:58px; height:58px; } .q-page .tree-bit { width:36px; height:36px; }
 }
-.tree-root[hidden] { display: none; }
-.tree-top {
-  flex: 0 0 52px; display: flex; align-items: center; gap: 16px; padding: 0 12px 0 16px;
-  background: var(--panel); border-bottom: 1px solid var(--line);
+@media (max-width:640px) {
+  .tree-body { flex-direction:column; padding:0; }
+  .tree-faces { flex-direction:row; justify-content:space-between; gap:4px; padding:10px 14px 9px 10px; overflow:visible; border-bottom:3px solid var(--ink); }
+  .tree-map { border:0; border-bottom:3px solid var(--ink); }
+  .tree-panel { flex:0 0 clamp(190px,42dvh,380px); margin:8px 8px max(10px,env(safe-area-inset-bottom)); }
+  .q-top .tree-to-yard { order:0; }
 }
-.tree-gold { flex: 1; text-align: right; font-size: 16px; }
-.tree-gold-num { color: var(--gold); font-size: 20px; }
-.tree-btn {
-  min-height: 44px; min-width: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid #4a5068;
-  background: #2a2f40; color: var(--text); font: inherit; font-size: 15px; cursor: pointer;
-  touch-action: manipulation;
-}
-.tree-btn:hover:not(:disabled) { background: #363c52; }
-.tree-btn:disabled { opacity: 0.55; cursor: default; }
-.tree-body { flex: 1; display: flex; min-height: 0; }
-.tree-map { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; cursor: grab; }
-.tree-map.dragging { cursor: grabbing; }
-.tree-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.tree-icon { padding: 0; line-height: 0; }
-.tree-icon[hidden] { display: none; }
-.tree-icon svg { width: 22px; height: 22px; fill: currentColor; }
-.tree-to-yard { background: #2f4a36; border-color: var(--ok); }
-.tree-buy { display: flex; align-items: center; justify-content: center; gap: 8px; }
-.tree-gold { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.tree-zoom { display: flex; gap: 6px; margin-left: 8px; }
-.tree-zoom-btn { padding: 0 10px; font-size: 18px; }
-
-.tree-panel {
-  flex: 0 0 300px; display: flex; flex-direction: column; background: var(--panel);
-  border-left: 1px solid var(--line); min-height: 0;
-}
-.tree-panel-scroll { flex: 1; overflow-y: auto; padding: 14px 16px 8px; min-height: 0; }
-.tree-hint { color: var(--dim); font-size: 14px; line-height: 1.6; margin: 0; }
-.tree-name { font-size: 19px; margin: 0 0 6px; }
-.tree-art { display:grid; gap:5px; margin:0 0 10px; font-size:14px; line-height:1.18; }
-.tree-art > b { color:var(--dim); font-size:12px; letter-spacing:.04em; text-transform:uppercase; }
-.tree-art > div { display:grid; grid-template-columns:54px 1fr auto; gap:7px; align-items:center; font-weight:700; }
-.tree-art > div b { text-align:center; font-size:12px; padding:3px 0; border-radius:6px; background:#96642824; }
-.tree-art .learned b { background:#23694d; color:#fffbe5; }
-.tree-art .learned strong { color:#23694d; }
-.tree-rows { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 8px; font-size: 14px; }
-.tree-rows dt { color: var(--dim); }
-.tree-rows dd { margin: 0; text-align: right; font-weight: 600; }
-.tree-effects { margin: 0 0 8px; padding: 8px 10px; list-style: none; background: #232736; border-radius: 6px; font-size: 14px; line-height: 1.6; }
-.r-locked { color: var(--dim); }
-.r-too-expensive { color: var(--bad); }
-.r-maxed { color: var(--ok); }
-.tree-buy {
-  flex: 0 0 auto; margin: 8px 16px 14px; min-height: 48px; font-size: 16px; font-weight: 700;
-  background: #8a6a12; border-color: var(--gold); color: #fff6d6;
-}
-.tree-buy:hover:not(:disabled) { background: #a37c14; }
-.tree-buy:disabled { background: #2a2f40; border-color: #4a5068; color: var(--dim); opacity: 1; }
-
-/* 노드. 가지 색은 --b */
-.tree-svg text { text-anchor: middle; font-family: inherit; pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: 7px; stroke-linejoin: round; }
-.b-sword { --b: #ef6b5f; } .b-archer { --b: #6fd27a; } .b-mage { --b: #6e8fff; } .b-priest { --b: #f3e08c; }
-.b-combo { --b: #c984ff; } .b-common { --b: #7fc6d8; } .b-lazy { --b: #ff9fc9; } .b-house { --b: #e0a15a; } .b-item { --b: #8fd0a0; }
-
-.tree-edge { stroke: var(--b); stroke-opacity: 0.22; stroke-width: 3; stroke-dasharray: 3 7; }
-.tree-edge.on { stroke-opacity: 0.9; stroke-width: 4; stroke-dasharray: none; }
-
-.tree-node { cursor: pointer; }
-.tree-node .halo { fill: none; stroke: none; }
-.tree-node .body { fill: #1d2130; stroke: var(--b); stroke-width: 3; }
-.tree-node .lvl { fill: var(--text); font-size: 14px; font-weight: 700; stroke-width: 3px; }
-.tree-node .name { fill: var(--text); font-size: 14px; font-weight: 600; }
-.tree-node .price { font-size: 13px; font-weight: 700; }
-.tree-node.big .lvl { font-size: 15px; }
-.tree-node.big .body { stroke-width: 4; }
-.tree-node.raid .body { stroke: #e0703a; }
-
-.k-locked .body { fill: #14161d; stroke: var(--b); stroke-opacity: 0.3; stroke-dasharray: 4 4; }
-.k-locked .lvl, .k-locked .name { fill: #5d6378; }
-
-.k-too-expensive .price { fill: var(--bad); }
-
-.k-affordable .body { fill: color-mix(in srgb, var(--b) 28%, #1d2130); }
-.k-affordable .price { fill: var(--gold); }
-.k-affordable .halo { stroke: var(--gold); stroke-width: 3; animation: tree-pulse 1.4s ease-in-out infinite; }
-
-.k-maxed .body { fill: var(--b); }
-.k-maxed .lvl { fill: #14161d; stroke: none; font-weight: 800; }
-
-.tree-node.bought:not(.k-maxed) .body { fill: color-mix(in srgb, var(--b) 45%, #1d2130); }
-.tree-node.sel .halo { stroke: #fff; stroke-width: 3; animation: none; }
-
-.tree-to-yard:hover:not(:disabled) { background: #3a5c43; }
-.tree-reset { font-size: 13px; color: var(--dim); background: transparent; border-color: var(--line); }
-.tree-reset:hover:not(:disabled) { color: var(--bad); background: #2a1f24; }
-.tree-confirm {
-  position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center;
-  background: rgba(6, 8, 12, 0.66);
-}
-.tree-confirm[hidden] { display: none; }
-.tree-confirm-card {
-  max-width: min(420px, 90vw); padding: 18px 22px; border-radius: 12px; background: var(--panel);
-  border: 1px solid var(--bad); text-align: center;
-}
-.tree-confirm-text { margin: 0 0 6px; font-size: 17px; font-weight: 700; }
-.tree-confirm-row { display: flex; gap: 10px; justify-content: center; }
-.tree-confirm-yes { background: #5a2424; border-color: var(--bad); font-weight: 700; }
-.tree-confirm-yes:hover:not(:disabled) { background: #6e2c2c; }
-
-@keyframes tree-pulse { 0%, 100% { stroke-opacity: 0.25; } 50% { stroke-opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .k-affordable .halo { animation: none; stroke-opacity: 0.8; } }
-
-@media (max-height: 500px), (max-width: 900px) {
-  .tree-top { flex-basis: 48px; }
-  .tree-panel { flex-basis: 250px; }
-  .tree-name { font-size: 17px; }
-  .tree-rows, .tree-effects { font-size: 13px; }
-  .tree-panel-scroll { padding: 10px 12px 4px; }
-  .tree-buy { margin: 6px 12px 10px; }
-}
-
-/* 한가운데 집, 직업 얼굴, 새로 나타나는 칸 */
-.tree-hub { pointer-events: none; fill: #cdb892; }
-.tree-hub circle { fill: #262b3a; stroke: #cdb892; stroke-width: 3; }
-.tree-node .face { pointer-events: none; }
-.tree-node .face > div { width: 100%; height: 100%; }
-.tree-node.k-too-expensive:not(.bought):not(.b-combo) .face { filter: grayscale(0.8) brightness(0.7); }
-.tree-node .pop { animation: tree-pop 0.45s cubic-bezier(0.3, 1.8, 0.5, 1) both; }
-.tree-faces { position: absolute; left: 12px; top: 12px; display: flex; gap: 10px; cursor: default; }
-.tree-face {
-  position: relative; width: 52px; height: 52px; padding: 0; border: 3px solid var(--b); background-color: #262b3a; cursor: pointer;
-  touch-action: manipulation; transition: transform 0.12s;
-}
-.tree-face[hidden] { display: none; }
-.tree-face:hover { transform: scale(1.1); }
-.tree-face.off { filter: grayscale(0.8) brightness(0.75); }
-.tree-face.can::after {
-  content: ''; position: absolute; right: -4px; top: -4px; width: 13px; height: 13px; border-radius: 50%;
-  background: var(--gold); border: 2px solid var(--bg);
-}
-@keyframes tree-pop { from { transform: scale(0); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .tree-node .pop { animation: none; } }
-.tree-node .face ~ .lvl { fill: #fff; stroke: var(--bg); stroke-width: 4px; }
-.tree-face.portrait-combo { color: var(--b); font-size: 24px; line-height: 1; }
-.tree-face.portrait-item:not([hidden]) { display: grid; place-items: center; padding: 4px; }
-.tree-face.portrait-item svg { width: 100%; height: 100%; }
-
-.tree-volume { display: none; white-space: nowrap; }
-.tree-top:has(.tree-options:not([hidden])) + .tree-volume {
-  display: flex; align-items: center; justify-content: center; gap: 10px;
-  font-weight: 850; font-size: 15px; padding: 6px; border-bottom: 3px solid var(--ink);
-  background: #fff2cc;
-}
-.tree-volume-bar { width: min(40vw, 260px); height: 28px; margin: 0; touch-action: none; accent-color: #e8452f; }
-.tree-volume b { width: 3em; text-align: right; }
-@media (max-width: 360px) {
-  .tree-top:has(.tree-options:not([hidden])) + .tree-volume { font-size: 13px; gap: 6px; }
-  .tree-volume-bar { width: 37vw; }
-}
-
-.tree-blessing {
-  display: flex; align-items: center; justify-content: center; gap: 24px; height: 54px;
-  background: #17162c; color: #fff8da; border-radius: 10px; margin-bottom: 10px;
-}
-.tree-blessing-orb {
-  display: grid; place-items: center; width: var(--size); height: var(--size);
-  font-size: var(--size); line-height: 1; color: white; border: 2px solid var(--aura);
-  border-radius: 50%; box-shadow: 0 0 10px var(--aura), inset 0 0 9px var(--aura);
-  text-shadow: 0 0 4px var(--aura);
-}
-
-/* 잠긴 기술도 문양과 이름은 보이고, 자물쇠로 구매 가능 여부를 구분한다. */
-.tree-node .tree-lock { display:none; pointer-events:none; }
-body .tree-svg .tree-node.k-locked .skill-symbol { display:block; opacity:.83; }
-body .tree-svg .tree-node.k-locked .body { fill:color-mix(in srgb,var(--b) 22%,#f9ecd0); stroke:color-mix(in srgb,var(--b) 38%,#574337); stroke-dasharray:none; stroke-opacity:1; stroke-width:3; }
-body .tree-svg .tree-node.k-locked .name { fill:#635140; }
-body .tree-svg .tree-node.k-locked .drop { opacity:.35; }
-.tree-node.k-locked .tree-lock { display:block; fill:#fff2c7; }
-.tree-lock circle { fill:#504237; stroke:#ffefca; stroke-width:2; }
-
-.tree-compass { pointer-events:none; fill:none; stroke:#a3672b; stroke-width:1.6; opacity:.46; }
-.tree-compass circle:first-child { stroke-width:3; }
-.tree-compass circle:nth-child(2) { stroke-dasharray:2 6; }
-.tree-compass circle:last-of-type { stroke-width:2.5; }
-.tree-compass path { fill:#bb711a; stroke:#89511c; }
-body .tree-svg .tree-edge polyline { fill:none; stroke-linecap:round; stroke-linejoin:round; }
-body .tree-svg .tree-edge.locked:not(.chosen) .case { stroke:#846a4a; stroke-width:5; stroke-dasharray:2 9; }
-body .tree-svg .tree-edge.chosen .case { stroke:var(--ink); stroke-width:11; stroke-dasharray:none; }
-body .tree-svg .tree-edge.chosen .core { stroke:var(--foil); stroke-width:5; stroke-dasharray:none; }
-body .tree-svg .tree-node.route .halo { stroke:var(--foil); stroke-width:8; animation:none; }
-body .tree-svg .tree-node.route .body { stroke:var(--ink); stroke-width:4; }
-body .tree-svg .tree-node.sel .halo { stroke:#fff6b4; stroke-width:10; }
-body .tree-panel .r-locked { display:block; color:#745026; margin:10px 0 6px; }
-body .tree-panel .tree-prereq { width:100%; margin:6px 0; }
-body .tree-svg .tree-node[data-id="sword_root"]:not(.bought) .body { fill:#ffd3a0; }

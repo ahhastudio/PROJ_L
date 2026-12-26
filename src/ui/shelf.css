@@ -1,0 +1,64 @@
+/* 유물 선반: 물방울무늬 벽에 등급별 선반이 걸려 있다. */
+.shelf-legendary { --t:#ffc93a; --board:#ffdc6b,#e5a51c; } .shelf-epic { --t:#cf9cff; --board:#d9b0ff,#9a62d8; }
+.shelf-rare { --t:#74c6ff; --board:#8fd2ff,#2f8fdc; } .shelf-common { --t:#dfe6f3; --board:#e6a862,#bd7a38; }
+.shelf-page { position:fixed; inset:0; width:100vw; height:100dvh; max-width:none; max-height:none; margin:0; padding:0; border:0; overflow:hidden; background:var(--ticking); pointer-events:auto; }
+.shelf-page[open] { display:flex; flex-direction:column; }
+.shelf-body { flex:1; min-height:0; display:flex; gap:14px; padding-right:max(14px,env(safe-area-inset-right)); }
+.shelf-wall { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; padding:12px 22px max(12px,env(safe-area-inset-bottom)) max(22px,env(safe-area-inset-left)); border-right:3px solid var(--ink); background:radial-gradient(circle at 25px 25px,#ffffff9c 0 3px,transparent 3.6px) 0 0 / 50px 50px,#b7d3f3; }
+.shelf-chips { display:flex; flex-wrap:wrap; gap:8px; }
+.q-page .shelf-next { margin-left:auto; background:var(--q-sun); }
+.shelf-rows { flex:1; min-height:0; container-type:size; display:grid; grid-template-columns:1fr 1fr; gap:0 28px; align-content:space-evenly; }
+.shelf { position:relative; grid-column:1 / -1; display:flex; align-items:flex-end; justify-content:space-between; padding:10px 10px 13px; }
+.shelf.half { grid-column:auto; }
+.shelf::after { content:''; position:absolute; left:0; right:0; bottom:0; height:17px; border:3px solid var(--ink); border-radius:5px; background:linear-gradient(var(--board)); box-shadow:0 6px 0 #1d142030; }
+.shelf-cap { position:absolute; left:14px; bottom:-10px; z-index:2; padding:2px 9px; border:2.5px solid var(--ink); border-radius:5px; background:var(--t); font-size:13px; line-height:1.2; font-weight:800; }
+.q-page .thing { position:relative; z-index:1; flex:none; width:min(8.4cqw,(100cqh - 168px) / 4,120px); aspect-ratio:1; padding:0; border:0; background:none; transform-origin:50% 100%; transition:transform .15s,opacity .15s; }
+.shelf-icon { display:block; width:100%; height:100%; object-fit:contain; pointer-events:none; filter:drop-shadow(0 3px 0 #1d142045); }
+.shelf-icon-missing { background:var(--t); border-radius:50%; }
+.thing:not(.owned) .shelf-icon { filter:brightness(0) invert(.36) sepia(.4) hue-rotate(180deg); opacity:.26; }
+@media (hover:hover) { .thing:hover { transform:translateY(-6px) rotate(-3deg); } }
+.q-page .thing.picked { transform:translateY(-7px) scale(1.12); }
+.thing.picked::before { content:''; position:absolute; inset:2px; z-index:-1; border-radius:50%; background:#fff; box-shadow:0 0 0 3px var(--ink); }
+.thing.picked:not(.owned) .shelf-icon { opacity:.6; }
+/* 고른 유물은 흰 동그라미가 초점 표시를 대신한다 */
+.q-page.shelf-page .thing.picked:focus-visible { outline:none; box-shadow:none; }
+.thing.dim { opacity:.2; }
+.thing-new { position:absolute; right:-2px; top:-4px; padding:3px 5px; border:2px solid var(--ink); border-radius:6px; background:var(--q-red); color:#fff; font-size:11px; line-height:1; font-weight:900; }
+.shelf-side { flex:0 0 clamp(250px,25vw,360px); margin:14px 0 max(16px,env(safe-area-inset-bottom)); }
+.shelf-stand { display:grid; place-items:center; height:clamp(80px,22vh,190px); margin-bottom:12px; border:3px solid var(--ink); border-radius:9px; background:var(--t); }
+.shelf-stand .shelf-icon { height:88%; min-height:0; }
+.shelf-stand { grid-template-rows:100%; }
+.shelf-stand:not(.owned) .shelf-icon { filter:brightness(0); opacity:.35; }
+.shelf-tier { display:inline-block; margin:8px 0 10px; padding:3px 9px; border:2.5px solid var(--ink); border-radius:6px; background:var(--t); font-size:13px; line-height:1.15; font-weight:800; }
+.q-side .shelf-desc { font-weight:800; font-size:17px; }
+.shelf-active { display:block; margin:7px 0; color:var(--q-green); font-size:13px; font-weight:800; }
+.q-side .shelf-lore { font:italic 15px/1.45 Georgia,serif; margin-top:9px; }
+.q-side .shelf-hint { margin-top:9px; color:#49546e; }
+.q-page .shelf-show { flex:none; margin:8px 0 6px; }
+.shelf-sum { flex:none; display:grid; grid-template-columns:1fr auto; margin:6px 0 0; padding:10px 4px 0; border-top:2px dashed var(--q-stitch); line-height:1.4; }
+.shelf-sum-title { grid-column:1 / -1; font-size:16px; font-weight:800; }
+.shelf-sum dt { font-weight:600; } .shelf-sum dt.shelf-sum-title { font-weight:800; }
+.shelf-sum dd { margin:0; text-align:right; font-weight:900; }
+@media (max-height:560px) {
+  .shelf-wall { padding-top:7px; }
+  .q-page .shelf-chips .q-plain { padding:3px 9px; font-size:12px; }
+  .shelf { padding-block:4px 9px; } .shelf::after { height:12px; border-width:2px; }
+  .shelf-cap { bottom:-7px; font-size:9px; padding:0 6px; border-width:2px; }
+  .q-page .thing { width:min(8.4cqw,(100cqh - 88px) / 4); }
+  .thing-new { font-size:8px; padding:2px 3px; border-width:1.5px; }
+  .shelf-side { margin:8px 0; }
+  .shelf-stand { float:right; width:72px; height:72px; margin:0 0 4px 8px; }
+  .shelf-sum { font-size:12px; padding-top:5px; } .shelf-sum-title { display:none; }
+}
+@media (max-width:700px) {
+  .shelf-body { flex-direction:column; gap:0; padding:0; }
+  .shelf-wall { padding:9px 12px 0; border:0; border-bottom:3px solid var(--ink); }
+  .q-page .shelf-chips .q-plain { padding:4px 8px; font-size:12px; }
+  .shelf-rows { display:block; container-type:inline-size; overflow-y:auto; touch-action:pan-y; overscroll-behavior:contain; scrollbar-width:none; padding-top:8px; }
+  .shelf { margin-bottom:20px; }
+  .q-page .thing { width:min(17cqw,84px); }
+  .shelf-side { flex:0 0 41%; margin:8px 8px max(10px,env(safe-area-inset-bottom)); }
+  .shelf-stand { float:right; width:88px; height:88px; margin:0 0 6px 10px; }
+  .shelf-sum { grid-template-columns:1fr auto 1fr auto; gap:0 10px; font-size:12px; padding-top:5px; }
+  .shelf-sum-title { display:none; }
+}

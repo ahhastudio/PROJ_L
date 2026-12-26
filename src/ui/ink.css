@@ -21,10 +21,9 @@ body .hud-burst-gold { -webkit-text-stroke-width: 11px; color: #ffcf3f; rotate: 
 body .hud-alert { -webkit-text-stroke-width: min(1.1vw, 12px); color: #ff4a34; }
 
 /* ── 종이 조각 ── */
-body .hud-gold, body .hud-fast, body .hud-toast, body .place-head, body .hud-top.raid .hud-bar-text {
+body .hud-fast, body .hud-toast, body .place-head, body .hud-top.raid .hud-bar-text {
   background: var(--sheet); color: var(--ink); border: 3px solid var(--ink); border-radius: var(--wob); box-shadow: var(--drop);
 }
-body .hud-gold { padding: 3px 12px 3px 6px; font-size: 19px; font-weight: 900; }
 body .hud-fast { rotate: -1.5deg; }
 body .hud-toast { rotate: -1deg; font-weight: 900; }
 body .hud-top.raid .hud-bar-text { -webkit-text-stroke: 0; background: var(--hatch), #e8452f; color: #fff6e0; padding: 4px 14px; }
@@ -40,15 +39,11 @@ body .hud-bar-home svg, body .hud-bar-end svg { stroke: var(--ink); stroke-width
 body .hud-bar-text { margin-top: 10px; }
 
 /* ── 스킬 단추 ── */
-body .hud-tree, body .touch-btn {
+body .touch-btn {
   background: var(--sheet); border: 3px solid var(--ink); box-shadow: var(--drop); color: var(--ink);
   border-radius: 52% 48% 50% 50% / 48% 53% 47% 52%;
 }
-body .hud-tree svg { fill: var(--ink); }
-body .hud-tree-key { background: var(--ink); color: var(--paper); }
-body .hud-tree.glow { border-color: var(--ink); }
-body .hud-tree.glow svg { fill: var(--ink); }
-body .hud-tree.glow, body .touch-tree.glow { background: var(--grain), #ffcf3f; animation-name: ink-glow; }
+body .touch-tree.glow { background: var(--grain), #ffcf3f; animation-name: ink-glow; }
 @keyframes ink-glow { from { transform: scale(1); box-shadow: var(--drop); } to { transform: scale(1.12) rotate(5deg); box-shadow: 0 0 0 4px #fff3b0, 5px 6px 0 4px rgba(29, 20, 32, 0.85); } }
 body .touch-fire { background: var(--hatch), #ff6a3c; color: #fff6e0; }
 body .touch-fire.charging { background: var(--hatch), #ffb02e; }
@@ -127,56 +122,12 @@ body .result-rows { border-color: var(--ink); border-top-width: 2px; border-bott
 body .result-rows dd { font-weight: 900; }
 body .result-next { border: 3px solid var(--ink); border-radius: var(--wob); background: var(--grain), #ffcf3f; box-shadow: var(--drop); }
 
-/* ── 스킬트리 ── */
-body .tree-root { --bg: #efdfb8; --panel: #f5e8ca; --line: var(--ink); --text: var(--ink); --dim: #6d5a45; --gold: #9c5400; --bad: #b3261e; --ok: #23702f;
-  background: var(--grain), radial-gradient(ellipse at center, #f5e8ca 35%, #dcc592 100%); }
-body .tree-root::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: var(--hatch); mask: radial-gradient(ellipse at center, transparent 62%, #000 120%); -webkit-mask: radial-gradient(ellipse at center, transparent 62%, #000 120%); }
-body .tree-top { background: var(--sheet); border-bottom: 4px solid var(--ink); position: relative; z-index: 1; flex-basis: 60px; }
-body .tree-panel { background: var(--sheet); border-left: 4px solid var(--ink); }
-body .tree-gold-num { font-size: 23px; font-weight: 900; color: var(--ink); }
-body .tree-btn { background: var(--sheet); color: var(--ink); border: 3px solid var(--ink); border-radius: var(--wob); box-shadow: 2px 3px 0 var(--ink); font-weight: 900; }
-body .tree-btn:hover:not(:disabled) { background: var(--grain), #ffe9a8; }
-body .tree-btn:active:not(:disabled) { transform: translate(2px, 3px); box-shadow: none; }
-body .tree-to-yard { background: var(--grain), #8fd07a; }
-body .tree-to-yard:hover:not(:disabled) { background: var(--grain), #a9e394; }
-body .tree-name { font-size: 22px; font-weight: 900; }
-body .tree-effects { background: var(--hatch), var(--paper-dark); border: 3px solid var(--ink); border-radius: var(--wob); font-weight: 700; }
-body .tree-buy { background: var(--grain), linear-gradient(#ffdc5e 0 50%, #ffbe2e 50%); color: var(--ink); font-size: 19px; }
-body .tree-buy:hover:not(:disabled) { background: var(--grain), #ffe88a; }
-body .tree-buy:disabled { background: var(--hatch), #b7a98b; border-color: var(--ink); color: #5c4c3c; }
-body .tree-reset { background: var(--sheet); color: var(--bad); }
-body .tree-confirm { background: rgba(29, 20, 32, 0.6); }
-body .tree-confirm-card { background: var(--sheet); border: 4px solid var(--ink); border-radius: var(--wob); box-shadow: 6px 8px 0 var(--ink); }
-body .tree-confirm-yes { background: var(--hatch), #e8452f; color: #fff6e0; }
-body .tree-confirm-yes:hover:not(:disabled) { background: #ff5f48; }
-
 body .b-sword { --b: #ee5a48; } body .b-archer { --b: #62c24a; } body .b-mage { --b: #5d84f2; } body .b-priest { --b: #ffc93c; }
 body .b-combo { --b: #b06be8; } body .b-common { --b: #46b4cf; } body .b-lazy { --b: #f580ae; } body .b-house { --b: #d98a3c; }
-body .tree-edge { stroke-opacity: 1; stroke-dasharray: none; }
-body .tree-edge line { stroke-linecap: round; }
-body .tree-edge .case { stroke: var(--ink); stroke-width: 6; stroke-dasharray: 2 11; }
-body .tree-edge .core { stroke: none; }
-body .tree-edge.on .case { stroke-width: 11; stroke-dasharray: none; }
-body .tree-edge.on .core { stroke: var(--b); stroke-width: 5; }
-body .tree-node .body, body .tree-node.big .body { stroke: var(--ink); stroke-width: 4.5; fill: #fbf3df; }
-body .tree-node .drop { fill: var(--ink); opacity: 0.85; }
-body .tree-node .shade { fill: url(#ink-hatch); pointer-events: none; }
 body .k-too-expensive .body { fill: #d8c9a4; }
 body .k-affordable .body { fill: color-mix(in srgb, var(--b) 45%, #fff6dc); }
-body .tree-node.bought:not(.k-maxed) .body { fill: color-mix(in srgb, var(--b) 72%, #fff6dc); }
 body .k-maxed .body { fill: var(--b); }
-body .tree-svg .tree-node .lvl { fill: var(--ink); font-weight: 900; stroke: none; }
-body .tree-svg .tree-node .face ~ .lvl, body .tree-svg .k-maxed .lvl { fill: #fff6e0; stroke: var(--ink); stroke-width: 5px; }
-body .tree-svg .tree-node .name { font-weight: 700; fill: var(--ink); }
-body .tree-svg .tree-node .price { font-weight: 900; font-size: 14px; }
 body .k-affordable .halo { stroke: #ff9a1f; stroke-width: 5; }
-body .tree-node.sel .halo { stroke: #fff; stroke-width: 6; paint-order: stroke; }
-body .tree-hub { fill: var(--ink); }
-body .tree-hub .disc { fill: #ffcf3f; stroke: var(--ink); stroke-width: 5; }
-body .tree-face { border: 4px solid var(--ink); border-radius: var(--wob); background-color: var(--paper); box-shadow: 2px 3px 0 var(--ink); }
-body .tree-face.can::after { background: #ff5a3a; border: 3px solid var(--ink); }
-body .tree-face.portrait-combo { background-color: #d9b6f5; color: var(--ink); }
-@media (max-height: 500px), (max-width: 900px) { body .tree-top { flex-basis: 52px; } }
 
 body .hud-charge { position: relative; }
 body .hud-charge-track { height: 18px; background-color: #7d5847; }
@@ -187,111 +138,10 @@ body .hud-power { height: 26px; }
   -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill;
 }
 @media (prefers-reduced-motion: reduce) {
-  body .hud-tree.glow, body .touch-tree.glow { animation: none; }
+  body .touch-tree.glow { animation: none; }
 }
 
-/* 스킬 지도와 구매 목록 */
-.tree-title { margin: 0; font-size: 26px; letter-spacing: -1px; font-weight: 1000; transform: rotate(-3deg); }
-body .tree-faces {
-  position: relative; top: auto; left: auto; justify-content: center; gap: 14px;
-  padding: 8px 0 10px; background: var(--hatch), #d6bf93; border-bottom: 3px solid var(--ink);
-}
-body .tree-face { width: 46px; height: 46px; border-width: 3px; }
-body .tree-face[aria-pressed=true] { box-shadow: 0 0 0 3px #ffcf3f,0 0 0 5px var(--ink); transform: rotate(-5deg); }
-body .tree-map { background: radial-gradient(#67442f22 1.2px,transparent 1.4px) 50% 50% / 16px 16px; }
-body .tree-svg .tree-node .name { letter-spacing: .03em; }
-body .tree-svg .tree-node:not(.big) .lvl { font-size: 12px; }
-body .tree-node.sel .halo { stroke: #fff; filter: drop-shadow(0 0 3px var(--ink)); }
-body .tree-node .skill-symbol { pointer-events: none; fill: var(--ink); }
-body .tree-node:hover .body { stroke-width: 6; }
-/* 습격 전용 노드: 테두리만 습격 색 */
-body .tree-node.raid .body { stroke: #b8431f; }
-body .tree-panel { flex-basis: clamp(285px,26vw,400px); }
-body .tree-panel-scroll { touch-action: pan-y; padding: 20px; scrollbar-color: #997d57 transparent; }
-body .tree-name { line-height: 1.1; margin-bottom: 14px; }
-.tree-upgrades { display: grid; gap: 10px; padding-bottom: 14px; }
-.tree-option {
-  display: flex; gap: 10px; align-items: center; cursor: pointer; text-align: left;
-  background: #fff6dd; color: var(--ink); border-radius: var(--wob); padding: 8px;
-  border: 2px solid var(--ink); box-shadow: 2px 3px 0 var(--ink); font: inherit; font-size: 15px; font-weight: 850;
-}
-.tree-option:hover, .tree-option:focus-visible { background: #ffe89d; transform: translateY(-1px); }
-.tree-option-icon, .tree-badge .skill-symbol {
-  flex: none; background: var(--b); display: grid; place-items: center;
-  border: 2px solid var(--ink); border-radius: 50%; width: 34px; height: 34px;
-}
-.tree-option-icon svg, .tree-badge .skill-symbol { width: 22px; height: 22px; fill: var(--ink); }
-.tree-option-label small { display: block; color: #705135; font-size: 12px; }
-.tree-option-price { margin-left: auto; display: flex; align-items: center; gap: 3px; font-size: 14px; }
-.tree-option-price .hud-coin { width: 17px; height: 17px; }
-.tree-back { font: inherit; color: var(--dim); font-size: 15px; font-weight: 800; cursor: pointer; padding: 0 0 10px; background: transparent; border: 0; }
-.tree-back:hover { color: var(--ink); }
-.tree-badge { display: flex; align-items: center; margin: 6px 0 12px; }
-.tree-badge b { margin-left: 10px; font-size: 12px; letter-spacing: .06em; font-weight: 900; }
-.tree-badge .skill-symbol { padding: 6px; }
-.tree-badge .portrait { width: 38px; height: 38px; margin-right: -6px; border: 2px solid var(--ink); background-color: #ffdb67; }
-.tree-desc { margin: 0 0 12px; font-size: 15px; line-height: 1.45; }
-body .tree-rows { font-weight: 800; border-top: 2px dashed #997d57; padding-top: 10px; margin-bottom: 14px; }
-body .tree-effects { background: #ffe99d; margin-bottom: 10px; }
-body .tree-buy:disabled { color: #423122; }
-.tree-teams { display: flex; justify-content: space-between; align-items: center; margin: 16px 0 4px; }
-.tree-teams .tree-btn { padding: 0; font-size: 25px; line-height: 1; }
 @media (max-width: 370px) {
   body .hud-charge { width: 196px; }
 }
-@media (max-width: 850px), (max-height: 600px) {
-  body .tree-top { gap: 8px; padding: 0 8px; }
-  body .tree-faces { gap: 10px; padding: 6px 0 8px; }
-  body .tree-face { width: 40px; height: 40px; }
-  body .tree-panel { flex-basis: 256px; }
-  body .tree-panel-scroll { padding: 12px; }
-  body .tree-name { font-size: 19px; margin-bottom: 8px; }
-  .tree-option { gap: 6px; padding: 6px; font-size: 14px; }
-  .tree-badge { margin-top: 0; margin-bottom: 6px; }
-  .tree-badge .portrait { width: 30px; height: 30px; }
-  .tree-desc { font-size: 14px; margin-bottom: 8px; }
-  .tree-title { display: none; }
-  .tree-zoom { margin-left: 0; }
-  body .tree-gold-num { font-size: 18px; }
-}
-@media (max-width: 640px) {
-  .tree-body { flex-direction: column; }
-  body .tree-panel { flex-basis: clamp(160px,36dvh,340px); border: 0; border-top: 4px solid var(--ink); }
-  body .tree-top { gap: 5px; }
-  .tree-zoom { gap: 4px; }
-  .tree-zoom-btn, .tree-icon { min-width: 36px; min-height: 40px; padding: 0; }
-  .tree-gold { gap: 4px; }
-  .tree-gold .hud-coin { width: 18px; height: 18px; }
-  .tree-back { float: right; padding: 5px 0; font-size: 13px; }
-  .tree-badge b { font-size: 10px; }
-  body .tree-buy { font-size: 17px; min-height: 42px; margin-bottom: max(10px, env(safe-area-inset-bottom)); }
-}
-@media (max-width: 640px) {
-  .tree-top:has(.tree-options:not([hidden])) :is(.tree-zoom, .tree-gold) { display: none; }
-  .tree-top .tree-gear { margin-left: auto; }
-  .tree-top .tree-icon, .tree-top .tree-zoom-btn { padding: 0; }
-  body .tree-panel-scroll { padding: 10px 12px; }
-  body .tree-rows { padding-top: 6px; gap: 2px 10px; margin-bottom: 6px; }
-  body .tree-effects { padding: 5px 8px; margin-bottom: 6px; }
-}
-.tree-options:not([hidden]) { display: flex; align-items: center; gap: 8px; }
 
-/* 업그레이드 ↔ 영웅 상태표 탭과 상태 카드 */
-.tree-tabs { display: flex; gap: 6px; margin: 0 0 12px; }
-.tree-tab {
-  flex: 1; padding: 6px 8px; font: inherit; font-weight: 850; font-size: 15px; cursor: pointer; color: var(--ink);
-  background: var(--paper-dark); border: 3px solid var(--ink); border-radius: var(--wob);
-}
-.tree-tab[aria-pressed='true'] { background: #ffd24a; box-shadow: 2px 3px 0 rgba(29, 20, 32, 0.7); }
-.tree-sheet { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 10px; }
-.tree-sheet-title { margin: 6px 0 0; font-size: 15px; }
-.tree-card { padding: 8px 10px; background: var(--paper); border: 3px solid var(--ink); border-radius: var(--wob); }
-.tree-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 16px; }
-.tree-card-face { width: 30px; height: 30px; flex: none; border: 2px solid var(--ink); }
-.tree-card-rate { margin-left: auto; display: flex; align-items: center; gap: 3px; font-size: 13px; font-weight: 800; }
-.tree-card-rows { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; margin: 0; font-size: 13.5px; }
-.tree-card-rows dt { color: #705135; font-weight: 700; }
-.tree-card-rows dd { margin: 0; text-align: right; font-weight: 850; font-variant-numeric: tabular-nums; }
-.tree-card-rows .up { color: var(--ink); }
-.tree-card-rows dt.up { font-weight: 850; }
-.tree-card-next { color: #1f8a4c; }

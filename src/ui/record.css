@@ -1,0 +1,32 @@
+/* 신기록: 화면을 가로지른 빨랫줄에 결과표가 떨어져 걸린다. 1em = 1280×720에서 16px */
+body .result.record { background:#10204a8c; backdrop-filter:none; align-items:flex-start; justify-content:center; overflow-y:auto; touch-action:pan-y; padding:max(3.4em,env(safe-area-inset-top)) 8px 12px; font-size:clamp(9px,min(1.25vw,2.22vh),22px); animation:record-fade .2s; }
+@keyframes record-fade { from { background-color:#10204a00; } }
+.record-rope { position:absolute; left:0; top:2em; width:100%; height:2.4em; overflow:visible; pointer-events:none; }
+.record-rope path { fill:none; stroke:var(--ink); stroke-width:.55em; vector-effect:non-scaling-stroke; }
+.record-rope path + path { stroke:var(--cotton); stroke-width:.25em; }
+.record-card { width:min(45em,96vw); flex:none; margin-top:.7em; padding:1.7em 2.5em 1.5em; text-align:center; transform-origin:50% -4em; animation:record-hang .55s cubic-bezier(.3,1.5,.5,1) both; }
+@keyframes record-hang { from { transform:translateY(-34em) rotate(-3deg); } }
+.record-head::before, .record-head::after { content:''; position:absolute; top:-1.8em; width:1.2em; height:2.9em; border:.19em solid var(--ink); border-radius:.25em; background:var(--clip); z-index:2; }
+.record-head::before { left:16%; } .record-head::after { right:16%; }
+.record-head { display:flex; align-items:center; justify-content:center; gap:.3em; }
+.record-head .portrait { width:2.5em; height:2.5em; margin-right:-.35em; border:.16em solid var(--ink); background-color:var(--q-sun); }
+.record-action { margin-left:.7em; font-size:1.15em; font-weight:800; }
+.record-distance { font-size:3.5em; line-height:1.1; font-weight:900; letter-spacing:-.02em; }
+.record-gain { margin-bottom:.35em; font-size:1.55em; line-height:1.2; font-weight:900; color:var(--q-red); }
+.record-region { margin-bottom:.6em; font-size:1em; font-weight:800; color:var(--q-blue); }
+.record-tape { display:block; width:100%; height:5.75em; }
+.record-bill { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:.75em; margin:1em 0; }
+.record-bill > div { padding:.6em .5em; border-radius:.7em; background:#e8f0fd; line-height:1.25; }
+.record-bill b { display:block; font-size:1.6em; line-height:1.15; font-weight:900; }
+.record-foot { display:flex; align-items:center; justify-content:space-between; gap:1em; }
+.record-total { display:flex; align-items:center; gap:.3em; font-size:2.2em; line-height:1; }
+.record-total strong { font-weight:900; }
+.record-total .hud-coin { width:1.2em; height:1.2em; }
+.q-page .record-next { width:auto; min-height:2.5em; padding:.4em 1.2em; font-size:1.25em; }
+@media (max-width:700px) and (orientation:portrait) {
+  body .result.record { font-size:12px; padding-top:max(9vh,env(safe-area-inset-top)); }
+  .record-rope { top:calc(max(9vh,env(safe-area-inset-top)) - 1.5em); }
+  .record-card { padding:1.7em 1.4em 1.4em; }
+  .record-bill { grid-auto-flow:row; grid-template-columns:1fr 1fr; }
+}
+.result.record .record-next:focus-visible { outline:2px dashed #fff; outline-offset:-7px; box-shadow:var(--lip); }

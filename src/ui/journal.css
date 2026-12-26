@@ -8,39 +8,23 @@
   --snap: 150ms cubic-bezier(.2,.8,.3,1.25);
   --headline: 'Arial Black', 'Trebuchet MS', system-ui, sans-serif;
 }
-:is(.tree-root, .hud, .world-map, .codex, .place, .title-ui, .result) :is(button,[role=button]) {
+:is(.tree-root, .hud, .world-map, .codex, .shelf-page, .place, .title-ui, .result) :is(button,[role=button]) {
   transition: translate var(--snap), scale var(--snap), box-shadow var(--snap), background-color var(--snap);
 }
-:is(.tree-root, .hud, .world-map, .codex, .place, .title-ui, .result) :is(button,[role=button]):focus-visible {
+:is(.tree-root, .hud, .world-map, .codex, .shelf-page, .place, .title-ui, .result) :is(button,[role=button]):focus-visible {
   outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 7px #197294;
 }
 @media (hover:hover) {
-  :is(.tree-root, .hud, .world-map, .codex, .place) :is(button,[role=button]):not(:disabled):hover { translate: 0 -2px; }
-  .hud-tree:hover::before {
-    content: attr(aria-label); position: absolute; right: calc(100% + 12px); color: var(--vellum);
-    background: var(--midnight); border-radius: 5px; padding: 6px 10px; line-height: 1.15; white-space: nowrap;
-    font-size: 13px; pointer-events: none;
-  }
+  :is(.tree-root, .hud, .world-map, .codex, .shelf-page, .place) :is(button,[role=button]):not(:disabled):hover { translate: 0 -2px; }
 }
-:is(.tree-root, .hud, .world-map, .codex, .place) :is(button,[role=button]):not(:disabled):active { translate: 0 2px; scale: .95; }
+:is(.tree-root, .hud, .world-map, .codex, .shelf-page, .place) :is(button,[role=button]):not(:disabled):active { translate: 0 2px; scale: .95; }
 @keyframes book-in { from { opacity: .25; scale: .984; translate: 0 7px; } }
-body :is(.tree-root:not([hidden]),.codex[open],.world-map[open],.place-head) { animation: book-in .19s ease-out; }
-body .hud-gold { padding: 4px 13px 4px 5px; border-radius: 7px 15px 8px 14px; background: var(--grain),linear-gradient(#fffae1 54%,#f6cf84 54%); }
-body .hud-level { background: var(--midnight); color: var(--foil); border-radius: 4px 8px 4px 8px; padding: 3px 7px; }
-body .hud-tree { box-shadow: var(--cut), inset 0 0 0 2px #fff6d6; background: var(--grain), linear-gradient(130deg, #fff9df 55%,#e3bd85 55%); }
-body .hud-tree svg { width: 33px; height: 33px; }
-body .hud-tree.glow { animation: none; }
-body .hud-tree.glow .hud-tree-key { color: var(--foil); }
-body .hud-tree.glow::after {
-  content: ''; position: absolute; width: 10px; height: 10px; top: -4px; left: -4px;
-  background:#ff5834; border: 2px solid var(--ink); rotate: 45deg; box-shadow: inset 2px 2px #ffab49;
-}
+body :is(.tree-root:not([hidden]),.codex[open],.shelf-page[open],.world-map[open],.place-head) { animation: book-in .19s ease-out; }
 body .hud-right { gap: 7px; }
 body .hud-crosshair.charging::before {
   position: absolute; content:''; inset:-7px; border-radius:50%;
   background: conic-gradient(#8aff98 var(--reload), transparent 0); mask:radial-gradient(closest-side,transparent 82%,black 85%);
 }
-body .hud-guardbtn.off { opacity: .86; filter: grayscale(.7); }
 body .hud-crosshair { box-sizing: border-box; filter:drop-shadow(0 1px 1px #17132a) drop-shadow(0 0 1px #28192d); opacity:.96; }
 body .hud-crosshair.charging::before { inset:-10px; background:conic-gradient(var(--foil) var(--charge),#21173155 0); }
 body .hud-crosshair.full::before { background:#fff5b7; }
@@ -68,8 +52,6 @@ body .urgent .place-sub { background:var(--wax); }
 .place.moving .place-pad.picked { outline:3px solid var(--foil); outline-offset:3px; }
 @media (max-height:540px) {
   body .hud-right { gap:3px; }
-  body .hud-tree { width:39px; height:39px; }
-  body .hud-tree svg { width:27px; height:27px; }
   .hud-relic { max-width:128px; }
   .relic-mini { width:27px;height:27px; }
   .hud-relic strong { font-size:11px; }
@@ -79,28 +61,10 @@ body .urgent .place-sub { background:var(--wax); }
   .relic-mini { width:30px; height:30px; }
 }
 @media (prefers-reduced-motion:reduce) {
-  :is(.hud,.tree-root,.place,.world-map,.codex,.result,.title-ui), :is(.hud,.tree-root,.place,.world-map,.codex,.result,.title-ui) * {
+  :is(.hud,.tree-root,.place,.world-map,.codex,.shelf-page,.result,.title-ui), :is(.hud,.tree-root,.place,.world-map,.codex,.shelf-page,.result,.title-ui) * {
     animation-duration:.001ms!important; animation-iteration-count:1!important; transition-duration:0s!important;
   }
 }
-
-body .tree-top { background:var(--grain),linear-gradient(115deg,#3c2a44,var(--midnight)); color:var(--vellum); }
-body .tree-title { font-family:var(--headline); text-shadow:2px 3px var(--ink); }
-body .tree-gold-num { color:var(--foil); }
-body .tree-to-yard { background:var(--foil); }
-body .tree-faces { background:var(--grain),linear-gradient(#bc8953,#f1d59a 18%,#d8b375); }
-body .tree-map { background: radial-gradient(#67442f16 1px,transparent 1.35px) center / 18px 18px, radial-gradient(ellipse,#fff3cd,#ead4a3 77%,#cea470); }
-.tree-map::before { content:''; position:absolute; inset:0; pointer-events:none; background:url('./atlas.svg') center bottom/100% auto no-repeat; opacity:.28; }
-body .tree-panel { box-shadow:-5px 0 16px #41231b21; }
-body .tree-panel-scroll .tree-rows dd { font-variant-numeric:tabular-nums; }
-body .tree-batch { width:100%; margin:6px 0; display:flex; justify-content:center; align-items:center; gap:8px; font-size:14px; padding:4px; }
-body .tree-batch .hud-coin { width:19px; height:19px; }
-body .tree-top:has(.tree-options:not([hidden])) + .tree-volume {
-  position:absolute; top:64px; right:8px; z-index:3; display:grid; gap:6px; box-sizing:border-box;
-  width:min(410px,96vw); padding:12px; border:3px solid var(--ink); border-radius:10px; box-shadow:var(--cut);
-}
-.tree-volume label { display:grid; grid-template-columns:8em 1fr 3em; align-items:center; gap:6px; }
-.tree-volume label input { width:100%; min-width:0; }
 .map-targets { position:absolute; inset:0; pointer-events:none; }
 .map-targets button {
   position:absolute; transform:translate(-50%,-50%); width:clamp(30px,5vh,54px); aspect-ratio:1;
@@ -114,7 +78,6 @@ body .map-targets button:is(:hover,:focus-visible) { translate:0; box-shadow:0 0
 .map-targets:empty + .map-hint,.world-map:has(.density-layer:not([hidden])) :is(.map-targets,.map-hint) { display:none; }
 @media (max-aspect-ratio: 3/2) { .map-hint { bottom:2%; left:50%; transform:translateX(-50%); width:max-content; max-width:90%; text-align:center; text-wrap:balance; padding:4px 8px; } }
 
-
 .map-targets button.inspect { width:21px; border:none; cursor:help; }
 .map-targets button:not(.inspect) { z-index:1; }
 .map-levels {
@@ -124,69 +87,13 @@ body .map-targets button:is(:hover,:focus-visible) { translate:0; box-shadow:0 0
 }
 .map-levels:is(:hover,[aria-pressed=true]) { background:var(--foil); color:var(--ink); }
 .world-map:has(.density-layer:not([hidden])) .map-levels { display:none; }
-body .tree-top:has(.tree-options:not([hidden])) .tree-gear { background:var(--foil); }
-body .tree-top:has(.tree-options:not([hidden])) + .tree-volume { justify-content:stretch; }
-.tree-gold { white-space:nowrap; }
 @media(max-width:640px) {
   .map-levels { left:max(12px,env(safe-area-inset-left)); top:63px; transform:none; font-size:12px; }
-  body .tree-top { padding:0 6px; gap:5px; }
-  body .tree-top .tree-zoom { margin:0; }
-  body .tree-top :is(.tree-icon,.tree-zoom-btn) { min-width:33px; min-height:37px; }
-  body .tree-gold-num { font-size:16px; }
-  body .tree-gold .hud-level { font-size:11px; padding:2px 4px; }
-  body .tree-panel { flex-basis:clamp(175px,42dvh,370px); }
-  .tree-volume label { font-size:13px; }
 }
 @media(max-width:368px) {
-  .tree-gold .hud-level { display:none; }
   body .codex-head { gap:4px; }
   body .codex-title { font-size:15px; }
   body .codex-head .codex-close { height:32px; width:32px; }
-  body .journal-next { font-size:11px; }
-}
-
-/* 스킬 도안과 등급 숫자는 서로 다른 면에 인쇄한다. */
-body .tree-svg .tree-node:not(.k-locked) .lvl { fill:#fff9db; stroke:var(--ink); stroke-width:4.5; }
-body .tree-node .skill-symbol { overflow:visible; }
-body .tree-option-icon svg { width:30px; height:30px; }
-body .tree-option-icon { width:38px; height:38px; }
-body .tree-badge {
-  padding:10px; gap:12px; position:relative; isolation:isolate; overflow:hidden;
-  border:3px solid var(--ink); border-radius:var(--wob); box-shadow:var(--cut); margin:3px 0 16px;
-  background:var(--grain),linear-gradient(115deg,var(--b) 30%,var(--ink) 30.5% 32%,var(--midnight) 32.5%);
-}
-body .tree-badge::before {
-  content:''; position:absolute; inset:0; z-index:-1;
-  background: repeating-conic-gradient(from -8deg at 18% 55%,#fff1 0deg 6deg,transparent 6deg 13deg);
-}
-body .tree-badge .skill-symbol {
-  background:none; width:clamp(55px,5.8vw,88px); height:auto; border:0; padding:0; overflow:visible;
-  filter:drop-shadow(1px 2px 0 #fff3b9) drop-shadow(0 3px 0 #271528);
-}
-body .tree-labels { flex:1; color:var(--vellum); text-shadow:1px 2px var(--ink); min-width:0; }
-body .tree-labels b { margin:0; color:var(--foil); font-size:11px; }
-body .tree-labels .tree-name { margin:3px 0; line-height:1.04; color:inherit; font-style:italic; font-family:var(--headline); overflow-wrap:anywhere; }
-.tree-members { display:flex; gap:5px; margin-bottom:10px; }
-.tree-members .portrait { width:33px; height:33px; border:2px solid var(--ink); background-color:#ffda74; }
-@media(max-width:900px),(max-height:535px) {
-  body .tree-badge { margin:2px 0 9px; padding:6px 8px; gap:10px; }
-  body .tree-badge .skill-symbol { width:48px; }
-  body .tree-badge .tree-name { font-size:18px; }
-  body .tree-back { float:none; padding-bottom:3px; }
-  body .tree-badge { background:var(--grain), linear-gradient(115deg,var(--b) 46px,var(--ink) 47px 50px,var(--midnight) 51px); }
-}
-
-.tree-node .node-plate { display:none; pointer-events:none; }
-@media (orientation:portrait) and (max-width:700px) {
-  .tree-node .node-plate { display:block; fill:#fff0ca; }
-  .tree-node .level-bg { fill:var(--ink); }
-  .tree-node.k-locked .level-bg, .tree-node .price-bg:has(+ .price:empty) { display:none; }
-  body .tree-svg .tree-node :is(.name,.price,.lvl) { stroke:none; letter-spacing:0; }
-  body .tree-svg .tree-node:not(.k-locked) .lvl { stroke:none; font-size:14px; transform:translateY(3px); }
-  body .tree-svg .tree-node .name { font-family:Arial,sans-serif; font-size:15px; letter-spacing:0; }
-  body .tree-svg .tree-node .price { font-size:14px; fill:#814409; }
-  body .tree-svg .tree-node.k-too-expensive .price { fill:var(--bad); }
-  .tree-root { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
 }
 
 /* 언어 선택은 타이틀과 스킬 창에서 같은 크기와 선택 표시를 쓴다. */
@@ -200,11 +107,8 @@ body .tree-labels .tree-name { margin:3px 0; line-height:1.04; color:inherit; fo
   box-shadow:1px 2px #291b21; cursor:pointer;
 }
 .language-control select:focus-visible { outline:3px solid #27758c; outline-offset:1px; }
-.tree-volume label span { white-space:normal; overflow-wrap:anywhere; }
-body .tree-top:has(.tree-options:not([hidden])) + .tree-volume {
-  max-height:calc(100dvh - 80px - env(safe-area-inset-top)); overflow-y:auto;
-}
 @media (max-width:360px) {
   .language-control { font-size:13px; gap:4px; }
 
 }
+.map-targets button.marked { width:clamp(38px,6.4vh,66px); border:5px solid #ff5b4d; box-shadow:0 0 0 3px var(--ink),inset 0 0 0 3px var(--ink); z-index:2; }

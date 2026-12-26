@@ -8,7 +8,7 @@ import type { RaidPhase } from '../game-flow';
 import type { RaidInfo } from '../game-view';
 import type { Fog } from '../sim/fog';
 import { cracks, drawSeals } from './seals';
-import type { ClassId, GameData, WonderId } from '../sim/types';
+import type { ClassId, GameData, RelicDef, WonderId } from '../sim/types';
 import { fogPath, fogRuns } from './fog-layer';
 import { REGIONS, regionColor, type RegionColor } from '../sim/regions';
 import { FOG_BINS } from '../sim/fog';
@@ -96,6 +96,8 @@ export class WorldMap {
   /** 지도 밖을 눌렀다(기본: 닫기) */
   onDismiss: () => void = () => this.close();
   private last = '';
+  /** 유물 선반이 가리킨 곳(표적의 열쇠). 눌러 보거나 구역 보기로 바꾸면 사라진다. */
+  private marked?: string;
 
   constructor(parent: HTMLElement, private readonly data: GameData) {
     this.max = data.balance.roadLength;
@@ -115,6 +117,7 @@ export class WorldMap {
     this.levels.className = 'map-levels';
     this.levels.onclick = () => {
       this.levelView = !this.levelView;
+      this.marked = undefined;
       this.last = '';
       if (this.view) this.update(this.view);
     };
@@ -131,6 +134,7 @@ export class WorldMap {
   open(defense?: DefenseSnapshot): void {
     this.title.textContent = defense ? tr('Defense paused') : tr('Game paused');
     this.levelView = false;
+    this.marked = undefined;
     this.density.reset();
     this.readout.replaceChildren();
     if (defense) for (const label of defenseReadout(defense)) {
@@ -144,6 +148,26 @@ export class WorldMap {
   }
 
   close(): void { this.el.close(); }
+
+  /** 이 유물이 있는 곳이 지도에 나와 있는가. 숨은 상자와 아직 못 본 곳은 알려 주지 않는다. */
+  knows({ source }: RelicDef, fog: Fog): boolean {
+    if (source.kind === 'landmark') {
+      const l = this.data.landmarks.find(x => x.id === source.id);
+      return !!l && !l.hidden && (l.kind === 'portal' || fog.seen(l.r * Math.sin(l.bearingDeg * DEG), l.r * Math.cos(l.bearingDeg * DEG)));
+    }
+    if (source.kind === 'wonder') {
+      const w = this.data.wonders.find(x => x.id === source.id);
+      return !!w && fog.seen(w.x, w.y);
+    }
+    return true;
+  }
+
+  /** 유물이 있는 곳에 빨간 고리를 두르고 이름과 거리를 띄운다. */
+  point({ source }: RelicDef): void {
+    this.marked = source.kind === 'castle' ? 'Human Castle' : source.kind === 'wonder' ? WONDER_NAME[source.id as WonderId] : source.id;
+    this.last = '';
+    if (this.view) this.update(this.view);
+  }
 
   /** 열려 있을 때만, 바뀐 것이 있을 때만 다시 그린다. */
   update(v: WorldMapView): void {
@@ -231,7 +255,7 @@ export class WorldMap {
     g.restore();
 
     this.targets.replaceChildren();
-    const prompt = this.density.canAim ? tr('Select a landmark to aim') : tr('Landmarks');
+    let prompt = this.density.canAim ? tr('Select a landmark to aim') : tr('Landmarks');
     this.levels.hidden = v.level === undefined;
     this.levels.textContent = this.levelView ? tr('‹ Landmarks') : tr('Regions {0}/{1}  ›', v.regionsCleared?.length ?? 0, REGIONS.length);
     this.levels.setAttribute('aria-pressed', String(this.levelView));
@@ -248,6 +272,7 @@ export class WorldMap {
       const label = (aim ? tr('Aim at {0}', tr(name)) : (done ? '✓ ' : '') + tr(name)) + ' · ' + formatDistance(Math.round(Math.hypot(x, y))) + (hp ? ' · ' + hp : '')
         + (how && !done ? ' · ' + tr(how) : '');
       btn.setAttribute('aria-label', label);
+      if (this.marked && this.marked === (lockId ?? name)) { btn.classList.add('marked'); this.hint.textContent = prompt = label; }
       btn.onfocus = btn.onmouseenter = () => { this.hint.textContent = label; };
       btn.onblur = btn.onmouseleave = () => { this.hint.textContent = prompt; };
       btn.onclick = () => { if (aim && lockId && this.onLock?.(x, y, lockId, lockKind)) return; if (aim) this.onAim?.(x, y, name, hp, how); else this.hint.textContent = label; };

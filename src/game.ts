@@ -114,7 +114,7 @@ import { CAT_WIDTH, catBarred, catReach } from './sim/cat-dash';
 import { CatDashView, DASH_REST, HOP_REST } from './render/cat-dash';
 import { catCollection, equipCat, welcomeCat } from './sim/cat-skins';
 import { HouseStyles } from './ui/house-styles';
-import { Codex, codexUnseen, syncJournal } from './ui/codex';
+import { Codex, relicsUnseen, syncJournal } from './ui/codex';
 
 declare global {
   interface Window { __sceneReady?: boolean; __shotFreeze?: boolean; }
@@ -707,11 +707,13 @@ export class Game {
     this.guide = new AimGuide(this.stage, b.shot);
     this.effects.life = (p) => shotLife(p, this.run?.stats ?? this.stats);
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
-    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: this.data.zones.gatekeepers, sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap(), onCodex: () => this.toggleCodex(), onGuardians: () => this.toggleGuardians(), onAlarm: () => this.toggleAlarm(), raidPull: b.raid.pull, onSlash: () => this.audio.play('slice', .3, 1.25), onPull: () => this.pullRaid(), onInteract: () => { this.interact = this.atDoor; } });
+    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: this.data.zones.gatekeepers, sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap(), onCodex: () => this.toggleCodex(), onHung: () => this.audio.play('upgrade', .3), onGuardians: () => this.toggleGuardians(), onAlarm: () => this.toggleAlarm(), raidPull: b.raid.pull, onSlash: () => this.audio.play('slice', .3, 1.25), onPull: () => this.pullRaid(), onInteract: () => { this.interact = this.atDoor; } });
     this.worldMap = new WorldMap(uiRoot, this.data);
     this.worldMap.onDismiss = () => this.closeMap();
     this.codex = new Codex(uiRoot, this.data);
     this.codex.onDismiss = () => this.closeCodex();
+    this.codex.onMap = def => this.worldMap.knows(def, this.fog);
+    this.codex.onShow = def => { this.closeCodex(); this.toggleMap(); this.worldMap.point(def); };
     this.houseStyles = new HouseStyles(uiRoot, (skin, cat) => {
       if (cat && equipCat(this.progress, cat)) {
         this.yardCat.dress(cat);
@@ -1116,9 +1118,10 @@ export class Game {
     hud.gold = this.goldRoll.step(hud.gold, dt);
     hud.raidGold = this.flow.mode === 'raid' ? this.raid?.paid : undefined;
     hud.level = playerLevel(this.progress);
-    hud.canBuy = mode === 'yard' && this.data.nodes.some((n) => canBuy(this.progress, n.id, this.data));
+    hud.buyable = mode === 'yard' ? this.data.nodes.filter((n) => canBuy(this.progress, n.id, this.data)).length : 0;
+    hud.canBuy = hud.buyable > 0;
     hud.onTarget = !!this.tracked || !!this.trackedSpot;
-    hud.codexNew = codexUnseen(this.progress, this.data);
+    hud.relicsNew = relicsUnseen(this.progress, this.data);
     hud.guardians = this.guardians.length && !this.progress.castleFallen ? !this.progress.guardiansRest : undefined;
     hud.guardiansHint = this.restHint;
     hud.interact = this.atDoor ? 'House style' : undefined;
@@ -4192,7 +4195,7 @@ export class Game {
           this.audio.play(id.endsWith('_unlock') ? 'hire' : 'upgrade', .37);
         },
         onTap: () => this.audio.play('tap', .36),
-        settings: this.options, onSettings: () => this.applyOptions(), goldRate: () => this.goldRate.rates(),
+        settings: this.options, onSettings: () => this.applyOptions(), goldRate: () => this.goldRate.rates(), main: () => this.party.main,
         onClose: () => { this.pendingTreeClose = true; },
         onReset: () => this.resetSave(),
         onMenu: () => location.reload(),
@@ -4346,6 +4349,7 @@ export class Game {
   private toggleCodex(): void {
     if (this.codex.isOpen) { this.closeCodex(); return; }
     if (this.title || this.flow.mode !== 'yard' || this.worldMap.isOpen || this.input.isSuspended) return;
+    if (!ownedRelics(this.progress, this.data).length) return;      // 첫 유물을 얻어야 메뉴가 널린다
     this.pauseYard();
     this.codex.open(this.progress);
   }

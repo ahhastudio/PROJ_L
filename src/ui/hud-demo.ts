@@ -41,6 +41,7 @@ export function mountHudDemo(uiRoot: HTMLElement, opts: { touch?: boolean; phase
     cooldowns: { sword: { left: 0.6, seconds: 36 } }, ready: ['priest'], joined: ['priest'],
     fastForward: 4,
     raidNotice: { state: 'calm', left: 330, fill: .45 },
+    buyable: 3, canBuy: true, level: 41, goldRate: { sword: 128, archer: 64 }, relicsNew: 1, guardians: true,
     alarm: { on: true, ringing: false, ready: true, rest: 0 },
   };
 

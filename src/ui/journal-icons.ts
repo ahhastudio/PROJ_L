@@ -4,7 +4,7 @@ function seal(body: string): string {
 }
 export const journalIcons = {
   house: seal('<path d="M7 19h26v16H7z" fill="#fffdf8"/><path d="M2 21L20 5l18 16z" fill="#e23b30"/><path d="M16 35V25h8v10z" fill="#a9652f"/>'),
-  skills: seal('<path d="M18 33V21L8 15M21 24l11-12M20 25V8" fill="none" stroke-width="5"/><path fill="#79d795" d="M3 11h10l2 9-9 1zM27 8l10 1-2 10-10-2z"/><path fill="#52c8ff" d="M20 2l7 8-7 7-7-7z"/><path fill="#ffb532" d="M13 36l3-10h8l4 10z"/><path stroke="#fff" d="M18 10l2-3"/>'),
-  book: seal('<path fill="#ffe1a0" d="M5 8l23-5 6 26-23 7q-6 0-6-5z"/><path fill="#9954ae" d="M5 9l26-6 5 24-24 5q-5 1-6 4z"/><path fill="#653477" d="M5 9l6-2 4 24-8 3z"/><path fill="#ffd95b" d="M23 8l3 6 6 2-5 3-2 6-4-5-5-1 4-5z"/><path fill="#f1524d" d="M18 31l8-2v9l-4-2-3 2z"/>'),
+  skills: seal('<path d="M5 6h30v28H5z" fill="#fffdf8"/><path d="M5 6h15v14H5z" fill="#e23b30"/><path d="M20 20h15v14H20z" fill="#7a55cf"/><path d="M20 6h15v14H20z" fill="#ffc93a"/><path d="M5 20h15v14H5z" fill="#46a552"/>'),
+  relics: seal('<path d="M3 29h34v6H3z" fill="#d18d4c"/><path d="M8 29V15l5-6 5 6v14z" fill="#7fc3f2"/><path d="M23 29l-2-9h13l-2 9z" fill="#e23b30"/><path d="M22 20q0-9 5.5-9T33 20" fill="none"/>'),
   guardians: seal('<path fill="#fff2c4" d="M20 19c6 0 11 6 11 11 0 4-4 5-6 4-3-1-7-1-10 0-2 1-6 0-6-4 0-5 5-11 11-11z"/><ellipse cx="7.5" cy="17" rx="4" ry="5" fill="#f4f7ff" transform="rotate(-24 7.5 17)"/><ellipse cx="15.2" cy="9.5" rx="4" ry="5.4" fill="#4aa8ff" transform="rotate(-8 15.2 9.5)"/><ellipse cx="24.8" cy="9.5" rx="4" ry="5.4" fill="#ff6a4a" transform="rotate(8 24.8 9.5)"/><ellipse cx="32.5" cy="17" rx="4" ry="5" fill="#46cf8c" transform="rotate(24 32.5 17)"/>'),
 };

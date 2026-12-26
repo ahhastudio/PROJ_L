@@ -5,6 +5,7 @@ import { tr, bindText, bindAria } from '../i18n';
 // 습격 중: 거리 바 자리에 남은 몬스터 수와 가장 가까운 몬스터까지의 거리, 조준점 둘레에 그쪽을 가리키는 화살표,
 // 경고는 alert().
 import './hud.css';
+import './quilt.css';
 import './beds.css';
 import { journalIcons } from './journal-icons';
 import { skillEmblem } from './skill-icons';
@@ -19,6 +20,8 @@ import { gainHeat } from './coin-flow';
 import { formatClock, formatDistance, formatNumber, formatSeconds } from './format';
 import { RaidClock } from './raid-clock';
 
+/** 빨랫줄. 너비는 널린 메뉴 수를 따라 늘어난다. */
+const ROPE = '<svg class="hud-rope" viewBox="0 0 476 51" preserveAspectRatio="none" aria-hidden="true"><path d="M0 10Q160 42 300 21T476 16"/><path d="M0 10Q160 42 300 21T476 16"/></svg>';
 const TAU = 2 * Math.PI;
 const DEG = Math.PI / 180;
 
@@ -139,9 +142,11 @@ export interface HudView {
   /** 습격 중: 남은 몬스터 수, 가장 가까운 몬스터까지 거리(m), 집과 울타리의 상태(1..0, 울타리가 없으면 null). 습격이 아니면 null(또는 없음) */
   /** 마당에서: 지금 살 수 있는 스킬이 있다 */
   canBuy?: boolean;
+  /** 지금 살 수 있는 스킬의 수(빨랫줄의 빨간 숫자) */
+  buyable?: number;
   onTarget?: boolean;
-  /** 도감에 아직 못 본 새 유물이 있다 */
-  codexNew?: boolean;
+  /** 아직 안 본 새 유물의 수. 유물이 하나도 없으면 undefined라 메뉴가 널리지 않는다. */
+  relicsNew?: number;
   /** 신수가 함께 나서는가(false면 집에서 쉰다). 고를 일이 없으면 undefined라 단추를 숨긴다. */
   guardians?: boolean;
   /** 신수를 쉬게 두어 볼 때다: 단추가 빛난다. */
@@ -178,6 +183,7 @@ export interface HudConfig {
   onPull?: () => void;               // 검기가 맞았다(습격이 raidPull초 가까워진다)
   raidPull: number;
   onSlot?: (slot: number) => void;   // 직업 칸(0~3)을 눌렀다
+  onHung?: () => void;               // 새 메뉴가 빨랫줄에 걸렸다
 }
 
 const FACE_URL: Record<ClassId, string> = {
@@ -217,6 +223,7 @@ function el(tag: string, cls: string, parent?: HTMLElement, html?: string): HTML
 
 /** 같은 값이면 DOM을 건드리지 않는다(매 프레임 부르므로). */
 function setText(e: HTMLElement, s: string): void { if (e.textContent !== s) e.textContent = s; }
+function count(e: HTMLElement, n: number): void { setText(e, String(n)); setShown(e, n > 0); }
 function setShown(e: HTMLElement, on: boolean): void { e.classList.toggle('hud-off', !on); }
 function setLeft(e: HTMLElement, f: number): void {
   const v = `${(f * 100).toFixed(2)}%`;
@@ -245,6 +252,11 @@ export class Hud {
   readonly coin: HTMLElement;
   private readonly treeIcon: HTMLElement;
   private readonly codexIcon: HTMLElement;
+  private readonly treeCount: HTMLElement;
+  private readonly codexCount: HTMLElement;
+  private readonly hung = new Set<HTMLElement>();
+  private lineSeen = false;
+  private readonly pegNames: HTMLElement[] = [];
   private readonly guardIcon: HTMLElement;
   private readonly prompt: HTMLElement;
   private readonly promptText: HTMLElement;
@@ -318,27 +330,32 @@ export class Hud {
 
     // 우측 상단: 골드
     const right = el('div', 'hud-right', this.root);
-    const goldLine = el('div', 'hud-gold', right);
-    this.levelText = el('span', 'hud-level', goldLine);
+    // 빨랫줄: 메뉴가 천 조각으로 널려 있고 끝에 골드 수건이 걸려 있다. 줄은 널린 만큼 길어진다.
+    const washing = el('div', 'hud-line', right, ROPE);
+    const peg = (cls: string, icon: string, label: string, aria: string, key: string): HTMLElement => {
+      const box = el('div', 'hud-tree' + cls, washing);
+      box.setAttribute('role', 'button');
+      bindAria(box, aria);
+      const cloth = el('div', 'hud-cloth', box, icon);
+      const name = el('b', '', cloth);
+      bindText(name, label);
+      this.pegNames.push(name);
+      el('span', 'hud-tree-key', cloth).textContent = key;
+      return box;
+    };
+    this.treeIcon = peg('', journalIcons.skills, 'Skills', 'Skill tree', 'T');
+    this.treeCount = el('span', 'q-count hud-off', this.treeIcon.firstElementChild as HTMLElement);
+    this.treeIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onTree?.(); });
+    this.codexIcon = peg(' hud-codexbtn hud-off', journalIcons.relics, 'Relics', 'Relic shelf', 'C');
+    this.codexCount = el('span', 'q-count hud-off', this.codexIcon.firstElementChild as HTMLElement);
+    this.codexIcon.addEventListener('click', () => cfg.onCodex?.());
+    this.guardIcon = peg(' hud-guardbtn hud-off', journalIcons.guardians, 'Guardians', 'Guardians', 'G');
+    this.guardIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); cfg.onGuardians?.(); });
+    const goldLine = el('div', 'hud-gold', washing);
     this.coin = el('span', 'hud-coin', goldLine);
     this.goldText = el('span', 'hud-gold-text', goldLine);
+    this.levelText = el('span', 'hud-level', goldLine);
     this.goldLine = goldLine;
-    this.gain = el('div', 'hud-gain hud-off', goldLine);
-    this.treeIcon = el('div', 'hud-tree', right, journalIcons.skills);
-    this.treeIcon.setAttribute('role', 'button');
-    bindAria(this.treeIcon, 'Skill tree');
-    el('span', 'hud-tree-key', this.treeIcon).textContent = 'T';
-    this.treeIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onTree?.(); });
-    this.codexIcon = el('div', 'hud-tree hud-codexbtn', right, journalIcons.book);
-    this.codexIcon.setAttribute('role', 'button');
-    bindAria(this.codexIcon, 'Relic codex');
-    el('span', 'hud-tree-key', this.codexIcon).textContent = 'C';
-    this.codexIcon.addEventListener('click', () => cfg.onCodex?.());
-    this.guardIcon = el('div', 'hud-tree hud-guardbtn', right, journalIcons.guardians);
-    this.guardIcon.setAttribute('role', 'button');
-    bindAria(this.guardIcon, 'Guardians');
-    el('span', 'hud-tree-key', this.guardIcon).textContent = 'G';
-    this.guardIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); cfg.onGuardians?.(); });
     this.prompt = el('div', 'hud-interact', this.root);
     this.prompt.setAttribute('role', 'button');
     el('span', 'hud-interact-key', this.prompt).textContent = 'E';
@@ -346,6 +363,7 @@ export class Hud {
     this.prompt.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); cfg.onInteract?.(); });
     this.runBox = el('div', 'hud-run', right);
     this.killsText = el('span', '', this.runBox);
+    this.gain = el('div', 'hud-gain hud-off', right);
 
     this.fast = el('div', 'hud-fast', this.root);
     this.raidArrow = el('div', 'hud-raid-arrow', this.root, '<span>!</span>');
@@ -555,13 +573,24 @@ export class Hud {
       : soaring ? tr('{0} high', formatDistance(v.skillHeight!)) : `${formatDistance(v.skillDistance ?? 0)} / ${formatDistance(max)}`);
 
     // 골드·판 중 기록·빨리 감기
-    setText(this.goldText, formatNumber(v.gold));
+    const gold = formatNumber(v.gold);
+    setText(this.goldText, gold);
+    this.goldText.classList.toggle('long', gold.length > 6);
     this.showGain(Math.floor(v.run?.gold ?? v.raidGold ?? 0), v.gold);
-    setText(this.levelText, v.level === undefined ? '' : tr('Lv {0}', v.level));
+    const rate = Object.values(v.goldRate ?? {}).reduce((sum, n) => sum + n, 0);
+    setText(this.levelText, v.level === undefined ? '' : tr('Lv {0}', v.level) + (rate >= 1 ? '  +' + tr('{0}/s', formatNumber(rate)) : ''));
     setShown(this.treeIcon, yard && !v.raid);
     this.treeIcon.classList.toggle('glow', v.canBuy === true);
-    setShown(this.codexIcon, yard && !v.raid);
-    this.codexIcon.classList.toggle('glow', v.codexNew === true);
+    count(this.treeCount, v.buyable ?? 0);
+    for (const b of this.pegNames) b.classList.toggle('long', b.textContent!.length > 7);
+    if (yard && !v.raid) {
+      this.hang(this.codexIcon, v.relicsNew !== undefined);
+      this.hang(this.guardIcon, v.guardians !== undefined);
+      this.lineSeen = true;
+    }
+    setShown(this.codexIcon, yard && !v.raid && v.relicsNew !== undefined);
+    this.codexIcon.classList.toggle('glow', !!v.relicsNew);
+    count(this.codexCount, v.relicsNew ?? 0);
     setShown(this.guardIcon, yard && !v.raid && v.guardians !== undefined);
     this.guardIcon.classList.toggle('off', v.guardians === false);
     this.guardIcon.classList.toggle('glow', v.guardiansHint === true);
@@ -774,6 +803,15 @@ export class Hud {
     this.coin.animate([{ transform: 'scale(1.22)' }, { transform: 'none' }], { duration: 110, easing: 'ease-out' });
   }
 
+  /** 얻은 메뉴를 빨랫줄에 건다. 불러온 저장에 이미 있던 메뉴는 처음부터 널려 있고, 새로 얻은 것만 떨어져 걸린다. */
+  private hang(peg: HTMLElement, owned: boolean): void {
+    if (this.hung.has(peg) === owned) return;
+    peg.classList.toggle('hang', owned && this.lineSeen);
+    if (!owned) { this.hung.delete(peg); return; }
+    this.hung.add(peg);
+    if (this.lineSeen) setTimeout(() => { if (this.hung.has(peg)) this.cfg.onHung?.(); }, 650);
+  }
+
   /** 지금 버는 돈이 한 숫자로 불어난다. 많이 벌수록 크고 뜨겁고, 다 벌면 골드 칸으로 쏙 들어간다. */
   private showGain(gain: number, gold: number): void {
     if (gain === this.gained) return;
@@ -794,7 +832,8 @@ export class Hud {
     into.onfinish = () => {
       if (this.gained > 0) return;
       setShown(this.gain, false);
-      this.goldLine.animate([{ transform: 'scale(1.1)' }, { transform: 'none' }], { duration: 220, easing: 'ease-out' });
+      // 번 돈이 들어온 수건이 출렁인다
+      this.goldLine.animate([{ transform: 'none' }, { transform: 'translateY(3px) scaleY(1.07) rotate(.8deg)', offset: .3 }, { transform: 'scaleY(.98) rotate(-.6deg)', offset: .65 }, { transform: 'none' }], { duration: 450 });
     };
   }
 

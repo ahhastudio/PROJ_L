@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  TreeModel, labelBoxes, labelText, nodeCircle, isBigNode, isRaidNode, classifyNode, clampView, describeEffects, formatCost, fitView, initialView, treeOverview, layoutNodes, zoomAt,
-  type View,
+  TreeModel, labelBox, labelText, nodeBox, isBigNode, isRaidNode, classifyNode, clampView, describeEffects, formatCost, fitView, tabView, treeOverview, layoutNodes, zoomAt,
+  type View, labelSize, neighbour, splitEffect,
 } from '../../src/ui/tree';
 import { treeDemoProgress } from '../../src/ui/tree-demo';
 import { GAME_DATA } from '../../src/sim/data';
@@ -116,21 +116,30 @@ describe('전체 기술 미리보기', () => {
   const layout = layoutNodes(GAME_DATA.nodes);
   function expectInView(ids: string[], v: View, w: number, h: number) {
     for (const id of ids) {
-      const p = layout.positions[id], { name, price } = labelBoxes(node(id), p);
-      expect((p.y - nodeCircle(p).r) * v.scale + v.ty).toBeGreaterThan(0);
-      expect(price.y1 * v.scale + v.ty).toBeLessThan(h);
+      const p = layout.positions[id], name = labelBox(node(id), p);
+      expect(nodeBox(p).y0 * v.scale + v.ty).toBeGreaterThan(0);
+      expect(name.y1 * v.scale + v.ty).toBeLessThan(h);
       expect(name.x0 * v.scale + v.tx).toBeGreaterThan(0);
       expect(name.x1 * v.scale + v.tx).toBeLessThan(w);
     }
   }
-  it.each(sizes)('첫 화면 %i × %i에서 집을 가운데 두고 검사와 공통 기술 일곱 개를 보여 준다', (w, h) => {
-    const v = initialView(layout, { w, h });
-    expect(v.tx).toBeCloseTo(w / 2);
-    expect(v.ty).toBeCloseTo(h / 2);
-    expect(v.scale).toBeGreaterThan(treeOverview(layout, { w, h }).scale);
-    const nearby = GAME_DATA.nodes.filter(n => Math.max(...n.pos.map(Math.abs)) === 1);
-    expect(nearby).toHaveLength(8);
-    expectInView(nearby.map(n => n.id), v, w, h);
+  it.each(sizes)('왼쪽 단추는 %i × %i에서 그 가지를 이름이 보이는 크기로 가운데에 담는다', (w, h) => {
+    for (const cls of ['sword', 'archer', 'mage', 'priest', 'house'] as const) {
+      const v = tabView(layout, cls, { w, h }), x = (w / 2 - v.tx) / v.scale, y = (h / 2 - v.ty) / v.scale;
+      expect(v.scale, cls).toBeGreaterThan(.5);
+      const near = GAME_DATA.nodes.map(n => ({ n, d: Math.hypot(layout.positions[n.id].x - x, layout.positions[n.id].y - y) })).sort((a, b) => a.d - b.d)[0];
+      expect(cls === 'house' ? ['house', 'item'] : [cls], cls).toContain(near.n.branch);
+    }
+    expect(tabView(layout, 'all', { w, h })).toEqual(treeOverview(layout, { w, h }));
+  });
+  it('방향키는 그쪽에 있는 이웃으로 가고, 어느 노드에서도 막다른 쪽은 null이다', () => {
+    expect(neighbour(layout, null, 0, -1)).toBe('sword_root');
+    for (const [id, p] of Object.entries(layout.positions)) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const to = neighbour(layout, id, dx, dy);
+      const ahead = (q: { x: number; y: number }) => (q.x - p.x) * dx + (q.y - p.y) * dy;
+      if (to) expect(ahead(layout.positions[to]), id).toBeGreaterThan(0);
+      else expect(Object.values(layout.positions).every(q => ahead(q) <= 0), id).toBe(true);
+    }
   });
   it.each(sizes)('전체 보기 %i × %i에 전체 기술과 이름이 들어간다', (w, h) => {
     expectInView(Object.keys(layout.positions), treeOverview(layout, { w, h }), w, h);
@@ -275,6 +284,15 @@ describe('formatCost', () => {
   });
 });
 
+describe('splitEffect', () => {
+  it('이름과 지금 값, 다음 값으로 나누고 숫자가 아닌 효과는 그대로 둔다', () => {
+    expect(splitEffect('Charge time  1.5 s → 1.4 s')).toEqual({ label: 'Charge time', now: '1.5 s', next: '1.4 s' });
+    expect(splitEffect('Attack range ×1.00 → ×1.06')).toEqual({ label: 'Attack range', now: '×1.00', next: '×1.06' });
+    expect(splitEffect('Archer joins (no → yes)')).toBeNull();
+    expect(splitEffect('Aim sway ×0.51 (max)')).toBeNull();
+  });
+});
+
 describe('describeEffects', () => {
   it('names every stat in words, never by its internal path', () => {
     for (const n of GAME_DATA.nodes) {
@@ -407,29 +425,26 @@ describe('글자 배치', () => {
   const layout = layoutNodes(GAME_DATA.nodes);
   const overlap = (a: { x0: number; y0: number; x1: number; y1: number }, b: { x0: number; y0: number; x1: number; y1: number }) =>
     a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
-  const boxHitsCircle = (b: { x0: number; y0: number; x1: number; y1: number }, c: { x: number; y: number; r: number }) => {
-    const nx = Math.max(b.x0, Math.min(c.x, b.x1)), ny = Math.max(b.y0, Math.min(c.y, b.y1));
-    return Math.hypot(nx - c.x, ny - c.y) < c.r;
-  };
-  const all = GAME_DATA.nodes.map((n) => ({ n, boxes: labelBoxes(n, layout.positions[n.id]) }));
+  const all = GAME_DATA.nodes.map((n) => ({ n, box: labelBox(n, layout.positions[n.id]) }));
 
   it('긴 이름은 줄이고 짧은 이름은 그대로', () => {
     expect(labelText('Lazy Swing')).toBe('Lazy Swing');
     expect([...labelText('아주아주 길고 긴 이름이라서 자리가 모자란다')]).toHaveLength(14);
     expect(labelText('아주아주 길고 긴 이름이라서 자리가 모자란다').endsWith('…')).toBe(true);
   });
-  it('이름·가격 상자끼리 겹치지 않는다', () => {
-    const boxes = all.flatMap((a) => [a.boxes.name, a.boxes.price]);
-    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
-      expect(overlap(boxes[i], boxes[j]), `${i} vs ${j}`).toBe(false);
+  it('이름끼리 겹치지 않는다', () => {
+    for (const [i, a] of all.entries()) for (const b of all.slice(i + 1)) {
+      expect(overlap(a.box, b.box), `${a.n.id} vs ${b.n.id}`).toBe(false);
     }
   });
-  it('글자 상자가 어떤 노드 원(고리 포함)과도 겹치지 않는다', () => {
+  it('이름이 다른 조각을 덮지 않는다', () => {
     for (const a of all) for (const n of GAME_DATA.nodes) {
-      const c = nodeCircle(layout.positions[n.id]);
-      expect(boxHitsCircle(a.boxes.name, c), `${a.n.id} name vs ${n.id}`).toBe(false);
-      expect(boxHitsCircle(a.boxes.price, c), `${a.n.id} price vs ${n.id}`).toBe(false);
+      if (n !== a.n) expect(overlap(a.box, nodeBox(layout.positions[n.id])), `${a.n.id} vs ${n.id}`).toBe(false);
     }
+  });
+  it('글자가 넓은 이름은 작게 적는다', () => {
+    expect(labelSize('Rest')).toBe(14);
+    expect(labelSize('とても長い名前の技能です')).toBe(10);
   });
   it('큰 노드는 데이터에서 정한다(해금·뿌리)', () => {
     expect(isBigNode(node('sword_root'))).toBe(true);

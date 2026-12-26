@@ -531,10 +531,10 @@ const gameTree: Scenario = async (ctx) => {
   check(ctx, u.unlocked.length === 4, `새 직업 해금이 파티에 반영 (${u.unlocked.join(',')})`);
   await page.waitForTimeout(300);
   await snap(ctx, 'game-tree-max');
-  await page.locator('.tree-face.portrait-combo').click();
+  await page.locator('.tree-face[aria-label="Overview"]').click();
   await page.waitForTimeout(900);
-  await snap(ctx, 'game-tree-combo');
-  await page.locator('.tree-face.portrait-sword').click();
+  await snap(ctx, 'game-tree-overview');
+  await page.locator('.tree-face.b-sword').click();
   await page.waitForTimeout(900);
   // 최대 레벨 노드를 눌러도 사지지 않는다(골드 그대로)
   const maxed = await page.evaluate(() => document.querySelector<SVGGElement>('.tree-node.k-maxed')?.dataset['id'] ?? '');
@@ -2129,29 +2129,70 @@ const gameCodex: Scenario = async (ctx) => {
   check(ctx, await page.evaluate(() => document.querySelector('.hud-codexbtn')?.classList.contains('glow') === true), '새 유물이 있으면 도감 단추가 빛난다');
   await page.keyboard.press('KeyC');
   await page.waitForTimeout(600);
-  check(ctx, await page.evaluate(() => (document.querySelector('.codex') as HTMLDialogElement | null)?.open === true), 'C로 도감이 열린다');
-  const owned = await page.evaluate(() => document.querySelectorAll('.codex-slot.owned').length);
+  check(ctx, await page.evaluate(() => (document.querySelector('.shelf-page') as HTMLDialogElement | null)?.open === true), 'C로 도감이 열린다');
+  const owned = await page.evaluate(() => document.querySelectorAll('.thing.owned').length);
   check(ctx, owned === 6, `가진 유물 6개 (${owned})`);
   await page.waitForTimeout(800);
   await snap(ctx, 'game-codex');
   // 실제 클릭이 닿는 곳이 그 칸인지 본 뒤 누른다
   const hitSlot = await page.evaluate(() => {
-    const slot = document.querySelector('.codex-legendary .codex-slot.owned') as HTMLElement;
+    const slot = document.querySelector('.shelf-legendary .thing.owned') as HTMLElement;
     const r = slot.getBoundingClientRect();
     const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
     return top === slot || slot.contains(top) ? 'slot' : `${top?.tagName}.${(top as HTMLElement | null)?.className}`;
   });
   check(ctx, hitSlot === 'slot', `전설 칸이 가려지지 않는다 (${hitSlot})`);
-  await page.click('.codex-legendary .codex-slot.owned', { timeout: 8000 });
+  await page.click('.shelf-legendary .thing.owned', { timeout: 8000 });
   await page.waitForTimeout(400);
   await snap(ctx, 'game-codex-legend');
-  const remaining = await page.locator('.codex-slot.unread').count();
+  const remaining = await page.locator('.thing.unread').count();
   check(ctx, remaining > 0 && remaining < owned, '확인한 칸만 읽음 처리한다');
-  for (let i = 0; i < remaining; i++) await page.click('.journal-next', { timeout: 3000 });
+  for (let i = 0; i < remaining; i++) await page.click('.shelf-next', { timeout: 3000 });
   await page.keyboard.press('Escape');
   await page.waitForTimeout(400);
-  check(ctx, await page.evaluate(() => (document.querySelector('.codex') as HTMLDialogElement | null)?.open === false), 'Esc로 닫힌다');
+  check(ctx, await page.evaluate(() => (document.querySelector('.shelf-page') as HTMLDialogElement | null)?.open === false), 'Esc로 닫힌다');
   check(ctx, await page.evaluate(() => document.querySelector('.hud-codexbtn')?.classList.contains('glow') === false), '본 뒤에는 빛나지 않는다');
+  // 지도에서 보기: 안개를 다 걷고, 못 얻은 유물 가운데 지도에 나온 것을 골라 누른다
+  await page.evaluate(() => { const g = window.__game as unknown as { fog: { seen: () => boolean } }; g.fog.seen = () => true; });
+  await page.keyboard.press('KeyC');
+  await page.waitForTimeout(400);
+  await page.click('.thing[data-id="wind_dagger"], .thing:not(.owned)', { timeout: 8000 });
+  for (const thing of await page.locator('.shelf-common .thing:not(.owned)').all()) { await thing.click(); if (await visible(ctx, '.shelf-show')) break; }
+  await page.click('.shelf-show', { timeout: 8000 });
+  await page.waitForTimeout(600);
+  check(ctx, await page.locator('.map-targets .marked').count() === 1, '지도에 그 자리가 빨간 고리로 하나 표시된다');
+  await snap(ctx, 'game-codex-map');
+};
+
+// 빨랫줄 메뉴: 처음에는 스킬과 골드 수건뿐이고, 유물과 신수를 얻으면 하나씩 떨어져 걸린다.
+const gameLine: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await frames(ctx, 3);
+  const pegs = () => page.evaluate(() => [...document.querySelectorAll('.hud-tree:not(.hud-off)')].map(e => e.querySelector('b')!.textContent + (e.classList.contains('hang') ? '*' : '')).join());
+  check(ctx, await pegs() === 'Skills', `처음에는 스킬만 널려 있다 (${await pegs()})`);
+  await page.keyboard.press('KeyC');
+  await page.waitForTimeout(300);
+  check(ctx, await page.evaluate(() => !(document.querySelector('.shelf-page') as HTMLDialogElement).open), '유물이 없으면 C를 눌러도 열리지 않는다');
+  await snap(ctx, 'game-line-start');
+  await page.evaluate(() => { (window.__game as unknown as { progress: { landmarksDone: string[] } }).progress.landmarksDone.push('relic_toolbox'); });
+  await frames(ctx, 2);
+  check(ctx, await pegs() === 'Skills,Relics*', `첫 유물을 얻으면 유물이 떨어져 걸린다 (${await pegs()})`);
+  await page.waitForTimeout(2800);
+  await snap(ctx, 'game-line-relics');
+  check(ctx, await hudText(ctx, '.hud-codexbtn .q-count') === '1', '안 본 유물 수가 붙는다');
+  await page.evaluate(() => { window.__game!.debugGold(1e15); window.__game!.debugBuyAll(); });
+  await frames(ctx, 3);
+  check(ctx, await pegs() === 'Skills,Relics*,Guardians*', `신수를 얻으면 신수가 걸린다 (${await pegs()})`);
+  await page.waitForTimeout(2800);
+  await snap(ctx, 'game-line-full');
+  await page.keyboard.press('KeyT');
+  await waitState(ctx, '트리 열기', (s) => s.mode === 'tree');
+  await page.waitForTimeout(500);
+  await page.keyboard.press('KeyT');
+  await page.keyboard.press('Escape');
+  await waitState(ctx, '트리 닫기', (s) => s.mode === 'yard');
+  await frames(ctx, 2);
+  check(ctx, await pegs() === 'Skills,Relics*,Guardians*', '스킬창을 다녀와도 메뉴는 그대로다');
 };
 
 // 습격에 진 뒤: 망가진 집과 잔해 → 덧댄 집 → 원래 집. 혼자면 주인공이 마당을 쓴다.
@@ -2590,6 +2631,7 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-tap': guard(gameTap),
   'game-repairs': guard(gameRepairs),
   'game-codex': guard(gameCodex),
+  'game-line': guard(gameLine),
   'game-companions': guard(gameCompanions),
   'game-yard': guard(gameYard),
   'game-yard-horde': guard(gameYardHorde),
