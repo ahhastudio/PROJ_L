@@ -56,7 +56,7 @@ import { formationCenter } from './formation';
 import { mapClickAction } from './ui/map-aim';
 import { Population, type WorldPoint } from './sim/population';
 import { FieldLife } from './sim/field-life';
-import { ARRIVAL_RANGE, YardVisitors } from './sim/yard-visitors';
+import { COLUMN_TO, YardVisitors } from './sim/yard-visitors';
 import { YardSiege } from './sim/yard-siege';
 import { YardTurrets } from './sim/yard-turrets';
 import { YardPlace } from './yard-place';
@@ -689,7 +689,7 @@ export class Game {
     this.view.population = this.population;
     this.view.life = this.life = new FieldLife(this.population, this.data.balance.cellSize);
     this.yardCat.trees = this.world.yardObstacles(CAT_TREES);
-    this.visitors = new YardVisitors(this.data, this.world.yardObstacles(ARRIVAL_RANGE), this.population, this.progress.population);
+    this.visitors = new YardVisitors(this.data, this.world.yardObstacles(COLUMN_TO), this.population, this.progress.population);
     this.view.setVisitors(this.visitors.guests);
     this.magazines = new Magazines(b.input.rapid);
     this.siege = new YardSiege(this.data, () => this.fog);
@@ -4475,7 +4475,7 @@ export class Game {
     this.population = new Population(this.data, this.progress.population, this.progress.landmarksDone);
     this.view.population = this.population;
     this.view.life = this.life = new FieldLife(this.population, this.data.balance.cellSize);
-    this.visitors = new YardVisitors(this.data, this.world.yardObstacles(ARRIVAL_RANGE), this.population, this.progress.population);
+    this.visitors = new YardVisitors(this.data, this.world.yardObstacles(COLUMN_TO), this.population, this.progress.population);
     this.view.setVisitors(this.visitors.guests);
     this.world.setRelics(ownedRelics(this.progress, this.data).map(r => r.id));
     this.companionSim = new CompanionSim(this.data);

@@ -278,3 +278,25 @@ it('멀리서 듬성듬성 불러 둔 무리도 걸어가면 바로 빠짐없이
   expect(all).toBeGreaterThan(15);
   expect(seen).toBe(all);
 });
+
+it('높이서 내려다볼 때는 화면 끝까지 빠짐없이, 누운 그림이 아닌 입체로 크게 그린다', () => {
+  const stage = stageForTest(), pop = new Population(GAME_DATA), view = new MonsterView(stage, GAME_DATA, undefined, 0);
+  view.population = pop;
+  view.setField(1, []);
+  view.update(0, 0, .02);      // 아래에서 듬성듬성 불러 둔 뒤에 올라간다
+  const count = () => stage.origin.children.filter((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh && o.visible);
+  stage.camera.position.set(0, 150, 18);
+  stage.camera.lookAt(0, 0, 0);
+  stage.camera.updateMatrixWorld();
+  view.update(0, 0, .02); view.update(0, 0, .02);
+  const drawn = count();
+  expect(drawn.some((m) => /-far|-walk/.test(m.name))).toBe(false);
+  let there = 0;
+  const cs = GAME_DATA.balance.cellSize, reach = Math.ceil(100 / cs);
+  for (let x = -reach; x < reach; x++) for (let y = -reach; y < reach; y++) pop.cellMembers(x, y, (_id, wx, wy) => { if (Math.abs(wx) < 75 && Math.abs(wy) < 75) there++; });
+  expect(there).toBeGreaterThan(5);
+  expect(drawn.reduce((n, m) => n + m.count, 0)).toBeGreaterThanOrEqual(there);
+  const matrix = new THREE.Matrix4();
+  drawn[0].getMatrixAt(0, matrix);
+  expect(new THREE.Vector3().setFromMatrixScale(matrix).x).toBeCloseTo(1.8);
+});

@@ -34,6 +34,12 @@ const FAR_MODEL = 100, FAR_FOV = Math.tan(55 * Math.PI / 360);
 const FIELD_RANGE = 400;
 /** 이 안(m)에서는 들판 몬스터를 빠짐없이 그리고, 초점이 FILL_STEP만큼 움직일 때마다 채운다. 그 너머는 넷에 하나만 그린다 */
 const CROWD_FULL = 115, FILL_STEP = 20;
+/** 높이 올라가 내려다볼 때 빠짐없이 그리는 거리(m): 가장 높은 탑뷰(150m)의 화면 모서리까지 */
+const TOP_FULL = 185, TOP_EYE = 30;
+/** 높이 올라갈수록 마물을 키워 그린다: 가장 높은 곳(150m)에서 이만큼 더 크게. 안 그러면 점으로 묻힌다 */
+const TOP_GROW = .8;
+/** 내려다볼 때 이 거리(m)를 넘으면 줄인 입체로 그린다. 옆모습 그림은 위에서 보면 누워 보인다 */
+const TOP_LITE = 55;
 /** 이벤트 대상·마왕은 이 거리 안이면 개수 한도와 상관없이 늘 상세 배우로 보인다. */
 const SPECIAL_RANGE = 3000;
 /** 빠른 공격의 앞쪽으로 몬스터를 불러 그리는 가장 먼 거리(m) */
@@ -550,6 +556,10 @@ export class MonsterView implements MonsterLookup {
       this.cellX = this.cellY = Number.NaN;
     }
     if (this.visitorSource.length > this.visitors.length) this.appendVisitors();
+    const at = this.stage.camera?.position;
+    this.steep = !!at && titleTime === undefined && !fastFlight && !keep && at.y > TOP_EYE && Math.hypot(at.x, at.z) < at.y * .9;
+    this.full = this.steep ? TOP_FULL : CROWD_FULL;
+    this.lofty = this.steep ? 1 + TOP_GROW * THREE.MathUtils.smoothstep(at!.y, 40, 150) : 1;
     this.refreshCells(focusX, focusY);
     if (!fastFlight && !chasing) this.fillNear(focusX, focusY);
     this.follow();
@@ -589,12 +599,13 @@ export class MonsterView implements MonsterLookup {
         this.castShadow(actor, r.shadow);
         this.settle(r, actor);
         const bash = v.pose === 'bash' ? bashAt(v.phase) : STILL;
-        this.stage.place(actor.object, m.wx - Math.sin(v.yaw) * bash.push, m.wy - Math.cos(v.yaw) * bash.push, v.hop + bash.hop, v.yaw);
+        this.stage.place(actor.object, m.wx - Math.sin(v.yaw) * bash.push, m.wy - Math.cos(v.yaw) * bash.push, (v.hop + bash.hop) * this.lofty, v.yaw);
         // 기울이고 누른 몸은 다음 프레임에 편다. 안 펴면 겹쳐 눌려 납작해진다
         if (gesture(actor.object, v, m.height, bash.lean)) r.tossed = true;
         this.footfall(v, r.dist);
         actor.update(dt);
         this.react(r, m, gusty);
+        this.grow(r);
         if (m.alive) this.emotes.show(v, m.wx, m.wy, r.dist);
         continue;
       }
@@ -611,6 +622,7 @@ export class MonsterView implements MonsterLookup {
         this.react(r, m, gusty);
         const large = Math.max(this.big, lifeSize(m.height));
         if (large > 1) { r.tossed = true; actor.object.scale.multiplyScalar(large); }
+        this.grow(r);
         if (this.big === 1 && m.alive) this.emotes.show(c, m.wx, m.wy, r.dist, LIFE_EMOTES, m.height * large + .9, 1.9);
         continue;
       }
@@ -626,6 +638,7 @@ export class MonsterView implements MonsterLookup {
       r.actor!.update(dt);
       this.react(r, m, gusty);
       if (this.big !== 1 && this.canFlatten(r, m)) { r.tossed = true; r.actor!.object.scale.multiplyScalar(this.big); }
+      if (!r.special && !m.blocksRoad && !m.boss) this.grow(r);
     }
     for (let i = this.dying.length - 1; i >= 0; i--) {
       const dd = this.dying[i];
@@ -639,6 +652,12 @@ export class MonsterView implements MonsterLookup {
   }
 
   /** 지난 프레임에 기울이거나 눌린 몸을 편다. */
+  private grow(r: Rec): void {
+    if (this.lofty === 1) return;
+    r.tossed = true;
+    r.actor!.object.scale.multiplyScalar(this.lofty);
+  }
+
   private settle(r: Rec, actor: Actor): void {
     if (!r.tossed) return;
     r.tossed = false;
@@ -775,7 +794,7 @@ export class MonsterView implements MonsterLookup {
         if (this.population) {
           // 방사형 무리의 원거리 표시 밀도는 유지한다. 실제 발사선에 든 개체는 setRun이 따로 채운다.
           populationCell(this.population, x, y, this.data, m => recs.push(this.adopt(m)),
-            (wx, wy, id) => (id & 3) === 0 || Math.hypot(wx - fx, wy - fy) <= CROWD_FULL);
+            (wx, wy, id) => (id & 3) === 0 || Math.hypot(wx - fx, wy - fy) <= this.full);
         }
         else for (const m of cellMonsters(this.seed, x, y, this.data)) recs.push(this.adopt(m));
         this.cells.set(k, recs);
@@ -787,21 +806,27 @@ export class MonsterView implements MonsterLookup {
   /** 멀리서 듬성듬성 불러 둔 칸도 가까이 가면 빠진 몬스터를 채운다. */
   private fillNear(fx: number, fy: number): void {
     const { population } = this;
-    if (!population || this.hidden || this.seed === null || Math.hypot(fx - this.fullX, fy - this.fullY) < FILL_STEP) return;
+    if (!population || this.hidden || this.seed === null || (this.full <= this.filled && Math.hypot(fx - this.fullX, fy - this.fullY) < FILL_STEP)) return;
     this.fullX = fx; this.fullY = fy;
-    const cs = this.data.balance.cellSize;
-    for (let x = Math.floor((fx - CROWD_FULL) / cs); x <= Math.floor((fx + CROWD_FULL) / cs); x++) for (let y = Math.floor((fy - CROWD_FULL) / cs); y <= Math.floor((fy + CROWD_FULL) / cs); y++) {
+    const cs = this.data.balance.cellSize, full = this.filled = this.full;
+    for (let x = Math.floor((fx - full) / cs); x <= Math.floor((fx + full) / cs); x++) for (let y = Math.floor((fy - full) / cs); y <= Math.floor((fy + full) / cs); y++) {
       const recs = this.cells.get(`${x},${y}`);
       if (!recs) continue;
       const had = recs.length;
       populationCell(population, x, y, this.data, m => recs.push(this.adopt(m)), (wx, wy, id) => {
-        if (Math.hypot(wx - fx, wy - fy) > CROWD_FULL) return false;
+        if (Math.hypot(wx - fx, wy - fy) > full) return false;
         const old = this.records.get('world:' + id);
         return !old || this.runOnly.has(old);
       });
       if (recs.length > had) this.candidatesDirty = true;
     }
   }
+  /** 높은 곳에서 내려다보는 중(탑뷰) */
+  private steep = false;
+  private lofty = 1;
+  /** 빠짐없이 그릴 거리와, 마지막으로 채운 거리 */
+  private full = CROWD_FULL;
+  private filled = 0;
   private fullX = Number.NaN;
   private fullY = Number.NaN;
 
@@ -948,7 +973,7 @@ export class MonsterView implements MonsterLookup {
           yaw = r.walkYaw ?? yaw;
         }
       }
-      const big = !this.canFlatten(r, m) ? 1 : r.life ? Math.max(this.big, lifeSize(m.height)) : this.big;
+      const big = (m.boss || m.blocksRoad ? 1 : this.lofty) * (!this.canFlatten(r, m) ? 1 : r.life ? Math.max(this.big, lifeSize(m.height)) : this.big);
       // 타이틀에서만 발걸음과 전진 거리를 같은 주기로 계산한다. 실제 개체의 자리는 바꾸지 않는다.
       let x = m.wx, y = m.wy, phase = 0;
       const stride = titleTime !== undefined && this.canFlatten(r, m) ? titleStride(r.type) : 0;
@@ -963,9 +988,10 @@ export class MonsterView implements MonsterLookup {
       }
       if (!this.frustum.visible(x, y, m.height * big, m.radius * big)) return;
       const ex = x - this.focusX - eye.x, ez = this.focusY - y - eye.z;
-      const far = this.canFlatten(r, m) && (this.keep ? Math.hypot(m.wx - this.focusX, m.wy - this.focusY) > this.keep
+      const low = this.steep && !m.boss && !m.blocksRoad && ex * ex + eye.y * eye.y + ez * ez > TOP_LITE * TOP_LITE;
+      const far = low || this.canFlatten(r, m) && (this.keep ? Math.hypot(m.wx - this.focusX, m.wy - this.focusY) > this.keep
         : this.fastFlight || ex * ex + eye.y * eye.y + ez * ez > far2);
-      const mesh = this.mobOf(r.visitor ? r.visitor.monster.type : r.type, far, false, !!stride);
+      const mesh = this.mobOf(r.visitor ? r.visitor.monster.type : r.type, far, false, !!stride, low);
       if (stride && far) mesh.setColorAt(mesh.count, this.walkFrame.setScalar(phase));
       simToWorld(x, y, this.pos, hop * big);
       this.turn.setFromAxisAngle(UP, yaw);
@@ -996,8 +1022,8 @@ export class MonsterView implements MonsterLookup {
     }
   }
 
-  private mobOf(type: string, far = false, prepare = false, walking = false): THREE.InstancedMesh {
-    const board = far ? fieldBillboard(type, prepare, walking) : null;
+  private mobOf(type: string, far = false, prepare = false, walking = false, solid = false): THREE.InstancedMesh {
+    const board = far && !solid ? fieldBillboard(type, prepare, walking) : null;
     const lite = far && !board ? farMonsterModel(type) : null;
     const key = board ? type + (board.walking ? '-walk' : '-far') : lite ? type + '-lite' : type;
     const old = this.mobs.get(key);
@@ -1027,7 +1053,7 @@ export class MonsterView implements MonsterLookup {
   prepare(): () => void {
     const kinds = Object.keys(this.data.monsters).filter(k => !NO_ACTOR.has(k));
     for (const kind of kinds) {
-      this.mobOf(kind); this.mobOf(kind, true, true);
+      this.mobOf(kind); this.mobOf(kind, true, true); this.mobOf(kind, true, false, false, true);
       if (!STAYS.has(kind)) this.flung.warm(kind);
       if (!this.pools.get(kind)?.length) this.release(kind, this.acquire(kind));
     }

@@ -27,7 +27,7 @@ export interface VisitorTuning {
   tower: number; riders: number; clumsy: number;
   mix: Record<string, number>;
   /** 집을 때리는 마물. most·others·limit는 용사 수(1..4)마다 */
-  home: { every: number; most: number[]; others: number[]; limit: number[]; watch: number; rail: number; rebuild: number;
+  home: { every: number; most: number[]; others: number[]; limit: number[]; column: number[]; watch: number; rail: number; rebuild: number;
     hold: number; mend: number; grace: number; dwarves: number; tidy: number; turret: number };
 }
 

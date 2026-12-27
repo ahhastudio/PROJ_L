@@ -107,3 +107,21 @@ describe('마당 포탑', () => {
     expect(shots).toBeGreaterThan(0);
   });
 });
+
+it('뚫린 길에는 화면 끝까지 행렬이 늘어서고, 다른 쪽 들판에도 구경꾼이 흩어진다', () => {
+  const { world, guests, siege, stats } = yard();
+  for (let t = 0; t < 90; t += .05) {
+    world.step(.05, false);
+    guests.step(.05, 0, 11.5, 0, false, false);
+    siege.step(.05, guests, { ...stats, house: { ...stats.house, hp: 1e6 } }, CALM);
+  }
+  const column = data.balance.visitors.home.column[0], road = siege.roads[siege.roads.length - 1].bearing;
+  expect(guests.waiting).toBeGreaterThan(column * .7);
+  const alive = guests.guests.filter((g) => g.monster.alive).map((g) => {
+    const m = g.monster;
+    return { along: m.wx * Math.sin(road) + m.wy * Math.cos(road), side: Math.abs(m.wx * Math.cos(road) - m.wy * Math.sin(road)) };
+  });
+  // 길을 10m씩 끊어 보아도 빈 토막이 없다
+  for (let from = 30; from < 100; from += 10) expect(alive.filter((a) => a.along >= from && a.along < from + 10 && a.side < 30).length).toBeGreaterThan(4);
+  expect(alive.filter((a) => a.along < 0).length).toBeGreaterThan(60);
+}, 60000);

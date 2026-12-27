@@ -51,6 +51,7 @@ export class YardSiege {
     const band = Math.max(1, Math.min(4, stats.active.length)) - 1;
     yard.limit = t.limit[band];
     yard.others = t.others[band];
+    yard.columnSize = t.column[band];
     this.share(yard);
     if (f.cleaning) { this.bitten = this.wait = 0; this.house = 1; yard.callOff(); return false; }
     this.wait += dt;
