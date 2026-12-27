@@ -43,6 +43,8 @@ export interface Actor {
   setCheering?(on: boolean): void;
   setBed?(on: boolean): void;
   setVisitorPose?(pose: VisitorPose | null, phase: number): void;
+  /** 네 발·여덟 발 짐승의 달리기(gallop, scuttle, pounce)와 그 한 바퀴의 진행 0..1. null이면 평소 걸음 */
+  setStride?(run: string | null, at: number): void;
   setSwordReach?(reach: number | null, lift?: number): void;
   /** 합동기 컷 전용. 3인일 때는 왼쪽·오른쪽·주인공 순서. null이면 본 장면 자세로 복귀. */
   setCutPose?(t: number | null, slot?: number, count?: number, seconds?: number, lead?: number): void;
@@ -330,6 +332,7 @@ function toonFrom(src: THREE.Material, cache: Map<THREE.Material, THREE.Material
   return mat;
 }
 
+const LEG_BONES = new Set(['thigh_l', 'calf_l', 'foot_l', 'toes_l', 'thigh_r', 'calf_r', 'foot_r', 'toes_r']);
 const STRIDE_BONES = ['thigh_l', 'thigh_r', 'upperarm_l', 'upperarm_r'];
 
 /** 걷기 클립에서 팔다리 뼈의 가운데 자세: 반 걸음 떨어진 두 순간의 중간. */
@@ -637,7 +640,60 @@ class GlbActor implements Actor {
     return { time, weight, swing: weight * Math.sin(2 * Math.PI * time / walk.getClip().duration) };
   }
 
+  /** 차지하거나 공격하는 동안에도 걸으면 다리는 걷기 클립을 따른다: 다리뼈와 그 곡선, 걷기 시계(초), 섞은 몫 0..1 */
+  private legs?: { bone: THREE.Object3D; curve: THREE.Interpolant; saved: THREE.Quaternion; mid?: THREE.Quaternion }[];
+  private legTime = 0;
+  private legLevel = 0;
+  private roaming = false;
+
+  private walkingLegs() {
+    const clip = this.tpl.clips.get('walk');
+    return this.legs ??= !clip ? [] : clip.tracks.flatMap(track => {
+      const [name, kind] = track.name.split('.');
+      if (kind !== 'quaternion' || !LEG_BONES.has(name)) return [];
+      const bone = this.act.getObjectByName(name);
+      return bone ? [{ bone, curve: (track as unknown as { createInterpolant(): THREE.Interpolant }).createInterpolant(), saved: bone.quaternion.clone(), mid: this.tpl.strideMid.get(name) }] : [];
+    });
+  }
+
+  /** 클립과 자세를 다 입힌 뒤 부른다. 발을 디뎠으면 true. */
+  private stepLegs(dt: number): boolean {
+    const clip = this.tpl.clips.get('walk'), walk = this.actions.get('walk');
+    if (!clip || !walk) return false;
+    const pure = this.loopAnim === 'walk' && !this.shot && walk === this.current;
+    const busy = this.roaming && !pure && (this.shot === 'attack' || this.loopAnim === 'charge');
+    this.legLevel = Math.min(1, Math.max(0, this.legLevel + (busy ? dt / .08 : -dt / .12)));
+    if (pure && this.legLevel <= 0) { this.legTime = walk.time; return false; }
+    const before = this.legTime / clip.duration;
+    this.legTime = (this.legTime + dt * walk.timeScale) % clip.duration;
+    if (this.legLevel <= 0) return false;
+    const k = THREE.MathUtils.smoothstep(this.legLevel, 0, 1);
+    for (const leg of this.walkingLegs()) {
+      const [x, y, z, w] = leg.curve.evaluate(this.legTime) as ArrayLike<number> as number[];
+      leg.saved.copy(leg.bone.quaternion);
+      this.qm.set(x, y, z, w);
+      if (leg.mid) this.widen(leg.mid, this.stride - 1);
+      leg.bone.quaternion.slerp(this.qm, k);
+    }
+    this.legsOn = true;
+    return this.legLevel > .5 && crossedFootfall(before, this.legTime / clip.duration);
+  }
+  private legsOn = false;
+
+  /** qm을 가운데 자세 mid에서 벗어난 만큼 k배 더 벌린다. */
+  private widen(mid: THREE.Quaternion, k: number): void {
+    this.qm.premultiply(this.qr.copy(mid).invert());
+    if (this.qm.w < 0) this.qm.set(-this.qm.x, -this.qm.y, -this.qm.z, -this.qm.w);
+    const sin = Math.hypot(this.qm.x, this.qm.y, this.qm.z);
+    if (sin > 1e-5) {
+      const half = Math.atan2(sin, this.qm.w) * (1 + k), m = Math.sin(half) / sin;
+      this.qm.set(this.qm.x * m, this.qm.y * m, this.qm.z * m, Math.cos(half));
+    }
+    this.qm.premultiply(mid);
+  }
+
   setWalkSpeed(v: number): void {
+    this.roaming = v > .3;
     const walk = v > 0 ? this.action('walk') : null;
     if (!walk) return;
     const c = walkClip(v, this.tpl.walkSpeed);
@@ -691,6 +747,8 @@ class GlbActor implements Actor {
     if (this.blending) { this.leaveBlend(next, fade); return; }
     if (!next || next === this.current) return;
     next.reset().setEffectiveWeight(1).play();
+    // 공격하며 걷던 발걸음을 이어 간다
+    if (this.legLevel > 0 && next === this.actions.get('walk')) next.time = this.legTime;
     if (this.current) this.current.crossFadeTo(next, fade, false);
     this.current = next;
   }
@@ -792,6 +850,7 @@ class GlbActor implements Actor {
     this.samplePose = pose;
     // 지난 프레임에 더한 뼈 회전을 걷어 낸다(클립이 다루지 않는 뼈에 쌓이지 않게)
     for (let i = 0; i < this.bones.length; i++) this.bones[i]?.quaternion.copy(this.saved[i]);
+    if (this.legsOn) { for (const l of this.legs!) l.bone.quaternion.copy(l.saved); this.legsOn = false; }
     for (const s of this.strides) s.bone.quaternion.copy(s.saved);
     if (this.headTurned) { this.headBone!.quaternion.copy(this.headSaved!); this.headTurned = false; }
     this.clock += dt;
@@ -814,6 +873,7 @@ class GlbActor implements Actor {
     this.applyStride();
     if (this.sweepDust) this.sweepDust.visible = false;
     this.applyHeroPose();
+    if (this.cls && this.stepLegs(dt)) this.stepped = true;
     if (!this.cls && this.bones.length) this.applyVisitorPose();
     // 쏘는 순간까지는 시위를 당긴 채로
     const drawn = this.shot === 'attack' && !this.preparedShot && this.shotT < STRIKE_AT ? 1 : 0;

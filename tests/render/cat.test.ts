@@ -91,14 +91,18 @@ it('한 원본에서 갈아입혀도 마당의 털색과 귀는 변하지 않고
   expect(Math.hypot(yard.spot.wx, yard.spot.wy)).toBeLessThan(80);
   for (let i = 0; i < 900; i++) yard.update(p, true, 1 / 30, 0, 0, 11.5);
   expect(Math.hypot(yard.spot.wx, yard.spot.wy)).toBeCloseTo(34, 0);
-  // 드워프네가 이사 오면 천막을 뚫지 않고 바깥으로 돌아간다
-  yard.camp = true;
-  const clear = () => Math.hypot(yard.spot.wx + 19, yard.spot.wy + 27.5);
-  for (const aim of [1.8, 3.1, 4.4, 5.6, 4.2, 2.6]) for (let i = 0; i < 700; i++) { yard.update(p, true, 1 / 30, aim, 0, 0); expect(clear()).toBeGreaterThan(14); }
-  yard.settle(-19, -60);
-  lead(4, 0, 0, 0, 1);
-  expect(clear()).toBeGreaterThan(16.9);
-  yard.camp = false;
+  // 길목의 나무를 뚫지 않고 끼고 돈다
+  const trees = [{ wx: 0, wy: 34, radius: 2 }, { wx: 30, wy: -14, radius: 3 }, { wx: -33, wy: 3, radius: 2.5 }];
+  yard.trees = trees;
+  const clear = () => Math.min(...trees.map(t => Math.hypot(yard.spot.wx - t.wx, yard.spot.wy - t.wy) - t.radius));
+  for (let i = 0; i < 300; i++) yard.update(p, true, 1 / 30, 1, 0, 0);
+  for (const aim of [1.8, 3.1, 4.4, 5.6, .2, 2.6]) for (let i = 0; i < 700; i++) { yard.update(p, true, 1 / 30, aim, 0, 0); expect(clear()).toBeGreaterThan(3); }
+  // 똑바로 들이받아도 한쪽으로 돌아 지나간다
+  yard.trees = [{ wx: 0, wy: 100, radius: 2 }];
+  yard.settle(0, 80);
+  lead(6, 0, 0, 0, 1);
+  expect(yard.spot.wy).toBeGreaterThan(110);
+  yard.trees = [];
   yard.reset();
   expect(cat.group.visible).toBe(false);
 });

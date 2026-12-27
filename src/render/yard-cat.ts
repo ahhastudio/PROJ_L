@@ -1,4 +1,3 @@
-import { CAMP } from './yard-miner';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CatModel, type CatEyes, type CatPose } from './cat-model';
@@ -31,11 +30,44 @@ const STAND = 2.2, PAUSE = .5;
 const STILL = { x: 0, y: 0 };
 const rest: CatPose[] = ['sit', 'loaf', 'crouch', 'sit', 'curl', 'loaf'];
 
-const CAMP_AT = Math.atan2(CAMP.wx, CAMP.wy), CAMP_FAR = Math.hypot(CAMP.wx, CAMP.wy);
-/** 이 방위에서 집고양이가 도는 거리(m): 드워프네 앞에서는 그 바깥으로 돌아간다. */
-function orbit(angle: number, camp: boolean): number {
-  const off = turnTo(angle, CAMP_AT), over = CAMP.r ** 2 - (CAMP_FAR * Math.sin(off)) ** 2;
-  return camp && Math.cos(off) > 0 && over > 0 ? Math.max(RADIUS, CAMP_FAR * Math.cos(off) + Math.sqrt(over)) : RADIUS;
+export interface Tree { wx: number; wy: number; radius: number }
+/** 나무에서 띄우는 거리(m, 몸의 반지름), 걸리면 옆으로 밀려나는 빠르기(m/s) */
+const CLEAR = 3.4, PUSH = 24;
+/** 집을 한 바퀴 도는 길: 방위 TURNS칸마다 집에서의 거리(m) */
+const TURNS = 180, NEAR = 22, FAR = 62;
+/** 길을 정할 때 살펴야 하는 나무까지의 거리(m) */
+export const CAT_TREES = FAR + 8;
+
+/**
+ * 나무를 끼고 집을 한 바퀴 도는 길. 되도록 RADIUS에 붙고, 한 칸에 1m씩만 안팎으로 옮긴다.
+ * 다 막힌 방위가 있어도 가장 덜 겹치는 데로 지나간다.
+ */
+export function catPath(trees: readonly Tree[]): number[] {
+  const rows = FAR - NEAR + 1, toll: number[][] = [];
+  for (let i = 0; i < TURNS; i++) {
+    const a = i * Math.PI * 2 / TURNS, s = Math.sin(a), c = Math.cos(a);
+    toll.push(Array.from({ length: rows }, (_, r) => {
+      const d = NEAR + r;
+      let cost = .02 * (d - RADIUS) ** 2;
+      for (const t of trees) { const over = t.radius + CLEAR - Math.hypot(d * s - t.wx, d * c - t.wy); if (over > 0) cost += 300 + 100 * over; }
+      return cost;
+    }));
+  }
+  const first = toll[0].indexOf(Math.min(...toll[0])), from: number[][] = [];
+  let cost = toll[0].map((_, r) => r === first ? 0 : Infinity);
+  for (let i = 1; i <= TURNS; i++) {
+    const back: number[] = [];
+    cost = cost.map((_, r) => {
+      let best = Infinity;
+      for (const d of [-1, 0, 1]) { const c = (cost[r + d] ?? Infinity) + .3 * Math.abs(d); if (c < best) { best = c; back[r] = r + d; } }
+      return best + toll[i % TURNS][r];
+    });
+    from.push(back);
+  }
+  // 한 바퀴를 돌아 떠난 자리로 이어진다
+  const path: number[] = [];
+  for (let i = TURNS, r = first; i > 0; r = from[i - 1][r], i--) path[i % TURNS] = NEAR + r;
+  return path;
 }
 
 /** 유골을 부순 뒤 처음 마당에 돌아오면 북문에서 현관으로 걸어온다. */
@@ -67,8 +99,36 @@ export class YardCat {
   private whirl = 1;
   /** 조종할 때 들어갈 수 없는 자리(sim 좌표) */
   barred?: (wx: number, wy: number) => boolean;
-  /** 드워프네가 마당 곁에 산다 */
-  camp = false;
+  /** 집 둘레의 나무(sim 좌표). 바꾸면 도는 길도 새로 잡는다 */
+  set trees(trees: readonly Tree[]) { this.around = trees; this.path = undefined; }
+  private around: readonly Tree[] = [];
+  private path?: number[];
+
+  /** 이 방위에서 집고양이가 도는 거리(m) */
+  private orbit(angle: number): number {
+    const path = this.path ??= catPath(this.around), at = angle / (Math.PI * 2) * TURNS, i = Math.floor(at);
+    const step = (n: number): number => path[(n % TURNS + TURNS) % TURNS];
+    return THREE.MathUtils.lerp(step(i), step(i + 1), at - i);
+  }
+
+  /** (x, y)로 (dx, dy)만큼 왔다. 나무에 걸쳤으면 가던 쪽 옆으로 비껴 밀려난 자리를 돌려준다. */
+  private skirt(x: number, y: number, dx: number, dy: number, dt: number): [number, number] {
+    if (!(dt > 0)) return [x, y];
+    const step = Math.hypot(dx, dy);
+    for (const t of this.around) {
+      let ox = x - t.wx, oy = y - t.wy;
+      const away = Math.hypot(ox, oy), over = t.radius + CLEAR - away;
+      if (over <= 0) continue;
+      if (away > .01) { ox /= away; oy /= away; } else { ox = 1; oy = 0; }
+      const push = Math.min(over, PUSH * dt), into = -(dx * ox + dy * oy);
+      x += ox * push; y += oy * push;
+      // 똑바로 들이받아도 멈추지 않고 한쪽으로 돌아간다
+      if (into <= 0) continue;
+      const side = dy * ox - dx * oy >= 0 ? 1 : -1, slip = step > 0 ? into * into / step : 0;
+      x -= oy * side * slip; y += ox * side * slip;
+    }
+    return [x, y];
+  }
 
   constructor(private readonly origin: THREE.Group) {}
 
@@ -165,14 +225,21 @@ export class YardCat {
       this.goal = Math.atan2(x + far * s, y + far * c);
     }
     // 멀리 나가 있었으면 울타리 곁으로 돌아온다
-    const left = turnTo(this.angle, this.goal), home = orbit(this.angle, this.camp) - this.radius, walking = Math.abs(left) > .01 || Math.abs(home) > .1;
+    const left = turnTo(this.angle, this.goal), home = this.orbit(this.angle) - this.radius, walking = Math.abs(left) > .01 || Math.abs(home) > .1;
     // 천천히 떠나고, 다 와서는 걸음을 늦춘다
     const room = Math.abs(left) * this.radius, fast = walking ? Math.min(SPEED + Math.max(0, room - 30) * .1, 1.1 + 1.5 * room) : 0;
     this.speed += (fast - this.speed) * (1 - Math.exp(-3.5 * dt));
     const step = Math.sign(left) * Math.min(Math.abs(left), this.speed / this.radius * dt), inward = Math.sign(home) * Math.min(Math.abs(home), PACE * dt);
     const heading = this.angle + Math.atan2(step * this.radius, inward);
+    const was = this.spot;
     this.angle += step;
     this.radius += inward;
+    // 도는 길은 이미 나무를 비켜 간다. 멀리서 돌아오는 동안에만 만나는 나무를 끼고 돈다
+    if (Math.abs(home) > 2.5) {
+      const now = this.spot, [px, py] = this.skirt(now.wx, now.wy, now.wx - was.wx, now.wy - was.wy, dt);
+      this.angle = Math.atan2(px, py);
+      this.radius = Math.max(KEEP_OUT, Math.hypot(px, py));
+    }
     this.place(cat);
     cat.wiggle = 1;
     // 걸을 때는 가는 쪽을, 쉴 때는 집을 본다
@@ -196,10 +263,12 @@ export class YardCat {
     const s = Math.sin(aim), c = Math.cos(aim), was = this.spot;
     const dx = (s * this.ahead + c * this.side) * dt, dy = (c * this.ahead - s * this.side) * dt;
     // 막힌 자리는 곁으로 미끄러져 돌아간다
-    const blocked = (x: number, y: number): boolean => !!this.barred?.(x, y) || this.camp && Math.hypot(x - CAMP.wx, y - CAMP.wy) < CAMP.r;
+    const blocked = (x: number, y: number): boolean => !!this.barred?.(x, y);
     // 이미 막힌 자리에 서 있으면 걸어 나올 수 있게 둔다
     const way = blocked(was.wx, was.wy) ? [dx, dy] : [[dx, dy], [dx, 0], [0, dy]].find(([x, y]) => !blocked(was.wx + x, was.wy + y)) ?? [0, 0];
-    const x = was.wx + way[0], y = was.wy + way[1];
+    let x = was.wx + way[0], y = was.wy + way[1];
+    const slid = this.skirt(x, y, way[0], way[1], dt);
+    if (!blocked(...slid) || blocked(x, y)) [x, y] = slid;
     this.angle = this.goal = Math.atan2(x, y);
     this.radius = Math.max(KEEP_OUT, Math.hypot(x, y));
     this.place(cat);

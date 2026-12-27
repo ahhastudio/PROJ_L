@@ -1,4 +1,4 @@
-// 직접 조종하는 집고양이의 몸: 커지면서 통통 뛰어 나가고, 다한 자리를 덮친 뒤 돌아앉아 웃는다.
+// 직접 조종하는 집고양이의 몸: 통통 뛰어 나가고, 다한 자리를 덮친 뒤 돌아앉아 웃는다.
 // 덜 모았으면 앞을 한 번 덮친다. 어느 쪽이든 멈춘 자리에 그대로 남는다. 어디까지 갔는지는 sim의 CatRunner가 정한다.
 import * as THREE from 'three';
 import type { CatRunner } from '../sim/cat-dash';
@@ -6,14 +6,14 @@ import type { CatEyes, CatModel, CatPose } from './cat-model';
 import { Dust, hopAt } from './giant-cat';
 import { turnTo } from './yard-cat';
 
-/** 마당에 앉은 크기, 다 커진 크기 */
-const HOME = 2, BIG = 4.6;
+/** 마당에 앉은 크기 그대로 달린다 */
+const HOME = 2;
 const HOP = .42, POUNCE = .62;
 /** 멈춘 뒤 보여 주는 시간(초): 멀리 달렸을 때, 폴짝 뛰었을 때 */
 export const DASH_REST = 1.7, HOP_REST = .4;
 /** 집 위를 지날 때 넘는 높이(m)와, 솟기 시작하는 거리(m) */
 const OVER = 13, HOUSE = 40;
-const { clamp, lerp, smoothstep } = THREE.MathUtils;
+const { clamp, smoothstep } = THREE.MathUtils;
 
 export class CatDashView {
   private readonly shade = new THREE.Mesh(new THREE.CircleGeometry(1.75, 32).rotateX(-Math.PI / 2),
@@ -60,8 +60,7 @@ export class CatDashView {
     if (!cat || !run) return;
     this.clock += dt;
     this.squash = Math.max(0, this.squash - dt * 4.5);
-    // 달리는 동안만 커지고, 웃고 나면 제 크기로 돌아온다
-    const size = run.hop ? HOME : lerp(HOME, BIG, smoothstep(run.t, .05, .75) * (1 - smoothstep(this.rest, 1.05, 1.6)));
+    const size = HOME;
     this.at.set(wx, 0, -wy);
     let tilt = 0, pose: CatPose = 'leap', eyes: CatEyes = 'play', to = Math.PI - bearing;
     if (!run.done) {

@@ -36,6 +36,8 @@ const FIELD_RANGE = 400;
 const CROWD_FULL = 115, FILL_STEP = 20;
 /** 이벤트 대상·마왕은 이 거리 안이면 개수 한도와 상관없이 늘 상세 배우로 보인다. */
 const SPECIAL_RANGE = 3000;
+/** 빠른 공격의 앞쪽으로 몬스터를 불러 그리는 가장 먼 거리(m) */
+const AHEAD_MAX = 700;
 const SELECT_STEP = 4;
 const SELECT_PERIOD = 0.5;
 /** 빠르게 날며 무더기로 잡을 때도 다시 고르기는 이 간격(초)까지만. */
@@ -581,6 +583,7 @@ export class MonsterView implements MonsterLookup {
         actor.setVisitorPose?.(v.pose === 'bash' ? 'wait' : v.pose, v.phase);
         actor.play(v.pose === 'sit' ? 'rest' : v.speed > 0 ? 'walk' : 'idle');
         if (v.speed > 0) actor.setWalkSpeed?.(v.speed);
+        actor.setStride?.(v.run, v.runAt);
         this.castShadow(actor, r.shadow);
         this.settle(r, actor);
         const bash = v.pose === 'bash' ? bashAt(v.phase) : STILL;
@@ -736,15 +739,18 @@ export class MonsterView implements MonsterLookup {
     if (this.seed === null || this.hidden) return;
     const cs = this.data.balance.cellSize;
     const cx = Math.floor(fx / cs), cy = Math.floor(fy / cs);
-    if (cx === this.cellX && cy === this.cellY) return;
+    // 앞쪽 부채꼴이 한 칸 넘게 자라거나 줄어도 다시 고른다
+    const fan = Math.floor(this.ahead / cs);
+    if (cx === this.cellX && cy === this.cellY && fan === this.cellFan) return;
     this.cellX = cx;
     this.cellY = cy;
+    this.cellFan = fan;
     // 칸 경계 기준 범위: 이 칸 안 어디에 초점이 있어도 FIELD_RANGE(+무리 퍼짐)까지 덮는다
     const reach = this.population ? 240 : FIELD_RANGE + this.data.balance.packSpread;
     const { x0, x1, y0, y1 } = cellLoadRange(cx, cy, cs, reach);
     for (const [k, recs] of this.cells) {
       const [kx, ky] = k.split(',').map(Number);
-      if (kx < x0 - 1 || kx > x1 + 1 || ky < y0 - 1 || ky > y1 + 1) {
+      if ((kx < x0 - 1 || kx > x1 + 1 || ky < y0 - 1 || ky > y1 + 1) && !this.laneCell(kx, ky, cs, fx, fy)) {
         for (const r of recs) {
           // 이번 판 몬스터는 판 전용 기록으로 남긴다(기술이 맞히면 보이게)
           if (this.run.has(r.key) && r.field?.worldId === undefined) this.runOnly.add(r);
@@ -753,8 +759,13 @@ export class MonsterView implements MonsterLookup {
         this.cells.delete(k);
       }
     }
-    for (let x = x0; x <= x1; x++) {
-      for (let y = y0; y <= y1; y++) {
+    const out = fan * cs > reach ? this.ahead * .8 + 90 : 0, ax = this.dirX * this.ahead, ay = this.dirY * this.ahead;
+    const wide = (a: number, side: number, sign: number): number => out ? sign * Math.max(0, sign * a + Math.abs(side) * out) : 0;
+    const lx = Math.min(x0, Math.floor((fx + wide(ax, this.dirY, -1)) / cs)), hx = Math.max(x1, Math.floor((fx + wide(ax, this.dirY, 1)) / cs));
+    const ly = Math.min(y0, Math.floor((fy + wide(ay, this.dirX, -1)) / cs)), hy = Math.max(y1, Math.floor((fy + wide(ay, this.dirX, 1)) / cs));
+    for (let x = lx; x <= hx; x++) {
+      for (let y = ly; y <= hy; y++) {
+        if ((x < x0 || x > x1 || y < y0 || y > y1) && !this.laneCell(x, y, cs, fx, fy)) continue;
         const k = `${x},${y}`;
         if (this.cells.has(k)) continue;
         const recs: Rec[] = [];
@@ -812,13 +823,32 @@ export class MonsterView implements MonsterLookup {
     this.selectDirty = true;
   }
 
+  /** 빠르게 나는 공격이 AHEAD초 뒤에 닿을 앞쪽 부채꼴. 그 안의 몬스터는 표시 거리 밖에서도 그린다 */
+  private ahead = 0;
+  private dirX = 0;
+  private dirY = 0;
+  lookAhead(lane: { dx: number; dz: number; speed: number } | null, fast: boolean, dt: number): void {
+    const want = fast && lane ? Math.min(AHEAD_MAX, lane.speed * .6) : 0;
+    if (fast && lane) { this.dirX = lane.dx; this.dirY = -lane.dz; }
+    this.ahead += (want - this.ahead) * (1 - Math.exp(-(want > this.ahead ? 6 : 1.2) * dt));
+    if (this.ahead < 1) this.ahead = 0;
+  }
+  private laneCell(x: number, y: number, cs: number, fx: number, fy: number): boolean {
+    return this.ahead > 240 && this.inLane((x + .5) * cs - fx, (y + .5) * cs - fy);
+  }
+  private cellFan = 0;
+  private inLane(dx: number, dy: number): boolean {
+    const along = dx * this.dirX + dy * this.dirY;
+    return along > 0 && along < this.ahead && Math.abs(dx * this.dirY - dy * this.dirX) < 90 + along * .8;
+  }
+
   /** 가까운 순 고르기: 상세 배우 DETAIL_MAX + 범위 안 이벤트 대상, 나머지는 무리로. 빠진 배우는 풀로. */
   private select(fx: number, fy: number): void {
     this.selX = fx;
     this.selY = fy;
     this.selT = this.time;
     this.selectDirty = this.killed = false;
-    const near: Rec[] = [];
+    const near: Rec[] = [], lane: Rec[] = [];
     const wanted: Rec[] = [];
     for (const r of this.candidates) {
       r.want = false;
@@ -839,9 +869,8 @@ export class MonsterView implements MonsterLookup {
       r.dist = Math.hypot(m.wx - fx, m.wy - fy);
       if (r.special) {
         if (r.dist <= (r.type === 'gatekeeper' ? FIELD_RANGE : SPECIAL_RANGE)) { r.want = true; wanted.push(r); }
-      } else if (r.dist <= FIELD_RANGE) {
-        near.push(r);
-      }
+      } else if (r.dist <= FIELD_RANGE) near.push(r);
+      else if (this.ahead && this.inLane(m.wx - fx, m.wy - fy)) lane.push(r);
     }
     // 수천 마리를 모두 줄 세우지 않게: 10m 고리마다 세어 가까운 DETAIL_MAX마리가 들 고리까지만 앞으로 모아 줄 세운다
     const rings = new Array<number>(FIELD_RANGE / 10 + 1).fill(0);
@@ -863,6 +892,7 @@ export class MonsterView implements MonsterLookup {
     wanted.forEach((r, i) => { r.shadow = r.special || i < SHADOW_ACTORS; });
     this.wanted = wanted;
     this.crowdRecs = near.length > n ? near.slice(n) : [];
+    for (const r of lane) this.crowdRecs.push(r);
     this.crowdMoves = this.crowdRecs.some(r => r.visitor);
     for (const r of this.withActor) {
       if (r.want) continue;
@@ -1033,6 +1063,7 @@ export class MonsterView implements MonsterLookup {
   private release(kind: string, actor: Actor): void {
     // 마당 자세(잠·앉기 등)는 고블린만이 아니라 증원 종도 쓴다. 풀로 돌아가면 풀어 둔다.
     actor.setVisitorPose?.(null, 0);
+    actor.setStride?.(null, 0);
     flash(actor, null);
     actor.object.visible = false;
     actor.object.rotation.set(0, 0, 0, 'XYZ');

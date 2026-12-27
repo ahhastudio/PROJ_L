@@ -306,7 +306,6 @@ export class RaidPlace {
 
   open(handlers: PlaceHandlers, mapId: string, count: number, side: -1 | 0 | 1 = 0, max = false): void {
     this.root.classList.add('overview');
-    this.root.classList.toggle('wide', side !== 0);
     this.root.style.opacity = '';
     this.root.classList.remove('moving', 'urgent');
     this.ground.classList.remove('on');

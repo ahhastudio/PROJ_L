@@ -105,11 +105,12 @@ import { ARRIVE, LOUNGE, TitleTrip } from './render/title-trip';
 import { loadOptions, saveOptions } from './options';
 import { availableHouse, houseGoals, type HouseGoals } from './sim/house-styles';
 import { applyRelicCooldown, launchBoost, ownedRelics, relicFrom } from './sim/relics';
-import { YardCat } from './render/yard-cat';
+import { CAT_TREES, YardCat } from './render/yard-cat';
 import { GiantCat, STIR, WAKE_SECONDS } from './render/giant-cat';
 import { wakesCat } from './sim/giant-cat';
-import { YardMiner } from './render/yard-miner';
-import { CAMP_BOOM, CAMP_CHEER, CAMP_IN, CAMP_LEAVE, CAMP_SECONDS, CAMP_WARM, campCamera } from './render/dwarf-camp';
+import { YardDwarves } from './render/yard-dwarves';
+import { BEE_GIFT, GIFT_CARD, TREE_SECONDS } from './render/elves';
+import { CAMP_BOOM, CAMP_CHEER, CAMP_GIFT, CAMP_IN, CAMP_LEAVE, CAMP_SECONDS, CAMP_WARM, campCamera } from './render/dwarf-camp';
 import { minerRate, Takings } from './sim/dwarf-camp';
 import { CAT_WIDTH, catBarred, catReach } from './sim/cat-dash';
 import { CatDashView, DASH_REST, HOP_REST } from './render/cat-dash';
@@ -192,7 +193,6 @@ const CAT_NEAR = 160;
 const CAT_SOLID = 150;
 /** 볼거리 연출(초). 세계수는 엘프들이 환호한다 */
 const SCENE_SECONDS = 2.8;
-const TREE_SECONDS = 3.4;
 const FOE_ALERT: Record<FoeId, string> = { knights: 'Royal Knights!', allKnights: 'The Whole Royal Army!', dragon: 'The Dragon Woke Up!', bones: 'Skeleton Army!' };
 /** 마당에서 보이는 공격의 기본 빠르기(m/s). 크기와 잔상도 이 빠르기로 잡는다. */
 const YARD_VIEW_SPEED = 40;
@@ -453,7 +453,7 @@ export class Game {
   private readonly codex: Codex;
   private readonly yardCat: YardCat;
   private readonly giantCat: GiantCat;
-  private readonly yardMiner: YardMiner;
+  private readonly yardDwarves: YardDwarves;
   private readonly catDash: CatDashView;
   /** 다음 발사는 고양이가 달린다 */
   private catPicked = false;
@@ -665,8 +665,8 @@ export class Game {
     this.stage = new Stage(canvas);
     this.yardCat = new YardCat(this.stage.origin);
     this.yardCat.barred = (wx, wy) => catBarred(wx, wy, this.data);
-    this.yardMiner = new YardMiner(this.stage.origin);
-    this.yardMiner.onStrike = () => this.audio.play('stone', .07, 1.9, .3);
+    this.yardDwarves = new YardDwarves(this.stage.origin);
+    this.yardDwarves.onStrike = () => this.audio.play('stone', .07, 1.9, .3);
     this.giantCat = this.makeGiantCat();
     this.catDash = new CatDashView(this.stage.origin);
     this.catDash.onVoice = kind => this.audio.play(kind === 'meow' ? 'catMeow' : 'catPounce', kind === 'meow' ? .7 : .5);
@@ -688,6 +688,7 @@ export class Game {
     this.population = new Population(this.data, this.progress.population, this.progress.landmarksDone);
     this.view.population = this.population;
     this.view.life = this.life = new FieldLife(this.population, this.data.balance.cellSize);
+    this.yardCat.trees = this.world.yardObstacles(CAT_TREES);
     this.visitors = new YardVisitors(this.data, this.world.yardObstacles(ARRIVAL_RANGE), this.population, this.progress.population);
     this.view.setVisitors(this.visitors.guests);
     this.magazines = new Magazines(b.input.rapid);
@@ -821,7 +822,7 @@ export class Game {
     const scope = new WarmupScope(), deadline = performance.now() + 20_000;
     this.skipWarmup = true;
     try {
-      await waitForModels(Promise.all([this.yardCat.prepare(), this.giantCat.prepare(), this.yardMiner.prepare(), this.world.wonders.camp.prepare()]), 2000);
+      await waitForModels(Promise.all([this.yardCat.prepare(), this.giantCat.prepare(), this.yardDwarves.prepare(), this.world.wonders.camp.prepare()]), 2000);
       if (performance.now() >= deadline) return;
       scope.defer(this.view.prepare());
       if (performance.now() >= deadline) return;
@@ -1120,7 +1121,6 @@ export class Game {
     if (mode !== 'raid') { this.takings.tick(dt, this.progress); this.mineGold(dt); }
     // 달리는 동안 몸은 catDash가 움직인다
     const paw = this.catReady ? this.yardCat.spot : null;
-    this.yardCat.camp = this.progress.wondersDone.includes('dwarf');
     if (!this.run?.sim.cat && this.yardCat.update(this.progress, this.flow.mode === 'yard' && !this.giantCat.giving && !this.catGift, dt, this.viewBearing, this.x, this.y, this.catReady ? this.flow.charging ? Math.max(.001, this.charge) : 0 : undefined, this.catMove) && welcomeCat(this.progress)) {
       this.save();
       this.audio.play('tap', .45);
@@ -1130,7 +1130,8 @@ export class Game {
       const now = this.yardCat.spot;
       if (this.fog.revealSegment(paw.wx, paw.wy, now.wx, now.wy, SHOT_REVEAL)) this.progress.fog = this.fog.encode();
     }
-    if (this.yardMiner.update(this.progress, this.flow.mode !== 'raid', this.flow.mode === 'yard', dt, this.viewBearing)) {
+    const hurt = this.progress.cleanup.remaining > 0 || this.siege.house < .995 || this.siege.fence < .995;
+    if (this.yardDwarves.update(this.progress, this.flow.mode !== 'raid' && !this.cinema.onStage, this.flow.mode === 'yard', hurt, this.options.houseSkin, dt)) {
       this.progress.miner = true;
       this.save();
       this.audio.play('join', .5);
@@ -1280,7 +1281,9 @@ export class Game {
     const fastFlight = chasing && this.fxDt >= dt * .85;
     this.world.wonders.camp.big = this.rig.monsterScale;
     const keep = this.onCat && (mode === 'yard' || mode === 'run') ? CAT_SOLID : 0;
-    this.world.update(this.rig.focusX, this.rig.focusY, lane, fastFlight, keep);
+    this.world.update(this.rig.focusX, this.rig.focusY, lane, fastFlight, keep, mode === 'yard' && this.rig.view > .3);
+    this.view.lookAhead(lane, fastFlight, this.fxDt);
+    this.effects.near = mode === 'yard';
     this.updateGuide(dt);
     this.view.update(this.rig.focusX, this.rig.focusY, this.fxDt, fastFlight, this.rig.monsterScale, chasing, keep);
     // 습격 중이면 계산 박자 사이를 지난 몫만큼 이어 그린다(경고 중에는 박자가 돌지 않아 0)
@@ -1462,8 +1465,11 @@ export class Game {
     this.reportAchievements();
     this.houseGoals = houseGoals(this.progress, this.data);
     // 거인의 대검은 고양이가 물고 와서 내려놓을 때 알린다(makeGiantCat)
-    const found = syncJournal(this.progress, this.data).filter(r => r.source.kind !== 'wonder' || r.source.id !== 'bones');
-    if (found.length) this.hud.relic(found[found.length - 1]);
+    const found = syncJournal(this.progress, this.data).filter(r => (r.source.kind !== 'wonder' || r.source.id !== 'bones') && !this.handed.has(r.id));
+    // 볼거리의 유물은 장면 없이 얻어도 큰 카드로 보여 준다
+    const great = found.filter(r => r.source.kind === 'wonder');
+    for (const r of great) { this.handed.add(r.id); this.hud.relicReveal(r, 0); }
+    if (found.length > great.length) this.hud.relic(found.filter(r => r.source.kind !== 'wonder').pop()!);
     this.sounds.relics(found);
     this.worldSaveTimer = 0;
     this.progress.population = this.population.save(this.visitors.guests.map(g => g.monster), this.visitors.saveTroops());
@@ -2592,6 +2598,9 @@ export class Game {
       const before = r.beeT;
       r.beeT += dt;
       if (r.beesDone && before < KNOCK_SECONDS && r.beeT >= KNOCK_SECONDS) { this.elvesCheer(); this.rig.snap(); }
+      const at = (t: number): boolean => !!r.beesDone && before < KNOCK_SECONDS + t && r.beeT! >= KNOCK_SECONDS + t;
+      if (at(BEE_GIFT)) this.audio.play('join', .5);
+      if (at(BEE_GIFT + GIFT_CARD)) this.hand();
     }
     this.beeStruck(r);
     const speed = r.stats.flightSpeed * r.scale;
@@ -2857,10 +2866,12 @@ export class Game {
     r.beeT = 0;
     r.beeSpot = { ...this.swarm.spots.find(b => b.id === id)! };
     r.beesDone = downBee(this.progress, id);
+    if (r.beesDone) this.promise('tree');
     this.bees.knock(id, r.launch.bearing);
     this.audio.play('beeHit', r === this.run ? .7 : .4);
     if (r === this.run) { this.rig.shake(.7); this.spectacle.hitStop(.07); }
-    else if (r.beesDone) this.elvesCheer();
+    else if (r.beesDone) { this.elvesCheer(); this.hand(); }
+    if (r === this.run && r.beesDone) this.world.wonders.ready('tree');
   }
 
   /** 벌이 모두 사라졌다: 나무의 창이 다 켜지고 엘프들이 장궁을 내준다. */
@@ -2870,13 +2881,34 @@ export class Game {
     this.save();      // 새 유물 알림은 저장할 때 뜬다
   }
 
+  /** 장면에서 곧 건넬 유물(저장할 때 작은 알림으로 먼저 뜨지 않게 적어 둔다) */
+  private promised?: ReturnType<typeof relicFrom>;
+  private readonly handed = new Set<string>();
+  private promise(wonder: WonderId): void {
+    const relic = relicFrom('wonder', wonder, this.data);
+    if (!relic || this.handed.has(relic.id)) return;
+    this.handed.add(relic.id);
+    this.promised = relic;
+  }
+  /** 약속한 유물의 카드를 띄운다. 이미 띄웠으면 아무 일도 없다. */
+  private hand(): void {
+    const relic = this.promised;
+    if (!relic) return;
+    this.promised = undefined;
+    this.hud.relicReveal(relic, 0);
+    this.sounds.relics([relic]);
+  }
+
   /** 떨어지는 벌을 집 쪽에서 올려다본다. 여왕벌이 사라지면 환호하는 나무로 옮겨 간다. */
   private beeCamera(r: RunState): void {
     const b = r.launch.bearing, ux = Math.sin(b), uy = Math.cos(b), fall = this.bees.falling;
     if (r.beesDone && r.beeT! >= KNOCK_SECONDS) {
-      const w = this.data.wonders.find(x => x.id === 'tree')!, back = 760 + 90 * (r.beeT! - KNOCK_SECONDS);
-      this.poseEye.set(-ux * back + uy * 90, 190, uy * back + ux * 90);
-      this.poseLook.set(0, 235, 0);
+      const w = this.data.wonders.find(x => x.id === 'tree')!, s = r.beeT! - KNOCK_SECONDS;
+      // 나무 전체를 보다가 장궁을 받들어 올리는 앞줄로 다가간다
+      const { smoothstep, lerp } = THREE.MathUtils, near = smoothstep(s, 1.1, 2.3), far = lerp(760 + 60 * s, 470 - 6 * s, near), side = lerp(90, 34, near);
+      const away = Math.hypot(w.x, w.y), hx = w.x / away, hy = w.y / away;
+      this.poseEye.set(-hx * far + hy * side, lerp(190, 120, near), hy * far + hx * side);
+      this.poseLook.set(-hx * 176 * near, lerp(235, 142, near), hy * 176 * near);
       this.rig.setStatic(this.poseEye, this.poseLook, w.x, w.y);
       return;
     }
@@ -2961,6 +2993,8 @@ export class Game {
       this.audio.play('join', .55);
       this.hud.goldBurst(gold, 'Warm at last!', 2);
     }
+    if (at(CAMP_GIFT)) this.audio.play('join', .5);
+    if (at(CAMP_GIFT + GIFT_CARD)) { this.promise('dwarf'); this.hand(); }
     for (let i = 0; i < 6; i++) if (at(CAMP_LEAVE + .1 + i * .16)) this.audio.play('step', .4, .8 + .1 * (i % 3), i % 2 ? .3 : -.3);
   }
 
@@ -3207,6 +3241,7 @@ export class Game {
       r.gold += e.gold;
       r.campGold = e.gold;
       if (r !== this.run) this.payCamp(r);
+      if (r !== this.run && r.beesDone) this.hand();
     }
     if (e.type !== 'kill') return;
     r.kills++;
@@ -3328,6 +3363,7 @@ export class Game {
   private endRun(): void {
     const r = this.run!;
     this.payCamp(r);
+    this.hand();
     const result = r.sim.result();
     const defeatedBefore = this.progress.demonLordDefeated;
     const reveal = !!result.sealBlocked && !this.progress.sealSeen && !defeatedBefore, siege = this.siegeDue(r), rebuff = !siege && this.rebuffDue(r);
@@ -4358,7 +4394,6 @@ export class Game {
         parent: document.body, data: this.data, progress: this.progress,
         onBuy: id => {
           for (const cls of newlyHired(this.unlocked, unlockedClasses(this.progress, this.data))) this.reveals.push({ kind: 'hire', cls });
-          // 같은 방문에 여러 번 키워도 트리를 닫을 때 마지막 모습만 보여 준다.
           const cls = CLASS_ORDER.find(c => this.data.balance.union.beasts[c] === id);
           if (cls && !this.reveals.some(q => q.kind === 'guardian' && q.cls === cls)) {
             this.reveals.push({ kind: 'guardian', cls });
@@ -4366,6 +4401,8 @@ export class Game {
           this.save();
           this.refreshParty();
           this.audio.play(id.endsWith('_unlock') ? 'hire' : 'upgrade', .37);
+          // 새 동료나 신수를 얻으면 곧바로 그 장면으로 넘어간다
+          if (this.reveals.length) this.pendingTreeClose = true;
         },
         onTap: () => this.audio.play('tap', .36),
         settings: this.options, onSettings: () => this.applyOptions(), goldRate: () => this.goldRate.rates(), main: () => this.party.main,
@@ -4406,7 +4443,9 @@ export class Game {
     delete this.progress.miner;
     delete this.progress.bestGoldRate;
     this.takings.reset();
-    this.yardMiner.reset();
+    this.yardDwarves.reset();
+    this.handed.clear();
+    this.promised = undefined;
     this.mined = 0;
     this.resetSlots.clear();
     this.goldRate.reset();

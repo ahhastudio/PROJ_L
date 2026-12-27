@@ -19,6 +19,7 @@ import { campCamera } from './render/dwarf-camp';
 import { WONDERS } from './render/wonders';
 import { dragonAt } from './sim/dragon';
 import { QUEEN, type BeeSpot } from './sim/bees';
+import { TREE_SECONDS } from './render/elves';
 import { BeesView } from './render/bees-view';
 import './ui/ink.css';
 import './ui/journal.css';
@@ -133,6 +134,20 @@ function wonderScene(id: WonderId, dist: number, wake = -1): SceneSetup {
     };
   };
 }
+
+/** 벌이 다 사라진 세계수: 엘프들이 환호하고 장궁을 건넨다. ?t=초 */
+const treeGift: SceneSetup = ({ stage, world, rig }) => {
+  const { x, y } = WONDERS.find(w => w.id === 'tree')!, view = fieldView(stage, world), t = Number(new URLSearchParams(location.search).get('t') ?? 3);
+  const R = Math.hypot(x, y), ux = x / R, uy = y / R, eye = new THREE.Vector3(-ux * 460 + uy * 34, 120, uy * 460 + ux * 34), look = new THREE.Vector3(-ux * 176, 142, uy * 176);
+  let at = 0;
+  return dt => {
+    at = Math.min(t, at + dt);
+    world.wonders.play('tree', 'fallen', at / TREE_SECONDS);
+    rig.setStatic(eye, look, x, y);
+    rig.snap();
+    view.update(x, y, dt);
+  };
+};
 
 /** 세계수 위의 왕벌. yard: 마당에서 올려다본 세 마리, close: 왕벌과 여왕벌을 비스듬한 앞에서, tease: 엉덩이 흔들기, knock: 맞고 날아가는 벌을 옆에서, far-knock: 같은 순간을 마당에서.
  *  느린 렌더링에서도 [초]가 맞게 벽시계를 따라가고, 주소에 &at=1.2를 붙이면 그 순간에 멈춘다. */
@@ -711,6 +726,7 @@ const SCENES: Record<string, SceneSetup> = {
   'wake-dragon': wonderScene('dragon', 1300, 0.6),
   'wake-bones': wonderScene('bones', 900, 0.45),
   'wonder-tree': wonderScene('tree', 1500),
+  'tree-gift': treeGift,
   'wonder-tree-far': wonderScene('tree', 0),
   'wonder-dwarf': wonderScene('dwarf', 800),
   'wonder-dwarf-far': wonderScene('dwarf', 0),

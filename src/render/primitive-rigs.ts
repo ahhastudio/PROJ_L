@@ -62,7 +62,7 @@ export function group(parent: THREE.Object3D, x = 0, y = 0, z = 0): THREE.Group 
 
 export type Style = 'slash' | 'bow' | 'staff' | 'pray' | 'swing' | 'beast';
 
-export interface Leg { g: THREE.Group; phase: number; axis: 'x' | 'z'; }
+export interface Leg { g: THREE.Group; phase: number; axis: 'x' | 'z'; /** 몸에서 벌어진 방향(달리는 동안 돌렸다가 되돌린다) */ yaw?: number; }
 
 export interface Rig {
   root: THREE.Group;         // 부르는 쪽이 옮기고 돌린다

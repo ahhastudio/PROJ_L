@@ -7,6 +7,7 @@ import type { WonderId } from '../sim/types';
 import { DragonView } from './dragon-view';
 import { NEST_SIZE } from './hill';
 import { DwarfCampView } from './dwarf-camp';
+import { BEE_GIFT, ElfCrowd, RelicGift, TREE_SECONDS } from './elves';
 import { box, cone, cyl, glowing, limb, part } from './models';
 import { simToWorld, type Stage } from './scene';
 import { ball, body, Burst, fract, mountain, rnd, type Geo } from './wonder-parts';
@@ -22,26 +23,9 @@ export const WONDERS: readonly WonderSpot[] = GAME_DATA.wonders.map((w) => ({ id
 
 /** 볼거리의 모습: idle 평소, hit 건드려 성났다, fallen 쓰러졌다(세계수는 벌이 모두 사라졌다). k 0..1 = 그 연출의 진행(1이면 끝난 모습). */
 export type WonderState = 'idle' | 'hit' | 'fallen';
-interface Piece { group: THREE.Group; pose: (state: WonderState, k: number) => void; }
+interface Piece { group: THREE.Group; prepare?: () => void; pose: (state: WonderState, k: number) => void; }
 
 const ease = (k: number): number => 1 - (1 - k) ** 3;
-
-/** 환호하는 엘프들이 서는 자리: 집을 보는 데크와 양옆 전망대 */
-const ELVES: readonly (readonly [number, number, number])[] = [
-  [-128, 97, 62], [-108, 97, 66], [-90, 97, 58], [92, 131, 58], [112, 131, 66], [132, 131, 60],
-  [-34, 21, 72], [-8, 23, 80], [20, 26, 77], [48, 29, 60], [-36, 108, 44], [-10, 112, 56], [18, 115, 54], [40, 119, 40],
-];
-/** 두 팔을 치켜든 엘프 한 명. 1km 밖에서도 보이게 사람보다 훨씬 크다. */
-function elf(x: number, y: number, z: number, i: number): Geo[] {
-  const skin = 0xffd9b0, coat = [0x3f8f5a, 0x2f7f86, 0xc9962f][i % 3], hair = [0xf4d25a, 0xd9693a, 0xf3ecd2][(i * 2 + 1) % 3];
-  return [
-    part(cone(6, 15, 8), coat, { x, y: y + 7, z }), part(ball(5.6, 1), skin, { x, y: y + 17, z }), part(ball(6, 1), hair, { x, y: y + 19, z: z - 1.6 }),
-    ...[-1, 1].flatMap(s => [
-      part(cone(1.7, 8, 5), skin, { x: x + s * 7.6, y: y + 18.5, z, rz: -s * 1.2 }),
-      part(cyl(1.4, 1.4, 11, 6), coat, { x: x + s * 6, y: y + 17, z: z + 3, rz: -s * .45 }), part(ball(1.9, 1), skin, { x: x + s * 8.6, y: y + 22.5, z: z + 3 }),
-    ]),
-  ];
-}
 
 /** 세계수: 뒤틀린 굵은 줄기, 사방으로 뻗은 뿌리, 단풍 구름, 둥근 엘프 집들의 불빛. */
 function worldTree(): Piece {
@@ -123,20 +107,16 @@ function worldTree(): Piece {
   g.add(body(huts, 0.6));
   for (let i = 0; i < 16; i++) { const [x, y, z] = tips[i % 7]; g.add(glowing(ball(3.4, 1), 0xfff0a0, { x: x * (0.7 + rnd(i, 4) * 0.5), y: y - 62 - rnd(i, 5) * 40, z: z * (0.7 + rnd(i, 6) * 0.5) })); }
   // 벌이 모두 사라지면 엘프들이 데크와 전망대로 몰려나와 뛰고, 금빛 잎이 쏟아진다
-  const leaves = new Burst(g, 46, 0xffd23a, 8), cheer = [0, 1, 2].map(n => {
-    const crowd: Geo[] = [];
-    ELVES.forEach(([x, y, z], i) => { if (i % 3 === n) crowd.push(...elf(x, y, z, i)); });
-    const m = body(crowd, .8);
-    g.add(m);
-    return m;
-  });
+  const leaves = new Burst(g, 46, 0xffd23a, 8), elves = new ElfCrowd(), gift = new RelicGift('world_tree_bow', [4, 58, 86], [4, 88, 92], 34);
+  g.add(elves.root, gift.root);
   return {
-    group: g,
+    group: g, prepare: () => elves.prepare(),
     pose: (state, k) => {
       const free = state === 'fallen', show = free && k < 1;
       lamps.forEach((lamp, i) => { lamp.visible = free || i % 3 === 0; lamp.scale.setScalar(free ? 1.7 : 1); });
-      cheer.forEach((m, i) => { m.visible = show; m.position.y = 11 * Math.abs(Math.sin(k * 15 + i * 1.05)); });
-      leaves.show(show ? k : 1, 0, 270, 60, 150);
+      elves.update(show, k * TREE_SECONDS);
+      gift.update(show ? k * TREE_SECONDS - BEE_GIFT + .1 : -1);
+      leaves.show(show ? Math.min(1, k * TREE_SECONDS / 2) : 1, 0, 270, 60, 150);
     },
   };
 }
@@ -169,7 +149,7 @@ function dragonNest(): Piece & { tick: (t: number) => void } {
   });
   const tick = (t: number): void => zs.forEach((m, i) => {
     const u = fract(t * 0.16 + i / 3);
-    m.position.set(-60 + u * 120 + Math.sin(u * 9) * 12, 345 + u * 190, 150);
+    m.position.set(-60 + u * 120 + Math.sin(u * 9) * 12, 189 + u * 190, 150);
     m.scale.setScalar(Math.max(0.01, (0.6 + u * 1.5) * Math.min(1, (1 - u) * 5)));
     m.rotation.z = Math.sin(u * 7 + i) * 0.25;
   });
@@ -302,6 +282,9 @@ export class Wonders {
     if (done.includes('dragon')) { if (this.dragon.mode !== 'falling') this.dragon.vanish(); }
     else if (!aloft && this.dragon.mode !== 'asleep') this.dragon.sleep();
   }
+
+  /** 곧 볼 장면의 몸을 미리 만든다. */
+  ready(id: WonderId): void { this.pieces[id].prepare?.(); }
 
   /** 이벤트 연출의 한 장면(k 0..1). */
   play(id: WonderId, state: WonderState, k: number): void {

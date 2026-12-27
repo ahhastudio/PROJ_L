@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { ANIM_SECONDS, type Actor, type Anim } from './assets';
 import { FIELD_BOSS_BUILDERS } from './field-bosses';
 import { LANDMARK_BUILDERS } from './primitive-landmarks';
-import { BUILDERS as RIG_BUILDERS, type Rig } from './primitive-rigs';
+import { BUILDERS as RIG_BUILDERS, type Rig, type Leg } from './primitive-rigs';
 
 const BUILDERS: Record<string, () => Rig> = { ...RIG_BUILDERS, ...LANDMARK_BUILDERS, ...FIELD_BOSS_BUILDERS };
 
@@ -59,6 +59,34 @@ class PrimitiveActor implements ChargeableActor {
     if (rig.armL) rig.armL.name = 'upperarm_l';
     if (rig.armR) rig.armR.name = 'upperarm_r';
     rig.legs.forEach((leg, i) => { leg.g.name = rig.style === 'beast' ? 'leg_' + i : i ? 'thigh_r' : 'thigh_l'; });
+  }
+
+  private run: string | null = null;
+  private runAt = 0;
+  setStride(run: string | null, at: number): void { this.run = run; this.runAt = at; }
+
+  /** 걷기에 없는 달리기: 늑대의 질주(gallop), 거미의 종종걸음(scuttle)과 덮치기(pounce) */
+  private strideLeg(leg: Leg, i: number, run: string, u: number): void {
+    const g = leg.g, side = Math.sign(g.position.x || 1);
+    if (run === 'gallop') {
+      // 뜰 때 앞다리는 앞으로, 뒷다리는 뒤로 쭉 뻗고, 내려앉으며 배 밑으로 모은다
+      const late = side * .03, turn = Math.PI * 2;
+      g.rotation.x = -(g.position.z > 0 ? Math.cos(turn * (u - .34 + late)) + .1 : -1.05 * Math.cos(turn * (u - .26 + late)) + .1);
+      return;
+    }
+    const row = i >> 1, yaw = leg.yaw ??= g.rotation.y;
+    if (run === 'pounce') {
+      // 움츠렸다가 여덟 다리를 활짝 펴 올리고, 내려앉으며 앞다리부터 짚는다
+      const open = Math.sin(Math.PI * u);
+      g.rotation.y = yaw - side * (row < 2 ? 1 : -.6) * .45 * open;
+      g.rotation.z = side * .75 * open;
+      return;
+    }
+    // 엇갈린 네 다리씩: 뗀 다리는 들어서 앞으로, 디딘 다리는 뒤로 민다
+    const k = (u + (row + (side > 0 ? 0 : 1)) % 2 * .5) % 1, s = k / .4;
+    const swing = k < .4 ? 2 * s * s * (3 - 2 * s) - 1 : 1 - 2 * (k - .4) / .6;
+    g.rotation.y = yaw - side * swing * .42;
+    g.rotation.z = side * (k < .4 ? .5 * Math.sin(Math.PI * s) : 0);
   }
 
   setCharge(ratio: number): void {
@@ -131,11 +159,14 @@ class PrimitiveActor implements ChargeableActor {
     const want = charging ? this.chargeLevel : 0;
     this.pull += (want - this.pull) * (1 - Math.exp(-(want > this.pull ? 10 : 40) * dt));
     rig.charge?.(this.pull, this.t);
-    for (const leg of rig.legs) {
+    const run = this.shot === 'death' || rig.style !== 'beast' ? null : this.run;
+    rig.legs.forEach((leg, i) => {
+      if (run) { this.strideLeg(leg, i, run, this.runAt); return; }
+      if (leg.yaw !== undefined) leg.g.rotation.y = leg.yaw;
       const v = leg.phase === 0 ? c.leg + c.legBias : -c.leg - c.legBias * 0.4;
       if (leg.axis === 'x') leg.g.rotation.x = v;
       else leg.g.rotation.z = v * 0.5 * Math.sign(leg.g.position.x || 1);
-    }
+    });
     const sweeping = this.loopAnim === 'sweep' && this.shot !== 'death';
     if (rig.broom) rig.broom.visible = sweeping;
     if (rig.weapon && rig.broom) rig.weapon.visible = !sweeping;

@@ -128,6 +128,8 @@ export class Effects {
   staged = false;
   /** true면 숫자 팝업(피해·골드)을 띄우지 않는다(배속 중). */
   quiet = false;
+  /** 마당에서는 눈앞에서 쓰러진다: 큰 조각이 날아가는 몸과 맞은 자리를 덮지 않게 부스러기만 남긴다 */
+  near = false;
   private readonly stage: Stage;
   private readonly camera: CameraRig;
   private readonly world: World | null;
@@ -1475,7 +1477,7 @@ export class Effects {
       x: this.sv.x, y: this.sv.y, z: this.sv.z,
       vx: Math.cos(a) * sp + Math.sin(this.lastBearing) * 2, vy: (3 + Math.random() * 4) * (0.8 + scale * 0.2),
       vz: Math.sin(a) * sp - Math.cos(this.lastBearing) * 2,
-      size: Math.min(MAX_CHUNK, (0.7 + Math.random() * 0.7) * (0.7 + radius * 0.5) * scale), color: this.color.getHex(), life: (0.9 + Math.random() * 0.5) * (0.75 + scale * 0.25),
+      size: Math.min(MAX_CHUNK, (0.7 + Math.random() * 0.7) * (0.7 + radius * 0.5) * scale) * (this.near && radius < 2 ? .26 : 1), color: this.color.getHex(), life: (0.9 + Math.random() * 0.5) * (0.75 + scale * 0.25),
     });
   }
 

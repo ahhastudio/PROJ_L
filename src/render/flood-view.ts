@@ -276,16 +276,16 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
   root.rotation.y = -Math.atan2(g.sin,g.cos);
   const rng = new Rng(seed ^ 0x7bea);
   const [soil, shadow, ridge, first, second] = styles[g.theme];
-  const scale = 8, pad = 60;
+  const scale = 8, pad = 60, beyond = 50;
   const cols = SIDE+2*pad;
   const canvas = document.createElement('canvas');
   canvas.width = cols*scale;
-  canvas.height = (g.rows+20)*scale;
+  canvas.height = (g.rows+20+beyond)*scale;
   const ctx = canvas.getContext('2d')!;
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   // 길과 파괴 흔적은 기존 마스크로 유지하고, 본편의 잔디·흙 붓결과 실시간 그림자를 겹친다.
-  const ground = new THREE.PlaneGeometry(cols*CELL, g.depth+40).rotateX(-Math.PI/2);
+  const ground = new THREE.PlaneGeometry(cols*CELL, g.depth+40+beyond*CELL).rotateX(-Math.PI/2);
   const soilBlend = { default: .15, autumn: .46, snow: .87, kingdom: .72 }[g.theme];
   ground.setAttribute('soil', new THREE.Float32BufferAttribute(new Float32Array(4).fill(soilBlend), 1));
   const paint = groundDetail(toonMaterial(0xffffff, { transparent: true }), 'field');
@@ -295,7 +295,7 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
   const plane = new THREE.Mesh(ground,paint);
   plane.receiveShadow = true;
   plane.renderOrder = -4;
-  plane.position.set(0,.055,20-g.depth/2);
+  plane.position.set(0,.055,20-(g.depth+beyond*CELL)/2);
   root.add(plane);
   const castle = g.theme === 'kingdom';
   const keys: (PropKind | 'wall' | 'tower')[] = [first,second];
@@ -373,7 +373,7 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
   // Carry the biome beyond the playable edges so the adjacent world sectors never form seams.
   for (let row = g.rows-1; row >= -20; row--) for (let col = -pad; col < SIDE+pad; col++) {
     if (col >= 0 && col < SIDE && row >= 0) continue;
-    const x = (col+pad)*scale, y = (g.rows-1-row)*scale;
+    const x = (col+pad)*scale, y = (g.rows-1+beyond-row)*scale;
     const u = Math.abs((col+.5)*CELL-HALF), d = (row+.5)*CELL;
     const fade = Math.min(1, Math.max(0, (u - 30)/28), Math.max(0,(d+40)/24));
     ctx.globalAlpha = fade;
@@ -385,12 +385,12 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
   }
   ctx.globalAlpha = 1;
   const draw = (i: number, damage: boolean) => {
-    const x = (i%SIDE+pad)*scale, y = (g.rows-1-Math.floor(i/SIDE))*scale;
+    const x = (i%SIDE+pad)*scale, y = (g.rows-1+beyond-Math.floor(i/SIDE))*scale;
     const surface = g.surface[i];
     // 가구(소파)는 땅 위에 놓인 물건이라 땅 그대로 그린다
     const wall = g.hp[i] > 0 && surface !== FURNITURE;
     const d = g.d(i), u = g.x(i);
-    const edge = Math.min(1,(g.depth-d)/12,Math.max(d/14,(Math.abs(u)-28)/24),Math.max(0,(Math.hypot(u,d)-15)/14));
+    const edge = Math.min(1,Math.max(d/14,(Math.abs(u)-28)/24),Math.max(0,(Math.hypot(u,d)-15)/14));
     ctx.clearRect(x,y,scale,scale);
     ctx.globalAlpha = edge;
     const ice = surface === 3;
@@ -510,6 +510,24 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
       layers[layer].place();
     }
   }
+  // 전장 끝 너머도 같은 숲으로 채워, 전체를 내려다볼 때 빈 들판이 드러나지 않게 한다
+  const wild = new Rng(seed ^ 0x3c1f);
+  for (let row = g.rows; row < g.rows+beyond; row++) for (let col = -pad; col < SIDE+pad; col++) {
+    const x = (col+pad)*scale, y = (g.rows-1+beyond-row)*scale, u = (col+.5)*CELL-HALF;
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = shadow;
+    ctx.fillRect(x,y,scale,scale);
+    ctx.fillStyle = ridge;
+    ctx.globalAlpha = wild.range(.15,.62);
+    ctx.fillRect(x,y,scale,scale);
+    if (col%2 || row%2 || Math.abs(u) > HALF+2*FRINGE*CELL || castle && wild.next() < .5) continue;
+    const layer = castle ? 3 : wild.next() < .63 ? 0 : 1, w = wild.range(3.9,6.4);
+    dummy.position.set(u+wild.range(-1.2,1.2),0,-row*CELL+wild.range(-1.2,1.2));
+    dummy.rotation.y = wild.range(-.7,.7);
+    dummy.scale.set(w,castle ? w : keys[layer] === 'rock2' ? 3 : wild.range(4.4,8.4),w);
+    layers[layer].place();
+  }
+  ctx.globalAlpha = 1;
   // 길가 장식(밟고 지나가는 그림일 뿐, 막지 않는다)
   for (const [n, key] of decor[g.theme].entries()) {
     const layer = makeLayer(key);
@@ -540,7 +558,7 @@ export function floodLandscape(g: FloodGrid, models: Record<PropKind,PropModel>,
     for (let col = -pad; col < SIDE+pad; col++) {
       if (col >= 0 && col < SIDE) continue;
       if (rng.next() < .61) continue;
-      const x = (col+pad)*scale, y = (g.rows-1-row)*scale;
+      const x = (col+pad)*scale, y = (g.rows-1+beyond-row)*scale;
       const w = rng.range(8,17);
       ctx.fillStyle = '#172b38';
       ctx.globalAlpha = .62;

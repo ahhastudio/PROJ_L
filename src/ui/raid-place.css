@@ -82,24 +82,6 @@ body .place-pad { width:var(--pad,60px); height:var(--pad,60px); touch-action:no
 }
 /* 전장 전경에서는 지도 위에 놓인 단추를 가리고 양 모서리에 정보와 다음 행동만 남긴다. */
 .place.overview :is(.place-map, .place-pad, .place-handle) { display:none; }
-.place.overview {
-  --edge: #171326;
-  --fade: var(--edge) calc(50% - 47vmin), transparent calc(50% - 38vmin),
-    transparent calc(50% + 38vmin), var(--edge) calc(50% + 47vmin);
-  background:linear-gradient(to right,var(--fade)),linear-gradient(to bottom,var(--fade));
-}
-.place.overview.wide {
-  --extent: min(49vw, 65vh);
-  --border: min(8vw, 9vh);
-  --horizontal: var(--edge) calc(50% - var(--extent)), transparent calc(50% - var(--extent) + var(--border)),
-    transparent calc(50% + var(--extent) - var(--border)), var(--edge) calc(50% + var(--extent));
-  background:linear-gradient(to right,var(--horizontal)),linear-gradient(to bottom,var(--fade));
-}
-.place.overview::before {
-  content:''; position:absolute; inset:0; pointer-events:none;
-  background:radial-gradient(#e1cbfe16 1px,transparent 1.4px) 0 0/6px 6px;
-  mask-image:radial-gradient(circle,transparent 43vmin,black 63vmin);
-}
 .place.overview .place-head {
   top:max(4vh,env(safe-area-inset-top)); left:max(3vw,env(safe-area-inset-left)); transform:rotate(-2deg);
   display:block; padding:0; max-width:92%; text-align:left; background:none; border:0; box-shadow:none;

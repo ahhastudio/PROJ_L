@@ -11,7 +11,7 @@ type Mode = 'yard' | 'cat' | 'follow' | 'raid' | 'static' | 'shot';
 /** 집고양이를 골랐을 때 그 뒤에서 보는 구도(m): 물러난 거리와 눈높이, 모으면 다가선 거리와 눈높이 */
 const CAT_FRAME = { back: 26, up: 9.4, near: 18, nearUp: 7.4 };
 /** 달리는 고양이를 쫓는 구도: 물러나는 거리를 정하는 빠르기(m/s, chase.ts)와 온몸이 들어오게 담을 폭(m) */
-export const CAT_VIEW = 500, CAT_SPAN = 31;
+export const CAT_VIEW = 500, CAT_SPAN = 14;
 
 /** aimHeight: 기술 발사 높이(m, balance.shot.launchHeight). 마당 조준선(화면 가운데)이 이 높이에서 나가는 탄도 위를 가리킨다. */
 export interface CameraTuning { fovYard: number; fovZoomed: number; aimHeight?: number; frame: FrameTuning; levelUpDeg?: number; }

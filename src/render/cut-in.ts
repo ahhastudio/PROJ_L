@@ -131,7 +131,12 @@ export class CutInRenderer {
     const face = this.socketOf(lead) ?? lead;
     face.getWorldPosition(this.stageFace);
     face.getWorldQuaternion(this.stageTurn);
+    this.lead = lead;
+    face.getWorldDirection(this.fwd);
+    this.party0.set(lead, Math.atan2(this.fwd.x, this.fwd.z));
   }
+  private lead?: THREE.Object3D;
+  private readonly party0 = new WeakMap<THREE.Object3D, number>();
 
   private socketOf(obj: THREE.Object3D): THREE.Object3D | null {
     let face = this.faces.get(obj);
@@ -371,9 +376,16 @@ export class CutInRenderer {
     if (hug > 0) this.leaveStage(obj, hug, room);
     else if (room) this.widen(1 + room);
     if (this.sun) {
-      this.sun.position.copy(this.sun.target.position)
-        .addScaledVector(this.fwd, 60).addScaledVector(this.right, side * 30);
-      this.sun.position.y += 50;
+      const main = this.party0.get(this.lead ?? obj);
+      if (main !== undefined) {
+        // 마당에서 주인공이 받던 빛 그대로: 그때 보던 쪽을 이 칸의 얼굴이 보는 쪽에 맞춰 해를 돌린다
+        this.sun.position.copy(this.savedSun).sub(this.sun.target.position)
+          .applyAxisAngle(this.up, Math.atan2(this.fwd.x, this.fwd.z) - main).add(this.sun.target.position);
+      } else {
+        this.sun.position.copy(this.sun.target.position)
+          .addScaledVector(this.fwd, 60).addScaledVector(this.right, side * 30);
+        this.sun.position.y += 50;
+      }
       if (hug > 0) this.sun.position.lerp(this.savedSun, hug);
     }
   }

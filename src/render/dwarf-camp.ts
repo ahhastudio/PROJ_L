@@ -4,12 +4,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GAME_DATA } from '../sim/data';
 import { DwarfModel, loadDwarf, MINER, type DwarfLook } from './dwarf-model';
+import { RelicGift } from './elves';
 import { box, cone, cyl, glowing, part } from './models';
 import { toonMaterial } from './toon';
 import { ball, body, Burst, rnd, type Geo } from './wonder-parts';
 
-/** 불덩이가 모닥불에 닿는 때, 타오르는 때, 손을 녹이는 때, 만세를 부르는 때, 떠나는 때, 끝(초) */
-export const CAMP_IN = .5, CAMP_BOOM = .75, CAMP_WARM = 1.35, CAMP_CHEER = 2.5, CAMP_LEAVE = 4, CAMP_SECONDS = 5.5;
+/** 불덩이가 모닥불에 닿는 때, 타오르는 때, 손을 녹이는 때, 만세를 부르는 때, 황금망치를 내어 주는 때, 떠나는 때, 끝(초) */
+export const CAMP_IN = .5, CAMP_BOOM = .75, CAMP_WARM = 1.35, CAMP_CHEER = 2.5, CAMP_GIFT = 3.5, CAMP_LEAVE = 6.4, CAMP_SECONDS = 7.9;
 
 /** 모닥불을 둘러싼 자리(집 쪽에서 잰 각도, 도)와 옷차림. 얼굴이 보이게 뒤쪽 반원에 모인다 */
 const TRIBE: readonly (readonly [number, DwarfLook])[] = [
@@ -131,6 +132,7 @@ export class DwarfCampView {
   private readonly smokeLine: THREE.InstancedMesh;
   private readonly frost: THREE.Mesh;
   private readonly gems: Burst[];
+  private readonly gift = new RelicGift('dwarf_king_hammer', [0, 16, 14], [0, 29, 18], 17);
   private tribe: DwarfModel[] = [];
   private loading?: Promise<void>;
   private gone = false;
@@ -191,7 +193,7 @@ export class DwarfCampView {
     const hoard = new THREE.Group();
     hoard.scale.setScalar(.34);
     this.gems = [0xffd23a, 0xffc12e, 0x56e0ff, 0xff5a8a, 0x8aff7a].map((c, i) => new Burst(hoard, i < 2 ? 34 : 14, c, i < 2 ? 5 : 6, false));
-    camp.add(hoard);
+    camp.add(hoard, this.gift.root);
     this.rest(false);
   }
 
@@ -282,6 +284,7 @@ export class DwarfCampView {
     this.billow(clock, on ? Math.max(0, 1 - lit * 2.5) : 1);
     const spill = scene ? t - CAMP_CHEER : -1;
     this.gems.forEach((b, i) => b.show(spill >= 0 ? Math.min(1, spill / 2.4) : 1, (i - 2) * 10, 20, 30));
+    this.gift.update(scene ? t - CAMP_GIFT + .1 : -1);
     this.tribe.forEach((d, i) => {
       const a = TRIBE[i][0] * Math.PI / 180, g = d.group, own = clock + i * .37;
       g.visible = near;
