@@ -138,7 +138,8 @@ function bashAt(k: number): typeof STILL {
   return { push: .45 * dash - .6 * wind, hop: .55 * Math.sin(Math.PI * Math.min(1, Math.max(0, (k - .42) / .3))), lean: .4 * dash - .5 * wind };
 }
 /** 걸음새의 몸짓을 몸 가운데를 축으로 입힌다. */
-function gesture(o: THREE.Object3D, v: Visitor, height: number, lean: number): void {
+/** 몸을 바꿨으면 true. */
+function gesture(o: THREE.Object3D, v: Visitor, height: number, lean: number): boolean {
   const x = v.tumble - v.pitch + lean;
   if (x || v.roll) {
     TILT.setFromEuler(TURN.set(x, 0, v.roll));
@@ -148,6 +149,7 @@ function gesture(o: THREE.Object3D, v: Visitor, height: number, lean: number): v
     o.quaternion.multiply(TILT);
   }
   if (v.squash) o.scale.multiply(TURN_UP.set(1 + .5 * v.squash, 1 - v.squash, 1 + .5 * v.squash));
+  return !!(x || v.roll || v.squash);
 }
 const TURN_UP = new THREE.Vector3();
 
@@ -588,7 +590,8 @@ export class MonsterView implements MonsterLookup {
         this.settle(r, actor);
         const bash = v.pose === 'bash' ? bashAt(v.phase) : STILL;
         this.stage.place(actor.object, m.wx - Math.sin(v.yaw) * bash.push, m.wy - Math.cos(v.yaw) * bash.push, v.hop + bash.hop, v.yaw);
-        gesture(actor.object, v, m.height, bash.lean);
+        // 기울이고 누른 몸은 다음 프레임에 편다. 안 펴면 겹쳐 눌려 납작해진다
+        if (gesture(actor.object, v, m.height, bash.lean)) r.tossed = true;
         this.footfall(v, r.dist);
         actor.update(dt);
         this.react(r, m, gusty);

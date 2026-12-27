@@ -84,6 +84,24 @@ it('마당이 커지면 기존 배우를 재등록하지 않고 새 손님도 �
   expect(mesh.visible).toBe(false);
 });
 
+it('웅크리고 기운 몸은 프레임마다 다시 펴서 겹쳐 눌리거나 돌아가지 않는다', () => {
+  const stage = stageForTest(), view = new MonsterView(stage, GAME_DATA);
+  const guest: Visitor = {
+    monster: { ...monster(0, 20), type: 'spider', visitor: true }, pose: 'taunt',
+    phase: 0, yaw: 0, speed: 0, hop: 0, alertTime: 0, pitch: .3, roll: .2, tumble: 0, squash: .2, run: 'scuttle', runAt: 0, kick: 0,
+  };
+  view.setVisitors([guest]);
+  view.update(0, 0, .02);
+  const body = stage.origin.children.find(o => o instanceof THREE.Group && o.visible)!, turn = body.quaternion.clone();
+  for (let i = 0; i < 60; i++) view.update(0, 0, .02);
+  expect(body.scale.y).toBeCloseTo(.8);
+  expect(body.scale.x).toBeCloseTo(1.1);
+  expect(body.quaternion.angleTo(turn)).toBeLessThan(1e-3);
+  guest.squash = guest.pitch = guest.roll = 0;
+  view.update(0, 0, .02); view.update(0, 0, .02);
+  expect(body.scale.y).toBe(1);
+});
+
 it('각성 판정은 카메라 안의 배우와 무리를 함께 읽고 화면 밖과 숨겨진 적은 뺀다', () => {
   const stage = stageForTest();
   const view = new MonsterView(stage, GAME_DATA, undefined, 1);
