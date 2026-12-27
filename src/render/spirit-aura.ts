@@ -1,12 +1,12 @@
 // 신수가 합쳐진 공격에 이는 기운. 뒤로 꼬리를 끌지 않고 공격의 둘레에서만 인다:
-// 백호는 날을 감아 도는 바람, 청룡은 사방으로 튀는 번개, 주작은 겉에서 솟았다 되말려 드는 불길이다. 자리는 모두 미터이고 앞은 -z다.
+// 백호는 날을 감아 도는 바람, 청룡은 화살을 감아 도는 기운(arrow-body.ts), 주작은 겉에서 솟았다 되말려 드는 불길이다. 자리는 모두 미터이고 앞은 -z다.
 import * as THREE from 'three';
 import type { ClassId } from '../sim/types';
-import { ACROSS, ZIG, flatMaterial, strips } from './shot-bodies';
+import { makeCoils } from './arrow-body';
+import { ACROSS, flatMaterial, strips } from './shot-bodies';
 import type { FxColors } from './toon-fx';
 
 const GUSTS = 16, WHIRLS = 5, FLECKS = 18;
-const ARCS = 11, STRIKES = 4, SNAPS = 14;
 const LOOPS = 9, HEATS = 2, PETALS = 22;
 export const AURA_COLORS: Record<'wind' | 'volt' | 'fire', FxColors> = {
   wind: { hot: 0xffffff, warm: 0xbdfff0, deep: 0x3fc7c4, ink: 0x12384e },
@@ -45,30 +45,6 @@ const WIND = /* glsl */ `
     q = fleck(vec3(c.x * uWide + cos(a) * big, .4 + life * big * 2.2, c.y * uLead + sin(a) * big), t, e, big * (.1 + .12 * r) * vOn);
   }`;
 
-/** 번개: 화살에서 사방으로 뻗는 줄기, 땅으로 내리꽂히는 줄기, 짧게 튀는 불꽃. 초당 열여섯 번 새로 튄다. */
-const VOLT_ = /* glsl */ `
-  float t = uv.x, e = uv.y * 2. - 1.;
-  if (id < ${ARCS}.) {
-    // 화살에서 바깥으로 꺾이며 뻗는 줄기. 끝으로 갈수록 가늘어져 뾰족하게 끝난다
-    float beat = floor(uTime * 14. + id * .61), r = h31(vec3(id, beat, 3.)), a = (id + .8 * h31(vec3(id, beat, 5.))) * 6.2832 / ${ARCS}.;
-    vOn = step(id / ${ARCS}., .35 + .65 * uStrength) * uGrown * step(.18, r);
-    vec3 dir = normalize(vec3(cos(a), sin(a) * .8 + .15, .35 * (r - .5))), turn = vec3(-dir.y, dir.x, 0.);
-    float far = 2.8 + 3.2 * h31(vec3(id, beat, 9.)), kink = zig(t, 6., id * 3. + beat) * .7 + zig(t, 13., id * 5. + beat) * .2;
-    vec3 at = (vec3(0., 0., -2.4 + 3.4 * h31(vec3(id, beat, 7.))) + dir * (.15 + far * t) + turn * kink * smoothstep(0., .16, t)) * uWide;
-    q = at + across(at, dir) * e * uWide * (.24 + .12 * r) * pow(1. - t, .6) * vOn;
-  } else if (id < ${ARCS + STRIKES}.) {
-    float k = id - ${ARCS}., beat = floor(uTime * 11. + k * .43), r = h31(vec3(k, beat, 3.)), x = (h31(vec3(k, beat, 5.)) * 2. - 1.) * (1.6 + 2.2 * r);
-    vOn = step(k / ${STRIKES}., .25 + .75 * uStrength) * uGrown * step(.35, r) * step(-60., uGround);
-    vec3 a = vec3(0., 0., (-1.6 + 2. * r) * uWide), b = vec3(x * uWide, uGround + .1, (-2. + 2.6 * h31(vec3(k, beat, 9.))) * uWide), at = mix(a, b, t);
-    at += vec3(zig(t, 8., k + beat), .25 * zig(t, 6., k * 2. + beat), zig(t, 7., k * 3. + beat)) * .75 * uWide * sin(t * 3.14159);
-    q = at + across(at, normalize(b - a)) * e * uWide * .3 * (1. - .6 * t) * vOn;
-  } else {
-    float k = id - ${ARCS + STRIKES}., rate = 5. + 3. * h31(vec3(k, 1., 1.)), beat = floor(uTime * rate), life = fract(uTime * rate), r = h31(vec3(k, beat, 3.));
-    vOn = step(k / ${SNAPS}., .3 + .7 * uStrength) * uGrown;
-    vec3 dir = normalize(ball(k, beat) * vec3(1., 1., .5)), at = (vec3(0., 0., -2.4 + 2.8 * r) + dir * (.6 + 2.2 * life + t * .8)) * uWide;
-    q = at + across(at, dir) * e * uWide * .24 * (1. - life) * (1. - t) * vOn;
-  }`;
-
 /** 불길: 공 겉에서 솟았다가 되말려 드는 고리(홍염), 달아오른 고리 물결, 위로 날아오르는 금빛 깃. */
 const FIRE_ = /* glsl */ `
   float t = uv.x, e = uv.y * 2. - 1.;
@@ -92,10 +68,9 @@ const FIRE_ = /* glsl */ `
     q = fleck(at, t, e, uWide * (.13 + .12 * r) * vOn);
   }`;
 
-const KIND: Record<ClassId, { count: number; colors: FxColors; vertex: string; along: number }> = {
+const KIND: Record<Exclude<ClassId, 'archer'>, { count: number; colors: FxColors; vertex: string; along: number }> = {
   sword: { count: GUSTS + WHIRLS + FLECKS, colors: AURA_COLORS.wind, vertex: WIND, along: 40 },
   priest: { count: GUSTS + WHIRLS + FLECKS, colors: AURA_COLORS.wind, vertex: WIND, along: 40 },
-  archer: { count: ARCS + STRIKES + SNAPS, colors: AURA_COLORS.volt, vertex: VOLT_, along: 30 },
   mage: { count: LOOPS + HEATS + PETALS, colors: AURA_COLORS.fire, vertex: FIRE_, along: 36 },
 };
 
@@ -106,12 +81,15 @@ export class SpiritAura {
 
   constructor(cls: ClassId) {
     const own = Object.fromEntries(['uForce', 'uReach', 'uStage', 'uSpirit', 'uWide', 'uLead', 'uGrown', 'uStrength', 'uGround', 'uGlow'].map((k) => [k, { value: 0 }]));
+    if (cls === 'archer') this.mesh = makeCoils(own);
+    else {
     const kind = KIND[cls];
     this.mesh = new THREE.Mesh(strips(kind.count, kind.along), flatMaterial(kind.colors, own, kind.vertex, /* glsl */ `
   float e = abs(vUv.y * 2. - 1.);
   vec3 col = mix(uHot, uWarm, soft(.26, e)); col = mix(col, uDeep, soft(.7, e));
-  gl_FragColor = vec4(col, min(1., vOn * 1.7) * uGlow);`, HEADER, ZIG + ACROSS + FLECK));
-    this.mesh.renderOrder = cls === 'archer' ? 10 : 7;   // 푸른 빛 번짐 위에 그려야 번개의 금빛이 남는다
+  gl_FragColor = vec4(col, min(1., vOn * 1.7) * uGlow);`, HEADER, ACROSS + FLECK));
+    }
+    this.mesh.renderOrder = 7;
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
   }

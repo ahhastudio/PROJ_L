@@ -6,6 +6,7 @@ import { ILLUSTRATED } from './art-direction';
 // 카메라가 몸통 안에 들어가면 아예 숨긴다. 판정은 src/yard-occlusion.ts(이력이 있어 가장자리에서 깜빡이지 않는다).
 import * as THREE from 'three';
 import type { GameData } from '../sim/types';
+import type { YardRails } from '../sim/yard-rails';
 import { OcclusionTrack, type Occluder, approachAlpha, type Point3 } from '../yard-occlusion';
 import { garden, house, type PropKind, type PropModel } from './models';
 import type { Stage } from './scene';
@@ -22,6 +23,8 @@ const HOUSE_FADE_ALPHA = 0.28;
 const FADE_RATE = 10;
 /** 가림이 풀리려면 이만큼(m) 더 벗어나야 한다 */
 const HYSTERESIS = 0.5;
+/** 마당 울타리의 높이 배율: 넘어다보이되 막고 선 것이 보일 만큼 */
+const YARD_FENCE = .8;
 /** 소품 원기둥 반지름을 몸 상자 반폭의 이만큼으로(둥근 수관·통은 상자보다 작다) */
 const PROP_RADIUS_SHARE = 0.8;
 /** 이보다 낮은 소품(꽃밭·밭)은 몸을 가리지 않는다 */
@@ -179,6 +182,12 @@ export class Yard {
   /** 평소엔 낮은 경계만 보이고, 습격 때 강화 높이까지 올라오며 문과 말뚝이 나타난다. */
   raiseFence(up: boolean, dt: number): void {
     this.up = approachAlpha(this.up, up ? 1 : 0, FENCE_RATE, dt);
+    if (up && this.yardGateRail?.visible !== false) {
+      // 습격에서는 곧게 선다
+      if (this.yardGateRail) this.yardGateRail.visible = false;
+      for (const { fader } of this.fence) { fader.root.position.set(0, 0, 0); fader.root.quaternion.identity(); }
+      this.house.root.position.set(0, 0, 0);
+    }
     const scale = LOW_FENCE_SCALE + (this.defenseScale - LOW_FENCE_SCALE) * this.up;
     for (const { fader, spikes } of this.fence) {
       fader.root.scale.y = scale;
@@ -192,6 +201,45 @@ export class Yard {
     gate.root.position.y = -(1 - this.up) * gate.track.o.height * 1.1;
     gate.sunk = this.up < .01;
     gate.root.visible = !gate.sunk && gate.alpha > .02;
+  }
+
+  /** 용사와 고양이가 몸으로 뚫지 않고 비켜 가는 물건(세계 좌표, 몸통 반지름). 나무는 줄기만 센다. */
+  solids(): { x: number; y: number; r: number }[] {
+    return this.faders.filter((f) => !f.solid && f !== this.gate && f.root !== this.relics.root && f.track.o.height > 1.3)
+      .map(({ track: { o } }) => ({ x: o.x, y: o.y, r: o.height > 4 ? .55 : o.radius < .5 ? .3 : o.radius * .7 }));
+  }
+
+  private readonly tilt = new Float64Array(25);
+  private readonly jolt = new Float64Array(25);
+  private harmTime = 0;
+  private readonly fallAxis = new THREE.Vector3();
+  /** 앞길을 막는 문 자리의 칸(마당에서만) */
+  private yardGateRail: THREE.Group | null = null;
+  /** 때린 자리의 칸이 덜컹거린다. */
+  joltRail(i: number): void { this.jolt[i] = 1; }
+  /** 칸마다 남은 힘만큼 집 쪽으로 기울고, 무너지면 안쪽으로 넘어진다. 집은 맞을 때 떨린다. */
+  harmFence(rails: YardRails, shudder: number, dt: number): void {
+    this.harmTime += dt;
+    if (!this.yardGateRail) {
+      const from = this.fence[1], turn = new THREE.Group(), mesh = from.rail.clone();
+      turn.rotation.y = from.bearing;
+      turn.add(mesh);
+      this.yardGateRail = new THREE.Group().add(turn);
+      from.fader.root.parent!.add(this.yardGateRail);
+    }
+    this.yardGateRail.visible = !this.staging;
+    for (let i = 0; i < 25; i++) {
+      const s = this.fence[i], root = s?.fader.root ?? this.yardGateRail, down = rails.down(i), b = s?.bearing ?? 0;
+      this.tilt[i] += ((down ? 1.42 : .34 * (1 - rails.life(i))) - this.tilt[i]) * (1 - Math.exp(-(down ? 9 : 5) * dt));
+      this.jolt[i] *= Math.exp(-9 * dt);
+      const lean = this.tilt[i] + this.jolt[i] * .16 * Math.sin(this.harmTime * 46);
+      const foot = this.fallAxis.set(this.radius * Math.sin(b), .04, -this.radius * Math.cos(b)).clone();
+      root.quaternion.setFromAxisAngle(this.fallAxis.set(-Math.cos(b), 0, -Math.sin(b)), lean);
+      root.scale.y = YARD_FENCE;
+      root.position.copy(foot).sub(foot.clone().multiply(this.fallAxis.set(1, YARD_FENCE, 1)).applyQuaternion(root.quaternion));
+    }
+    const k = shudder < .01 ? 0 : shudder;
+    this.house.root.position.set(Math.sin(this.harmTime * 71) * .07 * k, 0, Math.sin(this.harmTime * 53) * .05 * k);
   }
 
   setFence(level: number, spikes: boolean): void {
@@ -236,6 +284,15 @@ export class Yard {
     this.staging = on;
   }
 
+  /** 용사가 공격하는 자리와 방위. 그 앞을 막는 물건은 비쳐 보인다(공격하지 않으면 null). */
+  firing: { x: number; y: number; bearing: number } | null = null;
+  private inFire(o: Occluder): boolean {
+    const f = this.firing;
+    if (!f) return false;
+    const dx = o.x - f.x, dy = o.y - f.y, u = Math.sin(f.bearing), v = Math.cos(f.bearing), along = dx * u + dy * v;
+    return along > -o.radius && along < 18 && Math.abs(dx * v - dy * u) < o.radius + 2.4 + along * .22;
+  }
+
   setTargets(points: readonly Point3[], groupShot = false): void {
     this.groupShot = groupShot;
     const t = this.targets;
@@ -266,7 +323,9 @@ export class Yard {
         if (this.staging) f.root.visible = !f.broken && !f.sunk && !blocks;
         continue;
       }
-      this.fade(f, this.staging && blocks ? f.faded : approachAlpha(f.alpha, blocks ? f.faded : 1, FADE_RATE, dt));
+      const fire = this.inFire(f.track.o);
+      // 합동기를 찍는 동안에는 배우를 가리지 않게 마당 물건을 모두 치운다
+      this.fade(f, this.staging ? 0 : approachAlpha(f.alpha, blocks ? f.faded : fire ? .16 : 1, FADE_RATE, dt));
     }
     if (this.staging && this.mailbox) this.mailbox.visible = false;
     // 집: 가리면 반투명, 카메라가 몸통(처마 포함 상자) 안이면 숨긴다(안에서 보이는 반투명 벽이 파티를 가리지 않게)

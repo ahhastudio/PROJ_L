@@ -1,6 +1,7 @@
 // 세계의 하나뿐인 용. 둥지에서 자고, 깨어 울부짖고, 집까지 날아오고, 맞아 떨어지는 것이 끊김 없이 한 몸으로 이어진다.
 // 무엇을 할지는 게임이 정하고(sleep·wake·fly·fall) 여기서는 그 자리와 자세로 부드럽게 옮긴다.
 import * as THREE from 'three';
+import { NEST_SIZE } from './hill';
 import type { DragonSpot } from '../sim/dragon';
 import { GAME_DATA } from '../sim/data';
 import { ASLEEP, CRUISE, DragonModel, WINGSPAN, type DragonPose } from './dragon-model';
@@ -8,7 +9,6 @@ import { DragonHit, skyBound } from './dragon-hit';
 import { makeSmoke } from './ending/blaze';
 import type { Stage } from './scene';
 import { addOutline, toonMaterial } from './toon';
-import { NEST, NEST_TOP } from './hill';
 import type { FxColors } from './toon-fx';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -23,7 +23,7 @@ const NEAR = dragonSpan(HOVER);
 const CLIMB = 1100, STOOP = .22, SOAR = .275;
 /** 나는 높이(m): 둥지에서 솟구쳐 까마득한 하늘에서 집으로 비스듬히 내려온다 */
 export function dragonHeight(r: number): number {
-  return lerp(NEST + .6 * GREAT, r * lerp(STOOP, SOAR, smoothstep(r, HOVER, 800)), smoothstep(FAR - r, 0, CLIMB));
+  return lerp(.6 * GREAT, r * lerp(STOOP, SOAR, smoothstep(r, HOVER, 800)), smoothstep(FAR - r, 0, CLIMB));
 }
 
 /** 쓰러져 사라질 때까지(초) */
@@ -129,7 +129,7 @@ export class DragonView {
   fall(): void { if (this.mode !== 'falling' && this.mode !== 'gone') { this.to('falling'); this.model.group.visible = true; } }
 
   /** 발밑 땅의 높이: 둥지 위에서는 산꼭대기다. */
-  get base(): number { return Math.hypot(this.at.x - HOME.x, this.at.z + HOME.y) < NEST_TOP * 1.5 ? NEST : 0; }
+  readonly base = 0;
 
   /** (x, y)에서 날아오는 용을 올려다보는 기울기. 하늘에 없으면 0 */
   rise(x: number, y: number): number {
@@ -146,7 +146,7 @@ export class DragonView {
   private aim(dt: number): void {
     if (this.mode === 'asleep' || !this.spot) {
       this.span = GREAT;
-      this.want.set(HOME.x, NEST + .57 * GREAT / WINGSPAN + (this.mode === 'waking' ? smoothstep(this.age, .35, 1.1) * .62 * GREAT / WINGSPAN : 0), -HOME.y);
+      this.want.set(HOME.x, .57 * GREAT / WINGSPAN + (this.mode === 'waking' ? smoothstep(this.age, .35, 1.1) * .62 * GREAT / WINGSPAN : 0), -HOME.y);
       this.yaw = this.mode === 'waking' ? smoothstep(this.age, .15, .8) * Math.PI / 2 : 0;
       return;
     }
@@ -211,10 +211,10 @@ export class DragonView {
   }
 
   private tumble(dt: number): void {
-    const t = this.age, S = this.span, u = S / WINGSPAN, p = this.pose, g = this.model.group, lair = Math.hypot(this.from.x - HOME.x, this.from.z + HOME.y) < NEST_TOP;
+    const t = this.age, S = this.span, u = S / WINGSPAN, p = this.pose, g = this.model.group, lair = Math.hypot(this.from.x - HOME.x, this.from.z + HOME.y) < 255 * NEST_SIZE;
     // 둥지에서는 산비탈 옆으로, 하늘에서는 맞은 방향으로 밀려 떨어진다
     const len = Math.hypot(this.from.x, this.from.z), ux = this.from.x / len, uz = this.from.z / len, push = Math.min(t, CRASH) / CRASH * S * (lair ? .9 : .7), dx = lair ? -uz : ux, dz = lair ? ux : uz;
-    const floor = (lair ? NEST : 0) + .5 * u, f = Math.min(1, t / CRASH), bounce = Math.max(0, Math.sin((t - CRASH) / .5 * Math.PI)) * (t < CRASH + .5 ? .12 : 0) * S;
+    const floor = .5 * u, f = Math.min(1, t / CRASH), bounce = Math.max(0, Math.sin((t - CRASH) / .5 * Math.PI)) * (t < CRASH + .5 ? .12 : 0) * S;
     this.at.set(this.from.x + dx * push, lerp(this.from.y, floor, f * f) + Math.sin(Math.min(1, f * 1.15) * Math.PI) * S * .16 + bounce, this.from.z + dz * push);
     p.beat += dt * (t < CRASH ? 2.2 : 0);
     const to: Record<Numbers, number> = { power: t < CRASH ? .7 : .1, upright: .35, rear: t < CRASH ? .8 : -.7, nod: 0, jaw: .9, glow: 0, curl: 0, roll: 0 };

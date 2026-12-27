@@ -17,12 +17,26 @@ export interface BuffBoxRules {
   first: number; every: number; flight: number; from: number; height: number; land: [number, number]; spreadDeg: number;
   time: number; ground: Boost; sky: Boost;
 }
+/** 누르고 있으면 이어 쏘는 공격(검사·궁수·법사·성직자 순). settle: 덜 쏘고 쉬면 저절로 채우기까지, ratio: 한 발에 실리는 모은 정도, most: 함께 날아다니는 수 */
+export interface RapidTuning { gap: number[]; magazine: number[]; reload: number[]; settle: number; ratio: number; most: number }
+/** 집 앞에 모이는 마물. near m 안에 crowd마리가 찰 때까지 gap[0]초에 한 마리꼴로 서둘러 온다. */
+export interface VisitorTuning {
+  first: number; openingFrom: number; reach: number; near: number; crowd: number; press: number;
+  gap: [number, number]; run: [number, number]; walk: [number, number]; delay: number;
+  /** 목말 탑, 늑대 기수, 자꾸 구르는 고블린의 몫 */
+  tower: number; riders: number; clumsy: number;
+  mix: Record<string, number>;
+  /** 집을 때리는 마물. most·others·limit는 용사 수(1..4)마다 */
+  home: { every: number; most: number[]; others: number[]; limit: number[]; watch: number; rail: number; rebuild: number;
+    hold: number; mend: number; grace: number; dwarves: number; tidy: number; turret: number };
+}
+
 export interface Balance {
   buffBox: BuffBoxRules;
   /** clearGold(실험): 구역 보너스에 쓸 골드 배율. 없으면 field.gold를 따른다. */
   regions: { levels: Record<string, number>; greenGold: number; clearBonus: number; rampTo: number; clearGold?: number };
   /** doubleTapSeconds: 직업 칸을 두 번 눌렀다고 보는 간격(초) */
-  input: { doubleTapSeconds: number };
+  input: { doubleTapSeconds: number; rapid: RapidTuning };
   /** 동료의 자동 공격: interval초마다 한 번, 수익 계수 rate */
   /** restAfter: 플레이어가 이만큼(초) 가만히 있으면 동료도 일을 멈추고 논다 */
   /** loafAfter: 부려 먹기를 찍었으면 주인공은 이만큼(초) 만에 먼저 논다 */
@@ -32,8 +46,11 @@ export interface Balance {
   roadLength: number; roadHalf: number;
   minChargeMult: number; /** 완충 발사의 위력 배율 */ fullChargeBonus?: number; launchGap: number; simHz: number; maxRunSimSeconds: number;
   baseHp: number; baseGold: number; hpGrowthPerMeter: number; goldExponent: number;
-  nodePricing: { threshold: number; exponent: number; maxSurcharge: number };
+  nodePricing: { threshold: number; exponent: number; maxSurcharge: number; bands?: [number, number][] };
   bestBonusPerMeter: number; cleanupSeconds: number;
+  /** 혼자 집을 치우는 시간(초)과 한 번 클릭할 때 줄어드는 시간 */
+  soloCleanup?: number; soloSweep?: number;
+  visitors: VisitorTuning;
   cellSize: number; corridorHalf: number; swayAngleScale: number;
   /**
    * 기술 탄도: 발사 높이(m), 이보다 높으면 하늘로 날아가 끝(m), 기술의 세로 반폭(m, 몬스터 키에 더해 닿음을 본다),
@@ -48,7 +65,7 @@ export interface Balance {
   // 세로 조준(카메라이자 발사 높낮이): 위·아래 한계(도), 세로 감도(가로 1px당 회전에 대한 배율),
   // 수평 보정 띠(도): 조준이 아래 levelDownDeg ~ 위 levelUpDeg 안이면 정확히 수평으로 나간다
   camera: {
-    fovYard: number; fovZoomed: number; turnSpeed: number; walkSpeed: number;
+    fovYard: number; fovZoomed: number; turnSpeed: number; walkSpeed: number; runSpeed: number;
     pitchUpDeg: number; pitchDownDeg: number; pitchScale: number; levelUpDeg: number; levelDownDeg: number;
     /** 화면만: 마당 숄더뷰 구도(용사 가슴의 화면 자리 NDC, 깊이, 차지 확대 때 물러나는 정도). src/yard-frame.ts가 읽는다. */
     frame: {
@@ -88,6 +105,8 @@ export interface Balance {
           /** 동료의 조준: near(m) 안은 어느 쪽이든, 그 밖은 바라보는 쪽 ±half(라디안)만 쏜다. 부채꼴 안의 적을 쏘면 power배. */
           aim: { near: number; half: number; power: number };
           slowRadius: number; slowFactor: number;
+          /** 성직자의 유탄. power: 가장 센 동료의 한 발에 곱한다, slowSeconds: 맞고 느린 시간 */
+          grenade?: { interval: number; minRange: number; speed: number; radius: number; power: number; slowSeconds: number };
           slots: [number, number][];
           items: {
             /** 곡사포: minRange(m) 안은 쏘지 않는다, speed는 수평 속도(m/s) */
@@ -274,6 +293,8 @@ export interface UnionSpec {
 }
 
 export interface PartyStats {
+  /** 연사 간격의 배율, 더 쏘는 횟수, 채우는 시간의 배율, 누르고 있으면 이어 쏘는가, 짧은 한 발이 맞히는 수 */
+  rapidGap?: number; magazine?: number; reload?: number; holdFire?: boolean; tapHits?: number;
   /** 플레이어가 가만히 있어도 동료가 더 일하는 시간(초) */
   overtime?: number;
   /** 연속공격: 동시에 날릴 수 있는 공격 수 */
@@ -395,6 +416,8 @@ export interface Projectile {
   union?: UnionSpec;
   /** 빛의 물결이 때렸지만 쓰러뜨리지 못하고 지나친 몬스터 id(두 번 때리지 않게) */
   passed?: Set<number>;
+  /** 앞으로 맞힐 수 있는 보통 마물 수(없으면 힘이 다할 때까지) */
+  quota?: number;
   /** 습격 화살이 지금까지 벽에서 반사된 횟수 */
   bounces?: number;
 }
@@ -424,6 +447,8 @@ export type SimEvent =
   | { type: 'raidLeak'; monsterId: number }
   /** 습격 물건: 베개를 쐈다(x,y → tx,ty, t초 비행), 자명종이 울린다, 터졌다(radius) */
   | { type: 'item'; item: ItemId; /** 몇 번째 복사본 */ n?: number; act: 'shot' | 'ring' | 'blast'; x: number; y: number; tx?: number; ty?: number; t?: number; radius?: number; miss?: boolean }
+  /** 성직자의 유탄: 던졌다(x,y → tx,ty, t초) / 터졌다(radius) */
+  | { type: 'grenade'; act: 'shot' | 'blast'; x: number; y: number; tx?: number; ty?: number; t?: number; radius?: number }
   | { type: 'raidBreach' }
   | { type: 'sealBlocked' }
   /** 인간 성의 결계가 막아 냈다 */

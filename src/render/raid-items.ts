@@ -71,6 +71,8 @@ export class RaidItemsView {
   private spin = 0;
   private sprayAt = 0;
 
+  /** 마당에서는 작게 선다 */
+  size = 1;
   constructor(stage: Pick<Stage, 'origin'>) {
     this.root.visible = false;
     stage.origin.add(this.root);
@@ -134,6 +136,7 @@ export class RaidItemsView {
     if (!m) return;
     m.root.visible = pose !== null;
     if (!pose) return;
+    m.root.scale.setScalar(this.size);
     if (pose.span && m.sofa) {
       // 소파는 막는 칸 위에 가로눕고, 앉는 쪽이 바라보는 쪽을 향한다
       if (m.sofa.length !== pose.span.length) { (m.body as THREE.Mesh).geometry = this.sofaGeo(pose.span.length); m.sofa.length = pose.span.length; }
@@ -147,7 +150,7 @@ export class RaidItemsView {
     }
     m.radius = pose.radius;
     m.half = pose.half;
-    if (m.disc && pose.radius) m.disc.scale.setScalar(pose.radius);
+    if (m.disc && pose.radius) m.disc.scale.setScalar(pose.radius / this.size);
     this.root.visible = true;
   }
 

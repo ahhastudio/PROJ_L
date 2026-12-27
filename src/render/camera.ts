@@ -4,7 +4,7 @@
 // 모드가 바뀔 때만 이전 자리에서 새 자리로 잠깐 섞는다.
 import * as THREE from 'three';
 import { capFov, pitchZoomCap, yardFrame, type FrameResult, type FrameTuning, type Vec3, type YardFrameInput } from '../yard-frame';
-import { chaseView, monsterScale, teamView } from '../chase';
+import { chaseView, monsterScale, SQUAD_SHIFT, teamView } from '../chase';
 import { simToWorld, type Stage } from './scene';
 
 type Mode = 'yard' | 'cat' | 'follow' | 'raid' | 'static' | 'shot';
@@ -53,6 +53,11 @@ function angleDelta(from: number, to: number): number {
 }
 
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+
+/** 마우스 휠로 고른 시점: 어깨 바로 뒤, 0 기본 백뷰, 1 탑뷰, 넓은 탑뷰. FREE부터는 카메라가 돌지 않고 커서로 겨눈다 */
+export const VIEW_NEAR = -.375, VIEW_FAR = 2.2, VIEW_FREE = .5;
+/** 내려다보는 거리(m): 떠오르기 시작할 때, 탑뷰, 가장 넓은 탑뷰 */
+const TOP_NEAR = 8, TOP_AT = 44, TOP_FAR = 150;
 
 export class CameraRig {
   private readonly stage: Stage;
@@ -245,6 +250,45 @@ export class CameraRig {
   /** 연출 카메라에서 막 넘어왔으면 끊지 않고 그 자리에서 이어 움직인다. */
   glide(): void { this.cutBack = false; }
 
+  /** 지금 시점(휠을 부드럽게 따라간다)과 휠이 가리키는 시점 */
+  view = 0;
+  viewWant = 0;
+  /** 합동기 연출 동안에는 고른 시점을 잠시 접고 영웅 뒤로 내려온다 */
+  lowered = false;
+  /** 네 명의 광선을 쫓는다 */
+  squad = false;
+  /** 위에서 볼 때 화면 위쪽의 방위 */
+  viewYaw = 0;
+  private loose = 0;
+  /** 위에서 보는 중: 카메라는 돌지 않고, 화면의 커서가 겨눌 곳을 가리킨다 */
+  get free(): boolean { return this.viewWant >= VIEW_FREE && !this.lowered; }
+  /** 휠 한 칸. 기본 백뷰를 지나칠 때는 거기서 한 번 멈춘다. */
+  wheel(by: number): void { this.setView(this.viewWant * (this.viewWant + by) < -1e-9 ? 0 : this.viewWant + by); }
+  setView(to: number, now = false): void {
+    const was = this.viewWant >= VIEW_FREE;
+    this.viewWant = Math.min(VIEW_FAR, Math.max(VIEW_NEAR, Math.abs(to) < .02 ? 0 : to));
+    if (!was && this.viewWant >= VIEW_FREE) this.viewYaw = this.targetBearing;
+    if (was && this.viewWant < VIEW_FREE) this.loose = 1;
+    if (now) this.view = this.viewWant;
+  }
+
+  /** 백뷰에서 위로 떠오르며 내려다보는 구도로 잇는다. */
+  private rise(hx: number, hz: number, eye: THREE.Vector3, look: THREE.Vector3, fov: number, aspect: number): number {
+    if (this.view <= 0) return fov;
+    const smooth = (a: number, b: number, v: number) => { const k = Math.min(1, Math.max(0, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
+    const t = Math.min(1, this.view), s = smooth(0, .4, t), far = Math.max(0, this.view - 1) / (VIEW_FAR - 1);
+    const angle = lerp(14, 78, smooth(-.15, 1.05, t)) * DEG + 5 * DEG * far;
+    const dist = this.view <= 1 ? TOP_NEAR * (TOP_AT / TOP_NEAR) ** t : TOP_AT * (TOP_FAR / TOP_AT) ** far, ahead = dist * .2 * (1 - t);
+    const fx = Math.sin(this.bearing), fz = -Math.cos(this.bearing), back = dist * Math.cos(angle);
+    const at = this.riseAt.set(hx + fx * ahead, this.aimHeight, hz + fz * ahead);
+    look.sub(eye).setLength(40).add(eye).lerp(at, s);
+    eye.lerp(at.set(at.x - fx * back, at.y + dist * Math.sin(angle), at.z - fz * back), s);
+    this.frameResult.anchorX *= 1 - s;
+    this.frameResult.anchorY *= 1 - s;
+    return lerp(fov, capFov(this.fovFor(0), aspect, MAX_ACROSS), s);
+  }
+  private readonly riseAt = new THREE.Vector3();
+
   private readonly laneOut: FlightLane = { x: 0, z: 0, dx: 0, dz: -1, speed: 0 };
 
   /**
@@ -288,7 +332,11 @@ export class CameraRig {
 
   update(dt: number): void {
     if (this.cutBack) { this.cutBack = false; this.snap(); }
-    this.bearing += angleDelta(this.bearing, this.targetBearing) * approach(BEARING_RATE, dt);
+    // 탑뷰에서 돌아온 직후에는 겨눈 쪽으로 천천히 돌아선다
+    this.loose = Math.max(0, this.loose - dt / .8);
+    this.bearing += angleDelta(this.bearing, this.targetBearing) * approach(this.free && this.mode !== 'follow' ? 8 : lerp(BEARING_RATE, 5, this.loose), dt);
+    this.view += ((this.lowered ? Math.min(0, this.viewWant) : this.viewWant) - this.view) * approach(8, dt);
+    if (Math.abs(this.view - this.viewWant) < 1e-4) this.view = this.viewWant;
     this.zoom += (this.targetZoom - this.zoom) * approach(ZOOM_RATE, dt);
     const g = approach(GROUP_RATE, dt);
     this.side += (this.targetSide - this.side) * g;
@@ -332,7 +380,7 @@ export class CameraRig {
   private setTarget(wx: number, wy: number, bearing: number, zoom01: number): void {
     this.targetX = wx;
     this.targetY = wy;
-    this.targetBearing = bearing;
+    this.targetBearing = this.free && (this.mode === 'yard' || this.mode === 'cat') ? this.viewYaw : bearing;
     this.targetZoom = Math.min(1, Math.max(0, zoom01));
     if (this.mode !== 'follow') {
       this.targetFocusX = wx;
@@ -365,7 +413,9 @@ export class CameraRig {
       fin.aimHeight = this.aimHeight;
       fin.zoom = z;
       fin.side = this.mode === 'yard' ? this.side : 0;
-      fin.wide = this.mode === 'yard' ? this.wide : 1;
+      const near = this.mode === 'yard' ? Math.min(0, this.view) : 0;
+      fin.wide = this.mode === 'yard' ? this.wide * (1 + near) : 1;
+      fin.close = near / VIEW_NEAR;
       // 눈을 마당 안에 붙잡는다(용사의 sim 자리 기준)
       fin.worldX = this.targetX;
       fin.worldY = this.targetY;
@@ -374,15 +424,17 @@ export class CameraRig {
       yardFrame(fin, this.frame, this.fe, this.fl, this.frameResult);
       eye.set(this.fe.x, this.fe.y, this.fe.z);
       look.set(this.fl.x, this.fl.y, this.fl.z);
+      if (this.mode === 'yard') fov = this.rise(tx, -ty, eye, look, fov, aspect);
     } else if (this.mode === 'cat') {
       const back = lerp(CAT_FRAME.back, CAT_FRAME.near, this.zoom), up = lerp(CAT_FRAME.up, CAT_FRAME.nearUp, this.zoom), far = back + YARD_LOOK_FAR;
       simToWorld(tx - fx * back, ty - fy * back, eye, up);
       simToWorld(tx + fx * (far - back), ty + fy * (far - back), look, up + far * Math.tan(this.pitch));
+      fov = this.rise(tx, -ty, eye, look, fov, aspect);
     } else if (this.mode === 'follow') {
       const lift = this.followH - this.aimHeight;
       const c = chaseView(this.followSpeed);
       // 합동기: 땅 가까이 바싹 붙어 넓은 화각으로 쫓는다
-      const d = this.dramaNow, team = teamView(this.followSpeed);
+      const d = this.dramaNow, team = teamView(this.followSpeed, this.squad);
       // 세로에서는 비스듬한 시점을 유지하면서 나선 중심을 화면 안으로 당긴다.
       const portrait = Math.max(0, 1 - aspect) * d;
       fov = capFov(this.fovFor(0) + this.followFovAdd + this.fovKick + team.fov * d, aspect, MAX_ACROSS_FOLLOW);
@@ -392,7 +444,7 @@ export class CameraRig {
       this.followBack = back;
       const off = d * back * team.side / team.back, ahead = lerp(c.ahead, team.ahead, d);
       const up = lerp(c.up, team.up, d);
-      const recenter = off * ahead / back * Math.min(1, portrait * 1.8);
+      const recenter = off * ahead / back * Math.min(1, portrait * 1.8) - (this.squad ? off * SQUAD_SHIFT * Math.max(0, 1 - portrait * 1.8) : 0);
       simToWorld(tx - fx * back + rx * off, ty - fy * back + ry * off, eye, Math.max(up * 0.5, up + lift - back * this.climb));
       simToWorld(tx + fx * ahead - rx * recenter, ty + fy * ahead - ry * recenter, look, lerp(c.lookY, team.lookY, d) + lift + ahead * this.climb);
     } else {

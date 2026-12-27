@@ -33,7 +33,7 @@ describe('마당 플레이 봇', () => {
     expect(again.world.remaining).toBe(live.world.remaining);
     expect(live.summary().gold.auditError).toBeCloseTo(0, 6);
     expect(live.inputs.autoShots).toBe(0); // 자동 발사 노드가 없다
-    expect(live.milestones.firstPurchase).toBeLessThan(.5);
+    expect(live.milestones.firstPurchase).toBeLessThan(6);
   }, 120_000);
 
   it('봉인한 포탈은 진행의 landmarksDone으로 인구 모델에 이어진다', () => {

@@ -18,7 +18,7 @@ describe('영웅 상태표', () => {
     const cards = heroSheet(at({ archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 }), GAME_DATA);
     expect(card(cards, 'archer').rows.map((r) => r.label)).toContain('Power kept when piercing');
     expect(card(cards, 'mage').rows.map((r) => r.label)).toContain('Blast radius');
-    expect(card(cards, 'priest').rows.map((r) => r.label)).toEqual(['Blessing power', 'Blessing speed', 'Blessing range', 'Blessing time', 'Visits the hero every', 'Blessing shared']);
+    expect(card(cards, 'priest').rows.map((r) => r.label)).toEqual(['Blessing power', 'Blessing speed', 'Blessing range', 'Blessing time', 'Visits the hero every', 'Blessing shared', 'Raid grenade']);
     expect(cards.every((c) => c.hired)).toBe(true);
   });
 
@@ -55,7 +55,7 @@ describe('영웅 상태표', () => {
   it('노드를 미리 보면 한 레벨 올린 값이 바뀌는 줄에만 붙는다', () => {
     const cards = heroSheet(at({ sword_root: 1 }), GAME_DATA, 'sword_root');
     const sword = card(cards, 'sword');
-    expect(sword.rows[0]).toMatchObject({ now: 17, next: 27 });
+    expect(sword.rows[0]).toMatchObject({ now: 15, next: 25 });
     expect(sword.rows.slice(1).every((r) => r.next === undefined)).toBe(true);
     expect(card(cards, 'archer').rows.every((r) => r.next === undefined)).toBe(true);
   });

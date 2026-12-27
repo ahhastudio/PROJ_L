@@ -196,7 +196,8 @@ describe('발사', () => {
       const sim = mk(0, 1);
       const stats = mkStats(ALL, { main });
       expect(launches(run(sim, stats, 2 * r.companionInterval))).toEqual(['sword', 'archer', 'mage', 'sword', 'archer', 'mage']);
-      expect(sim.secondsToShot('priest')).toBe(Infinity);
+      // 던질 상대가 없으면 유탄을 든 채 기다린다
+      expect(sim.secondsToShot('priest')).toBe(0);
     }
   });
 

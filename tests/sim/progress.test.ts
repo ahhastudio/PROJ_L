@@ -31,11 +31,11 @@ describe('progress', () => {
       expect(early.map((_, n) => nodeCost(def, n))).toEqual(early);
       for (let n = early.length; n < def.maxLevel; n++) {
         const base = Math.floor(def.baseCost * def.costGrowth ** n);
-        const { threshold, maxSurcharge } = GAME_DATA.balance.nodePricing;
+        const { maxSurcharge, bands } = GAME_DATA.balance.nodePricing, rates = bands!.map(([, k]) => k);
         const cost = nodeCost(def, n);
-        if (base <= threshold) expect(cost).toBe(base);
-        else expect(cost).toBeGreaterThanOrEqual(base);
-        expect(cost).toBeLessThanOrEqual(base + maxSurcharge);
+        // 구간 배율을 곱한 값: 원래 값의 가장 낮은 배율과 가장 높은 배율 사이
+        expect(cost).toBeGreaterThanOrEqual(Math.floor(base * Math.min(...rates)));
+        expect(cost).toBeLessThanOrEqual(Math.ceil((base + maxSurcharge) * Math.max(...rates)));
         if (n > 0) expect(cost).toBeGreaterThanOrEqual(nodeCost(def, n - 1));
       }
     }
@@ -82,10 +82,11 @@ describe('progress', () => {
     const p = newProgress();
     p.gold = 100;
     expect(buyNode(p, 'root', DATA)).toBe(true);
-    expect(p.gold).toBe(90);
+    // 값 10과 15에 처음 구간의 배율 3이 붙는다
+    expect(p.gold).toBe(70);
     expect(p.levels.root).toBe(1);
     expect(buyNode(p, 'root', DATA)).toBe(true);
-    expect(p.gold).toBe(75);
+    expect(p.gold).toBe(25);
     expect(p.levels.root).toBe(2);
   });
 

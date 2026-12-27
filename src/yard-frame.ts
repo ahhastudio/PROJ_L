@@ -85,6 +85,8 @@ export interface YardFrameInput {
   /** 화면 자리에 맞추는 점이 용사에게서 오른쪽으로 벗어난 거리(m)와 물러나는 배율: 여럿이 모이면 대형 한가운데를 비춘다 */
   side?: number;
   wide?: number;
+  /** 0..1: 어깨 바로 뒤까지 붙은 정도. 용사를 왼쪽으로 비켜 세워 앞을 튼다 */
+  close?: number;
 }
 
 /** yardFrame이 실제로 쓴 용사 가슴의 화면 자리(NDC)와 깊이(m). */
@@ -127,7 +129,7 @@ export function yardFrame(inp: YardFrameInput, t: FrameTuning, eye: Vec3, look: 
   const tan = Math.max(1e-4, inp.tan);
   const anchor = frameAnchor(inp.aspect, t, { x: 0, y: 0 });
   const zoom = Math.min(1, Math.max(0, inp.zoom ?? 0));
-  const ax0 = anchor.x * (1 - t.zoomCenter * zoom);
+  const ax0 = (anchor.x - .3 * (inp.close ?? 0)) * (1 - t.zoomCenter * zoom);
   const ay0 = anchor.y - t.pitchSink * Math.max(0, inp.pitch);
   const depth0 = t.depth * (inp.wide ?? 1) * Math.pow(Math.max(1e-4, inp.tanYard) / tan, t.dolly);
   const bounded = inp.worldX !== undefined && inp.worldY !== undefined;

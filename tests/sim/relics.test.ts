@@ -24,7 +24,7 @@ describe('relic data', () => {
     expect(src('common').every((l) => l.kind === 'chest' && !l.hidden)).toBe(true);
     expect(src('rare').every((l) => l.kind === 'chest' && l.hidden)).toBe(true);
   });
-  it('특수 유물 15종은 획득한 뒤에만 전투 규칙에 등록된다', () => {
+  it('특수 유물 14종은 획득한 뒤에만 전투 규칙에 등록된다', () => {
     const p = newProgress();
     const initial = computeStats(p, data).relic!;
     p.landmarksDone = data.landmarks.map(l => l.id);
@@ -32,7 +32,7 @@ describe('relic data', () => {
     p.castleFallen = true;
     const all = computeStats(p, data).relic!;
     const effects = data.relics.flatMap(r => r.effects.filter(e => e.stat.startsWith('relic.')));
-    expect(effects).toHaveLength(15);
+    expect(effects).toHaveLength(14);
     for (const e of effects) {
       const key = e.stat.slice(6) as keyof typeof all;
       expect(initial[key]).toBe(0);

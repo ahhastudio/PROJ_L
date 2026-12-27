@@ -1,5 +1,5 @@
 // 게임 상태 → HudView(순수, 단위 테스트 대상).
-import { aimState, type GameMode } from './game-flow';
+import type { GameMode } from './game-flow';
 import { canJoin, cooldownLeft, findUnion } from './sim/unions';
 import { normBearing } from './sim/field';
 import type { ClassId, GameData, Monster, PartyStats, Progress } from './sim/types';
@@ -42,8 +42,6 @@ export interface HudState {
   unlocked: ClassId[];
   /** 차지 비율 0..1(마당에서만 쓴다) */
   charge: number;
-  /** 세로 조준(라디안, 위 +; 조준점 상태용). 없으면 0 */
-  pitch?: number;
   /** 판 기록: 처치·골드·맨 앞 기술 거리·배속·남은 힘(0..1). 판·결과 밖이면 null */
   run: { kills: number; gold: number; lead: number; /** 하늘로 쏜 공격의 높이(m) */ high?: number | null; fastForward: number; life?: number } | null;
   /** 습격 중이면 nearestRaider 결과(없으면 null) */
@@ -87,7 +85,7 @@ export function buildHudView(s: HudState, data: GameData): HudView {
     fog: s.fog,
     landmarks: data.landmarks
       .filter((l) => !l.hidden && !p.landmarksDone.includes(l.id))
-      .map((l) => ({ bearing: l.bearingDeg * DEG, r: l.r, kind: l.kind, reachable: l.r <= p.bestDistance })),
+      .map((l) => ({ bearing: l.bearingDeg * DEG, r: l.r, kind: l.kind, name: l.name, reachable: l.r <= p.bestDistance })),
     raidBearing: raid ? raid.bearing : null,
     raid: raid ? { left: raid.left, distance: raid.distance, house: s.house ?? 1, fence: s.fence ?? null } : null,
     bestDistance: p.bestDistance,
@@ -110,7 +108,6 @@ export function buildHudView(s: HudState, data: GameData): HudView {
     joined: s.joined ?? [],
     teamName: s.joined?.length ? findUnion(leader ? [leader, ...s.joined] : s.joined, data)?.name : undefined,
     fastForward: s.mode === 'run' && s.run ? s.run.fastForward : 1,
-    aim: aimState(s.pitch ?? 0, data.balance.camera),
   };
 }
 

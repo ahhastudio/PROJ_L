@@ -1,4 +1,3 @@
-import { ART_LEVELS, POWER_ART } from '../attack-evolution';
 import { languageControl } from './language';
 import { tr, bindAria, bindText } from '../i18n';
 // 스킬트리 화면. 규칙(가격·구매 가능)은 src/sim/progress.ts가 정하고, 여기서는 배치·분류·표시·조작만 한다.
@@ -18,7 +17,7 @@ import { buyNode, canBuy, nodePrice, requirementsMet } from '../sim/progress';
 import { CLASS_ORDER } from '../sim/types';
 import type { Branch, ClassId, GameData, NodeDef, Progress } from '../sim/types';
 import { formatNumber } from './format';
-import { heroSheet, sheetValue, type SheetCard } from './hero-sheet';
+import { heroSheet, sheetValue, STAT_HINTS, type SheetCard } from './hero-sheet';
 
 /** 가격·골드 표시(1.2K · 3.4M · 1.0e15). */
 export const formatCost = formatNumber;
@@ -125,6 +124,7 @@ export function classifyNode(def: NodeDef, p: Progress, data: GameData): NodeSta
 
 interface StatText { label: string; unit?: 'pct' | 'm' | 'power' }
 const STAT_TEXT: Record<string, StatText> = {
+  rapid: { label: 'Attack interval' }, hold: { label: 'Hold to keep attacking' }, tapHits: { label: 'Quick attack hits' }, magazine: { label: 'Extra shots' }, reload: { label: 'Reload time' },
   chargeTime: { label: 'Charge time' }, sway: { label: 'Aim sway' }, flightSpeed: { label: 'Flight speed' },
   goldMult: { label: 'Gold', unit: 'pct' }, autoFire: { label: 'Auto fire' }, autoFireDelay: { label: 'Auto fire delay (s)' },
   overtime: { label: 'Ally overtime (s)' }, barrage: { label: 'Attacks in flight' }, hitRange: { label: 'Attack range', unit: 'pct' },
@@ -492,15 +492,14 @@ export class TreeScreen {
   private downAt = { x: 0, y: 0 };
   private dragging = false;
   private pinchDist = 0;
+  /** 고른 노드 옆에 뜨는 설명과 업그레이드 단추 */
+  private readonly pop: HTMLElement;
+  private readonly popText = el('div', 'tree-pop-text');
   private openedAt = 0;
   private holding = 0;
   private confirmBox: HTMLElement | null = null;
   private options: HTMLElement | null = null;
   private visited = false;
-  /** 패널이 지금 보여 주는 기술. 같은 기술을 다시 그릴 때는 스크롤 자리를 지킨다. */
-  private shown: string | null = null;
-  /** 아무것도 고르지 않았을 때 패널: 살 수 있는 업그레이드 목록 또는 영웅 상태표 */
-  private tab: 'upgrades' | 'stats' = 'upgrades';
   private readonly updateSliders: (() => void)[] = [];
 
   private readonly onKey = (e: KeyboardEvent): void => {
@@ -564,7 +563,12 @@ export class TreeScreen {
     this.buyBtn.type = this.batchBtn.type = 'button';
     this.batchBtn.addEventListener('click', () => this.purchase(5));
     this.bindHold();
-    panel.append(this.scroll, this.batchBtn, this.buyBtn);
+    panel.append(this.scroll);
+    this.pop = el('div', 'tree-pop q-cloth');
+    this.pop.hidden = true;
+    this.pop.addEventListener('pointerdown', e => e.stopPropagation());
+    this.pop.append(this.popText, this.batchBtn, this.buyBtn);
+    this.map.append(this.pop);
     body.append(this.buildTabs(), this.map, panel);
     this.root.append(top, body);
     if (o.onReset) this.buildOptions(top, o.onReset);
@@ -889,49 +893,11 @@ export class TreeScreen {
     return box;
   }
 
-  /** 누르면 그 기술로 가는 줄 하나 */
-  private offer(id: string, right: HTMLElement, note?: string): HTMLButtonElement {
-    const def = this.model.def(id), item = el('button', 'tree-offer');
-    item.type = 'button';
-    const label = el('span', 'tree-offer-name', def.name);
-    if (note) label.append(el('small', '', note));
-    item.append(skillEmblem(id), label, right);
-    item.addEventListener('click', () => this.focus(id));
-    return item;
-  }
-
-  private priceTag(cost: number): HTMLElement {
-    const price = el('span', 'tree-offer-price q-num', formatCost(cost));
-    price.prepend(el('span', 'hud-coin'));
-    return price;
-  }
-
-  private showUpgrades(): void {
-    const options = this.model.data.nodes.map(def => ({ def, state: this.model.state(def.id) }))
-      .filter(({ state }) => state.kind === 'affordable' || state.kind === 'too-expensive')
-      .sort((a, b) => a.state.cost! - b.state.cost!);
-    const ready = options.filter(({ state }) => state.kind === 'affordable');
-    this.scroll.append(el('h2', '', ready.length ? 'Ready to upgrade' : options.length ? 'Next upgrades' : 'All skills mastered'));
-    const list = el('div', 'tree-offers');
-    for (const { def, state } of (ready.length ? ready : options.slice(0, 4))) {
-      list.append(this.offer(def.id, this.priceTag(state.cost!), tr('Lv. {0} → {1}', state.level, state.level + 1)));
-    }
-    this.scroll.append(list, el('p', 'tree-hint', 'Drag to explore. Select a skill to see what changes.'));
-  }
-
-  /**
-   * 영웅 상태표. preview(고른 노드)가 있으면 한 단계 올렸을 때 바뀌는 카드만, 바뀌는 값을 '→'로 보인다.
-   * 없으면 고용한 영웅과 파티 카드를 모두 보이고 영웅마다 최근 초당 골드를 단다.
-   */
+  /** 영웅 상태표. 고른 노드가 있으면 한 단계 올렸을 때 바뀌는 값을 '→'로 함께 보인다. */
   private showSheet(preview?: string): void {
-    const cards = heroSheet(this.model.getProgress(), this.model.data, preview);
-    const shown = preview ? cards.filter((c) => c.rows.some((r) => r.next !== undefined)) : cards.filter((c) => c.hired);
-    if (!shown.length) return;
-    const rates = preview ? undefined : this.o.goldRate?.();
-    const box = el('div', 'tree-sheet');
-    if (preview) box.append(el('h3', '', 'Stats after this upgrade'));
-    for (const card of shown) box.append(this.sheetCard(card, rates?.[card.cls as ClassId]));
-    this.scroll.append(box);
+    const rates = this.o.goldRate?.(), box = el('div', 'tree-sheet');
+    for (const card of heroSheet(this.model.getProgress(), this.model.data, preview)) if (card.hired) box.append(this.sheetCard(card, rates?.[card.cls as ClassId]));
+    this.scroll.append(el('h2', '', 'Stats'), box);
   }
 
   private sheetCard(card: SheetCard, rate: number | undefined): HTMLElement {
@@ -954,34 +920,11 @@ export class TreeScreen {
         next.textContent = ' → ' + sheetValue(r.unit, r.next);
         dd.append(next);
       }
-      rows.append(el('dt', '', r.label), dd);
+      const dt = el('dt', '', r.label), hint = STAT_HINTS[r.label];
+      if (hint) dt.title = dd.title = tr(hint);
+      rows.append(dt, dd);
     }
     box.append(rows);
-    return box;
-  }
-
-  /** 앞 기술 → 고른 기술 → 다음 기술 */
-  private chain(def: NodeDef): HTMLElement {
-    const box = el('div', 'tree-chain');
-    const bit = (id: string, me = false): HTMLButtonElement => {
-      const other = this.model.def(id), st = this.model.state(id), b = el('button', `tree-bit${me ? ' me' : ''}${st.kind === 'locked' ? ' locked' : ''}`);
-      b.type = 'button';
-      const art = svg('svg');
-      art.setAttribute('viewBox', '-39 -39 78 78');
-      art.innerHTML = `<rect x="-39" y="-39" width="78" height="78" fill="${st.bought ? fabric(other.branch) : '#e6ecf7'}"/><rect x="-31" y="-31" width="62" height="62" rx="9" fill="#fffdf8"/>`;
-      art.append(emblemAt(id, -27, -27, 54));
-      b.append(art);
-      b.title = tr(other.name);
-      b.setAttribute('aria-label', b.title);
-      if (!me) b.addEventListener('click', () => this.focus(id));
-      return b;
-    };
-    const group = (ids: string[]): HTMLElement => { const g = el('span', 'tree-kin' + (ids.length > 3 ? ' many' : '')); g.append(...ids.map(id => bit(id))); return g; };
-    if (def.requires.length) box.append(group(def.requires));
-    else { const home = el('span', 'tree-bit'); home.innerHTML = journalIcons.house; box.append(home); }
-    box.append(el('i', ''), bit(def.id, true));
-    const kids = this.model.data.nodes.filter(n => n.requires.includes(def.id)).map(n => n.id);
-    if (kids.length) box.append(el('i', ''), group(kids));
     return box;
   }
 
@@ -1004,36 +947,20 @@ export class TreeScreen {
   }
 
   private renderPanel(): void {
-    const d = this.model.detail(), top = this.shown === (d?.id ?? null) ? this.scroll.scrollTop : 0;
-    this.shown = d?.id ?? null;
+    const d = this.model.detail(), top = this.scroll.scrollTop, box = this.popText;
     this.scroll.replaceChildren();
-    this.buyBtn.hidden = !d;
-    this.batchBtn.hidden = true;
-    if (!d) {
-      const tabs = el('div', 'tree-tabs');
-      for (const [key, label] of [['upgrades', 'Upgrades'], ['stats', 'Stats']] as const) {
-        const b = el('button', 'q-plain tree-tab', label);
-        b.type = 'button';
-        b.setAttribute('aria-pressed', String(this.tab === key));
-        b.addEventListener('click', () => { this.tab = key; this.shown = null; this.scroll.scrollTop = 0; this.renderPanel(); });
-        tabs.append(b);
-      }
-      this.scroll.append(tabs);
-      if (this.tab === 'stats') this.showSheet();
-      else this.showUpgrades();
-      this.scroll.scrollTop = top;
-      return;
-    }
-    const def = this.model.def(d.id), st = this.model.state(d.id), scroll = this.scroll;
-    const back = el('button', 'tree-back', '‹ All upgrades');
-    back.type = 'button';
-    back.addEventListener('click', () => { this.model.select(null); this.refresh(); });
+    this.showSheet(d && d.kind !== 'locked' ? d.id : undefined);
+    this.scroll.scrollTop = top;
+    this.pop.hidden = !d;
+    box.replaceChildren();
+    if (!d) return;
+    const def = this.model.def(d.id), st = this.model.state(d.id);
     const pips = el('div', 'tree-pips');
     if (def.maxLevel > 1) for (let i = 0; i < def.maxLevel; i++) pips.append(el('i', i < st.level ? 'on' : ''));
     const level = el('b', 'q-num');
     level.textContent = d.level;
     pips.append(level);
-    scroll.append(back, this.chain(def), el('h2', '', d.title), pips, el('p', '', d.desc));
+    box.append(el('h2', '', d.title), pips, el('p', '', d.desc));
     const effects = el('div', 'tree-effects');
     for (const text of d.effects) {
       const row = el('div', ''), part = splitEffect(text);
@@ -1045,43 +972,29 @@ export class TreeScreen {
       } else row.textContent = text;
       effects.append(row);
     }
-    if (d.effects.length) scroll.append(effects);
-    if (d.kind === 'locked') {
-      if (d.reason) scroll.append(el('b', 'tree-reason', d.reason));
-      for (const id of st.missing) scroll.append(this.offer(id, el('span', 'tree-offer-price', '↗')));
-    } else {
-      if (d.reason) scroll.append(el('b', 'tree-reason r-' + d.kind, d.reason));
-      if (def.branch === 'priest') scroll.append(this.blessing(def));
-    }
-    const art = Object.values(POWER_ART).find(a => a.node === d.id);
-    if (art) {
-      const box = el('section', 'tree-art');
-      box.append(el('h3', '', 'Field visuals'));
-      for (const [i, threshold] of ART_LEVELS.entries()) {
-        const line = el('div', st.level >= threshold ? 'learned' : '');
-        line.append(el('b', '', tr('Lv {0}', threshold)), el('span', '', art.names[i]));
-        if (st.level >= threshold) line.append(el('strong', '', '✓'));
-        box.append(line);
-      }
-      scroll.append(box);
-    }
-    if (d.kind !== 'locked') this.showSheet(d.id);
-    const more = this.model.data.nodes.filter(n => n.id !== d.id && this.model.state(n.id).kind === 'affordable')
-      .map(n => ({ id: n.id, cost: this.model.state(n.id).cost! })).sort((a, b) => a.cost - b.cost).slice(0, 3);
-    if (more.length) {
-      const list = el('div', 'tree-offers');
-      list.append(el('h3', '', 'Also ready'), ...more.map(n => this.offer(n.id, this.priceTag(n.cost))));
-      scroll.append(list);
-    }
+    if (d.effects.length) box.append(effects);
+    if (d.reason) box.append(el('b', 'tree-reason r-' + d.kind, d.reason));
+    if (d.kind !== 'locked' && def.branch === 'priest') box.append(this.blessing(def));
     const { count, cost } = d.canBuy ? this.model.quote(5) : { count: 0, cost: 0 };
-    if (count > 1) {
-      this.batchBtn.hidden = false;
-      this.batchBtn.replaceChildren(el('span', '', tr('Upgrade +{0}', count)), el('span', 'hud-coin'), el('b', 'q-num', formatCost(cost)));
-    }
+    this.batchBtn.hidden = count <= 1;
+    if (count > 1) this.batchBtn.replaceChildren(el('span', '', tr('Upgrade +{0}', count)), el('span', 'hud-coin'), el('b', 'q-num', formatCost(cost)));
     this.buyBtn.disabled = !d.canBuy;
     if (d.kind === 'maxed' || d.kind === 'locked') this.buyBtn.textContent = tr(d.kind === 'maxed' ? 'MAX' : 'Locked');
     else this.buyBtn.replaceChildren(el('span', '', def.id.endsWith('_unlock') ? 'Hire' : 'Upgrade'), el('span', 'hud-coin'), el('b', 'q-num', d.cost!));
-    scroll.scrollTop = top;
+    this.placePop();
+  }
+
+  /** 설명창은 고른 노드의 오른쪽에, 자리가 없으면 왼쪽에 붙고 지도 밖으로 나가지 않는다. */
+  private placePop(): void {
+    const id = this.model.selected;
+    if (this.pop.hidden || !id) return;
+    const at = this.layout.positions[id], { scale, tx, ty } = this.view, gap = (at.r + 12) * scale;
+    const x = at.x * scale + tx, y = at.y * scale + ty, w = this.pop.offsetWidth, h = this.pop.offsetHeight;
+    // 양옆이 좁으면(휴대폰 세로) 위나 아래로 비켜서 고른 노드를 가리지 않는다
+    const side = x + gap + w < this.size.w - 6 ? x + gap : x - gap - w > 6 ? x - gap - w : null;
+    const top = side !== null ? y - h / 2 : y > this.size.h / 2 ? y - gap - h : y + gap;
+    this.pop.style.left = Math.round(side ?? Math.max(6, Math.min(this.size.w - w - 6, x - w / 2))) + 'px';
+    this.pop.style.top = Math.round(Math.max(6, Math.min(this.size.h - h - 6, top))) + 'px';
   }
 
   // ----- 조작 -----
@@ -1103,6 +1016,7 @@ export class TreeScreen {
   private applyView(): void {
     this.world.setAttribute('transform', `translate(${this.view.tx} ${this.view.ty}) scale(${this.view.scale})`);
     this.sheet.classList.toggle('near', this.view.scale > NEAR_SCALE);
+    this.placePop();
   }
 
   private local(e: { clientX: number; clientY: number }): { x: number; y: number } {
@@ -1161,13 +1075,9 @@ export class TreeScreen {
       this.pointers.delete(e.pointerId);
       if (wasOnly && e.type === 'pointerup' && !this.dragging) {
         // 노드를 누르면 선택, 빈 곳을 누르면 선택 해제
-        // 이미 고른 노드를 한 번 더 누르면 산다
-        if (this.downNode && this.downNode === this.model.selected) this.purchase(1);
-        else {
-          if (this.downNode) this.o.onTap?.();
-          this.model.select(this.downNode);
-          this.refresh();
-        }
+        if (this.downNode) this.o.onTap?.();
+        this.model.select(this.downNode);
+        this.refresh();
       }
       if (this.pointers.size === 0) { this.dragging = false; m.classList.remove('dragging'); }
       if (this.pointers.size === 1) this.pinchDist = 0;

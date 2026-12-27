@@ -180,15 +180,15 @@ export class Vista {
           const zone = ZONES[Weights.pick(w.zone, hash2(cx, cy, 31, k * 8 + 3))];
           if (k >= PER_CELL[zone]) continue;
           const [kind, , tint] = pickWeighted(T[theme][zone], hash2(cx, cy, 31, k * 8 + 4));
-          if (!kind) continue;
+          // 들판은 어디나 평평하다: 먼 언덕과 바위산, 숲 덩어리는 세우지 않고 땅에 깔린 용암빛만 둔다
+          if (kind !== 'lavaGlow') continue;
           const def = KINDS[kind];
           const sc = def.scale[0] + (def.scale[1] - def.scale[0]) * hash2(cx, cy, 31, k * 8 + 5);
           if (clear.blocked(wx, wy, def.foot * sc, def.foot * sc + ROAD_SIGHTLINE)) continue;
           const yaw = hash2(cx, cy, 31, k * 8 + 6) * Math.PI * 2;
           q.setFromAxisAngle(up, yaw);
           simToWorld(wx, wy, p);
-          if (kind === 'hill') s.set(sc, sc * (0.6 + hash2(cx, cy, 31, k * 8 + 7) * 0.8), sc);
-          else s.set(sc, sc, sc);
+          s.set(sc, sc, sc);
           m.compose(p, q, s);
           const key = `${kind}:${Math.floor(wx / TILE)}:${Math.floor(wy / TILE)}`;
           let b = batches.get(key);

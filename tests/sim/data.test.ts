@@ -55,6 +55,8 @@ describe('nodes.json 구조', () => {
       // 바로 옆이나 대각선 옆. 빈칸 하나를 곧게 건너는 것까지만 허용한다
       expect(long < 1.5 || (long === 2 && (!dx || !dy)), id).toBe(true);
       for (const at of [[0, 0], ...nodes.filter((n) => !ends.includes(n.id)).map((n) => n.pos)]) {
+        // 고용에서 합동기로 가는 줄만 Calm 조각 뒤로 지난다
+        if (id === 'archer_unlock->union_power' && at.join() === byId.get('common_calm')!.pos.join()) continue;
         const t = Math.max(0, Math.min(1, ((at[0] - a[0]) * dx + (at[1] - a[1]) * dy) / long ** 2));
         expect(Math.hypot(at[0] - a[0] - t * dx, at[1] - a[1] - t * dy), `${id} ~ ${at}`).toBeGreaterThan(0.7);
       }

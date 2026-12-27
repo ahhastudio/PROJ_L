@@ -350,7 +350,7 @@ export class RaidPlace {
     }
     this.view = v;
     const picked = this.picked ?? this.dragging;
-    const prompt = picked ? tr('{0} · Choose a spot', tr(labelOf(picked))) : tr('Drag units to deploy · Drag ground to pan');
+    const prompt = picked ? tr('{0} · Choose a spot', tr(labelOf(picked))) : tr('Drag to deploy · Right-drag to aim · Drag ground to pan');
     if (this.guide.textContent !== prompt) this.guide.textContent = prompt;
     this.root.classList.toggle('moving', !!picked);
     this.ground.classList.toggle('on', !!this.picked);

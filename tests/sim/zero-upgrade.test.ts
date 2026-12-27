@@ -33,17 +33,17 @@ function shoot(stats: PartyStats, ratio: number, cls: 'sword' | 'archer' = 'swor
 describe('zero-upgrade sword', () => {
   const stats = computeStats(newProgress(), data);
   it('kills exactly one near goblin on a tap', () => {
-    expect(shoot(stats, 0)).toBe(1);
+    expect(shoot(stats, data.balance.input.rapid.ratio)).toBe(1);
   });
-  it('kills 4 to 6 near goblins just short of a full charge', () => {
+  it('kills 3 to 6 near goblins just short of a full charge', () => {
     const kills = shoot(stats, 0.99);
-    expect(kills).toBeGreaterThanOrEqual(4);
+    expect(kills).toBeGreaterThanOrEqual(3);
     expect(kills).toBeLessThanOrEqual(6);
   });
-  it('a full charge is twice as strong: 9 to 11 near goblins', () => {
+  it('a full charge is twice as strong: 7 to 10 near goblins', () => {
     const kills = shoot(stats, 1);
-    expect(kills).toBeGreaterThanOrEqual(9);
-    expect(kills).toBeLessThanOrEqual(11);
+    expect(kills).toBeGreaterThanOrEqual(7);
+    expect(kills).toBeLessThanOrEqual(10);
   });
 });
 

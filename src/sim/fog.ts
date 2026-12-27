@@ -4,12 +4,14 @@ import type { GameData } from './types';
 
 export const FOG_RING = 100;
 export const FOG_BINS = 360;
-/** 기술 하나가 길 좌우로 밝히는 폭(m) */
-export const SHOT_REVEAL = 40;
+/** 기술 하나가 길 좌우로 밝히는 폭(m). 밝힌 곳이 마물이 오는 길이 되므로 좁게 밝힌다 */
+export const SHOT_REVEAL = 18;
 /** 합동기가 밝히는 폭(m) */
-export const UNION_REVEAL = 120;
+export const UNION_REVEAL = 60;
 /** 앞마당: 처음부터 보이는 반지름(m) */
-export const YARD_SEEN = 200;
+export const YARD_SEEN = 100;
+/** 집 앞 흙길: 처음부터 나 있는 길(m) */
+export const FRONT_SEEN = 300;
 
 const TAU = Math.PI * 2;
 /** 선분 하나에 찍는 원의 최대 개수 */
@@ -140,6 +142,7 @@ export function loadFog(s: string, data: GameData): Fog {
   const maxR = data.balance.roadLength;
   const f = (s ? Fog.decode(s, maxR) : null) ?? new Fog(maxR);
   f.revealSector(0, 360, 0, YARD_SEEN);
+  f.revealSector(-3, 3, 0, FRONT_SEEN);
   for (const sec of data.sectors) if (sec.theme === 'kingdom') f.revealSector(sec.fromDeg, sec.toDeg, 0, maxR);
   return f;
 }

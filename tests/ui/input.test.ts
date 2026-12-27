@@ -356,18 +356,18 @@ describe('Input: 키보드', () => {
 });
 
 describe('Input: 마우스', () => {
-  it('캔버스에서 누르면 차지와 포인터 잠금 요청, 창 어디서 떼도 발사', () => {
+  it('캔버스에서 오른쪽 단추를 누르면 차지와 포인터 잠금 요청, 창 어디서 떼도 발사', () => {
     const { win, canvas, input } = setup();
-    canvas.dispatchEvent(mouse('pointerdown', { buttons: 1 }));
+    canvas.dispatchEvent(mouse('pointerdown', { button: 2, buttons: 2 }));
     expect(canvas.lockRequests).toBe(1);
     expect(input.poll(0.016).charging).toBe(true);
-    win.dispatchEvent(mouse('pointerup', { buttons: 0, clientX: -50 }));
+    win.dispatchEvent(mouse('pointerup', { button: 2, buttons: 0, clientX: -50 }));
     expect(input.poll(0.016)).toMatchObject({ charging: false, fireReleased: true });
   });
 
   it('창 밖에서 떼어 pointerup을 못 받아도, 다음 움직임에서 버튼이 떨어져 있으면 발사', () => {
     const { win, canvas, input } = setup();
-    canvas.dispatchEvent(mouse('pointerdown', { buttons: 1 }));
+    canvas.dispatchEvent(mouse('pointerdown', { button: 2, buttons: 2 }));
     input.poll(0.016);
     win.dispatchEvent(mouse('pointermove', { buttons: 0 }));
     expect(input.poll(0.016)).toMatchObject({ charging: false, fireReleased: true });
@@ -375,19 +375,22 @@ describe('Input: 마우스', () => {
 
   it('HUD 위 등 캔버스 밖에서 누른 것은 차지하지 않는다', () => {
     const { win, input } = setup();
-    win.dispatchEvent(mouse('pointerdown', { buttons: 1 }));
-    win.dispatchEvent(mouse('pointermove', { buttons: 1 }));
+    win.dispatchEvent(mouse('pointerdown', { button: 2, buttons: 2 }));
+    win.dispatchEvent(mouse('pointermove', { buttons: 2 }));
     expect(input.poll(0.016).charging).toBe(false);
   });
 
-  it('오른쪽 버튼은 아무 일도 하지 않는다(왼쪽 차지도 끊지 않는다)', () => {
+  it('왼쪽 단추는 모으지 않고 쏜다. 누르고 있는 동안 shooting이고, 오른쪽 차지와 따로 논다', () => {
     const { win, canvas, input } = setup();
-    canvas.dispatchEvent(mouse('pointerdown', { button: 2, buttons: 2 }));
-    expect(input.poll(0.016)).toMatchObject({ charging: false, firePressed: false });
-    canvas.dispatchEvent(mouse('pointerup', { button: 2, buttons: 0 }));
     canvas.dispatchEvent(mouse('pointerdown', { button: 0, buttons: 1 }));
-    win.dispatchEvent(mouse('pointermove', { button: 2, buttons: 3 }));
-    expect(input.poll(0.016).charging).toBe(true);
+    expect(input.poll(0.016)).toMatchObject({ shooting: true, shootPressed: true, charging: false });
+    expect(input.poll(0.016)).toMatchObject({ shooting: true, shootPressed: false });
+    canvas.dispatchEvent(mouse('pointerdown', { button: 2, buttons: 3 }));
+    expect(input.poll(0.016)).toMatchObject({ shooting: true, charging: true });
+    win.dispatchEvent(mouse('pointermove', { button: 0, buttons: 2 }));
+    expect(input.poll(0.016)).toMatchObject({ shooting: false, charging: true });
+    win.dispatchEvent(ev('blur'));
+    expect(input.poll(0.016)).toMatchObject({ shooting: false, charging: false, fireCancelled: true });
   });
 
   it('포인터 잠금 중에는 움직인 만큼 돌고 감도 함수가 곱해진다', () => {
@@ -444,7 +447,7 @@ describe('Input: 차지가 갇히지 않는다 (Review Focus 2)', () => {
   it('탭이 숨겨지면 취소', () => {
     const { win, doc, canvas, input } = setup();
     void win;
-    canvas.dispatchEvent(mouse('pointerdown', { buttons: 1 }));
+    canvas.dispatchEvent(mouse('pointerdown', { button: 2, buttons: 2 }));
     input.poll(0.016);
     doc.visibilityState = 'hidden';
     doc.dispatchEvent(ev('visibilitychange'));
@@ -453,7 +456,7 @@ describe('Input: 차지가 갇히지 않는다 (Review Focus 2)', () => {
 
   it('포인터 잠금을 잃으면(Esc) 취소, 잠금을 얻을 때는 취소하지 않는다', () => {
     const { doc, canvas, input } = setup();
-    canvas.dispatchEvent(mouse('pointerdown', { buttons: 1 }));
+    canvas.dispatchEvent(mouse('pointerdown', { button: 2, buttons: 2 }));
     doc.pointerLockElement = canvas;
     doc.dispatchEvent(ev('pointerlockchange'));
     expect(input.poll(0.016)).toMatchObject({ charging: true, fireCancelled: false });

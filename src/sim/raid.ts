@@ -57,6 +57,13 @@ export function companionRange(cls: ClassId, stats: PartyStats, data: GameData):
   return data.balance.raid.companionRange[cls] * (cls === 'archer' ? stats.archer.raidRange ?? 1 : 1);
 }
 
+/** 성직자의 유탄 한 발의 피해. 성직자의 위력은 자라지 않으므로 가장 센 동료를 따라간다. */
+export function grenadePower(stats: PartyStats, data: GameData): number {
+  const r = data.balance.raid;
+  const best = Math.max(stats.sword.power, ...stats.active.filter((c) => c !== 'priest').map((c) => stats[c].power));
+  return best * r.companionPower * r.aim.power * (r.grenade?.power ?? 0);
+}
+
 /** The priest companion's zone: raiders inside walk slower (Heavy Lullaby) and take more damage (Judgment). */
 export function priestZone(stats: PartyStats, data: GameData): { radius: number; factor: number } {
   const r = data.balance.raid;
@@ -107,6 +114,9 @@ export class RaidSim {
   /** 한 마리 몫의 체력(물건 피해의 기준) */
   private readonly unitHp: number;
   private readonly pillows: Pillow[] = [];
+  private readonly grenades: Pillow[] = [];
+  /** 유탄에 맞아 느린 초(몬스터 번호별) */
+  private hushLeft?: Float32Array;
   private readonly gear = new Map<string, Gear>();
   /** 이번 습격에 실제로 나온 영웅·물건 복사본(equip 전에는 null) */
   private present: readonly string[] | null = null;
@@ -143,7 +153,7 @@ export class RaidSim {
   private readonly lastY: Float64Array;
   /** 동료별 다음 발사까지 남은 초 */
   private readonly wait: Record<ClassId, number>;
-  secondsToShot(cls: ClassId): number { return cls === 'priest' ? Infinity : this.wait[cls]; }
+  secondsToShot(cls: ClassId): number { return cls === 'priest' && !this.data.balance.raid.grenade ? Infinity : this.wait[cls]; }
   /** 동료 기술의 닿는 거리 */
   private readonly reach = new Map<number, number>();
   private readonly near: Monster[] = [];
@@ -481,7 +491,7 @@ export class RaidSim {
     this.judge(stats, zone.radius);
     this.relics.tick(dt, this.projectiles, stats, out);
 
-    // 성직자는 쏘지 않고 싸우는 내내 모든 동료를 축복한다
+    // 성직자는 싸우는 내내 모든 동료를 축복한다
     stats = raidBlessing(stats);
     for (const s of this.schedule.splice(0)) {
       const shot = this.launch(s.cls, { ...s.launch, pitch: 0, boost: launchBoost(stats.relic, s.launch.chargeRatio, this.shotNo) }, s.stats, out, s.union);
@@ -491,11 +501,12 @@ export class RaidSim {
     this.relics.knights(stats, dt, this.bearing, b.yardRadius - 2, out);
     this.companionShots(stats, dt, out);
     this.itemShots(items, stats, dt, out);
+    this.throwGrenades(stats, dt, out);
 
     const slow = stats.active.includes('priest') ? this.pos.priest : null;
-    if (items.pillow) for (const m of this.monsters) { this.lastX[m.id] = m.wx; this.lastY[m.id] = m.wy; }
+    if (items.pillow || this.throws(stats)) for (const m of this.monsters) { this.lastX[m.id] = m.wx; this.lastY[m.id] = m.wy; }
     this.horde.step(dt, this.time, (m) => {
-      let v = slow && (m.wx-slow.x)**2 + (m.wy-slow.y)**2 < zone.radius**2 ? r.walkSpeed * zone.factor : r.walkSpeed;
+      let v = slow && ((this.hushLeft?.[m.id] ?? 0) > 0 || (m.wx-slow.x)**2 + (m.wy-slow.y)**2 < zone.radius**2) ? r.walkSpeed * zone.factor : r.walkSpeed;
       if (chill && this.chillLeft![m.id] > 0) v *= chill;
       return v;
     });
@@ -545,6 +556,49 @@ export class RaidSim {
       out.push({ type: 'finished' });
     }
     return out;
+  }
+
+  private throws(stats: PartyStats): boolean { return !!this.data.balance.raid.grenade && stats.active.includes('priest'); }
+
+  /** 성직자의 유탄: 바라보는 쪽과 상관없이 사거리 안에서 가장 빽빽한 무리에 던진다. 높이 떠서 벽도 넘는다. */
+  private throwGrenades(stats: PartyStats, dt: number, out: SimEvent[]): void {
+    if (!this.throws(stats)) return;
+    const g = this.data.balance.raid.grenade!, hush = this.hushLeft ??= new Float32Array(this.monsters.length);
+    for (let i = 0; i < hush.length; i++) if (hush[i] > 0) hush[i] -= dt;
+    for (let i = this.grenades.length - 1; i >= 0; i--) {
+      const p = this.grenades[i];
+      if ((p.t += dt) < p.T) continue;
+      this.grenades.splice(i, 1);
+      const damage = grenadePower(stats, this.data);
+      for (const m of this.monsters) {
+        if (!m.alive || m.queued || Math.hypot(m.wx - p.tx, m.wy - p.ty) > g.radius + m.radius || this.covered(p.tx, p.ty, m)) continue;
+        hush[m.id] = g.slowSeconds;
+        m.hp -= damage * (m.vulnerable ?? 1);
+        if (m.hp <= 0) killMonster(m, 'priest', stats, out);
+      }
+      out.push({ type: 'grenade', act: 'blast', x: p.tx, y: p.ty, radius: g.radius });
+    }
+    if ((this.wait.priest -= dt * (stats.haste?.priest ?? 1)) > 0) return;
+    const at = this.pos.priest, far = companionRange('priest', stats, this.data);
+    let best: Monster | null = null, most = 0, bd = 0;
+    for (const m of this.monsters) {
+      if (!m.alive || m.queued) continue;
+      const d = Math.hypot(m.wx - at.x, m.wy - at.y);
+      if (d > far || d < g.minRange) continue;
+      const n = this.horde.density(m.wx, m.wy);
+      if (best && (n < most || (n === most && d >= bd))) continue;
+      best = m; most = n; bd = d;
+    }
+    if (!best) { this.wait.priest = 0; return; }
+    // 떨어질 때 무리가 가 있을 자리를 노린다. 그 자리가 벽 속이면 지금 선 자리로
+    const vx = (best.wx - this.lastX[best.id]) / Math.max(dt, 1e-6), vy = (best.wy - this.lastY[best.id]) / Math.max(dt, 1e-6);
+    let tx = best.wx, ty = best.wy, T = bd / g.speed;
+    for (let n = 0; n < 2; n++) { tx = best.wx + vx * T; ty = best.wy + vy * T; T = Math.hypot(tx - at.x, ty - at.y) / g.speed; }
+    const l = this.grid.local(tx, ty), cell = this.grid.index(l.x, l.d);
+    if (cell < 0 || this.grid.hp[cell]) { tx = best.wx; ty = best.wy; T = bd / g.speed; }
+    this.grenades.push({ tx, ty, t: 0, T });
+    out.push({ type: 'grenade', act: 'shot', x: at.x, y: at.y, tx, ty, t: T });
+    this.wait.priest += g.interval * stats.house.tower;
   }
 
   /** 베개 곡사포, 자명종, 선풍기 게틀링. */
@@ -818,7 +872,7 @@ export class RaidSim {
   private companionShots(stats: PartyStats, dt: number, out: SimEvent[]): void {
     const r = this.data.balance.raid;
     for (const cls of stats.active) {
-      if (cls === 'priest') continue;          // 성직자는 쏘지 않고 축복한다(raidBlessing)
+      if (cls === 'priest') continue;          // 성직자는 유탄을 던진다(throwGrenades)
       this.wait[cls] -= dt * (stats.haste?.[cls] ?? 1);
       if (this.wait[cls] > 0) continue;
       const at = this.pos[cls];

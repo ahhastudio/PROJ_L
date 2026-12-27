@@ -2,6 +2,7 @@
 // update(focusX, focusY)가 초점을 화면 원점으로 옮기고, 초점 주변 상세 소품을 다시 채우고, 대기를 맞춘다.
 // 부분: 땅·길(ground.ts), 마당(yard.ts), 상세 소품(props.ts), 원경(vista.ts), 결계·성역(wards.ts),
 // 이벤트 대상 표식(landmarks.ts), 하늘·대기(atmosphere.ts), 색(palettes.ts).
+import type { YardRails } from '../sim/yard-rails';
 import type { HouseSkin } from '../options';
 import * as THREE from 'three';
 import type { GameData } from '../sim/types';
@@ -193,6 +194,8 @@ export class World {
   /** 마당 가림 판정의 과녁(파티가 선 자리, sim·가슴 높이). 비우면 초점. */
   setTitle(on: boolean): void { this.yard.setTitle(on); }
   setStaging(on: boolean): void { this.yard.setStaging(on); }
+  /** 용사가 공격하는 자리와 방위(없으면 null) */
+  setFiring(at: { x: number; y: number; bearing: number } | null): void { this.yard.firing = at; }
 
   setYardTargets(points: readonly { x: number; y: number; h: number }[], groupShot = false): void {
     this.yard.setTargets(points, groupShot);
@@ -215,6 +218,11 @@ export class World {
 
   /** 울타리와 돌문을 땅에서 올리거나(up) 내린다. */
   raiseFence(up: boolean, dt: number): void { this.yard.raiseFence(up, dt); }
+
+  /** 마당에서 다친 울타리와 떨리는 집 */
+  harmFence(rails: YardRails, shudder: number, dt: number): void { this.yard.harmFence(rails, shudder, dt); }
+  dropRail(i: number): void { this.yard.joltRail(i); }
+  yardSolids(): { x: number; y: number; r: number }[] { return this.yard.solids(); }
 
   /** 성역: 집 중심 반지름 reach × progress01의 원. */
   setSanctuary(reach: number, progress01: number): void {

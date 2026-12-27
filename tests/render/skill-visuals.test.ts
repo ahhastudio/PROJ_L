@@ -252,7 +252,8 @@ describe('공격 이펙트', () => {
       obj.traverse((child) => {
         if (!(child instanceof THREE.Mesh)) return;
         expect(child.material.depthTest).toBe(true);
-        expect(child.material.depthWrite).toBe(false);
+        // 입체 화살만 마물처럼 깊이를 써서 날과 깃이 서로를 가린다
+        expect(child.material.depthWrite).toBe(!child.material.transparent);
       });
     }
   });

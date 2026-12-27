@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { guideAlpha, guideLength, shotLine, type ShotLine } from '../../src/aim-guide';
-import { firedPitch } from '../../src/game-flow';
 import { GAME_DATA } from '../../src/sim/data';
 import { createProjectile, projectileHeight } from '../../src/sim/projectiles';
 import { computeStats } from '../../src/sim/stats';
@@ -14,9 +13,9 @@ describe('aim guide draws exactly the fired trajectory', () => {
   const stats = computeStats(loadProgress(memKV(), GAME_DATA), GAME_DATA);
   const line: ShotLine = { h0: 0, slope: 0, length: 0, end: null };
 
-  it('matches the sim projectile (launch height, slope, ground/sky end) for camera pitches in and out of the level band', () => {
-    for (const aimDeg of [-15, -9, -8, -3, 0, 6, 10, 11, 20, 30]) {
-      const fired = firedPitch(aimDeg * DEG, b.camera);
+  it('matches the sim projectile (launch height, slope, ground/sky end) for any launch pitch', () => {
+    for (const aimDeg of [-15, -9, 0, 11, 20, 30]) {
+      const fired = aimDeg * DEG;
       const p = createProjectile(1, 'archer', { ox: 0, oy: 5, bearing: 0.3, chargeRatio: 0.5, pitch: fired }, stats, b, 0);
       shotLine(fired, b.shot, 1e6, line);
       expect(line.h0).toBe(p.h0);
@@ -29,14 +28,6 @@ describe('aim guide draws exactly the fired trajectory', () => {
         expect(line.end).toBeNull();
         expect(line.slope).toBe(0);         // 수평 띠 안: 수평으로 끝없이(그리는 길이만큼)
       }
-    }
-  });
-
-  it('inside the level band the guide is level even though the camera pitches', () => {
-    for (const aimDeg of [-b.camera.levelDownDeg + 0.5, 0, b.camera.levelUpDeg - 0.5]) {
-      shotLine(firedPitch(aimDeg * DEG, b.camera), b.shot, 300, line);
-      expect(line.slope).toBe(0);
-      expect(line.length).toBe(300);
     }
   });
 

@@ -3,7 +3,7 @@
 import { bindAria, tr } from '../i18n';
 import type { RaidNotice } from '../sim/progress';
 import type { SectorDef } from '../sim/types';
-import { formatClock } from './format';
+import { formatClock, formatDistance } from './format';
 import type { HudView } from './hud';
 import { journalIcons } from './journal-icons';
 import { Minimap, MINIMAP_RANGES } from './minimap';
@@ -56,6 +56,10 @@ export class RaidClock {
   readonly el = document.createElement('div');
   private readonly map: Minimap;
   private readonly left: Element;
+  private readonly target: HTMLElement;
+  private readonly targetName: HTMLElement;
+  private readonly targetFar: HTMLElement;
+  private readonly targetTurn: HTMLElement;
   private readonly road: HTMLElement;
   private readonly lane: HTMLElement;
   private readonly gob: HTMLElement;
@@ -85,6 +89,10 @@ export class RaidClock {
     add('span', 'hud-key map-key', this.el).textContent = 'M';
     add('span', 'nap', this.el).textContent = 'Zz';
 
+    this.target = add('div', 'hud-target hud-off', this.el, '<b></b><span><em></em><i></i></span>');
+    this.targetName = this.target.querySelector('b')!;
+    this.targetFar = this.target.querySelector('em')!;
+    this.targetTurn = this.target.querySelector('i')!;
     this.road = add('div', 'hud-raid hud-off', this.el);
     this.alarm = button('hud-alarm', 'Raid alarm', this.road, () => cfg.onAlarm?.());
     add('span', 'hud-key', this.alarm).textContent = 'Z';
@@ -124,6 +132,16 @@ export class RaidClock {
     this.el.classList.toggle('hud-off', !!v.raid);
     if (v.raid) { this.clear(); return; }
     this.map.update(v, bearing);
+    const goal = v.phase === 'yard' && !v.flying ? this.map.goal : null;
+    this.target.classList.toggle('hud-off', !goal);
+    if (goal) {
+      this.target.classList.toggle('aimed', goal.aimed);
+      this.target.dataset.kind = goal.kind;
+      const name = tr(goal.name), far = formatDistance(goal.far);
+      if (this.targetName.textContent !== name) this.targetName.textContent = name;
+      if (this.targetFar.textContent !== far) this.targetFar.textContent = far;
+      this.targetTurn.style.transform = `rotate(${goal.turn.toFixed(2)}rad)`;
+    }
     const n = v.raidNotice ?? null, a = v.phase === 'yard' ? v.alarm ?? null : null;
     this.road.classList.toggle('hud-off', !n);
     this.seconds = n?.left ?? 0;

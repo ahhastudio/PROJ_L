@@ -12,7 +12,7 @@ import { Population, WORLD_TOTAL } from '../src/sim/population';
 import { newProgress } from '../src/sim/progress';
 import { RunSim } from '../src/sim/run';
 import { computeStats } from '../src/sim/stats';
-import { RECRUIT_RANGE, YardVisitors } from '../src/sim/yard-visitors';
+import { YardVisitors } from '../src/sim/yard-visitors';
 import { renderDensity } from './density-png';
 
 const arg = (name: string, fallback: string) => process.argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
@@ -22,6 +22,8 @@ const out = arg('out', 'docs/balance-runs/01-inflow');
 mkdirSync(out, { recursive: true });
 const name = `${scenario}-${variant}-${mode}`;
 
+/** 손님을 데려오는 거리(m) */
+const RECRUIT_RANGE = 260;
 const PORTALS = ['portal_west', 'portal_north', 'portal_east'];
 const SIDES = ['west', 'north', 'east'];
 const done: string[] = scenario === 'west' ? ['portal_west'] : scenario === 'all' ? [...PORTALS] : [];

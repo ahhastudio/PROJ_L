@@ -1,6 +1,6 @@
 /* 자명종 미니맵과 습격 길. 1280×720 기준 치수이고 --k(hud.ts)로 창 크기에 맞춘다. */
 .hud-clock {
-  position: absolute; left: calc(max(16px, env(safe-area-inset-left)) / var(--k)); top: calc(var(--map-top) / var(--k)); zoom: var(--k);
+  position: absolute; left: calc(max(16px, env(safe-area-inset-left)) / var(--k) / 1.3); top: calc(var(--map-top) / var(--k) / 1.3); zoom: calc(var(--k) * 1.3);
   width: 154px; height: 212px; font-weight: 900; pointer-events: none;
 }
 .hud-clock button { position: absolute; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; pointer-events: auto; touch-action: none; }
@@ -96,3 +96,11 @@
 @keyframes clock-recoil { 0% { transform: none; } 35% { transform: translateX(-8px) rotate(-24deg) scale(1.1, .85); } 100% { transform: none; } }
 @keyframes clock-stuck { 25%, 75% { transform: translateX(-3px); } 50% { transform: translateX(3px); } }
 @keyframes clock-note { 0% { transform: translateY(6px) scale(.6); } 25% { transform: translateY(-4px) scale(1.1); opacity: 1; } 70% { opacity: 1; } 100% { transform: translateY(-14px); opacity: 0; } }
+
+/* 시계 아래 한 줄: 겨누는 것, 없으면 가장 가까운 상자 */
+.hud-target { position: absolute; left: 0; top: 215px; min-width: 130px; box-sizing: border-box; padding: 3px 9px 4px; border: 2.5px solid #1d1420; border-radius: 9px; background: #fff; color: #1d1420; font-size: 11px; line-height: 1.3; white-space: nowrap; box-shadow: 0 3px 0 #1d1420; }
+.hud-target.aimed { background: #ffd23f; }
+.hud-target span { display: flex; align-items: center; gap: 7px; }
+.hud-target em { font-style: normal; }
+.hud-target i { width: 10px; height: 12px; background: #e8452f; clip-path: polygon(50% 0, 100% 100%, 50% 74%, 0 100%); }
+.hud-target.aimed i { display: none; }

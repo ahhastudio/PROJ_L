@@ -27,26 +27,6 @@ describe('빠른 기술이 날아가는 길', () => {
     expect(rig.lane).toBeNull();
   });
 
-  it('원경은 기술을 쫓는 동안만 길을 비우고, 빠를수록 더 멀리서부터 비킨다', () => {
-    const s = stage(), vista = new Vista(s, GAME_DATA);
-    const mesh = s.origin.children.find((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh && /^vista-toon/.test((o.material as THREE.Material).customProgramCacheKey()))!;
-    const shader = { uniforms: {} as Record<string, { value: unknown }>, vertexShader: 'void main() {\n#include <begin_vertex>\n}', fragmentShader: '' };
-    (mesh.material as THREE.Material).onBeforeCompile(shader as never, null as never);
-    for (const name of ['vistaLane', 'vistaRoom', 'vistaReach']) expect(shader.vertexShader).toContain(name);
-    expect(shader.uniforms.vistaReach.value).toBeGreaterThan(0);
-    const room = shader.uniforms.vistaRoom.value as THREE.Vector3, lane: FlightLane = { x: 10, z: -500, dx: 0, dz: -1, speed: 1000 };
-    expect(room.x).toBe(0);
-    for (let i = 0; i < 90; i++) vista.clearLane(lane, 1 / 60);
-    expect(room.x).toBeGreaterThan(.99);
-    expect((shader.uniforms.vistaLane.value as THREE.Vector4).toArray()).toEqual([10, -500, 0, -1]);
-    const slow = room.y;
-    vista.clearLane({ ...lane, speed: 6000 }, 1 / 60);
-    expect(room.y).toBeGreaterThan(slow);
-    expect(room.y).toBeGreaterThan(room.z);
-    for (let i = 0; i < 180; i++) vista.clearLane(null, 1 / 60);
-    expect(room.x).toBeLessThan(.001);
-  });
-
   it('고양이가 달려 나가도 카메라가 제자리에 남지 않고 바로 뒤에 붙는다', () => {
     const s = stage(), rig = new CameraRig(s, GAME_DATA.balance.camera), dt = 1 / 60, b = .6;
     const away = (d: number): number => Math.hypot(s.camera.position.x - (d * Math.sin(b) - rig.focusX), s.camera.position.z + (d * Math.cos(b) - rig.focusY));

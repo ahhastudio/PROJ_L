@@ -22,6 +22,7 @@ export function autoShotSlots(stats: Pick<PartyStats, 'autoFire' | 'autoFireDela
 /** 노드 효과가 바꿀 수 있는 능력치 경로. */
 export const STAT_KEYS = [
   'chargeTime', 'sway', 'flightSpeed', 'goldMult', 'autoFire', 'autoFireDelay', 'autoCharge', 'autoAim', 'overtime', 'barrage', 'hitRange', 'allyInterval',
+  'rapid', 'magazine', 'reload', 'hold', 'tapHits',
   'sword.center', 'sword.distance', 'sword.expand', 'sword.draw', 'sword.crush', 'sword.pressure',
   'sword.power', 'sword.halfWidth', 'sword.keep', 'sword.raidSwing', 'sword.raidShove',
   'archer.draw', 'archer.crush', 'archer.crit',
@@ -53,7 +54,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
   const c = data.classes;
   const v: Record<StatKey, number> = {
     chargeTime: c.common.chargeTime, sway: c.common.sway, flightSpeed: c.common.flightSpeed,
-    goldMult: c.common.goldMult, autoFire: 0, autoFireDelay: AUTO_FIRE_DELAY, autoCharge: AUTO_FIRE_RATIO, autoAim: 0, overtime: 0, barrage: 0, hitRange: 1, allyInterval: data.balance.idle.interval,
+    goldMult: c.common.goldMult, autoFire: 0, autoFireDelay: AUTO_FIRE_DELAY, autoCharge: AUTO_FIRE_RATIO, autoAim: 0, overtime: 0, barrage: 0, hitRange: 1, rapid: 1, magazine: 0, reload: 1, hold: 0, tapHits: 1, allyInterval: data.balance.idle.interval,
     'sword.center': 0, 'sword.distance': 0, 'sword.expand': 0, 'sword.draw': 0, 'sword.crush': 0, 'sword.pressure': 0,
     'sword.power': c.sword.power, 'sword.halfWidth': c.sword.halfWidth, 'sword.keep': c.sword.keep,
     'sword.raidSwing': 0, 'sword.raidShove': 0, 'archer.raidBounce': 0, 'archer.raidRange': 1,
@@ -113,6 +114,7 @@ export function computeStats(progress: Progress, data: GameData): PartyStats {
   return {
     active, main,
     chargeTime: v.chargeTime, sway: v.sway, flightSpeed: v.flightSpeed, goldMult: v.goldMult,
+    rapidGap: v.rapid, magazine: Math.round(v.magazine), reload: v.reload, holdFire: v.hold > 0, tapHits: Math.max(1, Math.round(v.tapHits)),
     autoFire: v.autoFire > 0, autoFireDelay: Math.max(AUTO_FIRE_MIN_DELAY, v.autoFireDelay), overtime: v.overtime, barrage: v.barrage,
     autoCharge: Math.min(1, Math.max(AUTO_FIRE_RATIO, v.autoCharge)), autoAim: v.autoAim > 0, allyInterval: Math.max(ALLY_MIN_INTERVAL, v.allyInterval),
     sword: { center: v['sword.center'], distance: v['sword.distance'], expand: v['sword.expand'], draw: v['sword.draw'], crush: v['sword.crush'], pressure: v['sword.pressure'],

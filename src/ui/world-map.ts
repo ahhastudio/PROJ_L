@@ -15,7 +15,7 @@ import { FOG_BINS } from '../sim/fog';
 import { ICON } from './hud';
 import { closedPath } from './ink-shape';
 import { monsterHp } from '../sim/spawn';
-import { mapPoint } from './minimap';
+import { drawRoad, mapPoint } from './minimap';
 
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
@@ -50,6 +50,8 @@ export function defenseReadout(d: DefenseSnapshot): string[] {
 
 export interface WorldMapView {
   fog: Fog;
+  /** 마물이 몰려오는 길 */
+  roads?: readonly { bearing: number; reach: number }[];
   landmarksDone: readonly string[];
   wondersDone: readonly WonderId[];
   /** 깨어 날아오는 용이 지금 있는 곳 */
@@ -149,15 +151,15 @@ export class WorldMap {
 
   close(): void { this.el.close(); }
 
-  /** 이 유물이 있는 곳이 지도에 나와 있는가. 숨은 상자와 아직 못 본 곳은 알려 주지 않는다. */
+  /** 이 유물이 있는 곳이 지도에 나와 있는가. 숨은 상자와 아직 못 본 명소는 알려 주지 않는다. */
   knows({ source }: RelicDef, fog: Fog): boolean {
     if (source.kind === 'landmark') {
       const l = this.data.landmarks.find(x => x.id === source.id);
-      return !!l && !l.hidden && (l.kind === 'portal' || fog.seen(l.r * Math.sin(l.bearingDeg * DEG), l.r * Math.cos(l.bearingDeg * DEG)));
+      return !!l && !l.hidden;
     }
     if (source.kind === 'wonder') {
       const w = this.data.wonders.find(x => x.id === source.id);
-      return !!w && fog.seen(w.x, w.y);
+      return !!w && (w.id === 'tree' || fog.seen(w.x, w.y));
     }
     return true;
   }
@@ -254,6 +256,7 @@ export class WorldMap {
     g.fillStyle = '#ff8a2c'; g.fill(); g.lineWidth = 2; g.strokeStyle = INK; g.stroke();
     g.restore();
 
+    v.roads?.forEach((x, i, all) => { const p = at(x.bearing, x.reach); drawRoad(g, p.x, p.y, 1.5, i === all.length - 1); });
     this.targets.replaceChildren();
     let prompt = this.density.canAim ? tr('Select a landmark to aim') : tr('Landmarks');
     this.levels.hidden = v.level === undefined;
@@ -286,7 +289,6 @@ export class WorldMap {
     } else {
       for (const l of this.data.landmarks) {
         const b = l.bearingDeg * DEG;
-        if (l.kind !== 'portal' && !seen(b, l.r)) continue;
         const done = v.landmarksDone.includes(l.id);
         // 숨은 상자는 찾기 전에는 지도에 나오지 않는다
         if (l.hidden && !done) continue;
@@ -296,7 +298,7 @@ export class WorldMap {
       }
       for (const wd of this.data.wonders) {
         const b = Math.atan2(wd.x, wd.y), r = Math.hypot(wd.x, wd.y);
-        if (!seen(b, r)) continue;
+        if (wd.id !== 'tree' && !seen(b, r)) continue;
         const p = at(b, r), done = v.wondersDone.includes(wd.id);
         target(p.x, p.y, wd.x, wd.y, WONDER_NAME[wd.id], done, wd.id === 'dragon' ? monsterHp(wd.type, r, this.data) : undefined, WONDER_HOW[wd.id]);
         this.badge(p.x, p.y, this.shape.wonder[wd.id], done ? '#b9b4ac' : '#7fe0c8', done ? big * .62 : big, done);

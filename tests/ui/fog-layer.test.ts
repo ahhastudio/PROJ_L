@@ -23,7 +23,11 @@ describe('안개 그리기 구간', () => {
     expect((runs[0][1] + 360) % 360).toBeLessThan(90);
   });
 
-  it('앞마당 고리에는 안개가 없다', () => {
-    expect(fogRuns(loadFog('', GAME_DATA), 1)).toEqual([]);
+  it('집 바로 둘레에는 안개가 없고, 그 너머는 앞길만 열려 있다', () => {
+    const fog = loadFog('', GAME_DATA);
+    expect(fogRuns(fog, 0)).toEqual([]);
+    expect(fogRuns(fog, 1).length).toBeGreaterThan(0);
+    expect(fog.seen(0, 250)).toBe(true);
+    expect(fog.seen(250, 0)).toBe(false);
   });
 });

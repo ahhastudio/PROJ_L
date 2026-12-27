@@ -20,10 +20,22 @@ export function nodeCost(def: NodeDef, level: number, pricing = GAME_DATA.balanc
   const fixed = def.earlyCosts?.[level];
   if (fixed !== undefined) return fixed;
   const base = Math.floor(def.baseCost * def.costGrowth ** level);
-  if (base <= pricing.threshold) return base;
+  if (base <= pricing.threshold) return Math.round(base * priceBand(pricing.bands, base));
   // 중반 수입 증가에 맞추되 고레벨 강화까지 같은 배수로 비싸지지 않게 추가 금액을 제한한다.
   const extra = base * ((base / pricing.threshold) ** pricing.exponent - 1);
-  return Math.round(base + Math.min(extra, pricing.maxSurcharge));
+  const cost = base + Math.min(extra, pricing.maxSurcharge);
+  return Math.round(cost * priceBand(pricing.bands, cost));
+}
+
+/** 진행 구간마다 곱하는 배율 [값, 배율]. 값 사이는 로그 눈금으로 잇고 양 끝은 그대로 이어진다. */
+function priceBand(bands: [number, number][] | undefined, cost: number): number {
+  if (!bands?.length || !(cost > 0)) return 1;
+  if (cost <= bands[0][0]) return bands[0][1];
+  for (let i = 1; i < bands.length; i++) {
+    const [a, ka] = bands[i - 1], [b, kb] = bands[i];
+    if (cost < b) return ka + (kb - ka) * Math.log(cost / a) / Math.log(b / a);
+  }
+  return bands[bands.length - 1][1];
 }
 
 /** 지금 이 노드 한 레벨을 사는 값(상인의 인장 할인 포함). */
@@ -206,14 +218,21 @@ export function applyDragonFire(p: Progress, unlocked: ClassId[], data: GameData
   return crew;
 }
 
+/** 마당에서 집을 지키지 못했다. 동료가 모두 달려들어 치우고, 그동안 마물도 쉰다. */
+export function applySiege(p: Progress, unlocked: ClassId[], data: GameData, rng: Rng): ClassId[] {
+  wreckHouse(p, unlocked, data, rng);
+  return p.cleanup.classes = unlocked.filter((c) => c !== p.main);
+}
+
 /** 집이 망가졌다: 주인공이 아닌 동료 몇이 남아 치운다. */
 function wreckHouse(p: Progress, unlocked: ClassId[], data: GameData, rng: Rng): ClassId[] {
   const count = unlocked.length >= 4 ? 2 : unlocked.length >= 2 ? 1 : 0;
   const pool = unlocked.filter((c) => c !== p.main);
   const picked: ClassId[] = [];
   for (let i = 0; i < count; i++) picked.push(pool.splice(rng.int(0, pool.length - 1), 1)[0]);
-  // 혼자일 때도 집은 망가지지만 조작은 막지 않는다.
-  const duration = data.balance.cleanupSeconds * computeStats(p, data).house.tidy;
+  // 혼자면 주인공이 직접 치운다. 싸울 사람이 없으니 짧다
+  const { cleanupSeconds, soloCleanup } = data.balance;
+  const duration = (unlocked.length < 2 && soloCleanup ? soloCleanup : cleanupSeconds) * computeStats(p, data).house.tidy;
   p.cleanup = { classes: picked, remaining: duration, duration };
   return picked;
 }

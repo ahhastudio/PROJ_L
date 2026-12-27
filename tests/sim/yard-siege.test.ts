@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import { Magazines } from '../../src/magazine';
+import { GAME_DATA as data } from '../../src/sim/data';
+import { loadFog } from '../../src/sim/fog';
+import { Population } from '../../src/sim/population';
+import { newProgress } from '../../src/sim/progress';
+import { computeStats } from '../../src/sim/stats';
+import { wallAt } from '../../src/sim/house-ring';
+import { YardSiege } from '../../src/sim/yard-siege';
+import { YardTurrets } from '../../src/sim/yard-turrets';
+import { YardVisitors } from '../../src/sim/yard-visitors';
+
+const CALM = { cleaning: false, held: false, dragon: false, miner: false };
+function yard() {
+  const world = new Population(data), fog = loadFog('', data), guests = new YardVisitors(data, [], world), siege = new YardSiege(data, () => fog);
+  siege.firstRoads();
+  return { world, fog, guests, siege, stats: computeStats(newProgress(), data) };
+}
+
+describe('마당의 집 지키기', () => {
+  it('가만히 두면 앞길의 울타리부터 부서지고 그다음 집이 무너진다', () => {
+    const { world, guests, siege, stats } = yard();
+    let rail = Infinity, fell = Infinity;
+    siege.onRail = () => { rail = Math.min(rail, t); };
+    let t = 0;
+    for (; t < 240 && fell === Infinity; t += .05) {
+      world.step(.05, false);
+      guests.step(.05, 0, 11.5, 0, false, false);
+      if (siege.step(.05, guests, stats, CALM)) fell = t;
+    }
+    expect(rail).toBeLessThan(fell);
+    expect(fell).toBeLessThan(240);
+    expect(siege.house).toBe(1);
+  });
+
+  it('울타리를 넘은 마물은 겹치지 않고 집을 둘러싸며, 벽을 뚫고 지나가지 않는다', () => {
+    const { world, guests, siege, stats } = yard();
+    const tough = { ...stats, house: { ...stats.house, hp: 1e6 } };
+    for (let t = 0; t < 200; t += .05) {
+      world.step(.05, false);
+      guests.step(.05, 0, 11.5, 0, false, false);
+      siege.step(.05, guests, tough, CALM);
+      for (const m of guests.biters) expect(Math.hypot(m.wx, m.wy)).toBeGreaterThan(wallAt(Math.atan2(m.wx, m.wy)) + .5);
+    }
+    const near = guests.biters.filter((m) => Math.hypot(m.wx, m.wy) < 8);
+    expect(near.length).toBeGreaterThan(12);
+    near.forEach((a, i) => near.slice(i + 1).forEach((b) => expect(Math.hypot(a.wx - b.wx, a.wy - b.wy)).toBeGreaterThan(1.1)));
+    // 앞길로만 들어왔어도 집 뒤까지 돌아간다
+    expect(new Set(near.map((m) => Math.floor((Math.atan2(m.wx, m.wy) + Math.PI) / (Math.PI / 2)) % 4)).size).toBe(4);
+  }, 60000);
+
+  it('치우는 동안에는 아무도 덤비지 않는다', () => {
+    const { guests, siege, stats } = yard();
+    for (let t = 0; t < 60; t += .05) {
+      guests.step(.05, 0, 11.5, 0, false, false);
+      expect(siege.step(.05, guests, stats, { ...CALM, cleaning: true })).toBe(false);
+    }
+    expect(siege.biting).toBe(0);
+    expect(siege.fence).toBe(1);
+  });
+
+  it('모아 쏜 쪽이 새 길이 되고 맨 뒤에 온다. 같은 쪽은 길을 늘리지 않는다', () => {
+    const { fog, siege } = yard();
+    const before = siege.roads.length, west = -Math.PI / 2;
+    for (let r = 0; r < 900; r += 20) fog.revealDisk(r * Math.sin(west), 0, 40);
+    siege.provoke({ ox: 0, oy: 0, bearing: west }, 900);
+    expect(siege.roads.length).toBe(before + 1);
+    expect(siege.roads.at(-1)!.bearing).toBeCloseTo(west, 0);
+    siege.provoke({ ox: 0, oy: 0, bearing: west + .05 }, 900);
+    expect(siege.roads.length).toBe(before + 1);
+  });
+});
+
+describe('연사 탄창', () => {
+  it('다 쏘면 채울 때까지 쉬고, 영웅마다 따로 센다', () => {
+    const tune = data.balance.input.rapid, m = new Magazines(tune), s = { main: 'sword' as const, magazine: 1, reload: 1, rapidGap: 1 };
+    const size = tune.magazine[0] + 1;
+    expect(m.rounds('sword', s)).toBe(size);
+    for (let i = 0; i < size; i++) m.spend('sword');
+    expect(m.rounds('sword', s)).toBe(0);
+    expect(m.rounds('archer', s)).toBe(tune.magazine[1] + 1);
+    let full = 0;
+    for (let t = 0; t < tune.reload[0] + .2; t += .05) if (m.step(.05, s)) full++;
+    expect(full).toBe(1);
+    expect(m.rounds('sword', s)).toBe(size);
+  });
+});
+
+describe('마당 포탑', () => {
+  it('산 포탑만 서고, 옮긴 자리는 저장되며, 휴전에는 쏘지 않는다', () => {
+    const p = newProgress(), { guests } = yard();
+    p.levels.item_pillow = 1;
+    const gear = new YardTurrets(data, () => p);
+    gear.sync(computeStats(p, data));
+    expect(gear.turrets.map((t) => t.key.split(':')[0])).toEqual(['pillow']);
+    const { key } = gear.turrets[0];
+    gear.place(key, 7, 8);
+    const again = new YardTurrets(data, () => JSON.parse(JSON.stringify(p)));
+    again.sync(computeStats(p, data));
+    expect(Math.hypot(again.turrets[0].x - gear.turrets[0].x, again.turrets[0].y - gear.turrets[0].y)).toBeLessThan(.01);
+    for (let t = 0; t < 40; t += .1) guests.step(.1, 0, 11.5, 0, false, false);
+    const stats = computeStats(p, data);
+    let shots = 0, quiet = 0;
+    for (let t = 0; t < 20; t += .1) quiet += gear.step(.1, guests, stats, true).length;
+    for (let t = 0; t < 40; t += .1) { guests.step(.1, 0, 11.5, 0, false, false); shots += gear.step(.1, guests, stats, false).filter((e) => e.type === 'item' && e.act === 'shot').length; }
+    expect(quiet).toBe(0);
+    expect(shots).toBeGreaterThan(0);
+  });
+});

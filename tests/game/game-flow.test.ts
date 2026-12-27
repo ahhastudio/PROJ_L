@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FixedStepper, GameFlow, atHouseDoor, clampHero, MAX_FRAME_DT, RaidUnionDelay, RaidClock, afterResult, aimGuideOn, aimState, yardViewHeld, chargeZoom, clampPitch, endingDue, firedPitch, startPose,
+  FixedStepper, GameFlow, atHouseDoor, clampHero, MAX_FRAME_DT, RaidUnionDelay, RaidClock, afterResult, aimGuideOn, yardViewHeld, chargeZoom, clampPitch, endingDue, startPose,
   stepCleanup, walkStep, zoomSensitivity, type FireEdges,
 } from '../../src/game-flow';
 import { newProgress } from '../../src/sim/progress';
@@ -350,44 +350,18 @@ describe('차지 흔들림(40%)', () => {
   });
 });
 
-describe('수평 보정(level assist)', () => {
-  const c = B.camera;
-  it('balance camera에 보정 띠(아래 약 8°, 위 약 10°)가 있고 조준 한계 안이다', () => {
-    expect(c.levelDownDeg).toBeGreaterThanOrEqual(5);
-    expect(c.levelDownDeg).toBeLessThan(c.pitchDownDeg);
-    expect(c.levelUpDeg).toBeGreaterThanOrEqual(7);
-    expect(c.levelUpDeg).toBeLessThan(c.pitchUpDeg);
-  });
-
-  it('띠 안의 조준은 정확히 수평(0)으로 나가고 상태는 level', () => {
-    for (const deg of [0, 3, -5, c.levelUpDeg, -c.levelDownDeg, 0.01]) {
-      expect(firedPitch(deg * DEG, c)).toBe(0);
-      expect(aimState(deg * DEG, c)).toBe('level');
-    }
-  });
-
-  it('띠 밖은 실제 높낮이: 아래는 ground, 위는 sky', () => {
-    const down = -(c.levelDownDeg + 1) * DEG, up = (c.levelUpDeg + 1) * DEG;
-    expect(firedPitch(down, c)).toBeCloseTo(down);
-    expect(aimState(down, c)).toBe('ground');
-    expect(firedPitch(up, c)).toBeCloseTo(up);
-    expect(aimState(up, c)).toBe('sky');
-    expect(firedPitch(Number.NaN, c)).toBe(0);
-  });
-});
-
 describe('발사 높낮이', () => {
-  it('보정 띠 안의 세로 조준은 수평으로, 띠 밖은 그대로 나간다(자동 발사도 같다)', () => {
+  it('세로 조준을 그대로 전한다. 땅과 나란히 눕히거나 용 쪽으로 세우는 것은 발사하는 쪽의 몫이다', () => {
     const f = new GameFlow(B, new Rng(1));
     f.yardFrame(PRESS, 0.5, 0, TUNE, false, false, 0.1);
-    expect(f.yardFrame(RELEASE, 0.1, 0, TUNE, false, false, 0.1)!.pitch).toBe(0);
+    expect(f.yardFrame(RELEASE, 0.1, 0, TUNE, false, false, 0.1)!.pitch).toBeCloseTo(0.1);
     const out = (B.camera.levelUpDeg + 5) * DEG;
     f.yardFrame(PRESS, 0.5, 0, TUNE, false, false, out);
     expect(f.yardFrame(RELEASE, 0.1, 0, TUNE, false, false, out)!.pitch).toBeCloseTo(out);
     const g = new GameFlow(B, new Rng(1));
     let shot = null;
     for (let i = 0; i < 200 && !shot; i++) shot = g.yardFrame(IDLE, 0.05, 0, TUNE, true, false, -0.05);
-    expect(shot!.pitch).toBe(0);
+    expect(shot!.pitch).toBeCloseTo(-0.05);
   });
 
   it('발사 높낮이는 떼는 순간과 상관없다(높낮이에는 흔들림이 없다)', () => {

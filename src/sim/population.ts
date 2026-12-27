@@ -352,17 +352,18 @@ export class Population {
   }
 
   /**
-   * 마당으로 걸어올 한 무리: 같은 방면에서 bearing 쪽의 가장 가까운 무리 하나에서 고블린을 want마리까지 데려온다.
+   * 마당으로 걸어올 한 무리: 같은 방면에서 bearing 쪽의 가장 가까운 무리 하나에서 want마리까지 데려온다. kind를 주면 그 종만.
    * 데려온 개체는 들판에서 빠지고(away) 마당이 그린다. reach보다 먼 무리는 오지 않는다.
    */
-  recruit(bearing: number, want: number, reach: number): number[] {
+  recruit(bearing: number, want: number, reach: number, kind?: string, wide = Math.PI): number[] {
     const side = sideAt(bearing);
     if (!this.sides[side] || want <= 0) return [];
     let best = Infinity, chosen = -1;
     for (let i = side; i < this.packLimit; i += 3) {
       if (!this.counts[i]) continue;
       // 처음 무리는 가까운 순서라 멀어지면 증원 무리로 건너뛴다. 멀리 남은 개체를 집 앞으로 순간이동시키지 않는다.
-      if (i < PACKS && (this.range[i] > 1500 || this.range[i] > best * 1.6)) {
+      if (kind && i < PACKS && !this.lives(kind, this.range[i])) continue;
+      if (i < PACKS && (this.range[i] > (kind ? reach : 1500) || this.range[i] > best * 1.6)) {
         i = portalPack(side, 0) - 3;
         continue;
       }
@@ -370,14 +371,15 @@ export class Population {
       if (r > reach) continue;
       const da = Math.abs(Math.atan2(this.u[i] * Math.cos(bearing) - this.v[i] * Math.sin(bearing),
         this.v[i] * Math.cos(bearing) + this.u[i] * Math.sin(bearing)));
+      if (da > wide) continue;
       const score = r * (1 + 4 * da);
-      if (score >= best || !this.goblins(i)) continue;
+      if (score >= best || !this.comers(i, kind)) continue;
       best = score;
       chosen = i;
     }
     const ids: number[] = [];
     for (let id = chosen * PACK; chosen >= 0 && id < (chosen + 1) * PACK && ids.length < want; id++) {
-      if (!this.inField(id) || !this.yardKind(id)) continue;
+      if (!this.inField(id) || !this.comes(id, kind)) continue;
       this.away.add(id);
       ids.push(id);
     }
@@ -389,14 +391,20 @@ export class Population {
     this.away.delete(id);
   }
 
-  private goblins(pack: number): boolean {
-    for (let id = pack * PACK; id < (pack + 1) * PACK; id++) if (this.inField(id) && this.yardKind(id)) return true;
+  private comes(id: number, kind?: string): boolean { return kind ? this.species(id) === kind : this.yardKind(id); }
+  /** 집에서 r m 떨어진 구역에 그 종이 사는가 */
+  private lives(kind: string, r: number): boolean {
+    return this.data.zones.zones.find((z) => z.to > r)?.types.includes(kind) ?? false;
+  }
+  private comers(pack: number, kind?: string): boolean {
+    for (let id = pack * PACK; id < (pack + 1) * PACK; id++) if (this.inField(id) && this.comes(id, kind)) return true;
     return false;
   }
 
-  /** 마당에 설 수 있는 개체: 처음 무리는 고블린만, 증원은 섞인 종까지. 들판의 늑대·오크가 마당으로 몰리지 않는다. */
+  /** 마당에 설 수 있는 개체: 들판 1.5km 안에 사는 고블린과 늑대, 증원은 섞인 종까지. 먼 숲의 오크는 오지 않는다. */
   private yardKind(id: number): boolean {
-    return id >= WORLD_TOTAL || this.species(id) === 'goblin';
+    const kind = this.species(id);
+    return id >= WORLD_TOTAL || kind === 'goblin' || kind === 'wolf';
   }
 
   /** 실험·집계용: 증원 무리마다 방면, 물결, 지금 집에서의 거리, 남은 수(마당·습격에 나간 개체 포함). */

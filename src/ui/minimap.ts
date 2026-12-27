@@ -2,11 +2,12 @@ import { bindAria } from '../i18n';
 // 자명종(raid-clock.ts) 글자판의 미니맵: 집이 가운데, 지금 보는 쪽이 늘 위. 네 땅의 색, 보물·우두머리·마왕성, 지금까지 닿은 거리(점선),
 // 겨누는 쪽(부채꼴), 날아가는 기술, 습격이 오는 쪽(붉은 화살)을 그린다.
 import type { SectorDef } from '../sim/types';
-import { hudScale, ICON, type HudView } from './hud';
+import { hudScale, ICON, type HudLandmark, type HudView } from './hud';
 import { closedPath } from './ink-shape';
 import { coastRadius } from '../sim/coast';
 import { drawFog } from './fog-layer';
 
+const TONE = { portal: '#d185ff', chest: '#ffd23a', miniboss: '#ff6a4a' } as const;
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
 /** 1보다 작을수록 가까운 곳을 넓게 편다. */
@@ -14,7 +15,7 @@ const SPREAD = 0.6;
 const LAND: Record<string, string> = { default: '#8fc862', autumn: '#dd9440', kingdom: '#ecd068', snow: '#eef0e6' };
 const INK = '#1d1420';
 /** 종과 +/− 키로 고르는 미니맵 반경(m): 넓게(둘레의 바다까지 세계 전체) → 좁게. */
-export const MINIMAP_RANGES = [11_800, 4000, 1500, 500] as const;
+export const MINIMAP_RANGES = [11_800, 4000, 1500, 200] as const;
 const START_ZOOM = 1;
 /** 그림 한 변과 땅이 보이는 반지름(확대 전 px). 둘레는 가장자리 표식 자리로 남긴다. */
 const SIZE = 140, R = 56;
@@ -23,6 +24,22 @@ const SIZE = 140, R = 56;
 export function mapPoint(bearing: number, r: number, view: number, max: number): { x: number; y: number } {
   const k = Math.pow(Math.min(1, Math.max(0, r / max)), SPREAD);
   return { x: k * Math.sin(bearing - view), y: -k * Math.cos(bearing - view) };
+}
+
+/** 마물이 몰려오는 길: 주황 띠 위로 집을 향한 꺾쇠가 흘러온다. (x, y)는 집에서 본 길 끝의 자리(px) */
+export function drawRoad(g: CanvasRenderingContext2D, x: number, y: number, k: number, main: boolean): void {
+  const len = Math.hypot(x, y);
+  if (len < 14 * k) return;
+  g.save();
+  g.rotate(Math.atan2(y, x)); g.lineCap = 'butt'; g.lineJoin = 'round';
+  for (const [w, c] of [[11, main ? 'rgba(29, 20, 32, .7)' : 'rgba(29, 20, 32, .4)'], [8, main ? '#ff8a2b' : 'rgba(240, 176, 112, .8)']] as const) {
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(len, 0); g.lineWidth = w * k; g.strokeStyle = c; g.stroke();
+  }
+  const gap = 13 * k, run = performance.now() / 1000 * 1.1 % 1 * gap;
+  g.beginPath();
+  for (let d = len - run - 3 * k; d > 10 * k; d -= gap) { g.moveTo(d + 2.2 * k, -3 * k); g.lineTo(d - 1.6 * k, 0); g.lineTo(d + 2.2 * k, 3 * k); }
+  g.lineWidth = 2 * k; g.strokeStyle = '#7a1f12'; g.stroke();
+  g.restore();
 }
 
 const shapeOf = (svg: string): Path2D => new Path2D(/ d="([^"]+)"/.exec(svg)![1]);
@@ -55,6 +72,7 @@ export class Minimap {
 
   /** bearing: 지금 보는 방위(깨진 값이 걸러진 것). */
   update(v: HudView, bearing: number): void {
+    this.pick(v, bearing);
     const max = this.range;
     const dpr = Math.min(window.devicePixelRatio || 1, 2) * hudScale(), px = Math.round(SIZE * dpr);
     if (this.canvas.width !== px) this.canvas.width = this.canvas.height = px;
@@ -106,9 +124,15 @@ export class Minimap {
     }
     g.lineWidth = 3; g.strokeStyle = INK; g.stroke(this.rim);
 
+    const roads = v.raid ? [] : v.roads ?? [];
+    roads.forEach((x, i) => {
+      const p = mapPoint(x.bearing, Math.min(x.reach, max * .97), bearing, max);
+      drawRoad(g, p.x * R, p.y * R, i === roads.length - 1 ? 1 : .7, i === roads.length - 1);
+    });
     const seen = (b: number, r: number): boolean => !v.fog || v.fog.seen(r * Math.sin(b), r * Math.cos(b));
+    const { goal } = this;
     for (const l of v.landmarks) {
-      if (l.r > max || !seen(l.bearing, l.r)) continue;
+      if (l.r > max) continue;
       const p = mapPoint(l.bearing, l.r, bearing, max);
       this.badge(p.x * R, p.y * R, this.shape[l.kind], !l.reachable ? '#b9b4ac' : l.kind === 'portal' ? '#d185ff' : l.kind === 'chest' ? '#ffd23a' : '#ff6a4a', l.reachable ? 16 : 12);
     }
@@ -122,6 +146,23 @@ export class Minimap {
     }
     this.badge(0, 0, this.shape.house, '#fff6dc', 16);
 
+    if (this.zoom === MINIMAP_RANGES.length - 1 && v.guests) {
+      g.fillStyle = '#d8342a';
+      for (const { monster: m } of v.guests) {
+        const r = Math.hypot(m.wx, m.wy);
+        if (!m.alive || r >= max) continue;
+        const p = mapPoint(Math.atan2(m.wx, m.wy), r, bearing, max);
+        g.fillRect(p.x * R - 1.5, p.y * R - 1.5, 3, 3);
+      }
+    }
+    const beat = 1 + .16 * Math.sin(performance.now() / 1000 * TAU * 1.4);
+    if (goal && v.phase === 'yard') {
+      const p = mapPoint(goal.bearing, Math.min(goal.r, max), bearing, max), k = goal.r > max ? edge : R;
+      if (goal.r > max) this.badge(p.x * k, p.y * k, this.shape[goal.kind], TONE[goal.kind], 14);
+      for (const [w, c] of [[3.4, INK], [1.8, '#ffe04a']] as const) { g.beginPath(); g.arc(p.x * k, p.y * k, 10 * beat, 0, TAU); g.lineWidth = w; g.strokeStyle = c; g.stroke(); }
+    }
+    if (v.gift) { const p = mapPoint(v.gift.bearing, v.gift.r, bearing, max), k = max < 1000 && v.gift.r <= max ? 1 : 20 / Math.max(1, Math.hypot(p.x, p.y) * R); this.badge(p.x * R * k, p.y * R * k, this.shape.chest, '#ff7fd0', 17 * beat); }
+    if (v.flying) { const p = mapPoint(v.flying.bearing, Math.min(v.flying.r, max), bearing, max), k = v.flying.r > max ? edge : R; this.badge(p.x * k, p.y * k, this.shape.miniboss, '#ff5137', 19 * beat); }
     // 고양이가 있는 자리
     if (v.pet) { g.beginPath(); g.arc(px0, py0, 5.5, 0, TAU); g.fillStyle = '#ff9a3c'; g.fill(); g.lineWidth = 2.4; g.strokeStyle = INK; g.stroke(); }
     if (v.phase === 'run' && !v.pet && v.skillDistance !== null && Number.isFinite(v.skillDistance)) {
@@ -146,6 +187,19 @@ export class Minimap {
       g.beginPath(); g.moveTo(0, -R + 8); g.lineTo(-9, -R - 10); g.lineTo(9, -R - 10); g.closePath();
       g.fillStyle = '#ff3a2e'; g.fill(); g.lineWidth = 2; g.strokeStyle = INK; g.stroke();
       g.restore();
+    }
+  }
+
+  /** 겨누는 곳(aimed). 없으면 가장 가까운 상자. turn: 보는 쪽에서 돌아설 각도 */
+  goal: { kind: HudLandmark['kind']; name: string; bearing: number; r: number; far: number; turn: number; aimed: boolean } | null = null;
+  private pick(v: HudView, view: number): void {
+    this.goal = null;
+    const at = v.stand ?? { wx: 0, wy: 0 };
+    for (const l of v.landmarks) {
+      const x = l.r * Math.sin(l.bearing) - at.wx, y = l.r * Math.cos(l.bearing) - at.wy, far = Math.hypot(x, y), d = Math.atan2(x, y) - view;
+      const turn = Math.atan2(Math.sin(d), Math.cos(d)), aimed = Math.abs(turn) < Math.max(.025, 12 / Math.max(1, far)), was = this.goal;
+      if (was && (aimed ? was.aimed && far >= was.far : was.aimed || far >= was.far) || !aimed && l.kind !== 'chest') continue;
+      this.goal = { kind: l.kind, name: l.name ?? '', bearing: l.bearing, r: l.r, far, turn, aimed };
     }
   }
 

@@ -1,6 +1,7 @@
 // 날아가는 기술의 모양: 검기(푸른 참격), 빛의 물결(별과 날개), 화살(가는 빛과 꼬리), 파이어볼(불덩이와 불빛), 합동기(네 색 빛줄기가 나선으로 감긴 덩어리).
 // 모두 원점을 기술 위치로 하는 Group이고 앞은 -z. 부르는 쪽이 Stage.place로 높이 height에 놓고 방위로 돌린다.
 import * as THREE from 'three';
+import { makeArrowBody } from './arrow-body';
 import { glowTexture } from './toon';
 import { SEED, vigor, type ShotGrowth } from '../shot-growth';
 import { applyGrowth, growthUniforms, makeCrescent, makeFlame, makeLance, type GrowthUniforms } from './shot-bodies';
@@ -177,8 +178,7 @@ const LANCE = 2.15;
 function makeArrow(): ProjVisual {
   const group = new THREE.Group(), arrow = new THREE.Group(), body = new THREE.Group(), growth = growthUniforms();
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x407dff, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-  const { lance, rings } = makeLance(growth);
-  body.add(rings, lance);
+  body.add(makeLance(growth).rings, makeArrowBody(growth));
   body.scale.setScalar(LANCE);
   arrow.add(body);
   group.add(glow, arrow);

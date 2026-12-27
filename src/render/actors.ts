@@ -463,6 +463,18 @@ export class Party {
     h.windup = 0;
   }
 
+  /** 마당에서 정해 준 자리. 있으면 돌아다니지 않고 거기 서서 쏜다 */
+  stations: ReadonlyMap<ClassId, { x: number; y: number }> = new Map();
+  /** 초소의 동료가 그 자리에서 노릴 것 */
+  sentry?: (x: number, y: number) => { wx: number; wy: number } | null;
+  /** 마당의 물건을 비켜 간 자리 */
+  slide: (x: number, y: number) => { x: number; y: number } = (x, y) => ({ x, y });
+  /** 놀 때 있을 자리: 정해 준 자리가 먼저다 */
+  private idleSpot(cls: ClassId): { x: number; y: number; facing: number } {
+    const s = this.stations.get(cls);
+    return s ? { x: s.x, y: s.y, facing: Math.atan2(s.x, s.y) } : this.roam.spot(cls);
+  }
+
   /** 다 같이 노리는 것(날아오는 용). 있으면 동료들이 저마다 선 자리에서 그쪽을 보고 쏜다. */
   prey: { x: number; y: number } | null = null;
 
@@ -470,6 +482,8 @@ export class Party {
   companionBearing(cls: ClassId): number {
     const h = this.heroes.find(hero => hero.cls === cls)!;
     if (this.prey) return Math.atan2(this.prey.x - h.walker.x, this.prey.y - h.walker.y);
+    const mark = this.stations.has(cls) ? this.sentry?.(h.walker.x, h.walker.y) : null;
+    if (mark) return Math.atan2(mark.wx - h.walker.x, mark.wy - h.walker.y);
     return h.windup > 0 ? h.shotBearing : Math.atan2(h.walker.x, h.walker.y) + (Math.random() - .5) * .5;
   }
 
@@ -529,7 +543,7 @@ export class Party {
       const w = toWorld(-0.5, -1.3, this.x, this.y, this.bearing), c = clampToYard(w.wx, w.wy, b);
       return [c.wx, c.wy];
     }
-    if (!this.gather.includes(cls)) { const s = this.roam.spot(cls); return [s.x, s.y]; }
+    if (!this.gather.includes(cls)) { const s = this.idleSpot(cls); return [s.x, s.y]; }
     const { d, x } = formation(CLASS_ORDER.filter((c) => this.gather.includes(c))).get(cls)!;
     const w = toWorld(d - this.formBack, x, this.x, this.y, this.formBearing);
     let c = clampToYard(w.wx, w.wy, b);
@@ -567,7 +581,7 @@ export class Party {
     if (lead?.settled) lead.walker.drive(this.x, this.y, this.bearing, charging || lead.windup > 0, dt);
     this.formBearing = followBearing(this.formBearing, this.bearing, charging || (lead?.walker.walking ?? false));
     this.formBack = this.backOff();
-    const fit = (x: number, y: number) => clampToYard(x, y, this.balance);
+    const fit = (x: number, y: number) => { const s = this.slide(x, y); return clampToYard(s.x, s.y, this.balance); };
     for (const h of this.heroes) {
       h.awake = Math.max(0, h.awake - dt);
       if (h === lead || !h.settled || h.cleaning || this.posted(h.cls)) continue;
@@ -578,11 +592,11 @@ export class Party {
       } else if (!this.roaming(h)) {
         const [tx, ty] = this.spotOf(h.cls, this.balance);
         w.seek(tx, ty, this.bearing, dt, fit, charging ? DASH : HURRY);
-      } else if (h.awake > 0 || h.windup > 0) w.seek(w.x, w.y, h.shotBearing, dt, fit);
+      } else if ((h.awake > 0 || h.windup > 0) && Math.hypot(this.idleSpot(h.cls).x - w.x, this.idleSpot(h.cls).y - w.y) * (this.stations.has(h.cls) ? 1 : 0) < ARRIVED * 2) w.seek(w.x, w.y, h.shotBearing, dt, fit);
       else {
-        const s = this.roam.spot(h.cls);
-        w.seek(s.x, s.y, s.facing, dt, fit, STROLL);
-        this.roam.step(h.cls, Math.hypot(s.x - w.x, s.y - w.y) < ARRIVED, dt, { x: this.x, y: this.y });
+        const s = this.idleSpot(h.cls), post = this.stations.has(h.cls);
+        w.seek(s.x, s.y, s.facing, dt, fit, post ? HURRY : STROLL);
+        if (!post) this.roam.step(h.cls, Math.hypot(s.x - w.x, s.y - w.y) < ARRIVED, dt, { x: this.x, y: this.y });
       }
     }
     this.place();
@@ -617,7 +631,7 @@ export class Party {
         loop = 'sweep';
       } else {
         if (post) w.teleport(post.x, post.y, h.awake > 0 ? h.shotBearing : post.facing ?? this.postBearing);
-        else if (!h.settled) { const [wx, wy] = this.spotOf(h.cls, this.balance); w.teleport(wx, wy, this.roaming(h) ? this.roam.spot(h.cls).facing : this.bearing); }
+        else if (!h.settled) { const [wx, wy] = this.spotOf(h.cls, this.balance); w.teleport(wx, wy, this.roaming(h) ? this.idleSpot(h.cls).facing : this.bearing); }
         h.settled = true;
         if (this.asleep !== null && h.cls === this.mainCls) this.stage.place(this.bed.group, w.x, w.y, 0, w.facing + Math.PI);
         if (this.asleep !== null && h.cls === this.mainCls) loop = 'idle';

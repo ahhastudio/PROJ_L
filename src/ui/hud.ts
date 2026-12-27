@@ -64,6 +64,7 @@ export interface HudLandmark {
   bearing: number;              // 라디안, 정북 0, 시계 방향
   r: number;                    // 집에서의 거리(m)
   kind: 'miniboss' | 'chest' | 'portal';
+  name?: string;
   reachable: boolean;           // 지금 힘으로 닿는 거리면 밝게
 }
 
@@ -79,6 +80,23 @@ export interface HudView {
   landmarks: HudLandmark[];
   /** 지도 안개(없으면 다 보인다) */
   fog?: Fog;
+  /** 집에 남은 힘 0..1. fixing이면 치운 정도 */
+  home?: { life: number; fixing: boolean };
+  /** 혼자 집을 치우는 동안 누른 횟수 */
+  sweep?: number;
+  /** 위에서 볼 때 조준점의 자리(창 px). null이면 한가운데 */
+  cursor?: { x: number; y: number } | null;
+  /** 연사: 전체 칸, 남은 횟수, 채우는 정도 */
+  rounds?: { size: number; left: number; filling: number | null };
+  /** 마물이 몰려오는 길의 방위(맨 뒤가 마지막에 공격한 길)와 그 길이 생긴 지 지난 시간(초) */
+  fronts?: readonly number[];
+  frontAge?: number;
+  roads?: readonly { bearing: number; reach: number }[];
+  /** 미니맵: 서 있는 자리, 내려온 선물 상자, 날아오는 용, 집 앞의 마물 */
+  stand?: { wx: number; wy: number };
+  gift?: { bearing: number; r: number };
+  flying?: { bearing: number; r: number };
+  guests?: readonly { monster: { alive: boolean; wx: number; wy: number } }[];
   /** 습격이 오는 방위(없으면 null) */
   raidBearing: number | null;
   /** 역대 최고 거리(m) */
@@ -137,8 +155,6 @@ export interface HudView {
   teamName?: string;
   /** 빨리 감기 배속(1이면 숨김) */
   fastForward: number;
-  /** 조준점 상태: 수평 고정 / 땅에 박힘 / 하늘로 날아감(없으면 level) */
-  aim?: 'level' | 'ground' | 'sky';
   /** 습격 중: 남은 몬스터 수, 가장 가까운 몬스터까지 거리(m), 집과 울타리의 상태(1..0, 울타리가 없으면 null). 습격이 아니면 null(또는 없음) */
   /** 마당에서: 지금 살 수 있는 스킬이 있다 */
   canBuy?: boolean;
@@ -265,7 +281,6 @@ export class Hud {
   private readonly fast: HTMLElement;
   private seals?: HTMLCanvasElement;
   private readonly crosshair: HTMLElement;
-  private aimShown: 'level' | 'ground' | 'sky' | null = null;
   private readonly bottom: HTMLElement;
   private readonly team: HTMLElement;
   private teamKey = '';
@@ -283,6 +298,7 @@ export class Hud {
   private readonly boxArrow: HTMLElement;
   private readonly dragonPlate: HTMLElement;
   private readonly dragonLeft: HTMLElement;
+  private readonly dragonLife: HTMLElement;
   private readonly dragonLock: HTMLElement;
   private dragonHp = 1;
   private readonly frenzy: HTMLElement;
@@ -311,7 +327,7 @@ export class Hud {
     el('span', 'hud-dragon-face', this.dragonPlate, ICON.dragon);
     bindText(el('b', '', this.dragonPlate), 'Late-Rising Dragon');
     this.dragonLeft = el('em', '', this.dragonPlate);
-    el('i', 'hud-dragon-life', this.dragonPlate);
+    this.dragonLife = el('b', 'hud-dragon-percent', el('i', 'hud-dragon-life', this.dragonPlate));
     this.dragonLock = el('div', 'hud-dragon-lock hud-off', this.root);
     bindText(this.dragonLock, 'Locked on! Keep firing!');
 
@@ -369,6 +385,10 @@ export class Hud {
     this.raidArrow = el('div', 'hud-raid-arrow', this.root, '<span>!</span>');
     this.boxArrow = el('div', 'hud-raid-arrow hud-box-arrow hud-off', this.root, `<span>${GIFT}</span>`);
     this.crosshair = el('div', 'hud-crosshair', this.root);
+    this.rounds = el('div', 'hud-rounds hud-off', this.root);
+    this.sweep = el('div', 'hud-sweep hud-off', this.root, ICON.broom);
+    bindText(el('b', '', this.sweep), 'Click to sweep faster!');
+    this.fronts = el('div', 'hud-fronts', this.root);
 
     // 하단: 차지 게이지 + 직업 슬롯
     this.bottom = el('div', 'hud-bottom', this.root);
@@ -377,6 +397,8 @@ export class Hud {
     this.charge = el('div', 'hud-charge', this.bottom);
     this.chargeFill = el('div', 'hud-charge-fill', el('div', 'hud-charge-track', this.charge));
     this.chargeText = el('span', 'hud-meter-label', this.charge);
+    this.home = el('div', 'hud-home hud-off', this.bottom);
+    this.homeText = el('b', '', this.home);
     const row = el('div', 'hud-slots', this.bottom);
     const slots = {} as Record<ClassId, { box: HTMLElement; sub: HTMLElement; rate: HTMLElement; rateText: HTMLElement; bless: HTMLElement }>;
     CLASS_ORDER.forEach((c, i) => {
@@ -475,6 +497,59 @@ export class Hud {
     this.burstLayer = el('div', 'hud-burst-layer', this.root);
   }
 
+  private readonly rounds: HTMLElement;
+  private readonly sweep: HTMLElement;
+  private readonly fronts: HTMLElement;
+  private readonly home: HTMLElement;
+  private readonly homeText: HTMLElement;
+  private swept = 0;
+
+  /** 집의 힘, 연사 칸, 빗자루질 안내, 마물이 오는 길 */
+  private updateSiege(v: HudView, bearing: number): void {
+    const yard = v.phase === 'yard' && !v.raid, h = yard ? v.home : undefined;
+    setShown(this.home, !!h);
+    if (h) {
+      const life = Math.max(0, Math.min(1, h.life));
+      this.home.style.setProperty('--life', (life * 100).toFixed(1) + '%');
+      this.home.classList.toggle('fixing', h.fixing);
+      this.home.classList.toggle('low', !h.fixing && life < .35);
+      setText(this.homeText, `${tr(h.fixing ? 'Cleaning' : 'House')} ${Math.ceil(life * 100)}%`);
+    }
+    const sweeping = yard && v.sweep !== undefined;
+    setShown(this.sweep, sweeping);
+    if (sweeping && v.sweep !== this.swept) {
+      this.swept = v.sweep!;
+      this.sweep.classList.remove('pop'); void this.sweep.offsetWidth; this.sweep.classList.add('pop');
+    }
+    const at = yard ? v.cursor : null, x = at ? at.x + 'px' : '', y = at ? at.y + 'px' : '';
+    if (this.crosshair.style.left !== x || this.crosshair.style.top !== y) {
+      this.crosshair.style.left = x; this.crosshair.style.top = y;
+      this.rounds.style.left = x; this.rounds.style.top = y;
+    }
+    const n = yard ? v.rounds : undefined;
+    setShown(this.rounds, !!n);
+    if (n) {
+      while (this.rounds.children.length > n.size) this.rounds.lastChild!.remove();
+      while (this.rounds.children.length < n.size) el('i', '', this.rounds);
+      const full = n.filling === null ? n.left : Math.max(n.left, n.filling * n.size);
+      this.rounds.classList.toggle('filling', n.filling !== null);
+      for (let i = 0; i < n.size; i++) {
+        const up = Math.round(Math.max(0, Math.min(1, full - i)) * 20) * 5 + '%', e = this.rounds.children[i] as HTMLElement;
+        if (e.style.getPropertyValue('--up') !== up) e.style.setProperty('--up', up);
+      }
+    }
+    const roads = yard ? v.fronts ?? [] : [], fresh = (v.frontAge ?? 9) < 5;
+    while (this.fronts.children.length > roads.length) this.fronts.lastChild!.remove();
+    while (this.fronts.children.length < roads.length) el('i', '', this.fronts);
+    roads.forEach((b, i) => {
+      const e = this.fronts.children[i] as HTMLElement, main = i === roads.length - 1, off = bearingDelta(b, bearing);
+      setShown(e, Math.abs(off) >= .5 || main && fresh);
+      e.classList.toggle('main', main);
+      e.classList.toggle('fresh', main && fresh);
+      e.style.transform = `rotate(${off.toFixed(3)}rad)`;
+    });
+  }
+
   /** 미니맵을 넓히거나(-1) 좁힌다(+1). */
   zoomMap(step: number): void { this.clock.zoom(step); }
 
@@ -513,6 +588,7 @@ export class Hud {
     setShown(this.dragonPlate, !!wyrm);
     setShown(this.dragonLock, !!wyrm?.locked);
     if (wyrm) {
+      setText(this.dragonLife, Math.ceil(wyrm.hp * 100) + '%');
       const life = (Math.max(.02, wyrm.hp) * 100).toFixed(1) + '%';
       if (this.dragonPlate.style.getPropertyValue('--life') !== life) this.dragonPlate.style.setProperty('--life', life);
       // 상처가 날 때마다 판이 움찔한다
@@ -539,6 +615,7 @@ export class Hud {
     const k = hudScale();
     if (k !== this.scale) { this.scale = k; this.root.style.setProperty('--k', k.toFixed(3)); }
     this.clock.update(v, bearing);
+    this.updateSiege(v, bearing);
     // 거리 바
     const max = this.cfg.maxDistance;
     this.sanctuary.style.width = `${(barPosition(v.sanctuaryRadius, max) * 100).toFixed(2)}%`;
@@ -616,12 +693,6 @@ export class Hud {
 
     // 마당 전용: 조준점·차지·슬롯
     setShown(this.crosshair, yard && !v.raid);
-    const aim = v.aim ?? 'level';
-    if (aim !== this.aimShown) {
-      this.aimShown = aim;
-      this.crosshair.classList.toggle('aim-ground', aim === 'ground');
-      this.crosshair.classList.toggle('aim-sky', aim === 'sky');
-    }
     setShown(this.bottom, yard);
     this.updateTeam(v);
     if (!yard) return;

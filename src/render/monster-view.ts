@@ -25,7 +25,7 @@ import { RIDE_SPEED, ageGusts, flinchAt, flingKind, launchFling, newFlinch, pass
 import { cellLoadRange } from './field-cells';
 import { simToWorld, type Stage } from './scene';
 import type { World } from './world';
-import type { Visitor } from '../sim/yard-visitors';
+import { SWING_HIT, type Visitor } from '../sim/yard-visitors';
 import { VisitorEmotes } from './visitor-emotes';
 
 const DETAIL_MAX = 30;
@@ -127,7 +127,42 @@ function flash(actor: Actor, kind: FlingKind | null): void {
 }
 const FLAT_FACE = new THREE.Vector3();
 
+const STILL = { push: 0, hop: 0, lean: 0 };
+const TURN = new THREE.Euler(), PIVOT = new THREE.Vector3(), TILT = new THREE.Quaternion();
+const smooth = (a: number, b: number, x: number): number => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+/** 들이받기: 뒤로 젖혔다가 펄쩍 뛰어들어 부딪히고 튕겨 난다. k는 한 번의 진행 0..1 */
+function bashAt(k: number): typeof STILL {
+  const wind = smooth(0, .42, k) * (1 - smooth(.46, SWING_HIT, k)), dash = smooth(.46, SWING_HIT, k) * (1 - smooth(SWING_HIT + .04, .95, k));
+  return { push: .45 * dash - .6 * wind, hop: .55 * Math.sin(Math.PI * Math.min(1, Math.max(0, (k - .42) / .3))), lean: .4 * dash - .5 * wind };
+}
+/** 걸음새의 몸짓을 몸 가운데를 축으로 입힌다. */
+function gesture(o: THREE.Object3D, v: Visitor, height: number, lean: number): void {
+  const x = v.tumble - v.pitch + lean;
+  if (x || v.roll) {
+    TILT.setFromEuler(TURN.set(x, 0, v.roll));
+    const half = height * .5;
+    PIVOT.set(0, half, 0).applyQuaternion(TILT).negate().add(TURN_UP.set(0, half, 0)).applyQuaternion(o.quaternion);
+    o.position.add(PIVOT);
+    o.quaternion.multiply(TILT);
+  }
+  if (v.squash) o.scale.multiply(TURN_UP.set(1 + .5 * v.squash, 1 - v.squash, 1 + .5 * v.squash));
+}
+const TURN_UP = new THREE.Vector3();
+
 export class MonsterView implements MonsterLookup {
+  /** 달리던 마물이 발을 디딘 자리의 먼지 */
+  onStep?: (wx: number, wy: number, size: number) => void;
+  private readonly kicked = new WeakMap<Visitor, number>();
+  private steps = 0;
+  private footfall(v: Visitor, dist: number): void {
+    const was = this.kicked.get(v);
+    if (was === v.kick) return;
+    this.kicked.set(v, v.kick);
+    if (was === undefined || this.steps >= 5 || (v.speed < 6 && v.kick % 2) || dist > 90) return;
+    this.steps++;
+    this.onStep?.(v.monster.wx, v.monster.wy, .42);
+  }
+
   /** 쓰러진 자리의 표식. */
   onDefeat?: (wx: number, wy: number, height: number) => void;
   /** 날아가던 몸이 흩어지는 자리(size: 몸의 키 m). */
@@ -538,16 +573,20 @@ export class MonsterView implements MonsterLookup {
     if (this.frustum.update(this.stage, focusX, focusY) || this.crowdDirty || this.crowdMoves || this.life?.size || this.crowdWalking || gusty || this.crowdAge > CROWD_LOOK || titleTime !== undefined) this.writeCrowd(titleTime);
 
     this.emotes.clear();
+    this.steps = 0;
     for (const r of this.withActor) {
       const m = this.current(r)!;
       if (r.visitor) {
         const v = r.visitor, actor = r.actor!;
-        actor.setVisitorPose?.(v.pose, v.phase);
+        actor.setVisitorPose?.(v.pose === 'bash' ? 'wait' : v.pose, v.phase);
         actor.play(v.pose === 'sit' ? 'rest' : v.speed > 0 ? 'walk' : 'idle');
         if (v.speed > 0) actor.setWalkSpeed?.(v.speed);
         this.castShadow(actor, r.shadow);
         this.settle(r, actor);
-        this.stage.place(actor.object, m.wx, m.wy, v.hop, v.yaw);
+        const bash = v.pose === 'bash' ? bashAt(v.phase) : STILL;
+        this.stage.place(actor.object, m.wx - Math.sin(v.yaw) * bash.push, m.wy - Math.cos(v.yaw) * bash.push, v.hop + bash.hop, v.yaw);
+        gesture(actor.object, v, m.height, bash.lean);
+        this.footfall(v, r.dist);
         actor.update(dt);
         this.react(r, m, gusty);
         if (m.alive) this.emotes.show(v, m.wx, m.wy, r.dist);
@@ -897,6 +936,7 @@ export class MonsterView implements MonsterLookup {
       if (stride && far) mesh.setColorAt(mesh.count, this.walkFrame.setScalar(phase));
       simToWorld(x, y, this.pos, hop * big);
       this.turn.setFromAxisAngle(UP, yaw);
+      if (r.visitor) { const v = r.visitor; if (v.pitch || v.roll || v.tumble) this.turn.multiply(this.roll.setFromEuler(TURN.set(v.tumble - v.pitch, 0, v.roll))); }
       if (sway) this.turn.multiply(this.roll.setFromAxisAngle(FORWARD, sway));
       if (lie) { this.turn.multiply(this.roll.setFromAxisAngle(SIDEWAYS, -Math.PI / 2)); this.pos.y += .22 * m.height; }
       this.scl.setScalar(big);

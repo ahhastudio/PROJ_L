@@ -35,17 +35,16 @@ describe('포탈 증원의 종 구성', () => {
     expect(ids(loaded).filter(id => id < WORLD_TOTAL + before.length).every(id => loaded.species(id) === 'goblin')).toBe(true);
   });
 
-  it('처음 무리에서는 고블린만, 증원에서는 섞인 종까지 마당으로 와서 마당 거리의 체력을 쓴다', () => {
+  it('처음부터 여러 종이 섞여 오고, 증원도 섞인 채 마당으로 와서 마당 거리의 체력을 쓴다', () => {
     const w = new Population(data);
     w.portalSpeed = 40;
     const v = new YardVisitors(data, [], w);
-    expect(v.guests.filter(g => g.monster.alive).every(g => g.monster.type === 'goblin')).toBe(true);
+    expect(v.guests.filter(g => g.monster.alive).some(g => g.monster.type !== 'goblin')).toBe(true);
     for (let t = 0; t < 900; t++) { w.step(1, false); v.step(1, 0, 11.5, 0, false, false); }
     const guests = v.guests.filter(g => g.monster.alive);
     const mixed = guests.filter(g => g.monster.type !== 'goblin');
     expect(mixed.length).toBeGreaterThan(0);
     for (const g of mixed) {
-      expect(g.monster.worldId!).toBeGreaterThanOrEqual(WORLD_TOTAL);
       expect(g.monster.maxHp).toBeLessThanOrEqual(monsterHp(g.monster.type, 78, data) * data.balance.field.hp + 1e-9);
       expect(g.monster.demonic).toBe(data.monsters[g.monster.type].demonic);
     }

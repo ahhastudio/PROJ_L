@@ -43,6 +43,5 @@ export function mountTreeDemo(parent: HTMLElement = document.body): TreeScreen {
   const pick = q.get('pick');
   if (stage === 'full' && !pick) tree.showOverview();
   if (pick) tree.focus(pick);
-  else if (q.get('tab') === 'stats') parent.querySelectorAll<HTMLButtonElement>('.tree-tab')[1]?.click();
   return tree;
 }

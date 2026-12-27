@@ -90,6 +90,9 @@ export class RunSim {
   /** 기술 대신 달리는 집고양이 */
   readonly cat: CatRunner | undefined;
 
+  /** 한 발이 맞히는 보통 마물 수(없으면 힘이 다할 때까지) */
+  quota?: number;
+
   constructor(
     private readonly data: GameData,
     private readonly stats: PartyStats,
@@ -242,6 +245,7 @@ export class RunSim {
     while (this.launched < this.flying.length && this.time + EPS >= this.launched * b.launchGap) {
       const cls = this.flying[this.launched];
       const p = createProjectile(this.nextProjId++, cls, this.launch, this.stats, b, 0, this.union ?? undefined);
+      p.quota = this.quota;
       this.projectiles.push(p);
       this.launched++;
       out.push({ type: 'launch', cls, projId: p.id });

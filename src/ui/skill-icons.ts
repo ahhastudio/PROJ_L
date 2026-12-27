@@ -84,6 +84,8 @@ export const skillArt: Readonly<Record<string, string>> = {
   common_aim: target + at(arrow,45,19,.66),
   common_swift: wind + at(zap,38,32,.9),
   common_bounty: p('M10 6H55L52 57 39 52 30 58 21 53 8 57Z',pearl) + at(coin,32,26,.56) + line('M20 45H43'),
+  common_rapid: '<path d="M6 10Q30 4 40 24Q28 14 6 10Z" fill="#fff8da" stroke-width="3"/><path d="M3 27Q30 20 42 42Q27 31 3 27Z" fill="#78ddfa" stroke-width="3"/><path d="M6 45Q28 38 40 58Q26 48 6 45Z" fill="#fff8da" stroke-width="3"/><g transform="translate(46 32) rotate(0) scale(0.72) translate(-32 -32)"><path d="M37 4 9 36 27 33 19 60 56 21 35 26Z" fill="#ffbd28" stroke-width="4"/><path d="M34 14 17 32 33 29 29 42 46 26 31 30Z" fill="#fff579" stroke-width="0"/></g>',
+  common_magazine: '<path d="M10 24H54L50 58Q32 64 14 58Z" fill="#78ddfa" stroke-width="4"/><path d="M8 20H56V31H8Z" fill="#fff8da" stroke-width="4"/><path d="M13 20V9Q17.5 1 22 9V20Z" fill="#ffbd28" stroke-width="3"/><path d="M27.5 20V9Q32.0 1 36.5 9V20Z" fill="#ffbd28" stroke-width="3"/><path d="M42 20V9Q46.5 1 51 9V20Z" fill="#ffbd28" stroke-width="3"/><path d="M22 42V50M32 42V52M42 42V50" fill="none" stroke-width="4"/>',
   common_calm: pillow + at(eye,32,32,.76),
   common_greed: triple(coin,coin,coin) + star(33,10,.3),
   common_doze: duo(pillow,clock),

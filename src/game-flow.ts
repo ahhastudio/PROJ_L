@@ -104,28 +104,6 @@ export function clampPitch(pitch: number, cam: { pitchUpDeg: number; pitchDownDe
   return Math.min(cam.pitchUpDeg * DEG, Math.max(-cam.pitchDownDeg * DEG, pitch));
 }
 
-/** 조준선 상태: 수평으로 고정됨 / 땅에 박힘 / 하늘로 날아감. */
-export type AimState = 'level' | 'ground' | 'sky';
-
-type LevelBand = { levelUpDeg: number; levelDownDeg: number };
-
-/**
- * 수평 보정: 세로 조준이 아래 levelDownDeg ~ 위 levelUpDeg 띠 안이면 정확히 수평(0)으로 쏜다.
- * 띠 밖(땅이나 하늘을 대놓고 겨눔)만 실제 높낮이로 나가 땅·하늘에서 끝난다. sim은 받은 높낮이를 그대로 쓴다.
- */
-export function firedPitch(aimPitch: number, cam: LevelBand): number {
-  if (!Number.isFinite(aimPitch)) return 0;
-  return aimState(aimPitch, cam) === 'level' ? 0 : aimPitch;
-}
-
-/** 세로 조준의 상태(조준점 표시용). firedPitch와 같은 띠. */
-export function aimState(aimPitch: number, cam: LevelBand): AimState {
-  if (!Number.isFinite(aimPitch)) return 'level';
-  if (aimPitch < -cam.levelDownDeg * DEG) return 'ground';
-  if (aimPitch > cam.levelUpDeg * DEG) return 'sky';
-  return 'level';
-}
-
 export type GameMode = 'yard' | 'run' | 'result' | 'tree' | 'raid' | 'ending';
 /** 마당 백뷰가 파티를 붙잡고 있어 가리는 것을 흐리게 할 때: 마당·습격, 그리고 판의 공격 박자. */
 export function yardViewHeld(mode: GameMode, beatHoldsYard: boolean): boolean {
@@ -261,7 +239,7 @@ export function playerActive(s: FireEdges & { moveX: number; moveY: number; turn
 /** 차지 능력치(PartyStats의 일부). */
 export interface ChargeTuning { chargeTime: number; sway: number; }
 /** 마당에서 나가는 한 발: 흔들림이 반영된 방위, 수평 보정을 거친 높낮이(흔들림 없음), 차지 비율. */
-export interface Shot { bearing: number; chargeRatio: number; pitch: number; /** 자동 발사(카메라는 마당에 머문다) */ auto?: boolean; }
+export interface Shot { bearing: number; chargeRatio: number; pitch: number; /** 이어 나가는 한 발 */ rapid?: boolean; /** 자동 발사(카메라는 마당에 머문다) */ auto?: boolean; }
 
 /**
  * 모드 전이(yard → run → result → (raid → result →) tree → yard, run → ending → yard, yard ↔ tree)와
@@ -302,14 +280,14 @@ export class GameFlow {
    * 마당 한 프레임의 발사 입력. 떼기는 지금 차지로 발사(차지 전이면 최소 위력), 취소는 차지를 버린다.
    * 그다음 누르고 있는데 차지 중이 아니면 새 차지를 시작한다. 신호 없이 입력이 차지를 놓았으면 풀어 갇히지 않는다.
    * active: 이번 프레임에 걷거나 돌았는지(자동 발사 대기를 다시 센다).
-   * pitch: 세로 조준(라디안, 위 +). 발사 높낮이는 firedPitch(수평 보정)이고 흔들림이 없어 떼는 순간과 상관없다.
+   * pitch: 세로 조준(라디안, 위 +). 공격은 늘 땅과 나란히 난다(용과 왕벌을 겨눴을 때만 솟는다). 흔들림이 없어 떼는 순간과 상관없다.
    */
   yardFrame(s: FireEdges, dt: number, aim: number, t: ChargeTuning, autoFire: boolean, active: boolean, pitch = 0, autoDelay = AUTO_FIRE_DELAY, autoRatio = AUTO_FIRE_RATIO): Shot | null {
     if (this.mode !== 'yard' && this.mode !== 'raid') return null;
     if (this.holding) this.elapsed = this.pinned ?? this.elapsed + dt;
     if (s.fireReleased) {
       if (!this.holding) this.startCharge();
-      const shot = { bearing: this.viewBearing(aim, t), chargeRatio: this.chargeRatio(t), pitch: firedPitch(pitch, this.balance.camera) };
+      const shot = { bearing: this.viewBearing(aim, t), chargeRatio: this.chargeRatio(t), pitch };
       this.resetCharge();
       return shot;
     }
@@ -324,7 +302,7 @@ export class GameFlow {
     this.idle += dt;
     if (this.idle < autoDelay) return null;
     this.idle = 0;
-    return { bearing: normBearing(aim), chargeRatio: autoRatio, pitch: firedPitch(pitch, this.balance.camera), auto: true };
+    return { bearing: normBearing(aim), chargeRatio: autoRatio, pitch, auto: true };
   }
 
   /** 디버그·스크린샷: 차지 중 경과를 seconds에 붙잡는다(null이면 풀기). 입력 처리는 그대로다. */

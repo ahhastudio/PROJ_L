@@ -159,7 +159,7 @@ describe('applyRaidResult and cleanup', () => {
     const picked = applyRaidResult(p, false, 0, ['sword'], data, new Rng(4));
     expect(picked).toEqual([]);
     expect(p.cleanup.classes).toEqual([]);
-    expect(p.cleanup.remaining).toBe(data.balance.cleanupSeconds);
+    expect(p.cleanup.remaining).toBe(data.balance.soloCleanup);
     expect(raidReady(p)).toBe(false);
     applyRaidResult(p, true, 0, ['sword'], data, new Rng(4));
     expect(p.cleanup.remaining).toBe(0);

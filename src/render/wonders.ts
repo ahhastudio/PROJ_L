@@ -141,27 +141,11 @@ function worldTree(): Piece {
   };
 }
 
-/** 용의 둥지: 잘린 봉우리 위의 보물 더미와 코 고는 'Z'. 용은 따로 그린다. */
+/** 용의 둥지: 땅에 깔린 보물 더미와 코 고는 'Z'. 용은 따로 그린다. */
 function dragonNest(): Piece & { tick: (t: number) => void } {
   const g = new THREE.Group();
-  // 봉우리가 잘려 평평한 산. 뒤 봉우리 둘은 넘어가는 공격이 지나갈 골짜기를 사이에 둔다
-  g.add(body([
-    part(cyl(255, 450, 150, 14), 0x8d93a6, { y: 75 }), part(cyl(260, 305, 44, 14), 0xf6faff, { y: 134 }),
-    ...Array.from({ length: 14 }, (_, k) => part(cone(52, 40 + rnd(k, 8) * 50, 5), 0xf6faff, { x: Math.sin((k * Math.PI) / 7) * 298, y: 100, z: Math.cos((k * Math.PI) / 7) * 298, rx: Math.PI })),
-    ...mountain([[-330, -160, 200, 330], [350, -170, 210, 300], [-225, -390, 205, 420], [245, -400, 210, 480], [-370, 120, 130, 150], [390, 130, 120, 130]], 0x8d93a6, 0x7a8094),
-  ], 1.8));
-  // 절벽의 얼음 기둥은 아래쪽으로 갈수록 커진다.
-  const cliffs: Geo[] = [];
-  for (let i = 0; i < 29; i++) {
-    const a = i * 2.4, h = 35 + 82 * rnd(i, 20), r = 434 - h;
-    const x = Math.sin(a) * r, z = Math.cos(a) * r;
-    cliffs.push(part(cyl(29, 66, h, 6), i % 2 ? 0x677492 : 0x7685a4, { x, z, y: h / 2, ry: a }),
-      part(cyl(27, 36, 13, 6), 0xdeedff, { x, z, y: h, ry: a }));
-  }
-  g.add(body(cliffs, 1.2));
-  // 용은 보물 더미 위에 누워 잔다(dragon-view.ts가 그린다)
+  // 용은 평평한 땅의 보물 더미 위에 누워 잔다(dragon-view.ts가 그린다)
   const hoard = new THREE.Group();
-  hoard.position.y = 156;
   g.add(hoard);
   const heap: Geo[] = [part(ball(1, 3), 0xf6a51c, { y: -6, sx: 214, sy: 30, sz: 190 }), part(ball(1, 3), 0xffbd27, { x: 30, y: -4, z: 40, sx: 128, sy: 44, sz: 100 })];
   for (let i = 0; i < 120; i++) {

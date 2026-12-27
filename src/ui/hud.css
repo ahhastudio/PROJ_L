@@ -87,10 +87,6 @@
   content: ''; position: absolute; left: -10px; right: -10px; top: 50%; height: 2px; margin-top: -1px;
   background: linear-gradient(90deg, #8dff9a 0 30%, transparent 30% 70%, #8dff9a 70%);
 }
-.hud-crosshair.aim-ground { border-color: #ff7a4a; border-radius: 50% 50% 50% 50% / 30% 30% 70% 70%; opacity: 1; }
-.hud-crosshair.aim-ground::after { background: none; }
-.hud-crosshair.aim-sky { border-color: #c79bff; border-radius: 50% 50% 50% 50% / 70% 70% 30% 30%; opacity: 1; }
-.hud-crosshair.aim-sky::after { background: none; }
 
 /* ---- 하단: 차지 + 슬롯 ---- */
 .hud-bottom {
@@ -377,3 +373,38 @@ body:has(.touch-ui.on) .hud-interact-key { display: none; }
   67% { opacity: 1; transform: scale(1.04); filter: brightness(1.9); } 100% { opacity: 0; transform: scale(1.5); filter: brightness(2.4); }
 }
 @keyframes hud-reveal-text { from { opacity: 0; transform: translateY(14px); } }
+
+/* 탑뷰 배치 안내 */
+.yard-place {
+  position: absolute; z-index: 6; display: none; pointer-events: none; transform: translate(-50%, -100%);
+  padding: 5px 12px; border-radius: 8px; background: rgba(34, 23, 61, .85); color: #fff6e0; font-weight: 800; font-size: 14px; white-space: nowrap;
+}
+.yard-place.on { display: block; }
+
+/* ---- 집 지키기 ---- */
+.hud-home { position: relative; width: min(300px, 70vw); height: 22px; box-sizing: border-box; border: 3px solid #1d1420; border-radius: 9px; background: #453245; overflow: hidden; text-align: center; }
+.hud-home::before { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--life); background: #46c98a; }
+.hud-home.fixing::before { background: #e0a92e; }
+.hud-home.low::before { background: #e8452f; }
+.hud-home b { position: relative; display: block; font-size: 13px; line-height: 16px; font-weight: 900; color: #fff6e0; text-shadow: 0 0 3px #1d1420, 0 1px 2px #1d1420; }
+.hud-bottom.raid .hud-home { display: none; }
+.hud-rounds { position: absolute; left: 50%; top: 50%; display: flex; gap: 3px; padding: 4px; transform: translate(-50%, 32px); background: rgba(29, 20, 32, .55); }
+.hud-rounds i { position: relative; width: 5px; height: 11px; background: rgba(255, 255, 255, .16); }
+.hud-rounds i::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: var(--up); background: #fff; }
+.hud-rounds.filling i::before { background: #ffd23f; }
+.hud-sweep { position: absolute; left: 50%; top: 33%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 9px; padding: 8px 18px; border: 3px solid #1d1420; border-radius: 12px; background: #ffd84a; color: #1d1420; font-size: 22px; font-weight: 900; white-space: nowrap; }
+.hud-sweep svg { width: 28px; height: 28px; }
+.hud-sweep.pop { animation: hud-sweep .16s ease-out; }
+@keyframes hud-sweep { from { scale: 1.2; } }
+.hud-fronts { position: absolute; left: 50%; top: 50%; }
+.hud-fronts i { position: absolute; left: 0; top: 0; opacity: .35; }
+.hud-fronts i::before { content: ''; position: absolute; left: -13px; top: -158px; width: 26px; height: 26px; background: #ff7a2e; clip-path: polygon(50% 0, 100% 100%, 50% 74%, 0 100%); }
+.hud-fronts i.main { opacity: .85; }
+.hud-fronts i.fresh { animation: hud-front .6s ease-in-out infinite alternate; }
+@keyframes hud-front { from { opacity: .5; } to { opacity: 1; } }
+/* 용의 힘은 위쪽 가운데에 크게 */
+.hud-dragon { top: max(10px, env(safe-area-inset-top)); left: 50%; translate: -50% 0; width: min(420px, 92vw); max-width: none; box-sizing: border-box; grid-template: auto auto 22px / 44px 1fr; }
+.hud-dragon-life { height: 22px; }
+.hud-dragon-percent { position: absolute; inset: 0; z-index: 1; text-align: center; font-size: 14px !important; line-height: 18px; }
+.hud:has(.hud-frenzy:not(.hud-off)) .hud-dragon { top: calc(max(10px, env(safe-area-inset-top)) + 62px); }
+.hud:has(.hud-dragon:not(.hud-off)) :is(.hud-dragon-lock, .hud-team, .hud-run.yard-tally) { top: calc(max(10px, env(safe-area-inset-top)) + 92px); }

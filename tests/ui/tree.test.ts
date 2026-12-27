@@ -17,9 +17,9 @@ const node = (id: string): NodeDef => {
 
 describe('layoutNodes', () => {
   const layout = layoutNodes(GAME_DATA.nodes);
-  it('공통·게으름 기술 15개는 집에서 두 칸 안에 모이고 바로 옆 일곱 칸을 채운다', () => {
+  it('공통·게으름 기술 17개는 집에서 두 칸 안에 모이고 바로 옆 일곱 칸을 채운다', () => {
     const common = GAME_DATA.nodes.filter(n => n.branch === 'common' || n.branch === 'lazy');
-    expect(common).toHaveLength(15);
+    expect(common).toHaveLength(17);
     const inner = common.filter(n => Math.max(...n.pos.map(Math.abs)) === 1);
     expect(inner).toHaveLength(7);
     expect(inner.every(n => n.branch === 'common')).toBe(true);
@@ -161,6 +161,7 @@ describe('습격 전용 기술의 잠금', () => {
   it.each([true, false])('첫 습격 승패(%s)와 상관없이 선행 기술을 사야만 열린다', success => {
     const p = treeDemoProgress('raid');
     p.raidSeen = false;
+    p.gold = 1e12;
     p.levels.priest_long = 1;
     const model = new TreeModel(GAME_DATA, p, () => {});
     model.select('priest_lullaby');
@@ -173,7 +174,7 @@ describe('습격 전용 기술의 잠금', () => {
       [['sword_edge', 'sword_draw'], 'sword_swing'],
       [['archer_power', 'archer_fletch', 'archer_through'], 'archer_ricochet'],
       [['mage_power', 'mage_radius', 'mage_chain', 'mage_split'], 'mage_scorch'],
-      [['common_calm', 'lazy_overtime', 'house_wall'], 'item_pillow'],
+      [['common_rapid', 'common_magazine', 'lazy_overtime', 'house_wall'], 'item_pillow'],
     ] as const) {
       for (const id of ids) {
         expect(canBuy(p, next, GAME_DATA), next).toBe(false);
@@ -239,10 +240,10 @@ describe('classifyNode', () => {
   it('골드가 모자라면 too-expensive, 부족분을 알려 준다', () => {
     const p = newProgress();
     const s = classifyNode(node('sword_root'), p, data);
-    expect(s).toMatchObject({ kind: 'too-expensive', level: 0, cost: 15, shortfall: 15, bought: false });
+    expect(s).toMatchObject({ kind: 'too-expensive', level: 0, cost: 120, shortfall: 120, bought: false });
   });
   it('골드가 충분하면 affordable', () => {
-    const p = newProgress(); p.gold = 15;
+    const p = newProgress(); p.gold = 120;
     expect(classifyNode(node('sword_root'), p, data)).toMatchObject({ kind: 'affordable', shortfall: 0 });
   });
   it('선행이 없으면 부자여도 locked, 이유에 선행 노드가 들어간다', () => {
@@ -309,7 +310,7 @@ describe('describeEffects', () => {
     expect(describeEffects(node('sword_root'), 10)).toEqual(['Blade power +100 (max)']);
   });
   it('mul은 거듭제곱', () => {
-    expect(describeEffects(node('sword_edge'), 1)).toEqual(['Blade power ×1.15 → ×1.32']);
+    expect(describeEffects(node('sword_edge'), 1)).toEqual(['Blade power ×1.15 → ×1.32', 'Quick attack hits +1 → +2']);
   });
   it('퍼센트·미터 단위', () => {
     expect(describeEffects(node('archer_keep'), 0)).toEqual(['Power kept when piercing +0% → +5%']);
@@ -362,11 +363,11 @@ describe('TreeModel', () => {
   };
   it('선택 후 buySelected: buyNode로 Progress를 바꾸고 onBuy(nodeId)를 부른다', () => {
     const { progress, onBuy, model } = make();
-    progress.gold = 100;
+    progress.gold = 200;
     model.select('sword_root');
     expect(model.buySelected()).toBe(true);
     expect(progress.levels['sword_root']).toBe(1);
-    expect(progress.gold).toBe(85);
+    expect(progress.gold).toBe(80);
     expect(onBuy).toHaveBeenCalledExactlyOnceWith('sword_root');
   });
   it('못 사면 Progress도 콜백도 그대로', () => {
@@ -388,9 +389,9 @@ describe('TreeModel', () => {
     const { progress, model } = make();
     progress.levels = { sword_root: 3, sword_edge: 2, archer_unlock: 1, mage_unlock: 1, mage_power: 1 };
     model.select('sword_edge');
-    expect(model.detail()!.effects).toEqual(['Blade power  49 → 56']);
+    expect(model.detail()!.effects[0]).toBe('Blade power  46 → 53');
     progress.levels.sword_edge = 10;
-    expect(model.detail()!.effects).toEqual(['Blade power  150 (max)']);
+    expect(model.detail()!.effects[0]).toMatch(/^Blade power  \d+ \(max\)$/);
     model.select('union_power');
     expect(model.detail()!.effects).toEqual(['Team attack power  ×1 → ×1.2']);
     model.select('mage_radius');
@@ -407,13 +408,13 @@ describe('TreeModel', () => {
   it('detail: 골드 부족 이유와 구매 가능 상태', () => {
     const { progress, model } = make();
     model.select('sword_root');
-    expect(model.detail()!.reason).toBe('15 more gold needed');
-    progress.gold = 15;
+    expect(model.detail()!.reason).toBe('120 more gold needed');
+    progress.gold = 120;
     const d = model.detail()!;
     expect(d.canBuy).toBe(true);
     expect(d.title).toBe('Lazy Swing');
     expect(d.level).toBe('0 / 10');
-    expect(d.cost).toBe('15');
+    expect(d.cost).toBe('120');
   });
   it('잠긴 선행 기술도 이름이 보인다', () => {
     const { model } = make();

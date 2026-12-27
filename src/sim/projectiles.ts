@@ -393,6 +393,7 @@ function stepShot(
       endProjectile(p, out);
       return;
     }
+    if (p.quota !== undefined && !special && --p.quota <= 0) { endProjectile(p, out); return; }
     if (p.power <= 0) {
       p.power = 0;
       endProjectile(p, out);

@@ -69,7 +69,7 @@ it('마당이 커지면 기존 배우를 재등록하지 않고 새 손님도 �
   const view = new MonsterView(stage, GAME_DATA, undefined, 0);
   const guest = (id: number): Visitor => ({
     monster: { ...monster(id, 20 + id), visitor: true }, pose: 'wait',
-    phase: 0, yaw: 0, speed: 0, hop: 0, alertTime: 0,
+    phase: 0, yaw: 0, speed: 0, hop: 0, alertTime: 0, pitch: 0, roll: 0, tumble: 0, squash: 0, run: null, runAt: 0, kick: 0,
   });
   const guests = [guest(0)];
   view.setVisitors(guests);

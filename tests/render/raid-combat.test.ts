@@ -7,7 +7,7 @@ import { MUZZLE } from '../../src/render/raid-gear';
 import { GAME_DATA } from '../../src/sim/data';
 import { newProgress } from '../../src/sim/progress';
 import { computeStats } from '../../src/sim/stats';
-import { priestZone, RaidSim } from '../../src/sim/raid';
+import { RaidSim } from '../../src/sim/raid';
 import type { Projectile } from '../../src/sim/types';
 
 const put = vi.hoisted(() => vi.fn());
@@ -93,7 +93,7 @@ describe('습격 전투 연출', () => {
     view.dispose();
   });
 
-  it('가까운 피격을 묶고 처치한 자리에만 핏자국을 잠시 남긴다', () => {
+  it('가까운 피격을 묶어 번쩍이고 피는 그리지 않는다', () => {
     const { fx, sim, draw, tiles } = scene();
     const target = { ...sim.monsters[0], wx: 0, wy: 0, alive: true };
     fx.wound(target);
@@ -101,25 +101,18 @@ describe('습격 전투 연출', () => {
     fx.wound({ ...target, wx: 10 });
     draw(.12);
     expect(tiles('flash')).toHaveLength(2);
-    expect(tiles('spray')).toHaveLength(2);
+    expect([...tiles('spray'), ...tiles('stain')]).toHaveLength(0);
     put.mockClear();
     draw(.2);
-    expect(tiles('flash')).toHaveLength(0);
-    expect(tiles('spray')).toHaveLength(2);
-    put.mockClear();
-    draw(2);
-    expect(tiles('spray')).toHaveLength(0);
-    expect(tiles('stain').map(c => c[1])).toEqual([0]);
-    put.mockClear();
     draw();
-    expect(tiles('stain')).toHaveLength(0);
+    expect([...tiles('flash'), ...tiles('spray'), ...tiles('stain')]).toHaveLength(0);
   });
 
   it('대량 처치 시 새로 튀는 효과를 한 프레임에 네 곳으로 제한한다', () => {
     const { fx, sim, draw, tiles } = scene();
     for (let i = 0; i < 1000; i++) fx.wound({ ...sim.monsters[0], wx: i * 5, wy: 0, alive: false });
     draw();
-    expect(tiles('spray')).toHaveLength(4);
+    expect(tiles('flash')).toHaveLength(4);
   });
 
   it('먼 표적까지 날아가는 동안 활에서 빛이 떨어지고 다음 발과 겹치지 않는다', () => {
@@ -233,22 +226,29 @@ describe('습격 전투 연출', () => {
     expect(tiles('crater')).toHaveLength(0);
   });
 
-  it('성직자의 축복은 감속 범위 안에 있는 적만 표시하고 체력을 건드리지 않는다', () => {
-    const { stats, sim, draw, tiles, play } = scene();
+  it('성직자의 유탄이 날아가 떨어질 자리에서 터지고 체력은 건드리지 않는다', () => {
+    const { fx, stats, sim, draw, tiles, play } = scene();
     stats.active = ['sword', 'priest'];
-    stats.main = 'sword';
-    const at = sim.positionOf('priest'), { radius } = priestZone(stats, GAME_DATA);
-    for (const m of sim.monsters) Object.assign(m, { wx: at.x + radius + 1, wy: at.y, queued: false });
-    vi.spyOn(sim, 'raidersAt').mockReturnValue(9);
-    draw(.1);
-    expect(tiles('orb')).toHaveLength(0);
-    const target = sim.monsters[0];
-    target.wx = at.x + radius / 2;
-    const before = { ...target };
-    draw(.24);  // 다음 밀집도 검사까지 0.23초
+    const before = sim.monsters.map((m) => m.hp);
     draw();
+    expect(tiles('orb')).toHaveLength(0);
+    fx.grenade({ act: 'shot', x: 0, y: 0, tx: 0, ty: 40, t: 1 });
+    clear();
+    draw(.5);
+    const high = Math.max(...tiles('orb').map((c) => c[3]));
+    expect(high).toBeGreaterThan(8);
+    expect(tiles('orb').every((c) => c[2] > 0 && c[2] < 40)).toBe(true);
+    fx.grenade({ act: 'blast', x: 0, y: 40, radius: 7 });
+    clear();
+    draw();
+    expect(tiles('orb')).toHaveLength(0);
+    expect(tiles('sigil').some((c) => c[2] === 40)).toBe(true);
     expect(play).toHaveBeenCalledWith('raidHalo', expect.any(Number), 1, expect.any(Number));
-    expect(tiles('orb').length).toBeGreaterThan(0);
-    expect(target).toEqual(before);
+    draw(1);
+    clear();
+    draw();
+    expect(tiles('sigil').some((c) => c[2] === 40)).toBe(false);
+    expect(sim.monsters.map((m) => m.hp)).toEqual(before);
   });
+
 });
