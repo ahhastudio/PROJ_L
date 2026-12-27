@@ -239,6 +239,7 @@ export class MonsterView implements MonsterLookup {
   private readonly withActor = new Set<Rec>();
   private readonly pools = new Map<string, Actor[]>();
   private readonly dying: Dying[] = [];
+  private shade?: THREE.InstancedMesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
   private readonly mobs = new Map<string, THREE.InstancedMesh>();
   private readonly frustum = new CrowdFrustum();
   private selectDirty = true;
@@ -592,7 +593,7 @@ export class MonsterView implements MonsterLookup {
       const m = this.current(r)!;
       if (r.visitor) {
         const v = r.visitor, actor = r.actor!;
-        actor.setVisitorPose?.(v.pose === 'bash' ? 'wait' : v.pose, v.phase);
+        actor.setVisitorPose?.(v.pose === 'bash' ? 'wait' : v.pose, v.phase, v.marching);
         actor.play(v.pose === 'sit' ? 'rest' : v.speed > 0 ? 'walk' : 'idle');
         if (v.speed > 0) actor.setWalkSpeed?.(v.speed);
         actor.setStride?.(v.run, v.runAt);
@@ -936,6 +937,27 @@ export class MonsterView implements MonsterLookup {
   }
 
   /** 개별 배우가 없는 개체를 무리로 그린다. */
+  /** 높은 시점에서 작은 몸과 바닥을 분리한다. 그림자 맵에 수천 마리를 더 그리지 않는다. */
+  private crowdShade() {
+    const size = this.crowdRecs.length + this.wanted.length;
+    if (this.shade) this.shade.visible = false;
+    if (!this.steep || !size) return;
+    if (!this.shade || this.shade.instanceMatrix.count < size) {
+      const old = this.shade;
+      const geometry = old?.geometry ?? new THREE.CircleGeometry(1, 9).rotateX(-Math.PI / 2);
+      const mat = old?.material ?? new THREE.MeshBasicMaterial({ color: 0x291b37, transparent: true, depthWrite: false });
+      if (old) { old.removeFromParent(); old.dispose(); }
+      const mesh = this.shade = new THREE.InstancedMesh(geometry, mat, THREE.MathUtils.ceilPowerOfTwo(size));
+      mesh.name = 'crowd-shadows';
+      mesh.renderOrder = -2;
+      mesh.frustumCulled = false;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    }
+    this.shade.material.opacity = .35 * THREE.MathUtils.smoothstep(this.stage.camera.position.y, TOP_EYE, 62);
+    this.shade.count = 0;
+    return this.shade;
+  }
+
   private writeCrowd(titleTime?: number): void {
     this.crowdDirty = false;
     this.crowdAge = 0;
@@ -948,9 +970,31 @@ export class MonsterView implements MonsterLookup {
       eye.copy(cam.position);
       far2 = (FAR_MODEL * FAR_FOV / Math.tan(cam.fov * Math.PI / 360)) ** 2;
     }
+    const shade = this.crowdShade();
     const put = (r: Rec) => {
       const m = this.current(r);
       if (!m?.alive || r.special) return;
+      const big = (m.boss || m.blocksRoad ? 1 : this.lofty) * (!this.canFlatten(r, m) ? 1 : r.life ? Math.max(this.big, lifeSize(m.height)) : this.big);
+      // 타이틀에서만 발걸음과 전진 거리를 같은 주기로 계산한다. 실제 개체의 자리는 바꾸지 않는다.
+      let x = m.wx, y = m.wy, phase = 0;
+      const stride = titleTime !== undefined && this.canFlatten(r, m) ? titleStride(r.type) : 0;
+      if (stride && titleTime !== undefined) {
+        const seed = Math.sin(x * 5.1 + y * 6.73);
+        const cycles = titleTime * (1.65 - .31 * stride + .12 * seed);
+        // 집 앞에서 표시 배율이 줄어도 이미 걸어온 거리는 줄이지 않는다.
+        const remaining = Math.max(0, 1 - cycles * stride * TITLE_ARMY_SCALE / Math.max(1, Math.hypot(x, y)));
+        x *= remaining;
+        y *= remaining;
+        phase = cycles + .5 + .5 * seed;
+      }
+      if (!this.frustum.visible(x, y, m.height * big, m.radius * big)) return;
+      if (shade && !m.boss && !m.blocksRoad) {
+        const size = (m.radius + (r.visitor ? .19 : .07)) * this.lofty;
+        this.m4.makeScale(size * 1.13, 1, size);
+        this.m4.setPosition(m.wx - size * .22, .064, -m.wy + size * .22);
+        shade.setMatrixAt(shade.count++, this.m4);
+      }
+      if (r.actor) return;
       // 먼 몬스터는 배우 없이 한 모양으로 그리므로, 움직이는 동안은 걷는 쪽을 보며 통통 흔들어 걷는 티를 낸다
       let hop = r.visitor?.hop ?? 0, yaw = r.visitor ? -r.visitor.yaw : Math.atan2(-m.wx, m.wy), sway = 0, lie = 0;
       if (!r.visitor) {
@@ -973,25 +1017,13 @@ export class MonsterView implements MonsterLookup {
           yaw = r.walkYaw ?? yaw;
         }
       }
-      const big = (m.boss || m.blocksRoad ? 1 : this.lofty) * (!this.canFlatten(r, m) ? 1 : r.life ? Math.max(this.big, lifeSize(m.height)) : this.big);
-      // 타이틀에서만 발걸음과 전진 거리를 같은 주기로 계산한다. 실제 개체의 자리는 바꾸지 않는다.
-      let x = m.wx, y = m.wy, phase = 0;
-      const stride = titleTime !== undefined && this.canFlatten(r, m) ? titleStride(r.type) : 0;
-      if (stride && titleTime !== undefined) {
-        const seed = Math.sin(x * 5.1 + y * 6.73);
-        const cycles = titleTime * (1.65 - .31 * stride + .12 * seed);
-        // 집 앞에서 표시 배율이 줄어도 이미 걸어온 거리는 줄이지 않는다.
-        const remaining = Math.max(0, 1 - cycles * stride * TITLE_ARMY_SCALE / Math.max(1, Math.hypot(x, y)));
-        x *= remaining;
-        y *= remaining;
-        phase = cycles + .5 + .5 * seed;
-      }
-      if (!this.frustum.visible(x, y, m.height * big, m.radius * big)) return;
       const ex = x - this.focusX - eye.x, ez = this.focusY - y - eye.z;
       const low = this.steep && !m.boss && !m.blocksRoad && ex * ex + eye.y * eye.y + ez * ez > TOP_LITE * TOP_LITE;
       const far = low || this.canFlatten(r, m) && (this.keep ? Math.hypot(m.wx - this.focusX, m.wy - this.focusY) > this.keep
         : this.fastFlight || ex * ex + eye.y * eye.y + ez * ez > far2);
-      const mesh = this.mobOf(r.visitor ? r.visitor.monster.type : r.type, far, false, !!stride, low);
+      const type = r.visitor ? r.visitor.monster.type : r.type;
+      const marching = !far && type === 'goblin' && !!r.visitor?.marching;
+      const mesh = this.mobOf(type, far, false, !!stride, low, marching);
       if (stride && far) mesh.setColorAt(mesh.count, this.walkFrame.setScalar(phase));
       simToWorld(x, y, this.pos, hop * big);
       this.turn.setFromAxisAngle(UP, yaw);
@@ -1009,8 +1041,15 @@ export class MonsterView implements MonsterLookup {
       }
       mesh.setMatrixAt(mesh.count++, this.m4.compose(this.pos, this.turn, this.scl));
     };
-    for (const r of this.wanted) if (!r.actor) put(r);
+    for (const r of this.wanted) if (shade || !r.actor) put(r);
     for (const r of this.crowdRecs) put(r);
+    if (shade && shade.count) {
+      if (!shade.parent) this.stage.origin.add(shade);
+      shade.visible = true;
+      shade.instanceMatrix.clearUpdateRanges();
+      shade.instanceMatrix.addUpdateRange(0, shade.count * 16);
+      shade.instanceMatrix.needsUpdate = true;
+    }
     this.crowdWalking = walking;
     for (const mesh of this.mobs.values()) {
       mesh.visible = mesh.count > 0;
@@ -1022,13 +1061,13 @@ export class MonsterView implements MonsterLookup {
     }
   }
 
-  private mobOf(type: string, far = false, prepare = false, walking = false, solid = false): THREE.InstancedMesh {
+  private mobOf(type: string, far = false, prepare = false, walking = false, solid = false, marching = false): THREE.InstancedMesh {
     const board = far && !solid ? fieldBillboard(type, prepare, walking) : null;
     const lite = far && !board ? farMonsterModel(type) : null;
-    const key = board ? type + (board.walking ? '-walk' : '-far') : lite ? type + '-lite' : type;
+    const key = board ? type + (board.walking ? '-walk' : '-far') : lite ? type + '-lite' : marching ? type + '-march' : type;
     const old = this.mobs.get(key);
     if (old && old.count < old.instanceMatrix.count) return old;
-    const model = board ?? lite ?? monsterModel(type);
+    const model = board ?? lite ?? monsterModel(type, marching);
     const mesh = new THREE.InstancedMesh(model.geometry, model.materials, old ? old.count * 2 : 128);
     mesh.name = 'field-' + key;
     this.meet(type);

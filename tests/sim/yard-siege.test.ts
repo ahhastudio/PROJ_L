@@ -125,3 +125,39 @@ it('뚫린 길에는 화면 끝까지 행렬이 늘어서고, 다른 쪽 들판�
   for (let from = 30; from < 100; from += 10) expect(alive.filter((a) => a.along >= from && a.along < from + 10 && a.side < 30).length).toBeGreaterThan(4);
   expect(alive.filter((a) => a.along < 0).length).toBeGreaterThan(60);
 }, 60000);
+
+it('앞길이 찬 뒤 연 길에도 울타리까지 행렬이 이어지고 불러온 뒤에도 같은 개체가 줄을 선다', () => {
+  const { world, guests, siege, stats } = yard();
+  const tough = { ...stats, house: { ...stats.house, hp: 1e6 } };
+  function march(seconds: number) {
+    for (let i = 0; i < seconds * 10; i++) {
+      world.step(.1, false);
+      guests.step(.1, 0, 11.5, 0, false, false);
+      siege.step(.1, guests, tough, CALM);
+    }
+  }
+  march(35);
+  for (const bearing of [1.36, -.88]) siege.provoke({ ox: 0, oy: 0, bearing }, 450);
+  march(65);
+  const queue = guests.guests.filter(g => g.monster.alive && g.queued && !g.leaving);
+  expect(queue.length).toBeLessThanOrEqual(guests.columnSize * 2.5);
+  expect(queue.every(g => !g.raider && !g.wander && g.pose !== 'sleep')).toBe(true);
+  for (const { bearing } of siege.roads) {
+    const x = Math.sin(bearing), y = Math.cos(bearing);
+    // 울타리 가까이는 대기 줄을 벗어나 이미 집 앞 자리를 차지한 선두까지 센다.
+    const along = guests.guests.filter(g => g.monster.alive && g.marching).map(g => g.monster)
+      .filter(m => Math.abs(m.wx * y - m.wy * x) < 11)
+      .map(m => m.wx * x + m.wy * y);
+    for (let d = 20; d < 95; d += 15) {
+      expect(along.filter(r => r >= d && r < d + 15).length, `길 ${bearing}, ${d}m`).toBeGreaterThan(8);
+    }
+  }
+  const saved = world.save(guests.guests.map(g => g.monster), guests.saveTroops());
+  saved.columns = guests.saveColumns();
+  const loaded = new Population(data, saved);
+  const restored = new YardVisitors(data, [], loaded, saved);
+  expect(restored.saveColumns()).toEqual(saved.columns);
+  const ids = restored.guests.filter(g => g.monster.alive).map(g => g.monster.worldId);
+  expect(new Set(ids).size).toBe(guests.count);
+  expect(world.remaining).toBe(loaded.remaining);
+}, 60000);

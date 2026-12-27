@@ -46,6 +46,8 @@ export interface PopulationSave {
   pages: Record<number, string>;
   /** 마당 자리별 [개체 번호, 집에서의 거리]. 빈 자리는 -1. */
   yard: [number, number][];
+  /** 길에서 순서를 기다리는 [마당 자리 번호, 방위, 목표 거리]. */
+  columns?: [number, number, number][];
   /** 마당 무리별 [차선, 도착 순번]. 없으면 예전(두 마리씩) 저장이다. */
   troops?: [number, number][];
 }
@@ -355,7 +357,7 @@ export class Population {
    * 마당으로 걸어올 한 무리: 같은 방면에서 bearing 쪽의 가장 가까운 무리 하나에서 want마리까지 데려온다. kind를 주면 그 종만.
    * 데려온 개체는 들판에서 빠지고(away) 마당이 그린다. reach보다 먼 무리는 오지 않는다.
    */
-  recruit(bearing: number, want: number, reach: number, kind?: string, wide = Math.PI): number[] {
+  recruit(bearing: number, want: number, reach: number, kind?: string, wide = Math.PI, from = 0): number[] {
     const side = sideAt(bearing);
     if (!this.sides[side] || want <= 0) return [];
     let best = Infinity, chosen = -1;
@@ -368,7 +370,7 @@ export class Population {
         continue;
       }
       const r = this.radial[i];
-      if (r > reach) continue;
+      if (r < from || r > reach) continue;
       const da = Math.abs(Math.atan2(this.u[i] * Math.cos(bearing) - this.v[i] * Math.sin(bearing),
         this.v[i] * Math.cos(bearing) + this.u[i] * Math.sin(bearing)));
       if (da > wide) continue;

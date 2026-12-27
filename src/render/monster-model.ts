@@ -98,10 +98,22 @@ export function mergeMonsterParts(parts: THREE.BufferGeometry[], paints: THREE.M
   return { geometry, materials };
 }
 
-export function monsterModel(type: string): MonsterModel {
-  let model = models.get(type);
-  if (!model) models.set(type, model = bake(createActor(type)));
+export function monsterModel(type: string, marching = false): MonsterModel {
+  const key = marching ? type + '-march' : type;
+  const cached = models.get(key);
+  if (cached) return cached;
+  const model = marching ? marchPose(type) : bake(createActor(type));
+  models.set(key, model);
   return model;
+}
+
+/** 가까운 대열도 같은 고블린 얼굴과 팔 자세를 쓴다. 모두에게 관절 애니메이션을 돌리지는 않는다. */
+function marchPose(type: string): MonsterModel {
+  const actor = createActor(type);
+  actor.setVisitorPose?.('wait', .3, true);
+  actor.play('idle');
+  actor.update(0);
+  return posedMonster(actor, 'fierce');
 }
 
 /** 멀리 있는 무리용으로 더 줄인 모델. 이미 가벼워 더 줄일 것이 없으면 null. */
@@ -122,7 +134,7 @@ function bake(actor: Actor): MonsterModel {
 }
 
 /** 현재 관절 자세를 유지해 들판 무리와 타이틀 걸음 시트에 공통으로 쓴다. */
-export function posedMonster(actor: Actor): MonsterModel {
+export function posedMonster(actor: Actor, face: Face = 'sleepy'): MonsterModel {
   actor.object.updateMatrixWorld(true);
   const parts: THREE.BufferGeometry[] = [];
   const materials: THREE.MeshToonMaterial[] = [];
@@ -134,7 +146,7 @@ export function posedMonster(actor: Actor): MonsterModel {
     materials.push(mat);
     parts.push(posedPart(o));
   });
-  return mergeMonsterParts(parts, materials, 'sleepy');
+  return mergeMonsterParts(parts, materials, face);
 }
 
 /** 카메라 회전과 떠다니는 원점을 반영해 화면 밖 개체를 인스턴스 목록에서 뺀다. */

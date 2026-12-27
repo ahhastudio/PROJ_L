@@ -10,6 +10,7 @@ import type { RaidTerrain } from '../sim/raid-terrain';
 import { raidLandscape } from './raid-terrain';
 import { Atmosphere } from './atmosphere';
 import type { FlightLane } from './camera';
+import { MarchRoads } from './march-roads';
 import { buildGround, buildRoad } from './ground';
 import { DEMON_WARD, makeVeil } from './ending/castle-ward';
 import { humanCastle } from './human-castle';
@@ -32,6 +33,7 @@ const ATMOS_LOOK_AHEAD = 300;
 export class World {
   private readonly stage: Stage;
   private readonly road: THREE.Mesh;
+  readonly tracks: MarchRoads;
   private landscape: ReturnType<typeof raidLandscape> | null = null;
   private readonly data: GameData;
   private readonly atmosphere: Atmosphere;
@@ -79,6 +81,8 @@ export class World {
     this.atmosphere = new Atmosphere(stage);
     buildGround(stage, data);
     this.road = buildRoad(stage, data);
+    this.tracks = new MarchRoads(data.balance.yardRadius);
+    stage.origin.add(this.tracks.mesh);
     this.field = stage.layer();
     this.props = new PropField(this.field, data);
     this.yard = new Yard(stage, data, this.props.models);

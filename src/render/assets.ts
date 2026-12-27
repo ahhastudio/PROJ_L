@@ -42,7 +42,7 @@ export interface Actor {
   readonly stepped?: boolean;
   setCheering?(on: boolean): void;
   setBed?(on: boolean): void;
-  setVisitorPose?(pose: VisitorPose | null, phase: number): void;
+  setVisitorPose?(pose: VisitorPose | null, phase: number, marching?: boolean): void;
   /** 네 발·여덟 발 짐승의 달리기(gallop, scuttle, pounce)와 그 한 바퀴의 진행 0..1. null이면 평소 걸음 */
   setStride?(run: string | null, at: number): void;
   setSwordReach?(reach: number | null, lift?: number): void;
@@ -581,8 +581,10 @@ class GlbActor implements Actor {
 
   private visitorPose: VisitorPose | null = null;
   private visitorPhase = 0;
+  private marching = false;
 
-  setVisitorPose(pose: VisitorPose | null, phase: number): void {
+  setVisitorPose(pose: VisitorPose | null, phase: number, marching = false): void {
+    this.marching = marching;
     if (this.visitorPose && !pose) {
       this.restLevel = 0;
       this.pose.rotation.x = 0;
@@ -890,7 +892,8 @@ class GlbActor implements Actor {
     this.applyRest(dt);
     if (this.face) {
       const look = this.samplePose?.face ?? faceOf({ charge: this.chargeTarget, shot: this.shot, resting: this.loopAnim === 'rest' || this.bed, clock: this.clock + this.faceShift });
-      this.face.offset.x = FACES.indexOf(look) / FACES.length;
+      const focused = this.marching && (look === 'sleepy' || look === 'yawn');
+      this.face.offset.x = FACES.indexOf(focused ? 'fierce' : look) / FACES.length;
     }
     this.samplePose = undefined;
     if (!this.shot) return;

@@ -4,6 +4,7 @@ import { GAME_DATA } from '../../src/sim/data';
 import type { Visitor } from '../../src/sim/yard-visitors';
 import type { Monster, Projectile } from '../../src/sim/types';
 import { createActor } from '../../src/render/assets';
+import { MarchRoads } from '../../src/render/march-roads';
 import { MonsterView } from '../../src/render/monster-view';
 import { Population } from '../../src/sim/population';
 import { Stage } from '../../src/render/scene';
@@ -289,7 +290,9 @@ it('높이서 내려다볼 때는 화면 끝까지 빠짐없이, 누운 그림�
   stage.camera.lookAt(0, 0, 0);
   stage.camera.updateMatrixWorld();
   view.update(0, 0, .02); view.update(0, 0, .02);
-  const drawn = count();
+  const shadows = count().find(m => m.name === 'crowd-shadows')!;
+  const drawn = count().filter(m => m !== shadows);
+  expect(shadows.count).toBeGreaterThan(0);
   expect(drawn.some((m) => /-far|-walk/.test(m.name))).toBe(false);
   let there = 0;
   const cs = GAME_DATA.balance.cellSize, reach = Math.ceil(100 / cs);
@@ -299,4 +302,24 @@ it('높이서 내려다볼 때는 화면 끝까지 빠짐없이, 누운 그림�
   const matrix = new THREE.Matrix4();
   drawn[0].getMatrixAt(0, matrix);
   expect(new THREE.Vector3().setFromMatrixScale(matrix).x).toBeCloseTo(1.8);
+  stage.camera.position.set(0, 3, 6);
+  stage.camera.updateMatrixWorld();
+  view.update(0, 0, .02);
+  expect(shadows.visible).toBe(false);
+});
+
+it('개척한 방향에만 길을 덧그리고 방위와 거리가 같으면 지오메트리를 다시 만들지 않는다', () => {
+  const roads = new MarchRoads(14), north = { bearing: 0, reach: 300 }, east = { bearing: Math.PI / 2, reach: 100 };
+  roads.update([north]);
+  expect(roads.mesh.visible).toBe(false);
+  roads.update([north, east]);
+  expect(roads.mesh.visible).toBe(true);
+  const geo = roads.mesh.geometry;
+  geo.computeBoundingBox();
+  expect(geo.boundingBox!.min.x).toBeCloseTo(14);
+  expect(geo.boundingBox!.max.x).toBeCloseTo(100);
+  roads.update([{ ...north }, { ...east }]);
+  expect(roads.mesh.geometry).toBe(geo);
+  roads.update([]);
+  expect(roads.mesh.visible).toBe(false);
 });

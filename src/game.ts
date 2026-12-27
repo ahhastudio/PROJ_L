@@ -1281,6 +1281,7 @@ export class Game {
     const fastFlight = chasing && this.fxDt >= dt * .85;
     this.world.wonders.camp.big = this.rig.monsterScale;
     const keep = this.onCat && (mode === 'yard' || mode === 'run') ? CAT_SOLID : 0;
+    this.world.tracks.update(mode === 'yard' ? this.siege.roads : []);
     this.world.update(this.rig.focusX, this.rig.focusY, lane, fastFlight, keep, mode === 'yard' && this.rig.view > .3);
     this.view.lookAhead(lane, fastFlight, this.fxDt);
     this.effects.near = mode === 'yard';
@@ -1473,6 +1474,7 @@ export class Game {
     this.sounds.relics(found);
     this.worldSaveTimer = 0;
     this.progress.population = this.population.save(this.visitors.guests.map(g => g.monster), this.visitors.saveTroops());
+    this.progress.population.columns = this.visitors.saveColumns();
     saveProgress(this.kv, this.progress);
   }
 
