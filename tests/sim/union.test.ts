@@ -362,7 +362,7 @@ describe('쿨타임 저장', () => {
 describe('openBeasts: 최종 업그레이드를 끝낸 영웅의 신수', () => {
   const max = (id: string) => data.nodes.find((n) => n.id === id)!.maxLevel;
 
-  it('신수는 단계마다 정한 가격으로 사고, 마지막 단계도 앞 단계의 두 배 반을 넘지 않는다', () => {
+  it('신수는 단계마다 정한 가격으로 사고, 다음 단계는 앞 단계의 세 배를 넘지 않는다', () => {
     for (const c of CLASS_ORDER) {
       const node = data.nodes.find(n => n.id === u.beasts[c])!;
       const p = newProgress();
@@ -370,9 +370,8 @@ describe('openBeasts: 최종 업그레이드를 끝낸 영웅의 신수', () => 
       let last = 0;
       for (let level = 0; level < node.maxLevel; level++) {
         const cost = nodeCost(node, level);
-        expect(cost).toBe(node.earlyCosts![level]);
         expect(cost).toBeGreaterThan(last);
-        if (level >= 3) expect(cost).toBeLessThan(last * 2.5);
+        if (level > 0) expect(cost).toBeLessThan(last * 3);
         expect(nodePrice(p, node, data)).toBe(cost);
         p.gold = cost - 1;
         expect(canBuy(p, node.id, data)).toBe(false);

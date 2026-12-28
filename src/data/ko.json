@@ -25,6 +25,8 @@
   "How much wider the blessed ally's attacks reach.": "축복받은 영웅의 공격 폭과 마법사의 폭발 반경이 늘어나는 배율입니다.",
   "Right-drag to turn": "우클릭 드래그로 방향 설정",
   "Right-click to let go": "우클릭으로 배치 해제",
+  "Paused while you set up": "배치하는 동안 멈춤",
+  "Paused · Shoot or walk to go on": "멈춤 · 쏘거나 걸으면 다시 시작",
   "Drag to move": "드래그로 이동",
   "Drag turrets and heroes to place them": "포탑과 영웅을 드래그해 배치하세요"
 }

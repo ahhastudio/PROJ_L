@@ -31,7 +31,7 @@ describe('progress', () => {
       expect(early.map((_, n) => nodeCost(def, n))).toEqual(early);
       for (let n = early.length; n < def.maxLevel; n++) {
         const base = Math.floor(def.baseCost * def.costGrowth ** n);
-        const { maxSurcharge, bands } = GAME_DATA.balance.nodePricing, rates = bands!.map(([, k]) => k);
+        const { maxSurcharge, bands } = GAME_DATA.balance.nodePricing, rates = bands?.length ? bands.map(([, k]) => k) : [1];
         const cost = nodeCost(def, n);
         // 구간 배율을 곱한 값: 원래 값의 가장 낮은 배율과 가장 높은 배율 사이
         expect(cost).toBeGreaterThanOrEqual(Math.floor(base * Math.min(...rates)));
@@ -39,6 +39,19 @@ describe('progress', () => {
         if (n > 0) expect(cost).toBeGreaterThanOrEqual(nodeCost(def, n - 1));
       }
     }
+  });
+
+  it('레벨을 올릴 때 값이 갑자기 뛰거나 제자리에 머물지 않는다', () => {
+    let total = 0;
+    for (const def of GAME_DATA.nodes) for (let n = 0; n < def.maxLevel; n++) {
+      total += nodeCost(def, n);
+      if (n === 0) continue;
+      const step = nodeCost(def, n) / nodeCost(def, n - 1);
+      expect(step, `${def.id} ${n + 1}`).toBeGreaterThan(1.1);
+      expect(step, `${def.id} ${n + 1}`).toBeLessThan(5.5);
+    }
+    expect(total).toBeGreaterThan(1e8);
+    expect(total).toBeLessThan(2e8);
   });
 
   it('중반 가격은 기준점부터 완만하게 올리고 고레벨에서는 추가 금액을 제한한다', () => {
@@ -82,11 +95,10 @@ describe('progress', () => {
     const p = newProgress();
     p.gold = 100;
     expect(buyNode(p, 'root', DATA)).toBe(true);
-    // 값 10과 15에 처음 구간의 배율 3이 붙는다
-    expect(p.gold).toBe(70);
+    expect(p.gold).toBe(90);
     expect(p.levels.root).toBe(1);
     expect(buyNode(p, 'root', DATA)).toBe(true);
-    expect(p.gold).toBe(25);
+    expect(p.gold).toBe(75);
     expect(p.levels.root).toBe(2);
   });
 

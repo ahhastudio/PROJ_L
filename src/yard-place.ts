@@ -17,6 +17,7 @@ export class YardPlace {
   /** 지금 옮길 수 있는 동료와 그 자리(게임이 매 프레임 준다) */
   mates: readonly { cls: ClassId; wx: number; wy: number }[] = [];
   private readonly tip: HTMLElement;
+  private readonly pause = document.createElement('div');
   private readonly arrow = document.createElement('div');
   private turning = false;
   private drag: string | null = null;
@@ -33,7 +34,16 @@ export class YardPlace {
     this.tip.className = 'yard-place';
     this.arrow.className = 'yard-facing';
     this.arrow.hidden = true;
-    parent.append(this.tip, this.arrow);
+    this.pause.className = 'yard-place yard-pause';
+    parent.append(this.tip, this.pause, this.arrow);
+  }
+
+  /** 포탑이나 동료를 들고 있다 */
+  get held(): boolean { return this.drag !== null || this.turn !== null; }
+  /** 탑뷰에서 게임이 멈춰 있다는 안내 */
+  halted(on: boolean): void {
+    this.pause.classList.toggle('on', on);
+    if (on) this.pause.textContent = tr(this.held ? 'Paused while you set up' : 'Paused · Shoot or walk to go on');
   }
 
   /** 커서가 가리키는 땅(세계 좌표) */

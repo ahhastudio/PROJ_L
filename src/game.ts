@@ -123,6 +123,9 @@ import { catCollection, equipCat, welcomeCat } from './sim/cat-skins';
 import { HouseStyles } from './ui/house-styles';
 import { Codex, relicsUnseen, syncJournal } from './ui/codex';
 
+/** 탑뷰에서 멈춘 동안의 시간 걸음 */
+const HALTED_DT = 1e-6;
+
 declare global {
   interface Window { __sceneReady?: boolean; __shotFreeze?: boolean; }
 }
@@ -396,6 +399,10 @@ export class Game {
   private stepX = 0;
   private stepY = 0;
   private fxDt = 0;
+  /** 탑뷰에서 쏘거나 걸어 다시 흐르게 했다. 내려오면 풀린다 */
+  private resumed = false;
+  /** 탑뷰로 올라서면 멈춘다. 쏘거나 걸으면 흐르고, 포탑이나 동료를 들고 있는 동안에는 늘 멈춘다 */
+  private halted = false;
   /** 합동기의 발동·발사·명중을 세계 안에서 찍는 카메라와 이펙트 */
   private readonly cinema!: UnionCinema;
   /** 판이 끝나고 까매졌다가, 이불 덮고 자는 모습을 잠깐 비추고 밝아진다 */
@@ -1153,10 +1160,16 @@ export class Game {
     }
     const s = this.input.poll(dt);
     this.usingTouch = s.usingTouch;
-    this.playTime += dt;
     this.blackout.update(dt);
     this.blackoutLayer.update(this.blackout);
     const mode = this.flow.mode;
+    // 멈춘 동안에도 카메라와 커서와 배치는 움직인다. 나머지는 0으로 나누지 않을 만큼만 흐른다
+    const real = dt;
+    if (!this.rig.above) this.resumed = false;
+    this.halted = mode === 'yard' && this.rig.free && !this.raidHeld && !this.truce && !this.dragonDown && !this.rig.followingKnights && (this.place.held || !this.resumed);
+    this.place.halted(this.halted);
+    if (this.halted) dt = Math.min(dt, HALTED_DT);
+    this.playTime += dt;
     if (mode === 'tree') return;          // 트리가 열린 동안 게임은 멈춘다(집 정리 시간도)
     if (mode === 'yard' || mode === 'run') tickRaid(this.progress, dt, this.data);
     this.dragonFrame(dt, mode);
@@ -1224,7 +1237,7 @@ export class Game {
     hud.guests = this.visitors.guests;
     const wyrm = this.progress.dragon && !this.dragonDown ? dragonAt(this.progress.dragon, this.data) : null;
     if (wyrm) hud.flying = { bearing: Math.atan2(wyrm.wx, wyrm.wy), r: Math.hypot(wyrm.wx, wyrm.wy) };
-    hud.gold = this.goldRoll.step(hud.gold, dt);
+    hud.gold = this.goldRoll.step(hud.gold, real);
     hud.raidGold = this.flow.mode === 'raid' ? this.raid?.paid : undefined;
     hud.level = playerLevel(this.progress);
     hud.buyable = mode === 'yard' ? this.data.nodes.filter((n) => canBuy(this.progress, n.id, this.data)).length : 0;
@@ -1318,7 +1331,7 @@ export class Game {
       this.resetSlots.clear();
     }
     this.input.touchButton('tree')?.classList.toggle('glow', hud.canBuy);
-    this.rig.update(dt);
+    this.rig.update(real);
     if (this.opts.teamInk && this.run) {
       this.opts.teamInk.frame(this.spectacle, this.beat, this.strikeAt, this.run.realElapsed);
     }
@@ -1610,6 +1623,7 @@ export class Game {
     const taken = this.place.frame(this.cursor, rig, s, rig.view > .8 && !this.flow.charging && !this.onCat);
     const at = this.cursor && this.place.ground();
     if (at) this.aim = normBearing(Math.atan2(at.x - this.stand.wx, at.y - this.stand.wy));
+    if (!taken && (s.moveX || s.moveY || s.charging || s.firePressed || s.shooting || s.shootPressed || s.slots.length)) this.resumed = true;
     return taken ? { ...s, turn: 0, pitch: 0, charging: false, firePressed: false, fireReleased: false, shooting: false, shootPressed: false } : { ...s, turn: 0, pitch: 0 };
   }
 
@@ -1723,8 +1737,10 @@ export class Game {
       this.houseStyles.open(this.options.houseSkin, this.houseGoals, catCollection(this.progress));
       return;
     }
-    this.population.step(dt, this.progress.demonLordDefeated);
-    this.visitors.step(dt, this.x, this.y, this.aim, s.charging, this.companionSim.loafing);
+    if (!this.halted) {
+      this.population.step(dt, this.progress.demonLordDefeated);
+      this.visitors.step(dt, this.x, this.y, this.aim, s.charging, this.companionSim.loafing);
+    }
     this.besiege(dt);
     this.drawTurrets(dt);
     this.worldSaveTimer += dt;

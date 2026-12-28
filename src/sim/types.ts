@@ -189,7 +189,7 @@ export interface FoeDef {
 }
 export interface ZonesData { zones: ZoneDef[]; gatekeepers: number[]; /** 마왕성을 덮은 결계의 앞면: 정북으로 이만큼 */ barrierAt: number; demonLordAt: number; /** 인간 성: 정남으로 이만큼 */ humanCastleAt: number; }
 /** height: 키(m). 기술은 그 높이가 0..height(+기술 세로 반폭) 안일 때만 닿는다. 길을 막는 것(blocksRoad: 결계 고리·마왕령 결계)은 높이와 상관없이 막는다. */
-export interface MonsterDef { name: string; hpMult: number; /** 처치 골드(정수, 거리와 무관) */ gold: number; radius: number; height: number; demonic: boolean; blocksRoad: boolean; }
+export interface MonsterDef { name: string; hpMult: number; /** 울타리와 집을 때리는 힘(1초에, 기본 1) */ attack?: number; /** 처치 골드(정수, 거리와 무관) */ gold: number; radius: number; height: number; demonic: boolean; blocksRoad: boolean; }
 export interface ClassesData {
   common: { chargeTime: number; sway: number; flightSpeed: number; goldMult: number };
   sword: { power: number; halfWidth: number; keep: number };

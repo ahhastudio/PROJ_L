@@ -380,6 +380,7 @@ body:has(.touch-ui.on) .hud-interact-key { display: none; }
   padding: 5px 12px; border-radius: 8px; background: rgba(34, 23, 61, .85); color: #fff6e0; font-weight: 800; font-size: 14px; white-space: nowrap;
 }
 .yard-place.on { display: block; }
+.yard-pause { left: 50%; top: 12%; font-size: 16px; }
 .yard-facing {
   position: absolute; z-index: 5; pointer-events: none; width: 68px; height: 16px; margin-top: -8px;
   transform-origin: left center; background: #ffda61; filter: drop-shadow(0 2px 1px #392251);

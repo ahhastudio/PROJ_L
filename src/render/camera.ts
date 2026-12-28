@@ -315,6 +315,8 @@ export class CameraRig {
   viewYaw = 0;
   private loose = 0;
   /** 위에서 보는 중: 카메라는 돌지 않고, 화면의 커서가 겨눌 곳을 가리킨다 */
+  /** 탑뷰를 골라 둔 상태(합동기로 잠깐 내려와도 그대로다) */
+  get above(): boolean { return this.viewWant >= VIEW_FREE; }
   get free(): boolean { return this.viewWant >= VIEW_FREE && !this.lowered; }
   /** 휠 한 칸. 기본 백뷰를 지나칠 때는 거기서 한 번 멈춘다. */
   wheel(by: number): void { this.setView(this.viewWant * (this.viewWant + by) < -1e-9 ? 0 : this.viewWant + by); }

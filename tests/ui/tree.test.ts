@@ -240,10 +240,10 @@ describe('classifyNode', () => {
   it('골드가 모자라면 too-expensive, 부족분을 알려 준다', () => {
     const p = newProgress();
     const s = classifyNode(node('sword_root'), p, data);
-    expect(s).toMatchObject({ kind: 'too-expensive', level: 0, cost: 120, shortfall: 120, bought: false });
+    expect(s).toMatchObject({ kind: 'too-expensive', level: 0, cost: 36, shortfall: 36, bought: false });
   });
   it('골드가 충분하면 affordable', () => {
-    const p = newProgress(); p.gold = 120;
+    const p = newProgress(); p.gold = 36;
     expect(classifyNode(node('sword_root'), p, data)).toMatchObject({ kind: 'affordable', shortfall: 0 });
   });
   it('선행이 없으면 부자여도 locked, 이유에 선행 노드가 들어간다', () => {
@@ -367,7 +367,7 @@ describe('TreeModel', () => {
     model.select('sword_root');
     expect(model.buySelected()).toBe(true);
     expect(progress.levels['sword_root']).toBe(1);
-    expect(progress.gold).toBe(80);
+    expect(progress.gold).toBe(164);
     expect(onBuy).toHaveBeenCalledExactlyOnceWith('sword_root');
   });
   it('못 사면 Progress도 콜백도 그대로', () => {
@@ -408,13 +408,13 @@ describe('TreeModel', () => {
   it('detail: 골드 부족 이유와 구매 가능 상태', () => {
     const { progress, model } = make();
     model.select('sword_root');
-    expect(model.detail()!.reason).toBe('120 more gold needed');
-    progress.gold = 120;
+    expect(model.detail()!.reason).toBe('36 more gold needed');
+    progress.gold = 36;
     const d = model.detail()!;
     expect(d.canBuy).toBe(true);
     expect(d.title).toBe('Lazy Swing');
     expect(d.level).toBe('0 / 10');
-    expect(d.cost).toBe('120');
+    expect(d.cost).toBe('36');
   });
   it('잠긴 선행 기술도 이름이 보인다', () => {
     const { model } = make();

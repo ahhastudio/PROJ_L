@@ -9,8 +9,15 @@ const data = GAME_DATA;
 const rad = (deg: number): number => (deg * Math.PI) / 180;
 
 describe('fixed integer gold', () => {
+  it('멀리 사는 마물일수록 집을 세게 때린다', () => {
+    const power = ['goblin', 'wolf', 'spider', 'orc', 'skeleton', 'demon', 'golem'].map((t) => data.monsters[t].attack ?? 1);
+    expect(power).toEqual([...power].sort((a, b) => a - b));
+    expect(power[0]).toBe(1);
+    expect(power[3]).toBeGreaterThanOrEqual(50);
+  });
+
   it('monsterGold is a flat integer per field type', () => {
-    const want: Record<string, number> = { goblin: 1, wolf: 1, spider: 2, orc: 4, skeleton: 9, golem: 31, demon: 62 };
+    const want: Record<string, number> = { goblin: 1, wolf: 1, spider: 2, orc: 3, skeleton: 4, golem: 6, demon: 9 };
     for (const [type, gold] of Object.entries(want)) expect(monsterGold(type, data)).toBe(gold);
     for (const type of Object.keys(data.monsters)) expect(Number.isInteger(monsterGold(type, data))).toBe(true);
   });

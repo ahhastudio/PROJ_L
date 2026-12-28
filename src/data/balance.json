@@ -10,7 +10,7 @@
   "baseGold": 0.65,
   "hpGrowthPerMeter": 0.0009,
   "goldExponent": 0.45,
-  "nodePricing": { "threshold": 1000, "exponent": 0.9, "maxSurcharge": 100000000, "bands": [[100, 3], [300, 5], [1000, 8], [4000, 9], [10000, 8], [40000, 5], [120000, 4], [300000, 3.5], [2000000, 2.6]] },
+  "nodePricing": { "threshold": 1000000000000, "exponent": 0, "maxSurcharge": 0, "bands": [] },
   "bestBonusPerMeter": 0.165,
   "cleanupSeconds": 60, "soloCleanup": 20, "soloSweep": 0.35,
   "cellSize": 100,

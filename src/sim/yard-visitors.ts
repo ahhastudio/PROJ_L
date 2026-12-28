@@ -697,7 +697,7 @@ export class YardVisitors {
       }
       if (g.pose !== 'bash') continue;
       this.biters.push(g.monster);
-      const force = g.slow * (this.tune.wave.damage[g.monster.waveZone ?? ''] ?? 1);
+      const force = (this.data.monsters[g.monster.type].attack ?? 1) * g.slow * (this.tune.wave.damage[g.monster.waveZone ?? ''] ?? 1);
       if (g.range < fence - 1) this.gnaw += force;
       else if (rails.hit(at, force * dt)) this.broken.push(at);
     }

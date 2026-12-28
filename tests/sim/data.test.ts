@@ -188,7 +188,7 @@ describe('nodes.json 구조', () => {
     expect(n.name).toBe('Thick Arrow');
     expect(n.desc).toBe('A thicker arrow. Hits 0.4 m wider on each side.');
     expect(n.effects).toEqual([{ stat: 'archer.halfWidth', op: 'add', value: 0.4 }]);
-    expect([n.maxLevel, n.baseCost, n.costGrowth, n.pos]).toEqual([10, 300, 2.4, [5, -1]]);
+    expect([n.maxLevel, n.baseCost, n.costGrowth, n.pos]).toEqual([10, 1200, 1.8, [5, -1]]);
   });
 
   it('모든 effect의 stat이 허용 목록에 있다', () => {

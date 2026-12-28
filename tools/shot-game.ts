@@ -2668,7 +2668,52 @@ async function gameClick(ctx: ScenarioCtx): Promise<void> {
   check(ctx, r.half === 1, `덜 모은 공격도 나간다 (${r.half})`);
 }
 
+/** 탑뷰로 올라서면 멈추고, 쏘거나 걸으면 흐르고, 포탑을 들고 있으면 멈춘다. */
+async function gameHalt(ctx: ScenarioCtx): Promise<void> {
+  const { page } = ctx;
+  await page.evaluate(() => window.__game!.debugAutoFire(false));
+  await page.evaluate('globalThis.__name = (f) => f');
+  await page.evaluate('window.__shotFreeze = true');
+  await page.waitForTimeout(300);
+  const r = await page.evaluate(() => {
+    const g = window.__game as any, dt = 1 / 30;
+    const idle = { moveX: 0, moveY: 0, turn: 0, pitch: 0, charging: false, firePressed: false, fireReleased: false, fireCancelled: false,
+      openTree: false, slots: [], usingTouch: false, shooting: false, shootPressed: false, run: false, wheel: 0 };
+    let now: object = idle;
+    g.input.poll = () => now;
+    const step = (s: object, n = 1) => { for (let i = 0; i < n; i++) { now = { ...idle, ...s }; g.updateGame(dt); } };
+    const spots = () => g.visitors.guests.filter((v: any) => v.monster.alive).reduce((a: number, v: any) => a + Math.abs(v.monster.wx) + Math.abs(v.monster.wy), 0);
+    const moved = (n: number) => { const was = spots(); step({}, n); return Math.abs(spots() - was); };
+    step({}, 60);
+    const back = moved(20);
+    for (let i = 0; i < 30 && !g.rig.free; i++) step({ wheel: 1 });
+    step({}, 2);
+    const y = g.stage.camera.position.y, still = moved(20), top = g.halted, rose = g.stage.camera.position.y - y;
+    const text = document.querySelector('.yard-pause.on')?.textContent ?? '';
+    step({ moveX: 1 }, 5);
+    const walked = !g.halted, flows = moved(20);
+    g.place.drag = 'pillow:0'; step({ shooting: true }); step({ shooting: true });
+    const held = g.halted;
+    g.place.drop(); step({}, 2);
+    const freed = !g.halted;
+    for (let i = 0; i < 30 && g.rig.free; i++) step({ wheel: -1 });
+    step({}, 2);
+    const down = !g.halted;
+    for (let i = 0; i < 30 && !g.rig.free; i++) step({ wheel: 1 });
+    step({}, 2);
+    return { back, still, top, rose, text, walked, flows, held, freed, down, again: g.halted };
+  });
+  check(ctx, r.back > 1, `뒤에서 볼 때는 흐른다 (${r.back.toFixed(2)})`);
+  check(ctx, r.top && r.still < .001, `탑뷰에서는 마물이 서 있다 (${r.still.toFixed(4)})`);
+  check(ctx, r.rose > 1, `멈춘 채로도 카메라는 올라간다 (${r.rose.toFixed(1)})`);
+  check(ctx, r.text.length > 0, `안내가 보인다 (${r.text})`);
+  check(ctx, r.walked && r.flows > .5, `걸으면 다시 흐른다 (${r.flows.toFixed(2)})`);
+  check(ctx, r.held && r.freed, '들고 있는 동안만 다시 멈춘다');
+  check(ctx, r.down && r.again, '내려오면 흐르고, 다시 올라서면 멈춘다');
+}
+
 export const GAME_SCENARIOS: Record<string, Scenario> = {
+  'game-halt': guard(gameHalt),
   'game-click': guard(gameClick),
   'game-first-road': guard(gameFirstRoad),
   'game-rest': guard(gameRest),
