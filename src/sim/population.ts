@@ -1,7 +1,7 @@
 // 영구 개체 번호 = 무리 번호 × 40 + 무리 안 순번. 멀리서는 무리 중심과 생존 수만 다룬다.
 // 저장 형식 v1. 배치 난수·번호는 저장의 일부이므로 바꿀 때는 이관이 필요하다.
 import { GAME_DATA } from './data';
-import type { GameData, Monster } from './types';
+import type { GameData, Monster, ZoneDef } from './types';
 
 export const WORLD_TOTAL = 10_000_000;
 export const PACK = 40;
@@ -48,6 +48,10 @@ export interface PopulationSave {
   yard: [number, number][];
   /** 길에서 순서를 기다리는 [마당 자리 번호, 방위, 목표 거리]. */
   columns?: [number, number, number][];
+  /** 개척한 길별 최장 거리와 다음 무리까지의 시간. 이전 저장은 안개에서 복구한다. */
+  roads?: import('./yard-siege').Road[];
+  /** 집 앞에 들어온 뒤에도 출신 구역을 기억할 마당 자리. */
+  waveSlots?: number[];
   /** 마당 무리별 [차선, 도착 순번]. 없으면 예전(두 마리씩) 저장이다. */
   troops?: [number, number][];
 }
@@ -201,9 +205,8 @@ export class Population {
       const pack = packOf(id), side = sideOf(pack);
       return this.mix && waveOf(pack) >= this.mixFrom[side] && id % PACK >= MIX_FROM ? PORTAL_MIX[side] : 'goblin';
     }
-    const birth = this.range[packOf(id)];
     const zones = this.data.zones.zones;
-    const types = (zones.find(z => z.to > birth) ?? zones[zones.length - 1]).types;
+    const types = (this.birthZone(id) ?? zones[zones.length - 1]).types;
     return types[id % types.length];
   }
 
@@ -388,6 +391,52 @@ export class Population {
     return ids;
   }
 
+  /** 개척한 길 끝 주변의 실제 무리를 한꺼번에 부른다. 포탈 증원과 다음 구역 주민은 섞지 않는다. */
+  recruitWave(bearing: number, reach: number, zone: ZoneDef, want: number): number[] {
+    const side = sideAt(bearing), x = Math.sin(bearing), y = Math.cos(bearing);
+    const candidates: { pack: number; distance: number }[] = [];
+    // 원주민의 번호는 출생 거리순이다. 구역의 첫 무리부터 같은 방면만 훑는다.
+    let lo = 0, hi = PACKS;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.range[mid] < zone.from) lo = mid + 1;
+      else hi = mid;
+    }
+    const half = Math.cos(.35);
+    let enough = Infinity;
+    for (let i = lo + (side - lo % 3 + 3) % 3; i < PACKS && this.range[i] < zone.to; i += 3) {
+      if (!this.counts[i] || this.u[i] * x + this.v[i] * y < half) continue;
+      const r = this.radial[i];
+      const distance = (r * this.u[i] - reach * x) ** 2 + (r * this.v[i] - reach * y) ** 2;
+      // 한 무리만으로도 수가 차면 그보다 먼 무리 수천 개를 모아 정렬할 필요가 없다.
+      if (distance >= enough) continue;
+      let available = 0;
+      for (let id = i * PACK; id < (i + 1) * PACK && available < want; id++) {
+        if (this.inField(id)) available++;
+      }
+      if (!available) continue;
+      if (available >= want) enough = distance;
+      candidates.push({ pack: i, distance });
+    }
+    candidates.sort((a, b) => a.distance - b.distance);
+    const ids: number[] = [];
+    for (const { pack } of candidates) {
+      for (let id = pack * PACK; id < (pack + 1) * PACK && ids.length < want; id++) {
+        if (!this.inField(id)) continue;
+        this.away.add(id);
+        ids.push(id);
+      }
+      if (ids.length >= want) break;
+    }
+    return ids;
+  }
+
+  birthZone(id: number): ZoneDef | undefined {
+    if (id >= WORLD_TOTAL) return undefined;
+    const birth = this.range[packOf(id)];
+    return this.data.zones.zones.find(z => birth >= z.from && birth < z.to);
+  }
+
   /** 데려가려다 마당에 설 자리가 없어 들판에 그대로 둔다. */
   putBack(id: number): void {
     this.away.delete(id);
@@ -403,7 +452,7 @@ export class Population {
     return false;
   }
 
-  /** 마당에 설 수 있는 개체: 들판 1.5km 안에 사는 고블린과 늑대, 증원은 섞인 종까지. 먼 숲의 오크는 오지 않는다. */
+  /** 평소 마당을 찾아오는 개체(길 끝의 행렬은 별도): 들판 1.5km 안에 사는 고블린과 늑대, 증원은 섞인 종까지. 먼 숲의 오크는 오지 않는다. */
   private yardKind(id: number): boolean {
     const kind = this.species(id);
     return id >= WORLD_TOTAL || kind === 'goblin' || kind === 'wolf';
@@ -541,6 +590,9 @@ export class Population {
     this.dirty.clear();
     const yard: [number, number][] = guests.map(m => [m.worldId ?? -1, Math.hypot(m.wx, m.wy)]);
     const out: PopulationSave = { version: 1, portals: { start: this.portalStart, waves: [...this.waves], mixFrom: [...this.mixFrom] }, time: this.seconds, pursuit: this.pursuit, finalMarch: this.finalMarch, pages: { ...this.pages }, yard };
+    const waveSlots: number[] = [];
+    guests.forEach((m, slot) => { if (m.alive && m.waveZone) waveSlots.push(slot); });
+    if (waveSlots.length) out.waveSlots = waveSlots;
     if (troops) out.troops = troops.map(t => [t[0], t[1]]);
     return out;
   }

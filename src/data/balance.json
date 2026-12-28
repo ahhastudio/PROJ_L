@@ -97,6 +97,7 @@
   "union": { "beasts": { "sword": "sword_final", "archer": "archer_final", "mage": "mage_final", "priest": "priest_noon" }, "cooldown": 60, "powerMult": [1.3, 1.6, 2], "halfWidth": [3, 3.5, 4], "cost": 0.5, "blastRadius": [15, 20, 25], "blastPower": 0.5 },
   "visitors": { "first": 180, "openingFrom": 20, "reach": 2600, "near": 42, "crowd": 360, "press": 0.4, "gap": [0.015, 0.08], "run": [14, 20], "walk": [5, 7], "delay": 0.8, "tower": 0.22, "riders": 0.4, "clumsy": 0.3,
     "mix": { "goblin": 0.38, "wolf": 0.34, "spider": 0.28 },
+    "wave": { "every": 2, "size": 40, "armor": { "forest": 1.25, "waste": 1.6, "castle": 2 }, "damage": { "forest": 1.15, "waste": 1.3, "castle": 1.5 } },
     "home": { "every": 0.55, "most": [30, 32, 34, 36], "others": [0.3, 0.4, 0.5, 0.6], "limit": [350, 600, 850, 1100], "column": [480, 540, 600, 660], "watch": 400, "rail": 45, "rebuild": 5, "hold": 1000, "mend": 3, "grace": 15, "dwarves": 5, "tidy": 1.5, "turret": 1 } },
   "buffBox": { "first": 90, "every": 180, "flight": 12, "from": 115, "height": 34, "land": [30, 40], "spreadDeg": 35, "time": 60, "ground": { "power": 1.5, "range": 1.2, "speed": 1.2 }, "sky": { "power": 3, "range": 1.5, "speed": 1.5 } },
   "ending": { "collapseSeconds": 4, "panelDelay": 2.5, "shake": 0.35, "focusBack": 420, "eye": [110, 28, 0], "lookHeight": 40 }

@@ -1,14 +1,14 @@
 // 마당의 집 지키기: 집 앞에 모인 손님 몇이 틈틈이 집을 때리러 온다. 습격과 같은 규칙(house.hp·fence·spikes)을 쓴다.
 // 울타리 칸(yard-rails.ts)부터 부수고, 무너진 칸으로 들어와 집을 때린다. 집이 무너지면 치워야 하고, 그동안 마물도 쉰다.
 // 마물은 내가 모아 쏴서 안개를 걷은 길로만 온다.
-import { peacefulAt } from './field';
-import { FOG_BINS, FOG_RING, type Fog } from './fog';
+import { peacefulAt, zoneAt } from './field';
+import { FOG_BINS, FOG_RING, FRONT_SEEN, type Fog } from './fog';
 import { killMonster } from './projectiles';
 import { bearingOff, YardRails } from './yard-rails';
 import type { YardVisitors } from './yard-visitors';
 import type { GameData, PartyStats, SimEvent } from './types';
 
-export interface Road { bearing: number; reach: number }
+export interface Road { bearing: number; reach: number; waveIn?: number }
 /** 이만큼 안쪽의 방위는 같은 길로 친다(라디안) */
 const SAME_ROAD = .4;
 const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -25,7 +25,7 @@ export class YardSiege {
   /** 집이 흔들리는 정도 0..1(화면이 읽는다) */
   shudder = 0;
   /** 뚫어 놓은 길. 맨 뒤가 마지막에 공격한 길이다. 켜자마자는 앞길 쪽 */
-  readonly roads: Road[] = [{ bearing: 0, reach: 300 }];
+  readonly roads: Road[] = [{ bearing: 0, reach: FRONT_SEEN }];
   /** 새 길이 생긴 지 지난 시간(초) */
   roadAge = 9;
   onRail?: (rail: number) => void;
@@ -52,7 +52,7 @@ export class YardSiege {
     yard.limit = t.limit[band];
     yard.others = t.others[band];
     yard.columnSize = t.column[band];
-    this.share(yard);
+    yard.roads = this.roads;
     if (f.cleaning) { this.bitten = this.wait = 0; this.house = 1; yard.callOff(); return false; }
     this.wait += dt;
     if (f.held || f.dragon || this.wait < t.grace) return false;
@@ -81,23 +81,48 @@ export class YardSiege {
   }
 
   /** 모아 쏜 공격이 끝났다. 안개가 걷힌 그 줄기가 길이 되어 마물이 몰려온다. */
-  provoke(at: { ox: number; oy: number; bearing: number }, reach: number): void {
+  provoke(at: { ox: number; oy: number; bearing: number }, reach: number, blocked = false): void {
     const x = at.ox + Math.sin(at.bearing) * reach, y = at.oy + Math.cos(at.bearing) * reach, b = Math.atan2(x, y);
     if (reach < 15 || peacefulAt(b, this.data)) return;
-    const road = this.roadNear(b, Math.hypot(x, y));
-    const same = this.roads.findIndex((r) => Math.abs(bearingOff(r.bearing, road.bearing)) < SAME_ROAD);
+    // 안개 칸은 100m 단위라 경계 너머까지 밝아진다. 실제 발사 끝점을 기록한다.
+    // 문지기에게 막혔으면 경계 바로 안쪽이다. 쓰러뜨린 경우에만 다음 지역을 연다.
+    const far = Math.hypot(x, y);
+    const gate = this.data.zones.gatekeepers.find(r => Math.abs(r - far) < .001);
+    const road: Road = { bearing: b, reach: gate === undefined ? Math.min(this.data.balance.roadLength, far) : gate - (blocked ? .01 : 0) };
+    let same = -1, closest = SAME_ROAD;
+    for (const [i, r] of this.roads.entries()) {
+      const off = Math.abs(bearingOff(r.bearing, b));
+      if (off < closest) { same = i; closest = off; }
+    }
     if (same < 0) { this.roads.push(road); this.roadAge = 0; return; }
     // 조금씩 흔들리는 조준에 길이 끌려다니지 않는다. 더 깊이 뚫린 길이 생겼을 때만 옮긴다
     const [was] = this.roads.splice(same, 1);
-    this.roads.push(road.reach > was.reach || Math.abs(bearingOff(was.bearing, road.bearing)) > SAME_ROAD / 2 ? road : was);
+    if (road.reach <= was.reach) { this.roads.push(was); return; }
+    // 이웃한 두 길 사이로 쐈을 때는 두 길이 겹치거나 저장 복구 때 합쳐지지 않도록 한다.
+    if (this.roads.some(r => Math.abs(bearingOff(r.bearing, b)) < SAME_ROAD)) road.bearing = was.bearing;
+    if (zoneAt(road.reach, this.data) === zoneAt(was.reach, this.data)) road.waveIn = was.waveIn;
+    this.roads.push(road);
   }
 
   /** 켜자마자: 밝혀 놓은 길 모두. 깊은 길부터 고르고 붙어 있는 것은 하나로 친다. 가장 깊은 길(비슷하면 앞길 쪽)이 맨 뒤에 온다. */
-  firstRoads(): void {
-    const most = this.data.balance.visitors.reach, all: (Road & { score: number })[] = [];
+  firstRoads(saved?: readonly Road[]): void {
+    this.roads.splice(0, Infinity, { bearing: 0, reach: FRONT_SEEN });
+    if (Array.isArray(saved)) {
+      const roads: Road[] = [];
+      for (const r of saved) {
+        if (!r || !Number.isFinite(r.bearing) || !Number.isFinite(r.reach) || r.reach <= 0) continue;
+        const bearing = wrapPi(r.bearing);
+        if (peacefulAt(bearing, this.data) || roads.some(o => Math.abs(bearingOff(o.bearing, bearing)) < SAME_ROAD)) continue;
+        roads.push({ bearing, reach: Math.min(r.reach, this.data.balance.roadLength),
+          waveIn: Number.isFinite(r.waveIn) ? Math.max(0, Math.min(r.waveIn, this.data.balance.visitors.wave.every)) : 0 });
+      }
+      if (roads.length) { this.roads.splice(0, Infinity, ...roads); return; }
+    }
+    // 개척 기록이 없는 옛 저장만 안개로 복구한다.
+    const all: (Road & { score: number })[] = [];
     for (let k = 0; k < FOG_BINS; k++) {
       const bearing = wrapPi(k * Math.PI / 180), reach = this.cleared(bearing);
-      if (reach >= 2 * FOG_RING && !peacefulAt(bearing, this.data)) all.push({ bearing, reach, score: Math.min(reach, most) - 20 * Math.abs(bearing) });
+      if (reach >= 2 * FOG_RING && !peacefulAt(bearing, this.data)) all.push({ bearing, reach, score: reach - 20 * Math.abs(bearing) });
     }
     all.sort((a, b) => b.score - a.score);
     const roads: Road[] = [];
@@ -111,21 +136,5 @@ export class YardSiege {
     let ring = 0;
     while (ring < fog.rings && fog.cell(ring, bin)) ring++;
     return ring * FOG_RING;
-  }
-
-  /** 그 방위 둘레(±12°)에서 밝혀 놓은 가장 깊은 길. 비슷하면 가까운 쪽. */
-  private roadNear(bearing: number, far: number): Road {
-    const most = this.data.balance.visitors.reach;
-    let road: Road = { bearing, reach: Math.max(far, this.cleared(bearing)) }, best = -Infinity;
-    for (let k = -12; k <= 12; k++) {
-      const at = bearing + k * Math.PI / 180, reach = this.cleared(at), score = Math.min(reach, most) - 8 * Math.abs(k);
-      if (score > best && !peacefulAt(at, this.data)) { best = score; road = { bearing: wrapPi(at), reach }; }
-    }
-    return road;
-  }
-
-  private share(yard: YardVisitors): void {
-    yard.fronts = this.roads.map((r) => r.bearing);
-    yard.depths = this.roads.map((r) => r.reach);
   }
 }

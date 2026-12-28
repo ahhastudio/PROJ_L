@@ -1,5 +1,6 @@
 import { pickSeat, SEATS, toSeat } from './house-ring';
-import { peacefulAt, toLocal } from './field';
+import type { Road } from './yard-siege';
+import { peacefulAt, toLocal, zoneAt } from './field';
 import type { Population, PopulationSave, WorldPoint } from './population';
 import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
@@ -101,8 +102,7 @@ export class YardVisitors {
   private readonly point: WorldPoint = { id: 0, wx: 0, wy: 0 };
   private readonly tune: VisitorTuning;
   /** 쳐들어오는 방면들과 그쪽에서 공격이 닿은 거리(m). 맨 뒤가 마지막에 공격한 길이다 */
-  fronts: number[] = [];
-  depths: number[] = [];
+  roads: readonly Road[] = [];
   /** 마지막에 공격한 길 말고 다른 길들이 나눠 갖는 몫 0..1 */
   others = 0;
   /** 한꺼번에 모이는 손님의 한도 */
@@ -163,15 +163,15 @@ export class YardVisitors {
 
   get count(): number { return this.guests.reduce((n, g) => n + (g.monster.alive ? 1 : 0), 0); }
 
-  private inFront(angle: number): boolean { return this.fronts.some((f) => Math.abs(bearingOff(angle, f)) < FRONT_HALF); }
-  private onMain(angle: number): boolean { return !this.fronts.length || Math.abs(bearingOff(angle, this.fronts[this.fronts.length - 1])) < FRONT_HALF; }
+  private inFront(angle: number): boolean { return this.roads.some((f) => Math.abs(bearingOff(angle, f.bearing)) < FRONT_HALF); }
+  private onMain(angle: number): boolean { return !this.roads.length || Math.abs(bearingOff(angle, this.roads[this.roads.length - 1].bearing)) < FRONT_HALF; }
 
   private bearing(): number {
-    const f = this.fronts;
+    const f = this.roads;
     if (f.length && !this.watching) {
       for (let k = 0; k < 8; k++) {
         const road = f.length > 1 && this.rng.next() < this.others ? f[this.rng.int(0, f.length - 2)] : f[f.length - 1];
-        const to = wrap(road + this.rng.range(-FRONT_HALF, FRONT_HALF));
+        const to = wrap(road.bearing + this.rng.range(-FRONT_HALF, FRONT_HALF));
         if (!peacefulAt(to, this.data)) return to;
       }
     }
@@ -191,7 +191,7 @@ export class YardVisitors {
   private fits(angle: number, r: number, self?: Guest, gap = SPACING): boolean {
     if (peacefulAt(wrap(angle), this.data)) return false;
     // 쳐들어오지 않는 쪽의 구경꾼은 울타리에서 떨어져 논다
-    if (this.fronts.length && r < this.inner + ALOOF && !this.inFront(angle)) return false;
+    if (this.roads.length && r < this.inner + ALOOF && !this.inFront(angle)) return false;
     const x = r * Math.sin(angle), y = r * Math.cos(angle);
     for (const o of this.obstacles) if ((x - o.wx) ** 2 + (y - o.wy) ** 2 < (o.radius + .7) ** 2) return false;
     for (const g of this.guests) {
@@ -229,14 +229,14 @@ export class YardVisitors {
   /** 집 앞(near m 안)이 비어 있는 정도 0(꽉 참)..1(텅 빔). 걸어오는 중인 손님도 자리로 친다. */
   private get emptiness(): number {
     let near = 0;
-    for (const g of this.guests) if (g.monster.alive && g.home <= this.tune.near && (!this.fronts.length || this.inFront(g.angle))) near++;
+    for (const g of this.guests) if (g.monster.alive && g.home <= this.tune.near && (!this.roads.length || this.inFront(g.angle))) near++;
     return 1 - Math.min(1, near / this.tune.crowd);
   }
 
   /** 쳐들어오는 쪽에 모인 수 */
   private get gathered(): number {
     let n = 0;
-    for (const g of this.guests) if (g.monster.alive && !g.queued && (!this.fronts.length || this.inFront(g.angle))) n++;
+    for (const g of this.guests) if (g.monster.alive && !g.queued && (!this.roads.length || this.inFront(g.angle))) n++;
     return n;
   }
 
@@ -247,17 +247,19 @@ export class YardVisitors {
     return mix.find(([, share]) => (left -= share) <= 0)?.[0];
   }
 
-  /** 그 방면에서 공격이 닿은 곳 둘레의 마물을 부른다. 거기가 비었으면 조금 더 멀리서 온다. */
-  private called(angle: number, want: number, kind?: string, from = 0): number[] {
+  /** 평시 손님과 구경꾼만 가까운 들판에서 부른다. 길 위의 행렬은 따로 모은다. */
+  private called(angle: number, want: number, kind?: string): number[] {
     const most = this.tune.reach;
     let near = most, wide = Math.PI;
-    this.fronts.forEach((f, i) => {
-      if (Math.abs(bearingOff(angle, f)) <= FRONT_HALF + .05) { near = Math.max(250, Math.min(most, this.depths[i] ?? most)); wide = .35; }
-    });
+    const road = this.roads[this.roadOf(angle)];
+    if (road && Math.abs(bearingOff(angle, road.bearing)) <= FRONT_HALF + .05) {
+      near = Math.max(250, Math.min(most, road.reach));
+      wide = .35;
+    }
     for (const reach of [near, Math.min(most, near * 1.5 + 150), most]) {
-      const some = kind ? this.population!.recruit(angle, want, reach, kind, wide, from) : [];
+      const some = kind ? this.population!.recruit(angle, want, reach, kind, wide) : [];
       if (some.length) return some;
-      const any = this.population!.recruit(angle, want, reach, undefined, wide, from);
+      const any = this.population!.recruit(angle, want, reach, undefined, wide);
       if (any.length) return any;
     }
     return [];
@@ -265,7 +267,7 @@ export class YardVisitors {
 
   /** 건드리지 않은 쪽도 집 앞 들판까지는 온다. 거기서 놀 뿐 울타리에는 덤비지 않는다. */
   private watchers(dt: number): void {
-    if (!this.fronts.length) return;
+    if (!this.roads.length) return;
     const line = this.inner + ALOOF;
     for (const g of this.guests) {
       if (!g.monster.alive || g.raider || g.home >= line || g.range < line || this.inFront(g.angle)) continue;
@@ -292,7 +294,7 @@ export class YardVisitors {
   /** 그 방위에서 가장 가까운 길 번호 */
   private roadOf(angle: number): number {
     let best = -1, least = Infinity;
-    this.fronts.forEach((f, i) => { const off = Math.abs(bearingOff(angle, f)); if (off < least) { least = off; best = i; } });
+    this.roads.forEach((f, i) => { const off = Math.abs(bearingOff(angle, f.bearing)); if (off < least) { least = off; best = i; } });
     return best;
   }
 
@@ -304,12 +306,15 @@ export class YardVisitors {
 
   /** 이미 찬 길에 발목을 잡히지 않도록, 목표에 비해 가장 빈 길에 한 무리씩 보낸다. */
   private reinforce(): number {
-    const counts = this.fronts.map(() => 0);
+    const counts = this.roads.map(() => 0);
     const tails: (Guest | undefined)[] = [];
+    const zones = this.roads.map(r => zoneAt(r.reach, this.data));
+    const outdated = this.roads.map((): Guest[] => []);
     let total = 0;
     for (const g of this.guests) if (g.monster.alive && g.queued && !g.leaving) {
       const i = this.roadOf(g.angle);
       counts[i]++;
+      if (!g.alert && g.monster.waveZone !== zones[i].id && g.home > this.tune.near) outdated[i].push(g);
       if (!tails[i] || g.range > tails[i]!.range) tails[i] = g;
       total++;
     }
@@ -318,7 +323,13 @@ export class YardVisitors {
     for (let i = counts.length - 1; i >= 0; i--) {
       const want = i === counts.length - 1 ? this.columnSize : Math.round(this.columnSize * .7);
       if (counts[i] > want * high) { fullest = i; high = counts[i] / want; }
-      if (counts[i] < want * fill) {
+      // 길이 다음 구역까지 뚫렸다면, 이전 구역 후미가 조금씩 들판에 돌아가 다음 무리의 자리를 낸다.
+      if (outdated[i].length && counts[i] >= want - this.tune.wave.size) {
+        outdated[i].sort((a, b) => b.range - a.range);
+        for (const g of outdated[i].slice(0, 4)) this.retire(g);
+        continue;
+      }
+      if ((this.roads[i].waveIn ?? 0) <= 0 && counts[i] < want * fill) {
         road = i;
         need = want - counts[i];
         fill = counts[i] / want;
@@ -328,15 +339,14 @@ export class YardVisitors {
     if (room <= 0) {
       // 여러 길이 이미 가득 찼어도 새 길이 굶지 않도록 가장 긴 행렬의 맨 뒤부터 들판으로 돌려보낸다.
       const tail = tails[fullest];
-      if (tail && high > fill + .08 && !tail.alert) {
-        tail.leaving = true;
-        tail.home = LEAVE_AT + 20;
-        tail.delay = 0;
-      }
+      if (tail && high > fill + .08 && !tail.alert) this.retire(tail);
       return 0;
     }
-    const bearing = this.fronts[road], n = Math.min(3, need, room);
-    const ids: (number | undefined)[] = this.population ? this.called(bearing, n, this.kind(), 55) : new Array(n).fill(undefined);
+    const route = this.roads[road], bearing = route.bearing, zone = zones[road];
+    const n = Math.min(this.tune.wave.size, need, room);
+    route.waveIn = this.tune.wave.every;
+    const ids: (number | undefined)[] = this.population
+      ? this.population.recruitWave(bearing, route.reach, zone, n) : new Array(n).fill(undefined);
     let added = 0;
     for (const id of ids) {
       const p = id === undefined ? undefined : this.population!.position(id, this.point);
@@ -356,22 +366,38 @@ export class YardVisitors {
       }
       const slot = this.freeSlot();
       this.add(slot, id, at, id === undefined ? at.r : undefined);
-      this.guests[slot].queued = true;
+      const g = this.guests[slot];
+      g.queued = true;
+      this.armWave(g.monster, zone.id);
       added++;
     }
     return added;
   }
 
+  private retire(g: Guest): void {
+    g.leaving = true;
+    g.home = LEAVE_AT + 20;
+    g.delay = 0;
+  }
+
+  /** 같은 구역의 무리는 마당에서도 같은 내구도다. 먼 들판의 지수 체력은 가져오지 않는다. */
+  private armWave(m: Monster, zone: string): void {
+    m.waveZone = zone;
+    m.maxHp *= this.tune.wave.armor[zone] ?? 1;
+    m.hp = m.maxHp;
+  }
+
   /** 앞이 비면 여러 줄에서 동시에 몇 걸음씩 전진한다. */
   private column(dt: number): void {
-    if (!this.fronts.length || !this.columnSize || this.truce) return;
+    if (!this.roads.length || !this.columnSize || this.truce) return;
+    for (const r of this.roads) r.waveIn = Math.max(0, (r.waveIn ?? 0) - dt);
     if ((this.nextColumn -= dt) <= 0) this.nextColumn = this.reinforce() ? .055 : .2;
     if ((this.nextStep -= dt) > 0 || !this.guests.length) return;
     this.nextStep = .08;
     for (let tries = 0; tries < 18; tries++) {
       const g = this.guests[this.rng.int(0, this.guests.length - 1)];
-      if (!g.monster.alive || !g.queued || g.leaving || g.mount || g.alert || g.pose !== 'wait') continue;
-      const road = this.fronts[this.roadOf(g.angle)], off = bearingOff(g.angle, road);
+      if (!g.monster.alive || !g.queued || g.leaving || g.mount || g.alert || g.pose !== 'wait' || g.delay > 0) continue;
+      const road = this.roads[this.roadOf(g.angle)].bearing, off = bearingOff(g.angle, road);
       const along = g.home * Math.cos(off) - this.rng.range(1.6, 4.5);
       if (along < COLUMN_FROM) continue;
       const half = columnHalf(along), x = g.home * Math.sin(off) + this.rng.range(-1.2, 1.2);
@@ -383,9 +409,9 @@ export class YardVisitors {
   /** 행렬에서 맨 앞쪽 하나가 집 앞 빈자리로 들어온다. */
   private admit(): number {
     let lead: Guest | null = null;
-    const last = this.fronts.length - 1, road = last > 0 && this.rng.next() < this.others ? this.rng.int(0, last - 1) : last;
+    const last = this.roads.length - 1, road = last > 0 && this.rng.next() < this.others ? this.rng.int(0, last - 1) : last;
     for (const g of this.guests) if (g.monster.alive && g.queued && !g.leaving && !g.alert && g.pose !== 'startle' && g.pose !== 'flee'
-      && this.roadOf(g.angle) === road && (!lead || g.range < lead.range)) lead = g;
+      && g.range <= COLUMN_TO && this.roadOf(g.angle) === road && (!lead || g.range < lead.range)) lead = g;
     const at = lead && this.spot({ angle: lead.angle, r: 0 }, true);
     if (!lead || !at || at.r > lead.range) return 0;
     lead.queued = false;
@@ -395,7 +421,7 @@ export class YardVisitors {
 
   /** 자리가 다 찼을 때만, 건드리지 않은 쪽의 손님이 하나둘 들판으로 돌아가 자리를 낸다. */
   private sendHome(dt: number): void {
-    if (!this.fronts.length) return;
+    if (!this.roads.length) return;
     if ((this.leaveIn -= dt) <= 0 && this.count >= MAX_GUESTS - 60) {
       this.leaveIn = .12;
       for (let k = 0; k < 12; k++) {
@@ -423,11 +449,11 @@ export class YardVisitors {
     if (g.range <= ROAD_END || g.range - g.home < 8 || g.leaving) return null;
     if (g.queued) {
       // 행렬의 제 줄을 따라 곧게 온다. 자리 앞에서는 그냥 들어선다
-      const road = this.fronts[this.roadOf(g.angle)], off = road === undefined ? 0 : bearingOff(g.angle, road);
+      const road = this.roads[this.roadOf(g.angle)], off = road ? bearingOff(g.angle, road.bearing) : 0;
       return (g.range - g.home) * Math.tan(off);
     }
-    for (const f of this.fronts) {
-      const off = bearingOff(g.angle, f);
+    for (const f of this.roads) {
+      const off = bearingOff(g.angle, f.bearing);
       if (Math.abs(off) < FRONT_HALF) return (g.range * Math.sin(off) - off / FRONT_HALF * ROAD_HALF) / Math.cos(off);
     }
     return null;
@@ -466,7 +492,7 @@ export class YardVisitors {
   enlist(most: number): boolean {
     let main = 0, side = 0;
     for (const g of this.guests) if (g.raider && g.monster.alive) { if (this.onMain(g.seat >= 0 ? g.from : g.angle)) main++; else side++; }
-    const share = this.fronts.length > 1 ? this.others : 0, room = share * most;
+    const share = this.roads.length > 1 ? this.others : 0, room = share * most;
     this.room = most - main - side;
     // 길을 새로 뚫으면 먼저 와 있던 마물이 자리를 다 차지했어도 새 길의 몫은 따로 온다
     if (main + side >= most) return main < most - room && this.send(true);
@@ -541,8 +567,9 @@ export class YardVisitors {
       }
       if (g.pose !== 'bash') continue;
       this.biters.push(g.monster);
-      if (g.range < fence - 1) this.gnaw += g.slow;
-      else if (rails.hit(at, g.slow * dt)) this.broken.push(at);
+      const force = g.slow * (this.tune.wave.damage[g.monster.waveZone ?? ''] ?? 1);
+      if (g.range < fence - 1) this.gnaw += force;
+      else if (rails.hit(at, force * dt)) this.broken.push(at);
     }
     return this.biters.length;
   }
@@ -617,6 +644,11 @@ export class YardVisitors {
   private recruit(arrived: boolean): number {
     const first = arrived ? this.openingSpot() : this.spot();
     if (!first) return 0;
+    if (!arrived && !this.watching && this.roads.length) {
+      const road = this.roads[this.roadOf(first.angle)];
+      // 숲부터는 근처 고블린이 행렬을 앞질러 집 앞 자리를 차지하지 않는다.
+      if (road.reach >= this.data.zones.gatekeepers[1]) return this.admit();
+    }
     const roll = this.rng.next(), kind = this.kind();
     const tower = !arrived && kind === 'goblin' && this.rng.next() < this.tune.tower, riders = !arrived && kind === 'wolf' && this.rng.next() < this.tune.riders;
     const want = tower ? this.rng.int(3, 4) : roll < .55 ? 1 : roll < .85 ? 2 : 3;
@@ -689,6 +721,7 @@ export class YardVisitors {
   }
 
   private restore(saved: PopulationSave): void {
+    const waveSlots = new Set(Array.isArray(saved.waveSlots) ? saved.waveSlots : []);
     const columns = new Map<number, Spot>();
     if (Array.isArray(saved.columns)) for (const row of saved.columns) {
       if (!Array.isArray(row)) continue;
@@ -701,7 +734,9 @@ export class YardVisitors {
       if (!Array.isArray(e) || e[0] < 0 || !Number.isFinite(e[1]) || (this.population && !this.population.alive(e[0]))) continue;
       const column = columns.get(slot), at = column ?? this.spot();
       if (!at) break;
-      this.add(slot, this.population ? e[0] : undefined, at, Math.max(at.r, Math.min(this.tune.reach, e[1])));
+      const zone = waveSlots.has(slot) ? this.population?.birthZone(e[0]) : undefined;
+      this.add(slot, this.population ? e[0] : undefined, at, Math.max(at.r, Math.min(zone ? this.data.balance.roadLength : this.tune.reach, e[1])));
+      if (zone) this.armWave(this.guests[slot].monster, zone.id);
       const g = this.guests[slot];
       g.queued = !!column;
       if (column) g.yaw = column.angle;
@@ -716,8 +751,7 @@ export class YardVisitors {
     const type = worldId !== undefined && this.population ? this.population.species(worldId) : 'goblin';
     const def = this.data.monsters[type] ?? this.data.monsters.goblin;
     Object.assign(m, { type, height: def.height, radius: def.radius, demonic: def.demonic });
-    // 체력은 마당 경계 78m 기준으로 모두 같다. 포탈(9,630m)의 체력을 들고 오지 않고,
-    // 어디서 걸어왔든, 저장을 다시 읽어도 값이 같다(20m와의 차이는 5% 남짓). 골드는 거리와 무관하게 종마다 고정이다.
+    // 마당 경계 체력을 기준으로 행렬에만 armWave에서 구역 보정을 한다. 골드는 종별 고정이다.
     const at = ARRIVAL_RANGE;
     m.hp = m.maxHp = monsterHp(type, at, this.data) * balance.field.hp;
     m.gold = monsterGold(type, this.data);
@@ -881,6 +915,7 @@ export class YardVisitors {
         // 멀수록 빨리 달려온다. 다 와서 걸음을 늦춘다
         g.speed = d > 12 ? Math.max(g.march, d / 6) : d > 2 ? g.stride : g.pace;
         // 먼 곳에서 합류한 뒤에는 한꺼번에 질주해 멈추지 않고 각자 보폭으로 행진한다.
+        if (g.queued && !g.leaving && g.range >= COLUMN_TO) g.speed = Math.max(g.march, d / 3);
         if (g.queued && !g.leaving && g.range < COLUMN_TO) {
           g.speed = Math.min(g.speed, g.stride * (.38 + .62 * clamp01((d - 12) / 35)));
         }

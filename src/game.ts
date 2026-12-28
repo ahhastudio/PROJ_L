@@ -693,7 +693,7 @@ export class Game {
     this.view.setVisitors(this.visitors.guests);
     this.magazines = new Magazines(b.input.rapid);
     this.siege = new YardSiege(this.data, () => this.fog);
-    this.siege.firstRoads();
+    this.siege.firstRoads(this.progress.population?.roads);
     this.siege.onRail = (i) => { this.world.dropRail(i); this.rig.shake(.12); this.audio.play('wood', .5, .7); };
     this.siege.onCue = (cue) => {
       if (cue === 'bite') this.audio.play('wood', .16, .8 + Math.random() * .5);
@@ -1475,6 +1475,7 @@ export class Game {
     this.worldSaveTimer = 0;
     this.progress.population = this.population.save(this.visitors.guests.map(g => g.monster), this.visitors.saveTroops());
     this.progress.population.columns = this.visitors.saveColumns();
+    this.progress.population.roads = this.siege.roads.map(r => ({ ...r }));
     saveProgress(this.kv, this.progress);
   }
 
@@ -2795,8 +2796,11 @@ export class Game {
     }
   }
 
-  private settleShot(result: ReturnType<RunSim['result']>, launch?: Launch) {
-    if (launch && this.opens(launch)) this.siege.provoke(launch, result.distance);
+  private settleShot(result: ReturnType<RunSim['result']>, run?: RunState) {
+    if (run && this.opens(run.launch)) {
+      const blocked = run.sim.monsters.some(m => m.type === 'gatekeeper' && m.alive && Math.abs(m.d - result.distance) < .001);
+      this.siege.provoke(run.launch, result.distance, blocked);
+    }
     const asleep = !this.progress.dragon, slept = !this.progress.wondersDone.includes('bones'), bonus = applyRunResult(this.progress, { ...result, gold: 0 }, this.data);
     if (result.campfire) this.world.wonders.camp.rest(true);
     if (slept && this.progress.wondersDone.includes('bones')) this.catGift = true;
@@ -3371,7 +3375,7 @@ export class Game {
     const reveal = !!result.sealBlocked && !this.progress.sealSeen && !defeatedBefore, siege = this.siegeDue(r), rebuff = !siege && this.rebuffDue(r);
     // 처치 골드는 터질 때마다 이미 받았다
     const previous = this.progress.bestDistance;
-    const bonus = this.settleShot(result, r.launch);
+    const bonus = this.settleShot(result, r);
     r.settled = true;
     this.rapidWait = .3;      // 돌아오려고 누른 것이 곧바로 한 발이 되지 않게
     this.rapidNext = false;
@@ -3636,7 +3640,7 @@ export class Game {
     // 들판 씨앗은 그대로다: 날고 있던 공격 하나가 끝나며 판 수가 하나 오른다
     this.stowed = this.stowed.filter((y) => y !== x);
     const result = x.run.sim.result();
-    const bonus = this.settleShot(result, x.run.launch);
+    const bonus = this.settleShot(result, x.run);
     this.yardTally.add(0, bonus.bestBonus + bonus.regionBonus);
     // 이어 쏜 한 발마다 저장하지 않는다: 마당에서 때마다 하는 저장이 맡는다
     if (x.run.launch.chargeRatio >= 1 || x.run.launch.auto || x.run.sim.union || bonus.regions.length) this.save();
@@ -4471,6 +4475,7 @@ export class Game {
     saveOptions(this.kv, this.options);
     void this.world.setHouseSkin('original');
     this.fog = loadFog('', this.data);
+    this.siege.firstRoads();
     this.trail = new TrailReveal();
     this.fresh.clear();
     this.pick.clear();

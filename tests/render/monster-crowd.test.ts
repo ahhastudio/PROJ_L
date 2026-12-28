@@ -323,3 +323,21 @@ it('개척한 방향에만 길을 덧그리고 방위와 거리가 같으면 지
   roads.update([]);
   expect(roads.mesh.visible).toBe(false);
 });
+
+it('악마의 뿔이 카메라를 덮으면 그 몸만 숨기고 멀어지면 다시 보인다', () => {
+  const stage = stageForTest(), view = new MonsterView(stage, GAME_DATA);
+  const m = { ...monster(0, 6), type: 'demon', radius: .8, height: 2.6, waveZone: 'castle', visitor: true as const };
+  view.setVisitors([{ monster: m, pose: 'bash', phase: 0, yaw: 0, speed: 0, hop: 0, alertTime: 0,
+    pitch: 0, roll: 0, tumble: 0, squash: 0, run: null, runAt: 0, kick: 0 }]);
+  stage.camera.position.set(0, 2, 10);
+  view.update(0, 11.5, .02);
+  const body = stage.origin.children.find(o => o instanceof THREE.Group && o.visible)!;
+  expect(body).toBeDefined();
+  stage.camera.position.z = 6;
+  view.update(0, 11.5, .02);
+  expect(body.visible).toBe(false);
+  expect(m.alive).toBe(true);
+  stage.camera.position.y = 15;
+  view.update(0, 11.5, .02);
+  expect(body.visible).toBe(true);
+});

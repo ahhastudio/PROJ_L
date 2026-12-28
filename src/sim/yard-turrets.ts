@@ -123,7 +123,10 @@ export class YardTurrets {
     const P = pillowSpec(items, level('pillow'), d), C = clockSpec(items, level('clock'), d), F = fanSpec(items, level('fan'), d), W = sprinklerSpec(items, level('sprinkler'), d);
     const hurt = (m: Monster, share: number) => {
       if (!m.alive) return;
-      m.hp -= m.maxHp * share * this.data.balance.visitors.home.turret * (m.vulnerable ?? 1);
+      // 최대 체력 비례 피해가 길 끝 무리의 추가 내구도까지 상쇄하지 않도록 기본 체력을 쓴다.
+      const tune = this.data.balance.visitors;
+      const base = m.maxHp / (tune.wave.armor[m.waveZone ?? ''] ?? 1);
+      m.hp -= base * share * tune.home.turret * (m.vulnerable ?? 1);
       if (m.hp <= 0) killMonster(m, 'defense', s, out);
     };
     const burst = (item: ItemId, n: number, x: number, y: number, radius: number, share: number) => {

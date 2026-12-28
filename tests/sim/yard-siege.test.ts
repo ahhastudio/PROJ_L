@@ -161,3 +161,89 @@ it('앞길이 찬 뒤 연 길에도 울타리까지 행렬이 이어지고 불�
   expect(new Set(ids).size).toBe(guests.count);
   expect(world.remaining).toBe(loaded.remaining);
 }, 60000);
+
+describe('개척한 길 끝에서 오는 무리', () => {
+  it('짧게 다시 쏴도 깊이를 잃지 않고, 문지기에게 막힌 길은 다음 구역으로 넘어가지 않는다', () => {
+    const { siege } = yard();
+    const shot = { ox: 0, oy: 11, bearing: 0 };
+    siege.provoke(shot, 7489, true);
+    expect(siege.roads[0].reach).toBeLessThan(7500);
+    siege.provoke(shot, 7489);
+    expect(siege.roads[0].reach).toBe(7500);
+    siege.provoke({ ...shot, bearing: .29 }, 370);
+    expect(siege.roads).toHaveLength(1);
+    expect(siege.roads[0].reach).toBe(7500);
+    siege.provoke({ ...shot, bearing: Math.PI }, 9000);
+    expect(siege.roads).toHaveLength(1);
+  });
+
+  it('서로 다른 세 길의 끝 근처에서 실제 주민이 무리로 출발하고, 저장하면 행렬과 다음 차례를 유지한다', () => {
+    const { world, guests, siege, stats, fog } = yard();
+    const routes = [
+      { bearing: -1, reach: 2300, zone: 'forest', types: ['orc', 'spider'] },
+      { bearing: 1.2, reach: 5500, zone: 'waste', types: ['golem', 'skeleton'] },
+      { bearing: 0, reach: 8300, zone: 'castle', types: ['demon'] },
+    ];
+    for (const r of routes) siege.provoke({ ox: 0, oy: 0, bearing: r.bearing }, r.reach);
+    siege.step(.05, guests, stats, CALM);
+    const advance = (n: number) => {
+      for (let i = 0; i < n; i++) {
+        guests.step(.05, 0, 11.5, 0, false, false);
+        siege.step(.05, guests, stats, CALM);
+      }
+    };
+    const waves = () => guests.guests.filter(g => g.monster.alive && g.monster.waveZone);
+    const before = world.remaining;
+    advance(12);
+    for (const r of routes) {
+      const group = waves().filter(g => g.monster.waveZone === r.zone);
+      expect(group.length).toBe(data.balance.visitors.wave.size);
+      expect([...new Set(group.map(g => g.monster.type))].sort()).toEqual(r.types);
+      for (const g of group) {
+        const id = g.monster.worldId!, p = world.position(id);
+        expect(world.inField(id)).toBe(false);
+        expect(world.species(id)).toBe(g.monster.type);
+        expect(Math.hypot(p.wx - Math.sin(r.bearing) * r.reach, p.wy - Math.cos(r.bearing) * r.reach)).toBeLessThan(300);
+        expect(Math.cos(g.angle - r.bearing)).toBeGreaterThan(.96);
+      }
+    }
+    const first = waves().length;
+    advance(18);
+    expect(waves().length).toBe(first);
+    advance(25);
+    expect(waves().length).toBeGreaterThan(first);
+    expect(world.remaining).toBe(before);
+    expect(new Set(waves().map(g => g.monster.worldId)).size).toBe(waves().length);
+    const saved = world.save(guests.guests.map(g => g.monster), guests.saveTroops());
+    saved.columns = guests.saveColumns();
+    saved.roads = siege.roads.map(r => ({ ...r }));
+    const again = new YardSiege(data, () => fog);
+    again.firstRoads(saved.roads);
+    expect(again.roads.map(r => [r.reach, r.waveIn])).toEqual(siege.roads.map(r => [r.reach, r.waveIn]));
+    const restored = new YardVisitors(data, [], new Population(data, saved), saved);
+    for (const [slot, g] of guests.guests.entries()) if (g.monster.waveZone) {
+      expect(restored.guests[slot].monster).toMatchObject({ worldId: g.monster.worldId, waveZone: g.monster.waveZone, maxHp: g.monster.maxHp });
+    }
+  });
+
+  it('기존 행렬이 가득 찬 뒤에도 더 깊게 개척하면 악마가 직접 울타리까지 도달한다', () => {
+    const { world, guests, siege, stats } = yard();
+    const tough = { ...stats, house: { ...stats.house, hp: 1e6, spikes: 1 } };
+    let demonHit = false;
+    function march(seconds: number) {
+      for (let i = 0; i < seconds * 10; i++) {
+        world.step(.1, false);
+        guests.step(.1, 0, 11.5, 0, false, false);
+        siege.step(.1, guests, tough, CALM);
+        if (guests.biters.some(m => m.type === 'demon')) demonHit = true;
+      }
+    }
+    march(45);
+    expect(guests.waiting).toBeGreaterThan(guests.columnSize * .8);
+    expect(guests.guests.some(g => g.monster.type === 'demon')).toBe(false);
+    siege.provoke({ ox: 0, oy: 0, bearing: 0 }, 8300);
+    march(110);
+    expect(demonHit).toBe(true);
+    expect(guests.guests.filter(g => g.queued && g.monster.alive && g.monster.type === 'demon').length).toBeGreaterThan(150);
+  }, 60000);
+});

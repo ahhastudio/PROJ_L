@@ -593,6 +593,8 @@ export class MonsterView implements MonsterLookup {
       const m = this.current(r)!;
       if (r.visitor) {
         const v = r.visitor, actor = r.actor!;
+        actor.object.visible = !this.coversEye(m, v);
+        if (!actor.object.visible) continue;
         actor.setVisitorPose?.(v.pose === 'bash' ? 'wait' : v.pose, v.phase, v.marching);
         actor.play(v.pose === 'sit' ? 'rest' : v.speed > 0 ? 'walk' : 'idle');
         if (v.speed > 0) actor.setWalkSpeed?.(v.speed);
@@ -650,6 +652,14 @@ export class MonsterView implements MonsterLookup {
         this.dying.splice(i, 1);
       }
     }
+  }
+
+  /** 집을 둘러싼 큰 마물의 머리·뿔 안에 카메라가 들어갈 때만 몸을 숨긴다. */
+  private coversEye(m: Monster, v: Visitor): boolean {
+    const eye = this.stage.camera?.position;
+    if (!eye || !m.waveZone || eye.y > v.hop + m.height + .35) return false;
+    const dx = m.wx - this.focusX - eye.x, dz = this.focusY - m.wy - eye.z;
+    return dx * dx + dz * dz < (m.radius + 1.5) ** 2;
   }
 
   /** 지난 프레임에 기울이거나 눌린 몸을 편다. */
@@ -973,7 +983,7 @@ export class MonsterView implements MonsterLookup {
     const shade = this.crowdShade();
     const put = (r: Rec) => {
       const m = this.current(r);
-      if (!m?.alive || r.special) return;
+      if (!m?.alive || r.special || (r.visitor && this.coversEye(m, r.visitor))) return;
       const big = (m.boss || m.blocksRoad ? 1 : this.lofty) * (!this.canFlatten(r, m) ? 1 : r.life ? Math.max(this.big, lifeSize(m.height)) : this.big);
       // 타이틀에서만 발걸음과 전진 거리를 같은 주기로 계산한다. 실제 개체의 자리는 바꾸지 않는다.
       let x = m.wx, y = m.wy, phase = 0;

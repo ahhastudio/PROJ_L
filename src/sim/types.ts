@@ -26,6 +26,8 @@ export interface VisitorTuning {
   /** 목말 탑, 늑대 기수, 자꾸 구르는 고블린의 몫 */
   tower: number; riders: number; clumsy: number;
   mix: Record<string, number>;
+  /** 개척한 길마다 보내는 무리의 간격(초), 수, 구역별 포탑 내구도와 울타리·집 공격력 */
+  wave: { every: number; size: number; armor: Record<string, number>; damage: Record<string, number> };
   /** 집을 때리는 마물. most·others·limit는 용사 수(1..4)마다 */
   home: { every: number; most: number[]; others: number[]; limit: number[]; column: number[]; watch: number; rail: number; rebuild: number;
     hold: number; mend: number; grace: number; dwarves: number; tidy: number; turret: number };
@@ -373,6 +375,8 @@ export interface Monster {
   /** 큰 습격: 맵에 자리가 없어 바깥에서 들어갈 차례를 기다린다(맞지 않고 그리지 않는다) */
   queued?: boolean;
   visitor?: true;
+  /** 개척한 길로 온 무리의 출신 구역 */
+  waveZone?: string;
   /** 깨어나 날아오는 용: 짧게 쏜 공격과 자동 발사도 맞는다(자는 용은 풀차지와 합동기만 깨운다) */
   awake?: true;
   /** 이번 공격으로는 체력이 이 아래로 내려가지 않는다(용, 거인의 뼈). 닿았으면 다치지 않아도 struck */
