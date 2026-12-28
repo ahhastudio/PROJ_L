@@ -52,6 +52,8 @@ export interface PopulationSave {
   roads?: import('./yard-siege').Road[];
   /** 집 앞에 들어온 뒤에도 출신 구역을 기억할 마당 자리. */
   waveSlots?: number[];
+  /** 출정 중인 기사 [마당 자리, 방위, 남은 체력 비율]. 거리와 개체 번호는 yard에 있다. */
+  knights?: [number, number, number][];
   /** 마당 무리별 [차선, 도착 순번]. 없으면 예전(두 마리씩) 저장이다. */
   troops?: [number, number][];
 }
@@ -474,6 +476,17 @@ export class Population {
   /** 남은 비율만큼 동원한다. 방면이 전멸하면 일반 습격 후보에서 빠진다. */
   muster(requested: number, bearing: number, special: boolean, gate = 0): { ids: number[]; bearing: number } {
     if (this.deployed.size) throw new Error('Raid already active');
+    const draft = this.draft(requested, bearing, special, gate, false);
+    for (const id of draft.ids) this.deployed.add(id);
+    return draft;
+  }
+
+  /** 왕국 보복은 마당에 합류한다. 다른 손님처럼 마당을 떠날 때까지 개체 번호를 지킨다. */
+  recruitKnights(count: number): number[] {
+    return this.draft(count, Math.PI, true, this.data.zones.humanCastleAt, true).ids;
+  }
+
+  private draft(requested: number, bearing: number, special: boolean, gate: number, royal: boolean) {
     const first = sideAt(bearing), order = [0, 1, 2].sort((a, b) => Number(b === first) - Number(a === first) || Math.cos(bearing - SIDES[b]) - Math.cos(bearing - SIDES[a]));
     for (const s of order) {
       if (!this.sides[s]) continue;
@@ -489,7 +502,7 @@ export class Population {
         front += this.counts[i];
       }
       const supply = .25 + .75 * front / (packs * PACK);
-      const quota = Math.max(1, Math.floor(requested * this.sides[s] / this.initial[s] * supply));
+      const quota = royal ? requested : Math.max(1, Math.floor(requested * this.sides[s] / this.initial[s] * supply));
       const ids: number[] = [];
       for (let i = start, n = 0; n < this.packLimit && ids.length < quota; n += 3, i += 3) {
         if (i >= this.packLimit) i = s;
@@ -498,7 +511,6 @@ export class Population {
         for (let id = i * PACK; id < (i + 1) * PACK && ids.length < quota; id++) {
           if (!this.inField(id)) continue;
           ids.push(id);
-          this.deployed.add(id);
           this.away.add(id);
         }
       }
@@ -593,6 +605,9 @@ export class Population {
     const waveSlots: number[] = [];
     guests.forEach((m, slot) => { if (m.alive && m.waveZone) waveSlots.push(slot); });
     if (waveSlots.length) out.waveSlots = waveSlots;
+    guests.forEach((m, slot) => {
+      if (m.alive && m.type === 'knight') (out.knights ??= []).push([slot, Math.atan2(m.wx, m.wy), m.hp / m.maxHp]);
+    });
     if (troops) out.troops = troops.map(t => [t[0], t[1]]);
     return out;
   }

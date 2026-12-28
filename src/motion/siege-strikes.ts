@@ -204,6 +204,7 @@ const rake: Strike = {
 
 export function siegeStrike(kind: string): Strike | undefined {
   switch (kind) {
+    case 'knight':
     case 'demon':
       return thrust;
     case 'orc':

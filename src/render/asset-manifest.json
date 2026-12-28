@@ -384,7 +384,7 @@
     "color": "#d4dae6",
     "clips": {
       "idle": "Unarmed_Idle",
-      "walk": "Walking_A",
+      "walk": "Running_A",
       "hit": "Hit_A",
       "death": "Death_A",
       "sweep": "Interact",

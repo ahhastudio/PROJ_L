@@ -44,11 +44,19 @@ export class Burst {
   }
 }
 
-export function body(parts: Geo[], outline = 1.2, finish?: 'wood' | 'stone' | 'bone' | 'scale'): THREE.Mesh {
-  const m = new THREE.Mesh(merge(parts.map((p) => (p.index ? p.toNonIndexed() : p))), toonMaterial(0xffffff, { vertexColors: true }));
+type Finish = 'wood' | 'leaves' | 'stone' | 'bone' | 'scale';
+
+export function body(parts: Geo[], outline = 1.2, finish?: Finish): THREE.Mesh {
+  return wonderMesh(merge(parts.map(p => p.index ? p.toNonIndexed() : p)), outline, finish);
+}
+
+/** 수관처럼 조각마다 그을 윤곽과 매끄러운 법선을 미리 정한 형상은 그대로 쓴다. */
+export function wonderMesh(geometry: Geo, outline: number, finish?: Finish): THREE.Mesh {
+  const m = new THREE.Mesh(geometry, toonMaterial(0xffffff, { vertexColors: true }));
   if (DETAILED && finish) {
     const defs = m.material.defines!;
     if (finish === 'wood') defs.INK_GREAT_TREE = 1;
+    if (finish === 'leaves') defs.INK_CROWN = 1;
     if (finish === 'stone') Object.assign(defs,{ INK_KEEP: 1, INK_WONDER: 1 });
     if (finish === 'bone') defs.INK_FOSSIL = 1;
     if (finish === 'scale') defs.INK_DRAGON = 1;
@@ -57,7 +65,11 @@ export function body(parts: Geo[], outline = 1.2, finish?: 'wood' | 'stone' | 'b
   m.material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>
       #ifdef USE_FOG
-        vFogDepth *= mix(0.28, 1.0, smoothstep(1300.0, 4200.0, vFogDepth));
+        #ifdef INK_TREE_VILLAGE
+          vFogDepth *= mix(0.048, .44, smoothstep(1750., 4400., vFogDepth));
+        #else
+          vFogDepth *= mix(0.28, 1.0, smoothstep(1300.0, 4200.0, vFogDepth));
+        #endif
       #endif`);
   };
   addOutline(m, outline);

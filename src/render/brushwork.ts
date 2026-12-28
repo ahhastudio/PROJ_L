@@ -330,11 +330,17 @@ export const MASONRY = /* glsl */ `
   outgoingLight *= 1.-.22*(1.-smoothstep(.012,.03,vein))*(1.-smoothstep(.02,.08,length(fwidth(vRest))));
 #endif
 #ifdef INK_GREAT_TREE
-  vec3 b = vRest;
-  float tufts = inkNoise(b*.088);
-  float vein = smoothstep(.65,.73,inkNoise(b*vec3(.125,.012,.125)));
-  float leaf = smoothstep(164.,240.,b.y);
-  outgoingLight *= 1. - .38*mix(vein,smoothstep(.62,.68,tufts),leaf);
-  outgoingLight += vec3(.27,.147,.043)*smoothstep(.7,.79,1.-tufts)*leaf;
+  vec3 trunk = vRest * vec3(.101,.014,.101);
+  trunk.xz += .19*sin(trunk.y*3. + trunk.zx);
+  float barkGrain = inkNoise(trunk);
+  float closeGrain = 1.-smoothstep(1.6,5.2,length(fwidth(vRest)));
+  outgoingLight *= 1. - .31*smoothstep(.62,.72,barkGrain)*closeGrain;
+  outgoingLight += diffuseColor.rgb * vec3(.26,.17,.06)*smoothstep(.61,.7,1.-barkGrain);
+#endif
+#ifdef INK_CROWN
+  float dapples = inkNoise(vRest*vec3(.075,.13,.075));
+  float crownDetail = 1.-smoothstep(2.,9.,length(fwidth(vRest)));
+  outgoingLight *= 1.-.22*smoothstep(.63,.72,dapples)*crownDetail;
+  outgoingLight += diffuseColor.rgb*vec3(.28,.24,.09)*smoothstep(.64,.75,1.-dapples)*crownDetail;
 #endif
 `;

@@ -12,6 +12,7 @@ const smooth = (a: number, b: number, t: number) => {
 // 한 걸음의 길이, 최고 분당 걸음 수, 무게중심 이동, 어깨 회전, 공격 주기, 충격 흡수
 const builds = {
   goblin:   { step: .47, spm: 289, roll: .057, turn: .115, swing: .82, give: 1 },
+  knight:   { step: 1.25, spm: 336, roll: .042, turn: .14, swing: .95, give: .73 },
   skeleton: { step: .66, spm: 242, roll: .037, turn: .096, swing: .94, give: .88 },
   orc:      { step: .84, spm: 210, roll: .044, turn: .147, swing: 1.14, give: .65 },
   demon:    { step: .96, spm: 202, roll: .019, turn: .068, swing: 1.21, give: .53 },

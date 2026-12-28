@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { Assault, recoilAt, STAGGER_SECONDS } from '../../src/motion/assault';
+import { Assault, biped, recoilAt, STAGGER_SECONDS } from '../../src/motion/assault';
 import { SWING_HIT, SWING_SECONDS, type Visitor } from '../../src/sim/yard-visitors';
 
 function march(type: string, speed = 5) {
@@ -76,4 +76,20 @@ it('중량과 위력에 따라 밀리는 폭과 높이가 달라지고, 반동�
   expect(light.push).toBeGreaterThan(recoilAt('goblin', 'shock', .2, false, .14).push);
   expect(light.lift).toBeLessThan(recoilAt('goblin', 'char', 1, false, .14).lift);
   for (const x of Object.values(recoilAt('demon', 'char', 1, false, STAGGER_SECONDS))) expect(x).toBeCloseTo(0);
+});
+
+it('기사의 달리기와 창 찌르기는 무리로 그릴 때도 보행·타격 포즈를 갱신한다', () => {
+  expect(biped('knight')).toBe(true);
+  const a = new Assault(.31), v = march('knight', 15), weights = Array(8).fill(0);
+  a.sample(v, 0).weights(weights);
+  const before = weights.slice();
+  a.sample(v, .09).weights(weights);
+  expect(weights).not.toEqual(before);
+  expect(weights.slice(0, 4).reduce((x, y) => x + y)).toBeCloseTo(1);
+  v.pose = 'wait';
+  a.sample(v, .18).weights(weights);
+  expect(weights.every(w => w === 0)).toBe(true);
+  a.swingAt('knight', SWING_HIT);
+  a.weights(weights);
+  expect(weights[6]).toBeCloseTo(1);
 });

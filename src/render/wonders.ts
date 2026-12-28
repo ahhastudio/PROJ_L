@@ -1,4 +1,3 @@
-import { DETAILED } from './art-direction';
 // 세상의 큰 볼거리: 단풍숲의 세계수, 설산의 드워프 굴과 잠자는 용, 잿빛 땅의 거인의 뼈. 멀리 마당에서도 보이게 크다(m 단위).
 // 모두 앞(+z)이 집을 보게 선다. 부서지지 않는다.
 import * as THREE from 'three';
@@ -7,7 +6,7 @@ import type { WonderId } from '../sim/types';
 import { DragonView } from './dragon-view';
 import { NEST_SIZE } from './hill';
 import { DwarfCampView } from './dwarf-camp';
-import { BEE_GIFT, ElfCrowd, RelicGift, TREE_SECONDS } from './elves';
+import { worldTree } from './world-tree';
 import { box, cone, cyl, glowing, limb, part } from './models';
 import { simToWorld, type Stage } from './scene';
 import { ball, body, Burst, fract, mountain, rnd, type Geo } from './wonder-parts';
@@ -26,100 +25,6 @@ export type WonderState = 'idle' | 'hit' | 'fallen';
 interface Piece { group: THREE.Group; prepare?: () => void; pose: (state: WonderState, k: number) => void; }
 
 const ease = (k: number): number => 1 - (1 - k) ** 3;
-
-/** 세계수: 뒤틀린 굵은 줄기, 사방으로 뻗은 뿌리, 단풍 구름, 둥근 엘프 집들의 불빛. */
-function worldTree(): Piece {
-  const g = new THREE.Group();
-  const bark = 0x8a5a38, barkDark = 0x6e4428;
-  const wood: Geo[] = [
-    limb([[0, -10, 0], [6, 70, 0], [-8, 140, 4], [4, 225, 0]], (t) => 48 * (1 - t) ** 1.6 + 22, bark, 20, 14),
-  ];
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * Math.PI * 2 + 0.2, s = Math.sin(a), c = Math.cos(a), L = 110 + rnd(i, 1) * 50;
-    wood.push(limb([[s * 22, 60, c * 22], [s * 55, 20, c * 55], [s * L, -8, c * L]], (t) => 20 * (1 - t) + 4, i % 2 ? bark : barkDark, 10, 8));
-  }
-  const tips: [number, number, number][] = [];
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * Math.PI * 2, s = Math.sin(a), c = Math.cos(a), L = 135 + rnd(i, 2) * 30, h = 235 + rnd(i, 3) * 55;
-    tips.push([s * L, h, c * L]);
-    wood.push(limb([[0, 150, 0], [s * 60, 190, c * 60], [s * L, h, c * L]], (t) => 17 * (1 - t) + 5, bark, 10, 8));
-  }
-  g.add(body(wood, 1.6, 'wood'));
-  const leaf = [0xe8862e, 0xf2a83a, 0xd9602c, 0xf6c452];
-  const crown: Geo[] = [];
-  const puff = (x: number, y: number, z: number, r: number, c: number): void => { crown.push(part(ball(r), c, { x, y, z, sy: 0.74 })); };
-  tips.forEach(([x, y, z], i) => {
-    // 층마다 아래는 적갈색, 볕을 받는 윗잎은 금빛.
-    puff(x, y, z, 79, 0xbb4325);
-    for (let j = 0; j < 7; j++) {
-      const a = j * 0.9 + i, d = 52 + 23 * rnd(i, j);
-      const px = x + Math.sin(a) * d, pz = z + Math.cos(a) * d;
-      const py = y + 6 + rnd(j, i) * 27;
-      puff(px, py, pz, 41 + rnd(i, j) * 22, leaf[(j + i) % 3]);
-      puff(px, py + 28, pz, 31, leaf[(j + i) % 2 ? 3 : 1]);
-    }
-  });
-  for (let i = 0; i < 6; i++) { const a = i * 1.05 + 0.4; puff(Math.sin(a) * 72, 330, Math.cos(a) * 72, 74, leaf[(i + 1) % 4]); }
-  for (let i = 0; i < 12; i++) {
-    const a = i * Math.PI / 6;
-    puff(Math.sin(a) * 124, 316 + 18 * Math.sin(a * 3), Math.cos(a) * 124, 43, leaf[(i + 1) % 4]);
-  }
-  puff(0, 375, 0, 82, leaf[3]);
-  puff(0, 270, 0, 100, leaf[2]);
-  if (DETAILED) {
-    for (let i = 0; i < 21; i++) {
-      const [x,y,z] = tips[i%7], a = Math.atan2(x,z)+(i%3-1)*.26;
-      const end = y-69-rnd(i,7)*49;
-      const sx = x+Math.sin(a)*38, sz = z+Math.cos(a)*38;
-      crown.push(limb([[sx,y,sz],[sx+4,y-52,sz+5],[sx,end,sz]],()=>1.63,barkDark,6,4),
-        part(cyl(6,8,5,6),barkDark,{x:sx,y:end,z:sz}),
-        part(new THREE.OctahedronGeometry(7),0xffdb76,{x:sx,y:end-7,z:sz,sy:1.45}));
-    }
-  }
-  g.add(body(crown, 1.8, 'wood'));
-  // 엘프 집과 불빛. 벌이 무서워 셋 중 하나만 불을 켜 두었다가, 벌이 사라지면 모두 켠다
-  const huts: Geo[] = [], lamps: THREE.Object3D[] = [];
-  for (let i = 0; i < 12; i++) {
-    const a = i * 2.4, y = 24 + i * 13, d = 48 * (1 - y / 235) ** 1.6 + 29, x = Math.sin(a) * d, z = Math.cos(a) * d;
-    huts.push(part(cyl(8, 6, 13, 10), 0xf3e3bd, { x, y, z }), part(cone(13, 13, 10), i % 2 ? 0x4f9a6a : 0xb8463a, { x, y: y + 13, z }));
-    const lamp = glowing(ball(2.6, 1), 0xffe27a, { x: x * 1.22, y: y + 1, z: z * 1.22 });
-    lamps.push(lamp);
-    g.add(lamp);
-  }
-  // 줄기를 감아 오르는 데크, 양옆 전망대와 현수교.
-  for (let i = 0; i < 52; i++) {
-    const a = i * 0.22, y = 8 + i * 3.1, r = 79 - y * 0.22;
-    const x = r * Math.sin(a), z = r * Math.cos(a);
-    huts.push(part(box(20, 3, 18), i % 2 ? 0x925331 : 0xc18248, { x, y, z, ry: a }));
-    if (i % 2 === 0) huts.push(part(cyl(1.5, 2, 12), 0x624131, { x: x * 1.1, y: y + 5, z: z * 1.1 }));
-  }
-  for (const s of [-1, 1]) {
-    const x = 115 * s, y = 126 + s * 17;
-    huts.push(limb([[0, 48, 0], [s * 80, 72, 15], [x, y - 26, 32]], t => 21 - 12 * t, barkDark, 12, 8),
-      part(cyl(32, 18, 15, 10), bark, { x, y: y - 22, z: 32 }),
-      part(cyl(18, 22, 36, 10), 0xffdfa2, { x, y, z: 32 }),
-      part(cone(32, 47, 10), 0x237270, { x, y: y + 39, z: 32 }),
-      part(cone(23, 37, 10), 0x419b73, { x, y: y + 51, z: 32 }),
-      part(ball(5, 1), 0xffca42, { x, y: y + 71, z: 32 }));
-    for (const dx of [-9, 9]) huts.push(part(box(7, 16, 5), 0x633529, { x: x + dx, y, z: 50 }));
-    for (const dy of [-13, -2]) huts.push(limb([[s * 34, y + dy, 32], [s * 66, y + dy - 12, 42], [s * 98, y + dy, 32]], () => dy === -2 ? 1.2 : 3.3, barkDark, 12, 6));
-  }
-  g.add(body(huts, 0.6));
-  for (let i = 0; i < 16; i++) { const [x, y, z] = tips[i % 7]; g.add(glowing(ball(3.4, 1), 0xfff0a0, { x: x * (0.7 + rnd(i, 4) * 0.5), y: y - 62 - rnd(i, 5) * 40, z: z * (0.7 + rnd(i, 6) * 0.5) })); }
-  // 벌이 모두 사라지면 엘프들이 데크와 전망대로 몰려나와 뛰고, 금빛 잎이 쏟아진다
-  const leaves = new Burst(g, 46, 0xffd23a, 8), elves = new ElfCrowd(), gift = new RelicGift('world_tree_bow', [4, 58, 86], [4, 88, 92], 34);
-  g.add(elves.root, gift.root);
-  return {
-    group: g, prepare: () => elves.prepare(),
-    pose: (state, k) => {
-      const free = state === 'fallen', show = free && k < 1;
-      lamps.forEach((lamp, i) => { lamp.visible = free || i % 3 === 0; lamp.scale.setScalar(free ? 1.7 : 1); });
-      elves.update(show, k * TREE_SECONDS);
-      gift.update(show ? k * TREE_SECONDS - BEE_GIFT + .1 : -1);
-      leaves.show(show ? Math.min(1, k * TREE_SECONDS / 2) : 1, 0, 270, 60, 150);
-    },
-  };
-}
 
 /** 용의 둥지: 땅에 깔린 보물 더미와 코 고는 'Z'. 용은 따로 그린다. */
 function dragonNest(): Piece & { tick: (t: number) => void } {

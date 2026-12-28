@@ -273,6 +273,8 @@ export class UnionNova {
   kind: 2 | 3 | 4 = 3;
   private readonly group = new THREE.Group();
   private readonly lumps = makeLumps();
+  private readonly embers = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1),
+    new THREE.MeshBasicMaterial({ fog: false }), 48);
   private readonly shells = [makeShell(), makeShell(), makeShell()];
   private readonly rays = [makeRays(), makeRays(), makeRays()];
   private readonly skirts = [makeSkirt(), makeSkirt(), makeSkirt()];
@@ -301,7 +303,8 @@ export class UnionNova {
     // 광선은 뒤(+z)로 뻗는 모양이라 하늘로 세운다
     this.helix.mesh.rotation.x = -Math.PI / 2;
     this.helix.mesh.material.uniforms.uTime = clock;
-    this.group.add(this.lumps.mesh, this.pillar.mesh, this.cracks.mesh, this.dome.mesh, this.cross.mesh, this.helix.mesh, ...this.rings, ...this.halos,
+    this.embers.frustumCulled = false;
+    this.group.add(this.lumps.mesh, this.embers, this.pillar.mesh, this.cracks.mesh, this.dome.mesh, this.cross.mesh, this.helix.mesh, ...this.rings, ...this.halos,
       ...[...this.shells, ...this.rays, ...this.skirts, ...this.scars].map((x) => x.mesh));
     this.group.visible = false;
     stage.origin.add(this.group);
@@ -318,6 +321,11 @@ export class UnionNova {
     this.radius = radius;
     this.air = h > radius * .8;
     this.stage.place(this.group, wx, wy, this.air ? h : 0, bearing);
+    if (this.air) {
+      const color = new THREE.Color();
+      for (let i = 0; i < this.embers.count; i++) this.embers.setColorAt(i, color.setHex(i % 3 ? pal.hot : pal.warm));
+      this.embers.instanceColor!.needsUpdate = true;
+    }
     const every = [this.lumps, this.pillar, this.cracks, this.dome, this.cross, ...this.shells, ...this.rays, ...this.skirts, ...this.scars];
     every.forEach((x, i) => { paint(x.u, pal); if (x.u.uSeed) x.u.uSeed.value = this.seed + i * 3.7; });
     const u = this.lumps.u;
@@ -356,7 +364,24 @@ export class UnionNova {
     if (this.kind === 2) this.ball(t, s, freeze, R);
     else if (this.kind === 3) this.triad(t, s, freeze, R);
     else this.tower(t, s, freeze, R);
-    this.lumpsAt(s, R);
+    if (this.air) this.embersAt(s, R, t / NOVA_SECONDS);
+    else this.lumpsAt(s, R);
+  }
+
+  // 공중 폭발은 중앙을 비우고 빛 조각만 바깥으로 퍼지다가 떨어진다.
+  private embersAt(s: number, radius: number, age: number): void {
+    const mesh = this.embers;
+    mesh.visible = true;
+    for (let i = 0; i < mesh.count; i++) {
+      const a = i * 2.4 + this.seed, speed = .8 + .48 * Math.sin(i * 36.7);
+      const r = radius * (.19 + speed * (1 - Math.exp(-s * 2.8)));
+      this.p.set(Math.cos(a) * r, Math.sin(a) * r - radius * .12 * s * s, .38 * r * Math.sin(i * 7));
+      const size = radius * .029 * (1 - age) * (1 + .32 * Math.sin(i + 17 * s));
+      this.s.set(size * (1.5 + 4 * Math.exp(-s * 4)), size, size);
+      this.q.setFromEuler(this.e.set(0, 0, a + s * speed));
+      mesh.setMatrixAt(i, this.m.compose(this.p, this.q, this.s));
+    }
+    mesh.instanceMatrix.needsUpdate = true;
   }
 
   // ── 부품 하나씩 ──

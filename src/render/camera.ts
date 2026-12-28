@@ -3,6 +3,7 @@
 // 눈과 시선은 초점에서의 상대 위치(화면 좌표)로 다룬다. 방위·줌은 각도·값으로 부드럽게 따라가고,
 // 모드가 바뀔 때만 이전 자리에서 새 자리로 잠깐 섞는다.
 import * as THREE from 'three';
+import { lens } from '../ending-cinema';
 import { capFov, pitchZoomCap, yardFrame, type FrameResult, type FrameTuning, type Vec3, type YardFrameInput } from '../yard-frame';
 import { chaseView, monsterScale, SQUAD_SHIFT, teamView } from '../chase';
 import { simToWorld, type Stage } from './scene';
@@ -129,6 +130,16 @@ export class CameraRig {
   private fromRoll = 0;
   private dive = 0;
   private homeTime = Infinity;
+  /** 성문에서 마당으로 이어지는 동안에도 실제 시점과 조작은 그대로 갱신한다. */
+  royalTime = Infinity;
+  get followingKnights(): boolean { return this.royalTime < 3.65; }
+
+  /** 남쪽에서 오는 선봉을 따라 올라간 뒤 그 방향의 조작 가능한 탑뷰에 머문다. */
+  revealKnights(skip: boolean): void {
+    this.setView(Math.max(1.84, this.viewWant), true);
+    this.viewYaw = Math.PI;
+    this.royalTime = skip ? Infinity : 0;
+  }
   private breakTime = Infinity;
   private blend = 1;
   private trauma = 0;
@@ -399,6 +410,7 @@ export class CameraRig {
     this.view = this.wheelMotion.step(this.view, this.lowered ? Math.min(0, this.viewWant) : this.viewWant, WHEEL_RATE, dt);
     this.zoom = this.chargeMotion.step(this.zoom, this.targetZoom, ZOOM_RATE, dt);
     this.homeTime += dt;
+    this.royalTime += dt;
     this.breakTime += dt;
     const g = approach(GROUP_RATE, dt);
     this.side += (this.targetSide - this.side) * g;
@@ -496,6 +508,15 @@ export class CameraRig {
       if (this.homeTime < .62 && !this.free && this.mode === 'yard') {
         const settle = 1 - smooth(this.homeTime / .62);
         eye.lerp(look, -.75 * settle * (1 - z) / eye.distanceTo(look));
+      }
+      if (this.mode === 'yard' && this.followingKnights) {
+        const t = this.royalTime;
+        const lift = THREE.MathUtils.smoothstep(t, .06, 3.65);
+        const weight = 1 - lift;
+        // 선두 속도로 먼저 물러나고 높아지면서 집과 후속 대열을 한 화면에 넣는다.
+        eye.lerp(this.riseAt.set(-7 + 2*t - this.focusX, 22 + 6*t, 21 - 14*t + this.focusY), weight);
+        look.lerp(this.riseAt.set(-this.focusX, 1, 74 - 15*t + this.focusY), weight);
+        fov = lerp(fov, lens(55, aspect), weight);
       }
     } else if (this.mode === 'cat') {
       const back = lerp(CAT_FRAME.back, CAT_FRAME.near, this.zoom), up = lerp(CAT_FRAME.up, CAT_FRAME.nearUp, this.zoom), far = back + YARD_LOOK_FAR;

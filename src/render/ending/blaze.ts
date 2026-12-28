@@ -16,7 +16,7 @@ void main() {
   vec2 ring = vec2(cos(a),sin(a));
   // 뭉게뭉게 부푼 덩어리가 앞으로 내달린다
   float lump = n3(vec3(ring*1.5,far*.23-uTime*7.5)), fine = n3(vec3(ring*3.6,far*.55-uTime*15.));
-  float r = uWide*mix(.1,1.,pow(k,.72))*${inner ? '.52' : '1.'}*(.62+.62*lump+.22*(fine-.5));
+  float r = uWide*mix(.16,1.,pow(k,.85))*${inner ? '.52' : '1.'}*(.62+.62*lump+.22*(fine-.5));
   float head = smoothstep(0.,.10,uGo-k+.02);
   r *= mix(.25,1.,sqrt(clamp(head,0.,1.)));
   vec3 q = vec3(position.xy*r,far);
@@ -32,12 +32,14 @@ void main() {
   float a = atan(vP.y,vP.x), face = abs(dot(normalize(vN),normalize(vV)));
   vec2 ring = vec2(cos(a),sin(a));
   float n = n3(vec3(ring*2.2,vP.z*.42-uTime*13.)), fine = n3(vec3(ring*6.5,vP.z*.8-uTime*21.));
-  if (vFar > uGo-.05*fine || vFar < uCut+.12*n) discard;
+  if (vFar > uGo-.03*fine || (uCut > 0. && vFar < uCut+.08*n)) discard;
   // 끝으로 갈수록 갈라진 혀가 된다
   float hole = smoothstep(.55,1.,vFar)*(.30+.35*fine);
-  float tone = face+.55*(n-.5)+.28*(fine-.5)-hole*.7${inner ? '+.42' : ''};
+  // 입에서 지붕으로 흘러가는 뜨거운 심과 휘감기는 두 줄기
+  float streak = sin(a*3. + 13.*vFar - uTime*18. + n*2.);
+  float tone = face+.69*(n-.5)+.29*(fine-.5)-hole*.7 + .13*streak${inner ? '+.42' : ''};
   if (tone < ${inner ? '.42' : '.02'}) discard;
-  vec3 col = tone > .86 ? mix(uHot,vec3(1.),.45) : tone > .6 ? uHot : tone > .38 ? uWarm : tone > .13 ? uDeep : uInk;
+  vec3 col = tone > 1.04 ? vec3(1.,.99,.81) : tone > .81 ? uHot : tone > .54 ? uWarm : tone > .21 ? uDeep : uInk;
   gl_FragColor = vec4(col,1.);
   ${FRAG_TAIL}`, {}, FIRE);
 }

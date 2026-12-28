@@ -67,30 +67,28 @@ function rampart(x: number, z: number, w: number, h: number, d: number): THREE.B
   return out;
 }
 
-/** 아침을 알리는 해 시계와 문장, 아치 안쪽의 나무 문. */
+/** 아침을 알리는 해 시계와 문장, 아치 안쪽으로 이어지는 통로. */
 function sunGate(): THREE.BufferGeometry[] {
   const out = [
-    part(box(30, 35, 15), WALL, { y: 17.5, z: -5 }),
+    // 문을 열면 뒤쪽 대열까지 보이도록 아래층은 양쪽 기둥으로 나눈다.
+    part(box(30, 15, 15), WALL, { y: 27.5, z: -5 }),
+    part(box(14, 20, 1), 0x231b32, { y: 10, z: -12 }),
+    part(box(14, .1, 16), 0x564554, { y: .025, z: -4.25 }),
     part(box(33, 3, 18), SHADE, { y: 34, z: -5 }),
     part(cone(25, 18, 4), ROOF_DARK, { y: 44, z: -5, ry: Math.PI / 4 }),
     part(cone(20, 16, 4), ROOF, { y: 48, z: -5, ry: Math.PI / 4 }),
-    part(box(14, 13, 1), DARK, { y: 6.5, z: 3 }),
-    part(cyl(7, 7, 1, 20), DARK, { y: 13, z: 3, rx: Math.PI / 2 }),
+    part(box(14, 7, .75), DARK, { y: 16.5, z: 2 }),
     part(new THREE.TorusGeometry(8, 1.6, 6, 20, Math.PI), SHADE, { y: 13, z: 3.6 }),
   ];
-  for (let i = -3; i <= 3; i++) {
-    const h = 12.6 + Math.sqrt(43 - 4 * i * i);
-    out.push(part(box(1.8, h, 0.8), i % 2 ? 0xa55333 : 0x89412f, { x: i * 2, y: h / 2, z: 3.7 }));
-  }
   for (const s of [-1, 1]) {
     out.push(
+      part(box(8, 20, 15), WALL, { x: s * 11, y: 10, z: -5 }),
+      part(box(.3, 14, 15), DARK, { x: s * 7, y: 7, z: -5 }),
       part(box(3, 13, 3), SHADE, { x: s * 8, y: 6.5, z: 3.6 }),
       part(box(5.4, 16, 1), RED, { x: s * 11.8, y: 24, z: 3.5 }),
       part(box(3.8, 3.8, 1), RED, { x: s * 11.8, y: 16, z: 3.5, rz: Math.PI / 4 }),
       part(box(3.4, 3.4, 1), GOLD, { x: s * 11.8, y: 23, z: 4.2, rz: Math.PI / 4 }),
-      part(new THREE.TorusGeometry(0.85, 0.22, 5, 10), GOLD, { x: s * 1.6, y: 7, z: 4.8 }),
     );
-    for (const y of [3, 12]) out.push(part(box(5.6, 0.86, 1), DARK, { x: s * 4, y, z: 4.3 }));
   }
   for (let i = 0; i < 12; i++) {
     const a = i * Math.PI / 6;
@@ -114,6 +112,22 @@ export function humanCastle(): THREE.Group {
   // 성벽과 성문
   for (const x of [-64, -30, 30, 64]) add(rampart(x, -5, 34, 24, 9));
   add(sunGate(), 0.2);
+  const gate = g.children[g.children.length - 1];
+  // 경첩을 원점으로 삼는다. 성이 무너질 때는 석조 문루를 따라간다.
+  for (const side of [-1, 1]) {
+    const boards: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 4; i++) {
+      const x = (i + .5) * 1.7, h = 12.6 + Math.sqrt(46 - x*x);
+      boards.push(part(box(1.68, h, .8), i % 2 ? 0xa55333 : 0x89412f, { x: side * (x - 6.8), y: h / 2 }));
+    }
+    for (const y of [3, 12]) boards.push(part(box(6, .86, .65), DARK, { x: -side * 3.4, y, z: .56 }));
+    boards.push(part(new THREE.TorusGeometry(.85, .22, 5, 10), GOLD, { x: -side * 5.2, y: 7, z: 1 }));
+    const door = new THREE.Mesh(merge(boards), toonMaterial(0xffffff, { vertexColors: true }));
+    door.name = 'royal-door-' + side;
+    door.position.set(side * 6.8, 0, 4.05);
+    addOutline(door, .12);
+    gate.add(door);
+  }
   for (const x of [-84, -47, 47, 84]) add(tower(x, -6, 8.5, Math.abs(x) > 60 ? 36 : 45, 24), 0.24);
   // 안쪽 건물과 본성
   for (const s of [-1, 1]) {

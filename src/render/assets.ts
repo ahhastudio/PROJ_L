@@ -1027,7 +1027,7 @@ class GlbActor implements Actor {
       this.aimBone(foreR, this.handR, a.direction(this.kind, 1, this.armDir), 1);
       this.aimBone(left, foreL, a.direction(this.kind, 2, this.armDir), 1);
       this.aimBone(foreL, this.handL, a.direction(this.kind, 3, this.armDir), 1);
-      if (this.kind === 'demon') {
+      if (this.kind === 'demon' || this.kind === 'knight') {
         // 자루가 손목 회전에 끌려 돌아가지 않도록 창끝과 날의 면까지 고정한다.
         this.turnWeapon(a.direction(this.kind, 4, this.armDir), [0, -1, 0], 1);
       }

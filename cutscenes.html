@@ -15,6 +15,11 @@
         <nav><a href="./storyboard.html">콘티 편집</a><a href="./guardian.html">신수 비교</a><a href="./cat.html">고양이</a><a href="./index.html">게임으로 ↗</a></nav>
       </header>
       <section>
+        <h2>랜드마크와 왕국 기사단</h2>
+        <div class="posters" id="dragons"></div>
+        <p id="local-error" hidden>오프라인 재생 파일을 찾을 수 없어요. 프로젝트 폴더에서 <code>npm run cutscenes:local</code>을 실행한 뒤 다시 열어 주세요.</p>
+      </section>
+      <section>
         <h2>풀차징 · 합동기</h2>
         <div class="growth">
           <label>신수 레벨
@@ -48,10 +53,6 @@
         <div class="posters" id="rebuffs"></div>
       </section>
       <section>
-        <h2>용의 습격</h2>
-        <div class="posters" id="dragons"></div>
-      </section>
-      <section>
         <h2>하늘로 쏘기</h2>
         <div class="posters" id="skies"></div>
       </section>
@@ -73,13 +74,21 @@
     </div>
     <script type="module">
       if (location.protocol === 'file:') {
-        // 파일로 열 때도 같은 효과를 녹화 영상에 실시간으로 입힌다.
-        for (const src of ['./src/ui/attack-ink.js', './docs/title/union/attack-player.js']) {
-          const script = document.createElement('script');
-          script.src = src;
-          script.async = false;
-          document.body.append(script);
-        }
+        const bundle = document.createElement('script');
+        bundle.src = './cutscenes-local.js';
+        bundle.onerror = () => {
+          const hint = document.getElementById('local-error');
+          hint.hidden = false;
+          document.querySelector('#library header').append(hint);
+          // 번들이 없는 체크아웃에서도 기존 합동기 녹화 영상은 재생한다.
+          for (const src of ['./src/ui/attack-ink.js', './docs/title/union/attack-player.js']) {
+            const script = document.createElement('script');
+            script.src = src;
+            script.async = false;
+            document.body.append(script);
+          }
+        };
+        document.body.append(bundle);
       } else {
         import('./src/cutscenes.ts');
       }

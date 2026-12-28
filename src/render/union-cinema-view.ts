@@ -348,12 +348,29 @@ export class UnionCinema {
   get rate(): number { return this.hit >= 0 ? impactRate(this.hit, this.t.union) : 1; }
 
   /** 명중 연출 한 프레임(실제 dt). camera가 false면 카메라는 다른 장면이 잡고 폭발만 이어진다. */
-  impact(dt: number, camera = true): void {
+  impact(dt: number, camera = true, dragon = false): void {
     // 폭발은 멎지 않는다: 흑백 속에서 이미 부풀고, 카메라도 파고든다
     const freeze = BLAST_FREEZE, before = this.hit, t = this.hit;
     this.fx.tick(dt);
+    // 용을 맞히면 비늘과 섬광을 보여 주고 지상용 폭발은 걷는다.
+    if (dragon) {
+      this.nova.hide();
+      const m = this.stage.mood;
+      m.clock.value += dt;
+      m.gloom.set(.49 * (1 - Math.min(1,t/.38)), this.radius * 8, this.radius * 14, .1);
+      m.dye.w = 0;
+      m.play(BLAST, this.t.flash > 0 ? t / .108 : -1, t);
+      this.rumble = .27 * Math.exp(-t * 9) * this.t.shake;
+      this.hit += dt;
+      return;
+    }
     this.nova.at(t, freeze);
-    if (camera) this.shoot(impactShot(t, freeze, this.radius, this.lane, this.aspect, this.nova.kind), this.hx, this.hy, this.hh);
+    if (camera) {
+      const shot = impactShot(t, freeze, this.radius, this.lane, this.aspect, this.nova.kind);
+      // 위로 솟는 지상 폭발과 달리 하늘에서는 충격파의 중심을 따라간다.
+      if (this.hh > 0) shot.lookUp = -.12 * this.radius * THREE.MathUtils.smoothstep(t, .65, 1.9);
+      this.shoot(shot, this.hx, this.hy, this.hh);
+    }
     const m = this.stage.mood, far = this.eye.length(), fade = 1 - Math.min(1, Math.max(0, t - .55) / .9);
     m.clock.value += dt;
     m.gloom.set(.82 * fade, far + this.radius * .7, far + this.radius * 2.4, .45);

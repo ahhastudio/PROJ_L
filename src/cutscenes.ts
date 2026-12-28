@@ -26,7 +26,12 @@ const rebuffs = [
   { id: 'rebuff_archer', name: '막힌 결계 — 궁수', cast: ['archer'] },
   { id: 'rebuff_mage', name: '막힌 결계 — 마법사', cast: ['mage'] },
 ] as const;
-const solo = (id: string): readonly ClassId[] | undefined => rebuffs.find(r => r.id === id)?.cast;
+const landmarks = [
+  { id: 'tree_bee', name: '세계수 — 여왕벌과 엘프의 답례', cast: ['archer'] },
+  { id: 'dwarf_fire', name: '설원 — 드워프의 모닥불', cast: ['mage'] },
+  { id: 'knights', name: '인간 성 — 왕국 기사단 출정', cast: ['sword'] },
+] as const;
+const solo = (id: string): readonly ClassId[] | undefined => [...rebuffs, ...landmarks].find(r => r.id === id)?.cast;
 const dragons = [
   { id: 'dragon_hunt', name: '용 사냥 — 날아오는 용을 4인 합동기로' },
   { id: 'dragon_fire', name: '용의 불길 — 끝내 놓치면 집이 탄다' },
@@ -35,7 +40,7 @@ const skies = [
   { id: 'sky_four', name: '하늘로 쏘기 — 4인 합동기' },
   { id: 'sky_solo', name: '하늘로 쏘기 — 검사 혼자' },
 ] as const;
-const scenes = [...stories, ...attacks, ...sieges, ...rebuffs.map(({ id, name }) => ({ id, name })), ...dragons, ...skies, { id: 'ending', name: '마왕의 최후' } as const];
+const scenes = [...stories, ...attacks, ...sieges, ...rebuffs.map(({ id, name }) => ({ id, name })), ...dragons, ...landmarks.map(({ id, name }) => ({ id, name })), ...skies, { id: 'ending', name: '마왕의 최후' } as const];
 const byId = (id: string) => document.getElementById(id)!;
 /** 신수 레벨: 1..5(주소에 없으면 5). */
 const GUARDIAN_MAX = 5;
@@ -71,6 +76,7 @@ function library() {
   for (const s of sieges) poster(s.id, s.name, s.id, 'sieges');
   for (const s of rebuffs) poster(s.id, s.name, s.id, 'rebuffs');
   for (const s of dragons) poster(s.id, s.name, s.id, 'dragons');
+  for (const s of landmarks) poster(s.id, s.name, s.id, 'dragons');
   for (const s of skies) poster(s.id, s.name, s.id, 'skies');
   const level = byId('guardian-level') as HTMLSelectElement, links: (() => void)[] = [];
   const ink = byId('attack-style') as HTMLSelectElement;

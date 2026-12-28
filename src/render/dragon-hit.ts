@@ -34,7 +34,7 @@ void main() {
   vP = position; vUv = uv; vN = vec3(0.,0.,1.); vV = vN;
   vec4 eye = modelViewMatrix*vec4(0.,0.,0.,1.);
   // 바로 곁에서 따라가던 카메라를 덮지 않는 크기로, 몸에 파묻히지 않게 눈 쪽으로 당긴다
-  float size = min(uSize,.5*max(.01,-eye.z)/projectionMatrix[1][1]);
+  float size = min(uSize,.83*max(.01,-eye.z)/projectionMatrix[1][1]);
   eye.xyz *= 1.-min(.5,.55*size/max(.01,-eye.z));
   eye.xy += position.xy*size;
   gl_Position = projectionMatrix*eye;
@@ -145,9 +145,9 @@ export class DragonHit {
     this.sparks.visible = t < .5;
     for (let i = 0; this.sparks.visible && i < SPARKS; i++) {
       const k = i + this.seed * 41 + 200, a = i * 2.39996, life = clamp(t / (.26 + .22 * rnd(k, 1)), 0, 1);
-      go.set(Math.cos(a), Math.sin(a), 0).addScaledVector(this.way, .4).normalize();
+      go.set(this.way.z * Math.cos(a), Math.sin(a), -this.way.x * Math.cos(a)).addScaledVector(this.way, .22).normalize();
       v.copy(go).multiplyScalar(S * (.2 + (.5 + .7 * rnd(k, 2)) * (1 - (1 - life) ** 2.4)) * (.6 + .4 * force));
-      const w = S * .034 * (1 - life) * (.6 + .4 * force);
+      const w = S * .044 * (1 - life) * (.6 + .4 * force);
       this.sparks.setMatrixAt(i, m4.compose(v, q.setFromUnitVectors(this.x, go), s.set(Math.max(.001, w * 8), Math.max(.001, w), Math.max(.001, w))));
     }
     this.sparks.instanceMatrix.needsUpdate = true;
@@ -157,7 +157,7 @@ export class DragonHit {
     for (let i = 0; this.smoke.visible && i < PUFFS; i++) {
       const k = i + this.seed * 23 + 400, a = i * 2.39996 + this.seed * 6, life = clamp((t - late) / (.9 - .25 * rnd(k, 1)), 0, 1), out = 1 - (1 - life) ** 3;
       v.set(Math.cos(a) * S * (.1 + .42 * out), Math.sin(a) * S * (.08 + .3 * out) + S * .1 * life, 0).addScaledVector(this.way, S * .12 * out).multiplyScalar(.55 + .45 * force);
-      const size = S * .15 * (.55 + .45 * force) * Math.sin(Math.PI * Math.pow(life, .5)) * (.6 + .6 * rnd(k, 2));
+      const size = S * .085 * (.55 + .45 * force) * Math.sin(Math.PI * Math.pow(life, .5)) * (.6 + .6 * rnd(k, 2));
       this.smoke.setMatrixAt(i, m4.compose(v, q.setFromEuler(e.set(k, k * 2 + life, k * 3)), s.setScalar(Math.max(.001, size))));
     }
     this.smoke.instanceMatrix.needsUpdate = true;

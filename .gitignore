@@ -1,5 +1,6 @@
 node_modules
 dist
+/cutscenes-local.js
 .superpowers
 shots/
 __pycache__/

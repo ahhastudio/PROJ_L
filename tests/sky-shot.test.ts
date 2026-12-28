@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { SKY_SECONDS, SKY_YARD, skyReach } from '../src/sky-shot';
 import { GAME_DATA as data } from '../src/sim/data';
@@ -6,7 +7,7 @@ import { newProgress } from '../src/sim/progress';
 import { RunSim } from '../src/sim/run';
 import { computeStats } from '../src/sim/stats';
 import type { ClassId, Launch } from '../src/sim/types';
-import { looseCloud, SKY_LANE, wallCloud } from '../src/render/sky-road';
+import { looseCloud, SKY_LANE, SkyRoad, wallCloud } from '../src/render/sky-road';
 
 const b = data.balance, slope = Math.tan(20 * Math.PI / 180);
 const fly = (launch: Partial<Launch>, members: ClassId[] = []) => {
@@ -21,6 +22,25 @@ const fly = (launch: Partial<Launch>, members: ClassId[] = []) => {
 };
 
 describe('하늘로 쏜 공격', () => {
+  it('비행 구름은 중심을 비우고 폭발 직후 걷힌다', () => {
+    const origin = new THREE.Group(), sky = new SkyRoad(origin);
+    const clouds = origin.children[0] as THREE.InstancedMesh;
+    const matrix = new THREE.Matrix4(), point = new THREE.Vector3();
+    for (let d = 100; d < 2000; d += 43) {
+      sky.update({ wx: 0, wy: d, h: 320, d, bearing: 0, slope }, .25);
+      expect(clouds.count).toBeGreaterThan(0);
+      expect(clouds.count).toBeLessThanOrEqual(21);
+      for (let i = 0; i < clouds.count; i++) {
+        clouds.getMatrixAt(i, matrix);
+        point.setFromMatrixPosition(matrix);
+        const gap = Math.hypot(point.x, point.y + point.z * slope) - matrix.getMaxScaleOnAxis();
+        expect(gap).toBeGreaterThanOrEqual(.24 * Math.max(0, -point.z));
+      }
+    }
+    sky.update(null, .3);
+    expect(clouds.visible).toBe(false);
+  });
+
   it('천장을 넘어 정한 거리까지 올라가 터지고, 땅의 기록에는 들지 않는다', () => {
     const end = skyReach(computeStats(newProgress(), data).flightSpeed, SKY_SECONDS, b);
     const { reason, result } = fly({ pitch: Math.atan(slope), sky: { slope, end } });

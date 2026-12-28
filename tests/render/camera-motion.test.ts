@@ -12,6 +12,30 @@ function scene(aspect = 16 / 9) {
 }
 
 describe('마당과 추적 카메라', () => {
+  it('기사단을 따라 올라가면 건너뛰기와 같은 남쪽 탑뷰에 정착한다', () => {
+    const start = (skip: boolean) => {
+      const { rig, camera } = scene();
+      rig.setYard(0, 11.5, Math.PI);
+      rig.revealKnights(skip);
+      rig.returnHome(false);
+      expect(rig.free).toBe(true);
+      expect(rig.followingKnights).toBe(!skip);
+      return { rig, camera };
+    };
+    const { rig, camera } = start(false), end = start(true).camera;
+    const prev = camera.position.clone(), turn = camera.quaternion.clone();
+    for (let i = 0; i < 240; i++) {
+      rig.update(1 / 60);
+      expect(camera.position.distanceTo(prev)).toBeLessThan(2);
+      expect(camera.quaternion.angleTo(turn)).toBeLessThan(.07);
+      prev.copy(camera.position);
+      turn.copy(camera.quaternion);
+    }
+    expect(rig.followingKnights).toBe(false);
+    expect(camera.position.distanceTo(end.position)).toBeLessThan(.01);
+    expect(camera.quaternion.angleTo(end.quaternion)).toBeLessThan(.001);
+  });
+
   it('휠을 굴린 첫 순간부터 가속하고 프레임률이 달라도 같은 높이에서 멈춘다', () => {
     const heights = [30, 60, 120].map(hz => {
       const { rig, camera } = scene();

@@ -29,10 +29,10 @@ const SHOTS: readonly (readonly [number, readonly [number, number, number], read
   [0, [-15, 9, 3], [60, 0, 23], 62],
   [1.5, [-14, 10, 2], [27, 0, 17.5], 64],
   [2.7, [-3, 14, 2.4], [20, 0, 21], 50],
-  [3.4, [7, 27, 6.5], [11, 0, 11], 58],
-  [4.6, [-3, 29, 9], [7, 0, 9], 60],
-  [5.9, [-17, 21, 6], [8, 0, 11], 60],
-  [7.0, [-21, 9, 4], [20, 0, 22], 58],
+  [3.4, [6, 38, 9], [10, 0, 12.3], 61],
+  [4.6, [-3, 38, 10], [8, 0, 11], 56],
+  [5.9, [-17, 29, 7], [9, 0, 12], 59],
+  [7.0, [-25, 15, 6], [17, 0, 18], 61],
   [8.2, [-27, 3, 5.6], [0, 0, 4.6], 48],
   [10.6, [-24.5, 0, 4.6], [0, 0, 3.8], 46],
 ];
@@ -59,7 +59,17 @@ export class DragonRaze {
   private readonly root = new T.Group();
   private readonly breath = makeBreath(false);
   private readonly core = makeBreath(true);
-  private readonly flames = makeFlames(74);
+  private readonly kindle = new T.Mesh(new T.IcosahedronGeometry(1, 1),
+    new T.MeshBasicMaterial({ color: 0xfff29b, fog: false }));
+  private readonly motes = makeEmbers(35);
+  private readonly splinters = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1),
+    new T.MeshBasicMaterial({ color: 0x522333 }), 22);
+  private readonly flames = makeFlames(86);
+  private readonly flare = new T.InstancedMesh(new T.OctahedronGeometry(1),
+    new T.MeshBasicMaterial({color: 0xffffff, fog: false}), 58);
+  private readonly blast = new T.InstancedMesh(new T.RingGeometry(.961, 1, 64),
+    new T.MeshBasicMaterial({color: 0xffec94, side: T.DoubleSide, fog: false, transparent: true, opacity: .77, depthWrite: false}), 4);
+  private readonly up = new T.Vector3(0,1,0);
   private readonly smoke = makeSmoke(46);
   private readonly embers = makeEmbers(70);
   private readonly scorch = makeScorch();
@@ -96,9 +106,13 @@ export class DragonRaze {
     this.startFov = cam.fov;
     view.stage();
     this.startAt.copy(view.at);
-    this.root.add(this.breath, this.core, this.flames, this.smoke, this.embers, this.scorch);
+    this.splinters.frustumCulled = this.flare.frustumCulled = this.blast.frustumCulled = false;
+    const color = new T.Color();
+    for (let i=0; i<this.flare.count; i++) this.flare.setColorAt(i, color.setHex([0xff5026,0xffac18,0xfff6ab][i%3]));
+    this.root.add(this.flare, this.blast);
+    this.root.add(this.kindle, this.motes, this.splinters, this.breath, this.core, this.flames, this.smoke, this.embers, this.scorch);
     this.scorch.position.y = .04;
-    this.scorch.scale.setScalar(13);
+    this.scorch.scale.setScalar(15.5);
     stage.origin.add(this.root);
     // 용사들은 불길이 닿지 않는 곳까지 물러나 지켜본다
     const x = D.x * -14 + P.x * 1.5, z = D.z * -14 + P.z * 1.5;
@@ -139,11 +153,11 @@ export class DragonRaze {
     this.film(t);
     this.party.setWind(this.members, .9 * smoothstep(t, .6, 1.6) * (1 - smoothstep(t, RAZE.leave + .6, RAZE.ashes + .6)), t);
     this.party.update(dt);
-    const soft = this.shake > 0 ? 1 : .55, k = Math.max(.72 * Math.exp(-(((t - RAZE.fire) / .1) ** 2)), .95 * Math.exp(-(((t - RAZE.wreck) / .13) ** 2))) * soft;
+    const soft = this.shake > 0 ? 1 : .55, k = Math.max(.39 * Math.exp(-(((t - RAZE.fire) / .1) ** 2)), .58 * Math.exp(-(((t - RAZE.wreck) / .13) ** 2))) * soft;
     this.flash.style.background = '#fff0c0';
     this.flash.style.opacity = String(k);
     const hot = smoothstep(t, RAZE.inhale, RAZE.fire) * (1 - .75 * smoothstep(t, RAZE.stop, RAZE.ashes + .6));
-    this.stage.mood.gloom.set(.62 * hot, 34, 130, .12);
+    this.stage.mood.gloom.set(.78 * hot, 33, 97, .2);
     this.stage.mood.aim(this.aim.set(0, 5, 0));
     this.world.update(0, 0);
   }
@@ -151,18 +165,18 @@ export class DragonRaze {
   /** 용: 날아와 멈춰 서고, 숨을 들이켜고, 뿜고, 돌아서 산으로 간다. */
   private fly(t: number, dt: number): void {
     const { model } = this.world.wonders.dragon, g = model.group, p = this.pose, R = RAZE;
-    const come = 1 - (1 - clamp(t / 1.7, 0, 1)) ** 2.4, go = clamp((t - R.leave) / 3.6, 0, 1), away = go * go * 330, bob = Math.sin(t * 2.6) * .7;
+    const come = 1 - (1 - clamp(t / 1.7, 0, 1)) ** 2.4, go = clamp((t - R.leave) / 3.6, 0, 1), away = go * go * 330, bob = Math.sin(t * 2.6) * .35;
     const y = lerp(this.startAt.y, PERCH_Y, come) + 5 * Math.sin(come * Math.PI) * .5 + bob + 95 * go ** 1.6 + 2.2 * smoothstep(t, R.inhale, R.fire - .15) * (1 - smoothstep(t, R.fire - .1, R.fire + .2));
     this.v.copy(D).multiplyScalar(PERCH);
-    g.position.lerpVectors(this.startAt, this.v, come).addScaledVector(D, away - 3 * smoothstep(t, R.fire, R.fire + .3) * (1 - smoothstep(t, R.stop, R.stop + .6))).setY(y);
-    const turn = smoothstep(t, R.leave - .15, R.leave + 1.05), sweep = this.sweep(t);
+    g.position.lerpVectors(this.startAt, this.v, come).addScaledVector(D, away + 1.8 * Math.exp(-(((t - R.fire - .11) / .15) ** 2)) - 2 * smoothstep(t, R.fire, R.fire + .3) * (1 - smoothstep(t, R.stop, R.stop + .6))).setY(y);
+    const turn = smoothstep(t, R.leave - .1, R.leave + 1.36), sweep = this.sweep(t);
     g.rotation.set(0, Math.atan2(-D.x, -D.z) + turn * Math.PI + sweep * .16, 0);
     g.scale.setScalar(UNIT);
     const rate = 1 - Math.exp(-9 * dt), to = (k: 'upright' | 'rear' | 'nod' | 'jaw' | 'glow' | 'roll' | 'power', v: number) => { p[k] += (v - p[k]) * rate; };
     const inhale = t >= R.inhale && t < R.fire - .12, fire = t >= R.fire - .12 && t < R.stop, gloat = t >= R.stop && t < R.leave;
     to('upright', t < .5 ? .5 : t < R.leave ? .8 : lerp(.8, .1, turn)); to('power', t < R.brake ? 1 : inhale ? 1.15 : fire ? .75 : 1);
     to('rear', inhale ? 1 : fire ? -.55 : gloat ? .5 : 0); to('nod', inhale ? -.1 : fire ? .62 : gloat ? -.25 : .25 * (1 - turn));
-    to('jaw', inhale ? .45 : fire ? 1 : gloat ? .8 : .12); to('glow', inhale ? smoothstep(t, R.inhale, R.fire - .2) : fire ? 1 : 0); to('roll', turn > 0 && turn < 1 ? -.45 : 0);
+    to('jaw', inhale ? .45 : fire ? 1 : gloat ? .8 : .12); to('glow', inhale ? smoothstep(t, R.inhale, R.fire - .2) : fire ? 1 : 0); to('roll', -.42 * Math.sin(turn * Math.PI));
     p.t = t; p.beat += dt * (t < 1.7 ? 1.5 : inhale ? .9 : t > R.leave ? 1.25 : 1.1);
     p.eyes = gloat ? 'shut' : 'open';
     g.visible = go < 1;
@@ -177,6 +191,34 @@ export class DragonRaze {
 
   private burn(t: number): void {
     const R = RAZE, { v, s, q, m4, breath, core } = this;
+    // 입 쪽으로 빨려 들어가던 불씨가 한 점에 모인 다음 불길로 이어진다.
+    const heat = smoothstep(t, R.inhale, R.fire - .08) * (1 - smoothstep(t, R.fire, R.fire + .21));
+    const { kindle, motes, splinters } = this;
+    kindle.visible = motes.visible = heat > 0;
+    if (heat > 0) {
+      kindle.position.copy(this.mouth).addScaledVector(D, -1.2);
+      kindle.scale.setScalar(heat * (1.7 + .12 * Math.sin(24 * t)));
+      for (let i = 0; i < motes.count; i++) {
+        const u = (t * 1.53 + rnd(i, 1)) % 1, a = i * 2.4 + u * .86;
+        const r = 1 + 7 * (1 - u) ** 2;
+        v.copy(kindle.position).addScaledVector(P, Math.sin(a) * r).addScaledVector(D, -r * rnd(i, 2));
+        v.y += Math.cos(a) * r;
+        motes.setMatrixAt(i, m4.compose(v, q.identity(), s.setScalar(.27 * heat * Math.sin(u * Math.PI))));
+      }
+      motes.instanceMatrix.needsUpdate = true;
+    }
+    const wreck = t - R.wreck;
+    splinters.visible = wreck >= 0 && wreck < 1.5;
+    if (splinters.visible) {
+      for (let i = 0; i < splinters.count; i++) {
+        const a = i * 2.4, r = 2 + (5 + 7 * rnd(i, 1)) * wreck;
+        const h = 5 + (8 + 11 * rnd(i, 2)) * wreck - 18 * wreck ** 2;
+        v.set(Math.sin(a) * r, h, Math.cos(a) * r);
+        s.set(.32, .38, .93 + 2.02 * rnd(i, 3)).multiplyScalar(smoothstep(h, 0, 2));
+        splinters.setMatrixAt(i, m4.compose(v, q.setFromEuler(this.spin.set(a, wreck * 7, i + wreck * 9)), s));
+      }
+      splinters.instanceMatrix.needsUpdate = true;
+    }
     // 입에서 집까지 뻗는 불줄기
     const on = t > R.fire - .1 && t < R.stop + .35, go = clamp((t - R.fire + .1) / .22, 0, 1), cut = clamp((t - R.stop) / .3, 0, 1), w = this.sweep(t);
     breath.visible = core.visible = on;
@@ -184,19 +226,69 @@ export class DragonRaze {
       this.aim.copy(D).multiplyScalar(1.5 - 2 * Math.abs(w)).addScaledVector(P, w * 4.5).setY(1.2);
       this.dir.subVectors(this.aim, this.mouth);
       const long = this.dir.length() + 2.5;
+      const pulse = Math.exp(-(((t - R.fire - .23) / .18)**2)) + Math.exp(-(((t - R.wreck) / .29)**2));
+      const width = 6.32 + 2.2 * pulse + .46 * Math.sin(t * 27);
       q.setFromUnitVectors(v.set(0, 0, 1), this.dir.normalize());
       for (const b of [breath, core]) {
         b.position.copy(this.mouth); b.quaternion.copy(q);
         const u = b.material.uniforms;
-        u.uLong.value = long; u.uWide.value = 5.2 * (.9 + .1 * Math.sin(t * 31)); u.uGo.value = go; u.uCut.value = cut;
+        u.uLong.value = long; u.uWide.value = width; u.uGo.value = go; u.uCut.value = cut;
       }
+    }
+    // 분사 방향을 따라 불티가 휘감기고, 지붕에 처음 닿을 때와 무너질 때 충격파가 퍼진다.
+    const { flare, blast } = this;
+    const first = t - R.fire - .08;
+    blast.visible = flare.visible = t > R.fire && t < R.stop + .36;
+    if (blast.visible) {
+      let rings = 0, sparks = 0;
+      for (const [i, age] of [first, wreck].entries()) {
+        if (age < 0 || age >= .42) continue;
+        const k = age / .42, r = (i ? 19 : 13) * (1 - (1-k)**2);
+        v.set(0, (i ? 1.7 : 4.1) + 2.2*k, 0);
+        q.setFromEuler(this.spin.set(-Math.PI/2+.05,0,0));
+        blast.setMatrixAt(rings++,m4.compose(v,q,s.setScalar(r)));
+      }
+      if (on) {
+        q.setFromUnitVectors(v.set(0,0,1),this.dir);
+        for(let j=0;j<2;j++) {
+          const f = ((t-R.fire)*2.23+j*.5)%1;
+          if (f>go || f<cut) continue;
+          v.copy(this.mouth).lerp(this.aim,f);
+          s.setScalar(1.1 + 6.7*f);
+          blast.setMatrixAt(rings++,m4.compose(v,q,s));
+        }
+      }
+      for (let i=0; i<58; i++) {
+        const a = i*2.4, speed = rnd(i,11);
+        if (i<24) {
+          const f = ((t-R.fire)*(2.6+speed)+rnd(i,7))%1;
+          if (!on || f>go || f<cut) continue;
+          const r = 1.3 + (5+3*speed)*f, angle = a + 3*f;
+          v.copy(this.mouth).lerp(this.aim,f).addScaledVector(P, r*Math.sin(angle));
+          v.y += r*Math.cos(angle);
+          q.setFromUnitVectors(this.up,this.dir);
+          s.set(.15,1.4+2*f,.15).multiplyScalar(Math.sin(Math.PI*f));
+        } else {
+          const age = wreck >= 0 ? wreck : first;
+          const k = age / (.44+speed*.48);
+          if (k < 0 || k >= 1) continue;
+          const r = 2+(wreck<0?10:17)*k;
+          const y = 4 + (7+12*speed)*k - 14*k*k;
+          v.set(Math.cos(a)*r,y,Math.sin(a)*r);
+          q.setFromUnitVectors(this.up,s.set(Math.cos(a),1.2-2*k,Math.sin(a)).normalize());
+          s.set(.33,3.8,.33).multiplyScalar(1-k);
+        }
+        flare.setMatrixAt(sparks++,m4.compose(v,q,s));
+      }
+      flare.count = sparks; blast.count = rings;
+      flare.instanceMatrix.needsUpdate = blast.instanceMatrix.needsUpdate = true;
     }
     // 불길: 불이 닿은 자리부터 바깥으로 번지고, 용이 떠난 뒤 하나씩 잦아든다
     const { flames, smoke, embers } = this;
     for (let i = 0; i < flames.count; i++) {
-      const roof = i < 20, a = i * 2.39996, r = roof ? 1.2 + 2.6 * rnd(i, 1) : 3.6 + 8.6 * Math.sqrt(rnd(i, 1));
-      const lit = R.fire + .12 + (roof ? .25 * rnd(i, 2) : r * .085 + .25 * rnd(i, 2)), out = R.stop + 1.1 + 2.3 * rnd(i, 3), low = i % 5 === 0 ? .34 : 0;
-      const size = (roof ? 1.5 : 1.05) * (.65 + .7 * rnd(i, 4)) * smoothstep(t, lit, lit + .28) * Math.max(low, 1 - smoothstep(t, out, out + .9)) * (1 + .5 * Math.exp(-(((t - R.wreck) / .25) ** 2)));
+      const roof = i < 30, a = i * 2.39996, r = roof ? 1.2 + 2.6 * rnd(i, 1) : 3.6 + 8.6 * Math.sqrt(rnd(i, 1));
+      const lit = R.fire + .12 + (roof ? .25 * rnd(i, 2) : r * .065 + .22 * rnd(i, 2)), out = R.stop + 1.1 + 2.3 * rnd(i, 3), low = i % 5 === 0 ? .34 : 0;
+      const size = (roof ? 2.38 : 1.28) * (.65 + .7 * rnd(i, 4)) * smoothstep(t, lit, lit + .28) * Math.max(low, 1 - smoothstep(t, out, out + .9)) * (1 + .87 * Math.exp(-(((t - R.wreck - .11) / .24) ** 2)));
       v.set(Math.sin(a) * r, (roof ? 1.5 + (t < R.wreck ? 4.4 : 1.6) * rnd(i, 5) : .5) + size * .4, Math.cos(a) * r);
       flames.setMatrixAt(i, m4.compose(v, q.identity(), s.setScalar(Math.max(.0001, size))));
     }
@@ -205,8 +297,8 @@ export class DragonRaze {
     // 연기: 집에서 굵게 피어올라 바람에 밀린다
     for (let i = 0; i < smoke.count; i++) {
       const life = (t - R.fire - .5) * .42 + i / smoke.count, k = life - Math.floor(life), born = R.fire + .5 + (Math.floor(life) + 0 - i / smoke.count) / .42, live = t > R.fire + .5 && born > R.fire + .3 ? 1 : 0;
-      const a = i * 2.4, size = live * (.6 + 2.1 * k) * (1 - smoothstep(k, .6, 1)) * (.55 + .75 * rnd(i, 6)) * (t > R.ashes ? .7 : 1);
-      v.set(Math.sin(a) * (1.2 + 2.6 * k), 3 + 18 * k, Math.cos(a) * (1.2 + 2.6 * k)).addScaledVector(D, -7 * k * k);
+      const a = i * 2.4, size = live * (.56 + 2.6 * k) * (1 - smoothstep(k, .6, 1)) * (.55 + .75 * rnd(i, 6)) * (t > R.ashes ? .7 : 1);
+      v.set(Math.sin(a) * (1.2 + 2.6 * k), 3 + 22 * k, Math.cos(a) * (1.2 + 2.6 * k)).addScaledVector(D, -7 * k * k);
       smoke.setMatrixAt(i, m4.compose(v, q.setFromEuler(this.spin.set(i * 1.3 + k, i * 2.1, k * 2)), s.set(size * 1.12, size * .88, size)));
     }
     smoke.instanceMatrix.needsUpdate = true;
@@ -265,9 +357,12 @@ export class DragonRaze {
     const R = RAZE, play = (at: number, key: Parameters<SoundOutput['play']>[0], volume: number, rate = 1) => { if (crossed(at)) this.audio.play(key, volume, rate); };
     play(.05, 'rush', .5, .7); play(R.brake, 'stone', .4, .7); play(R.brake + .5, 'rush', .45, .6);
     play(R.inhale, 'pulse', .5, .6); play(R.inhale + .5, 'assemble', .5, .6);
-    play(R.fire - .1, 'roar', .85, .5); play(R.fire, 'blast', .7, .6);
-    for (let i = 0; i < 9; i++) play(R.fire + i * .3, 'raidFire', .5, .62 + .05 * (i % 3));
-    play(R.wreck, 'house', .9, .8); play(R.wreck + .04, 'blast', .7, .75); play(R.wreck + .3, 'wood', .7, .8); play(R.wreck + .75, 'wood', .5, .7);
+    play(R.fire - .1, 'roar', .85, .5); play(R.fire, 'blast', .72, .67);
+    play(R.fire + .16, 'stone', .59, .65);
+    play(R.fire + .16, 'raidFire', .41, .74);
+    play(R.fire + .94, 'raidFire', .32, .68);
+    play(R.stop - .43, 'raidFire', .26, .59);
+    play(R.wreck, 'house', .9, .8); play(R.wreck + .04, 'blast', .67, .61); play(R.wreck + .3, 'wood', .7, .8); play(R.wreck + .75, 'wood', .5, .7);
     play(R.stop + .15, 'roar', .7, .7);
     play(R.leave + .2, 'rush', .5, .65); play(R.leave + 1, 'rush', .35, .6);
     play(R.ashes + .45, 'defeat', .6);
@@ -276,7 +371,13 @@ export class DragonRaze {
   dispose(): void {
     this.stage.mood.clear();
     this.stage.origin.remove(this.root);
-    for (const m of [this.breath, this.core, this.flames, this.smoke, this.embers, this.scorch]) { m.geometry.dispose(); (m.material as T.Material).dispose(); }
+    for (const m of [this.flare, this.blast, this.kindle, this.motes, this.splinters, this.breath, this.core, this.flames, this.smoke, this.embers, this.scorch]) { m.geometry.dispose(); (m.material as T.Material).dispose(); }
+    this.root.traverse(o => {
+      if (o instanceof T.InstancedMesh) {
+        o.dispose();
+        if (o.name === 'outline') o.geometry.dispose();
+      }
+    });
     this.party.setWind(this.members, 0);
     if (this.stage.overlay) this.stage.overlay.visible = this.fieldVisible;
     this.ui.classList.remove('in-finale');

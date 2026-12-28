@@ -1115,11 +1115,12 @@ export class MonsterView implements MonsterLookup {
         : this.fastFlight || distance2 > far2);
       const type = r.visitor ? r.visitor.monster.type : r.type;
       const a = r.visitor && assaultOf(r, r.visitor, this.time);
-      const marching = !far && !!a && biped(type);
+      // 탑뷰에서 기사단이 거리 경계를 넘어도 걸음과 타격을 계속 보간한다.
+      const marching = !!a && biped(type) && (!far || type === 'knight');
       // 같은 거리에서도 키 큰 종과 확대 조준은 기존 단계를 더 오래 유지한다.
       const height = m.height * r.build.y * big;
       const tiny = low && distance2 > .25 * far2 * height * height;
-      const mode = low ? (tiny ? 'distant' : 'lite') : far ? (stride ? 'walk' : 'far') : marching ? 'march' : 'idle';
+      const mode = marching ? (far ? 'marchLite' : 'march') : low ? (tiny ? 'distant' : 'lite') : far ? (stride ? 'walk' : 'far') : 'idle';
       const mesh = this.mobOf(type, mode);
       mesh.geometry.attributes.eyeCell?.setX(mesh.count, eyeCell(r.build.eyes, marching));
       if (stride && far) mesh.setColorAt(mesh.count, this.walkFrame.setScalar(phase));
@@ -1176,16 +1177,17 @@ export class MonsterView implements MonsterLookup {
     }
   }
 
-  private mobOf(type: string, mode: 'idle' | 'march' | 'far' | 'walk' | 'lite' | 'distant' = 'idle', prepare = false): THREE.InstancedMesh {
+  private mobOf(type: string, mode: 'idle' | 'march' | 'marchLite' | 'far' | 'walk' | 'lite' | 'distant' = 'idle', prepare = false): THREE.InstancedMesh {
     const board = mode === 'far' || mode === 'walk' ? fieldBillboard(type, prepare, mode === 'walk') : null;
-    const marching = mode === 'march';
+    const marching = mode === 'march' || mode === 'marchLite';
     const base = !board && !marching && mode !== 'idle' ? farMonsterModel(type) : null;
     const lite = mode === 'distant' && base ? distantMonsterModel(base) : base;
-    const suffix = board ? (board.walking ? '-walk' : '-far') : lite ? (lite === base ? '-lite' : '-distant') : marching ? '-march' : '';
+    const suffix = mode === 'marchLite' ? '-march-lite' : board ? (board.walking ? '-walk' : '-far') : lite ? (lite === base ? '-lite' : '-distant') : marching ? '-march' : '';
     const key = type + suffix;
     const old = this.mobs.get(key);
     if (old && old.count < old.instanceMatrix.count) return old;
-    const model = board ?? lite ?? monsterModel(type, marching);
+    const model = mode === 'marchLite' ? distantMonsterModel(monsterModel(type, true))
+      : board ?? lite ?? monsterModel(type, marching);
     const mesh = new THREE.InstancedMesh(model.geometry, model.materials, old ? old.count * 2 : 128);
     if (!board && !lite) crowdEyes(mesh, type, old);
     mesh.name = 'field-' + key;

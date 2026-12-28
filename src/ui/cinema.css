@@ -22,6 +22,7 @@ body {
 }
 #feature:hover, #library article:has(a:hover) { border-color: var(--gold); translate: 0 -3px; }
 #feature {
+  margin-top: 28px;
   position: relative; isolation: isolate; overflow: hidden; padding: clamp(22px, 3.4vw, 42px);
   background: linear-gradient(95deg,#230f2b 2%,#401935cc 24%,transparent 58%), url(./cinema/gate.jpg) 0 42% / 68% auto no-repeat #27112c;
 }
@@ -70,6 +71,11 @@ body {
 .still.rebuff_mage { background-image: url(./cinema/rebuff-mage.webp); }
 .still.dragon_hunt { background-image: url(./cinema/dragon-hunt.webp); }
 .still.dragon_fire { background-image: url(./cinema/dragon-fire.webp); }
+.still.tree_bee { background-image: url(./cinema/tree-bee.webp); }
+.still.dwarf_fire { background-image: url(./cinema/dwarf-fire.webp); }
+.still.sky_four { background-image: url(./cinema/sky-four.webp); }
+.still.sky_solo { background-image: url(./cinema/sky-solo.webp); }
+.still.knights { background-image: url(./cinema/knights.webp); }
 .team-1 { background-image: url(./cinema/charge.jpg); }
 .team-2 { background-image: url(./cinema/action-duo.jpg); }
 .team-3 { background-image: url(./cinema/action-trio.jpg); }

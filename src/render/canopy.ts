@@ -22,7 +22,7 @@ const maple: Hue[] = [
 ];
 const wood: Hue = [0x572e36, 0xb36936];
 
-class Plant {
+export class Plant {
   private pos: number[] = [];
   private rgb: number[] = [];
   private indices: number[] = [];

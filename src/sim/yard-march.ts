@@ -52,6 +52,7 @@ function turn(g: Guest, by: number): number {
 /** 이번 걸음의 몸짓을 정하고, 빠르기에 곱할 몫을 돌려준다(한 박자를 통틀면 1 안팎). */
 export function gait(g: Guest, d: number, dt: number, time: number, clumsy: number): number {
   const lively = clamp01((d - 1.5) / 5) * g.slow, kind = g.monster.type;
+  if (kind === 'knight') return 1;
   if (g.raider && d < 3.4) {
     const k = 1 - d / 3.4;
     g.hop = 3.4 * k * (1 - k);

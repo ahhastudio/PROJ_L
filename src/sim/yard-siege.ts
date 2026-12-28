@@ -55,9 +55,9 @@ export class YardSiege {
     yard.roads = this.roads;
     if (f.cleaning) { this.bitten = this.wait = 0; this.house = 1; yard.callOff(); return false; }
     this.wait += dt;
-    if (f.held || f.dragon || this.wait < t.grace) return false;
+    if (f.held || f.dragon || (this.wait < t.grace && !yard.royalAttack)) return false;
     // 무엇을 하고 있든 늘 같은 속도로 몰려온다(무리로 오면 그 수만큼 다음까지 쉰다)
-    if ((this.next -= dt) <= 0) this.next = yard.enlist(t.most[band]) ? t.every * yard.sent : .5;
+    if (this.wait >= t.grace && (this.next -= dt) <= 0) this.next = yard.enlist(t.most[band]) ? t.every * yard.sent : .5;
     this.biting = yard.bite(this.rails, dt, b.yardRadius + .9, b.houseRadius + 1.1);
     for (const i of yard.broken) { this.onRail?.(i); this.onCue?.('rail'); }
     this.bitten = Math.max(0, this.bitten + yard.gnaw * dt - (t.mend + (f.miner ? t.dwarves : 0)) * dt);

@@ -10,7 +10,7 @@ import { peacefulAt } from '../../src/sim/field';
 import { bearingOff, YardRails } from '../../src/sim/yard-rails';
 import { YardSiege } from '../../src/sim/yard-siege';
 import { YardTurrets } from '../../src/sim/yard-turrets';
-import { YardVisitors } from '../../src/sim/yard-visitors';
+import { ROYAL_COMPANY, YardVisitors } from '../../src/sim/yard-visitors';
 
 const CALM = { cleaning: false, held: false, dragon: false, miner: false };
 function yard() {
@@ -18,6 +18,61 @@ function yard() {
   siege.firstRoads();
   return { world, fog, guests, siege, stats: computeStats(newProgress(), data) };
 }
+
+describe('왕국 기사단의 마당 진입', () => {
+  it('남쪽에서 실제 공격 대상으로 달려와 울타리를 부수고 집에 도달한다', () => {
+    const { world, guests, siege, stats } = yard();
+    const before = world.remaining;
+    expect(guests.royalCharge(false)).toBe(ROYAL_COMPANY);
+    const targets = guests.targets().filter(m => m.type === 'knight');
+    expect(targets).toHaveLength(ROYAL_COMPANY);
+    expect(targets.every(m => m.wy < -45 && !world.inField(m.worldId!))).toBe(true);
+    guests.onAttack(0, 0, Math.PI);
+    let first = Infinity;
+    for (let t = 0; t < 32 && siege.house === 1; t += .05) {
+      guests.step(.05, 0, 0, Math.PI, false, false);
+      siege.step(.05, guests, stats, CALM);
+      if (siege.biting) first = Math.min(first, t);
+    }
+    expect(first).toBeLessThan(6);
+    expect(siege.house).toBeLessThan(1);
+    expect(world.remaining).toBe(before);
+    guests.callOff();
+    expect(guests.royalAttack).toBe(false);
+    expect(targets.every(m => world.inField(m.worldId!))).toBe(true);
+  });
+
+  it('대열이 막히면 뒷줄은 제자리에서 기다리고 앞줄에 빈자리가 생기면 전진한다', () => {
+    const { guests } = yard();
+    expect(guests.royalCharge(false)).toBeGreaterThanOrEqual(300);
+    const advance = () => guests.step(.05, 0, 0, Math.PI, false, false);
+    for (let i = 0; i < 210; i++) advance();
+    const knights = guests.guests.filter(g => g.monster.type === 'knight');
+    const rear = knights.filter(g => g.royalStop !== undefined);
+    expect(rear.length).toBeGreaterThan(200);
+    expect(rear.every(g => g.pose === 'wait' && g.speed === 0)).toBe(true);
+    const front = knights.find(g => g.royalStop === undefined)!;
+    front.monster.alive = false;
+    advance();
+    expect(rear.some(g => g.pose === 'walk' && g.speed > 0)).toBe(true);
+  });
+
+  it('성이 무너지면 두 부대가 오고 이어하기 후에도 기사와 체력이 유지된다', () => {
+    const { guests, world } = yard();
+    expect(guests.royalCharge(true)).toBe(2 * ROYAL_COMPANY);
+    const leaders = guests.guests.filter(g => g.monster.type === 'knight' && g.monster.wy > -55);
+    expect(leaders).toHaveLength(6);
+    const first = leaders[0];
+    first.monster.hp *= .62;
+    const saved = world.save(guests.guests.map(g => g.monster));
+    const restored = new YardVisitors(data, [], new Population(data, saved), saved);
+    expect(restored.raiders).toBe(2 * ROYAL_COMPANY);
+    const same = restored.guests.find(g => g.monster.worldId === first.monster.worldId)!;
+    expect(same.monster.type).toBe('knight');
+    expect(same.monster.hp).toBeCloseTo(first.monster.hp);
+    expect(same.monster.wy).toBeCloseTo(first.monster.wy);
+  });
+});
 
 describe('마당의 집 지키기', () => {
   it('가만히 두면 앞길의 울타리부터 부서지고 그다음 집이 무너진다', () => {

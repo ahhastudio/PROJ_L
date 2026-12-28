@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "storyboard:local": "node tools/storyboard-local.mjs",
+    "cutscenes:local": "node tools/cutscenes-local.mjs",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run --testTimeout=20000",
     "bot": "tsx tools/balance-bot.ts",

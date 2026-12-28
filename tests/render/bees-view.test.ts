@@ -77,6 +77,20 @@ describe('세계수의 벌', () => {
     expect(bees()).toHaveLength(1);
   });
 
+  it('두 번째 벌을 맞혀도 카메라는 원래 벌의 같은 시간대 위치를 따라간다', () => {
+    const { view } = setup(), spots = [spot(0), spot(1)], a = new THREE.Vector3(), b = new THREE.Vector3();
+    view.update(0, spots, true);
+    view.knock(0, 0);
+    view.update(.68, spots, true);
+    expect(view.follow(0, a)).toBe(true);
+    view.knock(1, 1);
+    expect(view.follow(0, b)).toBe(true);
+    expect(a.distanceTo(b)).toBeLessThan(.001);
+    view.update(KNOCK_SECONDS - .6, [], true);
+    expect(view.follow(0, b)).toBe(false);
+    expect(view.follow(1, b)).toBe(true);
+  });
+
   it('숨기면 날아가던 벌까지 아무것도 그리지 않는다', () => {
     const { view, drawn } = setup(), all = [spot(0), spot(1), spot(2)];
     view.update(DT, all, true);

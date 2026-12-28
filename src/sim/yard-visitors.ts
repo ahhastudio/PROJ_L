@@ -50,6 +50,8 @@ export interface Guest extends Visitor, March {
   stride: number;
   /** 집을 때리러 온 마물 / 들판으로 돌아가는 중 */
   raider: boolean; leaving: boolean;
+  /** 기사단의 후속 대열에서 앞사람을 따라 멈출 거리. 울타리 앞에서 자리를 맡으면 해제한다. */
+  royalStop?: number;
   /** 길 위 행렬에서 차례를 기다리는 중 */
   queued: boolean;
   /** 집을 둘러싼 자리 번호(없으면 -1), 넘어온 울타리 칸과 그때 방위 */
@@ -72,6 +74,20 @@ interface Spot { angle: number; r: number }
 const MOODS = ['taunt', 'sleep', 'wait', 'sit', 'walk', 'wait'] as const;
 /** 저장과 렌더링에서 방문자 자리를 묶는 단위. */
 export const MEMBERS = 30;
+const ROYAL_FILES = 10;
+export const ROYAL_COMPANY = 3 + 30 * ROYAL_FILES;
+
+/** 성문을 나온 앞줄과 후속 대열의 순서를 마당에서도 유지한다. */
+export function royalRank(index: number, ruins: boolean) {
+  const files = ruins ? 2 * ROYAL_FILES : ROYAL_FILES, leaders = ruins ? 6 : 3;
+  const row = index < leaders ? 0 : 1 + Math.floor((index - leaders) / files);
+  const lane = row ? (index - leaders) % files - (files - 1) / 2 : index - (leaders - 1) / 2;
+  return { row, lane, fan: ruins ? lane * .5 : lane };
+}
+
+const ROYAL_FRONT = 64;
+// 울타리 바깥을 도는 앞줄의 등 뒤에서 합류한다.
+const stagingLine = (x: number) => Math.max(17, 24 - .024 * x * x);
 const JUMP = .28;
 const ESCAPE_END = JUMP + 1.25;
 /** 놀라 달아나는 한계 거리이자 자리를 잡는 가장 먼 거리. */
@@ -469,6 +485,86 @@ export class YardVisitors {
 
   // ── 집을 때리는 마물(yard-siege.ts) ──
 
+  /** 남쪽 성에서 나온 대열을 이어 받고 울타리 앞에서 각자 자리를 잡는다. */
+  royalCharge(ruins: boolean): number {
+    // 일반 행렬이 가득 찬 날에도 성에서 오는 두 부대까지는 자리를 남겨 둔다.
+    const count = Math.min(ROYAL_COMPANY * (ruins ? 2 : 1), MAX_GUESTS + 2 * ROYAL_COMPANY - this.count);
+    if (count <= 0) return 0;
+    const ids = this.population?.recruitKnights(count) ?? Array<number | undefined>(count).fill(undefined);
+    const behind = this.guests.reduce((far, g) => g.raider && g.monster.alive && g.monster.type === 'knight'
+      ? Math.max(far, g.range + 3) : far, 52);
+    ids.forEach((id, i) => {
+      const { row, lane, fan } = royalRank(i, ruins);
+      const along = behind + (row ? 1.45 : 0) + row * 2.52 + Math.abs(fan) * .79 + this.rng.range(-.14, .14);
+      const spacing = row ? (ruins ? 2 : 2.45) : (ruins ? 4 : 6);
+      const side = Math.round(lane * spacing) + .24 * Math.sin(row * 2.3);
+      this.knight(this.freeSlot(), id, Math.atan2(side, -along), Math.hypot(along, side), 1);
+    });
+    return ids.length;
+  }
+
+  private knight(slot: number, id: number | undefined, angle: number, range: number, health: number): void {
+    this.add(slot, id, { angle, r: this.data.balance.yardRadius + .9 }, range);
+    const g = this.guests[slot], m = g.monster, type = 'knight';
+    const { height, radius, demonic } = this.data.monsters[type];
+    const maxHp = monsterHp(type, this.data.zones.humanCastleAt, this.data) * this.data.balance.field.hp;
+    Object.assign(m, { type, height, radius, demonic, maxHp, hp: maxHp * health, gold: monsterGold(type, this.data) });
+    g.from = angle;
+    const stop = stagingLine(m.wx);
+    if (m.wy <= -stop + .01) g.royalStop = stop;
+    g.yaw = g.royalStop === undefined ? angle : Math.PI;
+    g.raider = g.marching = true;
+    g.march = this.rng.range(14.6, 15.6);
+    g.weaveWidth = .17;
+    g.spread = g.brace = 0;
+  }
+
+  private readonly columns = new Map<number, number>();
+  private readonly reserves: Guest[] = [];
+
+  /** 울타리 자리보다 병력이 많을 때는 앞줄 손실만큼만 빈자리를 채운다. */
+  private lineUpKnights(): void {
+    let front = 0;
+    const line = this.reserves;
+    line.length = 0;
+    for (const g of this.guests) {
+      if (!g.raider || !g.monster.alive || g.monster.type !== 'knight') continue;
+      if (g.royalStop === undefined) front++;
+      else line.push(g);
+    }
+    if (!line.length) return;
+    line.sort((a, b) => b.monster.wy - a.monster.wy);
+    this.columns.clear();
+    for (const g of line) {
+      const m = g.monster;
+      const stop = stagingLine(m.wx);
+      if (m.wy >= -stop - .01 && front < ROYAL_FRONT) {
+        g.royalStop = undefined;
+        front++;
+        continue;
+      }
+      const lane = Math.round(m.wx);
+      g.royalStop = this.columns.get(lane) ?? stop;
+      this.columns.set(lane, Math.max(g.royalStop, -m.wy) + 2.17);
+    }
+  }
+
+  private advanceKnight(g: Guest, stop: number, dt: number): void {
+    const m = g.monster, room = -m.wy - stop;
+    const step = Math.min(Math.max(0, room), dt * g.march * walkFactor(g));
+    g.speed = step / dt;
+    g.pose = step > 0 ? 'walk' : 'wait';
+    g.yaw = Math.PI;
+    m.wy += step;
+    g.range = Math.hypot(m.wx, m.wy);
+    g.angle = Math.atan2(m.wx, m.wy);
+    g.phase += dt * Math.min(3.5, g.speed * .24);
+  }
+
+  get royalAttack(): boolean {
+    return this.guests.some(g => g.raider && g.monster.alive && g.monster.type === 'knight');
+  }
+
   get raiders(): number { return this.guests.reduce((n, g) => n + (g.raider && g.monster.alive ? 1 : 0), 0); }
 
   /** 집에 가장 가까이 온 공격자 */
@@ -575,6 +671,7 @@ export class YardVisitors {
     for (const g of this.guests) {
       if (!g.raider) continue;
       if (!g.monster.alive) { g.raider = false; g.seat = -1; continue; }
+      if (g.royalStop !== undefined) continue;
       const at = railAt(g.angle);
       if (g.range >= fence - 1) g.seat = -1;
       if (g.range < fence - 1) {
@@ -588,7 +685,7 @@ export class YardVisitors {
         g.home = fence;
         const gap = g.range < fence + 5 ? rails.gapNear(g.angle) : -1;
         if (gap >= 0) { g.post = -1; this.reframe(g, RAILS[gap] + this.rng.range(-.06, .06), fence); rails.busy(gap); }
-        else { this.station(g); if (g.post >= 0) g.home = this.posts[g.post].r; }
+        else if (g.monster.type !== 'knight' || g.range < fence + 9) { this.station(g); if (g.post >= 0) g.home = this.posts[g.post].r; }
       }
       if (g.pose !== 'bash') continue;
       this.biters.push(g.monster);
@@ -602,6 +699,7 @@ export class YardVisitors {
   /** 울타리를 넘었다: 집 둘레의 빈자리를 맡는다. 뒷줄은 앞줄이 비면 나선다. */
   private fenceLine = 0;
   private posts: Seat[] = [];
+  private royalPosts: boolean[] = [];
   private frontPosts = 0;
   private backRow = 0;
   private readonly held = new Set<number>();
@@ -610,8 +708,9 @@ export class YardVisitors {
   private muster(fence: number): void {
     if (this.fenceLine !== fence) {
       this.fenceLine = fence;
-      this.posts = fencePosts(fence, (a, r) => peacefulAt(a, this.data)
-        || this.obstacles.some((o) => (r * Math.sin(a) - o.wx) ** 2 + (r * Math.cos(a) - o.wy) ** 2 < (o.radius + .5) ** 2));
+      this.posts = fencePosts(fence, (a, r) => this.obstacles.some((o) => (r * Math.sin(a) - o.wx) ** 2 + (r * Math.cos(a) - o.wy) ** 2 < (o.radius + .5) ** 2));
+      // 평소에는 비워 두는 남쪽도 기사단은 공격할 수 있다.
+      this.royalPosts = this.posts.map(s => peacefulAt(s.angle, this.data));
       this.frontPosts = this.posts.filter((s) => !s.row).length;
     }
     this.held.clear();
@@ -630,13 +729,17 @@ export class YardVisitors {
     const was = g.post;
     if (was >= 0 && !this.posts[was].row) return;
     if (was < 0) g.from = g.angle;
-    const at = Math.atan2(g.monster.wx, g.monster.wy), road = this.roads[this.roadOf(g.from)]?.bearing ?? g.from;
+    const at = Math.atan2(g.monster.wx, g.monster.wy), knight = g.monster.type === 'knight';
+    const road = knight ? Math.PI : this.roads[this.roadOf(g.from)]?.bearing ?? g.from;
     let mates = 0;
-    for (const o of this.guests) if (o.raider && o.monster.alive && Math.abs(bearingOff(o.from, road)) < FRONT_HALF) mates++;
-    const wide = Math.PI / 3 * Math.max(1, mates / 15);
+    if (!knight) for (const o of this.guests) {
+      if (o.raider && o.monster.alive && Math.abs(bearingOff(o.from, road)) < FRONT_HALF) mates++;
+    }
+    const wide = knight ? Math.PI : Math.PI / 3 * Math.max(1, mates / 15);
     let best = -1, least = Infinity;
     for (let i = 0; i < (was >= 0 ? this.frontPosts : this.posts.length); i++) {
       const s = this.posts[i];
+      if (!knight && this.royalPosts[i]) continue;
       if (this.held.has(i) || Math.abs(bearingOff(s.angle, road)) > wide) continue;
       const cost = s.row * 100 + Math.abs(bearingOff(s.angle, at)) + (this.held.has(i - 1) ? .12 : 0) + (this.held.has(i + 1) ? .12 : 0);
       if (cost >= least || (s.row && this.stood(s))) continue;
@@ -730,6 +833,12 @@ export class YardVisitors {
       g.raider = false;
       g.seat = g.post = -1;
       if (!g.monster.alive) continue;
+      if (g.monster.type === 'knight') {
+        g.monster.alive = false;
+        if (g.monster.worldId !== undefined) this.population?.putBack(g.monster.worldId);
+        g.monster.worldId = undefined;
+        continue;
+      }
       let home = this.inner + this.rng.range(0, 14), angle = g.angle;
       for (let k = 0; k < 10 && !this.fits(angle, home, g); k++) { angle = g.angle + this.rng.range(-.5, .5); home = this.inner + this.rng.range(0, 14 + 2 * k); }
       this.reframe(g, angle, home);
@@ -815,6 +924,7 @@ export class YardVisitors {
     g.delay = range === undefined ? this.rng.range(0, this.tune.delay) : 0;
     g.pose = 'walk';
     g.alert = g.raider = g.leaving = g.queued = g.marching = false;
+    g.royalStop = undefined;
     g.seat = g.post = -1;
     g.slow = 1;
     g.wet = 0;
@@ -836,18 +946,30 @@ export class YardVisitors {
 
   private restore(saved: PopulationSave): void {
     const waveSlots = new Set(Array.isArray(saved.waveSlots) ? saved.waveSlots : []);
+    const knights = new Map<number, [number, number]>();
+    if (Array.isArray(saved.knights)) for (const row of saved.knights) {
+      if (!Array.isArray(row)) continue;
+      const [slot, angle, health] = row;
+      if (Number.isFinite(angle) && health > 0 && health <= 1) knights.set(slot, [angle, health]);
+    }
     const columns = new Map<number, Spot>();
     if (Array.isArray(saved.columns)) for (const row of saved.columns) {
       if (!Array.isArray(row)) continue;
       const [slot, angle, r] = row;
       if (Number.isFinite(angle) && Number.isFinite(r) && r >= COLUMN_FROM && r <= COLUMN_TO + 1) columns.set(slot, { angle, r });
     }
+    // 빈자리가 부족해도 뒤쪽에 저장된 정규 대열은 복원한다.
     // 예전 저장의 차선 자리는 쓰지 않는다. 같은 칸에, 저장된 거리만큼 떨어진 곳에서 새로 고른 자리로 온다.
     while (this.guests.length < saved.yard.length) this.grow();
     for (const [slot, e] of saved.yard.entries()) {
       if (!Array.isArray(e) || e[0] < 0 || !Number.isFinite(e[1]) || (this.population && !this.population.alive(e[0]))) continue;
+      const guard = knights.get(slot);
+      if (guard) {
+        this.knight(slot, e[0], guard[0], Math.min(COLUMN_TO, Math.max(1, e[1])), guard[1]);
+        continue;
+      }
       const column = columns.get(slot), at = column ?? this.spot();
-      if (!at) break;
+      if (!at) { this.population?.putBack(e[0]); continue; }
       const zone = waveSlots.has(slot) ? this.population?.birthZone(e[0]) : undefined;
       this.add(slot, this.population ? e[0] : undefined, at, Math.max(at.r, Math.min(zone ? this.data.balance.roadLength : this.tune.reach, e[1])));
       if (zone) this.armWave(this.guests[slot].monster, zone.id);
@@ -897,6 +1019,7 @@ export class YardVisitors {
   }
 
   private alert(g: Guest, x: number, y: number, bearing: number): void {
+    if (g.raider && g.monster.type === 'knight') return;
     const local = toLocal(g.monster.wx, g.monster.wy, x, y, bearing);
     const inSight = local.d > 0 && local.d < 34 && Math.abs(local.x) < 3 + .52 * local.d;
     if (inSight && !g.alert && g.pose !== 'startle' && g.pose !== 'flee') {
@@ -975,6 +1098,7 @@ export class YardVisitors {
     this.sendHome(dt);
     this.watchers(dt);
     this.column(dt);
+    this.lineUpKnights();
     this.nextShuffle -= dt;
     if (this.nextShuffle <= 0) {
       this.nextShuffle = this.rng.range(.3, .8) * this.tune.press * (1 - .7 * this.emptiness);
@@ -991,6 +1115,10 @@ export class YardVisitors {
       const m = g.monster;
       g.marching = !this.truce && !g.leaving && (g.queued || g.raider || (g.home <= this.tune.near && this.inFront(g.angle)));
       if (g.marching) g.wander = 0;
+      if (g.raider && g.royalStop !== undefined) {
+        this.advanceKnight(g, g.royalStop, dt);
+        continue;
+      }
       if (charging) this.alert(g, x, y, bearing);
       else g.alert = false;
       if (g.alert || g.pose === 'startle' || g.pose === 'flee') g.marching = false;
@@ -1038,7 +1166,7 @@ export class YardVisitors {
         if (g.raider && d <= 12) g.speed = Math.max(g.stride, 8);
         g.speed *= walkFactor(g) * gait(g, d, dt, this.time, this.tune.clumsy);
         g.phase += dt * Math.max(0, Math.min(3.5, g.speed / 2 - 1));
-        const lane = this.lane(g);
+        const lane = m.type === 'knight' ? null : this.lane(g);
         if (lane !== null) {
           // 밝혀진 길에 들어서서 길을 따라 온다. 길에서 멀면 비스듬히 달려 들어온다
           across += lane;

@@ -17,8 +17,8 @@ const SQUASH = .2, GONE = 2.1;
 const TEASE_SECONDS = 1.2;
 /** 몸길이(m) */
 const spanOf = (id: number) => id === QUEEN ? 300 : 200;
-const TINTS = [0xffffff, 0xecffd0, 0xfff0a8] as const;
-const PUFFS = 90, PUFF_LIFE = .75;
+const TINTS = [0xffffff, 0xfff1c0, 0xffc449] as const;
+const PUFFS = 68, PUFF_LIFE = .68;
 const TURN = Math.PI * 2;
 
 interface Bee {
@@ -26,7 +26,7 @@ interface Bee {
   /** 마지막으로 본 자리와 거기서 잰 빠르기(m, m/s) */
   at: THREE.Vector3; speed: THREE.Vector3;
   yaw: number; pitch: number; roll: number; fly: number;
-  tease: number; seen: boolean;
+  phase: number; tease: number; seen: boolean;
 }
 
 /** 바람이 샌 자국: 외곽선과 자리를 함께 쓰는 뭉게구름. 한꺼번에 수십 개가 뜨므로 blaze.ts의 연기보다 성기게 빚는다. */
@@ -69,6 +69,12 @@ class Knock {
       mesh.scale.setScalar(size); mesh.renderOrder = 24 + i;
       this.star.add(mesh);
     });
+    for (const sign of [-1, 1]) {
+      const echo = new THREE.Mesh(shape, flat(0xffed87));
+      echo.position.set(sign * 1.26, sign * .68, 0);
+      echo.renderOrder = 24;
+      this.star.add(echo);
+    }
     this.star.visible = false;
     stage.origin.add(this.pop.root, this.puffs, this.star);
   }
@@ -85,20 +91,22 @@ class Knock {
   }
 
   /** 맞고 나서 t초의 자리 */
-  private path(t: number, out: THREE.Vector3): THREE.Vector3 {
+  path(t: number, out: THREE.Vector3): THREE.Vector3 {
     const u = clamp((t - SQUASH) / (GONE - SQUASH), 0, 1), S = this.span / 200;
     // 처음에는 툭 튕기고 고리를 그리다가 끝에서 하늘로 쭉 빨려 간다
-    const away = .3 * u + .7 * u ** 2.2, loop = 215 * S * (1 - u) ** 1.1 * smoothstep(u, 0, .14), a = TURN * 2.6 * u ** .85;
+    const kick = 1 - (1 - u) ** 6;
+    const loop = TURN * Math.min(1, u / .66);
+    const lift = 155 * kick + 1745 * u ** 3;
     return out.copy(this.from)
-      .addScaledVector(this.way, 2000 * away + loop * Math.sin(a) * .8)
-      .addScaledVector(this.side, loop * Math.sin(a) * .8)
-      .setY(this.from.y + 1900 * (.42 * u + .58 * u ** 2) + loop * (1 - Math.cos(a)) * .55);
+      .addScaledVector(this.way, 170 * kick + 1830 * u ** 3.2)
+      .addScaledVector(this.side, S * (172 * Math.sin(loop) * (1 - smoothstep(u, .48, .66)) + 360 * u ** 2))
+      .setY(this.from.y + lift + 117 * S * (1 - Math.cos(loop)));
   }
 
   /** 바람이 빠져 쪼그라든 정도. 끝에는 점이 된다. */
   private left(t: number): number {
     const u = clamp((t - SQUASH) / (GONE - SQUASH), 0, 1);
-    return Math.max(.03, (1 - .97 * u ** 1.25));
+    return Math.max(.03, (1 - .97 * u ** 2.08));
   }
 
   update(dt: number, model: BeeModel | undefined): void {
@@ -116,14 +124,14 @@ class Knock {
       if (held) v.copy(way).negate();
       else {
         this.path(t - .02, v).sub(this.path(t + .02, w)).normalize();
-        v.addScaledVector(w.copy(stage.camera.position).sub(stage.origin.position).sub(at).normalize(), .95).normalize();
+        v.addScaledVector(w.copy(stage.camera.position).sub(stage.origin.position).sub(at).normalize(), 1.68).normalize();
       }
-      if (held) g.position.addScaledVector(this.side, this.span * .03 * Math.sin(t * 95));
+      if (held) g.position.addScaledVector(this.side, this.span * .026 * Math.sin(t * 54));
       const yaw = Math.atan2(v.x, v.z), pitch = -Math.asin(clamp(v.y, -1, 1)), flap = Math.sin(t * 47);
-      g.rotation.set(pitch * .8, yaw, held ? 0 : (t - SQUASH) * 11, 'YXZ');
+      g.rotation.set(pitch * .8, yaw, held ? 0 : .34 * Math.sin(9 * (t - SQUASH)) + TURN * (smoothstep(t, .43, 1.25) + .5 * smoothstep(t, 1.32, GONE)), 'YXZ');
       const flatten = held ? .45 * Math.sin(Math.PI * Math.min(1, t / SQUASH) ** .5) : 0;
       // 바람 빠지는 풍선처럼 몸이 푸르르 떤다
-      const f = held ? 0 : .13 * flap;
+      const f = held ? 0 : .055 * flap;
       g.scale.set(size * (1 + flatten * .6 + f), size * (1 + flatten * .6 - f), size * (1 - flatten + (held ? 0 : .1)));
       model.pose({ fly: held ? .3 : .8, moon: 0, wag: 0, brace: 0, dazed: true, t });
     }
@@ -135,7 +143,7 @@ class Knock {
       if (life <= 0 || life >= 1) continue;
       this.path(born, v).addScaledVector(way, Math.sin(i * 5.1) * this.span * .05).addScaledVector(this.side, Math.sin(i * 2.7) * this.span * .06);
       v.y += Math.sin(i * 3.9) * this.span * .05 - this.span * .12 * life;
-      const size = this.span * (.045 + .11 * this.left(born)) * Math.sin(Math.PI * life ** .4) * (.8 + .3 * Math.sin(i * 7.3));
+      const size = this.span * (.032 + .068 * this.left(born)) * Math.sin(Math.PI * life ** .4) * (i % 3 === 2 ? .48 : .89 + .22 * Math.sin(i * 7.3));
       this.puffs.setColorAt(n, this.c.setHex(TINTS[i % 3]));
       this.puffs.setMatrixAt(n++, m.compose(v, q.setFromEuler(e.set(i, i * 2.3, i * .7)), s.setScalar(Math.max(.001, size))));
     }
@@ -151,7 +159,11 @@ class Knock {
       this.star.position.copy(at);
       const far = v.copy(at).add(stage.origin.position).distanceTo(stage.camera.position);
       this.star.quaternion.copy(stage.camera.quaternion);
-      this.star.rotateZ(.5 * k);
+      this.star.rotateZ(.64 * k);
+      for (let i = 2; i < 4; i++) {
+        const delay = (i - 1) * .12;
+        this.star.children[i].scale.setScalar(.31 * Math.sin(Math.PI * clamp((k - delay) / .65, 0, 1)));
+      }
       this.star.scale.setScalar(Math.max(.001, far * .13 * Math.sin(Math.PI * k ** .45)));
     }
   }
@@ -179,7 +191,7 @@ export class BeesView {
       const model = new BeeModel(id === QUEEN);
       model.group.visible = false;
       this.stage.origin.add(model.group);
-      this.bees.set(id, b = { model, at: new THREE.Vector3(), speed: new THREE.Vector3(), yaw: 0, pitch: 0, roll: 0, fly: 0, tease: Infinity, seen: false });
+      this.bees.set(id, b = { model, at: new THREE.Vector3(), speed: new THREE.Vector3(), yaw: 0, pitch: 0, roll: 0, fly: 0, phase: id * 3.7, tease: Infinity, seen: false });
     }
     return b;
   }
@@ -187,6 +199,14 @@ export class BeesView {
   get falling(): { at: THREE.Vector3; span: number; t: number } | null {
     const k = this.knocks.filter(k => k.live).sort((a, b) => a.t - b.t)[0];
     return k ? { at: k.at, span: k.span, t: k.t } : null;
+  }
+
+  /** 카메라는 맞힌 벌을 일정 시간차로 따라간다. 다른 벌이 뒤이어 맞아도 시선을 뺏지 않는다. */
+  follow(id: number, target: THREE.Vector3): boolean {
+    const k = this.knocks.find(k => k.live && k.id === id);
+    if (!k) return false;
+    k.path(k.t - .062, target);
+    return true;
   }
 
   knock(id: number, bearing: number): void {
@@ -235,7 +255,8 @@ export class BeesView {
     b.pitch += (going * clamp(.12 - b.speed.y / 500 + flat / 1900, -.45, .5) - b.pitch) * k;
     b.roll += (going * clamp(-veer * .7, -.5, .5) - b.roll) * k;
     // 멈춘 벌은 맞는 자리에서 벗어나지 않게 조금만 까딱인다(10m 안)
-    const bob = lerp(6, 16, b.fly) * Math.sin(t * lerp(4.2, 9, b.fly)), shake = spot.brace * 5 * Math.sin(t * 71);
+    b.phase += dt * lerp(4.2, 9, b.fly);
+    const bob = lerp(6, 16, b.fly) * Math.sin(b.phase), shake = spot.brace * 5 * Math.sin(t * 71);
     g.position.copy(v); g.position.y += bob * (1 - .5 * spot.brace);
     g.position.x += shake * Math.cos(home); g.position.z -= shake * Math.sin(home);
     g.rotation.set(b.pitch, b.yaw, b.roll + .05 * Math.sin(t * 2.9) * (1 - b.fly) + .12 * spot.brace * Math.sin(t * 83), 'YXZ');

@@ -4,8 +4,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GAME_DATA } from '../sim/data';
 import { DwarfModel, loadDwarf, MINER, type DwarfLook } from './dwarf-model';
+import { makeEmbers } from './ending/blaze';
 import { RelicGift } from './elves';
-import { box, cone, cyl, glowing, part } from './models';
+import { box, cone, cyl, glowing, limb, part } from './models';
 import { toonMaterial } from './toon';
 import { ball, body, Burst, rnd, type Geo } from './wonder-parts';
 
@@ -73,10 +74,14 @@ export function campLogs(r: number, x = 0, z = 0): Geo[] {
 const HOME = GAME_DATA.wonders.find(w => w.id === 'dwarf')!, FAR = Math.hypot(HOME.x, HOME.y);
 /** 집 쪽에서 모닥불을 보는 카메라. eye와 look은 야영지를 원점으로 한 화면 좌표(m)로 채운다. */
 export function campCamera(t: number, eye: THREE.Vector3, look: THREE.Vector3): { x: number; y: number } {
-  const ux = HOME.x / FAR, uy = HOME.y / FAR, u = smoothstep(t, CAMP_WARM, CAMP_CHEER);
+  const ux = HOME.x / FAR, uy = HOME.y / FAR;
   const put = (v: THREE.Vector3, across: number, up: number, out: number): void => { v.set(-ux * out + uy * across, up, uy * out + ux * across); };
-  put(eye, 8, lerp(38, 27, u), lerp(128, 92, u) - 3 * t);
-  put(look, 0, lerp(26, 14, u), 0);
+  const warm = smoothstep(t, .18, CAMP_WARM + .45), gift = smoothstep(t, CAMP_CHEER - .52, CAMP_GIFT + .5);
+  const leave = smoothstep(t, CAMP_LEAVE - .46, CAMP_SECONDS);
+  const kick = Math.sin(Math.PI * smoothstep(t, CAMP_BOOM, CAMP_BOOM + .46));
+  put(eye, 31 - 39 * warm + 10 * gift + 18 * leave, 36 - 14 * warm + 7 * gift + 9 * leave,
+    102 - 37 * warm + 13 * gift + 6 * kick + 29 * leave);
+  put(look, 2 - 2 * warm, 17 - 9 * warm + 8 * gift - 7 * leave, 9 - 11 * warm + 10 * gift + 39 * leave);
   eye.multiplyScalar(SCENE); look.multiplyScalar(SCENE);
   return { x: HOME.x, y: HOME.y };
 }
@@ -109,10 +114,76 @@ function ruin(): Geo[] {
   return out;
 }
 
-/** 드워프의 천막. 눈이 얹혀 있다 */
+/** 박음질한 천막, 밧줄과 말뚝, 눈 쌓인 처마. */
 export function tent(x: number, z: number, r: number, color: number, snowy: boolean): Geo[] {
-  const h = r * 1.45, out = [part(cone(r, h, 6), color, { x, y: h / 2, z, ry: .5 }), part(cone(r * .42, h * .62, 3), 0x2b2433, { x, y: h * .3, z: z + r * .62, rx: -.5 }), part(cyl(r * .045, r * .045, h * .4, 5), 0x7a4c2c, { x, y: h * 1.06, z })];
-  if (snowy) out.push(part(cone(r * .56, h * .54, 6), 0xf6fbff, { x, y: h * .755, z, ry: .5 }), part(ball(1, 1), 0xf6fbff, { x: x - r * .8, y: 0, z: z + r * .3, sx: r * .6, sy: r * .2, sz: r * .5 }));
+  const h = 1.48*r, wood = 0x77432b, brass = 0xf4ae37, snow = 0xf6fbff;
+  const out: Geo[] = [
+    part(cyl(r*.82, r, h*.35, 10),color,{x,y:h*.175,z}),
+    part(cyl(r*.96, r*1.02, h*.12, 10),0x492f38,{x,y:h*.06,z}),
+    part(cyl(r*.98, r, h*.04, 10),brass,{x,y:h*.126,z}),
+    part(cone(r*1.08,h*.74,10),color,{x,y:h*.70,z}),
+    part(cyl(r*1.04,r*1.09,r*.061,10),brass,{x,y:h*.34,z}),
+    part(cyl(r*.047,r*.054,h*.38,6),wood,{x,y:h*1.08,z}),
+    part(ball(r*.092,1),brass,{x,y:h*1.29,z}),
+    part(box(r*.44,r*.21,.5),color,{x:x+r*.23,y:h*1.18,z,rz:-.12}),
+    part(box(r*.59,r*.67,r*.24),0x321f30,{x,y:r*.33,z:z+r*.89}),
+    part(box(r*.63,r*.084,r*.29),wood,{x,y:r*.69,z:z+r*.91}),
+    part(box(r*.6,r*.08,r*.39),0xb8784a,{x,y:.68,z:z+r}),
+  ];
+  for(const s of [-1,1]) {
+    out.push(part(cyl(.7,.93,r*.79,7),wood,{x:x+s*r*.29,y:r*.35,z:z+r,rz:s*.23}),
+      part(box(.91,r*.69,1.7),brass,{x:x+s*r*.225,y:r*.34,z:z+r*.997,rz:s*.22}),
+      limb([[x+s*r*.76,r*.77,z],[x+s*r,r*.32,z+4],[x+s*r*1.34,1.4,z+9]],()=>.32,0xe3b67f,6,4),
+      part(cyl(.81,1,4.6,6),wood,{x:x+s*r*1.34,y:2.1,z:z+9,rz:-s*.25}));
+  }
+  for (let i=0;i<10;i++) {
+    const a=(i+.5)*Math.PI/5;
+    out.push(part(box(1, r*.49, 1),wood,{x:x+r*.91*Math.sin(a),y:r*.25,z:z+r*.91*Math.cos(a),ry:a}));
+    if (snowy) out.push(part(ball(1,1),snow,{x:x+r*.62*Math.sin(a),y:h*.64,z:z+r*.62*Math.cos(a),sx:.23*r,sy:.073*r,sz:.17*r,ry:a,rx:.77}));
+  }
+  if (snowy) out.push(part(cone(r*.75,h*.52,10),snow,{x,y:h*.84,z}),
+    part(ball(1,1),snow,{x:x-r*.8,y:0,z:z+r*.36,sx:r*.6,sy:r*.22,sz:r*.52}));
+  return out;
+}
+
+/** 광차와 장작더미는 모닥불 양옆에만 놓아 드워프들이 뛰어갈 길을 비운다. */
+function supplies(): Geo[] {
+  const out: Geo[] = [], steel=0x38405b, brass=0xffbb43, snow=0xf3faff;
+  const cart: Geo[] = [];
+  for (let j=0;j<3;j++) cart.push(part(box(13.5+j*.55,2.15,10+j*.4),j%2?0x9e522a:0xbd7238,{y:4.5+j*2.36}));
+  for (const y of [3.5,10.62]) cart.push(part(box(15.8,1.14,11.9),steel,{y}));
+  for (const x of [-5.35,5.35]) for(const sign of [-1,1]) {
+    const z=sign*5.55;
+    cart.push(part(box(1.28,7.1,.86),steel,{x,y:7,z}),
+      part(cyl(2.85,2.85,1.35,12),steel,{x,y:2.85,z,rx:Math.PI/2}),
+      part(cyl(1.93,1.93,1.5,12),0xa86a46,{x,y:2.85,z,rx:Math.PI/2}),
+      part(cyl(.87,.87,1.86,8),brass,{x,y:2.85,z,rx:Math.PI/2}),
+      part(ball(.48,1),brass,{x,y:8.7,z:z+sign*.47}));
+  }
+  for(let i=0;i<10;i++){
+    const x=4.8*Math.sin(i*2.4), z=3*Math.cos(i*2.4), y=11+3*rnd(i,6);
+    cart.push(part(new THREE.IcosahedronGeometry(2.92,0),[0x4e657b,0x2392bc,0xe3892c][i%3],{x,y:y-1,z,ry:i}),
+      part(new THREE.OctahedronGeometry(1.95),i%2?0x68e5ff:0xffd950,{x,y:y+1,z,sy:1.55,rz:.5*Math.sin(i)}));
+  }
+  out.push(...cart.map(piece=>piece.rotateY(-.37).translate(45,0,4)));
+  function log(x:number,y:number,z:number,r:number,l:number) {
+    out.push(part(cyl(r,r,l,10),0x77432a,{x,y,z,rx:Math.PI/2}));
+    for(const sign of [-1,1]) {
+      const end=z+sign*l*.5;
+      out.push(part(cyl(r*.8,r*.8,.28,10),0xeab56c,{x,y,z:end,rx:Math.PI/2}),
+        part(cyl(r*.43,r*.43,.42,9),0xb46a39,{x,y,z:end,rx:Math.PI/2}),
+        part(cyl(r*1.04,r*1.04,.76,10),0x532c29,{x,y,z:end-sign*l*.18,rx:Math.PI/2}));
+    }
+    out.push(part(ball(1,1),snow,{x,y:y+r*.85,z:z-l*.17,sx:r*.86,sy:.5,sz:l*.29}));
+  }
+  for(const s of [-1,1]) log(s*31,2.45,9,2.55,17);
+  for(let i=0;i<6;i++) log(-44+[0,-4,4,-2,2,0][i],i<3?2:i<5?5.5:9,-6,2,13+rnd(i,4)*4);
+  // 장작을 패던 도끼
+  out.push(part(cyl(3.8,4.25,5.4,10),0x784225,{x:-43,y:2.7,z:9}),
+    part(cyl(3.38,3.4,.36,10),0xefbe7a,{x:-43,y:5.4,z:9}),
+    part(cyl(.65,.75,13,7),0xb5642e,{x:-45,y:11,z:9,rz:.48}),
+    part(box(5,4,1.5),steel,{x:-43,y:7.1,z:9,rz:.38}),
+    part(box(4.6,1.2,1.6),0xc8d5e1,{x:-43,y:5.9,z:9,rz:.38}));
   return out;
 }
 
@@ -120,7 +191,8 @@ export class DwarfCampView {
   readonly group = new THREE.Group();
   /** 이사를 떠나면 사라지는 것들 */
   private readonly camp = new THREE.Group();
-  private readonly fire = blaze(10, 36);
+  private readonly fire = blaze(6.3, 18.5);
+  private readonly sparks = makeEmbers(48);
   private readonly ember = blaze(2.3, 6);
   private readonly bolt = new THREE.Group();
   /** 불을 바라는 생각풍선 */
@@ -154,17 +226,19 @@ export class DwarfCampView {
     g.add(castle, camp, this.wish);
     camp.add(body([
       ...campLogs(6), ...tent(-46, -34, 17, 0xa8553f, true), ...tent(48, -36, 19, 0x4f6f8f, true),
-      // 광석을 조금 실은 광차
-      part(box(13, 7, 9), 0x8a5a36, { x: 47, y: 7, z: 4, ry: -.4 }), part(box(14.4, 1.6, 10.4), 0x4a4658, { x: 47, y: 11, z: 4, ry: -.4 }),
-      ...[-1, 1].flatMap(a => [-1, 1].map(b => part(cyl(2.2, 2.2, 1.4, 9), 0x4a4658, { x: 47 + a * 4.6 + b * 1.8, y: 2.2, z: 4 + b * 4.6 - a * 1.8, rx: Math.PI / 2 }))),
-      ...[0, 1, 2].map(i => part(new THREE.OctahedronGeometry(3.2, 0), i % 2 ? 0x56c8ff : 0xffc02e, { x: 44 + i * 3.4, y: 12.4, z: 4 + (i % 2) * 2, ry: i })),
-      // 깔고 앉은 통나무
-      ...[-1, 1].map(s => part(cyl(2.3, 2.3, 17, 8), 0x74452a, { x: s * 31, y: 2.2, z: 9, rx: Math.PI / 2, ry: 0 })),
+      ...supplies(),
     ], .32));
     const snow = 0xf6fbff;
     this.frost = body([[0, 13.6, 0, 3.4], [-6, 3.2, 6, 3.4], [7, 3, 4, 3], [-4, 8, 3, 2.2], [4.6, 7.4, 2.6, 2]].map(([x, y, z, r]) => part(ball(1, 1), snow, { x, y, z, sx: r, sy: r * .5, sz: r })), .25);
-    camp.add(this.frost, this.fire, this.ember);
-    this.fire.position.y = 1; this.ember.position.set(0, 1, 5);
+    camp.add(this.frost, this.fire, this.ember, this.sparks);
+    this.fire.children[1].position.z += 1.25;
+    this.fire.children[2].position.z += 1.86;
+    const color = new THREE.Color();
+    (this.sparks.material as THREE.MeshBasicMaterial).color.setHex(0xffffff);
+    for (let i = 0; i < this.sparks.count; i++) {
+      this.sparks.setColorAt(i, color.setHex(i < 16 ? 0xfff9ed : i % 2 === 0 ? 0xffbc39 : 0xffee82));
+    }
+    this.fire.position.set(0, 1, 1.8); this.ember.position.set(0, 1, 5);
     this.glow = new THREE.Mesh(halo(40), new THREE.MeshBasicMaterial({ color: 0xff9a3c, transparent: true, vertexColors: true, depthWrite: false, fog: false }));
     this.glow.position.y = .5;
     camp.add(this.glow);
@@ -172,6 +246,10 @@ export class DwarfCampView {
     this.bolt.add(glowing(ball(5, 2), 0xfff0a0), glowing(ball(7, 2), 0xff8a1e));
     const shine = (this.bolt.children[1] as typeof this.glow).material;
     shine.transparent = true; shine.opacity = .6; shine.depthWrite = false;
+    for (let i = 1; i <= 5; i++) {
+      const tail = glowing(ball(4.5 - i * .72, 1), i % 2 ? 0xffbe37 : 0xfff1a6, { z: i * 4.7, y: i * 1.85 });
+      this.bolt.add(tail);
+    }
     camp.add(this.bolt);
 
     const flat = (geo: THREE.BufferGeometry, color: number, z: number): THREE.Mesh => glowing(geo, color, { z });
@@ -192,7 +270,7 @@ export class DwarfCampView {
     g.add(this.smoke, this.smokeLine);
     const hoard = new THREE.Group();
     hoard.scale.setScalar(.34);
-    this.gems = [0xffd23a, 0xffc12e, 0x56e0ff, 0xff5a8a, 0x8aff7a].map((c, i) => new Burst(hoard, i < 2 ? 34 : 14, c, i < 2 ? 5 : 6, false));
+    this.gems = [0xffd23a, 0xffc12e, 0x56e0ff, 0xff5a8a, 0x8aff7a].map((c, i) => new Burst(hoard, i < 2 ? 16 : 7, c, i < 2 ? 3.6 : 4.5, false));
     camp.add(hoard, this.gift.root);
     this.rest(false);
   }
@@ -261,10 +339,29 @@ export class DwarfCampView {
   private paint(clock: number, near = true): void {
     if (this.gone) return;
     const scene = this.t >= 0, t = scene ? clock : -1, lit = scene ? t - CAMP_BOOM : -1, on = lit >= 0;
-    this.fire.visible = on;
+    this.fire.visible = this.sparks.visible = on;
     if (on) {
-      const born = Math.max(.05, pop(lit * .9) + 1.3 * Math.exp(-lit * 3.2)), wide = Math.min(1.5, born);
-      this.fire.scale.set(wide * (1 + .08 * Math.sin(clock * 9)), born * (1 + .13 * Math.sin(clock * 13)), wide);
+      const rise = Math.max(.2, pop(lit * 1.9)), kick = Math.exp(-(((lit - .14) / .14) ** 2));
+      const wide = .84 + .24 * kick + .05 * Math.sin(9 * t);
+      this.fire.scale.set(wide, (.88 * rise + .69 * kick) * (1 + .08 * Math.sin(t * 11)), wide);
+      this.fire.children.forEach((tongue, i) => {
+        tongue.rotation.z = .1 * Math.sin(6 * t + i * 1.8);
+        tongue.scale.y = 1 + .14 * Math.sin(8 * t + i * 2.1);
+      });
+      // 통나무 위의 눈이 튀고, 잔불이 대류를 따라 올라간다.
+      for (let i = 0; i < this.sparks.count; i++) {
+        const snow = i < 16, a = i * 2.4;
+        const u = snow ? Math.min(1, lit / .62) : (lit * (.63 + .45 * rnd(i, 2)) + rnd(i, 3)) % 1;
+        const r = snow ? 4 + 13 * u : 2 + 7 * rnd(i, 5) + 2 * Math.sin(u * 6 + a);
+        const h = snow ? 6 + 28 * u * (1 - u) - 6 * u : 4 + u * (12 + 16 * rnd(i, 7));
+        PUFF.position.set(r * Math.sin(a), h, r * Math.cos(a));
+        PUFF.rotation.set(0, a, .4 * Math.sin(t * 5 + a));
+        const size = snow ? 1.15 * (1 - u) : .42 * Math.sin(Math.PI * u) * smoothstep(lit, 0, .32);
+        PUFF.scale.set(size, snow ? size : size * 2.1, size);
+        PUFF.updateMatrix();
+        this.sparks.setMatrixAt(i, PUFF.matrix);
+      }
+      this.sparks.instanceMatrix.needsUpdate = true;
     }
     // 꺼질 듯 말 듯한 불씨
     this.ember.visible = !on;
@@ -273,7 +370,7 @@ export class DwarfCampView {
     this.frost.visible = lit < .25;
     this.frost.position.y = on ? -30 * lit * lit : 0;
     this.glow.material.opacity = on ? .62 * Math.min(1, lit * 5) * (1 + .12 * Math.sin(clock * 12)) : .1 * weak;
-    this.glow.scale.setScalar(on ? 1.15 : .32);
+    this.glow.scale.setScalar(on ? .32 + .88 * smoothstep(lit, 0, .49) : .32);
     this.bolt.visible = scene && !on;
     if (this.bolt.visible) {
       const u = Math.min(1, t / CAMP_IN), rest = Math.max(0, (t - CAMP_IN) / (CAMP_BOOM - CAMP_IN));
@@ -286,25 +383,32 @@ export class DwarfCampView {
     this.wishFlame.scale.setScalar(1 + .12 * Math.sin(clock * 5));
     this.billow(clock, on ? Math.max(0, 1 - lit * 2.5) : 1);
     const spill = scene ? t - CAMP_CHEER : -1;
-    this.gems.forEach((b, i) => b.show(spill >= 0 ? Math.min(1, spill / 2.4) : 1, (i - 2) * 10, 20, 30));
+    this.gems.forEach((b, i) => b.show(spill >= 0 ? Math.min(1, spill / 1.12) : 1, (i - 2) * 10, 20, 30));
     this.gift.update(scene ? t - CAMP_GIFT + .1 : -1);
     this.tribe.forEach((d, i) => {
       const a = TRIBE[i][0] * Math.PI / 180, g = d.group, own = clock + i * .37;
       g.visible = near;
       if (!near) return;
-      const close = on ? smoothstep(lit, 0, .3) * 3.5 : 0, r = RING + close;       // 확 타오르면 한 발 물러난다
-      const x = r * Math.sin(a), z = r * Math.cos(a), away = clamp((t - CAMP_LEAVE - i * .06) / 1.45, 0, 1);
+      const stagger = (i * 5 % 7) * .024, startled = lit - stagger, cheer = t - CAMP_CHEER - stagger;
+      const recoil = smoothstep(startled, 0, .23), warm = smoothstep(startled, .4, .92);
+      const r = RING + 4 * recoil - 5 * warm + 3 * smoothstep(cheer, -.18, .31);
+      const x = r * Math.sin(a), z = r * Math.cos(a), side = Math.sign(x);
+      const away = clamp((t - CAMP_LEAVE - (2 - Math.floor(i / 2)) * .12 - (i % 2) * .08) / 1.4, 0, 1);
       g.position.set(x, 0, z);
-      g.rotation.y = Math.atan2(-x, -z);
-      if (!on) d.pose('shiver', own);
-      else if (t < CAMP_WARM) { d.pose('stand', own); g.position.y = 8 * Math.max(0, Math.sin(Math.PI * Math.min(1, lit / .42))); }
-      else if (t < CAMP_CHEER) d.pose('warm', own);
-      else if (away <= 0) { d.pose('cheer', own); g.rotation.y *= 1 - smoothstep(t, CAMP_CHEER, CAMP_CHEER + .3); }
+      g.rotation.y = Math.atan2(-x, -z) * (1 - smoothstep(cheer, -.26, .16));
+      if (startled < 0) d.pose('shiver', own);
+      else if (t < CAMP_WARM + stagger) {
+        d.pose('stand', own);
+        g.position.y = (4 + (i % 3)) * Math.sin(Math.PI * clamp(startled / .42, 0, 1));
+      } else if (cheer < 0) d.pose('warm', own);
+      else if (cheer < 2 / 1.9) d.pose('cheer', cheer);
+      else if (away <= 0) d.pose(i < 2 || t > CAMP_LEAVE - .8 - stagger ? 'wave' : 'stand', own);
       else {
-        // 짐은 나중이고 우선 따뜻한 집 옆으로
-        const side = Math.sign(x), tx = side * (24 + 6 * (i % 3)), tz = 140;
-        g.position.set(lerp(x, tx, Math.min(1, away * 2)), 0, lerp(z, tz, away));
-        g.rotation.y = Math.atan2((tx - x) * (away < .5 ? 2 : 0), tz - z);
+        // 앞줄부터 두 줄로 모여 통나무 사이를 빠져나간다.
+        const turn = smoothstep(away, 0, .4);
+        const lane = side * (17 + 4 * Math.sin(away * Math.PI));
+        g.position.set(lerp(x, lane, turn), 0, z + 132 * away);
+        g.rotation.y = Math.atan2(g.position.x - x, 21) * (1 - turn) + side * .1 * Math.cos(away * Math.PI) * turn;
         d.pose('run', own);
       }
     });
