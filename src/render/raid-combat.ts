@@ -198,19 +198,20 @@ export class RaidCombat {
   }
 
   /** 성직자의 유탄이 떠났거나 터졌다. */
-  grenade(e: { act: 'shot' | 'blast'; x: number; y: number; tx?: number; ty?: number; t?: number; radius?: number }, yard = false): void {
-    const pan = this.pan(e.x, e.y);
+  grenade(e: { act: 'shot' | 'blast'; x: number; y: number; tx?: number; ty?: number; t?: number; radius?: number }, yard = false,
+          sound?: { volume: number; pan: number }): void {
+    const { pan, volume } = sound ?? { pan: this.pan(e.x, e.y), volume: 1 };
     if (e.act === 'shot') {
       this.lobs.push({ x: e.x, y: e.y, tx: e.tx ?? e.x, ty: e.ty ?? e.y, total: Math.max(.01, e.t ?? 1), age: 0 });
-      this.audio.play('raidMortar', .3, 1.35, pan);
+      this.audio.play('raidMortar', volume * .24, 1.35, pan);
       return;
     }
     const i = this.lobs.findIndex((l) => l.tx === e.x && l.ty === e.y), radius = e.radius ?? 3;
     if (i >= 0) this.lobs.splice(i, 1);
     if (!yard) this.blast(e.x, e.y, radius, false);
     this.holy.push({ x: e.x, y: e.y, radius, age: 0 });
-    this.audio.play('raidHalo', .3, 1, pan);
-    this.audio.play('blast', .2, 1.3, pan);
+    this.audio.play('raidHalo', volume * .28, 1, pan);
+    this.audio.play('blast', volume * .17, 1.3, pan);
   }
 
   /** 성직자의 감속 범위 */

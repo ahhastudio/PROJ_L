@@ -110,7 +110,7 @@ it('카메라에 따라 좌우와 거리가 달라지고 한 프레임의 연쇄
   director.impact('house', 0, 0, 0);
   director.frame(0, 0, false);
   director.frame(0, 0, false);
-  expect(cues()).toEqual(['pop', 'house', 'blast']);
+  expect(cues()).toEqual(['raidBreak', 'house', 'blast']);
 });
 
 it('음량이 없던 옵션과 음소거를 유지하며 범위를 벗어난 값을 제한한다', () => {
@@ -132,7 +132,7 @@ it('음량이 없던 옵션과 음소거를 유지하며 범위를 벗어난 값
 
 it('재생 제한으로 건너뛴 공격은 다음 소리를 소모하지 않고 연타만 작아진다', async () => {
   const { Mixer } = await import('../../src/audio/mixer');
-  const takes: object[] = [], gains: number[] = [];
+  const takes: object[] = [], gains: number[] = [], rates: number[] = [];
   const node = () => ({ connect: vi.fn().mockReturnThis() });
   const ctx = {
     currentTime: 0,
@@ -142,7 +142,7 @@ it('재생 제한으로 건너뛴 공격은 다음 소리를 소모하지 않고
     }),
     createGain: () => ({ ...node(), gain: { set value(n: number) { gains.push(n); } } }),
     createBufferSource: () => ({
-      ...node(), playbackRate: {}, buffer: {}, start() { takes.push(this.buffer); },
+      ...node(), playbackRate: { value: 1 }, buffer: {}, start() { takes.push(this.buffer); rates.push(this.playbackRate.value); },
     }),
   };
   const decoded = { sampleRate: 48000, getChannelData: () => new Float32Array() };
@@ -157,6 +157,11 @@ it('재생 제한으로 건너뛴 공격은 다음 소리를 소모하지 않고
   expect(takes[3]).toBe(takes[0]);
   expect(gains[1]).toBeLessThan(gains[0]);
   expect(gains[3]).toBe(gains[0]);
+  for (const now of [2, 2.1, 2.4, 2.8, 3.2, 3.6, 4, 4.4, 5, 7]) {
+    ctx.currentTime = now;
+    mixer.play('coin', .1);
+  }
+  expect(rates.slice(4)).toEqual([1, 9/8, 1.25, 1.5, 5/3, 2, 2, 1]);
 });
 
 it('3인 컷인은 동료 둘의 돌진음을 좌우로 나누고 중앙에서 마무리한다', () => {
@@ -186,4 +191,22 @@ it('유물은 처음 알릴 때 한 번만 울리고, 함께 찾으면 가장 �
   director.forgetRelics();
   director.relics([of('common')]);
   expect(cues().at(-1)).toBe('relicCommon');
+});
+
+it('가까운 연쇄 처치만 묶고 다음 프레임의 처치는 단독으로 들린다', () => {
+  const { director, cues } = setup();
+  for (const distance of [48, 4, 48]) {
+    for (let i = 0; i < 10; i++) director.impact('pop', distance, 0, 0, true);
+    director.impact('pop', 1, 0, 0, true);
+    director.frame(0, 0, false);
+  }
+  expect(cues()).toEqual(['pop', 'raidBreak', 'pop']);
+});
+
+it('방어 연주는 습격 규모와 울타리 접촉에 반응하고 적이 없으면 사라진다', async () => {
+  const { yardPressure } = await import('../../src/audio/mixer');
+  expect(yardPressure(0, 0)).toBe(0);
+  expect(yardPressure(10, 0)).toBeLessThan(yardPressure(80, 0));
+  expect(yardPressure(10, 2)).toBeGreaterThan(yardPressure(10, 0));
+  expect(yardPressure(2000, 100)).toBe(1);
 });

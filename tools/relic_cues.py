@@ -1,7 +1,7 @@
 """Relic discovery sounds for tools/bake-sfx.py, played on the instruments of tools/bake-scenes.py.
 
 A dream bubble (common) pops and a sealed shrine (rare) shatters into a music box. Minibosses and wonders (epic, legendary)
-earn a toy fanfare that ends in the same sparkle. All in G, the key of the yard, flight and team music.
+earn a toy fanfare that ends in the same sparkle. The reward fanfares resolve in D, like the yard theme.
 """
 import importlib.util
 from pathlib import Path
@@ -72,7 +72,7 @@ def seal(c):
 
 def shimmer(c, at, n, lo, hi, v, seed):
     r = np.random.default_rng(seed)
-    scale = [m for m in range(midi(lo), midi(hi) + 1) if m % 12 in (7, 9, 11, 2, 4)]
+    scale = [m for m in range(midi(lo), midi(hi) + 1) if m % 12 in (2, 4, 6, 9, 11)]
     for i in range(n):
         c.put(at + i * .055 + r.uniform(0, .02), SCENES.tone('box', int(r.choice(scale)), .3), v * (1 - .55 * i / n), .5)
 
@@ -84,16 +84,16 @@ def tada(c, at, notes, d, brass=.0):
 
 
 def common_tune(c, t):
-    c.run('box', t, 'd6 g6 b6', .075, .3, .3, .35)
-    c.play('box', t + .24, 'd7', .7, .32, .45)
-    c.play('nylon', t + .24, 'g4 b4 d5', .8, .13)
+    c.run('box', t, 'd6 a6 b6', .075, .3, .3, .35)
+    c.play('box', t + .24, 'a6', .7, .32, .45)
+    c.play('nylon', t + .24, 'd4 f#4 a4', .8, .13)
 
 
 def rare_tune(c, t):
-    c.run('box', t, 'd6 e6 g6 a6 b6 d7', .06, .3, .25, .35, 1.05)
-    c.play('box', t + .4, 'g6 b6 g7', .9, .2, .45)
-    c.play('nylon', t + .4, 'g3 d4 g4 b4', 1.1, .15)
-    shimmer(c, t + .55, 7, 'g6', 'd7', .09, 1)
+    c.run('box', t, 'd6 a6 b6 f#6 e6 d6', .06, .3, .25, .35, 1.05)
+    c.play('box', t + .4, 'd6 f#6 a6', .9, .2, .45)
+    c.play('nylon', t + .4, 'd3 a3 d4 f#4', 1.1, .15)
+    shimmer(c, t + .55, 7, 'd6', 'a6', .09, 1)
 
 
 def common():
@@ -113,14 +113,14 @@ def rare():
 def epic():
     c, t = Cue(2.4), .01
     for i in range(4): c.hit('roll', t + i * .06, .14 + .05 * i)
-    for i, n in enumerate(['d5', 'g5', 'b5']): tada(c, t + .24 + i * .13, n, .09, .12)
+    for i, n in enumerate(['d5', 'a5', 'b5']): tada(c, t + .24 + i * .13, n, .09, .12)
     a = t + .65
-    tada(c, a, 'g5 b5 d6', .7, .11)
-    c.play('tuba', a, 'g2', .5, .33)
+    tada(c, a, 'd5 f#5 a5', .7, .11)
+    c.play('tuba', a, 'd2', .5, .33)
     c.hit('crash', a, .25, .3)
     c.hit('kick', a, .5)
-    c.run('glock', a + .1, 'g6 b6 d7 g7', .09, .4, .1, .4)
-    shimmer(c, a + .5, 12, 'd6', 'd7', .1, 2)
+    c.run('glock', a + .1, 'd6 f#6 a6 d7', .09, .4, .1, .4)
+    shimmer(c, a + .5, 12, 'a5', 'a6', .1, 2)
     return c
 
 
@@ -128,19 +128,19 @@ def legendary():
     c, t = Cue(3.9), .01
     for i in range(6): c.hit('roll', t + i * .055, .1 + .04 * i)
     a = t + .33
-    for q, n, d in [(0, 'g4 b4 d5', .1), (.14, 'g4 b4 d5', .07), (.24, 'g4 b4 d5', .07), (.36, 'b4 d5 g5', .22), (.64, 'a4 c5 e5', .1), (.8, 'a4 d5 f#5', .16)]:
+    for q, n, d in [(0, 'd4 f#4 a4', .1), (.14, 'd4 f#4 a4', .07), (.24, 'd4 f#4 a4', .07), (.36, 'f#4 a4 d5', .22), (.64, 'e4 g4 b4', .1), (.8, 'e4 a4 c#5', .16)]:
         tada(c, a + q, n, d, .1)
         c.hit('snare', a + q, .2)
-    for q, n in [(0, 'g2'), (.36, 'g2'), (.64, 'c3'), (.8, 'd3')]: c.play('tuba', a + q, n, .14, .32)
+    for q, n in [(0, 'd2'), (.36, 'd2'), (.64, 'g2'), (.8, 'a2')]: c.play('tuba', a + q, n, .14, .32)
     e = a + 1.06
-    tada(c, e, 'b4 d5 g5 b5', 1.15, .11)
-    c.play('tuba', e, 'g2', .8, .36)
+    tada(c, e, 'f#4 a4 d5 f#5', 1.15, .11)
+    c.play('tuba', e, 'd2', .8, .36)
     c.hit('crash', e, .33, .35)
     c.hit('kick', e, .6)
     c.hit('clap', e, .3)
-    c.run('glock', e + .12, 'd6 g6 b6 d7 g7 d7 b6 g6', .085, .4, .1, .4)
-    c.play('strings', e, 'g4 b4 d5', 1.1, .1, .4)
-    shimmer(c, e + .75, 20, 'd6', 'g7', .11, 3)
+    c.run('glock', e + .12, 'a5 d6 f#6 a6 d7 a6 f#6 d6', .085, .4, .1, .4)
+    c.play('strings', e, 'd4 f#4 a4', 1.1, .1, .4)
+    shimmer(c, e + .75, 20, 'a5', 'd7', .11, 3)
     return c
 
 

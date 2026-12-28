@@ -1,7 +1,7 @@
 """Lazy Hero yard and raid songs. Original synth score, no recordings or samples.
 
-Run python3 tools/bake-scenes.py with NumPy, SciPy and ffmpeg installed. It writes
-yard-song.mp3, raid-song.mp3 and scenes.json (loop points in frames) to src/audio.
+Legacy arrangement, retained for the shared instruments in relic_cues.
+The current score and both scene albums are built by bake-music.py.
 
 yard    a hammock tune: one pass on soft nylon strings, one on felt piano
 raid    tiptoeing about while the player places the heroes
@@ -367,15 +367,5 @@ def write(name, clips):
     return index
 
 
-def main():
-    song = yard()
-    wait, _ = raid(['tiptoe', 'sneak', 'sneak2', 'pause'])
-    battle, crowd = raid(['parade', 'bridge', 'sneak2', 'parade2', 'sneak', 'bridge2', 'parade', 'sneak3'])
-    song *= 10 ** ((-20 - lufs(song)) / 20)
-    g = 10 ** ((-16 - lufs(battle + crowd)) / 20)
-    clips = write('yard-song.mp3', dict(yard=song)) | write('raid-song.mp3', dict(raid=wait * g, battle=battle * g, crowd=crowd * g))
-    (OUT / 'scenes.json').write_text(json.dumps(dict(rate=R, beat=round(60 / BPM * R), clips=clips), indent=2) + '\n')
-
-
 if __name__ == '__main__':
-    main()
+    raise SystemExit('Run tools/bake-music.py to rebuild all music files and indexes together.')

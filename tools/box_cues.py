@@ -1,4 +1,4 @@
-"""Buff box sounds for tools/bake-sfx.py, on the same toy instruments and key (G) as the relic cues.
+"""Buff box sounds for tools/bake-sfx.py, on the same toy instruments and key (D) as the relic cues.
 
 A slide whistle brings the pillow parachute down; a hit in the air is a party popper and a tiny fanfare.
 Baked after the relic cues so that every older sound keeps its random numbers.
@@ -31,9 +31,9 @@ def popper(c, at, v):
 
 def arrive():
     c = Cue(2.1)
-    c.run('glock', .01, 'd6 g6 d6 g6', .1, .3, .24, .4)
+    c.run('glock', .01, 'a5 d6 a5 d6', .1, .3, .24, .4)
     c.put(.42, slide(1.15, 1480, 620, .022), .24, .35)
-    c.play('box', 1.5, 'g6 b6', .4, .2, .4)
+    c.play('box', 1.5, 'd6 f#6', .4, .2, .4)
     return c
 
 
@@ -43,13 +43,13 @@ def sky():
     c.hit('crash', t, .3, .3)
     c.put(t + .05, slide(.32, 520, 1900), .16, .3)
     a = t + .3
-    for q, n, d in [(0, 'd5 g5 b5', .1), (.13, 'd5 g5 b5', .1), (.26, 'e5 a5 c6', .1), (.4, 'g5 b5 d6', .8)]:
+    for q, n, d in [(0, 'a4 d5 f#5', .1), (.13, 'a4 d5 f#5', .1), (.26, 'b4 e5 g5', .1), (.4, 'd5 f#5 a5', .8)]:
         tada(c, a + q, n, d, .11)
-    for q, n in [(0, 'g2'), (.26, 'd3'), (.4, 'g2')]: c.play('tuba', a + q, n, .3, .33)
+    for q, n in [(0, 'd2'), (.26, 'a2'), (.4, 'd2')]: c.play('tuba', a + q, n, .3, .33)
     c.hit('clap', a + .4, .4)
     c.hit('kick', a + .4, .5)
-    c.run('glock', a + .46, 'g6 b6 d7 g7 b6 d7 g7', .07, .35, .11, .4)
-    shimmer(c, a + .8, 18, 'd6', 'g7', .11, 11)
+    c.run('glock', a + .46, 'd6 f#6 a6 d7 f#6 a6 d7', .07, .35, .11, .4)
+    shimmer(c, a + .8, 18, 'a5', 'd7', .11, 11)
     return c
 
 
@@ -57,16 +57,16 @@ def ground():
     c, t = Cue(1.6), .01
     popper(c, t, .5)
     c.hit('pop', t + .02, .6)
-    tada(c, t + .16, 'd5 g5', .1)
-    tada(c, t + .3, 'g5 b5', .4)
-    c.play('tuba', t + .3, 'g2', .3, .28)
-    c.run('box', t + .36, 'b6 d7 g7', .07, .3, .2, .4)
+    tada(c, t + .16, 'a4 d5', .1)
+    tada(c, t + .3, 'd5 f#5', .4)
+    c.play('tuba', t + .3, 'd2', .3, .28)
+    c.run('box', t + .36, 'f#6 a6 d7', .07, .3, .2, .4)
     return c
 
 
 def end():
     c = Cue(1.4)
-    c.run('box', .01, 'd6 b5 g5', .15, .4, .3, .4, .85)
+    c.run('box', .01, 'a5 f#5 d5', .15, .4, .3, .4, .85)
     c.put(.1, slide(.6, 700, 330), .07, .3)
     return c
 

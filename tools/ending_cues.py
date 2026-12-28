@@ -36,8 +36,8 @@ def ward_clash():
     c, r, t = Cue(1.7), np.random.default_rng(61), tm(1.5)
     c.put(0, boom(1.1, 130, 38, 4.5), .85, .1)
     c.put(0, air(r, .35, 300, 7000) * np.exp(-tm(.35) * 13), .55, .3)
-    for f, v in [(392, .34), (415, .22), (622, .2)]: c.put(.004, ring(GLASS, f, 1.5, 3.2), v, .4)
-    c.put(.03, np.sin(2 * np.pi * 98 * t) * (.55 + .45 * np.sin(2 * np.pi * 23 * t)) * np.exp(-t * 1.6), .3, .2)
+    for f, v in [(294, .36), (311, .19), (440, .22), (887, .09)]: c.put(.004, ring(GLASS, f, 1.5, 3.2), v, .4)
+    c.put(.03, np.sin(2 * np.pi * 73.42 * t) * (.55 + .45 * np.sin(2 * np.pi * 23 * t)) * np.exp(-t * 1.6), .3, .2)
     return c
 
 
@@ -46,7 +46,8 @@ def ward_crack():
     for q, v in [(0, .7), (.028, .4), (.062, .5)]: c.put(q, air(r, .06, 900, 9000) * np.exp(-tm(.06) * 75), v, .2)
     c.put(0, boom(.3, 210, 70, 13), .55, .1)
     c.put(.004, ring(GLASS, 1174.7, .6, 7), .32, .45)
-    splinters(c, r, .05, 9, .35, .16)
+    c.put(.057, ring(GLASS, 880, .55, 8), .22, .3)
+    splinters(c, r, .07, 7, .31, .14)
     return c
 
 
@@ -55,7 +56,9 @@ def ward_shatter():
     c.put(0, boom(1.3, 150, 32, 3.6), .95, .1)
     c.put(0, air(r, .8, 1500, 11000) * np.exp(-tm(.8) * 7), .62, .4)
     c.put(0, air(r, .5, 200, 1800) * np.exp(-tm(.5) * 9), .5, .2)
-    splinters(c, r, .01, 70, 1.5, .24)
+    c.put(.076, boom(.8, 185, 40, 5.8), .64, .14)
+    splinters(c, r, .024, 54, 1.24, .22)
+    splinters(c, r, .67, 15, 1.4, .13)
     return c
 
 
@@ -68,7 +71,7 @@ def lord_hold():
     c.put(0, SCENES.perc('crash'), .3, .3)
     flutter = .72 + .28 * np.sin(2 * np.pi * (17 * t + 3.2 * t * t))
     c.put(0, air(r, n, 180, 2600) * flutter * grow, .36, .2)
-    c.put(0, sum(np.sin(2 * np.pi * np.cumsum(f * (1 + .26 * (t / n) ** 2)) / R) for f in (98, 147.4, 196.5)) / 3 * grow, .42, .15)
+    c.put(0, sum(np.sin(2 * np.pi * np.cumsum(f * (1 + .26 * (t / n) ** 2)) / R) for f in (73.42, 110, 146.83)) / 3 * grow, .42, .15)
     for q in (.7, .98, 1.22, 1.42, 1.58, 1.7): c.hit('kick', q, .3 + .16 * q)
     c.put(1.72, chirp(.28, 400, 2600) * np.linspace(0, 1, len(tm(.28))) ** 2, .2, .3)
     return c
@@ -101,7 +104,7 @@ def cry(r, seconds, contour, vowel, rough):
 def lord_scream():
     """Pierced: a strangled "kweeeek", a choked gasp of disbelief, then a howl that breaks up with him."""
     c, r = Cue(3.9), np.random.default_rng(75)
-    a = cry(r, .86, [(0, 190), (.16, 430), (.5, 400), (1, 230)], [(0, 0), (.18, 1), (1, .8)], .7)
+    a = cry(r, .86, [(0, 142), (.12, 392), (.48, 329), (1, 182)], [(0, 0), (.18, 1), (1, .8)], .7)
     t = tm(.86)
     c.put(0, a * np.clip(t / .03, 0, 1) * np.clip((.86 - t) / .16, 0, 1), .6, .3)
     for q, f in [(1.0, 250), (1.2, 235)]:
@@ -109,7 +112,7 @@ def lord_scream():
         c.put(q, g * np.sin(np.pi * t / .13), .26, .2)
     n = 2.1
     t = tm(n)
-    h = cry(r, n, [(0, 230), (.1, 390), (.35, 460), (.7, 330), (1, 130)], [(0, .2), (.12, 1), (.6, .8), (1, .15)], .85)
+    h = cry(r, n, [(0, 174), (.14, 305), (.37, 390), (.7, 264), (1, 98)], [(0, .2), (.12, 1), (.6, .8), (1, .15)], .85)
     crumble = 1 - np.clip(t / n * 1.5 - .45, 0, 1) * (.5 + .5 * np.sign(np.sin(2 * np.pi * (14 * t + 5 * t * t))))
     c.put(1.6, h * np.clip(t / .05, 0, 1) * np.clip((n - t) / .7, 0, 1) * SCENES.low(crumble, 90), .56, .45)
     return c
@@ -124,15 +127,16 @@ def dust_away():
     for _ in range(170):
         q = r.beta(2.2, 2) * 2.9
         c.put(q, air(r, .03, 1800, 9000) * np.exp(-tm(.03) * 130), r.uniform(.05, .2), .3)
-    for q, m in [(3.0, 'd6'), (3.42, 'b5'), (3.92, 'g5')]: c.play('box', q, m, .6, .17, .6)
+    for q, m in [(3.0, 'f#5'), (3.42, 'e5'), (3.92, 'd5')]: c.play('box', q, m, .6, .17, .6)
     return c
 
 
 def crown_clink():
     c = Cue(.9)
-    c.put(0, ring(METAL, 932, .8, 6.5), .5, .35)
-    c.put(.0, ring(METAL, 1244, .5, 11), .22, .3)
+    c.put(0, ring(METAL, 880, .8, 6.5), .5, .35)
+    c.put(.0, ring(METAL, 1175, .5, 11), .22, .3)
     c.put(0, SCENES.perc('wood2'), .3, .1)
+    c.put(.14, ring(METAL, 880, .49, 9), .14, .28)
     return c
 
 
@@ -140,7 +144,7 @@ def crown_dust():
     c, r = Cue(1.5), np.random.default_rng(71)
     c.put(0, air(r, .9, 3000, 10000) * np.sin(np.pi * tm(.9) / .9) ** 2, .16, .5)
     shimmer(c, 0, 14, 'd6', 'd7', .13, 72)
-    c.play('box', .5, 'g6 d7', .8, .16, .6)
+    c.play('box', .5, 'a6 d7', .8, .16, .6)
     return c
 
 
@@ -150,10 +154,10 @@ def sky_open():
     c.put(0, boom(1.8, 110, 28, 2.2), .8, .1)
     c.put(0, air(r, n, 90, 900) * np.exp(-t * 1.2), .4, .2)
     c.put(0, air(r, 1.4, 900, 7000) * np.exp(-tm(1.4) * 2.6), .24, .5)
-    for q, notes, d in [(.1, 'g3 d4 g4', .9), (.95, 'c4 e4 g4', .7), (1.6, 'd4 g4 b4 d5', 1.9)]:
+    for q, notes, d in [(.1, 'd3 a3 d4', .9), (.95, 'g3 b3 d4', .7), (1.6, 'a3 d4 f#4 a4', 1.9)]:
         c.play('strings', q, notes, d, .13, .5)
         c.play('brass', q, notes, d, .055, .4)
-    c.run('glock', 1.65, 'g6 b6 d7 g7', .1, .5, .09, .5)
+    c.run('glock', 1.65, 'd6 a6 b6 d7', .1, .5, .09, .5)
     shimmer(c, 2.1, 16, 'd6', 'g7', .07, 74)
     return c
 

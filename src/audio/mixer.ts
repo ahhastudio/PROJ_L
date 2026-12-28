@@ -2,6 +2,7 @@ import { Music, type MusicFile, type MusicScene } from './music';
 import themeUrl from './theme.mp3';
 import yardSongUrl from './yard-song.mp3';
 import raidSongUrl from './raid-song.mp3';
+import marchUrl from './march.mp3';
 import yardUrl from './yard.mp3';
 import bank from './clips.json';
 import bankUrl from './effects.wav';
@@ -17,8 +18,9 @@ export interface SoundOutput {
 
 // 짧은 효과는 한 번만 디코딩한다. 시작/끝을 잘라 두어 배속을 바꿔도 이웃 소리는 섞이지 않는다.
 export const MAX_VOICES = 16;
-const songs: [MusicFile, string][] = [['yard', yardSongUrl], ['theme', themeUrl], ['raid', raidSongUrl]];
+const songs: Record<MusicFile, string> = { yard: yardSongUrl, theme: themeUrl, raid: raidSongUrl };
 const uiCues = new Set<Cue>(['tap', 'menuMove', 'join', 'leave', 'denied', 'coin', 'upgrade', 'hire', 'best']);
+const distant = new Set<Cue>(['hit', 'pop', 'wood', 'stone', 'raidFan', 'pillow', 'raidSpray', 'raidMortar', 'raidBreak']);
 const foreground = new Set<Cue>(['pack', 'pierce', 'duo', 'trio', 'union', 'finale', 'roar', 'castle', 'warning', 'victory', 'defeat', 'hire', 'best', 'upgrade',
   'relicCommon', 'relicRare', 'relicEpic', 'relicLegendary',
   'boxArrive', 'boxSky', 'boxGround', 'frenzyEnd', 'raidHorn',
@@ -26,9 +28,9 @@ const foreground = new Set<Cue>(['pack', 'pierce', 'duo', 'trio', 'union', 'fina
 /** 이 소리가 나는 동안(초) 배경음악을 낮춘다. */
 const ducks: Partial<Record<Cue, number>> = { relicCommon: 1.4, relicRare: 2, relicEpic: 1.7, relicLegendary: 3, boxSky: 1.6, boxGround: .8, wardClash: .8, wardShatter: 1, catMeow: .7, beeHit: .8 };
 const cooldown: Partial<Record<Cue, number>> = {
-  tap: .11, menuMove: .085, denied: .18, coin: .68, step: .12, blast: .2, pulse: .17, hit: .12, pop: .15,
+  tap: .11, menuMove: .085, denied: .18, coin: .32, step: .12, blast: .2, pulse: .17, hit: .12, pop: .15,
   boss: .21, wood: .17, stone: .18, house: .26, castle: 1, sanctuary: .55,
-  raidCannon: .095, raidRay: .068, raidFire: .14, raidFan: .072, raidMortar: .15,
+  raidCannon: .095, raidRay: .068, raidFire: .14, raidFan: .155, pillow: .2, clockTick: .36, raidMortar: .15,
   raidBreak: .14, raidAlarm: .23, raidHalo: .38, raidSpray: .68,
   sword: .09, archer: .09, mage: .12, priest: .15, ready: .3,
   beeBuzz: 1.2, beeTease: .5,
@@ -44,6 +46,7 @@ export class Mixer implements SoundOutput {
   private readonly loops = new Map<Bed, Voice>();
   private readonly last = new Map<Cue, number>();
   private breath?: Voice;
+  private coinStep = -1;
   private readonly effects: GainNode;
   private readonly ui: GainNode;
 
@@ -126,10 +129,16 @@ export class Mixer implements SoundOutput {
     // 충돌이 빽빽해도 결정타·보상·경보가 들어갈 자리는 남겨 둔다.
     const limit = foreground.has(key) ? MAX_VOICES : MAX_VOICES - 3;
     const gap = now - (this.last.get(key) ?? -1);
-    if (this.voices.size >= limit || gap < (cooldown[key] ?? .035)) return;
+    const interval = key === 'coin' && this.coinStep === 5 ? .95 : cooldown[key] ?? .035;
+    if (this.voices.size >= limit || gap < interval) return;
     // 연타할 때 첫 타의 강세를 살리고 뒤에 겹쳐 들리는 소리만 낮춘다.
     const { takes } = this.buffers.get(key)!;
     const emphasis = takes.length > 1 ? .64 + .36 * Math.min(1, gap / .52) : 1;
+    if (key === 'coin') {
+      this.coinStep = gap > 1.35 ? 0 : Math.min(5, this.coinStep + 1);
+      rate *= [1, 9/8, 1.25, 1.5, 5/3, 2][this.coinStep];
+      volume *= 1 - .105 * this.coinStep;
+    }
     this.last.set(key, now);
     const voice = this.start(key, volume * emphasis, rate, pan, false);
     this.voices.add(voice);
@@ -174,12 +183,22 @@ export class Mixer implements SoundOutput {
   }
 }
 
+export function yardPressure(raiders: number, biting: number): number {
+  if (!raiders) return 0;
+  return Math.min(1, .8 * Math.sqrt(raiders / 140) + Math.min(.45, biting * .055));
+}
+
 /** 소리 준비가 늦거나 브라우저가 재생을 막아도 입력·게임 루프를 기다리게 하지 않는다. */
 export class GameAudio implements SoundOutput {
   private ctx?: AudioContext;
   private mixer?: Mixer;
+  private readonly requested = new Set<MusicFile>();
   private music?: Music;
   private forest?: GainNode;
+  private march?: GainNode;
+  private pressure = 0;
+  private zoom = 0;
+  private elapsed = 0;
   private hushed = false;
   private mapOpen = false;
   private scene: MusicScene = 'yard';
@@ -200,6 +219,18 @@ export class GameAudio implements SoundOutput {
     });
   }
 
+  get listening(): boolean { return this.ctx?.state === 'running'; }
+
+  private loadSong(file: MusicFile): void {
+    const ctx = this.ctx, music = this.music;
+    if (!ctx || !music || this.requested.has(file)) return;
+    this.requested.add(file);
+    void fetch(songs[file]).then(async response => {
+      if (!response.ok) { this.requested.delete(file); return; }
+      music.load(file, await ctx.decodeAudioData(await response.arrayBuffer()));
+    }).catch(() => { this.requested.delete(file); });
+  }
+
   readonly unlock = (event?: Event): void => {
     if (event?.isTrusted === false || document.hidden || !window.AudioContext) return;
     if (!this.ctx) {
@@ -207,23 +238,22 @@ export class GameAudio implements SoundOutput {
         const ctx = this.ctx = new AudioContext();
         ctx.onstatechange = () => this.syncTitleAudio();
         const music = this.music = new Music(ctx, this.musicVolume);
-        music.change(this.scene);
+        music.change(this.scene, this.elapsed);
+        music.defend(this.pressure);
         // 음악을 못 읽어도 효과음은 독립적으로 재생한다.
-        for (const [file, url] of songs) {
-          void fetch(url).then(async response => {
-            if (response.ok) music.load(file, await ctx.decodeAudioData(await response.arrayBuffer()));
-          }).catch(() => {});
-        }
+        this.loadSong('theme');
+        this.loadSong('yard');
+        if (this.scene === 'raid' || this.scene === 'battle') this.loadSong('raid');
         // 한 번만 시작해 화면을 오갈 때 같은 새소리가 처음부터 반복되지 않게 한다.
-        void fetch(yardUrl).then(async response => {
+        for (const [key, url] of [['forest', yardUrl], ['march', marchUrl]] as const) void fetch(url).then(async response => {
           if (!response.ok) return;
           const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
           const source = ctx.createBufferSource();
           source.buffer = buffer;
           source.loop = true;
-          this.forest = ctx.createGain();
-          this.forest.gain.value = 0;
-          source.connect(this.forest).connect(ctx.destination);
+          this[key] = ctx.createGain();
+          this[key].gain.value = 0;
+          source.connect(this[key]).connect(ctx.destination);
           source.start();
           this.mixScene();
         }).catch(() => { /* 환경음은 선택 사항이다. */ });
@@ -254,10 +284,28 @@ export class GameAudio implements SoundOutput {
 
   private mixScene(): void {
     this.music?.setVolume(this.musicVolume);
-    if (!this.ctx || !this.forest) return;
-    const outdoors = this.scene === 'yard' || this.scene === 'rest' || this.scene === 'home' || this.scene === 'title';
-    const level = outdoors ? this.ambience * (this.mapOpen ? .08 : this.scene === 'title' ? .1 : .19) : 0;
-    this.forest.gain.setTargetAtTime(level, this.ctx.currentTime, !this.ambience ? .012 : outdoors ? .55 : .15);
+    this.mixOutdoors();
+  }
+
+  yard(raiders: number, biting: number, zoom: number): void {
+    const pressure = Math.round(yardPressure(raiders, biting) * 32) / 32;
+    const distance = Math.round(Math.min(1, Math.max(0, zoom / 2.2)) * 20) / 20;
+    if (pressure === this.pressure && distance === this.zoom) return;
+    this.zoom = distance;
+    this.pressure = pressure;
+    this.music?.defend(pressure);
+    this.mixOutdoors();
+  }
+
+  private mixOutdoors(): void {
+    if (!this.ctx) return;
+    const yard = this.scene === 'yard';
+    const outdoors = yard || this.scene === 'rest' || this.scene === 'home' || this.scene === 'title';
+    const wind = this.mapOpen ? .06 : this.scene === 'title' ? .105 : .18 * (1 - .47 * this.zoom);
+    const feet = yard && !this.mapOpen ? this.pressure * (.065 + .135 * this.zoom) : 0;
+    const now = this.ctx.currentTime;
+    this.forest?.gain.setTargetAtTime(outdoors ? wind * this.ambience : 0, now, !this.ambience ? .012 : outdoors ? .55 : .15);
+    this.march?.gain.setTargetAtTime(feet * this.ambience, now, !this.ambience ? .012 : yard ? .42 : .12);
   }
 
   setMapOpen(open: boolean): void {
@@ -265,11 +313,13 @@ export class GameAudio implements SoundOutput {
     this.mixScene();
   }
 
-  score(scene: MusicScene, hushed = false): void {
+  score(scene: MusicScene, hushed = false, elapsed = 0): void {
+    this.elapsed = elapsed;
+    this.music?.change(scene, elapsed);
     if (scene === this.scene && this.hushed === hushed) return;
     this.scene = scene;
+    if (scene === 'raid' || scene === 'battle') this.loadSong('raid');
     this.hushed = hushed;
-    this.music?.change(scene);
     this.mixScene();
   }
 
@@ -299,6 +349,7 @@ export class GameAudio implements SoundOutput {
       return;
     }
     if (this.ctx.state !== 'running' || !this.mixer) return;
+    if (this.scene === 'yard' && distant.has(key)) volume = (volume ?? .52) * (1 - .58 * this.zoom);
     this.mixer.play(key, volume, rate, pan);
     const seconds = ducks[key];
     if (seconds) this.music?.duck(seconds);

@@ -1,4 +1,4 @@
-"""Build the Lazy Hero sound bank with NumPy and SciPy.
+"""Build the Slay From Home sound bank with NumPy and SciPy.
 
 Edited CC0 excerpts and credits are in tools/sfx. All layering is done here
 so a sound still costs one voice in the browser.
@@ -99,16 +99,15 @@ def pluck(notes, gap, decay, length):
 
 
 chime('tap', [493.88], .018, .037)
-chime('join', [369.99, 554.37], .06, .082)
-chime('leave', [369.99, 293.66], .055, .061)
-chime('denied', [185, 146.83], .062, .043)
-chime('coin', [880, 1174.66], .05, .047)
-chime('upgrade', [369.99, 440, 587.33], .057)
-chime('hire', [293.66, 440, 587, 740, 880, 1175], .076, .18)
-chime('ready', [440, 659.25, 880], .044, .092)
-chime('best', [587, 880, 1175, 1480], .106, .21)
-chime('victory', [293.66, 440, 587, 880, 740, 880, 1175], .123, .25)
-chime('defeat', [392, 329.63, 293.66, 220, 196], .145, .25)
+chime('join', [293.66, 440, 493.88], .054, .073)
+chime('leave', [369.99, 329.63, 293.66], .047, .057)
+chime('denied', [185, 138.59], .069, .036)
+chime('upgrade', [293.66, 440, 493.88], .063)
+chime('hire', [293.66, 440, 493.88, 739.99, 659.25, 587.33], .089, .17)
+chime('ready', [440, 587.33], .044, .092)
+chime('best', [440, 493.88, 587.33, 880], .082, .18)
+chime('victory', [293.66, 440, 493.88, 739.99, 659.25, 587.33, 1174.66], .123, .21)
+chime('defeat', [293.66, 440, 415.3, 392, 293.66, 146.83], .139, .19)
 t = clock(.13)
 save('step', (.7 * noise(t, 120, 390) + .18 * noise(t, 900, 3800)) * envelope(t, .027))
 t = clock(1.2)
@@ -120,10 +119,10 @@ save('warning', y)
 
 # Continuous beds. Integer cycles for the hum and a wrapped noise crossfade.
 t = clock(1)
-save('charge', (.86 + .14*np.cos(2*TAU*t)) * sum(np.sin(TAU*f*t)*a for f, a in
-     [(147, .8), (220, .46), (294, .27), (440, .11)]), True)
+save('charge', (.77 + .15*np.cos(3*TAU*t) + .08*np.cos(6*TAU*t)) * sum(np.sin(TAU*f*t)*a for f, a in
+     [(110, .42), (147, .55), (220, .48), (294, .27), (441, .13), (588, .046)]), True)
 t = clock(1.6)
-y = noise(t, 56, 310) + .25 * noise(t, 380, 1500) + .11 * noise(t, 2200, 5800)
+y = noise(t, 75, 365) + .31 * noise(t, 410, 1300) + .058 * noise(t, 2050, 4400)
 k = HZ // 5
 w = np.linspace(0, np.pi/2, k)
 y[:k] = y[:k]*np.sin(w) + y[-k:]*np.cos(w)
@@ -245,70 +244,79 @@ def mix(key, length, synthetic, *layers, base=None):
 
 
 for foot in ('boot', 'step'):
-    mix('step', .19, .4, layer(foot, .87, 1.12))
+    mix('step', .21, .19, layer(foot, .84, 1.07), layer('tap', .26, .68, .038))
+mix('warning', 1.23, .86, layer('home/roll', .56), layer('ring', .32, .75, .38))
 
 # Each repeat has a slightly different, short attack. No hard metallic click.
 for pop, rate in [('bubble2', .86), ('bubble1', .89), ('bubble8', .78)]:
-    mix('tap', .135, .27, layer(pop, .75, rate), layer('tap', .26, 1.36))
-for notes in [(739.99, 880), (587.33, 880), (659.25, 987.77)]:
-    mix('coin', .24, .1, pluck(notes, .043, .046, .24), layer('bubble1', .24, 1.1))
-mix('upgrade', .53, .13, pluck([369.99, 554.37, 739.99], .064, .116, .53),
-    layer('bubble6', .32, .82), layer('grace', .16, 1.28, .045))
+    mix('tap', .15, .08, layer('home/mallet', .74, rate), layer(pop, .4, rate), layer('tap', .26, 1.36))
+    mix('coin', .235, 0, pluck([587.33, 880], .038, .039, .235), layer(pop, .24, rate),
+        layer('home/mallet', .44, 1.0))
+mix('upgrade', .64, .28, pluck([293.66, 440, 493.88, 587.33], .076, .109, .61),
+    layer('home/halo', .54), layer('bubble6', .32, .82))
+for key, length in [('hire', 1.16), ('best', 1.03), ('victory', 1.68)]:
+    mix(key, length, .52, layer('home/halo', .94), layer('home/roll', .25), layer('grace', .25, 1.27, .18))
+mix('defeat', 1.45, .68, layer('home/roll', .6, .74), layer('wind', .29, .7))
+for key, rate in [('join', 1.), ('leave', .75), ('denied', .5)]:
+    mix(key, .34, .63, layer('home/mallet', .47, rate), layer('tap', .27, rate))
 
 # Separate the four heroes by attack shape as well as pitch.
 for swish, metal, rate in [('swipe', 'steel', .81), ('swing', 'ring', .71), ('whip', 'slash', .86)]:
-    mix('sword', .56, .36, layer(swish, 1, rate), layer(metal, .19, rate, .028),
+    mix('sword', .52, .22, layer(swish, .85, rate), layer(metal, .29, rate, .042),
+        layer('home/steel', .92, .95*rate, .027),
         layer('gale', .37, 1.58, .01))
 for string, air, rate in [('bow', 'flick', 1.06), ('twang', 'swipe', 1.22), ('bow2', 'swing', 1.15)]:
-    mix('archer', .41, .09, layer(string, .96, .8), layer('fletch', .37, rate),
-        layer(air, .87, rate, .042), layer('tension', .42, .91), layer('tap', .32, 1.62))
+    mix('archer', .46, .19, layer('home/cork', .32, 1.5*rate), layer(string, 1.18, .91), layer('fletch', .37, rate),
+        layer(air, .69, rate, .063), layer('tension', .42, .91), layer('tap', .32, 1.62))
 for flame, rate in [('burst', 1.12), ('flare', 1.25), ('flame', 1.14)]:
-    mix('mage', .74, .45, layer(flame, 1, rate), layer('crack', .43, 1.52),
+    mix('mage', .89, .35, layer('home/boom', .73, rate, .06), layer(flame, .83, rate), layer('crack', .66, 1.52),
         layer('swipe', .66, .7))
 for light, rate in [('bless', 1.31), ('heal', 1.19), ('grace', 1.34)]:
-    mix('priest', .8, .36, layer(light, .58, rate * .85), layer('swing', .81, .76))
-mix('sanctuary', 1.17, .87, layer('bless', .63, .87), layer('grace', .42, 1.17, .14))
-mix('ready', .55, .44, layer('heal', .5, 1.29), pluck([440, 659.25], .066, .13, .55))
+    mix('priest', 1.12, .23, layer('home/halo', 1), layer(light, .42, rate), layer('swing', .49, .88))
+mix('sanctuary', 1.53, .46, layer('home/halo', .79, .75), layer('bless', .63, .87), layer('grace', .42, 1.17, .14))
+mix('ready', .45, .31, layer('home/mallet', .82), pluck([440, 880], .056, .077, .45))
 
 # Cut-ins and releases. The late arrival keeps the comic pitch bend.
-mix('slice', .34, .42, layer('whip', 1, 1.21), layer('steel', .54, 1.18))
-mix('echo', .54, .6, layer('grace', .8, 1.64), layer('swing', .76, .67))
-mix('late', .28, .89, layer('flick', .92, .84), layer('fletch', .41, 1.41, .065))
-mix('lock', .41, .53, layer('slam', .86), layer('steel', .76, .78, .025))
-mix('roar', .6, .42, layer('rise', .87, 1.41), layer('crack', .59, 1.2))
-mix('duo', 1.18, .46, layer('thud', .73), layer('surge', .72, 1.29),
+mix('slice', .31, .24, layer('home/steel', .77, 1.27), layer('whip', 1, 1.21), layer('steel', .54, 1.18))
+mix('echo', .61, .42, layer('home/halo', .47, 1.5), layer('grace', .8, 1.64), layer('swing', .76, .67))
+mix('late', .27, .55, layer('home/cork', .74, 1.33, .017), layer('flick', .92, .84), layer('fletch', .41, 1.41, .065))
+mix('lock', .39, .33, layer('home/smack', .89, .82), layer('slam', .86), layer('steel', .76, .78, .025))
+mix('roar', .78, .48, layer('home/roll', .74, .81), layer('rise', .87, 1.41), layer('crack', .59, 1.2))
+mix('duo', 1.04, .29, layer('home/steel', .92), layer('home/steel', .82, 1.5, .083), layer('thud', .73), layer('surge', .72, 1.29),
     layer('grace', .72, 1.12), base='union')
-mix('trio', 1.18, .48, layer('flame', .79), layer('heal', .42, .89),
+mix('trio', 1.26, .34, layer('home/roll', 1), layer('home/boom', .92, 1.12, .15), layer('flame', .79), layer('heal', .42, .89),
     layer('crack', .76, 1.18, .08), layer('wind', .54, 1.13, .17), base='union')
-mix('union', 1.48, .49, layer('thump', .95), layer('burst', .9, .86),
+mix('union', 1.78, .23, layer('home/boom', 1.2, .77), layer('home/halo', .76, .75, .17), layer('thump', .95), layer('burst', .9, .86),
     layer('surge', .67, 1.01, .03), layer('thunder', .66, 1.2, .13))
 
 # Distinct calls within each guardian's short entrance.
-mix('tiger', .62, .22, layer('snarl', .9, .83), layer('bellow', .75, 1.1), layer('punch', .52))
-mix('dragon', .68, .2, layer('roar', 1, 1.42), layer('growl', .79), layer('wind', .55, 1.45))
-mix('phoenix', .62, .24, layer('cry', .52, 1.35), layer('flare', .91, 1.48), layer('heal', .56, 1.51))
-mix('tortoise', .63, .27, layer('earth', .91, 1.04), layer('bellow', .97, .81))
-mix('assemble', .77, .68, layer('spark', .78, 1.6), layer('rise', .51, 1.12))
-mix('rush', 1.16, .44, layer('surge', .61, 1.17), layer('gale', .87, .96), layer('sub', .63))
+mix('awaken', 1.56, 0, layer('home/halo', .96), layer('rise', .44, 1.25), layer('spark', .18, 1.48, .28))
+mix('tiger', .78, .22, layer('home/smack', .72, .72), layer('snarl', .9, .83), layer('bellow', .75, 1.1), layer('punch', .52))
+mix('dragon', 1, .16, layer('thunder', .8, 1.41, .11), layer('roar', 1, 1.42), layer('growl', .79), layer('wind', .55, 1.45))
+mix('phoenix', .91, .24, layer('spark', .65, 1.47, .056), layer('cry', .52, 1.35), layer('flare', .91, 1.48), layer('heal', .56, 1.51))
+mix('tortoise', 1.03, .22, layer('home/roll', 1, .82), layer('earth', .91, 1.04), layer('bellow', .97, .81))
+mix('assemble', .81, .5, layer('home/halo', .79, 1.5), layer('spark', .78, 1.6), layer('rise', .51, 1.12))
+mix('rush', .93, .32, layer('home/roll', .57, 1.3, .04), layer('surge', .61, 1.17), layer('gale', .87, .96), layer('sub', .63))
 
 # Keep rapid hits brief so a dense wave leaves room for the next launch.
 for hit, pop, air, speed in [('knock', 'bubble3', 'flick', 1.16), ('punch', 'bubble6', 'swipe', 1.08),
                              ('tap', 'bubble8', 'swing', 1.29)]:
-    mix('hit', .18, .41, layer(hit, 1, speed), layer(air, .32, speed), layer('snap', .23, speed))
-    mix('pop', .25, .34, layer(pop, .9, speed * .74, .009), layer(hit, .31, speed), layer(air, .17, speed, .03))
-mix('boss', .68, .37, layer('grunt', .98, .88), layer('thud', 1), layer('earth', .76, 1.16))
+    mix('hit', .155, .2, layer('home/smack', 1.28, speed), layer(hit, 1, speed), layer(air, .32, speed), layer('snap', .23, speed))
+    mix('pop', .225, .14, layer('home/cork', 1.09, speed), layer(pop, .9, speed * .74, .009), layer(hit, .31, speed), layer(air, .17, speed, .03))
+mix('pulse', .27, .39, layer('home/cork', .74, .92), layer('spark', .29, 1.8))
+mix('boss', .85, .27, layer('home/boom', .78), layer('grunt', .98, .88), layer('thud', 1), layer('earth', .76, 1.16))
 for crack, fall, rock, rate in [('snap', 'wood', 'rubble', .87), ('split', 'planks', 'rocks', 1.04)]:
-    mix('wood', .48, .17, layer('log', .73, rate), layer(crack, .84, .68 * rate),
+    mix('wood', .39, .12, layer('home/smack', .73, rate), layer('log', .73, rate), layer(crack, .84, .68 * rate),
         layer(fall, .55, rate, .06))
-    mix('stone', .51, .14, layer('earth', .9, 1.26 * rate), layer('chips', .7, .72 * rate),
+    mix('stone', .58, .12, layer('home/roll', .85, 1.41*rate), layer('earth', .9, 1.26 * rate), layer('chips', .7, .72 * rate),
         layer(rock, .6, rate, .04))
-    mix('blast', .74, .21, layer('crunch', .93, rate), layer('flame', .74, rate),
+    mix('blast', .94, .14, layer('home/boom', 1.47, rate), layer('crunch', .93, rate), layer('flame', .74, rate),
         layer('chips', .42, .62, .031))
-mix('house', 1.05, .18, layer('split', .8, .65), layer('rumble', 1, 1.16),
+mix('house', 1.25, .13, layer('home/boom', .87, .76, .1), layer('split', .8, .65), layer('rumble', 1, 1.16),
     layer('planks', .94, .76, .1), layer('rubble', .68, .99, .26))
-mix('castle', 2.14, .19, layer('thunder', .89, .87), layer('blast', .84, .93),
+mix('castle', 2.38, .12, layer('home/boom', 1.27, .62), layer('thunder', .89, .87), layer('blast', .84, .93),
     layer('rumble', .94, .74, .21), layer('chips', .55, .5, .48), layer('rubble', .6, .6, .87))
-mix('finale', 1.53, .25, layer('blast', .86, .9), layer('thunder', .87, 1.08),
+mix('finale', 1.85, .2, layer('home/roll', .76), layer('home/boom', 1, .77, .14), layer('blast', .86, .9), layer('thunder', .87, 1.08),
     layer('grace', .58, .75, .17), layer('sub', .7, .73, .11))
 
 # A short knuckle tap and the decaying modes of a hollow wooden door.
@@ -318,16 +326,16 @@ for freq, gain, decay in [(129, .49, .062), (203, 1, .043), (337, .65, .029),
                           (528, .39, .023), (826, .41, .013), (1460, .18, .009)]:
     tap += gain * np.sin(TAU * freq * t) * np.exp(-t / decay)
 save('doorKnock', tap)
-takes['doorKnock'] = [synth.pop('doorKnock')]
+mix('doorKnock', .31, .84, layer('knock', .63, .84), layer('planks', .19, .7, .052))
 
 # The pack arrives together, then hands off to the merge. The last chord
 # dissolves with the light before the separate castle collapse.
-mix('pack', 1.54, .1, layer('gale', .72, .88), layer('snarl', .46, .86, .06),
+mix('pack', 1.54, .13, layer('home/roll', .71, .75, .22), layer('gale', .72, .88), layer('snarl', .46, .86, .06),
     layer('earth', .6, 1.05, .21), layer('flare', .33, .84, .38),
     layer('growl', .5, .91, .55), layer('rise', .45, .95, .86), base='rush')
 u = clock(2.9)
 shine = wind(u, 1950) + sum(.22*np.sin(TAU*f*u) for f in (146.83, 220, 293.66, 440.25)) * np.sin(np.pi*u/2.9)**2
-mix('pierce', 2.93, .18, layer('thud', .87), layer('thunder', .86, .93, .075),
+mix('pierce', 2.93, .12, layer('home/steel', .89, .62), layer('home/boom', .83, .88, .08), layer('thud', .87), layer('thunder', .86, .93, .075),
     layer('surge', .62, .78, .13), (0, shine * (.49 / level(shine))),
     layer('grace', .29, .71, .86), layer('heal', .26, .86, 1.39), base='finale')
 
@@ -337,7 +345,7 @@ for pitch in (1, .943, 1.059):
     tick = noise(t, 540, 3100) * envelope(t, .004, .0006) * .32
     for freq, gain, decay in [(345, .66, .016), (592, 1, .012), (997, .47, .008), (1682, .22, .006)]:
         tick += gain * np.sin(TAU * freq * pitch * t) * envelope(t, decay, .001)
-    mix('menuMove', .105, 0, (0, tick))
+    mix('menuMove', .105, 0, (0, tick), layer('home/mallet', .35, .75*pitch))
 
 # The title bubble expands for 52% of each 3.3 s cycle. Low, rounded
 # exhalation, a brief pause, then lighter air drawn back through the nose.
@@ -350,23 +358,23 @@ out = puff(.035, 1.64)
 inhale = puff(1.8, 1.29)
 air = noise(t, 180, 620) * .52 + noise(t, 640, 1230) * .26
 nose = noise(t, 990, 1560) * .39 + noise(t, 1670, 2750) * .18
-pitch = 117 - 14 * t + 2.3 * np.sin(TAU * t * 1.75)
+pitch = 121 - 15 * t + 2.8 * np.sin(TAU * t * 1.5)
 hum = sum(a * osc(pitch * n) for n, a in [(1, .24), (2, .31), (3, .15)])
-breath = out * (air + .17*nose + hum*out) + inhale * (.42*air + .76*nose)
+breath = out * (air + .12*nose + .76*hum*out) + inhale * (.55*air + .52*nose)
 takes['sleepBreath'] = [breath * (.18 / level(breath))]
 
 # Raid transients. The sweep and the low impact arrive on different beats.
 for rate in (.94, 1.06):
-    mix('raidCannon', .58, 0, layer('steel', .54, rate), layer('slash', .55, rate),
+    mix('raidCannon', .67, 0, layer('home/boom', .94, 1.31*rate), layer('steel', .54, rate), layer('slash', .55, rate),
         (.018, drum(clock(.52), 76*rate, .108)), layer('thump', .63, rate, .023))
     t = clock(.34)
     laser = osc((360+1750*np.exp(-t/.041))*rate)*envelope(t,.083)
-    mix('raidRay', .34, 0, (0, laser), layer('twang', .42, rate*1.48), layer('spark', .21, rate*1.7))
-    mix('raidFire', .71, 0, layer('flare', .67, rate), layer('flame', .9, rate, .077),
+    mix('raidRay', .34, 0, layer('home/steel', .42, 1.47*rate), (0, laser), layer('twang', .42, rate*1.48), layer('spark', .21, rate*1.7))
+    mix('raidFire', .79, 0, layer('home/smack', .62, .84*rate), layer('flare', .67, rate), layer('flame', .9, rate, .077),
         layer('gale', .47, 1.8*rate, .11))
-    mix('raidFan', .099, 0, layer('snap', .7, 1.56*rate), layer('punch', .42, 1.75*rate),
+    mix('raidFan', .17, 0, layer('flick', .93, 1.62*rate), layer('snap', .31, 1.56*rate), layer('punch', .42, 1.75*rate),
         (.001, drum(clock(.085),180*rate,.024)))
-    mix('raidMortar', .4, 0, layer('thud', .62, 1.31*rate), layer('wind', .52, 2.1*rate, .04),
+    mix('raidMortar', .39, 0, layer('home/cork', .91, .71*rate), layer('thud', .62, 1.31*rate), layer('wind', .52, 2.1*rate, .04),
         (0, sweep(clock(.25), 410*rate, 125*rate)))
     # One sound for a whole swath of enemies folding, with staggered little impacts.
     rattle = np.zeros(round(.38 * HZ))
@@ -374,13 +382,20 @@ for rate in (.94, 1.06):
         t = clock(.09)
         chip = noise(t, 450, 4700) * envelope(t,.012) + bell(t,RNG.uniform(220,740),.018)
         add(rattle, .002*i*i, chip*(1-i/17))
-    mix('raidBreak', .48, 0, layer('crunch', .68, 1.2*rate), layer('rocks', .42, 1.55*rate, .03),
+    mix('raidBreak', .44, 0, layer('home/cork', .87, rate), layer('home/smack', .56, rate, .059), layer('crunch', .68, 1.2*rate), layer('rocks', .42, 1.55*rate, .03),
         (0, rattle), (.015, drum(clock(.38),83*rate,.088)))
-mix('raidHalo', .8, 0, layer('heal', .47, 1.38), (.025, bell(clock(.66),587.33,.16)),
+mix('raidHalo', .93, 0, layer('home/halo', .72, 1.5), layer('heal', .47, 1.38), (.025, bell(clock(.66),587.33,.16)),
     (.087, bell(clock(.6),880,.14)))
-mix('raidAlarm', .65, 0, layer('ring', .71, 1.26), layer('slam', .8, .87),
-    (.02, drum(clock(.59), 61, .163)))
-mix('raidSpray', .43, 0, (0, noise(clock(.43),1100,5400)*envelope(clock(.43),.116,.021)),
+# Three quick ratchet pairs, then the bell shakes loose on detonation.
+mix('clockTick', .94, 0, *(layer('tap', .73, 1.17 + .16*i, at)
+                           for i, at in enumerate([0, .13, .37, .48, .64, .71])),
+    layer('ring', .41, 1.42, .59))
+mix('raidAlarm', 1.39, 0, layer('home/boom', 1.42, .87), layer('slam', .78, .87),
+    layer('chips', .38, 1.21, .12), layer('ring', .64, .94, .13), layer('ring', .31, .76, .39),
+    (.18, bell(clock(1.08), 1174.66, .24)))
+mix('pillow', .53, 0, layer('thump', .96, .86), layer('home/cork', .72, .68),
+    layer('gale', .46, 1.62, .04), (.018, wind(clock(.39), 3200)*.41))
+mix('raidSpray', .52, 0, layer('bubble3', .45, .92, .18), (0, noise(clock(.43),1100,5400)*envelope(clock(.43),.116,.021)),
     layer('bubble2', .42, 1.23, .03), layer('bubble6', .33, 1.8, .102))
 
 for key, y in [*relic_cues(HZ).items(), *box_cues(HZ).items(), *raid_cues(HZ).items(), *shrine_cues(HZ).items(), *ending_cues(HZ).items(), *cat_cues(HZ).items(), *bee_cues(HZ).items()]:

@@ -22,7 +22,7 @@ def buzz(seconds, pitch, loud, bright, flutter=23):
     for n in range(1, 26):
         h = f * n
         # A round body, and a nasal hump that opens and closes: the "z" of the buzz
-        gain = np.exp(-h / 420) + (.16 + .34 * open_) * np.exp(-((h - 700 - 750 * open_) / 420) ** 2) + .05 / n
+        gain = np.exp(-h / 420) + (.09 + .27 * open_) * np.exp(-((h - 700 - 750 * open_) / 420) ** 2) + .05 / n
         y += gain * np.sin(n * phase + .7 * n * n)
     y /= np.max(np.abs(y))
     y *= 1 - .28 * (.5 + .5 * np.sin(2 * np.pi * flutter * t))
@@ -31,7 +31,7 @@ def buzz(seconds, pitch, loud, bright, flutter=23):
 
 def hum():
     c = Cue(1.45)
-    c.put(.01, buzz(1.35, [(0, 98), (.4, 147), (.62, 139), (1, 92)], [(0, 0), (.38, 1), (.6, .85), (1, 0)], [(0, 0), (.45, .8), (1, .05)]), .6, .12)
+    c.put(.01, buzz(1.35, [(0, 98), (.35, 147), (.56, 165), (.78, 110), (1, 92)], [(0, 0), (.38, 1), (.6, .85), (1, 0)], [(0, 0), (.45, .8), (1, .05)]), .6, .12)
     return c
 
 
@@ -67,7 +67,7 @@ def hit():
     c.put(.22, (np.sin(p) + .22 * np.sin(2 * p) + .1 * np.sin(3 * p)) * (.35 + .65 * lips) * away, .62, .3)
     c.put(.22, buzz(t[-1] + 1 / R, [(0, 104), (.5, 139), (1, 208)], [(0, 1), (.35, .6), (.8, 0), (1, 0)], [(0, .6), (1, 1)], 29)[:len(t)] * lips, .75, .12)
     c.put(.22, air * lips * away ** 1.5, .2, .2)
-    c.run('glock', STAR, 'd7 g7', .05, .4, .17, .5)
+    c.run('glock', STAR, 'a6 d7', .05, .4, .17, .5)
     shimmer(c, STAR + .06, 4, 'g6', 'd7', .05, 32)
     return c
 

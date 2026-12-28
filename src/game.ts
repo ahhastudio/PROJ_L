@@ -8,7 +8,7 @@ import { setLanguage, tr } from './i18n';
 // 실제 dt는 프레임당 0.25초까지, 판은 1/simHz 고정 단계(× 배속)로 진행하고 단계 수에 상한을 둔다.
 // 집 정리 시간은 실제 시간으로 흐르고(트리 동안 멈춤) 남은 초가 바뀔 때마다 저장한다.
 import { GameAudio } from './audio/mixer';
-import { SoundDirector } from './audio/director';
+import { calls, position, SoundDirector } from './audio/director';
 import {
   AUTO_FIRE_DELAY, DoubleTap, mainSwitchAllowed,
   FixedStepper, GameFlow, atHouseDoor, MAX_FRAME_DT, RaidUnionDelay, RaidClock, afterResult, aimGuideOn, chargeZoom, clampHero, clampPitch, endingDue, playerActive, startPose,
@@ -704,10 +704,14 @@ export class Game {
     };
     this.siege.onThorn = (e, m) => {
       this.progress.gold += e.gold;
-      this.view.defenseImpact(m, Math.atan2(m.wx, m.wy), .14);
+      this.turrets.onStrike?.(m, Math.atan2(m.wx, m.wy), .14);
     };
     this.turrets = new YardTurrets(this.data, () => this.progress);
-    this.turrets.onStrike = (m, bearing, share) => this.view.defenseImpact(m, bearing, share);
+    this.turrets.onStrike = (m, bearing, share) => {
+      this.view.defenseImpact(m, bearing, share);
+      this.sounds.impact(m.alive ? 'hit' : 'pop', m.wx - this.rig.focusX, m.wy - this.rig.focusY,
+        this.rig.free ? this.rig.viewYaw : this.viewBearing, true);
+    };
     this.yardGrenades = new YardGrenades(this.data);
     this.yardGrenades.onStrike = this.turrets.onStrike;
     this.turrets.settle(this.world.yardSolids());
@@ -1048,18 +1052,18 @@ export class Game {
     }
     const windingUp = this.flow.mode === 'run' && !!this.run?.sim.union && !this.finale
       && (this.spectacle.cutting || (this.beat.phase === 'beat' && this.beat.elapsed < this.strikeAt));
-    this.audio.score(this.musicScene(), windingUp);
+    this.audio.score(this.musicScene(), windingUp, this.title?.trip.time);
   }
 
   private musicScene() {
-    if (this.title) return this.title.trip.y > 1500 ? 'lord' : 'title';
+    if (this.title) return this.title.trip.home ? 'title' : 'reveal';
     if (this.finale) return this.finale.atHome ? 'home' : this.finale.hushed ? 'rest' : 'lord';
     if (this.intro || this.unlocks?.playing || this.flow.mode === 'tree') return 'quiet';
     if (this.flow.mode === 'raid') {
       const phase = this.raid?.clock.phase;
       return phase === 'overview' || phase === 'place' ? 'raid' : 'battle';
     }
-    if (this.flow.mode === 'run') return this.run?.sim.union?.members.length === 4 ? 'team' : 'flight';
+    if (this.flow.mode === 'run') return this.run?.sim.union ? 'team' : 'flight';
     return this.flow.mode === 'yard' && this.companionSim.loafing ? 'rest' : 'yard';
   }
 
@@ -1354,6 +1358,7 @@ export class Game {
         parent: this.uiRoot, options: this.options, travelling: !home,
         hasSave: p.runs > 0 || p.gold > 0 || Object.values(p.levels).some((n) => n > 0),
         onSkip: () => trip.skip(),
+        onListen: this.audio.listening ? undefined : () => this.audio.unlock(),
         onPlay: (fresh) => {
           this.audio.setTitleBreath();
           const t = this.title;
@@ -1413,7 +1418,7 @@ export class Game {
     const left = trip.update(dt, this.x, this.y);
     if (left || (t.fresh && menu.leaveFrame(t.out ?? 0))) { this.leaveTitle(t.fresh); return; }
     if (!t.landed) {
-      if (trip.home) { this.titleHome(); this.audio.play('stone', .4, .8); }
+      if (trip.home) { this.titleHome(); this.audio.play('pillow', .24, .85); }
       else {
         this.sounds.frame(0, trip.speed, true);
         if (!t.clash && trip.y < this.data.zones.barrierAt) { t.clash = true; this.audio.play('wardClash', .4, .8); }
@@ -1567,6 +1572,10 @@ export class Game {
     return this.boxDir.set(c.x / window.innerWidth * 2 - 1, 1 - c.y / window.innerHeight * 2, .5).unproject(camera).sub(camera.position).normalize();
   }
 
+  private yardSound(x: number, y: number) {
+    return position(x - this.rig.focusX, y - this.rig.focusY, this.rig.free ? this.rig.viewYaw : this.viewBearing);
+  }
+
   /** 집 둘레의 마물과 포탑 */
   private besiege(dt: number): void {
     const p = this.progress, { siege } = this;
@@ -1575,13 +1584,19 @@ export class Game {
       this.save();
       this.refreshParty();
     }
-    if (this.visitors.raiders) this.companionSim.wake();
+    const raiders = this.visitors.raiders;
+    this.audio.yard(raiders, siege.biting, this.rig.view);
+    if (raiders) this.companionSim.wake();
     this.turrets.sync(this.stats);
     for (const e of this.turrets.step(dt, this.visitors, this.stats, this.truce)) {
       this.raidItems.onEvent(e, this.turrets.time);
       if (e.type === 'kill') this.progress.gold += e.gold;
-      else if (e.type === 'item' && e.act === 'blast') this.audio.play(e.item === 'clock' ? 'blast' : 'raidMortar', .14, 1.3);
-      else if (e.type === 'item' && e.act === 'ring') this.audio.play('warning', .1, 1.7);
+      else if (e.type === 'item') {
+        const { volume, pan } = this.yardSound(e.x, e.y);
+        if (e.act === 'ring') this.audio.play('clockTick', .2 * volume, 1, pan);
+        else if (e.act === 'blast') this.audio.play(e.item === 'clock' ? 'raidAlarm' : 'pillow', .31 * volume, 1, pan);
+        else if (e.act === 'shot') this.audio.play(e.item === 'fan' ? 'raidFan' : 'raidMortar', .15 * volume, 1, pan);
+      }
     }
   }
 
@@ -1591,7 +1606,11 @@ export class Game {
     const alarm = clockSpec(items, this.stats.items?.clock ?? 0, this.stats.device).radius;
     this.raidItems.keep(this.turrets.turrets.map((t) => t.key));
     for (const t of this.turrets.turrets) this.raidItems.place(t.key, { x: t.x, y: t.y, facing: t.facing, radius: t.item === 'sprinkler' ? wet : t.item === 'clock' ? alarm : undefined });
-    this.raidItems.update(dt, !this.truce, this.turrets.time, { raidersAt: () => 0, itemTimer: (i, n) => this.turrets.itemTimer(i, n, this.stats.device) });
+    this.raidItems.update(dt, !this.truce, this.turrets.time, { raidersAt: () => 0, itemTimer: (i, n) => this.turrets.itemTimer(i, n, this.stats.device) },
+      (x, y) => {
+        const { volume, pan } = this.yardSound(x, y);
+        this.audio.play('raidSpray', volume * .115, 1, pan);
+      });
   }
 
   /** 왼쪽 단추: 한 번 눌러 한 발. 연사를 배웠으면 누르고 있는 동안 일정한 간격으로 쏘고, 다 쏘면 다시 채울 때까지 쉰다. */
@@ -2280,7 +2299,7 @@ export class Game {
     for (const e of this.yardGrenades.step(dt, this.visitors, this.stats, at, facing)) {
       if (e.type === 'kill') this.progress.gold += e.gold;
       if (e.type !== 'grenade') continue;
-      this.raidCombat.grenade(e, true);
+      this.raidCombat.grenade(e, true, this.yardSound(e.x, e.y));
       if (e.act === 'shot') this.party.fire('priest', [], Math.atan2(e.tx! - e.x, e.ty! - e.y));
     }
     this.raidCombat.updateYardGrenades(dt, this.stage.camera.quaternion);
@@ -2713,7 +2732,7 @@ export class Game {
     const beast = r.stats.union.spirits?.includes(main);
     // 공격이 먼저 나가고, 신수가 울부짖으며 뒤를 쫓아 달려 나간다. 합쳐지는 소리는 effects.onJoin에서 낸다
     if (beast && passed(SOLO_STRIKE + .03)) this.audio.play('assemble', .34, 1.15);
-    if (beast && passed(SOLO_STRIKE + .09)) this.audio.play('roar', .3, { sword: .95, archer: .8, mage: 1.35, priest: .7 }[main]);
+    if (beast && passed(SOLO_STRIKE + .09)) this.audio.play(calls[main], .36);
     if (passed(SOLO_STRIKE)) this.rig.shake(.42 * zeal);
     this.soloT += dt;
   }
@@ -2728,7 +2747,7 @@ export class Game {
     else if (cls === 'archer') { this.audio.play('blast', .46, 1.45); this.audio.play('pulse', .36, 1.5); }
     else this.audio.play('blast', .6, .74);
     // 신수는 가득 모아 쏜 공격에만 온다
-    if (r.launch.chargeRatio >= 1 && r.stats.union.spirits?.includes(cls)) this.audio.play('roar', .34, { sword: .85, archer: .7, mage: 1.2, priest: .6 }[cls]);
+    if (r.launch.chargeRatio >= 1 && r.stats.union.spirits?.includes(cls)) this.audio.play(calls[cls], .34);
   }
   private endSolo(): void {
     this.soloT = Infinity;

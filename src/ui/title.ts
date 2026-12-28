@@ -21,6 +21,7 @@ export interface TitleMenuOptions {
   travelling: boolean;
   /** 오는 길을 건너뛴다. */
   onSkip: () => void;
+  onListen?: () => void;
   /** 게임으로 들어간다. fresh면 저장을 지우고 새로. */
   onPlay: (fresh: boolean) => void;
   onOptions: (o: Options) => void;
@@ -70,7 +71,21 @@ export class TitleMenu {
     this.main();
     // 첫 장면은 어둠에서 떠오른다
     this.fadeIn(o.travelling ? 360 : 500);
-    if (o.travelling) { this.travelling = true; this.root.classList.add('travelling'); this.sign.inert = true; }
+    if (o.travelling) {
+      this.travelling = true;
+      this.root.classList.add('travelling');
+      this.sign.inert = true;
+      // 첫 제스처로 오디오를 열면서 풀백은 계속 볼 수 있게 한다.
+      if (o.onListen && (o.options.music || o.options.volume || o.options.ambience)) {
+        const listen = document.createElement('button');
+        listen.className = 'title-listen';
+        bindAria(listen, SLIDER_NAMES.music);
+        listen.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 9h4l6-5v16l-6-5H3Z"/><path d="M16 8q4 4 0 8m3-11q7 7 0 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+        listen.addEventListener('pointerdown', e => e.stopPropagation());
+        listen.addEventListener('click', () => { o.onListen?.(); listen.remove(); });
+        this.root.append(listen);
+      }
+    }
   }
 
   private travelling = false;
@@ -80,6 +95,7 @@ export class TitleMenu {
     if (!this.travelling) return;
     this.travelling = false;
     this.sign.inert = false;
+    this.root.querySelector('.title-listen')?.remove();
     this.root.classList.remove('travelling');
     this.root.classList.add('arrived');
     this.focusFirst();
@@ -228,6 +244,7 @@ export class TitleMenu {
   }
 
   private readonly onKey = (e: KeyboardEvent): void => {
+    if (this.travelling && (e.code === 'Tab' || (e.target instanceof HTMLButtonElement && ['Space', 'Enter'].includes(e.code)))) return;
     if (this.travelling) { if (!e.repeat) { e.preventDefault(); this.skip(); } return; }
     if (this.busy) return;
     if (e.code === 'Escape') { this.back?.(); return; }

@@ -1,20 +1,19 @@
 import scenes from './scenes.json';
 import theme from './theme.json';
 
-// 마당과 습격은 scenes의 새 곡이 theme의 옛 곡을 대신한다.
 const clips = { ...theme.clips, ...scenes.clips };
 type Clip = keyof typeof clips;
-export type Track = Exclude<Clip, 'crowd'>;
+export type Track = Exclude<Clip, 'crowd' | 'defense'>;
 export type MusicScene = Track | 'title' | 'quiet' | 'rest';
 /** 곡이 든 파일. 큰 파일이 늦게 와도 먼저 온 곡부터 재생한다. */
 export type MusicFile = 'theme' | 'yard' | 'raid';
 
 // 타이틀과 메뉴는 마당 선율을 이어서 재생한다. 승리 뒤의 짧은 종소리는 한 번만.
 const levels: Record<MusicScene, number> = {
-  title: .37, yard: .18, rest: 0, quiet: .15, flight: .18, team: .24, raid: .33, battle: .33, lord: .19, home: .24,
+  reveal: .29, title: .32, yard: .235, rest: 0, quiet: .15, flight: .18, team: .24, raid: .33, battle: .33, lord: .19, home: .24,
 };
 const trackOf = (scene: MusicScene): Track => scene === 'title' || scene === 'quiet' || scene === 'rest' ? 'yard' : scene;
-const fileOf = (clip: Clip): MusicFile => clip === 'yard' ? 'yard' : clip in scenes.clips ? 'raid' : 'theme';
+const fileOf = (clip: Clip): MusicFile => clip === 'yard' || clip === 'defense' ? 'yard' : clip in scenes.clips ? 'raid' : 'theme';
 const secondsOf = (clip: Clip) => {
   const rate = fileOf(clip) === 'theme' ? theme.rate : scenes.rate;
   return { from: clips[clip][0] / rate, to: clips[clip][1] / rate };
@@ -37,6 +36,8 @@ export class Music {
   private active?: Part;
   private scene?: MusicScene;
   private near = 0;
+  private pressure = 0;
+  private elapsed = 0;
   private readonly offsets = new Map<Track, number>();
 
   constructor(private readonly ctx: BaseAudioContext, volume: number) {
@@ -71,16 +72,37 @@ export class Music {
     // 매 프레임 불리므로 귀에 들릴 만큼 달라졌을 때만 음량을 옮긴다.
     if (Math.abs(level - before) < .02) return;
     this.near = near;
-    this.active?.crowd?.gain.gain.setTargetAtTime(levels.battle * level, this.ctx.currentTime, level > before ? 1.2 : 2.5);
+    if (this.active?.track === 'battle') this.active.crowd?.gain.gain.setTargetAtTime(levels.battle * level, this.ctx.currentTime, level > before ? 1.2 : 2.5);
   }
 
-  change(scene: MusicScene): void {
+  defend(amount: number): void {
+    if (amount === this.pressure) return;
+    this.pressure = amount;
+    this.mixDefense();
+  }
+
+  private mixDefense(): void {
+    const part = this.active;
+    if (part?.track !== 'yard') return;
+    const level = this.scene === 'yard' ? this.pressure * .205 : 0;
+    const now = this.ctx.currentTime;
+    if (!part.crowd && level > 0) {
+      // 첫 적이 도착한 시점의 마당 박자로 합류한다. 이후에는 음량만 조절한다.
+      const offset = (now - part.started) % (part.source.loopEnd - part.source.loopStart);
+      part.crowd = this.voice('defense', 0, now, offset);
+    }
+    part.crowd?.gain.gain.setTargetAtTime(level, now, this.scene !== 'yard' ? .16 : level ? .55 : 1.25);
+  }
+
+  change(scene: MusicScene, elapsed = 0): void {
+    this.elapsed = elapsed;
     if (scene === this.scene) return;
     this.scene = scene;
     const track = trackOf(scene), now = this.ctx.currentTime;
     const prev = this.active;
     if (prev?.track === track) {
       prev.gain.gain.setTargetAtTime(levels[scene], now, scene === 'rest' ? .85 : .23);
+      this.mixDefense();
       return;
     }
     let when = now;
@@ -104,9 +126,12 @@ export class Music {
   private begin(scene: MusicScene, when: number): void {
     const track = trackOf(scene);
     if (!this.buffers.has(fileOf(track))) return;
-    const offset = this.offsets.get(track) ?? 0;
+    const offset = track === 'reveal' ? this.elapsed : this.offsets.get(track) ?? 0;
+    const { from, to } = secondsOf(track);
+    if (offset >= to - from) return;
     this.active = { ...this.voice(track, levels[scene], when, offset), track, started: when - offset };
     // 같은 순간에 시작한 두 층은 길이도 같아서 반복해도 어긋나지 않는다.
+    if (track === 'yard') this.mixDefense();
     if (track === 'battle') this.active.crowd = this.voice('crowd', levels.battle * crowdLevel(this.near), when, 0);
   }
 
@@ -116,13 +141,13 @@ export class Music {
     source.buffer = this.buffers.get(fileOf(clip))!;
     source.loopStart = from;
     source.loopEnd = to;
-    source.loop = clip !== 'home';
+    source.loop = clip !== 'home' && clip !== 'reveal';
     source.connect(gain).connect(this.output);
     source.onended = () => { source.disconnect(); gain.disconnect(); };
     gain.gain.value = 0;
     gain.gain.setTargetAtTime(level, when, .045);
     if (source.loop) source.start(when, from + offset);
-    else source.start(when, from, to - from);
+    else source.start(when, from + offset, to - from - offset);
     return { source, gain };
   }
 }

@@ -49,7 +49,7 @@ it('합동기, 배치, 마왕전, 귀환의 구간을 분리하고 귀환은 한
 });
 
 it('같은 파일에 든 구간끼리는 겹치지 않는다', () => {
-  for (const clips of [[scenes.clips.yard], [scenes.clips.raid, scenes.clips.battle, scenes.clips.crowd], Object.values(theme.clips)]) {
+  for (const clips of [[scenes.clips.yard, scenes.clips.defense], [scenes.clips.raid, scenes.clips.battle, scenes.clips.crowd], Object.values(theme.clips)]) {
     let end = 0;
     for (const [from, to] of clips) {
       expect(from).toBeGreaterThan(end);
@@ -136,4 +136,40 @@ it('축하 소리가 나는 동안만 음악을 낮추고 음량 설정은 건�
   expect(down[0]).toBeLessThan(1);
   expect(down[1]).toBe(10);
   expect(up.slice(0, 2)).toEqual([1, 12]);
+});
+
+it('한 바퀴가 지난 마당에 합류한 방어 연주는 메뉴를 오가도 같은 박자를 유지한다', () => {
+  const { music, ctx, sources, gains } = playback();
+  music.change('yard');
+  const [from, to] = scenes.clips.yard;
+  ctx.currentTime = (to - from) / scenes.rate + 3.75;
+  music.defend(.6);
+  const layer = sources[1].value;
+  expect(layer.loopEnd - layer.loopStart).toBeCloseTo((to - from) / scenes.rate, 9);
+  expect(layer.start.mock.calls[0][1]).toBeCloseTo(at(scenes.clips.defense, scenes.rate) + 3.75);
+  const automation = gains[3].value.gain.setTargetAtTime;
+  music.change('quiet');
+  expect(automation.mock.lastCall[0]).toBe(0);
+  music.change('yard');
+  expect(automation.mock.lastCall[0]).toBeGreaterThan(0);
+  music.defend(0);
+  expect(automation.mock.lastCall[0]).toBe(0);
+  expect(sources).toHaveLength(2);
+  music.change('flight');
+  expect(layer.stop).toHaveBeenCalledOnce();
+});
+
+it('풀백 도중 디코딩이 끝나면 현재 장면부터 한 번만 재생하고 스킵 시 멈춘다', () => {
+  const { music, sources } = playback([]);
+  music.change('reveal', .1);
+  music.change('reveal', 4);
+  music.load('theme', {} as AudioBuffer);
+  const reveal = sources[0].value;
+  expect(reveal.loop).toBe(false);
+  expect(reveal.start.mock.calls[0][1]).toBeCloseTo(4 + reveal.loopStart);
+  expect(reveal.start.mock.calls[0][2]).toBeCloseTo(reveal.loopEnd - reveal.loopStart - 4);
+  music.change('title');
+  expect(reveal.stop).toHaveBeenCalledOnce();
+  music.load('yard', {} as AudioBuffer);
+  expect(sources).toHaveLength(2);
 });

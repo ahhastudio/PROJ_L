@@ -91,7 +91,8 @@ export class Unlocks {
         }
       }
       this.message.prepend(seals);
-      this.audio.play(BEASTS[cls].kind, .66);
+      this.audio.play('awaken', adult ? .42 : .32, .8 + level * .05);
+      if (level >= 3) this.audio.play(BEASTS[cls].kind, adult ? .61 : .31, 1 + (5 - level) * .13);
     }
     this.message.append(sub);
 
@@ -101,7 +102,7 @@ export class Unlocks {
     if (this.skip || this.time + dt >= this.duration) {
       const q = this.queue.shift()!;
       if (q.kind === 'hire') this.party.members.find(h => h.cls === q.cls)!.actor.play('idle');
-      if (this.skip) this.queue.length = 0;
+      if (this.skip) { this.audio.cut?.(); this.queue.length = 0; }
       if (!this.playing) {
         for (const h of this.party.members) h.actor.object.visible = h.visible;
         if (this.stage.overlay) this.stage.overlay.visible = this.overlayVisible;
@@ -134,7 +135,7 @@ export class Unlocks {
       if ((t < jump && hero.stepped) || (t - dt < land && t >= land)) this.audio.play('step', .38);
     } else {
       this.backdrop.show(cam, cls, t, this.duration, this.levels?.[cls] ?? 5, activeBoard);
-      if (t - dt < .51 && t >= .51) this.audio.play('assemble', .46);
+      if (t - dt < .51 && t >= .51) this.audio.play('assemble', .16 + .06 * (this.levels?.[cls] ?? 5));
     }
   }
 }

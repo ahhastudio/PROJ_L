@@ -1,0 +1,6 @@
+Slay From Home  /  One more turn in bed
+Original music rendered with SynthDive. The wordless choir was arranged, mixed, resampled and encoded for the game.
+
+VocalSet: A Singing Voice Dataset, v1.2 by Julia Wilkins, Prem Seetharaman, Alison Wahl and Bryan Pardo (2018), https://doi.org/10.5281/zenodo.1442513 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Excerpted, filtered, resampled and level adjusted by SynthDive. Playback may transpose, loop or layer it.
+
+Garden and marching ambience made with OpenAI Sound.

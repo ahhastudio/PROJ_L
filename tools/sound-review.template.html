@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slay From Home · 사운드룸</title>
+<style>
+*{box-sizing:border-box}body{background:#141824;color:#fff5de;font:15px/1.55 system-ui,sans-serif;margin:0}
+main{max-width:980px;margin:auto;padding:34px 20px 90px}h1{font-size:clamp(29px,5vw,48px);margin:5px 0 0;letter-spacing:-.045em}
+small,b{color:#ffc866;font-weight:750}small{font-size:12px;letter-spacing:.14em}
+p{margin:4px 0 22px;color:#b8c3d7}header,section{background:#232a3b;border:1px solid #39445a;padding:20px;border-radius:20px}
+header{display:flex;gap:12px;flex-wrap:wrap;align-items:center;position:sticky;top:6px;z-index:1;box-shadow:0 10px 25px #10141f99}
+span{flex:1;min-width:145px;font-weight:700}button{cursor:pointer;font:inherit;font-weight:650;color:inherit;background:#303b51;border:1px solid #495773;border-radius:11px;min-height:43px;padding:9px 14px}
+button:hover{border-color:#ffc866}button.active{background:#ffcc73;color:#2c2330;border-color:#ffda99}
+button.playing{color:#142830;background:#8be0c6;border-color:#afffe0}button:disabled{opacity:.38;cursor:default}
+input{accent-color:#ffc866;width:100%}header input{max-width:104px}label{display:flex;align-items:center;gap:12px;white-space:nowrap;font-size:13px}
+output{text-align:right;color:#ffda99;min-width:60px;font-variant-numeric:tabular-nums}
+.ambience{width:fit-content;margin-top:12px;cursor:pointer}.ambience input{width:17px;height:17px;margin:0}
+section{margin-top:16px}h2{font-size:18px;margin:0 0 14px;display:flex;align-items:center;gap:12px}
+.grid,.sliders{display:grid;gap:9px;grid-template-columns:repeat(auto-fit,minmax(124px,1fr))}.sliders{grid-template-columns:1fr 1fr;gap:30px;margin-top:18px}
+.grid button{text-align:left}.grid button:before{content:'▶';font-size:10px;margin-right:9px;opacity:.7}
+details{margin-top:20px;color:#bac3d3;font-size:13px}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:680px){main{padding:18px 12px 60px}header,section{padding:14px}.sliders{grid-template-columns:1fr;gap:12px}header{gap:6px}header span{min-width:100%}header input{max-width:70px}button{padding:9px 10px;font-size:14px}}
+</style>
+<main>
+<small>SLAY FROM HOME &nbsp; / &nbsp; SOUND ROOM</small>
+<h1>한숨만 더</h1>
+<p>듣고 싶은 소리를 골라 보세요. 재생 중에 A와 B를 바꾸면 같은 항목을 처음부터 비교할 수 있어요.</p>
+<header><span id="now" aria-live="polite">재생 대기</span><button id="old">A &nbsp; 기존</button><button id="fresh" class="active">B &nbsp; 새 버전</button>
+<button id="stop">■ &nbsp; 정지</button><input type="range" id="vol" aria-label="음량" value="55"></header>
+<div id="groups"></div>
+<details><summary>재생 안내와 음원 크레딧</summary>
+<p>효과음은 비교하기 편하게 키웠어요. 마당은 게임의 상대 음량으로 재생하며, 전투 예시는 사건 순서를 압축한 시연이에요. A의 풀백은 기존 마왕전과 마당 곡을 연결했어요. 별도 악기 시안과 새 환경음은 B에서만 들을 수 있어요.</p><pre>CREDITS_TEXT</pre></details>
+</main>
+<script>
+const $=id=>document.getElementById(id),index=AUDIO_INDEX
+const groups=[
+ ['타격과 폭발','demo 전투모음|hit 타격×3|pop 처치|raidBreak 무리처치|blast 폭발|alarm 자명종|pillow 베개탄|wood 목재|stone 바위|house 집붕괴|castle 성붕괴|boss 보스'],
+ ['마당과 여행','yard 마당믹스|reveal 풀백→마당|flight 비행|team 합동기|lord 마왕전|home 귀환|wind 바람·새|march 발소리'],
+ ['영웅과 포탑','power 풀차징|sword 검격|archer 활시위|mage 화염|priest 축복|sanctuary 성역|holy 성직자유탄|raidFan 선풍기|raidSpray 스프링클러'],
+ ['합동기와 신수','duo 2인|trio 3인|union 4인|awaken 개방|tiger 백호|dragon 청룡|phoenix 주작|tortoise 현무|pack 집결|pierce 관통'],
+ ['메뉴와 보상','ui 메뉴조작|gold 골드연속|upgrade 강화|hire 영입|relicCommon 일반유물|relicRare 희귀유물|relicEpic 영웅유물|relicLegendary 전설유물|victory 승리|defeat 패배'],
+ ['마왕성에서 집까지','wardClash 결계|wardCrack 균열|wardShatter 파괴|lordHold 버티기|lordScream 마왕|dustAway 소멸|crownClink 왕관|skyOpen 하늘|doorKnock 노크|sleepBreath 숨소리|catMeow 고양이|beeTease 벌'],
+ ['첫 여덟 마디 · 악기 시안','clarinet 클라리넷|bassoon 바순|marimba 마림바']
+]
+const studies=['clarinet','bassoon','marimba'],onlyNew=[...studies,'march','awaken']
+for(const [i,[title,items]] of groups.entries()){
+ const section=document.createElement('section')
+ section.innerHTML='<h2><small>0'+(i+1)+'</small>'+title+'</h2><div class="grid"></div>'
+ const grid=section.lastElementChild
+ for(const pair of items.split('|')){
+  const [key,label]=pair.split(' '),b=document.createElement('button')
+  b.textContent=label;b.id=key;b.onclick=()=>play(key);grid.append(b)
+ }
+ if(i===1)section.insertAdjacentHTML('beforeend','<div class="sliders"><label>적 수<input id="foes" type="range" min="0" max="240" value="12"><output id="n"></output></label><label>줌아웃<input id="zoom" type="range" value="20"><output id="z"></output></label></div><label class="ambience"><input id="ambience" type="checkbox" checked>마당 환경음 켜기</label>')
+ $('groups').append(section)
+}
+let ctx,master,version='B',serial=0,current,sources=[],beds={},stopTimer
+const files=new Map()
+async function decode(name){
+ if(!files.has(name)){
+  const bytes=Uint8Array.from(atob(data[name]),c=>c.charCodeAt(0))
+  files.set(name,ctx.decodeAudioData(bytes.buffer))
+ }
+ return files.get(name)
+}
+function stop(){
+ serial++;clearTimeout(stopTimer)
+ for(const [s,g] of sources){g.gain.cancelScheduledValues(ctx.currentTime);g.gain.setTargetAtTime(0,ctx.currentTime,.008);s.stop(ctx.currentTime+.05)}
+ if(current)$(current).classList.remove('playing')
+ current=null;sources=[];beds={};$('now').textContent='재생 대기'
+}
+function mix(initial=false){
+ const n=+$('foes').value,z=$('zoom').value/100,p=Math.round(Math.min(1,.8*Math.sqrt(n/140))*32)/32
+ $('n').value=n+' 마리';$('z').value=Math.round(z*100)+'%'
+ const level=$('ambience').checked?1:0
+ const wind=version==='A' ? .19 : .18*(1-.47*z)
+ for(const [key,v] of Object.entries({defense:p*.205,wind:level*wind,march:level*p*(.065+.135*z)})){
+  if(!beds[key])continue
+  if(initial)beds[key].value=v
+  else beds[key].setTargetAtTime(v,ctx.currentTime,.12)
+ }
+}
+$('ambience').onchange=$('zoom').oninput=$('foes').oninput=()=>mix();mix()
+$('vol').oninput=()=>{if(master)master.gain.value=$('vol').value/55}
+$('stop').onclick=stop
+document.onkeydown=e=>{if(e.key==='Escape')stop()}
+function compare(v){
+ const key=current;version=v;stop()
+ $('old').classList.toggle('active',v==='A');$('fresh').classList.toggle('active',v==='B')
+ for(const name of [...onlyNew,'zoom','foes'])$(name).disabled=v==='A'
+ if(key&&!$(key).disabled)play(key)
+}
+$('old').onclick=()=>compare('A');$('fresh').onclick=()=>compare('B')
+async function play(key){
+ stop()
+ if(!ctx){ctx=new AudioContext();master=ctx.createGain();master.connect(ctx.destination);$('vol').oninput()}
+ const token=serial,v=version,old=v==='A',label=$(key).textContent
+ current=key;$(key).classList.add('playing');$('now').textContent='준비 중 · '+label
+ try{
+ await ctx.resume()
+ const music=['yard','flight','team','lord','home','reveal'],garden=['yard','reveal'].includes(key)
+ let need=studies.includes(key)?[key]:key==='wind'?['yard.mp3']:key==='march'?['march.mp3']:music.includes(key)?[]:['effects.wav']
+ if(garden)need.push('yard-song.mp3','yard.mp3',...old?[]:['march.mp3'])
+ if(music.includes(key)&&key!=='yard')need.push('theme.mp3')
+ const buffers=await Promise.all(need.map(n=>decode(v+n)))
+ if(token!==serial)return
+ const at=ctx.currentTime+.045
+ let end=0,continuous=false
+ function sound(name,delay,gain,start=0,len,rate=1,loop=false,bend=0){
+  const s=ctx.createBufferSource(),g=ctx.createGain()
+  s.buffer=buffers[need.indexOf(name)];s.playbackRate.value=rate;g.gain.value=gain
+  if(bend){
+   s.playbackRate.setValueAtTime(rate,at+delay)
+   s.playbackRate.linearRampToValueAtTime(bend,at+delay+1)
+  }
+  len??=s.buffer.duration-start;s.connect(g).connect(master)
+  if(loop){s.loop=true;s.loopStart=start;s.loopEnd=start+len;s.start(at+delay,start);continuous=true}
+  else{s.start(at+delay,start,len);end=Math.max(end,delay+len/rate)}
+  sources.push([s,g]);return g.gain
+ }
+ function bg(name,t,g,loop=true,max=Infinity){
+  const yard=['yard','defense'].includes(name),meta=index[v+(yard?'scenes':'theme')], [a,b]=meta.clips[name]
+  return sound(yard?'yard-song.mp3':'theme.mp3',t,g,a/meta.rate,Math.min(max,(b-a)/meta.rate),1,loop)
+ }
+ function fx(k,t=0,g=.53,r=1,i=0,limit=Infinity,bend=0){
+  const meta=index[v+'clips'],takes=meta.clips[k],[a,size]=takes[i%takes.length]
+  return sound('effects.wav',t,g,a/meta.rate,Math.min(limit,size/meta.rate),r,false,bend)
+ }
+ if(garden){
+  const t=key==='reveal'?8:0
+  if(t)bg(old?'lord':'reveal',0,.29,false,8)
+  bg('yard',t,old ? .18 : .235)
+  beds.wind=sound('yard.mp3',t,0,0,undefined,1,true)
+  if(!old){
+   beds.defense=bg('defense',t,0);beds.march=sound('march.mp3',t,0,0,undefined,1,true)
+  }
+  mix(true)
+ }else if(music.includes(key))bg(key,0,.48,key!=='home')
+ else if(studies.includes(key))sound(key,0,.37)
+ else if(key==='wind'||key==='march')sound(need[0],0,.65)
+ else if(key==='demo'){
+  fx('sword');fx('hit',.19);fx('archer',.53);fx('pop',.76);fx('mage',1.06);fx('raidBreak',1.46)
+  fx(old?'warning':'clockTick',2.1,.31);fx(old?'blast':'raidAlarm',3.1,.55);fx('wood',3.38,.22);fx('stone',3.57,.23)
+  fx('raidMortar',4.4);fx('raidHalo',4.95,.4);fx('blast',4.95,.29,1.3);fx('union',6,.57);fx('castle',6.86,.48)
+ }else if(key==='hit')for(let i=0;i<3;i++)fx(key,.24*i,.55,1,i)
+ else if(key==='alarm'){fx(old?'warning':'clockTick',0,.33);fx(old?'blast':'raidAlarm',1)}
+ else if(key==='holy'){fx('raidMortar',0,.38,1.35);fx('raidHalo',.6,.44);fx('blast',.6,.29,1.3)}
+ else if(key==='power'){fx('charge',0,.32,.82,0,1,1.34);fx('ready',.94,.34);fx('sword',1.28);fx('tiger',1.39,.37)}
+ else if(key==='ui')['menuMove','menuMove','tap','join','leave','denied'].forEach((k,i)=>fx(k,.33*i,.35,1,i))
+ else if(key==='gold')[1,1.125,1.25,1.5,5/3,2].forEach((r,i)=>fx('coin',(old ? .69 : .36)*i,old ? .32 : .32*(1-.105*i),old?1:r,i))
+ else fx(old&&key==='pillow'?'raidMortar':key)
+ $('now').textContent='♫  '+v+'  ·  '+label
+ if(!continuous)stopTimer=setTimeout(stop,end*1000+250)
+ }catch(e){if(token===serial){stop();$('now').textContent='재생 실패 · '+e.message}console.error(e)}
+}
+const data=AUDIO_DATA
+</script>
+</html>

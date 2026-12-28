@@ -24,6 +24,12 @@
 .title-tagline:is(:lang(de), :lang(tr)) { margin-top: -1.5cqw; }
 .title-sign { position: absolute; left: calc(3.5% + var(--u) * 1.6); top: 39%; display: grid; gap: calc(var(--u) * 1.7); justify-items: start; }
 .travelling > :is(.title-logo, .title-sign) { visibility: hidden; }
+.title-listen {
+  position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom));
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; cursor: pointer;
+  color: #fff4d0; background: #21162bbb; border: 2px solid #ffe5ac99; box-shadow: 0 3px 0 #19112688;
+}
+.title-listen:is(:hover, :focus-visible) { color: #ffcf60; border-color: currentColor; }
 .arrived .title-logo { animation: title-settle .59s cubic-bezier(.22,.82,.28,1) both; }
 @keyframes title-settle {
   from { opacity: 0; transform: translateY(-20%) scale(1.22); }

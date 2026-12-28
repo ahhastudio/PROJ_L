@@ -1,6 +1,6 @@
-# Lazy Hero sound sources
+# Slay From Home sound sources
 
-These excerpts are from [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) packs on OpenGameArt. The tables retain the source names and offsets for future edits. The tracks were downmixed to mono, resampled at 24 kHz, trimmed, filtered below 37 Hz, faded and level matched.
+The original mono excerpts in this directory are from [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) packs on OpenGameArt. The tables retain the source names and offsets for future edits. The tracks were downmixed to mono, resampled at 24 kHz, trimmed, filtered below 37 Hz, faded and level matched.
 
 Run `python3 tools/bake-sfx.py` from the repository with NumPy and SciPy installed. The game loads its effects from `src/audio/effects.wav` and `src/audio/clips.json`. Each cue lists one or more pairs of start frame and frame count. Repeated sounds rotate through the pairs in order. The source clips and build script stay out of the runtime bundle.
 
@@ -11,11 +11,22 @@ These Sound Effects created by EZduzziteh from OpenGameArt.org. CC0 1.0.
 downmixed to mono at 24 kHz with a 50 Hz high-pass and a 6.8 kHz low-pass.
 The game combines them with impact textures and soft plucked notes.
 
-## [Forest Ambience](https://opengameart.org/content/forest-ambience)
+## Garden and marching loops
 
-TinyWorlds, CC0 1.0. The stereo loop plays in the yard, at the title and on returning home.
-Rebuild the runtime copy from the original download with
-`ffmpeg -i Forest_Ambience.mp3 -af "highpass=f=105,lowpass=f=6100,volume=22dB,aresample=24000" -ac 2 -b:a 80k -map_metadata -1 src/audio/yard.mp3`.
+Two original stereo recordings were generated with OpenAI Sound. The garden has a light breeze and intermittent birds. The march uses footfalls and loose wood. The game uses the processed loops in `src/audio/yard.mp3` and `src/audio/march.mp3`. Run `python3 tools/bake-ambience.py garden.wav march.wav` with the original or replacement stereo masters to filter, crossfade and encode. Source masters are outside the repository.
+
+## One more turn in bed
+
+`tools/home_score.py` contains the original music. The seven dry effects in `tools/sfx/home/` are rendered by `tools/home_impacts.py`. They are included so the effects bank can be rebuilt without downloading orchestral samples. Use [SynthDive](https://github.com/zaffre001/synthdive/tree/646085d287668636a51b1bff9b4af6686e0644ad) with sample libraries, NumPy, SciPy and FFmpeg for a fresh render.
+
+```sh
+export PYTHONPATH=/path/to/synthdive
+python3 tools/home_impacts.py
+python3 tools/bake-sfx.py
+python3 tools/bake-music.py --scores /tmp/home-score
+```
+
+The music script updates both JSON indexes, all three song files and `public/audio-credits.txt`. Keep those credits in distributed builds. Only the optional score directory contains the lossless prints and the three opening studies. To compare against a previous copy of the audio directory run `python3 tools/sound-review.py /path/to/previous/src/audio /tmp/home-score`. Open `shots/sound-review/sound-review.html` locally.
 
 ## [Swishes Sound Pack](https://opengameart.org/content/swishes-sound-pack)
 

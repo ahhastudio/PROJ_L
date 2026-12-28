@@ -3,7 +3,7 @@ import { RUSH_SECONDS } from '../team-rush';
 import type { Attacker, ClassId, RelicDef } from '../sim/types';
 import type { Cue, SoundOutput } from './mixer';
 
-const calls = { sword: 'tiger', archer: 'dragon', mage: 'phoenix', priest: 'tortoise' } as const;
+export const calls = { sword: 'tiger', archer: 'dragon', mage: 'phoenix', priest: 'tortoise' } as const;
 const cuts: Record<number, [number, Cue][]> = {
   2: [[.26, 'echo'], [.58, 'lock'], [.78, 'roar']],
   3: [[TRIO_STRIKES[0], 'rush'], [TRIO_STRIKES[1], 'rush'], [TRIO_STRIKES[2], 'roar']],
@@ -24,6 +24,7 @@ export function position(dx: number, dy: number, bearing: number): { volume: num
 /** sim 배속과 무관하게 실제 화면에 나타나는 사건에 맞춰 재생한다. */
 export class SoundDirector {
   private readonly impacts = new Map<string, Strike>();
+  private falls = 0;
   private charged = false;
   private nextCut = 0;
   private shot = -1;
@@ -83,6 +84,7 @@ export class SoundDirector {
     const group = key === 'hit' || key === 'pop' || key === 'boss' ? 'foe'
       : key === 'pulse' || key === 'blast' ? 'magic' : 'prop';
     const gain = weight[key] * (automatic ? .3 : 1);
+    if (key === 'pop' && dx * dx + dy * dy < 625) this.falls++;
     const prev = this.impacts.get(group);
     if (prev && prev.volume >= gain) return;
     const at = position(dx, dy, bearing);
@@ -100,8 +102,9 @@ export class SoundDirector {
     for (const { key, volume, pan } of this.impacts.values()) {
       // 별도 음높이 순환으로 게임 난수열은 그대로 유지한다.
       this.variant = (this.variant + 7) % 19;
-      this.out.play(key, volume * (quiet ? .6 : 1), .91 + this.variant * .01, pan);
+      this.out.play(key === 'pop' && this.falls >= 6 ? 'raidBreak' : key, volume * (quiet ? .6 : 1), .91 + this.variant * .01, pan);
     }
+    this.falls = 0;
     this.impacts.clear();
   }
 }

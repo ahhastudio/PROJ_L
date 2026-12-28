@@ -28,24 +28,24 @@ def voice(seconds, pitch, mouth, seed, breath=.05):
 
 def meow():
     c = Cue(1.5)
-    c.put(.02, voice(.85, [(0, 330), (.18, 470), (.45, 500), (1, 300)], [(0, .05), (.2, .55), (.5, 1), (1, .15)], 21), .62, .3)
+    c.put(.02, voice(.85, [(0, 294), (.16, 415), (.35, 494), (.58, 440), (1, 285)], [(0, .05), (.2, .55), (.5, 1), (1, .15)], 21), .62, .3)
     return c
 
 
 def purr():
     c = Cue(1.7)
     t = tm(1.45)
-    beat = np.maximum(0, np.sin(2 * np.pi * 24 * t)) ** 2
+    beat = np.maximum(0, np.sin(2 * np.pi * (22 * t + 1.6 * t*t))) ** 2
     low = SCENES.band(np.random.default_rng(22).normal(size=len(t)), 60, 420)
     c.put(.02, (low * 1.3 + .5 * np.sin(2 * np.pi * 86 * t)) * beat * np.sin(np.pi * t / t[-1]) ** .6, .6, .1)
-    c.put(.75, voice(.42, [(0, 420), (.5, 560), (1, 610)], [(0, .1), (.5, .5), (1, .2)], 23), .3, .3)
+    c.put(.75, voice(.42, [(0, 420), (.48, 494), (1, 382)], [(0, .1), (.5, .5), (1, .2)], 23), .3, .3)
     return c
 
 
 def pounce():
     c = Cue(.7)
     t = tm(.3)
-    trill = voice(.3, [(0, 480), (1, 800)], [(0, .2), (1, .6)], 24) * (.55 + .45 * np.sin(2 * np.pi * 27 * t))
+    trill = voice(.3, [(0, 440), (.45, 750), (1, 587)], [(0, .2), (1, .6)], 24) * (.55 + .45 * np.sin(2 * np.pi * 27 * t))
     c.put(.01, trill, .5, .25)
     c.put(.12, chirp(.24, 300, 900) * np.exp(-tm(.24) * 8), .16, .3)
     return c
@@ -57,7 +57,8 @@ def poof():
     c.put(.01, SCENES.band(np.random.default_rng(25).normal(size=len(t)), 250, 3200) * np.exp(-t * 11), .6, .3)
     c.hit('pop', .02, .6)
     c.put(.06, chirp(.3, 900, 260) * np.exp(-tm(.3) * 7), .22, .3)
-    shimmer(c, .16, 10, 'd6', 'd7', .09, 26)
+    c.run('box', .16, 'f#6 e6 d6', .076, .28, .14, .34)
+    shimmer(c, .3, 6, 'd6', 'a6', .075, 26)
     return c
 
 
