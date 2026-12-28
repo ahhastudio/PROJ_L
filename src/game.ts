@@ -99,7 +99,8 @@ import { LaunchBeat, TRIO_FINISH, beatSeconds, breaking, cutActProgress, hasTeam
 import { bearingDelta, boostText, CLASS_LABEL, Hud } from './ui/hud';
 import { WorldMap } from './ui/world-map';
 import { SHOT_REVEAL, loadFog, type Fog } from './sim/fog';
-import { CoinLayer, GoldRoll } from './ui/coin-flow';
+import { coinUrl } from './ui/coin-art';
+import { GoldRoll } from './ui/coin-flow';
 import { formatDistance } from './ui/format';
 import { ResultPanel } from './ui/result';
 import { TreeScreen } from './ui/tree';
@@ -771,6 +772,7 @@ export class Game {
     this.guide = new AimGuide(this.stage, b.shot);
     this.effects.life = (p) => shotLife(p, this.run?.stats ?? this.stats);
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
+    uiRoot.style.setProperty('--coin', `url(${coinUrl()})`);      // 골드 칸의 금화 그림(hud.css)
     this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: this.data.zones.gatekeepers, sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap(), onCodex: () => this.toggleCodex(), onHung: () => this.audio.play('upgrade', .3), onGuardians: () => this.toggleGuardians(), onAlarm: () => this.toggleAlarm(), raidPull: b.raid.pull, onSlash: () => this.audio.play('slice', .3, 1.25), onPull: () => this.pullRaid(), onInteract: () => { this.interact = this.atDoor; } });
     this.worldMap = new WorldMap(uiRoot, this.data);
     this.worldMap.onDismiss = () => this.closeMap();
