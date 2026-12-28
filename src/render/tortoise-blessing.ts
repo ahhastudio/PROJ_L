@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { bakedProp } from './prop-assets';
+import { guardianForm } from './guardian-forms';
 import { tortoiseSpirit } from './beasts';
 import type { Stage } from './scene';
 import type { ClassId } from '../sim/types';
@@ -114,6 +116,10 @@ export class TortoiseBlessing {
 
   cast(level: number, targets: readonly ClassId[]): void {
     this.level = level;
+    if (this.body) {
+      this.body.geometry = guardianForm('priest', level, bakedProp('tortoise')!);
+      this.body.material.uniforms.uLevel.value = level;
+    }
     this.targets = targets;
     this.age = 0;
     this.root.visible = true;
@@ -140,7 +146,6 @@ export class TortoiseBlessing {
       this.body.scale.setScalar(.75 + .21 * rise);
       const u = this.body.material.uniforms;
       u.uTime.value = t * .6;
-      u.uLevel.value = this.level;
       u.uSweep.value = t * 1.35;
       u.uLight.value = (1 - rise) + fade * .73;
       u.uOpacity.value = intensity;

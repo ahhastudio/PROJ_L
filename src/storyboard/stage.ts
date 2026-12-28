@@ -12,8 +12,7 @@ import { CutBeam } from '../render/cut-beam';
 import { unionPalette } from '../render/union-fx';
 import { RELEASE_AFTER } from '../union-cinema';
 import { GUARDIAN_ENTRY } from '../render/squad-cut';
-import { BEASTS, BeastPack } from '../render/beasts';
-import { AWAKEN_SECONDS, showGuardian } from '../render/unlocks';
+import { AWAKEN_SECONDS, GuardianReveal } from '../render/guardian-reveal';
 import { LordScene } from '../render/ending/lord-scene';
 import { ENDING } from '../ending-cinema';
 import { MAKERS, setUnionArms } from '../render/skill-visuals';
@@ -61,8 +60,7 @@ export async function makeStage(canvas: HTMLCanvasElement) {
   cut.view = s;
   const beam = new CutBeam(), size = new T.Vector2();
   let beamFor = '';
-  const awake = new T.Scene(), pack = new BeastPack(true);
-  awake.add(pack.group);
+  const awake = new GuardianReveal();
   let lord: LordScene | undefined;
   return {
     pick(x: number,y: number) { return screen.pick(cam,x,y); },
@@ -83,11 +81,7 @@ export async function makeStage(canvas: HTMLCanvasElement) {
       }
       if (mode==='awaken') {
         const cls = cast[0];
-        cam.fov = Math.min(88,46*Math.max(1,1.24/cam.aspect));
-        cam.updateProjectionMatrix();
-        pack.setMembers([cls],[cls]);
-        awake.background = new T.Color(BEASTS[cls].card);
-        showGuardian(pack,cam,cls,seconds,AWAKEN_SECONDS,undefined,board);
+        awake.show(cam, cls, seconds, AWAKEN_SECONDS, 5, board);
         stage.render(awake);
         return;
       }

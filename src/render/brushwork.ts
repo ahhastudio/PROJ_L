@@ -1,3 +1,25 @@
+// 툰 모델과 관절을 셰이더로 움직이는 신수가 같은 잉크와 펜촉을 쓴다.
+export const INK_NOISE = /* glsl */ `
+float inkHash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+float inkNoise(vec3 p) {
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(inkHash(i), inkHash(i + vec3(1,0,0)), f.x), mix(inkHash(i + vec3(0,1,0)), inkHash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(inkHash(i + vec3(0,0,1)), inkHash(i + vec3(1,0,1)), f.x), mix(inkHash(i + vec3(0,1,1)), inkHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+`;
+
+// 펜의 시작과 끝을 가늘게 뺀 한 방향 선. 화면 한 점보다 촘촘해지면 사라진다.
+export const PEN = /* glsl */ `
+float nib(vec2 p, float weight) {
+  float phase = p.x;
+  float aa = max(.02,fwidth(phase));
+  float run = fract(p.y * .19 + fract(floor(phase) * .618) * 2.7);
+  float width = weight * smoothstep(.0,.35,run) * (1. - smoothstep(.45,1.,run));
+  return (1. - smoothstep(width-aa*.5, width+aa*.5, abs(fract(phase)-.5)))
+    * min(1.,width/aa*2.) * (1. - smoothstep(.22,.52,aa));
+}
+`;
+
 // 캐릭터는 스키닝 전, 배경은 인스턴스 변환 전의 모델 좌표에 그린다.
 // 화면에서 한 픽셀보다 가늘어지는 획은 부드럽게 지워 멀리서의 깜빡임을 막는다.
 export const BRUSH = /* glsl */ `
@@ -190,6 +212,21 @@ export const MASONRY = /* glsl */ `
     outgoingLight += vec3(.19,.023,.012)*heat*heat*(.62+.38*nl);
     outgoingLight += vec3(.077,.042,.104)*(1.-smoothstep(.13,.39,ndv));
   #endif
+#endif
+#ifdef INK_GATE_RELIEF
+  // 성벽 위로 튀어나온 한 덩이 돌. 넓은 면에만 돌결과 끊어지는 정 자국을 넣는다.
+  vec2 slab = vec2(abs(vRest.x), vRest.y);
+  float nearStone = (1.-smoothstep(.056,.22,length(fwidth(slab)))) * step(diffuseColor.r,diffuseColor.b);
+  vec2 grain = mat2(.91,-.415,.415,.91)*slab;
+  float veins = inkNoise(vec3(grain*vec2(.73,3.6),vRest.z*.5));
+  float nick = penSlash(slab,vec2(4.8,30.),vec2(4.34,28.38),.105)
+    + penSlash(slab,vec2(4.36,28.42),vec2(4.7,28.07),.08)
+    + penSlash(slab,vec2(4.7,28.1),vec2(4.28,27.36),.065)
+    + penSlash(slab,vec2(5.03,28.91),vec2(4.98,28.53),.04)
+    + penSlash(slab,vec2(12.08,18.27),vec2(10.32,18.63),.096);
+  float cut = nib(mat2(.86,.51,-.51,.86)*slab*3.1,.105);
+  outgoingLight *= 1.+nearStone*(.12*(veins-.5)-.26*cut*smoothstep(.46,.71,veins)-.54*min(1.,nick));
+  outgoingLight += vec3(.055,.035,.044)*nearStone*smoothstep(.77,.84,veins);
 #endif
 #ifdef INK_FOSSIL
   float age = inkNoise(vRest*.18);

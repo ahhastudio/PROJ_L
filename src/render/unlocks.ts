@@ -1,9 +1,8 @@
-import { frameScene } from '../storyboard/framing';
-import { activeBoard, sample, track, type Board } from '../storyboard/tracks';
 import { tr } from '../i18n';
 import * as T from 'three';
-import { BEASTS, BeastPack } from './beasts';
-import { awakenCamera, awakenPhase, SOLO_SECONDS } from '../beast-phase';
+import { BEASTS } from './guardian-art';
+import { GuardianReveal, AWAKEN_SECONDS } from './guardian-reveal';
+import { activeBoard } from '../storyboard/tracks';
 import type { Party } from './actors';
 import type { Stage } from './scene';
 import type { World } from './world';
@@ -12,15 +11,13 @@ import type { SoundOutput } from '../audio/mixer';
 import { CLASS_LABEL } from '../ui/hud';
 import { GUARDIANS, drawSeals } from '../ui/seals';
 
-export const AWAKEN_SECONDS = 3.6;
 const HIRE_SECONDS = 1.92;
 
 export type Reveal = { kind: 'hire' | 'guardian'; cls: ClassId };
 
 /** 같은 방문에 얻은 동료와 신수만 차례로 비춘다. 카메라와 배우는 마당에 돌려준다. */
 export class Unlocks {
-  readonly backdrop = new T.Scene();
-  private readonly pack = new BeastPack(true);
+  readonly backdrop = new GuardianReveal();
   private readonly layer = document.createElement('div');
   private readonly message = document.createElement('div');
   private readonly hint = document.createElement('span');
@@ -37,7 +34,6 @@ export class Unlocks {
     this.layer.className = 'finale unlock';
     this.message.className = 'finale-message';
     this.layer.append(this.message, this.hint);
-    this.backdrop.add(this.pack.group);
   }
 
   get scene(): T.Scene { return this.queue[0]?.kind === 'guardian' ? this.backdrop : this.stage.scene; }
@@ -59,6 +55,7 @@ export class Unlocks {
   private begin(): void {
     const { cls, kind } = this.queue[0];
     this.time = 0;
+    this.layer.classList.toggle('guardian-reveal', kind === 'guardian');
     const sub = document.createElement('strong');
     this.duration = HIRE_SECONDS;
     if (kind === 'hire') {
@@ -72,8 +69,6 @@ export class Unlocks {
       const adult = level >= 5;
       this.duration = adult ? AWAKEN_SECONDS : level === 1 ? 2.8 : 1.95;
       if (adult) this.awake.push(cls);
-      this.pack.setMembers([cls], [cls], this.levels);
-      this.backdrop.background = new T.Color(BEASTS[cls].card);
       const name = tr(GUARDIANS[cls][0]);
       this.message.textContent = tr(adult ? '{0} awakened!' : level === 1 ? '{0} spirit joined!' : '{0} grew!', name);
       sub.textContent = adult
@@ -119,12 +114,12 @@ export class Unlocks {
     }
     const { kind, cls } = this.queue[0], cam = this.stage.camera;
     const t = this.time += dt;
-    const rise = T.MathUtils.smoothstep(t, .16, .37);
+    const rise = kind === 'guardian' ? T.MathUtils.smoothstep(t, .48, .78) : T.MathUtils.smoothstep(t, .16, .37);
     this.message.style.opacity = String(rise);
     this.message.style.transform = 'translateY(' + (1 - rise) * 28 + 'px)';
-    cam.fov = Math.min(88, 46 * Math.max(1, 1.24 / cam.aspect));
-    cam.updateProjectionMatrix();
     if (kind === 'hire') {
+      cam.fov = Math.min(88, 46 * Math.max(1, 1.24 / cam.aspect));
+      cam.updateProjectionMatrix();
       const hero = this.party.members.find(h => h.cls === cls)!.actor;
       const jump = .99, land = 1.36;
       const k = T.MathUtils.smoothstep(t, 0, 1.13), y = 4.25 + k * 2.65;
@@ -138,38 +133,8 @@ export class Unlocks {
       this.world.update(0, 0);
       if ((t < jump && hero.stepped) || (t - dt < land && t >= land)) this.audio.play('step', .38);
     } else {
-      showGuardian(this.pack,cam,cls,t,this.duration,this.levels,activeBoard);
+      this.backdrop.show(cam, cls, t, this.duration, this.levels?.[cls] ?? 5, activeBoard);
       if (t - dt < .51 && t >= .51) this.audio.play('assemble', .46);
     }
-  }
-}
-
-export function showGuardian(pack: BeastPack, cam: T.PerspectiveCamera, cls: ClassId, t: number,
-                             duration: number, levels: SpiritLevels | undefined, board: Board) {
-  const seconds = Math.min(.995, t / duration) * SOLO_SECONDS;
-  const level = levels?.[cls] ?? 5;
-  const center = BEASTS[cls].y * .8 + (cls === 'sword' || cls === 'priest' ? 1.84 : .3);
-  const z = .8 - 1.6 * seconds / SOLO_SECONDS;
-  const tan = Math.tan(cam.fov * Math.PI / 360);
-  if (level < 5) {
-    // Bring the small face around from three-quarter view. Frame the wings by width on phones.
-    const k = T.MathUtils.smoothstep(t, .14, duration);
-    const angle = 1.17 - .88*k;
-    const span = cls === 'mage' ? 4.1 + 2.92*(level-1) : 3.5 + 1.52*(level-1);
-    const radius = Math.max((3.1 + .93*level)*(cls === 'mage' ? 1.24 : 1), span/(1.35*cam.aspect)) / tan;
-    cam.position.set(Math.sin(angle)*radius, center+.21*radius, z-Math.cos(angle)*radius);
-    cam.lookAt(0, center-.14*tan*radius, z);
-  } else {
-    const c = awakenCamera(seconds, cls);
-    const far = (cls === 'mage' ? 1.32 : 1.48) * Math.max(1, .87 / cam.aspect);
-    const swing = -.45 - 1.12 * T.MathUtils.smoothstep(t, .22, duration);
-    cam.position.set((c.right * Math.cos(swing) + c.ahead * Math.sin(swing)) * far, c.up * far,
-      (c.right * Math.sin(swing) - c.ahead * Math.cos(swing)) * far);
-    cam.lookAt(0, center - .14*tan*Math.hypot(c.right,c.ahead)*far, z);
-  }
-  cam.updateMatrixWorld(); // 카메라는 별도 배경이 아닌 본 장면에 붙어 있다.
-  pack.update(awakenPhase(seconds), t, 0, 0, false);
-  if (level === 5) {
-    frameScene(cam,sample(board.tracks[track('awaken',cam.aspect<1,cls)],1000*t/duration));
   }
 }

@@ -1,4 +1,4 @@
-import { ARMOUR, BRUSH, COSTUME, GROVE, MASONRY, NIGHTCAP } from './brushwork';
+import { ARMOUR, INK_NOISE, PEN, BRUSH, COSTUME, GROVE, MASONRY, NIGHTCAP } from './brushwork';
 import { DETAILED, ILLUSTRATED } from './art-direction';
 // 잉크 만화풍(주소에 ?ink=0을 붙이면 끈다): 그늘의 펜 빗금과 얼룩진 색은 툰 재질에서, 안쪽 잉크선과 종이 느낌은 화면 한 장에서 그린다.
 // 빗금은 물체 자리에 붙어 움직이고, 멀어지면 굵기를 유지하며 성기어진다.
@@ -26,12 +26,7 @@ const VERT_MAIN = /* glsl */ `
 `;
 const FRAG_PARS = /* glsl */ `
 varying vec3 vInkP; varying vec3 vInkN;
-float inkHash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
-float inkNoise(vec3 p) {
-  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(inkHash(i), inkHash(i + vec3(1,0,0)), f.x), mix(inkHash(i + vec3(0,1,0)), inkHash(i + vec3(1,1,0)), f.x), f.y),
-             mix(mix(inkHash(i + vec3(0,0,1)), inkHash(i + vec3(1,0,1)), f.x), mix(inkHash(i + vec3(0,1,1)), inkHash(i + vec3(1,1,1)), f.x), f.y), f.z);
-}
+${INK_NOISE}
 /** 펜 빗금 한 겹: 굵기가 들쭉날쭉하고 군데군데 끊긴다. w = 굵기 0..1 */
 float inkLine(vec2 q, float freq, float w) {
   float n = inkNoise(vec3(q * freq * 0.22, 3.0));
@@ -67,18 +62,6 @@ const FRAG_MAIN = /* glsl */ `
     outgoingLight *= mix(vec3(1.0), vec3(0.62, 0.6, 0.72), (1.0 - smoothstep(0.5, 0.62, lit)) * 0.6);
     outgoingLight = mix(outgoingLight, outgoingLight * 0.2, ink * far);
   #endif
-}
-`;
-
-// 펜의 시작과 끝을 가늘게 뺀 한 방향 선. 화면 한 점보다 촘촘해지면 사라진다.
-const PEN = /* glsl */ `
-float nib(vec2 p, float weight) {
-  float phase = p.x;
-  float aa = max(.02,fwidth(phase));
-  float run = fract(p.y * .19 + fract(floor(phase) * .618) * 2.7);
-  float width = weight * smoothstep(.0,.35,run) * (1. - smoothstep(.45,1.,run));
-  return (1. - smoothstep(width-aa*.5, width+aa*.5, abs(fract(phase)-.5)))
-    * min(1.,width/aa*2.) * (1. - smoothstep(.22,.52,aa));
 }
 `;
 

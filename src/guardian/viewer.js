@@ -119,7 +119,7 @@ function updateLayout() {
   by('count').hidden = own;
   by('levels').hidden = by('credit').hidden = !own;
   if (own) {
-    const move = ['질주', '비행', '비행', '걸음'][index];
+    const move = ['원소 알', '도깨비불', '새끼'][level - 1] ?? ['질주', '비행', '비행', '걸음'][index];
     by('customLabel').firstChild.textContent = '직접 제작 · Lv. ' + level;
     by('credit').textContent =
       '직접 제작 · Lazy Hero · ' + move + (external ? '  /  동작 선택은 원본과 게임풍에 적용' : '');
@@ -133,7 +133,7 @@ function aim(a) {
   dirty = true;
 }
 // Keep direction and zoom locked, fitting the two different silhouettes independently.
-// Use the full-grown envelope at all ranks so growth remains visible.
+// The first three forms have their own framing.
 function fit(cam, span) {
   const x = Math.abs(viewDir.x),
     z = Math.abs(viewDir.z);

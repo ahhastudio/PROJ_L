@@ -7,9 +7,8 @@ import { box, cone, cyl, limb, merge, part } from './models';
 import { addOutline, toonMaterial } from './toon';
 
 const { smoothstep, lerp } = THREE.MathUtils;
-const STONE = 0x6d5785, DEEP = 0x2a1836, PALE = 0xa48bb9, IRON = 0x241831, GOLD = 0xd89a4a, IVORY = 0xf6d79c, CLOTH = 0xb51f3c;
+const IRON = 0x241831, GOLD = 0xffb638, IVORY = 0xffedbe, CLOTH = 0xb51f3c;
 const bell = (v: number, at: number, w: number): number => Math.exp(-(((v - at) / w) ** 2));
-const band = (v: number, a: number, b: number, soft: number): number => smoothstep(v, a - soft, a + soft) * (1 - smoothstep(v, b - soft, b + soft));
 const tone = (hex: number): THREE.Color => new THREE.Color(hex);
 
 /** 꼭짓점마다 색을 다시 정한다. */
@@ -33,66 +32,7 @@ function plate(shape: THREE.Shape, low: number, high: number, z: number, y0: num
 
 // ── 성문의 얼굴 ──────────────────────────────────────────────────
 
-const MOUTH = 9.4, MOUTH_Y = 7, TILT = .33, EYE_X = 9.6, EYE_Y = 24.2;
-const TOP = 42.6;
-const halfWidth = (y: number): number => y > 24 ? 21.5 * Math.sqrt(Math.max(0, 1 - ((y - 24) / 18.7) ** 2)) : 17 + 4.5 * smoothstep(y, 0, 24);
-/** 입 가장자리에서 떨어진 거리(안쪽은 음수) */
-const fromMouth = (x: number, y: number): number => (y < MOUTH_Y ? Math.abs(x) : Math.hypot(x, y - MOUTH_Y)) - MOUTH;
-/** 눈을 기준으로 한 자리: 바깥쪽이 치켜 올라간 축 */
-function eyeAxes(x: number, y: number): [number, number] {
-  const dx = Math.abs(x) - EYE_X, dy = y - EYE_Y, c = Math.cos(TILT), s = Math.sin(TILT);
-  return [dx * c + dy * s, dy * c - dx * s];
-}
-const dome = (x: number, y: number): number => { const u = Math.min(1, Math.abs(x) / Math.max(.01, halfWidth(y))); return 3 + 11.5 * Math.sqrt(1 - u ** 2.7) * (1 - .3 * smoothstep(y, 30, TOP)); };
-/** 바탕에서 튀어나오고 꺼진 정도 */
-function relief(x: number, y: number): number {
-  const ax = Math.abs(x), [ex, ey] = eyeAxes(x, y), m = fromMouth(x, y);
-  return -5 * Math.exp(-((ex / 7.1) ** 4) - ((ey / 3.9) ** 4))
-    + 5.2 * bell(ey, 5.6, 2.1) * band(ex, -9.2, 9.5, 1.6)
-    + 1.5 * bell(ey, -4.8, 1.5) * band(ex, -5, 7, 2.5)
-    + 2.9 * bell(ax, 0, 2.5) * band(y, 19.5, 29, 2)
-    - 3 * bell(ax, 2.7, 1.1) * bell(y, 19.3, 1.5)
-    + 3.7 * bell(ax, 15.4, 3.6) * bell(y, 16.4, 4.6)
-    + 2.6 * bell(m, 3.1, 2.1)
-    - 1.7 * bell(ax, 11.6 + (17 - y) * .33, 1.1) * band(y, 8, 20, 2.5)
-    - 2.2 * bell(ax, 17, 3) * bell(y, 32, 4)
-    + 1.9 * bell(ax, 0, 2.7) * band(y, 31, 41, 2)
-    + .75 * Math.sin(y * 2.05 + ax * .35) * band(y, 30.5, 38, 1.3) * band(ax, 3, 10, 1.5);
-}
-
-function skull(): THREE.BufferGeometry {
-  const nx = 96, ny = 92, grid: THREE.Vector3[][] = [], normal: THREE.Vector3[][] = [], shade: THREE.Color[][] = [];
-  const deep = tone(DEEP), stone = tone(STONE), pale = tone(PALE), hot = tone(0x9b3140), e = .12;
-  const z = (x: number, y: number): number => dome(x, y) + relief(x, y);
-  for (let j = 0; j <= ny; j++) {
-    const y = TOP * (j / ny) * .9985, w = halfWidth(y);
-    grid.push([]); normal.push([]); shade.push([]);
-    for (let i = 0; i <= nx; i++) {
-      const x = (i / nx * 2 - 1) * w * .999, r = relief(x, y);
-      grid[j]!.push(new THREE.Vector3(x, y, z(x, y)));
-      const slope = (a: number): number => Math.max(-3, Math.min(3, a));
-      normal[j]!.push(new THREE.Vector3(-slope((z(x + e, y) - z(x - e, y)) / (2 * e)), -slope((z(x, y + e) - z(x, y - e)) / (2 * e)), 1).normalize());
-      const c = stone.clone();
-      if (r < 0) c.lerp(deep, Math.min(1, -r / 2.7)); else c.lerp(pale, Math.min(.75, r / 6));
-      // 입에서 새어 나오는 빛이 턱과 입술을 붉게 물들인다
-      c.lerp(hot, .55 * Math.exp(-Math.max(0, fromMouth(x, y)) / 4.2) + .2 * (1 - smoothstep(y, 0, 12)));
-      shade[j]!.push(c.multiplyScalar(lerp(.86, 1.12, smoothstep(y, 6, 40))));
-    }
-  }
-  const pos: number[] = [], nor: number[] = [], col: number[] = [];
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    const quad = [[j, i], [j, i + 1], [j + 1, i + 1], [j + 1, i]] as const;
-    if (quad.some(([a, b]) => fromMouth(grid[a]![b]!.x, grid[a]![b]!.y) < -.2)) continue;
-    for (const k of [0, 1, 2, 0, 2, 3]) {
-      const [a, b] = quad[k]!, p = grid[a]![b]!, n = normal[a]![b]!, c = shade[a]![b]!;
-      pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); col.push(c.r, c.g, c.b);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  for (const [name, list] of [['position', pos], ['normal', nor], ['color', col]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(list, 3));
-  return g;
-}
-
+const MOUTH = 9.4, MOUTH_Y = 7;
 /** 아치 모양의 판 */
 function arch(r: number): THREE.Shape {
   const s = new THREE.Shape();
@@ -119,82 +59,88 @@ function shine(parts: THREE.BufferGeometry[]): THREE.Mesh {
   return m;
 }
 
-/** 마왕의 하품을 닮은 성문 */
+/** 성문 조각과 함께 무너지는 도깨비 가면. 성벽과 연결된 바탕 위에 깎은 돌과 발광부를 겹친다. */
 export function demonFacade(gate: THREE.Mesh): void {
-  const work: THREE.BufferGeometry[] = [], light: THREE.BufferGeometry[] = [], glow: THREE.BufferGeometry[] = [];
-  // 목구멍: 안으로 들어갈수록 뜨겁다
-  for (const [k, low, high] of [[1.01, 0x8f1a1c, 0x3c0c22], [.86, 0xe2401a, 0x86151f], [.7, 0xff7a1f, 0xd8321a], [.52, 0xffb032, 0xff6d1e], [.33, 0xffe58a, 0xffa22c]] as const) {
-    light.push(plate(arch(MOUTH * k), low, high, 12.2 + (1 - k) * 3, 1, MOUTH_Y + MOUTH * k));
+  const work: THREE.BufferGeometry[] = [], paint: THREE.BufferGeometry[] = [];
+  const ink = 0x21132e;
+  // 입 안쪽만 빛나게 두고, 턱과 이빨은 그림자가 지는 실제 두께를 준다.
+  for (const [k, low, high] of [[1.1, 0x521330, ink], [.91, 0xea3620, 0x941329], [.72, 0xff961c, 0xfe4118], [.48, 0xffed8c, 0xff9d22]] as const) {
+    paint.push(plate(arch(MOUTH * k), low, high, 10 + (1 - k) * 3, 1, MOUTH_Y + MOUTH * k));
   }
-  glow.push(haze(14, 13, 0xff5a1c, 0, 5, 19.5));
-  // 입술과 잇몸
-  const lip = (r: number, fat: number, z: number, color: number): THREE.BufferGeometry => limb(
-    [[-r, 0, z], [-r, MOUTH_Y, z], ...[150, 120, 90, 60, 30].map(a => [r * Math.cos(a * Math.PI / 180), MOUTH_Y + r * Math.sin(a * Math.PI / 180), z] as const), [r, MOUTH_Y, z], [r, 0, z]],
-    t => fat * (1 + .16 * Math.sin(t * 31)), color, 54, 9);
-  work.push(rise(lip(MOUTH + .9, 1.75, 15.2, 0x4b2a4c), 0, 18, .8, 1.1), lip(MOUTH - .5, 1.05, 15.6, 0x8e2f41));
-  // 송곳니: 큰 것 둘이 앞니를 거느린다
-  for (const [deg, long, fat] of [[90, 2.6, .8], [73, 3.1, .95], [107, 3.1, .95], [50, 7.6, 1.75], [130, 7.6, 1.75], [30, 3.4, 1], [150, 3.4, 1]] as const) {
-    const a = deg * Math.PI / 180, x = (MOUTH - .5) * Math.cos(a), y = MOUTH_Y + (MOUTH - .5) * Math.sin(a);
-    work.push(dye(limb([[x, y + .5, 16], [x * .93, y - long * .5, 17.6], [x * .84, y - long, 17]], t => fat * (1 - t) ** .8 + .05, IVORY, 10, 7),
-      (p, c) => { c.multiplyScalar(lerp(1.08, .74, smoothstep(p.y, y - long * .5, y + .6))); }));
-  }
-  for (const s of [-1, 1]) for (const [x, long, fat] of [[8.2, 7.4, 1.7], [5.2, 2.9, 1]] as const) {
-    work.push(dye(limb([[s * x, 0, 17], [s * (x + .5), long * .5, 18.8], [s * (x - .5), long, 18]], t => fat * (1 - t) ** .8 + .05, IVORY, 10, 7),
-      (p, c) => { c.multiplyScalar(lerp(.62, 1.08, smoothstep(p.y, 0, long))); }));
-  }
-  // 혀가 길까지 늘어진다
-  work.push(dye(limb([[0, .5, 11], [0, .9, 17], [0, .75, 22], [0, .2, 27]], t => 4.3 * Math.sqrt(1 - t * t * .72), 0xc52b45, 18, 12), (p, c) => {
-    p.y = 0; c.multiplyScalar(1 - .4 * bell(p.x, 0, .55) - .25 * smoothstep(Math.abs(p.x), 2.6, 4.2));
-  }).applyMatrix4(new THREE.Matrix4().makeScale(1, .3, 1)));
+  const head = new THREE.Shape();
+  head.moveTo(10, 0);
+  head.lineTo(16, 0); head.lineTo(21, 15); head.lineTo(20, 31);
+  head.bezierCurveTo(17, 45, -17, 45, -20, 31);
+  head.lineTo(-21, 15); head.lineTo(-16, 0); head.lineTo(-10, 0);
+  head.lineTo(-10, 7); head.absarc(0, 7, 10, Math.PI, 0, true);
+  head.closePath();
+  const relief = new THREE.Mesh(part(new THREE.ExtrudeGeometry(head, {
+    depth: 8.5, bevelSegments: 1, bevelThickness: 2.5, bevelSize: 1.2, curveSegments: 16,
+  }), 0x755d90, { z: 2 }), gate.material);
+  // 윗니 사이를 넓게 비워 멀리서도 문이 읽힌다.
   for (const s of [-1, 1]) {
-    // 뿔: 마디가 지고 끝이 그을렸다
-    const horn = limb([[s * 13.5, 29, 7], [s * 23, 32.5, 8], [s * 30, 41, 7.5], [s * 30.5, 51, 4.5], [s * 26, 59, 2]], t => 7.2 * (1 - t) ** .85 * (1 + .075 * Math.sin(t * 74)) + .1, IVORY, 84, 13);
-    const root = tone(0x6a3440), bone = tone(IVORY), tip = tone(0x3b1d2e);
-    work.push(dye(horn, (p, c) => {
-      const t = Math.min(1, Math.max(0, (p.y - 27) / 32 + (Math.abs(p.x) - 14) / 80));
-      c.copy(root).lerp(bone, smoothstep(t, .04, .36)).lerp(tip, smoothstep(t, .66, .97));
-      c.multiplyScalar(.9 + .13 * Math.sin(p.y * 2.3 + Math.abs(p.x) * 1.2));
-    }));
-    work.push(part(new THREE.TorusGeometry(7.1, 1.05, 7, 18), GOLD, { x: s * 15.5, y: 29.8, z: 7.4, ry: s * 1.15, rz: s * .3 }));
-    // 눈: 움푹한 그늘 속에서 타오른다
-    const tilt = s * TILT, at = (geo: THREE.BufferGeometry, z: number): THREE.BufferGeometry => geo.applyMatrix4(new THREE.Matrix4().makeRotationZ(tilt)
-      .premultiply(new THREE.Matrix4().makeTranslation(s * EYE_X, EYE_Y, z)));
-    const eye = (k: number, low: number, high: number, z: number): THREE.BufferGeometry => {
-      const g = plate(almond(6.1 * k, 1.55 * k, 2.05 * k), low, high, 0, -1.9 * k, 1.5 * k);
-      if (s < 0) { g.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI)); }
-      return at(g, z);
+    for (const [x, y, length, width] of [[2.15, 16.1, 3.6, 1.65], [6.5, 14, 8, 2.15]] as const) {
+      work.push(limb([[s*x, y, 12], [s*x, y-length*.5, 13], [s*(x-width*.7), y-length, 13.5]],
+        t => width*(1-t*t)+.05, IVORY, 12, 10));
+    }
+    work.push(limb([[s*8, 0, 13], [s*7.6, 3, 14], [s*6.3, 5, 14]], t => 1.85*(1-t*t)+.05, IVORY, 9, 10));
+    // 한 쌍의 뿔과 금테. 뿌리는 눈꼬리보다 뒤에 둔다.
+    work.push(limb([[s*13, 29, 4], [s*24, 33, 5], [s*31, 45, 4], [s*26, 59, 2]],
+      t => 7.4*(1-t**1.55)+.06, IVORY, 24, 12));
+    for (const [x,y,r,thickness] of [[19,31,6.9,1.35], [22,32.4,6.35,.58]] as const)
+      work.push(part(new THREE.TorusGeometry(r, thickness, 8, 24), GOLD, { x: s*x, y, z: 5, ry: s*1.1, rx: -Math.PI/2 }));
+    // 눈썹과 광대는 성벽과 같은 돌을 깎은 부조. 돌출부는 한 덩어리라 줄눈이 없다.
+    const block = (points: number[][], color: number, front: number, bevel: number): void => {
+      const shape = new THREE.Shape(points.map(([x,y]) => new THREE.Vector2(s*x,y)));
+      work.push(part(new THREE.ExtrudeGeometry(shape, {
+        depth: front - 12 - bevel, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1,
+      }), color, { z: 12 }));
     };
-    const z = dome(EYE_X, EYE_Y) - 1.5;
-    light.push(eye(1.13, 0x9c1d1a, 0x4a0d1f, z), eye(1, 0xff7a1c, 0xe2391a, z + .25), eye(.8, 0xffc23a, 0xff8a22, z + .5));
-    light.push(at(plate(blob(1.5, 1.75), 0xfff0a4, 0xffd24a, 0, -1.5, 1.5), z + .75), at(plate(blob(.48, 1.95), 0x3a0a16, 0x1d0611, 0, -1, 1), z + 1), at(plate(blob(.36, .42), 0xffffff, 0xffffff, 0, 0, 1).translate(s * 1.1, .75, 0), z + 1.15));
-    glow.push(haze(9.5, 6, 0xff6a1a, s * EYE_X, EYE_Y, z + 7, tilt));
-    // 턱을 물고 있는 쇠테와 사슬
-    work.push(part(cyl(3.5, 3.9, 2.2, 10), IRON, { x: s * 18.6, y: 12.6, z: 10.4, rx: Math.PI / 2, rz: -s * .5 }), part(new THREE.TorusGeometry(3.3, .5, 6, 16), GOLD, { x: s * 18.8, y: 12.6, z: 11.6, ry: s * .5 }),
-      part(cone(1.6, 5.4, 7), IVORY, { x: s * 19.8, y: 12.6, z: 14, rx: Math.PI / 2, rz: -s * .5 }));
-    // 얼굴에 난 용암 틈
-    const crack = (points: [number, number][], fat: number): void => {
-      light.push(limb(points.map(([x, y]) => [s * x, y, dome(x, y) + relief(x, y) + .05] as const), t => fat * (1 - t) + .05, 0xff7a2a, 14, 5));
+    block([[6.6,18.9],[12,19.7],[18.5,23.2],[17,17.3],[12.4,15.3]], 0x92789e, 15, .55);
+    block([[1.5,26],[1.5,28.1],[9,31.8],[8.2,30],[18,33.1],[15.4,29.2],[2.8,24]], 0xac92c0, 16.2, .8);
+    // 아치의 쐐기돌과 문기둥
+    for (let i = 0; i < 3; i++) {
+      const a = i*.49, b = a+.43;
+      const at = (r: number, angle: number) => [r*Math.cos(angle), MOUTH_Y+r*Math.sin(angle)];
+      block([at(9.2,a), at(11.65,a), at(11.65,b), at(9.2,b)], 0x9d829c, 15.6, .24);
+      block([[9.2, i*2.32], [11.65, i*2.32], [11.65, i*2.32+1.84], [9.2, i*2.32+1.84]], 0x967895, 15.4, .18);
+    }
+    const oval = (x: number, y: number, rx: number, ry: number, color: number, z: number): void => {
+      paint.push(part(new THREE.ShapeGeometry(blob(rx,ry), 20), color, { x: s*x, y, z }));
     };
-    crack([[13.6, 38.5], [12, 35.5], [13.2, 33], [11.4, 31.2]], .42);
-    crack([[18.6, 21.5], [16.8, 19.5], [17.4, 17], [15.6, 15]], .38);
-    crack([[15, 3], [13.6, 6], [14.6, 8.4], [13.4, 11]], .45);
+    // 눈구멍과 치켜뜬 눈. 처음 클로즈업에서도 양쪽 동공을 모두 보인다.
+    const eye = (k: number, color: number, z: number) => {
+      const shape = new THREE.Shape();
+      shape.moveTo(-6*s, -2);
+      shape.quadraticCurveTo(0, .48, 6.6*s, 4.15);
+      shape.bezierCurveTo(6.2*s, -2, 2*s, -5.9, -6*s, -2);
+      paint.push(part(new THREE.ShapeGeometry(shape, 24), color, { x: 8.1*s, y: 24.3, sx: k, sy: k, z }));
+    };
+    eye(1.21, ink, 13.4);
+    eye(1.05, 0xf04a26, 13.55);
+    eye(.94, 0xffdd41, 13.7);
+    oval(7.95, 22.98, 1.93, 1.88, 0xfff3a1, 13.8);
+    oval(7.85, 23.13, .92, 2.19, ink, 13.9);
+    oval(7.08, 23.75, .54, .54, 0xfffefa, 14);
+    // 금 테두리를 두른 턱 장식
+    work.push(part(cyl(3.6,4,3,10), IRON, { x: s*18, y: 12, z: 13, rx: Math.PI/2 }),
+      part(new THREE.TorusGeometry(3.3,.65,8,16), GOLD, { x: s*18, y: 12, z: 14.5 }),
+      part(cone(1.95,5,6), IVORY, { x: s*18.5, y: 12, z: 16, rx: Math.PI/2, rz: -s*.36 }));
   }
-  // 이마의 보석과 가시관
-  work.push(part(new THREE.OctahedronGeometry(4.5), GOLD, { y: 36, z: 13.4, sy: 1.42, sz: .5 }));
-  light.push(dye(part(new THREE.OctahedronGeometry(3.4), 0xff5a26, { y: 36, z: 14.5, sy: 1.42, sz: .62 }), (p, c) => { c.lerp(tone(0xffd368), smoothstep(p.y, 34, 40) * .8 + (p.x < 0 ? .15 : 0)); }));
-  glow.push(haze(6, 7, 0xff5a1c, 0, 36, 17.4));
-  for (const [x, h] of [[-12.4, 7], [-6.6, 9.5], [6.6, 9.5], [12.4, 7]] as const) {
-    const y = 24 + 18.7 * Math.sqrt(1 - (x / 21.5) ** 2);
-    work.push(part(cone(1.75, h, 6), IRON, { x, y: y + h * .34, z: 4.8, rz: -x * .035 }), part(cyl(2, 2.2, 1.3, 8), GOLD, { x, y: y - .3, z: 4.8, rz: -x * .035 }));
+  // 이마의 붉은 마름모와 세 갈래 왕관
+  for (const x of [-1,0,1]) {
+    const h = x ? 9 : 13;
+    work.push(part(cone(4,h,4), GOLD, { x: x*9, y: 38+h*.42, z: 7, rz: -x*.48, ry: Math.PI/4 }));
   }
-  const face = new THREE.Mesh(skull(), toonMaterial(0xffffff, { vertexColors: true, emissive: 0x1b0e24 }));
-  addOutline(face, .3);
-  const mask = new THREE.Mesh(merge(work), toonMaterial(0xffffff, { vertexColors: true, emissive: 0x170c21 }));
-  addOutline(mask, .22);
-  gate.add(face, mask, new THREE.Mesh(merge(light), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })), shine(glow));
+  for (const [r,z,color] of [[5,14,ink],[4.45,14.6,GOLD],[3.4,15.5,0xe51e48]] as const)
+    work.push(part(new THREE.OctahedronGeometry(r), color, { y: 36, z, sy: 1.38, sz: .5 }));
+  work.push(part(new THREE.OctahedronGeometry(2.45), 0xa386b1, { y: 18.75, z: 14.35, sy: 1.46, sz: .92 }));
+  addOutline(relief, .29);
+  const mask = new THREE.Mesh(merge(work), toonMaterial(0xffffff, { vertexColors: true, emissive: 0x251324 }));
+  if (DETAILED) mask.material.defines!.INK_GATE_RELIEF = 1;
+  addOutline(mask, .32);
+  gate.add(relief, mask, new THREE.Mesh(merge(paint), new THREE.MeshBasicMaterial({ vertexColors: true })));
 }
-
-// ── 성벽과 탑 ────────────────────────────────────────────────────
 
 /** 뾰족한 아치 창: 불빛, 돌 테두리, 창살 */
 function gothic(hot: THREE.BufferGeometry[], trim: THREE.BufferGeometry[], w: number, h: number, x: number, y: number, z: number, yaw = 0): void {
@@ -292,9 +238,8 @@ export function demonTrim(m: THREE.Mesh, keep: boolean, wall: boolean): void {
       for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + Math.PI / 8; trim.push(part(box(.4, 3.4, .5), 0x24132b, { x: Math.sin(a) * 5.6, y: y + Math.cos(a) * 5.6, z: z + .6, rz: -a })); }
       m.add(shine([haze(15, 15, 0xff4a1a, 0, y, z + 5)]));
       for (const s of [-1, 1]) {
-        const horn = limb([[s * 19, 52, 9], [s * 38, 65, 12], [s * 49, 88, 8], [s * 47, 108, 3], [s * 40, 119, 0]], t => 11.5 * (1 - t) ** .85 * (1 + .06 * Math.sin(t * 82)) + .15, 0xb99584, 90, 12);
-        const root = tone(0x553049), bone = tone(0xd3ac8a), tip = tone(0x3a1f33);
-        trim.push(dye(horn, (p, c) => { const t = (p.y - 48) / 71; c.copy(root).lerp(bone, smoothstep(t, .05, .4)).lerp(tip, smoothstep(t, .68, 1)); }));
+        trim.push(limb([[s * 19, 52, 9], [s * 38, 65, 12], [s * 49, 88, 8], [s * 47, 108, 3], [s * 40, 119, 0]],
+          t => 11.5 * (1 - t ** 1.4) + .15, IVORY, 26, 12));
         cloth.push(...drape(7, 20, 0, 0, 0).map(g => g.rotateY(s * Math.PI / 6).translate(...((([x, z]) => [x, 51, z] as const)(facing(s * Math.PI / 6, s * 1.5, 28.4))))));
       }
     }

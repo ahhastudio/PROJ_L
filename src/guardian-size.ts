@@ -1,4 +1,4 @@
-// 신수 레벨에 따른 몸집(순수 계산): beasts.ts 셰이더의 성장(GROW·크기 축소)과 같은 식이다.
+// 신수 레벨에 따른 몸집(순수 계산): guardian-art.ts 셰이더의 성장(GROW·크기 축소)과 같은 식이다.
 import type { ClassId } from './sim/types';
 
 /** 레벨 1..5가 다 자란 정도 0..1. */
@@ -16,6 +16,11 @@ const EYES: Record<ClassId, readonly [number, number]> = { sword: [2.43, 2.81], 
 /** 레벨에 따라 줄어든 몸에서 두 눈의 자리(몸 배율 1 기준). */
 export function guardianEyes(cls: ClassId, level: number): { up: number; ahead: number } {
   const g = guardianGrowth(level), { size, length } = guardianSize(cls, level), pivot = guardianPivot(cls);
+  if (level === 1) return { up: pivot + .02*size, ahead: 1.36*size };
+  if (level === 2) return { up: pivot - .07*size, ahead: 1.13*size };
+  if (level === 3) return cls === 'priest'
+    ? { up: pivot + .03*size, ahead: 2.27*size }
+    : { up: pivot + .4*size, ahead: 1.83*size };
   let y = EYES[cls][0];
   if (cls === 'sword') y = 1.48 + (y - 1.48) * (.85 + .15 * g);
   if (cls === 'mage') y *= .8 + .2 * g;
@@ -25,6 +30,7 @@ export function guardianEyes(cls: ClassId, level: number): { up: number; ahead: 
 /** 네 칸 분할 화면이 맞추는 신수의 얼굴 높이(m, 몸 배율 1.5 기준). */
 const GUARDIAN_EYE: Record<ClassId, number> = { sword: 3.02, archer: 1.25, mage: 1.43, priest: 3.34 };
 export function guardianEye(cls: ClassId, level: number): number {
+  if (level < 4) return guardianEyes(cls, level).up * 1.5;
   const growth = guardianGrowth(level), { size } = guardianSize(cls, level);
   let y = GUARDIAN_EYE[cls] / 1.5;
   if (cls === 'sword') y = 1.48 + (y - 1.48) * (.85 + .15 * growth);

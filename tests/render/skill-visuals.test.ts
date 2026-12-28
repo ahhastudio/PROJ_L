@@ -22,6 +22,33 @@ vi.mock('../../src/render/prop-assets', () => ({
 }));
 
 describe('신수 동행', () => {
+  it.each(CLASS_ORDER)('%s의 성장과 초기화 때 몸과 먹선은 같은 형상을 쓰고 다른 연출과 섞이지 않는다', cls => {
+    const a = new BeastPack(), b = new BeastPack();
+    const body = a.bodyOf(cls)!, adult = body.geometry;
+    const forms = new Set<THREE.BufferGeometry>();
+    for (const level of [1, 2, 3, 4, 5, 1]) {
+      a.setMembers([cls], [cls], { [cls]: level });
+      const hull = body.children[0] as THREE.Mesh;
+      expect(hull.geometry).toBe(body.geometry);
+      for (const mesh of [body, hull]) {
+        expect((mesh.material as THREE.ShaderMaterial).uniforms.uLevel.value).toBe(level);
+      }
+      if (level < 4) {
+        const g = body.geometry;
+        forms.add(g);
+        expect(g).not.toBe(adult);
+        expect(g.attributes.color.count).toBe(g.attributes.position.count);
+        g.computeBoundingSphere();
+        expect(g.boundingSphere!.radius).toBeGreaterThan(0);
+      } else expect(body.geometry).toBe(adult);
+    }
+    expect(forms.size).toBe(3);
+    b.setMembers([cls], [cls], { [cls]: 1 });
+    expect(b.bodyOf(cls)!.geometry).toBe(body.geometry);
+    b.setMembers([cls], [cls]);
+    expect(b.bodyOf(cls)!.geometry).not.toBe(body.geometry);
+  });
+
   it('검사의 백호는 발사 후 검기 중앙을 따라간다', () => {
     const pack = new BeastPack();
     pack.setMembers(['sword'], ['sword']);

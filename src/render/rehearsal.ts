@@ -47,7 +47,7 @@ export async function rehearse(stage: Stage, world: World, party: Party, data: G
       v.fusion = new SpiritFusion(cls, v);
       solos.add(v.group);
     }
-    extras.add(new BeastPack(true).prepareRush().group, makeBreath(false), makeBreath(true), makeFlames(1), makeSmoke(1), makeEmbers(1), makeScorch(), new SweepDust());
+    extras.add(new BeastPack().prepareRush().group, makeBreath(false), makeBreath(true), makeFlames(1), makeSmoke(1), makeEmbers(1), makeScorch(), new SweepDust());
     stage.origin.add(extras, solos);
     if (performance.now() >= deadline) return;
     const lord = new LordScene(shot);

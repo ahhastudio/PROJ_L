@@ -71,8 +71,13 @@ export function beastPhase(seconds: number, squad = false): BeastPhase {
 export const awakenPhase = (seconds: number): BeastPhase =>
   ({ solo: 0, shot: Math.min(1, Math.max(0, seconds) / SOLO_SECONDS), grow: ramp(-0.1, 0.12, seconds), light: 0, twist: 0 });
 
-/** 홀로 비출 때의 카메라(신수마다): 도는 각(π의 몇 배, 1이면 바로 뒤), 거리, 높이(m). */
-const SHOTS: Record<ClassId, readonly [number, number, number]> = { sword: [0.52, 9.8, 1.4], archer: [0.55, 15, 2.4], mage: [0.36, 15, 2.6], priest: [0.48, 11.5, 3] };
+// 개방의 마지막 사선 각도, 화면 절반 높이, 내려다보는 기울기, 몸의 중심(앞·위).
+const SHOTS: Record<ClassId, readonly [number, number, number, number, number]> = {
+  sword: [.49, 3.19, .104, .55, 1.61],
+  archer: [.77, 4.64, .1, 1.39, 1.09],
+  mage: [.29, 4.33, .075, 1.21, .94],
+  priest: [.51, 4.36, .13, .36, 2.03],
+};
 
 /**
  * 신수를 따라가는 카메라의 자리(기술 기준 앞 ahead, 오른쪽 right, 위 up m)와 바라보는 앞쪽 거리 look.
@@ -109,11 +114,13 @@ function squadCamera(s: number, portrait: number): BeastShot {
   };
 }
 
-/** 개방 화면: 얼굴이 보이는 앞쪽 옆에서 광각으로 맞았다가, 신수가 스쳐 지나가는 쪽으로 휙 돌며 파고든다. 그 뒤로도 조금씩 계속 다가간다. */
+// 얼굴을 한쪽에 유지한 채 사선에서 접근한다. 등장한 뒤에도 미세하게 전진한다.
 export function awakenCamera(seconds: number, cls: ClassId): BeastShot {
-  const [a, radius, up] = SHOTS[cls], shot = awakenPhase(seconds).shot, pass = 1 - (1 - shot) ** 3;
-  const dist = radius * (1.12 - .17 * pass - .06 * shot), angle = (a - .09 - .22 * (1 - pass) + .03 * shot) * Math.PI;
-  return { ahead: Math.cos(angle) * dist, right: Math.sin(angle) * dist, up: up * (.45 + .55 * pass), look: .8, lookY: cls === 'mage' ? 3 : cls === 'archer' ? 2.2 : 1.4 };
+  const [angle, radius, up, look, lookY] = SHOTS[cls], shot = awakenPhase(seconds).shot;
+  const approach = (1 - shot) ** 3;
+  const dist = radius * (1 + .19 * approach + .095 * (1 - shot));
+  const yaw = angle + .095 * approach + .029 * (1 - shot);
+  return { ahead: Math.cos(yaw) * dist, right: Math.sin(yaw) * dist, up, look, lookY };
 }
 
 export function beastCamera(seconds: number, beasts: readonly ClassId[], squad = false, aspect = Infinity): BeastShot {

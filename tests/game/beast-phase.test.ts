@@ -155,13 +155,18 @@ describe('둘·셋의 신수가 한꺼번에 렌즈로 덮쳐 오는 길', () =>
   });
 });
 
-describe('개방 화면에서 홀로 튀어나온 신수', () => {
-  it.each(CLASS_ORDER)('%s: 얼굴이 보이는 앞쪽에서 맞아 스쳐 가는 동안 멈추지 않는다', (cls) => {
+describe('신수 개방 카메라', () => {
+  it.each(CLASS_ORDER)('%s: 얼굴을 한쪽에 둔 채 작은 각도로 계속 다가간다', (cls) => {
     const at = (k: number) => awakenCamera(k * SOLO_SECONDS, cls);
+    const yaw = (k: number) => Math.atan2(at(k).right, at(k).ahead);
     expect(at(0).ahead).toBeGreaterThan(0);
     expect(at(.5).ahead).toBeLessThan(at(0).ahead);
+    expect(yaw(0) - yaw(1)).toBeLessThan(Math.PI / 18);
+    expect(yaw(1)).toBeGreaterThan(0);
     for (let k = .02; k < .98; k += .02) {
       const a = at(k), b = at(k + .02);
+      expect(yaw(k + .02)).toBeLessThanOrEqual(yaw(k));
+      expect(Math.hypot(b.ahead, b.right)).toBeLessThan(Math.hypot(a.ahead, a.right));
       expect(Math.hypot(a.ahead - b.ahead, a.right - b.right, a.up - b.up)).toBeGreaterThan(.003);
     }
     expect(awakenPhase(.3)).toMatchObject({ solo: 0, light: 0, twist: 0 });
