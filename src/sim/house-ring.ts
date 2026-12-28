@@ -1,6 +1,7 @@
 // 울타리를 넘은 마물이 집을 둘러싸고 서는 자리. 벽을 따라 앞줄이 서고, 앞줄이 차면 뒷줄에서 빈자리를 기다린다.
 /** 한 마리가 차지하는 너비, 벽에서 앞줄까지와 줄 사이(m) */
-const WIDTH = 1.5, REACH = .9, ROW = 1.7;
+const WIDTH = 1.5, REACH = .9;
+export const ROW = 1.7;
 export interface Seat { angle: number; r: number; row: number }
 
 /** 집의 벽까지 거리(m): 모서리가 둥근 네모(동서로 조금 길다) */
@@ -45,4 +46,17 @@ export function toSeat(angle: number, range: number, seat: Seat, crowded: boolea
   const lane = Math.abs(turn) * range < 1.2 ? seat.r : Math.max(wall + (crowded ? 2 : 1) * ROW, Math.min(range, wall + 3 * ROW));
   const out = lane - range, side = turn * range;
   return { out, side, left: Math.hypot(seat.r - range, side) };
+}
+
+/** 울타리를 감싸고 서는 자리. 앞줄만 울타리를 때리고, 뒷줄은 앞이 비기를 기다린다. blocked인 곳(왕국 쪽, 큰 소품)은 비운다. */
+export function fencePosts(fence: number, blocked: (angle: number, r: number) => boolean): Seat[] {
+  const posts: Seat[] = [];
+  for (let row = 0; row < 3; row++) {
+    const r = fence + row * ROW, n = Math.floor(Math.PI * 2 * r / WIDTH);
+    for (let i = 0; i < n; i++) {
+      const angle = off((i + row * .5) * Math.PI * 2 / n, 0);
+      if (!blocked(angle, r)) posts.push({ angle, r, row });
+    }
+  }
+  return posts;
 }

@@ -6,6 +6,8 @@ import { Population } from '../../src/sim/population';
 import { newProgress } from '../../src/sim/progress';
 import { computeStats } from '../../src/sim/stats';
 import { wallAt } from '../../src/sim/house-ring';
+import { peacefulAt } from '../../src/sim/field';
+import { bearingOff, YardRails } from '../../src/sim/yard-rails';
 import { YardSiege } from '../../src/sim/yard-siege';
 import { YardTurrets } from '../../src/sim/yard-turrets';
 import { YardVisitors } from '../../src/sim/yard-visitors';
@@ -47,6 +49,29 @@ describe('마당의 집 지키기', () => {
     near.forEach((a, i) => near.slice(i + 1).forEach((b) => expect(Math.hypot(a.wx - b.wx, a.wy - b.wy)).toBeGreaterThan(1.1)));
     // 앞길로만 들어왔어도 집 뒤까지 돌아간다
     expect(new Set(near.map((m) => Math.floor((Math.atan2(m.wx, m.wy) + Math.PI) / (Math.PI / 2)) % 4)).size).toBe(4);
+  }, 60000);
+
+  it('울타리에서도 저마다 자리를 맡아 떨어져 서고, 많아지면 길 앞보다 넓게 감싼다', () => {
+    const { world, guests, siege } = yard();
+    siege.provoke({ ox: 0, oy: 0, bearing: 1.2 }, 300);
+    guests.roads = [siege.roads.at(-1)!];
+    guests.columnSize = 100;
+    const rails = new YardRails(), fence = data.balance.yardRadius + .9;
+    rails.strength = 1e9;
+    const wide = (): number => Math.max(...guests.biters.map((m) => Math.abs(bearingOff(Math.atan2(m.wx, m.wy), 1.2))));
+    let few = 0;
+    for (let t = 0; t < 80; t += .05) {
+      world.step(.05, false);
+      if (Math.round(t * 20) % 4 === 0) guests.enlist(30);
+      guests.step(.05, 0, 11.5, 0, false, false);
+      guests.bite(rails, .05, fence, 6.1);
+      if (!few && guests.biters.length > 5) few = wide();
+      for (const m of guests.biters) expect(Math.hypot(m.wx, m.wy)).toBeGreaterThan(fence - .5);
+    }
+    expect(guests.biters.length).toBeGreaterThan(15);
+    guests.biters.forEach((a, i) => guests.biters.slice(i + 1).forEach((b) => expect(Math.hypot(a.wx - b.wx, a.wy - b.wy)).toBeGreaterThan(1.2)));
+    expect(wide()).toBeGreaterThan(Math.max(few, Math.PI / 4));
+    expect(guests.biters.some((m) => peacefulAt(Math.atan2(m.wx, m.wy), data))).toBe(false);
   }, 60000);
 
   it('치우는 동안에는 아무도 덤비지 않는다', () => {
