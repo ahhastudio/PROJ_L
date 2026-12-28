@@ -252,6 +252,9 @@ export class GameFlow {
   private elapsed = 0;
   private phase = 0;
   private idle = 0;
+  /** 첫 자동 발사부터 다음 직접 조작까지. 발사 사이에도 자동 행동을 이어 간다. */
+  private automatic = false;
+  get autoOperating(): boolean { return this.automatic; }
   autoProgress(delay = AUTO_FIRE_DELAY): number {
     return Math.min(1, this.idle / Math.max(.001, delay));
   }
@@ -284,6 +287,7 @@ export class GameFlow {
    */
   yardFrame(s: FireEdges, dt: number, aim: number, t: ChargeTuning, autoFire: boolean, active: boolean, pitch = 0, autoDelay = AUTO_FIRE_DELAY, autoRatio = AUTO_FIRE_RATIO): Shot | null {
     if (this.mode !== 'yard' && this.mode !== 'raid') return null;
+    if (!autoFire || active || s.charging || s.firePressed || s.fireReleased || s.fireCancelled) this.automatic = false;
     if (this.holding) this.elapsed = this.pinned ?? this.elapsed + dt;
     if (s.fireReleased) {
       if (!this.holding) this.startCharge();
@@ -302,6 +306,7 @@ export class GameFlow {
     this.idle += dt;
     if (this.idle < autoDelay) return null;
     this.idle = 0;
+    this.automatic = true;
     return { bearing: normBearing(aim), chargeRatio: autoRatio, pitch, auto: true };
   }
 
@@ -341,6 +346,7 @@ export class GameFlow {
     this.mode = to;
     this.resetCharge();
     this.idle = 0;
+    this.automatic = false;
     return true;
   }
 }

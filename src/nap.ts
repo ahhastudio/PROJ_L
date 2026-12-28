@@ -2,8 +2,8 @@
 
 /** 까매지는 시간, 까만 채 기다리는 시간, 밝아지는 시간(초). */
 export const FADE_OUT = 0.4;
-const DARK_HOLD = 0.2;
-const FADE_IN = 0.45;
+const DARK_HOLD = 0.07;
+const FADE_IN = 0.36;
 
 export class Blackout {
   private t = 0;
@@ -12,9 +12,10 @@ export class Blackout {
   /** 까만 정도 0..1. */
   get dark(): number {
     if (this.phase === 'open') return 0;
-    if (this.phase === 'closing') return Math.min(1, this.t / FADE_OUT);
-    if (this.phase === 'opening') return Math.max(0, 1 - this.t / FADE_IN);
-    return 1;
+    if (this.phase === 'covered') return 1;
+    const t = Math.min(1, this.t / (this.phase === 'closing' ? FADE_OUT : FADE_IN));
+    const fade = t * t * (3 - 2 * t);
+    return this.phase === 'closing' ? fade : 1 - fade;
   }
 
   close(): void { if (this.phase === 'open') { this.phase = 'closing'; this.t = 0; } }

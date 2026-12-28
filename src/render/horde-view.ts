@@ -9,12 +9,13 @@ import type { Monster } from '../sim/types';
 import { bakedProp } from './prop-assets';
 import type { Stage } from './scene';
 import { toonMaterial } from './toon';
+import { monsterBuild, type MonsterBuild } from './monster-build';
 
 const MAX_CORPSES = 900;
 const CORPSE_SECONDS = 1.2;
 const GRAVITY = 16;
 
-interface Corpse { phase: number; type: string; x: number; y: number; h: number; vx: number; vy: number; vh: number; spin: number; yaw: number; size: number; t: number; }
+interface Corpse { phase: number; type: string; x: number; y: number; h: number; vx: number; vy: number; vh: number; spin: number; yaw: number; size: number; build: MonsterBuild; t: number; }
 interface Layer { mesh: THREE.InstancedMesh; phase: THREE.InstancedBufferAttribute; n: number; }
 
 // 습격에서는 사망 연출까지 같은 경량 메시를 쓴다. 구운 모델이 없는 종도 근접 모델을 만들지 않는다.
@@ -61,6 +62,7 @@ export class HordeView {
   private readonly kinds = new Map<string, Layer>();
   private readonly time = { value: 0 };
   private monsters: readonly Monster[] = [];
+  private builds: MonsterBuild[] = [];
   private corpses: Corpse[] = [];
   private blast: { x: number; y: number; r: number } | null = null;
   private readonly m4 = new THREE.Matrix4();
@@ -97,6 +99,7 @@ export class HordeView {
       this.contacts.count = 0;
       this.root.add(this.contacts);
     }
+    this.builds = monsters.map(monsterBuild);
     const counts = new Map<string, { sample: Monster; count: number }>();
     for (const m of monsters) {
       const row = counts.get(m.type);
@@ -126,6 +129,7 @@ export class HordeView {
     this.kinds.clear();
     this.corpses = [];
     this.monsters = [];
+    this.builds = [];
     this.blast = null;
     this.root.visible = false;
   }
@@ -149,7 +153,7 @@ export class HordeView {
     if (this.corpses.length >= MAX_CORPSES) this.corpses.shift();
     this.corpses.push({
       phase: phaseOf(m), type: m.type, x: m.wx, y: m.wy, h: 0.2, vx: (dx / d) * v + (Math.random() - 0.5) * 4, vy: (dy / d) * v + (Math.random() - 0.5) * 4,
-      vh: (out ? 9 : 5) * (0.6 + Math.random() * 0.7), spin: 6 + Math.random() * 10, yaw: Math.random() * 6.3, size: sizeOf(m.id), t: 0,
+      vh: (out ? 9 : 5) * (0.6 + Math.random() * 0.7), spin: 6 + Math.random() * 10, yaw: Math.random() * 6.3, size: sizeOf(m), build: this.builds[id], t: 0,
     });
   }
 
@@ -164,16 +168,17 @@ export class HordeView {
     for (const k of this.kinds.values()) k.n = 0;
     const contacts = this.contacts;
     if (contacts) contacts.count = 0;
-    for (const m of this.monsters) {
+    for (let i = 0; i < this.monsters.length; i++) {
+      const m = this.monsters[i], build = this.builds[i];
       if (!m.alive) continue;
       const k = this.kinds.get(m.type)!;
-      const s = m.boss ? 1 : sizeOf(m.id);
+      const s = sizeOf(m);
       if (contacts) {
         const r = s * Math.min(2.3, m.radius * 1.26);
-        contacts.setMatrixAt(contacts.count++, this.m4.makeScale(r, 1, r * .81).setPosition(m.wx - .24*r, .07, -m.wy));
+        contacts.setMatrixAt(contacts.count++, this.m4.makeScale(r * build.x, 1, r * .81 * build.z).setPosition(m.wx - .24*r, .07, -m.wy));
       }
       this.q.setFromEuler(this.e.set(0, m.raidYaw ?? Math.atan2(-m.wx, m.wy), 0));
-      this.put(k, this.pos.set(m.wx, 0, -m.wy), this.scl.setScalar(s), phaseOf(m));
+      this.put(k, this.pos.set(m.wx, 0, -m.wy), this.scl.copy(build).multiplyScalar(s), phaseOf(m));
     }
     if (contacts) contacts.instanceMatrix.needsUpdate = true;
     for (let i = this.corpses.length - 1; i >= 0; i--) {
@@ -187,7 +192,7 @@ export class HordeView {
       if (c.h < 0.1) { c.h = 0.1; c.vh *= -0.3; c.vx *= 0.5; c.vy *= 0.5; c.spin *= 0.5; }
       const s = c.size * Math.min(1, (CORPSE_SECONDS - c.t) / 0.3);
       this.q.setFromEuler(this.e.set(c.spin * c.t, c.yaw, 0));
-      this.put(this.kinds.get(c.type)!, this.pos.set(c.x, c.h, -c.y), this.scl.setScalar(s), c.phase);
+      this.put(this.kinds.get(c.type)!, this.pos.set(c.x, c.h, -c.y), this.scl.copy(c.build).multiplyScalar(s), c.phase);
     }
     for (const l of this.kinds.values()) {
       l.mesh.count = l.n;
@@ -232,4 +237,5 @@ export class HordeView {
 }
 
 const phaseOf = (m: Monster): number => (m.boss ? -1 : 1) * (m.id + 1) * 1.7;
-const sizeOf = (id: number): number => 1.06 + ((id * 37) % 30) / 100;
+// 예전 대열의 평균 표시 배율. 개체별 차이는 들판과 같은 값을 쓴다.
+const sizeOf = (m: Monster): number => m.boss ? 1 : 1.205;

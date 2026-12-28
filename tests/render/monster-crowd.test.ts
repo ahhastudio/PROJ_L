@@ -6,6 +6,7 @@ import type { Monster, Projectile } from '../../src/sim/types';
 import { createActor } from '../../src/render/assets';
 import { MarchRoads } from '../../src/render/march-roads';
 import { MonsterView } from '../../src/render/monster-view';
+import { monsterBuild, STANDARD_BUILD } from '../../src/render/monster-build';
 import { Population } from '../../src/sim/population';
 import { Stage } from '../../src/render/scene';
 
@@ -95,12 +96,14 @@ it('웅크리고 기운 몸은 프레임마다 다시 펴서 겹쳐 눌리거나
   view.update(0, 0, .02);
   const body = stage.origin.children.find(o => o instanceof THREE.Group && o.visible)!, turn = body.quaternion.clone();
   for (let i = 0; i < 60; i++) view.update(0, 0, .02);
-  expect(body.scale.y).toBeCloseTo(.8);
-  expect(body.scale.x).toBeCloseTo(1.1);
+  const build = monsterBuild(guest.monster);
+  expect(body.scale.y).toBeCloseTo(.8 * build.y);
+  expect(body.scale.x).toBeCloseTo(1.1 * build.x);
   expect(body.quaternion.angleTo(turn)).toBeLessThan(1e-3);
   guest.squash = guest.pitch = guest.roll = 0;
   view.update(0, 0, .02); view.update(0, 0, .02);
-  expect(body.scale.y).toBe(1);
+  expect(body.scale.y).toBe(build.y);
+  expect(body.scale.x).toBe(build.x);
 });
 
 it('각성 판정은 카메라 안의 배우와 무리를 함께 읽고 화면 밖과 숨겨진 적은 뺀다', () => {
@@ -300,8 +303,20 @@ it('높이서 내려다볼 때는 화면 끝까지 빠짐없이, 누운 그림�
   expect(there).toBeGreaterThan(5);
   expect(drawn.reduce((n, m) => n + m.count, 0)).toBeGreaterThanOrEqual(there);
   const matrix = new THREE.Matrix4();
-  drawn[0].getMatrixAt(0, matrix);
-  expect(new THREE.Vector3().setFromMatrixScale(matrix).x).toBeCloseTo(1.8);
+  // 개체 배율을 제외한 탑뷰 확대는 모든 몸에 똑같이 1.8이다.
+  const targets = view.screenTargets(), pos = new THREE.Vector3();
+  let checked = 0;
+  for (const mesh of drawn) for (let i = 0; i < mesh.count && checked < 10; i++) {
+    mesh.getMatrixAt(i, matrix);
+    pos.setFromMatrixPosition(matrix);
+    const target = targets.find(m => Math.hypot(m.wx - pos.x, m.wy + pos.z) < .001);
+    if (!target) continue; // 화면 가장자리 밖까지 여유를 두고 그린다.
+    const body = monsterBuild(target), scale = new THREE.Vector3().setFromMatrixScale(matrix);
+    expect(scale.x / body.x).toBeCloseTo(1.8);
+    expect(scale.y / body.y).toBeCloseTo(1.8);
+    checked++;
+  }
+  expect(checked).toBe(10);
   stage.camera.position.set(0, 3, 6);
   stage.camera.updateMatrixWorld();
   view.update(0, 0, .02);
@@ -340,4 +355,137 @@ it('악마의 뿔이 카메라를 덮으면 그 몸만 숨기고 멀어지면 �
   stage.camera.position.y = 15;
   view.update(0, 11.5, .02);
   expect(body.visible).toBe(true);
+});
+
+it('개별 배우가 없는 대열도 울타리를 반복해서 치고 포탑의 실제 발사 방향을 따라 밀려난다', () => {
+  const stage = stageForTest(), view = new MonsterView(stage, GAME_DATA, undefined, 0);
+  const v: Visitor = {
+    monster: { ...monster(5, 15), visitor: true }, pose: 'bash', marching: true,
+    phase: 275, yaw: 0, speed: 0, hop: 0, alertTime: 0, pitch: 0, roll: 0, tumble: 0, squash: 0, run: null, runAt: 0, kick: 0,
+  };
+  view.setVisitors([v]);
+  view.update(0, 0, .01);
+  const group = stage.origin.getObjectByName('field-goblin-march') as THREE.InstancedMesh;
+  const position = () => {
+    const mat = new THREE.Matrix4();
+    group.getMatrixAt(0, mat);
+    return new THREE.Vector3().setFromMatrixPosition(mat);
+  };
+  const z = [];
+  for (let i = 0; i < 42; i++) {
+    v.phase += .05;
+    view.update(0, 0, .05);
+    z.push(position().z);
+  }
+  expect(Math.max(...z) - Math.min(...z)).toBeGreaterThan(.35);
+  view.defenseImpact(v.monster, -Math.PI / 2, .35);
+  view.update(0, 0, .14);
+  expect(position().x).toBeLessThan(-.4);
+  view.update(0, 0, .41);
+  expect(position().x).toBeCloseTo(0);
+  v.monster.alive = false;
+  view.defenseImpact(v.monster, Math.PI / 2, .35);
+  view.update(0, 0, .1);
+  expect(group.count).toBe(0);
+  const fallen = stage.origin.getObjectByName('flung-goblin') as THREE.InstancedMesh;
+  expect(fallen.count).toBe(1);
+  const mat = new THREE.Matrix4();
+  fallen.getMatrixAt(0, mat);
+  const size = new THREE.Vector3().setFromMatrixScale(mat), build = monsterBuild(v.monster);
+  expect(size.x / size.z).toBeCloseTo(build.x / build.z);
+  // 회전하는 모델의 원점은 발밑이다. 실제 궤도를 따르는 몸 중심으로 확인한다.
+  const center = new THREE.Vector3(0, v.monster.height * .5, 0).applyMatrix4(mat);
+  expect(center.x).toBeGreaterThan(0);
+  expect(center.z).toBeCloseTo(-15);
+  expect(v.monster).toMatchObject({ wx: 0, wy: 15 });
+});
+
+it('같은 종의 연속 번호도 키와 너비가 각각 달라지고, 보스와 지형에는 적용하지 않는다', () => {
+  const m = monster(0, 30);
+  const shapes = Array.from({length:1024}, (_, worldId) => monsterBuild({...m, worldId}));
+  for (const x of [-1, 1]) for (const y of [-1, 1]) {
+    expect(shapes.some(s => (s.x-1)*x > .16 && (s.y-1)*y > .12)).toBe(true);
+  }
+  expect(shapes.every(s => s.x >= .8 && s.x <= 1.2 && s.y >= .84 && s.y <= 1.16)).toBe(true);
+  expect(monsterBuild({...m, boss:true})).toEqual(STANDARD_BUILD);
+  expect(monsterBuild({...m, blocksRoad:true})).toEqual(STANDARD_BUILD);
+  expect(monsterBuild({...m, type:'chest'})).toEqual(STANDARD_BUILD);
+});
+
+it('같은 개체는 들판·발사·마당에서 같은 체형을 쓰고, 같은 자리에 온 새 손님은 달라진다', () => {
+  const m = {...monster(0, 19), key:'world:7', worldId:7};
+  const expected = monsterBuild(m);
+  expect(monsterBuild({...m, id:129, wy:40})).toEqual(expected);
+  const stage = stageForTest(), view = new MonsterView(stage, GAME_DATA);
+  const v: Visitor = {
+    monster: {...m, key:'visitor:0', visitor:true}, pose:'wait', phase:0, speed:0,
+    yaw:0, hop:0, alertTime:0, pitch:0, roll:0, tumble:0, squash:0, run:null, runAt:0, kick:0,
+  };
+  view.setVisitors([v]);
+  view.update(0,0,.05);
+  const actor = stage.origin.children.find(o => o instanceof THREE.Group && o.visible)!;
+  expect(actor.scale.toArray()).toEqual([expected.x, expected.y, expected.z]);
+  v.monster = {...v.monster, worldId:8};
+  view.update(0,0,.016);
+  expect(actor.scale.x).not.toBe(expected.x);
+  expect(actor.scale.y).toBe(monsterBuild(v.monster).y);
+  expect(v.monster).toMatchObject({height:1.3, radius:.5, hp:1, gold:1});
+});
+
+it('줌에 따라 개별 배우에서 원경 그림으로 바뀌어도 두 축의 배율을 유지한다', () => {
+  const stage = stageForTest(), view = new MonsterView(stage, GAME_DATA);
+  const m = monster(17, 180);
+  view.setRun([m]);
+  view.update(0,150,.01);
+  const actor = stage.origin.children.find(o => o instanceof THREE.Group && o.visible)!;
+  const at = actor.scale.clone();
+  view.update(0,0,.01,true);
+  const far = stage.origin.getObjectByName('field-goblin-far') as THREE.InstancedMesh;
+  const matrix = new THREE.Matrix4();
+  far.getMatrixAt(0,matrix);
+  expect(new THREE.Vector3().setFromMatrixScale(matrix).distanceTo(at)).toBeLessThan(.00001);
+  view.update(0,150,.01);
+  expect(actor.visible).toBe(true);
+  expect(actor.scale).toEqual(at);
+});
+
+it('눈매는 체형이나 슬롯이 바뀌어도 개체 번호를 따라가고 여섯 가지가 골고루 섞인다', () => {
+  const m = monster(0, 30);
+  const n = [0,0,0,0,0,0];
+  for (let worldId = 0; worldId < 600; worldId++) {
+    const { eyes } = monsterBuild({ ...m, worldId });
+    expect(monsterBuild({ ...m, worldId, key: 'visitor:3', visitor: true, wx: 18 }).eyes).toBe(eyes);
+    n[eyes]++;
+  }
+  expect(n.every(count => count > 60 && count < 140)).toBe(true);
+  expect(monsterBuild({ ...m, boss:true }).eyes).toBe(0);
+});
+
+it('탑뷰 앞줄을 묶어도 대상 순서와 이동을 유지하고 근접하면 배우를 다시 쓴다', () => {
+  const stage = stageForTest(), view = new MonsterView(stage, GAME_DATA);
+  const v: Visitor = {
+    monster: { ...monster(7, 16), visitor: true }, pose: 'wait',
+    phase: 0, yaw: 0, speed: 0, hop: 0, alertTime: 0, pitch: 0, roll: 0, tumble: 0, squash: 0, run: null, runAt: 0, kick: 0,
+  };
+  view.setVisitors([v]);
+  const look = (height: number) => {
+    stage.camera.position.set(0, height, 0);
+    stage.camera.lookAt(0, 0, -16);
+    view.update(0, 0, .01);
+    expect(view.screenTargets()).toEqual([v.monster]);
+  };
+  look(2);
+  const actor = stage.origin.children.find(o => o instanceof THREE.Group && o.visible)!;
+  look(49);
+  expect(actor.visible).toBe(false);
+  const mesh = stage.origin.getObjectByName('field-goblin') as THREE.InstancedMesh;
+  expect(mesh.count).toBe(1);
+  v.monster.wx = 2;
+  look(49);
+  const matrix = new THREE.Matrix4();
+  mesh.getMatrixAt(0, matrix);
+  expect(matrix.elements[12]).toBe(2);
+  look(2);
+  expect(mesh.count).toBe(0);
+  expect(actor.visible).toBe(true);
 });

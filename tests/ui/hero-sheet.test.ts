@@ -18,7 +18,7 @@ describe('영웅 상태표', () => {
     const cards = heroSheet(at({ archer_unlock: 1, mage_unlock: 1, priest_unlock: 1 }), GAME_DATA);
     expect(card(cards, 'archer').rows.map((r) => r.label)).toContain('Power kept when piercing');
     expect(card(cards, 'mage').rows.map((r) => r.label)).toContain('Blast radius');
-    expect(card(cards, 'priest').rows.map((r) => r.label)).toEqual(['Blessing power', 'Blessing speed', 'Blessing range', 'Blessing time', 'Visits the hero every', 'Blessing shared', 'Raid grenade']);
+    expect(card(cards, 'priest').rows.map((r) => r.label)).toEqual(['Blessing power', 'Blessing speed', 'Blessing range', 'Blessing time', 'Visits the hero every', 'Blessing shared', 'Holy grenade']);
     expect(cards.every((c) => c.hired)).toBe(true);
   });
 

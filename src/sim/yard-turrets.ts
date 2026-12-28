@@ -13,13 +13,16 @@ const GAP = 2, BODY = .75, SHOULDER = .38;
 const FIRST: Record<string, [number[], number]> = { fan: [[28, -72, 98], 12], clock: [[-18, 84, -108], 12.6], sprinkler: [[48, -50, 122], 10.5], pillow: [[150, -150, -128], 11] };
 
 export interface Spot { x: number; y: number }
+export interface Post extends Spot { facing: number }
 export interface Solid extends Spot { r: number }
 export interface Turret extends Spot { key: string; item: ItemId; copy: number; facing: number; wait: number; ring: number; rest: number }
 
 export class YardTurrets {
+  /** 피해를 적용한 직후의 대상과 충격 방향. 같은 손님이 판마다 다른 번호를 쓸 수 있다. */
+  onStrike?: (m: Monster, bearing: number, share: number) => void;
   readonly turrets: Turret[] = [];
   /** 정해 준 자리. 있으면 돌아다니지 않고 거기 서서 쏜다 */
-  readonly posts = new Map<ClassId, Spot>();
+  readonly posts = new Map<ClassId, Post>();
   /** 마당에 놓인 물건. 사람도 포탑도 비켜 선다 */
   solids: readonly Solid[] = [];
   /** 베개가 떨어질 때까지 흐르는 시계(초) */
@@ -36,7 +39,10 @@ export class YardTurrets {
   /** 가진 포탑과 동료의 자리를 저장된 배치에 맞춘다. */
   sync(stats: PartyStats): void {
     this.posts.clear();
-    for (const c of CLASS_ORDER) { const at = this.saved?.[c]; if (at) this.posts.set(c, this.rest(at[0], at[1])); }
+    for (const c of CLASS_ORDER) {
+      const at = this.saved?.[c];
+      if (at) this.posts.set(c, { ...this.rest(at[0], at[1]), facing: at[2] ?? Math.atan2(at[0], at[1]) });
+    }
     const owned = ownedInstances(stats.items).filter((k) => itemOf(k) !== 'sofa');
     if (owned.join() === this.turrets.map((t) => t.key).join()) return;
     const old = new Map(this.turrets.map((t) => [t.key, t]));
@@ -54,7 +60,7 @@ export class YardTurrets {
   settle(solids: readonly Solid[]): void {
     this.solids = solids;
     for (const t of this.turrets) Object.assign(t, this.rest(t.x, t.y, t.key));
-    for (const [c, p] of this.posts) this.posts.set(c, this.rest(p.x, p.y));
+    for (const p of this.posts.values()) Object.assign(p, this.rest(p.x, p.y));
   }
 
   /** 물건 둘레로 미끄러져 비켜 간 자리 */
@@ -94,23 +100,33 @@ export class YardTurrets {
   /** 포탑을 옮기거나 동료에게 자리를 정해 준다. */
   place(key: string, x: number, y: number): void {
     const c = classOf(key), t = this.turrets.find((g) => g.key === key), at = this.rest(x, y, t && key);
-    if (c) { this.posts.set(c, at); this.layout[key] = [at.x, at.y]; return; }
+    if (c) {
+      const facing = this.saved?.[c]?.[2];
+      this.posts.set(c, { ...at, facing: facing ?? Math.atan2(at.x, at.y) });
+      this.layout[c] = facing === undefined ? [at.x, at.y] : [at.x, at.y, facing];
+      return;
+    }
     if (!t) return;
     // 돌려 놓은 적이 없으면 새 자리에서 바깥을 본다
     if (Math.abs(Math.sin((t.facing - Math.atan2(t.x, t.y)) / 2)) < .025) t.facing = Math.atan2(at.x, at.y);
     Object.assign(t, at);
     this.keep(t);
   }
-  turn(key: string, facing: number): void { const t = this.turrets.find((g) => g.key === key); if (t) { t.facing = facing; this.keep(t); } }
+  turn(key: string, facing: number): void {
+    const c = classOf(key), post = c && this.posts.get(c);
+    if (post) { post.facing = facing; this.layout[key] = [post.x, post.y, facing]; return; }
+    const t = this.turrets.find((g) => g.key === key);
+    if (t) { t.facing = facing; this.keep(t); }
+  }
   /** 동료를 자리에서 풀어 준다. 다시 마당을 돌아다닌다. */
   release(key: string): void { const c = classOf(key); if (c) { this.posts.delete(c); delete this.layout[key]; } }
   private keep(t: Turret): void { this.layout[t.key] = [t.x, t.y, t.facing]; }
 
   /** 장전 모습과 울림(raid-items.ts가 읽는다) */
-  itemTimer(item: 'pillow' | 'clock', n: number): { left: number; total: number; ringing?: boolean } {
+  itemTimer(item: 'pillow' | 'clock', n: number, device?: PartyStats['device']): { left: number; total: number; ringing?: boolean } {
     const t = this.turrets.find((g) => g.item === item && g.copy === n), items = this.data.balance.raid.items;
-    if (item === 'pillow') { const total = pillowSpec(items, 1).interval; return { left: t?.wait ?? total, total }; }
-    const c = clockSpec(items, 1);
+    if (item === 'pillow') { const total = pillowSpec(items, 1, device).interval; return { left: t?.wait ?? total, total }; }
+    const c = clockSpec(items, 1, device);
     return t && t.ring >= 0 ? { left: t.ring, total: c.delay, ringing: true } : { left: Math.max(0, t?.rest ?? 0), total: c.rest };
   }
 
@@ -121,23 +137,30 @@ export class YardTurrets {
     const items = this.data.balance.raid.items, d = stats.device ?? NO_DEVICE, level = (i: ItemId) => stats.items?.[i] ?? 0;
     const s = { ...stats, goldMult: stats.goldMult * this.data.balance.idle.rate };      // 포탑도 동료처럼 골드를 조금만 번다
     const P = pillowSpec(items, level('pillow'), d), C = clockSpec(items, level('clock'), d), F = fanSpec(items, level('fan'), d), W = sprinklerSpec(items, level('sprinkler'), d);
-    const hurt = (m: Monster, share: number) => {
+    const hurt = (m: Monster, share: number, bearing: number) => {
       if (!m.alive) return;
       // 최대 체력 비례 피해가 길 끝 무리의 추가 내구도까지 상쇄하지 않도록 기본 체력을 쓴다.
       const tune = this.data.balance.visitors;
       const base = m.maxHp / (tune.wave.armor[m.waveZone ?? ''] ?? 1);
       m.hp -= base * share * tune.home.turret * (m.vulnerable ?? 1);
       if (m.hp <= 0) killMonster(m, 'defense', s, out);
+      this.onStrike?.(m, bearing, share);
     };
     const burst = (item: ItemId, n: number, x: number, y: number, radius: number, share: number) => {
-      for (const g of yard.guests) if (g.monster.alive && Math.hypot(g.monster.wx - x, g.monster.wy - y) <= radius + g.monster.radius) hurt(g.monster, share);
+      for (const { monster: m } of yard.guests) {
+        const dx = m.wx - x, dy = m.wy - y;
+        if (m.alive && Math.hypot(dx, dy) <= radius + m.radius) {
+          hurt(m, share, dx || dy ? Math.atan2(dx, dy) : Math.atan2(m.wx, m.wy));
+        }
+      }
       out.push({ type: 'item', item, n, act: 'blast', x, y, radius });
     };
     if (!truce) for (const t of this.turrets) {
       t.wait -= dt;
       if (t.item === 'pillow') {
         if (t.wait > 0) continue;
-        const mark = yard.nearest(t.x, t.y, P.range, P.minRange);
+        const mark = this.saved?.[t.key] ? yard.along(t.x, t.y, t.facing, P.range, P.minRange, P.radius)
+          : yard.nearest(t.x, t.y, P.range, P.minRange);
         if (!mark) { t.wait = .2; continue; }
         const total = Math.hypot(mark.wx - t.x, mark.wy - t.y) / P.speed;
         this.lobs.push({ x: mark.wx, y: mark.wy, t: 0, total });
@@ -164,7 +187,7 @@ export class YardTurrets {
             const dx = m.wx - t.x, dy = m.wy - t.y, along = dx * ax + dy * ay;
             return m.alive && along > 0 && along <= F.range && Math.abs(dx * ay - dy * ax) <= F.width + m.radius ? [{ m, along }] : [];
           }).sort((a, b) => a.along - b.along).slice(0, F.hits);
-          for (const { m } of line) hurt(m, F.share);
+          for (const { m } of line) hurt(m, F.share, Math.atan2(ax, ay));
           const end = line[line.length - 1]?.along ?? dist;
           out.push({ type: 'item', item: 'fan', n: t.copy, act: 'shot', x: t.x, y: t.y, tx: t.x + ax * end, ty: t.y + ay * end });
         }

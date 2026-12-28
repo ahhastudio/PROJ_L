@@ -225,3 +225,50 @@ it('한 프레임에 나무와 집이 몰려도 파편을 나누고 원래 위�
     return 12;
   });
 });
+
+it('시야 밖 나무도 회전하면 같은 색으로 돌아오고, 화면 밖에서 부순 나무는 돌아오지 않는다', () => {
+  const camera = new THREE.PerspectiveCamera(53, 1, .1, 1000), origin = new THREE.Group();
+  const stage = { origin, camera, focusX: A[0], focusY: A[1] } as Stage;
+  const props = new PropField(stage, GAME_DATA);
+  props.update(...A);
+  const count = visibleInstances(origin);
+  const tree = origin.children.find(o => o instanceof THREE.InstancedMesh && o.count &&
+    o.name.startsWith('prop-') && !o.name.endsWith('-far')) as THREE.InstancedMesh;
+  const pos = new THREE.Matrix4(), color = new THREE.Color();
+  tree.getMatrixAt(0, pos);
+  tree.getColorAt(0, color);
+  const x = pos.elements[12], y = -pos.elements[14];
+  camera.position.set(x - A[0], 3, A[1] - y + 40);
+  const face = (north: boolean, beastShot = false) => {
+    camera.rotation.y = north ? 0 : Math.PI;
+    props.cull(stage, beastShot);
+    expect(visibleInstances(origin)).toBeLessThan(count);
+    expect((tree.children[0] as THREE.InstancedMesh).count).toBe(tree.count);
+    const matrix = new THREE.Matrix4();
+    for (let i = 0; i < tree.count; i++) {
+      tree.getMatrixAt(i, matrix);
+      if (matrix.equals(pos)) {
+        const c = new THREE.Color();
+        tree.getColorAt(i, c);
+        expect(c).toEqual(color);
+        return true;
+      }
+    }
+    return false;
+  };
+  expect(face(true)).toBe(true);
+  expect(face(false)).toBe(false);
+  expect(face(true)).toBe(true);
+  // 신수와 카메라 사이에 같은 나무를 놓는다. 카메라가 멈춘 채로 스킵해도 즉시 복구한다.
+  stage.focusX = x;
+  stage.focusY = y + 4;
+  camera.position.set(0, 3, 44);
+  expect(face(true, true)).toBe(false);
+  expect(face(true)).toBe(true);
+  expect(face(false)).toBe(false);
+  expect(props.breakAlong(x, y, x, y, .01)).toBeGreaterThan(0);
+  expect(face(true)).toBe(false);
+  props.restore();
+  props.update(...A);
+  expect(face(true)).toBe(true);
+});

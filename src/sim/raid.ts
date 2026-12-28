@@ -64,6 +64,16 @@ export function grenadePower(stats: PartyStats, data: GameData): number {
   return best * r.companionPower * r.aim.power * (r.grenade?.power ?? 0);
 }
 
+/** 유탄이 날아가는 동안 표적이 움직일 거리를 두 번 보정한다. */
+export function leadGrenade(x: number, y: number, m: Monster, vx: number, vy: number, speed: number) {
+  let tx = m.wx, ty = m.wy, T = Math.hypot(tx - x, ty - y) / speed;
+  for (let n = 0; n < 2; n++) {
+    tx = m.wx + vx * T; ty = m.wy + vy * T;
+    T = Math.hypot(tx - x, ty - y) / speed;
+  }
+  return { tx, ty, T };
+}
+
 /** The priest companion's zone: raiders inside walk slower (Heavy Lullaby) and take more damage (Judgment). */
 export function priestZone(stats: PartyStats, data: GameData): { radius: number; factor: number } {
   const r = data.balance.raid;
@@ -592,8 +602,7 @@ export class RaidSim {
     if (!best) { this.wait.priest = 0; return; }
     // 떨어질 때 무리가 가 있을 자리를 노린다. 그 자리가 벽 속이면 지금 선 자리로
     const vx = (best.wx - this.lastX[best.id]) / Math.max(dt, 1e-6), vy = (best.wy - this.lastY[best.id]) / Math.max(dt, 1e-6);
-    let tx = best.wx, ty = best.wy, T = bd / g.speed;
-    for (let n = 0; n < 2; n++) { tx = best.wx + vx * T; ty = best.wy + vy * T; T = Math.hypot(tx - at.x, ty - at.y) / g.speed; }
+    let { tx, ty, T } = leadGrenade(at.x, at.y, best, vx, vy, g.speed);
     const l = this.grid.local(tx, ty), cell = this.grid.index(l.x, l.d);
     if (cell < 0 || this.grid.hp[cell]) { tx = best.wx; ty = best.wy; T = bd / g.speed; }
     this.grenades.push({ tx, ty, t: 0, T });

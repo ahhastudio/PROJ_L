@@ -1,4 +1,5 @@
 import { demonFacade, demonTrim } from './demon-castle';
+import { kitchenGarden, wildPlant } from './canopy';
 import { windBent } from './grove';
 import { DETAILED, ILLUSTRATED } from './art-direction';
 // 배경 모델을 한곳에 모은다. 구운 공개 에셋(prop-assets.ts)이 있는 종류는 그것을, 나머지는 코드로 만든 저폴리 형상을 쓴다.
@@ -81,6 +82,14 @@ export const cyl = (rt: number, rb: number, h: number, seg = 6) => new THREE.Cyl
 export const cone = (r: number, h: number, seg = 6) => new THREE.ConeGeometry(r, h, seg);
 export const ico = (r: number) => new THREE.IcosahedronGeometry(r, 0);
 
+/** 둥글게 부푼 베개와 등받이. */
+export function pillow(color: number, x: number, y: number, z: number, sx: number, sy: number, sz: number, rx = 0, rz = 0) {
+  const g = new THREE.SphereGeometry(1, 24, 16), p = g.getAttribute('position');
+  const soft = (v: number) => Math.sign(v) * Math.abs(v) ** .69;
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, soft(p.getX(i)), soft(p.getY(i)), soft(p.getZ(i)));
+  return part(g, color, { x, y, z, sx, sy, sz, rx, rz });
+}
+
 // ── 공통 색 ───────────────────────────────────────────────────────
 
 export const WOOD = 0x8a5a36;
@@ -108,6 +117,7 @@ export function propMaterial(kind: PropKind, model: PropModel) {
   if (model.glow) return new THREE.MeshBasicMaterial({ vertexColors: true });
   const mat = toonMaterial(0xffffff, { vertexColors: true });
   if (ILLUSTRATED && /Tree|pine|bush|Pine/.test(kind)) mat.defines = { ...mat.defines, INK_FOLIAGE: 1 };
+  if (DETAILED && model.display?.userData.silhouetteCount) mat.defines!.INK_CANOPY = 1;
   if (DETAILED && (kind === 'rock' || kind === 'rock2')) mat.defines = { ...mat.defines, INK_STONE: 1 };
   return mat;
 }
@@ -291,7 +301,10 @@ export function propModels(): Record<PropKind, PropModel> {
   for (const [kind, m] of Object.entries(out)) {
     const g = bakedProp(kind);
     if (g) m.geometry = g;
-    if (DETAILED) m.display = windBent(kind as PropKind, m.geometry);
+    if (DETAILED) {
+      m.display = wildPlant(kind as PropKind) ?? windBent(kind as PropKind, m.geometry);
+      if (m.display?.userData.silhouetteCount) m.outline = kind === 'bush' ? .023 : .04;
+    }
   }
   return out;
 }
@@ -388,6 +401,11 @@ export function garden(): THREE.Mesh {
   for (let r = 0; r < 3; r++) {
     const x = -2 + r * 2;
     parts.push(part(box(1.2, 0.35, 6.4), 0x8f6140, { x, y: 0.2 }));
+    if (DETAILED) {
+      for (const side of [-1,1]) parts.push(part(box(.099,.24,6.54), 0xb67139, {x:x+side*.628,y:.21}));
+      for (const side of [-1,1]) parts.push(part(box(1.31,.24,.12), 0xd28f50, {x,y:.21,z:side*3.22}));
+      continue;
+    }
     for (let i = 0; i < 6; i++) {
       const z = -2.7 + i * 1.08;
       if (r === 1 && i % 2 === 0) {
@@ -403,6 +421,12 @@ export function garden(): THREE.Mesh {
   }
   const mesh = new THREE.Mesh(merge(parts), toonMaterial(0xffffff, { vertexColors: true }));
   addOutline(mesh, 0.03);
+  if (DETAILED) {
+    mesh.receiveShadow = true;
+    const vegetables = new THREE.Mesh(kitchenGarden(),toonMaterial(0xffffff,{vertexColors:true}));
+    vegetables.receiveShadow = vegetables.castShadow = true;
+    mesh.add(vegetables);
+  }
   return mesh;
 }
 

@@ -1,6 +1,6 @@
 import type { HouseSkin } from '../options';
 import { bakedProp, preloadHomes } from './prop-assets';
-import { ILLUSTRATED } from './art-direction';
+import { DETAILED, ILLUSTRATED } from './art-direction';
 // 마당: 한가운데 집, 둘레 둥근 울타리와 정북 문, 사방에 흩어진 소품.
 // 카메라와 파티 사이를 가리는 것(집·나무·소품·울타리 칸)은 흐려진다: 집은 반투명, 나머지는 사라진다.
 // 카메라가 몸통 안에 들어가면 아예 숨긴다. 판정은 src/yard-occlusion.ts(이력이 있어 가장자리에서 깜빡이지 않는다).
@@ -8,11 +8,13 @@ import * as THREE from 'three';
 import type { GameData } from '../sim/types';
 import type { YardRails } from '../sim/yard-rails';
 import { OcclusionTrack, type Occluder, approachAlpha, type Point3 } from '../yard-occlusion';
+import { yardPlant } from './canopy';
 import { garden, house, type PropKind, type PropModel } from './models';
 import type { Stage } from './scene';
 import { RelicPile } from './relic-pile';
 import { YardRepairs } from './repairs';
 import { addOutline, toonMaterial } from './toon';
+import { gardenSling, readingBench, swayCrown, washday } from './yard-leisure';
 import { GATE_WIDTH, LOW_FENCE_SCALE, disposeRail, barrels, bench, clothesline, fenceSpikes, hammock, mailbox, ringFence, well, woodpile, yardGate } from './yard-models';
 
 const DEG = Math.PI / 180;
@@ -107,6 +109,7 @@ export class Yard {
     stage.place(h, 0, 0, 0);
     h.rotation.y = Math.PI / 2;           // 모델의 문(+x)을 북(-z)으로
     stage.origin.add(h);
+    stage.contacts?.add(h, 5.7, 5.4);
     this.house = {
       root: h, parts: fadablesOf(h), alpha: 1, faded: HOUSE_FADE_ALPHA,
       track: new OcclusionTrack({ x: 0, y: 0, radius: HOUSE_FADE_RADIUS, height: HOUSE_FADE_HEIGHT }, HYSTERESIS),
@@ -129,34 +132,48 @@ export class Yard {
     // 울타리가 내려가 있어도 마당의 끝이 보이게 땅에 흙길 띠를 두른다
     const edge = new THREE.Mesh(new THREE.RingGeometry(R - EDGE_WIDTH / 2, R + EDGE_WIDTH / 2, 96).rotateX(-Math.PI / 2), toonMaterial(EDGE_COLOR));
     edge.position.y = 0.04;
+    if (DETAILED) {
+      edge.receiveShadow = true;
+      edge.material.color.setHex(0x91653e);
+    }
     stage.origin.add(edge);
 
     // 소품: 어느 쪽에 서도 무언가 보이게 사방에
     const g = garden();
     g.scale.setScalar(0.85);
     add(g, 9.3, 135);
-    const laundry = clothesline(4.2), spare = hammock(), logs = woodpile();
+    const laundry = DETAILED ? washday(4.2, stage.breeze) : clothesline(4.2);
+    const spare = DETAILED ? gardenSling(stage.breeze) : hammock();
+    const logs = woodpile();
     this.offStage.add(logs).add(laundry).add(spare).add(this.relics.root);
     add(laundry, 10.6, 212, 212);
     add(logs, 11.0, 248, 248 + 180);
     add(spare, 10.4, 316, 316);
     add(well(), 11.2, 166);
-    add(bench(), 9.6, 36, 36);
+    add(DETAILED ? readingBench() : bench(), 9.6, 36, 36);
     add(barrels(), 6.3, 64);
     // 집 서쪽 옆: 문·조준선·습격 자리와 떨어진 곳
     add(this.relics.root, 6.65, 282, 282 + 188);
     const mb = mailbox();
     stage.place(mb, 2.1, R - 1.0, 0, Math.PI);
     stage.origin.add(mb);
+    stage.contacts?.add(mb, .35);
     this.fadeIfTall(mb, stage);
     this.mailbox = mb;
 
     const tree = (kind: PropKind, r: number, deg: number, s: number): THREE.Mesh => {
-      const m = new THREE.Mesh(models[kind].display ?? models[kind].geometry, toonMaterial(0xffffff, { vertexColors: true }));
+      const crown = DETAILED && (kind === 'roundTree' || kind === 'bush') ? yardPlant(kind, deg + 41) : undefined;
+      const m = new THREE.Mesh(crown ?? models[kind].display ?? models[kind].geometry, toonMaterial(0xffffff, { vertexColors: true }));
       if (ILLUSTRATED) m.material.defines = { ...m.material.defines, INK_FOLIAGE: 1 };
-      if (models[kind].outline > 0) addOutline(m, models[kind].outline);
+      if (crown) {
+        m.material.defines!.INK_CANOPY = 1;
+        m.receiveShadow = true;
+        addOutline(m,kind === 'bush' ? .014 : .023);
+      } else if (models[kind].outline > 0) addOutline(m, models[kind].outline);
       m.scale.setScalar(s);
       add(m, r, deg, deg * 7);
+      if (DETAILED && kind !== 'flowers') swayCrown(m, stage.breeze);
+      if (kind !== 'flowers') stage.contacts?.add(m, (kind === 'bush' ? 1.32 : 1.05)*s);
       return m;
     };
     tree('roundTree', 11.6, 50, 1.25);

@@ -29,7 +29,8 @@ const FOLLOW_RATE = 9;
 const FOLLOW_SPEED_RATE = 4;         // 1/초, 추적 구도가 속도를 따라 물러나고 다가오는 빠르기
 const FOCUS_RATE = 12;              // 1/초, 마당·습격에서 초점(용사)을 따라가는 빠르기
 const BEARING_RATE = 18;
-const ZOOM_RATE = 14;
+const ZOOM_RATE = 30;
+const WHEEL_RATE = 16;
 const GROUP_RATE = 5;                // 1/초, 동료가 모이고 흩어질 때 구도가 따라가는 빠르기
 const MODE_BLEND = 0.6;             // 모드가 바뀔 때 섞는 시간(초)
 const FOLLOW_BLEND = 0.35;          // 추적으로 들어갈 때(기술이 달아나기 전에)
@@ -37,7 +38,7 @@ const FOLLOW_BLEND = 0.35;          // 추적으로 들어갈 때(기술이 달�
 const MAX_ACROSS = 86;
 const MAX_ACROSS_FOLLOW = 104;
 const SHAKE_DECAY = 2.5;
-const SHAKE_MAX = 0.6;
+const SHAKE_MAX = 0.42;
 const DEG = Math.PI / 180;
 
 function approach(rate: number, dt: number): number {
@@ -53,6 +54,25 @@ function angleDelta(from: number, to: number): number {
 }
 
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+const smooth = (t: number): number => t * t * (3 - 2 * t);
+
+/** 임계 감쇠의 해를 직접 쓴다. 연속 휠 입력도 직전 속도에서 이어지고 목표를 넘지 않는다. */
+class ZoomMotion {
+  private velocity = 0;
+  reset(): void { this.velocity = 0; }
+
+  step(value: number, target: number, rate: number, dt: number): number {
+    const gap = value - target, decay = Math.exp(-rate * dt);
+    const slope = this.velocity + rate * gap;
+    const next = (gap + slope * dt) * decay;
+    if (next * gap <= 0 || Math.abs(next) < .0001) {
+      this.reset();
+      return target;
+    }
+    this.velocity = (this.velocity - rate * slope * dt) * decay;
+    return target + next;
+  }
+}
 
 /** 마우스 휠로 고른 시점: 어깨 바로 뒤, 0 기본 백뷰, 1 탑뷰, 넓은 탑뷰. FREE부터는 카메라가 돌지 않고 커서로 겨눈다 */
 export const VIEW_NEAR = -.375, VIEW_FAR = 2.2, VIEW_FREE = .5;
@@ -84,6 +104,8 @@ export class CameraRig {
   private targetPitch = 0;
   private bearing = 0;
   private zoom = 0;
+  private readonly wheelMotion = new ZoomMotion();
+  private readonly chargeMotion = new ZoomMotion();
   private pitch = 0;
   private readonly staticEye = new THREE.Vector3();
   private fixedVerticalFov = false;
@@ -103,6 +125,11 @@ export class CameraRig {
   private readonly fromEye = new THREE.Vector3();
   private readonly fromLook = new THREE.Vector3();
   private fromFov = 55;
+  private roll = 0;
+  private fromRoll = 0;
+  private dive = 0;
+  private homeTime = Infinity;
+  private breakTime = Infinity;
   private blend = 1;
   private trauma = 0;
   /** 흔들림 배율(편의 설정 spectacle.shake). shake()로 들어오는 양에 곱한다. */
@@ -196,8 +223,24 @@ export class CameraRig {
   follow(wx: number, wy: number, bearing: number, dt: number, h = this.aimHeight, speed = 0, movingShot = false, span = 0): void {
     this.followSpan = span;
     const cat = this.mode === 'cat', carry = movingShot && (cat || this.mode === 'static');
+    const overhead = this.mode === 'yard' && (this.view >= VIEW_FREE || this.free);
     if (this.mode !== 'follow') this.followSpeed = 0;
     this.setMode('follow');
+    if (overhead) {
+      // 높은 시점에서 아래로 내려갈 때는 출발점에서 날아가는 기술 쪽으로 시선을 먼저 옮긴다.
+      this.dive = Math.min(1, Math.max(VIEW_FREE, this.view) / VIEW_FAR);
+      const turn = Math.abs(angleDelta(this.bearing, bearing));
+      if (turn > Math.min(1, this.stage.camera.aspect * .65)) {
+        // 옆이나 뒤를 겨눈 경우 발사 박자에 사선 뒤로 컷한다. 좁은 화면을 가로질러 반 바퀴 돌지 않는다.
+        this.dive = .32;
+        this.fromFocusX = this.targetX;
+        this.fromFocusY = this.targetY;
+        simToWorld(-16 * Math.sin(bearing), -16 * Math.cos(bearing), this.fromEye, 12);
+        simToWorld(10 * Math.sin(bearing), 10 * Math.cos(bearing), this.fromLook, this.aimHeight);
+      }
+      this.bearing = bearing;
+      this.followH = h;
+    }
     if (carry) {
       this.blendWithShot = true;
       this.bearing = bearing;
@@ -269,16 +312,17 @@ export class CameraRig {
     this.viewWant = Math.min(VIEW_FAR, Math.max(VIEW_NEAR, Math.abs(to) < .02 ? 0 : to));
     if (!was && this.viewWant >= VIEW_FREE) this.viewYaw = this.targetBearing;
     if (was && this.viewWant < VIEW_FREE) this.loose = 1;
-    if (now) this.view = this.viewWant;
+    if (now) { this.view = this.viewWant; this.wheelMotion.reset(); }
   }
 
   /** 백뷰에서 위로 떠오르며 내려다보는 구도로 잇는다. */
   private rise(hx: number, hz: number, eye: THREE.Vector3, look: THREE.Vector3, fov: number, aspect: number): number {
     if (this.view <= 0) return fov;
-    const smooth = (a: number, b: number, v: number) => { const k = Math.min(1, Math.max(0, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
-    const t = Math.min(1, this.view), s = smooth(0, .4, t), far = Math.max(0, this.view - 1) / (VIEW_FAR - 1);
-    const angle = lerp(14, 78, smooth(-.15, 1.05, t)) * DEG + 5 * DEG * far;
-    const dist = this.view <= 1 ? TOP_NEAR * (TOP_AT / TOP_NEAR) ** t : TOP_AT * (TOP_FAR / TOP_AT) ** far, ahead = dist * .2 * (1 - t);
+    const t = Math.min(1, this.view), s = THREE.MathUtils.smoothstep(t, 0, .4), far = Math.max(0, this.view - 1) / (VIEW_FAR - 1);
+    // 멀어질수록 집 앞 길에 여백을 주고, 행렬의 옆모습도 읽히도록 완전히 수직으로 세우지 않는다.
+    const angle = lerp(14, 70, THREE.MathUtils.smoothstep(t, -.15, 1.05)) * DEG + 3 * DEG * far;
+    const dist = this.view <= 1 ? TOP_NEAR * (TOP_AT / TOP_NEAR) ** t : TOP_AT * (TOP_FAR / TOP_AT) ** far;
+    const ahead = dist * (.2 * (1 - t) + .14 * THREE.MathUtils.smoothstep(this.view, .45, VIEW_FAR));
     const fx = Math.sin(this.bearing), fz = -Math.cos(this.bearing), back = dist * Math.cos(angle);
     const at = this.riseAt.set(hx + fx * ahead, this.aimHeight, hz + fz * ahead);
     look.sub(eye).setLength(40).add(eye).lerp(at, s);
@@ -314,10 +358,27 @@ export class CameraRig {
     this.focusY = this.mode === 'follow' ? this.targetY : this.targetFocusY;
     this.bearing = this.targetBearing;
     this.zoom = this.targetZoom;
+    this.chargeMotion.reset();
     this.pitch = this.targetPitch;
     this.blend = 1;
     this.compose();
     this.apply();
+  }
+
+  /** 조준하던 시점으로 복귀한다. 컷씬의 기울기·진동·파티 구도를 다음 조준에 넘기지 않는다. */
+  returnHome(reveal: boolean): void {
+    this.view = this.viewWant;
+    this.wheelMotion.reset();
+    this.loose = this.side = this.targetSide = 0;
+    this.wide = this.targetWide = 1;
+    this.trauma = this.rumble = this.fovKick = this.drama = this.dramaNow = 0;
+    this.homeTime = reveal ? 0 : Infinity;
+    this.snap();
+  }
+
+  /** 추적 중인 한 발이 랜드마크를 파괴했을 때만 잠깐 시야를 연다. */
+  landmarkBreak(): void {
+    if (this.mode === 'follow' && this.breakTime > .38) this.breakTime = 0;
   }
 
   shake(amount: number): void {
@@ -335,9 +396,10 @@ export class CameraRig {
     // 탑뷰에서 돌아온 직후에는 겨눈 쪽으로 천천히 돌아선다
     this.loose = Math.max(0, this.loose - dt / .8);
     this.bearing += angleDelta(this.bearing, this.targetBearing) * approach(this.free && this.mode !== 'follow' ? 8 : lerp(BEARING_RATE, 5, this.loose), dt);
-    this.view += ((this.lowered ? Math.min(0, this.viewWant) : this.viewWant) - this.view) * approach(8, dt);
-    if (Math.abs(this.view - this.viewWant) < 1e-4) this.view = this.viewWant;
-    this.zoom += (this.targetZoom - this.zoom) * approach(ZOOM_RATE, dt);
+    this.view = this.wheelMotion.step(this.view, this.lowered ? Math.min(0, this.viewWant) : this.viewWant, WHEEL_RATE, dt);
+    this.zoom = this.chargeMotion.step(this.zoom, this.targetZoom, ZOOM_RATE, dt);
+    this.homeTime += dt;
+    this.breakTime += dt;
     const g = approach(GROUP_RATE, dt);
     this.side += (this.targetSide - this.side) * g;
     this.wide += (this.targetWide - this.wide) * g;
@@ -354,7 +416,7 @@ export class CameraRig {
         this.focusY = this.targetFocusY;
       }
     }
-    this.blend = Math.min(1, this.blend + dt / (this.mode === 'follow' ? FOLLOW_BLEND : MODE_BLEND));
+    this.blend = Math.min(1, this.blend + dt / (this.mode === 'follow' ? FOLLOW_BLEND + .32 * this.dive : MODE_BLEND));
     this.trauma = Math.max(0, this.trauma - SHAKE_DECAY * dt);
     // 발사 순간의 화각 튐은 추적에 들어간 뒤부터 가라앉는다(공격 박자 동안 마당에 머물러도 추적 시작에 읽힌다)
     if (this.mode === 'follow') this.fovKick *= Math.exp(-this.kickDecay * dt);
@@ -366,6 +428,8 @@ export class CameraRig {
     if (mode === this.mode) return;
     // 추적에서 돌아오면 남은 화각 튐은 버린다
     if (this.mode === 'follow') this.fovKick = 0;
+    this.dive = 0;
+    this.homeTime = this.breakTime = Infinity;
     this.blendWithShot = false;
     this.cutBack = this.mode === 'shot';
     this.mode = mode;
@@ -374,6 +438,7 @@ export class CameraRig {
     this.fromFocusX = this.focusX;
     this.fromFocusY = this.focusY;
     this.fromFov = this.fov;
+    this.fromRoll = this.roll;
     this.blend = 0;
   }
 
@@ -398,6 +463,8 @@ export class CameraRig {
     const look = this.w;
     const aspect = this.stage.camera.aspect;
     let fov = capFov(this.fovFor(0), aspect, MAX_ACROSS);
+    const lean = this.dramaNow * .024;
+    let roll = this.mode === 'follow' ? lean : 0;
     if (this.mode === 'yard' || this.mode === 'raid') {
       // 하늘을 겨누면 확대를 푼다(기술은 천장에서 끝나고, 좁은 화각으로 올려다보면 용사가 화면 아래로 빠진다)
       const z = this.zoom * pitchZoomCap(this.pitch, this.levelUp, SKY_ZOOM_FADE_DEG * DEG);
@@ -425,6 +492,11 @@ export class CameraRig {
       eye.set(this.fe.x, this.fe.y, this.fe.z);
       look.set(this.fl.x, this.fl.y, this.fl.z);
       if (this.mode === 'yard') fov = this.rise(tx, -ty, eye, look, fov, aspect);
+      // 화면이 열리는 동안 시선 축을 따라 정착한다. 자유 커서의 지면 투영은 움직이지 않는다.
+      if (this.homeTime < .62 && !this.free && this.mode === 'yard') {
+        const settle = 1 - smooth(this.homeTime / .62);
+        eye.lerp(look, -.75 * settle * (1 - z) / eye.distanceTo(look));
+      }
     } else if (this.mode === 'cat') {
       const back = lerp(CAT_FRAME.back, CAT_FRAME.near, this.zoom), up = lerp(CAT_FRAME.up, CAT_FRAME.nearUp, this.zoom), far = back + YARD_LOOK_FAR;
       simToWorld(tx - fx * back, ty - fy * back, eye, up);
@@ -437,13 +509,16 @@ export class CameraRig {
       const d = this.dramaNow, team = teamView(this.followSpeed, this.squad);
       // 세로에서는 비스듬한 시점을 유지하면서 나선 중심을 화면 안으로 당긴다.
       const portrait = Math.max(0, 1 - aspect) * d;
-      fov = capFov(this.fovFor(0) + this.followFovAdd + this.fovKick + team.fov * d, aspect, MAX_ACROSS_FOLLOW);
+      // 파괴 순간에는 진행 방향을 지킨 채 뒤로 한 걸음 물러나 파편이 뜨는 높이까지 담는다.
+      const pulse = this.breakTime / .075;
+      const impact = pulse < 8 ? pulse * Math.exp(1 - pulse) * this.userShake * this.shakeScale : 0;
+      fov = capFov(this.fovFor(0) + this.followFovAdd + this.fovKick + team.fov * d + impact * 4, aspect, MAX_ACROSS_FOLLOW);
       // 좌우로 크게 움직이는 것(달리는 집고양이)이 잘리지 않게 그 폭만큼은 물러난다.
       const minBack = this.followSpan / (.79 * Math.tan(fov * DEG * .5) * aspect);
-      const back = Math.max(minBack, lerp(c.back, team.back, d) + team.back * portrait * 0.5);
-      this.followBack = back;
-      const off = d * back * team.side / team.back, ahead = lerp(c.ahead, team.ahead, d);
-      const up = lerp(c.up, team.up, d);
+      this.followBack = Math.max(minBack, lerp(c.back, team.back, d) + team.back * portrait * 0.5);
+      const back = this.followBack * (1 + .16 * impact);
+      const off = d * back * team.side / team.back, ahead = lerp(c.ahead, team.ahead, d) * (1 - .4 * impact);
+      const up = lerp(c.up, team.up, d) + back * .055 * impact;
       const recenter = off * ahead / back * Math.min(1, portrait * 1.8) - (this.squad ? off * SQUAD_SHIFT * Math.max(0, 1 - portrait * 1.8) : 0);
       simToWorld(tx - fx * back + rx * off, ty - fy * back + ry * off, eye, Math.max(up * 0.5, up + lift - back * this.climb));
       simToWorld(tx + fx * ahead - rx * recenter, ty + fy * ahead - ry * recenter, look, lerp(c.lookY, team.lookY, d) + lift + ahead * this.climb);
@@ -454,22 +529,40 @@ export class CameraRig {
       else if (this.staticFov) fov = capFov(this.fovFor(0) + this.staticFov, aspect, MAX_ACROSS_FOLLOW);
       eye.copy(this.staticEye);
       look.copy(this.staticLook);
+      roll = this.mode === 'shot' ? this.shotRoll : this.staticRoll + lean * this.staticSettle;
     }
     if (this.blend < 1) {
-      const t = this.blend * this.blend * (3 - 2 * this.blend);
+      const t = smooth(this.blend);
       // 이전 자리는 잡을 때의 초점 기준이므로 지금 초점 기준으로 옮겨 섞는다(초점이 기술을 따라 달려가도 이전 자리는 제자리)
       // 이미 기술과 함께 달리던 신수 시점은 이전 위치에 남겨 두면 가속 순간 뒤처진다.
       const ox = this.blendWithShot ? tx : this.fromFocusX - this.focusX;
       const oz = this.blendWithShot ? -ty : -(this.fromFocusY - this.focusY);
       const oy = this.blendWithShot && this.climb ? this.followH - this.carryH : 0;
-      this.eye.set(this.fromEye.x + ox, this.fromEye.y + oy, this.fromEye.z + oz).lerp(eye, t);
       this.look.set(this.fromLook.x + ox, this.fromLook.y + oy, this.fromLook.z + oz).lerp(look, t);
+      if (this.dive) {
+        // 탑뷰 → 추적. 기술을 화면 안에 먼저 붙잡고, 시선 주위의 호를 따라 고도를 낮춘다.
+        const follow = (1 - Math.exp(-6 * this.blend)) * (1 - t);
+        this.look.x += (tx - ox) * follow;
+        this.look.z += (-ty - oz) * follow;
+        const from = this.riseAt.subVectors(this.fromEye, this.fromLook);
+        const to = eye.sub(look);
+        const yaw = Math.atan2(from.x, from.z);
+        const angle = yaw + angleDelta(yaw, Math.atan2(to.x, to.z)) * smooth(Math.min(1, this.blend * 1.45));
+        const pitch = lerp(Math.atan2(from.y, Math.hypot(from.x, from.z)), Math.atan2(to.y, Math.hypot(to.x, to.z)), t);
+        const length = from.length() * (to.length() / from.length()) ** t;
+        const flat = length * Math.cos(pitch);
+        this.eye.set(flat * Math.sin(angle), length * Math.sin(pitch), flat * Math.cos(angle)).add(this.look);
+      } else {
+        this.eye.set(this.fromEye.x + ox, this.fromEye.y + oy, this.fromEye.z + oz).lerp(eye, t);
+      }
       this.fov = lerp(this.fromFov, fov, t);
+      roll = lerp(this.fromRoll, roll, t);
     } else {
       this.eye.copy(eye);
       this.look.copy(look);
       this.fov = fov;
     }
+    this.roll = roll;
   }
 
   /** 줌 0..1의 세로 화각(도). tan(fov/2)를 로그 공간에서 보간해 배율이 고르게 늘어난다. */
@@ -481,18 +574,17 @@ export class CameraRig {
   private apply(): void {
     const cam = this.stage.camera, fov = this.fov;
     cam.position.copy(this.eye);
+    cam.lookAt(this.look);
+    if (this.roll) cam.rotateZ(this.roll);
     // 바짝 붙은 연출 카메라에서는 같은 흔들림도 화면을 통째로 튀게 하므로 거리만큼 줄인다
     const close = this.mode === 'shot' ? Math.min(1, this.eye.distanceTo(this.look) / 3) : 1;
     const s = (this.trauma * this.trauma * SHAKE_MAX + Math.max(0, this.rumble)) * this.userShake * close;
     if (s > 0) {
-      cam.position.x += (Math.random() * 2 - 1) * s;
-      cam.position.y += (Math.random() * 2 - 1) * s;
+      // 카메라의 좌우·상하 축에서만 흔든다. 렌더 프레임 수와 무관하게 같은 파형을 쓴다.
+      const t = this.clock;
+      cam.translateX(s * (.47 * Math.sin(47 * t) + .26 * Math.sin(79 * t)));
+      cam.translateY(s * (.68 * Math.sin(61 * t) + .28 * Math.sin(37 * t)));
     }
-    cam.lookAt(this.look);
-    const lean = this.dramaNow * (0.05 + 0.035 * Math.sin(this.clock * 1.7));
-    if (this.mode === 'follow' && this.dramaNow > 0.001) cam.rotateZ(lean);
-    if (this.mode === 'static') cam.rotateZ(this.staticRoll + lean * this.staticSettle);
-    if (this.mode === 'shot') cam.rotateZ(this.shotRoll);
     if (Math.abs(cam.fov - fov) > 1e-4) {
       cam.fov = fov;
       cam.updateProjectionMatrix();

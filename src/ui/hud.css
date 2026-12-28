@@ -380,6 +380,11 @@ body:has(.touch-ui.on) .hud-interact-key { display: none; }
   padding: 5px 12px; border-radius: 8px; background: rgba(34, 23, 61, .85); color: #fff6e0; font-weight: 800; font-size: 14px; white-space: nowrap;
 }
 .yard-place.on { display: block; }
+.yard-facing {
+  position: absolute; z-index: 5; pointer-events: none; width: 68px; height: 16px; margin-top: -8px;
+  transform-origin: left center; background: #ffda61; filter: drop-shadow(0 2px 1px #392251);
+  clip-path: polygon(24px 6px, 54px 6px, 54px 0, 100% 50%, 54px 100%, 54px 10px, 24px 10px);
+}
 
 /* ---- 집 지키기 ---- */
 .hud-home { position: relative; width: min(300px, 70vw); height: 22px; box-sizing: border-box; border: 3px solid #1d1420; border-radius: 9px; background: #453245; overflow: hidden; text-align: center; }

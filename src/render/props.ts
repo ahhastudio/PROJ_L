@@ -4,11 +4,13 @@
 // 부서짐(화면만): 기술이 지나간 폭 안의 큰 소품(나무·덤불·집·바위 등)은 칸 열쇠로 기억해 그 인스턴스를 크기 0으로 만들고,
 // 다시 채울 때도 건너뛴다. restore()가 모두 되돌린다(새 들판). sim·골드와는 상관없다.
 import { propBillboard, propsReady } from './field-billboards';
+import { FieldFrustum } from './field-frustum';
 import { WONDERS } from './wonders';
 import * as THREE from 'three';
 import { BEACH, offshore } from '../sim/coast';
 import type { RaidTerrain } from '../sim/raid-terrain';
 import type { GameData } from '../sim/types';
+import { swayCrown } from './yard-leisure';
 import { propMaterial, propModels, type PropKind, type PropModel } from './models';
 import { hash2, pickWeighted, smoothstep, THEMES, Weights, ZONES, type ThemeId, type ZoneId } from './palettes';
 import { simToWorld, type Stage } from './scene';
@@ -205,7 +207,7 @@ export class Clearings {
 }
 
 /** keys: 인스턴스 순번 → 칸 열쇠(부술 때 그 인스턴스를 찾는다). */
-interface Pool { mesh: THREE.InstancedMesh; outline: THREE.InstancedMesh | null; used: number; keys: Int32Array; far?: Pool; }
+interface Pool { reach: number; mesh: THREE.InstancedMesh; outline: THREE.InstancedMesh | null; used: number; keys: Int32Array; far?: Pool; }
 
 const PROP_RANGE = 110;
 const PROP_FOV = Math.tan(55 * Math.PI / 360);
@@ -221,6 +223,39 @@ function transferProp(from: Pool, i: number, to: Pool): void {
     m.copyWithin(i * 16, last * 16, last * 16 + 16);
     c.copyWithin(i * 3, last * 3, last * 3 + 3);
     from.keys[i] = from.keys[last];
+  }
+}
+
+/** 보이는 칸을 앞에 모은다. 뒤쪽 칸도 파괴 판정과 거리 단계 전환에 그대로 참여한다. */
+function cullPool(pool: Pool, frustum: FieldFrustum, shot: Stage | null): void {
+  const mesh = pool.mesh, matrix = mesh.instanceMatrix.array, tint = mesh.instanceColor!.array;
+  let count = 0, moved = false;
+  for (let i = 0; i < pool.used; i++) {
+    const at = i * 16, scale = matrix[at + 5];
+    if (!scale || !frustum.visible(matrix[at + 12], -matrix[at + 14], 0, scale * pool.reach + .5, false)) continue;
+    // 신수가 카메라로 돌진할 때만 앞을 가리는 나무와 집을 비운다.
+    // 바닥 칸은 남겨 두므로 파괴·복구나 다음 프레임의 배치에 영향이 없다.
+    if (shot && segmentDistance(matrix[at + 12], -matrix[at + 14], shot.focusX, shot.focusY,
+      shot.focusX + shot.camera.position.x, shot.focusY - shot.camera.position.z) < 3.5 + scale * pool.reach * .5) continue;
+    if (count !== i) {
+      swapSlot(matrix, i, count, 16);
+      swapSlot(tint, i, count, 3);
+      swapSlot(pool.keys, i, count, 1);
+      moved = true;
+    }
+    count++;
+  }
+  if (moved) upload(pool);
+  mesh.count = count;
+  mesh.visible = count > 0;
+  if (pool.outline) pool.outline.count = count;
+}
+
+function swapSlot(a: THREE.TypedArray, i: number, j: number, stride: number): void {
+  for (let k = 0, x = i * stride, y = j * stride; k < stride; k++, x++, y++) {
+    const tmp = a[x];
+    a[x] = a[y];
+    a[y] = tmp;
   }
 }
 
@@ -262,6 +297,9 @@ export class PropField {
   /** 종류별 파편 모양: 꼭짓점 색 중 많이 쓰인 색(최대 3개)과 키(m, 크기 배율 1). */
   private readonly looks = new Map<PropKind, PropLook>();
   private maxReach = 0;
+  private readonly frustum = new FieldFrustum();
+  private recull = true;
+  private clearingShot = false;
   private readonly lodPools: Pool[] = [];
   private readonly camera: THREE.PerspectiveCamera;
   private cameraX = 0;
@@ -302,9 +340,14 @@ export class PropField {
           if (line > 0) addOutline(mesh, line);
           const outline = (mesh.children[0] as THREE.InstancedMesh | undefined) ?? null;
           stage.origin.add(mesh);
-          return { mesh, outline, used: 0, keys: new Int32Array(capacity) };
+          // 발밑 중심으로 잰 최대 반경. 해가 가장 낮을 때의 그림자와 바람까지 남긴다.
+          if (!geo.boundingSphere) geo.computeBoundingSphere();
+          const sphere = geo.boundingSphere!;
+          const reach = (sphere.center.length() + sphere.radius) * (mesh.castShadow ? 1.5 : 1);
+          return { reach, mesh, outline, used: 0, keys: new Int32Array(capacity) };
         };
         const pool = makePool(model.display ?? model.geometry, mat, model.outline);
+        if (model.display?.userData.silhouetteCount && stage.breeze) swayCrown(pool.mesh,stage.breeze);
         const board = propBillboard(kind);
         if (board) {
           pool.mesh.name = 'prop-' + kind;
@@ -490,6 +533,17 @@ export class PropField {
     if (!filledLarge && pick !== this.largeState) this.updateModels();
   }
 
+  /** 원경 평면은 두 삼각형뿐이고 정점 셰이더에서 위치가 바뀌므로 3D 소품만 추린다. */
+  cull(stage: Stage, beastShot = false): void {
+    if (!this.frustum.update(stage, stage.focusX, stage.focusY) && !this.recull && this.clearingShot === beastShot) return;
+    this.clearingShot = beastShot;
+    this.recull = false;
+    for (const ls of this.layers) {
+      const shot = beastShot && ls === this.largeState ? stage : null;
+      for (const pool of ls.pools.values()) cullPool(pool, this.frustum, shot);
+    }
+  }
+
   private distant(x: number, z: number, wasFar = false): boolean {
     if (!this.canFlatten) return false;
     // 고속 추적 중에는 충돌 직전까지 평면을 유지한다. 멈추면 가까운 소품은 즉시 복원한다.
@@ -513,11 +567,12 @@ export class PropField {
           changed = true;
         }
       }
-      if (changed) { upload(near); upload(far); }
+      if (changed) { this.recull = true; upload(near); upload(far); }
     }
   }
 
   private rebuild(ls: LayerState, fx: number, fy: number): void {
+    this.recull = true;
     ls.lastX = fx;
     ls.lastY = fy;
     for (const pool of ls.pools.values()) {

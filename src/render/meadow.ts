@@ -1,8 +1,14 @@
 import * as THREE from 'three';
-import { brushRandom } from './art-direction';
+import { brushRandom, DETAILED } from './art-direction';
+import { smoothstep } from './palettes';
+
+/** 문 앞에서 큰길로 넓어지는 폭을 흙과 갓길 풀에 함께 쓴다. */
+export function roadHalfAt(distance: number, fence: number, half: number) {
+  return 1.3 + (half - 1.3) * smoothstep(fence, fence + 30, distance);
+}
 
 // 마당 주변의 작은 풀, 들꽃. 한 메시로 합치고 위에서 멀리 볼 때는 그리지 않는다.
-export function meadow(radius: number): THREE.LOD {
+export function meadow(radius: number, breeze = { value: 0 }, roadHalf?: number): THREE.LOD {
   const rand = brushRandom(337);
   const positions: number[] = [], colors: number[] = [];
   const paint = new THREE.Color();
@@ -22,6 +28,15 @@ export function meadow(radius: number): THREE.LOD {
     for (let j = -2; j <= 2; j++) {
       const a = x+w*j*.18, b = z+(rand()-.5)*w;
       const top: Point = [a+w*(j*.35+.3*rand()), h*(.42+rand()*.65),b+(rand()-.5)*w];
+      if (DETAILED) {
+        const angle = j * 2.4 + x + z, u = .155*w*Math.cos(angle), v = .155*w*Math.sin(angle);
+        const fold: Point = [.61*a+.39*top[0]+.1*v,top[1]*.57,.61*b+.39*top[2]-.35*u];
+        const left: Point = [a-u,0,b-v], right: Point = [a+u,0,b+v];
+        tri(left,right,fold,dark,0x63a12e);
+        tri(left,fold,top,dark,0x7cb839);
+        tri(fold,right,top,0x699d34,sun);
+        continue;
+      }
       tri([a-w*.21,0,b],[a+w*.19,0,b],top,dark,j%2 ? 0x66ab33 : 0x386336);
       tri([a-w*.01,.015,b+.004],[a+w*.17,.015,b+.004],top,0x639833,sun);
     }
@@ -59,10 +74,32 @@ export function meadow(radius: number): THREE.LOD {
       cluster(sign*x, d-radius+rand()*.53,s);
     }
   }
+  if (DETAILED) {
+    // 울타리 밑은 모여 자라고, 문과 중앙 조준선 앞에는 풀이 솟지 않는다.
+    for (let i=0; i<42; i++) {
+      const a = .24 + 5.8*(i+rand())/42, r = radius-.58-rand()*1.27;
+      cluster(r*Math.sin(a),-r*Math.cos(a),.66+.7*rand());
+    }
+    if (roadHalf) for (const side of [-1,1]) {
+      for (let d=radius+1; d<radius+33; d+=.69+rand()*2.25) {
+        const x = roadHalfAt(d,radius,roadHalf) + .31 + rand()*.63;
+        cluster(side*x,-d,.67+.84*rand());
+      }
+    }
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  if (DETAILED) mat.onBeforeCompile = shader => {
+    shader.uniforms.uBreeze = breeze;
+    shader.vertexShader = 'uniform float uBreeze;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      float gust = sin(dot(position.xz,vec2(1.1,.58))-uBreeze*2.3);
+      float bend = position.y*position.y*(.48*gust+.21*sin(position.z*2.4-uBreeze*3.6));
+      transformed.xz += vec2(1.,.4)*bend;
+    `);
+  };
   const lod = new THREE.LOD();
   lod.addLevel(new THREE.Mesh(geo,mat),0);
   lod.addLevel(new THREE.Group(),65,.1);

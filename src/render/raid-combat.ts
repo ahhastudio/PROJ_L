@@ -1,5 +1,5 @@
 // 습격 전용 잔상과 착탄. 판정이 이미 지나간 구간만 기록한다.
-import type { Object3D } from 'three';
+import type { Object3D, Quaternion } from 'three';
 import type { SoundOutput } from '../audio/mixer';
 import { toWorld } from '../sim/field';
 import { priestZone, type RaidSim } from '../sim/raid';
@@ -59,11 +59,13 @@ export class RaidCombat {
     this.sin = Math.sin(bearing);
     this.cos = Math.cos(bearing);
     this.time = this.nextBreak = this.kills = this.loudest = 0;
-    this.lobs.length = this.holy.length = 0;
+    this.clearGrenades();
     this.snaps.length = this.trails.length = this.marks.length = this.bursts.length = this.wounds.length = 0;
   }
 
   stop() { this.fx?.flush(); this.shots?.flush(); }
+
+  clearGrenades() { this.lobs.length = this.holy.length = 0; }
 
   private snap(x: number, y: number, size: number, seed: number) {
     if (this.snaps.length === MAX_SNAPS) this.snaps.shift();
@@ -196,7 +198,7 @@ export class RaidCombat {
   }
 
   /** 성직자의 유탄이 떠났거나 터졌다. */
-  grenade(e: { act: 'shot' | 'blast'; x: number; y: number; tx?: number; ty?: number; t?: number; radius?: number }): void {
+  grenade(e: { act: 'shot' | 'blast'; x: number; y: number; tx?: number; ty?: number; t?: number; radius?: number }, yard = false): void {
     const pan = this.pan(e.x, e.y);
     if (e.act === 'shot') {
       this.lobs.push({ x: e.x, y: e.y, tx: e.tx ?? e.x, ty: e.ty ?? e.y, total: Math.max(.01, e.t ?? 1), age: 0 });
@@ -205,7 +207,7 @@ export class RaidCombat {
     }
     const i = this.lobs.findIndex((l) => l.tx === e.x && l.ty === e.y), radius = e.radius ?? 3;
     if (i >= 0) this.lobs.splice(i, 1);
-    this.blast(e.x, e.y, radius, false);
+    if (!yard) this.blast(e.x, e.y, radius, false);
     this.holy.push({ x: e.x, y: e.y, radius, age: 0 });
     this.audio.play('raidHalo', .3, 1, pan);
     this.audio.play('blast', .2, 1.3, pan);
@@ -217,29 +219,44 @@ export class RaidCombat {
     fx.put('sigil', at.x, at.y, .25, diam, diam, this.time * .09, .52);
   }
 
+  /** 마당에서는 낮은 시점에서도 궤적이 보이게 빛만 카메라를 향하게 한다. */
+  updateYardGrenades(dt: number, eye: Quaternion): void {
+    if (!this.lobs.length && !this.holy.length) return;
+    const fx = this.fx ??= new RaidItemFx(this.parent, 6);
+    this.time += dt;
+    this.grenades(fx, dt, eye);
+    fx.flush();
+  }
+
   /** 포물선으로 날아가는 빛나는 유탄과, 떨어질 자리의 문양, 터진 뒤 남는 성스러운 빛 */
-  private grenades(fx: RaidItemFx, dt: number): void {
+  private grenades(fx: RaidItemFx, dt: number, eye?: Quaternion): void {
+    const scale = eye ? .2 : 1;
     for (let i = this.lobs.length - 1; i >= 0; i--) {
       const l = this.lobs[i];
       l.age += dt;
-      const k = Math.min(1, l.age / l.total), top = Math.min(26, 8 + l.total * 9);
-      const at = (u: number): [number, number, number] => [l.x + (l.tx - l.x) * u, l.y + (l.ty - l.y) * u, 2.4 + 4 * top * u * (1 - u)];
+      const k = Math.min(1, l.age / l.total), top = eye ? 1.4 + l.total * 3 : Math.min(26, 8 + l.total * 9);
+      const at = (u: number): [number, number, number] => [l.x + (l.tx - l.x) * u, l.y + (l.ty - l.y) * u,
+        (eye ? 1.8 - u * 1.45 : 2.4) + 4 * top * u * (1 - u)];
       fx.put('sigil', l.tx, l.ty, .3, 9 - 3 * k, 9 - 3 * k, this.time * 2, .25 + .6 * k);
-      if (l.age < .16) fx.put('flash', l.x, l.y, 3, 8, 8, 0, 1 - l.age / .16);
-      for (let j = 6; j >= 1; j--) if (k - j * .04 >= 0) fx.put('orb', ...at(k - j * .04), 6.2 - .7 * j, 6.2 - .7 * j, 0, .8 - .11 * j);
-      const [x, y, h] = at(k), size = 8.5 + h * .08;
+      if (l.age < .16) fx.put('flash', l.x, l.y, eye ? 1.8 : 3, 8 * scale, 8 * scale, 0, 1 - l.age / .16, 0, eye);
+      for (let j = 6; j >= 1; j--) if (k - j * .04 >= 0) {
+        const w = (6.2 - .7 * j) * scale;
+        fx.put('orb', ...at(k - j * .04), w, w, 0, .8 - .11 * j, 0, eye);
+      }
+      const [x, y, h] = at(k), size = (8.5 + h * .08) * scale;
       fx.put('shadow', x, y, .23, 3.4, 2.6, 0, .5);
-      fx.put('flash', x, y, h, size * 1.5, size * 1.5, 0, .6);
-      fx.put('orb', x, y, h + .05, size, size, this.time * 9, 1);
+      fx.put('flash', x, y, h, size * 1.5, size * 1.5, 0, .6, 0, eye);
+      fx.put('orb', x, y, h + .05, size, size, this.time * 9, 1, 0, eye);
       if (l.age > l.total + .3) this.lobs.splice(i, 1);
     }
     for (let i = this.holy.length - 1; i >= 0; i--) {
       const m = this.holy[i], k = m.age / .9;
       if (k >= 1) { this.holy.splice(i, 1); continue; }
       const width = m.radius * 2.34 * (1 - (1 - Math.min(1, k * 3)) ** 3), spark = m.radius * (1.2 + 2 * k);
-      fx.put('sigil', m.x, m.y, 1.5, width, width, k, 1 - k * k);
-      if (k < .3) fx.put('flash', m.x, m.y, 2.4, m.radius * 2.6, m.radius * 2.6, 0, 1 - k / .3);
-      if (k < .5) fx.put('spark', m.x, m.y, 2.5, spark, spark, k * 2, 1 - 2 * k);
+      fx.put('sigil', m.x, m.y, eye ? .18 : 1.5, width, width, k, 1 - k * k);
+      const flash = m.radius * (eye ? 1.35 : 2.6), star = spark * (eye ? .58 : 1);
+      if (k < .3) fx.put('flash', m.x, m.y, eye ? 1 : 2.4, flash, flash, 0, 1 - k / .3, 0, eye);
+      if (k < .5) fx.put('spark', m.x, m.y, eye ? 1.2 : 2.5, star, star, k * 2, 1 - 2 * k, 0, eye);
       m.age += dt;
     }
   }

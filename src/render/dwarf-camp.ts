@@ -189,7 +189,7 @@ export class DwarfCampView {
     this.smoke = new THREE.InstancedMesh(puff, billow, PUFFS);
     this.smokeLine = new THREE.InstancedMesh(puff, line, PUFFS);
     for (let i = 0; i < PUFFS; i++) this.smoke.setColorAt(i, new THREE.Color(i % 3 ? 0xa7a1bd : 0x918ba9));
-    for (const m of [this.smoke, this.smokeLine]) { m.frustumCulled = false; g.add(m); }
+    g.add(this.smoke, this.smokeLine);
     const hoard = new THREE.Group();
     hoard.scale.setScalar(.34);
     this.gems = [0xffd23a, 0xffc12e, 0x56e0ff, 0xff5a8a, 0x8aff7a].map((c, i) => new Burst(hoard, i < 2 ? 34 : 14, c, i < 2 ? 5 : 6, false));
@@ -252,6 +252,9 @@ export class DwarfCampView {
       PUFF.updateMatrix();
       this.smokeLine.setMatrixAt(i, PUFF.matrix);
     }
+    // 매번 이동하는 연기의 바깥 선까지 한 번만 재서 화면 밖에서는 두 겹 모두 생략한다.
+    this.smokeLine.computeBoundingSphere();
+    this.smoke.boundingSphere = this.smokeLine.boundingSphere;
     this.smoke.instanceMatrix.needsUpdate = this.smokeLine.instanceMatrix.needsUpdate = true;
   }
 

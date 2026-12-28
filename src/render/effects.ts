@@ -233,6 +233,14 @@ export class Effects {
     this.monsters = monsters ?? null;
     this.numbers = new NumberPops(stage);
     this.debris = new Debris(stage.origin);
+    this.debris.onLand = (x,z,size,shape) => {
+      if (!this.scatterBudget || this.tier < 1) return;
+      this.scatterBudget--;
+      for (const side of [-1,1]) this.spawn(x,-z,.14,shape === 'bough' ? 0xb3bc6a : 0xd2b68e, {
+        vx: side * size * 1.8, vy: .68, vz: side*.6, grav: .4, additive: false,
+        s0: .26*size, s1: .71*size, life: .35, op: .65, shape: 'puff',
+      });
+    };
     // 습격 돌파: 카메라 바로 앞을 덮는 붉은 판
     this.breach = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({
       color: 0xff1a1a, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false,
@@ -366,12 +374,13 @@ export class Effects {
   }
 
   /** 추적 공격의 첫 접촉에만 한 박자를 준다. 연쇄 타격은 흐름을 끊지 않는다. */
-  private contact(cls: ShotClass, x: number, y: number, h: number, radius: number, heavy = false, critical = false): void {
+  private contact(cls: ShotClass, x: number, y: number, h: number, radius: number, heavy = false, critical = false, bearing = this.lastBearing): void {
     const zeal = this.zeal(cls);
-    const visible = this.strikes.emit(cls, x, y, h, radius * (.55 + .45 * zeal), critical ? 'critical' : 'hit');
     const first = this.firstContact && !this.quiet;
+    const scale = first || heavy ? 1 : .77;
+    const visible = this.strikes.emit(cls, x, y, h, radius * (.55 + .45 * zeal) * scale, critical ? 'critical' : 'hit', bearing);
     if (first || (visible && (heavy || critical || cls === 'mage'))) {
-      this.wake.impact(cls, x, y, h, (first ? 1.65 : .9) * (.4 + .6 * zeal));
+      this.wake.impact(cls, x, y, h, (first ? 1.65 : .9) * (.4 + .6 * zeal), bearing);
     }
     // 관통 중 다시 무리를 치면 합류한 신수의 전광이 짧게 맥동한다. 추가 멈춤이나 진동은 없다.
     if (visible && this.soloBeast === cls && this.clock - this.contactAt >= .52) this.contactAt = this.clock;
@@ -432,7 +441,7 @@ export class Effects {
           const cls = p?.cls ?? this.frames.get(e.projId)?.cls;
           const tint = this.visuals.get(e.projId)?.fusion?.trailColor ?? (cls ? SKILL_COLOR[cls] : 0xffffff);
           if (cls) this.contact(cls, wx, wy, y, (1.65 + Math.min(m.radius, 4)) * flash,
-            !m.alive && (m.blocksRoad || m.boss || m.radius >= this.spectacle.hitStop.bigRadius), e.critical);
+            !m.alive && (m.blocksRoad || m.boss || m.radius >= this.spectacle.hitStop.bigRadius), e.critical, p?.bearing ?? this.frames.get(e.projId)?.bearing);
           this.burst(wx, wy, y, 3 + this.tier, tint, {
             speed: 6.8 * flash, size: .24 * flash, life: .28,
           });
@@ -510,6 +519,7 @@ export class Effects {
         const f = this.frameOf(e.projId, projectiles);
         if (!f) return;
         const w = toWorld(e.d, e.x, f.ox, f.oy, f.bearing);
+        this.lastBearing = f.bearing;
         const union = projectiles.find((x) => x.id === e.projId)?.union;
         // 습격의 연쇄 화염은 RaidCombat이 폭발·소리를 모아 그린다. 소품 파괴 판정은 유지한다.
         if (raid && f.cls === 'mage') {
@@ -526,7 +536,7 @@ export class Effects {
           return;
         }
         if (f.cls === 'mage') this.contact('mage', w.wx, w.wy, Math.max(1.35, projectileHeight(f, e.d)),
-          Math.min(8, 2.3 + e.radius * .84));
+          Math.min(8, 2.3 + e.radius * .84), false, false, f.bearing);
         if (union && !this.staged) this.unionBlast(w.wx, w.wy, e.radius, unionColors(union.members));
         if (!this.staged) this.boom(w.wx, w.wy, e.radius, true, union ? 1 : this.zeal(f.cls));
         if (!this.staged && this.popBudget > 0 && this.dfx.ring > 0) {
@@ -876,6 +886,7 @@ export class Effects {
   }
 
   breakBlast(p: Projectile, blast: Extract<SimEvent, { type: 'explode' }>, onBreak = this.onPropBreak): void {
+    this.lastBearing = p.bearing;
     const w = toWorld(blast.d, blast.x, p.ox, p.oy, p.bearing);
     const h = blast.pulse ? 0 : Math.max(0, projectileHeight(p, blast.d) - blast.radius);
     this.world?.breakProps(w.wx, w.wy, w.wx, w.wy, blast.radius, onBreak, h, h);
@@ -888,6 +899,7 @@ export class Effects {
     const hw = stats && p.cls !== 'union' ? stats[p.cls].halfWidth
       : isWave(p.cls) ? this.waveHalfWidth(p.cls) : p.cls === 'archer' ? this.archerHalfWidth
       : p.union ? p.union.halfWidth * (1 + (p.grown ?? 0)) : this.mageHalfWidth;
+    this.lastBearing = p.bearing;
     this.world.breakProps(a.wx, a.wy, w.wx, w.wy, hw * (p.union ? 1 : (p.giant ?? 1) * (p.swing ?? 1)), onBreak, projectileHeight(p, lastD), projectileHeight(p, p.d));
   }
 
@@ -1410,7 +1422,7 @@ export class Effects {
       for (const b of this.booms) if (b.life > BOOM_SECONDS * .5 && this.finish.covers(b.wx, b.wy)) b.force = 0;
       if (h < size * 1.6) {
         const zeal = this.zeal(cls);
-        this.wake.impact(cls, wx, wy, h, 1.2 * k * (.4 + .6 * zeal));
+        this.wake.impact(cls, wx, wy, h, 1.2 * k * (.4 + .6 * zeal), bearing);
         simToWorld(wx, wy, this.sv, .3);
         for (let i = 0; i < 4 + 10 * zeal; i++) {
           const a = Math.random() * Math.PI * 2, v = (1 + Math.random() * 3) * Math.sqrt(k) * 1.6;
@@ -1518,7 +1530,7 @@ export class Effects {
   private readonly scatterProp = (p: BrokenProp, bearing: number, limit: number): number => {
     const look = this.world?.propLook(p.kind);
     if (!look) return 0;
-    const h = look.height * p.scale;
+    const h = p.height || look.height * p.scale;
     const k = this.destructionScale();
     const house = isHouse(p), tree = isTree(p) || p.kind === 'bush';
     const count = Math.round((3 + h * 1.2) * (1 + 0.15 * this.tier));
@@ -1542,11 +1554,12 @@ export class Effects {
           // 양쪽 지붕은 기울기를 유지한 채 위로 들리고 갈라진다.
           tilt = -side * 0.54;
           color = p.kind === 'cottage2' ? (i % 3 ? 0x3482cc : 0x214b91) : (i % 3 ? 0xeb5031 : 0xb72829);
-          a = (side > 0 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.8;
+          a = bearing + (side > 0 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.8;
           spread = 0.69 * p.reach;
           y = h * (0.66 + Math.random() * 0.17);
           size = big * (i < 2 ? 1.43 : 0.73);
-          lift = 5.2 + Math.random() * 1.8;
+          lift = 3.6 + Math.random() * 1.65;
+          life = 2.15;
         } else {
           const wood = shape === 'beam';
           color = wood ? 0xb67142 : i % 3 ? 0xffdfae : 0x9c9694;
@@ -1554,6 +1567,7 @@ export class Effects {
           size = big * (0.72 + Math.random() * 0.42);
           y = h * (0.14 + Math.random() * 0.34);
           lift *= 0.66;
+          life = 1.75;
         }
       } else if (tree) {
         if (p.kind !== 'bush' && i < (n < 6 ? 1 : 2)) {
@@ -1564,6 +1578,7 @@ export class Effects {
           size = h * 0.29;
           color = 0xffffff;
           lift = 1.2 + 1.3 * i;
+          life = 1.95;
         } else if (p.kind === 'deadTree') {
           shape = 'beam'; color = 0x865333; size = big * 0.46;
         } else {
@@ -1575,9 +1590,16 @@ export class Effects {
           y = h * (0.5 + Math.random() * 0.36);
           lift = 1 + Math.random() * 2.4;
           life = snow ? 1.2 : 1.8 + Math.random() * 0.55;
+          if (i < 5 && n >= 6 && p.kind !== 'bush') {
+            shape = 'bough';
+            spread = .35*p.reach;
+            size = big*(i===2 ? 1.43 : 1.07);
+            lift += 1.2;
+            life = 2.18;
+          }
         }
       }
-      const speed = (shape === 'log' ? 1.6 : shape === 'leaf' ? 7 : 2 + Math.random() * 3) * (0.75 + k * 0.25);
+      const speed = (shape === 'log' ? 1.6 : shape === 'leaf' ? 7 : shape === 'bough' ? 3.6 : 2 + Math.random() * 3) * (0.75 + k * 0.25);
       this.color.setHex(color).multiply(this.tint).multiplyScalar(0.85 + Math.random() * 0.3);
       simToWorld(p.wx + Math.cos(a) * spread, p.wy - Math.sin(a) * spread, this.sv, y);
       this.debris.emit({
@@ -1597,8 +1619,15 @@ export class Effects {
     }
     if (this.popBudget > 0) {
       this.popBudget--;
-      this.ring(p.wx, p.wy, 0.1, p.reach, p.reach + 2 + h * 0.8, 0.4,
-        house ? 0xffb879 : tree ? 0xa5cf55 : 0xb6c9e6);
+      // 땅에 뜨는 색 고리 대신, 깨지는 재질의 가루가 진행 방향을 따라 갈라진다.
+      const dye = house ? 0xffbc7d : tree ? 0xd3ef75 : 0xc4d6ec;
+      for (const side of [-1,1]) {
+        const a = bearing + side*1.1;
+        this.spawn(p.wx,p.wy,h*.31,dye,{
+          vx: Math.sin(a)*6, vy: 2.1, vz: -Math.cos(a)*6, grav: 5,
+          s0: big*.55, s1: .04, life: .28, additive: false, shape: 'flare',
+        });
+      }
     }
     return n;
   };

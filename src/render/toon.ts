@@ -1,4 +1,4 @@
-import { ILLUSTRATED } from './art-direction';
+import { DETAILED, ILLUSTRATED } from './art-direction';
 // 툰 재질과 뒤집힌 외곽선(inverted hull)
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -8,7 +8,8 @@ let gradient: THREE.DataTexture | null = null;
 /** 3단 명암 그라디언트(그림자 / 중간 / 밝음). */
 function toonGradient(): THREE.DataTexture {
   if (gradient) return gradient;
-  const data = new Uint8Array([110, 110, 110, 255, 185, 185, 185, 255, 255, 255, 255, 255]);
+  const [dark, mid] = DETAILED ? [86, 164] : [110, 185];
+  const data = new Uint8Array([dark, dark, dark, 255, mid, mid, mid, 255, 255, 255, 255, 255]);
   gradient = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
   gradient.minFilter = THREE.NearestFilter;
   gradient.magFilter = THREE.NearestFilter;
@@ -97,7 +98,10 @@ export function outlineGeometry(source: THREE.BufferGeometry): THREE.BufferGeome
     const a = source.getAttribute(name);
     if (a) bare.setAttribute(name, a);
   }
-  if (source.index) bare.setIndex(source.index);
+  if (source.index) {
+    const end = source.userData.silhouetteCount;
+    bare.setIndex(end ? new THREE.BufferAttribute(source.index.array.slice(0,end),1) : source.index);
+  }
   geo = mergeVertices(bare, 1e-3);
   geo.computeVertexNormals();
   outlineGeometries.set(source, geo);
@@ -136,6 +140,7 @@ export function addOutline(mesh: THREE.Mesh, thickness = 0.06, silhouette?: keyo
   } else {
     outline = new THREE.Mesh(geo, mat);
   }
+  if (DETAILED && silhouette === 'house') mesh.receiveShadow = true;
   mesh.castShadow = true;        // 외곽선이 있는 것(나무·집·배우)은 그림자도 진다
   outline.name = 'outline';
   // 다른 부품도 먼저 스텐실에 칠해져야 한다.

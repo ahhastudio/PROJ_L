@@ -3,7 +3,6 @@
 import { computeStats } from '../sim/stats';
 import { CLASS_ORDER, type ClassId, type GameData, type PartyStats, type Progress } from '../sim/types';
 import { grenadePower } from '../sim/raid';
-import { raidBlessing } from '../sim/blessing';
 import { formatNumber } from './format';
 
 export type SheetUnit = 'power' | 'm' | 'pct' | 'x' | 's' | 'rate';
@@ -42,7 +41,7 @@ export const STAT_HINTS: Record<string, string> = {
   'Raid slow zone': "In raids, the size of the priest's slowing zone.",
   'Raid slow': "In raids, enemy speed inside the slowing zone. Lower is slower.",
   'Raid judgment': "In raids, extra damage enemies take inside the slowing zone.",
-  'Raid grenade': "In raids, damage of each holy grenade the priest throws.",
+  'Holy grenade': "Base damage per grenade. Blessing a stronger ally can raise this damage.",
   'Charge time': "How long it takes to fully charge an attack. Lower is better.",
   'Flight speed': "How fast charged attacks fly.",
   'Gold': "How much gold you earn from everything you defeat.",
@@ -97,7 +96,7 @@ function heroRows(cls: ClassId, s: PartyStats, data: GameData): BaseRow[] {
         { label: 'Raid slow zone', unit: 'x', now: s.priest.raidSlowRadius ?? 1, def: 1 },
         { label: 'Raid slow', unit: 'x', now: s.priest.raidSlowFactor ?? 1, def: 1 },
         { label: 'Raid judgment', unit: 'pct', now: s.priest.raidJudgment ?? 0, def: 0 },
-        ...(data.balance.raid.grenade ? [{ label: 'Raid grenade', unit: 'power' as const, now: grenadePower(raidBlessing(s), data) }] : []),
+        ...(data.balance.raid.grenade ? [{ label: 'Holy grenade', unit: 'power' as const, now: grenadePower(s, data) }] : []),
       ];
     }
   }

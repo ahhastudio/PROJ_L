@@ -2,9 +2,10 @@
 // 모든 배우는 +z를 바라보게 만든다(몬스터는 그대로 집 쪽을, 용사는 부르는 쪽이 돌려서 길 쪽을 본다).
 // 캐릭터 기준 오른쪽은 -x, 왼쪽은 +x. 움직임은 primitive-actors.ts가 맡는다.
 import * as THREE from 'three';
+import { DETAILED } from './art-direction';
 import { addOutline, toonMaterial } from './toon';
 import { FACE_SOCKET, WEAPON_TIP } from './assets';
-import { PART, buildGreatBow, buildGreatSceptre, buildGreatStaff, buildGreatSword } from './hero-weapons';
+import { PART, WEAPON_CORE, buildGreatBow, buildGreatSceptre, buildGreatStaff, buildGreatSword } from './hero-weapons';
 // ── 재질·형상 공유 ────────────────────────────────────────────────
 
 const mats = new Map<number, THREE.Material>();
@@ -69,6 +70,7 @@ export interface Rig {
   pose: THREE.Group;         // 쓰러짐·가라앉음
   hips: THREE.Group;         // 상체 흔들림·기울기
   head: THREE.Group | null;
+  eyes?: ((variant: number) => void)[];
   armL: THREE.Group | null;
   armR: THREE.Group | null;
   handL: THREE.Group | null;
@@ -378,8 +380,18 @@ function buildDemon(): Rig {
   add(rig.pose, cone(0.05, 0.9, 5), 0x8a1a1a, { y: 0.7, z: -0.45, rx: -2.2 }, 0.02);     // 꼬리
   const fork = group(rig.handR!, 0, 0, 0.03);
   fork.rotation.x = Math.PI / 2 - 0.2;
-  add(fork, cyl(0.03, 0.03, 1.5, 5), 0x2a1a1a, { y: -0.4 }, 0.02);
-  for (const dx of [-0.1, 0, 0.1]) add(fork, cone(0.035, 0.22, 4), 0xd8d8e0, { x: dx, y: -1.25, rx: Math.PI }, 0.015);
+  // 손을 중심으로 +y가 창끝을 향한다. 짧게 쥔 삼지창의 세 날은 가로쇠에 붙인다.
+  const core = group(fork);
+  core.name = WEAPON_CORE;
+  core.rotation.z = Math.PI;
+  add(core, cyl(.035, .031, 1.43, 7), 0x402337, {y: -.091}, .012);
+  add(core, cyl(.067, .047, .11, 7), 0xe7a147, {y: .556}, .009);
+  add(core, box(.29, .067, .069), 0x987185, {y: .624}, .012);
+  for (const x of [-.115, 0, .115]) {
+    const height = x ? .212 : .305;
+    add(core, cone(.052, height, 5), 0xffe8ce, {x, y: .654 + height / 2}, .011);
+  }
+  group(core, 0, .959).name = WEAPON_TIP;
   rig.weapon = fork;
   rig.extra = (t) => { wings.forEach((w, i) => { w.rotation.y = (i === 0 ? 1 : -1) * (0.15 + Math.sin(t * 6) * 0.35); }); };
   return rig;
@@ -506,10 +518,19 @@ function buildDemonLord(): Rig {
 }
 
 /** 반쯤 감긴 눈 하나: 흰자, 눈동자, 윗눈꺼풀. */
-function sleepyEye(head: THREE.Object3D, x: number, y: number, z: number, r: number, lid: number, white = 0xfffdf6): void {
-  add(head, ball(r, 10), white, { x, y, z, sz: 0.6 }, 0.012);
-  add(head, ball(r * 0.42, 6), 0x2b1c20, { x: x * 0.97, y: y - r * 0.25, z: z + r * 0.5, sz: 0.5 }, 0);
-  add(head, shared(`lid${r}`, () => new THREE.SphereGeometry(r * 1.1, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2)), lid, { x, y: y - r * 0.02, z, sz: 0.7, rx: 0.15 }, 0);
+// 늑대와 거미는 얼굴 시트 대신 실제 눈꺼풀과 동공을 움직인다.
+function sleepyEye(rig: Rig, head: THREE.Object3D, x: number, y: number, z: number, r: number, lid: number): void {
+  const socket = group(head, x, y, z);
+  add(socket, ball(r, 10), 0xfffdf6, { sz: .6 }, .012);
+  const pupil = add(socket, ball(r*.42, 6), 0x2b1c20, { x: -x*.03, y: -r*.25, z: r*.5, sz: .5 }, 0);
+  const cover = add(socket, shared(`lid${r}`, () => new THREE.SphereGeometry(r*1.1,10,5,0,Math.PI*2,0,Math.PI/2)), lid, { y: -r*.02, sz: .7, rx: .15 }, 0);
+  (rig.eyes ??= []).push(variant => {
+    const open = variant === 1 || (variant === 4 && x > 0);
+    socket.rotation.z = Math.sign(x)*(variant === 3 ? .48 : variant === 4 ? .23 : variant === 5 ? -.27 : 0);
+    socket.scale.y = variant === 2 ? .54 : open ? 1.07 : 1;
+    cover.rotation.x = open ? -.86 : variant === 3 ? -.24 : variant === 5 ? .31 : .15;
+    pupil.position.y = -r*(open ? .04 : variant === 3 ? .14 : .25);
+  });
 }
 
 /** 늑대: 자다 깬 털뭉치. 접힌 귀, 늘어진 혀. */
@@ -528,7 +549,7 @@ function buildWolf(): Rig {
   add(head, box(0.1, 0.04, 0.16), 0xf08090, { x: 0.07, y: -0.23, z: 0.4, rx: 0.5 }, 0.012);   // 혀
   for (const s of [1, -1]) {
     add(head, cone(0.12, 0.3, 6), dark, { x: s * 0.25, y: 0.36, rz: s * -0.45, sz: 0.6 }, 0.02);
-    sleepyEye(head, s * 0.16, 0.08, 0.315, 0.1, dark);
+    sleepyEye(rig, head, s * 0.16, 0.08, 0.315, 0.1, dark);
   }
   rig.head = head;
   // 어긋난 귀와 볼 털, 산책하다 잠든 빨간 목도리.
@@ -548,6 +569,10 @@ function buildWolf(): Rig {
     add(leg, cyl(0.09, 0.075, 0.36, 8), fur, { y: -0.2 }, 0.02);
     add(leg, ball(0.1, 8), light, { y: -0.34, z: 0.04, sy: 0.6, sz: 1.2 }, 0.015);
     rig.legs.push({ g: leg, phase, axis: 'x' });
+  }
+  if (DETAILED) for (const color of [fur, light, dark]) {
+    const coat = mat(color) as THREE.MeshToonMaterial;
+    coat.defines!.INK_FUR = 1;
   }
   rig.height = 1.1;
   rig.extra = (t) => { tail.rotation.y = Math.sin(t * 7) * 0.4; };
@@ -571,8 +596,8 @@ function buildSpider(): Rig {
   const head = group(rig.hips, 0, 0.09, 0.2);
   add(head, ball(0.34, 12), shell, { sx: 1.1 }, 0.025);
   for (const s of [1, -1]) {
-    sleepyEye(head, s * 0.15, 0.08, 0.315, 0.125, dark);
-    sleepyEye(head, s * 0.292, 0.213, 0.18, 0.073, dark);
+    sleepyEye(rig, head, s * 0.15, 0.08, 0.315, 0.125, dark);
+    sleepyEye(rig, head, s * 0.292, 0.213, 0.18, 0.073, dark);
     add(head, cone(0.04, 0.13, 6), 0xfff6e0, { x: s * 0.08, y: -0.17, z: 0.28, rx: Math.PI }, 0.012);
   }
   rig.head = head;

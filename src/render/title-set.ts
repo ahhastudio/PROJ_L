@@ -1,7 +1,7 @@
 // 풀백 중 렌즈 앞을 지나는 깃발과 불씨, 마지막 마당의 낮잠 자리. 타이틀을 떠날 때 모두 걷어낸다.
 import * as THREE from 'three';
 import { brushRandom } from './art-direction';
-import { box, cone, cyl, limb, merge, part } from './models';
+import { box, cone, cyl, limb, merge, part, pillow } from './models';
 import { addOutline, toonMaterial } from './toon';
 import { pennant } from './heraldry';
 import { ARRIVE, LOUNGE, type TitleTrip } from './title-trip';
@@ -68,14 +68,6 @@ class Motes {
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.instanceColor!.needsUpdate = true;
   }
-}
-
-// 네 모서리를 둥글게 부풀린 베개와 등받이.
-function pillow(color: number, x: number, y: number, z: number, sx: number, sy: number, sz: number, rx = 0, rz = 0) {
-  const g = new THREE.SphereGeometry(1, 24, 16), p = g.getAttribute('position');
-  const soft = (v: number) => Math.sign(v) * Math.abs(v) ** .69;
-  for (let i = 0; i < p.count; i++) p.setXYZ(i, soft(p.getX(i)), soft(p.getY(i)), soft(p.getZ(i)));
-  return part(g, color, { x, y, z, sx, sy, sz, rx, rz });
 }
 
 function armchair(green: boolean): THREE.Mesh {

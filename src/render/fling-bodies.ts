@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { FLING_KINDS, flingSize, passShare, passTurn, stepFling, type Fling, type FlingKind } from '../fling';
 import { flungModel } from './flung-pose';
+import { STANDARD_BUILD, type MonsterBuild } from './monster-build';
 import { simToWorld, type Stage } from './scene';
 import { BLAZE, ICE, VOLT, flatMaterial, strips } from './shot-bodies';
 import type { FxColors } from './toon-fx';
@@ -143,7 +144,7 @@ function dress(mat: THREE.MeshToonMaterial, tall: number): THREE.MeshToonMateria
 /** raw: 아직 한 번도 그리지 않았다(셰이더를 미리 만들게 점 하나로 그린다) */
 interface Layer { raw: boolean; mesh: THREE.InstancedMesh; look: THREE.InstancedBufferAttribute; move: THREE.InstancedBufferAttribute }
 /** from: 카메라로 날아오는 몸이 맞은 자리(카메라에서 본 세계 방향 거리) */
-interface Body { f: Fling; marks: number[]; markT: number; from?: THREE.Vector3 }
+interface Body { f: Fling; build: MonsterBuild; marks: number[]; markT: number; from?: THREE.Vector3 }
 
 /** 날아가는 몸이 남기는 짧은 획: 얼음은 가는 흰 선, 감전은 꺾인 번개, 그을음은 연기와 불씨. */
 function makeStreaks(): { mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>; marks: THREE.InstancedInterleavedBuffer; style: THREE.InstancedBufferAttribute } {
@@ -242,7 +243,7 @@ export class FlingBodies {
   get flying(): readonly Fling[] { return this.bodies.map(b => b.f); }
 
   /** 몸을 날린다. 짧은 사이 너무 많이 몰리면 받지 않는다(false): 큰 몸은 언제나 받는다. */
-  add(flings: readonly Fling[]): boolean {
+  add(flings: readonly Fling[], build = STANDARD_BUILD): boolean {
     const heavy = flings[0].heavy;
     if (!heavy && this.room < 1) return false;
     // 큰 몸은 자리를 더 차지한다: 큰 몬스터만 사는 구역에서도 기술이 몸에 묻히지 않는다
@@ -253,7 +254,7 @@ export class FlingBodies {
         const i = this.bodies.findIndex(b => !b.f.heavy);
         this.bodies.splice(Math.max(0, i), 1);
       }
-      this.bodies.push({ f, marks: [], markT: 0 });
+      this.bodies.push({ f, build, marks: [], markT: 0 });
     }
     return true;
   }
@@ -359,7 +360,9 @@ export class FlingBodies {
       const press = frozen ? .34 : .34 * Math.max(0, 1 - (f.t - f.freeze) / .07) - .2 * Math.exp(-(f.t - f.freeze) * 7);
       this.turn.setFromAxisAngle(this.axis.set(f.ax, f.ay, f.az), f.pass ? passTurn(f) : f.angle).multiply(this.face.setFromAxisAngle(FlingBodies.UP, -f.yaw));
       const y = 1 - press - .42 * f.squash, w = 1 / Math.sqrt(Math.max(.3, y));
-      this.scl.set(size * w, size * y, size * w);
+      this.scl.set(size * w, size * y, size * w).multiply(b.build);
+      // 발밑에서 출발하는 높이는 그대로 두고 개체마다 다른 무게중심만 보정한다.
+      this.pos.y += (b.build.y - 1) * f.height * size * .5;
       if (frozen) { const a = f.seed * 60 + f.t * 190, r = .07 * f.height * f.big; this.pos.x += Math.sin(a) * r; this.pos.y += Math.sin(a * 1.7) * r * .6; this.pos.z += Math.cos(a) * r; }
       // 몸 가운데를 축으로 돈다(모델의 원점은 발밑)
       const mid = this.axis.set(0, -f.height * .5 * this.scl.y, 0).applyQuaternion(this.turn);
@@ -374,7 +377,7 @@ export class FlingBodies {
       l.mesh.count = i + 1;
       if (f.half <= 0 && f.h < 14 && !f.pass) {
         const r = f.height * .42 * size * (1 - Math.min(.7, f.h / 16));
-        sh.setMatrixAt(sh.count++, this.m4.makeScale(r, 1, r).setPosition(f.x, .06, -f.y));
+        sh.setMatrixAt(sh.count++, this.m4.makeScale(r * b.build.x, 1, r * b.build.z).setPosition(f.x, .06, -f.y));
       }
       // 노드가 없을 때는 가는 속도선 한 가닥뿐이다
       const trails = f.pass || (!f.riding && (f.kind === 'char' || f.kind === 'shock'));

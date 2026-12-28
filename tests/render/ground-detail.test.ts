@@ -35,3 +35,30 @@ describe('땅 무늬', () => {
     expect(readFileSync(join(ASSETS, 'LICENSE.md'), 'utf8')).toContain('`ground.jpg`');
   });
 });
+
+it('내려다볼 때는 초점 주변 고리만 그리고 수평선을 보면 전체를 복구한다', async () => {
+  const { buildGround } = await import('../../src/render/ground');
+  const origin = new THREE.Group(), camera = new THREE.PerspectiveCamera(55, 16 / 9, .1, 40000);
+  buildGround({ origin } as import('../../src/render/scene').Stage, GAME_DATA);
+  const mesh = origin.children[0] as THREE.Mesh, geo = mesh.geometry;
+  const draw = () => {
+    camera.updateMatrixWorld();
+    origin.updateMatrixWorld();
+    mesh.onBeforeRender(null!, null!, camera, geo, null!, null!);
+    return geo.drawRange;
+  };
+  camera.position.set(0, 120, 0);
+  camera.rotation.x = -Math.PI / 2;
+  expect(draw().start).toBe(0);
+  expect(draw().count).toBeLessThan(geo.index!.count / 2);
+  origin.position.z = 4500;
+  const { start, count } = draw();
+  expect(start).toBeGreaterThan(0);
+  const position = geo.attributes.position, z = (i: number) => -position.getZ(geo.index!.getX(i));
+  // 네 모서리까지의 반경을 포함해 초점보다 가까운 면과 먼 면이 모두 남는다.
+  const radius = camera.position.y * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * Math.hypot(camera.aspect, 1);
+  expect(z(start)).toBeLessThan(origin.position.z - radius);
+  expect(z(start + count - 1)).toBeGreaterThan(origin.position.z + radius);
+  camera.rotation.x = 0;
+  expect(draw()).toEqual({ start: 0, count: geo.index!.count });
+});

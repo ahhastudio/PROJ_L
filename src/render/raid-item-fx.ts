@@ -7,7 +7,7 @@ const tiles = [
   'ripple', 'cotton', 'feather', 'leaf',
   'jet', 'splash', 'bolt', 'bump', 'shadow',
   'flame', 'spark', 'sigil', 'orb', 'crater', 'smoke', 'blastRing', 'tracer', 'wave',
-  'flash', 'spray', 'stain',
+  'flash', 'spray', 'stain', 'firePuff', 'ashPuff',
 ] as const;
 const COLS = 4, ROWS = Math.ceil(tiles.length / COLS), TILE = 160;
 type Tile = typeof tiles[number];
@@ -46,6 +46,22 @@ function artwork() {
         }
         g.fillStyle = grad;
         g.fillRect(-99,-99,198,198);
+        break;
+      }
+      case 'firePuff':
+      case 'ashPuff': {
+        // 외곽은 짙은 그을음, 안쪽은 뜨거운 두 면으로 나눠 폭발 뒤 연기까지 이어지게 한다.
+        const hot = tile === 'firePuff';
+        draw(new Path2D('M-77 13 Q-105 -30 -55 -51 Q-44 -86 -15 -71 Q22 -106 52 -59 Q90 -56 81 -13 Q105 15 68 44 Q55 88 15 68 Q-23 99 -51 59 Q-94 59 -77 13Z'),
+          hot ? '#ed3c16' : '#514054', hot ? '#7e202b' : '#35273b', 7);
+        g.fillStyle = hot ? '#ff9416' : '#9c6c60';
+        g.fill(new Path2D('M-70 6 Q-87 -30 -47 -42 Q-41 -77 -9 -60 Q27 -92 42 -48 Q80 -46 66 -10 Q87 26 47 40 Q53 20 28 19 Q-1 55 -32 20 Q-51 49 -70 6Z'));
+        g.fillStyle = hot ? '#ffe354' : '#e6b681';
+        g.fill(new Path2D('M-57 4 Q-67 -35 -27 -32 Q-3 -62 14 -33 Q59 -50 55 -3 Q35 -17 17 -1 Q-4 24 -24 -4 Q-46 -15 -57 4Z'));
+        if (hot) {
+          g.fillStyle = '#fffbd2';
+          g.fill(new Path2D('M-47 -1 Q-12 -25 6 -6 Q45 -24 59 15 Q43 4 39 28 Q13 65 -15 34 Q-46 47 -47 -1Z'));
+        }
         break;
       }
       case 'flame': {
@@ -247,13 +263,21 @@ export class RaidItemFx {
 
   get remaining() { return CAPACITY - this.count; }
 
-  put(tile: Tile, x: number, y: number, height: number, w: number, h: number, facing: number, alpha = 1) {
+  private readonly corner = new THREE.Vector3();
+
+  // 비행 꼬리는 앞뒤 높이차를 주고, 작은 불꽃과 물방울은 카메라를 향한다.
+  put(tile: Tile, x: number, y: number, height: number, w: number, h: number, facing: number, alpha = 1, rise = 0, eye?: THREE.Quaternion, towardEye = 0) {
     if(alpha <= .01 || this.count >= CAPACITY)return;
     const id=tiles.indexOf(tile), c=Math.cos(facing), s=Math.sin(facing);
     for(let i=0;i<4;i++){
       const j=this.count*4+i, u=i===1||i===2 ? 1 : 0, v=i>=2 ? 1 : 0;
       const dx=(u-.5)*w, dy=(v-.5)*h;
-      this.positions.setXYZ(j,x+dx*c+dy*s,height,-y+dx*s-dy*c);
+      if (eye) {
+        const p = this.corner.set(dx*c+dy*s,dy*c-dx*s,towardEye).applyQuaternion(eye);
+        this.positions.setXYZ(j,x+p.x,height+p.y,-y+p.z);
+      } else {
+        this.positions.setXYZ(j,x+dx*c+dy*s,height+(v-.5)*rise,-y+dx*s-dy*c);
+      }
       this.uv.setXY(j,(id%COLS+u)/COLS,(ROWS-1-Math.floor(id/COLS)+v)/ROWS);
       this.tint.setXYZW(j,1,1,1,alpha);
     }

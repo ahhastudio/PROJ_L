@@ -3,9 +3,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createActor, type Actor } from './assets';
+import { DETAILED } from './art-direction';
+import { Assault } from '../motion/assault';
+import { siegeStrike } from '../motion/siege-strikes';
+import { SWING_HIT } from '../sim/yard-visitors';
 import { FACES, type Face } from './face';
-import { applyLite } from './lite-model';
-import type { Stage } from './scene';
+import { applyLite, simplify, triangles } from './lite-model';
 
 export interface MonsterModel { geometry: THREE.BufferGeometry; materials: THREE.MeshToonMaterial[]; }
 const models = new Map<string, MonsterModel>();
@@ -107,13 +110,32 @@ export function monsterModel(type: string, marching = false): MonsterModel {
   return model;
 }
 
-/** 가까운 대열도 같은 고블린 얼굴과 팔 자세를 쓴다. 모두에게 관절 애니메이션을 돌리지는 않는다. */
+/** 보행과 공격 자세를 한 번만 굽고 같은 형상의 정점과 법선만 섞는다. 무리의 그리기 횟수는 그대로다. */
 function marchPose(type: string): MonsterModel {
-  const actor = createActor(type);
-  actor.setVisitorPose?.('wait', .3, true);
+  const actor = createActor(type), a = new Assault(.5);
+  actor.setVisitorPose?.('wait', 0, true, a);
   actor.play('idle');
   actor.update(0);
-  return posedMonster(actor, 'fierce');
+  const model = posedMonster(actor, 'fierce');
+  const move = siegeStrike(type);
+  if (!actor.setVisitorPose || !move) return model;
+  const keys = [.39, move.drive, SWING_HIT, move.recover];
+  const morph = model.geometry.morphAttributes;
+  morph.position = [];
+  morph.normal = [];
+  for (let i = 0; i < 4 + keys.length; i++) {
+    a.walking = i < 4;
+    a.cycle = (i % 4) / 4;
+    a.stride = 1.42;
+    a.lean = .095;
+    if (!a.walking) a.swingAt(type, keys[i - 4]);
+    actor.play(a.walking ? 'walk' : 'idle');
+    actor.update(i === 0 || i === 4 ? .26 : 0);
+    const sample = posedMonster(actor, 'fierce');
+    morph.position.push(sample.geometry.attributes.position);
+    morph.normal.push(sample.geometry.attributes.normal);
+  }
+  return model;
 }
 
 /** 멀리 있는 무리용으로 더 줄인 모델. 이미 가벼워 더 줄일 것이 없으면 null. */
@@ -121,9 +143,24 @@ export function farMonsterModel(type: string): MonsterModel | null {
   let model = farModels.get(type);
   if (model === undefined) {
     const actor = createActor(type);
-    farModels.set(type, model = applyLite(actor.object, 'far') ? bake(actor) : null);
+    model = applyLite(actor.object, 'far') ? bake(actor) : null;
+    if (DETAILED && model) for (const m of model.materials) m.defines!.INK_COLUMN = 1;
+    farModels.set(type, model);
   }
   return model;
+}
+
+// 화면 높이의 약 2% 이하인 대열. 조립이 끝난 자세에서 한 번 더 줄여
+// 팔다리마다 최소 삼각형 예산을 따로 쓰지 않는다. 재질 구간과 색은 그대로 둔다.
+const distant = new WeakMap<MonsterModel, MonsterModel>();
+export function distantMonsterModel(model: MonsterModel): MonsterModel {
+  const cached = distant.get(model);
+  if (cached) return cached;
+  const geometry = model.geometry, n = triangles(geometry);
+  const reduced = n > 300 ? simplify(geometry, Math.max(200, n * .24), .24) : geometry;
+  const result = triangles(reduced) < n * .9 ? { geometry: reduced, materials: model.materials } : model;
+  distant.set(model, result);
+  return result;
 }
 
 /** 대기 자세로 굳혀 한 형상으로 합친다. */
@@ -135,9 +172,9 @@ function bake(actor: Actor): MonsterModel {
 
 /** 현재 관절 자세를 유지해 들판 무리와 타이틀 걸음 시트에 공통으로 쓴다. */
 export function posedMonster(actor: Actor, face: Face = 'sleepy'): MonsterModel {
-  actor.object.updateMatrixWorld(true);
   const parts: THREE.BufferGeometry[] = [];
   const materials: THREE.MeshToonMaterial[] = [];
+  actor.object.updateMatrixWorld(true);
   actor.object.traverseVisible(o => {
     if (!(o instanceof THREE.Mesh)) return;
     const mat = o.material as THREE.MeshToonMaterial;
@@ -147,34 +184,4 @@ export function posedMonster(actor: Actor, face: Face = 'sleepy'): MonsterModel 
     parts.push(posedPart(o));
   });
   return mergeMonsterParts(parts, materials, face);
-}
-
-/** 카메라 회전과 떠다니는 원점을 반영해 화면 밖 개체를 인스턴스 목록에서 뺀다. */
-export class CrowdFrustum {
-  private readonly frustum = new THREE.Frustum();
-  private readonly sphere = new THREE.Sphere();
-  private readonly view = new THREE.Matrix4();
-  private readonly next = new THREE.Matrix4();
-  private readonly offset = new THREE.Matrix4();
-  private enabled = false;
-
-  update(stage: Stage, fx: number, fy: number): boolean {
-    const camera = stage.camera;
-    if (!camera) return false;
-    camera.updateMatrixWorld();
-    this.next.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
-      .multiply(this.offset.makeTranslation(-fx, 0, fy));
-    if (this.enabled && this.view.equals(this.next)) return false;
-    this.enabled = true;
-    this.view.copy(this.next);
-    this.frustum.setFromProjectionMatrix(this.view);
-    return true;
-  }
-
-  visible(x: number, y: number, height: number, radius: number, padded = true): boolean {
-    if (!this.enabled) return true;
-    this.sphere.center.set(x, height * .5, -y);
-    this.sphere.radius = padded ? Math.max(height, radius * 2) + .5 : Math.max(height * .5, radius);
-    return this.frustum.intersectsSphere(this.sphere);
-  }
 }

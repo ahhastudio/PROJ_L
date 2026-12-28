@@ -73,12 +73,19 @@ const PAINT = /* glsl */ `
   float key = dot(reflectedLight.directDiffuse,vec3(1.)) / max(dot(full,vec3(1.)),.00001);
   float shade = 1. - smoothstep(.46,.91,key);
   float occlusion = 1. - smoothstep(.05,.59,key);
-  #ifdef INK_CROWD
+  #ifdef INK_COLUMN
+    // 행군 방향에 상관없이 들판과 같은 햇빛으로 두 색면을 나눈다.
+    // 작은 투구와 흰 옷도 볕에 하얀 점으로 튀지 않도록 밝은 끝만 눌러 준다.
+    float light = smoothstep(.46,.82,dot(normal,sunDir)) * (1.-shade);
+    outgoingLight *= mix(vec3(1.02,.97,.91),vec3(.56,.58,.84),shade);
+    outgoingLight += vec3(.012,.009,.035)*shade + vec3(.036,.024,.008)*light;
+    outgoingLight /= 1. + .58 * max(0.,max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b))-.48);
+  #elif defined(INK_CROWD)
     // 습격의 인스턴스는 몇 픽셀에 불과하다. 큰 색면과 명암 경계만 남긴다.
     outgoingLight *= mix(vec3(1.04,1.,.96),vec3(.60,.61,.86),shade);
     outgoingLight += vec3(.006,.005,.017)*shade;
   #elif defined(INK_GROUND)
-    outgoingLight *= mix(vec3(1.),vec3(.66,.76,1.18),occlusion);
+    outgoingLight *= mix(vec3(1.),${DETAILED ? 'vec3(.52,.69,1.18)' : 'vec3(.66,.76,1.18)'},occlusion);
     outgoingLight += diffuseColor.rgb * vec3(.0,.024,.085) * occlusion;
   #else
     float dist = length(vViewPosition);
@@ -105,9 +112,37 @@ const PAINT = /* glsl */ `
     outgoingLight *= 1. + detail * .055 * (stroke-.5);
     outgoingLight += (diffuseColor.rgb * vec3(.13,.105,.039) + vec3(.045,.031,.015)) * light;
     #ifndef USE_MAP
-      outgoingLight += vec3(.39,.26,.105) * rim;
+      ${DETAILED ? `
+      // 역광 아래의 가는 금빛과 넓은 하늘 반사광을 분리한다.
+      float edgeLight = (1.-smoothstep(.12,.32,ndv))*smoothstep(-.22,.42,nl);
+      #ifdef INK_HERO
+        // 조준 시 해를 등진 옷과 머리카락에만 부드러운 보조광을 얹는다.
+        float fill = shade*(.4+.6*ndv);
+        outgoingLight += fill*diffuseColor.rgb*vec3(.39,.33,.32);
+        outgoingLight += vec3(.27,.142,.041)*smoothstep(.1,.54,nl)*(1.-smoothstep(.18,.46,ndv));
+      #endif
+      #ifdef INK_PALISADE
+        // 각 판자의 바닥과 바랜 상단. 원주를 따라 나뭇결을 가늘게 긋는다.
+        float arc = atan(vRest.x,-vRest.z)*length(vRest.xz);
+        float grain = inkNoise(vec3(arc*15.,vRest.y*1.2,1.));
+        float boards = .5+.5*sin(arc*25.+.43*grain);
+        float base = smoothstep(.04,.75,vRest.y);
+        outgoingLight += diffuseColor.rgb * vec3(.43,.31,.23)*shade;
+        outgoingLight *= mix(vec3(.51,.49,.67),vec3(1.15,1.08,1.),base);
+        outgoingLight *= 1.+detail*(.22*(grain-.5)-.24*fillShape(boards-.04));
+      #endif
+      #ifdef INK_FOLIAGE
+        float leafy = smoothstep(.026,.126,diffuseColor.g-diffuseColor.r);
+        outgoingLight *= mix(vec3(1.),mix(vec3(.93,1.,.84),vec3(.74,.93,1.16),shade),leafy);
+        outgoingLight += leafy*vec3(.009,.031,.048)*shade;
+        outgoingLight += edgeLight*vec3(.25,.23,.055)*detail;
+      #else
+        outgoingLight += vec3(.40,.25,.075)*edgeLight*detail;
+        outgoingLight += vec3(.032,.054,.104)*(1.-smoothstep(.05,.41,ndv))*shade*detail;
+      #endif
+      ` : 'outgoingLight += vec3(.39,.26,.105) * rim;'}
       // 피부와 회벽은 명암 면으로만 읽히게 하고 깊은 옷 주름에만 가는 펜 선을 남긴다.
-      #if !defined(INK_SKIN) && !defined(INK_COTTAGE) && !defined(INK_HOME) && !defined(INK_HAIR)
+      #if !defined(INK_SKIN) && !defined(INK_COTTAGE) && !defined(INK_HOME) && !defined(INK_HAIR) && !defined(INK_CANOPY)
         vec2 pen = mat2(.84,-.54,.54,.84)*q;
         outgoingLight *= 1. - .18 * nib(pen * 8.,.085) * detail * occlusion;
       #endif
@@ -182,7 +217,12 @@ void main() {
     c += (hash(gl_FragCoord.xy)-.5)*.011*y*(1.-y)*4.;
     vec2 v = vUv - vec2(.5,.53);
     c *= 1. - .15 * smoothstep(.085,.55,dot(v,v));
-    gl_FragColor = vec4(mix(c,vec3(.068,.042,.098),edge*.96),1.);
+    ${DETAILED ? `
+    // 밝은 면 안쪽은 바탕색을 머금는 얇은 선, 실루엣은 진한 자주색.
+    float contour = smoothstep(.065,.16,lap);
+    vec3 line = vec3(.066,.043,.105) + c*.16*(1.-contour);
+    gl_FragColor = vec4(mix(c,line,edge*mix(.68,.96,contour)),1.);
+    ` : 'gl_FragColor = vec4(mix(c,vec3(.068,.042,.098),edge*.96),1.);'}
   #else
   c = mix(vec3(y), c, 0.9);
   c = mix(c, c * c * (3.0 - 2.0 * c), 0.4);

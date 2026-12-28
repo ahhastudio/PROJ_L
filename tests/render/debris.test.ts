@@ -21,17 +21,18 @@ describe('Debris (파편 풀)', () => {
 
   it('나무, 집, 돌은 서로 다른 형상을 그리며 한도를 공유한다', () => {
     const parent = new THREE.Group();
-    const d = new Debris(parent, 6);
-    for (const shape of ['chunk', 'leaf', 'beam', 'log', 'brick', 'tile'] as const) d.emit({ ...spawn, shape });
+    const shapes = ['chunk', 'leaf', 'beam', 'log', 'brick', 'tile', 'bough'] as const;
+    const d = new Debris(parent, shapes.length);
+    for (const shape of shapes) d.emit({ ...spawn, shape });
     d.update(0.01);
     const batches = parent.children as THREE.InstancedMesh[];
-    expect(batches.filter(m => m.visible)).toHaveLength(6);
-    expect(new Set(batches.map(m => m.geometry)).size).toBe(6);
+    expect(batches.filter(m => m.visible)).toHaveLength(shapes.length);
+    expect(new Set(batches.map(m => m.geometry)).size).toBe(shapes.length);
     d.emit({ ...spawn, shape: 'leaf' });
     d.update(0.02);
     expect(d.mesh.visible).toBe(false);
     expect(batches.find(m => m.name === 'leaf')?.count).toBe(2);
-    expect(batches.reduce((sum, m) => sum + m.count, 0)).toBe(6);
+    expect(batches.reduce((sum, m) => sum + m.count, 0)).toBe(shapes.length);
     d.clear();
     expect(batches.every(m => !m.visible && m.count === 0)).toBe(true);
   });
@@ -58,4 +59,18 @@ describe('Debris (파편 풀)', () => {
     d.clear();
     expect(d.live).toBe(0);
   });
+});
+
+it('기와와 통나무는 크기에 맞춰 바닥 위에 멈추고 첫 충돌에만 먼지를 낸다', () => {
+  const parent = new THREE.Group(), d = new Debris(parent, 2);
+  const impacts: string[] = [];
+  d.onLand = (_x, _z, _size, shape) => impacts.push(shape);
+  for (const shape of ['log', 'tile'] as const) d.emit({ ...spawn, shape, y: 3, size: 2, life: 4, tilt: .24 });
+  for (let i=0; i<120; i++) d.update(1/60);
+  expect(impacts.sort()).toEqual(['log','tile']);
+  for (const [name, h] of [['log',.34],['tile',.16]] as const) {
+    const mat = new THREE.Matrix4();
+    (parent.getObjectByName(name) as THREE.InstancedMesh).getMatrixAt(0,mat);
+    expect(mat.elements[13]).toBeCloseTo(h,2);
+  }
 });

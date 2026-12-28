@@ -110,6 +110,7 @@ export class Party {
       const actor = createActor(cls);
       actor.object.visible = false;
       stage.origin.add(actor.object);
+      stage.contacts?.add(actor.object, .69, .5);
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({
         map: glowTexture(), color: new THREE.Color(balance.spectacle.colors[cls]), blending: THREE.AdditiveBlending,
         transparent: true, depthWrite: false, fog: false,
@@ -464,15 +465,13 @@ export class Party {
   }
 
   /** 마당에서 정해 준 자리. 있으면 돌아다니지 않고 거기 서서 쏜다 */
-  stations: ReadonlyMap<ClassId, { x: number; y: number }> = new Map();
-  /** 초소의 동료가 그 자리에서 노릴 것 */
-  sentry?: (x: number, y: number) => { wx: number; wy: number } | null;
+  stations: ReadonlyMap<ClassId, { x: number; y: number; facing: number }> = new Map();
   /** 마당의 물건을 비켜 간 자리 */
   slide: (x: number, y: number) => { x: number; y: number } = (x, y) => ({ x, y });
   /** 놀 때 있을 자리: 정해 준 자리가 먼저다 */
   private idleSpot(cls: ClassId): { x: number; y: number; facing: number } {
     const s = this.stations.get(cls);
-    return s ? { x: s.x, y: s.y, facing: Math.atan2(s.x, s.y) } : this.roam.spot(cls);
+    return s ?? this.roam.spot(cls);
   }
 
   /** 다 같이 노리는 것(날아오는 용). 있으면 동료들이 저마다 선 자리에서 그쪽을 보고 쏜다. */
@@ -480,10 +479,10 @@ export class Party {
 
   /** 마당 동료가 준비하는 동안 정한 방향으로 그대로 발사한다. */
   companionBearing(cls: ClassId): number {
+    const post = this.stations.get(cls);
+    if (post) return post.facing;
     const h = this.heroes.find(hero => hero.cls === cls)!;
     if (this.prey) return Math.atan2(this.prey.x - h.walker.x, this.prey.y - h.walker.y);
-    const mark = this.stations.has(cls) ? this.sentry?.(h.walker.x, h.walker.y) : null;
-    if (mark) return Math.atan2(mark.wx - h.walker.x, mark.wy - h.walker.y);
     return h.windup > 0 ? h.shotBearing : Math.atan2(h.walker.x, h.walker.y) + (Math.random() - .5) * .5;
   }
 
@@ -508,6 +507,8 @@ export class Party {
       }
       const charging = this.charging(h);
       const motion = h.motion ?? h.judgment;
+      if (h.visible && !charging && h.swing <= 0 && !h.windup && !this.ki.includes(h.cls) && this.leaping < 0
+          && (h.loop === 'idle' || h.loop === 'walk')) h.actor.setYardMotion?.(h.walker.speed);
       if (this.ki.includes(h.cls)) {
         motion?.reset();
         const tense = this.kiPush < 1 ? .5 : 1;

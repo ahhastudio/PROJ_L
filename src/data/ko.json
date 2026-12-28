@@ -16,5 +16,15 @@
   "Mouse Speed": "마우스 감도",
   "Screen Shake": "화면 흔들림",
   "Fullscreen": "전체 화면",
-  "Back": "뒤로"
+  "Back": "뒤로",
+  "As a companion, blesses the hero and lobs slowing grenades at monsters near home. Can be chosen as the hero to bless allies by aiming at them. Full charge doubles the power, speed and area bonuses.": "동료일 때는 주인공을 축복하고 집 근처의 몬스터에게 감속 유탄을 던집니다. 주인공으로 선택하면 조준한 동료를 축복합니다. 풀차지 시 공격력·속도·공격 범위 증가량이 두 배가 됩니다.",
+  "Holy grenade": "성스러운 유탄",
+  "Base damage per grenade. Blessing a stronger ally can raise this damage.": "유탄 한 발의 기본 피해입니다. 강한 동료에게 축복을 주면 피해가 커질 수 있습니다.",
+  "Hire Priest": "성직자 고용",
+  "Blessing range": "축복받은 영웅의 공격 범위",
+  "How much wider the blessed ally's attacks reach.": "축복받은 영웅의 공격 폭과 마법사의 폭발 반경이 늘어나는 배율입니다.",
+  "Right-drag to turn": "우클릭 드래그로 방향 설정",
+  "Right-click to let go": "우클릭으로 배치 해제",
+  "Drag to move": "드래그로 이동",
+  "Drag turrets and heroes to place them": "포탑과 영웅을 드래그해 배치하세요"
 }

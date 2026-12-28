@@ -58,6 +58,12 @@ export interface Guest extends Visitor, March {
   post: number;
   /** 물을 맞아 느린 정도와 남은 시간(초) */
   slow: number; wet: number;
+  /** 유탄의 이동 감속은 살수기의 감속과 별도로 끝난다. */
+  hush?: { left: number; factor: number };
+}
+
+function walkFactor(g: Guest): number {
+  return g.hush ? Math.min(g.slow, g.hush.factor) : g.slow;
 }
 
 interface Obstacle { wx: number; wy: number; radius: number }
@@ -485,6 +491,18 @@ export class YardVisitors {
     return best;
   }
 
+  /** 고정한 사선에서 폭발이 닿는 가장 가까운 착탄점. */
+  along(x: number, y: number, facing: number, range: number, min: number, radius: number) {
+    const u = Math.sin(facing), v = Math.cos(facing);
+    let best = Infinity;
+    for (const { monster: m } of this.guests) {
+      if (!m.alive) continue;
+      const dx = m.wx - x, dy = m.wy - y, d = dx * u + dy * v;
+      if (d >= min && d <= range && d < best && Math.abs(dx * v - dy * u) <= radius + m.radius) best = d;
+    }
+    return best < Infinity ? { wx: x + u * best, wy: y + v * best } : null;
+  }
+
   /** 물줄기 안의 손님은 느려지고, 벗어나도 linger초 동안 느리다. */
   chill(x: number, y: number, radius: number, slow: number, linger: number): void {
     for (const g of this.guests) if (g.monster.alive && (g.monster.wx - x) ** 2 + (g.monster.wy - y) ** 2 <= radius * radius) { g.slow = slow; g.wet = linger; }
@@ -657,7 +675,7 @@ export class YardVisitors {
     const out = lane - r, left = Math.hypot(post.r - r, side), d = Math.hypot(out, side);
     if (left < .03) { g.angle = post.angle; g.home = g.range = post.r; g.lateral = 0; return false; }
     g.pose = 'walk';
-    g.speed = (left > 12 ? Math.max(g.march, left / 6) : Math.max(g.stride, 8)) * g.slow * gait(g, left, dt, this.time, this.tune.clumsy);
+    g.speed = (left > 12 ? Math.max(g.march, left / 6) : Math.max(g.stride, 8)) * walkFactor(g) * gait(g, left, dt, this.time, this.tune.clumsy);
     g.phase += dt * Math.max(0, Math.min(3.5, g.speed / 2 - 1));
     const k = Math.min(1, g.speed * dt / Math.max(d, 1e-6));
     g.angle = wrap(a + side * k / r);
@@ -692,7 +710,7 @@ export class YardVisitors {
     const { out, side, left } = toSeat(a, r, seat, crowded || seat.row > 0), d = Math.hypot(out, side);
     if (left < .03) { g.angle = seat.angle; g.home = g.range = seat.r; g.lateral = 0; return false; }
     g.pose = 'walk';
-    g.speed = Math.max(g.stride, 5) * (left < 2 ? .6 : 1) * g.slow * gait(g, d, dt, this.time, 0);
+    g.speed = Math.max(g.stride, 5) * (left < 2 ? .6 : 1) * walkFactor(g) * gait(g, d, dt, this.time, 0);
     g.phase += dt * Math.max(0, Math.min(3.5, g.speed / 2 - 1));
     const k = Math.min(1, g.speed * dt / Math.max(d, 1e-6));
     g.angle = a + side * k / r;
@@ -800,6 +818,7 @@ export class YardVisitors {
     g.seat = g.post = -1;
     g.slow = 1;
     g.wet = 0;
+    g.hush = undefined;
     Object.assign(g, freshMarch(this.rng));
     g.alertTime = g.wander = g.speed = g.hop = 0;
     g.yaw = at.angle + Math.PI;
@@ -962,6 +981,7 @@ export class YardVisitors {
       this.shuffle();
     }
     for (const [i, g] of this.guests.entries()) {
+      if (g.hush && (g.hush.left -= dt) <= 0) g.hush = undefined;
       if (!g.monster.alive || g.mount) continue;      // 타고 오는 몸은 태운 몸이 움직인 뒤에 옮긴다
       g.phase += dt;
       g.hop = 0;
@@ -1016,7 +1036,7 @@ export class YardVisitors {
           g.speed = Math.min(g.speed, g.stride * (.38 + .62 * clamp01((d - 12) / 35)));
         }
         if (g.raider && d <= 12) g.speed = Math.max(g.stride, 8);
-        g.speed *= g.slow * gait(g, d, dt, this.time, this.tune.clumsy);
+        g.speed *= walkFactor(g) * gait(g, d, dt, this.time, this.tune.clumsy);
         g.phase += dt * Math.max(0, Math.min(3.5, g.speed / 2 - 1));
         const lane = this.lane(g);
         if (lane !== null) {

@@ -24,6 +24,7 @@ it('쓰러진 고블린은 굳었다가 튀어 날아가 한 번 흩어지고, �
   view.setRun([m]);
   view.update(0, 12, 0.1);
   const body = origin.children.find(o => o instanceof THREE.Group && o.visible)!;
+  const originalScale = body.scale.clone();
   m.alive = false;
   view.onEvent({ type: 'kill', monsterId: 0, gold: 1, by: 'mage' });
   // 배우는 바로 물러나고 인스턴스가 이어받는다
@@ -43,7 +44,7 @@ it('쓰러진 고블린은 굳었다가 튀어 날아가 한 번 흩어지고, �
   view.setRun([{ ...m, alive: true }]);
   view.update(0, 12, 0.25);
   expect(body.visible).toBe(true);
-  expect(body.scale.toArray()).toEqual([1, 1, 1]);
+  expect(body.scale).toEqual(originalScale);
   expect(body.position.toArray()).toEqual([0, 0, -12]);
   expect(body.rotation.x).toBe(0);
 });
@@ -69,6 +70,7 @@ it('맞고 버틴 몸은 번쩍인 뒤 밀려났다가 제자리와 제 색으�
   const body = origin.children.find(o => o instanceof THREE.Group && o.visible)!;
   const skins = () => { const out: THREE.Material[] = []; body.traverse(o => { if (o instanceof THREE.Mesh) out.push(o.material as THREE.Material); }); return out; };
   const before = skins();
+  const originalScale = body.scale.clone();
   view.onEvent({ type: 'hit', monsterId: 0, projId: 1, damage: 1 });
   expect(skins().some(x => x instanceof THREE.MeshBasicMaterial && !before.includes(x))).toBe(true);
   view.update(0, 12, 0.03);
@@ -77,7 +79,7 @@ it('맞고 버틴 몸은 번쩍인 뒤 밀려났다가 제자리와 제 색으�
   expect(body.position.z).toBeLessThan(-12.2);
   for (let i = 0; i < 6; i++) view.update(0, 12, 0.1);
   expect(body.position.z).toBeCloseTo(-12, 5);
-  expect(body.scale.toArray()).toEqual([1, 1, 1]);
+  expect(body.scale).toEqual(originalScale);
 });
 
 it('첫 결계 문지기는 일반 몬스터 상세 표시 한도 밖에서도 맞고 버티다가 쓰러질 때 통째로 날아간다', () => {

@@ -4,7 +4,7 @@ import { createActor } from '../../src/render/assets';
 import { FACES } from '../../src/render/face';
 import { flungModel } from '../../src/render/flung-pose';
 import { countTriangles, liteReady, triangles } from '../../src/render/lite-model';
-import { farMonsterModel, mergeMonsterParts, monsterModel, posedPart } from '../../src/render/monster-model';
+import { distantMonsterModel, farMonsterModel, mergeMonsterParts, monsterModel, posedPart } from '../../src/render/monster-model';
 import { toonMaterial } from '../../src/render/toon';
 
 it.each(['wolf', 'spider'])('%s 무리와 날아가는 몸은 각각 한 번에 그린다', async type => {
@@ -64,4 +64,16 @@ it('질감, 발광, 앞뒷면, 투명도나 텍스처가 다른 부품은 묶지
   const model = mergeMonsterParts(parts, paints, 'sleepy');
   expect(model.geometry.groups).toHaveLength(paints.length);
   expect(model.materials[1].defines!.INK_METAL).toBe(1);
+});
+
+it.each(['wolf', 'spider'])('%s 최원경도 입체와 재질을 유지하며 같은 형상을 재사용한다', async type => {
+  await liteReady;
+  const base = farMonsterModel(type)!, original = triangles(base.geometry);
+  const tiny = distantMonsterModel(base);
+  expect(triangles(tiny.geometry)).toBeLessThan(original * .8);
+  expect(triangles(tiny.geometry)).toBeGreaterThan(100);
+  expect(triangles(base.geometry)).toBe(original);
+  expect(tiny.materials).toBe(base.materials);
+  expect(tiny.geometry.groups.map(g => g.materialIndex)).toEqual(base.geometry.groups.map(g => g.materialIndex));
+  expect(distantMonsterModel(base)).toBe(tiny);
 });

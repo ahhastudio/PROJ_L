@@ -18,9 +18,13 @@ import type { VisitorPose } from '../sim/yard-visitors';
 import { chargeClipWeight, followCharge, poseAmount, trembleAmp } from './charge-pose';
 import { type HeroPose, STAFF, STRIKE_AT, attackPose, attackWeight, heroPose, staffDirection, windupTime, wrapSpin } from './hero-pose';
 import { WEAPON_CORE } from './hero-weapons';
+import { eyeSheet } from './monster-eyes';
+import { EYE_COUNT } from './monster-build';
 import { FACES, faceOf, type Face } from './face';
 import { bakeWind, blow, createWind, wearWind } from './hero-wind';
 import { SweepDust } from './repairs';
+import { YardMotion } from '../motion/yard';
+import { biped, type Assault } from '../motion/assault';
 import { crossedFootfall, walkClip } from './gait';
 import { addOutline, monsterStencil, toonMaterial } from './toon';
 
@@ -33,6 +37,8 @@ export interface Actor {
   update(dt: number, pose?: MotionSample): void;
   /** 걷는 속도(m/s): 걸음 빠르기를 맞춘다. */
   setWalkSpeed?(v: number): void;
+  /** 이번 프레임에만 마당의 대기·이동 동작을 더한다. */
+  setYardMotion?(speed: number): void;
   walkSample?(dt: number): {time: number; weight: number; swing: number};
   sheath?: THREE.Object3D;
   setWindup?(progress: number): void;
@@ -42,7 +48,9 @@ export interface Actor {
   readonly stepped?: boolean;
   setCheering?(on: boolean): void;
   setBed?(on: boolean): void;
-  setVisitorPose?(pose: VisitorPose | null, phase: number, marching?: boolean): void;
+  setVisitorPose?(pose: VisitorPose | null, phase: number, marching?: boolean, assault?: Assault): void;
+  setHeadWidth?(scale: number): void;
+  setEyes?(eyes: number): void;
   /** 네 발·여덟 발 짐승의 달리기(gallop, scuttle, pounce)와 그 한 바퀴의 진행 0..1. null이면 평소 걸음 */
   setStride?(run: string | null, at: number): void;
   setSwordReach?(reach: number | null, lift?: number): void;
@@ -308,16 +316,23 @@ function toonFrom(src: THREE.Material, cache: Map<THREE.Material, THREE.Material
   if (ILLUSTRATED && s.name === 'Hair') toon.defines = { ...toon.defines, INK_HAIR: 1 };
   if (DETAILED) {
     const defs = toon.defines!;
+    if (HERO_KINDS.has(kind)) defs.INK_HERO = 1;
     if (s.name === 'Tank') {
       defs.INK_CLOTH = 1;
       if (HERO_KINDS.has(kind)) defs.INK_PAJAMAS = 1;
     }
     if (s.name === 'Shorts') defs.INK_SHORTS = 1;
-    if (s.name === 'Skin' && kind !== 'golem') defs.INK_SKIN = 1;
+    if (s.name === 'Skin' && kind !== 'golem' && kind !== 'skeleton') {
+      defs.INK_SKIN = 1;
+      if (biped(kind)) defs.INK_HIDE = 1;
+    }
+    if (kind === 'skeleton' && /^(Skin|Rib)$/.test(s.name)) defs.INK_BONE = 1;
+    if (kind === 'demon' && s.name === 'Wing') defs.INK_WING = 1;
     if (/^(Steel2?|Iron|Gold2?|Crown|Gem|Badge|Star|Rune|Spike)$/.test(s.name)) defs.INK_METAL = 1;
+    if (kind === 'knight' && /^Steel2?$/.test(s.name)) defs.INK_PLATE = 1;
     if (/^(Horn|Tusk|Fang)$/.test(s.name)) defs.INK_HORN = 1;
     if (kind === 'demonLord' && s.name === 'Horn') defs.INK_ROYAL = 1;
-    if (kind === 'golem' && /^(RockA|RockB)$/.test(s.name)) defs.INK_STONE = 1;
+    if (kind === 'golem' && /^(Skin|RockA|RockB)$/.test(s.name)) defs.INK_STONE = 1;
     if (s.name === 'Hair') defs.INK_LOCKS = 1;
   }
   if (s.map) toon.map = s.map;
@@ -512,7 +527,7 @@ class GlbActor implements Actor {
   private restLevel = 0;
   private seat: THREE.Mesh | null = null;
 
-  constructor(private readonly tpl: Template, kind = '') {
+  constructor(private readonly tpl: Template, private readonly kind = '') {
     const model = cloneSkinned(tpl.model);
     shareSkeletons(model);
     this.act.add(model);
@@ -522,20 +537,25 @@ class GlbActor implements Actor {
     this.mixer.addEventListener('finished', (ev) => this.onFinished(ev.action as THREE.AnimationAction));
     this.weapon = model.getObjectByName(HELD_WEAPON) ?? null;
     this.broom = model.getObjectByName(HELD_BROOM) ?? null;
-    this.faceShift = HERO_KINDS.has(kind) ? kind.length * 2.3 : Math.random() * 13;     // 다 같이 깜빡이지 않게
     this.cls = HERO_KINDS.has(kind) ? kind as ClassId : null;
+    // 이름 길이가 같은 궁수와 성직자도 각자 다른 박자에 하품한다.
+    this.faceShift = this.cls ? { sword: 11.5, archer: .8, mage: 9.2, priest: 5.6 }[this.cls] : Math.random() * 13;
     this.handR = model.getObjectByName('hand_r') ?? null;
     this.handL = model.getObjectByName('hand_l') ?? null;
     this.weaponCore = this.weapon?.getObjectByName(WEAPON_CORE) ?? null;
-    if (this.cls || kind === 'goblin') {
+    if (this.cls || biped(kind)) {
       for (const bone of [this.weapon, ...['upperarm_r', 'lowerarm_r', 'upperarm_l', 'lowerarm_l'].map((n) => model.getObjectByName(n) ?? null)]) {
         this.bones.push(bone);
         this.saved.push(bone ? bone.quaternion.clone() : new THREE.Quaternion());
       }
       if (!this.cls) {
-        const foot = model.getObjectByName('foot_r') ?? null;
-        this.bones.push(foot);
-        this.saved.push(foot?.quaternion.clone() ?? new THREE.Quaternion());
+        for (const name of ['foot_r', 'spine_01', 'spine_03', 'Head']) {
+          // Head는 얼굴 메시와 이름이 겹친다. 척추 아래에서 실제 머리뼈를 찾는다.
+          const joint = name === 'Head' ? model.getObjectByName('spine_03')?.children.find(o => o.name.startsWith('Head')) ?? null
+            : model.getObjectByName(name) ?? null;
+          this.bones.push(joint);
+          this.saved.push(joint?.quaternion.clone() ?? new THREE.Quaternion());
+        }
       }
       for (let o: THREE.Object3D | null = this.weaponCore; o && o !== this.weapon; o = o.parent) this.coreTurn.premultiply(o.quaternion);
       this.coreTurn.invert();
@@ -582,8 +602,28 @@ class GlbActor implements Actor {
   private visitorPose: VisitorPose | null = null;
   private visitorPhase = 0;
   private marching = false;
+  private assault?: Assault;
+  private readonly armDir: [number, number, number] = [0, 0, 0];
+  private headWidth?: number;
+  private eyes = 0;
+  private expressions?: THREE.Texture;
 
-  setVisitorPose(pose: VisitorPose | null, phase: number, marching = false): void {
+  setEyes(eyes: number): void {
+    this.eyes = eyes;
+    if (eyes && this.face && !this.expressions) this.expressions = eyeSheet(this.kind, this.face)?.clone();
+  }
+
+
+  /** 근접 마물의 머리는 몸통보다 너비 차이를 줄여 표정을 지킨다. */
+  setHeadWidth(scale: number): void {
+    const head = this.bones[8];
+    if (this.cls || !head) return;
+    this.headWidth ??= head.scale.x;
+    head.scale.x = this.headWidth * scale;
+  }
+
+  setVisitorPose(pose: VisitorPose | null, phase: number, marching = false, assault?: Assault): void {
+    this.assault = assault;
     this.marching = marching;
     if (this.visitorPose && !pose) {
       this.restLevel = 0;
@@ -692,6 +732,15 @@ class GlbActor implements Actor {
       this.qm.set(this.qm.x * m, this.qm.y * m, this.qm.z * m, Math.cos(half));
     }
     this.qm.premultiply(mid);
+  }
+
+  private yardMotion?: YardMotion;
+  private yardSpeed = -1;
+
+  setYardMotion(speed: number): void {
+    if (!this.cls) return;
+    this.yardMotion ??= new YardMotion(this.cls, this.act);
+    this.yardSpeed = speed;
   }
 
   setWalkSpeed(v: number): void {
@@ -849,6 +898,11 @@ class GlbActor implements Actor {
   }
 
   update(dt: number, pose?: MotionSample): void {
+    this.yardMotion?.restore();
+    if (this.headWidth !== undefined) {
+      this.bones[8]!.scale.x = this.headWidth;
+      this.headWidth = undefined;
+    }
     this.samplePose = pose;
     // 지난 프레임에 더한 뼈 회전을 걷어 낸다(클립이 다루지 않는 뼈에 쌓이지 않게)
     for (let i = 0; i < this.bones.length; i++) this.bones[i]?.quaternion.copy(this.saved[i]);
@@ -869,12 +923,28 @@ class GlbActor implements Actor {
     }
     const walk = this.cls && this.loopAnim === 'walk' && !this.shot ? this.actions.get('walk') : undefined;
     const before = walk?.time ?? 0;
+    // 무리에서 개별 배우로 바뀌어도 디디던 발이 바뀌지 않게 한다.
+    const step = this.assault?.walking && !this.shot ? this.actions.get('walk') : undefined;
+    if (step) {
+      step.time = this.assault!.cycle * step.getClip().duration;
+      step.paused = true;
+      this.stride = this.assault!.stride;
+    }
     this.mixer.update(dt);
+    if (step) step.paused = false;
     this.stepped = !!walk && walk === this.current && walk.getEffectiveWeight() >= .5
       && crossedFootfall(before / walk.getClip().duration, walk.time / walk.getClip().duration);
     this.applyStride();
     if (this.sweepDust) this.sweepDust.visible = false;
     this.applyHeroPose();
+    if (this.yardMotion) {
+      const available = !this.shot && !this.bed && !this.cheering && this.reach === null && !this.restLevel
+        && (this.loopAnim === 'idle' || this.loopAnim === 'walk');
+      const step = this.actions.get('walk');
+      this.yardMotion.update(dt, this.clock + this.faceShift, this.object.rotation.y, available ? this.yardSpeed : -1,
+        step ? step.time / step.getClip().duration : 0, step?.isRunning() ? step.getEffectiveWeight() : 0);
+      this.yardSpeed = -1;
+    }
     if (this.cls && this.stepLegs(dt)) this.stepped = true;
     if (!this.cls && this.bones.length) this.applyVisitorPose();
     // 쏘는 순간까지는 시위를 당긴 채로
@@ -893,7 +963,14 @@ class GlbActor implements Actor {
     if (this.face) {
       const look = this.samplePose?.face ?? faceOf({ charge: this.chargeTarget, shot: this.shot, resting: this.loopAnim === 'rest' || this.bed, clock: this.clock + this.faceShift });
       const focused = this.marching && (look === 'sleepy' || look === 'yawn');
-      this.face.offset.x = FACES.indexOf(focused ? 'fierce' : look) / FACES.length;
+      // 깜박임·수면·피격은 원래 표정이 우선한다.
+      if (this.eyes && this.expressions && (focused || look === 'sleepy' || look === 'fierce')) {
+        this.expressions.offset.set(this.eyes / EYE_COUNT, focused || look === 'fierce' ? .5 : 0);
+        this.faceMaterial!.map = this.expressions;
+      } else {
+        if (this.expressions) this.faceMaterial!.map = this.face;
+        this.face.offset.x = FACES.indexOf(focused ? 'fierce' : look) / FACES.length;
+      }
     }
     this.samplePose = undefined;
     if (!this.shot) return;
@@ -935,7 +1012,27 @@ class GlbActor implements Actor {
     const pose = this.visitorPose;
     this.act.rotation.set(0, 0, 0);
     if (!pose || this.shot || this.restLevel > 0) return;
-    const [, right, foreR, left, foreL, foot] = this.bones;
+    const [, right, foreR, left, foreL, foot, waist, chest, head] = this.bones;
+    const a = this.assault;
+    if (a) {
+      // 발은 클립에 남기고 허리부터 힘을 전달한다. 시선은 울타리에 붙인다.
+      waist?.rotateX(a.lean * .6);
+      chest?.rotateX(a.lean * .4);
+      chest?.rotateY(a.twist);
+      head?.rotateY(-a.twist * .76);
+      head?.rotateX(-a.lean * .57);
+      if (a.walking) return;
+      this.act.getWorldQuaternion(this.qa);
+      this.aimBone(right, foreR, a.direction(this.kind, 0, this.armDir), 1);
+      this.aimBone(foreR, this.handR, a.direction(this.kind, 1, this.armDir), 1);
+      this.aimBone(left, foreL, a.direction(this.kind, 2, this.armDir), 1);
+      this.aimBone(foreL, this.handL, a.direction(this.kind, 3, this.armDir), 1);
+      if (this.kind === 'demon') {
+        // 자루가 손목 회전에 끌려 돌아가지 않도록 창끝과 날의 면까지 고정한다.
+        this.turnWeapon(a.direction(this.kind, 4, this.armDir), [0, -1, 0], 1);
+      }
+      return;
+    }
     const t = this.visitorPhase;
     if (pose !== 'taunt' && pose !== 'wait' && pose !== 'startle' && pose !== 'chat' && pose !== 'flee') return;
     const wave = Math.sin(t * 16);

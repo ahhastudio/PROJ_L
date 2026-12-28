@@ -12,7 +12,13 @@ const GRAVITY = 14;
 /** 수명의 마지막 이 몫 동안 작아지며 사라진다. */
 const FADE_PART = 0.4;
 
-export type Fragment = 'chunk' | 'log' | 'leaf' | 'beam' | 'tile' | 'brick';
+export type Fragment = 'chunk' | 'log' | 'leaf' | 'beam' | 'tile' | 'brick' | 'bough';
+
+// 땅에 닿을 때 중심이 아니라 회전한 조각의 아랫면을 기준으로 삼는다.
+const half: Record<Fragment, readonly [number, number, number]> = {
+  chunk: [.21,.16,.25], log: [.17,.465,.17], leaf: [.18,.35,.05], beam: [.585,.095,.095],
+  tile: [.32,.08,.245], brick: [.245,.14,.145], bough: [.42,.33,.34],
+};
 
 // 인스턴스 색에 곱할 나뭇결과 기와의 선. 단면이 보이면 통나무의 밝은 속살이 드러난다.
 function fragmentShapes(): Record<Fragment, THREE.BufferGeometry> {
@@ -28,6 +34,14 @@ function fragmentShapes(): Record<Fragment, THREE.BufferGeometry> {
         part(cyl(0.099, 0.099, 0.016, 7), 0x84432a, { y: d * 0.468 }),
         part(cyl(0.066, 0.066, 0.018, 7), 0xffcb73, { y: d * 0.469, x: 0.012 }),
       ]),
+    ]),
+    // 수관이 한순간에 잎 몇 장으로 사라지지 않도록 잘린 가지째 날린다.
+    bough: merge([
+      part(cyl(.06,.041,.71,5),0x784728,{y:-.12,rz:.37}),
+      part(new THREE.IcosahedronGeometry(.34,0),0x75945d,{x:-.11,y:-.03,sy:.76}),
+      part(new THREE.IcosahedronGeometry(.31,0),0xc8d995,{x:.19,y:.06,sy:.81}),
+      part(new THREE.IcosahedronGeometry(.29,0),0xffffff,{x:-.06,y:.22,z:.05,sy:.72}),
+      part(new THREE.OctahedronGeometry(.14),0xfffeb0,{x:.21,y:.27,z:.13,sx:1.3,sy:.56,rz:.4}),
     ]),
     leaf: merge([
       part(new THREE.OctahedronGeometry(1), 0xffffff, { sx: 0.21, sy: 0.38, sz: 0.06 }),
@@ -80,7 +94,9 @@ export class Debris {
   private readonly rot: Float32Array;
   private readonly spin: Float32Array;
   private readonly size: Float32Array;
+  private readonly landed: Uint8Array;
   private readonly life: Float32Array;
+  onLand?: (x: number, z: number, size: number, shape: Fragment) => void;
   private readonly maxLife: Float32Array;
   private next = 0;
   private alive = 0;
@@ -98,6 +114,7 @@ export class Debris {
     this.rot = new Float32Array(capacity * 3);
     this.spin = new Float32Array(capacity);
     this.size = new Float32Array(capacity);
+    this.landed = new Uint8Array(capacity);
     this.life = new Float32Array(capacity);
     this.maxLife = new Float32Array(capacity);
     this.shape = new Array<Fragment>(capacity);
@@ -108,6 +125,7 @@ export class Debris {
     for (const key of Object.keys(shapes) as Fragment[]) {
       const batch = new THREE.InstancedMesh(shapes[key], mat, capacity);
       batch.name = key;
+      batch.castShadow = key !== 'chunk' && key !== 'leaf';
       batch.frustumCulled = false;
       batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       batch.instanceMatrix.array.fill(0);
@@ -134,6 +152,7 @@ export class Debris {
     const k = i * 3;
     this.pos[k] = o.x; this.pos[k + 1] = o.y; this.pos[k + 2] = o.z;
     this.vel[k] = o.vx; this.vel[k + 1] = o.vy; this.vel[k + 2] = o.vz;
+    this.landed[i] = 0;
     this.shape[i] = o.shape ?? 'chunk';
     this.tint[i] = o.color;
     this.rot[k] = o.tilt === undefined ? Math.random() * 6 : 0;
@@ -181,25 +200,46 @@ export class Debris {
       this.pos[k] += this.vel[k] * dt;
       this.pos[k + 1] += this.vel[k + 1] * dt;
       this.pos[k + 2] += this.vel[k + 2] * dt;
-      if (this.pos[k + 1] < 0.08) {
-        // 땅에 닿으면 조금 튀고 미끄러지다 멈춘다
-        this.pos[k + 1] = 0.08;
-        this.vel[k] *= 0.45; this.vel[k + 2] *= 0.45;
-        const bounce = leaf ? 0 : shape === 'log' || shape === 'beam' ? 0.16 : 0.34;
-        this.vel[k + 1] = Math.abs(this.vel[k + 1]) > 1.5 ? -this.vel[k + 1] * bounce : 0;
-        this.spin[i] *= 0.6;
-      }
-      if (shape === 'log' || shape === 'beam' || shape === 'tile') {
-        this.rot[k + 2] += (this.rot[k + 2] < 0 ? -1 : 1) * dt * (0.7 + Math.abs(this.spin[i]) * 0.53);
-      }
-      this.rot[k] += this.spin[i] * dt * (leaf || shape === 'log' ? 0.3 : 1);
-      this.rot[k + 1] += this.spin[i] * 0.7 * dt;
       const fade = Math.min(1, this.life[i] / (this.maxLife[i] * FADE_PART));
-      this.q.setFromEuler(this.e.set(this.rot[k], this.rot[k + 1], this.rot[k + 2]));
+      const size = this.size[i] * fade;
+      if (!this.landed[i]) {
+        if (shape === 'log' || shape === 'beam' || shape === 'tile') {
+          this.rot[k + 2] += Math.sign(this.rot[k + 2] || 1) * dt * (.7 + Math.abs(this.spin[i])*.53);
+        }
+        this.rot[k] += this.spin[i] * dt * (leaf || shape === 'log' ? .3 : 1);
+        this.rot[k + 1] += this.spin[i] * .7 * dt;
+      } else {
+        // 기와와 벽돌은 넓은 면으로, 통나무는 옆으로 눕는다.
+        const settle = 1 - Math.exp(-15*dt);
+        const roll = shape === 'log' ? Math.PI/2 : 0;
+        const rz = this.rot[k+2], rx = this.rot[k];
+        this.rot[k+2] += (roll + Math.round((rz-roll)/Math.PI)*Math.PI - rz) * settle;
+        this.rot[k] += (Math.round(rx/Math.PI)*Math.PI - rx) * settle;
+      }
+      this.q.setFromEuler(this.e.set(this.rot[k], this.rot[k+1], this.rot[k+2], 'YXZ'));
+      const [w,h,d] = half[shape], { x,y,z,w:qw } = this.q;
+      const floor = size*(w*Math.abs(2*(x*y+z*qw)) + h*Math.abs(1-2*(x*x+z*z)) + d*Math.abs(2*(y*z-x*qw)));
+      if (this.pos[k+1] <= floor) {
+        const speed = -this.vel[k+1];
+        if (!this.landed[i] && speed > 4 && size > .72 && !leaf && shape !== 'chunk') {
+          this.onLand?.(this.pos[k], this.pos[k+2], size, shape);
+        }
+        this.pos[k+1] = floor;
+        if (speed >= 0) {
+          const bounce = shape === 'log' || shape === 'beam' ? .13 : .29;
+          this.vel[k+1] = !this.landed[i] && speed > 2 && !leaf ? speed*bounce : 0;
+          this.landed[i] = 1;
+        }
+      }
+      if (this.landed[i]) {
+        const drag = Math.exp(-11*dt);
+        this.vel[k] *= drag;
+        this.vel[k+2] *= drag;
+      }
       this.p.set(this.pos[k], this.pos[k + 1], this.pos[k + 2]);
       const batch = this.batches[shape];
       batch.setColorAt(batch.count, this.color.setHex(this.tint[i]));
-      batch.setMatrixAt(batch.count++, this.m4.compose(this.p, this.q, this.s.setScalar(this.size[i] * fade)));
+      batch.setMatrixAt(batch.count++, this.m4.compose(this.p, this.q, this.s.setScalar(size)));
     }
     this.alive = alive;
     for (let i = 0; i < this.meshes.length; i++) {

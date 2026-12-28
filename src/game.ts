@@ -59,6 +59,7 @@ import { FieldLife } from './sim/field-life';
 import { COLUMN_TO, YardVisitors } from './sim/yard-visitors';
 import { YardSiege } from './sim/yard-siege';
 import { YardTurrets } from './sim/yard-turrets';
+import { YardGrenades } from './sim/yard-grenades';
 import { YardPlace } from './yard-place';
 import { Magazines } from './magazine';
 import { WONDER_PREFIX, corridorMonsters, normBearing, toWorld } from './sim/field';
@@ -425,6 +426,8 @@ export class Game {
   /** 이번 접속에서 이미 알린 것 */
   /** 동료 성직자가 주인공에게 축복하러 걸어가는 중이면 걸어간 초(아니면 -1) */
   private priestVisit = -1;
+  private priestCasting = 0;
+  private readonly yardGrenades: YardGrenades;
   private companionRuns: { run: RunState; stepper: FixedStepper }[] = [];
   private readonly stowGate = new StowGate();
   /** 지난 프레임의 습격 예고 단계(뿔피리를 한 번만 울리려고) */
@@ -699,11 +702,16 @@ export class Game {
       if (cue === 'bite') this.audio.play('wood', .16, .8 + Math.random() * .5);
       else if (cue === 'fall') { this.rig.shake(.8); this.spectacle.flash(.3); this.audio.play('house', .7); this.audio.play('wood', .6, .6); }
     };
-    this.siege.onThorn = (e) => { this.progress.gold += e.gold; };
+    this.siege.onThorn = (e, m) => {
+      this.progress.gold += e.gold;
+      this.view.defenseImpact(m, Math.atan2(m.wx, m.wy), .14);
+    };
     this.turrets = new YardTurrets(this.data, () => this.progress);
+    this.turrets.onStrike = (m, bearing, share) => this.view.defenseImpact(m, bearing, share);
+    this.yardGrenades = new YardGrenades(this.data);
+    this.yardGrenades.onStrike = this.turrets.onStrike;
     this.turrets.settle(this.world.yardSolids());
     this.party.stations = this.turrets.posts;
-    this.party.sentry = (x, y) => this.visitors.nearest(x, y, 60);
     this.party.slide = (x, y) => this.turrets.slide(x, y);
     this.effects = new Effects(this.world.field, this.rig, this.world, this.view);
     this.view.onStep = (x, y, size) => this.effects.step(x, y, size);
@@ -1282,7 +1290,8 @@ export class Game {
     this.world.wonders.camp.big = this.rig.monsterScale;
     const keep = this.onCat && (mode === 'yard' || mode === 'run') ? CAT_SOLID : 0;
     this.world.tracks.update(mode === 'yard' ? this.siege.roads : []);
-    this.world.update(this.rig.focusX, this.rig.focusY, lane, fastFlight, keep, mode === 'yard' && this.rig.view > .3);
+    this.world.update(this.rig.focusX, this.rig.focusY, lane, fastFlight, keep,
+      mode === 'yard' && this.rig.view > .3, mode === 'run' && this.beastFlight.skippable);
     this.view.lookAhead(lane, fastFlight, this.fxDt);
     this.effects.near = mode === 'yard';
     this.updateGuide(dt);
@@ -1579,10 +1588,10 @@ export class Game {
   /** 마당에 선 포탑을 그린다. */
   private drawTurrets(dt: number): void {
     const items = this.data.balance.raid.items, wet = sprinklerSpec(items, this.stats.items?.sprinkler ?? 0, this.stats.device).radius;
-    this.raidItems.size = YARD_GEAR;
+    const alarm = clockSpec(items, this.stats.items?.clock ?? 0, this.stats.device).radius;
     this.raidItems.keep(this.turrets.turrets.map((t) => t.key));
-    for (const t of this.turrets.turrets) this.raidItems.place(t.key, { x: t.x, y: t.y, facing: t.facing, radius: t.item === 'sprinkler' ? wet : undefined });
-    this.raidItems.update(dt, !this.truce, this.turrets.time, { raidersAt: () => 0, itemTimer: (i, n) => this.turrets.itemTimer(i, n) });
+    for (const t of this.turrets.turrets) this.raidItems.place(t.key, { x: t.x, y: t.y, facing: t.facing, radius: t.item === 'sprinkler' ? wet : t.item === 'clock' ? alarm : undefined });
+    this.raidItems.update(dt, !this.truce, this.turrets.time, { raidersAt: () => 0, itemTimer: (i, n) => this.turrets.itemTimer(i, n, this.stats.device) });
   }
 
   /** 왼쪽 단추: 한 번 눌러 한 발. 연사를 배웠으면 누르고 있는 동안 일정한 간격으로 쏘고, 다 쏘면 다시 채울 때까지 쉰다. */
@@ -1624,6 +1633,7 @@ export class Game {
     const b = this.data.balance;
     s = this.viewFrame(s);
     if (this.scrubbing) s = this.scrub(s);
+    this.priestCasting = Math.max(0, this.priestCasting - dt);
     if (this.magazines.step(dt, this.stats)) this.audio.play('tap', .4, 1.3);
     this.slotFrame(s);
     // 합동기의 힘을 모으는 동안은 다 같이 집중한다(자동 공격을 쉰다)
@@ -1657,7 +1667,7 @@ export class Game {
     shot ??= quick;
     this.boxFrame(dt);
     // 날아오는 버프 상자를 겨누고 쏘면 총처럼 바로 맞는다. 그 한 발은 날아가지 않고, 고른 합동기 동료와 쿨타임도 그대로다.
-    // 성직자는 쏘는 기술이 없으므로 땅의 상자도 겨누기만 하면 열린다.
+    // 성직자의 직접 조작은 축복이므로 땅의 상자도 겨누기만 하면 열린다.
     if (shot && !shot.auto && !this.catReady && this.boxByAim()) {
       this.openBox(true);
       shot = null;
@@ -1668,6 +1678,7 @@ export class Game {
     // 성직자 혼자 쏘면 몬스터가 아니라 동료를 축복한다(합동기는 그대로 날아간다)
     const blessing = !!shot && this.stats.main === 'priest' && (!!shot.rapid || !this.pick.joined.length);
     if (shot && blessing) this.priestShot(shot.bearing, shot.chargeRatio, !!shot.auto);
+    this.priestDefense(dt);
     // 짧게 누른 공격은 누른 만큼 나간다. 한도까지 찼으면 쏘지 않는다(연타가 멀리 따라가는 큰 공격으로 바뀌지 않게)
     const tap = !!shot && !shot.auto && (!!shot.rapid || (shot.chargeRatio < 1 && !this.pick.joined.length)), { taps } = shotsInAir(this.stowed);
     if (shot?.rapid && !blessing && taps >= b.input.rapid.most) { const old = this.stowed.find((x) => x.run.fromYard && !x.run.automatic); if (old) this.settleStowed(old); }
@@ -1743,6 +1754,14 @@ export class Game {
     this.rig.setCat(wx, wy, bearing, this.flow.mode === 'yard' ? chargeZoom(this.charge) : 0, this.pitch);
   }
 
+  /** 추적을 끝내면 합동기 때문에 접은 탑뷰와 커서 입력을 같은 프레임에 되살린다. */
+  private restoreYardView(reveal: boolean): void {
+    this.rig.lowered = false;
+    this.input.setFreeCursor(this.rig.free);
+    this.yardView();
+    this.rig.returnHome(reveal);
+  }
+
   /** 영웅에게 돌아가는 중: 화면이 까매질 때까지 남은 시간과 고를 영웅 */
   private catLeaving?: { left: number; cls?: ClassId };
 
@@ -1800,7 +1819,7 @@ export class Game {
     this.party.setLoafing(this.companionSim.loafing);
     for (const shot of shots) {
       if (shot.cls === 'priest') {
-        // 성직자는 쏘지 않고 주인공에게 걸어가 축복한다
+        // 동료 차례에는 유탄 장전과 별도로 주인공에게 걸어가 축복한다.
         if (this.priestVisit < 0 && this.stats.main !== 'priest') { this.priestVisit = 0; this.party.visit('priest'); }
         continue;
       }
@@ -1828,13 +1847,15 @@ export class Game {
     const sim = this.worldRun(launch, stats, [], this.progress.landmarksDone, ordinaryTarget);
     sim.softenOnDragon(this.data.balance.dragon.ally);
     const run = this.yardRunState(sim, launch, stats);
-    if (this.party.prey) run.climb = this.world.wonders.dragon.rise(ox, oy);
+    if (this.party.prey && !this.turrets.posts.has(cls)) run.climb = this.world.wonders.dragon.rise(ox, oy);
     this.companionRuns.push({ run, stepper: new FixedStepper(1 / this.data.balance.simHz, MAX_STEPS_PER_FRAME) });
   }
 
-  /** 카메라가 공격을 쫓아 멀리 간 동안에도 마당의 동료는 쉬지 않고 쏜다. 보이지 않으니 사방으로 소리 없이 날린다. */
+  /** 카메라가 공격을 쫓는 동안에도 초소의 동료는 지정한 자리와 방향을 지킨다. */
   private companionsAway(dt: number, union?: readonly ClassId[]): void {
     for (const { cls } of this.companionSim.step(dt, this.stats, true, stayHome(this.stats, union))) {
+      const post = this.turrets.posts.get(cls);
+      if (post) { this.companionAttack(cls, post.x, post.y, post.facing); continue; }
       const a = Math.random() * Math.PI * 2, prey = this.party.prey;
       const ox = COMPANION_RING * Math.sin(a), oy = COMPANION_RING * Math.cos(a);
       this.companionAttack(cls, ox, oy, prey ? Math.atan2(prey.x - ox, prey.y - oy) : a);
@@ -1918,6 +1939,7 @@ export class Game {
 
   /** 마당을 떠난다: 날던 동료 기술을 거둔다. */
   private clearCompanionShots(): void {
+    this.raidCombat.stop();
     this.companionShots = [];
     this.effects.sync(this.companionShots, 'yard');
     this.view.followShots([]);
@@ -2015,7 +2037,6 @@ export class Game {
 
   /** 마당 복귀: 결계 고리·성역을 되돌리고, 잡은 이벤트 대상은 빼고 보여 준다. */
   private enterYardField(): void {
-    this.raidItems.size = 1;
     const p = this.progress;
     this.world.clearWardBreaks();
     this.world.restoreProps();
@@ -2035,6 +2056,7 @@ export class Game {
     this.view.setHidden(false);
     this.horde.stop();
     this.raidItems.stop();
+    this.raidItems.size = YARD_GEAR;
     this.raidCombat.stop();
     this.raidScorch.update([]);
     this.world.setRaidTerrain(null);
@@ -2238,11 +2260,30 @@ export class Game {
     const given = this.blessings.bless(target, k, this.stats, manual);
     if (!given.length) return false;
     this.party.blessPose('priest', target);
+    this.priestCasting = .24;
     const guardian = manual && k >= 1 ? this.stats.union.spiritLevels?.priest : undefined;
     this.blessingFx.cast('priest', given, guardian);
     this.audio.play('sanctuary', .3, 1.24);
     this.refreshBlessing();
     return true;
+  }
+
+  /** 동료는 스스로 집을 지키고 주인공은 자동 발사 중에만 돕는다. 축복과 합동기가 우선이다. */
+  private priestDefense(dt: number): void {
+    const main = this.stats.main === 'priest';
+    const ready = main ? this.flow.autoOperating && !this.catReady && !this.pick.joined.length
+      : !this.companionSim.resting && !this.pick.joined.includes('priest') && !(this.flow.charging && this.pick.joined.length);
+    const canThrow = ready && this.stats.active.includes('priest') && !this.truce && !this.raidHeld
+      && this.priestVisit < 0 && this.priestCasting <= 0;
+    const at = canThrow ? this.party.heroSpots(this.spots).find(h => h.cls === 'priest') : undefined;
+    const facing = main ? undefined : this.turrets.posts.get('priest')?.facing;
+    for (const e of this.yardGrenades.step(dt, this.visitors, this.stats, at, facing)) {
+      if (e.type === 'kill') this.progress.gold += e.gold;
+      if (e.type !== 'grenade') continue;
+      this.raidCombat.grenade(e, true);
+      if (e.act === 'shot') this.party.fire('priest', [], Math.atan2(e.tx! - e.x, e.ty! - e.y));
+    }
+    this.raidCombat.updateYardGrenades(dt, this.stage.camera.quaternion);
   }
 
   /** 주인공 성직자가 쏜 축복: 자동 발사면 축복이 가장 먼저 끝나는 영웅, 아니면 조준 방향에 가장 가까운 영웅. */
@@ -2267,7 +2308,7 @@ export class Game {
     const main = this.stats.main;
     if (main === 'priest' || !this.stats.active.includes('priest')) { this.endPriestVisit(); return; }
     this.priestVisit += dt;
-    if (!this.party.arrived('priest') && this.priestVisit < 6) return;
+    if (!this.turrets.posts.has('priest') && !this.party.arrived('priest') && this.priestVisit < 6) return;
     this.blessHero(main, this.stats.autoCharge ?? AUTO_FIRE_RATIO);
     this.endPriestVisit();
   }
@@ -3265,6 +3306,7 @@ export class Game {
     if (m.key.startsWith(LANDMARK_PREFIX)) {
       const def = this.data.landmarks.find((l) => l.id === m.key.slice(LANDMARK_PREFIX.length));
       if (def) {
+        if (r === this.run && !r.sim.cat && r.launch.chargeRatio >= 1 && !r.launch.sky) this.rig.landmarkBreak();
         r.landmarks.push(def.name);
         this.landmarkFound(def, e.gold);
       }
@@ -3432,9 +3474,9 @@ export class Game {
     const ran = this.run?.sim.cat;
     if (ran) this.yardCat.settle(ran.at.wx, ran.at.wy);
     this.run = null;
+    if (this.raid) this.raidCombat.clearGrenades();
     this.raid = null;
     this.catDash.end();
-    this.input.setFreeCursor(false);
     this.beat.cancel();
     this.enterYardField();
     this.blackout.reopen();
@@ -3442,8 +3484,8 @@ export class Game {
       this.startRaid();
       return;
     }
-    this.yardView();
-    if (!ran) this.rig.snap();
+    if (ran) this.yardView();
+    else this.restoreYardView(true);
   }
 
   // ---------- 연속공격 ----------
@@ -3479,8 +3521,7 @@ export class Game {
     this.view.followShots([]);
     this.cutTap = false;
     this.enterYardField();
-    this.yardView();
-    this.rig.snap();
+    this.restoreYardView(false);
   }
 
   /** 자동 발사와 덜 모은 공격은 카메라를 마당에 둔다. */
@@ -3716,6 +3757,7 @@ export class Game {
     this.world.setRaidTerrain(sim.terrain);
     sim.relics.breakTerrain = this.effects.terrainFor(this.stats);
     this.horde.start(sim.monsters, sim.terrain.flood, this.raidCombat.wound);
+    this.yardGrenades.reset();
     this.raidCombat.start(sim.bearing - sim.grid.side * Math.PI / 2, { sword: this.effects.growthOf('sword'), archer: this.effects.growthOf('archer'), mage: this.effects.growthOf('mage') });
     this.effects.quiet = true;        // 수천 마리: 마리마다의 숫자·멈춤은 끈다
     this.applyShotWidths();
@@ -3733,6 +3775,8 @@ export class Game {
     this.raidFront = sim.grid.side ? 210 : 110;
     this.raidZoom = 1;
     this.pinch.clear();
+    this.raidItems.stop();
+    this.raidItems.size = 1;
     this.raid = { sim, clock, stepper, previous: new Map(), pullback: immediate ? 1 : 0, info: null, paid: 0 };
     // 몰려오는 쪽을 보고 시작한다
     this.aim = this.viewBearing = sim.bearing;
@@ -4463,6 +4507,9 @@ export class Game {
     this.shrines.reset();
     this.frenzyFx.clear();
     this.endPriestVisit();
+    this.priestCasting = 0;
+    this.yardGrenades.reset();
+    this.raidCombat.clearGrenades();
     delete this.progress.codexSeen;
     delete this.progress.codexRead;
     delete this.progress.codexOrder;

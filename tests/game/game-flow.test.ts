@@ -243,6 +243,19 @@ describe('GameFlow 차지·발사', () => {
     const f = flow();
     for (let i = 0; i < 100; i++) expect(f.yardFrame(IDLE, 0.25, 0, TUNE, false, false)).toBeNull();
   });
+
+  it('자동 행동은 첫 발 이후에만 유지하고 이동, 수동 발사, 자동 해제 시 바로 멈춘다', () => {
+    for (const [input, enabled, active] of [[IDLE, true, true], [PRESS, true, false], [RELEASE, true, false], [IDLE, false, false]] as const) {
+      const f = flow();
+      f.yardFrame(IDLE, 1, 0, TUNE, true, false);
+      expect(f.autoOperating).toBe(false);
+      f.yardFrame(IDLE, 1, 0, TUNE, true, false);
+      f.yardFrame(IDLE, .1, 0, TUNE, true, false);
+      expect(f.autoOperating).toBe(true);
+      f.yardFrame(input, .01, 0, TUNE, enabled, active);
+      expect(f.autoOperating).toBe(false);
+    }
+  });
 });
 
 describe('GameFlow 상태 전이', () => {

@@ -81,7 +81,7 @@ export class World {
     this.atmosphere = new Atmosphere(stage);
     buildGround(stage, data);
     this.road = buildRoad(stage, data);
-    this.tracks = new MarchRoads(data.balance.yardRadius);
+    this.tracks = new MarchRoads(data.balance.yardRadius, stage.breeze);
     stage.origin.add(this.tracks.mesh);
     this.field = stage.layer();
     this.props = new PropField(this.field, data);
@@ -131,10 +131,11 @@ export class World {
   // ── 매 프레임 ──────────────────────────────────────────────────
 
   /** lane: 추적하는 기술이 날아가는 길(CameraRig.lane). 그 길을 가로막는 원경을 비켜 놓는다. */
-  update(focusX: number, focusY: number, lane: FlightLane | null = null, fastFlight = false, keep = 0, above = false): void {
+  update(focusX: number, focusY: number, lane: FlightLane | null = null, fastFlight = false, keep = 0, above = false, beastShot = false): void {
     const t = performance.now() / 1000;
     const dt = this.lastT < 0 ? 1 / 60 : Math.min(0.25, t - this.lastT);
     this.lastT = t;
+    this.stage.breeze.value += dt;
     const stage = this.stage;
     stage.setFocus(focusX, focusY);
 
@@ -149,6 +150,7 @@ export class World {
 
     this.landscape?.update();
     this.props.update(focusX, focusY, fastFlight, keep, above);
+    this.props.cull(stage, beastShot);
     this.wards.update(t);
     this.sea.update(t);
     this.landmarks.update(t);

@@ -6,7 +6,7 @@ import { FOG_BINS, FOG_RING, FRONT_SEEN, type Fog } from './fog';
 import { killMonster } from './projectiles';
 import { bearingOff, YardRails } from './yard-rails';
 import type { YardVisitors } from './yard-visitors';
-import type { GameData, PartyStats, SimEvent } from './types';
+import type { GameData, Monster, PartyStats, SimEvent } from './types';
 
 export interface Road { bearing: number; reach: number; waveIn?: number }
 /** 이만큼 안쪽의 방위는 같은 길로 친다(라디안) */
@@ -30,7 +30,7 @@ export class YardSiege {
   roadAge = 9;
   onRail?: (rail: number) => void;
   onCue?: (cue: 'bite' | 'rail' | 'fall') => void;
-  onThorn?: (e: SimEvent & { type: 'kill' }) => void;
+  onThorn?: (e: SimEvent & { type: 'kill' }, m: Monster) => void;
   private bitten = 0;
   private wait = 0;
   private next = 0;
@@ -64,8 +64,12 @@ export class YardSiege {
     this.house = Math.max(0, 1 - this.bitten / (t.hold * stats.house.hp));
     if (this.biting && stats.house.spikes > 0) {
       const out: SimEvent[] = [];
-      for (const m of yard.biters) if ((m.hp -= m.maxHp * stats.house.spikes * dt * (m.vulnerable ?? 1)) <= 0) killMonster(m, 'defense', stats, out);
-      for (const e of out) if (e.type === 'kill') this.onThorn?.(e);
+      for (const m of yard.biters) {
+        if ((m.hp -= m.maxHp * stats.house.spikes * dt * (m.vulnerable ?? 1)) > 0) continue;
+        killMonster(m, 'defense', stats, out);
+        const e = out.pop();
+        if (e?.type === 'kill') this.onThorn?.(e, m);
+      }
     }
     if (this.biting && (this.cue -= dt) <= 0) {
       this.cue = Math.max(.28, .75 - .05 * this.biting);

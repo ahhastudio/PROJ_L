@@ -41,21 +41,31 @@ export class ImpactWake {
     this.paint.setXYZW(i,this.dye.r,this.dye.g,this.dye.b,kind+seed*.98);
   }
 
-  impact(cls: ShotClass, x: number, y: number, h: number, strength: number): void {
+  impact(cls: ShotClass, x: number, y: number, h: number, strength: number, bearing = 0): void {
     if (this.allowance <= 0) return;
     this.allowance--;
     this.dye.setHex(dyes[cls]);
-    const big = strength > 1;
-    const count = big ? 118 : 25, phase = this.serial*.09;
+    const count = strength > 1 ? 42 : 16, phase = this.serial*.09;
+    const s = Math.sin(bearing), c = Math.cos(bearing);
     for (let i = 0; i < count; i++) {
       const a = i*2.39996+phase, u = Math.cos(a), v = Math.sin(a);
-      const r = (i*.317+.1)%1, k = strength*(.4+.8*r);
-      if (i%6===0 && h<5) {
-        this.add(0,x+u*.45,y+v*.45,.16, u*k*6,v*k*6, 1.2+k*1.4, k*1.18);
-      } else if (i%4===1 && h<5) {
-        this.add(1,x,y,.12, u*k*7,v*k*7, 4+k*6, .06+.24*r*strength);
+      const r = (i*.317+.1)%1, k = Math.sqrt(strength)*(.5+.67*r);
+      if (i%8===0 && h < 4) {
+        // 충격점 아래에서만 낮게 뻗는 흙먼지. 몸과 무기의 윤곽은 비워 둔다.
+        this.add(0,x+u*.35,y+v*.35,.08,u*k*5,v*k*5,.55+k*.43,k*.57);
+      } else if (i%8===3 && h < 4) {
+        this.add(1,x,y,.12,u*k*5,v*k*5,2+k*4,.06+.118*r*strength);
       } else {
-        this.add(2,x,y,h, u*16*k,v*16*k, (r-.32)*21*k, .041+k*.059);
+        // 검기의 양날, 화살이 뚫고 나간 원뿔, 불덩이의 폭압.
+        let across = u*11, along = v*11, up = 2+v*7;
+        if (cls === 'sword') {
+          across = u*16; along = 5+v*7; up = 1+u*2+v*3;
+        } else if (cls === 'archer') {
+          across = u*4; along = 15+8*r; up = v*5;
+        } else if (cls === 'mage') {
+          up = 2+9*r;
+        }
+        this.add(2,x,y,h,(c*across+s*along)*k,(c*along-s*across)*k,up*k,.03+k*.037);
       }
     }
   }
@@ -63,16 +73,19 @@ export class ImpactWake {
   trail(cls: ShotClass, position: THREE.Vector3, bearing: number, width: number, color?: number, amount = 1): void {
     this.dye.setHex(color ?? dyes[cls]);
     const s = Math.sin(bearing), c = Math.cos(bearing);
-    // amount: 노드로 자란 만큼 불티가 늘고 흙과 돌이 일어난다
-    for (let j = 0; j < 4 + 10 * amount; j++) {
+    for (let j = 0; j < 3 + 6 * amount; j++) {
       const k = (this.serial*.754877666)%1, side = j%2 ? 1 : -1;
-      const x = side * width * (.52+.54*k), d = 1 + k * 4;
+      const spread = cls === 'archer' ? .23 : cls === 'mage' ? .56 : .92;
+      const x = side * width * spread * (.65+.43*k), d = .45 + k * 2.6;
       const wx = position.x+c*x-s*d, wy = -position.z-s*x-c*d;
-      const speed = 5+13*k;
-      this.add(2,wx,wy,position.y+.65*Math.sin(this.serial*4),c*side*4-s*speed,-s*side*4-c*speed,7*k-1,.032+.053*k);
-      if (j<2 && position.y<4.5 && k<.12+amount) {
-        this.add(0,wx,wy,.18,c*side*5,-s*side*5,1.9,(.31+.74*k)*(.45+.55*amount));
-        this.add(1,wx,wy,.15,c*side*7,-s*side*7,6+k*5,.06+.13*k);
+      const back = (cls === 'archer' ? 19 : 7)+9*k;
+      const lift = cls === 'mage' ? k*8 : (k-.5)*2;
+      const out = side * (cls === 'sword' ? 4 : 1.6);
+      this.add(2,wx,wy,position.y+spread*.44*Math.sin(this.serial*4),c*out-s*back,-s*out-c*back,lift,.027+.042*k);
+      // 지면에서 떨어진 화살 아래에 돌이 솟지 않는다.
+      if (j<2 && position.y < (cls === 'archer' ? .65 : 2.6) && k<.1+amount) {
+        this.add(0,wx,wy,.12,c*side*4,-s*side*4,.72,(.19+.37*k)*(.4+.55*amount));
+        if (j===0) this.add(1,wx,wy,.1,c*side*5,-s*side*5,3+k*3,.05+.1*k);
       }
     }
   }
@@ -116,7 +129,7 @@ void main() {
   if(kind > 1.5) {
     vec2 vel = (modelViewMatrix*vec4(v,0.)).xy;
     axis = vel/max(length(vel),.001);
-    stretch = 2.8+(1.-t)*min(20.,length(vel)*.78);
+    stretch = 2.2+4.*t*(1.-t)*min(10.,length(vel)*.65);
     radius = max(radius, -.00148*eye.z);
   }
   radius = min(radius,max(.0,-eye.z)*.11)*(1.-smoothstep(.66,1.,t));
@@ -153,7 +166,7 @@ void main() {
     c = vec3(.022,.015,.029);
     if(p.y>.09 && d<.7) c = vec3(.16,.11,.08)+vPaint.rgb*.3*(1.-t);
   } else {
-    float d = abs(p.x)+abs(p.y);
+    float d = abs(p.x)+abs(p.y)*(1.-.39*p.x);
     if(d>1.) discard;
     c = mix(vPaint.rgb,vec3(1.),1.-smoothstep(.05,.78,d));
     alpha = (1.-smoothstep(.18,1.,t));

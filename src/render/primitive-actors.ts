@@ -1,6 +1,7 @@
 // 도형 배우의 움직임: 동작 7종(idle·walk·charge·sweep 반복, attack·hit·death 한 번)을 코드로 움직인다.
 // 모양은 primitive-rigs.ts(직업·몬스터)와 primitive-landmarks.ts(중간보스·보물상자)에서 만든다.
 import * as THREE from 'three';
+import { biped, type Assault } from '../motion/assault';
 import { ANIM_SECONDS, type Actor, type Anim } from './assets';
 import { FIELD_BOSS_BUILDERS } from './field-bosses';
 import { LANDMARK_BUILDERS } from './primitive-landmarks';
@@ -32,6 +33,9 @@ const POSE_KEYS = ['hipsY', 'hipsX', 'hipsYaw', 'hipsZ', 'headX', 'aLx', 'aLy', 
 export interface ChargeableActor extends Actor { setCharge(ratio: number): void; }
 
 const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
+const down = new THREE.Vector3(0, -1, 0);
+const armAxis = new THREE.Vector3(), armTurn = new THREE.Quaternion();
+const aim: [number, number, number] = [0, 0, 0];
 
 class PrimitiveActor implements ChargeableActor {
   stepped = false;
@@ -49,16 +53,24 @@ class PrimitiveActor implements ChargeableActor {
   private pull = 0;
   private readonly weaponBaseX: number;
 
-  constructor(rig: Rig) {
+  private assault?: Assault;
+  readonly setVisitorPose?: Actor['setVisitorPose'];
+
+  constructor(rig: Rig, private readonly kind: string) {
     this.rig = rig;
     this.object = rig.root;
     this.weaponBaseX = rig.weapon?.rotation.x ?? 0;
+    if (biped(kind)) this.setVisitorPose = (_pose, _phase, _marching, motion) => { this.assault = motion; };
     // 튕겨 나가는 자세(flung-pose.ts)가 이름으로 찾는 관절
     rig.hips.name = 'spine_01';
     if (rig.head) rig.head.name = 'Head';
     if (rig.armL) rig.armL.name = 'upperarm_l';
     if (rig.armR) rig.armR.name = 'upperarm_r';
     rig.legs.forEach((leg, i) => { leg.g.name = rig.style === 'beast' ? 'leg_' + i : i ? 'thigh_r' : 'thigh_l'; });
+  }
+
+  setEyes(variant: number): void {
+    if (this.rig.eyes) for (const set of this.rig.eyes) set(variant);
   }
 
   private run: string | null = null;
@@ -133,7 +145,7 @@ class PrimitiveActor implements ChargeableActor {
     }
 
     const previousLeg = this.cur.leg;
-    const a = 1 - Math.exp(-rate * dt);
+    const a = this.assault && !this.shot ? 1 : 1 - Math.exp(-rate * dt);
     for (const key of POSE_KEYS) this.cur[key] += (p[key] - this.cur[key]) * a;
     const c = this.cur;
     this.stepped = this.loopAnim === 'walk' && !this.shot && previousLeg !== 0 && previousLeg * c.leg <= 0;
@@ -170,7 +182,31 @@ class PrimitiveActor implements ChargeableActor {
     const sweeping = this.loopAnim === 'sweep' && this.shot !== 'death';
     if (rig.broom) rig.broom.visible = sweeping;
     if (rig.weapon && rig.broom) rig.weapon.visible = !sweeping;
+    if (this.setVisitorPose) {
+      rig.weapon?.rotation.set(this.weaponBaseX, 0, 0);
+      if (this.assault && !this.shot) this.siegePose(this.assault);
+    }
     rig.extra?.(this.t, rig);
+  }
+
+  /** 모델 로딩 전 도형 배우는 팔꿈치가 없어 두 마디의 합으로 팔 전체를 겨눈다. */
+  private siegePose(a: Assault): void {
+    const { hips, head, armR, armL, weapon } = this.rig;
+    hips.rotation.set(a.lean, a.twist, 0);
+    if (head) head.rotation.x = -.57 * a.lean;
+    if (a.walking || !armR || !armL) return;
+    armTurn.copy(hips.quaternion).invert();
+    for (const side of [0, 2] as const) {
+      armAxis.fromArray(a.direction(this.kind, side, aim));
+      a.direction(this.kind, side === 0 ? 1 : 3, aim);
+      armAxis.set(armAxis.x + aim[0], armAxis.y + aim[1], armAxis.z + aim[2]);
+      const arm = side === 0 ? armR : armL;
+      arm.quaternion.setFromUnitVectors(down, armAxis.normalize().applyQuaternion(armTurn));
+    }
+    if (weapon && this.kind === 'demon') {
+      armAxis.fromArray(a.direction(this.kind, 4, aim)).normalize().applyQuaternion(armTurn);
+      weapon.quaternion.setFromUnitVectors(down, armAxis.applyQuaternion(armTurn.copy(armR.quaternion).invert()));
+    }
   }
 
   private loopPose(anim: Anim, p: Pose): void {
@@ -184,7 +220,7 @@ class PrimitiveActor implements ChargeableActor {
         if (beast) { p.leg = Math.sin(t * 3) * 0.06; p.headX = Math.sin(t * 1.7) * 0.1; }
         break;
       case 'walk': {
-        const s = Math.sin(t * 9);
+        const s = Math.sin(this.assault?.walking ? this.assault.cycle * Math.PI * 2 : t * 9);
         p.leg = s * (beast ? 0.5 : 0.6);
         p.aLx = s * 0.6;
         p.aRx = -s * 0.6;
@@ -307,5 +343,5 @@ class PrimitiveActor implements ChargeableActor {
 export function createPrimitiveActor(kind: string): Actor {
   const build = BUILDERS[kind];
   if (!build) throw new Error(`알 수 없는 배우 종류: ${kind}`);
-  return new PrimitiveActor(build());
+  return new PrimitiveActor(build(), kind);
 }

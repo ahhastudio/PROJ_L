@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { brushRandom } from './art-direction';
+import { brushRandom, DETAILED, SKY_SUN } from './art-direction';
 
 // 한 바퀴에 두 번 반복하는 구름띠. 고정된 붓자국을 한 번만 구워 하늘 구체에 입힌다.
 function cloudBank(): THREE.CanvasTexture {
@@ -84,8 +84,28 @@ export function paintSky(mat: THREE.MeshBasicMaterial, horizon: THREE.Color): vo
         float height = smoothstep(.01,.43,dir.y);
         diffuseColor.rgb *= mix(vec3(1.),vec3(.36,.79,1.03),height * day);
         vec3 tint = mix(horizon*1.35,vec3(1.),day);
-        float halo = max(0.,dot(dir,normalize(vec3(.255,.342,-1.))));
+        float halo = max(0.,dot(dir,${DETAILED ? SKY_SUN : 'normalize(vec3(.255,.342,-1.))'}));
         diffuseColor.rgb += vec3(1.,.72,.32) * (.36*pow(halo,52.) + .83*pow(halo,540.) + 1.4*smoothstep(.999,.9992,halo)) * day;
+        ${DETAILED ? `
+        // 구름 아래 푸른 산과 햇빛을 받는 먼 능선. 북쪽 마왕성 주위는 골을 비워 둔다.
+        float bearing = atan(dir.x, -dir.z);
+        float valley = smoothstep(.025,.26,abs(dir.x));
+        float range = .052+.022*sin(12.*bearing)+.014*sin(29.*bearing+.76)
+                    + .008*sin(54.*bearing)+.003*sin(131.*bearing+.7);
+        float ridge = .039+.019*sin(9.*bearing-1.)+.008*sin(31.*bearing)+.003*sin(83.*bearing);
+        float light = smoothstep(.6,.97,halo);
+        float peak = valley*range-dir.y;
+        float snow = peak-.007+.004*sin(108.*bearing+.8)+.002*sin(197.*bearing);
+        float hill = valley*ridge-dir.y;
+        vec3 mist = mix(vec3(.57,.77,.96),vec3(1.,.83,.53),.54*light);
+        vec3 stone = mix(vec3(.32,.50,.73),mist,.56*smoothstep(.0,.064,peak));
+        float slope = sin(12.*bearing+1.57)+1.2*cos(29.*bearing+.76)+.42*cos(54.*bearing);
+        stone *= 1. - .11*smoothstep(.03,.3,slope+peak*43.-.63);
+        stone = mix(stone,mist,.84*(1.-smoothstep(-.001,.001,snow))*smoothstep(.058,.081,range));
+        diffuseColor.rgb = mix(diffuseColor.rgb,stone,day*smoothstep(-.001,.001,peak)*.86);
+        diffuseColor.rgb = mix(diffuseColor.rgb,mix(vec3(.19,.43,.55),mist,.31),
+          day*smoothstep(-.001,.001,hill)*.82);
+        ` : ''}
         diffuseColor.rgb = mix(diffuseColor.rgb, bank.rgb * tint, bank.a * smoothstep(.015,.18,dir.y) * .96);
       `);
   };

@@ -1,8 +1,9 @@
-import { brushRandom, ILLUSTRATED } from './art-direction';
+import { brushRandom, DETAILED, ILLUSTRATED } from './art-direction';
 // 땅·길의 잔무늬: 구역 색(꼭짓점 색) 위에 무채색 밝기 무늬(public/assets/ground.jpg, 평균 0.5)를 ×2로 곱한다.
 // R=풀, G=흙, B=큰 얼룩. 자리는 메시의 로컬 좌표(= sim 세계 좌표)라 떠다니는 원점이 움직여도 미끄러지지 않고,
 // 멀리서는 밉맵이 평균(0.5 → ×1)으로 모여 무늬가 저절로 사라진다. 파일이 없으면 ×1(무늬 없음)로 남는다.
 import * as THREE from 'three';
+import { TERRAIN_PAINT, strataMap } from './landforms';
 import { THEMES, ZONES, type Weights } from './palettes';
 
 /** 흙 무늬의 몫 0(풀)..1(흙): 황무지·마왕령·설원은 흙, 나머지는 풀. */
@@ -73,7 +74,7 @@ function brushTile(): THREE.CanvasTexture {
   return strokes;
 }
 
-function illustratedGround(field: boolean): string {
+function illustratedGround(field: boolean, terrain: boolean): string {
   return /* glsl */ `{
     vec2 gq = mat2(.8,-.6,.6,.8)*vGroundPos;
     vec3 micro = texture2D(groundMap,vGroundPos / 7.).rgb;
@@ -89,7 +90,15 @@ function illustratedGround(field: boolean): string {
       cool = mix(vec3(.92,.96,.94),cool,.16 + .68*nearDetail);
       diffuseColor.rgb *= mix(cool,vec3(.94+.1*patchTone),vSoil);
       diffuseColor.rgb *= mix(micro.r+mid.r,micro.g+mid.g,vSoil) * (.48+.52*wide);
-      diffuseColor.rgb *= 1. + brush * nearDetail * 1.42;
+      ${DETAILED ? `
+      // 그림책의 큰 색면을 먼저 잡고, 가까이에서만 붓 터치를 읽게 한다.
+      float green = smoothstep(.02,.14,diffuseColor.g-diffuseColor.r)*(1.-vSoil);
+      vec3 grass = diffuseColor.rgb * mix(vec3(.62,.81,1.13),vec3(.89,.82,.98),patchTone);
+      grass += vec3(.006,.019,.045)*(1.-patchTone);
+      diffuseColor.rgb = mix(diffuseColor.rgb,grass,green);
+      diffuseColor.rgb *= 1. + brush * nearDetail * .92;
+      ${terrain ? TERRAIN_PAINT : ''}
+      ` : 'diffuseColor.rgb *= 1. + brush * nearDetail * 1.42;'}
     ` : `
       float u = abs(vRoadSide);
       float wear = u + ((micro.g-.5)*.48 + (mid.b-.5)*.83 + brush*.21)*nearDetail;
@@ -99,26 +108,59 @@ function illustratedGround(field: boolean): string {
       diffuseColor.rgb *= (micro.g+mid.g)*(.7+.3*wide) * vec3(1.11,.96,.84);
       diffuseColor.rgb *= 1. + .12*patchTone - .13*track + brush*nearDetail*1.7;
       diffuseColor.rgb *= mix(vec3(1.),vec3(.5,.47,.56),verge * nearDetail);
+      ${DETAILED ? `
+      float along = length(vGroundPos);
+      float drift = .024*sin(along*.53)+.032*sin(along*.18)+.065*(mid.g-.5);
+      float tire = abs(u-.435+drift+.17*(micro.g-.5));
+      float pressed = (1.-smoothstep(.023,.05,tire))*smoothstep(.35,.5,mid.b);
+      float edge = smoothstep(.024,.05,tire)*(1.-smoothstep(.055,.082,tire));
+      float broken = smoothstep(.435,.57,mid.b+.45*(micro.r-.5));
+      float bank = smoothstep(.67,.93,wear+.18*(mid.g-.5));
+      diffuseColor.rgb *= 1.+(.13*edge-.235*pressed+.085*broken-.12*bank)*nearDetail;
+      diffuseColor.rgb *= mix(vec3(1.),vec3(.78,.94,.77),bank*broken*nearDetail);
+      ` : ''}
     `}
+    ${DETAILED ? `
+    // 높은 시점에서는 설원과 풀밭의 밝은 무늬를 눌러 길 위 대열이 먼저 읽히게 한다.
+    float overhead = smoothstep(.52,.94,abs(viewMatrix[1].z))*smoothstep(28.,105.,length(vViewPosition));
+    ${field ? `
+    float value = dot(diffuseColor.rgb,vec3(.299,.587,.114));
+    diffuseColor.rgb *= 1. - .25*overhead*smoothstep(.22,.75,value);
+    diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.17,.24,.31),.10*overhead);
+    ` : `
+    diffuseColor.rgb *= mix(vec3(1.),vec3(1.13,1.04,.98),overhead);
+    `}
+    // 구름 그림자 두 겹. 큰 무늬를 지면 좌표에 놓아 카메라가 달려도 같이 밀리지 않는다.
+    vec2 cloudUV = gq*vec2(.009,.014) - vec2(.0018,.0011)*uBreeze;
+    float cloud = texture2D(groundMap,cloudUV).b;
+    float sunBreak = smoothstep(.444,.55,cloud + .09*(mid.b-.5));
+    float nearHome = 1.-smoothstep(4.,23.,length(vGroundPos));
+    float clear = mix(sunBreak,1.,nearHome*.72);
+    diffuseColor.rgb *= mix(vec3(.68,.8,.96),vec3(1.06,1.,.97),clear);
+    diffuseColor.rgb += vec3(.006,.014,.031)*(1.-clear);
+    ` : ''}
   }`;
 }
 
 /** 재질에 땅 무늬를 더한다. 흙의 몫을 꼭짓점 속성 soil에서 읽거나('field') 늘 흙이다('road'). */
-export function groundDetail<M extends THREE.Material>(mat: M, kind: 'field' | 'road'): M {
+export function groundDetail<M extends THREE.Material>(mat: M, kind: 'field' | 'land' | 'road', breeze = { value: 0 }): M {
   const map = detailTexture();
-  const field = kind === 'field';
+  const field = kind !== 'road', terrain = DETAILED && kind === 'land';
   if (ILLUSTRATED) mat.defines = { ...mat.defines, INK_GROUND: 1 };
   mat.onBeforeCompile = (shader) => {
+    if (DETAILED) shader.uniforms.uBreeze = breeze;
     shader.uniforms['groundMap'] = map;
     if (ILLUSTRATED) shader.uniforms.brushMap = { value: brushTile() };
     const road = ILLUSTRATED && !field;
-    const attribute = field ? 'attribute float soil;' : road ? 'attribute float roadSide;' : '';
-    const assign = field ? 'vSoil = soil;' : road ? 'vRoadSide = roadSide;' : '';
+    if (terrain) shader.uniforms.strataMap = { value: strataMap() };
+    const attribute = terrain ? 'attribute float soil; attribute vec4 terrain;' : field ? 'attribute float soil;' : road ? 'attribute float roadSide;' : '';
+    const assign = terrain ? 'vSoil = soil; land = terrain;' : field ? 'vSoil = soil;' : road ? 'vRoadSide = roadSide;' : '';
     const vary = `varying highp vec2 vGroundPos;
+      ${terrain ? 'varying vec4 land;' : ''}
       ${field ? 'varying float vSoil;' : road ? 'varying float vRoadSide;' : ''}
     `;
-    const samplers = ILLUSTRATED ? 'uniform sampler2D groundMap, brushMap;' : 'uniform sampler2D groundMap;';
-    const paint = ILLUSTRATED ? illustratedGround(field) : GLSL.replace('SOIL', field ? 'vSoil' : '1.0');
+    const samplers = (terrain ? 'uniform sampler2D strataMap;' : '') + (ILLUSTRATED ? 'uniform sampler2D groundMap, brushMap; uniform float uBreeze;' : 'uniform sampler2D groundMap;');
+    const paint = ILLUSTRATED ? illustratedGround(field, terrain) : GLSL.replace('SOIL', field ? 'vSoil' : '1.0');
     shader.vertexShader = `${attribute}\n${vary}${shader.vertexShader}`
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvGroundPos = position.xz; ${assign}`);
     shader.fragmentShader = `${samplers}\n${vary}${shader.fragmentShader}`

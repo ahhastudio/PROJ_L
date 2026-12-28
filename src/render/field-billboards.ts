@@ -69,7 +69,12 @@ function billboard(frame: Frame, atlas: THREE.Texture, height: number, prop: boo
           // 풀백의 각 칸은 방향 대신 한 걸음의 시점이다.
           tile = vec2(floor(fract(instanceColor.r) * VIEWS), row);
         #else
-          float angle = atan(dot(eye, body[0].xyz), dot(eye, body[2].xyz));
+          // 다른 가로·세로 배율이 시점 선택에 섞이지 않게 축 길이를 걷어낸다.
+          vec2 localEye = vec2(dot(eye, body[0].xyz), dot(eye, body[2].xyz));
+          #ifndef FIELD_PROP
+            localEye /= vec2(length(body[0].xyz), length(body[2].xyz));
+          #endif
+          float angle = atan(localEye.x, localEye.y);
           tile = vec2(mod(floor(angle * (VIEWS / PI2) + .5), VIEWS), row);
         #endif
         #ifdef FIELD_PROP
@@ -82,7 +87,7 @@ function billboard(frame: Frame, atlas: THREE.Texture, height: number, prop: boo
         #endif
         vec4 mvPosition = viewMatrix * world;
         #ifndef FIELD_PROP
-          mvPosition.xy += position.xy * length(body[1].xyz);
+          mvPosition.xy += position.xy * vec2(length(body[0].xyz), length(body[1].xyz));
         #endif
         gl_Position = projectionMatrix * mvPosition;
         #include <logdepthbuf_vertex>

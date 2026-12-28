@@ -1,33 +1,33 @@
 {
   "roundTree": {
     "row": 0,
-    "size": 5.7089,
-    "center": 2.348
+    "size": 5.5467,
+    "center": 2.2916
   },
   "roundTree2": {
     "row": 1,
-    "size": 5.3463,
-    "center": 2.1903
+    "size": 5.5602,
+    "center": 2.2975
   },
   "pine": {
     "row": 2,
-    "size": 8.4194,
-    "center": 3.6606
+    "size": 8.45,
+    "center": 3.5939
   },
   "pine2": {
     "row": 3,
-    "size": 6.3495,
-    "center": 2.7606
+    "size": 6.5917,
+    "center": 2.7859
   },
   "autumnTree": {
     "row": 4,
-    "size": 5.6718,
-    "center": 2.4017
+    "size": 5.5602,
+    "center": 2.2975
   },
   "snowPine": {
     "row": 5,
-    "size": 7.6691,
-    "center": 3.3344
+    "size": 7.804,
+    "center": 3.3131
   },
   "deadTree": {
     "row": 6,

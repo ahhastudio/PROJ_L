@@ -37,7 +37,7 @@ function den(flag = 0xc0392b): THREE.Mesh {
   return mesh;
 }
 
-function pillar(color: number, clear?: readonly [number, number]): THREE.Mesh {
+function pillar(color: number, clear?: readonly [number, number]) {
   const geo = new THREE.CylinderGeometry(PILLAR_RADIUS, PILLAR_RADIUS * 1.6, PILLAR_HEIGHT, 10, clear ? 40 : 8, true);
   const pos = geo.getAttribute('position');
   const cols = new Float32Array(pos.count * 4);
@@ -60,9 +60,10 @@ function pillar(color: number, clear?: readonly [number, number]): THREE.Mesh {
 
 export class LandmarkMarkers {
   private readonly markers = new Map<string, THREE.Group>();
+  private readonly pillars: { site: THREE.Group; beam: ReturnType<typeof pillar> }[] = [];
   private readonly clock = { value: 0 };
 
-  constructor(stage: Stage, data: GameData) {
+  constructor(private readonly stage: Stage, data: GameData) {
     for (const l of data.landmarks) {
       if (l.hidden) continue;   // 숨은 상자는 자리 표식(깃발·빛기둥)이 없다
       const g = new THREE.Group();
@@ -70,7 +71,9 @@ export class LandmarkMarkers {
       else {
         const { flag, beam } = COLORS[l.kind];
         if (l.kind === 'miniboss') g.add(den(flag));
-        g.add(pillar(beam, l.kind === 'chest' ? CHEST_CLEAR : undefined));
+        const light = pillar(beam, l.kind === 'chest' ? CHEST_CLEAR : undefined);
+        this.pillars.push({ site: g, beam: light });
+        g.add(light);
       }
       const b = (l.bearingDeg * Math.PI) / 180;
       stage.place(g, l.r * Math.sin(b), l.r * Math.cos(b), 0, b);   // 앞(-z)이 바깥, 입구(+z)가 집 쪽
@@ -79,7 +82,18 @@ export class LandmarkMarkers {
     }
   }
 
-  update(t: number): void { this.clock.value = t; }
+  update(t: number): void {
+    this.clock.value = t;
+    // 원거리 길잡이가 근접 장면을 가리지 않게 한다. 초점은 추적 중 카메라보다 수백 m 늦을 수 있다.
+    const { camera, origin } = this.stage;
+    const x = camera.position.x - origin.position.x, z = camera.position.z - origin.position.z;
+    for (const { site, beam } of this.pillars) {
+      if (!site.visible) continue;
+      const d = Math.hypot(site.position.x - x, site.position.z - z);
+      beam.visible = d > 90;
+      beam.material.opacity = smoothstep(90, 240, d);
+    }
+  }
 
   setDone(done: string[]): void {
     for (const [id, g] of this.markers) g.visible = !done.includes(id);

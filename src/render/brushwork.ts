@@ -82,6 +82,31 @@ export const COSTUME = /* glsl */ `
   outgoingLight += detail * bounce * vec3(.095,.032,.018);
   outgoingLight *= 1. - detail*.075*smoothstep(.9,1.21,vRest.y)*(1.-smoothstep(1.21,1.28,vRest.y));
 #endif
+#ifdef INK_HIDE
+  // 피부는 넓은 색면을 유지하고 빛을 받는 모서리와 턱 아래의 색온도를 갈라 준다.
+  float plane = dot(normal,viewMatrix[1].xyz);
+  outgoingLight *= mix(vec3(1.),vec3(.81,.72,.86),detail*(1.-smoothstep(-.51,-.44,plane)));
+  outgoingLight += diffuseColor.rgb * detail * vec3(.22,.165,.067)*smoothstep(.42,.49,plane);
+  outgoingLight += vec3(.096,.04,.013)*detail*fillShape(abs(ndv-.32)-.044)*max(0.,nl);
+#endif
+#ifdef INK_BONE
+  outgoingLight *= mix(vec3(1.),vec3(.92,.76,.56),detail*shade);
+  outgoingLight += vec3(.12,.1,.059)*detail*smoothstep(.74,.79,nl);
+#endif
+#ifdef INK_WING
+  float membrane = abs(vRest.x) - .53*vRest.y;
+  float fold = abs(fract(membrane*4.1)-.5);
+  outgoingLight += vec3(.13,.019,.038)*detail*(.34+.66*shade)*fillShape(fold-.33);
+  outgoingLight *= 1.-.36*detail*fillShape(fold-.04);
+#endif
+#ifdef INK_FUR
+  // 짧은 털을 같은 방향으로 뭉쳐 그린다. 갈기와 볼의 음영 경계를 결을 따라 끊는다.
+  vec2 comb = vec2(q.x + .46*q.y, q.y - .46*q.x);
+  float tufts = nib(comb*22.,.145);
+  float tips = nib((comb+vec2(.069,.03))*22.,.115);
+  outgoingLight *= 1.-.37*tufts*(.34+.66*shade)*detail;
+  outgoingLight += vec3(.148,.161,.18)*tips*detail*smoothstep(-.34,.34,nl);
+#endif
 #ifdef INK_LOCKS
   vec3 hair = vRest*vec3(1.,1.,1.15);
   float comb = hair.x + hair.z*.55 + .06*sin(hair.y*7.+hair.x*2.);
@@ -89,6 +114,12 @@ export const COSTUME = /* glsl */ `
   float shine = dot(normal,normalize(eye+sunDir))+.055*sin(comb*76.);
   float locks = 1.-smoothstep(.006,.025,fwidth(comb));
   outgoingLight *= 1. - .38*locks*fillShape(groove-.042)*smoothstep(.35,.61,stroke);
+  #ifdef INK_HERO
+    // 머리 덩어리를 가로지르는 반사광. 결마다 끝을 끊어 머리가 돌아가도 형태가 유지된다.
+    float crown = dot(normal,normalize(vec3(.28,.87,.39)))+.09*(stroke-.5);
+    float ribbon = fillShape(abs(crown-.74)-.064+.035*sin(56.*comb));
+    outgoingLight += vec3(.124,.069,.036)*ribbon*detail*(.45+.55*locks);
+  #endif
   outgoingLight += vec3(.094,.056,.028)*locks*smoothstep(.92,.95,shine)*(1.-smoothstep(.967,1.,shine));
 #endif
 `;
@@ -123,7 +154,36 @@ export const NIGHTCAP = /* glsl */ `
 `;
 
 export const GROVE = /* glsl */ `
-#ifdef INK_FOLIAGE
+#ifdef INK_CANOPY
+  // 표면에 붙은 잎 무늬 대신 밝은 면과 그늘진 면을 분리한다.
+  float foliage = smoothstep(.014,.072,diffuseColor.g-diffuseColor.r);
+  float crownTop = smoothstep(.1,.53,vInkN.y);
+  float under = 1. - smoothstep(-.42,.08,vInkN.y);
+  outgoingLight *= mix(vec3(1.),vec3(.56,.69,.84),under*foliage);
+  outgoingLight += diffuseColor.rgb * foliage * crownTop * vec3(.14,.18,.064);
+  // 잎이 겹치는 자리의 그림자를 두 단계로 묶고 가장자리에 햇빛 조각을 남긴다.
+  float clump = inkNoise(vRest*vec3(5.,7.8,5.));
+  float fleck = inkNoise(vRest*vec3(12.,22.,12.));
+  float spots = .58*clump+.42*fleck;
+  float local = detail*foliage*(1.-smoothstep(.026,.108,length(fwidth(vRest))));
+  vec2 unit = (vRest.xy+vRest.z*vec2(.53,-.32))*vec2(3.8,5.5);
+  unit.x += floor(unit.y)*.63;
+  float seed = inkHash(vec3(floor(unit),2.));
+  vec2 pair = fract(unit)-.5;
+  pair.y += .25*(seed-.5) - .51*abs(pair.x);
+  float bud = fillShape(length((pair-vec2(.133,-.044))*vec2(1.,1.36))-.108);
+  bud += fillShape(length((pair-vec2(-.09,-.064))*vec2(1.,1.42))-.081);
+  float gap = smoothstep(.63,.668,spots);
+  outgoingLight += (.33*diffuseColor.rgb+vec3(.005,.039,.009))*shade*foliage;
+  outgoingLight *= 1.-local*.19*(1.-smoothstep(.369,.42,spots));
+  outgoingLight += local*(vec3(.026,.045,.008)*gap + vec3(.132,.157,.024)*bud*smoothstep(.56,.76,seed));
+  outgoingLight += diffuseColor.rgb * vec3(.36,.28,.18)*shade*(1.-foliage);
+  vec2 grainUV = vec2(vRest.x+.77*vRest.z,vRest.y);
+  float grain = grainUV.x*4.7+.21*sin(grainUV.y*3.8+grainUV.x*3.)+.46*stroke;
+  float groove = fillShape(abs(fract(grain)-.5)-.053)*smoothstep(.31,.62,stroke);
+  float bark = (1.-foliage)*(1.-smoothstep(.11,.27,diffuseColor.b));
+  outgoingLight *= 1.-.39*groove*detail*bark*(1.-smoothstep(1.75,2.35,vRest.y));
+#elif defined(INK_FOLIAGE)
   // 긴 나뭇결과 밝은 접힌 잎. 주황색 단풍도 높이로 줄기와 구분한다.
   float foliage = max(smoothstep(.015,.081,diffuseColor.g-diffuseColor.r),
     step(1.91,vRest.y)*smoothstep(.28,.55,diffuseColor.r));
@@ -170,11 +230,25 @@ export const ARMOUR = /* glsl */ `
   float reflection = dot(normal,normalize(eye+sunDir));
   float shine = smoothstep(.84,.872,reflection+.08*(stroke-.5));
   float strip = dot(reflect(-eye,normal),vec3(.33,.94,0.));
+  // 금속에 걸린 하늘과 지면의 경계는 천보다 단단하고 좁게 남긴다.
+  float horizon = dot(reflect(-eye,normal),viewMatrix[1].xyz);
+  outgoingLight += vec3(.075,.117,.17)*detail*smoothstep(.02,.1,horizon);
+  outgoingLight += vec3(.39,.29,.16)*detail*fillShape(abs(horizon-.04)-.036);
+  #ifdef INK_PLATE
+    outgoingLight += vec3(.15,.19,.235)*detail*fillShape(abs(horizon-.42)-.079);
+    outgoingLight *= 1.-.26*detail*(1.-smoothstep(-.37,-.33,horizon));
+  #endif
   float nick = nib(mat2(.7,-.71,.71,.7)*q*23.,.116)*smoothstep(.53,.72,stroke);
   outgoingLight *= 1.-detail*(.26*(1.-smoothstep(-.28,-.14,strip))+.39*nick);
   outgoingLight += detail*(vec3(.47,.405,.27)*shine + vec3(.33,.35,.38)*fillShape(abs(strip-.16)-.067));
 #endif
 #ifdef INK_HORN
+  #ifndef INK_ROYAL
+    // 송곳니와 뿔은 천보다 좁고 매끈한 반사광을 받는다.
+    float polish = dot(normal,normalize(eye+sunDir));
+    outgoingLight += detail * vec3(.21,.15,.095)*smoothstep(.9,.94,polish);
+    outgoingLight += detail * vec3(.065,.082,.114)*fillShape(abs(ndv-.46)-.054);
+  #endif
   float ridge = fract((vRest.y+.34*abs(vRest.x))*11.+.41*stroke);
   float fine = 1.-smoothstep(.012,.047,length(fwidth(vRest)));
   outgoingLight *= 1.-.4*fine*fillShape(ridge-.14);

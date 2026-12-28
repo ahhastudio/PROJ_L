@@ -272,3 +272,46 @@ describe('개척한 길 끝에서 오는 무리', () => {
     expect(guests.guests.filter(g => g.queued && g.monster.alive && g.monster.type === 'demon').length).toBeGreaterThan(150);
   }, 60000);
 });
+
+it('포탑 충격은 맞은 개체와 방향을 전하고 처치 보상은 한 번만 생긴다', () => {
+  const p = newProgress(), { guests } = yard();
+  p.levels.item_fan = 1;
+  const stats = computeStats(p, data), gear = new YardTurrets(data, () => p);
+  gear.sync(stats);
+  const turret = gear.turrets[0];
+  turret.facing = Math.PI / 2;
+  turret.wait = 0;
+  for (const g of guests.guests) g.monster.alive = false;
+  const victim = guests.guests[0].monster;
+  Object.assign(victim, { wx: turret.x + 8, wy: turret.y, alive: true, hp: .001, maxHp: 100, gold: 10, population: undefined });
+  const hits: number[] = [];
+  gear.onStrike = (m, bearing) => {
+    expect(m).toBe(victim);
+    expect(m.alive).toBe(false);
+    hits.push(bearing);
+  };
+  const events = gear.step(.25, guests, stats, false);
+  expect(hits).toHaveLength(1);
+  expect(hits[0]).toBeCloseTo(Math.PI / 2);
+  expect(events.filter(e => e.type === 'kill')).toHaveLength(1);
+});
+
+it('가시로 쓰러진 손님과 그 처치 보상을 짝지어 한 번씩 전달한다', () => {
+  const { world, guests, siege, stats } = yard();
+  stats.house.spikes = 25;
+  const victims = new Set();
+  siege.onThorn = (event, m) => {
+    expect(m.alive).toBe(false);
+    expect(guests.biters).toContain(m);
+    expect(event.by).toBe('defense');
+    expect(event.gold).toBeGreaterThan(0);
+    expect(victims.has(m)).toBe(false);
+    victims.add(m);
+  };
+  for (let t = 0; t < 105 && victims.size < 2; t += .05) {
+    world.step(.05, false);
+    guests.step(.05, 0, 11.5, 0, false, false);
+    siege.step(.05, guests, stats, CALM);
+  }
+  expect(victims.size).toBeGreaterThanOrEqual(2);
+});

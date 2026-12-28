@@ -6,6 +6,7 @@ import { propMaterial, type PropKind, type PropModel } from './models';
 import { groundDetail } from './ground-detail';
 import { addOutline, toonMaterial } from './toon';
 import { FloodBodies } from './flood-bodies';
+import { monsterBuild } from './monster-build';
 import { TickTween } from './tick-tween';
 import kinds from './raid-mobs.json';
 
@@ -45,12 +46,14 @@ export class FloodView {
       uniform float clock, pixels, progress, girth;
       attribute vec3 previous;
       attribute vec2 launch;
+      attribute vec2 proportions;
       attribute vec4 look;
       attribute float fade, pace, hitUntil;
       varying float tone, size, seen, hit;
-      varying vec2 tile, turn;
+      varying vec2 tile, turn, aspect;
       varying vec3 body;
       void main() {
+        vec2 buildScale = proportions / 200.;
         float seed = float(gl_VertexID);
         float phase = fract(seed*.61803);
         tone = fract(seed*.731);
@@ -72,7 +75,7 @@ export class FloodView {
         // 폭심에서 방사형으로 튀어 오른다. 검기에 쓰러진 마리는 양옆으로 갈라진다.
         vec2 impulse = blasted ? launch*(5.+5.*tone) + scatter*1.4
                                : outward*(2.+3.*tone) + vec2(-outward.y,outward.x)*scatter.x*4.;
-        q.y = .58 + .14*abs(stride)*pace + 54.*flight*flight*age*(1.-age) + .46*recoil;
+        q.y = .58*buildScale.y + .14*abs(stride)*pace + 54.*flight*flight*age*(1.-age) + .46*recoil;
         q.xz += outward*(.48*recoil) + impulse*age*(1.35-.35*age);
         // 화면에서 실제로 이동하는 쪽으로 몸을 기울인다. 대기 중에는 정지한다.
         vec2 travel = (mat3(modelViewMatrix)*vec3(position.x-previous.x,0.,position.z-previous.z)).xy;
@@ -82,7 +85,9 @@ export class FloodView {
         vec4 mv = modelViewMatrix*vec4(q,1.);
         gl_Position = projectionMatrix * mv;
         if (age >= 1. || hidden) gl_Position = vec4(2.,2.,2.,1.);
-        float width = look.w == ${kinds.indexOf('dragon')}. ? 3.65 : .92 + phase*.12;
+        float span = max(buildScale.x, buildScale.y);
+        aspect = span / buildScale;
+        float width = look.w == ${kinds.indexOf('dragon')}. ? 3.65 : .98 * span;
         // 멀리서도 머리색과 아래쪽 먹선이 각각 최소 한 픽셀은 남게 한다.
         float projected = pixels * projectionMatrix[1][1] * girth * width / -mv.z;
         projected *= mix(1.14,.86,smoothstep(5.,22.,projected));
@@ -96,7 +101,7 @@ export class FloodView {
       uniform sampler2D atlas;
       uniform bool ready;
       varying float tone, size, seen, hit;
-      varying vec2 tile, turn;
+      varying vec2 tile, turn, aspect;
       varying vec3 body;
       void main() {
         // 나타나고 흐려질 때 점점이 비워 낸다
@@ -104,7 +109,7 @@ export class FloodView {
         vec3 col;
         if (size < 7.5 || !ready) {
           // 한 점 안에서 각진 머리와 남색 외곽선, 발밑 그림자를 함께 그린다.
-          vec2 p = gl_PointCoord*2.-1.;
+          vec2 p = (gl_PointCoord*2.-1.) * aspect;
           vec2 a = abs(p);
           float edge = max(max(a.x, a.y), .69*(a.x+a.y));
           // 머리는 넓히고 발밑은 좁혀, 멀리서도 작은 몸의 앞뒤가 읽히게 한다.
@@ -116,7 +121,7 @@ export class FloodView {
           col = mix(body*shade, ink, rim);
         } else {
           // 각 칸은 64px. 가장 작은 밉도 8px로 제한해서 이웃 칸 색을 피한다.
-          vec2 st = mat2(turn.x,turn.y,-turn.y,turn.x)*(gl_PointCoord-.5)+.5;
+          vec2 st = (mat2(turn.x,turn.y,-turn.y,turn.x)*(gl_PointCoord-.5))*aspect+.5;
           if (any(greaterThan(abs(st-.5),vec2(.5)))) discard;
           vec2 uv = (tile + clamp(st, .0625, .9375)) / vec2(5.,4.);
           vec4 sprite = textureLod(atlas, uv, clamp(log2(36./size), 0., 3.));
@@ -164,7 +169,14 @@ export class FloodView {
     const look = new Uint8Array(4*n);
     const looks = grid.theme === 'snow' ? SNOW_LOOKS : LOOKS;
     const fallback = looks.get('goblin')!;
-    for (let i = 0; i < n; i++) look.set(looks.get(monsters[i].type) ?? fallback, 4*i);
+    const builds = new Uint8Array(2*n);
+    for (let i = 0; i < n; i++) {
+      look.set(looks.get(monsters[i].type) ?? fallback, 4*i);
+      const build = monsterBuild(monsters[i]);
+      builds[2*i] = Math.round(200*build.x);
+      builds[2*i+1] = Math.round(200*build.y);
+    }
+    this.geometry.setAttribute('proportions', new THREE.BufferAttribute(builds, 2));
     this.geometry.setAttribute('look', new THREE.BufferAttribute(look, 4));
     const atlas = new THREE.TextureLoader().load(new URL('./raid-mobs.png', import.meta.url).href,
       () => { this.uniforms.ready.value = true; });

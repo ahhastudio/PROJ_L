@@ -15,7 +15,7 @@ export function companionGold(stats: PartyStats, data: GameData): number {
   return monsterGold('goblin', data) * stats.goldMult * data.balance.idle.rate;
 }
 
-/** 동료의 차례: 성직자(cls 'priest')는 공격이 아니라 주인공을 축복하러 오는 차례다(gold 0). */
+/** 동료의 차례. 성직자(cls 'priest')는 이때 주인공을 축복한다(gold 0). */
 export interface CompanionShot { cls: ClassId; gold: number; }
 
 /** 추적하는 공격이 나는 동안에도 마당에서 계속 쏘는 동료. 성직자의 축복과 그 합동기에 함께한 영웅은 돌아와서 잇는다. */
@@ -70,7 +70,7 @@ export class CompanionSim {
     for (const cls of who) {
       this.left[cls] -= dt * (stats.haste?.[cls] ?? 1);
       if (this.left[cls] > 1e-9) continue;
-      // 성직자는 쏘지 않고 bless.every마다 주인공에게 와서 축복한다(골드 없음)
+      // 성직자는 유탄 주기와 별개로 bless.every마다 주인공에게 와서 축복한다(골드 없음)
       const priest = cls === 'priest';
       this.left[cls] += priest ? stats.bless?.every ?? this.data.balance.idle.interval : stats.allyInterval ?? this.data.balance.idle.interval;
       out.push({ cls, gold: priest ? 0 : companionGold(stats, this.data) });

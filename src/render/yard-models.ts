@@ -2,13 +2,14 @@
 // 모두 꼭짓점 색을 합친 메시 하나 + 외곽선. 원점은 바닥 가운데, 앞은 -z.
 import * as THREE from 'three';
 import type { HouseSkin } from '../options';
+import { DETAILED } from './art-direction';
 import { regionalRail } from './fence-style';
 import { box, cone, cyl, merge, part, prism, WOOD, WOOD_LIGHT } from './models';
 import { bakedProp } from './prop-assets';
 import { simToWorld, yawOf } from './scene';
 import { addOutline, toonMaterial } from './toon';
 
-function mesh(parts: THREE.BufferGeometry[], outline: number): THREE.Mesh {
+function mesh(parts: THREE.BufferGeometry[], outline: number) {
   const m = new THREE.Mesh(merge(parts), toonMaterial(0xffffff, { vertexColors: true }));
   if (outline > 0) addOutline(m, outline);
   return m;
@@ -79,7 +80,12 @@ export function ringFence(radius: number, gapHalf: number, sectors = 1, skin: Ho
       }
       prev = [x, z];
     }
-    out.push({ mesh: mesh(parts, 0.035), bearing: gapHalf + (span * (i0 + i1)) / (2 * n), half: span * (i1 - i0) / (2 * n) });
+    const section = mesh(parts, .035);
+    if (DETAILED && skin === 'original') {
+      section.material.defines!.INK_PALISADE = 1;
+      section.receiveShadow = false;
+    }
+    out.push({ mesh: section, bearing: gapHalf + (span * (i0 + i1)) / (2 * n), half: span * (i1 - i0) / (2 * n) });
   }
   return out;
 }
@@ -209,6 +215,30 @@ export function barrels(): THREE.Mesh {
 
 /** 우체통(빨간 깃발). */
 export function mailbox(): THREE.Mesh {
+  if (DETAILED) {
+    // 3인칭에서 오래 보이는 소품. 둥근 법랑 뚜껑과 편지 봉인, 황동 경첩.
+    const parts = [
+      part(box(.105,1.07,.105), WOOD, { y:.535 }),
+      part(box(.15,.16,.15), 0x613946, { y:.08 }),
+      part(box(.43,.07,.61), WOOD_LIGHT, { y:1.034 }),
+      part(box(.37,.19,.55), 0x365d9e, { y:1.159 }),
+      part(cyl(.186,.186,.55,16), 0x4578bb, { y:1.241, rx:Math.PI/2 }),
+      part(box(.034,.33,.034), 0x713447, { x:.199,y:1.346,z:-.08 }),
+      part(box(.032,.117,.183), 0xfa5040, { x:.2,y:1.49,z:-.011 }),
+      part(cyl(.038,.038,.058,8), 0xffc55e, { x:.208,y:1.202,z:-.08,rz:Math.PI/2 }),
+    ];
+    for (const s of [-1,1]) {
+      const z = s*.286;
+      parts.push(part(box(.315,.174,.026), 0x203751, {y:1.177,z}),
+        part(cyl(.157,.157,.026,16), 0x244771, {y:1.241,z,rx:Math.PI/2}),
+        part(box(.188,.038,.035), 0x160f2c, {y:1.31,z:z*1.016}),
+        part(box(.214,.121,.032), 0xffe7a4, {y:1.184,z:z*1.027}),
+        part(cyl(.028,.028,.015,8), 0xdc3834, {y:1.18,z:z*1.109,rx:Math.PI/2}));
+      for (const d of [-1,1]) parts.push(
+        part(box(.12,.013,.014),0x903e35,{x:d*.049,y:1.209,z:z*1.092,rz:d*.49}));
+    }
+    return mesh(parts,.014);
+  }
   return mesh([
     part(box(0.1, 1.1, 0.1), WOOD, { y: 0.55 }),
     part(box(0.35, 0.3, 0.55), 0x4f8ad8, { y: 1.2 }),

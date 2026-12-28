@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { ClassId } from '../sim/types';
 import { TIGER_GAIT, TORTOISE_GAIT } from './guardian-gait';
 import { guardianForm } from './guardian-forms';
+import { fieldSun, DETAILED } from './art-direction';
 import { INK_NOISE, PEN } from './brushwork';
 
 export type BeastKind = 'tiger' | 'dragon' | 'phoenix' | 'tortoise';
@@ -185,6 +186,7 @@ const FRAGMENT = (kind: BeastKind) => `
 #ifdef BLESSING
 uniform float uOpacity;
 #endif
+uniform vec3 uFieldSun;
 uniform float uFlight; uniform float uSweep; uniform float uLevel; uniform float uVivid; uniform vec3 uEye; uniform vec3 uBody; uniform vec3 uAccent; uniform vec3 uGlow; uniform float uLight; uniform float uTime; uniform float uHull;
 varying float vAccent; varying vec3 vN; varying vec3 vView; varying vec3 vP;
 ${INK_NOISE}
@@ -214,7 +216,12 @@ void main() {
     ${SHELL[kind]}
   }
   // 툰 재질과 같은 펜촉과 반사색. 모델 좌표에 그려 달리는 동안에도 결이 따라간다.
-  float lit = dot(n, normalize(vec3(.28,.82,.48)));
+  vec3 key = normalize(vec3(.28,.82,.48));
+  // 개방과 축복에는 전용 조명을 쓴다. 필드에서는 카메라가 돌아도 해가 따라돌지 않는다.
+  #if defined(FIELD_SUN) && !defined(GUARDIAN_REVEAL) && !defined(BLESSING)
+    if (dot(uFieldSun,uFieldSun) > .001) key = mat3(viewMatrix) * normalize(uFieldSun);
+  #endif
+  float lit = dot(n, key);
   float rim = (1.-smoothstep(.22,.39,facing))*smoothstep(.03,.74,lit);
   vec2 q = vP.xy + vP.z * vec2(.74,-.26);
   float detail = 1.-smoothstep(.026,.13,length(fwidth(q)));
@@ -259,18 +266,26 @@ void main() {
 export function guardianMaterial(cls: ClassId, hull: boolean, reveal = false) {
   const look = BEASTS[cls];
   const eye = { sword: 0x28daff, archer: 0xffbc20, mage: 0xffc229, priest: 0x19ffb4 }[cls];
-  return new THREE.ShaderMaterial({
+  const direction = new THREE.Vector3();
+  const material = new THREE.ShaderMaterial({
     uniforms: {
+      uFieldSun: { value: direction },
       uBody: { value: new THREE.Color(look.body) }, uAccent: { value: new THREE.Color(look.accent) },
       uGlow: { value: new THREE.Color(look.glow) }, uEye: { value: new THREE.Color(eye) },
       uLevel: { value: 5 }, uVivid: { value: 0 }, uFlight: { value: 0 }, uSweep: { value: 1 },
       uLight: { value: 0 }, uTime: { value: 0 }, uExpand: { value: hull ? .055 : 0 }, uHull: { value: Number(hull) },
     },
-    defines: reveal ? { GUARDIAN_REVEAL: 1 } : {},
+    defines: { ...(reveal ? { GUARDIAN_REVEAL: 1 } : {}), ...(DETAILED ? { FIELD_SUN: 1 } : {}) },
     vertexShader: VERTEX(look.move, look.kind, reveal), fragmentShader: FRAGMENT(look.kind),
     side: hull ? THREE.BackSide : THREE.FrontSide,
     transparent: true, // 만화 칸 위에 그려지게 투명한 것들과 함께 줄 세운다
   });
+  if (DETAILED && !reveal) material.onBeforeRender = (_renderer, scene) => {
+    const sun = fieldSun.get(scene);
+    if (sun) direction.subVectors(sun.position, sun.target.position);
+    else direction.setScalar(0);
+  };
+  return material;
 }
 
 export function guardianModel(cls: ClassId, adult: THREE.BufferGeometry, reveal = false) {

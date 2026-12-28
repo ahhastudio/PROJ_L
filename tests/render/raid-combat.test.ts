@@ -252,3 +252,89 @@ describe('습격 전투 연출', () => {
   });
 
 });
+
+describe('마당에 둔 방어 장치', () => {
+  it('경고가 끝나 실제로 터진 자명종에만 불꽃과 반동이 생기고 연기까지 걷힌다', () => {
+    const { sim, tiles } = scene(), origin = new Group();
+    const view = new RaidItemsView({ origin });
+    view.size = .5;
+    view.place('clock', { x: 0, y: 3, facing: 0, radius: 12 });
+    view.place('clock:1', { x: 5, y: 3, facing: 0, radius: 12 });
+    const [a,b] = origin.children[0].children.filter(o => o instanceof Group)
+      .map(o => o.children[0].children[0]);
+    const timer = vi.spyOn(sim, 'itemTimer').mockImplementation((_item, n) => ({
+      left: .01, total: 1, ringing: n === 1,
+    }));
+    view.update(.01, true, .99, sim);
+    expect(b.scale.y).toBeLessThan(1);
+    expect(tiles('alarm')).toHaveLength(0);
+    expect(tiles('firePuff')).toHaveLength(0);
+    timer.mockRestore();
+    view.onEvent({ type: 'item', item: 'clock', n: 1, act: 'blast', x: 5, y: 3, radius: 12 }, 1);
+    view.update(.08, true, 1, sim);
+    expect(tiles('alarm')[0].slice(1, 3)).toEqual([5, 3]);
+    put.mockClear();
+    view.update(.19, true, 1.08, sim);
+    expect(tiles('firePuff').length).toBeGreaterThan(0);
+    expect(a.position.y).toBe(0);
+    expect(b.position.y).toBeGreaterThan(0);
+    put.mockClear();
+    view.update(.33, true, 1.27, sim);
+    expect(tiles('ashPuff').length).toBeGreaterThan(0);
+    expect(tiles('firePuff')).toHaveLength(0);
+    put.mockClear();
+    view.update(.02, true, 1.6, sim);
+    expect(tiles('ashPuff')).toHaveLength(0);
+    expect(tiles('shock')).toHaveLength(0);
+    expect(b.position.y).toBe(0);
+    expect(b.scale.y).toBe(1);
+  });
+
+  it('재배치 후에도 실제 포구에서 탄이 출발하고 포신만 뒤로 밀린다', () => {
+    const { sim, tiles } = scene(), origin = new Group();
+    const view = new RaidItemsView({ origin });
+    view.size = .5;
+    const pose = { x: 2, y: 3, facing: -.3 };
+    view.onEvent({ type: 'item', item: 'pillow', act: 'shot', x: 2, y: 3, tx: 30, ty: 3, t: 1 }, 0);
+    view.place('pillow', pose);
+    view.update(.07, true, 0, sim);
+    const root = origin.children[0], base = root.children[0], body = base.children[0].children[0];
+    expect(base.rotation.y + body.rotation.y).toBeCloseTo(-Math.PI/2);
+    const scale = 3.2*.65*.5;
+    const flash = tiles('flash')[0];
+    expect(flash[1]).toBeCloseTo(2+MUZZLE.offset*scale);
+    expect(flash[3]).toBeCloseTo(MUZZLE.height*scale);
+    const shot = root.children.at(-1)!;
+    expect(shot.position.x).toBeCloseTo(flash[1]);
+    view.place('pillow', pose);
+    view.update(.07, true, .07, sim);
+    expect(body.position.z).toBe(0);
+    expect(body.children[0].position.z).toBeGreaterThan(.2);
+    view.onEvent({ type: 'item', item: 'pillow', act: 'blast', x: 30, y: 3, radius: 5 }, 1);
+    view.update(.9, true, 1, sim);
+    view.update(.02, true, 1.02, sim);
+    expect(body.rotation.y).toBeCloseTo(0);
+    expect(shot.visible).toBe(false);
+  });
+
+  it('선풍기는 고개만 표적을 따라가며 복사본과 설치 방향에는 영향을 주지 않는다', () => {
+    const { sim } = scene(), origin = new Group();
+    const view = new RaidItemsView({ origin });
+    view.size = .5;
+    const pose = { x: 1, y: 1, facing: 0 };
+    view.place('fan', pose);
+    view.place('fan:1', pose);
+    view.onEvent({ type:'item', item:'fan', n:1, act:'shot', x:1,y:1,tx:5,ty:10 }, 0);
+    view.place('fan:1', pose);
+    view.update(.01,true,0,sim);
+    const [a,b] = origin.children[0].children.filter(o => o instanceof Group);
+    const head = (o: Group) => o.children[0].children[0].children[0];
+    expect(head(a).rotation.y).toBeCloseTo(0);
+    expect(head(b).rotation.y).toBeCloseTo(-Math.atan2(4,9));
+    expect(b.rotation.y).toBeCloseTo(0);
+    view.stop();
+    view.place('fan:1',pose);
+    view.update(.01,true,0,sim);
+    expect(head(b).rotation.y).toBeCloseTo(0);
+  });
+});

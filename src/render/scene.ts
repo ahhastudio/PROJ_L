@@ -12,6 +12,8 @@ import { reveal } from './reveal';
 import { CombatLight } from './combat-light';
 import { INK, InkPass } from './ink';
 import { ScreenCut } from './screen-cut';
+import { DETAILED } from './art-direction';
+import { ContactShadows } from './contact-shadows';
 import { StageMood } from './stage-mood';
 
 export const CAMERA_NEAR = 0.1;
@@ -46,6 +48,8 @@ export class Stage {
   readonly camera: THREE.PerspectiveCamera;
   /** 떠다니는 원점: sim 좌표에 놓이는 모든 것은 여기에 place()로 붙인다. */
   readonly origin = new THREE.Group();
+  readonly contacts = DETAILED ? new ContactShadows() : null;
+  readonly breeze = { value: 0 };
   /** 지금 초점의 sim 좌표(화면 원점에 오는 자리). */
   focusX = 0;
   focusY = 0;
@@ -199,6 +203,7 @@ export class Stage {
       this.tear.draw(this.renderer);
       return;
     }
+    if (scene === this.scene) this.contacts?.update(this.origin, this.camera.position.y);
     if (this.ink) this.ink.render(scene, this.camera, scene === this.scene ? this.overlay : null);
     else this.renderer.render(scene, this.camera);
     if (scene === this.scene) this.tear.draw(this.renderer);

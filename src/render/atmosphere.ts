@@ -1,7 +1,7 @@
 // 하늘·대기 원근·빛.
 // 대기 원근: three의 선형 안개 식을 바꿔, 먼 것이 지평선 색 쪽으로 hazeMax까지만 흐려지게 한다(불투명이 되지 않는다).
 // 그래서 10km 밖 마왕성도 확대하면 형체가 남는다. THREE.Fog의 near/far 자리에 hazeMax/hazeScale을 넣는다.
-import { DETAILED, ILLUSTRATED } from './art-direction';
+import { DAYLIGHT, fieldSun, DETAILED, ILLUSTRATED } from './art-direction';
 import { paintSky } from './panorama';
 import * as THREE from 'three';
 import { CAMERA_FAR, type Stage } from './scene';
@@ -16,6 +16,11 @@ THREE.ShaderChunk.fog_fragment = /* glsl */ `
     // 대기 원근: fogNear = 최대 흐림(0..1), fogFar = 흐림이 e배가 되는 거리
     float fogFactor = fogNear * ( 1.0 - exp( - vFogDepth / fogFar ) );
     ${ILLUSTRATED ? 'fogFactor += (fogNear - fogFactor) * .34 * smoothstep(24., 300., vFogDepth) * (1. - smoothstep(.25, .9, abs(viewMatrix[1].z)));' : ''}
+    ${DETAILED ? `
+    // 수평으로 볼 때만 겹친 나무와 적 사이에 공기층을 둔다.
+    float lowView = 1. - smoothstep(.18,.81,abs(viewMatrix[1].z));
+    fogFactor += (fogNear-fogFactor)*.22*lowView*smoothstep(20.,136.,vFogDepth)*smoothstep(.18,.68,fogColor.b);
+    ` : ''}
   #endif
   #ifdef INK_KEEP
     // 근거리에서는 성벽의 틈과 창을 선명하게, 원경에서는 기존 대기색으로 수렴.
@@ -27,6 +32,7 @@ THREE.ShaderChunk.fog_fragment = /* glsl */ `
 
 /** 그림자를 지는 둘레(m). */
 const BOUNCE = new THREE.Color(0x8976aa);
+const DUSK_SUN = new THREE.Vector3(90,120,38);
 const SHADOW_RANGE = 36;
 const SHADOW_RANGE_HIGH = 140;
 
@@ -47,7 +53,8 @@ export class Atmosphere {
     scene.background = new THREE.Color(0xffffff);
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x777777, 1.5);
     this.sun = new THREE.DirectionalLight(0xffffff, 2);
-    this.sun.position.set(90, 120, 38);
+    if (DETAILED) this.sun.position.copy(DAYLIGHT);
+    else this.sun.position.set(90, 120, 38);
     // 초점(화면 원점) 둘레에만 그림자를 진다
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -58,6 +65,7 @@ export class Atmosphere {
     cam.near = 1;
     cam.far = 400;
     scene.add(this.hemi, this.sun, this.sun.target);
+    if (DETAILED) fieldSun.set(scene, this.sun);
 
     const geo = new THREE.SphereGeometry(CAMERA_FAR * 0.9, 32, 24);
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geo.getAttribute('position').count * 3), 3));
@@ -87,7 +95,14 @@ export class Atmosphere {
       if (DETAILED) {
         // 강한 햇빛이 흰 옷의 주름을 날리지 않도록 밝은 지역에서만 직사광을 누른다.
         this.sun.intensity *= 1 - .075 * smoothstep(1.45, 2.1, p.sunI);
-        this.hemi.color.b *= 1.06;
+        // 그늘은 하늘색, 빛을 받는 면은 살구색. 밤과 마왕령의 고유색은 남긴다.
+        const day = smoothstep(.32, .84, this.hemi.color.b);
+        this.sun.position.copy(DUSK_SUN).lerp(DAYLIGHT, day);
+        this.hemi.color.r *= 1 - .17 * day;
+        this.hemi.color.g *= 1 - .08 * day;
+        this.hemi.color.b *= 1.06 + .26 * day;
+        this.sun.color.g *= 1 - .055 * day;
+        this.sun.color.b *= 1 - .15 * day;
       }
     }
     this.sky.position.copy(this.stage.camera.position);

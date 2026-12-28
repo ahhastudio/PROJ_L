@@ -1,5 +1,6 @@
-import { meadow } from './meadow';
-import { ILLUSTRATED } from './art-direction';
+import { meadow, roadHalfAt } from './meadow';
+import { terrainWeights } from './landforms';
+import { DETAILED, ILLUSTRATED } from './art-direction';
 // 땅과 북쪽 흙길. 땅은 집을 중심으로 한 극좌표 원판(끝은 sea.ts의 모래톱과 바다로 이어진다)이며,
 // 꼭짓점마다 그 자리 구간·구역 색을 섞어 굽는다. 마당 울타리 안은 공통 잔디.
 import * as THREE from 'three';
@@ -24,9 +25,36 @@ function ringRadii(): number[] {
   return out;
 }
 
+// 아래를 볼 때 네 모서리 광선이 땅과 만나는 거리로 그릴 고리 범위를 정한다.
+// 수평선이 들어오면 원판 전체를 복원한다. 경계에 한 줄씩 여유를 둔다.
+function clipRings(mesh: THREE.Mesh, radii: number[]): void {
+  const ray = new THREE.Vector3(), eye = new THREE.Vector3();
+  const stride = SEGMENTS * 6, end = radii.length - 1;
+  mesh.onBeforeRender = (_renderer, _scene, camera) => {
+    eye.setFromMatrixPosition(camera.matrixWorld).sub(ray.setFromMatrixPosition(mesh.matrixWorld));
+    let reach = 0;
+    if (camera instanceof THREE.PerspectiveCamera && eye.y > 0) {
+      for (let i = 0; i < 4; i++) {
+        ray.set(i & 1 ? 1 : -1, i & 2 ? 1 : -1, 0)
+          .applyMatrix4(camera.projectionMatrixInverse).transformDirection(camera.matrixWorld);
+        if (ray.y >= 0) { reach = Infinity; break; }
+        reach = Math.max(reach, -eye.y * Math.hypot(ray.x, ray.z) / ray.y);
+      }
+    } else reach = Infinity;
+    let first = 0, last = end;
+    if (Number.isFinite(reach)) {
+      const center = Math.hypot(eye.x, eye.z);
+      while (first + 2 < end && radii[first + 2] < center - reach) first++;
+      while (last > first + 2 && radii[last - 2] > center + reach) last--;
+    }
+    mesh.geometry.setDrawRange(first * stride, (last - first) * stride);
+  };
+}
+
 export function buildGround(stage: Stage, data: GameData): void {
   const radii = ringRadii();
   const soil = new Float32Array(radii.length * (SEGMENTS + 1));
+  const land = DETAILED ? new Float32Array(soil.length * 4) : null;
   const w = new Weights(data);
   const pal = newPalette();
   const lawn = new THREE.Color(LAWN);
@@ -45,6 +73,7 @@ export function buildGround(stage: Stage, data: GameData): void {
       positions[i] = v.x; positions[i + 1] = v.y; positions[i + 2] = v.z;
       blendPalette(w.atPolar(r, b), pal);
       soil[ri * cols + si] = soilShare(w);
+      if (land) terrainWeights(land, (ri * cols + si) * 4, w, r, yardEdge);
       c.setHex(pal.ground);
       // 울타리 안은 잔디, 바깥 몇 m에 걸쳐 들판 색으로 녹아든다
       c.lerp(lawn, 1 - smoothstep(yardEdge + 1, yardEdge + 18, r));
@@ -65,11 +94,13 @@ export function buildGround(stage: Stage, data: GameData): void {
   geo.setIndex(index);
   geo.computeVertexNormals();
   geo.setAttribute('soil', new THREE.BufferAttribute(soil, 1));
-  const mesh = new THREE.Mesh(geo, groundDetail(toonMaterial(0xffffff, { vertexColors: true }), 'field'));
+  if (land) geo.setAttribute('terrain', new THREE.BufferAttribute(land, 4));
+  const mesh = new THREE.Mesh(geo, groundDetail(toonMaterial(0xffffff, { vertexColors: true }), land ? 'land' : 'field', stage.breeze));
   mesh.frustumCulled = false;
   mesh.receiveShadow = true;
   stage.origin.add(mesh);
-  if (ILLUSTRATED) stage.origin.add(meadow(yardEdge));
+  clipRings(mesh, radii);
+  if (ILLUSTRATED) stage.origin.add(meadow(yardEdge, stage.breeze, data.balance.roadHalf));
 }
 
 /** 울타리 문에서 마왕성까지 북쪽 흙길(문 앞은 좁고 곧 roadHalf로 넓어진다). 가장자리는 진한 흙, 가운데 바퀴 자국. */
@@ -91,7 +122,7 @@ export function buildRoad(stage: Stage, data: GameData): THREE.Mesh {
   const positions = new Float32Array(ys.length * cols * 3);
   const colors = new Float32Array(ys.length * cols * 3);
   ys.forEach((wy, r) => {
-    const hw = 1.3 + (half - 1.3) * smoothstep(start, start + 30, wy);
+    const hw = roadHalfAt(wy, start, half);
     blendPalette(w.at(0, wy), pal);
     for (let k = 0; k < cols; k++) {
       const i = (r * cols + k) * 3;
@@ -116,7 +147,7 @@ export function buildRoad(stage: Stage, data: GameData): THREE.Mesh {
   geo.setIndex(index);
   geo.computeVertexNormals();
   if (ILLUSTRATED) geo.setAttribute('roadSide', new THREE.BufferAttribute(Float32Array.from({ length: positions.length / 3 }, (_, i) => u[i % cols]), 1));
-  const mesh = new THREE.Mesh(geo, groundDetail(toonMaterial(0xffffff, { vertexColors: true }), 'road'));
+  const mesh = new THREE.Mesh(geo, groundDetail(toonMaterial(0xffffff, { vertexColors: true }), 'road', stage.breeze));
   mesh.frustumCulled = false;
   mesh.receiveShadow = true;
   stage.origin.add(mesh);
