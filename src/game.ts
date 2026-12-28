@@ -442,6 +442,8 @@ export class Game {
   private readonly magazines: Magazines;
   private rapidWait = 0;
   private rapidNext = false;
+  /** 기억해 둔 한 발을 오른쪽 단추로 모은 정도. 왼쪽 클릭이면 0 */
+  private rapidRatio = 0;
   /** 위에서 볼 때 커서의 자리(창 px) */
   private cursor: { x: number; y: number } | null = null;
   /** 직접 당긴 알람이 울리는 남은 초. 다 울리면 배치 단계로 간다 */
@@ -712,7 +714,7 @@ export class Game {
     this.view.setVisitors(this.visitors.guests);
     this.magazines = new Magazines(b.input.rapid);
     this.siege = new YardSiege(this.data, () => this.fog);
-    this.siege.firstRoads(this.progress.population?.roads);
+    this.siege.firstRoads(this.progress.population?.roads, this.progress.bestDistance <= 0);
     this.siege.onRail = (i) => { this.world.dropRail(i); this.rig.shake(.12); this.audio.play('wood', .5, .7); };
     this.siege.onCue = (cue) => {
       if (cue === 'bite') this.audio.play('wood', .16, .8 + Math.random() * .5);
@@ -1661,14 +1663,18 @@ export class Game {
   private rapidShot(s: InputState, dt: number): Shot | null {
     this.rapidWait = Math.max(0, this.rapidWait - dt);
     if (this.flow.charging || this.raidHeld) { this.rapidNext = false; return null; }
+    if (!this.rapidNext) this.rapidRatio = 0;
     this.rapidNext ||= s.shootPressed;
     const me = this.stats.main, hold = !!this.stats.holdFire, cat = this.catReady;
-    if (!cat && hold && this.magazines.rounds(me, this.stats) === 0) { this.rapidNext = false; return null; }
+    // 다 쏘고 채우는 동안에는 누르고만 있으면 쉬고, 새로 누를 때마다 한 발씩 나간다. 채우기는 끊기지 않는다
+    const empty = !cat && hold && this.magazines.rounds(me, this.stats) === 0;
+    if (empty && !this.rapidNext) return null;
     if ((!(hold && s.shooting) && !this.rapidNext) || this.rapidWait > 0) return null;
-    if (!cat && hold) this.magazines.spend(me);
+    const { ratio } = this.data.balance.input.rapid, chargeRatio = Math.max(ratio, this.rapidRatio);
+    if (!cat && hold && !empty && chargeRatio <= ratio + .02) this.magazines.spend(me);
     this.rapidNext = false;
     this.rapidWait = this.magazines.gap(me, this.stats);
-    return { bearing: this.aim, chargeRatio: this.data.balance.input.rapid.ratio, pitch: this.pitch, rapid: true };
+    return { bearing: this.aim, chargeRatio, pitch: this.pitch, rapid: true };
   }
 
   /** 덜 모은 한 발이 맞히는 마물 수: 짧게 누르면 tapHits, 모을수록 늘어난다 */
@@ -1727,6 +1733,12 @@ export class Game {
     const auto = this.stats.autoFire && !this.progress.autoFireOff && !this.debugNoAutoFire
       && !this.raidHeld && !this.truce;
     let shot = this.flow.yardFrame(s, dt, this.aim, tune, auto, moving || s.shooting || s.turn !== 0 || s.pitch !== 0 || s.slots.length > 0, this.pitch, this.stats.autoFireDelay, this.stats.autoCharge);
+    // 짧게 눌렀다 뗀 것은 왼쪽 클릭 한 번과 같고, 덜 모은 것도 연사 간격보다 빨리는 나가지 않는다
+    if (shot && !shot.auto && shot.chargeRatio < 1 && !this.pick.joined.length && (this.catReady || !this.boxByAim())) {
+      this.rapidNext = true;
+      this.rapidRatio = shot.chargeRatio;
+      shot = null;
+    }
     const quick = this.rapidShot(s, dt);
     shot ??= quick;
     this.boxFrame(dt);
@@ -2915,7 +2927,8 @@ export class Game {
   }
 
   private settleShot(result: ReturnType<RunSim['result']>, run?: RunState) {
-    if (run && this.opens(run.launch)) {
+    // 첫 길은 끝까지 모아 쏜 공격만 연다. 그 전에는 아무도 몰려오지 않는다
+    if (run && this.opens(run.launch) && (this.siege.roads.length || run.launch.chargeRatio >= 1)) {
       const blocked = run.sim.monsters.some(m => m.type === 'gatekeeper' && m.alive && Math.abs(m.d - result.distance) < .001);
       this.siege.provoke(run.launch, result.distance, blocked);
     }

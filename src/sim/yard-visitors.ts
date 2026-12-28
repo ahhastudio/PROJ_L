@@ -133,6 +133,10 @@ export class YardVisitors {
   limit = MAX_GUESTS;
   /** 마지막에 공격한 길에 늘어서는 행렬의 수. 다른 길도 행렬이 끊기지 않을 만큼 채운다 */
   columnSize = 0;
+  /** 아직 열린 길이 없다: 들판에 흩어져 놀 뿐 집 앞으로 모이지 않는다 */
+  calm = false;
+  /** 들판에 놀러 와 있는 수의 한도 */
+  watch: number;
   /** 집을 치우는 동안의 휴전: 덤비지 않고 둘레에서 쉬고 잔다 */
   truce = false;
   /** 방금 한꺼번에 나선 수. 그만큼 다음 차례가 늦게 온다 */
@@ -152,6 +156,7 @@ export class YardVisitors {
     private readonly population?: Population, saved?: PopulationSave) {
     this.tune = data.balance.visitors;
     this.inner = data.balance.yardRadius + 2.6;
+    this.watch = this.tune.home.watch;
     this.nextArrival = this.rng.range(.5, 1.5);
     if (saved?.yard?.length) this.restore(saved);
     else this.opening();
@@ -289,6 +294,9 @@ export class YardVisitors {
     return [];
   }
 
+  /** 길이 열린 뒤 적이 불어난 정도 0..1 */
+  surge(r: Road): number { const { ramp } = this.tune.home; return r.age === undefined || !(ramp > 0) ? 1 : clamp01(r.age / ramp); }
+
   /** 건드리지 않은 쪽도 집 앞 들판까지는 온다. 거기서 놀 뿐 울타리에는 덤비지 않는다. */
   private watchers(dt: number): void {
     if (!this.roads.length) return;
@@ -302,7 +310,7 @@ export class YardVisitors {
     if ((this.nextWatcher -= dt) > 0) return;
     this.nextWatcher = this.rng.range(.15, .45);
     const count = this.count;
-    if (count - this.gathered - this.waiting >= this.tune.home.watch || count >= MAX_GUESTS - 100) return;
+    if (count - this.gathered - this.waiting >= this.watch || count >= MAX_GUESTS - 100) return;
     this.watching = true;
     if (!this.recruit(false)) this.nextWatcher = 1;
     this.watching = false;
@@ -345,7 +353,7 @@ export class YardVisitors {
     const room = Math.min(Math.floor(this.columnSize * 2.5) - total, MAX_GUESTS - 100 - this.count);
     let road = -1, need = 0, fill = 1, fullest = -1, high = 0;
     for (let i = counts.length - 1; i >= 0; i--) {
-      const want = i === counts.length - 1 ? this.columnSize : Math.round(this.columnSize * .7);
+      const want = Math.max(1, Math.round((i === counts.length - 1 ? 1 : .7) * this.columnSize * this.surge(this.roads[i])));
       if (counts[i] > want * high) { fullest = i; high = counts[i] / want; }
       // 길이 다음 구역까지 뚫렸다면, 이전 구역 후미가 조금씩 들판에 돌아가 다음 무리의 자리를 낸다.
       if (outdated[i].length && counts[i] >= want - this.tune.wave.size) {
@@ -864,7 +872,7 @@ export class YardVisitors {
 
   /** 자리 하나를 고르고, 그 방위의 들판 무리에서 한두 마리가 나와 저마다 그 둘레로 온다. 데려온 수를 돌려준다. */
   private recruit(arrived: boolean): number {
-    const first = arrived ? this.openingSpot() : this.spot();
+    const first = arrived || this.calm ? this.openingSpot() : this.spot();
     if (!first) return 0;
     if (!arrived && !this.watching && this.roads.length) {
       const road = this.roads[this.roadOf(first.angle)];
@@ -1091,9 +1099,9 @@ export class YardVisitors {
     this.nextArrival -= dt;
     if (this.nextArrival <= 0) {
       // 한두 마리씩 쉬지 않고 들판에서 걸어온다. 그 방면 들판이 비었으면 잠깐 쉬었다가 다른 방위를 고른다.
-      const came = this.gathered < this.limit && this.count < MAX_GUESTS ? (this.waiting && this.rng.next() < .5 && this.admit()) || this.recruit(false) : 0;
+      const came = this.gathered < (this.calm ? this.tune.first : this.limit) && this.count < MAX_GUESTS ? (this.waiting && this.rng.next() < .5 && this.admit()) || this.recruit(false) : 0;
       const [quick, calm] = this.tune.gap;
-      this.nextArrival = came > 0 ? (calm + (quick - calm) * this.emptiness) * this.rng.range(.5, 1.5) * came : 1;
+      this.nextArrival = came > 0 ? (calm + (quick - calm) * this.emptiness) * this.rng.range(.5, 1.5) * came * (this.calm ? 6 : 1) : 1;
     }
     this.sendHome(dt);
     this.watchers(dt);
@@ -1102,7 +1110,7 @@ export class YardVisitors {
     this.nextShuffle -= dt;
     if (this.nextShuffle <= 0) {
       this.nextShuffle = this.rng.range(.3, .8) * this.tune.press * (1 - .7 * this.emptiness);
-      this.shuffle();
+      if (!this.calm) this.shuffle();
     }
     for (const [i, g] of this.guests.entries()) {
       if (g.hush && (g.hush.left -= dt) <= 0) g.hush = undefined;

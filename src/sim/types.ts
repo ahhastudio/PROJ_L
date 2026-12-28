@@ -29,7 +29,8 @@ export interface VisitorTuning {
   /** 개척한 길마다 보내는 무리의 간격(초), 수, 구역별 포탑 내구도와 울타리·집 공격력 */
   wave: { every: number; size: number; armor: Record<string, number>; damage: Record<string, number> };
   /** 집을 때리는 마물. most·others·limit는 용사 수(1..4)마다 */
-  home: { every: number; most: number[]; others: number[]; limit: number[]; column: number[]; watch: number; rail: number; rebuild: number;
+  /** home.ramp: 길이 열린 뒤 적이 다 몰려올 때까지 조금씩 느는 시간(초) */
+  home: { ramp: number; every: number; most: number[]; others: number[]; limit: number[]; column: number[]; watch: number; rail: number; rebuild: number;
     hold: number; mend: number; grace: number; dwarves: number; tidy: number; turret: number };
 }
 

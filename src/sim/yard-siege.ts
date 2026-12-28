@@ -8,7 +8,8 @@ import { bearingOff, YardRails } from './yard-rails';
 import type { YardVisitors } from './yard-visitors';
 import type { GameData, Monster, PartyStats, SimEvent } from './types';
 
-export interface Road { bearing: number; reach: number; waveIn?: number }
+/** age: 열린 뒤 지난 시간(초). 처음에는 조금씩 온다. 없으면 이미 다 자란 길이다 */
+export interface Road { bearing: number; reach: number; waveIn?: number; age?: number }
 /** 이만큼 안쪽의 방위는 같은 길로 친다(라디안) */
 const SAME_ROAD = .4;
 const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -24,8 +25,8 @@ export class YardSiege {
   biting = 0;
   /** 집이 흔들리는 정도 0..1(화면이 읽는다) */
   shudder = 0;
-  /** 뚫어 놓은 길. 맨 뒤가 마지막에 공격한 길이다. 켜자마자는 앞길 쪽 */
-  readonly roads: Road[] = [{ bearing: 0, reach: FRONT_SEEN }];
+  /** 뚫어 놓은 길. 맨 뒤가 마지막에 공격한 길이다. 새 게임에는 없다: 처음 끝까지 모아 쏜 공격이 첫 길을 연다 */
+  readonly roads: Road[] = [];
   /** 새 길이 생긴 지 지난 시간(초) */
   roadAge = 9;
   onRail?: (rail: number) => void;
@@ -49,7 +50,16 @@ export class YardSiege {
     this.rails.mend(dt, f.miner ? t.rebuild * .6 : t.rebuild);
     this.fence = this.rails.whole;
     const band = Math.max(1, Math.min(4, stats.active.length)) - 1;
-    yard.limit = t.limit[band];
+    // 길이 열린 지 얼마 안 됐으면 조금씩만 온다
+    let surge = 0;
+    for (const r of this.roads) {
+      if (r.age !== undefined && !f.cleaning && (r.age += dt) >= t.ramp) r.age = undefined;
+      surge = Math.max(surge, yard.surge(r));
+    }
+    const grow = (from: number, to: number) => from + (to - from) * surge;
+    yard.calm = !this.roads.length;
+    yard.watch = Math.round(grow(Math.min(t.watch, b.visitors.first), t.watch));
+    yard.limit = Math.round(grow(t.limit[band] * .05, t.limit[band]));
     yard.others = t.others[band];
     yard.columnSize = t.column[band];
     yard.roads = this.roads;
@@ -57,7 +67,7 @@ export class YardSiege {
     this.wait += dt;
     if (f.held || f.dragon || (this.wait < t.grace && !yard.royalAttack)) return false;
     // 무엇을 하고 있든 늘 같은 속도로 몰려온다(무리로 오면 그 수만큼 다음까지 쉰다)
-    if (this.wait >= t.grace && (this.next -= dt) <= 0) this.next = yard.enlist(t.most[band]) ? t.every * yard.sent : .5;
+    if (this.wait >= t.grace && (this.next -= dt) <= 0) this.next = yard.enlist(Math.round(grow(2, t.most[band]))) ? t.every / Math.max(.15, surge) * yard.sent : .5;
     this.biting = yard.bite(this.rails, dt, b.yardRadius + .9, b.houseRadius + 1.1);
     for (const i of yard.broken) { this.onRail?.(i); this.onCue?.('rail'); }
     this.bitten = Math.max(0, this.bitten + yard.gnaw * dt - (t.mend + (f.miner ? t.dwarves : 0)) * dt);
@@ -92,7 +102,7 @@ export class YardSiege {
     // 문지기에게 막혔으면 경계 바로 안쪽이다. 쓰러뜨린 경우에만 다음 지역을 연다.
     const far = Math.hypot(x, y);
     const gate = this.data.zones.gatekeepers.find(r => Math.abs(r - far) < .001);
-    const road: Road = { bearing: b, reach: gate === undefined ? Math.min(this.data.balance.roadLength, far) : gate - (blocked ? .01 : 0) };
+    const road: Road = { bearing: b, reach: gate === undefined ? Math.min(this.data.balance.roadLength, far) : gate - (blocked ? .01 : 0), age: 0 };
     let same = -1, closest = SAME_ROAD;
     for (const [i, r] of this.roads.entries()) {
       const off = Math.abs(bearingOff(r.bearing, b));
@@ -102,15 +112,17 @@ export class YardSiege {
     // 조금씩 흔들리는 조준에 길이 끌려다니지 않는다. 더 깊이 뚫린 길이 생겼을 때만 옮긴다
     const [was] = this.roads.splice(same, 1);
     if (road.reach <= was.reach) { this.roads.push(was); return; }
+    road.age = was.age;
     // 이웃한 두 길 사이로 쐈을 때는 두 길이 겹치거나 저장 복구 때 합쳐지지 않도록 한다.
     if (this.roads.some(r => Math.abs(bearingOff(r.bearing, b)) < SAME_ROAD)) road.bearing = was.bearing;
     if (zoneAt(road.reach, this.data) === zoneAt(was.reach, this.data)) road.waveIn = was.waveIn;
     this.roads.push(road);
   }
 
-  /** 켜자마자: 밝혀 놓은 길 모두. 깊은 길부터 고르고 붙어 있는 것은 하나로 친다. 가장 깊은 길(비슷하면 앞길 쪽)이 맨 뒤에 온다. */
-  firstRoads(saved?: readonly Road[]): void {
-    this.roads.splice(0, Infinity, { bearing: 0, reach: FRONT_SEEN });
+  /** 켜자마자: 밝혀 놓은 길 모두. 깊은 길부터 고르고 붙어 있는 것은 하나로 친다. 가장 깊은 길(비슷하면 앞길 쪽)이 맨 뒤에 온다.
+   * fresh: 아직 아무것도 쏘아 보지 않은 새 게임 */
+  firstRoads(saved?: readonly Road[], fresh = false): void {
+    this.roads.length = 0;
     if (Array.isArray(saved)) {
       const roads: Road[] = [];
       for (const r of saved) {
@@ -118,10 +130,15 @@ export class YardSiege {
         const bearing = wrapPi(r.bearing);
         if (peacefulAt(bearing, this.data) || roads.some(o => Math.abs(bearingOff(o.bearing, bearing)) < SAME_ROAD)) continue;
         roads.push({ bearing, reach: Math.min(r.reach, this.data.balance.roadLength),
-          waveIn: Number.isFinite(r.waveIn) ? Math.max(0, Math.min(r.waveIn, this.data.balance.visitors.wave.every)) : 0 });
+          waveIn: Number.isFinite(r.waveIn) ? Math.max(0, Math.min(r.waveIn, this.data.balance.visitors.wave.every)) : 0,
+          age: Number.isFinite(r.age) ? Math.max(0, r.age!) : undefined });
       }
-      if (roads.length) { this.roads.splice(0, Infinity, ...roads); return; }
+      // 예전에는 아무것도 하지 않아도 집 앞길이 열려 있었다. 그것뿐이면 아직 열지 않은 것이다
+      if (roads.length === 1 && roads[0].bearing === 0 && roads[0].reach === FRONT_SEEN && roads[0].age === undefined) return;
+      this.roads.push(...roads);
+      return;
     }
+    if (fresh) return;
     // 개척 기록이 없는 옛 저장만 안개로 복구한다.
     const all: (Road & { score: number })[] = [];
     for (let k = 0; k < FOG_BINS; k++) {
@@ -131,7 +148,7 @@ export class YardSiege {
     all.sort((a, b) => b.score - a.score);
     const roads: Road[] = [];
     for (const { bearing, reach } of all) if (!roads.some((r) => Math.abs(bearingOff(r.bearing, bearing)) < SAME_ROAD)) roads.push({ bearing, reach });
-    if (roads.length) this.roads.splice(0, Infinity, ...roads.reverse());
+    this.roads.push(...roads.reverse());
   }
 
   /** 그 방위로 집에서부터 끊기지 않고 밝혀진 거리(m) */

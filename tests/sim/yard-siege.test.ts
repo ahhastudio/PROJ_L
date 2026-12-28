@@ -19,6 +19,67 @@ function yard() {
   return { world, fog, guests, siege, stats: computeStats(newProgress(), data) };
 }
 
+describe('첫 길', () => {
+  const fresh = () => {
+    const y = yard();
+    y.siege.firstRoads(undefined, true);
+    const most = { biting: 0, raiders: 0 };
+    const run = (seconds: number) => {
+      most.biting = most.raiders = 0;
+      for (let t = 0; t < seconds; t += .1) {
+        y.guests.step(.1, 0, 0, 0, false, false);
+        y.siege.step(.1, y.guests, y.stats, CALM);
+        y.siege.house = 1;
+        most.biting = Math.max(most.biting, y.siege.biting);
+        most.raiders = Math.max(most.raiders, y.guests.guests.filter(g => g.raider && g.monster.alive).length);
+      }
+      return most.raiders;
+    };
+    return { ...y, run, most };
+  };
+
+  it('새 게임에는 길이 없어 아무도 덤비거나 집 앞으로 모이지 않는다', () => {
+    const { siege, guests, run, most } = fresh();
+    const near = () => guests.guests.filter(g => g.monster.alive && g.range < 30).length, before = near();
+    expect(run(60)).toBe(0);
+    expect(most.biting).toBe(0);
+    expect(siege.roads).toHaveLength(0);
+    expect(near()).toBeLessThanOrEqual(before + 5);
+    expect(guests.count).toBeLessThanOrEqual(200);
+  });
+
+  it('공격이 닿은 쪽에 길이 열리면 조금씩 늘어난다', () => {
+    const { siege, guests, run } = fresh();
+    run(20);
+    siege.provoke({ ox: 0, oy: 0, bearing: .5 }, 141);
+    expect(siege.roads).toHaveLength(1);
+    const few = run(20), early = guests.count;
+    run(40);
+    const half = run(25);
+    run(100);
+    const many = run(20);
+    expect(few).toBeGreaterThan(0);
+    expect(few).toBeLessThanOrEqual(6);
+    expect(half).toBeGreaterThan(few);
+    expect(many).toBeGreaterThan(half);
+    expect(early).toBeLessThan(330);
+    expect(guests.count).toBeGreaterThan(early * 1.8);
+    expect(siege.roads[0].age).toBeUndefined();
+  });
+
+  it('저장한 길의 나이를 잇고, 예전 저장의 저절로 난 앞길은 열지 않은 것으로 본다', () => {
+    const { siege } = fresh();
+    siege.firstRoads([{ bearing: .5, reach: 141, age: 42 }]);
+    expect(siege.roads).toMatchObject([{ bearing: .5, reach: 141, age: 42 }]);
+    siege.firstRoads([{ bearing: 0, reach: 300, waveIn: 0 }]);
+    expect(siege.roads).toHaveLength(0);
+    siege.firstRoads([]);
+    expect(siege.roads).toHaveLength(0);
+    siege.firstRoads([{ bearing: .5, reach: 900, waveIn: 0 }]);
+    expect(siege.roads).toMatchObject([{ reach: 900, age: undefined }]);
+  });
+});
+
 describe('왕국 기사단의 마당 진입', () => {
   it('남쪽에서 실제 공격 대상으로 달려와 울타리를 부수고 집에 도달한다', () => {
     const { world, guests, siege, stats } = yard();
@@ -265,6 +326,7 @@ describe('개척한 길 끝에서 오는 무리', () => {
       { bearing: 0, reach: 8300, zone: 'castle', types: ['demon'] },
     ];
     for (const r of routes) siege.provoke({ ox: 0, oy: 0, bearing: r.bearing }, r.reach);
+    for (const r of siege.roads) r.age = undefined;      // 다 자란 길
     siege.step(.05, guests, stats, CALM);
     const advance = (n: number) => {
       for (let i = 0; i < n; i++) {

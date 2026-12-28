@@ -2616,7 +2616,61 @@ const gameShowCalls: Scenario = async (ctx) => {
     return [...g.view.withActor].length + '배우\\n' + list.sort((a, b) => b[1].n - a[1].n).slice(0, 20).concat(list.sort((a, b) => b[1].t - a[1].t).slice(0, 20)).map(([k, e]) => e.n + '번 ' + Math.round(e.t) + '면 ' + k).join('\\n'); })()`));
 };
 
+/** 새 게임에는 길이 없고, 첫 풀차지가 닿은 쪽에 첫 길이 열린다. */
+async function gameFirstRoad(ctx: ScenarioCtx): Promise<void> {
+  const { page } = ctx;
+  const start = await page.evaluate(() => { const g = window.__game as any; g.debugAutoFire(false); return g.siege.roads.length as number; });
+  check(ctx, start === 0, `새 게임에는 열린 길이 없다 (${start})`);
+  await page.evaluate(() => { window.__game!.debugFrameDt(1 / 12); window.__game!.debugFire(.5, 1); });
+  await page.waitForFunction(() => (window.__game as any).siege.roads.length > 0, undefined, { timeout: 90_000 }).catch(() => undefined);
+  const road = await page.evaluate(() => (window.__game as any).siege.roads.map((r: any) => ({ ...r })));
+  check(ctx, road.length === 1 && Math.abs(road[0].bearing - .5) < .3 && road[0].age !== undefined, `풀차지가 첫 길을 연다 ${JSON.stringify(road)}`);
+}
+
+/** 짧은 오른쪽 클릭은 왼쪽 클릭과 간격이 같고, 채우는 동안에도 클릭은 나간다. 화면을 멈추고 입력을 한 프레임씩 넣는다. */
+async function gameClick(ctx: ScenarioCtx): Promise<void> {
+  const { page } = ctx;
+  await page.evaluate(() => window.__game!.debugAutoFire(false));
+  await page.evaluate('globalThis.__name = (f) => f');      // tsx가 이름 붙은 함수에 끼워 넣는 도우미
+  await page.evaluate('window.__shotFreeze = true');
+  await page.waitForTimeout(300);
+  const r = await page.evaluate(() => {
+    const g = window.__game as any, dt = 1 / 60;
+    g.stats = { ...g.stats, holdFire: true };
+    let shots = 0;
+    const fire = g.launchFromYard;
+    g.launchFromYard = (l: any) => { shots++; return fire.call(g, l); };
+    const idle = { moveX: 0, moveY: 0, turn: 0, pitch: 0, charging: false, firePressed: false, fireReleased: false, fireCancelled: false,
+      openTree: false, slots: [], usingTouch: false, shooting: false, shootPressed: false, run: false, wheel: 0 };
+    const step = (s: object, n = 1) => { for (let i = 0; i < n; i++) g.yardFrame({ ...idle, ...s }, dt, false); };
+    const rounds = () => g.magazines.view(g.stats.main, g.stats) as { size: number; left: number; filling: number | null };
+    const wait = () => { for (let i = 0; i < 900 && (rounds().left < rounds().size || g.rapidWait > 0); i++) step({}); };
+    const count = (run: () => void) => { const was = shots; run(); return shots - was; };
+    wait();
+    const gap = g.magazines.gap(g.stats.main, g.stats) as number;
+    const right = count(() => { for (let i = 0; i < 45; i++) { step({ charging: true, firePressed: true }, 2); step({ fireReleased: true }); step({}); } });
+    wait();
+    const left = count(() => { for (let i = 0; i < 45; i++) { step({ shooting: true, shootPressed: true }, 1); step({ shooting: true }); step({}, 2); } });
+    wait();
+    step({ shooting: true, shootPressed: true });
+    for (let i = 0; i < 900 && rounds().left > 0; i++) step({ shooting: true });
+    step({ shooting: true }, 90);
+    const held = count(() => step({ shooting: true }, 60)), before = rounds().filling;
+    const click = count(() => { step({}); step({ shooting: true, shootPressed: true }); step({}, 20); }), after = rounds();
+    step({}, 60);
+    const half = count(() => { step({ charging: true, firePressed: true }); step({ charging: true }, 50); step({ fireReleased: true }); step({}, 5); });
+    return { gap, right, left, held, click, half, before, after };
+  });
+  const cap = Math.floor(3 / r.gap) + 2;
+  check(ctx, r.right >= 2 && r.right <= cap && r.right === r.left, `오른쪽 연타 ${r.right}발 = 왼쪽 연타 ${r.left}발 (3초, 최대 ${cap})`);
+  check(ctx, r.held === 0, `채우는 동안 누르고만 있으면 쉰다 (${r.held})`);
+  check(ctx, r.click === 1 && r.after.left === 0 && (r.after.filling ?? 0) > (r.before ?? 1), `채우는 중에 클릭하면 한 발, 채우기는 이어진다 (${r.click}발 ${r.before?.toFixed(2)}→${r.after.filling?.toFixed(2)})`);
+  check(ctx, r.half === 1, `덜 모은 공격도 나간다 (${r.half})`);
+}
+
 export const GAME_SCENARIOS: Record<string, Scenario> = {
+  'game-click': guard(gameClick),
+  'game-first-road': guard(gameFirstRoad),
   'game-rest': guard(gameRest),
   'game-beasts': guard(gameBeasts),
   'game-show-loop': guard(gameShowLoop),
