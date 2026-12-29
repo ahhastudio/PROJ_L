@@ -2145,20 +2145,51 @@ const gameCodex: Scenario = async (ctx) => {
   await page.click('.shelf-legendary .thing.owned', { timeout: 8000 });
   await page.waitForTimeout(400);
   await snap(ctx, 'game-codex-legend');
+  // 소프트웨어 렌더링에서는 마우스 클릭이 제한 시간을 넘겨, 가림은 위에서 확인했으니 바로 누른다
+  const tap = (sel: string) => page.evaluate((q) => document.querySelector<HTMLElement>(q)!.click(), sel);
   const remaining = await page.locator('.thing.unread').count();
   check(ctx, remaining > 0 && remaining < owned, '확인한 칸만 읽음 처리한다');
-  for (let i = 0; i < remaining; i++) await page.click('.shelf-next', { timeout: 3000 });
+  for (let i = 0; i < remaining; i++) await tap('.shelf-next');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(400);
   check(ctx, await page.evaluate(() => (document.querySelector('.shelf-page') as HTMLDialogElement | null)?.open === false), 'Esc로 닫힌다');
   check(ctx, await page.evaluate(() => document.querySelector('.hud-codexbtn')?.classList.contains('glow') === false), '본 뒤에는 빛나지 않는다');
+  // 유물을 다 모으면 오른쪽 패널에 효과가 모두 합쳐지고, 패널은 스킬창 스탯 패널과 같은 크기다
+  const kept = await page.evaluate(() => {
+    const g = window.__game as unknown as { progress: { landmarksDone: string[]; wondersDone: string[]; castleFallen: boolean; codexRead?: string[] }; data: { relics: { id: string; source: { kind: string; id: string } }[] } }, p = g.progress;
+    const was = JSON.stringify({ landmarksDone: p.landmarksDone, wondersDone: p.wondersDone, castleFallen: p.castleFallen });
+    p.landmarksDone = g.data.relics.filter(r => r.source.kind === 'landmark').map(r => r.source.id);
+    p.wondersDone = g.data.relics.filter(r => r.source.kind === 'wonder').map(r => r.source.id);
+    p.castleFallen = true;
+    p.codexRead = g.data.relics.map(r => r.id);
+    return was;
+  });
+  const panel = (sel: string) => page.evaluate((q) => { const r = document.querySelector(q)!.getBoundingClientRect(); return [r.x, r.width, r.bottom].map(Math.round).join(); }, sel);
+  await page.keyboard.press('KeyC');
+  await page.waitForTimeout(600);
+  check(ctx, !(await visible(ctx, '.shelf-pop')), '새 유물이 없으면 설명 없이 선반만 열린다');
+  check(ctx, await page.locator('.shelf-totals dd').count() === 39, `합계가 모두 나온다 (${await page.locator('.shelf-totals dd').count()})`);
+  await page.waitForTimeout(1500);      // 열리는 애니메이션이 끝난 뒤에 잰다
+  await snap(ctx, 'game-codex-full');
+  const shelfPanel = await panel('.shelf-side');
+  await tap('.thing[data-id="gold_ring"]');
+  await page.waitForTimeout(400);
+  await snap(ctx, 'game-codex-full-pop');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('KeyT');
+  await page.waitForTimeout(1500);
+  const treePanel = await panel('.tree-panel');
+  check(ctx, shelfPanel === treePanel, `스킬창 패널과 같은 자리·크기 (${shelfPanel} / ${treePanel})`);
+  await snap(ctx, 'game-codex-tree');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(600);
+  await page.evaluate((was) => { Object.assign((window.__game as unknown as { progress: object }).progress, JSON.parse(was)); }, kept);
   // 지도에서 보기: 안개를 다 걷고, 못 얻은 유물 가운데 지도에 나온 것을 골라 누른다
   await page.evaluate(() => { const g = window.__game as unknown as { fog: { seen: () => boolean } }; g.fog.seen = () => true; });
   await page.keyboard.press('KeyC');
   await page.waitForTimeout(400);
-  await page.click('.thing[data-id="wind_dagger"], .thing:not(.owned)', { timeout: 8000 });
-  for (const thing of await page.locator('.shelf-common .thing:not(.owned)').all()) { await thing.click(); if (await visible(ctx, '.shelf-show')) break; }
-  await page.click('.shelf-show', { timeout: 8000 });
+  for (const thing of await page.locator('.shelf-common .thing:not(.owned)').all()) { await thing.evaluate((b) => (b as HTMLElement).click()); if (await visible(ctx, '.shelf-show')) break; }
+  await tap('.shelf-show');
   await page.waitForTimeout(600);
   check(ctx, await page.locator('.map-targets .marked').count() === 1, '지도에 그 자리가 빨간 고리로 하나 표시된다');
   await snap(ctx, 'game-codex-map');

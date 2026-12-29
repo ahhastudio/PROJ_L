@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA as data } from '../../src/sim/data';
 import { newProgress } from '../../src/sim/progress';
-import { codexEntries, relicsUnseen, shelfRows, shelfTotals, syncJournal, latestUnread } from '../../src/ui/codex';
+import { codexEntries, relicsUnseen, shelfRows, shelfTotals, syncJournal, latestUnread, TOTALS } from '../../src/ui/codex';
 
 describe('codexEntries', () => {
   it('40칸, 등급 순서(일반·희귀·영웅·전설)로 묶인다', () => {
@@ -32,11 +32,36 @@ describe('codexEntries', () => {
     expect(narrow.map(r => r.length)).toEqual(Array(8).fill(5));
     expect(new Set(narrow.flat().map(x => x.def.id)).size).toBe(40);
   });
-  it('선반 합계는 얻은 유물의 효과만 곱하고 더한다', () => {
+  const own = (...ids: string[]) => {
     const p = newProgress();
-    expect(shelfTotals(p, data)).toEqual([['Power', '×1'], ['Gold', '×1'], ['Crit chance', '0%'], ['Charge time', '×1']]);
-    p.landmarksDone.push('relic_toolbox');       // 강철 장검: 위력 ×1.06
-    expect(shelfTotals(p, data)[0]).toEqual(['Power', '×1.06']);
+    for (const id of ids) {
+      const { source } = data.relics.find(r => r.id === id)!;
+      if (source.kind === 'landmark') p.landmarksDone.push(source.id);
+      else if (source.kind === 'wonder') (p.wondersDone as string[]).push(source.id);
+      else p.castleFallen = true;
+    }
+    return p;
+  };
+  const rows = (...ids: string[]) => Object.fromEntries(shelfTotals(own(...ids), data).flatMap(c => c.rows));
+  it('선반 합계는 얻은 유물의 효과만 곱하고 더한다', () => {
+    expect(shelfTotals(newProgress(), data)).toEqual([]);
+    expect(shelfTotals(own('steel_longsword'), data)).toEqual([{ title: 'Attack', rows: [['Power', '×1.06']] }]);
+    expect(rows('steel_longsword', 'primordial_greatsword', 'silver_cloak', 'world_tree_bow')).toEqual({ Power: '×1.33', 'Team attack power': '×1.38' });
+    expect(rows('hawk_ring', 'mana_bracelet', 'seraph_tome', 'abyss_grimoire')).toEqual({
+      'Crit chance': '+8%', 'Ally attack interval (s)': '-0.1', 'Blessing time': '+6s', 'Pull reach': '6m',
+    });
+  });
+  it('어떤 유물이든 합계에 빠짐없이 나온다', () => {
+    const shown = new Set(TOTALS.flatMap(c => c.rows.map(r => r[1])));
+    // 영웅마다 같은 값으로 붙는 효과는 검사 줄 하나로 보여 준다
+    const twin: Record<string, string> = {
+      'archer.power': 'sword.power', 'mage.power': 'sword.power', 'archer.halfWidth': 'sword.halfWidth', 'mage.radius': 'sword.halfWidth', 'archer.pierceKeep': 'sword.keep',
+    };
+    for (const r of data.relics) for (const e of r.effects) {
+      const lead = twin[e.stat];
+      expect(shown.has(lead ?? e.stat), `${r.id} ${e.stat}`).toBe(true);
+      if (lead) expect(r.effects.find(x => x.stat === lead), r.id).toMatchObject({ op: e.op, value: e.value });
+    }
   });
 });
 

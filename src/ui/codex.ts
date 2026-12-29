@@ -55,12 +55,50 @@ function relicIcon(def: RelicDef, parent: HTMLElement): void {
   img.addEventListener('error', () => { img.replaceWith(el('span', 'shelf-icon shelf-icon-missing')); }, { once: true });
 }
 
-/** 선반에 올린 유물 전부의 효과를 합쳐 보여 준다. */
-export function shelfTotals(p: Progress, data: GameData): [label: string, value: string][] {
+type Show = (v: number) => string;
+const num = (v: number): string => String(Number(v.toFixed(2)));
+const signed = (v: number): string => (v > 0 ? '+' : '') + num(v);
+const times: Show = v => '×' + num(v), pct: Show = v => num(v * 100) + '%', plusPct: Show = v => signed(v * 100) + '%';
+
+/** 합계 줄: 이름, 능력치, 값 쓰는 법. 영웅마다 똑같이 붙는 효과(위력·폭·보존)는 검사 것 하나로 읽는다. */
+export const TOTALS: { title: string; rows: [label: string, stat: string, show: Show][] }[] = [
+  { title: 'Attack', rows: [
+    ['Power', 'sword.power', times], ['Width', 'sword.halfWidth', times], ['Power kept per hit', 'sword.keep', plusPct],
+    ['Crit chance', 'crit.chance', plusPct], ['Crit damage', 'crit.damage', plusPct],
+    ['Full-charge power', 'boost.full', times], ['Every 5th shot', 'boost.sun', times],
+    ['Boss and wall damage', 'boss.mult', times], ['Power per 1,000 m', 'reach.power', plusPct],
+    ['Charge time', 'chargeTime', times], ['Flight speed', 'flightSpeed', times], ['Aim sway', 'sway', times],
+  ] },
+  { title: 'Party', rows: [
+    ['Ally attack power', 'boost.ally', times], ['Ally attack interval (s)', 'allyInterval', signed], ['Blessing time', 'bless.time', v => signed(v) + 's'],
+    ['Team attack power', 'union.power', times], ['Team cooldown', 'union.cooldownMult', times],
+    ['Kill streak cooldown cut', 'relic.haste', v => num(v) + 's'], ['Elemental strike', 'relic.element', pct],
+  ] },
+  { title: 'Special powers', rows: [
+    ['Extra sword waves', 'relic.moons', pct], ['Split arrows', 'relic.split', pct], ['Flame trail', 'relic.flame', pct],
+    ['Chain lightning', 'relic.lightning', pct], ['Delayed blast', 'relic.eruption', pct], ['Terrain shockwave', 'relic.quake', pct],
+    ['Echo chance', 'relic.echo', pct], ['Giant attack chance', 'relic.giant', pct], ["Dragon's breath chance", 'relic.breath', pct],
+    ['Freeze time', 'relic.freeze', v => num(v) + 's'], ['Pull reach', 'relic.pull', v => num(v) + 'm'],
+  ] },
+  { title: 'Gold', rows: [
+    ['Gold', 'goldMult', times], ['Double gold chance', 'gold.double', pct], ['Skill cost', 'cost.mult', times], ['Gold per second (of best rate)', 'yard.income', pct],
+  ] },
+  { title: 'House', rows: [
+    ['House toughness', 'house.hp', times], ['Cleanup time', 'house.tidy', times], ['Ally firing interval', 'house.tower', times],
+    ['Spike damage', 'house.spikes', times], ['Royal knight damage', 'relic.knights', pct],
+  ] },
+];
+
+/** 얻은 유물 전부의 효과를 합쳐 묶음별로. 아직 없는 효과와 빈 묶음은 뺀다. */
+export function shelfTotals(p: Progress, data: GameData): { title: string; rows: [label: string, value: string][] }[] {
   const all = ownedRelics(p, data).flatMap(r => r.effects);
-  const times = (stat: string) => '×' + Number(all.filter(e => e.stat === stat && e.op === 'mul').reduce((k, e) => k * e.value, 1).toFixed(2));
-  const crit = all.filter(e => e.stat === 'crit.chance').reduce((sum, e) => sum + e.value, 0);
-  return [['Power', times('sword.power')], ['Gold', times('goldMult')], ['Crit chance', Math.round(crit * 100) + '%'], ['Charge time', times('chargeTime')]];
+  return TOTALS.map(({ title, rows }) => ({
+    title,
+    rows: rows.flatMap(([label, stat, show]): [string, string][] => {
+      const mine = all.filter(e => e.stat === stat);
+      return mine.length ? [[label, show(mine.reduce((k, e) => e.op === 'mul' ? k * e.value : k + e.value, mine[0].op === 'mul' ? 1 : 0))]] : [];
+    }),
+  })).filter(c => c.rows.length);
 }
 
 /** 선반의 줄: 넓은 화면은 전설과 영웅이 한 줄을 나누고 흔한 유물은 열 개씩, 좁은 화면은 다섯 개씩 선다. */
@@ -84,7 +122,9 @@ export class Codex {
   onShow: (def: RelicDef) => void = () => {};
   private readonly count: HTMLElement;
   private readonly wall: HTMLElement;
-  private readonly detail: HTMLElement;
+  private readonly totals: HTMLElement;
+  /** 고른 유물의 위나 아래에 뜨는 설명 */
+  private readonly pop: HTMLElement;
   private readonly next: HTMLButtonElement;
   private readonly chips: HTMLButtonElement[];
   private readonly things = new Map<string, HTMLButtonElement>();
@@ -120,7 +160,15 @@ export class Codex {
     this.next.type = 'button';
     this.next.addEventListener('click', () => this.showRecent());
     this.wall = el('div', 'shelf-rows', left);
-    this.detail = el('aside', 'shelf-side q-cloth q-side', body);
+    this.pop = el('div', 'shelf-pop q-cloth', left);
+    this.pop.hidden = true;
+    // 유물이 아닌 곳을 누르면 설명을 접는다
+    left.addEventListener('click', e => { if (!(e.target as Element).closest('button')) this.pop.hidden = true; });
+    this.wall.addEventListener('scroll', () => this.placePop());
+    new ResizeObserver(() => this.placePop()).observe(left);
+    const side = el('aside', 'shelf-side q-cloth q-side', body);
+    bindText(el('h2', '', side), 'Everything on the shelf');
+    this.totals = el('div', 'q-scroll shelf-totals', side);
     this.el.addEventListener('cancel', (e) => { e.preventDefault(); this.onDismiss(); });
     this.el.addEventListener('keydown', e => this.arrow(e));
     this.narrow.addEventListener('change', () => { if (this.isOpen) { this.build(); this.mark(); } });
@@ -135,11 +183,41 @@ export class Codex {
     this.entries = codexEntries(p, this.data);
     this.count.textContent = tr('{0} of {1} found', this.entries.filter((e) => e.owned).length, this.entries.length);
     this.build();
+    this.showTotals();
     this.el.showModal();
+    const fresh = latestUnread(p);
     this.showRecent();
+    if (!fresh) this.pop.hidden = true;      // 새 유물이 없으면 선반을 가리지 않고 연다
   }
 
   close(): void { this.el.close(); }
+
+  /** 스킬창의 영웅 스탯과 같은 카드(tree.css)로 합계를 늘어놓는다. */
+  private showTotals(): void {
+    this.totals.replaceChildren();
+    for (const { title, rows } of shelfTotals(this.progress!, this.data)) {
+      const card = el('section', 'tree-card', this.totals);
+      el('header', 'tree-card-head', card, title);
+      const list = el('dl', 'tree-card-rows', card);
+      for (const [label, value] of rows) { el('dt', '', list, label); el('dd', 'q-num', list).textContent = value; }
+    }
+    this.totals.scrollTop = 0;
+  }
+
+  /** 설명은 고른 유물의 위나 아래(넓은 쪽)에 붙어, 같은 선반의 이웃 유물을 가리지 않는다. */
+  private placePop(): void {
+    const thing = this.things.get(this.picked);
+    if (this.pop.hidden || !thing) return;
+    const box = this.pop.parentElement!.getBoundingClientRect(), wall = this.wall.getBoundingClientRect(), shelf = thing.parentElement!.getBoundingClientRect();
+    const top = wall.top - box.top, bottom = box.height - 8, below = shelf.bottom - box.top + 12;
+    const above = shelf.top - box.top + thing.offsetTop - thing.offsetHeight * .12 - 12;      // 고른 유물은 위로 떠올라 커진다
+    const up = above - top > bottom - below;
+    this.pop.style.maxHeight = Math.max(120, up ? above - top : bottom - below) + 'px';
+    const w = this.pop.offsetWidth, h = this.pop.offsetHeight;
+    const x = shelf.left - box.left + thing.offsetLeft + thing.offsetWidth / 2 - w / 2, y = up ? above - h : below;
+    this.pop.style.left = Math.round(Math.max(6, Math.min(box.width - w - 9, x))) + 'px';
+    this.pop.style.top = Math.round(Math.max(top, Math.min(bottom - h, y))) + 'px';
+  }
 
   private build(): void {
     this.rows = shelfRows(this.entries, this.narrow.matches ? 5 : 10);
@@ -219,28 +297,25 @@ export class Codex {
     thing.classList.remove('unread');
     thing.querySelector('.thing-new')?.remove();
     this.mark();
-    this.detail.replaceChildren();
-    const scroll = el('div', 'q-scroll', this.detail);
-    const stand = el('div', `shelf-stand shelf-${def.rarity}${owned ? ' owned' : ''}`, scroll);
-    relicIcon(def, stand);
-    el('h2', '', scroll, owned ? def.name : '???');
-    el('span', `shelf-tier shelf-${def.rarity}`, scroll, RARITY_NAME[def.rarity]);
+    this.pop.replaceChildren();
+    this.pop.scrollTop = 0;
+    el('h2', '', this.pop, owned ? def.name : '???');
+    el('span', `shelf-tier shelf-${def.rarity}`, this.pop, RARITY_NAME[def.rarity]);
     if (owned) {
-      el('p', 'shelf-desc', scroll, def.desc);
-      el('small', 'shelf-active', scroll, '✓  Always active');
-      if (def.lore) el('p', 'shelf-lore', scroll, def.lore);
+      el('p', 'shelf-desc', this.pop, def.desc);
+      el('small', 'shelf-active', this.pop, '✓  Always active');
+      if (def.lore) el('p', 'shelf-lore', this.pop, def.lore);
     }
-    el('p', 'shelf-hint', scroll, def.hint);
+    el('p', 'shelf-hint', this.pop, def.hint);
     if (!owned) {
-      el('small', 'shelf-active', scroll, 'Manual full charge or team attack required.');
+      el('small', 'shelf-active', this.pop, 'Manual full charge or team attack required.');
       if (this.onMap(def)) {
-        const b = el('button', 'q-big shelf-show', this.detail, 'Show on map');
+        const b = el('button', 'q-big shelf-show', this.pop, 'Show on map');
         b.type = 'button';
         b.addEventListener('click', () => this.onShow(def));
       }
     }
-    const sum = el('dl', 'shelf-sum', this.detail);
-    el('dt', 'shelf-sum-title', sum, 'Everything on the shelf');
-    for (const [label, value] of shelfTotals(p, this.data)) { el('dt', '', sum, label); el('dd', 'q-num', sum).textContent = value; }
+    this.pop.hidden = false;
+    this.placePop();
   }
 }
