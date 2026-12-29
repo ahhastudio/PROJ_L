@@ -37,7 +37,7 @@ export interface VisitorTuning {
 export interface Balance {
   buffBox: BuffBoxRules;
   /** clearGold(실험): 구역 보너스에 쓸 골드 배율. 없으면 field.gold를 따른다. */
-  regions: { levels: Record<string, number>; greenGold: number; clearBonus: number; rampTo: number; clearGold?: number };
+  regions: { levels: Record<string, number>; clearBonus: number; rampTo: number; clearGold?: number };
   /** doubleTapSeconds: 직업 칸을 두 번 눌렀다고 보는 간격(초) */
   input: { doubleTapSeconds: number; rapid: RapidTuning };
   /** 동료의 자동 공격: interval초마다 한 번, 수익 계수 rate */

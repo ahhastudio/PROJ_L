@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../../src/sim/data';
 import { newProgress } from '../../src/sim/progress';
-import { REGIONS, applyRegionClears, clearBonus, playerLevel, regionAt, regionColor, regionGoldFactor, regionsClearedBy } from '../../src/sim/regions';
+import { REGIONS, applyRegionClears, clearBonus, playerLevel, regionAt, regionsClearedBy } from '../../src/sim/regions';
 
 const DEG = Math.PI / 180;
 const at = (deg: number, r: number) => ({ wx: r * Math.sin(deg * DEG), wy: r * Math.cos(deg * DEG) });
@@ -30,26 +30,11 @@ describe('지역 레벨', () => {
     expect(regionAt(at(0, 8000).wx, at(0, 8000).wy)).toBeNull();
   });
 
-  it('내 레벨은 산 노드 레벨의 합', () => {
+  it('노드 레벨의 합', () => {
     const p = newProgress();
     expect(playerLevel(p)).toBe(0);
     p.levels = { sword_root: 3, common_gold: 2 };
     expect(playerLevel(p)).toBe(5);
-  });
-
-  it('색: 권장보다 낮으면 빨강, 조금 위면 노랑, 넉넉히 위면 초록', () => {
-    expect(regionColor(9, 10)).toBe('red');
-    expect(regionColor(10, 10)).toBe('yellow');
-    expect(regionColor(14, 10)).toBe('yellow');
-    expect(regionColor(40, 10)).toBe('green');
-  });
-
-  it('초록 구역의 적은 골드가 절반, 나머지는 그대로', () => {
-    const p = newProgress();
-    const meadow = REGIONS.find((r) => r.id === 'north-meadow')!;
-    expect(regionGoldFactor(meadow, p)).toBe(1);
-    p.levels = { big: meadow.level + 1000 };
-    expect(regionGoldFactor(meadow, p)).toBe(GAME_DATA.balance.regions.greenGold);
   });
 
   it('바깥 끝까지 날아가면 그 방향의 안쪽 구역까지 모두 깬다. 왕국 쪽은 아무것도 안 깬다', () => {

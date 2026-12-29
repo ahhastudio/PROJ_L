@@ -80,16 +80,6 @@ body .map-targets button:is(:hover,:focus-visible) { translate:0; box-shadow:0 0
 
 .map-targets button.inspect { width:21px; border:none; cursor:help; }
 .map-targets button:not(.inspect) { z-index:1; }
-.map-levels {
-  position:absolute; top:max(12px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
-  cursor:pointer; padding:.52em .95em; font:inherit; border:2px solid #ffe2a6; border-radius:22px; box-shadow:0 4px #110b17;
-  background:var(--midnight); color:var(--vellum); white-space:nowrap;
-}
-.map-levels:is(:hover,[aria-pressed=true]) { background:var(--foil); color:var(--ink); }
-.world-map:has(.density-layer:not([hidden])) .map-levels { display:none; }
-@media(max-width:640px) {
-  .map-levels { left:max(12px,env(safe-area-inset-left)); top:63px; transform:none; font-size:12px; }
-}
 @media(max-width:368px) {
   body .codex-head { gap:4px; }
   body .codex-title { font-size:15px; }

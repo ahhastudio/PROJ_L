@@ -114,8 +114,6 @@ export interface HudView {
   power?: number | null;
   /** 보유 골드 */
   gold: number;
-  /** 내 레벨(산 노드 레벨의 합) */
-  level?: number;
   /** 추적 중인 공격 또는 마당에서 날아가는 공격들의 처치 수·획득 골드 */
   run: { kills: number; gold: number } | null;
   /** 이번 습격에서 번 돈 */
@@ -263,7 +261,7 @@ export class Hud {
   private readonly gain: HTMLElement;
   private gained = 0;
   private bumpAt = 0;
-  private readonly levelText: HTMLElement;
+  private readonly rateText: HTMLElement;
   /** 골드 표시의 금화 그림(금화 연출의 과녁) */
   readonly coin: HTMLElement;
   private readonly treeIcon: HTMLElement;
@@ -370,7 +368,7 @@ export class Hud {
     const goldLine = el('div', 'hud-gold', washing);
     this.coin = el('span', 'hud-coin', goldLine);
     this.goldText = el('span', 'hud-gold-text', goldLine);
-    this.levelText = el('span', 'hud-level', goldLine);
+    this.rateText = el('span', 'hud-rate', goldLine);
     this.goldLine = goldLine;
     this.prompt = el('div', 'hud-interact', this.root);
     this.prompt.setAttribute('role', 'button');
@@ -655,7 +653,7 @@ export class Hud {
     this.goldText.classList.toggle('long', gold.length > 6);
     this.showGain(Math.floor(v.run?.gold ?? v.raidGold ?? 0), v.gold);
     const rate = Object.values(v.goldRate ?? {}).reduce((sum, n) => sum + n, 0);
-    setText(this.levelText, v.level === undefined ? '' : tr('Lv {0}', v.level) + (rate >= 1 ? '  +' + tr('{0}/s', formatNumber(rate)) : ''));
+    setText(this.rateText, rate >= 1 ? '+' + tr('{0}/s', formatNumber(rate)) : '');
     setShown(this.treeIcon, yard && !v.raid);
     this.treeIcon.classList.toggle('glow', v.canBuy === true);
     count(this.treeCount, v.buyable ?? 0);

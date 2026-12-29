@@ -22,7 +22,7 @@
   "field": { "hp": 0.2, "gold": 0.2 },
   "regions": {
     "levels": { "north-meadow": 15, "north-forest": 120, "north-waste": 240, "east-meadow": 60, "east-forest": 170, "east-waste": 320, "west-meadow": 120, "west-forest": 240, "west-waste": 370 },
-    "greenGold": 0.5, "clearBonus": 400, "rampTo": 1500
+    "clearBonus": 400, "rampTo": 1500
   },
   "packMin": 14,
   "packMax": 26,

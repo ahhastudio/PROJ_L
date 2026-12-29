@@ -1,5 +1,5 @@
 // 지역 레벨: 북·동·서 × 들판·숲·황무지 아홉 구역(남쪽 왕국, 앞마당, 마왕성 고리는 빠진다).
-// 구역마다 권장 레벨(balance.regions.levels)이 있고, 내 레벨(산 노드 레벨의 합)과 견줘 색을 정한다.
+// 권장 레벨(balance.regions.levels)과 노드 레벨의 합은 화면에 나오지 않고, 밸런스 도구가 다음에 갈 구역을 고를 때만 쓴다.
 // 한 판에서 구역의 바깥 끝까지 날아가면 그 구역을 깨고, 처음 깬 구역은 골드 보너스를 준다(순수 계산).
 import { GAME_DATA } from './data';
 import { sectorAt, sectorScale } from './field';
@@ -20,8 +20,6 @@ const SIDE: Record<string, string> = { north: 'North', east: 'East', west: 'West
 export function regionName(region: Region): string {
   return `${SIDE[region.sector.id] ?? region.sector.name} ${region.zone.name}`;
 }
-
-export type RegionColor = 'red' | 'yellow' | 'green';
 
 export function regionsOf(data: GameData): Region[] {
   const out: Region[] = [];
@@ -45,22 +43,11 @@ export function regionAt(wx: number, wy: number, regions: readonly Region[] = RE
   return regions.find((g) => g.sector.id === sector.id && r >= g.zone.from && r < g.zone.to) ?? null;
 }
 
-/** 내 레벨: 산 노드 레벨의 합. */
+/** 산 노드 레벨의 합(밸런스 도구용). */
 export function playerLevel(p: Progress): number {
   let sum = 0;
   for (const v of Object.values(p.levels)) sum += v;
   return sum;
-}
-
-/** 권장보다 낮으면 빨강, 넉넉히(권장 + max(10, 권장의 절반)) 위면 초록, 그 사이는 노랑. */
-export function regionColor(player: number, level: number): RegionColor {
-  if (player < level) return 'red';
-  return player >= level + Math.max(10, level * 0.5) ? 'green' : 'yellow';
-}
-
-/** 그 구역 적의 골드 배율: 초록이면 balance.regions.greenGold. */
-export function regionGoldFactor(region: Region, p: Progress, data: GameData = GAME_DATA, level = playerLevel(p)): number {
-  return regionColor(level, region.level) === 'green' ? data.balance.regions.greenGold : 1;
 }
 
 /** 방위 bearing으로 distance까지 날아가면 깨는 구역들(안쪽부터). */

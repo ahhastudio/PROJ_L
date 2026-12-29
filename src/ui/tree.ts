@@ -4,7 +4,6 @@ import { tr, bindAria, bindText } from '../i18n';
 // 순수 함수(layoutNodes, classifyNode, describeEffects, formatCost, clampView 등)와 DOM 없는 TreeModel은 단위 테스트 대상이고,
 // TreeScreen은 그 위에 SVG/DOM을 얹은 껍데기다.
 import { OPTION_RANGE, SLIDERS, SLIDER_NAMES, type Options } from '../options';
-import { playerLevel } from '../sim/regions';
 import './quilt.css';
 import './tree.css';
 import './portrait.css';
@@ -476,7 +475,6 @@ export class TreeScreen {
   private readonly world: SVGGElement;
   private readonly straps = svg('g', 'tree-straps');
   private readonly gold: HTMLElement;
-  private readonly levelText: HTMLElement;
   private readonly scroll = el('div', 'q-scroll tree-panel-scroll');
   private readonly buyBtn = el('button', 'q-big tree-buy');
   private readonly batchBtn = el('button', 'q-plain tree-batch');
@@ -547,9 +545,8 @@ export class TreeScreen {
     back.addEventListener('click', () => this.requestClose());
     const heading = el('h1', '');
     bindText(heading, 'Skills');
-    this.levelText = el('span', 'q-sub q-num');
     this.gold = el('div', 'tree-gold q-num');
-    top.append(back, heading, this.levelText, this.gold);
+    top.append(back, heading, this.gold);
 
     const body = el('div', 'tree-body');
     this.map = el('div', 'tree-map');
@@ -702,7 +699,6 @@ export class TreeScreen {
   /** 골드·레벨이 밖에서 바뀌었을 때(또는 구매 직후) 화면을 다시 그린다. */
   refresh(): void {
     const p = this.model.getProgress();
-    this.levelText.textContent = tr('Lv {0}', playerLevel(p));
     this.gold.replaceChildren(el('span', 'hud-coin'), el('b', 'tree-gold-num', formatCost(p.gold)));
     const ready = new Map<Branch, number>();
     for (const def of this.model.data.nodes) {

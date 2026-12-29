@@ -10,7 +10,7 @@ import type { Fog } from '../sim/fog';
 import { cracks, drawSeals } from './seals';
 import type { ClassId, GameData, RelicDef, WonderId } from '../sim/types';
 import { fogPath, fogRuns } from './fog-layer';
-import { REGIONS, regionColor, type RegionColor } from '../sim/regions';
+import { REGION_ZONES } from '../sim/regions';
 import { FOG_BINS } from '../sim/fog';
 import { ICON } from './hud';
 import { closedPath } from './ink-shape';
@@ -26,7 +26,6 @@ const LAND: Record<string, string> = { default: '#8fc862', autumn: '#dd9440', ki
 const WONDER_HOW: Partial<Record<WonderId, string>> = { tree: "Archer's full charge at the bees", bones: "Sword hero's full charge", dwarf: 'Full charge or team attack with the mage' };
 const WONDER_NAME: Record<WonderId, string> = { tree: 'World Tree', dwarf: 'Dwarf Camp', dragon: "Dragon's Roost", bones: 'Giant Bones' };
 const FONT = 'system-ui, sans-serif';
-const REGION_FILL: Record<RegionColor, string> = { red: '#ff7a5c', yellow: '#ffd34d', green: '#8fdc7a' };
 const SERIF = "Georgia, 'Times New Roman', serif";
 
 export interface DefenseSnapshot {
@@ -64,10 +63,6 @@ export interface WorldMapView {
   bestDistance: number;
   /** 지금 겨누는 방위(라디안) */
   aim: number;
-  /** 내 레벨(산 노드 레벨의 합) */
-  level?: number;
-  /** 처음 깬 구역 */
-  regionsCleared?: readonly string[];
 }
 
 const shapeOf = (svg: string): Path2D => new Path2D(/ d="([^"]+)"/.exec(svg)![1]);
@@ -80,8 +75,6 @@ export class WorldMap {
   onLock?: (x: number, y: number, id: string, kind: string) => boolean;
   onAim?: (x: number, y: number, name: string, hp?: string, how?: string) => void;
   private readonly targets = document.createElement('div');
-  private readonly levels = document.createElement('button');
-  private levelView = false;
   private view?: WorldMapView;
   private readonly hint = document.createElement('span');
   private readonly title = document.createElement('strong');
@@ -98,7 +91,7 @@ export class WorldMap {
   /** 지도 밖을 눌렀다(기본: 닫기) */
   onDismiss: () => void = () => this.close();
   private last = '';
-  /** 유물 선반이 가리킨 곳(표적의 열쇠). 눌러 보거나 구역 보기로 바꾸면 사라진다. */
+  /** 유물 선반이 가리킨 곳(표적의 열쇠). 지도를 다시 열면 사라진다. */
   private marked?: string;
 
   constructor(parent: HTMLElement, private readonly data: GameData) {
@@ -115,17 +108,9 @@ export class WorldMap {
     close.textContent = '×';
     bindAria(close, 'Close map and resume');
     close.addEventListener('click', () => this.onDismiss());
-    this.levels.type = 'button';
-    this.levels.className = 'map-levels';
-    this.levels.onclick = () => {
-      this.levelView = !this.levelView;
-      this.marked = undefined;
-      this.last = '';
-      if (this.view) this.update(this.view);
-    };
     this.targets.className = 'map-targets';
     this.hint.className = 'map-hint';
-    this.el.append(this.title, this.canvas, this.targets, this.hint, this.levels, this.density.layer, this.density.button, this.readout, close);
+    this.el.append(this.title, this.canvas, this.targets, this.hint, this.density.layer, this.density.button, this.readout, close);
     this.el.addEventListener('cancel', e => { e.preventDefault(); this.onDismiss(); });
     this.el.addEventListener('click', e => { if (e.target === this.el) this.onDismiss(); });
     parent.append(this.el);
@@ -135,7 +120,6 @@ export class WorldMap {
 
   open(defense?: DefenseSnapshot): void {
     this.title.textContent = defense ? tr('Defense paused') : tr('Game paused');
-    this.levelView = false;
     this.marked = undefined;
     this.density.reset();
     this.readout.replaceChildren();
@@ -179,7 +163,7 @@ export class WorldMap {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (w <= 0 || h <= 0) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2), pw = Math.round(w * dpr), ph = Math.round(h * dpr);
-    const key = `${pw}x${ph}|${v.fog.version}|${v.landmarksDone.length}|${v.wondersDone.length}|${v.castleFallen}|${v.castleMet}|${v.demonLordDefeated}|${v.seals?.join() ?? "-"}|${Math.round(v.bestDistance)}|${v.aim.toFixed(2)}|${v.level ?? -1}|${v.regionsCleared?.length ?? 0}`;
+    const key = `${pw}x${ph}|${v.fog.version}|${v.landmarksDone.length}|${v.wondersDone.length}|${v.castleFallen}|${v.castleMet}|${v.demonLordDefeated}|${v.seals?.join() ?? "-"}|${Math.round(v.bestDistance)}|${v.aim.toFixed(2)}`;
     if (key === this.last) return;
     this.last = key;
     if (this.canvas.width !== pw || this.canvas.height !== ph) { this.canvas.width = pw; this.canvas.height = ph; }
@@ -231,16 +215,6 @@ export class WorldMap {
     g.restore();
     g.lineJoin = 'round'; g.lineWidth = 3.5; g.strokeStyle = INK; g.stroke(coast);
 
-    // 구역 이름: 각 고리의 가운데 거리, 밝혀진 쪽 가운데 북쪽에 가까운 곳
-    g.font = `italic 800 ${Math.max(12, R * 0.04)}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    if (this.levelView) for (const z of this.data.zones.zones) {
-      const mid = (z.from + z.to) / 2;
-      if (z.id === 'yard' || R < 220) continue;
-      const deg = [35, 325, 65, 295, 105, 255].find((d) => seen(d * DEG, mid));
-      if (deg === undefined) continue;
-      const p = at(deg * DEG, mid);
-      this.label(z.name, p.x, p.y, '#4a2a1a', PAPER);
-    }
     // 지금까지 닿은 거리
     if (v.bestDistance > 0) {
       g.beginPath(); g.arc(0, 0, radius(v.bestDistance), 0, TAU);
@@ -249,7 +223,6 @@ export class WorldMap {
 
     // 겨누는 쪽
     g.save(); g.rotate(v.aim);
-    if (this.levelView) g.globalAlpha = 0;
     g.beginPath(); g.moveTo(0, -18); g.lineTo(0, -R * 0.22);
     g.lineWidth = 4; g.strokeStyle = '#ff8a2c'; g.stroke();
     g.beginPath(); g.moveTo(0, -R * 0.22 - 12); g.lineTo(-8, -R * 0.22 + 2); g.lineTo(8, -R * 0.22 + 2); g.closePath();
@@ -259,9 +232,6 @@ export class WorldMap {
     v.roads?.forEach((x, i, all) => { const p = at(x.bearing, x.reach); drawRoad(g, p.x, p.y, 1.5, i === all.length - 1); });
     this.targets.replaceChildren();
     let prompt = this.density.canAim ? tr('Select a landmark to aim') : tr('Landmarks');
-    this.levels.hidden = v.level === undefined;
-    this.levels.textContent = this.levelView ? tr('‹ Landmarks') : tr('Regions {0}/{1}  ›', v.regionsCleared?.length ?? 0, REGIONS.length);
-    this.levels.setAttribute('aria-pressed', String(this.levelView));
     this.hint.textContent = prompt;
     const target = (px: number, py: number, x: number, y: number, name: string, done = false, maxHp?: number, how = 'Full charge or team attack', lockId?: string, lockKind = '') => {
       const aim = this.density.canAim && this.onAim && !done;
@@ -282,78 +252,69 @@ export class WorldMap {
       this.targets.append(btn);
     };
     // 표식
-    g.font = `700 ${Math.max(11, R * 0.03)}px ${FONT}`;
+    g.font = `700 ${Math.max(11, R * 0.03)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
     const big = Math.max(24, R * 0.08);
-    if (this.levelView) {
-      this.regions(v, R, at);
-    } else {
-      for (const l of this.data.landmarks) {
-        const b = l.bearingDeg * DEG;
-        const done = v.landmarksDone.includes(l.id);
-        // 숨은 상자는 찾기 전에는 지도에 나오지 않는다
-        if (l.hidden && !done) continue;
-        const p = at(b, l.r);
-        target(p.x, p.y, l.r * Math.sin(b), l.r * Math.cos(b), l.name, done, undefined, undefined, l.id, l.kind);
-        this.badge(p.x, p.y, this.shape[l.kind], done ? '#b9b4ac' : l.kind === 'portal' ? '#d185ff' : l.kind === 'chest' ? '#ffd23a' : '#ff6a4a', done ? big * .62 : big, done);
-      }
-      for (const wd of this.data.wonders) {
-        const b = Math.atan2(wd.x, wd.y), r = Math.hypot(wd.x, wd.y);
-        if (wd.id !== 'tree' && !seen(b, r)) continue;
-        const p = at(b, r), done = v.wondersDone.includes(wd.id);
-        target(p.x, p.y, wd.x, wd.y, WONDER_NAME[wd.id], done, wd.id === 'dragon' ? monsterHp(wd.type, r, this.data) : undefined, WONDER_HOW[wd.id]);
-        this.badge(p.x, p.y, this.shape.wonder[wd.id], done ? '#b9b4ac' : '#7fe0c8', done ? big * .62 : big, done);
-      }
-      if (v.dragon) {
-        // 집까지 이어진 점선 위를 날아온다
-        const p = at(Math.atan2(v.dragon.wx, v.dragon.wy), Math.hypot(v.dragon.wx, v.dragon.wy));
-        g.save(); g.setLineDash([big * .22, big * .2]); g.lineWidth = 4; g.strokeStyle = '#c8281e';
-        g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(0, 0); g.stroke(); g.restore();
-        this.badge(p.x, p.y, this.shape.wonder.dragon, '#ff5a3c', big * 1.25);
-      }
-      const keep = at(Math.PI, this.data.zones.humanCastleAt);
-      if (!v.castleFallen) target(keep.x, keep.y, 0, -this.data.zones.humanCastleAt, 'Human Castle', false,
-        monsterHp('humanCastle', this.data.zones.demonLordAt, this.data), v.castleMet ? 'Four heroes, no guardians' : '');
-      this.badge(keep.x, keep.y, this.shape.castle, v.castleFallen ? '#b9b4ac' : '#8fc0ff', big * 1.1, v.castleFallen);
-      this.label(v.castleMet && !v.castleFallen ? 'Human Castle · Four heroes, no guardians' : 'Human Castle', keep.x, keep.y + big * 0.9, INK, PAPER);
-      if (v.seals || v.demonLordDefeated || seen(0, this.max - 1)) {
-        const lair = at(0, this.max);
-        if (!v.demonLordDefeated) target(lair.x, lair.y + big * .3, 0, this.max, 'Demon Castle', false, undefined, '');
-        this.badge(lair.x, lair.y + big * 0.3, this.shape.castle, v.demonLordDefeated ? '#b9b4ac' : '#d59bff', big * 1.2, v.demonLordDefeated);
-        if (v.seals && !v.demonLordDefeated) {
-          cracks(g, lair.x, lair.y + big * .3, big * .9, v.seals);
-          drawSeals(g, lair.x, lair.y + big * 1.54, big * .5, v.seals);
-          this.label(v.seals.length === 4 ? 'Fire a 4-hero team attack!' : tr('Demon Castle · {0}/4 awake', v.seals.length), lair.x, lair.y + big * 2.56, INK, PAPER);
-        } else this.label('Demon Castle', lair.x, lair.y + big * 1.25, INK, PAPER);
-      }
+    /** 표식이 놓인 자리(구역 이름이 피해 간다) */
+    const spots = [{ x: 0, y: 0 }];
+    for (const l of this.data.landmarks) {
+      const b = l.bearingDeg * DEG;
+      const done = v.landmarksDone.includes(l.id);
+      // 숨은 상자는 찾기 전에는 지도에 나오지 않는다
+      if (l.hidden && !done) continue;
+      const p = at(b, l.r);
+      spots.push(p);
+      target(p.x, p.y, l.r * Math.sin(b), l.r * Math.cos(b), l.name, done, undefined, undefined, l.id, l.kind);
+      this.badge(p.x, p.y, this.shape[l.kind], done ? '#b9b4ac' : l.kind === 'portal' ? '#d185ff' : l.kind === 'chest' ? '#ffd23a' : '#ff6a4a', done ? big * .62 : big, done);
+    }
+    for (const wd of this.data.wonders) {
+      const b = Math.atan2(wd.x, wd.y), r = Math.hypot(wd.x, wd.y);
+      if (wd.id !== 'tree' && !seen(b, r)) continue;
+      const p = at(b, r), done = v.wondersDone.includes(wd.id);
+      spots.push(p);
+      target(p.x, p.y, wd.x, wd.y, WONDER_NAME[wd.id], done, wd.id === 'dragon' ? monsterHp(wd.type, r, this.data) : undefined, WONDER_HOW[wd.id]);
+      this.badge(p.x, p.y, this.shape.wonder[wd.id], done ? '#b9b4ac' : '#7fe0c8', done ? big * .62 : big, done);
+    }
+    if (v.dragon) {
+      // 집까지 이어진 점선 위를 날아온다
+      const p = at(Math.atan2(v.dragon.wx, v.dragon.wy), Math.hypot(v.dragon.wx, v.dragon.wy));
+      g.save(); g.setLineDash([big * .22, big * .2]); g.lineWidth = 4; g.strokeStyle = '#c8281e';
+      g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(0, 0); g.stroke(); g.restore();
+      this.badge(p.x, p.y, this.shape.wonder.dragon, '#ff5a3c', big * 1.25);
+    }
+    const keep = at(Math.PI, this.data.zones.humanCastleAt);
+    if (!v.castleFallen) target(keep.x, keep.y, 0, -this.data.zones.humanCastleAt, 'Human Castle', false,
+      monsterHp('humanCastle', this.data.zones.demonLordAt, this.data), v.castleMet ? 'Four heroes, no guardians' : '');
+    this.badge(keep.x, keep.y, this.shape.castle, v.castleFallen ? '#b9b4ac' : '#8fc0ff', big * 1.1, v.castleFallen);
+    this.label(v.castleMet && !v.castleFallen ? 'Human Castle · Four heroes, no guardians' : 'Human Castle', keep.x, keep.y + big * 0.9, INK, PAPER);
+    if (v.seals || v.demonLordDefeated || seen(0, this.max - 1)) {
+      const lair = at(0, this.max);
+      spots.push({ x: lair.x, y: lair.y + big * .3 }, { x: lair.x, y: lair.y + big * 1.25 }, { x: lair.x, y: lair.y + big * 2.56 });
+      if (!v.demonLordDefeated) target(lair.x, lair.y + big * .3, 0, this.max, 'Demon Castle', false, undefined, '');
+      this.badge(lair.x, lair.y + big * 0.3, this.shape.castle, v.demonLordDefeated ? '#b9b4ac' : '#d59bff', big * 1.2, v.demonLordDefeated);
+      if (v.seals && !v.demonLordDefeated) {
+        cracks(g, lair.x, lair.y + big * .3, big * .9, v.seals);
+        drawSeals(g, lair.x, lair.y + big * 1.54, big * .5, v.seals);
+        this.label(v.seals.length === 4 ? 'Fire a 4-hero team attack!' : tr('Demon Castle · {0}/4 awake', v.seals.length), lair.x, lair.y + big * 2.56, INK, PAPER);
+      } else this.label('Demon Castle', lair.x, lair.y + big * 1.25, INK, PAPER);
     }
     this.badge(0, 0, this.shape.house, '#fff6dc', big);
 
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.compass(w, h, R);
-  }
-
-  /** 구역마다 권장 레벨 표(구름 위에도 보인다). 색은 내 레벨과 견준 것, 깬 구역은 체크. */
-  private regions(v: WorldMapView, R: number, at: (b: number, r: number) => { x: number; y: number }): void {
-    if (v.level === undefined) return;
-    const g = this.g, fs = Math.max(11, R * 0.032);
-    g.font = `900 ${fs}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    for (const r of REGIONS) {
-      const mid = (r.sector.fromDeg + r.sector.toDeg) / 2 - 18;
-      const p = at(mid * DEG, (r.zone.from + r.zone.to) / 2);
-      const done = v.regionsCleared?.includes(r.id) ?? false;
-      const text = tr('Lv {0}', r.level);
-      const tw = g.measureText(text).width + fs * 1.1, th = fs * 1.55;
-      g.beginPath(); g.roundRect(p.x - tw / 2, p.y - th / 2, tw, th, th / 2);
-      g.fillStyle = REGION_FILL[regionColor(v.level, r.level)]; g.fill();
-      g.lineWidth = 2.5; g.strokeStyle = INK; g.stroke();
-      g.fillStyle = INK; g.fillText(text, p.x, p.y + 1);
-      if (done) {
-        const cx = p.x + tw / 2, cy = p.y - th / 2, s = fs * 0.62;
-        g.beginPath(); g.arc(cx, cy, s, 0, TAU); g.fillStyle = '#2f9e4f'; g.fill(); g.lineWidth = 2; g.stroke();
-        g.beginPath(); g.moveTo(cx - s * 0.5, cy); g.lineTo(cx - s * 0.1, cy + s * 0.4); g.lineTo(cx + s * 0.55, cy - s * 0.4);
-        g.lineWidth = 2.6; g.strokeStyle = '#fff'; g.lineCap = 'round'; g.stroke(); g.lineCap = 'butt';
+    // 구역 이름: 각 고리의 가운데 거리에서, 밝혀졌고 표식과 겹치지 않는 자리 가운데 북쪽에 가장 가까운 곳. 자리가 없으면 쓰지 않는다
+    const fs = Math.max(12, R * 0.04);
+    g.font = `italic 800 ${fs}px ${SERIF}`;
+    if (R >= 220) for (const z of this.data.zones.zones) {
+      if (!(REGION_ZONES as readonly string[]).includes(z.id)) continue;
+      const mid = (z.from + z.to) / 2, half = g.measureText(tr(z.name)).width / 2 + big * .55, tall = fs / 2 + big * .55;
+      for (let k = 0; k <= 48; k++) {
+        const b = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 5 * DEG, p = at(b, mid);
+        if (!seen(b, mid) || spots.some(q => Math.abs(q.x - p.x) < half && Math.abs(q.y - p.y) < tall)) continue;
+        this.label(z.name, p.x, p.y, '#4a2a1a', PAPER);
+        break;
       }
     }
+
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.compass(w, h, R);
   }
 
   /** 화면 전체의 낡은 종이: 가장자리는 그을리고 두 겹 먹선 테두리. */

@@ -68,7 +68,6 @@ import { Magazines } from './magazine';
 import { WONDER_PREFIX, corridorMonsters, normBearing, toWorld } from './sim/field';
 import { TrailReveal } from './trail-reveal';
 import { timeScale } from './sim/pacing';
-import { playerLevel } from './sim/regions';
 import { applySiege, applyDragonFire, applyRaidResult, applyRunResult, buyNode, canBuy, canPullAlarm, flipAlarm, newProgress, pullAlarm, raidReady, setMain, raidNotice, tickRaid, woundDragon, type RaidNoticeState } from './sim/progress';
 import { projectileHeight, shotLife } from './sim/projectiles';
 import { Rng } from './sim/rng';
@@ -1239,7 +1238,6 @@ export class Game {
     if (wyrm) hud.flying = { bearing: Math.atan2(wyrm.wx, wyrm.wy), r: Math.hypot(wyrm.wx, wyrm.wy) };
     hud.gold = this.goldRoll.step(hud.gold, real);
     hud.raidGold = this.flow.mode === 'raid' ? this.raid?.paid : undefined;
-    hud.level = playerLevel(this.progress);
     hud.buyable = mode === 'yard' ? this.data.nodes.filter((n) => canBuy(this.progress, n.id, this.data)).length : 0;
     hud.canBuy = hud.buyable > 0;
     hud.onTarget = !!this.tracked || !!this.trackedSpot;
@@ -4718,7 +4716,6 @@ export class Game {
       fog: this.fog, landmarksDone: this.progress.landmarksDone, wondersDone: this.progress.wondersDone, dragon: this.progress.dragon && dragonAt(this.progress.dragon, this.data),
       castleFallen: this.progress.castleFallen, castleMet: !!this.progress.landmarkEvents?.kingdom, demonLordDefeated: this.progress.demonLordDefeated,
       bestDistance: this.progress.bestDistance, aim: this.aim, roads: this.siege.roads,
-      level: playerLevel(this.progress), regionsCleared: this.progress.regionsCleared,
     });
   }
 

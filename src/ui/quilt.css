@@ -84,8 +84,8 @@ body:has(.touch-ui.on) .q-key { display:none; }
 .hud-gold .hud-coin { position:absolute; left:.95em; top:1.45em; width:2.75em; height:2.75em; }
 .hud-gold-text { display:block; font-size:1.6em; line-height:1.1; white-space:nowrap; }
 .hud-gold-text.long { font-size:1.25em; line-height:1.4; }
-.hud-level { display:block; font-size:.82em; line-height:1.15; font-weight:800; color:#7a4b00; white-space:nowrap; }
-.hud-level:empty { display:none; }
+.hud-rate { display:block; font-size:.82em; line-height:1.15; font-weight:800; color:#7a4b00; white-space:nowrap; }
+.hud-rate:empty { display:none; }
 /* 지금 버는 돈: 골드 수건 아래 */
 .hud-gain { transform-origin:100% 0; white-space:nowrap; pointer-events:none; font-size:26px; line-height:1.1; font-weight:900; color:#fff3c4; transition:font-size .25s,color .25s; }
 .hud-gain[data-heat="1"] { font-size:31px; color:#ffe07a; }
