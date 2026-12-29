@@ -1,0 +1,1887 @@
+{
+ "aporee_41749_47600_snoring-gently-in-tent": {
+  "title": "Różana 4, 58-351 Różana, Poland - snoring gently",
+  "author": "zvukac",
+  "url": "https://archive.org/details/aporee_41749_47600",
+  "licence": "public domain",
+  "credit": null,
+  "families": [
+   "breaks"
+  ],
+  "files": {
+   "snoring.mp3": [
+    160.22
+   ]
+  }
+ },
+ "aporee_45003_51133_traouiero-blackbirds-evening": {
+  "title": "Vallée des Traouiero, 22730 Trégastel, France - Blackbirds, Evenings birds in the valley [Valley Traouïero]",
+  "author": "Yponomeutaneko !",
+  "url": "https://archive.org/details/aporee_45003_51133",
+  "licence": "public domain",
+  "credit": null,
+  "families": [
+   "events"
+  ],
+  "files": {
+   "CAPSValleyTraoueroBlackbirdsEveningsbirds.flac": [
+    48.3
+   ]
+  }
+ },
+ "aporee_67458_78074_col-de-pailheres-mountain-wind": {
+  "title": "PXMV+94 Ascou, France - The Col de Pailhères elevation 2,001 m",
+  "author": "kaoss012",
+  "url": "https://archive.org/details/aporee_67458_78074",
+  "licence": "public domain",
+  "credit": null,
+  "families": [
+   "heroes"
+  ],
+  "files": {
+   "coldePailhresvent.flac": [
+    35.2,
+    35.6,
+    70.4,
+    79.8
+   ]
+  }
+ },
+ "commons_pdsounds": {
+  "title": "Wikimedia Commons: PDsounds.org recordings",
+  "author": "pdsounds.org contributors (per file in INDEX_FILES.json)",
+  "url": "https://commons.wikimedia.org/wiki/Category:PDsounds.org",
+  "licence": "public domain",
+  "credit": null,
+  "families": [
+   "ui",
+   "breaks",
+   "raid",
+   "events"
+  ],
+  "files": {
+   "Air_duster_short.ogg": [
+    1.5
+   ],
+   "Assorted_gravel_rock_and_stones.ogg": [
+    5.92,
+    20.93,
+    34.23,
+    40.82
+   ],
+   "Binging_glass.ogg": [
+    10.78,
+    12.77,
+    23.49
+   ],
+   "Deep_twang_of_loose_bow_string.ogg": [
+    9.26
+   ],
+   "Finger_clicks.ogg": [
+    2.47
+   ],
+   "Hummel_bee.ogg": [
+    15.39,
+    15.6,
+    19.46
+   ],
+   "Knocking_on_wood_or_door.ogg": [
+    0.7
+   ],
+   "Mouth_pop.ogg": [
+    2.45,
+    2.47,
+    4.64,
+    8.39
+   ],
+   "Small_pebbles_on_concrete.ogg": [
+    0.85
+   ],
+   "Snapping_twig.ogg": [
+    1.81
+   ],
+   "Soothing_jingling_little_bells_ambience.ogg": [
+    16.0
+   ],
+   "Striking_a_bell_15cm_large.ogg": [
+    46.28
+   ],
+   "Ting.ogg": [
+    0.3
+   ]
+  }
+ },
+ "first_bank/150gameeffectsounds": {
+  "title": "150 Combat Sound Effects",
+  "author": "untamedpixels",
+  "url": "https://opengameart.org/content/150-combat-sound-effects",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes",
+   "unions"
+  ],
+  "files": {
+   "01_combat_melee/impact_punch_heavy_000_48kHz_16bit_0.65s_8fb58ba7_s02.wav": [
+    0.0
+   ],
+   "01_combat_melee/impact_punch_heavy_002_48kHz_16bit_0.46s_565485a1_s02.wav": [
+    0.0
+   ],
+   "01_combat_melee/impact_punch_heavy_004_48kHz_16bit_0.54s_b437d453_s02.wav": [
+    0
+   ],
+   "01_combat_melee/impact_punch_medium_000_48kHz_16bit_0.36s_bd322da3_s02.wav": [
+    0.0
+   ],
+   "01_combat_melee/impact_punch_medium_002_48kHz_16bit_0.42s_212c5895_s02.wav": [
+    0.0
+   ],
+   "01_combat_melee/impact_punch_medium_003_48kHz_16bit_0.36s_a434f34d_s02.wav": [
+    0.0
+   ]
+  }
+ },
+ "first_bank/80-CC0-creature-SFX_0": {
+  "title": "80 CC0 creature SFX",
+  "author": "rubberduck",
+  "url": "https://opengameart.org/content/80-cc0-creature-sfx",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes"
+  ],
+  "files": {
+   "monster_03.ogg": [
+    0.0
+   ]
+  }
+ },
+ "first_bank/medieval_textures_1": {
+  "title": "Medieval sound effects - Weapon Textures",
+  "author": "Ben Jaszczak and Brian Nelson",
+  "url": "https://opengameart.org/content/medieval-sound-effects-weapon-textures",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes",
+   "raid"
+  ],
+  "files": {
+   "Crossbow Shoot.wav": [
+    0.83
+   ],
+   "English Longbow Shoot.wav": [
+    0.07,
+    1.2
+   ],
+   "Scythian Recurve Heavy Arrow Passby.wav": [
+    1.23,
+    2.22
+   ],
+   "Scythian Recurve Shoot.wav": [
+    0.18,
+    0.2
+   ]
+  }
+ },
+ "first_bank/medieval_textures_2": {
+  "title": "Medieval sound effects - Weapon Textures",
+  "author": "Ben Jaszczak and Brian Nelson",
+  "url": "https://opengameart.org/content/medieval-sound-effects-weapon-textures",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes"
+  ],
+  "files": {
+   "Sabre Draw Fast.wav": [
+    11.66
+   ]
+  }
+ },
+ "first_bank/pops": {
+  "title": "Pop sounds",
+  "author": "EZduzziteh",
+  "url": "https://opengameart.org/content/pop-sounds-0",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "ui",
+   "heroes"
+  ],
+  "files": {
+   "pop1.wav": [
+    0.0
+   ],
+   "pop2.wav": [
+    0.0
+   ],
+   "pop3.wav": [
+    0.0
+   ],
+   "pop4.wav": [
+    0.0
+   ],
+   "pop6.wav": [
+    0.0
+   ],
+   "pop8.wav": [
+    0.0
+   ],
+   "pop9.wav": [
+    0.0
+   ]
+  }
+ },
+ "first_bank/sfx_breaking_and_falling": {
+  "title": "75 CC0 breaking / falling / hit sfx",
+  "author": "rubberduck",
+  "url": "https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "breaks",
+   "raid"
+  ],
+  "files": {
+   "bfh1_breaking_01.ogg": [
+    0
+   ],
+   "bfh1_breaking_02.ogg": [
+    0
+   ],
+   "bfh1_breaking_03.ogg": [
+    0.0
+   ],
+   "bfh1_falling_05.ogg": [
+    0.0
+   ],
+   "bfh1_falling_06.ogg": [
+    0.0
+   ],
+   "bfh1_hit_02.ogg": [
+    0.0
+   ],
+   "bfh1_hit_06.ogg": [
+    0.0
+   ],
+   "bfh1_hit_07.ogg": [
+    0.0
+   ],
+   "bfh1_rock_breaking_01.ogg": [
+    0.0
+   ],
+   "bfh1_rock_breaking_03.ogg": [
+    0.0
+   ],
+   "bfh1_rock_falling_01.ogg": [
+    0.0
+   ],
+   "bfh1_rock_falling_02.ogg": [
+    0
+   ],
+   "bfh1_wood_breaking_03.ogg": [
+    0.0
+   ],
+   "bfh1_wood_falling_01.ogg": [
+    0.0
+   ],
+   "bfh1_wood_falling_02.ogg": [
+    0.0
+   ],
+   "bfh1_wood_hit_01.ogg": [
+    0.0
+   ],
+   "bfh1_wood_hit_02.ogg": [
+    0.0
+   ],
+   "bfh1_wood_hit_03.ogg": [
+    0.0
+   ]
+  }
+ },
+ "first_bank/swishes": {
+  "title": "Swishes Sound Pack",
+  "author": "artisticdude",
+  "url": "https://opengameart.org/content/swishes-sound-pack",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes",
+   "raid"
+  ],
+  "files": {
+   "swishes/swish-10.wav": [
+    0.0
+   ],
+   "swishes/swish-11.wav": [
+    0
+   ],
+   "swishes/swish-4.wav": [
+    0.0
+   ],
+   "swishes/swish-6.wav": [
+    0.0
+   ],
+   "swishes/swish-9.wav": [
+    0.0
+   ]
+  }
+ },
+ "first_bank/weapons-apparel": {
+  "title": "Fantasy Weapons and Apparel SFX Library",
+  "author": "Vehicle",
+  "url": "https://opengameart.org/content/fantasy-weapons-and-apparel-sfx-library",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes",
+   "unions",
+   "raid"
+  ],
+  "files": {
+   "sfx/arrow-feathers-01.wav": [
+    0.0
+   ],
+   "sfx/arrow-feathers-02.wav": [
+    0.0
+   ],
+   "sfx/arrow-feathers-03.wav": [
+    0.0
+   ],
+   "sfx/belt-buckle-01.wav": [
+    0.0
+   ],
+   "sfx/boots-leather-step-01.wav": [
+    0.0
+   ],
+   "sfx/boots-leather-step-04.wav": [
+    0.0
+   ],
+   "sfx/sword-knife-clash-01.wav": [
+    0
+   ],
+   "sfx/sword-knife-clash-04.wav": [
+    0
+   ],
+   "sfx/sword-knife-clash-09.wav": [
+    0.0
+   ],
+   "sfx/sword-knife-clash-12.wav": [
+    0.0
+   ],
+   "sfx/sword-knife-clash-17.wav": [
+    0
+   ],
+   "sfx/sword-knife-clash-38.wav": [
+    0.0
+   ]
+  }
+ },
+ "oga_12-coin-sound-effects": {
+  "title": "12 Coin Sound Effects",
+  "author": "StarNinjas",
+  "url": "https://opengameart.org/content/12-coin-sound-effects",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "ui"
+  ],
+  "files": {
+   "coins_-_starninjas/coin.1.ogg": [
+    0.0
+   ],
+   "coins_-_starninjas/coin.5.ogg": [
+    0.0
+   ],
+   "coins_-_starninjas/coin.9.ogg": [
+    0.0
+   ]
+  }
+ },
+ "oga_25-cc0-bang-firework-sfx": {
+  "title": "25 CC0 bang / firework SFX",
+  "author": "rubberduck",
+  "url": "https://opengameart.org/content/25-cc0-bang-firework-sfx",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "raid"
+  ],
+  "files": {
+   "25-CC0-bang-sfx/cannon_02.ogg": [
+    0
+   ],
+   "25-CC0-bang-sfx/cannon_04.ogg": [
+    0
+   ]
+  }
+ },
+ "oga_35-wooden-crackshitsdestructions": {
+  "title": "35 wooden cracks/hits/destructions",
+  "author": "Independent.nu",
+  "url": "https://opengameart.org/content/35-wooden-crackshitsdestructions",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "breaks"
+  ],
+  "files": {
+   "independent_nu_ljudbank-wood_crack_hit_destruction/wood_impact/crack03.mp3.flac": [
+    0.1
+   ],
+   "independent_nu_ljudbank-wood_crack_hit_destruction/wood_impact/crack04.mp3.flac": [
+    0.18
+   ]
+  }
+ },
+ "oga_40-wet-towel-clubpoundhitattack-sounds": {
+  "title": "40 wet towel club/pound/hit/attack sounds",
+  "author": "qubodup",
+  "url": "https://opengameart.org/content/40-wet-towel-clubpoundhitattack-sounds",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes"
+  ],
+  "files": {
+   "wet_towel_on_body/wet_towel_on_body/wet_towel_on_body-01.flac": [
+    0.0
+   ],
+   "wet_towel_on_body/wet_towel_on_body/wet_towel_on_body-04.flac": [
+    0.0
+   ],
+   "wet_towel_on_body/wet_towel_on_body/wet_towel_on_body-06.flac": [
+    0.0
+   ]
+  }
+ },
+ "oga_5-break-crunch-impacts": {
+  "title": "5 break, crunch impacts",
+  "author": "Independent.nu",
+  "url": "https://opengameart.org/content/5-break-crunch-impacts",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "breaks"
+  ],
+  "files": {
+   "independent_nu_ljudbank-break_crunch_impact/impcrunch/impactcrunch01.mp3.flac": [
+    0.0
+   ],
+   "independent_nu_ljudbank-break_crunch_impact/impcrunch/impactcrunch02.mp3.flac": [
+    0.0
+   ],
+   "independent_nu_ljudbank-break_crunch_impact/impcrunch/impactcrunch03.mp3.flac": [
+    0.0
+   ],
+   "independent_nu_ljudbank-break_crunch_impact/impcrunch/impactcrunch04.mp3.flac": [
+    0.0
+   ]
+  }
+ },
+ "oga_68-workshop-sounds": {
+  "title": "68 Workshop Sounds",
+  "author": "bart",
+  "url": "https://opengameart.org/content/68-workshop-sounds",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "raid"
+  ],
+  "files": {
+   "workshop/workshop/workshop - wood clatter.wav": [
+    0.28
+   ]
+  }
+ },
+ "oga_80-cc0-rpg-sfx": {
+  "title": "80 CC0 RPG SFX",
+  "author": "rubberduck",
+  "url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "events"
+  ],
+  "files": {
+   "80-CC0-RPG-SFX_0/item_stone_01.ogg": [
+    0.13
+   ]
+  }
+ },
+ "oga_breaking-bottle": {
+  "title": "Breaking Bottle",
+  "author": "spookymodem",
+  "url": "https://opengameart.org/content/breaking-bottle",
+  "licence": "CC BY 3.0",
+  "credit": "\"Breaking Bottle\" by spookymodem, https://opengameart.org/content/breaking-bottle, CC BY 3.0",
+  "families": [
+   "events"
+  ],
+  "files": {
+   "Bottle Break.wav": [
+    0.27
+   ]
+  }
+ },
+ "oga_bubble-sound-effects": {
+  "title": "Bubble Sound Effects",
+  "author": "BMacZero",
+  "url": "https://opengameart.org/content/bubble-sound-effects",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "ui",
+   "raid"
+  ],
+  "files": {
+   "bubbles-loop1-amp.wav": [
+    0.0
+   ],
+   "bubbles-single1.wav": [
+    0.0,
+    0.05
+   ],
+   "bubbles-single2.wav": [
+    0.0,
+    0.05
+   ]
+  }
+ },
+ "oga_cat-purr-meow": {
+  "title": "Cat Purr & Meow",
+  "author": "Kerzoven",
+  "url": "https://opengameart.org/content/cat-purr-meow",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "events"
+  ],
+  "files": {
+   "cat_mewfood.wav": [
+    0.05
+   ],
+   "cat_mewpurr.wav": [
+    0.02
+   ],
+   "cat_purractive_loop.wav": [
+    1.0
+   ]
+  }
+ },
+ "oga_cat-sfx": {
+  "title": "Cat SFX",
+  "author": "Macro",
+  "url": "https://opengameart.org/content/cat-sfx",
+  "licence": "CC BY 3.0",
+  "credit": "\"Cat SFX\" by Macro, https://opengameart.org/content/cat-sfx, CC BY 3.0. Author's credit note: If you use these sounds, please credit SFX by Dan Knoflicek. Thanks.",
+  "families": [
+   "events"
+  ],
+  "files": {
+   "Cat 2.wav": [
+    0.0
+   ]
+  }
+ },
+ "oga_cave-in": {
+  "title": "Cave In",
+  "author": "StarNinjas",
+  "url": "https://opengameart.org/content/cave-in",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "ui"
+  ],
+  "files": {
+   "cave_in_-_starninjas_0.ogg": [
+    0.2
+   ]
+  }
+ },
+ "oga_clock-wind-sounds": {
+  "title": "Clock Wind Sounds",
+  "author": "BMacZero",
+  "url": "https://opengameart.org/content/clock-wind-sounds",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "raid"
+  ],
+  "files": {
+   "singlewind1.wav": [
+    0
+   ],
+   "singlewind2.wav": [
+    0
+   ],
+   "singlewind3.wav": [
+    0
+   ]
+  }
+ },
+ "oga_coin-drop": {
+  "title": "Coin Drop",
+  "author": "Vinrax",
+  "url": "https://opengameart.org/content/coin-drop",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "events"
+  ],
+  "files": {
+   "coin_drop.flac": [
+    0.46
+   ]
+  }
+ },
+ "oga_cork": {
+  "title": "Cork",
+  "author": "Blender Foundation",
+  "url": "https://opengameart.org/content/cork",
+  "licence": "CC BY 3.0",
+  "credit": "\"Cork\" by Blender Foundation, https://opengameart.org/content/cork, CC BY 3.0",
+  "families": [
+   "ui"
+  ],
+  "files": {
+   "cork.flac": [
+    0.0
+   ]
+  }
+ },
+ "oga_door-lock-sounds": {
+  "title": "Door Lock Sounds",
+  "author": "Cough-E",
+  "url": "https://opengameart.org/content/door-lock-sounds",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes"
+  ],
+  "files": {
+   "DoorLockSounds/DoorLockSounds/DoorLock.wav": [
+    0.12
+   ]
+  }
+ },
+ "oga_electricity-sound-effects-0": {
+  "title": "Electricity Sound Effects",
+  "author": "BMacZero",
+  "url": "https://opengameart.org/content/electricity-sound-effects-0",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes",
+   "raid"
+  ],
+  "files": {
+   "continuousspark.wav": [
+    0
+   ],
+   "spark.wav": [
+    0.0,
+    0.1
+   ]
+  }
+ },
+ "oga_fantasy-accessory-sfx-library": {
+  "title": "Fantasy Accessory SFX Library",
+  "author": "Vehicle",
+  "url": "https://opengameart.org/content/fantasy-accessory-sfx-library",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes",
+   "raid",
+   "events"
+  ],
+  "files": {
+   "accessory/sfx/bottle-glass-uncork-01.wav": [
+    0.0
+   ],
+   "accessory/sfx/bottle-glass-uncork-03.wav": [
+    0
+   ],
+   "accessory/sfx/bottle-glass-uncork-04.wav": [
+    0.0
+   ],
+   "accessory/sfx/bottle-glass-uncork-05.wav": [
+    0.0
+   ],
+   "accessory/sfx/coin-spin-fall-01.wav": [
+    0.78
+   ],
+   "accessory/sfx/die-one-roll-01.wav": [
+    0
+   ],
+   "accessory/sfx/die-one-roll-02.wav": [
+    0
+   ],
+   "accessory/sfx/die-one-roll-03.wav": [
+    0
+   ]
+  }
+ },
+ "oga_fantozzis-footsteps-grasssand-stone": {
+  "title": "Fantozzi's Footsteps (Grass/Sand & Stone)",
+  "author": "Fantozzi",
+  "url": "https://opengameart.org/content/fantozzis-footsteps-grasssand-stone",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes"
+  ],
+  "files": {
+   "Fantozzi-footsteps/Fantozzi-footsteps/flac/Fantozzi-SandL2.flac": [
+    0.0
+   ],
+   "Fantozzi-footsteps/Fantozzi-footsteps/flac/Fantozzi-SandR3.flac": [
+    0.0
+   ]
+  }
+ },
+ "oga_glass-break": {
+  "title": "Glass Break",
+  "author": "Till Behrend",
+  "url": "https://opengameart.org/content/glass-break",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "ui",
+   "events"
+  ],
+  "files": {
+   "glass_breaking.wav": [
+    0.0
+   ]
+  }
+ },
+ "oga_ice-breakingshattering": {
+  "title": "Ice breaking/shattering",
+  "author": "IgnasD",
+  "url": "https://opengameart.org/content/ice-breakingshattering",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "ui",
+   "events"
+  ],
+  "files": {
+   "IceShatters_0/IceShatters/LedasLuzta.ogg": [
+    0.0
+   ],
+   "IceShatters_0/IceShatters/LedasLuzta2.ogg": [
+    0.0
+   ],
+   "IceShatters_0/IceShatters/LedasLuzta33.ogg": [
+    0.0
+   ],
+   "IceShatters_0/IceShatters/LedasLuzta4.ogg": [
+    0.0
+   ]
+  }
+ },
+ "oga_impact": {
+  "title": "Impact",
+  "author": "qubodup",
+  "url": "https://opengameart.org/content/impact",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes",
+   "breaks"
+  ],
+  "files": {
+   "qubodupImpact/qubodupImpact/qubodupImpactStone.flac": [
+    0.0
+   ],
+   "qubodupImpact/qubodupImpact/qubodupImpactWood.flac": [
+    0.0
+   ]
+  }
+ },
+ "oga_muffled-distant-explosion": {
+  "title": "Muffled Distant Explosion",
+  "author": "NenadSimic",
+  "url": "https://opengameart.org/content/muffled-distant-explosion",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "breaks"
+  ],
+  "files": {
+   "NenadSimic - Muffled Distant Explosion.wav": [
+    0
+   ]
+  }
+ },
+ "oga_peacock-scream": {
+  "title": "Peacock scream",
+  "author": "popthebubbles4",
+  "url": "https://opengameart.org/content/peacock-scream",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "events"
+  ],
+  "files": {
+   "peacockscream.flac": [
+    0.0
+   ]
+  }
+ },
+ "oga_rockbreaking": {
+  "title": "rock_breaking",
+  "author": "Blender Foundation",
+  "url": "https://opengameart.org/content/rockbreaking",
+  "licence": "CC BY 3.0",
+  "credit": "\"rock_breaking\" by Blender Foundation, https://opengameart.org/content/rockbreaking, CC BY 3.0",
+  "families": [
+   "ui"
+  ],
+  "files": {
+   "rock_breaking.flac": [
+    0.0
+   ]
+  }
+ },
+ "oga_rpg-sound-pack": {
+  "title": "RPG Sound Pack",
+  "author": "artisticdude",
+  "url": "https://opengameart.org/content/rpg-sound-pack",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "events"
+  ],
+  "files": {
+   "rpg_sound_pack/RPG Sound Pack/inventory/cloth-heavy.wav": [
+    0.0
+   ]
+  }
+ },
+ "oga_slide-whistle-down": {
+  "title": "Slide whistle down",
+  "author": "Joe DeShon",
+  "url": "https://opengameart.org/content/slide-whistle-down",
+  "licence": "CC BY 3.0",
+  "credit": "\"Slide whistle down\" by Joe DeShon, https://opengameart.org/content/slide-whistle-down, CC BY 3.0",
+  "families": [
+   "ui",
+   "raid"
+  ],
+  "files": {
+   "79671__joedeshon__slide-whistle-down-01.wav": [
+    0.0,
+    0.29
+   ]
+  }
+ },
+ "oga_spring-sounds": {
+  "title": "Spring sounds",
+  "author": "bart",
+  "url": "https://opengameart.org/content/spring-sounds",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "events"
+  ],
+  "files": {
+   "door_springs/door springs/door spring - Region #5.wav": [
+    0.0
+   ]
+  }
+ },
+ "oga_steam-release-sounds": {
+  "title": "Steam release sounds",
+  "author": "bart",
+  "url": "https://opengameart.org/content/steam-release-sounds",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "raid"
+  ],
+  "files": {
+   "steam_hisses/steam hisses - Marker #1.wav": [
+    0
+   ]
+  }
+ },
+ "oga_storm-arwen-2022": {
+  "title": "Storm Arwen 2022",
+  "author": "Tsorthan Grove",
+  "url": "https://opengameart.org/content/storm-arwen-2022",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "events"
+  ],
+  "files": {
+   "storm_arwen_2022.flac": [
+    56.0
+   ]
+  }
+ },
+ "oga_thunder-very-close-rain-01": {
+  "title": "Thunder, Very Close, Rain, 01",
+  "author": "InspectorJ",
+  "url": "https://opengameart.org/content/thunder-very-close-rain-01",
+  "licence": "CC BY 3.0",
+  "credit": "\"Thunder, Very Close, Rain, 01\" by InspectorJ, https://opengameart.org/content/thunder-very-close-rain-01, CC BY 3.0. Author's credit note: \"Thunder, Very Close, Rain, 01.wav\" by InspectorJ (www.jshaw.co.uk)",
+  "families": [
+   "unions"
+  ],
+  "files": {
+   "Thunder, Very Close, Rain, 01.wav": [
+    1.45
+   ]
+  }
+ },
+ "oga_ticking-clock": {
+  "title": "Ticking clock.",
+  "author": "bart",
+  "url": "https://opengameart.org/content/ticking-clock",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "raid"
+  ],
+  "files": {
+   "ticks/ticking clock - tick1.wav": [
+    0
+   ],
+   "ticks/ticking clock - tick3.wav": [
+    0
+   ]
+  }
+ },
+ "oga_various-paper-sound-effects": {
+  "title": "Various Paper Sound Effects",
+  "author": "Luckius",
+  "url": "https://opengameart.org/content/various-paper-sound-effects",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "ui"
+  ],
+  "files": {
+   "sounds_6/WAV/Paper Crushed - 1.wav": [
+    0.0
+   ]
+  }
+ },
+ "oga_wind-loop": {
+  "title": "Wind Loop",
+  "author": "AntumDeluge",
+  "url": "https://opengameart.org/content/wind-loop",
+  "licence": "CC BY 3.0",
+  "credit": "\"Wind (loop)\" by AntumDeluge, https://opengameart.org/content/wind-loop, CC BY 3.0; original recording by Jonathan Shaw (InspectorJ), https://freesound.org/people/InspectorJ/sounds/376415/",
+  "families": [
+   "unions"
+  ],
+  "files": {
+   "wind-01_0.flac": [
+    3.0,
+    8.0,
+    13.0,
+    20.0,
+    26.0
+   ]
+  }
+ },
+ "usc_GOLD_TAPE_12_Animals": {
+  "title": "GOLD TAPE 12 Animals",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/GOLD_TAPE_12_Animals",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "unions"
+  ],
+  "files": {
+   "G12-01-Alligator Growl.flac": [
+    2.6
+   ],
+   "G12-45-Tiger Hiss and Growl.flac": [
+    4.68
+   ]
+  }
+ },
+ "usc_GOLD_TAPE_26_Crashes": {
+  "title": "GOLD TAPE 26 Crashes",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/GOLD_TAPE_26_Crashes",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "breaks",
+   "events"
+  ],
+  "files": {
+   "G26-04-Bricks Fall.flac": [
+    4.25
+   ],
+   "G26-07-Windows Breaking.flac": [
+    11.27
+   ],
+   "G26-12a-Wood Splinters.flac": [
+    2.8
+   ]
+  }
+ },
+ "usc_GOLD_TAPE_33_Explosions_and_War": {
+  "title": "GOLD TAPE 33 Explosions and War",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/GOLD_TAPE_33_Explosions_and_War",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "raid"
+  ],
+  "files": {
+   "G33-29-Mortar Gun.flac": [
+    2.4,
+    10.91
+   ]
+  }
+ },
+ "usc_GOLD_TAPE_39_Miscellaneous": {
+  "title": "GOLD TAPE 39 Miscellaneous",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/GOLD_TAPE_39_Miscellaneous",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "events"
+  ],
+  "files": {
+   "G39-24-Steam Hiss.flac": [
+    4.2
+   ]
+  }
+ },
+ "usc_GOLD_TAPE_46_Thunderstorm_Rain": {
+  "title": "GOLD TAPE 46 Thunderstorm Rain",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/GOLD_TAPE_46_Thunderstorm_Rain",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "unions"
+  ],
+  "files": {
+   "G46-10-Thunderclap and Roll.flac": [
+    0.45
+   ]
+  }
+ },
+ "usc_GOLD_TAPE_55_56_Weather-Wind": {
+  "title": "GOLD TAPE 55 56 Weather-Wind",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/GOLD_TAPE_55_56_Weather-Wind",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes",
+   "events"
+  ],
+  "files": {
+   "G55-13-Steady Wind.flac": [
+    41.8
+   ],
+   "G56-31-Light Outdoor Wind.flac": [
+    6.0
+   ]
+  }
+ },
+ "usc_Red_Library_Animals_Birds": {
+  "title": "Red Library Animals Birds",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/Red_Library_Animals_Birds",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "unions"
+  ],
+  "files": {
+   "R30-34-Red Tailed Hawk.flac": [
+    7.5
+   ]
+  }
+ },
+ "usc_Red_Library_Animals_Misc": {
+  "title": "Red Library Animals Misc",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/Red_Library_Animals_Misc",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "unions"
+  ],
+  "files": {
+   "R19-13-Bear Roaring.flac": [
+    0.25
+   ]
+  }
+ },
+ "usc_Red_Library_Bells_Horns_Whistles": {
+  "title": "Red Library Bells Horns Whistles",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/Red_Library_Bells_Horns_Whistles",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "ui",
+   "heroes",
+   "raid"
+  ],
+  "files": {
+   "R04-36-Small Bell.flac": [
+    0.28
+   ],
+   "R12-46-Blowing Note on Cow Horn.flac": [
+    0.0,
+    7.12
+   ],
+   "R21-51-Slide Whistle.flac": [
+    11.63,
+    11.95
+   ]
+  }
+ },
+ "usc_Red_Library_Crashes": {
+  "title": "Red Library Crashes",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/Red_Library_Crashes",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "events"
+  ],
+  "files": {
+   "R28-11-Glass Windows Break.flac": [
+    4.44
+   ]
+  }
+ },
+ "usc_Red_Library_Doors": {
+  "title": "Red Library Doors",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/Red_Library_Doors",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "breaks"
+  ],
+  "files": {
+   "R09-46-Variety of Door Knocks.flac": [
+    10.15
+   ]
+  }
+ },
+ "usc_Red_Library_Explosions": {
+  "title": "Red Library Explosions",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/Red_Library_Explosions",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "unions"
+  ],
+  "files": {
+   "R30-06-Big Crisp Explosions.flac": [
+    3.1
+   ]
+  }
+ },
+ "usc_Red_Library_Fire": {
+  "title": "Red Library Fire",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/Red_Library_Fire",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "unions",
+   "breaks",
+   "raid"
+  ],
+  "files": {
+   "R09-57-Steady Fire and Whoosh.flac": [
+    0.15,
+    0.3,
+    0.6,
+    2.4,
+    2.6
+   ],
+   "R09-73-Campfire Crackle.flac": [
+    0.77,
+    1.54,
+    2.42,
+    2.77
+   ],
+   "R27-33-Torch Pulled Back and Forth.flac": [
+    3.8,
+    3.85,
+    3.86,
+    6.08,
+    6.2,
+    12.25
+   ]
+  }
+ },
+ "usc_Red_Library_Foley_Props_1": {
+  "title": "Red Library Foley Props 1",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/Red_Library_Foley_Props_1",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "raid"
+  ],
+  "files": {
+   "R15-80-Wooden Sticks.flac": [
+    1.13,
+    2.53
+   ]
+  }
+ },
+ "usc_Red_Library_Foley_Props_3": {
+  "title": "Red Library Foley Props 3",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/Red_Library_Foley_Props_3",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes",
+   "unions",
+   "breaks",
+   "events"
+  ],
+  "files": {
+   "R24-18-Tent or Tarp Whoosh.flac": [
+    4.44,
+    4.5,
+    4.68,
+    8.4,
+    8.54,
+    12.8
+   ],
+   "R25-12-Large Plucked Bow on Wood.flac": [
+    3.25,
+    9.63,
+    13.35
+   ]
+  }
+ },
+ "usc_Red_Library_Foley_Props_4": {
+  "title": "Red Library Foley Props 4",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/Red_Library_Foley_Props_4",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes",
+   "breaks"
+  ],
+  "files": {
+   "R27-08-Snap and Break Large Stick or Limb.flac": [
+    3.24,
+    3.25,
+    5.33,
+    9.63
+   ]
+  }
+ },
+ "usc_Red_Library_Foley_Props_5": {
+  "title": "Red Library Foley Props 5",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/Red_Library_Foley_Props_5",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes",
+   "raid"
+  ],
+  "files": {
+   "R30-41-Pull Corks Out of Bottle.flac": [
+    1.84,
+    1.86,
+    3.5,
+    5.78,
+    7.19
+   ]
+  }
+ },
+ "usc_Red_Library_Guns_Artillery": {
+  "title": "Red Library Guns Artillery",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/Red_Library_Guns_Artillery",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "raid"
+  ],
+  "files": {
+   "R12-07-Artillery Single Shots.flac": [
+    5.9,
+    8.83
+   ]
+  }
+ },
+ "usc_Red_Library_Impacts": {
+  "title": "Red Library Impacts",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/Red_Library_Impacts",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "breaks",
+   "raid",
+   "events"
+  ],
+  "files": {
+   "R28-55-Thumps on Large Hollow Wooden Surface.flac": [
+    0.5
+   ],
+   "R28-56-Sand Bags Dropped onto Wood Floor.flac": [
+    6.4,
+    7.66
+   ],
+   "R29-27-Short Impact Sweeteners.flac": [
+    0.68
+   ]
+  }
+ },
+ "usc_Red_Library_Voices_Men_1": {
+  "title": "Red Library Voices Men 1",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/Red_Library_Voices_Men_1",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "breaks"
+  ],
+  "files": {
+   "R15-52-Man Breathing In and Out.flac": [
+    8.26
+   ]
+  }
+ },
+ "usc_Red_Library_Weapons_Swords": {
+  "title": "Red Library Weapons Swords",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/Red_Library_Weapons_Swords",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes",
+   "unions",
+   "raid"
+  ],
+  "files": {
+   "R26-27-Sword Whooshes.flac": [
+    5.47,
+    8.08,
+    10.04,
+    10.07,
+    13.92,
+    16.18
+   ],
+   "R26-32-Single Sword Hits.flac": [
+    19.8,
+    30.9
+   ],
+   "R27-03-Large Sword Rings.flac": [
+    2.5,
+    2.55,
+    11.43,
+    14.2,
+    17.03
+   ]
+  }
+ },
+ "usc_SSE_Library_AIR": {
+  "title": "SSE Library AIR",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_AIR",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "unions",
+   "raid"
+  ],
+  "files": {
+   "AIRBrst_Steam or fire extinguisher blasts_CS_USC.flac": [
+    9.08,
+    12.7
+   ]
+  }
+ },
+ "usc_SSE_Library_ALARMS": {
+  "title": "SSE Library ALARMS",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_ALARMS",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "raid"
+  ],
+  "files": {
+   "ALRMClok_Mechanical alarm clock ringing; two different_CS_USC.flac": [
+    0.03,
+    9.72
+   ]
+  }
+ },
+ "usc_SSE_Library_ANIMALS": {
+  "title": "SSE Library ANIMALS",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_ANIMALS",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "unions",
+   "events"
+  ],
+  "files": {
+   "ANMLWcat_Lion growl & snarl_CS_USC.flac": [
+    19.2
+   ],
+   "ANMLWcat_Lion roars & snarls 1_CS_USC.flac": [
+    7.8
+   ],
+   "ANMLWild_Camels grunt and call; birds in bg_CS_USC.flac": [
+    0.33,
+    6.62,
+    21.3
+   ]
+  }
+ },
+ "usc_SSE_Library_BELLS": {
+  "title": "SSE Library BELLS",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_BELLS",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "events"
+  ],
+  "files": {
+   "BELLHand_Glass bell; medium size_CS_USC.flac": [
+    0.13
+   ]
+  }
+ },
+ "usc_SSE_Library_BIRDS": {
+  "title": "SSE Library BIRDS",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_BIRDS",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "unions"
+  ],
+  "files": {
+   "BIRDPrey_Eagle squawks & calls_CS_USC.flac": [
+    23.9
+   ]
+  }
+ },
+ "usc_SSE_Library_BULLETS": {
+  "title": "SSE Library BULLETS",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_BULLETS",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "raid"
+  ],
+  "files": {
+   "BLLTRico_Rifle ricochets_CS_USC.flac": [
+    1.86,
+    3.6
+   ]
+  }
+ },
+ "usc_SSE_Library_CARTOON": {
+  "title": "SSE Library CARTOON",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_CARTOON",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes",
+   "raid",
+   "events"
+  ],
+  "files": {
+   "TOONBoing_Large spring snaps with a twang_CS_USC.flac": [
+    2.8,
+    2.81,
+    4.16
+   ],
+   "TOONPop_Comedy cartoon cork pop_CS_USC.flac": [
+    0.05,
+    0.1
+   ],
+   "TOONStrch_Stretching bow or balloon_CS_USC.flac": [
+    0.95
+   ]
+  }
+ },
+ "usc_SSE_Library_CLOCKS": {
+  "title": "SSE Library CLOCKS",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_CLOCKS",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "raid"
+  ],
+  "files": {
+   "CLOCKTick_Bomb timing device; mechanical timer_CS_USC.flac": [
+    2.1
+   ]
+  }
+ },
+ "usc_SSE_Library_CREATURES": {
+  "title": "SSE Library CREATURES",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_CREATURES",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes",
+   "unions",
+   "events"
+  ],
+  "files": {
+   "CREADino_Large alligator growls; dinosaur or monster_CS_USC.flac": [
+    1.95
+   ],
+   "CREADino_Mastodon growls; dinosaur_CS_USC.flac": [
+    3.72
+   ],
+   "CREADrgn_Dragon spits flame_CS_USC.flac": [
+    0.5,
+    5.75,
+    11.4
+   ],
+   "CREAMnstr_Big Baby monster calls; closer_CS_USC.flac": [
+    8.28
+   ]
+  }
+ },
+ "usc_SSE_Library_DESTRUCTION": {
+  "title": "SSE Library DESTRUCTION",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_DESTRUCTION",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "breaks"
+  ],
+  "files": {
+   "DESTRClpse_Wall falls down from fire damage_CS_USC.flac": [
+    0.1,
+    2.9
+   ],
+   "DESTRClpse_Wooden building collapses quickly_CS_USC.flac": [
+    0.06,
+    1.08
+   ]
+  }
+ },
+ "usc_SSE_Library_DIRT_SAND": {
+  "title": "SSE Library DIRT SAND",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_DIRT_SAND",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes",
+   "events"
+  ],
+  "files": {
+   "DIRTMvmt_Falling rock & dirt debris_CS_USC.flac": [
+    0.35,
+    0.4,
+    5.6,
+    5.75,
+    6.4
+   ]
+  }
+ },
+ "usc_SSE_Library_ELECTRICITY": {
+  "title": "SSE Library ELECTRICITY",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_ELECTRICITY",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes",
+   "events"
+  ],
+  "files": {
+   "ELECSprk_Tesla coil sparking and humming_CHS_USC.flac": [
+    3.0,
+    4.6
+   ]
+  }
+ },
+ "usc_SSE_Library_EXPLOSIONS": {
+  "title": "SSE Library EXPLOSIONS",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_EXPLOSIONS",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "unions",
+   "breaks",
+   "raid"
+  ],
+  "files": {
+   "EXPLMisc_Black powder explosion; slow; 3 versions_CHS_USC.flac": [
+    1.2,
+    3.5,
+    6.23,
+    8.9,
+    8.97
+   ],
+   "EXPLReal_2 small muffled explosions_CS_USC.flac": [
+    0
+   ],
+   "EXPLReal_Dull explosion_CS_USC.flac": [
+    0
+   ],
+   "EXPLReal_Heavy explosions; 2 takes_CS_USC.flac": [
+    5.15
+   ],
+   "EXPLReal_Heavy sharp explosion with reverb_CS_USC.flac": [
+    0
+   ],
+   "EXPLReal_Large explosion with debris_CS_USC.flac": [
+    0
+   ]
+  }
+ },
+ "usc_SSE_Library_FIRE": {
+  "title": "SSE Library FIRE",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_FIRE",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes",
+   "unions",
+   "breaks",
+   "raid"
+  ],
+  "files": {
+   "FIREBurn_Fire burning with rumble; without crackle_CS_USC.flac": [
+    20.6
+   ],
+   "FIREGas_Igniting gas jets; trike and gas flame_CS_USC.flac": [
+    2.25,
+    10.38,
+    12.2,
+    12.7,
+    13.05
+   ],
+   "FIRETrch_Acetylene torch; multiple pops_CS_USC.flac": [
+    1.82,
+    3.4,
+    8.4,
+    8.42
+   ],
+   "FIREWhsh_Flare whoosh_CS_USC.flac": [
+    0.2,
+    0.23
+   ]
+  }
+ },
+ "usc_SSE_Library_GLASS": {
+  "title": "SSE Library GLASS",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_GLASS",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "events"
+  ],
+  "files": {
+   "GLASBrk_Small & medium glass breaking; many takes_CS_USC.flac": [
+    8.94,
+    17.38,
+    25.7,
+    30.11,
+    32.42,
+    51.77,
+    53.09,
+    59.74,
+    67.56,
+    73.69,
+    81.91,
+    85.22
+   ],
+   "GLASCrsh_Small glass breaks_CS_USC.flac": [
+    0.1,
+    2.8,
+    8.04
+   ]
+  }
+ },
+ "usc_SSE_Library_ICE": {
+  "title": "SSE Library ICE",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_ICE",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "events"
+  ],
+  "files": {
+   "ICECrsh_Cement slab falling onto ice; ice crash;_CS_USC.flac": [
+    0
+   ],
+   "ICECrsh_Dropping large piece of ice onto cement;_CS_USC.flac": [
+    0.38
+   ]
+  }
+ },
+ "usc_SSE_Library_NATURAL_DISASTER": {
+  "title": "SSE Library NATURAL DISASTER",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_NATURAL_DISASTER",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "unions",
+   "breaks"
+  ],
+  "files": {
+   "NATDAval_Boulders crashing down mountain [two speeds]_CS_USC.flac": [
+    12.9,
+    13.0,
+    22.7
+   ],
+   "NATDAval_Rocks falling_CS_USC.flac": [
+    11.6
+   ]
+  }
+ },
+ "usc_SSE_Library_ROCKS": {
+  "title": "SSE Library ROCKS",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_ROCKS",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "breaks"
+  ],
+  "files": {
+   "ROCKCrsh_Heavy stone falling onto stone_CS_USC.flac": [
+    0.15,
+    2.6,
+    6.6
+   ]
+  }
+ },
+ "usc_SSE_Library_WEAPONS": {
+  "title": "SSE Library WEAPONS",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_WEAPONS",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "heroes",
+   "unions"
+  ],
+  "files": {
+   "WEAPArro_Five arrows whoosh by_CS_USC.flac": [
+    0.43,
+    2.59,
+    3.68
+   ],
+   "WEAPSwrd_Hitting large object with sword_CS_USC.flac": [
+    3.5
+   ]
+  }
+ },
+ "usc_SSE_Library_WEATHER": {
+  "title": "SSE Library WEATHER",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_WEATHER",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "unions",
+   "breaks"
+  ],
+  "files": {
+   "THUN_Thunder claps with long ring out; variation_CS_USC.flac": [
+    0.05
+   ],
+   "THUN_Thunderclap; strong but dull; could be explo_CS_USC.flac": [
+    0
+   ],
+   "THUN_Thunderclap; strong; distant; could be explo_CS_USC.flac": [
+    0
+   ]
+  }
+ },
+ "usc_SSE_Library_WHISTLES": {
+  "title": "SSE Library WHISTLES",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_WHISTLES",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "events"
+  ],
+  "files": {
+   "WHSTMisc-PARTY_Snake whistle; party favor_CS_USC.flac": [
+    4.1
+   ]
+  }
+ },
+ "usc_SSE_Library_WIND": {
+  "title": "SSE Library WIND",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_WIND",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "unions",
+   "raid",
+   "events"
+  ],
+  "files": {
+   "WIND_Gusty desert wind_CS_USC.flac": [
+    13.6,
+    14.0
+   ],
+   "WIND_Phoenix wind_CS_USC.flac": [
+    4.0
+   ]
+  }
+ },
+ "usc_SSE_Library_WOOD": {
+  "title": "SSE Library WOOD",
+  "author": "USC School of Cinematic Arts / Sunset Editorial collection (USC Sound Effects Archive on archive.org)",
+  "url": "https://archive.org/details/SSE_Library_WOOD",
+  "licence": "CC0",
+  "credit": null,
+  "families": [
+   "events"
+  ],
+  "files": {
+   "WOODImpt_Battering ram hits castle door; big wooden_CS_USC.flac": [
+    4.22
+   ]
+  }
+ }
+}

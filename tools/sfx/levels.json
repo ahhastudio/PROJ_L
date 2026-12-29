@@ -1,0 +1,751 @@
+{
+ "tap": [
+  {
+   "seconds": 0.15,
+   "level": 0.226,
+   "peak": 0.587
+  },
+  {
+   "seconds": 0.15,
+   "level": 0.226,
+   "peak": 0.524
+  },
+  {
+   "seconds": 0.15,
+   "level": 0.226,
+   "peak": 0.513
+  }
+ ],
+ "join": [
+  {
+   "seconds": 0.34,
+   "level": 0.226,
+   "peak": 0.53
+  }
+ ],
+ "leave": [
+  {
+   "seconds": 0.34,
+   "level": 0.226,
+   "peak": 0.533
+  }
+ ],
+ "denied": [
+  {
+   "seconds": 0.34,
+   "level": 0.226,
+   "peak": 0.49
+  }
+ ],
+ "upgrade": [
+  {
+   "seconds": 0.64,
+   "level": 0.226,
+   "peak": 0.422
+  }
+ ],
+ "hire": [
+  {
+   "seconds": 1.16,
+   "level": 0.226,
+   "peak": 0.561
+  }
+ ],
+ "ready": [
+  {
+   "seconds": 0.45,
+   "level": 0.226,
+   "peak": 0.495
+  }
+ ],
+ "best": [
+  {
+   "seconds": 1.03,
+   "level": 0.226,
+   "peak": 0.528
+  }
+ ],
+ "victory": [
+  {
+   "seconds": 1.68,
+   "level": 0.226,
+   "peak": 0.566
+  }
+ ],
+ "defeat": [
+  {
+   "seconds": 1.45,
+   "level": 0.226,
+   "peak": 0.478
+  }
+ ],
+ "step": [
+  {
+   "seconds": 0.21,
+   "level": 0.226,
+   "peak": 0.687
+  },
+  {
+   "seconds": 0.21,
+   "level": 0.226,
+   "peak": 0.642
+  }
+ ],
+ "warning": [
+  {
+   "seconds": 1.23,
+   "level": 0.226,
+   "peak": 0.485
+  }
+ ],
+ "charge": [
+  {
+   "seconds": 1.0,
+   "level": 0.215,
+   "peak": 0.384
+  }
+ ],
+ "flight": [
+  {
+   "seconds": 1.4,
+   "level": 0.215,
+   "peak": 0.398
+  }
+ ],
+ "sword": [
+  {
+   "seconds": 0.52,
+   "level": 0.226,
+   "peak": 0.605
+  },
+  {
+   "seconds": 0.52,
+   "level": 0.226,
+   "peak": 0.514
+  },
+  {
+   "seconds": 0.52,
+   "level": 0.226,
+   "peak": 0.54
+  }
+ ],
+ "archer": [
+  {
+   "seconds": 0.46,
+   "level": 0.226,
+   "peak": 0.818
+  },
+  {
+   "seconds": 0.46,
+   "level": 0.2023,
+   "peak": 0.84
+  },
+  {
+   "seconds": 0.46,
+   "level": 0.2078,
+   "peak": 0.84
+  }
+ ],
+ "mage": [
+  {
+   "seconds": 0.89,
+   "level": 0.226,
+   "peak": 0.561
+  },
+  {
+   "seconds": 0.89,
+   "level": 0.226,
+   "peak": 0.634
+  },
+  {
+   "seconds": 0.89,
+   "level": 0.226,
+   "peak": 0.55
+  }
+ ],
+ "priest": [
+  {
+   "seconds": 1.12,
+   "level": 0.226,
+   "peak": 0.605
+  },
+  {
+   "seconds": 1.12,
+   "level": 0.226,
+   "peak": 0.608
+  },
+  {
+   "seconds": 1.12,
+   "level": 0.226,
+   "peak": 0.603
+  }
+ ],
+ "sanctuary": [
+  {
+   "seconds": 1.53,
+   "level": 0.226,
+   "peak": 0.624
+  }
+ ],
+ "slice": [
+  {
+   "seconds": 0.31,
+   "level": 0.226,
+   "peak": 0.663
+  }
+ ],
+ "echo": [
+  {
+   "seconds": 0.61,
+   "level": 0.226,
+   "peak": 0.637
+  }
+ ],
+ "late": [
+  {
+   "seconds": 0.27,
+   "level": 0.226,
+   "peak": 0.569
+  }
+ ],
+ "lock": [
+  {
+   "seconds": 0.39,
+   "level": 0.226,
+   "peak": 0.616
+  }
+ ],
+ "roar": [
+  {
+   "seconds": 0.78,
+   "level": 0.226,
+   "peak": 0.564
+  }
+ ],
+ "union": [
+  {
+   "seconds": 1.78,
+   "level": 0.226,
+   "peak": 0.588
+  }
+ ],
+ "tiger": [
+  {
+   "seconds": 0.78,
+   "level": 0.226,
+   "peak": 0.565
+  }
+ ],
+ "dragon": [
+  {
+   "seconds": 1.0,
+   "level": 0.226,
+   "peak": 0.567
+  }
+ ],
+ "phoenix": [
+  {
+   "seconds": 0.91,
+   "level": 0.226,
+   "peak": 0.72
+  }
+ ],
+ "tortoise": [
+  {
+   "seconds": 1.03,
+   "level": 0.226,
+   "peak": 0.504
+  }
+ ],
+ "assemble": [
+  {
+   "seconds": 0.81,
+   "level": 0.226,
+   "peak": 0.554
+  }
+ ],
+ "rush": [
+  {
+   "seconds": 0.93,
+   "level": 0.226,
+   "peak": 0.568
+  }
+ ],
+ "pulse": [
+  {
+   "seconds": 0.27,
+   "level": 0.226,
+   "peak": 0.514
+  }
+ ],
+ "hit": [
+  {
+   "seconds": 0.155,
+   "level": 0.226,
+   "peak": 0.618
+  },
+  {
+   "seconds": 0.155,
+   "level": 0.226,
+   "peak": 0.616
+  },
+  {
+   "seconds": 0.155,
+   "level": 0.226,
+   "peak": 0.594
+  }
+ ],
+ "pop": [
+  {
+   "seconds": 0.225,
+   "level": 0.226,
+   "peak": 0.622
+  },
+  {
+   "seconds": 0.225,
+   "level": 0.226,
+   "peak": 0.548
+  },
+  {
+   "seconds": 0.225,
+   "level": 0.226,
+   "peak": 0.495
+  }
+ ],
+ "boss": [
+  {
+   "seconds": 0.85,
+   "level": 0.226,
+   "peak": 0.501
+  }
+ ],
+ "wood": [
+  {
+   "seconds": 0.39,
+   "level": 0.226,
+   "peak": 0.793
+  },
+  {
+   "seconds": 0.39,
+   "level": 0.226,
+   "peak": 0.677
+  }
+ ],
+ "stone": [
+  {
+   "seconds": 0.58,
+   "level": 0.226,
+   "peak": 0.656
+  },
+  {
+   "seconds": 0.58,
+   "level": 0.226,
+   "peak": 0.713
+  }
+ ],
+ "house": [
+  {
+   "seconds": 1.25,
+   "level": 0.226,
+   "peak": 0.689
+  }
+ ],
+ "castle": [
+  {
+   "seconds": 2.38,
+   "level": 0.226,
+   "peak": 0.488
+  }
+ ],
+ "blast": [
+  {
+   "seconds": 0.94,
+   "level": 0.226,
+   "peak": 0.59
+  },
+  {
+   "seconds": 0.94,
+   "level": 0.226,
+   "peak": 0.503
+  }
+ ],
+ "finale": [
+  {
+   "seconds": 1.85,
+   "level": 0.226,
+   "peak": 0.578
+  }
+ ],
+ "doorKnock": [
+  {
+   "seconds": 0.31,
+   "level": 0.2247,
+   "peak": 0.494
+  }
+ ],
+ "coin": [
+  {
+   "seconds": 0.235,
+   "level": 0.226,
+   "peak": 0.548
+  },
+  {
+   "seconds": 0.235,
+   "level": 0.226,
+   "peak": 0.543
+  },
+  {
+   "seconds": 0.235,
+   "level": 0.226,
+   "peak": 0.486
+  }
+ ],
+ "duo": [
+  {
+   "seconds": 1.04,
+   "level": 0.226,
+   "peak": 0.64
+  }
+ ],
+ "trio": [
+  {
+   "seconds": 1.26,
+   "level": 0.226,
+   "peak": 0.509
+  }
+ ],
+ "awaken": [
+  {
+   "seconds": 1.56,
+   "level": 0.226,
+   "peak": 0.538
+  }
+ ],
+ "pack": [
+  {
+   "seconds": 1.54,
+   "level": 0.226,
+   "peak": 0.577
+  }
+ ],
+ "pierce": [
+  {
+   "seconds": 2.93,
+   "level": 0.226,
+   "peak": 0.513
+  }
+ ],
+ "menuMove": [
+  {
+   "seconds": 0.105,
+   "level": 0.2246,
+   "peak": 0.616
+  },
+  {
+   "seconds": 0.105,
+   "level": 0.224,
+   "peak": 0.636
+  },
+  {
+   "seconds": 0.105,
+   "level": 0.2246,
+   "peak": 0.628
+  }
+ ],
+ "sleepBreath": [
+  {
+   "seconds": 3.3,
+   "level": 0.18,
+   "peak": 0.554
+  }
+ ],
+ "raidCannon": [
+  {
+   "seconds": 0.67,
+   "level": 0.226,
+   "peak": 0.572
+  },
+  {
+   "seconds": 0.67,
+   "level": 0.226,
+   "peak": 0.604
+  }
+ ],
+ "raidRay": [
+  {
+   "seconds": 0.34,
+   "level": 0.226,
+   "peak": 0.82
+  },
+  {
+   "seconds": 0.34,
+   "level": 0.226,
+   "peak": 0.771
+  }
+ ],
+ "raidFire": [
+  {
+   "seconds": 0.79,
+   "level": 0.226,
+   "peak": 0.552
+  },
+  {
+   "seconds": 0.79,
+   "level": 0.226,
+   "peak": 0.548
+  }
+ ],
+ "raidFan": [
+  {
+   "seconds": 0.17,
+   "level": 0.226,
+   "peak": 0.736
+  },
+  {
+   "seconds": 0.17,
+   "level": 0.226,
+   "peak": 0.764
+  }
+ ],
+ "raidMortar": [
+  {
+   "seconds": 0.39,
+   "level": 0.226,
+   "peak": 0.447
+  },
+  {
+   "seconds": 0.39,
+   "level": 0.226,
+   "peak": 0.503
+  }
+ ],
+ "raidBreak": [
+  {
+   "seconds": 0.44,
+   "level": 0.226,
+   "peak": 0.515
+  },
+  {
+   "seconds": 0.44,
+   "level": 0.226,
+   "peak": 0.643
+  }
+ ],
+ "raidHalo": [
+  {
+   "seconds": 0.93,
+   "level": 0.226,
+   "peak": 0.603
+  }
+ ],
+ "clockTick": [
+  {
+   "seconds": 0.94,
+   "level": 0.226,
+   "peak": 0.529
+  }
+ ],
+ "raidAlarm": [
+  {
+   "seconds": 1.39,
+   "level": 0.226,
+   "peak": 0.589
+  }
+ ],
+ "pillow": [
+  {
+   "seconds": 0.53,
+   "level": 0.226,
+   "peak": 0.484
+  }
+ ],
+ "raidSpray": [
+  {
+   "seconds": 0.52,
+   "level": 0.226,
+   "peak": 0.651
+  }
+ ],
+ "relicEpic": [
+  {
+   "seconds": 2.4,
+   "level": 0.2017,
+   "peak": 0.503
+  }
+ ],
+ "relicLegendary": [
+  {
+   "seconds": 3.9,
+   "level": 0.2168,
+   "peak": 0.581
+  }
+ ],
+ "boxArrive": [
+  {
+   "seconds": 2.1,
+   "level": 0.1288,
+   "peak": 0.338
+  }
+ ],
+ "boxSky": [
+  {
+   "seconds": 3.1,
+   "level": 0.2287,
+   "peak": 0.582
+  }
+ ],
+ "boxGround": [
+  {
+   "seconds": 1.6,
+   "level": 0.1755,
+   "peak": 0.395
+  }
+ ],
+ "frenzyEnd": [
+  {
+   "seconds": 1.4,
+   "level": 0.1092,
+   "peak": 0.301
+  }
+ ],
+ "raidHorn": [
+  {
+   "seconds": 1.9,
+   "level": 0.1472,
+   "peak": 0.34
+  }
+ ],
+ "relicCommon": [
+  {
+   "seconds": 2.0,
+   "level": 0.1668,
+   "peak": 0.348
+  }
+ ],
+ "relicRare": [
+  {
+   "seconds": 2.6,
+   "level": 0.1823,
+   "peak": 0.494
+  }
+ ],
+ "wardClash": [
+  {
+   "seconds": 1.7,
+   "level": 0.1666,
+   "peak": 0.374
+  }
+ ],
+ "wardCrack": [
+  {
+   "seconds": 0.8,
+   "level": 0.1472,
+   "peak": 0.365
+  }
+ ],
+ "wardShatter": [
+  {
+   "seconds": 2.3,
+   "level": 0.1571,
+   "peak": 0.343
+  }
+ ],
+ "lordHold": [
+  {
+   "seconds": 2.25,
+   "level": 0.166,
+   "peak": 0.335
+  }
+ ],
+ "lightSwallow": [
+  {
+   "seconds": 2.6,
+   "level": 0.1282,
+   "peak": 0.255
+  }
+ ],
+ "dustAway": [
+  {
+   "seconds": 4.7,
+   "level": 0.0994,
+   "peak": 0.319
+  }
+ ],
+ "crownClink": [
+  {
+   "seconds": 0.9,
+   "level": 0.1085,
+   "peak": 0.386
+  }
+ ],
+ "crownDust": [
+  {
+   "seconds": 1.5,
+   "level": 0.0893,
+   "peak": 0.239
+  }
+ ],
+ "skyOpen": [
+  {
+   "seconds": 4.2,
+   "level": 0.148,
+   "peak": 0.271
+  }
+ ],
+ "lordScream": [
+  {
+   "seconds": 3.9,
+   "level": 0.1656,
+   "peak": 0.493
+  }
+ ],
+ "catMeow": [
+  {
+   "seconds": 1.5,
+   "level": 0.1658,
+   "peak": 0.443
+  }
+ ],
+ "catPurr": [
+  {
+   "seconds": 1.7,
+   "level": 0.1183,
+   "peak": 0.423
+  }
+ ],
+ "catPounce": [
+  {
+   "seconds": 0.7,
+   "level": 0.128,
+   "peak": 0.323
+  }
+ ],
+ "catPoof": [
+  {
+   "seconds": 1.3,
+   "level": 0.1566,
+   "peak": 0.445
+  }
+ ],
+ "beeBuzz": [
+  {
+   "seconds": 1.45,
+   "level": 0.1282,
+   "peak": 0.29
+  }
+ ],
+ "beeHit": [
+  {
+   "seconds": 2.6,
+   "level": 0.1929,
+   "peak": 0.449
+  }
+ ],
+ "beeTease": [
+  {
+   "seconds": 0.66,
+   "level": 0.1379,
+   "peak": 0.325
+  }
+ ]
+}

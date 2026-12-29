@@ -11,11 +11,11 @@ function setup() {
   return { director, out, cues: () => out.play.mock.calls.map(([key]) => key) };
 }
 
-it('음원 색인과 16비트 모노 PCM의 구간이 맞고 빈 소리나 겹친 구간이 없다', () => {
+it('음원 색인과 16비트 스테레오 PCM의 구간이 맞고 빈 소리나 겹친 구간이 없다', () => {
   const wav = readFileSync('src/audio/effects.wav');
   expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
   expect(wav.readUInt16LE(20)).toBe(1);
-  expect(wav.readUInt16LE(22)).toBe(1);
+  expect(wav.readUInt16LE(22)).toBe(2);
   expect(wav.readUInt32LE(24)).toBe(bank.rate);
   expect(wav.readUInt16LE(34)).toBe(16);
   expect(wav.toString('ascii', 36, 40)).toBe('data');
@@ -24,9 +24,9 @@ it('음원 색인과 16비트 모노 PCM의 구간이 맞고 빈 소리나 겹�
   for (const [start, frames] of Object.values(bank.clips).flat()) {
     expect(start).toBeGreaterThanOrEqual(end);
     end = start + frames;
-    expect(44 + end * 2).toBeLessThanOrEqual(wav.length);
+    expect(44 + end * 4).toBeLessThanOrEqual(wav.length);
     let peak = 0;
-    for (let i = start; i < end; i++) peak = Math.max(peak, Math.abs(wav.readInt16LE(44 + i * 2)));
+    for (let i = start * 2; i < end * 2; i++) peak = Math.max(peak, Math.abs(wav.readInt16LE(44 + i * 2)));
     expect(peak).toBeGreaterThan(100);
     expect(peak).toBeLessThan(32767);
   }
@@ -56,7 +56,7 @@ it('자동 공격은 음색과 박자를 유지하며 마당의 발사음과 처
 it('연사와 파괴는 서로 다른 샘플을 쓰고 이어지는 배경음은 하나씩만 쓴다', () => {
   const wav = readFileSync('src/audio/effects.wav');
   for (const key of ['sword', 'archer', 'mage', 'priest', 'hit', 'pop', 'wood', 'stone', 'blast'] as const) {
-    const clips = bank.clips[key].map(([start, n]) => wav.subarray(44 + start * 2, 44 + (start + n) * 2));
+    const clips = bank.clips[key].map(([start, n]) => wav.subarray(44 + start * 4, 44 + (start + n) * 4));
     expect(clips.length).toBeGreaterThan(1);
     expect(clips[0].equals(clips[1])).toBe(false);
   }
@@ -145,7 +145,7 @@ it('재생 제한으로 건너뛴 공격은 다음 소리를 소모하지 않고
       ...node(), playbackRate: { value: 1 }, buffer: {}, start() { takes.push(this.buffer); rates.push(this.playbackRate.value); },
     }),
   };
-  const decoded = { sampleRate: 48000, getChannelData: () => new Float32Array() };
+  const decoded = { sampleRate: 48000, numberOfChannels: 2, getChannelData: () => new Float32Array() };
   const mixer = new Mixer(ctx as unknown as BaseAudioContext, decoded as unknown as AudioBuffer, .7);
   gains.length = 0; // 채널 레벨을 제외하고 재생된 각 음의 세기만 비교한다.
   for (const now of [0, .01, .15, .3, 1]) {

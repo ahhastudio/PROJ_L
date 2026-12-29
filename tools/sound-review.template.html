@@ -2,157 +2,242 @@
 <html lang="ko">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Slay From Home · 사운드룸</title>
+<title>Slay From Home · 사운드 교체 확인</title>
 <style>
-*{box-sizing:border-box}body{background:#141824;color:#fff5de;font:15px/1.55 system-ui,sans-serif;margin:0}
-main{max-width:980px;margin:auto;padding:34px 20px 90px}h1{font-size:clamp(29px,5vw,48px);margin:5px 0 0;letter-spacing:-.045em}
-small,b{color:#ffc866;font-weight:750}small{font-size:12px;letter-spacing:.14em}
-p{margin:4px 0 22px;color:#b8c3d7}header,section{background:#232a3b;border:1px solid #39445a;padding:20px;border-radius:20px}
-header{display:flex;gap:12px;flex-wrap:wrap;align-items:center;position:sticky;top:6px;z-index:1;box-shadow:0 10px 25px #10141f99}
-span{flex:1;min-width:145px;font-weight:700}button{cursor:pointer;font:inherit;font-weight:650;color:inherit;background:#303b51;border:1px solid #495773;border-radius:11px;min-height:43px;padding:9px 14px}
-button:hover{border-color:#ffc866}button.active{background:#ffcc73;color:#2c2330;border-color:#ffda99}
-button.playing{color:#142830;background:#8be0c6;border-color:#afffe0}button:disabled{opacity:.38;cursor:default}
-input{accent-color:#ffc866;width:100%}header input{max-width:104px}label{display:flex;align-items:center;gap:12px;white-space:nowrap;font-size:13px}
-output{text-align:right;color:#ffda99;min-width:60px;font-variant-numeric:tabular-nums}
-.ambience{width:fit-content;margin-top:12px;cursor:pointer}.ambience input{width:17px;height:17px;margin:0}
-section{margin-top:16px}h2{font-size:18px;margin:0 0 14px;display:flex;align-items:center;gap:12px}
-.grid,.sliders{display:grid;gap:9px;grid-template-columns:repeat(auto-fit,minmax(124px,1fr))}.sliders{grid-template-columns:1fr 1fr;gap:30px;margin-top:18px}
-.grid button{text-align:left}.grid button:before{content:'▶';font-size:10px;margin-right:9px;opacity:.7}
-details{margin-top:20px;color:#bac3d3;font-size:13px}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere}
-@media(max-width:680px){main{padding:18px 12px 60px}header,section{padding:14px}.sliders{grid-template-columns:1fr;gap:12px}header{gap:6px}header span{min-width:100%}header input{max-width:70px}button{padding:9px 10px;font-size:14px}}
+*{box-sizing:border-box}
+body{background:#141824;color:#fff5de;font:15px/1.6 system-ui,'Malgun Gothic',sans-serif;margin:0}
+main{max-width:1060px;margin:auto;padding:34px 20px 120px}
+h1{font-size:clamp(28px,4.6vw,44px);margin:4px 0 6px;letter-spacing:-.04em}
+h2{font-size:19px;margin:0 0 4px;display:flex;align-items:baseline;gap:12px}
+h2 small{font-size:12px}
+small,b{color:#ffc866;font-weight:750}
+small{font-size:12px;letter-spacing:.14em}
+p{margin:4px 0 14px;color:#b8c3d7}
+section,.bar{background:#232a3b;border:1px solid #39445a;border-radius:18px;padding:18px 20px;margin-top:16px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;position:sticky;top:6px;z-index:3;box-shadow:0 10px 25px #10141fcc}
+#now{flex:1;min-width:170px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{cursor:pointer;font:inherit;font-weight:650;color:inherit;background:#303b51;border:1px solid #495773;border-radius:10px;min-height:38px;padding:6px 13px}
+button:hover{border-color:#ffc866}
+button.on{background:#ffcc73;color:#2c2330;border-color:#ffda99}
+button.playing{color:#142830;background:#8be0c6;border-color:#afffe0}
+input[type=range]{accent-color:#ffc866;width:110px}
+#seek{position:relative;flex-basis:100%;height:10px;border-radius:6px;background:#1a2030;cursor:pointer;overflow:hidden}
+#seek i{position:absolute;inset:0 auto 0 0;width:0;background:#8be0c6}
+.lead li{margin:3px 0;color:#d5dcea}
+.lead ul{margin:6px 0 10px;padding-left:20px}
+.note{color:#b8c3d7;font-size:13.5px;margin:0 0 12px}
+.row{scroll-margin-top:110px;display:grid;grid-template-columns:214px 1fr auto;gap:10px 14px;align-items:center;padding:9px 0;border-top:1px solid #323c52}
+.row:first-of-type{border-top:0}
+.row.redo{background:linear-gradient(90deg,#5b2a3255,transparent 60%)}
+.row.fine{background:linear-gradient(90deg,#1f4d4255,transparent 60%)}
+.name{display:flex;gap:6px;flex-wrap:wrap}
+.name button{flex:1;text-align:left;white-space:nowrap}
+.name button:before{content:'▶';font-size:10px;margin-right:8px;opacity:.7}
+.name .take{flex:0;min-width:34px;min-height:30px;padding:2px 0;text-align:center;font-size:13px}
+.name .take:before{content:none}
+.what{font-size:13.5px;color:#d5dcea}
+.what s{display:block;text-decoration:none;color:#8794ad;font-size:12.5px}
+.what code{color:#8794ad;font-size:12px}
+.vote{display:flex;gap:6px}
+.vote button{min-height:32px;padding:3px 10px;font-size:13px}
+.vote .ok.on{background:#8be0c6;border-color:#afffe0;color:#142830}
+.vote .no.on{background:#ff9a8f;border-color:#ffc4bd;color:#33151a}
+textarea{width:100%;min-height:150px;background:#1a2030;color:#fff5de;border:1px solid #495773;border-radius:10px;padding:10px;font:13px/1.5 ui-monospace,Consolas,monospace}
+details{margin-top:14px;color:#bac3d3;font-size:13px}
+summary{cursor:pointer}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}
+kbd{background:#303b51;border:1px solid #495773;border-radius:5px;padding:0 5px;font:12px ui-monospace,Consolas,monospace}
+@media(max-width:760px){.row{grid-template-columns:1fr}main{padding:18px 12px 80px}}
 </style>
 <main>
-<small>SLAY FROM HOME &nbsp; / &nbsp; SOUND ROOM</small>
-<h1>한숨만 더</h1>
-<p>듣고 싶은 소리를 골라 보세요. 재생 중에 A와 B를 바꾸면 같은 항목을 처음부터 비교할 수 있어요.</p>
-<header><span id="now" aria-live="polite">재생 대기</span><button id="old">A &nbsp; 기존</button><button id="fresh" class="active">B &nbsp; 새 버전</button>
-<button id="stop">■ &nbsp; 정지</button><input type="range" id="vol" aria-label="음량" value="55"></header>
+<small>SLAY FROM HOME &nbsp;/&nbsp; SOUND CHECK</small>
+<h1>사운드 교체 확인</h1>
+<p>항목을 누르면 재생됩니다. 재생 중에 <b>A 기존</b>과 <b>B 새 버전</b>을 바꾸면 음악은 같은 자리에서, 효과음은 처음부터 다시 들립니다.
+단축키 <kbd>A</kbd> <kbd>B</kbd> 전환, <kbd>Space</kbd> 다시 재생, <kbd>Esc</kbd> 정지.</p>
+<div class="bar"><span id="now" aria-live="polite">재생 대기</span>
+<button id="old">A &nbsp;기존</button><button id="fresh" class="on">B &nbsp;새 버전</button>
+<button id="stop">■ &nbsp;정지</button><input type="range" id="vol" aria-label="음량" value="60">
+<div id="seek" title="눌러서 이동"><i></i></div></div>
+<section class="lead" id="lead"></section>
 <div id="groups"></div>
-<details><summary>재생 안내와 음원 크레딧</summary>
-<p>효과음은 비교하기 편하게 키웠어요. 마당은 게임의 상대 음량으로 재생하며, 전투 예시는 사건 순서를 압축한 시연이에요. A의 풀백은 기존 마왕전과 마당 곡을 연결했어요. 별도 악기 시안과 새 환경음은 B에서만 들을 수 있어요.</p><pre>CREDITS_TEXT</pre></details>
+<section><h2>확인 결과 보내기</h2>
+<p class="note">항목마다 <b>좋음</b> 또는 <b>다시</b>를 눌러 두면 여기에 모입니다. 표시는 이 브라우저에 저장됩니다. 아래 글을 복사해서 그대로 보내 주세요. 덧붙일 말은 글 안에 바로 적어도 됩니다.</p>
+<textarea id="report" spellcheck="false"></textarea>
+<p style="margin-top:10px"><button id="copy">글 복사</button> &nbsp;<button id="clear">표시 모두 지우기</button> <span id="copied" class="note"></span></p>
+<details><summary>음원 출처와 크레딧</summary><pre>CREDITS_TEXT</pre></details>
+</section>
 </main>
 <script>
-const $=id=>document.getElementById(id),index=AUDIO_INDEX
-const groups=[
- ['타격과 폭발','demo 전투모음|hit 타격×3|pop 처치|raidBreak 무리처치|blast 폭발|alarm 자명종|pillow 베개탄|wood 목재|stone 바위|house 집붕괴|castle 성붕괴|boss 보스'],
- ['마당과 여행','yard 마당믹스|reveal 풀백→마당|flight 비행|team 합동기|lord 마왕전|home 귀환|wind 바람·새|march 발소리'],
- ['영웅과 포탑','power 풀차징|sword 검격|archer 활시위|mage 화염|priest 축복|sanctuary 성역|holy 성직자유탄|raidFan 선풍기|raidSpray 스프링클러'],
- ['합동기와 신수','duo 2인|trio 3인|union 4인|awaken 개방|tiger 백호|dragon 청룡|phoenix 주작|tortoise 현무|pack 집결|pierce 관통'],
- ['메뉴와 보상','ui 메뉴조작|gold 골드연속|upgrade 강화|hire 영입|relicCommon 일반유물|relicRare 희귀유물|relicEpic 영웅유물|relicLegendary 전설유물|victory 승리|defeat 패배'],
- ['마왕성에서 집까지','wardClash 결계|wardCrack 균열|wardShatter 파괴|lordHold 버티기|lordScream 마왕|dustAway 소멸|crownClink 왕관|skyOpen 하늘|doorKnock 노크|sleepBreath 숨소리|catMeow 고양이|beeTease 벌'],
- ['첫 여덟 마디 · 악기 시안','clarinet 클라리넷|bassoon 바순|marimba 마림바']
-]
-const studies=['clarinet','bassoon','marimba'],onlyNew=[...studies,'march','awaken']
-for(const [i,[title,items]] of groups.entries()){
- const section=document.createElement('section')
- section.innerHTML='<h2><small>0'+(i+1)+'</small>'+title+'</h2><div class="grid"></div>'
- const grid=section.lastElementChild
- for(const pair of items.split('|')){
-  const [key,label]=pair.split(' '),b=document.createElement('button')
-  b.textContent=label;b.id=key;b.onclick=()=>play(key);grid.append(b)
- }
- if(i===1)section.insertAdjacentHTML('beforeend','<div class="sliders"><label>적 수<input id="foes" type="range" min="0" max="240" value="12"><output id="n"></output></label><label>줌아웃<input id="zoom" type="range" value="20"><output id="z"></output></label></div><label class="ambience"><input id="ambience" type="checkbox" checked>마당 환경음 켜기</label>')
- $('groups').append(section)
-}
-let ctx,master,version='B',serial=0,current,sources=[],beds={},stopTimer
-const files=new Map()
-async function decode(name){
- if(!files.has(name)){
-  const bytes=Uint8Array.from(atob(data[name]),c=>c.charCodeAt(0))
-  files.set(name,ctx.decodeAudioData(bytes.buffer))
- }
- return files.get(name)
-}
-function stop(){
- serial++;clearTimeout(stopTimer)
- for(const [s,g] of sources){g.gain.cancelScheduledValues(ctx.currentTime);g.gain.setTargetAtTime(0,ctx.currentTime,.008);s.stop(ctx.currentTime+.05)}
- if(current)$(current).classList.remove('playing')
- current=null;sources=[];beds={};$('now').textContent='재생 대기'
-}
-function mix(initial=false){
- const n=+$('foes').value,z=$('zoom').value/100,p=Math.round(Math.min(1,.8*Math.sqrt(n/140))*32)/32
- $('n').value=n+' 마리';$('z').value=Math.round(z*100)+'%'
- const level=$('ambience').checked?1:0
- const wind=version==='A' ? .19 : .18*(1-.47*z)
- for(const [key,v] of Object.entries({defense:p*.205,wind:level*wind,march:level*p*(.065+.135*z)})){
-  if(!beds[key])continue
-  if(initial)beds[key].value=v
-  else beds[key].setTargetAtTime(v,ctx.currentTime,.12)
- }
-}
-$('ambience').onchange=$('zoom').oninput=$('foes').oninput=()=>mix();mix()
-$('vol').oninput=()=>{if(master)master.gain.value=$('vol').value/55}
-$('stop').onclick=stop
-document.onkeydown=e=>{if(e.key==='Escape')stop()}
-function compare(v){
- const key=current;version=v;stop()
- $('old').classList.toggle('active',v==='A');$('fresh').classList.toggle('active',v==='B')
- for(const name of [...onlyNew,'zoom','foes'])$(name).disabled=v==='A'
- if(key&&!$(key).disabled)play(key)
-}
-$('old').onclick=()=>compare('A');$('fresh').onclick=()=>compare('B')
-async function play(key){
- stop()
- if(!ctx){ctx=new AudioContext();master=ctx.createGain();master.connect(ctx.destination);$('vol').oninput()}
- const token=serial,v=version,old=v==='A',label=$(key).textContent
- current=key;$(key).classList.add('playing');$('now').textContent='준비 중 · '+label
- try{
- await ctx.resume()
- const music=['yard','flight','team','lord','home','reveal'],garden=['yard','reveal'].includes(key)
- let need=studies.includes(key)?[key]:key==='wind'?['yard.mp3']:key==='march'?['march.mp3']:music.includes(key)?[]:['effects.wav']
- if(garden)need.push('yard-song.mp3','yard.mp3',...old?[]:['march.mp3'])
- if(music.includes(key)&&key!=='yard')need.push('theme.mp3')
- const buffers=await Promise.all(need.map(n=>decode(v+n)))
- if(token!==serial)return
- const at=ctx.currentTime+.045
- let end=0,continuous=false
- function sound(name,delay,gain,start=0,len,rate=1,loop=false,bend=0){
-  const s=ctx.createBufferSource(),g=ctx.createGain()
-  s.buffer=buffers[need.indexOf(name)];s.playbackRate.value=rate;g.gain.value=gain
-  if(bend){
-   s.playbackRate.setValueAtTime(rate,at+delay)
-   s.playbackRate.linearRampToValueAtTime(bend,at+delay+1)
+const $ = id => document.getElementById(id), INDEX = AUDIO_INDEX, NOTES = REVIEW_NOTES
+const ALBUM = {reveal: 'theme', flight: 'theme', team: 'theme', lord: 'theme', home: 'theme',
+  yard: 'yard-song', defense: 'yard-song', raid: 'raid-song', battle: 'raid-song', crowd: 'raid-song'}
+const ONCE = ['reveal', 'home'], LOOPS = ['charge', 'flight', 'sleepBreath']
+const items = new Map()
+let ctx, master, version = 'B', serial = 0, current = null, voices = [], timer = 0, span = null
+const votes = JSON.parse(localStorage.getItem('sound-check-2') || '{}')
+
+// ---------------------------------------------------------------- page
+const named = Object.fromEntries(NOTES.groups.flatMap(group => group.items.map(item => [item.key, item.name])))
+$('lead').innerHTML = '<h2>무엇을 바꿨나</h2><ul>' + NOTES.summary.map(t => '<li>' + t + '</li>').join('') + '</ul>'
+  + '<h2 style="margin-top:14px">먼저 들어 주세요</h2><p class="note">' + NOTES.caution + '</p><ul>'
+  + NOTES.first.map(([key, why]) => '<li><a href="#row-' + key + '" style="color:#ffc866">' + named[key] + '</a> — ' + why + '</li>').join('') + '</ul>'
+NOTES.groups.forEach((group, n) => {
+  const section = document.createElement('section')
+  section.innerHTML = '<h2><small>' + String(n + 1).padStart(2, '0') + '</small>' + group.title + '</h2><p class="note">' + group.note + '</p>'
+  for (const item of group.items) {
+    items.set(item.key, {...item, kind: group.kind})
+    const takes = group.kind === 'sfx' ? INDEX.B.clips.clips[item.key].length : 1
+    const row = document.createElement('div')
+    row.className = 'row'; row.id = 'row-' + item.key
+    row.innerHTML = '<div class="name"><button id="play-' + item.key + '">' + item.name + '</button>'
+      + (takes > 1 ? Array.from({length: takes}, (_, i) => '<button class="take" data-take="' + i + '">' + (i + 1) + '</button>').join('') : '')
+      + '</div><div class="what">' + item.now + '<s>전: ' + item.was + ' &nbsp;<code>' + item.key + '</code></s></div>'
+      + '<div class="vote"><button class="ok">좋음</button><button class="no">다시</button></div>'
+    row.querySelector('#play-' + item.key).onclick = () => play(item.key, takes > 1 ? 'next' : 0)
+    row.querySelectorAll('.take').forEach(b => b.onclick = () => play(item.key, +b.dataset.take))
+    row.querySelector('.ok').onclick = () => vote(item.key, 'fine')
+    row.querySelector('.no').onclick = () => vote(item.key, 'redo')
+    section.append(row)
   }
-  len??=s.buffer.duration-start;s.connect(g).connect(master)
-  if(loop){s.loop=true;s.loopStart=start;s.loopEnd=start+len;s.start(at+delay,start);continuous=true}
-  else{s.start(at+delay,start,len);end=Math.max(end,delay+len/rate)}
-  sources.push([s,g]);return g.gain
- }
- function bg(name,t,g,loop=true,max=Infinity){
-  const yard=['yard','defense'].includes(name),meta=index[v+(yard?'scenes':'theme')], [a,b]=meta.clips[name]
-  return sound(yard?'yard-song.mp3':'theme.mp3',t,g,a/meta.rate,Math.min(max,(b-a)/meta.rate),1,loop)
- }
- function fx(k,t=0,g=.53,r=1,i=0,limit=Infinity,bend=0){
-  const meta=index[v+'clips'],takes=meta.clips[k],[a,size]=takes[i%takes.length]
-  return sound('effects.wav',t,g,a/meta.rate,Math.min(limit,size/meta.rate),r,false,bend)
- }
- if(garden){
-  const t=key==='reveal'?8:0
-  if(t)bg(old?'lord':'reveal',0,.29,false,8)
-  bg('yard',t,old ? .18 : .235)
-  beds.wind=sound('yard.mp3',t,0,0,undefined,1,true)
-  if(!old){
-   beds.defense=bg('defense',t,0);beds.march=sound('march.mp3',t,0,0,undefined,1,true)
-  }
-  mix(true)
- }else if(music.includes(key))bg(key,0,.48,key!=='home')
- else if(studies.includes(key))sound(key,0,.37)
- else if(key==='wind'||key==='march')sound(need[0],0,.65)
- else if(key==='demo'){
-  fx('sword');fx('hit',.19);fx('archer',.53);fx('pop',.76);fx('mage',1.06);fx('raidBreak',1.46)
-  fx(old?'warning':'clockTick',2.1,.31);fx(old?'blast':'raidAlarm',3.1,.55);fx('wood',3.38,.22);fx('stone',3.57,.23)
-  fx('raidMortar',4.4);fx('raidHalo',4.95,.4);fx('blast',4.95,.29,1.3);fx('union',6,.57);fx('castle',6.86,.48)
- }else if(key==='hit')for(let i=0;i<3;i++)fx(key,.24*i,.55,1,i)
- else if(key==='alarm'){fx(old?'warning':'clockTick',0,.33);fx(old?'blast':'raidAlarm',1)}
- else if(key==='holy'){fx('raidMortar',0,.38,1.35);fx('raidHalo',.6,.44);fx('blast',.6,.29,1.3)}
- else if(key==='power'){fx('charge',0,.32,.82,0,1,1.34);fx('ready',.94,.34);fx('sword',1.28);fx('tiger',1.39,.37)}
- else if(key==='ui')['menuMove','menuMove','tap','join','leave','denied'].forEach((k,i)=>fx(k,.33*i,.35,1,i))
- else if(key==='gold')[1,1.125,1.25,1.5,5/3,2].forEach((r,i)=>fx('coin',(old ? .69 : .36)*i,old ? .32 : .32*(1-.105*i),old?1:r,i))
- else fx(old&&key==='pillow'?'raidMortar':key)
- $('now').textContent='♫  '+v+'  ·  '+label
- if(!continuous)stopTimer=setTimeout(stop,end*1000+250)
- }catch(e){if(token===serial){stop();$('now').textContent='재생 실패 · '+e.message}console.error(e)}
+  $('groups').append(section)
+})
+function vote(key, value) {
+  if (votes[key] === value) delete votes[key]; else votes[key] = value
+  localStorage.setItem('sound-check-2', JSON.stringify(votes)); marks()
 }
-const data=AUDIO_DATA
+function marks() {
+  const redo = [], fine = []
+  for (const [key, item] of items) {
+    const row = $('row-' + key), v = votes[key]
+    row.classList.toggle('redo', v === 'redo'); row.classList.toggle('fine', v === 'fine')
+    row.querySelector('.ok').classList.toggle('on', v === 'fine'); row.querySelector('.no').classList.toggle('on', v === 'redo')
+    if (v === 'redo') redo.push('- ' + item.name + ' (' + key + '): '); else if (v === 'fine') fine.push(key)
+  }
+  const rest = [...items.keys()].filter(k => !votes[k])
+  $('report').value = '[사운드 확인]\n\n다시 (' + redo.length + ')  — 이유를 옆에 적어 주세요\n' + (redo.join('\n') || '- 없음')
+    + '\n\n좋음 (' + fine.length + ')\n' + (fine.join(', ') || '없음') + '\n\n아직 안 들음 (' + rest.length + ')\n' + (rest.join(', ') || '없음') + '\n\n전체 의견:\n'
+}
+marks()
+$('copy').onclick = async () => {
+  $('report').select()
+  try { await navigator.clipboard.writeText($('report').value) } catch { document.execCommand('copy') }
+  $('copied').textContent = '복사했습니다'; setTimeout(() => $('copied').textContent = '', 1600)
+}
+$('clear').onclick = () => { for (const k of Object.keys(votes)) delete votes[k]; localStorage.removeItem('sound-check-2'); marks() }
+
+// ---------------------------------------------------------------- sound
+const files = new Map()
+function load(name) {
+  if (!files.has(name)) files.set(name, new Promise((done, fail) => {
+    const tag = document.createElement('script')
+    tag.src = 'data/' + name + '.js'
+    tag.onload = done
+    tag.onerror = () => { files.delete(name); fail(new Error('data/' + name + '.js 파일이 없습니다')) }
+    document.head.append(tag)
+  }).then(() => {
+    const text = atob(window.SOUND[name]), bytes = new Uint8Array(text.length)
+    delete window.SOUND[name]
+    for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i)
+    return ctx.decodeAudioData(bytes.buffer)
+  }))
+  return files.get(name)
+}
+function stop(keep) {
+  serial++; clearTimeout(timer)
+  for (const [source, gain] of voices) {
+    gain.gain.cancelScheduledValues(ctx.currentTime); gain.gain.setTargetAtTime(0, ctx.currentTime, .008); source.stop(ctx.currentTime + .05)
+  }
+  voices = []
+  if (current) $('play-' + current.key).classList.remove('playing')
+  if (!keep) { current = null; span = null; $('now').textContent = '재생 대기'; $('seek').firstChild.style.width = 0 }
+}
+// What each item needs: [file, start, length, gain, loop, delay, rate, bend to rate]
+function plan(item, v, take) {
+  const idx = INDEX[v], key = item.key, cue = (name, gain, loop) => {
+    const meta = ALBUM[name] === 'theme' ? idx.theme : idx.scenes, [a, b] = meta.clips[name]
+    return [v + '-' + ALBUM[name], a / meta.rate, (b - a) / meta.rate, gain, loop, 0, 1]
+  }
+  const fx = (name, delay = 0, gain = .6, rate = 1, i = 0, loop = false, bend = 0, limit = Infinity) => {
+    const takes = idx.clips.clips[name], [a, n] = takes[i % takes.length]
+    return [v + '-effects', a / idx.clips.rate, Math.min(limit, n / idx.clips.rate), gain, loop, delay, rate, bend]
+  }
+  if (item.kind === 'music') return [cue(key, .5, !ONCE.includes(key))]
+  if (item.kind === 'bed') return [[v + '-' + key.replace('-bed', ''), 0, null, key === 'yard-bed' ? 2.2 : .8, true, 0, 1]]
+  if (item.kind === 'sfx') return [fx(key, 0, .6, 1, take, LOOPS.includes(key))]
+  const bed = (name, gain) => [v + '-' + name, 0, null, gain, true, 0, 1]
+  return {
+    'mix-yard': () => [cue('yard', .235, true), bed('yard', .18)],
+    'mix-defense': () => [cue('yard', .235, true), cue('defense', .17, true), bed('yard', .1), bed('march', .16)],
+    'mix-battle': () => [cue('battle', .33, true), cue('crowd', .26, true)],
+    'mix-fight': () => [fx('sword'), fx('hit', .19), fx('archer', .53, .6, 1, 1), fx('pop', .76), fx('mage', 1.06), fx('hit', 1.3, .6, 1, 1),
+      fx('raidBreak', 1.46), fx('clockTick', 2.1, .36), fx('raidAlarm', 3.1, .6), fx('wood', 3.38, .3), fx('stone', 3.57, .3),
+      fx('raidMortar', 4.4), fx('raidHalo', 4.95, .45), fx('blast', 4.95, .33, 1.3), fx('union', 6, .62), fx('castle', 6.86, .52)],
+    'mix-rapid': () => Array.from({length: 14}, (_, i) => fx(i % 3 ? 'hit' : 'pop', .11 * i, .5, 1, i)),
+    'mix-menu': () => ['menuMove', 'menuMove', 'menuMove', 'tap', 'join', 'leave', 'denied', 'upgrade'].map((k, i) => fx(k, .36 * i, .45, 1, i)),
+    'mix-gold': () => [1, 9 / 8, 1.25, 1.5, 5 / 3, 2].map((r, i) => fx('coin', .36 * i, .42 * (1 - .1 * i), r, i)),
+    'mix-charge': () => [fx('charge', 0, .36, .82, 0, true, 1.34, 1), fx('ready', .94, .4), fx('sword', 1.28), fx('tiger', 1.39, .45)],
+    'mix-breaks': () => [fx('wood'), fx('wood', .3, .6, 1, 1), fx('stone', .62), fx('stone', .95, .6, 1, 1), fx('blast', 1.5), fx('blast', 2.1, .6, 1, 1), fx('house', 2.9), fx('castle', 4.3)],
+    'mix-knock': () => [0, .22, .44, .82, 1.04].map((t, i) => fx('doorKnock', t, .5 + .06 * (i % 2))),
+  }[key]()
+}
+async function play(key, take, from = 0) {
+  if (!ctx) { ctx = new AudioContext(); master = ctx.createGain(); master.connect(ctx.destination); $('vol').oninput() }
+  const item = items.get(key)
+  if (take === 'next') take = current && current.key === key ? current.take + 1 : 0
+  stop(true)
+  const token = serial, v = version
+  current = {key, take}
+  $('play-' + key).classList.add('playing'); $('now').textContent = '불러오는 중 · ' + item.name
+  try {
+    await ctx.resume()
+    const parts = plan(item, v, take), buffers = await Promise.all(parts.map(p => load(p[0])))
+    if (token !== serial) return
+    const at = ctx.currentTime + .05
+    let end = 0, loops = false
+    parts.forEach(([file, start, length, gain, loop, delay, rate, bend], i) => {
+      const source = ctx.createBufferSource(), level = ctx.createGain()
+      source.buffer = buffers[i]; source.playbackRate.value = rate; level.gain.value = gain
+      length ??= source.buffer.duration
+      if (bend) { source.playbackRate.setValueAtTime(rate, at + delay); source.playbackRate.linearRampToValueAtTime(bend, at + delay + 1) }
+      source.connect(level).connect(master)
+      if (loop && !bend) { source.loop = true; source.loopStart = start; source.loopEnd = start + length; source.start(at + delay, start + from % length); loops = true }
+      else if (loop) { source.loop = true; source.loopStart = start; source.loopEnd = start + length; source.start(at + delay, start); source.stop(at + delay + 1.05); end = Math.max(end, delay + 1.05) }
+      else { source.start(at + delay, start + Math.min(from, length), Math.max(.01, length - from)); end = Math.max(end, delay + (length - from) / rate) }
+      voices.push([source, level])
+    })
+    const whole = parts[0][2] ?? buffers[0].duration
+    span = parts.length === 1 && item.kind !== 'sfx' ? {at: at - from, length: whole, loop: loops} : null
+    const takes = item.kind === 'sfx' ? INDEX.B.clips.clips[key].length : 1
+    $('now').textContent = '♫  ' + v + ' ' + (v === 'A' ? '기존' : '새 버전') + '  ·  ' + item.name + (takes > 1 ? '  ' + (take % takes + 1) + '/' + takes : '') + (loops && !item.name.includes('반복') ? '  (반복)' : '')
+    if (!loops) timer = setTimeout(() => stop(), end * 1000 + 250)
+    else if (LOOPS.includes(key)) timer = setTimeout(() => stop(), 9000)
+  } catch (e) {
+    if (token === serial) { stop(); $('now').textContent = '재생 실패 · ' + e.message }
+    console.error(e)
+  }
+}
+function position() {
+  if (!span || !current) return 0
+  const t = ctx.currentTime - span.at
+  return span.loop ? ((t % span.length) + span.length) % span.length : Math.min(span.length, Math.max(0, t))
+}
+setInterval(() => { if (span && current) $('seek').firstChild.style.width = 100 * position() / span.length + '%' }, 120)
+$('seek').onclick = e => { if (span && current) play(current.key, current.take, span.length * e.offsetX / $('seek').clientWidth) }
+function compare(v) {
+  const was = current, from = position()
+  version = v
+  $('old').classList.toggle('on', v === 'A'); $('fresh').classList.toggle('on', v === 'B')
+  if (was) play(was.key, was.take, items.get(was.key).kind === 'sfx' ? 0 : from)
+}
+$('old').onclick = () => compare('A'); $('fresh').onclick = () => compare('B')
+$('stop').onclick = () => stop()
+$('vol').oninput = () => { if (master) master.gain.value = ($('vol').value / 60) ** 2 }
+document.onkeydown = e => {
+  if (e.target.tagName === 'TEXTAREA') return
+  if (e.key === 'Escape') stop()
+  else if (e.key === 'a' || e.key === 'A') compare('A')
+  else if (e.key === 'b' || e.key === 'B') compare('B')
+  else if (e.key === ' ' && current) { e.preventDefault(); play(current.key, current.take) }
+}
 </script>
 </html>

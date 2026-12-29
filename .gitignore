@@ -17,3 +17,6 @@ astra/
 *.m4v
 *.avi
 Lazy-Hero-Trailer-Source*.zip
+
+# 악기·효과음 녹음 라이브러리 (tools/studio/SOURCES.md)
+.studio-library

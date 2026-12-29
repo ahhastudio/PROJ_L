@@ -1,39 +1,54 @@
-"""Pack a standalone listening room. Arguments are the old src/audio and --scores directories."""
+"""Build the page on which the old and the new sound of the game are compared by ear.
+
+    python3 tools/sound-review.py [--before origin/main]
+
+Writes shots/sound-review/sound-review.html and, beside it, data/*.js: the game's own audio files of both
+versions (A: the given commit, B: the working tree), wrapped so that the page opens with a double click.
+What is said about each sound comes from tools/sound-review.notes.json; every cue of the game must be there.
+"""
 import argparse
 from base64 import b64encode
-import json
 import html
+import json
 from pathlib import Path
 import subprocess
-import tempfile
 
-root = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1]
+FILES = ['theme.mp3', 'yard-song.mp3', 'raid-song.mp3', 'yard.mp3', 'march.mp3', 'effects.wav']
+INDEXES = ['clips', 'theme', 'scenes']
+
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('before', type=Path)
-parser.add_argument('scores', type=Path)
+parser.add_argument('--before', default='origin/main', help='the commit that holds the old sound')
 args = parser.parse_args()
-out = root / 'shots/sound-review/sound-review.html'
-out.parent.mkdir(parents=True, exist_ok=True)
-audio, indices = {}, {}
 
 
-def pack(key, path):
-    audio[key] = b64encode(path.read_bytes()).decode('ascii')
+def old(name):
+    return subprocess.run(['git', 'show', f'{args.before}:src/audio/{name}'], cwd=ROOT, capture_output=True, check=True).stdout
 
 
-for version, folder in [('A', args.before), ('B', root/'src/audio')]:
-    for name in ['clips', 'theme', 'scenes']:
-        indices[version+name] = json.loads((folder/(name+'.json')).read_text())
-    for name in ['effects.wav', 'theme.mp3', 'yard-song.mp3', 'yard.mp3']:
-        pack(version+name, folder/name)
-pack('Bmarch.mp3', root/'src/audio/march.mp3')
-with tempfile.TemporaryDirectory() as tmp:
-    for study in ['clarinet', 'bassoon', 'marimba']:
-        path = Path(tmp)/'study.mp3'
-        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', args.scores/f'study-{study}.wav',
-                        '-b:a', '160k', path], check=True)
-        pack('B'+study, path)
-page = Path(__file__).with_name('sound-review.template.html').read_text()
-page = page.replace('CREDITS_TEXT', html.escape((root/'public/audio-credits.txt').read_text()))
-out.write_text(page.replace('AUDIO_INDEX', json.dumps(indices)).replace('AUDIO_DATA', json.dumps(audio)))
-print(out, out.stat().st_size)
+out = ROOT / 'shots/sound-review'
+(out / 'data').mkdir(parents=True, exist_ok=True)
+index = {'A': {n: json.loads(old(n + '.json')) for n in INDEXES},
+         'B': {n: json.loads((ROOT / f'src/audio/{n}.json').read_text()) for n in INDEXES}}
+size = 0
+for name in FILES:
+    for version, data in [('A', old(name)), ('B', (ROOT / 'src/audio' / name).read_bytes())]:
+        key = f'{version}-{name.rsplit(".", 1)[0]}'
+        text = f"(window.SOUND=window.SOUND||{{}})['{key}']='{b64encode(data).decode('ascii')}'\n"
+        (out / 'data' / f'{key}.js').write_text(text)
+        size += len(text)
+
+notes = json.loads((ROOT / 'tools/sound-review.notes.json').read_text())
+told = {item['key'] for group in notes['groups'] if group['kind'] == 'sfx' for item in group['items']}
+cues = set(index['B']['clips']['clips'])
+if told != cues:
+    raise SystemExit(f'notes are missing {sorted(cues - told)} and name unknown cues {sorted(told - cues)}')
+if set(index['A']['clips']['clips']) != cues:
+    raise SystemExit('the two versions do not hold the same cues')
+
+page = (ROOT / 'tools/sound-review.template.html').read_text()
+page = page.replace('CREDITS_TEXT', html.escape((ROOT / 'public/audio-credits.txt').read_text()))
+page = page.replace('AUDIO_INDEX', json.dumps(index)).replace('REVIEW_NOTES', json.dumps(notes, ensure_ascii=False))
+(out / 'sound-review.html').write_text(page)
+print(out / 'sound-review.html', f'{len(page) / 1e3:.0f} kB page, {size / 1e6:.0f} MB of sound beside it,',
+      sum(len(g['items']) for g in notes['groups']), 'items')

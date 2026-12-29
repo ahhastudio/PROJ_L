@@ -1,6 +1,119 @@
 Slay From Home  /  One more turn in bed
-Original music rendered with SynthDive. The wordless choir was arranged, mixed, resampled and encoded for the game.
 
-VocalSet: A Singing Voice Dataset, v1.2 by Julia Wilkins, Prem Seetharaman, Alison Wahl and Bryan Pardo (2018), https://doi.org/10.5281/zenodo.1442513 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Excerpted, filtered, resampled and level adjusted by SynthDive. Playback may transpose, loop or layer it.
+Everything you hear was recorded: the music is played on recordings of acoustic instruments, and the
+sound effects are edited from recordings of real things. Nothing is synthesized or generated.
 
-Garden and marching ambience made with OpenAI Sound.
+MUSIC
+
+Original score, performed with these recorded instruments (all CC0 1.0):
+  Versilian Studios Chamber Orchestra 2, Community Edition, Versilian Studios. https://github.com/sgossner/VSCO-2-CE
+  Versilian Community Sample Library, Versilian Studios. https://github.com/sgossner/VCSL
+  Spanish Classical Guitar, FreePats project. https://github.com/freepats/spanish-classical-guitar
+  Meatbass, Karoryfer Samples. https://github.com/sfzinstruments/karoryfer.meatbass
+
+Halls and rooms: Voxengo impulse responses, https://www.voxengo.com/impulses/
+
+SOUND EFFECTS AND AMBIENCE
+
+The recordings below were cut, layered, filtered and changed in speed and level for the game.
+
+Used under Creative Commons Attribution licences
+(CC BY 3.0: https://creativecommons.org/licenses/by/3.0/, CC BY 4.0: https://creativecommons.org/licenses/by/4.0/):
+  "Breaking Bottle" by spookymodem, https://opengameart.org/content/breaking-bottle, CC BY 3.0
+  "Cat SFX" by Macro, https://opengameart.org/content/cat-sfx, CC BY 3.0. Author's credit note: If you use these sounds, please credit SFX by Dan Knoflicek. Thanks.
+  "Cork" by Blender Foundation, https://opengameart.org/content/cork, CC BY 3.0
+  "rock_breaking" by Blender Foundation, https://opengameart.org/content/rockbreaking, CC BY 3.0
+  "Slide whistle down" by Joe DeShon, https://opengameart.org/content/slide-whistle-down, CC BY 3.0
+  "Thunder, Very Close, Rain, 01" by InspectorJ, https://opengameart.org/content/thunder-very-close-rain-01, CC BY 3.0. Author's credit note: "Thunder, Very Close, Rain, 01.wav" by InspectorJ (www.jshaw.co.uk)
+  "Wind (loop)" by AntumDeluge, https://opengameart.org/content/wind-loop, CC BY 3.0; original recording by Jonathan Shaw (InspectorJ), https://freesound.org/people/InspectorJ/sounds/376415/
+
+In the public domain or released under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/), with thanks:
+  "12 Coin Sound Effects", StarNinjas. https://opengameart.org/content/12-coin-sound-effects
+  "150 Combat Sound Effects", untamedpixels. https://opengameart.org/content/150-combat-sound-effects
+  "25 CC0 bang / firework SFX", rubberduck. https://opengameart.org/content/25-cc0-bang-firework-sfx
+  "35 wooden cracks/hits/destructions", Independent.nu. https://opengameart.org/content/35-wooden-crackshitsdestructions
+  "40 wet towel club/pound/hit/attack sounds", qubodup. https://opengameart.org/content/40-wet-towel-clubpoundhitattack-sounds
+  "42 Snow and Gravel Footsteps", Corsica_S. https://opengameart.org/content/42-snow-and-gravel-footsteps
+  "5 break, crunch impacts", Independent.nu. https://opengameart.org/content/5-break-crunch-impacts
+  "50 RPG sound effects", Kenney. https://opengameart.org/content/50-rpg-sound-effects
+  "68 Workshop Sounds", bart. https://opengameart.org/content/68-workshop-sounds
+  "75 CC0 breaking / falling / hit sfx", rubberduck. https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx
+  "80 CC0 creature SFX", rubberduck. https://opengameart.org/content/80-cc0-creature-sfx
+  "80 CC0 RPG SFX", rubberduck. https://opengameart.org/content/80-cc0-rpg-sfx
+  "Bubble Sound Effects", BMacZero. https://opengameart.org/content/bubble-sound-effects
+  "Cat Purr & Meow", Kerzoven. https://opengameart.org/content/cat-purr-meow
+  "Cave In", StarNinjas. https://opengameart.org/content/cave-in
+  "Clock Wind Sounds", BMacZero. https://opengameart.org/content/clock-wind-sounds
+  "Coin Drop", Vinrax. https://opengameart.org/content/coin-drop
+  "Door Lock Sounds", Cough-E. https://opengameart.org/content/door-lock-sounds
+  "Electricity Sound Effects", BMacZero. https://opengameart.org/content/electricity-sound-effects-0
+  "Fantasy Accessory SFX Library", Vehicle. https://opengameart.org/content/fantasy-accessory-sfx-library
+  "Fantasy Weapons and Apparel SFX Library", Vehicle. https://opengameart.org/content/fantasy-weapons-and-apparel-sfx-library
+  "Fantozzi's Footsteps (Grass/Sand & Stone)", Fantozzi. https://opengameart.org/content/fantozzis-footsteps-grasssand-stone
+  "Footsteps Leather, Cloth, Armor", HaelDB. https://opengameart.org/content/footsteps-leather-cloth-armor
+  "Glass Break", Till Behrend. https://opengameart.org/content/glass-break
+  "GOLD TAPE 12 Animals", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/GOLD_TAPE_12_Animals
+  "GOLD TAPE 26 Crashes", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/GOLD_TAPE_26_Crashes
+  "GOLD TAPE 33 Explosions and War", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/GOLD_TAPE_33_Explosions_and_War
+  "GOLD TAPE 39 Miscellaneous", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/GOLD_TAPE_39_Miscellaneous
+  "GOLD TAPE 46 Thunderstorm Rain", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/GOLD_TAPE_46_Thunderstorm_Rain
+  "GOLD TAPE 55 56 Weather-Wind", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/GOLD_TAPE_55_56_Weather-Wind
+  "Ice breaking/shattering", IgnasD. https://opengameart.org/content/ice-breakingshattering
+  "Impact", qubodup. https://opengameart.org/content/impact
+  "Medieval sound effects - Weapon Textures", Ben Jaszczak and Brian Nelson. https://opengameart.org/content/medieval-sound-effects-weapon-textures
+  "Medieval sound effects - Weapon Textures", Ben Jaszczak and Brian Nelson. https://opengameart.org/content/medieval-sound-effects-weapon-textures
+  "Muffled Distant Explosion", NenadSimic. https://opengameart.org/content/muffled-distant-explosion
+  "Peacock scream", popthebubbles4. https://opengameart.org/content/peacock-scream
+  "Pop sounds", EZduzziteh. https://opengameart.org/content/pop-sounds-0
+  "PXMV+94 Ascou, France - The Col de Pailhères elevation 2,001 m", kaoss012. https://archive.org/details/aporee_67458_78074
+  "Red Library Animals Birds", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/Red_Library_Animals_Birds
+  "Red Library Animals Misc", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/Red_Library_Animals_Misc
+  "Red Library Bells Horns Whistles", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/Red_Library_Bells_Horns_Whistles
+  "Red Library Crashes", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/Red_Library_Crashes
+  "Red Library Doors", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/Red_Library_Doors
+  "Red Library Explosions", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/Red_Library_Explosions
+  "Red Library Fire", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/Red_Library_Fire
+  "Red Library Foley Props 1", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/Red_Library_Foley_Props_1
+  "Red Library Foley Props 3", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/Red_Library_Foley_Props_3
+  "Red Library Foley Props 4", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/Red_Library_Foley_Props_4
+  "Red Library Foley Props 5", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/Red_Library_Foley_Props_5
+  "Red Library Footsteps 4", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/Red_Library_Footsteps_4
+  "Red Library Guns Artillery", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/Red_Library_Guns_Artillery
+  "Red Library Impacts", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/Red_Library_Impacts
+  "Red Library Voices Men 1", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/Red_Library_Voices_Men_1
+  "Red Library Weapons Swords", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/Red_Library_Weapons_Swords
+  "RPG Sound Pack", artisticdude. https://opengameart.org/content/rpg-sound-pack
+  "Różana 4, 58-351 Różana, Poland - snoring gently", zvukac. https://archive.org/details/aporee_41749_47600
+  "Spring sounds", bart. https://opengameart.org/content/spring-sounds
+  "SSE Library AIR", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_AIR
+  "SSE Library ALARMS", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_ALARMS
+  "SSE Library ANIMALS", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_ANIMALS
+  "SSE Library BELLS", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_BELLS
+  "SSE Library BIRDS", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_BIRDS
+  "SSE Library BULLETS", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_BULLETS
+  "SSE Library CARTOON", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_CARTOON
+  "SSE Library CLOCKS", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_CLOCKS
+  "SSE Library CREATURES", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_CREATURES
+  "SSE Library DESTRUCTION", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_DESTRUCTION
+  "SSE Library DIRT SAND", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_DIRT_SAND
+  "SSE Library ELECTRICITY", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_ELECTRICITY
+  "SSE Library EXPLOSIONS", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_EXPLOSIONS
+  "SSE Library FIRE", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_FIRE
+  "SSE Library GLASS", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_GLASS
+  "SSE Library ICE", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_ICE
+  "SSE Library NATURAL DISASTER", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_NATURAL_DISASTER
+  "SSE Library ROCKS", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_ROCKS
+  "SSE Library WEAPONS", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_WEAPONS
+  "SSE Library WEATHER", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_WEATHER
+  "SSE Library WHISTLES", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_WHISTLES
+  "SSE Library WIND", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_WIND
+  "SSE Library WOOD", USC School of Cinematic Arts / Sunset Editorial collection. https://archive.org/details/SSE_Library_WOOD
+  "Steam release sounds", bart. https://opengameart.org/content/steam-release-sounds
+  "Storm Arwen 2022", Tsorthan Grove. https://opengameart.org/content/storm-arwen-2022
+  "Swishes Sound Pack", artisticdude. https://opengameart.org/content/swishes-sound-pack
+  "Ticking clock.", bart. https://opengameart.org/content/ticking-clock
+  "Vallée des Traouiero, 22730 Trégastel, France - Blackbirds, Evenings birds in the valley [Valley Traouïero]", Yponomeutaneko !. https://archive.org/details/aporee_45003_51133
+  "Various Paper Sound Effects", Luckius. https://opengameart.org/content/various-paper-sound-effects
+  "Wikimedia Commons: PDsounds.org recordings", pdsounds.org contributors. https://commons.wikimedia.org/wiki/Category:PDsounds.org
+  "Wood Wobbling & Rattling", qubodup. https://opengameart.org/content/wood-wobbling-rattling
+  "Île Renote, Trégastel, France - Birds and distant Sea. Meadow [Ile Renote ]", Yponomeutaneko !. https://archive.org/details/aporee_44990_51118

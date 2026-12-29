@@ -55,8 +55,11 @@ export class Mixer implements SoundOutput {
       const takes = bank.clips[key].map(([start, size]) => {
         const from = Math.round(start * decoded.sampleRate / bank.rate);
         const frames = Math.round(size * decoded.sampleRate / bank.rate);
-        const clip = ctx.createBuffer(1, frames, decoded.sampleRate);
-        clip.copyToChannel(decoded.getChannelData(0).subarray(from, from + frames), 0);
+        // 녹음의 좌우 폭을 그대로 둔다. 위치에 따른 좌우 이동은 재생할 때 따로 더해진다.
+        const clip = ctx.createBuffer(decoded.numberOfChannels, frames, decoded.sampleRate);
+        for (let side = 0; side < decoded.numberOfChannels; side++) {
+          clip.copyToChannel(decoded.getChannelData(side).subarray(from, from + frames), side);
+        }
         return clip;
       });
       this.buffers.set(key, { takes, next: 0 });

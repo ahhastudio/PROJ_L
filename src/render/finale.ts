@@ -139,7 +139,7 @@ export class Finale {
     mood.aim(this.aim);
   }
 
-  /** 유리와 돌이 부딪히고, 마왕은 비명을 지르며 부서지고, 그 뒤에야 오르골만 남는다(tools/ending_cues.py가 같은 시간표로 굽는다). */
+  /** 유리와 돌이 부딪히고, 마왕은 비명을 지르며 부서지고, 그 뒤에야 오르골만 남는다(tools/sfx_cues/events.py가 같은 시간표로 굽는다). */
   private sing(crossed: (at: number) => boolean): void {
     const E = ENDING, play = (at: number, key: Parameters<SoundOutput['play']>[0], volume: number, rate = 1) => { if (crossed(at)) this.audio.play(key, volume, rate); };
     play(.001, 'wardClash', .95);

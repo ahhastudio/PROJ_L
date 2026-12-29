@@ -343,7 +343,7 @@ body:has(.touch-ui.on) .hud-interact-key { display: none; }
 .hud-reveal strong { font-size: 32px; line-height: 1.15; color: #fff6e0; }
 .hud-reveal span { font-size: 20px; color: #ffcf3f; }
 @media (max-width: 480px) { .hud-reveal strong { font-size: 22px; } }
-/* 꿈방울·제단: --open까지는 유물이 안에 떠 있고, 그때 터진다(tools/relic_cues.py의 OPEN과 같은 때) */
+/* 꿈방울·제단: --open까지는 유물이 안에 떠 있고, 그때 터진다(tools/sfx_cues/ui.py의 OPEN과 같은 때) */
 .hud-reveal { --open: 0s; }
 .hud-reveal:is(.bubble, .shrine) { --open: .5s; }
 .hud-reveal-home { background: center / contain no-repeat; inset: -38% !important; width: auto !important; height: auto !important; opacity: 0; }
