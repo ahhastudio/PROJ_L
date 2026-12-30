@@ -23,13 +23,8 @@ export function chaseView(speed: number): { back: number; up: number; ahead: num
  * 합동기를 쫓는 화면(신수의 합체도 이 구도에서 끝난다): 땅 가까이 깔려 바싹 붙고, 넓은 화각으로 살짝 올려다본다.
  * 속도는 그대로인데 땅과 나무가 렌즈 곁을 스쳐 더 빨라 보인다. fov: 기본 화각에 더하는 각(도).
  */
-/** 네 명의 광선: 비켜선 거리의 이 몫만큼 시선도 옆으로 옮겨, 광선이 화면 가운데를 막지 않게 한다 */
-export const SQUAD_SHIFT = .8;
-
-/** squad: 네 명의 광선은 굵어서 앞을 가리므로 낮은 채로 멀찍이 비켜선다. 꼬리는 화면 왼쪽에 땅과 나란히 눕고 오른쪽 앞이 트인다. */
-export function teamView(speed: number, squad = false): { back: number; side: number; up: number; ahead: number; lookY: number; fov: number } {
+export function teamView(speed: number): { back: number; side: number; up: number; ahead: number; lookY: number; fov: number } {
   const c = chaseView(speed), near = c.back < 14 ? c.back : 14 + (c.back - 14) * .4, back = near * .78;
-  if (squad) return { back: near * 2.4, side: near * 2.4 * .36, up: 6.5 + (c.up - 6) * .35, ahead: c.ahead * 3, lookY: 9, fov: 9 };
   return { back, side: back * TEAM_SIDE, up: c.up * .32 * near / c.back, ahead: c.ahead * 1.5, lookY: 7, fov: 13 };
 }
 

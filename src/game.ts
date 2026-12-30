@@ -2748,7 +2748,6 @@ export class Game {
     }
     this.beeStruck(r);
     const speed = r.stats.flightSpeed * r.scale;
-    this.rig.squad = sim.union?.members.length === 4;
     this.rig.drama = follow && sim.union && !sim.finished ? 1 : 0;
     if (!sim.finished) r.speed = speed;
     this.effects.setFlightSpeed(speed);

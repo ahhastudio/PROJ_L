@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { lens } from '../ending-cinema';
 import { capFov, pitchZoomCap, yardFrame, type FrameResult, type FrameTuning, type Vec3, type YardFrameInput } from '../yard-frame';
-import { chaseView, monsterScale, SQUAD_SHIFT, teamView } from '../chase';
+import { chaseView, monsterScale, teamView } from '../chase';
 import { simToWorld, type Stage } from './scene';
 
 type Mode = 'yard' | 'cat' | 'follow' | 'raid' | 'static' | 'shot';
@@ -40,6 +40,8 @@ const MAX_ACROSS = 86;
 const MAX_ACROSS_FOLLOW = 104;
 const SHAKE_DECAY = 2.5;
 const SHAKE_MAX = 0.42;
+/** 합동기를 쫓는 동안 더하는 흔들림 */
+const TEAM_SHAKE = 0.18;
 const DEG = Math.PI / 180;
 
 function approach(rate: number, dt: number): number {
@@ -309,8 +311,6 @@ export class CameraRig {
   viewWant = 0;
   /** 합동기 연출 동안에는 고른 시점을 잠시 접고 영웅 뒤로 내려온다 */
   lowered = false;
-  /** 네 명의 광선을 쫓는다 */
-  squad = false;
   /** 위에서 볼 때 화면 위쪽의 방위 */
   viewYaw = 0;
   private loose = 0;
@@ -477,7 +477,7 @@ export class CameraRig {
     const look = this.w;
     const aspect = this.stage.camera.aspect;
     let fov = capFov(this.fovFor(0), aspect, MAX_ACROSS);
-    const lean = this.dramaNow * .024;
+    const lean = this.dramaNow * (.05 + .035 * Math.sin(this.clock * 1.7));
     let roll = this.mode === 'follow' ? lean : 0;
     if (this.mode === 'yard' || this.mode === 'raid') {
       // 하늘을 겨누면 확대를 푼다(기술은 천장에서 끝나고, 좁은 화각으로 올려다보면 용사가 화면 아래로 빠진다)
@@ -529,7 +529,7 @@ export class CameraRig {
       const lift = this.followH - this.aimHeight;
       const c = chaseView(this.followSpeed);
       // 합동기: 땅 가까이 바싹 붙어 넓은 화각으로 쫓는다
-      const d = this.dramaNow, team = teamView(this.followSpeed, this.squad);
+      const d = this.dramaNow, team = teamView(this.followSpeed);
       // 세로에서는 비스듬한 시점을 유지하면서 나선 중심을 화면 안으로 당긴다.
       const portrait = Math.max(0, 1 - aspect) * d;
       // 파괴 순간에는 진행 방향을 지킨 채 뒤로 한 걸음 물러나 파편이 뜨는 높이까지 담는다.
@@ -542,7 +542,7 @@ export class CameraRig {
       const back = this.followBack * (1 + .16 * impact);
       const off = d * back * team.side / team.back, ahead = lerp(c.ahead, team.ahead, d) * (1 - .4 * impact);
       const up = lerp(c.up, team.up, d) + back * .055 * impact;
-      const recenter = off * ahead / back * Math.min(1, portrait * 1.8) - (this.squad ? off * SQUAD_SHIFT * Math.max(0, 1 - portrait * 1.8) : 0);
+      const recenter = off * ahead / back * Math.min(1, portrait * 1.8);
       simToWorld(tx - fx * back + rx * off, ty - fy * back + ry * off, eye, Math.max(up * 0.5, up + lift - back * this.climb));
       simToWorld(tx + fx * ahead - rx * recenter, ty + fy * ahead - ry * recenter, look, lerp(c.lookY, team.lookY, d) + lift + ahead * this.climb);
     } else {
@@ -601,7 +601,7 @@ export class CameraRig {
     if (this.roll) cam.rotateZ(this.roll);
     // 바짝 붙은 연출 카메라에서는 같은 흔들림도 화면을 통째로 튀게 하므로 거리만큼 줄인다
     const close = this.mode === 'shot' ? Math.min(1, this.eye.distanceTo(this.look) / 3) : 1;
-    const s = (this.trauma * this.trauma * SHAKE_MAX + Math.max(0, this.rumble)) * this.userShake * close;
+    const s = (this.trauma * this.trauma * (SHAKE_MAX + TEAM_SHAKE * this.dramaNow) + Math.max(0, this.rumble)) * this.userShake * close;
     if (s > 0) {
       // 카메라의 좌우·상하 축에서만 흔든다. 렌더 프레임 수와 무관하게 같은 파형을 쓴다.
       const t = this.clock;
