@@ -1,10 +1,10 @@
 /** 짧은 비교 영상은 재생 전에 한 편만 전부 받아 둔다. 재생·탐색 중 네트워크를 기다리지 않는다. */
-export async function previewFilm(id: 'four_base' | 'four_chase', title: string,
-                                  finish: () => void): Promise<void> {
+export async function previewFilm(id: 'four_base' | 'four_chase' | 'four_flyby' | 'four_compare', title: string,
+                                  finish: () => void, onError?: () => void): Promise<void> {
   const video = document.createElement('video');
   const curtain = document.getElementById('curtain')!, status = document.getElementById('status')!;
   const start = document.getElementById('start-film')!, leave = document.getElementById('leave')!;
-  const tall = matchMedia('(orientation: portrait)').matches;
+  const tall = (id === 'four_base' || id === 'four_chase') && matchMedia('(orientation: portrait)').matches;
   const clip = 'cutscenes/' + id.replace('_', '-') + (tall ? '-tall' : '') + '.mp4';
   video.setAttribute('aria-label', title);
   video.controls = true;
@@ -36,18 +36,24 @@ export async function previewFilm(id: 'four_base' | 'four_chase', title: string,
     }
   };
   // 사용자가 재생을 누른 뒤에야 디코더 오류를 알려 주는 브라우저도 있다.
-  const live = () => {
+  const fallback = () => {
+    if (onError) {
+      start.hidden = true;
+      document.getElementById('again')!.onclick = null;
+      onError();
+      return;
+    }
     const url = new URL(location.href);
     url.searchParams.set('play', 'live');
     location.replace(url);
   };
   video.onended = finish;
-  start.onclick = () => void play().catch(live);
+  start.onclick = () => void play().catch(fallback);
   document.getElementById('again')!.onclick = e => {
     e.preventDefault();
     video.currentTime = 0;
-    void play().catch(live);
+    void play().catch(fallback);
   };
   await play();
-  video.onerror = live;
+  video.onerror = fallback;
 }
