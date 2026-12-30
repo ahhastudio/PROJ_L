@@ -13,7 +13,7 @@ import { attackPose } from './hero-pose';
 const OPEN = .75;
 // 4분할 여백과 카메라 회전각, 빛줄기 굵기, 좌우 반전 없이 무기가 안쪽을 향하는 칸(-1 왼쪽, 1 오른쪽)
 const LOOK: Record<ClassId, { padding: number; yaw: number; wide: number; side: 1 | -1 }> = {
-  sword: { padding: 1.78, yaw: -.18, wide: .044, side: -1 },
+  sword: { padding: 4.45, yaw: -.18, wide: .044, side: -1 },
   archer: { padding: 1.29, yaw: -1.34, wide: .028, side: -1 },
   mage: { padding: 1.02, yaw: .12, wide: .038, side: 1 },
   priest: { padding: 1.05, yaw: -.08, wide: .034, side: -1 },
@@ -24,20 +24,30 @@ export function panelTime(cls: ClassId, clock: number): number {
   return cls === 'sword' ? Math.min(clock, FOUR_STRIKE.hit + SLASH_END) : clock;
 }
 
-// 3인 마무리의 발 디딤과 몸 회전은 유지하고, 왼쪽 위에서 오른쪽 아래까지 벤다.
+// 몸이 먼저 돌고 팔꿈치, 손, 검이 차례로 따라간다. 베기 면은 대각선과 배우의 앞쪽(+Z)이 만든다.
 export function swordCut(attack: number | null, since: number) {
   const pose = attackPose('sword', attack ?? 0, 0);
-  const swing = THREE.MathUtils.smoothstep(since, -.20, SLASH_END);
-  const angle = THREE.MathUtils.degToRad(147 - 188 * swing);
-  // 몸이 돌아도 칼끝은 같은 호를 그리도록 무대 기준 방향을 몸의 좌표로 변환한다.
+  const sweep = (start: number, end: number) => THREE.MathUtils.smoothstep(since, start, end);
+  pose.up *= .43;
+  const turn = sweep(-.175, .045);
+  pose.spin = -.85 - .25 * sweep(-.2, -.13) + 1.98 * turn;
   const local = new THREE.Quaternion().setFromEuler(new THREE.Euler(pose.lean, pose.spin, 0, 'YXZ')).invert();
-  const direction = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyQuaternion(local).toArray();
-  const forward = THREE.MathUtils.smoothstep(since, -.20, -.09);
-  const extend = THREE.MathUtils.smoothstep(since, -.015, SLASH_END);
-  pose.armR = direction(-.79 + 1.32 * swing + .24 * extend, .25 - .48 * swing, .27 + .52 * forward);
-  pose.wy = direction(Math.cos(angle), Math.sin(angle), -.38 + .61 * forward - .23 * extend);
-  pose.wz = direction(0, 0, 1);
-  return { ...pose, head: -.52 * pose.spin };
+  // 검은 렌즈 앞을 지나고 날은 호의 접선을 따른다. bend로 팔꿈치를 베기 면 아래에 둔다.
+  const slope = THREE.MathUtils.degToRad(30), tilt = THREE.MathUtils.degToRad(2.5);
+  const across = new THREE.Vector3(Math.cos(slope), -Math.sin(slope), 0).applyQuaternion(local);
+  const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(local).applyAxisAngle(across, -tilt);
+  const normal = new THREE.Vector3().crossVectors(forward, across);
+  const arc = (degrees: number, bend = 0) => {
+    const a = THREE.MathUtils.degToRad(degrees), r = Math.sin(a), z = Math.cos(a);
+    return across.clone().multiplyScalar(r).addScaledVector(forward, z).addScaledVector(normal, bend).toArray();
+  };
+  const blade = -105 + 169 * sweep(-.105, SLASH_END);
+  pose.armR = arc(-70 + 128 * sweep(-.14, .085), -.43);
+  const foreR = arc(-48 + 98 * sweep(-.12, .09), .26);
+  pose.armL = [.8, .2 - .54 * turn, .55 - 1.3 * turn];
+  pose.wy = arc(blade);
+  pose.wz = arc(blade + 90);
+  return { ...pose, foreR, head: -.52 * pose.spin };
 }
 
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
@@ -412,15 +422,16 @@ export class StrikeCut {
       b.sun.position.set(side * 30, 45, 40);
       // 칸의 배우가 +Z를 향하므로 3인 카메라의 오른쪽은 -X다.
       const cam = this.cam;
-      cam.fov = shot.fov;
+      // 검이 렌즈를 가로지를 때 원근이 과장되지 않게 검사만 더 먼 곳에서 좁은 화각으로 담는다.
+      cam.fov = cls === 'sword' ? 49 : shot.fov;
       cam.updateProjectionMatrix();
       const lift = cls === 'priest' ? .55 * THREE.MathUtils.smoothstep(since, -.09, .09) : 0;
       const pan = cls === 'sword' ? THREE.MathUtils.smoothstep(since, -.12, .065) : 0;
-      this.v.set(-shot.lookRight + .38 * pan, shot.lookUp + lift + .05 * pan, shot.lookAhead);
+      this.v.set(-shot.lookRight + .28 * pan, shot.lookUp + lift + .05 * pan, shot.lookAhead);
       const turnWith = cls === 'priest' ? .92 * THREE.MathUtils.smoothstep(since, -.09, .10) : 0;
       const az = Math.atan2(-shot.right, shot.ahead) + look.yaw + turnWith;
-      const portrait = cls === 'sword' ? THREE.MathUtils.clamp(.83 / aspect, 1, 1.85) : aspect < 1 ? 1.12 : 1;
-      const dist = Math.hypot(shot.right, shot.ahead) * look.padding * portrait;
+      const portrait = cls === 'sword' ? THREE.MathUtils.clamp(1.32 / aspect, 1, 2.5) : aspect < 1 ? 1.12 : 1;
+      const dist = (cls === 'sword' ? look.padding - .35 * pan : Math.hypot(shot.right, shot.ahead) * look.padding) * portrait;
       cam.position.set(Math.sin(az) * dist, cls === 'sword' ? 1.05 : shot.up + lift, Math.cos(az) * dist);
       cam.lookAt(this.v);
       cam.rotateZ(shot.roll);
