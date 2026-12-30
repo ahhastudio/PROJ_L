@@ -4,83 +4,86 @@
   width: 154px; height: 212px; font-weight: 900; pointer-events: none;
 }
 .hud-clock button { position: absolute; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; pointer-events: auto; touch-action: none; }
-.hud-clock .face { position: absolute; left: 0; top: 0; width: 154px; height: 171px; overflow: visible; fill: currentColor; filter: drop-shadow(1px 3px 0 rgba(29, 20, 32, .55)); }
-.hud-clock .body { fill: #e23b30; }
-.hud-clock .dome { fill: #ffc93a; }
-.hud-clock .track { fill: none; stroke: #a3231b; stroke-width: 8; }
-.hud-clock .left { fill: none; stroke: #fffdf8; stroke-width: 8; }
+.hud .hud-clock .face { position: absolute; left: 0; top: 0; width: 154px; height: 171px; overflow: visible; fill: currentColor; filter: drop-shadow(1px 3px 0 rgba(29, 20, 32, .55)); }
+.hud-clock .body { fill: #d93226; }
+
+.hud-clock .track { fill: none; stroke: #fff4cb; stroke-width: 7; }
+.hud-clock .trail { fill: none; stroke: #ff2a22; stroke-width: 7.5; stroke-linecap: butt; }
 .hud-clock .bells { transform-origin: 102px 60px; }
-.hud-key {
-  position: absolute; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 5px; background: #1d1420; color: #fff;
-  font-size: 13px; line-height: 20px; font-weight: 900; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums;
-}
-.hud-clock .map-key { right: -6px; bottom: 57px; }
-.hud-clock .nap, .hud-raid .note { color: #fff; -webkit-text-stroke: 6px #1d1420; paint-order: stroke fill; line-height: 1; white-space: nowrap; }
-.hud-clock .nap { position: absolute; right: -24px; top: 8px; font-size: 25px; display: none; }
+.hud-raid .note { color: #fff; -webkit-text-stroke: 6px #1d1420; paint-order: stroke fill; line-height: 1; white-space: nowrap; }
 /* 글자판: 가장자리 표식 자리까지 140px, 땅이 보이는 지름 112px */
 .hud-map { position: absolute; left: 7px; top: 25px; width: 140px; height: 140px; border-radius: 50%; pointer-events: auto; touch-action: none; cursor: pointer; }
 .hud-map-canvas { display: block; width: 100%; height: 100%; }
 
-.hud-chime { top: 17px; width: 56px; height: 40px; border-radius: 26px 26px 8px 8px !important; z-index: 1; }
-.hud-chime.minus { left: 14px; transform: rotate(-27deg); }
-.hud-chime.plus { left: 88px; transform: rotate(27deg); }
+.hud-chime { top: 9px; width: 51px; height: 35px; border-radius: 26px 26px 8px 8px !important; z-index: 1; }
+.hud-chime.minus { left: 11px; transform: rotate(-27deg); }
+.hud-chime.plus { left: 92px; transform: rotate(27deg); }
 .hud-clock .hud-chime:disabled { cursor: default; }
 .hud-clock .bell { transition: transform .12s; }
 .bell.minus { transform-origin: 60px 60px; }
 .bell.plus { transform-origin: 144px 60px; }
-.bell .sign { fill: none; stroke: #1d1420; stroke-width: 7; stroke-linecap: round; }
+.bell .sign { fill: none; stroke: #1d1420; stroke-width: 6; stroke-linecap: round; }
 .bell.end .sign { opacity: .28; }
 .hud-clock.off .body { fill: #8e9bb5; }
-.hud-clock.off .track { stroke: #69758f; }
-.hud-clock.off .left { stroke: #c3cad8; }
+.hud-clock.off .track { stroke: #a4abba; }
+
 .hud-clock.off .bells { filter: grayscale(1); }
 .hud-clock.off .hammer { transform: rotate(28deg); transform-origin: 102px 34px; }
-.hud-clock.off .nap { display: block; }
 
-/* 테두리를 도는 고블린과 열두 시의 집, 시계 오른쪽의 두 단추 */
+/* 자명종 꼭지에 새긴 Z. 검기는 고블린을 직접 누르거나 R로 쏜다. */
 .hud-raid { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .hud .hud-raid svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .hud-raid > span { position: absolute; pointer-events: none; }
-.hud-raid:not(.armed) :is(.hud-alarm, .hud-call) { display: none; }
-.hud-clock :is(.hud-alarm, .hud-call) { left: 160px; width: 38px; height: 34px; box-sizing: border-box; border: 3px solid #1d1420; border-radius: 10px; background: #fffdf8; box-shadow: 0 3px 0 #1d1420; }
-.hud-clock .hud-call { top: 56px; }
-.hud-clock .hud-alarm { top: 96px; }
-.hud-clock.off .hud-alarm { background: #c3cad8; }
-.hud-raid .hud-key { left: 27px; top: 5px; }
-.hud-alarm .art { position: absolute; left: 0; top: 0; width: 30px; height: 28px; }
-.hud-alarm .dome { fill: #ffc93a; }
-.hud-alarm .mute { display: none; }
-.hud-clock.off .hud-alarm .dome { fill: #c3cad8; }
-.hud-clock.off .hud-alarm .mute { display: block; }
-.hud-raid .home { left: 62px; top: 17px; width: 30px; height: 30px; transform-origin: 50% 90%; }
-.hud-raid .gob { left: 0; top: 0; width: 36px; height: 28px; transform-origin: 50% 100%; z-index: 2; }
-.gob .skin { fill: #7ccb3f; }
-.mad .gob .skin { fill: #f0672f; }
-.gob :is(.shut, .roar), .off .gob .open, :is(.wake, .mad) .gob .grin { display: none; }
+.hud-raid:not(.armed) .hud-alarm { display: none; }
+.hud-clock .hud-alarm { top: -3px; left: 60px; width: 34px; height: 27px; z-index: 3; }
+.hud-alarm .hud-key {
+  position: absolute; inset: 0 2px 5px; box-sizing: border-box; border: 2.6px solid #271728;
+  background: linear-gradient(#fff192 0 15%,#ffbf27 16% 74%,#cf6924 75%);
+  border-radius: 9px 9px 6px 6px; box-shadow: 0 2px #271728;
+  color: #271728; font: 1000 15px/17px system-ui,sans-serif; text-shadow: 0 1px #fff4bb;
+}
+.hud-clock.off .hud-alarm .hud-key { background: #bbc6d9; top: 3px; bottom: 2px; box-shadow: inset 0 2px #73819a; }
+.hud-raid .hud-call { inset: 0; }
+.hud-call .hud-key:not(:empty) {
+  position: absolute; left: 50%; top: 154px; transform: translateX(-50%); padding: 1px 5px;
+  color: #ffedb0; background: #281628; font: 900 11px/14px system-ui,sans-serif;
+  border-radius: 6px; font-variant-numeric: tabular-nums;
+}
+.hud-clock .gob { left: 0; top: 0; width: 48px; height: 32px; filter: drop-shadow(0 2px #261320b0); transform-origin: 50% 100%; z-index: 2; }
+.hud-clock .gob:disabled { pointer-events: none; }
+.gob .skin { fill: #91c348; }
+.mad .gob .skin { fill: #f88531; }
+.gob :is(.shut, .roar), .off .gob .open, :is(.wake, .mad) .gob .sigh { display: none; }
 .off .gob .shut, :is(.wake, .mad) .gob .roar { display: block; }
 .off .gob { filter: grayscale(.75); }
-.hud-call .blade { position: absolute; left: 5px; top: -2px; width: 22px; height: 31px; transform-origin: 50% 88%; transform: rotate(12deg); filter: drop-shadow(0 0 calc(var(--glow, 0) * 3px) #7ad8ff) drop-shadow(0 0 calc(var(--glow, 0) * 6px) #35bfff); }
-.rest .blade { filter: grayscale(1) opacity(.6); }
 .hud-raid .wave { left: 0; top: 0; width: 38px; height: 33px; opacity: 0; z-index: 3; }
 .hud-raid .pop { width: 44px; height: 28px; display: none; stroke: #1d1420; stroke-width: 2.4; stroke-linejoin: round; z-index: 3; }
 .hud-raid .pop.on { display: block; }
 .hud-raid .note { position: absolute; font-size: 15px; z-index: 4; animation: clock-note .8s ease-out forwards; }
-.hud-clock.soon .left { stroke: #ffc93a; }
+.hud-clock.soon .track { stroke: #ffde74; }
+.hud-clock.ring .body { fill: #ff8024; }
+
+.hud-clock.off .face { filter: saturate(.4) drop-shadow(0 3px #26132088); }
+.hud-clock button:not(.gob):active:not(:disabled) { translate: 0 2px; }
+.hud-clock button:focus-visible { outline: 3px solid #fff9c7; outline-offset: 1px; }
 
 /* 시계 바로 아래 칸: 집의 남은 힘 */
-.hud-house { position: absolute; left: 0; top: 173px; width: 154px; height: 36px; box-sizing: border-box; border: 3px solid #1d1420; border-radius: 10px; background: #fffdf8; box-shadow: 0 4px 0 #1d1420; }
-.hud .hud-house > svg { position: absolute; left: 3px; top: 1px; width: 28px; height: 28px; }
-.hud-house div { position: absolute; left: 36px; right: 5px; top: 5px; height: 20px; box-sizing: border-box; padding: 2.5px; border-radius: 5px; background: #453245; }
-.hud-house div::before { content: ''; display: block; width: var(--life); height: 100%; background: #46c98a; }
-.hud-house.fixing div::before { background: #e0a92e; }
-.hud-house.low div::before { background: #e8452f; }
-.hud-house b { position: absolute; inset: 0; font-size: 14px; line-height: 20px; text-align: center; white-space: nowrap; color: #fff6e0; -webkit-text-stroke: 3px #1d1420; paint-order: stroke fill; }
-.hud-house.fixing b { font-size: 12px; }
-
+.hud-house {
+  --hp: #31c781; --edge: #125e55; position: absolute; left: 3px; top: 176px; width: 150px; height: 30px;
+  box-sizing: border-box; border: 2.5px solid #271728; border-radius: 10px 14px 14px 10px;
+  background: linear-gradient(#fff098 7%,#ffa633 12% 60%,#c16a2a 62%); box-shadow: 0 3px #271728;
+}
+.hud .hud-house > svg { position: absolute; z-index: 1; left: -7px; top: -10px; width: 42px; height: 44px; filter: drop-shadow(0 2px #271728); }
+.hud-house div { position: absolute; left: 23px; right: 3px; top: 2px; bottom: 2px; overflow: hidden; border-radius: 4px 10px 10px 4px; border: 2px solid #281727; background: #533040; }
+.hud-house div::before { content: ''; display: block; width: var(--life); height: 100%; background: linear-gradient(#ffffff85 0 13%,transparent 14% 74%,#0002 75%), repeating-linear-gradient(115deg,#fff1 0 6px,transparent 6px 15px), var(--hp); box-shadow: inset 0 -3px var(--edge); }
+.hud-house div::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg,transparent 0 9%,#31152755 9% 10%) bottom / 100% 4px no-repeat; }
+.hud-house.fixing { --hp: #f4a82d; --edge: #ae5426; }
+.hud-house.low { --hp: #ff583b; --edge: #a91c35; }
+.hud-house b { position: absolute; inset: 0 0 0 5px; font-size: 14px; line-height: 17px; text-align: center; white-space: nowrap; color: #fffced; -webkit-text-stroke: 3px #271728; paint-order: stroke fill; }
+.hud-house.fixing b { font-size: 11px; }
 @media (prefers-reduced-motion: no-preference) {
   .hud-clock.ring .face { animation: clock-shake .12s linear infinite alternate; }
   .hud-clock.ring .bells { animation: clock-shake .09s linear infinite alternate; }
-  .hud-clock.off .nap { animation: clock-doze 2s ease-in-out infinite; }
   .bell.ding { animation: clock-ding .28s ease-out; }
   .hud-raid .gob svg { animation: clock-trot .36s ease-in-out infinite alternate; }
   .soon .gob svg { animation-duration: .2s; }
@@ -88,20 +91,19 @@
   :is(.off, .cleaning) .gob svg { animation: none; }
   .wake .gob svg { animation: clock-roar .16s ease-in-out infinite alternate; }
   .hud-raid .gob.struck svg { animation: clock-recoil .22s ease-out; }
-  .blade.stuck svg { animation: clock-stuck .24s linear; }
-  .wake .home { animation: clock-shake .12s linear infinite alternate; }
+  .gob.stuck svg { animation: clock-stuck .24s linear; }
+  .hud-clock.ring .hud-alarm { animation: clock-shake .12s linear infinite alternate; }
   .hud-house.hit { animation: house-hit .3s linear; }
   .hud-house.low { animation: house-low .52s steps(1) infinite; }
   .hud-house.low.hit { animation: house-hit .3s linear, house-low .52s steps(1) infinite; }
 }
 @media (hover: hover) {
   .hud-chime:hover:not(:disabled) { background: #fff5 !important; }
-  .hud-clock :is(.hud-alarm, .hud-call):hover { background: #ffc93a; }
+  .hud-alarm:hover .hud-key, .gob:hover:not(:disabled) svg { filter: brightness(1.18); }
 }
 @keyframes clock-shake { from { transform: rotate(-2.4deg); } to { transform: rotate(2.4deg); } }
 @keyframes house-hit { 0% { background: #e23b30; transform: none; } 20% { transform: translateX(3px); } 45% { transform: translateX(-2px); } 60% { background: #e23b30; } 75% { transform: translateX(1px); } }
 @keyframes house-low { 50% { background: #e23b30; } }
-@keyframes clock-doze { 50% { transform: translate(3px, -5px); } }
 @keyframes clock-ding { 0% { transform: scale(.84); } 45% { transform: scale(1.12) rotate(4deg); } 100% { transform: none; } }
 @keyframes clock-trot { from { transform: translateY(0) rotate(-5deg); } to { transform: translateY(-4px) rotate(5deg); } }
 @keyframes clock-roar { from { transform: scale(1.08) rotate(-5deg); } to { transform: scale(1.2) rotate(5deg); } }

@@ -10,7 +10,7 @@ import type { YardRails } from '../sim/yard-rails';
 import { OcclusionTrack, type Occluder, approachAlpha, type Point3 } from '../yard-occlusion';
 import { yardPlant } from './canopy';
 import { garden, house, type PropKind, type PropModel } from './models';
-import { harmRail } from './fence-harm';
+import { harmRail, RailChips } from './fence-harm';
 import type { Stage } from './scene';
 import { RelicPile } from './relic-pile';
 import { YardRepairs } from './repairs';
@@ -28,6 +28,7 @@ const FADE_RATE = 10;
 const HYSTERESIS = 0.5;
 /** 마당 울타리의 높이 배율: 넘어다보이되 막고 선 것이 보일 만큼 */
 const YARD_FENCE = .8;
+const chipLevel = (harm: number) => harm >= 1 ? 4 : harm >= .8 ? 3 : harm >= .55 ? 2 : harm >= .25 ? 1 : 0;
 /** 소품 원기둥 반지름을 몸 상자 반폭의 이만큼으로(둥근 수관·통은 상자보다 작다) */
 const PROP_RADIUS_SHARE = 0.8;
 /** 이보다 낮은 소품(꽃밭·밭)은 몸을 가리지 않는다 */
@@ -129,6 +130,7 @@ export class Yard {
     }
     add(yardGate(GATE_WIDTH), R, 0);
     this.gate = this.faders[this.faders.length - 1];
+    stage.origin.add(this.chips.mesh);
     this.wearRails();
     this.raiseFence(false, 0);
     // 울타리가 내려가 있어도 마당의 끝이 보이게 땅에 흙길 띠를 두른다
@@ -204,6 +206,7 @@ export class Yard {
     if (up && this.yardGateRail?.visible !== false) {
       // 습격에서는 곧게 선다
       if (this.yardGateRail) this.yardGateRail.visible = false;
+      this.chips.step(0, true);
       for (const { fader } of this.fence) { fader.root.position.set(0, 0, 0); fader.root.quaternion.identity(); }
       this.house.root.position.set(0, 0, 0);
     }
@@ -231,15 +234,25 @@ export class Yard {
   private readonly tilt = new Float64Array(25);
   private readonly jolt = new Float64Array(25);
   private harmTime = 0;
+  private readonly foot = new THREE.Vector3();
   private readonly fallAxis = new THREE.Vector3();
   /** 앞길을 막는 문 자리의 칸(마당에서만) */
   private yardGateRail: THREE.Group | null = null;
   /** 칸마다 다친 모습(x가 0..1)과 그리로 다가가는 값. 마지막은 문 자리의 칸 */
-  private rails: THREE.Vector2[] = [];
+  private rails: THREE.Vector3[] = [];
+  private readonly chips = new RailChips();
+  private readonly damageLevels = new Uint8Array(25);
   private readonly worn = new Float64Array(25);
   private wearRails(): void {
     this.rails = this.fence.map((s, i) => harmRail(s.rail, i, this.worn[i]));
-    this.yardGateRail?.removeFromParent();
+    if (this.yardGateRail) {
+      // The gate shares the geometry of the second panel. Only the materials are unique.
+      const gate = this.yardGateRail.children[0].children[0] as THREE.Mesh;
+      gate.customDepthMaterial?.dispose();
+      (gate.material as THREE.Material).dispose();
+      for (const child of gate.children) if (child instanceof THREE.Mesh) child.material.dispose();
+      this.yardGateRail.removeFromParent();
+    }
     this.yardGateRail = null;
   }
   /** 때린 자리의 칸이 덜컹거린다. */
@@ -247,6 +260,7 @@ export class Yard {
   /** 칸마다 남은 힘만큼 금이 가고 부러지며 집 쪽으로 기울고, 무너지면 안쪽으로 넘어진다. 집은 맞을 때 떨린다. */
   harmFence(rails: YardRails, shudder: number, dt: number): void {
     this.harmTime += dt;
+    this.chips.step(dt, this.staging);
     if (!this.yardGateRail) {
       const from = this.fence[1], turn = new THREE.Group(), mesh = from.rail.clone(true);
       mesh.material = toonMaterial(0xffffff, { vertexColors: true });
@@ -262,16 +276,24 @@ export class Yard {
     this.yardGateRail.visible = !this.staging;
     for (let i = 0; i < 25; i++) {
       const s = this.fence[i], root = s?.fader.root ?? this.yardGateRail, down = rails.down(i), b = s?.bearing ?? 0, harm = 1 - rails.life(i);
+      // Trigger only on a rising damage edge. Repair and camera changes never throw debris.
+      const level = chipLevel(harm);
+      if (level > this.damageLevels[i]) {
+        this.jolt[i] = down ? 1 : .55;
+        if (!this.staging && root.visible) this.chips.breakAt(b, this.radius, i, down);
+      }
+      this.damageLevels[i] = level;
       this.worn[i] += (harm - this.worn[i]) * (1 - Math.exp(-9 * dt));
       if (Math.abs(this.worn[i] - harm) < .004) this.worn[i] = harm;
       this.rails[i].x = this.worn[i];
+      this.rails[i].z = this.jolt[i] ** 2;
       this.tilt[i] += ((down ? 1.42 : .34 * (1 - rails.life(i))) - this.tilt[i]) * (1 - Math.exp(-(down ? 9 : 5) * dt));
       this.jolt[i] *= Math.exp(-9 * dt);
       const lean = this.tilt[i] + this.jolt[i] * .16 * Math.sin(this.harmTime * 46) + (!down && harm > .85 ? .035 * Math.sin(this.harmTime * 11 + i) : 0);
-      const foot = this.fallAxis.set(this.radius * Math.sin(b), .04, -this.radius * Math.cos(b)).clone();
+      const foot = this.foot.set(this.radius * Math.sin(b), .04, -this.radius * Math.cos(b));
       root.quaternion.setFromAxisAngle(this.fallAxis.set(-Math.cos(b), 0, -Math.sin(b)), lean);
       root.scale.y = YARD_FENCE;
-      root.position.copy(foot).sub(foot.clone().multiply(this.fallAxis.set(1, YARD_FENCE, 1)).applyQuaternion(root.quaternion));
+      root.position.copy(foot).multiply(root.scale).applyQuaternion(root.quaternion).negate().add(foot);
     }
     const k = shudder < .01 ? 0 : shudder;
     this.house.root.position.set(Math.sin(this.harmTime * 71) * .07 * k, 0, Math.sin(this.harmTime * 53) * .05 * k);

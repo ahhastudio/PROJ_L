@@ -15,17 +15,12 @@
 
 .hud-slot-icon { position: absolute; inset: 0; border-radius: 17px 17px 7px 7px; overflow: hidden; background: var(--c); }
 .hud-slot-icon svg { position: absolute; left: 28%; top: 20%; width: 44%; height: 38%; color: #1d142099; }
-.hud-slot-icon img { position: absolute; left: 0; top: 0; width: 100%; aspect-ratio: 1; pointer-events: none; transform-origin: 50% 100%; }
+.hud-slot-icon img, .hud-effort { position: absolute; left: 0; top: 0; width: 100%; aspect-ratio: 1; pointer-events: none; transform-origin: 50% 100%; }
 /* 한 칸 192px짜리 그림에서 얼굴 124px만 잘라 쓴다 */
 .hud-slot-cat .hud-slot-icon::before { content: ''; position: absolute; left: 0; top: 0; width: 100%; aspect-ratio: 1; background: url('./title/cats.webp') calc(1.67% + var(--coat, 0%) * .9621) 11% / 1548.4% auto no-repeat; }
 .hud-slot-miner .hud-slot-icon::before { background: url('./portraits/miner.png') center / cover; }
-.hud-slot[data-state='locked'] img, .hud-slot:not([data-state='locked']) .hud-slot-icon svg { display: none; }
+.hud-slot[data-state='locked'] :is(img,canvas), .hud-slot:not([data-state='locked']) .hud-slot-icon svg { display: none; }
 
-/* 주인공이 용을 쓰면 살빛이 달아오르고 땀이 튀고, 지치면 입김을 뿜는다(effort.ts) */
-.hud-sweat, .hud-puff { position: absolute; z-index: 4; pointer-events: none; }
-.hud-sweat { left: calc(50% - 4px + var(--side) * 33px); top: var(--y); width: 9px; height: 9px; scale: var(--s); animation: bed-sweat-x .55s linear forwards; }
-.hud-sweat::before { content: ''; display: block; width: 100%; height: 100%; box-sizing: border-box; background: #7fd4ff; border: 1.5px solid var(--ink); border-radius: 2px 60% 60% 60%; rotate: 45deg; animation: bed-sweat-y .55s linear forwards; }
-.hud-puff { right: 0; top: 66px; width: 10px; height: 8px; background: #fffdf8; border-radius: 50%; box-shadow: -4px 2px 0 -1px #fffdf8, 4px 2px 0 -1px #fffdf8; animation: bed-puff .5s ease-out forwards; }
 
 .hud-quilt { position: absolute; left: -1px; right: -1px; bottom: -1px; height: 20%; background: var(--f); border-top: 3px solid var(--ink); transition: height .2s; }
 .hud-quilt::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: #fffdf8; border-bottom: 2.5px solid var(--ink); }
@@ -105,6 +100,3 @@ body .fighting .hud-slot-sub { font-size: 15px; bottom: 2px; }
 @keyframes bed-doze { 50% { transform: translate(3px, -5px); } }
 @keyframes bed-fresh { from { outline-color: rgba(255, 255, 255, .25); } to { outline-color: #fff; } }
 @keyframes bed-sweep { from { rotate: -20deg; } to { rotate: 18deg; translate: 5px 0; } }
-@keyframes bed-sweat-x { to { transform: translateX(var(--x)); } }
-@keyframes bed-sweat-y { 0% { translate: 0 0; } 25% { translate: 0 calc(var(--up) * .25 + 3px); } 50% { translate: 0 calc(var(--up) * .5 + 11px); } 70% { opacity: 1; } 75% { translate: 0 calc(var(--up) * .75 + 26px); } 100% { translate: 0 calc(var(--up) + 46px); opacity: 0; } }
-@keyframes bed-puff { from { opacity: .9; } to { transform: translate(27px, -15px) scale(2.4); opacity: 0; } }

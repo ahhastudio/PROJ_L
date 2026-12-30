@@ -33,7 +33,12 @@ export function disposeRail(rail: THREE.Mesh): void {
   rail.removeFromParent();
   rail.geometry.dispose();
   (rail.material as THREE.Material).dispose();
-  for (const o of rail.children) if (o.name === 'outline' && o instanceof THREE.Mesh) o.geometry.dispose();
+  const worn = rail.customDepthMaterial;
+  worn?.dispose();
+  for (const o of rail.children) if (o.name === 'outline' && o instanceof THREE.Mesh) {
+    o.geometry.dispose();
+    if (worn) (o.material as THREE.Material).dispose(); // harmRail gives the outline its own material
+  }
 }
 
 /** 집 원점 기준 방위 b, 반지름 r 자리의 화면 좌표 (x, z). */

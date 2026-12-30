@@ -74,7 +74,8 @@ export class Minimap {
   update(v: HudView, bearing: number): void {
     this.pick(v, bearing);
     const max = this.range;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2) * hudScale(), px = Math.round(SIZE * dpr);
+    // Include the 1.3x clock zoom and oversample the thin ink around small landmarks.
+    const px = Math.ceil(SIZE * hudScale() * 1.3 * Math.max(1.5, Math.min(window.devicePixelRatio || 1, 2))), dpr = px / SIZE;
     if (this.canvas.width !== px) this.canvas.width = this.canvas.height = px;
     const g = this.g, c = SIZE / 2;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -111,6 +112,14 @@ export class Minimap {
       drawFog(g, v.fog, R, bearing, max);
       g.restore();
     }
+    // Recess the dial into the brass surround. Keep markers above the glass.
+    const bevel = g.createRadialGradient(0, 0, R * .68, 0, 0, R);
+    bevel.addColorStop(0, 'rgba(43,18,32,0)');
+    bevel.addColorStop(.8, 'rgba(43,18,32,.08)');
+    bevel.addColorStop(1, 'rgba(43,18,32,.37)');
+    g.fillStyle = bevel; g.fill(this.rim);
+    g.beginPath(); g.arc(0, 0, R - 4, -2.9, -2.18);
+    g.strokeStyle = '#fff8d299'; g.lineWidth = 2.2; g.stroke();
     // 겨누는 쪽
     const me = v.pet ? mapPoint(v.pet.bearing, v.pet.r, bearing, max) : { x: 0, y: 0 }, px0 = me.x * R, py0 = me.y * R;
     g.save(); g.beginPath(); g.arc(0, 0, R, 0, TAU); g.clip();
@@ -225,6 +234,11 @@ export class Minimap {
     g.translate(x - s / 2, y - s / 2); g.scale(k, k);
     g.lineJoin = 'round'; g.lineWidth = 3 / k; g.strokeStyle = INK; g.stroke(shape);
     g.fillStyle = color; g.fill(shape, 'evenodd');
+    if (shape === this.shape.chest) {
+      g.clip(shape, 'evenodd');
+      g.fillStyle = '#9d37195e'; g.fillRect(0,16,24,8);
+      g.fillStyle = '#fff9c4b5'; g.fillRect(4,5,14,2);
+    }
     g.restore();
   }
 }
