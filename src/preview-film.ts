@@ -15,8 +15,8 @@ export async function previewFilm(id: 'four_base' | 'four_chase' | 'four_flyby' 
     video.src = './public/' + clip;
   } else {
     if (!video.canPlayType('video/mp4; codecs="avc1.640020, mp4a.40.2"')) throw new Error('H.264 unavailable');
-    // 같은 경로에 다시 올린 정면 돌진 영상의 이전 편집본이 브라우저에 남아 있을 수 있다.
-    const revision = id === 'four_flyby' || id === 'four_compare' ? '?v=2' : '';
+    // 같은 경로를 쓰는 후방 추적 영상과 비교 영상의 캐시를 함께 갱신한다.
+    const revision = id === 'four_flyby' || id === 'four_compare' ? '?v=3' : '';
     const response = await fetch('./' + clip + revision);
     if (!response.ok) throw new Error('HTTP ' + response.status);
     video.src = URL.createObjectURL(await response.blob());
