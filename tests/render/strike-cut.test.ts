@@ -60,21 +60,23 @@ describe('4인 컷인의 검', () => {
 });
 
 describe('4인 컷인 카메라', () => {
-  it('얼굴로 다가간 뒤 공격할 때 한 번만 열고 마지막 자세를 유지한다', () => {
-    for (const cls of ['sword', 'archer', 'mage', 'priest'] as const) {
-      const frame = (t: number) => strikeFocus(cls, t, false);
-      expect(frame(-FOUR_STRIKE.hit)).toEqual({ push: 0, close: 1 });
-      expect(frame(-.1)).toEqual({ push: 1, close: 1 });
-      let previous = frame(-.1).close;
-      for (let n = -11; n <= 12; n++) {
-        const { close } = frame(n / 120);
-        expect(close).toBeLessThanOrEqual(previous);
-        previous = close;
+  it('눈매로 빠르게 당기고 타격 직전에 바로 공격 구도로 전환한다', () => {
+    expect(strikeFocus(-FOUR_STRIKE.hit, false)).toEqual({ push: 0, eyes: true });
+    expect(strikeFocus(-.08, false).push).toBeGreaterThan(.99);
+    expect(strikeFocus(-.06, false)).toEqual({ push: 1, eyes: true });
+    for (const hz of [30, 60, 120]) {
+      let prev = 0, cuts = 0, wasClose = true;
+      for (let n = 0; n <= hz * FOUR_STRIKE.burst; n++) {
+        const since = n / hz - FOUR_STRIKE.hit;
+        const { push, eyes } = strikeFocus(since, false);
+        expect(push).toBeGreaterThanOrEqual(prev);
+        if (eyes !== wasClose) cuts++;
+        if (since >= 0) expect(eyes).toBe(false);
+        expect(strikeFocus(since, true).eyes).toBe(false);
+        prev = push;
+        wasClose = eyes;
       }
-      expect(frame(.04).close).toBe(0);
-      expect(frame(FOUR_STRIKE.burst - FOUR_STRIKE.hit).close).toBe(0);
-      expect(strikeFocus(cls, -.1, true).close).toBe(0);
+      expect(cuts).toBe(1);
     }
-    expect(strikeFocus('mage', -.05, false).close).toBeLessThan(strikeFocus('sword', -.05, false).close);
   });
 });
