@@ -82,7 +82,13 @@ export const VIEW_NEAR = -.375, VIEW_FAR = 2.2, VIEW_FREE = .5;
 /** 내려다보는 거리(m): 떠오르기 시작할 때, 탑뷰, 가장 넓은 탑뷰 */
 const TOP_NEAR = 8, TOP_AT = 44, TOP_FAR = 150;
 
+/** 추적 거리 기준의 카메라 위치, 기울기(rad), 추가 화각(도). */
+export interface FollowArc {
+  weight: number; back: number; side: number; rise: number; roll: number; kick: number;
+}
+
 export class CameraRig {
+  followArc?: FollowArc;
   private readonly stage: Stage;
   private readonly tanYard: number;
   private readonly tanZoomed: number;
@@ -545,12 +551,26 @@ export class CameraRig {
       // 좌우로 크게 움직이는 것(달리는 집고양이)이 잘리지 않게 그 폭만큼은 물러난다.
       const minBack = this.followSpan / (.79 * Math.tan(fov * DEG * .5) * aspect);
       this.followBack = Math.max(minBack, lerp(c.back, team.back, d) + team.back * portrait * 0.5);
-      const back = this.followBack * (1 + .16 * impact);
-      const off = d * back * team.side / team.back, ahead = lerp(c.ahead, team.ahead, d) * (1 - .4 * impact);
-      const up = lerp(c.up, team.up, d) + back * .055 * impact;
-      const recenter = off * ahead / back * Math.min(1, portrait * 1.8);
+      const distance = this.followBack * (1 + .16 * impact);
+      let back = distance, off = d * back * team.side / team.back;
+      let up = lerp(c.up, team.up, d) + back * .055 * impact;
+      const ahead = lerp(c.ahead, team.ahead, d) * (1 - .4 * impact);
+      let recenter = off * ahead / back * Math.min(1, portrait * 1.8);
+      let lookY = lerp(c.lookY, team.lookY, d);
+      const arc = this.followArc;
+      if (arc) {
+        const k = arc.weight, slope = ahead / arc.back;
+        back = lerp(back, distance * arc.back, k);
+        off = lerp(off, distance * arc.side, k);
+        up += distance * arc.rise * k;
+        // 눈이 옆으로 돌고 위로 솟는 만큼 반대편을 바라봐 광선 머리를 화면 안에 붙잡는다.
+        recenter = lerp(recenter, arc.side * slope * (aspect < 1 ? .96 : .68), k);
+        lookY -= arc.rise * slope * k;
+        roll = lerp(roll, arc.roll, k);
+        fov += arc.kick;
+      }
       simToWorld(tx - fx * back + rx * off, ty - fy * back + ry * off, eye, Math.max(up * 0.5, up + lift - back * this.climb));
-      simToWorld(tx + fx * ahead - rx * recenter, ty + fy * ahead - ry * recenter, look, lerp(c.lookY, team.lookY, d) + lift + ahead * this.climb);
+      simToWorld(tx + fx * ahead - rx * recenter, ty + fy * ahead - ry * recenter, look, lookY + lift + ahead * this.climb);
     } else {
       // 습격 전선과 집을 함께 담도록 가로가 긴 화면에서도 상하 시야를 유지한다.
       if (this.mode === 'shot') fov = capFov(this.shotFov, aspect, MAX_ACROSS_FOLLOW);

@@ -1366,7 +1366,7 @@ export class Game {
     }
     this.input.touchButton('tree')?.classList.toggle('glow', hud.canBuy);
     this.rig.update(real);
-    if (this.opts.chase && this.run) this.opts.chase.frame(this.stage.camera, this.run.flown, this.cinema.since);
+    this.opts.chase?.frame(this.cinema.since);
     if (this.opts.teamInk && this.run) {
       this.opts.teamInk.frame(this.spectacle, this.beat, this.strikeAt, this.run.realElapsed);
     }
@@ -3532,6 +3532,7 @@ export class Game {
     const b = r.launch.bearing, g = r.sim.finished && !r.sim.result().ward ? endGlide(chaseView(r.speed).back, r.linger) : 0;
     // 다 날고 터지면 어느 각도로 쏘았든 눈높이에서 하늘을 등지고 본다
     this.rig.climb = !r.launch.sky ? r.sim.projectiles[0] ? r.sim.projectiles[0].slope : 0 : r.sim.finished ? this.rig.climb + (SKY_END_TILT - this.rig.climb) * (1 - Math.exp(-7 * dt)) : r.sim.projectiles[0]?.slope ?? r.launch.sky.slope;
+    if (this.opts.chase) this.rig.followArc = this.opts.chase.orbit(r.flown);
     this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b + this.steer * STEER_CAMERA, dt, r.leadH + (r === this.run ? this.effects.lifted * .85 : 0), r.speed, !!r.sim.union);
   }
 

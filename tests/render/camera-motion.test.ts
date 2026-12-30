@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Group, PerspectiveCamera, Vector3 } from 'three';
+import { spiralArc } from '../../src/chase-preview';
 import { CameraRig, VIEW_FAR, VIEW_FREE } from '../../src/render/camera';
 import { LandmarkMarkers } from '../../src/render/landmarks';
 import type { Stage } from '../../src/render/scene';
@@ -74,6 +75,31 @@ describe('마당과 추적 카메라', () => {
         if (i > 1 || yaw === 0) expect(camera.quaternion.angleTo(q)).toBeLessThan(.12);
         q.copy(camera.quaternion);
       }
+    }
+  });
+
+  it.each([16 / 9, 9 / 19.5])('나선 추적은 광선을 놓치지 않고 위를 돌아 반대편으로 내려온다 (%f)', aspect => {
+    const { rig, camera } = scene(aspect);
+    rig.drama = 1;
+    const turn = camera.quaternion.clone();
+    const beam = new Vector3();
+    for (let i = 1; i <= 240; i++) {
+      const t = i / 60, y = 900 * t;
+      rig.followArc = spiralArc(t);
+      rig.follow(0, y, 0, 1 / 60, 6, 900, true);
+      rig.update(1 / 60);
+      if (t < .6) { turn.copy(camera.quaternion); continue; }
+      camera.updateMatrixWorld();
+      beam.set(0, 6, rig.focusY - y);
+      expect(camera.position.z).toBeGreaterThan(beam.z);
+      expect(camera.position.y).toBeGreaterThan(0);
+      expect(camera.quaternion.angleTo(turn)).toBeLessThan(.07);
+      turn.copy(camera.quaternion);
+      beam.project(camera);
+      expect(Math.max(Math.abs(beam.x), Math.abs(beam.y))).toBeLessThan(.4);
+      if (i === 45) expect(camera.position.x).toBeGreaterThan(10);
+      if (i === 103) expect(camera.position.y).toBeGreaterThan(16);
+      if (i === 162) expect(camera.position.x).toBeLessThan(-10);
     }
   });
 
